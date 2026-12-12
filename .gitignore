@@ -33,3 +33,6 @@ backend/cache/
 
 # Build output front (généré par `vite build` — ne pas versionner)
 frontend/dist/
+
+# Impeccable (état local du plugin de design — ne pas versionner)
+.impeccable/
