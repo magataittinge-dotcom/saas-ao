@@ -1,9 +1,9 @@
 """
 Réécriture IA ciblée par passage (C9b) — le modèle du rôle de rédaction (celui de la génération du mémoire).
 
-Décision du 4/11 (recette Ozcan) : la réécriture quitte Opus 4.7 (~7× plus cher, sans gain visible sur un
+Décision du 4/11 (recette Ozcan) : la réécriture quitte l'ancien modèle de rédaction (~7× plus cher, sans gain visible sur un
 passage) pour le modèle qui écrit le mémoire (rôle `MODELE_REDACTION`, `services/ai/modeles.py`).
-Opus n'est plus appelé ici. Plafond par jour et par organisation : `routers/memoire.py` (REECRIRE_MAX_PAR_JOUR).
+Plafond par jour et par organisation : `routers/memoire.py` (REECRIRE_MAX_PAR_JOUR).
 
 Réécrit UNIQUEMENT le passage sélectionné dans l'éditeur mémoire ; le reste
 du document n'est jamais touché. L'endpoint retourne l'avant/après — c'est

@@ -197,3 +197,19 @@ def test_aucun_nom_de_version_sonnet_ou_haiku_dans_la_redaction(fichier):
 
 def test_fonctions_c_sans_sonnet_en_dur():
     assert "claude-sonnet" not in (SERVICES_AI / "fonctions_c.py").read_text(encoding="utf-8")
+
+
+# ── Commit suivant : plus de repli vers Opus ────────────────────────────────────────────────────────────────────────
+
+def test_memoire_generator_sans_opus_ni_repli_model():
+    from services.ai import memoire_generator
+    source = (SERVICES_AI / "memoire_generator.py").read_text(encoding="utf-8")
+    assert "opus" not in source.lower()
+    assert not hasattr(memoire_generator.MemoireGenerator, "MODEL")
+    assert not hasattr(memoire_generator, "_MEMOIRE_MODEL_OPUS")
+
+
+def test_le_modele_d_un_segment_inconnu_est_celui_du_role_de_redaction(monkeypatch):
+    from services.ai.memoire_generator import modele_du_segment
+    monkeypatch.setenv("MODELE_REDACTION", SONNET_46)
+    assert modele_du_segment("segment_qui_n_existe_pas") == SONNET_46

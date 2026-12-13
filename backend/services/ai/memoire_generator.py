@@ -2,7 +2,7 @@
 
 Génère le mémoire (~20 pages) en plusieurs segments (préambule, parties A/B/C) via
 Claude. Le modèle est celui du rôle de rédaction (`modeles.modele_pour("MODELE_REDACTION")`, forçable par la variable
-`MODELE_REDACTION`, ancien nom `MEMOIRE_MODELE`) ; Opus 4.7 reste en fallback. Le préambule part seul (il écrit le prompt cache), les parties
+`MODELE_REDACTION`, ancien nom `MEMOIRE_MODELE`) . Le préambule part seul (il écrit le prompt cache), les parties
 A, B et C ensuite en parallèle (elles le relisent) — même schéma que l'analyse.
 La densité normative vient du PROMPT + corpus skills, mais un DTU n'est cité que s'il est dans le CCTP du lot ou dans un article du lot des pièces communes (dtu_autorises.py, regle_dtu : même règle que la réécriture de paragraphe : liste dans le prompt + garde-fou après génération).
 """
@@ -106,13 +106,12 @@ _MEMOIRE_SEGMENTS: list[tuple[str, list[str] | None]] = [
 # ── Le modèle : celui du rôle de rédaction, le même pour les 4 segments ─────────────────────────────────
 # Le modèle (et la réflexion qu'il demande, jamais de `temperature`) vient de la couche `services/ai/modeles.py` :
 # `config/modeles_ia.py` en porte le défaut et les réglages. Décision du 26/10 : tout sur un seul modèle, moins
-# cher et plus rapide que l'ancien Opus 4.7 sur le DCE Gueux (cf. docs/comparaison-memoire-AB/RESULTAT.md). La
+# cher et plus rapide que l'ancien modèle de rédaction sur le DCE Gueux (cf. docs/comparaison-memoire-AB/RESULTAT.md). La
 # densité normative est récupérée par le PROMPT (prompts.py) ; les DTU citables sont bornés par la liste autorisée
 # (dtu_autorises.py).
 # ⚠️ CACHE : le préfixe stable est caché PAR MODÈLE. Tous les segments sur le même modèle → 1 seul cache_write puis
 # cache_read sur les 3 suivants (optimal). Ne jamais donner à un segment un autre modèle que celui du rôle.
 ROLE_REDACTION = modeles.ROLE_REDACTION
-_MEMOIRE_MODEL_OPUS = "claude-opus-4-7"   # n'est plus lu : retiré au commit suivant
 
 
 def _bloc_plan(plan_segment: list[dict]) -> str:
@@ -432,10 +431,6 @@ class MemoireGenerator:
     def __init__(self):
         self.client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
 
-    # Latest Opus is the right tool for memoire generation (long-form,
-    # high-stakes, structured). Sonnet is reserved for extraction/matching.
-    MODEL = "claude-opus-4-7"
-
     def _construire_prompt(
         self,
         organization,
@@ -648,7 +643,7 @@ class MemoireGenerator:
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
         plan: list[dict] | None = None,  # B3 — plan VALIDÉ (services/plan_fiches.pour_generation) ; None = modèle d'origine
     ) -> dict:
-        """Generate a complete mémoire technique using Claude Opus.
+        """Generate a complete mémoire technique (modèle du rôle de rédaction).
 
         Cost optimisation — prompt caching: the *stable* parts of every call
         (system prompt, BTP skills, methodology references, company profile,
