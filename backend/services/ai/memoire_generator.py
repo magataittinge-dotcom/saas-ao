@@ -1,8 +1,8 @@
 """Génération du mémoire technique — composition long-form par segments.
 
 Génère le mémoire (~20 pages) en plusieurs segments (préambule, parties A/B/C) via
-Claude. Configuration prod = full-Sonnet 5.5 (`_MEMOIRE_SEGMENT_MODELS`, forçable par `MEMOIRE_MODELE`) ; Opus 4.7
-reste en fallback. Le préambule part seul (il écrit le prompt cache), les parties
+Claude. Le modèle est celui du rôle de rédaction (`modeles.modele_pour("MODELE_REDACTION")`, forçable par la variable
+`MODELE_REDACTION`, ancien nom `MEMOIRE_MODELE`) ; Opus 4.7 reste en fallback. Le préambule part seul (il écrit le prompt cache), les parties
 A, B et C ensuite en parallèle (elles le relisent) — même schéma que l'analyse.
 La densité normative vient du PROMPT + corpus skills, mais un DTU n'est cité que s'il est dans le CCTP du lot ou dans un article du lot des pièces communes (dtu_autorises.py, regle_dtu : même règle que la réécriture de paragraphe : liste dans le prompt + garde-fou après génération).
 """
@@ -15,6 +15,7 @@ import anthropic
 from json_repair import repair_json
 from config import get_settings
 from services.jetons import ligne_jetons
+from services.ai import modeles
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skill, load_skills_bundle, load_skill_reference
 from models.project import TYPE_AE, TYPES_GRILLES_DE_PRIX
@@ -102,29 +103,16 @@ _MEMOIRE_SEGMENTS: list[tuple[str, list[str] | None]] = [
     ]),
 ]
 
-# ── Modèle PAR segment (génération hybride, configurable) ───────────────────
-_MEMOIRE_MODEL_OPUS = "claude-opus-4-7"
-_MEMOIRE_MODEL_SONNET = "claude-sonnet-5-5"
-
-# Mapping centralisé : réajuster un segment ICI suffit, la logique de génération
-# ne change pas. Full-Sonnet 5.5 (décision du 26/10) : sur le DCE Gueux, passage
-# payant n° 1 — 0,974 $ contre 1,105 $ en Sonnet 4.6, 181,5 s contre ≈ 480 s, mémoire
-# complet et sans placeholder ; Opus 4.7 coûtait ~7× plus (6,71 $, cf.
-# docs/comparaison-memoire-AB/RESULTAT.md). Sonnet 5.x réfléchit par défaut : la
-# réflexion est coupée par `between_tools` (voir _sync_call_segment). La densité
-# normative est récupérée par le PROMPT (prompts.py) ; les DTU citables sont
-# bornés par la liste autorisée (dtu_autorises.py). Fallback = self.MODEL.
-# `MEMOIRE_MODELE` (env) force un autre modèle unique pour les 4 parties (ex.
-# « claude-sonnet-4-6 » pour revenir à l'ancien réglage).
-# ⚠️ CACHE : le préfixe stable est caché PAR MODÈLE. Tous les segments sur le même
-# modèle → 1 seul cache_write puis cache_read sur les 3 suivants (optimal). Si un
-# jour un segment change de modèle, le garder CONSÉCUTIF aux autres du même modèle.
-_MEMOIRE_SEGMENT_MODELS: dict[str, str] = {
-    "preambule": _MEMOIRE_MODEL_SONNET,
-    "partie_a": _MEMOIRE_MODEL_SONNET,
-    "partie_b": _MEMOIRE_MODEL_SONNET,
-    "partie_c": _MEMOIRE_MODEL_SONNET,
-}
+# ── Le modèle : celui du rôle de rédaction, le même pour les 4 segments ─────────────────────────────────
+# Le modèle (et la réflexion qu'il demande, jamais de `temperature`) vient de la couche `services/ai/modeles.py` :
+# `config/modeles_ia.py` en porte le défaut et les réglages. Décision du 26/10 : tout sur un seul modèle, moins
+# cher et plus rapide que l'ancien Opus 4.7 sur le DCE Gueux (cf. docs/comparaison-memoire-AB/RESULTAT.md). La
+# densité normative est récupérée par le PROMPT (prompts.py) ; les DTU citables sont bornés par la liste autorisée
+# (dtu_autorises.py).
+# ⚠️ CACHE : le préfixe stable est caché PAR MODÈLE. Tous les segments sur le même modèle → 1 seul cache_write puis
+# cache_read sur les 3 suivants (optimal). Ne jamais donner à un segment un autre modèle que celui du rôle.
+ROLE_REDACTION = modeles.ROLE_REDACTION
+_MEMOIRE_MODEL_OPUS = "claude-opus-4-7"   # n'est plus lu : retiré au commit suivant
 
 
 def _bloc_plan(plan_segment: list[dict]) -> str:
@@ -427,10 +415,9 @@ class RefaireVide(Exception):
 
 
 def modele_du_segment(segment_key: str) -> str:
-    """Le modèle d'une partie : celui de la génération (`MEMOIRE_MODELE` le force, sinon la table), jamais Opus
-    par défaut. Source commune à « Refaire cette partie » et à son estimation de coût."""
-    forcé = get_settings().MEMOIRE_MODELE.strip()
-    return forcé or _MEMOIRE_SEGMENT_MODELS.get(segment_key, MemoireGenerator.MODEL)
+    """Le modèle d'une partie : celui du rôle de rédaction, le même pour toutes les parties. Source commune à
+    « Refaire cette partie » et à son estimation de coût."""
+    return modeles.modele_pour(ROLE_REDACTION)
 
 
 @dataclass(frozen=True)
@@ -691,18 +678,14 @@ class MemoireGenerator:
         # l'analyse (dce_analyzer : 1re tranche seule, puis parallèle borné à 3).
         # Durée ≈ préambule + la plus longue des parties, au lieu de la somme.
         assembled: dict = {}
-        from config import get_settings
-        modele_force = get_settings().MEMOIRE_MODELE.strip()
+        modele_redaction = modeles.modele_pour(ROLE_REDACTION)
         # B3 — sans plan validé : les segments d'origine, strictement. Avec plan : les sous-sections gardées.
         segments = _segments_du_plan(plan) if plan else _MEMOIRE_SEGMENTS
         plan_par_partie = {k: [p for p in (plan or []) if p["partie"] == k] for k, _ in segments}
-        seg_model_map = {
-            k: modele_force or _MEMOIRE_SEGMENT_MODELS.get(k, self.MODEL)
-            for k, _ in _MEMOIRE_SEGMENTS
-        }
+        seg_model_map = {k: modele_redaction for k, _ in _MEMOIRE_SEGMENTS}
         meta: dict = {
             "mode": "per-partie-parallele",
-            "default_model": self.MODEL,
+            "default_model": modele_redaction,
             "models": seg_model_map,
             "segments": [],
             "warnings": [],
@@ -722,7 +705,6 @@ class MemoireGenerator:
                     dynamic_block,
                     seg_key,
                     seg_subkeys,
-                    seg_model,
                     project_id,
                     progress_cb=avancement.rappel(i),
                     plan_segment=plan_par_partie.get(seg_key) or None,
@@ -828,7 +810,6 @@ class MemoireGenerator:
         if not sous_sections or cle not in sous_sections:
             raise ValueError(f"Sous-section inconnue : {part}.{cle}")
         prompt = self._construire_prompt(**contexte)
-        modele = modele_du_segment(part)
 
         def maj(local: float) -> None:
             if project_id:
@@ -837,7 +818,7 @@ class MemoireGenerator:
         parsed, meta = await asyncio.to_thread(
             self._sync_call_segment,
             prompt.stable_skills_block, prompt.org_block_text, prompt.dynamic_block,
-            part, [cle], modele, project_id,
+            part, [cle], project_id,
             progress_cb=maj, etiquette_journal=f"memoire_refaire_{part}_{cle}",
             plan_segment=[plan_partie] if plan_partie else None,
         )
@@ -859,7 +840,6 @@ class MemoireGenerator:
         dynamic_block: str,
         segment_key: str,
         segment_subkeys: list[str] | None,
-        model: str,
         project_id: str | None = None,
         progress_base: float = 0.0,
         progress_span: float = 1.0,
@@ -867,7 +847,7 @@ class MemoireGenerator:
         etiquette_journal: str | None = None,
         plan_segment: list[dict] | None = None,
     ) -> tuple[dict, dict]:
-        """Un appel streaming pour UNE SEULE partie du mémoire, avec `model` dédié.
+        """Un appel streaming pour UNE SEULE partie du mémoire, avec le modèle du rôle de rédaction.
 
         Retourne (parsed_json, seg_meta). NE LÈVE PAS sur troncature ou parse
         impossible (gracieux — l'appelant remplit des placeholders) ; ne lève
@@ -917,6 +897,9 @@ class MemoireGenerator:
 
         last_error = None
         raw = ""
+        # Modèle, réflexion éventuelle (`extra_body`) et absence de `temperature` : portés par la couche des modèles.
+        reglages = modeles.parametres(ROLE_REDACTION)
+        model = reglages["model"]
         seg_meta: dict = {"segment": segment_key, "model": model}
         for attempt in range(1, 4):
             t0 = time.monotonic()
@@ -929,19 +912,11 @@ class MemoireGenerator:
                 collected = ""
                 last_publish = time.time()
 
-                # temperature non transmis : déprécié pour claude-opus-4-7 (→ 400).
-                # Sonnet 5.x réfléchit par défaut (`disabled` → 400) : réflexion
-                # coupée par `between_tools`, comme Sonnet 4.6 qui n'en a pas.
-                extra = (
-                    {"extra_body": {"thinking": {"type": "between_tools"}}}
-                    if model.startswith("claude-sonnet-5") else {}
-                )
                 with self.client.messages.stream(
-                    model=model,
+                    **reglages,
                     max_tokens=32000,
                     system=system_blocks,
                     messages=[{"role": "user", "content": user_content}],
-                    **extra,
                 ) as stream:
                     for text in stream.text_stream:
                         collected += text

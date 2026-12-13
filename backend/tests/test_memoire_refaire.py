@@ -13,7 +13,8 @@ from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
-from services.ai.memoire_generator import MemoireGenerator, _MEMOIRE_SEGMENT_MODELS
+from services.ai import modeles
+from services.ai.memoire_generator import MemoireGenerator
 from tests.test_memoire_generator_segments import (
     _build_side_effect, _FakeStream, _make_org, _run, _subkeys,
 )
@@ -53,7 +54,7 @@ async def test_le_prefixe_est_identique_a_celui_de_la_generation(monkeypatch):
     assert json.dumps(k["system"], sort_keys=True) == json.dumps(appel_b["system"], sort_keys=True)
     assert k["messages"][0]["content"][:2] == appel_b["messages"][0]["content"][:2]
     assert "temperature" not in k and k["max_tokens"] == 32000
-    assert k["model"] == _MEMOIRE_SEGMENT_MODELS["partie_b"]
+    assert k["model"] == modeles.modele_pour("MODELE_REDACTION")
     assert not k["model"].startswith("claude-opus")
     # la consigne (dernier bloc, non caché) ne nomme que cette sous-section
     consigne = k["messages"][0]["content"][-1]["text"]
@@ -293,7 +294,7 @@ def test_estimation_deterministe_depuis_les_jetons_reels(client, db_session, tes
     # préfixe réel de la dernière génération : le plus grand préfixe des parties (200 + 80 000), écriture du cache à 125 % de l'entrée (2 $/M)
     assert e["jetons_prefixe"] == 80200
     assert e["base"] == "reel"
-    assert e["modele"] == _MEMOIRE_SEGMENT_MODELS["partie_b"]
+    assert e["modele"] == modeles.modele_pour("MODELE_REDACTION")
     attendu_usd = (80200 * 2.0 * 1.25 + e["jetons_sortie"] * 10.0) / 1_000_000
     assert e["cout_usd"] == pytest.approx(attendu_usd, rel=0.02)
     assert 0 < e["cout_eur"] < 1

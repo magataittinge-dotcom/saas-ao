@@ -1,8 +1,8 @@
 """
-Réécriture IA ciblée par passage (C9b) — Sonnet 5.5 (modèle de la génération du mémoire).
+Réécriture IA ciblée par passage (C9b) — le modèle du rôle de rédaction (celui de la génération du mémoire).
 
 Décision du 4/11 (recette Ozcan) : la réécriture quitte Opus 4.7 (~7× plus cher, sans gain visible sur un
-passage) pour le modèle qui écrit le mémoire (`memoire_generator.modele_du_segment`, réglage `MEMOIRE_MODELE`).
+passage) pour le modèle qui écrit le mémoire (rôle `MODELE_REDACTION`, `services/ai/modeles.py`).
 Opus n'est plus appelé ici. Plafond par jour et par organisation : `routers/memoire.py` (REECRIRE_MAX_PAR_JOUR).
 
 Réécrit UNIQUEMENT le passage sélectionné dans l'éditeur mémoire ; le reste
@@ -11,8 +11,8 @@ le front qui applique (accepter) ou non (rejeter).
 
 Gotchas respectés (CLAUDE.md) :
   • appel SDK enveloppé dans asyncio.to_thread (WSL2 : famine d'event-loop)
-  • PAS de `temperature` (refusée par Opus 4.7 → 400 ; jamais transmise, quel que soit le modèle)
-  • Sonnet 5.x réfléchit par défaut : réflexion coupée par `between_tools` (comme la génération)
+  • PAS de `temperature` : jamais transmise ; la réflexion par défaut du modèle est coupée par la couche
+    `services/ai/modeles.py` (`parametres`), comme pour la génération
 
 DTU (décision de Mohamed du 27/10, « une seule règle partout où l'IA écrit le
 mémoire ») : la réécriture reçoit la même liste fermée que la génération et sa
@@ -22,6 +22,7 @@ import asyncio
 import logging
 from typing import Optional
 
+from services.ai import modeles
 from services.ai.dtu_autorises import RegleDtu
 
 logger = logging.getLogger(__name__)
@@ -53,9 +54,8 @@ Règles STRICTES :
 
 
 def modele_de_reecriture() -> str:
-    """Le modèle de la réécriture : celui de la génération du mémoire (`MEMOIRE_MODELE` le force)."""
-    from services.ai.memoire_generator import modele_du_segment
-    return modele_du_segment("partie_b")
+    """Le modèle de la réécriture : celui du rôle de rédaction (le même que la génération du mémoire)."""
+    return modeles.modele_pour(modeles.ROLE_REDACTION)
 
 
 def _call_modele(passage: str, action: str, instruction: Optional[str],
@@ -68,13 +68,12 @@ def _call_modele(passage: str, action: str, instruction: Optional[str],
     if action == "insister":
         consigne = consigne.format(instruction=instruction)
 
-    modele = modele_de_reecriture()
-    # Jamais de `temperature`. Sonnet 5.x : la réflexion par défaut est coupée (`disabled` → 400, `between_tools` accepté).
-    extra = ({"extra_body": {"thinking": {"type": "between_tools"}}}
-             if modele.startswith("claude-sonnet-5") else {})
+    # Modèle, réflexion éventuelle (`extra_body`) et absence de `temperature` : portés par la couche des modèles.
+    reglages = modeles.parametres(modeles.ROLE_REDACTION)
+    modele = reglages["model"]
     client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
     response = client.messages.create(
-        model=modele,
+        **reglages,
         max_tokens=max(1024, min(len(passage) * 2, 8000)),
         system=_SYSTEM,
         messages=[{
@@ -82,7 +81,6 @@ def _call_modele(passage: str, action: str, instruction: Optional[str],
             "content": f"{consigne}\n\n{consigne_dtu}\n\nPassage :\n{passage}" if consigne_dtu
                        else f"{consigne}\n\nPassage :\n{passage}",
         }],
-        **extra,
     )
     # Jetons facturés : ligne du journal (nombres seulement) et collecte de la route, inscrite dans couts_ia.
     from services.jetons import ligne_jetons

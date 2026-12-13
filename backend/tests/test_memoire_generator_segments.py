@@ -17,8 +17,15 @@ import pytest
 from services.ai.memoire_generator import (
     MemoireGenerator,
     _MEMOIRE_SEGMENTS,
-    _MEMOIRE_SEGMENT_MODELS,
 )
+from services.ai import modeles
+
+_SEGMENTS = ("preambule", "partie_a", "partie_b", "partie_c")
+
+
+def _modele_redaction() -> str:
+    """Le modèle du rôle de rédaction : le même pour les 4 segments (ancienne table `_MEMOIRE_SEGMENT_MODELS`)."""
+    return modeles.modele_pour("MODELE_REDACTION")
 
 
 def _segment_of(instr: str) -> str:
@@ -175,7 +182,7 @@ async def test_model_per_segment_and_cache_grouping(monkeypatch):
     seq = []
     for kw in calls["kwargs"]:
         seg = _segment_of(kw["messages"][0]["content"][-1]["text"])
-        assert kw["model"] == _MEMOIRE_SEGMENT_MODELS[seg], (seg, kw["model"])
+        assert kw["model"] == _modele_redaction(), (seg, kw["model"])
         seq.append(kw["model"])
 
     # 2) regroupement cache : segments d'un même modèle consécutifs → switches
@@ -191,9 +198,9 @@ async def test_model_per_segment_and_cache_grouping(monkeypatch):
         assert content[1].get("cache_control") == {"type": "ephemeral"}
 
     # 4) meta logge le modèle par segment
-    assert result["_generation_meta"]["models"] == _MEMOIRE_SEGMENT_MODELS
+    assert result["_generation_meta"]["models"] == {k: _modele_redaction() for k in _SEGMENTS}
     for s in result["_generation_meta"]["segments"]:
-        assert s["model"] == _MEMOIRE_SEGMENT_MODELS[s["segment"]]
+        assert s["model"] == _modele_redaction()
 
 
 @pytest.mark.asyncio
@@ -242,13 +249,14 @@ async def test_sans_reglage_les_4_parties_sont_en_sonnet_55(monkeypatch):
     (`between_tools`), ni `temperature` ni prefill assistant."""
     from config import get_settings
     monkeypatch.setattr(get_settings(), "MEMOIRE_MODELE", "", raising=False)
+    monkeypatch.delenv("MODELE_REDACTION", raising=False)
     gen = MemoireGenerator()
     side_effect, calls = _build_side_effect()
     monkeypatch.setattr(gen.client.messages, "stream", side_effect)
 
     result = await _run(gen)
 
-    assert set(_MEMOIRE_SEGMENT_MODELS.values()) == {"claude-sonnet-5-5"}
+    assert {_modele_redaction()} == {"claude-sonnet-5-5"}
     assert [kw["model"] for kw in calls["kwargs"]] == ["claude-sonnet-5-5"] * 4
     for kw in calls["kwargs"]:
         assert kw["extra_body"] == {"thinking": {"type": "between_tools"}}
