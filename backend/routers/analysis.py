@@ -101,27 +101,10 @@ def _date_courte(iso: str | None) -> str | None:
     return f"{iso[8:10]}/{iso[5:7]}/{iso[0:4]}"
 
 
-@router.post("/{project_id}/analyze", dependencies=[Depends(exiger_budget_ia)])
-@limiter.limit("5/minute")
-async def trigger_analysis(
-    request: Request,
-    project_id: str,
-    payload: AnalyzeRequest | None = None,
-    user: User = Depends(get_auth_user),
-    db: Session = Depends(get_db),
-):
-    """Analyse d'un ou PLUSIEURS lots en un seul run (1 action utilisateur).
-
-    Multi-lots mutualisé : le tronc commun (RC/CCAP/AE) est analysé UNE
-    fois et partagé ; seul le spécifique (CCTP/DPGF filtrés) est analysé
-    par lot. body optionnel : {"lots": ["lot1", "lot2"]} (AnalyzeRequest)."""
-    project = _get_project_or_404(project_id, user.organization_id, db)
-    ensure_relaunchable(project)  # R12 — pas de relance sur projet clôturé
-    # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés et remboursés compris.
-    from services import plafonds_ia
-    plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_ANALYSE)
+async def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
+    """Ce que le lancement et l'estimation partagent : documents du projet, lots demandés (refus 400/422 identiques),
+    textes des passes. Rend (documents, lot_ids, texte de la passe 1, spécification par lot, fichiers tronqués)."""
     all_docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
-    docs_total = len(all_docs)
 
     if not all_docs:
         raise HTTPException(status_code=400, detail="Aucun document déposé pour ce projet")
@@ -143,13 +126,72 @@ async def trigger_analysis(
         _build_texts, all_docs, lot_ids, lot_names,
         project.selected_lot, project.selected_lot_name,
     )
-    docs_sent = max((s["docs_sent"] for s in lot_specs), default=docs_total)
 
     if not pass1_text and not any(s["pass2_text"] or s["pass2_commun"] for s in lot_specs):
         raise HTTPException(
             status_code=400,
             detail="Aucun texte extrait des documents. Déposez des PDF ou DOCX lisibles.",
         )
+    return all_docs, lot_ids, pass1_text, lot_specs, truncated_files
+
+
+@router.post("/{project_id}/analyze/estimation")
+@limiter.limit("30/minute")
+async def estimer_analyse(
+    request: Request,
+    project_id: str,
+    payload: AnalyzeRequest | None = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Combien d'unités coûterait ce lancement, sans rien lancer : aucun appel au modèle (donc pas de filet de budget
+    ni de plafond de lancements), aucune écriture, aucune unité, aucune réservation. Mêmes contrôles et mêmes refus
+    que `trigger_analysis`. La réponse ne porte ni texte de DCE ni nom de fichier."""
+    from services import borne_analyse
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    _, _, pass1_text, lot_specs, _ = await _preparer_textes(project, project_id, payload, db)
+    # La passe 1 n'est pas relue si des exigences communes existent déjà (voir `_run_analysis_job_corps`).
+    passe1_deja_lue = db.query(ComplianceItem.id).filter(
+        ComplianceItem.project_id == project_id, ComplianceItem.lot == "_commun").first() is not None
+    estimation = borne_analyse.estimer(pass1_text, lot_specs, passe1_deja_lue)
+    org = db.query(Organization).filter(Organization.id == user.organization_id).first()
+    statut = quota.get_quota_status(db, org)["analyses"]
+    solde = max(0, statut["limit"] - statut["used"])
+    return {
+        "lots": [{"lot_id": l.lot_id, "appels": l.appels_communs + l.appels_propres} for l in estimation.lots],
+        "appels": estimation.appels_reels,
+        "unites": estimation.unites,
+        "solde": solde,
+        "limite": statut["limit"],
+        "offre": org.plan or "free",
+        "confirmation_requise": estimation.unites > 1,
+        "suffisant": estimation.unites <= solde,
+        "depasse_plafond_dur": estimation.depasse_plafond_dur,
+    }
+
+
+@router.post("/{project_id}/analyze", dependencies=[Depends(exiger_budget_ia)])
+@limiter.limit("5/minute")
+async def trigger_analysis(
+    request: Request,
+    project_id: str,
+    payload: AnalyzeRequest | None = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Analyse d'un ou PLUSIEURS lots en un seul run (1 action utilisateur).
+
+    Multi-lots mutualisé : le tronc commun (RC/CCAP/AE) est analysé UNE
+    fois et partagé ; seul le spécifique (CCTP/DPGF filtrés) est analysé
+    par lot. body optionnel : {"lots": ["lot1", "lot2"]} (AnalyzeRequest)."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    ensure_relaunchable(project)  # R12 — pas de relance sur projet clôturé
+    # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés et remboursés compris.
+    from services import plafonds_ia
+    plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_ANALYSE)
+    all_docs, lot_ids, pass1_text, lot_specs, truncated_files = await _preparer_textes(project, project_id, payload, db)
+    docs_total = len(all_docs)
+    docs_sent = max((s["docs_sent"] for s in lot_specs), default=docs_total)
 
     logger.info("Analyse projet %s : %d lot(s) %s — tronc commun %d chars",
                 project_id, len(lot_specs), [s["lot_id"] for s in lot_specs], len(pass1_text))
