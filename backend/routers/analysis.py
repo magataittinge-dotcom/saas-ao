@@ -5,6 +5,7 @@ import logging
 import re
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -32,7 +33,7 @@ from services.document_tagger import (
     est_commune, get_documents_for_lot, _normalize_lot_num,
 )
 from services.dpgf_ouvrages import est_tableur, texte_ouvrages_du_lot
-from services import pipeline_tracker, quota
+from services import borne_analyse, pipeline_tracker, quota
 from services.chrono import chrono, chronometre
 from services.project_status import ensure_relaunchable
 
@@ -62,6 +63,9 @@ class AnalyzeRequest(BaseModel):
 
     lots: Optional[List[IdentifiantLot]] = Field(
         default=None, min_length=1, max_length=_MAX_LOTS_PAR_ANALYSE)
+    # 1a-2 — unités annoncées par le devis (POST /analyze/estimation) et confirmées par l'utilisateur. Le serveur
+    # recalcule toujours le coût : ce chiffre ne sert qu'à vérifier que le devis vu est encore le bon (412 sinon).
+    cout_confirme: Optional[int] = Field(default=None, ge=1, strict=True)
 
     @field_validator("lots")
     @classmethod
@@ -135,6 +139,58 @@ async def _preparer_textes(project, project_id: str, payload, db: Session) -> tu
     return all_docs, lot_ids, pass1_text, lot_specs, truncated_files
 
 
+async def _estimer(db: Session, project_id: str, pass1_text: str, lot_specs: list):
+    """Coût du lancement en unités (services/borne_analyse.py), même calcul pour le devis et pour le lancement.
+    La passe 1 n'est pas relue si des exigences communes existent déjà (voir `_run_analysis_job_corps`). Le découpage
+    des textes parcourt tout le dossier : dans un fil, jamais dans la boucle d'événements."""
+    passe1_deja_lue = db.query(ComplianceItem.id).filter(
+        ComplianceItem.project_id == project_id, ComplianceItem.lot == "_commun").first() is not None
+    return await asyncio.to_thread(borne_analyse.estimer, pass1_text, lot_specs, passe1_deja_lue)
+
+
+MSG_PLAFOND_DUR = ("Ce dossier est trop volumineux pour une seule analyse. Analysez-le lot par lot, "
+                   "ou retirez les pièces en double.")
+
+
+def _exiger_solde(db: Session, org: Organization, unites: int, n_lots: int) -> None:
+    """402 (le front ouvre la grille des offres) si le solde ne couvre pas TOUT le lancement : jamais d'analyse
+    partielle. Appelé avant la prise du créneau, puis de nouveau sous le verrou de l'organisation, dans la
+    transaction qui décompte (deux lancements concurrents ne dépassent jamais le quota)."""
+    status = quota.get_quota_status(db, org)
+    reste = max(0, status["analyses"]["limit"] - status["analyses"]["used"])
+    if reste < 1:
+        # Quota épuisé (essai utilisé, essai refusé à ce SIRET, quota du mois atteint) : messages existants.
+        quota.check_quota(db, org, "analysis")
+    if (org.plan or "free") == "free":
+        # L'AO offert couvre 1 unité, donc un seul lot.
+        if n_lots > 1:
+            raise HTTPException(status_code=402, detail=(
+                f"Votre AO offert couvre 1 analyse, soit un seul lot. Ce lancement en compte {n_lots}. "
+                "Analysez un seul lot, ou choisissez une offre."))
+        if unites > 1:
+            raise HTTPException(status_code=402, detail=(
+                f"Votre AO offert couvre 1 analyse, soit un seul lot. Ce dossier en compte {unites}. "
+                "Retirez les pièces en double, ou choisissez une offre."))
+        return
+    if unites > reste:
+        raise HTTPException(status_code=402, detail=(
+            f"Ce lancement compte pour {_accord(unites, 'analyse', 'analyses')}, il vous en reste {reste} ce mois : "
+            f"il en manque {unites - reste}. "
+            + quota.suite_quota_atteint(org.plan, _date_courte(status["period_end"]))))
+
+
+def _exiger_devis(unites: int, cout_confirme: int | None) -> None:
+    """412 si le coût confirmé n'est plus celui que le serveur recalcule, ou s'il manque alors que le lancement
+    compte plus d'une unité. Absent à une unité : accepté (la relance existante n'envoie rien)."""
+    if cout_confirme is None and unites > 1:
+        raise HTTPException(status_code=412, detail=(
+            f"Ce lancement compte pour {_accord(unites, 'analyse', 'analyses')} : confirmez-le avant de lancer."))
+    if cout_confirme is not None and cout_confirme != unites:
+        raise HTTPException(status_code=412, detail=(
+            "Le dossier a changé depuis le devis : ce lancement compte maintenant pour "
+            f"{_accord(unites, 'analyse', 'analyses')}."))
+
+
 @router.post("/{project_id}/analyze/estimation")
 @limiter.limit("30/minute")
 async def estimer_analyse(
@@ -147,13 +203,9 @@ async def estimer_analyse(
     """Combien d'unités coûterait ce lancement, sans rien lancer : aucun appel au modèle (donc pas de filet de budget
     ni de plafond de lancements), aucune écriture, aucune unité, aucune réservation. Mêmes contrôles et mêmes refus
     que `trigger_analysis`. La réponse ne porte ni texte de DCE ni nom de fichier."""
-    from services import borne_analyse
     project = _get_project_or_404(project_id, user.organization_id, db)
     _, _, pass1_text, lot_specs, _ = await _preparer_textes(project, project_id, payload, db)
-    # La passe 1 n'est pas relue si des exigences communes existent déjà (voir `_run_analysis_job_corps`).
-    passe1_deja_lue = db.query(ComplianceItem.id).filter(
-        ComplianceItem.project_id == project_id, ComplianceItem.lot == "_commun").first() is not None
-    estimation = borne_analyse.estimer(pass1_text, lot_specs, passe1_deja_lue)
+    estimation = await _estimer(db, project_id, pass1_text, lot_specs)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     statut = quota.get_quota_status(db, org)["analyses"]
     solde = max(0, statut["limit"] - statut["used"])
@@ -196,28 +248,17 @@ async def trigger_analysis(
     logger.info("Analyse projet %s : %d lot(s) %s — tronc commun %d chars",
                 project_id, len(lot_specs), [s["lot_id"] for s in lot_specs], len(pass1_text))
 
-    # ── Quota (C1) : 1 unité PAR LOT, décomptée AU LANCEMENT ─────────────────
+    # ── Quota (C1, 1a-2) : le COÛT CALCULÉ du lancement, décompté AU LANCEMENT ──
+    # Coût = unités de l'ensemble du lancement (services/borne_analyse.py), recalculé ici : le chiffre confirmé par le
+    # client n'est jamais cru. Tous les refus ci-dessous passent AVANT le créneau et avant toute consommation.
+    estimation = await _estimer(db, project_id, pass1_text, lot_specs)
+    unites = estimation.unites
+    if estimation.depasse_plafond_dur:
+        raise HTTPException(status_code=422, detail=MSG_PLAFOND_DUR)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     quota.exiger_siret_pour_essai(org)   # S-05 — derrière ESSAI_EXIGE_SIRET (éteinte par défaut)
-    status = quota.get_quota_status(db, org)
-    limit = status["analyses"]["limit"]
-    if status["analyses"]["used"] + len(lot_specs) > limit:
-        # Audit #10 — même blocage doux que check_quota : CTA upgrade
-        # explicite, et jamais « ce mois » en plan free (essai à vie).
-        remaining = max(0, limit - status["analyses"]["used"])
-        if (org.plan or "free") == "free":
-            detail = (
-                f"Quota insuffisant : {_accord(len(lot_specs), 'lot demandé', 'lots demandés')}, "
-                f"{_accord(remaining, 'analyse restante', 'analyses restantes')} sur votre essai gratuit. "
-                + quota.upgrade_invitation("free")
-            )
-        else:
-            detail = (
-                f"Quota insuffisant : {_accord(len(lot_specs), 'lot demandé', 'lots demandés')}, "
-                f"{_accord(remaining, 'analyse restante', 'analyses restantes')} ce mois. "
-                + quota.suite_quota_atteint(org.plan, _date_courte(status["period_end"]))
-            )
-        raise HTTPException(status_code=402, detail=detail)
+    _exiger_solde(db, org, unites, len(lot_specs))
+    _exiger_devis(unites, payload.cout_confirme if payload else None)
 
     thread_name = f"synorix-analysis-{project_id[:12]}"
 
@@ -250,17 +291,21 @@ async def trigger_analysis(
             detail="Service IA momentanément indisponible — réessayez dans quelques minutes.",
         )
 
-    # Verrou org (anti-TOCTOU R3) : check_quota + consume sérialisés pour
-    # l'org — deux projets concurrents ne dépassent plus la limite. Les
-    # lignes consommées sont retenues par id pour un refund exact (R4).
+    # Verrou org (anti-TOCTOU R3) : recontrôle du solde + consommation sérialisés
+    # pour l'org — deux projets concurrents ne dépassent plus la limite. Les
+    # `unites` lignes sont décomptées toutes ou aucune (une seule transaction) et
+    # retenues par id pour un refund exact (R4). Colonne `lot` : le lot quand le
+    # lancement n'en a qu'un ; sinon vide — l'unité appartient au lancement, pas à
+    # un lot (personne ne lit cette colonne pour décider : refunds par id).
     quota.advisory_org_lock(db, org.id)
-    consumed_rows = {}
-    for spec in lot_specs:
-        quota.check_quota(db, org, "analysis")
-        consumed_rows[spec["lot_id"]] = quota.consume(
-            db, org, "analysis", project_id=project_id, lot=spec["lot_id"])
-    db.flush()  # attribue les ids des consommations (dispo sans commit)
-    consumed_ids = {lot: row.id for lot, row in consumed_rows.items()}
+    try:
+        _exiger_solde(db, org, unites, len(lot_specs))
+    except HTTPException:
+        db.rollback()  # relâche le créneau réservé (statut inchangé) + le verrou
+        raise
+    seul_lot = lot_specs[0]["lot_id"] if len(lot_specs) == 1 else None
+    consumed_rows = quota.consume_n(db, org, "analysis", unites, project_id=project_id, lot=seul_lot)
+    registre = UnitesDuRun([row.id for row in consumed_rows], estimation)
 
     # Update step before analysis — current_step ne RÉGRESSE plus jamais :
     # un échec d'analyse laisse le projet à l'étape analyse avec un statut
@@ -275,7 +320,7 @@ async def trigger_analysis(
     project.processing_detail = ""
     # R5 — trace les unités du run EN COURS : si le process meurt avant la
     # livraison, la réconciliation au boot les recréditera exactement.
-    project.active_run_consumptions = json.dumps(list(consumed_ids.values()))
+    project.active_run_consumptions = json.dumps(list(registre.ids))
     db.commit()  # persiste créneau + consommations + trace, relâche les verrous
 
     pipeline_tracker.start_pipeline(project_id, "analysis")
@@ -288,7 +333,7 @@ async def trigger_analysis(
     thread = threading.Thread(
         target=_run_analysis_job,
         args=(project_id, org_id, pass1_text, lot_specs,
-              docs_sent, docs_total, truncated_files, consumed_ids),
+              docs_sent, docs_total, truncated_files, registre),
         kwargs={"reservation": budget_ia.reservation_de(request)},   # S-01 : sa réservation, exacte
         daemon=True,
         name=thread_name,
@@ -301,6 +346,7 @@ async def trigger_analysis(
         "lots": [s["lot_id"] for s in lot_specs],
         "docs_sent": docs_sent,
         "docs_total": docs_total,
+        "unites": unites,
     }
 
 
@@ -504,21 +550,32 @@ def _requirements_from_rows(rows) -> list:
     } for r in rows]
 
 
-def _refund_lots(db, consumed_ids: dict, lot_ids: list) -> None:
-    """Échec TECHNIQUE (panne API/5xx/crédit) : rembourse EXACTEMENT les
-    unités décomptées par CE run pour les lots donnés, par id (R4) — jamais
-    « la ligne la plus récente », donc jamais l'unité livrée d'un autre run.
-    Idempotent (un lot déjà remboursé = id absent) ; jamais appelé quand
-    l'IA a tourné mais que le DCE n'a rien donné (no_requirements : due)."""
-    ids = [consumed_ids.get(lot_id) for lot_id in lot_ids]
-    ids = [i for i in ids if i]
-    if not ids:
+@dataclass
+class UnitesDuRun:
+    """Unités décomptées par CE lancement (ids exacts, R4) et l'estimation qui les a chiffrées (1a-2). Les unités
+    ne sont attachées à aucun lot : ce qui reste dû se recalcule sur les lots encore dus (`_rendre_unites`)."""
+    ids: list
+    estimation: borne_analyse.Estimation
+
+
+def _rendre_unites(db, registre: UnitesDuRun, lots_dus) -> None:
+    """Échec TECHNIQUE (panne API/5xx/crédit) d'un ou plusieurs lots : ce qui reste dû est
+    `borne_analyse.unites_pour(estimation, lots_dus)` — lots livrés ou encore en cours, hors lots en échec ; tout
+    échoue → 0. Rend la DIFFÉRENCE avec les unités encore détenues, EXACTEMENT par id (R4) — jamais « la ligne la
+    plus récente », donc jamais l'unité livrée d'un autre run. Idempotent (rappelé pour les mêmes lots : la
+    différence est nulle) ; jamais appelé quand l'IA a tourné mais que le DCE n'a rien donné (no_requirements : due)."""
+    if not registre.ids:
+        return
+    dues = borne_analyse.unites_pour(registre.estimation, lots_dus)
+    a_rendre = registre.ids[dues:] if dues < len(registre.ids) else []
+    if not a_rendre:
         return
     try:
-        quota.refund_ids(db, ids)
+        quota.refund_ids(db, a_rendre)
         db.commit()
+        del registre.ids[dues:]
     except Exception:
-        logger.exception("Refund quota impossible (lots=%s)", lot_ids)
+        logger.exception("Refund quota impossible (unités à rendre : %d)", len(a_rendre))
         db.rollback()
 
 
@@ -548,13 +605,15 @@ def _run_analysis_job_corps(
     docs_sent: int,
     docs_total: int,
     truncated_files: list,
-    consumed_ids: dict,
+    registre: UnitesDuRun,
 ) -> None:
     """Analyse multi-lots MUTUALISÉE — thread démon, session DB propre.
 
     Tronc commun (pass1) : réutilisé s'il existe déjà en base ('_commun'),
     sinon analysé une fois. Spécifique (pass2) : par lot, en parallèle
-    borné (2). Jamais d'exception qui fuit."""
+    borné (2). Jamais d'exception qui fuit. `registre` : unités décomptées au
+    lancement ; à chaque échec technique, `_rendre_unites` rend ce qui n'est
+    plus dû (lots en échec retirés du calcul)."""
     from concurrent.futures import ThreadPoolExecutor
     from database import SessionLocal
     from services.ai.dce_analyzer import _build_dce_skills
@@ -601,19 +660,19 @@ def _run_analysis_job_corps(
                 _persist_scope(db, project_id, commun_reqs, "_commun", also_null=True)
         except ClaudeRateLimitError as e:
             logger.warning(f"Rate limit Anthropic projet {project_id}: {e}")
-            _refund_lots(db, consumed_ids, [s["lot_id"] for s in lot_specs])
+            _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, "Limite Anthropic atteinte. Relancez dans une minute.", "rate_limit")
             return
         except ClaudeAuthenticationError as e:
             # B9 — clé refusée : échec propre, unités rendues (plus jamais de
             # jeu de démonstration enregistré comme une vraie analyse).
             logger.error("Clé API refusée (analyse %s) : %s", project_id, e)
-            _refund_lots(db, consumed_ids, [s["lot_id"] for s in lot_specs])
+            _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, _MSG_IA_INDISPONIBLE, "auth")
             return
         except Exception as e:
             logger.error(f"Erreur analyse IA (tronc commun) {project_id}: {e}", exc_info=True)
-            _refund_lots(db, consumed_ids, [s["lot_id"] for s in lot_specs])
+            _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, "Erreur lors de l'analyse IA. Relancez l'analyse.", str(e))
             return
 
@@ -666,6 +725,10 @@ def _run_analysis_job_corps(
         results = []
         failed_lots = []
         failed_lot_ids = set()
+
+        def _lots_dus():
+            # Lots livrés ou encore en cours : tous, sauf ceux déjà en échec.
+            return [s["lot_id"] for s in lot_specs if s["lot_id"] not in failed_lot_ids]
         try:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 # S-01 — `transmettre` : la collecte des jetons (couts_ia) suit chaque fil du pool.
@@ -677,16 +740,16 @@ def _run_analysis_job_corps(
                     except ClaudeRateLimitError:
                         failed_lots.append("rate_limit")
                         failed_lot_ids.add(spec["lot_id"])
-                        _refund_lots(db, consumed_ids, [spec["lot_id"]])
+                        _rendre_unites(db, registre, _lots_dus())
                     except ClaudeAuthenticationError:
                         failed_lots.append("auth")   # B9
                         failed_lot_ids.add(spec["lot_id"])
-                        _refund_lots(db, consumed_ids, [spec["lot_id"]])
+                        _rendre_unites(db, registre, _lots_dus())
                     except Exception as e:
                         logger.error("Analyse lot échouée: %s", e, exc_info=True)
                         failed_lots.append(str(e))
                         failed_lot_ids.add(spec["lot_id"])
-                        _refund_lots(db, consumed_ids, [spec["lot_id"]])
+                        _rendre_unites(db, registre, _lots_dus())
         except Exception as e:
             # Exception au niveau du pool (submit/__exit__) : les lots ni
             # aboutis ni déjà remboursés restent consommés sans livraison —
@@ -699,7 +762,7 @@ def _run_analysis_job_corps(
             for lot_id in orphaned:
                 failed_lots.append(str(e))
                 failed_lot_ids.add(lot_id)
-            _refund_lots(db, consumed_ids, orphaned)
+            _rendre_unites(db, registre, _lots_dus())
 
         if not results and failed_lots:
             _fail_analysis(project_id,
@@ -738,14 +801,12 @@ def _run_analysis_job_corps(
                            failed_lots=failed_lots, lots_livres=delivered_lots)
     except Exception as e:
         logger.error(f"Analyse {project_id} : échec de finalisation: {e}", exc_info=True)
-        # Refund EXACT : uniquement les lots NON livrés et pas déjà remboursés
-        # (fini le blanket « tout rembourser » qui offrait les lots livrés et
-        # pouvait supprimer l'unité d'un run historique, cf. R4).
+        # Refund EXACT : seuls les lots NON livrés sont retirés du calcul ; les
+        # lots livrés restent dus (fini le blanket « tout rembourser » qui
+        # offrait les lots livrés et pouvait supprimer l'unité d'un run
+        # historique, cf. R4). Les lots déjà en échec ont déjà été retirés.
         _delivered = locals().get("delivered_lots", set())
-        _failed = locals().get("failed_lot_ids", set())
-        undelivered = [s["lot_id"] for s in lot_specs
-                       if s["lot_id"] not in _delivered and s["lot_id"] not in _failed]
-        _refund_lots(db, consumed_ids, undelivered)
+        _rendre_unites(db, registre, [s["lot_id"] for s in lot_specs if s["lot_id"] in _delivered])
         _fail_analysis(project_id, "Erreur lors de l'enregistrement des résultats. Relancez l'analyse.", str(e))
     finally:
         db.close()

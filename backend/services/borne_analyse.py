@@ -103,10 +103,23 @@ def _appels(texte: str | None) -> int:
 
 
 def estimer(pass1_text: str | None, lot_specs: list[dict], passe1_deja_lue: bool) -> Estimation:
-    """Compte les appels de chaque texte (fonction pure : aucun appel au modèle) et en tire les unités."""
+    """Compte les appels de chaque texte (fonction pure : aucun appel au modèle) et en tire les unités.
+
+    Découpage coûteux (texte entier parcouru) : appelée hors de la boucle d'événements (`asyncio.to_thread`), et chaque
+    texte distinct n'est découpé qu'une fois par appel (les pièces communes sont identiques d'un lot à l'autre).
+    Mémoire locale à l'appel, jamais de cache global."""
+    comptes: dict[str, int] = {}
+
+    def compter(texte: str | None) -> int:
+        if not texte:
+            return 0
+        if texte not in comptes:
+            comptes[texte] = _appels(texte)
+        return comptes[texte]
+
     return Estimation(
-        appels_passe1=0 if passe1_deja_lue else _appels(pass1_text),
-        lots=tuple(LotEstime(str(s["lot_id"]), _appels(s.get("pass2_commun")), _appels(s.get("pass2_text")))
+        appels_passe1=0 if passe1_deja_lue else compter(pass1_text),
+        lots=tuple(LotEstime(str(s["lot_id"]), compter(s.get("pass2_commun")), compter(s.get("pass2_text")))
                    for s in lot_specs),
         tranches_par_unite=tranches_par_unite(),
         coef_relecture=coef_relecture(),

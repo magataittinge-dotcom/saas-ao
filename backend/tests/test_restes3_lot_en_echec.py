@@ -46,7 +46,7 @@ def test_un_lot_en_echec_n_est_pas_range_comme_analyse(db_session, test_org, mon
     db_session.commit()
 
     analysis._run_analysis_job_corps(PID, test_org.id, "Règlement inventé. " * 5, [_spec("lot1"), _spec("lot2")],
-                                     1, 1, [], {})
+                                     1, 1, [], analysis.UnitesDuRun([], None))
 
     db_session.expire_all()
     projet = db_session.get(Project, PID)

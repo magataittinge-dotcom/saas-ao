@@ -68,13 +68,16 @@ def test_corps_invalide_422_sans_unite(client, db_session, test_org, corps):
     assert db_session.get(Project, "proj-b10").processing_status != "analyzing"
 
 
-def test_lots_detectes_une_unite_par_lot(client, db_session, test_org):
+def test_lots_detectes_cout_du_lancement(client, db_session, test_org):
+    """1a-2 — le lancement décompte son coût calculé (services/borne_analyse.py), plus 1 unité par lot :
+    deux petits lots lancés ensemble = 1 unité (ce test attendait 2 unités avant, sous le nom
+    `test_lots_detectes_une_unite_par_lot`)."""
     _projet(db_session, test_org.id, "proj-b10-ok")
     r = client.post("/api/projects/proj-b10-ok/analyze", json={"lots": ["lot1", "lot2"]})
     assert r.status_code == 200, r.text
-    assert r.json()["lots"] == ["lot1", "lot2"]
+    assert r.json()["lots"] == ["lot1", "lot2"] and r.json()["unites"] == 1
     _attendre()
-    assert _unites(db_session, test_org.id) == 2
+    assert _unites(db_session, test_org.id) == 1
 
 
 def test_lot_ajoute_a_la_main_reste_accepte(client, db_session, test_org):
@@ -84,7 +87,7 @@ def test_lot_ajoute_a_la_main_reste_accepte(client, db_session, test_org):
     r = client.post("/api/projects/proj-b10-main/analyze", json={"lots": ["lot1", "lot7"]})
     assert r.status_code == 200, r.text
     _attendre()
-    assert _unites(db_session, test_org.id) == 2
+    assert _unites(db_session, test_org.id) == 1      # 1a-2 : coût du lancement (1 appel), plus 1 unité par lot
 
 
 @pytest.mark.parametrize("corps", [None, {}])
@@ -99,7 +102,7 @@ def test_sans_liste_le_lot_selectionne(client, db_session, test_org, corps):
 
 
 def test_echec_rend_chaque_unite(client, db_session, test_org, monkeypatch):
-    """Lots uniques : chaque unité décomptée est rendue en cas d'échec."""
+    """Lots uniques : chaque unité décomptée est rendue en cas d'échec (1a-2 : tout échoue → tout rendu)."""
     from services.ai import dce_analyzer
 
     def _panne(self, *a, **kw):

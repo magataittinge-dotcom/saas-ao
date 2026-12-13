@@ -1,7 +1,8 @@
 """
 Quotas mensuels (C1) — compteurs + enforcement.
 
-Unité produit : 1 analyse = 1 unité ; 1 mémoire (par lot généré) = 1 unité.
+Unité produit : 1 analyse = son coût calculé en unités pour l'ensemble du lancement
+(services/borne_analyse.py, décompté par `consume_n`) ; 1 mémoire (par lot généré) = 1 unité.
 
 Limites par offre (grille du 2026-10-22, quotas revus le 2026-11-11 : plus
 aucune offre illimitée — mêmes chiffres que frontend/src/lib/offres.ts,
@@ -190,6 +191,22 @@ def consume(
     )
     db.add(row)
     return row
+
+
+def consume_n(
+    db: Session,
+    org: Organization,
+    kind: str,
+    n: int,
+    project_id: Optional[str] = None,
+    lot: Optional[str] = None,
+) -> list[QuotaConsumption]:
+    """Décompte n unités d'un coup (analyse : coût calculé du lancement, services/borne_analyse.py). Toutes ou
+    aucune : les lignes sont ajoutées à la transaction de l'appelant, qui committe (ou annule) l'ensemble, après
+    le recontrôle du solde sous `advisory_org_lock`. Ids attribués au retour (refund exact par id, R4)."""
+    rows = [consume(db, org, kind, project_id=project_id, lot=lot) for _ in range(max(0, n))]
+    db.flush()
+    return rows
 
 
 def refund(

@@ -6,7 +6,8 @@ Multi-lots mutualisé (échelle « démo Sionneau »).
     est analysé par lot.
   • Un run sur d'autres lots RÉUTILISE le tronc commun (0 appel pass1) et
     ne touche PAS aux exigences des lots déjà analysés (fini l'écrasement).
-  • 1 POST = N lots (une action utilisateur) ; quota = 1 unité PAR lot.
+  • 1 POST = N lots (une action utilisateur) ; quota = coût calculé du lancement
+    (services/borne_analyse.py, 1a-2) : deux petits lots lancés ensemble = 1 unité.
 """
 import threading
 from datetime import date
@@ -94,11 +95,11 @@ def test_multilots_one_pass1_shared(client, db_session, test_org):
     lots = sorted(set(i.lot for i in items))
     assert lots == ["_commun", "lot1", "lot2"], lots
 
-    # Quota : 1 unité PAR lot
+    # Quota (1a-2) : le coût calculé du lancement, plus 1 unité par lot — 3 appels en tout, 1 unité
     used = db_session.query(QuotaConsumption).filter(
         QuotaConsumption.organization_id == test_org.id,
         QuotaConsumption.kind == "analysis").count()
-    assert used == 2
+    assert used == 1
 
 
 def test_second_run_reuses_commun_and_keeps_other_lots(client, db_session, test_org):

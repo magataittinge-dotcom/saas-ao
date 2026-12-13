@@ -198,32 +198,40 @@ def test_multilot_402_free_has_upgrade_cta_and_no_monthly_wording(
     client, db_session, test_org, no_rate_limit,
 ):
     """Audit #10 — le pré-check multi-lots court-circuitait check_quota :
-    message sans CTA upgrade et « ce mois » faux en plan free (essai à vie)."""
+    message sans CTA upgrade et « ce mois » faux en plan free (essai à vie).
+    1a-2 — l'AO offert couvre un seul lot : le message le dit et invite à choisir une offre."""
     _make_analyzable_project(db_session, test_org.id, "proj-q402a")
 
     resp = client.post("/api/projects/proj-q402a/analyze",
                        json={"lots": ["lot1", "lot2"]})
     assert resp.status_code == 402
     detail = resp.json()["detail"]
-    assert "Pro" in detail            # CTA upgrade explicite
-    assert "essai" in detail          # libellé free correct
+    assert "choisissez une offre" in detail   # CTA explicite (le front ouvre la grille des offres)
+    assert "AO offert" in detail and "un seul lot" in detail   # libellé free correct
     assert "ce mois" not in detail    # pas de fenêtre mensuelle en essai
 
 
+def _lancement_a_deux_unites(monkeypatch):
+    """1a-2 — le coût est celui du lancement (services/borne_analyse.py), plus 1 unité par lot : 31 appels → 2 unités."""
+    from services.ai import dce_analyzer
+    monkeypatch.setattr(dce_analyzer, "_build_call_texts", lambda t: [t] * 31)
+
+
 def test_multilot_402_pro_points_to_business(
-    client, db_session, test_org, no_rate_limit,
+    client, db_session, test_org, no_rate_limit, monkeypatch,
 ):
     test_org.plan = "pro"
     db_session.commit()
     _consume_n(db_session, test_org.id, "analysis", 29)
     _make_analyzable_project(db_session, test_org.id, "proj-q402b")
+    _lancement_a_deux_unites(monkeypatch)
 
     resp = client.post("/api/projects/proj-q402b/analyze",
                        json={"lots": ["lot1", "lot2"]})
     assert resp.status_code == 402
     detail = resp.json()["detail"]
     assert "Business" in detail
-    assert "1 analyse restante" in detail
+    assert "il vous en reste 1 ce mois : il en manque 1" in detail
     assert "(s)" not in detail  # accords écrits, jamais de pluriel entre parenthèses à l'écran
 
 
@@ -256,8 +264,9 @@ def test_analysis_technical_failure_refunds_unit(
 def test_analysis_partial_failure_refunds_only_failed_lot(
     client, db_session, test_org, no_rate_limit, monkeypatch,
 ):
-    """2 lots : lot1 réussit, lot2 tombe en panne API → seule l'unité du
-    lot2 est remboursée (le lot1 livré reste dû)."""
+    """2 lots : lot1 réussit, lot2 tombe en panne API → seule la part du
+    lot2 est remboursée (le lot1 livré reste dû). 1a-2 : 3 appels, 2 appels par
+    unité → le lancement coûte 2 unités, le lot1 seul en vaut 1 : 1 rendue."""
     from datetime import date
     from services.ai import dce_analyzer, checklist_matcher
 
@@ -293,7 +302,8 @@ def test_analysis_partial_failure_refunds_only_failed_lot(
         return []
     monkeypatch.setattr(checklist_matcher.ChecklistMatcher, "match", _nomatch)
 
-    resp = client.post("/api/projects/proj-q2b/analyze", json={"lots": ["lot1", "lot2"]})
+    monkeypatch.setenv("ANALYSE_TRANCHES_PAR_UNITE", "2")
+    resp = client.post("/api/projects/proj-q2b/analyze", json={"lots": ["lot1", "lot2"], "cout_confirme": 2})
     assert resp.status_code == 200, resp.text
     _join_analysis()
 
@@ -302,7 +312,7 @@ def test_analysis_partial_failure_refunds_only_failed_lot(
         QuotaConsumption.kind == "analysis",
     ).all()
     assert len(rows) == 1
-    assert rows[0].lot == "lot1"
+    assert rows[0].lot is None    # plusieurs lots : l'unité appartient au lancement (1a-2)
 
 
 def test_analysis_no_requirements_not_refunded(
@@ -547,16 +557,17 @@ def test_business_au_quota_ne_propose_pas_d_offre_superieure(db_session, test_or
         assert interdit not in detail, interdit
 
 
-def test_multilot_402_business_dit_la_remise_a_zero(client, db_session, test_org, no_rate_limit):
+def test_multilot_402_business_dit_la_remise_a_zero(client, db_session, test_org, no_rate_limit, monkeypatch):
     test_org.plan = "business"
     db_session.commit()
     _consume_n(db_session, test_org.id, "analysis", 69)
     _make_analyzable_project(db_session, test_org.id, "proj-q402c")
+    _lancement_a_deux_unites(monkeypatch)
 
     resp = client.post("/api/projects/proj-q402c/analyze", json={"lots": ["lot1", "lot2"]})
     assert resp.status_code == 402
     detail = resp.json()["detail"]
-    assert "1 analyse restante" in detail
+    assert "il vous en reste 1 ce mois : il en manque 1" in detail
     assert "se remet à zéro le " in detail
     assert "Passez" not in detail and "Choisissez" not in detail
 
