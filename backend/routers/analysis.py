@@ -34,6 +34,7 @@ from services.document_tagger import (
 )
 from services.dpgf_ouvrages import est_tableur, texte_ouvrages_du_lot
 from services import borne_analyse, pipeline_tracker, quota
+from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.project_status import ensure_relaunchable
 
@@ -487,6 +488,9 @@ def _build_lot_spec(all_docs, lot_id, lot_names, selected_lot, selected_lot_name
 
 # B9 — même formule que la garde pré-vol (503) : le service ne peut pas servir.
 _MSG_IA_INDISPONIBLE = "Service IA momentanément indisponible. Relancez l'analyse dans quelques minutes."
+# 1c — le coût réel du run a dépassé son plafond (`ANALYSE_COUT_MAX_EUR` × unités décomptées au lancement).
+MSG_ARRET_COUT = ("L'analyse a été arrêtée, ce dossier dépasse ce qu'une analyse peut lire. "
+                  "Elle ne vous est pas décomptée.")
 
 
 def _fail_analysis(project_id: str, user_message: str, tracker_reason: str) -> None:
@@ -587,19 +591,54 @@ def _rendre_unites(db, registre: UnitesDuRun, lots_dus) -> None:
 
 def _run_analysis_job(*args, **kwargs) -> None:
     """S-01 — le travail ci-dessous, et ses jetons facturés (lignes « jetons » du journal) inscrits dans `couts_ia`
-    à la fin, réussite ou échec, et la réservation du budget d'IA réglée (services/budget_ia.py)."""
-    from services import couts_ia, jetons
+    à la fin, réussite ou échec, et la réservation du budget d'IA réglée (services/budget_ia.py).
+
+    1c — plafond de coût réel du run posé dans son contexte (`services/garde_cout.py`) : `ANALYSE_COUT_MAX_EUR` ×
+    unités décomptées AU LANCEMENT (avant tout remboursement) ; et une ligne de calibrage au journal à la fin de
+    chaque lancement (réussite, échec, arrêt)."""
+    from services import couts_ia, garde_cout, jetons
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
-    with jetons.collecter() as collecte:
+    registre = kwargs.get("registre", args[7] if len(args) > 7 else None)
+    unites = len(registre.ids) if registre is not None else 0
+    plafond = borne_analyse.cout_max_eur() * unites
+    issue = "echec"
+    with jetons.collecter() as collecte, garde_cout.plafonner(plafond):
         try:
-            return _run_analysis_job_corps(*args, **kwargs)
+            issue = _run_analysis_job_corps(*args, **kwargs) or "echec"
         finally:
+            _journaliser_calibrage(project_id, registre, unites, plafond, collecte, issue)
             if org_id:
                 couts_ia.enregistrer_collecte(
                     org_id, "analyse", collecte, reference=project_id,
                     reservation=reservation)
+
+
+def _journaliser_calibrage(project_id, registre, unites: int, plafond: float, collecte: list, issue: str) -> None:
+    """1c — la ligne `calibrage` du lancement (`borne_analyse.ligne_calibrage`). Ne lève jamais."""
+    from services import couts_ia
+    try:
+        if registre is None or registre.estimation is None:
+            return
+        cout = sum(couts_ia.calculer(modele, usage)[1] for modele, usage in collecte)
+        logger.info(borne_analyse.ligne_calibrage(
+            registre.estimation, appels_reels=len(collecte), unites=unites,
+            unites_rendues=unites - len(registre.ids), cout_eur=cout, plafond_eur=plafond, issue=issue,
+            projet=project_id))
+    except Exception:
+        logger.warning("Ligne de calibrage impossible (analyse %s)", project_id, exc_info=True)
+
+
+def _arreter_pour_cout(db, registre: "UnitesDuRun", project_id: str, arret: CoutMaxDepasse) -> str:
+    """1c — le coût réel du run dépasse son plafond : le run ENTIER s'arrête. Aucun lot n'est livré par ce run (même
+    ceux qui ont fini), TOUTES les unités du lancement sont rendues (par id, R4), le dossier passe en erreur (R5 : la
+    trace du run est vidée par `_fail_analysis`). Le coût déjà dépensé est inscrit par l'enveloppe (`finally`)."""
+    logger.warning("Analyse %s arrêtée par la garde de coût : %.4f € > %.2f €",
+                   project_id, arret.cout_eur, arret.plafond_eur)
+    _rendre_unites(db, registre, [])
+    _fail_analysis(project_id, MSG_ARRET_COUT, "cout_max")
+    return "arret_cout"
 
 
 @chronometre("analyse", lot=lambda a: [s.get("lot_id") for s in a.get("lot_specs") or []])
@@ -619,7 +658,8 @@ def _run_analysis_job_corps(
     sinon analysé une fois. Spécifique (pass2) : par lot, en parallèle
     borné (2). Jamais d'exception qui fuit. `registre` : unités décomptées au
     lancement ; à chaque échec technique, `_rendre_unites` rend ce qui n'est
-    plus dû (lots en échec retirés du calcul)."""
+    plus dû (lots en échec retirés du calcul). Rend l'issue du lancement
+    (`borne_analyse.ISSUES`) pour la ligne de calibrage (1c)."""
     from concurrent.futures import ThreadPoolExecutor
     from database import SessionLocal
     from services.ai.dce_analyzer import _build_dce_skills
@@ -664,23 +704,26 @@ def _run_analysis_job_corps(
                 # les lignes legacy lot IS NULL sont remplacées ici).
                 _anchor_requirements_safe(db, project_id, commun_reqs, "_commun")
                 _persist_scope(db, project_id, commun_reqs, "_commun", also_null=True)
+        except CoutMaxDepasse as arret:
+            # 1c — AVANT `except Exception` : un arrêt de coût n'est jamais une panne ordinaire.
+            return _arreter_pour_cout(db, registre, project_id, arret)
         except ClaudeRateLimitError as e:
             logger.warning(f"Rate limit Anthropic projet {project_id}: {e}")
             _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, "Limite Anthropic atteinte. Relancez dans une minute.", "rate_limit")
-            return
+            return "echec"
         except ClaudeAuthenticationError as e:
             # B9 — clé refusée : échec propre, unités rendues (plus jamais de
             # jeu de démonstration enregistré comme une vraie analyse).
             logger.error("Clé API refusée (analyse %s) : %s", project_id, e)
             _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, _MSG_IA_INDISPONIBLE, "auth")
-            return
+            return "echec"
         except Exception as e:
             logger.error(f"Erreur analyse IA (tronc commun) {project_id}: {e}", exc_info=True)
             _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, "Erreur lors de l'analyse IA. Relancez l'analyse.", str(e))
-            return
+            return "echec"
 
         pipeline_tracker.complete_step(project_id, "analyzing_pass1")
         pipeline_tracker.start_step(project_id, "analyzing_pass2")
@@ -731,6 +774,7 @@ def _run_analysis_job_corps(
         results = []
         failed_lots = []
         failed_lot_ids = set()
+        arret_cout = None   # 1c — la garde de coût s'est déclenchée dans un lot : tout le run s'arrête
 
         def _lots_dus():
             # Lots livrés ou encore en cours : tous, sauf ceux déjà en échec.
@@ -743,6 +787,10 @@ def _run_analysis_job_corps(
                 for fut, spec in futures:
                     try:
                         results.append(fut.result(timeout=1200))
+                    except CoutMaxDepasse as arret:
+                        # 1c — pas un « lot en échec » : noté, et les autres lots finissent (leurs appels déjà
+                        # partis vont au bout ; la garde refuse tout nouvel appel). Décision après le pool.
+                        arret_cout = arret_cout or arret
                     except ClaudeRateLimitError:
                         failed_lots.append("rate_limit")
                         failed_lot_ids.add(spec["lot_id"])
@@ -770,6 +818,10 @@ def _run_analysis_job_corps(
                 failed_lot_ids.add(lot_id)
             _rendre_unites(db, registre, _lots_dus())
 
+        if arret_cout is not None:
+            # 1c — aucun lot livré par ce run, même ceux qui ont fini : rien n'est persisté ni rangé « Analysé ».
+            return _arreter_pour_cout(db, registre, project_id, arret_cout)
+
         if not results and failed_lots:
             _fail_analysis(project_id,
                            "Limite Anthropic atteinte. Relancez dans une minute."
@@ -777,7 +829,7 @@ def _run_analysis_job_corps(
                            _MSG_IA_INDISPONIBLE if "auth" in failed_lots else
                            "Erreur lors de l'analyse IA. Relancez l'analyse.",
                            ";".join(failed_lots))
-            return
+            return "echec"
 
         pipeline_tracker.complete_step(project_id, "analyzing_pass2")
         pipeline_tracker.start_step(project_id, "finalizing")
@@ -802,9 +854,10 @@ def _run_analysis_job_corps(
             "criteres_jugement": criteres,
             "infos_marche": infos,
         }
-        _finalize_analysis(db, project_id, org_id, analysis, docs_sent, docs_total,
-                           lot_specs=lot_specs, truncated_files=truncated_files,
-                           failed_lots=failed_lots, lots_livres=delivered_lots)
+        livre = _finalize_analysis(db, project_id, org_id, analysis, docs_sent, docs_total,
+                                   lot_specs=lot_specs, truncated_files=truncated_files,
+                                   failed_lots=failed_lots, lots_livres=delivered_lots)
+        return ("partiel" if failed_lots else "livre") if livre else "echec"
     except Exception as e:
         logger.error(f"Analyse {project_id} : échec de finalisation: {e}", exc_info=True)
         # Refund EXACT : seuls les lots NON livrés sont retirés du calcul ; les
@@ -814,6 +867,7 @@ def _run_analysis_job_corps(
         _delivered = locals().get("delivered_lots", set())
         _rendre_unites(db, registre, [s["lot_id"] for s in lot_specs if s["lot_id"] in _delivered])
         _fail_analysis(project_id, "Erreur lors de l'enregistrement des résultats. Relancez l'analyse.", str(e))
+        return "echec"
     finally:
         db.close()
 
@@ -890,10 +944,11 @@ def _finalize_analysis(
     docs_sent: int, docs_total: int,
     lot_specs: list | None = None, truncated_files: list | None = None,
     failed_lots: list | None = None, lots_livres: set | None = None,
-) -> None:
+) -> bool:
+    """Range l'analyse ; rend False si rien n'est livré (projet disparu, aucune exigence), True sinon."""
     project = db.query(Project).filter(Project.id == project_id).first()
     if project is None:
-        return
+        return False
     all_docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
 
     requirements = analysis.get("requirements", [])
@@ -906,7 +961,7 @@ def _finalize_analysis(
         _fail_analysis(project_id,
                        "L'IA n'a pas pu extraire d'exigences. Vérifiez que les documents "
                        "contiennent du texte lisible, puis relancez.", "no_requirements")
-        return
+        return False
 
     # Store critères and infos on project
     project.criteres_jugement = criteres_jugement or None
@@ -1017,6 +1072,7 @@ def _finalize_analysis(
         ", partielle" if partial_analysis else "",
         ", peu d'exigences" if low_requirement_count else "",
     )
+    return True
 
 
 def _page_source(valeur) -> int | None:

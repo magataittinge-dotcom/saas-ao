@@ -14,6 +14,7 @@ from json_repair import repair_json
 from pydantic import ValidationError
 from config import get_settings
 from services.jetons import ligne_jetons, transmettre  # transmettre : la collecte des jetons suit les fils (S-01)
+from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
 from schemas.compliance import RequirementFromAI
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
@@ -609,6 +610,10 @@ class DCEAnalyzer:
         chars_estimate = _MAX_TOKENS * 3.5
 
         for attempt in range(1, 4):
+            # 1c — garde de coût du run, AVANT chaque appel (chaque tranche, chaque tentative) et HORS du `try` :
+            # aucune clause de la boucle de réessai ne la voit ; `CoutMaxDepasse` remonte telle quelle jusqu'au
+            # travail, qui arrête le run entier. Sans plafond posé (hors analyse) : ne fait rien.
+            garde_cout.verifier()
             t0 = time.monotonic()
             try:
                 print(f"[DCE Analyzer] [{label}] Tentative {attempt}/3 (streaming)...", flush=True)
