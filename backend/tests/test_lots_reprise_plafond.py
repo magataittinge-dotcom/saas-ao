@@ -8,6 +8,7 @@ import pytest
 from models.depot_entreprise import CoutIA
 from models.project import Project, ProjectDocument
 import services.ai.lot_fallback as lf
+from services.ai import modeles
 from services import couts_ia, depot_budget
 
 RC_TEXTE = "Le marché est divisé en 13 lots.\nLot 1 — Gros œuvre inventé\nLot 2 — Charpente inventée"
@@ -36,7 +37,7 @@ def _docs(pid=PID):
 
 def _plafond_du_jour_atteint(db, org_id, monkeypatch):
     monkeypatch.setenv("DEPOT_APPELS_PAR_JOUR", "1")
-    couts_ia.enregistrer(db, org_id, depot_budget.USAGE, lf._MODEL, {"input_tokens": 10, "output_tokens": 10})
+    couts_ia.enregistrer(db, org_id, depot_budget.USAGE, modeles.modele_pour(lf._ROLE), {"input_tokens": 10, "output_tokens": 10})
 
 
 class _FauxFil:

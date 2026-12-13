@@ -26,7 +26,7 @@ from services import budget_ia
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_available
 from services.ai.dce_analyzer import (
-    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError,
+    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
 )
 from services.ai.checklist_matcher import ChecklistMatcher
 from services.document_tagger import (
@@ -743,6 +743,7 @@ def _run_analysis_job_corps(
                     skills_communs, project_id, spec["lot_header"],
                     f"Analyse des pièces techniques — {spec['lot_label'] or spec['lot_id']}",
                     entete_apres=True,
+                    role=ROLE_PASSE_2,
                 )
             if not cache_ecrit.is_set():
                 with verrou_commun:
@@ -767,6 +768,7 @@ def _run_analysis_job_corps(
                     spec["pass2_text"], DCE_PASS2_SYSTEM, f"passe2-{spec['lot_id']}",
                     skills_lot, project_id, spec["lot_header"],
                     f"Analyse des pièces techniques — {spec['lot_label'] or spec['lot_id']}",
+                    role=ROLE_PASSE_2,
                 )
                 exigences.extend(r2.get("requirements", []))
             return spec, {"requirements": exigences}

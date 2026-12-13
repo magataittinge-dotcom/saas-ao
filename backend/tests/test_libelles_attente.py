@@ -21,7 +21,7 @@ def test_detail_des_tranches_sans_compteur_ni_jargon(monkeypatch):
                         lambda pid, ratio, detail=None: details.append(detail))
     monkeypatch.setattr(dce_analyzer, "_build_call_texts", lambda t: ["a", "b", "c"])
 
-    def _fake_sync(self, texte, system_prompt, etiquette, skills_ref, project_id, progress_cb=None, suffixe=""):
+    def _fake_sync(self, texte, system_prompt, etiquette, skills_ref, project_id, progress_cb=None, suffixe="", role=None):
         if progress_cb:
             progress_cb(0.5)
             progress_cb(1.0)

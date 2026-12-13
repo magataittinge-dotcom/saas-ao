@@ -22,6 +22,7 @@ from services.pdf_converter import PdfConverter
 from services.lot_detector import LotDetector
 from services.document_tagger import assign_document_lots
 from services import pipeline_tracker
+from services.ai import modeles
 from services import upload_validation
 from services.chrono import chronometre
 from pathlib import Path as FilePath
@@ -2013,7 +2014,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
                     """Un appel du filet : une ligne dans `couts_ia` (usage « depot_entreprise »), donc dans le plafond du jour."""
                     db_c = SessionLocal()
                     try:
-                        couts_ia.enregistrer(db_c, org_id, depot_budget.USAGE, lot_fallback._MODEL, usage, f"lots:{project_id}")
+                        couts_ia.enregistrer(db_c, org_id, depot_budget.USAGE, modeles.modele_pour(lot_fallback._ROLE), usage, f"lots:{project_id}")
                     except Exception as exc:            # le comptage ne casse jamais la détection
                         _log.warning(f"Filet IA lots : comptage impossible ({type(exc).__name__})")
                     finally:

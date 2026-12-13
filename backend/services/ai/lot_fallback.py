@@ -1,5 +1,5 @@
 """
-Filet IA de détection des lots (C4) — UN SEUL appel Sonnet, sur échec objectif.
+Filet IA de détection des lots (C4) — UN SEUL appel au modèle du rôle MODELE_LECTURE_COURTE, sur échec objectif.
 
 La détection reste 100 % déterministe (lot_detector). Le filet ne se déclenche
 STRICTEMENT que si la détection a objectivement échoué :
@@ -18,10 +18,12 @@ import re
 from typing import Callable, Dict, List, Optional, Tuple
 
 from services.jetons import ligne_jetons
+from services.ai import modeles
+from services.ai import modeles
 
 logger = logging.getLogger(__name__)
 
-_MODEL = "claude-sonnet-4-6"
+_ROLE = "MODELE_LECTURE_COURTE"   # modèle résolu à l'appel (services/ai/modeles.py)
 _MAX_EXCERPT_CHARS = 12_000
 _EXCERPT_CONTEXT_LINES = 3
 _IA_CONFIDENCE = 60  # < barème regex tabulaire (90) — badge distinct côté UI
@@ -97,7 +99,7 @@ def collect_lot_excerpts(doc_texts: Dict[str, str], max_chars: int = _MAX_EXCERP
 
 def _call_claude(excerpts: str, detected: List[dict], announced: Optional[int],
                  on_usage: Optional[Callable[[dict], None]] = None) -> List[dict]:
-    """UN appel Sonnet. Appelé depuis le thread de détection (pas d'event loop
+    """UN appel au modèle du rôle de lecture courte. Appelé depuis le thread de détection (pas d'event loop
     FastAPI ici — l'appel synchrone au SDK est sans risque de famine asyncio).
     `on_usage` reçoit les jetons de l'appel (comptage dans le plafond de l'entreprise)."""
     import anthropic
@@ -115,13 +117,14 @@ def _call_claude(excerpts: str, detected: List[dict], announced: Optional[int],
     )
 
     client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
+    parametres_modele = modeles.parametres(_ROLE)
     response = client.messages.create(
-        model=_MODEL,
+        **parametres_modele,
         max_tokens=2000,
         system=_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user_msg}],
     )
-    print(ligne_jetons("repli_lots", _MODEL, getattr(response, "usage", None)), flush=True)
+    print(ligne_jetons("repli_lots", parametres_modele["model"], getattr(response, "usage", None)), flush=True)
     if on_usage is not None:
         usage = getattr(response, "usage", None)
         on_usage({cle: int(getattr(usage, cle, 0) or 0) for cle in

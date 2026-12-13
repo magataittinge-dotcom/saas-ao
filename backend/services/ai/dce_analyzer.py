@@ -1,6 +1,6 @@
 """Analyse DCE — moteur d'extraction des exigences d'un dossier de consultation.
 
-Orchestre l'analyse IA (Sonnet 4.6) du DCE : classification des pièces, extraction
+Orchestre l'analyse IA (modèles des rôles d'analyse) du DCE : classification des pièces, extraction
 des exigences administratives/techniques/critères, détection des pièges, synthèse.
 Applique le chunking anti-troncature (CCAP/CCTP entiers + dedup) pour ne pas amputer
 les gros documents. Skills domaine chargés depuis `ai_skills/` via `skill_loader`.
@@ -18,9 +18,15 @@ from services import garde_cout  # 1c — plafond de coût du run, vérifié ava
 from schemas.compliance import RequirementFromAI
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
+from services.ai import modeles
 import logging
 
 logger = logging.getLogger(__name__)
+
+# Rôles du modèle (config/modeles_ia.py) : passe 1 = pièces administratives, passe 2 = pièces techniques (communes et
+# propres à chaque lot). Transmis explicitement de l'appelant jusqu'à `_sync_call`.
+ROLE_PASSE_1 = "MODELE_ANALYSE_FIN"
+ROLE_PASSE_2 = "MODELE_ANALYSE_RAPIDE"
 settings = get_settings()
 
 
@@ -372,6 +378,7 @@ class DCEAnalyzer:
             result2 = await asyncio.to_thread(
                 self._run_pass_chunked, pass2_text, DCE_PASS2_SYSTEM, "passe2-technique",
                 skills_ref, project_id, lot_header, "Analyse des pièces techniques",
+                role=ROLE_PASSE_2,
             )
 
         # ── Merge results ────────────────────────────────────────────────────
@@ -417,6 +424,7 @@ class DCEAnalyzer:
         lot_header: str = "",
         detail_label: str = "Analyse",
         entete_apres: bool = False,
+        role: str = ROLE_PASSE_1,
     ) -> dict:
         """Exécute une passe en découpant chaque document en tranches si besoin,
         puis FUSIONNE et DÉDUPLIQUE les exigences.
@@ -461,9 +469,9 @@ class DCEAnalyzer:
             # l'en-tête du lot après ; sinon l'en-tête précède, comme avant.
             if entete_apres:
                 return self._sync_call(texte, system_prompt, etiquette, skills_ref,
-                                       project_id, progress_cb=cb, suffixe=lot_header)
+                                       project_id, progress_cb=cb, suffixe=lot_header, role=role)
             return self._sync_call(lot_header + texte, system_prompt, etiquette, skills_ref,
-                                   project_id, progress_cb=cb)
+                                   project_id, progress_cb=cb, role=role)
 
         # Cas nominal : un seul appel (document(s) sous le seuil de tranche).
         if n == 1:
@@ -563,6 +571,7 @@ class DCEAnalyzer:
         project_id: str | None = None,
         progress_cb=None,  # ratio 0-1 par tranche (agrégé par _run_pass_chunked)
         suffixe: str = "",  # en-tête du lot APRÈS le document (pièces communes, en cache)
+        role: str = ROLE_PASSE_1,  # rôle du modèle (services/ai/modeles.py) : passe 1 = fin, passe 2 = rapide
     ) -> dict:
         """Synchronous streaming Claude call with 3 retries — runs in a thread.
 
@@ -601,7 +610,7 @@ class DCEAnalyzer:
 
         # Larger output budget: at 8000 the model truncated systematically
         # on dense DCEs (cf logs "stop_reason=max_tokens" on every pass).
-        # 16384 is the safe upper bound for Sonnet 4.6 without the extended-
+        # 16384 is the safe upper bound for the analysis models without the extended-
         # output beta header. We log a warning further down if even this
         # cap is hit so we know it's time for option B (continue-from-cut).
         _MAX_TOKENS = 16384
@@ -620,10 +629,12 @@ class DCEAnalyzer:
                 collected = ""
                 last_publish = time.time()
 
+                # Modèle résolu à l'appel (une variable d'environnement posée en cours de route est prise en compte).
+                parametres_modele = modeles.parametres(role, temperature=0)
+                modele_utilise = parametres_modele["model"]
                 with self.client.messages.stream(
-                    model="claude-sonnet-4-6",
+                    **parametres_modele,
                     max_tokens=_MAX_TOKENS,
-                    temperature=0,
                     system=system_blocks,
                     messages=[{"role": "user", "content": user_content}],
                 ) as stream:
@@ -649,7 +660,7 @@ class DCEAnalyzer:
                 elapsed = time.monotonic() - t0
                 stop_reason = final_message.stop_reason
                 print(f"[TIMING] [{label}] Streaming: {elapsed:.1f}s (attempt {attempt})", flush=True)
-                print(ligne_jetons(label, "claude-sonnet-4-6", getattr(final_message, "usage", None)), flush=True)
+                print(ligne_jetons(label, modele_utilise, getattr(final_message, "usage", None)), flush=True)
                 break
 
             except anthropic.AuthenticationError as e:
@@ -671,7 +682,7 @@ class DCEAnalyzer:
             except anthropic.APIStatusError as e:
                 last_error = e
                 # 429 = input-token-per-minute rate limit (default 30k for
-                # Sonnet 4.6 free tier). 5 s sleep was not enough to clear
+                # a free tier). 5 s sleep was not enough to clear
                 # the window; back off 20 s, 45 s on subsequent attempts.
                 # Other transient errors keep the original 5 s backoff.
                 if e.status_code == 429:

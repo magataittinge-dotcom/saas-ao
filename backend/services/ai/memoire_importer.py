@@ -1,6 +1,6 @@
 """Import de mémoire existant — parsing structuré pour réutilisation.
 
-Analyse un mémoire technique fourni par l'utilisateur (Sonnet 4.6) et le découpe en
+Analyse un mémoire technique fourni par l'utilisateur (modèle du rôle de lecture courte) et le découpe en
 sections taggées (méthodologie, sécurité, etc.) réutilisables comme base/bibliothèque
 pour de futures générations ("Utiliser comme référence").
 """
@@ -11,6 +11,7 @@ import anthropic
 from json_repair import repair_json
 from config import get_settings
 from services.jetons import ligne_jetons
+from services.ai import modeles
 
 settings = get_settings()
 
@@ -54,7 +55,7 @@ _IMPORT_PROMPT_TEMPLATE = (
 
 
 class MemoireImporter:
-    MODEL = "claude-sonnet-4-6"
+    ROLE = "MODELE_LECTURE_COURTE"   # modèle résolu à l'appel (services/ai/modeles.py)
 
     def __init__(self):
         # Synchronous client — more reliable for long-running calls
@@ -72,10 +73,10 @@ class MemoireImporter:
         print(f"[Memoire Importer] Streaming à Claude: {len(prompt)} chars", flush=True)
 
         collected = ""
+        parametres_modele = modeles.parametres(self.ROLE, temperature=0)
         with self.client.messages.stream(
-            model=self.MODEL,
+            **parametres_modele,
             max_tokens=4000,
-            temperature=0,
             system=IMPORT_SYSTEM,
             messages=[{"role": "user", "content": prompt}],
         ) as stream:
@@ -83,7 +84,7 @@ class MemoireImporter:
                 collected += text
             try:
                 self.usage = getattr(stream.get_final_message(), "usage", None)
-                print(ligne_jetons("import_memoire", self.MODEL, self.usage), flush=True)
+                print(ligne_jetons("import_memoire", parametres_modele["model"], self.usage), flush=True)
             except Exception:   # le compte des jetons ne fait jamais échouer l'import
                 self.usage = None
 

@@ -140,7 +140,7 @@ def test_la_collecte_suit_les_fils_du_pool():
 def test_les_tranches_de_l_analyse_sont_collectees(monkeypatch):
     from services.ai import dce_analyzer
 
-    def faux_appel(self, texte, system, etiquette, skills, project_id, progress_cb=None, suffixe=""):
+    def faux_appel(self, texte, system, etiquette, skills, project_id, progress_cb=None, suffixe="", role=None):
         jetons.ligne_jetons(etiquette, "claude-sonnet-4-6", USAGE_INVENTE)
         return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
     monkeypatch.setattr(dce_analyzer.DCEAnalyzer, "_sync_call", faux_appel)

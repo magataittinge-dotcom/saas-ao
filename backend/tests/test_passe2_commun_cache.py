@@ -59,7 +59,7 @@ def test_passe2_prefixe_commun_identique_et_cache_ecrit_une_fois(client, db_sess
     verrou = threading.Lock()
 
     def _faux(self, dce_text, system_prompt, label="", skills_ref="", project_id=None,
-              progress_cb=None, suffixe=""):
+              progress_cb=None, suffixe="", role=None):
         with verrou:
             journal.append(("debut", label))
         if "commun" in label:

@@ -8,6 +8,7 @@ import pytest
 from models.depot_entreprise import CoutIA
 from models.project import Project, ProjectDocument
 import services.ai.lot_fallback as lf
+from services.ai import modeles
 from services import depot_budget
 
 RC_TEXTE = "Le marché est divisé en 13 lots.\nLot 1 — Gros œuvre inventé\nLot 2 — Charpente inventée"
@@ -80,7 +81,7 @@ def test_a_l_ecran_des_lots_le_filet_est_appele_et_compte_dans_le_plafond(db_ses
     assert appels_ia["n"] == 1
     assert depot_budget.appels_du_jour(db_session, test_org.id) == avant + 1
     ligne = db_session.query(CoutIA).one()
-    assert ligne.organization_id == test_org.id and ligne.usage == depot_budget.USAGE and ligne.modele == lf._MODEL
+    assert ligne.organization_id == test_org.id and ligne.usage == depot_budget.USAGE and ligne.modele == modeles.modele_pour(lf._ROLE)
     assert ligne.jetons_entree == 1200 and ligne.cout_eur > 0
     db_session.expire_all()
     p = db_session.get(Project, "p-sans-ia")
@@ -91,7 +92,7 @@ def test_a_l_ecran_des_lots_le_filet_est_appele_et_compte_dans_le_plafond(db_ses
 def test_plafond_atteint_le_filet_n_est_pas_appele_et_le_resultat_sans_ia_est_garde(db_session, test_org, appels_ia, detection_partielle, monkeypatch):
     monkeypatch.setenv("DEPOT_APPELS_PAR_JOUR", "1")
     from services import couts_ia
-    couts_ia.enregistrer(db_session, test_org.id, depot_budget.USAGE, lf._MODEL, {"input_tokens": 10, "output_tokens": 10})
+    couts_ia.enregistrer(db_session, test_org.id, depot_budget.USAGE, modeles.modele_pour(lf._ROLE), {"input_tokens": 10, "output_tokens": 10})
     _projet(db_session, test_org.id)
     detection_partielle._run_lot_detection_background("p-sans-ia", _docs(), detection_partielle.UPLOADS_ROOT)
     assert appels_ia["n"] == 0
@@ -117,7 +118,7 @@ def test_les_appels_d_une_autre_entreprise_ne_comptent_pas_dans_mon_plafond(db_s
     db_session.add(Organization(id="org-voisine", name="Voisine BTP"))
     db_session.commit()
     monkeypatch.setenv("DEPOT_APPELS_PAR_JOUR", "1")
-    couts_ia.enregistrer(db_session, "org-voisine", depot_budget.USAGE, lf._MODEL, {"input_tokens": 10, "output_tokens": 10})
+    couts_ia.enregistrer(db_session, "org-voisine", depot_budget.USAGE, modeles.modele_pour(lf._ROLE), {"input_tokens": 10, "output_tokens": 10})
     _projet(db_session, test_org.id)
     detection_partielle._run_lot_detection_background("p-sans-ia", _docs(), detection_partielle.UPLOADS_ROOT)
     assert appels_ia["n"] == 1
