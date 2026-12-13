@@ -115,11 +115,11 @@ CONTENU = {
     "partie_b": {"dechets": "Texte d'origine sur les déchets.", "securite": "Texte sur la sécurité."},
     "partie_c": {"delai": "Quatre mois."},
     "_generation_meta": {
-        "models": {"partie_b": "claude-sonnet-5-5"},
+        "models": {"partie_b": modeles.modele_pour("MODELE_REDACTION")},
         "segments": [
-            {"segment": "preambule", "model": "claude-sonnet-5-5", "input_tokens": 100, "cache_read": 0,
+            {"segment": "preambule", "model": modeles.modele_pour("MODELE_REDACTION"), "input_tokens": 100, "cache_read": 0,
              "cache_write": 80000, "output_tokens": 1500, "chars": 3000},
-            {"segment": "partie_b", "model": "claude-sonnet-5-5", "input_tokens": 200, "cache_read": 80000,
+            {"segment": "partie_b", "model": modeles.modele_pour("MODELE_REDACTION"), "input_tokens": 200, "cache_read": 80000,
              "cache_write": 0, "output_tokens": 9000, "chars": 20000},
         ],
     },
@@ -312,17 +312,20 @@ def test_estimation_sans_jetons_enregistres_prend_la_valeur_typique(client, db_s
 
 
 def test_les_tarifs_sont_ranges_a_un_seul_endroit():
+    """Le script de mesure et le registre `couts_ia` lisent la même table (`config/modeles_ia.py`)."""
     import importlib.util
     import pathlib
+    from config import modeles_ia
     from services import couts_ia
     chemin = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "couts_journal.py"
     spec = importlib.util.spec_from_file_location("couts_journal", chemin)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert {"claude-sonnet-5-5", "claude-sonnet-4-6"} <= set(couts_ia.TARIFS)
-    for modele, (entree, sortie) in mod.TARIFS.items():
-        if modele in couts_ia.TARIFS:
-            assert couts_ia.TARIFS[modele][:2] == (entree, sortie), modele
+    assert {modeles.modele_pour("MODELE_REDACTION"), modeles.modele_pour("MODELE_ANALYSE_FIN")} <= set(modeles_ia.MODELES)
+    for modele in modeles_ia.MODELES:
+        assert mod.cout_usd(modele, 1000, 3000, 4000, 2000) == pytest.approx(
+            couts_ia.calculer(modele, {"input_tokens": 1000, "cache_read_input_tokens": 3000,
+                                       "cache_creation_input_tokens": 4000, "output_tokens": 2000})[0], abs=1e-6), modele
 
 
 # ── Plafond de dépense : « Refaire » est un appel payant sans décompte d'unité ──

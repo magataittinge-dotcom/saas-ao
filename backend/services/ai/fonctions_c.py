@@ -16,7 +16,7 @@ from typing import Any, Optional
 from services.ai import modeles
 from services.ai import prompts_fonctions_c as P
 
-HAIKU = "claude-haiku-4-5-20251001"
+_ROLE_PETIT = "MODELE_PETIT"   # C3 et C4 : modèle résolu à l'appel
 _ACCOLADES = re.compile(r"\{.*\}", re.DOTALL)
 _PREAMBULE = re.compile(r"^\s*(voici|bien s[uû]r|je propose|proposition\s*:|paragraphe\s*:)", re.IGNORECASE)
 
@@ -29,6 +29,11 @@ class SortieIllisible(ValueError):
 def reglages_redaction() -> dict:
     """C1 et C2 : les réglages d'appel du rôle de rédaction (modèle, réflexion éventuelle ; jamais de `temperature`)."""
     return modeles.parametres(modeles.ROLE_REDACTION)
+
+
+def modele_petit() -> str:
+    """Le modèle de C3 et C4 (pour inscrire le modèle réellement utilisé)."""
+    return modeles.modele_pour(_ROLE_PETIT)
 
 
 def _appeler(modele: "str | dict", systeme: str, message: str, max_tokens: int, etape: str) -> str:
@@ -272,7 +277,7 @@ def valider_fiches(brut: str, cles: set[str]) -> dict[str, str]:
 async def proposer_fiches(parties: list[dict], profil: str) -> dict[str, str]:
     """C3 : un appel Haiku 4.5 pour tout le plan (thread), puis la validation."""
     message = message_fiches(parties, profil)
-    brut = await asyncio.to_thread(_appeler, HAIKU, P.FICHE_PROPOSEE_SYSTEM, message, FICHE_MAX_JETONS,
+    brut = await asyncio.to_thread(_appeler, modeles.parametres(_ROLE_PETIT), P.FICHE_PROPOSEE_SYSTEM, message, FICHE_MAX_JETONS,
                                    "fiche_proposee")
     return valider_fiches(brut, {p["cle"] for p in parties[:FICHE_MAX_PARTIES]})
 
@@ -329,6 +334,6 @@ def valider_style(brut: str, texte_lu: str) -> dict:
 async def lire_style(texte: str) -> dict:
     """C4 : un appel Haiku 4.5 sur le début du mémoire (thread), puis la validation."""
     extrait = extrait_pour_style(texte)
-    brut = await asyncio.to_thread(_appeler, HAIKU, P.STYLE_ENTREPRISE_SYSTEM, f"ANCIEN MÉMOIRE :\n{extrait}",
+    brut = await asyncio.to_thread(_appeler, modeles.parametres(_ROLE_PETIT), P.STYLE_ENTREPRISE_SYSTEM, f"ANCIEN MÉMOIRE :\n{extrait}",
                                    STYLE_MAX_JETONS, "style_entreprise")
     return valider_style(brut, extrait)

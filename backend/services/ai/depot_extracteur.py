@@ -15,11 +15,11 @@ import logging
 import re
 from typing import Tuple
 
-from services.couts_ia import HAIKU_4_5
+from services.ai import modeles
 
 logger = logging.getLogger(__name__)
 
-MODELE = HAIKU_4_5
+_ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
 MAX_TOKENS_SORTIE = 3000
 
 _REGLES = """RÈGLES ABSOLUES :
@@ -76,7 +76,7 @@ def _call_haiku(systeme: str, texte: str) -> Tuple[dict, dict]:
 
     client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
     reponse = client.messages.create(
-        model=MODELE, max_tokens=MAX_TOKENS_SORTIE, system=systeme,
+        **modeles.parametres(_ROLE), max_tokens=MAX_TOKENS_SORTIE, system=systeme,
         messages=[{"role": "user", "content": f"Texte du document :\n{texte}"}],
     )
     brut = "".join(b.text for b in reponse.content if hasattr(b, "text"))
@@ -92,6 +92,11 @@ def _call_haiku(systeme: str, texte: str) -> Tuple[dict, dict]:
         "cache_read_input_tokens": _n("cache_read_input_tokens"),
         "cache_creation_input_tokens": _n("cache_creation_input_tokens"),
     }
+
+
+def modele() -> str:
+    """Le modèle que `extraire` envoie à l'appel (pour inscrire le coût avec le bon nom)."""
+    return modeles.modele_pour(_ROLE)
 
 
 def extraire(extracteur: str, texte_masque: str) -> Tuple[dict, dict]:

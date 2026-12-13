@@ -16,6 +16,7 @@ import threading
 from datetime import date, datetime
 
 import pytest
+from services.ai import modeles
 from fastapi import HTTPException
 
 from models.depot_entreprise import CoutIA
@@ -41,7 +42,7 @@ def _reservations(db, org_id):
 
 
 def _depense(db, org_id, eur):
-    db.add(CoutIA(organization_id=org_id, usage="import_memoire", modele=couts_ia.SONNET_4_6,
+    db.add(CoutIA(organization_id=org_id, usage="import_memoire", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                   cout_usd=eur, cout_eur=eur))
     db.commit()
 

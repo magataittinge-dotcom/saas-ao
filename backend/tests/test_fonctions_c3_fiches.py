@@ -8,6 +8,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.audit_log import AuditLog
 from models.depot_entreprise import CoutIA
@@ -95,7 +96,7 @@ def test_succes_haiku_une_proposition_par_partie_rien_d_enregistre(client, cles,
     assert r.status_code == 200, r.text
     assert r.json() == {"propositions": {c: f"Nous détaillons {c}." for c in cles}}
     req = faux_modele["requetes"][-1]
-    assert req["model"] == "claude-haiku-4-5-20251001" and "temperature" not in req and "extra_body" not in req
+    assert req["model"] == modeles.modele_pour("MODELE_PETIT") and "temperature" not in req and "extra_body" not in req
     message = req["messages"][0]["content"]
     assert "Tri en benne sur chaque chantier." in message                   # Mon entreprise
     assert all(f"[{c}]" in message for c in cles)                           # chaque partie, par sa clé

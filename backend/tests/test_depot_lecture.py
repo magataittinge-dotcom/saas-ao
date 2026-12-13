@@ -6,6 +6,7 @@ import logging
 import re
 
 import pytest
+from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot, PropositionProfil
 from models.document import Document
@@ -78,7 +79,7 @@ def test_cout_reel_enregistre_par_appel(client, coffre, db_session, modele):
     assert len(lignes) == len(m.appels) == 1
     c = lignes[0]
     assert (c.organization_id, c.usage, c.modele, c.reference) == (
-        "org-test-1", "depot_entreprise", "claude-haiku-4-5-20251001", res["lecture_id"])
+        "org-test-1", "depot_entreprise", modeles.modele_pour("MODELE_PETIT"), res["lecture_id"])
     systeme_et_texte = len(m.appels[0][1])
     assert c.jetons_entree > systeme_et_texte // 4 - 1 and c.jetons_sortie == 220
     usd = round((c.jetons_entree * 1.00 + 220 * 5.00) / 1_000_000, 6)

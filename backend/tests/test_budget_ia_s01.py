@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from services.ai import modeles
 
 from main import app
 from models.depot_entreprise import CoutIA
@@ -63,7 +64,7 @@ def test_chaque_route_d_ia_porte_le_filet():
 
 @pytest.fixture
 def budget_depense(db_session, test_org):
-    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=couts_ia.SONNET_4_6,
+    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                           cout_usd=70.0, cout_eur=60.0, created_at=datetime.utcnow() - timedelta(hours=2)))
     db_session.commit()
 
@@ -83,12 +84,12 @@ def test_au_dela_du_budget_chaque_route_repond_429(client, budget_depense, metho
 def test_sous_le_budget_rien_ne_change(client, db_session, test_org, monkeypatch):
     import services.ai.profile_structurer as ps
     monkeypatch.setattr(ps, "_call_haiku", lambda t: ({"materiel": "x"}, {"input_tokens": 10, "output_tokens": 10}))
-    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=couts_ia.SONNET_4_6,
+    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                           cout_usd=1.0, cout_eur=59.0))
     # Une dépense d'avant-hier et celle d'une autre organisation ne comptent pas.
-    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=couts_ia.SONNET_4_6,
+    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                           cout_usd=1.0, cout_eur=500.0, created_at=datetime.utcnow() - timedelta(hours=25)))
-    db_session.add(CoutIA(organization_id="autre-org", usage="analyse", modele=couts_ia.SONNET_4_6,
+    db_session.add(CoutIA(organization_id="autre-org", usage="analyse", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                           cout_usd=1.0, cout_eur=500.0))
     db_session.commit()
     assert client.post("/api/memoire-config/structure-text", json={"text": "Trois camions benne. " * 10}).status_code == 200
@@ -129,11 +130,11 @@ def test_la_collecte_suit_les_fils_du_pool():
     from concurrent.futures import ThreadPoolExecutor
     with jetons.collecter() as collecte:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            for f in [pool.submit(jetons.transmettre(jetons.ligne_jetons), f"t{i}", couts_ia.SONNET_4_6, USAGE_INVENTE)
+            for f in [pool.submit(jetons.transmettre(jetons.ligne_jetons), f"t{i}", modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE_INVENTE)
                       for i in range(5)]:
                 f.result()
     assert len(collecte) == 5
-    jetons.ligne_jetons("hors_collecte", couts_ia.SONNET_4_6, USAGE_INVENTE)
+    jetons.ligne_jetons("hors_collecte", modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE_INVENTE)
     assert len(collecte) == 5
 
 
@@ -141,7 +142,7 @@ def test_les_tranches_de_l_analyse_sont_collectees(monkeypatch):
     from services.ai import dce_analyzer
 
     def faux_appel(self, texte, system, etiquette, skills, project_id, progress_cb=None, suffixe="", role=None):
-        jetons.ligne_jetons(etiquette, "claude-sonnet-4-6", USAGE_INVENTE)
+        jetons.ligne_jetons(etiquette, modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE_INVENTE)
         return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
     monkeypatch.setattr(dce_analyzer.DCEAnalyzer, "_sync_call", faux_appel)
     monkeypatch.setattr(dce_analyzer, "_build_call_texts", lambda t: ["a", "b", "c", "d"])
@@ -163,7 +164,7 @@ def test_une_analyse_inscrit_son_cout_comme_le_script(client, db_session, test_o
     from services.ai import checklist_matcher, dce_analyzer
 
     def faux_passe(self, pass_text, system_prompt, label, *a, **kw):
-        jetons.ligne_jetons(label, "claude-sonnet-4-6", USAGE_INVENTE)
+        jetons.ligne_jetons(label, modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE_INVENTE)
         return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
 
     async def _rien(self, *a, **kw):
@@ -187,22 +188,22 @@ def test_une_analyse_inscrit_son_cout_comme_le_script(client, db_session, test_o
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "analyse").one()   # une ligne par modèle
     assert ligne.organization_id == test_org.id and ligne.reference == "p-cout"
     assert ligne.jetons_entree == 3 * USAGE_INVENTE["input_tokens"]           # passe 1 + deux lots, dont le pool
-    assert ligne.cout_usd == pytest.approx(3 * _cout_du_script("claude-sonnet-4-6", USAGE_INVENTE), abs=1e-6)
+    assert ligne.cout_usd == pytest.approx(3 * _cout_du_script(modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE_INVENTE), abs=1e-6)
 
 
 def test_un_memoire_inscrit_son_cout_meme_en_echec(db_session, test_org, monkeypatch):
     from routers import memoire as mm
 
     def faux_corps(project_id, org_id, *a):
-        jetons.ligne_jetons("memoire_partie1", couts_ia.SONNET_5_5, USAGE_INVENTE)
-        jetons.ligne_jetons("memoire_partie2", couts_ia.SONNET_5_5, USAGE_INVENTE)
+        jetons.ligne_jetons("memoire_partie1", modeles.modele_pour("MODELE_REDACTION"), USAGE_INVENTE)
+        jetons.ligne_jetons("memoire_partie2", modeles.modele_pour("MODELE_REDACTION"), USAGE_INVENTE)
         raise RuntimeError("panne simulée après deux appels payés")
     monkeypatch.setattr(mm, "_run_memoire_job_corps", faux_corps)
     with pytest.raises(RuntimeError):
         mm._run_memoire_job("p-m", test_org.id, "u", {}, None, None)
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "memoire").one()
     assert ligne.reference == "p-m" and ligne.jetons_sortie == 2 * USAGE_INVENTE["output_tokens"]
-    assert ligne.cout_usd == pytest.approx(2 * _cout_du_script(couts_ia.SONNET_5_5, USAGE_INVENTE), abs=1e-6)
+    assert ligne.cout_usd == pytest.approx(2 * _cout_du_script(modeles.modele_pour("MODELE_REDACTION"), USAGE_INVENTE), abs=1e-6)
 
 
 # ── 4. Réservation au lancement (revue du coordinateur) : les travaux en cours comptent ────────────────────────────
@@ -222,7 +223,7 @@ def pres_du_plafond(db_session, test_org, monkeypatch):
     """55 € déjà dépensés sur 60 ; forfaits par défaut (analyse 3 €, mémoire 1,5 €)."""
     from models.organization import Organization
     db_session.get(Organization, test_org.id).plan = "pro"
-    db_session.add(CoutIA(organization_id=test_org.id, usage="import_memoire", modele=couts_ia.SONNET_4_6,
+    db_session.add(CoutIA(organization_id=test_org.id, usage="import_memoire", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                           cout_usd=60.0, cout_eur=55.0))
     db_session.commit()
 
@@ -241,7 +242,7 @@ def test_analyses_d_affilee_la_troisieme_est_refusee_avant_tout_appel(client, db
     def passe_bloquee(self, pass_text, system_prompt, label, project_id=None, *a, **kw):
         appels.append(project_id)
         feu.wait(20)
-        jetons.ligne_jetons(label, "claude-sonnet-4-6", {"input_tokens": 1000, "output_tokens": 100})
+        jetons.ligne_jetons(label, modeles.modele_pour("MODELE_ANALYSE_FIN"), {"input_tokens": 1000, "output_tokens": 100})
         return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
 
     async def _rien(self, *a, **kw):
@@ -305,7 +306,7 @@ def test_reservations_en_parallele_sous_verrou(db_session, test_org, monkeypatch
     from database import SessionLocal
     from fastapi import HTTPException
     monkeypatch.setenv("BUDGET_IA_FORFAIT_APPEL_EUR", "1")
-    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=couts_ia.SONNET_4_6,
+    db_session.add(CoutIA(organization_id=test_org.id, usage="analyse", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                           cout_usd=60.0, cout_eur=55.0))
     db_session.commit()
     org_id = test_org.id
@@ -347,7 +348,7 @@ def test_deux_travaux_sur_le_meme_projet_chacun_sa_reservation(db_session, test_
     """Revue du coordinateur : le premier travail qui finit ne libère que SA réservation (référence exacte)."""
     from routers import memoire as mm
     org_id = test_org.id
-    db_session.add(CoutIA(organization_id=org_id, usage="analyse", modele=couts_ia.SONNET_4_6,
+    db_session.add(CoutIA(organization_id=org_id, usage="analyse", modele=modeles.modele_pour("MODELE_ANALYSE_FIN"),
                           cout_usd=60.0, cout_eur=56.0))
     db_session.commit()
     budget_ia.reserver(db_session, org_id, "memoire", "memoire:p-meme:aaa")     # 57,5

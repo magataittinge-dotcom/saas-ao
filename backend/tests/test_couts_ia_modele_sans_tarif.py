@@ -6,28 +6,38 @@ tarif le plus cher de la table, avec une alerte dans le journal (le nom du modè
 """
 import logging
 
+from config import modeles_ia
 from services import couts_ia
+from services.ai import modeles
 
 
 def _plus_cher():
-    return max(couts_ia.TARIFS.values(), key=lambda t: (t[1], t[0]))
+    """Le tarif le plus élevé de la table du fichier unique, paliers compris."""
+    fiches = []
+    for fiche in modeles_ia.MODELES.values():
+        fiches.append(fiche)
+        if fiche.get("palier"):
+            fiches.append(fiche["palier"])
+    f = max(fiches, key=lambda f: (f["sortie"], f["entree"]))
+    return f["entree"], f["sortie"], f["facteur_lecture_cache"], f["facteur_ecriture_cache"]
 
 
 def test_modele_sans_tarif_compte_au_tarif_le_plus_cher(caplog):
     usage = {"input_tokens": 100_000, "output_tokens": 10_000}
-    with caplog.at_level(logging.WARNING, logger="services.couts_ia"):
+    with caplog.at_level(logging.ERROR, logger="services.couts_ia"):
         usd, eur = couts_ia.calculer("claude-modele-neuf-9", usage)
     entree, sortie, _, _ = _plus_cher()
     attendu = round((100_000 * entree + 10_000 * sortie) / 1_000_000, 6)
     assert usd == attendu and usd > 0
     assert eur > 0
-    for modele in couts_ia.TARIFS:
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+    for modele in modeles_ia.MODELES:
         assert usd >= couts_ia.calculer(modele, usage)[0]
     assert any("claude-modele-neuf-9" in r.getMessage() for r in caplog.records)
 
 
 def test_modele_connu_garde_son_tarif():
-    usd, _ = couts_ia.calculer(couts_ia.HAIKU_4_5, {"input_tokens": 1_000_000})
+    usd, _ = couts_ia.calculer(modeles.modele_pour("MODELE_PETIT"), {"input_tokens": 1_000_000})
     assert usd == 1.0
 
 

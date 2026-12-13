@@ -21,7 +21,7 @@ from typing import Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-MODELE = "claude-haiku-4-5-20251001"
+_ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
 MAX_POINTS = 8
 BUDGET_CARACTERES = 40_000          # tout ce qui part au modèle, pièces comprises
 FENETRE = 320                       # caractères gardés de part et d'autre d'un mot signal
@@ -241,15 +241,22 @@ def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = 
 
 # ── Appel Haiku (isolé pour les tests) ──────────────────────────────────────────────────────────────────────────
 
+def modele() -> str:
+    """Le modèle que `appeler_haiku` envoie à l'appel (pour inscrire le coût avec le bon nom)."""
+    from services.ai import modeles
+    return modeles.modele_pour(_ROLE)
+
+
 def appeler_haiku(message: str) -> tuple[list, dict]:
     """Un appel Haiku 4.5. Retourne (points bruts, usage). À envelopper dans ``asyncio.to_thread`` (WSL2)."""
     import anthropic
     from json_repair import repair_json
     from config import get_settings
+    from services.ai import modeles
 
     client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY, timeout=120.0)
     reponse = client.messages.create(
-        model=MODELE, max_tokens=SORTIE_MAX_JETONS, system=_SYSTEM,
+        **modeles.parametres(_ROLE), max_tokens=SORTIE_MAX_JETONS, system=_SYSTEM,
         messages=[{"role": "user", "content": message}],
     )
     brut = "".join(b.text for b in reponse.content if hasattr(b, "text"))

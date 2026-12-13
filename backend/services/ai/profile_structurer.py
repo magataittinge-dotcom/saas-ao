@@ -22,12 +22,8 @@ from typing import Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-_MODEL = "claude-haiku-4-5-20251001"
+_ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
 MAX_TEXT_CHARS = 8000
-
-# Tarif Haiku 4.5 (USD / Mtoken) — pour le log de coût uniquement.
-_PRICE_INPUT_PER_MTOK = 1.00
-_PRICE_OUTPUT_PER_MTOK = 5.00
 
 # Champs de profil que la structuration peut proposer (whitelist).
 STRUCTURABLE_FIELDS = {
@@ -57,10 +53,11 @@ def _call_haiku(text: str) -> Tuple[dict, dict]:
     import anthropic
     from json_repair import repair_json
     from config import get_settings
+    from services.ai import modeles
 
     client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
     response = client.messages.create(
-        model=_MODEL,
+        **modeles.parametres(_ROLE),
         max_tokens=1500,
         system=_SYSTEM,
         messages=[{"role": "user", "content": f"Description :\n{text}"}],
@@ -128,10 +125,9 @@ async def structure_profile_text(text: str) -> Tuple[dict, dict]:
             continue
         proposed[key] = value.strip()
 
-    cost_usd = (
-        usage["input_tokens"] / 1_000_000 * _PRICE_INPUT_PER_MTOK
-        + usage["output_tokens"] / 1_000_000 * _PRICE_OUTPUT_PER_MTOK
-    )
+    from services import couts_ia
+    from services.ai import modeles
+    cost_usd = couts_ia.calculer(modeles.modele_pour(_ROLE), usage)[0]
     usage_out = {**usage, "cost_usd": round(cost_usd, 6)}
     logger.info(
         "structure-text : %d champs proposés, in=%d out=%d tokens, coût=%.6f USD",

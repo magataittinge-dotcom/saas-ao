@@ -19,7 +19,6 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from services.jetons import ligne_jetons
 from services.ai import modeles
-from services.ai import modeles
 
 logger = logging.getLogger(__name__)
 
