@@ -260,6 +260,12 @@ async def trigger_analysis(
     _exiger_solde(db, org, unites, len(lot_specs))
     _exiger_devis(unites, payload.cout_confirme if payload else None)
 
+    # 1b — la réservation de budget suit le volume : max(forfait, appels pondérés × coût par appel). Un 429 ici passe
+    # avant le créneau et toute consommation ; la dépendance libère la réservation de la route refusée.
+    budget_ia.ajuster_reservation(
+        db, user.organization_id, budget_ia.reservation_de(request),
+        max(budget_ia.forfait("analyse"), estimation.appels_ponderes * budget_ia.cout_appel_analyse()))
+
     thread_name = f"synorix-analysis-{project_id[:12]}"
 
     # Anti double-run ATOMIQUE (R3) : réserve le créneau par une écriture

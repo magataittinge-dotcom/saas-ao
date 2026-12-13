@@ -16,7 +16,8 @@ libère aussi. Une réservation orpheline (processus tué) ne compte plus au-del
 
 Forfaits (euros, réglables) : `BUDGET_IA_FORFAIT_ANALYSE_EUR` 3 (une analyse mesurée à 2,30 € le 2/11),
 `BUDGET_IA_FORFAIT_MEMOIRE_EUR` 1,5 (0,87 € mesuré), `BUDGET_IA_FORFAIT_REFAIRE_EUR` 0,5, `BUDGET_IA_FORFAIT_APPEL_EUR`
-0,2 (un appel synchrone).
+0,2 (un appel synchrone). Une analyse porte ensuite sa réservation à `appels pondérés × BUDGET_IA_COUT_APPEL_ANALYSE_EUR`
+(0,10 par défaut) si ce montant dépasse le forfait (`ajuster_reservation`, appelée par `trigger_analysis`).
 
 Un point commun, deux formes :
 - `exiger_budget_ia`, dépendance FastAPI posée sur chaque route qui lance un appel au modèle (429 avant tout travail) ;
@@ -75,6 +76,11 @@ def forfait(genre: str) -> float:
     return _nombre_env(nom, defaut)
 
 
+def cout_appel_analyse() -> float:
+    """Euros par appel pondéré d'une analyse (mesuré : 2,30 € pour 23 appels, soit environ 0,10 €)."""
+    return _nombre_env("BUDGET_IA_COUT_APPEL_ANALYSE_EUR", 0.10)
+
+
 def duree_reservation() -> timedelta:
     return timedelta(minutes=_nombre_env("BUDGET_IA_RESERVATION_MINUTES", 120.0))
 
@@ -117,6 +123,32 @@ def reserver(db: Session, org_id: str, genre: str, reference: str) -> None:
             verifier(db, org_id)
             db.add(CoutIA(organization_id=org_id, usage=USAGE_RESERVATION, modele=genre, cout_usd=0.0,
                           cout_eur=forfait(genre), reference=reference))
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+
+
+def ajuster_reservation(db: Session, org_id: str, reference: str | None, montant_eur: float) -> None:
+    """Porte la réservation de cette référence à `montant_eur` si elle est inférieure (jamais de baisse), sous le même
+    verrou que `reserver` : dépense des 24 h hors cette réservation + nouveau montant au-delà du budget → 429, la
+    réservation reste inchangée (la route refusée la libère). Filet coupé (0) ou réservation absente : ne fait rien."""
+    if not reference or not budget_jour_eur():
+        return
+    with _verrou(org_id):
+        try:
+            if db.get_bind().dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"budget_ia:{org_id}"})
+            ligne = db.query(CoutIA).filter(CoutIA.organization_id == org_id, CoutIA.usage == USAGE_RESERVATION,
+                                            CoutIA.reference == reference).first()
+            if ligne is None or montant_eur <= (ligne.cout_eur or 0.0):
+                db.rollback()
+                return
+            if depense_24h(db, org_id) - float(ligne.cout_eur or 0.0) + montant_eur > budget_jour_eur():
+                logger.warning("Budget d'IA du jour atteint pour l'organisation %s (réservation à %.2f €)",
+                               org_id, montant_eur)
+                raise HTTPException(status_code=429, detail=MSG_BUDGET)
+            ligne.cout_eur = montant_eur
             db.commit()
         except BaseException:
             db.rollback()
