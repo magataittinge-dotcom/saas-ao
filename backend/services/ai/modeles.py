@@ -1,0 +1,125 @@
+"""La couche de choix des modèles d'IA : seule à lire `config/modeles_ia.py`.
+
+- `modele_pour(role)` : le modèle d'un rôle (variable d'environnement du même nom, sinon le défaut du fichier).
+- `parametres(role, temperature=None)` : les arguments à passer au SDK pour ce rôle (modèle, `temperature` si le
+  modèle l'accepte, réflexion coupée par `extra_body` quand le modèle réfléchit par défaut).
+- `tarif(modele, jetons_requete=None)` : les quatre valeurs du tarif, palier de longueur compris.
+- `verifier_configuration()` : appelée au démarrage de l'API (`main.py`) ; un modèle sans tarif refuse le démarrage.
+
+Un modèle Anthropic sans tarif n'est jamais accepté : sa dépense échapperait au budget d'IA du jour.
+"""
+from __future__ import annotations
+
+import copy
+import logging
+import os
+from typing import NamedTuple, Optional
+
+from config import modeles_ia
+
+logger = logging.getLogger(__name__)
+
+ROLE_REDACTION = "MODELE_REDACTION"
+
+
+class ModeleSansTarif(RuntimeError):
+    """Une variable de rôle (ou le fichier lui-même) désigne un modèle absent de `MODELES`."""
+
+    def __init__(self, modele: str, variable: Optional[str] = None):
+        self.modele = modele
+        self.variable = variable
+        if variable:
+            message = (f"{variable} désigne « {modele} », qui n'a pas de tarif dans config/modeles_ia.py. "
+                       "Ajoutez son tarif ou corrigez la variable.")
+        else:
+            message = f"Le modèle « {modele} » n'a pas de tarif dans config/modeles_ia.py. Ajoutez son tarif."
+        super().__init__(message)
+
+
+class RoleInconnu(ValueError):
+    """Erreur de programmation : le rôle demandé n'existe pas dans `config/modeles_ia.py`."""
+
+
+class Tarif(NamedTuple):
+    """Dollars par million de jetons ; les facteurs du cache multiplient le prix d'entrée."""
+    entree: float
+    sortie: float
+    facteur_lecture_cache: float
+    facteur_ecriture_cache: float
+
+
+def _fiche_role(role: str) -> dict:
+    try:
+        return modeles_ia.ROLES[role]
+    except KeyError:
+        raise RoleInconnu(
+            f"Rôle de modèle inconnu : {role!r}. Rôles connus : {', '.join(sorted(modeles_ia.ROLES))}."
+        ) from None
+
+
+def _ancien_nom_redaction() -> str:
+    """La valeur de `MEMOIRE_MODELE` (réglage Pydantic : lu aussi dans `.env`, posé par les tests sur l'objet)."""
+    from config import get_settings
+    return (getattr(get_settings(), modeles_ia.ANCIEN_NOM_REDACTION, "") or "").strip()
+
+
+def _resoudre(role: str) -> tuple[str, str]:
+    """(modèle, nom de la variable qui l'a fourni, ou le rôle si c'est le défaut), sans contrôle du tarif."""
+    fiche = _fiche_role(role)
+    valeur = (os.environ.get(role) or "").strip()
+    if valeur:
+        return valeur, role
+    if role == ROLE_REDACTION:
+        ancien = _ancien_nom_redaction()
+        if ancien:
+            return ancien, modeles_ia.ANCIEN_NOM_REDACTION
+    return fiche["defaut"], role
+
+
+def modele_pour(role: str) -> str:
+    """Le modèle du rôle. Lève `RoleInconnu` (rôle absent) ou `ModeleSansTarif` (modèle Anthropic sans tarif)."""
+    modele, variable = _resoudre(role)
+    if modeles_ia.ROLES[role]["tarif_compte"] and modele not in modeles_ia.MODELES:
+        raise ModeleSansTarif(modele, variable)
+    return modele
+
+
+def parametres(role: str, temperature: Optional[float] = None) -> dict:
+    """Les arguments nommés à passer à `messages.create` / `messages.stream` pour ce rôle (copie neuve).
+
+    `model` toujours ; `temperature` seulement si l'appelant en demande une ET que le modèle l'accepte ; la réflexion
+    par défaut coupée sous la forme `extra_body={"thinking": {...}}` quand le modèle en a une, rien sinon."""
+    if not _fiche_role(role)["tarif_compte"]:
+        raise ValueError(f"{role} n'est pas un rôle de modèle de messages Anthropic (pas de paramètres à envoyer).")
+    modele = modele_pour(role)
+    fiche = modeles_ia.MODELES[modele]
+    sortie: dict = {"model": modele}
+    if temperature is not None and fiche["temperature_acceptee"]:
+        sortie["temperature"] = temperature
+    if fiche["reflexion"]:
+        sortie["extra_body"] = {"thinking": copy.deepcopy(fiche["reflexion"])}
+    return sortie
+
+
+def tarif(modele: str, jetons_requete: Optional[int] = None) -> Tarif:
+    """Le tarif du modèle ; au-delà du palier de longueur (si le modèle en a un et que `jetons_requete` est fourni :
+    tous les jetons d'entrée de la requête, lectures et écritures de cache comprises), les prix du palier."""
+    fiche = modeles_ia.MODELES.get(modele)
+    if fiche is None:
+        raise ModeleSansTarif(modele)
+    palier = fiche.get("palier")
+    source = palier if (palier and jetons_requete is not None and jetons_requete > palier["au_dela_de_jetons"]) \
+        else fiche
+    return Tarif(source["entree"], source["sortie"], source["facteur_lecture_cache"], source["facteur_ecriture_cache"])
+
+
+def verifier_configuration() -> dict[str, str]:
+    """Résout tous les rôles (au démarrage de l'API) et rend {rôle: modèle}. Lève `ModeleSansTarif` au premier modèle
+    sans tarif. Avertit (sans valeur) quand c'est l'ancien nom `MEMOIRE_MODELE` qui est lu."""
+    resolus: dict[str, str] = {}
+    for role in modeles_ia.ROLES:
+        _modele, variable = _resoudre(role)
+        if variable == modeles_ia.ANCIEN_NOM_REDACTION:
+            logger.warning("MEMOIRE_MODELE est l'ancien nom de MODELE_REDACTION : renommez la variable.")
+        resolus[role] = modele_pour(role)
+    return resolus

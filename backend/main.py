@@ -57,6 +57,14 @@ from routers.equipe_dossier import router as equipe_dossier_router
 
 settings = get_settings()
 
+# ── Modèles d'IA : chaque rôle doit désigner un modèle qui a un tarif (tranche 1-1) ──
+# Refus de démarrer, DEBUG compris (un modèle sans tarif échapperait au budget d'IA du jour), avant
+# toute préparation du schéma. Message : « MODELE_X désigne « … », qui n'a pas de tarif dans
+# config/modeles_ia.py. … » (services/ai/modeles.py).
+from services.ai.modeles import verifier_configuration as _verifier_modeles_ia  # noqa: E402
+
+_verifier_modeles_ia()
+
 # ── Schéma : alembic est la source unique (R14) ───────────────────────────────
 # Plus de DDL ad hoc au boot. Prod (postgres) : on EXIGE alembic à head
 # (fail fast). Dev/test (sqlite ou DEBUG) : create_all de commodité.
