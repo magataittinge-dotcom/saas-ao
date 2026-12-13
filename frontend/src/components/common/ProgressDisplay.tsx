@@ -122,7 +122,7 @@ export default function ProgressDisplay({
       {enErreur ? (
         <Message ton="erreur" titre={erreur ?? 'Le traitement s’est arrêté avant la fin.'}
           action={onRelancer && <Bouton variante="secondaire" onClick={onRelancer}>Relancer</Bouton>}>
-          {uniteRendue ? 'Votre unité vous est rendue. Vos documents sont conservés.' : 'Vos documents sont conservés.'}
+          {uniteRendue ? 'Ce qui avait été décompté vous est rendu. Vos documents sont conservés.' : 'Vos documents sont conservés.'}
         </Message>
       ) : riche ? (
         <div className="grid max-w-3xl gap-4">

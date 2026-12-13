@@ -484,15 +484,12 @@ async function parcoursB(nav, dossiers) {
     const avant = await unites(page)
     await page.getByRole('button', { name: /^Lot 01/ }).first().click()
     await page.getByRole('button', { name: /^Lot 02/ }).first().click()
+    // 1a-3 — deux petits lots lus ensemble comptent pour 1 analyse : pas de fenêtre de confirmation (elle ne s'ouvre qu'au-delà de 1).
+    await capturer(ctx, 'cout-deux-lots')
     await bouton(page, M.analyserLots).click()
-    const confirmer = page.getByRole('dialog').getByRole('button', { name: M.confirmerLots, exact: true })
-    await confirmer.waitFor({ timeout: 10_000 })
-    await page.waitForTimeout(400)
-    await capturer(ctx, 'confirmer-deux-lots')
-    await confirmer.click()
     const yAller = await attendreDecider(ctx)
     const apres = await unites(page)
-    if (apres.analyses !== avant.analyses + 2) throw new Echec(`deux lots : analyses ${avant.analyses} → ${apres.analyses}, attendu +2`)
+    if (apres.analyses !== avant.analyses + 1) throw new Echec(`deux lots : analyses ${avant.analyses} → ${apres.analyses}, attendu +1`)
     await yAller.click()
     await page.waitForURL(/\/verification$/, { timeout: 30_000 })
     // L'Export du premier lot : la DPGF du lot 01.

@@ -57,7 +57,7 @@ test('attente en erreur : ce qui s’est passé, l’unité rendue, « Relance
       erreur="Le service de lecture est momentanément indisponible." uniteRendue onRelancer={() => {}} />)
   assert.match(html, /role="alert"/)
   assert.ok(html.includes('Le service de lecture est momentanément indisponible.'))
-  assert.ok(html.includes('Votre unité vous est rendue.'))
+  assert.ok(html.includes('Ce qui avait été décompté vous est rendu.'))
   assert.match(html, /<button[^>]*>Relancer<\/button>/)
   assert.doesNotMatch(html, /role="progressbar"/)
   assert.match(html, /Exigences administratives[\s\S]*?Arrêtée/)

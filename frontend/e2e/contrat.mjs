@@ -71,7 +71,6 @@ export const PARCOURS_2 = {
   relancerRedaction: 'Relancer la rédaction',
   rienDecompte: 'Rien n’a été décompté',
   analyserLots: 'Analyser 2 lots',
-  confirmerLots: 'Analyser les 2 lots',
   ouvrirLot: 'Ouvrir ce lot',
   tableauAcheteur: 'Télécharger le tableau de l’acheteur',
   murAbonnement: 'Passez au niveau supérieur',

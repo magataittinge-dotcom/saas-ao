@@ -25,7 +25,7 @@ test('testeur (a) et (b) : un échec de lancement se montre là où est le doigt
   assert.match(lecture, /useEffect\(\(\) => \{\s*if \(!analysisError \|\| typeof document === 'undefined'\) return/)
   assert.match(lecture, /message\?\.scrollIntoView\(\{ block: 'center'/)
   // « rien n'a été décompté » : seulement pour les refus que le serveur prononce avant quota.consume, jamais sans réponse
-  assert.match(lecture, /const REFUS_AVANT_DECOMPTE = \[400, 409, 422, 429, 503\]/)
+  assert.match(lecture, /const REFUS_AVANT_DECOMPTE = \[400, 409, 412, 422, 429, 503\]/)
   assert.match(lecture, /REFUS_AVANT_DECOMPTE\.includes\(err\.response\?\.status \?\? 0\)/)
   assert.match(RIEN_DECOMPTE, /^Rien n’a été décompté\s: ni unité de votre abonnement, ni appel d’offres offert\.$/)
   assert.doesNotMatch(RIEN_DECOMPTE, /illimit|usage raisonnable/)

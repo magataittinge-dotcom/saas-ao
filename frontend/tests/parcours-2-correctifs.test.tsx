@@ -17,7 +17,7 @@ test('un seul lot coché, déjà analysé : il se rouvre sans être relu (aucune
   assert.match(ecran, /\{aOuvrir \? 'Ouvrir ce lot' : /)
   assert.match(ecran, /if \(aOuvrir\) \{ if \(!ouverture\.isPending\) ouverture\.mutate\(aOuvrir\); return \}/)
   assert.match(ecran, /api\.post<Project>\(`\/projects\/\$\{project\.id\}\/lots\/select`/, 'ouvrir = changer le lot en cours, sans /analyze')
-  assert.match(ecran, /Analyser de nouveau \(\$\{libelleUnites\(1\)\}\)/, 'relire ce lot reste possible, et dit son coût')
+  assert.match(ecran, />Analyser de nouveau</, 'relire ce lot reste possible ; le coût est annoncé par le serveur au lancement')
   assert.match(lire('src/types/index.ts'), /lots_analyses\?: string\[\]/)
 })
 
@@ -47,10 +47,10 @@ test('mur d’abonnement d’une organisation qui paie déjà : son offre marqu�
 
 test('Lots sans lot coché : le bouton grisé ne dit plus « le dossier (1 unité) » quand le dossier a plusieurs lots', async () => {
   const { libelleBoutonLire } = await import('@/lib/coutLecture')
-  assert.equal(libelleBoutonLire(0, 2), 'Analyser les lots choisis', 'tout le dossier vaut 2 unités : aucun coût dit tant que rien n’est coché')
-  assert.equal(libelleBoutonLire(0, 0), 'Analyser le dossier (1 unité)', 'dossier sans lots : inchangé')
-  assert.equal(libelleBoutonLire(0), 'Analyser le dossier (1 unité)')
-  assert.equal(libelleBoutonLire(2, 2), 'Analyser 2 lots (2 unités)')
+  assert.equal(libelleBoutonLire(0, 2), 'Analyser les lots choisis', 'aucun lot coché : le bouton est grisé')
+  assert.equal(libelleBoutonLire(0, 0), 'Analyser le dossier', 'dossier sans lots : inchangé')
+  assert.equal(libelleBoutonLire(0), 'Analyser le dossier')
+  assert.equal(libelleBoutonLire(2, 2), 'Analyser 2 lots')
   assert.match(sansCommentaires(lire('src/routes/project/StepLotSelection.tsx')), /libelleBoutonLire\(nbChoisis, lots\.length\)\}/)
 })
 

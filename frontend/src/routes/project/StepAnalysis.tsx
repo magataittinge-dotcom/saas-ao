@@ -38,6 +38,10 @@ import { useMedia } from '@/hooks/useMedia'
 import type { Project, ComplianceItem, ComplianceCategory, ProjectDocument } from '@/types'
 import { useCompleteStep } from '@/hooks/useProject'
 import { messageErreur } from '@/lib/erreurs'
+import { MSG_PLAFOND_DUR } from '@/lib/coutAnalyse'
+import { lancerAvecDevis, type IssueLancement } from '@/lib/lancementAnalyse'
+import { portsAnalyse } from '@/services/lancementAnalyse'
+import ConfirmationLecture from '@/components/project/LectureLots'
 import { phraseDocumentsAnalyses, phraseExigences, repartirDocuments, titresDetailDocuments } from '@/lib/analyseLibelles'
 import { PASSAGE_INTROUVABLE, trouverPieceCitee } from '@/lib/pieceCitee'
 import { lectureNonDemarree } from '@/lib/lectureNonDemarree'
@@ -98,6 +102,8 @@ export default function StepAnalysis({ project }: Props) {
   const [avis, setAvis] = useState<{ message: string } | null>(null)
   const idDetailLot = useId()
   const [relanceEnCours, setRelanceEnCours] = useState(false)
+  // 1a-3 — la relance annonce son coût comme le premier lancement : au-delà d'une analyse, elle attend la confirmation.
+  const [relanceAConfirmer, setRelanceAConfirmer] = useState<Extract<IssueLancement, { issue: 'confirmer' }> | null>(null)
 
   const nombrePagesDe = (nomPiece: string | null | undefined): number | null =>
     (nomPiece ? projectDocs.find((d) => d.file_name === nomPiece)?.page_count : null) ?? null
@@ -288,12 +294,16 @@ export default function StepAnalysis({ project }: Props) {
 
   // Échec du run détaché : statut erreur EXPLICITE + relance — jamais de régression d'étape ni d'attente infinie.
   const analysisFailed = analysisSse.phase === 'error' || project.processing_status === 'error'
-  const relancerLecture = async () => {
+  const relancerLecture = async (confirme: number | null = null) => {
     setAvis(null)
+    setRelanceAConfirmer(null)
     setRelanceEnCours(true)
     try {
-      await api.post(`/projects/${project.id}/analyze`, {}, { timeout: 60_000 })
-      window.location.reload()
+      const issue = await lancerAvecDevis(portsAnalyse(project.id, {}), confirme)
+      if (issue.issue === 'lance') { window.location.reload(); return }
+      if (issue.issue === 'confirmer') setRelanceAConfirmer(issue)
+      else setAvis({ message: `${MSG_PLAFOND_DUR} Rien n’a été décompté.` })
+      setRelanceEnCours(false)
     } catch (err) {
       setAvis({ message: await messageErreur(err, 'La relance de l’analyse n’a pas abouti. Réessayez dans un instant.') })
       setRelanceEnCours(false)
@@ -302,6 +312,11 @@ export default function StepAnalysis({ project }: Props) {
 
   if (items.length === 0 && analysisFailed) return (
     <GabaritEtape titre={TITRE} utilite={UTILITE} message={avis && <Message ton="erreur">{avis.message}</Message>}>
+      <ConfirmationLecture
+        demande={relanceAConfirmer && { devis: relanceAConfirmer.devis, nbLots: 0, phraseServeur: relanceAConfirmer.phraseServeur }}
+        onAnnuler={() => setRelanceAConfirmer(null)}
+        onConfirmer={() => { if (relanceAConfirmer) void relancerLecture(relanceAConfirmer.devis.unites) }}
+      />
       <Carte>
         <ProgressDisplay
           variant="page"

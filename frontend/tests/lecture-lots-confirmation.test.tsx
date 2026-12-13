@@ -2,47 +2,31 @@
 // l'erreur s'affichait en bas de liste, hors vue ; la barre du bas n'avait aucune action sur ordinateur.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  doitConfirmerLecture, libelleBoutonLire, titreConfirmationLecture, detailConfirmationLecture, phraseCoutLots,
-} from '@/lib/coutLecture'
+import { libelleBoutonLire, phraseCoutLots } from '@/lib/coutLecture'
 import { lire, sansCommentaires } from './outils/sources'
 
-test('la confirmation s\'applique dès plus d\'un lot, jamais pour un seul', () => {
-  assert.equal(doitConfirmerLecture(0), false)
-  assert.equal(doitConfirmerLecture(1), false)
-  assert.equal(doitConfirmerLecture(2), true)
-  assert.equal(doitConfirmerLecture(13), true)
+test('le bouton dit le nombre de lots, pas un coût : le coût dépend des pièces et vient du serveur (1a-3)', () => {
+  assert.equal(libelleBoutonLire(1), 'Analyser 1 lot')
+  assert.equal(libelleBoutonLire(13), 'Analyser 13 lots')
+  assert.equal(libelleBoutonLire(0), 'Analyser le dossier')
+  assert.doesNotMatch(libelleBoutonLire(13) + phraseCoutLots(13) + phraseCoutLots(1) + phraseCoutLots(0), /illimit|unité/i)
 })
 
-test('l\'unité est écrite sur le bouton, pour toutes les offres (aucune n\'est illimitée depuis le 11/11/2026)', () => {
-  assert.equal(libelleBoutonLire(1), 'Analyser 1 lot (1 unité)')
-  assert.equal(libelleBoutonLire(13), 'Analyser 13 lots (13 unités)')
-  assert.equal(libelleBoutonLire(0), 'Analyser le dossier (1 unité)')
+test('l\'en-tête de l\'écran Lots dit la règle : plusieurs lots lus ensemble coûtent moins que lus un par un', () => {
+  assert.match(phraseCoutLots(13), /Lire plusieurs lots ensemble coûte moins que les lire un par un\./)
+  assert.doesNotMatch(phraseCoutLots(1), /décompte/)
 })
 
-test('la confirmation dit « Analyser N lots = N unités » ; chaque lot analysé décompte 1 unité, pour toutes les offres', () => {
-  assert.equal(titreConfirmationLecture(13), 'Analyser ces 13 lots\u00a0?')
-  assert.equal(titreConfirmationLecture(2), 'Analyser ces 2 lots\u00a0?')
-  assert.match(detailConfirmationLecture(3), /décompte 1 unité de votre abonnement, soit 3 unités\. L’analyse prend quelques minutes\.$/)
-  assert.match(detailConfirmationLecture(), /Chaque lot analysé décompte 1 unité/)
-  assert.doesNotMatch(detailConfirmationLecture() + phraseCoutLots(13) + phraseCoutLots(1) + phraseCoutLots(0), /illimit/i)
-  assert.match(phraseCoutLots(13), /1 unité/)
-  assert.match(phraseCoutLots(1), /1 unité/)
-  assert.match(phraseCoutLots(0), /1 unité/)
-})
-
-test('la confirmation est le dialogue du système : le titre dit le décompte, le bouton dit le geste, sans répéter le titre', () => {
+test('la confirmation est le dialogue du système, ouvert par le hook quand le serveur annonce plus d\'une analyse', () => {
   const code = sansCommentaires(lire('src/components/project/LectureLots.tsx'))
   assert.match(code, /<DialogueConfirmation/)
-  assert.match(code, /titre=\{titreConfirmationLecture\(nbLots\)\}/)
-  assert.match(code, /libelleConfirmer=\{`Analyser les \$\{nbLots\} lots`\}/)
+  assert.match(code, /libelleConfirmer=\{demande \? libelleLancer\(demande\.devis\.unites\) : 'Lancer'\}/)
   assert.doesNotMatch(code, /createPortal|<button\b|style=\{\{|signature-btn/)
 })
 
 test('l\'écran Lots confirme avant d\'appeler la lecture ; le bouton « Lire » et le message d\'erreur n\'existent qu\'une fois', () => {
   const code = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
-  // l'appel à la lecture ne part que depuis la confirmation ou pour un seul lot
-  assert.match(code, /doitConfirmerLecture\(/)
+  // l'appel à la lecture n'existe qu'une fois ; la confirmation du coût est dans le hook (estimation avant lancement)
   assert.equal((code.match(/lecture\.lancer\(/g) ?? []).length, 1, 'un seul appel à lecture.lancer')
   assert.match(code, /<ConfirmationLecture\b/)
   // un seul bouton écrit : dans l'en-tête à l'ordinateur, dans la barre du bas au téléphone seulement (ActionsBarreTel)

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer } from '@/lib/choixLots'
 import { etiquettesSourceLot, lotsAAfficher, phraseLotsEcartes, type LotsEcartes } from '@/lib/lotsSource'
 import { Link, useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check as CheckIcon, CheckCircle2, CircleHelp, Pencil, Plus, X } from 'lucide-react'
 import { GabaritEtape, SectionEtape, BarreEtape, ActionsBarre, ActionsBarreTel, BilanBarre } from '@/components/etape'
 import { EtapeSansAnalyse } from '@/components/project/EtapeSansAnalyse'
@@ -10,9 +10,13 @@ import { SqueletteListe } from '@/components/project/SqueletteListe'
 import { METIERS } from '@/lib/entreprise/metiers'
 import { metiersDuLot } from '@/lib/lotsMetiers'
 import { repartirDocuments } from '@/lib/analyseLibelles'
-import { doitConfirmerLecture, libelleBoutonLire, phraseCoutLots } from '@/lib/coutLecture'
+import { libelleBoutonLire, phraseCoutLots } from '@/lib/coutLecture'
 import ConfirmationLecture from '@/components/project/LectureLots'
-import { repartirLotsParMetiers, libelleUnites } from '@/lib/lotsMetiers'
+import LigneCoutLots from '@/components/project/LigneCoutLots'
+import { portsAnalyse } from '@/services/lancementAnalyse'
+import { useValeurDifferee } from '@/hooks/useValeurDifferee'
+import type { Estimation } from '@/lib/coutAnalyse'
+import { repartirLotsParMetiers } from '@/lib/lotsMetiers'
 import type { MemoireConfig } from '@/types'
 import { api } from '@/services/api'
 import EcransLecture from '@/components/project/EcransLecture'
@@ -45,8 +49,6 @@ interface LotCardProps {
   onSelect: () => void
   onDelete?: () => void
   onRename?: (newLabel: string) => void
-  /** Coût de l’analyse de ce lot, en unités d'abonnement (« 1 unité »). */
-  cout?: string
   /** Le lot est déjà analysé : l'état se dit avec son icône, à la place du coût. */
   analyse?: boolean
   /** Les pièces lues pour ce lot (communes + propres au lot) : nombre et « Voir ». */
@@ -75,7 +77,7 @@ export function intituleRenomme(libelle: string, saisie: string): string {
   return prefixe && !/^lot\s+\d/i.test(saisie) ? `${prefixe} — ${saisie}` : saisie
 }
 
-export function LotCard({ lot, selected, onSelect, onDelete, onRename, cout, analyse, pieces }: LotCardProps) {
+export function LotCard({ lot, selected, onSelect, onDelete, onRename, analyse, pieces }: LotCardProps) {
   // We deliberately do NOT show a Synorix-internal sequential number
   // (e.g. "LOT 06") next to the real DCE label — it confused users by
   // implying two competing numbering systems. lot.nom already starts
@@ -218,7 +220,7 @@ export function LotCard({ lot, selected, onSelect, onDelete, onRename, cout, ana
               <CheckCircle2 size={14} aria-hidden />
               Analysé
             </span>
-          ) : cout && <span className="font-medium sm:w-24">{cout}</span>}
+          ) : null}
         </div>
 
         {voirPieces && pieces && (
@@ -476,12 +478,9 @@ export default function StepLotSelection({ project }: Props) {
     },
   })
 
-  // G1 — au-delà d'un lot, la lecture se confirme avant l'appel (« Lire N lots = N unités »)
-  const [confirmerLecture, setConfirmerLecture] = useState(false)
-  const lancerLecture = () => {
-    setConfirmerLecture(false)
-    void lecture.lancer(selectedLotIds, selectedName)
-  }
+  // 1a-3 — le coût est annoncé par le serveur avant le lancement : la confirmation s'ouvre quand l'analyse compte pour plus
+  // d'une analyse (hook `useLancerLecture`, `lecture.demande`), plus au simple nombre de lots cochés.
+  const lancerLecture = () => { void lecture.lancer(selectedLotIds, selectedName) }
   // Un seul lot coché, déjà analysé : « Ouvrir ce lot » le rend lot en cours (POST lots/select), sans le relire ni décompter
   // d'unité (rapport E2E-2 : l'Export d'un second lot lu n'était atteignable qu'en le relisant). Le relire reste possible.
   const aOuvrir = lotAOuvrir(selectedIds, project.lots_analyses)
@@ -494,10 +493,7 @@ export default function StepLotSelection({ project }: Props) {
       navigate(`/projects/${project.id}/analysis`)
     },
   })
-  const analyser = () => {
-    if (doitConfirmerLecture(nbChoisis)) setConfirmerLecture(true)
-    else lancerLecture()
-  }
+  const analyser = lancerLecture
   const handleLaunch = () => {
     if (!peutLancer(selectedIds)) return
     if (aOuvrir) { if (!ouverture.isPending) ouverture.mutate(aOuvrir); return }
@@ -516,6 +512,26 @@ export default function StepLotSelection({ project }: Props) {
   // Un lot déjà choisi parmi les autres ne reste jamais caché
   const autresVisibles = autresOuverts || autres.some((l) => selectedIds.has(l.id))
   const nbChoisis = selectedIds.has('all') ? lots.length : selectedLotIds.length
+
+  // Le coût en direct des lots cochés : l'estimation du serveur (aucun effet), 400 ms après le dernier clic (30 appels par
+  // minute au plus), jamais avant que les pièces soient lues. Tout le dossier ou un lot déjà analysé : pas d'indication ici,
+  // le coût est annoncé au lancement. Une estimation qui échoue ne montre rien.
+  const cleCoches = [...selectedLotIds].sort().join('|')
+  const cleEstimee = useValeurDifferee(cleCoches, 400)
+  const lotsEstimes = cleEstimee ? cleEstimee.split('|') : []
+  const memeChoix = cleEstimee === cleCoches
+  const estimationActive = lotsInitialized && !isBackendBusy && !isAnalyzing && !isSuccess && lotsEstimes.length > 0 && !aOuvrir
+  const requeteCout = useQuery<{ estimation: Estimation; nbLots: number }>({
+    enabled: estimationActive,
+    queryKey: ['analyse-estimation', project.id, lotsEstimes],
+    queryFn: async () => ({ estimation: await portsAnalyse(project.id, { lots: lotsEstimes }).estimer(), nbLots: lotsEstimes.length }),
+    placeholderData: keepPreviousData,
+    staleTime: 20_000,
+    retry: false,
+  })
+  // Une estimation en échec n'affiche rien : une indication, pas une erreur.
+  const coutAffiche = estimationActive && cleCoches && !requeteCout.isError ? requeteCout.data : undefined
+  const coutEnCalcul = estimationActive && cleCoches !== '' && (!memeChoix || requeteCout.isFetching)
   const carteLot = (lot: LotOption & { _manual?: boolean }) => (
     <LotCard
       key={lot.id}
@@ -524,7 +540,6 @@ export default function StepLotSelection({ project }: Props) {
       onSelect={() => toggleLot(lot.id)}
       onDelete={() => setLotARetirer(lot)}
       onRename={(label) => renameLot({ lotId: lot.id, label })}
-      cout={libelleUnites(1)}
       analyse={project.lots_analyses?.includes(lot.id)}
       pieces={piecesDuLot(lot.id)}
     />
@@ -554,8 +569,12 @@ export default function StepLotSelection({ project }: Props) {
   return (
     <>
       <EcransLecture lecture={lecture} />
-      {/* G1 — « Lire N lots = N unités » : confirmée avant l'appel dès que plus d'un lot est choisi */}
-      <ConfirmationLecture ouvert={confirmerLecture} onOuvert={setConfirmerLecture} nbLots={nbChoisis} onConfirmer={lancerLecture} />
+      {/* 1a-3 — le coût annoncé par le serveur : confirmé avant le lancement dès qu'il dépasse une analyse */}
+      <ConfirmationLecture
+        demande={lecture.demande && { devis: lecture.demande.devis, nbLots: lecture.demande.lotIds.length, phraseServeur: lecture.demande.phraseServeur }}
+        onAnnuler={lecture.refuser}
+        onConfirmer={lecture.confirmer}
+      />
       <DialogueConfirmation
         ouvert={lotARetirer !== null}
         onOuvert={(o) => { if (!o) setLotARetirer(null) }}
@@ -583,7 +602,7 @@ export default function StepLotSelection({ project }: Props) {
         utilite={enDetection || sansDepot || chargementEchoue ? UTILITE : phraseCoutLots(lots.length)}
         actionPrincipale={peutLire ? actionLire : undefined}
         actionsSecondaires={peutLire && aOuvrir ? (
-          <Bouton variante="secondaire" onClick={analyser} disabled={lectureBloquee || ouverture.isPending}>{`Analyser de nouveau (${libelleUnites(1)})`}</Bouton>
+          <Bouton variante="secondaire" onClick={analyser} disabled={lectureBloquee || ouverture.isPending}>Analyser de nouveau</Bouton>
         ) : undefined}
         message={ouverture.isError
           ? <Message ton="erreur" titre="Le lot ne s’est pas ouvert">Rien n’a été décompté : réessayez dans un instant.</Message>
@@ -674,11 +693,11 @@ export default function StepLotSelection({ project }: Props) {
                   lot={{ id: 'all', nom: 'Analyser l’ensemble du dossier (tous les lots)' }}
                   selected={selectedIds.has('all')}
                   onSelect={() => toggleLot('all')}
-                  cout={libelleUnites(lots.length)}
                   pieces={documents}
                 />
               </ListeLots>
             </SectionEtape>
+            <LigneCoutLots estimation={coutAffiche?.estimation} nbLots={coutAffiche?.nbLots ?? 0} enCalcul={coutEnCalcul} />
           </>
         ) : enDetection ? (
           <SqueletteListe phrase="Synorix repère les lots du dossier et compte les pièces de chacun." />

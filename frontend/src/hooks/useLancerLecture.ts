@@ -6,6 +6,9 @@ import { api } from '@/services/api'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import { messageErreur } from '@/lib/erreurs'
 import { sansJargonIA } from '@/lib/analyseLibelles'
+import { MSG_PLAFOND_DUR, type Estimation } from '@/lib/coutAnalyse'
+import { lancerAvecDevis } from '@/lib/lancementAnalyse'
+import { portsAnalyse } from '@/services/lancementAnalyse'
 import type { Project } from '@/types'
 
 /**
@@ -14,11 +17,20 @@ import type { Project } from '@/types'
  * mêmes gardes de quota (le serveur refuse en 402 : la grille des offres s'ouvre). Rien ne part avant l'appel de `lancer`.
  */
 /** Après un refus du serveur au lancement : ni unité d'abonnement, ni appel d'offres offert ne sont décomptés. */
-/** Les refus que le serveur prononce avant `quota.consume` : dossier vide ou illisible (400), lot inconnu (422), analyse déjà
- *  en cours (409), plafond de lancements (429), service d'IA indisponible (503). Le 402 (quota) ouvre la grille des offres. */
-const REFUS_AVANT_DECOMPTE = [400, 409, 422, 429, 503]
+/** Les refus que le serveur prononce avant `quota.consume` : dossier vide ou illisible (400), lot inconnu ou dossier trop
+ *  volumineux (422), analyse déjà en cours (409), coût confirmé périmé (412), plafond de lancements (429), service d'IA
+ *  indisponible (503). Le 402 (quota) ouvre la grille des offres. */
+const REFUS_AVANT_DECOMPTE = [400, 409, 412, 422, 429, 503]
 
 export const RIEN_DECOMPTE = 'Rien n’a été décompté : ni unité de votre abonnement, ni appel d’offres offert.'
+
+/** Le lancement qui attend un « oui » : ce que la fenêtre de confirmation annonce (coût, phrase du serveur après un 412). */
+export interface DemandeConfirmation {
+  lotIds: readonly string[]
+  nomDuLot: string | null
+  devis: Estimation
+  phraseServeur: string | null
+}
 
 export function useLancerLecture(project: Project) {
   const navigate = useNavigate()
@@ -28,6 +40,7 @@ export function useLancerLecture(project: Project) {
   const [analysisError, setAnalysisError] = useState<string | null>(null)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [isSuccess, setIsSuccess] = useState(false)
+  const [demande, setDemande] = useState<DemandeConfirmation | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   // Le flux de progression pilote la fenêtre pendant la lecture ; fermé le reste du temps.
@@ -79,10 +92,11 @@ export function useLancerLecture(project: Project) {
   }
 
   /**
-   * `lotIds` : les lots à lire (vide = l'ensemble du dossier, marché sans lots) ; `nomDuLot` : le nom du premier lot.
+   * `confirme` : le coût que l'utilisateur vient de confirmer (null au premier passage : l'estimation précède alors le lancement).
    */
-  const lancer = async (lotIds: readonly string[], nomDuLot: string | null) => {
+  const demarrer = async (lotIds: readonly string[], nomDuLot: string | null, confirme: number | null) => {
     setAnalysisError(null)
+    setDemande(null)
     const abort = new AbortController()
     abortRef.current = abort
     const selectedId = lotIds[0] ?? 'all'
@@ -103,12 +117,24 @@ export function useLancerLecture(project: Project) {
         if (data.ready) { ready = true } else { await new Promise((r) => setTimeout(r, 2000)) }
       }
       if (abort.signal.aborted) return
+      // Le coût est annoncé AVANT le lancement : plus d'une analyse, rien ne part sans confirmation (1a-3).
       // L'analyse est DÉTACHÉE côté serveur (thread) : le POST répond « started » immédiatement et le run survit à
       // tout — navigation, reload, connexion coupée. On rejoint l'écran d'analyse, qui suit la progression via SSE.
-      await api.post(`/projects/${project.id}/analyze`, lotsPayload, { timeout: 60_000 })
-      queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
-      navigate(`/projects/${project.id}/analysis`)
-      return
+      const issue = await lancerAvecDevis(portsAnalyse(project.id, lotsPayload), confirme)
+      if (abort.signal.aborted) return
+      if (issue.issue === 'lance') {
+        queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
+        navigate(`/projects/${project.id}/analysis`)
+        return
+      }
+      // Rien n'est parti : l'écran redevient celui d'avant le clic.
+      setIsAnalyzing(false)
+      setIsSuccess(false)
+      if (issue.issue === 'plafond') {
+        setAnalysisError(`${MSG_PLAFOND_DUR} ${RIEN_DECOMPTE}`)
+        return
+      }
+      setDemande({ lotIds, nomDuLot, devis: issue.devis, phraseServeur: issue.phraseServeur })
     } catch (err) {
       if (abort.signal.aborted) return
       setIsAnalyzing(false)
@@ -121,16 +147,28 @@ export function useLancerLecture(project: Project) {
         setShowPaywall(true)
         return
       }
-      // Le serveur a répondu par un refus : il refuse AVANT tout décompte (routers/analysis.py : garde de quota, pré-vol IA en
-      // 503, lecture déjà en cours en 409, puis seulement `quota.consume`). On le dit : l'écran vient d'annoncer « l'analyse
-      // décompte 1 unité » (testeur débutant, 11/11). Sans réponse (coupure, délai), on ne l'affirme pas.
+      // Le serveur a répondu par un refus : il refuse AVANT tout décompte (routers/analysis.py : estimation, garde de quota,
+      // pré-vol IA en 503, lecture déjà en cours en 409, puis seulement `quota.consume`). On le dit. Sans réponse (coupure,
+      // délai), on ne l'affirme pas.
       const refuse = axios.isAxiosError(err) && REFUS_AVANT_DECOMPTE.includes(err.response?.status ?? 0)
       setAnalysisError(refuse ? `${texte} ${RIEN_DECOMPTE}` : texte)
     }
   }
 
+  /**
+   * `lotIds` : les lots à lire (vide = l'ensemble du dossier, marché sans lots) ; `nomDuLot` : le nom du premier lot.
+   */
+  const lancer = (lotIds: readonly string[], nomDuLot: string | null) => demarrer(lotIds, nomDuLot, null)
+
+  // La fenêtre de confirmation : « Lancer (N analyses) » relance avec le chiffre annoncé ; « Annuler » ne décompte rien.
+  const confirmer = () => {
+    if (demande) void demarrer(demande.lotIds, demande.nomDuLot, demande.devis.unites)
+  }
+  const refuser = () => setDemande(null)
+
   return {
     lancer, annuler, isAnalyzing, isSuccess, analysisError, analysisSse,
+    demande, confirmer, refuser,
     showPaywall, paywallMessage, fermerPaywall: () => setShowPaywall(false),
   }
 }

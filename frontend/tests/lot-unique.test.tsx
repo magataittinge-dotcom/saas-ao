@@ -46,7 +46,8 @@ const carte = (props: Partial<Parameters<typeof CarteLotUnique>[0]> = {}) => ren
 test('la carte : la désignation, ce que l’analyse décompte (1 unité), un lien discret vers l’écran des lots ; le bouton est dans l’en-tête (A7)', () => {
   const html = carte()
   assert.match(html, /Ce dossier a un seul lot : Lot 3 — Menuiseries \(démo\)/)
-  assert.match(html, /« Analyser le dossier »[^<]*décompte 1 unité/)
+  assert.match(html, /« Analyser le dossier »[^<]*annonce le coût avant de lancer/)
+  assert.doesNotMatch(html, /1 unité/)
   assert.match(html, /Ouvrir l’écran des lots/)
   assert.equal((html.match(/<button/g) ?? []).length, 1, 'un seul bouton dans la carte : le lien vers l’écran des lots')
   assert.doesNotMatch(html, /manquant|incomplet|absent|!/i)
@@ -80,7 +81,8 @@ test('l’écran de dépôt : aucune lecture ne part sans le clic ; le clic pa
   assert.match(lots, /lecture\.lancer\(selectedLotIds, selectedName\)/)
   const hook = sansCommentaires(lire('src/hooks/useLancerLecture.ts'))
   assert.match(hook, /`\/projects\/\$\{project\.id\}\/lots\/select`/)
-  assert.match(hook, /`\/projects\/\$\{project\.id\}\/analyze`/)
+  assert.match(hook, /lancerAvecDevis\(portsAnalyse\(project\.id, lotsPayload\), confirme\)/)
+  assert.match(sansCommentaires(lire('src/services/lancementAnalyse.ts')), /`\/projects\/\$\{projectId\}\/analyze`/)
   assert.match(hook, /err\.response\?\.status === 402/)          // la garde de quota du serveur ouvre la grille des offres
 })
 

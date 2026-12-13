@@ -1,25 +1,34 @@
 import { DialogueConfirmation } from '@/components/ui/dialogue'
-import { detailConfirmationLecture, titreConfirmationLecture } from '@/lib/coutLecture'
+import { libelleLancer, paragraphesConfirmation, type Estimation } from '@/lib/coutAnalyse'
+
+/** Ce que la fenêtre annonce : le chiffre du serveur, le nombre de lots choisis, la phrase du serveur après un 412. */
+export interface DevisAConfirmer {
+  devis: Estimation
+  nbLots: number
+  phraseServeur: string | null
+}
 
 /**
- * « Lire N lots = N unités » (G1) : la confirmation demandée avant l'appel dès que plus d'un lot est choisi, parce que
- * plusieurs unités partent d'un coup. C'est le dialogue du système (piège de focus, Échap, « Annuler » à gauche) : le titre dit
- * ce que la lecture décompte, le bouton qui confirme dit le geste (« Lire les 3 lots »), il ne répète pas le titre mot pour mot.
+ * La confirmation du coût, demandée avant l'appel dès que l'analyse compte pour plus d'une analyse (1a-3). C'est le dialogue du
+ * système (piège de focus, Échap, « Annuler » à gauche) : le coût, ce qu'il en reste, puis le moyen de payer moins. « Annuler »
+ * ne décompte rien. Après un refus 412 (le dossier a changé), la même fenêtre se rouvre avec le nouveau chiffre.
  */
-export default function ConfirmationLecture({ ouvert, onOuvert, nbLots, onConfirmer }: {
-  ouvert: boolean
-  onOuvert: (ouvert: boolean) => void
-  nbLots: number
+export default function ConfirmationLecture({ demande, onAnnuler, onConfirmer }: {
+  demande: DevisAConfirmer | null
+  onAnnuler: () => void
   onConfirmer: () => void
 }) {
+  const [cout, ...suite] = demande ? paragraphesConfirmation(demande.devis, demande.nbLots, demande.phraseServeur) : ['']
   return (
     <DialogueConfirmation
-      ouvert={ouvert}
-      onOuvert={onOuvert}
-      titre={titreConfirmationLecture(nbLots)}
-      description={detailConfirmationLecture(nbLots)}
-      libelleConfirmer={`Analyser les ${nbLots} lots`}
+      ouvert={demande !== null}
+      onOuvert={(ouvert) => { if (!ouvert) onAnnuler() }}
+      titre={`Lancer l’analyse de ce dossier\u00a0?`}
+      description={cout}
+      libelleConfirmer={demande ? libelleLancer(demande.devis.unites) : 'Lancer'}
       onConfirmer={onConfirmer}
-    />
+    >
+      {suite.filter(Boolean).map((p) => <p key={p} className="text-sm text-fg-2">{p}</p>)}
+    </DialogueConfirmation>
   )
 }
