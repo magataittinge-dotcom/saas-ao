@@ -7,6 +7,7 @@ coût) et la réécriture d'aujourd'hui est identique au caractère près dans l
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.audit_log import AuditLog
 from models.depot_entreprise import CoutIA
@@ -99,7 +100,7 @@ def test_succes_sonnet_sans_temperature_cout_inscrit_et_compte(client, projet, f
     assert r.status_code == 200, r.text
     assert r.json() == {"sous_critere": CORPS["sous_critere"], "ancre": "sec-dechets", "paragraphe": PARAGRAPHE}
     req = faux_modele["requetes"][-1]
-    assert req["model"] == "claude-sonnet-5-5" and "temperature" not in req
+    assert req["model"] == modeles.modele_pour("MODELE_REDACTION") and "temperature" not in req
     assert req["extra_body"] == {"thinking": {"type": "between_tools"}}
     message = req["messages"][0]["content"]
     assert "Gestion des déchets de chantier" in message and "Les déchets sont évacués." in message

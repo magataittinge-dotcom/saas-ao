@@ -129,8 +129,9 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
             except Exception as e:
                 logger.error("points à éclaircir projet %s : appel Haiku en échec : %s", project_id, e)
                 raise HTTPException(status_code=503, detail=MSG_IA)
-            print(ligne_jetons("points_a_eclaircir", pe.MODELE, usage), flush=True)
-            couts_ia.enregistrer(db, org_id, "points_a_eclaircir", pe.MODELE, usage, reference=project_id)
+            modele = pe.modele()
+            print(ligne_jetons("points_a_eclaircir", modele, usage), flush=True)
+            couts_ia.enregistrer(db, org_id, "points_a_eclaircir", modele, usage, reference=project_id)
             points = await asyncio.to_thread(pe.ancrer, pe.normaliser(bruts, faits=faits), texts, paths, rangs)
         project = _get_project_or_404(project_id, org_id, db)
         project.infos_marche = {**(project.infos_marche or {}), pe.CLE_INFOS: points}

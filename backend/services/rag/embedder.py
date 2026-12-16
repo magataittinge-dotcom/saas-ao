@@ -1,5 +1,5 @@
 """
-Embeddings Voyage — voyage-context-3 (contextualized chunk embeddings).
+Embeddings Voyage (contextualized chunk embeddings ; modèle du rôle MODELE_PLONGEMENT).
 
 Endpoint : POST https://api.voyageai.com/v1/contextualizedembeddings
 Chaque requête porte des « documents » = listes de chunks voisins (le modèle
@@ -16,7 +16,7 @@ from typing import List
 logger = logging.getLogger(__name__)
 
 VOYAGE_URL = "https://api.voyageai.com/v1/contextualizedembeddings"
-MODEL = "voyage-context-3"
+_ROLE = "MODELE_PLONGEMENT"   # modèle résolu à l'appel (services/ai/modeles.py)
 OUTPUT_DIM = 1024
 
 # Budget prudent par requête (~4 chars/token). Volontairement très bas :
@@ -25,6 +25,12 @@ OUTPUT_DIM = 1024
 _MAX_CHARS_PER_REQUEST = 12_000
 # Taille max d'un « document » (groupe de chunks contextualisés ensemble)
 _CHUNKS_PER_DOC = 16
+
+
+def modele() -> str:
+    """Le modèle de plongement (rôle MODELE_PLONGEMENT), résolu à l'appel."""
+    from services.ai import modeles
+    return modeles.modele_pour(_ROLE)
 
 
 def _post_voyage(payload: dict) -> List[List[float]]:
@@ -105,7 +111,7 @@ def _embed_pieces(texts: List[str]) -> List[List[float]]:
             return
         got = _post_voyage({
             "inputs": batch_docs,
-            "model": MODEL,
+            "model": modele(),
             "input_type": "document",
             "output_dimension": OUTPUT_DIM,
         })

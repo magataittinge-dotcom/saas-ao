@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.audit_log import AuditLog
 from models.depot_entreprise import CoutIA
@@ -91,7 +92,7 @@ def test_succes_haiku_style_valide_enregistre_et_relu(client, faux_modele, allum
     assert corps["style"]["exemples"] == [PHRASE]                         # l'exemple inventé est écarté
     assert corps["style"]["vocabulaire"] == STYLE["vocabulaire"]
     req = faux_modele["requetes"][-1]
-    assert req["model"] == "claude-haiku-4-5-20251001" and "temperature" not in req and "extra_body" not in req
+    assert req["model"] == modeles.modele_pour("MODELE_PETIT") and "temperature" not in req and "extra_body" not in req
     assert PHRASE in req["messages"][0]["content"]
     assert client.get("/api/entreprise/style").json() == corps
     assert _audit(db_session) == 1 and _couts(db_session, "style_entreprise") == 1
@@ -168,7 +169,7 @@ def test_plafond_du_jour_compte_avant_l_appel(client, faux_modele, allumee, db_s
 def test_cloisonnement_le_style_d_une_autre_organisation_reste_chez_elle(client, faux_modele, allumee, db_session):
     db_session.add(Organization(id="org-autre-c4", name="Autre"))
     db_session.add(StyleEntreprise(organization_id="org-autre-c4", style=STYLE, source_fichier="secret.docx",
-                                   modele="claude-haiku-4-5-20251001"))
+                                   modele=modeles.modele_pour("MODELE_PETIT")))
     db_session.commit()
     assert client.get("/api/entreprise/style").json()["style"] is None
     client.delete("/api/entreprise/style")
@@ -187,7 +188,7 @@ def test_lecture_seule_le_generateur_ne_lit_jamais_le_style():
 def test_la_suppression_du_compte_emporte_le_style(db_session, test_org):
     from services.suppression_compte import supprimer_organisation
     db_session.add(StyleEntreprise(organization_id=test_org.id, style=STYLE, source_fichier="a.docx",
-                                   modele="claude-haiku-4-5-20251001"))
+                                   modele=modeles.modele_pour("MODELE_PETIT")))
     db_session.commit()
     resultat = supprimer_organisation(db_session, test_org.id)
     assert "styles_entreprise" in resultat["tables"]

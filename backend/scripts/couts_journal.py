@@ -6,10 +6,10 @@
 
 Par modèle : nombre d'appels, jetons (entrée, lecture du cache, écriture du cache, sortie) et coût en dollars, puis le
 total en dollars et en euros (taux INDICATIF ``--taux``, 0,92 par défaut ; le dollar est la donnée sûre).
-Tarifs en dollars par million de jetons (entrée, sortie) ; lecture du cache à 10 % de l'entrée, écriture (5 min) à
-125 %. Sonnet 4.6 : 3 / 15. Sonnet 5.5 : 2 / 10 (le tarif de la mesure du 26/10 : 0,974 $ pour le mémoire de Gueux).
-Haiku 4.5 : 1 / 5. Un modèle sans tarif est compté en jetons et signalé, jamais deviné.
-Lecture seule, bibliothèque standard seulement.
+Les tarifs sont ceux de `config/modeles_ia.py` (lus par `services/ai/modeles.tarif` : entrée, sortie, lecture et
+écriture du cache, palier de longueur de requête appliqué APPEL PAR APPEL), les mêmes que le registre `couts_ia`.
+Un modèle sans tarif est compté en jetons et signalé, jamais deviné.
+Lecture seule.
 """
 from __future__ import annotations
 
@@ -17,30 +17,32 @@ import argparse
 import re
 import sys
 from collections import defaultdict
+from pathlib import Path
 from typing import Iterable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # la racine du backend : services/, config/
+
+from services.ai import modeles  # noqa: E402
 
 LIGNE = re.compile(
     r"\bjetons etape=(?P<etape>\S+) modele=(?P<modele>\S+) entree=(?P<e>\d+) cache_lecture=(?P<cl>\d+) "
     r"cache_ecriture=(?P<ce>\d+) sortie=(?P<s>\d+)\s*$"
 )
-TARIFS = {  # $ / million de jetons : entrée, sortie
-    "claude-sonnet-4-6": (3.0, 15.0),
-    "claude-sonnet-5-5": (2.0, 10.0),
-    "claude-haiku-4-5-20251001": (1.0, 5.0),
-    "claude-haiku-4-5": (1.0, 5.0),
-}
 
 
 def cout_usd(modele: str, e: int, cl: int, ce: int, s: int) -> float | None:
-    tarif = TARIFS.get(modele)
-    if tarif is None:
+    """Le coût en dollars d'UN appel ; None si le modèle n'a pas de tarif."""
+    try:
+        tarif = modeles.tarif(modele, e + cl + ce)
+    except modeles.ModeleSansTarif:
         return None
-    entree, sortie = tarif
-    return (e * entree + cl * entree * 0.10 + ce * entree * 1.25 + s * sortie) / 1_000_000
+    return (e * tarif.entree + cl * tarif.entree * tarif.facteur_lecture_cache
+            + ce * tarif.entree * tarif.facteur_ecriture_cache + s * tarif.sortie) / 1_000_000
 
 
-def additionner(lignes: Iterable[str]) -> dict[str, dict[str, int]]:
-    par_modele: dict[str, dict[str, int]] = defaultdict(lambda: {"appels": 0, "e": 0, "cl": 0, "ce": 0, "s": 0})
+def additionner(lignes: Iterable[str]) -> dict[str, dict]:
+    """Par modèle : appels, jetons et coût en dollars (`usd`, somme des coûts APPEL PAR APPEL ; None sans tarif)."""
+    par_modele: dict[str, dict] = defaultdict(lambda: {"appels": 0, "e": 0, "cl": 0, "ce": 0, "s": 0, "usd": 0.0})
     for ligne in lignes:
         m = LIGNE.search(ligne.rstrip("\n"))
         if not m:
@@ -49,6 +51,8 @@ def additionner(lignes: Iterable[str]) -> dict[str, dict[str, int]]:
         t["appels"] += 1
         for cle in ("e", "cl", "ce", "s"):
             t[cle] += int(m[cle])
+        usd = cout_usd(m["modele"], int(m["e"]), int(m["cl"]), int(m["ce"]), int(m["s"]))
+        t["usd"] = None if (usd is None or t["usd"] is None) else t["usd"] + usd
     return dict(par_modele)
 
 
@@ -64,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     total = 0.0
     inconnus = []
     for modele, t in sorted(additionner(lignes).items()):
-        usd = cout_usd(modele, t["e"], t["cl"], t["ce"], t["s"])
+        usd = t["usd"]
         print(f"{modele} : {t['appels']} appels, entrée {t['e']}, lecture du cache {t['cl']}, "
               f"écriture du cache {t['ce']}, sortie {t['s']} -> "
               + (f"{usd:.3f} $" if usd is not None else "TARIF INCONNU"))

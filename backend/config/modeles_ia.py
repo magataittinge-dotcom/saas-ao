@@ -98,8 +98,8 @@ MODELES = {
         "entree": 2.00,
         "sortie": 10.00,
         # À CORRIGER EN 1-5 : la page officielle dit 0,05 × l'entrée (« Cache hits and refreshes on Claude Opus 5.5
-        # and Claude Sonnet 5.5 are priced at 0.05x the base input price », soit 0,10 $). Reprise telle quelle de
-        # couts_ia.TARIFS en attendant la tranche dédiée.
+        # and Claude Sonnet 5.5 are priced at 0.05x the base input price », soit 0,10 $). Valeur historique de
+        # l'ancienne table de `couts_ia`, gardée en attendant la tranche dédiée.
         "facteur_lecture_cache": 0.10,
         "facteur_ecriture_cache": 1.25,
         "palier": None,

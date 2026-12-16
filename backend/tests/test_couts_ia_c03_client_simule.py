@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.depot_entreprise import CoutIA
 from services import budget_ia, couts_ia
@@ -140,11 +141,11 @@ def test_analyse_au_client_simule_memes_appels_et_cout_inscrit(client, db_sessio
     lignes = db_session.query(CoutIA).filter(CoutIA.organization_id == org).all()
     assert [lg.usage for lg in lignes] == ["analyse"], [lg.usage for lg in lignes]
     ligne = lignes[0]
-    assert ligne.reference == "p-apres" and ligne.modele == couts_ia.SONNET_4_6
+    assert ligne.reference == "p-apres" and ligne.modele == modeles.modele_pour("MODELE_ANALYSE_FIN")
     assert (ligne.jetons_entree, ligne.jetons_sortie, ligne.jetons_cache_lecture, ligne.jetons_cache_ecriture) == (
         9 * USAGE["input_tokens"], 9 * USAGE["output_tokens"], 9 * USAGE["cache_read_input_tokens"],
         9 * USAGE["cache_creation_input_tokens"])
-    usd_un, eur_un = couts_ia.calculer(couts_ia.SONNET_4_6, USAGE)
+    usd_un, eur_un = couts_ia.calculer(modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE)
     assert ligne.cout_usd == pytest.approx(9 * usd_un, abs=1e-5)
     assert ligne.cout_eur == pytest.approx(9 * eur_un, abs=1e-5)
 
@@ -179,5 +180,5 @@ def test_analyse_en_echec_apres_des_appels_payes_inscrit_ce_qui_a_ete_paye(clien
     lignes = db_session.query(CoutIA).filter(CoutIA.organization_id == org).all()
     assert [lg.usage for lg in lignes] == ["analyse"]                   # plus de réservation, la dépense payée
     assert lignes[0].jetons_sortie == 3 * USAGE["output_tokens"]
-    usd_un, _ = couts_ia.calculer(couts_ia.SONNET_4_6, USAGE)
+    usd_un, _ = couts_ia.calculer(modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE)
     assert lignes[0].cout_usd == pytest.approx(3 * usd_un, abs=1e-5)
