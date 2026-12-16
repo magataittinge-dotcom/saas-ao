@@ -47,9 +47,8 @@ class Settings(BaseSettings):
     # Lot 7 T3 — enrichissement réglementaire de la génération mémoire
     # (retrieve top-3 injecté au prompt). Défaut FALSE : chemin inchangé.
     RAG_ENRICHMENT: bool = False
-    # Modèle unique forcé pour les 4 segments du mémoire (ex. « claude-sonnet-4-6 »
-    # pour revenir à l'ancien réglage). Vide : mapping de memoire_generator, soit
-    # Sonnet 5.5 par défaut depuis le 26/10.
+    # Ancien nom de MODELE_REDACTION (modèle forcé pour la rédaction du mémoire), lu tant que le nouveau nom est
+    # vide. Vide : le défaut du rôle (config/modeles_ia.py).
     MEMOIRE_MODELE: str = ""
 
     # AWS S3

@@ -9,6 +9,7 @@ import threading
 from datetime import datetime, timedelta
 
 import pytest
+from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot
 from models.document import Document
@@ -37,7 +38,7 @@ def _differee(db, org, nom="nom-secret-du-client.pdf", n=0):
 
 def _cout(db, org, n):
     for _ in range(n):
-        db.add(CoutIA(organization_id=org, usage="depot_entreprise", modele="claude-haiku-4-5-20251001", jetons_entree=1,
+        db.add(CoutIA(organization_id=org, usage="depot_entreprise", modele=modeles.modele_pour("MODELE_PETIT"), jetons_entree=1,
                       jetons_sortie=1, cout_usd=0.001, cout_eur=0.001, created_at=datetime.utcnow()))
     db.commit()
 

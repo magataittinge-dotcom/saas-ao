@@ -15,9 +15,7 @@ from typing import Dict, List, Tuple
 
 logger = logging.getLogger(__name__)
 
-_MODEL = "claude-haiku-4-5-20251001"
-_PRICE_IN = 1.00   # USD / Mtok
-_PRICE_OUT = 5.00
+_ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
 
 _SYSTEM = """Tu contextualises des articles du Code de la commande publique pour un moteur de recherche.
 
@@ -33,10 +31,11 @@ def _call_haiku(batch_prompt: str) -> Tuple[str, dict]:
     """Un appel Haiku — isolé pour les tests. Retourne (texte, usage)."""
     import anthropic
     from config import get_settings
+    from services.ai import modeles
 
     client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
     response = client.messages.create(
-        model=_MODEL,
+        **modeles.parametres(_ROLE),
         max_tokens=4000,
         system=_SYSTEM,
         messages=[{"role": "user", "content": batch_prompt}],
@@ -86,7 +85,10 @@ def contextualize_articles(articles: List[dict], batch_size: int = 25) -> Dict[s
             if ref in batch_refs and isinstance(ctx, str) and ctx.strip():
                 contexts[ref] = ctx.strip()
 
-    cost = total_in / 1e6 * _PRICE_IN + total_out / 1e6 * _PRICE_OUT
+    from services import couts_ia
+    from services.ai import modeles
+    cost = couts_ia.calculer(modeles.modele_pour(_ROLE),
+                             {"input_tokens": total_in, "output_tokens": total_out})[0]
     logger.info(
         "contextualizer : %d/%d contextes, in=%d out=%d tokens, coût=%.4f USD",
         len(contexts), len(articles), total_in, total_out, cost,

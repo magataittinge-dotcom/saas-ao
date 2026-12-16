@@ -5,6 +5,7 @@ chaînes inventées."""
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.project import Project, ProjectDocument
 from services.ai.dtu_autorises import regle_dtu
@@ -83,7 +84,7 @@ async def test_reecriture_recoit_la_liste_fermee_sans_temperature(faux_anthropic
     faux_anthropic.texte = "Passage réécrit."
     await rewrite_passage("Passage d'origine.", "reformuler", None, _regle())
     req = faux_anthropic.dernier
-    assert req["model"] == "claude-sonnet-5-5"   # le modèle de la génération du mémoire (plus Opus)
+    assert req["model"] == modeles.modele_pour("MODELE_REDACTION")   # le modèle de la génération du mémoire (plus Opus)
     assert "temperature" not in req          # jamais transmise (400 sur Opus 4.7)
     contenu = req["messages"][0]["content"]
     assert "LISTE DES DTU AUTORISÉS" in contenu

@@ -63,7 +63,8 @@ async def structure_text(
         )
     # Coût réel de l'appel (registre `couts_ia`) : une ligne, des nombres seulement.
     from services import couts_ia
-    couts_ia.enregistrer(db, user.organization_id, "structure_texte", "claude-haiku-4-5-20251001", usage)
+    from services.ai import modeles
+    couts_ia.enregistrer(db, user.organization_id, "structure_texte", modeles.modele_pour("MODELE_PETIT"), usage)
     return {"proposed": proposed, "usage": usage}
 
 
@@ -229,8 +230,9 @@ async def import_memoire(
         usage = getattr(importer, "usage", None)
         if usage is not None:
             from services import couts_ia
+            from services.ai import modeles
             couts_ia.enregistrer(db, user.organization_id, "import_memoire",
-                                 getattr(importer, "MODEL", couts_ia.SONNET_4_6),
+                                 modeles.modele_pour(getattr(importer, "ROLE", "MODELE_LECTURE_COURTE")),
                                  couts_ia.en_dict(usage))
 
     # Count non-null fields

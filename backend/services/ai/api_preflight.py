@@ -15,7 +15,7 @@ import time
 
 logger = logging.getLogger(__name__)
 
-_PING_MODEL = "claude-haiku-4-5-20251001"
+_ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
 _CACHE_TTL_OK = 120.0  # un ping OK vaut 2 minutes
 
 _cache = {"ts": 0.0, "ok": False}
@@ -31,6 +31,7 @@ def _ping() -> None:
     servir (auth, crédit, 5xx, réseau). 1 token de sortie max."""
     import anthropic
     from config import get_settings
+    from services.ai import modeles
 
     client = anthropic.Anthropic(
         api_key=get_settings().ANTHROPIC_API_KEY,
@@ -38,7 +39,7 @@ def _ping() -> None:
         timeout=15.0,
     )
     client.messages.create(
-        model=_PING_MODEL,
+        **modeles.parametres(_ROLE),
         max_tokens=1,
         messages=[{"role": "user", "content": "ping"}],
     )

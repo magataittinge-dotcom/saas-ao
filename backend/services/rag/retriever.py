@@ -3,7 +3,7 @@ Retriever hybride du corpus réglementaire (Lot 7, TASKS RAG item 6).
 
 Pipeline : dense (pgvector cosine, index HNSW) + FTS français
 (websearch_to_tsquery sur le tsvector généré) → fusion RRF (k=60) →
-rerank Voyage (rerank-2.5) → top 5 {article_ref, contenu, contexte, score}.
+rerank Voyage (rôle MODELE_RECLASSEMENT) → top 5 {article_ref, contenu, contexte, score}.
 
 Robustesse : le rerank est un raffinement — s'il est indisponible (quota
 Voyage), on retombe sur l'ordre RRF, jamais d'erreur utilisateur.
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 RERANK_URL = "https://api.voyageai.com/v1/rerank"
-RERANK_MODEL = "rerank-2.5"
+_ROLE_RECLASSEMENT = "MODELE_RECLASSEMENT"   # modèle résolu à l'appel (services/ai/modeles.py)
 _CANDIDATES_PER_SOURCE = 20  # profondeur dense / FTS avant fusion
 _RRF_K = 60
 
@@ -45,10 +45,10 @@ def rrf_fuse(
 # ─── Sous-requêtes (isolées pour les tests) ──────────────────────────────────
 
 def _embed_query(query: str) -> List[float]:
-    from services.rag.embedder import _post_voyage, MODEL, OUTPUT_DIM
+    from services.rag.embedder import _post_voyage, modele, OUTPUT_DIM
     return _post_voyage({
         "inputs": [[query]],
-        "model": MODEL,
+        "model": modele(),
         "input_type": "query",
         "output_dimension": OUTPUT_DIM,
     })[0]
@@ -87,6 +87,7 @@ def _rerank(query: str, documents: List[str], top_k: int) -> Tuple[List[int], Li
     """Rerank Voyage → (indices dans l'ordre final, scores). Backoff 429."""
     import httpx
     from config import get_settings
+    from services.ai import modeles
 
     api_key = get_settings().VOYAGE_API_KEY
     if not api_key:
@@ -96,7 +97,7 @@ def _rerank(query: str, documents: List[str], top_k: int) -> Tuple[List[int], Li
         resp = httpx.post(
             RERANK_URL,
             json={"query": query, "documents": documents,
-                  "model": RERANK_MODEL, "top_k": top_k},
+                  "model": modeles.modele_pour(_ROLE_RECLASSEMENT), "top_k": top_k},
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=60,
         )

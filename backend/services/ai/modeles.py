@@ -110,7 +110,22 @@ def tarif(modele: str, jetons_requete: Optional[int] = None) -> Tarif:
     palier = fiche.get("palier")
     source = palier if (palier and jetons_requete is not None and jetons_requete > palier["au_dela_de_jetons"]) \
         else fiche
+    return _tarif_de(source)
+
+
+def _tarif_de(source: dict) -> Tarif:
     return Tarif(source["entree"], source["sortie"], source["facteur_lecture_cache"], source["facteur_ecriture_cache"])
+
+
+def tarif_le_plus_cher() -> Tarif:
+    """Le tarif le plus élevé de la table (sortie, puis entrée), paliers de longueur compris : le repli d'un modèle sans
+    tarif, pour que sa dépense ne soit jamais comptée à 0."""
+    candidats = []
+    for fiche in modeles_ia.MODELES.values():
+        candidats.append(_tarif_de(fiche))
+        if fiche.get("palier"):
+            candidats.append(_tarif_de(fiche["palier"]))
+    return max(candidats, key=lambda t: (t.sortie, t.entree))
 
 
 def verifier_configuration() -> dict[str, str]:
