@@ -4,6 +4,7 @@ coffre-fort, sans lecture, avec un état positif ; la lecture reprend quand la p
 from datetime import datetime, timedelta
 
 import pytest
+from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot, PropositionProfil
 from models.document import Document
@@ -19,7 +20,7 @@ PLACE = "Déposé dans le coffre-fort · lecture automatique reprise dès qu'une
 
 def _cout(db, org="org-test-1", eur=0.001, quand=None, n=1):
     for _ in range(n):
-        db.add(CoutIA(organization_id=org, usage="depot_entreprise", modele="claude-haiku-4-5-20251001",
+        db.add(CoutIA(organization_id=org, usage="depot_entreprise", modele=modeles.modele_pour("MODELE_PETIT"),
                       jetons_entree=300, jetons_sortie=200, cout_usd=eur / 0.92, cout_eur=eur,
                       created_at=quand or datetime.utcnow()))
     db.commit()

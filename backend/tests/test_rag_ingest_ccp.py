@@ -16,6 +16,7 @@ Tests RAG Phase 1 tranche 1 — ingestion du Code de la commande publique.
 from pathlib import Path
 
 import pytest
+from services.ai import modeles
 
 CCP_PDF = Path(__file__).resolve().parent.parent / "rag_corpus" / \
     "reglementation-marches-publics" / "Code de la commande publique.pdf"
@@ -96,7 +97,7 @@ def test_contextualizer_batches_and_logs_cost(monkeypatch, caplog):
     assert any("coût" in r.message.lower() for r in caplog.records)
 
 
-# ─── 4. Embeddings Voyage (voyage-context-3) ─────────────────────────────────
+# ─── 4. Embeddings Voyage (modèle du rôle MODELE_PLONGEMENT) ─────────────────────────────────
 
 def test_embedder_returns_1024_dims_and_batches(monkeypatch):
     import services.rag.embedder as emb
@@ -119,7 +120,7 @@ def test_embedder_returns_1024_dims_and_batches(monkeypatch):
     assert all(len(v) == 1024 for v in vectors)
     assert len(sent_payloads) >= 2              # budget tokens → plusieurs requêtes
     for p in sent_payloads:
-        assert p["model"] == "voyage-context-3"
+        assert p["model"] == modeles.modele_pour("MODELE_PLONGEMENT")
         assert p["output_dimension"] == 1024
 
 

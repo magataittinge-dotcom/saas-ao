@@ -251,11 +251,14 @@ def test_parametres_d_un_role_voyage_est_une_erreur():
 
 # ── 6. Les tarifs ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_tarifs_identiques_a_ceux_de_couts_ia_pour_les_modeles_existants():
-    """Tant que `couts_ia` garde sa propre table (jusqu'à la tranche 1-4), les deux doivent dire la même chose."""
-    from services.couts_ia import TARIFS
+def test_tarifs_des_modeles_existants():
+    """Les tarifs des trois modèles d'avant la couche (entrée, sortie, lecture, écriture du cache), figés en clair
+    depuis que `couts_ia` ne garde plus sa propre table (tranche 1-4)."""
+    from config import modeles_ia
     from services.ai.modeles import tarif
-    assert set(TARIFS) == {HAIKU_45, SONNET_46, SONNET_55}
+    TARIFS = {HAIKU_45: (1.00, 5.00, 0.10, 1.25), SONNET_46: (3.00, 15.00, 0.10, 1.25),
+              SONNET_55: (2.00, 10.00, 0.05, 1.25)}    # lecture du cache de Sonnet 5.5 : 0,05 × (tranche 1-5)
+    assert {HAIKU_45, SONNET_46, SONNET_55} <= set(modeles_ia.MODELES)
     for modele, attendu in TARIFS.items():
         assert tuple(tarif(modele)) == attendu, modele
         assert tuple(tarif(modele, jetons_requete=500_000)) == attendu, modele    # pas de palier pour eux

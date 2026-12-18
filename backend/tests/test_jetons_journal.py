@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from services.jetons import ligne_jetons
 
@@ -15,8 +16,9 @@ _spec.loader.exec_module(couts_journal)
 
 def test_ligne_jetons_objet_et_dict():
     u = SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=30, cache_creation_input_tokens=40)
-    assert ligne_jetons("passe 2 [lot 05]", "claude-sonnet-4-6", u) == (
-        "jetons etape=passe_2_lot_05 modele=claude-sonnet-4-6 entree=10 cache_lecture=30 cache_ecriture=40 sortie=20"
+    m = modeles.modele_pour("MODELE_ANALYSE_FIN")
+    assert ligne_jetons("passe 2 [lot 05]", m, u) == (
+        f"jetons etape=passe_2_lot_05 modele={m} entree=10 cache_lecture=30 cache_ecriture=40 sortie=20"
     )
     assert ligne_jetons("x", "m", {"input_tokens": 1}).endswith("entree=1 cache_lecture=0 cache_ecriture=0 sortie=0")
     assert ligne_jetons("", "", None) == (
@@ -25,8 +27,9 @@ def test_ligne_jetons_objet_et_dict():
 
 
 def test_le_cout_du_memoire_du_26_10_est_retrouve():
-    # Mesure du 26/10 (ETAT.md) : mémoire Sonnet 5.5 de Gueux = 0,974 $.
-    assert couts_journal.cout_usd("claude-sonnet-5-5", 1187, 388383, 129461, 56983) == pytest.approx(0.974, abs=0.001)
+    # Jetons du mémoire Sonnet 5.5 de Gueux (mesure du 26/10, ETAT.md). Annoncé alors 0,974 $ avec la lecture du cache
+    # à 0,10 × l'entrée ; au tarif officiel (0,05 ×, tranche 1-5) : 0,935 $.
+    assert couts_journal.cout_usd(modeles.modele_pour("MODELE_REDACTION"), 1187, 388383, 129461, 56983) == pytest.approx(0.935, abs=0.001)
     assert couts_journal.cout_usd("modele-sans-tarif", 1, 1, 1, 1) is None
 
 
@@ -34,17 +37,17 @@ def test_journal_additionne_par_modele(tmp_path, capsys):
     j = tmp_path / "api.log"
     j.write_text(
         "INFO bruit\n"
-        + "[x] " + ligne_jetons("a", "claude-sonnet-4-6", {"input_tokens": 1_000_000}) + "\n"
-        + ligne_jetons("b", "claude-sonnet-4-6", {"output_tokens": 1_000_000}) + "\n"
-        + ligne_jetons("c", "claude-sonnet-5-5", {"cache_read_input_tokens": 1_000_000}) + "\n",
+        + "[x] " + ligne_jetons("a", modeles.modele_pour("MODELE_ANALYSE_FIN"), {"input_tokens": 1_000_000}) + "\n"
+        + ligne_jetons("b", modeles.modele_pour("MODELE_ANALYSE_FIN"), {"output_tokens": 1_000_000}) + "\n"
+        + ligne_jetons("c", modeles.modele_pour("MODELE_REDACTION"), {"cache_read_input_tokens": 1_000_000}) + "\n",
         encoding="utf-8",
     )
     assert couts_journal.main([str(j), "--taux", "1"]) == 0
     sortie = capsys.readouterr().out
-    assert "claude-sonnet-4-6 : 2 appels" in sortie and "18.000 $" in sortie
-    assert "TOTAL : 18.200 $ = 18.200 €" in sortie
+    assert f"{modeles.modele_pour('MODELE_ANALYSE_FIN')} : 2 appels" in sortie and "18.000 $" in sortie
+    assert "TOTAL : 18.100 $ = 18.100 €" in sortie
     assert couts_journal.main([str(j), "--depuis-ligne", "4", "--taux", "1"]) == 0
-    assert "TOTAL : 0.200 $" in capsys.readouterr().out
+    assert "TOTAL : 0.100 $" in capsys.readouterr().out
 
 
 def test_les_trois_appels_du_parcours_ecrivent_la_ligne():

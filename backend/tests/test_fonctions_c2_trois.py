@@ -7,6 +7,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.audit_log import AuditLog
 from models.depot_entreprise import CoutIA
@@ -91,7 +92,7 @@ def test_succes_trois_propositions_meme_modele_meme_consigne(client, projet, fau
     assert r.status_code == 200, r.text
     assert r.json() == {"original": CORPS["passage"], "propositions": TROIS, "action": "reformuler"}
     req = faux_modele["requetes"][-1]
-    assert req["model"] == "claude-sonnet-5-5" and "temperature" not in req
+    assert req["model"] == modeles.modele_pour("MODELE_REDACTION") and "temperature" not in req
     assert req["extra_body"] == {"thinking": {"type": "between_tools"}}
     from services.ai.passage_rewriter import ACTIONS
     assert ACTIONS["reformuler"] in req["messages"][0]["content"]
