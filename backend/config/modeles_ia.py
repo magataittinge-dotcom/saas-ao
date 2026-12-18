@@ -97,10 +97,9 @@ MODELES = {
         # Page des tarifs, lue le 13/12/2026 : entrée 2 $, sortie 10 $, écriture 5 min 2,50 $, lecture 0,10 $.
         "entree": 2.00,
         "sortie": 10.00,
-        # À CORRIGER EN 1-5 : la page officielle dit 0,05 × l'entrée (« Cache hits and refreshes on Claude Opus 5.5
-        # and Claude Sonnet 5.5 are priced at 0.05x the base input price », soit 0,10 $). Valeur historique de
-        # l'ancienne table de `couts_ia`, gardée en attendant la tranche dédiée.
-        "facteur_lecture_cache": 0.10,
+        # Lecture du cache à 0,05 × l'entrée, soit 0,10 $ (et non 0,10 × comme les autres modèles) : page des tarifs,
+        # tableau « Claude Sonnet 5.5 | 0.05x | $0.10 USD », relue le 18/12/2026.
+        "facteur_lecture_cache": 0.05,
         "facteur_ecriture_cache": 1.25,
         "palier": None,
         # « Sampling parameters return an error. Remove `temperature`, `top_p`, and `top_k`. »

@@ -52,7 +52,7 @@ Relances : 3 tentatives dans `_sync_call` (`dce_analyzer.py:612`), plus 2 relanc
 - Hors exécution : 85 lignes dans 21 fichiers de tests, dont 13 fichiers qui affirment la chaîne exacte et casseraient au changement ; `CLAUDE.md`, `docs/ARCHITECTURE_V2.md` et une cinquantaine de fichiers de `docs/`. Le front n'en contient aucun.
 - Les **tarifs** sont en dur en quatre endroits : `services/couts_ia.py:25-29` (la référence), `scripts/couts_journal.py:26-30`, `profile_structurer.py:29-30`, `rag/contextualizer.py:19-20`.
 - Un modèle sans tarif est compté au tarif le plus cher (`couts_ia.py:31`). Passer à un modèle absent de la table gonflerait donc le budget décompté.
-- Écart avec le tarif officiel : la table compte la lecture de cache de Sonnet 5.5 à 0,10 fois l'entrée, la page officielle dit 0,05. Le coût du mémoire est légèrement surestimé.
+- Écart avec le tarif officiel (corrigé le 18/12, tranche 1-5) : la table comptait la lecture de cache de Sonnet 5.5 à 0,10 fois l'entrée, la page officielle dit 0,05 ; `config/modeles_ia.py` porte désormais 0,05. Les coûts du mémoire mesurés avant cette date sont légèrement surestimés.
 
 ## 3. Répartition des 2,30 € de Gueux (mesurée)
 

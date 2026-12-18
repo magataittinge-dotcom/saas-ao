@@ -183,7 +183,7 @@ def test_couts_identiques_pour_les_trois_modeles_existants():
     from services.couts_ia import calculer
     assert calculer(SONNET_46, USAGE_TARIF)[0] == pytest.approx(0.0489, abs=1e-9)
     assert calculer(HAIKU_45, USAGE_TARIF)[0] == pytest.approx(0.0163, abs=1e-9)
-    assert calculer(SONNET_55, USAGE_TARIF)[0] == pytest.approx(0.0326, abs=1e-9)
+    assert calculer(SONNET_55, USAGE_TARIF)[0] == pytest.approx(0.0323, abs=1e-9)   # lecture du cache à 0,05 × (1-5)
     # l'euro suit le taux indicatif
     assert calculer(SONNET_46, USAGE_TARIF)[1] == pytest.approx(0.0489 * 0.92, abs=1e-6)
 
@@ -269,8 +269,8 @@ def test_le_script_rend_les_memes_totaux_cache_compris(tmp_path, capsys):
     assert _script().main([str(journal), "--taux", "1"]) == 0
     sortie = capsys.readouterr().out
     assert f"{SONNET_46} : 1 appels" in sortie and "-> 0.049 $" in sortie
-    assert "-> 0.016 $" in sortie and "-> 0.033 $" in sortie
-    assert "TOTAL : 0.098 $ = 0.098 €" in sortie     # 0,0489 + 0,0163 + 0,0326 = 0,0978
+    assert "-> 0.016 $" in sortie and "-> 0.032 $" in sortie
+    assert "TOTAL : 0.098 $ = 0.098 €" in sortie     # 0,0489 + 0,0163 + 0,0323 = 0,0975
 
 
 def test_le_script_applique_le_palier_appel_par_appel(tmp_path, capsys):
