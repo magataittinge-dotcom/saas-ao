@@ -14,7 +14,7 @@ import time
 import anthropic
 from json_repair import repair_json
 from config import get_settings
-from services.jetons import ligne_jetons
+from services.jetons import ligne_jetons, ligne_jetons_interrompu
 from services.ai import modeles
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skill, load_skills_bundle, load_skill_reference
@@ -907,28 +907,39 @@ class MemoireGenerator:
                 collected = ""
                 last_publish = time.time()
 
-                with self.client.messages.stream(
-                    **reglages,
-                    max_tokens=32000,
-                    system=system_blocks,
-                    messages=[{"role": "user", "content": user_content}],
-                ) as stream:
-                    for text in stream.text_stream:
-                        collected += text
-                        # Progrès réel : part de la partie écrite, agrégée par
-                        # l'appelant (parties parallèles) ou mappée sur sa bande.
-                        if project_id or progress_cb:
-                            now = time.time()
-                            if now - last_publish >= 0.3:
-                                local = min(len(collected) / seg_estimate_chars, 1.0)
-                                if progress_cb:
-                                    progress_cb(local)
-                                else:
-                                    _safe_update_progress(
-                                        project_id,
-                                        min(progress_base + local * progress_span, 0.99),
-                                    )
-                                last_publish = now
+                flux = None
+                try:
+                    with self.client.messages.stream(
+                        **reglages,
+                        max_tokens=32000,
+                        system=system_blocks,
+                        messages=[{"role": "user", "content": user_content}],
+                    ) as stream:
+                        flux = stream
+                        for text in stream.text_stream:
+                            collected += text
+                            # Progrès réel : part de la partie écrite, agrégée par
+                            # l'appelant (parties parallèles) ou mappée sur sa bande.
+                            if project_id or progress_cb:
+                                now = time.time()
+                                if now - last_publish >= 0.3:
+                                    local = min(len(collected) / seg_estimate_chars, 1.0)
+                                    if progress_cb:
+                                        progress_cb(local)
+                                    else:
+                                        _safe_update_progress(
+                                            project_id,
+                                            min(progress_base + local * progress_span, 0.99),
+                                        )
+                                    last_publish = now
+                except Exception:
+                    # Étape 2 — une partie coupée après son démarrage est payée : ses jetons vont au journal et à
+                    # la collecte (couts_ia du mémoire) avant que la boucle de réessai ne reparte.
+                    ligne_coupee = ligne_jetons_interrompu(etiquette_journal or f"memoire_{segment_key}", model,
+                                                           flux, collected)
+                    if ligne_coupee:
+                        print(ligne_coupee, flush=True)
+                    raise
 
                 final_message = stream.get_final_message()
                 elapsed = time.monotonic() - t0

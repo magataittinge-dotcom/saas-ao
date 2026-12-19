@@ -13,7 +13,7 @@ import anthropic
 from json_repair import repair_json
 from pydantic import ValidationError
 from config import get_settings
-from services.jetons import ligne_jetons, transmettre  # transmettre : la collecte des jetons suit les fils (S-01)
+from services.jetons import ligne_jetons, ligne_jetons_interrompu, transmettre  # transmettre : la collecte des jetons suit les fils (S-01)
 from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
 from schemas.compliance import RequirementFromAI
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
@@ -632,29 +632,39 @@ class DCEAnalyzer:
                 # Modèle résolu à l'appel (une variable d'environnement posée en cours de route est prise en compte).
                 parametres_modele = modeles.parametres(role, temperature=0)
                 modele_utilise = parametres_modele["model"]
-                with self.client.messages.stream(
-                    **parametres_modele,
-                    max_tokens=_MAX_TOKENS,
-                    system=system_blocks,
-                    messages=[{"role": "user", "content": user_content}],
-                ) as stream:
-                    for text in stream.text_stream:
-                        collected += text
-                        # Throttled real-progress signal — at most ~3 publishes
-                        # per second per ongoing stream. We only publish if a
-                        # project_id was supplied (else the call is one-shot).
-                        if project_id or progress_cb:
-                            now = time.time()
-                            if now - last_publish >= 0.3:
-                                ratio = min(len(collected) / chars_estimate, 0.99)
-                                if progress_cb is not None:
-                                    try:
-                                        progress_cb(ratio)
-                                    except Exception:
-                                        pass
-                                else:
-                                    _safe_update_progress(project_id, ratio)
-                                last_publish = now
+                flux = None
+                try:
+                    with self.client.messages.stream(
+                        **parametres_modele,
+                        max_tokens=_MAX_TOKENS,
+                        system=system_blocks,
+                        messages=[{"role": "user", "content": user_content}],
+                    ) as stream:
+                        flux = stream
+                        for text in stream.text_stream:
+                            collected += text
+                            # Throttled real-progress signal — at most ~3 publishes
+                            # per second per ongoing stream. We only publish if a
+                            # project_id was supplied (else the call is one-shot).
+                            if project_id or progress_cb:
+                                now = time.time()
+                                if now - last_publish >= 0.3:
+                                    ratio = min(len(collected) / chars_estimate, 0.99)
+                                    if progress_cb is not None:
+                                        try:
+                                            progress_cb(ratio)
+                                        except Exception:
+                                            pass
+                                    else:
+                                        _safe_update_progress(project_id, ratio)
+                                    last_publish = now
+                except Exception:
+                    # Étape 2 — un flux coupé après son démarrage est payé : ses jetons vont au journal, à la
+                    # collecte (couts_ia) et à la garde de coût, avant que la boucle de réessai ne reparte.
+                    ligne_coupee = ligne_jetons_interrompu(label, modele_utilise, flux, collected)
+                    if ligne_coupee:
+                        print(ligne_coupee, flush=True)
+                    raise
 
                 final_message = stream.get_final_message()
                 elapsed = time.monotonic() - t0
