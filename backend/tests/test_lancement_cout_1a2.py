@@ -34,7 +34,8 @@ MSG_PLAFOND_DUR = ("Ce dossier est trop volumineux pour une seule analyse. Analy
 
 @pytest.fixture(autouse=True)
 def _reglages_par_defaut(monkeypatch):
-    for nom in ("ANALYSE_TRANCHES_PAR_UNITE", "ANALYSE_COEF_RELECTURE", "ANALYSE_APPELS_MAX_PAR_LANCEMENT"):
+    for nom in ("ANALYSE_TRANCHES_PAR_UNITE", "ANALYSE_COEF_RELECTURE", "ANALYSE_APPELS_MAX_PAR_LANCEMENT",
+                "ESSAI_EXIGE_SIRET"):
         monkeypatch.delenv(nom, raising=False)
 
 
@@ -63,7 +64,9 @@ def _deja_consomme(db, org_id, n):
 
 
 def _offre(db, org_id, plan):
-    db.get(Organization, org_id).plan = plan
+    org = db.get(Organization, org_id)
+    org.plan = plan
+    org.siret_verified = True      # l'AO offert exige un SIRET vérifié (audit 2a, allumé par défaut)
     db.commit()
 
 

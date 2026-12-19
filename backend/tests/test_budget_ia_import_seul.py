@@ -30,4 +30,4 @@ def test_la_commande_de_jour_j_sans_contournement():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PLAFOND_", "BUDGET_IA_", "QUOTA_STOCKAGE_", "ESSAI_"))}
     r = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-1500:]
-    assert r.stdout.split() == ["20", "20", "60.0", "20", "False"]
+    assert r.stdout.split() == ["20", "20", "60.0", "20", "True"]   # AO offert : SIRET exigé par défaut (2a)

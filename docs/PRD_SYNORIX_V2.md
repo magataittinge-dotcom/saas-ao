@@ -1095,7 +1095,7 @@ Stripe drives all paid subscriptions, prorated upgrades/downgrades, monthly recu
 
 **Plafonds du jour, toutes offres.** En plus du quota du mois : 20 analyses et 20 mémoires lancés par jour et par organisation, et un budget d'IA de 60 € par 24 h (ARCHITECTURE §7.11, §8.10) : « Plafond du jour atteint. Il se remet à zéro demain. »
 
-> **État du code (12/11/2026), écarts avec le parcours décrit plus haut :** l'export du dossier n'est **pas** fermé pendant l'AO offert ; le code de la NAF est enregistré mais un SIRET hors 41/42/43 n'est **pas** refusé (`routers/auth.py`) ; l'AO offert n'exige un SIRET vérifié que si `ESSAI_EXIGE_SIRET=1` (à `0` par défaut, à allumer le jour où les inscriptions sont publiques). Le profil est pré-rempli par l'API publique recherche-entreprises.api.gouv.fr (données Sirene, sans clé), pas par l'API INSEE en OAuth.
+> **État du code (12/11/2026), écarts avec le parcours décrit plus haut :** l'export du dossier n'est **pas** fermé pendant l'AO offert ; le code de la NAF est enregistré mais un SIRET hors 41/42/43 n'est **pas** refusé (`routers/auth.py`) ; l'AO offert exige un SIRET vérifié (`ESSAI_EXIGE_SIRET`, allumée par défaut depuis l'audit 2a du 19/12/2026 ; `0` l'éteint pour un banc local). Le profil est pré-rempli par l'API publique recherche-entreprises.api.gouv.fr (données Sirene, sans clé), pas par l'API INSEE en OAuth.
 
 ### 6.4 Future Plans (out of V2.0 scope)
 
