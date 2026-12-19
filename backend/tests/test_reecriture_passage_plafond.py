@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.audit_log import AuditLog
 from models.memoire import MemoireTechnique
@@ -60,7 +61,7 @@ def _remplir_audit(db, org_id, n, action="memoire.rewrite_passage", quand=None):
 def test_le_modele_est_celui_de_la_generation_sans_temperature(client, projet, faux_modele):
     assert _poster(client).status_code == 200
     req = faux_modele[-1]
-    assert req["model"] == "claude-sonnet-5-5"
+    assert req["model"] == modeles.modele_pour("MODELE_REDACTION")
     assert "temperature" not in req
     assert req["extra_body"] == {"thinking": {"type": "between_tools"}}   # réflexion coupée, comme la génération
 

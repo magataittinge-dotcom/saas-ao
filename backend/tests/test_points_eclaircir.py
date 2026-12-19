@@ -112,8 +112,8 @@ def test_preparer_enregistre_ancre_et_ne_decompte_aucune_unite(client, db_sessio
     # aucune unité décomptée ; le coût est tracé (jetons, pas d'euros à l'écran) et la ligne `jetons` est au journal
     assert db_session.query(QuotaConsumption).count() == 0
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "points_a_eclaircir").one()
-    assert (ligne.modele, ligne.jetons_entree, ligne.jetons_sortie, ligne.reference) == (pe.MODELE, 4200, 600, PID)
-    assert "jetons etape=points_a_eclaircir modele=claude-haiku-4-5-20251001 entree=4200" in capsys.readouterr().out
+    assert (ligne.modele, ligne.jetons_entree, ligne.jetons_sortie, ligne.reference) == (pe.modele(), 4200, 600, PID)
+    assert f"jetons etape=points_a_eclaircir modele={pe.modele()} entree=4200" in capsys.readouterr().out
 
 
 def test_seuls_les_extraits_utiles_partent_au_modele_jamais_la_grille_de_prix(client, db_session, test_org, modele):

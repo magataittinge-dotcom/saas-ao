@@ -25,6 +25,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
+from services.ai import modeles
 
 from models.compliance_item import ComplianceItem
 from models.depot_entreprise import CoutIA
@@ -307,7 +308,7 @@ def test_reglage_cout_max(monkeypatch, brut, attendu):
 
 def test_hors_analyse_la_verification_ne_fait_rien():
     with jetons.collecter():
-        jetons.ligne_jetons("essai", couts_ia.SONNET_4_6, {"output_tokens": 10_000_000})   # 150 €
+        jetons.ligne_jetons("essai", modeles.modele_pour("MODELE_ANALYSE_FIN"), {"output_tokens": 10_000_000})   # 150 €
         garde_cout.verifier()                                   # aucun plafond posé
         with garde_cout.plafonner(0):
             garde_cout.verifier()                               # plafond 0 : garde coupée
@@ -316,9 +317,9 @@ def test_hors_analyse_la_verification_ne_fait_rien():
 
 def test_verifier_leve_strictement_au_dela_du_plafond():
     usage = {"output_tokens": 100_000}
-    _, un_appel = couts_ia.calculer(couts_ia.SONNET_4_6, usage)
+    _, un_appel = couts_ia.calculer(modeles.modele_pour("MODELE_ANALYSE_FIN"), usage)
     with jetons.collecter():
-        jetons.ligne_jetons("essai", couts_ia.SONNET_4_6, usage)
+        jetons.ligne_jetons("essai", modeles.modele_pour("MODELE_ANALYSE_FIN"), usage)
         assert garde_cout.cout_cumule_eur() == pytest.approx(un_appel)
         with garde_cout.plafonner(un_appel):
             garde_cout.verifier()                               # égal au plafond : toléré
@@ -331,7 +332,7 @@ def test_le_plafond_suit_les_fils_transmis():
     """Le plafond et la collecte suivent un fil de `ThreadPoolExecutor` par `jetons.transmettre`."""
     from concurrent.futures import ThreadPoolExecutor
     with jetons.collecter():
-        jetons.ligne_jetons("essai", couts_ia.SONNET_4_6, {"output_tokens": 1_000_000})
+        jetons.ligne_jetons("essai", modeles.modele_pour("MODELE_ANALYSE_FIN"), {"output_tokens": 1_000_000})
         with garde_cout.plafonner(1.0), ThreadPoolExecutor(max_workers=1) as pool:
             with pytest.raises(garde_cout.CoutMaxDepasse):
                 pool.submit(jetons.transmettre(garde_cout.verifier)).result()

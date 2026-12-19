@@ -241,10 +241,10 @@ async def lire_style_d_un_memoire(request: Request, file: UploadFile = File(...)
     enregistre = db.query(StyleEntreprise).filter(StyleEntreprise.organization_id == user.organization_id).first()
     if enregistre is None:
         enregistre = StyleEntreprise(organization_id=user.organization_id, style=style, source_fichier=nom,
-                                     modele=fonctions_c.HAIKU)
+                                     modele=fonctions_c.modele_petit())
         db.add(enregistre)
     else:
-        enregistre.style, enregistre.source_fichier, enregistre.modele = style, nom, fonctions_c.HAIKU
+        enregistre.style, enregistre.source_fichier, enregistre.modele = style, nom, fonctions_c.modele_petit()
         from datetime import datetime
         enregistre.lu_le = datetime.utcnow()
     db.commit()

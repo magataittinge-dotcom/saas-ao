@@ -2,7 +2,7 @@
 Ingestion du Code de la commande publique dans rag_chunks (Phase 1, tranche 1).
 
 Pipeline : loader (articles) → contextualisation Haiku batchée →
-embeddings voyage-context-3 → UPSERT idempotent (ON CONFLICT sur
+embeddings Voyage (rôle MODELE_PLONGEMENT) → UPSERT idempotent (ON CONFLICT sur
 (source_document, article_ref, version), index unique de la migration 0017).
 
 Ré-ingestion = mise à jour des mêmes lignes, jamais de doublon.

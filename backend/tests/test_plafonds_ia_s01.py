@@ -7,6 +7,7 @@ import io
 from datetime import datetime, timedelta
 
 import pytest
+from services.ai import modeles
 
 from models.audit_log import AuditLog
 from models.depot_entreprise import CoutIA
@@ -80,7 +81,7 @@ def test_un_import_en_echec_compte_quand_meme(client, faux_import, db_session, t
 def test_le_cout_de_l_import_est_inscrit(client, faux_import, db_session, test_org):
     assert _importer(client).status_code == 200
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "import_memoire").one()
-    assert ligne.organization_id == test_org.id and ligne.modele == "claude-sonnet-4-6"
+    assert ligne.organization_id == test_org.id and ligne.modele == modeles.modele_pour("MODELE_ANALYSE_FIN")
     assert ligne.jetons_entree == 20_000 and ligne.jetons_sortie == 3_000
     assert ligne.cout_usd == pytest.approx((20_000 * 3 + 3_000 * 15) / 1_000_000)
 
