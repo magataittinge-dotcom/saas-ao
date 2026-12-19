@@ -10,7 +10,7 @@ import time
 import anthropic
 from json_repair import repair_json
 from config import get_settings
-from services.jetons import ligne_jetons
+from services.jetons import ligne_jetons, ligne_jetons_interrompu, usage_flux_interrompu
 from services.ai import modeles
 
 settings = get_settings()
@@ -74,14 +74,26 @@ class MemoireImporter:
 
         collected = ""
         parametres_modele = modeles.parametres(self.ROLE, temperature=0)
-        with self.client.messages.stream(
-            **parametres_modele,
-            max_tokens=4000,
-            system=IMPORT_SYSTEM,
-            messages=[{"role": "user", "content": prompt}],
-        ) as stream:
-            for text in stream.text_stream:
-                collected += text
+        flux = None
+        try:
+            with self.client.messages.stream(
+                **parametres_modele,
+                max_tokens=4000,
+                system=IMPORT_SYSTEM,
+                messages=[{"role": "user", "content": prompt}],
+            ) as stream:
+                flux = stream
+                for text in stream.text_stream:
+                    collected += text
+        except Exception:
+            # Étape 2 — flux coupé après son démarrage : sa dépense est portée par `self.usage`, que la route inscrit
+            # dans `couts_ia` même en cas d'échec.
+            self.usage = usage_flux_interrompu(flux, collected)
+            ligne_coupee = ligne_jetons_interrompu("import_memoire", parametres_modele["model"], flux, collected)
+            if ligne_coupee:
+                print(ligne_coupee, flush=True)
+            raise
+        with stream:
             try:
                 self.usage = getattr(stream.get_final_message(), "usage", None)
                 print(ligne_jetons("import_memoire", parametres_modele["model"], self.usage), flush=True)

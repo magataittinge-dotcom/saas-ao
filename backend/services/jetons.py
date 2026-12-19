@@ -8,6 +8,7 @@ du DCE ni donnée personnelle : seulement l'étiquette technique de l'étape (ne
 from __future__ import annotations
 
 import contextvars
+import math
 import re
 import threading
 from contextlib import contextmanager
@@ -74,3 +75,42 @@ def ligne_jetons(etape: str, modele: str, usage: object) -> str:
         f"entree={_n(usage, 'input_tokens')} cache_lecture={_n(usage, 'cache_read_input_tokens')} "
         f"cache_ecriture={_n(usage, 'cache_creation_input_tokens')} sortie={_n(usage, 'output_tokens')}"
     )
+
+
+# Étape 2 — un flux coupé après son démarrage est facturé : entrée et cache dès `message_start`, sortie au fil du texte.
+# Le SDK ne donne le compte de sortie qu'à la fin (`message_delta`) : on l'estime d'après le texte reçu, au-dessus du
+# réel (3 caractères par jeton ; le français en fait environ 3,5), pour que la garde de coût ne sous-compte jamais.
+CARACTERES_PAR_JETON_PRUDENT = 3.0
+
+
+def usage_flux_interrompu(flux: object, texte_recu: str) -> "dict | None":
+    """Les jetons facturés d'un flux coupé, ou None s'il n'avait pas démarré (erreur à l'ouverture : rien de facturé).
+
+    `flux` : l'objet rendu par `messages.stream(...).__enter__` (None si l'ouverture a échoué). Son instantané
+    (`current_message_snapshot`) existe dès `message_start` ; le SDK lève une assertion avant."""
+    if flux is None:
+        return None
+    try:
+        instantane = getattr(flux, "current_message_snapshot", None)
+    except AssertionError:
+        return None
+    if instantane is None:
+        return None
+    usage = getattr(instantane, "usage", None)
+    estimee = math.ceil(len(texte_recu or "") / CARACTERES_PAR_JETON_PRUDENT)
+    return {
+        "input_tokens": _n(usage, "input_tokens"),
+        "cache_read_input_tokens": _n(usage, "cache_read_input_tokens"),
+        "cache_creation_input_tokens": _n(usage, "cache_creation_input_tokens"),
+        "output_tokens": max(_n(usage, "output_tokens"), estimee),
+    }
+
+
+def ligne_jetons_interrompu(etape: str, modele: str, flux: object, texte_recu: str) -> "str | None":
+    """`ligne_jetons` d'une tentative coupée (étiquette « <étape>_interrompu »), collectée comme les autres : la garde
+    de coût et `couts_ia` la voient. None (rien collecté) si le flux n'avait pas démarré."""
+    usage = usage_flux_interrompu(flux, texte_recu)
+    if usage is None:
+        return None
+    base = _NON_SUR.sub("_", str(etape or "appel")).strip("_")[:48] or "appel"   # le suffixe tient dans les 60
+    return ligne_jetons(f"{base}_interrompu", modele, usage)
