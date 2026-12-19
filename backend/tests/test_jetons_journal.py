@@ -27,8 +27,9 @@ def test_ligne_jetons_objet_et_dict():
 
 
 def test_le_cout_du_memoire_du_26_10_est_retrouve():
-    # Mesure du 26/10 (ETAT.md) : mémoire Sonnet 5.5 de Gueux = 0,974 $.
-    assert couts_journal.cout_usd(modeles.modele_pour("MODELE_REDACTION"), 1187, 388383, 129461, 56983) == pytest.approx(0.974, abs=0.001)
+    # Jetons du mémoire Sonnet 5.5 de Gueux (mesure du 26/10, ETAT.md). Annoncé alors 0,974 $ avec la lecture du cache
+    # à 0,10 × l'entrée ; au tarif officiel (0,05 ×, tranche 1-5) : 0,935 $.
+    assert couts_journal.cout_usd(modeles.modele_pour("MODELE_REDACTION"), 1187, 388383, 129461, 56983) == pytest.approx(0.935, abs=0.001)
     assert couts_journal.cout_usd("modele-sans-tarif", 1, 1, 1, 1) is None
 
 
@@ -44,9 +45,9 @@ def test_journal_additionne_par_modele(tmp_path, capsys):
     assert couts_journal.main([str(j), "--taux", "1"]) == 0
     sortie = capsys.readouterr().out
     assert f"{modeles.modele_pour('MODELE_ANALYSE_FIN')} : 2 appels" in sortie and "18.000 $" in sortie
-    assert "TOTAL : 18.200 $ = 18.200 €" in sortie
+    assert "TOTAL : 18.100 $ = 18.100 €" in sortie
     assert couts_journal.main([str(j), "--depuis-ligne", "4", "--taux", "1"]) == 0
-    assert "TOTAL : 0.200 $" in capsys.readouterr().out
+    assert "TOTAL : 0.100 $" in capsys.readouterr().out
 
 
 def test_les_trois_appels_du_parcours_ecrivent_la_ligne():
