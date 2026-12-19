@@ -80,7 +80,8 @@ def test_autre_exigence_manquante_sous_le_taux_refuse():
 def test_citation_inventee_refuse_et_est_listee():
     inventee = {**DTU, "source_excerpt": "Les travaux d'étanchéité respectent le DTU 43.5 pour les balcons"}
     res = _comparer(_analyse([ASSURANCE, PENALITE, inventee]))
-    assert not res["accepte"] and not res["controles"]["citations_introuvables_au_plus_0"]
+    assert not res["accepte"] and not res["controles"]["citations_introuvables_pas_plus_que_reference"]
+    assert res["citations"]["plafond_introuvables"] == 0
     assert [e["exigence"] for e in res["citations"]["inventees"]] == [DTU["exigence"]]
     assert bc.comparer(REF, _analyse([ASSURANCE, PENALITE, inventee]), {"CCAP": CCAP},
                        citations_introuvables_max=1)["accepte"]
@@ -177,8 +178,10 @@ def test_gueux_une_analyse_face_a_elle_meme(pieces_gueux):
     assert res["nombres"]["appariees"] == 98 and res["manquantes"] == []
     # La référence elle-même a 2 citations reformulées par le modèle (formule de révision, renvoi au PGC).
     assert res["citations"]["retrouvees"] == 96 and len(res["citations"]["inventees"]) == 2
-    assert not res["accepte"]
-    assert bc.comparer(ref, ref, pieces_gueux, citations_introuvables_max=2)["accepte"]
+    # Règle du 19/12 : pas plus que la référence -> accepté ; zéro strict demandé -> refusé.
+    assert res["accepte"] and res["citations"]["plafond_introuvables"] == 2
+    strict = bc.comparer(ref, ref, pieces_gueux, citations_introuvables_max=0)
+    assert not strict["accepte"] and not strict["controles"]["citations_introuvables_au_plus_0"]
 
 
 def test_gueux_l_ancienne_analyse_est_refusee(pieces_gueux):

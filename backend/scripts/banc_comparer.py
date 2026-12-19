@@ -13,7 +13,9 @@ Seuil d'acceptation (plan du 13/12, fixé avant l'essai), réglable par option :
    critères, dates et délais) : 100 % retrouvées. Critères de jugement et pondérations : identiques. Faits du marché
    (`infos_marche`, passe 1) : identiques.
 2. Autres exigences (technique) : au moins 97 % retrouvées ; chaque manque est listé avec sa pièce et sa page.
-3. Zéro exigence inventée (`--citations-introuvables-max`, 0 par défaut) : chaque citation (`source_excerpt`) de l'essai se retrouve mot pour mot dans le texte d'une
+3. Pas plus de citations introuvables que la référence (règle choisie par Mohamed le 19/12, la référence de juin
+   ayant elle-même 2 citations reformulées ; `--citations-introuvables-max N` impose un nombre fixe, 0 = zéro
+   strict) : chaque citation (`source_excerpt`) se cherche mot pour mot dans le texte d'une
    pièce fournie (comparaison sans accents, casse, blancs ni ponctuation ; « … » sépare des fragments). Sans pièce
    fournie, ce critère n'est pas évalué et l'essai ne peut pas être accepté.
 4. Sortie complète : ni `partial_analysis` ni troncature signalée dans `_meta`.
@@ -234,7 +236,7 @@ def _tronquee(analyse: dict) -> bool:
 
 def comparer(reference: dict, candidat: dict, pieces: Optional[dict[str, str]] = None, *,
              seuil_similarite: float = SEUIL_SIMILARITE, taux_autres_min: float = TAUX_AUTRES_MIN,
-             citations_introuvables_max: int = 0, journal_reference: Optional[str] = None, journal_candidat: Optional[str] = None) -> dict:
+             citations_introuvables_max: Optional[int] = None, journal_reference: Optional[str] = None, journal_candidat: Optional[str] = None) -> dict:
     ref_ex = reference.get("requirements") or []
     ess_ex = candidat.get("requirements") or []
     app = apparier(ref_ex, ess_ex, seuil_similarite)
@@ -248,6 +250,11 @@ def comparer(reference: dict, candidat: dict, pieces: Optional[dict[str, str]] =
     flux_pieces = {nom: _flux(texte) for nom, texte in (pieces or {}).items()}
     citations = _verifier_citations(ess_ex, flux_pieces)
     citations_ref = _verifier_citations(ref_ex, flux_pieces)
+    # None : pas plus que la référence (règle du 19/12) ; un nombre : plafond fixe.
+    plafond_citations = (len(citations_ref["inventees"]) if citations_introuvables_max is None
+                         else citations_introuvables_max)
+    nom_controle = ("citations_introuvables_pas_plus_que_reference" if citations_introuvables_max is None
+                    else f"citations_introuvables_au_plus_{citations_introuvables_max}")
 
     faits = ecarts_faits(reference.get("infos_marche") or {}, candidat.get("infos_marche") or {})
     criteres_ok = criteres_identiques(reference.get("criteres_jugement"), candidat.get("criteres_jugement"))
@@ -258,8 +265,7 @@ def comparer(reference: dict, candidat: dict, pieces: Optional[dict[str, str]] =
         "criteres_identiques": criteres_ok,
         "faits_du_marche_identiques": not faits,
         f"autres_exigences_{round(taux_autres_min * 100)}": taux_autres >= taux_autres_min,
-        "citations_introuvables_au_plus_" + str(citations_introuvables_max):
-            bool(flux_pieces) and len(citations["inventees"]) <= citations_introuvables_max,
+        nom_controle: bool(flux_pieces) and len(citations["inventees"]) <= plafond_citations,
         "sortie_complete": not tronquee,
     }
     duree = lambda a: (a.get("_meta") or {}).get("elapsed_seconds")   # noqa: E731
@@ -282,7 +288,8 @@ def comparer(reference: dict, candidat: dict, pieces: Optional[dict[str, str]] =
         "en_plus": [fiche(j, ess_ex) for j in app.en_plus],
         "citations": {**citations, "inventees": [fiche(j, ess_ex) for j in citations["inventees"]],
                       "evaluees": bool(flux_pieces),
-                      "introuvables_dans_la_reference": len(citations_ref["inventees"])},
+                      "introuvables_dans_la_reference": len(citations_ref["inventees"]),
+                      "plafond_introuvables": plafond_citations},
         "faits_differents": faits,
         "tronquee": tronquee,
         "cout_usd": {"reference": cout_journal_usd(journal_reference), "essai": cout_journal_usd(journal_candidat)},
@@ -308,7 +315,8 @@ def rendu_texte(res: dict, detail: bool = False) -> str:
     if c["evaluees"]:
         taux = (c["retrouvees"] / c["verifiees"]) if c["verifiees"] else 0.0
         lignes.append(f"Citations retrouvées mot pour mot : {c['retrouvees']}/{c['verifiees']} ({taux:.1%}), "
-                      f"introuvables {len(c['inventees'])} (référence : {c['introuvables_dans_la_reference']}), "
+                      f"introuvables {len(c['inventees'])} (référence : {c['introuvables_dans_la_reference']}, "
+                      f"plafond : {c['plafond_introuvables']}), "
                       f"trop courtes {c['trop_courtes']}")
     else:
         lignes.append("Citations : non vérifiées (aucune pièce fournie)")
@@ -350,8 +358,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--journal-candidat")
     p.add_argument("--seuil-similarite", type=float, default=SEUIL_SIMILARITE)
     p.add_argument("--taux-autres-min", type=float, default=TAUX_AUTRES_MIN)
-    p.add_argument("--citations-introuvables-max", type=int, default=0,
-                   help="citations de l'essai introuvables dans les pièces tolérées (0 : plan du 13/12)")
+    p.add_argument("--citations-introuvables-max", type=int, default=None,
+                   help="plafond fixe de citations introuvables (défaut : pas plus que la référence ; 0 = zéro strict)")
     p.add_argument("--json", action="store_true", help="sortie JSON complète")
     p.add_argument("--detail", action="store_true", help="paires à relire et exigences en plus")
     a = p.parse_args(argv)
