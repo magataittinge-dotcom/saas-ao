@@ -24,6 +24,10 @@ Un point commun, deux formes :
 - `depasse(db, org_id)`, lu par `depot_budget.raison_de_report` : les lectures des dépôts de Mon entreprise et le filet
   des lots sont reportées au lieu d'être refusées (le dépôt lui-même reste accepté).
 Le filet ne voit que ce qui est inscrit dans `couts_ia` : chaque appel payant doit y écrire sa ligne.
+
+Comptes supprimés (suite des tranches 1d et 2d) : la suppression d'un compte efface ses lignes `couts_ia`. Juste avant,
+`garder_depense_anonyme` recopie sans identifiant celles qui comptent encore dans `depenses_ia_anonymes` (montant,
+« offre gratuite ou non », date) : elles restent dans les plafonds communs jusqu'à leurs 24 h, puis sont effacées.
 """
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ from sqlalchemy import func, or_, and_, text
 from sqlalchemy.orm import Session
 
 from database import get_db
+from models.depense_ia_anonyme import DepenseIAAnonyme
 from models.depot_entreprise import CoutIA
 from models.user import User
 from routers.auth import get_auth_user
@@ -49,6 +54,7 @@ MSG_BUDGET = "Plafond du jour atteint. Il se remet à zéro demain."
 MSG_PLATEFORME = "Service momentanément saturé. Réessayez dans quelques heures."
 MSG_ESSAIS = "Les essais gratuits du jour sont complets. Revenez demain, ou choisissez une offre."
 USAGE_RESERVATION = "reservation"
+FENETRE = timedelta(hours=24)      # dépense réelle comptée 24 h glissantes
 # Travaux détachés : la réservation survit à la requête et le travail la règle (référence « <genre>:<projet>:<id> »).
 TRAVAUX = ("analyse", "memoire", "refaire")
 _FORFAITS = {"analyse": ("BUDGET_IA_FORFAIT_ANALYSE_EUR", 3.0), "memoire": ("BUDGET_IA_FORFAIT_MEMOIRE_EUR", 1.5),
@@ -93,7 +99,7 @@ def depense_24h(db: Session, org_id: str) -> float:
     maintenant = datetime.utcnow()
     return float(db.query(func.coalesce(func.sum(CoutIA.cout_eur), 0.0)).filter(
         CoutIA.organization_id == org_id,
-        or_(and_(CoutIA.usage != USAGE_RESERVATION, CoutIA.created_at >= maintenant - timedelta(hours=24)),
+        or_(and_(CoutIA.usage != USAGE_RESERVATION, CoutIA.created_at >= maintenant - FENETRE),
             and_(CoutIA.usage == USAGE_RESERVATION, CoutIA.created_at >= maintenant - duree_reservation())),
     ).scalar() or 0.0)
 
@@ -110,18 +116,47 @@ def budget_essais_jour_eur() -> float:
 
 def _fenetre():
     maintenant = datetime.utcnow()
-    return or_(and_(CoutIA.usage != USAGE_RESERVATION, CoutIA.created_at >= maintenant - timedelta(hours=24)),
+    return or_(and_(CoutIA.usage != USAGE_RESERVATION, CoutIA.created_at >= maintenant - FENETRE),
                and_(CoutIA.usage == USAGE_RESERVATION, CoutIA.created_at >= maintenant - duree_reservation()))
 
 
 def depense_plateforme_24h(db: Session, gratuites_seulement: bool = False) -> float:
-    """Même calcul que `depense_24h`, pour toutes les organisations (ou les seules organisations gratuites). Une
-    requête agrégée, index `couts_ia.created_at`."""
+    """Même calcul que `depense_24h`, pour toutes les organisations (ou les seules organisations gratuites), PLUS la
+    dépense des comptes supprimés depuis moins de 24 h (`depenses_ia_anonymes`). Deux requêtes agrégées, sur les index
+    de date."""
     q = db.query(func.coalesce(func.sum(CoutIA.cout_eur), 0.0)).filter(_fenetre())
+    anonymes = db.query(func.coalesce(func.sum(DepenseIAAnonyme.cout_eur), 0.0)).filter(
+        DepenseIAAnonyme.created_at >= datetime.utcnow() - FENETRE)
     if gratuites_seulement:
         from models.organization import Organization
         q = q.join(Organization, Organization.id == CoutIA.organization_id).filter(Organization.plan == "free")
-    return float(q.scalar() or 0.0)
+        anonymes = anonymes.filter(DepenseIAAnonyme.gratuite.is_(True))
+    return float(q.scalar() or 0.0) + float(anonymes.scalar() or 0.0)
+
+
+def purger_depenses_anonymes(db: Session) -> int:
+    """Efface les dépenses anonymes qui ne comptent plus (plus de 24 h). Sans commit. Appelée à chaque suppression de
+    compte et par le passage quotidien des suppressions programmées : aucune ligne ne vit plus de 48 h."""
+    return db.query(DepenseIAAnonyme).filter(DepenseIAAnonyme.created_at < datetime.utcnow() - FENETRE).delete(
+        synchronize_session=False)
+
+
+def garder_depense_anonyme(db: Session, org_id: str) -> float:
+    """À appeler AVANT l'effacement d'une organisation (`suppression_compte.supprimer_organisation`), dans la même
+    transaction, sans commit : recopie sans identifiant ses lignes `couts_ia` qui comptent encore. Une dépense réelle
+    garde sa date (elle sort des plafonds au même moment que si le compte existait encore). Une réservation vivante
+    est datée de maintenant : c'est un travail en cours, dont le coût réel ne sera jamais inscrit (l'organisation
+    n'existe plus) ; sa réservation en tient lieu pendant 24 h. Rend le montant gardé."""
+    purger_depenses_anonymes(db)
+    maintenant = datetime.utcnow()
+    gratuite = _est_gratuite(db, org_id)
+    total = 0.0
+    for cout, usage, cree_le in db.query(CoutIA.cout_eur, CoutIA.usage, CoutIA.created_at).filter(
+            CoutIA.organization_id == org_id, CoutIA.cout_eur > 0, _fenetre()).all():
+        db.add(DepenseIAAnonyme(cout_eur=float(cout), gratuite=gratuite,
+                                created_at=maintenant if usage == USAGE_RESERVATION else cree_le))
+        total += float(cout)
+    return total
 
 
 def _est_gratuite(db: Session, org_id: str) -> bool:

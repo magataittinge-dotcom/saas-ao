@@ -9,6 +9,10 @@ Les tables sont parcourues des parents vers les enfants pour trouver les lignes,
 parents : aucune clé étrangère n'est violée, quelle que soit la table ajoutée demain.
 
 Les fichiers déposés ne sont pas touchés ici : `fichiers_a_purger` les liste, l'appelant les efface APRÈS le commit.
+
+Une seule chose survit à l'organisation, sans rien qui la désigne : le MONTANT de sa dépense d'IA des dernières 24 h
+(`budget_ia.garder_depense_anonyme`, table `depenses_ia_anonymes`, effacée ensuite). Sans cela, supprimer son compte
+sortait sa dépense des plafonds communs du jour (plateforme, essais gratuits).
 """
 from __future__ import annotations
 
@@ -56,9 +60,23 @@ def _lignes_de_l_organisation(db: Session, org_id: str) -> list[tuple]:
     return [(t, conditions[t]) for t in ordre]
 
 
+def _garder_la_depense_du_jour(db: Session, org_id: str) -> None:
+    """Dans la transaction de la suppression, sous un point de reprise : un échec ici n'empêche JAMAIS la suppression
+    (le droit à l'oubli passe avant un plafond de dépense). Il est écrit au journal en alerte : la dépense du jour de
+    ce compte sort alors des plafonds communs."""
+    from services import budget_ia
+    try:
+        with db.begin_nested():
+            budget_ia.garder_depense_anonyme(db, org_id)
+    except Exception:
+        logger.exception("ALERTE suppression du compte : dépense d'IA du jour non gardée pour les plafonds communs "
+                         "(org=%s)", org_id)
+
+
 def supprimer_organisation(db: Session, org_id: str) -> dict:
     """Supprime toutes les lignes de l'organisation SANS commit (l'appelant valide). Rend les identifiants des projets
     et les `file_url` des lignes supprimées, pour la purge des fichiers après le commit."""
+    _garder_la_depense_du_jour(db, org_id)
     tables = _lignes_de_l_organisation(db, org_id)
     fichiers: list[str] = []
     project_ids: list[str] = []

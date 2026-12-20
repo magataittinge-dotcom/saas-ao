@@ -26,7 +26,8 @@
    (sans adresse ni identifiant Clerk) et la suppression reste acquise : à sa prochaine connexion, Clerk reconnaîtrait
    encore la personne et `/api/auth/sync` lui recréerait une organisation VIDE (aucune donnée ancienne). L'essai
    gratuit, lui, reste pris pour son entreprise : le registre `essais_consommes` (empreinte du SIREN, audit 2c) survit
-   à la suppression du compte, 3 ans.
+   à la suppression du compte, 3 ans. Le montant de sa dépense d'IA des dernières 24 h reste compté dans les plafonds
+   communs du jour, sans aucun identifiant (`depenses_ia_anonymes`), puis est effacé (48 h au plus).
 
 À vérifier à la main le jour J, en mode test de Stripe : (a) « Supprimer mon compte » avec un abonnement Pro de test →
 l'abonnement porte « annulation le <date> » dans le tableau de bord, le compte reste ouvert ; (b) « Annuler la
@@ -315,6 +316,18 @@ def supprimer_si_demande(db, org) -> bool:
     return True
 
 
+def _purger_depenses_anonymes(db) -> None:
+    """Passage quotidien : efface les dépenses d'IA anonymes des comptes supprimés qui ne comptent plus (plus de
+    24 h, `budget_ia.purger_depenses_anonymes`). Un échec est journalisé, le filet des suppressions continue."""
+    from services import budget_ia
+    try:
+        budget_ia.purger_depenses_anonymes(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Dépenses d'IA anonymes des comptes supprimés non effacées ; nouvel essai demain")
+
+
 def executer_suppressions_echues(db, maintenant: datetime | None = None) -> int:
     """Filet quotidien : exécute les demandes dont la date est passée ; rend le nombre de comptes supprimés.
 
@@ -323,6 +336,7 @@ def executer_suppressions_echues(db, maintenant: datetime | None = None) -> int:
     au journal d'audit : sinon elle restait posée, et la fin de cet abonnement, des mois plus tard, effaçait tout."""
     from models.organization import Organization
 
+    _purger_depenses_anonymes(db)
     maintenant = maintenant or datetime.utcnow()
     echues = [oid for (oid,) in db.query(Organization.id).filter(
         Organization.suppression_prevue_le.isnot(None), Organization.suppression_prevue_le <= maintenant).all()]
