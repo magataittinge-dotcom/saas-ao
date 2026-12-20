@@ -2,9 +2,14 @@
 
 Un AO supprimé n'est que « soft-deleted » (``deleted_at``) : ses pièces restent sur le disque
 du VPS (50 Go, un DCE pèse jusqu'à 380 Mo). Cette purge efface, pour les projets supprimés
-depuis plus de ``SYNORIX_PURGE_AO_JOURS`` jours (30 par défaut) : les fichiers de
-``uploads/projects/<id_du_projet>/`` puis les lignes en base (pièces, exigences, checklist,
-mémoire, projet).
+depuis plus de ``SYNORIX_PURGE_AO_JOURS`` jours (30 par défaut) : les lignes en base (le projet et
+toute ligne qu'une clé étrangère lui rattache : pièces, exigences, checklist, mémoire, plan de
+mémoire…) et les fichiers de ``uploads/projects/<id_du_projet>/``.
+
+Ordre (audit de décembre, point 20) : les lignes d'abord, dans une transaction encore ouverte ;
+les fichiers ensuite ; la validation en dernier. Une ligne que la base refuse de supprimer ne coûte
+donc aucun fichier, et un fichier qui résiste laisse les lignes en place : le dossier est repris au
+passage suivant. Ce qui ne s'efface pas est dit à l'exploitant (``signaler_a_l_exploitant``).
 
 Sécurité d'abord :
 - ``SYNORIX_PURGE_AO_ACTIVE=0`` (défaut) : SIMULATION. On compte (projets, fichiers, octets) et
@@ -26,16 +31,15 @@ from __future__ import annotations
 import logging
 import os
 import re
+import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy import and_, delete, not_, or_, select, update
 from sqlalchemy.orm import Session
 
-from models.checklist_item import ChecklistItem
-from models.compliance_item import ComplianceItem
 from models.document import Document
-from models.memoire import MemoireTechnique
 from models.project import Project, ProjectDocument
 
 logger = logging.getLogger(__name__)
@@ -164,13 +168,63 @@ def _supprimer_fichiers(fichiers: list[Path], dossier: Path) -> int:
     return n
 
 
-def _supprimer_lignes(db: Session, project_id: str) -> None:
-    """Lignes du projet, par suppressions groupées (sans charger les textes extraits).
-    Ordre : la checklist référence les pièces ; la quote-part de quota (sans clé étrangère)
-    est conservée pour les statistiques d'usage."""
-    for modele in (ChecklistItem, ComplianceItem, MemoireTechnique, ProjectDocument):
-        db.query(modele).filter(modele.project_id == project_id).delete(synchronize_session=False)
-    db.query(Project).filter(Project.id == project_id).delete(synchronize_session=False)
+def _lignes_du_projet(project_id: str, metadata=None) -> tuple[list, list]:
+    """(à supprimer, à détacher), déduits des modèles comme pour la suppression d'un compte
+    (services/suppression_compte.py). La liste écrite à la main avait oublié ``plans_memoire`` :
+    la base refusait de supprimer tout AO qui avait un plan de mémoire.
+
+    - À supprimer, des parents vers les enfants : le projet, les lignes dont une clé étrangère le
+      désigne, puis celles dont une clé étrangère désigne une ligne déjà retenue.
+    - À détacher : dans une table qui désigne elle-même son projet, la ligne d'un AUTRE dossier
+      qui pointerait vers une ligne de celui-ci garde sa place ; seul ce lien est vidé.
+
+    Une table qui doit survivre à l'AO ne porte donc aucune clé étrangère vers lui : c'est le cas
+    de la quote-part de quota (``quota_consumptions``), gardée pour les statistiques d'usage."""
+    if metadata is None:
+        from database import Base
+        import models  # noqa: F401 — toutes les tables enregistrées
+        metadata = Base.metadata
+
+    projets = metadata.tables["projects"]
+    conditions = {projets: projets.c.id == project_id}
+    a_detacher: list = []
+    for table in metadata.sorted_tables:
+        if table is projets:
+            continue
+        directs, indirects = [], []
+        for fk in table.foreign_keys:
+            parent = fk.column.table
+            if parent not in conditions:    # dont une clé vers sa propre table : la table n'est pas encore retenue
+                continue
+            lien = fk.parent.in_(select(fk.column).where(conditions[parent]))
+            (directs if parent is projets else indirects).append((fk.parent, lien))
+        if directs:
+            conditions[table] = or_(*(lien for _colonne, lien in directs))
+            a_detacher += [(table, colonne, and_(lien, not_(conditions[table]))) for colonne, lien in indirects]
+        elif indirects:
+            conditions[table] = or_(*(lien for _colonne, lien in indirects))
+    return list(conditions.items()), a_detacher
+
+
+def _supprimer_lignes(db: Session, project_id: str, metadata=None) -> None:
+    """Lignes du projet, par requêtes groupées (sans charger les textes extraits), SANS valider :
+    l'appelant efface les fichiers puis valide. Les liens venus d'un autre dossier sont vidés, puis
+    les tables sont vidées des enfants vers les parents : aucune clé étrangère n'est violée."""
+    a_supprimer, a_detacher = _lignes_du_projet(project_id, metadata)
+    for table, colonne, condition in a_detacher:
+        db.execute(update(table).where(condition).values({colonne.name: None}))
+    for table, condition in reversed(a_supprimer):
+        db.execute(delete(table).where(condition))
+
+
+def _encore_a_purger(db: Session, project_id: str, seuil: datetime) -> bool:
+    """Revérifié juste avant d'effacer, ligne verrouillée jusqu'à la validation : un AO restauré
+    (ou déjà purgé par un autre passage) depuis la lecture de la liste n'est pas touché."""
+    return db.execute(
+        select(Project.id)
+        .where(Project.id == project_id, Project.deleted_at.isnot(None), Project.deleted_at < seuil)
+        .with_for_update()
+    ).first() is not None
 
 
 def purger_ao_supprimes(
@@ -193,40 +247,126 @@ def purger_ao_supprimes(
     bilan = BilanPurge(active=active, jours=jours)
 
     seuil = maintenant - timedelta(days=jours)
-    candidats = db.query(Project).filter(
-        Project.deleted_at.isnot(None), Project.deleted_at < seuil).all()
-    ids_purges = {p.id for p in candidats}
-    if not candidats:
-        _journaliser(bilan)
-        return bilan
+    # Identifiants seulement, toujours dans le même ordre : deux passages simultanés se suivent au lieu de se bloquer.
+    candidats = [pid for (pid,) in db.query(Project.id).filter(
+        Project.deleted_at.isnot(None), Project.deleted_at < seuil).order_by(Project.id)]
+    ids_purges = set(candidats)
 
-    for p in candidats:
+    for pid in candidats:
         try:
-            pid = p.id
+            if active and not _encore_a_purger(db, pid, seuil):
+                continue                    # restauré, ou purgé par un autre passage, depuis la lecture de la liste
             dossier = _dossier_du_projet(pid, uploads_root)
             fichiers: list[Path] = []
+            octets = conserves = 0
             if dossier is not None:
                 gardes = _urls_conservees(db, {pid}, ids_purges)
                 fichiers, octets, conserves = _parcourir(dossier, uploads_root, gardes)
-                bilan.octets += octets
-                bilan.conserves += conserves
-                bilan.fichiers += len(fichiers)
             elif _ID_SUR.match(pid or "") and os.path.lexists(uploads_root / "projects" / pid):
                 bilan.ignores += 1          # présent mais pas sûr (lien symbolique…) : on ne touche à rien
+                if active:
+                    db.rollback()           # rend le verrou pris par la revérification
                 continue
+            if active:
+                _supprimer_lignes(db, pid)  # un refus de la base arrive ici, avant le premier fichier
+                if dossier is not None:
+                    _supprimer_fichiers(fichiers, dossier)
+                db.commit()
+            # Le bilan ne compte que ce qui est fait (ou, en simulation, ce qui le serait).
             bilan.projets += 1
-            if not active:
-                continue
-            if dossier is not None:
-                _supprimer_fichiers(fichiers, dossier)
-            _supprimer_lignes(db, pid)
-            db.commit()
-        except Exception:
+            bilan.fichiers += len(fichiers)
+            bilan.octets += octets
+            bilan.conserves += conserves
+        except Exception as exc:
             db.rollback()
             bilan.erreurs += 1
-            logger.exception("Purge AO : échec sur un projet (le suivant continue)")
+            logger.error("Purge AO : échec sur un projet (%s), repris au prochain passage ; le suivant continue",
+                         _motif(exc))
     _journaliser(bilan)
     return bilan
+
+
+def _pluriel(nombre: int, un: str, plusieurs: str) -> str:
+    return f"1 {un}" if nombre == 1 else f"{nombre} {plusieurs}"
+
+
+def _mo(octets: int) -> str:
+    return f"{octets / (1024 * 1024):,.1f}".replace(",", " ").replace(".", ",") + " Mo"
+
+
+def signaler_a_l_exploitant(bilan: BilanPurge, maintenant: datetime | None = None) -> bool:
+    """Ce qui ne s'efface pas ne reste plus dans le seul journal (audit de décembre, point 20 : « des données qu'un
+    client a demandé d'effacer restent sur le disque, sans que personne le voie »). Un message à l'exploitant
+    (``services/alertes_exploitant``), en comptes seulement, comme le journal :
+    - à chaque passage qui laisse un dossier en échec, ou, purge réelle, un dossier de côté ;
+    - le lundi, tant que la purge est en simulation et que des dossiers attendent.
+    Rend True si un message est parti. Rien de configuré (``ALERTES_EMAIL``, ``SMTP_*``) : une ligne d'alerte au
+    journal à la place."""
+    from services import alertes_exploitant
+
+    maintenant = maintenant or datetime.utcnow()
+    parti = False
+    effaces = (f"{_pluriel(bilan.projets, 'dossier', 'dossiers')}, {_pluriel(bilan.fichiers, 'fichier', 'fichiers')}, "
+               f"{_mo(bilan.octets)}")
+
+    if bilan.erreurs or (bilan.active and bilan.ignores):
+        constats, lignes = [], []
+        if bilan.erreurs:
+            constats.append(_pluriel(bilan.erreurs, "dossier en échec", "dossiers en échec"))
+            lignes.append("- En échec : la base ou le disque a refusé l’effacement. Le dossier reste en base et il est "
+                          "repris au prochain passage. Le motif est au journal du worker, à la ligne « Purge AO : "
+                          "échec sur un projet ».")
+        if bilan.ignores:
+            constats.append(_pluriel(bilan.ignores, "dossier laissé de côté", "dossiers laissés de côté"))
+            lignes.append("- Laissé de côté : le dossier de fichiers de l’AO n’a pas la forme attendue (un lien "
+                          "symbolique, par exemple). Rien n’y est touché tant qu’il reste ainsi.")
+        mode = "purge réelle" if bilan.active else "simulation : rien n’est effacé"
+        fait = "Effacé à ce passage" if bilan.active else "Compté à ce passage"
+        sujet = "Synorix, purge des AO : " + ", ".join(constats)
+        corps = "\n".join([f"Passage du {maintenant.strftime('%d/%m/%Y')} ({mode}).", "",
+                           "À regarder : " + ", ".join(constats) + ".", *lignes, "", f"{fait} : {effaces}."])
+        if alertes_exploitant.envoyer(sujet, corps):
+            parti = True
+        else:
+            logger.warning("Purge AO : %s, message à l'exploitant non parti (ALERTES_EMAIL et SMTP_* à poser)",
+                           ", ".join(constats))
+
+    if not bilan.active and maintenant.weekday() == 0 and (bilan.projets or bilan.ignores):
+        attente = _pluriel(bilan.projets, "appel d’offres supprimé", "appels d’offres supprimés")
+        sujet = f"Synorix, purge des AO : {attente} sur le serveur, la purge est en simulation"
+        lignes = [f"{attente} depuis plus de {bilan.jours} jours, encore sur le serveur : "
+                  f"{_pluriel(bilan.fichiers, 'fichier', 'fichiers')}, {_mo(bilan.octets)}."]
+        if bilan.ignores:
+            lignes.append(_pluriel(bilan.ignores, "dossier laissé de côté", "dossiers laissés de côté")
+                          + " : son dossier de fichiers n’a pas la forme attendue (un lien symbolique, par exemple).")
+        lignes += ["",
+                   "La purge tourne en simulation : elle compte, elle n’efface rien. L’écran de suppression annonce "
+                   "pourtant au client une suppression définitive.",
+                   "Pour effacer pour de vrai : SYNORIX_PURGE_AO_ACTIVE=1 dans le fichier d’environnement du serveur, "
+                   "puis redémarrer le worker et le beat (docs/DEPLOYMENT.md, § 6).",
+                   "", "Ce rappel part chaque lundi tant que des dossiers attendent."]
+        if alertes_exploitant.envoyer(sujet, "\n".join(lignes)):
+            parti = True
+        else:
+            logger.warning("Purge AO en simulation : %s depuis plus de %d jours, encore sur le serveur "
+                           "(SYNORIX_PURGE_AO_ACTIVE=1 pour effacer) ; rappel à l'exploitant non parti "
+                           "(ALERTES_EMAIL et SMTP_* à poser)", attente, bilan.jours)
+    return parti
+
+
+def _motif(exc: BaseException) -> str:
+    """Ce qu'on peut écrire d'un échec sans rien citer du dossier (le texte d'une erreur peut porter un identifiant,
+    un chemin, un nom de fichier) : le type de l'erreur, l'endroit du code, et, s'ils existent, la contrainte et la
+    table que la base a opposées (noms du schéma) ou le libellé du système pour le disque."""
+    details = [type(exc).__name__]
+    ici = [cadre for cadre in traceback.extract_tb(exc.__traceback__) if cadre.filename == __file__]
+    if ici:
+        details.append(f"{ici[-1].name}, ligne {ici[-1].lineno}")
+    diag = getattr(getattr(exc, "orig", None), "diag", None)
+    details += [str(d) for d in (getattr(diag, "constraint_name", None), getattr(diag, "table_name", None)) if d]
+    if isinstance(exc, OSError) and exc.strerror:
+        details.append(exc.strerror)
+    return " ; ".join(details)
 
 
 def _journaliser(b: BilanPurge) -> None:
