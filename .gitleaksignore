@@ -4,7 +4,6 @@
 # d'abord chez son fournisseur ; l'ignorer ici ne le retire pas de l'historique.
 
 # Valeur fabriquée pour un test (un faux soffice vérifie qu'aucun secret de l'API ne lui parvient)
-3ed5b3aad6010725828e10e26942bdb89c4d815f:backend/tests/test_libreoffice_isole.py:generic-api-key:69
 
 # Une clé Google Maps de navigateur, figée dans d'anciens builds du front commités (avril et mai 2026).
 # Le front ne s'en sert plus (backend/tests/test_cle_google_retiree.py) et frontend/dist n'est plus suivi.
