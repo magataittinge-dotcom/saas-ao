@@ -54,6 +54,10 @@ os.environ.setdefault("SYNORIX_EXTRACTION_PROCESSUS", "0")
 # gratuite sans SIRET vérifié, donc la suite l'éteint ; les tests de l'essai (test_essai_siret_s05.py,
 # test_essai_gratuit.py, les cas gratuits de test_lancement_cout_1a2.py) retirent ce réglage et tournent sur le vrai défaut.
 os.environ.setdefault("ESSAI_EXIGE_SIRET", "0")
+# Suivi des erreurs éteint dans la suite, quoi que disent l'environnement et le .env local : les erreurs provoquées par
+# les tests ne partent jamais vers le vrai projet. Pour lancer la suite exprès avec le suivi allumé (vers un faux
+# service d'ingestion) : SYNORIX_TEST_SENTRY_DSN.
+os.environ["SENTRY_DSN"] = os.environ.get("SYNORIX_TEST_SENTRY_DSN", "")
 
 import pytest  # noqa: E402
 from fastapi import Request  # noqa: E402

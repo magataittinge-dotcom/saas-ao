@@ -3,6 +3,7 @@ Celery task: daily check of document expirations for all organizations.
 """
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import beat_init, celeryd_after_setup
 from config import get_settings
 
 from services.durcissement import interdire_lecture_memoire
@@ -13,6 +14,21 @@ interdire_lecture_memoire()   # environ du worker illisible par les processus du
 settings = get_settings()
 
 celery_app = Celery("saas_ao", broker=settings.REDIS_URL, backend=settings.REDIS_URL)
+
+
+# Suivi des erreurs (services/suivi_erreurs.py) : allumé au démarrage du worker (journal prêt, processus enfants pas
+# encore lancés : ils en héritent) et du beat. Ces signaux ne partent pas dans l'API, qui importe aussi ce module.
+@celeryd_after_setup.connect
+def _suivre_les_erreurs_du_worker(**_):
+    from services import suivi_erreurs
+    suivi_erreurs.initialiser("worker")
+
+
+@beat_init.connect
+def _suivre_les_erreurs_du_beat(**_):
+    from services import suivi_erreurs
+    suivi_erreurs.initialiser("beat")
+
 
 celery_app.conf.beat_schedule = {
     "check-expiry-daily": {

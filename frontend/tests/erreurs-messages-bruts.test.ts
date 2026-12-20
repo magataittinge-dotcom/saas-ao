@@ -36,7 +36,8 @@ test('panne 500 : le message de l’écran ; refus 4xx expliqué : la phrase du 
 
 // Les seuls `.message` d'une erreur lus dans src/, et pourquoi aucun n'est affiché.
 const PERMIS: Record<string, string> = {
-  'src/App.tsx': 'estMorceauIntrouvable : classe l’erreur (morceau introuvable), le texte n’est jamais montré',
+  'src/lib/rechargementDeploiement.ts': 'estMorceauIntrouvable : classe l’erreur (morceau introuvable), le texte n’est jamais montré',
+  'src/lib/signalerErreur.ts': 'le message part au serveur (POST /api/erreurs-interface), il n’est jamais montré',
   'src/hooks/useAuth.ts': 'console.error seulement',
   'src/lib/apercuFiche.ts': '`e` est l’état renvoyé par le serveur (phrase française du serveur), pas une exception',
   'src/lib/entreprise/depots.ts': '`e` est une ligne du bilan de validation du serveur ({ libelle, message } en français)',

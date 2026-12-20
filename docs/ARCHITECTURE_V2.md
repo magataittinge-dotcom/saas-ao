@@ -79,7 +79,7 @@ External integrations:
    - Higgsfield MCP (landing visuals — design phase only)
 ```
 
-> **État du code (12/11/2026), écarts avec le schéma ci-dessus.** Pas de WebSocket ni de Coach (aucune route) ; Redis sert au limiteur de débit (§7.11) et de courtier à Celery, pas de pub/sub. Pas de stockage objet en V1 : les pièces sont sur le disque du VPS (`backend/uploads`), servies par nginx en X-Accel-Redirect après contrôle de l'organisation et de la signature. Sentry n'est pas câblé. Celery (worker + beat) ne porte que les tâches planifiées (`tasks/check_expiry.py`).
+> **État du code (12/11/2026), écarts avec le schéma ci-dessus.** Pas de WebSocket ni de Coach (aucune route) ; Redis sert au limiteur de débit (§7.11) et de courtier à Celery, pas de pub/sub. Pas de stockage objet en V1 : les pièces sont sur le disque du VPS (`backend/uploads`), servies par nginx en X-Accel-Redirect après contrôle de l'organisation et de la signature. Suivi des erreurs (Sentry) : câblé côté serveur depuis le 20/12/2026, éteint tant que `SENTRY_DSN` est vide ; l'interface ne l'appelle pas, elle signale ses erreurs à l'API (§9.1). Celery (worker + beat) ne porte que les tâches planifiées (`tasks/check_expiry.py`).
 
 ### Process model
 
@@ -154,7 +154,7 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 
 | Concern | Choice | Rationale |
 |---|---|---|
-| Error tracking | Sentry — **pas encore câblé** (backlog O4, `docs/DEPLOYMENT.md` § 12.3) | Frontend + backend, source-maps, perf |
+| Error tracking | Sentry, SDK Python seul (`sentry-sdk`), **éteint tant que `SENTRY_DSN` est vide** (§9.1, `docs/DEPLOYMENT.md` § 12.3) | Erreurs seulement, réduites à une liste fermée de champs ; l'interface passe par l'API (aucun tiers dans le navigateur) ; ni traces de performance ni cartes de source |
 | Structured logs | `logging` de la bibliothèque standard, journald (`deploy/journald`) | `structlog` n'est pas une dépendance |
 | Metrics | Prometheus (V1.5) | Skip for V1.0; rely on Sentry & log queries |
 | Uptime | Better Stack (Uptime) | Free-tier sufficient |
@@ -951,7 +951,7 @@ Even if the frontend validates a field, the backend **revalidates**. The fronten
 ### 7.11 Rate limiting
 
 - **Nginx, par IP** : `limit_req` 20 requêtes/s, rafale 40 (`deploy/nginx/synorix.conf`) ; au-delà, 503 avec une réponse en français (`deploy/nginx/synorix-proxy.conf`).
-- **API, par minute** : **un seul** limiteur slowapi pour toute l'appli (`services/rate_limit.py`). Clé = **organisation** quand la requête est authentifiée (posée par `get_auth_user`, liée à un jeton validé), sinon IP. Stockage Redis en production (compteurs partagés), mémoire en test et en `DEBUG`. Redis tombé : repli sur un compteur en mémoire du processus (S-10), **une** ligne `ERROR` à la panne et une au retour (R-05), jamais de 5xx. Limites par route (`@limiter.limit`), par exemple : analyse 5/min, rédaction du mémoire et « Refaire » 3/min, réécriture d'un passage 10/min, questions 3/min, C1/C2 10/min, C3 5/min, C4 3/min ; `POST /api/csp-rapport` limité par IP.
+- **API, par minute** : **un seul** limiteur slowapi pour toute l'appli (`services/rate_limit.py`). Clé = **organisation** quand la requête est authentifiée (posée par `get_auth_user`, liée à un jeton validé), sinon IP. Stockage Redis en production (compteurs partagés), mémoire en test et en `DEBUG`. Redis tombé : repli sur un compteur en mémoire du processus (S-10), **une** ligne `ERROR` à la panne et une au retour (R-05), jamais de 5xx. Limites par route (`@limiter.limit`), par exemple : analyse 5/min, rédaction du mémoire et « Refaire » 3/min, réécriture d'un passage 10/min, questions 3/min, C1/C2 10/min, C3 5/min, C4 3/min ; `POST /api/csp-rapport` et `POST /api/erreurs-interface` (20/min) limités par IP.
 - **Plafonds du jour, par organisation, toutes offres** (distincts du **quota commercial** §8.10 / PRD §6), comptés sur 24 h glissantes **avant** l'appel (`services/plafonds_ia.py`, réglables, `0` coupe) : `PLAFOND_JOUR_ANALYSES` 20 et `PLAFOND_JOUR_MEMOIRES` 20 lancements (analyses remboursées comprises), `IMPORT_MEMOIRE_MAX_PAR_JOUR` 5, `REFORMULER_MAX_PAR_JOUR` 30, `PLAFOND_JOUR_QUESTIONS` 10 ; dans le code : « Refaire cette partie » 10 (`REFAIRE_MAX_PAR_JOUR`) et réécriture d'un passage 60 (`REECRIRE_MAX_PAR_JOUR`, `routers/memoire.py`). Au-delà : 429 « Plafond du jour atteint… Il se remet à zéro demain. »
 
 ### 7.12 Audit log
@@ -1045,13 +1045,31 @@ Breaches surface as a Coach explainer: *"Limite quotidienne atteinte, reprise à
 
 ## 9. Observability
 
-### 9.1 Error tracking — Sentry
+### 9.1 Suivi des erreurs — Sentry
 
-- Frontend (React SDK) + Backend (Python SDK)
-- Source maps uploaded on build
-- 100% sample rate for errors; 10% perf trace sampling in V1.0
-- Tags: `release`, `account_id`, `route`, `skill_name` (if relevant)
-- PII scrubbing on: user emails, SIRET, doc names — only `account_id` and `user_id` surface in traces
+> **État du code (20/12/2026).** Câblé, **éteint tant que `SENTRY_DSN` est vide** (le SDK n'est alors pas importé).
+> Créer le projet et poser l'adresse sont une étape de la mise en ligne (`docs/DEPLOYMENT.md` § 12.3 et § 14, où sont
+> aussi les plafonds chiffrés et les essais). Jamais vérifié : un vrai projet Sentry et ses alertes par e-mail.
+
+- **Un seul module**, `services/suivi_erreurs.py`. `initialiser(role)` est appelé par l'API à l'import de `main.py`,
+  par le worker (`celeryd_after_setup`) et par le beat (`beat_init`, `tasks/check_expiry.py`). Partent : les exceptions
+  non rattrapées (routes, fils détachés de l'analyse et du mémoire, tâches planifiées) et les lignes `ERROR` du
+  journal, dont les deux « ALERTE plafond IA » de `services/budget_ia.py`.
+- **Erreurs seulement** : ni traces de performance, ni journaux, ni sessions, ni fil d'Ariane, ni cartes de source.
+- **Rien de personnel ne part.** Chaque événement est **reconstruit** à partir d'une liste fermée de champs
+  (`reduire`) : type et message de l'erreur, pile sans variables locales, chemin de la route sans chaîne de requête,
+  commit déployé (lu dans `.git`, sans lancer git), environnement, balises `role`, `org` (identifiant de
+  l'organisation) et `genre`. Ni en-têtes, ni cookies, ni corps, ni adresse IP, ni utilisateur. Les textes libres
+  passent par `masquer` (adresses e-mail, jetons, clés, signatures d'URL, noms de fichiers, adresses IP, numéros
+  longs) et sont coupés à 300 caractères.
+- **Plafonds** par endroit du code et par famille (`serveur`, `interface`), par heure et par jour, tenus dans chaque
+  processus **et** en commun dans Redis (un script atomique) ; Redis muet, chaque processus compte seul.
+- **Interface** : aucun SDK tiers dans le navigateur, la CSP ne change pas. `lib/signalerErreur.ts` envoie les erreurs
+  d'écran, de script et de promesse à `POST /api/erreurs-interface` (`routers/erreurs_interface.py` : publique,
+  20/min par IP, corps de 16 Ko au plus, champs bornés et nettoyés), qui en écrit une ligne au journal et relaie un
+  événement réduit (`role` = `interface`). Les piles sont celles du code servi, minifié.
+- **Essai de la chaîne** : `POST /api/ops/erreur-volontaire` (jeton `METRICS_TOKEN`) lève une erreur dans l'API, ou
+  dans le worker avec `?ou=worker` (`tasks/essai_suivi.py`).
 
 ### 9.2 Structured logs — structlog
 
@@ -1195,9 +1213,11 @@ QUOTA_STOCKAGE_GO=20  QUOTA_STOCKAGE_GRATUIT_GO=5  DISQUE_LIBRE_MIN_POURCENT=15
 RELECTURE_PROPOSER=0  REECRIRE_TROIS=0  FICHE_PROPOSEE=0  STYLE_ENTREPRISE=0
 # Exécuteur de to_thread (§8.6)
 SYNORIX_FILS_TO_THREAD=16
+# Suivi des erreurs (§9.1) ; vide = éteint
+SENTRY_DSN=
 ```
 
-Les quotas des offres ne sont **pas** des variables : ils sont dans `PLAN_LIMITS`. Pas de clé Sirene (§11.4). `AWS_*` à laisser vides en V1. Sentry n'est pas encore câblé (pas de `SENTRY_DSN`).
+Les quotas des offres ne sont **pas** des variables : ils sont dans `PLAN_LIMITS`. Pas de clé Sirene (§11.4). `AWS_*` à laisser vides en V1.
 
 ### 10.7 Environment variables (frontend)
 

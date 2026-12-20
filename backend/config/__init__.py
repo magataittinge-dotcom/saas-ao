@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     # Vide + prod → endpoint fermé (404). Vide + DEBUG → toléré (S3.5).
     METRICS_TOKEN: str = ""
 
+    # Suivi des erreurs (services/suivi_erreurs.py) : adresse du projet chez un service compatible Sentry
+    # (https://<clé publique>@<hôte>/<projet>). Vide : éteint, le SDK n'est pas même importé.
+    SENTRY_DSN: str = ""
+
     # CORS
     FRONTEND_URL: str = "http://localhost:3000"
 
@@ -155,8 +159,8 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
-        # R1 (audit prod) : une clé de .env sans champ déclaré (SENTRY_DSN,
-        # TELEGRAM_*, …) ne doit JAMAIS empêcher le boot — le défaut
+        # R1 (audit prod) : une clé de .env sans champ déclaré (TELEGRAM_*, …)
+        # ne doit JAMAIS empêcher le boot — le défaut
         # pydantic-settings v2 est extra='forbid' (ValidationError).
         extra = "ignore"
 

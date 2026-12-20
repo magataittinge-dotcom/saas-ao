@@ -24,8 +24,11 @@ import './styles/theme.css'
 import './styles/tokens.css'
 import './index.css'
 import { installerRechargementDeploiement } from './lib/rechargementDeploiement'
+import { installerSignalementErreurs } from './lib/signalerErreur'
 
 installerRechargementDeploiement()
+// Avant tout le reste : une erreur du démarrage (clé de connexion absente du build) remonte aussi au serveur.
+installerSignalementErreurs()
 
 const CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 

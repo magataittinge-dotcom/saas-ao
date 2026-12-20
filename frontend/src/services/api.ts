@@ -3,7 +3,7 @@ import axios from 'axios'
 // In dev, Vite proxies /api → http://localhost:8000 (see vite.config.ts)
 // In prod, VITE_API_URL points to the real backend
 const isProd = import.meta.env.PROD
-const API_URL = isProd ? (import.meta.env.VITE_API_URL || '') : ''
+export const API_URL = isProd ? (import.meta.env.VITE_API_URL || '') : ''
 
 export const api = axios.create({
   baseURL: `${API_URL}/api`,

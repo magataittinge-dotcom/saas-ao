@@ -2,8 +2,8 @@
 à cause d'une clé inconnue dans le .env.
 
 pydantic-settings v2 est en `extra='forbid'` par défaut : une ligne de .env
-sans champ `Settings` correspondant (ex. SENTRY_DSN, documentée dans
-DEPLOYMENT.md §6 avant d'être câblée) levait `ValidationError: extra_forbidden`
+sans champ `Settings` correspondant (ce fut le cas de SENTRY_DSN, documentée
+dans DEPLOYMENT.md §6 avant d'être câblée) levait `ValidationError: extra_forbidden`
 et empêchait l'API de démarrer en production.
 """
 from pathlib import Path
@@ -24,10 +24,18 @@ def _write_env(tmp_path: Path, extra_lines: str = "") -> Path:
 
 
 def test_unknown_env_key_does_not_prevent_boot(tmp_path):
-    """La ligne SENTRY_DSN du .env documenté ne doit pas faire crasher le boot."""
-    env = _write_env(tmp_path, "SENTRY_DSN=https://exemple@sentry.io/1\n")
+    """Une ligne du .env que `Settings` ne déclare pas ne doit pas faire crasher le boot."""
+    env = _write_env(tmp_path, "CLE_PAS_ENCORE_CABLEE=https://exemple@exemple.test/1\n")
     s = Settings(_env_file=str(env))
     assert s.DEBUG is True
+    assert "CLE_PAS_ENCORE_CABLEE" not in Settings.model_fields
+
+
+def test_sentry_dsn_est_lue_du_env(tmp_path, monkeypatch):
+    """Câblée depuis l'audit de décembre (point 18) : la ligne du .env arrive au réglage."""
+    monkeypatch.delenv("SENTRY_DSN")              # `conftest.py` la pose, vide : l'environnement passe avant le .env
+    env = _write_env(tmp_path, "SENTRY_DSN=https://exemple@exemple.test/1\n")
+    assert Settings(_env_file=str(env)).SENTRY_DSN == "https://exemple@exemple.test/1"
 
 
 def test_multiple_unknown_keys_ignored(tmp_path):
