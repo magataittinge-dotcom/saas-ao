@@ -179,7 +179,9 @@ export default function StepVerification({ project }: Props) {
     const url = window.URL.createObjectURL(new Blob([res.data]))
     const a = document.createElement('a')
     a.href = url
-    a.download = nomTrame(item.document_type_required, { entete: res.headers['content-disposition'], mime: res.headers['content-type'] ?? (res.data as Blob).type })
+    // Une en-tête lue par axios n'est pas toujours un texte (liste, nombre) : seul un texte est pris, sinon le type du fichier reçu.
+    const typeEnvoye = res.headers['content-type']
+    a.download = nomTrame(item.document_type_required, { entete: res.headers['content-disposition'], mime: typeof typeEnvoye === 'string' ? typeEnvoye : (res.data as Blob).type })
     a.click()
     window.URL.revokeObjectURL(url)
   }
