@@ -13,6 +13,10 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc (Linux)")
+# root lit /proc/<pid>/environ de tout processus, vidable ou non : ces mesures ne valent que pour un utilisateur
+# ordinaire (celui du service en production, celui de la CI).
+pas_en_root = pytest.mark.skipif(getattr(os, "geteuid", lambda: -1)() == 0,
+                                 reason="root lit l'environnement de tout processus")
 
 # « L'API » : un processus qui porte un secret dans son environnement, convertit un fichier avec un faux
 # soffice, lequel essaie de lire /proc/<pid de l'API>/environ comme le ferait du code hostile.
@@ -62,6 +66,7 @@ def test_temoin_sans_durcissement_l_environ_de_l_api_est_lisible_par_son_enfant(
     assert _scenario(tmp_path, durcir=False) == {"lisible": True, "secret": True}
 
 
+@pas_en_root
 def test_avec_durcissement_l_environ_de_l_api_est_illisible_par_son_enfant(tmp_path):
     assert _scenario(tmp_path, durcir=True) == {"lisible": False, "erreur": "PermissionError"}
 
@@ -70,6 +75,7 @@ def test_le_reglage_de_diagnostic_laisse_le_processus_vidable(tmp_path):
     assert _scenario(tmp_path, durcir=True, SYNORIX_DUMPABLE="1")["lisible"] is True
 
 
+@pas_en_root
 def test_effets_de_bord_connus_et_limites(tmp_path):
     """Après le durcissement : les sous-processus, multiprocessing et /proc/self/{status,statm,maps,fd}
     fonctionnent ; seul /proc/self/environ du processus lui-même est fermé ; exec remet l'indicateur à 1."""

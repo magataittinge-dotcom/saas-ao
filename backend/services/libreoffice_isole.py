@@ -185,7 +185,11 @@ def regles_landlock(base: Path, binaire: Optional[str] = None) -> list:
     - lecture : la configuration que LibreOffice lit au démarrage (``/etc/libreoffice``, ``/etc/fonts``,
       ``/etc/ld.so.*``, ``passwd``, ``group``, ``nsswitch.conf``, ``localtime``, ``alternatives``, ``dconf``,
       ``gnutls``, ``gcrypt``, ``gnupg``, ``cups/client.conf``), le cache de polices, Carlito livrée avec
-      le code, ``/proc`` et ``/sys`` (état du processus et du matériel), ``/dev/urandom``, ``random``, ``zero`` ;
+      le code, ``/proc`` et ``/sys`` (état du processus et du matériel), ``/dev/urandom``, ``random``, ``zero``,
+      et les deux dossiers du paquet LibreOffice hors de ``/usr`` (``/var/lib/libreoffice``,
+      ``/var/spool/libreoffice`` : ``share/prereg/bundled`` et ``share/uno_packages/cache`` y mènent par un lien).
+      Sans eux, un seul lancement de soffice par root, qui crée ``cache/uno_packages``, arrêtait ensuite toute
+      conversion (code 134, « DeploymentException ») ;
     - écriture : le SEUL dossier jetable de la conversion (``base`` : fichier d'entrée copié, profil, sortie,
       ``TMPDIR``, ``fonts.conf``) et ``/dev/null``.
     Refusé : tout le reste, dont ``backend/.env`` et ``uploads/`` (le fichier d'entrée est DÉJÀ copié dans ``base``,
@@ -196,8 +200,8 @@ def regles_landlock(base: Path, binaire: Optional[str] = None) -> list:
     lecture = ["/etc/fonts", "/etc/libreoffice", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
                "/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/etc/localtime", "/etc/alternatives",
                "/etc/dconf", "/etc/gnutls", "/etc/gcrypt", "/etc/gnupg", "/etc/cups/client.conf",
-               "/var/cache/fontconfig", str(DOSSIER_CARLITO), "/proc", "/sys",
-               "/dev/urandom", "/dev/random", "/dev/zero"]
+               "/var/cache/fontconfig", "/var/lib/libreoffice", "/var/spool/libreoffice", str(DOSSIER_CARLITO),
+               "/proc", "/sys", "/dev/urandom", "/dev/random", "/dev/zero"]
     regles = [(c, L.LECTURE_EXEC) for c in lecture_exec]
     regles += [(c, L.LECTURE) for c in lecture]
     if binaire:                          # LibreOffice installé hors de /usr (archive officielle dans /opt…)

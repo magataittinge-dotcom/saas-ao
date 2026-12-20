@@ -1,0 +1,11 @@
+#!/bin/sh
+# Refuse un commit qui contient un secret (clé d'API, jeton, mot de passe) : gitleaks lit ce qui est indexé.
+# À activer une fois par copie du dépôt :  git config core.hooksPath .githooks
+# Les trouvailles connues de l'historique sont dans .gitleaksignore ; la CI refait ce contrôle sur tout l'historique.
+set -eu
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit : gitleaks est introuvable (https://github.com/gitleaks/gitleaks)." >&2
+  echo "Commit refusé : sans lui, rien ne vérifie l'absence de secret avant l'envoi." >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner

@@ -97,7 +97,8 @@ Les prompts système sont définis dans `backend/services/ai/prompts.py` ; ceux 
 
 - Front : `cd frontend && npm test` (`# fail 0`), `node_modules/.bin/tsc --noEmit -p .` (0), `npm run lint` (code 0).
 - Parcours de bout en bout, IA simulée, sur un banc : `npm run e2e` et `npm run e2e:2` (mode d'emploi : `frontend/e2e/LISEZMOI.md`).
-- Serveur : `cd backend && TMPDIR=<dossier court> python -m pytest -p no:cacheprovider -q -o addopts=""` (suite complète : plus de 3 000 tests, 20 à 40 min).
+- Serveur : `cd backend && TMPDIR=<dossier court, hors de /tmp> python -m pytest -p no:cacheprovider -q -o addopts=""` (suite complète : plus de 4 000 tests, 11 à 40 min selon la machine).
+- GitHub relance tout à chaque demande de fusion et à chaque envoi sur `main` ou `sprint-ozcan` (`.github/workflows/tests.yml` : Interface, Serveur, Secrets ; `docs/ARCHITECTURE_V2.md` § 10.4). Crochet avant commit (gitleaks sur ce qui est indexé), à activer une fois par copie : `git config core.hooksPath .githooks`.
 
 ## Notes importantes
 
@@ -112,7 +113,7 @@ Les prompts système sont définis dans `backend/services/ai/prompts.py` ; ceux 
 - **WSL2 timeouts** : tout appel au SDK Anthropic doit être enveloppé dans `asyncio.to_thread(...)` (sinon famine de l'event-loop → timeouts). C'est déjà le cas dans `services/ai/` — le conserver.
 - **`temperature` refusée par plusieurs modèles** (400) : ne pas la passer pour la rédaction. La couche `services/ai/modeles.py` la retire selon `config/modeles_ia.py` (`temperature_acceptee`) et coupe la réflexion par défaut quand le modèle en a une.
 - **Prompt cache par modèle** : le préfixe stable est caché PAR MODÈLE. Garder les segments d'un même modèle **consécutifs** (sinon 1 cache_write par changement de modèle → cache cassé, coût ×N). En full-Sonnet actuel : 1 cache_write puis cache_read sur les suivants.
-- **`pytest` avec un `TMPDIR` court** (ex. `/home/omarov/sprint-ozcan-wt/t-<nom>`) : un socket Unix sous `tmp_path` dépasse la limite de 108 octets (`AF_UNIX path too long` : 2 faux rouges de `test_pdfium_landlock.py`, contournés depuis `ddc5ec9` ; garder la règle).
+- **`pytest` avec un `TMPDIR` court** (ex. `/home/omarov/sprint-ozcan-wt/t-<nom>`) : un socket Unix sous `tmp_path` dépasse la limite de 108 octets (`AF_UNIX path too long` : 2 faux rouges de `test_pdfium_landlock.py`, contournés depuis `ddc5ec9` ; garder la règle). **Jamais sous `/tmp`, le venv non plus** : LibreOffice tourne avec un `/tmp` privé qui les cache (43 faux rouges `PdfConversionError`, « can't cd to /tmp/… »). En root, deux mesures de `test_durcissement.py` se sautent (root lit l'environnement de tout processus).
 - **Une base copiée de la base locale est en retard de migrations** (banc neuf : `0034`) : `python -m alembic upgrade head` avant de lancer l'API, sinon 500 dès qu'une organisation est lue (colonne `organizations.suppression_prevue_le` du modèle, migration `0035`) ; `0036` crée `styles_entreprise`, `0037` les index et l'extension `pg_trgm`, `0038` le registre des essais `essais_consommes`, `0039` la dépense d'IA des comptes supprimés `depenses_ia_anonymes` (sans elle, 500 sur toute route d'IA).
 - **Des tests du serveur lisent des fichiers du front** (`test_quota.py` : `lib/offres.ts` = `PLAN_LIMITS` ; `test_reecriture_passage_plafond.py` : `RewritePassageBar.tsx` ; `test_relecture_memoire.py` : `lib/memoireSections.ts` ; `test_nginx_visage.py` : `public/entreprise/`) : un changement du front peut faire rougir `pytest`.
 - **`npm run lint` doit rendre le code 0** (`--max-warnings 0`, configuration `frontend/.eslintrc.cjs`) : un seul avertissement fait échouer ; corriger plutôt qu'ajouter un `eslint-disable`.

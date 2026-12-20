@@ -1,0 +1,15 @@
+# Trouvailles connues de gitleaks dans l'historique, toutes vérifiées (docs/audit-2026-12.md, point 1) :
+# aucune n'ouvre quoi que ce soit aujourd'hui. Une ligne = commit:fichier:règle:ligne.
+# Avant d'ajouter une ligne : vérifier que la valeur n'est pas un vrai secret. Un vrai secret se révoque
+# d'abord chez son fournisseur ; l'ignorer ici ne le retire pas de l'historique.
+
+# Valeur fabriquée pour un test (un faux soffice vérifie qu'aucun secret de l'API ne lui parvient)
+3ed5b3aad6010725828e10e26942bdb89c4d815f:backend/tests/test_libreoffice_isole.py:generic-api-key:69
+
+# Une clé Google Maps de navigateur, figée dans d'anciens builds du front commités (avril et mai 2026).
+# Le front ne s'en sert plus (backend/tests/test_cle_google_retiree.py) et frontend/dist n'est plus suivi.
+55dc83892306ea34d48ce81f3c29cab4ef0ab287:frontend/dist/assets/index-DFnpZ2es.js:gcp-api-key:578
+f1bf4c6096d844f1c8b84d7b73955f2d62cd0ef8:frontend/dist/assets/index-Dyu7emaW.js:gcp-api-key:578
+8300b5cc0961b1bb3cbda6a13627d4cc2f42de94:frontend/dist/assets/index-Btpz5Q3v.js:gcp-api-key:578
+7418e73f9890b90c88cf6dd81f081da938e3b0b2:frontend/dist/assets/index-DypAT7HT.js:gcp-api-key:578
+0f91629ac99cdf9bbc1d0a59682982320031163e:frontend/dist/assets/index-CpmUV9uB.js:gcp-api-key:582

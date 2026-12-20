@@ -1,0 +1,130 @@
+# Tests automatiques, à chaque demande de fusion et à chaque envoi direct sur main ou sprint-ozcan. Trois contrôles :
+#   Interface : tests, lint, types et build du front ;
+#   Serveur   : suite pytest complète, sur les paquets du serveur de production (docs/DEPLOYMENT.md § 2) ;
+#   Secrets   : gitleaks sur tout l'historique, toutes branches.
+# Rien ici ne lit un secret ni ne déploie. Les actions sont épinglées par l'empreinte de leur commit (une étiquette
+# se déplace, une empreinte non) : lues le 20/12/2026 sur api.github.com.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, sprint-ozcan]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un nouvel envoi sur la même demande de fusion ou la même branche arrête le passage en cours. L'envoi d'une fusion
+# déjà testée (ses contrôles sont sautés, voir plus bas) a son propre groupe : il n'arrête jamais un vrai passage.
+concurrency:
+  group: "tests-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Merge pull request #') }}"
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash   # « bash -eo pipefail » : un échec au milieu d'un tube arrête l'étape
+
+jobs:
+  interface:
+    name: Interface
+    # L'envoi qui n'est que la fusion d'une demande déjà testée ne relance rien (sauf sur main, la branche déployée).
+    # Entre guillemets : dans une valeur YAML nue, « espace dièse » ouvrirait un commentaire.
+    if: "${{ github.event_name != 'push' || github.ref_name == 'main' || !startsWith(github.event.head_commit.message, 'Merge pull request #') }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash   # à répéter : les défauts d'un contrôle remplacent en entier ceux du fichier
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Tests
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      - name: Lint
+        run: npm run lint
+      - name: Types et build
+        run: npm run build
+      - name: Tests en échec, en clair sur la page du passage
+        if: ${{ failure() }}
+        run: grep -E '^ *not ok ' "$RUNNER_TEMP/tests.log" | head -n 10 | sed 's/^ */::error title=Interface::/' || true
+
+  serveur:
+    name: Serveur
+    if: "${{ github.event_name != 'push' || github.ref_name == 'main' || !startsWith(github.event.head_commit.message, 'Merge pull request #') }}"
+    runs-on: ubuntu-24.04   # le système du serveur de production
+    timeout-minutes: 45
+    env:
+      SYNORIX_TEST_PG_VIDE_URL: postgresql://postgres@/vide?host=/tmp&port=55432
+      SYNORIX_TEST_PG_URL: postgresql://postgres@/jetable?host=/tmp&port=55432
+      SYNORIX_TEST_REDIS_URL: redis://127.0.0.1:56379/0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Paquets du serveur de production
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q python3.12-venv postgresql-16 postgresql-16-pgvector redis-server \
+            libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui fonts-crosextra-carlito poppler-utils
+      - name: PostgreSQL et Redis jetables, sans mot de passe, sur des ports à part
+        run: |
+          pg=/usr/lib/postgresql/16/bin
+          "$pg/initdb" -D "$RUNNER_TEMP/pg" -U postgres --auth=trust --encoding=UTF8 --locale=C.UTF-8 > /dev/null
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 55432 -k /tmp -c listen_addresses=" -l "$RUNNER_TEMP/pg.log" -w start
+          for base in vide jetable; do "$pg/createdb" -h /tmp -p 55432 -U postgres "$base"; done
+          "$pg/psql" -h /tmp -p 55432 -U postgres -d jetable -v ON_ERROR_STOP=1 -q \
+            -c "CREATE EXTENSION vector" -c "CREATE EXTENSION pg_trgm" \
+            -Atc "SELECT version()" -Atc "SELECT 'pgvector ' || extversion FROM pg_extension WHERE extname = 'vector'"
+          redis-server --port 56379 --bind 127.0.0.1 --save "" --appendonly no --daemonize yes
+          redis-server --version && soffice --version
+      - name: Dépendances Python
+        run: |
+          python3.12 -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --disable-pip-version-check -q -r backend/requirements-dev.txt
+      - name: Suite pytest
+        working-directory: backend
+        # TMPDIR et le venv hors de /tmp : LibreOffice tourne avec un /tmp privé, qui les cacherait.
+        run: |
+          export TMPDIR="$HOME/t" && mkdir -p "$TMPDIR"
+          "$HOME/venv/bin/python" -m pytest -p no:cacheprovider -q -rfEs -o addopts="" 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+      - name: Bilan et tests en échec, en clair sur la page du passage
+        if: ${{ always() }}
+        run: |
+          tail -n 1 "$RUNNER_TEMP/pytest.log" | sed 's/^/::notice title=Serveur::/' || true
+          grep -E '^(FAILED|ERROR) ' "$RUNNER_TEMP/pytest.log" | head -n 10 | sed 's/^/::error title=Serveur::/' || true
+
+  secrets:
+    name: Secrets
+    if: "${{ github.event_name != 'push' || github.ref_name == 'main' || !startsWith(github.event.head_commit.message, 'Merge pull request #') }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # tout l'historique, toutes les branches
+          persist-credentials: false
+      - name: gitleaks, archive officielle dont l'empreinte est vérifiée
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum --check --quiet
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Aucun secret dans l'historique (exceptions vérifiées dans .gitleaksignore)
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="--all" \
+            --report-format json --report-path "$RUNNER_TEMP/fuites.json" . && exit 0
+          jq -r '.[:10][] | "::error title=Secret trouvé (\(.RuleID))::\(.File), ligne \(.StartLine), commit \(.Commit[:8])"' \
+            "$RUNNER_TEMP/fuites.json"
+          exit 1
