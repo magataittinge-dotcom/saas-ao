@@ -3,7 +3,7 @@
 - Sans appel payant : seules partent des lectures du catalogue (`GET /v1/models`, puis `GET /v1/models/{id}` pour un
   modèle configuré absent de la liste). Aucun jeton n'est consommé.
 - Elle ne change aucun modèle : ni variable, ni fichier, ni base. Elle rend un constat ; une personne décide
-  (docs/changer-de-modele.md).
+  (docs/changer-de-modele.md). Le passage hebdomadaire retient seulement ce qu'il a déjà signalé (un ensemble Redis).
 
 Le constat dit, pour chaque rôle de `config/modeles_ia.py` servi par un modèle de messages : son modèle (variable de
 rôle comprise), et s'il est déprécié (avec la date de retrait annoncée), retiré ou inconnu de l'API. Puis les modèles
@@ -17,7 +17,9 @@ dépréciés : un modèle retiré n'y est plus, d'où la lecture à l'unité.
 Le SDK épinglé (requirements.txt) n'a pas encore `client.models` : la lecture passe par `client.get`, qui porte la
 clé, la version d'API, le délai et les relances du SDK. À remplacer par `client.models.list()` le jour où le SDK monte.
 
-Entrée : la commande `scripts/veille_modeles_ia.py` (tout le constat, à la demande).
+Deux entrées : la commande `scripts/veille_modeles_ia.py` (tout le constat, à la demande, sans mémoire) et le passage
+hebdomadaire `tasks/veille_modeles_ia.py` (`passage_hebdomadaire` : un e-mail à l'exploitant seulement pour un modèle
+jamais signalé ou un modèle configuré à traiter).
 """
 from __future__ import annotations
 
@@ -33,7 +35,8 @@ logger = logging.getLogger(__name__)
 
 PAGE_TARIFS = "https://platform.claude.com/docs/en/about-claude/pricing"
 PROCEDURE = "docs/changer-de-modele.md"
-JOURS_RETRAIT_PROCHE = 30     # un retrait à moins de 30 jours est un point urgent
+JOURS_RETRAIT_PROCHE = 30     # un retrait à moins de 30 jours est redit à chaque passage hebdomadaire
+CLE_MEMOIRE = "synorix:veille_modeles:signales"       # ensemble Redis : ce que le passage hebdomadaire a déjà signalé
 _TAILLE_PAGE = 1000           # maximum de l'API
 _PAGES_MAX = 20
 _ETATS = {"active": "actif", "deprecated": "déprécié", "retired": "retiré"}
@@ -308,3 +311,83 @@ def en_texte(constat: Constat) -> str:
                    + ", ".join(m.id for m in constat.sans_date)]
     lignes += ["", f"Rien n'a été changé. Pour essayer un modèle puis basculer : {PROCEDURE}."]
     return "\n".join(lignes)
+
+
+# ── Le passage hebdomadaire ───────────────────────────────────────────────────────────────────────────────────────
+
+def _memoire():
+    """Ce que le passage hebdomadaire a déjà signalé : un ensemble dans le Redis de Celery. Rien d'autre n'y est écrit."""
+    import redis
+    from config import get_settings
+    return redis.Redis.from_url(get_settings().REDIS_URL, decode_responses=True, socket_timeout=5,
+                                socket_connect_timeout=5)
+
+
+def _deja_signales(memoire) -> set[str]:
+    """Mémoire absente ou illisible : rien n'est tenu pour signalé (un message en double vaut mieux qu'un modèle passé
+    sous silence)."""
+    if memoire is None:
+        return set()
+    try:
+        return {str(cle) for cle in memoire.smembers(CLE_MEMOIRE)}
+    except Exception as exc:
+        logger.warning("Veille des modèles d'IA : mémoire illisible (%s), tout sera redit.", type(exc).__name__)
+        return set()
+
+
+def _retenir(memoire, cles: set[str]) -> None:
+    if memoire is None or not cles:
+        return
+    try:
+        memoire.sadd(CLE_MEMOIRE, *sorted(cles))
+    except Exception as exc:
+        logger.warning("Veille des modèles d'IA : mémoire non écrite (%s), le message sera redit.", type(exc).__name__)
+
+
+def _pluriel(nombre: int, un: str, plusieurs: str) -> str:
+    return f"1 {un}" if nombre == 1 else f"{nombre} {plusieurs}"
+
+
+def passage_hebdomadaire(client=None, maintenant: Optional[datetime] = None, memoire=None) -> dict:
+    """Le passage du lundi (`tasks/veille_modeles_ia.py`). Un e-mail part à l'exploitant seulement pour un modèle
+    jamais signalé, un modèle configuré dont le sort vient de changer, ou un point urgent (appels en échec, retrait à
+    moins de 30 jours), redit chaque semaine. Rien n'est retenu tant que l'e-mail n'est pas parti. Ne lève jamais."""
+    from services import alertes_exploitant
+    try:
+        constat = constater(client, maintenant)
+    except VeilleErreur as exc:
+        logger.error("Veille des modèles d'IA : %s", exc)
+        alertes_exploitant.envoyer("Synorix, modèles d'IA : la veille n'a pas pu lire la liste des modèles",
+                                   f"{exc}\n\nProchain passage lundi. À la main, sur le serveur : "
+                                   "cd backend && venv/bin/python scripts/veille_modeles_ia.py")
+        return {"erreur": str(exc)}
+
+    for alerte in constat.alertes:
+        logger.warning("Veille des modèles d'IA, à traiter : %s", alerte.texte)
+    if memoire is None:
+        try:
+            memoire = _memoire()
+        except Exception as exc:          # REDIS_URL illisible : la veille parle quand même
+            logger.warning("Veille des modèles d'IA : mémoire indisponible (%s), tout sera redit.", type(exc).__name__)
+    deja = _deja_signales(memoire)
+    nouveaux = [m.id for m in [c.modele for c in constat.candidats] + constat.sans_date if m.id not in deja]
+    a_dire = [a for a in constat.alertes if a.urgente or a.cle not in deja]
+    bilan = {"candidats": len(constat.candidats), "nouveaux": nouveaux,
+             "a_traiter": [a.texte for a in constat.alertes], "email": False}
+    if not nouveaux and not a_dire:
+        logger.info("Veille des modèles d'IA : rien de nouveau (%d modèle(s) plus récent(s), déjà signalé(s)).",
+                    len(constat.candidats))
+        return bilan
+
+    titre = [_pluriel(len(nouveaux), "nouveau modèle", "nouveaux modèles")] if nouveaux else []
+    titre += [_pluriel(len(a_dire), "point à traiter", "points à traiter")] if a_dire else []
+    corps = en_texte(constat)
+    if nouveaux:
+        corps = "Jamais signalés jusqu'ici : " + ", ".join(nouveaux) + ".\n\n" + corps
+    bilan["email"] = alertes_exploitant.envoyer("Synorix, modèles d'IA : " + ", ".join(titre), corps)
+    if bilan["email"]:
+        _retenir(memoire, set(nouveaux) | {a.cle for a in a_dire})
+    else:
+        logger.warning("Veille des modèles d'IA : %s, e-mail non parti (ALERTES_EMAIL et SMTP_* à poser). Le constat "
+                       "complet : scripts/veille_modeles_ia.py.", ", ".join(titre))
+    return bilan
