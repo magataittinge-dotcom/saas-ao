@@ -41,6 +41,15 @@ ROUTES_IA = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _plafonds_communs_coupes(monkeypatch):
+    """Ce fichier teste le budget PAR organisation (l'organisation de test est gratuite et dépense plus de 30 €) : les
+    plafonds communs de la plateforme et des essais (audit 1d, 2d) sont coupés ici, testés dans
+    test_plafonds_plateforme_essais_1d_2d.py."""
+    monkeypatch.setenv("BUDGET_IA_PLATEFORME_JOUR_EUR", "0")
+    monkeypatch.setenv("BUDGET_IA_ESSAIS_JOUR_EUR", "0")
+
+
 def _routes():
     # FastAPI ≥ 0.137 : `app.routes` est un arbre ; liste aplatie des routes.
     from fastapi.routing import iter_route_contexts

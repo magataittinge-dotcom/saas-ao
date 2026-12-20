@@ -45,6 +45,9 @@ from routers.auth import get_auth_user
 logger = logging.getLogger(__name__)
 
 MSG_BUDGET = "Plafond du jour atteint. Il se remet à zéro demain."
+# Audit 1d et 2d : plafonds de la plateforme entière et des essais gratuits, sur la même fenêtre de 24 h.
+MSG_PLATEFORME = "Service momentanément saturé. Réessayez dans quelques heures."
+MSG_ESSAIS = "Les essais gratuits du jour sont complets. Revenez demain, ou choisissez une offre."
 USAGE_RESERVATION = "reservation"
 # Travaux détachés : la réservation survit à la requête et le travail la règle (référence « <genre>:<projet>:<id> »).
 TRAVAUX = ("analyse", "memoire", "refaire")
@@ -95,15 +98,74 @@ def depense_24h(db: Session, org_id: str) -> float:
     ).scalar() or 0.0)
 
 
-def depasse(db: Session, org_id: str) -> bool:
+def budget_plateforme_jour_eur() -> float:
+    """Audit 1d : plafond de toutes les organisations réunies (0 coupe)."""
+    return _nombre_env("BUDGET_IA_PLATEFORME_JOUR_EUR", 150.0)
+
+
+def budget_essais_jour_eur() -> float:
+    """Audit 2d : plafond des organisations en offre gratuite réunies (0 coupe)."""
+    return _nombre_env("BUDGET_IA_ESSAIS_JOUR_EUR", 30.0)
+
+
+def _fenetre():
+    maintenant = datetime.utcnow()
+    return or_(and_(CoutIA.usage != USAGE_RESERVATION, CoutIA.created_at >= maintenant - timedelta(hours=24)),
+               and_(CoutIA.usage == USAGE_RESERVATION, CoutIA.created_at >= maintenant - duree_reservation()))
+
+
+def depense_plateforme_24h(db: Session, gratuites_seulement: bool = False) -> float:
+    """Même calcul que `depense_24h`, pour toutes les organisations (ou les seules organisations gratuites). Une
+    requête agrégée, index `couts_ia.created_at`."""
+    q = db.query(func.coalesce(func.sum(CoutIA.cout_eur), 0.0)).filter(_fenetre())
+    if gratuites_seulement:
+        from models.organization import Organization
+        q = q.join(Organization, Organization.id == CoutIA.organization_id).filter(Organization.plan == "free")
+    return float(q.scalar() or 0.0)
+
+
+def _est_gratuite(db: Session, org_id: str) -> bool:
+    from models.organization import Organization
+    return (db.query(Organization.plan).filter(Organization.id == org_id).scalar() or "free") == "free"
+
+
+def raison_de_refus(db: Session, org_id: str, supplement_eur: float = 0.0) -> str | None:
+    """Message du premier plafond atteint (organisation, plateforme, essais), ou None. `supplement_eur` : montant
+    qu'on s'apprête à ajouter (hausse d'une réservation). Un lancement est refusé dès que le plafond est atteint ;
+    une hausse, seulement si elle le dépasse (règle d'origine de `ajuster_reservation`). Dépassement des plafonds
+    communs : alerte au journal (montants et identifiant seulement)."""
+    def atteint(total: float, plafond: float) -> bool:
+        return total > plafond if supplement_eur else total >= plafond
+
     budget = budget_jour_eur()
-    return bool(budget) and depense_24h(db, org_id) >= budget
+    if budget and atteint(depense_24h(db, org_id) + supplement_eur, budget):
+        logger.warning("Budget d'IA du jour atteint pour l'organisation %s", org_id)
+        return MSG_BUDGET
+    plateforme = budget_plateforme_jour_eur()
+    if plateforme:
+        total = depense_plateforme_24h(db) + supplement_eur
+        if atteint(total, plateforme):
+            logger.warning("ALERTE plafond IA de la plateforme atteint : %.2f € sur 24 h (plafond %.2f €)",
+                           total, plateforme)
+            return MSG_PLATEFORME
+    essais = budget_essais_jour_eur()
+    if essais and _est_gratuite(db, org_id):
+        total = depense_plateforme_24h(db, gratuites_seulement=True) + supplement_eur
+        if atteint(total, essais):
+            logger.warning("ALERTE plafond IA des essais gratuits atteint : %.2f € sur 24 h (plafond %.2f €)",
+                           total, essais)
+            return MSG_ESSAIS
+    return None
+
+
+def depasse(db: Session, org_id: str) -> bool:
+    return raison_de_refus(db, org_id) is not None
 
 
 def verifier(db: Session, org_id: str) -> None:
-    if depasse(db, org_id):
-        logger.warning("Budget d'IA du jour atteint pour l'organisation %s", org_id)
-        raise HTTPException(status_code=429, detail=MSG_BUDGET)
+    raison = raison_de_refus(db, org_id)
+    if raison:
+        raise HTTPException(status_code=429, detail=raison)
 
 
 def _verrou(org_id: str) -> threading.Lock:
@@ -144,10 +206,10 @@ def ajuster_reservation(db: Session, org_id: str, reference: str | None, montant
             if ligne is None or montant_eur <= (ligne.cout_eur or 0.0):
                 db.rollback()
                 return
-            if depense_24h(db, org_id) - float(ligne.cout_eur or 0.0) + montant_eur > budget_jour_eur():
-                logger.warning("Budget d'IA du jour atteint pour l'organisation %s (réservation à %.2f €)",
-                               org_id, montant_eur)
-                raise HTTPException(status_code=429, detail=MSG_BUDGET)
+            raison = raison_de_refus(db, org_id, supplement_eur=montant_eur - float(ligne.cout_eur or 0.0))
+            if raison:
+                logger.warning("Réservation d'IA refusée pour l'organisation %s (portée à %.2f €)", org_id, montant_eur)
+                raise HTTPException(status_code=429, detail=raison)
             ligne.cout_eur = montant_eur
             db.commit()
         except BaseException:
