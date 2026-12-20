@@ -62,6 +62,16 @@ def essai(nom: str, drapeaux: int, cartes: bool, chemin: str, abstrait: str) -> 
 
 
 def main() -> None:
+    U, N, M = os.CLONE_NEWUSER, os.CLONE_NEWNET, os.CLONE_NEWNS
+    if sys.argv[1:] == ["un"]:          # le seul cas refusé, pour lire la ligne d'audit du noyau juste après
+        dossier = tempfile.mkdtemp(prefix="sxu", dir="/tmp")
+        chemin = os.path.join(dossier, "base.sock")
+        sk = socket.socket(socket.AF_UNIX)
+        sk.bind(chemin)
+        sk.listen(8)
+        essai("utilisateur + réseau + montage, sans cartes", U | N | M, False, chemin, "inexistant")
+        essai("utilisateur + montage, sans cartes", U | M, False, chemin, "inexistant")
+        return
     for mode_dossier, mode_socket in ((0o700, None), (0o755, 0o666)):
         dossier = tempfile.mkdtemp(prefix="sxu", dir="/tmp")
         os.chmod(dossier, mode_dossier)
@@ -76,7 +86,6 @@ def main() -> None:
         if mode_socket is not None:
             os.chmod(chemin, mode_socket)
         print(f"\n##### dossier {oct(mode_dossier)}, socket {oct(os.stat(chemin).st_mode & 0o777)}", flush=True)
-        U, N, M = os.CLONE_NEWUSER, os.CLONE_NEWNET, os.CLONE_NEWNS
         essai("témoin, aucun espace de noms", 0, False, chemin, abstrait)
         essai("utilisateur seul, sans cartes", U, False, chemin, abstrait)
         essai("utilisateur seul, avec cartes", U, True, chemin, abstrait)

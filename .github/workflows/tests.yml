@@ -37,12 +37,18 @@ jobs:
             echo "----- /etc/apparmor.d/$f"; sudo cat "/etc/apparmor.d/$f" 2>&1 || true
           done
           dpkg -l apparmor | tail -n 1
-      - name: Reproduction
+      - name: Le seul cas refusé, puis ce que le noyau en dit
         shell: bash
-        run: python3 -I .github/diag.py
-      - name: Refus notés par le noyau
-        shell: bash
-        if: ${{ always() }}
         run: |
-          sudo dmesg 2>&1 | grep -iE 'apparmor="?DENIED|landlock|audit: type=1400' | tail -n 60 || true
-          sudo journalctl -k --no-pager 2>&1 | grep -iE 'DENIED' | tail -n 40 || true
+          python3 -I .github/diag.py un
+          sudo dmesg 2>&1 | grep -E 'apparmor="DENIED"' | tail -n 12 || true
+      - name: Une vraie conversion par le chemin du produit (niveau d'isolation obtenu sur cette machine)
+        shell: bash
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q libreoffice-core-nogui libreoffice-writer-nogui fonts-crosextra-carlito > /dev/null
+          soffice --version
+          export TMPDIR="$HOME/t" && mkdir -p "$TMPDIR"
+          python3 -I .github/conv.py
+          SYNORIX_LIBREOFFICE_RESEAU=exige python3 -I .github/conv.py
+          sudo dmesg 2>&1 | grep -E 'apparmor="DENIED"' | grep -v 'operation="mount"' | tail -n 12 || true
