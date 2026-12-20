@@ -257,7 +257,7 @@ async def trigger_analysis(
     if estimation.depasse_plafond_dur:
         raise HTTPException(status_code=422, detail=MSG_PLAFOND_DUR)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
-    quota.exiger_siret_pour_essai(org)   # S-05 — derrière ESSAI_EXIGE_SIRET (éteinte par défaut)
+    quota.exiger_siret_pour_essai(org)   # S-05 — ESSAI_EXIGE_SIRET (allumée par défaut, 2a)
     _exiger_solde(db, org, unites, len(lot_specs))
     _exiger_devis(unites, payload.cout_confirme if payload else None)
 

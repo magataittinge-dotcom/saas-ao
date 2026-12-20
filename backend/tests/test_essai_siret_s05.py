@@ -1,7 +1,8 @@
-"""S-05 (audit de sécurité, P1) — « un SIRET vérifié avant de consommer l'AO offert », derrière ESSAI_EXIGE_SIRET.
+"""S-05 (audit de sécurité, P1) — « un SIRET vérifié avant de consommer l'AO offert », réglé par ESSAI_EXIGE_SIRET.
 
-Éteinte (défaut) : comportement d'aujourd'hui, l'offre gratuite sans SIRET lance son analyse. Allumée : 402 avec un
-message clair et aucun appel au modèle ; avec un SIRET vérifié, l'analyse part. Modèle simulé."""
+Tranche 2a de l'audit de décembre (point 13, critique) : allumée PAR DÉFAUT. Sans la variable, l'offre gratuite sans
+SIRET vérifié reçoit 402 avec un message clair et aucun appel au modèle ; avec un SIRET vérifié, l'analyse part.
+ESSAI_EXIGE_SIRET=0 l'éteint explicitement (banc local). Modèle simulé."""
 import threading
 from datetime import date
 
@@ -42,8 +43,27 @@ def essai(db_session, test_org, monkeypatch):
     return appels
 
 
-def test_eteinte_par_defaut_l_essai_part_sans_siret(client, essai, monkeypatch):
+def test_allumee_par_defaut_sans_siret_402_sans_appel(client, essai, monkeypatch):
     monkeypatch.delenv("ESSAI_EXIGE_SIRET", raising=False)
+    assert quota.essai_exige_siret()
+    r = client.post("/api/projects/p-essai/analyze")
+    assert r.status_code == 402 and r.json()["detail"] == quota.MSG_ESSAI_SIRET
+    r = client.post("/api/projects/p-essai/memoire/generate", json={})
+    assert r.status_code == 402 and r.json()["detail"] == quota.MSG_ESSAI_SIRET
+    _attendre()
+    assert essai == []
+
+
+@pytest.mark.parametrize("valeur", ["", " "])
+def test_valeur_vide_reste_allumee(valeur, monkeypatch):
+    monkeypatch.setenv("ESSAI_EXIGE_SIRET", valeur)
+    assert quota.essai_exige_siret()
+
+
+@pytest.mark.parametrize("valeur", ["0", "false", "non", "no", "off"])
+def test_eteinte_seulement_sur_demande_explicite(valeur, client, essai, monkeypatch):
+    monkeypatch.setenv("ESSAI_EXIGE_SIRET", valeur)
+    assert not quota.essai_exige_siret()
     r = client.post("/api/projects/p-essai/analyze")
     _attendre()
     assert r.status_code in (200, 202) and essai
