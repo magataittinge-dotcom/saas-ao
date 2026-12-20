@@ -63,6 +63,7 @@ n'est prise par Synorix au sens de l'article 22 du RGPD.
 | Logs techniques (sécurité) | 12 mois maximum |
 | Audit log | 24 mois |
 | Registre des AO offerts déjà utilisés (empreinte du SIREN, sans lien avec le compte) | 3 ans après l'utilisation de l'essai, y compris après la suppression du compte |
+| Montant des appels d'IA des dernières 24 heures d'un compte supprimé (un montant et une date, sans aucun identifiant, pour les plafonds de sécurité du Service) | 48 heures au plus après la suppression du compte |
 | Données de prospection (cookies analytics) | Non collectées (cf. politique cookies) |
 
 ## 5. Hébergement et localisation des données
