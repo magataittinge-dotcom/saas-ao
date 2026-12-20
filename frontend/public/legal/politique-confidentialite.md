@@ -46,6 +46,7 @@ Aucune donnée de localisation précise (GPS) n'est collectée.
 | Fourniture du Service (analyse DCE, génération mémoire) | Exécution du contrat | Contenu professionnel |
 | Facturation et paiement | Exécution du contrat | Identité, paiement |
 | Sécurité et lutte contre la fraude | Intérêt légitime (art. 6.1.f) | Logs techniques |
+| Lutte contre la fraude à l'offre d'essai (un AO offert par entreprise) | Intérêt légitime (art. 6.1.f) | Empreinte chiffrée et non réversible du numéro SIREN, date d'utilisation de l'essai |
 | Audit log RGPD/SOC2 | Obligation légale + intérêt légitime | Audit log |
 | Communication commerciale (newsletter) | Consentement (art. 6.1.a) | Email |
 
@@ -61,6 +62,7 @@ n'est prise par Synorix au sens de l'article 22 du RGPD.
 | Factures et données comptables | 10 ans (obligation légale Code de commerce art. L. 123-22) |
 | Logs techniques (sécurité) | 12 mois maximum |
 | Audit log | 24 mois |
+| Registre des AO offerts déjà utilisés (empreinte du SIREN, sans lien avec le compte) | 3 ans après l'utilisation de l'essai, y compris après la suppression du compte |
 | Données de prospection (cookies analytics) | Non collectées (cf. politique cookies) |
 
 ## 5. Hébergement et localisation des données

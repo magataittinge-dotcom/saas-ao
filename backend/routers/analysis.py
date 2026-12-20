@@ -22,7 +22,7 @@ from models.checklist_item import ChecklistItem
 from models.document import Document
 from schemas.compliance import ComplianceItemResponse
 from routers.auth import get_auth_user
-from services import budget_ia
+from services import budget_ia, registre_essais
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_available
 from services.ai.dce_analyzer import (
@@ -163,6 +163,9 @@ def _exiger_solde(db: Session, org: Organization, unites: int, n_lots: int) -> N
         # Quota épuisé (essai utilisé, essai refusé à ce SIRET, quota du mois atteint) : messages existants.
         quota.check_quota(db, org, "analysis")
     if (org.plan or "free") == "free":
+        # Audit 2c : l'essai déjà pris par la même entreprise (autre compte, même supprimé depuis).
+        if registre_essais.essai_deja_pris(db, org):
+            raise HTTPException(status_code=402, detail=registre_essais.MSG_ESSAI_DEJA_PRIS)
         # L'AO offert couvre 1 unité, donc un seul lot.
         if n_lots > 1:
             raise HTTPException(status_code=402, detail=(
@@ -311,6 +314,13 @@ async def trigger_analysis(
         db.rollback()  # relâche le créneau réservé (statut inchangé) + le verrou
         raise
     seul_lot = lot_specs[0]["lot_id"] if len(lot_specs) == 1 else None
+    try:
+        # Audit 2c : l'AO offert est désormais pris pour cette entreprise. AVANT le décompte : une ligne déjà là alors
+        # que l'organisation n'a rien consommé appartient à un autre compte de la même entreprise (402).
+        registre_essais.inscrire(db, org)
+    except HTTPException:
+        db.rollback()  # rien n'est consommé, créneau et verrou relâchés
+        raise
     consumed_rows = quota.consume_n(db, org, "analysis", unites, project_id=project_id, lot=seul_lot)
     registre = UnitesDuRun([row.id for row in consumed_rows], estimation)
 

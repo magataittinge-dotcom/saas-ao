@@ -61,6 +61,7 @@ def _prod_kwargs(**over):
         CLERK_SECRET_KEY="sk_live_x",
         STRIPE_WEBHOOK_SECRET="whsec_x",
         FRONTEND_URL="https://synorix.tech",
+        ESSAI_REGISTRE_CLE="b" * 64,
     )
     base.update(over)
     return base
@@ -139,3 +140,8 @@ def test_prod_refuse_le_jeu_de_demonstration():
 def test_jeu_de_demonstration_tolere_en_debug():
     s = Settings(**_prod_kwargs(DEBUG=True, SYNORIX_ANALYSE_DEMO=True))
     assert s.SYNORIX_ANALYSE_DEMO is True
+
+
+def test_prod_rejects_empty_registre_essais_key():
+    with pytest.raises(ValidationError, match="ESSAI_REGISTRE_CLE"):
+        Settings(**_prod_kwargs(ESSAI_REGISTRE_CLE=""))
