@@ -1087,10 +1087,23 @@ Every log line is JSON, includes:
 | Memo cache-hit ratio | ≥ 80% | Anthropic response headers |
 | Sentry critical errors | 0 / 7 days | Sentry |
 
-### 9.4 Uptime monitoring — Better Stack
+### 9.4 Sondes de santé et surveillance
 
-- HTTPS check every 60 s on `/health` and `/api/health`
-- Alert via email + Telegram
+> **État du code (20/12/2026).** Aucun service de surveillance n'est branché : c'est une étape de la mise en ligne
+> (`docs/DEPLOYMENT.md` § 12.1 et § 14). Le serveur fournit les deux sondes.
+
+- `GET /api/health` (« prêt ») : 200 et `status: ok` quand la base, Redis et les tâches planifiées répondent ; **503**
+  et `status: degraded` dès que l'un manque, avec l'état de chacun (`db`, `redis`, `celery`). Le code HTTP porte
+  l'alerte : c'est tout ce que lit une sonde (`curl -f`, service externe). Un seul serveur, pas de répartiteur de
+  charge : un 503 ne retire rien du trafic. En DEBUG (développement, tests, banc de bout en bout), seule la base est
+  regardée : il n'y a ni Redis ni worker.
+- `GET /api/health/live` (« vivant ») : 200 tant que le processus répond, sans rien interroger.
+- Tâches planifiées : un battement. Le beat envoie toutes les 5 minutes `tasks.battement.battre`, que le worker exécute
+  et qui écrit l'heure dans Redis ; la sonde tient les tâches pour arrêtées après 15 minutes sans battement
+  (`services/sante.py`). Un battement prouve le beat, la file et le worker à la fois. Pendant les 15 minutes qui
+  suivent le démarrage de l'API, l'attente du premier battement se dit `celery: starting`, sans 503.
+- Les deux répondent en GET et en HEAD, ne sont jamais limitées en débit ni gardées en cache (`no-store`). Le détail
+  (version, disque libre, âge du battement) exige le jeton `METRICS_TOKEN`.
 
 ---
 

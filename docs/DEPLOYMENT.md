@@ -441,10 +441,17 @@ planifie (`celery_app.conf.beat_schedule`, `backend/tasks/check_expiry.py`). San
 | `veille-boamp-6h` | `tasks.veille_boamp.synchroniser_veille` (avis du BOAMP) | 6 h |
 | `depot-lectures-differees-1h` | `tasks.depot_lectures.reprendre_lectures_differees` (lectures de dépôts reportées) | 1 h |
 | `veille-modeles-ia-lundi` | `tasks.veille_modeles_ia.verifier_modeles` (veille des modèles d'IA : lecture du catalogue des modèles, aucun appel payant, aucun modèle changé ; e-mail à `ALERTES_EMAIL` seulement s'il y a du nouveau ; ce qui a été signalé est retenu dans Redis, ensemble `synorix:veille_modeles:signales`) | lundi, 6 h UTC |
+| `battement-sante-5min` | `tasks.battement.battre` (écrit l'heure dans Redis, clé `synorix:sante:battement` ; `/api/health` la relit : plus de battement depuis 15 minutes, la sonde répond 503, § 12.1) | 5 min |
 
 Après un déploiement qui ajoute une tâche, **redémarrer le beat** (il lit le planning à son démarrage) et vérifier :
 `sudo journalctl -u synorix-celery-beat --since "-5min" --no-pager | grep -c "beat: Starting"` → au moins `1`, puis
 `S /srv/synorix/backend/venv/bin/celery -A tasks inspect registered | grep -c suppression_comptes` → `1`.
+Preuve que le beat, la file et le worker tournent ensemble : `curl -s https://synorix.tech/api/health` donne
+`"celery":"up"` dans les 5 minutes (`"starting"` en attendant, pendant 15 minutes au plus après un redémarrage de l'API).
+
+`celery`, `kombu` et `redis` sont épinglés **ensemble** dans `requirements.txt` : kombu 5.7.0 (3/11/2026) refuse redis-py
+avant 6.1, et avec lui le worker s'arrêtait au démarrage (`VersionMismatch` au journal), le beat à son premier envoi.
+Monter l'un sans les autres se vérifie avec `tests/test_worker_celery_demarre.py` (un vrai worker, avec un Redis).
 
 `-A tasks` résout l'app exposée par `backend/tasks/__init__.py` (R13 : ce
 fichier était vide, la commande ne trouvait aucune app).
@@ -508,6 +515,9 @@ sleep 3
 curl -fsS https://synorix.tech/api/health
 echo "✓ Déployé"
 ```
+Le `curl -f` final s'arrête en erreur (code 22, pas de « ✓ Déployé ») si l'API répond 503 : la base, Redis ou les
+tâches planifiées ne répondent pas ; `curl -s https://synorix.tech/api/health` dit lequel (§ 12.1).
+
 Ordre d'une mise à jour : `ssh deploy@synorix.tech /srv/synorix/deploy.sh`, puis `envoyer_front.sh`.
 Branche : `main`, après fusion de la branche de travail avec l'accord de Mohamed (décision du 27/10).
 
@@ -547,9 +557,32 @@ concernées (`<` dump, `>` base restaurée) et le code 1. Joué en local le 12/1
 
 ## 12. Monitoring de base
 
-### 12.1 Uptime check via cron
+### 12.1 Sondes de santé et surveillance
 
-`/etc/cron.d/synorix-uptime` :
+| Adresse | Ce qu'elle regarde | Réponse |
+|---|---|---|
+| `/api/health` | la base, Redis et les tâches planifiées (un battement toutes les 5 minutes, § 9.2) | **200** `{"status":"ok","db":"up","redis":"up","celery":"up"}` ; **503** et `"status":"degraded"` dès que l'un vaut `"down"` |
+| `/api/health/live` | rien : le processus de l'API répond | 200 `{"status":"ok"}` |
+
+- `"celery":"down"` : aucun battement depuis 15 minutes. Le beat ou le worker est arrêté, la file est bloquée, ou les
+  deux enfants du worker sont occupés depuis tout ce temps : `systemctl status synorix-celery-worker synorix-celery-beat`.
+  `"starting"` (200) : l'API a démarré depuis moins de 15 minutes et attend le premier battement.
+- 503 sur `/api/health` et 200 sur `/api/health/live` : une dépendance est en panne, pas l'API. Aucune réponse aux
+  deux : l'API, nginx ou le serveur.
+- Avec `Authorization: Bearer $METRICS_TOKEN`, `/api/health` ajoute la version, le disque libre et l'âge du dernier
+  battement (`celery_heartbeat_age_seconds`).
+- Au journal de l'API, une ligne par changement : « Santé : Redis ne répond pas », « Santé : plus de battement des
+  tâches planifiées depuis … », puis une ligne au retour.
+
+**Surveillance externe (à mettre en place, le serveur ne peut pas dire lui-même qu'il est éteint)** : un service hors
+du VPS appelle `https://synorix.tech/api/health` et alerte par e-mail ou SMS quand le code n'est pas 200. Une seule
+sonde suffit : elle couvre le serveur, nginx, l'API, la base, Redis et les tâches planifiées. Exemple gratuit à ce
+volume : UptimeRobot (offre gratuite lue le 20/12/2026 : 50 sondes, une vérification toutes les 5 minutes, usage
+commercial admis, contre-vérification avant d'alerter). Avant l'ouverture, l'essayer une fois :
+`sudo systemctl stop redis-server`, attendre l'alerte, `sudo systemctl start redis-server`.
+
+En complément sur le serveur, `/etc/cron.d/synorix-uptime` (muet si le VPS tombe ; demande une commande `mail` qui
+envoie vraiment, aucune n'est installée par ce guide ; un e-mail par minute tant que la panne dure) :
 
 ```cron
 * * * * * synorix /usr/bin/curl -fsS https://synorix.tech/api/health > /dev/null || echo "[$(date)] Synorix DOWN" | mail -s "ALERT Synorix down" "<ton adresse qui reçoit vraiment>"
@@ -611,7 +644,8 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] fail2ban actif
 - [ ] Services `synorix-api`, `synorix-celery-worker`, `synorix-celery-beat` démarrent au boot (`systemctl is-enabled …`)
 - [ ] Sauvegarde de nuit active (`systemctl list-timers synorix-sauvegarde.timer`) et restauration essayée une fois (VPS.md C10)
-- [ ] Health check `https://synorix.tech/api/health` → `{"status":"ok","db":"up"}`
+- [ ] Health check `https://synorix.tech/api/health` → 200 et `{"status":"ok","db":"up","redis":"up","celery":"up"}` (`"celery":"starting"` au plus 15 minutes après le démarrage ; ensuite `"up"`, sinon le worker ou le beat ne tourne pas)
+- [ ] Surveillance externe sur `https://synorix.tech/api/health` (alerte quand le code n'est pas 200), essayée une fois en arrêtant Redis deux minutes (§ 12.1)
 - [ ] `alembic current` → `0039 (head)` (les révisions s'appellent `0001` … `0039`) ; `alembic check` → aucune différence (§3)
 - [ ] Purge des AO supprimés : une simulation relue au journal (« Purge AO (SIMULATION… ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)

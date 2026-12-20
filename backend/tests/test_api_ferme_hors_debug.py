@@ -2,7 +2,8 @@
 
 1. `/openapi.json` rend le schéma complet de l'API : fermé hors DEBUG comme
    `/docs` et `/redoc`, ouvert en DEBUG.
-2. `/api/health` public = `status` et `db` seulement ; le reste (disque libre,
+2. `/api/health` public = `status` et l'état de chaque dépendance regardée
+   (`db` ; hors DEBUG, `redis` et `celery` aussi) ; le reste (disque libre,
    clés configurées, version, durée de fonctionnement) exige le jeton ops
    (`METRICS_TOKEN`, même mécanisme que `/api/metrics`).
 """
@@ -87,8 +88,9 @@ def test_health_sans_jeton_configure_ne_donne_jamais_le_detail(client, settings,
     assert set(r.json()) == PUBLIC
 
 
-def test_health_degrade_reste_en_200_sans_detail(client, settings, monkeypatch):
-    """Base injoignable : `status=degraded`, `db=down`, toujours sans 5xx."""
+def test_health_degrade_rend_503_sans_detail(client, settings, monkeypatch):
+    """Base injoignable : `status=degraded`, `db=down`, et 503 (audit de décembre, point 23 : avec un 200, la sonde
+    `curl -f` n'alertait jamais). Toujours sans détail. Redis et tâches planifiées : tests/test_sante_audit_23.py."""
     import main
 
     class _Moteur:
@@ -97,5 +99,5 @@ def test_health_degrade_reste_en_200_sans_detail(client, settings, monkeypatch):
 
     monkeypatch.setattr(main, "engine", _Moteur())
     r = client.get("/api/health")
-    assert r.status_code == 200
+    assert r.status_code == 503
     assert r.json() == {"status": "degraded", "db": "down"}
