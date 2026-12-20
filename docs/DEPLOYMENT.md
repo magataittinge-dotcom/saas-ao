@@ -310,7 +310,8 @@ nulle part. Ni l'un ni l'autre ne lit `.env`. Limite : l'enfant PDFium, partagé
 encore tout `uploads/` (passer la pièce par descripteur : après Ozcan). Sans Landlock, repli journalisé ;
 avec `SYNORIX_LIBREOFFICE_RESEAU=exige`, conversion refusée. `/tmp` : soffice y crée son socket `OSL_PIPE_<uid>_…` (codé en dur). Quand l'espace de noms utilisateur est
 permis, le dossier jetable est monté sur `/tmp` (niveau « tmp privé », journalisé) : le `/tmp` de l'API, sous
-`PrivateTmp=true`, n'est ni listé ni lu ni effacé. Sinon (AppArmor d'Ubuntu 24.04, repli probable du VPS) : « tmp partagé »,
+`PrivateTmp=true`, n'est ni listé ni lu ni effacé. Sinon (AppArmor d'Ubuntu 24.04, attendu sur le VPS ; mesuré le 20/12/2026 sur la
+machine Ubuntu 24.04 des tests automatiques : niveau `netns+seccomp+landlock`, accepté par `exige`) : « tmp partagé »,
 `MAKE_SOCK | REMOVE_FILE` sans `READ_DIR` ; LibreOffice ne liste ni ne lit rien dans `/tmp` mais peut effacer un fichier dont il
 connaît le nom exact (ceux de l'API sont aléatoires) ; l'API balaie le socket laissé. Mesuré : durée inchangée (+1 % sur un Word
 de 400 p.), pages et texte identiques. Réglages facultatifs du `.env` :
