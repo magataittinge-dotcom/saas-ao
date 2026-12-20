@@ -11,8 +11,13 @@ ko() { echo "KO  $*"; ko=$((ko + 1)); }
 entete() { curl -sS -o /dev/null -D - "$@" | tr -d '\r'; }
 a() { grep -iE "^$1:" <<<"$2" | head -1 | cut -d' ' -f2- ; }
 
-# 1. santé de l'API
-s=$(curl -sS -m 10 "$URL/api/health" 2>&1); grep -q '"status"' <<<"$s" && ok "api/health : ${s:0:120}" || ko "api/health : ${s:0:120}"
+# 1. santé de l'API : 200 et "status":"ok". Un 503 dit que la base, Redis ou les tâches planifiées ne répondent pas,
+#    et le corps dit lequel (services/sante.py). Le code HTTP fait foi : c'est lui que lit la surveillance.
+s=$(curl -sS -m 10 -w '\n%{http_code}' "$URL/api/health" 2>&1); c=${s##*$'\n'}; s=${s%$'\n'*}
+[ "$c" = "200" ] && grep -q '"status":"ok"' <<<"$s" && ok "api/health : $c ${s:0:120}" || ko "api/health : $c ${s:0:120} (attendu 200 et \"status\":\"ok\")"
+# 1a. le processus répond, sans rien interroger : 200 ici et KO au-dessus = une dépendance en panne, pas l'API
+c=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$URL/api/health/live")
+[ "$c" = "200" ] && ok "api/health/live : 200" || ko "api/health/live : $c (attendu 200)"
 
 # 1b. /api/projects sans jeton → 401 (Redis injoignable ne donne PAS 500 depuis S-10 : repli du limiteur en mémoire ;
 #     le contrôle de Redis se fait au journal, « stockage (Redis) injoignable », voir JOUR-J.md)

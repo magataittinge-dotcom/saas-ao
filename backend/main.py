@@ -4,7 +4,7 @@ import re
 import time as _time_mod
 from datetime import datetime
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
@@ -491,33 +491,50 @@ def _jeton_ops_valide(request: Request) -> bool:
     return _hmac.compare_digest(provided, token)
 
 
-@app.get("/api/health")
-@limiter.exempt  # sonde LB : jamais throttlée (S1.2)
-def health_check(request: Request):
-    """Liveness + readiness probe.
+from services import sante  # noqa: E402 — chargé avec l'appli : son horloge de démarrage est celle de l'API
 
-    Returns degraded markers without ever 5xx-ing — load balancers should
-    keep traffic flowing while the service self-heals (e.g. transient PG
-    blip). External monitor reads `status=ok` and `db=up`.
 
-    Public : `status` et `db` seulement. Le reste (version, durée de
-    fonctionnement, disque libre, clés configurées) exige le jeton ops
-    `METRICS_TOKEN` (comme `/api/metrics`) ; un mauvais jeton ne change rien
-    (pas de 403 : la sonde doit toujours lire `status`).
-    """
-    from datetime import datetime as _dt
-    import shutil as _shutil
+def _base_repond() -> bool:
     from sqlalchemy import text as _text
 
-    db_status = "up"
     try:
         with engine.connect() as conn:
             conn.execute(_text("SELECT 1"))
+        return True
     except Exception as exc:
         logger.warning("health: DB check failed: %s", exc)
-        db_status = "down"
+        return False
 
-    reponse = {"status": "ok" if db_status == "up" else "degraded", "db": db_status}
+
+@app.get("/api/health")
+@app.head("/api/health", include_in_schema=False)  # des services de surveillance interrogent en HEAD
+@limiter.exempt  # sonde : jamais limitée (S1.2)
+def health_check(request: Request, response: Response):
+    """Sonde « prêt » : 200 et `status=ok` quand tout ce dont le produit a besoin répond, 503 et `status=degraded`
+    sinon.
+
+    Regardés : la base, toujours ; hors DEBUG, Redis et les tâches planifiées (un battement de moins de 15 minutes,
+    `services/sante.py`). Le code HTTP porte l'alerte : une sonde (`curl -f`, service de surveillance) ne lit rien
+    d'autre, et avec un 200 une base morte n'alertait personne (audit de décembre, point 23). Un seul serveur, aucun
+    répartiteur de charge : un 503 ici ne retire rien du trafic. `/api/health/live` dit si le processus répond.
+
+    Public : `status` et l'état de chaque dépendance regardée. Le reste (version, durée de fonctionnement, disque
+    libre, clés configurées, âge du battement) exige le jeton ops `METRICS_TOKEN` (comme `/api/metrics`) ; un mauvais
+    jeton ne change rien (pas de 403 : la sonde doit toujours lire `status`).
+    """
+    from datetime import datetime as _dt
+    import shutil as _shutil
+
+    etat = {"db": "up" if _base_repond() else "down"}
+    sondes = None
+    if not get_settings().DEBUG:  # en développement et en test : ni Redis ni worker (services/rate_limit.py)
+        sondes = sante.sonder()
+        etat.update(redis=sondes.redis, celery=sondes.celery)
+    en_panne = "down" in etat.values()
+    reponse = {"status": "degraded" if en_panne else "ok", **etat}
+    if en_panne:
+        response.status_code = 503
+    response.headers["Cache-Control"] = "no-store"
     if not _jeton_ops_valide(request):
         return reponse
 
@@ -528,16 +545,26 @@ def health_check(request: Request):
     except Exception:
         pass
 
-    uptime_s = int((_dt.utcnow() - _APP_BOOTED_AT).total_seconds())
-
-    return {
-        **reponse,
+    detail = {
         "version": "1.0.0",
-        "uptime_seconds": uptime_s,
+        "uptime_seconds": int((_dt.utcnow() - _APP_BOOTED_AT).total_seconds()),
         "disk_free_gb": disk_free_gb,
         "ai_api_configured": bool(settings.ANTHROPIC_API_KEY),
         "stripe_configured": bool(settings.STRIPE_SECRET_KEY),
     }
+    if sondes is not None:
+        detail["celery_heartbeat_age_seconds"] = sondes.age_battement_s
+    return {**reponse, **detail}
+
+
+@app.get("/api/health/live")
+@app.head("/api/health/live", include_in_schema=False)
+@limiter.exempt  # sonde : jamais limitée (S1.2)
+def health_live(response: Response):
+    """Sonde « vivant » : le processus répond. Rien n'est interrogé, ni la base ni Redis : un 200 ici avec un 503 sur
+    `/api/health` dit qu'une dépendance est en panne, pas l'API."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "ok"}
 
 
 @app.get("/api/metrics")

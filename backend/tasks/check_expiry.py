@@ -6,6 +6,7 @@ from celery.schedules import crontab
 from config import get_settings
 
 from services.durcissement import interdire_lecture_memoire
+from services.sante import PERIODE_BATTEMENT_S
 
 interdire_lecture_memoire()   # environ du worker illisible par les processus du même utilisateur (hérité par les enfants prefork)
 
@@ -45,6 +46,12 @@ celery_app.conf.beat_schedule = {
     "veille-modeles-ia-lundi": {
         "task": "tasks.veille_modeles_ia.verifier_modeles",
         "schedule": crontab(minute=0, hour=6, day_of_week=1),
+    },
+    # Santé — battement des tâches planifiées : la tâche écrit l'heure dans Redis, `/api/health` la relit et répond
+    # 503 quand le dernier battement a plus de 15 minutes (services/sante.py).
+    "battement-sante-5min": {
+        "task": "tasks.battement.battre",
+        "schedule": PERIODE_BATTEMENT_S,
     },
 }
 
