@@ -200,8 +200,10 @@ def test_c2_abonnement_relu_d_un_autre_client_n_ouvre_rien(client, test_org, pos
 
 
 def test_c2_fournisseur_en_panne_rien_ne_change(client, abonne, poser, db_session):
+    # Audit de décembre (point 4) : plus de 200, où l'événement était perdu ; Stripe réessaiera
+    # (tests/test_webhook_impaye_audit_4.py).
     poser(FauxFournisseur([_abonnement()], panne=True))
-    assert _webhook(client, "customer.subscription.updated", _maj(offre="business")).status_code == 200
+    assert _webhook(client, "customer.subscription.updated", _maj(offre="business")).status_code == 503
     org = _org(db_session)
     assert org.plan == "pro" and org.subscription_started_at == ANCRE
 

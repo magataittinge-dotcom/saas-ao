@@ -125,6 +125,42 @@ def _abonnement_de_rechange(billing, org: Organization, fini: str | None) -> tup
     return None
 
 
+def _abonnement_suivi_plus_paye(org: Organization, sub: dict | None, sub_id: str | None) -> bool:
+    """Audit de décembre (point 4) — l'abonnement SUIVI par l'organisation, relu chez le fournisseur, n'est plus ni payé
+    ni en cours de relance (`unpaid`, `paused`, terminé…) : l'offre payante ne reste pas ouverte sans paiement.
+    `past_due` vit encore (le fournisseur relance le paiement ; même règle que la suppression programmée, D23). Faux sur
+    un doute : statut illisible, abonnement d'un autre client, ou abonnement qui n'est pas celui de l'organisation (une
+    offre ouverte à la main, sans abonnement suivi, ne se perd jamais ici)."""
+    from services.resiliation_compte import STATUTS_PAYANTS_VIVANTS
+    if not isinstance(sub, dict) or not sub_id or org.stripe_subscription_id != sub_id:
+        return False
+    statut = sub.get("status")
+    if not isinstance(statut, str) or not statut or statut in STATUTS_PAYANTS_VIVANTS:
+        return False
+    client_sub = sub.get("customer")
+    return not (client_sub and org.stripe_customer_id and client_sub != org.stripe_customer_id)
+
+
+def _fin_de_l_offre_payee(db: Session, billing, org: Organization, fini: str | None) -> None:
+    """L'abonnement suivi ne paie plus l'offre (terminé, ou impayé après les relances). PAIEMENT-2 (constat 3) — un
+    doublon payé vit encore (S-13, ou la demande D23 attend sa fin) : le client garde l'offre de ce doublon, qui devient
+    l'abonnement suivi, au lieu de passer en offre gratuite en payant. Sinon : offre gratuite. Rien n'est supprimé."""
+    rechange = _abonnement_de_rechange(billing, org, fini)
+    if rechange:
+        if rechange[1] != org.plan:
+            org.subscription_started_at = datetime.utcnow()
+        org.stripe_subscription_id, org.plan = rechange
+    else:
+        org.plan = "free"
+        org.stripe_subscription_id = None
+        org.subscription_started_at = None
+    db.commit()
+
+
+# Événements qui disent « l'abonnement a changé » : tous traités par la relecture de l'abonnement chez le fournisseur.
+EVENEMENTS_ETAT_ABONNEMENT = ("customer.subscription.updated", "customer.subscription.paused",
+                              "customer.subscription.resumed")
+
 ACTION_DOUBLON = "paiement.abonnement_doublon"
 
 
@@ -441,22 +477,12 @@ def stripe_webhook(request: Request, payload: bytes = Depends(_corps_brut), db: 
                 from services import resiliation_compte
                 if resiliation_compte.supprimer_si_demande(db, org):
                     return {"received": True}
-            # PAIEMENT-2 (constat 3) — un doublon payé vit encore (S-13, ou la demande D23 attend sa fin) : le client garde
-            # l'offre de ce doublon, qui devient l'abonnement suivi, au lieu de passer en offre gratuite en payant.
-            rechange = _abonnement_de_rechange(billing, org, data_object.get("id")) if org else None
-            if org and rechange:
-                if rechange[1] != org.plan:
-                    org.subscription_started_at = datetime.utcnow()
-                org.stripe_subscription_id, org.plan = rechange
-                db.commit()
-            elif org:
-                org.plan = "free"
-                org.stripe_subscription_id = None
-                org.subscription_started_at = None
-                db.commit()
+            if org:
+                _fin_de_l_offre_payee(db, billing, org, data_object.get("id"))
 
     # ── customer.subscription.updated → handle plan changes ───────────────────
-    elif event_type == "customer.subscription.updated":
+    # `paused` et `resumed` portent le même objet et passent par la même relecture : l'état relu décide, pas l'événement.
+    elif event_type in EVENEMENTS_ETAT_ABONNEMENT:
         customer_id = data_object.get("customer")
         org = (db.query(Organization).filter(Organization.stripe_customer_id == customer_id).first()
                if customer_id else None)
@@ -477,16 +503,17 @@ def stripe_webhook(request: Request, payload: bytes = Depends(_corps_brut), db: 
         # vit et appartient au client. N'agit que sur l'abonnement de l'organisation (ou, si elle n'en connaît aucun, sur
         # un abonnement vivant de son client) : l'événement d'un doublon ne remplace jamais l'abonnement enregistré.
         sub_id = data_object.get("id")
+        sub, plan = None, None
         if (org is not None and sub_id
                 and (not org.stripe_subscription_id or org.stripe_subscription_id == sub_id)):
             try:
                 sub = billing.retrieve_subscription(sub_id)
             except Exception as exc:
+                # Audit de décembre (point 4) — pas de 2xx : Stripe réessaiera, jusqu'à trois jours. Avant, la route
+                # répondait 200 et l'événement était perdu : une baisse d'offre ou un impayé jamais appliqués.
                 logger.warning("subscription.updated : abonnement illisible (org=%s, %s)", org.id, type(exc).__name__)
-                sub = None
-            plan = _offre_ouverte_du_client(org, sub, customer_id) if sub is not None else None
-        else:
-            plan = None
+                raise HTTPException(status_code=503, detail="Fournisseur de paiement injoignable") from exc
+            plan = _offre_ouverte_du_client(org, sub, customer_id)
         if org is not None and plan:
             old_plan = org.plan
             org.plan = plan
@@ -499,5 +526,10 @@ def stripe_webhook(request: Request, payload: bytes = Depends(_corps_brut), db: 
             if org.plan != old_plan:
                 org.subscription_started_at = datetime.utcnow()
             db.commit()
+        # Audit de décembre (point 4) — impayé après les relances (`unpaid`), essai fini sans moyen de paiement
+        # (`paused`), abonnement terminé : l'offre payante n'est plus ouverte. `past_due` garde l'accès.
+        elif org is not None and _abonnement_suivi_plus_paye(org, sub, sub_id):
+            logger.info("subscription.updated : abonnement suivi plus payé (org=%s, statut=%s)", org.id, sub.get("status"))
+            _fin_de_l_offre_payee(db, billing, org, sub_id)
 
     return {"received": True}
