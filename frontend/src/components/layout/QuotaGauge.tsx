@@ -33,6 +33,10 @@ function teinte(used: number, limit: number): { texte: string; barre: string } {
     : { texte: 'text-vert-ink', barre: 'bg-vert-mark' }
 }
 
+/** Unités lues à l'écran : jamais plus que le quota. Après une baisse d'offre, les unités déjà utilisées de la période
+ *  restent comptées (elles peuvent dépasser le nouveau quota) : on lit « 30 / 30 », pas « 50 / 30 ». */
+const lues = (c: QuotaCounter): number => Math.min(c.used, c.limit)
+
 function CounterRow({ label, counter }: { label: string; counter: QuotaCounter }) {
   const t = teinte(counter.used, Math.max(counter.limit, 1))
   const pct = counter.limit > 0 ? Math.min(100, (counter.used / counter.limit) * 100) : 100
@@ -40,7 +44,7 @@ function CounterRow({ label, counter }: { label: string; counter: QuotaCounter }
     <div>
       <div className="flex items-baseline justify-between text-sm text-encre-2">
         <span>{label}</span>
-        <span className={cn('tabular-nums', t.texte)}>{counter.used} / {counter.limit}</span>
+        <span className={cn('tabular-nums', t.texte)}>{lues(counter)} / {counter.limit}</span>
       </div>
       <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2">
         <div className={cn('h-full rounded-full transition-[width] duration-pop', t.barre)} style={{ width: `${pct}%` }} />
@@ -79,7 +83,7 @@ export function QuotaRond() {
   const R = 16
   const C = 2 * Math.PI * R
   const ton = tonConsommation(part)
-  const detail = `Analyses ${data.analyses.used} / ${data.analyses.limit} · Mémoires ${data.memoires.used} / ${data.memoires.limit}`
+  const detail = `Analyses ${lues(data.analyses)} / ${data.analyses.limit} · Mémoires ${lues(data.memoires)} / ${data.memoires.limit}`
   return (
     <Link to="/settings/billing" aria-label={`Abonnement et quota. ${detail}`} title={detail}
       className="relative grid size-11 place-items-center rounded-pilule text-fg-2 transition-colors duration-survol hover:bg-surface-2 hover:text-fg">
