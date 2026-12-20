@@ -327,7 +327,20 @@ propre = socket.socket(socket.AF_UNIX)
 propre.bind(os.path.join(tempfile.mkdtemp(), "s"))
 propre.listen(1)
 print("serveur unix ok")
+# Le profil AppArmor du processus, s'il en a un (lu par le témoin de l'espace réseau seul)
+try:
+    print("confinement", open("/proc/self/attr/current").read().strip() or "aucun")
+except OSError:
+    print("confinement aucun")
 """
+
+
+def _confinement(sortie: str) -> str:
+    """Le profil AppArmor du client, tel qu'il l'a écrit : « aucun » sans AppArmor, « unconfined » sans profil."""
+    for ligne in sortie.splitlines():
+        if ligne.startswith("confinement "):
+            return ligne.removeprefix("confinement ").strip()
+    return "aucun"
 
 _CLIENT_TCP = """
 import socket, sys
@@ -426,18 +439,36 @@ def test_le_repli_seccomp_apres_refus_du_netns_ferme_aussi_les_sockets_unix(tmp_
 @needs_linux
 def test_l_espace_reseau_vide_seul_ne_ferme_pas_les_sockets_unix_a_chemin(tmp_path):
     """Pourquoi le seccomp est TOUJOURS posé en plus : un espace de noms réseau isole les sockets
-    abstraits mais pas ceux du système de fichiers (Postgres, Redis)."""
+    abstraits mais pas ceux du système de fichiers (Postgres, Redis).
+
+    Ce témoin se saute là où la machine ferme elle-même ce chemin, et seulement là. Mesuré le 20/12/2026 sur la
+    machine Ubuntu 24.04 de GitHub : AppArmor place tout processus qui crée un espace de noms utilisateur sous le
+    profil ``unprivileged_userns``, et refuse alors la connexion à un socket lié dans un autre espace de montage
+    (journal du noyau : « connect … Failed name lookup - disconnected path »). Il n'y a plus rien à démontrer ;
+    le test suivant, lui, tourne partout."""
     with _EcouteUnix(tmp_path) as unix:
         sortie, etat = _lancer_client("netns", 0, tmp_path, unix)
         if not etat.startswith("netns"):
             pytest.skip(f"espace de noms réseau refusé par ce noyau ({etat})")
-        assert "chemin connecte" in sortie, sortie
         assert "abstrait bloque" in sortie, sortie
+        if "chemin bloque PermissionError" in sortie and _confinement(sortie).startswith("unprivileged_userns"):
+            assert unix.connexions == 0, sortie
+            pytest.skip("AppArmor ferme déjà les sockets Unix à chemin d'un autre espace de montage "
+                        f"(profil {_confinement(sortie)}) : rien à démontrer sur cette machine")
+        assert "chemin connecte" in sortie, sortie
         assert unix.connexions == 1
-    (tmp_path / "bis").mkdir()
-    with _EcouteUnix(tmp_path / "bis") as unix:
+
+
+@needs_linux
+def test_espace_reseau_vide_et_seccomp_ensemble_aucun_socket_unix_n_est_joint(tmp_path):
+    """Le réglage par défaut (« auto ») : avec ou sans espace de noms réseau, le seccomp est posé et aucune
+    connexion n'arrive, ni au socket à chemin ni au socket abstrait."""
+    with _EcouteUnix(tmp_path) as unix:
         sortie, etat = _lancer_client("auto", 0, tmp_path, unix)
-        assert "netns" in etat.split(" ")[0] and "seccomp" in etat.split(" ")[0], etat
+        niveau = etat.split(" ")[0].split("+")
+        assert "seccomp" in niveau, etat
+        assert "netns" in niveau or "refus netns:" in etat, etat
+        assert "chemin bloque PermissionError" in sortie and "abstrait bloque" in sortie, sortie
         assert unix.connexions == 0, sortie
 
 
