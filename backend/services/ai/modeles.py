@@ -4,6 +4,7 @@
 - `parametres(role, temperature=None)` : les arguments à passer au SDK pour ce rôle (modèle, `temperature` si le
   modèle l'accepte, réflexion coupée par `extra_body` quand le modèle réfléchit par défaut).
 - `tarif(modele, jetons_requete=None)` : les quatre valeurs du tarif, palier de longueur compris.
+- `roles_anthropic()` et `palier(modele)` : ce que lit la veille des modèles (`services/ai/veille_modeles.py`).
 - `verifier_configuration()` : appelée au démarrage de l'API (`main.py`) ; un modèle sans tarif refuse le démarrage.
 
 Un modèle Anthropic sans tarif n'est jamais accepté : sa dépense échapperait au budget d'IA du jour.
@@ -115,6 +116,19 @@ def tarif(modele: str, jetons_requete: Optional[int] = None) -> Tarif:
 
 def _tarif_de(source: dict) -> Tarif:
     return Tarif(source["entree"], source["sortie"], source["facteur_lecture_cache"], source["facteur_ecriture_cache"])
+
+
+def roles_anthropic() -> tuple[str, ...]:
+    """Les rôles servis par un modèle de messages Anthropic (coût inscrit dans `couts_ia`), dans l'ordre du fichier."""
+    return tuple(role for role, fiche in modeles_ia.ROLES.items() if fiche["tarif_compte"])
+
+
+def palier(modele: str) -> Optional[tuple[int, Tarif]]:
+    """(longueur de requête en jetons, tarif au-delà) si le modèle a un palier de longueur ; None sinon, ou si le
+    modèle n'est pas dans la table."""
+    fiche = modeles_ia.MODELES.get(modele) or {}
+    source = fiche.get("palier")
+    return (int(source["au_dela_de_jetons"]), _tarif_de(source)) if source else None
 
 
 def tarif_le_plus_cher() -> Tarif:
