@@ -78,3 +78,50 @@ def test_compte_deja_relie_a_un_autre_clerk(db_session, compte_local, monkeypatc
 def test_messages_sobres():
     for msg in (auth_mod.MSG_ADRESSE_A_CONFIRMER,):
         assert "!" not in msg and not any(m in msg.lower() for m in ("manquant", "incomplet", "absent"))
+
+
+# ── Tranche 2b de l'audit (point 13, critique) : créer une organisation exige une adresse vérifiée ────────────────
+# Sans cette garde, une adresse jamais confirmée (jetable, inventée) créait une organisation neuve, donc un AO offert.
+
+def _nb_orgs(db):
+    db.expire_all()
+    return db.query(Organization).count()
+
+
+@pytest.mark.parametrize("statut", ["unverified", "expired", None])
+def test_creation_refusee_si_adresse_non_verifiee(db_session, monkeypatch, statut):
+    avant = _nb_orgs(db_session)
+    adresse = {"id": "e1", "email_address": "nouveau@exemple.test"}
+    if statut:
+        adresse["verification"] = {"status": statut}
+    with pytest.raises(HTTPException) as e:
+        _sync(monkeypatch, db_session, _clerk([adresse], principale="e1"), clerk_id="clerk-x")
+    assert e.value.status_code == 403 and e.value.detail == auth_mod.MSG_ADRESSE_A_CONFIRMER
+    assert _nb_orgs(db_session) == avant
+    assert db_session.query(User).filter(User.clerk_id == "clerk-x").count() == 0
+
+
+def test_creation_refusee_sans_adresse(db_session, monkeypatch):
+    avant = _nb_orgs(db_session)
+    with pytest.raises(HTTPException) as e:
+        _sync(monkeypatch, db_session, _clerk([]), clerk_id="clerk-vide")
+    assert e.value.status_code == 403
+    assert _nb_orgs(db_session) == avant
+
+
+def test_creation_acceptee_si_adresse_verifiee(db_session, monkeypatch):
+    avant = _nb_orgs(db_session)
+    user = _sync(monkeypatch, db_session, _clerk([_adresse("e1", "nouveau@exemple.test")], principale="e1"),
+                 clerk_id="clerk-ok")
+    assert user.email == "nouveau@exemple.test" and _nb_orgs(db_session) == avant + 1
+    assert db_session.get(Organization, user.organization_id).plan == "free"
+
+
+def test_refus_puis_confirmation_cree_le_compte(db_session, monkeypatch):
+    """Le refus ne laisse rien derrière lui : une fois l'adresse confirmée, la même connexion crée le compte."""
+    with pytest.raises(HTTPException):
+        _sync(monkeypatch, db_session, _clerk([_adresse("e1", "tard@exemple.test", "unverified")], principale="e1"),
+              clerk_id="clerk-tard")
+    user = _sync(monkeypatch, db_session, _clerk([_adresse("e1", "tard@exemple.test")], principale="e1"),
+                 clerk_id="clerk-tard")
+    assert user.clerk_id == "clerk-tard"

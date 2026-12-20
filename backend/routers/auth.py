@@ -165,7 +165,10 @@ def _sync_clerk_user(clerk_user_id: str, db: Session) -> User:
         db.refresh(user)
         return user
 
-    # 4. Fully new user — create org + user.
+    # 4. Fully new user — create org + user. Tranche 2b de l'audit (point 13, critique) : une organisation neuve, donc un
+    #    AO offert, n'est créée que pour une adresse principale VÉRIFIÉE par Clerk ; sinon 403 et rien n'est écrit.
+    if not (email and verifiee):
+        raise HTTPException(status_code=403, detail=MSG_ADRESSE_A_CONFIRMER)
     # billing_country tracks where the billing entity is registered so a
     # future provider/country migration can target a specific cohort.
     from config import get_locale_config
