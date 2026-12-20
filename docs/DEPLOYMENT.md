@@ -114,9 +114,11 @@ Prouvé sur une base jetable (27/10/2026, Postgres 16, pgvector 0.6.0, rôle san
 sans cette ligne, `alembic upgrade head` échoue à la migration 0003 (« permission denied to create
 extension vector ») ; avec elle, les 34 migrations passent (0034 head, 25 tables dont `alembic_version`,
 schéma identique aux modèles hors `rag_chunks`, créée en SQL), puis l'API démarre (`/api/health` :
-`db: up`). La head est aujourd'hui **`0037_index_echelle`** : **0035** ajoute la colonne `suppression_prevue_le` sur
+`db: up`). La head est aujourd'hui **`0039_depenses_ia_anonymes`** : **0035** ajoute la colonne `suppression_prevue_le` sur
 `organizations` (D23 ; sans elle, toute lecture d'une organisation rend 500), **0036** la table `styles_entreprise`
-(fonction C4, éteinte ; 26 tables dont `alembic_version`), **0037** des index. Une base déjà à `0034` joue les trois.
+(fonction C4, éteinte ; 26 tables dont `alembic_version`), **0037** des index, **0038** la table `essais_consommes`
+(registre des AO offerts déjà utilisés), **0039** la table `depenses_ia_anonymes` (dépense d'IA du jour des comptes
+supprimés ; 28 tables dont `alembic_version`). Une base déjà à `0034` joue les cinq.
 La migration **0037** (index de lecture à l'échelle) crée l'extension `pg_trgm` : extension « de confiance »
 (Postgres ≥ 13), le rôle synorix, propriétaire de la base, la crée sans superutilisateur. `alembic check` passe sur une
 base neuve (R-02, 12/11/2026) : il peut servir de garde avant une mise en ligne.
@@ -584,7 +586,9 @@ identified by '0037' ». Et l'API refuse de démarrer tant que la base n'est pas
 (« Schéma non à jour (alembic à '0034', head '0037') », `main.py`) : un retour à une empreinte d'une autre head passe
 toujours par la descente, ou restauration de la sauvegarde (`BACKUP_RECOVERY.md` §3). Une descente
 efface les colonnes et tables ajoutées par la migration, **avec leurs données** (0035 : les demandes de suppression de
-compte programmées ; 0036 : les styles d'entreprise lus ; 0037 ne retire que des index, l'extension `pg_trgm` reste).
+compte programmées ; 0036 : les styles d'entreprise lus ; 0037 ne retire que des index, l'extension `pg_trgm` reste ;
+0038 : le registre des AO offerts déjà utilisés, un essai redeviendrait possible pour ces entreprises ; 0039 : la dépense
+du jour des comptes supprimés).
 `alembic downgrade base` passe depuis R-01 (`eb4b2fc`, `tests/test_migrations_aller_retour_r01.py`) ; pour repartir de
 zéro, `dropdb` puis A11 (VPS.md C4) reste le plus sûr.
 
@@ -608,7 +612,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] Services `synorix-api`, `synorix-celery-worker`, `synorix-celery-beat` démarrent au boot (`systemctl is-enabled …`)
 - [ ] Sauvegarde de nuit active (`systemctl list-timers synorix-sauvegarde.timer`) et restauration essayée une fois (VPS.md C10)
 - [ ] Health check `https://synorix.tech/api/health` → `{"status":"ok","db":"up"}`
-- [ ] `alembic current` → `0037 (head)` (les révisions s'appellent `0001` … `0037`) ; `alembic check` → aucune différence (§3)
+- [ ] `alembic current` → `0039 (head)` (les révisions s'appellent `0001` … `0039`) ; `alembic check` → aucune différence (§3)
 - [ ] Purge des AO supprimés : une simulation relue au journal (« Purge AO (SIMULATION… ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`
