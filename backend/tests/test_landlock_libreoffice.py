@@ -115,6 +115,47 @@ def test_les_regles_n_ouvrent_ni_le_backend_ni_les_uploads_ni_les_sockets(tmp_pa
     assert sorted(ecritures) == sorted([str(base), "/dev/null"])
 
 
+# Les deux dossiers du paquet LibreOffice d'Ubuntu hors de /usr : `share/prereg/bundled` et `share/uno_packages/cache`
+# (sous /usr/lib/libreoffice) sont des liens vers eux.
+_DOSSIERS_DU_PAQUET = ("/var/lib/libreoffice", "/var/spool/libreoffice")
+
+_FAUX_QUI_LISTE = """#!/bin/sh
+while [ $# -gt 1 ]; do if [ "$1" = "--outdir" ]; then OUT="$2"; fi; shift; done
+{{
+  echo "%PDF-1.4 faux"
+  for d in {dossiers}; do if ls "$d" >/dev/null 2>&1; then echo "$d=LISTE"; else echo "$d=refuse"; fi; done
+}} > "$OUT/entree.pdf"
+"""
+
+
+@needs_landlock
+@pytest.mark.skipif(not all(os.path.isdir(d) for d in _DOSSIERS_DU_PAQUET),
+                    reason="LibreOffice n'est pas installé par les paquets d'Ubuntu")
+@pytest.mark.parametrize("regles_retirees, attendu", [(False, "LISTE"), (True, "refuse")], ids=["ouverts", "temoin"])
+def test_les_dossiers_du_paquet_libreoffice_hors_de_usr_restent_lisibles(tmp_path, monkeypatch, regles_retirees, attendu):
+    """Un seul lancement de soffice par root crée `/var/spool/libreoffice/uno_packages/cache/uno_packages`. Sans droit de
+    lecture sur ce dossier, toute conversion sous Landlock s'arrêtait ensuite (code 134, « DeploymentException ») : plus
+    d'export PDF ni d'aperçu des Word. Témoin : les deux règles retirées, le noyau refuse bien la lecture."""
+    faux = tmp_path / "faux_soffice"
+    faux.write_text(_FAUX_QUI_LISTE.format(dossiers=" ".join(_DOSSIERS_DU_PAQUET)))
+    faux.chmod(0o755)
+    (tmp_path / "lo").mkdir()
+    monkeypatch.setenv("SYNORIX_LIBREOFFICE_DIR", str(tmp_path / "lo"))
+    monkeypatch.setenv("SYNORIX_LIBREOFFICE_LANDLOCK", "auto")
+    monkeypatch.setattr(lo, "_soffice_binary", lambda: str(faux))
+    if regles_retirees:
+        toutes = lo.regles_landlock
+        monkeypatch.setattr(lo, "regles_landlock",
+                            lambda base, binaire=None: [r for r in toutes(base, binaire) if r[0] not in _DOSSIERS_DU_PAQUET])
+
+    assert _lire(lo.convertir_en_pdf(b"PK docx fictif", ".docx")) == {d: attendu for d in _DOSSIERS_DU_PAQUET}
+
+
+def test_les_dossiers_du_paquet_libreoffice_sont_en_lecture_seule(tmp_path):
+    regles = dict(lo.regles_landlock(tmp_path / "conv-x"))
+    assert {d: regles.get(d) for d in _DOSSIERS_DU_PAQUET} == {d: landlock.LECTURE for d in _DOSSIERS_DU_PAQUET}
+
+
 def _sous_processus(code: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-I", "-c", textwrap.dedent(code)], capture_output=True, text=True, timeout=60)
 
