@@ -224,7 +224,7 @@ def test_c2_parcours_honnete_changer_d_offre_par_le_portail(client, abonne, pose
     _webhook(client, "customer.subscription.updated", _maj(offre=arrivee))
     org = _org(db_session)
     assert org.plan == arrivee and org.stripe_subscription_id == "sub_invente"
-    assert org.subscription_started_at != ANCRE                       # nouvelle offre : nouvelle fenêtre de quotas
+    assert org.subscription_started_at == ANCRE                       # autre offre, même période payée : pas de quota neuf
     assert client.get("/api/billing/quota").json()["plan"] == arrivee
 
 
@@ -259,7 +259,7 @@ def test_c3_le_doublon_vivant_donne_son_offre(client, abonne, poser, db_session)
     _webhook(client, "customer.subscription.deleted", {"id": "sub_invente", "customer": "cus_invente"})
     org = _org(db_session)
     assert org.plan == "business" and org.stripe_subscription_id == "sub_doublon"
-    assert org.subscription_started_at != ANCRE
+    assert org.subscription_started_at == ANCRE                       # autre offre : pas de quota neuf pour autant
 
 
 def test_c3_avec_demande_de_suppression_l_acces_reste_jusqu_a_la_fin_du_doublon(client, abonne, poser, db_session):

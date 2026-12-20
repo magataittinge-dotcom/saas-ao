@@ -40,6 +40,15 @@ test('au-delà du nouveau quota : l’anneau plafonne à 100 %', () => {
   assert.match(rendre({ plan: 'pro', analyses: { used: 35, limit: 30 }, memoires: { used: 3, limit: 30 } }), />100\u202f%</)
 })
 
+// Audit de décembre (1.5) : une baisse d'offre garde les unités déjà utilisées de la période payée. L'infobulle et le
+// nom accessible de l'anneau lisent « 30 / 30 », comme la page Abonnement, jamais « 50 / 30 ».
+test('au-delà du quota après une baisse d’offre : l’anneau ne dit jamais plus que le quota', () => {
+  const html = rendre({ plan: 'pro', analyses: { used: 50, limit: 30 }, memoires: { used: 3, limit: 30 } })
+  assert.match(html, /title="Analyses 30 \/ 30 · Mémoires 3 \/ 30"/)
+  assert.match(html, /aria-label="Abonnement et quota\. Analyses 30 \/ 30 · Mémoires 3 \/ 30"/)
+  assert.doesNotMatch(html, /50 \/ 30/)
+})
+
 // Jury, tour 1 (bloquant, accueil-quota-atteint et abonnement-quota-atteint) : « 100% » débordait de son anneau.
 test('quota atteint : « 100% » tient dans l\'anneau (anneau de 40 px, chiffre en 11 px, sans chasse fixe)', () => {
   const html = rendre({ plan: 'pro', analyses: { used: 30, limit: 30 }, memoires: { used: 12, limit: 30 } })
