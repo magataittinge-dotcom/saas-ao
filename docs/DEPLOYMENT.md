@@ -191,7 +191,8 @@ STRIPE_PRODUCT_ESSENTIEL=prod_XXX      # produit Stripe de l'offre Essentiel ; v
 STRIPE_PRODUCT_PRO=prod_XXX            # produit Pro du mode réel ; obligatoire avec sk_live_ (refus de démarrer sinon)
 STRIPE_PRODUCT_BUSINESS=prod_XXX       # produit Business du mode réel ; obligatoire avec sk_live_ (refus de démarrer sinon)
 FRONTEND_URL=https://synorix.tech
-METRICS_TOKEN=$(openssl rand -hex 32)  # ops : accès /api/metrics (S3.5) — sans lui, endpoint fermé (404)
+METRICS_TOKEN=$(openssl rand -hex 32)  # ops : /api/metrics, détail de /api/health, essai du suivi des erreurs — sans lui, fermés (404)
+SENTRY_DSN=                            # suivi des erreurs (§ 12.3) ; vide = éteint
 SYNORIX_X_ACCEL_PREFIX=/_fichiers_internes
 SYNORIX_CACHE_APERCUS_DIR=/srv/synorix/backend/cache/apercus
 SYNORIX_PURGE_AO_ACTIVE=0              # 1 après la simulation et une sauvegarde (VPS.md C11, décision D15)
@@ -214,7 +215,7 @@ Valeur par défaut entre parenthèses ; pour les plafonds, `0` coupe la garde.
 | Connexion | `CLERK_SECRET_KEY`, `CLERK_JWKS_URL` | Instance Clerk (développement ou production, VPS.md B5). |
 | Paiement | `BILLING_PROVIDER` (stripe), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRODUCT_ESSENTIEL` (vide), `STRIPE_PRODUCT_PRO` et `STRIPE_PRODUCT_BUSINESS` (vides = produits du mode test, seulement avec une clé `sk_test_`) | Carte seulement ; webhook sur `https://synorix.tech/api/stripe/webhook`, événements `checkout.session.completed`, `customer.subscription.updated` et `customer.subscription.deleted` (`customer.subscription.paused` et `resumed` sont acceptés aussi). Réglage Stripe des paiements échoués (`https://dashboard.stripe.com/settings/billing/automatic`, « Manage failed payments ») : après les relances, **annuler l'abonnement** (`canceled`) ou le **marquer impayé** (`unpaid`) ; jamais le laisser en retard de paiement (`past_due`), qui garderait l'offre ouverte sans paiement. Avec une clé `sk_live_`, l'API refuse de démarrer hors `DEBUG` si `STRIPE_PRODUCT_PRO` ou `STRIPE_PRODUCT_BUSINESS` est vide (ou vaut un produit du mode test). Le montant facturé est le **prix par défaut** de chaque produit dans le tableau de bord Stripe, pas une valeur du code. |
 | Plafonds d'usage (S-01 à S-06, D8, D24) | `PLAFOND_JOUR_ANALYSES` (20), `PLAFOND_JOUR_MEMOIRES` (20), `PLAFOND_JOUR_QUESTIONS` (10, « Préparer les questions »), `IMPORT_MEMOIRE_MAX_PAR_JOUR` (5), `REFORMULER_MAX_PAR_JOUR` (30), `BUDGET_IA_JOUR_EUR` (60), `BUDGET_IA_FORFAIT_ANALYSE_EUR` (3), `BUDGET_IA_COUT_APPEL_ANALYSE_EUR` (0.10, réservation d'une analyse = appels pondérés × ce coût, au moins le forfait), `BUDGET_IA_FORFAIT_MEMOIRE_EUR` (1.5), `BUDGET_IA_FORFAIT_REFAIRE_EUR` (0.5), `BUDGET_IA_FORFAIT_APPEL_EUR` (0.2), `BUDGET_IA_RESERVATION_MINUTES` (120) | Par organisation et par jour, toutes offres. Au-delà : « Plafond du jour atteint. Il se remet à zéro demain. » |
-| Plafonds communs (audit 1d, 2d) | `BUDGET_IA_PLATEFORME_JOUR_EUR` (150), `BUDGET_IA_ESSAIS_JOUR_EUR` (30) | Dépense d'IA sur 24 h glissantes (réel + réservations vivantes) de toutes les organisations, puis des seules organisations gratuites ; 0 coupe. Au-delà : « Service momentanément saturé. Réessayez dans quelques heures. » pour tous, ou « Les essais gratuits du jour sont complets. Revenez demain, ou choisissez une offre. » pour les comptes gratuits. Alerte `ALERTE plafond IA` au journal. Contrôle au lancement, sans verrou global : deux lancements simultanés peuvent dépasser d'un forfait. La dépense du jour d'un compte supprimé reste comptée : ses lignes des dernières 24 h sont recopiées sans identifiant dans `depenses_ia_anonymes` (migration 0039), puis effacées (48 h au plus). |
+| Plafonds communs (audit 1d, 2d) | `BUDGET_IA_PLATEFORME_JOUR_EUR` (150), `BUDGET_IA_ESSAIS_JOUR_EUR` (30) | Dépense d'IA sur 24 h glissantes (réel + réservations vivantes) de toutes les organisations, puis des seules organisations gratuites ; 0 coupe. Au-delà : « Service momentanément saturé. Réessayez dans quelques heures. » pour tous, ou « Les essais gratuits du jour sont complets. Revenez demain, ou choisissez une offre. » pour les comptes gratuits. Ligne `ALERTE plafond IA` au journal, de niveau ERROR : avec le suivi des erreurs allumé (§ 12.3), elle arrive à l'exploitant. Contrôle au lancement, sans verrou global : deux lancements simultanés peuvent dépasser d'un forfait. La dépense du jour d'un compte supprimé reste comptée : ses lignes des dernières 24 h sont recopiées sans identifiant dans `depenses_ia_anonymes` (migration 0039), puis effacées (48 h au plus). |
 | Coût d'une analyse en unités (`services/borne_analyse.py`) | `ANALYSE_TRANCHES_PAR_UNITE` (30), `ANALYSE_COEF_RELECTURE` (0.75, borné à 0-1), `ANALYSE_APPELS_MAX_PAR_LANCEMENT` (300 ; 0 coupe le plafond), `ANALYSE_COUT_MAX_EUR` (8 ; 0 coupe la garde) | Appels pondérés par unité ; poids de la relecture des pièces communes de chaque lot ; plafond dur d'appels réels d'un lancement ; coût réel toléré par unité décomptée au lancement : au-delà, l'analyse s'arrête, ne livre aucun lot et rend toutes ses unités (ligne `calibrage` au journal à chaque lancement). |
 | Fonctions d'IA livrées éteintes (C1 à C4) | `RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` (toutes 0) | `services/fonctions_ia.py`. Éteinte : route 404, aucun bouton, aucun coût. Allumer une à une (`1`, puis redémarrer l'API ; le front la voit en 5 minutes) après un passage réel vérifié ; C4 suppose la migration 0036. Plafonds sur 24 h dans le code : C1 et C2 partagent les 60 réécritures, C3 20, C4 5. |
 | AO offert (D7, D25) | `ESSAI_EXIGE_SIRET` (1) | L'AO offert exige un SIRET vérifié (allumée par défaut depuis l'audit 2a) ; `0` l'éteint, pour un banc local seulement. |
@@ -224,7 +225,8 @@ Valeur par défaut entre parenthèses ; pour les plafonds, `0` coupe la garde.
 | Purge (B18, D15) | `SYNORIX_PURGE_AO_ACTIVE` (0 = simulation), `SYNORIX_PURGE_AO_JOURS` (30) | AO supprimés depuis N jours : lignes et fichiers effacés par le worker. L'écran de suppression annonce au client une suppression définitive : tant que la valeur est `0`, rien n'est effacé, et un rappel part chaque lundi à `ALERTES_EMAIL` tant que des AO attendent. Un dossier que la base ou le disque refuse d'effacer part aussi à `ALERTES_EMAIL`, à chaque passage. |
 | E-mails | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (tous vides) | Vides : notifications dans l'appli seulement (les e-mails de connexion sont envoyés par Clerk). |
 | Messages à l'exploitant | `ALERTES_EMAIL` (vide) | Adresse de la personne qui tient le serveur (plusieurs : séparées par des virgules), envoi par le SMTP ci-dessus. Reçoit la veille des modèles d'IA du lundi (`services/ai/veille_modeles.py`) : un message seulement pour un modèle jamais signalé, un modèle configuré déprécié (une fois, puis chaque semaine à moins de 30 jours du retrait), retiré ou inconnu de l'API (chaque semaine), ou une liste des modèles illisible. Vide, ou SMTP vide : rien ne part ; le constat complet reste lisible par `venv/bin/python scripts/veille_modeles_ia.py` (code de sortie 0 rien à traiter, 1 un modèle configuré à traiter, 2 liste illisible). |
-| Exploitation | `METRICS_TOKEN` (vide = `/api/metrics` fermé), `SYNORIX_X_ACCEL_PREFIX` (vide), caches et isolation ci-dessous | |
+| Suivi des erreurs (audit 18) | `SENTRY_DSN` (vide = éteint) | Adresse du projet chez un service compatible Sentry (§ 12.3). Posée : toute erreur imprévue de l'API (routes, analyse et mémoire en fil détaché), du worker et du beat, toute réponse 5xx, toute ligne ERROR du journal et toute erreur d'écran de l'interface y partent, réduites à une liste fermée de champs (`services/suivi_erreurs.py`). Mal copiée : le suivi reste éteint, une ligne au journal, le produit démarre. |
+| Exploitation | `METRICS_TOKEN` (vide = `/api/metrics`, le détail de `/api/health` et `/api/ops/erreur-volontaire` fermés), `SYNORIX_X_ACCEL_PREFIX` (vide), caches et isolation ci-dessous | |
 | Fils de `to_thread` (R-04) | `SYNORIX_FILS_TO_THREAD` (16, borné à 64) | Fils de l'exécuteur de `asyncio.to_thread`, posé au démarrage (`services/executeur.py`). Sans lui, asyncio en prend `cpu + 4` (6 sur les 2 vCPU du KVM 2), partagés par les appels courts à l'IA (10 à 60 s), les copies vers le coffre et les aperçus PDF. Ces fils attendent le réseau ou un processus PDFium, pas le CPU : 16 suffit au lancement. |
 | Stockage objet (pas en V1) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET` (vides), `AWS_REGION` (eu-west-3) | Laisser vides (voir plus haut). |
 | Locale | `COUNTRY_CODE` (FR), `CURRENCY` (EUR), `CURRENCY_SYMBOL` (€), `TAX_RATE` (0.20), `TAX_LABEL` (TVA), `TIMEZONE` (Europe/Paris), `LOCALE` (fr_FR), `DATE_FORMAT` (%d/%m/%Y), `COMPANY_NAME` (Synorix), `COMPANY_ADDRESS`, `COMPANY_VAT_NUMBER`, `COMPANY_REGISTRATION_NUMBER`, `LEGAL_JURISDICTION` (FR) | `config/locale.py` ; rien à poser pour la France. |
@@ -233,10 +235,8 @@ Valeur par défaut entre parenthèses ; pour les plafonds, `0` coupe la garde.
 `APP_NAME`, `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` (restes de l'authentification d'avant Clerk) ne sont plus des
 réglages : posés dans le fichier d'environnement, ils sont ignorés. `SEED_*` ne sert qu'au script `seed_test_user.py`.
 
-> Sentry n'est **pas encore câblé** (backlog O4) : ne pas ajouter `SENTRY_DSN`
-> tant que `sentry-sdk` n'est pas intégré à `main.py`. Les clés inconnues dans
-> le `.env` sont désormais ignorées au boot (R1), mais la règle reste : le
-> `.env` ne contient que des variables que le code lit réellement.
+> Les clés inconnues du fichier d'environnement sont ignorées au démarrage (R1), mais la règle reste : il ne
+> contient que des variables que le code lit réellement.
 
 **Portail client de Stripe.** Le bouton « Changer d'offre » de la page Abonnement ouvre ce portail ; il se règle dans le
 tableau de bord (`https://dashboard.stripe.com/settings/billing/portal`), pas par une variable. Libellés et valeurs par
@@ -615,9 +615,61 @@ envoie vraiment, aucune n'est installée par ce guide ; un e-mail par minute tan
 - `tail -f /var/log/nginx/synorix.access.log` — trafic
 - `tail -f /var/log/nginx/synorix.error.log` — erreurs proxy
 
-### 12.3 Sentry (P1)
+### 12.3 Suivi des erreurs (Sentry)
 
-Ajouter `SENTRY_DSN` dans `.env` ; le SDK Sentry sera initialisé dans `main.py` quand on l'aura branché (Phase 2.8 — backlog).
+Le journal garde tout mais n'alerte personne. Avec `SENTRY_DSN` posé, chaque erreur imprévue part vers un service
+compatible Sentry, qui prévient par e-mail à sa première apparition (règle d'alerte du projet, étape 5 ;
+`services/suivi_erreurs.py`) :
+
+| Ce qui part | D'où |
+|---|---|
+| Exception non rattrapée, réponse 5xx, ligne ERROR du journal (plafonds communs d'IA compris) | L'API (routes, analyse et mémoire en fil détaché), le worker, le beat ; un refus de démarrer aussi |
+| Erreur d'écran : « Cet écran n'a pas pu s'afficher », erreur de script, promesse rejetée sans suite | L'interface, par `POST /api/erreurs-interface` : le navigateur n'appelle que notre serveur, la politique de sécurité de contenu ne change pas |
+
+**Ce qui ne part jamais** (réduction à une liste fermée de champs, relue sur un banc par
+`tests/test_suivi_erreurs_audit_18.py`) : variables locales, corps et en-têtes des requêtes, cookies, chaîne de requête,
+adresse IP, identité de l'utilisateur (seul l'identifiant de son organisation, une suite tirée au hasard), contenu des
+appels à l'IA, traces de performance, journaux. Les textes libres (message d'une exception, ligne de journal) sont
+masqués : adresses e-mail, numéros longs (SIRET, téléphone), jetons, clés, noms des fichiers déposés. Limite : le nom
+d'une personne écrit en toutes lettres dans un message d'erreur ne se reconnaît pas ; aucune ligne ERROR du code n'en
+porte au 20/12/2026.
+
+**Plafonds**, comptés dans Redis, donc communs aux trois services et gardés d'un redémarrage à l'autre : une même
+erreur part 5 fois par heure et 10 fois par jour ; en tout, 100 erreurs du serveur et 60 de l'interface par jour,
+soit 4 960 par mois au plus. Offre gratuite de sentry.io lue le 20/12/2026 : 5 000 erreurs par mois, un seul
+utilisateur, alertes par e-mail ; quota atteint, le service n'accepte plus rien jusqu'au mois suivant et prévient le
+propriétaire du compte par e-mail. Essai du 20/12/2026 : l'API relancée 12 fois de suite sur un schéma en retard
+d'une migration a envoyé 5 événements. Redis arrêté : chaque processus applique les mêmes plafonds à lui seul, et une
+API qui redémarre en boucle n'est plus retenue (12 événements pour 12 démarrages).
+
+**Mise en place**, une fois :
+
+1. Ajouter le service à la liste des sous-traitants de la politique de confidentialité
+   (`frontend/public/legal/politique-confidentialite.md`) avant de poser l'adresse.
+2. Créer le compte sur sentry.io en choisissant le stockage des données dans l'**Union européenne** : ce choix se
+   fait à la création de l'organisation et ne se change plus. Créer un seul projet (plateforme Python ou FastAPI)
+   pour les trois services et l'interface : la balise `role` les distingue (`api`, `worker`, `beat`, `interface`).
+3. Copier l'adresse du projet (« DSN », dans les réglages du projet, « Client Keys ») dans
+   `/etc/synorix/synorix.env` : `SENTRY_DSN=https://…`, puis redémarrer `synorix-api`, `synorix-celery-worker` et
+   `synorix-celery-beat`. Au journal de chacun : « Suivi des erreurs : allumé (api) » (ou `worker`, `beat`).
+4. Essayer la chaîne, e-mail compris, avec le jeton `METRICS_TOKEN` :
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $METRICS_TOKEN" \
+     https://synorix.tech/api/ops/erreur-volontaire                # 500 : erreur levée exprès dans l'API
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $METRICS_TOKEN" \
+     "https://synorix.tech/api/ops/erreur-volontaire?ou=worker"    # 202 : erreur levée exprès dans le worker
+   ```
+
+   Deux erreurs `ErreurVolontaire` doivent apparaître dans le projet en moins d'une minute, avec un e-mail. Autres
+   réponses : 409, `SENTRY_DSN` est vide ou inutilisable ; 404, jeton absent ou faux ; 503, la file des tâches ne
+   répond pas.
+5. Dans le projet, vérifier qu'une règle d'alerte envoie un e-mail pour chaque nouvelle erreur.
+
+Lire une erreur : la balise `org` porte l'identifiant de l'organisation (`organizations.id`), `release` le commit
+déployé, `environment` vaut `production` hors `DEBUG`. Les erreurs de l'interface (`role` = `interface`) portent le
+chemin de la page, le navigateur et sa version majeure, et une pile dans le code tel qu'il est servi (noms courts, une
+seule ligne : il n'y a pas de cartes de source) ; le journal de l'API en garde une ligne, « Erreur d'interface (…) ».
 
 ---
 
@@ -670,6 +722,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] Purge des AO supprimés : une simulation relue au journal (« Purge AO (SIMULATION… ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`
+- [ ] Suivi des erreurs (§ 12.3) : sous-traitant ajouté à la politique de confidentialité, compte créé avec les données dans l'Union européenne, `SENTRY_DSN` posé, « Suivi des erreurs : allumé » au journal des trois services, les deux essais d'erreur volontaire vus dans le projet avec leur e-mail
 - [ ] Mention légale + politique RGPD publiées
 - [ ] DPA Anthropic signé
 - [ ] Plan facturation Anthropic configuré (alerte email à 100 €/jour)
