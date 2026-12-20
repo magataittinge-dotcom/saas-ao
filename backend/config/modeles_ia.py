@@ -8,7 +8,8 @@ Une variable d'environnement désigne un RÔLE, jamais une version : le nom du r
 Une variable qui désigne un modèle Anthropic absent de `MODELES` fait refuser le démarrage de l'API.
 
 Changer de modèle par défaut : ajouter sa fiche dans `MODELES` (tarifs lus sur la page officielle, avec la date), puis
-changer le `defaut` du rôle. Aucun autre fichier n'a à connaître le nom d'une version.
+changer le `defaut` du rôle. Aucun autre fichier n'a à connaître le nom d'une version. La marche complète (veille, tarif,
+banc d'essai, bascule par variable, retour arrière) : docs/changer-de-modele.md.
 """
 
 # ── Les rôles ─────────────────────────────────────────────────────────────────────────────────────────────────────────
