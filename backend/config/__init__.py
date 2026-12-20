@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
+    # Adresse(s) de l'exploitant (plusieurs : séparées par des virgules) pour les messages du serveur
+    # (services/alertes_exploitant.py : veille des modèles d'IA). Vide : rien ne part.
+    ALERTES_EMAIL: str = ""
 
     # Ops — jeton d'accès à /api/metrics (agrégats plateforme, jamais public).
     # Vide + prod → endpoint fermé (404). Vide + DEBUG → toléré (S3.5).

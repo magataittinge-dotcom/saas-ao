@@ -12,9 +12,11 @@ from tasks.purge_ao import purger_ao_supprimes_tache  # B18 — enregistre la t�
 from tasks.depot_lectures import reprendre_lectures_differees_tache  # dépôt — reprise horaire des lectures reportées
 from tasks.veille_boamp import synchroniser_veille_tache  # veille BOAMP — enregistre la tâche des 6 h
 from tasks.suppression_comptes import executer_suppressions_echues_tache  # D23 — filet quotidien des suppressions
+from tasks.veille_modeles_ia import verifier_modeles_tache  # veille des modèles d'IA — enregistre la tâche du lundi
 
 # Nom conventionnel scruté par `celery -A tasks` (find_app).
 app = celery_app
 
 __all__ = ["app", "celery_app", "check_all_expirations", "purger_ao_supprimes_tache",
-           "reprendre_lectures_differees_tache", "synchroniser_veille_tache", "executer_suppressions_echues_tache"]
+           "reprendre_lectures_differees_tache", "synchroniser_veille_tache", "executer_suppressions_echues_tache",
+           "verifier_modeles_tache"]

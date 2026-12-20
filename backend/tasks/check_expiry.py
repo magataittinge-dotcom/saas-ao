@@ -2,6 +2,7 @@
 Celery task: daily check of document expirations for all organizations.
 """
 from celery import Celery
+from celery.schedules import crontab
 from config import get_settings
 
 from services.durcissement import interdire_lecture_memoire
@@ -38,6 +39,12 @@ celery_app.conf.beat_schedule = {
     "depot-lectures-differees-1h": {
         "task": "tasks.depot_lectures.reprendre_lectures_differees",
         "schedule": 3600,
+    },
+    # Veille des modèles d'IA — chaque lundi à 6 h UTC (7 h ou 8 h à Paris) : lecture du catalogue des modèles, sans
+    # appel payant ; un e-mail à l'exploitant seulement s'il y a du nouveau (services/ai/veille_modeles.py).
+    "veille-modeles-ia-lundi": {
+        "task": "tasks.veille_modeles_ia.verifier_modeles",
+        "schedule": crontab(minute=0, hour=6, day_of_week=1),
     },
 }
 

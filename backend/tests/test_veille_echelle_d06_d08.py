@@ -6,7 +6,8 @@ comptes : la synchronisation écrit chaque liste de départements sans doublon (
 `count(*)` par département = « un avis multi-départements compte une fois dans chacun ».
 D-06 : la recherche texte garde `ilike '%mot%'` : la migration 0037 pose les index trigrammes qui la servent.
 
-Le test Postgres tourne si `SYNORIX_TEST_PG_URL` désigne une base jetable (transaction annulée : rien n'y reste)."""
+Le test Postgres tourne si `SYNORIX_TEST_PG_URL` désigne une base jetable, migrée ou vide (transaction annulée : rien
+n'y reste, pas même la table créée pour l'occasion)."""
 import os
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -51,6 +52,9 @@ def pg():
     moteur = create_engine(url)
     with moteur.connect() as connexion:
         transaction = connexion.begin()
+        # Base jetable sans tables (ou vidée par un autre test de la même base) : la table naît dans la transaction
+        # annulée. Base déjà migrée : rien n'est créé.
+        AvisVeille.__table__.create(connexion, checkfirst=True)
         session = Session(bind=connexion, join_transaction_mode="create_savepoint")
         connexion.execute(text("DELETE FROM avis_veille"))                # dans la transaction annulée
         yield session
