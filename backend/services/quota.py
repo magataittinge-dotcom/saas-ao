@@ -159,6 +159,12 @@ def check_quota(db: Session, org: Organization, kind: str, en_cours: int = 0) ->
     limits = _plan_limits(org)
     limit = limits[kind]
     used = _used(db, org, kind) + max(0, en_cours)
+    # Audit 2c — l'essai déjà utilisé par une autre organisation de la même entreprise (même SIREN), y compris un
+    # compte supprimé depuis : registre par empreinte, services/registre_essais.py.
+    if (org.plan or "free") == "free" and used < limit:
+        from services import registre_essais
+        if registre_essais.essai_deja_pris(db, org):
+            raise HTTPException(status_code=402, detail=registre_essais.MSG_ESSAI_DEJA_PRIS)
     if used < limit:
         return
 
@@ -245,11 +251,16 @@ def refund_ids(db: Session, consumption_ids) -> int:
     ids = [i for i in (consumption_ids or []) if i]
     if not ids:
         return 0
-    return (
+    org_ids = [o for (o,) in db.query(QuotaConsumption.organization_id).filter(QuotaConsumption.id.in_(ids)).distinct()]
+    n = (
         db.query(QuotaConsumption)
         .filter(QuotaConsumption.id.in_(ids))
         .delete(synchronize_session=False)
     )
+    # Audit 2c — toutes les unités d'un compte gratuit rendues : l'essai n'est pas brûlé pour son entreprise.
+    from services import registre_essais
+    registre_essais.liberer_si_rendu(db, org_ids)
+    return n
 
 
 # S-05 (audit de sécurité) — « 1 SIRET vérifié = 1 essai » : derrière ESSAI_EXIGE_SIRET (0 par défaut : éteinte). C'est

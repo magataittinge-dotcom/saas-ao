@@ -23,6 +23,7 @@ def _settings(**over):
         SECRET_KEY="a" * 64,
         DATABASE_URL="sqlite:///ignore.db",
         ANTHROPIC_API_KEY="sk-ant-test",
+        ESSAI_REGISTRE_CLE="b" * 64,
     )
     base.update(over)
     return Settings(**base)

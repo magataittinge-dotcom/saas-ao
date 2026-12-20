@@ -19,6 +19,7 @@ from .qualification import Qualification
 from .fiche_entreprise import FicheEntreprise
 from .depot_entreprise import LectureDepot, PropositionProfil, CoutIA
 from .style_entreprise import StyleEntreprise  # C4, éteinte par défaut (migration 0036)
+from .essai_consomme import EssaiConsomme  # audit 2c, migration 0038
 
 # R14 — MemoireConfig était OMIS ici : `import models` (utilisé par alembic
 # env.py) ne l'enregistrait donc pas avec Base.metadata, alors que l'app le
@@ -26,6 +27,7 @@ from .style_entreprise import StyleEntreprise  # C4, éteinte par défaut (migra
 # SUPPRIMER la table memoire_configs. Enregistré ici → metadata complète et
 # cohérente entre l'app et alembic.
 __all__ = [
+    "EssaiConsomme",
     "Organization",
     "User",
     "Document",

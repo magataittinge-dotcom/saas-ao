@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # échouer l'analyse (unité rendue), jamais de fausse analyse enregistrée.
     # Activer : SYNORIX_ANALYSE_DEMO=1 ; refusé au démarrage hors DEBUG.
     SYNORIX_ANALYSE_DEMO: bool = False
+    # Audit 2c — clé HMAC du registre des AO offerts (services/registre_essais.py) ; obligatoire hors DEBUG.
+    ESSAI_REGISTRE_CLE: str = ""
 
     # Voyage AI (embeddings RAG — Phase 1). Optionnel tant que le RAG n'est
     # pas activé ; requis dès l'indexation/recherche vectorielle.
@@ -125,6 +127,13 @@ class Settings(BaseSettings):
         if "localhost" in self.FRONTEND_URL or "127.0.0.1" in self.FRONTEND_URL:
             problems.append(
                 "FRONTEND_URL pointe sur localhost — CORS bloquerait le domaine réel et les redirections Stripe seraient cassées"
+            )
+        if not self.ESSAI_REGISTRE_CLE.strip():
+            # Audit 2c — clé du registre des essais (empreinte HMAC des SIREN). Absente, le registre tournerait sur la
+            # clé de développement, publique dans le code : les empreintes seraient réversibles.
+            problems.append(
+                "ESSAI_REGISTRE_CLE manquante — registre des AO offerts : générer avec `openssl rand -hex 32` "
+                "et ne plus la changer (une nouvelle clé rend le registre muet)"
             )
         if self.SYNORIX_ANALYSE_DEMO:
             # Décision de Mohamed du 25/10 : jamais de jeu de démonstration en

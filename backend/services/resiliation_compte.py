@@ -24,8 +24,9 @@
    arrêts tentés, `noter_tentative`, lue par un réessai : REVUE-2 P1-1). Une demande déjà posée n'est pas refaite.
 3. APRÈS la suppression des données : l'utilisateur est supprimé chez Clerk (API Backend). Un échec est journalisé
    (sans adresse ni identifiant Clerk) et la suppression reste acquise : à sa prochaine connexion, Clerk reconnaîtrait
-   encore la personne et `/api/auth/sync` lui recréerait une organisation VIDE (aucune donnée ancienne), avec l'essai
-   gratuit si son SIRET n'a jamais servi.
+   encore la personne et `/api/auth/sync` lui recréerait une organisation VIDE (aucune donnée ancienne). L'essai
+   gratuit, lui, reste pris pour son entreprise : le registre `essais_consommes` (empreinte du SIREN, audit 2c) survit
+   à la suppression du compte, 3 ans.
 
 À vérifier à la main le jour J, en mode test de Stripe : (a) « Supprimer mon compte » avec un abonnement Pro de test →
 l'abonnement porte « annulation le <date> » dans le tableau de bord, le compte reste ouvert ; (b) « Annuler la
