@@ -20,6 +20,7 @@ openpyxl==3.1.5
 xlrd==2.0.2          # .xls ancien (BIFF) — audit risque #1
 xlwt==1.3.0          # fixtures de test BIFF uniquement
 celery==5.4.0
+kombu==5.6.2        # tiré par Celery, épinglé avec redis : kombu 5.7.0 (3/11/2026) refuse redis-py avant 6.1, le worker ne démarrait plus
 redis==5.0.7
 stripe==10.5.0
 python-dotenv==1.2.2   # S-16 : PYSEC-2026-2270 corrigée (BSD-3)

@@ -449,6 +449,10 @@ Après un déploiement qui ajoute une tâche, **redémarrer le beat** (il lit le
 Preuve que le beat, la file et le worker tournent ensemble : `curl -s https://synorix.tech/api/health` donne
 `"celery":"up"` dans les 5 minutes (`"starting"` en attendant, pendant 15 minutes au plus après un redémarrage de l'API).
 
+`celery`, `kombu` et `redis` sont épinglés **ensemble** dans `requirements.txt` : kombu 5.7.0 (3/11/2026) refuse redis-py
+avant 6.1, et avec lui le worker s'arrêtait au démarrage (`VersionMismatch` au journal), le beat à son premier envoi.
+Monter l'un sans les autres se vérifie avec `tests/test_worker_celery_demarre.py` (un vrai worker, avec un Redis).
+
 `-A tasks` résout l'app exposée par `backend/tasks/__init__.py` (R13 : ce
 fichier était vide, la commande ne trouvait aucune app).
 
