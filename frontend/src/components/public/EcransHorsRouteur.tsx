@@ -75,6 +75,18 @@ export function ConnexionInterrompue() {
   )
 }
 
+/**
+ * Le service de connexion n'arrive pas sur une adresse connectée (script arrêté par le réseau ou par un bloqueur, panne du
+ * prestataire) : Synorix ne sait pas qui est là et ne peut rien montrer du compte. On le dit, avec le geste pour repartir.
+ */
+export function ServiceConnexionMuet() {
+  return (
+    <CadreHorsRouteur titre="Votre espace n’a pas pu s’ouvrir" geste="Réessayer"
+      phrase={<>Le service de connexion ne répond pas. Vérifiez votre réseau, puis réessayez.<br className="max-sm:hidden" /> Vos dossiers et vos documents ne sont pas touchés.</>}
+      pied={<p className="mt-8 text-base text-fg">Si cela continue, écrivez-nous : <a href={`mailto:${CONTACT}`} className="font-medium text-accent-text underline underline-offset-4">{CONTACT}</a></p>} />
+  )
+}
+
 /** Un morceau de l'appli n'a pas pu se charger alors que le réseau répond (nouvelle version en ligne) : on propose de recharger. */
 export function MorceauIntrouvable() {
   return (

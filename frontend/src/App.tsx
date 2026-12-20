@@ -1,11 +1,12 @@
 import React, { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth, useClerk } from '@clerk/clerk-react'
 import { useSyncUser } from '@/hooks/useAuth'
 import EcranEnChargement from '@/components/common/EcranEnChargement'
 import { REDIRECTIONS_ENTREPRISE } from '@/lib/entreprise/redirections'
 import { retourApresConnexion } from '@/lib/sessionExpiree'
 import { AdresseInconnue } from '@/components/public/EcransEtat'
+import { AttenteEcran, AttenteSession } from '@/components/public/AttenteSession'
 import { ConnexionInterrompue, ErreurAppli, MorceauIntrouvable } from '@/components/public/EcransHorsRouteur'
 
 // Un écran = un morceau chargé à la demande (bloc 6) : l'accueil public ne télécharge ni la
@@ -32,7 +33,7 @@ const NavSite = lazy(() => import('@/components/public/CoquillePublique').then((
 
 /**
  * Au démarrage sur une adresse connectée, la coquille et le morceau de l'écran partent tout de suite, en même temps que
- * Clerk. Avant, ils attendaient Clerk (PrivateRoute ne rend rien avant), puis l'un l'autre (l'écran est dans la coquille) :
+ * Clerk. Avant, ils attendaient Clerk (PrivateRoute ne rend pas l'écran avant), puis l'un l'autre (l'écran est dans la coquille) :
  * trois allers-retours à la suite, cache vide. Mêmes `import()` que les `lazy()` ci-dessus : rien de plus n'est téléchargé
  * pour un compte connecté ; l'accueil public, la connexion et les pages juridiques ne sont pas concernés.
  */
@@ -54,7 +55,8 @@ if (cheminDeDemarrage) for (const charger of morceauxDeDemarrage(cheminDeDemarra
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded } = useAuth()
-  if (!isLoaded) return null
+  // Tant que Clerk ne sait pas qui est là : un squelette, puis l'écran qui le dit s'il n'arrive pas. Jamais rien.
+  if (!isLoaded) return <AttenteSession />
   return isSignedIn ? <>{children}</> : <Navigate to="/login" replace />
 }
 
@@ -73,14 +75,25 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   return isLoaded && isSignedIn ? <Navigate to={apresConnexion()} replace /> : <>{children}</>
 }
 
+export type CoquilleInconnue = 'attente' | 'appli' | 'site'
+
+// La coquille d'une adresse inconnue. Clerk en panne (`error`) : personne n'est reconnu et l'adresse n'existe pas de toute
+// façon, on le dit sur le site plutôt que d'attendre sans fin.
+export function coquillePourInconnue(charge: boolean, connecte: boolean | undefined, statut: string | undefined): CoquilleInconnue {
+  if (!charge) return statut === 'error' ? 'site' : 'attente'
+  return connecte ? 'appli' : 'site'
+}
+
 /**
  * Adresse inconnue : un vrai écran (404), dans la coquille de l'appli si l'on est connecté, sur le site sinon. Seule cette
- * route attend Clerk pour choisir sa coquille.
+ * route attend Clerk pour choisir sa coquille, sur un squelette.
  */
 function CoquilleSelonSession() {
   const { isSignedIn, isLoaded } = useAuth()
-  if (!isLoaded) return null
-  return isSignedIn ? <Layout /> : <CoquillePublique nav={<NavSite />}><AdresseInconnue connecte={false} /></CoquillePublique>
+  const { status } = useClerk()
+  const coquille = coquillePourInconnue(isLoaded, isSignedIn, status)
+  if (coquille === 'attente') return <AttenteEcran />
+  return coquille === 'appli' ? <Layout /> : <CoquillePublique nav={<NavSite />}><AdresseInconnue connecte={false} /></CoquillePublique>
 }
 
 /**
