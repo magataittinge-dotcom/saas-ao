@@ -371,7 +371,8 @@ def test_p1_2_fournisseur_injoignable_la_demande_reste(client, abonne, poser, db
     client.delete("/api/users/me")
     f.abonnements[0]["cancel_at_period_end"] = False
     f.panne = True
-    assert _webhook(client, "customer.subscription.updated", _repris()).status_code == 200
+    # Audit de décembre (point 4) : plus de 200 ; Stripe réessaiera et la reprise sera vue quand le fournisseur répondra.
+    assert _webhook(client, "customer.subscription.updated", _repris()).status_code == 503
     assert _org(db_session).suppression_prevue_le is not None
 
 
