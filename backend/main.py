@@ -51,11 +51,18 @@ from routers import (
 from routers.file_serve import router as file_serve_router
 from routers.sources import router as sources_router
 from routers.csp_rapport import router as csp_rapport_router
+from routers.erreurs_interface import router as erreurs_interface_router
 from routers.fonctions_ia import router as fonctions_ia_router  # C1 à C4 : éteintes par défaut (services/fonctions_ia.py)
 from routers.controle_depot import router as controle_depot_router
 from routers.equipe_dossier import router as equipe_dossier_router
 
 settings = get_settings()
+
+# ── Suivi des erreurs (audit de décembre, point 18) ──────────────────────────
+# Allumé si SENTRY_DSN est posé, avant tout le reste : un refus de démarrer part aussi (services/suivi_erreurs.py).
+from services import suivi_erreurs  # noqa: E402
+
+suivi_erreurs.initialiser("api")
 
 # ── Modèles d'IA : chaque rôle doit désigner un modèle qui a un tarif (tranche 1-1) ──
 # Refus de démarrer, DEBUG compris (un modèle sans tarif échapperait au budget d'IA du jour), avant
@@ -471,6 +478,7 @@ app.include_router(calculators.router, prefix="/api/calculators", tags=["calcula
 app.include_router(file_serve_router, prefix="/api/files", tags=["files"])
 app.include_router(sources_router, prefix="/api/sources", tags=["sources"])
 app.include_router(csp_rapport_router, prefix="/api", tags=["csp"])  # publique, plafonnée, limitée par IP
+app.include_router(erreurs_interface_router, prefix="/api", tags=["suivi"])  # publique, plafonnée, limitée par IP
 
 
 _APP_BOOTED_AT = datetime.utcnow()
@@ -636,6 +644,31 @@ def metrics(request: Request):
         return m
     finally:
         db.close()
+
+
+@app.post("/api/ops/erreur-volontaire")
+def erreur_volontaire(request: Request, ou: str = "api"):
+    """Essai de la chaîne d'alerte, réservé au jeton ops `METRICS_TOKEN` (404 sans lui) : une erreur levée exprès
+    dans l'API (`ou=api` : la réponse est alors le 500 de toute erreur imprévue) ou dans le worker (`ou=worker` :
+    202, la tâche est en file). La voir arriver chez le service de suivi, e-mail d'alerte compris, prouve que le
+    suivi est branché (docs/DEPLOYMENT.md § 12.3). Suivi éteint : 409, rien n'est levé."""
+    if not _jeton_ops_valide(request):
+        raise HTTPException(status_code=404, detail="Not Found")
+    if ou not in ("api", "worker"):          # après le jeton : sans lui, la route ne dit rien d'elle
+        raise HTTPException(status_code=422, detail="« ou » vaut « api » ou « worker ».")
+    if not suivi_erreurs.actif():
+        raise HTTPException(status_code=409, detail="Suivi des erreurs éteint : SENTRY_DSN est vide ou inutilisable.")
+    if ou == "worker":
+        from tasks import celery_app
+        from tasks.essai_suivi import NOM
+
+        try:
+            celery_app.send_task(NOM, retry=False, ignore_result=True)
+        except Exception as exc:  # noqa: BLE001 — file injoignable : le dire, sans 500
+            logger.warning("Essai du suivi des erreurs : file des tâches injoignable (%s)", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="La file des tâches ne répond pas.")
+        return JSONResponse(status_code=202, content={"detail": "Erreur volontaire envoyée au worker."})
+    raise suivi_erreurs.ErreurVolontaire("Essai du suivi des erreurs : erreur levée exprès dans l'API")
 
 
 # NOTE: We deliberately do NOT mount /uploads as a public StaticFiles route.

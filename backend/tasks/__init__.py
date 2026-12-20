@@ -14,10 +14,11 @@ from tasks.veille_boamp import synchroniser_veille_tache  # veille BOAMP — enr
 from tasks.suppression_comptes import executer_suppressions_echues_tache  # D23 — filet quotidien des suppressions
 from tasks.veille_modeles_ia import verifier_modeles_tache  # veille des modèles d'IA — enregistre la tâche du lundi
 from tasks.battement import battre_tache  # santé — battement des 5 minutes, relu par /api/health
+from tasks.essai_suivi import lever_tache  # suivi des erreurs — essai à la demande de l'exploitant, jamais planifié
 
 # Nom conventionnel scruté par `celery -A tasks` (find_app).
 app = celery_app
 
 __all__ = ["app", "celery_app", "check_all_expirations", "purger_ao_supprimes_tache",
            "reprendre_lectures_differees_tache", "synchroniser_veille_tache", "executer_suppressions_echues_tache",
-           "verifier_modeles_tache", "battre_tache"]
+           "verifier_modeles_tache", "battre_tache", "lever_tache"]

@@ -6,6 +6,12 @@
 // (l'erreur suit son cours : jamais de boucle). Sans stockage utilisable, pas de garde, donc
 // pas de rechargement.
 
+/** Un morceau de code (écran chargé à la demande) qui n'arrive pas : hors ligne, ou retiré par un déploiement. */
+export function estMorceauIntrouvable(erreur: unknown): boolean {
+  const message = erreur instanceof Error ? erreur.message : String(erreur ?? '')
+  return /dynamically imported module|Importing a module script failed|Unable to preload|Loading chunk|Failed to fetch/i.test(message)
+}
+
 export const CLE_RECHARGEMENT = 'synorix.rechargement-deploiement'
 /** En deçà, une nouvelle erreur est celle d'après le rechargement : on ne recharge pas deux fois. */
 export const DELAI_MIN_MS = 60_000

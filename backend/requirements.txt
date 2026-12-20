@@ -25,6 +25,7 @@ redis==5.0.7
 stripe==10.5.0
 python-dotenv==1.2.2   # S-16 : PYSEC-2026-2270 corrigée (BSD-3)
 slowapi==0.1.9
+sentry-sdk==3.1.0    # suivi des erreurs (MIT), éteint sans SENTRY_DSN ; ce qui part est fermé dans services/suivi_erreurs.py
 email-validator==2.2.0
 Pillow==13.0.0       # 10.4 : 52 failles (4 critiques) ; photos du mémoire (bloc 3), PNG et images de pages (bloc 4)
 defusedxml==0.7.1  # openpyxl s'en sert de lui-même : XML des tableurs déposés lus sans entités externes ni bombe (PSF)

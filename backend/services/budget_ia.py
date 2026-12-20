@@ -167,8 +167,8 @@ def _est_gratuite(db: Session, org_id: str) -> bool:
 def raison_de_refus(db: Session, org_id: str, supplement_eur: float = 0.0) -> str | None:
     """Message du premier plafond atteint (organisation, plateforme, essais), ou None. `supplement_eur` : montant
     qu'on s'apprête à ajouter (hausse d'une réservation). Un lancement est refusé dès que le plafond est atteint ;
-    une hausse, seulement si elle le dépasse (règle d'origine de `ajuster_reservation`). Dépassement des plafonds
-    communs : alerte au journal (montants et identifiant seulement)."""
+    une hausse, seulement si elle le dépasse (règle d'origine de `ajuster_reservation`). Plafond commun atteint :
+    ligne ERROR au journal (des montants seulement), donc alerte du suivi des erreurs (services/suivi_erreurs.py)."""
     def atteint(total: float, plafond: float) -> bool:
         return total > plafond if supplement_eur else total >= plafond
 
@@ -180,15 +180,15 @@ def raison_de_refus(db: Session, org_id: str, supplement_eur: float = 0.0) -> st
     if plateforme:
         total = depense_plateforme_24h(db) + supplement_eur
         if atteint(total, plateforme):
-            logger.warning("ALERTE plafond IA de la plateforme atteint : %.2f € sur 24 h (plafond %.2f €)",
-                           total, plateforme)
+            logger.error("ALERTE plafond IA de la plateforme atteint : %.2f € sur 24 h (plafond %.2f €)",
+                         total, plateforme)
             return MSG_PLATEFORME
     essais = budget_essais_jour_eur()
     if essais and _est_gratuite(db, org_id):
         total = depense_plateforme_24h(db, gratuites_seulement=True) + supplement_eur
         if atteint(total, essais):
-            logger.warning("ALERTE plafond IA des essais gratuits atteint : %.2f € sur 24 h (plafond %.2f €)",
-                           total, essais)
+            logger.error("ALERTE plafond IA des essais gratuits atteint : %.2f € sur 24 h (plafond %.2f €)",
+                         total, essais)
             return MSG_ESSAIS
     return None
 

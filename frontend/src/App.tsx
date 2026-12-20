@@ -8,6 +8,8 @@ import { retourApresConnexion } from '@/lib/sessionExpiree'
 import { AdresseInconnue } from '@/components/public/EcransEtat'
 import { AttenteEcran, AttenteSession } from '@/components/public/AttenteSession'
 import { ConnexionInterrompue, ErreurAppli, MorceauIntrouvable } from '@/components/public/EcransHorsRouteur'
+import { estMorceauIntrouvable } from '@/lib/rechargementDeploiement'
+import { signalerErreur } from '@/lib/signalerErreur'
 
 // Un écran = un morceau chargé à la demande (bloc 6) : l'accueil public ne télécharge ni la
 // coquille connectée, ni le Markdown, ni les étapes de l'AO.
@@ -170,13 +172,7 @@ function AppRoutes() {
   return <TableRoutes />
 }
 
-type Sentry = { captureException?: (erreur: unknown, contexte?: unknown) => void }
-
-// Un morceau de code (écran chargé à la demande) qui n'arrive pas : hors ligne, ou retiré par un déploiement.
-export function estMorceauIntrouvable(erreur: unknown): boolean {
-  const message = erreur instanceof Error ? erreur.message : String(erreur ?? '')
-  return /dynamically imported module|Importing a module script failed|Unable to preload|Loading chunk|Failed to fetch/i.test(message)
-}
+export { estMorceauIntrouvable }
 
 export type EcranErreur = 'hors-ligne' | 'morceau' | 'erreur'
 
@@ -186,8 +182,8 @@ export function ecranPourErreur(erreur: unknown, enLigne: boolean): EcranErreur 
   return estMorceauIntrouvable(erreur) ? 'morceau' : 'erreur'
 }
 
-// Le dernier filet : une erreur de rendu n'affiche plus rien de technique (F-02). Le détail va à la console et à Sentry
-// quand il est chargé sur la page (`window.Sentry`) ; l'écran reste calme, en français, avec le geste pour repartir.
+// Le dernier filet : une erreur de rendu n'affiche plus rien de technique (F-02). Le détail va à la console et au
+// serveur (lib/signalerErreur.ts) ; l'écran reste calme, en français, avec le geste pour repartir.
 export class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { error: Error | null }
@@ -198,11 +194,7 @@ export class ErrorBoundary extends React.Component<
   }
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('[Synorix] erreur de rendu', error, info.componentStack)
-    try {
-      (window as Window & { Sentry?: Sentry }).Sentry?.captureException?.(error, { extra: { componentStack: info.componentStack } })
-    } catch {
-      // l'envoi du rapport ne doit jamais empêcher l'écran d'erreur de s'afficher
-    }
+    signalerErreur(error, 'ecran', info.componentStack ?? '')   // ne lève jamais : l'écran d'erreur s'affiche toujours
   }
   render() {
     if (this.state.error) {

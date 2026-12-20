@@ -199,7 +199,7 @@ test('adresse inconnue : un écran, plus un renvoi muet ; connecté, on reste da
   assert.match(lire('src/App.tsx'), /<Route path="\*" element=\{<AdresseInconnue connecte \/>\} \/>/)
 })
 
-test('écran d’erreur : calme, en français, deux gestes ; rien de technique à l’écran, le détail part à la console et à Sentry (F-02)', () => {
+test('écran d’erreur : calme, en français, deux gestes ; rien de technique à l’écran, le détail part à la console et au serveur (F-02)', () => {
   const html = renderToStaticMarkup(<ErreurAppli />)
   assert.ok(html.includes('Recharger la page') && html.includes('Revenir à l’accueil'))
   assert.equal(nb(html, /<h1/g), 1)
@@ -211,7 +211,8 @@ test('écran d’erreur : calme, en français, deux gestes ; rien de technique �
   const app = sansCommentaires(lire('src/App.tsx'))
   assert.doesNotMatch(app, /error\.stack\}|error\.message\}|Erreur React|style=\{\{/)
   assert.match(app, /componentDidCatch\(/)
-  assert.match(app, /Sentry\?\.captureException\?\.\(error/)
+  assert.match(app, /signalerErreur\(error, 'ecran', info\.componentStack/)
+  assert.doesNotMatch(app, /window\.Sentry|Sentry\?\./, 'aucun script de suivi attendu sur la page : le signalement passe par le serveur')
   assert.equal(accueilPour('/projects/abc/plan'), '/dashboard')
   assert.equal(accueilPour('/legal/cgu'), '/')
   assert.equal(accueilPour('/'), '/')
