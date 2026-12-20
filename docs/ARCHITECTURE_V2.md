@@ -163,12 +163,13 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 
 | Concern | Choice |
 |---|---|
-| Repo | `github.com/magataittinge-dotcom/saas-ao` (branch `refactor-v2`) |
+| Repo | `github.com/magataittinge-dotcom/saas-ao` (branche de travail `sprint-ozcan`, branche déployée `main`) |
 | Dev env | WSL2 Ubuntu on Windows |
 | Test framework (Python) | pytest + pytest-asyncio |
 | Test framework (TS) | `node --test` (`frontend/scripts/run-tests.mjs`, `npm test`) ; parcours de bout en bout `npm run e2e` / `e2e:2` (`playwright-core`, `frontend/e2e/`) |
 | Lint / format | ESLint (`npm run lint`, code 0 exigé, `frontend/.eslintrc.cjs`) ; aucun linter Python ni formateur configuré dans le dépôt |
-| Pre-commit | Aucun crochet dans le dépôt |
+| Pre-commit | `.githooks/pre-commit` : gitleaks sur ce qui est indexé, refuse le commit qui porte un secret. À activer une fois par copie du dépôt : `git config core.hooksPath .githooks` |
+| CI | GitHub Actions, `.github/workflows/tests.yml` (§10.4) |
 
 ---
 
@@ -1160,16 +1161,26 @@ celery-beat               —          →  scheduler
 
 **Restoration drill** — automated cron on the 1st of each month: pulls latest encrypted dump, decrypts on a disposable container, runs `pg_restore` against a scratch Postgres, verifies row counts on the 5 largest tables, posts result to Sentry. *A drill that doesn't run = a backup that doesn't exist.*
 
-### 10.4 CI/CD — GitHub Actions
+### 10.4 CI — GitHub Actions
 
-| Stage | Action |
+`.github/workflows/tests.yml` tourne à chaque demande de fusion et à chaque envoi direct sur `main` ou `sprint-ozcan`
+(l'envoi qui n'est que la fusion d'une demande déjà testée ne relance rien, sauf sur `main`). Trois contrôles :
+
+| Contrôle | Ce qu'il lance |
 |---|---|
-| `lint` | ruff + black + mypy / eslint + prettier |
-| `test` | pytest + vitest |
-| `build` | docker image for backend, frontend bundle |
-| `deploy` | SSH to VPS, run `docker compose pull && docker compose up -d` (or systemd reload) |
+| Interface | `npm ci`, `npm test`, `npm run lint`, `npm run build` (types compris), Node 22 |
+| Serveur | Suite pytest complète sur Ubuntu 24.04, en utilisateur ordinaire, avec les paquets du serveur (`docs/DEPLOYMENT.md` § 2) : PostgreSQL 16 et pgvector (chaîne des migrations, `alembic check`), Redis (vrai worker Celery), LibreOffice (vraies conversions PDF sous Landlock et seccomp) |
+| Secrets | gitleaks 8.30.1 sur tout l'historique, toutes branches ; les trouvailles connues et vérifiées sont dans `.gitleaksignore` |
 
-Branch protection on `main`: required `lint` + `test` checks; review on PR.
+Aucun secret n'est lu et rien n'est déployé : la mise en ligne reste manuelle (`docs/DEPLOYMENT.md` § 10). Le jeton du
+passage est en lecture seule, les actions sont épinglées par l'empreinte de leur commit.
+
+**Non construit** : analyse statique (semgrep), audit des dépendances, parcours de bout en bout (`npm run e2e` demande
+un banc et un compte Clerk de développement), protection de branche, déploiement automatique.
+
+**Coût** : gratuit tant que le dépôt est public. Dépôt privé, l'offre gratuite de GitHub inclut 2 000 minutes par mois
+(lu le 20/12/2026) ; au-delà, les passages s'arrêtent jusqu'au mois suivant, sans facture tant qu'aucun moyen de paiement
+n'est enregistré.
 
 ### 10.5 Frontend hosting
 
