@@ -30,6 +30,14 @@ MSG = "Plafond du jour atteint. Il se remet à zéro demain."
 
 
 @pytest.fixture(autouse=True)
+def _plafonds_communs_coupes(monkeypatch):
+    """Budget PAR organisation (organisation de test gratuite, plus de 30 € dépensés) : plafonds communs de la plateforme
+    et des essais (audit 1d, 2d) coupés ici, testés dans test_plafonds_plateforme_essais_1d_2d.py."""
+    monkeypatch.setenv("BUDGET_IA_PLATEFORME_JOUR_EUR", "0")
+    monkeypatch.setenv("BUDGET_IA_ESSAIS_JOUR_EUR", "0")
+
+
+@pytest.fixture(autouse=True)
 def _reglages_par_defaut(monkeypatch):
     for nom in ("ANALYSE_TRANCHES_PAR_UNITE", "ANALYSE_COEF_RELECTURE", "ANALYSE_APPELS_MAX_PAR_LANCEMENT",
                 "BUDGET_IA_COUT_APPEL_ANALYSE_EUR", "BUDGET_IA_FORFAIT_ANALYSE_EUR", "BUDGET_IA_JOUR_EUR"):

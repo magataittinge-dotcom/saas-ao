@@ -80,7 +80,7 @@ def test_creation_de_compte_nom_vide(db_session, monkeypatch):
     import routers.auth as auth_mod
 
     monkeypatch.setattr(auth_mod, "_fetch_clerk_user", lambda _id: {
-        "email_addresses": [{"email_address": "maga.taittinge@exemple.test"}],
+        "email_addresses": [{"email_address": "maga.taittinge@exemple.test", "verification": {"status": "verified"}}],
         "first_name": "Maga", "last_name": "Taittinge",
     })
     user = auth_mod._sync_clerk_user("clerk-nouveau", db_session)
@@ -94,7 +94,7 @@ def test_creation_de_compte_sans_prenom_ni_nom(db_session, monkeypatch):
     import routers.auth as auth_mod
 
     monkeypatch.setattr(auth_mod, "_fetch_clerk_user", lambda _id: {
-        "email_addresses": [{"email_address": "ozcan.essai@exemple.test"}],
+        "email_addresses": [{"email_address": "ozcan.essai@exemple.test", "verification": {"status": "verified"}}],
     })
     user = auth_mod._sync_clerk_user("clerk-sans-nom", db_session)
     org = db_session.query(Organization).filter(Organization.id == user.organization_id).one()

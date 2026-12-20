@@ -263,16 +263,17 @@ def refund_ids(db: Session, consumption_ids) -> int:
     return n
 
 
-# S-05 (audit de sécurité) — « 1 SIRET vérifié = 1 essai » : derrière ESSAI_EXIGE_SIRET (0 par défaut : éteinte). C'est
-# une condition de l'offre, le fondateur décide. Allumée : une organisation en offre gratuite sans SIRET vérifié par
-# Sirene ne consomme pas l'AO offert (402 avant tout appel au modèle).
+# S-05 (audit de sécurité) — « 1 SIRET vérifié = 1 essai », réglé par ESSAI_EXIGE_SIRET. Allumée PAR DÉFAUT depuis la
+# tranche 2a de l'audit de décembre (point 13, critique : sans elle, un nouvel e-mail = un nouvel AO offert). Une
+# organisation en offre gratuite sans SIRET vérifié par Sirene ne consomme pas l'AO offert (402 avant tout appel au
+# modèle). Seule une valeur explicite (0, false, non, no, off) l'éteint ; vide ou inconnue = allumée.
 MSG_ESSAI_SIRET = ("Pour utiliser votre AO offert, renseignez le SIRET de votre entreprise dans Mon entreprise. "
                    "Il sera vérifié automatiquement, puis vous pourrez lancer l'analyse.")
 
 
 def essai_exige_siret() -> bool:
     import os
-    return os.environ.get("ESSAI_EXIGE_SIRET", "0").strip().lower() in ("1", "true", "oui", "yes")
+    return os.environ.get("ESSAI_EXIGE_SIRET", "1").strip().lower() not in ("0", "false", "non", "no", "off")
 
 
 def exiger_siret_pour_essai(org: Organization) -> None:

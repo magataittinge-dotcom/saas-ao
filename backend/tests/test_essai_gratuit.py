@@ -64,8 +64,13 @@ def _consommes(db, org_id: str, kind: str) -> int:
         QuotaConsumption.organization_id == org_id, QuotaConsumption.kind == kind).count()
 
 
-def test_compte_gratuit_une_analyse_et_un_memoire_puis_refus_du_serveur(client, db_session, test_org, ia_simulee):
+def test_compte_gratuit_une_analyse_et_un_memoire_puis_refus_du_serveur(client, db_session, test_org, ia_simulee,
+                                                                       monkeypatch):
     assert test_org.plan == "free"
+    # Vrai défaut de production (audit 2a) : l'AO offert exige un SIRET vérifié.
+    monkeypatch.delenv("ESSAI_EXIGE_SIRET", raising=False)
+    test_org.siret_verified = True
+    db_session.commit()
     _projet(db_session, test_org.id, "proj-essai-1")
 
     # 1re analyse : acceptée par le serveur
