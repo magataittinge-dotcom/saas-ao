@@ -519,7 +519,10 @@ def _run_memoire_job_corps(
             )
             db.add(memoire)
 
-        # Génération réussie → décompte de l'unité (1 mémoire = 1 lot).
+        # Génération réussie → décompte de l'unité (1 mémoire = 1 lot). Audit 2c : un mémoire d'essai rédigé sans
+        # analyse inscrit lui aussi l'entreprise au registre (sinon : un mémoire offert par compte supprimé puis recréé).
+        from services import registre_essais
+        registre_essais.inscrire(db, org, strict=False)
         quota.consume(db, org, "memoire", project_id=project_id, lot=project.selected_lot)
 
         # C23 — notification sobre « mémoire prêt » (in-app + email best-effort).

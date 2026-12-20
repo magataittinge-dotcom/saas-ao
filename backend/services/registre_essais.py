@@ -1,8 +1,8 @@
 """Registre des AO offerts déjà utilisés, par entreprise (tranche 2c de l'audit, point 13 critique).
 
 Avant : supprimer son compte libérait le SIRET, et un autre établissement de la même entreprise (autre SIRET, même
-SIREN) recevait un nouvel essai. Désormais, la première unité d'analyse gratuite inscrit l'empreinte du SIREN ; une
-autre organisation gratuite de la même entreprise, qui n'a encore rien consommé, reçoit 402. La ligne est retirée si
+SIREN) recevait un nouvel essai. Désormais, la première unité gratuite (analyse au lancement, mémoire au succès) inscrit
+l'empreinte du SIREN ; une autre organisation gratuite de la même entreprise, qui n'a encore rien consommé, reçoit 402. La ligne est retirée si
 toutes les unités de l'organisation sont rendues (échec technique : l'essai n'est pas brûlé) et oubliée après 3 ans.
 
 L'empreinte est un HMAC-SHA256 avec ESSAI_REGISTRE_CLE (variable d'environnement, refus de démarrer sans elle hors
@@ -33,15 +33,21 @@ MSG_ESSAI_DEJA_PRIS = ("L'essai gratuit a déjà été utilisé pour cette entre
                        "Choisissez une offre pour lancer vos analyses.")
 
 
+_cle_de_secours_signalee = False
+
+
 def _cle() -> bytes:
+    global _cle_de_secours_signalee
     cle = os.environ.get("ESSAI_REGISTRE_CLE", "").strip()
     if not cle:
         from config import get_settings     # posée dans le .env local seulement (pas dans l'environnement du processus)
         cle = (get_settings().ESSAI_REGISTRE_CLE or "").strip()
     if not cle:
         # Hors DEBUG, la configuration refuse de démarrer sans elle (config/__init__.py). En développement et dans
-        # les tests : une clé de secours fixe, journalisée, pour que le registre fonctionne quand même.
-        logger.warning("ESSAI_REGISTRE_CLE absente : clé de développement utilisée pour le registre des essais")
+        # les tests : une clé de secours fixe, signalée une fois, pour que le registre fonctionne quand même.
+        if not _cle_de_secours_signalee:
+            logger.warning("ESSAI_REGISTRE_CLE absente : clé de développement utilisée pour le registre des essais")
+            _cle_de_secours_signalee = True
         cle = "cle-de-developpement-registre-essais"
     return cle.encode()
 
@@ -81,24 +87,42 @@ def essai_deja_pris(db: Session, org: Organization) -> bool:
                                           EssaiConsomme.consomme_le >= _limite()).first() is not None
 
 
-def inscrire(db: Session, org: Organization) -> None:
-    """Inscrit l'entreprise au moment où l'unité gratuite est consommée, dans la transaction de l'appelant, sous
-    `advisory_org_lock`. Deux organisations de la même entreprise en même temps : la seconde se heurte à la clé
-    primaire et reçoit 402 (l'appelant annule sa transaction, rien n'est consommé)."""
+def inscrire(db: Session, org: Organization, strict: bool = True) -> None:
+    """Inscrit l'entreprise quand son unité gratuite est décomptée, dans la transaction de l'appelant, AVANT le décompte
+    (l'organisation n'a donc encore rien consommé si c'est son premier usage).
+
+    - Ligne absente : elle est créée. Deux organisations de la même entreprise en même temps : la seconde se heurte à
+      la clé primaire.
+    - Ligne présente et l'organisation a déjà consommé : c'est la sienne (mémoire après l'analyse), date rafraîchie.
+    - Ligne présente et l'organisation n'a rien consommé : une AUTRE organisation de l'entreprise a pris l'essai entre
+      le contrôle du solde et ici.
+    `strict` (lancement d'une analyse) : les deux refus lèvent 402, l'appelant annule sa transaction, rien n'est
+    consommé. Non strict (mémoire déjà rédigé, décompté au succès) : jamais d'exception, le travail fait est livré."""
     cle = _concerne(org)
     if cle is None:
         return
-    db.query(EssaiConsomme).filter(EssaiConsomme.consomme_le < _limite()).delete(synchronize_session=False)
-    existante = db.get(EssaiConsomme, cle)
-    if existante is not None:
-        existante.consomme_le = datetime.utcnow()       # relance de sa propre analyse : la ligne est rafraîchie
-        return
     try:
+        # Un seul point de reprise : quoi qu'il arrive ici, la transaction de l'appelant reste utilisable.
         with db.begin_nested():
-            db.add(EssaiConsomme(empreinte=cle))
+            db.query(EssaiConsomme).filter(EssaiConsomme.consomme_le < _limite()).delete(synchronize_session=False)
+            existante = db.query(EssaiConsomme).filter(EssaiConsomme.empreinte == cle).first()
+            if existante is not None:
+                if strict and not _a_consomme(db, org.id):
+                    raise HTTPException(status_code=402, detail=MSG_ESSAI_DEJA_PRIS)
+                existante.consomme_le = datetime.utcnow()
+            else:
+                db.add(EssaiConsomme(empreinte=cle))
             db.flush()
+    except HTTPException:
+        raise
     except IntegrityError:
-        raise HTTPException(status_code=402, detail=MSG_ESSAI_DEJA_PRIS)
+        if strict:
+            raise HTTPException(status_code=402, detail=MSG_ESSAI_DEJA_PRIS)
+        logger.warning("Registre des essais : entreprise déjà inscrite par un lancement simultané")
+    except Exception:
+        if strict:
+            raise
+        logger.exception("Registre des essais : inscription impossible, le mémoire est livré quand même")
 
 
 def liberer_si_rendu(db: Session, org_ids: Iterable[str]) -> int:

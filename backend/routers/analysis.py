@@ -314,12 +314,14 @@ async def trigger_analysis(
         db.rollback()  # relâche le créneau réservé (statut inchangé) + le verrou
         raise
     seul_lot = lot_specs[0]["lot_id"] if len(lot_specs) == 1 else None
-    consumed_rows = quota.consume_n(db, org, "analysis", unites, project_id=project_id, lot=seul_lot)
     try:
-        registre_essais.inscrire(db, org)   # audit 2c : l'AO offert est désormais pris pour cette entreprise
+        # Audit 2c : l'AO offert est désormais pris pour cette entreprise. AVANT le décompte : une ligne déjà là alors
+        # que l'organisation n'a rien consommé appartient à un autre compte de la même entreprise (402).
+        registre_essais.inscrire(db, org)
     except HTTPException:
         db.rollback()  # rien n'est consommé, créneau et verrou relâchés
         raise
+    consumed_rows = quota.consume_n(db, org, "analysis", unites, project_id=project_id, lot=seul_lot)
     registre = UnitesDuRun([row.id for row in consumed_rows], estimation)
 
     # Update step before analysis — current_step ne RÉGRESSE plus jamais :
