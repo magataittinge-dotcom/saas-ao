@@ -1,9 +1,10 @@
 """T2c — dette Stripe du cycle de vie abonnement.
 
 - checkout refuse une org DÉJÀ abonnée (sinon double souscription Stripe).
-- un changement de plan (ex. downgrade business→pro) RÉ-ANCRE la fenêtre
-  quota : les consommations de la période business (70 par mois) ne bloquent
-  pas immédiatement le nouveau plan Pro (402 au premier lot).
+- un changement de plan (ex. downgrade business→pro) ne ré-ancre PLUS la
+  fenêtre quota (audit de décembre, point 1.5) : la ré-ancrer rendait un quota
+  neuf à chaque changement d'offre. La fenêtre est le cycle de facturation de
+  l'abonnement (tests/test_quota_periode_stripe_audit_1_5.py).
 """
 import json
 from datetime import datetime
@@ -19,7 +20,7 @@ def test_checkout_refused_when_already_subscribed(client, db_session, test_org):
     assert resp.status_code == 409, resp.text
 
 
-def test_subscription_updated_reanchors_on_plan_change(client, db_session, test_org, monkeypatch):
+def test_subscription_updated_plan_change_keeps_anchor(client, db_session, test_org, monkeypatch):
     class _FakeBilling:
         def verify_webhook(self, payload, sig):
             self.evenement = json.loads(payload)
@@ -51,8 +52,8 @@ def test_subscription_updated_reanchors_on_plan_change(client, db_session, test_
     db_session.expire_all()
     org = db_session.get(Organization, test_org.id)
     assert org.plan == "pro", "le downgrade business→pro doit être appliqué"
-    assert org.subscription_started_at > datetime(2020, 1, 1), \
-        "un changement de plan doit RÉ-ANCRER la fenêtre quota"
+    assert org.subscription_started_at == datetime(2020, 1, 1), \
+        "un changement de plan ne doit PAS ré-ancrer la fenêtre quota (pas de quota neuf)"
 
 
 def test_subscription_updated_same_plan_keeps_anchor(client, db_session, test_org, monkeypatch):

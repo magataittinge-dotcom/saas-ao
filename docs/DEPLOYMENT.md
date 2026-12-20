@@ -238,6 +238,25 @@ réglages : posés dans le fichier d'environnement, ils sont ignorés. `SEED_*` 
 > le `.env` sont désormais ignorées au boot (R1), mais la règle reste : le
 > `.env` ne contient que des variables que le code lit réellement.
 
+**Portail client de Stripe.** Le bouton « Changer d'offre » de la page Abonnement ouvre ce portail ; il se règle dans le
+tableau de bord (`https://dashboard.stripe.com/settings/billing/portal`), pas par une variable. Libellés et valeurs par
+défaut lus dans la documentation de Stripe le 20/12/2026 :
+
+| Réglage | À choisir | Pourquoi |
+|---|---|---|
+| « Switch plan » (éteint par défaut) | Allumé, avec les trois produits, à leur prix mensuel seulement | Éteint, un client ne peut pas changer d'offre. |
+| « Prorate subscription updates » (éteint par défaut) | Allumé, facturé tout de suite | Une hausse d'offre se paie le jour même. Éteint, elle ne coûte rien avant la facture suivante. |
+| « Manage downgrades » (« Update immediately » par défaut) | À la fin de la période | Une baisse d'offre prend effet au renouvellement. |
+| « Cancel subscription » | À la fin de la période, sans remboursement | Ce que disent la page Abonnement et les CGV (7.1 et 7.2). |
+| « Pause subscriptions » (éteint par défaut) | Laisser éteint | Le produit ne prévoit pas de mise en pause. |
+
+La fenêtre mensuelle des quotas est la période payée de l'abonnement, relue chez Stripe (`services/quota.py`,
+`poser_ancre`) : changer d'offre ne rend pas un quota neuf, les unités déjà utilisées de la période restent comptées, et
+une baisse d'offre au-delà du nouveau quota bloque jusqu'au renouvellement. Avec les valeurs par défaut du portail, un
+client pourrait encore prendre l'offre supérieure en fin de période, utiliser son quota, puis revenir à la sienne avant
+la facture suivante sans l'avoir payée. Limite connue, même avec ces réglages : une hausse d'offre se paie au prorata
+du temps restant et ouvre tout le quota de l'offre supérieure (dans la limite des plafonds du jour).
+
 > `/api/metrics` expose des agrégats **plateforme** (cross-org). Il n'est
 > jamais public : en prod, sans `METRICS_TOKEN` il renvoie 404 ; avec, il exige
 > `Authorization: Bearer $METRICS_TOKEN`. Scrape ops/Prometheus → passer ce header.
@@ -639,6 +658,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] `frontend/.env.production` avec `VITE_CLERK_PUBLISHABLE_KEY=pk_live_...` posé AVANT `npm run build` (sinon page blanche)
 - [ ] Stripe webhook configuré sur `https://synorix.tech/api/stripe/webhook` (événements `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`)
 - [ ] Stripe, paiements échoués : après les relances, l'abonnement est annulé ou marqué impayé (pas laissé `past_due`)
+- [ ] Stripe, portail client réglé (§ 6) : changement d'offre allumé avec les trois produits, hausse facturée tout de suite au prorata, baisse et résiliation à la fin de la période
 - [ ] `CLERK_JWKS_URL` pointe vers la prod (pas le dev clerk.accounts.dev)
 - [ ] firewall ufw active (22, 80, 443 only)
 - [ ] fail2ban actif

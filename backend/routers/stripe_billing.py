@@ -7,7 +7,6 @@ even there the verification is delegated to the provider.
 """
 import json
 import logging
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -18,6 +17,7 @@ from config import PRODUITS_STRIPE_MODE_TEST, cle_stripe_de_production, get_sett
 from models.user import User
 from models.organization import Organization
 from routers.auth import get_auth_user
+from services import quota
 from services.billing import BillingError, get_billing_provider
 from services.raison_sociale import raison_sociale_de
 
@@ -108,9 +108,10 @@ def _abonnement_connu_vit(billing, sub_id: str) -> bool:
     return isinstance(sub, dict) and sub.get("status") in STATUTS_PAYANTS_VIVANTS
 
 
-def _abonnement_de_rechange(billing, org: Organization, fini: str | None) -> tuple[str, str] | None:
+def _abonnement_de_rechange(billing, org: Organization, fini: str | None) -> tuple[dict, str] | None:
     """Fin de l'abonnement de l'organisation : un AUTRE abonnement de son client vit-il encore, payé (`active`,
-    `trialing`), à une offre connue ? (identifiant, offre de son prix) ; None sinon, ou si le fournisseur ne répond pas."""
+    `trialing`), à une offre connue ? (cet abonnement, offre de son prix) ; None sinon, ou si le fournisseur ne répond
+    pas."""
     if not org.stripe_customer_id:
         return None
     try:
@@ -121,7 +122,7 @@ def _abonnement_de_rechange(billing, org: Organization, fini: str | None) -> tup
     for sub in sorted((s for s in abonnements if isinstance(s, dict)), key=lambda s: str(s.get("id") or "")):
         offre = _offre_ouverte_du_client(org, sub, org.stripe_customer_id)
         if sub.get("id") and sub.get("id") != fini and offre:
-            return sub["id"], offre
+            return sub, offre
     return None
 
 
@@ -144,12 +145,13 @@ def _abonnement_suivi_plus_paye(org: Organization, sub: dict | None, sub_id: str
 def _fin_de_l_offre_payee(db: Session, billing, org: Organization, fini: str | None) -> None:
     """L'abonnement suivi ne paie plus l'offre (terminé, ou impayé après les relances). PAIEMENT-2 (constat 3) — un
     doublon payé vit encore (S-13, ou la demande D23 attend sa fin) : le client garde l'offre de ce doublon, qui devient
-    l'abonnement suivi, au lieu de passer en offre gratuite en payant. Sinon : offre gratuite. Rien n'est supprimé."""
+    l'abonnement suivi, au lieu de passer en offre gratuite en payant. Sinon : offre gratuite. Rien n'est supprimé.
+    Le doublon ne rend pas un quota neuf, même à une autre offre (audit de décembre, point 1.5 : `quota.poser_ancre`)."""
     rechange = _abonnement_de_rechange(billing, org, fini)
     if rechange:
-        if rechange[1] != org.plan:
-            org.subscription_started_at = datetime.utcnow()
-        org.stripe_subscription_id, org.plan = rechange
+        sub, offre = rechange
+        org.stripe_subscription_id, org.plan = sub["id"], offre
+        quota.poser_ancre(org, sub, nouvel_abonnement=False)
     else:
         org.plan = "free"
         org.stripe_subscription_id = None
@@ -373,9 +375,8 @@ def verify_session(
     if client_sub:
         org.stripe_customer_id = client_sub
     org.stripe_subscription_id = sub_id
-    # Ancre du reset mensuel des quotas (C1) : date de souscription.
-    if org.subscription_started_at is None:
-        org.subscription_started_at = datetime.utcnow()
+    # Fenêtre mensuelle des quotas (C1) : le cycle de facturation de l'abonnement qui vient d'être payé.
+    quota.poser_ancre(org, sub, nouvel_abonnement=True)
     db.commit()
 
     return {"plan": plan, "updated": True}
@@ -454,8 +455,8 @@ def stripe_webhook(request: Request, payload: bytes = Depends(_corps_brut), db: 
                 org.plan = plan
                 org.stripe_customer_id = sub.get("customer") or data_object.get("customer") or org.stripe_customer_id
                 org.stripe_subscription_id = subscription_id
-                # Nouvel abonnement → nouvelle ancre de quotas (C1).
-                org.subscription_started_at = datetime.utcnow()
+                # Nouvel abonnement : la fenêtre des quotas est son cycle de facturation (C1).
+                quota.poser_ancre(org, sub, nouvel_abonnement=True)
                 db.commit()
             elif plan:
                 _signaler_doublon(db, org, subscription_id)
@@ -515,16 +516,14 @@ def stripe_webhook(request: Request, payload: bytes = Depends(_corps_brut), db: 
                 raise HTTPException(status_code=503, detail="Fournisseur de paiement injoignable") from exc
             plan = _offre_ouverte_du_client(org, sub, customer_id)
         if org is not None and plan:
-            old_plan = org.plan
+            # Audit de décembre (point 1.5) — la fenêtre des quotas est le cycle de facturation de l'abonnement, relu
+            # ici : changer d'offre ne rend plus un quota neuf (avant, l'ancre repartait de l'heure du changement, et
+            # Pro 30 → Business 70 → Pro 30… rendait des unités sans fin). Une baisse d'offre garde donc les unités
+            # déjà utilisées de la période : au-delà du nouveau quota, 402 jusqu'à la date de renouvellement.
+            sans_abonnement_suivi = not org.stripe_subscription_id
             org.plan = plan
             org.stripe_subscription_id = sub_id
-            # Changement de plan → nouvelle ancre de quotas : les
-            # consommations de la période précédente (Business 70/mois)
-            # ne bloquent pas le nouveau plan (downgrade business→pro
-            # sinon = 402 immédiat). Même plan → ancre inchangée (pas de
-            # fenêtre offerte à chaque événement Stripe).
-            if org.plan != old_plan:
-                org.subscription_started_at = datetime.utcnow()
+            quota.poser_ancre(org, sub, nouvel_abonnement=sans_abonnement_suivi)
             db.commit()
         # Audit de décembre (point 4) — impayé après les relances (`unpaid`), essai fini sans moyen de paiement
         # (`paused`), abonnement terminé : l'offre payante n'est plus ouverte. `past_due` garde l'accès.

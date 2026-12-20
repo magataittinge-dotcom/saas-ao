@@ -12,16 +12,17 @@ vérifiés par frontend/tests/offres.test.tsx et tests/test_quota.py) :
   • essentiel : 5 analyses + 5 mémoires par mois.
   • pro       : 30 analyses + 30 mémoires par mois.
   • business  : 70 analyses + 70 mémoires par mois.
-    (fenêtre mensuelle ancrée sur la date d'abonnement ; dépassement →
-    blocage doux 402 + invitation à changer d'offre ; Business, offre la
-    plus haute, dit la date de remise à zéro et que le plafond se relève
-    sur demande.)
+    (fenêtre mensuelle ancrée sur le cycle de facturation de l'abonnement,
+    relu chez le fournisseur : `poser_ancre` ; un changement d'offre ne
+    l'ouvre jamais à neuf ; dépassement → blocage doux 402 + invitation à
+    changer d'offre ; Business, offre la plus haute, dit la date de remise
+    à zéro et que le plafond se relève sur demande.)
 
 Le décompte s'appuie sur le journal QuotaConsumption : compter = filtrer la
 fenêtre courante ; le « reset mensuel » n'est donc jamais un job à exécuter.
 """
 import calendar
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import HTTPException
@@ -113,6 +114,51 @@ def _next_reset(anchor: datetime, now: Optional[datetime] = None) -> datetime:
     year, month = (start.year + 1, 1) if start.month == 12 else (start.year, start.month + 1)
     day = min(anchor.day, calendar.monthrange(year, month)[1])
     return anchor.replace(year=year, month=month, day=day)
+
+
+def _instant(valeur) -> Optional[datetime]:
+    """Une heure Unix du fournisseur (secondes) en UTC naïf, comme `created_at` des consommations ; None sinon."""
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)) or valeur <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(valeur, tz=timezone.utc).replace(tzinfo=None)
+    except (OverflowError, OSError, ValueError):                      # infini, « pas un nombre », année hors du calendrier
+        return None
+
+
+def ancre_de_l_abonnement(sub) -> Optional[datetime]:
+    """L'ancre du cycle de facturation d'un abonnement relu chez le fournisseur : le jour du mois et l'heure où
+    commence chaque période payée (`billing_cycle_anchor`). Un changement d'offre entre deux prix mensuels ne la
+    déplace pas. À défaut, le début de la période en cours (`current_period_start`, sur l'abonnement ou, API récente,
+    sur ses lignes). None si rien n'est lisible."""
+    if not isinstance(sub, dict):
+        return None
+    lignes = (sub.get("items") or {}).get("data") if isinstance(sub.get("items"), dict) else None
+    candidats = [sub.get("billing_cycle_anchor"), sub.get("current_period_start")]
+    candidats += [ligne.get("current_period_start") for ligne in (lignes or []) if isinstance(ligne, dict)]
+    return next((instant for instant in map(_instant, candidats) if instant is not None), None)
+
+
+def poser_ancre(org: Organization, sub, *, nouvel_abonnement: bool, now: Optional[datetime] = None) -> None:
+    """Pose l'ancre de la fenêtre mensuelle des quotas d'après l'abonnement relu chez le fournisseur (audit de
+    décembre, point 1.5 : l'ancre posée à l'heure de chaque changement d'offre rendait un quota neuf à chaque
+    changement, Pro 30 → Business 70 → Pro 30…).
+
+    - `nouvel_abonnement` (l'organisation n'en suivait aucun : un paiement ouvre ou rouvre l'offre) : l'ancre de cet
+      abonnement ; illisible : celle déjà posée, à défaut maintenant.
+    - sinon (l'abonnement suivi change d'offre, se renouvelle, s'arrête à l'échéance ; un doublon prend le relais) :
+      l'ancre relue, sauf si elle ferait commencer la fenêtre en cours plus tard, ce qui rendrait des unités sans
+      nouvelle période payée ; illisible : rien ne change.
+
+    L'appelant valide la transaction."""
+    now = now or datetime.utcnow()
+    ancre = ancre_de_l_abonnement(sub)
+    actuelle = org.subscription_started_at
+    if nouvel_abonnement:
+        org.subscription_started_at = ancre or actuelle or now
+    elif ancre is not None and (actuelle is None
+                                or current_period_start(ancre, now) <= current_period_start(actuelle, now)):
+        org.subscription_started_at = ancre
 
 
 def _plan_limits(org: Organization) -> dict:

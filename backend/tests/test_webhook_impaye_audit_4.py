@@ -177,7 +177,7 @@ def test_impaye_de_l_abonnement_suivi_un_doublon_paye_donne_son_offre(client, ab
     _webhook(client, "customer.subscription.updated", _maj(status="unpaid"))
     org = _org(db_session)
     assert (org.plan, org.stripe_subscription_id) == ("business", "sub_doublon")
-    assert org.subscription_started_at not in (None, ANCRE)           # autre offre : nouvelle fenêtre de quotas
+    assert org.subscription_started_at == ANCRE                       # autre offre : pas de quota neuf pour autant
 
 
 def test_impaye_de_l_abonnement_suivi_un_doublon_paye_a_la_meme_offre_garde_l_ancre(client, abonne, poser, db_session):
