@@ -31,7 +31,10 @@ config = context.config
 
 # Honour the project-level DB URL even if alembic.ini ships a placeholder.
 _db_url = os.environ.get("DATABASE_URL") or get_settings().DATABASE_URL
-config.set_main_option("sqlalchemy.url", _db_url)
+# « % » doublé : ce réglage passe par configparser, qui y lit une interpolation. Sans cela, un mot de passe encodé
+# dans l'URL (« %40 » pour « @ ») ou un chemin de socket encodé (« %2F ») arrêtait toute migration sur
+# « invalid interpolation syntax ». La valeur relue plus bas porte de nouveau un seul « % ».
+config.set_main_option("sqlalchemy.url", _db_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
