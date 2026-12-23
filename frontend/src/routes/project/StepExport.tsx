@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { heureParis, jourCourtParis, jourLongParis } from '@/lib/dateParis'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Archive, Download, FileDown } from 'lucide-react'
 import { api } from '@/services/api'
 import { verrouLancement } from '@/lib/verrouLancement'
@@ -184,6 +184,19 @@ export const titrePiece = (item: LignePiece): string =>
 /** B7 — le motif d'un formulaire « À relire », écrit par le serveur dans `details` : une note sous le nom. */
 export const notePiece = (item: LignePiece): string | null =>
   item.a_relire && item.details?.trim() ? item.details.trim() : null
+
+/** La marque que le serveur pose dans le Word et le PDF (règlement UE 2024/1689, article 50) : dite à côté des deux boutons. */
+export function NoteMarqueIA() {
+  return (
+    <p className="max-w-prose text-xs text-fg-2">
+      Le Word et le PDF portent, dans leurs propriétés, la marque des textes rédigés par une IA : le règlement européen l’impose.
+      Elle ne se voit pas dans le document et ne nomme pas Synorix.{' '}
+      <Link to="/verifier-un-document" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fg">
+        Vérifier un document<span className="sr-only"> (nouvel onglet)</span>
+      </Link>
+    </p>
+  )
+}
 
 // ─── Main component ─────────────────────────────────────────────────────────
 
@@ -598,6 +611,7 @@ export default function StepExport({ project }: Props) {
           </Carte>
           {/* l'échec d'un format se lit sous ses boutons : il ne sépare plus le titre de sa carte (jury, tour 3) */}
           {echecIci('formats')}
+          {mem && <NoteMarqueIA />}
         </SectionEtape>
 
         {/* ── Tableau des prix : vérification de forme seulement ── */}

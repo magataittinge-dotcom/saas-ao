@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { deflateRawSync, deflateSync } from 'node:zlib'
 import { lireMarque } from '@/lib/marqueIA'
 import VerifierDocument from '@/routes/VerifierDocument'
+import { NoteMarqueIA } from '@/routes/project/StepExport'
 import { lire, sansCommentaires } from './outils/sources'
 
 const rendre = (noeud: ReactNode) => renderToStaticMarkup(<MemoryRouter>{noeud}</MemoryRouter>)
@@ -85,4 +86,13 @@ test('la page qui la lit : ouverte à tous, sans compte, et le fichier reste sur
   const html = rendre(<VerifierDocument />)
   assert.match(html, /<input[^>]*type="file"/)
   assert.ok(html.includes('Il n’est envoyé nulle part.') && html.includes('article 50'))
+})
+
+test('le client le sait avant de télécharger son mémoire, et ses conditions d’utilisation le disent', () => {
+  assert.ok(sansCommentaires(lire('src/routes/project/StepExport.tsx')).includes('{mem && <NoteMarqueIA />}'), 'avec un mémoire seulement')
+  const html = rendre(<NoteMarqueIA />)
+  assert.ok(html.includes('la marque des textes rédigés par une IA') && html.includes('ne nomme pas Synorix'), html)
+  assert.ok(html.includes('href="/verifier-un-document"') && html.includes('target="_blank"'), 'l’étape reste ouverte')
+  const cgu = lire('public/legal/cgu.md').replace(/\s+/g, ' ')
+  assert.ok(cgu.includes("L'Utilisateur s'interdit de retirer ou de falsifier ces marques") && cgu.includes('(/verifier-un-document)'))
 })

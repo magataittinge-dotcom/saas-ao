@@ -27,7 +27,7 @@ function Lien({ children, href = '' }: { children?: ReactNode; href?: string }) 
   if (href.startsWith('#en-attente')) return <span data-en-attente="" className={cn('box-decoration-clone rounded-md bg-surface-1 py-0.5 pl-1.5 text-sm text-fg-2', href.endsWith('-ponctuation') ? 'pr-0.5' : 'pr-1.5')}>{children}</span>
   const brut = texteDe(children).trim() === href
   const classe = 'font-medium text-accent-text underline underline-offset-4'
-  if (href.startsWith('/legal')) {
+  if (href.startsWith('/')) {
     const cible = DOCUMENTS_JURIDIQUES.find((d) => href === `/legal/${d.slug}`)
     return <Link to={href} className={classe}>{brut ? (cible ? cible.titre : 'Documents juridiques') : children}</Link>
   }

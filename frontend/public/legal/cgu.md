@@ -1,6 +1,6 @@
 # Conditions Générales d'Utilisation (CGU)
 
-**Dernière mise à jour : 23 décembre 2026**
+**Dernière mise à jour : 24 décembre 2026**
 
 ## 1. Présentation du Service
 
@@ -123,6 +123,24 @@ analyses, recommandations) appartiennent à l'Utilisateur. Synorix renonce
 L'IA peut se tromper. L'Utilisateur reconnaît et accepte que les contenus
 générés sont indicatifs et nécessitent une relecture humaine avant tout
 usage officiel.
+
+### 6.4 Marque des textes rédigés par l'IA
+
+Le règlement européen sur l'intelligence artificielle (UE 2024/1689,
+article 50) impose de marquer ce qu'une IA rédige, dans une forme qu'un
+logiciel sait lire. Chaque mémoire technique exporté, en Word comme en PDF,
+porte donc cette marque dans les propriétés du fichier. Elle ne se voit ni à
+l'écran ni à l'impression, et ne nomme ni l'Utilisateur ni Synorix. Le texte
+garde aussi le filigrane qu'Anthropic, fournisseur du modèle, met dans les
+mots.
+
+Toute personne qui reçoit le document peut lire la marque, sans compte, sur la
+page [Vérifier un document](/verifier-un-document).
+
+L'Utilisateur s'interdit de retirer ou de falsifier ces marques pour cacher
+qu'une IA a été utilisée. Il reste libre de corriger, de compléter, de mettre
+en page et de convertir ses documents. Si le règlement d'une consultation
+demande de déclarer l'usage d'une IA, cette déclaration lui revient.
 
 ## 7. Données à caractère personnel
 

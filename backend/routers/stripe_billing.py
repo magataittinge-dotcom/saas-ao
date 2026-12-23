@@ -49,7 +49,7 @@ OFFRES_PAYANTES = ("essentiel", "pro", "business")
 # La date du plus récent des trois textes acceptés en s'abonnant (CGV, CGU, accord de traitement des données :
 # frontend/public/legal/). Stripe la garde avec l'abonnement : elle dit, des années plus tard, quel texte a été accepté ;
 # git garde chaque version. Un de ces textes redaté sans elle fait rougir tests/test_pages_legales_audit_11.py.
-VERSION_CONDITIONS = "2026-12-23"
+VERSION_CONDITIONS = "2026-12-24"
 # La phrase de l'appli (frontend/src/components/offres/AccordConditions.tsx), redite au-dessus du bouton de paiement.
 ACCORD = ("En vous abonnant, vous acceptez les [conditions de vente]({site}/legal/cgv), les [conditions d’utilisation]"
           "({site}/legal/cgu) et l’[accord de traitement des données]({site}/legal/traitement-des-donnees).")
