@@ -11,7 +11,7 @@ test('App.tsx : aucun écran importé en dur, tous en React.lazy, sous un Suspen
   const app = sansCommentaires(lire('src/App.tsx'))
   const durs = importsStatiques(app).filter((s) => /^@\/(routes|components\/layout)\//.test(s))
   assert.deepEqual(durs, [], `importés en dur : ${durs.join(', ')}`)
-  const ecrans = ['Landing', 'Login', 'Register', 'Pricing', 'Legal', 'Dashboard', 'Projects', 'NewProject',
+  const ecrans = ['Landing', 'Login', 'Register', 'Pricing', 'Legal', 'VerifierDocument', 'Dashboard', 'Projects', 'NewProject',
     'Project', 'Vault', 'Company', 'Settings', 'Billing', 'Tools']
   for (const e of ecrans) {
     assert.ok(new RegExp(`const ${e} = lazy\\(\\(\\) => import\\('@/routes/${e}'\\)\\)`).test(app), `${e} n'est pas en lazy`)

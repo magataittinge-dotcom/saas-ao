@@ -18,9 +18,9 @@ const TOUTES = DOCUMENTS_JURIDIQUES.map((d) => `/legal/${d.slug}`)
 
 test('les deux pieds de page mènent aux mêmes documents que les onglets ; un document qui en cite un autre y mène', () => {
   assert.deepEqual(adresses(rendre(<LegalFooter />)), TOUTES)
-  assert.deepEqual(adresses(rendre(<PiedPublic />)), TOUTES)
+  assert.deepEqual(adresses(rendre(<PiedPublic />)), [...TOUTES, '/verifier-un-document'])
   for (const { slug } of DOCUMENTS_JURIDIQUES) {
-    for (const [, vers] of texte(slug).matchAll(/\]\((\/[^)]*)\)/g)) assert.ok(TOUTES.includes(vers), `${slug} : ${vers}`)
+    for (const [, vers] of texte(slug).matchAll(/\]\((\/[^)]*)\)/g)) assert.ok([...TOUTES, '/verifier-un-document'].includes(vers), `${slug} : ${vers}`)
   }
 })
 

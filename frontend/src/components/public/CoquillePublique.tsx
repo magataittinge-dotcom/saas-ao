@@ -16,9 +16,10 @@ export const LIENS_JURIDIQUES = [
 
 const LIEN_PIED = 'inline-flex items-center rounded text-xs text-fg-2 underline-offset-4 transition-colors duration-fast ease-survol hover:text-fg hover:underline max-md:px-2.5 [@media(pointer:coarse)]:min-h-11 max-md:min-h-11'
 
-/** Le pied des pages publiques : l'année, les six documents juridiques. Rien d'autre. Au téléphone : les liens sur deux rangées
- *  de trois (jamais « Cookies » seul sur sa ligne), et le copyright sur sa propre ligne, sous un filet (jury, tour 3 : rangé dans
- *  la grille des liens, il se lisait comme un lien de plus). */
+/** Le pied des pages publiques : l'année, les six documents juridiques, et la page qui dit si un document porte la marque « rédigé
+ *  avec une IA » (qui en reçoit un doit pouvoir la trouver). Au téléphone : les documents sur deux rangées de trois (jamais
+ *  « Cookies » seul sur sa ligne), cette page sur la sienne, et le copyright sous un filet (jury, tour 3 : rangé dans la grille des
+ *  liens, il se lisait comme un lien de plus). */
 export function PiedPublic() {
   return (
     <footer className="relative border-t border-bord">
@@ -28,6 +29,7 @@ export function PiedPublic() {
           {LIENS_JURIDIQUES.map((l, i) => (
             <Link key={l.vers} to={l.vers} className={i % 3 === 0 ? `${LIEN_PIED} max-md:-ml-2.5` : LIEN_PIED}>{l.libelle}</Link>
           ))}
+          <Link to="/verifier-un-document" className={`${LIEN_PIED} max-md:col-span-3 max-md:-ml-2.5 max-md:justify-self-start`}>Vérifier un document</Link>
         </nav>
       </div>
     </footer>

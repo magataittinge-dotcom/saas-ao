@@ -19,6 +19,7 @@ const Login = lazy(() => import('@/routes/Login'))
 const Register = lazy(() => import('@/routes/Register'))
 const Pricing = lazy(() => import('@/routes/Pricing'))
 const Legal = lazy(() => import('@/routes/Legal'))
+const VerifierDocument = lazy(() => import('@/routes/VerifierDocument'))
 const Dashboard = lazy(() => import('@/routes/Dashboard'))
 const Projects = lazy(() => import('@/routes/Projects'))
 const NewProject = lazy(() => import('@/routes/NewProject'))
@@ -112,6 +113,7 @@ export function TableRoutes() {
       <Route path="/pricing" element={<Pricing />} />
       <Route path="/legal" element={<Legal />} />
       <Route path="/legal/:slug" element={<Legal />} />
+      <Route path="/verifier-un-document" element={<VerifierDocument />} />
       <Route
         path="/login/*"
         element={
