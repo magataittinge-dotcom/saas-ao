@@ -72,6 +72,12 @@ celery_app.conf.beat_schedule = {
         "task": "tasks.veille_modeles_ia.verifier_modeles",
         "schedule": crontab(minute=0, hour=6, day_of_week=1),
     },
+    # Sauvegarde de nuit (3 h, hors de Celery) — chaque matin à 6 h 30 UTC : un e-mail à l'exploitant si elle n'est pas
+    # allée au bout (services/sauvegardes.py).
+    "sauvegarde-de-nuit-chaque-matin": {
+        "task": "tasks.sauvegardes.surveiller",
+        "schedule": crontab(minute=30, hour=6),
+    },
     # Santé — battement des tâches planifiées : la tâche écrit l'heure dans Redis, `/api/health` la relit et répond
     # 503 quand le dernier battement a plus de 15 minutes (services/sante.py).
     "battement-sante-5min": {

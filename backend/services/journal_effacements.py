@@ -40,7 +40,7 @@ TYPES_D_OBJET = ("projet", "document", "reference", "qualification")     # ceux 
 TYPES_EFFACES = ("membre",)                                              # personne de l'équipe (``team_members``)
 _TYPES_PAR_EVENEMENT = {OBJET_SUPPRIME: TYPES_D_OBJET, OBJET_RESTAURE: TYPES_D_OBJET, OBJET_EFFACE: TYPES_EFFACES}
 
-# Les sauvegardes mensuelles vivent six mois (184 jours au plus) ; un mois de marge.
+# La plus vieille sauvegarde qu'on peut encore retrouver a 155 jours (BACKUP_RECOVERY.md § 2) ; deux mois de marge.
 JOURS_DE_CONSERVATION = 215
 _FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 _CHAMPS = ("v", "quand", "evenement", "organisation", "type", "objet", "echeance", "abonnements")   # liste fermée
