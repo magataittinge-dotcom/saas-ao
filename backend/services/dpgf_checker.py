@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from services.garde_archives import controler_tableur
+from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 
@@ -60,9 +60,12 @@ def check_dpgf(file_path: Path) -> dict:
             }
     except Exception as e:
         logger.warning("Contrôle de la DPGF impossible (%s) : %s", fichier_sans_nom(file_path), motif(e))
+        # Seule la garde des archives écrit pour l'utilisateur ; ailleurs, le texte peut citer un chemin du serveur.
+        suite = str(e) if isinstance(e, ArchiveDemesuree) else (
+            "ouvrez-le dans votre tableur, enregistrez-le au format .xlsx, puis redéposez-le")
         return {
             "valid": False,
-            "warnings": [f"Erreur de lecture du fichier : {e}"],
+            "warnings": [f"Tableur non lisible en l’état : {suite}"],
             "total_ht": None,
             "nb_lignes": 0,
             "nb_lignes_remplies": 0,

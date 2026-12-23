@@ -1572,7 +1572,8 @@ def _extract_zip_members(
                 except ZipBombError:
                     raise
                 except Exception as e:
-                    warnings.append(f"{base} : archive imbriquée non extractible ({e})")
+                    _log.warning("Archive imbriquée non extraite (projet %s) : %s", project_id, motif(e))
+                    warnings.append(f"{base} : archive imbriquée non extractible — déposez-la à part")
                 continue
 
             # AMÉLIORATION 9: track unsupported formats for warnings
@@ -1611,7 +1612,8 @@ def _extract_zip_members(
             except ZipBombError:
                 raise
             except Exception as e:
-                warnings.append(f"{base} : impossible de lire le fichier ({e})")
+                _log.warning("Fichier d'une archive non extrait (projet %s) : %s", project_id, motif(e))
+                warnings.append(f"{base} : fichier illisible dans l’archive — déposez-le à part")
                 if path.exists():
                     try:
                         path.unlink()
@@ -1905,6 +1907,9 @@ def detect_lots(
     return {"status": "detecting_lots", "progress": 0, "detail": "Démarrage de la détection..."}
 
 
+_MSG_LOTS_ECHEC = "Les lots du dossier n’ont pas pu être repérés. Réessayez dans un instant."
+
+
 @chronometre("lots")
 def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root_str: str, sans_ia: bool = False) -> None:
     """Background thread: run lot detection with real progress updates to DB
@@ -2063,11 +2068,11 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
             if project:
                 project.processing_status = "error"
                 project.processing_progress = 0
-                project.processing_detail = f"Erreur: {str(e)[:200]}"
+                project.processing_detail = _MSG_LOTS_ECHEC
                 db.commit()
         finally:
             db.close()
-        pipeline_tracker.fail_pipeline(project_id, str(e)[:200])
+        pipeline_tracker.fail_pipeline(project_id, _MSG_LOTS_ECHEC)
 
 
 class LotRenamePayload(BaseModel):

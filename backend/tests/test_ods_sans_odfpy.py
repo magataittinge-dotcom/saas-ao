@@ -77,7 +77,7 @@ def ods(tmp_path):
 def test_controle_de_dpgf_sans_odfpy(sans_odfpy, ods):
     from services.dpgf_checker import check_dpgf
     rapport = check_dpgf(ods)
-    assert not any("Erreur de lecture" in w for w in rapport["warnings"]), rapport
+    assert not any("non lisible" in w for w in rapport["warnings"]), rapport
     assert rapport["nb_lignes_remplies"] >= 2
 
 
