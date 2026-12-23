@@ -16,7 +16,8 @@ def build_engine_kwargs(database_url: str) -> dict:
     is_sqlite_memory = is_sqlite and (
         ":memory:" in database_url or "mode=memory" in database_url
     )
-    kwargs: dict = {"pool_pre_ping": True}
+    # hide_parameters : le texte d'une erreur SQL ne recopie pas les valeurs de la requête (texte d'un mémoire, noms).
+    kwargs: dict = {"pool_pre_ping": True, "hide_parameters": True}
     if scheme.startswith("postgres"):
         # O5 : (pool_size + max_overflow) × nb de process ≤ max_connections.
         # 15 conn max/process × (4 workers API + 2 Celery) = 90 < 100 (défaut

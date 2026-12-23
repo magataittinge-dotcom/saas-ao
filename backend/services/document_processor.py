@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple, Union
 
+from services.journaux import motif
 from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_document
 
 from services.garde_archives import controler_archive_office, controler_tableur
@@ -116,10 +117,10 @@ class DocumentProcessor:
             text, pages, illisibles, avertissement = self._do_extract(
                 content, lower, max_pages, on_page, on_pages)
         except PdfIllisible as e:
-            logger.warning(f"Extraction failed for {filename}: {e}")
+            logger.warning("Texte d'un PDF non extrait : %s", e.code)
             return "", None, _WARN_PASSWORD if e.code == ERREUR_MOT_DE_PASSE else _WARN_UNREADABLE
         except Exception as e:
-            logger.warning(f"Extraction failed for {filename}: {e}")
+            logger.warning("Texte d'une pièce %s non extrait : %s", Path(lower).suffix, motif(e))
             return "", None, (_WARN_TABLEUR_ILLISIBLE if lower.endswith(_EXTENSIONS_TABLEUR)
                               else _WARN_UNREADABLE)
 

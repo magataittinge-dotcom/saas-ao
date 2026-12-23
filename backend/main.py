@@ -12,6 +12,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 from config import get_settings
 from database import Base, engine
+from services.journaux import FicheDeRequete, chemin_sans_nom, motif
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +147,7 @@ def _backfill_project_doc_types(version: str):
 
         marker.touch()
     except Exception as e:
-        logger.warning(f"Backfill {version} skipped: {e}")
+        logger.warning("Backfill %s skipped: %s", version, motif(e))
 
 
 def _backfill_filename_encoding(version: str) -> None:
@@ -187,7 +188,7 @@ def _backfill_filename_encoding(version: str) -> None:
             db.close()
         marker.touch()
     except Exception as e:
-        logger.warning(f"Backfill {version} skipped: {e}")
+        logger.warning("Backfill %s skipped: %s", version, motif(e))
 
 
 def _run_data_backfills() -> None:
@@ -200,7 +201,7 @@ def _run_data_backfills() -> None:
             _backfill_project_doc_types(version="v3")
             _backfill_filename_encoding(version="v4")
     except Exception as exc:
-        logger.warning("Backfills de données ignorés: %s", exc)
+        logger.warning("Backfills de données ignorés: %s", motif(exc))
 
 
 def _prepare_schema() -> None:
@@ -233,7 +234,7 @@ def _reconcile_orphans_at_boot():
         finally:
             db.close()
     except Exception as exc:
-        logger.warning("Réconciliation des runs orphelins ignorée: %s", exc)
+        logger.warning("Réconciliation des runs orphelins ignorée: %s", motif(exc))
 
 
 _reconcile_orphans_at_boot()
@@ -282,7 +283,7 @@ app.add_middleware(LimiteGlobaleMiddleware)
 # ── Global exception handler — never leak stack traces in prod ───────────────
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Unhandled exception on {request.method} {request.url.path}: {exc}", exc_info=True)
+    logger.error("Unhandled exception on %s %s", request.method, chemin_sans_nom(request.url.path), exc_info=True)
     if settings.DEBUG:
         return JSONResponse(status_code=500, content={"detail": str(exc)})
     return JSONResponse(status_code=500, content={"detail": "Erreur interne du serveur"})
@@ -445,7 +446,6 @@ app.add_middleware(
 
 # Ligne d'accès du journal : organisation et utilisateur de chaque requête (services/journaux.py). Ajouté en dernier,
 # donc le plus à l'extérieur : la fiche est ouverte avant tout autre middleware.
-from services.journaux import FicheDeRequete  # noqa: E402
 app.add_middleware(FicheDeRequete)
 
 # Routers
@@ -515,7 +515,7 @@ def _base_repond() -> bool:
             conn.execute(_text("SELECT 1"))
         return True
     except Exception as exc:
-        logger.warning("health: DB check failed: %s", exc)
+        logger.warning("health: DB check failed: %s", motif(exc))
         return False
 
 

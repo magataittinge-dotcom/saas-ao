@@ -1079,9 +1079,12 @@ Breaches surface as a Coach explainer: *"Limite quotidienne atteinte, reprise à
   méthode, chemin, code, durée jusqu'au début de la réponse. Un middleware ASGI, le plus à l'extérieur, ouvre une fiche
   par requête ; `get_auth_user`, `get_auth_user_short` et la signature d'un fichier la remplissent (`identifier`) ; le
   format d'accès d'uvicorn la relit. Un fichier y est désigné par son identifiant, jamais par son nom ni sa signature.
-- **Lignes de l'appli** (API, worker, beat) : bibliothèque standard, texte libre, masquées à la sortie comme les
-  événements du suivi des erreurs (§9.1), adresses IP gardées. Le coût et la durée des appels à l'IA y ont leurs lignes
-  (`services/jetons.py`) ; le coût fait foi en base (`couts_ia`).
+- **Lignes de l'appli** (API, worker, beat) : bibliothèque standard, texte libre. Un appel au journal ne cite pas ce
+  qu'un client a écrit ou déposé : une pièce s'y dit par son identifiant (`fichier_sans_nom` quand on n'a que son
+  chemin), une erreur par `motif(exc)` (type, endroit du code, code de réponse, contrainte de la base ; le texte
+  seulement pour les API de l'IA et du paiement). `tests/test_journaux_sans_contenu.py` refuse le reste. Filet : tout
+  passe à la sortie par les masques du suivi des erreurs (§9.1), adresses IP gardées. Le coût et la durée des appels à
+  l'IA y ont leurs lignes (`services/jetons.py`) ; le coût fait foi en base (`couts_ia`).
 - **Traces d'usage en base** : `audit_logs` (§7.12). Lire le journal après une intrusion : `docs/DEPLOYMENT.md` § 12.2.
 
 ### 9.3 Key metrics

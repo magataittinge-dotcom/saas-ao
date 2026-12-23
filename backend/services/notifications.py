@@ -21,6 +21,7 @@ from models.document import Document
 from models.notification import NOTIFICATION_TYPES, Notification
 from models.project import Project
 from models.user import User
+from services.journaux import motif
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ def notify(
                     _send_email(recipients, titre, corps)
             except Exception as exc:
                 # L'email est best-effort : l'in-app est déjà en base.
-                logger.warning("Envoi email notification %s échoué : %s", type, exc)
+                logger.warning("Envoi email notification %s échoué : %s", type, motif(exc))
 
     return notification
 

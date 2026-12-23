@@ -281,7 +281,7 @@ def test_rien_au_journal_ne_nomme_un_client_ni_n_ouvre_un_fichier(serveur):
     assert "banc.metier — Webhook refusé pour [e-mail], pièce « [fichier].pdf », adresse 198.51.100.7" in erreurs
     assert "ValueError: valeur refusée pour [e-mail], pièce « [fichier].pdf »" in erreurs
     assert re.search(r'File ".*tests/banc_journaux\.py", line \d+, in erreur\b', erreurs)
-    assert "IntegrityError" in erreurs and "[parameters: masqués]" in erreurs
+    assert "IntegrityError" in erreurs and "[SQL parameters hidden" in erreurs      # database.py : hide_parameters
     assert re.search(r"^ +\| DETAIL: \[masqué\]$", erreurs, re.M)      # une erreur de l'appli sort en « groupe »
 
 

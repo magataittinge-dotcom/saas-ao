@@ -26,6 +26,7 @@ from models.project import Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
+from services.journaux import motif
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -224,7 +225,7 @@ async def upload_completed_template(
             # R8 — parse openpyxl/xlrd hors event-loop (règle WSL2).
             report = await asyncio.to_thread(check_dpgf, abs_path)
         except Exception as exc:
-            logger.warning("Contrôle DPGF impossible pour %s : %s", safe_name, exc)
+            logger.warning("Contrôle DPGF impossible (pièce %s) : %s", pd.id, motif(exc))
             report = None
         if report is not None:
             if report.get("valid") and not report.get("nb_lignes_vides"):

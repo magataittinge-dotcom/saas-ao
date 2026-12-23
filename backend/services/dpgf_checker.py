@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from services.garde_archives import controler_tableur
+from services.journaux import fichier_sans_nom, motif
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ def check_dpgf(file_path: Path) -> dict:
                 "nb_lignes_vides": 0,
             }
     except Exception as e:
-        logger.warning(f"DPGF check failed for {file_path}: {e}")
+        logger.warning("Contrôle de la DPGF impossible (%s) : %s", fichier_sans_nom(file_path), motif(e))
         return {
             "valid": False,
             "warnings": [f"Erreur de lecture du fichier : {e}"],

@@ -13,6 +13,8 @@ import logging
 import re
 from typing import Dict, List, Tuple
 
+from services.journaux import motif
+
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
@@ -77,7 +79,7 @@ def contextualize_articles(articles: List[dict], batch_size: int = 25) -> Dict[s
             from json_repair import repair_json
             parsed = json.loads(repair_json(m.group(0)))
         except Exception as e:
-            logger.warning("contextualizer : batch %d JSON invalide (%s)", i // batch_size, e)
+            logger.warning("contextualizer : batch %d JSON invalide (%s)", i // batch_size, motif(e))
             continue
 
         batch_refs = {a["ref"] for a in batch}

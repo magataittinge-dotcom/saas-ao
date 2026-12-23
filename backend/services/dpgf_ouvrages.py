@@ -32,6 +32,7 @@ from typing import Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from models.project import TYPES_GRILLES_DE_PRIX
 from services.garde_archives import controler_tableur
+from services.journaux import motif
 from services.lecture_ods import onglets_ods
 from services.document_tagger import get_documents_for_lot, rattache_au_lot
 
@@ -417,7 +418,7 @@ def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path
                 if retenues:
                     blocs.append((doc.file_name, nom_onglet, retenues))
         except Exception as e:
-            logger.warning("Ouvrages DPGF illisibles pour %s : %s", doc.file_name, e)
+            logger.warning("Ouvrages DPGF illisibles (pièce %s) : %s", doc.id, motif(e))
     if not blocs:
         return ""
     sortie = [

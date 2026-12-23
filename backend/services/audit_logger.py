@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from models.audit_log import AuditLog
 from models.user import User
+from services.journaux import motif
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ def log_action(
         db.add(row)
         db.commit()
     except Exception as exc:
-        logger.warning("audit_log insert failed for action=%s: %s", action, exc)
+        logger.warning("audit_log insert failed for action=%s: %s", action, motif(exc))
         try:
             db.rollback()
         except Exception:

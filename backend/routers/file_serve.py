@@ -118,8 +118,8 @@ def _authorize_path(file_path: str, org_id: str, db: Session) -> None:
         return
 
     logger.warning(
-        "file_serve: refused access to unknown prefix %r for org %s",
-        head, org_id,
+        "file_serve: refused access to unknown prefix %s for org %s",
+        journaux.mot_cle(head), org_id,
     )
     raise HTTPException(status_code=403, detail="Accès interdit")
 

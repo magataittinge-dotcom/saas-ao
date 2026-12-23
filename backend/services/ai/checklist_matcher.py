@@ -333,8 +333,7 @@ def match_requirement_to_checklist_item(
             logger.warning(
                 "match_requirement: %d templates of type=%s found for project=%s — "
                 "using the first (%s)",
-                len(templates), expected_template_type, project_id,
-                templates[0].file_name,
+                len(templates), expected_template_type, project_id, templates[0].id,
             )
 
         if templates:

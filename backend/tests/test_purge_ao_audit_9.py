@@ -9,6 +9,7 @@ Défauts lus dans le code par l'audit, prouvés ici avec les clés étrangères 
 """
 import logging
 import os
+import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -407,24 +408,7 @@ def test_le_message_et_le_journal_d_un_echec_ne_portent_que_des_comptes(db_sessi
     for texte in (" ".join(envois[0]), journal):
         for interdit in ("AO secret", "Gueux", "projet-xyz", "confidentiel", "projects/", str(racine)):
             assert interdit not in texte
-    assert "PermissionError" in journal and "purger_ao_supprimes" in journal and "Permission denied" in journal
-
-
-def test_le_motif_d_un_refus_de_la_base_nomme_la_contrainte_sans_citer_la_ligne():
-    class _Diag:
-        constraint_name = "plans_memoire_project_id_fkey"
-        table_name = "plans_memoire"
-
-    class _Pilote(Exception):
-        diag = _Diag()
-
-    from sqlalchemy.exc import IntegrityError
-    exc = IntegrityError("DELETE FROM projects WHERE projects.id = %(id_1)s", {"id_1": "projet-xyz"},
-                         _Pilote('Key (id)=(projet-xyz) is still referenced from table "plans_memoire".'))
-    motif = purge._motif(exc)
-    assert "IntegrityError" in motif and "plans_memoire_project_id_fkey" in motif and "plans_memoire" in motif
-    assert "projet-xyz" not in motif and "DELETE" not in motif
-    assert purge._motif(ValueError("projet-xyz")) == "ValueError"
+    assert re.search(r"PermissionError ; \w+\.py:\d+ ; Permission denied", journal)
 
 
 def test_la_tache_planifiee_signale_son_bilan(db_session, test_org, racine, monkeypatch):
