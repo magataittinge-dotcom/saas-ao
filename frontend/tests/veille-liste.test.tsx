@@ -12,9 +12,11 @@ import { jourCourt } from '@/lib/mesAO'
 import { lire, sansCommentaires } from './outils/sources'
 import type { AvisVeille } from '@/services/veille'
 
+/** Le jour qu'il sera à Paris dans n jours, comme le produit le compte : à 23 h UTC, Paris est déjà au lendemain. */
 const plusJours = (n: number) => {
-  const d = new Date(); d.setDate(d.getDate() + n)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const d = new Date(`${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date())}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
 }
 const avis = (id: string, p: Partial<AvisVeille> = {}): AvisVeille => ({
   id, id_boamp: `SIM-${id}`, objet: `Réhabilitation d’un groupe scolaire ${id} (exemple)`, acheteur: 'Commune de Valmont-sur-Exemple',

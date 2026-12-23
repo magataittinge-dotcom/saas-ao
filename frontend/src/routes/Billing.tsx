@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import { api } from '@/services/api'
 import type { Organization } from '@/types'
+import AccordConditions from '@/components/offres/AccordConditions'
 import GrilleOffres, { PHRASE_RESILIATION } from '@/components/offres/GrilleOffres'
 import { ESSAI_LIBELLE, nomPlan, prixLibelle, trouverOffre } from '@/lib/offres'
 import { messageErreur } from '@/lib/erreurs'
@@ -300,7 +301,10 @@ export default function Billing() {
               </Bouton>
             )}
           />
-          <p className="mt-4 text-xs text-fg-3">{PHRASE_RESILIATION}</p>
+          <div className="mt-4 grid gap-1.5">
+            <AccordConditions />
+            <p className="text-xs text-fg-3">{PHRASE_RESILIATION}</p>
+          </div>
         </>
       )}
 

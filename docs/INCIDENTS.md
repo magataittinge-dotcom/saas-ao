@@ -176,7 +176,7 @@ SQL
 | Données | Synorix est | Qui prévient |
 |---|---|---|
 | Comptes, facturation, journaux | responsable de traitement | Synorix prévient la CNIL, puis les personnes, selon le risque |
-| Tout ce que les clients déposent ou écrivent | sous-traitant | Synorix prévient **chaque client touché, le plus vite possible**, sans juger lui-même du risque. Le client prévient la CNIL et les personnes ; ses 72 heures partent, en principe, du message de Synorix |
+| Tout ce que les clients déposent ou écrivent | sous-traitant | Synorix prévient **chaque client touché, le plus vite possible et au plus tard 48 heures après l'avoir constatée** (accord de traitement des données, article 7), sans juger lui-même du risque. Le client prévient la CNIL et les personnes ; ses 72 heures partent, en principe, du message de Synorix |
 
 Une même intrusion est souvent les deux à la fois.
 

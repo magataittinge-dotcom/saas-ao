@@ -919,9 +919,9 @@ NotebookLM is consulted **only at build time**, never at runtime. The workflow t
 
 ### 7.8 Encryption
 
-- **At rest** — Postgres data dir on encrypted volume (LUKS); object-storage server-side encryption (SSE-S3).
-- **Coffre-fort docs** — additionally encrypted at the application level with AES-256-GCM and a per-account data key (envelope encryption; KEK in env, DEK in DB).
-- **In transit** — TLS 1.3 everywhere; HSTS 1y with `includeSubDomains; preload`.
+- **Échanges** : TLS 1.2 ou 1.3 (`deploy/nginx/synorix.conf`), HSTS deux ans ; e-mails en STARTTLS, certificat vérifié.
+- **Sauvegardes** : chiffrées avant de quitter le serveur (restic, §10.3).
+- **Sur le serveur** : ni la base ni les fichiers du coffre-fort ne sont chiffrés. Qui tient le serveur les lit, et la politique de confidentialité ne promet pas le contraire. Un chiffrement des pièces du coffre-fort par l'application reste à décider.
 
 ### 7.9 CSP & headers
 
@@ -1219,6 +1219,7 @@ CLERK_JWKS_URL=...
 STRIPE_SECRET_KEY=...
 STRIPE_WEBHOOK_SECRET=...
 STRIPE_PRODUCT_ESSENTIEL= / STRIPE_PRODUCT_PRO= / STRIPE_PRODUCT_BUSINESS=
+STRIPE_TAX_RATE=                    # vide = TVA non facturée
 FRONTEND_URL=https://synorix.tech
 # Plafonds et budget (§7.11, §8.10) ; 0 coupe
 PLAFOND_JOUR_ANALYSES=20  PLAFOND_JOUR_MEMOIRES=20  PLAFOND_JOUR_QUESTIONS=10
@@ -1291,6 +1292,8 @@ Used at sign-up to validate the customer's SIRET, ensure the entity is active, a
 - Subscriptions (Pro / Business) — **carte uniquement en V1** (`payment_method_types=["card"]`) ; **pas de SEPA** (migration d'entité juridique : les mandats ne migrent pas entre comptes Stripe)
 - Provider abstrait (`billing_provider`, `billing_country`) déjà en place — prêt pour la migration d'entité
 - Customer Portal for self-service plan management
+- **Conditions acceptées** : la date de version des CGV (`VERSION_CONDITIONS`) part avec le paiement, sur la session et sur la fiche de l'abonnement ; `audit_logs` dit qui l'a lancé (`abonnement.conditions_acceptees`)
+- **Factures** : adresse du client demandée au paiement, TVA seulement si `STRIPE_TAX_RATE` est posé ; le reste se règle chez Stripe (`docs/DEPLOYMENT.md` § 6)
 - Webhooks for `customer.subscription.updated` → updates `accounts.subscription_status` ; `customer.subscription.deleted` exécute une suppression de compte programmée (D23, §7.13) ou rend l'offre gratuite ; un `updated` qui reprend le renouvellement retire la demande. La route du webhook est synchrone (`def`), son corps brut lu par une dépendance asynchrone (P2-1).
 - **Le webhook et `verify-session` relisent l'abonnement chez le fournisseur** (`routers/stripe_billing.py`) : l'offre vient du **prix** de l'abonnement (`offre_de_l_abonnement`), jamais des métadonnées ; elle n'est ouverte que si l'abonnement vit (`active`, `trialing`) et appartient au client de l'organisation ; une session déjà appliquée n'écrit rien. `updated` n'agit que sur l'abonnement de l'organisation ; à la fin de l'abonnement suivi, un doublon payé encore vivant devient l'abonnement suivi au lieu d'un retour à l'offre gratuite. Fournisseur injoignable pendant la relecture, sur `checkout.session.completed` comme sur `customer.subscription.updated` (et `paused`, `resumed`, traités comme lui) : 503, Stripe réessaie jusqu'à trois jours. L'abonnement suivi qui, relu, n'est plus payé (`unpaid`, `paused`, terminé) rend l'offre : offre gratuite, ou offre d'un doublon payé encore vivant ; `past_due` garde l'accès tant que Stripe relance le paiement. Seul l'abonnement suivi peut faire perdre une offre : une offre ouverte à la main, sans abonnement suivi, ne bouge pas. Aucun `invoice.*` n'est traité. Avant chaque session de paiement, les sessions encore ouvertes du client sont expirées ; un abonnement payé en doublon (S-13) n'est ni résilié ni remboursé d'office : ligne `paiement.abonnement_doublon` au journal d'audit et alerte `logger.error` (identifiants seulement).
 - **Production keys** activated before V1.0 ships

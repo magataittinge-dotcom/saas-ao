@@ -16,7 +16,9 @@ export default function Register() {
       sousCarte={(
         <p className="text-xs text-fg-2">
           En créant votre compte, vous acceptez les <Link to="/legal/cgu" className={LIEN}>conditions d’utilisation</Link> et
-          la <Link to="/legal/politique-confidentialite" className={LIEN}>politique de confidentialité</Link>.
+          l’<Link to="/legal/traitement-des-donnees" className={LIEN}>accord de traitement des données</Link>.
+          La <Link to="/legal/politique-confidentialite" className={LIEN}>politique de confidentialité</Link> dit
+          ce que Synorix fait des vôtres.
         </p>
       )}>
       <SignUp routing="path" path="/register" signInUrl="/login" />

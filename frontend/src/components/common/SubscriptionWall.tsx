@@ -4,6 +4,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { Dialogue } from '@/components/ui/dialogue'
 import { Message } from '@/components/ui/message'
 import { api } from '@/services/api'
+import AccordConditions from '@/components/offres/AccordConditions'
 import GrilleOffres, { PHRASE_RESILIATION } from '@/components/offres/GrilleOffres'
 import { useAuthStore } from '@/stores/authStore'
 import { estRefusSiret } from '@/lib/refus'
@@ -112,6 +113,7 @@ export default function SubscriptionWall({ open, onClose, feature = 'analysis', 
       />
       {paie && <p className="text-sm text-fg-2">Le changement d’offre se fait sur le portail de paiement sécurisé de Stripe, qui s’ouvre à la place de cette page.</p>}
         {erreur && <Message ton="erreur">{erreur}</Message>}
+      {!paie && <AccordConditions />}
       <p className="text-xs text-fg-3">{PHRASE_RESILIATION}</p>
     </Dialogue>
   )

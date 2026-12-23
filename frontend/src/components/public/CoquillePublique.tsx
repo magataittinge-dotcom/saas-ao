@@ -10,14 +10,15 @@ export const LIENS_JURIDIQUES = [
   { vers: '/legal/cgu', libelle: 'CGU' },
   { vers: '/legal/cgv', libelle: 'CGV' },
   { vers: '/legal/politique-confidentialite', libelle: 'Confidentialité' },
+  { vers: '/legal/traitement-des-donnees', libelle: 'Accord RGPD' },
   { vers: '/legal/cookies', libelle: 'Cookies' },
 ] as const
 
 const LIEN_PIED = 'inline-flex items-center rounded text-xs text-fg-2 underline-offset-4 transition-colors duration-fast ease-survol hover:text-fg hover:underline max-md:px-2.5 [@media(pointer:coarse)]:min-h-11 max-md:min-h-11'
 
-/** Le pied des pages publiques : l'année, les cinq documents juridiques. Rien d'autre. Au téléphone : les liens sur deux rangées
- *  (trois, puis deux : jamais « Cookies » seul sur sa ligne), et le copyright sur sa propre ligne, sous un filet (jury, tour 3 : rangé
- *  dans la grille des liens, il se lisait comme un sixième lien). */
+/** Le pied des pages publiques : l'année, les six documents juridiques. Rien d'autre. Au téléphone : les liens sur deux rangées
+ *  de trois (jamais « Cookies » seul sur sa ligne), et le copyright sur sa propre ligne, sous un filet (jury, tour 3 : rangé dans
+ *  la grille des liens, il se lisait comme un lien de plus). */
 export function PiedPublic() {
   return (
     <footer className="relative border-t border-bord">

@@ -12,12 +12,12 @@ test('pied de page : sur la grille du contenu (le conteneur de la coquille), plu
   assert.doesNotMatch(html, /max-w-\[1680px\]|max-w-6xl|mx-auto|px-6/)
 })
 
-test('pied de page au téléphone : deux rangées de trois (cinq liens et le copyright), aucun mot seul sur sa ligne', () => {
+test('pied de page au téléphone : deux rangées de trois liens, puis le copyright sur la sienne ; aucun mot seul sur sa ligne', () => {
   const html = renderToStaticMarkup(<MemoryRouter><LegalFooter /></MemoryRouter>)
   assert.match(html, /max-md:grid max-md:grid-cols-\[auto_auto_auto\]/)
   assert.match(html, /<nav[^>]*class="[^"]*max-md:contents/)
-  assert.equal((html.match(/<a /g) ?? []).length, 5)
-  assert.match(html, /<span class="[^"]*max-md:order-last[^"]*">© \d{4} Synorix<\/span>/)
+  assert.equal((html.match(/<a /g) ?? []).length, 6)
+  assert.match(html, /<span class="[^"]*max-md:order-last max-md:col-span-3[^"]*">© \d{4} Synorix<\/span>/)
 })
 
 test('la coquille ne force plus la nuit sur un écran : <main> ne porte un thème que si la liste le demande, et elle ne le demande plus', () => {

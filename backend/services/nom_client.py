@@ -4,7 +4,7 @@ professionnels gardent leur nom."""
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Any, Optional
 
 # Civilités conservées telles quelles devant les initiales.
 _CIVILITES = {"m", "m.", "mr", "mme", "mlle", "mle", "monsieur", "madame", "mademoiselle", "dr", "me", "pr"}
@@ -31,3 +31,9 @@ def nom_client_affiche(maitre_ouvrage: Optional[str], client_type: Optional[str]
     if client_type == "particulier" and not nom_complet:
         return initiales(nom)
     return nom
+
+
+def nom_du_client(reference: Any) -> str:
+    """Le nom à écrire pour cette référence, partout où il sort de l'appli : fiche, Word du mémoire, envoi au modèle."""
+    return nom_client_affiche(reference.maitre_ouvrage, getattr(reference, "client_type", None),
+                              getattr(reference, "client_nom_complet", False))

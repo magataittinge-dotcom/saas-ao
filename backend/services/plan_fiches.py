@@ -18,6 +18,7 @@ import re
 from typing import Any
 
 from services.memoire_criteres import _COURANTES, _racines, _racines_precises, _est_prix
+from services.nom_client import nom_du_client
 from services.plan_memoire import _theme_de
 
 MAX_EXIGENCES = 8
@@ -138,9 +139,9 @@ def lignes_de_la_fiche(fiche: dict | None, references: dict[str, Any], equipe: d
     lignes = []
     refs = [references[i] for i in (f.get("references") or []) if i in references]
     if refs:
+        details = [", ".join(str(x) for x in (nom_du_client(r), r.annee) if x) for r in refs]
         lignes.append("Références à mettre en avant : " + " ; ".join(
-            f"{r.intitule}" + (f" ({', '.join(str(x) for x in (r.maitre_ouvrage, r.annee) if x)})" if (r.maitre_ouvrage or r.annee) else "")
-            for r in refs))
+            f"{r.intitule}" + (f" ({d})" if d else "") for r, d in zip(refs, details)))
     gens = [equipe[i] for i in (f.get("personnes") or []) if i in equipe]
     if gens:
         lignes.append("Personnes à présenter : " + " ; ".join(f"{m.name} ({m.role})" for m in gens))

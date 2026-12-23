@@ -57,6 +57,7 @@ def _build(name: str) -> BillingProvider:
         return StripeProvider(
             api_key=s.STRIPE_SECRET_KEY,
             webhook_secret=s.STRIPE_WEBHOOK_SECRET,
+            taux_tva=s.STRIPE_TAX_RATE,
         )
 
     raise ValueError(

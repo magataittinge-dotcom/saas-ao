@@ -22,7 +22,7 @@ from models.project import TYPE_AE, TYPES_GRILLES_DE_PRIX
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.dpgf_ouvrages import est_tableur
 from services.journaux import motif
-from services.nom_client import nom_client_affiche
+from services.nom_client import nom_du_client
 import logging
 
 logger = logging.getLogger(__name__)
@@ -521,7 +521,7 @@ class MemoireGenerator:
             {
                 "intitule": r.intitule,
                 # Un client particulier n'entre dans le prompt que par ses initiales, sauf accord coché (RGPD, 0031).
-                "maitre_ouvrage": nom_client_affiche(r.maitre_ouvrage, getattr(r, "client_type", None), getattr(r, "client_nom_complet", False)) or None,
+                "maitre_ouvrage": nom_du_client(r) or None,
                 "lot": r.lot,
                 "montant_ht": r.montant_ht,
                 "annee": r.annee,

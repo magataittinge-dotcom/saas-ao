@@ -193,6 +193,7 @@ STRIPE_WEBHOOK_SECRET=whsec_XXX
 STRIPE_PRODUCT_ESSENTIEL=prod_XXX      # produit Stripe de l'offre Essentiel ; vide = paiement en ligne de l'offre fermé (503)
 STRIPE_PRODUCT_PRO=prod_XXX            # produit Pro du mode réel ; obligatoire avec sk_live_ (refus de démarrer sinon)
 STRIPE_PRODUCT_BUSINESS=prod_XXX       # produit Business du mode réel ; obligatoire avec sk_live_ (refus de démarrer sinon)
+STRIPE_TAX_RATE=                       # taux de TVA (txr_…) ajouté à chaque nouvel abonnement ; vide = TVA non facturée
 FRONTEND_URL=https://synorix.tech
 METRICS_TOKEN=$(openssl rand -hex 32)  # ops : /api/metrics, détail de /api/health, essai du suivi des erreurs — sans lui, fermés (404)
 SENTRY_DSN=                            # suivi des erreurs (§ 12.3) ; vide = éteint
@@ -216,7 +217,7 @@ Valeur par défaut entre parenthèses ; pour les plafonds, `0` coupe la garde.
 | IA | `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY` (vide), `RAG_ENRICHMENT` (false), `SYNORIX_ANALYSE_DEMO` (false, interdit en production), `COUT_USD_EUR` (0.92) | Clés ; le RAG reste coupé en V1 ; taux indicatif du journal des coûts. |
 | Modèles d'IA, par rôle (`config/modeles_ia.py`, `services/ai/modeles.py`) | `MODELE_ANALYSE_FIN` (Sonnet 4.6 : analyse, passe 1), `MODELE_ANALYSE_RAPIDE` (Sonnet 4.6 : analyse, passe 2, pièces communes et pièces du lot), `MODELE_LECTURE_COURTE` (Sonnet 4.6 : filet des lots, import d'un ancien mémoire), `MODELE_REDACTION` (Sonnet 5.5 : mémoire, « Refaire », réécriture d'un passage, C1, C2), `MODELE_PETIT` (Haiku 4.5 : reformulation du profil, dépôts, « Préparer les questions », pré-vol, C3, C4, corpus), `MODELE_PLONGEMENT` (voyage-context-3) et `MODELE_RECLASSEMENT` (rerank-2.5) : corpus, Voyage, non comptés dans `couts_ia` ; `MEMOIRE_MODELE` = ancien nom de `MODELE_REDACTION` | Une variable désigne un rôle ; vide ou absente = défaut du fichier, seul endroit qui nomme les versions, avec leurs tarifs. L'API refuse de démarrer (**DEBUG compris**) si une variable désigne un modèle Anthropic sans tarif dans ce fichier : « MODELE_X désigne « … », qui n'a pas de tarif dans config/modeles_ia.py. Ajoutez son tarif ou corrigez la variable. ». `MEMOIRE_MODELE` est encore lu quand `MODELE_REDACTION` est vide, avec un avertissement au démarrage (renommer la variable). Tous les rôles agissent : chaque site d'appel résout son modèle à l'appel, et le coût (`couts_ia`, script `scripts/couts_journal.py`) se calcule sur la table de tarifs de ce même fichier, palier de longueur compris, appel par appel. Un nom de modèle ne figure nulle part ailleurs (test `tests/test_modeles_porte_fermee_1_4.py`). Changer de modèle, du modèle détecté au retour arrière : `docs/changer-de-modele.md`. |
 | Connexion | `CLERK_SECRET_KEY`, `CLERK_JWKS_URL` | Instance Clerk (développement ou production, VPS.md B5). |
-| Paiement | `BILLING_PROVIDER` (stripe), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRODUCT_ESSENTIEL` (vide), `STRIPE_PRODUCT_PRO` et `STRIPE_PRODUCT_BUSINESS` (vides = produits du mode test, seulement avec une clé `sk_test_`) | Carte seulement ; webhook sur `https://synorix.tech/api/stripe/webhook`, événements `checkout.session.completed`, `customer.subscription.updated` et `customer.subscription.deleted` (`customer.subscription.paused` et `resumed` sont acceptés aussi). Réglage Stripe des paiements échoués (`https://dashboard.stripe.com/settings/billing/automatic`, « Manage failed payments ») : après les relances, **annuler l'abonnement** (`canceled`) ou le **marquer impayé** (`unpaid`) ; jamais le laisser en retard de paiement (`past_due`), qui garderait l'offre ouverte sans paiement. Avec une clé `sk_live_`, l'API refuse de démarrer hors `DEBUG` si `STRIPE_PRODUCT_PRO` ou `STRIPE_PRODUCT_BUSINESS` est vide (ou vaut un produit du mode test). Le montant facturé est le **prix par défaut** de chaque produit dans le tableau de bord Stripe, pas une valeur du code. |
+| Paiement | `BILLING_PROVIDER` (stripe), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRODUCT_ESSENTIEL` (vide), `STRIPE_PRODUCT_PRO` et `STRIPE_PRODUCT_BUSINESS` (vides = produits du mode test, seulement avec une clé `sk_test_`), `STRIPE_TAX_RATE` (vide = TVA non facturée) | Carte seulement ; webhook sur `https://synorix.tech/api/stripe/webhook`, événements `checkout.session.completed`, `customer.subscription.updated` et `customer.subscription.deleted` (`customer.subscription.paused` et `resumed` sont acceptés aussi). Le portail, les impayés, les e-mails et les factures se règlent dans le tableau de bord : tableaux plus bas. Avec une clé `sk_live_`, l'API refuse de démarrer hors `DEBUG` si `STRIPE_PRODUCT_PRO` ou `STRIPE_PRODUCT_BUSINESS` est vide (ou vaut un produit du mode test). Le montant facturé est le **prix par défaut** de chaque produit dans le tableau de bord Stripe, pas une valeur du code. |
 | Plafonds d'usage (S-01 à S-06, D8, D24) | `PLAFOND_JOUR_ANALYSES` (20), `PLAFOND_JOUR_MEMOIRES` (20), `PLAFOND_JOUR_QUESTIONS` (10, « Préparer les questions »), `IMPORT_MEMOIRE_MAX_PAR_JOUR` (5), `REFORMULER_MAX_PAR_JOUR` (30), `BUDGET_IA_JOUR_EUR` (60), `BUDGET_IA_FORFAIT_ANALYSE_EUR` (3), `BUDGET_IA_COUT_APPEL_ANALYSE_EUR` (0.10, réservation d'une analyse = appels pondérés × ce coût, au moins le forfait), `BUDGET_IA_FORFAIT_MEMOIRE_EUR` (1.5), `BUDGET_IA_FORFAIT_REFAIRE_EUR` (0.5), `BUDGET_IA_FORFAIT_APPEL_EUR` (0.2), `BUDGET_IA_RESERVATION_MINUTES` (120) | Par organisation et par jour, toutes offres. Au-delà : « Plafond du jour atteint. Il se remet à zéro demain. » |
 | Plafonds communs (audit 1d, 2d) | `BUDGET_IA_PLATEFORME_JOUR_EUR` (150), `BUDGET_IA_ESSAIS_JOUR_EUR` (30) | Dépense d'IA sur 24 h glissantes (réel + réservations vivantes) de toutes les organisations, puis des seules organisations gratuites ; 0 coupe. Au-delà : « Service momentanément saturé. Réessayez dans quelques heures. » pour tous, ou « Les essais gratuits du jour sont complets. Revenez demain, ou choisissez une offre. » pour les comptes gratuits. Ligne `ALERTE plafond IA` au journal, de niveau ERROR : avec le suivi des erreurs allumé (§ 12.3), elle arrive à l'exploitant. Contrôle au lancement, sans verrou global : deux lancements simultanés peuvent dépasser d'un forfait. La dépense du jour d'un compte supprimé reste comptée : ses lignes des dernières 24 h sont recopiées sans identifiant dans `depenses_ia_anonymes` (migration 0039), puis effacées (48 h au plus). |
 | Coût d'une analyse en unités (`services/borne_analyse.py`) | `ANALYSE_TRANCHES_PAR_UNITE` (30), `ANALYSE_COEF_RELECTURE` (0.75, borné à 0-1), `ANALYSE_APPELS_MAX_PAR_LANCEMENT` (300 ; 0 coupe le plafond), `ANALYSE_COUT_MAX_EUR` (8 ; 0 coupe la garde) | Appels pondérés par unité ; poids de la relecture des pièces communes de chaque lot ; plafond dur d'appels réels d'un lancement ; coût réel toléré par unité décomptée au lancement : au-delà, l'analyse s'arrête, ne livre aucun lot et rend toutes ses unités (ligne `calibrage` au journal à chaque lancement). |
@@ -260,6 +261,33 @@ une baisse d'offre au-delà du nouveau quota bloque jusqu'au renouvellement. Ave
 client pourrait encore prendre l'offre supérieure en fin de période, utiliser son quota, puis revenir à la sienne avant
 la facture suivante sans l'avoir payée. Limite connue, même avec ces réglages : une hausse d'offre se paie au prorata
 du temps restant et ouvre tout le quota de l'offre supérieure (dans la limite des plafonds du jour).
+
+**Ce que les CGV promettent et que Stripe doit faire.** Rien dans le code ne le fait à sa place. Libellés lus dans la
+documentation de Stripe le 23/12/2026 :
+
+| Réglage | À choisir | Pourquoi |
+|---|---|---|
+| Billing > Revenue recovery > Retries (`https://dashboard.stripe.com/revenue_recovery/retries`) | Deux semaines de relances au plus (huit essais, valeur par défaut), puis « Cancel the subscription » | CGV 6.3. Laissé en retard (`past_due`), l'abonnement garderait l'offre ouverte sans paiement. |
+| Billing > Revenue recovery > Emails, « Send emails when card payments fail » | Allumé | CGV 6.3 : le client est prévenu. |
+| Settings > Business > Customer emails, « Successful payments » | Allumé | CGV 5.2 : la confirmation part avec la facture. |
+| Portail, « Invoice history visible » (allumé par défaut) | Laisser allumé | CGV 6.4. |
+| Settings > Billing > Invoices, numérotation | « Sequentially across your account » | Une seule suite de numéros, sans trou. |
+| Settings > Billing > Invoices, « Default footer » | Le texte ci-dessous | Mentions obligatoires que Stripe n'écrit pas. |
+
+> [Prénom Nom] EI, SIRET […], [RCS de … ou RNE]. TVA non applicable, article 293 B du CGI. Payée par carte à la date de
+> la facture. Pas d'escompte pour paiement anticipé. En cas de retard : pénalités de trois fois le taux d'intérêt légal et
+> indemnité forfaitaire de 40 € pour frais de recouvrement.
+
+Le code fait le reste (`services/billing/stripe_provider.py`) : l'adresse du client demandée au paiement et reprise sur ses
+factures, ce qu'il accepte écrit au-dessus du bouton de paiement, page, factures et e-mails en français.
+
+**Le jour où Synorix facture la TVA** : créer le taux (`https://dashboard.stripe.com/tax-rates` : 20 %, France,
+« Exclusive »), poser son identifiant `txr_…` dans `STRIPE_TAX_RATE`, redémarrer l'API, ajouter le taux à la main aux
+abonnements déjà ouverts, changer la phrase du pied de facture et la ligne « TVA » des mentions légales.
+
+**Facture électronique** (impots.gouv.fr, lu le 23/12/2026) : toute entreprise doit pouvoir en recevoir depuis le
+1er septembre 2026, par une plateforme agréée. Une petite ou une micro-entreprise doit aussi en émettre au plus tard le
+1er septembre 2027, avec le SIREN du client et la nature de l'opération : les factures de Stripe seules ne suffiront plus.
 
 > `/api/metrics` expose des agrégats **plateforme** (cross-org). Il n'est
 > jamais public : en prod, sans `METRICS_TOKEN` il renvoie 404 ; avec, il exige
@@ -407,12 +435,8 @@ Essayé avec le nginx 1.24 d'Ubuntu noble (bloc 6). Ce qu'il règle :
 
 ```bash
 sudo nginx -t && sudo systemctl reload nginx
-deploy/outils/verifier_prod.sh https://synorix.tech /srv/synorix/www   # lecture seule ; voir la note ci-dessous
+deploy/outils/verifier_prod.sh https://synorix.tech /srv/synorix/www   # lecture seule ; attendu : « --- 0 KO »
 ```
-
-`verifier_prod.sh` attend encore la CSP **en observation** (l. 27-28) : avec la CSP bloquante, il rend exactement deux KO
-(« CSP en observation absente », « CSP BLOQUANTE présente sur la page ») et « --- 2 KO » ; tout autre KO est une panne
-(répété en local le 12/11/2026 sur `ed64cfc`, nginx 1.24 : 11 OK, ces 2 KO, 0 violation en console sur 4 écrans).
 
 ### SSL Let's Encrypt
 
@@ -550,6 +574,18 @@ Ordre d'une mise à jour : `ssh deploy@synorix.tech /srv/synorix/deploy.sh`, pui
 Branche : `main`, après fusion de la branche de travail avec l'accord de Mohamed (décision du 27/10).
 Ne déployer qu'un commit de `main` dont les trois contrôles de GitHub (Interface, Serveur, Secrets) sont verts :
 onglet Actions du dépôt, `docs/ARCHITECTURE_V2.md` § 10.4.
+
+**Textes légaux** (`frontend/public/legal/*.md`, publiés avec le front) :
+
+- Avant la première vente : remplir chaque `[À COMPLÉTER]` (`verifier_prod.sh` rend un KO tant qu'il en reste), faire
+  relire les textes par un juriste, ouvrir les quatre adresses citées (contact, support, billing, privacy).
+- Ils décrivent le code et le serveur : une durée, un prestataire, le contenu de l'export ou la clé d'un cookie qui change
+  fait rougir `tests/test_pages_legales_audit_11.py` ou `frontend/tests/pages-legales.test.tsx`. Ils supposent aussi un
+  serveur créé en France, et une boîte vidée des messages de plus de trois ans.
+- Un prestataire nouveau (Sentry, Voyage, un autre envoi d'e-mails), un prix ou une condition qui change : prévenir les
+  clients par e-mail 30 jours avant (adresses : `INCIDENTS.md` § 4.3, sans le `WHERE`).
+- Un changement des CGV, des CGU ou de l'accord de traitement : nouvelle date en tête du texte, la même dans
+  `VERSION_CONDITIONS` (`routers/stripe_billing.py`), et l'ancienne version gardée (git), envoyée à qui la demande.
 
 ---
 
@@ -760,7 +796,8 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] `/etc/synorix/synorix.env` rempli avec toutes les vraies valeurs (pas de `sk_test_...`), sans `AWS_*`
 - [ ] `frontend/.env.production` avec `VITE_CLERK_PUBLISHABLE_KEY=pk_live_...` posé AVANT `npm run build` (sinon page blanche)
 - [ ] Stripe webhook configuré sur `https://synorix.tech/api/stripe/webhook` (événements `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`)
-- [ ] Stripe, paiements échoués : après les relances, l'abonnement est annulé ou marqué impayé (pas laissé `past_due`)
+- [ ] Stripe, paiements échoués : après deux semaines de relances, l'abonnement est annulé (§ 6)
+- [ ] Stripe, e-mails et factures réglés (§ 6) : paiement échoué, paiement réussi, numérotation, pied de facture ; une facture d'essai relue, adresse du client comprise
 - [ ] Stripe, portail client réglé (§ 6) : changement d'offre allumé avec les trois produits, hausse facturée tout de suite au prorata, baisse et résiliation à la fin de la période
 - [ ] `CLERK_JWKS_URL` pointe vers la prod (pas le dev clerk.accounts.dev)
 - [ ] firewall ufw active (22, 80, 443 only)
@@ -776,7 +813,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`
 - [ ] Suivi des erreurs (§ 12.3) : sous-traitant ajouté à la politique de confidentialité, compte créé avec les données dans l'Union européenne, `SENTRY_DSN` posé, « Suivi des erreurs : allumé » au journal des trois services, les deux essais d'erreur volontaire vus dans le projet avec leur e-mail
-- [ ] Mention légale + politique RGPD publiées
+- [ ] Pages légales complétées et relues par un juriste (§ 10) : `verifier_prod.sh` ne rend aucun KO `legal/`
 - [ ] Plan d'incident prêt (`INCIDENTS.md` § 8) : pare-feu de secours, clé Stripe limitée à l'adresse du serveur (ouvrir ensuite la page Abonnement une fois), preuves et accès croisés essayés
 - [ ] DPA Anthropic signé
 - [ ] Plan facturation Anthropic configuré (alerte email à 100 €/jour)

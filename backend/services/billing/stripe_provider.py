@@ -20,13 +20,14 @@ logger = logging.getLogger(__name__)
 class StripeProvider(BillingProvider):
     """Stripe-backed billing provider."""
 
-    def __init__(self, api_key: str, webhook_secret: str = ""):
+    def __init__(self, api_key: str, webhook_secret: str = "", taux_tva: str = ""):
         if not api_key:
             raise BillingError("Stripe API key is empty — set STRIPE_SECRET_KEY")
         # Set the module-level api_key so downstream calls authenticate.
         stripe.api_key = api_key
         self._api_key = api_key
         self._webhook_secret = webhook_secret
+        self._taux_tva = taux_tva          # `txr_…` ; vide tant que Synorix ne facture pas la TVA
 
     # ── Customers ────────────────────────────────────────────────────────────
     def create_customer(self, email, name=None, metadata=None):
@@ -35,6 +36,7 @@ class StripeProvider(BillingProvider):
                 email=email,
                 name=name,
                 metadata=metadata or {},
+                preferred_locales=["fr"],  # factures et e-mails envoyés par Stripe
             )
             return customer.id
         except stripe.error.StripeError as exc:
@@ -134,6 +136,7 @@ class StripeProvider(BillingProvider):
         cancel_url,
         metadata=None,
         client_reference_id=None,
+        accord=None,
     ):
         try:
             session = stripe.checkout.Session.create(
@@ -141,10 +144,20 @@ class StripeProvider(BillingProvider):
                 payment_method_types=["card"],
                 mode="subscription",
                 line_items=[{"price": price_id, "quantity": 1}],
+                # L'adresse du client est obligatoire sur la facture : Stripe ne la demande et ne la reprend que sur ordre.
+                billing_address_collection="required",
+                customer_update={"address": "auto"},
+                locale="fr",
+                **({"custom_text": {"submit": {"message": accord}}} if accord else {}),
                 success_url=success_url,
                 cancel_url=cancel_url,
                 client_reference_id=client_reference_id,
                 metadata=metadata or {},
+                subscription_data={
+                    # recopiées : la version des conditions acceptées se lit sur la fiche de l'abonnement
+                    "metadata": metadata or {},
+                    **({"default_tax_rates": [self._taux_tva]} if self._taux_tva else {}),
+                },
             )
             return session.url
         except stripe.error.StripeError as exc:

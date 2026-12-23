@@ -191,8 +191,8 @@ def test_les_durees_annoncees_aux_clients_tiennent():
     doc = " ".join((DEPOT / "docs" / "BACKUP_RECOVERY.md").read_text(encoding="utf-8").split())
     assert "155 jours au plus" in doc and "337 jours au plus" in doc and '"daysFromHidingToDeleting": 30' in doc
     politique = (DEPOT / "frontend" / "public" / "legal" / "politique-confidentialite.md").read_text(encoding="utf-8")
-    assert "| Logs techniques (sécurité) | 12 mois maximum |" in politique
-    assert "Sauvegardes quotidiennes chiffrées, conservées jusqu'à 6 mois" in politique
+    assert "| Journaux techniques | 12 mois au plus |" in politique
+    assert "| Sauvegardes chiffrées | 6 mois au plus |" in politique
 
 
 def test_chaque_restauration_ecrite_dit_ce_qu_elle_restaure():

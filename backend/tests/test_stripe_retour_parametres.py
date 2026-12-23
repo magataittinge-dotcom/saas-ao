@@ -14,7 +14,7 @@ class _Faux:
         return "price_faux"
 
     def create_checkout_session(self, customer_id, price_id, success_url, cancel_url, metadata=None,
-                                client_reference_id=None):
+                                client_reference_id=None, accord=None):
         self.appels.update(success_url=success_url, cancel_url=cancel_url)
         return "https://paiement.invalid/session"
 

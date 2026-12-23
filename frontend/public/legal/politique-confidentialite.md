@@ -1,175 +1,142 @@
 # Politique de confidentialité
 
-**Dernière mise à jour : 4 mai 2026**
+**Dernière mise à jour : 23 décembre 2026**
 
-La présente politique décrit comment Synorix (ci-après « le Service »,
-édité par [À COMPLÉTER]) collecte, utilise, stocke et protège les
-données à caractère personnel de ses utilisateurs, conformément au
-Règlement (UE) 2016/679 dit « RGPD » et à la loi française Informatique
-et Libertés modifiée.
+Cette politique dit quelles données personnelles passent par Synorix, pourquoi, qui les reçoit et combien de temps elles sont gardées. Elle vaut pour le site synorix.tech et pour le Service.
 
-## 1. Responsable du traitement
+## 1. Qui répond de vos données
 
-- **Identité :** [À COMPLÉTER]
-- **Adresse :** [À COMPLÉTER]
-- **Email contact RGPD :** privacy@synorix.tech
+- **Éditeur :** [À COMPLÉTER : nom de l'éditeur]
+- **Adresse :** [À COMPLÉTER : adresse]
+- **Questions et demandes :** privacy@synorix.tech
 
-À défaut de désignation d'un Délégué à la Protection des Données (DPO),
-[À COMPLÉTER] assume cette fonction.
+Synorix n'a pas désigné de délégué à la protection des données : vos demandes arrivent directement à l'éditeur.
 
-## 2. Données collectées
+Synorix tient deux rôles :
 
-### 2.1 Données fournies par l'Utilisateur
-
-| Catégorie | Données | Origine |
-|---|---|---|
-| Identité | Nom, prénom, email | Inscription Clerk |
-| Entreprise | Raison sociale, SIRET, adresse, contacts | Profil entreprise |
-| Paiement | Tokens de carte bancaire (jamais le numéro complet) | Stripe |
-| Contenu professionnel | DCE uploadés, attestations, références chantiers, mémoires techniques, RIB, chiffres d'affaires | Coffre-fort & projets |
-
-### 2.2 Données collectées automatiquement
-
-| Catégorie | Données | Finalité |
-|---|---|---|
-| Logs techniques | Adresse IP, navigateur (user-agent), date et adresse de chaque requête, identifiants techniques du compte et de l'entreprise, sans nom ni contenu | Sécurité, débogage |
-| Audit log | Action, ressource cible, métadonnées | Conformité, traçabilité |
-| Stats produit | Nombre de DCE traités, plan actif | Facturation, support |
-
-Aucune donnée de localisation précise (GPS) n'est collectée.
-
-## 3. Finalités des traitements
-
-| Finalité | Base légale (RGPD) | Données concernées |
-|---|---|---|
-| Création et gestion du compte | Exécution du contrat (art. 6.1.b) | Identité, entreprise |
-| Fourniture du Service (analyse DCE, génération mémoire) | Exécution du contrat | Contenu professionnel |
-| Facturation et paiement | Exécution du contrat | Identité, paiement |
-| Sécurité et lutte contre la fraude | Intérêt légitime (art. 6.1.f) | Logs techniques |
-| Lutte contre la fraude à l'offre d'essai (un AO offert par entreprise) | Intérêt légitime (art. 6.1.f) | Empreinte chiffrée et non réversible du numéro SIREN, date d'utilisation de l'essai |
-| Audit log RGPD/SOC2 | Obligation légale + intérêt légitime | Audit log |
-| Communication commerciale (newsletter) | Consentement (art. 6.1.a) | Email |
-
-Aucune décision purement automatisée produisant des effets juridiques
-n'est prise par Synorix au sens de l'article 22 du RGPD.
-
-## 4. Durée de conservation
-
-| Type de données | Durée |
+| Données | Rôle de Synorix |
 |---|---|
-| Compte actif | Pendant toute la durée d'utilisation du Service |
-| Compte résilié — données utilisateur | 30 jours (récupération possible), puis suppression définitive |
-| Factures et données comptables | 10 ans (obligation légale Code de commerce art. L. 123-22) |
-| Logs techniques (sécurité) | 12 mois maximum |
-| Audit log | 24 mois |
-| Registre des AO offerts déjà utilisés (empreinte du SIREN, sans lien avec le compte) | 3 ans après l'utilisation de l'essai, y compris après la suppression du compte |
-| Montant des appels d'IA des dernières 24 heures d'un compte supprimé (un montant et une date, sans aucun identifiant, pour les plafonds de sécurité du Service) | 48 heures au plus après la suppression du compte |
-| Trace technique des suppressions que vous demandez (une date et des identifiants techniques, sans nom ni adresse), pour les refaire si une sauvegarde plus ancienne devait être restaurée | 7 mois environ (215 jours) |
-| Données de prospection (cookies analytics) | Non collectées (cf. politique cookies) |
+| Votre compte, votre abonnement, les journaux techniques, vos échanges avec nous | Responsable de traitement : cette politique s'applique |
+| Ce que votre entreprise dépose ou écrit dans le Service : dossiers, équipe, références, coffre-fort, mémoires | Sous-traitant : votre entreprise décide, Synorix agit pour elle, selon l'[accord de traitement des données](/legal/traitement-des-donnees) |
 
-## 5. Hébergement et localisation des données
+Vous êtes cité dans un document déposé par une entreprise cliente (salarié, client, interlocuteur) ? Adressez-vous d'abord à elle. Si vous nous écrivez, nous lui transmettons votre demande.
 
-- **Infrastructure principale :** Hostinger France (VPS Ubuntu, datacenter
-  France).
-- Les données stockées au repos sont chiffrées (AES-256).
-- Les données en transit sont protégées par TLS 1.3.
+## 2. Les données et leur usage
 
-Synorix s'engage à ce qu'**aucune donnée client ne soit stockée hors de
-l'Union européenne** dans son infrastructure principale.
+| Données | Usage | Base légale (RGPD, art. 6) |
+|---|---|---|
+| Compte : nom, prénom, adresse e-mail | Vous connecter, vous écrire au sujet du Service | Contrat ; intérêt légitime pour les salariés d'une entreprise cliente |
+| Entreprise : raison sociale, SIRET, adresse, offre choisie | Fournir le Service et le facturer | Contrat |
+| Paiement : identifiants de client et d'abonnement, factures. Le numéro de carte est saisi chez Stripe, Synorix ne le voit jamais | Encaisser l'abonnement, tenir la comptabilité | Contrat ; obligation légale |
+| Journal des actions : qui a fait quoi dans l'espace de l'entreprise, et quand | Sécurité, réponse à vos questions | Intérêt légitime |
+| Journaux techniques : adresse IP, navigateur, date et adresse de chaque requête, identifiants techniques du compte et de l'entreprise, sans nom ni contenu | Sécurité, recherche de pannes | Intérêt légitime |
+| Consommation : analyses et mémoires lancés, coût de l'IA | Appliquer le quota, empêcher les abus | Contrat ; intérêt légitime |
+| AO offert déjà utilisé : date, et empreinte du numéro SIREN, illisible sans notre clé secrète | N'offrir qu'un AO par entreprise | Intérêt légitime |
 
-## 6. Sous-traitants
+Ces données viennent de vous, de votre entreprise ou du répertoire public Sirene, consulté quand vous donnez votre SIRET (raison sociale, adresse, activité, effectif). L'adresse e-mail est nécessaire pour ouvrir un compte, le SIRET pour profiter de l'AO offert ; le reste est facultatif.
 
-Synorix recourt à des sous-traitants pour assurer le fonctionnement du
-Service. Tous sont engagés contractuellement à respecter le RGPD.
+Synorix ne vend aucune donnée, n'affiche aucune publicité et n'envoie pas de lettre d'information. Aucune décision qui aurait des effets juridiques pour une personne n'est prise automatiquement : les scores portent sur des appels d'offres, jamais sur des personnes.
 
-| Sous-traitant | Rôle | Localisation principale | Conformité |
+## 3. L'intelligence artificielle
+
+Synorix lit vos pièces et rédige avec Claude, le modèle d'Anthropic.
+
+**Ce qui lui est envoyé**, quand vous lancez une analyse, une rédaction, une reformulation ou un import, ou quand vous déposez un fichier à lire dans « Mon entreprise » :
+
+- le texte des pièces de l'appel d'offres, tel que l'acheteur l'a écrit, noms des interlocuteurs compris ;
+- le profil de votre entreprise : présentation, moyens, postes clés, nom et fonction du dirigeant ;
+- vos références de chantiers : un client particulier n'y figure que par ses initiales, sauf si vous cochez le contraire ;
+- le nom et la fonction des personnes que vous choisissez de présenter dans le plan du mémoire ;
+- le texte que vous faites reformuler, et l'ancien mémoire que vous importez.
+
+**Ce qui est masqué avant l'envoi**, dans les fichiers déposés dans « Mon entreprise » : numéros de sécurité sociale, IBAN, adresses e-mail, numéros de téléphone, dates et lieux de naissance, adresses personnelles, et les noms dans les documents qui parlent de personnes (organigramme, liste du personnel, CV).
+
+**Ce qui n'est jamais envoyé** : vos identifiants de connexion, vos moyens de paiement et les fichiers du coffre-fort que vous n'avez pas déposés pour être lus.
+
+Anthropic n'entraîne pas ses modèles avec ces textes et les efface sous 30 jours, sauf obligation légale ou contenu que ses contrôles signalent comme contraire à ses règles (deux ans au plus). Synorix n'entraîne aucun modèle.
+
+## 4. Qui reçoit des données
+
+### 4.1 Les sous-traitants
+
+| Sous-traitant | Rôle | Ce qu'il reçoit | Où |
 |---|---|---|---|
-| **Hostinger International Ltd** | Hébergement infrastructure | France | RGPD |
-| **Stripe Payments Europe Ltd** | Paiement | Irlande (UE) | RGPD + PCI-DSS |
-| **Anthropic, PBC** | API d'intelligence artificielle (Claude) | États-Unis | DPF (EU-US Data Privacy Framework) |
-| **Clerk Inc.** | Authentification (gestion des comptes utilisateurs) | États-Unis | DPF + SOC 2 |
-| **Voyage AI** | Recherche sémantique dans les textes (représentations vectorielles) | États-Unis | Encadrement du transfert précisé au contrat de sous-traitance |
+| **Hostinger International Ltd** (Chypre) | Serveur du Service, messagerie | Toutes les données du Service, les e-mails | France ; messagerie en France et en Allemagne |
+| **Anthropic Ireland, Limited** (Irlande) | Intelligence artificielle | Les textes de l'article 3 | États-Unis ; calcul possible aussi en Europe, en Asie et en Australie |
+| **Clerk, Inc.** (États-Unis) | Connexion | Nom, prénom, adresse e-mail, mot de passe, adresse IP, appareils connectés | États-Unis |
+| **Stripe Payments Europe, Limited** (Irlande) | Paiement, factures | Nom, adresse e-mail, carte bancaire, adresse de facturation | Union européenne et États-Unis |
+| **Backblaze, Inc.** (États-Unis) | Sauvegardes hors du serveur | Une copie chiffrée avant l'envoi, que Backblaze ne peut pas lire | Pays-Bas |
 
-### 6.1 Transferts hors UE
+### 4.2 Les services publics interrogés
 
-Les sous-traitants Anthropic et Clerk étant établis aux États-Unis,
-les transferts de données associés sont encadrés par le **EU-US Data
-Privacy Framework (DPF)**, certifiant un niveau de protection adéquat
-au sens de la décision d'adéquation de la Commission européenne du
-10 juillet 2023.
+| Service | Ce qu'il reçoit | Pour quoi |
+|---|---|---|
+| Recherche d'entreprises (État) | Votre SIRET | Vérifier l'entreprise et préremplir sa fiche |
+| Géoplateforme (IGN) | L'adresse du siège et celle du chantier | Dessiner la carte de situation du mémoire |
+| API Adresse (État) | La commune que vous tapez dans les réglages de la veille, envoyée par votre navigateur | Proposer la bonne commune |
 
-Voyage AI, également établi aux États-Unis, ne reçoit que des textes
-dont les noms de personnes ont été remplacés par des étiquettes avant
-l'envoi. L'encadrement de ce transfert est précisé au contrat de
-sous-traitance.
+### 4.3 Personne d'autre
 
-### 6.2 Engagement IA
+Vos données ne sont lues que par les personnes habilitées de Synorix, pour vous aider, dépanner ou sécuriser le Service. Une autorité ne les obtient que si la loi l'impose.
 
-Synorix garantit que **les données client ne sont jamais utilisées pour
-entraîner des modèles d'intelligence artificielle**. L'API Anthropic est
-configurée en mode « no training » conformément aux conditions
-contractuelles d'Anthropic pour les comptes commerciaux.
+## 5. Où sont les données, et quel droit s'y applique
+
+Le serveur est en France : le droit français et le droit de l'Union européenne s'y appliquent. Vos fichiers et votre base de données n'en sortent que de deux façons : la sauvegarde de nuit, chiffrée avant de partir vers les Pays-Bas, et les textes envoyés à l'intelligence artificielle.
+
+Anthropic, Clerk, Stripe et Backblaze appartiennent à des groupes américains, soumis aussi au droit des États-Unis. Les transferts hors de l'Union européenne reposent :
+
+- pour Clerk, Stripe et Backblaze, sur la décision d'adéquation de la Commission européenne du 10 juillet 2023 (Data Privacy Framework, dont ils sont membres) et, à défaut, sur des clauses contractuelles types ;
+- pour Anthropic, sur les clauses contractuelles types de la Commission européenne (décision 2021/914).
+
+Une copie de ces garanties s'obtient à privacy@synorix.tech.
+
+**Contre l'accès d'un État étranger à vos données :** les fichiers ne sont lisibles que sur le serveur français, leur hébergeur de secours ne peut pas lire les sauvegardes, et chaque prestataire ne reçoit que ce que son rôle exige. Synorix refuse toute demande d'une autorité étrangère qui ne repose pas sur un accord international ou sur le droit de l'Union, et prévient l'entreprise concernée, sauf interdiction légale.
+
+## 6. Combien de temps
+
+| Données | Durée |
+|---|---|
+| Compte et contenus de l'entreprise | Tant que le compte existe : la fin d'un abonnement n'efface rien |
+| Compte supprimé depuis les Paramètres | Effacé aussitôt ou, avec un abonnement en cours, à la fin de la période payée |
+| Compte sans abonnement que personne n'a ouvert depuis 24 mois | Supprimé, après deux e-mails envoyés 30 jours puis 7 jours avant |
+| Appel d'offres, document, référence ou certification supprimés | Effacés du serveur après 30 jours |
+| Journal des actions | 24 mois |
+| Notifications | 12 mois |
+| Images d'aperçu des pièces | 30 jours après leur dernière consultation |
+| Journaux techniques | 12 mois au plus |
+| Sauvegardes chiffrées | 6 mois au plus |
+| Factures et pièces comptables | 10 ans (code de commerce, art. L. 123-22) |
+| E-mails échangés avec nous | 3 ans après le dernier |
+| AO offert déjà utilisé (empreinte du SIREN, sans lien avec le compte) | 3 ans, même après la suppression du compte |
+| Coût de l'IA des dernières 24 heures d'un compte supprimé (un montant et une date, sans identifiant), pour les plafonds de sécurité | 48 heures au plus |
+| Trace des suppressions que vous demandez (une date et des identifiants techniques), pour les refaire si une sauvegarde plus ancienne était restaurée | 215 jours |
 
 ## 7. Sécurité
 
-Synorix met en œuvre les mesures techniques et organisationnelles
-appropriées pour garantir la sécurité des données :
+- Échanges chiffrés (TLS 1.2 ou 1.3), imposés par le site.
+- Mots de passe gérés par Clerk : Synorix ne les connaît pas.
+- Chaque requête est limitée aux données de l'entreprise du compte ; des tests automatiques le vérifient à chaque modification du Service.
+- Fichiers rangés sous un identifiant aléatoire, hors du site public, ouverts par des liens signés qui expirent au bout de 15 minutes.
+- Fichiers déposés contrôlés (type, taille, archive piégée) et lus à l'écart du reste du serveur.
+- Sauvegarde chaque nuit, chiffrée avant l'envoi, que le serveur ne peut pas effacer.
+- Administration du serveur réservée aux personnes habilitées.
 
-- Chiffrement AES-256 au repos
-- Chiffrement TLS 1.3 en transit
-- Authentification forte via Clerk (gestion des sessions, tokens JWT)
-- Cloisonnement strict par organisation (isolation logique multi-tenant)
-- Journalisation des accès (audit log)
-- Sauvegardes quotidiennes chiffrées, conservées jusqu'à 6 mois et jamais restaurées sauf sinistre
-- Mises à jour de sécurité régulières
-- Politique de gestion des mots de passe (Clerk)
-- Accès aux données restreint aux personnes habilitées
+En cas de violation de données, Synorix prévient la CNIL sous 72 heures si elle présente un risque, et vous-même si ce risque est élevé. Pour les contenus de votre entreprise, c'est elle que nous prévenons, dans les délais de l'accord de traitement des données.
 
-## 8. Droits de l'Utilisateur
+## 8. Vos droits
 
-Conformément au RGPD, l'Utilisateur dispose des droits suivants :
+Vous pouvez demander l'accès à vos données, leur rectification, leur effacement, la limitation d'un traitement et une copie réutilisable (portabilité), vous opposer à un traitement fondé sur l'intérêt légitime, et décider du sort de vos données après votre décès.
 
-| Droit | Description |
-|---|---|
-| **Accès (art. 15)** | Obtenir la confirmation que des données sont traitées et en obtenir une copie |
-| **Rectification (art. 16)** | Corriger des données inexactes ou incomplètes |
-| **Effacement / droit à l'oubli (art. 17)** | Demander la suppression de ses données (sauf obligation légale de conservation) |
-| **Limitation (art. 18)** | Demander la limitation temporaire d'un traitement |
-| **Portabilité (art. 20)** | Récupérer ses données dans un format structuré, lisible par machine (export JSON/ZIP) |
-| **Opposition (art. 21)** | S'opposer à un traitement fondé sur l'intérêt légitime |
-| **Retrait du consentement** | Pour les traitements fondés sur le consentement (newsletter), retrait possible à tout moment |
-| **Directives post-mortem** | Définir le sort de ses données après son décès |
+- **Dans l'application :** corriger vos informations, « Exporter mes données » et « Supprimer mon compte » (Paramètres, rubrique Compte)
+- **Par écrit :** privacy@synorix.tech ; une pièce d'identité n'est demandée qu'en cas de doute sur votre identité
+- **Délai :** un mois au plus, prolongé de deux mois si la demande est complexe ; vous en êtes alors prévenu dans le premier mois
 
-### 8.1 Modalités d'exercice
-
-- **Auto-service :** la plupart des droits sont exerçables directement
-  depuis le compte utilisateur (rectification du profil, export, suppression
-  du compte).
-- **Demande écrite :** privacy@synorix.tech avec justificatif d'identité.
-- **Délai de réponse :** 1 mois maximum, prolongeable de 2 mois en cas de
-  demande complexe.
-
-### 8.2 Réclamation
-
-L'Utilisateur peut introduire une réclamation auprès de la Commission
-Nationale de l'Informatique et des Libertés (CNIL) :
-[https://www.cnil.fr/fr/plaintes](https://www.cnil.fr/fr/plaintes).
+Vous pouvez aussi saisir la CNIL : [https://www.cnil.fr/fr/plaintes](https://www.cnil.fr/fr/plaintes).
 
 ## 9. Cookies
 
-Une politique cookies dédiée est accessible à l'adresse [/legal/cookies](/legal/cookies).
+Les cookies et ce que le site garde dans votre navigateur sont décrits dans la [politique cookies](/legal/cookies).
 
-## 10. Modification de la politique
+## 10. Modifications
 
-La présente politique peut être modifiée pour s'adapter aux évolutions
-légales, jurisprudentielles ou techniques. Toute modification
-substantielle sera notifiée à l'Utilisateur par email au moins 30 jours
-avant son entrée en vigueur.
-
-## 11. Contact
-
-Pour toute question relative à la présente politique ou à l'exercice
-des droits RGPD :
-
-- **Email :** privacy@synorix.tech
-- **Courrier :** [À COMPLÉTER : adresse postale]
+Un changement important de cette politique, ou un nouveau sous-traitant, vous est annoncé par e-mail 30 jours avant de s'appliquer.

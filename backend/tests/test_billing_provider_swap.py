@@ -57,7 +57,7 @@ class _FakeProvider(BillingProvider):
 
     def create_checkout_session(
         self, customer_id, price_id, success_url, cancel_url,
-        metadata=None, client_reference_id=None,
+        metadata=None, client_reference_id=None, accord=None,
     ):
         return "https://fake.test/checkout"
 
