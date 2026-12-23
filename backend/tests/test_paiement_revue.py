@@ -84,7 +84,7 @@ class FauxFournisseur:
         return f"price_{product_id}"
 
     def create_checkout_session(self, customer_id, price_id, success_url, cancel_url, metadata=None,
-                                client_reference_id=None):
+                                client_reference_id=None, accord=None):
         self._verifier()
         sid = f"cs_invente_{len(self.sessions_ouvertes) + len(self.expirees) + 1}"
         self.sessions_ouvertes.append({"id": sid, "customer": customer_id, "price": price_id})

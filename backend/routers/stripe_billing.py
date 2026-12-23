@@ -18,6 +18,7 @@ from models.user import User
 from models.organization import Organization
 from routers.auth import get_auth_user
 from services import quota
+from services.audit_logger import log_action
 from services.billing import BillingError, get_billing_provider
 from services.raison_sociale import raison_sociale_de
 
@@ -44,6 +45,14 @@ def produits_stripe(s) -> dict[str, str]:
 PRODUCTS = produits_stripe(settings)
 
 OFFRES_PAYANTES = ("essentiel", "pro", "business")
+
+# La date du plus récent des trois textes acceptés en s'abonnant (CGV, CGU, accord de traitement des données :
+# frontend/public/legal/). Stripe la garde avec l'abonnement : elle dit, des années plus tard, quel texte a été accepté ;
+# git garde chaque version. Un de ces textes redaté sans elle fait rougir tests/test_pages_legales_audit_11.py.
+VERSION_CONDITIONS = "2026-12-23"
+# La phrase de l'appli (frontend/src/components/offres/AccordConditions.tsx), redite au-dessus du bouton de paiement.
+ACCORD = ("En vous abonnant, vous acceptez les [conditions de vente]({site}/legal/cgv), les [conditions d’utilisation]"
+          "({site}/legal/cgu) et l’[accord de traitement des données]({site}/legal/traitement-des-donnees).")
 
 # Abonnement qui ouvre une offre au retour du paiement (verify-session) : payé ou à l'essai. `past_due`, `incomplete`,
 # `unpaid`, `canceled`… : rien n'est rendu (le webhook tient l'offre d'un abonnement déjà appliqué).
@@ -274,13 +283,17 @@ def create_checkout_session(
             price_id=price_id,
             success_url=f"{settings.FRONTEND_URL}/settings/billing?success=true&session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{settings.FRONTEND_URL}/settings/billing?canceled=true",
-            metadata={"organization_id": org.id, "plan": payload.plan},
+            metadata={"organization_id": org.id, "plan": payload.plan, "conditions": VERSION_CONDITIONS},
             client_reference_id=org.id,
+            accord=ACCORD.format(site=settings.FRONTEND_URL),
         )
     except BillingError as exc:
         logger.error("Checkout session error: %s", exc)
         raise HTTPException(status_code=502, detail="Erreur de création de la session") from exc
 
+    # Qui a accepté, dans une entreprise où plusieurs personnes se connectent : Stripe n'en sait rien.
+    log_action(db, user, "abonnement.conditions_acceptees", target_type="organization", target_id=org.id,
+               extra={"plan": payload.plan, "conditions": VERSION_CONDITIONS})
     return {"url": url}
 
 

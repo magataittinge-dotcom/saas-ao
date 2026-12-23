@@ -6,15 +6,22 @@ acceptées) : `frontend/tests/pages-legales.test.tsx`. Aucun appel extérieur.""
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
+
+import routers.stripe_billing as sb
 from config import Settings
+from models.audit_log import AuditLog
 from services import (comptes_inactifs, durees_conservation, export_donnees, file_storage, journal_effacements, purge_ao,
                       registre_essais)
+from services.billing import factory as fabrique
 
 DEPOT = Path(__file__).resolve().parents[2]
 BACKEND = DEPOT / "backend"
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
+        "décembre")
 
 
 def _texte(nom: str) -> str:
@@ -108,7 +115,7 @@ def test_le_navigateur_ne_parle_qu_aux_destinataires_annonces():
     assert CLERK in politique and "| API Adresse (État) | La commune que vous tapez" in politique and "Cloudflare" in cookies
 
 
-# ── L'export ────────────────────────────────────────────────────
+# ── L'export, le paiement ────────────────────────────────────────────────────
 
 def test_l_annexe_des_cgv_est_le_contenu_de_l_export():
     lignes = re.findall(r"^\| (.+?) \| (.+?) \|$", _texte("cgv").split("## Annexe.")[1], re.M)
@@ -117,6 +124,72 @@ def test_l_annexe_des_cgv_est_le_contenu_de_l_export():
     source = (BACKEND / "services" / "export_donnees.py").read_text(encoding="utf-8")
     for dossier in ("Appels d'offres/", "Coffre-fort/", "Entreprise/", "Données/"):
         assert any(nom.startswith(dossier) for nom, _ in lignes) and f'"{dossier} : ' in source, dossier
+
+
+def _date(nom: str) -> date:
+    jour, mois, an = re.search(r"^\*\*Dernière mise à jour : (\d+)(?:er)? (\S+) (\d{4})\*\*$", _texte(nom), re.M).groups()
+    return date(int(an), MOIS.index(mois) + 1, int(jour))
+
+
+def test_la_version_acceptee_est_la_date_du_plus_recent_des_trois_textes():
+    assert sb.VERSION_CONDITIONS == max(map(_date, ("cgv", "cgu", "traitement-des-donnees"))).isoformat()
+
+
+@pytest.fixture
+def paiement(monkeypatch):
+    demandes = []
+
+    class Faux:
+        def get_default_price_for_product(self, produit):
+            return "price_faux"
+
+        def expire_open_checkout_sessions(self, client_id):
+            return 0
+
+        def create_checkout_session(self, **demande):
+            demandes.append(demande)
+            return "https://paiement.invalid/session"
+
+    monkeypatch.setattr(sb, "PRODUCTS", {"pro": "prod_faux"})
+    monkeypatch.setattr(sb, "get_billing_provider", Faux)
+    monkeypatch.setattr(sb, "_get_or_create_customer", lambda org, user: "cus_faux")
+    return demandes
+
+
+def test_s_abonner_garde_la_version_acceptee_et_qui_l_a_acceptee(client, db_session, test_org, test_user, paiement):
+    assert client.post("/api/stripe/create-checkout-session", json={"plan": "pro"}).status_code == 200
+    assert paiement[0]["metadata"] == {"organization_id": test_org.id, "plan": "pro", "conditions": sb.VERSION_CONDITIONS}
+    trace = db_session.query(AuditLog).filter_by(action="abonnement.conditions_acceptees").one()
+    assert (trace.organization_id, trace.user_id) == (test_org.id, test_user.id)
+    assert trace.extra == {"plan": "pro", "conditions": sb.VERSION_CONDITIONS}
+
+
+def test_la_page_de_paiement_redit_la_phrase_de_l_appli_au_dessus_du_bouton(client, paiement, monkeypatch):
+    """CGV 3. Au téléphone, la phrase de l'appli est sous les offres, plus bas que l'écran."""
+    jsx = (DEPOT / "frontend/src/components/offres/AccordConditions.tsx").read_text(encoding="utf-8")
+    jsx = re.search(r'<p className="[^"]+">(.+?)</p>', jsx, re.S)[1].replace("{' '}", " ")
+    phrase = " ".join(re.sub(r'<Texte vers="([^"]+)">(.+?)</Texte>', r"[\2](https://app.invalid\1)", jsx).split())
+    monkeypatch.setattr(sb.settings, "FRONTEND_URL", "https://app.invalid")
+    assert client.post("/api/stripe/create-checkout-session", json={"plan": "pro"}).status_code == 200
+    assert paiement[0]["accord"] == phrase and phrase.count("](https://app.invalid/legal/") == 3
+
+
+@pytest.mark.parametrize("taux, attendu", [("", {}), ("txr_faux", {"default_tax_rates": ["txr_faux"]})])
+def test_l_abonnement_porte_la_version_acceptee_et_la_tva_quand_elle_est_due(monkeypatch, taux, attendu):
+    """CGV 3 et 6.1."""
+    recu = {}
+    monkeypatch.setattr("services.billing.stripe_provider.stripe.checkout.Session.create",
+                        lambda **demande: recu.update(demande) or type("S", (), {"url": "https://paiement.invalid/s"}))
+    reglages = fabrique.get_settings()          # relus à chaque construction : pas forcément l'objet du routeur
+    monkeypatch.setattr(reglages, "STRIPE_SECRET_KEY", "sk_test_faux")
+    monkeypatch.setattr(reglages, "STRIPE_TAX_RATE", taux)
+    fabrique._build("stripe").create_checkout_session(
+        customer_id="cus_faux", price_id="price_faux", success_url="https://a.invalid", cancel_url="https://a.invalid",
+        metadata={"conditions": "2026-12-23"}, accord="Vous acceptez [ceci](https://a.invalid).")
+    assert recu["custom_text"] == {"submit": {"message": "Vous acceptez [ceci](https://a.invalid)."}}
+    assert recu["locale"] == "fr"
+    assert recu["metadata"] == {"conditions": "2026-12-23"}
+    assert recu["subscription_data"] == {"metadata": {"conditions": "2026-12-23"}, **attendu}
 
 
 # ── Ce que le code ne fait pas ───────────────────────────────────────────────

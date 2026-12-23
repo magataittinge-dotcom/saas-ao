@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
+import AccordConditions from '@/components/offres/AccordConditions'
 import LegalFooter from '@/components/layout/LegalFooter'
 import { PiedPublic } from '@/components/public/CoquillePublique'
 import { DOCUMENTS_JURIDIQUES } from '@/lib/pagesJuridiques'
@@ -21,6 +22,17 @@ test('les deux pieds de page mènent aux mêmes documents que les onglets ; un d
   for (const { slug } of DOCUMENTS_JURIDIQUES) {
     for (const [, vers] of texte(slug).matchAll(/\]\((\/[^)]*)\)/g)) assert.ok(TOUTES.includes(vers), `${slug} : ${vers}`)
   }
+})
+
+test('s’abonner : les trois textes acceptés sont dits et ouverts à côté, partout où un bouton ouvre le paiement', () => {
+  const html = rendre(<AccordConditions />)
+  assert.equal(html.replace(/<[^>]+>/g, '').replaceAll(' (nouvel onglet)', ''),
+    'En vous abonnant, vous acceptez les conditions de vente, les conditions d’utilisation et l’accord de traitement des données.')
+  assert.deepEqual(adresses(html), ['/legal/cgv', '/legal/cgu', '/legal/traitement-des-donnees'])
+  assert.equal((html.match(/target="_blank"/g) ?? []).length, 3)
+  const paiement = fichiersSource().filter((f) => sansCommentaires(lire(f)).includes('/stripe/create-checkout-session'))
+  assert.ok(paiement.length >= 2, 'le mur des offres et la page Abonnement')
+  for (const f of paiement) assert.match(sansCommentaires(lire(f)), /<AccordConditions \/>/, f)
 })
 
 test('créer un compte : les conditions et l’accord s’acceptent ; la politique de confidentialité informe, elle ne s’accepte pas', () => {

@@ -93,6 +93,7 @@ def test_stripe_provider_create_customer(MockCustomer):
     MockCustomer.create.assert_called_once()
     call = MockCustomer.create.call_args.kwargs
     assert call["email"] == "alice@example.com"
+    assert call["preferred_locales"] == ["fr"]        # factures et e-mails de Stripe
     assert call["name"] == "Alice"
     assert call["metadata"] == {"org": "abc"}
 
@@ -147,6 +148,9 @@ def test_stripe_provider_create_checkout_session_returns_url(MockCheckout):
     )
     assert url == "https://checkout.stripe.com/pay/abc"
     call = MockCheckout.Session.create.call_args.kwargs
+    # l'adresse du client, mention obligatoire de la facture : demandée, puis reprise (son nom, lui, ne bouge pas)
+    assert call["billing_address_collection"] == "required"
+    assert call["customer_update"] == {"address": "auto"}
     assert call["mode"] == "subscription"
     assert call["client_reference_id"] == "org_1"
 

@@ -97,8 +97,10 @@ class BillingProvider(ABC):
         cancel_url: str,
         metadata: dict[str, Any] | None = None,
         client_reference_id: str | None = None,
+        accord: str | None = None,
     ) -> str:
-        """Return the URL the user should be redirected to."""
+        """Return the URL the user should be redirected to. ``accord`` : ce que l'on accepte en payant (liens en
+        Markdown), affiché au-dessus du bouton de paiement."""
 
     @abstractmethod
     def create_portal_session(self, customer_id: str, return_url: str) -> str:

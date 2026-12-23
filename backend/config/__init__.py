@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     # de production : refus de démarrer hors DEBUG (voir plus bas).
     STRIPE_PRODUCT_PRO: str = ""
     STRIPE_PRODUCT_BUSINESS: str = ""
+    # Taux de TVA (txr_…) ajouté à chaque nouvel abonnement. Vide = TVA non facturée (franchise, CGI, art. 293 B).
+    STRIPE_TAX_RATE: str = ""
 
     # SMTP (C23 — notifications email). Absents → in-app seul, jamais de crash.
     SMTP_HOST: str = ""
