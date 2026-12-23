@@ -1,13 +1,21 @@
 """Références « particulier » (migration 0031) : initiales par défaut sur les fiches et dans le mémoire, nom complet
 seulement si l'entreprise l'a coché (RGPD, décision du 1er/11)."""
+import io
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from docx import Document
 
+from models.memoire import MemoireTechnique
+from models.project import Project
 from models.reference import Reference
+from routers.memoire import build_project_memoire_docx
+from services import plan_fiches, plan_memoire
 from services.nom_client import initiales, nom_client_affiche
+from tests import capture_memoire
 from tests import fiches_fabrique as fab
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -55,6 +63,44 @@ def test_fiche_references_initiales_par_defaut_nom_complet_si_coche(db_session):
     # Le compte des donneurs d'ordre ne change pas avec l'affichage.
     deux = fab.donnees(db_session, org, "certifications", references=[_reference(), _reference(client_nom_complet=True)])
     assert deux["references"]["total"]["donneurs_ordre"] == 1
+
+
+def _texte_envoye(requetes: list[dict]) -> str:
+    return "\n".join(b["text"] for r in requetes for b in [*r["system"], *r["messages"][0]["content"]])
+
+
+def test_un_particulier_part_au_modele_par_ses_initiales_meme_choisi_dans_le_plan(monkeypatch):
+    """Coché dans la fiche d'une partie, son nom complet partait au modèle, qui l'écrivait dans le mémoire."""
+    def envoye(reference) -> str:
+        plan = plan_memoire.proposer([], [])
+        next(p for p in plan if p["cle"] == "partie_a.references")["fiche"]["references"] = ["r1"]
+        plan = plan_memoire.valider(plan)
+        lignes = plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, []), {"r1": reference}, {}, set())
+        _, requetes = capture_memoire.capturer(monkeypatch, plan=lignes, references=[reference])
+        return _texte_envoye(requetes)
+
+    texte = envoye(_reference(id="r1"))
+    assert "Références à mettre en avant : " in texte and "Mme D." in texte and "Dubois" not in texte
+    assert "Mme Dubois" in envoye(_reference(id="r1", client_nom_complet=True))
+
+
+def test_un_particulier_est_ecrit_par_ses_initiales_dans_le_word_du_memoire(db_session, test_org):
+    """Le tableau des références du mémoire remis à l'acheteur, toutes références de l'entreprise comprises."""
+    db_session.add(Project(id="ao-nom-client", organization_id=test_org.id, name="AO"))
+    champs = dict(organization_id=test_org.id, intitule="Extension de maison", annee=2024, client_type="particulier")
+    db_session.add_all([
+        Reference(id="r-sans", maitre_ouvrage="Mme Dubois", **champs),
+        Reference(id="r-avec", maitre_ouvrage="M. Lenoir", client_nom_complet=True, **champs),
+        Reference(id="r-ville", organization_id=test_org.id, intitule="École", maitre_ouvrage="Ville de Reims",
+                  client_type="public"),
+    ])
+    db_session.commit()
+    memoire = MemoireTechnique(project_id="ao-nom-client", content_json={"partie_a": {"references": "Nos chantiers."}},
+                               variables={})
+    mot = build_project_memoire_docx(db_session.get(Project, "ao-nom-client"), memoire, test_org, db_session, carte=False)
+    texte = "\n".join(c.text for t in Document(io.BytesIO(mot)).tables for ligne in t.rows for c in ligne.cells)
+    assert "Mme D." in texte and "M. Lenoir" in texte and "Ville de Reims" in texte
+    assert "Dubois" not in zipfile.ZipFile(io.BytesIO(mot)).read("word/document.xml").decode()
 
 
 # ─── Textes abrégés sur les fiches : la coupure se voit toujours (« … »), décision du 1er/11 ───

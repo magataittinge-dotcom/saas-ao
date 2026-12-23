@@ -6,6 +6,8 @@ sans référence, le bloc disparaît.
 """
 from __future__ import annotations
 
+from services.nom_client import nom_du_client
+
 from .modele import Visuel
 from .texte import nettoyer
 
@@ -30,7 +32,7 @@ def tableau_references(references, couleur: str) -> dict | None:
         ("Opération", [(nettoyer(r.intitule).strip() + (f"\n{nettoyer(r.lot).strip()}" if getattr(r, "lot", None) else ""))
                        for r in refs], 6.0),
         ("Lieu", [nettoyer(getattr(r, "adresse", None) or "").strip() for r in refs], 3.3),
-        ("Maître d'ouvrage", [nettoyer(getattr(r, "maitre_ouvrage", None) or "").strip() for r in refs], 3.7),
+        ("Maître d'ouvrage", [nettoyer(nom_du_client(r)).strip() for r in refs], 3.7),
         ("Année", [str(r.annee) if getattr(r, "annee", None) else "" for r in refs], 1.5),
         ("Montant", [_montant(getattr(r, "montant_ht", None)) for r in refs], 2.5),
     ]
