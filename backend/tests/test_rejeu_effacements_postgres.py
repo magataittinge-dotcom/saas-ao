@@ -59,7 +59,10 @@ def _options_de_pg_restore() -> list[str]:
     commandes = [ligne for ligne in PROCEDURE.read_text(encoding="utf-8").splitlines()
                  if "pg_restore -d synorix" in ligne]
     assert len(commandes) == 1, "docs/BACKUP_RECOVERY.md : une seule commande « pg_restore -d synorix » attendue"
-    options = [mot for mot in shlex.split(commandes[0]) if mot.startswith("--")]
+    mots = shlex.split(commandes[0])
+    # Le dump est dans /root, que postgres ne lit pas : il doit arriver par l'entrée standard (« < »).
+    assert mots[-2] == "<" and mots[-1].startswith("/root/"), commandes[0]
+    options = [mot for mot in mots if mot.startswith("--")]
     assert "--role=synorix" in options, options
     return [f"--role={NOM}" if mot == "--role=synorix" else mot for mot in options]
 
@@ -148,13 +151,15 @@ class _Grappe:
         return dump
 
     def restaurer(self, dump: Path) -> subprocess.CompletedProcess:
-        """§ 3.1 : la base est détruite et recréée vide, puis `pg_restore` avec les options du document."""
+        """§ 3.1 : la base est détruite et recréée vide, puis `pg_restore` avec les options du document, le dump par
+        l'entrée standard."""
         self.moteur.dispose()
         with self._admin.connect() as c:
             c.execute(text(f"DROP DATABASE IF EXISTS {NOM}"))
             self._base_neuve(c)
-        return subprocess.run([self.pg_restore, "-d", NOM, *_options_de_pg_restore(), str(dump)], env=self._env(),
-                              capture_output=True, text=True, timeout=300)
+        with open(dump, "rb") as entree:
+            return subprocess.run([self.pg_restore, "-d", NOM, *_options_de_pg_restore()], env=self._env(),
+                                  stdin=entree, capture_output=True, text=True, timeout=300)
 
     def raser(self) -> None:
         if self.moteur is not None:
@@ -481,3 +486,37 @@ def test_serveur_perdu_les_messages_recus_suffisent_pour_les_comptes(pg, poste, 
 
     verification = _commande(pg.url)
     assert verification.returncode == 0 and "0 à refaire" in verification.stdout
+
+
+# ── § 5 : un AO ressorti de la corbeille en SQL ───────────────────────────────────────────────────────────────────
+
+def _sql_du_paragraphe_5() -> str:
+    """La requête du § 5, lue dans le document : ce que `psql` y reçoit entre les deux « SQL »."""
+    procedure = PROCEDURE.read_text(encoding="utf-8")
+    paragraphe = procedure[procedure.index("## 5. Restauration ciblée"):procedure.index("## 6. ")]
+    requetes = re.findall(r"^sudo -u postgres psql synorix -qAt > \S+ <<'SQL'\n(.*?)^SQL$", paragraphe, re.M | re.S)
+    assert len(requetes) == 1 and requetes[0].count("PROJECT_ID") == 1
+    return requetes[0]
+
+
+def test_un_ao_ressorti_en_sql_n_est_pas_remis_a_la_corbeille(pg, poste, tmp_path):
+    """L'exploitant ressort un AO à la place du client, sans passer par l'application : la requête du document rend la
+    ligne à ajouter au journal. Sans elle, le journal dit encore « à la corbeille » (témoin)."""
+    _semer(pg.Session, poste.racine, clerk=False)
+    _gestes_d_avant_la_sauvegarde(poste)                                 # `p-dedans` part à la corbeille
+    sql = _sql_du_paragraphe_5().replace("PROJECT_ID", "p-dedans")
+    rendu = subprocess.run([str(Path(pg.pg_dump).with_name("psql")), "-qAt", NOM], input=sql, env=pg._env(),
+                           capture_output=True, text=True, timeout=60)
+    assert rendu.returncode == 0 and rendu.stderr == "", rendu.stderr
+    with pg.Session() as s:
+        assert s.get(Project, "p-dedans").deleted_at is None
+        assert s.get(Project, "p-voisin-corbeille").deleted_at is not None
+
+    temoin = _commande(pg.url)
+    assert temoin.returncode == 1 and "À remettre à la corbeille (1) : projet p-dedans" in temoin.stdout
+
+    ligne = tmp_path / "ligne.txt"
+    ligne.write_text(rendu.stdout, encoding="utf-8")
+    ajout = _commande(pg.url, "--ajouter", str(ligne))
+    assert ajout.returncode == 0, ajout.stdout + ajout.stderr
+    assert "1 lignes ajoutées au journal, 0 déjà connues" in ajout.stdout and "0 à refaire" in ajout.stdout

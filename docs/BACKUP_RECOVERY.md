@@ -1,6 +1,6 @@
 # Backup & recovery — Synorix
 
-**Dernière mise à jour :** 2026-10-27 (restic chiffré hors du VPS, à la place de S3 en clair)
+**Dernière mise à jour :** 2026-12-23 (§ 3 : services arrêtés d'abord, effacements rejoués avant la réouverture)
 **Cible RPO (Recovery Point Objective) :** ≤ 24 h (perte max d'1 jour de données)
 **Cible RTO (Recovery Time Objective) :** ≤ 1 h (temps max pour rétablir le service)
 
@@ -12,6 +12,7 @@
 |---|---|---|---|---|
 | PostgreSQL `synorix` | 100 Mo - 5 Go | RGPD haute | Quotidien (03:00) | Local + restic chiffré hors du VPS |
 | `/srv/synorix/backend/uploads/` | 5 Go - 200 Go | RGPD haute | Quotidien (03:00, même passage) | restic chiffré hors du VPS (dédupliqué) |
+| `…/uploads/_journal/effacements.jsonl` (journal des effacements, § 3.3) | <1 Mo | Identifiants et dates seulement | Avec `uploads/` | Avec `uploads/` ; les gestes sur un compte partent aussi à `ALERTES_EMAIL` |
 | `/etc/synorix/synorix.env`, mot de passe de restic | <1 Ko | Critique secrets | Manuel | gestionnaire de mots de passe de Mohamed (jamais le dépôt) |
 | Configuration nginx + systemd | <1 Mo | Faible | Hebdo | Git privé |
 
@@ -37,13 +38,38 @@ pièce, base restaurée relue.
 
 ## 3. Procédure de restauration complète
 
-**Scénario :** le VPS est compromis ou perdu. On restore sur un nouveau VPS Hostinger fraîchement provisionné en suivant `DEPLOYMENT.md` §1-9.
+**Quand :** serveur perdu (nouveau VPS préparé en suivant `DEPLOYMENT.md` § 1 à 9, avec le **même** `synorix.env`
+qu'avant et les deux fichiers de restic, § 1), ou serveur debout dont la base est à refaire (table détruite, base
+abîmée).
+
+**L'ordre compte : arrêter, restaurer, rejouer les effacements, et seulement ensuite rouvrir.** Une sauvegarde fait
+revenir ce que des clients ont fait effacer depuis. Rouvert trop tôt, le service rendrait son ancien compte à une
+personne qui l'avait supprimé, et ses tâches quotidiennes lui écriraient. Pendant l'arrêt, nginx répond 502.
+
+### 3.0 Arrêter
+
+```bash
+sudo -i                                   # toute la suite se fait en root, dans ce terminal
+cd /                                      # l'utilisateur postgres ne lit pas /root
+# Le minuteur aussi : la sauvegarde de 3 h prendrait une base à moitié refaite, et deviendrait « latest »
+systemctl stop synorix-sauvegarde.timer synorix-celery-beat synorix-celery-worker synorix-api
+# Une commande lancée comme le fait le service : son utilisateur, ses variables, son dossier
+V=/srv/synorix/backend/venv/bin
+S() { systemd-run --wait --pipe --quiet -p User=synorix -p EnvironmentFile=/etc/synorix/synorix.env \
+      -p WorkingDirectory=/srv/synorix/backend "$@"; }
+# Serveur debout : son journal des effacements (§ 3.3) est plus récent que celui de la sauvegarde, le mettre de côté
+install -d -g synorix -m 750 /var/tmp/effacements
+install -g synorix -m 640 /srv/synorix/backend/uploads/_journal/effacements.jsonl /var/tmp/effacements/avant.jsonl
+```
+
+Serveur **compromis** : ne pas reprendre son journal (une ligne ajoutée ferait supprimer le compte d'un client), et
+choisir un instantané d'avant l'intrusion. Les messages reçus depuis peuvent être faux eux aussi : avant `--appliquer`
+(§ 3.3), vérifier avec son client chaque compte à supprimer.
 
 ### 3.1 Restaurer la DB
 
 ```bash
-sudo -i                                   # restic lit /etc/synorix/sauvegarde.env (root)
-set -a; . /etc/synorix/sauvegarde.env; set +a
+set -a; . /etc/synorix/sauvegarde.env; set +a      # restic y lit son dépôt et ses clés
 restic snapshots --tag synorix            # choisir l'instantané (latest par défaut)
 restic restore latest --target /root/restauration --include /var/backups/synorix/synorix.dump
 pg_restore --list /root/restauration/var/backups/synorix/synorix.dump | grep -c "TABLE DATA"
@@ -53,28 +79,87 @@ sudo -u postgres createdb -O synorix synorix
 sudo -u postgres psql -d synorix -c "CREATE EXTENSION IF NOT EXISTS vector"
 # --no-comments : le dump porte le commentaire de l'extension vector, qui appartient à postgres ; sans cette option,
 # pg_restore finit sur « must be owner of extension vector » et un code d'erreur, alors que tout est restauré.
-sudo -u postgres pg_restore -d synorix --no-owner --role=synorix --no-comments /root/restauration/var/backups/synorix/synorix.dump
+# « < » : root ouvre le dump, que postgres ne pourrait pas lire dans /root (« Permission denied »).
+sudo -u postgres pg_restore -d synorix --no-owner --role=synorix --no-comments < /root/restauration/var/backups/synorix/synorix.dump
 sudo -u postgres psql synorix -c 'SELECT count(*) FROM organizations;'
+# Dump pris avant la dernière mise à jour du code : ses tables ont du retard, l'API refuserait de démarrer
+S $V/alembic -c alembic.ini upgrade head  # ne fait rien si la base est déjà à jour
 ```
 
 ### 3.2 Restaurer les uploads
+
+À sauter si `uploads/` est intact (seule la base était à refaire).
 
 ```bash
 restic restore latest --target /root/restauration --include /srv/synorix/backend/uploads
 rsync -a /root/restauration/srv/synorix/backend/uploads/ /srv/synorix/backend/uploads/
 chown -R synorix:synorix /srv/synorix/backend/uploads
-rm -rf /root/restauration
 ```
 
-### 3.3 Vérification globale
+### 3.3 Rejouer les effacements, avant de rouvrir
+
+Chaque effacement demandé par un client laisse une ligne dans `uploads/_journal/effacements.jsonl` : compte supprimé,
+suppression programmée ou annulée ; AO, document, référence ou qualification mis à la corbeille ou ressorti ; personne
+retirée de l'équipe. `scripts/rejouer_effacements.py` compare ce journal à la base restaurée et refait ce qui manque.
+Les gestes sur un **compte** partent aussi à `ALERTES_EMAIL` (« Synorix : effacement à garder pour une restauration ») :
+serveur perdu, ces messages sont la seule trace de ce qui a été fait depuis la sauvegarde.
 
 ```bash
-# Re-démarrer
-systemctl restart synorix-api
+# 1. Les messages reçus depuis la date de l'instantané : les coller tels quels, tous, dans ce fichier
+nano /var/tmp/effacements/recus.txt
+# 2. Compléter le journal, et lire ce qui serait refait : la base ne change pas (un fichier n'existe pas : ôter son option)
+S $V/python scripts/rejouer_effacements.py --ajouter /var/tmp/effacements/avant.jsonl --ajouter /var/tmp/effacements/recus.txt
+# 3. Le refaire
+S $V/python scripts/rejouer_effacements.py --appliquer
+# 4. Vérifier : « 0 à refaire », rien à regarder, code 0
+S $V/python scripts/rejouer_effacements.py; echo "code $?"
+```
 
-# Tests fonctionnels
+La sortie ne porte que des identifiants. La commande se relance sans risque : ce qui est fait n'est pas refait. Elle
+refuse de tourner en root, qui laisserait un journal que l'API ne pourrait plus écrire.
+
+**Ce que la commande laisse** (code 2) :
+- « utilisé depuis sa suppression » : le service avait déjà rouvert, et la personne, réinscrite avec la même adresse, a
+  retrouvé son ancien compte. Lui écrire (`SELECT email FROM users WHERE organization_id = '…'`). Elle le garde :
+  relancer avec `--garder <identifiant du compte>`. Elle n'en veut pas : elle le supprime depuis Paramètres.
+- « créé après sa suppression », « sans échéance lisible », « pas dans l'organisation du journal » : ligne fausse, à
+  corriger ou à retirer du journal (`nano`, en root, garde le propriétaire du fichier).
+- lignes illisibles, ou coupées par la messagerie : les recopier entières depuis le message d'origine.
+- « ERREURS » : le reste est fait. Relancer ; si l'erreur revient, son type est au journal du serveur.
+
+**Ce qui n'est pas rejoué :**
+- serveur perdu : la corbeille et l'équipe reviennent à leur état de la sauvegarde (24 h au plus) ; seuls les gestes sur
+  les comptes sont connus, par e-mail ;
+- une pièce retirée d'un AO, un logo, un style d'écriture effacé : le client les retire de nouveau.
+
+Rejeu oublié : chaque jour, la tâche des suppressions compare la base au journal, et écrit à `ALERTES_EMAIL` tant qu'ils
+se contredisent.
+
+### 3.4 Rouvrir, et vérifier
+
+```bash
+systemctl start synorix-api synorix-celery-worker synorix-celery-beat synorix-sauvegarde.timer
 curl -fsS https://synorix.tech/api/health | jq .
-curl -fsS https://synorix.tech/api/metrics | jq '.orgs_total, .projects_total'
+METRICS_TOKEN=$(grep '^METRICS_TOKEN=' /etc/synorix/synorix.env | cut -d= -f2-)
+curl -fsS https://synorix.tech/api/metrics -H "Authorization: Bearer $METRICS_TOKEN" | jq '.orgs_total, .projects_total'
+rm -rf /root/restauration /var/tmp/effacements      # la base entière y est en clair
+```
+
+**Les abonnements.** Stripe n'a rien perdu, mais la base a oublié les paiements, changements d'offre et résiliations
+reçus depuis la sauvegarde. Stripe renvoie seul, pendant trois jours, les événements que l'API n'a pas pu recevoir
+pendant la panne. Ceux qu'elle avait reçus avant sont à renvoyer à la main, dans le tableau de bord Stripe : le point
+d'arrivée du webhook, puis « Resend » sur chaque `checkout.session.completed` d'abord, chaque
+`customer.subscription.updated` et `customer.subscription.deleted` ensuite. Possible jusqu'à 15 jours après
+l'événement, 30 jours par `stripe events resend` (documentation de Stripe lue le 23/12/2026). Renvoyer un événement déjà
+traité ne change rien : l'API relit l'abonnement chez Stripe.
+
+**Les clients inscrits depuis la sauvegarde** ne sont plus dans la base : à leur prochaine connexion, ils trouvent un
+compte vide. À un client qui avait payé, rendre son offre : relier ce compte neuf à sa fiche Stripe par la commande
+ci-dessous, puis renvoyer le dernier `customer.subscription.updated` de cette fiche (Stripe en envoie un au début de
+chaque abonnement).
+
+```bash
+sudo -u postgres psql synorix -c "UPDATE organizations SET stripe_customer_id = 'cus_…' WHERE id = (SELECT organization_id FROM users WHERE email = '…');"
 ```
 
 ---
@@ -123,9 +208,16 @@ Avec le soft-delete ajouté en Phase 2.2, c'est instantané :
 curl -X POST https://synorix.tech/api/projects/PROJECT_ID/restore \
     -H "Authorization: Bearer $TOKEN"
 
-# Via SQL (depuis la machine ops)
-sudo -u postgres psql synorix -c \
-    "UPDATE projects SET deleted_at = NULL WHERE id = 'PROJECT_ID';"
+# Via SQL (sur le serveur, en root ; `S` et `V` : § 3.0). La requête rend la ligne à ajouter au journal des
+# effacements : sans elle, le journal dirait encore « à la corbeille », et l'alerte quotidienne partirait (§ 3.3).
+install -d -g synorix -m 750 /var/tmp/effacements
+sudo -u postgres psql synorix -qAt > /var/tmp/effacements/ligne.txt <<'SQL'
+UPDATE projects SET deleted_at = NULL WHERE id = 'PROJECT_ID'
+RETURNING json_build_object('v', 1, 'quand', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                            'evenement', 'objet.restaure', 'organisation', organization_id, 'type', 'projet', 'objet', id);
+SQL
+S $V/python scripts/rejouer_effacements.py --ajouter /var/tmp/effacements/ligne.txt     # 1 ligne ajoutée, 0 à refaire
+rm -rf /var/tmp/effacements
 ```
 
 Pour un projet purgé du soft-delete (delta > 30 j, P1) : restaurer depuis le dump quotidien correspondant.
@@ -142,8 +234,9 @@ Pour un projet purgé du soft-delete (delta > 30 j, P1) : restaurer depuis le du
 # 1. Provisionner un VPS staging Hostinger (KVM 2 suffit)
 ssh root@staging.synorix.tech
 
-# 2. Suivre DEPLOYMENT.md §1-7 (jusqu'à env vars)
-# 3. Lancer la restauration §3 ci-dessus
+# 2. Suivre DEPLOYMENT.md §1-7 (jusqu'à env vars), avec des clés de TEST (Clerk, Stripe) et sans SMTP : avec les
+#    vraies, les tâches quotidiennes de ce serveur écriraient aux clients et supprimeraient de vrais utilisateurs Clerk
+# 3. Lancer la restauration §3 ci-dessus, rejeu des effacements compris (§3.3)
 # 4. Vérifier :
 #    - login d'un user test
 #    - récupération d'un mémoire historique
@@ -177,7 +270,7 @@ Sur le bucket `synorix-backups` (AWS console) :
 | Disque saturé (uploads) | alerte disque du serveur (cron `deploy/cron/synorix-disque`) (ou `/api/health` avec le jeton ops : `disk_free_gb` < 5) | Migration vers S3 + suppression locale | < 4 h |
 | VPS Hostinger down | surveillance externe de `/api/health` (à brancher : `DEPLOYMENT.md` § 12.1) | Restaurer sur OVH/Hetzner via §3 | < 4 h |
 | Compromission complète | Logs anormaux, alert Cloudflare | Wipe + restore sur nouveau VPS, rotation tous secrets | < 8 h |
-| Erreur humaine massive (DROP TABLE) | Métrique `projects_total` inattendue | Restaurer DB depuis dump du jour | < 1 h |
+| Erreur humaine massive (DROP TABLE) | Métrique `projects_total` inattendue | Restaurer la DB depuis le dump du jour (§3, sans §3.2), rejouer les effacements | < 1 h |
 
 ---
 

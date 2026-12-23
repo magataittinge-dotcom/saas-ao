@@ -223,8 +223,9 @@ Valeur par défaut entre parenthèses ; pour les plafonds, `0` coupe la garde.
 | Stockage (D15, D24) | `QUOTA_STOCKAGE_GO` (20), `QUOTA_STOCKAGE_GRATUIT_GO` (5), `DISQUE_LIBRE_MIN_POURCENT` (15) | Quota par organisation (413) ; refus des dépôts sous 15 % de disque libre (507). |
 | Dépôts de « Mon entreprise » | `DEPOT_APPELS_PAR_JOUR` (60), `DEPOT_BUDGET_MENSUEL_EUR` (3), `DEPOT_LECTURES_EN_ATTENTE` (10) | Lectures Haiku par entreprise ; au-delà, reportées et reprises par la tâche horaire du beat. |
 | Purge (B18, D15) | `SYNORIX_PURGE_AO_ACTIVE` (0 = simulation), `SYNORIX_PURGE_AO_JOURS` (30) | AO supprimés depuis N jours : lignes et fichiers effacés par le worker. L'écran de suppression annonce au client une suppression définitive : tant que la valeur est `0`, rien n'est effacé, et un rappel part chaque lundi à `ALERTES_EMAIL` tant que des AO attendent. Un dossier que la base ou le disque refuse d'effacer part aussi à `ALERTES_EMAIL`, à chaque passage. |
+| Journal des effacements (audit 20) | `SYNORIX_JOURNAL_EFFACEMENTS` (vide = `uploads/_journal/effacements.jsonl`) | À laisser vide : c'est dans `uploads/` que la sauvegarde le prend. Chaque effacement demandé par un client y laisse une ligne (date et identifiants, aucun nom), gardée 215 jours. Après une restauration, `scripts/rejouer_effacements.py` refait ce qui manque (`BACKUP_RECOVERY.md` § 3.3). |
 | E-mails | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (tous vides) | Vides : notifications dans l'appli seulement (les e-mails de connexion sont envoyés par Clerk). Envoi en STARTTLS (587) ; le certificat du serveur est vérifié avant le mot de passe et le message. |
-| Messages à l'exploitant | `ALERTES_EMAIL` (vide) | Adresse de la personne qui tient le serveur (plusieurs : séparées par des virgules), envoi par le SMTP ci-dessus. Reçoit la veille des modèles d'IA du lundi (`services/ai/veille_modeles.py`) : un message seulement pour un modèle jamais signalé, un modèle configuré déprécié (une fois, puis chaque semaine à moins de 30 jours du retrait), retiré ou inconnu de l'API (chaque semaine), ou une liste des modèles illisible. Vide, ou SMTP vide : rien ne part ; le constat complet reste lisible par `venv/bin/python scripts/veille_modeles_ia.py` (code de sortie 0 rien à traiter, 1 un modèle configuré à traiter, 2 liste illisible). |
+| Messages à l'exploitant | `ALERTES_EMAIL` (vide) | Adresse de la personne qui tient le serveur (plusieurs : séparées par des virgules), envoi par le SMTP ci-dessus. Reçoit la veille des modèles d'IA du lundi (`services/ai/veille_modeles.py`) : un message seulement pour un modèle jamais signalé, un modèle configuré déprécié (une fois, puis chaque semaine à moins de 30 jours du retrait), retiré ou inconnu de l'API (chaque semaine), ou une liste des modèles illisible. Reçoit aussi chaque suppression de compte programmée, annulée ou faite (« effacement à garder pour une restauration » : **à garder sept mois**, seule trace hors du serveur, `BACKUP_RECOVERY.md` § 3.3), et une alerte par jour tant que la base contredit le journal des effacements. Vide, ou SMTP vide : rien ne part ; le constat complet reste lisible par `venv/bin/python scripts/veille_modeles_ia.py` (code de sortie 0 rien à traiter, 1 un modèle configuré à traiter, 2 liste illisible). |
 | Suivi des erreurs (audit 18) | `SENTRY_DSN` (vide = éteint) | Adresse du projet chez un service compatible Sentry (§ 12.3). Posée : toute erreur imprévue de l'API (routes, analyse et mémoire en fil détaché), du worker et du beat, toute réponse 5xx, toute ligne ERROR du journal et toute erreur d'écran de l'interface y partent, réduites à une liste fermée de champs (`services/suivi_erreurs.py`). Mal copiée : le suivi reste éteint, une ligne au journal, le produit démarre. |
 | Exploitation | `METRICS_TOKEN` (vide = `/api/metrics`, le détail de `/api/health` et `/api/ops/erreur-volontaire` fermés), `SYNORIX_X_ACCEL_PREFIX` (vide), caches et isolation ci-dessous | |
 | Fils de `to_thread` (R-04) | `SYNORIX_FILS_TO_THREAD` (16, borné à 64) | Fils de l'exécuteur de `asyncio.to_thread`, posé au démarrage (`services/executeur.py`). Sans lui, asyncio en prend `cpu + 4` (6 sur les 2 vCPU du KVM 2), partagés par les appels courts à l'IA (10 à 60 s), les copies vers le coffre et les aperçus PDF. Ces fils attendent le réseau ou un processus PDFium, pas le CPU : 16 suffit au lancement. |
@@ -457,7 +458,7 @@ planifie (`celery_app.conf.beat_schedule`, `backend/tasks/check_expiry.py`). San
 |---|---|---|
 | `check-expiry-daily` | `tasks.check_expiry.check_all_expirations` (expirations du coffre, échéances J-3/J-1, relances) | 24 h |
 | `purge-ao-supprimes-daily` | `tasks.purge_ao.purger_ao_supprimes` (B18 ; simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1) | 24 h |
-| `suppressions-comptes-echues-daily` | `tasks.suppression_comptes.executer_suppressions_echues` (D23 : filet des suppressions de compte programmées) | 24 h |
+| `suppressions-comptes-echues-daily` | `tasks.suppression_comptes.executer_suppressions_echues` (D23 : filet des suppressions de compte programmées ; puis élague le journal des effacements et le compare à la base, `BACKUP_RECOVERY.md` § 3.3) | 24 h |
 | `veille-boamp-6h` | `tasks.veille_boamp.synchroniser_veille` (avis du BOAMP) | 6 h |
 | `depot-lectures-differees-1h` | `tasks.depot_lectures.reprendre_lectures_differees` (lectures de dépôts reportées) | 1 h |
 | `veille-modeles-ia-lundi` | `tasks.veille_modeles_ia.verifier_modeles` (veille des modèles d'IA : lecture du catalogue des modèles, aucun appel payant, aucun modèle changé ; e-mail à `ALERTES_EMAIL` seulement s'il y a du nouveau ; ce qui a été signalé est retenu dans Redis, ensemble `synorix:veille_modeles:signales`) | lundi, 6 h UTC |
@@ -465,7 +466,8 @@ planifie (`celery_app.conf.beat_schedule`, `backend/tasks/check_expiry.py`). San
 
 Après un déploiement qui ajoute une tâche, **redémarrer le beat** (il lit le planning à son démarrage) et vérifier :
 `sudo journalctl -u synorix-celery-beat --since "-5min" --no-pager | grep -c "beat: Starting"` → au moins `1`, puis
-`S /srv/synorix/backend/venv/bin/celery -A tasks inspect registered | grep -c suppression_comptes` → `1`.
+`S /srv/synorix/backend/venv/bin/celery -A tasks inspect registered | grep -c suppression_comptes` → `1` (`S` :
+`BACKUP_RECOVERY.md` § 3.0).
 Preuve que le beat, la file et le worker tournent ensemble : `curl -s https://synorix.tech/api/health` donne
 `"celery":"up"` dans les 5 minutes (`"starting"` en attendant, pendant 15 minutes au plus après un redémarrage de l'API).
 
@@ -549,7 +551,7 @@ onglet Actions du dépôt, `docs/ARCHITECTURE_V2.md` § 10.4.
 
 Chaque nuit (`synorix-sauvegarde.timer`, 03:00) : `deploy/sauvegarde/synorix-sauvegarde.sh` fait un
 `pg_dump` de la base (vérifié lisible avant de remplacer le précédent), puis envoie la base et `uploads/`
-**chiffrées par restic** vers un dépôt **hors du VPS** (Backblaze B2, région UE). Rétention : 7 jours,
+(journal des effacements compris) **chiffrées par restic** vers un dépôt **hors du VPS** (Backblaze B2, région UE). Rétention : 7 jours,
 4 semaines, 6 mois ; `restic check` chaque jour, échantillon des données le dimanche. Identifiants dans
 `/etc/synorix/sauvegarde.env` et mot de passe de restic dans `/etc/synorix/restic-mdp` (root, 0600, tapés
 sur le serveur ; **une copie du mot de passe de restic hors du serveur**, sinon les sauvegardes sont
@@ -695,7 +697,7 @@ identified by '0037' ». Et l'API refuse de démarrer tant que la base n'est pas
 (« Schéma non à jour (alembic à '0034', head '0037') », `main.py`) : un retour à une empreinte d'une autre head passe
 toujours par la descente, ou restauration de la sauvegarde (`BACKUP_RECOVERY.md` §3). Une descente
 efface les colonnes et tables ajoutées par la migration, **avec leurs données** (0035 : les demandes de suppression de
-compte programmées ; 0036 : les styles d'entreprise lus ; 0037 ne retire que des index, l'extension `pg_trgm` reste ;
+compte programmées, que le rejeu du journal repose, `BACKUP_RECOVERY.md` § 3.3 ; 0036 : les styles d'entreprise lus ; 0037 ne retire que des index, l'extension `pg_trgm` reste ;
 0038 : le registre des AO offerts déjà utilisés, un essai redeviendrait possible pour ces entreprises ; 0039 : la dépense
 du jour des comptes supprimés).
 `alembic downgrade base` passe depuis R-01 (`eb4b2fc`, `tests/test_migrations_aller_retour_r01.py`) ; pour repartir de
@@ -722,6 +724,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] fail2ban actif
 - [ ] Services `synorix-api`, `synorix-celery-worker`, `synorix-celery-beat` démarrent au boot (`systemctl is-enabled …`)
 - [ ] Sauvegarde de nuit active (`systemctl list-timers synorix-sauvegarde.timer`) et restauration essayée une fois (VPS.md C10)
+- [ ] `ALERTES_EMAIL` et `SMTP_*` posés, et un message d'essai reçu : `S /srv/synorix/backend/venv/bin/python -c "from services import alertes_exploitant as a; print(a.envoyer('Synorix : essai', 'Message d’essai'))"` → `True` (`S` : `BACKUP_RECOVERY.md` § 3.0). Sans eux, un compte supprimé depuis la dernière sauvegarde reviendrait sans que personne le sache si le serveur était perdu
 - [ ] Health check `https://synorix.tech/api/health` → 200 et `{"status":"ok","db":"up","redis":"up","celery":"up"}` (`"celery":"starting"` au plus 15 minutes après le démarrage ; ensuite `"up"`, sinon le worker ou le beat ne tourne pas)
 - [ ] Surveillance externe sur `https://synorix.tech/api/health` (alerte quand le code n'est pas 200), essayée une fois en arrêtant Redis deux minutes (§ 12.1)
 - [ ] `alembic current` → `0039 (head)` (les révisions s'appellent `0001` … `0039`) ; `alembic check` → aucune différence (§3)

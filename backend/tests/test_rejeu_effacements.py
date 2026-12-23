@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -672,6 +673,25 @@ def _commande(*arguments) -> int:
         return rejouer_effacements.main(list(arguments))
     finally:
         sys.path.remove(str(BACKEND / "scripts"))
+
+
+def test_ce_que_dit_la_procedure_existe(capsys):
+    """docs/BACKUP_RECOVERY.md se lit pendant une panne, et les messages y renvoient : une option renommée ou un titre
+    changé d'un seul côté se paierait ce jour-là."""
+    procedure = (Path(__file__).resolve().parents[2] / "docs" / "BACKUP_RECOVERY.md").read_text(encoding="utf-8")
+    rejeu = procedure[procedure.index("### 3.3 Rejouer les effacements"):procedure.index("### 3.4 ")]
+    assert "**Ce que la commande laisse**" in rejeu
+    options = set(re.findall(r"--(?:ajouter|appliquer|garder)", rejeu))
+    assert options == {"--ajouter", "--appliquer", "--garder"}
+    with pytest.raises(SystemExit) as fin:
+        _commande("--help")
+    aide = capsys.readouterr().out
+    assert fin.value.code == 0 and all(option in aide for option in options)
+    appels = [ligne for ligne in procedure.splitlines() if "rejouer_effacements.py" in ligne and ligne.startswith("S ")]
+    assert len(appels) == 4 and all(ligne.startswith("S $V/python scripts/rejouer_effacements.py") for ligne in appels)
+    for mots in ("utilisé depuis sa suppression", "créé après sa suppression", "sans échéance lisible",
+                 "pas dans l'organisation du journal"):
+        assert mots in rejeu and mots in Path(rejeu_effacements.__file__).read_text(encoding="utf-8"), mots
 
 
 def test_commande_rien_a_refaire_code_0(capsys):
