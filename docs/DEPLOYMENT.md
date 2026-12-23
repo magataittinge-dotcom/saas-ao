@@ -573,7 +573,9 @@ rm -rf /root/essai
 
 Sortie attendue : `essai de restauration OK : <n> tables, <m> lignes, toutes restaurées`. En écart : les tables
 concernées (`<` dump, `>` base restaurée) et le code 1. Joué en local le 12/11/2026 sur une copie de la base jetable
-(dump de 36 Mo, 26 tables, 8 702 lignes, code 0). Le script refuse de prendre la base de production pour base d'essai.
+(dump de 36 Mo, 26 tables, 8 702 lignes, code 0) ; rejoué le 23/12/2026 avec le dump sous `/root`, comme ici : le script
+le passe par l'entrée standard, `postgres` ne peut pas l'y lire. Le script refuse de prendre la base de production pour
+base d'essai.
 
 ---
 
