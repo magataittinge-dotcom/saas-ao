@@ -1086,6 +1086,8 @@ Breaches surface as a Coach explainer: *"Limite quotidienne atteinte, reprise à
   passe à la sortie par les masques du suivi des erreurs (§9.1), adresses IP gardées. Le coût et la durée des appels à
   l'IA y ont leurs lignes (`services/jetons.py`) ; le coût fait foi en base (`couts_ia`).
 - **Traces d'usage en base** : `audit_logs` (§7.12). Lire le journal après une intrusion : `docs/DEPLOYMENT.md` § 12.2.
+- **Accès croisés** : `scripts/acces_croises.py` relit ces lignes et demande à la base à qui appartient chaque objet
+  ouvert (propriétaire déduit des modèles) ; `docs/INCIDENTS.md` § 4.1, à lancer chaque mois.
 
 ### 9.3 Key metrics
 
@@ -1158,7 +1160,7 @@ journaux du serveur, chiffrés par restic, chez un autre fournisseur que le serv
   (`services/sauvegardes.py`) ; vieux ou introuvable, un e-mail part à l'exploitant.
 - **Essai de restauration** une fois par mois, à la main : `deploy/sauvegarde/synorix-essai-restauration.sh`.
 
-Mise en place, restauration, attaque : `docs/BACKUP_RECOVERY.md`.
+Mise en place, restauration, attaque : `docs/BACKUP_RECOVERY.md`. Intrusion, fuite, perte de données : `docs/INCIDENTS.md`.
 
 ### 10.4 CI — GitHub Actions
 

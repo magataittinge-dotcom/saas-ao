@@ -84,7 +84,7 @@ apt install -y \
   redis-server \
   nginx libnginx-mod-http-brotli-static certbot python3-certbot-nginx \
   libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui fonts-crosextra-carlito \
-  poppler-utils restic fail2ban rsync git curl
+  poppler-utils restic fail2ban rsync git curl jq
 ```
 - `postgresql-16-pgvector` : **requis**, la migration 0003 crée l'extension `vector` (corpus RAG).
 - LibreOffice sans interface graphique (Writer pour les Word, Calc pour les tableurs) : export PDF du
@@ -638,7 +638,8 @@ INFO:     203.0.113.9:0 org=<entreprise> user=<compte> "GET /api/projects/<ao> H
 durée court jusqu'au début de la réponse. Un fichier ouvert (`/api/files/view/…`) est désigné par son identifiant,
 jamais par son nom, avec son entreprise ; la personne est sur la ligne `/api/files/sign` qui précède.
 
-Après une intrusion ou une erreur d'accès, qui est touché :
+Après une intrusion ou une erreur d'accès, qui est touché (une entreprise a-t-elle ouvert les données d'une autre, à qui
+écrire : `INCIDENTS.md` § 4) :
 
 ```bash
 # Les entreprises atteintes depuis une adresse IP
@@ -772,6 +773,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`
 - [ ] Suivi des erreurs (§ 12.3) : sous-traitant ajouté à la politique de confidentialité, compte créé avec les données dans l'Union européenne, `SENTRY_DSN` posé, « Suivi des erreurs : allumé » au journal des trois services, les deux essais d'erreur volontaire vus dans le projet avec leur e-mail
 - [ ] Mention légale + politique RGPD publiées
+- [ ] Plan d'incident prêt (`INCIDENTS.md` § 8) : pare-feu de secours, clé Stripe limitée à l'adresse du serveur (ouvrir ensuite la page Abonnement une fois), preuves et accès croisés essayés
 - [ ] DPA Anthropic signé
 - [ ] Plan facturation Anthropic configuré (alerte email à 100 €/jour)
 - [ ] Plan facturation Hostinger payé pour 12 mois (économie ~30 %)
