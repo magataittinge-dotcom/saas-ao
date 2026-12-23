@@ -40,7 +40,7 @@ Lis le fichier `docs/PRD_SYNORIX_V2.md` pour comprendre le projet complet (PRD c
 
 ## Architecture des fichiers
 
-Architecture cible et réelle (moteur `services/ai`, pipeline 6 étapes, chunking anti-troncature, socle RAG pgvector) : voir `docs/ARCHITECTURE_V2.md`. Vision produit : `docs/PRD_SYNORIX_V2.md`.
+Architecture cible et réelle (moteur `services/ai`, pipeline 6 étapes, chunking anti-troncature, socle RAG pgvector) : voir `docs/ARCHITECTURE_V2.md`. Vision produit : `docs/PRD_SYNORIX_V2.md`. Exploitation : `docs/DEPLOYMENT.md`, `docs/BACKUP_RECOVERY.md`, `docs/INCIDENTS.md` (intrusion, fuite, CNIL ; un secret nouveau y a sa ligne, § 7).
 
 ## Règles de développement
 

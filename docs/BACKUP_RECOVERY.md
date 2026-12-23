@@ -1,6 +1,7 @@
 # Backup & recovery — Synorix
 
 **Dernière mise à jour :** 2026-12-23 (§ 7 : une sauvegarde qu'un intrus ne peut pas effacer ; § 2 : durées, alerte du matin)
+**Données lues, volées ou perdues :** `INCIDENTS.md` d'abord (preuves, CNIL sous 72 h, clients), cette page ensuite.
 **Cible RPO (Recovery Point Objective) :** ≤ 24 h (perte max d'1 jour de données)
 **Cible RTO (Recovery Time Objective) :** ≤ 1 h (temps max pour rétablir le service)
 
@@ -309,9 +310,9 @@ donc effacer par le nom, ce dont restic a besoin.
 
 ### 7.2 Retrouver les sauvegardes après une attaque
 
-Signes : l'e-mail du matin, « d'anciennes ont été effacées » au journal, ou un serveur qu'on sait touché. **Compter 30
-jours à partir de l'effacement**, pas de la découverte. Ne rien relancer sur le serveur : tout se fait depuis une autre
-machine (le nouveau VPS), avec une clé neuve qui ne sait que lire.
+Signes : l'e-mail du matin, « d'anciennes ont été effacées » au journal, ou un serveur qu'on sait touché. D'abord,
+`INCIDENTS.md` § 2.1. **Compter 30 jours à partir de l'effacement**, pas de la découverte. Ne rien relancer sur le
+serveur : tout se fait depuis une autre machine (le nouveau VPS), avec une clé neuve qui ne sait que lire.
 
 ```bash
 # Sur son ordinateur : retirer sa clé à l'intrus, en créer une pour lire (une semaine)
@@ -349,11 +350,13 @@ Ensuite § 3, avec ce dépôt. Pour repartir : nouveau compartiment, nouvelle cl
 | Scénario | Détection | Action | Time to recover |
 |---|---|---|---|
 | `synorix-api` crashed | surveillance externe de `/api/health` (à brancher : `DEPLOYMENT.md` § 12.1) | Auto-restart par systemd | < 10 s |
-| OOM Postgres | Cron logs check | Provisionner KVM supérieur | < 1 h |
-| Disque saturé (uploads) | alerte disque du serveur (cron `deploy/cron/synorix-disque`) (ou `/api/health` avec le jeton ops : `disk_free_gb` < 5) | Migration vers S3 + suppression locale | < 4 h |
+| Postgres tué faute de mémoire | même surveillance (`"db":"down"`), puis `journalctl -k -g "out of memory"` | Il relance seul ses processus ; sinon `systemctl restart postgresql@16-main`. Si ça revient, VPS supérieur | < 1 h |
+| Disque saturé (uploads) | alerte disque du serveur (cron `deploy/cron/synorix-disque`) (ou `/api/health` avec le jeton ops : `disk_free_gb` < 5) ; les dépôts sont refusés sous 15 % de libre | VPS au disque plus grand (`DEPLOYMENT.md` § 15) | < 4 h |
 | VPS Hostinger down | surveillance externe de `/api/health` (à brancher : `DEPLOYMENT.md` § 12.1) | Restaurer sur OVH/Hetzner via §3 | < 4 h |
-| Serveur pris par un intrus | E-mail de la sauvegarde ou du suivi des erreurs, journaux (`DEPLOYMENT.md` § 12.2) | Nouveau VPS, sauvegardes d'avant l'intrusion (§7.2) puis §3, tous les secrets changés | < 8 h |
-| Erreur humaine massive (DROP TABLE) | Métrique `projects_total` inattendue | Restaurer la DB depuis le dump du jour (§3, sans §3.2), rejouer les effacements | < 1 h |
+| Serveur pris par un intrus | E-mail de la sauvegarde ou du suivi des erreurs, journaux (`DEPLOYMENT.md` § 12.2) | `INCIDENTS.md` § 2.1, puis nouveau VPS, sauvegardes d'avant l'intrusion (§7.2), §3, tous les secrets changés | < 8 h |
+| Erreur humaine massive (DROP TABLE) | E-mail du suivi des erreurs (500 sur toute une page), ou un client | Restaurer la DB depuis le dump du jour (§3, sans §3.2), rejouer les effacements | < 1 h |
+
+Une coupure ou une perte qui dure est aussi une violation de données : `INCIDENTS.md` § 5.
 
 ---
 
@@ -365,4 +368,4 @@ Ensuite § 3, avec ce dépôt. Pour repartir : nouveau compartiment, nouvelle cl
 | Hébergeur | Hostinger | https://www.hostinger.fr/contact |
 | Anthropic API | support | support@anthropic.com |
 | Stripe | support | https://support.stripe.com |
-| RGPD / DPO | À nommer | TBD |
+| RGPD / DPO | À nommer | TBD ; CNIL et plainte : `INCIDENTS.md` § 5 |

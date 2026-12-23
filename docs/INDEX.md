@@ -18,6 +18,7 @@ Carte de tous les rapports et référentiels du repo. Branche de travail : `refa
 - **[SKILLS_REGISTRY_V2.md](SKILLS_REGISTRY_V2.md)** / **[SKILL_TEMPLATE_V2.md](SKILL_TEMPLATE_V2.md)** — registre + template des skills.
 - **[NOTEBOOKS_REGISTRY.md](NOTEBOOKS_REGISTRY.md)** — registre NotebookLM (N1…N8, sources métier).
 - **[SETUP.md](SETUP.md)** — mise en route.
+- **[DEPLOYMENT.md](DEPLOYMENT.md)** — mise en ligne et exploitation ; **[BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)** — sauvegardes et restauration ; **[INCIDENTS.md](INCIDENTS.md)** — intrusion, fuite, perte de données : première heure, preuves, CNIL, clients, secrets.
 - **[DETTE_TECHNIQUE.md](DETTE_TECHNIQUE.md)** — dette technique priorisée.
 
 ## 📦 Backport / enrichissement (`docs/`)
