@@ -13,7 +13,7 @@
 | PostgreSQL `synorix` | 100 Mo - 5 Go | RGPD haute | Quotidien (03:00) | Local + restic chiffré hors du VPS |
 | `/srv/synorix/backend/uploads/` | 5 Go - 200 Go | RGPD haute | Quotidien (03:00, même passage) | restic chiffré hors du VPS (dédupliqué) |
 | `…/uploads/_journal/effacements.jsonl` (journal des effacements, § 3.3) | <1 Mo | Identifiants et dates seulement | Avec `uploads/` | Avec `uploads/` ; les gestes sur un compte partent aussi à `ALERTES_EMAIL` |
-| Journaux du serveur (`/var/log/journal`, six mois) et de nginx (`/var/log/nginx`, 14 jours) | 0,1 - 4 Go | Adresses IP, identifiants | Quotidien (03:00, même passage) | restic chiffré hors du VPS, instantané à part |
+| Journaux du serveur (`/var/log/journal`, six mois), de nginx (`/var/log/nginx`, 14 jours) et de PostgreSQL (`/var/log/postgresql`, 10 semaines) | 0,1 - 4 Go | Adresses IP, identifiants | Quotidien (03:00, même passage) | restic chiffré hors du VPS, instantané à part |
 | `/etc/synorix/synorix.env`, mot de passe de restic | <1 Ko | Critique secrets | Manuel | gestionnaire de mots de passe de Mohamed (jamais le dépôt) |
 | Configuration nginx + systemd | <1 Mo | Faible | Hebdo | Git privé |
 

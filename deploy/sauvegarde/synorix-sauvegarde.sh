@@ -13,7 +13,7 @@ if [ -r "$ENV" ]; then set -a; . "$ENV"; set +a; fi
 : "${RESTIC_PASSWORD_FILE:?RESTIC_PASSWORD_FILE manquant (voir $ENV)}"
 BASE=${SYNORIX_BASE:-synorix}
 UPLOADS=${SYNORIX_UPLOADS:-/srv/synorix/backend/uploads}
-JOURNAUX=${SYNORIX_JOURNAUX:-/var/log/journal /var/log/nginx}
+JOURNAUX=${SYNORIX_JOURNAUX:-/var/log/journal /var/log/nginx /var/log/postgresql}
 TRAVAIL=${SYNORIX_SAUVEGARDE_DIR:-/var/backups/synorix}
 PG_DUMP=${SYNORIX_PG_DUMP:-runuser -u postgres -- pg_dump}
 PG_RESTORE=${SYNORIX_PG_RESTORE:-pg_restore}

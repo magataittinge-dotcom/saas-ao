@@ -126,7 +126,9 @@ base neuve (R-02, 12/11/2026) : il peut servir de garde avant une mise en ligne.
 `/etc/postgresql/16/main/postgresql.conf` : `listen_addresses = 'localhost'`.
 Les réglages de mémoire et de connexions sont dans `deploy/postgres/synorix.conf`, installé en
 `/etc/postgresql/16/main/conf.d/synorix.conf` (KVM 2 : `shared_buffers = 1GB`, `max_connections = 80`, `work_mem = 16MB`,
-`idle_in_transaction_session_timeout = 10min`).
+`idle_in_transaction_session_timeout = 10min`). Le même fichier règle le journal de PostgreSQL : chaque connexion y est
+notée, et une erreur n'y recopie ni la requête ni la ligne refusée (essai du 23/12/2026 sur PostgreSQL 16 : 13 lignes
+sur 33 citaient un client avec les réglages d'origine).
 
 `/etc/postgresql/16/main/pg_hba.conf` : laisser uniquement local/peer + local/scram-sha-256 pour `synorix`.
 
@@ -621,6 +623,7 @@ envoie vraiment, aucune n'est installée par ce guide ; un e-mail par minute tan
   passent sur un compteur en mémoire du processus, une ligne ERROR à la panne, une ligne au retour de Redis
 - `tail -f /var/log/nginx/synorix.access.log` — trafic
 - `tail -f /var/log/nginx/synorix.error.log` — erreurs proxy
+- `tail -f /var/log/postgresql/postgresql-16-main.log` — base : connexions (compte, adresse, programme) et erreurs
 
 L'API écrit une ligne par requête (`backend/log_config.json`, `services/journaux.py`) :
 
@@ -650,7 +653,9 @@ d'accès nginx (réglage d'Ubuntu, `/etc/logrotate.d/nginx`) ; la sauvegarde de 
 
 Le journal ne nomme aucun client : les lignes de l'appli (API, worker, beat) passent par des masques (adresses e-mail,
 numéros longs, jetons, signatures, noms de fichiers, valeurs d'une requête SQL). Ils ne reconnaissent pas un nom de
-personne écrit en toutes lettres : une ligne nouvelle cite un identifiant, jamais un nom.
+personne écrit en toutes lettres : une ligne nouvelle cite un identifiant, jamais un nom. nginx et PostgreSQL suivent la
+même règle : l'adresse d'un fichier déposé s'y réduit à `/api/files/*` (seules ses erreurs critiques y sont notées, les
+autres se lisent au journal de l'API), et une erreur de la base n'y recopie ni la requête ni la ligne refusée.
 
 ### 12.3 Suivi des erreurs (Sentry)
 

@@ -143,6 +143,15 @@ def test_postgres_connexions_et_memoire():
     assert _directive(p, "idle_in_transaction_session_timeout") == "10min"
 
 
+def test_le_journal_de_postgres_dit_qui_se_connecte_et_ne_recopie_aucun_client():
+    p = _lire("postgres/synorix.conf")
+    assert _directive(p, "log_min_error_statement") == "panic", "sinon la requête refusée, avec ses valeurs"
+    assert _directive(p, "log_error_verbosity") == "terse", "sinon « Failing row contains (…) »"
+    assert _directive(p, "log_connections") == _directive(p, "log_disconnections") == "on"
+    copies = re.search(r"^JOURNAUX=\$\{SYNORIX_JOURNAUX:-(.*)\}$", _lire("sauvegarde/synorix-sauvegarde.sh"), re.MULTILINE)
+    assert copies.group(1).split() == ["/var/log/journal", "/var/log/nginx", "/var/log/postgresql"]
+
+
 def test_redis_plafonne_sans_eviction():
     r = _lire("redis/synorix.conf")
     assert re.search(r"^maxmemory 256mb\s*$", r, re.MULTILINE)
