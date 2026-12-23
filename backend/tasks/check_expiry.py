@@ -3,7 +3,7 @@ Celery task: daily check of document expirations for all organizations.
 """
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import beat_init, celeryd_after_setup
+from celery.signals import after_setup_logger, after_setup_task_logger, beat_init, celeryd_after_setup
 from config import get_settings
 
 from services.durcissement import interdire_lecture_memoire
@@ -28,6 +28,15 @@ def _suivre_les_erreurs_du_worker(**_):
 def _suivre_les_erreurs_du_beat(**_):
     from services import suivi_erreurs
     suivi_erreurs.initialiser("beat")
+
+
+# Journal du worker et du beat : Celery pose ses propres sorties ; elles passent par les masques de l'API
+# (services/journaux.py), pour qu'une erreur ne laisse au journal ni adresse e-mail, ni nom de fichier, ni valeur SQL.
+@after_setup_logger.connect
+@after_setup_task_logger.connect
+def _masquer_le_journal(logger, **_):
+    from services import journaux
+    journaux.proteger(logger)
 
 
 celery_app.conf.beat_schedule = {

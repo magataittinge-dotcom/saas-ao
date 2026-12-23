@@ -15,7 +15,7 @@ from models.audit_log import AuditLog
 from models.user import User
 from models.organization import Organization
 from schemas.auth import SyncRequest
-from services import insee_service, suivi_erreurs
+from services import insee_service, journaux, suivi_erreurs
 from services.raison_sociale import organisation_publique
 
 logger = logging.getLogger(__name__)
@@ -220,6 +220,7 @@ def get_auth_user(
     # contrairement à l'IP derrière un proxy. Lue par services.rate_limit.
     request.state.rl_key = f"org:{user.organization_id}"
     suivi_erreurs.marquer_organisation(user.organization_id)
+    journaux.identifier(user.organization_id, user.id)
     return user
 
 
@@ -244,6 +245,7 @@ def get_auth_user_short(
         db.expunge(user)
         request.state.rl_key = f"org:{user.organization_id}"
         suivi_erreurs.marquer_organisation(user.organization_id)
+        journaux.identifier(user.organization_id, user.id)
         return user
     finally:
         db.close()

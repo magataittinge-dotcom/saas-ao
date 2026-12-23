@@ -11,7 +11,7 @@ Publique (l'erreur peut survenir avant la connexion, ou parce que la session est
 - limite de débit par adresse IP, puis plafonds par heure et par jour du suivi pour la famille « interface », à part
   de ceux du serveur : un flot d'erreurs inventées ne couvre jamais les erreurs du serveur ;
 - rien de ce qui arrive n'est cru : nom de l'erreur, fonctions et fichiers de la pile réduits à une liste fermée de
-  caractères, textes masqués et coupés (``suivi_erreurs.masquer``), adresses réduites à leur chemin ;
+  caractères, textes masqués et coupés (``journaux.masquer``), adresses réduites à leur chemin ;
 - RGPD : ni adresse IP, ni cookie, ni jeton, ni autre en-tête ne sont lus ; du navigateur, la famille et la version
   majeure seulement.
 Réponse : 204, sans corps, que le suivi soit allumé ou non (le journal garde toujours une ligne).
@@ -26,7 +26,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from config import get_settings
-from services import suivi_erreurs
+from services import journaux, suivi_erreurs
 from services.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ def nom_sur(brut: str) -> str:
 
 def texte_sur(brut: str) -> str:
     """Un texte libre sur une seule ligne, sans caractère invisible, masqué et coupé."""
-    return suivi_erreurs.masquer(_BLANCS.sub(" ", _INVISIBLES.sub(" ", brut or "")).strip())
+    return journaux.masquer(_BLANCS.sub(" ", _INVISIBLES.sub(" ", brut or "")).strip())
 
 
 def chemin_sur(brut: str, limite: int = 200) -> str:
@@ -90,7 +90,7 @@ def chemin_sur(brut: str, limite: int = 200) -> str:
         chemin = urlsplit((brut or "").strip()).path
     except ValueError:
         return "/"
-    return suivi_erreurs.masquer(_HORS_CHEMIN.sub("_", chemin)[:limite], limite) if chemin.startswith("/") else "/"
+    return journaux.masquer(_HORS_CHEMIN.sub("_", chemin)[:limite], limite) if chemin.startswith("/") else "/"
 
 
 def _hote(parts) -> str:

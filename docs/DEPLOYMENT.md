@@ -614,13 +614,38 @@ envoie vraiment, aucune n'est installée par ce guide ; un e-mail par minute tan
 * * * * * synorix /usr/bin/curl -fsS https://synorix.tech/api/health > /dev/null || echo "[$(date)] Synorix DOWN" | mail -s "ALERT Synorix down" "<ton adresse qui reçoit vraiment>"
 ```
 
-### 12.2 Logs
+### 12.2 Journaux
 
-- `journalctl -u synorix-api -f` — runtime + erreurs
+- `journalctl -u synorix-api -f` — requêtes, appli et erreurs
 - `journalctl -u synorix-api | grep "Limiteur de débit"` — Redis injoignable (R-05) : les limites de débit
   passent sur un compteur en mémoire du processus, une ligne ERROR à la panne, une ligne au retour de Redis
 - `tail -f /var/log/nginx/synorix.access.log` — trafic
 - `tail -f /var/log/nginx/synorix.error.log` — erreurs proxy
+
+L'API écrit une ligne par requête (`backend/log_config.json`, `services/journaux.py`) :
+
+```
+INFO:     203.0.113.9:0 org=<entreprise> user=<compte> "GET /api/projects/<ao> HTTP/1.1" 200 OK 84 ms
+```
+
+`org` et `user` sont les identifiants de la base ; « - » pour une page publique, un jeton refusé ou un webhook. La
+durée court jusqu'au début de la réponse. Un fichier ouvert (`/api/files/view/…`) est désigné par son identifiant,
+jamais par son nom, avec son entreprise ; la personne est sur la ligne `/api/files/sign` qui précède.
+
+Après une intrusion ou une erreur d'accès, qui est touché :
+
+```bash
+# Les entreprises atteintes depuis une adresse IP
+journalctl -u synorix-api --since "2026-12-20" -o cat | grep -F ' ADRESSE:' | grep -o 'org=[^ ]*' | sort | uniq -c
+# Les adresses IP qui se sont servies d'un compte
+journalctl -u synorix-api --since "2026-12-20" -o cat | grep -F ' user=COMPTE ' | awk '{print $2}' | sort | uniq -c
+# Les fichiers d'une entreprise qui ont été ouverts, et quand
+journalctl -u synorix-api --since "2026-12-20" -o short-iso | grep -F ' org=ENTREPRISE ' | grep -F '/api/files/'
+```
+
+Le journal ne nomme aucun client : les lignes de l'appli (API, worker, beat) passent par des masques (adresses e-mail,
+numéros longs, jetons, signatures, noms de fichiers, valeurs d'une requête SQL). Ils ne reconnaissent pas un nom de
+personne écrit en toutes lettres : une ligne nouvelle cite un identifiant, jamais un nom.
 
 ### 12.3 Suivi des erreurs (Sentry)
 

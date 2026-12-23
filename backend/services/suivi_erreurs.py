@@ -10,7 +10,7 @@ variables locales, donc les jetons et les cookies de la requête, les corps, l'i
 des appels à l'IA) :
 
 - des erreurs seulement : ni traces de performance, ni journaux, ni sessions, ni fil d'Ariane (quota du service, et
-  le journal porte encore des données de clients) ;
+  le journal porte des adresses IP) ;
 - d'une requête, la méthode et le chemin ; jamais la chaîne de requête (signature des adresses de fichiers), les
   en-têtes, les cookies, le corps ni l'adresse IP ; de l'utilisateur, l'identifiant de son organisation ;
 - l'événement est reconstruit champ par champ (`reduire`) : un champ que le SDK ajoutera demain ne part pas ;
@@ -32,6 +32,7 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 from config import get_settings
+from services.journaux import masquer
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,6 @@ PLAFONDS = {
     "serveur": ((_HEURE, 60), (_JOUR, 100)),
     "interface": ((_HEURE, 20), (_JOUR, 60)),
 }
-LONGUEUR_TEXTE = 300      # un message d'exception ou une ligne de journal, après masquage
 _ERREURS_SUIVIES = 512    # endroits du code gardés en mémoire pour le plafond
 DELAI_REDIS_S = 0.5       # pour la connexion, puis pour la réponse : l'erreur n'attend jamais plus
 PAUSE_REDIS_S = 60        # après un échec de Redis, ce processus compte seul pendant une minute
@@ -55,36 +55,6 @@ _actif = False
 class ErreurVolontaire(RuntimeError):
     """Levée exprès par l'essai de la chaîne d'alerte (`POST /api/ops/erreur-volontaire`) : la voir arriver chez le
     service de suivi prouve que le suivi est branché."""
-
-# ─── Masquage des textes libres ──────────────────────────────────────────────────────────────
-
-_FICHIERS = "pdf|docx?|xlsx?|ods|odt|pptx?|rtf|csv|txt|zip|rar|7z|png|jpe?g"
-_MASQUES = (
-    (re.compile(r"\[parameters: .*", re.S), "[parameters: masqués]"),                      # SQLAlchemy : valeurs liées
-    (re.compile(r"input_value=.*?(?=, input_type=|\]|$)", re.S), "input_value=[masqué]"),  # Pydantic : valeur refusée
-    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[e-mail]"),
-    (re.compile(r"(?i)\bbearer\s+[\w.~+/=-]+"), "Bearer [jeton]"),
-    (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?"), "[jeton]"),                    # jeton de session (JWT)
-    (re.compile(r"\b(?:sk|pk|rk|whsec)[-_][\w-]{12,}"), "[clé]"),                          # clés des fournisseurs
-    (re.compile(r"(?i)([?&](?:sig|signature|token|jeton|exp|key|cle)=)[^&\s\"']+"), r"\1[masqué]"),
-    (re.compile(rf"(?i)(['\"«]\s?)[^'\"«»\n]+\.({_FICHIERS})(?=\s?['\"»])"), r"\1[fichier].\2"),  # nom de fichier cité
-    # Nom d'un fichier déposé, hors guillemets : son dernier mot, et ceux d'avant tant qu'ils commencent par une
-    # majuscule ou un chiffre (« URSSAF Jean Dupont.pdf »).
-    (re.compile(rf"(?:[A-ZÀ-ÖØ-Þ0-9][^\s/\\\"'«»()]*[ \u00a0]){{0,6}}[^\s/\\\"'«»()]+\.(?i:({_FICHIERS}))\b"),
-     r"[fichier].\1"),
-    (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), "[adresse IP]"),
-    (re.compile(r"(?i)\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b"), "[adresse IP]"),
-    (re.compile(r"(?<![\w-])(?:\+?\d[ .]?){9,}(?![\w-])"), "[numéro]"),                    # SIREN, SIRET, téléphone, IBAN
-)
-
-
-def masquer(texte, limite: int = LONGUEUR_TEXTE) -> str:
-    """Un texte libre sans ce qui désigne une personne ou ouvre un accès (adresse e-mail, numéro long, jeton, clé,
-    signature d'adresse, nom de fichier déposé, valeurs d'une requête SQL), coupé à `limite` caractères."""
-    propre = str(texte or "")
-    for motif, remplacement in _MASQUES:
-        propre = motif.sub(remplacement, propre)
-    return propre if len(propre) <= limite else propre[:limite] + "…"
 
 
 # ─── Réduction d'un événement à une liste fermée de champs ──────────────────────────────────

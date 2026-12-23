@@ -12,6 +12,7 @@ from models.user import User
 from models.project import Project
 from models.document import Document
 from routers.auth import get_auth_user
+from services import journaux
 from services.file_storage import SIGNED_URL_TTL, sign_file_path, verify_file_signature
 from services.rate_limit import limiter
 
@@ -170,6 +171,7 @@ async def view_file(
             status_code=403,
             detail="Ce lien a expiré : rechargez la page pour en obtenir un nouveau.",
         )
+    journaux.identifier(org)   # la signature prouve l'organisation ; la personne se lit sur la ligne de /sign
     # Normaliser (résoudre les `..`) AVANT le contrôle d'accès (S2.3) : la garde
     # de containment seule laissait un `projects/<mien>/../../<autre>/x.pdf`
     # autorisé via mon préfixe résoudre vers le fichier d'une AUTRE org.

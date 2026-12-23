@@ -155,7 +155,7 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 | Concern | Choice | Rationale |
 |---|---|---|
 | Error tracking | Sentry, SDK Python seul (`sentry-sdk`), **éteint tant que `SENTRY_DSN` est vide** (§9.1, `docs/DEPLOYMENT.md` § 12.3) | Erreurs seulement, réduites à une liste fermée de champs ; l'interface passe par l'API (aucun tiers dans le navigateur) ; ni traces de performance ni cartes de source |
-| Structured logs | `logging` de la bibliothèque standard, journald (`deploy/journald`) | `structlog` n'est pas une dépendance |
+| Logs | `logging` de la bibliothèque standard, journald (`deploy/journald`) | §9.2 |
 | Metrics | Prometheus (V1.5) | Skip for V1.0; rely on Sentry & log queries |
 | Uptime | Better Stack (Uptime) | Free-tier sufficient |
 
@@ -1073,37 +1073,25 @@ Breaches surface as a Coach explainer: *"Limite quotidienne atteinte, reprise à
 - **Essai de la chaîne** : `POST /api/ops/erreur-volontaire` (jeton `METRICS_TOKEN`) lève une erreur dans l'API, ou
   dans le worker avec `?ou=worker` (`tasks/essai_suivi.py`).
 
-### 9.2 Structured logs — structlog
+### 9.2 Journaux du serveur
 
-Every log line is JSON, includes:
-
-```json
-{
-  "ts": "2026-05-13T10:14:22.119Z",
-  "level": "INFO",
-  "request_id": "01J3...",
-  "user_id": 42,
-  "account_id": 7,
-  "route": "/projects/123/analyze",
-  "duration_ms": 1284,
-  "msg": "skill.invocation.complete",
-  "skill_name": "extraction-exigences-administratives",
-  "model": "claude-sonnet-4-6",
-  "input_tokens": 8412,
-  "output_tokens": 1290,
-  "cache_read_tokens": 7100,
-  "cost_eur": 0.038
-}
-```
+- **Une ligne par requête** (`services/journaux.py`, `log_config.json`) : adresse IP, organisation, utilisateur,
+  méthode, chemin, code, durée jusqu'au début de la réponse. Un middleware ASGI, le plus à l'extérieur, ouvre une fiche
+  par requête ; `get_auth_user`, `get_auth_user_short` et la signature d'un fichier la remplissent (`identifier`) ; le
+  format d'accès d'uvicorn la relit. Un fichier y est désigné par son identifiant, jamais par son nom ni sa signature.
+- **Lignes de l'appli** (API, worker, beat) : bibliothèque standard, texte libre, masquées à la sortie comme les
+  événements du suivi des erreurs (§9.1), adresses IP gardées. Le coût et la durée des appels à l'IA y ont leurs lignes
+  (`services/jetons.py`) ; le coût fait foi en base (`couts_ia`).
+- **Traces d'usage en base** : `audit_logs` (§7.12). Lire le journal après une intrusion : `docs/DEPLOYMENT.md` § 12.2.
 
 ### 9.3 Key metrics
 
 | Metric | Target | Source |
 |---|---|---|
 | AI cost per AO | ≤ €1.00 | `skill_invocations` aggregation |
-| Pipeline success rate | ≥ 99% | structlog |
-| Step 3 P95 duration | ≤ 90 s | structlog |
-| Step 4 P95 duration | ≤ 180 s | structlog |
+| Pipeline success rate | ≥ 99% | journal |
+| Step 3 P95 duration | ≤ 90 s | journal |
+| Step 4 P95 duration | ≤ 180 s | journal |
 | Memo cache-hit ratio | ≥ 80% | Anthropic response headers |
 | Sentry critical errors | 0 / 7 days | Sentry |
 

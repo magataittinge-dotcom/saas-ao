@@ -443,6 +443,11 @@ app.add_middleware(
     max_age=600,
 )
 
+# Ligne d'accès du journal : organisation et utilisateur de chaque requête (services/journaux.py). Ajouté en dernier,
+# donc le plus à l'extérieur : la fiche est ouverte avant tout autre middleware.
+from services.journaux import FicheDeRequete  # noqa: E402
+app.add_middleware(FicheDeRequete)
+
 # Routers
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(organizations.router, prefix="/api/organizations", tags=["organizations"])
