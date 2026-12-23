@@ -105,7 +105,7 @@ function Sommaire({ articles }: { articles: { ancre: string; titre: string }[] }
   )
 }
 
-/** Les cinq documents : une rangée d'onglets au trait, alignée sur le bord du titre ; au téléphone elle défile de côté
+/** Les six documents : une rangée d'onglets au trait, alignée sur le bord du titre ; au téléphone elle défile de côté
  *  sur une seule ligne et amène l'onglet courant à l'écran. */
 function OngletsJuridiques({ actif }: { actif: SlugJuridique }) {
   const courant = useRef<HTMLAnchorElement>(null)
@@ -136,7 +136,7 @@ async function lireDocument(slug: SlugJuridique): Promise<string> {
 }
 
 /**
- * Pages juridiques : la coquille du site, les cinq documents à portée de clic, une colonne de lecture et, à sa droite, le
+ * Pages juridiques : la coquille du site, les six documents à portée de clic, une colonne de lecture et, à sa droite, le
  * sommaire du document. Le texte vient de public/legal/*.md et n'est pas récrit ; ses tableaux sont de vrais tableaux, et un
  * champ que l'éditeur n'a pas encore renseigné se dessine comme un champ (lib/pagesJuridiques.ts). Chargement → erreur → contenu.
  */

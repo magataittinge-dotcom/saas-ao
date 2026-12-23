@@ -1,77 +1,37 @@
 # Politique de gestion des cookies
 
-**Dernière mise à jour : 4 mai 2026**
+**Dernière mise à jour : 23 décembre 2026**
 
-La présente politique précise les types de cookies utilisés par Synorix
-et la manière dont l'Utilisateur peut les gérer.
+Synorix n'utilise que ce qui est nécessaire pour vous connecter, protéger le site et retenir vos réglages. Aucune mesure d'audience, aucune publicité, aucun profilage : c'est pourquoi aucun bandeau ne vous demande votre accord (loi Informatique et Libertés, art. 82).
 
-## 1. Qu'est-ce qu'un cookie ?
+## 1. Les cookies
 
-Un cookie est un petit fichier texte déposé sur le terminal de
-l'Utilisateur (ordinateur, tablette, smartphone) lors de la visite d'un
-site. Il permet au site de mémoriser certaines informations (préférences,
-session de connexion, etc.).
+Un cookie est un petit fichier que le site range dans votre navigateur. Ceux de Synorix sont posés par Clerk, qui assure la connexion, et par Cloudflare, qui protège Clerk des robots. Certains noms finissent par un identifiant (`__session_…`).
 
-## 2. Les cookies utilisés par Synorix
-
-Synorix utilise **uniquement des cookies strictement nécessaires** au
-fonctionnement du Service. Aucun cookie de mesure d'audience, de
-publicité ou de profilage n'est déposé sur le terminal de l'Utilisateur.
-
-### 2.1 Cookies strictement nécessaires (sans consentement)
-
-Conformément à l'article 82 de la loi Informatique et Libertés et aux
-recommandations de la CNIL, les cookies strictement nécessaires à la
-fourniture d'un service expressément demandé par l'Utilisateur ne
-nécessitent pas de consentement préalable.
-
-| Nom | Émetteur | Finalité | Durée |
+| Nom | Posé par | Rôle | Durée |
 |---|---|---|---|
-| `__session` | Clerk | Authentification, maintien de la session connectée | Session |
-| `__client_uat` | Clerk | Sécurité de session | Session |
-| `__cf_bm` | Cloudflare (le cas échéant) | Protection anti-bots, sécurité | 30 minutes |
+| `__client` | Clerk | Garder votre session ouverte | Limite fixée par votre navigateur (400 jours dans Chrome) |
+| `__session` | Clerk | Prouver à Synorix que vous êtes connecté | 1 an au plus ; la preuve qu'il porte change toutes les minutes |
+| `__client_uat` | Clerk | Savoir si une session est ouverte | 1 an au plus |
+| `clerk_active_context` | Clerk | Retrouver la session en cours | Fermeture du navigateur |
+| `_cfuvid`, `__cf_bm` | Cloudflare | Distinguer une personne d'un robot | Fermeture du navigateur ; 30 minutes |
 
-Ces cookies sont indispensables au fonctionnement du Service. Leur
-désactivation rendrait l'utilisation du Service impossible (pas de
-connexion possible).
+## 2. Ce que le site range aussi dans votre navigateur
 
-### 2.2 Cookies analytics, marketing et tiers
+| Nom | Contenu | Durée |
+|---|---|---|
+| `auth-storage` | Identifiants techniques de votre compte et de votre entreprise, votre rôle, votre offre | Jusqu'à la déconnexion |
+| `synorix.theme`, `ui-prefs`, `synorix.bandeau…` | Vos réglages d'affichage : thème, fond animé, barre repliée, annonces fermées | Jusqu'à ce que vous les effaciez |
+| `synorix.retour-connexion`, `synorix.session-expiree`, `synorix.rechargement-deploiement` | La page à retrouver après une reconnexion, l'heure du dernier rechargement | Fermeture de l'onglet |
+| `__clerk_environment` | Les réglages publics de la page de connexion | 24 heures |
+| `__clerk_protect_pid` | Un identifiant tiré au hasard par Clerk contre les robots | Jusqu'à ce que vous l'effaciez |
 
-**Aucun cookie analytics, marketing ou tiers n'est utilisé par Synorix
-sur la version actuelle du Service.**
+## 3. Les refuser ou les effacer
 
-Si Synorix venait à intégrer un outil de mesure d'audience (par exemple
-Plausible, Matomo ou Google Analytics), une bannière de consentement
-conforme à la réglementation (CNIL, ePrivacy) serait mise en place et
-la présente politique mise à jour.
+Tous les navigateurs permettent de bloquer ou d'effacer ces éléments : [Chrome](https://support.google.com/chrome/answer/95647), [Firefox](https://support.mozilla.org/fr/kb/cookies-informations-sites-enregistrent), [Safari](https://support.apple.com/fr-fr/guide/safari/sfri11471/mac), [Edge](https://support.microsoft.com/fr-fr/microsoft-edge/supprimer-les-cookies-dans-microsoft-edge-63947406-40ac-c3b8-57b9-2a946a29ae09). Sans les cookies de Clerk, la connexion à Synorix n'est pas possible.
 
-## 3. Comment gérer les cookies
+Si un outil de mesure d'audience était ajouté un jour, votre accord serait demandé avant et cette page mise à jour.
 
-### 3.1 Paramétrage du navigateur
+## 4. Contact
 
-L'Utilisateur peut à tout moment configurer son navigateur pour bloquer
-ou supprimer les cookies. Les liens d'aide officiels :
-
-- [Chrome](https://support.google.com/chrome/answer/95647)
-- [Firefox](https://support.mozilla.org/fr/kb/cookies-informations-sites-enregistrent)
-- [Safari](https://support.apple.com/fr-fr/guide/safari/sfri11471/mac)
-- [Edge](https://support.microsoft.com/fr-fr/microsoft-edge/supprimer-les-cookies-dans-microsoft-edge-63947406-40ac-c3b8-57b9-2a946a29ae09)
-
-⚠️ Le blocage des cookies strictement nécessaires empêche l'utilisation
-du Service.
-
-### 3.2 Cookies tiers
-
-Synorix ne déposant pas de cookies tiers, aucune action n'est requise
-de la part de l'Utilisateur sur ce point.
-
-## 4. Évolution de la politique
-
-La présente politique peut être amenée à évoluer. Toute modification
-substantielle sera signalée par email et / ou bannière sur la
-plateforme.
-
-## 5. Contact
-
-Pour toute question relative aux cookies :
-privacy@synorix.tech
+Pour toute question : privacy@synorix.tech

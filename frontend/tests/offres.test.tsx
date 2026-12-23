@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import GrilleOffres from '@/components/offres/GrilleOffres'
 import { ESSAI, OFFRES, nomPlan, prixLibelle, quotaLibelle } from '@/lib/offres'
+import { DOCUMENTS_JURIDIQUES } from '@/lib/pagesJuridiques'
 import { RACINE, fichiersSource, lire, sansCommentaires } from './outils/sources'
 
 test('la grille décidée le 2026-11-11 : plus aucune offre illimitée, prix inchangés', () => {
@@ -116,7 +117,7 @@ test('CGV et CGU : la description des offres dit la grille du produit, sans « i
     assert.match(texte, /1 AO offert/, `${nom} : l'essai`)
     assert.doesNotMatch(texte, /Découverte|Starter|\b(99|299|499) €|illimit|usage raisonnable|API|SSO|SLA|utilisateurs|Go\b|prioritaire|téléphonique|Onboarding|scoring|Templates/i, nom)
   }
-  for (const slug of ['cgv', 'cgu', 'politique-confidentialite', 'mentions-legales', 'cookies']) {
+  for (const { slug } of DOCUMENTS_JURIDIQUES) {
     assert.doesNotMatch(legal(slug), /illimit|usage raisonnable|fair.?use/i, slug)
   }
 })

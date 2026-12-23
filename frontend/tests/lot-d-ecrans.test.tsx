@@ -135,6 +135,7 @@ test('pages juridiques (jury, tour 1) : un sommaire qui mène à chaque article,
     assert.match(html, /<h2 id="[^"]+" class="[^"]*text-xl/, 'titre d’article à 22 px')
     assert.doesNotMatch(html, />\/legal[^<]*<\/a>|>https?:\/\/[^<]*<\/a>/, `${d.slug} : un lien porte un nom, jamais une adresse brute`)
     assert.doesNotMatch(html, /\u26A0/, 'aucun pictogramme d’alerte en couleur')
+    assert.doesNotMatch(corps, /.{0,20}(?: [;:?!»%€]|« |\p{L}'[\p{L}[*])/u, `${d.slug} : espaces insécables et apostrophes courbes`)
   }
 })
 

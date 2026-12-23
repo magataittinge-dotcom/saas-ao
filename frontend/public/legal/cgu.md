@@ -1,6 +1,6 @@
 # Conditions Générales d'Utilisation (CGU)
 
-**Dernière mise à jour : 12 novembre 2026**
+**Dernière mise à jour : 23 décembre 2026**
 
 ## 1. Présentation du Service
 
@@ -18,9 +18,10 @@ Le Service est édité par [À COMPLÉTER] (cf. Mentions légales).
 ## 2. Acceptation des CGU
 
 L'inscription et l'utilisation du Service impliquent l'acceptation pleine
-et entière des présentes Conditions Générales d'Utilisation. Si
-l'Utilisateur n'accepte pas tout ou partie des présentes CGU, il doit
-renoncer à utiliser le Service.
+et entière des présentes Conditions Générales d'Utilisation et de
+l'[accord de traitement des données personnelles](/legal/traitement-des-donnees). Si
+l'Utilisateur ne les accepte pas en entier, il doit renoncer à utiliser
+le Service.
 
 ## 3. Inscription et compte utilisateur
 
@@ -42,7 +43,8 @@ L'Utilisateur est responsable de la confidentialité de ses identifiants
 et de toute activité réalisée sur son compte. Il s'engage à signaler
 sans délai à Synorix toute utilisation non autorisée.
 
-L'authentification est gérée via Clerk, prestataire conforme au RGPD.
+La connexion est assurée par le prestataire Clerk : Synorix ne connaît pas
+les mots de passe.
 
 ## 4. Description du Service
 
@@ -67,8 +69,8 @@ page Tarifs et dans les CGV.
 
 ### 4.3 Disponibilité
 
-Synorix s'engage à mettre en œuvre les moyens raisonnables pour assurer
-une disponibilité maximale du Service. Une indisponibilité temporaire
+L'objectif de disponibilité est fixé à l'article 11 des
+[CGV](/legal/cgv). Une indisponibilité temporaire
 peut survenir pour maintenance, mise à jour ou cause de force majeure,
 sans donner lieu à indemnisation.
 
@@ -80,8 +82,11 @@ L'Utilisateur s'engage à :
   à des appels d'offres BTP)
 - Ne pas tenter de contourner les mesures de sécurité ou les limites de
   son plan
-- Ne pas uploader de contenu illicite, diffamatoire, contrefaisant ou
-  contraire à l'ordre public
+- Ne pas déposer de contenu illicite, diffamatoire, contrefaisant ou
+  contraire à l'ordre public ; Synorix peut retirer un tel contenu et
+  suspendre le compte, en disant pourquoi à l'Utilisateur
+- Ne déposer des données personnelles (CV, pièces de salariés, clients
+  cités en référence) que s'il en a le droit, et en informer les personnes
 - Ne pas extraire massivement les données du Service par scraping ou
   procédé automatisé non autorisé
 - Ne pas utiliser le Service pour une activité concurrente directe à
@@ -106,7 +111,8 @@ cessible, limité à la durée de son abonnement.
 
 L'Utilisateur conserve l'intégralité des droits de propriété sur les
 documents qu'il dépose dans le Service (DCE, attestations, références,
-etc.).
+etc.). Il autorise Synorix à les traiter pour lui fournir le Service, et
+pour cela seulement.
 
 ### 6.3 Contenus générés par l'IA
 
@@ -114,13 +120,16 @@ Les contenus générés par l'intelligence artificielle (mémoires techniques,
 analyses, recommandations) appartiennent à l'Utilisateur. Synorix renonce
 à toute revendication sur ces contenus.
 
-L'Utilisateur reconnaît et accepte que les contenus générés par l'IA sont
-indicatifs et nécessitent une relecture humaine avant tout usage officiel.
+L'IA peut se tromper. L'Utilisateur reconnaît et accepte que les contenus
+générés sont indicatifs et nécessitent une relecture humaine avant tout
+usage officiel.
 
 ## 7. Données à caractère personnel
 
-Le traitement des données personnelles fait l'objet d'une politique
-dédiée, accessible à l'adresse [/legal/politique-confidentialite](/legal/politique-confidentialite).
+La [politique de confidentialité](/legal/politique-confidentialite) décrit ce que Synorix
+fait des données personnelles. Celles que contiennent les documents de
+l'Utilisateur sont traitées selon
+l'[accord de traitement des données personnelles](/legal/traitement-des-donnees).
 
 ## 8. Limitation de responsabilité
 
@@ -158,25 +167,21 @@ Utilisateur en cas de :
 - Non-paiement après mise en demeure ;
 - Décision de l'autorité judiciaire ou administrative.
 
-En cas de résiliation, l'Utilisateur dispose de 30 jours pour exporter
-ses données. Au-delà, les données sont supprimées de manière
-irréversible.
+L'Utilisateur en est prévenu par e-mail, avec les raisons. Il garde au
+moins 30 jours pour récupérer ses données, sauf si la loi ou la sécurité du
+Service l'interdit.
 
 ## 10. Modification des CGU
 
-Synorix se réserve le droit de modifier les présentes CGU à tout moment.
-Toute modification sera notifiée à l'Utilisateur :
-
-- Par email à l'adresse fournie lors de l'inscription ;
-- Par bannière visible sur la plateforme ;
-
-au moins **30 jours avant l'entrée en vigueur** des modifications.
+Synorix peut modifier les présentes CGU. L'Utilisateur en est prévenu par
+e-mail, à l'adresse de son compte, au moins **30 jours avant l'entrée en
+vigueur** des modifications.
 
 L'utilisation continue du Service après ce délai vaut acceptation des
 nouvelles conditions. L'Utilisateur peut, en cas de désaccord avec les
 modifications, résilier son abonnement sans frais avant la date d'entrée
-en vigueur. Un historique des versions précédentes des CGU est accessible
-à tout moment via la page [/legal](/legal).
+en vigueur. Les versions précédentes sont envoyées sur demande à
+contact@synorix.tech.
 
 ## 11. Force majeure
 

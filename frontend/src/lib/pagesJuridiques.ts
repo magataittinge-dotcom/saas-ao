@@ -3,7 +3,7 @@
 // et un champ que l'éditeur n'a pas encore renseigné (« [À COMPLÉTER…] » dans le fichier) ne s'affiche plus tel quel :
 // à sa place, la mention reste lisible. Aucune mention légale n'est inventée.
 
-export type SlugJuridique = 'mentions-legales' | 'cgu' | 'cgv' | 'politique-confidentialite' | 'cookies'
+export type SlugJuridique = 'mentions-legales' | 'cgu' | 'cgv' | 'politique-confidentialite' | 'traitement-des-donnees' | 'cookies'
 
 /** `libelle` : le nom court (onglet, pied de page). `titre` : le `h1` de la page, en casse de phrase, le même nom en entier. */
 export const DOCUMENTS_JURIDIQUES: readonly { slug: SlugJuridique; libelle: string; titre: string }[] = [
@@ -11,6 +11,8 @@ export const DOCUMENTS_JURIDIQUES: readonly { slug: SlugJuridique; libelle: stri
   { slug: 'cgu', libelle: 'Conditions d’utilisation', titre: 'Conditions générales d’utilisation' },
   { slug: 'cgv', libelle: 'Conditions de vente', titre: 'Conditions générales de vente' },
   { slug: 'politique-confidentialite', libelle: 'Confidentialité', titre: 'Politique de confidentialité' },
+  // « Accord RGPD », jamais « sous-traitance » : dans le BTP, ce mot veut dire autre chose (la déclaration DC4)
+  { slug: 'traitement-des-donnees', libelle: 'Accord RGPD', titre: 'Accord de traitement des données personnelles' },
   { slug: 'cookies', libelle: 'Cookies', titre: 'Politique de gestion des cookies' },
 ]
 
@@ -77,7 +79,10 @@ export function mettreEnPage(corps: string): { miseAJour: string | null; corps: 
   const m = corps.match(MISE_A_JOUR)
   const sansDate = m ? corps.replace(MISE_A_JOUR, '') : corps
   const propre = sansDate
-    .replace(/(?<=\p{L})'(?=\p{L})/gu, '’')
+    .replace(/(?<=\p{L})'(?=[\p{L}[*])/gu, '’')
+    // « ; », « : », « » », « % », « € » ne passent jamais seuls à la ligne ; « e-mail » et « UTF-8 » ne se coupent pas
+    .replace(/ (?=[;:?!»%€])|(?<=«) /g, '\u00a0')
+    .replace(/\b(e|UTF)-(?=mails?\b|8\b)/gi, '$1\u2011')
     .replace(/\u26A0\uFE0F?\s*/g, '')
     // devant une ponctuation, le champ se resserre à droite (jury, tour 3 : « [champ] , cf. » se lisait avec une espace)
     .replace(new RegExp(MENTION_EN_ATTENTE, 'gi'), (mention, ...reste) => {

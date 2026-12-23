@@ -1,30 +1,37 @@
 # Mentions légales
 
-**Dernière mise à jour : 4 mai 2026**
+**Dernière mise à jour : 23 décembre 2026**
 
 ## 1. Éditeur du site
 
 Le site **synorix.tech** (ci-après « Synorix » ou « le Service ») est édité par :
 
-- **Nom légal :** [À COMPLÉTER]
-- **Statut juridique :** Micro-entreprise (auto-entrepreneur)
+- **Éditeur :** [À COMPLÉTER : prénom et nom], entrepreneur individuel (EI)
+- **Statut :** Micro-entreprise
 - **SIRET :** [À COMPLÉTER]
+- **Immatriculation :** [À COMPLÉTER : RCS et sa ville, ou Registre national des entreprises]
+- **TVA :** [À COMPLÉTER : numéro de TVA, ou TVA non applicable, article 293 B du CGI]
 - **Adresse :** [À COMPLÉTER]
-- **Email de contact :** contact@synorix.tech
-- **Directeur de la publication :** [À COMPLÉTER]
+- **Téléphone :** [À COMPLÉTER]
+- **E-mail :** contact@synorix.tech
+- **Directeur de la publication :** [À COMPLÉTER : prénom et nom]
 
 ## 2. Hébergeur
 
-Le site est hébergé par :
+- **Nom :** Hostinger International Ltd
+- **Adresse :** 61 Lordou Vironos Street, 6023 Larnaca, Chypre
+- **Téléphone :** +370 645 03378
+- **Site :** [https://www.hostinger.com](https://www.hostinger.com)
 
-**Hostinger International Ltd**  
-61 Lordou Vironos Street  
-6023 Larnaca, Chypre  
-Site : [https://www.hostinger.com](https://www.hostinger.com)
+Le serveur est en France.
 
-L'infrastructure de stockage et de traitement est localisée en France.
+## 3. Nous contacter, signaler un contenu
 
-## 3. Propriété intellectuelle
+Pour toute question, et pour les autorités comme pour les utilisateurs au titre du Règlement (UE) 2022/2065 : contact@synorix.tech, en français ou en anglais.
+
+Pour signaler un contenu illicite conservé par le Service, écrivez à la même adresse en indiquant où il se trouve, pourquoi il est illicite et votre nom. Vous recevez un accusé de réception, puis la décision prise et ses raisons.
+
+## 4. Propriété intellectuelle
 
 L'ensemble des éléments composant le site — textes, graphismes, logos, icônes,
 images, sons, logiciels, base de données, et plus généralement toute
@@ -36,25 +43,20 @@ Toute reproduction, représentation, modification, publication ou adaptation
 de tout ou partie des éléments du site, quel que soit le moyen ou le procédé
 utilisé, est interdite sans autorisation écrite préalable.
 
-## 4. Liens hypertextes
+## 5. Liens hypertextes
 
 Le site peut contenir des liens vers des sites tiers. Synorix n'exerce aucun
 contrôle sur ces sites et décline toute responsabilité quant à leur contenu
 ou à leur utilisation.
 
-## 5. Limitation de responsabilité
+## 6. Limitation de responsabilité
 
 Les informations diffusées sur le site sont fournies à titre indicatif.
 Synorix ne saurait être tenu responsable d'éventuelles erreurs, omissions
 ou indisponibilités temporaires.
 
-## 6. Droit applicable et juridiction compétente
+## 7. Droit applicable et juridiction compétente
 
 Les présentes mentions légales sont régies par le droit français. Tout
 litige relatif au site sera soumis à la compétence exclusive des tribunaux
 français.
-
-## 7. Contact
-
-Pour toute question relative aux présentes mentions légales :
-contact@synorix.tech
