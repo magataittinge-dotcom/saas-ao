@@ -51,7 +51,9 @@ pg_restore --list /root/restauration/var/backups/synorix/synorix.dump | grep -c 
 sudo -u postgres dropdb --if-exists synorix
 sudo -u postgres createdb -O synorix synorix
 sudo -u postgres psql -d synorix -c "CREATE EXTENSION IF NOT EXISTS vector"
-sudo -u postgres pg_restore -d synorix --no-owner --role=synorix /root/restauration/var/backups/synorix/synorix.dump
+# --no-comments : le dump porte le commentaire de l'extension vector, qui appartient à postgres ; sans cette option,
+# pg_restore finit sur « must be owner of extension vector » et un code d'erreur, alors que tout est restauré.
+sudo -u postgres pg_restore -d synorix --no-owner --role=synorix --no-comments /root/restauration/var/backups/synorix/synorix.dump
 sudo -u postgres psql synorix -c 'SELECT count(*) FROM organizations;'
 ```
 
