@@ -15,7 +15,7 @@ from models.audit_log import AuditLog
 from models.user import User
 from models.organization import Organization
 from schemas.auth import SyncRequest
-from services import insee_service, journaux, suivi_erreurs
+from services import comptes_inactifs, insee_service, journaux, suivi_erreurs
 from services.raison_sociale import organisation_publique
 
 logger = logging.getLogger(__name__)
@@ -256,7 +256,10 @@ def get_auth_user_short(
 @router.get("/me")
 def get_me(user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
-    return {"user": _user_response(user), "organization": organisation_publique(org, db) if org else None}
+    reponse = {"user": _user_response(user), "organization": organisation_publique(org, db) if org else None}
+    if org:      # l'appli l'appelle à chaque ouverture : c'est elle qui dit qu'un compte vit encore
+        comptes_inactifs.noter_la_visite(db, org)
+    return reponse
 
 
 @router.post("/sync")

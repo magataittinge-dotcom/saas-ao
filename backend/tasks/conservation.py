@@ -30,7 +30,16 @@ def _apercus(db) -> int:
     return durees_conservation.oublier_les_apercus()
 
 
-_DUREES = {"corbeille": _corbeille, "lignes_anciennes": _lignes_anciennes, "apercus": _apercus}
+def _comptes_inactifs(db) -> dict:
+    """Comptes que personne n'a ouverts depuis 24 mois : deux messages, puis la suppression."""
+    from services import comptes_inactifs
+    bilan = comptes_inactifs.passer(db)
+    comptes_inactifs.signaler_a_l_exploitant(bilan)
+    return bilan.en_dict()
+
+
+_DUREES = {"corbeille": _corbeille, "lignes_anciennes": _lignes_anciennes, "apercus": _apercus,
+           "comptes_inactifs": _comptes_inactifs}
 
 
 @celery_app.task(name="tasks.conservation.appliquer_les_durees")

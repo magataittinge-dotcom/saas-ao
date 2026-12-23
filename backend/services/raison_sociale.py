@@ -78,6 +78,7 @@ def raison_sociale_de(org, db: Optional[Session] = None) -> str:
 COLONNES_PRIVEES = frozenset({
     "stripe_customer_id", "stripe_subscription_id", "billing_provider", "billing_country",
     "subscription_started_at", "suppression_prevue_le",
+    "derniere_visite_le", "inactivite_prevenue_le", "inactivite_rappelee_le",
 })
 
 
