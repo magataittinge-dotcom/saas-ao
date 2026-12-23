@@ -9,6 +9,7 @@ import { fichiersSource, lire, sansCommentaires } from './outils/sources'
 /** Origines littérales du code, avec ce qu'elles font. */
 const CONNUES: Record<string, string> = {
   'www.economie.gouv.fr': 'lien <a> vers les formulaires DC1/DC2 : navigation, aucune CSP',
+  'support.claude.com': 'lien <a> vers la page du fournisseur du modèle sur son filigrane : navigation, aucune CSP',
   'api-adresse.data.gouv.fr': 'connexion (connect-src) : recherche d\'une commune ou d\'un code postal dans la veille, sans jeton de connexion',
   'www.w3.org': 'espace de noms XML d\'un SVG, jamais chargé',
 }
