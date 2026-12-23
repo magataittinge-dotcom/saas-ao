@@ -24,7 +24,7 @@ class _SmtpSimule:
     def __exit__(self, *exc):
         return False
 
-    def starttls(self):
+    def starttls(self, *, context):
         pass
 
     def login(self, user, password):

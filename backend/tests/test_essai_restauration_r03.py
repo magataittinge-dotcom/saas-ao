@@ -4,7 +4,11 @@
 table restaurée, les compare à celles du dump (blocs COPY), puis supprime la base. Ici, `psql` et `pg_restore` sont
 simulés (aucune base) : code 0 quand tout concorde, 1 et la table en écart quand une ligne manque, 2 si la base
 d'essai désignée est celle de production. Joué pour de vrai en local sur une copie de la base jetable (26 tables,
-8 702 lignes, rapport SOLIDITE)."""
+8 702 lignes, rapport SOLIDITE).
+
+Le dump arrive à `pg_restore` par l'entrée standard, jamais par son chemin (audit de décembre, point 20) : sur le
+serveur, `pg_restore` tourne en tant que postgres, qui ne lit ni /root ni /var/backups/synorix. Le chemin en argument
+donnait « Permission denied » à chaque essai ; constaté puis corrigé sur une vraie base le 23/12/2026."""
 import os
 import subprocess
 from pathlib import Path
@@ -13,6 +17,8 @@ SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "sauvegarde" / "synori
 
 FAUX_PG_RESTORE = r"""#!/usr/bin/env bash
 # Faux pg_restore : « --data-only -f - » rend les blocs COPY du dump ; sinon (restauration) ne fait rien.
+# Comme postgres sur le serveur, il ne peut pas ouvrir le dump : il le lit sur l'entrée standard, ou échoue.
+[ "$(cat)" = "LE DUMP" ] || { echo "could not open input file: Permission denied" >&2; exit 1; }
 if [ "$1" = "--data-only" ]; then
   printf 'SET x = 1;\nCOPY public.organizations (id, name) FROM stdin;\no1\tA\no2\tB\n\\.\n'
   printf 'COPY public."references" (id) FROM stdin;\nr1\n\\.\nCOPY public.vide (id) FROM stdin;\n\\.\n'
@@ -34,6 +40,7 @@ def _lancer(tmp_path: Path, comptes: str, base_essai: str = "synorix_essai_test"
     for nom in ("pg_restore", "psql"):
         (tmp_path / nom).chmod(0o755)
     (tmp_path / "comptes").write_text(comptes)
+    (tmp_path / "faux.dump").write_text("LE DUMP\n")
     env = dict(os.environ, SYNORIX_PSQL=str(tmp_path / "psql"), SYNORIX_PG_RESTORE=str(tmp_path / "pg_restore"),
                SYNORIX_BASE_ESSAI=base_essai, COMPTES=str(tmp_path / "comptes"))
     return subprocess.run(["bash", str(SCRIPT), str(tmp_path / "faux.dump")], env=env, capture_output=True,

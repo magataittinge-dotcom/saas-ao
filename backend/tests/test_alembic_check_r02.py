@@ -53,6 +53,15 @@ def _alembic(url: str, *arguments: str) -> subprocess.CompletedProcess:
                           env=dict(os.environ, DATABASE_URL=url), capture_output=True, text=True, timeout=600)
 
 
+def test_une_url_avec_un_caractere_encode_ne_fait_pas_echouer_alembic(tmp_path):
+    """Un mot de passe de base avec « @ » ou « # » s'écrit encodé dans `DATABASE_URL` (« %40 », « %23 »). `env.py`
+    passait l'URL telle quelle à configparser, qui lit « % » comme une interpolation : toute migration s'arrêtait
+    sur « invalid interpolation syntax ». L'URL doit arriver entière, « % » compris."""
+    r = _alembic(f"sqlite:///{tmp_path}/mot%40passe.db", "current")
+    assert r.returncode == 0, r.stderr[-1500:]
+    assert (tmp_path / "mot%40passe.db").exists()
+
+
 def test_alembic_check_sur_une_base_neuve():
     url = os.environ.get("SYNORIX_TEST_PG_VIDE_URL")
     if not url:

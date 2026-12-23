@@ -58,6 +58,8 @@ os.environ.setdefault("ESSAI_EXIGE_SIRET", "0")
 # les tests ne partent jamais vers le vrai projet. Pour lancer la suite exprès avec le suivi allumé (vers un faux
 # service d'ingestion) : SYNORIX_TEST_SENTRY_DSN.
 os.environ["SENTRY_DSN"] = os.environ.get("SYNORIX_TEST_SENTRY_DSN", "")
+# Aucun test n'écrit à l'exploitant : avec un vrai .env, chaque suppression de compte simulée partirait par e-mail.
+os.environ["ALERTES_EMAIL"] = ""
 
 import pytest  # noqa: E402
 from fastapi import Request  # noqa: E402
@@ -178,6 +180,13 @@ def client(test_user):
         yield TestClient(app)
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _journal_des_effacements_jetable(monkeypatch, tmp_path):
+    """Le journal des effacements vit hors de la base (services/journal_effacements.py) : en test il s'écrit dans le
+    dossier jetable du test, jamais dans `uploads/`."""
+    monkeypatch.setenv("SYNORIX_JOURNAL_EFFACEMENTS", str(tmp_path / "journal" / "effacements.jsonl"))
 
 
 @pytest.fixture(autouse=True)

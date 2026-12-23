@@ -499,6 +499,8 @@ def stripe_webhook(request: Request, payload: bytes = Depends(_corps_brut), db: 
             if resiliation_compte.abonnement_repris(org):
                 resiliation_compte.retirer_demande(db, org, "abonnement_repris")
                 db.commit()
+                from services import journal_effacements
+                journal_effacements.inscrire(journal_effacements.COMPTE_DEMANDE_RETIREE, org.id)
         # PAIEMENT-2 (constat 2) — on ne croit pas l'offre écrite dans l'événement (un événement ancien, réessayé, remettait
         # l'offre précédente) : l'abonnement est RELU chez le fournisseur, l'offre se lit dans son prix, seulement s'il
         # vit et appartient au client. N'agit que sur l'abonnement de l'organisation (ou, si elle n'en connaît aucun, sur

@@ -9,6 +9,7 @@ from models.user import User
 from models.reference import Reference
 from routers.auth import get_auth_user
 from schemas.profil_entreprise import ClientType, ModeIntervention
+from services import journal_effacements
 from services.audit_logger import log_action
 
 router = APIRouter()
@@ -143,6 +144,8 @@ def delete_reference(
         raise HTTPException(status_code=404, detail="Référence introuvable")
     ref.deleted_at = datetime.utcnow()
     db.commit()
+    journal_effacements.inscrire(journal_effacements.OBJET_SUPPRIME, user.organization_id, type_objet="reference",
+                                 objet=ref_id, quand=ref.deleted_at)
     log_action(
         db, user, "reference.delete",
         target_type="reference", target_id=ref_id,
@@ -167,6 +170,8 @@ def restore_reference(
     ref.deleted_at = None
     db.commit()
     db.refresh(ref)
+    journal_effacements.inscrire(journal_effacements.OBJET_RESTAURE, user.organization_id, type_objet="reference",
+                                 objet=ref_id)
     log_action(
         db, user, "reference.restore",
         target_type="reference", target_id=ref_id,

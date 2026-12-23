@@ -150,7 +150,7 @@ def delete_my_account(
     services/resiliation_compte.py."""
     _exiger_admin(user)
     from models.organization import Organization
-    from services import resiliation_compte
+    from services import journal_effacements, resiliation_compte
 
     org_id = user.organization_id
     # S-03 — le fournisseur de paiement d'abord : un échec ne change rien.
@@ -175,6 +175,7 @@ def delete_my_account(
         # P1-3 — la demande se souvient de ce qu'elle a arrêté (même transaction) : l'annulation ne reprendra que cela.
         resiliation_compte.noter_demande(db, org, user.id, arretes)
         db.commit()
+        journal_effacements.inscrire(journal_effacements.COMPTE_DEMANDE, org_id, echeance=fin, abonnements=arretes)
         logger.info("RGPD: suppression du compte programmée — org=%s, le %s", org_id, fin.date().isoformat())
         return {"deleted": False, "suppression_prevue_le": _date_iso(fin)}
 
@@ -198,7 +199,7 @@ def cancel_account_deletion(
     avant)."""
     _exiger_admin(user)
     from models.organization import Organization
-    from services import resiliation_compte
+    from services import journal_effacements, resiliation_compte
 
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     if org is None or org.suppression_prevue_le is None:
@@ -211,6 +212,7 @@ def cancel_account_deletion(
                                                     "Réessayez dans quelques minutes ou écrivez-nous.")
     resiliation_compte.retirer_demande(db, org, "annulee", user.id)
     db.commit()
+    journal_effacements.inscrire(journal_effacements.COMPTE_DEMANDE_RETIREE, org.id)
     logger.info("RGPD: suppression du compte annulée — org=%s", org.id)
     return {"suppression_prevue_le": None, "abonnement_repris": reprise["abonnement_repris"],
             "prochain_prelevement": _date_iso(reprise["prochain_prelevement"])}
@@ -230,3 +232,7 @@ def delete_team_member(
         raise HTTPException(status_code=404, detail="Membre introuvable")
     db.delete(member)
     db.commit()
+    # Pas de corbeille pour l'équipe : sans cette ligne, une restauration ferait revenir la personne.
+    from services import journal_effacements
+    journal_effacements.inscrire(journal_effacements.OBJET_EFFACE, user.organization_id, type_objet="membre",
+                                 objet=member_id)
