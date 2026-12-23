@@ -124,12 +124,9 @@ def test_elaguer_retire_les_lignes_plus_vieilles_que_les_sauvegardes():
     assert not je.chemin().with_name("effacements.jsonl.part").exists()
 
 
-def test_la_conservation_couvre_les_sauvegardes_mensuelles():
-    """`restic forget --keep-monthly 6` : la plus vieille sauvegarde a six mois au plus (184 jours)."""
-    from pathlib import Path
-    script = (Path(__file__).resolve().parents[2] / "deploy" / "sauvegarde" / "synorix-sauvegarde.sh").read_text()
-    assert "--keep-monthly 6" in script
-    assert je.JOURS_DE_CONSERVATION > 184
+def test_la_conservation_couvre_la_plus_vieille_sauvegarde():
+    """155 jours au plus, le mois chez l'hébergeur compris : test_sauvegarde_nuit_audit_23.py en fait le calcul."""
+    assert je.JOURS_DE_CONSERVATION > 155
 
 
 def test_des_ecritures_simultanees_ne_perdent_ni_ne_melangent_aucune_ligne():

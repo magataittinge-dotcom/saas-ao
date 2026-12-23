@@ -1,6 +1,6 @@
 # Backup & recovery — Synorix
 
-**Dernière mise à jour :** 2026-12-23 (§ 3 : services arrêtés d'abord, effacements rejoués avant la réouverture)
+**Dernière mise à jour :** 2026-12-23 (§ 7 : une sauvegarde qu'un intrus ne peut pas effacer ; § 2 : durées, alerte du matin)
 **Cible RPO (Recovery Point Objective) :** ≤ 24 h (perte max d'1 jour de données)
 **Cible RTO (Recovery Time Objective) :** ≤ 1 h (temps max pour rétablir le service)
 
@@ -27,14 +27,22 @@ Script : `deploy/sauvegarde/synorix-sauvegarde.sh` → `/usr/local/sbin/synorix-
    (`/var/backups/synorix/synorix.dump`, root, 0700) ;
 2. `restic backup` des journaux (étiquette `synorix-journaux`), puis du dump et de `uploads/` (étiquette `synorix`),
    vers le dépôt distant (chiffrés avant l'envoi, dédupliqués) ;
-3. `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, par étiquette, puis `restic check`
-   (échantillon de 1/20 des données le dimanche) ;
-4. une ligne dans le journal : `journalctl -t synorix-sauvegarde`.
+3. `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 5 --prune --max-unused 0`, par étiquette, puis
+   `restic check` (échantillon de 1/20 des données le dimanche) ;
+4. un témoin par copie dans `/var/lib/synorix-sauvegarde`, et une ligne dans le journal :
+   `journalctl -t synorix-sauvegarde`.
+
+**Si elle n'est pas allée au bout, un e-mail part à `ALERTES_EMAIL`** à 6 h 30 UTC, chaque matin tant que ça dure
+(`services/sauvegardes.py`, qui relit les témoins) : échec, minuteur arrêté, journaux non copiés, ou d'anciennes
+sauvegardes effacées par quelqu'un (§ 7.2).
+
+**Durées.** Le serveur efface une sauvegarde au bout de 124 jours au plus, l'hébergeur garde encore 31 jours ce qui a été
+effacé (§ 7.1). Ce qu'un client efface a donc quitté les sauvegardes 155 jours au plus après la dernière qui le portait
+(6 mois annoncés), et une ligne de journal, qui a déjà vécu six mois sur le serveur, disparaît au bout de 337 jours au
+plus (12 mois annoncés).
 
 Les journaux ne peuvent pas faire échouer la sauvegarde des données : un problème sur leur copie est dit à la fin, code
-1, une fois le reste fait. Six mois sur le serveur et la plus vieille sauvegarde du mois (153 jours) : une ligne de
-journal vit 335 jours au plus, sous les 12 mois annoncés dans la politique de confidentialité. Les relire, sur
-n'importe quelle machine :
+1, une fois le reste fait. Les relire, sur n'importe quelle machine :
 
 ```bash
 set -a; . /etc/synorix/sauvegarde.env; set +a
@@ -47,7 +55,7 @@ Copié pendant qu'il s'écrit, le dernier fichier du journal se relit en entier 
 abîmé (essayé le 23/12/2026 avec le vrai service, 272 600 lignes relues, aucune ne manque).
 
 Réglages : `/etc/synorix/sauvegarde.env` (root 0600) — `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`,
-`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (clé d'application B2 limitée à un seul compartiment).
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (clé d'application B2 qui ne sait pas effacer une version : § 7.1).
 Essayé en local le 27/10/2026 (restic 0.16.4, Postgres 16) : deux passages, restauration du dump et d'une
 pièce, base restaurée relue.
 
@@ -268,14 +276,71 @@ echo "Décisions à acter : ..."
 
 ---
 
-## 7. Anti-ransomware : versionnage S3 + MFA delete (à revoir pour B2 : verrouillage des objets, depuis le passage à restic du 27/10/2026)
+## 7. Une sauvegarde qu'un intrus ne peut pas effacer
 
-Sur le bucket `synorix-backups` (AWS console) :
+Qui prend le serveur prend aussi la clé du stockage et le mot de passe de restic. Avec une clé qui a tous les droits, il
+efface les sauvegardes avec le reste. Avec celle-ci, il ne peut que cacher un fichier ou écrire par-dessus : Backblaze
+garde la version d'avant pendant 30 jours. Les deux cas ont été joués le 23/12/2026 avec le vrai script, sur un stockage
+S3 local avec versions : plus rien dans le premier ; dans le second, tout retrouvé, base et pièces identiques.
 
-1. Activer le **versioning** : chaque écriture crée une nouvelle version, l'ancienne est conservée.
-2. Activer **MFA delete** : la suppression définitive nécessite un code MFA (cas où la machine de déploiement est compromise).
-3. **Lifecycle rule** : les versions précédentes passent en Glacier après 30 jours, sont supprimées après 1 an.
-4. **Cross-region replication** vers `eu-west-1` (Irlande) pour résilience régionale (optionnel, +50 %/mois sur la facture S3).
+### 7.1 Mettre en place (une fois)
+
+Depuis son propre ordinateur, **jamais depuis le serveur** : la clé principale du compte sait tout effacer. Compte
+Backblaze créé en région **EU Central** (Amsterdam ; elle ne se change plus après l'inscription), double authentification
+allumée. Le nom du compartiment est unique chez Backblaze : en prendre un autre s'il est pris.
+
+```bash
+pipx install b2
+b2 account authorize                            # demande la clé principale
+b2 bucket create --lifecycle-rule '{"fileNamePrefix": "", "daysFromUploadingToHiding": null, "daysFromHidingToDeleting": 30}' synorix-sauvegardes allPrivate
+b2 key create --bucket synorix-sauvegardes serveur-synorix listBuckets,listAllBucketNames,readBuckets,listFiles,readFiles,writeFiles
+b2 key list --long                              # serveur-synorix : pas de deleteFiles
+b2 bucket get synorix-sauvegardes               # lifecycleRules : 30 jours ; endpoint S3 : voir la page du compartiment
+b2 account clear
+```
+
+La clé se crée par la commande : la page web ne propose que « Read and Write », « Read Only » et « Write Only ». Sans la
+règle des 30 jours, Backblaze garde pour toujours ce qui a été effacé, contre les 6 mois annoncés aux clients.
+
+Sur le serveur, dans `/etc/synorix/sauvegarde.env` : `RESTIC_REPOSITORY=s3:https://s3.<région>.backblazeb2.com/synorix-sauvegardes`,
+et les deux valeurs rendues par `b2 key create` dans `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY`. Puis `restic init`,
+une première sauvegarde (`systemctl start synorix-sauvegarde`), et `restic list locks` : rien ne s'affiche, la clé sait
+donc effacer par le nom, ce dont restic a besoin.
+
+### 7.2 Retrouver les sauvegardes après une attaque
+
+Signes : l'e-mail du matin, « d'anciennes ont été effacées » au journal, ou un serveur qu'on sait touché. **Compter 30
+jours à partir de l'effacement**, pas de la découverte. Ne rien relancer sur le serveur : tout se fait depuis une autre
+machine (le nouveau VPS), avec une clé neuve qui ne sait que lire.
+
+```bash
+# Sur son ordinateur : retirer sa clé à l'intrus, en créer une pour lire (une semaine)
+b2 key list
+b2 key delete <identifiant de serveur-synorix>
+b2 key create --bucket synorix-sauvegardes --duration 604800 relecture listBuckets,listAllBucketNames,readBuckets,listFiles,readFiles
+```
+
+```bash
+# Sur l'autre machine, en root : le dépôt tel qu'il était à une heure d'AVANT l'intrusion, loin de 3 h (UTC)
+apt install rclone restic
+export RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT=https://s3.<région>.backblazeb2.com
+export RCLONE_S3_ACCESS_KEY_ID=<identifiant de relecture> RCLONE_S3_SECRET_ACCESS_KEY=<sa clé>
+rclone copy --s3-version-at 2026-12-20T12:00:00Z :s3:synorix-sauvegardes /root/depot
+export RESTIC_REPOSITORY=/root/depot RESTIC_PASSWORD_FILE=/etc/synorix/restic-mdp
+restic snapshots                                # les nuits d'avant l'attaque
+restic check --read-data                        # « no errors were found »
+```
+
+Ensuite § 3, avec ce dépôt. Pour repartir : nouveau compartiment, nouvelle clé, **nouveau mot de passe de restic**
+(l'intrus connaît l'ancien), et garder l'ancien compartiment le temps de l'enquête.
+
+### 7.3 Ce que ça ne protège pas
+
+- **La lecture.** Avec la clé et le mot de passe, l'intrus peut lire toutes les sauvegardes, donc aussi ce que des
+  clients ont effacé depuis cinq mois : le compter dans ce qui a fui.
+- **Le temps.** Passé 30 jours, ce qu'il a caché est perdu.
+- **Un intrus patient.** L'e-mail du matin part du serveur : il peut l'arrêter. D'où la relecture de la liste des
+  sauvegardes une fois par mois, avec l'essai de restauration (`DEPLOYMENT.md` § 11).
 
 ---
 
@@ -287,7 +352,7 @@ Sur le bucket `synorix-backups` (AWS console) :
 | OOM Postgres | Cron logs check | Provisionner KVM supérieur | < 1 h |
 | Disque saturé (uploads) | alerte disque du serveur (cron `deploy/cron/synorix-disque`) (ou `/api/health` avec le jeton ops : `disk_free_gb` < 5) | Migration vers S3 + suppression locale | < 4 h |
 | VPS Hostinger down | surveillance externe de `/api/health` (à brancher : `DEPLOYMENT.md` § 12.1) | Restaurer sur OVH/Hetzner via §3 | < 4 h |
-| Compromission complète | Logs anormaux, alert Cloudflare | Wipe + restore sur nouveau VPS, rotation tous secrets | < 8 h |
+| Serveur pris par un intrus | E-mail de la sauvegarde ou du suivi des erreurs, journaux (`DEPLOYMENT.md` § 12.2) | Nouveau VPS, sauvegardes d'avant l'intrusion (§7.2) puis §3, tous les secrets changés | < 8 h |
 | Erreur humaine massive (DROP TABLE) | Métrique `projects_total` inattendue | Restaurer la DB depuis le dump du jour (§3, sans §3.2), rejouer les effacements | < 1 h |
 
 ---

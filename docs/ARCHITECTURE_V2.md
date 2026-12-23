@@ -966,7 +966,7 @@ Every privileged action (login, sidebar edit, document download, billing change)
   - **avec un abonnement payant vivant** (`active`, `trialing`, `past_due`) — **décision D23** (CGV 7.1-7.2 : accès ouvert jusqu'à la fin de la période payée, mois entamé non remboursé) : suppression **programmée**. Chaque abonnement vivant est arrêté à l'échéance (`at_period_end`), la date est posée sur `organizations.suppression_prevue_le` (migration `0035`), rien n'est effacé. Exécution au webhook `customer.subscription.deleted` seulement s'il y a une demande et que le fournisseur, relu, confirme qu'aucun abonnement payant ne vit encore ; filet quotidien du beat `suppressions-comptes-echues-daily` → `tasks.suppression_comptes.executer_suppressions_echues`. `GET /api/users/me/suppression` dit ce que le dialogue annonce ; `POST /api/users/me/annuler-suppression` reprend **un seul** abonnement parmi ceux que la demande a arrêtés (trace dans `audit_logs`) ; une reprise depuis le portail retire la demande (état relu chez le fournisseur). Une seconde demande ne change rien (même réponse) ; l'annulation reste possible tant que l'organisation existe, même après la date ; le filet retire une demande échue dont un abonnement payant renouvelle de nouveau (relu). Chaque retrait s'écrit au journal d'audit (`compte.suppression_retiree`). `/api/billing/quota` porte `suppression_prevue_le`.
 - **AO supprimés** : lignes et fichiers purgés après `SYNORIX_PURGE_AO_JOURS` (30) par la tâche quotidienne `purge-ao-supprimes-daily` (`services/purge_ao.py`) ; simulation (comptes au journal, rien supprimé) tant que `SYNORIX_PURGE_AO_ACTIVE=0`. Les tables à vider se déduisent des modèles, comme pour la suppression du compte : le projet et toute ligne qu'une clé étrangère lui rattache (pièces, exigences, checklist, mémoire, plan de mémoire) ; une table qui doit survivre à l'AO ne porte donc pas de clé étrangère vers lui (`quota_consumptions`). Chaque AO est revérifié sous verrou juste avant d'être effacé, puis : lignes, fichiers, validation. Un refus de la base ne coûte aucun fichier ; un dossier en échec est repris au passage suivant. Un échec, un dossier laissé de côté et, le lundi, une simulation qui laisse des AO sur le serveur partent à l'exploitant (`ALERTES_EMAIL`), en comptes seulement. Les notifications gardent le nom de l'AO (aucun lien vers le dossier) jusqu'à la suppression du compte.
 - **Documents du coffre-fort, références, qualifications** : mis à la corbeille (`deleted_at`), sans purge à ce jour ; effacés avec le compte.
-- **Sauvegardes** : restic chiffré hors du VPS, rétention 7 jours, 4 semaines, 6 mois ; essai de restauration `deploy/sauvegarde/synorix-essai-restauration.sh` (`docs/DEPLOYMENT.md` § 11).
+- **Sauvegardes** : ce qui est effacé en a disparu au bout de 155 jours au plus, 337 pour une ligne de journal (§10.3).
 - **Journal des effacements** (`services/journal_effacements.py`) : une sauvegarde fait revenir ce qui a été effacé depuis. Chaque geste (compte supprimé, suppression programmée ou annulée, corbeille, personne retirée de l'équipe) laisse donc, **après le commit**, une ligne hors de la base : `uploads/_journal/effacements.jsonl`, date et identifiants seulement, 215 jours. Les gestes sur un compte partent aussi par e-mail à l'exploitant. Après une restauration, `scripts/rejouer_effacements.py` (`services/rejeu_effacements.py`) compare et refait ce qui manque ; la tâche quotidienne des suppressions alerte tant que la base contredit le journal. Procédure : `docs/BACKUP_RECOVERY.md` § 3.
 
 ---
@@ -1147,11 +1147,18 @@ celery-beat               —          →  scheduler
 
 ### 10.3 Backups
 
-**Postgres** — `pg_dump` nightly at 03:00 UTC, encrypted with `age` (XChaCha20) using a public key whose private key is stored offline (1Password vault), pushed to a **different provider** than the primary object storage. Default choice: Backblaze B2 (~$0.005/GB/month, ~5 €/month for 1 TB). 30-day retention with object lock to prevent ransomware overwrite.
+Chaque nuit à 3 h, `deploy/sauvegarde/synorix-sauvegarde.sh` envoie la base (`pg_dump`), les pièces déposées et les
+journaux du serveur, chiffrés par restic, chez un autre fournisseur que le serveur (Backblaze B2, région UE). Rétention :
+7 jours, 4 semaines, 5 mois.
 
-**Object storage** (DCE uploads, generated docs) — bucket-level versioning, no manual deletes allowed, 90-day version retention, replication to the same B2 backup account.
+- **Hors de portée d'un intrus** : la clé du serveur ne sait pas effacer une version, et l'hébergeur garde 30 jours ce
+  qui a été caché ou remplacé. Pas de verrouillage d'objets : il part de la date d'envoi, pas de l'effacement, et ne
+  protégerait plus une pièce envoyée il y a deux mois.
+- **Pas silencieuse** : le script pose un témoin par copie réussie, relu chaque matin par le beat
+  (`services/sauvegardes.py`) ; vieux ou introuvable, un e-mail part à l'exploitant.
+- **Essai de restauration** une fois par mois, à la main : `deploy/sauvegarde/synorix-essai-restauration.sh`.
 
-**Restoration drill** — automated cron on the 1st of each month: pulls latest encrypted dump, decrypts on a disposable container, runs `pg_restore` against a scratch Postgres, verifies row counts on the 5 largest tables, posts result to Sentry. *A drill that doesn't run = a backup that doesn't exist.*
+Mise en place, restauration, attaque : `docs/BACKUP_RECOVERY.md`.
 
 ### 10.4 CI — GitHub Actions
 
