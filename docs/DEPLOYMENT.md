@@ -460,7 +460,7 @@ planifie (`celery_app.conf.beat_schedule`, `backend/tasks/check_expiry.py`). San
 |---|---|---|
 | `check-expiry-daily` | `tasks.check_expiry.check_all_expirations` (expirations du coffre, échéances J-3/J-1, relances) | 24 h |
 | `purge-ao-supprimes-daily` | `tasks.purge_ao.purger_ao_supprimes` (B18 ; simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1) | 24 h |
-| `durees-de-conservation-daily` | `tasks.conservation.appliquer_les_durees` (les autres durées annoncées aux clients, `ARCHITECTURE_V2.md` § 7.13 : corbeille du coffre-fort, en simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1) | 24 h |
+| `durees-de-conservation-daily` | `tasks.conservation.appliquer_les_durees` (les autres durées annoncées aux clients, `ARCHITECTURE_V2.md` § 7.13 : corbeille du coffre-fort, en simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1 ; journal d'audit, notifications, registre des AO offerts et images d'aperçu, toujours) | 24 h |
 | `suppressions-comptes-echues-daily` | `tasks.suppression_comptes.executer_suppressions_echues` (D23 : filet des suppressions de compte programmées ; puis élague le journal des effacements et le compare à la base, `BACKUP_RECOVERY.md` § 3.3) | 24 h |
 | `veille-boamp-6h` | `tasks.veille_boamp.synchroniser_veille` (avis du BOAMP) | 6 h |
 | `depot-lectures-differees-1h` | `tasks.depot_lectures.reprendre_lectures_differees` (lectures de dépôts reportées) | 1 h |
@@ -487,8 +487,8 @@ Fichiers : `deploy/systemd/synorix-celery-worker.service` et `synorix-celery-bea
 - **Worker** : `-c 2` (2 vCPU), enfant remplacé après 50 tâches ou 300 Mo, `MemoryHigh=700M`, `MemoryMax=800M`, `CPUQuota=100%`.
   Il exécute aussi les **effacements** (B18, `tasks/purge_ao.py`, `tasks/conservation.py`) : en simulation tant que
   `SYNORIX_PURGE_AO_ACTIVE` ne vaut pas `1` (comptes seulement, aucun nom) ; délai `SYNORIX_PURGE_AO_JOURS=30`.
-  Au journal, à chaque passage, avec leur mode (réel ou SIMULATION) : « Purge AO » et « Purge de la corbeille ».
-  Une ligne « échec sur un projet (…) » ou « sur un
+  Au journal, à chaque passage, avec leur mode (réel ou SIMULATION) : « Purge AO » et « Purge de la corbeille » ;
+  puis « Durées de conservation ». Une ligne « échec sur un projet (…) » ou « sur un
   élément (…) » donne le type de l'erreur, l'endroit du code et la contrainte de la base, jamais le dossier.
 - **Beat** : fichier d'état dans `/var/lib/synorix-beat` (`StateDirectory`), le code reste en lecture seule.
 

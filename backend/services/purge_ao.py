@@ -22,9 +22,9 @@ Sécurité d'abord :
 - Le journal ne contient que des comptes et des octets : jamais de nom de projet, de nom de
   fichier, de chemin ni de donnée personnelle.
 - Les aperçus de « Voir dans le DCE » sont rangés par CONTENU (hachage), pas par projet
-  (services/cache_apercus.py) : il n'y a rien à retirer par projet, l'éviction LRU les
-  renouvelle. Les fichiers PDF convertis pour l'aperçu vivent dans le dossier du projet et
-  partent avec lui.
+  (services/cache_apercus.py) : il n'y a rien à retirer par projet, ils partent 30 jours après
+  leur dernière lecture (services/durees_conservation.py). Les fichiers PDF convertis pour
+  l'aperçu vivent dans le dossier du projet et partent avec lui.
 """
 from __future__ import annotations
 

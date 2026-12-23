@@ -18,7 +18,19 @@ def _corbeille(db) -> dict:
     return bilan.en_dict()
 
 
-_DUREES = {"corbeille": _corbeille}
+def _lignes_anciennes(db) -> dict:
+    """Journal d'audit, notifications, registre des AO offerts : par l'âge seul."""
+    from services import durees_conservation
+    return durees_conservation.appliquer(db)
+
+
+def _apercus(db) -> int:
+    """Images d'aperçu que personne n'a revues."""
+    from services import durees_conservation
+    return durees_conservation.oublier_les_apercus()
+
+
+_DUREES = {"corbeille": _corbeille, "lignes_anciennes": _lignes_anciennes, "apercus": _apercus}
 
 
 @celery_app.task(name="tasks.conservation.appliquer_les_durees")

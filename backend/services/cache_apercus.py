@@ -14,6 +14,8 @@ disque du cache. Le contrôle d'accès reste à la route : le cache ne sait rien
   garder les aperçus de plusieurs dizaines d'AO — pour 2 % du disque.
 - Éviction LRU : la lecture « touche » l'entrée (date de modification) ; au-delà du plafond, les
   plus anciennes sont supprimées jusqu'à 90 % du plafond (pas de balayage à chaque écriture).
+- Oubli à l'âge : une entrée que personne n'a lue depuis 30 jours est supprimée par la tâche quotidienne
+  (services/durees_conservation.py), cache plein ou non : l'image survit au fichier qu'elle montre.
 - Écritures atomiques : fichier temporaire dans le même dossier puis ``os.replace`` — un lecteur
   ne voit jamais un fichier tronqué, et deux écritures simultanées de la même clé sont sans danger.
 - L'empreinte d'un gros fichier (jusqu'à 380 Mo) est calculée une fois : mémoïsée par (chemin,
@@ -232,6 +234,22 @@ class CacheApercus:
                     except OSError:
                         continue
             self._total = total
+
+    def oublier(self, jours: int) -> int:
+        """Supprime les entrées que personne n'a lues depuis ``jours`` jours ; rend leur nombre."""
+        seuil = time.time() - jours * 86_400
+        oubliees = 0
+        with self._verrou:
+            for chemin, _taille, lue_le in self._entrees():
+                if lue_le >= seuil:
+                    continue
+                try:
+                    os.unlink(chemin)
+                    oubliees += 1
+                except OSError:          # déjà évincée par un autre processus, ou droits : le passage suivant réessaie
+                    continue
+            self._total = None           # recompté à la prochaine écriture
+        return oubliees
 
 
 _defaut: Optional[CacheApercus] = None

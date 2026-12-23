@@ -36,7 +36,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 # uploads : y sont effacés les AO, pièces et comptes supprimés (B18, tasks/conservation.py).
-# cache/ : même chemin que l'API, pour que le verrou de LibreOffice soit commun.
+# cache/ : même chemin que l'API, pour que le verrou de LibreOffice soit commun ; les aperçus trop vieux en partent.
 ReadWritePaths=/srv/synorix/backend/uploads /srv/synorix/backend/cache -/var/log/synorix
 ProtectKernelTunables=true
 ProtectKernelModules=true
