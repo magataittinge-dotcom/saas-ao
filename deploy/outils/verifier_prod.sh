@@ -57,5 +57,15 @@ c=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$URL/_fichiers_internes/x")
 c=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 -X POST -H 'Content-Type: application/csp-report' --data '{"csp-report":{"violated-directive":"img-src","blocked-uri":"https://exemple.invalid/x"}}' "$URL/api/csp-rapport")
 [ "${c:0:1}" != "5" ] && [ "$c" != "000" ] && ok "POST /api/csp-rapport : $c" || ko "POST /api/csp-rapport : $c"
 
+# 7. pages légales : servies, et sans champ resté à compléter (une adresse inconnue rend la page de l'appli, en 200)
+for p in mentions-legales cgu cgv politique-confidentialite traitement-des-donnees cookies; do
+  t=$(curl -sS -m 10 "$URL/legal/$p.md" 2>&1)
+  case $t in
+    "# "*"À COMPLÉTER"*) ko "legal/$p : $(grep -c 'À COMPLÉTER' <<<"$t") ligne(s) à compléter" ;;
+    "# "*) ok "legal/$p" ;;
+    *) ko "legal/$p : texte introuvable" ;;
+  esac
+done
+
 echo "--- $ko KO"
 exit $ko

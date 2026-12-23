@@ -8,6 +8,7 @@ Après : 503 dès que la base ne répond pas ; hors DEBUG, 503 aussi quand Redis
 planifiées n'ont plus donné de battement depuis 15 minutes. `/api/health/live` répond tant que le processus vit, sans
 rien interroger."""
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -491,6 +492,9 @@ if adresse.endswith("/api/health"):
     code, corps = os.environ["FAUX_CODE"], os.environ["FAUX_CORPS"]
 elif adresse.endswith("/api/health/live"):
     code, corps = os.environ["FAUX_CODE_VIVANT"], '{"status":"ok"}'
+elif "/legal/" in adresse:
+    page = os.path.join(os.environ["FAUX_LEGAL"], adresse.rsplit("/", 1)[1])
+    code, corps = "200", open(page, encoding="utf-8").read() if os.path.exists(page) else "<!doctype html>"
 else:
     code, corps = "404", ""
 if code == "000":
@@ -505,17 +509,20 @@ sys.exit(7 if code == "000" else 0)
 '''
 
 
-def _verifier_prod(tmp_path, code, corps, code_vivant="200") -> dict:
+def _lignes_de_verifier_prod(tmp_path, code="200", corps="", code_vivant="200", textes=None) -> list[str]:
     faux = tmp_path / "bin" / "curl"
     faux.parent.mkdir(parents=True)
     faux.write_text(FAUX_CURL, encoding="utf-8")
     faux.chmod(0o755)
     env = {**os.environ, "PATH": f"{faux.parent}:{os.environ['PATH']}", "FAUX_CODE": code, "FAUX_CORPS": corps,
-           "FAUX_CODE_VIVANT": code_vivant}
-    sortie = subprocess.run(["bash", str(RACINE / "deploy" / "outils" / "verifier_prod.sh"), "https://exemple.invalid",
-                             str(tmp_path / "www")], env=env, capture_output=True, text=True, timeout=60).stdout
-    lignes = {}
-    for ligne in sortie.splitlines():
+           "FAUX_CODE_VIVANT": code_vivant, "FAUX_LEGAL": str(textes or tmp_path)}
+    return subprocess.run(["bash", str(RACINE / "deploy" / "outils" / "verifier_prod.sh"), "https://exemple.invalid",
+                           str(tmp_path / "www")], env=env, capture_output=True, text=True, timeout=60).stdout.splitlines()
+
+
+def _verifier_prod(tmp_path, code, corps, code_vivant="200") -> dict:
+    sortie, lignes = _lignes_de_verifier_prod(tmp_path, code, corps, code_vivant), {}
+    for ligne in sortie:
         for nom in ("api/health/live", "api/health"):
             if f" {nom} :" in ligne:
                 lignes.setdefault(nom, ligne)
@@ -549,3 +556,24 @@ def test_verifier_prod_separe_l_api_arretee_de_la_dependance_en_panne(tmp_path):
     assert lignes["api/health"].startswith("KO ") and lignes["api/health/live"].startswith("OK ")
     lignes = _verifier_prod(tmp_path / "x", "000", "", code_vivant="000")
     assert lignes["api/health"].startswith("KO ") and lignes["api/health/live"].startswith("KO ")
+
+
+def test_verifier_prod_reclame_les_champs_restes_a_completer_dans_les_pages_legales(tmp_path):
+    """Une page publiée avec « [À COMPLÉTER : SIRET] » est une mention obligatoire qui n'y est pas."""
+    publies = RACINE / "frontend" / "public" / "legal"
+    slugs = re.findall(r"slug: '([a-z-]+)',", (RACINE / "frontend/src/lib/pagesJuridiques.ts").read_text(encoding="utf-8"))
+    textes = tmp_path / "legal"
+    textes.mkdir()
+    for slug in slugs:
+        (textes / f"{slug}.md").write_text(
+            re.sub(r"\[À COMPLÉTER[^\]]*\]", "rempli", (publies / f"{slug}.md").read_text(encoding="utf-8")), encoding="utf-8")
+
+    def legales(nom):
+        return [x for x in _lignes_de_verifier_prod(tmp_path / nom, textes=textes) if " legal/" in x]
+
+    assert legales("complet") == [f"OK  legal/{slug}" for slug in slugs]
+
+    (textes / "cgv.md").write_text("# CGV\n\nÉditeur : [À COMPLÉTER]\n\nVille : [À COMPLÉTER : ville\ndu siège]\n", encoding="utf-8")
+    (textes / "cookies.md").unlink()
+    ko = [x for x in legales("a-completer") if not x.startswith("OK  ")]
+    assert ko == ["KO  legal/cgv : 2 ligne(s) à compléter", "KO  legal/cookies : texte introuvable"]
