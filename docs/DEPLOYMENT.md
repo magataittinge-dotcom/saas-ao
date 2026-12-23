@@ -197,7 +197,7 @@ METRICS_TOKEN=$(openssl rand -hex 32)  # ops : /api/metrics, détail de /api/hea
 SENTRY_DSN=                            # suivi des erreurs (§ 12.3) ; vide = éteint
 SYNORIX_X_ACCEL_PREFIX=/_fichiers_internes
 SYNORIX_CACHE_APERCUS_DIR=/srv/synorix/backend/cache/apercus
-SYNORIX_PURGE_AO_ACTIVE=0              # 1 après la simulation et une sauvegarde (VPS.md C11, décision D15)
+SYNORIX_PURGE_AO_ACTIVE=0              # effacements réels : 1 après la simulation et une sauvegarde (VPS.md C11, décision D15)
 SYNORIX_PURGE_AO_JOURS=30
 ```
 
@@ -224,7 +224,7 @@ Valeur par défaut entre parenthèses ; pour les plafonds, `0` coupe la garde.
 | Registre des essais (audit 2c) | `ESSAI_REGISTRE_CLE` (aucun) | Clé HMAC des empreintes de SIREN du registre `essais_consommes` (migration 0038). **Obligatoire hors DEBUG** (refus de démarrer). `openssl rand -hex 32`, puis ne plus la changer : une nouvelle clé rend le registre muet. |
 | Stockage (D15, D24) | `QUOTA_STOCKAGE_GO` (20), `QUOTA_STOCKAGE_GRATUIT_GO` (5), `DISQUE_LIBRE_MIN_POURCENT` (15) | Quota par organisation (413) ; refus des dépôts sous 15 % de disque libre (507). |
 | Dépôts de « Mon entreprise » | `DEPOT_APPELS_PAR_JOUR` (60), `DEPOT_BUDGET_MENSUEL_EUR` (3), `DEPOT_LECTURES_EN_ATTENTE` (10) | Lectures Haiku par entreprise ; au-delà, reportées et reprises par la tâche horaire du beat. |
-| Purge (B18, D15) | `SYNORIX_PURGE_AO_ACTIVE` (0 = simulation), `SYNORIX_PURGE_AO_JOURS` (30) | AO supprimés depuis N jours : lignes et fichiers effacés par le worker. L'écran de suppression annonce au client une suppression définitive : tant que la valeur est `0`, rien n'est effacé, et un rappel part chaque lundi à `ALERTES_EMAIL` tant que des AO attendent. Un dossier que la base ou le disque refuse d'effacer part aussi à `ALERTES_EMAIL`, à chaque passage. |
+| Effacements (B18, D15) | `SYNORIX_PURGE_AO_ACTIVE` (0 = simulation), `SYNORIX_PURGE_AO_JOURS` (30) | Un seul interrupteur pour deux effacements du worker, lignes et fichiers : les AO supprimés depuis N jours ; les pièces du coffre-fort, références et qualifications supprimées depuis N jours. Tant que la valeur est `0`, rien n'est effacé, alors que l'écran annonce au client une suppression définitive : un rappel part chaque lundi à `ALERTES_EMAIL` tant que quelque chose attend. Ce que la base ou le disque refuse d'effacer y part aussi, à chaque passage. |
 | Journal des effacements (audit 20) | `SYNORIX_JOURNAL_EFFACEMENTS` (vide = `uploads/_journal/effacements.jsonl`) | À laisser vide : c'est dans `uploads/` que la sauvegarde le prend. Chaque effacement demandé par un client y laisse une ligne (date et identifiants, aucun nom), gardée 215 jours. Après une restauration, `scripts/rejouer_effacements.py` refait ce qui manque (`BACKUP_RECOVERY.md` § 3.3). |
 | E-mails | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (tous vides) | Vides : notifications dans l'appli seulement (les e-mails de connexion sont envoyés par Clerk). Envoi en STARTTLS (587) ; le certificat du serveur est vérifié avant le mot de passe et le message. |
 | Messages à l'exploitant | `ALERTES_EMAIL` (vide) | Adresse de la personne qui tient le serveur (plusieurs : séparées par des virgules), envoi par le SMTP ci-dessus. Reçoit la veille des modèles d'IA du lundi (`services/ai/veille_modeles.py`) : un message seulement pour un modèle jamais signalé, un modèle configuré déprécié (une fois, puis chaque semaine à moins de 30 jours du retrait), retiré ou inconnu de l'API (chaque semaine), ou une liste des modèles illisible. Reçoit aussi chaque suppression de compte programmée, annulée ou faite (« effacement à garder pour une restauration » : **à garder sept mois**, seule trace hors du serveur, `BACKUP_RECOVERY.md` § 3.3), et une alerte par jour tant que la base contredit le journal des effacements ou que la sauvegarde de nuit n'est pas allée au bout (`BACKUP_RECOVERY.md` § 2). Vide, ou SMTP vide : rien ne part ; le constat complet reste lisible par `venv/bin/python scripts/veille_modeles_ia.py` (code de sortie 0 rien à traiter, 1 un modèle configuré à traiter, 2 liste illisible). |
@@ -460,10 +460,12 @@ planifie (`celery_app.conf.beat_schedule`, `backend/tasks/check_expiry.py`). San
 |---|---|---|
 | `check-expiry-daily` | `tasks.check_expiry.check_all_expirations` (expirations du coffre, échéances J-3/J-1, relances) | 24 h |
 | `purge-ao-supprimes-daily` | `tasks.purge_ao.purger_ao_supprimes` (B18 ; simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1) | 24 h |
+| `durees-de-conservation-daily` | `tasks.conservation.appliquer_les_durees` (les autres durées annoncées aux clients, `ARCHITECTURE_V2.md` § 7.13 : corbeille du coffre-fort, en simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1) | 24 h |
 | `suppressions-comptes-echues-daily` | `tasks.suppression_comptes.executer_suppressions_echues` (D23 : filet des suppressions de compte programmées ; puis élague le journal des effacements et le compare à la base, `BACKUP_RECOVERY.md` § 3.3) | 24 h |
 | `veille-boamp-6h` | `tasks.veille_boamp.synchroniser_veille` (avis du BOAMP) | 6 h |
 | `depot-lectures-differees-1h` | `tasks.depot_lectures.reprendre_lectures_differees` (lectures de dépôts reportées) | 1 h |
 | `veille-modeles-ia-lundi` | `tasks.veille_modeles_ia.verifier_modeles` (veille des modèles d'IA : lecture du catalogue des modèles, aucun appel payant, aucun modèle changé ; e-mail à `ALERTES_EMAIL` seulement s'il y a du nouveau ; ce qui a été signalé est retenu dans Redis, ensemble `synorix:veille_modeles:signales`) | lundi, 6 h UTC |
+| `sauvegarde-de-nuit-chaque-matin` | `tasks.sauvegardes.surveiller` (la sauvegarde de 3 h est-elle allée au bout ? sinon, e-mail à `ALERTES_EMAIL`, `BACKUP_RECOVERY.md`) | 6 h 30 UTC |
 | `battement-sante-5min` | `tasks.battement.battre` (écrit l'heure dans Redis, clé `synorix:sante:battement` ; `/api/health` la relit : plus de battement depuis 15 minutes, la sonde répond 503, § 12.1) | 5 min |
 
 Après un déploiement qui ajoute une tâche, **redémarrer le beat** (il lit le planning à son démarrage) et vérifier :
@@ -483,10 +485,11 @@ fichier était vide, la commande ne trouvait aucune app).
 Fichiers : `deploy/systemd/synorix-celery-worker.service` et `synorix-celery-beat.service`
 → `/etc/systemd/system/`.
 - **Worker** : `-c 2` (2 vCPU), enfant remplacé après 50 tâches ou 300 Mo, `MemoryHigh=700M`, `MemoryMax=800M`, `CPUQuota=100%`.
-  Il exécute aussi la **purge des AO supprimés** (B18, `tasks/purge_ao.py`) : en simulation tant que
+  Il exécute aussi les **effacements** (B18, `tasks/purge_ao.py`, `tasks/conservation.py`) : en simulation tant que
   `SYNORIX_PURGE_AO_ACTIVE` ne vaut pas `1` (comptes seulement, aucun nom) ; délai `SYNORIX_PURGE_AO_JOURS=30`.
-  Au journal : « Purge AO (réelle…) » ou « Purge AO (SIMULATION…) » à chaque passage ; « Purge AO : échec sur un
-  projet (…) » donne le type de l'erreur, l'endroit du code et la contrainte de la base, jamais le dossier.
+  Au journal, à chaque passage, avec leur mode (réel ou SIMULATION) : « Purge AO » et « Purge de la corbeille ».
+  Une ligne « échec sur un projet (…) » ou « sur un
+  élément (…) » donne le type de l'erreur, l'endroit du code et la contrainte de la base, jamais le dossier.
 - **Beat** : fichier d'état dans `/var/lib/synorix-beat` (`StateDirectory`), le code reste en lecture seule.
 
 Activation :
@@ -768,7 +771,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] Health check `https://synorix.tech/api/health` → 200 et `{"status":"ok","db":"up","redis":"up","celery":"up"}` (`"celery":"starting"` au plus 15 minutes après le démarrage ; ensuite `"up"`, sinon le worker ou le beat ne tourne pas)
 - [ ] Surveillance externe sur `https://synorix.tech/api/health` (alerte quand le code n'est pas 200), essayée une fois en arrêtant Redis deux minutes (§ 12.1)
 - [ ] `alembic current` → `0039 (head)` (les révisions s'appellent `0001` … `0039`) ; `alembic check` → aucune différence (§3)
-- [ ] Purge des AO supprimés : une simulation relue au journal (« Purge AO (SIMULATION… ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
+- [ ] Effacements : une simulation relue au journal (« Purge AO (SIMULATION… », « Purge de la corbeille (SIMULATION… ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`
 - [ ] Suivi des erreurs (§ 12.3) : sous-traitant ajouté à la politique de confidentialité, compte créé avec les données dans l'Union européenne, `SENTRY_DSN` posé, « Suivi des erreurs : allumé » au journal des trois services, les deux essais d'erreur volontaire vus dans le projet avec leur e-mail

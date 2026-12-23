@@ -36,6 +36,19 @@ def test_beat_schedule_declares_registered_daily_scan():
     assert entry["task"] in celery_app.tasks
 
 
+def test_chaque_tache_planifiee_est_enregistree_et_dans_la_documentation():
+    """DEPLOYMENT.md § 9.2 : le tableau que l'exploitant lit pour savoir ce qui tourne sur son serveur."""
+    import re
+    from pathlib import Path
+
+    from tasks import celery_app
+    doc = (Path(__file__).resolve().parents[2] / "docs/DEPLOYMENT.md").read_text(encoding="utf-8")
+    tableau = dict(re.findall(r"^\| `([a-z0-9-]+)` \| `(tasks\.[a-z_.]+)`", doc, flags=re.M))
+    planning = {entree: reglage["task"] for entree, reglage in celery_app.conf.beat_schedule.items()}
+    assert tableau == planning
+    assert set(planning.values()) <= set(celery_app.tasks)
+
+
 def test_daily_scan_task_executes_and_notifies(db_session, test_org):
     """Exécution réelle de la tâche (apply = synchrone, sans broker) :
     un AO à J-3 doit produire une notification deadline_j3."""

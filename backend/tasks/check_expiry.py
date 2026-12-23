@@ -50,6 +50,11 @@ celery_app.conf.beat_schedule = {
         "task": "tasks.purge_ao.purger_ao_supprimes",
         "schedule": 86400,
     },
+    # Durées de conservation annoncées aux clients (politique de confidentialité, § 4), hors AO supprimés.
+    "durees-de-conservation-daily": {
+        "task": "tasks.conservation.appliquer_les_durees",
+        "schedule": 86400,
+    },
     # D23 — filet de la suppression du compte programmée : demandes échues sans webhook reçu.
     "suppressions-comptes-echues-daily": {
         "task": "tasks.suppression_comptes.executer_suppressions_echues",

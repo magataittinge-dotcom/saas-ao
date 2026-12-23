@@ -35,7 +35,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-# uploads : la purge des AO supprimés (B18) y efface les dossiers des projets.
+# uploads : y sont effacés les AO, pièces et comptes supprimés (B18, tasks/conservation.py).
 # cache/ : même chemin que l'API, pour que le verrou de LibreOffice soit commun.
 ReadWritePaths=/srv/synorix/backend/uploads /srv/synorix/backend/cache -/var/log/synorix
 ProtectKernelTunables=true
