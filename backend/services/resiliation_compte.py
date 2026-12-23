@@ -263,6 +263,21 @@ def abonnement_payant_vivant(org) -> bool:
     return any(s.get("status") in STATUTS_PAYANTS_VIVANTS for s in _abonnements_ouverts(_fournisseur(), org))
 
 
+def resilier_les_impayes(org) -> bool:
+    """Avant une suppression que le client n'a pas demandée (services/comptes_inactifs.py) : résilie les abonnements
+    ouverts mais non payants et rend vrai ; si un abonnement payant vit encore, ne touche à rien et rend faux. Lève en
+    cas de panne (l'appelant n'efface rien)."""
+    if not getattr(org, "stripe_customer_id", None):
+        return True
+    fournisseur = _fournisseur()
+    ouverts = _abonnements_ouverts(fournisseur, org)
+    if any(s.get("status") in STATUTS_PAYANTS_VIVANTS for s in ouverts):
+        return False
+    for sub in ouverts:
+        fournisseur.cancel_subscription(sub["id"], at_period_end=False)
+    return True
+
+
 def abonnement_repris(org) -> bool:
     """P1-2 — relu chez le fournisseur : un abonnement payant vivant renouvelle-t-il de nouveau (`cancel_at_period_end`
     faux) ? Seul cet état retire une demande de suppression. Panne du fournisseur, ou état illisible : faux (la demande

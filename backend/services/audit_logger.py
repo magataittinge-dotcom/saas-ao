@@ -14,6 +14,7 @@ Rules:
   • never raises — a failed audit log must never break a user-facing request,
   • commits in its own transaction so a rollback in the caller doesn't lose it,
   • truncates `extra` payloads above 10 KB to keep the table healthy.
+  • rows live 24 months, then the daily task erases them (services/durees_conservation.py).
 """
 import json
 import logging

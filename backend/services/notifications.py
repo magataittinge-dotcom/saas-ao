@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 _EXPIRING_WINDOW_DAYS = 30
 _RELANCE_DAYS = 30
+RELANCE_30J = "relance_30j"      # une seule par AO : sa dedup_key, « relance_30j:<id de l'AO> », le retient
 
 
 # ─── Email ────────────────────────────────────────────────────────────────────
@@ -182,10 +183,10 @@ def run_daily_scan(db: Session, today: Optional[date] = None) -> int:
         depose_at = getattr(p, "depose_at", None) or p.updated_at
         if depose_at and depose_at <= cutoff:
             n = notify(
-                db, p.organization_id, "relance_30j",
+                db, p.organization_id, RELANCE_30J,
                 titre=f"AO {p.name} — un retour ?",
                 corps=f"Votre AO {p.name} déposé il y a 30 jours — avez-vous eu un retour ?",
-                dedup_key=f"relance_30j:{p.id}",
+                dedup_key=f"{RELANCE_30J}:{p.id}",
                 send_email=True,
             )
             emitted += 1 if n else 0

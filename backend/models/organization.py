@@ -45,6 +45,11 @@ class Organization(Base):
     # D23 (migration 0035) — « Supprimer mon compte » avec un abonnement payant vivant : date (UTC, naïve) de fin de la
     # période payée à laquelle toutes les données seront supprimées. NULL = aucune demande. Voir services/resiliation_compte.py.
     suppression_prevue_le = Column(DateTime, nullable=True)
+    # Durées de conservation (migration 0040, services/comptes_inactifs.py) — dernière ouverture de l'appli, à la journée
+    # près, et départ des deux messages qui précèdent la suppression d'un compte sans visite (NULL = pas parti).
+    derniere_visite_le = Column(DateTime, nullable=True, default=datetime.utcnow)
+    inactivite_prevenue_le = Column(DateTime, nullable=True)
+    inactivite_rappelee_le = Column(DateTime, nullable=True)
 
     # Vérification Sirene (C2). trial_granted passe à False si le SIRET a déjà
     # servi à un essai gratuit (1 SIRET = 1 essai — le compte, lui, vit).

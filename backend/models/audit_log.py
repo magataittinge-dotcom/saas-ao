@@ -1,4 +1,4 @@
-"""Audit log — append-only trail of sensitive actions.
+"""Audit log — append-only trail of sensitive actions, kept 24 months (services/durees_conservation.py).
 
 Used for compliance (RGPD, soc2-light), debugging, security forensics, and
 later for product analytics ("how often do users hit feature X").
