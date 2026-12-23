@@ -21,8 +21,8 @@ from main import app
 from models.project import Project
 
 
-def _premier_envoi(chemin: str, query: str = "") -> dict:
-    """Appelle l'appli ; renvoie le statut et les connexions tenues au 1er morceau du corps."""
+def _envoi(chemin: str, query: str = "") -> dict:
+    """Appelle l'appli ; renvoie le statut et le plus de connexions tenues pendant l'envoi d'un morceau du corps."""
     from database import engine
 
     etat: dict = {}
@@ -43,7 +43,8 @@ def _premier_envoi(chemin: str, query: str = "") -> dict:
             if message["type"] == "http.response.start":
                 etat["statut"] = message["status"]
             elif message["type"] == "http.response.body":
-                etat.setdefault("tenues", engine.pool.checkedout())
+                etat["tenues"] = max(etat.get("tenues", 0), engine.pool.checkedout())
+                etat["morceaux"] = etat.get("morceaux", 0) + 1
                 if not message.get("more_body", False):
                     fini.set()
 
@@ -87,7 +88,7 @@ def test_pdf_servi_sans_tenir_de_connexion(client, db_session, test_user, upload
     (uploads / rel).write_bytes(b"%PDF-1.4\n" + b"0" * (512 * 1024))  # 8 morceaux de 64 Ko
     url = urlparse(sign_file_path(rel, org_id=org_id))
 
-    etat = _premier_envoi(url.path, url.query)
+    etat = _envoi(url.path, url.query)
 
     assert etat["statut"] == 200, etat
     assert etat["tenues"] == etat["avant"], f"connexion tenue pendant l'envoi : {etat}"
@@ -98,7 +99,28 @@ def test_zip_exporte_sans_tenir_de_connexion(client, db_session, test_user):
     db_session.commit()
     _liberer_la_session_du_test(db_session, test_user)
 
-    etat = _premier_envoi("/api/projects/p-zip/export/zip")
+    etat = _envoi("/api/projects/p-zip/export/zip")
 
     assert etat["statut"] == 200, etat
+    assert etat["tenues"] == etat["avant"], f"connexion tenue pendant l'envoi : {etat}"
+
+
+def test_copie_de_toutes_les_donnees_sans_tenir_de_connexion(client, db_session, test_user, uploads, monkeypatch):
+    """Elle relit la base pendant l'envoi : chaque lecture rend sa connexion avant que ses lignes ne partent."""
+    import secrets
+
+    from models.notification import Notification
+    from services import export_donnees, file_storage
+
+    monkeypatch.setattr(file_storage, "UPLOADS_ROOT", uploads)
+    monkeypatch.setattr(export_donnees, "LIGNES_PAR_LECTURE", 2)
+    db_session.add_all(Notification(organization_id=test_user.organization_id, type="deadline_j3", titre="T",
+                                    corps=secrets.token_hex(40_000)) for _ in range(9))   # chacune part dès qu'elle est lue
+    db_session.commit()
+    _liberer_la_session_du_test(db_session, test_user)
+    url = urlparse(client.post("/api/users/me/export").json()["url"])
+
+    etat = _envoi(url.path, url.query)
+
+    assert etat["statut"] == 200 and etat["morceaux"] > 9, etat
     assert etat["tenues"] == etat["avant"], f"connexion tenue pendant l'envoi : {etat}"

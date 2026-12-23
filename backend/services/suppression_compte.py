@@ -26,8 +26,9 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 
-def _lignes_de_l_organisation(db: Session, org_id: str) -> list[tuple]:
-    """[(table, condition)] des parents vers les enfants, pour les seules tables qui ont des lignes à supprimer."""
+def lignes_de_l_organisation(db: Session, org_id: str) -> list[tuple]:
+    """[(table, condition)] des parents vers les enfants, pour les tables liées à l'organisation : ce que la suppression
+    du compte efface, et ce que l'export des données copie (`services/export_donnees.py`)."""
     from database import Base
     import models  # noqa: F401 — toutes les tables enregistrées
 
@@ -77,7 +78,7 @@ def supprimer_organisation(db: Session, org_id: str) -> dict:
     """Supprime toutes les lignes de l'organisation SANS commit (l'appelant valide). Rend les identifiants des projets
     et les `file_url` des lignes supprimées, pour la purge des fichiers après le commit."""
     _garder_la_depense_du_jour(db, org_id)
-    tables = _lignes_de_l_organisation(db, org_id)
+    tables = lignes_de_l_organisation(db, org_id)
     fichiers: list[str] = []
     project_ids: list[str] = []
     for table, condition in tables:

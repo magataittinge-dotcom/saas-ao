@@ -191,37 +191,26 @@ sudo -u postgres psql synorix -c "UPDATE organizations SET stripe_customer_id = 
 
 ---
 
-## 4. Restauration partielle (1 client demande l'export complet de ses données)
+## 4. Un client demande toutes ses données
 
-Cas RGPD typique. Donnée demandée : projets + documents + mémoires d'un seul `organization_id`.
+L'administrateur de l'entreprise les prend lui-même : Paramètres > Compte > « Exporter mes données », quelle que soit
+l'offre, abonnement terminé compris. L'archive porte tous ses fichiers, ses mémoires en Word et toutes ses données en
+JSON ; `LISEZMOI.txt` les décrit (`services/export_donnees.py`).
+
+S'il n'entre plus dans son compte, lui en rendre l'accès (tableau de bord de Clerk, changer son adresse) vaut mieux que
+lui remettre un fichier. En dernier recours, faire la même archive sur le serveur, dans le mois qui suit la demande (RGPD,
+article 12). L'identifiant de l'entreprise se lit avec son adresse e-mail.
+
+**D'abord, vérifier qui demande** : rappeler l'entreprise au numéro trouvé ailleurs que dans la demande. Toute
+l'entreprise est prévenue par e-mail au moment de la copie.
 
 ```bash
-# 1. SQL — extraire les enregistrements
-ORG_ID=org-XXXX
-sudo -u postgres psql synorix <<EOF
-\copy (SELECT * FROM organizations WHERE id='$ORG_ID') TO '/tmp/$ORG_ID-org.csv' CSV HEADER;
-\copy (SELECT * FROM users WHERE organization_id='$ORG_ID') TO '/tmp/$ORG_ID-users.csv' CSV HEADER;
-\copy (SELECT * FROM projects WHERE organization_id='$ORG_ID') TO '/tmp/$ORG_ID-projects.csv' CSV HEADER;
-\copy (SELECT * FROM documents WHERE organization_id='$ORG_ID') TO '/tmp/$ORG_ID-documents.csv' CSV HEADER;
-\copy (SELECT * FROM "references" WHERE organization_id='$ORG_ID') TO '/tmp/$ORG_ID-refs.csv' CSV HEADER;
-\copy (SELECT * FROM memoire_techniques WHERE project_id IN (SELECT id FROM projects WHERE organization_id='$ORG_ID')) TO '/tmp/$ORG_ID-memoires.csv' CSV HEADER;
-EOF
-
-# 2. Files
-mkdir -p /tmp/export-$ORG_ID/files
-cp -a /srv/synorix/backend/uploads/organizations/$ORG_ID /tmp/export-$ORG_ID/files/vault
-for pid in $(sudo -u postgres psql synorix -At -c "SELECT id FROM projects WHERE organization_id='$ORG_ID'"); do
-    cp -a /srv/synorix/backend/uploads/projects/$pid /tmp/export-$ORG_ID/files/project-$pid 2>/dev/null || true
-done
-
-# 3. Bundle
-tar -czf /tmp/export-$ORG_ID.tar.gz -C /tmp export-$ORG_ID
-mv /tmp/$ORG_ID-*.csv /tmp/export-$ORG_ID/   # … or include first then tar
-sha256sum /tmp/export-$ORG_ID.tar.gz
-# Send via signed S3 link, valid 24h.
-aws s3 cp /tmp/export-$ORG_ID.tar.gz s3://synorix-private-exports/$ORG_ID/ \
-    --acl bucket-owner-full-control
-aws s3 presign s3://synorix-private-exports/$ORG_ID/export-$ORG_ID.tar.gz --expires-in 86400
+# Sur le serveur, en root (`S` et `V` : § 3.0)
+sudo -u postgres psql synorix -At -v adresse=ADRESSE <<< "SELECT organization_id FROM users WHERE email = :'adresse'"
+install -d -o synorix -g synorix -m 700 /var/tmp/copie
+S $V/python scripts/exporter_donnees.py ENTREPRISE /var/tmp/copie/donnees.zip
+# La remettre par un partage protégé par un mot de passe, dit au téléphone. Jamais en pièce jointe. Puis, sans attendre :
+rm -rf /var/tmp/copie
 ```
 
 ---

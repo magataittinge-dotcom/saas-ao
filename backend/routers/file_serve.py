@@ -4,15 +4,15 @@ import os
 import re
 from pathlib import Path
 from urllib.parse import quote, unquote
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy.orm import Session
 from database import get_db, rendre_connexion
 from models.user import User
 from models.project import Project
 from models.document import Document
 from routers.auth import get_auth_user
-from services import journaux
+from services import export_donnees, journaux
 from services.file_storage import SIGNED_URL_TTL, sign_file_path, verify_file_signature
 from services.rate_limit import limiter
 
@@ -197,3 +197,27 @@ async def view_file(
         )
     # Dev : FileResponse (Starlette) gère les plages HTTP (206) et l'en-tête Accept-Ranges.
     return FileResponse(path=str(full_path), media_type=content_type, headers=entetes)
+
+
+@router.get("/export")
+@limiter.limit("5/hour")  # par adresse IP : la signature tient lieu de session
+def download_data_export(
+    request: Request,
+    org: str = Query(None, description="Organisation liée par la signature"),
+    compte: str = Query(None, description="Administrateur qui l'a demandé, lié par la signature"),
+    exp: str = Query(None, description="Expiration (epoch)"),
+    sig: str = Query(None, description="Signature HMAC"),
+    db: Session = Depends(get_db),
+):
+    """Toutes les données d'une entreprise, en une archive (services/export_donnees.py). L'adresse vient de
+    `POST /api/users/me/export` : le navigateur ne joint pas la session à un téléchargement, la signature en tient lieu.
+    Le compte est relu : il doit encore être administrateur de cette entreprise."""
+    demandeur = db.get(User, compte) if export_donnees.lien_valide(org, compte, exp, sig) else None
+    if demandeur is None or demandeur.organization_id != org or demandeur.role != "admin":
+        raise HTTPException(status_code=403, detail="Ce lien a expiré : relancez l’export depuis Paramètres.")
+    journaux.identifier(org, compte)
+    contenu = export_donnees.preparer(db, org)
+    rendre_connexion(db)  # l'envoi peut durer des heures : il ouvre ses propres sessions, courtes
+    return StreamingResponse(export_donnees.archive(contenu), media_type="application/zip", headers={
+        "Content-Disposition": _content_disposition(export_donnees.nom_de_l_archive(contenu.entreprise), "attachment"),
+        "Cache-Control": "no-store"})

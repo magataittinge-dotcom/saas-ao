@@ -34,14 +34,14 @@ export function dateSuppression(valeur: string | null | undefined): string {
 export const PHRASE_MEMBRE = 'La suppression du compte est réservée à l’administrateur de votre entreprise : adressez-vous à lui.'
 
 export const PHRASE_IMMEDIATE =
-  'Votre compte et toutes vos données (AO, mémoires, coffre-fort, entreprise) sont supprimés tout de suite. Cette suppression est définitive.'
+  'Votre compte et toutes vos données (AO, mémoires, coffre-fort, entreprise) sont supprimés tout de suite. Cette suppression est définitive : pour en garder une copie, exportez-les d’abord.'
 
 /** La phrase du dialogue, selon le cas. */
 export function phraseDialogue(apercu: Pick<ApercuSuppression, 'immediate' | 'fin_de_periode'>): string {
   if (apercu.immediate) return PHRASE_IMMEDIATE
   const date = dateSuppression(apercu.fin_de_periode)
   const arret = date ? `Votre abonnement s’arrête le ${date}.` : 'Votre abonnement s’arrête à la fin de la période payée.'
-  return `${arret} Votre compte reste ouvert jusqu’à cette date, puis toutes vos données sont supprimées. Le mois entamé n’est pas remboursé.`
+  return `${arret} Votre compte reste ouvert jusqu’à cette date, puis toutes vos données sont supprimées : d’ici là, vous pouvez les exporter. Le mois entamé n’est pas remboursé.`
 }
 
 /** Le libellé du bouton qui confirme : le geste dit ce qu'il fait. */

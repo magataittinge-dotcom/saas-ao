@@ -130,7 +130,9 @@ au journal les appels à la route en cause.
 ### 4.2 Un compte, une adresse, un fichier
 
 Entreprises atteintes depuis une adresse IP, adresses qui se sont servies d'un compte, fichiers ouverts :
-`DEPLOYMENT.md` § 12.2. Le journal désigne un fichier par son identifiant ; son nom est en base :
+`DEPLOYMENT.md` § 12.2. Une ligne `GET /api/files/export` : toutes les données de l'entreprise sont parties d'un coup
+(« Exporter mes données », réservé à l'administrateur). Le journal désigne un fichier par son identifiant ; son nom est
+en base :
 
 ```bash
 sudo -u postgres psql synorix -v fichier=IDENTIFIANT <<'SQL'
