@@ -550,8 +550,8 @@ onglet Actions du dépôt, `docs/ARCHITECTURE_V2.md` § 10.4.
 ## 11. Sauvegardes
 
 Chaque nuit (`synorix-sauvegarde.timer`, 03:00) : `deploy/sauvegarde/synorix-sauvegarde.sh` fait un
-`pg_dump` de la base (vérifié lisible avant de remplacer le précédent), puis envoie la base et `uploads/`
-(journal des effacements compris) **chiffrées par restic** vers un dépôt **hors du VPS** (Backblaze B2, région UE). Rétention : 7 jours,
+`pg_dump` de la base (vérifié lisible avant de remplacer le précédent), puis envoie les journaux du serveur, la base et
+`uploads/` (journal des effacements compris) **chiffrés par restic** vers un dépôt **hors du VPS** (Backblaze B2, région UE). Rétention : 7 jours,
 4 semaines, 6 mois ; `restic check` chaque jour, échantillon des données le dimanche. Identifiants dans
 `/etc/synorix/sauvegarde.env` et mot de passe de restic dans `/etc/synorix/restic-mdp` (root, 0600, tapés
 sur le serveur ; **une copie du mot de passe de restic hors du serveur**, sinon les sauvegardes sont
@@ -567,7 +567,7 @@ COPY), puis supprimer la base. `pg_restore --list` seul ne prouve rien : il lit 
 sudo -i
 install -m 750 /srv/synorix/deploy/sauvegarde/synorix-essai-restauration.sh /usr/local/sbin/synorix-essai-restauration
 set -a; . /etc/synorix/sauvegarde.env; set +a
-restic restore latest --target /root/essai --include /var/backups/synorix/synorix.dump
+restic restore latest --tag synorix --target /root/essai --include /var/backups/synorix/synorix.dump
 synorix-essai-restauration /root/essai/var/backups/synorix/synorix.dump    # base synorix_essai, supprimée à la fin
 echo $?                                                                    # 0 = chaque table restaurée en entier
 rm -rf /root/essai
@@ -642,6 +642,11 @@ journalctl -u synorix-api --since "2026-12-20" -o cat | grep -F ' user=COMPTE ' 
 # Les fichiers d'une entreprise qui ont été ouverts, et quand
 journalctl -u synorix-api --since "2026-12-20" -o short-iso | grep -F ' org=ENTREPRISE ' | grep -F '/api/files/'
 ```
+
+Le serveur garde six mois de journal (`deploy/journald/synorix.conf` : 175 à 182 jours, 4 Go au plus) et quatorze jours
+d'accès nginx (réglage d'Ubuntu, `/etc/logrotate.d/nginx`) ; la sauvegarde de nuit en garde une copie hors du serveur
+(§ 11). Une fois par trimestre, vérifier qu'il remonte bien aussi loin : `journalctl --list-boots | head -1`, puis
+`journalctl -u synorix-api -o short-iso | head -1`.
 
 Le journal ne nomme aucun client : les lignes de l'appli (API, worker, beat) passent par des masques (adresses e-mail,
 numéros longs, jetons, signatures, noms de fichiers, valeurs d'une requête SQL). Ils ne reconnaissent pas un nom de

@@ -151,9 +151,12 @@ def test_redis_plafonne_sans_eviction():
 
 def test_journaux_et_swap():
     j = _lire("journald/synorix.conf")
-    assert _mo(_directive(j, "SystemMaxUse")) <= DISQUE_GO * 1024 * 0.02
+    assert _mo(_directive(j, "SystemMaxUse")) <= DISQUE_GO * 1024 * 0.04
     assert _mo(_directive(j, "SystemKeepFree")) >= 5 * 1024
-    assert _directive(j, "MaxRetentionSec") == "1month"
+    # Six mois (CNIL : six mois à un an). systemd retire des fichiers entiers dès que leur première ligne est trop
+    # vieille : sans fichiers courts, tout le journal partait d'un coup. 26 semaines tiennent dans les 100 fichiers admis.
+    assert _directive(j, "MaxRetentionSec") == "6month"
+    assert _directive(j, "MaxFileSec") == "1week"
     assert _directive(_lire("sysctl/99-synorix.conf"), "vm.swappiness") == "10"
 
 
