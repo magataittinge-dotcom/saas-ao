@@ -142,6 +142,31 @@ def test_limite_globale_sur_une_route_d_un_routeur_inclus():
     assert codes == [200, 200, 429], codes
 
 
+def test_une_route_exemptee_ou_decoree_echappe_a_la_limite_globale():
+    """Une sonde ou un fichier signé n'est jamais limité ; une route décorée ne suit que sa propre limite."""
+    from slowapi import Limiter
+
+    limite = Limiter(key_func=org_or_ip_key, default_limits=["2/minute"], headers_enabled=False)
+    mini = FastAPI()
+    mini.state.limiter = limite
+    mini.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    mini.add_middleware(_middleware_de_limite())
+
+    @mini.get("/sonde")
+    @limite.exempt
+    def sonde(request: Request):
+        return {"ok": True}
+
+    @mini.get("/decoree")
+    @limite.limit("4/minute")
+    def decoree(request: Request):
+        return {"ok": True}
+
+    c = TestClient(mini)
+    assert [c.get("/sonde").status_code for _ in range(5)] == [200] * 5
+    assert [c.get("/decoree").status_code for _ in range(5)] == [200] * 4 + [429]
+
+
 def test_chaque_route_de_l_appli_est_vue_par_la_limite_globale():
     """Aucune route de Synorix n'échappe à la limite globale faute d'être
     trouvée : pour chaque route de l'appli, la recherche du middleware

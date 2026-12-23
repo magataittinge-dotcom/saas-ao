@@ -1,6 +1,6 @@
 import logging
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
@@ -8,7 +8,10 @@ from database import get_db
 from models.user import User
 from models.team_member import TeamMember
 from routers.auth import get_auth_user
+from services import export_donnees
+from services.audit_logger import log_action
 from services.file_storage import UPLOADS_ROOT
+from services.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -94,13 +97,35 @@ def _date_iso(valeur) -> str | None:
 
 RESERVE_ADMIN = ("La suppression du compte est réservée à l’administrateur de votre entreprise : "
                  "demandez-lui de la faire depuis Paramètres.")
+RESERVE_EXPORT = ("L’export des données est réservé à l’administrateur de votre entreprise : "
+                  "demandez-lui de le faire depuis Paramètres.")
 
 
-def _exiger_admin(user: User) -> None:
+def _exiger_admin(user: User, refus: str = RESERVE_ADMIN) -> None:
     """Point 74 de DECISIONS.md — supprimer le compte efface TOUTE l'organisation : le geste (et son aperçu, et son
     annulation) est réservé à l'administrateur. Un membre reçoit un 403 qui dit à qui s'adresser."""
     if user.role != "admin":
-        raise HTTPException(status_code=403, detail=RESERVE_ADMIN)
+        raise HTTPException(status_code=403, detail=refus)
+
+
+@router.post("/me/export")
+@limiter.limit("5/hour")
+def prepare_data_export(
+    request: Request,
+    taches: BackgroundTasks,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """CGV § 7.3 et 7.4 — l'adresse d'où le navigateur télécharge toutes les données de l'entreprise, valable deux
+    minutes. Ouvert à toutes les offres, abonnement terminé compris. L'entreprise en est avertie dans l'appli et par
+    e-mail."""
+    _exiger_admin(user, RESERVE_EXPORT)
+    contenu = export_donnees.preparer(db, user.organization_id)
+    log_action(db, user, "compte.export", target_type="organization", target_id=user.organization_id,
+               extra={"fichiers": contenu.nombre, "octets": contenu.octets})
+    taches.add_task(export_donnees.prevenir, user.organization_id, user.name)
+    return {"url": export_donnees.lien(user.organization_id, user.id), "fichiers": contenu.nombre,
+            "octets": contenu.octets}
 
 
 @router.get("/me/suppression")

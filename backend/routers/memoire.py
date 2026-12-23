@@ -961,9 +961,10 @@ def _visuels_du_memoire(project, memoire, db, logo_image) -> list:
         return []
 
 
-def build_project_memoire_docx(project, memoire, org, db) -> bytes:
+def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True) -> bytes:
     """Construit le DOCX complet du mémoire (page de garde, carte,
-    organigramme, logo) — source unique pour export-docx, export-pdf et ZIP."""
+    organigramme, logo) — source unique pour export-docx, export-pdf et ZIP.
+    `carte=False` : sans la carte, donc sans appel au service de l'IGN (export de toutes les données)."""
     org_name = nom_entreprise_effectif(org, db) if org else ""   # vide : la page de garde dit « À compléter »
 
     # Generate location map (graceful fallback to None)
@@ -974,7 +975,7 @@ def build_project_memoire_docx(project, memoire, org, db) -> bytes:
         company_address or "",
         lieu_execution(project),
         source_lieu=lieu_source(project),
-    )
+    ) if carte else (None, None)
 
     # C8b — logo pour la page de garde (fallback texte propre si absent/illisible)
     logo_image = None

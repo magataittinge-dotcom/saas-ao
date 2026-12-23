@@ -27,6 +27,7 @@ from slowapi.middleware import (
     sync_check_limits,
 )
 from slowapi.util import get_remote_address
+from starlette.requests import Request
 
 from config import get_settings
 
@@ -120,26 +121,17 @@ def endpoint_de_la_requete(app, scope):
 
 class LimiteGlobaleMiddleware(SlowAPIMiddleware):
     """`SlowAPIMiddleware` (slowapi 0.1.9), avec la recherche de route
-    ci-dessus. Le reste est identique : route exemptée ou décorée → laissée au
-    décorateur ; sinon limite globale (`default_limits`)."""
+    ci-dessus, et en ASGI pur (raison : `SecurityHeadersMiddleware`, main.py).
+    Le reste est identique : route exemptée ou décorée → laissée au
+    décorateur ; sinon limite globale (`default_limits`). Aucun en-tête à
+    ajouter à la réponse : `headers_enabled=False`."""
 
-    async def dispatch(self, request, call_next):
-        app = request.app
-        limiter_app = app.state.limiter
-        if not limiter_app.enabled:
-            return await call_next(request)
-
-        handler = endpoint_de_la_requete(app, request.scope)
-        if _should_exempt(limiter_app, handler):
-            return await call_next(request)
-
-        error_response, should_inject_headers = sync_check_limits(
-            limiter_app, request, handler, app
-        )
-        if error_response is not None:
-            return error_response
-
-        response = await call_next(request)
-        if should_inject_headers:
-            response = limiter_app._inject_headers(response, request.state.view_rate_limit)
-        return response
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and (limiteur := scope["app"].state.limiter).enabled:
+            handler = endpoint_de_la_requete(scope["app"], scope)
+            if not _should_exempt(limiteur, handler):
+                refus, _ = sync_check_limits(limiteur, Request(scope, receive), handler, scope["app"])
+                if refus is not None:
+                    await refus(scope, receive, send)
+                    return
+        await self.app(scope, receive, send)

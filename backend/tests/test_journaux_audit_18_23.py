@@ -131,6 +131,9 @@ def test_un_message_d_un_megaoctet_n_arrete_pas_le_serveur(texte):
      f"/api/files/sign?path=projects/{AO}/dce/{PIECE}-*"),
     (f"/api/files/sign?path=%2Fuploads%2Fprojects%252F{AO}%252Fdce%252F{PIECE}-CCTP%2520Dupont.pdf",
      f"/api/files/sign?path=projects/{AO}/dce/{PIECE}-*"),
+    # Une copie de toutes les données d'une entreprise : la ligne se reconnaît, elle ne permet pas de recommencer.
+    (f"/api/files/export?org={ORG}&compte={UTILISATEUR}&exp=1766500000&sig=abcdef", "/api/files/export"),
+    ("/api/files//export?sig=abcdef", "/api/files/*"),
     # Une tentative reste reconnaissable, sans recopier ce que son auteur a écrit.
     (f"/api/files/view/projects/{AO}/../../etc/passwd?sig=a", f"/api/files/view/projects/{AO}/../../*/*"),
     ("/api/files/view/Dupont/Jean%0AINFO:%20faux.pdf", "/api/files/view/*/*"),
@@ -205,6 +208,8 @@ def serveur(tmp_path_factory):
                 "autre_ao": get(f"/api/projects/{PIECE}", headers=connecte),
                 "signer": get("/api/files/sign", headers=connecte, params={
                     "path": f"/uploads/projects/{AO}/dce/{PIECE}-{FICHIER}"}),
+                "exporter": httpx.post(f"http://127.0.0.1:{port}/api/users/me/export", headers=connecte, trust_env=False,
+                                       timeout=30),
                 "journal": get("/api/banc/journal", headers=connecte),
                 "erreur": get("/api/banc/erreur", headers=connecte),
                 "sql": get("/api/banc/sql", headers=connecte),
@@ -215,6 +220,9 @@ def serveur(tmp_path_factory):
             # Une balise <img> ou un onglet n'envoie pas de jeton : la signature seule dit l'organisation.
             reponses["voir"] = get(adresse, headers=anonyme)
             reponses["signature_fausse"] = get(adresse[:-4] + "0000", headers=anonyme)
+            export = reponses["exporter"].json()["url"]
+            reponses["archive"] = get(export, headers=anonyme)
+            reponses["archive_refusee"] = get(export[:-4] + "0000", headers=anonyme)
         finally:
             processus.send_signal(signal.SIGTERM)
             processus.wait(timeout=30)
@@ -251,6 +259,12 @@ def test_l_ouverture_d_un_fichier_se_lit_avec_son_organisation(serveur):
     assert _lignes(serveur, f'{IP}:0 org=- user=- "GET /api/files/view/projects/{AO}/dce/{PIECE}-* HTTP/1.1" 403')
 
 
+def test_la_copie_de_toutes_les_donnees_se_lit_avec_son_auteur(serveur):
+    assert serveur["reponses"]["archive"].content.startswith(b"PK")
+    assert _lignes(serveur, f'{IP}:0 org={ORG} user={UTILISATEUR} "GET /api/files/export HTTP/1.1" 200 OK')
+    assert _lignes(serveur, f'{IP}:0 org=- user=- "GET /api/files/export HTTP/1.1" 403')
+
+
 def _jouer_la_commande_de_la_doc(serveur, dossier: Path, repere: str, valeur: str) -> list:
     """Une commande de docs/DEPLOYMENT.md § 12.2, mot pour mot, sur une copie du journal du banc."""
     doc = (BACKEND.parent / "docs" / "DEPLOYMENT.md").read_text(encoding="utf-8")
@@ -264,11 +278,12 @@ def _jouer_la_commande_de_la_doc(serveur, dossier: Path, repere: str, valeur: st
 
 def test_les_trois_questions_d_une_intrusion_ont_leur_commande(serveur, tmp_path):
     entreprises = dict(reversed(x.split()) for x in _jouer_la_commande_de_la_doc(serveur, tmp_path, "ADRESSE", IP))
-    assert int(entreprises[f"org={ORG}"]) >= 7 and int(entreprises["org=-"]) == 3 and len(entreprises) == 2
+    assert int(entreprises[f"org={ORG}"]) >= 7 and int(entreprises["org=-"]) == 4 and len(entreprises) == 2
     adresses = [x.split() for x in _jouer_la_commande_de_la_doc(serveur, tmp_path, "COMPTE", UTILISATEUR)]
     assert [a for _, a in adresses] == [f"{IP}:0"] and int(adresses[0][0]) >= 7
     fichiers = _jouer_la_commande_de_la_doc(serveur, tmp_path, "ENTREPRISE", ORG)
-    assert len(fichiers) == 2 and all(PIECE in ligne for ligne in fichiers)          # signé par la personne, puis ouvert
+    assert len(fichiers) == 3 and all(PIECE in ligne for ligne in fichiers[:2])      # signé par la personne, puis ouvert
+    assert '"GET /api/files/export HTTP/1.1" 200' in fichiers[2]                     # la copie de toutes ses données
 
 
 def test_rien_au_journal_ne_nomme_un_client_ni_n_ouvre_un_fichier(serveur):
@@ -282,7 +297,7 @@ def test_rien_au_journal_ne_nomme_un_client_ni_n_ouvre_un_fichier(serveur):
     assert "ValueError: valeur refusée pour [e-mail], pièce « [fichier].pdf »" in erreurs
     assert re.search(r'File ".*tests/banc_journaux\.py", line \d+, in erreur\b', erreurs)
     assert "IntegrityError" in erreurs and "[SQL parameters hidden" in erreurs      # database.py : hide_parameters
-    assert re.search(r"^ +\| DETAIL: \[masqué\]$", erreurs, re.M)      # une erreur de l'appli sort en « groupe »
+    assert re.search(r"^DETAIL: \[masqué\]$", erreurs, re.M)
 
 
 def test_le_worker_celery_et_ses_taches_passent_par_les_memes_masques():

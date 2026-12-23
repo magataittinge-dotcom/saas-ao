@@ -35,14 +35,14 @@ test('la date ne se coupe pas : espaces insécables entre le jour, le mois et l�
 test('sans abonnement payé : immédiate et définitive', () => {
   assert.equal(phraseDialogue({ immediate: true, fin_de_periode: null }), PHRASE_IMMEDIATE)
   assert.match(PHRASE_IMMEDIATE, /tout de suite/)
-  assert.match(PHRASE_IMMEDIATE, /définitive/)
+  assert.match(PHRASE_IMMEDIATE, /définitive\u00a0: pour en garder une copie, exportez-les d’abord\.$/)
   assert.equal(libelleConfirmer({ immediate: true }), 'Supprimer définitivement')
 })
 
 test('avec un abonnement : la phrase de D23, date comprise', () => {
   assert.equal(phraseDialogue({ immediate: false, fin_de_periode: '2030-03-14T10:00:00' }),
     'Votre abonnement s’arrête le 14\u00a0mars\u00a02030. Votre compte reste ouvert jusqu’à cette date, puis toutes vos données '
-    + 'sont supprimées. Le mois entamé n’est pas remboursé.')
+    + 'sont supprimées\u00a0: d’ici là, vous pouvez les exporter. Le mois entamé n’est pas remboursé.')
   assert.equal(libelleConfirmer({ immediate: false }), 'Programmer la suppression')
 })
 
@@ -66,7 +66,7 @@ test('aucun mot interdit ni point d’exclamation dans les phrases', () => {
 test('Paramètres > Compte porte la rangée, dans la carte du compte, avec les composants du système', () => {
   const settings = sansCommentaires(lire('src/routes/Settings.tsx'))
   const carteCompte = settings.slice(settings.indexOf('>Compte<'), settings.indexOf('>Entreprise<'))
-  assert.match(carteCompte, /<SuppressionCompte \/>/)
+  assert.match(carteCompte, /<ExportDonnees \/>\s*<SuppressionCompte \/>/)      // la copie se propose avant l'effacement
   const comp = sansCommentaires(lire('src/components/parametres/SuppressionCompte.tsx'))
   assert.match(comp, /from '@\/components\/ui\/dialogue'/)
   assert.match(comp, /DialogueConfirmation/)

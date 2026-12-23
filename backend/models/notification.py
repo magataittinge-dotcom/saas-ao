@@ -11,6 +11,7 @@ NOTIFICATION_TYPES = [
     "deadline_j1",
     "doc_expiring",
     "relance_30j",
+    "export_donnees",
 ]
 
 

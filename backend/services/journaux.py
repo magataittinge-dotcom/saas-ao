@@ -214,6 +214,7 @@ def fichier_sans_nom(chemin) -> str:
 
 
 _FICHIER_SERVI = re.compile(r"/+api/+files/+(sign|view)\b(.*)", re.S)
+_EXPORT = "/api/files/export"      # toutes les données d'une entreprise : sa ligne se reconnaît, sans sa signature
 
 
 def chemin_sans_nom(chemin: str) -> str:
@@ -221,6 +222,8 @@ def chemin_sans_nom(chemin: str) -> str:
     signature : il en reste ce que garde `fichier_sans_nom`.
 
     `/api/files/view/projects/<ao>/<id>-URSSAF%20Dupont.pdf?org=…&sig=…` → `/api/files/view/projects/<ao>/<id>-*`"""
+    if chemin.startswith(f"{_EXPORT}?"):
+        return _EXPORT
     trouve = _FICHIER_SERVI.match(chemin)
     if not trouve:
         return "/api/files/*" if "/files/" in chemin or "sig=" in chemin else chemin
