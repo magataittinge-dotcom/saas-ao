@@ -194,7 +194,9 @@ def test_chaque_fichier_est_joint_sous_un_nom_lisible_et_les_donnees_y_menent(db
 def test_le_memoire_part_en_word_et_en_donnees_sans_ce_qu_il_a_coute(db_session, entreprise):
     from docx import Document as Word
     archive = _exporter(db_session, entreprise.id)
-    texte = "\n".join(p.text for p in Word(io.BytesIO(archive.read(f"{AO}/Mémoire technique.docx"))).paragraphs)
+    word = io.BytesIO(archive.read(f"{AO}/Mémoire technique.docx"))
+    texte = "\n".join(p.text for p in Word(word).paragraphs)
+    assert b"/compositeSynthetic<" in zipfile.ZipFile(word).read("docProps/custom.xml")       # la marque IA : services/marque_ia.py
     assert "Nous connaissons ce site." in texte and "Depuis 1998." in texte
     contenu = _donnees(archive)["memoires"][0]["content_json"]
     assert contenu == {"preambule": "Nous connaissons ce site.", "partie_a": {"historique": "Depuis 1998."},

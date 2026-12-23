@@ -18,6 +18,7 @@ from docx.shared import Cm, Pt, RGBColor, Twips
 
 from services import memoire_markdown as md
 from services.docx_sommaire import inserer_sommaire
+from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
 
 # ─── Passages « À compléter » ──────────────────────────────────────────────────
@@ -857,6 +858,7 @@ def build_memoire_docx(
     titre = titre_du_marche(objet_marche, lot_name, project_name)
     doc = _setup_doc(org_name, titre)
     _poser_proprietes(doc, titre, lot_name, org_name)
+    marquer_word(doc)
     _cover_page(
         doc, titre, org_name,
         logo_image=logo_image, lot_name=lot_name, maitre_ouvrage=maitre_ouvrage,

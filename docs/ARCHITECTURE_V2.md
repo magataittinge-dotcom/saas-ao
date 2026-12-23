@@ -720,6 +720,16 @@ Aucun appel d'IA ; jamais bloquants (une ligne « À relire », le fichier part 
 - **B4 — exigences du mémoire** : `GET /api/projects/{id}/memoire/relecture` ajoute le bloc `exigences` (`services/exigences_memoire.py`) : exigences « offre » et « critères de notation » du RC reliées au paragraphe qui les traite (« Traitée » / « À couvrir »), élément par élément pour une exigence qui énumère.
 - **B3 — votre équipe face au dossier** : `GET /api/projects/{id}/equipe` (`routers/equipe_dossier.py`, `services/equipe_dossier.py`) : SST, CACES, AIPR, habilitation électrique, amiante, travail en hauteur, Qualibat, RGE cités par le dossier, en face des habilitations, qualifications et certifications du profil (« Dans votre profil » / « À confirmer »), chacun avec sa source.
 
+### 5.7 Marque des textes rédigés par l'IA (règlement UE 2024/1689, article 50)
+
+Le mémoire est le seul document livré que l'IA rédige : son Word et son PDF portent la marque, par tous les chemins (export, dossier de candidature, « Exporter mes données »).
+
+- **Où** (`services/marque_ia.py`) : la propriété `DigitalSourceType` = `compositeSynthetic`, vocabulaire public de l'IPTC. Dans le Word, une propriété personnalisée (`docProps/custom.xml`), posée par `build_memoire_docx` ; dans le PDF, les métadonnées XMP, posées par `docx_to_pdf` après LibreOffice, qui perd la propriété du Word. Elle ne nomme ni l'entreprise ni l'outil. Un PDF qui ne se marque pas part sans marque, avec une ligne `ERROR`.
+- **La seconde couche** : le filigrane que le fournisseur du modèle met dans les mots, qui survit à une copie du texte. Il est fiable tant que la rédaction n'envoie ni `temperature`, ni `top_p`, ni `top_k`.
+- **La lire** : page publique `/verifier-un-document` (`frontend/src/lib/marqueIA.ts`), dans le navigateur, sans envoi. L'article demande ce moyen autant que la marque.
+- **Limites** : un Word retouché puis enregistré en PDF par un autre logiciel peut perdre la marque du fichier (l'export PDF de Synorix la garde) ; rien ne la signe.
+- **Un nouvel export qui contient du texte rédigé par l'IA passe par ce module.** Les fiches de « Mon entreprise » n'en ont pas besoin : l'IA n'y a que relu les mots du client.
+
 ---
 
 ## 6. Skills System Architecture

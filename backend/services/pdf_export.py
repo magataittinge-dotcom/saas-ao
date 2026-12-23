@@ -20,7 +20,7 @@ from services.libreoffice_isole import (   # noqa: F401  (noms réexportés : ro
     ecrire_fontconfig as _ecrire_fontconfig,
     soffice_available,
 )
-
+from services.marque_ia import marquer_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ def _convertir(docx_bytes: bytes, timeout: float | None = None) -> bytes:
 
 
 def docx_to_pdf(docx_bytes: bytes, timeout: float | None = None) -> bytes:
-    """Convertit un DOCX (bytes) en PDF (bytes) fidèle via soffice headless.
+    """Convertit le DOCX du mémoire (bytes) en PDF (bytes) fidèle via soffice headless, avec sa marque IA.
 
     Sommaire en deux passes : LibreOffice, sans interface, n'actualise pas un
     champ TOC. Si le Word porte un sommaire, la 1re conversion donne la page de
@@ -42,10 +42,7 @@ def docx_to_pdf(docx_bytes: bytes, timeout: float | None = None) -> bytes:
 
     pdf = _convertir(docx_bytes, timeout)
     docx_final = completer_sommaire(docx_bytes, pdf)
-    if docx_final is None:
-        return pdf
-    return _convertir(docx_final, timeout)
-
+    return marquer_pdf(pdf if docx_final is None else _convertir(docx_final, timeout))
 
 
 # Revue de sécurité (10/11) : un téléchargement de Word ne doit jamais attendre le verrou LibreOffice.

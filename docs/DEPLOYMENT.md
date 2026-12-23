@@ -814,6 +814,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`
 - [ ] Suivi des erreurs (§ 12.3) : sous-traitant ajouté à la politique de confidentialité, compte créé avec les données dans l'Union européenne, `SENTRY_DSN` posé, « Suivi des erreurs : allumé » au journal des trois services, les deux essais d'erreur volontaire vus dans le projet avec leur e-mail
 - [ ] Pages légales complétées et relues par un juriste (§ 10) : `verifier_prod.sh` ne rend aucun KO `legal/`
+- [ ] Marque des textes rédigés par l'IA (`ARCHITECTURE_V2.md` § 5.7) : un mémoire exporté en Word puis en PDF, déposés sur `https://synorix.tech/verifier-un-document` → « Ce document porte la marque. » deux fois
 - [ ] Plan d'incident prêt (`INCIDENTS.md` § 8) : pare-feu de secours, clé Stripe limitée à l'adresse du serveur (ouvrir ensuite la page Abonnement une fois), preuves et accès croisés essayés
 - [ ] DPA Anthropic signé
 - [ ] Plan facturation Anthropic configuré (alerte email à 100 €/jour)
