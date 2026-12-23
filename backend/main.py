@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import MutableHeaders
 from config import get_settings
 from database import Base, engine
 from services.journaux import FicheDeRequete, chemin_sans_nom, motif
@@ -313,22 +313,30 @@ _PERMISSIONS_POLICY = (
 )
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = _PERMISSIONS_POLICY
-        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-        response.headers["Cross-Origin-Resource-Policy"] = "same-site"
-        if not settings.DEBUG:
-            response.headers["Strict-Transport-Security"] = (
-                "max-age=63072000; includeSubDomains; preload"
-            )
-            response.headers["Content-Security-Policy"] = _CSP_PROD
-        return response
+class SecurityHeadersMiddleware:
+    """ASGI pur, comme tous les middlewares de l'appli : `BaseHTTPMiddleware` termine proprement une réponse dont l'envoi
+    vient d'échouer, et le navigateur garde un fichier amputé qu'il croit complet (tests/test_envoi_coupe.py)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        async def envoyer(message):
+            if message["type"] == "http.response.start":
+                entetes = MutableHeaders(scope=message)
+                entetes["X-Content-Type-Options"] = "nosniff"
+                entetes["X-Frame-Options"] = "DENY"
+                entetes["X-XSS-Protection"] = "1; mode=block"
+                entetes["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                entetes["Permissions-Policy"] = _PERMISSIONS_POLICY
+                entetes["Cross-Origin-Opener-Policy"] = "same-origin"
+                entetes["Cross-Origin-Resource-Policy"] = "same-site"
+                if not settings.DEBUG:
+                    entetes["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains; preload"
+                    entetes["Content-Security-Policy"] = _CSP_PROD
+            await send(message)
+
+        await self.app(scope, receive, envoyer)
 
 
 app.add_middleware(SecurityHeadersMiddleware)
