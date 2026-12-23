@@ -125,7 +125,7 @@ def lookup_siret(siret: str) -> SireneInfo:
             if attempt < _MAX_ATTEMPTS - 1:
                 time.sleep(_RETRY_DELAY_S)
     if payload is None:
-        logger.warning("Sirene indisponible pour %s : %s", siret, last_error)
+        logger.warning("API Sirene indisponible après %d essais : %s", _MAX_ATTEMPTS, last_error)
         raise last_error or SireneUnavailableError("API Sirene indisponible")
 
     results = payload.get("results") or []

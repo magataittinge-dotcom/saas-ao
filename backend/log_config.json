@@ -3,13 +3,13 @@
   "disable_existing_loggers": false,
   "formatters": {
     "default": {
-      "()": "uvicorn.logging.DefaultFormatter",
+      "()": "services.journaux.FormatJournal",
       "fmt": "%(levelprefix)s %(name)s — %(message)s",
       "use_colors": false
     },
     "access": {
-      "()": "uvicorn.logging.AccessFormatter",
-      "fmt": "%(levelprefix)s %(client_addr)s - \"%(request_line)s\" %(status_code)s",
+      "()": "services.journaux.FormatAcces",
+      "fmt": "%(levelprefix)s %(client_addr)s org=%(org)s user=%(user)s \"%(request_line)s\" %(status_code)s %(duree_ms)s ms",
       "use_colors": false
     }
   },

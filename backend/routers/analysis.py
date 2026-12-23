@@ -36,6 +36,7 @@ from services.dpgf_ouvrages import est_tableur, texte_ouvrages_du_lot
 from services import borne_analyse, pipeline_tracker, quota
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
+from services.journaux import motif
 from services.project_status import ensure_relaunchable
 
 logger = logging.getLogger(__name__)
@@ -431,11 +432,12 @@ def _dedup_by_content(docs) -> list:
     return out
 
 
-def _safety(text: str, fname: str, truncated: list) -> str:
+def _safety(doc: ProjectDocument, truncated: list) -> str:
+    text = doc.extracted_text
     if len(text) > _SAFETY_MAX_CHARS:
-        logger.warning("[Analysis] %s : %d chars > garde-fou %d → tronqué (REMONTÉ à l'utilisateur)",
-                       fname, len(text), _SAFETY_MAX_CHARS)
-        truncated.append(fname)
+        logger.warning("[Analysis] pièce %s : %d chars > garde-fou %d → tronqué (REMONTÉ à l'utilisateur)",
+                       doc.id, len(text), _SAFETY_MAX_CHARS)
+        truncated.append(doc.file_name)
         return text[:_SAFETY_MAX_CHARS]
     return text
 
@@ -449,7 +451,7 @@ def _build_pass1_text(all_docs) -> tuple:
         doc_type = doc.type or "autre"
         if doc_type not in _PASS1_TYPES or (doc_type == TYPE_AE and not _commune(doc)):
             continue
-        parts.append(_entete(doc) + _safety(doc.extracted_text, doc.file_name, truncated))
+        parts.append(_entete(doc) + _safety(doc, truncated))
     return "\n\n".join(parts), truncated
 
 
@@ -469,9 +471,9 @@ def _build_lot_spec(all_docs, lot_id, lot_names, selected_lot, selected_lot_name
     for doc in _dedup_by_content(d for d in docs if _envoyable(d)):
         doc_type = doc.type or "autre"
         if doc_type in _PASS2_TYPES and _commune(doc):
-            communs.append(_entete(doc) + _safety(doc.extracted_text, doc.file_name, truncated))
+            communs.append(_entete(doc) + _safety(doc, truncated))
         elif doc_type in _PASS2_TYPES or (doc_type == TYPE_AE and not _commune(doc)):
-            parts.append(_entete(doc) + _safety(doc.extracted_text, doc.file_name, truncated))
+            parts.append(_entete(doc) + _safety(doc, truncated))
     ouvrages = texte_ouvrages_du_lot(all_docs, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc)
     if ouvrages:
         parts.append(ouvrages)
@@ -718,21 +720,21 @@ def _run_analysis_job_corps(
             # 1c — AVANT `except Exception` : un arrêt de coût n'est jamais une panne ordinaire.
             return _arreter_pour_cout(db, registre, project_id, arret)
         except ClaudeRateLimitError as e:
-            logger.warning(f"Rate limit Anthropic projet {project_id}: {e}")
+            logger.warning("Rate limit Anthropic projet %s : %s", project_id, motif(e))
             _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, "Limite Anthropic atteinte. Relancez dans une minute.", "rate_limit")
             return "echec"
         except ClaudeAuthenticationError as e:
             # B9 — clé refusée : échec propre, unités rendues (plus jamais de
             # jeu de démonstration enregistré comme une vraie analyse).
-            logger.error("Clé API refusée (analyse %s) : %s", project_id, e)
+            logger.error("Clé API refusée (analyse %s) : %s", project_id, motif(e))
             _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
             _fail_analysis(project_id, _MSG_IA_INDISPONIBLE, "auth")
             return "echec"
         except Exception as e:
-            logger.error(f"Erreur analyse IA (tronc commun) {project_id}: {e}", exc_info=True)
+            logger.error("Erreur analyse IA (tronc commun) %s", project_id, exc_info=True)
             _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
-            _fail_analysis(project_id, "Erreur lors de l'analyse IA. Relancez l'analyse.", str(e))
+            _fail_analysis(project_id, "Erreur lors de l'analyse IA. Relancez l'analyse.", motif(e))
             return "echec"
 
         pipeline_tracker.complete_step(project_id, "analyzing_pass1")
@@ -812,8 +814,8 @@ def _run_analysis_job_corps(
                         failed_lot_ids.add(spec["lot_id"])
                         _rendre_unites(db, registre, _lots_dus())
                     except Exception as e:
-                        logger.error("Analyse lot échouée: %s", e, exc_info=True)
-                        failed_lots.append(str(e))
+                        logger.error("Analyse lot échouée (projet %s, %s)", project_id, spec["lot_id"], exc_info=True)
+                        failed_lots.append(motif(e))
                         failed_lot_ids.add(spec["lot_id"])
                         _rendre_unites(db, registre, _lots_dus())
         except Exception as e:
@@ -821,12 +823,12 @@ def _run_analysis_job_corps(
             # aboutis ni déjà remboursés restent consommés sans livraison —
             # on les rembourse et on les signale (invariant « consommé ⇒
             # livré ou remboursé »), plus jamais avalé en silence.
-            logger.error("Pool lots: %s", e, exc_info=True)
+            logger.error("Pool lots (projet %s)", project_id, exc_info=True)
             done_ids = {rs["lot_id"] for rs, _ in results}
             orphaned = [s["lot_id"] for s in lot_specs
                         if s["lot_id"] not in done_ids and s["lot_id"] not in failed_lot_ids]
             for lot_id in orphaned:
-                failed_lots.append(str(e))
+                failed_lots.append(motif(e))
                 failed_lot_ids.add(lot_id)
             _rendre_unites(db, registre, _lots_dus())
 
@@ -871,14 +873,14 @@ def _run_analysis_job_corps(
                                    failed_lots=failed_lots, lots_livres=delivered_lots)
         return ("partiel" if failed_lots else "livre") if livre else "echec"
     except Exception as e:
-        logger.error(f"Analyse {project_id} : échec de finalisation: {e}", exc_info=True)
+        logger.error("Analyse %s : échec de finalisation", project_id, exc_info=True)
         # Refund EXACT : seuls les lots NON livrés sont retirés du calcul ; les
         # lots livrés restent dus (fini le blanket « tout rembourser » qui
         # offrait les lots livrés et pouvait supprimer l'unité d'un run
         # historique, cf. R4). Les lots déjà en échec ont déjà été retirés.
         _delivered = locals().get("delivered_lots", set())
         _rendre_unites(db, registre, [s["lot_id"] for s in lot_specs if s["lot_id"] in _delivered])
-        _fail_analysis(project_id, "Erreur lors de l'enregistrement des résultats. Relancez l'analyse.", str(e))
+        _fail_analysis(project_id, "Erreur lors de l'enregistrement des résultats. Relancez l'analyse.", motif(e))
         return "echec"
     finally:
         db.close()
@@ -1036,9 +1038,9 @@ def _finalize_analysis(
         n_checklist = generate_checklist_from_db(db, project_id, org_id)
         if n_checklist == 0:
             logger.warning("Checklist vide après analyse %s", project_id)
-    except Exception as e:
-        logger.error(f"Génération checklist échouée (réparable via "
-                     f"/checklist/regenerate): {e}", exc_info=True)
+    except Exception:
+        logger.error("Génération checklist échouée (réparable via /checklist/regenerate), projet %s", project_id,
+                     exc_info=True)
         db.rollback()
 
     # Audit #12 — notification sobre « analyse terminée » (in-app + email),

@@ -25,6 +25,7 @@ from services import pipeline_tracker
 from services.ai import modeles
 from services import upload_validation
 from services.chrono import chronometre
+from services.journaux import motif
 from pathlib import Path as FilePath
 
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
@@ -672,7 +673,7 @@ def _convert_to_pdf_background(doc_id: str, file_url: str, filename: str) -> Non
 
         source_path = UPLOADS_ROOT / file_url.removeprefix("/uploads/")
         if not source_path.exists():
-            _log.error(f"Fichier source introuvable pour conversion: {source_path}")
+            _log.error("Fichier source introuvable pour conversion (pièce %s)", doc_id)
             return
 
         pdf_path = PdfConverter.convert_to_pdf(source_path, source_path.parent)
@@ -691,7 +692,7 @@ def _convert_to_pdf_background(doc_id: str, file_url: str, filename: str) -> Non
         finally:
             db.close()
     except Exception as e:
-        _log.error(f"Erreur conversion PDF background pour {filename}: {e}")
+        _log.error("Erreur conversion PDF background (pièce %s) : %s", doc_id, motif(e))
 
 
 @router.post("/{project_id}/documents")
@@ -833,8 +834,7 @@ async def upload_project_document(
                 # commit bulk) laissait le projet coincé 'extracting_zip' pour
                 # toujours. On repasse en 'error' (relançable) et on 500 proprement.
                 import logging as _logging
-                _logging.getLogger(__name__).error(
-                    "Extraction ZIP échouée %s: %s", project_id, e, exc_info=True)
+                _logging.getLogger(__name__).error("Extraction ZIP échouée %s", project_id, exc_info=True)
                 db.rollback()
                 p = db.query(Project).filter(Project.id == project_id).first()
                 if p:
@@ -1097,7 +1097,7 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
                 extracted_text = result_text.replace("\x00", "")
             page_count = result_pages
         except Exception as e:
-            _log.error(f"Fast extraction failed for {filename}: {e}")
+            _log.error("Fast extraction failed (pièce %s): %s", doc_id, motif(e))
             # Jamais un texte vide enregistré en silence : la pièce porte un message visible.
             extraction_warning = (
                 f"La lecture de « {filename[:80]} » n'a pas abouti — "
@@ -1116,7 +1116,7 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
             finally:
                 db_inner.close()
         except Exception as e:
-            _log.error(f"DB update failed for {filename}: {e}")
+            _log.error("DB update failed (pièce %s): %s", doc_id, motif(e))
 
         with count_lock:
             completed_count[0] += 1
@@ -1152,16 +1152,15 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
         if fast_docs:
             with ThreadPoolExecutor(max_workers=8) as executor:
                 futures = {
-                    executor.submit(_extract_fast, doc_id, fname): (doc_id, fname)
+                    executor.submit(_extract_fast, doc_id, fname): doc_id
                     for doc_id, fname in fast_docs
                 }
                 # Global timeout: 60s max for entire phase 1
                 for future in as_completed(futures, timeout=60):
-                    doc_id, fname = futures[future]
                     try:
                         future.result(timeout=0)  # already done from as_completed
                     except Exception as e:
-                        _log.error(f"Fast extraction error for {fname}: {e}")
+                        _log.error("Fast extraction error (pièce %s): %s", futures[future], motif(e))
     except TimeoutError:
         # Global 60s timeout hit — mark remaining as empty
         _log.warning(f"Phase 1 global timeout (60s) for {project_id}")
@@ -1177,7 +1176,7 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
         finally:
             db_to.close()
     except Exception as e:
-        _log.error(f"Phase 1 failed for {project_id}: {e}")
+        _log.error("Phase 1 failed for %s: %s", project_id, motif(e))
 
     elapsed = _time.monotonic() - t0
     print(f"[TIMING] Phase 1 pool done: {total_fast} files in {elapsed:.1f}s", flush=True)
@@ -1217,25 +1216,24 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
             finally:
                 db_inner.close()
         except Exception as e:
-            _log.error(f"Phase2 extraction failed for {filename}: {e}")
+            _log.error("Phase2 extraction failed (pièce %s): %s", doc_id, motif(e))
 
     try:
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = {
-                executor.submit(_extract_phase2, doc_id, fname): fname
+                executor.submit(_extract_phase2, doc_id, fname): doc_id
                 for doc_id, fname in phase2_docs
             }
             for future in as_completed(futures, timeout=300):
-                fname = futures[future]
                 try:
                     future.result(timeout=0)
                 except Exception as e:
-                    _log.warning(f"Phase2 error for {fname}: {e}")
+                    _log.warning("Phase2 error (pièce %s): %s", futures[future], motif(e))
         _log.info(f"Phase 2 done for {project_id}: {len(phase2_docs)} large PDFs")
     except TimeoutError:
         _log.warning(f"Phase 2 global timeout (300s) for {project_id}")
     except Exception as e:
-        _log.error(f"Phase2 failed for {project_id}: {e}")
+        _log.error("Phase2 failed for %s: %s", project_id, motif(e))
 
 
 def _extraire_piece(file_path, filename: str, doc_id: str, on_page=None, retenir: bool = False):
@@ -1260,7 +1258,7 @@ def _extraire_piece(file_path, filename: str, doc_id: str, on_page=None, retenir
             return texte, pages, avert
         except TravailPdfiumEchoue as e:
             if e.raison != "indisponible":
-                _log.warning("Lecture interrompue pour %s : %s", filename, e)
+                _log.warning("Lecture interrompue (pièce %s) : %s", doc_id, e)
                 return "", None, ep.avertissement_travail(filename, e)
             _log.warning("Processus pdfium indisponible (%s) : extraction dans l'API", e.detail)
     # Par le chemin : les gros fichiers sont lus au fil de l'eau, jamais chargés en entier.
@@ -1343,7 +1341,7 @@ def _track_extraction_progress(project_id: str, total_needing_text: int) -> None
         finally:
             db.close()
     except Exception as e:
-        _log.error(f"_track_extraction_progress error for {project_id}: {e}")
+        _log.error("_track_extraction_progress error for %s: %s", project_id, motif(e))
         # Emergency: mark ready so frontend isn't stuck forever
         try:
             from database import SessionLocal
@@ -1403,7 +1401,7 @@ async def _create_project_document_from_stream(
         if PdfConverter.can_convert(filename):
             background_tasks.add_task(_convert_to_pdf_background, doc.id, doc.file_url, filename)
     except Exception as e:
-        _log.error(f"Impossible de planifier la conversion PDF pour {filename}: {e}")
+        _log.error("Impossible de planifier la conversion PDF (pièce %s) : %s", doc.id, motif(e))
 
     return doc
 
@@ -1420,18 +1418,18 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str)
         if file_url.startswith("/uploads/"):
             path = UPLOADS_ROOT / file_url.removeprefix("/uploads/")
             if not path.exists():
-                _log.error(f"Fichier introuvable pour extraction: {path}")
+                _log.error("Fichier introuvable pour extraction (pièce %s)", doc_id)
                 return
         else:
             # S3-backed file — extraction would need a download step we don't yet support.
-            _log.warning(f"Extraction texte ignorée (URL non locale): {file_url}")
+            _log.warning("Extraction texte ignorée (URL non locale, pièce %s)", doc_id)
             return
         result_text, result_pages, extraction_warning = _extraire_piece(path, filename, doc_id)
         if result_text:
             extracted_text = result_text.replace("\x00", "")
         page_count = result_pages
     except Exception as e:
-        _log.error(f"Extraction texte (disque) échouée pour {filename}: {e}")
+        _log.error("Extraction texte (disque) échouée (pièce %s) : %s", doc_id, motif(e))
 
     try:
         from database import SessionLocal
@@ -1447,7 +1445,7 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str)
         finally:
             db.close()
     except Exception as e:
-        _log.error(f"Mise à jour DB échouée pour {filename} (doc {doc_id}): {e}")
+        _log.error("Mise à jour DB échouée (pièce %s) : %s", doc_id, motif(e))
 
 
 # Files to extract from a ZIP (AMÉLIORATION 1: added .ods)
@@ -1574,7 +1572,8 @@ def _extract_zip_members(
                 except ZipBombError:
                     raise
                 except Exception as e:
-                    warnings.append(f"{base} : archive imbriquée non extractible ({e})")
+                    _log.warning("Archive imbriquée non extraite (projet %s) : %s", project_id, motif(e))
+                    warnings.append(f"{base} : archive imbriquée non extractible — déposez-la à part")
                 continue
 
             # AMÉLIORATION 9: track unsupported formats for warnings
@@ -1613,7 +1612,8 @@ def _extract_zip_members(
             except ZipBombError:
                 raise
             except Exception as e:
-                warnings.append(f"{base} : impossible de lire le fichier ({e})")
+                _log.warning("Fichier d'une archive non extrait (projet %s) : %s", project_id, motif(e))
+                warnings.append(f"{base} : fichier illisible dans l’archive — déposez-le à part")
                 if path.exists():
                     try:
                         path.unlink()
@@ -1907,6 +1907,9 @@ def detect_lots(
     return {"status": "detecting_lots", "progress": 0, "detail": "Démarrage de la détection..."}
 
 
+_MSG_LOTS_ECHEC = "Les lots du dossier n’ont pas pu être repérés. Réessayez dans un instant."
+
+
 @chronometre("lots")
 def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root_str: str, sans_ia: bool = False) -> None:
     """Background thread: run lot detection with real progress updates to DB
@@ -1946,7 +1949,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
                     project.processing_detail = detail
                     db.commit()
             except Exception as e:
-                _log.warning(f"Lot detection progress update failed: {e}")
+                _log.warning("Lot detection progress update failed: %s", motif(e))
             finally:
                 db.close()
         # SSE signal — pct is 0-100 from the detector, the step covers
@@ -2058,18 +2061,18 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
         pipeline_tracker.complete_pipeline(project_id)
 
     except Exception as e:
-        _log.error(f"Lot detection failed for {project_id}: {e}")
+        _log.error("Lot detection failed for %s: %s", project_id, motif(e))
         db = SessionLocal()
         try:
             project = db.query(Project).filter(Project.id == project_id).first()
             if project:
                 project.processing_status = "error"
                 project.processing_progress = 0
-                project.processing_detail = f"Erreur: {str(e)[:200]}"
+                project.processing_detail = _MSG_LOTS_ECHEC
                 db.commit()
         finally:
             db.close()
-        pipeline_tracker.fail_pipeline(project_id, str(e)[:200])
+        pipeline_tracker.fail_pipeline(project_id, _MSG_LOTS_ECHEC)
 
 
 class LotRenamePayload(BaseModel):

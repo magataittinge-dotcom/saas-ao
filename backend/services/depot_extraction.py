@@ -43,6 +43,7 @@ from services.ai.profile_structurer import _norm, _value_grounded_in_text
 from services.accords import accord
 from services.depot_cases import CaseDepot, case_par_id
 from services.depot_lecture import Lecture, Unite
+from services.journaux import mot_cle
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +252,7 @@ def _valider(extracteur: str, brut: dict) -> dict:
     propre: dict = {}
     for cle, valeur in brut.items():
         if cle not in autorisees:
-            logger.warning("depot : clé hors schéma écartée (%s) : %s", extracteur, cle[:40])
+            logger.warning("depot : clé hors schéma écartée (%s) : %s", extracteur, mot_cle(cle))
             continue
         if cle in _LISTES.get(extracteur, ()):
             modele = _ITEMS[extracteur][cle]

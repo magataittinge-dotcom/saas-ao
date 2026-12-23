@@ -25,6 +25,7 @@ from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
 from services.document_tagger import get_documents_for_lot
 from services.jetons import ligne_jetons
+from services.journaux import motif
 from services.project_access import get_owned_project as _get_project_or_404
 from services.rate_limit import limiter
 
@@ -127,7 +128,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
             try:
                 bruts, usage = await asyncio.to_thread(pe.appeler_haiku, pe.construire_message(extraits, faits))
             except Exception as e:
-                logger.error("points à éclaircir projet %s : appel Haiku en échec : %s", project_id, e)
+                logger.error("points à éclaircir projet %s : appel Haiku en échec : %s", project_id, motif(e))
                 raise HTTPException(status_code=503, detail=MSG_IA)
             modele = pe.modele()
             print(ligne_jetons("points_a_eclaircir", modele, usage), flush=True)

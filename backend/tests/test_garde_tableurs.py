@@ -192,7 +192,7 @@ def test_liste_des_ouvrages_refuse_la_bombe(bombe, openpyxl_interdit, tmp_path):
     from services.dpgf_ouvrages import texte_ouvrages_du_lot
 
     class _Piece:
-        file_name, type, file_url = "DPGF lot 05.xlsx", TYPE_DPGF, "/uploads/dce/DPGF lot 05.xlsx"
+        id, file_name, type, file_url = "piece-05", "DPGF lot 05.xlsx", TYPE_DPGF, "/uploads/dce/DPGF lot 05.xlsx"
         related_lots, is_user_completed = ["5"], False
 
     (tmp_path / "dce").mkdir()

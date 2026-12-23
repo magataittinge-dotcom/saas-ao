@@ -126,7 +126,9 @@ base neuve (R-02, 12/11/2026) : il peut servir de garde avant une mise en ligne.
 `/etc/postgresql/16/main/postgresql.conf` : `listen_addresses = 'localhost'`.
 Les réglages de mémoire et de connexions sont dans `deploy/postgres/synorix.conf`, installé en
 `/etc/postgresql/16/main/conf.d/synorix.conf` (KVM 2 : `shared_buffers = 1GB`, `max_connections = 80`, `work_mem = 16MB`,
-`idle_in_transaction_session_timeout = 10min`).
+`idle_in_transaction_session_timeout = 10min`). Le même fichier règle le journal de PostgreSQL : chaque connexion y est
+notée, et une erreur n'y recopie ni la requête ni la ligne refusée (essai du 23/12/2026 sur PostgreSQL 16 : 13 lignes
+sur 33 citaient un client avec les réglages d'origine).
 
 `/etc/postgresql/16/main/pg_hba.conf` : laisser uniquement local/peer + local/scram-sha-256 pour `synorix`.
 
@@ -550,8 +552,8 @@ onglet Actions du dépôt, `docs/ARCHITECTURE_V2.md` § 10.4.
 ## 11. Sauvegardes
 
 Chaque nuit (`synorix-sauvegarde.timer`, 03:00) : `deploy/sauvegarde/synorix-sauvegarde.sh` fait un
-`pg_dump` de la base (vérifié lisible avant de remplacer le précédent), puis envoie la base et `uploads/`
-(journal des effacements compris) **chiffrées par restic** vers un dépôt **hors du VPS** (Backblaze B2, région UE). Rétention : 7 jours,
+`pg_dump` de la base (vérifié lisible avant de remplacer le précédent), puis envoie les journaux du serveur, la base et
+`uploads/` (journal des effacements compris) **chiffrés par restic** vers un dépôt **hors du VPS** (Backblaze B2, région UE). Rétention : 7 jours,
 4 semaines, 6 mois ; `restic check` chaque jour, échantillon des données le dimanche. Identifiants dans
 `/etc/synorix/sauvegarde.env` et mot de passe de restic dans `/etc/synorix/restic-mdp` (root, 0600, tapés
 sur le serveur ; **une copie du mot de passe de restic hors du serveur**, sinon les sauvegardes sont
@@ -567,7 +569,7 @@ COPY), puis supprimer la base. `pg_restore --list` seul ne prouve rien : il lit 
 sudo -i
 install -m 750 /srv/synorix/deploy/sauvegarde/synorix-essai-restauration.sh /usr/local/sbin/synorix-essai-restauration
 set -a; . /etc/synorix/sauvegarde.env; set +a
-restic restore latest --target /root/essai --include /var/backups/synorix/synorix.dump
+restic restore latest --tag synorix --target /root/essai --include /var/backups/synorix/synorix.dump
 synorix-essai-restauration /root/essai/var/backups/synorix/synorix.dump    # base synorix_essai, supprimée à la fin
 echo $?                                                                    # 0 = chaque table restaurée en entier
 rm -rf /root/essai
@@ -614,13 +616,46 @@ envoie vraiment, aucune n'est installée par ce guide ; un e-mail par minute tan
 * * * * * synorix /usr/bin/curl -fsS https://synorix.tech/api/health > /dev/null || echo "[$(date)] Synorix DOWN" | mail -s "ALERT Synorix down" "<ton adresse qui reçoit vraiment>"
 ```
 
-### 12.2 Logs
+### 12.2 Journaux
 
-- `journalctl -u synorix-api -f` — runtime + erreurs
+- `journalctl -u synorix-api -f` — requêtes, appli et erreurs
 - `journalctl -u synorix-api | grep "Limiteur de débit"` — Redis injoignable (R-05) : les limites de débit
   passent sur un compteur en mémoire du processus, une ligne ERROR à la panne, une ligne au retour de Redis
 - `tail -f /var/log/nginx/synorix.access.log` — trafic
 - `tail -f /var/log/nginx/synorix.error.log` — erreurs proxy
+- `tail -f /var/log/postgresql/postgresql-16-main.log` — base : connexions (compte, adresse, programme) et erreurs
+
+L'API écrit une ligne par requête (`backend/log_config.json`, `services/journaux.py`) :
+
+```
+INFO:     203.0.113.9:0 org=<entreprise> user=<compte> "GET /api/projects/<ao> HTTP/1.1" 200 OK 84 ms
+```
+
+`org` et `user` sont les identifiants de la base ; « - » pour une page publique, un jeton refusé ou un webhook. La
+durée court jusqu'au début de la réponse. Un fichier ouvert (`/api/files/view/…`) est désigné par son identifiant,
+jamais par son nom, avec son entreprise ; la personne est sur la ligne `/api/files/sign` qui précède.
+
+Après une intrusion ou une erreur d'accès, qui est touché :
+
+```bash
+# Les entreprises atteintes depuis une adresse IP
+journalctl -u synorix-api --since "2026-12-20" -o cat | grep -F ' ADRESSE:' | grep -o 'org=[^ ]*' | sort | uniq -c
+# Les adresses IP qui se sont servies d'un compte
+journalctl -u synorix-api --since "2026-12-20" -o cat | grep -F ' user=COMPTE ' | awk '{print $2}' | sort | uniq -c
+# Les fichiers d'une entreprise qui ont été ouverts, et quand
+journalctl -u synorix-api --since "2026-12-20" -o short-iso | grep -F ' org=ENTREPRISE ' | grep -F '/api/files/'
+```
+
+Le serveur garde six mois de journal (`deploy/journald/synorix.conf` : 175 à 182 jours, 4 Go au plus) et quatorze jours
+d'accès nginx (réglage d'Ubuntu, `/etc/logrotate.d/nginx`) ; la sauvegarde de nuit en garde une copie hors du serveur
+(§ 11). Une fois par trimestre, vérifier qu'il remonte bien aussi loin : `journalctl --list-boots | head -1`, puis
+`journalctl -u synorix-api -o short-iso | head -1`.
+
+Le journal ne nomme aucun client : les lignes de l'appli (API, worker, beat) passent par des masques (adresses e-mail,
+numéros longs, jetons, signatures, noms de fichiers, valeurs d'une requête SQL). Ils ne reconnaissent pas un nom de
+personne écrit en toutes lettres : une ligne nouvelle cite un identifiant, jamais un nom. nginx et PostgreSQL suivent la
+même règle : l'adresse d'un fichier déposé s'y réduit à `/api/files/*` (seules ses erreurs critiques y sont notées, les
+autres se lisent au journal de l'API), et une erreur de la base n'y recopie ni la requête ni la ligne refusée.
 
 ### 12.3 Suivi des erreurs (Sentry)
 

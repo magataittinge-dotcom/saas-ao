@@ -19,6 +19,7 @@ from schemas.compliance import RequirementFromAI
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
 from services.ai import modeles
+from services.journaux import mot_cle
 import logging
 
 logger = logging.getLogger(__name__)
@@ -764,10 +765,7 @@ class DCEAnalyzer:
             # Pre-clean: unknown source_kind → fall back to vault
             sk = patched.get("source_kind")
             if sk not in (None, "vault", "dce_template"):
-                logger.warning(
-                    "[%s] invalid source_kind=%r → fallback to 'vault' (exigence: %r)",
-                    label, sk, str(patched.get("exigence", ""))[:80],
-                )
+                logger.warning("[%s] invalid source_kind=%s → fallback to 'vault'", label, mot_cle(sk))
                 patched["source_kind"] = "vault"
                 patched["expected_template_type"] = None
                 invalid_kind += 1
@@ -780,21 +778,15 @@ class DCEAnalyzer:
             }
             ett = patched.get("expected_template_type")
             if ett is not None and ett not in allowed_templates:
-                logger.warning(
-                    "[%s] invalid expected_template_type=%r → fallback to null "
-                    "(exigence: %r)",
-                    label, ett, str(patched.get("exigence", ""))[:80],
-                )
+                logger.warning("[%s] invalid expected_template_type=%s → fallback to null", label, mot_cle(ett))
                 patched["expected_template_type"] = None
                 invalid_template += 1
 
             try:
                 req = RequirementFromAI(**patched)
             except ValidationError as e:
-                logger.warning(
-                    "[%s] dropping invalid requirement: %s (raw=%r)",
-                    label, e.errors()[:2], str(patched.get("exigence", ""))[:80],
-                )
+                logger.warning("[%s] dropping invalid requirement: %s", label,
+                               [(*err["loc"], err["type"]) for err in e.errors()[:2]])
                 dropped += 1
                 continue
 

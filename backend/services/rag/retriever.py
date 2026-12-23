@@ -16,6 +16,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
+from services.journaux import motif
+
 logger = logging.getLogger(__name__)
 
 RERANK_URL = "https://api.voyageai.com/v1/rerank"
@@ -126,7 +128,7 @@ def retrieve(db: Optional[Session], query: str, top_k: int = 5) -> List[dict]:
 
     candidates = _fetch_chunks(db, [ref for ref, _ in fused[:top_k * 3]])
     if not candidates:
-        logger.info("retrieve(%r) : 0 résultat, latence=%.2fs", query, time.monotonic() - t0)
+        logger.info("retrieve : 0 résultat, latence=%.2fs", time.monotonic() - t0)
         return []
 
     rrf_by_ref = dict(fused)
@@ -139,12 +141,11 @@ def retrieve(db: Optional[Session], query: str, top_k: int = 5) -> List[dict]:
         results = [{**candidates[i], "score": s} for i, s in zip(order, scores)]
     except Exception as e:
         # Rerank = raffinement : l'ordre RRF reste un bon résultat.
-        logger.warning("retrieve : rerank indisponible (%s) — fallback ordre RRF", e)
+        logger.warning("retrieve : rerank indisponible (%s) — fallback ordre RRF", motif(e))
         results = [
             {**c, "score": rrf_by_ref.get(c["article_ref"], 0.0)}
             for c in candidates[:top_k]
         ]
 
-    logger.info("retrieve(%r) : %d résultats, latence=%.2fs",
-                query, len(results), time.monotonic() - t0)
+    logger.info("retrieve : %d résultats, latence=%.2fs", len(results), time.monotonic() - t0)
     return results

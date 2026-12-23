@@ -13,6 +13,8 @@ import logging
 import threading
 import time
 
+from services.journaux import motif
+
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
@@ -57,7 +59,7 @@ def ensure_ai_service_available() -> None:
     try:
         _ping()
     except Exception as exc:
-        logger.error("Pré-vol IA KO : %s", exc)
+        logger.error("Pré-vol IA KO : %s", motif(exc))
         with _lock:
             _cache.update(ts=now, ok=False)
         raise AIServiceUnavailable(str(exc)) from exc

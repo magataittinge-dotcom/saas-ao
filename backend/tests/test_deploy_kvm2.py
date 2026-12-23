@@ -143,6 +143,15 @@ def test_postgres_connexions_et_memoire():
     assert _directive(p, "idle_in_transaction_session_timeout") == "10min"
 
 
+def test_le_journal_de_postgres_dit_qui_se_connecte_et_ne_recopie_aucun_client():
+    p = _lire("postgres/synorix.conf")
+    assert _directive(p, "log_min_error_statement") == "panic", "sinon la requête refusée, avec ses valeurs"
+    assert _directive(p, "log_error_verbosity") == "terse", "sinon « Failing row contains (…) »"
+    assert _directive(p, "log_connections") == _directive(p, "log_disconnections") == "on"
+    copies = re.search(r"^JOURNAUX=\$\{SYNORIX_JOURNAUX:-(.*)\}$", _lire("sauvegarde/synorix-sauvegarde.sh"), re.MULTILINE)
+    assert copies.group(1).split() == ["/var/log/journal", "/var/log/nginx", "/var/log/postgresql"]
+
+
 def test_redis_plafonne_sans_eviction():
     r = _lire("redis/synorix.conf")
     assert re.search(r"^maxmemory 256mb\s*$", r, re.MULTILINE)
@@ -151,9 +160,12 @@ def test_redis_plafonne_sans_eviction():
 
 def test_journaux_et_swap():
     j = _lire("journald/synorix.conf")
-    assert _mo(_directive(j, "SystemMaxUse")) <= DISQUE_GO * 1024 * 0.02
+    assert _mo(_directive(j, "SystemMaxUse")) <= DISQUE_GO * 1024 * 0.04
     assert _mo(_directive(j, "SystemKeepFree")) >= 5 * 1024
-    assert _directive(j, "MaxRetentionSec") == "1month"
+    # Six mois (CNIL : six mois à un an). systemd retire des fichiers entiers dès que leur première ligne est trop
+    # vieille : sans fichiers courts, tout le journal partait d'un coup. 26 semaines tiennent dans les 100 fichiers admis.
+    assert _directive(j, "MaxRetentionSec") == "6month"
+    assert _directive(j, "MaxFileSec") == "1week"
     assert _directive(_lire("sysctl/99-synorix.conf"), "vm.swappiness") == "10"
 
 

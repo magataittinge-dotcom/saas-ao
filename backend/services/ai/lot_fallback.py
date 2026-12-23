@@ -19,6 +19,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from services.jetons import ligne_jetons
 from services.ai import modeles
+from services.journaux import motif
 
 logger = logging.getLogger(__name__)
 
@@ -160,10 +161,7 @@ def drop_ghosts(lots: List[dict], announced: Optional[int]) -> List[dict]:
         if reference(lot) or "ia_fallback" in (lot.get("sources") or []):
             out.append(lot)
             continue
-        logger.warning(
-            "Lot fantôme écarté (hors liste RC complète): id=%r nom=%r sources=%r",
-            lot.get("id"), lot.get("nom"), lot.get("sources"),
-        )
+        logger.warning("Lot fantôme écarté (hors liste RC complète) : id=%r sources=%r", lot.get("id"), lot.get("sources"))
     return out
 
 
@@ -176,10 +174,8 @@ def drop_unlabeled(lots: List[dict]) -> List[dict]:
     for lot in lots:
         nom = (lot.get("nom") or "").strip()
         if not nom or is_generic_label(nom):
-            logger.warning(
-                "Lot sans libellé écarté de l'affichage (anomalie): id=%r nom=%r sources=%r",
-                lot.get("id"), nom, lot.get("sources"),
-            )
+            logger.warning("Lot sans libellé écarté de l'affichage (anomalie) : id=%r sources=%r",
+                           lot.get("id"), lot.get("sources"))
             continue
         out.append(lot)
     return out
@@ -222,7 +218,7 @@ def run_fallback_if_needed(
         ia_lots = (_call_claude(excerpts, detected, announced, on_usage=on_usage) if on_usage is not None
                    else _call_claude(excerpts, detected, announced))
     except Exception as exc:
-        logger.warning("Filet IA lots : appel Claude échoué (%s) — lots regex conservés", exc)
+        logger.warning("Filet IA lots : appel Claude échoué (%s) — lots regex conservés", motif(exc))
         return detected, False
 
     merged = [dict(l) for l in detected]

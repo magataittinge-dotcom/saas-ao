@@ -6,6 +6,8 @@
   la location interne.
 - P2-6 : /api/files/sign?path=… et /api/files/view/<uuid>-<nom d'origine>?org=…&sig=… entraient tels quels dans
   access_log (nom de fichier, signature valable 15 minutes). Le journal du site écrit ces adresses sans leur suite.
+
+Le même site, lancé pour de vrai quand nginx est installé : test_nginx_reel.py.
 """
 import re
 from pathlib import Path
@@ -38,12 +40,27 @@ def test_fichiers_x_accel_gardent_les_en_tetes_de_securite():
 
 def test_journal_d_acces_sans_signature_ni_nom_de_fichier():
     texte = _sans_commentaires(CONF)
-    m = re.search(r"map \$request_uri \$synorix_uri_journal \{(.*?)\}", texte, re.S)
-    assert m, "map du journal absent"
-    assert re.search(r"~\^/api/files/\s+/api/files/\*;", m.group(1))
-    fmt = re.search(r"log_format synorix_sans_signature '([^;]*)';", texte, re.S)
-    assert fmt and "$synorix_uri_journal" in fmt.group(1)
-    assert "$request " not in fmt.group(1) and "$request_uri" not in fmt.group(1) and "$args" not in fmt.group(1)
-    assert "access_log /var/log/nginx/synorix.access.log synorix_sans_signature;" in texte
-    # aucun autre journal d'accès qui écrirait l'adresse brute
-    assert len(re.findall(r"^\s*access_log ", texte, re.M)) == 1
+    # la demande, et la page d'où elle part (un fichier ouvert dans un onglet fait demander /favicon.ico en son nom)
+    for source, journal in (("request_uri", "synorix_uri_journal"), ("http_referer", "synorix_origine_journal")):
+        m = re.search(rf"map \${source} \${journal} \{{(.*?)\n\}}", texte, re.S)
+        assert m, f"map {journal} absente"
+        motif = re.search(r'"~\*(.+?)"\s+/api/files/\*;', m.group(1)).group(1)
+        for adresse in ("/api/files/view/projects/p/1-URSSAF%20Dupont.pdf?org=o&sig=a", "//api//files/view/x.pdf",
+                        "/api/files/sign?path=%2Fuploads%2Fx.pdf", "https://synorix.tech/api/files/view/x.pdf", "/x?a=1&SIG=a"):
+            assert re.search(motif, adresse, re.I), adresse
+        for adresse in ("/api/projects?limit=20", "/api/projects/p1/documents", "https://synorix.tech/vault", "/profile"):
+            assert not re.search(motif, adresse, re.I), adresse
+    fmt = re.search(r"log_format synorix_sans_signature '([^;]*)';", texte, re.S).group(1)
+    assert "$synorix_uri_journal" in fmt and "$synorix_origine_journal" in fmt
+    assert not re.search(r"\$(?:request|request_uri|args|query_string|http_referer)\b", fmt)
+    # chaque serveur, redirections comprises, écrit dans ce format : sans la ligne, celui d'Ubuntu recopie l'adresse brute
+    ecrits = re.findall(r"^\s*access_log (.*);", texte, re.M)
+    assert ecrits == ["/var/log/nginx/synorix.access.log synorix_sans_signature"] * len(re.findall(r"^server \{", texte, re.M))
+
+
+def test_journal_des_erreurs_sans_les_adresses_de_fichiers():
+    """nginx y recopie l'adresse entière, dans un format qui ne se règle pas : seules les erreurs critiques y entrent."""
+    for route in ("location /api/files/ {", "location /_fichiers_internes/ {"):
+        bloc = _sans_commentaires(_bloc(CONF, route))
+        assert "error_log /var/log/nginx/synorix.error.log crit;" in bloc, route
+    assert "limit_req zone=synorix_api burst=40 nodelay;" in _bloc(CONF, "location /api/files/ {")

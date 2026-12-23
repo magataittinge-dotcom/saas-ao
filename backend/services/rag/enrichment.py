@@ -14,6 +14,7 @@ import logging
 import time
 from typing import List, Optional
 
+from services.journaux import motif
 from services.rag.retriever import retrieve
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ def build_reglementaire_block(db, compliance_items: List, top_k: int = 3) -> Opt
     try:
         chunks = retrieve(db, query, top_k=top_k)
     except Exception as e:
-        logger.warning("enrichment : retrieve indisponible (%s) — génération sans bloc", e)
+        logger.warning("enrichment : retrieve indisponible (%s) — génération sans bloc", motif(e))
         return None
     if not chunks:
         return None

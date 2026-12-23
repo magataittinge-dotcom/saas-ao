@@ -21,6 +21,7 @@ from services.skill_loader import load_skill, load_skills_bundle, load_skill_ref
 from models.project import TYPE_AE, TYPES_GRILLES_DE_PRIX
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.dpgf_ouvrages import est_tableur
+from services.journaux import motif
 from services.nom_client import nom_client_affiche
 import logging
 
@@ -306,7 +307,7 @@ def _rank_references_for_lot(references: list, selected_lot_name: str | None) ->
     tier2.sort(key=_sort_key, reverse=True)
     tier3.sort(key=_sort_key, reverse=True)
     print(
-        f"[Memoire Generator] References ranked for lot '{selected_lot_name}': "
+        "[Memoire Generator] References ranked for the lot: "
         f"tier1={len(tier1)} (lot match), tier2={len(tier2)} (intitule match), "
         f"tier3={len(tier3)} (other)",
         flush=True,
@@ -707,8 +708,8 @@ class MemoireGenerator:
             except anthropic.AuthenticationError:
                 raise
             except Exception as e:  # noqa: BLE001 — ne jamais perdre les bonnes parties
-                logger.error(f"Segment '{seg_key}' échoué (placeholder conservé): {e}")
-                resultat = ({}, {"segment": seg_key, "model": seg_model, "error": str(e)})
+                logger.error("Segment '%s' échoué (placeholder conservé) : %s", seg_key, motif(e))
+                resultat = ({}, {"segment": seg_key, "model": seg_model, "error": motif(e)})
             avancement.rappel(i)(1.0)
             return resultat
 
@@ -991,7 +992,7 @@ class MemoireGenerator:
                 else:
                     raise
         else:
-            raise Exception(f"Partie '{segment_key}' — échec après 3 tentatives. Dernière erreur: {last_error}")
+            raise Exception(f"Partie '{segment_key}' — échec après 3 tentatives. Dernière erreur: {last_error}") from last_error
 
         # ── Parse JSON (GRACIEUX — ne lève jamais) ────────────────────────────
         parsed: dict = {}
@@ -1005,7 +1006,7 @@ class MemoireGenerator:
                     if isinstance(repaired, dict):
                         parsed = repaired
                 except Exception as e:  # noqa: BLE001
-                    print(f"[Memoire Generator] json_repair échec partie '{segment_key}': {e}", flush=True)
+                    print(f"[Memoire Generator] json_repair échec partie '{segment_key}': {motif(e)}", flush=True)
                     parsed = {}
         if not isinstance(parsed, dict):
             parsed = {}

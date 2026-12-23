@@ -29,7 +29,8 @@ import pytest
 
 from config import Settings, get_settings
 from services import suivi_erreurs
-from services.suivi_erreurs import masquer, reduire
+from services.journaux import LONGUEUR_TEXTE, masquer
+from services.suivi_erreurs import reduire
 
 BACKEND = Path(__file__).resolve().parents[1]
 DSN_POSE = bool((get_settings().SENTRY_DSN or "").strip())     # suite lancée exprès avec le suivi allumé
@@ -214,7 +215,7 @@ def test_masquer_garde_ce_qui_sert_au_diagnostic(texte):
 
 
 def test_masquer_coupe_et_accepte_tout():
-    assert masquer("x" * 1000) == "x" * suivi_erreurs.LONGUEUR_TEXTE + "…"
+    assert masquer("x" * 1000) == "x" * LONGUEUR_TEXTE + "…"
     assert masquer("x" * 1000, 10) == "x" * 10 + "…"
     assert masquer(None) == "" and masquer(42) == "42" and masquer(ValueError("a@b.fr")) == "[e-mail]"
 

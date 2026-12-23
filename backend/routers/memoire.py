@@ -556,8 +556,8 @@ def _run_memoire_job_corps(
                 target_type="project", target_id=project_id,
                 extra={"version": memoire.version, "lot": project.selected_lot},
             )
-    except Exception as e:
-        logger.error(f"Erreur génération mémoire projet {project_id}: {e}", exc_info=True)
+    except Exception:
+        logger.error("Erreur génération mémoire projet %s", project_id, exc_info=True)
         db.rollback()
         # Le flux porte la phrase du produit (l'écran l'affiche) ; l'erreur technique est au journal, ci-dessus.
         echec = MSG_ECHEC_REDACTION
@@ -817,8 +817,8 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         project.processing_detail = ""
         db.commit()
         pipeline_tracker.complete_pipeline(project_id)
-    except Exception as e:
-        logger.error("Erreur « Refaire cette partie » projet %s (%s.%s): %s", project_id, part, cle, e, exc_info=True)
+    except Exception:
+        logger.error("Erreur « Refaire cette partie » projet %s (%s.%s)", project_id, part, cle, exc_info=True)
         db.rollback()
         pipeline_tracker.fail_pipeline(project_id, MSG_REFAIRE_ECHEC)
         try:
@@ -893,11 +893,9 @@ async def rewrite_passage_endpoint(
             finally:
                 couts_ia.enregistrer_collecte(user.organization_id, "reecriture_passage", collecte,
                                               reference=project_id)
-    except Exception as e:
+    except Exception:
         import logging as _logging
-        _logging.getLogger(__name__).error(
-            f"Réécriture passage échouée (projet {project_id}): {e}", exc_info=True,
-        )
+        _logging.getLogger(__name__).error("Réécriture passage échouée (projet %s)", project_id, exc_info=True)
         raise HTTPException(
             status_code=502,
             detail="La réécriture a échoué — réessayez dans un instant.",

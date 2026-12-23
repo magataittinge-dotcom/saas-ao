@@ -13,6 +13,7 @@
 | PostgreSQL `synorix` | 100 Mo - 5 Go | RGPD haute | Quotidien (03:00) | Local + restic chiffré hors du VPS |
 | `/srv/synorix/backend/uploads/` | 5 Go - 200 Go | RGPD haute | Quotidien (03:00, même passage) | restic chiffré hors du VPS (dédupliqué) |
 | `…/uploads/_journal/effacements.jsonl` (journal des effacements, § 3.3) | <1 Mo | Identifiants et dates seulement | Avec `uploads/` | Avec `uploads/` ; les gestes sur un compte partent aussi à `ALERTES_EMAIL` |
+| Journaux du serveur (`/var/log/journal`, six mois), de nginx (`/var/log/nginx`, 14 jours) et de PostgreSQL (`/var/log/postgresql`, 10 semaines) | 0,1 - 4 Go | Adresses IP, identifiants | Quotidien (03:00, même passage) | restic chiffré hors du VPS, instantané à part |
 | `/etc/synorix/synorix.env`, mot de passe de restic | <1 Ko | Critique secrets | Manuel | gestionnaire de mots de passe de Mohamed (jamais le dépôt) |
 | Configuration nginx + systemd | <1 Mo | Faible | Hebdo | Git privé |
 
@@ -24,10 +25,26 @@ Script : `deploy/sauvegarde/synorix-sauvegarde.sh` → `/usr/local/sbin/synorix-
 `deploy/systemd/synorix-sauvegarde.timer` (03:00, rattrapé au démarrage). Il fait :
 1. `pg_dump -Fc` de la base, relu par `pg_restore --list` avant de remplacer le précédent
    (`/var/backups/synorix/synorix.dump`, root, 0700) ;
-2. `restic backup` du dump et de `uploads/` vers le dépôt distant (chiffré côté serveur, dédupliqué) ;
-3. `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, puis `restic check`
+2. `restic backup` des journaux (étiquette `synorix-journaux`), puis du dump et de `uploads/` (étiquette `synorix`),
+   vers le dépôt distant (chiffrés avant l'envoi, dédupliqués) ;
+3. `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, par étiquette, puis `restic check`
    (échantillon de 1/20 des données le dimanche) ;
 4. une ligne dans le journal : `journalctl -t synorix-sauvegarde`.
+
+Les journaux ne peuvent pas faire échouer la sauvegarde des données : un problème sur leur copie est dit à la fin, code
+1, une fois le reste fait. Six mois sur le serveur et la plus vieille sauvegarde du mois (153 jours) : une ligne de
+journal vit 335 jours au plus, sous les 12 mois annoncés dans la politique de confidentialité. Les relire, sur
+n'importe quelle machine :
+
+```bash
+set -a; . /etc/synorix/sauvegarde.env; set +a
+restic snapshots --tag synorix-journaux                        # choisir la nuit : une ligne effacée ici y est encore
+restic restore latest --tag synorix-journaux --target /root/journaux
+journalctl --directory /root/journaux/var/log/journal -u synorix-api -o short-iso | tail    # puis DEPLOYMENT.md § 12.2
+```
+
+Copié pendant qu'il s'écrit, le dernier fichier du journal se relit en entier ; seul `journalctl --verify` le dit
+abîmé (essayé le 23/12/2026 avec le vrai service, 272 600 lignes relues, aucune ne manque).
 
 Réglages : `/etc/synorix/sauvegarde.env` (root 0600) — `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`,
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (clé d'application B2 limitée à un seul compartiment).
@@ -72,7 +89,7 @@ choisir un instantané d'avant l'intrusion. Les messages reçus depuis peuvent �
 ```bash
 set -a; . /etc/synorix/sauvegarde.env; set +a      # restic y lit son dépôt et ses clés
 restic snapshots --tag synorix            # choisir l'instantané (latest par défaut)
-restic restore latest --target /root/restauration --include /var/backups/synorix/synorix.dump
+restic restore latest --tag synorix --target /root/restauration --include /var/backups/synorix/synorix.dump
 pg_restore --list /root/restauration/var/backups/synorix/synorix.dump | grep -c "TABLE DATA"
 # Base vierge (le rôle synorix existe déjà, DEPLOYMENT.md §3), extension vector d'abord
 sudo -u postgres dropdb --if-exists synorix
@@ -92,7 +109,7 @@ S $V/alembic -c alembic.ini upgrade head  # ne fait rien si la base est déjà �
 À sauter si `uploads/` est intact (seule la base était à refaire).
 
 ```bash
-restic restore latest --target /root/restauration --include /srv/synorix/backend/uploads
+restic restore latest --tag synorix --target /root/restauration --include /srv/synorix/backend/uploads
 rsync -a /root/restauration/srv/synorix/backend/uploads/ /srv/synorix/backend/uploads/
 chown -R synorix:synorix /srv/synorix/backend/uploads
 ```

@@ -54,9 +54,9 @@ async def structure_text(
     plafonds_ia.inscrire(db, user, plafonds_ia.ACTION_REFORMULER)
     try:
         proposed, usage = await structure_profile_text(payload.text)
-    except Exception as e:
+    except Exception:
         import logging as _logging
-        _logging.getLogger(__name__).error(f"structure-text échoué: {e}", exc_info=True)
+        _logging.getLogger(__name__).error("structure-text échoué", exc_info=True)
         raise HTTPException(
             status_code=502,
             detail="Structuration indisponible — réessayez dans un instant.",
@@ -221,9 +221,9 @@ async def import_memoire(
     importer = MemoireImporter()
     try:
         extracted = await importer.extract(text)
-    except Exception as e:
+    except Exception:
         import logging as _logging
-        _logging.getLogger(__name__).error(f"Erreur extraction mémoire import: {e}", exc_info=True)
+        _logging.getLogger(__name__).error("Erreur extraction mémoire import", exc_info=True)
         raise HTTPException(status_code=500, detail="Le mémoire n’a pas pu être lu. Rien n’est enregistré ; réessayez dans un instant.")
     finally:
         # Coût réel de l'appel (registre `couts_ia`), même quand la réponse n'a pas pu être lue.

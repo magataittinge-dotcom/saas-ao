@@ -31,7 +31,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -41,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from models.document import Document
 from models.project import Project, ProjectDocument
+from services.journaux import motif
 
 logger = logging.getLogger(__name__)
 
@@ -281,7 +281,7 @@ def purger_ao_supprimes(
             db.rollback()
             bilan.erreurs += 1
             logger.error("Purge AO : échec sur un projet (%s), repris au prochain passage ; le suivant continue",
-                         _motif(exc))
+                         motif(exc))
     _journaliser(bilan)
     return bilan
 
@@ -352,21 +352,6 @@ def signaler_a_l_exploitant(bilan: BilanPurge, maintenant: datetime | None = Non
                            "(SYNORIX_PURGE_AO_ACTIVE=1 pour effacer) ; rappel à l'exploitant non parti "
                            "(ALERTES_EMAIL et SMTP_* à poser)", attente, bilan.jours)
     return parti
-
-
-def _motif(exc: BaseException) -> str:
-    """Ce qu'on peut écrire d'un échec sans rien citer du dossier (le texte d'une erreur peut porter un identifiant,
-    un chemin, un nom de fichier) : le type de l'erreur, l'endroit du code, et, s'ils existent, la contrainte et la
-    table que la base a opposées (noms du schéma) ou le libellé du système pour le disque."""
-    details = [type(exc).__name__]
-    ici = [cadre for cadre in traceback.extract_tb(exc.__traceback__) if cadre.filename == __file__]
-    if ici:
-        details.append(f"{ici[-1].name}, ligne {ici[-1].lineno}")
-    diag = getattr(getattr(exc, "orig", None), "diag", None)
-    details += [str(d) for d in (getattr(diag, "constraint_name", None), getattr(diag, "table_name", None)) if d]
-    if isinstance(exc, OSError) and exc.strerror:
-        details.append(exc.strerror)
-    return " ; ".join(details)
 
 
 def _journaliser(b: BilanPurge) -> None:

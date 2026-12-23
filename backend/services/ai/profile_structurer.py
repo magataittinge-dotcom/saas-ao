@@ -20,6 +20,8 @@ import re
 import unicodedata
 from typing import Optional, Tuple
 
+from services.journaux import mot_cle
+
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
@@ -114,14 +116,12 @@ async def structure_profile_text(text: str) -> Tuple[dict, dict]:
     proposed: dict = {}
     for key, value in fields.items():
         if key not in STRUCTURABLE_FIELDS:
-            logger.warning("structure-text : champ hors whitelist écarté : %r", key)
+            logger.warning("structure-text : champ hors whitelist écarté : %s", mot_cle(key))
             continue
         if not isinstance(value, str) or not value.strip():
             continue
         if not _value_grounded_in_text(value, source_norm):
-            logger.warning(
-                "structure-text : valeur inventée écartée (%s) : %r", key, value[:80],
-            )
+            logger.warning("structure-text : valeur inventée écartée (%s)", key)
             continue
         proposed[key] = value.strip()
 

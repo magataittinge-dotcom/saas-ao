@@ -6,6 +6,8 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Tuple, Any
 
+from services.journaux import fichier_sans_nom, motif
+
 logger = logging.getLogger(__name__)
 
 # ─── BTP Families ─────────────────────────────────────────────────────────────
@@ -238,7 +240,7 @@ def _extract_docx_text(path: Path) -> str:
         from services.document_processor import texte_docx
         return texte_docx(path)
     except Exception as e:
-        logger.debug(f"Lecture .docx impossible pour {path.name}: {e}")
+        logger.debug("Lecture .docx impossible (%s) : %s", fichier_sans_nom(path), motif(e))
         return ""
 
 
@@ -260,7 +262,7 @@ def _extract_pdf_text_limited(path: Path, max_pages: int = 30) -> str:
         logger.warning("Lecture des premières pages interrompue (%s)", e.raison)
         return ""
     except Exception as e2:
-        logger.debug("PDF extraction failed for %s: %s", path.name, e2)
+        logger.debug("PDF extraction failed (%s): %s", fichier_sans_nom(path), motif(e2))
         return ""
 
 
@@ -272,7 +274,7 @@ def _get_ods_sheet_names(file_path: str) -> List[str]:
         from services.lecture_ods import onglets_ods
         return [nom for nom, _lignes in onglets_ods(file_path)]
     except Exception as e:
-        logger.error(f"Erreur lecture ODS {file_path}: {e}")
+        logger.error("Erreur lecture ODS (%s) : %s", fichier_sans_nom(file_path), motif(e))
         return []
 
 
@@ -299,7 +301,7 @@ def _scan_ods_cell_content(file_path: str, sheet_names: List[str]) -> List[LotDe
                             nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
                             lots[lot_id] = LotDetection(id=lot_id, nom=nom, confidence=65, sources=["excel"])
     except Exception as e:
-        logger.debug(f"ODS cell scan failed for {file_path}: {e}")
+        logger.debug("ODS cell scan failed (%s): %s", fichier_sans_nom(file_path), motif(e))
     return list(lots.values())
 
 
@@ -373,7 +375,7 @@ def _detect_tranches_in_excel(file_path: str, wb=None) -> List[str]:
                 if tranches:
                     break
     except Exception as e:
-        logger.debug(f"Tranche detection failed for {file_path}: {e}")
+        logger.debug("Tranche detection failed (%s): %s", fichier_sans_nom(file_path), motif(e))
 
     return tranches[:8]  # Cap at 8 tranches
 
@@ -449,7 +451,7 @@ def _scan_excel_cell_content_for_lots(file_path: str, sheet_names: List[str], wb
                                 nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
                                 lots[lot_id] = LotDetection(id=lot_id, nom=nom, confidence=65, sources=["excel"])
     except Exception as e:
-        logger.debug(f"Excel cell content scan failed for {file_path}: {e}")
+        logger.debug("Excel cell content scan failed (%s): %s", fichier_sans_nom(file_path), motif(e))
 
     return list(lots.values())
 
@@ -528,13 +530,13 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
     """
     path = Path(file_path)
     if not path.exists():
-        logger.warning(f"Fichier spreadsheet introuvable : {file_path}")
+        logger.warning("Fichier spreadsheet introuvable : %s", fichier_sans_nom(file_path))
         return []
     try:
         from services.garde_archives import controler_tableur
         controler_tableur(path)   # bombe de décompression : jamais ouverte
     except Exception as e:
-        logger.warning(f"Tableur non ouvert pour la détection des lots ({path.name}) : {e}")
+        logger.warning("Tableur non ouvert pour la détection des lots (%s) : %s", fichier_sans_nom(path), motif(e))
         return []
 
     suffix = path.suffix.lower()
@@ -555,7 +557,7 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
             except xlrd.biffh.XLRDError as e:
                 err_str = str(e).lower()
                 if "password" in err_str or "encrypted" in err_str or "workbook" in err_str:
-                    logger.warning(f"Fichier Excel protégé par mot de passe : {path.name}")
+                    logger.warning("Fichier Excel protégé par mot de passe : %s", fichier_sans_nom(path))
                     return [{"id": "!!", "nom": "Fichier Excel protégé — ouvrez-le et renvoyez-le sans protection",
                              "confidence": 0, "sources": ["error"]}]
                 raise
@@ -568,7 +570,7 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
             except Exception as e:
                 err_str = str(e).lower()
                 if "password" in err_str or "encrypted" in err_str or "protected" in err_str or "invalid file" in err_str:
-                    logger.warning(f"Fichier Excel protégé par mot de passe : {path.name}")
+                    logger.warning("Fichier Excel protégé par mot de passe : %s", fichier_sans_nom(path))
                     return [{"id": "!!", "nom": "Fichier Excel protégé — ouvrez-le et renvoyez-le sans protection",
                              "confidence": 0, "sources": ["error"]}]
                 raise
@@ -582,10 +584,10 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
             return []
 
     except Exception as e:
-        logger.error(f"Erreur lecture spreadsheet {file_path}: {e}")
+        logger.error("Erreur lecture spreadsheet (%s) : %s", fichier_sans_nom(file_path), motif(e))
         return []
 
-    logger.info(f"Spreadsheet {path.name} — onglets: {sheet_names}")
+    logger.info("Tableur %s : %d onglet(s)", fichier_sans_nom(path), len(sheet_names))
 
     try:
         # ── Strategy A: sheet names ────────────────────────────────────────────
@@ -608,7 +610,7 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
         # ── AMÉLIORATION 7: detect tranches ───────────────────────────────────
         tranches = _detect_tranches_in_excel(file_path, wb=wb)
         if tranches:
-            logger.info(f"Tranches détectées dans {path.name}: {tranches}")
+            logger.info("Tableur %s : %d tranche(s) détectée(s)", fichier_sans_nom(path), len(tranches))
             # Attach tranches to all detected lots from this file
             for det in lots.values():
                 det.tranches = tranches
@@ -749,7 +751,7 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     for i, line in enumerate(scan_lines):
         if _LOT_TABLE_HEADER.search(line):
             header_idx = i
-            logger.debug(f"Tabular lot header at line {i+1}: {line.strip()!r}")
+            logger.debug("Tabular lot header at line %d", i + 1)
             break
 
     if header_idx is not None:

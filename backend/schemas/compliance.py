@@ -161,17 +161,10 @@ class RequirementFromAI(BaseModel):
     def _coherence_check(self) -> "RequirementFromAI":
         # Mismatch warnings — don't fail, just log so we can spot bad outputs.
         if self.source_kind == "dce_template" and self.expected_template_type is None:
-            logger.warning(
-                "RequirementFromAI: source_kind='dce_template' but expected_template_type is null "
-                "(exigence: %r) — keeping dce_template, downstream matcher will warn",
-                self.exigence[:80],
-            )
+            logger.warning("RequirementFromAI: source_kind='dce_template' but expected_template_type is null — "
+                           "keeping dce_template, downstream matcher will warn")
         elif self.source_kind == "vault" and self.expected_template_type is not None:
-            logger.warning(
-                "RequirementFromAI: source_kind='vault' but expected_template_type=%r "
-                "(exigence: %r) — clearing expected_template_type",
-                self.expected_template_type,
-                self.exigence[:80],
-            )
+            logger.warning("RequirementFromAI: source_kind='vault' but expected_template_type=%r — "
+                           "clearing expected_template_type", self.expected_template_type)
             object.__setattr__(self, "expected_template_type", None)
         return self

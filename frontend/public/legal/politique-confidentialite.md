@@ -32,7 +32,7 @@ et Libertés modifiée.
 
 | Catégorie | Données | Finalité |
 |---|---|---|
-| Logs techniques | Adresse IP, user-agent, horodatage des requêtes | Sécurité, débogage |
+| Logs techniques | Adresse IP, navigateur (user-agent), date et adresse de chaque requête, identifiants techniques du compte et de l'entreprise, sans nom ni contenu | Sécurité, débogage |
 | Audit log | Action, ressource cible, métadonnées | Conformité, traçabilité |
 | Stats produit | Nombre de DCE traités, plan actif | Facturation, support |
 
