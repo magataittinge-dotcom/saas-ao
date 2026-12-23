@@ -44,7 +44,8 @@ abîmée).
 
 **L'ordre compte : arrêter, restaurer, rejouer les effacements, et seulement ensuite rouvrir.** Une sauvegarde fait
 revenir ce que des clients ont fait effacer depuis. Rouvert trop tôt, le service rendrait son ancien compte à une
-personne qui l'avait supprimé, et ses tâches quotidiennes lui écriraient. Pendant l'arrêt, nginx répond 502.
+personne qui l'avait supprimé, et ses tâches quotidiennes lui écriraient. Pendant l'arrêt, les écrans affichent
+« Synorix est momentanément indisponible » (nginx répond 503 à la place de l'API).
 
 ### 3.0 Arrêter
 
