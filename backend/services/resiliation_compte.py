@@ -280,7 +280,7 @@ def executer_suppression(db, org_id: str, racine=None) -> dict:
     """Supprime l'organisation (une transaction), puis ses fichiers, puis ses comptes Clerk. Lève si la base refuse
     (après rollback : rien n'est effacé). Rend le bilan de `suppression_compte.supprimer_organisation`."""
     from models.user import User
-    from services import suppression_compte
+    from services import journal_effacements, suppression_compte
     if racine is None:
         from services.file_storage import UPLOADS_ROOT as racine
 
@@ -291,6 +291,8 @@ def executer_suppression(db, org_id: str, racine=None) -> dict:
     except Exception:
         db.rollback()
         raise
+    # Hors de la base, dès qu'elle a validé : une restauration ressusciterait ce compte (journal_effacements).
+    journal_effacements.inscrire(journal_effacements.COMPTE_SUPPRIME, org_id)
     # Purge des fichiers disque (après le commit) : plus aucune donnée personnelle résiduelle sur le serveur.
     suppression_compte.purger_fichiers(racine, org_id, bilan["project_ids"], bilan["fichiers"])
     # Puis les comptes Clerk : un échec est journalisé, la suppression des données reste acquise.
@@ -335,6 +337,7 @@ def executer_suppressions_echues(db, maintenant: datetime | None = None) -> int:
     le fournisseur : reprise dans le portail dont l'événement s'est perdu pendant une panne) est RETIRÉE, avec sa ligne
     au journal d'audit : sinon elle restait posée, et la fin de cet abonnement, des mois plus tard, effaçait tout."""
     from models.organization import Organization
+    from services import journal_effacements
 
     _purger_depenses_anonymes(db)
     maintenant = maintenant or datetime.utcnow()
@@ -347,6 +350,7 @@ def executer_suppressions_echues(db, maintenant: datetime | None = None) -> int:
             if abonnement_repris(org):
                 retirer_demande(db, org, "abonnement_renouvele")
                 db.commit()
+                journal_effacements.inscrire(journal_effacements.COMPTE_DEMANDE_RETIREE, org_id)
                 logger.info("Suppression programmée retirée : l'abonnement renouvelle (org=%s)", org_id)
                 continue
             faites += supprimer_si_demande(db, org)

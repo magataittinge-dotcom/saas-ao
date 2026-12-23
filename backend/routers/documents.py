@@ -14,7 +14,7 @@ from schemas.document import DocumentResponse, DocumentUpdateRequest
 from routers.auth import get_auth_user
 from services.audit_logger import log_action
 from services.file_storage import FileStorage
-from services import depot_cases, depot_controles, upload_validation
+from services import depot_cases, depot_controles, journal_effacements, upload_validation
 from services.vault_classifier import (
     category_for_type,
     compute_document_status,
@@ -304,6 +304,8 @@ def delete_document(
         raise HTTPException(status_code=404, detail="Document introuvable")
     doc.deleted_at = datetime.utcnow()
     db.commit()
+    journal_effacements.inscrire(journal_effacements.OBJET_SUPPRIME, user.organization_id, type_objet="document",
+                                 objet=doc_id, quand=doc.deleted_at)
     log_action(
         db, user, "vault.delete",
         target_type="document", target_id=doc_id,
@@ -329,6 +331,8 @@ def restore_document(
     doc.deleted_at = None
     db.commit()
     db.refresh(doc)
+    journal_effacements.inscrire(journal_effacements.OBJET_RESTAURE, user.organization_id, type_objet="document",
+                                 objet=doc_id)
     log_action(
         db, user, "vault.restore",
         target_type="document", target_id=doc_id,

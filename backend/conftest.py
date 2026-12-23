@@ -181,6 +181,13 @@ def client(test_user):
 
 
 @pytest.fixture(autouse=True)
+def _journal_des_effacements_jetable(monkeypatch, tmp_path):
+    """Le journal des effacements vit hors de la base (services/journal_effacements.py) : en test il s'écrit dans le
+    dossier jetable du test, jamais dans `uploads/`."""
+    monkeypatch.setenv("SYNORIX_JOURNAL_EFFACEMENTS", str(tmp_path / "journal" / "effacements.jsonl"))
+
+
+@pytest.fixture(autouse=True)
 def _depot_ia_jamais_reelle(monkeypatch):
     """Aucun appel payant en test : l'extraction du dépôt par rubrique refuse de parler au fournisseur. Les tests du
     dépôt installent un modèle simulé (tests/depot_fabrique.py : `modele`)."""

@@ -591,6 +591,7 @@ def delete_project(
     """Soft-delete: set deleted_at instead of removing rows.
     The project keeps its files and history for 30 days, then a cron may purge."""
     from datetime import datetime
+    from services import journal_effacements
     from services.audit_logger import log_action
 
     from services.cache import org_cache
@@ -598,6 +599,8 @@ def delete_project(
     project = _get_project_or_404(project_id, user.organization_id, db)
     project.deleted_at = datetime.utcnow()
     db.commit()
+    journal_effacements.inscrire(journal_effacements.OBJET_SUPPRIME, user.organization_id, type_objet="projet",
+                                 objet=project_id, quand=project.deleted_at)
     org_cache.invalidate(f"dashboard_stats:{user.organization_id}")
     log_action(
         db, user, "project.delete",
@@ -630,6 +633,9 @@ def restore_project(
     project.deleted_at = None
     db.commit()
     db.refresh(project)
+    from services import journal_effacements
+    journal_effacements.inscrire(journal_effacements.OBJET_RESTAURE, user.organization_id, type_objet="projet",
+                                 objet=project_id)
     log_action(
         db, user, "project.restore",
         target_type="project", target_id=project_id,

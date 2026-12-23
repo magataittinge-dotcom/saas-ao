@@ -16,6 +16,7 @@ from models.qualification import Qualification
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.qualification import QualificationCreate, QualificationResponse, QualificationUpdate
+from services import journal_effacements
 from services.audit_logger import log_action
 
 router = APIRouter()
@@ -103,5 +104,7 @@ def delete_qualification(
     q = _trouver(db, user, qualification_id)
     q.deleted_at = datetime.utcnow()
     db.commit()
+    journal_effacements.inscrire(journal_effacements.OBJET_SUPPRIME, user.organization_id, type_objet="qualification",
+                                 objet=q.id, quand=q.deleted_at)
     log_action(db, user, "qualification.delete", target_type="qualification", target_id=q.id,
                extra={"famille": q.famille})
