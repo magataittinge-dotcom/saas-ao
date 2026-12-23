@@ -126,7 +126,8 @@ def rejouer(db: Session, *, appliquer: bool = False, racine: Path | None = None)
         prevue, creee = en_base[org_id]
         quand = je.lire_date(ligne["quand"])
         if ligne["evenement"] == je.COMPTE_SUPPRIME:
-            if creee is not None and creee > quand:
+            # À la seconde, comme le journal : supprimé dans la seconde de sa création, il n'est pas « créé après ».
+            if creee is not None and creee.replace(microsecond=0) > quand:
                 bilan.a_regarder.append(f"compte {org_id} créé après sa suppression au journal")
                 continue
             bilan.comptes_a_supprimer.append(org_id)

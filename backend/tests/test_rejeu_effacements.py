@@ -119,6 +119,16 @@ def test_un_compte_cree_apres_sa_suppression_au_journal_n_est_jamais_supprime(db
     assert db_session.get(Organization, "org-a") is not None and db_session.query(Project).count() == 1
 
 
+def test_un_compte_supprime_dans_la_seconde_de_sa_creation_est_supprime_de_nouveau(db_session, tmp_path):
+    """Le journal note à la seconde, la base à la microseconde : ce compte n'est pas « créé après sa suppression »."""
+    _compte(db_session, "org-a", cree=datetime(2026, 6, 1, 10, 0, 0, 700_000))
+    je.inscrire(je.COMPTE_SUPPRIME, "org-a", quand=datetime(2026, 6, 1, 10, 0, 0, 900_000))
+    bilan = rejeu_effacements.rejouer(db_session, appliquer=True, racine=tmp_path)
+    assert bilan.comptes_a_supprimer == ["org-a"] and bilan.a_regarder == [] and bilan.erreurs == []
+    db_session.expire_all()
+    assert db_session.get(Organization, "org-a") is None
+
+
 def test_un_compte_absent_de_la_base_ne_demande_rien(db_session):
     je.inscrire(je.COMPTE_SUPPRIME, "org-partie", quand=datetime(2026, 6, 1))
     je.inscrire(je.OBJET_SUPPRIME, "org-partie", type_objet="projet", objet="p-parti", quand=datetime(2026, 5, 1))

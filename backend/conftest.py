@@ -58,6 +58,8 @@ os.environ.setdefault("ESSAI_EXIGE_SIRET", "0")
 # les tests ne partent jamais vers le vrai projet. Pour lancer la suite exprès avec le suivi allumé (vers un faux
 # service d'ingestion) : SYNORIX_TEST_SENTRY_DSN.
 os.environ["SENTRY_DSN"] = os.environ.get("SYNORIX_TEST_SENTRY_DSN", "")
+# Aucun test n'écrit à l'exploitant : avec un vrai .env, chaque suppression de compte simulée partirait par e-mail.
+os.environ["ALERTES_EMAIL"] = ""
 
 import pytest  # noqa: E402
 from fastapi import Request  # noqa: E402
