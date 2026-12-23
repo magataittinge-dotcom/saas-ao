@@ -12,6 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 import routers.auth as auth_mod
+from models.audit_log import AuditLog
 from models.organization import Organization
 from models.user import User
 
@@ -73,6 +74,24 @@ def test_compte_deja_relie_a_un_autre_clerk(db_session, compte_local, monkeypatc
     assert user.id == "u-loc" and user.clerk_id == "clerk-nouveau"
     alertes = [r.getMessage() for r in caplog.records if r.name == "routers.auth"]
     assert alertes and all("patron@" not in a for a in alertes)
+
+
+def test_un_compte_retrouve_par_son_adresse_laisse_une_trace(db_session, compte_local, monkeypatch):
+    """Un compte supprimé revient avec une sauvegarde ; la personne se réinscrit et le retrouve : cette trace, datée,
+    empêche le rejeu des effacements de l'effacer sous ses pieds (audit de décembre, point 20). Se connecter à un compte
+    déjà relié n'en laisse pas : une ligne par connexion ne dirait rien."""
+    def traces():
+        return [(t.user_id, t.organization_id, t.target_id) for t in
+                db_session.query(AuditLog).filter(AuditLog.action == "compte.relie")]
+    fiche = _clerk([_adresse("e1", "patron@exemple.test")], principale="e1")
+    with pytest.raises(HTTPException):
+        _sync(monkeypatch, db_session, _clerk([_adresse("e1", "patron@exemple.test", "unverified")], principale="e1"))
+    assert traces() == []
+    for clerk_id in ("clerk-1", "clerk-1", "clerk-2"):
+        _sync(monkeypatch, db_session, fiche, clerk_id=clerk_id)
+    assert traces() == [("u-loc", "org-loc", "u-loc")] * 2
+    _sync(monkeypatch, db_session, _clerk([_adresse("e1", "neuf@exemple.test")], principale="e1"), clerk_id="clerk-3")
+    assert len(traces()) == 2                                       # un compte neuf n'est pas un compte retrouvé
 
 
 def test_messages_sobres():

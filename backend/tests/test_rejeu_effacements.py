@@ -45,7 +45,8 @@ def _compte(db, org_id, *, clerk=None, cree=datetime(2026, 1, 5, 9, 0), prevue=N
     db.commit()
     db.add_all([User(id=f"u-{org_id}", email=f"jean.dupont@{org_id}.invalid", name="Jean Dupont",
                      organization_id=org_id, clerk_id=clerk),
-                Project(id=f"p-{org_id}", organization_id=org_id, name="Groupe scolaire Jules Ferry")])
+                Project(id=f"p-{org_id}", organization_id=org_id, name="Groupe scolaire Jules Ferry",
+                        created_at=cree)])
     db.commit()
 
 
@@ -127,6 +128,60 @@ def test_un_compte_supprime_dans_la_seconde_de_sa_creation_est_supprime_de_nouve
     assert bilan.comptes_a_supprimer == ["org-a"] and bilan.a_regarder == [] and bilan.erreurs == []
     db_session.expire_all()
     assert db_session.get(Organization, "org-a") is None
+
+
+AVANT, SUPPRIME_LE, APRES = datetime(2026, 5, 20, 9, 0), datetime(2026, 6, 1, 10, 0), datetime(2026, 6, 2, 9, 0)
+
+
+@pytest.mark.parametrize("trace,garde", [
+    (lambda: AuditLog(user_id="u-org-a", organization_id="org-a", action="document.upload", created_at=APRES), True),
+    (lambda: AuditLog(user_id="u-org-a", organization_id="org-a", action="compte.relie", created_at=APRES), True),
+    (lambda: Project(id="p-neuf", organization_id="org-a", name="AO", created_at=APRES), True),
+    (lambda: AuditLog(user_id="u-org-a", organization_id="org-a", action="document.upload", created_at=AVANT), False),
+    (lambda: AuditLog(user_id="u-org-a", organization_id="org-a", action="document.upload",
+                      created_at=SUPPRIME_LE.replace(microsecond=400_000)), False),
+    (lambda: AuditLog(user_id=None, organization_id="org-a", action="tache", created_at=APRES), False),
+    (lambda: AuditLog(user_id="u-org-b", organization_id="org-b", action="document.upload", created_at=APRES), False),
+], ids=["geste d'une personne après", "reconnexion après", "AO créé après", "geste d'avant, revenu avec la sauvegarde",
+        "geste dans la seconde de la suppression", "tâche automatique après", "geste dans un autre compte"])
+def test_un_compte_revenu_ou_quelqu_un_a_travaille_depuis_n_est_pas_supprime(db_session, tmp_path, trace, garde):
+    """Service rouvert avant le rejeu : la personne, réinscrite avec la même adresse, a retrouvé son ancien compte et
+    y travaille. Le supprimer effacerait son travail : à l'exploitant de voir avec elle."""
+    _compte(db_session, "org-a", cree=AVANT)
+    _compte(db_session, "org-b", cree=AVANT)
+    db_session.add(trace())
+    db_session.commit()
+    je.inscrire(je.COMPTE_SUPPRIME, "org-a", quand=SUPPRIME_LE)
+    bilan = rejeu_effacements.rejouer(db_session, appliquer=True, racine=tmp_path)
+    attendu = ["compte org-a utilisé depuis sa suppression au journal"] if garde else []
+    assert bilan.a_regarder == attendu and bilan.erreurs == []
+    assert bilan.comptes_a_supprimer == ([] if garde else ["org-a"])
+    db_session.expire_all()
+    assert (db_session.get(Organization, "org-a") is not None) is garde
+    assert db_session.get(Organization, "org-b") is not None
+
+
+@pytest.mark.parametrize("prevue", [None, datetime(2026, 5, 31)], ids=["sans demande", "demande encore en base"])
+def test_un_compte_que_son_client_garde_n_est_plus_signale_ni_efface(db_session, tmp_path, prevue):
+    """L'exploitant a vu avec la personne : elle garde son compte. La demande de suppression encore en base part aussi,
+    sinon la tâche quotidienne effacerait le compte à sa place."""
+    _compte(db_session, "org-a", cree=AVANT, prevue=prevue)
+    db_session.add(AuditLog(user_id="u-org-a", organization_id="org-a", action="compte.relie", created_at=APRES))
+    db_session.commit()
+    je.inscrire(je.COMPTE_DEMANDE, "org-a", echeance=datetime(2026, 5, 31), quand=datetime(2026, 5, 25))
+    je.inscrire(je.COMPTE_SUPPRIME, "org-a", quand=SUPPRIME_LE)
+    assert rejeu_effacements.garder(db_session, "org-a") is True
+    bilan = rejeu_effacements.rejouer(db_session, appliquer=True, racine=tmp_path)
+    assert bilan.a_regarder == [] and bilan.comptes_a_supprimer == [] and bilan.demandes_a_reposer == []
+    assert bilan.demandes_a_retirer == (["org-a"] if prevue else [])
+    db_session.expire_all()
+    assert db_session.get(Organization, "org-a").suppression_prevue_le is None
+    assert rejeu_effacements.rejouer(db_session).a_faire == 0
+
+
+def test_garder_un_compte_inconnu_n_ecrit_rien(db_session):
+    assert rejeu_effacements.garder(db_session, "org-inconnue") is False
+    assert je.lire() == ([], 0)
 
 
 def test_un_compte_absent_de_la_base_ne_demande_rien(db_session):
@@ -474,7 +529,7 @@ def test_le_bilan_en_clair(db_session, tmp_path, poser):
     assert "- À remettre à la corbeille (1) : projet p-1" in texte
     assert "- À effacer de nouveau (1) : membre m-1" in texte
     texte = rejeu_effacements.rejouer(db_session, appliquer=True, racine=tmp_path).en_texte()
-    assert texte.splitlines()[1] == "Rejeu appliqué : 6 refait."
+    assert texte.splitlines()[1] == "Rejeu appliqué : 6 refaits."
 
 
 def test_pas_une_requete_par_ligne_du_journal(db_session):
@@ -535,7 +590,7 @@ def test_surveillance_une_base_restauree_sans_rejeu_alerte_sans_rien_refaire(db_
         bilan = rejeu_effacements.surveiller(db_session)
     assert bilan.a_faire == 6 and bilan.applique is False
     assert _etat(db_session) == avant                                   # rien n'est refait d'office
-    assert "ALERTE effacements : 6 à refaire, 0 lignes illisibles" in caplog.text
+    assert "ALERTE effacements : 6 à refaire, 0 à regarder, 0 lignes illisibles" in caplog.text
     assert len(messages) == 1
     sujet, corps = messages[0]
     assert "journal des effacements" in sujet
@@ -550,8 +605,20 @@ def test_surveillance_une_ligne_illisible_est_signalee(db_session, messages, cap
     with caplog.at_level(logging.ERROR, logger="services.rejeu_effacements"):
         bilan = rejeu_effacements.surveiller(db_session)
     assert bilan.a_faire == 0 and bilan.illisibles == 1
-    assert "ALERTE effacements : 0 à refaire, 1 lignes illisibles" in caplog.text
-    assert len(messages) == 1 and "illisibles" in messages[0][1]
+    assert "ALERTE effacements : 0 à refaire, 0 à regarder, 1 lignes illisibles" in caplog.text
+    assert len(messages) == 1 and "1 illisibles" in messages[0][1]
+
+
+def test_surveillance_une_ligne_qui_ne_colle_pas_a_la_base_est_signalee(db_session, messages, caplog):
+    """Personne ne lit la sortie de la commande tous les jours : ce qu'elle laisse « à regarder » revient par e-mail
+    jusqu'à ce que l'exploitant ait tranché."""
+    _compte(db_session, "org-a", cree=datetime(2026, 7, 1))
+    je.inscrire(je.COMPTE_SUPPRIME, "org-a", quand=datetime(2026, 6, 1))
+    messages.clear()
+    with caplog.at_level(logging.ERROR, logger="services.rejeu_effacements"):
+        rejeu_effacements.surveiller(db_session)
+    assert "ALERTE effacements : 0 à refaire, 1 à regarder, 0 lignes illisibles" in caplog.text
+    assert len(messages) == 1 and "compte org-a créé après sa suppression au journal" in messages[0][1]
 
 
 def test_l_entretien_quotidien_elague_puis_surveille(db_session, messages):
@@ -658,6 +725,32 @@ def test_commande_code_2_quand_il_faut_regarder(db_session, tmp_path, capsys):
         f.write("ligne abimee\n")
     assert _commande() == 2
     assert "1 lignes illisibles" in capsys.readouterr().err
+
+
+def test_commande_code_2_quand_une_ligne_ne_colle_pas_a_la_base(db_session, capsys):
+    """La vérification finale (« 0 à refaire ») ne doit pas passer pour bonne s'il reste un cas à trancher."""
+    _compte(db_session, "org-a", cree=datetime(2026, 7, 1))
+    je.inscrire(je.COMPTE_SUPPRIME, "org-a", quand=datetime(2026, 6, 1))
+    assert _commande() == 2 and _commande("--appliquer") == 2
+    assert capsys.readouterr().out.count("compte org-a créé après sa suppression au journal") == 2
+
+
+def test_commande_garder(db_session, capsys):
+    _compte(db_session, "org-a", cree=AVANT)
+    db_session.add(AuditLog(user_id="u-org-a", organization_id="org-a", action="compte.relie", created_at=APRES))
+    db_session.commit()
+    je.inscrire(je.COMPTE_SUPPRIME, "org-a", quand=SUPPRIME_LE)
+    assert _commande() == 2
+    assert "compte org-a utilisé depuis sa suppression au journal" in capsys.readouterr().out
+    assert _commande("--garder", "org-faute-de-frappe") == 2               # rien d'écrit, rien de simulé
+    sortie = capsys.readouterr()
+    assert "org-faute-de-frappe : rien n'est noté" in sortie.err and sortie.out == ""
+    assert _commande("--garder", "org-a") == 0
+    sortie = capsys.readouterr().out
+    assert "org-a : gardé" in sortie and "0 à refaire" in sortie
+    assert _commande("--appliquer") == 0
+    db_session.expire_all()
+    assert db_session.get(Organization, "org-a") is not None
 
 
 def test_commande_code_2_quand_un_element_echoue(db_session, poser, monkeypatch, capsys, tmp_path):

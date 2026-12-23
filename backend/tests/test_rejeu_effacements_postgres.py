@@ -468,7 +468,7 @@ def test_serveur_perdu_les_messages_recus_suffisent_pour_les_comptes(pg, poste, 
     rejeu = _commande(pg.url, "--ajouter", str(colles), "--appliquer")
     assert rejeu.returncode == 0, rejeu.stderr
     assert "0 lignes ajoutées au journal, 4 déjà connues" in rejeu.stdout
-    assert "Rejeu appliqué : 3 refait." in rejeu.stdout
+    assert "Rejeu appliqué : 3 refaits." in rejeu.stdout
 
     apres = _hors_traces_du_rejeu(_etat(pg.Session))
     avant, sauvegarde = _hors_traces_du_rejeu(avant_la_panne), _hors_traces_du_rejeu(a_la_sauvegarde)

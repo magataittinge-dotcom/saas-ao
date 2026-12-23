@@ -14,8 +14,10 @@ Pour chaque compte et chaque objet, seul le DERNIER geste du journal compte :
 - objet ressorti de la corbeille, encore dedans : ressorti ;
 - personne retirée de l'équipe, revenue : retirée de nouveau.
 Une ligne qui ne colle pas à la base (objet d'une autre organisation, compte créé après sa « suppression ») ne
-déclenche rien : elle est comptée à part, à regarder à la main. Rien n'est demandé au fournisseur de paiement : chez
-lui, rien n'a été restauré.
+déclenche rien : elle est comptée à part, à regarder à la main. De même un compte supprimé, revenu, où quelqu'un est
+passé depuis : le service a été rouvert avant le rejeu, et la personne, réinscrite avec la même adresse, a retrouvé son
+ancien compte. ``garder`` note qu'elle le garde. Rien n'est demandé au fournisseur de paiement : chez lui, rien n'a été
+restauré.
 
 Simulation par défaut : rien n'est changé, le bilan dit ce qui le serait. Ce qui est refait reçoit une ligne neuve au
 journal, datée du rejeu : une sauvegarde prise entre la restauration et le rejeu contient encore ce qui vient d'être
@@ -29,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, func, update
 from sqlalchemy.orm import Session
 
 from services import journal_effacements as je
@@ -70,7 +72,7 @@ class Bilan:
                 + len(self.a_effacer_de_nouveau))
 
     def en_texte(self) -> str:
-        verbe = "refait" if self.applique else "à refaire"
+        verbe = ("refaits" if self.a_faire > 1 else "refait") if self.applique else "à refaire"
         lignes = [f"Journal des effacements : {self.lignes} lignes lues, {self.illisibles} illisibles.",
                   f"{'Rejeu appliqué' if self.applique else 'SIMULATION, rien n’est changé'} : {self.a_faire} {verbe}."]
         for titre, valeurs in (("Comptes supprimés revenus dans la base", self.comptes_a_supprimer),
@@ -103,6 +105,23 @@ def _derniers_gestes(lignes: list[dict]) -> tuple[dict, dict]:
     return comptes, objets
 
 
+def _dernier_usage(db: Session, comptes: list[str]) -> dict[str, datetime]:
+    """Par compte, la dernière chose qu'une personne y a faite : un geste au journal d'audit (s'y reconnecter avec un
+    nouveau compte Clerk en est un, ``compte.relie``), ou un AO créé. Les traces des tâches automatiques (``user_id``
+    vide) ne comptent pas."""
+    from models.audit_log import AuditLog
+    from models.project import Project
+    derniers: dict[str, datetime] = {}
+    for paquet in _par_paquets(comptes):
+        for modele, filtre in ((AuditLog, AuditLog.user_id.isnot(None)), (Project, Project.id.isnot(None))):
+            for org_id, quand in (db.query(modele.organization_id, func.max(modele.created_at))
+                                  .filter(modele.organization_id.in_(paquet), filtre)
+                                  .group_by(modele.organization_id)):
+                if quand is not None:
+                    derniers[org_id] = max(quand, derniers.get(org_id, quand))
+    return derniers
+
+
 def rejouer(db: Session, *, appliquer: bool = False, racine: Path | None = None) -> Bilan:
     """Compare le journal à la base et, avec ``appliquer``, refait ce qui manque. Un échec sur un compte ou un objet
     est noté au bilan (``erreurs``) et les suivants continuent. Lève seulement si le journal ou la base ne se lisent
@@ -119,6 +138,7 @@ def rejouer(db: Session, *, appliquer: bool = False, racine: Path | None = None)
         for oid, prevue, creee in db.query(Organization.id, Organization.suppression_prevue_le,
                                            Organization.created_at).filter(Organization.id.in_(paquet)):
             en_base[oid] = (prevue, creee)
+    usages = _dernier_usage(db, [oid for oid in sorted(en_base) if comptes[oid]["evenement"] == je.COMPTE_SUPPRIME])
     supprimes: set[str] = set()
     for org_id, ligne in sorted(comptes.items()):
         if org_id not in en_base:
@@ -129,6 +149,9 @@ def rejouer(db: Session, *, appliquer: bool = False, racine: Path | None = None)
             # À la seconde, comme le journal : supprimé dans la seconde de sa création, il n'est pas « créé après ».
             if creee is not None and creee.replace(microsecond=0) > quand:
                 bilan.a_regarder.append(f"compte {org_id} créé après sa suppression au journal")
+                continue
+            if org_id in usages and usages[org_id].replace(microsecond=0) > quand:
+                bilan.a_regarder.append(f"compte {org_id} utilisé depuis sa suppression au journal")
                 continue
             bilan.comptes_a_supprimer.append(org_id)
             supprimes.add(org_id)
@@ -183,6 +206,14 @@ def rejouer(db: Session, *, appliquer: bool = False, racine: Path | None = None)
     return bilan
 
 
+def garder(db: Session, org_id: str) -> bool:
+    """Un compte supprimé au journal, revenu avec la sauvegarde, que son client a repris et veut garder : sa
+    suppression est notée annulée, le rejeu ne l'efface plus. Faux si la base n'a pas ce compte, ou si le journal ne
+    s'écrit pas."""
+    from models.organization import Organization
+    return db.get(Organization, org_id) is not None and je.inscrire(je.COMPTE_DEMANDE_RETIREE, org_id)
+
+
 def _refaire(db: Session, bilan: Bilan, quoi: str, geste) -> None:
     try:
         geste()
@@ -232,21 +263,22 @@ def _effacer(db: Session, modele, ident: str, ligne: dict) -> None:
 def surveiller(db: Session) -> Bilan:
     """Passage quotidien : la base contredit-elle le journal ? En marche normale, non : chaque geste est validé par
     la base avant d'être écrit au journal. Un écart veut dire qu'une sauvegarde a été restaurée sans rejeu (ou qu'une
-    ligne n'a pas pu s'écrire : il y a alors eu une alerte « journal des effacements »). Une ligne illisible est
-    signalée aussi : le geste qu'elle portait ne serait pas rejoué. Rien n'est refait ici : l'exploitant est prévenu,
-    par une ligne ERROR et par e-mail, chaque jour tant que l'écart dure, et décide."""
+    ligne n'a pas pu s'écrire : il y a alors eu une alerte « journal des effacements »). Une ligne illisible ou qui
+    ne colle pas à la base est signalée aussi : le geste qu'elle portait ne serait pas rejoué. Rien n'est refait ici :
+    l'exploitant est prévenu, par une ligne ERROR et par e-mail, chaque jour tant que l'écart dure, et décide."""
     bilan = rejouer(db, appliquer=False)
-    if bilan.a_faire or bilan.illisibles:
-        logger.error("ALERTE effacements : %d à refaire, %d lignes illisibles au journal (sauvegarde restaurée sans "
-                     "rejeu ?) ; voir docs/BACKUP_RECOVERY.md § 3.3", bilan.a_faire, bilan.illisibles)
+    if bilan.a_faire or bilan.a_regarder or bilan.illisibles:
+        logger.error("ALERTE effacements : %d à refaire, %d à regarder, %d lignes illisibles au journal (sauvegarde "
+                     "restaurée sans rejeu ?) ; voir docs/BACKUP_RECOVERY.md § 3.3", bilan.a_faire,
+                     len(bilan.a_regarder), bilan.illisibles)
         from services import alertes_exploitant
         alertes_exploitant.envoyer(
             "Synorix : le journal des effacements demande un regard",
             "La base contredit le journal des effacements (des données effacées y sont revenues, ou une demande de "
-            "suppression n'y est plus dans le même état), ou des lignes du journal sont illisibles.\n\n"
+            "suppression n'y est plus dans le même état), ou des lignes du journal demandent un regard.\n\n"
             "Après une restauration : lancer le rejeu (docs/BACKUP_RECOVERY.md, § 3.3).\n"
             "Sans restauration récente : ne rien appliquer, et chercher une alerte « journal des effacements » "
             "(une ligne n'a pas pu s'écrire).\n"
-            "Lignes illisibles : ouvrir uploads/_journal/effacements.jsonl, corriger ou retirer la ligne abîmée.\n\n"
+            "À regarder à la main, ou lignes illisibles : même paragraphe, « Ce que la commande laisse ».\n\n"
             + bilan.en_texte() + "\n")
     return bilan

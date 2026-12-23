@@ -11,6 +11,7 @@ from starlette.requests import Request as StarletteRequest
 from database import get_db
 from config import get_settings
 from services.rate_limit import limiter
+from models.audit_log import AuditLog
 from models.user import User
 from models.organization import Organization
 from schemas.auth import SyncRequest
@@ -161,6 +162,10 @@ def _sync_clerk_user(clerk_user_id: str, db: Session) -> User:
         if user.clerk_id and user.clerk_id != clerk_user_id:
             logger.warning("Compte %s relié à un nouveau compte Clerk (adresse principale vérifiée)", user.id)
         user.clerk_id = clerk_user_id
+        # Une personne vient de retrouver ce compte par son adresse : le rejeu des effacements lit cette trace, et
+        # n'efface pas d'office un compte supprimé, revenu avec une sauvegarde, où elle s'est reconnectée.
+        db.add(AuditLog(user_id=user.id, organization_id=user.organization_id, action="compte.relie",
+                        target_type="user", target_id=user.id))
         db.commit()
         db.refresh(user)
         return user
