@@ -38,6 +38,7 @@ def _smtp_configured() -> bool:
 def _send_email(to: List[str], subject: str, body: str) -> None:
     """Envoi SMTP texte sobre. Lève en cas d'échec — l'appelant absorbe."""
     import smtplib
+    import ssl
     from email.message import EmailMessage
 
     s = get_settings()
@@ -48,7 +49,9 @@ def _send_email(to: List[str], subject: str, body: str) -> None:
     msg.set_content(body + "\n\n— Synorix")
 
     with smtplib.SMTP(s.SMTP_HOST, int(s.SMTP_PORT or 587), timeout=10) as smtp:
-        smtp.starttls()
+        # Sans contexte, smtplib chiffre mais ne vérifie pas à qui il parle : mot de passe et message partiraient
+        # vers n'importe quel certificat.
+        smtp.starttls(context=ssl.create_default_context())
         if s.SMTP_USER:
             smtp.login(s.SMTP_USER, s.SMTP_PASSWORD)
         smtp.send_message(msg)
