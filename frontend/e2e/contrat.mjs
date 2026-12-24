@@ -79,7 +79,9 @@ export const PIECE_JOINTE = 'Déclaration du candidat (DC2)'
 // backend/services/rate_limit.py (patienter), lib/repriseEnvoi.ts (repriseEnvoi), lib/depotDossier.ts (deuxLotsReperes,
 // dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne), components/project/LotOuvert.tsx
 // (changerDeLot), lib/lotsSuivis.ts (états, finAnalyse, finRedaction, autreLot), lib/coutAnalyse.ts (lancerDeux, lancerUne),
-// components/project/DossierModifie.tsx + lib/dossierModifie.ts (dossierChange, nouvelleVersion, analyserDeNouveau).
+// components/project/DossierModifie.tsx + lib/dossierModifie.ts (dossierChange, nouvelleVersion, pieceAjoutee, analyserDeNouveau),
+// components/project/ChangementsAcheteur.tsx (changementsAcheteur), components/project/ListeDeFaits.tsx (voirDansLeDossier),
+// components/project/source/{PanneauSource,VuesSource}.tsx (fermerExtrait, texteExact).
 export const PARCOURS_2 = {
   choisirPiece: 'Choisir',
   remplacerPiece: 'Remplacer',
@@ -133,6 +135,11 @@ export const PARCOURS_2 = {
   remplacerAncienne: 'Remplacer l’ancienne',
   dossierChange: 'Le dossier a changé depuis l’analyse de ce lot',
   nouvelleVersion: 'Nouvelle version : ',
+  pieceAjoutee: 'Pièce ajoutée : ',
+  changementsAcheteur: 'Ce que l’acheteur a changé',
+  voirDansLeDossier: 'Voir dans le dossier',
+  fermerExtrait: 'Fermer l’extrait du dossier',
+  texteExact: 'Texte exact de la page 1 · ',
   dossierModifie: 'Dossier modifié',
   analyserDeNouveau: 'Analyser de nouveau',
   changerDeLot: 'changer de lot',
