@@ -80,8 +80,7 @@ def test_filled_dpgf_gives_present(client, db_session, test_org, patched_uploads
     resp = _upload_completed(client, p.id, item.id, content)
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["status"] == "present"
-    assert "DPGF" in (body["details"] or "")
+    assert (body["status"], body["motif"]) == ("present", None)
 
 
 def test_dpgf_with_empty_lines_gives_warning_with_detail(
@@ -98,7 +97,7 @@ def test_dpgf_with_empty_lines_gives_warning_with_detail(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["status"] == "warning"
-    assert "vide" in (body["details"] or "").lower()
+    assert body["motif"].startswith("DPGF : 2 lignes sans prix")
 
 
 def test_non_dpgf_template_untouched_by_checker(client, db_session, test_org, patched_uploads):

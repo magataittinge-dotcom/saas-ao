@@ -10,10 +10,11 @@ import { comptesDetailles } from '@/lib/resumePieces'
 import { pieceDemandee } from '@/lib/exportDossier'
 import type { ChecklistItem } from '@/types'
 
-const MOTIF = 'Ni votre raison sociale ni votre SIRET n’apparaissent dans le texte de ce formulaire : relisez-le avant le dépôt. Fichier déposé : DC1_rempli.pdf.'
+const MOTIF = 'Ni votre raison sociale ni votre SIRET n’apparaissent dans le texte de ce formulaire : relisez-le avant le dépôt.'
 const formulaire = (over: Partial<ChecklistItem>): ChecklistItem => ({
   id: 'f', project_id: 'p', document_type_required: 'dc1_template', source_kind: 'dce_template',
-  status: 'warning', document_group: 'completer', completed_project_doc_id: 'doc-rempli', details: MOTIF, ...over,
+  status: 'warning', document_group: 'completer', completed_project_doc_id: 'doc-rempli',
+  details: 'DC1 — Lettre de candidature', depot_nom: 'DC1_rempli.pdf', motif: MOTIF, ...over,
 })
 const rien = async () => {}
 const rendre = (item: ChecklistItem) => renderToStaticMarkup(
@@ -36,10 +37,11 @@ test('une pièce « À relire » reste demandée au dépôt et ne compte pas « 
   assert.equal(pieceDemandee({ status: 'warning', a_relire: true }), true)
 })
 
-test('la ligne : le mot, le motif, la version déposée, « Remplacer »', () => {
+test('la ligne : le mot, le fichier, le motif, la version déposée, « Remplacer »', () => {
   const html = rendre(formulaire({ a_relire: true }))
   assert.match(html, /À relire/)
   assert.doesNotMatch(html, /Date de validité à confirmer/)
+  assert.match(html, />DC1_rempli\.pdf</)
   assert.match(html, /Ni votre raison sociale ni votre SIRET/)
   assert.match(html, /Voir la version déposée/)
   assert.match(html, /Remplacer/)
@@ -48,7 +50,13 @@ test('la ligne : le mot, le motif, la version déposée, « Remplacer »', () =>
 })
 
 test('un formulaire en attente (rien de déposé) garde sa ligne d’aujourd’hui', () => {
-  const html = rendre(formulaire({ status: 'manquant', completed_project_doc_id: undefined, details: '' }))
+  const html = rendre(formulaire({ status: 'manquant', completed_project_doc_id: undefined, details: '', depot_nom: null, motif: null }))
   assert.match(html, /Déposer le formulaire/)
   assert.doesNotMatch(html, /À relire|Voir la version déposée/)
+})
+
+test('« Non concerné » avec un fichier déposé : son nom reste, plus son motif ; il se retire par le menu', () => {
+  const html = rendre(formulaire({ status: 'non_applicable', a_relire: false }))
+  assert.match(html, />DC1_rempli\.pdf</)
+  assert.doesNotMatch(html, /Ni votre raison sociale/)
 })

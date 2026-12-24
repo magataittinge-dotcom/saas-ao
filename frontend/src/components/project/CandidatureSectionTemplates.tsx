@@ -124,7 +124,6 @@ function TemplateRow({
 
   // B7 : un formulaire « À relire » est déposé lui aussi : sa version se voit, et il se remplace.
   const isPresent = item.status === 'present' || !!item.a_relire
-  const isWarning = item.status === 'warning'
   const hasTemplate = !!item.template_project_doc_id
   const officialUrl = OFFICIAL_FORM_URLS[item.document_type_required]
   const label = nomPiece(item.document_type_required, null)
@@ -159,7 +158,7 @@ function TemplateRow({
   // Espaces insécables du français : « Fichier déposé : X » ne se coupe plus avant les deux-points (B7).
   const precision = espacesFr((item.details ?? '').trim())
   // D'où vient le formulaire, en une ligne : le fichier déposé, sinon le modèle à compléter (avec son lien), puis la source.
-  const modele = item.jointe && item.piece_nom ? item.piece_nom : nonConcernee || isWarning ? null : hasTemplate ? 'Modèle de l’acheteur à compléter'
+  const modele = item.depot_nom ? item.depot_nom : nonConcernee ? null : hasTemplate ? 'Modèle de l’acheteur à compléter'
     // Type (b) : modèle officiel — normal qu'il ne soit pas au DCE. Aucun numéro de formulaire : service-public (F32144, F32106)
     // classe DC1/DC2/DUME en « Modèle de document ». Type (a) introuvable : à réclamer, pas une erreur.
     : officialUrl ? 'Modèle officiel (ministère de l’Économie)' : 'À demander au maître d’ouvrage'
@@ -182,6 +181,7 @@ function TemplateRow({
             <Bouton asChild variante="lien"><a href={completedHref} target="_blank" rel="noreferrer" onClick={ouvrirAvecJeton}>Voir la version déposée</a></Bouton>
           )}
         </p>
+        {item.a_relire && item.motif && <p className="mt-0.5 break-words text-sm text-fg-2">{espacesFr(item.motif)}</p>}
         {/* Signature : case seulement si elle est demandée, sinon la mention */}
         <SignatureLigne item={item} onToggleSignature={onToggleSignature} onOpenSource={onOpenSource} />
         {depot && <p className="piece-note">{depot}</p>}

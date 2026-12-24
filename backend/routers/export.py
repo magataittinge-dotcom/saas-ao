@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, defer, joinedload
 
 from database import get_db, rendre_connexion
 from models.user import User
-from models.project import ProjectDocument
+from models.project import TYPE_AE, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
 from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
@@ -188,6 +188,7 @@ def get_export_detail(
             document_group=item.document_group or "fournir",
             jointe=jointe, piece_nom=piece_nom, valable_jusqu_au=valable_jusqu_au,
             a_relire=formulaire_a_relire(item),   # B7 : la règle de Pièces (schemas/compliance)
+            depot_nom=item.depot_nom, motif=item.motif,
             obligation=lire_obligation(item), phase=lire_phase(item),
             # « Déposé le … par … » et source de la signature lue dans le RC (bloc 9)
             depose_le=item.depose_le, depose_par=item.depose_par,
@@ -490,17 +491,15 @@ class PlanZip:
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
 
 
-# DPGF/AE complétés par l'utilisateur → 02_Offre ; le reste (DC1, DC2,
-# déclaration sur l'honneur…) → 01_Candidature.
-OFFER_COMPLETED_TYPES = {"dpgf_template", "acte_engagement_template"}
+# Un formulaire rempli se range d'après sa ligne : l'offre (prix, engagement, cadre de réponse), sinon la candidature.
+_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse"}
 
 
 def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_docs,
                  memoire, docs_par_id: dict, nommer: bool = True) -> PlanZip:
-    """Ce que le ZIP contient, dans l'ordre : pièces du coffre (ordre du RC,
-    chacune UNE fois même liée à deux lignes, jamais expirée), formulaires
-    remplis, mémoire, annexes, DPGF remplie. Un fichier absent du serveur
-    n'est pas listé : il est signalé « à redéposer »."""
+    """Ce que le ZIP contient, dans l'ordre : ce que porte la liste des pièces (ordre du RC ; pièce du coffre, jamais
+    expirée, ou formulaire rempli, chacun UNE fois même lié à deux lignes ; rien pour « Non concerné »), mémoire,
+    annexes, DPGF remplie. Un fichier absent du serveur n'est pas listé : il est signalé « à redéposer »."""
     from models.document import Document
     from models.organization import Organization
     from services.export_naming import apply_convention, detect_naming_convention
@@ -556,33 +555,29 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         _signaler(doc.id, f"{doc.file_name} : à renouveler{quand} — laissée hors du dossier")
         return True
 
-    # ── 01_Candidature : pièces du coffre liées, dans l'ordre du RC ───────────
+    # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
+    formulaires = {d.id: d for d in project_docs if d.is_user_completed}
     compteur = 0
     for ci in sorted(checklist_items,
                      key=lambda c: c.rc_position if c.rc_position is not None else 999_999):
-        doc = docs_par_id.get(ci.linked_document_id) if ci.linked_document_id else None
-        if not doc or doc.id in plan.coffre_joint or doc.id in signales or _hors_dossier(doc):
-            continue   # un même document lié à deux lignes ne part qu'une fois
-        entree = _ajouter("01_Candidature", _piece_arcname(compteur + 1, doc.file_name),
-                          doc.file_url, "coffre", doc.id, doc.file_name, document_id=doc.id)
-        if entree:
-            compteur += 1
-            plan.coffre_joint[doc.id] = entree
-
-    # ── Formulaires remplis par l'utilisateur (DC1, DC2, AE, DPGF…) ──────────
-    for doc in project_docs:
-        if not getattr(doc, "is_user_completed", False):
+        if ci.status == "non_applicable":
             continue
-        if (doc.type or "autre") in OFFER_COMPLETED_TYPES:
-            entree = _ajouter("02_Offre", doc.file_name, doc.file_url, "complete", doc.id,
-                              doc.file_name, document_projet_id=doc.id)
-        else:
+        doc = docs_par_id.get(ci.linked_document_id)
+        rempli = formulaires.get(ci.completed_project_doc_id)
+        if doc and doc.id not in plan.coffre_joint and doc.id not in signales and not _hors_dossier(doc):
             entree = _ajouter("01_Candidature", _piece_arcname(compteur + 1, doc.file_name),
-                              doc.file_url, "complete", doc.id, doc.file_name,
-                              document_projet_id=doc.id)
-            compteur += 1 if entree else 0
-        if entree:
-            plan.projet_joint[doc.id] = entree
+                              doc.file_url, "coffre", doc.id, doc.file_name, document_id=doc.id)
+            if entree:
+                compteur += 1
+                plan.coffre_joint[doc.id] = entree
+        if rempli and rempli.id not in plan.projet_joint:
+            offre = ci.document_type_required in _TYPES_DE_L_OFFRE
+            entree = _ajouter("02_Offre" if offre else "01_Candidature",
+                              rempli.file_name if offre else _piece_arcname(compteur + 1, rempli.file_name),
+                              rempli.file_url, "complete", rempli.id, rempli.file_name, document_projet_id=rempli.id)
+            if entree:
+                compteur += not offre
+                plan.projet_joint[rempli.id] = entree
 
     # ── 02_Offre : mémoire technique, généré à l'export (PDF ; Word sans LibreOffice)
     if memoire:
@@ -613,11 +608,10 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
     # L'AE se dépose complété ; sa signature vient à l'attribution
     # (ATTRI1 ; service-public R17445, F23784) : « non signé » était faux.
-    has_completed_ae = any(
-        (d.type or "") == "acte_engagement_template" and getattr(d, "is_user_completed", False)
-        for d in project_docs
-    )
-    if not has_completed_ae and any((d.type or "") == "acte_engagement_template" for d in project_docs):
+    lignes_ae = [c for c in checklist_items if c.document_type_required == TYPE_AE]
+    attendu = (any(c.status != "non_applicable" for c in lignes_ae) if lignes_ae
+               else any(d.type == TYPE_AE and not d.is_user_completed for d in project_docs))
+    if attendu and not any(c.completed_project_doc_id in plan.projet_joint for c in lignes_ae):
         plan.avertissements.append("Acte d'engagement complété : à joindre")
     return plan
 

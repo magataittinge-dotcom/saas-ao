@@ -38,7 +38,7 @@ test('formulaire : « Prêt » et le nom du fichier, jamais « Complété »', (
     <CandidatureSectionTemplates
       projectId="p"
       items={[ligne({ id: 'f', document_type_required: 'dc1_template', source_kind: 'dce_template',
-        document_group: 'completer', jointe: true, piece_nom: 'DC1_rempli.pdf', completed_project_doc_id: 'c' })]}
+        document_group: 'completer', jointe: true, depot_nom: 'DC1_rempli.pdf', completed_project_doc_id: 'c' })]}
       onUploadCompleted={async () => {}}
     />,
   )

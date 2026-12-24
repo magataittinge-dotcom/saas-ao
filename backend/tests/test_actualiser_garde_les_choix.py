@@ -62,7 +62,8 @@ def _choix_de_l_utilisateur(client, db):
                  json={"signature_confirmed": True})
     # trame déposée et contrôlée : la DPGF remplie a des lignes sans prix
     dpgf = db.get(ChecklistItem, l["dpgf_template"].id)
-    dpgf.completed_project_doc_id, dpgf.status, dpgf.details = "dpgf-remplie", "warning", "DPGF : 2 ligne(s) sans prix"
+    dpgf.completed_project_doc_id, dpgf.status = "dpgf-remplie", "warning"
+    db.get(ProjectDocument, "dpgf-remplie").controle = {"motif": "DPGF : 2 lignes sans prix"}
     db.commit()
 
 
@@ -70,6 +71,7 @@ def test_actualiser_garde_tous_les_choix_et_le_score(client, db_session, test_or
     _seed(db_session, test_org.id)
     _choix_de_l_utilisateur(client, db_session)
     score_avant = client.get(f"/api/projects/{PID}/checklist/score").json()
+    intitule = _lignes(db_session)["dpgf_template"].details
 
     _generer(client)
     l = _lignes(db_session)
@@ -78,7 +80,7 @@ def test_actualiser_garde_tous_les_choix_et_le_score(client, db_session, test_or
     assert l["acte_engagement_template"].signature_confirmed is True
     assert l["dpgf_template"].completed_project_doc_id == "dpgf-remplie"
     assert l["dpgf_template"].status == "warning"
-    assert l["dpgf_template"].details == "DPGF : 2 ligne(s) sans prix"
+    assert (l["dpgf_template"].details, l["dpgf_template"].motif) == (intitule, "DPGF : 2 lignes sans prix")
     assert client.get(f"/api/projects/{PID}/checklist/score").json() == score_avant
 
 

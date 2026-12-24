@@ -19,16 +19,16 @@ from fastapi import (
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
 from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
-from services import stockage
+from services import formulaires_remplis, stockage
+from services.checklist_builder import statut_du_depot
 from services.file_storage import _safe_filename, nom_depose
-from services.journaux import motif
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -42,6 +42,7 @@ _COMPLETED_ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".xlsx", ".xlsm", ".
 # souvent un scan PDF de 10 à 20 pages, jusqu'à 20-30 Mo en couleur à 300 dpi :
 # 50 Mo (plafond inchangé, désormais appliqué avant toute lecture).
 _COMPLETED_MAX_SIZE = 50 * 1024 * 1024
+_LIGNE_DISPARUE = "Cette pièce n’est plus dans la liste. Rechargez la page."
 
 router = APIRouter()
 from services.rate_limit import limiter  # S1.2 — limiter partagé (org-keyed)
@@ -147,8 +148,6 @@ def _avec_le_fait_jointe(db: Session, project, items, org_id: str) -> list:
         ligne = ChecklistItemResponse.model_validate(item)
         ligne.jointe, ligne.piece_nom, ligne.valable_jusqu_au = _etat_piece(item, docs_lies, docs_projet, plan)
         ligne.valable_jusqu_au = ligne.valable_jusqu_au or _fin_validite_liee(item, docs_lies)
-        depot = docs_projet.get(item.completed_project_doc_id)
-        ligne.depot_nom = depot.file_name if depot else None
         reponse.append(ligne)
     return reponse
 
@@ -166,7 +165,10 @@ async def upload_completed_template(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """User uploads a completed copy of a DCE template (DC1 signé, DPGF rempli, …)."""
+    """Dépôt d'un formulaire rempli (DC1 signé, acte d'engagement, tableau de prix) sur sa ligne : il remplace le précédent."""
+    from models.organization import Organization
+    from services.raison_sociale import raison_sociale_de
+
     _get_project_or_404(project_id, user.organization_id, db)
     item = _get_checklist_item_or_404(item_id, project_id, db)
 
@@ -184,7 +186,6 @@ async def upload_completed_template(
     stockage.verifier_avant_depot(db, user.organization_id, request)
     regle = RegleDepot(_COMPLETED_ALLOWED_EXTENSIONS, _COMPLETED_MAX_SIZE, "PDF, DOCX, XLSX, XLSM, XLS ou ODS")
     with await recevoir_fichier(request, file, regle) as recu:
-        ext = recu.extension
         file_size = recu.taille
         # Store under projects/<id>/completed so file_serve._authorize_path accepts it
         # (it scopes access by reading the second path segment as the project_id).
@@ -192,96 +193,26 @@ async def upload_completed_template(
         rel_path = Path("projects") / project_id / "completed" / stored_name
         abs_path = UPLOADS_ROOT / rel_path
         await recu.enregistrer_sous(abs_path)   # copie hors de la boucle
-    file_url = f"/uploads/{rel_path.as_posix()}"
 
-    # Deduce the ProjectDocument.type from the linked template (e.g. 'dc1_template').
-    # Fallback to 'autre' when the template reference is missing — covers the rare
-    # case where the IA flagged a template but no template was uploaded in the DCE.
-    doc_type = "autre"
-    if item.template_project_doc_id:
-        template = db.query(ProjectDocument).filter(
-            ProjectDocument.id == item.template_project_doc_id,
-            ProjectDocument.project_id == project_id,
-        ).first()
-        if template:
-            doc_type = template.type
+    type_ = formulaires_remplis.type_de(item)
+    org = db.get(Organization, user.organization_id)
+    raison_sociale, siret = raison_sociale_de(org, db), getattr(org, "siret", None)
 
-    # Les contrôles lisent le fichier hors de la boucle : ils passent AVANT la première écriture envoyée à la base, qui ne
-    # garde ainsi aucun verrou pendant qu'ils tournent (tests/test_api_jamais_figee.py).
-    item.marquer_depose(user)
-    item.status = "present"
-    if item.details:
-        item.details = f"Template complété : {safe_name}"
-    # B7 — un PDF rempli ne compte « prêt » que s'il porte la raison sociale ou le SIRET du profil.
-    if ext == ".pdf":
-        await _controler_pdf_rempli(item, abs_path, safe_name, user, db)
-
-    # ── C12 : une DPGF re-uploadée passe au contrôle formel automatique ──────
-    # (lignes vides, totaux) — on lit le CONTRAT, jamais de jugement de prix.
-    if doc_type == "dpgf_template" and ext in (".xlsx", ".xlsm", ".xls", ".ods"):
-        from services.dpgf_checker import check_dpgf
-        try:
-            # R8 — parse openpyxl/xlrd hors event-loop (règle WSL2).
-            report = await asyncio.to_thread(check_dpgf, abs_path)
-        except Exception as exc:
-            logger.warning("Contrôle DPGF impossible (ligne %s) : %s", item_id, motif(exc))
-            report = None
-        if report is not None:
-            if report.get("valid") and not report.get("nb_lignes_vides"):
-                item.status = "present"
-                item.details = (
-                    f"DPGF vérifiée : {report.get('nb_lignes_remplies', 0)} lignes remplies"
-                    + (f", total {report['total_ht']:,.2f} € HT".replace(",", " ")
-                       if report.get("total_ht") else "")
-                )
-            else:
-                item.status = "warning"
-                vides = report.get("nb_lignes_vides", 0)
-                warnings_txt = " · ".join(report.get("warnings", [])[:3])
-                item.details = (
-                    f"DPGF : {vides} {'lignes' if vides > 1 else 'ligne'} sans prix"
-                    + (f" — {warnings_txt}" if warnings_txt else "")
-                )
-
-    def ranger() -> None:       # dans un fil : la ligne de l'AO peut être tenue par une autre demande
-        pd = ProjectDocument(
-            project_id=project_id,
-            type=doc_type,
-            file_url=file_url,
-            file_name=safe_name,
-            file_size=file_size,
-            is_user_completed=True,
-        )
-        db.add(pd)
-        db.flush()  # need pd.id before updating item
-        item.completed_project_doc_id = pd.id
-        db.commit()
-        db.refresh(item)
-
-    await asyncio.to_thread(ranger)
-    return item
-
-
-async def _controler_pdf_rempli(item: ChecklistItem, chemin: Path, nom: str, user: User, db: Session) -> None:
-    """B7 — lit le texte du PDF déposé (hors event-loop, jamais conservé) et passe la ligne « À relire »
-    (statut ``warning``, motif dans ``details``) s'il ne porte ni la raison sociale ni le SIRET du profil."""
-    from models.organization import Organization
-    from services.controle_formulaire import controle_formulaire_rempli
-    from services.document_processor import DocumentProcessor
-    from services.raison_sociale import raison_sociale_de
+    def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
+        rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
+        controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret)
+        ligne = formulaires_remplis.deposer(db, project_id, item_id, user, url=f"/uploads/{rel_path.as_posix()}",
+                                            nom=safe_name, taille=file_size, controle=controle)
+        return ChecklistItemResponse.model_validate(ligne) if ligne is not None else None
 
     try:
-        texte, _pages, _avertissement = await asyncio.to_thread(
-            DocumentProcessor().extract_ex, chemin, nom, 30)
-    except Exception as exc:   # extract_ex ne lève pas ; garde-fou : le dépôt ne casse jamais
-        logger.warning("Lecture du formulaire rempli impossible : %s", type(exc).__name__)
-        texte = ""
-    org = db.get(Organization, user.organization_id)
-    motif = controle_formulaire_rempli(
-        texte, raison_sociale=raison_sociale_de(org, db), siret=getattr(org, "siret", None))
-    if motif:
-        item.status = "warning"
-        item.details = f"{motif} Fichier déposé : {nom}."
+        reponse = await asyncio.to_thread(ranger)
+        if reponse is None:
+            raise HTTPException(status_code=404, detail=_LIGNE_DISPARUE)
+    except Exception:       # rien n'est rangé : le fichier ne reste pas seul sur le disque
+        abs_path.unlink(missing_ok=True)
+        raise
+    return reponse
 
 
 class LinkVaultDocBody(BaseModel):
@@ -319,6 +250,8 @@ def link_vault_document(
     if not doc:
         raise HTTPException(status_code=404, detail="Document du coffre-fort introuvable.")
 
+    if item.linked_document_id not in (None, doc.id):
+        item.effacer_depot()        # la signature confirmée était celle de l'autre pièce
     item.linked_document_id = doc.id
     item.marquer_depose(user)
     item.status = _vault_doc_status(doc)
@@ -335,7 +268,7 @@ class ChecklistItemPatch(BaseModel):
     receives the user's free-form comment (kept for export traceability)."""
     status: Optional[str] = None  # one of CHECKLIST_STATUSES + 'non_applicable'
     details: Optional[str] = None
-    unlink: Optional[bool] = False  # detach linked vault / completed template
+    unlink: Optional[bool] = False  # pièce du coffre seulement ; un formulaire rempli se retire par DELETE /documents/{id}
     # C12 — « Je confirme avoir signé » : demandé seulement quand
     # checklist_matcher.signature_requise le dit (RC qui l'exige, DSH)
     signature_confirmed: Optional[bool] = None
@@ -372,9 +305,8 @@ def patch_checklist_item(
     if payload.details is not None:
         item.details = payload.details[:500]
 
-    if payload.unlink:
+    if payload.unlink and item.linked_document_id:
         item.linked_document_id = None
-        item.completed_project_doc_id = None
         item.effacer_depot()
         if item.status == "present":
             item.status = "manquant"
@@ -432,11 +364,8 @@ def _statut_des_faits(item: ChecklistItem, org_id: str, db: Session) -> str:
             Document.deleted_at.is_(None),
         ).first() if item.linked_document_id else None
         return _vault_doc_status(doc) if doc else "manquant"
-    complet = db.query(ProjectDocument.id).filter(
-        ProjectDocument.id == item.completed_project_doc_id,
-        ProjectDocument.project_id == item.project_id,
-    ).first() if item.completed_project_doc_id else None
-    return "present" if complet else "manquant"
+    depose = item.completed_project_doc
+    return statut_du_depot(depose) if depose is not None else "manquant"
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -451,7 +380,7 @@ def _get_checklist_item_or_404(item_id: str, project_id: str, db: Session) -> Ch
         ChecklistItem.project_id == project_id,
     ).first()
     if not item:
-        raise HTTPException(status_code=404, detail="Cette pièce n’est plus dans la liste. Rechargez la page.")
+        raise HTTPException(status_code=404, detail=_LIGNE_DISPARUE)
     return item
 
 

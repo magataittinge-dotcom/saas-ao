@@ -32,6 +32,14 @@ test('un tableau de prix déposé porte son nom et un menu ; sans dépôt, ni l�
   assert.match(depose, /Remplacer le tableau/)
 })
 
+test('un tableau à corriger garde le nom de la pièce ; ce que le contrôle a relevé est dit dessous', () => {
+  const html = ecran([ligne({ status: 'warning', completed_project_doc_id: 'rempli', depot_nom: 'DPGF_lot3.xlsx', a_relire: true, motif: 'DPGF : 2 lignes sans prix' })])
+  assert.match(html, />Décomposition du prix \(DPGF\)</)
+  assert.match(html, /DPGF\u00a0: 2 lignes sans prix/)
+  // une ligne sans libellé (contrôlée avant que le motif ait sa place) porte le nom de son type
+  assert.match(ecran([ligne({ details: undefined })]), />Tableau des prix \(DPGF\)</)
+})
+
 test('le geste est dans le menu de la ligne, seulement quand un fichier y est déposé', () => {
   const formulaires = sansCommentaires(lire('src/components/project/CandidatureSectionTemplates.tsx'))
   assert.match(formulaires, /onRetirer && item\.completed_project_doc_id && <MenuElement onSelect=\{\(\) => onRetirer\(item\)\}>Retirer le fichier déposé</)

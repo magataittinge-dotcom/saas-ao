@@ -305,8 +305,9 @@ export interface ChecklistItem {
   template_project_doc_id?: string
   completed_project_doc_id?: string
   status: ChecklistStatus
-  /** B7 — formulaire rempli déposé, à relire avant le dépôt (fait du serveur ; le motif est dans `details`). */
+  /** B7 — formulaire rempli déposé, à relire avant le dépôt (fait du serveur) ; pourquoi : `motif`. */
   a_relire?: boolean
+  motif?: string | null
   details?: string
   source_in_rc?: string
   signature_confirmed?: boolean

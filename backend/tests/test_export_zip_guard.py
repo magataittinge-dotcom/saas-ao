@@ -260,7 +260,7 @@ def test_export_zip_includes_memoire_technique(client, seeded_project):
 def test_export_zip_includes_user_completed_project_doc(
     client, seeded_project, db_session, uploads_workspace,
 ):
-    """When a project_doc is flagged is_user_completed=True, include it."""
+    """A filled form deposited on its checklist line goes into the ZIP."""
     db_session.add(ProjectDocument(
         id="pdoc-ae-signed",
         project_id=seeded_project.id,
@@ -268,6 +268,10 @@ def test_export_zip_includes_user_completed_project_doc(
         file_url=uploads_workspace("AE_signe_final.pdf"),
         file_name="AE_signe_final.pdf",
         is_user_completed=True,
+    ))
+    db_session.add(ChecklistItem(
+        project_id=seeded_project.id, document_type_required="acte_engagement_template", source_kind="dce_template",
+        status="present", completed_project_doc_id="pdoc-ae-signed",
     ))
     db_session.commit()
 

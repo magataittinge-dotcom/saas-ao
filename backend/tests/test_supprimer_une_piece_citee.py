@@ -104,7 +104,6 @@ def test_un_formulaire_rempli_supprime_redevient_a_fournir(monde):
     intitule = ligne.details
     _piece(monde, "rempli", is_user_completed=True)
     ligne.completed_project_doc_id, ligne.status = "rempli", "present"
-    ligne.details = "Template complété : rempli.docx"
     ligne.signature_confirmed = True
     ligne.marquer_depose(utilisateur)
     db.commit()
@@ -246,7 +245,7 @@ def test_tout_un_dossier_se_supprime_en_une_fois(monde, monkeypatch):
     _piece(monde, "rempli", is_user_completed=True)
     _piece(monde, "rc", type_="rc")
     ligne = _exigence_dc1(monde)
-    assert (ligne.template_project_doc_id, ligne.completed_project_doc_id) == ("dc1", "rempli")
+    ligne.completed_project_doc_id, ligne.status = "rempli", "present"
     db.get(Project, AO).lots_detectes = [{"id": "lot1", "nom": "Lot 1"}]
     db.commit()
     refaites = []

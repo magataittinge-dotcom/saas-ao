@@ -31,6 +31,8 @@ import type { Project, ChecklistItem, Document } from '@/types'
 import { messageErreur } from '@/lib/erreurs'
 import { messageActualisation, type EtatActualisation } from '@/lib/actualisation'
 import { nomTrame } from '@/lib/nomTrame'
+import { nomPiece } from '@/lib/nomsPieces'
+import { espacesFr } from '@/lib/espacesFr'
 
 interface Props { project: Project }
 
@@ -376,6 +378,7 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
   const [busy, setBusy] = useState<'dl' | 'up' | null>(null)
   const done = item.status === 'present'
   const warn = item.status === 'warning'
+  const nom = nomPiece(item.document_type_required, item.details)
 
   // 1.16 — un téléchargement ou un dépôt qui échoue est dit sur la pièce, avec « Réessayer »
   const [echec, setEchec] = useState<{ message: string; relancer: () => void } | null>(null)
@@ -394,7 +397,7 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
   return (
     <LignePiece
       id={item.id}
-      nom={item.details ?? ''}
+      nom={nom}
       sous={<>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-fg-2">
           {item.lot && <span>{libelleLot(item.lot)}</span>}
@@ -407,6 +410,7 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
             </Bouton>
           )}
         </p>
+        {item.motif && <p className="mt-0.5 break-words text-sm text-fg-2">{espacesFr(item.motif)}</p>}
         <EntreeFichier
           ref={inputRef}
           accept=".xlsx,.xls,.xlsm,.ods,.pdf"
@@ -428,7 +432,7 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
         </Bouton>
       )}
       menu={item.completed_project_doc_id && (
-        <MenuPoints libelle={`Autres actions pour ${item.details ?? 'ce tableau'}`}>
+        <MenuPoints libelle={`Autres actions pour ${nom}`}>
           <MenuElement onSelect={() => { void run('dl', () => onDownload(item, true), 'Le téléchargement du tableau déposé n’a pas abouti.') }}>
             Télécharger le fichier déposé
           </MenuElement>

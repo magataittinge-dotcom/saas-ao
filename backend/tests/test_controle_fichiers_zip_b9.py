@@ -142,6 +142,7 @@ def uploads(tmp_path, monkeypatch):
 
 
 def _dossier(db, org_id, uploads, pid="p-b9", exigence=None):
+    from models.checklist_item import ChecklistItem
     from models.compliance_item import ComplianceItem
     from models.memoire import MemoireTechnique
     from models.project import Project, ProjectDocument
@@ -150,6 +151,9 @@ def _dossier(db, org_id, uploads, pid="p-b9", exigence=None):
     (dossier / "u_DC2.docx").write_bytes(_docx("Chiffre d'affaires : [À COMPLÉTER : CA 2025]"))
     (dossier / "u_AE.pdf").write_bytes(b"0" * 1_500_000)
     db.add(Project(id=pid, organization_id=org_id, name="AO B9"))
+    db.add_all([ChecklistItem(project_id=pid, document_type_required=type_, source_kind="dce_template", status="present",
+                              completed_project_doc_id=f"{pid}-{suffixe}")
+                for suffixe, type_ in (("dc2", "dc2_template"), ("ae", "acte_engagement_template"))])
     db.add_all([
         ProjectDocument(id=f"{pid}-dc2", project_id=pid, type="dc2_template", is_user_completed=True,
                         file_url=f"/uploads/projects/{pid}/completed/u_DC2.docx", file_name="DC2 rempli.docx"),

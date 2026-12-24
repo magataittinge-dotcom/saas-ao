@@ -22,7 +22,7 @@ def sans_note_regroupement(texte: Optional[str]) -> Optional[str]:
 def formulaire_a_relire(ligne) -> bool:
     """B7 — règle unique de « À relire » (ligne de checklist en base ou réponse) : un formulaire rempli déposé que le
     contrôle n'a pas pu relier à l'entreprise (PDF sans la raison sociale ni le SIRET du profil, scan sans texte, DPGF
-    avec des lignes sans prix) ; le motif est dans ``details``. Jamais bloquant : le fichier part dans le ZIP.
+    avec des lignes sans prix) ; pourquoi : ``motif``. Jamais bloquant : le fichier part dans le ZIP.
     Lue par GET /checklist, la réponse du dépôt et GET /export/detail : les écrans Pièces et Export disent la même chose."""
     return (ligne.source_kind == "dce_template" and bool(ligne.completed_project_doc_id)
             and ligne.status == "warning")
@@ -73,6 +73,8 @@ class ChecklistItemResponse(BaseModel):
     valable_jusqu_au: Optional[date] = None
     # Le formulaire (ou le tableau de prix) rempli déposé sur la ligne, « À relire » compris : son nom de fichier.
     depot_nom: Optional[str] = None
+    # Pourquoi il est « À relire » (`ChecklistItem.motif`) ; `details` est le nom de la pièce, que le dépôt ne change pas.
+    motif: Optional[str] = None
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.
     depose_le: Optional[datetime] = None
     depose_par: Optional[str] = None
@@ -117,7 +119,7 @@ class ChecklistItemResponse(BaseModel):
     @property
     def a_relire(self) -> bool:
         """B7 — formulaire rempli déposé mais à relire avant le dépôt (PDF sans la raison sociale ni le SIRET du
-        profil, scan sans texte, DPGF avec des lignes sans prix) : le motif est dans ``details``. Jamais bloquant."""
+        profil, scan sans texte, DPGF avec des lignes sans prix) : pourquoi, dans ``motif``. Jamais bloquant."""
         return formulaire_a_relire(self)
 
 
