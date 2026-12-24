@@ -34,7 +34,7 @@ from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX
 from services.garde_archives import controler_tableur
 from services.journaux import motif
 from services.lecture_ods import onglets_ods
-from services.document_tagger import get_documents_for_lot, rattache_au_lot
+from services.document_tagger import est_commune, get_documents_for_lot, rattache_au_lot
 
 logger = logging.getLogger(__name__)
 
@@ -371,13 +371,15 @@ def _numero_dans_nom(nom_onglet: str) -> Optional[str]:
     return cle_lot(m.group(1)) if m else None
 
 
-def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str]) -> set:
+def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str], cite: bool = False) -> set:
     """Classeur de plusieurs lots : rang des onglets du lot.
 
     L'intitulé du lot (lu dans le RC) départage : sur un vrai DCE, l'acheteur avait
     titré « LOT 05 » deux onglets, dont celui du lot 04. Le numéro de l'onglet
     (titre « LOT 05 : … » ou nom « Lot 5 ») ne sert qu'à départager deux onglets
-    aussi ressemblants, ou quand l'intitulé n'apprend rien."""
+    aussi ressemblants, ou quand l'intitulé n'apprend rien. Un classeur dont le nom
+    cite ce lot parmi d'autres (`cite`) rend, à défaut, les onglets qui ne se disent
+    pas d'un autre."""
     fiches = []
     for rang, (nom, lignes) in enumerate(onglets(chemin)):
         debut = list(islice(lignes, _ZONE_LUE))
@@ -385,15 +387,16 @@ def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str]) -> set
         if entete is None:
             continue
         numeros, texte_titres = _titres_de_lot(debut, entete[0])
-        numero = numeros == {cible} or (not numeros and _numero_dans_nom(nom) == cible)
+        numeros = numeros or {_numero_dans_nom(nom)} - {None}
         score = _ressemblance(libelle_lot or "", f"{nom} {texte_titres}")
-        fiches.append((rang, score, numero))
+        fiches.append((rang, score, numeros))
     meilleur = max((score for _, score, _ in fiches), default=0.0)
     if meilleur >= _RESSEMBLANCE_MIN:
         retenues = [f for f in fiches if f[1] == meilleur]
-        numerotees = [f for f in retenues if f[2]]
+        numerotees = [f for f in retenues if f[2] == {cible}]
         return {rang for rang, _, _ in (numerotees or retenues)}
-    return {rang for rang, _, numero in fiches if numero}
+    return ({rang for rang, _, numeros in fiches if numeros == {cible}}
+            or {rang for rang, _, numeros in fiches if cite and (not numeros or cible in numeros)})
 
 
 # ─── Liste du lot ───────────────────────────────────────────────────────────────
@@ -417,9 +420,9 @@ def _candidats(documents, lot_id: Optional[str], lots_du_rc=None) -> list:
 
 
 def _specifique(doc, cible: Optional[str], lots_du_rc=None) -> bool:
-    """La pièce ne concerne que ce lot, ou l'un de ses sous-lots (pas « all »)."""
+    """La pièce ne concerne que ce lot, ou ses sous-lots (pas « all »)."""
     etiquettes = [t for t in (doc.related_lots or []) if t not in ("all", "info")]
-    return cible is not None and any(rattache_au_lot(t, cible, lots_du_rc) for t in etiquettes)
+    return cible is not None and bool(etiquettes) and all(rattache_au_lot(t, cible, lots_du_rc) for t in etiquettes)
 
 
 def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path,
@@ -442,7 +445,7 @@ def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path
             # Pièce propre au lot (ou marché sans lot) : tous ses onglets de DPGF.
             # Classeur de plusieurs lots : seulement les onglets de ce lot.
             choisis = (None if cible is None or _specifique(doc, cible, lots_du_rc)
-                       else _onglets_du_lot(chemin, cible, libelle_lot))
+                       else _onglets_du_lot(chemin, cible, libelle_lot, cite=not est_commune(doc.related_lots)))
             if choisis is not None and not choisis:
                 continue
             for rang, (nom_onglet, lignes) in enumerate(onglets(chemin)):

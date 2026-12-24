@@ -29,7 +29,7 @@ from services.ai.dce_analyzer import (
     DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
 )
 from services.document_tagger import (
-    est_commune, get_documents_for_lot, _normalize_lot_num,
+    concerne_tous_les_lots, get_documents_for_lot, _normalize_lot_num,
 )
 from services.critical_fields import cle_lot
 from services.dpgf_ouvrages import texte_ouvrages_du_lot
@@ -444,7 +444,7 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     parts: list = []
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
     for doc, texte in _sections([d for d in docs if pour_un_lot(d) and (seules is None or d.id in seules)], all_docs, truncated):
-        (communs if est_commune(doc.related_lots) else parts).append(texte)
+        (communs if concerne_tous_les_lots(doc.related_lots, lots_du_rc) else parts).append(texte)
     ouvrages = texte_ouvrages_du_lot(all_docs, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc) if seules is None else ""
     if ouvrages:
         parts.append(ouvrages)

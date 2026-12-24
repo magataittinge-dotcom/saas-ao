@@ -9,48 +9,9 @@ import unicodedata
 from typing import List, Optional
 
 from models.project import DCE_TEMPLATE_TYPES, PIECES_REUNIES, TYPE_ADDITIF
+from services.lots_cites import lots_cites
 
 logger = logging.getLogger(__name__)
-
-# ─── Lot number extraction from filename ──────────────────────────────────────
-
-_LOT_NUM_IN_FNAME = re.compile(
-    # « lot » en début de mot : « ilot 2 » ou « pilote » ne sont pas un lot.
-    r'(?<![^\W\d_])lot[\s_\-]*(?:n[°ºo]?\.?|[°º])?[\s_\-]*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)',
-    re.IGNORECASE,
-)
-# « Lot 02 et 03 », « lot 5 & 6 » : le second numéro, juste après le premier.
-_LOT_ET_AUTRE = re.compile(r'\s*(?:et|&)\s*(?:lot\s*)?[nN°]*\s*(\d{1,2}[A-Za-z]?)(?!\d|\.\d)', re.IGNORECASE)
-
-
-def _num_canonique(raw: str) -> str:
-    """« 05 » → « 5 », « 01a » → « 1a », sous-lot « 7.1 » → « 7a » (comme lot_detector)."""
-    raw = raw.strip()
-    sous_lot = re.fullmatch(r'(\d{1,2})\.(\d{1,2})', raw)
-    if sous_lot and 1 <= int(sous_lot.group(2)) <= 26:
-        raw = f"{sous_lot.group(1)}{chr(96 + int(sous_lot.group(2)))}"
-    return re.sub(r'^0+(?=\d)', '', raw)
-
-
-def _extract_lot_num_from_filename(filename: str) -> Optional[str]:
-    """Extract and normalize lot number from filename. '05' → '5', '1A' → '1A'."""
-    m = _LOT_NUM_IN_FNAME.search(filename)
-    if not m:
-        return None
-    return _num_canonique(m.group(1))
-
-
-def _extract_lot_nums_from_filename(filename: str) -> List[str]:
-    """Tous les lots cités : « CCTP Lot 02 et 03 » → ['2', '3']."""
-    m = _LOT_NUM_IN_FNAME.search(filename)
-    if not m:
-        return []
-    nums = [_num_canonique(m.group(1))]
-    suite = _LOT_ET_AUTRE.match(filename, m.end())
-    if suite:
-        nums.append(_num_canonique(suite.group(1)))
-    return nums
-
 
 # ─── Informational document detection ─────────────────────────────────────────
 
@@ -88,8 +49,8 @@ def assign_document_lots(file_name: str, doc_type: str) -> List[str]:
     Returns one of:
     - ["all"]   : relevant to every lot (RC, CCAP, AE, or whole-DCE Excel DPGF)
     - ["info"]  : informational only — never sent to AI analysis
-    - ["N"]     : specific to lot N  (e.g. "5", "13", "1A")
-    - ["N","M"] : relevant to multiple specific lots (rare)
+    - ["N"]     : specific to lot N  (e.g. "5", "13", "1a")
+    - ["N","M"] : relevant to multiple specific lots (« CCTP lots 1 à 3 »)
     """
     # ── Always-include types ───────────────────────────────────────────────────
     if doc_type in ('rc', 'ccap'):
@@ -120,7 +81,7 @@ def _lot_ou_commun(file_name: str) -> List[str]:
     """Lot cité par le nom, sinon commun. Le lot 00 / 0 est commun à tous les
     lots (« lot 00 Généralités » : prescriptions communes ; sur Gueux,
     126 000 caractères jamais analysés quand il était rattaché au lot « 0 »)."""
-    nums = _extract_lot_nums_from_filename(file_name)
+    nums = lots_cites(file_name)
     return nums if nums and '0' not in nums else ['all']
 
 
@@ -128,6 +89,16 @@ def est_commune(tags) -> bool:
     """Étiquettes d'une pièce commune à tous les lots : aucune, « all », ou le
     lot 0 (étiquette « 0 » / « 00 » posée avant le bloc 2)."""
     return not tags or 'all' in tags or any(_normalize_lot_num(t) == '0' for t in tags)
+
+
+def d_un_seul_lot(tags) -> bool:
+    return not est_commune(tags) and len(tags) == 1
+
+
+def concerne_tous_les_lots(tags, lots_du_rc) -> bool:
+    """Commune, ou d'un nom qui cite un à un tous les lots du dossier : « CCTP lots 1 à 5.pdf » quand il y en a cinq."""
+    return est_commune(tags) or (len(tags) > 1 and bool(lots_du_rc) and all(
+        any(rattache_au_lot(t, _normalize_lot_num(lot), lots_du_rc) for t in tags) for lot in lots_du_rc))
 
 
 # ─── Lot number normalization ──────────────────────────────────────────────────
@@ -148,13 +119,15 @@ def rattache_au_lot(etiquette: str, cible: str, lots_du_rc=None) -> bool:
 
     Sous-lots (décision du 25/10) : si le RC ne définit que le lot 01, une pièce
     « 01a » ou « 01b » se rattache au lot 01 ; si le RC définit lui-même 01a et
-    01b comme des lots, ils restent séparés. `lots_du_rc` : identifiants des
-    lots du projet (« lot1 »…), ou None si inconnus (aucun rattachement)."""
+    01b comme des lots, ils restent séparés. À l'inverse, une pièce « 01 » vaut
+    pour 01a et 01b quand le RC n'a pas de lot 01 : aucun lot ne la lisait.
+    `lots_du_rc` : identifiants des lots du projet (« lot1 »…), ou None si
+    inconnus (aucun rattachement)."""
     t = _normalize_lot_num(etiquette)
     if t == cible:
         return True
-    sous_lot = re.fullmatch(r'(\d+)[a-z]', t)
-    if not sous_lot or sous_lot.group(1) != cible or lots_du_rc is None:
+    entier, sous_lot = sorted((t, cible), key=len)
+    if lots_du_rc is None or not re.fullmatch(r'\d+[a-z]', sous_lot) or sous_lot[:-1] != entier:
         return False
     return t not in {_normalize_lot_num(l) for l in lots_du_rc if l}
 

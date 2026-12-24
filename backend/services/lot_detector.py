@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tupl
 
 from models.project import types_portant
 from services.journaux import fichier_sans_nom, motif
+from services.lots_cites import lots_cites
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 
@@ -105,9 +106,6 @@ _RC_MARKER = re.compile(
     r'alloti|lots\s+s[eé]par[eé]s',
     re.IGNORECASE,
 )
-# « lot » en début de mot : « îlot A » ou « pilote » ne sont pas un lot.
-_LOT_FNAME = re.compile(
-    r'(?<![^\W\d_])lot[\s_\-]*(?:n[°ºo]?[\s_.\-]*(?=\d)|n?[°º]\s*)?(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|[A-Za-z](?![\w°º]))', re.IGNORECASE)
 _LOT_CELL_CONTENT = re.compile(r'\blot\s*n?[°º]?\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)\b', re.IGNORECASE)
 # Tranche detection in Excel headers (AMÉLIORATION 7)
 # Le mot « tranche » est obligatoire : « Ferme type F1 » (charpente) n'est pas une tranche.
@@ -126,7 +124,7 @@ _ANNEXE_FNAME = re.compile(
 
 @dataclass
 class LotDetection:
-    id: str          # "lot1", "lot1A", "lotA", etc.
+    id: str          # "lot1", "lot1a", "lot_nom_maconnerie", etc.
     nom: str         # "Lot 1 — Gros œuvre"
     confidence: int  # 0–100
     sources: List[str] = field(default_factory=list)
@@ -195,7 +193,7 @@ def _lot_id_from_raw(raw: str) -> Optional[str]:
         return f"lot{sous_lot.group(1).lstrip('0') or '0'}{chr(96 + int(sous_lot.group(2)))}"   # 7.1 → lot7a
     if re.match(r'^\d{1,2}[A-Za-z]?$', raw):
         num = raw.lstrip("0") or "0"
-        return f"lot{num}"
+        return f"lot{num.lower()}"      # « Lot 1A » du règlement et « lot 1a » d'un fichier : le même
     # Single alpha: only accept uppercase (e.g. "Lot A", "Lot B")
     # Reject lowercase like 'n' from "Lot n°4" or 's' from "lots"
     if re.match(r'^[A-Z]$', raw):
@@ -944,15 +942,13 @@ def _lots_sans_numero(scan_lines: List[str]) -> List[LotDetection]:
 
 def _detect_lots_from_filenames(filenames: List[str]) -> List[LotDetection]:
     """Detect lots referenced directly in file names (confidence 55)."""
-    lots: Dict[str, LotDetection] = {}
-    for filename in filenames:
-        m = _LOT_FNAME.search(filename)
-        if m:
-            raw_id = m.group(1)
-            lot_id = _lot_id_from_raw(raw_id)
-            if lot_id and lot_id != "lot0" and lot_id not in lots:      # « CCTP lot 00.pdf » : les clauses de tous les lots
-                lots[lot_id] = LotDetection(id=lot_id, nom=f"Lot {raw_id}", confidence=55, sources=["filename"])
-    return list(lots.values())
+    return [LotDetection(id=f"lot{numero}", nom=f"Lot {numero}", confidence=55, sources=["filename"])
+            for numero in dict.fromkeys(n for nom in filenames for n in _lots_du_nom(nom))]
+
+
+def _lots_du_nom(filename: str) -> List[str]:
+    """« CCTP lot 00.pdf » porte les clauses de tous les lots : il n'en nomme aucun."""
+    return [numero for numero in lots_cites(filename) if numero != "0"]
 
 
 # ─── Multi-source merging (AMÉLIORATION 10) ───────────────────────────────────
@@ -1253,18 +1249,14 @@ def detect_all_lots(
         for i, doc in enumerate(spreadsheet_docs):
             pct = 10 + int(((i + 1) / excel_total) * 10)
             _report(pct, "Synorix cherche les lots dans les tableaux de prix…")
-            fname_m = _LOT_FNAME.search(doc.file_name)
-            du_nom = _lot_id_from_raw(fname_m.group(1)) if fname_m else None
-            if du_nom and du_nom != "lot0":
-                excel_dets.append(LotDetection(
-                    id=du_nom, nom=f"Lot {fname_m.group(1)}", confidence=75, sources=["excel"],
-                ))
+            du_nom = _lots_du_nom(doc.file_name)
+            excel_dets.extend(LotDetection(id=f"lot{n}", nom=f"Lot {n}", confidence=75, sources=["excel"]) for n in du_nom)
             if uploads_root and doc.file_url:
                 rel = doc.file_url.removeprefix("/uploads/")
                 excel_path = uploads_root / rel
                 raw = detect_lots_from_excel(str(excel_path))
                 numeros = {_numero(d["id"]) for d in raw} - {""}
-                if du_nom and len(numeros) == 1 and _numero(du_nom) not in numeros:
+                if du_nom and len(numeros) == 1 and not numeros & {_numero(f"lot{n}") for n in du_nom}:
                     raw = [d for d in raw if not _numero(d["id"])]      # « DPGF LOT 02.xls », dont le seul onglet dit « lot 04 »
                 for d in raw:
                     onglets.append((d["id"], d["nom"]))

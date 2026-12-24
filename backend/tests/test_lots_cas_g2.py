@@ -441,7 +441,7 @@ def test_le_nom_du_fichier_prime_sur_le_seul_onglet(tmp_path):
 
     assert lots("DPGF LOT 02.xlsx", {"lot 04": [ENTETE, ["Portail", "u", 1]]}) == ["lot2"]
     assert lots("DPGF lot 1 à 3.xlsx", {f"Lot {n}": [ENTETE] for n in (1, 2, 3)}) == ["lot1", "lot2", "lot3"]
-    assert lots("DPGF lot 02 bis.xlsx", {"Lot 02A": [ENTETE]}) == ["lot2", "lot2A"]
+    assert lots("DPGF lot 02 bis.xlsx", {"Lot 02A": [ENTETE]}) == ["lot2", "lot2a"]
 
 
 def test_un_lot_cite_dans_un_ouvrage_n_en_est_pas_un(tmp_path):

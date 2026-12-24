@@ -230,7 +230,7 @@ export interface PointAEclaircir {
 }
 
 export interface LotOption {
-  id: string             // "lot1", "lot1A", "lotA", etc.
+  id: string             // "lot1", "lot1a", "lot_nom_maconnerie", etc.
   nom: string            // "Lot 1 — Gros œuvre" (auto-detected)
   user_label?: string    // user override saved via PATCH /lots/{id}/rename
   description_long?: string // CCTP excerpt (optional, set by lot_detector)

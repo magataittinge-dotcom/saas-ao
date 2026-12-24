@@ -20,7 +20,7 @@ from models.project import (
 )
 from services.additifs import dans_l_ordre
 from services.critical_fields import CLE_DOSSIER, cle_lot
-from services.document_tagger import est_commune, get_documents_for_lot
+from services.document_tagger import d_un_seul_lot, get_documents_for_lot
 from services.dpgf_ouvrages import EXTENSIONS_TABLEUR, est_tableur, porte_des_prix
 from services.pieces_recues import pieces_recues
 
@@ -49,13 +49,13 @@ def pour_tous_les_lots(piece) -> bool:
     """Passe 1 : le règlement, le CCAP, les additifs (même celui d'un lot peut reporter la remise), l'acte d'engagement et le CCP, sauf
     ceux d'un seul lot."""
     return piece.type in TYPES_PASSE_1 and (
-        piece.type not in (TYPE_AE, TYPE_CCP) or est_commune(piece.related_lots)) and not _tableau_de_prix(piece)
+        piece.type not in (TYPE_AE, TYPE_CCP) or not d_un_seul_lot(piece.related_lots)) and not _tableau_de_prix(piece)
 
 
 def pour_un_lot(piece) -> bool:
     """Passe 2 : les CCTP, les CCP, les fichiers qui les réunissent au règlement et les additifs, communs compris, et l'acte d'engagement
     d'un seul lot."""
-    return piece.type in TYPES_PASSE_2 or (piece.type == TYPE_AE and not est_commune(piece.related_lots))
+    return piece.type in TYPES_PASSE_2 or (piece.type == TYPE_AE and d_un_seul_lot(piece.related_lots))
 
 
 def _lue(piece) -> bool:
