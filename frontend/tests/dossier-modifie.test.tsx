@@ -96,6 +96,10 @@ test('l’écran Lots propose d’abord d’analyser de nouveau un lot au dossie
   assert.deepEqual([boutons(aJour, 'principal')[0], boutons(aJour, 'secondaire')[0]], ['Ouvrir ce lot', 'Analyser de nouveau'])
   const occupe = lots(ao({ mes_lots: [lot(1), lot(2, { activite: 'analyzing' })] }))
   assert.deepEqual([boutons(occupe, 'principal')[0], boutons(occupe, 'secondaire')[0]], ['(Analyser de nouveau)', 'Ouvrir ce lot'])
+  const entier = lots(ao({ selected_lot: undefined, selected_lot_name: undefined, lots_analyses: ['all'],
+    mes_lots: [{ id: 'all', nom: null, etape: 4, activite: null }], ...change({ all: [RC] }) }))
+  assert.deepEqual([boutons(entier, 'principal')[0], boutons(entier, 'secondaire')[0]], ['Analyser de nouveau', 'Ouvrir l’analyse'])
+  assert.match(entier, /data-lot="all"[\s\S]*?Dossier modifié/)
 })
 
 test('son coût est annoncé avant, comme pour un lot jamais analysé', () => {

@@ -9,6 +9,9 @@ export const TOUT_LE_DOSSIER = 'Tout le dossier'
 
 export const lotOuvert = (p: Pick<Project, 'selected_lot'>): string => p.selected_lot || TOUS
 
+/** Le lot ouvert, s'il a été choisi : l'ensemble du dossier compte comme un choix une fois son analyse lancée. */
+export const lotRetenu = (p: ProjetALots): string | null => p.selected_lot || (p.mes_lots?.some((l) => l.id === TOUS) ? TOUS : null)
+
 /** Le lot que montre l'écran, joint à ses demandes : ce qu'on y écrit va dans ce lot, même si un autre s'est ouvert depuis. */
 export const pourLeLot = (p: Pick<Project, 'selected_lot'>): { lot: string } => ({ lot: p.selected_lot ?? '' })
 

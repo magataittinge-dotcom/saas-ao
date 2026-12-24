@@ -8,7 +8,7 @@ import { LotOuvert } from '@/components/project/LotOuvert'
 import { CelluleAO } from '@/components/mesao/LigneAO'
 import { ecranDuLot } from '@/hooks/useOuvrirLot'
 import { enregistrerFichier } from '@/lib/fichierPiece'
-import { ailleurs, annoncesDeFin, avecLotsSuivis, etatDuLot, lotsOuvrables, nomDesLots, nomsCherches, phraseOccupe, pourLeLot, resteUnLot, travaux } from '@/lib/lotsSuivis'
+import { ailleurs, annoncesDeFin, avecLotsSuivis, etatDuLot, lotRetenu, lotsOuvrables, nomDesLots, nomsCherches, phraseOccupe, pourLeLot, resteUnLot, travaux } from '@/lib/lotsSuivis'
 import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
 import StepLotSelection, { LotCard } from '@/routes/project/StepLotSelection'
 import type { LotSuivi, Project } from '@/types'
@@ -37,6 +37,14 @@ test('un lot commencé s’ouvre sans nouvelle analyse ; celui dont la première
   assert.deepEqual(lotsOuvrables(ao({ mes_lots: [lot(1), lot(2, { etape: 3, activite: 'error' })] })), ['lot1', 'lot2'], 'déjà analysé, sa relance arrêtée : ses exigences sont là')
   assert.deepEqual(lotsOuvrables(ao({ lots_analyses: [], mes_lots: [lot(1, { etape: 5, activite: 'error' })] })), ['lot1'], 'sa rédaction arrêtée')
   assert.deepEqual(lotsOuvrables(projet('neuf')), [])
+})
+
+test('le lot ouvert est coché d’avance, le dossier entier aussi une fois son analyse lancée', () => {
+  const sansLot = { selected_lot: null, selected_lot_name: null }
+  assert.deepEqual([ao(), ao(sansLot), ao({ ...sansLot, mes_lots: [lot(1), ENTIER] }), ao({ mes_lots: [lot(1), ENTIER] }), projet('neuf')].map(lotRetenu),
+    ['lot1', null, 'all', 'lot1', null])
+  const { texte, grise } = principal(lots(ao({ ...sansLot, lots_analyses: ['all'], mes_lots: [ENTIER] })))
+  assert.deepEqual([texte, grise], ['Ouvrir l’analyse', false])
 })
 
 test('la liste des lots garde ceux qu’on suit sans que le dossier les cite, une seule fois et sans « tout le dossier »', () => {

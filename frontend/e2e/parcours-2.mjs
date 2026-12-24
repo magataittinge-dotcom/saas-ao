@@ -9,7 +9,9 @@
 //                  (la suppression appelle Clerk : services/resiliation_compte.py, executer_suppression).
 // E (ordinateur) : treize pièces déposées d'un coup, sans archive ; le serveur fait patienter au milieu (429) → toutes
 //                  reçues, et les deux lots repérés une fois le règlement lu ; puis trois pièces redéposées, dont une que
-//                  l'acheteur a modifiée → elle seule entre, et remplace l'ancienne au clic.
+//                  l'acheteur a modifiée → elle seule entre, et remplace l'ancienne au clic. Un lot analysé, l'acheteur reporte
+//                  sa remise dans un règlement corrigé → l'écran le dit, une nouvelle analyse donne la nouvelle date, et les
+//                  exigences confirmées le restent.
 // F (ordinateur, puis un écran au téléphone) : deux lots menés ensemble. On travaille sur l'un pendant que Synorix analyse ou
 //                  rédige l'autre ; chacun garde son plan et son mémoire, même quand un collègue ouvre l'autre lot.
 // Mode d'emploi : e2e/LISEZMOI.md. Lancement : `npm run e2e:2` (dans frontend/).
@@ -83,6 +85,7 @@ function fabriquerDossiers() {
       .sort((a, b) => (b.startsWith(MARQUE) - a.startsWith(MARQUE)) || (a.startsWith('RC') - b.startsWith('RC')) || a.localeCompare(b))
       .map((nom) => path.join(TRAVAIL, 'dce', 'pieces-separees', nom)),
     modifiees: fabriquerModifiees(path.join(TRAVAIL, 'dce')),
+    reglementCorrige: path.join(TRAVAIL, 'dce', 'reglement-corrige', 'RC - Reglement de la consultation.pdf'),
   }
 }
 
@@ -830,6 +833,7 @@ async function parcoursE(nav, dossiers) {
     await premierLot(page).waitFor({ timeout: 30_000 })
     await controler(ctx, 'lots', { titre: TITRES.lots, fil: FIL[1], attendues: CONSOLE_ATTENDUES.patience })
     ctx.faits.push(`${pieces.length} pièces déposées d'un coup en ${envois} envois (un refus « patientez », repris seul) ; deux lots repérés après la lecture du règlement`)
+    await reglementCorrige(ctx, dossiers.reglementCorrige)
   } catch (e) {
     throw await echec(ctx, 'E', e)
   } finally {
@@ -855,6 +859,41 @@ async function dossierModifie(ctx, fichiers, avant) {
   if (noms(apres) !== noms(avant) || changees.length !== 1) throw new Echec(`dossier modifié : ${changees.length} pièce(s) changée(s), attendu une\n${noms(apres)}`)
   await capturer(ctx, 'piece-remplacee')
   ctx.faits.push(`dossier redéposé : ${fichiers.length - 1} pièces déjà là n'entrent pas deux fois, « ${changees[0].file_name} » modifiée remplace l'ancienne`)
+}
+
+/** Le lot 1 analysé, l'acheteur reporte sa remise d'une semaine : l'écran nomme la pièce, une nouvelle analyse relit le règlement. */
+async function reglementCorrige(ctx, reglement) {
+  const { page } = ctx
+  await premierLot(page).click()
+  await bouton(page, VERBES.analyserLot).click()
+  await attendreDecider(ctx)
+  const jours = async () => Number((await page.getByText(nomCommence(REMISE.pastille)).first().innerText()).match(/\d+/)[0])
+  const confirmees = async () => (await api_(page, 'GET', `/api/projects/${ctx.id}/compliance`)).corps
+    .filter((e) => e.status === 'couvert').map((e) => e.exigence_text).sort().join(' ; ')
+  await api_(page, 'POST', `/api/projects/${ctx.id}/compliance/confirmer-groupe`, { groupe: 'candidature' })
+  const [remise, avant] = [await jours(), await confirmees()]
+  if (!avant) throw new Echec('règlement corrigé : aucune exigence de candidature confirmée')
+
+  await etape(page, FIL[0]).click()
+  const [choix] = await Promise.all([page.waitForEvent('filechooser'), bouton(page, M.ajouterFichiers).click()])
+  await choix.setFiles(reglement)
+  await page.getByRole('button', { name: nomCommence(M.remplacerAncienne) }).click({ timeout: 30_000 })
+  const message = page.locator('[data-dossier-modifie]')
+  await message.getByText(M.dossierChange, { exact: true }).waitFor({ timeout: 30_000 })
+  await message.getByText(`${M.nouvelleVersion}${path.basename(reglement)}.`, { exact: true }).waitFor({ timeout: 5_000 })
+  await etape(page, FIL[2]).click()
+  await controler(ctx, 'decider-dossier-modifie', { titre: TITRES.decider, fil: FIL[2], attendues: CONSOLE_ATTENDUES.patience })
+
+  await message.getByRole('link', { name: M.analyserDeNouveau, exact: true }).click()
+  await page.waitForURL(/\/lots$/, { timeout: 15_000 })
+  await page.getByText(M.dossierModifie, { exact: true }).first().waitFor({ timeout: 10_000 })
+  await controler(ctx, 'lots-dossier-modifie', { titre: TITRES.lots, fil: FIL[1] })
+  await bouton(page, M.analyserDeNouveau, true).click()
+  await attendreDecider(ctx)
+  await message.waitFor({ state: 'hidden', timeout: 10_000 })
+  if (await jours() !== remise + 7) throw new Echec(`règlement corrigé : « ${REMISE.pastille}${await jours()} jours » après la nouvelle analyse, attendu ${remise + 7}`)
+  if (await confirmees() !== avant) throw new Echec(`règlement corrigé : exigences confirmées « ${await confirmees()} », attendu « ${avant} »`)
+  ctx.faits.push(`règlement corrigé : l'écran le nomme à chaque étape, la nouvelle analyse passe la remise de ${remise} à ${remise + 7} jours et garde ${avant.split(' ; ').length} exigences confirmées`)
 }
 
 // ── F : deux lots menés ensemble ─────────────────────────────────────────────

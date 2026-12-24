@@ -95,8 +95,10 @@ def _exigence(cle: str, doc: str, page: int, categorie: str, exigence: str, **au
             "source_excerpt": PHRASES[cle], "category": categorie, "priority": "obligatoire", **autres}
 
 
-def reponse_passe1() -> dict:
+def reponse_passe1(piece: str) -> dict:
+    """La date de remise est lue dans la pièce donnée : l'acheteur la reporte en corrigeant son règlement."""
     from tests.e2e import dce_invente as d
+    remise = re.search(r"remises\s+au\s+plus\s+tard\s+le\s+(\d\d)/(\d\d)/(\d{4})", piece)
     return {
         "requirements": [
             _exigence("dc1", "RC", 2, "candidature", "Fournir le formulaire DC1 complété et signé"),
@@ -119,7 +121,7 @@ def reponse_passe1() -> dict:
             "lieu_execution": {"adresse": d.ADRESSE, "document": "RC", "article": "1",
                                "extrait": f"La consultation porte sur l'{d.OBJET.lower()}, {d.ADRESSE}."},
             "lots": [d.LOT1, d.LOT2],
-            "date_limite_reponse": d.date_remise().isoformat(),
+            "date_limite_reponse": f"{remise[3]}-{remise[2]}-{remise[1]}" if remise else None,
             "duree_marche": "6 mois",
             "montant_estime": None,
             "type_procedure": "procédure adaptée",
@@ -179,7 +181,7 @@ def repondre(kw: dict) -> tuple[str, str]:
         return "redaction", json.dumps(reponse_segment(message), ensure_ascii=False)
     debut = systeme[:400]
     if getattr(prompts, "DCE_PASS1_SYSTEM", "\0")[:400] == debut:
-        return "analyse-passe1", json.dumps(reponse_passe1(), ensure_ascii=False)
+        return "analyse-passe1", json.dumps(reponse_passe1(message), ensure_ascii=False)
     if getattr(prompts, "DCE_PASS2_SYSTEM", "\0")[:400] == debut:
         return "analyse-passe2", json.dumps(reponse_passe2(), ensure_ascii=False)
     from services import points_eclaircir

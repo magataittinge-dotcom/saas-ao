@@ -7,7 +7,8 @@ CCAP, CCTP (PDF) et DPGF (tableur), réunies dans une archive ZIP (le geste du c
     python -m tests.e2e.dce_invente <dossier>     (depuis backend/) → écrit les quatre fichiers
     python -m tests.e2e.dce_invente <dossier> --parcours-2   → en plus, pour frontend/e2e/parcours-2.mjs : un dossier
         « E2E2 Grebes deux lots » (une DPGF et un acte d'engagement en Word par lot), une DPGF remplie, une attestation d'assurance à
-        ranger au coffre-fort avant le parcours, et les mêmes pièces hors archive avec huit annexes (toutes inventées)
+        ranger au coffre-fort avant le parcours, les mêmes pièces hors archive avec huit annexes, et le règlement que l'acheteur
+        corrige ensuite (toutes inventées)
 
 Les phrases citées par l'IA simulée (tests/e2e/api_simulee.py) viennent de PHRASES : elles sont
 recopiées mot pour mot dans les pièces, pour que l'ancrage des sources les retrouve.
@@ -56,9 +57,9 @@ PHRASES = {
 }
 
 
-def textes() -> dict[str, list[str]]:
-    """Pages des trois pièces PDF (une chaîne par page)."""
-    remise = _fr(date_remise())
+def textes(report: int = 0) -> dict[str, list[str]]:
+    """Pages des trois pièces PDF (une chaîne par page) ; `report` : jours dont l'acheteur repousse la remise."""
+    remise = _fr(date_remise() + timedelta(days=report))
     rc = [
         f"REGLEMENT DE LA CONSULTATION\n{ACHETEUR}\n{OBJET}\n\n"
         "Article 1 - Objet de la consultation\n"
@@ -176,6 +177,8 @@ DPGF_PAR_LOT = {LOT1: "DPGF Lot 01 - Gros oeuvre.xlsx", LOT2: "DPGF Lot 02 - Men
 AE_PAR_LOT = {LOT1: "Acte d'engagement Lot 01.docx", LOT2: "Acte d'engagement Lot 02.docx"}
 DPGF_REMPLIE = "Notre chiffrage Lot 01.xlsx"      # déposée par l'entreprise, sous le nom qu'elle lui donne
 ATTESTATION = "Attestation assurance decennale E2E2.pdf"
+REGLEMENT = "RC - Reglement de la consultation.pdf"
+DOSSIER_CORRIGE, REPORT = "reglement-corrige", 7       # le même règlement, la remise repoussée d'une semaine
 DOSSIER_PIECES = "pieces-separees"     # treize fichiers à déposer d'un coup, sans archive
 PREMIERE_PIECE = "E2E2 Grebes pieces separees.pdf"      # l'AO prend le nom du premier fichier
 
@@ -203,7 +206,7 @@ def ecrire_parcours_2(dossier: Path) -> list[Path]:
     d.mkdir(parents=True, exist_ok=True)
     t = textes()
     pieces = [
-        ecrire_pdf(d / "RC - Reglement de la consultation.pdf", t["RC"]),
+        ecrire_pdf(d / REGLEMENT, t["RC"]),
         ecrire_pdf(d / "CCAP.pdf", t["CCAP"]),
         ecrire_pdf(d / "CCTP.pdf", t["CCTP"]),
     ]
@@ -218,6 +221,8 @@ def ecrire_parcours_2(dossier: Path) -> list[Path]:
         for lot, nom in AE_PAR_LOT.items():
             z.writestr(nom, acte_engagement_docx(lot))
     ecrire_pieces_separees(dossier, pieces)
+    (dossier / DOSSIER_CORRIGE).mkdir(exist_ok=True)
+    ecrire_pdf(dossier / DOSSIER_CORRIGE / REGLEMENT, textes(report=REPORT)["RC"])
     remplie = dossier / DPGF_REMPLIE
     remplie.write_bytes(dpgf_xlsx((LOT1,), remplie=True))
     fin = _fr(date.today() + timedelta(days=300))

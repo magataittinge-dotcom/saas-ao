@@ -163,14 +163,26 @@ def test_sans_piece_commune_l_analyse_n_en_garde_rien(client, ao):
     assert (_lire(client)["criteres_jugement"], _lire(client)["echeance"]) == (None, None)
 
 
-def test_le_devis_compte_ce_qui_sera_relu(client, ao):
-    def devis():
-        return client.post(f"/api/projects/{AO}/analyze/estimation", json={"lots": ["lot1"]}).json()["appels"]
-    assert devis() == 2
-    _analyser(client, "lot1")
-    assert devis() == 1
+def test_le_devis_et_le_lancement_comptent_ce_qui_sera_relu(client, ao, monkeypatch):
+    comptes, estimer = [], analysis.borne_analyse.estimer
+    monkeypatch.setattr(analysis.borne_analyse, "estimer", lambda *a, **k: comptes.append(estimer(*a, **k)) or comptes[-1])
+
+    def appels() -> list[int]:
+        comptes.clear()
+        client.post(f"/api/projects/{AO}/analyze/estimation", json={"lots": ["lot1"]})
+        _analyser(client, "lot1")
+        return [estimation.appels_reels for estimation in comptes]
+    assert appels() == [2, 2]
+    assert appels() == [1, 1]
     _remplacer(ao, "RC.pdf", REGLEMENT_CORRIGE)
-    assert devis() == 2
+    assert appels() == [2, 2]
+
+
+def test_une_partie_commune_dont_rien_n_a_ete_releve_se_relit(client, ao):
+    _remplacer(ao, "RC.pdf", "Règlement illisible par endroits.")
+    for _ in range(2):
+        assert client.post(f"/api/projects/{AO}/analyze/estimation", json={"lots": ["lot1"]}).json()["appels"] == 2
+        assert _analyser(client, "lot1") == ["passe1-admin", "passe2-lot1"]
 
 
 def test_les_exigences_restent_dans_l_ordre_du_dossier(client, ao):
@@ -196,6 +208,17 @@ def test_une_exigence_confirmee_le_reste_apres_une_nouvelle_analyse(client, ao):
     assert {article: e["status"] for article, e in apres.items()} == {
         "Article 5": "couvert", "Article 2": "couvert", "Article 6": "non_couvert", "Article 8": "non_couvert"}
     assert all(apres[a]["id"] == avant[a]["id"] for a in ("Article 5", "Article 2"))
+
+
+def test_une_exigence_gardee_se_retrouve_dans_la_nouvelle_piece(client, ao):
+    """Sa place dans le dossier désignait la pièce remplacée."""
+    _analyser(client, "lot1")
+    ao.query(ComplianceItem).update({"ancre": {"piece": "remplacée"}})
+    ao.commit()
+    _remplacer(ao, "RC.pdf", REGLEMENT_CORRIGE)
+    _analyser(client, "lot1")
+    ao.expire_all()
+    assert not [e.exigence_text for e in ao.query(ComplianceItem) if e.ancre == {"piece": "remplacée"}]
 
 
 def _ex(texte, extrait=None):
@@ -242,6 +265,15 @@ def test_les_lots_deja_analyses_suivent_meme_si_le_lot_lance_echoue(client, ao):
     assert remise["date"] == "2027-03-19"
     demandees = {i.document_type_required for i in ao.query(ChecklistItem).filter(ChecklistItem.lot.is_(None))}
     assert "attestation_visite_template" in demandees, demandees
+
+
+def test_un_lot_en_echec_reste_a_relire(client, ao):
+    _analyser(client, "lot1", "lot2")
+    for n in (1, 2):
+        _remplacer(ao, f"CCTP lot {n}.pdf", CAHIER.format(n, "modifié"))
+    _IA.pannes.add("passe2-lot2")
+    _analyser(client, "lot1", "lot2")
+    assert _changements(client) == {"lot2": {"CCTP lot 2.pdf": "version"}}
 
 
 def test_un_echec_des_lots_ne_perd_ni_les_criteres_ni_la_date(client, ao):
@@ -304,8 +336,11 @@ RC, CCTP1, CCTP2 = "RC.pdf", "CCTP lot 1.pdf", "CCTP lot 2.pdf"
     (lambda db: db.query(ProjectDocument).filter_by(file_name=RC).update({"type": "ccap"}), {"lot1": {RC: "type"}, "lot2": {RC: "type"}}),
     (lambda db: db.query(ProjectDocument).filter_by(file_name=RC).update({"file_name": "Règlement.pdf"}), {}),
     (lambda db: db.add(_piece("DPGF lot 1.xlsx", "Ouvrages", "dpgf_template", "1")), {"lot1": {"DPGF lot 1.xlsx": "ajout"}}),
-    # Ce que l'analyse ne lit pas : un tableau de prix en PDF, un plan, une pièce illisible, un formulaire que l'entreprise a rempli.
+    (lambda db: db.add(_piece("AE lot 2.pdf", "Acte d'engagement du lot 2", "acte_engagement_template", "2")), {"lot2": {"AE lot 2.pdf": "ajout"}}),
+    # Ce que l'analyse ne lit pas : un tableau de prix en PDF, un autre tableur, un plan, une pièce illisible, un formulaire que
+    # l'entreprise a rempli.
     (lambda db: db.add(_piece("DPGF lot 1.pdf", "Ouvrages", "dpgf_template", "1")), {}),
+    (lambda db: db.add(_piece("Phasage.xlsx", "Semaine 1", "cctp")), {}),
     (lambda db: db.add(_piece("Coupe.pdf", "Coupe A", "plan", ["info"])), {}),
     (lambda db: db.add(_piece("CCAP.pdf", "", "ccap")), {}),
     (lambda db: db.add(_piece("AE rempli.pdf", "Prix : 12 000 €", "acte_engagement_template", is_user_completed=True)), {}),
