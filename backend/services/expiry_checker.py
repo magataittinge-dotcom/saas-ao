@@ -1,6 +1,7 @@
 from datetime import date
 from typing import Optional
 
+from services.heure_paris import aujourdhui
 from services.vault_classifier import EXPIRING_SOON_DAYS, compute_document_status
 
 
@@ -14,7 +15,7 @@ def compute_status(expiry_date: Optional[date]) -> str:
     if expiry_date is None:
         return "unverified"
 
-    days_left = (expiry_date - date.today()).days
+    days_left = (expiry_date - aujourdhui()).days
     if days_left < 0:
         return "expired"
     elif days_left <= EXPIRING_SOON_DAYS:

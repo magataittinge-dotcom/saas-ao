@@ -5,7 +5,7 @@ période payée : l'abonnement est mis en arrêt à l'échéance, la demande et 
 date passée. La demande s'annule tant que la date n'est pas passée. Sans abonnement payant vivant : suppression
 immédiate, comme avant. Faux fournisseur de paiement et faux Clerk : aucun appel réel à Stripe ni à Clerk."""
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -13,7 +13,7 @@ from models.organization import Organization
 from models.project import Project
 from models.user import User
 
-FIN = int(datetime(2030, 3, 14, 10, 0).timestamp())        # fin de période (horodatage Stripe, secondes)
+FIN = int(datetime(2030, 3, 14, 10, 0, tzinfo=timezone.utc).timestamp())        # fin de période (horodatage Stripe, secondes)
 
 
 class FauxFournisseur:

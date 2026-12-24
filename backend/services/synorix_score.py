@@ -20,6 +20,7 @@ import unicodedata
 from datetime import date
 from typing import List, Optional
 
+from services.heure_paris import aujourdhui
 from services.vault_classifier import current_document_status
 
 # Poids des composantes dans le score /100 (pondération simple).
@@ -204,7 +205,7 @@ def _eval_delai(critical_fields, today: Optional[date]) -> dict:
     except ValueError:
         return _comp("delai", label, "non_evaluable",
                      "Date limite de remise illisible.")
-    days = (deadline - (today or date.today())).days
+    days = (deadline - (today or aujourdhui())).days
     source = ((critical_fields or {}).get("date_limite_remise") or {}).get("source")
     if days < 0:
         return _comp("delai", label, "ko", "La date limite de remise est passée.", source)

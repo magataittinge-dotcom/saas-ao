@@ -14,6 +14,7 @@ from schemas.document import DocumentResponse, DocumentUpdateRequest
 from routers.auth import get_auth_user
 from services.audit_logger import log_action
 from services.file_storage import FileStorage
+from services.heure_paris import aujourdhui
 from services import depot_cases, depot_controles, journal_effacements, upload_validation
 from services.vault_classifier import (
     category_for_type,
@@ -49,9 +50,8 @@ def list_expiring_soon(
     `MARKETING_STRATEGY.md` quick-win 'reminder attestations expirantes'.
     Returns the docs with computed days_left so the UI doesn't have to.
     """
-    from datetime import date as _date
     days = max(1, min(days, 365))
-    today = _date.today()
+    today = aujourdhui()
     docs = (
         db.query(Document)
         .filter(
@@ -202,7 +202,7 @@ async def save_project_doc_to_vault(
     # DCE peut peser des centaines de Mo), jamais copiée dans la boucle.
     if src.stat().st_size > upload_validation.VAULT_MAX_UPLOAD_SIZE:
         raise upload_validation.refus_trop_volumineux(upload_validation.VAULT_MAX_UPLOAD_SIZE)
-    with open(src, "rb") as flux:
+    with open(src, "rb") as flux:      # noqa: ASYNC230 (ouverture seule, la copie se fait dans un fil)
         file_url = await storage.upload_stream(
             flux, pd.file_name, f"organizations/{user.organization_id}/vault",
         )

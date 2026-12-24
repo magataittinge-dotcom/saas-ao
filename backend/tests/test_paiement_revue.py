@@ -4,7 +4,7 @@ Scénarios de `outils-revue/test_revue_stripe.py`, remis à l'endroit : chaque t
 Faux fournisseur de paiement qui garde l'état des abonnements, faux Clerk : aucun appel réel à Stripe ni à Clerk.
 """
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -12,7 +12,7 @@ from models.organization import Organization
 from models.project import Project
 from models.user import User
 
-FIN = int(datetime(2030, 3, 14, 10, 0).timestamp())
+FIN = int(datetime(2030, 3, 14, 10, 0, tzinfo=timezone.utc).timestamp())
 PRODUITS = {"essentiel": "prod_essentiel_invente", "pro": "prod_pro_invente", "business": "prod_business_invente"}
 
 

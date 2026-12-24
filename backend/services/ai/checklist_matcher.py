@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from models.document import Document
 from models.project import Project, ProjectDocument
+from services.heure_paris import aujourdhui
 from services.vault_classifier import (
     current_document_status,
     effective_expiry_date,
@@ -253,7 +254,7 @@ def _pick_best_vault_doc(candidates: list[Document],
     live = [d for d in candidates if getattr(d, "deleted_at", None) is None]
     if not live:
         return None
-    t = today or date.today()
+    t = today or aujourdhui()
 
     def _rang(d):
         fin = effective_expiry_date(getattr(d, "type", None), getattr(d, "expiry_date", None),

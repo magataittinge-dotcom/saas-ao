@@ -15,6 +15,7 @@ from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_PI
 from schemas.project import ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
 from schemas.document import ProjectDocumentResponse
 from routers.auth import get_auth_user
+from services.heure_paris import aujourdhui
 from services.file_storage import FileStorage
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
@@ -2183,7 +2184,6 @@ def get_go_no_go_score(
     For a full IA-backed scoring we have a P1 follow-up using the
     `scoring-offres-expert` skill.
     """
-    from datetime import date as _date
     from models.checklist_item import ChecklistItem
     from models.compliance_item import ComplianceItem
     from models.memoire import MemoireTechnique
@@ -2195,7 +2195,7 @@ def get_go_no_go_score(
 
     # 1. Time pressure (worth 25 pts)
     if project.deadline:
-        days = (project.deadline - _date.today()).days
+        days = (project.deadline - aujourdhui()).days
         if days < 0:
             time_score = 0
             time_msg = "Échéance dépassée"

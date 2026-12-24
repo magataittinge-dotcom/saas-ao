@@ -7,7 +7,6 @@ import re
 import tempfile
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Optional
 from pathlib import Path as FilePath
 from urllib.parse import quote
@@ -19,7 +18,7 @@ from sqlalchemy.orm import Session, defer, joinedload
 
 from database import get_db, rendre_connexion
 from models.user import User
-from models.project import Project, ProjectDocument
+from models.project import ProjectDocument
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
 from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
@@ -31,6 +30,7 @@ from routers.auth import get_auth_user
 from services.file_storage import FileStorage
 from services.upload_validation import RegleDepot, recevoir_fichier
 from services.dpgf_checker import check_dpgf
+from services.heure_paris import aujourdhui
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 from services.sans_accents import sans_accents
 
@@ -517,7 +517,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     convention = detect_naming_convention(rc_doc.extracted_text) if rc_doc else None
     lot_segment = project.selected_lot or (project.selected_lot_name or "lot").split("—")[0].strip()
     lot_suffix = "_" + _sanitize(project.selected_lot_name) if project.selected_lot_name else ""
-    date_str = datetime.utcnow().strftime("%Y%m%d")
+    date_str = f"{aujourdhui():%Y%m%d}"
     plan = PlanZip(racine=f"Reponse_AO_{_sanitize(project.name)}{lot_suffix}_{date_str}", org=org)
     vus: dict[str, int] = {}
     signales: set[str] = set()

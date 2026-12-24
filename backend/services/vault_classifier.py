@@ -9,6 +9,8 @@ import unicodedata
 from datetime import date
 from typing import Optional
 
+from services.heure_paris import aujourdhui
+
 EXPIRING_SOON_DAYS = 30
 
 # C11 — durée de validité réglementaire par type (dérivée de la date
@@ -143,7 +145,7 @@ def compute_document_status(doc_type: Optional[str], expiry_date: Optional[date]
     effective = effective_expiry_date(doc_type, expiry_date, issued_date)
     if effective is None:
         return "unverified"
-    days_left = (effective - (today or date.today())).days
+    days_left = (effective - (today or aujourdhui())).days
     if days_left < 0:
         return "expired"
     if days_left <= EXPIRING_SOON_DAYS:
@@ -168,7 +170,7 @@ def is_document_expired(doc, today: Optional[date] = None) -> bool:
     connue, seul le statut stocké « expired » compte."""
     effective = _effective_expiry_of(doc)
     if effective is not None:
-        return effective < (today or date.today())
+        return effective < (today or aujourdhui())
     return getattr(doc, "status", None) == "expired"
 
 

@@ -15,12 +15,13 @@ from __future__ import annotations
 import html
 import logging
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Iterator
 
 import httpx
 
+from services import heure_paris
 from services.veille.departements import normaliser_departement
 from services.veille.metiers import deduire_metiers
 
@@ -300,7 +301,7 @@ def synchroniser(db, client: ClientBoamp | None = None, depuis: date | None = No
     from models.avis_veille import AvisVeille
     from services.veille.comptes import invalider_cache
 
-    aujourdhui = aujourdhui or date.today()
+    aujourdhui = aujourdhui or heure_paris.aujourdhui()
     debut = _debut(db, aujourdhui, depuis)
     resultat = Resultat(simulation=simulation, depuis=debut.isoformat(), jusqu_au=aujourdhui.isoformat())
     propre = client is None

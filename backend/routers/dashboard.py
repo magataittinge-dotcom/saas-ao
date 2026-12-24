@@ -1,4 +1,3 @@
-from datetime import datetime
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case
@@ -9,6 +8,7 @@ from models.project import Project
 from models.document import Document
 from routers.auth import get_auth_user
 from services.cache import org_cache
+from services.heure_paris import debut_du_mois
 
 router = APIRouter()
 
@@ -26,10 +26,6 @@ def get_dashboard_stats(user: User = Depends(get_auth_user), db: Session = Depen
     if cached is not None:
         return cached
 
-    # Même horloge que `depose_at` (UTC) : en heure locale, un dépôt entre 0 h et 1 h le 1er du mois sortait du compteur.
-    now = datetime.utcnow().date()
-    first_of_month = now.replace(day=1)
-
     # ── 1 query, 4 aggregates: avoids 4 round-trips against the same scan ───
     p_row = db.query(
         # 1.14 — « en cours » : même définition que les écrans (brouillon, en
@@ -37,7 +33,7 @@ def get_dashboard_stats(user: User = Depends(get_auth_user), db: Session = Depen
         func.sum(case((Project.status.in_(["brouillon", "en_cours", "analyzed"]), 1), else_=0)),
         # Audit #11 — « soumis ce mois » = DÉPOSÉ ce mois (depose_at) : un AO
         # gagné/perdu reste compté ; un vieux dépôt encore « soumis » ne l'est pas.
-        func.sum(case((Project.depose_at >= first_of_month, 1), else_=0)),
+        func.sum(case((Project.depose_at >= debut_du_mois(), 1), else_=0)),
         func.sum(case((Project.status == "gagné", 1), else_=0)),
         func.sum(case((Project.status.in_(["gagné", "perdu"]), 1), else_=0)),
     ).filter(
