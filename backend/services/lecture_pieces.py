@@ -19,6 +19,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from models.project import ProjectDocument
+from services.pieces_recues import pieces_recues
 
 Piece = tuple[str, str, str]                    # identifiant, adresse, nom
 Travail = Callable[[str, str, str], None]
@@ -85,10 +86,10 @@ def relire(project_id: str, pieces: list[Piece], lire: Travail) -> None:
 
 def a_lire(db: Session, project_id: str, lire: Travail | None = None) -> tuple[int, int]:
     """(pièces encore à lire, pièces du dossier). Avec `lire`, celles que plus personne ne lit repartent au passage."""
-    du_dossier = ProjectDocument.project_id == project_id
-    total = db.query(func.count(ProjectDocument.id)).filter(du_dossier).scalar()
-    attendent = db.query(ProjectDocument.id, ProjectDocument.file_url, ProjectDocument.file_name, ProjectDocument.uploaded_at).filter(
-        du_dossier, ProjectDocument.extracted_text.is_(None)).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
+    total = pieces_recues(db, project_id, func.count(ProjectDocument.id)).scalar()
+    attendent = pieces_recues(
+        db, project_id, ProjectDocument.id, ProjectDocument.file_url, ProjectDocument.file_name, ProjectDocument.uploaded_at,
+    ).filter(ProjectDocument.extracted_text.is_(None)).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
     if lire is not None:
         avant = datetime.utcnow() - DELAI_OUBLI
         relire(project_id, [(i, adresse, nom) for i, adresse, nom, depose in attendent if depose is None or depose < avant], lire)

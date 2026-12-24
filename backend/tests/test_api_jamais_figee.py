@@ -110,10 +110,12 @@ def base(monkeypatch, tmp_path):
 @pytest.fixture
 def ia_lente(base, monkeypatch):
     """Un service d'IA qui répond lentement, et trois travaux de fond remplacés par une note. Pendant l'appel au service,
-    aucune ligne d'AO n'est tenue : `NOWAIT` échouerait."""
+    la demande ne tient aucune ligne d'AO : elle attendrait ici son propre verrou, sans fin. Celui d'une autre demande, qui
+    prend le créneau au même instant, se rend en quelques millisecondes ; `FOR SHARE` : deux vérifications ne se gênent pas."""
     def repondre():
         with base() as s:
-            s.execute(select(Project.id).with_for_update(nowait=True)).all()
+            s.execute(text("SET LOCAL lock_timeout = '1s'"))
+            s.execute(select(Project.id).with_for_update(read=True)).all()
         time.sleep(ATTENTE_IA)
     monkeypatch.setattr(api_preflight, "_ping", repondre)
     lances = []
@@ -232,7 +234,6 @@ def test_deux_formulaires_deposes_ensemble_ne_figent_pas_l_api(base, monkeypatch
         return "Entreprise d'essai", 1, None
     monkeypatch.setattr(DocumentProcessor, "extract_ex", lire)
     monkeypatch.setattr(dpgf_checker, "check_dpgf", lambda chemin: {"valid": True, "warnings": []})
-    monkeypatch.setattr(export, "check_dpgf", lambda chemin: {"valid": True, "warnings": []})
     pdf = b"%PDF-1.4\n%%EOF\n"
     codes, silence = _ensemble(
         ("POST", f"/api/projects/{PID}/checklist/ligne-dc1/upload-completed",
@@ -243,7 +244,8 @@ def test_deux_formulaires_deposes_ensemble_ne_figent_pas_l_api(base, monkeypatch
     assert silence < SILENCE_ADMIS, f"la boucle est restée {silence:.1f} s sans répondre à personne"
     with base() as s:
         assert s.get(ChecklistItem, "ligne-dc1").completed_project_doc_id
-        assert s.get(Project, PID).dpgf_remplie_name == "DPGF remplie.pdf"
+        assert set(s.scalars(select(ProjectDocument.file_name).where(ProjectDocument.is_user_completed))) == {
+            "DC1 rempli.pdf", "DPGF remplie.pdf"}
 
 
 # ── Le filet : aucune attente de verrou n'est sans fin ──────────────────────────────────────────────────────────────

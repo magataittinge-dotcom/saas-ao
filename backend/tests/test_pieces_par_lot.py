@@ -1,0 +1,452 @@
+"""L'acte d'engagement et les tableaux de prix : une ligne par lot, un seul endroit où les déposer.
+
+Le règlement les demande une fois pour tous les lots. La liste n'avait qu'une ligne : l'acte d'engagement du lot 2 effaçait celui du
+lot 1. Et le tableau de prix se déposait à deux endroits qui s'ignoraient (écran Pièces, écran Export) : le dossier partait avec
+deux tableaux, donc deux prix, ou l'Export le réclamait alors qu'il était déposé."""
+import importlib.util
+import io
+import json
+import threading
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy.orm import make_transient, sessionmaker
+
+import routers.candidature as candidature
+from models.checklist_item import ChecklistItem
+from models.compliance_item import ComplianceItem
+from models.memoire import MemoireTechnique
+from models.project import Project, ProjectDocument
+from routers import relecture_memoire
+from routers.projects import _detect_doc_type
+from services.checklist_builder import generate_checklist_from_db
+from services.checklist_typology import PIECES, ChecklistLine
+from services.pieces_par_lot import decliner
+from tests.test_controle_tableau_de_prix import FACADE
+from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 — clés étrangères contrôlées
+from tests.test_tableurs_lecture import _xlsx
+
+AO = "ao-lots"
+AE, DPGF, BPU = "acte_engagement_template", "dpgf_template", "bpu_template"
+LOTS = [{"id": "lot1", "nom": "Lot 01 : Gros œuvre"}, {"id": "lot2", "nom": "Lot 02 : Façades"}, {"id": "lot3", "nom": "Lot 03 : Peinture"}]
+
+
+@pytest.fixture
+def ao(client, db_session, test_org, tmp_path, monkeypatch):
+    """Deux lots analysés sur trois, le premier ouvert. Le règlement demande l'acte d'engagement et la DPGF, sans dire le lot."""
+    import routers.export
+    import routers.projects
+    import services.file_storage
+    for module in (candidature, routers.export, routers.projects, services.file_storage):
+        monkeypatch.setattr(module, "UPLOADS_ROOT", tmp_path)
+    db_session.add(Project(id=AO, organization_id=test_org.id, name="AO", processing_status="ready", lots_detectes=LOTS,
+                           selected_lot="lot1", selected_lot_name="Lot 01 : Gros œuvre", critical_fields={"lot1": {}, "lot2": {}}))
+    db_session.flush()
+    for rang, (id_, texte, categorie) in enumerate([
+            ("dc1", "Compléter le formulaire DC1", "candidature"), ("ae", "Compléter l'acte d'engagement (AE)", "offre"),
+            ("dpgf", "Remettre la DPGF complétée", "offre")]):
+        db_session.add(ComplianceItem(id=id_, project_id=AO, exigence_text=texte, category=categorie, priority="obligatoire",
+                                      status="non_couvert", lot="_commun", source_excerpt=f"5.{rang} {texte}"))
+    _trames(db_session, ("AE.docx", AE, ["all"]), ("DPGF lot 1.xlsx", DPGF, ["1"]), ("DPGF lot 2.xlsx", DPGF, ["2"]))
+    _refaire(db_session, test_org)
+    return db_session
+
+
+def _trames(db, *trames):
+    for nom, type_, lots in trames:
+        db.add(ProjectDocument(id=nom, project_id=AO, type=type_, file_name=nom, file_url=f"/uploads/{nom}", related_lots=lots,
+                               extracted_text=""))
+    db.commit()
+
+
+def _refaire(db, org):
+    generate_checklist_from_db(db, AO, org.id)
+    db.expire_all()
+
+
+def _liste(client) -> list[dict]:
+    reponse = client.get(f"/api/projects/{AO}/checklist")
+    assert reponse.status_code == 200, reponse.text
+    return reponse.json()
+
+
+def _lignes(client, type_) -> list[dict]:
+    return [l for l in _liste(client) if l["document_type_required"] == type_]
+
+
+def _ouvrir(client, lot):
+    nom = next((l["nom"] for l in LOTS if l["id"] == lot), None)
+    reponse = client.post(f"/api/projects/{AO}/lots/select", json={"lot_id": lot, "lot_name": nom})
+    assert reponse.status_code == 200, reponse.text
+
+
+def _deposer(client, ligne, nom, lignes=FACADE):
+    reponse = client.post(f"/api/projects/{AO}/checklist/{ligne['id']}/upload-completed",
+                          files={"file": (nom, io.BytesIO(_xlsx({"Prix": lignes})), "application/octet-stream")})
+    assert reponse.status_code == 200, reponse.text
+    return reponse.json()
+
+
+def _ajouter(client, nom="Devis.xlsx", ao=AO):
+    """Le tableau de prix d'un dossier qui n'en demande pas (étape Déposer)."""
+    return client.post(f"/api/projects/{ao}/dpgf-upload",
+                       files={"file": (nom, io.BytesIO(_xlsx({"Prix": FACADE})), "application/octet-stream")})
+
+
+def _zip(client):
+    reponse = client.get(f"/api/projects/{AO}/export/zip")
+    assert reponse.status_code == 200, reponse.text
+    noms = [n.split("/", 1)[1] for n in zipfile.ZipFile(io.BytesIO(reponse.content)).namelist()]
+    return sorted(noms), json.loads(reponse.headers["x-export-warnings"])
+
+
+# ─── Un seul endroit ─────────────────────────────────────────────────────────
+
+def test_un_seul_tableau_de_prix_part_dans_le_dossier(client, ao):
+    """Déposé à l'étape Pièces, puis à l'étape Déposer : le dossier partait avec les deux."""
+    _deposer(client, _lignes(client, DPGF)[0], "DPGF v1.xlsx")
+    _ajouter(client, "DPGF v2.xlsx")
+    noms, _ = _zip(client)
+    assert len([n for n in noms if "DPGF" in n]) == 1, noms
+
+
+def test_le_tableau_depose_sur_sa_ligne_n_est_plus_reclame(client, ao):
+    def reclames():
+        return [a for a in _zip(client)[1] if "DPGF" in a]
+    assert reclames() == ["DPGF remplie : à déposer"]
+    _deposer(client, _lignes(client, DPGF)[0], "DPGF.xlsx")
+    assert reclames() == []
+
+
+# ─── Une ligne par lot ───────────────────────────────────────────────────────
+
+def test_chaque_lot_a_son_acte_d_engagement_et_son_tableau(client, ao):
+    for lot, trame in (("lot1", "DPGF lot 1.xlsx"), ("lot2", "DPGF lot 2.xlsx")):
+        _ouvrir(client, lot)
+        [ae], [dpgf] = _lignes(client, AE), _lignes(client, DPGF)
+        assert (ae["lot"], dpgf["lot"], ae["template_project_doc_id"], dpgf["template_project_doc_id"]) == (lot, lot, "AE.docx", trame)
+        assert ae["source_in_rc"].endswith("(AE)")          # la même demande du règlement, citée à chaque lot
+        _deposer(client, ae, f"AE {lot}.xlsx")
+        _deposer(client, dpgf, f"Prix {lot}.xlsx")
+    for lot in ("lot1", "lot2"):
+        _ouvrir(client, lot)
+        assert _zip(client)[0] == [f"02_Offre/AE_{lot}.xlsx", f"02_Offre/Prix_{lot}.xlsx"]
+
+
+def test_le_nom_du_fichier_dit_le_tableau(client):
+    noms = {"CDPGF.xlsx": DPGF, "DPGF01.xlsx": DPGF, "Lot2_DPGF_Façades.pdf": DPGF, "BPU2026.xlsx": BPU, "DQE1.xls": "dqe_template",
+            "Plan RDC.pdf": "plan"}
+    assert {nom: _detect_doc_type(nom, "autre") for nom in noms} == noms
+
+
+# ─── Quelles lignes, avec quelle trame ───────────────────────────────────────
+
+def _plan(*trames, type_="dpgf", demande=True, lot="lot1", lots=("lot1",), lots_du_rc=("lot1", "lot2", "lot3")):
+    """[(lot, nom, trame)] des lignes d'une pièce ; `trames` : (nom du fichier, lots de son nom) ; `lot` : celui qui est ouvert."""
+    groupe, libelle = PIECES[type_]
+    remises = [SimpleNamespace(id=nom, file_name=nom, related_lots=etiquettes) for nom, etiquettes in trames]
+    lignes = decliner([ChecklistLine(None, groupe, type_, libelle, "", None)] if demande else [], {type_: remises},
+                      lots=lots, lot_ouvert=lot, lots_du_rc=list(lots_du_rc))
+    return [(l.scope, l.label.removeprefix(libelle).removeprefix(" : "), l.trame_id) for l in lignes]
+
+
+@pytest.mark.parametrize("noms, a_remplir", [
+    (["DPGF lot 1.pdf", "DPGF lot 1.xlsx"], ["DPGF lot 1.xlsx"]),                   # le même, en Excel et en PDF
+    (["DPGF Lot 1.xls", "2026-12 DPGF Lot 01.pdf"], ["DPGF Lot 1.xls"]),
+    (["DPGF.pdf", "DPGF lot 1 Gros œuvre.xlsx"], ["DPGF lot 1 Gros œuvre.xlsx"]),
+    (["DPGF lot 1 bâtiment B.xlsx", "DPGF lot 1 bâtiment A.pdf", "DPGF lot 1 bâtiment B.pdf"],
+     ["DPGF lot 1 bâtiment A.pdf", "DPGF lot 1 bâtiment B.xlsx"]),                  # deux bâtiments, deux tableaux
+    (["DPGF lot 1 tranche 10.xlsx", "DPGF lot 1 tranche 2.xlsx"], ["DPGF lot 1 tranche 2.xlsx", "DPGF lot 1 tranche 10.xlsx"]),
+])
+def test_une_ligne_par_tableau_du_lot(noms, a_remplir):
+    lignes = _plan(*[(nom, ["1"]) for nom in noms])
+    assert [trame for _, _, trame in lignes] == a_remplir
+    assert [nom for _, nom, _ in lignes] == ([""] if len(a_remplir) == 1 else [nom.rsplit(".", 1)[0] for nom in a_remplir])
+
+
+def test_jamais_la_trame_d_un_autre_lot():
+    lot_2, commune = ("DPGF lot 2.xlsx", ["2"]), ("DPGF.xlsx", ["all"])
+    assert _plan(lot_2) == [("lot1", "", None)]                     # demandée, pas de trame pour ce lot : à déposer sans trame
+    assert _plan(lot_2, demande=False) == []
+    assert _plan(lot_2, commune) == [("lot1", "", "DPGF.xlsx")]
+    assert _plan(lot_2, commune, lot="lot2", lots=("lot1", "lot2")) == [("lot1", "", "DPGF.xlsx"), ("lot2", "", "DPGF lot 2.xlsx")]
+
+
+def test_les_sous_lots_que_le_reglement_ne_connait_pas_sont_du_lot():
+    a, b = ("DPGF lot 01a.xlsx", ["1a"]), ("DPGF lot 01b.xlsx", ["1b"])
+    assert _plan(a, b) == [("lot1", "DPGF lot 01a", "DPGF lot 01a.xlsx"), ("lot1", "DPGF lot 01b", "DPGF lot 01b.xlsx")]
+    separes = {"lots": ("lot1a",), "lots_du_rc": ("lot1a", "lot1b")}
+    assert _plan(a, b, lot="lot1a", **separes) == [("lot1a", "", "DPGF lot 01a.xlsx")]
+    for lots_du_rc, lots in ((("lot1",), ["lot1", "lot1"]), (("lot1a", "lot1b"), ["lot1a", "lot1b"])):
+        assert [lot for lot, _, _ in _plan(a, b, lot=None, lots=(), lots_du_rc=lots_du_rc)] == lots
+
+
+def test_tout_le_dossier_une_ligne_par_lot_lu_ou_nomme_par_une_trame():
+    trames = [("DPGF lot 10.xlsx", ["10"]), ("DPGF lot 2.xlsx", ["2"]), ("Récapitulatif DPGF.xlsx", ["all"])]
+    assert _plan(*trames, lot=None, lots=("lot2",)) == [
+        ("lot2", "", "DPGF lot 2.xlsx"), ("lot10", "", "DPGF lot 10.xlsx"), (None, "", "Récapitulatif DPGF.xlsx")]
+    assert _plan(lot=None, lots=()) == [(None, "", None)]           # marché unique
+    assert _plan(lot=None, lots=(), demande=False) == []
+
+
+def test_l_acte_d_engagement_pas_son_annexe_et_dans_word():
+    trames = [(nom, ["all"]) for nom in ("AE annexe 1.docx", "AE.pdf", "Acte d'engagement des lots 1 à 3.docx", "Acte d'engagement.docx")]
+    assert _plan(*trames, type_="acte_engagement") == [("lot1", "", "Acte d'engagement.docx")]
+    assert _plan(trames[0], type_="acte_engagement", demande=False) == [("lot1", "", "AE annexe 1.docx")]
+
+
+def test_une_trame_que_le_reglement_ne_cite_pas_est_a_remplir(client, ao, test_org):
+    _trames(ao, ("BPU lot 1.xlsx", BPU, ["1"]))
+    _refaire(ao, test_org)
+    [bpu] = _lignes(client, BPU)
+    assert (bpu["details"], bpu["source_kind"], bpu["document_group"], bpu["status"], bpu["source_in_rc"], bpu["lot"]) == (
+        "Bordereau des prix unitaires (BPU)", "dce_template", "workflow", "manquant", None, "lot1")
+    assert "BPU rempli : à déposer" in _zip(client)[1]
+
+
+def test_un_dossier_sans_reglement_a_son_tableau_a_remplir(client, ao):
+    """Marché privé : un CCTP et une DPGF. La liste des pièces restait vide."""
+    ao.query(ChecklistItem).delete()
+    ao.query(ComplianceItem).update({"category": "technique"})
+    ao.query(ProjectDocument).filter(ProjectDocument.type == AE).delete()
+    ao.commit()
+    assert [(l["document_type_required"], l["template_project_doc_id"]) for l in _liste(client)] == [(DPGF, "DPGF lot 1.xlsx")]
+
+
+# ─── Le dossier ouvert, le même sur chaque écran ─────────────────────────────
+
+def test_aucun_ecran_ne_montre_les_pieces_d_un_autre_lot(client, ao, test_org, monkeypatch):
+    for id_, texte, lot in (("kbis", "Fournir un extrait Kbis", "_commun"), ("rge", "Fournir le certificat Qualibat", "lot2")):
+        ao.add(ComplianceItem(id=id_, project_id=AO, exigence_text=texte, category="candidature", priority="obligatoire",
+                              status="non_couvert", lot=lot))
+    ao.add(MemoireTechnique(project_id=AO, version=1, content_json={}))
+    ao.commit()
+    _refaire(ao, test_org)
+    relues = []
+    relire = relecture_memoire.relire_memoire
+    monkeypatch.setattr(relecture_memoire, "relire_memoire", lambda *a, **k: relues.append([p["type"] for p in k["pieces"]]) or relire(*a, **k))
+
+    def lire(chemin):
+        reponse = client.get(f"/api/projects{chemin}")
+        assert reponse.status_code == 200, reponse.text
+        return reponse.json()
+    for lot, du_coffre in (("lot2", 2), ("lot1", 1)):
+        _ouvrir(client, lot)
+        liste = _liste(client)
+        assert {l["lot"] for l in liste} == {None, lot}
+        if lot == "lot2":
+            for type_ in (AE, DPGF):
+                _deposer(client, _lignes(client, type_)[0], f"{type_}.xlsx")
+            liste = _liste(client)
+        detail, resume = lire(f"/{AO}/export/detail"), lire(f"/{AO}/export/summary")
+        assert detail["checklist_items"] == liste
+        assert detail["checklist_total"] == resume["checklist_total"] == len(liste)
+        assert lire(f"/{AO}/checklist/score")["total"] == sum(l["document_group"] in ("fournir", "completer") for l in liste)
+        assert [a["avancement"]["pieces"]["total"] for a in lire("")] == [du_coffre]
+        lire(f"/{AO}/memoire/relecture")
+        assert relues[-1] == [l["document_type_required"] for l in liste]
+        deposes = 2 if lot == "lot2" else 0                     # l'acte d'engagement et le tableau du lot 2 ne partent qu'avec lui
+        assert len([n for n in _zip(client)[0] if "template" in n]) == deposes
+        assert lire(f"/{AO}/export/controle-fichiers")["fichiers"] == 1 + deposes       # et le mémoire
+        assert lire(f"/{AO}/go-no-go")["breakdown"]["dpgf"]["score"] == (15 if deposes else 0)
+
+
+def test_la_liste_garde_l_ordre_du_reglement(client, ao):
+    """Sur PostgreSQL, la ligne qui venait de recevoir un fichier passait en bas de la liste."""
+    avant = [l["id"] for l in _liste(client)]
+    lignes = {l.id: l for l in ao.query(ChecklistItem)}
+    ao.expunge_all()
+    ao.query(ChecklistItem).delete()
+    for id_ in reversed(list(lignes)):
+        make_transient(lignes[id_])
+        ao.add(lignes[id_])
+        ao.commit()
+    assert [l["id"] for l in _liste(client)] == avant
+
+
+def test_le_dossier_complet_dit_quel_lot_et_quel_tableau(client, ao):
+    _trames(ao, ("DPGF lot 2 option.xlsx", DPGF, ["2"]))
+    _ouvrir(client, None)
+    assert [a for a in _zip(client)[1] if "engagement" in a or "DPGF" in a] == [
+        "Acte d'engagement complété (lot 1) : à joindre", "Acte d'engagement complété (lot 2) : à joindre",
+        "DPGF remplie (lot 1) : à déposer", "DPGF remplie (lot 2, DPGF lot 2.xlsx) : à déposer",
+        "DPGF remplie (lot 2, DPGF lot 2 option.xlsx) : à déposer"]
+
+
+def test_une_analyse_du_dossier_entier_ne_nomme_aucun_lot(client, ao, test_org):
+    ao.query(Project).update({"selected_lot": "all", "critical_fields": {"_all": {}}})
+    ao.query(ComplianceItem).update({"lot": "all"})
+    ao.query(ProjectDocument).filter(ProjectDocument.type == DPGF).delete()
+    ao.query(ChecklistItem).delete()
+    ao.commit()
+    assert [(l["document_type_required"], l["lot"]) for l in _liste(client)] == [("dc1_template", None), (AE, None), (DPGF, None)]
+
+
+# ─── La liste suit le dossier ────────────────────────────────────────────────
+
+def test_ouvrir_un_autre_lot_montre_ses_pieces(client, ao):
+    """Un lot pas encore lu : son acte d'engagement et son tableau sont déjà là."""
+    _ouvrir(client, "lot3")
+    assert [(l["document_type_required"], l["lot"], l["template_project_doc_id"]) for l in _liste(client)] == [
+        ("dc1_template", None, None), (AE, "lot3", "AE.docx"), (DPGF, "lot3", None)]
+
+
+def test_une_trame_ajoutee_retypee_ou_retiree_change_la_liste(client, ao):
+    def trames(type_):
+        _pieces_lues()
+        noms = {d.id: d.file_name for d in ao.query(ProjectDocument)}
+        return [noms.get(l["template_project_doc_id"]) for l in _lignes(client, type_)]
+    tableau = _xlsx({"Prix": FACADE})
+    documents = f"/api/projects/{AO}/documents"
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("DCE/DQE lot 1.xlsx", tableau)
+    for nom, contenu, type_ in (("BPU lot 1.xlsx", tableau, BPU), ("dce.zip", archive.getvalue(), "dqe_template")):
+        assert client.post(documents, files={"file": (nom, contenu, "application/octet-stream")}).status_code == 200
+        assert trames(type_) == [{BPU: "BPU lot 1.xlsx"}.get(type_, "DQE lot 1.xlsx")]
+    assert trames(DPGF) == ["DPGF lot 1.xlsx"]
+
+    assert client.patch(f"{documents}/DPGF lot 1.xlsx", json={"type": "autre"}).status_code == 200
+    assert trames(DPGF) == [None]
+    assert client.patch(f"{documents}/DPGF lot 1.xlsx", json={"type": DPGF}).status_code == 200
+    assert trames(DPGF) == ["DPGF lot 1.xlsx"]
+    bpu = _lignes(client, BPU)[0]["template_project_doc_id"]
+    assert client.delete(f"{documents}/{bpu}").status_code == 204
+    assert trames(BPU) == []
+
+
+def _pieces_lues():
+    for fil in threading.enumerate():
+        if fil.name.startswith("synorix-"):
+            fil.join(20)
+
+
+def test_un_depot_fait_sur_l_ancienne_ligne_unique_rejoint_son_lot(client, ao, test_org):
+    """Avant, une seule ligne pour tous les lots. Le tableau déposé suit sa trame ; l'acte d'engagement, le lot ouvert."""
+    ao.query(ChecklistItem).delete()
+    for type_, trame in ((AE, "AE.docx"), (DPGF, "DPGF lot 1.xlsx")):
+        ao.add(ProjectDocument(id=f"rempli-{type_}", project_id=AO, type=type_, file_name="Rempli.xlsx", file_url="/uploads/x",
+                               is_user_completed=True))
+        ao.flush()
+        ao.add(ChecklistItem(project_id=AO, document_type_required=type_, source_kind="dce_template", status="present",
+                             template_project_doc_id=trame, completed_project_doc_id=f"rempli-{type_}"))
+    ao.commit()
+    _ouvrir(client, "lot2")
+    deposes = {(l.document_type_required, l.lot) for l in ao.query(ChecklistItem) if l.completed_project_doc_id}
+    assert deposes == {(AE, "lot2"), (DPGF, "lot1")}
+
+
+def test_deux_tableaux_d_un_lot_gardent_chacun_leur_fichier(client, ao, test_org):
+    """L'acheteur ajoute une option après le dépôt du premier tableau : la ligne unique devient deux lignes."""
+    _deposer(client, _lignes(client, DPGF)[0], "Base.xlsx")
+    _trames(ao, ("DPGF lot 1 option.xlsx", DPGF, ["1"]))
+    _refaire(ao, test_org)
+
+    def depots():
+        return {l["template_project_doc_id"]: l["depot_nom"] for l in _lignes(client, DPGF)}
+    assert depots() == {"DPGF lot 1.xlsx": "Base.xlsx", "DPGF lot 1 option.xlsx": None}
+    assert "DPGF remplie (DPGF lot 1 option.xlsx) : à déposer" in _zip(client)[1]
+    _deposer(client, next(l for l in _lignes(client, DPGF) if not l["depot_nom"]), "Option.xlsx")
+    for _ in range(2):
+        assert depots() == {"DPGF lot 1.xlsx": "Base.xlsx", "DPGF lot 1 option.xlsx": "Option.xlsx"}
+        _refaire(ao, test_org)
+    assert _zip(client)[0] == ["02_Offre/Base.xlsx", "02_Offre/Option.xlsx"]
+
+
+# ─── Un tableau de prix que le dossier ne demande pas ────────────────────────
+
+@pytest.mark.parametrize("analyse", [True, False])
+def test_un_devis_libre_prend_sa_ligne_puis_s_en_va(client, ao, test_org, tmp_path, analyse):
+    """Marché privé sans tableau de l'acheteur : l'étape Déposer accepte quand même le sien."""
+    ao.query(ChecklistItem).delete()
+    ao.query(ProjectDocument).delete()
+    ao.query(ComplianceItem).filter(ComplianceItem.id == "dpgf" if analyse else ComplianceItem.project_id == AO).delete()
+    ao.commit()
+    _refaire(ao, test_org)
+    assert _lignes(client, DPGF) == [] and not any("DPGF" in a for a in _zip(client)[1])
+
+    ligne = _ajouter(client).json()
+    assert (ligne["lot"], ligne["status"], ligne["depot_nom"], ligne["details"], ligne["tableau"]["valid"]) == (
+        "lot1", "present", "Devis.xlsx", "Décomposition du prix global et forfaitaire (DPGF)", True)
+    second = _ajouter(client, "Devis 2.xlsx")
+    assert second.status_code == 409 and "déjà déposé" in second.json()["detail"]
+    assert [p.name.split("_", 1)[1] for p in tmp_path.rglob("*.xlsx")] == ["Devis.xlsx"]
+    _refaire(ao, test_org)
+    assert [l["id"] for l in _lignes(client, DPGF)] == [ligne["id"]]
+    assert "02_Offre/Devis.xlsx" in _zip(client)[0]
+
+    assert client.delete(f"/api/projects/{AO}/documents/{ligne['completed_project_doc_id']}").status_code == 204
+    assert _lignes(client, DPGF) == [] and not any("DPGF" in a for a in _zip(client)[1])
+
+
+def test_l_ajout_se_pose_sur_la_ligne_qui_attend(client, ao):
+    [attend] = _lignes(client, DPGF)
+    assert _ajouter(client).json()["id"] == attend["id"]
+
+
+# ─── La migration ────────────────────────────────────────────────────────────
+
+def test_la_migration_0044_range_les_tableaux_deposes_a_part(moteur):  # noqa: F811
+    spec = importlib.util.spec_from_file_location(
+        "m0044", Path(__file__).resolve().parents[1] / "alembic/versions/0044_un_seul_tableau_de_prix.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+
+    def jouer(fonction):
+        with moteur.begin() as c, Operations.context(MigrationContext.configure(c)):
+            fonction()
+
+    def colonnes():
+        return {c["name"] for c in sa.inspect(moteur).get_columns("projects")} & {f"dpgf_remplie_{s}" for s in ("url", "name", "check")}
+    jouer(m.downgrade), jouer(m.downgrade)                      # idempotent
+    assert len(colonnes()) == 3
+    juste = {"valid": True, "warnings": [], "total_ht": 100.0, "nb_lignes": 2, "nb_lignes_remplies": 2, "nb_lignes_vides": 0}
+    a_revoir = {**juste, "valid": False, "warnings": ["1 ligne sans prix."]}
+    #        AO        lot ouvert  contrôle   lignes DPGF déjà dans la liste (lot, déjà un fichier)
+    cas = {"lots":    ("lot2",     juste,    [(None, False), ("lot1", False), ("lot2", False)]),
+           "commune": ("lot2",     a_revoir, [(None, False), ("lot1", False)]),
+           "deux":    (None,       None,     [(None, True)]),
+           "sans":    ("lot1",     juste,    []),
+           "ailleurs": ("lot2",    juste,    [("lot1", False)]),
+           "vide":    ("lot1",     None,     [("lot1", False)])}
+    with moteur.begin() as c:
+        c.execute(sa.text("INSERT INTO organizations (id, name, plan, billing_provider, billing_country, siret_verified, "
+                          "trial_granted) VALUES ('o', 'O', 'free', 'stripe', 'FR', false, true)"))
+        for ao_, (lot, controle, lignes) in cas.items():
+            depose = ao_ != "vide"
+            c.execute(sa.text("INSERT INTO projects (id, organization_id, name, status, selected_lot, updated_at, dpgf_remplie_url, "
+                              "dpgf_remplie_name, dpgf_remplie_check) VALUES (:i, 'o', 'AO', 'en_cours', :l, :d, :u, :n, :c)"),
+                      {"i": ao_, "l": lot, "d": datetime(2026, 12, 1, 9, 0), "u": f"/uploads/{ao_}" if depose else None,
+                       "n": f"DPGF {ao_}.xlsx" if depose else None, "c": json.dumps(controle)})
+            for lot_ligne, plein in lignes:
+                if plein:
+                    c.execute(sa.text("INSERT INTO project_documents (id, project_id, type, file_url, file_name, is_user_completed) "
+                                      "VALUES ('ancien', :i, 'dpgf_template', 'u', 'Ancien.xlsx', true)"), {"i": ao_})
+                c.execute(sa.text("INSERT INTO checklist_items (id, project_id, document_type_required, source_kind, document_group, "
+                                  "status, lot, completed_project_doc_id) VALUES (:x, :i, 'dpgf_template', 'dce_template', "
+                                  "'workflow', :s, :l, :p)"),
+                          {"x": f"{ao_}-{lot_ligne}", "i": ao_, "l": lot_ligne, "s": "present" if plein else "manquant",
+                           "p": "ancien" if plein else None})
+    jouer(m.upgrade), jouer(m.upgrade)
+    assert colonnes() == set()
+    with sessionmaker(bind=moteur)() as s:
+        lues = {}
+        for ligne in s.query(ChecklistItem).filter(ChecklistItem.completed_project_doc_id.isnot(None)):
+            piece = ligne.completed_project_doc
+            assert piece.is_user_completed and piece.type == DPGF and piece.uploaded_at == datetime(2026, 12, 1, 9, 0)
+            assert ligne.id == f"{ligne.project_id}-{ligne.lot}" or ligne.project_id in ("sans", "ailleurs")
+            assert (ligne.source_kind, ligne.document_group) == ("dce_template", "workflow")
+            lues[ligne.project_id] = (ligne.lot, ligne.status, piece.file_name, piece.file_url, ligne.tableau, ligne.motif)
+        assert lues == {
+            "lots": ("lot2", "present", "DPGF lots.xlsx", "/uploads/lots", juste, None),
+            "commune": (None, "warning", "DPGF commune.xlsx", "/uploads/commune", a_revoir, "1 ligne sans prix."),
+            "deux": (None, "present", "DPGF deux.xlsx", "/uploads/deux", None, None),
+            "sans": ("lot1", "present", "DPGF sans.xlsx", "/uploads/sans", juste, None),
+            "ailleurs": ("lot2", "present", "DPGF ailleurs.xlsx", "/uploads/ailleurs", juste, None)}
+        assert s.query(ProjectDocument).count() == 6 and s.query(ChecklistItem).count() == 10

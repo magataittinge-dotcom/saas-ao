@@ -74,10 +74,10 @@ def _sans_ancre(db, projet: Optional[str]):
 def _pieces_a_lire(db, project_id: str, exigences) -> tuple[set, int]:
     """Les pièces lisibles citées par ces exigences, et le nombre d'exigences sans pièce lisible
     (même règle que ``calculer_et_stocker``)."""
-    from models.project import ProjectDocument
     from services import ancres_projet
+    from services.pieces_recues import pieces_recues
 
-    pieces = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    pieces = pieces_recues(db, project_id).all()
     lots = ancres_projet._lots_du_rc(db, project_id)
     lues: set = set()
     sans = 0

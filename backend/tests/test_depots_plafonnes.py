@@ -85,8 +85,8 @@ def _import_rien(db, org, racine):
 
 
 def _dpgf_rien(db, org, racine):
-    db.expire_all()
-    assert db.get(Project, "proj-b8").dpgf_remplie_url is None
+    assert db.query(ProjectDocument).filter(ProjectDocument.is_user_completed.is_(True)).count() == 0
+    assert db.query(ChecklistItem).filter(ChecklistItem.document_type_required == "dpgf_template").count() == 0
     assert not list(racine.rglob("*dpgf*"))
 
 
@@ -102,7 +102,7 @@ ROUTES = [
     Route("import-memoire", "routers.memoire_config", "_IMPORT_MAX_SIZE",
           ("memoire.pdf", _pdf_avec_texte(), "application/pdf"), b"%PDF-1.4\n", "memoire.pdf",
           url=lambda: "/api/memoire-config/import", rien_stocke=_import_rien),
-    Route("dpgf-remplie", "routers.export", "_DPGF_MAX_SIZE",
+    Route("dpgf-remplie", "routers.candidature", "_COMPLETED_MAX_SIZE",
           ("dpgf.xlsx", _xlsx(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
           b"PK\x03\x04", "dpgf.xlsx",
           url=lambda: "/api/projects/proj-b8/dpgf-upload", rien_stocke=_dpgf_rien),
@@ -240,10 +240,6 @@ def test_fichier_normal_accepte(route, env):
         assert (racine / url.removeprefix("/uploads/")).read_bytes() == contenu
     elif route.nom == "import-memoire":
         assert appels_ia and resp.json()["fields_count"] == 1
-    elif route.nom == "dpgf-remplie":
-        url = db.get(Project, "proj-b8").dpgf_remplie_url
-        assert (racine / url.removeprefix("/uploads/")).read_bytes() == contenu
-        assert "verification" in resp.json()
     else:
         pd = db.query(ProjectDocument).filter(ProjectDocument.is_user_completed.is_(True)).one()
         assert pd.file_size == len(contenu)

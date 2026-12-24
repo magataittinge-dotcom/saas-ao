@@ -179,10 +179,17 @@ def _routes():
             yield contexte.path, inspect.unwrap(contexte.endpoint)
 
 
+def _corps(fonction) -> str:
+    """La source d'une route ; les deux dépôts d'un formulaire rempli ont le même corps."""
+    from routers.candidature import _recevoir_rempli
+    source = inspect.getsource(fonction)
+    return source + inspect.getsource(_recevoir_rempli) if "_recevoir_rempli(" in source else source
+
+
 def test_toute_route_qui_range_un_fichier_passe_par_la_garde():
     gardees = set()
     for chemin, fonction in _routes():
-        source = inspect.getsource(fonction)
+        source = _corps(fonction)
         recoit = any("UploadFile" in str(p.annotation) for p in inspect.signature(fonction).parameters.values())
         ecriture = _ECRITURES.search(source)
         if not recoit and not ecriture:
@@ -379,9 +386,10 @@ def test_le_coffre_d_une_autre_organisation_ne_compte_pas(db_session, test_org, 
 
 def test_un_tableau_des_prix_remplace_ne_reste_pas_sur_le_disque(client, db_session, test_org, projet, tmp_path):
     prix = _xlsx()
+    chemin = "dpgf-upload"
     for nom in ("prix-v1.xlsx", "prix-v2.xlsx"):
-        assert client.post("/api/projects/p-sto/dpgf-upload",
-                           files={"file": (nom, prix, "application/octet-stream")}).status_code == 200
+        depot = client.post(f"/api/projects/p-sto/{chemin}", files={"file": (nom, prix, "application/octet-stream")})
+        assert depot.status_code == 200, depot.text
+        chemin = f"checklist/{depot.json()['id']}/upload-completed"
     assert [f.name.endswith("prix-v2.xlsx") for f in _fichiers(tmp_path)] == [True]
     assert stockage.occupation(db_session, test_org.id) == (len(prix), 0)
-    assert client.get("/api/projects/p-sto/dpgf-remplie/download").content == prix

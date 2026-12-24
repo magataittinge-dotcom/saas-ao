@@ -28,11 +28,8 @@ export const MORCEAUX_ETAPES: Readonly<Record<string, () => Promise<unknown>>> =
 export function lectureDetailExport<T>(id: string) {
   return { queryKey: ['export-detail', id], queryFn: async (): Promise<T> => (await api.get<T>(`/projects/${id}/export/detail`)).data }
 }
-export function lectureScoreExport<T>(id: string) {
-  return { queryKey: ['checklist-score', id], queryFn: async (): Promise<T> => (await api.get<T>(`/projects/${id}/checklist/score`)).data }
-}
 const LECTURES_ETAPES: Readonly<Record<string, (id: string) => { queryKey: unknown[]; queryFn: () => Promise<unknown> }[]>> = {
-  export: (id) => [lectureDetailExport(id), lectureScoreExport(id)],
+  export: (id) => [lectureDetailExport(id)],
 }
 
 /** Les données de l'étape (celles qu'on connaît), gardées 30 s : l'étape les trouve en arrivant. */

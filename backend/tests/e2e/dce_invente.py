@@ -6,7 +6,7 @@ CCAP, CCTP (PDF) et DPGF (tableur), réunies dans une archive ZIP (le geste du c
 
     python -m tests.e2e.dce_invente <dossier>     (depuis backend/) → écrit les quatre fichiers
     python -m tests.e2e.dce_invente <dossier> --parcours-2   → en plus, pour frontend/e2e/parcours-2.mjs : un dossier
-        « E2E2 Grebes deux lots » dont la DPGF est découpée par lot (une par lot), une attestation d'assurance à
+        « E2E2 Grebes deux lots » (une DPGF et un acte d'engagement en Word par lot), une DPGF remplie, une attestation d'assurance à
         ranger au coffre-fort avant le parcours, et les mêmes pièces hors archive avec huit annexes (toutes inventées)
 
 Les phrases citées par l'IA simulée (tests/e2e/api_simulee.py) viennent de PHRASES : elles sont
@@ -108,26 +108,40 @@ def textes() -> dict[str, list[str]]:
 
 
 LIGNES_DPGF = {
-    LOT1: [["1.1", "Béton de fondation C25/30", "m3", 42, None], ["1.2", "Coffrage des voiles", "m2", 180, None],
-           ["1.3", "Dallage sur terre-plein", "m2", 210, None]],
-    LOT2: [["2.1", "Fenêtre aluminium deux vantaux", "u", 14, None]],
+    LOT1: [["1.1", "Béton de fondation C25/30", "m3", 42], ["1.2", "Coffrage des voiles", "m2", 180], ["1.3", "Dallage sur terre-plein", "m2", 210]],
+    LOT2: [["2.1", "Fenêtre aluminium deux vantaux", "u", 14]],
 }
+PRIX = {"1.1": 145, "1.2": 38.5, "1.3": 52, "2.1": 890}
 
 
-def dpgf_xlsx(lots: tuple[str, ...] = (LOT1, LOT2)) -> bytes:
-    """La DPGF (tableur) : une feuille par lot demandé."""
+def dpgf_xlsx(lots: tuple[str, ...] = (LOT1, LOT2), remplie: bool = False) -> bytes:
+    """La DPGF (tableur) : une feuille par lot demandé ; `remplie` : telle que l'entreprise la dépose, avec son total."""
     from openpyxl import Workbook
 
     wb = Workbook()
     for i, lot in enumerate(lots):
         ws = wb.active if i == 0 else wb.create_sheet()
         ws.title = lot.split(" - ")[0]
-        ws.append([f"DPGF - {lot}", "", "", "", ""])
-        ws.append(["N°", "Désignation", "Unité", "Quantité", "Prix unitaire HT"])
-        for ligne in LIGNES_DPGF[lot]:
-            ws.append(ligne)
+        ws.append([f"DPGF - {lot}"])
+        ws.append(["N°", "Désignation", "Unité", "Quantité", "Prix unitaire HT", "Montant HT"])
+        montants = [ligne[3] * PRIX[ligne[0]] for ligne in LIGNES_DPGF[lot]]
+        for ligne, montant in zip(LIGNES_DPGF[lot], montants):
+            ws.append([*ligne, PRIX[ligne[0]], montant] if remplie else ligne)
+        ws.append(["", "TOTAL HT", "", "", "", sum(montants) if remplie else None])
     tampon = io.BytesIO()
     wb.save(tampon)
+    return tampon.getvalue()
+
+
+def acte_engagement_docx(lot: str) -> bytes:
+    """L'acte d'engagement d'un lot, en Word : l'acheteur le remet ainsi pour qu'il se remplisse."""
+    from docx import Document
+
+    d = Document()
+    d.add_heading(f"Acte d'engagement - {lot}")
+    d.add_paragraph(f"{OBJET}. Raison sociale : ................ Montant HT : ................")
+    tampon = io.BytesIO()
+    d.save(tampon)
     return tampon.getvalue()
 
 
@@ -159,6 +173,8 @@ def ecrire(dossier: Path) -> list[Path]:
 # rattache), le dossier porte la marque du second test (son ménage ne touche pas aux AO du premier).
 NOM_ZIP_DEUX_LOTS = "E2E2 Grebes deux lots.zip"
 DPGF_PAR_LOT = {LOT1: "DPGF Lot 01 - Gros oeuvre.xlsx", LOT2: "DPGF Lot 02 - Menuiseries exterieures.xlsx"}
+AE_PAR_LOT = {LOT1: "Acte d'engagement Lot 01.docx", LOT2: "Acte d'engagement Lot 02.docx"}
+DPGF_REMPLIE = "Notre chiffrage Lot 01.xlsx"      # déposée par l'entreprise, sous le nom qu'elle lui donne
 ATTESTATION = "Attestation assurance decennale E2E2.pdf"
 DOSSIER_PIECES = "pieces-separees"     # treize fichiers à déposer d'un coup, sans archive
 PREMIERE_PIECE = "E2E2 Grebes pieces separees.pdf"      # l'AO prend le nom du premier fichier
@@ -180,7 +196,7 @@ def ecrire_pieces_separees(dossier: Path, pieces: list[Path]) -> None:
 
 
 def ecrire_parcours_2(dossier: Path) -> list[Path]:
-    """Le dossier « deux lots » (une DPGF par lot) et l'attestation à ranger au coffre-fort."""
+    """Le dossier « deux lots » (une DPGF et un acte d'engagement par lot), l'attestation à ranger au coffre-fort et une DPGF remplie."""
     from tests.pdf_fabrique import ecrire_pdf
 
     d = dossier / "deux-lots"
@@ -199,12 +215,16 @@ def ecrire_parcours_2(dossier: Path) -> list[Path]:
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for f in pieces:
             z.write(f, f.name)
+        for lot, nom in AE_PAR_LOT.items():
+            z.writestr(nom, acte_engagement_docx(lot))
     ecrire_pieces_separees(dossier, pieces)
+    remplie = dossier / DPGF_REMPLIE
+    remplie.write_bytes(dpgf_xlsx((LOT1,), remplie=True))
     fin = _fr(date.today() + timedelta(days=300))
     attestation = ecrire_pdf(dossier / ATTESTATION, [
         "ATTESTATION D'ASSURANCE DE RESPONSABILITE CIVILE DECENNALE\nEntreprise E2E Batiment\n"
         f"Assureur fictif : Mutuelle E2E\nPériode de validité : du {_fr(date.today())} au {fin}"])
-    return [archive, attestation]
+    return [archive, attestation, remplie]
 
 
 if __name__ == "__main__":

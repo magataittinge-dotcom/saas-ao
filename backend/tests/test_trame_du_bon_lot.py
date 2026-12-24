@@ -23,11 +23,12 @@ def _projet(db, org_id, pid, selected_lot=None, trames=(), lot_exigence="_commun
     db.commit()
 
 
-def _trame(client, db, pid):
+def _trame(client, db, pid, lot=None):
+    """La trame de la ligne DPGF du lot ouvert ; avec `lot`, celle de ce lot."""
     assert client.post(f"/api/projects/{pid}/checklist/regenerate").status_code == 200
     db.expire_all()
-    ligne = db.query(ChecklistItem).filter(ChecklistItem.project_id == pid,
-                                           ChecklistItem.document_type_required == "dpgf_template").one()
+    lignes = db.query(ChecklistItem).filter(ChecklistItem.project_id == pid, ChecklistItem.document_type_required == "dpgf_template")
+    ligne = lignes.filter(ChecklistItem.lot == (lot or db.get(Project, pid).selected_lot)).one()
     return ligne.template_project_doc_id
 
 
@@ -52,7 +53,8 @@ def test_ligne_d_un_lot_prend_la_trame_de_son_lot(client, db_session, test_org):
         ("dpgf-1", "DPGF Lot 1.xlsx", ["1"]),
         ("dpgf-2", "DPGF Lot 2.xlsx", ["2"]),
     ])
-    assert _trame(client, db_session, "p-ligne") == "dpgf-2"
+    assert _trame(client, db_session, "p-ligne", "lot2") == "dpgf-2"
+    assert _trame(client, db_session, "p-ligne", "lot1") == "dpgf-1"
 
 
 def test_une_seule_trame_ou_trame_commune(client, db_session, test_org):

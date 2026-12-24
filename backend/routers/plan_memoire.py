@@ -23,6 +23,7 @@ from services import plan_memoire as service
 from services.audit_logger import log_action
 from services.document_tagger import get_documents_for_lot
 from services.exigences import exigences_pour_memoire
+from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
 from services.project_status import ensure_relaunchable
 from services.rate_limit import limiter
@@ -53,8 +54,8 @@ def _textes_du_dossier(db: Session, project, exigences: list) -> tuple[list[dict
         if e.category in _CATEGORIES_ANNONCE:
             textes.append({"texte": e.exigence_text, "source": source})
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
-    docs = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
-            .filter(ProjectDocument.project_id == project.id, ProjectDocument.type.in_(("rc", "cctp"))).all())
+    docs = (pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
+            .filter(ProjectDocument.type.in_(("rc", "cctp"))).all())
     retenus = get_documents_for_lot(docs, project.selected_lot, ids_lots)
     # D-03 — les textes des pièces retenues en UNE requête (avant : une par pièce), dans l'ordre des pièces.
     par_id = dict(db.query(ProjectDocument.id, ProjectDocument.extracted_text)

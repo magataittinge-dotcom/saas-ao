@@ -1,0 +1,177 @@
+import { useRef, useState } from 'react'
+import { Download, ExternalLink, Upload } from 'lucide-react'
+import ControleTableau, { formeVerifiee } from '@/components/project/ControleTableau'
+import { EtatDePiece, LignePiece } from '@/components/project/LignePiece'
+import NonConcerneBouton, { estNonConcernee } from '@/components/project/NonConcerne'
+import RetirerDepot from '@/components/project/RetirerDepot'
+import SignatureLigne from '@/components/project/SignatureLigne'
+import EntreeFichier from '@/components/depot/EntreeFichier'
+import { Bouton } from '@/components/ui/bouton'
+import { MenuElement } from '@/components/ui/menu'
+import { useGestesPiece } from '@/hooks/useGestesPiece'
+import { espacesFr } from '@/lib/espacesFr'
+import { ouvrirPiece, seLitDansUnOnglet, telechargerPiece } from '@/lib/fichierPiece'
+import { nomLot, nomPiece } from '@/lib/nomsPieces'
+import { libelleSource } from '@/lib/resumeAO'
+import { noteDepot, statutPiece, type StatutPiece } from '@/lib/statutPiece'
+import { api } from '@/services/api'
+import type { ChecklistItem } from '@/types'
+
+/** Ce que le serveur accepte d'un document rempli (routers/candidature.py). */
+export const FORMATS_REMPLIS = '.pdf,.docx,.xlsx,.xlsm,.xls,.ods'
+
+// Formulaires nationaux qui ne sont jamais dans le dossier de l'acheteur : la page du ministère (adresse stable), à télécharger,
+// compléter puis déposer. Aucun numéro de formulaire : service-public (F32144, F32106) classe DC1, DC2 et DUME en « Modèle de document ».
+const PAGE_OFFICIELLE = 'https://www.economie.gouv.fr/daj/formulaires-declaration-du-candidat'
+const FORMULAIRES_OFFICIELS = new Set(['dc1_template', 'dc2_template', 'dc4', 'declaration_honneur'])
+
+/** La précision du serveur redit-elle le nom de la pièce (« DC1 — Lettre de candidature » sous « Lettre de candidature (DC1) ») ? */
+export function redit(precision: string, nom: string): boolean {
+  const mots = (t: string) => t.toLowerCase().replace(/[^a-z0-9àâçéèêëîïôùûü ]+/g, ' ').split(/\s+/).filter((m) => m.length > 2)
+  const duNom = new Set(mots(nom))
+  return mots(precision).every((m) => duNom.has(m))
+}
+
+export const estTableauDePrix = (item: Pick<ChecklistItem, 'document_group'>): boolean => item.document_group === 'workflow'
+
+/** L'état d'un tableau de prix, dans ses mots : il se remplit ; déposé, sa forme est vérifiée, relue par la personne, ou ni l'un ni l'autre. */
+function etatTableau(item: ChecklistItem, statut: StatutPiece): string {
+  if (statut.code === 'a-joindre') return 'À remplir'
+  if (statut.code !== 'pret') return statut.texte
+  return item.motif ? 'Relu' : formeVerifiee(item.tableau) ? 'Rempli et vérifié' : 'Déposé'
+}
+
+/** D'où vient le document à remplir, quand rien n'est encore déposé. */
+function provenance(item: ChecklistItem): string {
+  if (item.template_project_doc_id) return 'Modèle de l’acheteur à compléter'
+  if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return 'Modèle officiel (ministère de l’Économie)'
+  return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
+}
+
+/**
+ * Un document que l'acheteur demande de remplir : formulaire (DC1, acte d'engagement…) ou tableau de prix. LA même ligne aux
+ * étapes Pièces et Déposer, avec tous ses gestes : télécharger la trame, déposer le document rempli (bouton, ou fichier glissé
+ * sur la ligne), le relire, le retirer, l'écarter. D'un tableau de prix, Synorix ne vérifie que la forme (lignes remplies,
+ * total lu), jamais les prix.
+ */
+export default function LigneARemplir({ item, echeance, onOpenSource }: {
+  item: ChecklistItem
+  /** Date limite de remise (AAAA-MM-JJ). */
+  echeance?: string | null
+  /** « Voir dans le dossier » : le passage du règlement d'où la ligne a été lue (étape Pièces). */
+  onOpenSource?: (item: ChecklistItem) => void
+}) {
+  const { enCours, faire, changer, relire, refuser, concerner, signer, pied } = useGestesPiece(item)
+  const entree = useRef<HTMLInputElement>(null)
+  const [aRetirer, setARetirer] = useState(false)
+
+  const prix = estTableauDePrix(item)
+  const ecartee = estNonConcernee(item)
+  const depot = item.completed_project_doc_id
+  const trame = item.template_project_doc_id
+  const statut = statutPiece(item, echeance)
+  const precision = espacesFr((item.details ?? '').trim())
+  // Un tableau porte le nom que le serveur lui donne (deux bâtiments : deux tableaux) ; un formulaire, son nom usuel, puis la
+  // précision du serveur si elle ajoute quelque chose.
+  const nom = espacesFr(nomPiece(item.document_type_required, prix ? item.details : null))
+  const lot = nomLot(item.lot)
+  const piece = lot ? `${nom}, ${lot}` : nom
+  const source = item.source_document ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
+
+  const envoyer = (fichier: File) => {
+    const formulaire = new FormData()
+    formulaire.append('file', fichier)
+    void changer('depot', () => api.post(`/projects/${item.project_id}/checklist/${item.id}/upload-completed`, formulaire),
+      'Le document rempli n’a pas pu être déposé.')
+  }
+  const recevoir = (fichiers: File[]) => {
+    if (fichiers.length > 1) refuser('Cette pièce se dépose en un seul fichier.')
+    else if (fichiers[0]) envoyer(fichiers[0])
+  }
+  // « Je l'ai relu » : le contrôle laisse un fichier « À relire » (un scan n'a pas de texte, une ligne reste sans prix exprès) ; la
+  // personne le clôt elle-même, et peut y revenir. La liste se relit même après un refus : un collègue a pu le remplacer.
+  const marquerRelu = (relu: boolean) => {
+    void faire('relu', async () => {
+      try {
+        await api.post(`/projects/${item.project_id}/documents/${depot}/relu`, { relu })
+      } finally {
+        await relire()
+      }
+    }, 'Ce geste n’a pas pu être enregistré.')
+  }
+
+  return (
+    <>
+      <LignePiece
+        id={item.id}
+        nom={nom}
+        onFichiers={ecartee || enCours ? undefined : recevoir}
+        sous={<>
+          {!prix && precision && !redit(precision, nom) && !/^[a-z0-9_-]+$/i.test(precision) && <p className="mt-0.5 break-words text-sm text-fg-2">{precision}</p>}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
+            {lot && <span>{lot}</span>}
+            {(item.depot_nom || !ecartee) && <span>{item.depot_nom || provenance(item)}</span>}
+            {/* La trame se télécharge par un lien, à côté de ce qu'elle est : le seul bouton de la ligne est le dépôt. */}
+            {ecartee ? null : trame ? (
+              <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger la trame\u00a0: ${piece}`}
+                onClick={() => { void faire('trame', () => telechargerPiece(item.project_id, trame, nom), 'Le téléchargement de la trame n’a pas abouti.') }}>
+                <Download aria-hidden size={14} strokeWidth={1.5} />
+                Télécharger la trame
+              </Bouton>
+            ) : FORMULAIRES_OFFICIELS.has(item.document_type_required) ? (
+              <Bouton asChild variante="lien"><a href={PAGE_OFFICIELLE} target="_blank" rel="noreferrer" aria-label="Formulaire officiel, sur economie.gouv.fr (nouvel onglet)"><ExternalLink size={14} strokeWidth={1.5} aria-hidden />Formulaire officiel</a></Bouton>
+            ) : null}
+            {depot && !ecartee && (seLitDansUnOnglet(item.depot_nom) ? (
+              <Bouton variante="lien" disabled={enCours !== null} aria-label={`Voir la version déposée\u00a0: ${piece} (nouvel onglet)`}
+                onClick={() => { void faire('version', () => ouvrirPiece(item.project_id, depot, item.depot_nom ?? nom), 'Le fichier déposé n’a pas pu s’ouvrir.') }}>
+                Voir la version déposée
+              </Bouton>
+            ) : (
+              <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'version'} libelleEnCours="Téléchargement…" aria-label={`Télécharger la version déposée\u00a0: ${piece}`}
+                onClick={() => { void faire('version', () => telechargerPiece(item.project_id, depot, item.depot_nom ?? nom), 'Le téléchargement du fichier déposé n’a pas abouti.') }}>
+                Télécharger la version déposée
+              </Bouton>
+            ))}
+          </p>
+          {item.tableau && !ecartee && <ControleTableau tableau={item.tableau} />}
+          {item.a_relire && (
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
+              {/* le motif d'un tableau à relire est fait de ses remarques, écrites au-dessus */}
+              {item.motif && item.tableau?.valid !== false && <span>{espacesFr(item.motif)}</span>}
+              <Bouton variante="lien" aria-label={`Je l’ai relu\u00a0: ${piece}`} disabled={enCours !== null} enCours={enCours === 'relu'} libelleEnCours="Enregistrement…"
+                onClick={() => marquerRelu(true)}>Je l’ai relu</Bouton>
+            </p>
+          )}
+          {/* Signature : case seulement si elle est demandée, sinon la mention */}
+          <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
+          {noteDepot(item) && <p className="piece-note">{noteDepot(item)}</p>}
+          {source && <p className="piece-note">Source&nbsp;: {source}</p>}
+          <EntreeFichier ref={entree} accept={FORMATS_REMPLIS} onChange={(e) => {
+            const fichiers = Array.from(e.target.files ?? [])
+            e.target.value = ''
+            recevoir(fichiers)
+          }} />
+        </>}
+        etat={<EtatDePiece statut={statut} texte={prix ? etatTableau(item, statut) : undefined} />}
+        actions={ecartee ? null : (
+          // « Déposer » : un verbe, comme « Choisir » sur les autres lignes ; le nom de la pièce est le titre de la ligne
+          // (jury, tour 3 : « Déposer le formulaire » poussait la carte hors de la gouttière à 390 px).
+          <Bouton variante="secondaire" disabled={enCours !== null} enCours={enCours === 'depot'} libelleEnCours="Dépôt…"
+            aria-label={`${depot ? 'Remplacer' : prix ? 'Déposer le tableau' : 'Déposer le formulaire'}\u00a0: ${piece}`} onClick={() => entree.current?.click()}>
+            <Upload aria-hidden size={16} strokeWidth={1.5} />
+            {depot ? 'Remplacer' : 'Déposer'}
+          </Bouton>
+        )}
+        menu={(
+          <NonConcerneBouton item={item} piece={piece} onNonConcerne={concerner}>
+            {item.source_exigence_id && onOpenSource && <MenuElement onSelect={() => onOpenSource(item)}>Voir dans le dossier</MenuElement>}
+            {depot && item.motif && !item.a_relire && <MenuElement onSelect={() => marquerRelu(false)}>Remettre «&nbsp;À relire&nbsp;»</MenuElement>}
+            {depot && <MenuElement onSelect={() => setARetirer(true)}>Retirer le fichier déposé</MenuElement>}
+          </NonConcerneBouton>
+        )}
+        pied={pied}
+      />
+      <RetirerDepot item={item} ouvert={aRetirer} onFermer={() => setARetirer(false)} relire={relire} />
+    </>
+  )
+}

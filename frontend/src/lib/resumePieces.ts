@@ -83,13 +83,49 @@ export function cartesPieces(
   ]
 }
 
+export interface ComptesTableaux {
+  /** Tableaux de prix demandés au dépôt = déposés + à relire + à remplir. */
+  total: number
+  aRemplir: number
+  aRelire: number
+}
+
+/** Les tableaux de prix (DPGF, BPU, DQE) : hors du score du serveur, donc comptés à part, avec les mêmes statuts. */
+export function comptesTableaux(lignes: readonly EntreeStatutPiece[]): ComptesTableaux {
+  const { total, aJoindre, aRelire } = comptesDetailles(lignes, null)
+  return { total, aRemplir: aJoindre, aRelire }
+}
+
+/** « 1 tableau de prix », « 2 tableaux de prix » ; aucun, `null`. */
+export const nTableaux = (n: number): string | null => (n > 0 ? `${n} ${n > 1 ? 'tableaux' : 'tableau'} de prix` : null)
+
+/** « 1 tableau de prix à remplir · 2 tableaux de prix à relire » : ce qu'il en reste à faire ; rien, `null`. */
+export function phraseTableaux({ aRemplir, aRelire }: ComptesTableaux): string | null {
+  return [aRemplir > 0 && `${nTableaux(aRemplir)} à remplir`, aRelire > 0 && `${nTableaux(aRelire)} à relire`].filter(Boolean).join(' · ') || null
+}
+
+/** La case « Tableau de prix » du résumé de l'étape Déposer ; aucune quand le dépôt n'en demande pas. */
+export function cartePrix(c: ComptesTableaux): CarteResume[] {
+  if (c.total === 0) return []
+  const seul = c.total === 1
+  const [n, mot] = c.aRemplir > 0 ? [c.aRemplir, 'à remplir'] : c.aRelire > 0 ? [c.aRelire, 'à relire'] : [c.total, seul ? 'déposé' : 'déposés']
+  return [{
+    libelle: seul ? 'Tableau de prix' : 'Tableaux de prix', valeur: seul ? mot[0].toUpperCase() + mot.slice(1) : `${n} ${mot}`,
+    etat: c.aRemplir > 0 ? 'neutre' : c.aRelire > 0 ? 'a-verifier' : 'pret',
+  }]
+}
+
 /**
  * Les pièces de l'étape, dites en une phrase de faits (jury, tour 1 : trois cases dont deux « Aucune », une pastille « Prêt »
  * sur « À renouveler : Aucune », des zéros dans la barre du bas) : ce qui est prêt sur ce qui est demandé au dépôt, puis
- * seulement ce qui existe (à renouveler, facultatives). Jamais un zéro.
+ * seulement ce qui existe (à renouveler, tableaux de prix encore à remplir, facultatives). Jamais un zéro.
  */
-export function phraseResumePieces(c: ComptesPieces): string {
-  if (c.total === 0) return c.autres > 0 ? `Aucune pièce n’est demandée au dépôt ; ${phrasePiecesAutres(c)}.` : ''
+export function phraseResumePieces(c: ComptesPieces, tableaux?: ComptesTableaux): string {
+  const prix = tableaux ? phraseTableaux(tableaux) : null
+  if (c.total === 0) {
+    const reste = [c.autres > 0 ? `Aucune pièce n’est demandée au dépôt\u00a0; ${phrasePiecesAutres(c)}` : null, prix].filter(Boolean).join(' · ')
+    return reste && `${reste}.`
+  }
   const demandees = `${c.total} ${c.total > 1 ? 'pièces demandées' : 'pièce demandée'} au dépôt`
   const tete = c.pretes === c.total ? `${demandees} : ${c.total > 1 ? 'toutes sont prêtes' : 'elle est prête'}`
     : c.pretes === 0 && !c.aRelire ? `${demandees}, à joindre`
@@ -98,17 +134,19 @@ export function phraseResumePieces(c: ComptesPieces): string {
   const suite = [
     c.aRenouveler > 0 ? `${c.aRenouveler} à renouveler avant la remise` : null,
     c.aRelire > 0 ? `${c.aRelire} à relire` : null,
+    prix,
     phrasePiecesAutres(c),
   ].filter(Boolean)
   return `${[tete, ...suite].join(' · ')}.`
 }
 
 /** Le bilan de la barre du bas : seulement ce qui se compte (« 3 prêtes · 11 à joindre »), jamais « 0 prête ». */
-export function phraseComptesUtiles(c: ComptesPieces): string {
+export function phraseComptesUtiles(c: ComptesPieces, tableaux?: ComptesTableaux): string {
   return [
     c.pretes > 0 ? `${c.pretes} ${c.pretes > 1 ? 'prêtes' : 'prête'}` : null,
     c.aJoindre > 0 ? `${c.aJoindre} à joindre` : null,
     c.aRenouveler > 0 ? `${c.aRenouveler} à renouveler` : null,
     c.aRelire > 0 ? `${c.aRelire} à relire` : null,
+    tableaux ? phraseTableaux(tableaux) : null,
   ].filter(Boolean).join(' · ')
 }

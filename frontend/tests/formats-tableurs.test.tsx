@@ -1,6 +1,7 @@
 // Tableurs au dépôt (décision 5 du 2/11) — le serveur lit .xlsm et .ods depuis 4152bc1 : les écrans de dépôt les proposent.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { FORMATS_REMPLIS } from '@/components/project/LigneARemplir'
 import { lire, sansCommentaires } from './outils/sources'
 
 test('dépôt du DCE : .xlsm et .ods dans le sélecteur et dans le texte des formats acceptés', () => {
@@ -15,13 +16,8 @@ test('dépôt du DCE : .xlsm et .ods dans le sélecteur et dans le texte des for
   assert.match(src, /glissez-le sur la liste\. \{FORMATS_ACCEPTES\}\./)
 })
 
-test('DPGF remplie et formulaires remplis : .xlsm et .ods acceptés par les sélecteurs de fichier', () => {
-  // Export : aucun champ de fichier dans la page ; le bouton du système ouvre le sélecteur avec la même liste
-  const export_ = lire('src/routes/project/StepExport.tsx')
-  assert.match(export_, /ACCEPT_DPGF = '\.xlsx,\.xls,\.xlsm,\.ods,\.pdf'/)
-  assert.match(export_, /champ\.accept = ACCEPT_DPGF/)
-  assert.match(lire('src/routes/project/StepVerification.tsx'), /accept="\.xlsx,\.xls,\.xlsm,\.ods,\.pdf"/)
-  const modeles = lire('src/components/project/CandidatureSectionTemplates.tsx')
-  assert.match(modeles, /accept="[^"]*\.xlsm[^"]*"/)
-  assert.match(modeles, /accept="[^"]*\.ods[^"]*"/)
+test('documents remplis : une seule liste de formats, celle que le serveur accepte', () => {
+  const serveur = lire('../backend/routers/candidature.py').match(/_COMPLETED_ALLOWED_EXTENSIONS = frozenset\(\{([^}]*)\}\)/)![1]
+  assert.deepEqual(FORMATS_REMPLIS.split(',').sort(), [...serveur.matchAll(/"(\.\w+)"/g)].map((m) => m[1]).sort())
+  for (const f of ['LigneARemplir', 'TableauxDePrix']) assert.match(lire(`src/components/project/${f}.tsx`), /<EntreeFichier ref=\{entree\} accept=\{FORMATS_REMPLIS\}/, f)
 })

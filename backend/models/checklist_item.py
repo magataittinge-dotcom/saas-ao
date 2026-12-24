@@ -82,10 +82,27 @@ class ChecklistItem(Base):
         """Nom de l'auteur du dépôt (lu par le schéma de réponse)."""
         return self.deposant.name if self.deposant is not None else None
 
+    @property
+    def depot_nom(self):
+        """Le formulaire rempli déposé sur la ligne, « À relire » compris : son nom de fichier."""
+        return self.completed_project_doc.file_name if self.completed_project_doc is not None else None
+
+    @property
+    def motif(self):
+        """Pourquoi le formulaire déposé est « À relire » ; ``details`` reste le nom de la pièce."""
+        return self.completed_project_doc.motif if self.completed_project_doc is not None else None
+
+    @property
+    def tableau(self):
+        """Le contrôle de forme du tableau de prix déposé sur la ligne (`dpgf_checker`)."""
+        return (self.completed_project_doc.controle or {}).get("tableau") if self.completed_project_doc is not None else None
+
     def marquer_depose(self, user) -> None:
         self.depose_le = datetime.utcnow()
         self.depose_par_id = user.id
 
     def effacer_depot(self) -> None:
+        """Le fichier s'en va ou change : sa date, son auteur, et la signature confirmée, qui était la sienne."""
         self.depose_le = None
         self.depose_par_id = None
+        self.signature_confirmed = False

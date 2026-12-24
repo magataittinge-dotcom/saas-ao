@@ -8,7 +8,8 @@ import { SectionEtape } from '@/components/etape'
 import { EtatDePiece, LignePiece, ListePieces } from '@/components/project/LignePiece'
 import { MenuElement } from '@/components/ui/menu'
 import { Bouton } from '@/components/ui/bouton'
-import { nomPiece } from '@/lib/nomsPieces'
+import { useGestesPiece } from '@/hooks/useGestesPiece'
+import { nomLot, nomPiece } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 
 type VaultCategory = 'administratif' | 'assurances' | 'financier' | 'technique'
@@ -38,17 +39,13 @@ interface Props {
   onPickFromVault: (item: ChecklistItem) => void
   /** Conservé pour l'appelant : le coffre-fort s'ouvre depuis l'en-tête de l'étape. */
   onOpenVault?: () => void
-  /** Confirmation de signature, quand le RC la demande (ex. DUME signé). */
-  onToggleSignature?: (item: ChecklistItem, confirmed: boolean) => Promise<void>
   onOpenSource?: (item: ChecklistItem) => void
-  /** « Non concerné » / « Je suis concerné » (réversible, journalisé). */
-  onNonConcerne?: (item: ChecklistItem, nonConcerne: boolean) => Promise<void>
   /** Date limite de remise (AAAA-MM-JJ) : « À renouveler avant le dépôt ». */
   echeance?: string | null
 }
 
 export default function CandidatureSectionVault({
-  items, onPickFromVault, onToggleSignature, onOpenSource, onNonConcerne, echeance,
+  items, onPickFromVault, onOpenSource, echeance,
 }: Props) {
   const grouped = useMemo(() => {
     const map: Record<VaultCategory, ChecklistItem[]> = {
@@ -71,9 +68,7 @@ export default function CandidatureSectionVault({
               key={item.id}
               item={item}
               onPick={() => onPickFromVault(item)}
-              onToggleSignature={onToggleSignature}
               onOpenSource={onOpenSource}
-              onNonConcerne={onNonConcerne}
               echeance={echeance}
             />
           ))}
@@ -85,15 +80,15 @@ export default function CandidatureSectionVault({
 }
 
 function VaultRow({
-  item, onPick, onToggleSignature, onOpenSource, onNonConcerne, echeance,
+  item, onPick, onOpenSource, echeance,
 }: {
   item: ChecklistItem
   echeance?: string | null
   onPick: () => void
-  onToggleSignature?: (item: ChecklistItem, confirmed: boolean) => Promise<void>
   onOpenSource?: (item: ChecklistItem) => void
-  onNonConcerne?: (item: ChecklistItem, nonConcerne: boolean) => Promise<void>
 }) {
+  const { concerner, signer, pied } = useGestesPiece(item)
+  const nom = nomPiece(item.document_type_required, item.details)
   const statut = statutPiece(item, echeance)
   const note = noteValidite(item.document_type_required)
   const depot = noteDepot(item)
@@ -104,7 +99,7 @@ function VaultRow({
 
   const voirSource = item.source_exigence_id && onOpenSource ? () => onOpenSource(item) : undefined
   const faits = [
-    item.lot ? item.lot.replace(/^lot/i, 'Lot ') : null,
+    nomLot(item.lot),
     item.jointe && item.piece_nom ? item.piece_nom : null,
     isLinked && !item.jointe ? 'Lié au coffre-fort' : null,
     source ? `Source : ${source}` : null,
@@ -113,7 +108,7 @@ function VaultRow({
   return (
     <LignePiece
       id={item.id}
-      nom={nomPiece(item.document_type_required, item.details)}
+      nom={nom}
       sous={<>
         {faits.length > 0 && <p className="mt-0.5 break-words text-sm text-fg-2">{faits.join(' · ')}</p>}
         {note && statut.action && <p className="piece-note">{note}</p>}
@@ -121,15 +116,16 @@ function VaultRow({
         {item.source_in_rc && ['si-concerne', 'facultatif', 'attribution'].includes(statut.code) && (
           <p className="piece-note">Lu dans le <Sigle code="RC" />&nbsp;: «&nbsp;{item.source_in_rc}&nbsp;»</p>
         )}
-        <SignatureLigne item={item} onToggleSignature={onToggleSignature} onOpenSource={onOpenSource} />
+        <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
       </>}
       etat={<EtatDePiece statut={statut} />}
       actions={estNonConcernee(item) ? null : <Bouton variante="secondaire" onClick={onPick}>{isMissing ? 'Choisir' : 'Remplacer'}</Bouton>}
       menu={(
-        <NonConcerneBouton item={item} onNonConcerne={onNonConcerne}>
+        <NonConcerneBouton item={item} piece={nom} onNonConcerne={concerner}>
           {voirSource && <MenuElement onSelect={voirSource}>Voir dans le dossier</MenuElement>}
         </NonConcerneBouton>
       )}
+      pied={pied}
     />
   )
 }

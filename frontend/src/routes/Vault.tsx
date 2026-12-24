@@ -20,6 +20,7 @@ import { LIGNES_PAR_PAGE } from '@/components/ui/tableau'
 import { adresseEtapeAO } from '@/lib/adresseSure'
 import { CATEGORY_TYPES, DOC_TYPE_LABELS, VAULT_CATEGORY_LABELS, VAULT_CATEGORY_ORDER } from '@/lib/vault'
 import { messageErreur } from '@/lib/erreurs'
+import { relireCoffre } from '@/lib/relireAO'
 import { envoyerEnPatientant } from '@/lib/repriseEnvoi'
 import { FORMATS_COFFRE, MESSAGE_REFUS_FORMAT, PRECISION_COFFRE, TAILLE_MAX_COFFRE_MO } from '@/lib/coffreFormats'
 import type { Document, VaultCategory } from '@/types'
@@ -128,7 +129,7 @@ export default function Vault() {
           fichiers: restants,
         })
       } finally {
-        queryClient.invalidateQueries({ queryKey: ['documents'] })
+        void relireCoffre(queryClient)
         setIsUploading(false)
       }
     },

@@ -89,11 +89,11 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
     # ── 2. FORMULAIRES à compléter ─────────────────────────────────────────
     ("completer", "attestation_visite", "Attestation de visite du site",
         ["visite des lieux", "visite du site", "attestation de visite", "visite obligatoire"]),
-    ("completer", "dc1", "DC1 — Lettre de candidature",
+    ("completer", "dc1", "Lettre de candidature (DC1)",
         ["dc1", "lettre de candidature"]),
-    ("completer", "dc2", "DC2 — Déclaration du candidat",
+    ("completer", "dc2", "Déclaration du candidat (DC2)",
         ["dc2", "declaration du candidat", "déclaration du candidat"]),
-    ("completer", "dc4", "DC4 — Déclaration de sous-traitance",
+    ("completer", "dc4", "Déclaration de sous-traitance (DC4)",
         ["dc4", "declaration de sous-traitance", "déclaration de sous-traitance",
          "declarations de sous-traitance", "déclarations de sous-traitance"]),
     ("completer", "declaration_honneur", "Déclaration sur l'honneur",
@@ -103,11 +103,11 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
          "cadre d'acte d'engagement", "ae valant"]),
 
     # ── 3. WORKFLOW dédié (DPGF/BPU/DQE) ────────────────────────────────────
-    ("workflow", "dpgf", "DPGF — Décomposition du prix global et forfaitaire",
+    ("workflow", "dpgf", "Décomposition du prix global et forfaitaire (DPGF)",
         ["dpgf", "decomposition du prix global", "décomposition du prix global"]),
-    ("workflow", "bpu", "BPU — Bordereau des prix unitaires",
+    ("workflow", "bpu", "Bordereau des prix unitaires (BPU)",
         ["bpu", "bordereau des prix"]),
-    ("workflow", "dqe", "DQE — Détail quantitatif estimatif",
+    ("workflow", "dqe", "Détail quantitatif estimatif (DQE)",
         ["dqe", "detail quantitatif", "détail quantitatif"]),
 
     # ── 4. PRODUIT PAR SYNORIX (jalon) ──────────────────────────────────────
@@ -189,6 +189,9 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", s)
 
 
+# Type de pièce → (groupe, libellé) : la même ligne pour une pièce que le règlement cite et pour une trame qu'il ne cite pas.
+PIECES = {ctype: (action, label) for action, ctype, label, _mots in _RULES if action != "exclude"}
+
 # Les mots-clés des règles sont eux-mêmes normalisés une fois au chargement.
 _NORM_RULES = [
     (action, ctype, label, [_norm(k) for k in keywords])
@@ -230,7 +233,7 @@ def classify_requirement(text: str) -> Classification:
 
 @dataclass
 class ChecklistLine:
-    scope: Optional[str]          # None (commun) | 'lotN'
+    scope: Optional[str]          # None (commun) | 'lotN' | 'all' (lu dans le dossier entier)
     group: str
     canonical_type: str
     label: str
@@ -241,6 +244,7 @@ class ChecklistLine:
     source_exigence_id: Optional[str] = None
     source_document: Optional[str] = None
     source_page: Optional[int] = None
+    trame_id: Optional[str] = None      # le formulaire remis par l'acheteur (services/pieces_par_lot.py)
 
 
 @dataclass

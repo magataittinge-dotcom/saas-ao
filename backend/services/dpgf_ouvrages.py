@@ -42,15 +42,15 @@ TITRE = "Ouvrages du lot — DPGF de l'acheteur"
 MAX_LIGNES = 300
 EXTENSIONS_TABLEUR = (".xlsx", ".xlsm", ".xls", ".ods", ".csv")
 
-_ZONE_ENTETE = 40        # l'en-tête est cherché dans les 40 premières lignes
+ZONE_ENTETE = 40         # l'en-tête est cherché dans les 40 premières lignes
 _ZONE_LUE = 80           # lignes gardées pour deviner la colonne des désignations
-_MAX_COLONNES = 64       # colonnes lues par ligne
+MAX_COLONNES = 64        # colonnes lues par ligne
 _MAX_DESIGNATION = 200   # caractères gardés par désignation
 _MAX_CSV = 20 * 1024 * 1024
 
 # En-têtes (texte normalisé : minuscules, sans accents ni ponctuation).
-_QUANTITE = re.compile(r"^(?:q|qt|qte|qtes|qtite|quant|nb|nombre)\b|^quantit")
-_UNITE = re.compile(r"^(?:u|un|ut|unt|unit|unite|unites)$")
+_QUANTITE = re.compile(r"^(?:q|qt|qte|qtes|qtite|quant|nb|nbre|nombre)\b|^quantit")
+_UNITE = re.compile(r"^(?:u|un|ut|unt|unit|unites?(?: (?:de|d) \w+)?)$")      # « Unité de mesure », « Unité d'œuvre »
 _PRIX = re.compile(
     r"€|\b(?:prix|pu|pt|p u|p t|montant|montants|total|totaux|tva|ht|ttc|cout|couts"
     r"|valeur|somme|euro|euros|eur|mt)\b")
@@ -82,15 +82,16 @@ def cle_lot(lot: Optional[str]) -> Optional[str]:
     return re.sub(r"^0+(?=\d)", "", s)
 
 
-def _norm(valeur) -> str:
-    texte = unicodedata.normalize("NFKD", str(valeur))
-    texte = "".join(c for c in texte if not unicodedata.combining(c)).lower()
-    return " ".join(re.sub(r"[^a-z0-9€]+", " ", texte).split())
+def norm(valeur) -> str:
+    texte = str(valeur)
+    if not texte.isascii():
+        texte = "".join(c for c in unicodedata.normalize("NFKD", texte) if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^a-z0-9€]+", " ", texte.lower()).split())
 
 
 # ─── Lecture des onglets : (nom, lignes de valeurs) ─────────────────────────────
 
-def _onglets(chemin: Path) -> Iterator[Tuple[str, Iterator[Sequence]]]:
+def onglets(chemin: Path) -> Iterator[Tuple[str, Iterator[Sequence]]]:
     suffixe = chemin.suffix.lower()
     if suffixe != ".csv":
         controler_tableur(chemin)   # bombe de décompression : jamais ouverte
@@ -128,7 +129,9 @@ def _onglets_xls(chemin: Path):
     try:
         for i in range(classeur.nsheets):
             feuille = classeur.sheet_by_index(i)
-            yield feuille.name, (feuille.row_values(r) for r in range(feuille.nrows))
+            # une cellule en erreur y vaut un nombre, son code : « #VALEUR! » se lirait 15
+            yield feuille.name, ([xlrd.error_text_from_code.get(c.value, "#N/A") if c.ctype == xlrd.XL_CELL_ERROR else c.value
+                                  for c in feuille.row(r)] for r in range(feuille.nrows))
             classeur.unload_sheet(i)
     finally:
         classeur.release_resources()
@@ -150,11 +153,11 @@ def _onglets_csv(chemin: Path):
 
 # ─── En-tête et colonnes ────────────────────────────────────────────────────────
 
-def _nature(valeur) -> Optional[str]:
+def nature(valeur) -> Optional[str]:
     """Rôle d'une cellule d'en-tête : quantite, unite, prix, designation, titre_lot."""
     if not isinstance(valeur, str):
         return None
-    t = _norm(valeur)
+    t = norm(valeur)
     if not t:
         return None
     if _QUANTITE.search(t):
@@ -173,8 +176,8 @@ def _nature(valeur) -> Optional[str]:
 def _entete(debut: List[Sequence]):
     """(indice de la ligne d'en-tête, colonne désignation, colonnes unité, colonne
     quantité ou None), ou None si aucun en-tête de DPGF n'est reconnu."""
-    for i, ligne in enumerate(debut[:_ZONE_ENTETE]):
-        roles = {j: _nature(v) for j, v in enumerate(list(ligne)[:_MAX_COLONNES])}
+    for i, ligne in enumerate(debut[:ZONE_ENTETE]):
+        roles = {j: nature(v) for j, v in enumerate(list(ligne)[:MAX_COLONNES])}
         par_role = {r: [j for j, x in roles.items() if x == r]
                     for r in ("quantite", "unite", "prix", "designation", "titre_lot")}
         if not (par_role["unite"] or par_role["quantite"]):
@@ -186,7 +189,7 @@ def _entete(debut: List[Sequence]):
         elif par_role["titre_lot"]:
             designation = par_role["titre_lot"][0]
         else:
-            designation = _colonne_de_texte(
+            designation = colonne_de_texte(
                 debut[i + 1:], avant=min(par_role["unite"] + par_role["quantite"]),
                 exclues=set(par_role["prix"]))
             if designation is None:
@@ -196,7 +199,7 @@ def _entete(debut: List[Sequence]):
     return None
 
 
-def _colonne_de_texte(lignes: List[Sequence], avant: int, exclues: set) -> Optional[int]:
+def colonne_de_texte(lignes: List[Sequence], avant: int, exclues: set) -> Optional[int]:
     """Sans en-tête « Désignation » : la colonne la plus fournie en texte, à gauche
     des unités et quantités."""
     comptes = [0] * avant
@@ -216,12 +219,12 @@ def _colonne_quantite(debut: List[Sequence], i: int, quantites: List[int]) -> Op
         return quantites[0] if quantites else None
     entete = list(debut[i])
     for j in quantites:
-        if "total" in _norm(entete[j]):
+        if "total" in norm(entete[j]):
             return j
     if i > 0:
-        groupes = list(debut[i - 1])[:_MAX_COLONNES]
+        groupes = list(debut[i - 1])[:MAX_COLONNES]
         for g, valeur in enumerate(groupes):
-            if isinstance(valeur, str) and "total" in _norm(valeur):
+            if isinstance(valeur, str) and "total" in norm(valeur):
                 suivantes = [q for q in quantites if q >= g]
                 if suivantes:
                     return min(suivantes)
@@ -233,8 +236,8 @@ def _titres_de_lot(debut: List[Sequence], jusqua: int) -> Tuple[set, str]:
     commence par « LOT N° 09 : … » (une phrase qui cite un autre lot ne compte pas)."""
     numeros, textes = set(), []
     for ligne in debut[:jusqua + 1]:
-        for valeur in list(ligne)[:_MAX_COLONNES]:
-            m = _TITRE_LOT.match(_norm(valeur)) if isinstance(valeur, str) else None
+        for valeur in list(ligne)[:MAX_COLONNES]:
+            m = _TITRE_LOT.match(norm(valeur)) if isinstance(valeur, str) else None
             if m:
                 numeros.add(cle_lot(m.group(1)))
                 textes.append(valeur)
@@ -246,7 +249,7 @@ _RESSEMBLANCE_MIN = 0.5
 
 
 def _mots(texte: str) -> set:
-    return {m for m in _norm(texte).split()
+    return {m for m in norm(texte).split()
             if len(m) >= 3 and m not in _MOTS_VIDES and not m[0].isdigit()}
 
 
@@ -298,7 +301,7 @@ def _ligne_ouvrage(ligne: Sequence, designation: int, unites: List[int],
     if designation >= len(ligne) or not isinstance(ligne[designation], str):
         return None
     texte = " ".join(ligne[designation].split())
-    if len(re.findall(r"[^\W\d_]", texte)) < 2 or _LIGNE_DE_TOTAL.match(_norm(texte)):
+    if len(re.findall(r"[^\W\d_]", texte)) < 2 or _LIGNE_DE_TOTAL.match(norm(texte)):
         return None
     texte = _MONTANT.sub(_MONTANT_RETIRE, texte)
     if len(texte) > _MAX_DESIGNATION:
@@ -324,7 +327,7 @@ def _ouvrages_onglet(lignes: Iterable[Sequence]) -> Optional[Iterator[str]]:
 
 
 def _numero_dans_nom(nom_onglet: str) -> Optional[str]:
-    m = _TITRE_LOT.search(_norm(nom_onglet))
+    m = _TITRE_LOT.search(norm(nom_onglet))
     return cle_lot(m.group(1)) if m else None
 
 
@@ -336,7 +339,7 @@ def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str]) -> set
     (titre « LOT 05 : … » ou nom « Lot 5 ») ne sert qu'à départager deux onglets
     aussi ressemblants, ou quand l'intitulé n'apprend rien."""
     fiches = []
-    for rang, (nom, lignes) in enumerate(_onglets(chemin)):
+    for rang, (nom, lignes) in enumerate(onglets(chemin)):
         debut = list(islice(lignes, _ZONE_LUE))
         entete = _entete(debut)
         if entete is None:
@@ -402,7 +405,7 @@ def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path
                        else _onglets_du_lot(chemin, cible, libelle_lot))
             if choisis is not None and not choisis:
                 continue
-            for rang, (nom_onglet, lignes) in enumerate(_onglets(chemin)):
+            for rang, (nom_onglet, lignes) in enumerate(onglets(chemin)):
                 if choisis is not None and rang not in choisis:
                     continue
                 ouvrages = _ouvrages_onglet(lignes)

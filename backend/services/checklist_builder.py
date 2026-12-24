@@ -17,30 +17,41 @@ Statut par groupe :
   • ``workflow``  → template DCE (DPGF/BPU) lié, complétion suivie par C12 ;
   • ``synorix``   → jalon ``non_applicable`` (produit à l'étape Mémoire).
 
-Rejouable à volonté : POST /checklist/regenerate ou fin d'analyse.
+L'acte d'engagement et les tableaux de prix ont une ligne par lot (``pieces_par_lot``) ; un écran ne lit que celles du
+dossier ouvert (``lignes_du_dossier``).
+
+Rejouable à volonté : POST /checklist/regenerate, fin d'analyse, ou quand le dossier change (``suivre_le_dossier``).
 """
 import logging
 from typing import Optional
 
 from sqlalchemy import or_, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session, defer, load_only, make_transient
 
 from models.checklist_item import ChecklistItem
 from schemas.compliance import sans_note_regroupement
 from models.compliance_item import ComplianceItem
 from models.document import Document
-from models.project import ProjectDocument
+from models.project import TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
 from services.ai.checklist_matcher import (
     _index_vault_by_type,
     _pick_best_vault_doc,
     _vault_doc_status,
 )
-from services.checklist_typology import ChecklistLine, plan_checklist
+from services.checklist_typology import PIECES, ChecklistLine, plan_checklist
+from services.journaux import motif
+from services.pieces_par_lot import TRAMES, decliner
+from services.pieces_recues import pieces_recues
 from services.vault_classifier import is_document_expired
 
 logger = logging.getLogger(__name__)
 
 _CHECKLIST_CATEGORIES = ("candidature", "offre")
+_DOSSIER_ENTIER = (None, "", "all")
+# Les lignes que montre le dossier ouvert : les pièces communes et celles de son lot, jamais l'acte d'engagement ou le tableau de
+# prix d'un autre. Sans lot ouvert (tout le dossier) : toutes. Requête jointe à Project.
+DU_DOSSIER_OUVERT = or_(ChecklistItem.lot.is_(None), ChecklistItem.lot == Project.selected_lot,
+                        Project.selected_lot.is_(None), Project.selected_lot.in_(("", "all")))
 
 # Pièce à fournir → type(s) de document du coffre-fort à matcher (C10).
 _VAULT_TYPES_FOR: dict[str, list[str]] = {
@@ -72,15 +83,6 @@ def type_coffre_pour_piece(type_demande: Optional[str], nom_fichier: str) -> str
     return detecte
 
 
-# Formulaire à compléter / workflow → type de template DCE (ProjectDocument).
-_TEMPLATE_TYPE_FOR: dict[str, str] = {
-    "dc1": "dc1_template", "dc2": "dc2_template",
-    "acte_engagement": "acte_engagement_template",
-    "attestation_visite": "attestation_visite_template",
-    "dpgf": "dpgf_template", "bpu": "bpu_template", "dqe": "dqe_template",
-}
-
-
 def _vault_status(ctype: str, vault_by_type: dict) -> tuple[Optional[str], str]:
     """(linked_document_id, status) pour une pièce à fournir depuis le coffre."""
     candidates: list[Document] = []
@@ -92,51 +94,13 @@ def _vault_status(ctype: str, vault_by_type: dict) -> tuple[Optional[str], str]:
     return str(best.id), _vault_doc_status(best)
 
 
-def _piece_du_lot(pieces: list, lot: Optional[str]):
-    """B2 §7 n°3 — la trame (ou la pièce remplie) du BON lot, d'après le
-    rattachement des pièces aux lots (related_lots ; numéros comparés avec
-    document_tagger._normalize_lot_num). Sans lot, ou une seule pièce : celle-ci.
-    Sinon celle du lot, à défaut l'unique pièce commune (« all » ou non
-    rattachée) ; plusieurs pièces et aucune pour ce lot → None : jamais la
-    trame d'un autre lot."""
-    from services.document_tagger import _normalize_lot_num
-    if not pieces:
-        return None
-    if not lot or lot in ("all", "_commun") or len(pieces) == 1:
-        return pieces[0]
-    cible = _normalize_lot_num(lot)
-    du_lot = [p for p in pieces
-              if any(_normalize_lot_num(t) == cible for t in (p.related_lots or []) if t not in ("all", "info"))]
-    if du_lot:
-        return du_lot[0]
-    communes = [p for p in pieces if not p.related_lots or "all" in p.related_lots]
-    return communes[0] if len(communes) == 1 else None
+def statut_du_depot(piece: ProjectDocument) -> str:
+    """L'état de la ligne où ce formulaire rempli est déposé : « À relire » si son contrôle a relevé quelque chose, et tant que
+    personne ne l'a relu."""
+    return "warning" if piece.motif and not piece.relu else "present"
 
 
-def _template_status(project_id: str, db: Session, template_type: str, lot: Optional[str] = None):
-    """(template_id, completed_id, status) pour un formulaire/DPGF fourni au DCE,
-    pour le lot de la ligne (ou le lot sélectionné)."""
-    from sqlalchemy.orm import load_only
-    pieces = (
-        db.query(ProjectDocument)
-        .options(load_only(ProjectDocument.id, ProjectDocument.related_lots,
-                           ProjectDocument.is_user_completed))
-        .filter(ProjectDocument.project_id == project_id,
-                ProjectDocument.type == template_type)
-        .all()
-    )
-    template = _piece_du_lot([p for p in pieces if not p.is_user_completed], lot)
-    completed = _piece_du_lot([p for p in pieces if p.is_user_completed], lot)
-    if template and completed:
-        return template.id, completed.id, "present"
-    if template:
-        return template.id, None, "manquant"
-    return None, None, "manquant"
-
-
-def _line_to_item(line: ChecklistLine, project_id: str, db: Session,
-                  vault_by_type: dict, position: int,
-                  selected_lot: Optional[str] = None) -> ChecklistItem:
+def _line_to_item(line: ChecklistLine, project_id: str, vault_by_type: dict, position: Optional[int]) -> ChecklistItem:
     excerpt = (line.source_excerpt or "")[:490] or None
     # Le nom de la pièce, sans note du logiciel : « (N exigences du RC regroupées) » n'est plus écrit (12/11/2026).
     base = dict(
@@ -162,17 +126,32 @@ def _line_to_item(line: ChecklistLine, project_id: str, db: Session,
         base.update(source_kind="vault", linked_document_id=linked, status=status)
         return ChecklistItem(**base)
 
-    # completer / workflow : template DCE si un type est connu, sinon « à compléter »
-    tt = _TEMPLATE_TYPE_FOR.get(line.canonical_type)
-    if tt:
-        template_id, completed_id, status = _template_status(
-            project_id, db, tt, line.scope or selected_lot)
-        base.update(source_kind="dce_template", document_type_required=tt,
-                    template_project_doc_id=template_id,
-                    completed_project_doc_id=completed_id, status=status)
-    else:
-        base.update(source_kind="dce_template", status="manquant")
+    # completer / workflow : à remplir. Le formulaire déposé, lui, vient de la ligne remplacée (_reprendre_les_choix).
+    base.update(source_kind="dce_template", status="manquant", template_project_doc_id=line.trame_id,
+                document_type_required=TRAMES.get(line.canonical_type, line.canonical_type))
     return ChecklistItem(**base)
+
+
+def lignes_du_dossier(db: Session, project_id: str) -> Query:
+    """La liste des pièces du dossier ouvert (`DU_DOSSIER_OUVERT`), dans l'ordre du règlement : sans ordre, PostgreSQL renvoyait
+    en fin de liste la ligne où l'on venait de déposer."""
+    return (db.query(ChecklistItem).join(Project, Project.id == ChecklistItem.project_id)
+            .filter(ChecklistItem.project_id == project_id, DU_DOSSIER_OUVERT)
+            .order_by(ChecklistItem.rc_position.asc().nulls_last(), ChecklistItem.id))
+
+
+def ligne_pour_un_tableau(db: Session, project_id: str) -> Optional[ChecklistItem]:
+    """Où déposer un tableau de prix quand le dossier ouvert n'en demande pas (marché sans tableau de l'acheteur, devis libre) : sa
+    ligne DPGF, ajoutée à la liste si elle n'y est pas. None : elle porte déjà un fichier. SANS valider."""
+    lignes = lignes_du_dossier(db, project_id).filter(ChecklistItem.document_type_required == TYPE_DPGF).populate_existing().all()
+    if lignes:
+        return next((l for l in lignes if not l.completed_project_doc_id), None)
+    groupe, libelle = PIECES["dpgf"]
+    lot = db.query(Project.selected_lot).filter(Project.id == project_id).scalar()
+    ligne = _line_to_item(ChecklistLine(None if lot in _DOSSIER_ENTIER else lot, groupe, "dpgf", libelle, "", None), project_id, {}, None)
+    db.add(ligne)
+    db.flush()
+    return ligne
 
 
 def recaler_lignes_coffre(lines, docs_by_id: dict) -> int:
@@ -250,7 +229,7 @@ def _lecteurs_rc(db: Session, project_id: str, lignes) -> dict:
     citees = {l.source_document for l in lignes if l.source_excerpt and l.source_document}
     if not citees:
         return {}
-    pieces = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    pieces = pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text)).all()      # seuls les textes cités sont lus
     lecteurs: dict = {}
     for nom in citees:
         piece = trouver_piece(nom, pieces)
@@ -270,55 +249,70 @@ def _article_de(line, lecteurs: dict) -> Optional[str]:
 
 
 def _cle_ligne(item) -> tuple:
-    """Même pièce, même lot. Les pièces inconnues (« autre ») ne sont jamais
-    fusionnées : leur libellé les distingue."""
+    """Même pièce, même lot. Les pièces inconnues (« autre ») ne sont jamais fusionnées, ni les tableaux de prix d'un même
+    lot : leur libellé les distingue."""
     type_ = item.document_type_required
     # une pièce enregistrée avant le 12/11/2026 porte encore la note de regroupement : même pièce que sans elle
-    return (type_, item.lot, sans_note_regroupement(item.details) if type_ == "autre" else None)
+    return (type_, item.lot, sans_note_regroupement(item.details) if type_ == "autre" or type_ in TYPES_GRILLES_DE_PRIX else None)
 
 
-def _choix_de(item) -> dict:
-    """L'identifiant d'une ligne et ce que l'utilisateur a pu y poser (copie détachée de l'ORM)."""
-    return dict(
-        id=item.id,
-        linked_document_id=item.linked_document_id,
-        completed_project_doc_id=item.completed_project_doc_id,
-        signature_confirmed=bool(item.signature_confirmed),
-        status=item.status,
-        details=item.details,
-        depose_le=item.depose_le,
-        depose_par_id=item.depose_par_id,
-    )
-
-
-def _reprendre_les_choix(item, ancien: Optional[dict], docs_par_id: dict, completes: set) -> None:
+def _reprendre_les_choix(item, ancienne: ChecklistItem, docs_par_id: dict, remplis: dict) -> None:
     """B2 §7 n°2 — la ligne régénérée reprend les choix de celle qu'elle remplace :
     pièce choisie au coffre (tant qu'elle n'est ni supprimée ni expirée — sinon
-    le choix automatique B1 s'applique), trame déposée et son contrôle,
+    le choix automatique B1 s'applique), formulaire déposé avec son état,
     confirmation de signature, « Non concerné »."""
-    if not ancien:
-        return
-    item.signature_confirmed = ancien["signature_confirmed"]
+    item.signature_confirmed = bool(ancienne.signature_confirmed)
+    depose = remplis.get(ancienne.completed_project_doc_id)
     if item.source_kind == "vault" and item.document_group != "synorix":
-        doc = docs_par_id.get(ancien["linked_document_id"]) if ancien["linked_document_id"] else None
-        if doc is not None and not is_document_expired(doc):
-            item.linked_document_id = doc.id
-            item.status = _vault_doc_status(doc)
-            if doc.id == ancien["linked_document_id"]:   # le choix repris garde son dépôt
-                item.depose_le, item.depose_par_id = ancien["depose_le"], ancien["depose_par_id"]
-    elif item.source_kind == "dce_template" and ancien["completed_project_doc_id"] in completes:
-        # la trame déposée reste celle de la ligne, avec son contrôle (DPGF)
-        item.completed_project_doc_id = ancien["completed_project_doc_id"]
-        item.depose_le, item.depose_par_id = ancien["depose_le"], ancien["depose_par_id"]
-        if ancien["status"] in ("present", "warning"):
-            item.status, item.details = ancien["status"], ancien["details"]
-        else:
-            item.status = "present"
-    if ancien["status"] == "non_applicable":
+        doc = docs_par_id.get(ancienne.linked_document_id)
+        if doc is not None and not is_document_expired(doc):   # le choix repris garde son dépôt
+            item.linked_document_id, item.status = doc.id, _vault_doc_status(doc)
+            item.depose_le, item.depose_par_id = ancienne.depose_le, ancienne.depose_par_id
+    elif item.source_kind == "dce_template" and depose is not None:
+        item.completed_project_doc_id, item.status = depose.id, statut_du_depot(depose)
+        item.depose_le, item.depose_par_id = ancienne.depose_le, ancienne.depose_par_id
+    if ancienne.status == "non_applicable":
         item.status = "non_applicable"
 
 
-def _une_seule_generation(db: Session, project_id: str) -> None:
+def _reprendre_la_liste(nouvelles: list, anciennes: list, docs_par_id: dict, remplis: dict, lot_ouvert: Optional[str]) -> list:
+    """Chaque ligne reprend les choix et l'identifiant de celle qu'elle remplace : même pièce, même lot. L'écran ouvert avant
+    (lecture lancée pendant l'analyse, autre onglet, collègue) agit ainsi toujours sur elle.
+
+    Un formulaire déposé ne perd jamais sa ligne. La pièce est demandée pour un autre périmètre (commune, devenue propre à un
+    lot, ou l'inverse) : il la suit, d'abord vers la même trame, puis vers le lot ouvert. Elle n'est plus demandée : l'ancienne
+    ligne reste, jusqu'à ce qu'on le retire. Rend les lignes ainsi gardées."""
+    # à pièce et lot égaux, celle qui porte un dépôt passe devant (listes écrites deux fois, avant le verrou)
+    choix = {_cle_ligne(a): a for a in sorted(anciennes, key=lambda a: bool(a.completed_project_doc_id))}
+    restantes = dict(choix)
+    for ligne in nouvelles:
+        cle = _cle_ligne(ligne)
+        if cle not in choix:
+            continue
+        _reprendre_les_choix(ligne, choix[cle], docs_par_id, remplis)
+        if restantes.pop(cle, None):    # une seule fois : deux pièces « autre » de même libellé restent deux lignes
+            ligne.id = choix[cle].id
+
+    def libres(ancienne) -> list:
+        return [n for n in nouvelles if n.document_type_required == ancienne.document_type_required
+                and not n.completed_project_doc_id and (n.lot == ancienne.lot or None in (n.lot, ancienne.lot))]
+
+    gardees = [a for a in restantes.values() if a.completed_project_doc_id in remplis]
+    for meme_trame in (True, False):
+        for ancienne in list(gardees):
+            suivantes = [n for n in libres(ancienne) if not meme_trame or (
+                n.template_project_doc_id is not None and n.template_project_doc_id == ancienne.template_project_doc_id)]
+            if suivantes:
+                suivante = min(suivantes, key=lambda n: n.lot != lot_ouvert)
+                _reprendre_les_choix(suivante, ancienne, docs_par_id, remplis)
+                suivante.id = suivante.id or ancienne.id
+                gardees.remove(ancienne)
+    for ancienne in gardees:
+        make_transient(ancienne)        # elle vient d'être effacée : réécrite telle quelle
+    return gardees
+
+
+def une_seule_generation(db: Session, project_id: str) -> None:
     """Une génération à la fois par projet. Deux générations simultanées (deux écrans ouverts, un double clic sur
     « Actualiser ») effaçaient la même liste, puis écrivaient chacune la leur : toutes les pièces étaient demandées deux
     fois. Verrou rendu avec la transaction ; sans effet hors PostgreSQL, comme ``quota.advisory_org_lock``."""
@@ -328,10 +322,11 @@ def _une_seule_generation(db: Session, project_id: str) -> None:
 
 def lacher_les_pieces(db: Session, project_id: str, ids: set[str]) -> bool:
     """Ces pièces du dossier vont être supprimées : les lignes qui les désignent (trame à remplir, formulaire rempli) les
-    lâchent, sinon la base refuse de les effacer. Un formulaire rempli qui disparaît redevient à fournir. Vrai si une ligne
-    était concernée : la liste est ensuite à refaire, pour prendre l'autre version de la trame s'il en reste une.
+    lâchent, sinon la base refuse de les effacer. Un formulaire rempli qui disparaît redevient à fournir ; un tableau de prix que
+    rien ne demandait part avec sa ligne. Vrai si une ligne était concernée : la liste est ensuite à refaire, pour prendre l'autre
+    version de la trame s'il en reste une.
     SANS valider : le verrou tient jusque-là, une génération simultanée ne remet pas la pièce."""
-    _une_seule_generation(db, project_id)
+    une_seule_generation(db, project_id)
     lignes = db.query(ChecklistItem).filter(
         ChecklistItem.project_id == project_id,
         or_(ChecklistItem.template_project_doc_id.in_(ids), ChecklistItem.completed_project_doc_id.in_(ids))).all()
@@ -343,6 +338,8 @@ def lacher_les_pieces(db: Session, project_id: str, ids: set[str]) -> bool:
             ligne.effacer_depot()
             if ligne.status != "non_applicable":
                 ligne.status = "manquant"
+            if ligne.document_type_required == TYPE_DPGF and not (ligne.template_project_doc_id or ligne.source_in_rc):
+                db.delete(ligne)        # `ligne_pour_un_tableau` ; demandée sans extrait du règlement, elle revient avec la liste
     db.flush()
     return bool(lignes)
 
@@ -350,7 +347,7 @@ def lacher_les_pieces(db: Session, project_id: str, ids: set[str]) -> bool:
 def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_absente: bool = False) -> int:
     """(Re)génère la checklist typée du projet. Retourne le nb de lignes. ``si_absente`` (première lecture) : une liste
     écrite pendant l'attente du verrou est gardée, avec les identifiants que l'autre écran a déjà reçus."""
-    _une_seule_generation(db, project_id)
+    une_seule_generation(db, project_id)
     if si_absente:
         presentes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).count()
         if presentes:
@@ -362,46 +359,62 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
         .order_by(ComplianceItem.created_at)
         .all()
     )
-    if not rows:
+    trames = _trames_de_l_acheteur(db, project_id)
+    if not rows and not trames:
         logger.info("Checklist %s : aucune exigence candidature/offre en base", project_id)
         return 0
 
     plan = plan_checklist(rows)
+    selected_lot, lots_detectes, analyses = db.query(
+        Project.selected_lot, Project.lots_detectes, Project.critical_fields).filter(Project.id == project_id).one()
+    lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
+    lignes = decliner(plan.lines, trames, lot_ouvert=lot_ouvert, lots_du_rc=[l["id"] for l in lots_detectes or [] if l.get("id")],
+                      lots={lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"})
     # B1 — un document supprimé du coffre n'est jamais candidat.
     coffre = db.query(Document).filter(Document.organization_id == org_id,
                                        Document.deleted_at.is_(None)).all()
     vault_by_type = _index_vault_by_type(coffre)
 
-    # B2 §7 n°2 — « Actualiser » garde les choix : relevés AVANT le
-    # remplacement, puis repris par la ligne qui remplace la même pièce.
-    anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()
-    choix = {_cle_ligne(c): _choix_de(c) for c in anciennes}
-    completes = {d.id for d in db.query(ProjectDocument.id).filter(
-        ProjectDocument.project_id == project_id,
-        ProjectDocument.is_user_completed.is_(True))}
-
-    # Remplacement idempotent. Une pièce encore demandée garde son identifiant : l'écran ouvert avant (lecture lancée
-    # pendant l'analyse, autre onglet, collègue) agit toujours sur elle, au lieu de « n'est plus dans la liste ».
-    identifiants = {cle: ancien["id"] for cle, ancien in choix.items()}
+    # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
+    anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
+    remplis = {p.id: p for p in db.query(ProjectDocument).options(load_only(ProjectDocument.id, ProjectDocument.controle)).filter(
+        ProjectDocument.project_id == project_id, ProjectDocument.is_user_completed.is_(True))}
     for ancienne in anciennes:
         db.expunge(ancienne)
     db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).delete(
         synchronize_session=False)
 
-    docs_par_id = {d.id: d for d in coffre}
-    from models.project import Project
-    selected_lot = db.query(Project.selected_lot).filter(Project.id == project_id).scalar()
-    lecteurs = _lecteurs_rc(db, project_id, plan.lines)
-    for position, line in enumerate(plan.lines):
-        item = _line_to_item(line, project_id, db, vault_by_type, position, selected_lot)
+    lecteurs = _lecteurs_rc(db, project_id, lignes)
+    nouvelles = []
+    for position, line in enumerate(lignes):
+        item = _line_to_item(line, project_id, vault_by_type, position)
         item.source_article = _article_de(line, lecteurs)
-        cle = _cle_ligne(item)
-        _reprendre_les_choix(item, choix.get(cle), docs_par_id, completes)
-        if cle in identifiants:
-            item.id = identifiants.pop(cle)   # une seule fois : deux pièces « autre » de même libellé restent deux lignes
-        db.add(item)
+        nouvelles.append(item)
+    gardees = _reprendre_la_liste(nouvelles, anciennes, {d.id: d for d in coffre}, remplis, lot_ouvert)
+    db.add_all(nouvelles + gardees)
     db.commit()
 
     logger.info("Checklist %s : %s (entrée=%d exigences)",
                 project_id, plan.summary(), len(rows))
-    return len(plan.lines)
+    return len(nouvelles) + len(gardees)
+
+
+def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:
+    """Les formulaires à remplir remis par l'acheteur, par pièce de la liste."""
+    par_type: dict[str, list] = {}
+    for trame in (pieces_recues(db, project_id).filter(ProjectDocument.type.in_(TRAMES.values())).order_by(ProjectDocument.id)
+                  .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots))):
+        par_type.setdefault(trame.type, []).append(trame)
+    return {piece: par_type[type_] for piece, type_ in TRAMES.items() if type_ in par_type}
+
+
+def suivre_le_dossier(db: Session, project_id: str, org_id: str) -> None:
+    """Le dossier vient de changer (autre lot ouvert, trame ajoutée, retirée ou retypée) : la liste déjà établie est refaite,
+    choix et dépôts gardés. Pas encore établie, elle le sera à la fin de l'analyse. Jamais bloquant : le geste est déjà fait."""
+    if db.query(ChecklistItem.id).filter(ChecklistItem.project_id == project_id).first() is None:
+        return
+    try:
+        generate_checklist_from_db(db, project_id, org_id)
+    except Exception as exc:        # « Actualiser » la refait
+        db.rollback()
+        logger.error("Liste des pièces non refaite après un changement du dossier, projet %s : %s", project_id, motif(exc))

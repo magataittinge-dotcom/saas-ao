@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_PIECES_CLES
+from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
 from schemas.project import PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
 from schemas.document import PieceDeposeeResponse, ProjectDocumentResponse
 from routers.auth import get_auth_user
@@ -24,13 +24,15 @@ from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import LotDetector
+from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
 from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.ai import modeles
 from services import stockage, upload_validation
-from services.checklist_builder import generate_checklist_from_db, lacher_les_pieces
+from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
+from services.pieces_par_lot import TRAMES
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 from services.versions_pieces import Dossier, Piece
@@ -265,19 +267,19 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
     ):
         return 'dpgf_template'
     if re.search(
-        tok('dpgf') + r'|d[eé]composition.{0,12}prix|'
+        r'dpgf|d[eé]composition.{0,12}prix|'       # « CDPGF », « DPGF01 »
         r'prix.{0,6}global|prix.{0,6}forfaitaire',
         norm,
     ):
         return 'dpgf_template'
 
     # ── 5. BPU — Bordereau de Prix Unitaire ───────────────────────────────
-    if re.search(tok('bpu') + r'|bordereau.{0,6}prix|prix.{0,6}unitaire', norm):
+    if re.search(r'bpu|bordereau.{0,6}prix|prix.{0,6}unitaire', norm):
         return 'bpu_template'
 
     # ── 6. DQE — Détail Quantitatif Estimatif ─────────────────────────────
     if re.search(
-        tok('dqe') + r'|d[eé]tail.{0,6}quantitatif|quantitatif.{0,6}estimatif',
+        r'dqe|d[eé]tail.{0,6}quantitatif|quantitatif.{0,6}estimatif',
         norm,
     ):
         return 'dqe_template'
@@ -684,9 +686,7 @@ def list_project_documents(
 ):
     _get_project_or_404(project_id, user.organization_id, db)
     # Le texte extrait (3,3 M caractères sur Gueux) n'est pas renvoyé : ne pas le lire.
-    return (db.query(ProjectDocument)
-            .options(defer(ProjectDocument.extracted_text))
-            .filter(ProjectDocument.project_id == project_id).all())
+    return pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text)).all()
 
 
 def _convert_to_pdf_background(doc_id: str, file_url: str, filename: str) -> None:
@@ -907,6 +907,7 @@ async def upload_project_document(
 
             if docs or relues:
                 _invalidate_lots_cache(project_id, db)
+            await _suivre_les_trames(db, project_id, user.organization_id, docs)
             _mark_step_1_complete(project, db)
 
             print(f"[TIMING] endpoint returning response (total: {_time.monotonic()-_t0:.2f}s)", flush=True)
@@ -936,6 +937,7 @@ async def upload_project_document(
                 type, project_id, user.organization_id, background_tasks, db, dossier,
             )
             _invalidate_lots_cache(project_id, db)
+            await _suivre_les_trames(db, project_id, user.organization_id, [doc])
         _mark_step_1_complete(project, db)
         response = PieceDeposeeResponse(**ProjectDocumentResponse.model_validate(doc).model_dump(),
                                         **dossier.constat().model_dump())
@@ -955,6 +957,12 @@ async def upload_project_document(
             spool.close()
         except Exception:
             pass
+
+
+async def _suivre_les_trames(db: Session, project_id: str, org_id: str, ajoutees: List[ProjectDocument]) -> None:
+    """Un tableau de prix ou un formulaire ajouté après l'analyse prend sa ligne dans la liste des pièces."""
+    if {d.type for d in ajoutees} & set(TRAMES.values()):
+        await asyncio.to_thread(suivre_le_dossier, db, project_id, org_id)      # hors de la boucle : verrou de la liste
 
 
 def _mark_step_1_complete(project: Project, db: Session) -> None:
@@ -1252,97 +1260,6 @@ def _extraire_piece(file_path, filename: str, doc_id: str, on_page=None, retenir
     return processor.extract_ex(
         file_path, filename, on_page=on_page,
         on_pages=(lambda pages: retenir_pages(str(file_path), pages)) if retenir else None)
-
-
-def _track_extraction_progress(project_id: str, total_needing_text: int) -> None:
-    """Background thread: poll DB every 2s to track text extraction progress.
-    Marks as ready when all docs have extracted_text set (NULL = not processed yet).
-    Stall detection: if no progress for 120s, assume all background tasks finished.
-    Hard timeout: 10 minutes max (large DCE with 78MB PDFs can be slow)."""
-    import logging as _logging
-    import time
-    _logging.basicConfig(level=_logging.INFO)
-    _log = _logging.getLogger(__name__)
-    print(f"=== TRACKER STARTED === project={project_id}, docs_needing_text={total_needing_text}", flush=True)
-    try:
-        from database import SessionLocal
-        poll_interval = 2  # poll every 2s for granular progress
-        max_wait = 600     # 10 minutes hard timeout
-        stall_max = 120    # 120s with no progress change → done
-        elapsed = 0
-        last_extracted = -1
-        stall_time = 0
-
-        while elapsed < max_wait:
-            time.sleep(poll_interval)
-            elapsed += poll_interval
-            db = SessionLocal()
-            try:
-                project = db.query(Project).filter(Project.id == project_id).first()
-                if not project or project.processing_status != "extracting_text":
-                    _log.info(f"Tracker {project_id}: status changed to '{project.processing_status if project else 'N/A'}', stopping")
-                    break
-                total_docs = db.query(ProjectDocument).filter(
-                    ProjectDocument.project_id == project_id
-                ).count()
-                extracted = db.query(ProjectDocument).filter(
-                    ProjectDocument.project_id == project_id,
-                    ProjectDocument.extracted_text.isnot(None),
-                ).count()
-
-                # Stall detection
-                if extracted == last_extracted:
-                    stall_time += poll_interval
-                else:
-                    stall_time = 0
-                    last_extracted = extracted
-
-                pct = min(int((extracted / max(total_docs, 1)) * 100), 99)
-                project.processing_progress = pct
-                project.processing_detail = f"{extracted}/{total_docs} documents"
-
-                print(f"[TRACKER] {project_id}: {extracted}/{total_docs} docs, pct={pct}%, stall={stall_time}s, elapsed={elapsed}s", flush=True)
-
-                done = extracted >= total_docs or stall_time >= stall_max
-                if done:
-                    project.processing_status = "ready"
-                    project.processing_progress = 100
-                    project.processing_detail = ""
-                    db.commit()
-                    _log.info(f"Tracker done for {project_id}: {extracted}/{total_docs} docs (stall={stall_time}s, elapsed={elapsed}s)")
-                    break
-                db.commit()
-            finally:
-                db.close()
-
-        # Hard timeout fallback — always mark ready
-        db = SessionLocal()
-        try:
-            project = db.query(Project).filter(Project.id == project_id).first()
-            if project and project.processing_status == "extracting_text":
-                project.processing_status = "ready"
-                project.processing_progress = 100
-                project.processing_detail = ""
-                db.commit()
-                _log.warning(f"Tracker hard timeout for {project_id} after {elapsed}s")
-        finally:
-            db.close()
-    except Exception as e:
-        _log.error("_track_extraction_progress error for %s: %s", project_id, motif(e))
-        # Emergency: mark ready so frontend isn't stuck forever
-        try:
-            from database import SessionLocal
-            db = SessionLocal()
-            try:
-                project = db.query(Project).filter(Project.id == project_id).first()
-                if project and project.processing_status == "extracting_text":
-                    project.processing_status = "ready"
-                    project.processing_progress = 100
-                    db.commit()
-            finally:
-                db.close()
-        except Exception as exc:
-            _log.error("Fin de lecture du dossier non enregistrée, projet %s : %s", project_id, motif(exc))
 
 
 async def _create_project_document_from_stream(
@@ -1726,7 +1643,9 @@ async def _handle_zip_upload(
 
 
 @router.patch("/{project_id}/documents/{doc_id}", response_model=ProjectDocumentResponse)
+@limiter.limit("60/minute")
 def update_project_document(
+    request: Request,
     project_id: str,
     doc_id: str,
     payload: ProjectDocumentUpdate,
@@ -1734,10 +1653,7 @@ def update_project_document(
     db: Session = Depends(get_db),
 ):
     _get_project_or_404(project_id, user.organization_id, db)
-    doc = db.query(ProjectDocument).filter(
-        ProjectDocument.id == doc_id,
-        ProjectDocument.project_id == project_id,
-    ).first()
+    doc = pieces_recues(db, project_id).filter(ProjectDocument.id == doc_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document introuvable")
     if payload.type not in PROJECT_DOC_TYPES:
@@ -1750,6 +1666,8 @@ def update_project_document(
     db.commit()
     if len(types) > 1 and types & {"rc", "ccap", "autre"}:     # les seuls types que la recherche des lots distingue
         _invalidate_lots_cache(project_id, db)
+    if len(types) > 1 and types & set(TRAMES.values()):
+        suivre_le_dossier(db, project_id, user.organization_id)
     db.refresh(doc)
     return doc
 
@@ -1757,6 +1675,7 @@ def update_project_document(
 def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[ProjectDocument]) -> None:
     """Supprime ces pièces du dossier d'un seul tenant, avec ce que l'appelant a déjà écrit dans la transaction."""
     ids = {p.id for p in pieces}
+    recues = any(not p.is_user_completed for p in pieces)
     fichiers = [url for p in pieces for url in (p.file_url, p.pdf_preview_url) if url]
     liste_a_refaire = lacher_les_pieces(db, project_id, ids)
     db.query(ProjectDocument).filter(ProjectDocument.id.in_(ids)).delete(synchronize_session=False)
@@ -1768,13 +1687,10 @@ def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[Proj
         except OSError as exc:      # il partira avec le dossier de l'AO
             logger.warning("Fichier d'une pièce supprimée resté sur le disque (projet %s) : %s", project_id, motif(exc))
     if liste_a_refaire:
-        try:
-            generate_checklist_from_db(db, project_id, org_id)
-        except Exception as exc:    # les pièces sont bien supprimées ; « Actualiser » refait la liste
-            db.rollback()
-            logger.error("Liste des pièces non refaite après une suppression, projet %s : %s", project_id, motif(exc))
-    # Invalidate lots cache after document removal (AMÉLIORATION 7)
-    _invalidate_lots_cache(project_id, db)
+        suivre_le_dossier(db, project_id, org_id)
+    # Invalidate lots cache after document removal (AMÉLIORATION 7) ; un formulaire rempli n'en a jamais donné aucun
+    if recues:
+        _invalidate_lots_cache(project_id, db)
 
 
 def _pieces_du_dossier(db: Session, project_id: str, ids) -> List[ProjectDocument]:
@@ -1913,10 +1829,8 @@ def get_extraction_status(
     a_lire, total = _pieces_a_lire(db, project)
     # Audit écart #3 — les échecs de la phase différée remontent à l'UI,
     # par fichier (document scanné, corrompu, .doc ancien…).
-    warned = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id,
-        ProjectDocument.extraction_warning.isnot(None),
-    ).order_by(ProjectDocument.file_name).all()
+    warned = pieces_recues(db, project_id).filter(
+        ProjectDocument.extraction_warning.isnot(None)).order_by(ProjectDocument.file_name).all()
     return {
         "total": total,
         "extracted": total - a_lire,
@@ -1951,7 +1865,7 @@ def detect_lots(
     project = _get_project_or_404(project_id, user.organization_id, db)
     # Présence seulement : les textes ne sont lus que si la détection doit tourner
     # (l'écran Lots rappelle cette route à chaque visite, lots déjà en cache).
-    if not db.query(ProjectDocument.id).filter(ProjectDocument.project_id == project_id).first():
+    if not pieces_recues(db, project_id, ProjectDocument.id).first():
         raise HTTPException(status_code=400, detail="Aucun document déposé pour ce projet")
 
     # Ensure step 1 is marked complete (covers projects uploaded before this fix)
@@ -1997,7 +1911,7 @@ def detect_lots(
     if project.processing_status in activite_ao.EN_COURS:
         return {"status": project.processing_status, "progress": 0,
                 "detail": "Synorix cherchera les lots dès que le travail en cours sur cet appel d’offres sera fini."}
-    docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    docs = pieces_recues(db, project_id).all()
     if any(d.extracted_text is None for d in docs):
         return en_lecture          # une pièce arrivée depuis le compte ci-dessus
 
@@ -2038,7 +1952,7 @@ def _ranger_lots(project_id: str, docs_data: list, echec: bool = False, **result
     try:
         # La ligne de l'AO d'abord, puis les pièces : voir `_invalidate_lots_cache`.
         project = db.query(Project).filter(Project.id == project_id).with_for_update().first()
-        pieces = db.query(ProjectDocument.id, ProjectDocument.type).filter(ProjectDocument.project_id == project_id)
+        pieces = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.type)
         if project and {(i, t) for i, t in pieces} == {(d["id"], d["type"]) for d in docs_data}:
             renommes = _lots_renommes(project)
             for lot in resultat.get("lots_detectes") or []:
@@ -2240,21 +2154,24 @@ def rename_lot(
 
 
 @router.post("/{project_id}/lots/select", response_model=ProjectResponse)
+@limiter.limit("30/minute")
 def select_lot(
+    request: Request,
     project_id: str,
     payload: LotSelectPayload,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """Enregistre le lot choisi. N'avance PAS l'étape (B1) : l'étape Lots est cochée et l'AO passe à l'étape 3
-    quand la lecture est effectivement lancée (POST /analyze) — un lancement en échec (pré-vol IA, quota) laisse
-    l'AO sur Lots."""
+    """Enregistre le lot choisi, avec son acte d'engagement et son tableau de prix dans la liste des pièces. N'avance PAS
+    l'étape (B1) : l'étape Lots est cochée et l'AO passe à l'étape 3 quand la lecture est effectivement lancée
+    (POST /analyze) — un lancement en échec (pré-vol IA, quota) laisse l'AO sur Lots."""
     project = _get_project_or_404(project_id, user.organization_id, db)
 
-    project.selected_lot = payload.lot_id or None
+    avant, project.selected_lot = project.selected_lot, payload.lot_id or None
     project.selected_lot_name = abreger(payload.lot_name, 255) or None
-
     db.commit()
+    if project.selected_lot != avant:
+        suivre_le_dossier(db, project_id, user.organization_id)
     db.refresh(project)
     return project
 
@@ -2299,7 +2216,6 @@ def get_go_no_go_score(
     For a full IA-backed scoring we have a P1 follow-up using the
     `scoring-offres-expert` skill.
     """
-    from models.checklist_item import ChecklistItem
     from models.memoire import MemoireTechnique
     from models.reference import Reference
 
@@ -2332,7 +2248,7 @@ def get_go_no_go_score(
     breakdown["temps"] = {"score": time_score, "max": 25, "message": time_msg}
 
     # 2. Checklist completion (worth 25 pts)
-    items = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()
+    items = lignes_du_dossier(db, project_id).all()
     if items:
         present = sum(1 for i in items if i.status in ("present", "non_applicable"))
         ratio = present / len(items)
@@ -2374,13 +2290,12 @@ def get_go_no_go_score(
     else:
         breakdown["memoire"] = {"score": 0, "max": 15, "message": "Mémoire non généré"}
 
-    # 5. DPGF filled (worth 15 pts)
-    if project.dpgf_remplie_url:
-        check = project.dpgf_remplie_check or {}
-        if check.get("valid"):
-            breakdown["dpgf"] = {"score": 15, "max": 15, "message": "DPGF remplie validée"}
-        else:
-            breakdown["dpgf"] = {"score": 8, "max": 15, "message": "DPGF déposée mais avec warnings"}
+    # 5. Price tables filled (worth 15 pts)
+    tableaux = [i for i in items if i.document_type_required in TYPES_GRILLES_DE_PRIX and i.status != "non_applicable"]
+    if tableaux and all(i.status == "present" for i in tableaux):
+        breakdown["dpgf"] = {"score": 15, "max": 15, "message": "DPGF remplie validée"}
+    elif any(i.completed_project_doc_id for i in tableaux):
+        breakdown["dpgf"] = {"score": 8, "max": 15, "message": "DPGF déposée mais avec warnings"}
     else:
         breakdown["dpgf"] = {"score": 0, "max": 15, "message": "DPGF non déposée"}
 

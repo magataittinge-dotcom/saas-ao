@@ -113,7 +113,7 @@ function Fiche({ rubrique }: { rubrique: RubriqueFiche }) {
       const form = new FormData()
       form.append('file', fichier)
       return (await api.post<{ logo_url: string | null; logo_origine: FicheBordereau['logo_origine'] }>(
-        `/entreprise/fiches/${rubrique}/logo`, form, { headers: { 'Content-Type': 'multipart/form-data' } })).data
+        `/entreprise/fiches/${rubrique}/logo`, form)).data
     },
     onSuccess: (r) => majLogo(r.logo_url, r.logo_origine),
     onError: async (e) => toast(await messageErreur(e, "Le logo n’a pas pu être envoyé. Réessayez avec une image PNG ou JPEG de 2 Mo au plus."), 'error'),

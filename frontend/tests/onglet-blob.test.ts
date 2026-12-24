@@ -13,7 +13,7 @@ test('seuls PDF et images matricielles s’affichent ; HTML, SVG, XML et le rest
 })
 
 test('l’onglet ouvert perd window.opener et reçoit un Blob au type imposé', () => {
-  const src = sansCommentaires(lire('src/components/project/CandidatureSectionTemplates.tsx'))
+  const src = sansCommentaires(lire('src/lib/fichierPiece.ts'))
   assert.match(src, /onglet\.opener = null/)
   assert.match(src, /new Blob\(\[data\], \{ type: typeAffichable\(data\.type\) \}\)/)
   assert.doesNotMatch(src, /createObjectURL\(data\)/)

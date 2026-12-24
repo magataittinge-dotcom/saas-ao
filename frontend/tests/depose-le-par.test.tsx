@@ -2,10 +2,10 @@
 // rien tant que personne n'a rien posé ; affiché sous le statut, avec une classe sémantique.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { noteDepot } from '@/lib/statutPiece'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import type { ChecklistItem } from '@/types'
+import { ecran } from './outils/ecran'
 
 test('la note dit la date et l’auteur, rien sans dépôt', () => {
   assert.equal(noteDepot({ depose_le: '2026-11-12T09:30:00Z', depose_par: 'Fatima B.' }), 'Déposé le 12/11/2026 par Fatima B.')
@@ -26,7 +26,7 @@ const ligne = (over: Partial<ChecklistItem>): ChecklistItem => ({
 })
 
 test('la ligne affiche « Déposé le … par … » sous le statut', () => {
-  const html = renderToStaticMarkup(
+  const html = ecran(
     <CandidatureSectionVault
       items={[ligne({ id: 'a', status: 'present', jointe: true, piece_nom: 'urssaf.pdf',
         valable_jusqu_au: '2027-03-01', depose_le: '2026-11-12T09:30:00Z', depose_par: 'Fatima B.' }),

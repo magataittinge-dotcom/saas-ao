@@ -32,6 +32,7 @@ from services.docx_exporter import build_memoire_docx
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.document_tagger import get_documents_for_lot
+from services.pieces_recues import pieces_recues
 
 
 def _ids_des_lots(project) -> list:
@@ -212,9 +213,7 @@ def generate_memoire(
 
     # Les textes du DCE (plusieurs Mo) ne sont pas lus ici : le job les recharge ;
     # seul compte qu'il y ait des pièces pour le lot.
-    all_docs = (db.query(ProjectDocument)
-                .options(defer(ProjectDocument.extracted_text))
-                .filter(ProjectDocument.project_id == project_id).all())
+    all_docs = pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text)).all()
     docs = get_documents_for_lot(all_docs, project.selected_lot, _ids_des_lots(project))
     if not docs:
         raise HTTPException(status_code=400, detail="Aucun document du DCE déposé")
@@ -346,8 +345,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     org = db.query(Organization).filter(Organization.id == org_id).first()
     memoire_cfg = db.query(MemoireConfig).filter(
         MemoireConfig.organization_id == org_id).first()
-    all_docs = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id).all()
+    all_docs = pieces_recues(db, project_id).all()
     docs = get_documents_for_lot(all_docs, project.selected_lot, _ids_des_lots(project))
     refs = db.query(Reference).filter(
         Reference.organization_id == org_id,
@@ -857,7 +855,7 @@ async def rewrite_passage_endpoint(
     try:
         # Même règle DTU que la génération (décision du 27/10) : liste fermée du lot dans
         # la consigne, garde-fou déterministe sur la sortie. Lue ici, hors du thread SDK.
-        docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+        docs = pieces_recues(db, project_id).all()
         regle = await asyncio.to_thread(
             regle_dtu, docs, project.selected_lot, project.selected_lot_name,
             project.lots_detectes or [], _ids_des_lots(project))

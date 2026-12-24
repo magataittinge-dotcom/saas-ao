@@ -5,25 +5,27 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { notePiece, titrePiece } from '@/routes/project/StepExport'
 import { nomPiece } from '@/lib/nomsPieces'
-import { bilanPiecesExport, ligneEtatDossier, phrasePiecesARelire } from '@/lib/exportDossier'
+import { espacesFr } from '@/lib/espacesFr'
+import { bilanPiecesExport, phrasePiecesARelire } from '@/lib/exportDossier'
 import { cartesPieces, comptesDetailles, phraseComptes, phraseComptesUtiles } from '@/lib/resumePieces'
 import { lire, sansCommentaires } from './outils/sources'
 
-const MOTIF = 'Renseignez votre raison sociale ou votre SIRET dans « Mon entreprise » : Synorix pourra relire ce formulaire. Fichier déposé : DC2 - Entreprise E2E.pdf.'
+const MOTIF = 'Renseignez votre raison sociale ou votre SIRET dans « Mon entreprise » : Synorix pourra relire ce formulaire.'
 const dc2 = {
-  document_type_required: 'dc2_template', source_kind: 'dce_template', status: 'warning', details: MOTIF, a_relire: true,
+  document_type_required: 'dc2_template', source_kind: 'dce_template', status: 'warning', details: 'DC2 — Déclaration du candidat',
+  motif: MOTIF, a_relire: true,
 }
 
 test('la ligne d’un formulaire « À relire » porte le nom du formulaire, comme sur Pièces ; le motif en note', () => {
   assert.equal(titrePiece(dc2), nomPiece('dc2_template', null))
   assert.equal(titrePiece(dc2), 'Déclaration du candidat (DC2)')
-  assert.equal(notePiece(dc2), MOTIF)
-  assert.doesNotMatch(titrePiece(dc2), /Renseignez|Fichier déposé/)
+  assert.equal(notePiece(dc2), espacesFr(MOTIF))
+  assert.doesNotMatch(titrePiece(dc2), /Renseignez/)
 })
 
 test('un formulaire prêt : son nom, pas de note ; une pièce du coffre garde son libellé', () => {
   assert.equal(titrePiece({ ...dc2, status: 'present', a_relire: false, details: null }), 'Déclaration du candidat (DC2)')
-  assert.equal(notePiece({ ...dc2, status: 'present', a_relire: false }), null)
+  assert.equal(notePiece({ ...dc2, status: 'present', a_relire: false, motif: null }), null)
   const coffre = { document_type_required: 'urssaf', source_kind: 'vault', status: 'manquant', details: 'Attestation de vigilance URSSAF' }
   assert.equal(titrePiece(coffre), 'Attestation de vigilance URSSAF')
   assert.equal(notePiece(coffre), null)
@@ -52,10 +54,11 @@ test('Export : les phrases disent juste (« N à relire », il part dans le doss
   assert.equal(phrasePiecesARelire(0), null)
   assert.equal(phrasePiecesARelire(1), '1 formulaire à relire avant le dépôt. Il part dans le dossier tel que vous l’avez déposé.')
   assert.equal(phrasePiecesARelire(2), '2 formulaires à relire avant le dépôt. Ils partent dans le dossier tels que vous les avez déposés.')
-  assert.equal(ligneEtatDossier(2, 1, false, 1), '2 pièces à joindre ou à confirmer · 1 à relire avant le dépôt')
-  assert.equal(ligneEtatDossier(0, 1, false, 1), '1 formulaire à relire avant le dépôt')
-  assert.equal(ligneEtatDossier(2, 1, false), '2 pièces à joindre ou à confirmer avant le dépôt')
-  for (const p of [phrasePiecesARelire(1), phrasePiecesARelire(3), ligneEtatDossier(1, 1, false, 2)]) {
+  // un tableau de prix à relire se compte avec eux, et se nomme
+  assert.equal(phrasePiecesARelire(0, { total: 2, aRemplir: 1, aRelire: 1 }), '1 tableau de prix à relire avant le dépôt. Il part dans le dossier tel que vous l’avez déposé.')
+  assert.equal(phrasePiecesARelire(1, { total: 2, aRemplir: 0, aRelire: 2 }),
+    '1 formulaire et 2 tableaux de prix à relire avant le dépôt. Ils partent dans le dossier tels que vous les avez déposés.')
+  for (const p of [phrasePiecesARelire(1), phrasePiecesARelire(3), phrasePiecesARelire(1, { total: 1, aRemplir: 0, aRelire: 1 })]) {
     assert.doesNotMatch(p ?? '', /manquant|incomplet|absent|!/i)
   }
 })

@@ -111,10 +111,6 @@ def _urls_conservees(db: Session, project_ids: set, ids_projets_purges: set) -> 
                 u for (u,) in db.query(col)
                 .filter(col.startswith(prefixe, autoescape=True),
                         ProjectDocument.project_id.notin_(ids_projets_purges)))
-        gardes.update(
-            u for (u,) in db.query(Project.dpgf_remplie_url)
-            .filter(Project.dpgf_remplie_url.startswith(prefixe, autoescape=True),
-                    Project.id.notin_(ids_projets_purges)))
     return gardes
 
 

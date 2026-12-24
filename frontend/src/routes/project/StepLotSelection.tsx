@@ -11,6 +11,7 @@ import { SqueletteListe } from '@/components/project/SqueletteListe'
 import { METIERS } from '@/lib/entreprise/metiers'
 import { metiersDuLot } from '@/lib/lotsMetiers'
 import { repartirDocuments } from '@/lib/analyseLibelles'
+import { oublierLeLot } from '@/lib/relireAO'
 import { libelleBoutonLire, phraseCoutLots } from '@/lib/coutLecture'
 import ConfirmationLecture from '@/components/project/LectureLots'
 import LigneCoutLots from '@/components/project/LigneCoutLots'
@@ -405,7 +406,7 @@ export default function StepLotSelection({ project }: Props) {
       lot_id: lotId, lot_name: lots.find((l) => l.id === lotId)?.nom ?? null,
     }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
+      await oublierLeLot(queryClient, project.id)
       navigate(`/projects/${project.id}/analysis`)
     },
   })

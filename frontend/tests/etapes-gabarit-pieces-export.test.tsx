@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cartesPieces, comptesDetailles, phraseComptes } from '@/lib/resumePieces'
 import { nomPiece } from '@/lib/nomsPieces'
-import { renderToStaticMarkup } from 'react-dom/server'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
+import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
 
 const PIECES = [
@@ -56,10 +56,10 @@ test('Pièces : le nom d’une pièce est lisible, jamais une clé brute', () =>
 
 test('Pièces : l’état de chaque pièce est dit par un mot positif, « Non concerné » vit dans le menu « … »', () => {
   const item = (over: object) => ({ id: 'l', project_id: 'p', document_type_required: 'urssaf', source_kind: 'vault', status: 'manquant', document_group: 'fournir', details: 'Pièce inventée', ...over }) as never
-  const html = renderToStaticMarkup(<CandidatureSectionVault items={[item({ id: 'a' }), item({ id: 'b', status: 'non_applicable' })]} onPickFromVault={() => {}} onNonConcerne={async () => {}} />)
-  assert.equal((html.match(/aria-label="Autres actions pour cette pièce"/g) ?? []).length, 1, 'le menu « … » n’est que sur la pièce concernée')
+  const html = ecran(<CandidatureSectionVault items={[item({ id: 'a' }), item({ id: 'b', status: 'non_applicable' })]} onPickFromVault={() => {}} />)
+  assert.equal((html.match(/aria-label="Autres actions pour Pièce inventée"/g) ?? []).length, 1, 'le menu « … » n’est que sur la pièce concernée')
   assert.equal((html.match(/>Non concerné</g) ?? []).length, 1, 'seul le statut de la pièce écartée, jamais un bouton répété sur chaque ligne')
-  assert.equal((html.match(/Je suis concerné/g) ?? []).length, 1)
+  assert.equal((html.match(/>Je suis concerné</g) ?? []).length, 1)
   assert.match(html, /<h2(?![^>]*uppercase)[^>]*>Pièces administratives<\/h2>/)
   // FIN-B1 : une liste par famille de pièces (une surface, des filets), plus de grille de cartes sur deux colonnes
   assert.match(html, /data-liste-pieces=""/)

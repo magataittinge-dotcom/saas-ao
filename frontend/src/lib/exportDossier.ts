@@ -4,6 +4,7 @@
 // et « dont M confirmées par vous » seulement si M > 0. Synorix ne pose jamais
 // « confirmée » tout seul : seul le geste de l'utilisateur.
 
+import { nTableaux, phraseTableaux, type ComptesTableaux } from '@/lib/resumePieces'
 import { statutPiece, type EntreeStatutPiece, type StatutPiece } from '@/lib/statutPiece'
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
@@ -65,32 +66,47 @@ export function etatPiece(
   return { texte: statut.texte, ton, statut }
 }
 
-/** S6 — la ligne au-dessus de « Télécharger le dossier » : les pièces non prêtes (à joindre, ou jointes mais à
- *  confirmer : date, signature) ne partent pas dans le ZIP. Décision du 1/11 : « à joindre ou à confirmer ». */
-export function phrasePiecesAJoindre(n: number): string | null {
-  if (n <= 0) return null
-  return n === 1
-    ? '1 pièce à joindre ou à confirmer. Elle ne sera pas dans le dossier.'
-    : `${n} pièces à joindre ou à confirmer. Elles ne seront pas dans le dossier.`
+const aJoindre = (n: number) => (n > 0 ? `${pluriel(n, 'pièce')} à joindre ou à confirmer` : null)
+const SANS_TABLEAU: ComptesTableaux = { total: 0, aRemplir: 0, aRelire: 0 }
+
+/** S6 — la ligne au-dessus de « Télécharger le dossier » : les pièces non prêtes (à joindre, ou jointes mais à confirmer :
+ *  date, signature) et les tableaux de prix encore à remplir ne partent pas dans le ZIP. Décision du 1/11 : « à joindre ou à
+ *  confirmer ». */
+export function phrasePiecesAJoindre(n: number, tableaux: ComptesTableaux = SANS_TABLEAU): string | null {
+  const prix = tableaux.aRemplir > 0 ? `${nTableaux(tableaux.aRemplir)} à remplir` : null
+  const reste = [aJoindre(n), prix].filter(Boolean).join(' et ')
+  if (!reste) return null
+  const pronom = prix ? 'Il' : 'Elle'
+  return `${reste}. ${n + tableaux.aRemplir > 1 ? `${pronom}s ne seront` : `${pronom} ne sera`} pas dans le dossier.`
 }
 
-/** B7 — les formulaires déposés « À relire » : ils partent dans le dossier tels quels, à relire avant le dépôt. */
-export function phrasePiecesARelire(n: number): string | null {
-  if (n <= 0) return null
-  return n === 1
-    ? '1 formulaire à relire avant le dépôt. Il part dans le dossier tel que vous l’avez déposé.'
-    : `${n} formulaires à relire avant le dépôt. Ils partent dans le dossier tels que vous les avez déposés.`
+/** B7 — les documents remplis déposés « À relire » : ils partent dans le dossier tels quels, à relire avant le dépôt. */
+export function phrasePiecesARelire(n: number, tableaux: ComptesTableaux = SANS_TABLEAU): string | null {
+  const reste = [n > 0 && pluriel(n, 'formulaire'), nTableaux(tableaux.aRelire)].filter(Boolean).join(' et ')
+  if (!reste) return null
+  return `${reste} à relire avant le dépôt. ${n + tableaux.aRelire > 1
+    ? 'Ils partent dans le dossier tels que vous les avez déposés.'
+    : 'Il part dans le dossier tel que vous l’avez déposé.'}`
 }
 
-/** Le héros de l'export : ce qu'il reste à faire, en une ligne, sans couleur d'alarme (un travail à faire, pas une alerte).
- *  Les formulaires à relire sont comptés à part : ils sont dans le dossier. */
-export function ligneEtatDossier(aFaire: number, alertes: number, pret: boolean, aRelire = 0): string {
-  if (pret) return 'Dossier prêt pour le dépôt'
-  if (aFaire > 0) {
-    return `${aFaire} pièce${aFaire > 1 ? 's' : ''} à joindre ou à confirmer${aRelire > 0 ? ` · ${aRelire} à relire` : ''} avant le dépôt`
-  }
-  if (aRelire > 0) return `${aRelire} formulaire${aRelire > 1 ? 's' : ''} à relire avant le dépôt`
-  return `${alertes} point${alertes > 1 ? 's' : ''} de contrôle à vérifier`
+/**
+ * Le héros de l'export : ce qu'il reste à faire avant le dépôt, en une ligne, sans couleur d'alarme (un travail à faire, pas une
+ * alerte). Chaque reste est nommé, jamais « N points de contrôle » ; « prêt » seulement quand rien ne reste, mémoire compris.
+ */
+export function ligneEtatDossier({ aFaire, aRelire, tableaux, memoire }: {
+  /** Pièces à joindre ou à confirmer. */
+  aFaire: number
+  /** Formulaires déposés, à relire. */
+  aRelire: number
+  tableaux: ComptesTableaux
+  /** Ce qui reste du mémoire technique ; `null` : rien. */
+  memoire: 'à rédiger' | 'à compléter' | null
+}): string {
+  const reste = [
+    aJoindre(aFaire), aRelire > 0 && `${pluriel(aRelire, 'formulaire')} à relire`, phraseTableaux(tableaux),
+    memoire && `mémoire technique ${memoire}`,
+  ].filter(Boolean)
+  return reste.length > 0 ? `Avant le dépôt\u00a0: ${reste.join(' · ')}` : 'Dossier prêt pour le dépôt'
 }
 
 /**

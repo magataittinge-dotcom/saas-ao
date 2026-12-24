@@ -30,7 +30,7 @@ export interface EntreeStatutPiece {
   obligation?: 'obligatoire' | 'si_concerne' | 'facultatif' | string
   phase?: 'depot' | 'attribution' | string
   /** B7 — formulaire rempli déposé, que le serveur n'a pas pu relier à l'entreprise (ni raison sociale ni SIRET dans son
-   *  texte, scan sans texte, DPGF à lignes sans prix) : le motif est dans `details` (schemas/compliance.py, `a_relire`). */
+   *  texte, scan sans texte), ou tableau de prix à relire ; pourquoi : `motif` (schemas/compliance.py, `a_relire`). */
   a_relire?: boolean
 }
 

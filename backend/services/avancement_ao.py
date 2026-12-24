@@ -17,8 +17,10 @@ from sqlalchemy.orm import Session
 from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from models.plan_memoire import PlanMemoire
+from models.project import Project
 from models.quota_consumption import QuotaConsumption
 from schemas.project import AvancementAO, PiecesAO, UnitesAO
+from services.checklist_builder import DU_DOSSIER_OUVERT
 
 
 def avancements_par_projet(db: Session, organization_id: str, project_ids: Iterable[str]) -> dict[str, AvancementAO]:
@@ -34,7 +36,8 @@ def avancements_par_projet(db: Session, organization_id: str, project_ids: Itera
     ):
         unites[pid][kind] = n
 
-    # Pièces du coffre-fort demandées par l'AO ; « non applicable » n'est pas demandée. « Prête » = trouvée au coffre, valable.
+    # Pièces du coffre-fort demandées par le dossier ouvert, comme l'écran Pièces ; « non applicable » n'est pas demandée.
+    # « Prête » = trouvée au coffre, valable.
     pieces: dict[str, PiecesAO] = {}
     for pid, total, pretes in (
         db.query(
@@ -42,8 +45,10 @@ def avancements_par_projet(db: Session, organization_id: str, project_ids: Itera
             func.count(ChecklistItem.id),
             func.sum(case((ChecklistItem.status == "present", 1), else_=0)),
         )
+        .join(Project, Project.id == ChecklistItem.project_id)
         .filter(
             ChecklistItem.project_id.in_(ids),
+            DU_DOSSIER_OUVERT,
             ChecklistItem.source_kind == "vault",
             ChecklistItem.status != "non_applicable",
         )

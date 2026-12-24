@@ -82,7 +82,6 @@ CLES_ECARTEES = {"_generation_meta": "les modèles appelés et leur consommation
 COLONNES_FICHIERS = {
     ("documents", "file_url"): ("file_name", "Document"),
     ("project_documents", "file_url"): ("file_name", "Pièce"),
-    ("projects", "dpgf_remplie_url"): ("dpgf_remplie_name", "DPGF remplie"),
     ("organizations", "logo_url"): (None, "Logo"),
     ("fiches_entreprise", "logo_path"): (None, "Logo des fiches"),
     ("team_members", "cv_url"): (None, "CV"),

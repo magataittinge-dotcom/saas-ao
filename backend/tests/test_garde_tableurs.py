@@ -223,8 +223,8 @@ def test_depots_de_dpgf_remplie_et_de_trame_refusent_la_bombe(
     resp = client.post("/api/projects/proj-bombe/dpgf-upload",
                        files={"file": ("DPGF remplie.xlsx", bombe, mime)})
     assert resp.status_code == 200, resp.text
-    assert resp.json()["verification"]["valid"] is False
-    assert "démesuré" in resp.json()["verification"]["warnings"][0]
+    assert (resp.json()["id"], resp.json()["tableau"]["valid"]) == ("cli-dpgf-b", False)
+    assert "démesuré" in resp.json()["tableau"]["warnings"][0]
 
     resp = client.post("/api/projects/proj-bombe/checklist/cli-dpgf-b/upload-completed",
                        files={"file": ("DPGF signée.xlsx", bombe, mime)})

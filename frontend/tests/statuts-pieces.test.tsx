@@ -11,6 +11,7 @@ import { FileCard } from '@/components/common/FileCard'
 import type { ChecklistItem, Document } from '@/types'
 import { lire } from './outils/sources'
 import { textesAffiches } from './outils/textes'
+import { ecran } from './outils/ecran'
 
 test('les six statuts de la mission, avec leurs mots exacts', () => {
   assert.deepEqual(
@@ -90,7 +91,7 @@ const ligne = (over: Partial<ChecklistItem>): ChecklistItem => ({
 })
 
 test('le rendu pose les classes sémantiques, sans mot négatif', () => {
-  const html = renderToStaticMarkup(
+  const html = ecran(
     <CandidatureSectionVault
       items={[
         ligne({ id: 'a' }),
@@ -124,6 +125,7 @@ const FICHIERS_PIECES = [
   'src/routes/project/StepVerification.tsx', 'src/routes/project/StepExport.tsx',
   'src/routes/project/StepAnalysis.tsx', 'src/routes/Vault.tsx',
   'src/components/project/CandidatureSectionVault.tsx', 'src/components/project/CandidatureSectionTemplates.tsx',
+  'src/components/project/LigneARemplir.tsx', 'src/components/project/TableauxDePrix.tsx',
   'src/components/project/VaultPickerModal.tsx', 'src/components/common/FileCard.tsx',
   'src/components/common/ExpiryAlert.tsx', 'src/components/common/StatusBadge.tsx',
   'src/lib/statutPiece.ts', 'src/lib/vault.ts', 'src/lib/exportDossier.ts',

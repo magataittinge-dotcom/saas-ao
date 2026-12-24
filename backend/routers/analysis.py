@@ -33,6 +33,7 @@ from services import borne_analyse, pipeline_tracker, quota
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
+from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.texte_libre import abreger
 
@@ -107,7 +108,7 @@ def _date_courte(iso: str | None) -> str | None:
 def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
     """Ce que le lancement et l'estimation partagent : documents du projet, lots demandés (refus 400/422 identiques),
     textes des passes. Rend (documents, lot_ids, texte de la passe 1, spécification par lot, fichiers tronqués)."""
-    all_docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    all_docs = pieces_recues(db, project_id).all()
 
     if not all_docs:
         raise HTTPException(status_code=400, detail="Aucun document déposé pour ce projet")
@@ -527,8 +528,7 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
       None            → toutes les pièces ancrables.
     Une pièce remplie par l'entreprise n'est jamais une source.
     rangs : 0 = pièce propre au lot, 1 = pièce commune (« all », non rattachée)."""
-    docs = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id).order_by(ProjectDocument.file_name).all()
+    docs = pieces_recues(db, project_id).order_by(ProjectDocument.file_name).all()
     if lot == "_commun":
         retenus = [d for d in docs if (d.type or "autre") in _PASS1_TYPES
                    and ((d.type or "autre") != TYPE_AE or _commune(d))]
@@ -542,7 +542,7 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
     texts, paths, rangs = {}, {}, {}
     for d in retenus:
         txt = d.extracted_text or ""
-        if len(txt) < 50 or txt.startswith("[document volumineux") or d.is_user_completed:
+        if len(txt) < 50 or txt.startswith("[document volumineux"):
             continue
         texts[d.file_name] = txt
         propre = cible is not None and any(
@@ -954,7 +954,7 @@ def _finalize_analysis(
     project = db.query(Project).filter(Project.id == project_id).first()
     if project is None:
         return False
-    all_docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    all_docs = pieces_recues(db, project_id).all()
 
     requirements = analysis.get("requirements", [])
     criteres_jugement = analysis.get("criteres_jugement", [])
@@ -1116,9 +1116,8 @@ def _empreinte_des_pieces(db: Session, project_id: str) -> list:
     extrait), sans charger les textes : une pièce ajoutée, retypée ou dont l'extraction différée vient de finir change
     la clé du cache (sinon des champs périmés jusqu'au redémarrage)."""
     from sqlalchemy import func
-    lignes = (db.query(ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name,
-                       ProjectDocument.uploaded_at, func.length(ProjectDocument.extracted_text))
-              .filter(ProjectDocument.project_id == project_id)
+    lignes = (pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name,
+                            ProjectDocument.uploaded_at, func.length(ProjectDocument.extracted_text))
               .order_by(ProjectDocument.id).all())
     return [list(ligne) for ligne in lignes]
 
@@ -1142,7 +1141,7 @@ def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = Fals
     champs = ranges
     if champs is None:
         from services.critical_fields import build_critical_fields
-        docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project.id).all()
+        docs = pieces_recues(db, project.id).all()
         champs = build_critical_fields(project.infos_marche, project.criteres_jugement, docs)
     if avec_pages:
         from services.critical_fields_pages import resoudre_pages
@@ -1198,9 +1197,7 @@ def get_tresorerie(
     ciblées. Ne commente JAMAIS le prix ni le chiffrage."""
     from services.tresorerie import build_tresorerie
     project = _get_project_or_404(project_id, user.organization_id, db)
-    docs = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id,
-    ).all()
+    docs = pieces_recues(db, project_id).all()
     lignes = build_tresorerie(project.infos_marche, docs)
     from services.extrait import extraits_lisibles
     return extraits_lisibles({"lot": project.selected_lot, "lignes": lignes})

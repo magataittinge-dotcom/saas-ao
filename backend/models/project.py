@@ -94,9 +94,6 @@ class Project(Base):
     # réconciliation au démarrage : un run laissé 'analyzing' par un crash
     # process est remboursé EXACTEMENT via ces ids, puis rouvert.
     active_run_consumptions = Column(Text, nullable=True)
-    dpgf_remplie_url = Column(String(500), nullable=True)       # file URL of filled DPGF
-    dpgf_remplie_name = Column(String(255), nullable=True)      # original filename
-    dpgf_remplie_check = Column(JSON, nullable=True)            # verification result JSON
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     deleted_at = Column(DateTime, nullable=True, index=True)  # soft-delete
@@ -132,6 +129,9 @@ class ProjectDocument(Base):
     pdf_preview_url = Column(String(500), nullable=True)  # URL du PDF converti pour prévisualisation
     related_lots = Column(JSON, nullable=True)             # ["all"] | ["info"] | ["5"] | ["5","13"]
     is_user_completed = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Formulaire rempli : ce que son contrôle a relevé au dépôt, {"motif": …, "tableau": …}, et la relecture qui le clôt,
+    # {"relu": true} (services/formulaires_remplis.py).
+    controle = Column(JSON(none_as_null=True), nullable=True)
     # C16 — coffre-fort progressif : l'utilisateur a refusé (ou déjà accepté)
     # l'enregistrement de CE document au coffre → plus jamais re-proposé.
     vault_prompt_dismissed = Column(Boolean, nullable=False, default=False, server_default="false")
@@ -139,3 +139,13 @@ class ProjectDocument(Base):
 
     # Relationships
     project = relationship("Project", back_populates="documents")
+
+    @property
+    def motif(self):
+        """Pourquoi ce formulaire rempli est « À relire » ; None : son contrôle n'a rien relevé."""
+        return (self.controle or {}).get("motif")
+
+    @property
+    def relu(self) -> bool:
+        """« Je l'ai relu » : quelqu'un de l'entreprise l'a relu lui-même."""
+        return bool((self.controle or {}).get("relu"))

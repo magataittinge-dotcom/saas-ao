@@ -154,7 +154,8 @@ def test_chaque_dossier_ou_l_appli_range_un_fichier_est_reconnu():
     sources = "\n".join(f.read_text(encoding="utf-8") for f in (BACKEND / "routers").glob("*.py"))
     dossiers = set(re.findall(r'f"(?:projects|organizations)/\{[^}]+\}/([a-z_]+)"', sources))
     dossiers |= set(re.findall(r'Path\("projects"\) / project_id / "([a-z_]+)"', sources))
-    assert dossiers >= {"vault", "dce", "fiches", "completed", "dpgf_remplie"}
+    assert dossiers >= {"vault", "dce", "fiches", "completed"}
+    dossiers.add("dpgf_remplie")        # l'appli n'y range plus rien depuis le 24/12/2026 ; les fichiers déjà là y restent
     assert not [d for d in dossiers if not journaux._DOSSIER.fullmatch(d)]
 
 

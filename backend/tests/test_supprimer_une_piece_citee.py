@@ -104,7 +104,6 @@ def test_un_formulaire_rempli_supprime_redevient_a_fournir(monde):
     intitule = ligne.details
     _piece(monde, "rempli", is_user_completed=True)
     ligne.completed_project_doc_id, ligne.status = "rempli", "present"
-    ligne.details = "Template complété : rempli.docx"
     ligne.signature_confirmed = True
     ligne.marquer_depose(utilisateur)
     db.commit()
@@ -135,7 +134,7 @@ def test_une_piece_non_citee_ne_refait_pas_la_liste(monde, monkeypatch):
     _piece(monde, "dc1")
     _exigence_dc1(monde)
     _piece(monde, "plan", type_="plan")
-    monkeypatch.setattr(projets, "generate_checklist_from_db", lambda *a: pytest.fail("la liste n'avait pas à être refaite"))
+    monkeypatch.setattr(checklist_builder, "generate_checklist_from_db", lambda *a: pytest.fail("la liste n'avait pas à être refaite"))
     _supprimer(monde, "plan")
     assert _fichiers(monde) == ["dc1.docx", "dc1.pdf"]
 
@@ -146,7 +145,7 @@ def test_une_liste_qui_ne_se_refait_pas_n_empeche_pas_la_suppression(monde, monk
 
     def _panne(*a):
         raise RuntimeError("Entreprise Martin")
-    monkeypatch.setattr(projets, "generate_checklist_from_db", _panne)
+    monkeypatch.setattr(checklist_builder, "generate_checklist_from_db", _panne)
     _supprimer(monde, "dc1")
     assert monde[0].query(ProjectDocument).count() == 0 and _fichiers(monde) == []
     assert _ligne(monde[0]).template_project_doc_id is None
@@ -246,12 +245,12 @@ def test_tout_un_dossier_se_supprime_en_une_fois(monde, monkeypatch):
     _piece(monde, "rempli", is_user_completed=True)
     _piece(monde, "rc", type_="rc")
     ligne = _exigence_dc1(monde)
-    assert (ligne.template_project_doc_id, ligne.completed_project_doc_id) == ("dc1", "rempli")
+    ligne.completed_project_doc_id, ligne.status = "rempli", "present"
     db.get(Project, AO).lots_detectes = [{"id": "lot1", "nom": "Lot 1"}]
     db.commit()
     refaites = []
-    refaire = projets.generate_checklist_from_db
-    monkeypatch.setattr(projets, "generate_checklist_from_db", lambda *a: (refaites.append(a[1]), refaire(*a)))
+    refaire = checklist_builder.generate_checklist_from_db
+    monkeypatch.setattr(checklist_builder, "generate_checklist_from_db", lambda *a: (refaites.append(a[1]), refaire(*a)))
 
     _tout_supprimer(monde, "dc1", "rempli", "rc")
 

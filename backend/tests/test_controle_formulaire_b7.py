@@ -1,8 +1,8 @@
 """B7 — un PDF importé comme formulaire rempli ne compte plus « prêt » sans contrôle.
 
 Règle (fonction pure ``services.controle_formulaire.controle_formulaire_rempli``) : le texte lu dans le PDF déposé
-doit contenir la raison sociale OU le SIRET du profil ; sinon la ligne passe « À relire » (statut ``warning``, le
-motif dans ``details``). Un scan sans texte : « À relire » aussi. Jamais bloquant : le fichier part dans le ZIP.
+doit contenir la raison sociale OU le SIRET du profil ; sinon la ligne passe « À relire » (statut ``warning``, et
+pourquoi dans ``motif``). Un scan sans texte : « À relire » aussi. Jamais bloquant : le fichier part dans le ZIP.
 Fichiers et entreprises inventés."""
 import pytest
 
@@ -101,7 +101,7 @@ def test_un_formulaire_d_une_autre_entreprise_est_a_relire(client, db_session, t
     assert r.status_code == 200, r.text
     corps = r.json()
     assert corps["status"] == "warning" and corps["a_relire"] is True
-    assert "DC1_rempli.pdf" in _motif_propre(corps["details"])
+    assert _motif_propre(corps["motif"]) and corps["depot_nom"] == "DC1_rempli.pdf"
     # la pièce reste déposée : elle part dans le dossier, rien n'est bloqué
     assert corps["completed_project_doc_id"]
     ligne = [l for l in client.get("/api/projects/p-b7/checklist").json() if l["id"] == "p-b7-l"][0]
@@ -206,7 +206,9 @@ def test_bout_en_bout_un_formulaire_a_relire_dans_pieces_l_export_et_le_zip(clie
     ligne = export_lignes["p-b7-l"]
     assert ligne["a_relire"] is True and ligne["jointe"] is False and ligne["status"] == "warning"
     assert ligne["document_type_required"] == "dc1_template" and ligne["source_kind"] == "dce_template"
-    assert ligne["details"] == pieces["p-b7-l"]["details"] and "DC1_autre.pdf" in _motif_propre(ligne["details"])
+    for champ in ("details", "motif", "depot_nom"):
+        assert ligne[champ] == pieces["p-b7-l"][champ]
+    assert _motif_propre(ligne["motif"]) and ligne["depot_nom"] == "DC1_autre.pdf"
     assert export_lignes["p-b7-kbis"]["jointe"] is True and export_lignes["p-b7-kbis"]["a_relire"] is False
 
     # ce que l'écran annonce = ce que le ZIP contient : le formulaire part, après la pièce du coffre

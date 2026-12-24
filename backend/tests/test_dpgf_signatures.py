@@ -1,8 +1,8 @@
 """
 Tests C12 — workflow DPGF complet + confirmations de signature.
 
-  • Re-upload d'une DPGF remplie → dpgf_checker valide : lignes remplies → ✓,
-    lignes vides → ⚠️ warning avec détail.
+  • Dépôt d'un tableau de prix rempli (DPGF, BPU, DQE) : contrôlé dans sa forme,
+    le rapport suit la ligne ; une ligne sans prix le laisse « À relire ».
   • Confirmation « Je confirme avoir signé » persistée et reflétée dans le
     score — demandée pour DC1, DC2, DUME et AE seulement si l'extrait du RC
     l'exige (F32144, F32106 ; AE signé à l'attribution), toujours pour la
@@ -80,8 +80,21 @@ def test_filled_dpgf_gives_present(client, db_session, test_org, patched_uploads
     resp = _upload_completed(client, p.id, item.id, content)
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["status"] == "present"
-    assert "DPGF" in (body["details"] or "")
+    assert (body["status"], body["motif"]) == ("present", None)
+    assert body["tableau"] == {"valid": True, "warnings": [], "notes": [], "total_ht": 16920.0,
+                               "nb_lignes": 2, "nb_lignes_remplies": 2, "nb_lignes_vides": 0}
+
+
+@pytest.mark.parametrize("type_", ["dpgf_template", "bpu_template", "dqe_template"])
+def test_chaque_tableau_de_prix_est_controle(client, db_session, test_org, patched_uploads, type_):
+    """Un bordereau ou un détail estimatif se déposait « Rempli et vérifié » sans que rien n'ait été lu."""
+    p, item = _setup_template_item(db_session, test_org.id, pid=f"proj-{type_[:3]}", template_type=type_)
+    trame = _dpgf_xlsx([["Échafaudage", "m²", 120, None, None], ["Enduit monocouche", "m²", 350, None, None]])
+    assert _upload_completed(client, p.id, item.id, trame).json()["a_relire"] is True
+
+    lue = next(l for l in client.get(f"/api/projects/{p.id}/checklist").json() if l["id"] == item.id)
+    assert lue["motif"] == "Aucun prix dans ce tableau : ce fichier est peut-être la trame de l'acheteur, pas votre version remplie"
+    assert (lue["tableau"]["nb_lignes"], lue["tableau"]["nb_lignes_vides"]) == (2, 2)
 
 
 def test_dpgf_with_empty_lines_gives_warning_with_detail(
@@ -98,7 +111,17 @@ def test_dpgf_with_empty_lines_gives_warning_with_detail(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["status"] == "warning"
-    assert "vide" in (body["details"] or "").lower()
+    assert body["motif"] == "2 lignes sans prix : ligne 3 (Enduit monocouche), ligne 4 (Nettoyage)"
+
+
+def test_un_tableau_de_prix_en_pdf_garde_son_controle_d_identite(client, db_session, test_org, patched_uploads):
+    """Les prix d'un PDF ne sont pas vérifiés, et l'écran le dit ; son texte doit toujours porter l'entreprise."""
+    p, item = _setup_template_item(db_session, test_org.id)
+    sienne = _upload_completed(client, p.id, item.id, pdf_texte(["DPGF", "Synorix Test BTP", "Total HT 16 920,00"]), "DPGF.pdf").json()
+    assert (sienne["status"], sienne["motif"], sienne["tableau"]["nb_lignes"]) == ("present", None, 0)
+    assert "la forme n'est pas vérifiée" in sienne["tableau"]["notes"][0]
+    autre = _upload_completed(client, p.id, item.id, pdf_texte(["DPGF", "Une autre raison sociale", "Total HT 1,00"]), "DPGF.pdf").json()
+    assert (autre["status"], autre["tableau"]["valid"]) == ("warning", True) and autre["motif"]
 
 
 def test_non_dpgf_template_untouched_by_checker(client, db_session, test_org, patched_uploads):

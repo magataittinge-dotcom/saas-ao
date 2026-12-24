@@ -56,12 +56,11 @@ test('aucun fichier n’est exempté de la règle des sigles', () => {
   assert.deepEqual(RESERVES, [])
 })
 
-test('le dépôt du dossier et l’export passent par <Sigle> et par la forme développée des messages', () => {
+test('le dépôt du dossier et les tableaux de prix passent par <Sigle>', () => {
   assert.match(lire('src/routes/NewProject.tsx'), /<Sigle code="DCE" \/>/)
-  const export_ = lire('src/routes/project/StepExport.tsx')
-  assert.match(export_, /<Sigle code="DPGF"/, 'la DPGF passe par <Sigle> (développée à sa première apparition) ; la carte du résumé écrit « Tableau des prix »')
-  assert.match(export_, /titre="Tableau des prix"/, 'la section dit « Tableau des prix » sans sigle nu')
-  assert.match(export_, /developper\('DPGF'\)/, 'messages d’erreur : forme développée')
+  const prix = lire('src/components/project/TableauxDePrix.tsx')
+  assert.match(prix, /Le <Sigle code="DPGF" \/> ou les <Sigle code="BPU" \/>/, 'développés à leur première apparition')
+  assert.match(prix, /titre="Tableaux de prix"/, 'le titre de la section, sans sigle nu')
 })
 
 test('le composant : développé une fois par écran, abrégé ensuite, toujours développé sans écran', () => {

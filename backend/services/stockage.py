@@ -13,8 +13,8 @@ revient tout de suite, puisque le refus lui conseille de supprimer ; mais le tot
 deux fois le quota : déposer, supprimer et recommencer remplirait le serveur.
 
 Tailles : `project_documents.file_size` pour les dossiers ; les documents du coffre-fort (dépôts de Mon entreprise
-compris) et les tableaux de prix remplis n'en ont pas en base, elle est lue sur le disque au moment du contrôle (un
-`stat` par document, quelques centaines au plus par entreprise).
+compris) n'en ont pas en base, elle est lue sur le disque au moment du contrôle (un `stat` par document, quelques
+centaines au plus par entreprise).
 """
 from __future__ import annotations
 
@@ -83,10 +83,8 @@ def occupation(db: Session, org_id: str) -> tuple[int, int]:
             .join(ProjectDocument, ProjectDocument.project_id == Project.id)
             .filter(Project.organization_id == org_id).group_by(supprime)):
         octets[bool(est_supprime)] += int(somme)
-    for modele, adresse in ((Document, Document.file_url), (Project, Project.dpgf_remplie_url)):
-        for url, supprime_le in db.query(adresse, modele.deleted_at).filter(
-                modele.organization_id == org_id, adresse.isnot(None)):
-            octets[supprime_le is not None] += _sur_le_disque(url)
+    for url, supprime_le in db.query(Document.file_url, Document.deleted_at).filter(Document.organization_id == org_id):
+        octets[supprime_le is not None] += _sur_le_disque(url)
     return octets[False], octets[True]
 
 

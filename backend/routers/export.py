@@ -1,4 +1,3 @@
-import asyncio
 import io
 import json
 import logging
@@ -6,31 +5,30 @@ import os
 import re
 import tempfile
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Optional
 from pathlib import Path as FilePath
 from urllib.parse import quote
 import mimetypes
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse, FileResponse
 from services.rate_limit import limiter
 from sqlalchemy.orm import Session, defer, joinedload
 
 from database import get_db, rendre_connexion
 from models.user import User
-from models.project import ProjectDocument
+from models.project import TYPE_AE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
 from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import compter_passages_a_completer
 from services.raison_sociale import nom_entreprise_effectif
-from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, ChecklistExportItem, MemoireExportInfo, DpgfExportInfo, PieceZipExport, ProjectDocumentExportItem
+from schemas.compliance import ChecklistItemResponse
+from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
-from services import stockage
-from services.file_storage import FileStorage, nom_depose
-from services.upload_validation import RegleDepot, recevoir_fichier
-from services.dpgf_checker import check_dpgf
+from services.checklist_builder import lignes_du_dossier, recaler_lignes_coffre
 from services.heure_paris import aujourdhui
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 from services.sans_accents import sans_accents
@@ -64,18 +62,6 @@ def pages_estimees(content_json: dict) -> int:
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
 
 router = APIRouter()
-
-
-def _dpgf_du_lot(project, project_docs):
-    """La DPGF de l'acheteur pour le lot exporté : celle rattachée au lot d'abord, puis une DPGF
-    commune (non rattachée, « all ») ; jamais celle d'un autre lot (recette finale : l'Export du
-    lot 05 proposait la DPGF du lot 01a). Sans lot choisi : la DPGF du dossier, comme avant."""
-    from services.document_tagger import est_commune, get_documents_for_lot
-    modeles = [d for d in project_docs if (d.type or "") == "dpgf_template"]
-    lots_du_rc = [l.get("id") for l in (project.lots_detectes or []) if isinstance(l, dict) and l.get("id")]
-    retenus = get_documents_for_lot(modeles, project.selected_lot, lots_du_rc)
-    propres = [d for d in retenus if not est_commune(d.related_lots)]
-    return (propres or retenus or [None])[0]
 
 
 def _memoire_info(db: Session, memoire: Optional[MemoireTechnique], organization_id: str) -> Optional[MemoireExportInfo]:
@@ -131,24 +117,15 @@ def get_export_detail(
         .order_by(ComplianceItem.category, ComplianceItem.created_at)
         .all()
     )
-    checklist_items = (
-        db.query(ChecklistItem)
-        .options(joinedload(ChecklistItem.deposant))   # « Déposé par … » sans requête par ligne
-        .filter(ChecklistItem.project_id == project_id)
-        .all()
-    )
+    checklist_items = lignes_du_dossier(db, project_id).options(joinedload(ChecklistItem.deposant)).all()   # sans requête par ligne
     memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
     # Textes extraits non lus (seul celui du RC sert, chargé à la demande plus bas).
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project_id).all())
 
-    # Build checklist with linked doc names — une seule requête pour toutes les
-    # pièces liées (avant : une par ligne de checklist).
+    # Une seule requête pour toutes les pièces liées (avant : une par ligne de la liste).
     from models.document import Document
-    from services.ai.checklist_matcher import lire_obligation, lire_phase, signature_requise
-    from services.checklist_builder import recaler_lignes_coffre
-    from schemas.compliance import formulaire_a_relire
     lies = {i.linked_document_id for i in checklist_items if i.linked_document_id}
     docs_lies = {}
     if lies:
@@ -166,52 +143,10 @@ def get_export_detail(
     # Même plan que le ZIP : « Jointe » et la liste des pièces disent ce qui part.
     plan = _plan_du_zip(db, project, user.organization_id, checklist_items=checklist_items,
                         project_docs=project_docs, memoire=memoire, docs_par_id=docs_lies)
-    docs_projet = {d.id: d for d in project_docs}
-    checklist_export = []
-    for item in checklist_items:
-        doc = docs_lies.get(item.linked_document_id) if item.linked_document_id else None
-        doc_name = doc.file_name if doc else None
-        jointe, piece_nom, valable_jusqu_au = _etat_piece(item, docs_lies, docs_projet, plan)
-        valable_jusqu_au = valable_jusqu_au or _fin_validite_liee(item, docs_lies)
-        checklist_export.append(ChecklistExportItem(
-            id=item.id,
-            document_type_required=item.document_type_required,
-            status=item.status,
-            details=item.details,
-            linked_document_name=doc_name,
-            linked_document_id=item.linked_document_id,
-            # le gate d'export du front lit ces trois champs (jamais remplis avant)
-            source_kind=item.source_kind or "vault",
-            signature_confirmed=bool(item.signature_confirmed),
-            signature_required=signature_requise(item),
-            # le gate d'export compte les mêmes lignes que le score serveur
-            document_group=item.document_group or "fournir",
-            jointe=jointe, piece_nom=piece_nom, valable_jusqu_au=valable_jusqu_au,
-            a_relire=formulaire_a_relire(item),   # B7 : la règle de Pièces (schemas/compliance)
-            obligation=lire_obligation(item), phase=lire_phase(item),
-            # « Déposé le … par … » et source de la signature lue dans le RC (bloc 9)
-            depose_le=item.depose_le, depose_par=item.depose_par,
-            source_document=item.source_document, source_page=item.source_page,
-            source_article=item.source_article, source_exigence_id=item.source_exigence_id,
-        ))
+    checklist_export = lignes_lues(checklist_items, docs_lies, project_docs, plan)
 
     # Mémoire info
     memoire_info = _memoire_info(db, memoire, user.organization_id)
-
-    # DPGF info
-    dpgf_info = None
-    dpgf_doc = _dpgf_du_lot(project, project_docs)
-    if dpgf_doc:
-        dpgf_info = DpgfExportInfo(file_name=dpgf_doc.file_name, file_id=dpgf_doc.id)
-
-    # DPGF remplie info
-    project = _get_project_or_404(project_id, user.organization_id, db)
-    dpgf_remplie = None
-    if project.dpgf_remplie_url:
-        dpgf_remplie = {
-            "file_name": project.dpgf_remplie_name,
-            "verification": project.dpgf_remplie_check or {},
-        }
 
     # Project documents list for preview
     project_docs_export = [
@@ -243,7 +178,6 @@ def get_export_detail(
         checklist_total=len(checklist_items),
         checklist_present=sum(1 for i in checklist_items if i.status == "present"),
         has_memoire=memoire is not None,
-        has_dpgf=dpgf_doc is not None,
         compliance_items=[
             ComplianceExportItem(
                 id=i.id, exigence_text=i.exigence_text, category=i.category,
@@ -262,8 +196,6 @@ def get_export_detail(
             for e in plan.entrees
         ],
         memoire_info=memoire_info,
-        dpgf_info=dpgf_info,
-        dpgf_remplie=dpgf_remplie,
         naming_convention=convention["template"] if convention else None,
     )
     if recalees:
@@ -285,11 +217,8 @@ def get_export_summary(
 
     from services.exigences import requete_exigences_du_dossier
     compliance_items = requete_exigences_du_dossier(db, project).all()
-    checklist_items = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()
+    checklist_items = lignes_du_dossier(db, project_id).all()
     memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
-    project_docs = (db.query(ProjectDocument)
-                    .options(defer(ProjectDocument.extracted_text))
-                    .filter(ProjectDocument.project_id == project_id).all())
 
     return ExportSummary(
         compliance_total=len(compliance_items),
@@ -298,7 +227,6 @@ def get_export_summary(
         checklist_total=len(checklist_items),
         checklist_present=sum(1 for i in checklist_items if i.status == "present"),
         has_memoire=memoire is not None,
-        has_dpgf=_dpgf_du_lot(project, project_docs) is not None,
     )
 
 
@@ -356,8 +284,8 @@ def export_zip(
       - 01_Candidature/ : vault documents linked via checklist (jamais une
                           pièce expirée ou supprimée — B1)
                           + ProjectDocuments flagged is_user_completed=True
-      - 02_Offre/       : Memoire_technique.docx + DPGF remplie
-                          + user-completed offer documents (AE complété, etc.)
+      - 02_Offre/       : Memoire_technique.docx
+                          + user-completed offer documents (AE complété, tableaux de prix remplis)
     """
     project = _get_project_or_404(project_id, user.organization_id, db)
     from models.document import Document
@@ -366,7 +294,7 @@ def export_zip(
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project_id).all())
-    checklist_items = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()
+    checklist_items = lignes_du_dossier(db, project_id).all()
     linked_doc_ids = {ci.linked_document_id for ci in checklist_items if ci.linked_document_id}
     docs_par_id = {
         # Filtre org (S2.3) : seuls les Documents de l'org appelante entrent
@@ -474,7 +402,7 @@ def export_zip(
 class EntreeZip:
     dossier: str                       # 01_Candidature | 02_Offre | 3_ANNEXES
     nom: str                           # nom final dans le dossier
-    genre: str                         # coffre | complete | memoire | dpgf_remplie | annexe
+    genre: str                         # coffre | complete | memoire | annexe
     chemin: Optional[FilePath] = None  # fichier sur disque ; None : mémoire généré à l'export
     document_id: Optional[str] = None          # Document.id (coffre, annexe)
     document_projet_id: Optional[str] = None   # ProjectDocument.id (formulaire rempli)
@@ -490,17 +418,15 @@ class PlanZip:
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
 
 
-# DPGF/AE complétés par l'utilisateur → 02_Offre ; le reste (DC1, DC2,
-# déclaration sur l'honneur…) → 01_Candidature.
-OFFER_COMPLETED_TYPES = {"dpgf_template", "acte_engagement_template"}
+# Un formulaire rempli se range d'après sa ligne : l'offre (prix, engagement, cadre de réponse), sinon la candidature.
+_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse"}
 
 
 def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_docs,
                  memoire, docs_par_id: dict, nommer: bool = True) -> PlanZip:
-    """Ce que le ZIP contient, dans l'ordre : pièces du coffre (ordre du RC,
-    chacune UNE fois même liée à deux lignes, jamais expirée), formulaires
-    remplis, mémoire, annexes, DPGF remplie. Un fichier absent du serveur
-    n'est pas listé : il est signalé « à redéposer »."""
+    """Ce que le ZIP contient, dans l'ordre : ce que porte la liste des pièces (ordre du RC ; pièce du coffre, jamais
+    expirée, ou formulaire rempli, chacun UNE fois même lié à deux lignes ; rien pour « Non concerné »), mémoire,
+    annexes. Un fichier absent du serveur n'est pas listé : il est signalé « à redéposer »."""
     from models.document import Document
     from models.organization import Organization
     from services.export_naming import apply_convention, detect_naming_convention
@@ -556,33 +482,29 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         _signaler(doc.id, f"{doc.file_name} : à renouveler{quand} — laissée hors du dossier")
         return True
 
-    # ── 01_Candidature : pièces du coffre liées, dans l'ordre du RC ───────────
+    # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
+    formulaires = {d.id: d for d in project_docs if d.is_user_completed}
     compteur = 0
     for ci in sorted(checklist_items,
                      key=lambda c: c.rc_position if c.rc_position is not None else 999_999):
-        doc = docs_par_id.get(ci.linked_document_id) if ci.linked_document_id else None
-        if not doc or doc.id in plan.coffre_joint or doc.id in signales or _hors_dossier(doc):
-            continue   # un même document lié à deux lignes ne part qu'une fois
-        entree = _ajouter("01_Candidature", _piece_arcname(compteur + 1, doc.file_name),
-                          doc.file_url, "coffre", doc.id, doc.file_name, document_id=doc.id)
-        if entree:
-            compteur += 1
-            plan.coffre_joint[doc.id] = entree
-
-    # ── Formulaires remplis par l'utilisateur (DC1, DC2, AE, DPGF…) ──────────
-    for doc in project_docs:
-        if not getattr(doc, "is_user_completed", False):
+        if ci.status == "non_applicable":
             continue
-        if (doc.type or "autre") in OFFER_COMPLETED_TYPES:
-            entree = _ajouter("02_Offre", doc.file_name, doc.file_url, "complete", doc.id,
-                              doc.file_name, document_projet_id=doc.id)
-        else:
+        doc = docs_par_id.get(ci.linked_document_id)
+        rempli = formulaires.get(ci.completed_project_doc_id)
+        if doc and doc.id not in plan.coffre_joint and doc.id not in signales and not _hors_dossier(doc):
             entree = _ajouter("01_Candidature", _piece_arcname(compteur + 1, doc.file_name),
-                              doc.file_url, "complete", doc.id, doc.file_name,
-                              document_projet_id=doc.id)
-            compteur += 1 if entree else 0
-        if entree:
-            plan.projet_joint[doc.id] = entree
+                              doc.file_url, "coffre", doc.id, doc.file_name, document_id=doc.id)
+            if entree:
+                compteur += 1
+                plan.coffre_joint[doc.id] = entree
+        if rempli and rempli.id not in plan.projet_joint:
+            offre = ci.document_type_required in _TYPES_DE_L_OFFRE
+            entree = _ajouter("02_Offre" if offre else "01_Candidature",
+                              rempli.file_name if offre else _piece_arcname(compteur + 1, rempli.file_name),
+                              rempli.file_url, "complete", rempli.id, rempli.file_name, document_projet_id=rempli.id)
+            if entree:
+                compteur += not offre
+                plan.projet_joint[rempli.id] = entree
 
     # ── 02_Offre : mémoire technique, généré à l'export (PDF ; Word sans LibreOffice)
     if memoire:
@@ -604,22 +526,30 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
                 _ajouter("3_ANNEXES", doc.file_name, doc.file_url, "annexe", f"annexe-{doc.id}",
                          doc.file_name, document_id=doc.id)
 
-    # ── 02_Offre : DPGF remplie déposée à l'étape Export ─────────────────────
-    if project.dpgf_remplie_url and project.dpgf_remplie_name:
-        _ajouter("02_Offre", f"DPGF_remplie_{project.dpgf_remplie_name}", project.dpgf_remplie_url,
-                 "dpgf_remplie", "dpgf_remplie", project.dpgf_remplie_name)
-    elif _dpgf_du_lot(project, project_docs) is not None:
-        plan.avertissements.append("DPGF remplie : à déposer")
-
-    # L'AE se dépose complété ; sa signature vient à l'attribution
-    # (ATTRI1 ; service-public R17445, F23784) : « non signé » était faux.
-    has_completed_ae = any(
-        (d.type or "") == "acte_engagement_template" and getattr(d, "is_user_completed", False)
-        for d in project_docs
-    )
-    if not has_completed_ae and any((d.type or "") == "acte_engagement_template" for d in project_docs):
-        plan.avertissements.append("Acte d'engagement complété : à joindre")
+    # ── Ce que l'acheteur demande de remplir, et qui n'est pas déposé
+    plan.avertissements += _a_deposer(checklist_items, {d.id: d.file_name for d in project_docs}, project.selected_lot)
     return plan
+
+
+# L'acte d'engagement se dépose complété ; sa signature vient à l'attribution (ATTRI1 ; service-public R17445, F23784).
+_A_DEPOSER = {TYPE_AE: ("Acte d'engagement complété", "à joindre"), TYPE_DPGF: ("DPGF remplie", "à déposer"),
+              "bpu_template": ("BPU rempli", "à déposer"), "dqe_template": ("DQE rempli", "à déposer")}
+
+
+def _a_deposer(checklist_items, noms: dict, lot_ouvert: Optional[str]) -> list[str]:
+    """« DPGF remplie : à déposer », avec son lot si le dossier en couvre plusieurs, avec le nom du tableau si un lot en a plusieurs."""
+    lignes = [c for c in checklist_items if c.document_type_required in _A_DEPOSER and c.status != "non_applicable"]
+    nombre = Counter((c.document_type_required, c.lot) for c in lignes)
+    textes = []
+    for c in lignes:
+        if c.completed_project_doc_id:
+            continue
+        quoi, geste = _A_DEPOSER[c.document_type_required]
+        lot = c.lot.replace("lot", "lot ") if c.lot not in (None, "all", lot_ouvert) else None
+        tableau = noms.get(c.template_project_doc_id) if nombre[c.document_type_required, c.lot] > 1 else None
+        precision = ", ".join(p for p in (lot, tableau) if p)
+        textes.append(f"{quoi} ({precision}) : {geste}" if precision else f"{quoi} : {geste}")
+    return textes
 
 
 def _etat_piece(item, docs_par_id: dict, docs_projet: dict, plan: PlanZip):
@@ -647,6 +577,18 @@ def _fin_validite_liee(item, docs_par_id: dict):
         return None
     from services.vault_classifier import effective_expiry_date
     return effective_expiry_date(doc.type, doc.expiry_date, doc.issued_date)
+
+
+def lignes_lues(checklist_items, docs_par_id: dict, project_docs, plan: PlanZip) -> list[ChecklistItemResponse]:
+    """La liste telle que la lisent Pièces et Déposer : chaque ligne avec le FAIT « jointe », sur le plan du ZIP."""
+    docs_projet = {d.id: d for d in project_docs}
+    lignes = []
+    for item in checklist_items:
+        ligne = ChecklistItemResponse.model_validate(item)
+        ligne.jointe, ligne.piece_nom, ligne.valable_jusqu_au = _etat_piece(item, docs_par_id, docs_projet, plan)
+        ligne.valable_jusqu_au = ligne.valable_jusqu_au or _fin_validite_liee(item, docs_par_id)
+        lignes.append(ligne)
+    return lignes
 
 
 def _chemin_local(file_url: Optional[str]) -> Optional[FilePath]:
@@ -744,106 +686,6 @@ def preview_document(
         path=str(file_path),
         media_type=media_type,
         headers={"Content-Disposition": f"inline; filename=\"{doc.file_name.encode('ascii', errors='replace').decode('ascii')}\"; filename*=UTF-8''{quote(doc.file_name, safe='')}"},
-    )
-    rendre_connexion(db)  # avant l'envoi (FastAPI ≥ 0.118, cf. database.py)
-    return reponse
-
-
-# ── DPGF filled upload + verification ───────────────────────────────────────
-
-_DPGF_EXTENSIONS = frozenset({".xlsx", ".xlsm", ".xls", ".ods", ".pdf"})
-# B8 — ordre de grandeur : un bordereau rempli pèse moins de 5 Mo en tableur,
-# mais sa version signée et scannée en couleur peut dépasser 20 Mo : 50 Mo
-# (plafond inchangé, désormais appliqué avant toute lecture).
-_DPGF_MAX_SIZE = 50 * 1024 * 1024
-_storage = FileStorage()
-
-
-@router.post("/{project_id}/dpgf-upload")
-@limiter.limit("10/minute")
-async def upload_filled_dpgf(
-    request: Request,
-    project_id: str,
-    file: UploadFile = File(...),
-    user: User = Depends(get_auth_user),
-    db: Session = Depends(get_db),
-):
-    """Upload a filled DPGF and run automatic verification."""
-    project = _get_project_or_404(project_id, user.organization_id, db)
-    stockage.verifier_avant_depot(db, user.organization_id, request)
-
-    regle = RegleDepot(_DPGF_EXTENSIONS, _DPGF_MAX_SIZE, "XLSX, XLSM, XLS, ODS ou PDF")
-    with await recevoir_fichier(request, file, regle) as recu:
-        nom = nom_depose(file.filename) or f"dpgf_remplie{recu.extension}"
-        file_url = await _storage.upload_stream(
-            recu.flux, nom,
-            prefix=f"projects/{project_id}/dpgf_remplie",
-            content_type=file.content_type,
-        )
-
-    # Run verification
-    local_path = _resolve_local_path(file_url)
-    verification = {"valid": True, "warnings": [], "total_ht": None, "nb_lignes": 0, "nb_lignes_remplies": 0, "nb_lignes_vides": 0}
-    if local_path and local_path.exists():
-        # R8 — parse openpyxl/xlrd hors event-loop (règle WSL2).
-        verification = await asyncio.to_thread(check_dpgf, local_path)
-
-    def ranger() -> None:       # dans un fil : la ligne de l'AO peut être tenue par une autre demande
-        db.refresh(project, with_for_update=True)
-        ancien = project.dpgf_remplie_url
-        project.dpgf_remplie_url = file_url
-        project.dpgf_remplie_name = nom
-        project.dpgf_remplie_check = verification
-        db.commit()
-        if ancien:      # remplacé : plus rien ne le désigne, il resterait sur le disque jusqu'à la purge de l'AO
-            _storage.delete_local(ancien)
-
-    await asyncio.to_thread(ranger)
-
-    return {
-        "file_name": nom,
-        "file_url": file_url,
-        "verification": verification,
-    }
-
-
-@router.get("/{project_id}/dpgf-check")
-def get_dpgf_check(
-    project_id: str,
-    user: User = Depends(get_auth_user),
-    db: Session = Depends(get_db),
-):
-    """Get the latest DPGF verification result."""
-    project = _get_project_or_404(project_id, user.organization_id, db)
-    if not project.dpgf_remplie_url:
-        raise HTTPException(status_code=404, detail="Aucune DPGF remplie déposée")
-    return {
-        "file_name": project.dpgf_remplie_name,
-        "verification": project.dpgf_remplie_check or {},
-    }
-
-
-@router.get("/{project_id}/dpgf-remplie/download")
-def download_filled_dpgf(
-    project_id: str,
-    user: User = Depends(get_auth_user),
-    db: Session = Depends(get_db),
-):
-    """Download the filled DPGF file."""
-    project = _get_project_or_404(project_id, user.organization_id, db)
-    if not project.dpgf_remplie_url:
-        raise HTTPException(status_code=404, detail="Aucune DPGF remplie déposée")
-
-    file_path = _resolve_local_path(project.dpgf_remplie_url)
-    if not file_path or not file_path.exists():
-        raise HTTPException(status_code=404, detail="Fichier introuvable sur le serveur")
-
-    filename = project.dpgf_remplie_name or "DPGF_remplie"
-    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    reponse = FileResponse(
-        path=str(file_path),
-        media_type=media_type,
-        filename=filename,
     )
     rendre_connexion(db)  # avant l'envoi (FastAPI ≥ 0.118, cf. database.py)
     return reponse

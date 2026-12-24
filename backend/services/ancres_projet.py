@@ -29,6 +29,7 @@ from services import file_storage
 from services import tableur_ancre
 from services.pdf_ancre import VERSION, calculer_ancres
 from services.pdf_lecture import PdfIllisible
+from services.pieces_recues import pieces_recues
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +113,7 @@ def _lots_du_rc(db: Session, project_id: str) -> list:
 
 
 def piece_de(db: Session, exigence: ComplianceItem) -> Optional[ProjectDocument]:
-    pieces = db.query(ProjectDocument).filter(ProjectDocument.project_id == exigence.project_id).all()
+    pieces = pieces_recues(db, exigence.project_id).all()
     return trouver_piece(exigence.source_document, pieces, exigence.lot, _lots_du_rc(db, exigence.project_id))
 
 
@@ -120,7 +121,7 @@ def calculer_pour(db: Session, exigence: ComplianceItem, lever: tuple[str, ...] 
     """Premier clic sur une exigence sans ancre (ancien AO, ou analyse sans calcul) : calcule
     celles de TOUTES les exigences de la même pièce qui n'en ont pas (un seul aller-retour,
     les clics suivants sont gratuits)."""
-    pieces = db.query(ProjectDocument).filter(ProjectDocument.project_id == exigence.project_id).all()
+    pieces = pieces_recues(db, exigence.project_id).all()
     lots = _lots_du_rc(db, exigence.project_id)
     piece = trouver_piece(exigence.source_document, pieces, exigence.lot, lots)
     if piece is None:
@@ -192,7 +193,7 @@ def calculer_et_stocker(
     a_faire = [e for e in exigences if e.ancre is None and (e.source_excerpt or "").strip()]
     if not a_faire:
         return bilan
-    pieces = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    pieces = pieces_recues(db, project_id).all()
     lots = _lots_du_rc(db, project_id)
 
     # pièce -> (pièce, chemin, exigences, fonction de calcul, délai) : un PDF passe par PDFium, un

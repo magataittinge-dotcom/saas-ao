@@ -296,6 +296,20 @@ export type ChecklistStatus = 'present' | 'manquant' | 'expire' | 'expiration_pr
 // C12 — confirmation de signature portée par ChecklistItem (voir plus bas)
 export type ChecklistSourceKind = 'vault' | 'dce_template'
 
+/** Contrôle de forme d'un tableau de prix rempli (`services/dpgf_checker.py`) : des faits, jamais un avis sur un prix. */
+export interface TableauDePrix {
+  valid: boolean
+  /** À relire. */
+  warnings: string[]
+  /** Ce qui n'a pas été vérifié ou compté. */
+  notes: string[]
+  total_ht: number | null
+  /** Lignes à chiffrer ; 0 : la forme n'est pas vérifiée. */
+  nb_lignes: number
+  nb_lignes_remplies: number
+  nb_lignes_vides: number
+}
+
 export interface ChecklistItem {
   id: string
   project_id: string
@@ -305,8 +319,11 @@ export interface ChecklistItem {
   template_project_doc_id?: string
   completed_project_doc_id?: string
   status: ChecklistStatus
-  /** B7 — formulaire rempli déposé, à relire avant le dépôt (fait du serveur ; le motif est dans `details`). */
+  /** B7 — formulaire rempli déposé, à relire avant le dépôt (fait du serveur) ; pourquoi : `motif`. */
   a_relire?: boolean
+  motif?: string | null
+  /** Le tableau de prix déposé sur la ligne : ses lignes, son total, ce qui est à relire. */
+  tableau?: TableauDePrix | null
   details?: string
   source_in_rc?: string
   signature_confirmed?: boolean
@@ -317,6 +334,8 @@ export interface ChecklistItem {
   jointe?: boolean
   piece_nom?: string | null
   valable_jusqu_au?: string | null
+  /** Le formulaire ou le tableau de prix rempli déposé sur la ligne, « À relire » compris : son nom de fichier. */
+  depot_nom?: string | null
   /** « Déposé le … par … » : instant UTC (avec « Z ») et nom de l'auteur du geste. */
   depose_le?: string | null
   depose_par?: string | null

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import { useDocuments } from '@/hooks/useDocuments'
+import { EXTENSIONS_COFFRE } from '@/lib/coffreFormats'
 import { DOC_TYPE_LABELS, vaultValidityPill, type VaultPillTone } from '@/lib/vault'
 import { nomPiece } from '@/lib/nomsPieces'
 import { messageErreur } from '@/lib/erreurs'
@@ -93,7 +94,7 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew }:
     >
       <EntreeFichier
         ref={fileInputRef}
-        accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
+        accept={EXTENSIONS_COFFRE}
         onChange={(e) => {
           const f = e.target.files?.[0]
           if (f) void handleUpload(f)

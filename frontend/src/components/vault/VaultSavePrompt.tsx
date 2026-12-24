@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Archive } from 'lucide-react'
 import { api } from '@/services/api'
 import { DOC_TYPE_LABELS } from '@/lib/vault'
 import { Button } from '@/components/ui/button'
 import { messageErreur, resumeErreur } from '@/lib/erreurs'
+import { relireCoffre } from '@/lib/relireAO'
 
 export interface VaultSuggestion {
   docId: string
@@ -25,12 +27,14 @@ interface Props {
  * disparaissait comme si le document était rangé.
  */
 export default function VaultSavePrompt({ suggestion, onDone }: Props) {
+  const queryClient = useQueryClient()
   const [etat, setEtat] = useState<EtatRangement>('propose')
 
   const save = async () => {
     setEtat('envoi')
     try {
       await api.post('/documents/from-project-doc', { project_doc_id: suggestion.docId })
+      void relireCoffre(queryClient)
       setEtat('range')
       setTimeout(() => onDone(suggestion.docId), 1800)
     } catch (err) {

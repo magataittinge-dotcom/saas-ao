@@ -55,6 +55,13 @@ def test_bpu_et_dqe_donnent_la_liste_sans_prix(racine):
     assert "€" not in texte
 
 
+@pytest.mark.parametrize("unite, quantite", [("Unité de mesure", "Nbre"), ("Unité d'œuvre", "Qté totale")])
+def test_les_en_tetes_d_unite_et_de_quantite_ecrits_en_long(racine, unite, quantite):
+    (racine / "dce" / "DQE lot 07.xlsx").write_bytes(_xlsx([["N°", "Désignation", unite, quantite, "PU HT"], ["1", "Pose de mitigeurs", "U", 12, 84.5]]))
+    texte = dpgf.texte_ouvrages_du_lot([_Piece("DQE lot 07.xlsx", "dqe_template")], "lot7", racine, "Lot 07 — Plomberie")
+    assert "Pose de mitigeurs\tU\t12" in texte and "84" not in texte
+
+
 def test_l_analyse_du_lot_recoit_la_liste_du_dqe(racine, monkeypatch):
     import routers.analysis as analysis
     monkeypatch.setattr(analysis, "UPLOADS_ROOT", racine)

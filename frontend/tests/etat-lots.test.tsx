@@ -74,7 +74,7 @@ test('lots trouvés : la liste du serveur ; « pas de lots » seulement quand il
 
 test('un dossier modifié au dépôt (pièce ajoutée, retirée, retypée) fait oublier la liste d’avant ; une recherche repartie aussi', () => {
   const depot = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
-  assert.match(depot, /const dossierModifie = useCallback\(\(\) => \{\s*queryClient\.removeQueries\(\{ queryKey: \['projects', project\.id, 'lots'\] \}\)\s*queryClient\.invalidateQueries\(\{ queryKey: \['projects', project\.id\] \}\)/)
+  assert.match(depot, /const dossierModifie = useCallback\(\(\) => \{\s*queryClient\.removeQueries\(\{ queryKey: \['projects', project\.id, 'lots'\] \}\)\s*void relireAO\(queryClient, project\.id\)/)
   assert.match(depot, /if \(warnings\.length > 0\) setUploadWarnings\(warnings\)\s*dossierModifie\(\)/, 'après un dépôt')
   assert.match(depot, /setSuppression\(false\)\s*dossierModifie\(\)/, 'après une suppression, même partielle')
   assert.match(depot, /\{ type \}\)\s*dossierModifie\(\)/, 'après un changement de type')

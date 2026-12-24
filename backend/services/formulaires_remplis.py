@@ -1,0 +1,105 @@
+"""Un formulaire rempli (DC1, acte d'engagement, tableau de prix) déposé sur une ligne de la liste des pièces.
+
+Une ligne porte un fichier et un seul : le dernier déposé remplace le précédent, qui est effacé (le ZIP emportait les deux). Ce que
+le contrôle a relevé suit le fichier (`ProjectDocument.controle`), jamais la ligne, réécrite à chaque « Actualiser » : `motif` dit
+pourquoi il est « À relire », `tableau` est le rapport d'un tableau de prix, `relu` dit que la personne l'a relu elle-même.
+Pour le retirer : `DELETE …/documents/{id}`."""
+import logging
+from pathlib import Path
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from models.checklist_item import ChecklistItem
+from models.project import PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, ProjectDocument
+from services import dpgf_checker
+from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
+from services.controle_formulaire import controle_formulaire_rempli
+from services.document_processor import DocumentProcessor
+from services.file_storage import FileStorage
+from services.journaux import motif as cause
+
+logger = logging.getLogger(__name__)
+
+_PAGES_LUES = 30
+_REMARQUES = 3          # écrites sur la ligne ; le rapport les garde toutes
+_TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf")
+
+
+def type_de(ligne: ChecklistItem) -> str:
+    """Le type du fichier est celui de la ligne : la trame peut venir d'ailleurs que du dossier (DC1 du ministère)."""
+    return ligne.document_type_required if ligne.document_type_required in PROJECT_DOC_TYPES else "autre"
+
+
+def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[str]) -> Optional[dict]:
+    """Ce que la lecture du fichier relève ; None : rien à dire. Le texte lu n'est jamais conservé. Longue (jusqu'à trente
+    pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même."""
+    releve: dict = {}
+    if chemin.suffix.lower() == ".pdf":
+        try:
+            texte, _pages, _avertissement = DocumentProcessor().extract_ex(chemin, chemin.name, _PAGES_LUES)
+        except Exception as exc:        # extract_ex ne lève pas ; garde-fou
+            logger.warning("Lecture d'un formulaire rempli impossible : %s", cause(exc))
+            texte = ""
+        releve["motif"] = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
+    if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
+        tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin)
+        if not tableau["valid"]:
+            releve["motif"] = " · ".join(tableau["warnings"][:_REMARQUES])
+    return {cle: valeur for cle, valeur in releve.items() if valeur} or None
+
+
+def deposer(db: Session, project_id: str, ligne_id: Optional[str], user, *, url: str, nom: str, taille: int,
+            controle: Optional[dict]) -> Optional[ChecklistItem]:
+    """Pose le fichier sur sa ligne et efface celui qu'il remplace, d'un seul tenant. Sans `ligne_id`, un tableau de prix que le
+    dossier ne demande pas : il ne remplace rien. None : la ligne n'est plus dans la liste, ou ce tableau y est déjà.
+
+    La liste peut être refaite pendant que le fichier se lit : la ligne est relue sous le verrou des générations, que deux
+    dépôts simultanés prennent aussi l'un après l'autre."""
+    une_seule_generation(db, project_id)
+    lignes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing()
+    ligne = lignes.filter(ChecklistItem.id == ligne_id).first() if ligne_id else ligne_pour_un_tableau(db, project_id)
+    if ligne is None:
+        return None
+    piece = ProjectDocument(project_id=project_id, type=type_de(ligne), file_url=url, file_name=nom, file_size=taille,
+                            is_user_completed=True, controle=controle)
+    db.add(piece)
+    db.flush()          # l'identifiant de la pièce
+    remplacee = ligne.completed_project_doc
+    ancien_fichier = remplacee.file_url if remplacee else None
+    concernees = lignes.filter(ChecklistItem.completed_project_doc_id == remplacee.id).all() if remplacee else [ligne]
+    for l in concernees:
+        if remplacee:
+            l.effacer_depot()       # la signature confirmée était celle de l'ancien fichier
+        l.completed_project_doc_id = piece.id
+        l.status = statut_du_depot(piece)
+        l.marquer_depose(user)
+    db.flush()
+    if remplacee:
+        db.delete(remplacee)
+    db.commit()
+    if ancien_fichier:              # APRÈS la ligne : effacé avant, un refus de la base laissait une pièce sans son fichier
+        try:
+            FileStorage().delete_local(ancien_fichier)
+        except OSError as exc:      # il partira avec le dossier de l'AO
+            logger.warning("Fichier d'un formulaire remplacé resté sur le disque : %s", cause(exc))
+    return ligne
+
+
+def marquer_relu(db: Session, project_id: str, piece_id: str, relu: bool) -> bool:
+    """« Je l'ai relu », ou l'inverse. C'est le fichier qui est relu, pas la ligne : celui qui le remplace se relit à son tour, et
+    « Actualiser » n'y change rien. False : ce fichier n'est plus dans l'AO (un collègue l'a remplacé ou retiré)."""
+    une_seule_generation(db, project_id)
+    piece = db.query(ProjectDocument).filter(
+        ProjectDocument.id == piece_id, ProjectDocument.project_id == project_id,
+        ProjectDocument.is_user_completed.is_(True)).populate_existing().first()
+    if piece is None:
+        return False
+    if piece.motif:
+        piece.controle = {**piece.controle, "relu": relu}
+        for ligne in db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id,
+                                                    ChecklistItem.completed_project_doc_id == piece.id).populate_existing():
+            if ligne.status != "non_applicable":
+                ligne.status = statut_du_depot(piece)
+    db.commit()
+    return True

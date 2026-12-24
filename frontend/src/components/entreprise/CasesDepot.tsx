@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { ChevronDown } from 'lucide-react'
 import { api } from '@/services/api'
+import { relireCoffre } from '@/lib/relireAO'
 import { cn } from '@/lib/utils'
 import { Bouton } from '@/components/ui/bouton'
 import { CaseACocher } from '@/components/ui/case'
@@ -216,7 +217,7 @@ export function GrilleCases({ rubrique, cases, etats, envoi, erreurs, onFichiers
   )
 }
 
-const CLES_PROFIL_A_RECHARGER = ['memoire-config', 'team', 'references', 'documents', 'qualifications']
+const CLES_PROFIL_A_RECHARGER = ['memoire-config', 'team', 'references', 'qualifications']
 
 /**
  * Les cases de dépôt d'UNE rubrique, avec l'encart « Voici ce que j'ai compris ». Ne dépend que de `rubrique` : la page
@@ -268,7 +269,7 @@ export default function CasesDepot({ rubrique, apresValidation, disposition = 'g
       const form = new FormData()
       for (const f of acceptes) form.append('fichiers', f as File)
       const { data } = await api.post<{ resultats: { nom: string; accepte: boolean; statut?: number; detail?: string }[] }>(
-        `/entreprise/depots/${caseId}`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+        `/entreprise/depots/${caseId}`, form)
       const refuses = data.resultats.filter((r) => !r.accepte).map((r) => `${r.nom} : ${messageRefus(r.statut, r.detail)}`)
       setErreurs((e) => ({ ...e, [caseId]: [...refus.map((r) => `${r.nom} : ${r.message}`), ...refuses].join(' ') || null }))
     } catch (e) {
@@ -278,7 +279,7 @@ export default function CasesDepot({ rubrique, apresValidation, disposition = 'g
     } finally {
       setEnvoi((e) => ({ ...e, [caseId]: false }))
       queryClient.invalidateQueries({ queryKey: ['depots'] })
-      queryClient.invalidateQueries({ queryKey: ['documents'] })
+      void relireCoffre(queryClient)
     }
   }, [definitions.data, queryClient])
 
@@ -298,6 +299,7 @@ export default function CasesDepot({ rubrique, apresValidation, disposition = 'g
         setOrganization(data)
       } catch { /* l'organisation sera relue au prochain chargement */ }
       for (const cle of CLES_PROFIL_A_RECHARGER) queryClient.invalidateQueries({ queryKey: [cle] })
+      void relireCoffre(queryClient)
       queryClient.invalidateQueries({ queryKey: ['depots'] })
       apresValidation?.()
     },

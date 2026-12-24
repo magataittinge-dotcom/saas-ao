@@ -27,6 +27,7 @@ from services.document_tagger import get_documents_for_lot
 from services.echeance import echeance_de, jour_de
 from services.jetons import ligne_jetons
 from services.journaux import motif
+from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project as _get_project_or_404
 from services.rate_limit import limiter
 
@@ -65,12 +66,12 @@ def _date_remise(db: Session, project: Project) -> Optional[date]:
 
 
 def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str]) -> list[tuple[str, str, str]]:
-    """(nom, type, texte) du RC, du CCAP et du CCTP du lot — jamais une grille de prix, jamais une pièce remplie par l'entreprise."""
+    """(nom, type, texte) du RC, du CCAP et du CCTP du lot — jamais une grille de prix."""
     du_lot = {d.id for d in get_documents_for_lot(docs, lot)}
     pieces = []
     for d in docs:
         type_ = d.type or "autre"
-        if type_ not in _TYPES_LUS or type_ == TYPE_DPGF or getattr(d, "is_user_completed", False):
+        if type_ not in _TYPES_LUS or type_ == TYPE_DPGF:
             continue
         if type_ == "cctp" and d.id not in du_lot:
             continue
@@ -84,9 +85,8 @@ def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str]) -> list[t
 def lire_date_questions(db: Session, project: Project) -> dict:
     """Le dernier jour des questions, lu dans le RC puis le CCAP ; un délai « N jours avant la remise » se compte depuis la date
     de remise retenue."""
-    pieces = db.query(ProjectDocument.file_name, ProjectDocument.extracted_text).filter(
-        ProjectDocument.project_id == project.id, ProjectDocument.type.in_(("rc", "ccap")),
-        ProjectDocument.is_user_completed.is_(False),
+    pieces = pieces_recues(db, project.id, ProjectDocument.file_name, ProjectDocument.extracted_text).filter(
+        ProjectDocument.type.in_(("rc", "ccap")),
     ).order_by(ProjectDocument.type.desc(), ProjectDocument.uploaded_at, ProjectDocument.id).all()      # le RC d'abord
     return trouver_date_questions(pieces, _date_remise(db, project))
 
@@ -105,7 +105,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
     project = _get_project_or_404(project_id, user.organization_id, db)
     if project.processing_status in ("analyzing", "generating"):
         raise HTTPException(status_code=409, detail="Une opération est déjà en cours pour cet appel d'offres : réessayez dans un instant.")
-    docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    docs = pieces_recues(db, project_id).all()
     pieces = _pieces_du_projet(docs, project.selected_lot)
     if not pieces:
         raise HTTPException(status_code=409, detail="Aucune pièce lisible (règlement, CCAP, CCTP) : déposez le dossier avant de préparer les questions.")

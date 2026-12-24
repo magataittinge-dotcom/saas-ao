@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { relireCoffre } from '@/lib/relireAO'
 import { api } from '@/services/api'
 import type { Document } from '@/types'
 
@@ -27,9 +28,7 @@ export function useUpdateDocument() {
       const { data } = await api.patch<Document>(`/documents/${id}`, payload)
       return data
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['documents'] })
-    },
+    onSuccess: () => { void relireCoffre(queryClient) },
   })
 }
 
@@ -40,8 +39,6 @@ export function useDeleteDocument() {
     mutationFn: async (id: string) => {
       await api.delete(`/documents/${id}`)
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['documents'] })
-    },
+    onSuccess: () => { void relireCoffre(queryClient) },
   })
 }
