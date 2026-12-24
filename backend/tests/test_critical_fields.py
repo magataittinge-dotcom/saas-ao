@@ -85,6 +85,20 @@ def test_deadline_with_time_and_source(fields):
     assert "30/09/2026" in f["source"]["excerpt"]
 
 
+@pytest.mark.parametrize("ecrite,lue", [
+    (" à 12h00", "12h00"), (" à 12:00 (heure de Paris)", "12h00"), (" 9:30", "9h30"), (" à 12 heures", "12h00"),
+    (", avant 16 heures 30, délai de rigueur", "16h30"), (" - 17 H", "17h00"), (" à 16h30min", "16h30"), (" avant midi", "12h00"),
+    (" au plus tard, délai fixé à 12 h 30", "12h30"),            # au bord de la portée : les minutes ne se perdent pas
+    (" après-midi", None), (" en 12 hommes-jours", None), (" à 24h00", None), (" à 12:75", None), (", 2 exemplaires", None),
+    (" sur la plateforme de l'acheteur, qui ouvre à 8h00", None),
+])
+def test_l_heure_limite_se_lit_comme_les_reglements_l_ecrivent(ecrite, lue):
+    from services.critical_fields import build_critical_fields
+    rc = _Doc("RC.pdf", "rc", f"Article 4. Date limite de remise des offres : vendredi 12 mars 2027{ecrite}. Article 5.")
+    for infos in ({"date_limite_reponse": "2027-03-12"}, {}):
+        assert build_critical_fields(infos, [], [rc])["date_limite_remise"]["value"] == {"date": "2027-03-12", "heure": lue}
+
+
 # ─── Date limite des questions (regex ciblée — absente de l'analyse) ─────────
 
 def test_questions_deadline_extracted_from_rc(fields):
