@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { api } from '@/services/api'
+import { cheminInterne } from '@/lib/adresseSure'
 import { lireDate } from '@/lib/dateParis'
 import { cn } from '@/lib/utils'
 import { Bouton, BoutonIcone } from '@/components/ui/bouton'
@@ -15,6 +17,7 @@ interface NotificationItem {
   corps: string | null
   read: boolean
   created_at: string
+  lien: string | null
 }
 
 const JOUR_COURT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' })
@@ -36,6 +39,25 @@ export function quandNotification(iso: string, maintenant: number = Date.now()):
   if (jours === 1) return 'hier'
   if (jours < 7) return `il y a ${jours} jours`
   return JOUR_COURT.format(date)
+}
+
+/** Une notification mène à la page dont elle parle (son AO, le coffre-fort) ; sans page, un bouton la marque comme lue. */
+export function LigneNotification({ n, onOuvrir }: { n: NotificationItem; onOuvrir: (page: boolean) => void }) {
+  const classes = 'flex min-h-[52px] w-full items-start gap-2 border-b border-bord px-4 py-3 text-left transition-colors duration-fast ease-survol last:border-b-0 hover:bg-surface-1'
+  const contenu = (
+    <>
+      <span aria-hidden className={cn('mt-1.5 size-1.5 shrink-0 rounded-pilule', n.read ? 'bg-transparent' : 'bg-accent-ui')} />
+      <span className="min-w-0">
+        {/* deux lignes au plus : `line-clamp` pose son propre affichage, `block` l'annulait (les titres tenaient sur trois lignes) */}
+        <span className={cn('line-clamp-2 text-sm', n.read ? 'text-fg-2' : 'font-semibold text-fg')}>{n.titre}</span>
+        {n.corps && <span className="mt-0.5 line-clamp-3 text-xs text-fg-2">{n.corps}</span>}
+        <span className="mt-1 block text-xs text-fg-3">{quandNotification(n.created_at)}</span>
+      </span>
+    </>
+  )
+  return cheminInterne(n.lien)
+    ? <Link to={n.lien} onClick={() => onOuvrir(true)} className={classes}>{contenu}</Link>
+    : <button type="button" onClick={() => onOuvrir(false)} className={classes}>{contenu}</button>
 }
 
 /**
@@ -106,16 +128,7 @@ export default function NotificationBell({ versLeHaut = false }: { versLeHaut?: 
               <p className="px-4 py-6 text-sm text-fg-2">Les notifications arriveront ici : une analyse terminée, un mémoire prêt, une remise qui approche.</p>
             ) : (
               items.map((n) => (
-                <button key={n.id} type="button" onClick={() => !n.read && markRead(n.id)}
-                  className="flex min-h-[52px] w-full items-start gap-2 border-b border-bord px-4 py-3 text-left transition-colors duration-fast ease-survol last:border-b-0 hover:bg-surface-1">
-                  <span aria-hidden className={cn('mt-1.5 size-1.5 shrink-0 rounded-pilule', n.read ? 'bg-transparent' : 'bg-accent-ui')} />
-                  <span className="min-w-0">
-                    {/* deux lignes au plus : `line-clamp` pose son propre affichage, `block` l'annulait (les titres tenaient sur trois lignes) */}
-                    <span className={cn('line-clamp-2 text-sm', n.read ? 'text-fg-2' : 'font-semibold text-fg')}>{n.titre}</span>
-                    {n.corps && <span className="mt-0.5 line-clamp-3 text-xs text-fg-2">{n.corps}</span>}
-                    <span className="mt-1 block text-xs text-fg-3">{quandNotification(n.created_at)}</span>
-                  </span>
-                </button>
+                <LigneNotification key={n.id} n={n} onOuvrir={(page) => { if (!n.read) markRead(n.id); if (page) setOpen(false) }} />
               ))
             )}
           </div>

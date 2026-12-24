@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
-import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, SUITE } from './contrat.mjs'
+import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, SUITE, CLOCHE } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKEND = path.join(RACINE, 'backend')
@@ -278,8 +278,34 @@ async function etapePlan(ctx) {
   await page.goto(`${BASE}/projects/${ctx.id}`, { waitUntil: 'domcontentloaded' })
   await page.waitForURL(/\/plan$/, { timeout: 15_000 })
   await controler(ctx, 'plan', { fil: FIL[4] })
+  if (process.env.E2E_SESSION === 'simulee') await lienSansEtreConnecte(ctx)
   await bouton(page, VERBES.validerPlan, true).click()
   await bouton(page, VERBES.rediger, true).click()
+}
+
+/**
+ * Le lien d'un e-mail ouvert sur un appareil où personne n'est connecté : la connexion ramène à l'AO. Après une déconnexion
+ * voulue, elle mène à l'accueil. Banc simulé seulement : la connexion du vrai Clerk ne passe pas par l'écran.
+ */
+async function lienSansEtreConnecte(ctx) {
+  const appareil = await ctx.page.context().browser().newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris' })
+  try {
+    const page = await appareil.newPage()
+    const seConnecterIci = async () => {
+      await page.waitForURL(/\/login$/, { timeout: 15_000 })
+      await bouton(page, 'Connexion d’essai', true).click()
+    }
+    await page.goto(`${BASE}/projects/${ctx.id}`, { waitUntil: 'domcontentloaded' })
+    await seConnecterIci()
+    await page.waitForURL(new RegExp(`/projects/${ctx.id}/plan$`), { timeout: 30_000 })
+    await page.getByRole('heading', { level: 1, name: TITRES.plan, exact: true }).waitFor({ timeout: 30_000 })
+    await page.evaluate(() => window.Clerk.signOut({ redirectUrl: '/login' }))
+    await seConnecterIci()
+    await page.waitForURL(/\/dashboard$/, { timeout: 30_000 })
+    ctx.pannes.push('lien ouvert sans être connecté : la connexion ramène à l’AO ; après une déconnexion, à l’accueil')
+  } finally {
+    await appareil.close()
+  }
 }
 
 async function etapeRediger(ctx) {
@@ -337,6 +363,16 @@ async function etapeExport(ctx) {
   const { page } = ctx
   await page.waitForURL(/\/export$/, { timeout: 30_000 })
   await controler(ctx, 'export', { fil: FIL[6] })
+  // La cloche : la notification du mémoire mène au mémoire, le panneau se ferme, le retour arrière ramène ici.
+  await page.getByRole('button', { name: nomCommence(CLOCHE.nom) }).first().click()
+  ctx.n += 1
+  await capturer(page, ctx.largeur, ctx.n, 'notifications')
+  await page.getByRole('link', { name: nomCommence(CLOCHE.memoirePret) }).first().click()
+  await page.waitForURL(new RegExp(`/projects/${ctx.id}/memoire$`), { timeout: 15_000 })
+  await page.getByText('Tout marquer comme lu').waitFor({ state: 'hidden', timeout: 5_000 })
+  await page.goBack()
+  await page.waitForURL(/\/export$/, { timeout: 15_000 })
+  await page.getByRole('heading', { level: 1, name: TITRES.export, exact: true }).waitFor({ timeout: 15_000 })
   // Des pièces restent à joindre (DC1, assurance) : l'écran le dit et renvoie à l'étape Pièces par son verbe.
   await bouton(page, VERBES.reunir, true).first().waitFor({ timeout: 10_000 })
   // Panne : double clic sur « Télécharger le dossier » → un seul fichier.

@@ -4,7 +4,7 @@ import EcranCompte from '@/components/public/EcranCompte'
 import { Message } from '@/components/ui/message'
 import { PHRASE_SESSION_EXPIREE, retourApresConnexion } from '@/lib/sessionExpiree'
 
-/** La page où revenir après une session expirée (F-01) ; rien si l'on vient d'ailleurs. */
+/** La page où revenir après une session expirée (F-01) ou un lien suivi sans être connecté ; rien si l'on vient d'ailleurs. */
 function lireRetour(): string | undefined {
   try {
     return retourApresConnexion(window.sessionStorage) ?? undefined

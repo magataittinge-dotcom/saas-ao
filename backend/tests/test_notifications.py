@@ -316,3 +316,25 @@ def test_notifications_org_isolation(client, db_session, test_org):
     body = client.get("/api/notifications").json()
     assert body["unread"] == 0
     assert all(n["titre"] != "Secret" for n in body["items"])
+
+
+# ─── La page où elle mène ─────────────────────────────────────────────────────
+
+def test_chaque_notification_mene_a_sa_page(client, db_session, test_org):
+    from services.notifications import notify
+
+    db_session.add_all([Project(id="vivant", organization_id=test_org.id, name="A"),
+                        Project(id="corbeille", organization_id=test_org.id, name="B", deleted_at=datetime(2026, 3, 1))])
+    db_session.commit()
+    for type_, pid in (("analysis_ready", "vivant"), ("memoire_ready", "vivant"), ("deadline_j1", "vivant"),
+                       ("relance_30j", "vivant"), ("doc_expiring", None), ("export_donnees", None),
+                       ("memoire_ready", None), ("deadline_j3", "corbeille")):
+        notify(db_session, test_org.id, type_, titre=f"{type_} {pid}", project_id=pid)
+    db_session.commit()
+    items = client.get("/api/notifications").json()["items"]
+    assert {i["titre"]: i["lien"] for i in items} == {
+        "analysis_ready vivant": "/projects/vivant/analysis", "memoire_ready vivant": "/projects/vivant/memoire",
+        "deadline_j1 vivant": "/projects/vivant", "relance_30j vivant": "/projects/vivant",
+        "doc_expiring None": "/vault", "export_donnees None": "/settings",
+        "memoire_ready None": None,                          # émise avant la migration 0041
+        "deadline_j3 corbeille": None}

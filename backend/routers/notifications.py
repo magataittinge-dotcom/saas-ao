@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models.notification import Notification
+from models.project import Project
 from models.user import User
 from routers.auth import get_auth_user
 from services import notifications as notifications_service
@@ -22,7 +23,8 @@ def list_notifications(
         Notification.organization_id == user.organization_id,
     )
     unread = base.filter(Notification.read.is_(False)).count()
-    items = base.order_by(Notification.created_at.desc()).limit(_MAX_ITEMS).all()
+    items = (base.outerjoin(Project, Project.id == Notification.project_id).add_columns(Project.deleted_at)
+             .order_by(Notification.created_at.desc()).limit(_MAX_ITEMS).all())
     return {
         "unread": unread,
         # R11 : vrai seulement si l'envoi d'e-mails est configuré côté serveur ;
@@ -32,8 +34,10 @@ def list_notifications(
             {
                 "id": n.id, "type": n.type, "titre": n.titre, "corps": n.corps,
                 "read": n.read, "created_at": n.created_at.isoformat(),
+                # la page où elle mène ; un AO mis à la corbeille n'en a plus
+                "lien": None if ao_supprime_le else notifications_service.lien_de(n.type, n.project_id),
             }
-            for n in items
+            for n, ao_supprime_le in items
         ],
     }
 

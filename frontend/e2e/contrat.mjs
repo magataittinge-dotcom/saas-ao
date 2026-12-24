@@ -42,6 +42,9 @@ export const TITRES = {
   export: 'Export du dossier',
 }
 
+/** La cloche (NotificationBell) et le titre de la notification du mémoire (backend/routers/memoire.py). */
+export const CLOCHE = { nom: 'Notifications', memoirePret: 'Mémoire technique prêt' }
+
 /** Le titre du message d'un AO déposé (routes/Project.tsx). */
 export const DEPOSE = 'Le dossier est déposé'
 
