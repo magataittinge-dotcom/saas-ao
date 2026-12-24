@@ -10,7 +10,7 @@ que si :
   1. `document` est « RC » ou « CCAP » (aucune autre pièce) ;
   2. `extrait` se retrouve, mot pour mot après la normalisation de l'ancrage des
      exigences (apostrophes, retours à la ligne, accents, casse), dans le texte
-     d'une pièce de ce type ;
+     d'une pièce de ce type, seule dans son fichier ou réunie à d'autres ;
   3. `adresse` est contenue dans cet extrait.
 Sinon il est écarté : la carte ne montre que le siège de l'entreprise. L'extrait
 conservé est le passage RÉEL du document (verbatim), pas la copie de l'IA.
@@ -24,6 +24,7 @@ import logging
 import re
 from typing import Iterable, Optional
 
+from models.project import types_portant
 from services.ai.excerpt_anchor import _doc_index, _normalize
 
 logger = logging.getLogger(__name__)
@@ -95,7 +96,7 @@ def valider_lieu_execution(brut, pieces: Iterable[tuple[str, str]],
     cherche = _normalize(extrait).strip()
     verbatim = None
     for type_piece, texte in pieces:
-        if (type_piece or "").lower() != document.lower() or not texte:
+        if (type_piece or "").lower() not in types_portant(document.lower()) or not texte:
             continue
         norm, carte = _doc_index(texte)
         debut = norm.find(cherche)

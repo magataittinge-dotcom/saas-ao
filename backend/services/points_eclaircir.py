@@ -20,6 +20,8 @@ import re
 import unicodedata
 from typing import Iterable, Optional
 
+from models.project import TYPE_CCP, TYPE_REUNIES
+
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
@@ -215,7 +217,7 @@ def selectionner_extraits(pieces: list[tuple[str, str, str]], budget: int = BUDG
     ``pieces`` : (nom, type, texte) du RC, du CCAP et du CCTP du lot. Le RC et le CCAP passent avant le CCTP ; le budget est
     réparti à parts égales entre les pièces, ce qui reste d'une pièce courte profite aux suivantes. Une pièce sans mot signal
     n'envoie rien : le texte brut d'un dossier ne part jamais en entier."""
-    ordre = {"rc": 0, "ccap": 1, "cctp": 2}
+    ordre = {"rc": 0, TYPE_REUNIES: 0, "ccap": 1, TYPE_CCP: 1, "cctp": 2}
     pieces = sorted((p for p in pieces if p[2] and not p[2].startswith("[document volumineux")), key=lambda p: ordre.get(p[1], 3))
     retenus: list[tuple[str, str]] = []
     restant = budget

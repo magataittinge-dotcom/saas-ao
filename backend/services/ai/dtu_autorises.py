@@ -27,7 +27,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
-from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX
+from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX, types_portant
 from services.document_tagger import _normalize_lot_num, get_documents_for_lot
 from services.dpgf_ouvrages import est_tableur
 
@@ -118,7 +118,7 @@ def _pieces_sources(docs: Iterable) -> list:
 
     `docs` est la liste déjà filtrée pour le lot (get_documents_for_lot) : les
     pièces des autres lots n'y figurent pas. Comptent : tout CCTP restant (celui
-    du lot, ou un CCTP commun), tout additif (il corrige aussi le CCTP) et toute
+    du lot, ou un CCTP commun, seul ou réuni à d'autres pièces), tout additif (il corrige aussi le CCTP) et toute
     pièce rattachée au lot 00 quel que soit son type (l'annexe commune d'un DCE
     est souvent typée « autre »). Ne comptent pas : le RC, les diagnostics,
     notices, DT, PGC, plans… même communs à tous les lots (« all »), ni une
@@ -131,7 +131,7 @@ def _pieces_sources(docs: Iterable) -> list:
                 or type_ in TYPES_GRILLES_DE_PRIX or est_tableur(getattr(d, "file_name", "") or "")
                 or type_ == "rc"):
             continue
-        if type_ in ("cctp", TYPE_ADDITIF) or _est_lot_zero(getattr(d, "related_lots", None)):
+        if type_ in (*types_portant("cctp"), TYPE_ADDITIF) or _est_lot_zero(getattr(d, "related_lots", None)):
             gardees.append(d)
     return gardees
 

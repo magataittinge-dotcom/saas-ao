@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, defer
 from database import get_db
 from models.memoire_config import MemoireConfig
 from models.plan_memoire import PlanMemoire
-from models.project import TYPE_ADDITIF, ProjectDocument
+from models.project import TYPE_ADDITIF, ProjectDocument, types_portant
 from models.reference import Reference
 from models.team_member import TeamMember
 from models.user import User
@@ -45,7 +45,7 @@ def _textes_du_dossier(db: Session, project, exigences: list, lot: str) -> tuple
     """(textes à lire pour les parties annoncées, exigences pour la limite de pages), avec leur source."""
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
     docs = (pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
-            .filter(ProjectDocument.type.in_(("rc", "cctp", TYPE_ADDITIF))).all())
+            .filter(ProjectDocument.type.in_((*types_portant("rc", "cctp"), TYPE_ADDITIF))).all())
     pour_limite = [{"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}} for e in additifs.d_abord(exigences, docs)]
     textes = [{"texte": e.exigence_text,
                "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page}}

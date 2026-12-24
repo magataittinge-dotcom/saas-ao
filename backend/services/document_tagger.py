@@ -8,7 +8,7 @@ import logging
 import unicodedata
 from typing import List, Optional
 
-from models.project import DCE_TEMPLATE_TYPES, TYPE_ADDITIF
+from models.project import DCE_TEMPLATE_TYPES, PIECES_REUNIES, TYPE_ADDITIF
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ _PLAN_MOTS = re.compile(
 _PLAN_EXTENSIONS = re.compile(r'\.(?:dwg|dwf|dxf)$', re.IGNORECASE)
 
 # Pièces qui portent les exigences d'un lot : le type décide, jamais le nom.
-_TYPES_DE_LOT = frozenset({"cctp", TYPE_ADDITIF, *DCE_TEMPLATE_TYPES})
+_TYPES_DE_LOT = frozenset({"cctp", TYPE_ADDITIF, *PIECES_REUNIES, *DCE_TEMPLATE_TYPES})
 
 
 def mots_du_nom(file_name: str) -> str:

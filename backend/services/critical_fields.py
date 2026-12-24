@@ -21,6 +21,8 @@ from datetime import date
 from functools import lru_cache
 from typing import List, Optional
 
+from models.project import types_portant
+
 _MONTHS_FR = {
     "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
     "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11,
@@ -146,8 +148,9 @@ def _position_d_origine(text: str, k: int) -> int:
 def _find_in_docs(docs: List, pattern: re.Pattern, doc_types=("rc", "ccap")):
     """Première occurrence du motif dans les documents ciblés.
 
-    Retourne (match, source_dict) ou (None, None). Les docs RC/CCAP sont
-    scannés en priorité, chacun sur son texte débarrassé des accents."""
+    Retourne (match, source_dict) ou (None, None). Les docs RC/CCAP, seuls ou
+    réunis à d'autres pièces, sont scannés chacun sur son texte débarrassé des accents."""
+    doc_types = types_portant(*doc_types)
     prioritized = sorted(
         docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in doc_types else 1,
     )
@@ -281,8 +284,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     else:
         from services.date_questions import trouver_date_questions
         pieces = [(d.file_name, getattr(d, "extracted_text", None) or "")
-                  for d in sorted(docs, key=lambda d: 0 if (getattr(d, "type", "") or "") == "rc" else 1)
-                  if (getattr(d, "type", "") or "") in ("rc", "ccap")]
+                  for d in sorted(docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc") else 1)
+                  if (getattr(d, "type", "") or "") in types_portant("rc", "ccap")]
         remise_date = parse_french_date((remise_value or {}).get("date") or "")
         lu = trouver_date_questions(pieces, remise_date)
         if lu["statut"] == "trouvee" and lu["regle"] != "reponse_acheteur":   # la date de réponse de l'acheteur n'est pas la date limite des questions

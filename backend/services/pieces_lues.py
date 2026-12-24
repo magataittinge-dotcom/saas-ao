@@ -15,7 +15,9 @@ from sqlalchemy import and_, case, or_
 from sqlalchemy.orm import Session
 
 from models.compliance_item import ComplianceItem
-from models.project import STATUTS_OUVERTS, TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPES_GRILLES_DE_PRIX, ProjectDocument
+from models.project import (
+    PIECES_REUNIES, STATUTS_OUVERTS, TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPES_GRILLES_DE_PRIX, ProjectDocument,
+)
 from services.additifs import dans_l_ordre
 from services.critical_fields import CLE_DOSSIER, cle_lot
 from services.document_tagger import est_commune, get_documents_for_lot
@@ -23,8 +25,8 @@ from services.dpgf_ouvrages import EXTENSIONS_TABLEUR, est_tableur, porte_des_pr
 from services.pieces_recues import pieces_recues
 
 COMMUN = "_commun"                                    # aussi la portée de ses exigences (compliance_items.lot)
-TYPES_PASSE_1 = frozenset({"rc", "ccap", TYPE_AE, TYPE_ADDITIF})
-TYPES_PASSE_2 = frozenset({"cctp", TYPE_ADDITIF})
+TYPES_PASSE_1 = frozenset({"rc", "ccap", TYPE_AE, TYPE_ADDITIF, *PIECES_REUNIES})
+TYPES_PASSE_2 = frozenset({"cctp", TYPE_ADDITIF, *PIECES_REUNIES})
 CHANGEMENTS = ("version", "type", "ajout", "retrait")
 
 
@@ -44,13 +46,15 @@ def envoyable(piece) -> bool:
 
 
 def pour_tous_les_lots(piece) -> bool:
-    """Passe 1 : le règlement, le CCAP, les additifs (même celui d'un lot peut reporter la remise), et l'acte d'engagement, sauf celui
-    d'un seul lot."""
-    return piece.type in TYPES_PASSE_1 and (piece.type != TYPE_AE or est_commune(piece.related_lots)) and not _tableau_de_prix(piece)
+    """Passe 1 : le règlement, le CCAP, les additifs (même celui d'un lot peut reporter la remise), l'acte d'engagement et le CCP, sauf
+    ceux d'un seul lot."""
+    return piece.type in TYPES_PASSE_1 and (
+        piece.type not in (TYPE_AE, TYPE_CCP) or est_commune(piece.related_lots)) and not _tableau_de_prix(piece)
 
 
 def pour_un_lot(piece) -> bool:
-    """Passe 2 : les CCTP et les additifs, communs compris, et l'acte d'engagement d'un seul lot."""
+    """Passe 2 : les CCTP, les CCP, les fichiers qui les réunissent au règlement et les additifs, communs compris, et l'acte d'engagement
+    d'un seul lot."""
     return piece.type in TYPES_PASSE_2 or (piece.type == TYPE_AE and not est_commune(piece.related_lots))
 
 
@@ -71,8 +75,8 @@ def _portees(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:
 
 
 def _type_lu(piece, portee: str) -> str:
-    """Un additif lu en passe 1 ne l'est pas encore pour chaque lot : sous la clé d'un lot, il porte un autre nom."""
-    return "additif_du_lot" if piece.type == TYPE_ADDITIF and portee != COMMUN else piece.type
+    """Une pièce des deux passes, lue en passe 1, ne l'est pas encore pour chaque lot : sous la clé d'un lot, son type porte un autre nom."""
+    return f"{piece.type}_du_lot" if piece.type in TYPES_PASSE_1 & TYPES_PASSE_2 and portee != COMMUN else piece.type
 
 
 def photo(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:

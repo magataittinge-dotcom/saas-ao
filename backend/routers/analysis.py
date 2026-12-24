@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.organization import Organization
 from models.user import User
-from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPE_DPGF, Project, ProjectDocument
+from models.project import (
+    PIECES_REUNIES, TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPE_REUNIES, Project, ProjectDocument,
+)
 from models.compliance_item import STATUT_A_CONFIRMER, ComplianceItem
 from models.document import Document
 from routers.auth import get_auth_user
@@ -361,8 +363,9 @@ def trigger_analysis(
 # ne part jamais à l'IA. Quelle pièce part dans quelle passe : services/pieces_lues.py.
 # Les additifs viennent en dernier : ils corrigent les autres (services/additifs.py).
 
-_TYPES_ANCRAGE = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF})
-_LIBELLES = {TYPE_AE: "AE"}   # en-tête de section lu par l'IA
+_TYPES_ANCRAGE = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF, *PIECES_REUNIES})
+# L'en-tête de section que lit l'IA, dans les mots de ses consignes : la passe 1 lit le RC et le CCAP, la passe 2 le CCTP.
+_LIBELLES = {TYPE_AE: "AE", TYPE_CCP: "CCAP ET CCTP RÉUNIS", TYPE_REUNIES: "RC, CCAP ET CCTP RÉUNIS"}
 
 
 def _entete(doc) -> str:

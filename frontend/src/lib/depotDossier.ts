@@ -1,6 +1,6 @@
 // Étape « Dépôt du dossier » : les cartes du résumé, tirées des pièces déjà reconnues — pur, sans réseau.
 import type { CarteResume } from '@/components/etape'
-import { libelleType } from '@/lib/typesPieces'
+import { libelleType, reunit } from '@/lib/typesPieces'
 import { tailleFichier } from '@/lib/tailleFichier'
 import type { LotUnique } from '@/lib/lotUnique'
 import type { Remplacement, ReponseDepot } from '@/services/upload'
@@ -17,7 +17,7 @@ const PIECES_CLES: readonly { types: readonly ProjectDocumentType[]; nom: string
   { types: ['dpgf_template', 'bpu_template', 'dqe_template'], nom: 'le tableau des prix' },
   { types: ['acte_engagement_template'], nom: 'l’acte d’engagement' },
 ]
-const piecesReconnues = (documents: readonly Pick<ProjectDocument, 'type'>[]) => PIECES_CLES.filter(({ types }) => documents.some((d) => types.includes(d.type)))
+const piecesReconnues = (documents: readonly Pick<ProjectDocument, 'type'>[]) => PIECES_CLES.filter(({ types }) => documents.some((d) => types.some((type) => type === d.type || reunit(d.type, type))))
 
 /** Fichiers déposés, pièces clés reconnues (règlement, clauses, prix, engagement), et ce qui reste à classer. Rien sans pièce. */
 export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | 'file_size'>[], project?: Pick<Project, 'lots_detectes'> | null, lotUnique?: LotUnique | null): CarteResume[] {

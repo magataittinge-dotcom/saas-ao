@@ -25,7 +25,7 @@ from services.file_storage import FileStorage, _safe_filename, nom_depose
 from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
-from services.lot_detector import LotDetector
+from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
 from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
@@ -1681,7 +1681,7 @@ def update_project_document(
     # corrigé, et n'était jamais analysé.
     doc.related_lots = assign_document_lots(doc.file_name, doc.type)
     db.commit()
-    if len(types) > 1 and types & {"rc", "ccap", "autre"}:     # les seuls types que la recherche des lots distingue
+    if len(types) > 1 and types & TYPES_QUI_DISENT_LES_LOTS:
         _invalidate_lots_cache(project_id, db)
     if len(types) > 1 and types & set(TRAMES.values()):
         suivre_le_dossier(db, project_id, user.organization_id)
@@ -2069,7 +2069,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
         doc_texts = {
             p.file_name: (p.extracted_text or "")
             for p in doc_proxies
-            if (p.type or "autre") in ("rc", "ccap", "autre")
+            if (p.type or "autre") in TYPES_QUI_DISENT_LES_LOTS
         }
         besoin_filet = lot_fallback.filet_necessaire(doc_texts, lots or [], announced)
         if sans_ia and besoin_filet:

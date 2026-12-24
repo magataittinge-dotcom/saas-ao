@@ -313,7 +313,7 @@ export interface Project {
 
 /** Les types que le serveur sait poser (PROJECT_DOC_TYPES, backend/models/project.py ; tests/types-pieces.test.ts compare). */
 export type ProjectDocumentType =
-  | 'rc' | 'cctp' | 'ccap' | 'additif' | 'plan' | 'diagnostic' | 'notice' | 'dt' | 'pgc_sps' | 'planning' | 'autre'
+  | 'rc' | 'cctp' | 'ccap' | 'ccp' | 'pieces_reunies' | 'additif' | 'plan' | 'diagnostic' | 'notice' | 'dt' | 'pgc_sps' | 'planning' | 'autre'
   | 'dc1_template' | 'dc2_template' | 'acte_engagement_template' | 'dpgf_template' | 'bpu_template' | 'dqe_template'
   | 'cadre_reponse' | 'attestation_visite_template'
 

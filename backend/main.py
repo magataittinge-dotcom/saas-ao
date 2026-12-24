@@ -95,60 +95,6 @@ def _assert_migrations_current() -> None:
         )
 
 
-def _backfill_project_doc_types(version: str):
-    """One-shot backfill: re-run _detect_doc_type on every project_documents row
-    so that previously merged or unrecognized types get reclassified.
-    Idempotent via a per-version marker file in uploads/ (gitignored)."""
-    uploads_dir = Path(__file__).parent / "uploads"
-    uploads_dir.mkdir(exist_ok=True)
-    marker = uploads_dir / f".backfill_doc_types_{version}.done"
-    if marker.exists():
-        return
-
-    try:
-        from sqlalchemy.orm import sessionmaker
-        from collections import Counter
-
-        from routers.projects import _detect_doc_type
-        from models.project import ProjectDocument
-
-        SessionLocal = sessionmaker(bind=engine)
-        db = SessionLocal()
-        try:
-            docs = db.query(ProjectDocument).all()
-            if not docs:
-                marker.touch()
-                return
-
-            before = Counter(d.type for d in docs)
-            transitions: Counter = Counter()
-
-            for d in docs:
-                new_type = _detect_doc_type(d.file_name or "", "autre")
-                if new_type != d.type:
-                    transitions[(d.type, new_type)] += 1
-                    d.type = new_type
-
-            if transitions:
-                db.commit()
-
-            after = Counter(d.type for d in docs)
-            logger.info(
-                f"Backfill {version}: {len(docs)} project_documents inspected, "
-                f"{sum(transitions.values())} reclassified"
-            )
-            logger.info(f"  Before: {dict(before)}")
-            logger.info(f"  After:  {dict(after)}")
-            for (old, new), n in transitions.items():
-                logger.info(f"  {old} → {new}: {n}")
-        finally:
-            db.close()
-
-        marker.touch()
-    except Exception as e:
-        logger.warning("Backfill %s skipped: %s", version, motif(e))
-
-
 def _backfill_filename_encoding(version: str) -> None:
     """One-shot sanitisation of project_documents.file_name fields polluted by
     earlier broken cp437→latin-1 decoding. The control chars (U+0080-U+009F)
@@ -191,13 +137,11 @@ def _backfill_filename_encoding(version: str) -> None:
 
 
 def _run_data_backfills() -> None:
-    """One-shots de DONNÉES (pas du schéma), idempotents via marqueurs :
-    re-tag des types de documents + nettoyage d'encodage des noms de fichiers.
-    Distincts des migrations de schéma, désormais 100 % alembic (R14)."""
+    """One-shot de DONNÉES (pas du schéma), idempotent via un marqueur : nettoyage d'encodage des noms de fichiers.
+    Distinct des migrations de schéma, désormais 100 % alembic (R14)."""
     from sqlalchemy import inspect
     try:
         if inspect(engine).has_table("project_documents"):
-            _backfill_project_doc_types(version="v3")
             _backfill_filename_encoding(version="v4")
     except Exception as exc:
         logger.warning("Backfills de données ignorés: %s", motif(exc))

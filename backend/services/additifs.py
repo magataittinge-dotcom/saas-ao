@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any, Optional
 
-from models.project import TYPE_ADDITIF
+from models.project import TYPE_ADDITIF, types_portant
 from services.critical_fields import (
     _MONTHS_FR, _excerpt_around, _position_d_origine, _strip_accents, _time_near_date, parse_french_date,
 )
@@ -96,7 +96,8 @@ _PLUS_RECENTES = {"rc": " (le RC du dossier est plus récent que lui)", "ccap": 
 def entete(additif, pieces: Iterable) -> str:
     """L'en-tête de l'additif dans le texte d'une passe. Un RC ou un CCAP déposé un autre jour, après lui, ne se corrige pas par lui."""
     apres = {p.type for p in pieces if _jour(p) > _jour(additif)}
-    return _DEBUT + additif.file_name + "".join(note for type_, note in _PLUS_RECENTES.items() if type_ in apres) + _FIN + "\n"
+    notes = (note for type_, note in _PLUS_RECENTES.items() if not apres.isdisjoint(types_portant(type_)))
+    return _DEBUT + additif.file_name + "".join(notes) + _FIN + "\n"
 
 
 def lire_entete(texte: str) -> Optional[tuple[str, frozenset]]:

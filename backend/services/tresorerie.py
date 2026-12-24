@@ -14,6 +14,7 @@ Champ absent du CCAP → ligne omise (jamais de « non trouvé » anxiogène).
 import re
 from typing import List, Optional
 
+from models.project import types_portant
 from services import additifs
 from services.critical_fields import _find_in_docs  # helper de sourcing partagé
 
@@ -144,7 +145,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
             # perdent leur casse dans le texte normalisé des helpers).
             formule = None
             for doc in docs:
-                if (getattr(doc, "type", "") or "") not in ("ccap", "rc"):
+                if (getattr(doc, "type", "") or "") not in types_portant("ccap", "rc"):
                     continue
                 m_formule = _FORMULE.search(getattr(doc, "extracted_text", None) or "")
                 if m_formule:

@@ -5,6 +5,7 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
+from models.project import types_portant
 from services.journaux import fichier_sans_nom, motif
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
@@ -765,7 +766,7 @@ def _extract_description_excerpt(text: str, line_idx: int, lines: List[str]) -> 
 def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     """Extract lots from document text (RC, CCAP, or any doc with RC markers)."""
     is_rc_content = bool(_RC_MARKER.search(text[:5000]))
-    nombre = 500 if doc_type in ("rc", "ccap") or is_rc_content else 200
+    nombre = 500 if doc_type in (*types_portant("rc"), "ccap") or is_rc_content else 200
     # Des lignes bornées, sans suite de blancs : les motifs relisent une suite autant de fois qu'elle a de signes, et tout le serveur
     # attend pendant ce temps. « Lot » suivi de 20 000 espaces l'arrêtait dix secondes ; le double, quatre fois plus.
     scan_lines = [re.sub(r'[^\S\t]+', ' ', ligne[:2000]) for ligne in text.splitlines()[:nombre]]
@@ -959,7 +960,7 @@ def _detect_lots_from_filenames(filenames: List[str]) -> List[LotDetection]:
 def _noms_du_rc(dets: List[LotDetection], doc_type: str) -> None:
     """Le règlement de consultation fait foi pour les noms : à confiance égale, son
     libellé prime sur celui du CCAP ou d'une autre pièce."""
-    if doc_type == "rc":
+    if doc_type in types_portant("rc"):
         for d in dets:
             d.nom_confidence = d.confidence + 5
 
@@ -1174,10 +1175,13 @@ def _noms_sans_doublon(merged: List[LotDetection]) -> None:
 
 # ─── Main entry point ─────────────────────────────────────────────────────────
 
+TYPES_QUI_DISENT_LES_LOTS = frozenset({*types_portant("rc", "ccap"), "autre"})
+
+
 def _dit_les_lots(doc) -> bool:
     """Le texte de cette pièce peut-il porter la liste des lots ? Pas celui d'un cadre de mémoire ou d'un formulaire, dont les titres
     numérotés (« 1 – Mode opératoire ») se liraient comme un tableau de lots, ni celui d'un CCTP, qui cite les autres lots."""
-    return (getattr(doc, 'type', None) or 'autre') in ("rc", "ccap", "autre") or bool(_ANNEXE_FNAME.search(doc.file_name))
+    return (getattr(doc, 'type', None) or 'autre') in TYPES_QUI_DISENT_LES_LOTS or bool(_ANNEXE_FNAME.search(doc.file_name))
 
 
 def detect_all_lots(
@@ -1291,7 +1295,7 @@ def detect_all_lots(
 
         # Placeholder text = no useful content, skip unless key doc
         is_placeholder = text_to_scan.startswith("[document volumineux")
-        if is_placeholder and doc_type in ("rc", "ccap"):
+        if is_placeholder and doc_type in types_portant("rc", "ccap"):
             # Key doc with placeholder — re-read from disk (first 10 pages only)
             if uploads_root and doc.file_url:
                 rel = doc.file_url.removeprefix("/uploads/")
@@ -1369,7 +1373,7 @@ def extract_announced_from_docs(documents) -> Optional[int]:
     """Scanne les documents (RC/CCAP en priorité) pour le nombre annoncé."""
     prioritized = sorted(
         documents,
-        key=lambda d: 0 if (getattr(d, "type", "") or "") in ("rc", "ccap") else 1,
+        key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc", "ccap") else 1,
     )
     for doc in prioritized:
         text = getattr(doc, "extracted_text", None) or ""

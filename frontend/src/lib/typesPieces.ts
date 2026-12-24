@@ -6,6 +6,8 @@ const LIBELLES: Record<ProjectDocumentType, string> = {
   rc: 'Règlement de la consultation (RC)',
   cctp: 'Clauses techniques (CCTP)',
   ccap: 'Clauses administratives (CCAP)',
+  ccp: 'Clauses administratives et techniques (CCP)',
+  pieces_reunies: 'Règlement et clauses en un fichier',
   additif: 'Additif ou réponse de l’acheteur',
   acte_engagement_template: "Acte d’engagement",
   dpgf_template: 'Tableau des prix (DPGF)',
@@ -25,6 +27,12 @@ const LIBELLES: Record<ProjectDocumentType, string> = {
   attestation_visite_template: 'Attestation de visite',
 }
 
+/** Les fichiers qui en réunissent plusieurs, et lesquelles (PIECES_REUNIES, backend/models/project.py). */
+const REUNIES: Record<string, readonly string[]> = { ccp: ['ccap', 'cctp'], pieces_reunies: ['rc', 'ccap', 'cctp'] }
+
+/** Un fichier de ce type réunit-il cette pièce à d'autres ? */
+export const reunit = (type: string, piece: string): boolean => (REUNIES[type] ?? []).includes(piece)
+
 // Anciennes chaînes que le serveur n'accepte plus comme type.
 const ALIAS: Record<string, ProjectDocumentType> = {
   dpgf: 'dpgf_template',
@@ -33,7 +41,7 @@ const ALIAS: Record<string, ProjectDocumentType> = {
 
 // Types proposés dans la liste déroulante (ordre d'affichage).
 const CHOISISSABLES: readonly ProjectDocumentType[] = [
-  'rc', 'cctp', 'ccap', 'additif', 'acte_engagement_template', 'dpgf_template', 'bpu_template', 'dqe_template',
+  'rc', 'cctp', 'ccap', 'ccp', 'pieces_reunies', 'additif', 'acte_engagement_template', 'dpgf_template', 'bpu_template', 'dqe_template',
   'plan', 'notice', 'diagnostic', 'dt', 'pgc_sps', 'planning', 'autre',
 ]
 
