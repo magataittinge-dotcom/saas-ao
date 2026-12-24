@@ -16,7 +16,7 @@ settings = get_settings()
 
 UPLOADS_ROOT = Path(__file__).parent.parent / "uploads"
 
-NOM_MAX = 255               # signes : colonnes `file_name` et `dpgf_remplie_name`
+NOM_MAX = 255               # signes : colonnes `file_name`
 _NOM_DISQUE_MAX = 180       # octets, sur les 255 d'un nom de fichier : l'identifiant devant et les suffixes des conversions s'y ajoutent
 
 

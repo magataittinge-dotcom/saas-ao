@@ -70,6 +70,11 @@ class ChecklistItemResponse(BaseModel):
     signature_confirmed: bool = False
     lot: Optional[str] = None   # NULL = pièce commune ; 'lotN' = pièce du lot
 
+    @field_validator("lot")
+    @classmethod
+    def _dossier_entier(cls, v: Optional[str]) -> Optional[str]:
+        return None if v == "all" else v    # lue dans le dossier entier : aucun lot à dire
+
     @field_validator("details")
     @classmethod
     def _details_sans_note(cls, v: Optional[str]) -> Optional[str]:

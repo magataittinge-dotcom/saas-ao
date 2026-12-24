@@ -131,9 +131,7 @@ def entreprise(db_session, test_user, uploads):
     org = db_session.get(Organization, test_user.organization_id)
     org.name = "Bâti & Fils"
     org.logo_url = _deposer(uploads, f"organizations/{org.id}/vault/1-ENTETE_2019_def.png", b"LOGO")
-    ao = Project(id="ao-1", organization_id=org.id, name="Réfection : école J. Ferry / lot 3",
-                 dpgf_remplie_url=_deposer(uploads, "projects/ao-1/dpgf_remplie/2-prix.xlsx", b"PRIX"),
-                 dpgf_remplie_name="DPGF école.xlsx")
+    ao = Project(id="ao-1", organization_id=org.id, name="Réfection : école J. Ferry / lot 3")
     jete = Project(id="ao-2", organization_id=org.id, name="Réfection : école J. Ferry / lot 3")
     jete.deleted_at = datetime(2026, 12, 1)
     db_session.add_all([ao, jete])
@@ -146,6 +144,8 @@ def entreprise(db_session, test_user, uploads):
                         file_url=_deposer(uploads, "projects/ao-1/dce/4-cctp.pdf", b"autre CCTP")),
         ProjectDocument(id="p-3", project_id="ao-1", type="autre", file_name="DC1 signé.pdf", is_user_completed=True,
                         file_url=_deposer(uploads, "ao-1/completed/5-DC1.pdf", b"DC1")),
+        ProjectDocument(id="p-5", project_id="ao-1", type="dpgf_template", file_name="DPGF école.xlsx", is_user_completed=True,
+                        file_url=_deposer(uploads, "projects/ao-1/completed/2-prix.xlsx", b"PRIX")),
         ProjectDocument(id="p-4", project_id="ao-2", type="rc", file_name="RC.pdf",
                         file_url=_deposer(uploads, "projects/ao-2/dce/6-RC.pdf", b"RC jete")),
         Document(id="d-1", organization_id=org.id, type="urssaf", file_name="URSSAF 2026.pdf",
@@ -167,7 +167,7 @@ FICHIERS = {
     f"{AO}/Dossier reçu/CCTP.pdf": b"CCTP recu",
     f"{AO}/Dossier reçu/cctp (2).pdf": b"autre CCTP",
     f"{AO}/Pièces remplies/DC1 signé.pdf": b"DC1",
-    f"{AO}/DPGF école.xlsx": b"PRIX",
+    f"{AO}/Pièces remplies/DPGF école.xlsx": b"PRIX",
     f"{JETE}/Dossier reçu/RC.pdf": b"RC jete",
     "Coffre-fort/URSSAF 2026.pdf": b"URSSAF",
     "Coffre-fort/Corbeille/Kbis.pdf": b"KBIS",
@@ -186,7 +186,7 @@ def test_chaque_fichier_est_joint_sous_un_nom_lisible_et_les_donnees_y_menent(db
     donnees = _donnees(archive)
     pieces = {p["id"]: p for p in donnees["pieces-des-dossiers"]}
     assert archive.read(pieces["p-2"]["file_url"]) == b"autre CCTP"
-    assert archive.read(donnees["appels-d-offres"][0]["dpgf_remplie_url"]) == b"PRIX"
+    assert archive.read(pieces["p-5"]["file_url"]) == b"PRIX"
     assert archive.read(donnees["entreprise"][0]["logo_url"]) == b"LOGO"
     assert "TEXTE LU" not in json.dumps(donnees) and "pdf_preview_url" not in pieces["p-1"]
 

@@ -4,6 +4,7 @@ Candidature checklist endpoints.
 * GET    /{project_id}/checklist                              — read full checklist
 * POST   /{project_id}/checklist/{item_id}/upload-completed   — upload a user-filled template
                                                                 (source_kind='dce_template')
+* POST   /{project_id}/dpgf-upload                            — add a price table the dossier does not ask for
 * PUT    /{project_id}/checklist/{item_id}/link               — link an existing vault doc
                                                                 (source_kind='vault')
 """
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
-from models.project import ProjectDocument
+from models.project import TYPE_DPGF, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
@@ -76,13 +77,10 @@ def get_checklist_score(
     Les ⚠️ (warning : présente mais problème) et les expirées ne comptent
     pas conformes ; les non_applicable sortent du dénominateur."""
     from services.ai.checklist_matcher import conformity_score
-    from services.checklist_builder import sync_vault_lines_safe
+    from services.checklist_builder import lignes_du_dossier, sync_vault_lines_safe
     _get_project_or_404(project_id, user.organization_id, db)
     sync_vault_lines_safe(db, project_id, user.organization_id)  # B1 : état du jour
-    items = db.query(ChecklistItem).filter(
-        ChecklistItem.project_id == project_id,
-    ).all()
-    return conformity_score(items)
+    return conformity_score(lignes_du_dossier(db, project_id).all())
 
 
 @router.get("/{project_id}/checklist", response_model=List[ChecklistItemResponse])
@@ -93,8 +91,8 @@ def get_checklist(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """Checklist typée du projet. Filet paresseux : si le projet est analysé
-    (des exigences candidature/offre existent) mais qu'aucune checklist n'a
+    """Checklist typée du dossier ouvert. Filet paresseux : si le projet est analysé
+    (des exigences existent) mais qu'aucune checklist n'a
     encore été matérialisée — cas des projets antérieurs au builder ou dont la
     génération de fin d'analyse a échoué — on la génère à la volée (déterministe,
     0 € API) pour que l'utilisateur n'ait JAMAIS à cliquer sur « Générer »."""
@@ -105,10 +103,7 @@ def get_checklist(
     has_checklist = db.query(ChecklistItem.id).filter(
         ChecklistItem.project_id == project_id).first() is not None
     if not has_checklist:
-        analyzed = db.query(ComplianceItem.id).filter(
-            ComplianceItem.project_id == project_id,
-            ComplianceItem.category.in_(("candidature", "offre")),
-        ).first() is not None
+        analyzed = db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project_id).first() is not None
         if analyzed:
             from services.checklist_builder import generate_checklist_from_db
             try:
@@ -119,19 +114,18 @@ def get_checklist(
 
     # B1 — une pièce expirée ou retirée du coffre depuis la génération ne
     # reste pas « Conforme » à l'écran (le ZIP l'écarte).
-    from services.checklist_builder import sync_vault_lines_safe
+    from services.checklist_builder import lignes_du_dossier, sync_vault_lines_safe
     sync_vault_lines_safe(db, project_id, user.organization_id)
 
-    items = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()
-    return _avec_le_fait_jointe(db, project, items, user.organization_id)
+    return _avec_le_fait_jointe(db, project, lignes_du_dossier(db, project_id).all(), user.organization_id)
 
 
 def _avec_le_fait_jointe(db: Session, project, items, org_id: str) -> list:
     """« Jointe » à l'écran Vérification, avec la même règle que l'Export : le
-    plan du ZIP dit ce qui part (routers/export._plan_du_zip, _etat_piece)."""
+    plan du ZIP dit ce qui part (routers/export._plan_du_zip, lignes_lues)."""
     from sqlalchemy.orm import defer
     from models.memoire import MemoireTechnique
-    from routers.export import _etat_piece, _fin_validite_liee, _plan_du_zip
+    from routers.export import _plan_du_zip, lignes_lues
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project.id).all())
@@ -142,14 +136,7 @@ def _avec_le_fait_jointe(db: Session, project, items, org_id: str) -> list:
         Document.deleted_at.is_(None)).all()} if lies else {}
     plan = _plan_du_zip(db, project, org_id, checklist_items=items, project_docs=project_docs,
                         memoire=memoire, docs_par_id=docs_lies, nommer=False)
-    docs_projet = {d.id: d for d in project_docs}
-    reponse = []
-    for item in items:
-        ligne = ChecklistItemResponse.model_validate(item)
-        ligne.jointe, ligne.piece_nom, ligne.valable_jusqu_au = _etat_piece(item, docs_lies, docs_projet, plan)
-        ligne.valable_jusqu_au = ligne.valable_jusqu_au or _fin_validite_liee(item, docs_lies)
-        reponse.append(ligne)
-    return reponse
+    return lignes_lues(items, docs_lies, project_docs, plan)
 
 
 @router.post(
@@ -166,9 +153,6 @@ async def upload_completed_template(
     db: Session = Depends(get_db),
 ):
     """Dépôt d'un formulaire rempli (DC1 signé, acte d'engagement, tableau de prix) sur sa ligne : il remplace le précédent."""
-    from models.organization import Organization
-    from services.raison_sociale import raison_sociale_de
-
     _get_project_or_404(project_id, user.organization_id, db)
     item = _get_checklist_item_or_404(item_id, project_id, db)
 
@@ -178,8 +162,36 @@ async def upload_completed_template(
             detail="Cette pièce ne se remplit pas à partir d’un modèle du dossier : joignez-la depuis le coffre-fort.",
         )
 
-    raw_name = file.filename or ""
-    safe_name = nom_depose(Path(raw_name).name)  # strip any path components → defeats traversal
+    reponse = await _recevoir_rempli(request, project_id, file, formulaires_remplis.type_de(item), item_id, user, db)
+    if reponse is None:
+        raise HTTPException(status_code=404, detail=_LIGNE_DISPARUE)
+    return reponse
+
+
+@router.post("/{project_id}/dpgf-upload", response_model=ChecklistItemResponse)
+@limiter.limit("10/minute")
+async def upload_filled_dpgf(
+    request: Request,
+    project_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Dépôt d'un tableau de prix quand le dossier n'en demande pas : il prend sa ligne dans la liste, comme les autres."""
+    _get_project_or_404(project_id, user.organization_id, db)
+    reponse = await _recevoir_rempli(request, project_id, file, TYPE_DPGF, None, user, db)
+    if reponse is None:
+        raise HTTPException(status_code=409, detail="Un tableau de prix est déjà déposé dans ce dossier. Rechargez la page pour le voir.")
+    return reponse
+
+
+async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, type_: str, ligne_id: Optional[str],
+                           user: User, db: Session) -> Optional[ChecklistItemResponse]:
+    """Reçoit, contrôle et range un formulaire rempli (`formulaires_remplis.deposer`). None : aucune ligne ne l'a pris."""
+    from models.organization import Organization
+    from services.raison_sociale import raison_sociale_de
+
+    safe_name = nom_depose(Path(file.filename or "").name)  # strip any path components → defeats traversal
     if not safe_name or ".." in safe_name:
         raise HTTPException(status_code=400, detail="Ce nom de fichier n’est pas accepté. Renommez le fichier, puis déposez-le de nouveau.")
 
@@ -194,24 +206,22 @@ async def upload_completed_template(
         abs_path = UPLOADS_ROOT / rel_path
         await recu.enregistrer_sous(abs_path)   # copie hors de la boucle
 
-    type_ = formulaires_remplis.type_de(item)
     org = db.get(Organization, user.organization_id)
     raison_sociale, siret = raison_sociale_de(org, db), getattr(org, "siret", None)
 
     def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
         controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret)
-        ligne = formulaires_remplis.deposer(db, project_id, item_id, user, url=f"/uploads/{rel_path.as_posix()}",
+        ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=f"/uploads/{rel_path.as_posix()}",
                                             nom=safe_name, taille=file_size, controle=controle)
         return ChecklistItemResponse.model_validate(ligne) if ligne is not None else None
 
+    reponse = None
     try:
         reponse = await asyncio.to_thread(ranger)
-        if reponse is None:
-            raise HTTPException(status_code=404, detail=_LIGNE_DISPARUE)
-    except Exception:       # rien n'est rangé : le fichier ne reste pas seul sur le disque
-        abs_path.unlink(missing_ok=True)
-        raise
+    finally:
+        if reponse is None:     # rien n'est rangé : le fichier ne reste pas seul sur le disque
+            abs_path.unlink(missing_ok=True)
     return reponse
 
 

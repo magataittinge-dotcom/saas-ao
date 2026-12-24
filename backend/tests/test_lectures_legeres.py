@@ -69,8 +69,8 @@ def test_export_une_requete_pour_toutes_les_pieces_liees(client, db_session, tes
     with _Requetes() as r:
         resp = client.get("/api/projects/proj-exp/export/detail")
     assert resp.status_code == 200, resp.text
-    noms = {c["linked_document_name"] for c in resp.json()["checklist_items"]}
-    assert noms == {f"piece-{i}.pdf" for i in range(6)} | {None}
+    pieces = resp.json()["checklist_items"]
+    assert {p["id"] for p in pieces if p["linked_document_id"]} == {f"ci-{i}" for i in range(6)}
     assert "SECRET_AUTRE_ORG" not in resp.text
     assert sum(1 for s in r.sql if "FROM documents" in s) == 1
     # textes extraits non lus en bloc (seul celui du RC, à la demande)

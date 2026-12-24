@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from models.checklist_item import ChecklistItem
 from models.project import PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from services import dpgf_checker
-from services.checklist_builder import statut_du_depot, une_seule_generation
+from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
 from services.controle_formulaire import controle_formulaire_rempli
 from services.document_processor import DocumentProcessor
 from services.file_storage import FileStorage
@@ -49,15 +49,16 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
     return {cle: valeur for cle, valeur in releve.items() if valeur} or None
 
 
-def deposer(db: Session, project_id: str, ligne_id: str, user, *, url: str, nom: str, taille: int,
+def deposer(db: Session, project_id: str, ligne_id: Optional[str], user, *, url: str, nom: str, taille: int,
             controle: Optional[dict]) -> Optional[ChecklistItem]:
-    """Pose le fichier sur sa ligne et efface celui qu'il remplace, d'un seul tenant. None : la ligne n'est plus dans la liste.
+    """Pose le fichier sur sa ligne et efface celui qu'il remplace, d'un seul tenant. Sans `ligne_id`, un tableau de prix que le
+    dossier ne demande pas : il ne remplace rien. None : la ligne n'est plus dans la liste, ou ce tableau y est déjà.
 
     La liste peut être refaite pendant que le fichier se lit : la ligne est relue sous le verrou des générations, que deux
     dépôts simultanés prennent aussi l'un après l'autre."""
     une_seule_generation(db, project_id)
     lignes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing()
-    ligne = lignes.filter(ChecklistItem.id == ligne_id).first()
+    ligne = lignes.filter(ChecklistItem.id == ligne_id).first() if ligne_id else ligne_pour_un_tableau(db, project_id)
     if ligne is None:
         return None
     piece = ProjectDocument(project_id=project_id, type=type_de(ligne), file_url=url, file_name=nom, file_size=taille,

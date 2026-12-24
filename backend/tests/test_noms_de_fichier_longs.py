@@ -11,7 +11,7 @@ import pytest
 
 from models.document import Document
 from models.organization import Organization
-from models.project import Project, ProjectDocument
+from models.project import ProjectDocument
 from services.file_storage import NOM_MAX, _safe_filename, nom_depose
 from tests.test_depots_plafonnes import _xlsx
 from tests.test_quota_stockage_s06 import PDF, _fichiers, _image, projet  # noqa: F401 (projet : fixture)
@@ -68,7 +68,6 @@ def test_un_nom_long_est_accepte_et_garde_son_extension(client, db_session, test
     assert r.status_code == 200, r.text
     db_session.expire_all()
     noms = [n for (n,) in db_session.query(ProjectDocument.file_name)] + [n for (n,) in db_session.query(Document.file_name)]
-    noms += [n for (n,) in db_session.query(Project.dpgf_remplie_name) if n]
     range_, = [n for n in noms if n != "RC.pdf"]
     assert range_ == nom if longueur <= NOM_MAX else 240 < len(range_) <= NOM_MAX
     assert range_.startswith(PHRASE) and range_.endswith(extension)

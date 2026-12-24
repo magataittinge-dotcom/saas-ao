@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_PIECES_CLES
+from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
 from schemas.project import PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
 from schemas.document import PieceDeposeeResponse, ProjectDocumentResponse
 from routers.auth import get_auth_user
@@ -29,9 +29,10 @@ from services.document_tagger import assign_document_lots
 from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.ai import modeles
 from services import stockage, upload_validation
-from services.checklist_builder import generate_checklist_from_db, lacher_les_pieces
+from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
+from services.pieces_par_lot import TRAMES
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 from services.versions_pieces import Dossier, Piece
@@ -266,19 +267,19 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
     ):
         return 'dpgf_template'
     if re.search(
-        tok('dpgf') + r'|d[eé]composition.{0,12}prix|'
+        r'dpgf|d[eé]composition.{0,12}prix|'       # « CDPGF », « DPGF01 »
         r'prix.{0,6}global|prix.{0,6}forfaitaire',
         norm,
     ):
         return 'dpgf_template'
 
     # ── 5. BPU — Bordereau de Prix Unitaire ───────────────────────────────
-    if re.search(tok('bpu') + r'|bordereau.{0,6}prix|prix.{0,6}unitaire', norm):
+    if re.search(r'bpu|bordereau.{0,6}prix|prix.{0,6}unitaire', norm):
         return 'bpu_template'
 
     # ── 6. DQE — Détail Quantitatif Estimatif ─────────────────────────────
     if re.search(
-        tok('dqe') + r'|d[eé]tail.{0,6}quantitatif|quantitatif.{0,6}estimatif',
+        r'dqe|d[eé]tail.{0,6}quantitatif|quantitatif.{0,6}estimatif',
         norm,
     ):
         return 'dqe_template'
@@ -906,6 +907,7 @@ async def upload_project_document(
 
             if docs or relues:
                 _invalidate_lots_cache(project_id, db)
+            await _suivre_les_trames(db, project_id, user.organization_id, docs)
             _mark_step_1_complete(project, db)
 
             print(f"[TIMING] endpoint returning response (total: {_time.monotonic()-_t0:.2f}s)", flush=True)
@@ -935,6 +937,7 @@ async def upload_project_document(
                 type, project_id, user.organization_id, background_tasks, db, dossier,
             )
             _invalidate_lots_cache(project_id, db)
+            await _suivre_les_trames(db, project_id, user.organization_id, [doc])
         _mark_step_1_complete(project, db)
         response = PieceDeposeeResponse(**ProjectDocumentResponse.model_validate(doc).model_dump(),
                                         **dossier.constat().model_dump())
@@ -954,6 +957,12 @@ async def upload_project_document(
             spool.close()
         except Exception:
             pass
+
+
+async def _suivre_les_trames(db: Session, project_id: str, org_id: str, ajoutees: List[ProjectDocument]) -> None:
+    """Un tableau de prix ou un formulaire ajouté après l'analyse prend sa ligne dans la liste des pièces."""
+    if {d.type for d in ajoutees} & set(TRAMES.values()):
+        await asyncio.to_thread(suivre_le_dossier, db, project_id, org_id)      # hors de la boucle : verrou de la liste
 
 
 def _mark_step_1_complete(project: Project, db: Session) -> None:
@@ -1634,7 +1643,9 @@ async def _handle_zip_upload(
 
 
 @router.patch("/{project_id}/documents/{doc_id}", response_model=ProjectDocumentResponse)
+@limiter.limit("60/minute")
 def update_project_document(
+    request: Request,
     project_id: str,
     doc_id: str,
     payload: ProjectDocumentUpdate,
@@ -1655,6 +1666,8 @@ def update_project_document(
     db.commit()
     if len(types) > 1 and types & {"rc", "ccap", "autre"}:     # les seuls types que la recherche des lots distingue
         _invalidate_lots_cache(project_id, db)
+    if len(types) > 1 and types & set(TRAMES.values()):
+        suivre_le_dossier(db, project_id, user.organization_id)
     db.refresh(doc)
     return doc
 
@@ -1674,11 +1687,7 @@ def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[Proj
         except OSError as exc:      # il partira avec le dossier de l'AO
             logger.warning("Fichier d'une pièce supprimée resté sur le disque (projet %s) : %s", project_id, motif(exc))
     if liste_a_refaire:
-        try:
-            generate_checklist_from_db(db, project_id, org_id)
-        except Exception as exc:    # les pièces sont bien supprimées ; « Actualiser » refait la liste
-            db.rollback()
-            logger.error("Liste des pièces non refaite après une suppression, projet %s : %s", project_id, motif(exc))
+        suivre_le_dossier(db, project_id, org_id)
     # Invalidate lots cache after document removal (AMÉLIORATION 7) ; un formulaire rempli n'en a jamais donné aucun
     if recues:
         _invalidate_lots_cache(project_id, db)
@@ -2145,21 +2154,24 @@ def rename_lot(
 
 
 @router.post("/{project_id}/lots/select", response_model=ProjectResponse)
+@limiter.limit("30/minute")
 def select_lot(
+    request: Request,
     project_id: str,
     payload: LotSelectPayload,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """Enregistre le lot choisi. N'avance PAS l'étape (B1) : l'étape Lots est cochée et l'AO passe à l'étape 3
-    quand la lecture est effectivement lancée (POST /analyze) — un lancement en échec (pré-vol IA, quota) laisse
-    l'AO sur Lots."""
+    """Enregistre le lot choisi, avec son acte d'engagement et son tableau de prix dans la liste des pièces. N'avance PAS
+    l'étape (B1) : l'étape Lots est cochée et l'AO passe à l'étape 3 quand la lecture est effectivement lancée
+    (POST /analyze) — un lancement en échec (pré-vol IA, quota) laisse l'AO sur Lots."""
     project = _get_project_or_404(project_id, user.organization_id, db)
 
-    project.selected_lot = payload.lot_id or None
+    avant, project.selected_lot = project.selected_lot, payload.lot_id or None
     project.selected_lot_name = abreger(payload.lot_name, 255) or None
-
     db.commit()
+    if project.selected_lot != avant:
+        suivre_le_dossier(db, project_id, user.organization_id)
     db.refresh(project)
     return project
 
@@ -2204,7 +2216,6 @@ def get_go_no_go_score(
     For a full IA-backed scoring we have a P1 follow-up using the
     `scoring-offres-expert` skill.
     """
-    from models.checklist_item import ChecklistItem
     from models.memoire import MemoireTechnique
     from models.reference import Reference
 
@@ -2237,7 +2248,7 @@ def get_go_no_go_score(
     breakdown["temps"] = {"score": time_score, "max": 25, "message": time_msg}
 
     # 2. Checklist completion (worth 25 pts)
-    items = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()
+    items = lignes_du_dossier(db, project_id).all()
     if items:
         present = sum(1 for i in items if i.status in ("present", "non_applicable"))
         ratio = present / len(items)
@@ -2279,13 +2290,12 @@ def get_go_no_go_score(
     else:
         breakdown["memoire"] = {"score": 0, "max": 15, "message": "Mémoire non généré"}
 
-    # 5. DPGF filled (worth 15 pts)
-    if project.dpgf_remplie_url:
-        check = project.dpgf_remplie_check or {}
-        if check.get("valid"):
-            breakdown["dpgf"] = {"score": 15, "max": 15, "message": "DPGF remplie validée"}
-        else:
-            breakdown["dpgf"] = {"score": 8, "max": 15, "message": "DPGF déposée mais avec warnings"}
+    # 5. Price tables filled (worth 15 pts)
+    tableaux = [i for i in items if i.document_type_required in TYPES_GRILLES_DE_PRIX and i.status != "non_applicable"]
+    if tableaux and all(i.status == "present" for i in tableaux):
+        breakdown["dpgf"] = {"score": 15, "max": 15, "message": "DPGF remplie validée"}
+    elif any(i.completed_project_doc_id for i in tableaux):
+        breakdown["dpgf"] = {"score": 8, "max": 15, "message": "DPGF déposée mais avec warnings"}
     else:
         breakdown["dpgf"] = {"score": 0, "max": 15, "message": "DPGF non déposée"}
 

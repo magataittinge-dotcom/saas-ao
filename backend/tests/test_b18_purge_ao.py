@@ -79,7 +79,7 @@ def test_simulation_compte_sans_rien_supprimer(db_session, test_org, racine, cap
     _projet(db_session, "vieux", test_org.id, jours_supprime=40)
     _piece(db_session, "vieux", "dce/a.pdf")
     f1 = _ecrire(racine, "vieux", "dce/a.pdf", b"a" * 2048)
-    f2 = _ecrire(racine, "vieux", "dpgf_remplie/b.xlsx", b"b" * 1024)
+    f2 = _ecrire(racine, "vieux", "completed/b.xlsx", b"b" * 1024)
     db_session.commit()
 
     with caplog.at_level(logging.INFO, logger="services.purge_ao"):
@@ -243,17 +243,17 @@ def test_piece_du_coffre_fort_encore_rattachee_est_conservee(db_session, test_or
 
 def test_piece_partagee_avec_un_autre_ao_non_purge_est_conservee(db_session, test_org, racine):
     _projet(db_session, "vieux", test_org.id, jours_supprime=60)
-    _projet(db_session, "actif", test_org.id, jours_supprime=None,
-            dpgf_remplie_url="/uploads/projects/vieux/dpgf_remplie/d.xlsx")
+    _projet(db_session, "actif", test_org.id, jours_supprime=None)
     _piece(db_session, "vieux", "dce/commune.pdf")
     _piece(db_session, "actif", "x.pdf").file_url = "/uploads/projects/vieux/dce/commune.pdf"
+    _piece(db_session, "actif", "y.pdf").pdf_preview_url = "/uploads/projects/vieux/dce/apercu.pdf"
     commune = _ecrire(racine, "vieux", "dce/commune.pdf")
-    dpgf = _ecrire(racine, "vieux", "dpgf_remplie/d.xlsx")
+    apercu = _ecrire(racine, "vieux", "dce/apercu.pdf")
     seule = _ecrire(racine, "vieux", "dce/seule.pdf")
     db_session.commit()
 
     bilan = _purger(db_session, racine, active=True)
-    assert commune.exists() and dpgf.exists()
+    assert commune.exists() and apercu.exists()
     assert not seule.exists()
     assert bilan.conserves == 2
 

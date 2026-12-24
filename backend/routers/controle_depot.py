@@ -10,12 +10,12 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session, defer
 
 from database import get_db
-from models.checklist_item import ChecklistItem
 from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
+from services.checklist_builder import lignes_du_dossier
 from services.controle_fichiers_zip import (
     FichierAControler, controler_fichiers, ligne_memoire, limite_de_taille,
 )
@@ -27,7 +27,7 @@ router = APIRouter()
 
 # Fichiers dont le texte est cherché : ceux que l'entreprise a remplis (formulaires, DPGF). Les pièces du coffre
 # (attestations, souvent des scans) ne portent jamais un « [À COMPLÉTER » de Synorix.
-_GENRES_LUS = ("complete", "dpgf_remplie")
+_REMPLI = "complete"
 
 
 def _lecteur(chemin):
@@ -50,7 +50,7 @@ def controle_des_fichiers(
     memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project.id).first()
     project_docs = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project.id).all())
-    checklist_items = db.query(ChecklistItem).filter(ChecklistItem.project_id == project.id).all()
+    checklist_items = lignes_du_dossier(db, project.id).all()
     lies = {i.linked_document_id for i in checklist_items if i.linked_document_id}
     docs_par_id = {d.id: d for d in db.query(Document).filter(
         Document.id.in_(lies), Document.organization_id == user.organization_id,
@@ -82,7 +82,7 @@ def controle_des_fichiers(
             cle = (str(entree.chemin.resolve()), etat.st_size, etat.st_mtime_ns)
         except OSError:
             taille, cle = None, None
-        lire = _lecteur(entree.chemin) if entree.genre in _GENRES_LUS else None
+        lire = _lecteur(entree.chemin) if entree.genre == _REMPLI else None
         fichiers.append(FichierAControler(chemin_zip, taille, lire, cle if lire else None))
 
     lignes = controler_fichiers(fichiers, limite)

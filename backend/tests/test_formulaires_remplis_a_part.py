@@ -15,6 +15,7 @@ from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 from services import ancres_projet, lecture_pieces, run_reconciliation
+from services.checklist_builder import generate_checklist_from_db
 from tests.pdf_fabrique import pdf_texte
 
 AO = "ao-remplis"
@@ -193,7 +194,7 @@ def test_voir_dans_le_dossier_ouvre_la_piece_de_l_acheteur(ao, cite):
     assert ancres_projet.piece_de(ao, exigence).id == "ae-2"
 
 
-def test_l_export_rend_la_trame_de_l_acheteur_pas_le_tableau_rempli(client, ao):
+def test_l_export_rend_la_trame_de_l_acheteur_pas_le_tableau_rempli(client, ao, test_org):
     """« Télécharger la trame » rendait le tableau rempli, avec les prix de l'entreprise, dès qu'il était rangé avant elle."""
     ao.add_all([
         ProjectDocument(id="dpgf-rempli", project_id=AO, type="dpgf_template", file_name="DPGF.xlsx",
@@ -201,11 +202,16 @@ def test_l_export_rend_la_trame_de_l_acheteur_pas_le_tableau_rempli(client, ao):
         ProjectDocument(id="dpgf-trame", project_id=AO, type="dpgf_template", file_name="DPGF.xlsx", file_url="/uploads/trame.xlsx"),
     ])
     ao.commit()
-    assert _lire(client, "/export/detail")["dpgf_info"]["file_id"] == "dpgf-trame"
+
+    def trames():
+        generate_checklist_from_db(ao, AO, test_org.id)
+        return [l["template_project_doc_id"] for l in _lire(client, "/export/detail")["checklist_items"]
+                if l["document_type_required"] == "dpgf_template"]
+    assert trames() == ["dpgf-trame"]
+    ao.query(ChecklistItem).filter(ChecklistItem.template_project_doc_id == "dpgf-trame").delete()
     ao.query(ProjectDocument).filter(ProjectDocument.id == "dpgf-trame").delete()
     ao.commit()
-    assert _lire(client, "/export/detail")["dpgf_info"] is None
-    assert _lire(client, "/export/summary")["has_dpgf"] is False
+    assert trames() == []
 
 
 # ─── Toute nouvelle lecture du dossier choisit ───────────────────────────────
@@ -217,7 +223,6 @@ _AVEC_LES_REMPLIS = {
     ("routers/candidature.py", "_avec_le_fait_jointe"): "plan du ZIP : les formulaires remplis y partent",
     ("routers/controle_depot.py", "controle_des_fichiers"): "contrôle des fichiers qui partent",
     ("routers/export.py", "get_export_detail"): "plan du ZIP",
-    ("routers/export.py", "get_export_summary"): "la DPGF du lot y est choisie parmi les trames",
     ("routers/export.py", "export_zip"): "plan du ZIP",
     ("services/stockage.py", "occupation"): "place prise sur le disque, formulaires compris",
 }

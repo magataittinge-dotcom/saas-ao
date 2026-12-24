@@ -26,6 +26,7 @@ from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
+from services.checklist_builder import generate_checklist_from_db
 
 
 def _exigence(db, pid, id_, cat, lot="_commun", extrait="Extrait inventé du règlement.", statut="non_couvert"):
@@ -211,6 +212,7 @@ def test_avertissements_du_zip_lisibles_et_positifs(client, db_session, test_org
     db_session.add(ProjectDocument(project_id="proj-avert", type="dpgf_template",
                                    file_url="/uploads/x/dpgf.xlsx", file_name="DPGF.xlsx"))
     db_session.commit()
+    generate_checklist_from_db(db_session, "proj-avert", test_org.id)     # la liste, faite à la fin de l'analyse
 
     r = client.get("/api/projects/proj-avert/export/zip", headers={"Origin": "http://localhost:3000"})
     assert r.status_code == 200, r.text

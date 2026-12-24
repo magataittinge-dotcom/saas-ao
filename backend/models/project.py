@@ -94,9 +94,6 @@ class Project(Base):
     # réconciliation au démarrage : un run laissé 'analyzing' par un crash
     # process est remboursé EXACTEMENT via ces ids, puis rouvert.
     active_run_consumptions = Column(Text, nullable=True)
-    dpgf_remplie_url = Column(String(500), nullable=True)       # file URL of filled DPGF
-    dpgf_remplie_name = Column(String(255), nullable=True)      # original filename
-    dpgf_remplie_check = Column(JSON, nullable=True)            # verification result JSON
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     deleted_at = Column(DateTime, nullable=True, index=True)  # soft-delete

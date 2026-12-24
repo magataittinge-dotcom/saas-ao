@@ -1,0 +1,114 @@
+"""L'acte d'engagement et les tableaux de prix (DPGF, BPU, DQE) se remplissent lot par lot.
+
+Le règlement les demande une fois pour tous les lots. Ici, chaque lot en a sa ligne, avec la trame que l'acheteur a remise pour ce
+lot ; un lot à plusieurs tableaux (deux bâtiments, deux sous-lots) a une ligne par tableau. Une trame que le règlement ne cite pas
+est à remplir aussi. Fonctions pures, sans base : `services/checklist_builder.py` les appelle."""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import replace
+from pathlib import PurePath
+
+from services.checklist_typology import PIECES, ChecklistLine
+from services.document_tagger import _mots_du_nom, _normalize_lot_num, est_commune, get_documents_for_lot, rattache_au_lot
+
+# Formulaire de la liste → type de la trame remise par l'acheteur (ProjectDocument.type).
+TRAMES = {
+    "dc1": "dc1_template", "dc2": "dc2_template", "acte_engagement": "acte_engagement_template",
+    "attestation_visite": "attestation_visite_template", "dpgf": "dpgf_template", "bpu": "bpu_template", "dqe": "dqe_template",
+}
+_TABLEAUX = ("dpgf", "bpu", "dqe")
+_PAR_LOT = ("acte_engagement", *_TABLEAUX)
+_FORMATS = {".xlsx": 0, ".xlsm": 0, ".xls": 0, ".ods": 0, ".docx": 1, ".doc": 1, ".odt": 1, ".rtf": 1}     # du plus au moins facile à remplir
+
+
+def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iterable[str], lot_ouvert: str | None,
+             lots_du_rc: list[str]) -> list[ChecklistLine]:
+    """Les lignes lues dans le règlement, chacune avec la trame à remplir ; l'acte d'engagement et les tableaux de prix y sont
+    répétés pour chacun des `lots`. Sans lot ouvert (tout le dossier), ceux que les trames nomment s'y ajoutent."""
+    rendues: list[ChecklistLine] = []
+    faites: set[str] = set()
+    for ligne in lignes:
+        type_ = ligne.canonical_type
+        if type_ not in _PAR_LOT:
+            trame = _la_trame(_trames_du_lot(trames.get(type_, []), ligne.scope or lot_ouvert, lots_du_rc))
+            rendues.append(replace(ligne, trame_id=trame.id if trame else None))
+        elif type_ not in faites:
+            faites.add(type_)
+            rendues += _par_lot(type_, lignes, trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
+    for type_ in _PAR_LOT:
+        if type_ not in faites:
+            rendues += _par_lot(type_, [], trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
+    return rendues
+
+
+def _par_lot(type_, lignes, trames, lots, lot_ouvert, lots_du_rc) -> list[ChecklistLine]:
+    demandes = {l.scope: l for l in lignes if l.canonical_type == type_}
+    commune = demandes.get(None) or demandes.get("all")
+    perimetres = set(lots) if lot_ouvert else {*lots, *_lots_nommes(trames, lots_du_rc)}
+    rendues, servies = [], set()
+    for lot in sorted(perimetres, key=_naturel):
+        du_lot = _trames_du_lot(trames, lot, lots_du_rc)
+        servies.update(t.id for t in du_lot)
+        rendues += _lignes_du_lot(type_, lot, demandes.get(lot) or commune, du_lot)
+    if not lot_ouvert:
+        autres = [t for t in trames if t.id not in servies]
+        if autres or not rendues:
+            rendues += _lignes_du_lot(type_, None, commune, autres)
+    return rendues
+
+
+def _lignes_du_lot(type_, lot, demande, trames) -> list[ChecklistLine]:
+    if demande is None and not trames:
+        return []
+    groupe, libelle = PIECES[type_]
+    ligne = replace(demande, scope=lot) if demande else ChecklistLine(lot, groupe, type_, libelle, "", None)
+    a_remplir = _un_par_tableau(trames) if type_ in _TABLEAUX else trames and [_la_trame(trames)]
+    if len(a_remplir) < 2:
+        return [replace(ligne, trame_id=t.id) for t in a_remplir] or [ligne]
+    return [replace(ligne, trame_id=t.id, label=f"{libelle} : {PurePath(t.file_name).stem}") for t in a_remplir]
+
+
+def _trames_du_lot(trames: list, lot: str | None, lots_du_rc) -> list:
+    """Celles du lot, à défaut celles qui valent pour tous ; jamais celle d'un autre lot."""
+    retenues = get_documents_for_lot(trames, lot, lots_du_rc)
+    propres = [t for t in retenues if not est_commune(t.related_lots)]
+    return propres if propres and lot not in (None, "all") else retenues
+
+
+def _lots_nommes(trames, lots_du_rc) -> set[str]:
+    """Les lots de ces trames, par leur identifiant dans l'AO : une trame « 01a » est du lot 1 si le règlement n'a pas de lot 1a."""
+    return {next((l for l in lots_du_rc if rattache_au_lot(etiquette, _normalize_lot_num(l), lots_du_rc)),
+                 f"lot{_normalize_lot_num(etiquette)}")
+            for t in trames if not est_commune(t.related_lots) for etiquette in t.related_lots if etiquette != "info"}
+
+
+def _la_trame(trames: list):
+    """L'acte d'engagement, pas son annexe ; à remplir dans Word plutôt que dans un PDF."""
+    return min(trames, key=lambda t: ("annexe" in _mots(t), _format(t), len(t.file_name), t.file_name), default=None)
+
+
+def _un_par_tableau(trames: list) -> list:
+    """Un tableau remis en Excel et en PDF n'en fait qu'un, à remplir dans Excel : « DPGF lot 3.xlsx » et « 2026-12 DPGF Lot 03.pdf ».
+    « DPGF bâtiment A.xlsx » et « DPGF bâtiment B.pdf » en font deux."""
+    tableaux: list[tuple] = []
+    for trame in sorted(trames, key=lambda t: (_format(t), t.file_name)):
+        format_, mots = _format(trame), _mots(trame)
+        if not any(mots == m or (format_ != f and (mots <= m or m <= mots)) for f, m, _ in tableaux):
+            tableaux.append((format_, mots, trame))
+    return sorted((trame for _, _, trame in tableaux), key=lambda t: _naturel(PurePath(t.file_name).stem))
+
+
+def _format(trame) -> int:
+    return _FORMATS.get(PurePath(trame.file_name).suffix.lower(), 2)
+
+
+def _mots(trame) -> frozenset[str]:
+    mots = re.findall(r"[a-z]+|\d+", _mots_du_nom(PurePath(trame.file_name).stem))
+    return frozenset(m.lstrip("0") or "0" for m in mots) or frozenset([trame.file_name])
+
+
+def _naturel(nom: str) -> list[tuple]:
+    """« lot10 » après « lot2 »."""
+    return [(0, int(m), "") if m.isdecimal() else (1, 0, m) for m in re.findall(r"\d+|\D+", nom.casefold())]

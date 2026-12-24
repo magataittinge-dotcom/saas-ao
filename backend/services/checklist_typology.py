@@ -189,6 +189,9 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", s)
 
 
+# Type de pièce → (groupe, libellé) : la même ligne pour une pièce que le règlement cite et pour une trame qu'il ne cite pas.
+PIECES = {ctype: (action, label) for action, ctype, label, _mots in _RULES if action != "exclude"}
+
 # Les mots-clés des règles sont eux-mêmes normalisés une fois au chargement.
 _NORM_RULES = [
     (action, ctype, label, [_norm(k) for k in keywords])
@@ -230,7 +233,7 @@ def classify_requirement(text: str) -> Classification:
 
 @dataclass
 class ChecklistLine:
-    scope: Optional[str]          # None (commun) | 'lotN'
+    scope: Optional[str]          # None (commun) | 'lotN' | 'all' (lu dans le dossier entier)
     group: str
     canonical_type: str
     label: str
@@ -241,6 +244,7 @@ class ChecklistLine:
     source_exigence_id: Optional[str] = None
     source_document: Optional[str] = None
     source_page: Optional[int] = None
+    trame_id: Optional[str] = None      # le formulaire remis par l'acheteur (services/pieces_par_lot.py)
 
 
 @dataclass

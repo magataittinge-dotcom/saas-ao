@@ -234,7 +234,6 @@ def test_deux_formulaires_deposes_ensemble_ne_figent_pas_l_api(base, monkeypatch
         return "Entreprise d'essai", 1, None
     monkeypatch.setattr(DocumentProcessor, "extract_ex", lire)
     monkeypatch.setattr(dpgf_checker, "check_dpgf", lambda chemin: {"valid": True, "warnings": []})
-    monkeypatch.setattr(export, "check_dpgf", lambda chemin: {"valid": True, "warnings": []})
     pdf = b"%PDF-1.4\n%%EOF\n"
     codes, silence = _ensemble(
         ("POST", f"/api/projects/{PID}/checklist/ligne-dc1/upload-completed",
@@ -245,7 +244,8 @@ def test_deux_formulaires_deposes_ensemble_ne_figent_pas_l_api(base, monkeypatch
     assert silence < SILENCE_ADMIS, f"la boucle est restée {silence:.1f} s sans répondre à personne"
     with base() as s:
         assert s.get(ChecklistItem, "ligne-dc1").completed_project_doc_id
-        assert s.get(Project, PID).dpgf_remplie_name == "DPGF remplie.pdf"
+        assert set(s.scalars(select(ProjectDocument.file_name).where(ProjectDocument.is_user_completed))) == {
+            "DC1 rempli.pdf", "DPGF remplie.pdf"}
 
 
 # ── Le filet : aucune attente de verrou n'est sans fin ──────────────────────────────────────────────────────────────

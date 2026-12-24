@@ -196,6 +196,7 @@ def identifier(organisation, utilisateur=None) -> None:
 
 
 _IDENTIFIANT = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+# « dpgf_remplie » : plus rien n'y est rangé depuis la migration 0044, les fichiers déjà là y restent.
 _DOSSIER = re.compile(rf"(?:projects|organizations|vault|fiches|dce|dpgf_remplie|completed|\.\.?|{_IDENTIFIANT})")
 _DEBUT_DE_FICHIER = re.compile(rf"{_IDENTIFIANT}(?=[-_])")
 _MAX_DOSSIERS = 12

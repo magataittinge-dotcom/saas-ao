@@ -288,7 +288,7 @@ def test_un_fichier_qui_sert_encore_est_garde_jusqu_au_dernier(db, racine):
     assert _comptes(_purger(db, racine)) == (1, 0, 0, 1, 0, 0, 0) and not fichier.exists()
 
 
-@pytest.mark.parametrize("ou", ["logo", "piece_d_un_ao", "apercu", "dpgf"])
+@pytest.mark.parametrize("ou", ["logo", "piece_d_un_ao", "apercu"])
 def test_un_fichier_designe_par_une_autre_table_est_garde(db, racine, ou):
     url = _adresse("d")
     _piece(db, "d")
@@ -296,12 +296,11 @@ def test_un_fichier_designe_par_une_autre_table_est_garde(db, racine, ou):
     if ou == "logo":
         db.execute(update(Organization).where(Organization.id == ORG).values(logo_url=url))
     else:
-        db.add(Project(id="ao", organization_id=ORG, name="AO", dpgf_remplie_url=url if ou == "dpgf" else None))
+        db.add(Project(id="ao", organization_id=ORG, name="AO"))
         db.commit()
-        if ou != "dpgf":
-            db.add(ProjectDocument(project_id="ao", type="rc", file_name="rc.pdf",
-                                   file_url=url if ou == "piece_d_un_ao" else "/uploads/projects/ao/rc.pdf",
-                                   pdf_preview_url=url if ou == "apercu" else None))
+        db.add(ProjectDocument(project_id="ao", type="rc", file_name="rc.pdf",
+                               file_url=url if ou == "piece_d_un_ao" else "/uploads/projects/ao/rc.pdf",
+                               pdf_preview_url=url if ou == "apercu" else None))
     db.commit()
     assert _comptes(_purger(db, racine)) == (1, 0, 0, 0, 1, 0, 0)
     assert fichier.exists() and db.get(Document, "d") is None

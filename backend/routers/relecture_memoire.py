@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.user import User
 from routers.auth import get_auth_user
 from services.ai.dtu_autorises import regle_dtu
+from services.checklist_builder import lignes_du_dossier
 from services.exigences import exigences_pour_memoire
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
@@ -65,12 +65,7 @@ def relire_mon_memoire(
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
     regle = regle_dtu(docs, project.selected_lot, project.selected_lot_name, project.lots_detectes or [], ids_lots)
 
-    pieces = [
-        {"type": i.document_type_required, "source": _source_exigence(i)}
-        for i in db.query(ChecklistItem).filter(ChecklistItem.project_id == project.id)
-        .order_by(ChecklistItem.rc_position, ChecklistItem.id).all()
-        if not i.lot or i.lot == project.selected_lot or not project.selected_lot
-    ]
+    pieces = [{"type": i.document_type_required, "source": _source_exigence(i)} for i in lignes_du_dossier(db, project.id)]
     lues = exigences_pour_memoire(db, project)
     exigences = [
         {"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}}

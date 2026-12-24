@@ -20,6 +20,7 @@ import pytest
 
 from models.checklist_item import ChecklistItem
 from models.project import Project, ProjectDocument
+from services.checklist_builder import generate_checklist_from_db
 
 
 class _Item:
@@ -154,6 +155,7 @@ def test_zip_ne_dit_plus_acte_d_engagement_non_signe(client, db_session, test_or
         file_url="/uploads/projects/proj-sig-zip/dce/AE.pdf", file_name="AE.pdf",
     ))
     db_session.commit()
+    generate_checklist_from_db(db_session, "proj-sig-zip", test_org.id)     # la liste, faite à la fin de l'analyse
 
     r = client.get("/api/projects/proj-sig-zip/export/zip")
     assert r.status_code == 200, r.text

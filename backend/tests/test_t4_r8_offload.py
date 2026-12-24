@@ -13,6 +13,7 @@ import asyncio
 import io
 
 import httpx
+import pytest
 from httpx import ASGITransport
 
 from database import SessionLocal, get_db
@@ -120,42 +121,10 @@ def test_view_file_ignore_le_parametre_highlight(db_session, test_org, test_user
     assert resp.content == octets == sans.content
 
 
-# ─── 3. POST /api/projects/{id}/dpgf-upload → check_dpgf ──────────────────────
+# ─── 3. Dépôt d'un tableau de prix rempli → check_dpgf ─────────────────────────
 
-def test_upload_filled_dpgf_check_runs_off_loop(db_session, test_org, test_user, monkeypatch, tmp_path):
-    from routers import export
-
-    db_session.add(Project(id="proj-r8b", organization_id=test_org.id, name="R8b"))
-    db_session.commit()
-
-    local = tmp_path / "dpgf.xlsx"
-    local.write_bytes(b"PK\x03\x04fake-xlsx")
-
-    valid = {"valid": True, "warnings": [], "total_ht": None,
-             "nb_lignes": 0, "nb_lignes_remplies": 0, "nb_lignes_vides": 0}
-    record = []
-    # B8 : la DPGF est stockée en flux, sans tout relire en mémoire
-    monkeypatch.setattr(export._storage, "upload_stream", _make_async("/uploads/dpgf.xlsx"))
-    monkeypatch.setattr(export, "_resolve_local_path", lambda url: local)
-    monkeypatch.setattr(export, "check_dpgf", _loop_probe(record, valid))
-
-    _override_auth(test_user)
-    try:
-        resp = _run(_request(
-            "POST", "/api/projects/proj-r8b/dpgf-upload",
-            files={"file": ("dpgf.xlsx", io.BytesIO(b"PK\x03\x04fake-xlsx"),
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-        ))
-    finally:
-        _clear_overrides()
-
-    assert resp.status_code == 200, resp.text
-    assert record == ["worker"], f"check_dpgf a tourné sur {record} (attendu ['worker'])"
-
-
-# ─── 4. POST /api/projects/{id}/checklist/{item}/upload-completed → check_dpgf ─
-
-def test_upload_completed_template_check_runs_off_loop(db_session, test_org, test_user, monkeypatch, tmp_path):
+@pytest.mark.parametrize("chemin", ["checklist/cli-dpgf/upload-completed", "dpgf-upload"])
+def test_upload_completed_template_check_runs_off_loop(db_session, test_org, test_user, monkeypatch, tmp_path, chemin):
     import routers.candidature as cand
     import services.dpgf_checker as dpgf_checker
 
@@ -178,7 +147,7 @@ def test_upload_completed_template_check_runs_off_loop(db_session, test_org, tes
     _override_auth(test_user)
     try:
         resp = _run(_request(
-            "POST", "/api/projects/proj-r8c/checklist/cli-dpgf/upload-completed",
+            "POST", f"/api/projects/proj-r8c/{chemin}",
             files={"file": ("dpgf.xlsx", io.BytesIO(b"PK\x03\x04fake-xlsx"),
                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
         ))

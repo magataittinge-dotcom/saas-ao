@@ -79,8 +79,6 @@ def test_go_no_go_full_project_high_score(client, db_session, test_org):
         id="proj-full", organization_id=test_org.id, name="ITE école Bordeaux",
         deadline=date.today() + timedelta(days=20),
         selected_lot_name="Lot 5 — Façade ITE",
-        dpgf_remplie_url="/uploads/projects/proj-full/dpgf_remplie/x.xlsx",
-        dpgf_remplie_check={"valid": True},
     )
     db_session.add(p)
     db_session.add_all([
@@ -95,6 +93,8 @@ def test_go_no_go_full_project_high_score(client, db_session, test_org):
                       source_kind="vault")
         for i in range(5)
     ])
+    db_session.add(ChecklistItem(id="ci-dpgf", project_id="proj-full", document_type_required="dpgf_template",
+                                 source_kind="dce_template", document_group="workflow", status="present"))
     db_session.add(MemoireTechnique(
         id="mem-full", project_id="proj-full",
         content_json={"preambule": "x", "partie_a": "x", "partie_b": "x", "partie_c": "x"},

@@ -128,6 +128,18 @@ def seeded_project(db_session, test_org, uploads_workspace):
             status="present",
         ))
 
+    # ── Forms to fill in, from the templates of the DCE ──────────────────
+    for doc_type, group in (("acte_engagement_template", "completer"), ("dpgf_template", "workflow")):
+        db_session.add(ChecklistItem(
+            id=f"cli-{doc_type}",
+            project_id=project.id,
+            document_type_required=doc_type,
+            source_kind="dce_template",
+            document_group=group,
+            template_project_doc_id=f"pdoc-{doc_type}",
+            status="manquant",
+        ))
+
     # ── Mémoire technique (generated) ────────────────────────────────────
     db_session.add(MemoireTechnique(
         id="mem-test",
