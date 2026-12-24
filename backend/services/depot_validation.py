@@ -133,7 +133,7 @@ def _ecrire_date_piece(db: Session, org_id: str, prop: PropositionProfil, valeur
     else:
         doc.expiry_date = d
     # comme PATCH /documents/{id} : le statut est recalculé honnêtement
-    doc.status = compute_document_status(doc.type, doc.expiry_date, issued_date=doc.issued_date)
+    doc.status = compute_document_status(doc.type, doc.expiry_date, issued_date=doc.issued_date, category=doc.category)
 
 
 def _ecrire_qualification(db: Session, org_id: str, prop: PropositionProfil, valeur: dict) -> None:

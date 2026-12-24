@@ -23,6 +23,7 @@ from models.document import Document
 from models.project import Project, ProjectDocument
 from services.heure_paris import aujourdhui
 from services.vault_classifier import (
+    TYPES_SANS_DATE_DE_FIN,
     current_document_status,
     effective_expiry_date,
     is_document_expired,
@@ -69,21 +70,25 @@ def _detect_vault_type(exigence: str) -> Optional[str]:
     return None
 
 
-def _vault_doc_status(vault_doc: Document, today: Optional[date] = None) -> str:
-    """Map Document.status to the CHECKLIST_STATUSES enum.
+# Les lignes où aucune date n'est à confirmer : la pièce n'en a pas par nature, ou la typologie ne la connaît pas (« autre »).
+_LIGNES_SANS_DATE = TYPES_SANS_DATE_DE_FIN | {"autre"}
 
-    C10 — « valide » = reconnu ET daté : un document non vérifié (unverified)
-    ou non classé matché sur une exigence donne un ⚠️ "warning", jamais ✓.
-    B1 — statut jugé à la date du jour (une date de fin passée compte même
-    si le job quotidien n'a pas encore rafraîchi le statut stocké)."""
-    status = current_document_status(vault_doc, today)
-    if status == "expired":
+
+def _vault_doc_status(vault_doc: Document, type_demande: Optional[str] = None, *, today: Optional[date] = None) -> str:
+    """L'état d'une ligne (CHECKLIST_STATUSES) d'après la pièce du coffre qui y est liée.
+
+    C10 — une pièce à dater mais sans date (unverified), ou pas encore rangée (unclassified), donne un ⚠️ "warning", jamais
+    ✓. Une pièce pas encore rangée suffit pourtant à la ligne ``type_demande`` qui n'attend aucune date : elle n'y est que
+    parce que quelqu'un l'a choisie.
+    B1 — jugé à la date du jour (une date de fin passée compte même si le job quotidien n'est pas encore passé)."""
+    if is_document_expired(vault_doc, today):
         return "expire"
+    status = current_document_status(vault_doc, today)
     if status == "expiring_soon":
         return "expiration_proche"
-    if status in ("unverified", "unclassified"):
-        return "warning"
-    return "present"
+    if status == "valid" or (status == "unclassified" and type_demande in _LIGNES_SANS_DATE):
+        return "present"
+    return "warning"
 
 
 # Statuts comptant comme « pièce conforme » dans le score X/Y (C10).
@@ -260,7 +265,7 @@ def _pick_best_vault_doc(candidates: list[Document],
         fin = effective_expiry_date(getattr(d, "type", None), getattr(d, "expiry_date", None),
                                     getattr(d, "issued_date", None))
         return (not is_document_expired(d, t), fin or date.min,
-                getattr(d, "uploaded_at", None) or datetime.min)
+                getattr(d, "uploaded_at", None) or datetime.min, str(d.id))      # la même à chaque lecture
 
     return max(live, key=_rang)
 

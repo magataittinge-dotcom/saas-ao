@@ -122,3 +122,36 @@ test('R30 : la limite affichée est celle du serveur, et le coffre-fort n’anno
   assert.match(code, /accept: FORMATS_COFFRE/)
   assert.match(code, /PRECISION_COFFRE/)
 })
+
+// ── Les pièces à renouveler : un seul message ────────────────────────────────
+const dansJours = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+const jour = (iso: string) => iso.split('-').reverse().join('/')
+const passee = (id: string, over: Partial<Document> = {}) => doc(id, { type: 'urssaf', status: 'expired', valable_jusqu_au: dansJours(-12), ...over })
+const messages = (html: string) => html.match(/data-message="[^"]*"/g) ?? []
+
+test('plusieurs pièces à renouveler : UN message, la plus pressée d’abord, cinq au plus', () => {
+  const html = rendre([
+    doc('bientot', { status: 'expiring_soon', valable_jusqu_au: dansJours(9) }),
+    ...Array.from({ length: 6 }, (_, i) => passee(`p${i}`, { type: 'caces', valable_jusqu_au: dansJours(-10 - i) })),
+  ])
+  assert.deepEqual(messages(html), ['data-message="erreur"'], 'jamais une pile d’alertes')
+  assert.ok(html.includes('7 pièces à renouveler'))
+  const lignes = [...html.matchAll(/<li(?: [^>]*)?>(.*?)<\/li>/g)].map((m) => m[1].replace(/<[^>]*>/g, ''))
+  assert.deepEqual(lignes, [
+    ...[5, 4, 3, 2, 1].map((i) => `piece-p${i}.pdf — fin de validité le ${jour(dansJours(-10 - i))}`), 'et 2 autres',
+  ])
+})
+
+test('une seule pièce : sa phrase, en ambre tant que sa validité court ; un Kbis se date par son émission', () => {
+  const html = rendre([doc('kbis', { status: 'expiring_soon', issued_date: '2026-10-01', valable_jusqu_au: dansJours(5) }), doc('b', { valable_jusqu_au: dansJours(200) })])
+  assert.deepEqual(messages(html), ['data-message="attention"'])
+  assert.ok(html.includes('piece-kbis.pdf') && html.includes(`valable jusqu’au ${jour(dansJours(5))}`))
+  assert.ok(!html.includes('pièces à renouveler'))
+})
+
+test('une attestation déjà remplacée n’est plus à renouveler : ni message, ni rouge', () => {
+  const html = rendre([passee('ancienne', { remplacee: true }), doc('neuve', { type: 'urssaf', valable_jusqu_au: dansJours(170) })])
+  assert.deepEqual(messages(html), [])
+  assert.ok(html.includes(`Remplacée — fin de validité le ${jour(dansJours(-12))}`))
+  assert.ok(!html.includes('À renouveler') && !html.includes('statut-piece--perimee'))
+})

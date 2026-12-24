@@ -56,9 +56,10 @@ export function piecesDansLOrdre(documents: readonly Document[]): Document[] {
   return ORDRE.flatMap((categorie) => documents.filter((d) => d.category === categorie))
 }
 
-/** Ce qu'une rubrique vide attend : les pièces que Synorix y range (les types de la rubrique, sans compteur). */
+/** Ce qu'une rubrique vide attend : les pièces que presque tous les dossiers demandent, sans compteur ni les types rares. */
+const RARES = new Set(['autre', 'dume', 'trc', 'dommages_ouvrage'])
 const exemples = (categorie: VaultCategory) =>
-  (categorie === 'unclassified' ? [] : CATEGORY_TYPES[categorie]).filter((t) => t !== 'autre').map((t) => DOC_TYPE_LABELS[t] ?? t).join(', ')
+  (categorie === 'unclassified' ? [] : CATEGORY_TYPES[categorie]).filter((t) => !RARES.has(t)).map((t) => DOC_TYPE_LABELS[t]).join(', ')
 
 /** L'attente a la forme du coffre-fort chargé : un titre de section et sa surface de rangées, deux fois. */
 function SqueletteCoffre() {
@@ -109,7 +110,7 @@ export default function Vault() {
   const [page, setPage] = useState(0)
   const [recherche, setRecherche] = useState('')
 
-  const expiringDocs = documents.filter((d) => (d.status === 'expired' || d.status === 'expiring_soon') && d.expiry_date)
+  const aRenouveler = documents.filter((d) => !d.remplacee && (d.status === 'expired' || d.status === 'expiring_soon'))
 
   const deposer = useCallback(
     async (fichiers: File[]) => {
@@ -212,9 +213,7 @@ export default function Vault() {
               onFermer={() => setEchec(null)}
             />
           )}
-          {expiringDocs.map((doc) => (
-            <ExpiryAlert key={doc.id} expiryDate={doc.expiry_date!} documentName={doc.file_name} />
-          ))}
+          <ExpiryAlert pieces={aRenouveler} />
         </div>
 
         <EtatRequete

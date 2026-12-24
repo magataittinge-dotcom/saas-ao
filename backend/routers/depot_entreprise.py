@@ -181,7 +181,7 @@ async def deposer(
         doc = Document(
             organization_id=org_id, type=type_piece,
             category=case.categorie, file_url=file_url, file_name=nom,
-            status=compute_document_status(type_piece, None),
+            status=compute_document_status(type_piece, None, category=case.categorie),
             rubrique_entreprise=case.rubrique, case_depot=case.id,
         )
         lecture = LectureDepot(

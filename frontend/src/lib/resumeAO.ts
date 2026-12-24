@@ -7,6 +7,7 @@
 import type { CarteResume } from '@/components/etape'
 import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { dateLongue } from '@/lib/carteAO'
+import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
 import type { InfosMarche, PointAEclaircir } from '@/types'
 
@@ -58,13 +59,13 @@ export function cartesResumeAO(
     })
   }
 
-  const pieces = f.pieces
-  if (pieces?.comptes) {
-    const { pretes, aJoindre } = pieces.comptes
+  const comptes = f.pieces?.comptes
+  if (comptes) {
+    const { pretes, aJoindre, total } = comptes
     cartes.push({
-      libelle: 'Pièces à joindre', valeur: String(aJoindre), etat: aJoindre > 0 ? 'a-verifier' : 'pret',
-      jauge: { rempli: pretes, total: pretes + aJoindre },
-      detail: `${pretes} ${pretes > 1 ? 'prêtes' : 'prête'} dans votre coffre-fort`,
+      libelle: 'Pièces à joindre', valeur: String(aJoindre), rien: 'Aucune', etat: pretes === total ? 'pret' : 'a-verifier',
+      jauge: { rempli: pretes, total },
+      detail: phraseComptesUtiles({ ...comptes, aJoindre: 0 }) || `sur ${total} ${total > 1 ? 'demandées' : 'demandée'} au dépôt`,
     })
   }
 

@@ -98,9 +98,9 @@ def _rouvrir_les_checklists(db: Session, document_id: str) -> None:
     """Une pièce de checklist comptée fournie grâce à ce document redevient à fournir, par la règle de l'écran
     (``checklist_builder.recaler_lignes_coffre``) : vider le lien sans toucher au statut la laisserait « fournie »
     pour toujours, sans document."""
-    from services.checklist_builder import recaler_lignes_coffre
+    from services.checklist_builder import Coffre, recaler_lignes_coffre
     lignes = db.query(ChecklistItem).filter(ChecklistItem.linked_document_id == document_id).all()
-    if recaler_lignes_coffre(lignes, {}):
+    if recaler_lignes_coffre(lignes, Coffre([])):
         db.flush()
 
 

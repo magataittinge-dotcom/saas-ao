@@ -12,11 +12,6 @@ export function estNonConcernee(item: Pick<ChecklistItem, 'status'>): boolean {
   return item.status === 'non_applicable'
 }
 
-/** Pièces comptées : une pièce « Non concerné » sort des comptes. */
-export function piecesComptees<T extends Pick<ChecklistItem, 'status'>>(items: T[]): T[] {
-  return items.filter((i) => !estNonConcernee(i))
-}
-
 /**
  * Le geste « Non concerné » : sur une ligne concernée il vit dans le menu « … » (il ne s'affiche pas sur chaque ligne) ;
  * sur une ligne écartée, « Je suis concerné » reste visible pour reprendre la pièce.

@@ -75,7 +75,7 @@ test('barres : « Entreprise » sur une ligne (nom complet en aria-label et dans
 })
 
 test('coquille d\'un AO : le fil des étapes sans visage ni aplat, un seul h1 (le titre de l\'étape), le « ? » qui déplie trois lignes dans l\'écran', () => {
-  const fil = renderToStaticMarkup(<MemoryRouter initialEntries={['/projects/p1/verification']}><StepProgress currentStep={4} completedSteps={{ 1: true, 2: true, 3: true }} onStepClick={() => {}} piecesAJoindre={14} /></MemoryRouter>)
+  const fil = renderToStaticMarkup(<MemoryRouter initialEntries={['/projects/p1/verification']}><StepProgress currentStep={4} completedSteps={{ 1: true, 2: true, 3: true }} onStepClick={() => {}} restePieces="14 à joindre" /></MemoryRouter>)
   assert.equal((fil.match(/<button/g) ?? []).length, 7)
   assert.match(fil, /aria-current="step"/)
   assert.match(fil, /data-etat="active"[^>]*border-accent-ui bg-surface-0/)

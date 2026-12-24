@@ -12,7 +12,7 @@ from services.checklist_typology import ChecklistLine
 def test_le_serveur_n_ecrit_plus_la_note():
     ligne = ChecklistLine(scope=None, group="fournir", canonical_type="pouvoir", label="Pouvoir / habilitation à signer",
                           text="x", source_excerpt=None, merged_count=3)
-    item = _line_to_item(ligne, "p-note", {}, 0)
+    item = _line_to_item(ligne, "p-note", 0)
     assert item.details == "Pouvoir / habilitation à signer"
 
 
@@ -30,7 +30,7 @@ def test_piece_redigee_par_synorix_son_nom_seul():
     Rédiger » (avant : « — généré par Synorix à l'étape Mémoire », que l'écran retirait par une expression régulière)."""
     ligne = ChecklistLine(scope=None, group="synorix", canonical_type="memoire_technique", label="Mémoire technique",
                           text="x", source_excerpt=None)
-    assert _line_to_item(ligne, "p-note", {}, 0).details == "Mémoire technique"
+    assert _line_to_item(ligne, "p-note", 0).details == "Mémoire technique"
     for ancien in ("Mémoire technique — généré par Synorix à l'étape Mémoire",
                    "Mémoire technique — rédigé par Synorix à l’étape Rédiger"):
         assert sans_note_regroupement(ancien) == "Mémoire technique"

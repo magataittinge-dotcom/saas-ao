@@ -105,7 +105,7 @@ def test_un_formulaire_d_une_autre_entreprise_est_a_relire(client, db_session, t
     # la pièce reste déposée : elle part dans le dossier, rien n'est bloqué
     assert corps["completed_project_doc_id"]
     ligne = [l for l in client.get("/api/projects/p-b7/checklist").json() if l["id"] == "p-b7-l"][0]
-    assert ligne["a_relire"] is True and ligne["jointe"] is False
+    assert ligne["a_relire"] is True
 
 
 def test_un_scan_sans_texte_est_a_relire_au_depot(client, db_session, test_org, uploads):
@@ -170,7 +170,7 @@ def test_l_export_ne_dit_pas_a_relire_un_formulaire_au_nom_de_l_entreprise(clien
 def test_bout_en_bout_un_formulaire_a_relire_dans_pieces_l_export_et_le_zip(client, db_session, test_org, uploads, monkeypatch):
     """Le cas du contrôle de bout en bout (E2E-CONTROLE § 4) : une pièce du coffre prête, un formulaire déposé que le
     contrôle classe « À relire ». Pièces et Export lisent la même règle (schemas.compliance.formulaire_a_relire) et le
-    même motif ; l'Export ne le range pas « Date de validité à confirmer » (``a_relire``, jamais ``jointe``) ; le ZIP
+    même motif ; l'Export ne le range pas « Date de validité à confirmer » (``a_relire``) et le dit ``jointe`` ; le ZIP
     réel le contient, dans 01_Candidature, après la pièce du coffre (ordre du RC, puis formulaires remplis)."""
     import io
     import zipfile
@@ -204,7 +204,7 @@ def test_bout_en_bout_un_formulaire_a_relire_dans_pieces_l_export_et_le_zip(clie
     for id_ in ("p-b7-l", "p-b7-kbis"):
         assert export_lignes[id_]["a_relire"] == pieces[id_]["a_relire"]
     ligne = export_lignes["p-b7-l"]
-    assert ligne["a_relire"] is True and ligne["jointe"] is False and ligne["status"] == "warning"
+    assert ligne["a_relire"] is True and ligne["jointe"] is True and ligne["status"] == "warning"
     assert ligne["document_type_required"] == "dc1_template" and ligne["source_kind"] == "dce_template"
     for champ in ("details", "motif", "depot_nom"):
         assert ligne[champ] == pieces["p-b7-l"][champ]

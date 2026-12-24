@@ -1,6 +1,7 @@
 import { lazy, Suspense, useContext, useEffect, useState } from 'react'
 import { QueryClientContext } from '@tanstack/react-query'
 import { Link, useParams, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
+import { useChecklist } from '@/hooks/useChecklist'
 import { useProject } from '@/hooks/useProject'
 import { prechargerDonneesEtape, prechargerEtape } from '@/lib/prechargementAO'
 import { RemiseAO } from '@/components/project/RemiseAO'
@@ -8,6 +9,9 @@ import { StepProgress, segmentDeEtape } from '@/components/project/StepProgress'
 import { lotUniqueDuDossier } from '@/lib/lotUnique'
 import { actionEtape, quandRemise } from '@/lib/intelligence/action'
 import { lectureAO } from '@/lib/etatAO'
+import { echeanceAO } from '@/lib/echeance'
+import { phaseRequete } from '@/lib/requete'
+import { comptesDuDossier, premierReste } from '@/lib/resumePieces'
 import { acheteurCourt } from '@/lib/mesAO'
 import { dossierLu } from '@/lib/dossierLu'
 import { AIDE_ETAPES, AideEtapeContexte, LectureNonFaite, SqueletteEtape, SqueletteFil } from '@/components/etape'
@@ -73,12 +77,24 @@ export default function Project() {
   )
 }
 
+/** Ce qui reste à l'étape Pièces, pour le fil des étapes : la liste que lit cette étape, une fois celle-ci ouverte, et tant que
+ *  l'AO est en cours (une remise passée ou un résultat connu n'a plus de pièce à réunir). `undefined` : la liste n'est pas lue. */
+function useRestePieces(project: ProjetAO, enCours: boolean): string | null | undefined {
+  const ouverte = enCours && project.current_step >= 4
+  const liste = useChecklist(project.id, ouverte)
+  if (!ouverte) return null
+  if (phaseRequete(liste, () => false) !== 'contenu') return undefined
+  const { pieces, tableaux } = comptesDuDossier(liste.data ?? [], echeanceAO(project)?.date?.slice(0, 10) ?? null)
+  return premierReste(pieces, tableaux)
+}
+
 function PageAO({ project }: { project: ProjetAO }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [statut, setStatut] = useState(false)
   const segment = pathname.match(/^\/projects\/[^/]+\/(\w+)/)?.[1] ?? ''
   const lecture = lectureAO(project)
+  const restePieces = useRestePieces(project, lecture.etat === 'en_cours')
   // Remise passée : le bandeau la dit, avec la date et la seule action permise. Sinon : la pastille de RemiseAO.
   const remisePassee = lecture.etat === 'a_mettre_a_jour'
   // Le dialogue de statut, depuis la page : remise passée, AO déposé, ou AO gagné ou perdu (« Corriger le résultat », D16).
@@ -103,7 +119,7 @@ function PageAO({ project }: { project: ProjetAO }) {
         currentStep={project.current_step}
         completedSteps={project.completed_steps}
         lotUnique={lotUniqueDuDossier(project)}
-        piecesAJoindre={project.avancement?.pieces ? project.avancement.pieces.total - project.avancement.pieces.pretes : null}
+        restePieces={restePieces}
         onStepClick={(step) => navigate(`/projects/${project.id}/${segmentDeEtape(step)}`)}
       />
 

@@ -65,9 +65,14 @@ export type DocumentType =
   | 'organigramme_doc'
   | 'chiffre_affaires'
   | 'effectifs'
+  | 'attestation_travaux'
+  | 'rge'
+  | 'trc'
+  | 'dommages_ouvrage'
+  | 'dume'
   | 'autre'
 
-// « valid » = document reconnu ET daté — jamais « fichier reçu ».
+// « valid » = document reconnu, et daté s'il doit l'être (backend/services/vault_classifier.py) — jamais « fichier reçu ».
 export type DocumentStatus = 'valid' | 'expiring_soon' | 'expired' | 'unverified' | 'unclassified'
 
 export type VaultCategory =
@@ -86,8 +91,12 @@ export interface Document {
   category: VaultCategory
   file_url: string
   file_name: string
-  issued_date?: string
-  expiry_date?: string
+  issued_date?: string | null
+  expiry_date?: string | null
+  /** La date de fin que Synorix surveille : celle qui est saisie, sinon celle que donne la date d'émission (Kbis : 3 mois). */
+  valable_jusqu_au?: string | null
+  /** La suivante est déjà au coffre-fort : plus rien n'est à renouveler (services/vault_classifier.py, `remplacees`). */
+  remplacee?: boolean
   status: DocumentStatus
   uploaded_at: string
 }
@@ -216,10 +225,22 @@ export interface LotOption {
   tranches?: string[]    // ["Tranche ferme: Existant école", ...] (AMÉLIORATION 7)
 }
 
+/** Les pièces demandées au dépôt d'un AO, comptées par le serveur comme à l'étape Pièces ; les tableaux de prix à part, hors du total. */
+export interface PiecesAO {
+  total: number
+  pretes: number
+  a_joindre: number
+  a_renouveler: number
+  a_confirmer: number
+  a_relire: number
+  tableaux_a_remplir: number
+  tableaux_a_relire: number
+}
+
 /** Ce que la liste « Mes AO » affiche en plus de l'étape (GET /projects ; null ailleurs ; chaque champ null = la donnée n'existe pas). */
 export interface AvancementAO {
   unites: { analyses: number; memoires: number }
-  pieces: { total: number; pretes: number } | null
+  pieces: PiecesAO | null
   plan_valide_le: string | null
   memoire_ecrit_le: string | null
 }

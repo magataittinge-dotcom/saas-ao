@@ -156,7 +156,7 @@ export function faitsALaUne(p: Project, _maintenant: Date = new Date()): FaitUne
   const faits: FaitUne[] = []
   const a = p.avancement
   const pieces = faitPieces(a?.pieces)
-  if (pieces) faits.push({ libelle: 'Pièces du coffre-fort', valeur: pieces.valeur, ton: pieces.sens === 'vert' ? 'vert' : 'ambre' })
+  if (pieces) faits.push({ libelle: pieces.libelle, valeur: pieces.valeur, ton: pieces.sens === 'vert' ? 'vert' : 'ambre' })
   if (a?.memoire_ecrit_le) faits.push({ libelle: 'Mémoire technique', valeur: `écrit le ${jourMois(a.memoire_ecrit_le)}`, ton: 'vert' })
   else if (a?.plan_valide_le) faits.push({ libelle: 'Mémoire technique', valeur: `plan validé le ${jourMois(a.plan_valide_le)}`, ton: 'vert' })
   const points = p.infos_marche?.points_a_eclaircir

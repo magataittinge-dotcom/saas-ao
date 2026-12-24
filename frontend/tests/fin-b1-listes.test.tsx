@@ -78,6 +78,7 @@ test('Dépôt : des faits en une phrase, les fichiers à classer en tête, le ty
 test('Pièces : une phrase de faits sans zéro, le nom sans la note du logiciel, « À joindre » en texte neutre', () => {
   assert.equal(phraseResumePieces({ pretes: 0, aJoindre: 14, aRenouveler: 0, total: 14, autres: 1 }), '14 pièces demandées au dépôt, à joindre · 1 facultative ou pour l’attribution.')
   assert.equal(phraseResumePieces({ pretes: 3, aJoindre: 9, aRenouveler: 2, total: 14, autres: 0 }), '3 pièces prêtes sur 14 pièces demandées au dépôt · 2 à renouveler avant la remise.')
+  assert.equal(phraseResumePieces({ pretes: 0, aJoindre: 2, aRenouveler: 0, aConfirmer: 1, total: 3, autres: 0 }), '3 pièces demandées au dépôt · 2 à joindre · 1 à confirmer.')
   assert.equal(phraseResumePieces({ pretes: 2, aJoindre: 0, aRenouveler: 0, total: 2, autres: 0 }), '2 pièces demandées au dépôt : toutes sont prêtes.')
   assert.equal(phraseComptesUtiles({ pretes: 0, aJoindre: 14, aRenouveler: 0, total: 14, autres: 1 }), '14 à joindre')
   for (const p of [phraseResumePieces({ pretes: 0, aJoindre: 14, aRenouveler: 0, total: 14, autres: 0 }), phraseComptesUtiles({ pretes: 0, aJoindre: 3, aRenouveler: 0, total: 3, autres: 0 })]) {
@@ -110,7 +111,7 @@ test('Décider : « à vérifier » en liste sans pastille, jamais « 0 prête �
   assert.doesNotMatch(html, /data-etat=|À vérifier<|md:grid-cols-2/)
   assert.match(html, /CCAP-demo\.pdf · page 3/)
   const faits = construireCarteAO({ projet: { name: 'AO inventé' }, champs: null, pieces: [{ status: 'manquant' }, { status: 'manquant' }], maintenant: new Date(2026, 10, 10, 9) })
-  assert.equal(faits.find((f) => f.id === 'pieces')?.valeur, '2 pièces à joindre')
+  assert.equal(faits.find((f) => f.id === 'pieces')?.valeur, '2 à joindre')
   assert.deepEqual(titresDetailDocuments(35, 58), { analyses: '35 documents analysés pour ce lot', ecartes: '58 documents laissés de côté' })
   const css = lire('src/styles/pieces.css')
   assert.doesNotMatch(css.match(/\.carte-ao-30s__titre \{[^}]*\}/)?.[0] ?? '', /uppercase|letter-spacing/)

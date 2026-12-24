@@ -9,11 +9,11 @@ const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step
 const DC1 = {
   id: 'dc1', document_type_required: 'dc1_template', status: 'warning', details: 'DC1 — Lettre de candidature', linked_document_name: null,
   linked_document_id: null, source_kind: 'dce_template', signature_confirmed: false, signature_required: false,
-  document_group: 'completer', jointe: false, piece_nom: null, valable_jusqu_au: null, a_relire: true,
+  document_group: 'completer', jointe: true, piece_nom: null, valable_jusqu_au: null, a_relire: true,
   motif: 'Le texte de ce PDF ne se lit pas : relisez-le avant le dépôt.', depot_nom: 'DC1 signé.pdf',
   depose_le: '2026-12-24T08:00:00Z', depose_par: 'Fatima B.', lot: null as string | null,
 }
-const AE = { ...DC1, id: 'ae', document_type_required: 'acte_engagement_template', status: 'manquant', details: 'Acte d’engagement', a_relire: false, motif: null, depot_nom: null, depose_le: null }
+const AE = { ...DC1, id: 'ae', document_type_required: 'acte_engagement_template', status: 'manquant', details: 'Acte d’engagement', jointe: false, a_relire: false, motif: null, depot_nom: null, depose_le: null }
 const DETAIL = {
   compliance_total: 0, compliance_confirmed: 0, compliance_with_source: 0, checklist_total: 1, checklist_present: 0,
   has_memoire: false, compliance_items: [], checklist_items: [DC1] as object[], project_documents: [], pieces_zip: [], memoire_info: null, naming_convention: null,

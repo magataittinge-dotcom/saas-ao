@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Projects from '@/routes/Projects'
 import { premierDossierOffert } from '@/components/mesao/VideMesAO'
 import type { Project } from '@/types'
+import { comptesPieces } from './outils/projetsFactices'
 
 const jour = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
 const ao = (id: string, name: string, over: Partial<Project> = {}): Project => ({
@@ -16,7 +17,7 @@ const ao = (id: string, name: string, over: Partial<Project> = {}): Project => (
 } as Project)
 
 const LISTE: Project[] = [
-  ao('a', 'AO inventé export', { current_step: 6, deadline: jour(3), completed_steps: { 1: true, 2: true, 3: true, 4: true, 5: true }, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: { total: 4, pretes: 4 }, plan_valide_le: null, memoire_ecrit_le: '2026-11-01T10:00:00' } }),
+  ao('a', 'AO inventé export', { current_step: 6, deadline: jour(3), completed_steps: { 1: true, 2: true, 3: true, 4: true, 5: true }, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: comptesPieces({ pretes: 4 }), plan_valide_le: null, memoire_ecrit_le: '2026-11-01T10:00:00' } }),
   ao('b', 'AO inventé plan', { current_step: 5, deadline: jour(9), avancement: { unites: { analyses: 1, memoires: 0 }, pieces: null, plan_valide_le: null, memoire_ecrit_le: null } }),
   ao('c', 'AO inventé veille', { current_step: 2, deadline: jour(20), infos_marche: { source_avis: { id_boamp: '26-000001', url_avis: 'https://www.boamp.fr/avis/detail/26-000001' } } }),
   ao('d', 'AO inventé lecture', { current_step: 1, deadline: jour(30), processing_status: 'extracting_text', processing_progress: 54, processing_detail: '14 documents sur 26 lus' }),

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FIL_ETAPES, avancementAffiche, comparerParRemise, filDeLAO } from '@/lib/mesAO'
 import type { Project } from '@/types'
+import { comptesPieces } from './outils/projetsFactices'
 
 const projet = (over: Partial<Project> = {}): Project => ({
   id: 'p', organization_id: 'o', name: 'AO inventé', status: 'en_cours', current_step: 1, completed_steps: {},
@@ -113,16 +114,16 @@ test('les faits de « À la une » : seulement ceux que le serveur connaît, rie
   assert.deepEqual(sans, [])
   const p = projet({
     infos_marche: { points_a_eclaircir: [] },
-    avancement: { unites: { analyses: 1, memoires: 1 }, pieces: { total: 9, pretes: 9 }, plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: '2026-11-02T15:00:00' },
+    avancement: { unites: { analyses: 1, memoires: 1 }, pieces: comptesPieces({ pretes: 9 }), plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: '2026-11-02T15:00:00' },
   })
   const f = faitsALaUne(p, le(3, 11))
   assert.deepEqual(f.map((x) => [x.libelle, x.valeur, x.ton]), [
-    ['Pièces du coffre-fort', '9 sur 9 prêtes', 'vert'],
+    ['Pièces', '9 sur 9 prêtes', 'vert'],
     ['Mémoire technique', 'écrit le 2 nov.', 'vert'],
     ['Questions à l’acheteur', 'Aucune à poser', 'vert'],
     ['Unités utilisées', '1 analyse · 1 mémoire', 'neutre'],
   ])
-  const partiel = faitsALaUne(projet({ infos_marche: { points_a_eclaircir: [{ question: 'q', pourquoi: null, source_document: null }, { question: 'r', pourquoi: null, source_document: null }] }, avancement: { unites: { analyses: 1, memoires: 0 }, pieces: { total: 9, pretes: 7 }, plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: null } }), le(3, 11))
+  const partiel = faitsALaUne(projet({ infos_marche: { points_a_eclaircir: [{ question: 'q', pourquoi: null, source_document: null }, { question: 'r', pourquoi: null, source_document: null }] }, avancement: { unites: { analyses: 1, memoires: 0 }, pieces: comptesPieces({ pretes: 7, a_joindre: 2 }), plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: null } }), le(3, 11))
   assert.deepEqual(partiel.map((x) => [x.valeur, x.ton]), [['7 sur 9 prêtes', 'ambre'], ['plan validé le 2 nov.', 'vert'], ['2 à poser', 'ambre'], ['1 analyse · 0 mémoire', 'neutre']])
 })
 

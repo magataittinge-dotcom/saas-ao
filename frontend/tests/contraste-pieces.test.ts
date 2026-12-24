@@ -15,7 +15,7 @@ test('ExpiryAlert : texte >= 4,5:1 sur son fond opaque, quel que soit l\'écran 
   const paires: [string, string][] = [['--rouge-ink', '--rouge-soft'], ['--ambre-ink', '--ambre-soft']]
   for (const [texte, fond] of paires) {
     // l'alerte est le Message du système : icône à l'encre de l'état, fond « soft » du même état (components/ui/message.tsx)
-    assert.ok(code.includes('<Message ton={isExpired ? \'erreur\' : \'attention\'}>'), 'ExpiryAlert passe par Message')
+    assert.ok(code.includes('<Message ton={isExpired ? \'erreur\' : \'attention\'}'), 'ExpiryAlert passe par Message')
     assert.ok(message.includes(`bg-${fond.slice(2)}`) && message.includes(`text-${texte.slice(2)}`), `${texte} sur ${fond}`)
     for (const theme of THEMES) for (const sur of ['--surface-0', '--surface-1']) {
       const { minimum } = contrasteJetons(theme, texte, fond, sur)

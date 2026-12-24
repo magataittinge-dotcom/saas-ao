@@ -23,12 +23,14 @@ from sqlalchemy.orm import Session
 from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
-from models.project import TYPE_DPGF, ProjectDocument
+from models.project import STATUTS_REMIS, TYPE_DPGF, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
 from services import formulaires_remplis, stockage
-from services.checklist_builder import statut_du_depot
+from services.checklist_builder import (
+    garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
+)
 from services.file_storage import _safe_filename, nom_depose
 from services.upload_validation import RegleDepot, recevoir_fichier
 
@@ -77,10 +79,10 @@ def get_checklist_score(
     Les ⚠️ (warning : présente mais problème) et les expirées ne comptent
     pas conformes ; les non_applicable sortent du dénominateur."""
     from services.ai.checklist_matcher import conformity_score
-    from services.checklist_builder import lignes_du_dossier, sync_vault_lines_safe
-    _get_project_or_404(project_id, user.organization_id, db)
-    sync_vault_lines_safe(db, project_id, user.organization_id)  # B1 : état du jour
-    return conformity_score(lignes_du_dossier(db, project_id).all())
+    lignes, _ = lire_les_lignes(db, _get_project_or_404(project_id, user.organization_id, db))  # B1 : état du jour
+    score = conformity_score(lignes)
+    garder_le_recalage(db, project_id)
+    return score
 
 
 @router.get("/{project_id}/checklist", response_model=List[ChecklistItemResponse])
@@ -112,15 +114,14 @@ def get_checklist(
                 logger.exception("Génération paresseuse de la checklist échouée (%s)", project_id)
                 db.rollback()
 
-    # B1 — une pièce expirée ou retirée du coffre depuis la génération ne
-    # reste pas « Conforme » à l'écran (le ZIP l'écarte).
-    from services.checklist_builder import lignes_du_dossier, sync_vault_lines_safe
-    sync_vault_lines_safe(db, project_id, user.organization_id)
+    # La liste suit le coffre-fort : pièce renouvelée, arrivée, expirée ou retirée depuis (B1).
+    lignes, pieces = lire_les_lignes(db, project)
+    reponse = _avec_le_fait_jointe(db, project, lignes, pieces)
+    garder_le_recalage(db, project_id)
+    return reponse
 
-    return _avec_le_fait_jointe(db, project, lignes_du_dossier(db, project_id).all(), user.organization_id)
 
-
-def _avec_le_fait_jointe(db: Session, project, items, org_id: str) -> list:
+def _avec_le_fait_jointe(db: Session, project, items, docs_par_id: dict) -> list:
     """« Jointe » à l'écran Vérification, avec la même règle que l'Export : le
     plan du ZIP dit ce qui part (routers/export._plan_du_zip, lignes_lues)."""
     from sqlalchemy.orm import defer
@@ -130,13 +131,9 @@ def _avec_le_fait_jointe(db: Session, project, items, org_id: str) -> list:
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project.id).all())
     memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project.id).first()
-    lies = {i.linked_document_id for i in items if i.linked_document_id}
-    docs_lies = {d.id: d for d in db.query(Document).filter(
-        Document.id.in_(lies), Document.organization_id == org_id,
-        Document.deleted_at.is_(None)).all()} if lies else {}
-    plan = _plan_du_zip(db, project, org_id, checklist_items=items, project_docs=project_docs,
-                        memoire=memoire, docs_par_id=docs_lies, nommer=False)
-    return lignes_lues(items, docs_lies, project_docs, plan)
+    plan = _plan_du_zip(db, project, project.organization_id, checklist_items=items, project_docs=project_docs,
+                        memoire=memoire, docs_par_id=docs_par_id, nommer=False)
+    return lignes_lues(items, docs_par_id, project_docs, plan)
 
 
 @router.post(
@@ -287,7 +284,7 @@ def link_vault_document(
         item.effacer_depot()        # la signature confirmée était celle de l'autre pièce
     item.linked_document_id = doc.id
     item.marquer_depose(user)
-    item.status = _vault_doc_status(doc)
+    item.status = _vault_doc_status(doc, item.document_type_required)
     db.commit()
     db.refresh(item)
     return item
@@ -369,7 +366,7 @@ def marquer_non_concerne(
     échéant », habilitation « si groupement »…) : persisté, exclu du score,
     réversible, journalisé comme la confirmation des exigences. Repris, le
     statut revient aux faits : pièce du coffre liée, ou trame déposée."""
-    _get_project_or_404(project_id, user.organization_id, db)
+    project = _get_project_or_404(project_id, user.organization_id, db)
     item = _get_checklist_item_or_404(item_id, project_id, db)
     if item.document_group == "synorix":
         raise HTTPException(status_code=400,
@@ -377,7 +374,7 @@ def marquer_non_concerne(
     if body.non_concerne:
         item.status = "non_applicable"
     elif item.status == "non_applicable":
-        item.status = _statut_des_faits(item, user.organization_id, db)
+        _revenir_aux_faits(item, project, db)
     db.commit()
     from services.audit_logger import log_action
     log_action(db, user, "checklist.non_concerne" if body.non_concerne else "checklist.concerne",
@@ -387,18 +384,12 @@ def marquer_non_concerne(
     return item
 
 
-def _statut_des_faits(item: ChecklistItem, org_id: str, db: Session) -> str:
-    """Statut d'une pièce d'après ce qui existe vraiment : document du coffre
-    lié (de l'org, non supprimé, jugé à la date du jour) ou trame déposée."""
-    if item.source_kind == "vault":
-        doc = db.query(Document).filter(
-            Document.id == item.linked_document_id,
-            Document.organization_id == org_id,
-            Document.deleted_at.is_(None),
-        ).first() if item.linked_document_id else None
-        return _vault_doc_status(doc) if doc else "manquant"
+def _revenir_aux_faits(item: ChecklistItem, project: Project, db: Session) -> None:
+    """La pièce est de nouveau concernée : elle reprend ce qui existe vraiment,
+    pièce du coffre-fort (de l'org, non supprimée, jugée à la date du jour) ou trame déposée."""
     depose = item.completed_project_doc
-    return statut_du_depot(depose) if depose is not None else "manquant"
+    item.status = statut_du_depot(depose) if depose is not None else "manquant"
+    recaler_lignes_coffre([item], lire_le_coffre(db, project.organization_id), remis=project.status in STATUTS_REMIS)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────

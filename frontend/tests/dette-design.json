@@ -62,7 +62,6 @@
   "src/components/project/AnalysisProgress.tsx": 4,
   "src/components/project/CriticalBanner.tsx": 3,
   "src/components/project/DocumentViewer.tsx": 10,
-  "src/components/project/PiecesAJoindre.tsx": 3,
   "src/components/ui/CompanionOrb.tsx": 4
  },
  "visage-en-vignette": {},

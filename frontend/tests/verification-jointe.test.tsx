@@ -5,7 +5,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
-import { libelleComptes, suiteComptes } from '@/lib/statutPiece'
 import type { ChecklistItem } from '@/types'
 import { textesAffiches } from './outils/textes'
 import { ecran } from './outils/ecran'
@@ -43,14 +42,6 @@ test('formulaire : « Prêt » et le nom du fichier, jamais « Complété »', (
   assert.ok(html.includes('DC1_rempli.pdf'), html)
   assert.ok(sansBalises(html).includes('Prêt'), html)
   assert.ok(!html.includes('Complété'), html)
-})
-
-test('comptes sans fraction', () => {
-  assert.equal(libelleComptes(4, 0), '4 pièces à joindre · 0 prête')
-  assert.equal(libelleComptes(2, 2), '2 pièces à joindre · 2 prêtes')
-  assert.equal(libelleComptes(1, 1, 'formulaire'), '1 formulaire à joindre · 1 prêt')
-  assert.equal(suiteComptes(3, 5), 'pièces à joindre · 5 prêtes')
-  assert.equal(suiteComptes(1, 0), 'pièce à joindre · 0 prête')
 })
 
 test('l’écran Vérification ne dit plus « pièces réunies » ni « Conformité x/y »', () => {

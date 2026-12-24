@@ -183,8 +183,8 @@ def test_une_qualification_et_une_reference_gardees_perdent_seulement_leur_justi
 
 def test_une_piece_de_checklist_redevient_a_fournir(db, racine):
     """Vider le lien sans toucher au statut laisserait la ligne « fournie » pour toujours : l'écran ne recale que les
-    lignes qui portent encore un lien."""
-    from services.checklist_builder import sync_vault_lines
+    lignes qui portent encore un lien, ou à qui le coffre-fort a une autre pièce à donner."""
+    from services.checklist_builder import lire_les_lignes
     _piece(db, "d")
     _piece(db, "autre", None)
     db.add(Project(id="ao", organization_id=ORG, name="AO"))
@@ -198,10 +198,8 @@ def test_une_piece_de_checklist_redevient_a_fournir(db, racine):
     lignes = {l.id: (l.linked_document_id, l.status) for l in db.query(ChecklistItem)}
     assert lignes == {"fournie": (None, "manquant"), "sans-objet": (None, "non_applicable"),
                       "intacte": ("autre", "present")}
-    avant = dict(lignes)
-    sync_vault_lines(db, "ao", ORG)                               # l'écran n'a plus rien à corriger sur la première
-    db.expire_all()
-    assert db.get(ChecklistItem, "fournie").status == avant["fournie"][1]
+    lues, _ = lire_les_lignes(db, db.get(Project, "ao"))
+    assert {l.id: (l.linked_document_id, l.status) for l in lues} == {**lignes, "fournie": ("autre", "present")}
 
 
 @pytest.mark.parametrize("modele", [Document, Reference, Qualification])

@@ -10,12 +10,11 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session, defer
 
 from database import get_db
-from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
-from services.checklist_builder import lignes_du_dossier
+from services.checklist_builder import lire_les_lignes
 from services.controle_fichiers_zip import (
     FichierAControler, controler_fichiers, ligne_memoire, limite_de_taille,
 )
@@ -50,11 +49,7 @@ def controle_des_fichiers(
     memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project.id).first()
     project_docs = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project.id).all())
-    checklist_items = lignes_du_dossier(db, project.id).all()
-    lies = {i.linked_document_id for i in checklist_items if i.linked_document_id}
-    docs_par_id = {d.id: d for d in db.query(Document).filter(
-        Document.id.in_(lies), Document.organization_id == user.organization_id,
-        Document.deleted_at.is_(None)).all()} if lies else {}
+    checklist_items, docs_par_id = lire_les_lignes(db, project)
     plan = _plan_du_zip(db, project, user.organization_id, checklist_items=checklist_items,
                         project_docs=project_docs, memoire=memoire, docs_par_id=docs_par_id)
 

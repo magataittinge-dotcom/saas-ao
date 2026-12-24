@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { aLaUne, choixStatut, comptesAO, etatAO, faitPieces, lectureAO, STATUTS_SERVEUR } from '@/lib/etatAO'
 import type { Project } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
+import { comptesPieces } from './outils/projetsFactices'
 
 const MAINTENANT = new Date(2026, 10, 10, 9, 0, 0)
 const ao = (p: Partial<Project>): Project => ({
@@ -42,20 +43,22 @@ test('un seul vocabulaire : étape Pièces = « Réunir les pièces », étape E
 test('la phrase et les faits viennent de la même source : jamais « Toutes les étapes sont faites » à côté de pièces à joindre', () => {
   const futur = { date: '2026-11-20', heure: '12h00' }
   const base = { current_step: 6 as const, completed_steps: { 5: true }, echeance: futur }
-  const reste = lectureAO(ao({ ...base, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: { total: 15, pretes: 0 }, plan_valide_le: null, memoire_ecrit_le: '2026-11-02' } }), MAINTENANT)
-  assert.match(reste.phrase, /15 pièces restent à joindre/)
+  const reste = lectureAO(ao({ ...base, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: comptesPieces({ a_joindre: 15 }), plan_valide_le: null, memoire_ecrit_le: '2026-11-02' } }), MAINTENANT)
+  assert.match(reste.phrase, /15 pièces à joindre/)
   assert.doesNotMatch(reste.phrase, /Toutes les étapes sont faites/)
-  const une = lectureAO(ao({ ...base, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: { total: 15, pretes: 14 }, plan_valide_le: null, memoire_ecrit_le: null } }), MAINTENANT)
-  assert.match(une.phrase, /1 pièce reste à joindre/)
-  const pret = lectureAO(ao({ ...base, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: { total: 9, pretes: 9 }, plan_valide_le: null, memoire_ecrit_le: null } }), MAINTENANT)
+  const une = lectureAO(ao({ ...base, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: comptesPieces({ pretes: 14, a_joindre: 1 }), plan_valide_le: null, memoire_ecrit_le: null } }), MAINTENANT)
+  assert.match(une.phrase, /1 pièce à joindre/)
+  const pret = lectureAO(ao({ ...base, avancement: { unites: { analyses: 1, memoires: 1 }, pieces: comptesPieces({ pretes: 9 }), plan_valide_le: null, memoire_ecrit_le: null } }), MAINTENANT)
   assert.match(pret.phrase, /Le dossier est prêt/)
   // accords en nombre
-  assert.equal(faitPieces({ total: 15, pretes: 1 })?.valeur, '1 sur 15 prête')
-  assert.equal(faitPieces({ total: 15, pretes: 3 })?.valeur, '3 sur 15 prêtes')
-  assert.equal(faitPieces({ total: 15, pretes: 0 })?.valeur, '15 à joindre')
-  assert.equal(faitPieces({ total: 1, pretes: 0 })?.valeur, '1 à joindre')
-  assert.equal(faitPieces({ total: 9, pretes: 9 })?.valeur, '9 sur 9 prêtes')
-  assert.equal(faitPieces({ total: 0, pretes: 0 }), null)
+  const fait = (pieces: Parameters<typeof comptesPieces>[0]) => faitPieces(comptesPieces(pieces))?.valeur
+  assert.equal(fait({ pretes: 1, a_joindre: 14 }), '1 sur 15 prête')
+  assert.equal(fait({ pretes: 3, a_joindre: 12 }), '3 sur 15 prêtes')
+  assert.equal(fait({ a_joindre: 15 }), '15 à joindre')
+  assert.equal(fait({ a_joindre: 1 }), '1 à joindre')
+  assert.equal(fait({ a_joindre: 13, a_renouveler: 2 }), '13 à joindre · 2 à renouveler', 'aucune prête : ce qui reste, par son nom')
+  assert.equal(fait({ pretes: 9 }), '9 sur 9 prêtes')
+  assert.equal(faitPieces(comptesPieces()), null)
   assert.equal(faitPieces(null), null)
 })
 

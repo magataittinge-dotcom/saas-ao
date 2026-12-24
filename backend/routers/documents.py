@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from services.rate_limit import limiter
@@ -20,10 +20,20 @@ from services.vault_classifier import (
     category_for_type,
     compute_document_status,
     detect_vault_type,
+    effective_expiry_date,
+    remplacees,
 )
 
 router = APIRouter()
 storage = FileStorage()
+
+
+def _verifier_dates(emise: Optional[date], fin: Optional[date]) -> None:
+    """Une année mal tapée (2062) rendrait une pièce prête pour des dizaines d'années. Un jour de marge : il est déjà demain à Nouméa."""
+    if emise and emise > aujourdhui() + timedelta(days=1):
+        raise HTTPException(status_code=422, detail="La date d’émission de la pièce est dans le futur. Vérifiez l’année.")
+    if emise and fin and fin < emise:
+        raise HTTPException(status_code=422, detail="La date de fin de la pièce vient avant sa date d’émission.")
 
 
 @router.get("", response_model=List[DocumentResponse])
@@ -35,7 +45,12 @@ def list_documents(
     q = db.query(Document).filter(Document.organization_id == user.organization_id)
     if not include_deleted:
         q = q.filter(Document.deleted_at.is_(None))
-    return q.order_by(Document.uploaded_at.desc()).all()
+    documents = q.order_by(Document.uploaded_at.desc()).all()
+    anciennes = remplacees(documents)
+    pieces = [DocumentResponse.model_validate(d) for d in documents]
+    for piece in pieces:
+        piece.remplacee = piece.id in anciennes
+    return pieces
 
 
 @router.get("/expiring-soon")
@@ -44,7 +59,7 @@ def list_expiring_soon(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """List vault documents that are expired or will expire within `days`.
+    """List vault documents that are expired or will expire within `days`, once their successor is not in the vault yet.
 
     Used by the dashboard banner ('3 attestations à renouveler') and by the
     `MARKETING_STRATEGY.md` quick-win 'reminder attestations expirantes'.
@@ -52,26 +67,22 @@ def list_expiring_soon(
     """
     days = max(1, min(days, 365))
     today = aujourdhui()
-    docs = (
-        db.query(Document)
-        .filter(
-            Document.organization_id == user.organization_id,
-            Document.deleted_at.is_(None),
-            Document.expiry_date.isnot(None),
-        )
-        .order_by(Document.expiry_date.asc())
-        .all()
-    )
+    docs = db.query(Document).filter(
+        Document.organization_id == user.organization_id,
+        Document.deleted_at.is_(None),
+    ).all()
+    anciennes = remplacees(docs, today)
+    datees = [(effective_expiry_date(d.type, d.expiry_date, d.issued_date), d) for d in docs if d.id not in anciennes]
     out = []
-    for d in docs:
-        days_left = (d.expiry_date - today).days
+    for fin, d in sorted(((fin, d) for fin, d in datees if fin), key=lambda paire: paire[0]):
+        days_left = (fin - today).days
         if days_left > days:
             continue
         out.append({
             "id": d.id,
             "type": d.type,
             "file_name": d.file_name,
-            "expiry_date": d.expiry_date.isoformat(),
+            "expiry_date": fin.isoformat(),
             "days_left": days_left,
             "status": "expired" if days_left < 0 else "expiring_soon",
             "file_url": d.file_url,
@@ -98,6 +109,7 @@ async def upload_document(
     except ValueError:
         raise HTTPException(status_code=422,
                             detail="Date illisible : format attendu AAAA-MM-JJ.")
+    _verifier_dates(iss_date, exp_date)
 
     # ── Validation d'entrée (S2.4, utilitaire commun B8) : extension →
     # Content-Length et taille reçue → copie plafonnée hors de la boucle →
@@ -124,7 +136,7 @@ async def upload_document(
             file.content_type,
         )
 
-    # États honnêtes : « valide » = reconnu ET daté, jamais « fichier reçu ».
+    # États honnêtes : « valide » = reconnu, et daté s'il doit l'être ; jamais « fichier reçu ».
     # Un type explicite du front prime — traduit s'il vient d'une ligne de
     # checklist (« qualibat_rge » → qualibat / rge) ; sinon classement auto par
     # nom de fichier ; rien de reconnu → unclassified (aucun badge de validité).
@@ -191,6 +203,7 @@ async def save_project_doc_to_vault(
     """C16 — coffre-fort progressif : copie un document de projet dans le
     coffre-fort (1 tap depuis le bandeau). Classement auto + statut honnête ;
     le document ne sera plus jamais re-proposé."""
+    _verifier_dates(payload.issued_date, payload.expiry_date)
     pd = _get_owned_project_doc(payload.project_doc_id, user.organization_id, db)
 
     from services.file_storage import UPLOADS_ROOT as _uploads_root
@@ -256,8 +269,8 @@ def update_document(
 ):
     """Re-classement manuel (catégorie + type + dates) — ownership org vérifié.
 
-    Le statut est recalculé honnêtement : type reconnu + date → validité
-    réelle ; sans date → unverified ; type "autre" → unclassified."""
+    Une date envoyée vide (null) s'efface. Le statut est recalculé honnêtement :
+    une date → validité réelle ; pièce à dater sans date → unverified."""
     doc = db.query(Document).filter(
         Document.id == doc_id,
         Document.organization_id == user.organization_id,
@@ -275,12 +288,12 @@ def update_document(
         if payload.category not in VAULT_CATEGORIES:
             raise HTTPException(status_code=422, detail=f"Catégorie inconnue : {payload.category}")
         doc.category = payload.category
-    if payload.issued_date is not None:
-        doc.issued_date = payload.issued_date
-    if payload.expiry_date is not None:
-        doc.expiry_date = payload.expiry_date
+    dates = {champ: getattr(payload if champ in payload.model_fields_set else doc, champ) for champ in ("issued_date", "expiry_date")}
+    if payload.model_fields_set & dates.keys():
+        _verifier_dates(dates["issued_date"], dates["expiry_date"])
+        doc.issued_date, doc.expiry_date = dates["issued_date"], dates["expiry_date"]
 
-    doc.status = compute_document_status(doc.type, doc.expiry_date, issued_date=doc.issued_date)
+    doc.status = compute_document_status(doc.type, doc.expiry_date, issued_date=doc.issued_date, category=doc.category)
     db.commit()
     db.refresh(doc)
     log_action(

@@ -27,10 +27,13 @@ const DETAIL = {
     document_group: 'fournir', jointe: false, piece_nom: null, valable_jusqu_au: null,
   }, {
     id: 'prix', project_id: 'ao-1', document_type_required: 'dpgf_template', status: 'warning', details: 'Tableau des prix (DPGF)', source_kind: 'dce_template',
-    document_group: 'workflow', jointe: false, a_relire: true, motif: '3 lignes sans prix', completed_project_doc_id: 'd2', depot_nom: 'tableau-rempli.xlsx',
+    document_group: 'workflow', jointe: true, a_relire: true, motif: '3 lignes sans prix', completed_project_doc_id: 'd2', depot_nom: 'tableau-rempli.xlsx',
     tableau: { valid: false, warnings: ['3 lignes sans prix'], notes: [], total_ht: null, nb_lignes: 40, nb_lignes_remplies: 37, nb_lignes_vides: 3 },
   }],
-  project_documents: [], pieces_zip: [{ dossier: '02_Offre', nom: 'Memoire_technique.pdf', genre: 'memoire', document_projet_id: null }],
+  project_documents: [], pieces_zip: [
+    { dossier: '02_Offre', nom: 'Memoire_technique.pdf', genre: 'memoire', document_projet_id: null },
+    { dossier: '02_Offre', nom: 'tableau-rempli.xlsx', genre: 'complete', document_projet_id: 'd2' },
+  ],
   memoire_info: { version: 2, generated_at: '2026-10-26T10:00:00', sections_count: 26, estimated_pages: 46, passages_a_completer: 136 },
   naming_convention: null,
 }

@@ -236,7 +236,7 @@ def test_aucun_ecran_ne_montre_les_pieces_d_un_autre_lot(client, ao, test_org, m
         reponse = client.get(f"/api/projects{chemin}")
         assert reponse.status_code == 200, reponse.text
         return reponse.json()
-    for lot, du_coffre in (("lot2", 2), ("lot1", 1)):
+    for lot in ("lot2", "lot1"):
         _ouvrir(client, lot)
         liste = _liste(client)
         assert {l["lot"] for l in liste} == {None, lot}
@@ -247,8 +247,9 @@ def test_aucun_ecran_ne_montre_les_pieces_d_un_autre_lot(client, ao, test_org, m
         detail, resume = lire(f"/{AO}/export/detail"), lire(f"/{AO}/export/summary")
         assert detail["checklist_items"] == liste
         assert detail["checklist_total"] == resume["checklist_total"] == len(liste)
-        assert lire(f"/{AO}/checklist/score")["total"] == sum(l["document_group"] in ("fournir", "completer") for l in liste)
-        assert [a["avancement"]["pieces"]["total"] for a in lire("")] == [du_coffre]
+        demandees = sum(l["document_group"] in ("fournir", "completer") for l in liste)
+        assert lire(f"/{AO}/checklist/score")["total"] == demandees
+        assert [a["avancement"]["pieces"]["total"] for a in lire("")] == [demandees]
         lire(f"/{AO}/memoire/relecture")
         assert relues[-1] == [l["document_type_required"] for l in liste]
         deposes = 2 if lot == "lot2" else 0                     # l'acte d'engagement et le tableau du lot 2 ne partent qu'avec lui

@@ -1,6 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Sigle } from '@/components/common/Sigle'
-import type { ChecklistItem } from '@/types'
+import type { ChecklistItem, Document } from '@/types'
+import ClassifyDocumentModal from '@/components/vault/ClassifyDocumentModal'
 import SignatureLigne from '@/components/project/SignatureLigne'
 import NonConcerneBouton, { estNonConcernee } from '@/components/project/NonConcerne'
 import { noteDepot, noteValidite, statutPiece } from '@/lib/statutPiece'
@@ -8,6 +10,7 @@ import { SectionEtape } from '@/components/etape'
 import { EtatDePiece, LignePiece, ListePieces } from '@/components/project/LignePiece'
 import { MenuElement } from '@/components/ui/menu'
 import { Bouton } from '@/components/ui/bouton'
+import { lectureCoffre } from '@/hooks/useDocuments'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { nomLot, nomPiece } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
@@ -87,17 +90,32 @@ function VaultRow({
   onPick: () => void
   onOpenSource?: (item: ChecklistItem) => void
 }) {
-  const { concerner, signer, pied } = useGestesPiece(item)
+  const client = useQueryClient()
+  const { concerner, signer, faire, relire, refuser, enCours, pied } = useGestesPiece(item)
+  const [aDater, setADater] = useState<Document | null>(null)
   const nom = nomPiece(item.document_type_required, item.details)
   const statut = statutPiece(item, echeance)
   const note = noteValidite(item.document_type_required)
   const depot = noteDepot(item)
   const isLinked = !!item.linked_document_id
-  // Rien de prêt dans le dossier : « Choisir » ; une pièce prête ou à confirmer : « Remplacer »
-  const isMissing = statut.code !== 'pret' && statut.code !== 'a-confirmer'
+  // Rien de prêt dans le dossier : « Choisir » ; une pièce prête ou à signer : « Remplacer » ; une date à confirmer : la donner
+  const aConfirmer = statut.code === 'a-confirmer' && isLinked
+  const geste = aConfirmer ? 'Indiquer la date' : ['pret', 'a-confirmer', 'a-signer'].includes(statut.code) ? 'Remplacer' : 'Choisir'
   const source = item.source_document ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
 
   const voirSource = item.source_exigence_id && onOpenSource ? () => onOpenSource(item) : undefined
+  // Les dates de la pièce liée se donnent d'ici, sans quitter la liste. Le coffre-fort est relu : la pièce y a pu changer.
+  const dater = () => {
+    void faire('date', async () => {
+      const piece = (await client.fetchQuery({ ...lectureCoffre, staleTime: 0 })).find((d) => d.id === item.linked_document_id)
+      if (piece) {
+        setADater(piece)
+        return
+      }
+      refuser('Cette pièce n’est plus dans votre coffre-fort. Choisissez-en une autre.')
+      await relire()
+    }, 'Les dates de cette pièce n’ont pas pu s’ouvrir.')
+  }
   const faits = [
     nomLot(item.lot),
     item.jointe && item.piece_nom ? item.piece_nom : null,
@@ -105,7 +123,7 @@ function VaultRow({
     source ? `Source : ${source}` : null,
   ].filter(Boolean)
 
-  return (
+  return (<>
     <LignePiece
       id={item.id}
       nom={nom}
@@ -119,13 +137,18 @@ function VaultRow({
         <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
       </>}
       etat={<EtatDePiece statut={statut} />}
-      actions={estNonConcernee(item) ? null : <Bouton variante="secondaire" onClick={onPick}>{isMissing ? 'Choisir' : 'Remplacer'}</Bouton>}
+      actions={estNonConcernee(item) ? null : (
+        <Bouton variante="secondaire" onClick={aConfirmer ? dater : onPick} enCours={enCours === 'date'} aria-label={`${geste}\u00a0: ${nom}`}>{geste}</Bouton>
+      )}
       menu={(
         <NonConcerneBouton item={item} piece={nom} onNonConcerne={concerner}>
+          {aConfirmer && <MenuElement onSelect={onPick}>Remplacer la pièce</MenuElement>}
+          {isLinked && !aConfirmer && item.valable_jusqu_au && <MenuElement onSelect={dater}>Corriger la date</MenuElement>}
           {voirSource && <MenuElement onSelect={voirSource}>Voir dans le dossier</MenuElement>}
         </NonConcerneBouton>
       )}
       pied={pied}
     />
-  )
+    {aDater && <ClassifyDocumentModal document={aDater} typeDemande={item.document_type_required} onClose={() => setADater(null)} />}
+  </>)
 }

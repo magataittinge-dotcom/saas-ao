@@ -3,21 +3,19 @@ import { relireCoffre } from '@/lib/relireAO'
 import { api } from '@/services/api'
 import type { Document } from '@/types'
 
-export function useDocuments() {
-  return useQuery({
-    queryKey: ['documents'],
-    queryFn: async () => {
-      const { data } = await api.get<Document[]>('/documents')
-      return data
-    },
-  })
+export const lectureCoffre = {
+  queryKey: ['documents'],
+  queryFn: async () => (await api.get<Document[]>('/documents')).data,
 }
 
+export const useDocuments = () => useQuery(lectureCoffre)
+
+/** Ce qui n'est pas envoyé ne change pas ; une date envoyée vide (`null`) s'efface. */
 export interface DocumentUpdatePayload {
   type?: string
   category?: string
-  issued_date?: string
-  expiry_date?: string
+  issued_date?: string | null
+  expiry_date?: string | null
 }
 
 export function useUpdateDocument() {

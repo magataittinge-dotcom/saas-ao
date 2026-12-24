@@ -27,14 +27,14 @@ def compute_status(expiry_date: Optional[date]) -> str:
 def refresh_organization_statuses(organization_id: str, db) -> None:
     """Refresh all document statuses for an organization (called daily by Celery).
 
-    États honnêtes : un document non reconnu reste "unclassified", un document
-    sans date reste "unverified" — le job ne re-valide jamais tout seul."""
+    États honnêtes : un document pas encore rangé reste "unclassified", une pièce
+    à dater sans date reste "unverified" — le job ne re-valide jamais tout seul."""
     from models.document import Document
 
     docs = db.query(Document).filter(Document.organization_id == organization_id).all()
     for doc in docs:
         new_status = compute_document_status(
-            doc.type, doc.expiry_date, issued_date=doc.issued_date,
+            doc.type, doc.expiry_date, issued_date=doc.issued_date, category=doc.category,
         )
         if new_status != doc.status:
             doc.status = new_status
