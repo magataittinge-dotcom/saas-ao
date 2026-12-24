@@ -10,8 +10,10 @@ from services.journaux import motif
 from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_document
 
 from services.garde_archives import controler_archive_office, controler_tableur
+from services.lecture_doc import texte_doc
 from services.lecture_ods import texte_cellule
 from services.lecture_xls import feuilles_xls, ouvrir_xls
+from services.ole2 import SIGNATURE as SIGNATURE_OLE2
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 
 logger = logging.getLogger(__name__)
@@ -41,9 +43,11 @@ _EXTENSIONS_TABLEUR = (".xlsx", ".xlsm", ".xls", ".ods")
 # Texte d'un .ods envoyé à l'analyse, tous onglets confondus (revue de sécurité D1) : une DPGF de
 # 20 000 lignes pèse ≈ 2 Mo de texte ; au-delà, la lecture s'arrête et le dépôt le dit.
 _MAX_CARACTERES_TABLEUR = 5_000_000
-_WARN_DOC = (
-    "Format .doc (ancien Word) non pris en charge — texte non extrait : "
-    "convertissez ce fichier en PDF ou DOCX"
+EXTENSIONS_WORD = (".docx", ".doc")
+_MAX_DOC = 64 * 1024 * 1024        # un ancien Word se lit en entier
+_WARN_WORD_ILLISIBLE = (
+    "Word non lisible en l'état (fichier abîmé, protégé ou d'avant 1997) — "
+    "ouvrez-le dans votre traitement de texte, enregistrez-le au format .docx ou PDF puis redéposez-le"
 )
 _WARN_PDF_PROTEGE = (
     "PDF protégé par un mot de passe — texte non extrait : "
@@ -94,7 +98,7 @@ class DocumentProcessor:
         l'eau, jamais chargé en entier).
         Le warning est un message UI PAR FICHIER (audit écart #3) : renseigné
         dès qu'un format censé porter du texte n'en a pas livré (scanné,
-        corrompu, protégé par un mot de passe, pages illisibles, .doc ancien).
+        corrompu, protégé par un mot de passe, pages illisibles).
         None = extraction saine. Ne lève jamais.
 
         max_pages: if set, only extract text from the first N pages (PDF only).
@@ -105,13 +109,8 @@ class DocumentProcessor:
         reprend au lieu de relire le fichier."""
         lower = filename.lower()
 
-        # .doc (ancien Word, conteneur OLE2) : accepté à l'upload mais
-        # inextrayable sans LibreOffice — signalé, plus jamais silencieux.
-        if lower.endswith(".doc"):
-            return "", None, _WARN_DOC
-
         # Types jamais porteurs de texte (images, plans…) → pas de warning.
-        if not any(lower.endswith(ext) for ext in (".pdf", ".docx", ".txt") + _EXTENSIONS_TABLEUR):
+        if not lower.endswith((".pdf", ".txt") + EXTENSIONS_WORD + _EXTENSIONS_TABLEUR):
             return "", None, None
 
         try:
@@ -123,7 +122,11 @@ class DocumentProcessor:
         except Exception as e:
             logger.warning("Texte d'une pièce %s non extrait : %s", Path(lower).suffix, motif(e))
             return "", None, (_WARN_TABLEUR_ILLISIBLE if lower.endswith(_EXTENSIONS_TABLEUR)
-                              else _WARN_UNREADABLE)
+                              else _WARN_WORD_ILLISIBLE if lower.endswith(EXTENSIONS_WORD) else _WARN_UNREADABLE)
+
+        # Un Word qui ne porte que des pages numérisées, collées en images
+        if lower.endswith(EXTENSIONS_WORD) and not text.strip():
+            return "", None, _WARN_SCANNED
 
         if lower.endswith(".pdf"):
             # Un PDF sans aucune page n'a rien livré : non lisible (plan H §6, n° 1 —
@@ -146,8 +149,8 @@ class DocumentProcessor:
         if lower.endswith(".pdf"):
             texte, pages, illisibles = self._extract_pdf(content, max_pages, on_page, on_pages)
             return texte, pages, illisibles, None
-        elif lower.endswith(".docx"):
-            return texte_docx(content), None, (), None
+        elif lower.endswith(EXTENSIONS_WORD):
+            return texte_word(content), None, (), None
         elif lower.endswith(".xls"):
             texte, avertissement = self._extract_xls_biff(content)
             return texte, None, (), avertissement
@@ -348,6 +351,21 @@ _RELATION_DOCUMENT = (
 # une fois ouverts) : le fichier est signalé non lisible.
 _DOCX_PARTIE_MAX = 128 * 1024 * 1024
 _DOCX_RELATIONS_MAX = 1024 * 1024
+
+
+def texte_word(source: Source) -> str:
+    """Le texte d'un .docx ou d'un .doc, d'après ce que le fichier est : un .docx enregistré « .doc » se lit quand même, et l'inverse."""
+    tete, taille = (source[:8], len(source)) if isinstance(source, (bytes, bytearray)) else _tete(source)
+    if tete != SIGNATURE_OLE2:
+        return texte_docx(source)
+    if taille > _MAX_DOC:
+        raise ValueError(f"ancien Word de {taille // (1024 * 1024)} Mo (max {_MAX_DOC // (1024 * 1024)} Mo)")
+    return texte_doc(_octets(source))
+
+
+def _tete(chemin) -> Tuple[bytes, int]:
+    with open(chemin, "rb") as f:
+        return f.read(8), os.fstat(f.fileno()).st_size
 
 
 def texte_docx(source) -> str:

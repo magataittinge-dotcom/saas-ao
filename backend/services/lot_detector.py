@@ -5,7 +5,8 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from models.project import types_portant
+from models.project import TEXTE_PROVISOIRE, types_portant
+from services.document_processor import EXTENSIONS_WORD, texte_word
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.lots_cites import lots_cites
@@ -271,17 +272,16 @@ def _best_label(nom_a: str, nom_b: str, prefer_a: bool = True) -> str:
     return nom_a if prefer_a else nom_b
 
 
-# ─── DOCX text extraction ──────────────────────────────────────────────────────
+# ─── Le texte d'un Word ────────────────────────────────────────────────────────
 
-def _extract_docx_text(path: Path) -> str:
-    """Texte d'un .docx : le même que l'extraction au dépôt (B3) — paragraphes
-    et tableaux dans l'ordre du document, cellules fusionnées lues une fois,
-    cellules séparées par une tabulation."""
+def _texte_word(path: Path) -> str:
+    """Le même que l'extraction au dépôt (B3) : paragraphes et tableaux dans
+    l'ordre du document, cellules fusionnées lues une fois, cellules séparées
+    par une tabulation."""
     try:
-        from services.document_processor import texte_docx
-        return texte_docx(path)
+        return texte_word(path)
     except Exception as e:
-        logger.debug("Lecture .docx impossible (%s) : %s", fichier_sans_nom(path), motif(e))
+        logger.debug("Lecture d'un Word impossible (%s) : %s", fichier_sans_nom(path), motif(e))
         return ""
 
 
@@ -1209,27 +1209,23 @@ def detect_all_lots(
 
     # ── Step 2: Analyse RC / CCAP / DOCX text (5% → 10%) — per file ────────
     text_dets: List[LotDetection] = []
-    docx_docs = [d for d in documents if d.file_name.lower().endswith(".docx") and _dit_les_lots(d)]
-    docx_total = max(len(docx_docs), 1)
-    if docx_docs:
-        for i, doc in enumerate(docx_docs):
-            pct = 5 + int(((i + 1) / docx_total) * 5)
+    words = [d for d in documents if d.file_name.lower().endswith(EXTENSIONS_WORD) and _dit_les_lots(d)]
+    if words:
+        for i, doc in enumerate(words):
+            pct = 5 + int(((i + 1) / len(words)) * 5)
             _report(pct, "Synorix cherche les lots dans le règlement…")
             doc_type = getattr(doc, 'type', 'autre') or 'autre'
-            text_to_scan = ""
-            if uploads_root and doc.file_url:
-                rel = doc.file_url.removeprefix("/uploads/")
-                docx_path = uploads_root / rel
-                if docx_path.exists():
-                    text_to_scan = _extract_docx_text(docx_path)
-            if not text_to_scan and doc.extracted_text:
-                text_to_scan = doc.extracted_text
+            # Le fichier ne se lit ici que si le dépôt ne l'a pas encore fait
+            text_to_scan = doc.extracted_text
+            if text_to_scan is None or text_to_scan.startswith(TEXTE_PROVISOIRE):
+                chemin = uploads_root / doc.file_url.removeprefix("/uploads/") if uploads_root and doc.file_url else None
+                text_to_scan = _texte_word(chemin) if chemin and chemin.exists() else ""
             if text_to_scan:
                 dets = _detect_lots_from_rc_text(text_to_scan, doc_type)
                 _noms_du_rc(dets, doc_type)
                 text_dets.extend(dets)
     else:
-        # No docx — bridge the gap so the bar still progresses.
+        # Aucun Word : la barre avance quand même.
         _report(10, "Synorix cherche les lots dans le règlement…")
 
     # ── Step 3: Analyse spreadsheets / DPGF (10% → 20%) — per file ────────

@@ -4,7 +4,7 @@ plus AUCUN échec d'extraction silencieux :
 
   • .xls ancien (BIFF) : lu via xlrd (openpyxl ne lit que le xlsx) ;
   • PDF sans couche texte (scanné) : warning explicite PAR FICHIER ;
-  • fichier corrompu / format non pris en charge (.doc) : warning ;
+  • fichier corrompu : warning ;
   • le warning SURVIT à la phase différée (thread synorix-extract) et
     remonte à l'UI via extraction-status + GET documents.
 """
@@ -83,8 +83,8 @@ def test_corrupt_xlsx_gets_explicit_warning():
     assert "non lisible" in warning.lower()
 
 
-def test_doc_format_gets_explicit_warning():
-    """.doc est accepté au ZIP mais jamais extrait — désormais signalé."""
+def test_corrupt_doc_gets_explicit_warning():
+    """Un .doc sain est lu (test_lecture_doc.py) ; abîmé, il le dit."""
     from services.document_processor import DocumentProcessor
     text, _pages, warning = DocumentProcessor().extract_ex(
         b"\xd0\xcf\x11\xe0old word", "CCAP.doc")
