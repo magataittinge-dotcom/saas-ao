@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { PanneauSourceVue } from '@/components/project/source/PanneauSource'
+import PanneauSource, { PanneauSourceVue, type SelectionSource } from '@/components/project/source/PanneauSource'
 import { voirLeFait } from '@/components/project/source/voirLeFait'
 import type { ReponseSource } from '@/lib/ancre'
 import { api } from '@/services/api'
@@ -162,6 +162,16 @@ test('un fait s’ouvre dans sa pièce ; retirée du dossier, elle est dite intr
   assert.deepEqual([voir([piece('ccap.pdf')]), montres.length], [false, 0])
   assert.deepEqual([voir([piece('ccap.pdf'), piece('rc.pdf')]), voir(undefined)], [true, true])
   assert.deepEqual(montres, [{ type: 'fait', projetId: 'ao1', source: FAIT, nombrePages: 12 }, { type: 'fait', projetId: 'ao1', source: FAIT, nombrePages: undefined }])
+})
+
+test('une autre source est choisie : le panneau repart de zéro ; pendant la recherche, il nomme déjà la pièce d’un fait', () => {
+  const panneau = (selection: SelectionSource) => PanneauSource({ selection, onFermer: () => {} })
+  const fait = (sur: Partial<typeof FAIT> = {}): SelectionSource => ({ type: 'fait', projetId: 'ao1', source: { ...FAIT, ...sur } })
+  const cles = [fait(), fait({ excerpt: 'Une visite est obligatoire.' }), fait({ document: 'ccap.pdf' }), { type: 'exigence', id: 'e1' } as const, { type: 'exigence', id: 'e2' } as const].map((s) => panneau(s).key)
+  assert.equal(new Set(cles).size, 5, cles.join(' ; '))
+  assert.equal(panneau(fait()).key, cles[0], 'la même source ne se relit pas')
+  const html = renderToStaticMarkup(panneau(fait()))
+  assert.ok(html.includes('rc.pdf') && html.includes('Recherche du passage dans la pièce'), html)
 })
 
 test('aucun texte du panneau ne dit « manquant », « incomplet », « absent » ni ne crie', () => {

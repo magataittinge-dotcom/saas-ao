@@ -10,6 +10,7 @@
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
+import { pourcent } from '@/lib/utils'
 import type { InfosMarche, SourceFait } from '@/types'
 
 export type { SourceFait }
@@ -116,7 +117,7 @@ const texteNet = (v: string | null | undefined) => (v ?? '').replace(/\s+/g, ' '
 /** « Valeur technique 60 % · Prix 40 % ». Insécables (jury, tour 3 : « Valeur technique 50 » / « % » en fin de ligne à 390 px) :
  *  le poids tient à son signe et au critère. Un règlement qui les classe sans les pondérer : les noms seuls. */
 export const listeCriteres = (criteres: readonly { nom: string; poids: number | null }[]): string =>
-  criteres.filter((c) => c && c.nom).map((c) => (c.poids == null ? texteNet(c.nom) : `${texteNet(c.nom)}\u00a0${c.poids}\u00a0%`)).join(' · ')
+  criteres.filter((c) => c && c.nom).map((c) => (c.poids == null ? texteNet(c.nom) : `${texteNet(c.nom)}\u00a0${pourcent(c.poids)}`)).join(' · ')
 
 export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
   const { projet, champs } = e

@@ -38,6 +38,7 @@ import { useSourceChamp } from '@/hooks/useSourceChamp'
 import { useMedia } from '@/hooks/useMedia'
 import { autresLots, phraseOccupe, pourLeLot } from '@/lib/lotsSuivis'
 import type { RattachementCriteres } from '@/lib/memoireCriteres'
+import { pourcent } from '@/lib/utils'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 
 export { DocumentView }
@@ -450,7 +451,7 @@ export default function StepMemoire({ project }: Props) {
             {criteres.length > 0 && (
               <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-fg-2" aria-label="Critères relevés dans le règlement">
                 {criteres.map((c) => (
-                  <li key={c.nom}>{c.nom}{c.poids != null && <> · <span className="chiffres font-medium text-fg">{c.poids}&nbsp;%</span></>}</li>
+                  <li key={c.nom}>{c.nom}{c.poids != null && <> · <span className="chiffres font-medium text-fg">{pourcent(c.poids)}</span></>}</li>
                 ))}
               </ul>
             )}

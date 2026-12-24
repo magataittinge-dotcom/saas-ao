@@ -14,7 +14,7 @@ export const sourceAdditif = (infos: Infos, fait: string): SourceFait | null => 
 const texte = (v: unknown): string | null => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : typeof v === 'number' ? String(v) : '') || null
 const date = (v: unknown): string | null => { const t = texte(v); return t && dateLongue(t) }
 /** L'IA rend un nombre, ou parfois un texte qui porte déjà son unité (« 4 mois »). */
-const compte = (unite: string) => (v: unknown): string | null => { const t = texte(v); return t && (/^\d+([.,]\d+)?$/.test(t) ? `${t}\u00a0${unite}` : t) }
+const compte = (unite: string) => (v: unknown): string | null => { const t = texte(v); return t && (/^\d+([.,]\d+)?$/.test(t) ? `${t.replace('.', ',')}\u00a0${unite}` : t) }
 const ouiNon = (oui: string, non: string) => (v: unknown): string | null => (typeof v === 'boolean' ? (v ? oui : non) : null)
 
 /** Les faits du marché qu'un additif change (`_FAITS`, backend/services/additifs.py), dans l'ordre où ils comptent. */

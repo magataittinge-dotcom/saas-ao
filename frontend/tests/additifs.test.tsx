@@ -7,7 +7,9 @@ import ChangementsAcheteur from '@/components/project/ChangementsAcheteur'
 import { exigencesDesAdditifs, pointsChanges, sourceAdditif } from '@/lib/additifs'
 import { construireCarteAO, listeCriteres } from '@/lib/carteAO'
 import { faitsDepot } from '@/lib/depotDossier'
+import { libelleSousCritere } from '@/lib/memoireCriteres'
 import { trouverPieceCitee } from '@/lib/pieceCitee'
+import { libellePoids } from '@/lib/planMemoire'
 import { pointsAVerifier } from '@/lib/resumeAO'
 import type { InfosMarche } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
@@ -17,8 +19,8 @@ const par = (avant: unknown, excerpt = 'Le passage de l’additif.') => ({ sourc
 const texte = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, '\u00a0').replace(/[ \n]+/g, ' ').trim()
 
 const INFOS = {
-  date_limite_reponse: '2027-04-03', date_limite_questions: '2027-03-24', duree_marche: '8 mois', validite_offres_jours: 120, variantes_autorisees: false,
-  penalites_retard: '1/1000 du montant par jour', retenue_garantie_pct: 3, visite_site: { obligatoire: true, date: '2027-03-12', details: null },
+  date_limite_reponse: '2027-04-03', date_limite_questions: '2027-03-24', duree_marche: '8\n mois', validite_offres_jours: 120, variantes_autorisees: false,
+  penalites_retard: '1/1000 du montant par jour', retenue_garantie_pct: 2.5, visite_site: { obligatoire: true, date: '2027-03-12', details: null },
   conditions_paiement: { delai_jours: 30, avance_pct: 10, acomptes: null },
   additifs: {
     'conditions_paiement.avance_pct': par(5), 'conditions_paiement.delai_jours': par('45 jours'), retenue_garantie_pct: par(5),
@@ -42,7 +44,7 @@ test('chaque fait changé, dans l’ordre où il compte : sa valeur, celle du do
     ['Validité de l’offre', '120\u00a0jours', '90\u00a0jours'],
     ['Délai d’exécution', '8 mois', '6 mois'],
     ['Pénalités de retard', '1/1000 du montant par jour', '1/3000 du montant par jour'],
-    ['Retenue de garantie', '3\u00a0%', '5\u00a0%'],
+    ['Retenue de garantie', '2,5\u00a0%', '5\u00a0%'],
     ['Délai de paiement', '30\u00a0jours', '45 jours'],
     ['Avance', '10\u00a0%', '5\u00a0%'],
   ])
@@ -73,7 +75,22 @@ test('la section : la valeur d’avant sous la nouvelle, la source, et les exige
   assert.match(dit, /Date de la visite vendredi 12 mars 2027 Le dossier ne le disait pas\./)
   assert.match(dit, /Exigences 2 exigences ajoutées par «\u00a0Additif n°2\.pdf\u00a0» Voir ces exigences Exigences 1 exigence ajoutée par «\u00a0Additif n°10\.pdf\u00a0» Voir cette exigence/)
   assert.doesNotMatch(dit, /manquant|incomplet|absent|!/i)
-  assert.equal(renderToStaticMarkup(<ChangementsAcheteur points={[]} exigences={[]} onVoir={() => undefined} onVoirExigences={() => undefined} />), '')
+  const section = (points: typeof PROJET | null, ajoutees: typeof exigences) =>
+    renderToStaticMarkup(<ChangementsAcheteur points={points ? pointsChanges(points) : []} exigences={ajoutees} onVoir={() => undefined} onVoirExigences={() => undefined} />)
+  assert.match(texte(section(null, exigences)), /Ce que l’acheteur a changé .*2 exigences ajoutées/, 'des exigences ajoutées, aucun fait changé')
+  assert.match(texte(section(PROJET, [])), /Ce que l’acheteur a changé .*Remise des offres/, 'des faits changés, aucune exigence ajoutée')
+  assert.equal(section(null, []), '')
+})
+
+test('Décider donne à la section l’heure de remise, et dit quand la pièce d’un fait n’est plus au dossier', () => {
+  assert.match(sansCommentaires(lire('src/routes/project/StepAnalysis.tsx')), /pointsChanges\(project, critiques\?\.fields\)/)
+  // Une liste de pièces pas encore lue n'est pas une liste vide : le serveur tranche.
+  const dire: Record<string, RegExp> = {
+    'src/routes/project/StepAnalysis.tsx': /if \(!voirLeFait\(project\.id, source, documentsLus \? projectDocs : undefined, setSelection\)\) annoncer\(PASSAGE_INTROUVABLE, 'erreur'\)/,
+    'src/components/memoire/RelectureMemoire.tsx': /if \(!voirLeFait\(projectId, source, docs, setSelection\)\) setAvis\(PASSAGE_INTROUVABLE\)/,
+    'src/hooks/useSourceChamp.tsx': /setIntrouvable\(!voirLeFait\(projectId, source, pieces, setSelection\)\)/,
+  }
+  for (const [f, regle] of Object.entries(dire)) assert.match(sansCommentaires(lire(f)), regle, f)
 })
 
 test('Décider : la section suit la décision ; « Voir ces exigences » remplit la recherche, qui ouvre les catégories', () => {
@@ -104,14 +121,16 @@ test('une date saisie par le client, une autre dans l’additif : c’est l’ad
   assert.equal(note({ ...projet, infos_marche: { ...INFOS, additifs: { duree_marche: par('6 mois') } } }), 'Le règlement indique le samedi 3 avril 2027, 16h30.')
 })
 
-test('des critères classés sans pondération : leurs noms, jamais « null % »', () => {
-  assert.equal(listeCriteres([{ nom: ' Prix ', poids: null }, { nom: 'Valeur\ntechnique', poids: 40 }, { nom: '', poids: 10 }]), 'Prix · Valeur technique\u00a040\u00a0%')
+test('des critères classés sans pondération : leurs noms, jamais « null % » ; une décimale prend sa virgule', () => {
+  assert.equal(listeCriteres([{ nom: ' Prix ', poids: null }, { nom: 'Valeur\ntechnique', poids: 37.5 }, { nom: '', poids: 10 }]), 'Prix · Valeur technique\u00a037,5\u00a0%')
+  assert.deepEqual([libellePoids('Délais', 7.5), libelleSousCritere('Moyens', 12.5), libellePoids('Prix', null)], ['Délais · 7,5\u00a0%', 'Moyens · 12,5\u00a0%', 'Prix'])
 })
 
 test('au dépôt : les additifs sont nommés, le tableau des prix et l’acte d’engagement aussi', () => {
   const docs = (...types: string[]) => types.map((type) => ({ type, file_size: 0 })) as never[]
   assert.equal(faitsDepot(docs('rc', 'dpgf_template', 'acte_engagement_template', 'additif')), '4 fichiers. Synorix a reconnu le règlement, le tableau des prix, l’acte d’engagement et un additif.')
   assert.equal(faitsDepot(docs('bpu_template', 'additif', 'additif')), '3 fichiers. Synorix a reconnu le tableau des prix et 2 additifs.')
+  assert.equal(faitsDepot(docs('dqe_template', 'autre')), '2 fichiers. Synorix a reconnu le tableau des prix.')
 })
 
 test('la pièce citée : « Additif au règlement.pdf » n’est pas le règlement, et il s’ouvre quand c’est lui qui est cité', () => {
@@ -119,7 +138,7 @@ test('la pièce citée : « Additif au règlement.pdf » n’est pas le règleme
   const citee = (source: string, liste = pieces) => trouverPieceCitee(source, liste)?.file_name
   assert.equal(citee('RC p. 4'), 'Règlement.pdf')
   assert.equal(citee('Règlement.pdf'), 'Règlement.pdf')
-  assert.equal(citee('Additif au règlement.pdf, p. 2'), 'Additif au règlement.pdf')
+  for (const liste of [pieces, [...pieces].reverse()]) assert.equal(citee('Additif au règlement.pdf, p. 2', liste), 'Additif au règlement.pdf')
   assert.equal(citee('Additif'), 'Additif au règlement.pdf')
   assert.equal(citee('Additif', [...pieces, { type: 'additif', file_name: 'Additif n°2.pdf' }]), undefined, 'deux additifs : lequel ? introuvable, dit comme tel')
   assert.deepEqual([citee('DPGF'), citee('AE')], ['Prix.xlsx', 'A.E..pdf'])

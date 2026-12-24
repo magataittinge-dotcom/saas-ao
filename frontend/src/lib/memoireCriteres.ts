@@ -1,5 +1,6 @@
 // Sous-critères du RC rattachés aux parties du mémoire (E1). Le calcul est fait par le serveur
 // (backend/services/memoire_criteres.py, sans IA) ; ici seulement la lecture de sa réponse.
+import { pourcent } from '@/lib/utils'
 
 export interface SousCritereRattache {
   critere: string
@@ -23,7 +24,7 @@ export interface RattachementCriteres {
 
 /** « Moyens humains · 10 % » (espace insécable avant le pourcentage). */
 export function libelleSousCritere(nom: string, poids: number | null | undefined): string {
-  return poids == null ? nom : `${nom} · ${poids} %`
+  return poids == null ? nom : `${nom} · ${pourcent(poids)}`
 }
 
 /** Les sous-critères traités par chaque sous-section, dans l'ordre du RC. */

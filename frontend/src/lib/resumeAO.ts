@@ -10,6 +10,7 @@ import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { dateLongue } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
+import { pourcent } from '@/lib/utils'
 import type { InfosMarche, PointAEclaircir } from '@/types'
 
 const AVERIFIER_RC = 'À vérifier dans le règlement'
@@ -129,7 +130,7 @@ export function pointsAVerifier(
     points.push({ id: 'variantes', libelle: 'Variantes', valeur: i.variantes_autorisees ? 'Les variantes sont autorisées.' : 'Les variantes ne sont pas autorisées.', source: source('variantes_autorisees', /variante/i) })
   }
   const garanties: string[] = []
-  if (typeof i.retenue_garantie_pct === 'number') garanties.push(`retenue de garantie de ${i.retenue_garantie_pct}\u00a0%`)
+  if (typeof i.retenue_garantie_pct === 'number') garanties.push(`retenue de garantie de ${pourcent(i.retenue_garantie_pct)}`)
   if (i.caution_remplacante === true) garanties.push('remplaçable par une caution')
   if (garanties.length) points.push({ id: 'garanties', libelle: 'Garanties', valeur: garanties[0].charAt(0).toUpperCase() + garanties.join(', ').slice(1) + '.', source: source('retenue_garantie_pct', /garantie|caution/i) })
   if (typeof i.validite_offres_jours === 'number') points.push({ id: 'validite', libelle: 'Validité de l’offre', valeur: `${i.validite_offres_jours} jours`, source: source('validite_offres_jours', /validit[ée] des offres|d[ée]lai de validit/i) })

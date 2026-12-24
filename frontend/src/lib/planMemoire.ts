@@ -4,6 +4,7 @@
 import type { PartieId } from '@/lib/memoireSections'
 import type { CarteResume } from '@/components/etape'
 import { libelleSource } from '@/lib/resumeAO'
+import { pourcent } from '@/lib/utils'
 
 export const MAX_PARTIES = 60
 export const MAX_TITRE = 120
@@ -179,7 +180,7 @@ export function resumeDuPlan(vue: Pick<VuePlan, 'resume'>): string {
   return morceaux.join(' · ')
 }
 
-export const libellePoids = (nom: string, poids: number | null | undefined) => (poids == null ? nom : `${nom} · ${poids} %`)
+export const libellePoids = (nom: string, poids: number | null | undefined) => (poids == null ? nom : `${nom} · ${pourcent(poids)}`)
 
 /** Les parties du plan regroupées par A, B, C (dans l'ordre du plan). */
 export function parGroupe(parties: readonly PartiePlan[]): { partie: PartieId; titre: string; parties: PartiePlan[] }[] {
