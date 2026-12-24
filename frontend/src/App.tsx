@@ -210,7 +210,8 @@ export class ErrorBoundary extends React.Component<
 export default function App() {
   return (
     <ErrorBoundary>
-      <BrowserRouter>
+      {/* Sans transition React : un clic montre tout de suite l'écran d'attente, au lieu de garder l'ancien écran sans rien dire */}
+      <BrowserRouter useTransitions={false}>
         <AppRoutes />
       </BrowserRouter>
     </ErrorBoundary>
