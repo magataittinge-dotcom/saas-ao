@@ -59,3 +59,10 @@ test('la liste des pièces : tableau du système (pages de 50), groupée par ty
   assert.doesNotMatch(code, /<select|<button\b|<input\b|DeleteConfirmModal|style=\{\{|err\.message|AiTipsBlock/)
   assert.doesNotMatch(code, /Astuce/)
 })
+
+test('« Tout supprimer » part en une demande, avec les pièces affichées ; une seule pièce se supprime par son adresse', () => {
+  const code = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
+  assert.match(code, /if \('tous' in aSupprimer\) await api\.post\(`\$\{chemin\}\/supprimer`, \{ pieces: documents\.map\(\(d\) => d\.id\) \}\)/)
+  assert.match(code, /else await api\.delete\(`\$\{chemin\}\/\$\{aSupprimer\.doc\.id\}`\)/)
+  assert.equal((code.match(/api\.delete\(/g) ?? []).length, 1)
+})

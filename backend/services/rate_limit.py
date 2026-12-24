@@ -16,8 +16,11 @@ Corrections :
   jamais faire tomber l'app en 5xx — on laisse passer plutôt que bloquer.
 """
 import logging
+import math
 import threading
+import time
 
+from fastapi.responses import JSONResponse
 from fastapi.routing import iter_route_contexts
 from slowapi import Limiter
 from slowapi.middleware import (
@@ -105,6 +108,28 @@ limiter = LimiteurResilient(
     # slowapi lèverait. Le 429 sur dépassement suffit à la protection.
     headers_enabled=False,
 )
+
+
+def refus_de_debit(request: Request, _exc: Exception) -> JSONResponse:
+    """429 d'une limite de débit : la phrase que les écrans affichent (`detail`, comme tout autre refus) et l'attente
+    réelle dans `Retry-After`, que les lectures anticipées des sources respectent. Celle de slowapi (« Rate limit
+    exceeded: 10 per 1 minute », sous une autre clé) n'était lue par aucun écran. Fonction synchrone : le middleware
+    de slowapi écarte un gestionnaire asynchrone."""
+    attente = _attente_en_secondes(request)
+    minutes = math.ceil(attente / 60)
+    return JSONResponse(
+        {"detail": f"Trop de demandes à la suite. Réessayez dans {'une minute' if minutes == 1 else f'{minutes} minutes'}."},
+        status_code=429, headers={"Retry-After": str(attente)})
+
+
+def _attente_en_secondes(request: Request) -> int:
+    """Jusqu'à la remise à zéro de la limite atteinte ; toute sa durée si le stockage ne répond plus."""
+    limite, cles = request.state.view_rate_limit
+    try:
+        fin = request.app.state.limiter.limiter.get_window_stats(limite, *cles)[0]
+    except Exception:
+        return limite.get_expiry()
+    return max(1, math.ceil(fin - time.time()))
 
 
 def endpoint_de_la_requete(app, scope):

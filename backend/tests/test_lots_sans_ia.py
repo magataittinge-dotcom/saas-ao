@@ -20,7 +20,7 @@ def _lot(lot_id, nom):
 
 def _projet(db, org_id, pid="p-sans-ia", **kw):
     db.add(Project(id=pid, organization_id=org_id, name="AO sans IA", **kw))
-    db.add(ProjectDocument(project_id=pid, type="rc", file_url=f"/uploads/projects/{pid}/rc.pdf", file_name="RC.pdf", extracted_text=RC_TEXTE))
+    db.add(ProjectDocument(id="d1", project_id=pid, type="rc", file_url=f"/uploads/projects/{pid}/rc.pdf", file_name="RC.pdf", extracted_text=RC_TEXTE))
     db.commit()
 
 
@@ -51,7 +51,7 @@ def detection_partielle(monkeypatch):
 
 
 def test_sans_ia_le_filet_n_est_jamais_appele_meme_sur_un_echec_objectif(db_session, test_org, appels_ia, detection_partielle):
-    _projet(db_session, test_org.id)
+    _projet(db_session, test_org.id, processing_status="detecting_lots")
     detection_partielle._run_lot_detection_background("p-sans-ia", _docs(), detection_partielle.UPLOADS_ROOT, sans_ia=True)
     assert appels_ia["n"] == 0
     db_session.expire_all()

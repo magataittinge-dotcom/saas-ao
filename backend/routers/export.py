@@ -27,7 +27,8 @@ from services.docx_exporter import compter_passages_a_completer
 from services.raison_sociale import nom_entreprise_effectif
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, ChecklistExportItem, MemoireExportInfo, DpgfExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
-from services.file_storage import FileStorage
+from services import stockage
+from services.file_storage import FileStorage, nom_depose
 from services.upload_validation import RegleDepot, recevoir_fichier
 from services.dpgf_checker import check_dpgf
 from services.heure_paris import aujourdhui
@@ -759,6 +760,7 @@ _storage = FileStorage()
 
 
 @router.post("/{project_id}/dpgf-upload")
+@limiter.limit("10/minute")
 async def upload_filled_dpgf(
     request: Request,
     project_id: str,
@@ -768,11 +770,13 @@ async def upload_filled_dpgf(
 ):
     """Upload a filled DPGF and run automatic verification."""
     project = _get_project_or_404(project_id, user.organization_id, db)
+    stockage.verifier_avant_depot(db, user.organization_id, request)
 
     regle = RegleDepot(_DPGF_EXTENSIONS, _DPGF_MAX_SIZE, "XLSX, XLSM, XLS, ODS ou PDF")
     with await recevoir_fichier(request, file, regle) as recu:
+        nom = nom_depose(file.filename) or f"dpgf_remplie{recu.extension}"
         file_url = await _storage.upload_stream(
-            recu.flux, file.filename or f"dpgf_remplie{recu.extension}",
+            recu.flux, nom,
             prefix=f"projects/{project_id}/dpgf_remplie",
             content_type=file.content_type,
         )
@@ -785,13 +789,17 @@ async def upload_filled_dpgf(
         verification = await asyncio.to_thread(check_dpgf, local_path)
 
     # Save to project
+    db.refresh(project, with_for_update=True)
+    ancien = project.dpgf_remplie_url
     project.dpgf_remplie_url = file_url
-    project.dpgf_remplie_name = file.filename
+    project.dpgf_remplie_name = nom
     project.dpgf_remplie_check = verification
     db.commit()
+    if ancien:      # remplacé : plus rien ne le désigne, il resterait sur le disque jusqu'à la purge de l'AO
+        await asyncio.to_thread(_storage.delete_local, ancien)
 
     return {
-        "file_name": file.filename,
+        "file_name": nom,
         "file_url": file_url,
         "verification": verification,
     }

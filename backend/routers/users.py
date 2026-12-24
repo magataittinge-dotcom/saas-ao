@@ -129,7 +129,9 @@ def prepare_data_export(
 
 
 @router.get("/me/suppression")
+@limiter.limit("20/minute")
 def account_deletion_preview(
+    request: Request,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -162,7 +164,9 @@ def account_deletion_preview(
 
 
 @router.delete("/me", status_code=200)
+@limiter.limit("5/minute")
 def delete_my_account(
+    request: Request,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -214,7 +218,9 @@ def delete_my_account(
 
 
 @router.post("/me/annuler-suppression", status_code=200)
+@limiter.limit("5/minute")
 def cancel_account_deletion(
+    request: Request,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):

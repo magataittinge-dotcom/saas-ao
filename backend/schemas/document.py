@@ -2,6 +2,8 @@ from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional
 from datetime import date, datetime
 
+from schemas.project import Remplacement
+
 
 class DocumentResponse(BaseModel):
     id: str
@@ -53,3 +55,13 @@ class ProjectDocumentResponse(BaseModel):
     vault_suggestion: Optional[dict] = None
 
     model_config = {"from_attributes": True}
+
+
+class ConstatDepot(BaseModel):
+    """Ce qu'un dépôt a trouvé déjà au dossier."""
+    deja_presentes: List[str] = []              # noms reçus à l'identique, non ajoutés une seconde fois
+    remplacements: List[Remplacement] = []      # même nom, autre contenu : l'écran demande si la nouvelle remplace l'ancienne
+
+
+class PieceDeposeeResponse(ProjectDocumentResponse, ConstatDepot):
+    pass

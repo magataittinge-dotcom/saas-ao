@@ -183,6 +183,9 @@ _CORPS: dict[tuple[str, str], dict] = {
     ("POST", "/api/projects/{project_id}/plan-memoire/valider"): {"parties": [{"cle": "p1", "titre": "Partie de B"}]},
     ("PATCH", "/api/projects/{project_id}/memoire"): {"content_json": {
         "preambule": "Préambule de B", "partie_a": {}, "partie_b": {}, "partie_c": {}}},
+    ("POST", "/api/projects/{project_id}/documents/supprimer"): {"pieces": ["pdoc-A"]},
+    ("POST", "/api/projects/{project_id}/documents/remplacer"): {"remplacements": [{"ancienne": "pdoc-A",
+                                                                                    "nouvelle": "pdoc-A"}]},
     ("PATCH", "/api/projects/{project_id}"): {"name": "Renommé par B"},
     ("PATCH", "/api/references/{ref_id}"): {"intitule": "Renommée par B"},
     ("PATCH", "/api/qualifications/{qualification_id}"): {"intitule": "Renommée par B"},

@@ -5,6 +5,9 @@
 // C (ordinateur, puis téléphone) : quota du mois épuisé (organisation de test, base jetable) → mur d'abonnement, rien décompté.
 // D (ordinateur) : « Supprimer mon compte » sans abonnement (même organisation de test) : dialogue et message, NON confirmé
 //                  (la suppression appelle Clerk : services/resiliation_compte.py, executer_suppression).
+// E (ordinateur) : treize pièces déposées d'un coup, sans archive ; le serveur fait patienter au milieu (429) → toutes
+//                  reçues, et les deux lots repérés une fois le règlement lu ; puis trois pièces redéposées, dont une que
+//                  l'acheteur a modifiée → elle seule entre, et remplace l'ancienne au clic.
 // Mode d'emploi : e2e/LISEZMOI.md. Lancement : `npm run e2e:2` (dans frontend/).
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
@@ -30,7 +33,7 @@ const TEL = { nom: 'telephone', width: 390, height: 844, tel: true }
 const ATTENTE_IA = 120_000
 const STRICT = process.env.E2E_STRICT === '1'
 /** E2E2_SEUL=A,C : seulement ces parcours (mise au point). */
-const SEUL = (process.env.E2E2_SEUL || 'A,B,C,D').split(',').map((s) => s.trim().toUpperCase())
+const SEUL = (process.env.E2E2_SEUL || 'A,B,C,D,E').split(',').map((s) => s.trim().toUpperCase())
 
 /** Constats CONNUS (bugs portés au rapport, pas encore corrigés) : tolérés et listés en fin de passage ; E2E_STRICT=1 les rend bloquants. */
 function constat(ctx, texte) {
@@ -41,7 +44,10 @@ function constat(ctx, texte) {
  * Messages de console ATTENDUS d'un parcours (pas des bugs) : le refus du serveur que le parcours provoque exprès est
  * noté par Chromium (« Failed to load resource … 402 ») ; il n'est accepté que dans le parcours qui le provoque.
  */
-const CONSOLE_ATTENDUES = { quota: /Failed to load resource: the server responded with a status of 402/ }
+const CONSOLE_ATTENDUES = {
+  quota: /Failed to load resource: the server responded with a status of 402/,
+  patience: /Failed to load resource: the server responded with a status of 429/,
+}
 
 const t0 = Date.now()
 const sec = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6)
@@ -51,8 +57,8 @@ class Echec extends Error {}
 // ── Le dossier inventé, l'API simulée, la base jetable ─────────────────────
 mkdirSync(TRAVAIL, { recursive: true })
 mkdirSync(CAPTURES, { recursive: true })
-// Les captures d'un passage précédent de CE test (« <largeur>-<A|B|C|D>-… ») sont retirées : la galerie montre le dernier passage.
-for (const f of readdirSync(CAPTURES)) if (/^(ordinateur|telephone)-[ABCD]-\d\d-.+\.png$/.test(f)) unlinkSync(path.join(CAPTURES, f))
+// Les captures d'un passage précédent de CE test (« <largeur>-<A|B|C|D|E>-… ») sont retirées : la galerie montre le dernier passage.
+for (const f of readdirSync(CAPTURES)) if (/^(ordinateur|telephone)-[ABCDE]-\d\d-.+\.png$/.test(f)) unlinkSync(path.join(CAPTURES, f))
 if (existsSync(PANNE)) unlinkSync(PANNE)
 writeFileSync(APPELS, '')
 
@@ -65,7 +71,23 @@ function fabriquerDossiers() {
   return {
     coffre: copie('coffre'), quota: copie('quota'), quotaTel: copie('quota tel'),
     deuxLots: f.find((x) => x.endsWith('deux lots.zip')), attestation: f.find((x) => x.includes('Attestation')),
+    // L'AO prend le nom du premier fichier ; le règlement, qui nomme les lots, part en dernier.
+    separees: readdirSync(path.join(TRAVAIL, 'dce', 'pieces-separees'))
+      .sort((a, b) => (b.startsWith(MARQUE) - a.startsWith(MARQUE)) || (a.startsWith('RC') - b.startsWith('RC')) || a.localeCompare(b))
+      .map((nom) => path.join(TRAVAIL, 'dce', 'pieces-separees', nom)),
+    modifiees: fabriquerModifiees(path.join(TRAVAIL, 'dce')),
   }
+}
+
+/** Trois des treize pièces, telles que l'acheteur les republie : le CCAP est modifié, les deux autres sont les mêmes octets. */
+function fabriquerModifiees(dce) {
+  mkdirSync(path.join(dce, 'modifiees'), { recursive: true })
+  return ['CCAP.pdf', 'CCTP.pdf', 'Annexe 01 - Notice de chantier.pdf'].map((nom) => {
+    const contenu = readFileSync(path.join(dce, 'pieces-separees', nom))
+    const fichier = path.join(dce, 'modifiees', nom)
+    writeFileSync(fichier, nom === 'CCAP.pdf' ? Buffer.concat([contenu, Buffer.from('\n% seconde version\n')]) : contenu)
+    return fichier
+  })
 }
 
 /** Préparations dans la base jetable (backend/tests/e2e/base_jetable.py : refus si la base n'est pas synorix_fin_*). */
@@ -666,6 +688,66 @@ async function parcoursD(nav) {
   return ctx
 }
 
+// ── E : treize pièces séparées, un serveur qui fait patienter → toutes reçues, les lots repérés après leur lecture ──
+async function parcoursE(nav, dossiers) {
+  const { bctx, ctx } = await ouvrir(nav, ORDI)
+  ctx.parcours = 'E'
+  const { page } = ctx
+  const debut = Date.now()
+  try {
+    await menage(page, `${MARQUE} pieces separees`)
+    // Au 7e envoi, la réponse d'une limite atteinte, avec l'attente demandée par le serveur.
+    let envois = 0
+    await page.route(/\/api\/projects\/[0-9a-f-]{36}\/documents$/, async (route) => {
+      if (route.request().method() !== 'POST' || ++envois !== 7) return route.continue()
+      return route.fulfill({ status: 429, headers: { 'retry-after': '4' }, json: { detail: M.patienter } })
+    })
+    await page.goto(BASE + '/projects/new', { waitUntil: 'domcontentloaded' })
+    await controler(ctx, 'nouveau', { titre: TITRES.nouveau, principal: false })
+    const [choix] = await Promise.all([page.waitForEvent('filechooser'), bouton(page, VERBES.zoneDepot).click()])
+    await choix.setFiles(dossiers.separees)
+    await page.waitForURL(/\/projects\/[0-9a-f-]{36}\/upload/, { timeout: 60_000 })
+    ctx.id = page.url().match(/projects\/([0-9a-f-]{36})/)[1]
+    await page.getByText(M.repriseEnvoi).first().waitFor({ timeout: 30_000 })
+    await capturer(ctx, 'patience')
+    // Sans quitter l'écran de dépôt : les lots n'y sont dits qu'une fois le règlement lu.
+    await page.getByText(M.deuxLotsReperes).first().waitFor({ timeout: 60_000 })
+    const pieces = (await api_(page, 'GET', `/api/projects/${ctx.id}/documents`)).corps ?? []
+    if (pieces.length !== dossiers.separees.length) throw new Echec(`pièces séparées : ${pieces.length} reçues sur ${dossiers.separees.length}`)
+    await controler(ctx, 'depot', { titre: TITRES.depot, fil: FIL[0], attendues: CONSOLE_ATTENDUES.patience })
+    await dossierModifie(ctx, dossiers.modifiees, pieces)
+    await suivant(ctx, FIL[1])
+    await page.waitForURL(/\/lots$/, { timeout: 30_000 })
+    await page.getByRole('button', { name: /^Lot 02/ }).first().waitFor({ timeout: 30_000 })
+    await controler(ctx, 'lots', { titre: TITRES.lots, fil: FIL[1], attendues: CONSOLE_ATTENDUES.patience })
+    ctx.faits.push(`${pieces.length} pièces déposées d'un coup en ${envois} envois (un refus « patientez », repris seul) ; deux lots repérés après la lecture du règlement`)
+  } catch (e) {
+    throw await echec(ctx, 'E', e)
+  } finally {
+    ctx.appels = appelsDepuis(debut)
+    await bctx.close()
+  }
+  return ctx
+}
+
+/** L'acheteur modifie une pièce : on redépose le tout. Ce qui n'a pas changé n'entre pas deux fois, et l'écran propose de remplacer l'ancienne. */
+async function dossierModifie(ctx, fichiers, avant) {
+  const { page } = ctx
+  const [choix] = await Promise.all([page.waitForEvent('filechooser'), bouton(page, M.ajouterFichiers).click()])
+  await choix.setFiles(fichiers)
+  await page.getByText(M.dejaAuDossier).first().waitFor({ timeout: 30_000 })
+  await page.getByRole('heading', { name: M.questionRemplacer, exact: true }).waitFor({ timeout: 30_000 })
+  await controler(ctx, 'dossier-modifie', { titre: TITRES.depot, fil: FIL[0], attendues: CONSOLE_ATTENDUES.patience })
+  await page.getByRole('button', { name: nomCommence(M.remplacerAncienne) }).click()
+  await page.getByRole('heading', { name: M.questionRemplacer, exact: true }).waitFor({ state: 'hidden', timeout: 15_000 })
+  const apres = (await api_(page, 'GET', `/api/projects/${ctx.id}/documents`)).corps ?? []
+  const noms = (pieces) => pieces.map((p) => p.file_name).sort().join('\n')
+  const changees = apres.filter((p) => !avant.some((a) => a.id === p.id))
+  if (noms(apres) !== noms(avant) || changees.length !== 1) throw new Echec(`dossier modifié : ${changees.length} pièce(s) changée(s), attendu une\n${noms(apres)}`)
+  await capturer(ctx, 'piece-remplacee')
+  ctx.faits.push(`dossier redéposé : ${fichiers.length - 1} pièces déjà là n'entrent pas deux fois, « ${changees[0].file_name} » modifiée remplace l'ancienne`)
+}
+
 async function echec(ctx, nom, e) {
   const f = await capturer(ctx, 'echec')
   const ou = e instanceof Echec ? '' : '\n' + String(e.stack || '').split('\n').filter((l) => l.includes('parcours-2.mjs')).slice(0, 2).join('\n')
@@ -689,6 +771,7 @@ try {
   nav = await ouvrirNavigateur()
   if (SEUL.includes('A')) { dire('A · coffre-fort, questions, panne pendant la rédaction, statut (ordinateur)'); bilan.push(await parcoursA(nav, dossiers)) }
   if (SEUL.includes('B')) { dire('B · deux lots (ordinateur)'); bilan.push(await parcoursB(nav, dossiers)) }
+  if (SEUL.includes('E')) { dire('E · pièces séparées (ordinateur)'); bilan.push(await parcoursE(nav, dossiers)) }
   if (SEUL.includes('C') || SEUL.includes('D')) {
     // L'organisation de test (base jetable) : offre Essentiel sans abonnement, 5 analyses décomptées sur 5.
     const org = baseJetable('organisation-de-test')

@@ -166,8 +166,9 @@ def test_la_prise_est_atomique_une_ouverture_qui_a_lu_le_cache_avant_perd_la_cou
     """La seconde ouverture avait lu l'ancien cache avant la première : sa prise (UPDATE conditionnel) ne touche aucune ligne."""
     import routers.projects as projects_mod
     _projet(db_session, test_org.id)
-    assert projects_mod._prendre_reprise_lots(db_session, PID) is True
-    assert projects_mod._prendre_reprise_lots(db_session, PID) is False
+    ao = db_session.get(Project, PID)
+    assert projects_mod._prendre_recherche_lots(db_session, ao) is True
+    assert projects_mod._prendre_recherche_lots(db_session, ao) is False
 
 
 def test_reprise_autre_organisation_404_et_projet_intact(client, db_session, test_org, faux_fil):

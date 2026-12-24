@@ -28,11 +28,11 @@ from models.depot_entreprise import LectureDepot
 from models.document import Document
 from models.user import User
 from routers.auth import get_auth_user
-from services import depot_budget, depot_cases, depot_controles, depot_extraction, depot_validation, upload_validation
+from services import depot_budget, depot_cases, depot_controles, depot_extraction, depot_validation, stockage, upload_validation
 from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_available
 from services.audit_logger import log_action
 from services.depot_etat import etats
-from services.file_storage import FileStorage
+from services.file_storage import FileStorage, nom_depose
 from services.rate_limit import limiter
 from services.vault_classifier import compute_document_status, detect_vault_type
 
@@ -108,8 +108,6 @@ async def deposer(
             detail=f"{depot_cases.MAX_FICHIERS_PAR_ENVOI} fichiers au plus par envoi.")
 
     org_id = user.organization_id
-    # S-06 — quota de stockage de l'organisation et garde du disque, avant d'écrire.
-    from services import stockage
     stockage.verifier_avant_depot(db, org_id, request)
     depot_budget.reprendre_differees(db, org_id)     # les fichiers plus anciens passent avant ceux-ci
     resultats: list[dict] = []
@@ -117,7 +115,7 @@ async def deposer(
     a_lire: list[str] = []
     ia_disponible: Optional[bool] = None     # pré-vol IA : une seule fois par envoi, et seulement si une lecture va partir
     for fichier in fichiers:
-        nom = (fichier.filename or "").strip() or "fichier"
+        nom = nom_depose(fichier.filename) or "fichier"
         if upload_validation.extension_of(nom) in depot_cases.ANCIENS_FORMATS:
             # .doc et .xls : refusés quel que soit leur contenu (pas de requalification silencieuse d'un zip renommé)
             resultats.append(_refus(nom, HTTPException(status_code=415, detail=depot_cases.MESSAGE_ANCIEN_FORMAT)))

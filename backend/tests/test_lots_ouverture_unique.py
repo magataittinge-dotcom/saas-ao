@@ -65,4 +65,4 @@ def test_progression_signalee_seulement_quand_elle_change():
     # 93 fichiers au scan des noms → 6 pourcentages distincts (0 à 5 %), pas 93
     assert len(rappels) <= 12, rappels
     assert len(set(rappels)) == len(rappels)
-    assert rappels[-1] == (95, "Consolidation des lots...")
+    assert rappels[-1] == (95, "Synorix rapproche les lots trouvés…")

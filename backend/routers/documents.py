@@ -13,9 +13,9 @@ from models.project import Project, ProjectDocument
 from schemas.document import DocumentResponse, DocumentUpdateRequest
 from routers.auth import get_auth_user
 from services.audit_logger import log_action
-from services.file_storage import FileStorage
+from services.file_storage import FileStorage, nom_depose
 from services.heure_paris import aujourdhui
-from services import depot_cases, depot_controles, journal_effacements, upload_validation
+from services import depot_cases, depot_controles, journal_effacements, stockage, upload_validation
 from services.vault_classifier import (
     category_for_type,
     compute_document_status,
@@ -110,8 +110,6 @@ async def upload_document(
     if upload_validation.extension_of(file.filename or "") in depot_cases.ANCIENS_FORMATS:
         # .doc / .xls : refusés quel que soit leur contenu, comme dans « Mon entreprise » (pas de requalification d'un zip renommé)
         raise HTTPException(status_code=415, detail=depot_cases.MESSAGE_ANCIEN_FORMAT)
-    # S-06 — quota de stockage de l'organisation et garde du disque, avant d'écrire.
-    from services import stockage
     stockage.verifier_avant_depot(db, user.organization_id, request)
     with await upload_validation.recevoir_fichier(request, file, regle) as recu:
         total = recu.taille
@@ -131,7 +129,8 @@ async def upload_document(
     # checklist (« qualibat_rge » → qualibat / rge) ; sinon classement auto par
     # nom de fichier ; rien de reconnu → unclassified (aucun badge de validité).
     from services.checklist_builder import type_coffre_pour_piece
-    doc_type = type_coffre_pour_piece(type, file.filename or "")
+    nom = nom_depose(file.filename)
+    doc_type = type_coffre_pour_piece(type, nom)
     category = "unclassified" if doc_type == "autre" else category_for_type(doc_type)
     status = compute_document_status(doc_type, exp_date, issued_date=iss_date)
 
@@ -140,7 +139,7 @@ async def upload_document(
         type=doc_type,
         category=category,
         file_url=file_url,
-        file_name=file.filename,
+        file_name=nom,
         issued_date=iss_date,
         expiry_date=exp_date,
         status=status,
@@ -151,7 +150,7 @@ async def upload_document(
     log_action(
         db, user, "vault.upload",
         target_type="document", target_id=doc.id,
-        extra={"type": type, "file_name": file.filename, "size": total},
+        extra={"type": type, "file_name": nom, "size": total},
     )
     return doc
 
@@ -182,7 +181,9 @@ def _get_owned_project_doc(project_doc_id: str, org_id: str, db: Session) -> Pro
 
 
 @router.post("/from-project-doc", response_model=DocumentResponse)
+@limiter.limit("30/minute")
 async def save_project_doc_to_vault(
+    request: Request,
     payload: FromProjectDocRequest,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
@@ -200,8 +201,10 @@ async def save_project_doc_to_vault(
     # B8 — le coffre garde son plafond de documents unitaires ; la pièce est
     # copiée en flux, dans un thread : jamais lue en entier en RAM (un plan de
     # DCE peut peser des centaines de Mo), jamais copiée dans la boucle.
-    if src.stat().st_size > upload_validation.VAULT_MAX_UPLOAD_SIZE:
+    taille = src.stat().st_size
+    if taille > upload_validation.VAULT_MAX_UPLOAD_SIZE:
         raise upload_validation.refus_trop_volumineux(upload_validation.VAULT_MAX_UPLOAD_SIZE)
+    stockage.verifier_avant_depot(db, user.organization_id, octets=taille)
     with open(src, "rb") as flux:      # noqa: ASYNC230 (ouverture seule, la copie se fait dans un fil)
         file_url = await storage.upload_stream(
             flux, pd.file_name, f"organizations/{user.organization_id}/vault",

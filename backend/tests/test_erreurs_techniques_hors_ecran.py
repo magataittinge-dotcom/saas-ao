@@ -44,7 +44,7 @@ def test_un_membre_de_zip_illisible_se_dit_en_francais(client, db_session, test_
         zf.writestr("Lots.zip" if imbriquee else "RC.pdf", b"x")
     avertissements = []
     with caplog.at_level(logging.WARNING):
-        crees = projects._extract_zip_members(archive, "p-zip", None, db_session, set(), set(), avertissements, projects._ZipBudget())
+        crees = projects._extract_zip_members(archive, "p-zip", None, db_session, projects.Dossier(), avertissements, projects._ZipBudget())
     assert crees == [] and avertissements == ["Lots.zip : archive imbriquée non extractible — déposez-la à part" if imbriquee
                                              else "RC.pdf : fichier illisible dans l’archive — déposez-le à part"]
     assert "RuntimeError ; " in caplog.text and "p-zip" in caplog.text and "password" not in caplog.text

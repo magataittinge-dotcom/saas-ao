@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { etatDesLots } from '@/lib/etatLots'
 import { lotUniqueDuDossier } from '@/lib/lotUnique'
 import { actionEtape } from '@/lib/intelligence/action'
 import { StepProgress, STEPS } from '@/components/project/StepProgress'
@@ -145,7 +146,7 @@ test('l’écran de dépôt demande la lecture des lots SANS IA ; l’écran de
   assert.match(lecteur, /api\.get<[^`]*>\(`\/projects\/\$\{project\.id\}\/lots`, \{ params: \{ sans_ia: 1 \} \}\)/)
   const lots = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
   assert.doesNotMatch(lots, /sans_ia/)
-  assert.equal((lots.match(/`\/projects\/\$\{project\.id\}\/lots`\)/g) ?? []).length, 2)      // les deux lectures de l’écran des lots : sans paramètre
+  assert.equal((lots.match(/`\/projects\/\$\{project\.id\}\/lots`/g) ?? []).length, 1)       // une seule lecture des lots sur cet écran
 })
 
 test('le dépôt a sa propre clé de lecture : un résultat « sans IA » n’est jamais servi à l’écran des lots', () => {
@@ -156,9 +157,8 @@ test('le dépôt a sa propre clé de lecture : un résultat « sans IA » n�
 })
 
 test('le filet IA reste à passer (ia_necessaire) : pas de carte « un seul lot », le parcours mène à l’écran des lots', () => {
-  const lecteur = sansCommentaires(lire('src/hooks/useLotsDuDepot.ts'))
-  assert.match(lecteur, /ia_necessaire/)
-  assert.match(lecteur, /data\.iaNecessaire/)
+  assert.equal(etatDesLots({ lots: [], ia_necessaire: true }).etat, 'ia-necessaire')
+  assert.match(sansCommentaires(lire('src/hooks/useLotsDuDepot.ts')), /if \(!actif \|\| data\?\.etat !== 'trouves'\) return \{ lotUnique: null, ecartes: null \}/)
 })
 
 test('plafond de lectures assistées atteint : l’écran des lots le dit d’une ligne sobre, sans conseil ni « manquant »', async () => {

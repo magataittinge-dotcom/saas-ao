@@ -71,7 +71,7 @@ const PLAFONDS: Record<string, number> = {
   'src/routes/Projects.tsx': 1,
   'src/routes/project/StepAnalysis.tsx': 2,
   'src/routes/project/StepExport.tsx': 1,
-  'src/routes/project/StepLotSelection.tsx': 3,
+  'src/routes/project/StepLotSelection.tsx': 2,
   'src/routes/project/StepMemoire.tsx': 6,
   'src/routes/project/StepPlan.tsx': 1,
 }

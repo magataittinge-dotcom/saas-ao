@@ -20,6 +20,7 @@ import { LIGNES_PAR_PAGE } from '@/components/ui/tableau'
 import { adresseEtapeAO } from '@/lib/adresseSure'
 import { CATEGORY_TYPES, DOC_TYPE_LABELS, VAULT_CATEGORY_LABELS, VAULT_CATEGORY_ORDER } from '@/lib/vault'
 import { messageErreur } from '@/lib/erreurs'
+import { envoyerEnPatientant } from '@/lib/repriseEnvoi'
 import { FORMATS_COFFRE, MESSAGE_REFUS_FORMAT, PRECISION_COFFRE, TAILLE_MAX_COFFRE_MO } from '@/lib/coffreFormats'
 import type { Document, VaultCategory } from '@/types'
 
@@ -100,6 +101,7 @@ export default function Vault() {
   const [pieceASupprimer, setPieceASupprimer] = useState<Document | null>(null)
   const demanderSuppression = (id: string) => setPieceASupprimer(documents.find((d) => d.id === id) ?? null)
   const [isUploading, setIsUploading] = useState(false)
+  const [reprise, setReprise] = useState(0)      // secondes avant que l'envoi reprenne, quand le serveur demande de patienter
   // 1.16 — un dépôt qui n'aboutit pas est dit ; les fichiers restants peuvent être renvoyés
   const [echec, setEchec] = useState<{ message: string; fichiers: File[] } | null>(null)
   const [editingDoc, setEditingDoc] = useState<Document | null>(null)
@@ -116,7 +118,7 @@ export default function Vault() {
       let restants = [...fichiers]
       try {
         for (const file of fichiers) {
-          await uploadService.uploadVaultDocument(file, 'autre')
+          await envoyerEnPatientant(() => uploadService.uploadVaultDocument(file, 'autre'), setReprise)
           restants = restants.filter((f) => f !== file)
         }
       } catch (err) {
@@ -149,7 +151,7 @@ export default function Vault() {
 
   // Le seul geste de l'écran. Vide : il est dans l'état vide ; sinon, à droite du titre.
   const boutonDeposer = (
-    <Bouton variante="principal" onClick={open} enCours={isUploading} libelleEnCours="Dépôt en cours…">Déposer des documents</Bouton>
+    <Bouton variante="principal" onClick={open} enCours={isUploading} libelleEnCours={reprise > 0 ? `L’envoi reprend dans ${reprise}\u00a0s` : 'Dépôt en cours…'}>Déposer des documents</Bouton>
   )
   const vide = requete.data !== undefined && documents.length === 0
   const precision = <p className="mt-6 text-xs text-fg-3">{PRECISION_COFFRE}. Vous pouvez aussi glisser vos fichiers sur cette page.</p>

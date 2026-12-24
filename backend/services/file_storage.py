@@ -1,8 +1,11 @@
 import asyncio
 import hashlib
 import hmac
+import os
+import re
 import shutil
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import IO, Optional
@@ -13,6 +16,29 @@ settings = get_settings()
 
 UPLOADS_ROOT = Path(__file__).parent.parent / "uploads"
 
+NOM_MAX = 255               # signes : colonnes `file_name` et `dpgf_remplie_name`
+_NOM_DISQUE_MAX = 180       # octets, sur les 255 d'un nom de fichier : l'identifiant devant et les suffixes des conversions s'y ajoutent
+
+
+def _raccourcir(nom: str, maximum: int, mesurer=len) -> str:
+    """Le même nom, coupé juste avant son extension quand il dépasse `maximum`."""
+    if mesurer(nom) <= maximum:
+        return nom
+    corps, extension = os.path.splitext(nom)
+    if len(extension) > 10:             # un point au milieu d'une phrase n'annonce pas une extension
+        corps, extension = nom, ""
+    corps = corps[:maximum]
+    while mesurer(corps + extension) > maximum:
+        corps = corps[:-1]
+    return corps.rstrip() + extension
+
+
+def nom_depose(brut: Optional[str]) -> str:
+    """Le nom d'un fichier déposé, tel qu'il s'écrit en base et à l'écran. Un nom venu d'un Mac peut porter ses accents en
+    deux signes : recomposés, le même fichier a le même nom d'où qu'il vienne."""
+    propre = re.sub(r"[\x00-\x1f\x7f]", "", unicodedata.normalize("NFC", brut or "")).strip()
+    return _raccourcir(propre, NOM_MAX)
+
 
 def _safe_filename(raw: str) -> str:
     """Réduit un nom fourni par le client à un basename sûr — neutralise le
@@ -21,12 +47,15 @@ def _safe_filename(raw: str) -> str:
     Le contenu est toujours rangé sous ``{prefix}/{uuid}-{nom}`` : ce nom ne
     sert qu'à la lisibilité et à conserver l'extension. Sans cette réduction,
     un ``../../evil.pdf`` forgé (trivial en requête directe) échapperait au
-    répertoire prévu car ``mkdir(parents=True)`` crée les segments."""
+    répertoire prévu car ``mkdir(parents=True)`` crée les segments.
+
+    Raccourci pour tenir sur le disque : un accent y prend deux octets, et un
+    nom de 200 lettres faisait échouer le dépôt de tout le dossier."""
     name = Path((raw or "").replace("\\", "/")).name
     name = name.replace("\x00", "").strip()
     if name in ("", ".", ".."):
         return "file"
-    return name
+    return _raccourcir(name, _NOM_DISQUE_MAX, lambda nom: len(nom.encode("utf-8", "replace")))
 
 # URLs signées à durée limitée (C22) — liens coffre-fort / documents.
 SIGNED_URL_TTL = 15 * 60  # 15 minutes
@@ -144,6 +173,4 @@ class FileStorage:
     def delete_local(self, file_url: str) -> None:
         """Delete a locally stored file given its URL."""
         if file_url.startswith("/uploads/"):
-            path = UPLOADS_ROOT / file_url.removeprefix("/uploads/")
-            if path.exists():
-                path.unlink()
+            (UPLOADS_ROOT / file_url.removeprefix("/uploads/")).unlink(missing_ok=True)

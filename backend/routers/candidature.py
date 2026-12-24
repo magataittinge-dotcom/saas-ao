@@ -26,6 +26,8 @@ from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
+from services import stockage
+from services.file_storage import _safe_filename, nom_depose
 from services.journaux import motif
 from services.upload_validation import RegleDepot, recevoir_fichier
 
@@ -46,7 +48,9 @@ from services.rate_limit import limiter  # S1.2 — limiter partagé (org-keyed)
 
 
 @router.post("/{project_id}/checklist/regenerate")
+@limiter.limit("10/minute")
 def regenerate_checklist(
+    request: Request,
     project_id: str,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
@@ -81,7 +85,9 @@ def get_checklist_score(
 
 
 @router.get("/{project_id}/checklist", response_model=List[ChecklistItemResponse])
+@limiter.limit("240/minute")     # relue après chaque geste de l'écran des pièces
 def get_checklist(
+    request: Request,
     project_id: str,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
@@ -169,17 +175,18 @@ async def upload_completed_template(
         )
 
     raw_name = file.filename or ""
-    safe_name = Path(raw_name).name  # strip any path components → defeats traversal
+    safe_name = nom_depose(Path(raw_name).name)  # strip any path components → defeats traversal
     if not safe_name or ".." in safe_name:
         raise HTTPException(status_code=400, detail="Ce nom de fichier n’est pas accepté. Renommez le fichier, puis déposez-le de nouveau.")
 
+    stockage.verifier_avant_depot(db, user.organization_id, request)
     regle = RegleDepot(_COMPLETED_ALLOWED_EXTENSIONS, _COMPLETED_MAX_SIZE, "PDF, DOCX, XLSX, XLSM, XLS ou ODS")
     with await recevoir_fichier(request, file, regle) as recu:
         ext = recu.extension
         file_size = recu.taille
         # Store under projects/<id>/completed so file_serve._authorize_path accepts it
         # (it scopes access by reading the second path segment as the project_id).
-        stored_name = f"{uuid.uuid4()}_{safe_name}"
+        stored_name = f"{uuid.uuid4()}_{_safe_filename(safe_name)}"
         rel_path = Path("projects") / project_id / "completed" / stored_name
         abs_path = UPLOADS_ROOT / rel_path
         await recu.enregistrer_sous(abs_path)   # copie hors de la boucle

@@ -52,7 +52,7 @@ def test_un_lot_ecarte_puis_retrouve_par_le_filet_n_est_plus_compte(monkeypatch)
 
 def _projet(db, org_id, **kw):
     db.add(Project(id="p-ecartes", organization_id=org_id, name="AO lots écartés", **kw))
-    db.add(ProjectDocument(project_id="p-ecartes", type="rc", file_url="/uploads/projects/p-ecartes/rc.pdf", file_name="RC.pdf",
+    db.add(ProjectDocument(id="d1", project_id="p-ecartes", type="rc", file_url="/uploads/projects/p-ecartes/rc.pdf", file_name="RC.pdf",
                            extracted_text="Le marché est divisé en 13 lots."))
     db.commit()
 

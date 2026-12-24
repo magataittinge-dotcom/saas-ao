@@ -8,6 +8,7 @@ from models.user import User
 from models.organization import Organization
 from schemas.organization import OrganizationResponse, OrganizationUpdate
 from routers.auth import get_auth_user
+from services import stockage
 from services.maps_service import generate_location_map
 from services.rate_limit import limiter
 from services.raison_sociale import organisation_publique
@@ -24,6 +25,7 @@ _LOGO_MAX_SIZE = 5 * 1024 * 1024
 
 
 @router.post("/me/logo")
+@limiter.limit("10/minute")
 async def upload_logo(
     request: Request,
     file: UploadFile = File(...),
@@ -34,13 +36,14 @@ async def upload_logo(
 
     Stocké au coffre-fort catégorie references_moyens + organizations.logo_url."""
     from models.document import Document
-    from services.file_storage import FileStorage
+    from services.file_storage import FileStorage, nom_depose
 
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     if not org:
         raise HTTPException(status_code=404, detail="Organisation introuvable")
 
-    filename = (file.filename or "").strip()
+    filename = nom_depose(file.filename)
+    stockage.verifier_avant_depot(db, user.organization_id, request)
     regle = RegleDepot(_LOGO_EXTENSIONS, _LOGO_MAX_SIZE, "PNG ou JPG")
     with await recevoir_fichier(request, file, regle) as recu:
         file_url = await FileStorage().upload_stream(

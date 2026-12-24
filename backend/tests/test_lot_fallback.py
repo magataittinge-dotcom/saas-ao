@@ -241,10 +241,10 @@ def test_background_detection_stores_announced_and_skips_ia(
     import routers.projects as projects_mod
     import services.ai.lot_fallback as lf
 
-    project = Project(id="proj-lots-1", organization_id=test_org.id, name="AO lots")
+    project = Project(id="proj-lots-1", organization_id=test_org.id, name="AO lots", processing_status="detecting_lots")
     db_session.add(project)
     db_session.add(ProjectDocument(
-        project_id="proj-lots-1", type="rc", file_url="/uploads/projects/proj-lots-1/rc.pdf",
+        id="d1", project_id="proj-lots-1", type="rc", file_url="/uploads/projects/proj-lots-1/rc.pdf",
         file_name="RC.pdf",
         extracted_text=RC_13_LOTS.replace("13", "2") + "\nLot 2 — Charpente bois",
     ))

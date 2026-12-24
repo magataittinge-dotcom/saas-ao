@@ -75,7 +75,9 @@ export const PIECE_JOINTE = 'Déclaration du candidat (DC2)'
 // ── Le second parcours (e2e/parcours-2.mjs) : les mots en plus, chacun UNE fois ─────────────────────────────────────────
 // Sources : components/project/VaultPickerModal.tsx, PointsAEclaircir.tsx, FormulaireMemoire.tsx, LectureLots.tsx,
 // routes/project/StepExport.tsx, components/common/SubscriptionWall.tsx, MettreAJourStatut.tsx + lib/etatAO.ts (CHOIX, D16),
-// routes/Dashboard.tsx (bilan), components/parametres/SuppressionCompte.tsx + lib/suppressionCompte.ts.
+// routes/Dashboard.tsx (bilan), components/parametres/SuppressionCompte.tsx + lib/suppressionCompte.ts,
+// backend/services/rate_limit.py (patienter), lib/repriseEnvoi.ts (repriseEnvoi), lib/depotDossier.ts (deuxLotsReperes,
+// dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne).
 export const PARCOURS_2 = {
   choisirPiece: 'Choisir',
   remplacerPiece: 'Remplacer',
@@ -107,6 +109,13 @@ export const PARCOURS_2 = {
   suppressionImmediate: 'sont supprimés tout de suite',
   confirmerSuppression: 'Supprimer définitivement',
   annuler: 'Annuler',
+  patienter: 'Trop de demandes à la suite. Réessayez dans une minute.',
+  repriseEnvoi: 'L’envoi reprend dans',
+  deuxLotsReperes: '2 lots repérés',
+  ajouterFichiers: 'Ajouter des fichiers',
+  dejaAuDossier: '2 fichiers n’ont pas été ajoutés',
+  questionRemplacer: 'Remplacer l’ancienne pièce ?',
+  remplacerAncienne: 'Remplacer l’ancienne',
 }
 
 /** Les titres (h1) des écrans en plus. */

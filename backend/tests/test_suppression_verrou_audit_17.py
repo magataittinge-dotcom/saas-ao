@@ -65,7 +65,7 @@ def _admin():
 
 def _annuler(monde):  # noqa: F811
     with monde.fabrique() as db:
-        return cancel_account_deletion(user=_admin(), db=db)
+        return cancel_account_deletion.__wrapped__(None, user=_admin(), db=db)      # sans la limite de débit
 
 
 def _gestes_au_journal():
@@ -150,7 +150,7 @@ def test_suppression_immediate_les_pages_de_paiement_aussi(compte):
     with compte.fabrique() as db:
         db.get(Organization, "a").suppression_prevue_le = None
         db.commit()
-        assert delete_my_account(user=_admin(), db=db)["deleted"] is True
+        assert delete_my_account.__wrapped__(None, user=_admin(), db=db)["deleted"] is True
     assert compte.fournisseur.gestes == ["pages de paiement fermées", "liste"] and compte.lire("a") is None
 
 

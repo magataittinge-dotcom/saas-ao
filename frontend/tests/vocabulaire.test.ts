@@ -45,7 +45,6 @@ const TYPO: [RegExp, string][] = [
 const LECTURE_AUTORISEE: [RegExp, RegExp][] = [
   [/ImportMemoire\.tsx$/, /./], // lecture d'un mémoire importé, pas l'analyse du dossier
   [/lotsSource\.ts$/, /lectures? (assistées|directe)/], // repérage des lots au dépôt
-  [/StepLotSelection\.tsx$/, /lecture des pièces est terminée/], // extraction du texte, avant l'analyse
 ]
 test('D20 : l’opération s’appelle « analyse » — plus de « lecture », « Analyser le dossier », « non lu » à l’écran', () => {
   const fautes: string[] = []

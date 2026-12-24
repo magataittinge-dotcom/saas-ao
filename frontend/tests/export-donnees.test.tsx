@@ -42,7 +42,7 @@ test('la phrase s’accorde, et ne donne pas une taille de rien', () => {
 })
 
 test('un refus se dit en mots : trop de demandes, la phrase du serveur, ou la nôtre pour une panne', async () => {
-  assert.equal(await messageRefusExport(refus(429, { error: 'Rate limit exceeded: 5 per 1 hour' })),
+  assert.equal(await messageRefusExport(refus(429, { detail: 'Trop de demandes à la suite. Réessayez dans 60 minutes.' })),
     'Vous avez déjà demandé plusieurs copies\u00a0: réessayez dans une heure.')
   assert.equal(await messageRefusExport(refus(403, { detail: 'Phrase du serveur.' })), 'Phrase du serveur.')
   for (const panne of [refus(500, { detail: 'Internal Server Error' }), refus(502, '<html>'), new Error('x')]) {
