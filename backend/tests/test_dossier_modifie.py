@@ -234,6 +234,12 @@ def _ex(texte, extrait=None):
     (_ex("Pénalité de 500 € par jour", "voir le CCAP"), _ex("Pénalité de 200 € par jour", "voir le CCAP"), False),
     (_ex("Joindre un planning", ""), _ex("Remettre le planning", None), False),
     (_ex(None), _ex(""), False),
+    # une espace insécable n'est pas un nombre : la ligne confirmée était à reconfirmer
+    (_ex("Délai de validité\u00a0: 120 jours"), _ex("Délai de validité : 120 jours"), True),
+    (_ex("Tenir l'offre 120 jours", "Validité\u202f: 120 jours"), _ex("Tenir l'offre 120 jours", "Validité : 120 jours"), True),
+    (_ex("Délai de validité\u00a0: 90 jours"), _ex("Délai de validité : 120 jours"), False),
+    (_ex("Fournir une caution de 10\u202f000 €", "art. 4"), _ex("Prévoir une caution de 10000 €", "art. 4"), True),
+    (_ex("Fournir une caution de 10 500 €", "art. 4"), _ex("Fournir une caution de 10 000 €", "art. 4"), False),
 ])
 def test_deux_exigences_n_en_font_qu_une(relevee, rangee, meme):
     ligne = ComplianceItem(exigence_text=rangee["exigence"], source_excerpt=rangee["source_excerpt"])
