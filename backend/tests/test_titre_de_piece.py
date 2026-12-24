@@ -103,6 +103,7 @@ PREMIERES_PAGES = {
         Report de la date limite de remise des offres
         AVIS RECTIFICATIF
         QUESTIONS / REPONSES
+        15 janvier 2027 – Additif n°1
         Modification du dossier de consultation""",
     "diagnostic": """RAPPORT DE REPERAGE AMIANTE AVANT TRAVAUX
         Diagnostic amiante avant travaux""",
@@ -136,7 +137,15 @@ PREMIERES_PAGES = {
         PRESENTATION DE L'ENTREPRISE|1. Moyens humains|2. Moyens matériels|3. Références|4. Organisation du chantier|5. Sécurité
         KBIS|Extrait d'immatriculation principale au registre du commerce et des sociétés
         Attestation d'assurance|Responsabilité civile décennale RC
-        rapport¶suite¶suite¶suite¶suite¶suite¶suite¶CAHIER DES CLAUSES TECHNIQUES PARTICULIERES¶suite""",
+        rapport¶suite¶suite¶suite¶suite¶suite¶suite¶CAHIER DES CLAUSES TECHNIQUES PARTICULIERES¶suite
+        Madame, Monsieur,|Vous trouverez dans ce dossier :|CCTP ;|plans du lot 3 ;
+        Programme de l'opération|1. Objet de la consultation|2. Contexte|3. Conditions de la consultation|4. Besoins
+        SARL Négoce – DEVIS N° 24-118|CCTP Lot 3|Désignation
+        Négoce de matériaux¶CONDITIONS DE VENTE|1. Dispositions générales|2. Prix|3. Pénalités de retard|4. Assurances|5. Résiliation
+        CONTRAT DE SOUS-TRAITANCE|Marché public, CCAG-Travaux¶1. Pièces contractuelles|2. Prix|3. Avance|4. Retenue de garantie|5. Pénalités
+        Avis Technique 7/16-1234|Isolation extérieure¶CAHIER DES PRESCRIPTIONS TECHNIQUES PARTICULIERES
+        Compte rendu de visite|CCTP
+        SARL Dupont|MEMOIRE TECHNIQUE¶1. Généralités|2. Installation de chantier|3. Nature des matériaux|4. Mise en œuvre|5. Contrôles et essais""",
 }
 
 
@@ -168,11 +177,12 @@ def test_la_ligne_qui_revient_au_bord_des_pages_dit_le_type(type_, texte):
 
 ARTICLES = {
     "rc": "1 - Objet et étendue de la consultation 3|1.1 - Objet 3|2 - Conditions de la consultation 3|3 - Contenu du dossier de consultation 4"
-          "|4 - Présentation des candidatures et des offres 5|5 - Conditions d'envoi ou de remise des plis 6",
+          "|4 - Présentation des candidatures et des offres 5|5 - Conditions d'envoi ou de remise des plis 6|6 - Renseignements complémentaires 7",
     "ccap": "1 - Dispositions générales du contrat|2 - Pièces contractuelles|3 - Durée et délais d'exécution|4 - Prix|5 - Garanties Financières"
-            "|6 - Avance|7 - Modalités de règlement des comptes",
-    "cctp": "3.1 GENERALITES|3.1.1 Objet|3.2 PRESCRIPTIONS TECHNIQUES GENERALES|3.3 DESCRIPTION DES OUVRAGES|3.3.1 Travaux préparatoires"
-            "|3.4 LIMITES DE PRESTATIONS",
+            "|6 - Avance|7 - Modalités de règlement des comptes|Le CCAG-Travaux s'applique.",
+    # Ils sont aussi ceux d'une fiche technique ou d'un mémoire d'entreprise
+    "autre": "3.1 GENERALITES|3.1.1 Objet|3.2 PRESCRIPTIONS TECHNIQUES GENERALES|3.3 DESCRIPTION DES OUVRAGES|3.3.1 Travaux préparatoires"
+             "|3.4 LIMITES DE PRESTATIONS",
 }
 
 
@@ -205,6 +215,11 @@ def test_des_articles_de_deux_pieces_ne_disent_rien():
     ("Pièce 1.docx", "Commune de Valfleury||||REGLEMENT DE LA CONSULTATION||Article 1 – Objet", "rc"),
     ("Annexe.docx", "ANNEXE 1 AU|REGLEMENT DE LA CONSULTATION|CADRE DE MEMOIRE TECHNIQUE", "cadre_reponse"),
     ("Annexe.docx", "MEMOIRE TECHNIQUE|A compléter par le candidat", "cadre_reponse"),
+    ("Annexe.docx", "Critères de jugement|Mémoire technique : 40 %|Mémoire technique (40 %)", "autre"),
+    # « RC » est aussi l'assurance de l'entreprise ; d'un scan, son nom est cru
+    ("RC Dupont.pdf", "Responsabilité civile" + "|Le contrat garantit les travaux de l'assuré." * 20, "autre"),
+    ("RC Dupont.pdf", "Responsabilité civile", "rc"),
+    ("RC Mairie.pdf", "Réfection du préau" + "|Les candidats remettent une offre." * 20, "rc"),
     ("Dossier complet gymnase.docx", "REGLEMENT DE LA CONSULTATION" + "|suite" * 60 + "|CAHIER DES CLAUSES TECHNIQUES PARTICULIERES", "pieces_reunies"),
     # un classeur : ses colonnes le disent, jamais un titre
     ("Lot 3.xlsx", "Désignation\tU\tQuantité\tP.U.\tMontant|Terrassement\tm3\t120\t\t", "dpgf_template"),

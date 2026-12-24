@@ -177,7 +177,7 @@ def test_le_memoire_recoit_ses_clauses_techniques(presentation):
     pieces = PRESENTATIONS[presentation]
     assert TECHNIQUE in texte_dce_pour_memoire(pieces) and pieces[-1] in _pieces_sources(pieces)
     long = _doc("Long.pdf", pieces[-1].type, "Préambule. " * 1_000 + TECHNIQUE)
-    assert TECHNIQUE in texte_dce_pour_memoire([_doc("Avis.pdf", "autre", "x" * 5_000), long])
+    assert TECHNIQUE in texte_dce_pour_memoire([*(_doc(f"Etude {i}.pdf", "notice", "x" * 5_000) for i in range(20)), long])
 
 
 def test_le_plan_du_memoire_lit_ce_que_le_reglement_annonce(client, ao):  # noqa: F811

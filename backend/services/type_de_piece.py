@@ -65,10 +65,14 @@ _ACTE_CITE = re.compile(r"(?<! phase)(?<! batiment)(?<! bat)(?<! zone)(?<! axe) 
 _PAS_L_ACTE = re.compile(r" annexes? (?:n )?(?:\d+ )?(?:a|au|de) (?:l )?(?:acte|ae) | sous ?traitan")
 _AVEC_SES_ANNEXES = re.compile(r" (?:et|avec|plus)(?: les| ses)? annexes? ")
 _ANNEXE = re.compile(r" annexes? ")
-_PAS_LE_REGLEMENT = re.compile(r"annexe|nommage|liste|modele| (?:attestations?|assurances?|decennale|responsabilite|police) ")
+# « RC Pro 2026.pdf », « RC SMABTP.pdf » : l'assurance de l'entreprise.
+_PAS_LE_REGLEMENT = re.compile(r"annexe|nommage|liste|modele| (?:attestations?|assurances?|decennale|responsabilite|police) "
+                               r"| rc (?:pro|professionnelle|civile) | rc exploitation $| (?:smabtp|axa|maaf|mma|allianz|generali|groupama) ")
 # « Plan RC » : le rez-de-chaussée ; « RC - plans » : le règlement.
 _REZ_DE_CHAUSSEE = re.compile(r" (?:plans?|coupes?|facades?|niveaux?|arch ?\d+)(?: \w+){0,3} rc ")
-_SOMMAIRE = re.compile(r"^ (?:\d+ )*(?:liste|sommaire|bordereau des pieces) ")
+# La liste des pièces, les notes de qui les a lues, un DTU (« NF DTU 20.1 CCT.pdf ») parlent de clauses sans en être.
+_SUR_LES_CLAUSES = re.compile(r"^ (?:\d+ )*(?:liste|sommaire|bordereau des pieces|notes?|analyse|synthese|resume|points|check ?list|compte rendu"
+                              r"|commentaires?) | dtu ")
 
 
 def _pieces_citees(mots: str, word: bool) -> list[str]:
@@ -84,7 +88,7 @@ def _pieces_citees(mots: str, word: bool) -> list[str]:
 
 def clauses_citees(mots: str, word: bool = False) -> list[str]:
     """Les clauses que cite ce nom, dans l'ordre : ["ccap", "cctp"]. La liste des pièces du dossier n'en cite aucune."""
-    return [] if _SOMMAIRE.search(mots) else _pieces_citees(_AVEC_SES_ANNEXES.sub(" ", mots), word)      # « RC et ses annexes » : le règlement
+    return [] if _SUR_LES_CLAUSES.search(mots) else _pieces_citees(_AVEC_SES_ANNEXES.sub(" ", mots), word)      # « RC et ses annexes » : le règlement
 
 
 def cite_une_annexe(mots: str) -> bool:
@@ -114,7 +118,7 @@ _PRIX = _regles(
     (TYPE_DPGF, r"dpgf|decomposition.{0,12}prix|prix.{0,6}global|prix.{0,6}forfaitaire"),
     ("bpu_template", r"bpu|bordereau.{0,6}prix|prix.{0,6}unitaire| series? de prix "),
     ("dqe_template", r"dqe"))
-_DESCRIPTIF = _regles(("cctp", r"(?<! etat) descriptifs? "))
+_DESCRIPTIF = _regles(("cctp", r"(?<! etat) descriptifs? (?!(?:de (?:l |la )?)?(?:entreprise|societe|activites?|produits?) )"))
 _QUANTITES = _regles(("dqe_template", r" (?:detail|devis|cadre) (?:quantitatif|estimatif) | quantitatifs? "))
 _PRIX_D_UN_TABLEUR = _regles(
     ("dqe_template", r" (?:estimatif|metres?|quantites) "),

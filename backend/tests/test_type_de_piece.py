@@ -9,7 +9,8 @@ from services.type_de_piece import d_apres_le_nom, d_apres_un_dossier, reunion
 NOMS = {
     "rc": """R.C.pdf|R_C.pdf|RC_v2.pdf|RCv2.pdf|02RC.pdf|1.RC.pdf|RPAO.pdf|Lettre de consultation.pdf|Règlement.pdf|ReglementDeConsultation.pdf
         Règlement de la consultation – MAPA.pdf|DCE_RC_2024.pdf|RC et ses annexes.pdf|RC-AE.pdf|RC - visite obligatoire.pdf|RC - Planning.pdf
-        RC lot amiante.pdf|RC Réfection façades mairie.pdf|RC aménagement 2e étage.pdf|RC - Marché à prix global et forfaitaire.pdf""",
+        RC lot amiante.pdf|RC Réfection façades mairie.pdf|RC aménagement 2e étage.pdf|RC - Marché à prix global et forfaitaire.pdf
+        RC exploitation du chauffage.pdf""",
     "ccap": """C.C.A.P..pdf|C_C_A_P.pdf|02 - C.C.A.P. commun.pdf|CCAPv2.pdf|CCAP01.pdf|CCAP - Retenue de garantie.pdf|Annexe 1 au CCAP.pdf
         Cahier des clauses administratives particulières.pdf|CCAP travaux de retrait plomb.pdf|CCAP valant acte d'engagement.pdf""",
     "cctp": """C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
@@ -46,7 +47,9 @@ NOMS = {
     "autre": """Lot 3 Façades.pdf|Lot n°1 - Amiante.pdf|Ravalement façades.pdf|Réhabilitation RDC école.pdf|Portes coupe-feu.pdf|01 Terrassement.pdf|DCE_MAIRIE_2024.pdf
         Annexe 1 à l'acte d'engagement.docx|Annexe AE - sous-traitance.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|DC4 sous-traitance.doc
         Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Cahier des charges BIM.pdf|Etat descriptif de division.pdf
-        CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|Liste des pièces du DCE.pdf|Sommaire DCE.pdf|Bordereau de pièces.xls|CCTP lot 3.xlsx""",
+        CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|Liste des pièces du DCE.pdf|Sommaire DCE.pdf|Bordereau de pièces.xls|CCTP lot 3.xlsx
+        Liste des CCTP.pdf|00 - Bordereau des pièces - RC CCAP CCTP.pdf|NF DTU 20.1 CCT.pdf
+        RC Pro 2026.pdf|RC SMABTP.pdf|RC exploitation.pdf|Notes CCTP.docx|Synthèse du RC.docx|Descriptif de l'entreprise.pdf|Mémoire technique.pdf""",
 }
 
 

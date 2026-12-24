@@ -2,8 +2,8 @@
 
 Deux signes le disent : un titre, seul en tête de page (« CAHIER DES CLAUSES / TECHNIQUES PARTICULIÈRES », « CCTP - Lot n°3 »), et la ligne
 qui revient au bord des pages (« CCAP - Réhabilitation de l'école - Page 3 sur 20 »). Une phrase, un sommaire, la liste des pièces du
-marché n'en sont pas. À défaut, les titres de ses articles. Dans le doute, rien : prise à tort pour des clauses, une pièce serait lue par
-l'analyse ; restée « Autre », elle est demandée au client."""
+marché n'en sont pas. À défaut, les titres de ses articles. Dans le doute, rien : le dossier porte aussi les papiers de l'entreprise, et
+prise à tort pour des clauses, une pièce serait lue par l'analyse ; restée « Autre », elle est demandée au client."""
 import re
 from collections import Counter
 from collections.abc import Iterator
@@ -41,7 +41,10 @@ _SIGLES = (("rc", r"lettre (?:de )?consultation"), (TYPE_CCP, rf"ccp|ccatp|{CAHI
 # « autre » : une pièce qu'aucun type ne nomme, et qui parle des autres
 _AUTRES = (
     ("autre", r"(?:avis de?|aapc)(?!.* valant )|dc ?4|declaration de sous traitance|rapport (?:d analyse|de presentation)|proces verbal"
-              r"|(?:bordereau|liste|nomenclature|sommaire) (?:des |du |de )(?!prix |questions )\w+"),
+              r"|(?:bordereau|liste|nomenclature|sommaire) (?:des |du |de )(?!prix |questions )\w+"
+              # L'entreprise, ses fournisseurs
+              r"|devis(?! (?:descriptif|quantitatif|estimatif))|facture|contrat de sous traitance|conditions generales|avis technique"
+              r"|document technique d application|compte rendu|notes? de (?:lecture|visite)"),
     ("dc1_template", r"dc ?1|lettre de candidature"),
     ("dc2_template", r"dc ?2|declaration du candidat"),
     (TYPE_DPGF, r"(?:cadre de )?(?:(?:la )?decomposition d[ue]s? prix(?: global)?(?: et)?(?: forfaitaire)?|c?dpgf)"),
@@ -66,7 +69,7 @@ _SUITE = re.compile(
     r"|bpu|dqe|pgc|sps) )*(?:(?:§|valant|relati\w+|commun\w*|(?:du )?lots?|n|(?:du )?marche|(?:de |des )?travaux|des entreprises|ses annexes|version|indice"
     r"|tranche|phase) .*)?")
 _SEPARE = re.compile(r"\s+[-–—|]+\s+|[(/|]")
-_PONCTUEE = re.compile(r"(?:[;,:]|(?<![A-Z.])\.)\s*$|\.{4}|…")
+_PONCTUEE = re.compile(r"(?:[;,:]|%\)?|(?<![A-Z.])\.)\s*$|\.{4}|…")          # « Mémoire technique : 40 % » est un critère
 _DEVANT_UN_TITRE = frozenset("(«\"“'[_|=")      # tout autre signe ouvre l'élément d'une liste
 # Des pièces que l'on nomme ensemble ; d'autres titres qui se suivent font une liste.
 _ENSEMBLE = ({TYPE_CCP, *PIECES_REUNIES[TYPE_CCP]}, TYPES_GRILLES_DE_PRIX)
@@ -122,8 +125,9 @@ def _annonce(garde: list[str], word: bool) -> str:
     clause = next((titre.ligne for titre in _titres(garde, _CLAUSES)), len(garde))
     familles = (*_AUTRES_TITRES, _MEMOIRE) if word else _AUTRES_TITRES
     autre = next((titre for titre in _titres(garde, familles) if titre.ligne <= clause), _Titre(clause, ("",), 0))
-    # Un additif s'y dit avec les mots d'un nom de fichier : « Réponses aux questions des candidats »
-    if any(len(ligne) <= 90 and ligne[0].isalnum() and not _PONCTUEE.search(ligne) and additifs.en_est_un(ligne)
+    # Un additif s'y dit avec les mots d'un nom de fichier : « Réponses aux questions des candidats ». « 8 - Renseignements complémentaires »
+    # est l'article d'un règlement.
+    if any(len(ligne) <= 90 and ligne[0].isalnum() and not (_PONCTUEE.search(ligne) or _ARTICLE.match(ligne)) and additifs.en_est_un(ligne)
            for ligne in garde[:min(autre.ligne + 1, 15)]):
         return TYPE_ADDITIF
     return autre.pieces[0]
@@ -154,7 +158,9 @@ def _bords(pages: list[list[str]]) -> list[list[str]]:
 
 # ─── À défaut de titre, ses articles ──────────────────────────────────────────
 
-_ARTICLE = re.compile(r"^(?:article\s+)?(?:\d{1,2}|[IVX]{1,4})(?:\.\d{1,2})*[\s\-–—.:)]+(?=[^\W\d])", re.IGNORECASE)
+# « 15 janvier 2027 - Additif n°1 » : une date
+_ARTICLE = re.compile(r"^(?:article\s+)?(?:\d{1,2}|[IVX]{1,4})(?:\.\d{1,2})*[\s\-–—.:)]+(?=[^\W\d])(?!\w+ \d{4}\b)", re.IGNORECASE)
+_CCAG = re.compile(r"C\.?C\.?A\.?G|clauses administratives g[ée]n[ée]rales|P ?03[- ]?001", re.IGNORECASE)
 _ARTICLES = {type_: tuple(re.compile(f"^ {motif} ") for motif in motifs) for type_, motifs in (
     ("rc", (r"objet (?:et etendue )?de la consultation", r"conditions (?:generales )?de la consultation", r"(?:contenu |composition )?(?:du )?dossier de consultation",
             r"presentation des (?:candidatures|offres|propositions|plis)", r"(?:conditions d envoi|remise|reception) (?:\w+ ){0,3}(?:plis|offres|candidatures)",
@@ -171,12 +177,15 @@ _ARTICLES = {type_: tuple(re.compile(f"^ {motif} ") for motif in motifs) for typ
 
 
 def _d_apres_les_articles(pages: list[list[str]]) -> dict[str, int]:
-    """Une couverture en image, un titre perdu : « 1 - Objet de la consultation », « 5 - Présentation des offres »… sont d'un règlement."""
+    """Une couverture en image, un titre perdu : « 1 - Objet de la consultation », « 5 - Présentation des offres »… sont d'un règlement.
+    Ceux d'un CCAP sont aussi ceux d'un contrat de vente ou d'assurance, qui ne cite pas le CCAG ; ceux d'un CCTP, ceux d'une fiche technique ou
+    d'un mémoire d'entreprise, que rien n'en distingue."""
     titres = {en_mots(ligne[trouve.end():]) for page in pages[:8] for ligne in page[:400]
               if len(ligne) <= 100 and (trouve := _ARTICLE.match(ligne))}
     nombres = Counter({type_: sum(any(motif.match(titre) for titre in titres) for motif in motifs) for type_, motifs in _ARTICLES.items()})
     (premier, n), (_second, suivant), _ = nombres.most_common()
-    return {premier: 1} if n >= 4 and n >= 2 * suivant else {}
+    sur = premier == "rc" or (premier == "ccap" and any(_CCAG.search(ligne) for page in pages for ligne in page))
+    return {premier: 1} if sur and n >= 4 and n >= 2 * suivant else {}
 
 
 # ─── Le type ──────────────────────────────────────────────────────────────────
@@ -207,6 +216,8 @@ def _clauses(pages: list[list[str]], connue: str = "") -> dict[str, int]:
 
 
 _CLAUSES_LUES = frozenset({"rc", "ccap", "cctp", TYPE_CCP})
+_CONSULTE = re.compile(r"consultation|appel\s+d.offres|candidat", re.IGNORECASE)
+_TEXTE_LU = 500             # caractères : moins, la pièce est un scan, son texte ne dit rien
 
 
 def apres_lecture(nom: str, type_: str, texte: str) -> str:
@@ -220,6 +231,8 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     pages = _pages(nom, texte)
     if not pages:
         return type_
+    if type_ == "rc" and len(texte) > _TEXTE_LU and not _CONSULTE.search(texte):
+        return "autre"                          # « RC Dupont.pdf », « Règlement facture 12.pdf »
     if type_ in _CLAUSES_LUES:
         return reunion([piece for piece in _clauses(pages, type_) if piece != TYPE_AE])
 
