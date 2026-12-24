@@ -10,7 +10,8 @@ export function Infobulle({ texte, children, cote = 'top' }: { texte: React.Reac
   return (
     <TooltipProvider delayDuration={150}>
       <Tooltip>
-        <TooltipTrigger asChild>{children}</TooltipTrigger>
+        {/* au clavier seulement : un dialogue fermé à la souris rend le focus à son bouton, et l'infobulle y restait ouverte */}
+        <TooltipTrigger asChild onFocus={(e) => { if (!e.currentTarget.matches(':focus-visible')) e.preventDefault() }}>{children}</TooltipTrigger>
         <TooltipContent side={cote}>{texte}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
