@@ -9,6 +9,7 @@ test('libellés calmes : « Correspond à votre profil », « Relevé dans le do
   assert.equal(libelleStatut({ id: 'ca', statut: 'ok' }), 'Correspond à votre profil')
   assert.equal(libelleStatut({ id: 'qualifications', statut: 'ok' }), 'Correspond à votre profil')
   assert.equal(libelleStatut({ id: 'delai', statut: 'ok' }), 'Relevé dans le dossier')
+  assert.equal(libelleStatut({ id: 'delai', statut: 'ok', source: null }), 'Calculé depuis la date de remise', 'remise reportée : le règlement ne la dit pas')
   for (const statut of ['warning', 'ko', 'non_evaluable'] as const) {
     assert.equal(libelleStatut({ id: 'ca', statut }), 'À confirmer par vous')
   }
