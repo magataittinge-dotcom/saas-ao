@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell } from 'lucide-react'
 import { api } from '@/services/api'
+import { lireDate } from '@/lib/dateParis'
 import { cn } from '@/lib/utils'
 import { Bouton, BoutonIcone } from '@/components/ui/bouton'
 import { LigneNouveau } from '@/components/dashboard/LigneNouveau'
@@ -20,10 +21,12 @@ const JOUR_COURT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'sh
 
 /**
  * Quand la notification est arrivée, en mots entiers (jury, tour 1 : « il y a 8 j », « il y a 15 j ») : à l'instant, il y a
- * 12 min, il y a 3 h, hier, il y a 4 jours ; au-delà d'une semaine, la date (« 3 nov. », heure de Paris).
+ * 12 min, il y a 3 h, hier, il y a 4 jours ; au-delà d'une semaine, la date (« 3 nov. », heure de Paris). L'heure du serveur
+ * est en temps universel, sans le dire : lue telle quelle, une notification du moment était « il y a 1 h » (2 h l'été).
  */
 export function quandNotification(iso: string, maintenant: number = Date.now()): string {
-  const date = new Date(iso)
+  const date = lireDate(iso)
+  if (!date) return ''
   const mins = Math.floor((maintenant - date.getTime()) / 60000)
   if (mins < 1) return 'à l’instant'
   if (mins < 60) return `il y a ${mins} min`

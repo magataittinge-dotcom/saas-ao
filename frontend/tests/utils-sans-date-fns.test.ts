@@ -1,17 +1,14 @@
-// Restes 2, point 6 — l'entrée du front ne charge plus date-fns : `cn` (lib/utils.ts), importé par presque tous les
-// composants, vivait avec les dates de date-fns et sa locale (7,7 Ko de plus dans l'entrée). Les dates sont dans
-// lib/dates.ts. Mesure avant/après (npm run build, brotli de l'entrée) : rapport RESTES-2.
+// `cn` (lib/utils.ts) est importé par presque tous les composants : ce qu'il tire part dans l'entrée du front. date-fns y a
+// pesé 7,7 Ko ; les dates se lisent et s'écrivent maintenant sans paquet (lib/dateParis.ts, lib/remiseParis.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cn, formatMontant } from '@/lib/utils'
-import { daysUntil, formatDate } from '@/lib/dates'
 import { lire, sansCommentaires } from './outils/sources'
 
-test('lib/utils.ts ne tire plus date-fns ; les dates vivent dans lib/dates.ts', () => {
-  assert.doesNotMatch(sansCommentaires(lire('src/lib/utils.ts')), /date-fns/)
-  assert.match(sansCommentaires(lire('src/lib/dates.ts')), /from 'date-fns'/)
+test('lib/utils.ts ne tire que clsx et tailwind-merge ; date-fns n\'est plus un paquet de l\'interface', () => {
+  const imports = [...sansCommentaires(lire('src/lib/utils.ts')).matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort()
+  assert.deepEqual(imports, ['clsx', 'tailwind-merge'])
+  assert.ok(!('date-fns' in JSON.parse(lire('package.json')).dependencies))
   assert.equal(cn('px-2', 'px-4'), 'px-4')
-  assert.equal(formatDate('2026-11-12T10:00:00'), '12/11/2026')
-  assert.equal(daysUntil(new Date(Date.now() + 3.5 * 86_400_000)), 3)
   assert.match(formatMontant(1490), /^1\s490\s€$/)
 })

@@ -11,6 +11,8 @@ Les dates passées sont marquées (passed=True), pas supprimées.
 from datetime import date, timedelta
 from typing import List, Optional
 
+from services.heure_paris import aujourdhui
+
 
 def _step(sid: str, label: str, d: str, heure: Optional[str] = None,
           note: Optional[str] = None, today: Optional[date] = None) -> dict:
@@ -20,7 +22,7 @@ def _step(sid: str, label: str, d: str, heure: Optional[str] = None,
         "date": d,
         "heure": heure,
         "note": note,
-        "passed": date.fromisoformat(d) < (today or date.today()),
+        "passed": date.fromisoformat(d) < (today or aujourdhui()),
     }
 
 

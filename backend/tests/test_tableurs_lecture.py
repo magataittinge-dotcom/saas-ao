@@ -7,7 +7,6 @@ import io
 import zipfile
 
 import openpyxl
-import pytest
 
 from services.document_processor import DocumentProcessor
 

@@ -22,8 +22,8 @@ from models.preferences_veille import PreferencesVeille
 from models.project import Project
 from models.user import User
 from routers.auth import get_auth_user
-from schemas.veille import (MAX_DEPARTEMENTS, MAX_MOTS_CLES, Metier, PreferencesIn, PreferencesOut, Procedure,
-                            FiltresPreferences)
+from services.heure_paris import aujourdhui, jour_a_paris
+from schemas.veille import (MAX_DEPARTEMENTS, MAX_MOTS_CLES, PreferencesIn, PreferencesOut, Procedure)
 from services.rate_limit import limiter
 from services.veille import comptes as service_comptes
 from services.veille.comptes import Filtres, iso_utc, requete_avis
@@ -139,7 +139,7 @@ def _est_nouveau(avis: AvisVeille, derniere_visite: Optional[datetime], user: Us
         # Paru après la dernière visite, ou arrivé dans Synorix après elle (le BOAMP publie deux fois
         # par jour : la date de parution seule ne distingue pas le matin de l'après-midi).
         cree_apres = avis.created_at is not None and avis.created_at > derniere_visite
-        return avis.date_parution > derniere_visite.date() or cree_apres
+        return avis.date_parution > jour_a_paris(derniere_visite) or cree_apres
     cree = getattr(user, "created_at", None)
     return bool(cree and maintenant - cree < timedelta(hours=24))
 
@@ -245,7 +245,7 @@ def creer_ao_depuis_avis(request: Request, avis_id: str, user: User = Depends(ge
     aucune unité de quota (l'unité se consomme à l'analyse et au mémoire). Rejouable : si l'AO existe déjà
     dans l'organisation, son identifiant est renvoyé."""
     organisation = _organisation(user)
-    avis = db.query(AvisVeille).filter(AvisVeille.id == avis_id, AvisVeille.date_limite >= date.today()).first()
+    avis = db.query(AvisVeille).filter(AvisVeille.id == avis_id, AvisVeille.date_limite >= aujourdhui()).first()
     if avis is None:
         raise HTTPException(status_code=404, detail="Avis introuvable ou clos.")
     return {"project_id": creer_ou_retrouver_ao(db, organisation, avis)}

@@ -19,7 +19,6 @@ from fastapi import HTTPException
 from database import SessionLocal, get_db
 from main import app
 from models.organization import Organization
-from models.user import User
 from models.project import Project
 from routers.auth import get_auth_user
 from routers.progress import _format_event, _get_project_or_404

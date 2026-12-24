@@ -14,7 +14,7 @@ import pytest
 
 from models.compliance_item import ComplianceItem
 from models.depot_entreprise import CoutIA
-from models.project import Project, ProjectDocument
+from models.project import Project
 from models.quota_consumption import QuotaConsumption
 from services import borne_analyse
 from services.ai import dce_analyzer

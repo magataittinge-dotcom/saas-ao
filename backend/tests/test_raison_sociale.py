@@ -5,7 +5,6 @@ import json
 import zipfile
 from types import SimpleNamespace
 
-import pytest
 
 from models.organization import Organization
 from models.user import User

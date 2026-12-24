@@ -1,7 +1,7 @@
 import { Fragment, memo, useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { cn } from '@/lib/utils'
 import {
-  cellulesLigneTable, estNumerotee, estSeparateurTable, htmlFragments, lireFragments, niveauTitre, prefixeDe, remplacerCellule, retraitPuce,
+  cellulesLigneTable, estNumerotee, estSeparateurTable, poserFragments, lireFragments, niveauTitre, prefixeDe, remplacerCellule, retraitPuce,
   texteDeLaSaisie, type Bloc, type NoeudLu,
 } from '@/lib/memoireBlocs'
 import { PARTIES, TITRES_PARTIES, TITRES_PARTIES_SOMMAIRE } from '@/lib/memoireSections'
@@ -54,7 +54,7 @@ function Saisie({
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
-    if (el && texteDeLaSaisie(el as unknown as NoeudLu) !== texte) el.innerHTML = htmlFragments(texte)
+    if (el && texteDeLaSaisie(el as unknown as NoeudLu) !== texte) poserFragments(el, texte)
   }, [texte])
 
   const touche = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -85,7 +85,7 @@ function Saisie({
       onFocus={onEntree}
       onBlur={() => {
         const el = ref.current
-        if (el) el.innerHTML = htmlFragments(texteDeLaSaisie(el as unknown as NoeudLu))
+        if (el) poserFragments(el, texteDeLaSaisie(el as unknown as NoeudLu))
         onSortie()
       }}
       onKeyDown={touche}

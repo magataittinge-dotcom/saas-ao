@@ -31,6 +31,7 @@ from config import get_settings
 from models.organization import Organization
 from models.user import User
 from services import notifications, purge_ao, resiliation_compte
+from services.heure_paris import jour_a_paris
 from services.journaux import motif
 from services.raison_sociale import raison_sociale_de
 
@@ -129,12 +130,12 @@ def etape(compte, maintenant: datetime) -> str | None:
 
 
 def _message(entreprise: str, vu_le: datetime, supprime_le: datetime, rappel: bool) -> tuple[str, str]:
-    jour = supprime_le.strftime("%d/%m/%Y")
+    jour = jour_a_paris(supprime_le).strftime("%d/%m/%Y")
     sujet = f"votre compte Synorix sera supprimé le {jour}"
     constat = f"Chez {entreprise}, personne n’a ouvert Synorix" if entreprise else "Personne n’a ouvert ce compte Synorix"
     return ("Dernier rappel : " + sujet if rappel else sujet[0].upper() + sujet[1:]), "\n\n".join((
         "Bonjour,",
-        f"{constat} depuis le {vu_le.strftime('%d/%m/%Y')}. Un compte sans visite pendant deux ans est supprimé, avec "
+        f"{constat} depuis le {jour_a_paris(vu_le):%d/%m/%Y}. Un compte sans visite pendant deux ans est supprimé, avec "
         "tout ce qu’il contient : coffre-fort, appels d’offres, mémoires, équipe et références.",
         f"Pour le garder, connectez-vous une fois avant le {jour} : {get_settings().FRONTEND_URL.rstrip('/')}",
         "Pour prendre une copie de vos données : Paramètres, Compte, « Exporter mes données ».",

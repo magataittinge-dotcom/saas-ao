@@ -6,7 +6,6 @@ du texte. Moins de trois ou plus de douze intertitres : pas de schéma (le texte
 """
 from __future__ import annotations
 
-import math
 import re
 
 from .couleurs import Theme

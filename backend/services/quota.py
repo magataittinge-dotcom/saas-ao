@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from models.organization import Organization
 from models.quota_consumption import QuotaConsumption
+from services.heure_paris import jour_a_paris
 
 
 def advisory_org_lock(db: Session, org_id: str) -> None:
@@ -221,7 +222,7 @@ def check_quota(db: Session, org: Organization, kind: str, en_cours: int = 0) ->
         else:
             detail = "Votre AO d'essai gratuit est utilisé. " + upgrade_invitation("free")
     else:
-        reset_date = _next_reset(_quota_anchor(org)).strftime("%d/%m/%Y")
+        reset_date = jour_a_paris(_next_reset(_quota_anchor(org))).strftime("%d/%m/%Y")
         # min : une organisation déjà au-delà du quota (Pro 40 → 30, 2026-11-11) lit « 30/30 », jamais « 35/30 ».
         detail = (
             f"Quota mensuel atteint ({min(used, limit)}/{limit} {_KIND_LABELS[kind]}). "

@@ -4,9 +4,6 @@ Les exigences du dossier exporté (tronc commun + lot choisi : ``requete_exigenc
 habilitation ou une qualification, en face du profil de L'ORGANISATION de l'utilisateur (habilitations, qualifications
 non supprimées, certifications des fiches de l'équipe) : ``services.equipe_dossier``. Isolement multi-tenant : projet lu
 avec ``org_id`` (404 sinon) ; chaque lecture du profil est filtrée sur ``user.organization_id``."""
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
@@ -19,11 +16,11 @@ from models.user import User
 from routers.auth import get_auth_user
 from services.equipe_dossier import Profil, equipe_face_au_dossier, resume
 from services.exigences import requete_exigences_du_dossier
+from services.heure_paris import aujourdhui
 from services.project_access import get_owned_project
 from services.rate_limit import limiter
 
 router = APIRouter()
-PARIS = ZoneInfo("Europe/Paris")   # une habilitation valable « jusqu'au 12/11 » l'est toute la journée, heure de Paris
 
 
 def profil_de(db: Session, org_id: str) -> Profil:
@@ -54,4 +51,4 @@ def equipe_face_au_dossier_route(
         for e in requete_exigences_du_dossier(db, project)
         .order_by(ComplianceItem.created_at, ComplianceItem.id).all()
     ]
-    return resume(equipe_face_au_dossier(exigences, profil_de(db, user.organization_id), datetime.now(PARIS).date()))
+    return resume(equipe_face_au_dossier(exigences, profil_de(db, user.organization_id), aujourdhui()))

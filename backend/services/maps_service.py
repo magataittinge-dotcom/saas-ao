@@ -33,6 +33,7 @@ from pathlib import Path
 
 import httpx
 
+from services.heure_paris import aujourdhui
 from services.lieu_chantier import libelle_source, lire_lieu
 
 logger = logging.getLogger(__name__)
@@ -404,7 +405,7 @@ def _generate(company_address: str, project_address: str | None,
     try:
         meta = json.loads(meta_f.read_text(encoding="utf-8"))
         jour = datetime.strptime(meta["date"], "%Y-%m-%d").date()
-        if (date.today() - jour).days < _VALIDITE_CARTE_JOURS:
+        if (aujourdhui() - jour).days < _VALIDITE_CARTE_JOURS:
             octets = png.read_bytes()
             return octets, _legende(meta["points"], company_address, project_address,
                                     meta.get("km"), jour, source_lieu)
@@ -428,7 +429,7 @@ def _generate(company_address: str, project_address: str | None,
     if resultat is None:
         return None, None
     octets, km = resultat
-    jour = date.today()
+    jour = aujourdhui()
     libelles = [p[0] for p in points]
     try:
         _ecrire(png, octets)

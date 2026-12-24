@@ -17,7 +17,7 @@ import math
 from .couleurs import Theme
 from .limites import GANTT_DUREE_MAX, GANTT_MAX_PHASES, GANTT_TOTAL_MAX
 from .modele import Visuel
-from .svg import LARGEUR_PAYSAGE, LARGEUR_PORTRAIT, chemin, document_svg, ligne, r, t
+from .svg import LARGEUR_PAYSAGE, LARGEUR_PORTRAIT, document_svg, ligne, r, t
 from .texte import couper, largeur, nettoyer
 
 SEUIL_PAYSAGE = 26          # semaines au-delà desquelles on passe en A4 paysage

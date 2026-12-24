@@ -17,6 +17,7 @@ from fastapi import HTTPException
 
 from models.quota_consumption import QuotaConsumption
 from services import quota
+from services.heure_paris import jour_a_paris
 from tests.test_paiement_revue import (  # noqa: F401  (fixtures `abonne`, `poser`)
     FauxFournisseur, _abonnement, _org, _session, _verifier_session, _webhook, abonne, poser,
 )
@@ -105,7 +106,7 @@ def test_baisse_d_offre_au_dela_du_quota_le_refus_dit_la_date_de_renouvellement(
     _consommer(db_session, 50)
     _evenement(client, poser, offre="pro")
     message = _refus(db_session)
-    renouvellement = quota._next_reset(DEBUT).strftime("%d/%m/%Y")
+    renouvellement = jour_a_paris(quota._next_reset(DEBUT)).strftime("%d/%m/%Y")
     assert message == ("Quota mensuel atteint (30/30 analyses). Passez à l'offre Business (70 analyses + 70 "
                        f"mémoires/mois) ou attendez le renouvellement de votre période le {renouvellement}.")
     assert _refus(db_session, "memoire") is None                      # l'autre compteur n'est pas touché

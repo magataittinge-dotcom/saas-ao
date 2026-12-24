@@ -1,6 +1,5 @@
 import zipfile
 import re
-import shutil
 import tempfile
 import io as _io
 import threading
@@ -16,6 +15,7 @@ from schemas.project import ProjectCreate, ProjectUpdate, ProjectResponse, Proje
 from schemas.document import ProjectDocumentResponse
 from routers.auth import get_auth_user
 from services.file_storage import FileStorage
+from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import LotDetector
@@ -1135,8 +1135,8 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
                     db_r.commit()
             finally:
                 db_r.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.error("Fin de lecture du dossier non enregistrée, projet %s : %s", project_id, motif(exc))
         # SSE: signal completion of the upload pipeline (if active).
         try:
             from services import pipeline_tracker as _pt
@@ -1353,8 +1353,8 @@ def _track_extraction_progress(project_id: str, total_needing_text: int) -> None
                     db.commit()
             finally:
                 db.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.error("Fin de lecture du dossier non enregistrée, projet %s : %s", project_id, motif(exc))
 
 
 async def _create_project_document_from_stream(
@@ -2183,9 +2183,7 @@ def get_go_no_go_score(
     For a full IA-backed scoring we have a P1 follow-up using the
     `scoring-offres-expert` skill.
     """
-    from datetime import date as _date
     from models.checklist_item import ChecklistItem
-    from models.compliance_item import ComplianceItem
     from models.memoire import MemoireTechnique
     from models.reference import Reference
 
@@ -2195,7 +2193,7 @@ def get_go_no_go_score(
 
     # 1. Time pressure (worth 25 pts)
     if project.deadline:
-        days = (project.deadline - _date.today()).days
+        days = (project.deadline - aujourdhui()).days
         if days < 0:
             time_score = 0
             time_msg = "Échéance dépassée"

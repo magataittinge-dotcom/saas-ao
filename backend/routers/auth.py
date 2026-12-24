@@ -3,10 +3,9 @@ import uuid
 import jwt
 import httpx
 from jwt import PyJWKClient
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
-from starlette.requests import Request as StarletteRequest
 
 from database import get_db
 from config import get_settings

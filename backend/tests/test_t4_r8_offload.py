@@ -11,7 +11,6 @@ Chaque test affirme que le parse ne s'exécute JAMAIS sur l'event-loop.
 """
 import asyncio
 import io
-from pathlib import Path
 
 import httpx
 from httpx import ASGITransport

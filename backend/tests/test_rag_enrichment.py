@@ -111,7 +111,6 @@ def _join():
 
 def test_flag_off_path_unchanged(client, db_session, test_org, monkeypatch):
     """Défaut : build_reglementaire_block N'EST PAS appelé, aucun bloc passé."""
-    import routers.memoire as memoire_mod
 
     test_org.plan = "pro"
     _setup(db_session, test_org.id, "proj-ragoff")

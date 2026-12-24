@@ -16,7 +16,7 @@ from services.ai import modeles
 
 from main import app
 from models.depot_entreprise import CoutIA
-from services import budget_ia, couts_ia, jetons
+from services import budget_ia, jetons
 
 MSG = "Plafond du jour atteint. Il se remet à zéro demain."
 

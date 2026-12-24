@@ -25,9 +25,9 @@ from docx.shared import Cm, Pt, RGBColor
 
 from schemas.fiches_entreprise import retirer_controles
 from services.docx_exporter import (
-    _GREY_PG, _add_footer_page_numbers, _effacer_tabulations_du_style, _ombrer, _police_style, _styles,
+    _add_footer_page_numbers, _effacer_tabulations_du_style, _ombrer, _police_style, _styles,
 )
-from services.fiches_donnees import INTERVENTIONS, VIDE_SECTION, NBSP
+from services.fiches_donnees import INTERVENTIONS, VIDE_SECTION
 from services.libreoffice_isole import PdfConversionError, convertir_en_pdf, soffice_available  # noqa: F401
 
 LARGEUR_CM = 18.0                      # A4, marges de 1,5 cm

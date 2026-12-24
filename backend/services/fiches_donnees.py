@@ -25,6 +25,7 @@ from models.organization import Organization
 from models.reference import Reference
 from models.team_member import TeamMember
 from schemas.fiches_entreprise import COULEUR_PAR_DEFAUT, nettoyer
+from services.heure_paris import aujourdhui
 from services.nom_client import nom_client_affiche
 from services.raison_sociale import raison_sociale_de
 
@@ -92,10 +93,6 @@ _CATEGORIES_EFFECTIF = {
 
 
 # ─── Petits outils ─────────────────────────────────────────────────────────────
-
-def aujourdhui() -> date:
-    return date.today()
-
 
 def date_fr(jour: Optional[date]) -> str:
     return jour.strftime("%d/%m/%Y") if jour else ""

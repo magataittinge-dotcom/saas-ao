@@ -18,9 +18,7 @@ from models.organization import Organization
 from models.user import User
 from models.project import TYPE_AE, TYPE_DPGF, Project, ProjectDocument
 from models.compliance_item import ComplianceItem
-from models.checklist_item import ChecklistItem
 from models.document import Document
-from schemas.compliance import ComplianceItemResponse
 from routers.auth import get_auth_user
 from services import budget_ia, registre_essais
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
@@ -28,7 +26,6 @@ from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_av
 from services.ai.dce_analyzer import (
     DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
 )
-from services.ai.checklist_matcher import ChecklistMatcher
 from services.document_tagger import (
     est_commune, get_documents_for_lot, _normalize_lot_num,
 )
@@ -424,7 +421,7 @@ def _dedup_by_content(docs) -> list:
     for doc in docs:
         if not doc.extracted_text:
             continue
-        h = hashlib.md5(doc.extracted_text.encode()).hexdigest()
+        h = hashlib.md5(doc.extracted_text.encode(), usedforsecurity=False).hexdigest()
         if h in seen:
             continue
         seen.add(h)
@@ -1143,7 +1140,7 @@ def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = Fals
         return ranges
     empreinte = hashlib.sha1(json.dumps([ranges, project.infos_marche, project.criteres_jugement,
                                          _empreinte_des_pieces(db, project.id)],
-                                        sort_keys=True, default=str).encode()).hexdigest()
+                                        sort_keys=True, default=str).encode(), usedforsecurity=False).hexdigest()
     cle = (project.id, lot_key, avec_pages, empreinte)
     with _LECTURES_CF_GARDE:
         if cle in _LECTURES_CF:

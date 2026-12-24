@@ -9,13 +9,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import String, cast, false, func, or_, select, true
 from sqlalchemy.orm import Query, Session
 
 from models.avis_veille import AvisVeille
+from services import heure_paris
 from services.cache import org_cache
 
 PREFIXE_CACHE = "veille:"
@@ -35,7 +36,7 @@ class Filtres:
     def empreinte(self) -> str:
         brut = json.dumps([sorted(self.metiers), self.delai_jours, sorted(self.procedures), self.q.strip().lower()],
                           ensure_ascii=False)
-        return hashlib.sha1(brut.encode("utf-8")).hexdigest()[:20]
+        return hashlib.sha1(brut.encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
 
 
 def invalider_cache() -> int:
@@ -60,7 +61,7 @@ def contient_un_de(db: Session, colonne, valeurs: tuple[str, ...]):
 
 def requete_avis(db: Session, filtres: Filtres, departements: tuple[str, ...] | None = None,
                  aujourdhui: date | None = None) -> Query:
-    aujourdhui = aujourdhui or date.today()
+    aujourdhui = aujourdhui or heure_paris.aujourdhui()
     requete = db.query(AvisVeille).filter(AvisVeille.date_limite >= aujourdhui)
     if filtres.delai_jours:
         requete = requete.filter(AvisVeille.date_limite <= aujourdhui + timedelta(days=filtres.delai_jours))
@@ -119,7 +120,7 @@ def comptes(db: Session, filtres: Filtres, aujourdhui: date | None = None) -> di
 
     La clé contient l'horodatage de la dernière synchronisation : un passage fait dans un autre
     processus (worker Celery) rend donc le cache périmé sans invalidation explicite."""
-    aujourdhui = aujourdhui or date.today()
+    aujourdhui = aujourdhui or heure_paris.aujourdhui()
     actualise = derniere_synchronisation(db)
     cle = f"{PREFIXE_CACHE}comptes:{filtres.empreinte()}:{iso_utc(actualise)}:{aujourdhui.isoformat()}"
     en_cache = org_cache.get(cle)

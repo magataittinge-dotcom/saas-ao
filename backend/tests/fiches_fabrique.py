@@ -10,7 +10,6 @@ from unittest import mock
 from models.document import Document
 from models.organization import Organization
 from models.reference import Reference
-from models.team_member import TeamMember
 from services import fiches_donnees as fd
 
 AUJOURDHUI = date(2026, 11, 1)

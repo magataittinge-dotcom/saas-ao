@@ -28,13 +28,13 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Iterator, NamedTuple, Optional
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from config import get_settings
 from services import file_storage
+from services.heure_paris import PARIS
 from services.journaux import motif
 from services.suppression_compte import lignes_de_l_organisation
 
@@ -91,7 +91,6 @@ COLONNES_FICHIERS = {
 DUREE_DU_LIEN = 120        # secondes : le navigateur l'ouvre aussitôt, et il donne TOUTES les données de l'entreprise
 MORCEAU = 1024 * 1024
 LIGNES_PAR_LECTURE = 50
-PARIS = ZoneInfo("Europe/Paris")
 
 # Un Word prend environ une seconde de calcul : deux exports lancés ensemble ne se disputent pas l'API.
 _UN_WORD_A_LA_FOIS = threading.Lock()
@@ -237,8 +236,9 @@ class _Tuyau(io.RawIOBase):
 
 
 def _entree(nom: str, *, taille: int = 0, instant: Optional[float] = None, niveau: int = 6) -> zipfile.ZipInfo:
-    # Un ZIP ne date rien avant 1980.
-    info = zipfile.ZipInfo(nom, max(time.localtime(instant)[:6], (1980, 1, 1, 0, 0, 0)))
+    # Un ZIP écrit ses dates sans fuseau : l'heure de Paris, celle que le client lit. Il ne date rien avant 1980.
+    quand = datetime.fromtimestamp(time.time() if instant is None else instant, PARIS)
+    info = zipfile.ZipInfo(nom, max(quand.timetuple()[:6], (1980, 1, 1, 0, 0, 0)))
     info.compress_type, info._compresslevel = zipfile.ZIP_DEFLATED, niveau
     info.external_attr = 0o644 << 16
     info.file_size = taille          # au-delà de 2 Go, zipfile passe de lui-même au format ZIP64

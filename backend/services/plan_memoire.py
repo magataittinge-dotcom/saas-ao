@@ -130,7 +130,7 @@ def extraire_parties_attendues(textes: Iterable[dict]) -> list[dict]:
                 cle = re.sub(r"[^a-z0-9]+", " ", _fond(e)).strip()
                 if len(cle) < 3 or cle in vus:
                     continue
-                vus[cle] = {"id": "att_" + hashlib.sha1(cle.encode()).hexdigest()[:10], "libelle": e,
+                vus[cle] = {"id": "att_" + hashlib.sha1(cle.encode(), usedforsecurity=False).hexdigest()[:10], "libelle": e,
                             "source": entree.get("source") or {}}
     return list(vus.values())
 

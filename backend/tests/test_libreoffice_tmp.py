@@ -15,14 +15,12 @@ import io
 import os
 import shutil
 import socket
-import stat
 import tempfile
 import uuid
 from pathlib import Path
 
 import pytest
 
-from services import landlock
 from services import libreoffice_isole as lo
 from tests.test_landlock_libreoffice import needs_landlock, needs_soffice
 

@@ -3,7 +3,7 @@
 Lecture seule : la route ne modifie rien et n'appelle jamais le modèle (le service ``relecture_memoire`` est pur).
 Isolement multi-tenant : le projet est lu avec ``org_id`` (404 sinon), toutes les lectures filtrent sur ce projet."""
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session
 
 from database import get_db
 from models.checklist_item import ChecklistItem

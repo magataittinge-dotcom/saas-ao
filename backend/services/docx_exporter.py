@@ -18,6 +18,7 @@ from docx.shared import Cm, Pt, RGBColor, Twips
 
 from services import memoire_markdown as md
 from services.docx_sommaire import inserer_sommaire
+from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
 
@@ -188,10 +189,6 @@ def _date_fr(jour: date) -> str:
     locale française) : on n'y touche pas."""
     mois = _MOIS_FR[jour.month - 1]
     return f"{mois[0].upper()}{mois[1:]} {jour.year}"
-
-
-def _aujourdhui() -> date:
-    return date.today()
 
 
 # ─── Helpers document ──────────────────────────────────────────────────────────

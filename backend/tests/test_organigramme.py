@@ -11,7 +11,6 @@ Tests C8a — organigramme SVG (option 0 € API).
 import io
 import zipfile
 
-import pytest
 
 
 class _Cfg:

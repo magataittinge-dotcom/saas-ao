@@ -28,7 +28,6 @@ import math
 from collections import Counter, OrderedDict, defaultdict
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from services import pdf_lecture
 
 logger = logging.getLogger(__name__)
 

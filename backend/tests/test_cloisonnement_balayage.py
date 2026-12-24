@@ -26,7 +26,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from database import Base, SessionLocal, engine, get_db
+from database import Base, SessionLocal, get_db
 from main import app
 from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem

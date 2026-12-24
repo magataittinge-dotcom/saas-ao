@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from models.depot_entreprise import LectureDepot, PropositionProfil
+from models.depot_entreprise import PropositionProfil
 from models.document import Document
 from models.memoire_config import MemoireConfig
 from models.organization import Organization

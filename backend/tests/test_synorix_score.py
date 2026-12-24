@@ -9,7 +9,6 @@ Jamais de commentaire prix.
 """
 from datetime import date, timedelta
 
-import pytest
 
 
 class _Req:

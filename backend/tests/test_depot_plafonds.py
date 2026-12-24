@@ -3,7 +3,6 @@ entreprise AVANT de partir (appels par jour, dépense du mois, lectures en atten
 coffre-fort, sans lecture, avec un état positif ; la lecture reprend quand la place revient. Aucun appel réel."""
 from datetime import datetime, timedelta
 
-import pytest
 from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot, PropositionProfil

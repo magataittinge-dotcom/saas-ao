@@ -6,7 +6,11 @@
 //   les espaces insécables y sont la typographie française voulue (« 12 jours », « : »).
 // - `no-unused-vars` : un nom qui commence par `_` est écarté exprès (argument gardé pour la signature).
 // - `no-constant-condition` : `while (true)` est la boucle de lecture d'un flux, qui sort par `break`.
+// - HTML et code écrits à la main : refusés. Le texte affiché vient de dossiers déposés et de l'IA ; React l'échappe, `innerHTML`
+//   non. Une seule exception, relue : `poserFragments` (src/lib/memoireBlocs.ts).
 // - tests : `any` permis pour lire un arbre libre (traduction de Clerk) ; `tsc` ne vérifie pas `tests/`.
+const MSG_HTML = 'Du HTML écrit à la main laisserait passer un script venu d’un dossier déposé : un élément React, ou `poserFragments` (src/lib/memoireBlocs.ts).'
+
 module.exports = {
   root: true,
   env: { browser: true, es2020: true },
@@ -26,8 +30,20 @@ module.exports = {
     ],
     '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     'no-constant-condition': ['error', { checkLoops: false }],
+    'no-eval': 'error',
+    'no-implied-eval': 'error',
+    'no-new-func': 'error',
+    'no-script-url': 'error',
+    'no-restricted-syntax': [
+      'error',
+      { selector: 'AssignmentExpression[left.property.name=/^(inner|outer)HTML$/]', message: MSG_HTML },
+      { selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]', message: MSG_HTML },
+      { selector: 'CallExpression[callee.property.name="insertAdjacentHTML"]', message: MSG_HTML },
+      { selector: 'CallExpression[callee.object.name="document"][callee.property.name=/^write(ln)?$/]', message: MSG_HTML },
+    ],
   },
   overrides: [
-    { files: ['tests/**'], rules: { '@typescript-eslint/no-explicit-any': 'off' } },
+    { files: ['tests/**'], rules: { '@typescript-eslint/no-explicit-any': 'off', 'no-script-url': 'off' } },
+    { files: ['src/lib/memoireBlocs.ts'], rules: { 'no-restricted-syntax': 'off' } },
   ],
 }

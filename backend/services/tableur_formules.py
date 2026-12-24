@@ -16,6 +16,7 @@ un texte vide, ce n'est pas un classeur à recalculer.
 """
 from __future__ import annotations
 
+import os
 import re
 import zipfile
 from typing import BinaryIO, Union
@@ -39,7 +40,7 @@ def _contient_une_formule(flux: BinaryIO) -> bool:
         fin = morceau[-_RECOUVREMENT:]
 
 
-def compter_formules_sans_valeur(source: Union[str, bytes, "os.PathLike[str]", BinaryIO]) -> int:
+def compter_formules_sans_valeur(source: Union[str, bytes, os.PathLike[str], BinaryIO]) -> int:
     """Nombre de cellules à formule sans valeur enregistrée dans un .xlsx / .xlsm.
 
     `source` : chemin, octets ou fichier binaire. Un classeur illisible donne 0 (la lecture du

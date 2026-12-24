@@ -7,10 +7,16 @@ and config.py are evaluated at import time with the current env.
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 _BACKEND = Path(__file__).parent
 sys.path.insert(0, str(_BACKEND))
+
+# Le produit compte les jours à l'heure de Paris (services/heure_paris.py), les tests avec `date.today()` : sur une machine en
+# temps universel (GitHub), ils ne sont pas d'accord entre 23 h et minuit. Le même fuseau pour les deux.
+os.environ["TZ"] = "Europe/Paris"
+time.tzset()
 
 # R15 — SQLite de test sur FICHIER (plus `:memory:`+StaticPool). Le StaticPool
 # partageait UNE seule connexion entre le thread de test et les threads

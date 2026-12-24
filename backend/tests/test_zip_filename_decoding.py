@@ -10,7 +10,6 @@ The new decoder prefers an encoding whose result has the fewest control
 chars — CP850 / CP1252 / Latin-1 / UTF-8 in that order — and falls back
 through them.
 """
-import zipfile
 
 from routers.projects import _decode_zip_entry_name
 

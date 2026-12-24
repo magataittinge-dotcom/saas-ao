@@ -12,10 +12,10 @@ from __future__ import annotations
 import io
 import math
 import re
-import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
 
+from defusedxml.ElementTree import fromstring
 from PIL import Image, ImageDraw, ImageFont
 
 _POLICES = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "carlito"   # seule copie de Carlito du dépôt
@@ -149,7 +149,7 @@ def _tirets(points, motif, sw):
 
 def svg_vers_png(svg: str, dpi: int = DPI_DEFAUT) -> bytes:
     """Rastérise un SVG de visuel en PNG (RVB) à `dpi` points par pouce."""
-    racine = ET.fromstring(svg)
+    racine = fromstring(svg)
     vb = [float(v) for v in racine.attrib["viewBox"].replace(",", " ").split()]
     largeur_u, hauteur_u = vb[2], vb[3]
     # Plafond mémoire : pas plus de ~16 Mpx sur la toile suréchantillonnée (48 Mo en RVB).

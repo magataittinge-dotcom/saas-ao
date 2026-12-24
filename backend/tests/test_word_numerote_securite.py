@@ -3,7 +3,6 @@
 Le sommaire numéroté passe par LibreOffice et son verrou global : verrou essayé SANS attendre, conversion bornée
 dans le temps ; LibreOffice occupé, absent, trop lent ou en échec → le Word non numéroté, tel quel. Les routes
 Word et PDF du mémoire ont une limite de débit. Données inventées."""
-import io
 import time
 
 import pytest

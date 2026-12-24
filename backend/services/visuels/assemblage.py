@@ -22,7 +22,7 @@ def _pret(visuel: Visuel | None, nom: str, visuels: list[Visuel]) -> None:
         return
     try:
         if not visuel.tableau:
-            visuel.png
+            _ = visuel.png       # la rastérisation se fait à cette lecture
     except Exception as exc:       # journal sans donnée personnelle
         logger.warning("Visuel %s omis : %s", nom, type(exc).__name__)
         return

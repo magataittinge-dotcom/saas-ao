@@ -3,7 +3,6 @@
 Classeurs inventés (fabrique de test_tableurs_lecture). Un .xlsx fabriqué par openpyxl n'a jamais été
 recalculé : ses formules n'ont pas de valeur en cache.
 """
-from services.document_processor import DocumentProcessor
 
 from tests.test_tableurs_lecture import BORDEREAU, _extraire, _ods, _xlsx
 

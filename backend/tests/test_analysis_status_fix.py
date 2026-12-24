@@ -11,7 +11,6 @@ Bug 2 — POST /analyze returned 500 on the first 429 because retry sleep
 Bug 3 — max_tokens was 8000, causing systematic truncation on dense
         DCEs. Raised to 16384.
 """
-import pytest
 
 from services.ai.dce_analyzer import ClaudeRateLimitError
 
@@ -71,7 +70,7 @@ def test_rate_limit_sets_error_status_without_step_regression(client, db_session
         dce_analyzer.DCEAnalyzer, "_run_pass_chunked", _fake,
     )
 
-    resp = client.post(f"/api/projects/proj-rl/analyze")
+    resp = client.post("/api/projects/proj-rl/analyze")
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "started"
     _join_analysis_threads()

@@ -5,7 +5,6 @@ from datetime import date, datetime, timedelta
 import httpx
 import pytest
 
-from services.veille import boamp_sync
 from services.veille.boamp_sync import ClientBoamp, ErreurBoamp, convertir, synchroniser
 
 AUJOURDHUI = date(2026, 10, 31)

@@ -4,7 +4,6 @@ The audit_logger.log_action helper should never raise (a failed audit row
 must never break a user-facing request) but should write a row in the
 common path.
 """
-import pytest
 
 from models.audit_log import AuditLog
 from services.audit_logger import log_action

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import (
-    APIRouter, Depends, File, Form, HTTPException, Request, UploadFile,
+    APIRouter, Depends, File, HTTPException, Request, UploadFile,
 )
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.checklist_item import ChecklistItem
 from models.document import Document
-from models.project import Project, ProjectDocument
+from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse

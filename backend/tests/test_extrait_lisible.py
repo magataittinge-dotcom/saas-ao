@@ -6,7 +6,6 @@ Textes inventés, de la même forme que les deux cas du jury (tour 4 : `decider-
 import re
 from types import SimpleNamespace
 
-import pytest
 
 from services.critical_fields import _find_in_docs, _PENALITE_CTX
 from services.extrait import extrait_lisible, extraits_lisibles

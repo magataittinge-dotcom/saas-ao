@@ -4,7 +4,6 @@ Avant : sans clé ou avec un service IA en panne, la lecture partait quand même
 le patron lisait « Ce fichier n'a pas pu être lu. » en petit gris, sans issue.
 Maintenant : le fichier reste dans le coffre-fort, aucun appel ne part, rien n'entre dans le profil, et la phrase dit
 ce qui se passe et ce qu'on peut faire (saisir à la main). Aucun appel réel : `_ping` et le modèle sont simulés."""
-import pytest
 
 from models.depot_entreprise import LectureDepot, PropositionProfil
 from models.document import Document

@@ -14,12 +14,10 @@ Règles (PRD v3.0, vision V1 FINALE) :
   • Reset mensuel : fenêtre ancrée sur la date d'abonnement.
   • Blocage doux : 402 avec message d'upgrade explicite, jamais silencieux.
 """
-import asyncio
 from datetime import datetime, timedelta
 
 import pytest
 
-from models.organization import Organization
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
 

@@ -30,11 +30,10 @@ import queue
 import time
 from typing import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from database import SessionLocal
-from models.project import Project
 from models.user import User
 from routers.auth import get_auth_user_short
 from services import pipeline_tracker, progress_bus

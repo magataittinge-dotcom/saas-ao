@@ -44,7 +44,7 @@ _WARN_DOC = (
     "Format .doc (ancien Word) non pris en charge — texte non extrait : "
     "convertissez ce fichier en PDF ou DOCX"
 )
-_WARN_PASSWORD = (
+_WARN_PDF_PROTEGE = (
     "PDF protégé par un mot de passe — texte non extrait : "
     "déposez une version sans mot de passe"
 )
@@ -118,7 +118,7 @@ class DocumentProcessor:
                 content, lower, max_pages, on_page, on_pages)
         except PdfIllisible as e:
             logger.warning("Texte d'un PDF non extrait : %s", e.code)
-            return "", None, _WARN_PASSWORD if e.code == ERREUR_MOT_DE_PASSE else _WARN_UNREADABLE
+            return "", None, _WARN_PDF_PROTEGE if e.code == ERREUR_MOT_DE_PASSE else _WARN_UNREADABLE
         except Exception as e:
             logger.warning("Texte d'une pièce %s non extrait : %s", Path(lower).suffix, motif(e))
             return "", None, (_WARN_TABLEUR_ILLISIBLE if lower.endswith(_EXTENSIONS_TABLEUR)

@@ -8,7 +8,6 @@ l'extrait l'exige (checklist_matcher.signature_requise) ; l'écran peut alors ci
 l'article. Sources des règles : DC1/DC2/DUME non signés sauf exigence du RC
 (service-public F32144, F32106) ; AE signé à l'attribution (R17445). RC inventé.
 """
-from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 

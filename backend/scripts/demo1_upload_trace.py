@@ -23,7 +23,6 @@ Ce que fait le script :
 Sortie : code 0 si zéro gel > seuil et progression monotone, 1 sinon.
 """
 import argparse
-import io
 import os
 import sys
 import tempfile

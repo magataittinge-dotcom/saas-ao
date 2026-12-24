@@ -21,6 +21,7 @@ from models.document import Document
 from models.notification import NOTIFICATION_TYPES, Notification
 from models.project import Project
 from models.user import User
+from services.heure_paris import aujourdhui
 from services.journaux import motif
 
 logger = logging.getLogger(__name__)
@@ -119,7 +120,7 @@ def run_daily_scan(db: Session, today: Optional[date] = None) -> int:
 
     Idempotent via dedup_key — peut tourner plusieurs fois par jour sans
     doublon. Retourne le nombre de notifications émises."""
-    today = today or date.today()
+    today = today or aujourdhui()
     emitted = 0
 
     # ── Deadlines J-3 / J-1 (AO actifs) ──────────────────────────────────────

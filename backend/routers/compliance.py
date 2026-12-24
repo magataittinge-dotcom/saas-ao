@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models.user import User
-from models.project import Project
 from models.compliance_item import ComplianceItem, STATUT_A_CONFIRMER, STATUT_CONFIRMEE
 from schemas.compliance import ComplianceItemResponse
 from routers.auth import get_auth_user
