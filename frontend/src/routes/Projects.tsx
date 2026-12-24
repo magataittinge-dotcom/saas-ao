@@ -25,6 +25,7 @@ import { VideMesAO } from '@/components/mesao/VideMesAO'
 import { aLaUne, aoDansEtat, comptesAO } from '@/lib/etatAO'
 import { messageErreur } from '@/lib/erreurs'
 import { aDecider } from '@/lib/intelligence/action'
+import { nomsCherches } from '@/lib/lotsSuivis'
 import { comparerParRemise, resumeMesAO, STATUTS_TERMINES } from '@/lib/mesAO'
 import { phaseRequete } from '@/lib/requete'
 import { cn } from '@/lib/utils'
@@ -150,7 +151,7 @@ function ListeMesAO({ projets }: { projets: Project[] }) {
   const cherche = recherche.trim() !== ''
   const { enCours, aMettreAJour, termines } = useMemo(() => {
     const q = sansAccent(recherche.trim())
-    const garde = (p: Project) => !q || [p.name, p.maitre_ouvrage, p.selected_lot_name].some((t) => t && sansAccent(t).includes(q))
+    const garde = (p: Project) => !q || sansAccent(nomsCherches(p)).includes(q)
     // l'ordre naturel des nombres (« n° 21 » avant « n° 197 ») ; à remise égale, le nom départage
     const parNom = (a: Project, b: Project) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' })
     const trier = (a: Project, b: Project) => tri === 'nom'

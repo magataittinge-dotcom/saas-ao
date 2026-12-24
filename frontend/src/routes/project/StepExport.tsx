@@ -28,11 +28,12 @@ import { espacesFr } from '@/lib/espacesFr'
 import ControleFichiers from '@/components/project/ControleFichiers'
 import { estTableauDePrix } from '@/components/project/LigneARemplir'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
-import { seLitDansUnOnglet } from '@/lib/fichierPiece'
+import { enregistrerFichier, seLitDansUnOnglet } from '@/lib/fichierPiece'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { useMedia } from '@/hooks/useMedia'
 import { dossierLu } from '@/lib/dossierLu'
+import { lotOuvert, pourLeLot } from '@/lib/lotsSuivis'
 import { boutonsExport, etatAO } from '@/lib/etatAO'
 import { lectureDetailExport } from '@/lib/prechargementAO'
 
@@ -183,7 +184,7 @@ export default function StepExport({ project }: Props) {
   const { mutate: confirmer, isPending: confirmationEnCours } = useMutation({
     mutationFn: async (action: { item: ExigenceExport; confirmee: boolean } | { groupe: GroupeExigences }) => {
       if ('groupe' in action) {
-        await api.post(`/projects/${project.id}/compliance/confirmer-groupe`, { groupe: action.groupe })
+        await api.post(`/projects/${project.id}/compliance/confirmer-groupe`, { groupe: action.groupe, lot: lotOuvert(project) })
       } else {
         await api.patch(`/projects/${project.id}/compliance/${action.item.id}`, { confirmee: action.confirmee })
       }
@@ -196,16 +197,12 @@ export default function StepExport({ project }: Props) {
     }),
   })
 
+  // Chaque fichier est celui du lot affiché : si un autre s'est ouvert entre-temps, le serveur refuse au lieu de donner le sien.
+  // Le nom vient du serveur : il porte le lot, deux dossiers d'un même appel d'offres ne se confondent pas.
+  const params = pourLeLot(project)
   const { mutate: exportDocx, isPending: isExportingDocx } = useMutation({
-    mutationFn: async () => {
-      const response = await api.get(`/projects/${project.id}/export/docx`, { responseType: 'blob' })
-      const url = window.URL.createObjectURL(new Blob([response.data]))
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `Memoire_Technique_${project.name.replace(/\s+/g, '_')}.docx`
-      a.click()
-      URL.revokeObjectURL(url)
-    },
+    mutationFn: async () => enregistrerFichier(
+      await api.get<Blob>(`/projects/${project.id}/export/docx`, { params, responseType: 'blob' }), 'Mémoire technique'),
     onMutate: () => setEchec(null),
     onError: async (err) => setEchec({
       lieu: 'formats', message: await messageErreur(err, "Le mémoire en Word n’a pas pu être téléchargé."),
@@ -215,17 +212,8 @@ export default function StepExport({ project }: Props) {
 
   // C13a — PDF fidèle : la version dépôt (le Word reste pour la retouche)
   const { mutate: exportPdf, isPending: isExportingPdf } = useMutation({
-    mutationFn: async () => {
-      const response = await api.get(`/projects/${project.id}/memoire/export-pdf`, {
-        responseType: 'blob', timeout: 180_000,
-      })
-      const url = window.URL.createObjectURL(new Blob([response.data]))
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `Memoire_Technique_${project.name.replace(/\s+/g, '_')}.pdf`
-      a.click()
-      URL.revokeObjectURL(url)
-    },
+    mutationFn: async () => enregistrerFichier(
+      await api.get<Blob>(`/projects/${project.id}/memoire/export-pdf`, { params, responseType: 'blob', timeout: 180_000 }), 'Mémoire technique'),
     onMutate: () => setEchec(null),
     onError: async (err) => setEchec({
       lieu: 'formats', message: await messageErreur(err, "Le mémoire en PDF n’a pas pu être téléchargé."),
@@ -235,13 +223,8 @@ export default function StepExport({ project }: Props) {
 
   const { mutate: exportZip, isPending: isExportingZip } = useMutation({
     mutationFn: async () => {
-      const response = await api.get(`/projects/${project.id}/export/zip`, { responseType: 'blob' })
-      const url = window.URL.createObjectURL(new Blob([response.data]))
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `Dossier_AO_${project.name.replace(/\s+/g, '_')}.zip`
-      a.click()
-      URL.revokeObjectURL(url)
+      const response = await api.get<Blob>(`/projects/${project.id}/export/zip`, { params, responseType: 'blob' })
+      enregistrerFichier(response, 'Dossier de réponse')
       // Pièces écartées et points signalés par le serveur (X-Export-Warnings)
       setAvertissementsZip(lireAvertissementsExport(response.headers['x-export-warnings']))
       setTelecharge(true)
@@ -492,7 +475,7 @@ export default function StepExport({ project }: Props) {
           {mem && <NoteMarqueIA />}
         </SectionEtape>
 
-        <TableauxDePrix projectId={project.id} lignes={lignesPrix} echeance={echeance} ajout />
+        <TableauxDePrix projectId={project.id} lignes={lignesPrix} echeance={echeance} ajout={params} />
 
         {/* ── Exigences relevées, confirmées par l'utilisateur (export « 0/N ») ── */}
         <SectionEtape titre="Exigences relevées"

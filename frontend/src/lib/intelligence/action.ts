@@ -5,6 +5,7 @@ import { avancementAO, echeanceAO, etatEcheance, type Echeance } from '@/lib/ech
 import { heureCourteParis, jourSemaineParis } from '@/lib/remiseParis'
 import { etatAO } from '@/lib/etatAO'
 import { lotUniqueDuDossier } from '@/lib/lotUnique'
+import { nomDesLots } from '@/lib/lotsSuivis'
 import type { Project } from '@/types'
 
 /** Les écrans d'un AO, dans l'ordre des six étapes (comme Project.tsx). */
@@ -119,7 +120,7 @@ export function quandRemise(p: Project, e: Echeance = etatEcheance(echeanceAO(p)
 }
 
 const complement = (p: Project): string | null =>
-  [p.maitre_ouvrage, p.selected_lot_name].filter(Boolean).join(' · ') || null
+  [p.maitre_ouvrage, nomDesLots(p)].filter(Boolean).join(' · ') || null
 
 /** La fiche d'un AO : son état de remise, ce qu'il reste à faire, le lien vers l'écran concerné. */
 export function ficheDepuisProjet(p: Project, maintenant: Date = new Date(), etiquette = 'Prochaine action'): FicheAction {

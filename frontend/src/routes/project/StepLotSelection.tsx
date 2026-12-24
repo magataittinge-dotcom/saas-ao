@@ -1,17 +1,18 @@
 import { useState, useRef, type ReactNode } from 'react'
-import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer } from '@/lib/choixLots'
+import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer, TOUS } from '@/lib/choixLots'
 import { delaiRelecture, etatDesLots, lotsAAfficher, type ReponseRouteLots } from '@/lib/etatLots'
 import { etiquettesSourceLot, phraseLotsEcartes } from '@/lib/lotsSource'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check as CheckIcon, CheckCircle2, CircleHelp, Pencil, Plus, X } from 'lucide-react'
+import { Check as CheckIcon, CircleHelp, Pencil, Plus, X } from 'lucide-react'
 import { GabaritEtape, SectionEtape, BarreEtape, ActionsBarre, ActionsBarreTel, BilanBarre } from '@/components/etape'
 import { EtapeSansAnalyse } from '@/components/project/EtapeSansAnalyse'
+import { EtatDuLot } from '@/components/project/EtatDuLot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import { METIERS } from '@/lib/entreprise/metiers'
 import { metiersDuLot } from '@/lib/lotsMetiers'
 import { repartirDocuments } from '@/lib/analyseLibelles'
-import { oublierLeLot } from '@/lib/relireAO'
+import { avecLotsSuivis, lotsOuvrables, phraseOccupe } from '@/lib/lotsSuivis'
 import { libelleBoutonLire, phraseCoutLots } from '@/lib/coutLecture'
 import ConfirmationLecture from '@/components/project/LectureLots'
 import LigneCoutLots from '@/components/project/LigneCoutLots'
@@ -23,6 +24,7 @@ import type { MemoireConfig } from '@/types'
 import { api } from '@/services/api'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
+import { useOuvrirLot } from '@/hooks/useOuvrirLot'
 import ProgressDisplay from '@/components/common/ProgressDisplay'
 import { Sigle } from '@/components/common/Sigle'
 import { Bouton } from '@/components/ui/bouton'
@@ -33,7 +35,7 @@ import { EtatErreur } from '@/components/ui/etats'
 import { Infobulle } from '@/components/ui/infobulle'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
-import type { Project, LotOption } from '@/types'
+import type { LotOption, LotSuivi, Project } from '@/types'
 import { cn } from '@/lib/utils'
 
 const UTILITE = 'Choisissez le ou les lots sur lesquels votre entreprise répond : Synorix n’analyse que ceux-là.'
@@ -46,8 +48,8 @@ interface LotCardProps {
   onSelect: () => void
   onDelete?: () => void
   onRename?: (newLabel: string) => void
-  /** Le lot est déjà analysé : l'état se dit avec son icône, à la place du coût. */
-  analyse?: boolean
+  /** Où en est ce lot ; null : on ne l'a pas commencé, la place reste vide. Absent : aucun lot de la liste n'est commencé. */
+  suivi?: LotSuivi | null
   /** Les pièces lues pour ce lot (communes + propres au lot) : nombre et « Voir ». */
   pieces?: { file_name: string }[]
 }
@@ -74,7 +76,7 @@ export function intituleRenomme(libelle: string, saisie: string): string {
   return prefixe && !/^lot\s+\d/i.test(saisie) ? `${prefixe} — ${saisie}` : saisie
 }
 
-export function LotCard({ lot, selected, onSelect, onDelete, onRename, analyse, pieces }: LotCardProps) {
+export function LotCard({ lot, selected, onSelect, onDelete, onRename, suivi, pieces }: LotCardProps) {
   // We deliberately do NOT show a Synorix-internal sequential number
   // (e.g. "LOT 06") next to the real DCE label — it confused users by
   // implying two competing numbering systems. lot.nom already starts
@@ -212,12 +214,7 @@ export function LotCard({ lot, selected, onSelect, onDelete, onRename, analyse, 
               </Bouton>
             </>
           )}
-          {analyse ? (
-            <span data-etat="analyse" className="inline-flex items-center gap-1.5 font-medium text-vert-ink sm:w-24">
-              <CheckCircle2 size={14} aria-hidden />
-              Analysé
-            </span>
-          ) : null}
+          {suivi ? <EtatDuLot lot={suivi} className="sm:w-40" /> : suivi === null && <span aria-hidden className="max-sm:hidden sm:w-40" />}
         </div>
 
         {voirPieces && pieces && (
@@ -292,7 +289,6 @@ function AddLotForm({ onAdd, onCancel }: AddLotFormProps) {
 
 export default function StepLotSelection({ project }: Props) {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   // 1.13 — un lot ne disparaît pas de la liste en un clic
   const [lotARetirer, setLotARetirer] = useState<LotOption | null>(null)
 
@@ -336,7 +332,7 @@ export default function StepLotSelection({ project }: Props) {
 
   const allDetected = lotsAAfficher(etatLots, project.lots_detectes)
   const errorLots = allDetected.filter(l => l.sources?.includes('error'))
-  const [lots, setLots] = useState<(LotOption & { _manual?: boolean })[]>([])
+  const [lotsDeLaListe, setLots] = useState<(LotOption & { _manual?: boolean })[]>([])
   const [lotsInitialized, setLotsInitialized] = useState(false)
 
   // Multi-sélection : cliquer une carte AJOUTE/RETIRE le lot ; « tous les
@@ -356,18 +352,28 @@ export default function StepLotSelection({ project }: Props) {
     setChoix(null)
     setLotsInitialized(false)
   }
+  const lots: (LotOption & { _manual?: boolean })[] =
+    lotsInitialized || etatLots?.etat === 'trouves' ? avecLotsSuivis(lotsDeLaListe, project) : lotsDeLaListe
   const selectedIds = choix ?? choixParDefaut(project.selected_lot, lots.length)
+  // Un seul choix, déjà commencé : il se rouvre sans être relu ni décompter d'unité (rapport E2E-2 : l'Export d'un second lot lu
+  // n'était atteignable qu'en le relisant). Le relire reste possible.
+  const ouverture = useOuvrirLot(project)
+  const aOuvrir = lotAOuvrir(selectedIds, lotsOuvrables(project))
   const toggleLot = (lotId: string) => {
-    setChoix(basculerLot(selectedIds, lotId, lots.length))
+    // Coché d'avance pour être rouvert, le lot ouvert cède la place au premier autre lot coché : gardé, il serait analysé avec lui.
+    const depart = choix === null && aOuvrir && aOuvrir !== lotId ? new Set<string>() : selectedIds
+    setChoix(basculerLot(depart, lotId, lots.length))
   }
   const selectedLotIds = [...selectedIds].filter(id => id !== 'all')
   const selectedId = selectedLotIds[0] ?? 'all'
   const aucunChoix = !peutLancer(selectedIds)
   const [showAddForm, setShowAddForm] = useState(false)
   const lecture = useLancerLecture(project)
-  const { isAnalyzing, isSuccess, analysisError } = lecture
+  const { isAnalyzing, analysisError } = lecture
 
-  const selectedName = lots.find(l => l.id === selectedId)?.nom ?? null
+  const nomAffiche = (lot: LotOption) => lot.user_label?.trim() || lot.nom
+  const lotChoisi = lots.find((l) => l.id === selectedId)
+  const selectedName = lotChoisi ? nomAffiche(lotChoisi) : null
 
   const handleDelete = (lotId: string) => {
     setLots(prev => prev.filter(l => l.id !== lotId))
@@ -375,42 +381,34 @@ export default function StepLotSelection({ project }: Props) {
   }
 
   const handleAddLot = (lot: LotOption & { _manual: true }) => {
-    setLots(prev => {
-      if (prev.some(l => l.id === lot.id)) return prev
-      return [...prev, lot]
-    })
-    toggleLot(lot.id)
+    if (!lots.some((l) => l.id === lot.id)) setLots((prev) => [...prev, lot])
+    if (!selectedIds.has(lot.id)) toggleLot(lot.id)
     setShowAddForm(false)
   }
 
-  const { mutate: renameLot } = useMutation({
+  const renommerIci = (lotId: string, label: string) => setLots((prev) => prev.map((l) => (l.id === lotId ? { ...l, user_label: label } : l)))
+  const renommage = useMutation({
     mutationFn: ({ lotId, label }: { lotId: string; label: string }) =>
       api.patch<Project>(
         `/projects/${project.id}/lots/${lotId}/rename`,
         { user_label: label },
       ),
     onSuccess: (_resp, vars) => {
-      setLots(prev => prev.map(l => (l.id === vars.lotId ? { ...l, user_label: vars.label } : l)))
+      renommerIci(vars.lotId, vars.label)
       queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
     },
   })
+  // Où en est chaque lot. Un lot ajouté à la main n'existe que dans cet écran tant qu'il n'est pas analysé : le serveur ne le connaît
+  // pas, son nom part avec le lancement.
+  const suivis = new Map((project.mes_lots ?? []).map((l) => [l.id, l]))
+  const seulementIci = (lot: LotOption & { _manual?: boolean }) => lot._manual === true && !suivis.has(lot.id)
 
   // 1a-3 — le coût est annoncé par le serveur avant le lancement : la confirmation s'ouvre quand l'analyse compte pour plus
   // d'une analyse (hook `useLancerLecture`, `lecture.demande`), plus au simple nombre de lots cochés.
-  const lancerLecture = () => { void lecture.lancer(selectedLotIds, selectedName) }
-  // Un seul lot coché, déjà analysé : « Ouvrir ce lot » le rend lot en cours (POST lots/select), sans le relire ni décompter
-  // d'unité (rapport E2E-2 : l'Export d'un second lot lu n'était atteignable qu'en le relisant). Le relire reste possible.
-  const aOuvrir = lotAOuvrir(selectedIds, project.lots_analyses)
-  const ouverture = useMutation({
-    mutationFn: (lotId: string) => api.post<Project>(`/projects/${project.id}/lots/select`, {
-      lot_id: lotId, lot_name: lots.find((l) => l.id === lotId)?.nom ?? null,
-    }),
-    onSuccess: async () => {
-      await oublierLeLot(queryClient, project.id)
-      navigate(`/projects/${project.id}/analysis`)
-    },
-  })
-  const analyser = lancerLecture
+  const analyser = () => {
+    const noms = Object.fromEntries(lots.filter((l) => selectedIds.has(l.id) && seulementIci(l)).map((l) => [l.id, nomAffiche(l)]))
+    void lecture.lancer(selectedLotIds, noms)
+  }
   const handleLaunch = () => {
     if (!peutLancer(selectedIds)) return
     if (aOuvrir) { if (!ouverture.isPending) ouverture.mutate(aOuvrir); return }
@@ -437,7 +435,7 @@ export default function StepLotSelection({ project }: Props) {
   const cleEstimee = useValeurDifferee(cleCoches, 400)
   const lotsEstimes = cleEstimee ? cleEstimee.split('|') : []
   const memeChoix = cleEstimee === cleCoches
-  const estimationActive = lotsInitialized && !isAnalyzing && !isSuccess && lotsEstimes.length > 0 && !aOuvrir
+  const estimationActive = lotsInitialized && !isAnalyzing && lotsEstimes.length > 0 && !aOuvrir
   const requeteCout = useQuery<{ estimation: Estimation; nbLots: number }>({
     enabled: estimationActive,
     queryKey: ['analyse-estimation', project.id, lotsEstimes],
@@ -449,15 +447,17 @@ export default function StepLotSelection({ project }: Props) {
   // Une estimation en échec n'affiche rien : une indication, pas une erreur.
   const coutAffiche = estimationActive && cleCoches && !requeteCout.isError ? requeteCout.data : undefined
   const coutEnCalcul = estimationActive && cleCoches !== '' && (!memeChoix || requeteCout.isFetching)
+  // Dès qu'un lot est commencé, chaque rangée garde la place de l'état : les colonnes restent alignées.
+  const etatDansLaListe = (lotId: string) => (suivis.size > 0 ? suivis.get(lotId) ?? null : undefined)
   const carteLot = (lot: LotOption & { _manual?: boolean }) => (
     <LotCard
       key={lot.id}
       lot={lot}
       selected={selectedIds.has(lot.id)}
       onSelect={() => toggleLot(lot.id)}
-      onDelete={() => setLotARetirer(lot)}
-      onRename={(label) => renameLot({ lotId: lot.id, label })}
-      analyse={project.lots_analyses?.includes(lot.id)}
+      onDelete={suivis.has(lot.id) ? undefined : () => setLotARetirer(lot)}
+      onRename={(label) => { if (seulementIci(lot)) renommerIci(lot.id, label); else renommage.mutate({ lotId: lot.id, label }) }}
+      suivi={etatDansLaListe(lot.id)}
       pieces={piecesDuLot(lot.id)}
     />
   )
@@ -466,12 +466,14 @@ export default function StepLotSelection({ project }: Props) {
   const chargementEchoue = (requeteLots.isError && lots.length === 0) || (requeteDocuments.isError && requeteDocuments.data === undefined)
   const enDetection = !lotsInitialized && (lotsLoading || requeteDocuments.isLoading || recherche !== null)
   const rechercheArretee = etatLots?.etat === 'echec' && lots.length === 0
-  const lectureBloquee = isAnalyzing || isSuccess || !peutLancer(selectedIds)
-  // Le seul bouton « Lire … » de l'écran : dans l'en-tête à l'ordinateur, dans la barre du bas au téléphone. Un seul lot coché,
-  // déjà analysé : il dit « Ouvrir ce lot » (handleLaunch, ci-dessus).
+  // Une seule analyse ou rédaction à la fois par appel d'offres : pendant ce temps, on ouvre un autre lot, on n'en analyse pas.
+  const occupe = phraseOccupe(project, 'analyser un autre lot')
+  const lectureBloquee = isAnalyzing || occupe !== null || !peutLancer(selectedIds)
+  // Le seul bouton « Lire … » de l'écran : dans l'en-tête à l'ordinateur, dans la barre du bas au téléphone. Un seul choix, déjà
+  // commencé : il l'ouvre (handleLaunch, ci-dessus).
   const actionLire = (
-    <Bouton variante="principal" onClick={handleLaunch} disabled={lectureBloquee}>
-      {aOuvrir ? 'Ouvrir ce lot' : libelleBoutonLire(nbChoisis, lots.length)}
+    <Bouton variante="principal" onClick={handleLaunch} disabled={aOuvrir ? isAnalyzing || ouverture.isPending : lectureBloquee}>
+      {aOuvrir === TOUS ? 'Ouvrir l’analyse' : aOuvrir ? 'Ouvrir ce lot' : libelleBoutonLire(nbChoisis, lots.length)}
     </Bouton>
   )
   const peutLire = !sansDepot && !chargementEchoue && !enDetection
@@ -489,7 +491,7 @@ export default function StepLotSelection({ project }: Props) {
       <EcransLecture lecture={lecture} />
       {/* 1a-3 — le coût annoncé par le serveur : confirmé avant le lancement dès qu'il dépasse une analyse */}
       <ConfirmationLecture
-        demande={lecture.demande && { devis: lecture.demande.devis, nbLots: lecture.demande.lotIds.length, phraseServeur: lecture.demande.phraseServeur }}
+        demande={lecture.demande && { devis: lecture.demande.devis, nbLots: lecture.demande.corps.lots.filter((l) => l !== TOUS).length, phraseServeur: lecture.demande.phraseServeur }}
         onAnnuler={lecture.refuser}
         onConfirmer={lecture.confirmer}
       />
@@ -512,7 +514,9 @@ export default function StepLotSelection({ project }: Props) {
         ) : undefined}
         message={ouverture.isError
           ? <Message ton="erreur" titre="Le lot ne s’est pas ouvert">Rien n’a été décompté : réessayez dans un instant.</Message>
-          : analysisError && <Message ton="erreur" titre="L’analyse n’a pas démarré">{analysisError}</Message>}
+          : analysisError ? <Message ton="erreur" titre="L’analyse n’a pas démarré">{analysisError}</Message>
+          : renommage.isError ? <Message ton="erreur" titre="Le lot garde son nom">Le nouveau nom ne s’est pas enregistré : réessayez dans un instant.</Message>
+          : occupe && <Message ton="info">{occupe}</Message>}
         // La barre du bas n'existe que lorsqu'il y a des lots à choisir : ni en erreur, ni sans dossier, ni pendant le chargement.
         barre={!peutLire ? undefined : (
           <BarreEtape>
@@ -593,6 +597,7 @@ export default function StepLotSelection({ project }: Props) {
                   lot={{ id: 'all', nom: 'Analyser l’ensemble du dossier (tous les lots)' }}
                   selected={selectedIds.has('all')}
                   onSelect={() => toggleLot('all')}
+                  suivi={etatDansLaListe('all')}
                   pieces={documents}
                 />
               </ListeLots>

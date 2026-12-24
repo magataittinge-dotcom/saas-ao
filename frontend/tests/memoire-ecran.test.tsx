@@ -164,7 +164,7 @@ test('la charge utile envoyée au serveur est identique à celle d’avant (mêm
   }
   const code = sansCommentaires(lire('src/routes/project/StepMemoire.tsx'))
   assert.match(code, /corpsGeneration\(variables, preflightRef\.current\)/)
-  assert.match(code, /\{ timeout: 60_000 \}/)
+  assert.match(code, /corpsGeneration\(variables, preflightRef\.current\)[\s\S]{0,80}\{ params, timeout: 60_000 \}/, 'pour le lot affiché')
 })
 
 test('le formulaire et le repli ne gardent aucun libellé sans accent', () => {

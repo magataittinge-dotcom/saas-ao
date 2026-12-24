@@ -17,6 +17,8 @@ export interface PassageSelection {
 
 interface Props {
   projectId: string
+  /** Le lot du mémoire (vide : le dossier entier) : ses normes et son métier guident la réécriture. */
+  lot: string
   selection: PassageSelection | null
   onApply: (start: number, end: number, rewritten: string) => void
 }
@@ -35,7 +37,7 @@ const ACTIONS: { id: string; label: string }[] = [
  * explicite, et les deux textes s'y lisent mis en forme, sans signe. Quatre gestes en mots (Reformuler, Plus technique, Plus concis, Insister sur…), aux boutons du système ; le
  * plafond du jour est annoncé avant le clic ; pendant l'appel, le libellé du geste change (aucune roue).
  */
-export default function RewritePassageBar({ projectId, selection, onApply }: Props) {
+export default function RewritePassageBar({ projectId, lot, selection, onApply }: Props) {
   const [enCours, setEnCours] = useState<string | null>(null)
   const [insistText, setInsistText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -57,7 +59,7 @@ export default function RewritePassageBar({ projectId, selection, onApply }: Pro
           passage: text,
           action,
           ...(action === 'insister' ? { instruction: insistText } : {}),
-        }, { timeout: 120_000 })
+        }, { params: { lot }, timeout: 120_000 })
         setTrois({ original: data.original, propositions: data.propositions, start, end })
         return
       }
@@ -65,7 +67,7 @@ export default function RewritePassageBar({ projectId, selection, onApply }: Pro
         passage: text,
         action,
         ...(action === 'insister' ? { instruction: insistText } : {}),
-      }, { timeout: 120_000 })
+      }, { params: { lot }, timeout: 120_000 })
       setDiff({ original: data.original, rewritten: data.rewritten, start, end })
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail

@@ -166,14 +166,14 @@ test('le câblage : mêmes corps pour l’estimation et le lancement, cout_confi
   assert.match(service, /\/analyze`, \{ \.\.\.corps, cout_confirme: coutConfirme \}/)
   const hook = sansCommentaires(lire('src/hooks/useLancerLecture.ts'))
   assert.match(hook, /REFUS_AVANT_DECOMPTE = \[400, 409, 412, 422, 429, 503\]/)
-  assert.match(hook, /lancerAvecDevis\(portsAnalyse\(project\.id, lotsPayload\), confirme\)/)
+  assert.match(hook, /const \{ estimer, lancer: envoyer \} = portsAnalyse\(project\.id, corps\)\s*const issue = await lancerAvecDevis\(\{\s*estimer,\s*lancer: \(cout\) => \{[^\n]*return envoyer\(cout\) \},\s*\}, confirme\)/)
   assert.match(hook, /\$\{MSG_PLAFOND_DUR\} \$\{RIEN_DECOMPTE\}/)
   assert.doesNotMatch(hook, /api\.post\(`\/projects\/\$\{project\.id\}\/analyze`/, 'le lancement ne passe que par le geste commun')
 })
 
 test('la relance de l’écran Analyse passe par le même geste, et sa fenêtre', () => {
   const code = sansCommentaires(lire('src/routes/project/StepAnalysis.tsx'))
-  assert.match(code, /lancerAvecDevis\(portsAnalyse\(project\.id, \{\}\), confirme\)/)
+  assert.match(code, /lancerAvecDevis\(portsAnalyse\(project\.id, \{ lots: \[lotOuvert\(project\)\] \}\), confirme\)/, 'le lot affiché, même si un autre s’est ouvert depuis')
   assert.match(code, /<ConfirmationLecture\b/)
   assert.doesNotMatch(code, /api\.post\(`\/projects\/\$\{project\.id\}\/analyze`/)
 })

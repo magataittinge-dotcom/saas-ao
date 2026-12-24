@@ -23,7 +23,7 @@ from services import plan_memoire as service
 from services.audit_logger import log_action
 from services.document_tagger import get_documents_for_lot
 from services.exigences import exigences_pour_memoire
-from services.lots_suivis import LotAffiche, cle_du_lot, lot_de_la_demande, nom_du_lot
+from services.lots_suivis import LotAffiche, lot_de_la_demande, nom_du_lot
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
 from services.project_status import ensure_relaunchable
@@ -126,9 +126,11 @@ def _enregistrer(db: Session, project, org_id: str, lot: str, parties: list[dict
 
 @router.get("/{project_id}/plan-memoire")
 @limiter.limit("60/minute")
-def lire_plan(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+def lire_plan(request: Request, project_id: str, lot: LotAffiche = None, user: User = Depends(get_auth_user),
+              db: Session = Depends(get_db)):
+    """Le plan du lot que montre l'écran, même si un autre s'est ouvert depuis : il sera enregistré dans ce lot."""
     project = get_owned_project(project_id, user.organization_id, db)
-    return plan_du_lot(db, project, cle_du_lot(project.selected_lot))
+    return plan_du_lot(db, project, lot_de_la_demande(project, lot))
 
 
 @router.put("/{project_id}/plan-memoire")

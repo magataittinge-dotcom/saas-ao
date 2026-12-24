@@ -36,6 +36,7 @@ import ConfirmationRefaire, { type CibleRefaire } from '@/components/memoire/Ref
 import { etatsDuMemoire, type EtatPartie, type EtatsSections } from '@/lib/memoireEtats'
 import { useSourceChamp } from '@/hooks/useSourceChamp'
 import { useMedia } from '@/hooks/useMedia'
+import { autresLots, phraseOccupe, pourLeLot } from '@/lib/lotsSuivis'
 import type { RattachementCriteres } from '@/lib/memoireCriteres'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 
@@ -124,6 +125,8 @@ export default function StepMemoire({ project }: Props) {
   // que le bouton de suite garde l'aplat (il le cède dès qu'un autre bouton principal est monté, même caché).
   const tel = useMedia('(max-width: 768px)')
   const queryClient = useQueryClient()
+  // Le lot de cet écran, joint à chaque demande : ce qui s'écrit ici va dans son mémoire, même si un autre lot s'ouvre entre-temps.
+  const params = pourLeLot(project)
   const [showPaywall, setShowPaywall] = useState(false)
   const [paywallMessage, setPaywallMessage] = useState<string | null>(null)
   // Ce que l'utilisateur a saisi ici ; rien encore : les valeurs rangées avec le mémoire (relues après un rechargement).
@@ -143,9 +146,9 @@ export default function StepMemoire({ project }: Props) {
   // Le mémoire. 204 = pas encore de mémoire (R31) : un état normal. Toute autre panne est une ERREUR, jamais « pas de
   // mémoire » : l'écran ne propose pas de rédiger par-dessus un mémoire qu'il n'a pas su lire (audit F-03).
   const requeteMemoire = useQuery({
-    queryKey: ['memoire', project.id],
+    queryKey: ['memoire', project.id, project.selected_lot],
     queryFn: async () => {
-      const res = await api.get<MemoireTechnique | ''>(`/projects/${project.id}/memoire`)
+      const res = await api.get<MemoireTechnique | ''>(`/projects/${project.id}/memoire`, { params })
       return memoireDepuisReponse<MemoireTechnique>(res.status, res.data)
     },
     retry: false,
@@ -198,8 +201,8 @@ export default function StepMemoire({ project }: Props) {
 
   // B4 — l'état du plan (validé ou non) : lu seulement, pour le dire en tête de l'écran. Sans plan, le modèle standard est suivi.
   const { data: plan } = useQuery({
-    queryKey: ['plan-memoire', project.id],
-    queryFn: async () => (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`)).data,
+    queryKey: ['plan-memoire', project.id, project.selected_lot],
+    queryFn: async () => (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`, { params })).data,
     retry: false,
   })
 
@@ -253,7 +256,7 @@ export default function StepMemoire({ project }: Props) {
 
   const { mutate: generate, isPending: isGenerating } = useMutation({
     mutationFn: () =>
-      api.post<{ status: string }>(`/projects/${project.id}/memoire/generate`, corpsGeneration(variables, preflightRef.current), { timeout: 60_000 }),
+      api.post<{ status: string }>(`/projects/${project.id}/memoire/generate`, corpsGeneration(variables, preflightRef.current), { params, timeout: 60_000 }),
     onSuccess: () => {
       // Contrat détaché : le POST rend "started" immédiatement, le run
       // continue côté serveur (survit navigation/reload/proxy).
@@ -278,9 +281,9 @@ export default function StepMemoire({ project }: Props) {
   const etats = etatsDuMemoire(memoire?.content_json)
   const { mutate: definirEtat } = useMutation({
     mutationFn: async (c: { part: string; cle: string; etat: EtatPartie }) =>
-      (await api.put<{ etats: EtatsSections }>(`/projects/${project.id}/memoire/sections/${c.part}/${c.cle}/etat`, { etat: c.etat })).data,
+      (await api.put<{ etats: EtatsSections }>(`/projects/${project.id}/memoire/sections/${c.part}/${c.cle}/etat`, { etat: c.etat }, { params })).data,
     onSuccess: (data) => {
-      queryClient.setQueryData<MemoireTechnique | null | undefined>(['memoire', project.id], (ancien) =>
+      queryClient.setQueryData<MemoireTechnique | null | undefined>(['memoire', project.id, project.selected_lot], (ancien) =>
         ancien ? { ...ancien, content_json: { ...ancien.content_json, _etat_sections: data.etats } } : ancien)
     },
     onError: () => setGenError('Ce choix n’a pas pu être enregistré. Réessayez dans un instant.'),
@@ -290,7 +293,7 @@ export default function StepMemoire({ project }: Props) {
   const [aRefaire, setARefaire] = useState<CibleRefaire | null>(null)
   const { mutate: refaire, isPending: envoiRefaire } = useMutation({
     mutationFn: (c: CibleRefaire) =>
-      api.post<{ status: string }>(`/projects/${project.id}/memoire/sections/${c.part}/${c.cle}/refaire`, {}, { timeout: 60_000 }),
+      api.post<{ status: string }>(`/projects/${project.id}/memoire/sections/${c.part}/${c.cle}/refaire`, {}, { params, timeout: 60_000 }),
     onSuccess: () => {
       setGenError(null)
       setARefaire(null)
@@ -344,8 +347,9 @@ export default function StepMemoire({ project }: Props) {
   const flux = isGenerating ? { step: null, progress: 0, detail: '', phase: 'pending' as const } : memoireSse
 
   const { mutateAsync: saveEdits } = useMutation({
+    scope: { id: `memoire-${project.id}` },      // l'un après l'autre : un envoi plus ancien n'arrive jamais en dernier
     mutationFn: (content: MemoireContent) =>
-      api.patch(`/projects/${project.id}/memoire`, { content_json: content }),
+      api.patch(`/projects/${project.id}/memoire`, { content_json: content }, { params }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['memoire', project.id] })
       queryClient.invalidateQueries({ queryKey: ['export-detail', project.id] })
@@ -408,6 +412,9 @@ export default function StepMemoire({ project }: Props) {
   const hasMemoire = !!memoire
   const lotName = project.selected_lot_name || 'Lot unique'
   const echecRedaction = !isRunning && project.processing_status === 'error'
+  // L'attente couvre la page, menu des lots compris : elle garde le chemin vers les autres lots.
+  const versUnAutreLot = autresLots(project).length > 0
+    && <Bouton variante="discret" onClick={() => navigate(`/projects/${project.id}/lots`)}>Passer à un autre lot</Bouton>
 
   // ── Formulaire de rédaction (aucun mémoire encore) ─────────────
 
@@ -425,6 +432,7 @@ export default function StepMemoire({ project }: Props) {
             detail={flux.detail || 'Vous retrouverez le mémoire ici, partie par partie.'}
             phase={flux.phase}
             avis={avisAttente}
+            autreAction={versUnAutreLot}
             onArrierePlan={() => navigate('/dashboard')}
           />
         )}
@@ -456,6 +464,7 @@ export default function StepMemoire({ project }: Props) {
               stats={profileStats ?? null}
               hasMemoire={false}
               enCours={isRunning}
+              attente={phraseOccupe(project, 'rédiger ce mémoire')}
               erreur={genError || echecRedaction
                 ? (genError ?? (project.processing_detail || ECHEC_REDACTION))
                 : null}
@@ -494,6 +503,7 @@ export default function StepMemoire({ project }: Props) {
           detail={flux.detail || 'Vous retrouverez le mémoire ici, partie par partie.'}
           phase={flux.phase}
           avis={avisAttente}
+          autreAction={versUnAutreLot}
           onArrierePlan={() => navigate('/dashboard')}
         />
       )}
@@ -506,7 +516,7 @@ export default function StepMemoire({ project }: Props) {
       )}
 
       {showEditor && displayContent && (
-        <EditeurMemoire content={displayContent} projectId={project.id} onSave={handleEditorSave} onClose={() => setShowEditor(false)} />
+        <EditeurMemoire content={displayContent} projectId={project.id} lot={params.lot} onSave={handleEditorSave} onClose={() => setShowEditor(false)} />
       )}
 
       <GabaritEtape
@@ -517,7 +527,7 @@ export default function StepMemoire({ project }: Props) {
         )}
         actionsSecondaires={
           <>
-            <RelectureMemoire projectId={project.id} />
+            <RelectureMemoire projectId={project.id} lot={params.lot} />
             <Bouton variante="secondaire" onClick={() => setShowEditor(true)}>
               <Pencil aria-hidden /> Modifier le texte
             </Bouton>

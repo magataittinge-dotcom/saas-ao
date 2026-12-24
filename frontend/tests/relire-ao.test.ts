@@ -37,16 +37,18 @@ test('ce qui est affiché se relit et s’attend ; le contrôle des fichiers fin
   b.finir()
 })
 
-test('un autre lot : rien du lot précédent ne reparaît, l’AO reste affiché', async () => {
+test('un autre lot : rien du lot précédent ne reparaît, même le temps de relire ; l’AO, ses lots et ses fichiers restent', async () => {
   const b = banc()
   await b.afficher(['projects', 'ao'])
-  for (const cle of [['checklist', 'ao'], ['compliance', 'ao', 'lot1'], ['checklist', 'autre'], ['projects', 'ao', 'lots']]) b.client.setQueryData(cle, 'lot 1')
-  await oublierLeLot(b.client, 'ao')
-  assert.equal(b.client.getQueryData(['checklist', 'ao']), undefined)
-  assert.equal(b.client.getQueryData(['compliance', 'ao', 'lot1']), undefined)
-  assert.equal(b.client.getQueryData(['checklist', 'autre']), 'lot 1')
-  assert.equal(b.client.getQueryData(['projects', 'ao', 'lots']), 'lot 1', 'la liste des lots ne dépend pas du lot ouvert')
-  assert.equal(b.lectures['projects/ao'], 2)
+  await b.afficher(['projects'])
+  await b.afficher(['synorix-score', 'ao'])
+  for (const cle of [['checklist', 'ao'], ['compliance', 'ao', 'lot1'], ['checklist', 'autre'], ['projects', 'ao', 'lots'], ['project-documents', 'ao']]) b.client.setQueryData(cle, 'lot 1')
+  oublierLeLot(b.client, 'ao')
+  const vue = (cle: unknown[]) => b.client.getQueryData(cle)
+  assert.deepEqual([['checklist', 'ao'], ['compliance', 'ao', 'lot1'], ['synorix-score', 'ao']].map(vue), [undefined, undefined, undefined])
+  assert.deepEqual([['checklist', 'autre'], ['projects', 'ao', 'lots'], ['project-documents', 'ao'], ['projects', 'ao']].map(vue), ['lot 1', 'lot 1', 'lot 1', 'lu'])
+  assert.deepEqual(b.lectures, { 'projects/ao': 1, projects: 1, 'synorix-score/ao': 2 }, 'ce qui est affiché se relit, sauf l’AO qui vient de l’être')
+  assert.equal(b.client.getQueryState(['projects'])?.isInvalidated, true, '« Mes AO » dit le lot ouvert')
   b.finir()
 })
 
@@ -72,7 +74,7 @@ test('le coffre-fort a changé : sa liste se relit, l’accueil et les pièces d
 test('le dépôt, les gestes d’une pièce et l’ouverture d’un lot passent tous par cette règle', () => {
   const appels = fichiersSource().filter((f) => /\b(relireAO|oublierLeLot)\(/.test(sansCommentaires(lire(f))) && f !== 'src/lib/relireAO.ts')
   assert.deepEqual(appels, [
-    'src/hooks/useGestesPiece.tsx', 'src/hooks/useLancerLecture.ts',
-    'src/routes/project/StepLotSelection.tsx', 'src/routes/project/StepUpload.tsx', 'src/routes/project/StepVerification.tsx',
+    'src/hooks/useGestesPiece.tsx', 'src/lib/analyseEnCours.ts',
+    'src/routes/project/StepUpload.tsx', 'src/routes/project/StepVerification.tsx',
   ])
 })

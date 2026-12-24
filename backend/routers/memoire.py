@@ -55,11 +55,13 @@ from services.rate_limit import limiter  # S1.2 — limiter partagé (org-keyed)
             responses={204: {"description": "Pas encore de mémoire pour ce projet"}})
 def get_memoire(
     project_id: str,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
+    """Le mémoire du lot que montre l'écran, même si un autre s'est ouvert depuis : il sera enregistré dans ce lot."""
     project = _get_project_or_404(project_id, user.organization_id, db)   # 404 : projet inconnu ou d'une autre organisation
-    memoire = memoire_du_lot(db, project)
+    memoire = memoire_du_lot(db, project, lot_de_la_demande(project, lot))
     if not memoire:
         # R31 : « pas encore de mémoire » est un état normal, pas une erreur : 204, la console du navigateur reste muette.
         return Response(status_code=204)

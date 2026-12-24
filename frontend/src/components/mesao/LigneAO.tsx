@@ -7,6 +7,7 @@ import { Bouton, classesBouton } from '@/components/ui/bouton'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import type { ColonneTableau } from '@/components/ui/tableau'
 import { lectureAO } from '@/lib/etatAO'
+import { etAutresLots, nomDuLotOuvert } from '@/lib/lotsSuivis'
 import { momentParis } from '@/lib/remiseParis'
 import { usePrechargementAO } from '@/lib/prechargementAO'
 import { acheteurCourt, avancementAffiche, enTraitement, filDeLAO, jourCourt, lierNumero, niveauRemise, quandCourt, texteUnites, versAvisOrigine } from '@/lib/mesAO'
@@ -29,7 +30,8 @@ export function CelluleAO({ projet, detail = true, large = false, sansLien = fal
   const origine = detail ? versAvisOrigine(projet) : null
   const questions = detail ? projet.infos_marche?.points_a_eclaircir?.length ?? 0 : 0
   const acheteur = acheteurCourt(projet.maitre_ouvrage)
-  const lot = projet.selected_lot_name
+  const lot = nomDuLotOuvert(projet)
+  const autresLots = etAutresLots(projet)
   const precharger = usePrechargementAO()
   return (
     <div data-ligne-ao={projet.id} className={cn('flex min-w-0 flex-col gap-1 py-1.5 max-md:py-0', large ? 'md:max-w-[34rem]' : 'md:max-w-[24rem]')}>
@@ -43,6 +45,7 @@ export function CelluleAO({ projet, detail = true, large = false, sansLien = fal
           {acheteur && <span className={cn('min-w-0 break-words max-md:line-clamp-1 md:truncate', lot && 'md:max-w-[55%] md:shrink-0')}>{acheteur}</span>}
           {acheteur && lot && <span aria-hidden className="shrink-0 max-md:hidden">&nbsp;·&nbsp;</span>}
           {lot && <span className="min-w-0 break-words max-md:line-clamp-1 md:truncate">{lot}</span>}
+          {autresLots && <span className="shrink-0 whitespace-nowrap md:pl-1">{autresLots}</span>}
         </span>
       )}
       {/* un fait de la rangée, pas une alerte : une icône et un texte à l'ambre, sans fond (jury, tour 3 : 25 pastilles ambre par

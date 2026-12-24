@@ -32,7 +32,7 @@ from services.checklist_builder import (
     garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
 )
 from services.file_storage import _safe_filename, nom_depose
-from services.lots_suivis import memoire_du_lot
+from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -170,11 +170,12 @@ async def upload_filled_dpgf(
     request: Request,
     project_id: str,
     file: UploadFile = File(...),
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
     """Dépôt d'un tableau de prix quand le dossier n'en demande pas : il prend sa ligne dans la liste, comme les autres."""
-    _get_project_or_404(project_id, user.organization_id, db)
+    exiger_lot_ouvert(_get_project_or_404(project_id, user.organization_id, db), lot)
     reponse = await _recevoir_rempli(request, project_id, file, TYPE_DPGF, None, user, db)
     if reponse is None:
         raise HTTPException(status_code=409, detail="Un tableau de prix est déjà déposé dans ce dossier. Rechargez la page pour le voir.")

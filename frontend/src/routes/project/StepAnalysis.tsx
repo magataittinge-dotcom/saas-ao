@@ -8,7 +8,6 @@ import { Carte } from '@/components/ui/carte'
 import { ChampRecherche } from '@/components/ui/champ'
 import { EtatErreur, EtatVide } from '@/components/ui/etats'
 import { EffacerFiltres } from '@/components/ui/filtre'
-import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
 import { annoncer } from '@/components/ui/toast'
@@ -45,6 +44,7 @@ import ConfirmationLecture from '@/components/project/LectureLots'
 import { phraseDocumentsAnalyses, phraseExigences, repartirDocuments, titresDetailDocuments } from '@/lib/analyseLibelles'
 import { PASSAGE_INTROUVABLE, trouverPieceCitee } from '@/lib/pieceCitee'
 import { lectureNonDemarree } from '@/lib/lectureNonDemarree'
+import { lotOuvert, pourLeLot, travaux } from '@/lib/lotsSuivis'
 import { ouvrirOngletExterne } from '@/lib/adresseSure'
 
 const ANALYSIS_STEPS: StepDescriptor[] = [
@@ -80,7 +80,7 @@ export default function StepAnalysis({ project }: Props) {
   const [search, setSearch] = useState('')
   // Toutes les catégories sont repliées à l'arrivée : la page commence par la liste des catégories et leurs comptes (448 exigences
   // dépliées faisaient 12 000 px au téléphone, 7 000 à l'ordinateur).
-  const { mutate: completeStep, isPending: isValidating } = useCompleteStep(project.id)
+  const { mutate: completeStep, isPending: isValidating } = useCompleteStep(project)
   // Au téléphone, la barre du bas porte l'action de l'écran : l'en-tête ne monte pas la sienne (montée cachée, elle faisait
   // céder l'aplat de la barre : aucun bouton principal).
   const tel = useMedia('(max-width: 768px)')
@@ -138,24 +138,9 @@ export default function StepAnalysis({ project }: Props) {
     })
   }
 
-  // Multi-lots : lots analysés disponibles + lot affiché (défaut : lot sélectionné)
-  const [viewLot, setViewLot] = useState<string | null>(null)
-  const { data: analyzedLots = [] } = useQuery({
-    queryKey: ['compliance-lots', project.id],
-    queryFn: async () => {
-      const { data } = await api.get<{ lots: string[] }>(`/projects/${project.id}/compliance/lots`)
-      return data.lots
-    },
-  })
-  const activeLot = viewLot ?? project.selected_lot ?? analyzedLots[0] ?? null
-
   const requeteExigences = useQuery({
-    queryKey: ['compliance', project.id, activeLot],
-    queryFn: async () => {
-      const { data } = await api.get<ComplianceItem[]>(
-        `/projects/${project.id}/compliance${activeLot ? `?lot=${encodeURIComponent(activeLot)}` : ''}`)
-      return data
-    },
+    queryKey: ['compliance', project.id, project.selected_lot],
+    queryFn: async () => (await api.get<ComplianceItem[]>(`/projects/${project.id}/compliance`, { params: pourLeLot(project) })).data,
     refetchInterval: (query) => (query.state.data?.length === 0 ? 3000 : false),
     refetchIntervalInBackground: false,
   })
@@ -203,12 +188,14 @@ export default function StepAnalysis({ project }: Props) {
   // des exigences (fil de l'eau) — sinon la barre « sautait aux résultats »
   // à ~50 % et la 2e passe devenait invisible.
   const analysisRunning = project.processing_status === 'analyzing'
+  // Le flux est celui de l'AO : pendant l'analyse ou la rédaction d'un autre lot, il ne dit rien de celui-ci.
+  const autreLotAuTravail = !analysisRunning && Object.keys(travaux(project)).length > 0
   const relireAnalyse = () => {
     queryClient.invalidateQueries({ queryKey: ['compliance', project.id] })
     queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
   }
   const analysisSse = useProgressStream(project.id, {
-    enabled: !isLoading && (items.length === 0 || analysisRunning),
+    enabled: !isLoading && (analysisRunning || (items.length === 0 && !autreLotAuTravail)),
     onComplete: relireAnalyse,
     // Échec : le projet porte la phrase du produit (processing_detail), relue ici ; le détail technique reste au journal.
     onError: relireAnalyse,
@@ -217,13 +204,16 @@ export default function StepAnalysis({ project }: Props) {
   })
 
   // B1 — la lecture a-t-elle réellement démarré ? Le projet est relu après le lancement ; on laisse ce temps (2,5 s) avant
-  // de conclure qu'aucune lecture ne tourne, pour ne pas alerter pendant que le lancement se confirme.
+  // de conclure qu'aucune lecture ne tourne, pour ne pas alerter pendant que le lancement se confirme. Une fois acquis, ce l'est :
+  // l'AO se relit ensuite toutes les 5 s pendant l'analyse d'un autre lot, et l'écran clignotait à chaque fois.
   const projetEnRelecture = useIsFetching({ queryKey: ['projects', project.id] }) > 0
+  const [projetRelu, setProjetRelu] = useState(false)
   const [delaiDeGracePasse, setDelaiDeGracePasse] = useState(false)
   useEffect(() => {
     const t = setTimeout(() => setDelaiDeGracePasse(true), 2500)
     return () => clearTimeout(t)
   }, [])
+  if (delaiDeGracePasse && !projetEnRelecture && !projetRelu) setProjetRelu(true)
 
   // ── Lot filter computation ────────────────────────────────────
   const lotFilterInfo = useMemo(() => {
@@ -299,7 +289,7 @@ export default function StepAnalysis({ project }: Props) {
     setRelanceAConfirmer(null)
     setRelanceEnCours(true)
     try {
-      const issue = await lancerAvecDevis(portsAnalyse(project.id, {}), confirme)
+      const issue = await lancerAvecDevis(portsAnalyse(project.id, { lots: [lotOuvert(project)] }), confirme)
       if (issue.issue === 'lance') { window.location.reload(); return }
       if (issue.issue === 'confirmer') setRelanceAConfirmer(issue)
       else setAvis({ message: `${MSG_PLAFOND_DUR} Rien n’a été décompté.` })
@@ -348,7 +338,7 @@ export default function StepAnalysis({ project }: Props) {
     nbExigences: items.length,
     statutTraitement: project.processing_status,
     phaseFlux: analysisSse.phase,
-    donneesAJour: delaiDeGracePasse && !projetEnRelecture,
+    donneesAJour: projetRelu,
   })) return (
     <GabaritEtape titre={TITRE} utilite={UTILITE}>
       <EtapeSansAnalyse project={project} cas="analyse-non-lancee" viendra={VIENDRA}>
@@ -483,25 +473,12 @@ export default function StepAnalysis({ project }: Props) {
 
         <div className={selection ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : undefined}>
           <div className={selection ? 'min-w-0 space-y-3 lg:pb-24' : 'min-w-0 space-y-3'}>
-            <div className="flex flex-wrap items-center gap-2">
-              <ChampRecherche
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Rechercher une exigence"
-                aria-label="Rechercher une clause ou une exigence"
-                className="min-w-0 flex-1 basis-64"
-              />
-              {/* Sélecteur de lot (multi-lots mutualisé) */}
-              {analyzedLots.length > 1 && (
-                <ListeDeroulante
-                  libelle="Lot affiché"
-                  className="w-64 max-w-full"
-                  valeur={activeLot ?? undefined}
-                  onChange={setViewLot}
-                  options={analyzedLots.map((l) => ({ valeur: l, libelle: (project.lots_detectes || []).find((d) => d.id === l)?.nom ?? l }))}
-                />
-              )}
-            </div>
+            <ChampRecherche
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher une exigence"
+              aria-label="Rechercher une clause ou une exigence"
+            />
 
             {/* Les catégories repliables SONT la navigation (jury, tour 1 : cinq puces à compteur juste au-dessus de cinq sections du même
                 nom). Reste, quand une recherche est en cours, de quoi l'effacer. */}

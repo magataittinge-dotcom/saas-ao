@@ -37,7 +37,7 @@ export default function StepVerification({ project }: Props) {
   // Ouvre le coffre-fort en conservant le chemin de retour vers CETTE étape.
   const openVaultPage = () =>
     navigate(`/vault?returnTo=${encodeURIComponent(location.pathname)}`)
-  const completeStep = useCompleteStep(project.id)
+  const completeStep = useCompleteStep(project)
   const isAlreadyDone = project.completed_steps?.['4'] === true
   const decisionPrise = project.completed_steps?.['3'] === true || project.status === 'sans_suite'
 

@@ -19,6 +19,8 @@ interface Props {
   hasMemoire: boolean
   /** Une génération est en cours (ou en reprise après rechargement). */
   enCours: boolean
+  /** Synorix travaille sur un autre lot : la phrase qui dit lequel, et la rédaction attend. */
+  attente?: string | null
   erreur: string | null
   /** La dernière rédaction s'est arrêtée avant la fin (pas un refus au lancement) : le geste devient « Relancer la rédaction ». */
   echec?: boolean
@@ -45,7 +47,7 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
  * est dans le repli est facultatif (le titre du repli le dit une fois).
  */
 export default function FormulaireMemoire({
-  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, erreur, echec = false, onGenerer,
+  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer,
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
   const donnees = useDonneesEntreprise()
@@ -72,13 +74,15 @@ export default function FormulaireMemoire({
         {erreur && <Message ton="erreur">{erreur}</Message>}
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <Bouton variante="principal" onClick={onGenerer} disabled={enCours || !variables.nb_ouvriers || !variables.delai}>
+          <Bouton variante="principal" onClick={onGenerer} disabled={enCours || attente !== null || !variables.nb_ouvriers || !variables.delai}>
             {echec ? 'Relancer la rédaction' : hasMemoire ? 'Régénérer le mémoire' : 'Rédiger le mémoire'}
           </Bouton>
           <QuotaMemoire projectId={projectId} />
           {/* le bouton attend les deux champs : l'écran dit lesquels (jury, tour 3 : un aplat grisé sans explication) */}
-          {!enCours && (!variables.nb_ouvriers || !variables.delai) && (
-            <p className="basis-full text-sm text-fg-2">Indiquez le nombre d’ouvriers dédiés et le délai estimé : la rédaction se lance ensuite.</p>
+          {!enCours && (attente || !variables.nb_ouvriers || !variables.delai) && (
+            <p className="basis-full text-sm text-fg-2">
+              {attente ?? 'Indiquez le nombre d’ouvriers dédiés et le délai estimé\u00a0: la rédaction se lance ensuite.'}
+            </p>
           )}
         </div>
       </Carte>

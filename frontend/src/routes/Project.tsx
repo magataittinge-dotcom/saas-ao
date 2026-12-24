@@ -4,9 +4,11 @@ import { Link, useParams, Routes, Route, Navigate, useNavigate, useLocation } fr
 import { useChecklist } from '@/hooks/useChecklist'
 import { useProject } from '@/hooks/useProject'
 import { prechargerDonneesEtape, prechargerEtape } from '@/lib/prechargementAO'
+import { LotOuvert } from '@/components/project/LotOuvert'
 import { RemiseAO } from '@/components/project/RemiseAO'
 import { StepProgress, segmentDeEtape } from '@/components/project/StepProgress'
 import { lotUniqueDuDossier } from '@/lib/lotUnique'
+import { autresLots } from '@/lib/lotsSuivis'
 import { actionEtape, quandRemise } from '@/lib/intelligence/action'
 import { lectureAO } from '@/lib/etatAO'
 import { echeanceAO } from '@/lib/echeance'
@@ -100,7 +102,10 @@ function PageAO({ project }: { project: ProjetAO }) {
   // Le dialogue de statut, depuis la page : remise passée, AO déposé, ou AO gagné ou perdu (« Corriger le résultat », D16).
   const actionStatut = lecture.action.statut ? lecture.action.verbe : lecture.correction
   const jourRemise = quandRemise(project)
-  const contexte = [acheteurCourt(project.maitre_ouvrage), project.selected_lot_name].filter(Boolean).join(' · ')
+  const acheteur = acheteurCourt(project.maitre_ouvrage)
+  const aUnLot = !!project.selected_lot_name || autresLots(project).length > 0
+  // Un autre lot s'ouvre : l'étape repart de ce lot, sans rien garder de ce qui était saisi ou affiché pour le précédent.
+  const lot = project.selected_lot ?? ''
 
   return (
     <div className="page-ao page" data-page={segment === 'memoire' ? 'pleine' : 'large'} data-page-pleine={segment === 'memoire' ? '' : undefined}>
@@ -108,8 +113,8 @@ function PageAO({ project }: { project: ProjetAO }) {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-4">
         <p className="min-w-0 break-words text-sm text-fg-2">
           {/* au téléphone, la barre du haut ne porte que le retour « Mes AO » : le nom de l'AO est écrit ici, en entier */}
-          {contexte && <span data-nom-ao-tel="" className="block text-base font-semibold text-fg min-[769px]:hidden">{project.name}</span>}
-          {contexte || project.name}
+          {(acheteur || aUnLot) && <span data-nom-ao-tel="" className="block text-base font-semibold text-fg min-[769px]:hidden">{project.name}</span>}
+          {acheteur}{acheteur && aUnLot && ' · '}{aUnLot && <LotOuvert project={project} />}{!acheteur && !aUnLot && project.name}
         </p>
         <RemiseAO projet={project} />
       </div>
@@ -147,19 +152,19 @@ function PageAO({ project }: { project: ProjetAO }) {
             <Route path="/"            element={<Navigate to={actionEtape(project).segment} replace />} />
             <Route path="upload"       element={<StepUpload       project={project} />} />
             <Route path="lots"         element={<StepLotSelection project={project} />} />
-            <Route path="analysis"     element={<StepAnalysis     project={project} />} />
-            <Route path="verification" element={<StepVerification project={project} />} />
+            <Route path="analysis"     element={<StepAnalysis     key={lot} project={project} />} />
+            <Route path="verification" element={<StepVerification key={lot} project={project} />} />
             {/* B9 — ancien nom d'étape conservé en redirect */}
             <Route path="candidature"  element={<Navigate to={`/projects/${project.id}/verification`} replace />} />
             <Route path="plan"         element={dossierLu(project)
-              ? <StepPlan project={project} />
+              ? <StepPlan key={lot} project={project} />
               : <LectureNonFaite project={project} titre="Plan du mémoire" utilite="Les parties de votre mémoire, avant sa rédaction."
                   libelles={['Les parties', 'Les critères du règlement', 'La longueur demandée', 'Les fiches']} />} />
             <Route path="memoire"      element={dossierLu(project)
-              ? <StepMemoire project={project} />
+              ? <StepMemoire key={lot} project={project} />
               : <LectureNonFaite project={project} titre="Rédiger le mémoire" utilite="Synorix rédige chaque partie du plan, à partir de votre dossier et de Mon entreprise."
                   libelles={['Le plan', 'Le poids de chaque partie dans la note']} />} />
-            <Route path="export"       element={<StepExport       project={project} />} />
+            <Route path="export"       element={<StepExport       key={lot} project={project} />} />
           </Routes>
         </Suspense>
       </AideEtapeContexte.Provider>

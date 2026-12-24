@@ -93,9 +93,9 @@ def _deposer(client, ligne, nom, lignes=FACADE):
     return reponse.json()
 
 
-def _ajouter(client, nom="Devis.xlsx", ao=AO):
+def _ajouter(client, nom="Devis.xlsx", ao=AO, **params):
     """Le tableau de prix d'un dossier qui n'en demande pas (étape Déposer)."""
-    return client.post(f"/api/projects/{ao}/dpgf-upload",
+    return client.post(f"/api/projects/{ao}/dpgf-upload", params=params,
                        files={"file": (nom, io.BytesIO(_xlsx({"Prix": FACADE})), "application/octet-stream")})
 
 
@@ -388,7 +388,15 @@ def test_un_devis_libre_prend_sa_ligne_puis_s_en_va(client, ao, test_org, tmp_pa
 
 def test_l_ajout_se_pose_sur_la_ligne_qui_attend(client, ao):
     [attend] = _lignes(client, DPGF)
-    assert _ajouter(client).json()["id"] == attend["id"]
+    assert _ajouter(client, lot="lot1").json()["id"] == attend["id"]
+
+
+def test_les_prix_d_un_lot_n_entrent_pas_dans_le_dossier_d_un_autre(client, ao):
+    """Un collègue ouvre le lot 2 pendant qu'on choisit le fichier du lot 1."""
+    _ouvrir(client, "lot2")
+    refus = _ajouter(client, lot="lot1")
+    assert refus.status_code == 409 and "Un autre lot est maintenant ouvert" in refus.json()["detail"]
+    assert not any(l["completed_project_doc_id"] for l in _lignes(client, DPGF))
 
 
 # ─── La migration ────────────────────────────────────────────────────────────

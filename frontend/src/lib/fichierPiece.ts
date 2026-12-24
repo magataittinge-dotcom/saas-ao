@@ -1,3 +1,4 @@
+import type { AxiosResponse } from 'axios'
 import { api } from '@/services/api'
 import { typeAffichable } from '@/lib/adresseSure'
 import { nomTrame } from '@/lib/nomTrame'
@@ -5,12 +6,8 @@ import { nomTrame } from '@/lib/nomTrame'
 /** Un PDF ou une image se lit dans un onglet ; un Word ou un tableur se télécharge. */
 export const seLitDansUnOnglet = (nom: string | null | undefined): boolean => /\.(pdf|png|jpe?g|webp|gif)$/i.test(nom ?? '')
 
-/**
- * Télécharge une pièce d'un AO telle qu'elle a été déposée, sous son nom (`secours` si le serveur ne le donne pas). La trame
- * d'un formulaire s'ouvrait dans un onglet par `/preview`, qui montre d'un Word sa copie en PDF : impossible à remplir.
- */
-export async function telechargerPiece(projet: string, piece: string, secours: string): Promise<void> {
-  const { data, headers } = await api.get<Blob>(`/projects/${projet}/documents/${piece}/download`, { responseType: 'blob' })
+/** Enregistre un fichier reçu du serveur, sous le nom qu'il lui donne (`secours` s'il n'en donne pas). */
+export function enregistrerFichier({ data, headers }: Pick<AxiosResponse<Blob>, 'data' | 'headers'>, secours: string): void {
   // Une en-tête lue par axios n'est pas toujours un texte (liste, nombre) : seul un texte est pris.
   const texte = (valeur: unknown) => (typeof valeur === 'string' ? valeur : undefined)
   const url = URL.createObjectURL(new Blob([data]))
@@ -19,6 +16,14 @@ export async function telechargerPiece(projet: string, piece: string, secours: s
   lien.download = nomTrame(secours, { entete: texte(headers['content-disposition']), mime: texte(headers['content-type']) ?? data.type })
   lien.click()
   URL.revokeObjectURL(url)
+}
+
+/**
+ * Télécharge une pièce d'un AO telle qu'elle a été déposée. La trame d'un formulaire s'ouvrait dans un onglet par `/preview`, qui
+ * montre d'un Word sa copie en PDF : impossible à remplir.
+ */
+export async function telechargerPiece(projet: string, piece: string, secours: string): Promise<void> {
+  enregistrerFichier(await api.get<Blob>(`/projects/${projet}/documents/${piece}/download`, { responseType: 'blob' }), secours)
 }
 
 /**

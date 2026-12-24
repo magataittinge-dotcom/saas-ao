@@ -203,8 +203,9 @@ def test_un_texte_s_enregistre_dans_le_lot_ou_il_a_ete_ecrit(client, lot1_redige
     db.add(MemoireTechnique(project_id=AO, lot="lot2", version=1, content_json=_contenu("lot2")))
     db.commit()
     _ouvrir(client, "lot2")
-    retouche = {**_contenu("lot1"), "preambule": "Retouché."}
     base = f"/api/projects/{AO}/memoire"
+    assert client.get(f"{base}?lot=lot1").json()["content_json"] == _contenu("lot1"), "l'écran du lot 1 lit le texte du lot 2"
+    retouche = {**_contenu("lot1"), "preambule": "Retouché."}
     assert client.patch(f"{base}?lot=lot1", json={"content_json": retouche}).json()["lot"] == "lot1"
     assert client.put(f"{base}/sections/partie_b/dechets/etat?lot=lot1", json={"etat": "a_refaire"}).status_code == 200
     assert _memoires(db) == {"lot1": {**retouche, "_etat_sections": {"partie_b.dechets": "a_refaire"}}, "lot2": _contenu("lot2")}
@@ -220,11 +221,13 @@ def test_un_plan_s_enregistre_dans_le_lot_ou_il_a_ete_ecrit(client, ao):  # noqa
     assert valide["valide"] and valide["parties"][0]["titre"] == "Notre chantier"
     assert [p.lot for p in ao.query(PlanMemoire)] == ["lot1"]
     assert not client.get(base).json()["enregistre"], "le lot 2 ouvert a pris le plan du lot 1"
+    assert client.get(f"{base}?lot=lot1").json()["parties"][0]["titre"] == "Notre chantier", "l'écran du lot 1 lit le plan du lot 2"
 
 
 def test_un_lot_que_l_appel_d_offres_n_a_pas_analyse_est_refuse(client, lot1_redige):
     base = f"/api/projects/{AO}"
-    for reponse in (client.patch(f"{base}/memoire?lot=lot3", json={"content_json": _contenu("lot3")}),
+    for reponse in (client.get(f"{base}/memoire?lot=lot3"), client.get(f"{base}/plan-memoire?lot=lot3"),
+                    client.patch(f"{base}/memoire?lot=lot3", json={"content_json": _contenu("lot3")}),
                     client.put(f"{base}/plan-memoire?lot=lot3", json={"parties": [{"cle": "preambule"}]}),
                     client.post(f"{base}/plan-memoire/valider?lot=lot3")):
         assert reponse.status_code == 404, reponse.text

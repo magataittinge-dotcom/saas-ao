@@ -1,32 +1,63 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { lireProjet } from '@/hooks/useProject'
+import { annoncesDeFin, lotOuvert, TOUT_LE_DOSSIER, travaux, type Travail } from '@/lib/lotsSuivis'
+import { oublierLeLot } from '@/lib/relireAO'
 import type { Project } from '@/types'
 
 /**
- * Ce qu'une analyse change à l'écran. L'interface garde cinq minutes ce qu'elle a lu d'un AO (main.tsx) ; une analyse en
- * change presque tout : exigences, pièces demandées, dates, points critiques. Deux règles, écrites ici seulement.
+ * Ce qui change un AO sans que l'écran l'ait demandé. L'interface garde cinq minutes ce qu'elle a lu (main.tsx) ; une analyse en
+ * change presque tout (exigences, pièces demandées, dates, points critiques), et l'ouverture d'un autre lot aussi, qu'elle vienne
+ * d'ici ou d'un collègue. Les règles sont écrites ici seulement.
  *
  * Vu sur GitHub le 24/12/2026 : l'écran « Décider » s'ouvrait en croyant l'AO au repos, lisait la liste des pièces pendant
  * que le serveur la refaisait, et la gardait. Déposer un formulaire répondait « Cette pièce n'est plus dans la liste ».
  */
 
-/** 1. Le serveur a dit « lancée » : l'AO est « en analyse » pour tous les écrans, sans attendre qu'il soit relu. */
-export function marquerEnAnalyse(client: QueryClient, id: string): void {
-  client.setQueryData<Project>(['projects', id], (ao) => ao && { ...ao, processing_status: 'analyzing' })
-  void client.invalidateQueries({ queryKey: ['projects', id] })
+let gesteDIci = false
+
+/** L'AO rendu par un geste de cet écran (ouvrir un lot, lancer une analyse) : le lot qui s'ouvre est celui qu'on a demandé. */
+export function poserAO(client: QueryClient, ao: Project): void {
+  gesteDIci = true
+  try { client.setQueryData<Project>(['projects', ao.id], ao) } finally { gesteDIci = false }
 }
 
-/** 2. Un AO relu n'est plus « en analyse » (finie ou en échec) : tout ce qui a été lu de lui est relu. Posée au démarrage. */
-export function relireApresAnalyse(client: QueryClient): () => void {
-  const enAnalyse = new Set<unknown>()
-  return client.getQueryCache().subscribe(({ type, query }) => {
-    const [famille, id, ...suite] = query.queryKey
-    if (type !== 'updated' || famille !== 'projects' || id === undefined || suite.length > 0) return
-    const statut = (query.state.data as Project | undefined)?.processing_status
-    if (statut === 'analyzing') enAnalyse.add(id)
-    else if (enAnalyse.delete(id)) {
-      void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id) })
-      void client.invalidateQueries({ queryKey: ['projects'], exact: true })
-      void client.invalidateQueries({ queryKey: ['dashboard-stats'] })
+/** Le serveur a dit « lancée » : l'AO est relu avant d'ouvrir l'écran suivant. Une relecture partie avant le lancement ne compte plus. */
+export async function relireApresLancement(client: QueryClient, id: string): Promise<void> {
+  const deLAO = { queryKey: ['projects', id], exact: true }
+  await client.cancelQueries(deLAO)
+  try {
+    poserAO(client, await lireProjet(id))
+  } catch {
+    void client.invalidateQueries(deLAO)     // l'analyse est lancée : l'écran suivant s'ouvre, et le relit
+  }
+}
+
+/**
+ * À chaque lecture d'un AO, posée au démarrage :
+ * - un autre lot est ouvert : ce qui a été lu du précédent s'oublie. Ouvert ailleurs, l'écran change sous les yeux : on le dit ;
+ * - une analyse ou une rédaction s'est terminée, ou arrêtée : ce qui a été lu de l'AO se relit. Pour un autre lot, on le dit.
+ */
+export function suivreLesAO(client: QueryClient, annoncer: (message: string, ton?: 'info' | 'succes' | 'attention') => void): () => void {
+  const vus = new Map<string, { lot: string; travaux: Record<string, Travail> }>()
+  return client.getQueryCache().subscribe((evenement) => {
+    const [famille, id, ...suite] = evenement.query.queryKey
+    if (evenement.type !== 'updated' || evenement.action.type !== 'success') return
+    if (famille !== 'projects' || typeof id !== 'string' || suite.length > 0) return
+    const ao = evenement.query.state.data as Project
+    const avant = vus.get(id)
+    const vu = { lot: lotOuvert(ao), travaux: travaux(ao) }
+    vus.set(id, vu)
+    if (!avant) return
+    const affiche = evenement.query.isActive()     // et non préchargé au survol d'un lien
+    if (avant.lot !== vu.lot) {
+      oublierLeLot(client, id)
+      if (affiche && !gesteDIci) annoncer(`Un autre lot est maintenant ouvert\u00a0: «\u00a0${ao.selected_lot_name ?? TOUT_LE_DOSSIER}\u00a0».`)
     }
+    const finis = Object.fromEntries(Object.entries(avant.travaux).filter(([lot, travail]) => vu.travaux[lot] !== travail))
+    if (Object.keys(finis).length === 0) return
+    void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id) })
+    void client.invalidateQueries({ queryKey: ['projects'], exact: true })
+    void client.invalidateQueries({ queryKey: ['dashboard-stats'] })
+    if (affiche) for (const { message, ton } of annoncesDeFin(finis, ao)) annoncer(message, ton)
   })
 }
