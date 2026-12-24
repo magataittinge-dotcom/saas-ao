@@ -1,34 +1,54 @@
-"""L'échéance d'un AO : une seule lecture, pour les écrans comme pour les alertes de remise.
+"""L'échéance d'un AO : une seule lecture, pour les écrans, le score, le rétro-planning et les alertes de remise.
 
-Les alertes ne lisaient que `projects.deadline`, que seule la veille remplit : un AO déposé par le client, dont l'analyse
-avait trouvé la date, n'était jamais annoncé (vu le 24/12/2026)."""
+La date saisie passe avant celle du dossier : un acheteur reporte sa remise par un simple message, sans refaire son
+règlement. Celle du dossier reste rappelée (`date_du_dossier`), pour être vérifiée ou reprise."""
 from datetime import date, datetime, time
 from typing import Optional
 
-from services.critical_fields import champs_ranges
+from services.critical_fields import champs_ranges, parse_french_date
 from services.heure_paris import PARIS
 
 
-def echeance_de(projet) -> Optional[dict]:
-    """{"date": "AAAA-MM-JJ", "heure": "14h00" ou None} : la date saisie si elle existe (avec l'heure du règlement quand il
-    donne le même jour), sinon la date et l'heure lues dans le règlement (champs critiques du lot courant), sinon la date
-    relevée par l'analyse ; None sans date."""
-    rc = None
+def _lue(projet) -> Optional[dict]:
+    """Ce que dit le dossier : la date et l'heure du règlement (champs critiques du lot courant), sinon la date relevée par
+    l'analyse ; None quand ce n'est pas une date (« courant mars »)."""
     lot = champs_ranges(projet.critical_fields, projet.selected_lot)
     champ = lot.get("date_limite_remise") if isinstance(lot, dict) else None
-    valeur = champ.get("value") if isinstance(champ, dict) else None
-    if isinstance(valeur, dict) and valeur.get("date"):
-        rc = {"date": str(valeur["date"])[:10], "heure": valeur.get("heure") or None}
-    if projet.deadline:
-        jour = projet.deadline.isoformat()
-        return {"date": jour, "heure": rc["heure"] if rc and rc["date"] == jour else None}
-    if rc:
-        return rc
+    reglement = champ.get("value") if isinstance(champ, dict) else None
+    reglement = reglement if isinstance(reglement, dict) else {}
     infos = projet.infos_marche if isinstance(projet.infos_marche, dict) else {}
-    brut = str(infos.get("date_limite_reponse") or "")
-    if len(brut) >= 10 and brut[4] == "-" and brut[7] == "-":
-        return {"date": brut[:10], "heure": None}
+    for brut, heure in ((reglement.get("date"), reglement.get("heure")), (infos.get("date_limite_reponse"), None)):
+        jour = parse_french_date(brut) if isinstance(brut, str) else None
+        if jour:
+            return {"date": jour.isoformat(), "heure": heure or None}
     return None
+
+
+def echeance_de(projet) -> Optional[dict]:
+    """{"date": "AAAA-MM-JJ", "heure": "14h00" ou None} : la date saisie si elle existe (sans heure saisie, celle du dossier
+    quand il donne le même jour), sinon la date et l'heure du dossier ; None sans date."""
+    lue = _lue(projet)
+    if not projet.deadline:
+        return lue
+    jour = projet.deadline.isoformat()
+    return {"date": jour, "heure": projet.deadline_heure or (lue["heure"] if lue and lue["date"] == jour else None)}
+
+
+def date_du_dossier(projet) -> Optional[dict]:
+    """La date que donne le dossier, quand celle qui est retenue en est une autre (remise reportée, avis) ; None sinon."""
+    lue, retenue = _lue(projet), echeance_de(projet)
+    if lue and lue["date"] == retenue["date"] and lue["heure"] in (None, retenue["heure"]):
+        return None
+    return lue
+
+
+def saisir(projet, jour: Optional[date], heure: Optional[str]) -> None:
+    """La date indiquée par le client. Sans date, ou quand c'est celle du dossier, rien n'est rangé : le dossier fait foi, et
+    une nouvelle analyse la mettra à jour."""
+    lue = _lue(projet)
+    if jour and lue and lue["date"] == jour.isoformat() and heure in (None, lue["heure"]):
+        jour = None
+    projet.deadline, projet.deadline_heure = jour, heure if jour else None
 
 
 def jour_de(echeance: Optional[dict]) -> Optional[date]:

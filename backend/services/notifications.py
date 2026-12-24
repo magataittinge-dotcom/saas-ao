@@ -144,7 +144,7 @@ def _remises_proches(db: Session, maintenant: datetime) -> list[tuple]:
     """(AO, échéance, jours restants) des AO ouverts à trois jours ou moins de leur remise, l'heure limite pas encore passée."""
     today = maintenant.date()
     ouverts = db.query(
-        Project.id, Project.organization_id, Project.name, Project.deadline, Project.critical_fields,
+        Project.id, Project.organization_id, Project.name, Project.deadline, Project.deadline_heure, Project.critical_fields,
         Project.selected_lot, Project.infos_marche,
     ).filter(
         Project.status.in_(STATUTS_OUVERTS),

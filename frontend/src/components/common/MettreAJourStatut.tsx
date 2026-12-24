@@ -1,18 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/services/api'
 import { messageErreur } from '@/lib/erreurs'
 import { choixStatut } from '@/lib/etatAO'
-import type { Project, ProjectStatus } from '@/types'
+import { echeanceAO } from '@/lib/echeance'
+import { peutReporter, type ProjetRemise } from '@/lib/dateDeRemise'
+import { useChangerRemise } from '@/hooks/useProject'
+import type { ProjectStatus } from '@/types'
+import { FormulaireRemise } from '@/components/common/DateDeRemise'
 import { Bouton } from '@/components/ui/bouton'
 import { GroupeRadio } from '@/components/ui/case'
 import { Dialogue } from '@/components/ui/dialogue'
 import { Message } from '@/components/ui/message'
 import { annoncer } from '@/components/ui/toast'
 
+/** Pas un statut du serveur : la date change, l'appel d'offres reste à suivre. */
+const REPORT = { valeur: 'reporte' as const, libelle: 'L’acheteur a reporté la date', aide: 'Il reste parmi ceux à suivre, jusqu’à la nouvelle date.' }
+
 /**
  * « Mettre à jour le statut » : le dialogue du système où l'utilisateur dit ce qu'il est advenu d'un appel d'offres.
- *  - remise passée (ou AO en cours) : « Je l'ai déposé » ou « Je n'ai pas répondu » ;
+ *  - remise passée (ou AO en cours) : « Je l'ai déposé », « Je n'ai pas répondu », ou « L'acheteur a reporté la date » : la
+ *    nouvelle date s'écrit ici, le statut ne change pas ;
  *  - AO déposé : « Gagné », « Perdu », ou revenir sur le dépôt ;
  *  - AO gagné ou perdu : corriger le résultat, ou revenir à « Déposé » (D16) ;
  *  - AO sans suite : le reprendre.
@@ -21,14 +29,16 @@ import { annoncer } from '@/components/ui/toast'
  * Composant partagé : Mes AO, l'Accueil, la page d'un AO et l'étape « Télécharger le dossier » le posent tel quel.
  */
 export function MettreAJourStatut({ projet, ouvert, onOuvert }: {
-  projet: Pick<Project, 'id' | 'name' | 'status'>
+  projet: ProjetRemise
   ouvert: boolean
   onOuvert: (ouvert: boolean) => void
 }) {
   const choix = choixStatut(projet.status)
-  const [status, setStatus] = useState<ProjectStatus | undefined>(undefined)
+  const [status, setStatus] = useState<ProjectStatus | 'reporte' | undefined>(undefined)
   const [erreur, setErreur] = useState<string | null>(null)
   const queryClient = useQueryClient()
+  const idReport = useId()
+  const report = useChangerRemise(projet.id)
   useEffect(() => { if (ouvert) { setStatus(undefined); setErreur(null) } }, [ouvert, projet.status])
 
   const { mutate: enregistrer, isPending } = useMutation({
@@ -41,21 +51,31 @@ export function MettreAJourStatut({ projet, ouvert, onOuvert }: {
     },
     onError: async (err) => setErreur(await messageErreur(err, 'Le statut n’a pas pu être enregistré. Réessayez dans un instant.')),
   })
+  const enCours = isPending || report.isPending
 
   return (
-    <Dialogue ouvert={ouvert} onOuvert={(o) => { if (!isPending) onOuvert(o) }} taille="petit"
+    <Dialogue ouvert={ouvert} onOuvert={(o) => { if (!enCours) onOuvert(o) }} taille="petit"
       titre="Mettre à jour le statut" description={projet.name}
       actions={<>
-        <Bouton onClick={() => onOuvert(false)} disabled={isPending}>Annuler</Bouton>
+        <Bouton onClick={() => onOuvert(false)} disabled={enCours}>Annuler</Bouton>
         {choix.length > 0 && (
-          <Bouton variante="principal" disabled={!status} enCours={isPending} libelleEnCours="Enregistrement…" onClick={() => { if (status) enregistrer(status) }}>Enregistrer</Bouton>
+          <Bouton variante="principal" disabled={!status} enCours={enCours} libelleEnCours="Enregistrement…"
+            {...(status === 'reporte' ? { type: 'submit', form: idReport } : { onClick: () => { if (status) enregistrer(status) } })}>Enregistrer</Bouton>
         )}
       </>}>
       {choix.length > 0
-        ? <GroupeRadio libelle="Statut de l’appel d’offres" valeur={status} onChange={setStatus} disabled={isPending}
-            options={choix.map((c) => ({ valeur: c.statut, libelle: c.libelle, aide: c.aide }))} />
+        ? <GroupeRadio libelle="Statut de l’appel d’offres" valeur={status} onChange={setStatus} disabled={enCours}
+            options={[
+              ...choix.map((c) => ({ valeur: c.statut as ProjectStatus | 'reporte', libelle: c.libelle, aide: c.aide })),
+              ...(peutReporter(projet) ? [REPORT] : []),
+            ]} />
         : <p className="text-sm text-fg-2">Le statut de cet appel d’offres ne peut pas changer d’ici.</p>}
-      {status && <p className="text-xs text-fg-3">Vous pourrez revenir sur ce choix en rouvrant ce dialogue.</p>}
+      {/* l'heure limite change rarement avec le jour : elle est reprise, la date est à écrire */}
+      {status === 'reporte' && (
+        <FormulaireRemise id={idReport} libelle="Nouvelle date de remise" depart={{ date: '', heure: echeanceAO(projet)?.heure ?? '' }}
+          envoi={report} onFait={() => onOuvert(false)} />
+      )}
+      {status && status !== 'reporte' && <p className="text-xs text-fg-3">Vous pourrez revenir sur ce choix en rouvrant ce dialogue.</p>}
       {erreur && <Message ton="erreur">{erreur}</Message>}
     </Dialogue>
   )

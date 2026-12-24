@@ -31,7 +31,7 @@ _DATE_TEXTUAL = re.compile(
     r'\b(\d{1,2})(?:er)?\s+(janvier|fevrier|mars|avril|mai|juin|juillet|aout|'
     r'septembre|octobre|novembre|decembre)\s+(\d{4})\b'
 )
-_TIME = re.compile(r'\b(\d{1,2})\s*[hH]\s*(\d{2})?\b')
+_HEURE = re.compile(r"\b(?:(\d{1,2})\s*(?::\s*(\d{2})|h(?:eures?)?(?:\s*(\d{2})(?:\s*min(?:utes?)?)?)?)(?![a-z0-9])|(?<!apres.)midi\b)")
 
 
 def _strip_accents(text: str) -> str:
@@ -64,6 +64,18 @@ def parse_french_date(raw: str) -> Optional[date]:
         except (ValueError, KeyError):
             return None
     return None
+
+
+def _heure_ecrite(m: Optional[re.Match]) -> Optional[str]:
+    if m is None:
+        return None
+    heures, minutes = (12, 0) if m.group(1) is None else (int(m.group(1)), int(m.group(2) or m.group(3) or 0))
+    return f"{heures}h{minutes:02d}" if heures < 24 and minutes < 60 else None
+
+
+def parse_heure(raw: Optional[str]) -> Optional[str]:
+    """« 14:00 », « 14 h », « 14 heures 30 », « midi » : l'heure et rien d'autre, écrite « 14h00 » comme partout ici."""
+    return _heure_ecrite(_HEURE.fullmatch(_strip_accents((raw or "").strip().lower())))
 
 
 CLE_DOSSIER = "_all"
@@ -190,10 +202,9 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
                 break
     if anchor_end is None:
         return None
-    t = _TIME.search(norm[anchor_end:anchor_end + 30])
-    if not t:
-        return None
-    return f"{int(t.group(1))}h{t.group(2) or '00'}"
+    m = _HEURE.search(norm, anchor_end, anchor_end + 45)      # quinze de plus que la portée : « 12 h 30 » ne se lit pas coupé
+    return _heure_ecrite(m) if m and m.start() - anchor_end < 30 else None
+
 
 _QUESTIONS_CTX = re.compile(
     r'(?:questions|renseignements?\s+complementaires?|demandes?\s+de\s+renseignements?)'

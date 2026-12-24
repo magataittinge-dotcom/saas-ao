@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
-import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, CHAMPS_MEMOIRE, SUITE, PARCOURS_2 as M, TITRES_2 } from './contrat.mjs'
+import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, CHAMPS_MEMOIRE, SUITE, PARCOURS_2 as M, REMISE, TITRES_2 } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKEND = path.join(RACINE, 'backend')
@@ -366,9 +366,10 @@ async function parcoursA(nav, dossiers) {
     ctx.faits.push(`IA en panne pendant la rédaction : « ${texte.split('\n')[0].slice(0, 80)} », unité rendue (${avant.memoires} → ${apres.memoires}), « ${M.relancerRedaction} » rédige (→ ${relance.memoires})`)
     await versExport.click()
 
-    // Export : la pièce choisie au coffre-fort est dans le ZIP, octet pour octet.
+    // Export : la remise reportée, puis la pièce choisie au coffre-fort, dans le ZIP octet pour octet.
     await page.waitForURL(/\/export$/, { timeout: 30_000 })
     await controler(ctx, 'export', { titre: TITRES.export, fil: FIL[6] })
+    await remiseReportee(ctx)
     const avantZip = ctx.j.telechargements.length
     await bouton(page, VERBES.telecharger, true).click()
     await page.getByRole('button', { name: VERBES.depose, exact: true }).waitFor({ timeout: 60_000 })
@@ -430,6 +431,37 @@ async function parcoursA(nav, dossiers) {
     await bctx.close()
   }
   return ctx
+}
+
+/**
+ * La remise est passée, mais l'acheteur l'a reportée : « Mettre à jour le statut » (la seule action du bandeau) prend la
+ * nouvelle date, et l'AO revient parmi ceux à suivre. Une date déjà passée est refusée à l'écran, rien ne part.
+ */
+async function remiseReportee(ctx) {
+  const { page } = ctx
+  const jour = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })
+  const passee = await api_(page, 'PATCH', `/api/projects/${ctx.id}`, { deadline: jour(-3).split('/').reverse().join('-'), deadline_heure: '12h00' })
+  if (passee.s >= 300) throw new Echec(`remise passée : le serveur a répondu ${passee.s}`)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const bandeau = page.getByText(M.remisePassee, { exact: true })
+  await bandeau.waitFor({ timeout: 15_000 })
+  await page.getByRole('button', { name: VERBES.dialogueStatut, exact: true }).first().click()
+  const dialogue = page.getByRole('dialog', { name: VERBES.dialogueStatut })
+  await dialogue.getByRole('radio', { name: nomCommence(M.reportee) }).dispatchEvent('click')
+  const date = dialogue.getByLabel(M.nouvelleDate, { exact: true })
+  await date.pressSequentially(jour(-1).replaceAll('/', ''))
+  await date.press('Tab')
+  await dialogue.getByRole('alert').waitFor({ timeout: 5_000 })      // dite à la sortie du champ
+  await dialogue.getByRole('button', { name: VERBES.enregistrer, exact: true }).click()
+  await page.waitForTimeout(400)
+  await capturer(ctx, 'remise-reportee-date-passee')
+  await date.fill('')
+  await date.pressSequentially(jour(30).replaceAll('/', ''))
+  await choisirStatut(ctx, M.reportee, 'remise-reportee')
+  await bandeau.waitFor({ state: 'hidden', timeout: 15_000 })
+  await page.getByText(nomCommence(`${REMISE.pastille}30 jours`)).first().waitFor({ timeout: 15_000 })
+  await capturer(ctx, 'remise-reportee-apres')
+  ctx.faits.push(`remise passée puis reportée (« ${M.reportee} ») : une date passée est refusée, la nouvelle remet l'AO parmi ceux à suivre`)
 }
 
 /** « Indiquer le résultat » (bandeau « Le dossier est déposé » de la page de l’AO) ouvre « Mettre à jour le statut ». */
