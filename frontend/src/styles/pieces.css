@@ -60,12 +60,14 @@
 .statut-piece--si-concerne,
 .statut-piece--facultatif,
 .statut-piece--attribution,
-.statut-piece--non-concerne { color: var(--piece-neutre); }
+.statut-piece--non-concerne,
+.statut-piece--remplacee { color: var(--piece-neutre); }
 /* Statuts qui n'appellent aucune action : un cercle vide plutôt qu'un point plein */
 .statut-piece--si-concerne::before,
 .statut-piece--facultatif::before,
 .statut-piece--attribution::before,
-.statut-piece--non-concerne::before {
+.statut-piece--non-concerne::before,
+.statut-piece--remplacee::before {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px currentColor;
 }

@@ -1,11 +1,7 @@
 import { joursParis, momentLimiteParis } from '@/lib/remiseParis'
-import { dateFr } from '@/lib/statutPiece'
+import { dateFr, statutDocument } from '@/lib/statutPiece'
+import type { Document } from '@/types'
 import { Message } from '@/components/ui/message'
-
-interface Props {
-  expiryDate: string
-  documentName: string
-}
 
 /**
  * « à renouveler d’ici 2 jours — valable jusqu’au 26/12/2026 », en jours du calendrier de Paris ; null au-delà de 30 jours, ou
@@ -22,16 +18,28 @@ export function phraseExpiration(expiryDate: string, maintenant: Date = new Date
   return { expiree: false, texte: `à renouveler ${delai} — valable jusqu’au ${date}` }
 }
 
-/** Une pièce à renouveler : le `Message` du système, rouge si la date est passée, ambre si elle approche (30 jours). */
-export function ExpiryAlert({ expiryDate, documentName }: Props) {
-  const phrase = phraseExpiration(expiryDate)
-  if (!phrase) return null
-  const isExpired = phrase.expiree
+const LIGNES = 5
+
+/**
+ * Les pièces à renouveler du coffre-fort : UN `Message` du système, rouge dès que la validité d'une pièce est passée, ambre tant
+ * qu'elle court (30 jours). Une seule pièce : sa phrase. Plusieurs : leur nombre, puis les plus pressées d'abord.
+ */
+export function ExpiryAlert({ pieces }: { pieces: readonly Document[] }) {
+  const pressees = [...pieces].sort((a, b) => (a.valable_jusqu_au ?? '').localeCompare(b.valable_jusqu_au ?? ''))
+  if (pressees.length === 0) return null
+  const isExpired = pressees.some((p) => p.status === 'expired')
+  const nom = (p: Document) => <span className="font-medium text-fg">{p.file_name}</span>
+  if (pressees.length === 1) {
+    const texte = phraseExpiration(pressees[0].valable_jusqu_au ?? '')?.texte ?? 'à renouveler'
+    return <Message ton={isExpired ? 'erreur' : 'attention'}><span className="text-fg">{nom(pressees[0])} {texte}</span></Message>
+  }
+  const autres = pressees.length - LIGNES
   return (
-    <Message ton={isExpired ? 'erreur' : 'attention'}>
-      <span className="text-fg">
-        <span className="font-medium">{documentName}</span>{' '}{phrase.texte}
-      </span>
+    <Message ton={isExpired ? 'erreur' : 'attention'} titre={`${pressees.length} pièces à renouveler`}>
+      <ul className="grid gap-0.5">
+        {pressees.slice(0, LIGNES).map((p) => <li key={p.id} className="break-words">{nom(p)} — {statutDocument(p).validite}</li>)}
+        {autres > 0 && <li>et {autres} autre{autres > 1 ? 's' : ''}</li>}
+      </ul>
     </Message>
   )
 }

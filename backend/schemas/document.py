@@ -17,6 +17,8 @@ class DocumentResponse(BaseModel):
     status: str
     # La date de fin que Synorix surveille : celle qui est saisie, sinon celle que donne la date d'émission (Kbis : 3 mois).
     valable_jusqu_au: Optional[date] = None
+    # La suivante est déjà au coffre-fort (vault_classifier.remplacees) : dite par GET /documents, qui les lit toutes.
+    remplacee: bool = False
     uploaded_at: datetime
 
     model_config = {"from_attributes": True}

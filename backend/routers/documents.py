@@ -21,6 +21,7 @@ from services.vault_classifier import (
     compute_document_status,
     detect_vault_type,
     effective_expiry_date,
+    remplacees,
 )
 
 router = APIRouter()
@@ -44,7 +45,12 @@ def list_documents(
     q = db.query(Document).filter(Document.organization_id == user.organization_id)
     if not include_deleted:
         q = q.filter(Document.deleted_at.is_(None))
-    return q.order_by(Document.uploaded_at.desc()).all()
+    documents = q.order_by(Document.uploaded_at.desc()).all()
+    anciennes = remplacees(documents)
+    pieces = [DocumentResponse.model_validate(d) for d in documents]
+    for piece in pieces:
+        piece.remplacee = piece.id in anciennes
+    return pieces
 
 
 @router.get("/expiring-soon")
@@ -53,7 +59,7 @@ def list_expiring_soon(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """List vault documents that are expired or will expire within `days`.
+    """List vault documents that are expired or will expire within `days`, once their successor is not in the vault yet.
 
     Used by the dashboard banner ('3 attestations à renouveler') and by the
     `MARKETING_STRATEGY.md` quick-win 'reminder attestations expirantes'.
@@ -65,7 +71,8 @@ def list_expiring_soon(
         Document.organization_id == user.organization_id,
         Document.deleted_at.is_(None),
     ).all()
-    datees = [(effective_expiry_date(d.type, d.expiry_date, d.issued_date), d) for d in docs]
+    anciennes = remplacees(docs, today)
+    datees = [(effective_expiry_date(d.type, d.expiry_date, d.issued_date), d) for d in docs if d.id not in anciennes]
     out = []
     for fin, d in sorted(((fin, d) for fin, d in datees if fin), key=lambda paire: paire[0]):
         days_left = (fin - today).days

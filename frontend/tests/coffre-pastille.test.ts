@@ -18,6 +18,9 @@ test('une pièce prête : sa date de fin, saisie ou tirée de sa date d’émiss
   assert.equal(vaultValidityPill({ status: 'expiring_soon', valable_jusqu_au: '2026-11-10' }).label, 'Prêt — valable jusqu’au 10/11/2026')
   // tranche 4 : le jour où la date passe, la pièce est « À renouveler », en rouge, avec sa date de fin
   assert.deepEqual(vaultValidityPill({ status: 'expired', valable_jusqu_au: '2026-03-01' }), { label: 'À renouveler — fin de validité le 01/03/2026', tone: 'alert' })
+  // la suivante est déjà là : plus rien à faire, plus de rouge
+  assert.deepEqual(vaultValidityPill({ status: 'expired', valable_jusqu_au: '2026-03-01', remplacee: true }), { label: 'Remplacée — fin de validité le 01/03/2026', tone: 'neutral' })
+  assert.equal(vaultValidityPill({ status: 'expiring_soon', valable_jusqu_au: '2026-11-10', remplacee: true }).tone, 'ok', 'encore valable, elle peut servir')
 })
 
 test('le coffre dit « À renouveler » pour une pièce expirée', () => {

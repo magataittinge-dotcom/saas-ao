@@ -95,6 +95,8 @@ export interface Document {
   expiry_date?: string | null
   /** La date de fin que Synorix surveille : celle qui est saisie, sinon celle que donne la date d'émission (Kbis : 3 mois). */
   valable_jusqu_au?: string | null
+  /** La suivante est déjà au coffre-fort : plus rien n'est à renouveler (services/vault_classifier.py, `remplacees`). */
+  remplacee?: boolean
   status: DocumentStatus
   uploaded_at: string
 }

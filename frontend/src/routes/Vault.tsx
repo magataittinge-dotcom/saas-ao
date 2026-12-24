@@ -110,7 +110,7 @@ export default function Vault() {
   const [page, setPage] = useState(0)
   const [recherche, setRecherche] = useState('')
 
-  const expiringDocs = documents.filter((d) => (d.status === 'expired' || d.status === 'expiring_soon') && d.expiry_date)
+  const aRenouveler = documents.filter((d) => !d.remplacee && (d.status === 'expired' || d.status === 'expiring_soon'))
 
   const deposer = useCallback(
     async (fichiers: File[]) => {
@@ -213,9 +213,7 @@ export default function Vault() {
               onFermer={() => setEchec(null)}
             />
           )}
-          {expiringDocs.map((doc) => (
-            <ExpiryAlert key={doc.id} expiryDate={doc.expiry_date!} documentName={doc.file_name} />
-          ))}
+          <ExpiryAlert pieces={aRenouveler} />
         </div>
 
         <EtatRequete

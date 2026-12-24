@@ -26,7 +26,7 @@ from services import heure_paris
 from services.echeance import echeance_de, jour_de, limite_de
 from services.journaux import motif
 from services.texte_libre import abreger
-from services.vault_classifier import VALIDITY_MONTHS_BY_TYPE, effective_expiry_date
+from services.vault_classifier import VALIDITY_MONTHS_BY_TYPE, effective_expiry_date, remplacees
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +181,8 @@ def _alerte_de_remise(ao, echeance: dict, jours: int) -> dict:
 
 def _pieces_en_fin_de_validite(db: Session, today: date) -> list[tuple]:
     """(pièce, date de fin) des pièces du coffre-fort dont la validité s'achève sous 30 jours : la date saisie, sinon celle que
-    donne la date d'émission. Un Kbis n'a que celle-ci : sans elle, il passait ses trois mois sans que personne ne le dise."""
+    donne la date d'émission. Un Kbis n'a que celle-ci : sans elle, il passait ses trois mois sans que personne ne le dise.
+    Une pièce dont la suivante est déjà au coffre-fort n'est plus à renouveler : elle ne s'annonce pas."""
     fenetre = today + timedelta(days=_EXPIRING_WINDOW_DAYS)
     pieces = db.query(
         Document.id, Document.organization_id, Document.file_name, Document.type, Document.expiry_date, Document.issued_date,
@@ -192,7 +193,19 @@ def _pieces_en_fin_de_validite(db: Session, today: date) -> list[tuple]:
                  Document.issued_date >= today - timedelta(days=366))),
     ).all()
     datees = [(piece, effective_expiry_date(piece.type, piece.expiry_date, piece.issued_date)) for piece in pieces]
-    return [(piece, fin) for piece, fin in datees if today <= fin <= fenetre]
+    bientot = [(piece, fin) for piece, fin in datees if today <= fin <= fenetre]
+    anciennes = _deja_renouvelees(db, {p.organization_id for p, _ in bientot}, {p.type for p, _ in bientot}, today)
+    return [(piece, fin) for piece, fin in bientot if piece.id not in anciennes]
+
+
+def _deja_renouvelees(db: Session, entreprises: set[str], types: set[str], today: date) -> set[str]:
+    """Les pièces de ces types dont la suivante est au coffre-fort, entreprise par entreprise."""
+    par_entreprise: dict[str, list] = {}
+    for piece in db.query(Document.id, Document.organization_id, Document.type, Document.expiry_date, Document.issued_date,
+                          Document.uploaded_at).filter(Document.deleted_at.is_(None), Document.organization_id.in_(entreprises),
+                                                       Document.type.in_(types)):
+        par_entreprise.setdefault(piece.organization_id, []).append(piece)
+    return set().union(*(remplacees(pieces, today) for pieces in par_entreprise.values()))
 
 
 def _alerte_de_piece(piece, fin: date) -> dict:

@@ -25,7 +25,7 @@ def test_un_kbis_est_annonce_avant_ses_trois_mois(db_session, test_org, uploads)
     _piece(db_session, uploads, test_org.id, "fiscal", "fiscal", status="valid", issued_date=_il_y_a(300))      # finie
     _piece(db_session, uploads, test_org.id, "decennale", "decennale", issued_date=_il_y_a(350))                # rien à en déduire
     _piece(db_session, uploads, test_org.id, "supprime", "kbis", issued_date=_il_y_a(80), deleted_at=datetime.utcnow())
-    _piece(db_session, uploads, test_org.id, "date_saisie", "kbis", issued_date=_il_y_a(80),
+    _piece(db_session, uploads, test_org.id, "date_saisie", "cibtp", issued_date=_il_y_a(170),
            expiry_date=aujourdhui() + timedelta(days=200))      # la date saisie prime
 
     alertes = _alertes(db_session)

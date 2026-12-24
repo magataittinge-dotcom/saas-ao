@@ -6,7 +6,7 @@ Principe : « valid » signifie « reconnu, et daté s'il doit l'être », jamai
 ne l'a rangé.
 """
 import unicodedata
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 from services.heure_paris import aujourdhui
@@ -34,6 +34,9 @@ VALIDITY_MONTHS_BY_TYPE: dict = {
 TYPES_SANS_DATE_DE_FIN = frozenset({
     "rib", "pouvoir", "declaration_honneur", "dume", "organigramme_doc", "attestation_travaux",
 })
+
+# Deux contrats peuvent courir ensemble (deux activités, deux assureurs) : l'un ne remplace l'autre qu'une fois celui-ci fini.
+_ASSURANCES = frozenset({"decennale", "rc_civile"})
 
 # type de document → catégorie du coffre-fort
 TYPE_TO_CATEGORY: dict = {
@@ -185,6 +188,27 @@ def is_document_expired(doc, today: Optional[date] = None) -> bool:
     if effective is not None:
         return effective < (today or aujourdhui())
     return getattr(doc, "status", None) == "expired"
+
+
+def remplacees(documents, today: Optional[date] = None) -> set[str]:
+    """Les pièces dont la suivante est déjà au coffre-fort (identifiants) : elles n'y sont plus « à renouveler ».
+
+    ``documents`` : ceux d'UNE entreprise. Seule une pièce datée remplace ou se remplace ; celles de la corbeille, jamais.
+      • attestations, Kbis, chiffres de l'année : une seule sert à la fois, celle dont la fin est la plus lointaine ;
+      • décennale et responsabilité civile : une attestation finie est remplacée par toute autre encore valable ;
+      • le reste (CACES, qualifications, chantiers…) : une pièce par personne ou par objet, jamais remplacée."""
+    jour = today or aujourdhui()
+    par_type: dict[str, list[tuple]] = {}
+    for doc in documents:
+        fin = _effective_expiry_of(doc)
+        if fin and (doc.type in VALIDITY_MONTHS_BY_TYPE or doc.type in _ASSURANCES) and getattr(doc, "deleted_at", None) is None:
+            par_type.setdefault(doc.type, []).append((fin, doc.uploaded_at or datetime.min, doc.id))
+    anciennes = set()
+    for type_, datees in par_type.items():
+        derniere = max(datees)
+        anciennes |= {id_ for fin, _, id_ in datees
+                      if id_ != derniere[2] and (type_ in VALIDITY_MONTHS_BY_TYPE or fin < jour <= derniere[0])}
+    return anciennes
 
 
 def current_document_status(doc, today: Optional[date] = None) -> str:

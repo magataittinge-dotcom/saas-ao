@@ -24,7 +24,7 @@
 
 export type CodeStatutPiece =
   | 'a-joindre' | 'pret' | 'a-renouveler' | 'a-confirmer' | 'a-signer' | 'a-relire'
-  | 'si-concerne' | 'facultatif' | 'attribution' | 'non-concerne'
+  | 'si-concerne' | 'facultatif' | 'attribution' | 'non-concerne' | 'remplacee'
 
 export interface EntreeStatutPiece {
   status: string
@@ -68,7 +68,8 @@ const fait = (code: CodeStatutPiece, mot: string, action: boolean, validite: str
 })
 const jourDe = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null)
 const valable = (fin: string | null) => fin && `valable jusqu’au ${dateFr(fin)}`
-const aRenouveler = (fin: string | null) => fait('a-renouveler', 'À renouveler', true, fin && `fin de validité le ${dateFr(fin)}`, true)
+const finie = (fin: string | null) => fin && `fin de validité le ${dateFr(fin)}`
+const aRenouveler = (fin: string | null) => fait('a-renouveler', 'À renouveler', true, finie(fin), true)
 
 /** La pièce attend-elle encore « Je confirme avoir signé ce document » ? */
 export const signatureAConfirmer = (p: Pick<EntreeStatutPiece, 'signature_required' | 'signature_confirmed'>): boolean =>
@@ -114,10 +115,11 @@ export function noteValidite(typeDocument: string): string | null {
 /**
  * Statut d'une pièce du coffre-fort, hors de tout AO : mêmes mots que les pièces d'un dossier. « Prêt » exige une pièce reconnue,
  * et datée si elle doit l'être (jamais un simple fichier reçu) : c'est le serveur qui le dit (services/vault_classifier.py).
+ * « Remplacée » : sa validité est passée et la suivante est déjà au coffre-fort, plus rien n'est à faire.
  */
-export function statutDocument(d: { status: string; valable_jusqu_au?: string | null }): StatutPiece {
+export function statutDocument(d: { status: string; valable_jusqu_au?: string | null; remplacee?: boolean }): StatutPiece {
   const fin = jourDe(d.valable_jusqu_au)
-  if (d.status === 'expired') return aRenouveler(fin)
+  if (d.status === 'expired') return d.remplacee ? fait('remplacee', 'Remplacée', false, finie(fin)) : aRenouveler(fin)
   if (d.status === 'valid' || d.status === 'expiring_soon') return fait('pret', 'Prêt', false, valable(fin))
   return fait('a-confirmer', 'Date de validité à confirmer', true)
 }

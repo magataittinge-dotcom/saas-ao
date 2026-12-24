@@ -6,7 +6,7 @@ export type VaultPillTone = 'ok' | 'neutral' | 'attention' | 'alert'
 
 /** B1 — pastille de validité d'une pièce du coffre (modale « Choisir ») : l'état dit par le serveur, avec les mots des pièces d'un
  *  dossier (lib/statutPiece). */
-export function vaultValidityPill(doc: Pick<Document, 'status' | 'valable_jusqu_au'>): { label: string; tone: VaultPillTone } {
+export function vaultValidityPill(doc: Pick<Document, 'status' | 'valable_jusqu_au' | 'remplacee'>): { label: string; tone: VaultPillTone } {
   const s = statutDocument(doc)
   return { label: s.texte, tone: s.code === 'pret' ? 'ok' : s.perimee ? 'alert' : s.action ? 'attention' : 'neutral' }
 }
