@@ -27,4 +27,4 @@ runs:
       shell: bash
       run: |
         python3.12 -m venv "$HOME/venv"
-        "$HOME/venv/bin/pip" install --disable-pip-version-check -q -r backend/requirements-dev.txt
+        "$HOME/venv/bin/pip" install --disable-pip-version-check -q -r backend/requirements-dev.lock

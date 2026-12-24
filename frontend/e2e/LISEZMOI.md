@@ -3,10 +3,13 @@
 ## Sans compte ni clé : `npm run e2e:simule` (`e2e/simule.mjs`, environ 2 minutes)
 Joue les deux tests décrits plus bas, sur n'importe quel poste et sur GitHub à chaque envoi (contrôle « Parcours »). Tout est vrai sauf l'IA et la connexion : le paquet minifié du produit, l'API, les migrations, les fichiers Word, PDF et ZIP.
 
-1. Il faut PostgreSQL 16 avec pgvector, Redis, LibreOffice, Google Chrome, et les paquets de `backend/requirements-dev.txt`.
-2. `createdb synorix_fin_e2e`, puis :
-   `DATABASE_URL=postgresql://…/synorix_fin_e2e REDIS_URL=redis://127.0.0.1:6379/3 E2E_PYTHON=<python du venv> npm run e2e:simule`
-   (refus si le nom de la base ne commence pas par `synorix_fin_`). Ports 3127, 8127 et 8129 libres.
+1. Il faut PostgreSQL 16 avec pgvector, Redis, LibreOffice, Google Chrome, et les paquets de `backend/requirements-dev.lock`.
+2. Sur un poste installé selon `docs/SETUP.md`, `createdb synorix_fin_e2e` une fois, puis depuis `frontend/` :
+   ```bash
+   DATABASE_URL='postgresql:///synorix_fin_e2e?host=/var/run/postgresql' REDIS_URL=redis://127.0.0.1:6379/3 \
+     E2E_PYTHON=$PWD/../backend/venv/bin/python npm run e2e:simule
+   ```
+   Refus si le nom de la base ne commence pas par `synorix_fin_`. Ports 3127, 8127 et 8129 libres.
 3. La connexion : `e2e/clerk-simule.tsx` remplace `@clerk/clerk-react` dans ce seul paquet (`vite.simule.config.ts`), `e2e/session-simulee.mjs` signe les jetons avec une clé tirée à chaque passage, et l'API les vérifie comme ceux de Clerk. **Non couvert** : la vraie page de connexion, la création de compte et le webhook de Clerk.
 4. Réglages : `E2E_CHROMIUM` (un autre navigateur que le Chrome installé), `E2E_TRAVAIL` (dossier de travail ; captures dans `parcours/captures` et `parcours-2/captures`), `TMPDIR` hors de `/tmp` avec LibreOffice.
 

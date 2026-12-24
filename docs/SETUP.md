@@ -1,129 +1,74 @@
-# Guide d'installation — SaaS AO BTP
+# Installer le projet sur un poste
 
-## Prérequis
+Ubuntu 24.04, le système du serveur, seul ou dans WSL. Les mêmes outils existent chez Homebrew pour macOS (jamais essayé).
 
-- Node.js 20+
-- Python 3.11+
-- PostgreSQL 15+
-- Redis 7+
-
-## Backend (FastAPI)
+## 1. Les outils
 
 ```bash
-cd backend
-
-# Créer un environnement virtuel
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-
-# Installer les dépendances
-pip install -r requirements.txt
-
-# Configurer l'environnement
-cp .env.example .env
-# Éditer .env avec vos valeurs
-
-# Démarrer le serveur
-uvicorn main:app --reload --port 8000
+sudo apt install -y git python3.12-venv postgresql-16 postgresql-16-pgvector redis-server \
+  libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui fonts-crosextra-carlito
+sudo -u postgres createuser --superuser "$USER"   # poste de développement seulement
+createdb saas_ao
 ```
+À part : Node 22, Google Chrome (parcours de bout en bout), gitleaks (crochet avant commit).
 
-L'API sera disponible sur http://localhost:8000
-Documentation Swagger : http://localhost:8000/api/docs
+## 2. Le code et le serveur
 
-## Frontend (React)
+```bash
+git clone git@github.com:magataittinge-dotcom/saas-ao.git && cd saas-ao && git checkout sprint-ozcan
+git config core.hooksPath .githooks               # refuse un commit qui porte un secret
+cd backend
+python3.12 -m venv venv
+venv/bin/pip install -r requirements-dev.lock     # versions et empreintes figées, celles de la production comprises
+cp .env.example .env                              # puis remplir, voir plus bas
+venv/bin/python -m alembic upgrade head           # à refaire après chaque `git pull`
+venv/bin/uvicorn main:app --reload --port 8000
+```
+Dans `backend/.env`, pour un poste de développement :
+- `DEBUG=true`, `SECRET_KEY` (`openssl rand -hex 32`) ;
+- `DATABASE_URL=postgresql:///saas_ao?host=/var/run/postgresql` ;
+- `CLERK_SECRET_KEY` et `CLERK_JWKS_URL` de l'instance Clerk de développement ;
+- `ANTHROPIC_API_KEY` seulement pour de vrais appels, payants ; vide, tout le reste marche.
+
+Tâches planifiées (expirations, purge, veille), facultatives sur un poste : `venv/bin/celery -A tasks worker -B`.
+Réponse attendue de `curl -s localhost:8000/api/health` : `"status":"ok"`, `"db":"up"`.
+
+## 3. L'interface
 
 ```bash
 cd frontend
-
-# Installer les dépendances
-npm install
-
-# Configurer l'environnement
-cp .env.example .env
-
-# Démarrer le serveur de dev
-npm run dev
+npm ci
+cp .env.example .env     # VITE_CLERK_PUBLISHABLE_KEY : la clé publique de la même instance Clerk
+npm run dev              # http://localhost:3000
 ```
 
-L'application sera disponible sur http://localhost:3000
+## 4. Vérifier
 
-## Base de données
+Commandes de test : `CLAUDE.md`. Le plus parlant, sans compte ni clé, est `npm run e2e:simule` : le produit joué en entier
+dans Chrome (`frontend/e2e/LISEZMOI.md`).
 
-```bash
-# Créer la base de données PostgreSQL
-psql -U postgres -c "CREATE DATABASE saas_ao;"
+## 5. Ajouter ou monter un paquet
 
-# Les tables sont créées automatiquement au démarrage de FastAPI
-# (Base.metadata.create_all dans main.py)
-```
+Une version publiée depuis moins de sept jours n'est pas prise : c'est le temps qu'il faut, en général, pour repérer une
+version piégée. Aucun paquet n'exécute de script à l'installation.
 
-## Celery (tâches asynchrones)
-
+**Serveur.** Changer `backend/requirements.txt`, puis régénérer les deux verrous (`pip install uv`) :
 ```bash
 cd backend
-source venv/bin/activate
-
-# Worker Celery
-celery -A tasks.check_expiry.celery_app worker --loglevel=info
-
-# Scheduler Celery Beat (vérifications quotidiennes)
-celery -A tasks.check_expiry.celery_app beat --loglevel=info
+uv pip compile requirements.txt -o requirements.lock --generate-hashes --universal \
+  --python-version 3.12 --only-binary :all: --emit-build-options --exclude-newer P7D
+uv pip compile requirements-dev.txt -c requirements.lock -o requirements-dev.lock --generate-hashes --universal \
+  --python-version 3.12 --only-binary :all: --emit-build-options --exclude-newer P7D
 ```
+Un paquet tiré par un autre : ajouter `--upgrade-package <nom>`. Un correctif de sécurité de moins de sept jours :
+`--exclude-newer-package <nom>=<AAAA-MM-JJ>`. `tests/test_verrou_dependances.py` échoue si un verrou est en retard.
 
-## shadcn/ui (composants UI)
+**Interface.** `npm install <paquet>@<version>` : `frontend/.npmrc` applique les deux règles (npm 11.10 ou plus récent ;
+avec un npm plus ancien, ajouter `--before=<AAAA-MM-JJ>`).
 
-```bash
-cd frontend
+Failles connues : `npm audit` et `pip-audit -r requirements.lock --disable-pip`, relancés par GitHub quand ces fichiers
+changent et chaque lundi (`.github/workflows/dependances.yml`).
 
-# Initialiser shadcn/ui
-npx shadcn-ui@latest init
+## Mise en ligne
 
-# Ajouter les composants nécessaires
-npx shadcn-ui@latest add button input label card badge dialog select tabs toast
-```
-
-## Déploiement
-
-La production tourne sur un **VPS Hostinger** (Ubuntu Server 24.04 LTS) —
-stack **Nginx + FastAPI (uvicorn) + PostgreSQL 16 + Redis 7 + Celery**, le tout
-géré par **systemd**. Procédure complète d'installation, services systemd,
-reverse-proxy SSL et sauvegardes : voir **[DEPLOYMENT.md](DEPLOYMENT.md)** et
-**[BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)**.
-
-### Taille maximale des uploads
-
-L'API accepte des uploads DCE jusqu'à **2 Go** (streaming sur disque via
-`SpooledTemporaryFile`, jamais en RAM). Le reverse-proxy nginx en amont doit
-être configuré pour ne pas tronquer ces requêtes — par défaut nginx coupe à
-1 Mo.
-
-### nginx
-
-Dans le `server { ... }` ou `location /api/ { ... }` qui sert FastAPI :
-
-```nginx
-client_max_body_size 2g;
-client_body_timeout  600s;
-proxy_request_buffering off;     # streaming pass-through, sinon nginx bufferise tout
-proxy_read_timeout   600s;
-proxy_send_timeout   600s;
-```
-
-### Cloudflare (si placé devant le VPS)
-
-Les plans Free/Pro plafonnent les requêtes à **100 Mo**. Pour autoriser 2 Go,
-soit passer en plan Business (500 Mo) / Enterprise (5 Go), soit exclure
-`/api/projects/*/documents` de Cloudflare via une Page Rule **Bypass Cache &
-Disable Performance** ou un sous-domaine direct (`api-direct.synorix.tech`).
-
-### Vérification
-
-```bash
-# Doit renvoyer 413 immédiatement, sans transférer le corps
-curl -X POST https://api.synorix.tech/api/projects/<id>/documents \
-  -H "Content-Length: 3221225472" \
-  -F "file=@small.pdf"
-```
-
-Un 413 rapide ⇒ le proxy laisse passer la limite applicative (FastAPI). Un
-413 d'nginx (HTML) ⇒ le `client_max_body_size` est encore trop bas.
+[DEPLOYMENT.md](DEPLOYMENT.md) (serveur, nginx, services) et [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) (sauvegardes).
