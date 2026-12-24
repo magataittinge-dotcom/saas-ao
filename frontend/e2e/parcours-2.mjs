@@ -6,7 +6,8 @@
 // D (ordinateur) : « Supprimer mon compte » sans abonnement (même organisation de test) : dialogue et message, NON confirmé
 //                  (la suppression appelle Clerk : services/resiliation_compte.py, executer_suppression).
 // E (ordinateur) : treize pièces déposées d'un coup, sans archive ; le serveur fait patienter au milieu (429) → toutes
-//                  reçues, et les deux lots repérés une fois le règlement lu.
+//                  reçues, et les deux lots repérés une fois le règlement lu ; puis trois pièces redéposées, dont une que
+//                  l'acheteur a modifiée → elle seule entre, et remplace l'ancienne au clic.
 // Mode d'emploi : e2e/LISEZMOI.md. Lancement : `npm run e2e:2` (dans frontend/).
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
@@ -74,7 +75,19 @@ function fabriquerDossiers() {
     separees: readdirSync(path.join(TRAVAIL, 'dce', 'pieces-separees'))
       .sort((a, b) => (b.startsWith(MARQUE) - a.startsWith(MARQUE)) || (a.startsWith('RC') - b.startsWith('RC')) || a.localeCompare(b))
       .map((nom) => path.join(TRAVAIL, 'dce', 'pieces-separees', nom)),
+    modifiees: fabriquerModifiees(path.join(TRAVAIL, 'dce')),
   }
+}
+
+/** Trois des treize pièces, telles que l'acheteur les republie : le CCAP est modifié, les deux autres sont les mêmes octets. */
+function fabriquerModifiees(dce) {
+  mkdirSync(path.join(dce, 'modifiees'), { recursive: true })
+  return ['CCAP.pdf', 'CCTP.pdf', 'Annexe 01 - Notice de chantier.pdf'].map((nom) => {
+    const contenu = readFileSync(path.join(dce, 'pieces-separees', nom))
+    const fichier = path.join(dce, 'modifiees', nom)
+    writeFileSync(fichier, nom === 'CCAP.pdf' ? Buffer.concat([contenu, Buffer.from('\n% seconde version\n')]) : contenu)
+    return fichier
+  })
 }
 
 /** Préparations dans la base jetable (backend/tests/e2e/base_jetable.py : refus si la base n'est pas synorix_fin_*). */
@@ -702,6 +715,7 @@ async function parcoursE(nav, dossiers) {
     const pieces = (await api_(page, 'GET', `/api/projects/${ctx.id}/documents`)).corps ?? []
     if (pieces.length !== dossiers.separees.length) throw new Echec(`pièces séparées : ${pieces.length} reçues sur ${dossiers.separees.length}`)
     await controler(ctx, 'depot', { titre: TITRES.depot, fil: FIL[0], attendues: CONSOLE_ATTENDUES.patience })
+    await dossierModifie(ctx, dossiers.modifiees, pieces)
     await suivant(ctx, FIL[1])
     await page.waitForURL(/\/lots$/, { timeout: 30_000 })
     await page.getByRole('button', { name: /^Lot 02/ }).first().waitFor({ timeout: 30_000 })
@@ -714,6 +728,24 @@ async function parcoursE(nav, dossiers) {
     await bctx.close()
   }
   return ctx
+}
+
+/** L'acheteur modifie une pièce : on redépose le tout. Ce qui n'a pas changé n'entre pas deux fois, et l'écran propose de remplacer l'ancienne. */
+async function dossierModifie(ctx, fichiers, avant) {
+  const { page } = ctx
+  const [choix] = await Promise.all([page.waitForEvent('filechooser'), bouton(page, M.ajouterFichiers).click()])
+  await choix.setFiles(fichiers)
+  await page.getByText(M.dejaAuDossier).first().waitFor({ timeout: 30_000 })
+  await page.getByRole('heading', { name: M.questionRemplacer, exact: true }).waitFor({ timeout: 30_000 })
+  await controler(ctx, 'dossier-modifie', { titre: TITRES.depot, fil: FIL[0], attendues: CONSOLE_ATTENDUES.patience })
+  await page.getByRole('button', { name: nomCommence(M.remplacerAncienne) }).click()
+  await page.getByRole('heading', { name: M.questionRemplacer, exact: true }).waitFor({ state: 'hidden', timeout: 15_000 })
+  const apres = (await api_(page, 'GET', `/api/projects/${ctx.id}/documents`)).corps ?? []
+  const noms = (pieces) => pieces.map((p) => p.file_name).sort().join('\n')
+  const changees = apres.filter((p) => !avant.some((a) => a.id === p.id))
+  if (noms(apres) !== noms(avant) || changees.length !== 1) throw new Echec(`dossier modifié : ${changees.length} pièce(s) changée(s), attendu une\n${noms(apres)}`)
+  await capturer(ctx, 'piece-remplacee')
+  ctx.faits.push(`dossier redéposé : ${fichiers.length - 1} pièces déjà là n'entrent pas deux fois, « ${changees[0].file_name} » modifiée remplace l'ancienne`)
 }
 
 async function echec(ctx, nom, e) {

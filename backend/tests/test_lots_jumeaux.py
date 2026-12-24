@@ -122,6 +122,9 @@ def test_designation_d_un_nom_de_fichier():
     assert f("BPU Lot 4 - Cloisons vitrées.xlsx") == "Cloisons vitrées"
     assert f("CCTP Lot 03.pdf") == ""
     assert f("CCTP Lot 02 et 03 Menuiseries.pdf") == "Menuiseries"
+    # Le numéro d'une copie (navigateur, dossier redéposé) n'est pas dans le nom du lot.
+    assert f("CCTP Lot 03 Menuiseries extérieures (2).pdf") == "Menuiseries extérieures"
+    assert f("DPGF Lot 4 Portes (1) (2).xlsm") == "Portes"
 
 
 def test_aucun_nom_en_double_sur_tous_les_cas_de_g2(monkeypatch):

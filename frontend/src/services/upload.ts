@@ -1,6 +1,12 @@
 import { api } from './api'
 import type { Document, ProjectDocument, DocumentType, ProjectDocumentType } from '@/types'
 
+export interface Remplacement { ancienne: string; nouvelle: string }
+
+/** Les pièces ajoutées, et ce que le dépôt a trouvé déjà au dossier (schemas/document.py, `ConstatDepot`). */
+export type ReponseDepot = { deja_presentes?: string[]; remplacements?: Remplacement[] }
+  & (ProjectDocument | { documents: ProjectDocument[]; extracted_count: number; warnings?: string[] })
+
 export const uploadService = {
   // Upload to vault (coffre-fort)
   uploadVaultDocument: async (
@@ -27,12 +33,12 @@ export const uploadService = {
     file: File,
     type: ProjectDocumentType,
     onUploadProgress?: (progress: { loaded: number; total: number }) => void,
-  ): Promise<ProjectDocument | { documents: ProjectDocument[]; extracted_count: number; warnings?: string[] }> => {
+  ): Promise<ReponseDepot> => {
     const formData = new FormData()
     formData.append('file', file)
     formData.append('type', type)
 
-    const { data } = await api.post<ProjectDocument | { documents: ProjectDocument[]; extracted_count: number; warnings?: string[] }>(
+    const { data } = await api.post<ReponseDepot>(
       `/projects/${projectId}/documents`,
       formData,
       {

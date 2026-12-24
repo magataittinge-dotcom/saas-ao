@@ -3,6 +3,7 @@ import type { CarteResume } from '@/components/etape'
 import { libelleType } from '@/lib/typesPieces'
 import { tailleFichier } from '@/lib/tailleFichier'
 import type { LotUnique } from '@/lib/lotUnique'
+import type { Remplacement, ReponseDepot } from '@/services/upload'
 import type { Project, ProjectDocument } from '@/types'
 
 /** Statuts du projet pendant que le serveur lit le dossier (l'utilisateur peut avoir quitté la page). */
@@ -59,4 +60,31 @@ export function faitsDepot(documents: readonly Pick<ProjectDocument, 'type' | 'f
     lotUnique ? null : lots > 1 ? `${lots} lots repérés, à choisir à l’étape suivante` : null,
   ]
   return `${faits.filter(Boolean).join('. ')}.`
+}
+
+/**
+ * Ce que tous les envois d'un même dépôt ont trouvé déjà au dossier. Une pièce reçue dans ce dépôt n'est pas une « ancienne » :
+ * un dossier glissé fichier par fichier, ou une archive par lot, apportent chacun leur « CCTP.pdf ».
+ */
+export function reunirConstats(envois: readonly ReponseDepot[]): { dejaPresentes: string[]; remplacements: Remplacement[] } {
+  const recues = new Set(envois.flatMap((e) => ('documents' in e ? e.documents.map((d) => d.id) : [e.id])))
+  return {
+    dejaPresentes: envois.flatMap((e) => e.deja_presentes ?? []),
+    remplacements: envois.flatMap((e) => e.remplacements ?? []).filter((r) => !recues.has(r.ancienne)),
+  }
+}
+
+export const phraseDejaPresentes = (noms: readonly string[]): string => (noms.length === 1
+  ? `«\u00a0${noms[0]}\u00a0» n’a pas été ajouté\u00a0: il est déjà au dossier, à l’identique.`
+  : `${noms.length} fichiers n’ont pas été ajoutés\u00a0: ils sont déjà au dossier, à l’identique.`)
+
+export interface PaireDePieces { ancienne: ProjectDocument; nouvelle: ProjectDocument }
+
+/** Les questions encore à poser, avec les noms du moment : une pièce supprimée ou remplacée depuis n'en pose plus. */
+export function pairesAPoser(remplacements: readonly Remplacement[], documents: readonly ProjectDocument[]): PaireDePieces[] {
+  const pieces = new Map(documents.map((d) => [d.id, d]))
+  return remplacements.flatMap((r) => {
+    const ancienne = pieces.get(r.ancienne), nouvelle = pieces.get(r.nouvelle)
+    return ancienne && nouvelle ? [{ ancienne, nouvelle }] : []
+  })
 }

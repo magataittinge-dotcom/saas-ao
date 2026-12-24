@@ -98,6 +98,7 @@ FICHIER = {"files": {"file": ("programme.exe", b"MZ", "application/octet-stream"
     ("POST", "/api/projects/ao-x/checklist/regenerate", {}, 10),
     ("DELETE", "/api/projects/ao-x/documents/piece-x", {}, 60),
     ("POST", "/api/projects/ao-x/documents/supprimer", {"json": {"pieces": ["piece-x"]}}, 30),
+    ("POST", "/api/projects/ao-x/documents/remplacer", {"json": {"remplacements": [{"ancienne": "x", "nouvelle": "y"}]}}, 30),
     ("GET", "/api/projects/ao-x/lots", {}, 240),
     ("GET", "/api/projects/ao-x/checklist", {}, 240),
 ])

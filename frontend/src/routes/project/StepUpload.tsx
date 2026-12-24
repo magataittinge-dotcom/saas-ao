@@ -7,7 +7,7 @@ import { CircleHelp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/services/api'
 import { messageErreur } from '@/lib/erreurs'
 import { envoyerEnPatientant } from '@/lib/repriseEnvoi'
-import { uploadService } from '@/services/upload'
+import { uploadService, type Remplacement, type ReponseDepot } from '@/services/upload'
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import type { Project, ProjectDocument, ProjectDocumentType } from '@/types'
@@ -26,11 +26,12 @@ import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
-import { estAClasser, faitsDepot, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import { estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
 import { ZoneDepot, SUITE_DEPOT, TitreDepot } from '@/components/depot/ZoneDepot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import CarteLotUnique from '@/components/depot/CarteLotUnique'
 import EntreeFichier from '@/components/depot/EntreeFichier'
+import PiecesDeMemeNom from '@/components/depot/PiecesDeMemeNom'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
 import { useLotsDuDepot } from '@/hooks/useLotsDuDepot'
@@ -75,6 +76,9 @@ export default function StepUpload({ project }: Props) {
   const [uploadErrors, setUploadErrors] = useState<string[]>([])
   const [uploadWarnings, setUploadWarnings] = useState<string[]>([])
   const [vaultPrompts, setVaultPrompts] = useState<VaultSuggestion[]>([])
+  // Un dossier redéposé : ce qui y était déjà à l'identique, et les pièces de même nom au contenu différent (une question chacune).
+  const [dejaPresentes, setDejaPresentes] = useState<string[]>([])
+  const [remplacements, setRemplacements] = useState<Remplacement[]>([])
   // 1.13 — aucune perte en un clic : chaque suppression est confirmée, nommée
   const [aSupprimer, setASupprimer] = useState<{ tous: true } | { doc: ProjectDocument } | null>(null)
   const [suppression, setSuppression] = useState(false)
@@ -209,6 +213,7 @@ export default function StepUpload({ project }: Props) {
       if (acceptedFiles.length === 0) return
       setUploadErrors([])
       setUploadWarnings([])
+      setDejaPresentes([])
       const largestSize = acceptedFiles.reduce((m, f) => Math.max(m, f.size), 0)
       const MB = 1024 * 1024
       const GB = 1024 * MB
@@ -241,6 +246,7 @@ export default function StepUpload({ project }: Props) {
 
       const errors: string[] = []
       const warnings: string[] = []
+      const envois: ReponseDepot[] = []
       let hasZip = false
 
       for (let i = 0; i < acceptedFiles.length; i++) {
@@ -271,6 +277,7 @@ export default function StepUpload({ project }: Props) {
               }
             },
           ), (secondes) => setSublabel(secondes > 0 ? `L’envoi reprend dans ${secondes}\u00a0s` : ''))
+          envois.push(result)
           if (result && typeof result === 'object' && 'warnings' in result) {
             const w = (result as { warnings?: string[] }).warnings
             if (w && w.length > 0) warnings.push(...w)
@@ -309,6 +316,9 @@ export default function StepUpload({ project }: Props) {
         setLargeFileNotice(null)
       }
 
+      const constat = reunirConstats(envois)
+      setDejaPresentes(constat.dejaPresentes)
+      setRemplacements((prev) => [...prev, ...constat.remplacements])
       if (warnings.length > 0) setUploadWarnings(warnings)
       dossierModifie()
     },
@@ -397,6 +407,20 @@ export default function StepUpload({ project }: Props) {
       setErreurSuppression(await messageErreur(err, 'La suppression n’a pas abouti. Réessayez.'))
     } finally {
       setSuppression(false)
+      dossierModifie()
+    }
+  }
+
+  const paires = useMemo(() => pairesAPoser(remplacements, documents), [remplacements, documents])
+  const repondre = (choisies: PaireDePieces[]) => setRemplacements((prev) => prev.filter(
+    (r) => !choisies.some((p) => p.ancienne.id === r.ancienne && p.nouvelle.id === r.nouvelle)))
+  const remplacerPieces = async (choisies: PaireDePieces[]) => {
+    try {
+      await api.post(`/projects/${project.id}/documents/remplacer`, {
+        remplacements: choisies.map((p) => ({ ancienne: p.ancienne.id, nouvelle: p.nouvelle.id })),
+      })
+      repondre(choisies)
+    } finally {
       dossierModifie()
     }
   }
@@ -542,6 +566,8 @@ export default function StepUpload({ project }: Props) {
                   </Message>
                 )}
 
+                {dejaPresentes.length > 0 && <Message ton="info" onFermer={() => setDejaPresentes([])}>{phraseDejaPresentes(dejaPresentes)}</Message>}
+
                 {/* C16 : une pièce de l'entreprise reconnue dans le dépôt, à ranger au coffre-fort */}
                 {vaultPrompts.map((s) => (
                   <VaultSavePrompt
@@ -551,6 +577,8 @@ export default function StepUpload({ project }: Props) {
                   />
                 ))}
               </div>
+
+              {paires.length > 0 && <PiecesDeMemeNom paires={paires} onRemplacer={remplacerPieces} onGarder={repondre} />}
 
               {lotUnique && (
                 <CarteLotUnique lot={lotUnique} ecartes={ecartes} onOuvrirLots={() => navigate(`/projects/${project.id}/lots`)} />

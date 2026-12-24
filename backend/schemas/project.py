@@ -130,3 +130,12 @@ IdPiece = Annotated[str, Field(max_length=64)]
 
 class PiecesASupprimer(BaseModel):
     pieces: List[IdPiece] = Field(min_length=1, max_length=5000)
+
+
+class Remplacement(BaseModel):
+    ancienne: IdPiece
+    nouvelle: IdPiece
+
+
+class PiecesARemplacer(BaseModel):
+    remplacements: List[Remplacement] = Field(min_length=1, max_length=5000)

@@ -1,19 +1,22 @@
+import asyncio
 import logging
 import zipfile
 import re
 import tempfile
 import io as _io
 import threading
+from contextlib import contextmanager
 from typing import IO, Annotated, List, Optional, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, UploadFile, File, Form
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, defer
 from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
 from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_PIECES_CLES
-from schemas.project import PiecesASupprimer, ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
-from schemas.document import ProjectDocumentResponse
+from schemas.project import PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
+from schemas.document import PieceDeposeeResponse, ProjectDocumentResponse
 from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
 from services.file_storage import FileStorage, _safe_filename, nom_depose
@@ -30,6 +33,7 @@ from services.chrono import chronometre
 from services.journaux import motif
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
+from services.versions_pieces import Dossier, Piece
 from pathlib import Path as FilePath
 
 logger = logging.getLogger(__name__)
@@ -68,6 +72,12 @@ class _ZipBudget:
         self.written_bytes = 0
         self.written_paths: list = []
         self.created_doc_ids: list = []
+
+    def prevoir(self, octets: int) -> None:
+        """Ce que l'archive va encore écrire : refusé (413, 507) dès que la place de l'entreprise n'y suffit plus."""
+        self.a_ecrire += octets
+        if self.place is not None:
+            self.place.verifier(self.a_ecrire)
 
 
 def _check_zip_archive_budget(zf: "zipfile.ZipFile", budget: _ZipBudget) -> None:
@@ -840,7 +850,7 @@ async def upload_project_document(
 
             _t1 = _time.monotonic()
             try:
-                docs, zip_warnings = await _handle_zip_upload(spool, project_id, background_tasks, db, place)
+                docs, zip_warnings, dossier = await _handle_zip_upload(spool, project_id, background_tasks, db, place)
             except HTTPException as e:
                 project.processing_status = "error"
                 project.processing_detail = str(e.detail)
@@ -868,10 +878,11 @@ async def upload_project_document(
 
             _pt.complete_step(project_id, "extracting_zip")
 
+            relues = _remettre_a_lire(db, [p.id for _, p in dossier.deja_la if p.id])
             docs_needing_text = [
                 (d.id, d.file_name, d.type, d.file_size or 0, d.file_url or "")
                 for d in docs if d.extracted_text is None
-            ]
+            ] + [(d.id, d.file_name, d.type, d.file_size or 0, d.file_url or "") for d in relues]
             if docs_needing_text:
                 project.processing_status = "extracting_text"
                 project.processing_progress = 0
@@ -894,33 +905,46 @@ async def upload_project_document(
                 db.commit()
                 _pt.complete_pipeline(project_id)
 
-            _invalidate_lots_cache(project_id, db)
+            if docs or relues:
+                _invalidate_lots_cache(project_id, db)
             _mark_step_1_complete(project, db)
 
             print(f"[TIMING] endpoint returning response (total: {_time.monotonic()-_t0:.2f}s)", flush=True)
             response: dict = {
                 "documents": [ProjectDocumentResponse.model_validate(d) for d in docs],
                 "extracted_count": len(docs),
+                **dossier.constat().model_dump(),
             }
             if zip_warnings:
                 response["warnings"] = zip_warnings
             return response
 
         # ── Single-file upload — stream spool to storage via copyfileobj ─────
+        dossier = Dossier.lire(db, project_id, UPLOADS_ROOT)
+        db.rollback()               # B5 : aucune connexion tenue pendant la comparaison
+        deja = await asyncio.to_thread(dossier.identique, raw_filename, file_size, lambda: _relu(spool))
         project = _get_project_or_404(project_id, user.organization_id, db)
-        doc = await _create_project_document_from_stream(
-            spool, file_size, raw_filename, file.content_type or "",
-            type, project_id, user.organization_id, background_tasks, db,
-        )
-        _invalidate_lots_cache(project_id, db)
+        doc = next(iter(_pieces_du_dossier(db, project_id, [deja.id])), None) if deja else None
+        if doc is not None:
+            dossier.deja_la.append((raw_filename, deja))
+            if _remettre_a_lire(db, [doc.id]):
+                _planifier_lecture(background_tasks, user.organization_id, doc)
+                _invalidate_lots_cache(project_id, db)
+        else:
+            doc = await _create_project_document_from_stream(
+                spool, file_size, raw_filename, file.content_type or "",
+                type, project_id, user.organization_id, background_tasks, db, dossier,
+            )
+            _invalidate_lots_cache(project_id, db)
         _mark_step_1_complete(project, db)
-        response = ProjectDocumentResponse.model_validate(doc)
+        response = PieceDeposeeResponse(**ProjectDocumentResponse.model_validate(doc).model_dump(),
+                                        **dossier.constat().model_dump())
 
         # C16 — coffre-fort progressif : un doc perso reconnu (URSSAF, KBIS…)
         # déclenche le bandeau « enregistrer au coffre-fort » côté front.
         from services.vault_classifier import category_for_type, detect_vault_type
         vault_type = detect_vault_type(raw_filename)
-        if vault_type != "autre":
+        if vault_type != "autre" and not doc.vault_prompt_dismissed:
             response.vault_suggestion = {
                 "type": vault_type,
                 "category": category_for_type(vault_type),
@@ -1331,11 +1355,9 @@ async def _create_project_document_from_stream(
     org_id: str,
     background_tasks: BackgroundTasks,
     db: Session,
+    dossier: Dossier,
 ) -> ProjectDocument:
     """Persist a file-like upload to storage without ever loading full bytes in RAM."""
-    import logging as _logging
-    _log = _logging.getLogger(__name__)
-
     file_url = await storage.upload_stream(
         spool,
         filename,
@@ -1349,7 +1371,7 @@ async def _create_project_document_from_stream(
         project_id=project_id,
         type=doc_type,
         file_url=file_url,
-        file_name=filename,
+        file_name=dossier.nom_libre(filename),
         file_size=file_size,
         extracted_text=None,
         page_count=None,
@@ -1358,16 +1380,38 @@ async def _create_project_document_from_stream(
     db.add(doc)
     db.commit()
     db.refresh(doc)
-
-    background_tasks.add_task(lecture_pieces.lire_en_fond, org_id, _extract_text_from_url_background, doc.id, doc.file_url, filename)
-
-    try:
-        if PdfConverter.can_convert(filename):
-            background_tasks.add_task(lecture_pieces.convertir_en_fond, org_id, _convert_to_pdf_background, doc.id, doc.file_url, filename)
-    except Exception as e:
-        _log.error("Impossible de planifier la conversion PDF (pièce %s) : %s", doc.id, motif(e))
-
+    dossier.proposer(filename, doc)
+    _planifier_lecture(background_tasks, org_id, doc)
     return doc
+
+
+def _planifier_lecture(background_tasks: BackgroundTasks, org_id: str, doc: ProjectDocument) -> None:
+    piece = (doc.id, doc.file_url, doc.file_name)
+    background_tasks.add_task(lecture_pieces.lire_en_fond, org_id, _extract_text_from_url_background, *piece)
+    if not doc.pdf_preview_url and PdfConverter.can_convert(doc.file_name):
+        background_tasks.add_task(lecture_pieces.convertir_en_fond, org_id, _convert_to_pdf_background, *piece)
+
+
+def _remettre_a_lire(db: Session, ids: List[str]) -> List[ProjectDocument]:
+    """Celles de ces pièces dont la lecture n'a pas abouti : leur message demande de les redéposer, un nouveau dépôt du même
+    fichier les fait donc relire."""
+    a_relire = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
+                .filter(ProjectDocument.id.in_(ids),
+                        or_(ProjectDocument.extracted_text.is_(None), ProjectDocument.extraction_warning.isnot(None),
+                            ProjectDocument.extracted_text.startswith("[document volumineux")))
+                .all()) if ids else []
+    if a_relire:
+        (db.query(ProjectDocument).filter(ProjectDocument.id.in_([d.id for d in a_relire]))
+         .update({"extracted_text": None, "extraction_warning": None}, synchronize_session=False))
+        db.commit()
+    return a_relire
+
+
+@contextmanager
+def _relu(flux: IO[bytes]):
+    """Le fichier reçu, depuis son début ; il reste ouvert pour la suite."""
+    flux.seek(0)
+    yield flux
 
 
 def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str, on_page=None, retenir: bool = False) -> None:
@@ -1430,8 +1474,7 @@ def _extract_zip_members(
     project_id: str,
     background_tasks: BackgroundTasks,
     db: Session,
-    existing_names: set,
-    used_in_zip: set,
+    dossier: Dossier,
     warnings: List[str],
     budget: _ZipBudget,
     depth: int = 0,
@@ -1472,15 +1515,17 @@ def _extract_zip_members(
 
     # Anti-zip-bomb (C21) : pré-check sur les métadonnées avant toute extraction.
     _check_zip_archive_budget(zf, budget)
-    # S-06 : le contrôle du début a vu la taille compressée ; celui-ci voit ce que l'archive va écrire (les formats
-    # laissés de côté, plans DWG et photos, n'y comptent pas).
-    budget.a_ecrire += sum(m.file_size for m in zf.infolist() if FilePath(m.filename).suffix.lower() in _ZIP_ALLOWED)
-    if budget.place is not None:
-        budget.place.verifier(budget.a_ecrire)
+    # S-06 : le contrôle du début a vu la taille compressée ; celui-ci voit ce que l'archive va écrire. N'y comptent ni les
+    # formats laissés de côté (plans DWG, photos), ni les pièces que le dossier a sans doute déjà à l'identique : un dossier
+    # redéposé n'écrit presque rien.
+    presumes = {m.header_offset for m in zf.infolist()
+                if dossier.presume_identique(_decode_zip_entry_name(m), m.file_size)}
+    budget.prevoir(sum(m.file_size for m in zf.infolist()
+                       if FilePath(m.filename).suffix.lower() in _ZIP_ALLOWED and m.header_offset not in presumes))
 
     import uuid as _uuid
 
-    file_records: list[tuple[str, str, str, int]] = []  # (base, file_url, doc_type, file_size)
+    file_records: list[tuple[str, str, str, int]] = []  # (nom reçu, nom donné, file_url, file_size)
     prefix = f"projects/{project_id}/dce"
     _t_read = 0.0
 
@@ -1542,7 +1587,7 @@ def _extract_zip_members(
                             _copy_zip_member_bounded(inner_src, inner_buf, member.file_size, budget)
                         inner_docs = _extract_zip_members(
                             inner_buf, project_id, background_tasks, db,
-                            existing_names, used_in_zip, warnings, budget, depth=depth + 1,
+                            dossier, warnings, budget, depth=depth + 1,
                         )
                     created.extend(inner_docs)
                 except (ZipBombError, HTTPException):
@@ -1563,29 +1608,23 @@ def _extract_zip_members(
             if member.file_size == 0:
                 continue
 
-            # Deduplicate basename within this upload session
-            if base in used_in_zip:
-                stem = FilePath(base).stem
-                ext = FilePath(base).suffix
-                counter = 2
-                while f"{stem}_{counter}{ext}" in used_in_zip:
-                    counter += 1
-                base = f"{stem}_{counter}{ext}"
-            used_in_zip.add(base)
-
-            if base.lower().strip() in existing_names:
-                continue
-
             # Stream the member straight to disk — avoids loading huge files into RAM.
             key = f"{prefix}/{_uuid.uuid4()}-{_safe_filename(base)}"
             path = UPLOADS_ROOT / key
-            path.parent.mkdir(parents=True, exist_ok=True)
-            budget.written_paths.append(path)
             try:
+                deja = dossier.identique(base, member.file_size, lambda membre=member: zf.open(membre))
+                if deja is not None:
+                    budget.written_bytes += member.file_size      # lue en entier : la barre avance d'autant
+                    dossier.deja_la.append((base, deja))
+                    continue
+                if member.header_offset in presumes:
+                    budget.prevoir(member.file_size)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                budget.written_paths.append(path)
                 with zf.open(member) as src, open(path, "wb") as dst:
                     _copy_zip_member_bounded(
                         src, dst, member.file_size, budget, on_chunk=_tick_bytes)
-            except ZipBombError:
+            except (ZipBombError, HTTPException):
                 raise
             except Exception as e:
                 _log.warning("Fichier d'une archive non extrait (projet %s) : %s", project_id, motif(e))
@@ -1597,10 +1636,9 @@ def _extract_zip_members(
                         pass
                 continue
 
-            file_url = f"/uploads/{key}"
-            doc_type = _detect_doc_type(base, "autre")
-            file_records.append((base, file_url, doc_type, member.file_size))
-            existing_names.add(base.lower().strip())
+            nom = dossier.nom_libre(base)
+            dossier.ajouter(Piece(nom, path))
+            file_records.append((base, nom, f"/uploads/{key}", member.file_size))
 
     _t_write = _time.monotonic() - _tz0 - _t_read
     print(f"[TIMING] ZIP stream-write: {len(file_records)} files in {_t_write:.2f}s", flush=True)
@@ -1608,12 +1646,13 @@ def _extract_zip_members(
     # Bulk insert all documents — single commit
     _td0 = _time.monotonic()
     new_docs: List[ProjectDocument] = []
-    for base, file_url, doc_type, file_size in file_records:
+    for base, nom, file_url, file_size in file_records:
+        doc_type = _detect_doc_type(base, "autre")
         doc = ProjectDocument(
             project_id=project_id,
             type=doc_type,
             file_url=file_url,
-            file_name=base,
+            file_name=nom,
             file_size=file_size,
             extracted_text=None,
             page_count=None,
@@ -1621,6 +1660,7 @@ def _extract_zip_members(
         )
         db.add(doc)
         new_docs.append(doc)
+        dossier.proposer(base, doc)
     db.commit()
     for doc in new_docs:
         db.refresh(doc)
@@ -1642,22 +1682,16 @@ async def _handle_zip_upload(
     background_tasks: BackgroundTasks,
     db: Session,
     place: Optional[stockage.Place] = None,
-) -> tuple[List[ProjectDocument], List[str]]:
+) -> tuple[List[ProjectDocument], List[str], Dossier]:
     """
     Extract a ZIP and create one ProjectDocument per valid file inside.
-    Returns (created_docs, warnings).
+    Returns (created_docs, warnings, dossier) — le dossier dit les pièces déjà là et les noms déjà pris.
 
     `source` is a file-like (the streamed upload spool); members are unpacked
     to disk without ever holding the whole archive as bytes.
     """
-    existing_rows = (
-        db.query(ProjectDocument.file_name)
-        .filter(ProjectDocument.project_id == project_id)
-        .all()
-    )
-    existing_names: set = {row[0].lower().strip() for row in existing_rows}
+    dossier = Dossier.lire(db, project_id, UPLOADS_ROOT)
     db.commit()   # B5 : rien en attente ; la connexion est rendue pendant l'extraction (6-20 s)
-    used_in_zip: set = set()
     warnings: List[str] = []
     budget = _ZipBudget(place)
 
@@ -1667,11 +1701,10 @@ async def _handle_zip_upload(
         # pendant toute l'extraction (gel UI). Même piège que le SDK
         # Anthropic sous WSL2 (cf. CLAUDE.md) — jamais d'IO massif bloquant
         # dans une coroutine.
-        import asyncio as _asyncio
-        created = await _asyncio.to_thread(
+        created = await asyncio.to_thread(
             _extract_zip_members,
             source, project_id, background_tasks, db,
-            existing_names, used_in_zip, warnings, budget, 0,
+            dossier, warnings, budget, 0,
         )
     except Exception as e:
         # Archive refusée ou extraction interrompue : rien ne doit rester ni sur disque ni en DB.
@@ -1689,7 +1722,7 @@ async def _handle_zip_upload(
         if isinstance(e, ZipBombError):
             raise HTTPException(status_code=413, detail=str(e))
         raise
-    return created, warnings
+    return created, warnings, dossier
 
 
 @router.patch("/{project_id}/documents/{doc_id}", response_model=ProjectDocumentResponse)
@@ -1780,6 +1813,43 @@ def delete_project_documents(
     pieces = _pieces_du_dossier(db, project_id, payload.pieces)
     if pieces:
         _retirer_pieces(db, project_id, user.organization_id, pieces)
+
+
+@router.post("/{project_id}/documents/remplacer", status_code=204)
+@limiter.limit("30/minute")
+def replace_project_documents(
+    request: Request,
+    project_id: str,
+    payload: PiecesARemplacer,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """« Remplacer l'ancienne » : la pièce ajoutée prend le nom et le type de celle qu'elle remplace, qui quitte le dossier.
+    Une ancienne qui n'y est déjà plus est ignorée (demande rejouée) ; une nouvelle disparue refuse tout : l'ancienne serait
+    supprimée pour rien."""
+    _get_project_or_404(project_id, user.organization_id, db)
+    couples = [(r.ancienne, r.nouvelle) for r in payload.remplacements]
+    pieces = {d.id: d for d in _pieces_du_dossier(db, project_id, {i for couple in couples for i in couple})
+              if not d.is_user_completed}
+    nouvelles = {nouvelle for _, nouvelle in couples}
+    if nouvelles & {ancienne for ancienne, _ in couples}:
+        raise HTTPException(status_code=422, detail="Une pièce ne peut pas se remplacer elle-même.")
+    if not nouvelles <= pieces.keys():
+        raise HTTPException(status_code=404, detail="Document introuvable")
+    retirees: List[ProjectDocument] = []
+    deja_nommees: set[str] = set()
+    for id_ancienne, id_nouvelle in couples:
+        ancienne, nouvelle = pieces.pop(id_ancienne, None), pieces[id_nouvelle]
+        if ancienne is None:
+            continue
+        retirees.append(ancienne)
+        if id_nouvelle in deja_nommees:         # elle en remplace plusieurs : elle garde le nom de la première
+            continue
+        deja_nommees.add(id_nouvelle)
+        nouvelle.file_name, nouvelle.type = ancienne.file_name, ancienne.type
+        nouvelle.related_lots = assign_document_lots(nouvelle.file_name, nouvelle.type)
+    if retirees:
+        _retirer_pieces(db, project_id, user.organization_id, retirees)
 
 
 @router.get("/{project_id}/processing-status")

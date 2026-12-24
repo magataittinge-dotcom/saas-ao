@@ -1010,7 +1010,7 @@ def _numero_du_nom(nom: str, lot_id: str) -> str:
 def _designation_de_fichier(file_name: str) -> str:
     """Ce qui suit « Lot N » dans le nom d'une pièce, sans les mots de pièce :
     « CCTP Lot 03 Menuiseries extérieures.pdf » → « Menuiseries extérieures »."""
-    stem = re.sub(r'\.(?:pdf|docx?|xlsx?|ods|odt)$', '', file_name or '', flags=re.IGNORECASE).replace('_', ' ')
+    stem = re.sub(r'(?: ?\(\d+\))*\.(?:pdf|docx?|xls[xm]?|ods|odt)$', '', file_name or '', flags=re.IGNORECASE).replace('_', ' ')
     m = _FICHIER_APRES_LOT.search(stem)
     if not m:
         return ''
