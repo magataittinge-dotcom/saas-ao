@@ -34,7 +34,7 @@
 ┌──────────────────────────────────────────────────────────────────────┐
 │                         USER (Browser)                                │
 │              React 18 + TypeScript + Tailwind                         │
-│              Zustand (state) + React Router v6                        │
+│              Zustand (state) + React Router v7                        │
 └────────────────────────────┬─────────────────────────────────────────┘
                              │ HTTPS (Clerk-issued JWT)
                              ▼
@@ -110,8 +110,8 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 | Styling | Tailwind CSS | Speed of iteration; design tokens via `tailwind.config.js` |
 | Components | shadcn/ui | Copy-in pattern, full ownership of components |
 | State | Zustand | Lightweight, easier than Redux, scales fine for V2.0 |
-| Routing | React Router v6 | Standard |
-| Forms | react-hook-form + zod | Type-safe validation client-side |
+| Routing | React Router v7 (`react-router-dom`, routes déclarées dans `App.tsx`) | Standard ; la v8 demande React 19 |
+| Forms | Champs React contrôlés, sans bibliothèque | La validation qui compte est celle du serveur (Pydantic) |
 | Data fetch | TanStack Query | Cache + retries + SSE compatibility |
 | Editor (rich text) | Éditeur maison (`components/memoire/EditeurMemoire.tsx`, blocs Markdown ; lecture `react-markdown`) | TipTap n'a jamais été installé (`frontend/package.json`) |
 | Editor (spreadsheet) | Aucun | La DPGF se remplit hors Synorix, puis est re-déposée et contrôlée (C12) ; ni Handsontable ni Glide installés |

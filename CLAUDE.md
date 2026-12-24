@@ -31,7 +31,7 @@ Lis le fichier `docs/PRD_SYNORIX_V2.md` pour comprendre le projet complet (PRD c
 
 ## Stack technique
 
-- **Frontend :** React 18 + TypeScript + Tailwind CSS + shadcn/ui + Zustand + TanStack Query + React Router v6 (Vite, ESLint)
+- **Frontend :** React 18 + TypeScript + Tailwind CSS + shadcn/ui + Zustand + TanStack Query + React Router v7 (Vite 8, ESLint)
 - **Backend :** FastAPI (Python) + SQLAlchemy + Alembic + PostgreSQL + Redis + Celery (worker + beat : tâches planifiées seulement)
 - **Connexion :** Clerk (jeton vérifié côté serveur par `CLERK_JWKS_URL`)
 - **IA :** Claude API — Haiku 4.5 (reformulation de texte libre du profil, lecture des dépôts de Mon entreprise, « Préparer les questions », pré-vol de la clé), Sonnet 4.6 (extraction, analyse, import d'un ancien mémoire, filet des lots) et Sonnet 5.5 (génération mémoire **et réécriture ciblée de paragraphe**)
