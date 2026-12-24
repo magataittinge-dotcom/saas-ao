@@ -35,11 +35,13 @@ export const nomsCherches = (p: Pick<Project, 'name' | 'maitre_ouvrage' | 'selec
 
 export interface EtatDuLot { sens: 'bleu' | 'ambre' | 'vert'; mot: string }
 
-/** Où en est un lot. Son mémoire est rédigé quand il a passé l'étape 5 du serveur. */
-export function etatDuLot(lot: LotSuivi): EtatDuLot {
+/** Où en est un lot. Son mémoire est rédigé quand il a passé l'étape 5 du serveur. `modifie` : son dossier a changé depuis son analyse
+ *  (lib/dossierModifie.ts). */
+export function etatDuLot(lot: LotSuivi, modifie = false): EtatDuLot {
   if (lot.activite === 'analyzing') return { sens: 'bleu', mot: 'Analyse en cours' }
   if (lot.activite === 'generating') return { sens: 'bleu', mot: 'Rédaction en cours' }
   if (lot.activite === 'error') return { sens: 'ambre', mot: 'À relancer' }
+  if (modifie) return { sens: 'ambre', mot: 'Dossier modifié' }
   return { sens: 'vert', mot: lot.etape > 5 ? 'Mémoire rédigé' : 'Analysé' }
 }
 

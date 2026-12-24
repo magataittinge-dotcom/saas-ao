@@ -39,7 +39,7 @@ export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | '
 /** Les fichiers que Synorix n'a pas su ranger : le seul geste que l'écran de dépôt demande. */
 export const estAClasser = (d: Pick<ProjectDocument, 'type'>): boolean => !d.type || d.type === 'autre'
 
-const enumerer = (mots: string[]): string => (mots.length <= 1 ? mots[0] ?? '' : `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}`)
+export const enumerer = (mots: string[]): string => (mots.length <= 1 ? mots[0] ?? '' : `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}`)
 const NOMS_CLES: Record<(typeof TYPES_CLES)[number], string> = {
   rc: 'le règlement', ccap: 'les clauses administratives', cctp: 'les clauses techniques', dpgf: 'le tableau des prix', acte_engagement: 'l’acte d’engagement',
 }

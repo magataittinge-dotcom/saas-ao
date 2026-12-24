@@ -4,6 +4,7 @@ import { Link, useParams, Routes, Route, Navigate, useNavigate, useLocation } fr
 import { useChecklist } from '@/hooks/useChecklist'
 import { useProject } from '@/hooks/useProject'
 import { prechargerDonneesEtape, prechargerEtape } from '@/lib/prechargementAO'
+import { DossierModifie } from '@/components/project/DossierModifie'
 import { LotOuvert } from '@/components/project/LotOuvert'
 import { RemiseAO } from '@/components/project/RemiseAO'
 import { StepProgress, segmentDeEtape } from '@/components/project/StepProgress'
@@ -145,6 +146,7 @@ function PageAO({ project }: { project: ProjetAO }) {
         </div>
       )}
       <MettreAJourStatut projet={project} ouvert={statut} onOuvert={setStatut} />
+      <DossierModifie project={project} action={!remisePassee && segment !== 'lots'} />
 
       {/* L'étape : son aide (« ? ») est publiée ici, le gabarit la déplie */}
       {/* Remise passée : la seule action est « Mettre à jour le statut » (DESIGN.md). Elle porte l'aplat ; l'étape le lui cède. */}

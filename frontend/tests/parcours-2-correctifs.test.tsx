@@ -15,10 +15,9 @@ test('un seul lot coché, déjà analysé : il se rouvre sans être relu (aucune
   assert.equal(lotAOuvrir(new Set(['lot01']), []), null)
   const ecran = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
   assert.match(ecran, /lotAOuvrir\(selectedIds, lotsOuvrables\(project\)\)/)
-  assert.match(ecran, /aOuvrir \? 'Ouvrir ce lot' : /)
-  assert.match(ecran, /if \(aOuvrir\) \{ if \(!ouverture\.isPending\) ouverture\.mutate\(aOuvrir\); return \}/)
+  assert.match(ecran, /const ouvrir = \(\) => \{ if \(aOuvrir && !ouverture\.isPending\) ouverture\.mutate\(aOuvrir\) \}/)
   assert.match(sansCommentaires(lire('src/hooks/useOuvrirLot.ts')), /api\.post<Project>\(`\/projects\/\$\{project\.id\}\/lots\/select`/, 'ouvrir = changer le lot en cours, sans /analyze')
-  assert.match(ecran, />Analyser de nouveau</, 'relire ce lot reste possible ; le coût est annoncé par le serveur au lancement')
+  assert.match(ecran, /seRouvre \? boutonAnalyser\('secondaire'\) : boutonOuvrir\('secondaire'\)/, 'relire ce lot reste possible ; le coût est annoncé par le serveur au lancement')
   assert.match(lire('src/types/index.ts'), /lots_analyses\?: string\[\]/)
 })
 

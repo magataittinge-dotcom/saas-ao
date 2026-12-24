@@ -191,7 +191,7 @@ test('ce qu’aucun rendu ne montre : un lot ne garde rien de l’autre, rien de
     ['src/routes/project/StepLotSelection.tsx', /nbLots: lecture\.demande\.corps\.lots\.filter\(\(l\) => l !== TOUS\)\.length/, '« tout le dossier » n’est pas un lot dans la fenêtre du coût'],
     ['src/hooks/useLancerLecture.ts', /annuler: envoyee \? undefined : annuler/, 'une analyse envoyée ne s’annule plus'],
     ['src/hooks/useLancerLecture.ts', /if \(!refuse\) void queryClient\.invalidateQueries\(\{ queryKey: \['projects', project\.id\]/, 'sans réponse, l’analyse a pu partir : l’appel d’offres se relit'],
-    ['src/hooks/useProject.ts', /refetchOnWindowFocus: 'always',\s+refetchInterval: [^\n]*travaux\(state\.data\)[^\n]*5_000/, 'le lot ouvert par un collègue et la fin d’un travail se voient'],
+    ['src/hooks/useProject.ts', /refetchOnWindowFocus: 'always',\s+refetchInterval: [^\n]*travaux\(data\)[^\n]*5_000/, 'le lot ouvert par un collègue et la fin d’un travail se voient'],
     ['src/components/project/EcransLecture.tsx', /const enRoute = phase === 'in_progress'/, 'la fenêtre d’attente ne montre pas l’échec d’une analyse précédente'],
   ]
   for (const [fichier, regle, pourquoi] of REGLES) assert.match(sansCommentaires(lire(fichier)), regle, `${fichier}\u00a0: ${pourquoi}`)

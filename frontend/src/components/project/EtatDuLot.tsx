@@ -10,8 +10,8 @@ const FORMES: Record<Etat['sens'], { icone: LucideIcon; encre: string }> = {
 }
 
 /** Où en est un lot, dans une rangée ou un menu : une icône et un mot, sans fond. */
-export function EtatDuLot({ lot, className }: { lot: LotSuivi; className?: string }) {
-  const { sens, mot } = etatDuLot(lot)
+export function EtatDuLot({ lot, modifie, className }: { lot: LotSuivi; modifie?: boolean; className?: string }) {
+  const { sens, mot } = etatDuLot(lot, modifie)
   const { icone: Icone, encre } = FORMES[sens]
   return (
     <span data-etat-lot={sens} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap font-medium', encre, className)}>

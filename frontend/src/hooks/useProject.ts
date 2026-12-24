@@ -19,8 +19,8 @@ export async function lireProjet(id: string): Promise<Project> {
   return data
 }
 
-/** L'AO de la page. Il change sans elle : un collègue y ouvre un autre lot, une analyse ou une rédaction s'y termine (ce que ces
- *  changements font oublier ou relire : lib/analyseEnCours.ts). */
+/** L'AO de la page. Il change sans elle : un collègue y ouvre un autre lot, une analyse ou une rédaction s'y termine, une pièce ajoutée
+ *  finit d'être lue (ce que ces changements font oublier ou relire : lib/analyseEnCours.ts). */
 export function useProject(id: string) {
   return useQuery({
     queryKey: ['projects', id],
@@ -28,7 +28,7 @@ export function useProject(id: string) {
     enabled: !!id,
     staleTime: 30_000,
     refetchOnWindowFocus: 'always',
-    refetchInterval: ({ state }) => (state.data && Object.keys(travaux(state.data)).length > 0 ? 5_000 : false),
+    refetchInterval: ({ state: { data } }) => (data && (Object.keys(travaux(data)).length > 0 || data.depuis_l_analyse?.en_lecture) ? 5_000 : false),
   })
 }
 
