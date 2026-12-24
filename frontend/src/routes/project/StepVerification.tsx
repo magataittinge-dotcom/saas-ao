@@ -165,7 +165,7 @@ export default function StepVerification({ project }: Props) {
   const bilan = phraseComptesUtiles(comptes, tableaux)
   const bottomBar = (
     <BarreEtape>
-      <BilanBarre bureau={null} tel={bilan ? <span className="truncate">{bilan}</span> : undefined} />
+      <BilanBarre bureau={null} tel={bilan ? <span className="line-clamp-2">{bilan}</span> : undefined} />
       <ActionsBarre>
         <ActionsBarreTel>{suite()}</ActionsBarreTel>
       </ActionsBarre>
