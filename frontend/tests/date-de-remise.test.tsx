@@ -1,4 +1,4 @@
-// La date de remise se corrige (audit de décembre, point 17) : l'acheteur la reporte, ou le règlement ne la donne pas. La
+// La date de remise se corrige : l'acheteur la reporte, ou le règlement ne la donne pas. La
 // saisie, la pastille et son crayon, le fait « Remise des offres ». Joué dans un navigateur : e2e/parcours.mjs et parcours-2.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

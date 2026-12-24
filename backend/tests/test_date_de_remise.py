@@ -1,4 +1,4 @@
-"""La date de remise se corrige (audit de décembre, point 17) : un acheteur reporte sa remise, ou le règlement ne la donne pas.
+"""La date de remise se corrige : un acheteur reporte sa remise, ou le règlement ne la donne pas.
 
 Avant : rien dans le produit ne permettait de la changer. La date saisie passe avant celle du dossier partout où l'échéance
 sert (écrans, score, rétro-planning, questions, alertes). Dates passées, pendule réglée : la vraie date ne cache rien."""

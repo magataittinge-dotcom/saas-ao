@@ -20,7 +20,7 @@ class ProjectUpdate(BaseModel):
     maitre_ouvrage: Optional[str] = Field(default=None, max_length=255)
     # La date de remise et son heure s'envoient ensemble ; une date `null` rend la main au dossier (services/echeance.py).
     deadline: Optional[DateDeRemise] = None
-    deadline_heure: Optional[str] = Field(default=None, max_length=20)
+    deadline_heure: Optional[str] = Field(default=None, max_length=5)
     current_step: Optional[int] = Field(default=None, ge=1, le=7)   # R-06 : les étapes du parcours, rien d'autre
 
     @field_validator("deadline_heure")

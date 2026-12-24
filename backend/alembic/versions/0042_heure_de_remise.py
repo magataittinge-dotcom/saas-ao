@@ -1,4 +1,4 @@
-"""La date de remise se corrige : l'heure saisie avec elle (audit de décembre, point 17).
+"""La date de remise se corrige : l'heure saisie avec elle.
 
 Revision ID: 0042
 Revises: 0041
