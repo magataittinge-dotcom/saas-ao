@@ -7,6 +7,7 @@ import { PastilleEtat } from '@/components/ui/pastille'
 import { annoncer } from '@/components/ui/toast'
 import { useOuvrirLot } from '@/hooks/useOuvrirLot'
 import { etatAO } from '@/lib/etatAO'
+import { piecesChangees } from '@/lib/dossierModifie'
 import { ailleurs, autresLots, lotOuvert, nomDuLotOuvert, resteUnLot, TOUT_LE_DOSSIER } from '@/lib/lotsSuivis'
 import type { Project } from '@/types'
 
@@ -41,7 +42,7 @@ export function LotOuvert({ project }: { project: Project }) {
               <span aria-hidden className="grid h-5 w-4 shrink-0 place-items-center">{lot.id === ouvert && <Check size={16} strokeWidth={2} />}</span>
               <span className="grid min-w-0 gap-0.5">
                 <span className="break-words">{lot.nom ?? TOUT_LE_DOSSIER}</span>
-                <EtatDuLot lot={lot} className="text-xs" />
+                <EtatDuLot lot={lot} modifie={piecesChangees(project, lot.id).length > 0} className="text-xs" />
               </span>
             </MenuElement>
           ))}

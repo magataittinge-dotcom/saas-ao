@@ -13,12 +13,15 @@ exigences (définitions de services/ai/prompts.py) :
 Les pièces à joindre vivent dans la checklist : leur état est un fait vérifié
 par Synorix (« Jointe »), jamais une confirmation.
 """
+import re
+from collections import defaultdict
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
 from models.compliance_item import COMPLIANCE_CATEGORIES, ComplianceItem
 from services.lots_suivis import cle_du_lot
+from services.sans_accents import sans_accents
 
 GROUPES_EXIGENCES: dict[str, tuple[str, ...]] = {
     "candidature": ("candidature",),
@@ -62,3 +65,28 @@ def exigences_pour_memoire(db: Session, project, lot: Optional[str] = None) -> l
         .order_by(ComplianceItem.created_at, ComplianceItem.id)
         .all()
     )
+
+
+def _forme(texte: Optional[str]) -> str:
+    """Sans casse, accents ni ponctuation."""
+    return " ".join(re.findall(r"[a-z0-9]+", sans_accents(texte).lower()))
+
+
+def rapprocher(relevees: list[dict], rangees: list) -> list:
+    """Pour chaque exigence que l'analyse vient de relever, la ligne déjà rangée qui dit la même chose, sinon None : même texte, ou
+    même passage du dossier s'il ne porte qu'une exigence de part et d'autre. Un nombre qui change (date, montant, durée) fait une
+    autre exigence : le client ne l'a pas confirmée."""
+    lues = [(e.get("exigence"), e.get("source_excerpt")) for e in relevees]
+    anciennes = [(ligne.exigence_text, ligne.source_excerpt) for ligne in rangees]
+    trouvees: dict[int, int] = {}
+    for compare in (0, 1):                      # le texte, puis le passage
+        groupes = defaultdict(lambda: ([], []))
+        for cote, exigences, prises in ((0, lues, set(trouvees)), (1, anciennes, set(trouvees.values()))):
+            for rang, exigence in enumerate(exigences):
+                forme = _forme(exigence[compare])
+                if forme and rang not in prises:
+                    groupes[forme, frozenset(re.findall(r"\d+", f"{exigence}"))][cote].append(rang)
+        for rangs_lus, rangs_anciens in groupes.values():
+            if compare == 0 or len(rangs_lus) == len(rangs_anciens) == 1:
+                trouvees.update(zip(rangs_lus, rangs_anciens))
+    return [rangees[trouvees[rang]] if rang in trouvees else None for rang in range(len(relevees))]

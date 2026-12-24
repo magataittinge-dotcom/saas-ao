@@ -41,9 +41,10 @@ test('l’écran Lots passe par le gabarit : « Lire ce dossier » grisé sans c
   const code = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
   assert.match(code, /<GabaritEtape\s+titre="Lots"/)
   assert.equal((code.match(/actionPrincipale=/g) ?? []).length, 1)
-  assert.match(code, /\{aOuvrir === TOUS \? 'Ouvrir l’analyse' : aOuvrir \? 'Ouvrir ce lot' : libelleBoutonLire\(nbChoisis, lots\.length\)\}/)
+  assert.match(code, /\{aOuvrir === TOUS \? 'Ouvrir l’analyse' : 'Ouvrir ce lot'\}/)
+  assert.match(code, /\{aOuvrir \? 'Analyser de nouveau' : libelleBoutonLire\(nbChoisis, lots\.length\)\}/)
   assert.match(code, /const lectureBloquee = isAnalyzing \|\| occupe !== null \|\| !peutLancer\(selectedIds\)/)
-  assert.match(code, /<Bouton variante="principal" onClick=\{handleLaunch\} disabled=\{aOuvrir \? isAnalyzing \|\| ouverture\.isPending : lectureBloquee\}>/)
+  assert.match(code, /const actionLire = seRouvre \? boutonOuvrir\('principal'\) : boutonAnalyser\('principal'\)/)
   // COR-B1 : l'état d'un lot commencé se dessine (icône et mot) à la place du coût
   assert.match(code, /suivi=\{etatDansLaListe\(lot\.id\)\}/, 'un lot déjà lu ne coûte plus rien à rouvrir (E2E-2)')
   assert.match(code, /\{suivi \? <EtatDuLot lot=\{suivi\}/)

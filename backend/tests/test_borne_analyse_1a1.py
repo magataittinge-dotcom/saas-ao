@@ -18,6 +18,7 @@ from models.project import Project
 from models.quota_consumption import QuotaConsumption
 from services import borne_analyse
 from services.ai import dce_analyzer
+from services.pieces_lues import photo
 from tests.test_couts_ia_c03_client_simule import FauxClient, _attendre, _projet, client_simule  # noqa: F401
 
 
@@ -164,6 +165,8 @@ def test_appels_estimes_egaux_aux_appels_reels_deux_lots(client, db_session, tes
 def test_appels_estimes_egaux_aux_appels_reels_passe1_deja_en_base(client, db_session, test_org, client_simule):
     _projet(db_session, test_org.id, "p-deux")
     db_session.add(ComplianceItem(project_id="p-deux", exigence_text="exigence commune", lot="_commun"))
+    projet = db_session.get(Project, "p-deux")
+    projet.lectures = photo(projet, projet.documents, [])
     db_session.commit()
     est = _estimer_route(client, "p-deux", {"lots": ["lot1", "lot2"]})
     assert est.status_code == 200, est.text

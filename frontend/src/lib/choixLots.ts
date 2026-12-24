@@ -4,6 +4,7 @@
 
 export const TOUS = 'all'
 
+/** `lotRetenu` : le lot ouvert, ou « l'ensemble » quand c'est lui que l'entreprise a déjà lancé (lib/lotsSuivis.ts, lotRetenu). */
 export function choixParDefaut(lotRetenu: string | null | undefined, nbLots: number): Set<string> {
   if (lotRetenu) return new Set([lotRetenu])
   return nbLots >= 2 ? new Set() : new Set([TOUS])

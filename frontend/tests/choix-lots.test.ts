@@ -42,7 +42,8 @@ test('lot unique : retirer le lot revient à l’ensemble, comme avant', () => 
 test('l’écran branche le choix : bouton désactivé sans choix, pied de page honnête', () => {
   const code = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
   assert.match(code, /const lectureBloquee = isAnalyzing \|\| occupe !== null \|\| !peutLancer\(selectedIds\)/)
-  assert.match(code, /disabled=\{aOuvrir \? isAnalyzing \|\| ouverture\.isPending : lectureBloquee\}/)
+  assert.match(code, /onClick=\{analyser\} disabled=\{lectureBloquee \|\| ouverture\.isPending\}/)
+  assert.match(code, /const analyser = \(\) => \{\s*if \(!peutLancer\(selectedIds\)\) return/, 'sans lot coché, une demande vide analyserait tout le dossier')
   assert.ok(!code.includes("new Set([project.selected_lot ?? 'all'])"))
   assert.ok(code.includes('Aucun lot choisi'))
 })

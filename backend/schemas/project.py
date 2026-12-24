@@ -1,7 +1,7 @@
 from pydantic import (
     BaseModel, Field, FieldSerializationInfo, ValidationInfo, computed_field, field_serializer, field_validator, model_validator,
 )
-from typing import Annotated, Literal, Optional, List, Any
+from typing import Annotated, Dict, Literal, Optional, List, Any
 from datetime import date, datetime
 
 DateDeRemise = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2099, 12, 31))]
@@ -68,6 +68,17 @@ class AvancementAO(BaseModel):
     memoire_ecrit_le: Optional[datetime] = None
 
 
+class PieceChangee(BaseModel):
+    nom: str
+    quoi: Literal["version", "ajout", "type", "retrait"]
+
+
+class DepuisLAnalyse(BaseModel):
+    """Ce qui a changé dans les pièces depuis l'analyse de chaque lot (services/pieces_lues.py) ; un lot à jour n'y est pas."""
+    en_lecture: bool            # une pièce que l'analyse lirait est encore à lire : `lots` le dira ensuite
+    lots: Dict[str, List[PieceChangee]]
+
+
 class ProjectResponse(BaseModel):
     id: str
     organization_id: str
@@ -93,6 +104,8 @@ class ProjectResponse(BaseModel):
     depose_at: Optional[datetime] = None
     # Rempli par la seule liste (GET /projects) ; null ailleurs.
     avancement: Optional[AvancementAO] = None
+    # Rempli par les routes qui rendent UN appel d'offres ; null dans la liste.
+    depuis_l_analyse: Optional[DepuisLAnalyse] = None
     # Lu sur le modèle pour calculer l'échéance, jamais renvoyé tel quel.
     critical_fields: Optional[Any] = Field(default=None, exclude=True)
 

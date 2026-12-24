@@ -8,7 +8,7 @@ import { LotOuvert } from '@/components/project/LotOuvert'
 import { CelluleAO } from '@/components/mesao/LigneAO'
 import { ecranDuLot } from '@/hooks/useOuvrirLot'
 import { enregistrerFichier } from '@/lib/fichierPiece'
-import { ailleurs, annoncesDeFin, avecLotsSuivis, etatDuLot, lotsOuvrables, nomDesLots, nomsCherches, phraseOccupe, pourLeLot, resteUnLot, travaux } from '@/lib/lotsSuivis'
+import { ailleurs, annoncesDeFin, avecLotsSuivis, etatDuLot, lotRetenu, lotsOuvrables, nomDesLots, nomsCherches, phraseOccupe, pourLeLot, resteUnLot, travaux } from '@/lib/lotsSuivis'
 import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
 import StepLotSelection, { LotCard } from '@/routes/project/StepLotSelection'
 import type { LotSuivi, Project } from '@/types'
@@ -37,6 +37,14 @@ test('un lot commencé s’ouvre sans nouvelle analyse ; celui dont la première
   assert.deepEqual(lotsOuvrables(ao({ mes_lots: [lot(1), lot(2, { etape: 3, activite: 'error' })] })), ['lot1', 'lot2'], 'déjà analysé, sa relance arrêtée : ses exigences sont là')
   assert.deepEqual(lotsOuvrables(ao({ lots_analyses: [], mes_lots: [lot(1, { etape: 5, activite: 'error' })] })), ['lot1'], 'sa rédaction arrêtée')
   assert.deepEqual(lotsOuvrables(projet('neuf')), [])
+})
+
+test('le lot ouvert est coché d’avance, le dossier entier aussi une fois son analyse lancée', () => {
+  const sansLot = { selected_lot: null, selected_lot_name: null }
+  assert.deepEqual([ao(), ao(sansLot), ao({ ...sansLot, mes_lots: [lot(1), ENTIER] }), ao({ mes_lots: [lot(1), ENTIER] }), projet('neuf')].map(lotRetenu),
+    ['lot1', null, 'all', 'lot1', null])
+  const { texte, grise } = principal(lots(ao({ ...sansLot, lots_analyses: ['all'], mes_lots: [ENTIER] })))
+  assert.deepEqual([texte, grise], ['Ouvrir l’analyse', false])
 })
 
 test('la liste des lots garde ceux qu’on suit sans que le dossier les cite, une seule fois et sans « tout le dossier »', () => {
@@ -191,7 +199,7 @@ test('ce qu’aucun rendu ne montre : un lot ne garde rien de l’autre, rien de
     ['src/routes/project/StepLotSelection.tsx', /nbLots: lecture\.demande\.corps\.lots\.filter\(\(l\) => l !== TOUS\)\.length/, '« tout le dossier » n’est pas un lot dans la fenêtre du coût'],
     ['src/hooks/useLancerLecture.ts', /annuler: envoyee \? undefined : annuler/, 'une analyse envoyée ne s’annule plus'],
     ['src/hooks/useLancerLecture.ts', /if \(!refuse\) void queryClient\.invalidateQueries\(\{ queryKey: \['projects', project\.id\]/, 'sans réponse, l’analyse a pu partir : l’appel d’offres se relit'],
-    ['src/hooks/useProject.ts', /refetchOnWindowFocus: 'always',\s+refetchInterval: [^\n]*travaux\(state\.data\)[^\n]*5_000/, 'le lot ouvert par un collègue et la fin d’un travail se voient'],
+    ['src/hooks/useProject.ts', /refetchOnWindowFocus: 'always',\s+refetchInterval: [^\n]*travaux\(data\)[^\n]*5_000/, 'le lot ouvert par un collègue et la fin d’un travail se voient'],
     ['src/components/project/EcransLecture.tsx', /const enRoute = phase === 'in_progress'/, 'la fenêtre d’attente ne montre pas l’échec d’une analyse précédente'],
   ]
   for (const [fichier, regle, pourquoi] of REGLES) assert.match(sansCommentaires(lire(fichier)), regle, `${fichier}\u00a0: ${pourquoi}`)

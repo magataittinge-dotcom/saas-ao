@@ -78,7 +78,8 @@ export const PIECE_JOINTE = 'Déclaration du candidat (DC2)'
 // routes/Dashboard.tsx (bilan), components/parametres/SuppressionCompte.tsx + lib/suppressionCompte.ts,
 // backend/services/rate_limit.py (patienter), lib/repriseEnvoi.ts (repriseEnvoi), lib/depotDossier.ts (deuxLotsReperes,
 // dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne), components/project/LotOuvert.tsx
-// (changerDeLot), lib/lotsSuivis.ts (états, finAnalyse, finRedaction, autreLot), lib/coutAnalyse.ts (lancerDeux, lancerUne).
+// (changerDeLot), lib/lotsSuivis.ts (états, finAnalyse, finRedaction, autreLot), lib/coutAnalyse.ts (lancerDeux, lancerUne),
+// components/project/DossierModifie.tsx + lib/dossierModifie.ts (dossierChange, nouvelleVersion, analyserDeNouveau).
 export const PARCOURS_2 = {
   choisirPiece: 'Choisir',
   remplacerPiece: 'Remplacer',
@@ -130,6 +131,10 @@ export const PARCOURS_2 = {
   dejaAuDossier: '2 fichiers n’ont pas été ajoutés',
   questionRemplacer: 'Remplacer l’ancienne pièce ?',
   remplacerAncienne: 'Remplacer l’ancienne',
+  dossierChange: 'Le dossier a changé depuis l’analyse de ce lot',
+  nouvelleVersion: 'Nouvelle version : ',
+  dossierModifie: 'Dossier modifié',
+  analyserDeNouveau: 'Analyser de nouveau',
   changerDeLot: 'changer de lot',
   passerAutreLot: 'Passer à un autre lot',
   lotAnalyse: 'Analysé',

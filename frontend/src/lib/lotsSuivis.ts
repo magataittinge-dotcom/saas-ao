@@ -9,6 +9,9 @@ export const TOUT_LE_DOSSIER = 'Tout le dossier'
 
 export const lotOuvert = (p: Pick<Project, 'selected_lot'>): string => p.selected_lot || TOUS
 
+/** Le lot ouvert, s'il a été choisi : l'ensemble du dossier compte comme un choix une fois son analyse lancée. */
+export const lotRetenu = (p: ProjetALots): string | null => p.selected_lot || (p.mes_lots?.some((l) => l.id === TOUS) ? TOUS : null)
+
 /** Le lot que montre l'écran, joint à ses demandes : ce qu'on y écrit va dans ce lot, même si un autre s'est ouvert depuis. */
 export const pourLeLot = (p: Pick<Project, 'selected_lot'>): { lot: string } => ({ lot: p.selected_lot ?? '' })
 
@@ -35,11 +38,13 @@ export const nomsCherches = (p: Pick<Project, 'name' | 'maitre_ouvrage' | 'selec
 
 export interface EtatDuLot { sens: 'bleu' | 'ambre' | 'vert'; mot: string }
 
-/** Où en est un lot. Son mémoire est rédigé quand il a passé l'étape 5 du serveur. */
-export function etatDuLot(lot: LotSuivi): EtatDuLot {
+/** Où en est un lot. Son mémoire est rédigé quand il a passé l'étape 5 du serveur. `modifie` : son dossier a changé depuis son analyse
+ *  (lib/dossierModifie.ts). */
+export function etatDuLot(lot: LotSuivi, modifie = false): EtatDuLot {
   if (lot.activite === 'analyzing') return { sens: 'bleu', mot: 'Analyse en cours' }
   if (lot.activite === 'generating') return { sens: 'bleu', mot: 'Rédaction en cours' }
   if (lot.activite === 'error') return { sens: 'ambre', mot: 'À relancer' }
+  if (modifie) return { sens: 'ambre', mot: 'Dossier modifié' }
   return { sens: 'vert', mot: lot.etape > 5 ? 'Mémoire rédigé' : 'Analysé' }
 }
 

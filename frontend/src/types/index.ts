@@ -237,6 +237,10 @@ export interface LotSuivi {
   activite: 'analyzing' | 'generating' | 'error' | null
 }
 
+/** Une pièce du dossier qui n'est plus celle que l'analyse a lue (backend/services/pieces_lues.py). « type » : la même pièce, sous un
+ *  autre type. */
+export interface PieceChangee { nom: string; quoi: 'version' | 'ajout' | 'type' | 'retrait' }
+
 /** Les pièces demandées au dépôt d'un AO, comptées par le serveur comme à l'étape Pièces ; les tableaux de prix à part, hors du total. */
 export interface PiecesAO {
   total: number
@@ -279,6 +283,9 @@ export interface Project {
   lots_analyses?: string[]
   /** Les lots auxquels on répond, dans l'ordre de leur numéro. `selected_lot` est celui que montrent tous les écrans. */
   mes_lots?: LotSuivi[]
+  /** Ce que l'acheteur a changé depuis l'analyse de chaque lot (« all » : le dossier entier) ; un lot à jour n'y est pas. `en_lecture` :
+   *  Synorix lit encore une pièce, la réponse suivra. Null dans la liste des appels d'offres. */
+  depuis_l_analyse?: { en_lecture: boolean; lots: Record<string, PieceChangee[]> } | null
   processing_status?: string
   processing_progress?: number
   processing_detail?: string

@@ -34,12 +34,10 @@ def test_la_liste_est_ecrite_avant_l_annonce_de_la_fin(db_session, test_org, mon
         return vraie(db, project_id, org_id, **options)
 
     monkeypatch.setattr(checklist_builder, "generate_checklist_from_db", temoin)
-    criteres = [{"nom": "Prix", "poids": 40}]
-    analyse = {"requirements": [{"exigence": "DC1"}], "criteres_jugement": criteres, "infos_marche": {}}
-    assert analysis._finalize_analysis(db_session, "p-fin", test_org.id, analyse, 1, 1)
+    assert analysis._finalize_analysis(db_session, "p-fin", test_org.id, [{"exigence": "DC1"}], 1, 1)
     projet = db_session.query(Project).filter(Project.id == "p-fin").one()
     assert vus == ["analyzing"]
-    assert (projet.processing_status, projet.status, projet.criteres_jugement) == ("ready", "analyzed", criteres)
+    assert (projet.processing_status, projet.status, list(projet.critical_fields)) == ("ready", "analyzed", ["_all"])
     assert len(_pieces(db_session, "p-fin")) == 5
 
 
@@ -91,11 +89,9 @@ def test_une_liste_impossible_n_empeche_pas_la_fin_de_l_analyse(db_session, test
         raise RuntimeError("base occupée")
 
     monkeypatch.setattr(checklist_builder, "generate_checklist_from_db", panne)
-    criteres = [{"nom": "Prix", "poids": 40}]
-    analyse = {"requirements": [{"exigence": "DC1"}], "criteres_jugement": criteres, "infos_marche": {}}
-    assert analysis._finalize_analysis(db_session, "p-ko", test_org.id, analyse, 1, 1)
+    assert analysis._finalize_analysis(db_session, "p-ko", test_org.id, [{"exigence": "DC1"}], 1, 1)
     projet = db_session.query(Project).filter(Project.id == "p-ko").one()
-    assert (projet.processing_status, projet.criteres_jugement) == ("ready", criteres)
+    assert (projet.processing_status, list(projet.critical_fields)) == ("ready", ["_all"])
 
 
 def test_deux_ecrans_ouverts_en_meme_temps(moteur, monkeypatch):  # noqa: F811

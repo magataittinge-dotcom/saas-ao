@@ -73,6 +73,8 @@ TABLES_INTERNES = {
 COLONNES_ECARTEES = {
     ("users", "password_hash"): "un secret, même haché",
     ("project_documents", "extracted_text"): "le texte lu dans une pièce qui est elle-même dans l'archive",
+    ("project_documents", "empreinte_texte"): "calculée sur ce texte",
+    ("projects", "lectures"): "les empreintes des pièces que l'analyse a lues",
     ("project_documents", "pdf_preview_url"): "un aperçu fabriqué à partir de cette pièce",
     ("memoires_techniques", "docx_export_url"): "jamais rempli : le Word de l'archive est refait à partir du texte",
 }
