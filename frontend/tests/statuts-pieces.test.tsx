@@ -73,7 +73,8 @@ test('les comptes d’un dossier : sa liste entière, les tableaux de prix à pa
   assert.deepEqual([pieces.total, pieces.pretes, pieces.aRenouveler, pieces.aRelire, tableaux.aRemplir], [3, 1, 1, 1, 1])
   assert.equal(premierReste(pieces, tableaux), '1 à renouveler')
   const rien = { pretes: 4, aJoindre: 0, aRenouveler: 0, aConfirmer: 0, aRelire: 0 }
-  assert.equal(premierReste({ ...rien, aJoindre: 14, aRenouveler: 2 }, { aRemplir: 1, aRelire: 0 }), '14 à joindre')
+  assert.equal(premierReste({ ...rien, aJoindre: 14, aRenouveler: 2, aConfirmer: 3 }, { aRemplir: 1, aRelire: 0 }), '14 à joindre')
+  assert.equal(premierReste({ ...rien, aRenouveler: 2, aConfirmer: 3 }, { aRemplir: 1, aRelire: 0 }), '2 à renouveler')
   assert.equal(premierReste({ ...rien, aConfirmer: 2 }, { aRemplir: 1, aRelire: 0 }), '2 à confirmer')
   assert.equal(premierReste(rien, { aRemplir: 1, aRelire: 1 }), '1 à remplir')
   assert.equal(premierReste({ ...rien, aRelire: 1 }, { aRemplir: 0, aRelire: 1 }), '2 à relire')

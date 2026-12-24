@@ -30,7 +30,7 @@ from services.vault_classifier import effective_expiry_date
 _COLONNES = (ChecklistItem.project_id, ChecklistItem.document_type_required, ChecklistItem.source_kind, ChecklistItem.document_group,
              ChecklistItem.linked_document_id, ChecklistItem.completed_project_doc_id, ChecklistItem.status, ChecklistItem.source_in_rc,
              ChecklistItem.signature_confirmed, ChecklistItem.depose_le)
-# Où chaque état se compte ; les autres (facultative, si concerné, à l'attribution) ne sont pas demandés au dépôt.
+# Où chaque état se compte ; les autres (facultative, si concerné, non concernée, à l'attribution) ne sont pas demandés au dépôt.
 _COMPTES = {"pret": "pretes", "a-joindre": "a_joindre", "a-renouveler": "a_renouveler", "a-confirmer": "a_confirmer",
             "a-signer": "a_confirmer", "a-relire": "a_relire"}
 _COMPTES_DES_TABLEAUX = {"a-joindre": "tableaux_a_remplir", "a-relire": "tableaux_a_relire"}
@@ -63,8 +63,7 @@ def _pieces_a_reunir(db: Session, organization_id: str, projets: Sequence[Projec
     lignes = (
         db.query(ChecklistItem).options(load_only(*_COLONNES))
         .join(Project, Project.id == ChecklistItem.project_id)
-        .filter(ChecklistItem.project_id.in_(remises), DU_DOSSIER_OUVERT, ChecklistItem.document_group != "synorix",
-                ChecklistItem.status != "non_applicable")
+        .filter(ChecklistItem.project_id.in_(remises), DU_DOSSIER_OUVERT)
         .all()
     ) if remises else []
     if not lignes:

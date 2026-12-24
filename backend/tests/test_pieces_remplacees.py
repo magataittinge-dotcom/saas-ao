@@ -127,6 +127,7 @@ def test_la_piece_d_une_autre_entreprise_ne_remplace_rien(client, db_session, te
     _piece(db_session, uploads, test_org.id, "urssaf_passee", "urssaf", status="expired", expiry_date=_il_y_a(20))
     for type_ in ("kbis", "urssaf"):
         _piece(db_session, uploads, "org-voisine", f"{type_}_voisine", type_, status="valid", expiry_date=_dans(170))
+    _piece(db_session, uploads, "org-voisine", "kbis_voisine_bientot", "kbis", status="valid", issued_date=_il_y_a(85))
 
     assert {d["id"]: d["remplacee"] for d in client.get("/api/documents").json()} == {"kbis_bientot": False, "urssaf_passee": False}
     stats = client.get("/api/dashboard/stats").json()

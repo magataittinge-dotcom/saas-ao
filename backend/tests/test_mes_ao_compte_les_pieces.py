@@ -99,6 +99,15 @@ def test_la_piece_arrivee_au_coffre_fort_se_compte_sans_rouvrir_le_dossier(clien
     assert db_session.get(ChecklistItem, "l-urssaf").linked_document_id is None, "la liste lit, elle n'écrit rien"
 
 
+def test_un_kbis_qui_aura_trois_mois_avant_la_remise_est_a_renouveler(client, db_session, test_org, uploads):
+    _piece(db_session, uploads, test_org.id, "kbis", "kbis", status="valid", issued_date=_il_y_a(80))
+    _ligne(db_session, "l-kbis", "kbis", "kbis", "present")
+    assert _pieces(client) == {**RIEN, "total": 1, "pretes": 1}
+    db_session.get(Project, PID).deadline = aujourdhui() + timedelta(days=30)
+    db_session.commit()
+    assert _pieces(client) == {**RIEN, "total": 1, "a_renouveler": 1}
+
+
 @pytest.mark.parametrize("statut", ["soumis", "gagné", "perdu", "sans_suite"])
 def test_un_dossier_termine_n_a_plus_de_piece_a_reunir(client, db_session, dossier, statut):
     db_session.get(Project, PID).status = statut

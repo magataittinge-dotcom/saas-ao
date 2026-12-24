@@ -49,6 +49,8 @@ test('la carte résume l’AO depuis l’analyse déjà en base, fait par fait',
   assert.equal(f.visite.reste, 'date à planifier')
   assert.equal(f.visite.action, true)
   assert.equal(f.pieces.valeur, '1 prête · 2 à joindre', 'les mots de l’étape Pièces')
+  const finitAvantLaRemise = { status: 'present', jointe: true, valable_jusqu_au: '2026-11-15' }
+  assert.equal(parId(construireCarteAO(entree({ pieces: [finitAvantLaRemise] }))).pieces.valeur, '1 à renouveler')
   assert.equal(f.criteres.valeur, 'Valeur technique\u00a060\u00a0% · Prix\u00a040\u00a0%')
   assert.equal(f.criteres.source?.document, 'RC')
   assert.equal(f.delai.valeur, '6 mois à compter de l’ordre de service')

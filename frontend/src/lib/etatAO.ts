@@ -145,8 +145,8 @@ export interface FaitAO { libelle: string; valeur: string; sens: SensAO }
 export function faitPieces(pieces: AvancementAO['pieces'] | null | undefined): FaitAO | null {
   if (!pieces || pieces.total <= 0) return null
   const { total, pretes } = pieces
-  if (pretes <= 0) return { libelle: 'Pièces', valeur: phraseComptesUtiles(comptesServeur(pieces).pieces), sens: 'ambre' }
-  return { libelle: 'Pièces', valeur: `${pretes} sur ${total} ${pluriel(pretes, 'prête', 'prêtes')}`, sens: pretes >= total ? 'vert' : 'ambre' }
+  const valeur = pretes > 0 ? `${pretes} sur ${total} ${pluriel(pretes, 'prête', 'prêtes')}` : phraseComptesUtiles(comptesServeur(pieces).pieces)
+  return { libelle: 'Pièces', valeur, sens: pretes >= total ? 'vert' : 'ambre' }
 }
 
 export interface ComptesAO {

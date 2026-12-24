@@ -84,7 +84,9 @@ test('Déposer : une pièce à confirmer part dans le dossier, et l’écran le 
   assert.match(texte, /\|Date de validité à confirmer\|· 1\|/)
 })
 
-test('Pièces : le résumé compte le tableau à remplir', () => {
-  const html = ecran(<StepVerification project={ao} />, [[['checklist', 'ao'], [kbis, prix(A_REMPLIR)]]])
-  assert.match(html, /1 pièce demandée au dépôt[^<]*elle est prête · 1 tableau de prix à remplir\.</)
+test('Pièces : le résumé compte le tableau à remplir, et la pièce qui finit avant la remise', () => {
+  const pieces = (projet: Project, ...lignes: ChecklistItem[]) => ecran(<StepVerification project={projet} />, [[['checklist', 'ao'], lignes]])
+  assert.match(pieces(ao, kbis, prix(A_REMPLIR)), /1 pièce demandée au dépôt[^<]*elle est prête · 1 tableau de prix à remplir\.</)
+  assert.match(pieces({ ...ao, echeance: { date: '2026-12-01', heure: null } }, { ...kbis, valable_jusqu_au: '2026-11-15' }),
+    /1 pièce demandée au dépôt · 1 à renouveler avant la remise\.</)
 })

@@ -135,6 +135,22 @@ def test_actualiser_garde_le_choix_du_client_et_suit_le_coffre_fort(client, db_s
     assert lignes["urssaf"].depose_le is not None and lignes["kbis"].depose_le is None
 
 
+def test_actualiser_un_dossier_deja_remis_garde_ses_pieces(client, db_session, test_org, uploads):
+    db_session.add(Project(id=PID, organization_id=test_org.id, name="AO Grèbes"))
+    db_session.add(ComplianceItem(project_id=PID, exigence_text="Joindre un extrait Kbis de moins de trois mois", category="candidature",
+                                  priority="obligatoire", status="non_couvert", lot="_commun"))
+    db_session.commit()
+    _piece(db_session, uploads, test_org.id, "kbis_remis", "kbis", status="valid", issued_date=_il_y_a(40))
+    assert [l["linked_document_id"] for l in _lire(client).values() if l["document_type_required"] == "kbis"] == ["kbis_remis"]
+    db_session.get(Project, PID).status = "soumis"
+    db_session.commit()
+    _piece(db_session, uploads, test_org.id, "kbis_neuf", "kbis", status="valid", issued_date=_il_y_a(1))
+
+    assert client.post(f"/api/projects/{PID}/checklist/regenerate").status_code == 200
+    db_session.expire_all()
+    assert [l.linked_document_id for l in db_session.query(ChecklistItem).filter_by(document_type_required="kbis")] == ["kbis_remis"]
+
+
 def test_une_piece_de_nouveau_concernee_reprend_celle_du_coffre_fort(client, db_session, test_org, uploads):
     _ligne(db_session, "l-urssaf", "urssaf", status="non_applicable")
     _piece(db_session, uploads, test_org.id, "urssaf", "urssaf", status="valid", expiry_date=_dans(100))
@@ -152,6 +168,9 @@ def test_un_dossier_deja_remis_garde_ses_pieces(client, db_session, renouvelee, 
     db_session.commit()
     assert _etat(client)[0] == "ancienne"
     assert _etat(client, chemin="export/detail")[0] == "ancienne"
+    for non_concerne in (True, False):
+        r = client.post(f"/api/projects/{PID}/checklist/l-urssaf/non-concerne", json={"non_concerne": non_concerne})
+    assert r.json()["linked_document_id"] == "ancienne", "écartée par erreur, puis reprise"
 
 
 def test_jamais_la_piece_d_une_autre_entreprise(client, db_session, test_org, uploads):
