@@ -70,7 +70,7 @@ test('résumé des pièces : « À relire » a sa case et son compte, hors de «
 
 test('l’écran Export prend les comptes de l’étape Pièces, et « Aucune pièce n’est encore jointe » du contenu du dossier', () => {
   const src = sansCommentaires(lire('src/routes/project/StepExport.tsx'))
-  assert.match(src, /comptesDetailles\(piecesVisibles, echeance\)/)
+  assert.match(src, /\{ pieces: comptes, tableaux \} = comptesDuDossier\(detail\.checklist_items, echeance\)/)
   assert.match(src, /phraseHorsDossier\(comptes, tableaux\), phraseAVerifier\(comptes, tableaux\)/)
   assert.match(src, /detail\.pieces_zip\.every\(\(p\) => p\.genre === 'memoire'\)/)
   assert.match(src, /notePiece\(item\)/)

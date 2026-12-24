@@ -46,9 +46,16 @@ class UnitesAO(BaseModel):
 
 
 class PiecesAO(BaseModel):
-    """Pièces du coffre-fort demandées par l'AO (hors « non applicable ») et celles qui sont prêtes."""
+    """Les pièces demandées au dépôt, comptées comme à l'étape Pièces (frontend/src/lib/resumePieces.ts) ; les tableaux de prix à
+    part, hors du total. Null pour un AO terminé, ou qui n'a pas encore de liste."""
     total: int
-    pretes: int
+    pretes: int = 0
+    a_joindre: int = 0
+    a_renouveler: int = 0       # validité passée, ou finie avant la remise
+    a_confirmer: int = 0        # date de fin ou signature
+    a_relire: int = 0
+    tableaux_a_remplir: int = 0
+    tableaux_a_relire: int = 0
 
 
 class AvancementAO(BaseModel):

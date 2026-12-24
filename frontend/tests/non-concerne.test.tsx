@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
-import { piecesComptees } from '@/components/project/NonConcerne'
+import { comptesDuDossier } from '@/lib/resumePieces'
 import type { ChecklistItem } from '@/types'
 import { ecran } from './outils/ecran'
 
@@ -14,8 +14,8 @@ const ligne = (over: Partial<ChecklistItem>): ChecklistItem => ({
 })
 
 test('la pièce « Non concerné » sort des comptes', () => {
-  const items = [ligne({ id: 'a' }), ligne({ id: 'b', status: 'non_applicable' }), ligne({ id: 'c', status: 'present' })]
-  assert.deepEqual(piecesComptees(items).map((i) => i.id), ['a', 'c'])
+  const { pieces } = comptesDuDossier([ligne({ id: 'a' }), ligne({ id: 'b', status: 'non_applicable' }), ligne({ id: 'c', status: 'present', jointe: true })], null)
+  assert.deepEqual([pieces.total, pieces.aJoindre, pieces.pretes, pieces.autres], [2, 1, 1, 0])
 })
 
 test('pièce du coffre : bouton « Non concerné », puis « Je suis concerné »', () => {

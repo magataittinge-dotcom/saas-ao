@@ -225,10 +225,22 @@ export interface LotOption {
   tranches?: string[]    // ["Tranche ferme: Existant école", ...] (AMÉLIORATION 7)
 }
 
+/** Les pièces demandées au dépôt d'un AO, comptées par le serveur comme à l'étape Pièces ; les tableaux de prix à part, hors du total. */
+export interface PiecesAO {
+  total: number
+  pretes: number
+  a_joindre: number
+  a_renouveler: number
+  a_confirmer: number
+  a_relire: number
+  tableaux_a_remplir: number
+  tableaux_a_relire: number
+}
+
 /** Ce que la liste « Mes AO » affiche en plus de l'étape (GET /projects ; null ailleurs ; chaque champ null = la donnée n'existe pas). */
 export interface AvancementAO {
   unites: { analyses: number; memoires: number }
-  pieces: { total: number; pretes: number } | null
+  pieces: PiecesAO | null
   plan_valide_le: string | null
   memoire_ecrit_le: string | null
 }

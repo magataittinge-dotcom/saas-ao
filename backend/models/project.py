@@ -51,6 +51,8 @@ TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF})
 #     "analyzed" (compliance items extracted, ready for candidature)
 # The frontend maps each value to a label/colour in STATUS_MAP.
 
+# L'AO se prépare encore : les statuts « en cours » des écrans (STATUTS_EN_COURS, frontend/src/lib/echeance.ts).
+STATUTS_OUVERTS = ("brouillon", "en_cours", "analyzed")
 # Le dossier est parti chez l'acheteur : ses pièces sont celles qui y sont.
 STATUTS_REMIS = ("soumis", "gagné", "perdu")
 

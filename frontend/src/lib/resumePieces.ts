@@ -24,6 +24,9 @@ export interface ComptesPieces {
   autres: number
 }
 
+/** Ce qu'il faut savoir des pièces pour dire ce qui reste : aussi ce que le serveur compte pour Mes AO. */
+export type EtatDesPieces = Pick<ComptesPieces, 'pretes' | 'aJoindre' | 'aRenouveler' | 'aConfirmer' | 'aRelire'>
+
 export function comptesDetailles(pieces: readonly EntreeStatutPiece[], echeance: string | null): ComptesPieces {
   const c = { pretes: 0, aJoindre: 0, aRenouveler: 0, perimees: 0, aConfirmer: 0, aRelire: 0, autres: 0 }
   for (const p of pieces) {
@@ -90,17 +93,25 @@ export interface ComptesTableaux {
   aRelire: number
 }
 
+export type EtatDesTableaux = Pick<ComptesTableaux, 'aRemplir' | 'aRelire'>
+
 /** Les tableaux de prix (DPGF, BPU, DQE) : hors du score du serveur, donc comptés à part, avec les mêmes statuts. */
 export function comptesTableaux(lignes: readonly EntreeStatutPiece[]): ComptesTableaux {
   const { total, aJoindre, aRelire } = comptesDetailles(lignes, null)
   return { total, aRemplir: aJoindre, aRelire }
 }
 
+/** Les comptes d'un dossier, sur sa liste entière : les pièces que l'entreprise fournit ou complète, et les tableaux de prix à part. */
+export function comptesDuDossier(lignes: readonly (EntreeStatutPiece & { document_group?: string })[], echeance: string | null): { pieces: ComptesPieces; tableaux: ComptesTableaux } {
+  const du = (...groupes: string[]) => lignes.filter((l) => groupes.includes(l.document_group ?? 'fournir'))
+  return { pieces: comptesDetailles(du('fournir', 'completer'), echeance), tableaux: comptesTableaux(du('workflow')) }
+}
+
 /** « 1 tableau de prix », « 2 tableaux de prix » ; aucun, `null`. */
 export const nTableaux = (n: number): string | null => (n > 0 ? `${n} ${n > 1 ? 'tableaux' : 'tableau'} de prix` : null)
 
 /** « 1 tableau de prix à remplir · 2 tableaux de prix à relire » : ce qu'il en reste à faire ; rien, `null`. */
-export function phraseTableaux({ aRemplir, aRelire }: ComptesTableaux): string | null {
+export function phraseTableaux({ aRemplir, aRelire }: EtatDesTableaux): string | null {
   return [aRemplir > 0 && `${nTableaux(aRemplir)} à remplir`, aRelire > 0 && `${nTableaux(aRelire)} à relire`].filter(Boolean).join(' · ') || null
 }
 
@@ -143,7 +154,7 @@ export function phraseResumePieces(c: ComptesPieces, tableaux?: ComptesTableaux)
 }
 
 /** Le bilan de la barre du bas : seulement ce qui se compte (« 3 prêtes · 11 à joindre »), jamais « 0 prête ». */
-export function phraseComptesUtiles(c: ComptesPieces, tableaux?: ComptesTableaux): string {
+export function phraseComptesUtiles(c: EtatDesPieces, tableaux?: EtatDesTableaux): string {
   return [
     c.pretes > 0 ? `${c.pretes} ${c.pretes > 1 ? 'prêtes' : 'prête'}` : null,
     c.aJoindre > 0 ? `${c.aJoindre} à joindre` : null,
@@ -152,4 +163,14 @@ export function phraseComptesUtiles(c: ComptesPieces, tableaux?: ComptesTableaux
     c.aRelire > 0 ? `${c.aRelire} à relire` : null,
     tableaux ? phraseTableaux(tableaux) : null,
   ].filter(Boolean).join(' · ')
+}
+
+/** Le premier reste de l'étape Pièces, sous son nom dans le fil des étapes : « 14 à joindre », sinon « 1 à renouveler »… ; `null` :
+ *  tout est prêt. */
+export function premierReste(c: EtatDesPieces, t: EtatDesTableaux): string | null {
+  const restes: [number, string][] = [
+    [c.aJoindre, 'à joindre'], [c.aRenouveler, 'à renouveler'], [c.aConfirmer, 'à confirmer'], [t.aRemplir, 'à remplir'], [c.aRelire + t.aRelire, 'à relire'],
+  ]
+  const reste = restes.find(([n]) => n > 0)
+  return reste ? reste.join(' ') : null
 }

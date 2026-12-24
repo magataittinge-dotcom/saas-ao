@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { dateFr, noteValidite, signatureAConfirmer, statutDocument, statutPiece } from '@/lib/statutPiece'
-import { comptesDetailles, phraseComptesUtiles } from '@/lib/resumePieces'
+import { comptesDetailles, comptesDuDossier, phraseComptesUtiles, premierReste } from '@/lib/resumePieces'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import { FileCard } from '@/components/common/FileCard'
 import type { ChecklistItem, Document } from '@/types'
@@ -53,6 +53,31 @@ test('« Prêt » exige un fait : le fichier dans le dossier ; sans lui, la piè
   assert.equal(statutPiece({ status: 'present', jointe: false }).code, 'a-joindre')
   assert.equal(statutPiece({ status: 'warning', jointe: false }).code, 'a-joindre')
   assert.equal(statutPiece({ status: 'warning', jointe: true }).texte, 'Date de validité à confirmer')
+})
+
+test('le serveur, qui compte les pièces pour Mes AO, suit la même règle : les mêmes cas éprouvent les deux', () => {
+  // backend/tests/test_mes_ao_compte_les_pieces.py lit ce fichier : de la ligne enregistrée à ce que la route en dit, puis à l'état
+  const cas: { cas: string; code: string; fin?: string; remise?: string; ligne: Record<string, unknown>; lue: Record<string, unknown> }[] = JSON.parse(lire('tests/statuts-pieces.json'))
+  assert.ok(cas.length >= 17)
+  for (const c of cas) {
+    const lue = { status: 'manquant', valable_jusqu_au: c.fin, ...c.ligne, ...c.lue }
+    assert.equal(statutPiece(lue as Parameters<typeof statutPiece>[0], c.remise).code, c.code, c.cas)
+  }
+})
+
+test('les comptes d’un dossier : sa liste entière, les tableaux de prix à part, et le premier reste dit par son nom', () => {
+  const { pieces, tableaux } = comptesDuDossier([
+    { status: 'present', jointe: true }, { status: 'expire', document_group: 'fournir' }, { status: 'warning', jointe: true, a_relire: true, document_group: 'completer' },
+    { status: 'manquant', document_group: 'workflow' }, { status: 'non_applicable', document_group: 'synorix' },
+  ], null)
+  assert.deepEqual([pieces.total, pieces.pretes, pieces.aRenouveler, pieces.aRelire, tableaux.aRemplir], [3, 1, 1, 1, 1])
+  assert.equal(premierReste(pieces, tableaux), '1 à renouveler')
+  const rien = { pretes: 4, aJoindre: 0, aRenouveler: 0, aConfirmer: 0, aRelire: 0 }
+  assert.equal(premierReste({ ...rien, aJoindre: 14, aRenouveler: 2 }, { aRemplir: 1, aRelire: 0 }), '14 à joindre')
+  assert.equal(premierReste({ ...rien, aConfirmer: 2 }, { aRemplir: 1, aRelire: 0 }), '2 à confirmer')
+  assert.equal(premierReste(rien, { aRemplir: 1, aRelire: 1 }), '1 à remplir')
+  assert.equal(premierReste({ ...rien, aRelire: 1 }, { aRemplir: 0, aRelire: 1 }), '2 à relire')
+  assert.equal(premierReste(rien, { aRemplir: 0, aRelire: 0 }), null)
 })
 
 test('une signature demandée se confirme : la pièce est dans le dossier, elle n’est pas « Prête » pour autant', () => {

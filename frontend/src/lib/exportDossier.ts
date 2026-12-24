@@ -4,7 +4,7 @@
 // et « dont M confirmées par vous » seulement si M > 0. Synorix ne pose jamais
 // « confirmée » tout seul : seul le geste de l'utilisateur.
 
-import { nTableaux, phraseTableaux, type ComptesPieces, type ComptesTableaux } from '@/lib/resumePieces'
+import { nTableaux, phraseTableaux, type ComptesPieces, type ComptesTableaux, type EtatDesPieces, type EtatDesTableaux } from '@/lib/resumePieces'
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 
@@ -94,8 +94,8 @@ export function phraseAVerifier(c: ComptesPieces, tableaux: ComptesTableaux = SA
  * alerte). Chaque reste est nommé, jamais « N points de contrôle » ; « prêt » seulement quand rien ne reste, mémoire compris.
  */
 export function ligneEtatDossier({ pieces: c, tableaux, memoire }: {
-  pieces: ComptesPieces
-  tableaux: ComptesTableaux
+  pieces: EtatDesPieces
+  tableaux: EtatDesTableaux
   /** Ce qui reste du mémoire technique ; `null` : rien. */
   memoire: 'à rédiger' | 'à compléter' | null
 }): string {

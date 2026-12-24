@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from config import get_settings
 from models.document import Document
 from models.notification import NOTIFICATION_TYPES, Notification
-from models.project import Project
+from models.project import STATUTS_OUVERTS, Project
 from services import heure_paris
 from services.echeance import echeance_de, jour_de, limite_de
 from services.journaux import motif
@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 _EXPIRING_WINDOW_DAYS = 30
 _RELANCE_DAYS = 30
 RELANCE_30J = "relance_30j"      # une seule par AO : sa dedup_key, « relance_30j:<id de l'AO> », le retient
-STATUTS_OUVERTS = ("brouillon", "en_cours", "analyzed")
 _TITRE_MAX = 255                 # notifications.titre
 _NOM_MAX = 120
 

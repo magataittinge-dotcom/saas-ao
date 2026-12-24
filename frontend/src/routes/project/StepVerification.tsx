@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { Lock, RefreshCw } from 'lucide-react'
 import { api } from '@/services/api'
+import { useChecklist } from '@/hooks/useChecklist'
 import { useCompleteStep } from '@/hooks/useProject'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
@@ -17,10 +18,9 @@ import { actionEtape } from '@/lib/intelligence/action'
 import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
-import { comptesDetailles, comptesTableaux, phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
+import { comptesDuDossier, phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
 import VaultPickerModal from '@/components/project/VaultPickerModal'
 import PanneauSource, { type SelectionSource } from '@/components/project/source/PanneauSource'
-import { piecesComptees } from '@/components/project/NonConcerne'
 import { echeanceAO } from '@/lib/echeance'
 import type { Project, ChecklistItem, Document } from '@/types'
 import { messageActualisation, type EtatActualisation } from '@/lib/actualisation'
@@ -41,13 +41,7 @@ export default function StepVerification({ project }: Props) {
   const isAlreadyDone = project.completed_steps?.['4'] === true
   const decisionPrise = project.completed_steps?.['3'] === true || project.status === 'sans_suite'
 
-  const requetePieces = useQuery({
-    queryKey: ['checklist', project.id],
-    queryFn: async () => {
-      const { data } = await api.get<ChecklistItem[]>(`/projects/${project.id}/checklist`)
-      return data
-    },
-  })
+  const requetePieces = useChecklist(project.id)
   const { isLoading } = requetePieces
   const items = useMemo(() => requetePieces.data ?? [], [requetePieces.data])
 
@@ -78,33 +72,25 @@ export default function StepVerification({ project }: Props) {
   const vaultItems = groups.fournir
   const templateItems = groups.completer
 
-  // Complétion = pièces sous responsabilité de l'entreprise (fournir + completer),
-  // hors « Non concerné » (comme le score du serveur).
-  const scored = piecesComptees([...vaultItems, ...templateItems])
   // « Prêt » : fait vérifié par le serveur (plan du ZIP), comme à l'Export. Les pièces
   // « Si concerné », « Facultatif » et « Pour l'attribution » ne sont pas à joindre maintenant.
   const echeance = echeanceAO(project)?.date?.slice(0, 10) ?? null
-  // UN SEUL calcul des comptes (résumé, barre du bas, liste, Décider, Déposer)
-  const comptes = comptesDetailles(scored, echeance)
-  const tableaux = comptesTableaux(groups.workflow)
+  // UN SEUL calcul des comptes (résumé, barre du bas, fil des étapes, Décider, Déposer)
+  const { pieces: comptes, tableaux } = comptesDuDossier(items, echeance)
 
   // ── Mutations ───────────────────────────────────────────────────
   const refresh = () => relireAO(queryClient, project.id)
 
   // R18 — « Actualiser » dit ce qu'il a fait : en cours, à jour, ou combien de pièces au lieu de combien.
   const [actualisation, setActualisation] = useState<EtatActualisation | null>(null)
-  const nombreDePieces = (liste: ChecklistItem[]): number => {
-    const suivies = liste.filter((i) => ['fournir', 'completer'].includes(i.document_group ?? 'fournir'))
-    return comptesDetailles(piecesComptees(suivies), echeance).total
-  }
   const actualiser = async () => {
     const avant = comptes.total
     setActualisation({ etat: 'en_cours' })
     try {
       await api.post(`/projects/${project.id}/checklist/regenerate`)
       await refresh()
-      const apres = nombreDePieces(queryClient.getQueryData<ChecklistItem[]>(['checklist', project.id]) ?? [])
-      setActualisation({ etat: 'fait', avant, apres })
+      const { pieces } = comptesDuDossier(queryClient.getQueryData<ChecklistItem[]>(['checklist', project.id]) ?? [], echeance)
+      setActualisation({ etat: 'fait', avant, apres: pieces.total })
     } catch {
       setActualisation({ etat: 'echec' })
     }

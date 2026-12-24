@@ -11,13 +11,16 @@
 //   - « À la une » = la prochaine remise à venir ; aucune à venir : pas de bloc ;
 //   - la phrase et les faits viennent de la même source ; les accords suivent le nombre ;
 //   - un seul vocabulaire : étape Pièces = « Réunir les pièces », étape Export = « Télécharger le dossier » ;
-//   - tant que des pièces restent à joindre, l'action d'un AO au mémoire écrit est « Réunir les pièces » (décision 110).
+//   - tant que des pièces restent à réunir (à joindre, à renouveler, à confirmer, à relire, un tableau de prix à remplir),
+//     l'action d'un AO au mémoire écrit est « Réunir les pièces » (décision 110).
 //
 // Tout est déterministe (aucune IA) et lit GET /projects. `estEnCours` et `estEnCoursOuvert` (lib/echeance.ts) ne s'importent
 // plus ailleurs qu'ici : garde-fou « etat-ao-hors-module ».
 import { echeanceAO, etatEcheance, JOURS_PROCHE, STATUTS_EN_COURS, type Echeance } from '@/lib/echeance'
+import { ligneEtatDossier } from '@/lib/exportDossier'
 import { actionEtape, ROUTES_ETAPES, texteEtape } from '@/lib/intelligence/action'
-import type { AvancementAO, Project, ProjectStatus } from '@/types'
+import { phraseComptesUtiles, premierReste } from '@/lib/resumePieces'
+import type { AvancementAO, PiecesAO, Project, ProjectStatus } from '@/types'
 
 export type EtatAO = 'en_cours' | 'a_mettre_a_jour' | 'termine'
 /** Le sens (couleur d'état) qui accompagne le mot : jamais la couleur seule. */
@@ -78,15 +81,24 @@ const FERMES: Record<string, { libelle: string; sens: SensAO; phrase: string }> 
 
 const pluriel = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs : un)
 
-/** Ce qu'il reste à joindre, d'après le serveur ; null quand il ne le sait pas. */
-const piecesAJoindre = (a: AvancementAO | null | undefined): number | null =>
-  a?.pieces && a.pieces.total > 0 ? Math.max(0, a.pieces.total - a.pieces.pretes) : null
+/** Les comptes du serveur, dans la forme de ceux de l'étape Pièces (lib/resumePieces.ts). */
+const comptesServeur = (p: PiecesAO) => ({
+  pieces: { pretes: p.pretes, aJoindre: p.a_joindre, aRenouveler: p.a_renouveler, aConfirmer: p.a_confirmer, aRelire: p.a_relire },
+  tableaux: { aRemplir: p.tableaux_a_remplir, aRelire: p.tableaux_a_relire },
+})
 
-/** La phrase de l'étape « Télécharger le dossier » : elle dit s'il reste des pièces à joindre (même source que le fait « Pièces »). */
+/** Ce qu'il reste à faire à l'étape Pièces, dans les mots de l'étape Déposer ; null : rien, ou le serveur ne le sait pas. */
+function resteDesPieces(a: AvancementAO | null | undefined): string | null {
+  if (!a?.pieces) return null
+  const { pieces, tableaux } = comptesServeur(a.pieces)
+  return premierReste(pieces, tableaux) && ligneEtatDossier({ pieces, tableaux, memoire: null })
+}
+
+/** La phrase de l'étape « Télécharger le dossier » : elle dit ce qu'il reste des pièces (même source que le fait « Pièces »). */
 function phraseExport(p: ProjetLu): string {
-  const reste = piecesAJoindre(p.avancement)
-  if (reste && reste > 0) return `Le mémoire est écrit. ${reste} ${pluriel(reste, 'pièce reste', 'pièces restent')} à joindre avant de télécharger le dossier.`
-  return 'Le dossier est prêt : il reste à le télécharger, puis à le déposer sur la plateforme de l’acheteur.'
+  const reste = resteDesPieces(p.avancement)
+  return reste ? `Le mémoire est écrit. ${reste}.`
+    : 'Le dossier est prêt\u00a0: il reste à le télécharger, puis à le déposer sur la plateforme de l’acheteur.'
 }
 
 /** Tout ce qu'un écran affiche d'un AO : son état, son mot, son action, sa phrase. UN seul calcul. */
@@ -109,10 +121,9 @@ export function lectureAO(p: ProjetLu, maintenant: Date = new Date()): LectureAO
     }
   }
   const a = actionEtape(p)
-  // Décision 110 du fondateur : le mémoire est écrit mais des pièces restent à joindre → l'action mène à l'étape Pièces, à
-  // son verbe ; « Télécharger le dossier » revient quand plus aucune n'est à joindre. Le fil, lui, ne change pas.
-  const reste = a.segment === 'export' ? piecesAJoindre(p.avancement) : null
-  const action: ActionAO = reste && reste > 0
+  // Décision 110 du fondateur : le mémoire est écrit mais des pièces restent à réunir → l'action mène à l'étape Pièces, à
+  // son verbe ; « Télécharger le dossier » revient quand il n'en reste plus. Le fil, lui, ne change pas.
+  const action: ActionAO = a.segment === 'export' && resteDesPieces(p.avancement)
     ? { verbe: 'Réunir les pièces', segment: ROUTES_ETAPES[3], statut: false }
     : { verbe: a.verbe, segment: a.segment, statut: false }
   return {
@@ -129,11 +140,12 @@ export function lienAO(p: ProjetLu & Pick<Project, 'id'>, maintenant: Date = new
 
 export interface FaitAO { libelle: string; valeur: string; sens: SensAO }
 
-/** Le fait « Pièces », accordé : « 1 sur 15 prête », « 3 sur 15 prêtes », « 15 à joindre » (jamais « 0 sur 15 prête »). */
+/** Le fait « Pièces », accordé : « 1 sur 15 prête », « 3 sur 15 prêtes » ; aucune prête, ce qui reste (« 15 à joindre », jamais
+ *  « 0 sur 15 prête »). */
 export function faitPieces(pieces: AvancementAO['pieces'] | null | undefined): FaitAO | null {
   if (!pieces || pieces.total <= 0) return null
   const { total, pretes } = pieces
-  if (pretes <= 0) return { libelle: 'Pièces', valeur: `${total} à joindre`, sens: 'ambre' }
+  if (pretes <= 0) return { libelle: 'Pièces', valeur: phraseComptesUtiles(comptesServeur(pieces).pieces), sens: 'ambre' }
   return { libelle: 'Pièces', valeur: `${pretes} sur ${total} ${pluriel(pretes, 'prête', 'prêtes')}`, sens: pretes >= total ? 'vert' : 'ambre' }
 }
 

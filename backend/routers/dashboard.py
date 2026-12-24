@@ -4,7 +4,7 @@ from sqlalchemy import func, case
 
 from database import get_db
 from models.user import User
-from models.project import Project
+from models.project import STATUTS_OUVERTS, Project
 from models.document import Document
 from routers.auth import get_auth_user
 from services.cache import org_cache
@@ -34,7 +34,7 @@ def _compteurs_des_ao(db: Session, org_id: str) -> dict:
     en_cours, soumis, gagnes, decides = db.query(
         # 1.14 — « en cours » : même définition que les écrans (brouillon, en
         # cours, analysé) ; un AO analysé sans décision est bien en cours.
-        func.sum(case((Project.status.in_(["brouillon", "en_cours", "analyzed"]), 1), else_=0)),
+        func.sum(case((Project.status.in_(STATUTS_OUVERTS), 1), else_=0)),
         # Audit #11 — « soumis ce mois » = DÉPOSÉ ce mois (depose_at) : un AO
         # gagné/perdu reste compté ; un vieux dépôt encore « soumis » ne l'est pas.
         func.sum(case((Project.depose_at >= debut_du_mois(), 1), else_=0)),

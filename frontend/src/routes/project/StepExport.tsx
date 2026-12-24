@@ -15,7 +15,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
-import { cartePrix, cartesPieces, comptesDetailles, comptesTableaux, etatDeStatut } from '@/lib/resumePieces'
+import { cartePrix, cartesPieces, comptesDuDossier, etatDeStatut } from '@/lib/resumePieces'
 import ExigencesDuDossier, { type ExigenceExport } from '@/components/project/ExigencesDuDossier'
 import {
   ligneEtatDossier, lignesDuScore, lireAvertissementsExport, phraseAVerifier, phraseDepot, phraseHorsDossier, resumeExigences, type GroupeExigences,
@@ -310,9 +310,8 @@ export default function StepExport({ project }: Props) {
   const sourceEcheance = echeanceAO(project)
   const echeance = sourceEcheance?.date?.slice(0, 10) ?? null
   const piecesVisibles = lignesDuScore(detail.checklist_items).filter((p) => p.status !== 'non_applicable')
-  const comptes = comptesDetailles(piecesVisibles, echeance)
   const lignesPrix = detail.checklist_items.filter(estTableauDePrix)
-  const tableaux = comptesTableaux(lignesPrix)
+  const { pieces: comptes, tableaux } = comptesDuDossier(detail.checklist_items, echeance)
 
   // Les pièces, rangées sous leur état (dans l'ordre où les états apparaissent) ; la date de chacune se lit sur sa ligne.
   const groupesPieces: { lu: ReturnType<typeof etatDeStatut>; pieces: { item: ChecklistItem; validite: string | null }[] }[] = []

@@ -2,8 +2,9 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/services/api'
 import { Bouton } from '@/components/ui/bouton'
+import { useChecklist } from '@/hooks/useChecklist'
 import { construireCarteAO, heureLisible, type ChampsCritiquesCarte, type ConditionsCarte, type FaitCarte, type SourceFait } from '@/lib/carteAO'
-import type { ChecklistItem, Project } from '@/types'
+import type { Project } from '@/types'
 
 /** Présentation seule : les faits déjà calculés, aucune couleur écrite ici (styles/pieces.css). */
 export function CarteAO30sVue({
@@ -55,11 +56,7 @@ function useLecturesFaitsAO(project: Project) {
     staleTime: 60_000,
     enabled: prete,
   })
-  const lecturePieces = useQuery<ChecklistItem[]>({
-    queryKey: ['checklist', project.id],
-    queryFn: async () => (await api.get<ChecklistItem[]>(`/projects/${project.id}/checklist`)).data,
-    enabled: prete,
-  })
+  const lecturePieces = useChecklist(project.id, prete)
   const lectureScore = useQuery<ScorePayload>({
     queryKey: ['synorix-score', project.id],
     queryFn: async () => (await api.get<ScorePayload>(`/projects/${project.id}/synorix-score`)).data,
