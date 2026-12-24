@@ -1046,7 +1046,7 @@ def _finalize_analysis(
     # Audit #12 — notification sobre « analyse terminée » (in-app + email),
     # même canal que memoire_ready. Best-effort : n'échoue jamais le run.
     try:
-        from services.notifications import notify as _notify
+        from services.notifications import emettre, nom_court
         corps = (
             f"L'analyse du DCE « {project.name} » est terminée : "
             f"{_accord(len(requirements), 'exigence relevée', 'exigences relevées')}"
@@ -1055,11 +1055,10 @@ def _finalize_analysis(
         )
         if failed_lots:
             corps += f" {_accord(len(failed_lots), 'lot', 'lots')} à relancer depuis l'écran d'analyse."
-        _notify(
-            db, org_id, "analysis_ready",
-            titre=f"Analyse terminée — {project.name}",
+        emettre(
+            db, org_id, "analysis_ready", project_id=project_id,
+            titre=f"Analyse terminée — {nom_court(project.name)}",
             corps=corps,
-            send_email=True,
         )
         db.commit()
     except Exception:

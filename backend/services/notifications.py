@@ -1,34 +1,40 @@
 """
 Notifications sobres (C23) — in-app + email.
 
-  • notify() : émission avec dedup_key (idempotence) ; l'appelant committe.
-  • Email via SMTP configuré en env vars (SMTP_HOST/PORT/USER/PASSWORD/FROM).
-    SMTP absent → in-app seul + warning loggé. Un échec d'envoi ne perd
-    JAMAIS la notification in-app et ne fait JAMAIS crasher l'appelant.
-  • run_daily_scan() : deadlines J-3/J-1 (colonne projects.deadline),
+  • notify() : émission avec dedup_key (idempotence) ; l'appelant committe. L'e-mail demandé n'est que mis en file, dans
+    la même transaction : il part après elle, une seule fois, du worker (services/file_emails.py).
+  • emettre() : la même, qui n'échoue jamais. Prévenir ne vaut pas de perdre ce que l'appelant enregistre avec elle.
+  • Email via SMTP configuré en env vars (SMTP_HOST/PORT/USER/PASSWORD/FROM). SMTP absent → in-app seul + warning loggé.
+  • run_daily_scan() : remises à 3 jours ou moins (services/echeance.py : la date saisie, sinon celle de l'analyse),
     documents expirants (30 j), relance à J+30 après dépôt.
 
 Ton : sobre, factuel, jamais marketing (CLAUDE.md).
 """
 import logging
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import List, Optional
 
+from sqlalchemy import and_, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from config import get_settings
 from models.document import Document
 from models.notification import NOTIFICATION_TYPES, Notification
 from models.project import Project
-from models.user import User
-from services.heure_paris import aujourdhui
+from services import heure_paris
+from services.echeance import echeance_de, jour_de, limite_de
 from services.journaux import motif
+from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
 _EXPIRING_WINDOW_DAYS = 30
 _RELANCE_DAYS = 30
 RELANCE_30J = "relance_30j"      # une seule par AO : sa dedup_key, « relance_30j:<id de l'AO> », le retient
+STATUTS_OUVERTS = ("brouillon", "en_cours", "analyzed")
+_TITRE_MAX = 255                 # notifications.titre
+_NOM_MAX = 120
 
 
 # ─── Email ────────────────────────────────────────────────────────────────────
@@ -43,12 +49,18 @@ def _send_email(to: List[str], subject: str, body: str) -> None:
     import smtplib
     import ssl
     from email.message import EmailMessage
+    from email.utils import formatdate, make_msgid, parseaddr
 
     s = get_settings()
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = s.SMTP_FROM
     msg["To"] = ", ".join(to)
+    # Sans date ni identifiant, un message passe plus facilement pour un indésirable ; sans `domain`, l'identifiant
+    # dirait le nom du serveur. « auto-generated » : une réponse d'absence ne revient pas dans notre boîte.
+    msg["Date"] = formatdate()
+    msg["Message-ID"] = make_msgid(domain=parseaddr(s.SMTP_FROM)[1].rpartition("@")[2] or "localhost")
+    msg["Auto-Submitted"] = "auto-generated"
     msg.set_content(body + "\n\n— Synorix")
 
     with smtplib.SMTP(s.SMTP_HOST, int(s.SMTP_PORT or 587), timeout=10) as smtp:
@@ -60,7 +72,20 @@ def _send_email(to: List[str], subject: str, body: str) -> None:
         smtp.send_message(msg)
 
 
+def lien_de(type: str, project_id: Optional[str]) -> Optional[str]:
+    """La page de l'appli où mène une notification, dans la cloche et dans l'e-mail ; None : elle ne mène nulle part."""
+    if project_id:
+        return f"/projects/{project_id}" + {"analysis_ready": "/analysis", "memoire_ready": "/memoire"}.get(type, "")
+    return {"doc_expiring": "/vault", "export_donnees": "/settings"}.get(type)
+
+
 # ─── Émission ─────────────────────────────────────────────────────────────────
+
+def nom_court(nom: str) -> str:
+    """Le nom d'un AO ou d'une pièce dans un titre. Un AO né d'un avis porte son objet, jusqu'à 500 caractères : le titre
+    ne tenait plus dans sa colonne, et le mémoire rédigé dans la même transaction se perdait."""
+    return abreger(nom, _NOM_MAX)
+
 
 def notify(
     db: Session,
@@ -71,126 +96,134 @@ def notify(
     corps: str = "",
     dedup_key: Optional[str] = None,
     send_email: bool = False,
+    project_id: Optional[str] = None,
 ) -> Optional[Notification]:
-    """Émet une notification in-app (+ email si demandé et SMTP configuré).
+    """Émet une notification in-app (+ e-mail mis en file si demandé et SMTP configuré).
 
     Retourne None si la dedup_key a déjà été émise (idempotence).
-    L'appelant est responsable du commit."""
+    L'appelant est responsable du commit : sans lui, ni notification ni e-mail. Écrite sous un point de reprise : une
+    ligne que la base refuse lève ici, et le reste de la transaction de l'appelant tient."""
     if type not in NOTIFICATION_TYPES:
         raise ValueError(f"Type de notification inconnu : {type!r}")
 
-    if dedup_key:
-        exists = db.query(Notification).filter(
-            Notification.dedup_key == dedup_key,
-        ).first()
-        if exists:
-            return None
+    if dedup_key and db.query(Notification.id).filter(Notification.dedup_key == dedup_key).first():
+        return None
 
+    en_file = send_email and _smtp_configured()
+    if send_email and not en_file:
+        logger.warning("SMTP non configuré — notification %s émise in-app seulement", type)
     notification = Notification(
-        organization_id=organization_id,
-        type=type, titre=titre, corps=corps, dedup_key=dedup_key,
+        organization_id=organization_id, project_id=project_id, type=type,
+        titre=abreger(titre, _TITRE_MAX), corps=corps, dedup_key=dedup_key,
+        email_apres=datetime.utcnow() if en_file else None,
     )
-    db.add(notification)
-
-    if send_email:
-        if not _smtp_configured():
-            logger.warning(
-                "SMTP non configuré — notification %s émise in-app seulement", type,
-            )
-        else:
-            try:
-                recipients = [
-                    u.email for u in db.query(User).filter(
-                        User.organization_id == organization_id,
-                    ).all() if u.email
-                ]
-                if recipients:
-                    _send_email(recipients, titre, corps)
-            except Exception as exc:
-                # L'email est best-effort : l'in-app est déjà en base.
-                logger.warning("Envoi email notification %s échoué : %s", type, motif(exc))
-
+    try:
+        with db.begin_nested():
+            db.add(notification)
+    except IntegrityError:
+        if not dedup_key:
+            raise
+        return None                      # émise au même instant par un autre passage : l'unicité de la clé tranche
     return notification
+
+
+def emettre(db: Session, organization_id: str, type: str, **contenu) -> bool:
+    """`notify` avec son e-mail, sans jamais lever : une notification que la base refuse va au journal, et n'emporte ni le
+    mémoire rédigé dans la même transaction, ni les alertes des autres entreprises. Vrai si elle est émise."""
+    db.flush()                           # ce que l'appelant a en attente échoue chez lui, sous son vrai motif
+    try:
+        return notify(db, organization_id, type, send_email=True, **contenu) is not None
+    except Exception as exc:
+        logger.error("ALERTE notifications : « %s » non émise (org=%s, %s)", type, organization_id, motif(exc))
+        return False
 
 
 # ─── Scan quotidien ───────────────────────────────────────────────────────────
 
-def run_daily_scan(db: Session, today: Optional[date] = None) -> int:
-    """Deadlines J-3/J-1, documents expirants, relance 30 j après dépôt.
+def _remises_proches(db: Session, maintenant: datetime) -> list[tuple]:
+    """(AO, échéance, jours restants) des AO ouverts à trois jours ou moins de leur remise, l'heure limite pas encore passée."""
+    today = maintenant.date()
+    ouverts = db.query(
+        Project.id, Project.organization_id, Project.name, Project.deadline, Project.critical_fields,
+        Project.selected_lot, Project.infos_marche,
+    ).filter(
+        Project.status.in_(STATUTS_OUVERTS),
+        Project.deleted_at.is_(None),
+        or_(Project.deadline.is_(None),          # la date est peut-être dans le règlement lu par l'analyse
+            and_(Project.deadline >= today, Project.deadline <= today + timedelta(days=3))),
+    )
+    proches = []
+    for ao in ouverts.yield_per(200):            # tous les AO ouverts, avec ce que l'analyse y a lu : jamais tous en mémoire
+        echeance = echeance_de(ao)
+        jour = jour_de(echeance)
+        if jour and (jour - today).days <= 3 and limite_de(echeance) > maintenant:
+            proches.append((ao, echeance, (jour - today).days))
+    return proches
+
+
+def _alerte_de_remise(ao, echeance: dict, jours: int) -> dict:
+    """L'alerte due : une à trois jours (ou deux, si un passage a manqué), une la veille (ou le jour même)."""
+    jour = jour_de(echeance)
+    nom = nom_court(ao.name)
+    quand = f"{jour:%d/%m/%Y}" + (f" à {echeance['heure']}" if echeance.get("heure") else "")
+    debut = f"La date limite de remise des offres de « {ao.name} » est"
+    if jours > 1:
+        return dict(type="deadline_j3", titre=f"AO {nom} — remise dans {jours} jours", corps=f"{debut} le {quand}.",
+                    dedup_key=f"deadline_j3:{ao.id}:{jour.isoformat()}")
+    titre, corps = (("remise demain", f"{debut} demain ({quand}). Les plateformes saturent le dernier jour : déposez dès "
+                                      "que possible.") if jours else
+                    ("remise aujourd’hui", f"{debut} aujourd’hui ({quand}). Déposez dès que possible : une offre arrivée "
+                                           "après l’heure est éliminée."))
+    return dict(type="deadline_j1", titre=f"AO {nom} — {titre}", corps=corps,
+                dedup_key=f"deadline_j1:{ao.id}:{jour.isoformat()}")
+
+
+def run_daily_scan(db: Session, maintenant: Optional[datetime] = None) -> int:
+    """Remises proches, documents expirants, relance 30 j après dépôt.
 
     Idempotent via dedup_key — peut tourner plusieurs fois par jour sans
-    doublon. Retourne le nombre de notifications émises."""
-    today = today or aujourdhui()
+    doublon. Retourne le nombre de notifications émises. `maintenant` : à l'heure de Paris."""
+    maintenant = maintenant or heure_paris.maintenant()
+    today = maintenant.date()
     emitted = 0
 
-    # ── Deadlines J-3 / J-1 (AO actifs) ──────────────────────────────────────
-    active = db.query(Project).filter(
-        Project.status.in_(("brouillon", "en_cours", "analyzed")),
-        Project.deadline.isnot(None),
-        Project.deleted_at.is_(None),
-    ).all()
-    for p in active:
-        days_left = (p.deadline - today).days
-        if days_left == 3:
-            n = notify(
-                db, p.organization_id, "deadline_j3",
-                titre=f"AO {p.name} — remise dans 3 jours",
-                corps=f"La date limite de remise des offres de « {p.name} » est le "
-                      f"{p.deadline.strftime('%d/%m/%Y')}.",
-                dedup_key=f"deadline_j3:{p.id}:{p.deadline.isoformat()}",
-                send_email=True,
-            )
-            emitted += 1 if n else 0
-        elif days_left == 1:
-            n = notify(
-                db, p.organization_id, "deadline_j1",
-                titre=f"AO {p.name} — remise demain",
-                corps=f"La date limite de remise des offres de « {p.name} » est demain "
-                      f"({p.deadline.strftime('%d/%m/%Y')}). Les plateformes saturent "
-                      "le dernier jour : déposez dès que possible.",
-                dedup_key=f"deadline_j1:{p.id}:{p.deadline.isoformat()}",
-                send_email=True,
-            )
-            emitted += 1 if n else 0
+    # ── Remises à trois jours ou moins (AO ouverts) ──────────────────────────
+    for ao, echeance, jours in _remises_proches(db, maintenant):
+        emitted += emettre(db, ao.organization_id, project_id=ao.id, **_alerte_de_remise(ao, echeance, jours))
 
     # ── Documents du coffre expirant sous 30 jours ────────────────────────────
-    docs = db.query(Document).filter(
+    docs = db.query(Document.id, Document.organization_id, Document.file_name, Document.expiry_date).filter(
         Document.expiry_date.isnot(None),
         Document.expiry_date >= today,
         Document.expiry_date <= today + timedelta(days=_EXPIRING_WINDOW_DAYS),
         Document.deleted_at.is_(None),
     ).all()
     for doc in docs:
-        n = notify(
+        emitted += emettre(
             db, doc.organization_id, "doc_expiring",
-            titre=f"{doc.file_name} expire le {doc.expiry_date.strftime('%d/%m/%Y')}",
+            titre=f"{nom_court(doc.file_name)} expire le {doc.expiry_date.strftime('%d/%m/%Y')}",
             corps=f"Le document « {doc.file_name} » de votre coffre-fort expire le "
                   f"{doc.expiry_date.strftime('%d/%m/%Y')}. Pensez à le renouveler "
                   "avant votre prochaine candidature.",
             dedup_key=f"doc_expiring:{doc.id}:{doc.expiry_date.isoformat()}",
-            send_email=True,
         )
-        emitted += 1 if n else 0
 
     # ── Relance 30 j après dépôt (statut soumis, une seule fois par AO) ──────
-    # C14 affinera avec une date de dépôt dédiée ; en attendant, updated_at
-    # du passage en 'soumis' fait référence.
-    cutoff = datetime.utcnow() - timedelta(days=_RELANCE_DAYS)
-    deposited = db.query(Project).filter(
+    # `depose_at` est posé au passage en « soumis » (C14) ; les AO d'avant n'ont que `updated_at`.
+    cutoff = heure_paris.pour_la_base(maintenant) - timedelta(days=_RELANCE_DAYS)
+    deposited = db.query(Project.id, Project.organization_id, Project.name, Project.depose_at, Project.updated_at).filter(
         Project.status == "soumis",
         Project.deleted_at.is_(None),
     ).all()
-    for p in deposited:
-        depose_at = getattr(p, "depose_at", None) or p.updated_at
+    for ao in deposited:
+        depose_at = ao.depose_at or ao.updated_at
         if depose_at and depose_at <= cutoff:
-            n = notify(
-                db, p.organization_id, RELANCE_30J,
-                titre=f"AO {p.name} — un retour ?",
-                corps=f"Votre AO {p.name} déposé il y a 30 jours — avez-vous eu un retour ?",
-                dedup_key=f"{RELANCE_30J}:{p.id}",
-                send_email=True,
+            emitted += emettre(
+                db, ao.organization_id, RELANCE_30J, project_id=ao.id,
+                titre=f"AO {nom_court(ao.name)} — un retour ?",
+                corps=f"Votre AO {ao.name} déposé il y a 30 jours — avez-vous eu un retour ?",
+                dedup_key=f"{RELANCE_30J}:{ao.id}",
             )
-            emitted += 1 if n else 0
 
     db.commit()
     return emitted

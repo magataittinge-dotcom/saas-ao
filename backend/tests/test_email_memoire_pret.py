@@ -1,7 +1,7 @@
 """1.10 — Quand le mémoire est prêt, Synorix prévient par e-mail : la
-génération détachée émet « Mémoire technique prêt — {AO} » et l'envoie par
-SMTP (serveur simulé ici ; la réception réelle se vérifie en recette, avec les
-variables SMTP_* de production)."""
+génération détachée émet « Mémoire technique prêt — {AO} », la file des e-mails
+l'envoie par SMTP dans les deux minutes (serveur simulé ici ; la réception réelle
+se vérifie en recette, avec les variables SMTP_* de production)."""
 import threading
 
 import pytest
@@ -45,6 +45,7 @@ def test_memoire_pret_envoie_un_email(client, db_session, test_org, test_user, m
 
     import routers.memoire as memoire_mod
     from config import get_settings
+    from services import file_emails
 
     async def _generation(self, **kwargs):
         return dict(CONTENU)
@@ -68,8 +69,11 @@ def test_memoire_pret_envoie_un_email(client, db_session, test_org, test_user, m
         if t.name.startswith("synorix-memoire-"):
             t.join(timeout=30)
 
-    assert len(_SmtpSimule.envoyes) == 1
-    msg = _SmtpSimule.envoyes[0]
+    assert _SmtpSimule.envoyes == []                         # jamais pendant la rédaction
+    assert file_emails.passer(db_session)["partis"] == 1
+    [msg] = _SmtpSimule.envoyes
     assert msg["Subject"] == "Mémoire technique prêt — Groupe scolaire"
     assert msg["To"] == "test@example.com"
-    assert "est rédigé. Relisez-le avant l’export." in msg.get_content()
+    assert "est rédigé. Relisez-le avant l’export.\nOuvrir : http://localhost:3000/projects/proj-mail/memoire" in msg.get_content()
+    # sans date ni identifiant, un filtre le tient pour du courrier indésirable ; et aucun répondeur automatique n'y répond
+    assert msg["Date"] and msg["Message-ID"].endswith("@example.com>") and msg["Auto-Submitted"] == "auto-generated"
