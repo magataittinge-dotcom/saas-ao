@@ -6,8 +6,9 @@ Pour chaque lot analysé, produit des champs structurés avec leur source :
 
 Priorité aux données déjà extraites par l'analyse (infos_marche,
 criteres_jugement) ; à défaut, extraction regex CIBLÉE sur le RC/CCAP.
-L'heure de la remise, que l'IA ne rend pas, se lit toujours dans le
-texte (services/remise.py).
+L'heure de la remise, que l'IA ne rend pas, et la visite obligatoire,
+dont l'oubli fait écarter l'offre, se lisent toujours dans le texte
+(services/remise.py, services/visite.py).
 Un champ absent du DCE vaut null EXPLICITE — jamais inventé.
 Un fait qu'un additif a changé a pour source le passage de l'additif
 (services/additifs.py).
@@ -216,14 +217,6 @@ _QUESTIONS_CTX = re.compile(
     re.DOTALL,
 )
 
-_VISITE_DATE_CTX = re.compile(
-    r'visite[^.]{0,200}?(?:le|du)\s*'
-    r'(\d{1,2}[/.]\d{1,2}[/.]\d{4}|\d{1,2}(?:er)?\s+\w+\s+\d{4})',
-    re.DOTALL,
-)
-
-_VISITE_MENTION = re.compile(r'visite\s+(?:du|de|sur)\s+(?:site|chantier|lieux)|visite\s+obligatoire')
-
 _PLAFOND_CTX = re.compile(
     r'(?:plafonn?\w*|plafond)[^.]{0,80}?(\d{1,2}(?:[.,]\d{1,2})?)\s*%',
     re.DOTALL,
@@ -238,7 +231,7 @@ _PENALITE_CTX = re.compile(
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs, remise
+    from services import additifs, remise, visite
     infos = infos_marche or {}
 
     # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
@@ -276,42 +269,22 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
             questions_value = raw_questions
             questions_source = _locate_value(docs, raw_questions)
 
-    # ── Visite de site ────────────────────────────────────────────────────────
-    visite = infos.get("visite_site") or {}
-    visite_details = visite.get("details") or ""
-    if visite.get("obligatoire") is True:
+    # ── Visite de site : obligatoire si l'analyse, un additif ou le texte du dossier le dit ; la manquer fait écarter l'offre ──
+    dite = infos.get("visite_site") or {}
+    details, visite_date = dite.get("details") or "", dite.get("date")
+    oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
+    jour_dit = parse_french_date(visite_date or "") or parse_french_date(details)
+    lue, jour_lu, visite_source = visite.du_dossier(docs, jour, jour_dit)
+    lue = lue or visite.lire(details)
+    jour_dit = jour_dit or jour_lu
+    visite_date = jour_dit.isoformat() if jour_dit else visite_date
+    if oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
         statut = "obligatoire"
-    elif visite.get("obligatoire") is False:
-        statut = "facultative"
+    elif lue and lue.statut == "aucune" and not visite_date:
+        statut = "aucune"
     else:
-        m_mention, _ = _find_in_docs(docs, _VISITE_MENTION)
-        statut = "facultative" if m_mention else "non_mentionnee"
-
-    visite_date = None
-    raw_vdate = visite.get("date")  # extrait nativement par l'analyse (prompt C5)
-    if raw_vdate:
-        parsed = parse_french_date(raw_vdate)
-        visite_date = parsed.isoformat() if parsed else raw_vdate
-    if visite_date is None:
-        parsed = parse_french_date(visite_details)
-        if parsed:
-            visite_date = parsed.isoformat()
-    visite_source = additifs.source(infos, "visite_site.date") or additifs.source(infos, "visite_site.obligatoire")
-    if visite_date is None and visite_source is None:
-        m, source = _find_in_docs(docs, _VISITE_DATE_CTX)
-        if m:
-            parsed = parse_french_date(m.group(1))
-            if parsed:
-                visite_date = parsed.isoformat()
-                visite_source = source
-    if visite_source is None and statut != "non_mentionnee":
-        m, visite_source = _find_in_docs(docs, _VISITE_MENTION)
-
-    visite_value = None
-    if statut != "non_mentionnee" or visite.get("obligatoire") is not None:
-        visite_value = {"statut": statut, "date": visite_date}
-    else:
-        visite_value = {"statut": "non_mentionnee", "date": None}
+        statut = "facultative" if lue or details or visite_date else "non_mentionnee"
+    visite_source = additifs.source(infos, "visite_site.date") or additifs.source(infos, "visite_site.obligatoire") or visite_source
 
     # ── Critères de notation (analyse) ───────────────────────────────────────
     criteres_value = criteres_jugement or None
@@ -352,7 +325,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "visite_site": {
             # La visite a toujours une valeur (statut non_mentionnee est une
             # information en soi) mais une source uniquement si mentionnée.
-            "value": visite_value,
+            "value": {"statut": statut, "date": visite_date},
             "source": visite_source,
         },
         "criteres": _field(criteres_value, criteres_source),

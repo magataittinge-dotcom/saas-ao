@@ -85,13 +85,15 @@ test('temps restant : demain, aujourd’hui avec l’heure, date passée', () =
   assert.equal(avec('2026-11-30', null, paris('2026-11-10')).source, null)
 })
 
-test('visite facultative ou non mentionnée', () => {
-  const v = (statut: 'facultative' | 'non_mentionnee') => parId(construireCarteAO({
-    projet: {}, champs: { visite_site: { value: { statut, date: null }, source: null } },
+test('visite facultative, aucune ou non mentionnée : rien à faire, et la source quand le dossier le dit', () => {
+  const source = { document: 'RC.pdf', page: 7, excerpt: 'Aucune visite sur site n’est prévue.' }
+  const v = (statut: 'facultative' | 'aucune' | 'non_mentionnee', lue: typeof source | null = null) => parId(construireCarteAO({
+    projet: {}, champs: { visite_site: { value: { statut, date: null }, source: lue } },
   })).visite
   assert.equal(v('facultative').valeur, 'Facultative')
-  assert.equal(v('facultative').action, false)
   assert.equal(v('non_mentionnee').valeur, 'Non mentionnée dans le dossier')
+  assert.deepEqual(v('aucune', source), { id: 'visite', libelle: 'Visite du site', valeur: 'Aucune visite prévue', reste: undefined, action: false, source })
+  for (const statut of ['facultative', 'non_mentionnee'] as const) assert.equal(v(statut).action, false)
 })
 
 test('les critères de l’AO servent de repli quand le RC n’a pas été lu', () => {

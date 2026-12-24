@@ -180,6 +180,9 @@ export interface VisiteSite {
   details?: string | null
 }
 
+/** La visite du site dans les champs critiques ; « aucune » : le dossier dit qu'il n'y en a pas. */
+export type StatutVisite = 'obligatoire' | 'facultative' | 'aucune' | 'non_mentionnee'
+
 export interface InfosMarche {
   objet?: string
   maitre_ouvrage?: string

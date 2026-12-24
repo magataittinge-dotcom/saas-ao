@@ -11,13 +11,13 @@ import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
 import { pourcent } from '@/lib/utils'
-import type { InfosMarche, SourceFait } from '@/types'
+import type { InfosMarche, SourceFait, StatutVisite } from '@/types'
 
 export type { SourceFait }
 
 export interface ChampsCritiquesCarte {
   date_limite_remise?: { value: { date: string; heure: string | null } | null; source: SourceFait | null }
-  visite_site?: { value: { statut: 'obligatoire' | 'facultative' | 'non_mentionnee'; date: string | null } | null; source: SourceFait | null }
+  visite_site?: { value: { statut: StatutVisite; date: string | null } | null; source: SourceFait | null }
   criteres?: { value: { nom: string; poids: number | null }[] | null; source: SourceFait | null }
   delai_execution?: { value: string | null; source: SourceFait | null }
 }
@@ -76,6 +76,10 @@ export interface EntreeCarte {
   pieces?: readonly EntreeStatutPiece[] | null
   conditions?: ConditionsCarte | null
   maintenant?: Date
+}
+
+const VISITE: Record<StatutVisite, string> = {
+  obligatoire: 'Obligatoire', facultative: 'Facultative', aucune: 'Aucune visite prévue', non_mentionnee: 'Non mentionnée dans le dossier',
 }
 
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
@@ -159,17 +163,15 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
   }
 
   const visite = champs?.visite_site?.value
-  if (visite && visite.statut !== 'non_mentionnee') {
+  if (visite) {
     const obligatoire = visite.statut === 'obligatoire'
     faits.push({
       id: 'visite', libelle: 'Visite du site',
-      valeur: obligatoire ? 'Obligatoire' : 'Facultative',
+      valeur: VISITE[visite.statut],
       reste: visite.date ? `le ${dateLongue(visite.date)}` : obligatoire ? 'date à planifier' : undefined,
       action: obligatoire && !visite.date,
       source: champs?.visite_site?.source ?? null,
     })
-  } else if (visite) {
-    faits.push({ id: 'visite', libelle: 'Visite du site', valeur: 'Non mentionnée dans le dossier' })
   }
 
   // Les mêmes comptes et les mêmes mots qu'à l'étape Pièces, et jamais un zéro (« 14 à joindre · 0 prête »).

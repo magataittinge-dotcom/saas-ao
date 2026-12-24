@@ -1,0 +1,325 @@
+"""La visite du site se lit dans le règlement sans l'IA : obligatoire, facultative ou aucune, et son jour.
+
+Avant la première analyse, ou quand l'IA n'en disait rien, toute mention d'une visite s'affichait « Facultative », même dans les deux vrais
+règlements essayés, sur cinq, qui l'imposent. La manquer fait écarter l'offre. Phrases inventées."""
+import time
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+
+from models.project import TEXTE_PROVISOIRE, Project, ProjectDocument
+from services import visite
+from services.critical_fields import build_critical_fields
+
+REMISE = date(2027, 3, 15)                       # un lundi
+NOMS = {visite.FERME: "ferme", 3: "obligatoire"}
+
+
+def _lu(phrase: str) -> str:
+    lue = visite.lire(phrase.replace(" / ", "\n"))
+    return "rien" if lue is None else NOMS[lue.net] if lue.statut == "obligatoire" else lue.statut
+
+
+def _toutes(attendu: str, phrases: str) -> None:
+    assert {phrase: lu for phrase in phrases.strip().splitlines() if (lu := _lu(phrase)) != attendu} == {}
+
+
+# ─── Ce que dit une phrase ────────────────────────────────────────────────────
+
+def test_une_visite_obligatoire_comme_les_reglements_l_ecrivent():
+    _toutes("ferme", """
+6.2 - Visites sur site / Une visite sur site est obligatoire. L'offre d'un candidat qui n'a pas effectué cette visite sera déclarée irrégulière.
+La visite est obligatoire pour l'ensemble des lots.
+Les dates retenues pour les visites OBLIGATOIRES sont : / - Jeudi 11 février 10h30
+VISITE OBLIGATOIRE DU SITE
+Visite de site obligatoire sous peine d'irrégularité de l'offre
+La visite du site, obligatoire, aura lieu le 12 février 2027 à 9h00.
+La visite du groupe scolaire des Tilleuls est obligatoire.
+La visite des lieux avant / la remise des offres est obligatoire.
+Une visite du site préalable au dépôt de l'offre est obligatoire.
+Les candidats doivent obligatoirement effectuer une visite du site avant de remettre leur offre.
+Le candidat devra impérativement visiter le site.
+Chaque candidat devra obligatoirement, avant la remise de son offre, visiter les lieux.
+Les entreprises devront obligatoirement se rendre sur place pour une visite du chantier.
+Les candidats devront obligatoirement se rendre sur les lieux d'exécution des travaux. La visite se fera sur rendez-vous.
+Il est obligatoire de visiter le site avant le dépôt de l'offre.
+Les concurrents ont l'obligation de procéder à une visite des lieux avant de remettre leur offre.
+Obligation de visite : oui
+Le caractère obligatoire de la visite s'impose à tous les candidats.
+La visite des lieux revêt un caractère obligatoire.
+Les candidats sont informés que la visite du site revêt un caractère impératif.
+La visite sur site est une obligation.
+La visite est exigée.
+Une visite sur place est requise avant toute remise d'offre.
+La visite du site est un préalable indispensable à l'établissement de l'offre.
+Il est exigé des candidats une visite préalable des lieux.
+1.8 Visite / Il est imposé une visite des lieux avant remise des offres.
+Visite de site : obligatoire
+Visite du site : OUI (obligatoire)
+Visite obligatoire : oui
+Visite du site / Obligatoire
+Négociation Facultative / Visite sur site Visite obligatoire / SOMMAIRE
+Réalisation d'une visite sur site : oui (conseillée) oui (obligatoire) non / La visite du site est obligatoire.
+La visite, sur rendez-vous auprès de M. Martin, est obligatoire.
+Les visites obligatoires se feront sur rendez-vous.
+La visite obligatoire peut être effectuée du lundi au vendredi.
+La présence à la visite est obligatoire.
+La visite du site est obligatoire. Pour des raisons d'organisation, aucune visite n'aura lieu moins de trois jours avant la clôture.
+3.4 Visite des lieux : La visite des lieux est obligatoire afin que les candidats se rendent compte des contraintes.
+Les candidats doivent avoir obligatoirement visité le site.""")
+
+
+def test_l_offre_ecartee_ou_l_attestation_exigee_disent_la_visite_obligatoire():
+    _toutes("ferme", """
+Toute offre remise sans visite préalable du site sera rejetée.
+Les offres des candidats n'ayant pas effectué la visite seront déclarées irrégulières et éliminées.
+Les candidats qui n'auront pas visité les lieux verront leur offre rejetée.
+Tout candidat ne s'étant pas rendu à la visite sera éliminé.
+L'absence de visite entraînera le rejet de l'offre.
+A défaut de visite, l'offre du candidat sera écartée.
+La non-participation à la visite entraîne l'irrégularité de l'offre.
+En l'absence de l'attestation de visite, l'offre sera jugée irrégulière.
+Sous peine d'irrecevabilité de leur offre, les candidats effectueront une visite du site.
+Les offres ne seront pas examinées sans visite préalable du site.
+L'attestation de visite, obligatoire, est à joindre à l'offre.
+- Attestation de visite obligatoire
+L'attestation de visite devra être jointe à l'offre sous peine de rejet.
+Toutefois, la fourniture de l'attestation de visite reste obligatoire.
+Cette visite fera l'objet d'une attestation de présence signée par le maître d'ouvrage, obligatoire à la remise de l'offre.""")
+
+
+def test_obligatoire_pour_quelques_lots_elle_l_est():
+    _toutes("ferme", """
+Visite obligatoire pour les lots 1 (désamiantage), 2 (Gros œuvre) et 3 (charpente) et optionnelle pour les autres fixée comme suit : / Vendredi 12 février 2027
+La visite n'est obligatoire que pour les lots 1 et 2.
+La visite n'est pas obligatoire pour le lot 1 mais obligatoire pour les lots 2 et 3.
+Visite facultative pour les lots 1 à 4, obligatoire pour les lots 5 et 6.
+La visite est conseillée pour le lot 1. Elle est facultative pour le lot 2. La visite est obligatoire pour le lot 3.""")
+
+
+def test_une_visite_demandee_sans_le_mot():
+    _toutes("obligatoire", """
+Les candidats sont tenus de visiter les lieux avant la remise de leur offre.
+Les candidats devront effectuer une visite du site avant le 10/02/2027.
+La visite du site devra être effectuée avant le 10/02/2027.
+Il convient que chaque candidat effectue une visite des lieux avant de chiffrer.
+Le candidat doit avoir visité le site avant de remettre son offre.
+Les variantes sont facultatives. Les candidats devront visiter le site.
+Le candidat joindra l'attestation de visite signée par le maître d'ouvrage.
+Le justificatif de visite du site (modèle annexé au présent règlement) sera fourni par le candidat.
+Fournir l'attestation de visite du site.""")
+
+
+def test_une_visite_facultative():
+    _toutes("facultative", """
+Visite conseillée
+La visite sur site est préconisée. Le candidat fera attester sa visite. L'attestation de visite sera jointe à l'offre.
+Une visite du site est vivement conseillée avant la remise de l'offre.
+La visite sur site, bien que non obligatoire, est recommandée.
+La visite n'est pas obligatoire.
+La visite des lieux n'est ni obligatoire ni éliminatoire.
+Aucune visite n'est obligatoire.
+Il n'est pas obligatoire de visiter le site.
+Il n'est pas exigé des candidats une visite des lieux.
+Les candidats ne sont pas tenus d'effectuer une visite.
+La visite des lieux n'est pas imposée.
+La visite n'est pas une condition de recevabilité de l'offre.
+Visite du site : non obligatoire
+Obligation de visite : non
+Visite obligatoire : non
+Les candidats qui le souhaitent peuvent effectuer une visite sur site.
+Les candidats sont invités à réaliser une visite du site, la visite aura lieu le : / Vendredi 12 février 2027 à 09h00.
+Les candidats devront impérativement s'inscrire en ligne avant le 2 février 2027 à 12h00 pour effectuer une visite.
+Les candidats désirant visiter les lieux devront obligatoirement prendre rendez-vous.
+La visite se fait sur rendez-vous obligatoire.
+Si le candidat souhaite visiter le site, il devra obligatoirement prendre rendez-vous.
+Le port du casque est obligatoire pendant la visite.
+Lors de la visite, le port du casque est obligatoire.
+En cas de visite le port du casque est obligatoire.
+Un registre des visites sera tenu ; le port des équipements de protection est obligatoire.
+Visite des lieux : possible sur rendez-vous, la signature électronique des offres est obligatoire.
+Il est vivement recommandé d'effectuer une visite avant la remise des offres, laquelle est obligatoirement dématérialisée.
+L'absence de visite n'entraînera pas le rejet de l'offre.
+L'absence de visite ne pourra pas être invoquée par le titulaire pour justifier une plus-value.
+Les visites auront lieu les 10 et 12 février 2027 de 9h00 à 12h00.
+Aucune visite ne sera organisée en dehors des 10 et 12 février 2027. Les visites auront lieu à 9h00.
+Une visite sera organisée le 12 février 2027 à 9h00. Aucune autre date ne sera proposée.
+Aucune réponse aux questions des candidats ne sera apportée lors de la visite.
+Sous-critère n° 5 : Visite sur site (4 points)
+6.2 - Visites sur site ...................................... 7""")
+
+
+def test_aucune_visite():
+    _toutes("aucune", """
+6.2 - Visites sur site / Aucune visite sur site n'est prévue.
+Visites sur site .......... 7 / 6.2 - Visites sur site / Aucune visite sur site n'est prévue.
+6.3 – Visites sur site / Sans objet / 7. Conditions d'envoi ou de remise des plis / La remise des offres par voie électronique est obligatoire
+Visite du site / Sans objet / Conditions d'envoi / La transmission électronique est obligatoire
+Visite de site : néant
+Visite de site : non prévue
+Visite(s) sur site : aucune
+Il n'est pas prévu de visite de site.
+Il ne sera pas organisé de visite des lieux.
+La visite du site n'est pas prévue pour cette consultation.
+La présente consultation ne prévoit pas de visite du site.
+Pas de visite de site.""")
+
+
+def test_ce_qui_n_est_pas_la_visite_du_site():
+    _toutes("rien", """
+Fourniture et pose de regards de visite obligatoirement en fonte.
+Les trappes de visite sont obligatoires.
+La présence aux réunions et visites de chantier est obligatoire.
+L'entrepreneur est réputé avoir visité les lieux et pris connaissance des contraintes.
+L'entreprise reconnaît avoir pris connaissance du site et l'avoir visité.
+Une visite médicale obligatoire est à la charge de l'entreprise.
+Visites périodiques obligatoires des installations par un organisme agréé.
+Les visites de maintenance sont obligatoires.
+Les visites de sécurité obligatoires sont organisées par le coordonnateur.
+La visite de la commission de sécurité est obligatoire avant l'ouverture au public.
+Les visites d'opération préalables à la réception sont obligatoires.
+Le mémoire décrira l'organisation des visites domiciliaires auprès des riverains.
+Le titulaire devra se rendre sur place dans les deux heures.
+Le candidat remet une carte de visite. Les visiteurs se présentent à l'accueil.
+Objet du marché : travaux de couverture.""")
+
+
+# ─── Son jour ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("texte,attendu", [
+    ("La visite du site est obligatoire. Elle aura lieu le 12/02/2027 à 10h00.", "2027-02-12"),
+    ("Visite obligatoire pour les lots 1 et 2 et optionnelle pour les autres fixée comme suit : / Vendredi 12 février 2027 et mercredi 17 février 2027", "2027-02-12"),
+    ("5.3 Visite de site /  / Une visite est obligatoire pour l'ensemble des candidats. /  / Elle est programmée le 12 février 2027.", "2027-02-12"),
+    ("Visite du site\t12/02/2027 à 9h00 / Remise des offres\t15/03/2027 à 12h00", "2027-02-12"),
+    ("Visite obligatoire. Rendez-vous le 12 février 2027 à 9h devant la mairie.", "2027-02-12"),
+    ("Une visite est organisée par M. Martin le 12.02.2027.", "2027-02-12"),
+    ("La visite doit être faite avant le 12 février 2027.", "2027-02-12"),
+    # sans son année : le dernier avant la remise, s'il tombe bien ce jour de la semaine
+    ("Les dates retenues pour les visites OBLIGATOIRES sont : / - Vendredi 12 février 10h30 / - Mardi 16 février 14h00", "2027-02-12"),
+    ("La visite aura lieu le vendredi 18 décembre à 9h.", "2026-12-18"), ("La visite aura lieu le 12 février à 9h.", "2027-02-12"),
+    ("La visite aura lieu le mardi 12 février à 9h.", None), ("La visite aura lieu le 31 février à 9h.", None),
+    # le jour d'autre chose
+    ("La visite est obligatoire avant la remise des offres fixée au plus tard le 12/03/2027 à 12h00.", None),
+    ("La visite du site est obligatoire. Les questions seront posées au plus tard le 10/02/2027.", None),
+    ("5.3 Visite de site / Une visite est obligatoire. / 5.4 Réponses / Les dates sont fixées au 10/02/2027.", None),
+    ("La visite est obligatoire (décret n° 2018-1075 du 3 décembre 2018).", None),
+    ("Visite obligatoire / Règlement de la consultation – 12/01/2027 / Page 4 sur 12", None),
+    ("Visite obligatoire du site, dont le démarrage est prévu le 12/02/2027.", None), ("Visite obligatoire. Document établi le 10/02/2027.", None),
+    ("La visite est organisée le 15/03/2027.", None), ("Visite obligatoire, sur rendez-vous, du lundi au vendredi de 9h à 12h.", None),
+    ("Les visites de maintenance auront lieu le 12/02/2027.", None),
+])
+def test_le_jour_de_la_visite(texte, attendu):
+    texte = texte.replace(" / ", "\n")
+    lu = next(visite.jours(texte, REMISE), None)
+    assert (lu and lu[0].isoformat()) == attendu
+    if lu:
+        assert "12" in texte[lu[1]:lu[2]] or "18" in texte[lu[1]:lu[2]]
+
+
+def test_sans_la_remise_un_jour_sans_annee_n_est_pas_devine():
+    assert [j for j, *_ in visite.jours("La visite aura lieu le vendredi 12 février.")] == []
+
+
+# ─── Dans un dossier ──────────────────────────────────────────────────────────
+
+def _piece(nom: str, type_: str, texte: str) -> SimpleNamespace:
+    return SimpleNamespace(file_name=nom, type=type_, extracted_text=texte)
+
+
+RC = _piece("RC.pdf", "rc", "SOMMAIRE\n5.3 Visite du site .......... 7\n\n5.1 Date limite de remise des offres : le 15/03/2027 à 12h00.\n"
+                            "5.3 Visite du site\nLa visite du site est obligatoire. Elle aura lieu le vendredi 12 février à 9h00.\n5.4 Questions")
+MUET = _piece("RC.pdf", "rc", "Article 1 : travaux de couverture.")
+CCAP = _piece("CCAP.pdf", "ccap", "Article 8 : visites de chantier. La visite est obligatoire. Les candidats ont pu visiter les lieux avant de remettre leur offre.")
+CCTP = _piece("CCTP.pdf", "cctp", "Article 3 : avant la remise de son offre, l'entrepreneur devra obligatoirement visiter les lieux.")
+
+
+def test_le_reglement_parle_avant_les_autres_pieces():
+    lue, jour, source = visite.du_dossier([CCAP, CCTP, RC], REMISE)
+    assert (lue.statut, lue.net, jour) == ("obligatoire", visite.FERME, date(2027, 2, 12))
+    assert source["document"] == "RC.pdf" and "aura lieu le vendredi 12 février" in source["excerpt"] and "......" not in source["excerpt"]
+
+
+def test_un_cahier_ne_compte_que_s_il_l_exige_pour_l_offre():
+    """« La visite est obligatoire » du CCAP est celle du chantier."""
+    assert visite.du_dossier([MUET, CCAP]) == (None, None, None)
+    lue, _, source = visite.du_dossier([MUET, CCAP, CCTP])
+    assert lue.statut == "obligatoire" and source["document"] == "CCTP.pdf"
+
+
+def test_un_reglement_qui_la_conseille_vaut_mieux_que_le_cahier():
+    assert visite.du_dossier([CCTP, _piece("RC.pdf", "rc", "Visite conseillée.")])[0].statut == "facultative"
+
+
+def test_la_source_est_le_jour_que_l_ecran_montre():
+    """L'IA, ou un additif, en a dit un autre que le premier du règlement."""
+    rc = _piece("RC.pdf", "rc", "Visites obligatoires le 10/02/2027 à 9h." + " Prescriptions sans rapport." * 12 + " Une autre visite aura lieu le 17/02/2027.")
+    assert "10/02/2027" in visite.du_dossier([rc], REMISE)[2]["excerpt"]
+    assert "17/02/2027" in visite.du_dossier([rc], REMISE, date(2027, 2, 17))[2]["excerpt"]
+    _, jour, source = visite.du_dossier([rc], REMISE, date(2027, 2, 24))
+    assert jour is None and source["excerpt"].startswith("Visites obligatoires")
+
+
+def test_un_texte_pas_encore_lu_ne_dit_rien():
+    assert visite.du_dossier([_piece("RC.pdf", "rc", TEXTE_PROVISOIRE + " : visite obligatoire]"), _piece("CCAP.pdf", "ccap", None)]) == (None, None, None)
+
+
+@pytest.mark.parametrize("motif", ["visite ", "visite obligatoire pas ", "aucune a a visite", "visite" + " " * 200, "obligat de d du des a la l ", "\n\n visite", "1.1.1.1 visite\n",
+                                   "visite le 12 ", "visite du site .......... "])
+def test_un_texte_hostile_ne_fige_pas_le_serveur(motif):
+    texte = motif * (300_000 // len(motif))
+    debut = time.process_time()
+    visite.du_dossier([_piece("RC.pdf", "rc", texte)], REMISE)
+    assert time.process_time() - debut < 5
+
+
+# ─── À l'écran ────────────────────────────────────────────────────────────────
+
+AUCUNE = _piece("RC.pdf", "rc", "6.2 - Visites sur site\nAucune visite sur site n'est prévue.")
+CONSEILLEE = _piece("RC.pdf", "rc", "Une visite du site est conseillée.")
+A_JOINDRE = _piece("RC.pdf", "rc", "Le candidat joindra l'attestation de visite signée.")
+A_FAIRE = _piece("RC.pdf", "rc", "Les candidats devront effectuer une visite du site le 12/02/2027.")
+
+
+@pytest.mark.parametrize("dite,rc,statut", [
+    # avant toute analyse, ou quand l'IA n'en dit rien (« false » seul)
+    (None, RC, "obligatoire"), (None, AUCUNE, "aucune"), (None, CONSEILLEE, "facultative"), (None, A_JOINDRE, "obligatoire"), (None, MUET, "non_mentionnee"),
+    ({"obligatoire": False, "details": None, "date": None}, RC, "obligatoire"), ({"obligatoire": False}, MUET, "non_mentionnee"),
+    ({"obligatoire": False}, A_JOINDRE, "obligatoire"), ({"obligatoire": False}, A_FAIRE, "obligatoire"),
+    # l'IA l'a lue : elle l'emporte, sauf si le règlement écrit « obligatoire »
+    ({"obligatoire": True}, CONSEILLEE, "obligatoire"), ({"obligatoire": True}, MUET, "obligatoire"), ({"obligatoire": True}, AUCUNE, "obligatoire"),
+    ({"obligatoire": False, "details": "Sur rendez-vous"}, RC, "obligatoire"),
+    ({"obligatoire": False, "details": "Attestation à joindre si la visite est faite"}, A_JOINDRE, "facultative"),
+    ({"obligatoire": False, "details": "Sur rendez-vous"}, MUET, "facultative"), ({"obligatoire": None, "details": "Visite obligatoire"}, MUET, "obligatoire"),
+    ({"obligatoire": False, "details": "Aucune visite prévue"}, MUET, "aucune"), ({"obligatoire": False, "details": "Pas de visite"}, AUCUNE, "aucune"),
+    # un additif en annonce une
+    ({"obligatoire": False, "date": "2027-02-17"}, AUCUNE, "facultative"),
+])
+def test_le_statut_montre(dite, rc, statut):
+    assert build_critical_fields({"visite_site": dite}, None, [CCAP, rc])["visite_site"]["value"]["statut"] == statut
+
+
+@pytest.mark.parametrize("dite,jour", [
+    (None, "2027-02-12"), ({"obligatoire": True, "date": "mercredi 17 février 2027"}, "2027-02-17"), ({"obligatoire": True, "details": "Le 17/02/2027 à 9h"}, "2027-02-17"),
+    ({"obligatoire": True, "date": "sur rendez-vous"}, "2027-02-12"),
+])
+def test_le_jour_montre(dite, jour):
+    assert build_critical_fields({"visite_site": dite}, None, [RC])["visite_site"]["value"] == {"statut": "obligatoire", "date": jour}
+
+
+def test_l_additif_qui_la_change_en_est_la_source():
+    source = {"document": "Additif n°1.pdf", "page": None, "excerpt": "La visite est reportée au 17/02/2027."}
+    infos = {"visite_site": {"obligatoire": True, "date": "2027-02-17"}, "additifs": {"visite_site.date": {"source": source, "avant": "2027-02-12"}}}
+    assert build_critical_fields(infos, None, [RC])["visite_site"] == {"value": {"statut": "obligatoire", "date": "2027-02-17"}, "source": source}
+
+
+def test_avant_toute_analyse_la_carte_et_le_retro_planning_la_disent(client, db_session, test_org):
+    db_session.add(Project(id="ao-visite", organization_id=test_org.id, name="Groupe scolaire"))
+    db_session.flush()
+    db_session.add_all(ProjectDocument(project_id="ao-visite", type=p.type, file_name=p.file_name, file_url=f"/uploads/{p.file_name}", related_lots=["all"],
+                                       extracted_text=p.extracted_text) for p in (CCAP, RC))
+    db_session.commit()
+    champ = client.get("/api/projects/ao-visite/critical-fields").json()["fields"]["visite_site"]
+    assert champ["value"] == {"statut": "obligatoire", "date": "2027-02-12"} and champ["source"]["document"] == "RC.pdf"
+    etapes = client.get("/api/projects/ao-visite/retroplanning").json()["steps"]
+    assert [(e["id"], e["date"]) for e in etapes if e["id"] == "visite"] == [("visite", "2027-02-12")]

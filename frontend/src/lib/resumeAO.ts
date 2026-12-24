@@ -119,7 +119,7 @@ export function pointsAVerifier(
   if (delai) points.push({ id: 'delai', libelle: 'Délai d’exécution', valeur: delai, source: champs?.delai_execution?.value ? champs.delai_execution.source : source('duree_marche', /d[ée]lai d.ex[ée]cution|dur[ée]e du march/i) })
 
   const v = champs?.visite_site?.value
-  if (v && v.statut !== 'non_mentionnee') {
+  if (v?.statut === 'obligatoire' || v?.statut === 'facultative') {
     points.push({
       id: 'visite', libelle: 'Visite du site',
       valeur: v.statut === 'obligatoire' ? (v.date ? `Obligatoire, le ${dateLongue(v.date)}` : 'Obligatoire, date à planifier') : 'Facultative',

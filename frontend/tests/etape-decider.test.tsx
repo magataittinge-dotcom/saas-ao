@@ -75,6 +75,8 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.ok(!/3000|10 %/.test(par.penalites.valeur), 'le détail des pénalités vit dans le bloc trésorerie')
   assert.equal(par.penalites.versTresorerie, true)
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
+  const visites = (['facultative', 'aucune', 'non_mentionnee'] as const).map((statut) => pointsAVerifier({ visite_site: { value: { statut, date: null }, source: null } }, {}, []))
+  assert.deepEqual(visites.map((v) => v.map((p) => p.valeur)), [['Facultative'], [], []], 'une visite qui n’a pas lieu n’est pas à vérifier')
   assert.equal(par.variantes.valeur, 'Les variantes ne sont pas autorisées.')
   assert.equal(par.variantes.source?.page, 7)
   assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une caution.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
