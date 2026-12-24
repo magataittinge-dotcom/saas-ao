@@ -152,17 +152,13 @@ def _position_d_origine(text: str, k: int) -> int:
 
 
 def _find_in_docs(docs: List, pattern: re.Pattern, doc_types=("rc", "ccap")):
-    """Première occurrence du motif dans les documents ciblés.
+    """Première occurrence du motif dans les documents ciblés, dans l'ordre de `doc_types` : le CCAP fixe les pénalités, le règlement les
+    critères, quel que soit celui qu'on a déposé en premier.
 
     Retourne (match, source_dict) ou (None, None). Les docs RC/CCAP, seuls ou
     réunis à d'autres pièces, sont scannés chacun sur son texte débarrassé des accents."""
-    doc_types = types_portant(*doc_types)
-    prioritized = sorted(
-        docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in doc_types else 1,
-    )
-    for doc in prioritized:
-        if (getattr(doc, "type", "") or "") not in doc_types:
-            continue
+    ordre = list(dict.fromkeys(type_ for piece in doc_types for type_ in types_portant(piece)))
+    for doc in sorted((d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
         text = getattr(doc, "extracted_text", None) or ""
         if not text or text.startswith("[document volumineux"):
             continue
