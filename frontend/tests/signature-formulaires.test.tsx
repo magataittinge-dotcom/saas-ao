@@ -5,21 +5,20 @@
 // (signature_required) : le front ne garde plus de liste de types « à signer ».
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renderToStaticMarkup } from 'react-dom/server'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import { mentionSignature, signatureAConfirmer } from '@/components/project/SignatureLigne'
 import type { ChecklistItem } from '@/types'
 import { lire } from './outils/sources'
+import { ecran } from './outils/ecran'
 
 const ligne = (over: Partial<ChecklistItem>): ChecklistItem => ({
   id: 'l', project_id: 'p', document_type_required: 'dc1_template', source_kind: 'dce_template',
   status: 'present', document_group: 'completer', ...over,
 })
-const rien = async () => {}
 
-const formulaires = (items: ChecklistItem[]) => renderToStaticMarkup(
-  <CandidatureSectionTemplates projectId="p" items={items} onUploadCompleted={rien} onToggleSignature={rien} />,
+const formulaires = (items: ChecklistItem[]) => ecran(
+  <CandidatureSectionTemplates items={items} />,
 )
 
 test('DC1 et DC2 sans exigence du RC : signature non demandée, aucune case', () => {
@@ -45,13 +44,12 @@ test('signature exigée par le RC : la case reste demandée', () => {
 })
 
 test('DUME (pièce du coffre) : signature non demandée', () => {
-  const html = renderToStaticMarkup(
+  const html = ecran(
     <CandidatureSectionVault
       items={[ligne({ document_type_required: 'dume', source_kind: 'vault', status: 'manquant',
         document_group: 'fournir', signature_required: false })]}
       onPickFromVault={() => {}}
       onOpenVault={() => {}}
-      onToggleSignature={rien}
     />,
   )
   assert.ok(html.includes('Signature non demandée pour ce formulaire'))

@@ -6,6 +6,7 @@ import { api } from '@/services/api'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import { messageErreur } from '@/lib/erreurs'
 import { marquerEnAnalyse } from '@/lib/analyseEnCours'
+import { oublierLeLot } from '@/lib/relireAO'
 import { sansJargonIA } from '@/lib/analyseLibelles'
 import { MSG_PLAFOND_DUR, type Estimation } from '@/lib/coutAnalyse'
 import { lancerAvecDevis } from '@/lib/lancementAnalyse'
@@ -107,7 +108,7 @@ export function useLancerLecture(project: Project) {
         lot_name: selectedId === 'all' ? null : nomDuLot,
       })
       const lotsPayload = lotIds.length > 1 ? { lots: [...lotIds] } : {}
-      queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
+      void oublierLeLot(queryClient, project.id)
       setIsAnalyzing(true)
       let ready = false
       while (!ready) {

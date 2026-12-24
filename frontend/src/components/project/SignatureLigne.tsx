@@ -86,7 +86,7 @@ export default function SignatureLigne({
   item, onToggleSignature, onOpenSource,
 }: {
   item: ChecklistItem
-  onToggleSignature?: (item: ChecklistItem, confirmed: boolean) => Promise<void>
+  onToggleSignature?: (confirmee: boolean) => void
   /** Ouvre le passage du RC lu (panneau « Voir dans le DCE »). */
   onOpenSource?: (item: ChecklistItem) => void
 }) {
@@ -108,7 +108,7 @@ export default function SignatureLigne({
       {/* La case du système (plus de case native) : toute la rangée est la cible, 44 px */}
       <CaseACocher
         coche={item.signature_confirmed ?? false}
-        onChange={(coche) => { void onToggleSignature(item, coche) }}
+        onChange={onToggleSignature}
         libelle={<>
           Je confirme avoir signé ce document
           {!item.signature_confirmed && <span className="piece-note"> (demandé pour que la pièce soit prête)</span>}

@@ -4,20 +4,18 @@
 // écrit « Modèle officiel (ministère de l'Économie) ».
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renderToStaticMarkup } from 'react-dom/server'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
 import type { ChecklistItem } from '@/types'
 import { fichiersSource, lire } from './outils/sources'
-
-const rien = async () => {}
+import { ecran } from './outils/ecran'
 
 test("formulaire standard absent du DCE : « Modèle officiel », jamais « Cerfa »", () => {
   const item: ChecklistItem = {
     id: 'l', project_id: 'p', document_type_required: 'dc1_template', source_kind: 'dce_template',
     status: 'manquant', document_group: 'completer', signature_required: false,
   }
-  const html = renderToStaticMarkup(
-    <CandidatureSectionTemplates projectId="p" items={[item]} onUploadCompleted={rien} onToggleSignature={rien} />,
+  const html = ecran(
+    <CandidatureSectionTemplates items={[item]} />,
   )
   assert.ok(html.includes('Modèle officiel (ministère de l’Économie)'), html)
   assert.ok(!/cerfa/i.test(html), html)

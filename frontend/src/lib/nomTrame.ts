@@ -1,10 +1,7 @@
-// Le nom de la trame DPGF/BPU/DQE téléchargée depuis « Réunir les pièces » : le nom de la pièce, puis l'extension du fichier
-// réel (un PDF de l'acheteur reste un .pdf). L'extension vient du nom envoyé par le serveur (Content-Disposition, lisible en
-// production où l'API est sur la même origine), sinon du type du fichier (Content-Type, toujours lisible). Type inconnu :
+// Le nom sous lequel une pièce s'enregistre. Celui de l'acheteur, tel que le serveur l'envoie (Content-Disposition, lisible en
+// production où l'API est sur la même origine) : deux tableaux de prix d'un même dossier ne s'appellent plus tous les deux
+// « DPGF.xlsx ». Sinon le nom de la pièce, avec l'extension du type reçu (Content-Type, toujours lisible) ; type inconnu :
 // aucune extension inventée.
-
-// Un nom de fichier, pas un texte d'écran : « DPGF », « BPU », « DQE » viennent du type de la pièce (dpgf_template…).
-const TRAMES = new Set(['dpgf_template', 'bpu_template', 'dqe_template'])
 
 const EXTENSIONS: Record<string, string> = {
   'application/pdf': 'pdf',
@@ -25,13 +22,9 @@ function nomEnvoye(entete: string | undefined): string | null {
   return entete?.match(/filename="?([^";]+)"?/i)?.[1] ?? null
 }
 
-function extensionDe(nom: string | null): string | null {
-  return nom?.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase() ?? null
-}
-
-export function nomTrame(typePiece: string, reponse: { entete?: string; mime?: string }): string {
-  const base = TRAMES.has(typePiece) ? typePiece.replace(/_template$/, '').toUpperCase() : 'bordereau'
-  const mime = (reponse.mime ?? '').split(';')[0].trim().toLowerCase()
-  const extension = extensionDe(nomEnvoye(reponse.entete)) ?? EXTENSIONS[mime] ?? null
-  return extension ? `${base}.${extension}` : base
+export function nomTrame(piece: string, reponse: { entete?: string; mime?: string }): string {
+  const envoye = nomEnvoye(reponse.entete)?.trim()
+  if (envoye && /\.[a-z0-9]{1,5}$/i.test(envoye)) return envoye
+  const extension = EXTENSIONS[(reponse.mime ?? '').split(';')[0].trim().toLowerCase()]
+  return extension ? `${piece}.${extension}` : piece
 }

@@ -24,9 +24,11 @@ import './styles/theme.css'
 import './styles/tokens.css'
 import './index.css'
 import { relireApresAnalyse } from './lib/analyseEnCours'
+import { retenirFichiersLaches } from './lib/fichierLache'
 import { installerRechargementDeploiement } from './lib/rechargementDeploiement'
 import { installerSignalementErreurs } from './lib/signalerErreur'
 
+retenirFichiersLaches()
 installerRechargementDeploiement()
 // Avant tout le reste : une erreur du démarrage (clé de connexion absente du build) remonte aussi au serveur.
 installerSignalementErreurs()

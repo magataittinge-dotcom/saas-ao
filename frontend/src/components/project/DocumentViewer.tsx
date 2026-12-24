@@ -253,7 +253,7 @@ export default function DocumentViewer({ projectId, documents, initialIndex, onC
               <div>
                 <h3 className="text-base font-semibold text-ds-text-1b">{doc.name}</h3>
                 <p className="text-sm mt-1 text-ds-text-2">
-                  Apercu non disponible pour ce format ({ext.toUpperCase().replace('.', '')})
+                  Aperçu non disponible pour ce format ({ext.toUpperCase().replace('.', '')})
                 </p>
               </div>
               <button

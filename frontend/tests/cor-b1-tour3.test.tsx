@@ -47,9 +47,8 @@ test('renommer un lot : le champ porte l’intitulé (plus un libellé d’aide)
 test('Pièces à 390 px : la case du système garde son dessin, « Déposer » tient dans la gouttière', () => {
   assert.match(css, /\.page-ao button:not\(\.cible-libre, \[role='checkbox'\], \[role='radio'\], \[role='switch'\]\) \{ min-width: 44px; \}/)
   assert.match(css, /\):not\(\.cible-libre, \[role='checkbox'\], \[role='radio'\], \[role='switch'\]\) \{\s*min-height: 44px;/)
-  const formulaires = sansCommentaires(lire('src/components/project/CandidatureSectionTemplates.tsx'))
-  assert.match(formulaires, /\{isPresent \? 'Remplacer' : 'Déposer'\}/)
-  assert.match(formulaires, /aria-label=\{isPresent \? `Remplacer\\u00a0: \$\{label\}` : `Déposer le formulaire\\u00a0: \$\{label\}`\}/)
+  const ligne = sansCommentaires(lire('src/components/project/LigneARemplir.tsx'))
+  assert.match(ligne, /\{depot \? 'Remplacer' : 'Déposer'\}/, 'un verbe ; le nom de la pièce est celui de la ligne')
 })
 
 test('zone de dépôt : « Choisissez » au téléphone, « Glissez ici » à l’ordinateur ; les deux têtes de colonne partent de la même ligne', () => {

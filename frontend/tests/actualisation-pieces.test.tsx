@@ -57,7 +57,7 @@ test('Pièces : « Choisir une pièce du coffre-fort » est le dialogue du sy
   assert.match(src, /messageErreur\(err, 'La pièce n’a pas pu être rattachée/)
   // le coffre-fort qui ne répond pas dit son erreur, avant « ne contient pas encore de pièce »
   assert.ok(src.indexOf('<EtatErreur') < src.indexOf('ne contient pas encore de pièce'))
-  for (const f of ['src/components/project/CandidatureSectionTemplates.tsx', 'src/components/project/NonConcerne.tsx', 'src/components/project/CandidatureSectionVault.tsx']) {
+  for (const f of ['src/components/project/LigneARemplir.tsx', 'src/components/project/TableauxDePrix.tsx', 'src/components/project/NonConcerne.tsx', 'src/components/project/CandidatureSectionVault.tsx']) {
     assert.doesNotMatch(sansCommentaires(lire(f)), /err\.message|animate-spin|<button\b|<input\b|title=|style=\{\{/, f)
   }
 })

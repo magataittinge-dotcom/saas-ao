@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useState, type DragEvent, type ReactNode } from 'react'
 import { EtatElement } from '@/components/etape'
 import { etatDeStatut } from '@/lib/resumePieces'
 import type { StatutPiece } from '@/lib/statutPiece'
+import { cn } from '@/lib/utils'
 
 /**
  * Les pièces d'une étape, en LISTE (jury, tour 1 : « une liste de contrôle de 16 pièces dessinée en 16 cartes sur deux
@@ -27,7 +28,27 @@ export function EtatDePiece({ statut, texte }: { statut: StatutPiece; texte?: st
   return <EtatElement etat={etat} texte={texte ?? statut.texte} perimee={perimee} />
 }
 
-export function LignePiece({ id, nom, sous, etat, actions, menu, pied }: {
+/** Une ligne où l'on dépose reçoit aussi un fichier glissé ; elle se marque alors du trait d'accent, comme les cases de Mon entreprise. */
+function useDepot(onFichiers: ((fichiers: File[]) => void) | undefined) {
+  const [survol, setSurvol] = useState(false)
+  if (!onFichiers) return { survol: false }
+  const porteDesFichiers = (e: DragEvent) => e.dataTransfer.types.includes('Files')
+  return {
+    survol,
+    gestes: {
+      onDragOver: (e: DragEvent) => { if (porteDesFichiers(e)) { e.preventDefault(); setSurvol(true) } },
+      onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSurvol(false) },
+      onDrop: (e: DragEvent) => {
+        if (!porteDesFichiers(e)) return
+        e.preventDefault()
+        setSurvol(false)
+        onFichiers(Array.from(e.dataTransfer.files))
+      },
+    },
+  }
+}
+
+export function LignePiece({ id, nom, sous, etat, actions, menu, pied, onFichiers }: {
   id: string
   nom: ReactNode
   /** Sous le nom : le fichier joint, le modèle à compléter, la signature, la source… */
@@ -38,9 +59,13 @@ export function LignePiece({ id, nom, sous, etat, actions, menu, pied }: {
   menu?: ReactNode
   /** Sous la ligne : un message d'échec de ce geste. */
   pied?: ReactNode
+  /** Des fichiers glissés sur la ligne. */
+  onFichiers?: (fichiers: File[]) => void
 }) {
+  const depot = useDepot(onFichiers)
   return (
-    <div data-piece={id} className="px-5 py-3 max-sm:px-4">
+    <div data-piece={id} data-depot={onFichiers ? '' : undefined} {...depot.gestes}
+      className={cn('px-5 py-3 max-sm:px-4', depot.survol && 'bg-accent-tint outline-dashed outline-2 -outline-offset-2 outline-accent-ring')}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <div className="min-w-0 flex-1 basis-72 py-1">
           <p className="break-words font-semibold text-fg">{nom}</p>

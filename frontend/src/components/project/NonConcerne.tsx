@@ -22,21 +22,22 @@ export function piecesComptees<T extends Pick<ChecklistItem, 'status'>>(items: T
  * sur une ligne écartée, « Je suis concerné » reste visible pour reprendre la pièce.
  */
 export default function NonConcerneBouton({
-  item, onNonConcerne, children,
+  item, piece, onNonConcerne, children,
 }: {
-  item: ChecklistItem
-  onNonConcerne?: (item: ChecklistItem, nonConcerne: boolean) => Promise<void>
+  item: Pick<ChecklistItem, 'status'>
+  /** Le nom de la pièce, pour la lecture d'écran : plusieurs menus « … » se suivent. */
+  piece: string
+  onNonConcerne: (nonConcerne: boolean) => void
   /** Les autres gestes rares de la ligne (« Voir dans le dossier »…) : un menu à une seule entrée est un bouton caché. */
   children?: ReactNode
 }) {
-  if (!onNonConcerne) return null
   if (estNonConcernee(item)) {
-    return <Bouton variante="lien" className="shrink-0" onClick={() => { void onNonConcerne(item, false) }}>Je suis concerné</Bouton>
+    return <Bouton variante="lien" className="shrink-0" aria-label={`Je suis concerné\u00a0: ${piece}`} onClick={() => onNonConcerne(false)}>Je suis concerné</Bouton>
   }
   return (
-    <MenuPoints libelle="Autres actions pour cette pièce">
+    <MenuPoints libelle={`Autres actions pour ${piece}`}>
       {children}
-      <MenuElement onSelect={() => { void onNonConcerne(item, true) }}>Non concerné pour cette pièce</MenuElement>
+      <MenuElement onSelect={() => onNonConcerne(true)}>Non concerné pour cette pièce</MenuElement>
     </MenuPoints>
   )
 }

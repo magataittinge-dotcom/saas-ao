@@ -20,16 +20,18 @@ const PROJET = {
 
 const DETAIL = {
   compliance_total: 0, compliance_confirmed: 0, compliance_with_source: 0, checklist_total: 1, checklist_present: 0,
-  has_memoire: true, has_dpgf: true, compliance_items: [],
+  has_memoire: true, compliance_items: [],
   checklist_items: [{
     id: 'p1', document_type_required: 'Attestation de visite', status: 'manquant', details: null, linked_document_name: null,
     linked_document_id: null, source_kind: 'coffre', signature_confirmed: false, signature_required: false,
     document_group: 'fournir', jointe: false, piece_nom: null, valable_jusqu_au: null,
+  }, {
+    id: 'prix', project_id: 'ao-1', document_type_required: 'dpgf_template', status: 'warning', details: 'Tableau des prix (DPGF)', source_kind: 'dce_template',
+    document_group: 'workflow', jointe: false, a_relire: true, motif: '3 lignes sans prix', completed_project_doc_id: 'd2', depot_nom: 'tableau-rempli.xlsx',
+    tableau: { valid: false, warnings: ['3 lignes sans prix'], notes: [], total_ht: null, nb_lignes: 40, nb_lignes_remplies: 37, nb_lignes_vides: 3 },
   }],
   project_documents: [], pieces_zip: [{ dossier: '02_Offre', nom: 'Memoire_technique.pdf', genre: 'memoire', document_projet_id: null }],
   memoire_info: { version: 2, generated_at: '2026-10-26T10:00:00', sections_count: 26, estimated_pages: 46, passages_a_completer: 136 },
-  dpgf_info: { file_name: 'tableau.xlsx', file_id: 'd1' },
-  dpgf_remplie: { file_name: 'tableau-rempli.xlsx', verification: { valid: false, warnings: [], notes: [], total_ht: null, nb_lignes: 40, nb_lignes_remplies: 37, nb_lignes_vides: 3 } },
   naming_convention: null,
 }
 
@@ -56,8 +58,6 @@ test('A11 : une ligne restée vide se dit « à remplir », à l’encre ambr
   const html = await rendre((c) => { c.setQueryData(['export-detail', 'ao-1'], DETAIL) })
   assert.match(html, /<span class="[^"]*text-ambre-ink[^"]*">3 à remplir<\/span>/)
   assert.doesNotMatch(texte(html), /\bvides?\b/)
-  const code = sansCommentaires(lire('src/routes/project/StepExport.tsx'))
-  assert.doesNotMatch(code, /nb_lignes_vides\}[^<]*vides/)
 })
 
 test('pièces demandées : des rangées à filet dans une seule carte, plus une carte par pièce', async () => {
@@ -123,7 +123,7 @@ test('une panne du serveur n’est jamais un dossier vide : « Réessayer »,
 test('AO neuf : chaque section dit ce qui apparaîtra ici ; le bouton attend qu’il y ait un dossier', async () => {
   const html = await rendre((c) => {
     c.setQueryData(['export-detail', 'ao-1'], {
-      ...DETAIL, has_memoire: false, has_dpgf: false, checklist_items: [], pieces_zip: [], memoire_info: null, dpgf_info: null, dpgf_remplie: null,
+      ...DETAIL, has_memoire: false, checklist_items: [], pieces_zip: [], memoire_info: null,
     })
   })
   const t = texte(html)

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleHelp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/services/api'
 import { messageErreur } from '@/lib/erreurs'
+import { relireAO } from '@/lib/relireAO'
 import { envoyerEnPatientant } from '@/lib/repriseEnvoi'
 import { uploadService, type Remplacement, type ReponseDepot } from '@/services/upload'
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
@@ -118,8 +119,7 @@ export default function StepUpload({ project }: Props) {
   // gardent de cet AO est périmé, et la liste de l'écran des lots, qui en part, ne doit pas s'y afficher avant la nouvelle.
   const dossierModifie = useCallback(() => {
     queryClient.removeQueries({ queryKey: ['projects', project.id, 'lots'] })
-    queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
-    queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] })
+    void relireAO(queryClient, project.id)
   }, [project.id, queryClient])
 
   // ─── Cleanup on unmount ────────────────────────────────────────────────────
@@ -154,8 +154,7 @@ export default function StepUpload({ project }: Props) {
       setLabel('Traitement terminé')
       setSublabel('')
       setPhase('done')
-      queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] })
-      queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
+      void relireAO(queryClient, project.id)
       setLargeFileNotice(null)
       if (safetyRef.current) { clearTimeout(safetyRef.current); safetyRef.current = null }
       setTimeout(() => { setPhase('idle'); setDisplayPct(0) }, 1000)

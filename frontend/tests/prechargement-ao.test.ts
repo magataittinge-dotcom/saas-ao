@@ -34,16 +34,15 @@ test('au survol : la requête du projet part (même clé que la page), gardée 3
   assert.doesNotThrow(() => prechargerAO(undefined, projet('ao-3'), '/projects/ao-3/inconnu'))
 })
 
-test('« Télécharger le dossier » : ses deux lectures partent avec le projet, sous les clés que l’étape lit', () => {
+test('« Télécharger le dossier » : sa lecture part avec le projet, sous la clé que l’étape lit', () => {
   const cles: unknown[] = []
   const client = { prefetchQuery: (o: { queryKey: unknown }) => { cles.push(o.queryKey); return Promise.resolve() } }
   prechargerDonneesEtape(client as unknown as QueryClient, 'export', 'ao-4')
-  assert.deepEqual(cles, [['export-detail', 'ao-4'], ['checklist-score', 'ao-4']])
+  assert.deepEqual(cles, [['export-detail', 'ao-4']])
   prechargerDonneesEtape(client as unknown as QueryClient, 'plan', 'ao-4')
-  assert.equal(cles.length, 2, 'une étape sans lecture connue : rien')
+  assert.equal(cles.length, 1, 'une étape sans lecture connue : rien')
   const etape = sansCommentaires(lire('src/routes/project/StepExport.tsx'))
   assert.match(etape, /useQuery\(lectureDetailExport<ExportDetail>\(project\.id\)\)/)
-  assert.match(etape, /useQuery\(lectureScoreExport<[^>]*>\(project\.id\)\)/)
   const page = sansCommentaires(lire('src/routes/Project.tsx'))
   assert.match(page, /prechargerDonneesEtape\(client, segment, id\)/)
 })

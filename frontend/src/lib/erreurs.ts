@@ -21,6 +21,12 @@ export async function messageErreur(err: unknown, defaut: string): Promise<strin
   return typeof detail === 'string' && detail.trim() ? detail : defaut
 }
 
+/** Le même geste peut aboutir au second essai : connexion coupée, panne ou serveur débordé. Un refus (4xx) resterait un refus. */
+export function reessayable(err: unknown): boolean {
+  const statut = axios.isAxiosError(err) ? err.response?.status : undefined
+  return statut === undefined || statut >= 500 || statut === 408 || statut === 429
+}
+
 /**
  * P2-9 : ce qu'une erreur laisse dans la console. Jamais l'objet entier : celui d'axios porte sa configuration, l'en-tête
  * `Authorization: Bearer …` et l'adresse demandée compris. Le statut HTTP, le code réseau ou le nom de l'erreur, seulement.

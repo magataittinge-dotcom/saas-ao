@@ -1,0 +1,59 @@
+// Un dossier d'AO a changé (pièce déposée, retirée, autre lot ouvert) : quels écrans relisent quoi. Données inventées.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { oublierLeLot, relireAO } from '@/lib/relireAO'
+import { fichiersSource, lire, sansCommentaires } from './outils/sources'
+
+/** Un client réglé comme celui de l'interface. `afficher` monte une lecture ; `lectures` compte les appels au serveur. */
+function banc() {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60_000, retry: false } } })
+  const lectures: Record<string, number> = {}
+  const quitter: (() => void)[] = []
+  const afficher = async (cle: unknown[], repondre: () => Promise<unknown> = async () => 'lu') => {
+    const nom = cle.join('/')
+    lectures[nom] = 0
+    const vue = new QueryObserver(client, { queryKey: cle, queryFn: () => { lectures[nom] += 1; return repondre() } })
+    await new Promise<void>((ok) => { quitter.push(vue.subscribe((r) => { if (r.isSuccess) ok() })) })
+  }
+  return { client, lectures, afficher, finir: () => { quitter.forEach((q) => q()); client.clear() } }
+}
+
+test('ce qui est affiché se relit et s’attend ; le contrôle des fichiers finit de son côté ; le reste à sa prochaine ouverture', async () => {
+  const b = banc()
+  let finir = () => {}
+  let lent = false
+  await b.afficher(['checklist', 'ao'])
+  await b.afficher(['projects'])
+  await b.afficher(['export-detail', 'ao', 'controle-fichiers'], () => (lent ? new Promise((r) => { finir = () => r('fini') }) : Promise.resolve('lu')))
+  b.client.setQueryData(['synorix-score', 'ao'], 'avant')
+  b.client.setQueryData(['checklist', 'autre'], 'autre AO')
+  lent = true
+  await relireAO(b.client, 'ao')     // n'attend pas le contrôle des fichiers, qui ouvre chaque fichier du dossier
+  assert.deepEqual(b.lectures, { 'checklist/ao': 2, projects: 1, 'export-detail/ao/controle-fichiers': 2 })
+  const perimee = (cle: unknown[]) => b.client.getQueryState(cle)?.isInvalidated
+  assert.deepEqual([['checklist', 'ao'], ['projects'], ['synorix-score', 'ao'], ['checklist', 'autre']].map(perimee), [false, true, true, false])
+  finir()
+  b.finir()
+})
+
+test('un autre lot : rien du lot précédent ne reparaît, l’AO reste affiché', async () => {
+  const b = banc()
+  await b.afficher(['projects', 'ao'])
+  for (const cle of [['checklist', 'ao'], ['compliance', 'ao', 'lot1'], ['checklist', 'autre'], ['projects', 'ao', 'lots']]) b.client.setQueryData(cle, 'lot 1')
+  await oublierLeLot(b.client, 'ao')
+  assert.equal(b.client.getQueryData(['checklist', 'ao']), undefined)
+  assert.equal(b.client.getQueryData(['compliance', 'ao', 'lot1']), undefined)
+  assert.equal(b.client.getQueryData(['checklist', 'autre']), 'lot 1')
+  assert.equal(b.client.getQueryData(['projects', 'ao', 'lots']), 'lot 1', 'la liste des lots ne dépend pas du lot ouvert')
+  assert.equal(b.lectures['projects/ao'], 2)
+  b.finir()
+})
+
+test('le dépôt, les gestes d’une pièce et l’ouverture d’un lot passent tous par cette règle', () => {
+  const appels = fichiersSource().filter((f) => /\b(relireAO|oublierLeLot)\(/.test(sansCommentaires(lire(f))) && f !== 'src/lib/relireAO.ts')
+  assert.deepEqual(appels, [
+    'src/hooks/useGestesPiece.tsx', 'src/hooks/useLancerLecture.ts',
+    'src/routes/project/StepLotSelection.tsx', 'src/routes/project/StepUpload.tsx', 'src/routes/project/StepVerification.tsx',
+  ])
+})

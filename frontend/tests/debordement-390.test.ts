@@ -20,11 +20,11 @@ test('pièces : la rangée d’actions passe sous le texte au téléphone, et le
   // FIN-B1 — les pièces sont des lignes d'une liste (LignePiece) : au téléphone, l'état et le geste passent sous le texte
   // (toute la largeur), le nom et le fichier joint se replient
   const l = code('src/components/project/LignePiece.tsx')
-  assert.match(l, /<div data-piece=\{id\} className="px-5 py-3 max-sm:px-4">/)
+  assert.match(l, /cn\('px-5 py-3 max-sm:px-4'/)
   assert.match(l, /flex flex-wrap items-center gap-x-4 gap-y-1\.5/)
   assert.match(l, /flex min-w-0 items-center justify-between gap-x-3 max-sm:basis-full/)
   assert.match(l, /<p className="break-words font-semibold text-fg">\{nom\}<\/p>/)
-  const t = code('src/components/project/CandidatureSectionTemplates.tsx')
+  const t = code('src/components/project/LigneARemplir.tsx')
   assert.match(t, /flex flex-wrap items-center gap-x-3 gap-y-0\.5 break-words text-sm text-fg-2/)
   const v = code('src/components/project/CandidatureSectionVault.tsx')
   assert.match(v, /mt-0\.5 break-words text-sm text-fg-2">\{faits\.join\(' · '\)\}/)

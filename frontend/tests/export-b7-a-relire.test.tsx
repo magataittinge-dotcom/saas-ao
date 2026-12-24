@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { notePiece, titrePiece } from '@/routes/project/StepExport'
 import { nomPiece } from '@/lib/nomsPieces'
 import { espacesFr } from '@/lib/espacesFr'
-import { bilanPiecesExport, ligneEtatDossier, phrasePiecesARelire } from '@/lib/exportDossier'
+import { bilanPiecesExport, phrasePiecesARelire } from '@/lib/exportDossier'
 import { cartesPieces, comptesDetailles, phraseComptes, phraseComptesUtiles } from '@/lib/resumePieces'
 import { lire, sansCommentaires } from './outils/sources'
 
@@ -54,10 +54,11 @@ test('Export : les phrases disent juste (« N à relire », il part dans le doss
   assert.equal(phrasePiecesARelire(0), null)
   assert.equal(phrasePiecesARelire(1), '1 formulaire à relire avant le dépôt. Il part dans le dossier tel que vous l’avez déposé.')
   assert.equal(phrasePiecesARelire(2), '2 formulaires à relire avant le dépôt. Ils partent dans le dossier tels que vous les avez déposés.')
-  assert.equal(ligneEtatDossier(2, 1, false, 1), '2 pièces à joindre ou à confirmer · 1 à relire avant le dépôt')
-  assert.equal(ligneEtatDossier(0, 1, false, 1), '1 formulaire à relire avant le dépôt')
-  assert.equal(ligneEtatDossier(2, 1, false), '2 pièces à joindre ou à confirmer avant le dépôt')
-  for (const p of [phrasePiecesARelire(1), phrasePiecesARelire(3), ligneEtatDossier(1, 1, false, 2)]) {
+  // un tableau de prix à relire se compte avec eux, et se nomme
+  assert.equal(phrasePiecesARelire(0, { total: 2, aRemplir: 1, aRelire: 1 }), '1 tableau de prix à relire avant le dépôt. Il part dans le dossier tel que vous l’avez déposé.')
+  assert.equal(phrasePiecesARelire(1, { total: 2, aRemplir: 0, aRelire: 2 }),
+    '1 formulaire et 2 tableaux de prix à relire avant le dépôt. Ils partent dans le dossier tels que vous les avez déposés.')
+  for (const p of [phrasePiecesARelire(1), phrasePiecesARelire(3), phrasePiecesARelire(1, { total: 1, aRemplir: 0, aRelire: 1 })]) {
     assert.doesNotMatch(p ?? '', /manquant|incomplet|absent|!/i)
   }
 })

@@ -43,6 +43,11 @@ function capitaliser(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** Le lot d'une pièce demandée lot par lot : « lot2 » → « Lot 2 ». Rien pour une pièce commune ou demandée pour tout le dossier. */
+export function nomLot(lot: string | null | undefined): string | null {
+  return lot && lot !== 'all' ? lot.replace(/^lot\s*/i, 'Lot\u00a0') : null
+}
+
 /** `details` : le libellé métier posé par le serveur quand il existe ; sinon le nom connu du type ; sinon le type, mis en forme. */
 export function nomPiece(typeRequis: string, details?: string | null): string {
   // le serveur n'écrit plus « (N exigences du RC regroupées) » dans le libellé, et la retire des pièces anciennes (12/11/2026)

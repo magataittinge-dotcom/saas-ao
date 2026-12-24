@@ -56,9 +56,8 @@ test('S10 : dans la barre, les boutons secondaires sont des BoutonSecondaire (ic
 
 test('S10 puis jury, tour 1 : sur l\'export, un seul « Télécharger le dossier » ; plus de menu « … » qui doublait les deux formats ; un message à la fois', () => {
   const code = sansCommentaires(lire('src/routes/project/StepExport.tsx'))
-  // le même libellé à toutes les largeurs : au téléphone, « Télécharger » seul se confondait avec le tableau de l'acheteur
+  // le même libellé à toutes les largeurs : au téléphone, « Télécharger » seul se confondait avec la trame de l'acheteur
   assert.equal((code.match(/Télécharger le dossier/g) ?? []).length, 1)
-  assert.match(code, /Télécharger le tableau de l’acheteur/)
   assert.doesNotMatch(code, /MenuPlus|Autres formats/)
   assert.match(code, /<div className="flex flex-wrap items-center gap-2">\s*\{formatsMemoire\(\)\}/, 'les deux formats sont deux boutons visibles à côté du mémoire, à toutes les largeurs (G10)')
   // un seul message sous l'en-tête : l'écran n'en compose plus trois
@@ -68,8 +67,8 @@ test('S10 puis jury, tour 1 : sur l\'export, un seul « Télécharger le dossier
   // A12 : la phrase du dépôt, une fois, en fin de page
   assert.equal((code.match(/data-phrase-depot=""/g) ?? []).length, 1)
   assert.doesNotMatch(code, /padding: '12px 32px'|signature-btn/)
-  // un échec se dit à côté du bouton qui a échoué
-  for (const lieu of ['formats', 'prix', 'exigences', 'dossier']) assert.match(code, new RegExp(`echecIci\\('${lieu}'\\)`), lieu)
+  // un échec se dit à côté du bouton qui a échoué (celui d'un tableau de prix, sur sa ligne)
+  for (const lieu of ['formats', 'exigences', 'dossier']) assert.match(code, new RegExp(`echecIci\\('${lieu}'\\)`), lieu)
 })
 
 test('S10 : la barre du téléphone a une règle de hauteur (56 px), une seule ligne et une marge basse', () => {

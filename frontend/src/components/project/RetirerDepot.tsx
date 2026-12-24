@@ -9,10 +9,10 @@ import type { ChecklistItem } from '@/types'
  * fichier nommé (règle 1.13) ; un échec se dit dans le dialogue, et la liste se relit dans tous les cas (un collègue a pu
  * l'avoir retiré).
  */
-export default function RetirerDepot({ projectId, item, onFermer, relire }: {
-  projectId: string
-  /** La ligne dont le fichier se retire ; `null` : rien à confirmer. */
-  item: ChecklistItem | null
+export default function RetirerDepot({ item, ouvert, onFermer, relire }: {
+  /** La ligne dont le fichier se retire. */
+  item: ChecklistItem
+  ouvert: boolean
   onFermer: () => void
   relire: () => Promise<void>
 }) {
@@ -21,11 +21,10 @@ export default function RetirerDepot({ projectId, item, onFermer, relire }: {
 
   const fermer = () => { setErreur(null); onFermer() }
   const retirer = async () => {
-    if (!item?.completed_project_doc_id) return
     setEnCours(true)
     setErreur(null)
     try {
-      await api.delete(`/projects/${projectId}/documents/${item.completed_project_doc_id}`)
+      await api.delete(`/projects/${item.project_id}/documents/${item.completed_project_doc_id}`)
       fermer()
     } catch (err) {
       setErreur(await messageErreur(err, 'Le fichier n’a pas pu être retiré. Réessayez dans un instant.'))
@@ -37,10 +36,10 @@ export default function RetirerDepot({ projectId, item, onFermer, relire }: {
 
   return (
     <DialogueConfirmation
-      ouvert={item !== null}
+      ouvert={ouvert}
       onOuvert={(o) => { if (!o) fermer() }}
       danger
-      titre={item ? `Retirer «\u00a0${item.depot_nom ?? 'le fichier déposé'}\u00a0»\u00a0?` : ''}
+      titre={`Retirer «\u00a0${item.depot_nom ?? 'le fichier déposé'}\u00a0»\u00a0?`}
       description={'Le fichier ne sera plus dans le dossier de cet AO\u00a0: la pièce sera de nouveau à joindre.'}
       libelleConfirmer="Retirer"
       libelleEnCours="Retrait…"

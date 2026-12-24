@@ -70,14 +70,13 @@ const PLAFONDS: Record<string, number> = {
   'src/routes/Dashboard.tsx': 1,
   'src/routes/Projects.tsx': 1,
   'src/routes/project/StepAnalysis.tsx': 2,
-  'src/routes/project/StepExport.tsx': 1,
   'src/routes/project/StepLotSelection.tsx': 2,
   'src/routes/project/StepMemoire.tsx': 6,
   'src/routes/project/StepPlan.tsx': 1,
 }
 
-test('F-03 — total : 40 lectures muettes au plus', () => {
-  assert.ok(Object.values(PLAFONDS).reduce((a, b) => a + b, 0) <= 40)
+test('F-03 — total : 38 lectures muettes au plus', () => {
+  assert.ok(Object.values(PLAFONDS).reduce((a, b) => a + b, 0) <= 38)
 })
 
 test('F-03 — aucune lecture nouvelle ne confond l’erreur et le vide ; le compte ne fait que baisser', () => {

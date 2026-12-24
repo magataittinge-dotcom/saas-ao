@@ -3,12 +3,12 @@
 // fraction dans les en-têtes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renderToStaticMarkup } from 'react-dom/server'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
 import { libelleComptes, suiteComptes } from '@/lib/statutPiece'
 import type { ChecklistItem } from '@/types'
 import { textesAffiches } from './outils/textes'
+import { ecran } from './outils/ecran'
 
 const ligne = (over: Partial<ChecklistItem>): ChecklistItem => ({
   id: 'l', project_id: 'p', document_type_required: 'kbis', source_kind: 'vault',
@@ -17,7 +17,7 @@ const ligne = (over: Partial<ChecklistItem>): ChecklistItem => ({
 const sansBalises = (html: string) => html.replace(/<[^>]+>/g, ' ')
 
 test('pièce du coffre : « Prêt — valable jusqu’au … » et le nom du fichier, jamais « Conforme »', () => {
-  const html = renderToStaticMarkup(
+  const html = ecran(
     <CandidatureSectionVault
       items={[
         ligne({ id: 'a', jointe: true, piece_nom: 'kbis.pdf', valable_jusqu_au: '2027-03-01' }),
@@ -34,12 +34,10 @@ test('pièce du coffre : « Prêt — valable jusqu’au … » et le nom du fic
 })
 
 test('formulaire : « Prêt » et le nom du fichier, jamais « Complété »', () => {
-  const html = renderToStaticMarkup(
+  const html = ecran(
     <CandidatureSectionTemplates
-      projectId="p"
       items={[ligne({ id: 'f', document_type_required: 'dc1_template', source_kind: 'dce_template',
         document_group: 'completer', jointe: true, depot_nom: 'DC1_rempli.pdf', completed_project_doc_id: 'c' })]}
-      onUploadCompleted={async () => {}}
     />,
   )
   assert.ok(html.includes('DC1_rempli.pdf'), html)

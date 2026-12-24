@@ -8,7 +8,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { BandeauRangement, type EtatRangement } from '@/components/vault/VaultSavePrompt'
-import { messageErreur } from '@/lib/erreurs'
+import { messageErreur, reessayable } from '@/lib/erreurs'
 import { estRefusSiret } from '@/lib/refus'
 import { lire, sansCommentaires } from './outils/sources'
 
@@ -33,9 +33,12 @@ test('413 stockage plein : la phrase du serveur', async () => {
 })
 
 // S-06 : la garde du stockage est aussi sur ces deux dépôts, dont l'écran taisait la raison du refus.
-test('refus d’un tableau des prix rempli : la phrase du serveur', () => {
-  const src = sansCommentaires(lire('src/routes/project/StepExport.tsx'))
-  assert.match(src, /setDpgfError\(await messageErreur\(err,/)
+test('refus d’un document rempli (formulaire, tableau de prix) : la phrase du serveur, sur la ligne ; « Réessayer » seulement s’il peut aboutir', () => {
+  const src = sansCommentaires(lire('src/hooks/useGestesPiece.tsx'))
+  assert.match(src, /setEchec\(\{ message: await messageErreur\(err, defaut\), relancer: reessayable\(err\) \?/)
+  for (const statut of [500, 502, 503, 408, 429]) assert.equal(reessayable(refus(statut, 'x')), true, String(statut))
+  for (const statut of [400, 402, 404, 409, 413, 422]) assert.equal(reessayable(refus(statut, 'x')), false, String(statut))
+  assert.equal(reessayable(new Error('Network Error')), true, 'connexion coupée')
 })
 
 test('refus d’une pièce à ranger au coffre-fort : le bandeau reste et dit pourquoi', () => {

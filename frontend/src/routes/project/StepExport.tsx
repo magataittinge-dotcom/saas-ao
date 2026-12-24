@@ -1,11 +1,11 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { heureParis, jourCourtParis, jourLongParis } from '@/lib/dateParis'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { Archive, Download, FileDown } from 'lucide-react'
+import { Archive, FileDown } from 'lucide-react'
 import { api } from '@/services/api'
 import { verrouLancement } from '@/lib/verrouLancement'
-import type { Project, TableauDePrix } from '@/types'
+import type { ChecklistItem, Project } from '@/types'
 import DocumentViewer, { type ViewableDocument } from '@/components/project/DocumentViewer'
 import EchecAction from '@/components/common/EchecAction'
 import { MettreAJourStatut } from '@/components/common/MettreAJourStatut'
@@ -15,67 +15,34 @@ import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
-import { PastilleEtat } from '@/components/ui/pastille'
-import { cartesPieces, etatDeStatut } from '@/lib/resumePieces'
+import { cartePrix, cartesPieces, comptesTableaux, etatDeStatut } from '@/lib/resumePieces'
 import ExigencesDuDossier, { type ExigenceExport } from '@/components/project/ExigencesDuDossier'
 import {
   etatPiece, ligneEtatDossier, lignesDuScore, lireAvertissementsExport, phraseDepot, phrasePiecesAJoindre, phrasePiecesARelire, bilanPiecesExport, resumeExigences, type GroupeExigences,
 } from '@/lib/exportDossier'
 import { messageErreur } from '@/lib/erreurs'
 import { Sigle } from '@/components/common/Sigle'
-import { developper } from '@/lib/lexique'
 import { noteDepot } from '@/lib/statutPiece'
-import { nomPiece } from '@/lib/nomsPieces'
+import { nomLot, nomPiece } from '@/lib/nomsPieces'
 import { espacesFr } from '@/lib/espacesFr'
 import ControleFichiers from '@/components/project/ControleFichiers'
-import ControleTableau, { formeVerifiee } from '@/components/project/ControleTableau'
+import { estTableauDePrix } from '@/components/project/LigneARemplir'
+import TableauxDePrix from '@/components/project/TableauxDePrix'
+import { seLitDansUnOnglet } from '@/lib/fichierPiece'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { useMedia } from '@/hooks/useMedia'
-import { cn } from '@/lib/utils'
 import { dossierLu } from '@/lib/dossierLu'
 import { boutonsExport, etatAO } from '@/lib/etatAO'
-import { lectureDetailExport, lectureScoreExport } from '@/lib/prechargementAO'
+import { lectureDetailExport } from '@/lib/prechargementAO'
 
 const TITRE = 'Export du dossier'
 const UTILITE = 'Le dossier de réponse, rangé dans l’ordre du règlement.'
 /** Où un geste a échoué : le message se pose là, à côté de son bouton (jury, tour 1). */
-type Lieu = 'dossier' | 'formats' | 'prix' | 'exigences'
-const ACCEPT_DPGF = '.xlsx,.xls,.xlsm,.ods,.pdf'
+type Lieu = 'dossier' | 'formats' | 'exigences'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-
-interface ChecklistExportItem {
-  id: string
-  document_type_required: string
-  status: string
-  details: string | null
-  linked_document_name: string | null
-  linked_document_id: string | null
-  source_kind: string
-  signature_confirmed: boolean
-  signature_required: boolean
-  document_group: string
-  // Décision du 25/10 (point 3) : « Jointe » = fait vérifié par le serveur
-  jointe: boolean
-  piece_nom: string | null
-  valable_jusqu_au: string | null
-  /** B7 — formulaire déposé à relire (serveur, même règle que Pièces) : il part dans le dossier ; pourquoi, et son nom de fichier. */
-  a_relire?: boolean
-  motif?: string | null
-  depot_nom?: string | null
-  // Lecture du RC (serveur) : statuts « Si concerné », « Facultatif », « Pour l'attribution »
-  obligation?: 'obligatoire' | 'si_concerne' | 'facultatif'
-  phase?: 'depot' | 'attribution'
-  // « Déposé le … par … » et source de la signature lue dans le RC (comme l'écran des pièces)
-  depose_le?: string | null
-  depose_par?: string | null
-  source_document?: string | null
-  source_page?: number | null
-  source_article?: string | null
-  source_exigence_id?: string | null
-}
 
 // Exactement ce que le ZIP contient (même plan que l'archive, côté serveur)
 interface PieceZip {
@@ -100,16 +67,6 @@ interface MemoireExportInfo {
   passages_a_completer: number
 }
 
-interface DpgfExportInfo {
-  file_name: string
-  file_id: string
-}
-
-interface DpgfRemplieInfo {
-  file_name: string | null
-  verification: TableauDePrix | null
-}
-
 interface ExportDetail {
   compliance_total: number
   compliance_confirmed: number
@@ -117,14 +74,12 @@ interface ExportDetail {
   checklist_total: number
   checklist_present: number
   has_memoire: boolean
-  has_dpgf: boolean
   compliance_items: ExigenceExport[]
-  checklist_items: ChecklistExportItem[]
+  /** Les mêmes lignes qu'à l'étape Pièces (GET /checklist). */
+  checklist_items: ChecklistItem[]
   project_documents: ProjectDocumentExportItem[]
   pieces_zip: PieceZip[]
   memoire_info: MemoireExportInfo | null
-  dpgf_info: DpgfExportInfo | null
-  dpgf_remplie: DpgfRemplieInfo | null
   naming_convention: string | null
 }
 
@@ -168,7 +123,7 @@ export function SuiteDepot({ telecharge, phrase, avertissements, onDepose }: {
   )
 }
 
-type LignePiece = { details: string | null; document_type_required: string; source_kind?: string; a_relire?: boolean; motif?: string | null }
+type LignePiece = { details?: string | null; document_type_required: string; source_kind?: string; a_relire?: boolean; motif?: string | null }
 
 /** Le nom d'une pièce. Un formulaire de l'acheteur : son nom, comme sur Pièces ; une pièce du coffre : son libellé, sinon son type. */
 export const titrePiece = (item: LignePiece): string =>
@@ -198,9 +153,6 @@ interface Props { project: Project }
 export default function StepExport({ project }: Props) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [dpgfUploading, setDpgfUploading] = useState(false)
-  const [dpgfDragging, setDpgfDragging] = useState(false)
-  const [dpgfError, setDpgfError] = useState<string | null>(null)
   // B1 — « Je l'ai déposé » n'apparaît qu'après un téléchargement réussi du dossier
   const [telecharge, setTelecharge] = useState(false)
   const [statutOuvert, setStatutOuvert] = useState(false)
@@ -212,8 +164,6 @@ export default function StepExport({ project }: Props) {
   const requeteDetail = useQuery(lectureDetailExport<ExportDetail>(project.id))
   const { data: detail, isLoading } = requeteDetail
 
-  // Gate ZIP (C10) — score de conformité : X < Y → export ambre non-bloquant
-  const { data: score } = useQuery(lectureScoreExport<{ conformes: number; total: number }>(project.id))
   // 1.16 — un livrable qui ne se télécharge pas : on le dit, avec « Réessayer »
   const [echec, setEchec] = useState<{ lieu: Lieu; message: string; relancer: () => void } | null>(null)
   // Le dossier n'a pas pu être téléchargé : son message est sous l'en-tête ; la page y revient (jury, tour 3 : au téléphone,
@@ -305,66 +255,11 @@ export default function StepExport({ project }: Props) {
     exportZip(undefined, { onSettled: verrouZip.rendre })
   }
 
-  // ── DPGF download ────────────────────────────────────────────────────────
-  const handleDownloadDpgf = useCallback(async () => {
-    if (!detail?.dpgf_info) return
-    setEchec(null)
-    try {
-      const response = await api.get(
-        `/projects/${project.id}/documents/${detail.dpgf_info.file_id}/download`,
-        { responseType: 'blob' },
-      )
-      const url = window.URL.createObjectURL(new Blob([response.data]))
-      const a = document.createElement('a')
-      a.href = url
-      a.download = detail.dpgf_info.file_name
-      a.click()
-      URL.revokeObjectURL(url)
-    } catch (err) {
-      setEchec({
-        lieu: 'prix', message: await messageErreur(err, 'Le tableau de l’acheteur n’a pas pu être téléchargé.'),
-        relancer: () => { void handleDownloadDpgf() },
-      })
-    }
-  }, [project.id, detail?.dpgf_info])
-
-  // ── DPGF filled upload ───────────────────────────────────────────────────
-  const handleDpgfUpload = useCallback(async (file: File) => {
-    setDpgfUploading(true)
-    setDpgfError(null)
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      await api.post(`/projects/${project.id}/dpgf-upload`, fd)
-      queryClient.invalidateQueries({ queryKey: ['export-detail', project.id] })
-    } catch (err) {
-      setDpgfError(await messageErreur(err, `L’envoi du ${developper('DPGF')} n’a pas abouti.`))
-    } finally {
-      setDpgfUploading(false)
-    }
-  }, [project.id, queryClient])
-
-  // Le sélecteur de fichier du système d'exploitation, ouvert par un bouton du système (aucun champ de fichier dans la page).
-  const choisirDpgf = () => {
-    const champ = document.createElement('input')
-    champ.type = 'file'
-    champ.accept = ACCEPT_DPGF
-    champ.onchange = () => { const f = champ.files?.[0]; if (f) void handleDpgfUpload(f) }
-    champ.click()
-  }
-
-  const onDpgfDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    setDpgfDragging(false)
-    const file = e.dataTransfer.files[0]
-    if (file) handleDpgfUpload(file)
-  }, [handleDpgfUpload])
-
   // ── Viewable documents for the DocumentViewer ────────────────────────────
   const viewableDocs: ViewableDocument[] = useMemo(() => {
     if (!detail) return []
-    // Formulaires remplis du ZIP : documents du projet, ouvrables dans la visionneuse
-    return detail.pieces_zip.flatMap((d) => (d.document_projet_id
+    // Documents remplis du ZIP : la visionneuse montre les PDF et les images (un Word, un tableur se téléchargent sur leur ligne)
+    return detail.pieces_zip.flatMap((d) => (d.document_projet_id && seLitDansUnOnglet(d.nom)
       ? [{ id: d.document_projet_id, name: d.nom, source: 'project' as const }]
       : []))
   }, [detail])
@@ -375,7 +270,7 @@ export default function StepExport({ project }: Props) {
   if (!dossierLu(project)) {
     return (
       <GabaritEtape titre={TITRE} utilite={UTILITE}>
-        <AnalyseNonFaite project={project} viendra={['Les pièces demandées', 'Le mémoire technique', 'Le tableau des prix']} />
+        <AnalyseNonFaite project={project} viendra={['Les pièces demandées', 'Le mémoire technique', 'Les tableaux de prix']} />
       </GabaritEtape>
     )
   }
@@ -406,29 +301,19 @@ export default function StepExport({ project }: Props) {
   // l'utilisateur les confirme s'il le souhaite.
   const resumeDesExigences = resumeExigences(
     detail.compliance_total, detail.compliance_with_source, detail.compliance_confirmed)
-  // Pièces : mêmes lignes et même règle que le score du serveur.
+  // Pièces : mêmes lignes et même règle que le score du serveur ; les tableaux de prix, à part.
   const sourceEcheance = echeanceAO(project)
   const echeance = sourceEcheance?.date?.slice(0, 10) ?? null
   const piecesDemandees = lignesDuScore(detail.checklist_items)
-  const checklistOk = !!score && score.total > 0 && score.conformes === score.total
-  const memoireOk = detail.has_memoire
-  const dpgfOk = detail.has_dpgf && (detail.dpgf_remplie?.verification?.valid ?? false)
+  const lignesPrix = detail.checklist_items.filter(estTableauDePrix)
+  const tableaux = comptesTableaux(lignesPrix)
 
-  const alertCount =
-    (checklistOk ? 0 : 1) +
-    (memoireOk ? 0 : 1) +
-    (dpgfOk ? 0 : 1)
-
-  // ── Gate ZIP (C10) : X < Y pièces conformes → avertissement, sans bloquer ──────
-  const gateBlocked = !!score && score.total > 0 && score.conformes < score.total
   // Signature : règle serveur (signature_required) — DC1, DC2, DUME et AE seulement si le RC l'exige.
   // Mêmes lignes que le score du serveur : pièces à fournir et à compléter. Une pièce facultative n'est pas comptée :
   // même nombre que les cartes de l'écran Pièces. B7 : un formulaire « À relire » part dans le dossier ; il est compté à part.
   const bilan = bilanPiecesExport(piecesDemandees, echeance, signatureAConfirmer)
-  const nonConformes = bilan.aFaire
   const aRelire = bilan.aRelire.length
 
-  const readyForDeposit = !gateBlocked && alertCount === 0
   const piecesVisibles = piecesDemandees.filter((p) => p.status !== 'non_applicable')
   // Les pièces, rangées sous leur état (dans l'ordre où les états apparaissent).
   const groupesPieces: { lu: ReturnType<typeof etatDeStatut>; pieces: typeof piecesVisibles }[] = []
@@ -448,7 +333,7 @@ export default function StepExport({ project }: Props) {
   // Aucune pièce n'est encore jointe : le dossier ne contiendrait que le mémoire. L'écran le dit, et son action devient
   // « Réunir les pièces » ; le téléchargement reste possible, au trait (jury, tour 1 : un aplat « Télécharger » sur un
   // dossier que l'écran déclarait lui-même sans pièce).
-  const aucunePieceJointe = gateBlocked && bilan.aucuneJointe
+  const aucunePieceJointe = bilan.aucuneJointe && !lignesPrix.some((l) => l.jointe || l.a_relire)
   const allerAuxPieces = () => navigate(`/projects/${project.id}/verification`)
   // Un AO terminé (gagné, perdu…) : aucune action de préparation en bouton principal (lib/etatAO.ts).
   const boutons = boutonsExport(project, aucunePieceJointe)
@@ -478,7 +363,9 @@ export default function StepExport({ project }: Props) {
   ))
 
   // ── Barre du bas : l'état du dossier ; au téléphone, l'action de l'écran (au pouce).
-  const etatDossier = ligneEtatDossier(gateBlocked ? nonConformes.length : 0, alertCount, readyForDeposit, aRelire)
+  const etatDossier = ligneEtatDossier({
+    aFaire: bilan.aFaire.length, aRelire, tableaux, memoire: !mem ? 'à rédiger' : passages ? 'à compléter' : null,
+  })
   const bottomBar = (
     <BarreEtape className="justify-between gap-3">
       <BilanBarre bureau={<p role="status" className="text-sm text-fg-2">{etatDossier}</p>} />
@@ -487,7 +374,7 @@ export default function StepExport({ project }: Props) {
   )
 
   // Ce qui reste hors du dossier, puis ce qui y part à relire (B7) : deux phrases, jamais un seul compte.
-  const phrasePieces = [gateBlocked ? phrasePiecesAJoindre(nonConformes.length) : null, phrasePiecesARelire(aRelire)]
+  const phrasePieces = [phrasePiecesAJoindre(bilan.aFaire.length, tableaux), phrasePiecesARelire(aRelire, tableaux)]
     .filter(Boolean).join(' ') || null
   // UN message à la fois sous l'en-tête, du plus pressant au moins pressant : le téléchargement qui n'a pas abouti, le
   // dossier qui se prépare, le dossier téléchargé, puis les pièces qui restent à joindre.
@@ -533,8 +420,9 @@ export default function StepExport({ project }: Props) {
           // et la liste le disent) ; les passages à compléter se lisent dans la section du mémoire, à côté de ses boutons.
           ...cartesPieces(piecesVisibles, echeance).filter((c) => c.valeur !== '0')
             .map((c) => ({ ...c, rien: 'Aucune' as const, etat: c.libelle === 'À joindre' ? 'neutre' as const : c.etat })),
-          { libelle: 'Mémoire technique', valeur: mem ? `${mem.estimated_pages} pages` : 'À rédiger', etat: memoireOk && !passages ? 'pret' as const : 'a-verifier' as const,
+          { libelle: 'Mémoire technique', valeur: mem ? `${mem.estimated_pages} pages` : 'À rédiger', etat: mem && !passages ? 'pret' as const : 'a-verifier' as const,
             detail: mem ? `Version ${mem.version}, rédigée le ${jourCourtParis(mem.generated_at)}` : undefined },
+          ...cartePrix(tableaux),
         ]} />}
         barre={bottomBar}
       >
@@ -561,7 +449,7 @@ export default function StepExport({ project }: Props) {
                     <ul>
                       {g.pieces.map((item) => (
                         <li key={item.id} className="min-h-11 border-t border-bord px-4 py-2.5 sm:px-5">
-                          <p className="break-words text-sm font-medium text-fg">{titrePiece(item)}</p>
+                          <p className="break-words text-sm font-medium text-fg">{[titrePiece(item), nomLot(item.lot)].filter(Boolean).join(' · ')}</p>
                           {notePiece(item) && <p className="max-w-prose text-xs text-fg-2">{notePiece(item)}</p>}
                           {noteDepot(item) && <p className="break-words text-xs text-fg-3">{[item.depot_nom, noteDepot(item)].filter(Boolean).join(' · ')}</p>}
                           {phraseSourceSignature(item) && <p className="text-xs text-fg-3">{phraseSourceSignature(item)}</p>}
@@ -607,60 +495,7 @@ export default function StepExport({ project }: Props) {
           {mem && <NoteMarqueIA />}
         </SectionEtape>
 
-        {/* ── Tableau des prix : vérification de forme seulement ── */}
-        <SectionEtape titre="Tableau des prix" description="Synorix vérifie la forme du tableau (lignes remplies, total lu). Il ne commente jamais vos prix.">
-          {echecIci('prix')}
-          <Carte sansMarge>
-            {detail.dpgf_info && (
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-5">
-                <div className="min-w-0 flex-1 basis-64">
-                  <p className="text-sm font-medium text-fg">Le tableau de l’acheteur, à remplir</p>
-                  <p className="break-words text-xs text-fg-3">{detail.dpgf_info.file_name}</p>
-                  <p className="text-xs text-fg-3"><Sigle code="DPGF" majuscule /> d’origine, dans le <Sigle code="DCE" /></p>
-                </div>
-                <Bouton variante="secondaire" onClick={handleDownloadDpgf}>
-                  <Download aria-hidden /> Télécharger le tableau de l’acheteur
-                </Bouton>
-              </div>
-            )}
-            <div
-              data-depot-dpgf=""
-              className={cn('flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-bord px-4 py-3 transition-colors duration-fast ease-survol first:border-t-0 sm:px-5', dpgfDragging && 'bg-surface-1')}
-              onDragOver={(e) => { e.preventDefault(); setDpgfDragging(true) }}
-              onDragLeave={() => setDpgfDragging(false)}
-              onDrop={onDpgfDrop}
-            >
-              <div className="min-w-0 flex-1 basis-64">
-                <p className="text-sm font-medium text-fg">Votre <Sigle code="DPGF" /> remplie</p>
-                <p className="text-xs text-fg-3">
-                  {detail.dpgf_remplie?.file_name ?? 'Glissez le fichier ici, ou choisissez-le.'} · XLSX, XLS, ODS ou PDF
-                </p>
-                {dpgfError && <p role="alert" className="mt-1 text-xs font-medium text-rouge-ink">{dpgfError}</p>}
-              </div>
-              <Bouton variante="secondaire" onClick={choisirDpgf} enCours={dpgfUploading} libelleEnCours="Envoi…">
-                {detail.dpgf_remplie?.file_name ? 'Remplacer le fichier' : 'Choisir un fichier'}
-              </Bouton>
-            </div>
-
-            {detail.dpgf_remplie?.verification && (() => {
-              const v = detail.dpgf_remplie!.verification!
-              return (
-                <div data-verification-dpgf="" className="space-y-2 border-t border-bord px-4 py-3 sm:px-5">
-                  <PastilleEtat sens={!v.valid ? 'ambre' : formeVerifiee(v) ? 'vert' : 'gris'}>
-                    {!v.valid ? 'À relire' : formeVerifiee(v) ? 'Forme vérifiée' : 'Forme non vérifiée'}
-                  </PastilleEtat>
-                  <ControleTableau tableau={v} />
-                </div>
-              )
-            })()}
-
-            {!detail.dpgf_info && !detail.dpgf_remplie && (
-              <p className="border-t border-bord px-4 py-3 text-sm text-fg-2 sm:px-5">
-                Le dossier analysé ne contient pas de <Sigle code="DPGF" />&nbsp;: déposez la vôtre si le règlement en demande une.
-              </p>
-            )}
-          </Carte>
-        </SectionEtape>
+        <TableauxDePrix projectId={project.id} lignes={lignesPrix} echeance={echeance} ajout />
 
         {/* ── Exigences relevées, confirmées par l'utilisateur (export « 0/N ») ── */}
         <SectionEtape titre="Exigences relevées"
