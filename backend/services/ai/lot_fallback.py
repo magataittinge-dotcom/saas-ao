@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from services.jetons import ligne_jetons
 from services.ai import modeles
 from services.journaux import motif
+from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +226,7 @@ def run_fallback_if_needed(
     by_id = {l.get("id"): l for l in merged}
     for ia_lot in ia_lots:
         lot_id = (ia_lot.get("id") or "").strip()[:50]          # projects.selected_lot
-        nom = (ia_lot.get("nom") or "").strip()
+        nom = abreger(ia_lot.get("nom"), 140)                   # « Lot 12 — » et 120 caractères d'intitulé, comme lot_detector
         if not lot_id:
             continue
         if not nom:

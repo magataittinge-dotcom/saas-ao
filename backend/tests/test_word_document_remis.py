@@ -9,6 +9,7 @@ import io
 import re
 import zipfile
 
+import pytest
 from docx import Document
 
 from services.docx_exporter import build_memoire_docx, titre_du_marche
@@ -71,6 +72,12 @@ def test_en_tete_courant_dit_le_marche_et_l_entreprise():
     entete = doc.sections[0].header.paragraphs[0].text
     assert "Villefictive" in entete and "ENTREPRISE TEST" in entete
     assert doc.sections[0].first_page_header.paragraphs[0].text == ""
+
+
+def test_en_tete_courant_coupe_apres_un_mot():
+    objet = "Réhabilitation lourde et extension de la salle des fêtes communale-annexe et du préau de Villefictive"
+    marche = Document(io.BytesIO(_octets(objet_marche=objet))).sections[0].header.paragraphs[0].text.split("\t")[0]
+    assert marche == "Réhabilitation lourde et extension de la salle des fêtes…"
 
 
 def test_couleurs_sobres_et_en_tetes_de_tableau_imprimables():
@@ -185,12 +192,16 @@ def test_word_numerote_sans_libreoffice_rend_le_fichier_tel_quel(monkeypatch):
     assert pdf_export.docx_numerote(octets) == octets
 
 
-def test_pdf_page_de_garde_tient_sur_une_page_avec_logo_et_long_objet():
-    """Pire cas de la page de garde composée : logo haut, objet sur trois lignes, adresse et SIRET.
+@pytest.mark.parametrize("suite,lot", [
+    ("", "Lot 03 — Couverture zinc"),
+    (" " + "et l’aménagement des abords, du parvis, des réseaux et des cheminements piétons" * 5,
+     "Lot 03 — Menuiseries extérieures aluminium – Occultations – Serrurerie – Métallerie – Garde-corps et escaliers métalliques extérieurs"),
+], ids=["objet sur trois lignes", "objet de 500 caractères et lot de 130"])
+def test_pdf_page_de_garde_tient_sur_une_page_avec_logo_et_long_objet(suite, lot):
+    """Pire cas de la page de garde composée : logo haut, long objet, adresse et SIRET.
     Tout tient en page 1 ; le sommaire ouvre la page 2."""
     import shutil
 
-    import pytest
     if not (shutil.which("soffice") or shutil.which("libreoffice")):
         pytest.skip("LibreOffice absent")
     from PIL import Image
@@ -202,7 +213,7 @@ def test_pdf_page_de_garde_tient_sur_une_page_avec_logo_et_long_objet():
     objet = ("Lot 03 — Couverture zinc — Réhabilitation lourde et extension de la salle des fêtes communale, "
              "du préau et des locaux associatifs de Villefictive-sur-Rivière (99000)")
     pdf = docx_to_pdf(build_memoire_docx(
-        CONTENU, "x", "ENTREPRISE TEST", objet_marche=objet, lot_name="Lot 03 — Couverture zinc",
+        CONTENU, "x", "ENTREPRISE TEST", objet_marche=(objet + suite)[:500], lot_name=lot,
         maitre_ouvrage="Commune de Villefictive", org_address="1 rue Imaginaire, 99000 Villefictive",
         org_siret="00000000000000", logo_image=tampon.getvalue()))
     pages = PdfReader(io.BytesIO(pdf)).pages

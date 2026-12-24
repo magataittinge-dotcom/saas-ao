@@ -249,6 +249,12 @@ def test_un_ouvrage_dont_le_nom_ressemble_a_un_total_reste_a_chiffrer(controle, 
     assert rapport["warnings"] == [f"1 ligne sans prix : ligne 3 ({ouvrage})"]
 
 
+def test_un_long_ouvrage_est_cite_sans_couper_un_mot(controle):
+    ouvrage = "Fourniture et pose de bordures T2 en béton classe U, avec fondation et solin d'épaulement"
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", ouvrage, "ml", 40, None, None]])
+    assert rapport["warnings"] == ["1 ligne sans prix : ligne 3 (Fourniture et pose de bordures T2 en béton classe U, avec…)"]
+
+
 # ─── Ce qui reste à faire se voit ─────────────────────────────────────────────
 
 def test_une_formule_a_zero_ne_vaut_pas_un_prix(controle):
