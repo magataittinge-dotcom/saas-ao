@@ -24,9 +24,9 @@ interface Props {
   onStepClick?: (step: number) => void
   /** Le dossier n'a qu'un lot (ou un marché unique) : l'étape « Lots » est faite d'office et dit « 1 lot ». */
   lotUnique?: LotUnique | null
-  /** Pièces restant à joindre (même source que l'étape Export, lib/etatAO.ts) : l'étape « Pièces » n'est pas dite faite
-   *  tant qu'il en reste, elle le dit (« 14 à joindre »). */
-  piecesAJoindre?: number | null
+  /** Ce qui reste à l'étape « Pièces » (« 14 à joindre », lib/resumePieces.ts, premierReste) : tant qu'il en reste, elle n'est
+   *  pas dite faite, elle le dit. `null` : rien ne reste ; `undefined` : pas encore lu, l'étape n'est dite ni faite, ni à finir. */
+  restePieces: string | null | undefined
 }
 
 const ROND = 'grid size-8 place-items-center rounded-pilule border text-sm font-semibold transition-colors duration-fast ease-survol'
@@ -38,7 +38,7 @@ const ROND = 'grid size-8 place-items-center rounded-pilule border text-sm font-
  * Sous 640 px, seuls les ronds et le nom de l'étape active sont montrés : la ligne ne déborde jamais.
  * Aucun visage ici : il ne vit qu'à côté d'une phrase de Synorix.
  */
-export function StepProgress({ currentStep, completedSteps = {}, onStepClick, lotUnique = null, piecesAJoindre = null }: Props) {
+export function StepProgress({ currentStep, completedSteps = {}, onStepClick, lotUnique = null, restePieces }: Props) {
   const { pathname } = useLocation()
   // Sans segment reconnu dans l'URL : l'étape la plus avancée du serveur (« Plan » quand le serveur est à l'étape 5).
   const activeStep = STEPS.find((s) => pathname.endsWith(`/${s.segment}`))?.number
@@ -49,13 +49,13 @@ export function StepProgress({ currentStep, completedSteps = {}, onStepClick, lo
       <ol className="flex w-full items-start">
         {STEPS.map((step, index) => {
           const lotFait = !!lotUnique && step.segment === 'lots'
-          const reste = step.segment === 'verification' && piecesAJoindre ? piecesAJoindre : 0
+          const reste = step.segment === 'verification' ? restePieces : null
           const atteinte = completedSteps[String(step.serveur)] === true || step.serveur < currentStep || lotFait
-          const isCompleted = atteinte && reste === 0
-          const precision = lotFait ? '1 lot' : reste > 0 && step.serveur <= currentStep ? `${reste} à joindre` : null
+          const isCompleted = atteinte && reste === null
+          const precision = lotFait ? '1 lot' : step.serveur <= currentStep ? reste : null
           const isActive = step.number === activeStep
           const isClickable = step.serveur <= currentStep && !!onStepClick
-          const etat = isActive ? 'active' : isCompleted ? 'faite' : reste > 0 && atteinte ? 'reste' : 'a-venir'
+          const etat = isActive ? 'active' : isCompleted ? 'faite' : reste && atteinte ? 'reste' : 'a-venir'
           const contenu = (
             <>
               <span data-etat={etat} className={cn(ROND,
