@@ -26,7 +26,7 @@ interface Props {
 export function FileCard({ document, onDelete, onEdit }: Props) {
   const statut = statutDocument(document)
   const note = noteValidite(document.type)
-  const isUnclassified = document.status === 'unclassified'
+  const isUnclassified = document.category === 'unclassified'
   // « 3 juillet 2026 » : avec l'année (une attestation a une durée de validité ; jury, tour 3), sans le jour de la semaine
   const depose = document.uploaded_at ? dateDuJourParis(document.uploaded_at).split(' ').slice(1).join(' ') : ''
 

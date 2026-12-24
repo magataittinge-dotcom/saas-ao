@@ -73,14 +73,20 @@ export const CHAMPS_MEMOIRE = { ouvriers: 'Nombre d’ouvriers dédiés', delai:
 export const PIECE_JOINTE = 'Déclaration du candidat (DC2)'
 
 // ── Le second parcours (e2e/parcours-2.mjs) : les mots en plus, chacun UNE fois ─────────────────────────────────────────
-// Sources : components/project/VaultPickerModal.tsx, PointsAEclaircir.tsx, FormulaireMemoire.tsx, LectureLots.tsx,
-// components/project/LigneARemplir.tsx, RetirerDepot.tsx, components/common/SubscriptionWall.tsx, MettreAJourStatut.tsx + lib/etatAO.ts (CHOIX, D16),
+// Sources : components/project/VaultPickerModal.tsx, CandidatureSectionVault.tsx, PointsAEclaircir.tsx, FormulaireMemoire.tsx, LectureLots.tsx,
+// components/vault/ClassifyDocumentModal.tsx, components/project/LigneARemplir.tsx, RetirerDepot.tsx, components/common/SubscriptionWall.tsx, MettreAJourStatut.tsx + lib/etatAO.ts (CHOIX, D16),
 // routes/Dashboard.tsx (bilan), components/parametres/SuppressionCompte.tsx + lib/suppressionCompte.ts,
 // backend/services/rate_limit.py (patienter), lib/repriseEnvoi.ts (repriseEnvoi), lib/depotDossier.ts (deuxLotsReperes,
 // dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne).
 export const PARCOURS_2 = {
   choisirPiece: 'Choisir',
   remplacerPiece: 'Remplacer',
+  remplacerLaPiece: 'Remplacer la pièce',
+  indiquerDate: 'Indiquer la date',
+  dateDeFin: 'Valable jusqu’au',
+  dateIllisible: 'Vérifiez la date',
+  enregistrer: 'Enregistrer',
+  pretJusquAu: 'Prêt — valable jusqu’au ',
   dialogueCoffre: 'Choisir une pièce du coffre-fort',
   deposerAuCoffre: 'Déposer un nouveau fichier',
   pieceDuCoffre: 'Décennale',

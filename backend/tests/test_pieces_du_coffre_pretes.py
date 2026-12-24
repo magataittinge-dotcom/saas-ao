@@ -6,8 +6,10 @@
   • Une pièce à confirmer partait dans le ZIP pendant que l'écran disait le contraire.
 """
 import io
+import re
 import zipfile
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -184,3 +186,47 @@ def test_une_date_saisie_par_erreur_s_efface(client, db_session, test_org, uploa
     assert r.status_code == 200, r.text
     assert (r.json()["status"], r.json()["expiry_date"]) == ("valid", None)
     assert r.json()["issued_date"] == _il_y_a(5).isoformat(), "ce qui n'est pas envoyé ne change pas"
+
+
+@pytest.mark.parametrize("dates, refus", [
+    ({"issued_date": "2026-05-04", "expiry_date": "2026-05-03"}, "vient avant sa date d’émission"),
+    ({"expiry_date": "2026-01-31"}, "vient avant sa date d’émission"),          # contre l'émission déjà connue
+    ({"issued_date": "2062-05-04", "expiry_date": None}, "dans le futur"),
+])
+def test_une_date_impossible_est_refusee_et_rien_ne_change(client, db_session, test_org, uploads, dates, refus):
+    _piece(db_session, uploads, test_org.id, "attestation", "decennale", issued_date=date(2026, 2, 1), expiry_date=date(2027, 1, 31))
+    r = client.patch("/api/documents/attestation", json={"type": "trc", **dates})
+    assert r.status_code == 422 and refus in r.json()["detail"], r.text
+    (piece,) = client.get("/api/documents").json()
+    assert (piece["type"], piece["issued_date"], piece["expiry_date"]) == ("decennale", "2026-02-01", "2027-01-31")
+
+
+def test_une_date_impossible_est_refusee_avant_tout_depot(client, db_session, test_org, uploads):
+    r = client.post("/api/documents", files={"file": ("kbis.pdf", b"%PDF-1.4 inventee", "application/pdf")},
+                    data={"type": "kbis", "issued_date": (aujourdhui() + timedelta(days=2)).isoformat()})
+    assert r.status_code == 422 and "dans le futur" in r.json()["detail"], r.text
+    assert client.get("/api/documents").json() == [] and not list(uploads.rglob("*.pdf"))
+
+
+def test_le_type_d_une_piece_se_corrige_meme_si_ses_dates_d_avant_se_contredisent(client, db_session, test_org, uploads):
+    _piece(db_session, uploads, test_org.id, "vieille", "decennale", issued_date=date(2026, 2, 1), expiry_date=date(2026, 1, 31))
+    assert client.patch("/api/documents/vieille", json={"type": "rc_civile"}).json()["type"] == "rc_civile"
+
+
+# ── L'interface dit les mêmes règles ─────────────────────────────────────────
+
+def test_l_interface_range_et_date_les_pieces_comme_le_serveur():
+    """Pendant serveur de frontend/src/lib/vault.ts : les types de chaque rubrique, ceux qui n'ont pas de date de fin, les durées
+    comptées depuis l'émission, et les types qui répondent à une pièce demandée."""
+    from services.checklist_builder import _VAULT_TYPES_FOR
+    from services.vault_classifier import TYPE_TO_CATEGORY, TYPES_SANS_DATE_DE_FIN, VALIDITY_MONTHS_BY_TYPE
+
+    ts = (Path(__file__).resolve().parents[2] / "frontend/src/lib/vault.ts").read_text(encoding="utf-8")
+    rubriques = re.search(r"CATEGORY_TYPES: [^=]*= \{(.*?)\n\}", ts, re.S)[1]
+    front = {t: rubrique for rubrique, types in re.findall(r"(\w+): \[([^]]*)\]", rubriques) for t in re.findall(r"'(\w+)'", types)}
+    assert front == TYPE_TO_CATEGORY and set(front) == set(DOCUMENT_TYPES)
+    mois = re.search(r"MOIS_DE_VALIDITE: [^=]*= \{([^}]*)\}", ts)[1]
+    assert {t: int(n) for t, n in re.findall(r"(\w+): (\d+)", mois)} == VALIDITY_MONTHS_BY_TYPE
+    assert set(re.findall(r"'(\w+)'", re.search(r"SANS_DATE_DE_FIN: [^=]*= \[([^]]*)\]", ts)[1])) == TYPES_SANS_DATE_DE_FIN
+    demande, plusieurs = re.search(r"demande === '(\w+)' \? \[([^]]*)\] : \[demande\]", ts).groups()
+    assert {t: v for t, v in _VAULT_TYPES_FOR.items() if v != [t]} == {demande: re.findall(r"'(\w+)'", plusieurs)}

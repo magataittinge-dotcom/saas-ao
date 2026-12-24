@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from services.rate_limit import limiter
@@ -25,6 +25,14 @@ from services.vault_classifier import (
 
 router = APIRouter()
 storage = FileStorage()
+
+
+def _verifier_dates(emise: Optional[date], fin: Optional[date]) -> None:
+    """Une année mal tapée (2062) rendrait une pièce prête pour des dizaines d'années. Un jour de marge : il est déjà demain à Nouméa."""
+    if emise and emise > aujourdhui() + timedelta(days=1):
+        raise HTTPException(status_code=422, detail="La date d’émission de la pièce est dans le futur. Vérifiez l’année.")
+    if emise and fin and fin < emise:
+        raise HTTPException(status_code=422, detail="La date de fin de la pièce vient avant sa date d’émission.")
 
 
 @router.get("", response_model=List[DocumentResponse])
@@ -94,6 +102,7 @@ async def upload_document(
     except ValueError:
         raise HTTPException(status_code=422,
                             detail="Date illisible : format attendu AAAA-MM-JJ.")
+    _verifier_dates(iss_date, exp_date)
 
     # ── Validation d'entrée (S2.4, utilitaire commun B8) : extension →
     # Content-Length et taille reçue → copie plafonnée hors de la boucle →
@@ -187,6 +196,7 @@ async def save_project_doc_to_vault(
     """C16 — coffre-fort progressif : copie un document de projet dans le
     coffre-fort (1 tap depuis le bandeau). Classement auto + statut honnête ;
     le document ne sera plus jamais re-proposé."""
+    _verifier_dates(payload.issued_date, payload.expiry_date)
     pd = _get_owned_project_doc(payload.project_doc_id, user.organization_id, db)
 
     from services.file_storage import UPLOADS_ROOT as _uploads_root
@@ -271,9 +281,10 @@ def update_document(
         if payload.category not in VAULT_CATEGORIES:
             raise HTTPException(status_code=422, detail=f"Catégorie inconnue : {payload.category}")
         doc.category = payload.category
-    for champ in ("issued_date", "expiry_date"):
-        if champ in payload.model_fields_set:
-            setattr(doc, champ, getattr(payload, champ))
+    dates = {champ: getattr(payload if champ in payload.model_fields_set else doc, champ) for champ in ("issued_date", "expiry_date")}
+    if payload.model_fields_set & dates.keys():
+        _verifier_dates(dates["issued_date"], dates["expiry_date"])
+        doc.issued_date, doc.expiry_date = dates["issued_date"], dates["expiry_date"]
 
     doc.status = compute_document_status(doc.type, doc.expiry_date, issued_date=doc.issued_date, category=doc.category)
     db.commit()

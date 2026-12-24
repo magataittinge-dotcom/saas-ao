@@ -280,11 +280,17 @@ async function sortirDuCoffre(page, fichier) {
   for (const d of await auCoffre(page, fichier)) await api_(page, 'DELETE', `/api/documents/${d.id}`)
 }
 
-/** Le choix du coffre-fort, ouvert depuis la ligne « Décennale » : « Choisir » si rien n'y est lié, « Remplacer » si le coffre-fort y
- *  a déjà rattaché une pièce (à la création de la liste). */
+const ligneDecennale = (page) => page.locator('[data-piece]').filter({ hasText: M.pieceDuCoffre })
+
+/** Le choix du coffre-fort, ouvert depuis la ligne « Décennale » : « Choisir » si rien n'y est lié ; si le coffre-fort y a déjà
+ *  rattaché une pièce (à la création de la liste), « Remplacer », ou le menu « … » tant que sa date reste à indiquer. */
 async function ouvrirLeCoffre(page) {
-  const geste = new RegExp(`^(${M.choisirPiece}|${M.remplacerPiece})$`)
-  await page.locator('[data-piece]').filter({ hasText: M.pieceDuCoffre }).getByRole('button', { name: geste }).click()
+  const ligne = ligneDecennale(page)
+  await ligne.waitFor({ timeout: 15_000 })
+  if (await bouton(ligne, M.indiquerDate).count()) {
+    await bouton(ligne, M.autresActions).click()
+    await page.getByRole('menuitem', { name: M.remplacerLaPiece, exact: true }).click()
+  } else await ligne.getByRole('button', { name: new RegExp(`^(${M.choisirPiece}|${M.remplacerPiece})\\s:`) }).click()
   const dialogue = page.getByRole('dialog', { name: M.dialogueCoffre })
   await dialogue.waitFor({ timeout: 15_000 })
   return dialogue
@@ -621,6 +627,21 @@ async function parcoursB(nav, dossiers) {
     if (!rangee || !liste.some((i) => i.linked_document_id === rangee.id)) throw new Echec('coffre-fort : la pièce déposée depuis « Choisir » n’est pas sur sa ligne')
     await controler(ctx, 'piece-ajoutee-au-coffre', { titre: TITRES.pieces, fil: FIL[3] })
     ctx.faits.push(`« ${M.deposerAuCoffre} » depuis « ${M.choisirPiece} » : « ${rangee.file_name} » entre au coffre-fort et rejoint sa ligne`)
+    // … et sa date se donne de là : mal écrite, elle est signalée et rien ne part ; juste, la pièce est prête.
+    await bouton(ligneDecennale(page), M.indiquerDate).click()
+    const dates = page.getByRole('dialog', { name: M.indiquerDate, exact: true })
+    const fin = dates.getByLabel(M.dateDeFin, { exact: true })
+    await fin.fill('31/02/2099')
+    await bouton(dates, M.enregistrer).click()
+    await dates.getByText(M.dateIllisible).waitFor({ timeout: 5_000 })
+    if (await fin.getAttribute('aria-invalid') !== 'true') throw new Echec('dates : le 31 février n’est pas marqué dans son champ')
+    await capturer(ctx, 'date-mal-ecrite')
+    await fin.fill('31/12/2099')
+    await bouton(dates, M.enregistrer).click()
+    await dates.waitFor({ state: 'hidden', timeout: 15_000 })
+    await ligneDecennale(page).getByText(`${M.pretJusquAu}31/12/2099`).waitFor({ timeout: 15_000 })
+    await controler(ctx, 'piece-datee', { titre: TITRES.pieces, fil: FIL[3] })
+    ctx.faits.push(`« ${M.indiquerDate} » : le 31/02/2099 est refusé, le 31/12/2099 rend la pièce prête`)
     ctx.faits.push(`deux lots lus d'un coup (analyses ${avant.analyses} → ${apres.analyses}) ; ${vus.join(' ; ')}`)
   } catch (e) {
     throw await echec(ctx, 'B', e)

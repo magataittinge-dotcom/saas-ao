@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import { useDocuments } from '@/hooks/useDocuments'
 import { EXTENSIONS_COFFRE } from '@/lib/coffreFormats'
-import { DOC_TYPE_LABELS, vaultValidityPill, type VaultPillTone } from '@/lib/vault'
+import { DOC_TYPE_LABELS, piecesProposees, vaultValidityPill, type VaultPillTone } from '@/lib/vault'
 import { nomPiece } from '@/lib/nomsPieces'
 import { messageErreur } from '@/lib/erreurs'
 import { Bouton } from '@/components/ui/bouton'
@@ -23,7 +23,7 @@ interface Props {
   onUploadNew: (file: File) => Promise<void>
 }
 
-// B1 : « Prêt » seulement pour une pièce reconnue et datée (règle commune lib/vault) ; le mot vient de là, la couleur d'ici.
+// Le mot vient de la règle commune (lib/vault), la couleur d'ici.
 const SENS: Record<VaultPillTone, Sens> = { ok: 'vert', attention: 'ambre', alert: 'rouge', neutral: 'gris' }
 
 /**
@@ -43,12 +43,7 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew }:
   const required = item.document_type_required
   const nom = nomPiece(required, item.details)
 
-  const { candidates, others } = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const trouves = documents.filter((d) => !q || d.file_name.toLowerCase().includes(q))
-    const duType = (d: Document) => d.type === required || required === 'autre' || !required
-    return { candidates: trouves.filter(duType), others: trouves.filter((d) => d.type !== required && !duType(d)) }
-  }, [documents, required, query])
+  const { duType: candidates, autres: others } = useMemo(() => piecesProposees(documents, required, query), [documents, required, query])
 
   const handleLink = async (doc: Document) => {
     setError(null)
