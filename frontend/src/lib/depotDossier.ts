@@ -1,6 +1,6 @@
 // Étape « Dépôt du dossier » : les cartes du résumé, tirées des pièces déjà reconnues — pur, sans réseau.
 import type { CarteResume } from '@/components/etape'
-import { libelleType } from '@/lib/typesPieces'
+import { libelleType, reunit, valeurListe } from '@/lib/typesPieces'
 import { tailleFichier } from '@/lib/tailleFichier'
 import type { LotUnique } from '@/lib/lotUnique'
 import type { Remplacement, ReponseDepot } from '@/services/upload'
@@ -17,7 +17,7 @@ const PIECES_CLES: readonly { types: readonly ProjectDocumentType[]; nom: string
   { types: ['dpgf_template', 'bpu_template', 'dqe_template'], nom: 'le tableau des prix' },
   { types: ['acte_engagement_template'], nom: 'l’acte d’engagement' },
 ]
-const piecesReconnues = (documents: readonly Pick<ProjectDocument, 'type'>[]) => PIECES_CLES.filter(({ types }) => documents.some((d) => types.includes(d.type)))
+const piecesReconnues = (documents: readonly Pick<ProjectDocument, 'type'>[]) => PIECES_CLES.filter(({ types }) => documents.some((d) => types.some((type) => type === d.type || reunit(d.type, type))))
 
 /** Fichiers déposés, pièces clés reconnues (règlement, clauses, prix, engagement), et ce qui reste à classer. Rien sans pièce. */
 export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | 'file_size'>[], project?: Pick<Project, 'lots_detectes'> | null, lotUnique?: LotUnique | null): CarteResume[] {
@@ -44,8 +44,14 @@ export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | '
   return cartes
 }
 
-/** Les fichiers que Synorix n'a pas su ranger : le seul geste que l'écran de dépôt demande. */
-export const estAClasser = (d: Pick<ProjectDocument, 'type'>): boolean => !d.type || d.type === 'autre'
+type PieceTypee = Pick<ProjectDocument, 'type' | 'en_lecture'>
+const sansType = (d: PieceTypee): boolean => !d.type || d.type === 'autre'
+
+/** Les fichiers que Synorix n'a pas su ranger, une fois ouverts : le seul geste que l'écran de dépôt demande. */
+export const estAClasser = (d: PieceTypee): boolean => sansType(d) && !d.en_lecture
+
+/** Ce que Synorix a reconnu. Un nom qui ne dit rien (« Document1.pdf ») attend le texte de la pièce. */
+export const reconnueComme = (d: PieceTypee): string => (sansType(d) && d.en_lecture ? 'Synorix ouvre ce fichier…' : libelleType(valeurListe(d.type)))
 
 export const enumerer = (mots: string[]): string => (mots.length <= 1 ? mots[0] ?? '' : `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}`)
 

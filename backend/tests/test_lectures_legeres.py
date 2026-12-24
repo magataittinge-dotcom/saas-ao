@@ -47,7 +47,8 @@ def test_la_liste_des_documents_ne_lit_pas_le_texte_extrait(client, db_session, 
         resp = client.get("/api/projects/proj-liste/documents")
     assert resp.status_code == 200
     assert len(resp.json()) == 3
-    lectures = [s for s in r.sql if "FROM project_documents" in s]
+    # Savoir si une pièce est lue (NULL ou non) ne lit pas son texte
+    lectures = [s.replace("project_documents.extracted_text IS NULL", "") for s in r.sql if "FROM project_documents" in s]
     assert lectures and not any("extracted_text" in s for s in lectures)
 
 

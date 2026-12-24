@@ -3,6 +3,10 @@
 // introuvable est dite introuvable, au lieu d'ouvrir une autre pièce
 // présentée comme la source.
 
+import { reunit } from '@/lib/typesPieces'
+
+const NOMS_DU_REGLEMENT = ['rc', 'règlement de consultation', 'reglement de consultation']
+
 export interface PieceDossier {
   type: string
   file_name: string
@@ -22,14 +26,14 @@ export function trouverPieceCitee<D extends PieceDossier>(
   if (!base) return null
 
   const additifs = pieces.filter((doc) => doc.type === 'additif' && base.length > 2 && doc.file_name.toLowerCase().startsWith(base))
+  const citee = NOMS_DU_REGLEMENT.includes(base) ? 'rc' : base
   return pieces.find((doc) => {
     if (doc.type === 'additif') return false
     const type = doc.type.toLowerCase()
     const nom = doc.file_name.toLowerCase()
 
     if (base === type) return true
-    if ((base === 'rc' || base === 'règlement de consultation' || base === 'reglement de consultation')
-        && (type === 'rc' || nom.includes('règlement') || nom.includes('reglement') || nom.includes('_rc') || nom.includes(' rc'))) return true
+    if (citee === 'rc' && (type === 'rc' || nom.includes('règlement') || nom.includes('reglement') || nom.includes('_rc') || nom.includes(' rc'))) return true
     if (base === 'cctp' && (type === 'cctp' || nom.includes('cctp'))) return true
     if (base === 'ccap' && nom.includes('ccap')) return true
     if (base === 'dpgf' && (type === 'dpgf_template' || nom.includes('dpgf'))) return true
@@ -42,5 +46,6 @@ export function trouverPieceCitee<D extends PieceDossier>(
     if (base.length > 2 && nom.includes(base)) return true
 
     return false
-  }) ?? (additifs.length === 1 ? additifs[0] : null)
+  }) ?? pieces.find((doc) => reunit(doc.type, citee))      // le CCAP d'un « CCP.pdf »
+    ?? (additifs.length === 1 ? additifs[0] : null)
 }

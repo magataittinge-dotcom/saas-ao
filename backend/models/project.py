@@ -25,6 +25,8 @@ DCE_TEMPLATE_TYPES = [
 # Documents de référence du DCE — fournis par l'acheteur, jamais re-exportés.
 DCE_REFERENCE_TYPES = [
     "rc", "cctp", "ccap", "plan",
+    "ccp",             # clauses administratives et techniques en un seul cahier : CCP, CCATP, « CCAP-CCTP.pdf »
+    "pieces_reunies",  # le règlement et d'autres pièces en un seul fichier : « DCE.pdf »
     "diagnostic",   # DAT, CREP, G2PRO, contrôles techniques (APAVE, SOCOTEC…)
     "notice",       # notices accessibilité / sécurité / acoustique / PC / EP
     "dt",           # DT concessionnaires (ENEDIS, GRDF, ORANGE, SIEM, CUGR…)
@@ -42,11 +44,21 @@ PROJECT_DOC_TYPES = DCE_REFERENCE_TYPES + DCE_TEMPLATE_TYPES
 TYPE_AE = "acte_engagement_template"
 TYPE_DPGF = "dpgf_template"
 TYPE_ADDITIF = "additif"
+TYPE_CCP = "ccp"
+TYPE_REUNIES = "pieces_reunies"
+# Un fichier en réunit parfois plusieurs : chacune y est cherchée, comme dans un fichier à elle.
+PIECES_REUNIES = {TYPE_CCP: ("ccap", "cctp"), TYPE_REUNIES: ("rc", "ccap", "cctp")}
 # Grilles de prix : leur texte brut ne part jamais à l'IA (décision de Mohamed,
 # 25/10/2026 : jamais le tableur brut, jamais une colonne de prix ou de montant).
 TYPES_GRILLES_DE_PRIX = frozenset({TYPE_DPGF, "bpu_template", "dqe_template"})
 # Pièces lues dès la première phase d'extraction, quelle que soit leur taille.
-TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF})
+TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF, *PIECES_REUNIES})
+
+
+def types_portant(*pieces: str) -> tuple[str, ...]:
+    """Les types des fichiers où lire l'une de ces pièces : les siens d'abord, puis ceux qui la réunissent à d'autres."""
+    return (*pieces, *(type_ for type_, reunies in PIECES_REUNIES.items() if not set(reunies).isdisjoint(pieces)))
+
 
 # Le texte d'un gros PDF pas encore lu commence ainsi, jusqu'à la fin de sa lecture.
 TEXTE_PROVISOIRE = "[document volumineux"

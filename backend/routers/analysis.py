@@ -16,7 +16,10 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.organization import Organization
 from models.user import User
-from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPE_DPGF, Project, ProjectDocument
+from models.project import (
+    PIECES_REUNIES, TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPE_REUNIES, Project, ProjectDocument,
+    types_portant,
+)
 from models.compliance_item import STATUT_A_CONFIRMER, ComplianceItem
 from models.document import Document
 from routers.auth import get_auth_user
@@ -27,7 +30,7 @@ from services.ai.dce_analyzer import (
     DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
 )
 from services.document_tagger import (
-    est_commune, get_documents_for_lot, _normalize_lot_num,
+    concerne_tous_les_lots, get_documents_for_lot, _normalize_lot_num,
 )
 from services.critical_fields import cle_lot
 from services.dpgf_ouvrages import texte_ouvrages_du_lot
@@ -43,6 +46,7 @@ from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_l
 from services.pieces_lues import COMMUN, Lecture, envoyable, pour_tous_les_lots, pour_un_lot, prevoir
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
+from services.remise import dater
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -361,8 +365,9 @@ def trigger_analysis(
 # ne part jamais à l'IA. Quelle pièce part dans quelle passe : services/pieces_lues.py.
 # Les additifs viennent en dernier : ils corrigent les autres (services/additifs.py).
 
-_TYPES_ANCRAGE = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF})
-_LIBELLES = {TYPE_AE: "AE"}   # en-tête de section lu par l'IA
+_TYPES_ANCRAGE = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF, *PIECES_REUNIES})
+# L'en-tête de section que lit l'IA, dans les mots de ses consignes : la passe 1 lit le RC et le CCAP, la passe 2 le CCTP.
+_LIBELLES = {TYPE_AE: "AE", TYPE_CCP: "CCAP ET CCTP RÉUNIS", TYPE_REUNIES: "RC, CCAP ET CCTP RÉUNIS"}
 
 
 def _entete(doc) -> str:
@@ -419,11 +424,17 @@ def _sections(docs, all_docs, truncated: list) -> list:
         (d, additifs.entete(d, all_docs) + _safety(d, truncated)) for d in additifs.dans_l_ordre(retenues)]
 
 
+# De deux pièces qui disent un même fait, la première lue l'emporte (`fusionner_infos_marche`) : le règlement, puis le CCAP. Déposées dans
+# l'ordre de leurs noms, l'acte d'engagement passerait devant.
+_RANG_PASSE_1 = {type_: rang for rang, type_ in enumerate(("rc", TYPE_REUNIES, "ccap", TYPE_CCP, TYPE_AE))}
+
+
 def _build_pass1_text(all_docs, seules=None) -> tuple:
     """Texte du tronc commun (RC, CCAP, AE commun, additifs) — identique pour tous les lots.
     Un AE propre à un lot part avec ce lot (passe 2). `seules` : les seules pièces à lire, s'il n'y en a pas d'autres."""
     truncated: list = []
-    docs = [d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)]
+    docs = sorted((d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)),
+                  key=lambda d: _RANG_PASSE_1.get(d.type, len(_RANG_PASSE_1)))
     return "\n\n".join(texte for _, texte in _sections(docs, all_docs, truncated)), truncated
 
 
@@ -441,7 +452,7 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     parts: list = []
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
     for doc, texte in _sections([d for d in docs if pour_un_lot(d) and (seules is None or d.id in seules)], all_docs, truncated):
-        (communs if est_commune(doc.related_lots) else parts).append(texte)
+        (communs if concerne_tous_les_lots(doc.related_lots, lots_du_rc) else parts).append(texte)
     ouvrages = texte_ouvrages_du_lot(all_docs, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc) if seules is None else ""
     if ouvrages:
         parts.append(ouvrages)
@@ -680,8 +691,10 @@ def _run_analysis_job_corps(
                     skills1, project_id, "", "Analyse des pièces administratives",
                 )
                 relevees = r1.get("requirements", [])
+                lus = r1.get("additifs") or []
+                pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap"))).all()
                 infos, criteres = additifs.corriger(
-                    *(faits_ranges if completer else (r1.get("infos_marche"), r1.get("criteres_jugement"))), r1.get("additifs") or [])
+                    *(faits_ranges if completer else (dater(r1.get("infos_marche"), pieces), r1.get("criteres_jugement"))), lus, pieces)
                 if not completer:
                     _ancrer_points_safe(db, project_id, infos, criteres)
                 _anchor_requirements_safe(db, project_id, relevees, COMMUN)

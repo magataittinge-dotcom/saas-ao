@@ -69,7 +69,7 @@ test('plusieurs pièces : tout remplacer en une fois, sauf si une pièce pourrai
 
 test('l’écran de dépôt : le constat vient de tous les envois, le remplacement part en une demande, puis le dossier est relu', () => {
   const code = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
-  assert.match(code, /envois\.push\(result\)[\s\S]*const constat = reunirConstats\(envois\)/)
+  assert.match(code, /reponses\.push\(result\)[\s\S]*const constat = reunirConstats\(reponses\)/)
   assert.match(code, /setRemplacements\(\(prev\) => \[\.\.\.prev, \.\.\.constat\.remplacements\]\)/)
   assert.match(code, /\/documents\/remplacer`, \{\s+remplacements: choisies\.map\([\s\S]*?repondre\(choisies\)\s+\} finally \{\s+dossierModifie\(\)/)
   assert.match(code, /pairesAPoser\(remplacements, documents\)/)

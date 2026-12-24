@@ -20,6 +20,7 @@ import re
 import unicodedata
 from typing import Optional
 
+from models.project import TEXTE_PROVISOIRE, types_portant
 from services.lot_detector import lot_abrege
 from services.sans_accents import sans_accents
 
@@ -94,6 +95,14 @@ def detect_naming_convention(rc_text: str) -> Optional[dict]:
             if all(mapped) and "{piece}" in mapped and len(set(mapped)) >= 2:
                 return {"template": "_".join(mapped), "raw": m.group(1)}
     return None
+
+
+def convention_du_reglement(pieces) -> Optional[dict]:
+    """La convention que fixe le règlement, seul dans son fichier ou réuni à d'autres pièces."""
+    lisibles = (p for type_ in types_portant("rc") for p in pieces
+                if p.type == type_ and p.extracted_text and not p.extracted_text.startswith(TEXTE_PROVISOIRE))
+    reglement = next(lisibles, None)
+    return detect_naming_convention(reglement.extracted_text) if reglement else None
 
 
 def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, maximum: int = FICHIER_MAX) -> str:

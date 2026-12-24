@@ -14,6 +14,14 @@ test('la répartition suit la règle du serveur : communs (all, 0, sans étiquet
   assert.deepEqual(r.autresLots.map((d) => d.id), ['f'])
 })
 
+test('sous-lots : une pièce « 01a » est lue pour le lot 01, une pièce « 01 » pour les lots 01a et 01b, si le règlement ne connaît pas son numéro', () => {
+  const lus = (lot: string, lots: string[] | null) => repartirDocuments([doc('01a', ['1a']), doc('01', ['1']), doc('1b', ['1b']), doc('11', ['11'])], lot, lots).analyses.map((d) => d.id)
+  assert.deepEqual(lus('lot1', ['lot1', 'lot2']), ['01a', '01', '1b'])
+  assert.deepEqual(lus('lot1a', ['lot1a', 'lot1b']), ['01a', '01'])
+  assert.deepEqual(lus('lot1a', ['lot1', 'lot1a']), ['01a'])
+  assert.deepEqual(lus('lot1a', null), ['01a'])
+})
+
 test('la phrase des documents explique les 58 autres : pièces d’information et autres lots, sans abréviation', () => {
   const p = phraseDocumentsAnalyses({ analyses: 35, informations: 42, autresLots: 16 })
   assert.equal(p.principale, '35 documents analysés sur\u00a093')

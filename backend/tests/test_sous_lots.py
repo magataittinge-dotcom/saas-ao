@@ -3,7 +3,8 @@
 Règle (décision du 25/10) :
   - si le RC ne définit que le lot 01, les pièces « 01a » et « 01b » se
     rattachent au lot 01 ;
-  - si le RC définit lui-même 01a et 01b comme des lots, ils restent séparés.
+  - si le RC définit lui-même 01a et 01b comme des lots, ils restent séparés ;
+    une pièce « 01 », qu'aucun lot ne lisait, vaut alors pour les deux.
 Avant : « 01a » ne rejoignait jamais « 1a » (zéro gardé), ni le lot 01. Sur
 Gueux, les DPGF « Lot 01a GO » et « Lot 01b STB » n'allaient à aucun lot.
 """
@@ -45,11 +46,19 @@ def test_le_rc_ne_definit_que_le_lot_01_les_sous_lots_s_y_rattachent():
 
 
 def test_le_rc_definit_01a_et_01b_ils_restent_separes():
-    pieces = [GO, STB, LOT1]
+    pieces = [GO, STB, LOT2]
     lots = ["lot1a", "lot1b", "lot2"]
     assert get_documents_for_lot(pieces, "lot1a", lots) == [GO]      # « 01a » rejoint « 1a »
     assert get_documents_for_lot(pieces, "lot1b", lots) == [STB]
-    assert get_documents_for_lot(pieces, "lot1", lots) == [LOT1]
+    assert get_documents_for_lot(pieces, "lot2", lots) == [LOT2]
+
+
+def test_une_piece_du_lot_01_vaut_pour_ses_sous_lots_quand_le_rc_n_a_pas_de_lot_01():
+    pieces = [GO, STB, LOT1]
+    assert get_documents_for_lot(pieces, "lot1a", ["lot1a", "lot1b", "lot2"]) == [GO, LOT1]
+    assert get_documents_for_lot(pieces, "lot1b", ["lot1a", "lot1b", "lot2"]) == [STB, LOT1]
+    assert get_documents_for_lot(pieces, "lot2", ["lot1a", "lot1b", "lot2"]) == []
+    assert get_documents_for_lot(pieces, "lot1a", ["lot1", "lot1a"]) == [GO], "un lot 01 existe : la pièce est à lui"
 
 
 def test_liste_des_lots_inconnue_rien_n_est_rattache():

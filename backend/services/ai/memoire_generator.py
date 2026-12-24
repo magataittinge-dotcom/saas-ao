@@ -18,7 +18,7 @@ from services.jetons import ligne_jetons, ligne_jetons_interrompu
 from services.ai import modeles
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
-from models.project import TYPE_ADDITIF, TYPE_AE, TYPES_GRILLES_DE_PRIX
+from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_REUNIES, TYPES_GRILLES_DE_PRIX
 from services import additifs
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.journaux import motif
@@ -374,10 +374,10 @@ def _append_reglementaire(dynamic_block: str, reglementaire_block: str | None) -
 # colonne de prix ou de montant ; la DPGF chiffrée par l'entreprise ne part
 # jamais. La DPGF n'entre donc que par la liste de ses ouvrages (lue sans IA,
 # services/dpgf_ouvrages.py), à la place qu'avait son texte brut.
-_PRIORITE_DCE = {"cctp": 0, "rc": 1, TYPE_AE: 2, "plan": 4}   # CCTP d'abord : la méthodologie
+_PRIORITE_DCE = {"cctp": 0, TYPE_CCP: 0, TYPE_REUNIES: 0, "rc": 1, TYPE_AE: 2, "plan": 4}   # CCTP d'abord : la méthodologie
 _PRIORITE_OUVRAGES = 3
 _MAX_DCE_CHARS = 90_000
-_MAX_PAR_PIECE = {"rc": 8_000, "cctp": 55_000}
+_MAX_PAR_PIECE = {"rc": 8_000, "cctp": 55_000, TYPE_CCP: 60_000, TYPE_REUNIES: 68_000}      # réunies : la somme de leurs parts
 _MAX_AUTRE_PIECE = 5_000
 _MAX_OUVRAGES = 15_000
 _MAX_ADDITIF, _MAX_ADDITIFS = 10_000, 20_000

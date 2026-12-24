@@ -99,6 +99,34 @@ def test_l_heure_limite_se_lit_comme_les_reglements_l_ecrivent(ecrite, lue):
         assert build_critical_fields(infos, [], [rc])["date_limite_remise"]["value"] == {"date": "2027-03-12", "heure": lue}
 
 
+# ─── La pièce qui fixe le fait d'abord ───────────────────────────────────────
+
+RC_BAVARD = _Doc("RC.pdf", "rc", "Critères d'attribution : prix 60 %. Pénalité de 100 € par jour pour un sous-traitant non déclaré. Avance de 5 %.")
+CCAP_BAVARD = _Doc("CCAP.pdf", "ccap", "Jugement des offres : voir le règlement. Pénalités de retard : 500 € par jour. Avance de 20 %.")
+
+
+@pytest.mark.parametrize("docs", [[RC_BAVARD, CCAP_BAVARD], [CCAP_BAVARD, RC_BAVARD]])
+def test_l_ordre_de_depot_ne_change_pas_la_source(docs):
+    """Une archive range souvent « CCAP.pdf » avant « RC.pdf » : la première pièce déposée l'emportait."""
+    from services.critical_fields import build_critical_fields
+    from services.tresorerie import build_tresorerie
+    lu = build_critical_fields({}, CRITERES, docs)
+    assert (lu["criteres"]["source"]["document"], lu["penalites"]["source"]["document"]) == ("RC.pdf", "CCAP.pdf")
+    assert lu["penalites"]["value"]["retard"].startswith("500 €")
+    assert {ligne["id"]: ligne["valeur"] for ligne in build_tresorerie({}, docs)}["avance"].startswith("20 %")
+
+
+@pytest.mark.parametrize("types,cherchees,document", [
+    (("pieces_reunies", "ccap", "rc"), ("rc", "ccap"), "rc"), (("ccap", "ccp", "pieces_reunies"), ("rc", "ccap"), "pieces_reunies"),
+    (("rc", "pieces_reunies", "ccp"), ("ccap", "rc"), "ccp"), (("rc", "pieces_reunies"), ("ccap", "rc"), "pieces_reunies"),
+    (("cctp", "autre", None), ("rc", "ccap"), None)])
+def test_une_piece_seule_passe_avant_celle_qui_en_reunit_plusieurs(types, cherchees, document):
+    import re
+    from services.critical_fields import _find_in_docs
+    _, source = _find_in_docs([_Doc(t, t, "Délai : 30 jours.") for t in types], re.compile("delai"), cherchees)
+    assert (source and source["document"]) == document
+
+
 # ─── Date limite des questions (regex ciblée — absente de l'analyse) ─────────
 
 def test_questions_deadline_extracted_from_rc(fields):

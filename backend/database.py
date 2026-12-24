@@ -1,9 +1,10 @@
 from urllib.parse import urlparse
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import JSON, String, Text, create_engine, event, inspect
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from config import get_settings
+from services.texte_libre import sans_controles
 
 settings = get_settings()
 
@@ -67,6 +68,21 @@ if _is_sqlite and not _is_sqlite_memory:
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
+
+
+@event.listens_for(Base, "before_insert", propagate=True)
+@event.listens_for(Base, "before_update", propagate=True)
+def _des_textes_qui_s_ecrivent_partout(mapper, _connexion, objet):
+    """Un signe invisible collé dans un champ n'entre pas en base, d'où qu'il vienne : il ferait échouer les exports, et PostgreSQL refuse
+    le caractère nul."""
+    etat = inspect(objet)
+    for attribut in mapper.column_attrs:
+        type_ = attribut.columns[0].type
+        for valeur in (etat.attrs[attribut.key].history.added or ()) if isinstance(type_, (String, JSON)) else ():
+            if isinstance(valeur, (str, dict, list)):
+                propre = sans_controles(valeur, "\n" if isinstance(type_, (Text, JSON)) else " ")
+                if propre != valeur:
+                    setattr(objet, attribut.key, propre)
 
 
 def get_db():

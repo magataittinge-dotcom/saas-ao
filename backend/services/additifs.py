@@ -3,15 +3,17 @@
 Un additif reporte la remise, change un critère, corrige une prescription ; des réponses aux questions précisent le reste. L'analyse les
 lit après les autres pièces (`routers/analysis.py`), sous un en-tête qui dit ce qu'ils sont (`entete`). Leurs exigences s'ajoutent à celles
 du dossier. Les faits du marché, eux, n'ont qu'une valeur : `corriger` remplace celle du dossier par celle de l'additif, sans s'en
-remettre à l'IA. Une valeur qui n'est pas écrite dans l'additif, à côté des mots de son sujet, ne remplace rien.
+remettre à l'IA. Une valeur qui n'est pas écrite dans l'additif, à côté des mots de son sujet, ne remplace rien. L'heure de la remise se lit
+sans elle, qui ne rend que le jour (`services/remise.py`).
 
 Reconnus à leur nom au dépôt (`en_est_un`) ; le client peut choisir ce type lui-même."""
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import date
 from typing import Any, Optional
 
-from models.project import TYPE_ADDITIF
+from models.project import TYPE_ADDITIF, types_portant
+from services import remise
 from services.critical_fields import (
     _MONTHS_FR, _excerpt_around, _position_d_origine, _strip_accents, _time_near_date, parse_french_date,
 )
@@ -30,22 +32,29 @@ _ADDITIF = re.compile(
     r"| (?:reponses?|informations?|infos?|messages?|notes?|courriers?|lettres?|avis|communiques?|precisions?|complements?|mails?|courriels?)"
     r" (?:\w+ ){0,4}(?:aux|tous les|attention des|pour les) (?:\w+ )?" + _CANDIDATS + r" "
     r"| (?:informations?|renseignements?|precisions?|reponses?) complementaires? "
-    r"| complements? (?:d|de|du|au) (?:informations?|dossier|dce) "
+    r"| complements? (?:d|de|du|au) (?:informations?|dossier|dce) | precisions? (?:\w+ ){0,3}(?:dce|dossier|consultation|questions?) "
+    r"| (?:messages?|courriels?|mails?|courriers?) (?:de l )?(?:place|plateforme|acheteurs?|profil acheteur|pouvoir adjudicateur) "
     # Une date reportée, un dossier modifié
     r"| (?:report|prolongation|prorogation|decalage) (?:\w+ ){0,5}(?:dates?|delais?|dlro|remise|depot|echeance|limite|visites?) "
-    r"| avis de (?:report|prolongation) | nouvelles? (?:dates?|dlro|echeances?) | nouveaux? delais? "
+    r"| (?:avis|courriers?|lettres?|messages?|courriels?|mails?|notes?) de (?:report|prolongation|prorogation) "
+    r"| nouvelles? (?:dates?|dlro|echeances?) | nouveaux? delais? "
     r"| (?:modif(?:ication)?s?|mises? a jour|maj) (?:\w+ ){0,3}(?:dce|dossier|reglement|consultation|dates?|delais?|dlro|pieces) ")
-# « Rectificatif au CCTP » corrige le CCTP ; « CCTP rectificatif » est le nouveau CCTP.
+# « Rectificatif au CCTP » corrige le CCTP ; « CCTP rectificatif » est le nouveau CCTP, « DPGF rectificative » le nouveau tableau.
 _RECTIFICATIF = re.compile(r" (?:rectificati|modificati)(?:fs?|ves?) ")
-_PIECE = re.compile(r" (?:rc|rce|rdc|reglement|ccap|cctp|cahier|plans?|planning|notice) ")
+_PIECE = re.compile(r" (?:rc|rce|rdc|reglement|ccap|cctp|ccp|cahier|dpgf|bpu|dqe|bordereau|plans?|planning|notice) ")
 _PERMIS = re.compile(r" (?:pc|permis|arretes?) ")
 _DESSIN = re.compile(r"\.(?:dwg|dwf|dxf)$", re.IGNORECASE)
+
+
+def repond(nom: str) -> bool:
+    """Le nom dit-il des questions de candidats et leurs réponses ?"""
+    return bool(_QUESTIONS.search(mots_du_nom(nom)))
 
 
 def en_est_un(nom: str) -> bool:
     """Le nom dit-il un additif ? D'un tableur, seules des questions et réponses : « Additif n°1.xlsx » est un tableau de prix corrigé."""
     mots = mots_du_nom(nom)
-    if _QUESTIONS.search(mots):
+    if repond(nom):
         return True
     if est_tableur(nom) or _DESSIN.search(nom):
         return False
@@ -96,7 +105,8 @@ _PLUS_RECENTES = {"rc": " (le RC du dossier est plus récent que lui)", "ccap": 
 def entete(additif, pieces: Iterable) -> str:
     """L'en-tête de l'additif dans le texte d'une passe. Un RC ou un CCAP déposé un autre jour, après lui, ne se corrige pas par lui."""
     apres = {p.type for p in pieces if _jour(p) > _jour(additif)}
-    return _DEBUT + additif.file_name + "".join(note for type_, note in _PLUS_RECENTES.items() if type_ in apres) + _FIN + "\n"
+    notes = (note for type_, note in _PLUS_RECENTES.items() if not apres.isdisjoint(types_portant(type_)))
+    return _DEBUT + additif.file_name + "".join(notes) + _FIN + "\n"
 
 
 def lire_entete(texte: str) -> Optional[tuple[str, frozenset]]:
@@ -149,7 +159,7 @@ class _Texte:
 def _motif_date(jour: date) -> str:
     d, m, a = jour.day, jour.month, jour.year
     return (rf"(?<!\d)0?{d}\s?[/.\-]\s?0?{m}\s?[/.\-]\s?(?:{a}|{a % 100:02d})(?!\d)|(?<!\d){a}-{m:02d}-{d:02d}(?!\d)"
-            rf"|(?<!\d)0?{d}(?:\s?er)?\s+{_MOIS[m]}(?:\s+{a}(?!\d)|(?!\s+\d{{4}}))")
+            rf"|(?<!\d)0?{d}(?:\s?er)?\s+{_MOIS[m]}\b(?:\s+{a}(?!\d)|(?!\s+\d{{4}}))")
 
 
 def _motif_nombre(nombre: float, unite: str) -> str:
@@ -177,8 +187,9 @@ Lecteur = Callable[[Any, Any, _Texte], Optional[tuple[Any, str]]]
 
 def _date(sujet: str, autre: str = r"(?!)") -> Lecteur:
     def lire(propose, connue, texte):
-        jour = parse_french_date(str(propose or ""))
-        if jour is None or jour == parse_french_date(str(connue or "")):
+        jour, connu = parse_french_date(str(propose or "")), parse_french_date(str(connue or ""))
+        jour = jour and remise.dans_son_annee(jour, texte.plie, connu)
+        if jour is None or jour == connu:
             return None
         passage = texte.passage(_motif_date(jour), sujet, autre)
         return passage and (jour.isoformat(), passage)
@@ -193,6 +204,12 @@ def _quantite(sujet: str, autre: str) -> Lecteur:
         passage = next((p for q in nouvelles if (p := texte.passage(q, sujet, autre))), None)
         return (propose, passage) if passage and all(texte.passage(q, sujet) for q in nouvelles) else None
     return lire
+
+
+def _heure(jour, connue, texte):
+    """L'heure de la remise, à son jour du moment (`jour`)."""
+    lue = remise.lire(texte.plie, parse_french_date(str(jour or "")))
+    return (lue.heure, remise.extrait(texte.brut, lue)) if lue and lue.heure not in (None, connue) else None
 
 
 def _nombre_de(sujet: str, unite: str) -> Lecteur:
@@ -227,10 +244,12 @@ def _obligation(propose, connue, texte):
     return (True, texte.autour(m)) if m else None
 
 
+REMISE, HEURE = "date_limite_reponse", "heure_limite_reponse"
 # Un fait (« visite_site.date » : la date de la visite) : la pièce qui le porte d'ordinaire, et comment se lit sa nouvelle valeur.
 _FAITS: dict[str, tuple[str, Lecteur]] = {
     "date_limite_reponse": ("rc", _date("limite|remise|depot|reception|plis|offres?|candidatures?|dlro|cloture|echeance",
-                                        "visite|question|renseignement|publication|reunion|ouverture|envoi")),
+                                        r"visite|question|renseignement|publication|reunion|ouverture(?:\s+des\s+(?:plis|offres))?|envoi")),
+    "heure_limite_reponse": ("rc", _heure),
     "date_limite_questions": ("rc", _date("question|renseignement|demande|precision", "visite")),
     "visite_site.date": ("rc", _date("visite")),
     "visite_site.obligatoire": ("rc", _obligation),
@@ -287,34 +306,40 @@ def _criteres(proposes, connus, texte) -> Optional[tuple[list, str]]:
 
 def _change(traces: dict, fait: str, lire: Lecteur, propose: Any, connue: Any, piece: str, texte: _Texte) -> Optional[tuple]:
     """(la nouvelle valeur,) de ce fait, et sa trace ; None s'il ne change pas. Un additif qui revient à ce que disait le dossier lui rend
-    sa valeur, et rien n'est plus changé."""
-    if (lu := lire(propose, connue, texte)) is None:
-        return None
+    sa valeur, et rien n'est plus changé ; un additif qui redit celle d'un autre en devient la source."""
+    lu = lire(propose, connue, texte)
     if fait in traces:
         connue = traces[fait]["avant"]
-        if lire(propose, connue, texte) is None:
+        redit = lire(propose, connue, texte)
+        if lu and redit is None:
             del traces[fait]
             return (connue,)
+        lu = redit
+    if lu is None:
+        return None
     traces[fait] = {"source": {"document": piece, "page": None, "excerpt": lu[1]}, "avant": connue}
     return lu[:1]
 
 
-def corriger(infos: Optional[dict], criteres: Optional[list], lectures: Iterable[dict]) -> tuple[dict, list]:
-    """Les faits et les critères du marché, corrigés par ce que l'IA a lu des additifs, du plus ancien au plus récent.
+def corriger(infos: Optional[dict], criteres: Optional[list], lectures: Iterable[dict], pieces: Collection = ()) -> tuple[dict, list]:
+    """Les faits et les critères du marché, corrigés par ce que l'IA a lu des additifs, du plus ancien au plus récent. `pieces` : le règlement
+    et le CCAP, qui disent l'heure de la remise ; `infos` ne la porte que si un additif la change.
 
     `infos["additifs"]` garde, pour chacun, l'additif qui le change et le passage qui le dit (écrits comme la source d'un champ critique), et
     la valeur que donnait le dossier, sans aucun additif : {"date_limite_reponse": {"source": {"document": "Additif n°1.pdf", "page": None,
     "excerpt": "… reportée au 17/01/2027 à 12h00"}, "avant": "2027-01-10"}}."""
     infos, criteres = dict(infos or {}), criteres or []
+    if HEURE not in (infos.get(CLE_INFOS) or {}):
+        du_reglement, _ = remise.du_dossier(pieces, parse_french_date(str(avant(infos, REMISE) or "")))
+        infos[HEURE] = du_reglement.heure if du_reglement else None
     traces = dict(infos.pop(CLE_INFOS, None) or {})
     for lecture in lectures:
         piece, recentes = lire_entete(lecture["texte"])
         texte = _Texte(lecture["texte"].partition("\n")[2])
         proposes = lecture.get("infos_marche") if isinstance(lecture.get("infos_marche"), dict) else {}
         for fait, (porteuse, lire) in _FAITS.items():
-            connue = _valeur(infos, fait)
-            if (porteuse not in recentes or connue in _VIDES) and (
-                    nouvelle := _change(traces, fait, lire, _valeur(proposes, fait), connue, piece, texte)):
+            connue, propose = _valeur(infos, fait), infos.get(REMISE) if fait == HEURE else _valeur(proposes, fait)
+            if (porteuse not in recentes or connue in _VIDES) and (nouvelle := _change(traces, fait, lire, propose, connue, piece, texte)):
                 _poser(infos, fait, *nouvelle)
                 if fait == "visite_site.date":          # les détails du dossier disaient l'ancienne
                     _poser(infos, "visite_site.details", _valeur(proposes, "visite_site.details"))
@@ -324,6 +349,8 @@ def corriger(infos: Optional[dict], criteres: Optional[list], lectures: Iterable
         for fait, valeur in proposes.items():          # ce que le dossier ne disait pas
             if fait not in _PROUVES and valeur not in _VIDES and infos.get(fait) in _VIDES:
                 infos[fait] = valeur
+    if HEURE not in traces:
+        del infos[HEURE]
     return infos | ({CLE_INFOS: traces} if traces else {}), criteres
 
 
@@ -340,3 +367,9 @@ def source(infos: Optional[dict], fait: str) -> Optional[dict]:
     """La source d'un fait qu'un additif a changé ; None s'il vient du dossier."""
     trace = ((infos or {}).get(CLE_INFOS) or {}).get(fait)
     return trace["source"] if trace else None
+
+
+def avant(infos: Optional[dict], fait: str) -> Any:
+    """Ce que le dossier dit de ce fait, sans aucun additif."""
+    trace = ((infos or {}).get(CLE_INFOS) or {}).get(fait)
+    return trace["avant"] if trace else (infos or {}).get(fait)

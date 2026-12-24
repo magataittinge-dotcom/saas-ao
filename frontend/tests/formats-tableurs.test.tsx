@@ -2,18 +2,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FORMATS_REMPLIS } from '@/components/project/LigneARemplir'
+import { FORMATS_ACCEPTES, FORMATS_DEPOT } from '@/lib/formatsDepot'
 import { lire, sansCommentaires } from './outils/sources'
 
 test('dépôt du DCE : .xlsm et .ods dans le sélecteur et dans le texte des formats acceptés', () => {
-  const src = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
-  assert.match(src, /'application\/vnd\.ms-excel\.sheet\.macroEnabled\.12':\s*\['\.xlsm'\]/)
-  assert.match(src, /'application\/vnd\.oasis\.opendocument\.spreadsheet':\s*\['\.ods'\]/)
-  assert.match(src, /'application\/octet-stream':\s*\[[^\]]*'\.xlsm'[^\]]*'\.ods'|'application\/octet-stream':\s*\[[^\]]*'\.ods'[^\]]*'\.xlsm'/)
-  // le texte des formats, en mots du métier (une seule phrase pour la grande zone et la zone compacte) : Excel couvre .xlsm, OpenDocument .ods
-  assert.match(src, /const FORMATS_ACCEPTES = 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier'/)
+  const proposes = Object.values(FORMATS_ACCEPTES).flat()
+  assert.ok(proposes.includes('.xlsm') && proposes.includes('.ods'))
+  // le texte des formats, en mots du métier (une seule phrase pour tous les écrans de dépôt) : Excel couvre .xlsm, OpenDocument .ods
+  assert.equal(FORMATS_DEPOT, 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier')
   // FIN-B1 : dit dans la zone de dépôt (rien de déposé) et sous la liste (un dossier est là)
-  assert.match(src, /formats=\{FORMATS_ACCEPTES\}/)
-  assert.match(src, /glissez-le sur la liste\. \{FORMATS_ACCEPTES\}\./)
+  const src = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
+  assert.match(src, /formats=\{FORMATS_DEPOT\}/)
+  assert.match(src, /glissez-le sur la liste\. \{FORMATS_DEPOT\}\./)
 })
 
 test('documents remplis : une seule liste de formats, celle que le serveur accepte', () => {

@@ -180,12 +180,17 @@ export interface VisiteSite {
   details?: string | null
 }
 
+/** La visite du site dans les champs critiques ; « aucune » : le dossier dit qu'il n'y en a pas. */
+export type StatutVisite = 'obligatoire' | 'facultative' | 'aucune' | 'non_mentionnee'
+
 export interface InfosMarche {
   objet?: string
   maitre_ouvrage?: string
   maitre_oeuvre?: string
   lots?: string[]
   date_limite_reponse?: string
+  /** L'heure de remise, seulement si un additif l'a changée ; celle du règlement est dans les champs critiques. */
+  heure_limite_reponse?: string | null
   duree_marche?: string
   montant_estime?: string
   type_procedure?: string
@@ -230,7 +235,7 @@ export interface PointAEclaircir {
 }
 
 export interface LotOption {
-  id: string             // "lot1", "lot1A", "lotA", etc.
+  id: string             // "lot1", "lot1a", "lot_nom_maconnerie", etc.
   nom: string            // "Lot 1 — Gros œuvre" (auto-detected)
   user_label?: string    // user override saved via PATCH /lots/{id}/rename
   description_long?: string // CCTP excerpt (optional, set by lot_detector)
@@ -313,7 +318,7 @@ export interface Project {
 
 /** Les types que le serveur sait poser (PROJECT_DOC_TYPES, backend/models/project.py ; tests/types-pieces.test.ts compare). */
 export type ProjectDocumentType =
-  | 'rc' | 'cctp' | 'ccap' | 'additif' | 'plan' | 'diagnostic' | 'notice' | 'dt' | 'pgc_sps' | 'planning' | 'autre'
+  | 'rc' | 'cctp' | 'ccap' | 'ccp' | 'pieces_reunies' | 'additif' | 'plan' | 'diagnostic' | 'notice' | 'dt' | 'pgc_sps' | 'planning' | 'autre'
   | 'dc1_template' | 'dc2_template' | 'acte_engagement_template' | 'dpgf_template' | 'bpu_template' | 'dqe_template'
   | 'cadre_reponse' | 'attestation_visite_template'
 
@@ -328,6 +333,7 @@ export interface ProjectDocument {
   page_count?: number
   pdf_preview_url?: string
   related_lots?: string[] | null   // ["all"] | ["info"] | ["5"] | null (untagged)
+  en_lecture?: boolean             // pas encore ouverte : son type n'est encore que celui de son nom
   uploaded_at: string
 }
 

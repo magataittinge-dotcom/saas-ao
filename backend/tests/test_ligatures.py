@@ -42,7 +42,7 @@ def test_la_raison_sociale_se_reconnait():
 
 
 def test_le_poste_et_la_piece_se_reconnaissent():
-    from routers.projects import _normalize_fname
+    from services.type_de_piece import en_mots
     from services.visuels.organigramme import CHANTIER, DIRECTION, classer_poste
     assert (classer_poste("Chef d’entreprise"), classer_poste("Chef d’équipe")) == (DIRECTION, CHANTIER)
-    assert _normalize_fname("Maîtrise d’Œuvre.pdf") == "maitrise d'oeuvre.pdf"
+    assert en_mots("Maîtrise d’Œuvre.pdf") == " maitrise d oeuvre "

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models.organization import Organization
-from models.project import TYPE_ADDITIF
+from models.project import TYPE_ADDITIF, types_portant
 from models.user import User
 from routers.auth import get_auth_user
 from services import additifs
@@ -93,7 +93,7 @@ def _exigences_reliees(contenu, lues, docs) -> dict:
     dans l'ordre des pages, reliées au paragraphe du mémoire qui les traite."""
     from services.exigences_memoire import relier_exigences, resume
 
-    noms_rc = {d.file_name for d in docs if (d.type or "") == "rc"}
+    noms_rc = {d.file_name for d in docs if d.type in types_portant("rc")}
     noms_rc |= {d.file_name for d in docs if noms_rc and d.type == TYPE_ADDITIF}
     du_rc = [e for e in lues if e.source_document and (not noms_rc or e.source_document in noms_rc)]
     du_rc.sort(key=lambda e: e.source_page if e.source_page is not None else 10_000)

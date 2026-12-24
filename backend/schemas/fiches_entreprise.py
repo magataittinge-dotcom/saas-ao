@@ -7,6 +7,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from services.texte_libre import sans_controles
+
 Rubrique = Literal["identite", "moyens", "certifications"]
 RUBRIQUES: tuple[str, ...] = ("identite", "moyens", "certifications")
 
@@ -21,19 +23,18 @@ COULEUR_PAR_DEFAUT = "#008cf8"   # accent du thème Synorix (palier 500, SYSTEME
 MAX_LIGNES_LIBRES = 30
 
 _COULEUR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
-_CONTROLE_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f￾￿]")
 
 
 def retirer_controles(texte: str) -> str:
     """Retire les caractères de contrôle (jamais valides en XML), sans toucher aux espaces."""
-    return _CONTROLE_RE.sub("", texte)
+    return sans_controles(texte, saut="")
 
 
 def nettoyer(texte: Optional[str]) -> Optional[str]:
     """Retire les caractères de contrôle (jamais valides en XML) et rogne les blancs."""
     if texte is None:
         return None
-    return _CONTROLE_RE.sub("", texte).strip()
+    return retirer_controles(texte).strip()
 
 
 class LigneLibre(BaseModel):

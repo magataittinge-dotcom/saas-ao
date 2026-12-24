@@ -6,6 +6,7 @@ anciennes pièces demandées, sans un mot. Et chaque nouvelle analyse d'un lot e
 import importlib.util
 import re
 import threading
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from models.organization import Organization
 from models.project import Project, ProjectDocument, empreinte_du_texte
 from models.quota_consumption import QuotaConsumption
 from routers import analysis
+from services import remise
 from services.exigences import exigences_pour_memoire, rapprocher
 from services.pieces_lues import depuis_l_analyse, ecarts
 from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 — une vraie base, clés étrangères contrôlées
@@ -141,6 +143,18 @@ def test_un_reglement_remplace_est_relu(client, ao):
     assert (projet["echeance"]["date"], projet["criteres_jugement"]) == ("2027-03-19", [{"nom": "Prix", "poids": 50}])
 
 
+def test_une_remise_ecrite_sans_son_annee_prend_celle_de_son_jour(client, ao, monkeypatch):
+    """« Vendredi 12 mars à 12h00 », vu dans un vrai règlement : l'IA, qui ne sait pas quand elle lit, devine l'année."""
+    monkeypatch.setattr(remise, "aujourdhui", lambda: date(2026, 12, 24))
+    lire = _IA._run_pass_chunked
+    monkeypatch.setattr(_IA, "_run_pass_chunked", lambda *a, **k: lire(*a, **k) | {"infos_marche": {"date_limite_reponse": "2025-03-12"}})
+    _remplacer(ao, "RC.pdf", REGLEMENT.replace("le 12/03/2027 à 12h00", "vendredi 12 mars à 12h00"))
+    _analyser(client, "lot1")
+    projet = _lire(client)
+    assert projet["echeance"] == {"date": "2027-03-12", "heure": "12h00"}
+    assert projet["infos_marche"]["date_limite_reponse"] == "2027-03-12"
+
+
 @pytest.mark.parametrize("geste", ["rien", "un cahier des charges remplacé", "un plan ajouté", "le règlement renommé"])
 def test_elle_ressert_tant_qu_elle_n_a_pas_change(client, ao, geste):
     _analyser(client, "lot1")
@@ -234,6 +248,12 @@ def _ex(texte, extrait=None):
     (_ex("Pénalité de 500 € par jour", "voir le CCAP"), _ex("Pénalité de 200 € par jour", "voir le CCAP"), False),
     (_ex("Joindre un planning", ""), _ex("Remettre le planning", None), False),
     (_ex(None), _ex(""), False),
+    # une espace insécable n'est pas un nombre : la ligne confirmée était à reconfirmer
+    (_ex("Délai de validité\u00a0: 120 jours"), _ex("Délai de validité : 120 jours"), True),
+    (_ex("Tenir l'offre 120 jours", "Validité\u202f: 120 jours"), _ex("Tenir l'offre 120 jours", "Validité : 120 jours"), True),
+    (_ex("Délai de validité\u00a0: 90 jours"), _ex("Délai de validité : 120 jours"), False),
+    (_ex("Fournir une caution de 10\u202f000 €", "art. 4"), _ex("Prévoir une caution de 10000 €", "art. 4"), True),
+    (_ex("Fournir une caution de 10 500 €", "art. 4"), _ex("Fournir une caution de 10 000 €", "art. 4"), False),
 ])
 def test_deux_exigences_n_en_font_qu_une(relevee, rangee, meme):
     ligne = ComplianceItem(exigence_text=rangee["exigence"], source_excerpt=rangee["source_excerpt"])

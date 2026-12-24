@@ -4,26 +4,15 @@ import { useNavigate } from 'react-router-dom'
 import { useDropzone } from 'react-dropzone'
 import { useCreateProject } from '@/hooks/useProject'
 import { setPendingUpload } from '@/lib/pendingUpload'
+import { dossierGlisse } from '@/lib/dossierGlisse'
+import { fichiersEcartes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
 import { nomAODepuisFichier } from '@/lib/nomAO'
 import { messageErreur } from '@/lib/erreurs'
 import { Bouton } from '@/components/ui/bouton'
 import { Message } from '@/components/ui/message'
 import EntreeFichier from '@/components/depot/EntreeFichier'
+import FichiersNonEnvoyes from '@/components/depot/FichiersNonEnvoyes'
 import { ZoneDepot, SUITE_DEPOT } from '@/components/depot/ZoneDepot'
-
-/** Les formats que l'étape de dépôt envoie au serveur (les mêmes ici : rien n'est refusé à la création pour être accepté ensuite). */
-const ACCEPTES = {
-  'application/pdf': ['.pdf'],
-  'application/msword': ['.doc'],
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
-  'application/vnd.ms-excel': ['.xls'],
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
-  'application/vnd.ms-excel.sheet.macroEnabled.12': ['.xlsm'],
-  'application/vnd.oasis.opendocument.spreadsheet': ['.ods'],
-  'application/zip': ['.zip'],
-  'application/x-zip-compressed': ['.zip'],
-}
-export const FORMATS_DEPOT = 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier'
 
 interface Props {
   titre: ReactNode
@@ -38,56 +27,57 @@ interface Props {
 }
 
 /**
- * Zone de dépôt qui crée l'AO : le nom est tiré du fichier (renommable ensuite), puis on passe à l'étape de
+ * Zone de dépôt qui crée l'AO : le nom est tiré du dossier ou du fichier (renommable ensuite), puis on passe à l'étape de
  * dépôt avec le fichier déjà prêt. Partagée par l'écran « Bienvenue », l'écran vide de « Mes AO » et /projects/new.
  * La création peut échouer : on le dit, et on garde le fichier pour réessayer (1.16).
  */
 export default function ZoneDepotAO({ titre, precision, geste, suite, aGauche, className }: Props) {
   const navigate = useNavigate()
   const { mutate: createProject, isPending: isCreating } = useCreateProject()
-  const [echec, setEchec] = useState<{ message: string; fichiers: File[] } | null>(null)
+  const [echec, setEchec] = useState<{ message: string; reessayer: () => void } | null>(null)
+  const [nonEnvoyes, setNonEnvoyes] = useState<NonEnvoyes>(TOUT_EST_PARTI)
 
-  // Un ZIP, un PDF, ou plusieurs fichiers à la fois : l'AO prend le nom du premier (un ZIP s'il y en a un), tous partent à
-  // l'étape de dépôt, qui les envoie l'un après l'autre (le serveur reçoit un fichier par envoi).
-  const creerAvec = useCallback((fichiers: File[]) => {
+  // Un dossier glissé, un ZIP, un PDF, ou plusieurs fichiers à la fois : l'AO prend le nom du dossier, sinon celui du premier fichier
+  // (un ZIP s'il y en a un). Tous partent à l'étape de dépôt, qui les envoie et dit ceux que le navigateur a écartés.
+  const creerAvec = useCallback((fichiers: File[], laisses: NonEnvoyes) => {
     setEchec(null)
-    const file = fichiers.find((f) => f.name.toLowerCase().endsWith('.zip')) ?? fichiers[0]
-    const name = nomAODepuisFichier(file.name)
+    const premier = fichiers.find((f) => f.name.toLowerCase().endsWith('.zip')) ?? fichiers[0]
+    const name = nomAODepuisFichier(dossierGlisse(fichiers) ?? premier.name)
     createProject({ name }, {
       onSuccess: (project) => {
-        setPendingUpload(fichiers)
+        setPendingUpload(fichiers, laisses)
         navigate(`/projects/${project.id}/upload`)
       },
       onError: async (err) => {
         setEchec({
           message: await messageErreur(err, "La création de l’AO n’a pas abouti. Vos fichiers sont conservés : réessayez."),
-          fichiers,
+          reessayer: () => creerAvec(fichiers, laisses),
         })
       },
     })
   }, [createProject, navigate])
 
-  const onDrop = useCallback((files: File[]) => {
-    if (files.length === 0 || isCreating) return
-    creerAvec(files)
-  }, [creerAvec, isCreating])
-
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    onDropRejected: () => setEchec(null),
+    onDrop: (fichiers, refus) => {
+      if (isCreating) return
+      const laisses = fichiersEcartes(refus, fichiers.length === 0)
+      if (fichiers.length > 0) creerAvec(fichiers, laisses)
+      else setNonEnvoyes(laisses)
+    },
     multiple: true,
-    accept: ACCEPTES,
-    maxSize: 2 * 1024 * 1024 * 1024,
+    accept: FORMATS_ACCEPTES,
+    maxSize: POIDS_MAX,
   })
 
   return (
     <>
       {echec && (
         <Message ton="erreur" className="mb-4 w-full text-left"
-          action={<Bouton variante="secondaire" onClick={() => creerAvec(echec.fichiers)}>Réessayer</Bouton>}>
+          action={<Bouton variante="secondaire" onClick={echec.reessayer}>Réessayer</Bouton>}>
           {echec.message}
         </Message>
       )}
+      <FichiersNonEnvoyes fichiers={nonEnvoyes} onFermer={() => setNonEnvoyes(TOUT_EST_PARTI)} className="mb-4 w-full text-left" />
       <ZoneDepot
         racine={{ ...getRootProps(), 'aria-busy': isCreating || undefined }}
         entree={<EntreeFichier {...getInputProps()} />}

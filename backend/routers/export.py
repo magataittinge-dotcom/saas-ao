@@ -27,7 +27,7 @@ from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
 from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
-from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, detect_naming_convention, nom_de_la_reponse, nom_propre
+from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_de_la_reponse, nom_propre
 from services.heure_paris import maintenant
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
@@ -144,13 +144,7 @@ def get_export_detail(
         for d in project_docs
     ]
 
-    # C13b — convention de nommage du RC (signalée dans l'UI d'export)
-    rc_doc = next(
-        (d for d in project_docs if (d.type or "") == "rc" and d.extracted_text
-         and not d.extracted_text.startswith("[document volumineux")),
-        None,
-    )
-    convention = detect_naming_convention(rc_doc.extracted_text) if rc_doc else None
+    convention = convention_du_reglement(project_docs)      # C13b — signalée dans l'UI d'export
 
     # Export « 0/N » (décision du 25/10) : N exigences relevées, combien ont
     # leur extrait retrouvé dans le DCE, M confirmées par l'utilisateur — plus
@@ -406,12 +400,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     org_name = (nom_entreprise_effectif(org, db) if org else "") or "Entreprise"
     # C13b — convention de nommage du RC ; inutile quand seul le CONTENU du
     # plan compte (écran Vérification : nommer=False, le texte du RC n'est pas lu).
-    rc_doc = next(
-        (d for d in project_docs if (d.type or "") == "rc" and d.extracted_text
-         and not d.extracted_text.startswith("[document volumineux")),
-        None,
-    ) if nommer else None
-    convention = detect_naming_convention(rc_doc.extracted_text) if rc_doc else None
+    convention = convention_du_reglement(project_docs) if nommer else None
     lot, nom_lot = project.selected_lot, nom_du_lot(project, project.selected_lot)
     lot_segment = lot if re.match(r"lot\d", lot or "") else nom_lot or "lot"
     # L'heure y est : l'archive refaite après une correction, ou celle d'un marché au nom voisin, ouverte au même endroit que la

@@ -34,7 +34,7 @@ from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX
 from services.garde_archives import controler_tableur
 from services.journaux import motif
 from services.lecture_ods import onglets_ods
-from services.document_tagger import get_documents_for_lot, rattache_au_lot
+from services.document_tagger import est_commune, get_documents_for_lot, rattache_au_lot
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ _MAX_CSV = 20 * 1024 * 1024
 
 # En-têtes (texte normalisé : minuscules, sans accents ni ponctuation).
 _QUANTITE = re.compile(r"^(?:q|qt|qte|qtes|qtite|quant|nb|nbre|nombre)\b|^quantit")
-_UNITE = re.compile(r"^(?:u|un|ut|unt|unit|unites?(?: (?:de|d) \w+)?)$")      # « Unité de mesure », « Unité d'œuvre »
+_UNITE = re.compile(r"^(?:u|un|ut|ute|unt|unit|u m|unites?(?: (?:de|d) \w+)?)$")      # « Uté », « Unité de mesure », « Unité d'œuvre »
 _PRIX = re.compile(
     r"€|\b(?:prix|pu|pt|p u|p t|montant|montants|total|totaux|tva|ht|ttc|cout|couts"
     r"|valeur|somme|euro|euros|eur|mt)\b")
@@ -58,10 +58,12 @@ _DESIGNATION = re.compile(
     r"\b(?:designation|designations|descriptif|description|libelle|libelles|intitule"
     r"|ouvrage|ouvrages|prestation|prestations|nature)\b")
 _TITRE_LOT = re.compile(r"\blot\s*(?:n\s*)?(?:o\s*)?(\d{1,2}[a-z]?)\b")
-# Lignes de calcul, sans ouvrage : « Sous total H.T. », « TOTAL LOT 05 », « TVA 20 % »…
+# « Quantité entreprise », à côté de la « Quantité MOE » : une colonne que le candidat remplit, vide chez l'acheteur.
+_AU_CANDIDAT = re.compile(r"\b(?:entreprises?|candidats?|soumissionnaires?|titulaires?)\b")
+# Lignes de calcul, sans ouvrage : « Sous total H.T. », « TOTAL LOT 05 », « T.V.A. 20 % »…
 # (« Montant » seul reste un ouvrage : c'est aussi le profilé d'une cloison.)
 _LIGNE_DE_TOTAL = re.compile(
-    r"^(?:sous total|total|totaux|tva|report|a reporter|net a payer|prix global"
+    r"^(?:sous total|total|totaux|t ?v ?a|report|a reporter|net a payer|prix global"
     r"|recapitulatif|recap|montant (?:total|global|ht|ttc|du lot|des travaux))\b")
 # Valeur monétaire écrite dans une désignation : « 2 500,00 € HT », « € 300 », « 12 k€ ».
 _MONTANT = re.compile(
@@ -184,8 +186,21 @@ def porte_des_prix(texte: str) -> bool:
     return False
 
 
+def zone_des_intitules(titres: Sequence, designation: int) -> range:
+    """Les colonnes sous l'en-tête « Désignation » : la sienne et, s'il est fusionné au-dessus d'elles, celles qui le suivent sans titre
+    (le numéro dans l'une, l'ouvrage dans la suivante)."""
+    titrees = (j for j in range(designation + 1, len(titres)) if isinstance(titres[j], str) and titres[j].strip())
+    return range(designation, next(titrees, designation + 1))
+
+
+def texte_des_cellules(cellules: Sequence) -> str:
+    """Ce que ces cellules désignent : leurs textes, sans les numéros (« 2.1.3 »), mais avec un diamètre (« Ø 12/17 »)."""
+    return " ".join(" ".join(v.split()) for v in cellules
+                    if isinstance(v, str) and (len(re.findall(r"[^\W\d_]", v)) >= 2 or re.match(r"\s*[øØ]\s*\d", v)))
+
+
 def _entete(debut: List[Sequence]):
-    """(indice de la ligne d'en-tête, colonne désignation, colonnes unité, colonne
+    """(indice de la ligne d'en-tête, colonnes de la désignation, colonnes unité, colonne
     quantité ou None), ou None si aucun en-tête de DPGF n'est reconnu."""
     for i, ligne in enumerate(debut[:ZONE_ENTETE]):
         roles = {j: nature(v) for j, v in enumerate(list(ligne)[:MAX_COLONNES])}
@@ -206,7 +221,7 @@ def _entete(debut: List[Sequence]):
             if designation is None:
                 continue
         quantite = _colonne_quantite(debut, i, par_role["quantite"])
-        return i, designation, par_role["unite"], quantite
+        return i, zone_des_intitules(list(ligne)[:MAX_COLONNES], designation), par_role["unite"], quantite
     return None
 
 
@@ -224,11 +239,12 @@ def colonne_de_texte(lignes: List[Sequence], avant: int, exclues: set) -> Option
 
 
 def _colonne_quantite(debut: List[Sequence], i: int, quantites: List[int]) -> Optional[int]:
-    """Une seule colonne de quantité : elle. Plusieurs (bâtiments, tranches) : celle
+    """Une seule colonne de quantité de l'acheteur : elle. Plusieurs (bâtiments, tranches) : celle
     du total, si une colonne la porte ; sinon aucune (jamais une quantité partielle)."""
+    entete, dessous = list(debut[i]), list(debut[i + 1]) if i + 1 < len(debut) else []
+    quantites = [j for j in quantites if not any(isinstance(t, str) and _AU_CANDIDAT.search(norm(t)) for t in (entete[j], *dessous[j:j + 1]))]
     if len(quantites) <= 1:
         return quantites[0] if quantites else None
-    entete = list(debut[i])
     for j in quantites:
         if "total" in norm(entete[j]):
             return j
@@ -306,15 +322,17 @@ def _unite(valeur) -> str:
     return unite
 
 
-def _ligne_ouvrage(ligne: Sequence, designation: int, unites: List[int],
-                   quantite: Optional[int]) -> Optional[str]:
+def _ligne_ouvrage(ligne: Sequence, zone: range, unites: List[int],
+                   quantite: Optional[int]) -> Tuple[str, bool]:
+    """(la ligne, un simple titre ou non). Un titre écrit à gauche de la zone, sans unité ni quantité, est celui d'un chapitre ou le
+    pied du tableau (« Fait à… ») : ce qui le suit le dira."""
     ligne = list(ligne)
-    if designation >= len(ligne) or not isinstance(ligne[designation], str):
-        return None
-    texte = " ".join(ligne[designation].split())
-    if len(re.findall(r"[^\W\d_]", texte)) < 2 or _LIGNE_DE_TOTAL.match(norm(texte)):
-        return None
-    texte = _MONTANT.sub(_MONTANT_RETIRE, texte)
+    texte = texte_des_cellules(ligne[zone.start:zone.stop])
+    a_gauche = not texte
+    texte = texte or texte_des_cellules(ligne[:zone.start])
+    if not texte or _LIGNE_DE_TOTAL.match(norm(texte)):
+        return "", False
+    texte = _MONTANT.sub(_MONTANT_RETIRE, texte[:4 * _MAX_DESIGNATION])
     if len(texte) > _MAX_DESIGNATION:
         texte = texte[:_MAX_DESIGNATION - 1].rstrip() + "…"
     unite = next((u for u in (_unite(ligne[j]) for j in unites if j < len(ligne)) if u), "")
@@ -322,7 +340,19 @@ def _ligne_ouvrage(ligne: Sequence, designation: int, unites: List[int],
     champs = [texte, unite, qte]
     while not champs[-1]:
         champs.pop()
-    return "\t".join(champs)
+    return "\t".join(champs), a_gauche and len(champs) == 1
+
+
+def _avec_leurs_titres(lignes: Iterable[Tuple[str, bool]]) -> Iterator[str]:
+    """Un titre écrit à gauche n'est rendu qu'avec l'ouvrage qui le suit."""
+    titres: List[str] = []
+    for texte, titre in lignes:
+        if titre:
+            titres = [*titres[-2:], texte]
+        elif texte:
+            yield from titres
+            titres = []
+            yield texte
 
 
 def _ouvrages_onglet(lignes: Iterable[Sequence]) -> Optional[Iterator[str]]:
@@ -332,9 +362,8 @@ def _ouvrages_onglet(lignes: Iterable[Sequence]) -> Optional[Iterator[str]]:
     entete = _entete(debut)
     if entete is None:
         return None
-    i, designation, unites, quantite = entete
-    return (texte for texte in (_ligne_ouvrage(ligne, designation, unites, quantite)
-                                for ligne in chain(debut[i + 1:], lignes)) if texte)
+    i, zone, unites, quantite = entete
+    return _avec_leurs_titres(_ligne_ouvrage(ligne, zone, unites, quantite) for ligne in chain(debut[i + 1:], lignes))
 
 
 def _numero_dans_nom(nom_onglet: str) -> Optional[str]:
@@ -342,13 +371,15 @@ def _numero_dans_nom(nom_onglet: str) -> Optional[str]:
     return cle_lot(m.group(1)) if m else None
 
 
-def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str]) -> set:
+def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str], cite: bool = False) -> set:
     """Classeur de plusieurs lots : rang des onglets du lot.
 
     L'intitulé du lot (lu dans le RC) départage : sur un vrai DCE, l'acheteur avait
     titré « LOT 05 » deux onglets, dont celui du lot 04. Le numéro de l'onglet
     (titre « LOT 05 : … » ou nom « Lot 5 ») ne sert qu'à départager deux onglets
-    aussi ressemblants, ou quand l'intitulé n'apprend rien."""
+    aussi ressemblants, ou quand l'intitulé n'apprend rien. Un classeur dont le nom
+    cite ce lot parmi d'autres (`cite`) rend, à défaut, les onglets qui ne se disent
+    pas d'un autre."""
     fiches = []
     for rang, (nom, lignes) in enumerate(onglets(chemin)):
         debut = list(islice(lignes, _ZONE_LUE))
@@ -356,15 +387,16 @@ def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str]) -> set
         if entete is None:
             continue
         numeros, texte_titres = _titres_de_lot(debut, entete[0])
-        numero = numeros == {cible} or (not numeros and _numero_dans_nom(nom) == cible)
+        numeros = numeros or {_numero_dans_nom(nom)} - {None}
         score = _ressemblance(libelle_lot or "", f"{nom} {texte_titres}")
-        fiches.append((rang, score, numero))
+        fiches.append((rang, score, numeros))
     meilleur = max((score for _, score, _ in fiches), default=0.0)
     if meilleur >= _RESSEMBLANCE_MIN:
         retenues = [f for f in fiches if f[1] == meilleur]
-        numerotees = [f for f in retenues if f[2]]
+        numerotees = [f for f in retenues if f[2] == {cible}]
         return {rang for rang, _, _ in (numerotees or retenues)}
-    return {rang for rang, _, numero in fiches if numero}
+    return ({rang for rang, _, numeros in fiches if numeros == {cible}}
+            or {rang for rang, _, numeros in fiches if cite and (not numeros or cible in numeros)})
 
 
 # ─── Liste du lot ───────────────────────────────────────────────────────────────
@@ -388,9 +420,9 @@ def _candidats(documents, lot_id: Optional[str], lots_du_rc=None) -> list:
 
 
 def _specifique(doc, cible: Optional[str], lots_du_rc=None) -> bool:
-    """La pièce ne concerne que ce lot, ou l'un de ses sous-lots (pas « all »)."""
+    """La pièce ne concerne que ce lot, ou ses sous-lots (pas « all »)."""
     etiquettes = [t for t in (doc.related_lots or []) if t not in ("all", "info")]
-    return cible is not None and any(rattache_au_lot(t, cible, lots_du_rc) for t in etiquettes)
+    return cible is not None and bool(etiquettes) and all(rattache_au_lot(t, cible, lots_du_rc) for t in etiquettes)
 
 
 def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path,
@@ -413,7 +445,7 @@ def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path
             # Pièce propre au lot (ou marché sans lot) : tous ses onglets de DPGF.
             # Classeur de plusieurs lots : seulement les onglets de ce lot.
             choisis = (None if cible is None or _specifique(doc, cible, lots_du_rc)
-                       else _onglets_du_lot(chemin, cible, libelle_lot))
+                       else _onglets_du_lot(chemin, cible, libelle_lot, cite=not est_commune(doc.related_lots)))
             if choisis is not None and not choisis:
                 continue
             for rang, (nom_onglet, lignes) in enumerate(onglets(chemin)):

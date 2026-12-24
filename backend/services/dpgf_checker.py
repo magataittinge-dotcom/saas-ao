@@ -13,7 +13,7 @@ from itertools import islice, zip_longest
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
-from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets
+from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets, texte_des_cellules, zone_des_intitules
 from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_ods import onglets_ods
@@ -35,9 +35,9 @@ _REPERE = re.compile(r"^(?:n|no|num|numero|ref|reference|code|art|article|poste)
 _TVA = re.compile(r"\bt ?v ?a\b")
 _TTC = re.compile(r"\bt ?t ?c\b|\btoutes taxes\b|\bnet a payer\b")
 _HT = re.compile(r"\bh ?t\b|\bhors taxes?\b")
-_UNITAIRE = re.compile(r"\bunitaires?\b|\bp ?u(?: ?h ?t)?\b|\b(?:chiffres?|lettres?)\b")
+_UNITAIRE = re.compile(r"\bunitaires?\b|\bp ?u(?: ?h ?t)?\b|\blettres?\b")
 _MONTANT = re.compile(r"\b(?:montants?|tot(?:al|aux)?|global|somme)\b|\bp ?t(?: ?h ?t)?\b|^h ?t$")
-_PRIX = re.compile(r"€|\b(?:prix|couts?|valeur|h ?t|hors taxes?|euros?)\b")
+_PRIX = re.compile(r"€|\b(?:prix|couts?|valeur|h ?t|hors taxes?|euros?|chiffres?)\b")
 
 # Lignes de calcul. Un ouvrage dont le nom y ressemble (« Nettoyage total du bâtiment », « Remise en état ») garde son unité : il reste à chiffrer.
 _TOTAL = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b|^montant (?:tot(?:al)?|global|h ?t|hors taxes?|du lot|des travaux|de la tranche)\b")
@@ -50,17 +50,18 @@ _OPTION = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e|plus value|
 _SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|inclus\w*|compris\w*|offert\w*|gratuit\w*|voir|cf|hors lot|non concerne\w*)\b")
 _A_REMPLIR = re.compile(r"^(?:a (?:completer|remplir|renseigner|chiffrer|preciser|definir)|non chiffre\w*|n ?c)\b")
 _MONNAIE = re.compile(r"€|\b(?:eur|euros?|h ?t|hors taxes?)\b")
-_EN_LETTRES = re.compile(r"\b(?:zero|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente"
-                         r"|quarante|cinquante|soixante|cents?|mille|un euro)\b")
+_EN_LETTRES = re.compile(r"\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente"
+                         r"|quarante|cinquante|soixante|cents?|mille|millions?|un euro|centimes?)\b")
 _ERREUR = re.compile(r"#\S.*|Err\s?:\s?\d+")
 _NOMBRE_ECRIT = re.compile(r"[-+]?\d[\d\s.,]*(?=\s*(?:€|eur|h\.?\s?t\b|/|$))", re.IGNORECASE)
 
 
 class _Colonnes(NamedTuple):
     designation: int
+    intitules: range                # la désignation, et les colonnes sans titre qu'elle couvre
     mesures: Tuple[int, ...]        # unités et quantités
-    unitaires: Tuple[int, ...]
-    lettres: Tuple[int, ...]        # parmi les unitaires, celles où le prix s'écrit en toutes lettres
+    unitaires: Tuple[int, ...]      # celles en chiffres à la fin : sans colonne de montants, un total s'écrit sous la dernière
+    lettres: Tuple[int, ...]        # parmi les unitaires, celles où le prix se répète en toutes lettres
     montants: Tuple[int, ...]       # hors taxes
     titres: Tuple[str, ...]         # pour reconnaître l'en-tête répété en haut de chaque page
     hauteur: int                    # une ou deux lignes de tableur
@@ -163,10 +164,11 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
     def de(*attendus: str) -> Tuple[int, ...]:
         return tuple(j for j, r in enumerate(roles) if r in attendus and j > designation)
 
-    unitaires, montants = de("unitaire", "lettres"), de("montant")
+    unitaires, montants = de("lettres") + de("unitaire"), de("montant")
     if not unitaires and not montants:
         return None
-    return _Colonnes(designation, tuple(mesures), unitaires, de("lettres"), montants, tuple(norm(t) for t in titres), hauteur)
+    return _Colonnes(designation, zone_des_intitules(titres, designation), tuple(mesures), unitaires, de("lettres"), montants,
+                     tuple(norm(t) for t in titres), hauteur)
 
 
 def _entete_repetee(ligne: list, colonnes: _Colonnes) -> bool:
@@ -193,7 +195,8 @@ def _nombre(valeur) -> Optional[float]:
 
 
 def _prix(valeur, en_lettres: bool = False) -> Union[None, float, str]:
-    """Une cellule de prix : un nombre, « texte » (« inclus », « pour mémoire »…), « erreur » (« #VALEUR! »), ou None : rien n'y vaut un prix."""
+    """Une cellule de prix : un nombre, « lettres » (« douze euros »), « texte » (« inclus », « pour mémoire »…), « erreur » (« #VALEUR! »),
+    ou None : rien n'y vaut un prix."""
     nombre = _nombre(valeur)
     if nombre is not None or not isinstance(valeur, str):
         return nombre
@@ -201,7 +204,7 @@ def _prix(valeur, en_lettres: bool = False) -> Union[None, float, str]:
         return "erreur"
     t = norm(valeur)
     if en_lettres:
-        return "texte" if _SANS_OBJET.match(t) or _EN_LETTRES.search(t) else None
+        return "texte" if _SANS_OBJET.match(t) else "lettres" if _EN_LETTRES.search(t) else 0.0 if "zero" in t else None
     return "texte" if not _A_REMPLIR.match(t) and len(re.sub(r"[^a-z]", "", _MONNAIE.sub("", t))) >= 2 else None
 
 
@@ -249,14 +252,11 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence]) -> Optional[_Onglet]:
         montants = [_prix(ligne[j]) for j in colonnes.montants]
         chiffres = [u for u in unitaires if isinstance(u, float)]
         nombres = [m for m in montants if isinstance(m, float)]
-        libelle = ligne[colonnes.designation]
-        if not isinstance(libelle, str) or not libelle.strip():
-            libelle = next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), "")
-        libelle = abreger(libelle, 60)
+        libelle = texte_des_cellules(ligne[colonnes.intitules.start:colonnes.intitules.stop])
+        libelle = abreger(libelle or next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), ""), 60)
         a_une_unite = any(isinstance(v, str) and _nombre(v) is None and re.search(r"[^\W\d_]", v) for v in mesures)
         genre = _genre([re.sub(r"^(?:\d+ )+", "", t) for _, t in textes], a_une_unite)
         option = any(_OPTION.search(t) for _, t in textes)
-        # sans colonne de montants, un total s'écrit sous le dernier prix
         additionnes = {j: v if isinstance(v, float) else None for j, v in
                        (zip(colonnes.montants, montants) if colonnes.montants else [(colonnes.unitaires[-1], unitaires[-1])])}
 
@@ -284,12 +284,13 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence]) -> Optional[_Onglet]:
             onglet.en_erreur.append(citee)
         elif any(nombres):
             onglet.prix += 1
+        elif any(chiffres) or "lettres" in unitaires:           # répété en lettres ou non, la pose « incluse » à côté ou non
+            onglet.prix += 1
+            if "texte" not in montants:
+                quantifiee = any(_nombre(v) for v in mesures)
+                (onglet.sans_montant if quantifiee and montants else sans_quantite).append(citee)
         elif "texte" in unitaires + montants:
             pass
-        elif any(chiffres):
-            onglet.prix += 1
-            quantifiee = any(_nombre(v) for v in mesures)
-            (onglet.sans_montant if quantifiee and montants else sans_quantite).append(citee)
         elif chiffres or (nombres and not unitaires):
             onglet.a_zero.append(citee)
         else:

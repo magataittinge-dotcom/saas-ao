@@ -11,13 +11,13 @@ import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
 import { pourcent } from '@/lib/utils'
-import type { InfosMarche, SourceFait } from '@/types'
+import type { InfosMarche, SourceFait, StatutVisite } from '@/types'
 
 export type { SourceFait }
 
 export interface ChampsCritiquesCarte {
   date_limite_remise?: { value: { date: string; heure: string | null } | null; source: SourceFait | null }
-  visite_site?: { value: { statut: 'obligatoire' | 'facultative' | 'non_mentionnee'; date: string | null } | null; source: SourceFait | null }
+  visite_site?: { value: { statut: StatutVisite; date: string | null } | null; source: SourceFait | null }
   criteres?: { value: { nom: string; poids: number | null }[] | null; source: SourceFait | null }
   delai_execution?: { value: string | null; source: SourceFait | null }
 }
@@ -78,6 +78,10 @@ export interface EntreeCarte {
   maintenant?: Date
 }
 
+const VISITE: Record<StatutVisite, string> = {
+  obligatoire: 'Obligatoire', facultative: 'Facultative', aucune: 'Aucune visite prévue', non_mentionnee: 'Non mentionnée dans le dossier',
+}
+
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
   'septembre', 'octobre', 'novembre', 'décembre']
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
@@ -92,7 +96,7 @@ export function dateLongue(iso: string): string {
 
 /** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre ; un additif qui l'a changée est nommé. */
 export function rappelReglement(r: EcheanceSource, infos: ProjetCarte['infos_marche']): string {
-  const additif = infos?.additifs?.date_limite_reponse?.source.document
+  const additif = (infos?.additifs?.date_limite_reponse ?? infos?.additifs?.heure_limite_reponse)?.source.document
   return `${additif ? `«\u00a0${additif}\u00a0»` : 'Le règlement'} indique le ${dateLongue(r.date)}${r.heure ? `, ${r.heure}` : ''}.`
 }
 
@@ -159,17 +163,15 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
   }
 
   const visite = champs?.visite_site?.value
-  if (visite && visite.statut !== 'non_mentionnee') {
+  if (visite) {
     const obligatoire = visite.statut === 'obligatoire'
     faits.push({
       id: 'visite', libelle: 'Visite du site',
-      valeur: obligatoire ? 'Obligatoire' : 'Facultative',
+      valeur: VISITE[visite.statut],
       reste: visite.date ? `le ${dateLongue(visite.date)}` : obligatoire ? 'date à planifier' : undefined,
       action: obligatoire && !visite.date,
       source: champs?.visite_site?.source ?? null,
     })
-  } else if (visite) {
-    faits.push({ id: 'visite', libelle: 'Visite du site', valeur: 'Non mentionnée dans le dossier' })
   }
 
   // Les mêmes comptes et les mêmes mots qu'à l'étape Pièces, et jamais un zéro (« 14 à joindre · 0 prête »).

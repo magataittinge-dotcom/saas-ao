@@ -36,7 +36,7 @@ export function VideMesAO() {
         <div className="flex min-w-0 flex-col">
           <ZoneDepotAO geste aGauche className="flex-1"
             titre="Déposez le dossier de l’acheteur"
-            precision="Le ZIP complet de préférence : Synorix reconnaît chaque pièce et chaque lot. PDF ou ZIP." />
+            precision="Le dossier entier, en ZIP ou décompressé : Synorix reconnaît chaque pièce et chaque lot." />
           {offert && <PastilleEtat sens="vert" className="mt-4">Votre premier dossier est offert</PastilleEtat>}
         </div>
 

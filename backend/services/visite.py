@@ -1,0 +1,150 @@
+"""La visite du site, lue dans le règlement sans l'IA : obligatoire, facultative ou aucune, et son jour.
+
+Avant la première analyse, ou quand l'IA n'en dit rien, seul le texte peut le dire ; une visite obligatoire manquée fait écarter l'offre.
+Un règlement en parle à plusieurs endroits : le sommaire, un titre, le critère noté, l'attestation à joindre. Chaque phrase est lue à part, et
+la plus nette l'emporte : une visite « obligatoire » pour quelques lots l'est ; « conseillée », elle ne devient pas obligatoire parce que son
+attestation est à joindre ; un titre ne dit que son sujet."""
+import re
+from collections.abc import Collection, Iterator
+from datetime import date
+from itertools import islice
+from typing import NamedTuple, Optional
+
+from models.project import TEXTE_PROVISOIRE, types_portant
+from services.critical_fields import _excerpt_around, _strip_accents
+from services.remise import _JOUR, _date, _jour, jour_dit, jour_en
+
+_VISITE = re.compile(r"\b(?:visite(?:s|\(s\))?|visitée?s?|visiter|se rendre sur (?:place|(?:le )?site|les lieux))(?!\w)", re.I)
+_CANDIDAT = re.compile(r"\b(?:candidats?|soumissionnaires?|concurrents?|consultation|soumission|offres?)\b", re.I)
+# Celle d'un regard, d'un médecin ou d'un chantier en cours n'est pas celle du site avant l'offre.
+_AUTRE_AVANT = re.compile(
+    r"(?:\b(?:regards?|trappes?|tampons?|chambres?|boites?|portes?|cartes?|bouches?|galeries?|puits|cheminees?|echelles?|orifices?) de\s+"
+    r"|\breunions?\s+(?:de\s+\w+\s+)?(?:et\s?/\s?ou|et|ou)\s+(?:(?:aux|des|les)\s+)?)$", re.I)
+_AUTRE_APRES = re.compile(
+    r"\s+(?:(?:medical|periodique|annuel|trimestriel|mensuel|hebdomadaire|domiciliaire|inopinee|contradictoire)"
+    r"|(?:d.|de )(?:entretien|inspection|controle|maintenance|operation|reception|securite|conformite)"
+    r"|(?:du |de l.|des |de la )(?:coordonnateur|coordinateur|controleur|inspect|medecin|organisme|csps|commission))", re.I)
+# La fin d'une phrase : un point (pas celui de « M. Martin »), un paragraphe, une puce, un titre numéroté, ou un titre court suivi d'une majuscule
+# (« Visite du site » puis « Sans objet » : la réponse reste avec lui).
+_FIN = re.compile(
+    r"(?<!\bM)(?<!\bMM)(?<!\bMme)(?<!\btel)(?<!\bart)[.!?;](?=\s)|\n\s{0,20}\n"
+    r"|\n(?=\s{0,20}(?:[-–—•*▪◦➢]\s|\d{1,2}\s?[.)–-]|\d{1,2}(?:\.\d{1,2})+|(?i:article)\s))"
+    r"|(?:(?<=\n)|(?<=\A))[^\n]{1,60}\n(?=\s{0,20}"
+    r"(?!(?i:obligatoire|facultati|optionnel|conseill|recommand|preconis|sans objet|neant|oui|non|aucun|pas de|libre)\b)[A-Z])")
+_OBLIGE = r"(?:obligatoires?|une obligation|exigee?s?|requises?|imperati(?:f|ve)s?|imposee?s?|indispensables?)"
+_ADJECTIF = re.compile(rf"\b{_OBLIGE}\b", re.I)
+_NIE = re.compile(
+    rf"\bnon[\s-]{_OBLIGE}\b|\b(?:pas|ni|nullement|plus|sans|aucune?)\s(?:(?!visit)[\w'’]+\s){{0,4}}?(?:{_OBLIGE}|tenue?s?)\b"
+    rf"|\b{_OBLIGE}\s*[:?]?\s*(?:\W\s*oui\W{{0,4}})?non\b", re.I)
+# « Lors de la visite, le port du casque est obligatoire », « visite sur rendez-vous obligatoire ».
+_AUTRE_SUJET = re.compile(r",\s*(?:la|le|les|l.|une?)\s?(?!visit)[a-z]|\b(?:transmission|signature|dematerialisation)\b"
+                          r"|\b(?:inscription|reservation|rendez.vous)\s+(?:est\s+|sont\s+)?$", re.I)
+_OBLIGATION_DE = re.compile(
+    r"\b(?:obligat\w+|imperati\w+|exige\w*|impose\w*)(?:,[^,.;:]{1,60},)?(?:[\s'’]+(?:de|d|du|des|a|aux?|la|l|les|une?|cette|effectuer|proceder|realiser|faire|participer|assister|avoir"
+    r"|se|rendre|sur|place|pour|prealable(?:ment)?|visiter|candidats?|soumissionnaires?|entreprises?|concurrents?)){0,8}[\s'’]+$", re.I)
+_SANCTION = re.compile(r"\b(?:irregul|irrecev|elimin|rejet|ecart(?:e|er)|(?:sous|a) peine|ne (?:ser|pourr)\w+ (?:pas |etre ){0,2}(?:examin|analys|retenu|accept|pris))", re.I)
+_MANQUE = re.compile(r"\b(?:sans|pas|non|defaut|absence|faute|peine)\b", re.I)
+_LIBRE = re.compile(r"\b(?:facultati|optionnel|conseill|recommand|preconis|souhaitable|souhaitee|invite|peu(?:t|vent)\b|pourr|possib|libre|encourag|loisible)", re.I)
+_CONDITION = re.compile(r"\b(?:si|s.il|lorsqu\w*|en cas de|le cas echeant|eventuel\w*|souhait\w+|desir\w+|toute demande)\b", re.I)
+_IL_FAUT = re.compile(r"\b(?:doi(?:t|vent)|devr(?:a|ont)|tenue?s?|convient)\b(?:(?!\b(?:demande|contact|attester|rendez)\b)[^.;:]){0,60}$", re.I)
+_DOIT_ETRE = re.compile(r"[^.;:]{0,80}\b(?:doi(?:t|vent)|devr(?:a|ont))\s+(?:\w+ment\s+)?(?:etre|avoir lieu|se faire)\b", re.I)
+_FAITE = re.compile(r"\b(?:avoir|ayant|aient|ait|ont|aura|auront|a|ete)\s+(?:(?!(?:une?|l[ae]s?|cette|sa|leur|de)\b)\w+\s+){0,2}$", re.I)   # « réputé avoir visité »
+_ATTESTATION = re.compile(r"\b(?:attestation|certificat|justificatif)s?\s+de\s+$", re.I)
+_A_JOINDRE = re.compile(r"\b(?:joi(?:gn|nd|nt)|fourni|remett|produi)", re.I)
+_AUCUNE_AVANT = re.compile(r"\b(?:aucune\s+(?:\w+\s+){0,2}|pas\s+(?:(?!visit)\w+\s+){0,3}(?:de\s+|d.\s?))$", re.I)
+_AUCUNE_APRES = re.compile(r"(?:\s+(?:du|de|des|sur)\s+(?:l[ae]s?\s+)?\w+)?\s*[:–-]?\s*(?:sans objet|neant|non\b|aucune)"
+                           r"|[^.;:,]{0,50}\bn(?:.est|e sera) pas (?:prevu|organis|programm|envisag|propos)", re.I)
+_SAUF = re.compile(r"\b(?:autre|nouvelle|supplementaire|dehors|hors|apres|avant|individuelle|sans rendez|week|samedi|dimanche)\b", re.I)
+# Devant un jour, dans sa phrase : ce qui en fait celui d'autre chose, ou celui de la visite. Un titre numéroté ouvre un autre sujet.
+_AUTRE_JOUR = re.compile(r"\b(?:offres?|plis?|candidatures?|remises?|receptions?|depots?|questions?|renseignements?|publi\w+|demarrage|travaux"
+                         r"|reglement|page|version|edition|decrets?|lois?|arretes?)\b")
+_SON_JOUR = re.compile(r"\bvisit(?:e|es|er)\b|\b(?:aur(?:a|ont) lieu|fixee?s?|organis\w+|prevue?s?|programm\w+|rendez.vous|deroul\w+|dates?|creneaux?|possibles?)\b")
+_FIN_DE_PHRASE = re.compile(r"(?<!\bm)(?<!\bmme)[.!?;](?=\s)")
+_TITRE = re.compile(r"\n\s{0,20}(?:(?i:article)\s+\d|\d{1,2}(?:\.\d{1,2})+(?!\d)|\d{1,2}\s?[.)–-]\s{0,3}[A-Z])")
+_PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
+FERME = 5
+
+
+class Visite(NamedTuple):
+    """Ce que dit une phrase : son statut, de 0 (un sommaire) à 5 (« obligatoire ») s'il est net, et sa place dans le texte."""
+    statut: str
+    net: int
+    debut: int
+    fin: int
+
+
+def _statut(mot: str, avant: str, apres: str) -> Optional[tuple[str, int]]:
+    """De ce qui précède et de ce qui suit « visite » dans sa phrase."""
+    phrase, si = avant + mot + apres, _CONDITION.search(avant)
+    aucune = _AUCUNE_AVANT.search(avant) or _AUCUNE_APRES.match(apres)
+    sans = _NIE.sub(" ", apres)                                                 # « n'est pas obligatoire pour le lot 1 mais obligatoire pour le lot 2 »
+    adjectif, obligation, sanction = _ADJECTIF.search(sans), _OBLIGATION_DE.search(_NIE.sub(" ", avant)), _SANCTION.search(phrase)
+    if not si and not aucune and (
+            adjectif and not _AUTRE_SUJET.search(sans[:adjectif.start()]) or obligation
+            or sanction and _MANQUE.search(phrase[:sanction.end()]) and not _MANQUE.search(phrase[len(avant):sanction.start()])):
+        return "obligatoire", FERME
+    if _FAITE.search(avant) and mot.lower() != "visiter":
+        return ("obligatoire", 3) if _IL_FAUT.search(avant) else None
+    if _NIE.search(phrase) or _LIBRE.search(phrase) or aucune and (adjectif or obligation):
+        return "facultative", 4
+    if not si and (_IL_FAUT.search(avant) or _DOIT_ETRE.match(apres) or _ATTESTATION.search(avant) and _A_JOINDRE.search(phrase)):
+        return "obligatoire", 3
+    if aucune and not _SAUF.search(phrase):
+        return "aucune", 2
+    return "facultative", 0 if "...." in apres else 1
+
+
+def _phrases(texte: str, reglement: bool = True) -> Iterator[Visite]:
+    for m in islice(_VISITE.finditer(texte), _MENTIONS):
+        avant, apres = _strip_accents(texte[max(0, m.start() - _PORTEE):m.start()]), _strip_accents(texte[m.start():m.end() + _PORTEE])
+        avant = avant[max((fin.end() for fin in _FIN.finditer(avant)), default=0):]
+        suite = _FIN.search(apres)
+        apres = apres[m.end() - m.start():suite.end() if suite else None]
+        if (_AUTRE_AVANT.search(avant) or _AUTRE_APRES.match(apres)        # ensuite : « le titulaire devra se rendre sur place »
+                or not (reglement and m[0][0] in "vV" or _CANDIDAT.search(avant + apres))):
+            continue
+        if lu := _statut(m[0], avant, apres):
+            yield Visite(*lu, m.start(), m.end() + min(len(apres), 120))
+
+
+def lire(texte: str, reglement: bool = True) -> Optional[Visite]:
+    """Ce que cette pièce dit de la visite du site ; None si elle n'en parle pas. Hors du règlement, seule compte celle qu'on y dit
+    obligatoire pour remettre une offre : un cahier des clauses parle aussi des visites du chantier."""
+    lue = max(_phrases(texte, reglement), key=lambda v: v.net, default=None)
+    return lue if reglement or lue and lue.net == FERME else None
+
+
+def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int, int]]:
+    """Les jours où ce règlement dit la visite du site, avant la remise des offres, et leur place dans le texte."""
+    for v in _phrases(texte):
+        suite = _strip_accents(texte[v.debut:v.debut + _SUITE])
+        titre = _TITRE.search(suite)
+        suite = suite[:titre.start() if titre else None].lower()
+        for m in _JOUR.finditer(suite):
+            devant = suite[max((fin.end() for fin in _FIN_DE_PHRASE.finditer(suite, 0, m.start())), default=0):m.start()]
+            annee, *du_mois = _jour(m)
+            jour = _date(m)
+            if annee is None and remise:                      # « jeudi 11 juillet » : le dernier avant la remise
+                jour = jour_en(remise.year - (du_mois > [remise.month, remise.day]), m, jour_dit(suite, m))
+            if jour and (remise is None or jour < remise) and _SON_JOUR.search(devant) and not _AUTRE_JOUR.search(devant):
+                yield jour, v.debut + m.start(), v.debut + m.end()
+
+
+def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> tuple[Optional[Visite], Optional[date], Optional[dict]]:
+    """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
+    comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement d'abord ; les autres pièces s'il n'en parle pas."""
+    lues = []
+    for porteuses in (types_portant("rc"), types_portant("ccap", "cctp", "AE")):
+        for piece in pieces:
+            texte = piece.extracted_text or ""
+            if piece.type in porteuses and not texte.startswith(TEXTE_PROVISOIRE) and (lue := lire(texte, porteuses[0] == "rc")):
+                lues.append((lue, piece.file_name, texte))
+        if lues:
+            break
+    if not lues:
+        return None, None, None
+    dits = [(j, debut, fin, nom, texte) for _, nom, texte in lues for j, debut, fin in jours(texte, remise)
+            if jour is None or (j.month, j.day) == (jour.month, jour.day)]
+    lue, nom, texte = max(lues, key=lambda l: l[0].net)
+    lu, debut, fin, nom, texte = dits[0] if dits else (None, lue.debut, lue.fin, nom, texte)
+    return lue, lu, {"document": nom, "page": None, "excerpt": _excerpt_around(texte, debut, fin)}

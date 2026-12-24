@@ -79,6 +79,11 @@ def _dite(exigence) -> tuple:
     return exigence.exigence_text, exigence.source_excerpt
 
 
+def _nombres(exigence: tuple) -> frozenset:
+    """Les nombres qu'elle écrit, texte et passage ; « 10 000 » et « 10000 » en sont un seul."""
+    return frozenset(re.findall(r"\d+", re.sub(r"(?<=\d)\s(?=\d{3}(?!\d))", "", " | ".join(t or "" for t in exigence))))
+
+
 def rapprocher(relevees: list[dict], connues: list) -> list:
     """Pour chaque exigence que l'analyse vient de relever, celle déjà connue qui dit la même chose, sinon None : même texte, ou
     même passage du dossier s'il ne porte qu'une exigence de part et d'autre. Un nombre qui change (date, montant, durée) fait une
@@ -91,7 +96,7 @@ def rapprocher(relevees: list[dict], connues: list) -> list:
             for rang, exigence in enumerate(exigences):
                 dite = forme(exigence[compare])
                 if dite and rang not in prises:
-                    groupes[dite, frozenset(re.findall(r"\d+", f"{exigence}"))][cote].append(rang)
+                    groupes[dite, _nombres(exigence)][cote].append(rang)
         for rangs_lus, rangs_anciens in groupes.values():
             if compare == 0 or len(rangs_lus) == len(rangs_anciens) == 1:
                 trouvees.update(zip(rangs_lus, rangs_anciens))

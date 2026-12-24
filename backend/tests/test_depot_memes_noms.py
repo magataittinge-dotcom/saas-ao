@@ -45,8 +45,8 @@ def _zip(*membres):
     return flux.getvalue()
 
 
-def _archive(client, *membres, statut=200):
-    r = client.post(DOCS, files={"file": ("dce.zip", _zip(*membres), "application/zip")})
+def _archive(client, *membres, statut=200, nom="dce.zip"):
+    r = client.post(DOCS, files={"file": (nom, _zip(*membres), "application/zip")})
     assert r.status_code == statut, r.text
     return r.json()
 
@@ -126,16 +126,16 @@ def test_un_numero_ou_une_casse_ne_font_pas_une_autre_piece(client, db_session, 
 def test_chaque_lot_a_son_cctp(client, db_session, ao):
     """Deux fichiers de même nom dans une archive : deux pièces, sans question ; le même fichier rangé deux fois : une."""
     r = _archive(client, ("LOT 1/CCTP.pdf", CCTP), ("LOT 2/CCTP.pdf", CCTP_LOT2), ("LOT 1/RC.pdf", RC), ("LOT 2/RC.pdf", RC))
-    assert sorted(d["file_name"] for d in r["documents"]) == ["CCTP (2).pdf", "CCTP.pdf", "RC.pdf"]
+    assert sorted(d["file_name"] for d in r["documents"]) == ["CCTP - Lot 1.pdf", "CCTP - Lot 2.pdf", "RC.pdf"]
     assert r["deja_presentes"] == ["RC.pdf"] and r["remplacements"] == []
 
     # L'acheteur ne corrige que le lot 2 : la question ne porte pas sur le CCTP du lot 1, reçu à l'identique.
     r = _archive(client, ("LOT 1/CCTP.pdf", CCTP), ("LOT 2/CCTP.pdf", CCTP_MODIFIE))
-    assert _couples(db_session, r) == [("CCTP (3).pdf", "CCTP (2).pdf")]
+    assert _couples(db_session, r) == [("CCTP - Lot 2 (2).pdf", "CCTP - Lot 2.pdf")]
 
 
 def test_une_archive_par_lot(client, db_session, ao):
-    """Une archive par lot, chacune avec son « CCTP.pdf » : le second était ignoré sans rien dire."""
+    """Une archive par lot, chacune avec son « CCTP.pdf » : le second était ignoré sans rien dire. Ici, rien ne dit leur lot."""
     _archive(client, ("CCTP.pdf", CCTP))
     assert _couples(db_session, _archive(client, ("CCTP.pdf", CCTP_LOT2))) == [("CCTP (2).pdf", "CCTP.pdf")]
     assert _contenu(ao, _pieces(db_session)["CCTP (2).pdf"]) == CCTP_LOT2
@@ -145,7 +145,7 @@ def test_une_archive_dans_l_archive(client, db_session, ao):
     _archive(client, ("CCTP.pdf", CCTP))
     r = _archive(client, ("Lot 1.zip", _zip(("CCTP.pdf", CCTP))), ("Lot 2.zip", _zip(("CCTP.pdf", CCTP_LOT2))))
     assert r["deja_presentes"] == ["CCTP.pdf"] and _couples(db_session, r) == []        # le CCTP du dossier est reçu à l'identique
-    assert sorted(_pieces(db_session)) == ["CCTP (2).pdf", "CCTP.pdf"]
+    assert sorted(_pieces(db_session)) == ["CCTP - Lot 2.pdf", "CCTP.pdf"]
 
 
 def test_une_piece_illisible_dans_l_archive_n_arrete_pas_le_reste(client, db_session, ao):

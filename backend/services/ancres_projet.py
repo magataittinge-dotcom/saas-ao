@@ -25,7 +25,7 @@ from sqlalchemy import null
 from sqlalchemy.orm import Session, load_only
 
 from models.compliance_item import ComplianceItem
-from models.project import TYPE_ADDITIF, ProjectDocument
+from models.project import PIECES_REUNIES, TYPE_ADDITIF, ProjectDocument
 from services import file_storage
 from services import tableur_ancre
 from services.pdf_ancre import VERSION, calculer_ancres
@@ -83,6 +83,9 @@ def trouver_piece(source_document: Optional[str], pieces: Iterable[ProjectDocume
                 or (base == "cadre de réponse" and "cadre" in nom)
                 or (len(base) > 2 and base in nom)):
             return p
+    citee = "rc" if base in _ALIAS_RC else base
+    if reunie := next((p for p in pieces if citee in PIECES_REUNIES.get(p.type, ())), None):       # le CCAP d'un « CCP.pdf »
+        return reunie
     additifs = [p for p in pieces if p.type == TYPE_ADDITIF and len(base) > 2 and (p.file_name or "").lower().startswith(base)]
     return additifs[0] if len(additifs) == 1 else None
 

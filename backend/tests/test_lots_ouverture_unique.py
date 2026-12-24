@@ -54,7 +54,7 @@ def test_classeur_ouvert_par_l_appelant_meme_resultat(tmp_path):
     finally:
         wb.close()
     assert partage == seul
-    assert [d.id for d in cellules] == [d.id for d in ld._scan_excel_cell_content_for_lots(str(chemin), ["Lot 05 — Façade ITE", "Page de garde"])]
+    assert list(cellules) == list(ld._scan_excel_cell_content_for_lots(str(chemin), ["Lot 05 — Façade ITE", "Page de garde"]))
 
 
 def test_progression_signalee_seulement_quand_elle_change():

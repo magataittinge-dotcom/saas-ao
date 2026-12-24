@@ -6,6 +6,9 @@ Pour chaque lot analysé, produit des champs structurés avec leur source :
 
 Priorité aux données déjà extraites par l'analyse (infos_marche,
 criteres_jugement) ; à défaut, extraction regex CIBLÉE sur le RC/CCAP.
+L'heure de la remise, que l'IA ne rend pas, et la visite obligatoire,
+dont l'oubli fait écarter l'offre, se lisent toujours dans le texte
+(services/remise.py, services/visite.py).
 Un champ absent du DCE vaut null EXPLICITE — jamais inventé.
 Un fait qu'un additif a changé a pour source le passage de l'additif
 (services/additifs.py).
@@ -21,6 +24,8 @@ from datetime import date
 from functools import lru_cache
 from typing import List, Optional
 
+from models.project import types_portant
+
 _MONTHS_FR = {
     "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
     "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11,
@@ -33,7 +38,10 @@ _DATE_TEXTUAL = re.compile(
     r'\b(\d{1,2})(?:er)?\s+(janvier|fevrier|mars|avril|mai|juin|juillet|aout|'
     r'septembre|octobre|novembre|decembre)\s+(\d{4})\b'
 )
-_HEURE = re.compile(r"\b(?:(\d{1,2})\s*(?::\s*(\d{2})|h(?:eures?)?(?:\s*(\d{2})(?:\s*min(?:utes?)?)?)?)(?![a-z0-9])|(?<!apres.)midi\b)")
+# « 12h00 », « 12 H », « 17 heures 30 min », « 9:30 », « 16 : 00 », « midi » ; ni « Article 5 : 12 mois », ni « après-midi ».
+_HEURE = re.compile(
+    r"(?<!\d)(?:(?<=\d{4}[.,])|(?<!\d[.,:]))(\d\d?)(?:\s?h(?:eures?)?(?:\s?(\d\d)(?:\s?m(?:i?n|inutes?))?)?|:(\d\d)(?::\d\d)?"
+    r"|\s?:\s?(00|15|30|45)(?!\s?(?:%|€|euro|mois|jour|semaine|an|lot|m)))(?!\w)|(?<!apres.)\bmidi\b")
 
 
 def _strip_accents(text: str) -> str:
@@ -71,13 +79,13 @@ def parse_french_date(raw: str) -> Optional[date]:
 def _heure_ecrite(m: Optional[re.Match]) -> Optional[str]:
     if m is None:
         return None
-    heures, minutes = (12, 0) if m.group(1) is None else (int(m.group(1)), int(m.group(2) or m.group(3) or 0))
+    heures, minutes = (12, 0) if m.group(1) is None else (int(m.group(1)), int(m.group(2) or m.group(3) or m.group(4) or 0))
     return f"{heures}h{minutes:02d}" if heures < 24 and minutes < 60 else None
 
 
 def parse_heure(raw: Optional[str]) -> Optional[str]:
     """« 14:00 », « 14 h », « 14 heures 30 », « midi » : l'heure et rien d'autre, écrite « 14h00 » comme partout ici."""
-    return _heure_ecrite(_HEURE.fullmatch(_strip_accents((raw or "").strip().lower())))
+    return _heure_ecrite(_HEURE.fullmatch(re.sub(r"\s*:\s*", ":", _strip_accents((raw or "").strip().lower()))))
 
 
 CLE_DOSSIER = "_all"
@@ -144,16 +152,13 @@ def _position_d_origine(text: str, k: int) -> int:
 
 
 def _find_in_docs(docs: List, pattern: re.Pattern, doc_types=("rc", "ccap")):
-    """Première occurrence du motif dans les documents ciblés.
+    """Première occurrence du motif dans les documents ciblés, dans l'ordre de `doc_types` : le CCAP fixe les pénalités, le règlement les
+    critères, quel que soit celui qu'on a déposé en premier.
 
-    Retourne (match, source_dict) ou (None, None). Les docs RC/CCAP sont
-    scannés en priorité, chacun sur son texte débarrassé des accents."""
-    prioritized = sorted(
-        docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in doc_types else 1,
-    )
-    for doc in prioritized:
-        if (getattr(doc, "type", "") or "") not in doc_types:
-            continue
+    Retourne (match, source_dict) ou (None, None). Les docs RC/CCAP, seuls ou
+    réunis à d'autres pièces, sont scannés chacun sur son texte débarrassé des accents."""
+    ordre = list(dict.fromkeys(type_ for piece in doc_types for type_ in types_portant(piece)))
+    for doc in sorted((d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
         text = getattr(doc, "extracted_text", None) or ""
         if not text or text.startswith("[document volumineux"):
             continue
@@ -180,13 +185,6 @@ def _locate_value(docs: List, needle: str, doc_types=("rc", "ccap")):
 
 # ─── Extracteurs ciblés ───────────────────────────────────────────────────────
 
-_REMISE_CTX = re.compile(
-    r'(?:remise\s+des\s+offres|les\s+offres[^.]{0,120}?|date\s+limite\s+de\s+(?:remise|reception))'
-    r'[^.]{0,150}?(\d{1,2}[/.]\d{1,2}[/.]\d{4}|\d{1,2}(?:er)?\s+\w+\s+\d{4})',
-    re.DOTALL,
-)
-
-
 def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str]:
     """« … le 30/09/2026 à 12h00 » → « 12h00 ».
 
@@ -208,26 +206,12 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
     return _heure_ecrite(m) if m and m.start() - anchor_end < 30 else None
 
 
-def _heure_maintenue(excerpt: str, heure: Optional[str]) -> Optional[str]:
-    """L'heure du règlement, quand l'additif qui reporte la remise n'en donne pas d'autre."""
-    ecrites = {_heure_ecrite(m) for m in _HEURE.finditer(_strip_accents(excerpt.lower()))}
-    return heure if ecrites <= {heure} else None
-
-
 _QUESTIONS_CTX = re.compile(
     r'(?:questions|renseignements?\s+complementaires?|demandes?\s+de\s+renseignements?)'
     r'[^.]{0,250}?(?:au\s+plus\s+tard\s+le|avant\s+le|jusqu\'?au)\s*'
     r'(\d{1,2}[/.]\d{1,2}[/.]\d{4}|\d{1,2}(?:er)?\s+\w+\s+\d{4})',
     re.DOTALL,
 )
-
-_VISITE_DATE_CTX = re.compile(
-    r'visite[^.]{0,200}?(?:le|du)\s*'
-    r'(\d{1,2}[/.]\d{1,2}[/.]\d{4}|\d{1,2}(?:er)?\s+\w+\s+\d{4})',
-    re.DOTALL,
-)
-
-_VISITE_MENTION = re.compile(r'visite\s+(?:du|de|sur)\s+(?:site|chantier|lieux)|visite\s+obligatoire')
 
 _PLAFOND_CTX = re.compile(
     r'(?:plafonn?\w*|plafond)[^.]{0,80}?(\d{1,2}(?:[.,]\d{1,2})?)\s*%',
@@ -243,31 +227,20 @@ _PENALITE_CTX = re.compile(
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs
+    from services import additifs, remise, visite
     infos = infos_marche or {}
 
-    # ── Deadline de remise (analyse d'abord, heure via regex) ────────────────
+    # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
     remise_value = None
-    remise_source = None
-    raw_deadline = infos.get("date_limite_reponse")
-    m, source = _find_in_docs(docs, _REMISE_CTX)
-    if raw_deadline:
-        parsed = parse_french_date(raw_deadline)
-        reportee = additifs.source(infos, "date_limite_reponse")
-        remise_source = reportee or source or _locate_value(docs, raw_deadline)
-        heure = _time_near_date((remise_source or {}).get("excerpt", ""), parsed)
-        if reportee and source and not heure:
-            avant = parse_french_date(infos["additifs"]["date_limite_reponse"]["avant"] or "")
-            heure = _heure_maintenue(reportee["excerpt"], avant and _time_near_date(source["excerpt"], avant))
-        remise_value = {"date": parsed.isoformat() if parsed else raw_deadline, "heure": heure}
-    elif m:
-        parsed = parse_french_date(m.group(1))
-        if parsed:
-            remise_value = {
-                "date": parsed.isoformat(),
-                "heure": _time_near_date((source or {}).get("excerpt", ""), parsed),
-            }
-            remise_source = source
+    raw_deadline = infos.get(additifs.REMISE)
+    du_dossier, remise_source = remise.du_dossier(docs, parse_french_date(additifs.avant(infos, additifs.REMISE) or ""))
+    jour = parse_french_date(raw_deadline or "") or du_dossier and du_dossier.jour
+    if jour:
+        remise_value = {"date": jour.isoformat(), "heure": infos.get(additifs.HEURE) or (du_dossier.heure if du_dossier else None)}
+        remise_source = (additifs.source(infos, additifs.REMISE) or additifs.source(infos, additifs.HEURE) or remise_source
+                         or _locate_value(docs, raw_deadline))
+    elif raw_deadline:                                    # « courant mars »
+        remise_value, remise_source = {"date": raw_deadline, "heure": None}, _locate_value(docs, raw_deadline)
 
     # ── Date limite des questions : l'analyse d'abord si elle donne une vraie date ; sinon lecture du RC sans IA,
     # y compris « N jours avant la date limite de remise » (calculée depuis la remise) ──────────────────────────────
@@ -281,8 +254,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     else:
         from services.date_questions import trouver_date_questions
         pieces = [(d.file_name, getattr(d, "extracted_text", None) or "")
-                  for d in sorted(docs, key=lambda d: 0 if (getattr(d, "type", "") or "") == "rc" else 1)
-                  if (getattr(d, "type", "") or "") in ("rc", "ccap")]
+                  for d in sorted(docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc") else 1)
+                  if (getattr(d, "type", "") or "") in types_portant("rc", "ccap")]
         remise_date = parse_french_date((remise_value or {}).get("date") or "")
         lu = trouver_date_questions(pieces, remise_date)
         if lu["statut"] == "trouvee" and lu["regle"] != "reponse_acheteur":   # la date de réponse de l'acheteur n'est pas la date limite des questions
@@ -292,42 +265,22 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
             questions_value = raw_questions
             questions_source = _locate_value(docs, raw_questions)
 
-    # ── Visite de site ────────────────────────────────────────────────────────
-    visite = infos.get("visite_site") or {}
-    visite_details = visite.get("details") or ""
-    if visite.get("obligatoire") is True:
+    # ── Visite de site : obligatoire si l'analyse, un additif ou le texte du dossier le dit ; la manquer fait écarter l'offre ──
+    dite = infos.get("visite_site") or {}
+    details, visite_date = dite.get("details") or "", dite.get("date")
+    oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
+    jour_dit = parse_french_date(visite_date or "") or parse_french_date(details)
+    lue, jour_lu, visite_source = visite.du_dossier(docs, jour, jour_dit)
+    lue = lue or visite.lire(details)
+    jour_dit = jour_lu or jour_dit
+    visite_date = jour_dit.isoformat() if jour_dit else visite_date
+    if oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
         statut = "obligatoire"
-    elif visite.get("obligatoire") is False:
-        statut = "facultative"
+    elif lue and lue.statut == "aucune" and not visite_date:
+        statut = "aucune"
     else:
-        m_mention, _ = _find_in_docs(docs, _VISITE_MENTION)
-        statut = "facultative" if m_mention else "non_mentionnee"
-
-    visite_date = None
-    raw_vdate = visite.get("date")  # extrait nativement par l'analyse (prompt C5)
-    if raw_vdate:
-        parsed = parse_french_date(raw_vdate)
-        visite_date = parsed.isoformat() if parsed else raw_vdate
-    if visite_date is None:
-        parsed = parse_french_date(visite_details)
-        if parsed:
-            visite_date = parsed.isoformat()
-    visite_source = additifs.source(infos, "visite_site.date") or additifs.source(infos, "visite_site.obligatoire")
-    if visite_date is None and visite_source is None:
-        m, source = _find_in_docs(docs, _VISITE_DATE_CTX)
-        if m:
-            parsed = parse_french_date(m.group(1))
-            if parsed:
-                visite_date = parsed.isoformat()
-                visite_source = source
-    if visite_source is None and statut != "non_mentionnee":
-        m, visite_source = _find_in_docs(docs, _VISITE_MENTION)
-
-    visite_value = None
-    if statut != "non_mentionnee" or visite.get("obligatoire") is not None:
-        visite_value = {"statut": statut, "date": visite_date}
-    else:
-        visite_value = {"statut": "non_mentionnee", "date": None}
+        statut = "facultative" if lue or details or visite_date else "non_mentionnee"
+    visite_source = additifs.source(infos, "visite_site.date") or additifs.source(infos, "visite_site.obligatoire") or visite_source
 
     # ── Critères de notation (analyse) ───────────────────────────────────────
     criteres_value = criteres_jugement or None
@@ -368,7 +321,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "visite_site": {
             # La visite a toujours une valeur (statut non_mentionnee est une
             # information en soi) mais une source uniquement si mentionnée.
-            "value": visite_value,
+            "value": {"statut": statut, "date": visite_date},
             "source": visite_source,
         },
         "criteres": _field(criteres_value, criteres_source),

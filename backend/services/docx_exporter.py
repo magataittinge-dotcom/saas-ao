@@ -21,7 +21,7 @@ from services.docx_sommaire import inserer_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
-from services.texte_libre import abreger
+from services.texte_libre import abreger, sans_controles
 
 # ─── Passages « À compléter » ──────────────────────────────────────────────────
 #
@@ -853,6 +853,10 @@ def build_memoire_docx(
     """Retourne les bytes du .docx prêt à être streamé en réponse HTTP.
     `objet_marche` : l'objet lu dans le DCE ; il titre la page de garde, l'en-tête et les propriétés
     (sinon `project_name`, le nom de l'AO dans l'outil)."""
+    # Un seul signe interdit, où qu'il soit, et le Word entier échouerait : ici, une fois pour tous les textes.
+    content_json = sans_controles(content_json)
+    project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche = (
+        sans_controles(t, " ") for t in (project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche))
     titre = titre_du_marche(objet_marche, lot_name, project_name)
     doc = _setup_doc(org_name, titre)
     _poser_proprietes(doc, titre, lot_name, org_name)

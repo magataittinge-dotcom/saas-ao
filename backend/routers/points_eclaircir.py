@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models.project import TYPE_DPGF, Project, ProjectDocument
+from models.project import Project, ProjectDocument, types_portant
 from models.user import User
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
@@ -49,7 +49,7 @@ def msg_plafond(maximum: int) -> str:
 MSG_PLAFOND = msg_plafond(MAX_PAR_JOUR)
 MSG_EN_COURS = "Les questions de cet appel d'offres sont déjà en préparation."
 MSG_IA = "Service IA momentanément indisponible — réessayez dans quelques minutes."
-_TYPES_LUS = ("rc", "ccap", "cctp")
+_TYPES_LUS = types_portant("rc", "ccap", "cctp")
 
 _en_cours: set[str] = set()
 _verrou = threading.Lock()
@@ -72,9 +72,7 @@ def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str]) -> list[t
     pieces = []
     for d in docs:
         type_ = d.type or "autre"
-        if type_ not in _TYPES_LUS or type_ == TYPE_DPGF:
-            continue
-        if type_ == "cctp" and d.id not in du_lot:
+        if type_ not in _TYPES_LUS or (type_ in types_portant("cctp") and d.id not in du_lot):
             continue
         texte = d.extracted_text or ""
         if len(texte) < 50 or texte.startswith("[document volumineux"):
@@ -89,8 +87,8 @@ def lire_date_questions(db: Session, project: Project) -> dict:
     if corrigee := additifs.date_des_questions(project.infos_marche):
         return corrigee
     pieces = pieces_recues(db, project.id, ProjectDocument.file_name, ProjectDocument.extracted_text).filter(
-        ProjectDocument.type.in_(("rc", "ccap")),
-    ).order_by(ProjectDocument.type.desc(), ProjectDocument.uploaded_at, ProjectDocument.id).all()      # le RC d'abord
+        ProjectDocument.type.in_(types_portant("rc", "ccap")),
+    ).order_by(ProjectDocument.type.desc(), ProjectDocument.uploaded_at, ProjectDocument.id).all()      # le RC, seul ou réuni, d'abord
     return trouver_date_questions(pieces, _date_remise(db, project))
 
 

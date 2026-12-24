@@ -79,9 +79,9 @@ def _trames_du_lot(trames: list, lot: str | None, lots_du_rc) -> list:
 
 def _lots_nommes(trames, lots_du_rc) -> set[str]:
     """Les lots de ces trames, par leur identifiant dans l'AO : une trame « 01a » est du lot 1 si le règlement n'a pas de lot 1a."""
-    return {next((l for l in lots_du_rc if rattache_au_lot(etiquette, _normalize_lot_num(l), lots_du_rc)),
-                 f"lot{_normalize_lot_num(etiquette)}")
-            for t in trames if not est_commune(t.related_lots) for etiquette in t.related_lots if etiquette != "info"}
+    etiquettes = {e for t in trames if not est_commune(t.related_lots) for e in t.related_lots if e != "info"}
+    return {lot for e in etiquettes for lot in (
+        [l for l in lots_du_rc if rattache_au_lot(e, _normalize_lot_num(l), lots_du_rc)] or [f"lot{_normalize_lot_num(e)}"])}
 
 
 def _la_trame(trames: list):

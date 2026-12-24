@@ -3,9 +3,11 @@ import logging
 from itertools import islice
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import List, Dict, Optional, Tuple, Any
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
+from models.project import types_portant
 from services.journaux import fichier_sans_nom, motif
+from services.lots_cites import lots_cites
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 
@@ -42,7 +44,8 @@ _IGNORE_SHEETS = re.compile(
 )
 _LOT_TABLE_HEADER = re.compile(
     r'(?:n[°o]?\s*\.?\s*lot|lot\s*n[°o]?|num[eé]ro\s*lot|liste\s+des\s+lots|'
-    r'd[eé]signation\s+des\s+lots|intitul[eé]\s+des?\s+lots?)',
+    r'd[eé]signation\s+des\s+lots|intitul[eé]\s+des?\s+lots?|'
+    r'^\s*lots?(?:\(s\))?\s+(?:d[eé]signations?|intitul[eé]s?|libell[eé]s?)\b)',
     re.IGNORECASE,
 )
 # Table row: numeric or alpha lot id (AMÉLIORATION 6)
@@ -51,11 +54,11 @@ _LOT_TABLE_ROW_NUM   = re.compile(r'^\s*(\d{1,2})\s{1,6}(\S.+)')
 # (« D - Présentation du candidat » du DC1), pas une ligne du tableau des lots.
 _LOT_TABLE_ROW_ALPHA = re.compile(r'^\s*([A-Z])\s{1,6}(?![-–—])(\S.+)')
 # Inline lot patterns with letter support (AMÉLIORATION 6)
-# \b après lot : « PAR LOTS SEPARES » ne doit pas se décomposer en
-# « Lot » + « S » (fantôme « Lot S » constaté sur le RC Gueux).
+# Pas de lettre après lot : « PAR LOTS SEPARES » ne doit pas se décomposer en
+# « Lot » + « S » (fantôme « Lot S » constaté sur le RC Gueux). « LOT1 » en est un.
 # Une tranche (ferme, optionnelle) n'est PAS un lot : deux notions distinctes.
 _LOT_LINE = re.compile(
-    r'(?:^|[\s\-–—:])lot\b\s*[nN°]*\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|[A-Za-z])\b[^\n]{0,80}',
+    r'(?:^|[\s\-–—:])lot(?![^\W\d_])\s*[nN°º]*\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|[A-Za-z])\b[^\n]{0,80}',
     re.IGNORECASE | re.MULTILINE,
 )
 # Tableau PDF aplati VERTICALEMENT (format réel RC Gueux) :
@@ -65,9 +68,18 @@ _LOT_NUM_ALONE = re.compile(r'^\s*(\d{1,2})\s*$')
 # PRESCRIPTIONS COMMUNES GÉNÉRALES » détecté depuis un titre de CCTP).
 # « Gros œuvre et ouvrages annexes », lui, en est un.
 _NOT_A_LOT_LABEL = re.compile(
-    r'^\W*annexe|\bannexe\s+(?:aux?\b|à\b|n\W|\d)|prescriptions?\s+communes?|g[eé]n[eé]ralit[eé]s',
+    r'^\W*annexe|\bannexe\s+(?:aux?\b|à\b|n\W|\d)|prescriptions?\s+communes?|g[eé]n[eé]ralit[eé]s'
+    r'|^\W*(?:cahier\s+des\s|c\.?\s?c\.?\s?t\.?\s?[cpg]\b)|\b(?:clauses|dispositions)\s+(?:techniques\s+|administratives\s+)?communes\b',
     re.IGNORECASE,
 )
+# Le « lot 00 » est d'ordinaire ce qui vaut pour tous les autres ; « Lot 00 — Désamiantage » en est un.
+_POUR_TOUS_LES_LOTS = re.compile(r'\btous\s+(?:les\s+)?(?:lots|corps)\b|\bTCE\b|\bcommun', re.IGNORECASE)
+
+
+def _piece_generale(lot_id: str, label: str) -> bool:
+    return bool(_NOT_A_LOT_LABEL.search(label)) or (lot_id == "lot0" and (not label or bool(_POUR_TOUS_LES_LOTS.search(label))))
+
+
 # Colonne d'index de révision des prix accolée à l'intitulé. Le tableau des lots
 # du CCAP, lu rangée par rangée sur une seule ligne (pdfium), donne
 # « 02 - Etanchéité - Couverture BT 49 », « 08 - Peinture – Sol souple 50% BT 46
@@ -94,9 +106,7 @@ _RC_MARKER = re.compile(
     r'alloti|lots\s+s[eé]par[eé]s',
     re.IGNORECASE,
 )
-# « lot » en début de mot : « îlot A » ou « pilote » ne sont pas un lot.
-_LOT_FNAME = re.compile(r'(?<![^\W\d_])lot[\s_\-]*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|[A-Za-z](?!\w))', re.IGNORECASE)
-_LOT_CELL_CONTENT = re.compile(r'\blot\s*n?°?\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)\b', re.IGNORECASE)
+_LOT_CELL_CONTENT = re.compile(r'\blot\s*n?[°º]?\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)\b', re.IGNORECASE)
 # Tranche detection in Excel headers (AMÉLIORATION 7)
 # Le mot « tranche » est obligatoire : « Ferme type F1 » (charpente) n'est pas une tranche.
 _TRANCHE_HEADER = re.compile(
@@ -114,7 +124,7 @@ _ANNEXE_FNAME = re.compile(
 
 @dataclass
 class LotDetection:
-    id: str          # "lot1", "lot1A", "lotA", etc.
+    id: str          # "lot1", "lot1a", "lot_nom_maconnerie", etc.
     nom: str         # "Lot 1 — Gros œuvre"
     confidence: int  # 0–100
     sources: List[str] = field(default_factory=list)
@@ -163,6 +173,12 @@ def _is_ignored_sheet(name: str) -> bool:
     return bool(_IGNORE_SHEETS.match(_normalize(name)))
 
 
+def _numero(lot_id: str) -> str:
+    """« lot2 », « lot2a » → « 2 » ; « lot_sheet_electricite » → « »."""
+    m = re.match(r'lot(\d+)', lot_id)
+    return m.group(1) if m else ""
+
+
 def _alpha_to_num(letter: str) -> str:
     """Convert lot letter A→1, B→2, … Z→26."""
     return str(ord(letter.upper()) - ord('A') + 1)
@@ -177,7 +193,7 @@ def _lot_id_from_raw(raw: str) -> Optional[str]:
         return f"lot{sous_lot.group(1).lstrip('0') or '0'}{chr(96 + int(sous_lot.group(2)))}"   # 7.1 → lot7a
     if re.match(r'^\d{1,2}[A-Za-z]?$', raw):
         num = raw.lstrip("0") or "0"
-        return f"lot{num}"
+        return f"lot{num.lower()}"      # « Lot 1A » du règlement et « lot 1a » d'un fichier : le même
     # Single alpha: only accept uppercase (e.g. "Lot A", "Lot B")
     # Reject lowercase like 'n' from "Lot n°4" or 's' from "lots"
     if re.match(r'^[A-Z]$', raw):
@@ -224,7 +240,7 @@ def _intitule(texte: str) -> str:
     """La désignation d'un lot telle qu'elle s'affiche, jusque sur la page de garde du mémoire : entière et seule ; au-delà de
     120 caractères, coupée au dernier mot et finie par « … »."""
     libelle = _sans_colonnes(texte).strip(' :—–-')
-    entre_guillemets = re.fullmatch(r'«\s*([^«»]+?)\s*»', libelle)
+    entre_guillemets = re.fullmatch(r'[«“"]\s*([^«»“”"]+?)\s*[»”"]', libelle)
     libelle = entre_guillemets.group(1) if entre_guillemets else libelle
     return abreger(libelle[:1].upper() + libelle[1:], _INTITULE_MAX)
 
@@ -302,31 +318,29 @@ def _get_ods_sheet_names(file_path: str) -> List[str]:
         return []
 
 
-def _scan_ods_cell_content(file_path: str, sheet_names: List[str]) -> List[LotDetection]:
-    """Scan ODS cell content for lot patterns (mirrors _scan_excel_cell_content_for_lots)."""
-    lots: Dict[str, LotDetection] = {}
-    try:
-        from services.lecture_ods import onglets_ods
+_LIGNES_DE_TITRE = 15
+_COLONNE = re.compile(r'\s*(?:d[eé]signation|libell[eé]|unit[eé]|u\.?\s*$|q(?:t|uantit)|p\.?\s?u\b|prix|montant)', re.IGNORECASE)      # deux : l'en-tête
 
-        for name, lignes in onglets_ods(file_path):
-            if _is_ignored_sheet(name):
+
+def _lots_des_cellules(lignes: Iterable[Sequence]) -> Iterator[Tuple[LotDetection, bool]]:
+    """Les lots que nomment les quatre premières colonnes d'un onglet, et si c'est son titre : où qu'ils soient au-dessus de l'en-tête
+    du tableau, puis en tête d'une cellule (« LOT 02 — Charpente »). « Sur attente du lot 13 », dans un ouvrage, n'en est pas un."""
+    au_dessus = True
+    for i, ligne in enumerate(islice(lignes, 500)):
+        haut = i < _LIGNES_DE_TITRE
+        au_dessus = au_dessus and haut and sum(isinstance(v, str) and bool(_COLONNE.match(v)) for v in ligne) < 2
+        for valeur in list(ligne)[:4]:
+            texte = valeur.strip() if isinstance(valeur, str) else ""
+            m = _LOT_CELL_CONTENT.search(texte) if 0 < len(texte) <= 120 else None
+            if not m:
                 continue
-            for row in islice(lignes, 500):
-                for valeur in row[:4]:
-                    cell_text = valeur.strip() if isinstance(valeur, str) else ""
-                    if not cell_text or len(cell_text) > 120:
-                        continue
-                    m = _LOT_CELL_CONTENT.search(cell_text)
-                    if m:
-                        raw_id = m.group(1)
-                        lot_id = _lot_id_from_raw(raw_id)
-                        if lot_id not in lots:
-                            label = _intitule(_LOT_CELL_CONTENT.sub('', cell_text))
-                            nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
-                            lots[lot_id] = LotDetection(id=lot_id, nom=nom, confidence=65, sources=["excel"])
-    except Exception as e:
-        logger.debug("ODS cell scan failed (%s): %s", fichier_sans_nom(file_path), motif(e))
-    return list(lots.values())
+            en_tete = not re.search(r'[^\W\d_]', texte[:m.start()])
+            suite = texte[m.end():]
+            label = _intitule(suite if len(re.findall(r'[^\W\d_]', suite)) >= 3 else _LOT_CELL_CONTENT.sub('', texte))
+            lot_id = _lot_id_from_raw(m.group(1))
+            if lot_id and (en_tete or au_dessus) and not _piece_generale(lot_id, label):
+                yield LotDetection(id=lot_id, nom=f"Lot {m.group(1)} — {label}" if label else f"Lot {m.group(1)}", confidence=65,
+                                   sources=["excel"]), en_tete and haut
 
 
 # ─── Tranche detection in Excel (AMÉLIORATION 7) ──────────────────────────────
@@ -406,78 +420,37 @@ def _detect_tranches_in_excel(file_path: str, wb=None) -> List[str]:
 
 # ─── Excel single-sheet cell content scan ─────────────────────────────────────
 
-def _scan_excel_cell_content_for_lots(file_path: str, sheet_names: List[str], wb=None) -> List[LotDetection]:
-    """Scan Excel cell content for embedded lot patterns (≤2 non-ignored sheets).
-    `wb` : classeur déjà ouvert par l'appelant (.xlsx/.xls) — évite de le rouvrir."""
+def _onglets_utiles(file_path: str, sheet_names: List[str], wb=None) -> Iterator[Iterable[Sequence]]:
+    """Les lignes de chaque onglet, sauf un sommaire ou une page de garde. `wb` : classeur déjà ouvert par l'appelant (.xlsx/.xls)."""
     path = Path(file_path)
-    suffix = path.suffix.lower()
-    if suffix == ".xlsm":     # classeur avec macros : même format qu'un .xlsx
-        suffix = ".xlsx"
-    lots: Dict[str, LotDetection] = {}
+    noms = {nom for nom in sheet_names if not _is_ignored_sheet(nom)}
+    if path.suffix.lower() == ".ods":
+        from services.lecture_ods import onglets_ods
+        yield from (lignes for nom, lignes in onglets_ods(file_path) if nom in noms)
+    elif path.suffix.lower() == ".xls":
+        import xlrd
+        wb = wb or xlrd.open_workbook(str(path))
+        yield from ((ws.row_values(r) for r in range(ws.nrows)) for ws in wb.sheets() if ws.name in noms)
+    else:                     # .xlsx, .xlsm : le même format
+        import openpyxl
+        ouvert_ici = wb is None
+        wb = wb or openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+        yield from (ws.iter_rows(values_only=True) for ws in wb.worksheets if ws.title in noms)
+        if ouvert_ici:
+            wb.close()
 
+
+def _scan_excel_cell_content_for_lots(file_path: str, sheet_names: List[str], wb=None) -> Dict[str, Tuple[LotDetection, bool]]:
+    """{lot: (détection, nommé par un titre ou non)}, lu dans les cellules d'un classeur (≤2 onglets utiles)."""
+    lots: Dict[str, Tuple[LotDetection, bool]] = {}
     try:
-        if suffix == ".xlsx":
-            import openpyxl
-            ouvert_ici = wb is None
-            if ouvert_ici:
-                wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
-            for sheet_name in sheet_names:
-                if _is_ignored_sheet(sheet_name):
-                    continue
-                ws = wb[sheet_name]
-                row_count = 0
-                for row in ws.iter_rows(values_only=True):
-                    if row_count >= 500:
-                        break
-                    row_count += 1
-                    for cell_val in list(row)[:4]:
-                        if not cell_val:
-                            continue
-                        cell_str = str(cell_val).strip()
-                        if len(cell_str) > 120:
-                            continue
-                        m = _LOT_CELL_CONTENT.search(cell_str)
-                        if m:
-                            raw_id = m.group(1)
-                            lot_id = _lot_id_from_raw(raw_id)
-                            if lot_id not in lots:
-                                label = _intitule(_LOT_CELL_CONTENT.sub('', cell_str))
-                                nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
-                                lots[lot_id] = LotDetection(id=lot_id, nom=nom, confidence=65, sources=["excel"])
-            if ouvert_ici:
-                wb.close()
-
-        elif suffix == ".xls":
-            import xlrd
-            if wb is None:
-                wb = xlrd.open_workbook(str(path))
-            for sheet_name in sheet_names:
-                if _is_ignored_sheet(sheet_name):
-                    continue
-                try:
-                    ws = wb.sheet_by_name(sheet_name)
-                except Exception:
-                    continue
-                for row_idx in range(min(500, ws.nrows)):
-                    for col_idx in range(min(4, ws.ncols)):
-                        cell_val = ws.cell_value(row_idx, col_idx)
-                        if not cell_val:
-                            continue
-                        cell_str = str(cell_val).strip()
-                        if len(cell_str) > 120:
-                            continue
-                        m = _LOT_CELL_CONTENT.search(cell_str)
-                        if m:
-                            raw_id = m.group(1)
-                            lot_id = _lot_id_from_raw(raw_id)
-                            if lot_id not in lots:
-                                label = _intitule(_LOT_CELL_CONTENT.sub('', cell_str))
-                                nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
-                                lots[lot_id] = LotDetection(id=lot_id, nom=nom, confidence=65, sources=["excel"])
+        for lignes in _onglets_utiles(file_path, sheet_names, wb):
+            for det, titre in _lots_des_cellules(lignes):
+                deja = lots.get(det.id)
+                lots[det.id] = (deja[0], deja[1] or titre) if deja else (det, titre)
     except Exception as e:
         logger.debug("Excel cell content scan failed (%s): %s", fichier_sans_nom(file_path), motif(e))
-
-    return list(lots.values())
+    return lots
 
 
 # ─── Excel / ODS sheet detection ──────────────────────────────────────────────
@@ -521,11 +494,13 @@ def _sheet_to_detection(sheet_name: str) -> Optional[LotDetection]:
         return None
 
     # Explicit "Lot N" / "Lot NA" in sheet name
-    m = re.search(r'\blot\s*[nN°]*\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)\b', name, re.IGNORECASE)
+    m = re.search(r'\blot\s*[nN°º]*\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)\b', name, re.IGNORECASE)
     if m:
         raw_id = m.group(1)
         lot_id = _lot_id_from_raw(raw_id)
-        label = _intitule(re.sub(r'(?i)lot\s*[nN°]*\s*\d+(?:\.\d+)?[a-z]?[\s:\-–—]*', '', name))
+        label = _intitule(re.sub(r'(?i)lot\s*[nN°º]*\s*\d+(?:\.\d+)?[a-z]?[\s:\-–—]*', '', name))
+        if _piece_generale(lot_id, label):
+            return None
         nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
         return LotDetection(id=lot_id, nom=nom, confidence=85, sources=["excel"])
 
@@ -625,11 +600,11 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
         # ── Strategy B: cell content scan (≤2 non-ignored sheets) ─────────────
         non_ignored = [s for s in sheet_names if not _is_ignored_sheet(s)]
         if len(non_ignored) <= 2:
-            if suffix == ".ods":
-                cell_dets = _scan_ods_cell_content(file_path, sheet_names)
-            else:
-                cell_dets = _scan_excel_cell_content_for_lots(file_path, sheet_names, wb=wb)
-            for det in cell_dets:
+            cellules = _scan_excel_cell_content_for_lots(file_path, sheet_names, wb=wb)
+            if len(non_ignored) == 1 and any(titre for _, titre in cellules.values()):
+                # Une trame reprise d'un autre dossier : l'onglet dit encore « lot 04 », le titre du tableau « LOT 02 ».
+                lots = {i: d for i, d in lots.items() if i in cellules or not _numero(i)}
+            for det, _titre in cellules.values():
                 lots.setdefault(det.id, det)
 
         # ── AMÉLIORATION 7: detect tranches ───────────────────────────────────
@@ -789,7 +764,7 @@ def _extract_description_excerpt(text: str, line_idx: int, lines: List[str]) -> 
 def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     """Extract lots from document text (RC, CCAP, or any doc with RC markers)."""
     is_rc_content = bool(_RC_MARKER.search(text[:5000]))
-    nombre = 500 if doc_type in ("rc", "ccap") or is_rc_content else 200
+    nombre = 500 if doc_type in (*types_portant("rc"), "ccap") or is_rc_content else 200
     # Des lignes bornées, sans suite de blancs : les motifs relisent une suite autant de fois qu'elle a de signes, et tout le serveur
     # attend pendant ce temps. « Lot » suivi de 20 000 espaces l'arrêtait dix secondes ; le double, quatre fois plus.
     scan_lines = [re.sub(r'[^\S\t]+', ' ', ligne[:2000]) for ligne in text.splitlines()[:nombre]]
@@ -821,8 +796,8 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
                     continue
                 rangee = _LOT_TABLE_ROW_NUM if m_num else _LOT_TABLE_ROW_ALPHA
                 label = _intitule(_avec_la_suite(_sans_colonnes(m.group(2)), scan_lines, line_idx + 1, _suivant(scan_lines, line_idx, rangee.match)))
-                if _NOT_A_LOT_LABEL.search(label):
-                    continue  # doc général (annexe, prescriptions communes…)
+                if _piece_generale(lot_id, label):
+                    continue
                 nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
                 description = _extract_description_excerpt(text, line_idx, scan_lines)
                 det = LotDetection(
@@ -854,8 +829,8 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
         if not lot_id:
             continue
         label = _intitule(label)
-        if _NOT_A_LOT_LABEL.search(label):
-            continue  # doc général (annexe, prescriptions communes…)
+        if _piece_generale(lot_id, label):
+            continue
         description = _extract_description_excerpt(text, line_idx, scan_lines)
         lots.setdefault(lot_id, LotDetection(
             id=lot_id, nom=f"Lot {raw_id} — {label}", confidence=90,
@@ -888,13 +863,13 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
         after_num = re.sub(r'(?i)lot\s*[nN°]*\s*[\w.]+[\s:\-–—]*', '', raw, count=1).lstrip(' :—-–')
         # Pull a description excerpt from the lines after this match.
         match_line_idx = block.count("\n", 0, m.start(1))
-        phrases = re.split(r'(?<!\d)\.(?!\d)', after_num)
+        phrases = _FIN_DE_PHRASE.split(after_num)
         label = _sans_colonnes(phrases[0])
         if len(phrases) == 1 and len(label) >= _LIGNE_PLEINE:
             label = _avec_la_suite(label, scan_lines, match_line_idx + 1, _suivant(scan_lines, match_line_idx, _LOT_LINE.search))
         label = _intitule(label)
-        if _NOT_A_LOT_LABEL.search(label):
-            continue  # doc général (annexe, prescriptions communes…)
+        if _piece_generale(lot_id, label):
+            continue
 
         description = _extract_description_excerpt(text, match_line_idx, scan_lines)
 
@@ -915,11 +890,14 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     return _lots_sans_numero(scan_lines)
 
 
+# Un point finit la phrase, sauf dans un nombre ou un sigle (« V.R.D. Les travaux comprennent… »).
+_FIN_DE_PHRASE = re.compile(r'(?<!\d)(?<!\b[A-Z])\.(?!\d)|(?<=\b[A-Z]\.)\s+(?=[A-ZÀ-Ý][a-zà-ÿ])')
+
 # « Lot 3 et 4 », « Lot 3 et lot 4 » : la suite « et 4 » après le premier numéro.
 _LOT_ET_SUIVANT = re.compile(r'\s+(?:et|&)\s+(?:lot\s*n?°?\s*)?(\d{1,2}[A-Za-z]?)\b', re.IGNORECASE)
 
 # « Lot 2 : », « lot n° 2 – », « lot 2 « » : un numéro suivi de son intitulé.
-_TETE_DE_LOT = re.compile(r'(?<![^\W\d_])lot\b\s*[nN°]*\s*\d{1,2}(?:\.\d{1,2})?[A-Za-z]?\s*[:–—«-]\s*(?=\S)', re.IGNORECASE)
+_TETE_DE_LOT = re.compile(r'(?<![^\W\d_])lot(?![^\W\d_])\s*[nN°º]*\s*\d{1,2}(?:\.\d{1,2})?[A-Za-z]?\s*[:–—«-]\s*(?=\S)', re.IGNORECASE)
 
 
 def _un_lot_par_ligne(ligne: str) -> List[str]:
@@ -964,15 +942,13 @@ def _lots_sans_numero(scan_lines: List[str]) -> List[LotDetection]:
 
 def _detect_lots_from_filenames(filenames: List[str]) -> List[LotDetection]:
     """Detect lots referenced directly in file names (confidence 55)."""
-    lots: Dict[str, LotDetection] = {}
-    for filename in filenames:
-        m = _LOT_FNAME.search(filename)
-        if m:
-            raw_id = m.group(1)
-            lot_id = _lot_id_from_raw(raw_id)
-            if lot_id and lot_id not in lots:
-                lots[lot_id] = LotDetection(id=lot_id, nom=f"Lot {raw_id}", confidence=55, sources=["filename"])
-    return list(lots.values())
+    return [LotDetection(id=f"lot{numero}", nom=f"Lot {numero}", confidence=55, sources=["filename"])
+            for numero in dict.fromkeys(n for nom in filenames for n in _lots_du_nom(nom))]
+
+
+def _lots_du_nom(filename: str) -> List[str]:
+    """« CCTP lot 00.pdf » porte les clauses de tous les lots : il n'en nomme aucun."""
+    return [numero for numero in lots_cites(filename) if numero != "0"]
 
 
 # ─── Multi-source merging (AMÉLIORATION 10) ───────────────────────────────────
@@ -980,7 +956,7 @@ def _detect_lots_from_filenames(filenames: List[str]) -> List[LotDetection]:
 def _noms_du_rc(dets: List[LotDetection], doc_type: str) -> None:
     """Le règlement de consultation fait foi pour les noms : à confiance égale, son
     libellé prime sur celui du CCAP ou d'une autre pièce."""
-    if doc_type == "rc":
+    if doc_type in types_portant("rc"):
         for d in dets:
             d.nom_confidence = d.confidence + 5
 
@@ -1195,6 +1171,15 @@ def _noms_sans_doublon(merged: List[LotDetection]) -> None:
 
 # ─── Main entry point ─────────────────────────────────────────────────────────
 
+TYPES_QUI_DISENT_LES_LOTS = frozenset({*types_portant("rc", "ccap"), "autre"})
+
+
+def _dit_les_lots(doc) -> bool:
+    """Le texte de cette pièce peut-il porter la liste des lots ? Pas celui d'un cadre de mémoire ou d'un formulaire, dont les titres
+    numérotés (« 1 – Mode opératoire ») se liraient comme un tableau de lots, ni celui d'un CCTP, qui cite les autres lots."""
+    return (getattr(doc, 'type', None) or 'autre') in TYPES_QUI_DISENT_LES_LOTS or bool(_ANNEXE_FNAME.search(doc.file_name))
+
+
 def detect_all_lots(
     documents,
     uploads_root: Optional[Path] = None,
@@ -1229,7 +1214,7 @@ def detect_all_lots(
 
     # ── Step 2: Analyse RC / CCAP / DOCX text (5% → 10%) — per file ────────
     text_dets: List[LotDetection] = []
-    docx_docs = [d for d in documents if d.file_name.lower().endswith(".docx")]
+    docx_docs = [d for d in documents if d.file_name.lower().endswith(".docx") and _dit_les_lots(d)]
     docx_total = max(len(docx_docs), 1)
     if docx_docs:
         for i, doc in enumerate(docx_docs):
@@ -1264,18 +1249,15 @@ def detect_all_lots(
         for i, doc in enumerate(spreadsheet_docs):
             pct = 10 + int(((i + 1) / excel_total) * 10)
             _report(pct, "Synorix cherche les lots dans les tableaux de prix…")
-            fname_m = _LOT_FNAME.search(doc.file_name)
-            if fname_m:
-                raw_id = fname_m.group(1)
-                lot_id = _lot_id_from_raw(raw_id)
-                if lot_id:
-                    excel_dets.append(LotDetection(
-                        id=lot_id, nom=f"Lot {raw_id}", confidence=75, sources=["excel"],
-                    ))
+            du_nom = _lots_du_nom(doc.file_name)
+            excel_dets.extend(LotDetection(id=f"lot{n}", nom=f"Lot {n}", confidence=75, sources=["excel"]) for n in du_nom)
             if uploads_root and doc.file_url:
                 rel = doc.file_url.removeprefix("/uploads/")
                 excel_path = uploads_root / rel
                 raw = detect_lots_from_excel(str(excel_path))
+                numeros = {_numero(d["id"]) for d in raw} - {""}
+                if du_nom and len(numeros) == 1 and not numeros & {_numero(f"lot{n}") for n in du_nom}:
+                    raw = [d for d in raw if not _numero(d["id"])]      # « DPGF LOT 02.xls », dont le seul onglet dit « lot 04 »
                 for d in raw:
                     onglets.append((d["id"], d["nom"]))
                     excel_dets.append(LotDetection(
@@ -1288,19 +1270,7 @@ def detect_all_lots(
         _report(20, "Synorix cherche les lots dans les tableaux de prix…")
 
     # ── Step 4: Scan PDF content (20% → 95%) ───────────────────────────────
-    pdfs_to_scan = []
-    for doc in documents:
-        fname_lower = doc.file_name.lower()
-        if not fname_lower.endswith(".pdf"):
-            continue
-        doc_type = getattr(doc, 'type', 'autre') or 'autre'
-        should_scan = (
-            doc_type in ("rc", "ccap")
-            or _ANNEXE_FNAME.search(doc.file_name)
-            or doc_type == "autre"
-        )
-        if should_scan:
-            pdfs_to_scan.append(doc)
+    pdfs_to_scan = [d for d in documents if d.file_name.lower().endswith(".pdf") and _dit_les_lots(d)]
 
     total_pdfs = len(pdfs_to_scan)
     if total_pdfs == 0:
@@ -1317,7 +1287,7 @@ def detect_all_lots(
 
         # Placeholder text = no useful content, skip unless key doc
         is_placeholder = text_to_scan.startswith("[document volumineux")
-        if is_placeholder and doc_type in ("rc", "ccap"):
+        if is_placeholder and doc_type in types_portant("rc", "ccap"):
             # Key doc with placeholder — re-read from disk (first 10 pages only)
             if uploads_root and doc.file_url:
                 rel = doc.file_url.removeprefix("/uploads/")
@@ -1349,22 +1319,25 @@ def detect_all_lots(
 
 # ─── Nombre de lots ANNONCÉ dans le RC (C3 — déterministe, 0 € API) ───────────
 
-# « divisé en 13 lots », « alloti en 5 lots », « comporte 8 lots »…
+# « divisé en 13 lots », « réparti en deux lots », « alloti en 5 (cinq) lots », « comporte 8 lots »…
+_EN_LETTRES = {mot: n for n, mot in enumerate(
+    "deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf vingt".split(), 2)}
+_COMBIEN = rf"(?P<n>\d{{1,2}}|{'|'.join(sorted(_EN_LETTRES, key=len, reverse=True))})(?:\s*\(\s*[\w-]+\s*\))?"
 _ANNOUNCED_PATTERNS = [
     re.compile(
         r'(?:divis\w+|decompos\w+|allot\w+|repart\w+|compos\w+|decoup\w+|scind\w+)'
-        r'\s+en\s+(?P<n>\d{1,2})\s+lots?\b'
+        rf'\s+en\s+{_COMBIEN}\s+lots?\b'
     ),
     # « comprend 2 tranches et 4 lots » : le nombre de lots est celui qui suit « et ».
     re.compile(
-        r'(?:comporte|comprend|constitue\s+de)\s+(?:\d{1,2}\s+tranches?\s+(?:\w+\s+)?et\s+)?'
-        r'(?P<n>\d{1,2})\s+lots?\b'
+        r'(?:comporte|comprend|constitue\s+de)\s+(?:[\w-]+\s+tranches?\s+(?:\w+\s+)?et\s+)?'
+        rf'{_COMBIEN}\s+lots?\b'
     ),
-    re.compile(r'(?P<n>\d{1,2})\s+lots?\s+(?:suivants|designes|definis|separes|distincts|ci-(?:dessous|apres))\b'),
+    re.compile(rf'\b{_COMBIEN}\s+lots?\s+(?:suivants|designes|definis|separes|distincts|ci-(?:dessous|apres))\b'),
     # « Allotissement : 5 lots », « décomposition en lots : 6 lots »
-    re.compile(r'allotissement\s*[:\-]\s*(?P<n>\d{1,2})\s+lots?\b'),
+    re.compile(rf'allotissement\s*[:\-]\s*{_COMBIEN}\s+lots?\b'),
     re.compile(
-        r'(?:decompos\w+|division|repartition|allotissement)\s+en\s+lots?\s*[:\-]\s*(?P<n>\d{1,2})\s+lots?\b'
+        rf'(?:decompos\w+|division|repartition|allotissement)\s+en\s+lots?\s*[:\-]\s*{_COMBIEN}\s+lots?\b'
     ),
 ]
 
@@ -1382,7 +1355,7 @@ def extract_announced_lot_count(text: str) -> Optional[int]:
     for pattern in _ANNOUNCED_PATTERNS:
         m = pattern.search(norm)
         if m:
-            count = int(m.group('n'))
+            count = _EN_LETTRES.get(m.group('n')) or int(m.group('n'))
             if 1 <= count <= _ANNOUNCED_MAX:
                 return count
     return None
@@ -1392,7 +1365,7 @@ def extract_announced_from_docs(documents) -> Optional[int]:
     """Scanne les documents (RC/CCAP en priorité) pour le nombre annoncé."""
     prioritized = sorted(
         documents,
-        key=lambda d: 0 if (getattr(d, "type", "") or "") in ("rc", "ccap") else 1,
+        key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc", "ccap") else 1,
     )
     for doc in prioritized:
         text = getattr(doc, "extracted_text", None) or ""
@@ -1415,7 +1388,7 @@ def mentions_allotissement(text: str) -> bool:
     if not text:
         return False
     norm = _ALLOTISSEMENT_NIE.sub(" ", _normalize(text.replace("’", "'")))
-    return bool(re.search(r'\ballot\w+|\blots?\s+(?:n\s*°|\d|suivants)\b|\ben\s+\d{1,2}\s+lots?\b', norm))
+    return bool(re.search(rf'\ballot\w+|\blots?\s+(?:n\s*°|\d|suivants)\b|\ben\s+{_COMBIEN}\s+lots?\b', norm))
 
 
 # ─── Class interface ──────────────────────────────────────────────────────────

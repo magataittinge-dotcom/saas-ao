@@ -3,10 +3,10 @@ import logging
 import zipfile
 import re
 import tempfile
-import io as _io
 import threading
+import uuid
 from contextlib import contextmanager
-from typing import IO, Annotated, List, Optional, Any
+from typing import IO, Annotated, List, NamedTuple, Optional, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, UploadFile, File, Form
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, defer
@@ -14,30 +14,32 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
+from models.project import PROJECT_DOC_TYPES, TEXTE_PROVISOIRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, Project, ProjectDocument
 from schemas.project import (
     DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate,
 )
-from schemas.document import PieceDeposeeResponse, ProjectDocumentResponse
+from schemas.document import PieceDeposeeResponse, PieceDuDossierResponse, ProjectDocumentResponse
 from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
 from services.file_storage import FileStorage, _safe_filename, nom_depose
 from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
-from services.lot_detector import LotDetector
+from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
 from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
-from services import activite_ao, additifs, ancres_projet, lecture_pieces, pipeline_tracker
+from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pipeline_tracker, titre_de_piece, type_de_piece
 from services.ai import modeles
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, LotAffiche, avancer, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
+from services.lots_cites import lots_cites
 from services.pieces_par_lot import TRAMES
-from services.sans_accents import sans_accents
+from services.rangement_archive import Dossiers, lots_de, nommer
+from services.texte_libre import sans_controles
 from services.versions_pieces import Dossier, Piece
 from pathlib import Path as FilePath
 
@@ -203,271 +205,64 @@ class LotSelectPayload(BaseModel):
     lot_name: Optional[str] = Field(default=None, max_length=2000)   # une désignation lue dans le RC : abrégée, jamais refusée
 
 
-# ─── Document type detection (AMÉLIORATION 8) ─────────────────────────────────
-
-def _normalize_fname(text: str) -> str:
-    """Lowercase + strip diacritics (for filename matching)."""
-    return re.sub(r'\s+', ' ', sans_accents(text).lower()).strip()
-
+# ─── Le type d'une pièce déposée ──────────────────────────────────────────────
 
 def _detect_doc_type(filename: str, form_type: str) -> str:
-    """
-    Auto-detect a project_documents.type value from a filename.
-
-    Returns a value from PROJECT_DOC_TYPES, defaulting to 'autre'.
-    Word boundaries use (?<![a-z0-9]) / (?![a-z0-9]) so that underscores,
-    dashes and dots act as separators (regex \\b doesn't help with '_').
-
-    Priority cascade (most specific first):
-      DC1 → DC2 → AE → DPGF → BPU → DQE → cadre_reponse → visite →
-      pgc_sps → diagnostic → notice → dt → planning →
-      additif → RC → CCAP → CCTP → plan → autre.
-
-    DPGF wins over BPU/DQE; DC1/DC2 win over AE if both terms appear.
-    """
-    if form_type and form_type != "autre" and form_type in PROJECT_DOC_TYPES:
+    """Le type choisi au dépôt, sinon celui que dit le nom du fichier."""
+    if form_type != "autre" and form_type in PROJECT_DOC_TYPES:
         return form_type
-
-    norm = _normalize_fname(filename)
-    if not norm:
-        return "autre"
-
-    def tok(t: str) -> str:
-        return r'(?<![a-z0-9])' + t + r'(?![a-z0-9])'
-
-    # ── 1. DC1 — Lettre de candidature ─────────────────────────────────────
-    if re.search(
-        r'(?<![a-z0-9])dc[\s_\-]?1(?![a-z0-9])|lettre.{0,8}candidature',
-        norm,
-    ):
-        return 'dc1_template'
-
-    # ── 2. DC2 — Déclaration du candidat ───────────────────────────────────
-    if re.search(
-        r'(?<![a-z0-9])dc[\s_\-]?2(?![a-z0-9])|declaration.{0,8}candidat',
-        norm,
-    ):
-        return 'dc2_template'
-
-    # ── 3. Acte d'engagement ───────────────────────────────────────────────
-    # 'AE' alone is too generic — only trust it at start of name, just before
-    # the file extension ("2829 - AE.pdf", "DCE_AE.pdf"), with the full phrase,
-    # or with explicit confirmers (signe, rempli, vierge…).
-    if re.search(
-        r'acte.{0,6}engagement|'
-        r'^ae(?![a-z0-9])|'
-        r'(?<![a-z0-9])ae(?=\.[a-z]{2,5}$)|'
-        r'(?<![a-z0-9])ae[\s_.\-](?:signe|rempli|vierge|template|complete|final)|'
-        r'(?<![a-z0-9])attri\d+',
-        norm,
-    ):
-        return 'acte_engagement_template'
-
-    # ── 4. DPGF — Décomposition Prix Global et Forfaitaire ────────────────
-    # DPGF wins when combined with BPU/DQE in the same filename.
-    if filename.lower().endswith(".ods") and re.search(
-        r'dpgf|prix|bordereau|decomposition', norm,
-    ):
-        return 'dpgf_template'
-    if re.search(
-        r'dpgf|d[eé]composition.{0,12}prix|'       # « CDPGF », « DPGF01 »
-        r'prix.{0,6}global|prix.{0,6}forfaitaire',
-        norm,
-    ):
-        return 'dpgf_template'
-
-    # ── 5. BPU — Bordereau de Prix Unitaire ───────────────────────────────
-    if re.search(r'bpu|bordereau.{0,6}prix|prix.{0,6}unitaire', norm):
-        return 'bpu_template'
-
-    # ── 6. DQE — Détail Quantitatif Estimatif ─────────────────────────────
-    if re.search(
-        r'dqe|d[eé]tail.{0,6}quantitatif|quantitatif.{0,6}estimatif',
-        norm,
-    ):
-        return 'dqe_template'
-
-    # ── 7. Cadre de réponse mémoire ───────────────────────────────────────
-    if re.search(r'cadre.{0,8}r[eé]ponse|cadre.{0,8}memoire', norm):
-        return 'cadre_reponse'
-
-    # ── 8. Attestation de visite ──────────────────────────────────────────
-    # « Additif n°1 - visite de site.pdf » en change la date : ce n'est pas l'attestation à faire signer.
-    un_additif = additifs.en_est_un(filename)
-    if not un_additif and re.search(
-        r'attestation.{0,8}visite|visite.{0,8}obligatoire|visite.{0,8}site',
-        norm,
-    ):
-        return 'attestation_visite_template'
-
-    # ── 9. PGC SPS — Plan Général de Coordination Sécurité Protection Santé ─
-    # Goes BEFORE 'planning' so "PGC SPS.pdf" doesn't get planning'd by mistake.
-    if re.search(
-        r'(?<![a-z0-9])pgc[\s_.\-]?sps(?![a-z0-9])|'
-        r'plan.{0,8}general.{0,8}coordination|'
-        r'coordination.{0,8}sps',
-        norm,
-    ):
-        return 'pgc_sps'
-
-    # ── 10. Diagnostic / contrôle technique ───────────────────────────────
-    # DAT (Dossier Amiante Travaux), CREP (plomb), RAAT, étude structure /
-    # géotech (G2 PRO, G2 AVP…), bureaux de contrôle (APAVE, SOCOTEC,
-    # QUALICONSULT, BUREAU VERITAS), diag amiante / plomb / termite.
-    if re.search(
-        r'diagnos|' +
-        tok('diag') + r'|' +
-        tok('dat') + r'|' +
-        tok('crep') + r'|' +
-        tok('raat') + r'|' +
-        r'apave|socotec|qualiconsult|veritas|bureau.{0,4}controle|'
-        r'controle.{0,4}technique|'
-        r'(?<![a-z0-9])g2[\s_.\-]?(?:pro|avp|aps|g[12])?(?![a-z0-9])|'
-        r'etude.{0,4}structure|etude.{0,4}geotechnique|'
-        r'(?<![a-z0-9])amiante(?![a-z0-9])|'
-        r'(?<![a-z0-9])plomb(?![a-z0-9])',
-        norm,
-    ):
-        return 'diagnostic'
-
-    # ── 11. Notice (accessibilité / sécurité / acoustique / PC / EP) ──────
-    # In a DCE, "notice" is almost always a design/safety notice attached
-    # to the permis de construire or a technical chapter.
-    if re.search(tok('notice'), norm):
-        return 'notice'
-
-    # ── 12. DT — déclarations concessionnaires (ENEDIS, GRDF, ORANGE…) ────
-    # Pattern: 'DT' + separator + ≥3 letters (operator name).
-    # Rejects DTU/DTI (no separator after DT) so technical reference docs
-    # don't get miscategorised.
-    if re.search(r'^dt[\s_.\-][a-z]{3,}', norm):
-        return 'dt'
-
-    # ── 13. Planning ──────────────────────────────────────────────────────
-    if re.search(tok('planning'), norm):
-        return 'planning'
-
-    # ── 14. Additif, rectificatif, réponses aux questions ─────────────────
-    # AVANT le RC et le CCTP, que leur nom cite souvent : « Additif au CCTP lot 3.pdf ».
-    if un_additif:
-        return TYPE_ADDITIF
-
-    # ── Plan filename markers — used to disambiguate 'RDC' below ──────────
-    is_plan_fname = bool(re.search(
-        r'(?<![a-z0-9])arch\s*\d|coupe|niveau|zoom|etage|r\+\d|'
-        r'(?<![a-z0-9])el\d|(?<![a-z0-9])plan\b|\.dwg$|\.dwf$|\.dxf$',
-        norm,
-    ))
-    is_annexe = bool(re.search(r'annexe|nommage|liste|modele', norm))
-
-    # ── 15. RC — Règlement de Consultation ────────────────────────────────
-    # 'RDC' is ambiguous: it can mean Règlement de Consultation (rc) OR
-    # Rez-De-Chaussée (a plan). Disambiguation: if any plan marker is
-    # present in the filename (Plan_RDC.dwg, RDC_coupe.pdf), keep it as
-    # a plan; otherwise treat it as a règlement.
-    is_rc = bool(re.search(
-        r'reglement|r[eè]gl[\._\s]?consul|' + tok('rc') + r'|' + tok('rce') + r'|'
-        r'reglement.{0,4}consultation|r[eè]glement.{0,4}la.{0,4}consultation',
-        norm,
-    ))
-    if not is_rc and not is_plan_fname and re.search(tok('rdc'), norm):
-        is_rc = True
-    if is_rc and not is_annexe:
-        return 'rc'
-
-    # ── 16. CCAP — Cahier des Clauses Administratives ─────────────────────
-    if re.search(tok('ccap') + r'|clauses.{0,6}admin|cahier.{0,6}admin', norm):
-        return 'ccap'
-
-    # ── 17. CCTP — Cahier des Clauses Techniques ──────────────────────────
-    if re.search(
-        tok('cctp') + r'|clauses.{0,6}tech|cahier.{0,6}technique|'
-        r'descriptif.{0,6}tech',
-        norm,
-    ):
-        return 'cctp'
-    # Carnet de détail / menuiseries / plans = pièces écrites techniques.
-    if re.search(r'carnet.{0,4}(?:de.{0,4})?(?:detail|menuiserie|plan)', norm):
-        return 'cctp'
-    # Lot-specific DCE PDFs are usually per-lot CCTPs: "lot 01 GO_DCE.pdf"
-    if re.search(r'lot[\s_-]*\d{1,2}.*_dce\.pdf$', norm) and not is_annexe:
-        return 'cctp'
-    # Corps-d'état prefix: "DCE-GO01.pdf", "DCE-CVC.pdf", "DCE-MEN03.docx".
-    # Codes BTP courants : GO (Gros Œuvre), ST (Structure), PIC (Plomberie),
-    # CVC (Chauffage-Ventilation), MEN (Menuiserie), ELE (Électricité),
-    # PEI (Peinture), REV (Revêtements), VRD (Voirie), ITE (Isolation
-    # Thermique Extérieure), FAC (Façade), CHA (Charpente), COU (Couverture),
-    # ETA (Étanchéité). 2–4 lettres + 0–3 chiffres pour rester strict.
-    if re.search(r'^dce-[a-z]{2,4}\d{0,3}\.(pdf|docx)$', norm):
-        return 'cctp'
-
-    # ── 18. Plans ─────────────────────────────────────────────────────────
-    if is_plan_fname or re.search(
-        tok('plans?') + r'|coupe|facade|niveau|rez.{0,4}de.{0,4}chaussee',
-        norm,
-    ):
-        return 'plan'
-
-    return 'autre'
+    return type_de_piece.d_apres_le_nom(filename)
 
 
 # ─── ZIP filename decoding (AMÉLIORATION 4) ────────────────────────────────────
 
-def _decode_zip_entry_name(member: zipfile.ZipInfo) -> str:
-    """
-    Robustly decode a ZIP entry filename.
-    Handles CP437 (default ZIP), Latin-1, CP850, CP1252 and UTF-8 encodings
-    used by French public procurement platforms (PLACE, achatpublic.com, AWS).
+# Ce qu'une lecture dans le mauvais codage ne donne presque jamais : un accent de la casse de son mot, « 1 à 5 », « l’école », « n°3 », « RC – CCAP ».
+_BAS, _HAUT = "àâäçéèêëîïôöùûüœæ", "ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŒÆ"
+_DU_FRANCAIS = re.compile(
+    rf"(?<=[a-z{_BAS}])[{_BAS}]|[{_BAS}](?=[a-z{_BAS}])|\bà\b|\b[{_HAUT}]|(?<=[A-Z{_HAUT}])[{_HAUT}](?![a-z{_BAS}])|(?<=\d)[àÀ]"
+    rf"|(?<=[^\W\d_])’(?=[^\W\d_])|(?<=[nN\d])[°º]|°(?=\d)|(?<![a-z{_BAS}])[–—](?![a-z{_BAS}])|[«»²³]")
 
-    The fix from earlier rounds (cp437→latin-1 only) leaked control chars
-    like U+0090 / U+0082 for files originally encoded in CP850 (typical for
-    French Windows ZIPs, e.g. "DCE - CARNET DE DÉTAIL.pdf" → 0x90 in CP850).
 
-    Strategy: rebuild the original bytes from Python's CP437 decode, then try
-    a list of likely encodings — keep the one whose result has the fewest
-    control characters (best signal of "real text").
-    """
+def _chemin_lu(member: zipfile.ZipInfo) -> str:
+    """Le chemin d'un membre. Une archive n'en dit le codage que par un drapeau, souvent absent : un Mac écrit de l'UTF-8, Windows du CP850,
+    d'anciennes plateformes du CP1252. Lu de travers, « Règlement.pdf » devient « R├¿glement.pdf », ou « RÞglement.pdf »."""
     if member.flag_bits & 0x800:
-        # UTF-8 flag set — Python already decoded it correctly
-        raw = member.filename
-    else:
-        try:
-            raw_bytes = member.filename.encode('cp437')
-        except UnicodeEncodeError:
-            raw_bytes = member.filename.encode('cp437', errors='replace')
+        return member.filename
+    try:
+        octets = member.filename.encode("cp437")                        # ce que zipfile a pris, faute de mieux
+    except UnicodeEncodeError:
+        return member.filename                                          # WinZip et WinRAR l'écrivent aussi à part, en UTF-8 : déjà lu là
+    try:
+        return octets.decode("utf-8")                                   # des accents écrits en CP850 ou en CP1252 n'en sont presque jamais
+    except UnicodeDecodeError:
+        lectures = [octets.decode(codage, errors="replace") for codage in ("cp850", "cp1252")]
+        return max(lectures, key=lambda lecture: len(_DU_FRANCAIS.findall(lecture)))
 
-        # Score candidate decodings by # of control chars (lower = better).
-        # CP850 first because it's the historical French-Windows ZIP encoding
-        # and is the source of the U+0090/U+0082 bug we hit on Gueux DCE.
-        candidates = []
-        for enc in ("cp850", "cp1252", "latin-1", "utf-8"):
-            try:
-                decoded = raw_bytes.decode(enc)
-                ctrl_count = sum(
-                    1 for c in decoded
-                    if (ord(c) < 0x20 and c not in "\t\n\r") or 0x7F <= ord(c) < 0xA0
-                )
-                candidates.append((ctrl_count, len(decoded), enc, decoded))
-            except UnicodeDecodeError:
-                continue
 
-        if candidates:
-            # Pick the decoding with the fewest control chars; tiebreak on
-            # length (longer wins — favours full-information encoding).
-            candidates.sort(key=lambda c: (c[0], -c[1]))
-            raw = candidates[0][3]
-        else:
-            raw = member.filename
+def _propre(nom: str) -> str:
+    """Ce nom sans les signes qu'un disque ou une adresse refuse."""
+    return nom_depose(re.sub(r"_+", "_", re.sub(r'[<>:"|?*\x00-\x1f\x7f-\x9f]', "_", nom)).strip("_. "))
 
-    # Keep only the basename (flatten directory structure)
-    base = raw.replace("\\", "/").split("/")[-1]
 
-    # Sanitize characters that are invalid on most filesystems and in URLs
-    base = re.sub(r'[<>:"|?*\x00-\x1f]', '_', base)
-    # Collapse multiple underscores/spaces
-    base = re.sub(r'_+', '_', base).strip('_. ')
+class _Membre(NamedTuple):
+    info: zipfile.ZipInfo
+    place: Dossiers             # l'archive, puis ses dossiers
+    nom: str
+    lots: set[str]
 
-    return nom_depose(base) or "fichier_sans_nom"
+
+def _membres(zf: zipfile.ZipFile, racine: Dossiers) -> List[_Membre]:
+    """Les fichiers d'une archive, sans les fichiers cachés, ceux qu'un Mac y ajoute, ni le « ~$CCTP.docx » d'un Word resté ouvert."""
+    membres = []
+    for info in zf.infolist():
+        *dossiers, nom = chemin = _chemin_lu(info).replace("\\", "/").split("/")
+        if info.is_dir() or any(p.startswith(("__MACOSX", ".", "~$")) and p not in (".", "..") for p in chemin):
+            continue
+        # Un chemin forgé porte des milliers de dossiers, longs de milliers de lettres : les plus proches et leur début suffisent.
+        place = (*racine, *filter(None, (_propre(d[:_DOSSIER_LU]) for d in dossiers[-_DOSSIERS_LUS:])))
+        nom = _propre(nom) or "fichier_sans_nom"
+        membres.append(_Membre(info, place, nom, lots_de(nom, place)))
+    return membres
 
 
 # ─── Lots cache invalidation (AMÉLIORATION 7) ─────────────────────────────────
@@ -695,15 +490,20 @@ def restore_project(
 
 # ─── Project Documents ────────────────────────────────────────────────────────
 
-@router.get("/{project_id}/documents", response_model=List[ProjectDocumentResponse])
+@router.get("/{project_id}/documents", response_model=List[PieceDuDossierResponse])
 def list_project_documents(
     project_id: str,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    _get_project_or_404(project_id, user.organization_id, db)
+    project = _get_project_or_404(project_id, user.organization_id, db)
     # Le texte extrait (3,3 M caractères sur Gueux) n'est pas renvoyé : ne pas le lire.
-    return pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text)).all()
+    pieces = pieces_recues(db, project_id, ProjectDocument, ProjectDocument.extracted_text.is_(None)).options(
+        defer(ProjectDocument.extracted_text)).all()
+    reponse = [PieceDuDossierResponse(**ProjectDocumentResponse.model_validate(piece).model_dump(), en_lecture=a_lire) for piece, a_lire in pieces]
+    if any(piece.en_lecture for piece in reponse):
+        _pieces_a_lire(db, project)     # l'écran de dépôt attend la fin de leur lecture
+    return reponse
 
 
 def _convert_to_pdf_background(doc_id: str, file_url: str, filename: str) -> None:
@@ -852,7 +652,7 @@ async def upload_project_document(
             project = _get_project_or_404(project_id, user.organization_id, db)
             project.processing_status, project.activite_lots = "extracting_zip", None
             project.processing_progress = 0
-            project.processing_detail = "Extraction de l'archive..."
+            project.processing_detail = "Ouverture du dossier…"
             db.commit()
 
             # Drive an "upload" pipeline so SSE subscribers see the same
@@ -863,11 +663,11 @@ async def upload_project_document(
             _pt.start_step(project_id, "uploading")
             _pt.complete_step(project_id, "uploading")
             _pt.start_step(project_id, "extracting_zip")
-            _pt.update_step_progress(project_id, 0.0, detail="Vérification de l'archive…")
+            _pt.update_step_progress(project_id, 0.0, detail="Ouverture du dossier…")
 
             _t1 = _time.monotonic()
             try:
-                docs, zip_warnings, dossier = await _handle_zip_upload(spool, project_id, background_tasks, db, place)
+                docs, zip_warnings, dossier = await _handle_zip_upload(spool, project_id, background_tasks, db, place, raw_filename)
             except HTTPException as e:
                 project.processing_status = "error"
                 project.processing_detail = str(e.detail)
@@ -895,11 +695,11 @@ async def upload_project_document(
 
             _pt.complete_step(project_id, "extracting_zip")
 
+            # La réponse se prépare ici : après chaque écriture ci-dessous, la base relirait les pièces une par une, et la lecture de
+            # l'archive, qui démarre, en changerait le type entre-temps.
+            pieces, constat = [ProjectDocumentResponse.model_validate(d) for d in docs], dossier.constat()
             relues = _remettre_a_lire(db, [p.id for _, p in dossier.deja_la if p.id])
-            docs_needing_text = [
-                (d.id, d.file_name, d.type, d.file_size or 0, d.file_url or "")
-                for d in docs if d.extracted_text is None
-            ] + [(d.id, d.file_name, d.type, d.file_size or 0, d.file_url or "") for d in relues]
+            docs_needing_text = [*((d.id, d.file_name, d.type, d.file_size or 0, d.file_url) for d in pieces), *relues]
             if docs_needing_text:
                 project.processing_status = "extracting_text"
                 project.processing_progress = 0
@@ -924,14 +724,14 @@ async def upload_project_document(
 
             if docs or relues:
                 _invalidate_lots_cache(project_id, db)
-            await _suivre_les_trames(db, project_id, user.organization_id, docs)
+            await _suivre_les_trames(db, project_id, user.organization_id, {p.type for p in pieces})
             _mark_step_1_complete(project, db)
 
             print(f"[TIMING] endpoint returning response (total: {_time.monotonic()-_t0:.2f}s)", flush=True)
             response: dict = {
-                "documents": [ProjectDocumentResponse.model_validate(d) for d in docs],
-                "extracted_count": len(docs),
-                **dossier.constat().model_dump(),
+                "documents": pieces,
+                "extracted_count": len(pieces),
+                **constat.model_dump(),
             }
             if zip_warnings:
                 response["warnings"] = zip_warnings
@@ -954,7 +754,7 @@ async def upload_project_document(
                 type, project_id, user.organization_id, background_tasks, db, dossier,
             )
             _invalidate_lots_cache(project_id, db)
-            await _suivre_les_trames(db, project_id, user.organization_id, [doc])
+            await _suivre_les_trames(db, project_id, user.organization_id, {doc.type})
         _mark_step_1_complete(project, db)
         response = PieceDeposeeResponse(**ProjectDocumentResponse.model_validate(doc).model_dump(),
                                         **dossier.constat().model_dump())
@@ -976,9 +776,9 @@ async def upload_project_document(
             pass
 
 
-async def _suivre_les_trames(db: Session, project_id: str, org_id: str, ajoutees: List[ProjectDocument]) -> None:
-    """Un tableau de prix ou un formulaire ajouté après l'analyse prend sa ligne dans la liste des pièces."""
-    if {d.type for d in ajoutees} & set(TRAMES.values()):
+async def _suivre_les_trames(db: Session, project_id: str, org_id: str, types: set[str]) -> None:
+    """Un tableau de prix ou un formulaire ajouté après l'analyse prend sa ligne dans la liste des pièces. `types` : ceux des ajoutées."""
+    if types & set(TRAMES.values()):
         await asyncio.to_thread(suivre_le_dossier, db, project_id, org_id)      # hors de la boucle : verrou de la liste
 
 
@@ -999,8 +799,8 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
     2-phase parallel text extraction.
 
     Phase 1 (FAST — user waits):
-      Pre-pass: big PDFs (>2MB) get a placeholder synchronously (no thread).
-      Pool: only small files (<2MB) + key doc types go to ThreadPoolExecutor.
+      Pre-pass: big PDFs (> 500 KB) the analysis never reads get a placeholder synchronously (no thread).
+      Pool: small files + key doc types + big PDFs whose name says nothing, read now if their first pages show a key piece.
       Marks processing_status='ready' when done → user can continue.
 
     Phase 2 (BACKGROUND — user has moved on):
@@ -1050,6 +850,7 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     # ── Pre-pass: classify and immediately handle big files ───────────────
     # docs_info items: (doc_id, filename, doc_type, file_size, file_url)
     fast_docs = []     # (doc_id, file_url, filename) — submitted to thread pool
+    a_regarder = []    # (doc_id, file_url, filename) — gros PDF que son nom ne dit pas : ses premières pages d'abord
     phase2_docs = []   # (doc_id, filename) — deferred full extraction
 
     skipped = 0
@@ -1062,12 +863,11 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
             is_pdf = lower.endswith(".pdf")
             is_key = doc_type in _KEY_TYPES
 
-            if is_pdf and not is_key and file_size > _500KB:
+            if is_pdf and file_size > _500KB and doc_type == "autre":
+                a_regarder.append((doc_id, file_url, filename))
+            elif is_pdf and not is_key and file_size > _500KB:
                 # PDF > 500KB non-key: placeholder immediately, no thread
-                doc = db.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
-                if doc and doc.extracted_text is None:
-                    doc.extracted_text = f"[document volumineux - {filename}]"
-                    skipped += 1
+                skipped += _reporter_en_phase_2(db, doc_id, filename)
                 phase2_docs.append((doc_id, filename))
             else:
                 # Small PDF (<500KB), key doc (any size), or DOCX/XLSX → pool
@@ -1077,7 +877,7 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     finally:
         db.close()
 
-    total_fast = len(fast_docs)
+    total_fast = len(fast_docs) + len(a_regarder)
     print(
         f"[TIMING] pre-pass done: {total_all} total, "
         f"{total_fast} fast (pool), {skipped} placeholder, "
@@ -1160,20 +960,36 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
 
         _extract_text_from_url_background(doc_id, file_url, filename, on_page=_on_page, retenir=True)
 
+        _compter(doc_id)
+
+    def _compter(doc_id: str) -> None:
         with count_lock:
             completed_count[0] += 1
             done = completed_count[0]
             page_fractions.pop(doc_id, None)  # le fichier compte désormais entier
         _update_progress(done)
 
+    def _regarder(doc_id: str, file_url: str, filename: str) -> None:
+        if _au_premier_regard(file_url, filename) in _KEY_TYPES:
+            _extract_fast(doc_id, file_url, filename)
+            return
+        db_r = SessionLocal()
+        try:
+            _reporter_en_phase_2(db_r, doc_id, filename)
+            db_r.commit()
+        finally:
+            db_r.close()
+        phase2_docs.append((doc_id, filename))
+        _compter(doc_id)
+
     # ── Phase 1: extract only small files in thread pool ─────────────────
     t0 = _time.monotonic()
     try:
-        if fast_docs:
+        if fast_docs or a_regarder:
             with ThreadPoolExecutor(max_workers=8) as executor:
                 futures = {
-                    executor.submit(_extract_fast, *piece): piece[0]
-                    for piece in fast_docs
+                    executor.submit(lire, *piece): piece[0]
+                    for lire, pieces in ((_extract_fast, fast_docs), (_regarder, a_regarder)) for piece in pieces
                 }
                 # Pas de délai global : chaque lecture a le sien, et sortir de ce bloc attend les huit fils de toute façon.
                 for future in as_completed(futures):
@@ -1187,6 +1003,24 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     elapsed = _time.monotonic() - t0
     print(f"[TIMING] Phase 1 pool done: {total_fast} files in {elapsed:.1f}s", flush=True)
     return phase2_docs
+
+
+def _reporter_en_phase_2(db: Session, doc_id: str, filename: str) -> bool:
+    """Un texte provisoire, jusqu'à la fin de sa lecture ; False : la pièce n'est plus là, ou déjà lue."""
+    doc = db.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
+    if doc is None or doc.extracted_text is not None:
+        return False
+    doc.extracted_text = f"{TEXTE_PROVISOIRE} - {filename}]"
+    return True
+
+
+def _au_premier_regard(file_url: str, filename: str) -> str:
+    """Le type que disent les premières pages d'un gros PDF que son nom ne dit pas."""
+    try:
+        pages = extraction_processus.pages_pdf(UPLOADS_ROOT / file_url.removeprefix("/uploads/"), titre_de_piece.PAGES_DE_GARDE)
+        return titre_de_piece.apres_lecture(filename, "autre", titre_de_piece.PAGE.join(pages))
+    except Exception:       # sa lecture entière, en phase 2, dira pourquoi il ne se lit pas
+        return "autre"
 
 
 def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
@@ -1209,22 +1043,23 @@ def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
                 doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
                 if not doc or not doc.file_url:
                     return
-                file_path = UPLOADS_ROOT / doc.file_url.removeprefix("/uploads/")
+                file_path, nom, type_ = UPLOADS_ROOT / doc.file_url.removeprefix("/uploads/"), doc.file_name, doc.type
             finally:
                 db_inner.close()
             if not file_path.exists():
                 return
             result_text, result_pages, result_warning = _extraire_piece(file_path, filename, doc_id, retenir=True)
+            type_lu = titre_de_piece.apres_lecture(nom, type_, result_text)
             db_inner = SessionLocal()
             try:
                 doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
                 if doc:
                     if result_text:
-                        doc.extracted_text = result_text.replace("\x00", "")
+                        doc.extracted_text = sans_controles(result_text)
                     doc.extraction_warning = result_warning
                     if result_pages is not None:
                         doc.page_count = result_pages
-                    db_inner.commit()
+                    _ranger_sous(db_inner, doc, type_lu if doc.type == type_ else doc.type)
             finally:
                 db_inner.close()
         except Exception as e:
@@ -1326,16 +1161,16 @@ def _planifier_lecture(background_tasks: BackgroundTasks, org_id: str, doc: Proj
         background_tasks.add_task(lecture_pieces.convertir_en_fond, org_id, _convert_to_pdf_background, *piece)
 
 
-def _remettre_a_lire(db: Session, ids: List[str]) -> List[ProjectDocument]:
-    """Celles de ces pièces dont la lecture n'a pas abouti : leur message demande de les redéposer, un nouveau dépôt du même
-    fichier les fait donc relire."""
-    a_relire = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
-                .filter(ProjectDocument.id.in_(ids),
-                        or_(ProjectDocument.extracted_text.is_(None), ProjectDocument.extraction_warning.isnot(None),
-                            ProjectDocument.extracted_text.startswith("[document volumineux")))
-                .all()) if ids else []
+def _remettre_a_lire(db: Session, ids: List[str]) -> List[tuple[str, str, str, int, str]]:
+    """Celles de ces pièces dont la lecture n'a pas abouti, telles que `_extract_all_parallel` les attend : leur message demande de
+    les redéposer, un nouveau dépôt du même fichier les fait donc relire."""
+    a_relire = [(ident, nom, type_, taille or 0, url or "") for ident, nom, type_, taille, url in db.query(
+        ProjectDocument.id, ProjectDocument.file_name, ProjectDocument.type, ProjectDocument.file_size, ProjectDocument.file_url).filter(
+            ProjectDocument.id.in_(ids),
+            or_(ProjectDocument.extracted_text.is_(None), ProjectDocument.extraction_warning.isnot(None),
+                ProjectDocument.extracted_text.startswith(TEXTE_PROVISOIRE)))] if ids else []
     if a_relire:
-        (db.query(ProjectDocument).filter(ProjectDocument.id.in_([d.id for d in a_relire]))
+        (db.query(ProjectDocument).filter(ProjectDocument.id.in_([ident for ident, *_ in a_relire]))
          .update({"extracted_text": None, "empreinte_texte": None, "extraction_warning": None}, synchronize_session=False))
         db.commit()
     return a_relire
@@ -1348,6 +1183,22 @@ def _relu(flux: IO[bytes]):
     yield flux
 
 
+def _ranger_sous(db: Session, doc: ProjectDocument, type_: str) -> None:
+    """Enregistre la pièce sous ce type, avec ce que l'appelant y a déjà écrit, puis ce que ce type change au dossier : ses lots à
+    chercher, sa ligne dans la liste des pièces."""
+    types = {doc.type, type_}
+    project_id, org_id = doc.project_id, doc.project.organization_id if len(types) > 1 else None
+    doc.type = type_
+    # Le type décide des lots de la pièce : un cahier des charges nommé « … plans » restait « pour information » une fois
+    # corrigé, et n'était jamais analysé.
+    doc.related_lots = assign_document_lots(doc.file_name, type_)
+    db.commit()
+    if org_id and types & TYPES_QUI_DISENT_LES_LOTS:
+        _invalidate_lots_cache(project_id, db)
+    if org_id and types & set(TRAMES.values()):
+        suivre_le_dossier(db, project_id, org_id)
+
+
 def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str, on_page=None, retenir: bool = False) -> None:
     """Lit une pièce sur le disque (par son chemin, au fil de l'eau) et écrit son texte. Toute fin écrit quelque chose : un
     texte NULL veut dire « à lire », et l'écran des lots comme le lancement de l'analyse l'attendraient sans fin."""
@@ -1356,14 +1207,14 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
     _log = _logging.getLogger(__name__)
     db = SessionLocal()
     try:
-        a_lire = db.query(ProjectDocument.id).filter(
+        a_lire = db.query(ProjectDocument.file_name, ProjectDocument.type).filter(
             ProjectDocument.id == doc_id, ProjectDocument.extracted_text.is_(None)).first()
     finally:
         db.close()          # B5 : aucune session tenue pendant la lecture
     if a_lire is None:
         return              # supprimée pendant qu'elle attendait son tour, ou déjà lue
 
-    extracted_text, page_count = "", None
+    extracted_text, page_count, type_lu = "", None, a_lire.type
     # Jamais un texte vide enregistré en silence : la pièce porte un message visible.
     extraction_warning = (
         f"La lecture de « {filename[:80]} » n'a pas abouti — "
@@ -1377,7 +1228,8 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
             _log.error("Fichier introuvable pour extraction (pièce %s)", doc_id)
         else:
             texte, page_count, extraction_warning = _extraire_piece(path, filename, doc_id, on_page=on_page, retenir=retenir)
-            extracted_text = (texte or "").replace("\x00", "")
+            extracted_text = sans_controles(texte or "")
+            type_lu = titre_de_piece.apres_lecture(*a_lire, extracted_text)
     except Exception as e:
         _log.error("Extraction texte (disque) échouée (pièce %s) : %s", doc_id, motif(e))
 
@@ -1390,224 +1242,172 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
                 doc.extraction_warning = extraction_warning
                 if page_count is not None:
                     doc.page_count = page_count
-                db.commit()
+                _ranger_sous(db, doc, type_lu if doc.type == a_lire.type else doc.type)     # changé entre-temps : c'est le client
         finally:
             db.close()
     except Exception as e:
         _log.error("Mise à jour DB échouée (pièce %s) : %s", doc_id, motif(e))
 
 
-# Files to extract from a ZIP (AMÉLIORATION 1: added .ods)
 _ZIP_ALLOWED = {".pdf", ".docx", ".xlsx", ".xlsm", ".xls", ".doc", ".ods"}
-# Ignore macOS artefacts and hidden files
-_ZIP_IGNORE = re.compile(r'^(__MACOSX[/\\]|\.)', re.IGNORECASE)
+_DOSSIERS_LUS, _DOSSIER_LU = 8, 120      # par chemin ; lettres
+
+
+class _Extrait(NamedTuple):
+    """Un fichier de l'archive, compté une fois : le nom reçu, tous les endroits où elle le range, et où il est écrit ("" : le dossier
+    l'avait déjà)."""
+    nom: str
+    places: List[Dossiers]
+    url: str = ""
+    octets: int = 0
 
 
 def _extract_zip_members(
-    source,  # IO[bytes] | bytes — file-like at outer call, bytes for nested archives
+    source: IO[bytes],
     project_id: str,
     background_tasks: BackgroundTasks,
     db: Session,
     dossier: Dossier,
     warnings: List[str],
     budget: _ZipBudget,
-    depth: int = 0,
+    archive: str = "",
 ) -> List[ProjectDocument]:
-    """
-    Core ZIP extraction (recursive — max 2 levels for nested ZIPs).
-
-    `source` is a seekable file-like object on the outer call (so the archive
-    is never fully loaded into memory) and bytes/BytesIO for nested archives.
-    Members are streamed straight to disk via shutil.copyfileobj — at no point
-    is the full uploaded payload held as a single bytes blob.
-    """
-    import logging as _logging
+    """Écrit au disque les fichiers de l'archive de ce nom, puis crée leurs pièces d'un seul tenant : le nom de chacune dépend de
+    toutes les autres (`services/rangement_archive.py`)."""
     import time as _time
-    _log = _logging.getLogger(__name__)
+    debut = _time.monotonic()
+    extraits: dict[Piece, _Extrait] = {}
+    _deballer(source, project_id, dossier, warnings, budget, extraits, (FilePath(archive).stem,))
 
-    created: List[ProjectDocument] = []
-    _tz0 = _time.monotonic()
+    docs: List[ProjectDocument] = []
+    for extrait, (nom, type_) in zip(extraits.values(), nommer([(e.nom, e.places) for e in extraits.values()])):
+        if not extrait.url:
+            continue
+        docs.append(ProjectDocument(
+            project_id=project_id, type=type_, file_url=extrait.url, file_name=dossier.nom_libre(nom), file_size=extrait.octets,
+            related_lots=assign_document_lots(nom, type_)))
+        dossier.proposer(nom, docs[-1])
+    db.add_all(docs)
+    db.flush()
+    ids = [d.id for d in docs]
+    db.commit()
+    budget.created_doc_ids.extend(ids)
+    db.query(ProjectDocument).filter(ProjectDocument.id.in_(ids)).all()     # relues en une requête, pas une par pièce
+    print(f"[TIMING] _extract_zip_members: {len(docs)} files in {_time.monotonic() - debut:.2f}s", flush=True)
+    return docs
 
-    if isinstance(source, (bytes, bytearray)):
-        zip_source: IO[bytes] = _io.BytesIO(source)
-    else:
-        zip_source = source
-        try:
-            zip_source.seek(0)
-        except Exception:
-            pass
 
+def _deballer(
+    source: IO[bytes],
+    project_id: str,
+    dossier: Dossier,
+    warnings: List[str],
+    budget: _ZipBudget,
+    extraits: dict[Piece, _Extrait],
+    racine: Dossiers,
+    profondeur: int = 0,
+) -> None:
+    """Écrit au disque les fichiers d'une archive et de celles qu'elle contient (deux niveaux), au fil de l'eau : jamais un fichier
+    entier en mémoire."""
+    import time as _time
     try:
-        _verifier_annonce(zip_source, budget)   # avant que zipfile ne charge le répertoire
-        zip_source.seek(0)
-        zf = zipfile.ZipFile(zip_source, 'r')
+        source.seek(0)
+        _verifier_annonce(source, budget)       # avant que zipfile ne charge le répertoire
+        source.seek(0)
+        zf = zipfile.ZipFile(source)
     except zipfile.BadZipFile:
-        if depth == 0:
+        if profondeur == 0:
             raise HTTPException(status_code=400, detail="Cette archive ZIP ne s’ouvre pas. Vérifiez le fichier, puis déposez-le de nouveau.")
         warnings.append("Archive ZIP imbriquée invalide ou corrompue (ignorée)")
-        return []
-
-    # Anti-zip-bomb (C21) : pré-check sur les métadonnées avant toute extraction.
-    _check_zip_archive_budget(zf, budget)
-    # S-06 : le contrôle du début a vu la taille compressée ; celui-ci voit ce que l'archive va écrire. N'y comptent ni les
-    # formats laissés de côté (plans DWG, photos), ni les pièces que le dossier a sans doute déjà à l'identique : un dossier
-    # redéposé n'écrit presque rien.
-    presumes = {m.header_offset for m in zf.infolist()
-                if dossier.presume_identique(_decode_zip_entry_name(m), m.file_size)}
-    budget.prevoir(sum(m.file_size for m in zf.infolist()
-                       if FilePath(m.filename).suffix.lower() in _ZIP_ALLOWED and m.header_offset not in presumes))
-
-    import uuid as _uuid
-
-    file_records: list[tuple[str, str, str, int]] = []  # (nom reçu, nom donné, file_url, file_size)
-    prefix = f"projects/{project_id}/dce"
-    _t_read = 0.0
+        return
 
     with zf:
-        members = zf.infolist()
-        _t_read = _time.monotonic() - _tz0
+        # Anti-zip-bomb (C21) : pré-check sur les métadonnées avant toute extraction.
+        _check_zip_archive_budget(zf, budget)
+        membres = _membres(zf, racine)
+        # S-06 : le contrôle du début a vu la taille compressée ; celui-ci voit ce que l'archive va écrire. N'y comptent ni les
+        # formats laissés de côté (plans DWG, photos), ni les pièces que le dossier a sans doute déjà à l'identique : un dossier
+        # redéposé n'écrit presque rien.
+        presumes = {m.info.header_offset for m in membres if dossier.presume_identique(m.nom, m.info.file_size, m.lots)}
+        budget.prevoir(sum(m.info.file_size for m in membres
+                           if FilePath(m.nom).suffix.lower() in _ZIP_ALLOWED and m.info.header_offset not in presumes))
 
         # Progression par OCTETS écrits (throttlée) — le tick par fichier
         # figeait la barre pendant l'écriture d'un gros plan (83 Mo sur un
         # disque lent = plusieurs secondes muettes). Le libellé suit aussi
         # (« x/y Mo enregistrés ») : jamais de phase muette.
-        real_members = [m for m in members if not m.is_dir()]
-        _declared_total = max(sum(m.file_size for m in real_members), 1)
-        _last_tick = 0.0
+        annonces = max(sum(m.info.file_size for m in membres), 1)
+        dernier = 0.0
 
-        def _tick_bytes():
-            nonlocal _last_tick
-            now = _time.monotonic()
-            if now - _last_tick < 0.3 or depth != 0:
+        def _avancer() -> None:
+            nonlocal dernier
+            maintenant = _time.monotonic()
+            if maintenant - dernier < 0.3 or profondeur:
                 return
-            _last_tick = now
+            dernier = maintenant
             try:
-                from services import pipeline_tracker as _tracker
-                _tracker.update_step_progress(
+                pipeline_tracker.update_step_progress(
                     project_id,
-                    min(budget.written_bytes / _declared_total, 0.99),
-                    detail=f"{budget.written_bytes / 1048576:.0f} / {_declared_total / 1048576:.0f} Mo enregistrés",
+                    min(budget.written_bytes / annonces, 0.99),
+                    detail=f"{budget.written_bytes / 1048576:.0f} / {annonces / 1048576:.0f} Mo enregistrés",
                 )
             except Exception:
                 pass
 
-        for member in members:
-            if member.is_dir():
-                continue
-            _tick_bytes()
+        for info, place, nom, lots in membres:
+            _avancer()
+            extension = FilePath(nom).suffix.lower()
 
-            raw_name = member.filename
-            parts = raw_name.replace("\\", "/").split("/")
-            if any(p.startswith("__MACOSX") or (p.startswith(".") and p not in (".", "..")) for p in parts):
-                continue
-
-            base = _decode_zip_entry_name(member)
-            if not base:
-                continue
-
-            suffix = FilePath(base).suffix.lower()
-
-            # AMÉLIORATION 2: nested ZIP — copie bornée dans un fichier temporaire
-            # (RAM au plus 10 Mo, puis disque) : une archive imbriquée de plusieurs
-            # centaines de Mo n'est plus lue en mémoire (bloc 2).
-            if suffix == ".zip" and depth < 2:
-                if member.file_size == 0:
+            # Archive imbriquée : copie bornée dans un fichier temporaire (RAM au plus 10 Mo, puis disque). Un membre qui ment sur
+            # sa taille déclarée est rejeté avant de saturer le disque.
+            if extension == ".zip" and profondeur < 2:
+                if info.file_size == 0:
                     continue
                 try:
-                    # Lecture bornée : un membre .zip qui ment sur sa taille
-                    # déclarée est rejeté avant de saturer le disque.
-                    with tempfile.SpooledTemporaryFile(max_size=_UPLOAD_SPOOL_THRESHOLD) as inner_buf:
-                        with zf.open(member) as inner_src:
-                            _copy_zip_member_bounded(inner_src, inner_buf, member.file_size, budget)
-                        inner_docs = _extract_zip_members(
-                            inner_buf, project_id, background_tasks, db,
-                            dossier, warnings, budget, depth=depth + 1,
-                        )
-                    created.extend(inner_docs)
+                    with tempfile.SpooledTemporaryFile(max_size=_UPLOAD_SPOOL_THRESHOLD) as dedans:
+                        with zf.open(info) as src:
+                            _copy_zip_member_bounded(src, dedans, info.file_size, budget)
+                        _deballer(dedans, project_id, dossier, warnings, budget, extraits, (*place, FilePath(nom).stem), profondeur + 1)
                 except (ZipBombError, HTTPException):
                     raise
                 except Exception as e:
-                    _log.warning("Archive imbriquée non extraite (projet %s) : %s", project_id, motif(e))
-                    warnings.append(f"{base} : archive imbriquée non extractible — déposez-la à part")
+                    logger.warning("Archive imbriquée non extraite (projet %s) : %s", project_id, motif(e))
+                    warnings.append(f"{nom} : archive imbriquée non extractible — déposez-la à part")
                 continue
 
-            # AMÉLIORATION 9: track unsupported formats for warnings
-            if suffix not in _ZIP_ALLOWED:
-                if suffix in (".rar", ".7z"):
-                    warnings.append(
-                        f"{base} : format {suffix} non supporté — convertissez en .zip"
-                    )
+            if extension not in _ZIP_ALLOWED:
+                if extension in (".rar", ".7z"):
+                    warnings.append(f"{nom} : format {extension} non supporté — convertissez en .zip")
+                continue
+            if info.file_size == 0:
                 continue
 
-            if member.file_size == 0:
-                continue
-
-            # Stream the member straight to disk — avoids loading huge files into RAM.
-            key = f"{prefix}/{_uuid.uuid4()}-{_safe_filename(base)}"
-            path = UPLOADS_ROOT / key
+            cle = f"projects/{project_id}/dce/{uuid.uuid4()}-{_safe_filename(nom)}"
+            chemin = UPLOADS_ROOT / cle
             try:
-                deja = dossier.identique(base, member.file_size, lambda membre=member: zf.open(membre))
+                deja = dossier.identique(nom, info.file_size, lambda info=info: zf.open(info), lots)
                 if deja is not None:
-                    budget.written_bytes += member.file_size      # lue en entier : la barre avance d'autant
-                    dossier.deja_la.append((base, deja))
+                    budget.written_bytes += info.file_size      # lue en entier : la barre avance d'autant
+                    dossier.deja_la.append((nom, deja))
+                    extraits.setdefault(deja, _Extrait(nom, [])).places.append(place)
                     continue
-                if member.header_offset in presumes:
-                    budget.prevoir(member.file_size)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                budget.written_paths.append(path)
-                with zf.open(member) as src, open(path, "wb") as dst:
-                    _copy_zip_member_bounded(
-                        src, dst, member.file_size, budget, on_chunk=_tick_bytes)
+                if info.header_offset in presumes:
+                    budget.prevoir(info.file_size)
+                chemin.parent.mkdir(parents=True, exist_ok=True)
+                budget.written_paths.append(chemin)
+                with zf.open(info) as src, open(chemin, "wb") as dst:
+                    _copy_zip_member_bounded(src, dst, info.file_size, budget, on_chunk=_avancer)
             except (ZipBombError, HTTPException):
                 raise
             except Exception as e:
-                _log.warning("Fichier d'une archive non extrait (projet %s) : %s", project_id, motif(e))
-                warnings.append(f"{base} : fichier illisible dans l’archive — déposez-le à part")
-                if path.exists():
-                    try:
-                        path.unlink()
-                    except Exception:
-                        pass
+                logger.warning("Fichier d'une archive non extrait (projet %s) : %s", project_id, motif(e))
+                warnings.append(f"{nom} : fichier illisible dans l’archive — déposez-le à part")
+                try:
+                    chemin.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 continue
-
-            nom = dossier.nom_libre(base)
-            dossier.ajouter(Piece(nom, path))
-            file_records.append((base, nom, f"/uploads/{key}", member.file_size))
-
-    _t_write = _time.monotonic() - _tz0 - _t_read
-    print(f"[TIMING] ZIP stream-write: {len(file_records)} files in {_t_write:.2f}s", flush=True)
-
-    # Bulk insert all documents — single commit
-    _td0 = _time.monotonic()
-    new_docs: List[ProjectDocument] = []
-    for base, nom, file_url, file_size in file_records:
-        doc_type = _detect_doc_type(base, "autre")
-        doc = ProjectDocument(
-            project_id=project_id,
-            type=doc_type,
-            file_url=file_url,
-            file_name=nom,
-            file_size=file_size,
-            extracted_text=None,
-            page_count=None,
-            related_lots=assign_document_lots(base, doc_type),
-        )
-        db.add(doc)
-        new_docs.append(doc)
-        dossier.proposer(base, doc)
-    db.commit()
-    for doc in new_docs:
-        db.refresh(doc)
-    budget.created_doc_ids.extend(d.id for d in new_docs)
-    created.extend(new_docs)
-    _t_db = _time.monotonic() - _td0
-
-    print(
-        f"[TIMING] _extract_zip_members: {len(created)} files in {_time.monotonic()-_tz0:.2f}s "
-        f"(read={_t_read:.2f}s, write={_t_write:.2f}s, db={_t_db:.2f}s)",
-        flush=True,
-    )
-    return created
+            extraits[dossier.recevoir(nom, chemin)] = _Extrait(nom, [place], f"/uploads/{cle}", info.file_size)
 
 
 async def _handle_zip_upload(
@@ -1616,6 +1416,7 @@ async def _handle_zip_upload(
     background_tasks: BackgroundTasks,
     db: Session,
     place: Optional[stockage.Place] = None,
+    nom: str = "",
 ) -> tuple[List[ProjectDocument], List[str], Dossier]:
     """
     Extract a ZIP and create one ProjectDocument per valid file inside.
@@ -1638,7 +1439,7 @@ async def _handle_zip_upload(
         created = await asyncio.to_thread(
             _extract_zip_members,
             source, project_id, background_tasks, db,
-            dossier, warnings, budget, 0,
+            dossier, warnings, budget, nom,
         )
     except Exception as e:
         # Archive refusée ou extraction interrompue : rien ne doit rester ni sur disque ni en DB.
@@ -1675,16 +1476,7 @@ def update_project_document(
         raise HTTPException(status_code=404, detail="Document introuvable")
     if payload.type not in PROJECT_DOC_TYPES:
         raise HTTPException(status_code=422, detail="Type de pièce inconnu")
-    types = {doc.type, payload.type}
-    doc.type = payload.type
-    # Le type décide des lots de la pièce : un cahier des charges nommé « … plans » restait « pour information » une fois
-    # corrigé, et n'était jamais analysé.
-    doc.related_lots = assign_document_lots(doc.file_name, doc.type)
-    db.commit()
-    if len(types) > 1 and types & {"rc", "ccap", "autre"}:     # les seuls types que la recherche des lots distingue
-        _invalidate_lots_cache(project_id, db)
-    if len(types) > 1 and types & set(TRAMES.values()):
-        suivre_le_dossier(db, project_id, user.organization_id)
+    _ranger_sous(db, doc, payload.type)
     db.refresh(doc)
     return doc
 
@@ -1780,7 +1572,10 @@ def replace_project_documents(
         if id_nouvelle in deja_nommees:         # elle en remplace plusieurs : elle garde le nom de la première
             continue
         deja_nommees.add(id_nouvelle)
-        nouvelle.file_name, nouvelle.type = ancienne.file_name, ancienne.type
+        # « CCTP - Lot 2.pdf », venu d'une archive, qui remplace « CCTP.pdf » : son nom en dit plus, il le garde.
+        if lots_cites(ancienne.file_name) or not lots_cites(nouvelle.file_name):
+            nouvelle.file_name = ancienne.file_name
+        nouvelle.type = ancienne.type
         nouvelle.related_lots = assign_document_lots(nouvelle.file_name, nouvelle.type)
     if retirees:
         _retirer_pieces(db, project_id, user.organization_id, retirees)
@@ -1807,7 +1602,7 @@ def get_processing_status(
     # Map legacy DB status to structured format
     step_map = {
         "uploading":        ("Envoi des fichiers", 5),
-        "extracting_zip":   ("Extraction de l'archive", 15),
+        "extracting_zip":   ("Ouverture du dossier", 15),
         "extracting_text":  ("Extraction des documents", 10 + int(db_progress * 0.15)),
         "detecting_lots":   ("Détection des lots", 30),
         "ready":            ("Prêt", 0),
@@ -2069,7 +1864,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
         doc_texts = {
             p.file_name: (p.extracted_text or "")
             for p in doc_proxies
-            if (p.type or "autre") in ("rc", "ccap", "autre")
+            if (p.type or "autre") in TYPES_QUI_DISENT_LES_LOTS
         }
         besoin_filet = lot_fallback.filet_necessaire(doc_texts, lots or [], announced)
         if sans_ia and besoin_filet:

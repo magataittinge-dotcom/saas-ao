@@ -9,6 +9,10 @@ import json
 import re
 import asyncio
 import time
+from collections.abc import Collection
+from itertools import zip_longest
+from typing import Optional
+
 import anthropic
 from json_repair import repair_json
 from pydantic import ValidationError
@@ -17,7 +21,7 @@ from services.jetons import ligne_jetons, ligne_jetons_interrompu, transmettre  
 from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
 from services.additifs import lire_entete
 from schemas.compliance import RequirementFromAI
-from schemas.marche import criteres_lus, faits_lus
+from schemas.marche import chiffre, criteres_lus, faits_lus
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
 from services.ai import modeles
@@ -292,36 +296,73 @@ def _build_call_texts(pass_text: str) -> list[str]:
     return call_texts
 
 
-def fusionner_infos_marche(infos_par_tranche: list) -> dict:
-    """Fusionne les `infos_marche` des tranches de la passe 1 : pour chaque champ,
-    la première valeur non vide l'emporte.
+ENTETE_CCAP = "=== CCAP"         # le début de l'en-tête d'un CCAP, seul ou réuni au CCTP, dans le texte d'une passe (`_entete`, routers/analysis.py)
+# Ce que fixe le contrat : le CCAP l'emporte sur le règlement, qui le rappelle parfois.
+_DU_CONTRAT = frozenset({"conditions_paiement", "penalites_retard", "retenue_garantie_pct", "caution_remplacante", "conditions_sous_traitance",
+                         "assurances_specifiques"})
+# « Voir CCAP », que dit une pièce, cède à « 1/3000 par jour », que dit une autre.
+_CHIFFRES = frozenset({"date_limite_reponse", "date_limite_questions", "duree_marche", "montant_estime", "penalites_retard"})
 
-    Exception, `lieu_execution` : il doit encore passer le contrôle sans IA (extrait
-    retrouvé dans le RC/CCAP), que seule la finalisation peut faire (elle a les
-    pièces). Toutes les propositions non vides sont donc gardées, dans l'ordre des
-    tranches, sous `lieu_execution_candidats` ; `controler_infos_marche` retient la
-    première qui passe et retire cette clé. Une valeur invalide en tranche 1 ne
-    cache plus une valeur valide en tranche 3."""
-    infos: dict = {}
-    candidats: list = []
-    points: list = []
-    for tranche in infos_par_tranche:
-        # Les questions à l'acheteur de chaque tranche s'ajoutent (8 au plus, sans doublon) : elles ne s'écrasent pas.
-        if isinstance((tranche or {}).get("points_a_eclaircir"), list):
-            points.append(tranche["points_a_eclaircir"])
-        for k, v in (tranche or {}).items():
-            if v in (None, "", []):
-                continue
-            if k == "lieu_execution":
-                candidats.append(v)
-            if k != "points_a_eclaircir" and not infos.get(k):
-                infos[k] = v
-    if points:
+
+def _dit(valeur) -> bool:
+    """« false » est une réponse ; un zéro (« avance : 0 % ») vient d'une partie qui n'en parle pas."""
+    return valeur is False or bool(valeur)
+
+
+def _completer(lectures: list[dict]) -> Optional[dict]:
+    """La première valeur dite de chaque élément d'un fait ; None si aucune ne l'est."""
+    complet = {cle: next((lu[cle] for lu in lectures if _dit(lu.get(cle))), None) for lu in lectures for cle in lu}
+    return complet if any(map(_dit, complet.values())) else None
+
+
+def _visite(lectures: list[dict]) -> Optional[dict]:
+    """Obligatoire dès qu'une partie la dit telle : la manquer fait écarter l'offre. La passe 1 demande « true ou false » : « false » sans un
+    mot de plus vient d'une partie qui ne parle d'aucune visite."""
+    dites = [v for v in lectures if v.get("obligatoire") or v.get("details") or v.get("date")]
+    obligatoires = [v for v in dites if v.get("obligatoire")]
+    return _completer(sorted(obligatoires or dites, key=lambda v: not v.get("date")))      # celle qui donne le jour d'abord
+
+
+def fusionner_infos_marche(infos_par_tranche: list, du_ccap: Collection[int] = ()) -> dict:
+    """Les faits du marché, réunis de ce que l'IA a lu dans chaque partie du dossier : une pièce, ou un morceau d'une longue pièce.
+    `du_ccap` : le rang des parties tirées du CCAP.
+
+    Chaque partie est lue à part et presque aucune ne parle de tout : celle qui ne dit rien d'un fait ne cache pas celle qui le dit. De deux
+    qui le disent, la première l'emporte (le règlement est lu avant le CCAP, l'acte d'engagement en dernier), sauf pour ce que fixe le contrat.
+    Les assurances demandées et les questions à l'acheteur s'ajoutent.
+
+    `lieu_execution` doit encore passer le contrôle sans IA (extrait retrouvé dans le RC ou le CCAP), que seule la finalisation peut faire :
+    elle a les pièces. Toutes les propositions sont donc gardées sous `lieu_execution_candidats` ; `controler_infos_marche` retient la
+    première qui passe et retire cette clé."""
+    parties = [partie or {} for partie in infos_par_tranche]
+    ccap_d_abord = sorted(range(len(parties)), key=lambda i: i not in du_ccap)
+    dits = {}
+    for fait in dict.fromkeys(fait for partie in parties for fait in partie):
+        rangs = ccap_d_abord if fait in _DU_CONTRAT else range(len(parties))
+        if valeurs := [parties[i][fait] for i in rangs if _dit(parties[i].get(fait))]:
+            dits[fait] = valeurs
+
+    infos = {fait: valeurs[0] for fait, valeurs in dits.items()}
+    infos |= {fait: next(filter(chiffre, dits[fait]), infos[fait]) for fait in _CHIFFRES & dits.keys()}
+    if "visite_site" in dits:
+        infos["visite_site"] = _visite(dits["visite_site"])
+    if "conditions_paiement" in dits:
+        infos["conditions_paiement"] = _completer(dits["conditions_paiement"])
+    if "assurances_specifiques" in dits:
+        infos["assurances_specifiques"] = list({" ".join(a.lower().split()): a for liste in dits["assurances_specifiques"] for a in liste}.values())
+    if len(dits.get("lieu_execution", [])) > 1:
+        infos["lieu_execution_candidats"] = dits["lieu_execution"]
+    questions = [partie["points_a_eclaircir"] for partie in parties if isinstance(partie.get("points_a_eclaircir"), list)]
+    if questions:                                                                  # huit en tout, prises tour à tour dans chaque partie
         from services.points_eclaircir import fusionner
-        infos["points_a_eclaircir"] = fusionner(*points)
-    if len(candidats) > 1:
-        infos["lieu_execution_candidats"] = candidats
-    return infos
+        infos["points_a_eclaircir"] = fusionner([q for rang in zip_longest(*questions) for q in rang if q])
+    return {fait: valeur for fait, valeur in infos.items() if valeur is not None}
+
+
+def _grille(grilles: list[list]) -> list:
+    """La première grille de critères où chacun a son poids ; à défaut la première : des pages les citent sans les pondérer."""
+    dites = [grille for grille in grilles if grille]
+    return next((grille for grille in dites if all(c.get("poids") for c in grille)), dites[0] if dites else [])
 
 
 class DCEAnalyzer:
@@ -480,7 +521,8 @@ class DCEAnalyzer:
 
         # Cas nominal : un seul appel (document(s) sous le seuil de tranche).
         if n == 1 and not lire_entete(call_texts[0]):
-            return _appel(call_texts[0], label, _tranche_cb(0))
+            seul = _appel(call_texts[0], label, _tranche_cb(0))
+            return {**seul, "infos_marche": fusionner_infos_marche([seul.get("infos_marche")])}
 
         # Document(s) volumineux → plusieurs tranches.
         if n > 1:
@@ -509,8 +551,9 @@ class DCEAnalyzer:
                     _tranche_cb(i)(1.0)
 
         merged: list[dict] = []
-        criteres: list = []
+        grilles: list = []
         faits: list = []
+        du_ccap: list = []
         additifs: list = []
         partial = False
         for i in range(n):
@@ -522,10 +565,11 @@ class DCEAnalyzer:
                 additifs.append({"texte": call_texts[i], "infos_marche": sub.get("infos_marche"),
                                  "criteres_jugement": sub.get("criteres_jugement")})
                 continue
+            if call_texts[i].startswith(ENTETE_CCAP):
+                du_ccap.append(len(faits))
             faits.append(sub.get("infos_marche"))
-            if not criteres and sub.get("criteres_jugement"):
-                criteres = sub["criteres_jugement"]
-        infos = fusionner_infos_marche(faits)
+            grilles.append(sub.get("criteres_jugement"))
+        infos = fusionner_infos_marche(faits, du_ccap)
 
         deduped = _dedup_requirements(merged)
         print(
@@ -535,7 +579,7 @@ class DCEAnalyzer:
         )
         result: dict = {
             "requirements": deduped,
-            "criteres_jugement": criteres,
+            "criteres_jugement": _grille(grilles),
             "infos_marche": infos,
             "chunked_passes": len(call_texts),
         }

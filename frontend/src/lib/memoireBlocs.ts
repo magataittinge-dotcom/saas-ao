@@ -217,6 +217,11 @@ function lireEnfants(n: NoeudLu): string {
 /** Relit une zone de saisie : inverse de `htmlFragments` (une zone non touchée rend son texte au caractère près). */
 export const texteDeLaSaisie = (racine: NoeudLu): string => lireEnfants(racine)
 
+/** Un texte collé tel qu'il s'écrira : le retour à la ligne de PowerPoint et le saut de page d'un PDF en deviennent un vrai, les
+ *  autres signes invisibles partent. Un Word n'en accepte aucun. */
+export const texteColle = (brut: string): string =>
+  brut.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n').replace(/(?![\t\n])[\p{Cc}\ufffe\uffff]/gu, '')
+
 // ── Tableaux : une cellule se corrige seule, ses barres et ses espaces ne bougent pas ───────────────────────────────
 
 /** Les morceaux d'une ligne de tableau, barres retirées, espaces gardés : `morceaux.join('|')` redonne la ligne. */

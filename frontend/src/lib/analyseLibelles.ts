@@ -11,12 +11,12 @@ const normaliser = (s: string) => {
   return t.replace(/^0+(?=\d)/, '')
 }
 
-/** Même règle que `rattache_au_lot` : « 01a » se rattache au lot 01 si le RC ne définit pas 01a comme lot. */
+/** Même règle que `rattache_au_lot` : « 01a » se rattache au lot 01, et « 01 » aux lots 01a et 01b, si le RC n’a pas de lot à ce numéro. */
 function rattache(etiquette: string, cible: string, lotsDuRc: readonly string[] | null): boolean {
   const t = normaliser(etiquette)
   if (t === cible) return true
-  const sousLot = /^(\d+)[a-z]$/.exec(t)
-  if (!sousLot || sousLot[1] !== cible || lotsDuRc === null) return false
+  const [entier, sousLot] = t.length > cible.length ? [cible, t] : [t, cible]
+  if (lotsDuRc === null || !/^\d+[a-z]$/.test(sousLot) || sousLot.slice(0, -1) !== entier) return false
   return !lotsDuRc.some((l) => l && normaliser(l) === t)
 }
 

@@ -15,14 +15,14 @@ router = APIRouter()
 
 
 def _doc_rank(doc: str) -> int:
-    """Ordre de lecture métier du DCE : RC → CCAP → AE → CCTP → prix → autres.
+    """Ordre de lecture métier du DCE : RC → CCAP ou CCP → AE → CCTP → prix → autres.
 
     Matching robuste aux sous-chaînes (« maRChé » ne matche pas RC,
     « chaussée » ne matche pas AE)."""
     d = doc.lower()
     if d.startswith("rc") or "règlement" in d or "reglement" in d:
         return 0
-    if "ccap" in d:
+    if "ccap" in d or "ccp" in d or "ccatp" in d:
         return 1
     if "acte" in d or d.startswith("ae"):
         return 2

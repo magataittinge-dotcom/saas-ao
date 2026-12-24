@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils'
 import BarreEtape, { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/project/BarreEtape'
 import VaultSavePrompt, { type VaultSuggestion } from '@/components/vault/VaultSavePrompt'
 import { takePendingUpload } from '@/lib/pendingUpload'
+import { preparerEnvois } from '@/lib/dossierGlisse'
+import { fichiersEcartes, nonOuverts, reunirNonEnvoyes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
 import { GabaritEtape, SectionEtape, ActionsBarreTel } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
@@ -27,11 +29,12 @@ import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
-import { estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
+import { estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
 import { ZoneDepot, SUITE_DEPOT, TitreDepot } from '@/components/depot/ZoneDepot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import CarteLotUnique from '@/components/depot/CarteLotUnique'
 import EntreeFichier from '@/components/depot/EntreeFichier'
+import FichiersNonEnvoyes from '@/components/depot/FichiersNonEnvoyes'
 import PiecesDeMemeNom from '@/components/depot/PiecesDeMemeNom'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
@@ -39,11 +42,10 @@ import { useLotsDuDepot } from '@/hooks/useLotsDuDepot'
 
 const UPLOAD_STEPS: StepDescriptor[] = [
   { key: 'uploading',       label: 'Transfert du dossier',   estimated_s: 30 },
-  { key: 'extracting_zip',  label: 'Extraction du ZIP',      estimated_s: 5 },
+  { key: 'extracting_zip',  label: 'Ouverture du dossier',   estimated_s: 5 },
   { key: 'extracting_text', label: 'Indexation des documents', estimated_s: 60 },
 ]
 
-const FORMATS_ACCEPTES = 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier'
 /** Au téléphone, la liste s'ouvre sur ses premières lignes (93 fichiers faisaient 8 000 px) ; « Afficher tout » la déplie. */
 const LIGNES_TEL = 8
 const TOUS = 'tous'
@@ -57,14 +59,17 @@ interface Props { project: Project }
 export default function StepUpload({ project }: Props) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [uploading, setUploading] = useState<Record<string, boolean>>({})
+  // Un second dossier peut être lâché pendant l'envoi du premier : l'écran attend la fin des deux.
+  const [depotsEnCours, setDepotsEnCours] = useState(0)
+  const anyUploading = depotsEnCours > 0
 
   // ─── Simple progress state ─────────────────────────────────────────────────
   const [phase, setPhase] = useState<Phase>('idle')
   const [displayPct, setDisplayPct] = useState(0)
   const [label, setLabel] = useState('')
   const [sublabel, setSublabel] = useState('')
-  const [uploadErrors, setUploadErrors] = useState<string[]>([])
+  const [nonEnvoyes, setNonEnvoyes] = useState<NonEnvoyes>(TOUT_EST_PARTI)
+  const [ouvertureArretee, setOuvertureArretee] = useState(false)
   const [uploadWarnings, setUploadWarnings] = useState<string[]>([])
   const [vaultPrompts, setVaultPrompts] = useState<VaultSuggestion[]>([])
   // Un dossier redéposé : ce qui y était déjà à l'identique, et les pièces de même nom au contenu différent (une question chacune).
@@ -101,7 +106,7 @@ export default function StepUpload({ project }: Props) {
       return data
     },
     // Pendant la lecture, les pièces reconnues apparaissent au fur et à mesure
-    refetchInterval: phase === 'processing' || lectureServeur ? 3000 : false,
+    refetchInterval: (q) => (phase === 'processing' || lectureServeur || q.state.data?.some((d) => d.en_lecture) ? 3000 : false),
   })
   const documents = useMemo(() => requeteDocuments.data ?? [], [requeteDocuments.data])
 
@@ -111,6 +116,14 @@ export default function StepUpload({ project }: Props) {
     queryClient.removeQueries({ queryKey: ['projects', project.id, 'lots'] })
     void relireAO(queryClient, project.id)
   }, [project.id, queryClient])
+
+  // Le texte d'une pièce a pu dire ce que son nom ne disait pas : la dernière ouverte, ce qui dépend du dossier se relit.
+  const aOuvrir = documents.some((d) => d.en_lecture)
+  const attendait = useRef(false)
+  useEffect(() => {
+    if (attendait.current && !aOuvrir) dossierModifie()
+    attendait.current = aOuvrir
+  }, [aOuvrir, dossierModifie])
 
   // ─── Cleanup on unmount ────────────────────────────────────────────────────
   useEffect(() => {
@@ -151,7 +164,7 @@ export default function StepUpload({ project }: Props) {
     },
     onError: () => {
       doneRef.current = true
-      setUploadErrors(prev => [...prev, 'L’analyse du dossier s’est arrêtée avant la fin. Vos fichiers sont conservés : déposez-les à nouveau pour reprendre.'])
+      setOuvertureArretee(true)
       setPhase('idle')
       if (safetyRef.current) { clearTimeout(safetyRef.current); safetyRef.current = null }
     },
@@ -180,7 +193,7 @@ export default function StepUpload({ project }: Props) {
 
     setPhase('processing')
     setDisplayPct(prev => Math.max(prev, 25))
-    setLabel('Ouverture de l’archive…')
+    setLabel('Ouverture du dossier…')
     setSublabel('')
 
     // Hard timeout safety net (10 minutes) in case neither SSE nor fallback
@@ -198,26 +211,27 @@ export default function StepUpload({ project }: Props) {
 
   // ─── File drop handler ─────────────────────────────────────────────────────
   const onDrop = useCallback(
-    async (acceptedFiles: File[]) => {
-      if (acceptedFiles.length === 0) return
-      setUploadErrors([])
+    async (deposes: File[], laisses: NonEnvoyes) => {
+      setNonEnvoyes(laisses)
+      if (deposes.length === 0) return
+      setOuvertureArretee(false)
       setUploadWarnings([])
       setDejaPresentes([])
-      const largestSize = acceptedFiles.reduce((m, f) => Math.max(m, f.size), 0)
+      const poids = deposes.reduce((somme, f) => somme + f.size, 0)
       const MB = 1024 * 1024
       const GB = 1024 * MB
-      const mb = Math.round(largestSize / MB)
-      if (largestSize > 1 * GB) {
+      const mb = Math.round(poids / MB)
+      if (poids > 1 * GB) {
         setLargeFileNotice({
           tone: 'orange',
           message: `Dossier très volumineux détecté (${mb} Mo). Envoi jusqu’à 15 minutes selon votre connexion. Restez sur cette page.`,
         })
-      } else if (largestSize > 500 * MB) {
+      } else if (poids > 500 * MB) {
         setLargeFileNotice({
           tone: 'cyan',
           message: 'Envoi volumineux, ~3-7 minutes. Ne fermez pas l’onglet.',
         })
-      } else if (largestSize > 100 * MB) {
+      } else if (poids > 100 * MB) {
         setLargeFileNotice({
           tone: 'cyan',
           message: 'Envoi en cours, ~1-3 minutes.',
@@ -225,22 +239,24 @@ export default function StepUpload({ project }: Props) {
       } else {
         setLargeFileNotice(null)
       }
+      setDepotsEnCours((n) => n + 1)
       setPhase('uploading')
       setDisplayPct(0)
-      setLabel('Envoi des fichiers…')
+      setLabel('Préparation du dossier…')
       setSublabel('')
       processingStartedRef.current = false
       doneRef.current = false
       lastProgressUpdateRef.current = 0
 
-      const errors: string[] = []
+      const { envois, illisibles } = await preparerEnvois(deposes, (part) => setSublabel(`Préparation du dossier, ${Math.round(part * 100)}\u00a0%`))
+      setLabel('Envoi des fichiers…')
+      setSublabel('')
+      let echoues = TOUT_EST_PARTI
       const warnings: string[] = []
-      const envois: ReponseDepot[] = []
+      const reponses: ReponseDepot[] = []
       let hasZip = false
 
-      for (let i = 0; i < acceptedFiles.length; i++) {
-        const file = acceptedFiles[i]
-        setUploading((prev) => ({ ...prev, [file.name]: true }))
+      for (const [i, { nom, fichier: file, nombre }] of envois.entries()) {
         if (file.name.toLowerCase().endsWith('.zip')) hasZip = true
         try {
           const result = await envoyerEnPatientant(() => uploadService.uploadProjectDocument(
@@ -252,7 +268,7 @@ export default function StepUpload({ project }: Props) {
               lastProgressUpdateRef.current = now
 
               const filePct = total > 0 ? loaded / total : 0
-              const overallPct = ((i + filePct) / acceptedFiles.length) * 100
+              const overallPct = ((i + filePct) / envois.length) * 100
               const mapped = Math.round(Math.min(overallPct, 100) * 0.25)
               // max : la réception serveur (SSE) peut être devant l'envoi
               // axios throttlé — jamais de retour en arrière.
@@ -265,7 +281,7 @@ export default function StepUpload({ project }: Props) {
               }
             },
           ), (secondes) => setSublabel(secondes > 0 ? `L’envoi reprend dans ${secondes}\u00a0s` : ''))
-          envois.push(result)
+          reponses.push(result)
           if (result && typeof result === 'object' && 'warnings' in result) {
             const w = (result as { warnings?: string[] }).warnings
             if (w && w.length > 0) warnings.push(...w)
@@ -283,14 +299,14 @@ export default function StepUpload({ project }: Props) {
           }
           queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] })
         } catch (err) {
-          errors.push(`${file.name} : ${await messageErreur(err, 'l’envoi n’a pas abouti. Vérifiez votre connexion, puis déposez-le à nouveau.')}`)
-        } finally {
-          setUploading((prev) => ({ ...prev, [file.name]: false }))
+          const phrase = `${nom}\u00a0: ${await messageErreur(err, 'l’envoi n’a pas abouti. Vérifiez votre connexion, puis déposez-le à nouveau.')}`
+          echoues = reunirNonEnvoyes(echoues, { nombre, phrases: [phrase], aReprendre: true })
         }
       }
+      setDepotsEnCours((n) => n - 1)
+      setNonEnvoyes((prev) => [nonOuverts(illisibles), echoues].reduce(reunirNonEnvoyes, prev))
 
-      if (errors.length > 0) {
-        setUploadErrors(errors)
+      if (echoues.nombre > 0) {
         if (animRef.current) { clearInterval(animRef.current); animRef.current = null }
         if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
         if (safetyRef.current) { clearTimeout(safetyRef.current); safetyRef.current = null }
@@ -304,7 +320,7 @@ export default function StepUpload({ project }: Props) {
         setLargeFileNotice(null)
       }
 
-      const constat = reunirConstats(envois)
+      const constat = reunirConstats(reponses)
       setDejaPresentes(constat.dejaPresentes)
       setRemplacements((prev) => [...prev, ...constat.remplacements])
       if (warnings.length > 0) setUploadWarnings(warnings)
@@ -316,38 +332,16 @@ export default function StepUpload({ project }: Props) {
   // C15 — fichier déposé sur l'écran d'accueil (premier AO offert) :
   // récupéré une seule fois au montage et uploadé automatiquement.
   useEffect(() => {
-    const pending = takePendingUpload()
-    if (pending.length > 0) onDrop(pending)
+    const depot = takePendingUpload()
+    if (depot) void onDrop(depot.fichiers, depot.ecartes)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    onDrop,
-    onDropRejected: (files) => {
-      const msgs = files.map((f) => {
-        const name = f.file.name.toLowerCase()
-        if (name.endsWith('.rar') || name.endsWith('.7z')) {
-          return `${f.file.name} : les archives .rar et .7z ne sont pas lues. Convertissez-la en .zip, puis déposez-la.`
-        }
-        if (f.errors.some((e) => e.code === 'file-too-large')) return `${f.file.name} : ce fichier dépasse 2 Go.`
-        return `${f.file.name} : ce format n’est pas lu. ${FORMATS_ACCEPTES}.`
-      })
-      setUploadErrors(msgs)
-    },
+    onDrop: (deposes, refus) => { void onDrop(deposes, fichiersEcartes(refus, deposes.length === 0)) },
     noClick: true,
-    accept: {
-      'application/pdf':        ['.pdf'],
-      'application/msword':     ['.doc'],
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
-      'application/vnd.ms-excel':                                                ['.xls'],
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':       ['.xlsx'],
-      'application/vnd.ms-excel.sheet.macroEnabled.12':                          ['.xlsm'],
-      'application/vnd.oasis.opendocument.spreadsheet': ['.ods'],
-      'application/zip':              ['.zip'],
-      'application/x-zip-compressed': ['.zip'],
-      'application/octet-stream':     ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.zip', '.ods'],
-    },
-    maxSize: 2 * 1024 * 1024 * 1024,
+    accept: FORMATS_ACCEPTES,
+    maxSize: POIDS_MAX,
   })
 
   const changerType = async (doc: ProjectDocument, type: ProjectDocumentType) => {
@@ -361,7 +355,6 @@ export default function StepUpload({ project }: Props) {
   }
 
   const hasDocuments = documents.length > 0
-  const anyUploading = Object.values(uploading).some(Boolean)
   const isProcessing = phase !== 'idle' || lectureServeur
   const enLecture = phase === 'uploading' || phase === 'processing' || phase === 'done' || lectureServeur
 
@@ -442,7 +435,7 @@ export default function StepUpload({ project }: Props) {
           onChange={(v) => { setTypeEnEdition(null); void changerType(doc, v as ProjectDocumentType) }}
           options={optionsType(doc.type).map(({ value, label: l }) => ({ valeur: value, libelle: l }))}
         />
-      ) : <span className="text-fg-2">{libelleType(valeurListe(doc.type))}</span>),
+      ) : <span className="text-fg-2">{reconnueComme(doc)}</span>),
     },
     { cle: 'taille', titre: 'Taille', nombre: true, tel: true, classe: 'md:w-28', rendu: (doc) => tailleFichier(doc.file_size) },
     {
@@ -464,11 +457,6 @@ export default function StepUpload({ project }: Props) {
     <Bouton variante="principal" onClick={lireLeLotUnique} disabled={lecture.isAnalyzing}>
       Analyser le dossier
     </Bouton>
-  )
-  const erreursEnvoi = uploadErrors.length > 0 && (
-    <Message ton="erreur" titre={uploadErrors.length > 1 ? 'Ces fichiers n’ont pas été envoyés' : 'Ce fichier n’a pas été envoyé'} onFermer={() => setUploadErrors([])}>
-      <ul className="grid gap-0.5">{uploadErrors.map((err, i) => <li key={i} className="break-words">{err}</li>)}</ul>
-    </Message>
   )
 
   return (
@@ -538,18 +526,23 @@ export default function StepUpload({ project }: Props) {
                     entree={<EntreeFichier {...getInputProps()} />}
                     survol={isDragActive}
                     titre={isDragActive ? 'Lâchez les fichiers ici' : <TitreDepot />}
-                    phrase={<>Le <Sigle code="DCE" /> entier en ZIP, tel que vous l’avez téléchargé, ou plusieurs fichiers à la fois.</>}
+                    phrase={<>Le <Sigle code="DCE" /> entier, en ZIP ou décompressé, ou plusieurs fichiers à la fois.</>}
                     className="md:min-h-72"
                     bouton={<Bouton variante={enLecture ? 'secondaire' : 'principal'} onClick={open} disabled={anyUploading}>Choisir des fichiers</Bouton>}
-                    formats={FORMATS_ACCEPTES}
+                    formats={FORMATS_DEPOT}
                     suite={SUITE_DEPOT}
                   />
                 )}
 
                 {largeFileNotice && phase === 'uploading' && <Message ton="info">{largeFileNotice.message}</Message>}
-                {erreursEnvoi}
+                <FichiersNonEnvoyes fichiers={nonEnvoyes} onFermer={() => setNonEnvoyes(TOUT_EST_PARTI)} />
+                {ouvertureArretee && (
+                  <Message ton="erreur" titre="L’ouverture du dossier s’est arrêtée avant la fin" onFermer={() => setOuvertureArretee(false)}>
+                    Vos fichiers sont conservés{'\u00a0'}: déposez-les à nouveau pour reprendre.
+                  </Message>
+                )}
                 {uploadWarnings.length > 0 && (
-                  <Message ton="attention" titre="Certains fichiers de l’archive n’ont pas pu être ouverts" onFermer={() => setUploadWarnings([])}>
+                  <Message ton="attention" titre="Certains fichiers n’ont pas pu être ouverts" onFermer={() => setUploadWarnings([])}>
                     <ul className="grid gap-0.5">{uploadWarnings.map((w, i) => <li key={i} className="break-words">{w}</li>)}</ul>
                   </Message>
                 )}
@@ -616,7 +609,10 @@ export default function StepUpload({ project }: Props) {
                         <CircleHelp aria-hidden size={14} />
                         {nbAClasser > 1 ? `${nbAClasser} fichiers à classer` : '1 fichier à classer'}
                       </span>
-                      <span>{nbAClasser > 1 ? 'Ils sont en tête de liste : indiquez ce qu’ils sont.' : 'Il est en tête de liste : indiquez ce qu’il est.'}</span>
+                      <span>
+                        {nbAClasser > 1 ? 'Ils sont en tête de liste : indiquez ce qu’ils sont.' : 'Il est en tête de liste : indiquez ce qu’il est.'}
+                        {' L’analyse ne lit pas ce qui reste sous « Autre ».'}
+                      </span>
                     </p>
                   )}
                   {erreurType && <Message ton="erreur" titre="Le type de ce fichier n’a pas changé" onFermer={() => setErreurType(null)}>{erreurType}</Message>}
@@ -636,7 +632,7 @@ export default function StepUpload({ project }: Props) {
                       <Bouton variante="secondaire" onClick={() => setToutAfficher(true)}>Afficher les {lignes.length} fichiers</Bouton>
                     </div>
                   )}
-                  <p className="text-xs text-fg-3 max-md:hidden">Pour ajouter une pièce ou un additif de l’acheteur, glissez-le sur la liste. {FORMATS_ACCEPTES}.</p>
+                  <p className="text-xs text-fg-3 max-md:hidden">Pour ajouter une pièce ou un additif de l’acheteur, glissez-le sur la liste. {FORMATS_DEPOT}.</p>
                 </SectionEtape>
               )}
             </div>

@@ -12,11 +12,12 @@
 //                  l'acheteur a modifiée → elle seule entre, et remplace l'ancienne au clic. Un lot analysé, l'acheteur reporte
 //                  sa remise dans un règlement corrigé → l'écran le dit, une nouvelle analyse donne la nouvelle date, et les
 //                  exigences confirmées le restent.
-// F (ordinateur, puis un écran au téléphone) : deux lots menés ensemble. On travaille sur l'un pendant que Synorix analyse ou
+// F (ordinateur, puis un écran au téléphone) : le dossier décompressé se glisse tel quel, chaque pièce garde le lot de son
+//                  sous-dossier ; puis deux lots menés ensemble. On travaille sur l'un pendant que Synorix analyse ou
 //                  rédige l'autre ; chacun garde son plan et son mémoire, même quand un collègue ouvre l'autre lot.
 // Mode d'emploi : e2e/LISEZMOI.md. Lancement : `npm run e2e:2` (dans frontend/).
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -75,11 +76,10 @@ function fabriquerDossiers() {
   if (r.status !== 0) throw new Echec('dossier inventé : ' + (r.stderr || r.stdout).slice(-400))
   const f = r.stdout.trim().split('\n')
   // Le dossier du premier test, sous le nom de ce test (le nom de l'AO vient du nom de l'archive).
-  const copie = (nom, source = f[0]) => { const d = path.join(TRAVAIL, 'dce', `${MARQUE} ${nom}.zip`); copyFileSync(source, d); return d }
-  const deuxLots = f.find((x) => x.endsWith('deux lots.zip'))
+  const copie = (nom) => { const d = path.join(TRAVAIL, 'dce', `${MARQUE} ${nom}.zip`); copyFileSync(f[0], d); return d }
   return {
     coffre: copie('coffre'), quota: copie('quota'), quotaTel: copie('quota tel'),
-    deuxLots, lotsEnsemble: copie('lots ensemble', deuxLots), attestation: f.find((x) => x.includes('Attestation')), dpgfRemplie: f.find((x) => x.includes('chiffrage')),
+    deuxLots: f.find((x) => x.endsWith('deux lots.zip')), lotsEnsemble: path.join(TRAVAIL, 'dce', `${MARQUE} lots ensemble`), attestation: f.find((x) => x.includes('Attestation')), dpgfRemplie: f.find((x) => x.includes('chiffrage')),
     // L'AO prend le nom du premier fichier ; le règlement, qui nomme les lots, part en dernier.
     separees: readdirSync(path.join(TRAVAIL, 'dce', 'pieces-separees'))
       .sort((a, b) => (b.startsWith(MARQUE) - a.startsWith(MARQUE)) || (a.startsWith('RC') - b.startsWith('RC')) || a.localeCompare(b))
@@ -251,14 +251,24 @@ function lireZip(fichier, temoin) {
 }
 
 // ── Les gestes communs ──────────────────────────────────────────────────────
-async function deposer(ctx, zip) {
+async function deposer(ctx, source) {
   const { page } = ctx
+  const estUnDossier = statSync(source).isDirectory()
+  let envois = 0
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/documents')) envois++ })
   await page.goto(BASE + '/projects/new', { waitUntil: 'domcontentloaded' })
   await controler(ctx, 'nouveau', { titre: TITRES.nouveau, principal: false })
-  const [choix] = await Promise.all([page.waitForEvent('filechooser'), bouton(page, VERBES.zoneDepot).click()])
-  await choix.setFiles(zip)
+  if (estUnDossier) await lacher(page, page.locator('[data-zone-depot]'), source)
+  else {
+    const [choix] = await Promise.all([page.waitForEvent('filechooser'), bouton(page, VERBES.zoneDepot).click()])
+    await choix.setFiles(source)
+  }
   await page.waitForURL(/\/projects\/[0-9a-f-]{36}\/upload/, { timeout: 60_000 })
   ctx.id = page.url().match(/projects\/([0-9a-f-]{36})/)[1]
+  if (estUnDossier) {
+    await dossierRange(ctx)
+    if (envois !== 1) throw new Echec(`dossier glissé : ${envois} envois, attendu un seul`)
+  }
   await controler(ctx, 'depot', { titre: TITRES.depot, fil: FIL[0] })
   await suivant(ctx, FIL[1])
   await page.waitForURL(/\/lots$/, { timeout: 30_000 })
@@ -267,6 +277,34 @@ async function deposer(ctx, zip) {
 }
 
 /** La liste des lots est là. Tant que le serveur les cherche, l'écran le dit, sans bouton pour analyser, et relit toutes les 2 s. */
+/** Un dossier de l'ordinateur, lâché sur la zone de dépôt : le navigateur le parcourt lui-même, comme sous la souris. */
+async function lacher(page, zone, dossier) {
+  const { x, y, width, height } = await zone.boundingBox()
+  const cdp = await page.context().newCDPSession(page)
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await cdp.send('Input.dispatchDragEvent', { type, x: x + width / 2, y: y + height / 2, data: { items: [], files: [dossier], dragOperationsMask: 1 } })
+  }
+  await cdp.detach()
+}
+
+/** Chaque pièce garde le lot de son sous-dossier et prend le type que dit son nom, ou son texte ; ce qui n'est pas lu est dit. */
+async function dossierRange(ctx) {
+  const { page } = ctx
+  await page.getByText(M.formatNonLu).waitFor({ timeout: 15_000 })
+  const attendues = [
+    "Acte d'engagement - Lot 1.docx : acte_engagement_template, 1", "Acte d'engagement - Lot 2.docx : acte_engagement_template, 2",
+    'CCAP.pdf : ccap, all', 'DPGF - Lot 1.xlsx : dpgf_template, 1', 'DPGF - Lot 2.xlsx : dpgf_template, 2',
+    'Document1.pdf : cctp, all', 'RC - Reglement de la consultation.pdf : rc, all',
+  ].join('\n')
+  let vues = ''
+  await jusqua(`les pièces du dossier glissé sont rangées, attendu :\n${attendues}\n`, async () => {
+    const pieces = (await api_(page, 'GET', `/api/projects/${ctx.id}/documents`)).corps ?? []
+    vues = pieces.map((p) => `${p.file_name} : ${p.type}, ${(p.related_lots ?? []).join(' ')}`).sort().join('\n')
+    return vues === attendues
+  }, 45).catch((e) => { throw new Echec(`${e.message}\nvu :\n${vues}`) })
+  ctx.faits.push('un dossier décompressé glissé tel quel : un seul envoi, chaque pièce avec son lot et son type, le plan DWG dit non lu')
+}
+
 const premierLot = (page) => page.getByRole('button', { name: /^Lot 0/ }).first()
 
 /** L'analyse finie, l'écran Décider propose « On y va ». */

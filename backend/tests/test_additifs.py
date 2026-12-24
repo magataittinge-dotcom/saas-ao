@@ -60,7 +60,8 @@ Informations complémentaires.pdf|Renseignements complémentaires 1.pdf|Précisi
 Complément au DCE.pdf|Report de la date limite.pdf|Report DLRO.pdf|Prolongation du délai de remise.pdf|Avis de report.pdf
 Nouvelle date de remise des offres.pdf|Modification de la date limite.pdf|Modifications du DCE.pdf|Modif DCE 1.pdf|Mise à jour dates.pdf
 Additif n°1 - visite de site.pdf|Réponses questions - visite obligatoire.pdf|Report de la visite sur site.pdf
-Additif n°2 - plan de masse.pdf|Modification du règlement.pdf""".replace("\n", "|").split("|")
+Additif n°2 - plan de masse.pdf|Modification du règlement.pdf|Courrier de report.pdf|Lettre de prolongation.docx|Précisions suite aux questions.pdf
+Precisions DCE.pdf|Message PLACE.pdf|Message de l'acheteur n°2.pdf""".replace("\n", "|").split("|")
 AUTRES = {
     # Une pièce refaite est cette pièce, pas un additif
     "RC rectificatif.pdf": "rc", "RC modifié.pdf": "rc", "CCTP lot 3 rectificatif.pdf": "cctp", "CCAP modificatif.pdf": "ccap",
@@ -76,7 +77,8 @@ AUTRES = {
     "Mémoire en réponse.docx": "autre", "Réponse technique.docx": "autre", "Réponse entreprise.pdf": "autre", "QR code accès.pdf": "autre",
     "Report de charges fondations.pdf": "autre", "Avis d'appel public à la concurrence.pdf": "autre", "Avis.pdf": "autre",
     "Note de calcul.pdf": "autre", "Fiche de renseignements.pdf": "autre", "Délai global.pdf": "autre", "Liste des entreprises.pdf": "autre",
-    "CCTP lot 12 - Informations.pdf": "cctp", "Règlement de la consultation.pdf": "rc",
+    "CCTP lot 12 - Informations.pdf": "cctp", "Règlement de la consultation.pdf": "rc", "Précisions techniques.pdf": "autre",
+    "Plan de la place.pdf": "plan", "Courrier entreprise.pdf": "autre",
 }
 
 
@@ -135,7 +137,7 @@ DOSSIER = {
     "conditions_paiement": {"delai_jours": 30, "avance_pct": 5, "acomptes": "mensuel"}, "lieu_execution": {"adresse": "Reims"}}
 GRILLE = [{"nom": "Prix", "poids": 60}, {"nom": "Valeur technique", "poids": 40}]
 MOITIE = [{"nom": "Prix", "poids": 50}, {"nom": "Valeur technique", "poids": 50}]
-REMISE = "date_limite_reponse"
+REMISE, HEURE = "date_limite_reponse", "heure_limite_reponse"
 
 
 def _lecture(texte, grille=None, pieces=(), nom="Additif n°1.pdf", jours=0, **faits):
@@ -146,28 +148,41 @@ def _lecture(texte, grille=None, pieces=(), nom="Additif n°1.pdf", jours=0, **f
 def _change(*lectures, infos=None, grille=GRILLE):
     """Ce qui a changé des faits et de la grille, sans les traces."""
     avant = DOSSIER if infos is None else infos
-    apres, criteres = corriger(avant, grille, lectures)
+    apres, criteres = corriger(avant, grille, lectures, DOCS)
     traces = apres.pop("additifs", {})
     return {k: v for k, v in apres.items() if avant.get(k) != v} | ({"criteres": criteres} if criteres != grille else {}), traces
 
 
 @pytest.mark.parametrize("texte,propose,attendu", [
     # La remise : la nouvelle date, jamais celle qu'elle remplace, ni celle d'une visite ou d'une question
-    ("Remise des offres : Au lieu du 12/03/2027 à 10h00. Lire 19/03/2027 à 11h30 au plus tard.", {REMISE: "2027-03-19"}, {REMISE: "2027-03-19"}),
+    ("Remise des offres : Au lieu du 12/03/2027 à 10h00. Lire 19/03/2027 à 11h30 au plus tard.", {REMISE: "2027-03-19"},
+     {REMISE: "2027-03-19", HEURE: "11h30"}),
     ("La date limite de remise des offres, fixée au 12 mars 2027 à 12h00, est reportée au vendredi 19 mars 2027.", {REMISE: "19/03/2027"},
      {REMISE: "2027-03-19"}),
     ("Nouvelle échéance : 19.03.27 à 12h00\n\nQuestion n°1 : la visite est-elle obligatoire ?", {REMISE: "2027-03-19"}, {REMISE: "2027-03-19"}),
-    ("Au 19/03/2027 à 11h30 : nouvelle limite de remise des offres.", {REMISE: "2027-03-19"}, {REMISE: "2027-03-19"}),
+    ("Au 19/03/2027 à 11h30 : nouvelle limite de remise des offres.", {REMISE: "2027-03-19"}, {REMISE: "2027-03-19", HEURE: "11h30"}),
     ("La date limite de remise des offres reste fixée au 12 mars 2027.", {REMISE: "2027-03-12"}, {}),
     ("La remise des offres est reportée.", {REMISE: "2027-03-19"}, {}),
+    # Écrite sans son année, que l'IA devine
+    ("La remise des offres est reportée au vendredi 19 mars à 11h30.", {REMISE: "2025-03-19"}, {REMISE: "2027-03-19", HEURE: "11h30"}),
+    ("La remise des offres est reportée au 19 mars.", {REMISE: "2025-03-19"}, {REMISE: "2027-03-19"}),
+    ("La remise des offres est maintenue au 12 mars.", {REMISE: "2025-03-12"}, {}),
     ("La remise des offres prévue le 05/03/2027 à 12h00 est reportée au 12/03/2027.", {REMISE: "2027-03-05"}, {}),
     ("Remise des offres : lire 12/03/2027 au lieu du 05/03/2027.", {REMISE: "2027-03-05"}, {}),
     ("La visite obligatoire est reportée au 22/02/2027.", {REMISE: "2027-02-22"}, {}),
+    ("L'ouverture des plis est reportée au 19/03/2027 à 14h00.", {REMISE: "2027-03-19"}, {}),
     ("Question 1 : la remise des offres peut-elle être reportée au 19/03/2027 ?\nRéponse : non.", {REMISE: "2027-03-19"}, {}),
     ("Les demandes de renseignements sont reçues jusqu'au 08/03/2027.", {"date_limite_questions": "2027-03-08"}, {"date_limite_questions": "2027-03-08"}),
+    # Son heure seule, le même jour, que l'IA ne rend pas
+    ("L'heure limite de remise des offres du 12/03/2027 est avancée de 12h00 à 9h30.", {REMISE: "2027-03-12"}, {HEURE: "9h30"}),
+    ("L'heure limite de dépôt des plis est reportée à 17h00.", {}, {HEURE: "17h00"}),
+    ("La remise des offres reste fixée au 12/03/2027 à 12h00. Visite possible à 9h00.", {REMISE: "2027-03-12"}, {}),
+    ("La séance d'ouverture des plis est avancée à 9h00.", {}, {}),
     # La visite
     ("La visite du site est reportée au 22/02/2027 à 9h.", {"visite_site": {"obligatoire": False, "date": "2027-02-22", "details": "Le 22/02/2027 à 9h"}},
      {"visite_site": {"obligatoire": False, "date": "2027-02-22", "details": "Le 22/02/2027 à 9h"}}),
+    ("La visite du site est reportée au lundi 22 février.", {"visite_site": {"date": "2025-02-22", "details": "Le lundi 22 février"}},
+     {"visite_site": {"obligatoire": False, "date": "2027-02-22", "details": "Le lundi 22 février"}}),
     ("Question 4 : La visite est-elle obligatoire ?\nRéponse : Oui.", {"visite_site": {"obligatoire": True, "date": None, "details": None}},
      {"visite_site": DOSSIER["visite_site"] | {"obligatoire": True}}),
     ("La visite du site n'est pas obligatoire.", {"visite_site": {"obligatoire": False}}, {}),
@@ -238,6 +253,24 @@ def test_un_additif_qui_revient_au_dossier_ne_laisse_rien_de_change():
     assert _change(premier, retour) == ({}, {})
 
 
+DATE, AVANCE = "La remise des offres est reportée au 19/03/2027.", "L'heure limite de remise des offres est avancée à 9h30."
+RETOUR = "L'heure limite de remise des offres est ramenée à 12h00."
+
+
+@pytest.mark.parametrize("textes,change,sources", [
+    ((DATE, AVANCE), {REMISE: "2027-03-19", HEURE: "9h30"}, {REMISE: "1.pdf", HEURE: "2.pdf"}),
+    ((AVANCE, DATE), {REMISE: "2027-03-19", HEURE: "9h30"}, {REMISE: "2.pdf", HEURE: "1.pdf"}),
+    ((AVANCE, "La remise des offres est reportée au 19/03/2027 à 9h30."), {REMISE: "2027-03-19", HEURE: "9h30"}, {REMISE: "2.pdf", HEURE: "2.pdf"}),
+    ((AVANCE, "La remise des offres est reportée au 19/03/2027 à 12h00."), {REMISE: "2027-03-19"}, {REMISE: "2.pdf"}),
+    ((AVANCE, RETOUR), {}, {})])
+def test_le_jour_et_l_heure_se_suivent_d_un_additif_a_l_autre(textes, change, sources):
+    """Un report qui ne dit pas d'heure garde la dernière ; un additif qui la redit en devient la source."""
+    lectures = [_lecture(t, nom=f"{n}.pdf", **{REMISE: "2027-03-19"} if "19/03" in t else {}) for n, t in enumerate(textes, start=1)]
+    apres, traces = _change(*lectures)
+    assert (apres, {fait: t["source"]["document"] for fait, t in traces.items()}) == (change, sources)
+    assert {fait: t["avant"] for fait, t in traces.items()} == {f: {REMISE: "12/03/2027", HEURE: "12h00"}[f] for f in sources}
+
+
 def test_un_reglement_plus_recent_que_l_additif_garde_ses_faits():
     """L'acheteur a publié ensuite un règlement à jour : l'additif d'avant ne le corrige plus. Son CCAP, lui, n'a pas bougé."""
     texte = "Remise des offres : le 19/03/2027. Le délai d'exécution est porté à 16 mois. Critères : prix 50 %, valeur technique 50 %."
@@ -246,6 +279,7 @@ def test_un_reglement_plus_recent_que_l_additif_garde_ses_faits():
     assert _change(_lecture(texte, MOITIE, [_doc("CCAP.pdf", 1, "ccap")], **faits))[0] == {REMISE: "2027-03-19", "criteres": MOITIE}
     # Ce que ce règlement ne dit pas, l'additif le dit encore
     assert _change(_lecture(texte, MOITIE, [_doc("RC.pdf", 1, "rc")], **faits), infos={}, grille=[])[0] == faits | {"criteres": MOITIE}
+    assert _change(_lecture(AVANCE, None, [_doc("RC.pdf", 1, "rc")])) == ({}, {})
 
 
 @pytest.mark.parametrize("infos,propose", [(None, None), ({}, []), ({"visite_site": "non"}, {"visite_site": ["?"], "conditions_paiement": 3, REMISE: 20270319})])
@@ -352,7 +386,7 @@ def test_un_second_additif_se_lit_seul_a_son_tour(client, dossier):
     assert (remise["date"], grille) == ("2027-03-26", [50, 50]) and "Article 1" in articles, "l'article 14 du second"
     traces = _lire(client)["infos_marche"]["additifs"]
     assert {fait: (t["source"]["document"], t["avant"]) for fait, t in traces.items()} == {
-        "date_limite_reponse": ("Additif n°2.pdf", "12/03/2027"), "criteres_jugement": ("Additif n°1.pdf", [{"nom": "Prix", "poids": 60}, {"nom": "Valeur technique", "poids": 40}])}
+        REMISE: ("Additif n°2.pdf", "12/03/2027"), HEURE: ("Additif n°2.pdf", "12h00"), "criteres_jugement": ("Additif n°1.pdf", [{"nom": "Prix", "poids": 60}, {"nom": "Valeur technique", "poids": 40}])}
 
 
 ENTIER = ["passe1-admin-tranche1/2", "passe1-admin-tranche2/2", "passe2-lot1-commun-tranche1/1", "passe2-lot1"]
@@ -410,7 +444,8 @@ def test_les_autres_lots_analyses_suivent_la_nouvelle_date(client, dossier):
     _analyser(client, "lot1", "lot2")
     _publier(dossier)
     _analyser(client, "lot1")
-    champs = client.get(f"/api/projects/{AO}/critical-fields?lot=lot2").json()["fields"]
+    dossier.expire_all()
+    champs = dossier.get(Project, AO).critical_fields["lot2"]
     assert champs["date_limite_remise"]["value"] == {"date": "2027-03-19", "heure": "11h30"}
     assert _changements(client) == {"lot2": {"Additif n°1.pdf": "ajout"}}, "ses prescriptions restent à lire"
 
@@ -449,6 +484,44 @@ def test_une_autre_heure_du_meme_jour_est_un_choix_du_client(client, dossier):
     _analyser(client, "lot1")
     lu = _lire(client)
     assert (lu["echeance"], lu["echeance_dossier"]) == ({"date": "2027-03-12", "heure": "09h00"}, {"date": "2027-03-19", "heure": "11h30"})
+
+
+HEURE_AVANCEE = "ADDITIF n°1\nL'heure limite de remise des offres du 12/03/2027 est avancée de 12h00 à 9h30."
+
+
+@pytest.mark.parametrize("saisie,heure,retenue", [(None, None, "9h30"), ("2027-03-12", None, "9h30"), ("2027-03-12", "12h00", "9h30"), ("2027-03-12", "11h00", "11h00")])
+@pytest.mark.parametrize("publie", ["avec le dossier", "après l'analyse"])
+def test_un_additif_qui_n_avance_que_l_heure_n_est_pas_ignore(client, dossier, publie, saisie, heure, retenue):
+    """Le même jour, midi devenu 9 h 30 : l'IA ne rend que le jour, et le client déposait après la clôture. 11 h, saisi par lui, reste son choix."""
+    projet = dossier.get(Project, AO)
+    projet.deadline, projet.deadline_heure = saisie and date.fromisoformat(saisie), heure
+    dossier.commit()
+    if publie == "après l'analyse":
+        _analyser(client, "lot1", "lot2")
+    _publier(dossier, texte=HEURE_AVANCEE)
+    _analyser(client, "lot1")
+    lu = _lire(client)
+    assert lu["echeance"] == {"date": "2027-03-12", "heure": retenue}
+    assert lu["echeance_dossier"] == (None if retenue == "9h30" else {"date": "2027-03-12", "heure": "9h30"})
+    trace = lu["infos_marche"]["additifs"]
+    assert (list(trace), trace[HEURE]["avant"], trace[HEURE]["source"]["document"]) == ([HEURE], "12h00", "Additif n°1.pdf")
+    dossier.expire_all()
+    champs = {lot: lus["date_limite_remise"] for lot, lus in dossier.get(Project, AO).critical_fields.items()}
+    assert set(champs) == ({"lot1"} if publie == "avec le dossier" else {"lot1", "lot2"}), "les lots déjà analysés suivent"
+    assert all(c["value"] == {"date": "2027-03-12", "heure": "9h30"} and "avancée de 12h00 à 9h30" in c["source"]["excerpt"] for c in champs.values())
+    corps = dossier.query(Notification).filter_by(type="analysis_ready").order_by(Notification.created_at.desc()).first().corps
+    dite = " La remise des offres passe au 12/03/2027 à 9h30, au lieu du 12/03/2027 à 12h00." in corps
+    assert dite is (retenue == "9h30" and (heure == "12h00" or publie == "après l'analyse"))
+
+
+def test_l_additif_retire_rend_l_heure_du_reglement(client, dossier):
+    _publier(dossier, texte=HEURE_AVANCEE)
+    _analyser(client, "lot1")
+    dossier.query(ProjectDocument).filter_by(type="additif").delete()
+    dossier.commit()
+    _analyser(client, "lot1")
+    lu = _lire(client)
+    assert lu["echeance"] == {"date": "2027-03-12", "heure": "12h00"} and not {HEURE, "additifs"} & lu["infos_marche"].keys()
 
 
 def test_la_notification_dit_la_date_qui_change(client, dossier):
@@ -556,7 +629,7 @@ def test_une_piece_piegee_ne_dicte_pas_ce_que_l_application_range(client, ao, mo
 
 def _corrige(texte, grille=None, **faits):
     """Les faits et la grille du dossier, corrigés par un additif."""
-    return corriger(DOSSIER, GRILLE, [_lecture(texte, grille, **faits)])
+    return corriger(DOSSIER, GRILLE, [_lecture(texte, grille, **faits)], DOCS)
 
 
 def _source(champ):
@@ -586,9 +659,9 @@ def test_un_champ_change_par_un_additif_a_l_additif_pour_source(champ, texte, fa
 @pytest.mark.parametrize("texte,heure", [
     ("La remise des offres est reportée au 19/03/2027.", "12h00"), ("La remise des offres est reportée au 19/03/2027 à 16h30.", "16h30"),
     ("La remise des offres est reportée au 19/03/2027, à la même heure (12h00).", "12h00"),
-    ("Visite à 9h00 sur place. La remise des offres est reportée au 19/03/2027.", None)])
+    ("Visite à 9h00 sur place. La remise des offres est reportée au 19/03/2027.", "12h00")])
 def test_l_heure_du_reglement_tient_si_l_additif_n_en_dit_pas_d_autre(texte, heure):
-    """« Reportée au 19/03 » sans heure : celle du règlement tient. Une autre heure écrite tout près : on ne devine pas."""
+    """« Reportée au 19/03 » sans heure : celle du règlement tient. L'heure d'une visite, écrite tout près, n'est pas la sienne."""
     champ = build_critical_fields(*_corrige(texte, date_limite_reponse="2027-03-19"), DOCS)["date_limite_remise"]
     assert (champ["value"], _source(champ)) == ({"date": "2027-03-19", "heure": heure}, ("Additif n°1.pdf", texte))
 
