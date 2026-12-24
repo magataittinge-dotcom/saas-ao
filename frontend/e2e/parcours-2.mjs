@@ -253,8 +253,12 @@ async function deposer(ctx, zip) {
   await controler(ctx, 'depot', { titre: TITRES.depot, fil: FIL[0] })
   await suivant(ctx, FIL[1])
   await page.waitForURL(/\/lots$/, { timeout: 30_000 })
+  await premierLot(page).waitFor({ timeout: 30_000 })
   await controler(ctx, 'lots', { titre: TITRES.lots, fil: FIL[1] })
 }
+
+/** La liste des lots est là. Tant que le serveur les cherche, l'écran le dit, sans bouton pour analyser, et relit toutes les 2 s. */
+const premierLot = (page) => page.getByRole('button', { name: /^Lot 0/ }).first()
 
 /** L'analyse finie, l'écran Décider propose « On y va ». */
 async function attendreDecider(ctx) {
@@ -818,7 +822,7 @@ async function parcoursE(nav, dossiers) {
     await dossierModifie(ctx, dossiers.modifiees, pieces)
     await suivant(ctx, FIL[1])
     await page.waitForURL(/\/lots$/, { timeout: 30_000 })
-    await page.getByRole('button', { name: /^Lot 02/ }).first().waitFor({ timeout: 30_000 })
+    await premierLot(page).waitFor({ timeout: 30_000 })
     await controler(ctx, 'lots', { titre: TITRES.lots, fil: FIL[1], attendues: CONSOLE_ATTENDUES.patience })
     ctx.faits.push(`${pieces.length} pièces déposées d'un coup en ${envois} envois (un refus « patientez », repris seul) ; deux lots repérés après la lecture du règlement`)
   } catch (e) {

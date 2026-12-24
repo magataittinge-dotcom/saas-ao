@@ -214,8 +214,11 @@ async function etapeDepot(ctx, zip) {
 async function etapeLots(ctx) {
   const { page } = ctx
   await page.waitForURL(/\/lots$/, { timeout: 30_000 })
+  // Tant que le serveur cherche les lots, l'écran le dit, sans bouton pour analyser.
+  const lot = page.getByRole('button', { name: /^Lot 01/ }).first()
+  await lot.waitFor({ timeout: 30_000 })
   await controler(ctx, 'lots', { fil: FIL[1] })
-  await page.getByRole('button', { name: /^Lot 01/ }).first().click()
+  await lot.click()
   const lancer = bouton(page, VERBES.analyserLot)
   await lancer.click()
 }
