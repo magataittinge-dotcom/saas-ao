@@ -9,10 +9,10 @@ const SCRIPT = `
 import { resolveConfig } from 'vite'
 const [commande] = process.argv.slice(1)
 const c = await resolveConfig({ configFile: 'vite.config.ts', root: process.cwd(), logLevel: 'silent' }, commande)
-console.log(JSON.stringify({ cible: c.server.proxy?.['/api']?.target ?? null, define: c.define ?? {}, alias: c.resolve.alias.map((a) => String(a.find)) }))
+console.log(JSON.stringify({ cible: c.server.proxy?.['/api']?.target ?? null, define: c.define ?? {}, alias: c.resolve.alias.map((a) => String(a.find)), navigateurs: c.build.target }))
 `
 
-function resoudre(valeur: string | undefined, commande: 'serve' | 'build' = 'serve'): { cible: string | null; define: object; alias: string[] } {
+function resoudre(valeur: string | undefined, commande: 'serve' | 'build' = 'serve'): { cible: string | null; define: object; alias: string[]; navigateurs: unknown } {
   const env = { ...process.env }
   delete env.VITE_PROXY_API
   if (valeur !== undefined) env.VITE_PROXY_API = valeur
@@ -39,4 +39,8 @@ test('la doublure de Clerk du banc (e2e/clerk-simule.tsx) n’entre pas dans le 
   const { alias } = resoudre(undefined, 'build')
   assert.ok(alias.includes('@'), alias.join())
   assert.deepEqual(alias.filter((a) => a.includes('clerk')), [])
+})
+
+test('les navigateurs servis ne suivent pas le défaut de Vite (Chrome 109 est le dernier sous Windows 7 et 8)', () => {
+  assert.deepEqual(resoudre(undefined, 'build').navigateurs, ['es2020', 'chrome87', 'edge88', 'firefox78', 'safari14'])
 })

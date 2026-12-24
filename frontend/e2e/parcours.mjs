@@ -274,6 +274,10 @@ async function etapePlan(ctx) {
   await page.waitForURL(/\/plan$/, { timeout: 15_000 })
   await controler(ctx, 'plan', { fil: FIL[4] })
   ctx.pannes.push('retour arrière du navigateur après un clic dans le fil : écran Plan intact')
+  // L'adresse nue de l'AO (un favori, le lien d'un e-mail) ouvre l'étape en cours.
+  await page.goto(`${BASE}/projects/${ctx.id}`, { waitUntil: 'domcontentloaded' })
+  await page.waitForURL(/\/plan$/, { timeout: 15_000 })
+  await controler(ctx, 'plan', { fil: FIL[4] })
   await bouton(page, VERBES.validerPlan, true).click()
   await bouton(page, VERBES.rediger, true).click()
 }

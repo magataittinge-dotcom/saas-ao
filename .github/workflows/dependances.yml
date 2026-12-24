@@ -1,0 +1,49 @@
+# Failles connues des paquets de l'interface et du serveur : quand une liste de paquets change, et chaque lundi (GitHub ne
+# lance une tâche planifiée que depuis la branche par défaut, `main`). Un passage rouge le lundi : monter le paquet cité,
+# docs/SETUP.md § 5. À part des autres contrôles : une faille publiée ce matin ne bloque pas une demande sans rapport.
+name: Dépendances
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths:
+      - frontend/package.json
+      - frontend/package-lock.json
+      - frontend/.npmrc
+      - backend/requirements*
+      - .github/workflows/dependances.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  failles:
+    name: Failles connues
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PIP_AUDIT_VERSION: 2.10.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Interface (faille haute ou critique)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Serveur (toute faille, sauf celles jugées sans effet ici)
+        if: ${{ !cancelled() }}
+        # CVE-2026-137940, Pillow : plantage par ImageMath, que le code n'appelle pas ; aucune version corrigée au 24/12/2026.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install --disable-pip-version-check -q "pip-audit==${PIP_AUDIT_VERSION}"
+          "$RUNNER_TEMP/audit/bin/pip-audit" -r backend/requirements-dev.lock --require-hashes --disable-pip \
+            --ignore-vuln CVE-2026-137940

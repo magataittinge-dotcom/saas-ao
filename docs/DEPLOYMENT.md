@@ -95,7 +95,8 @@ apt install -y \
 - `poppler-utils` : `pdffonts` et `pdfinfo`, pour les vérifications (le code n'en dépend pas).
 - `restic` : sauvegardes chiffrées hors du VPS (§11). `libnginx-mod-http-brotli-static` : fichiers `.br`
   du build (§8).
-- Aucune dépendance Python ne se compile : toutes s'installent depuis des wheels (pas de `build-essential`).
+- Paquets Python : `backend/requirements.lock`, versions et empreintes figées, ceux tirés par d'autres compris ; aucun ne se
+  compile ni n'exécute de code à l'installation (wheels seulement, pas de `build-essential`).
 
 ---
 
@@ -163,7 +164,7 @@ sudo install -d -o deploy -g synorix -m 750 /srv/synorix
 # clé de déploiement GitHub en lecture seule, propre au serveur (§10)
 sudo -u deploy git clone git@github.com:magataittinge-dotcom/saas-ao.git /srv/synorix
 sudo -u deploy python3.12 -m venv /srv/synorix/backend/venv
-sudo -u deploy /srv/synorix/backend/venv/bin/pip install -r /srv/synorix/backend/requirements.txt
+sudo -u deploy /srv/synorix/backend/venv/bin/pip install -r /srv/synorix/backend/requirements.lock
 ```
 Front : **aucun Node sur le serveur**. `frontend/.env.production` vit sur le PC de Mohamed (ignoré par
 git) : Vite fige `import.meta.env` au build. `VITE_CLERK_PUBLISHABLE_KEY` (clé publique de Clerk) est
@@ -556,7 +557,7 @@ git fetch origin
 git checkout main
 git pull --ff-only origin main
 echo "→ Dépendances Python"
-backend/venv/bin/pip install -r backend/requirements.txt --quiet
+backend/venv/bin/pip install -r backend/requirements.lock --quiet
 echo "→ Migrations (alembic, source unique du schéma ; l'API refuse de démarrer hors de la head)"
 sudo systemd-run --wait --pipe --quiet -p User=synorix -p EnvironmentFile=/etc/synorix/synorix.env \
   -p WorkingDirectory=/srv/synorix/backend /srv/synorix/backend/venv/bin/alembic -c alembic.ini upgrade head
@@ -765,7 +766,7 @@ seule ligne : il n'y a pas de cartes de source) ; le journal de l'API en garde u
 ssh deploy@synorix.tech
 cd /srv/synorix && git log --oneline -5
 git checkout <SHA_DU_DERNIER_BON_COMMIT>
-backend/venv/bin/pip install -r backend/requirements.txt --quiet
+backend/venv/bin/pip install -r backend/requirements.lock --quiet
 sudo systemctl restart synorix-api synorix-celery-worker synorix-celery-beat
 ```
 Puis, sur le PC : `git checkout <même SHA>` et `deploy/outils/envoyer_front.sh deploy@synorix.tech`.

@@ -48,5 +48,5 @@ test('la coquille connectée garde la barre latérale pendant le chargement d\'u
 
 test('les icônes (lucide-react) sont regroupées en un seul morceau, pas une requête par icône', () => {
   const config = sansCommentaires(lire('vite.config.ts'))
-  assert.ok(/manualChunks/.test(config) && /node_modules\/lucide-react['"]\)\)\s*return 'icones'/.test(config))
+  assert.ok(config.includes("codeSplitting: { groups: [{ name: 'icones', test: /node_modules[\\\\/]lucide-react/ }] }"))
 })
