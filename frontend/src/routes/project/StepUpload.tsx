@@ -389,10 +389,9 @@ export default function StepUpload({ project }: Props) {
     setSuppression(true)
     setErreurSuppression(null)
     try {
-      const pieces = 'tous' in aSupprimer ? documents : [aSupprimer.doc]
-      const issues = await Promise.allSettled(pieces.map((d) => api.delete(`/projects/${project.id}/documents/${d.id}`)))
-      const refus = issues.find((i): i is PromiseRejectedResult => i.status === 'rejected')
-      if (refus) throw refus.reason
+      const chemin = `/projects/${project.id}/documents`
+      if ('tous' in aSupprimer) await api.post(`${chemin}/supprimer`, { pieces: documents.map((d) => d.id) })
+      else await api.delete(`${chemin}/${aSupprimer.doc.id}`)
       setASupprimer(null)
     } catch (err) {
       setErreurSuppression(await messageErreur(err, 'La suppression n’a pas abouti. Réessayez.'))

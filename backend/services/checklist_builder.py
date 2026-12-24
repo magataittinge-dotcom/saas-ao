@@ -326,19 +326,19 @@ def _une_seule_generation(db: Session, project_id: str) -> None:
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"checklist:{project_id}"})
 
 
-def lacher_la_piece(db: Session, project_id: str, piece_id: str) -> bool:
-    """Une pièce du dossier va être supprimée : les lignes qui la désignent (trame à remplir, formulaire rempli) la lâchent,
-    sinon la base refuse de l'effacer. Un formulaire rempli qui disparaît redevient à fournir. Vrai si une ligne était
-    concernée : la liste est ensuite à refaire, pour prendre l'autre version de la trame s'il en reste une.
+def lacher_les_pieces(db: Session, project_id: str, ids: set[str]) -> bool:
+    """Ces pièces du dossier vont être supprimées : les lignes qui les désignent (trame à remplir, formulaire rempli) les
+    lâchent, sinon la base refuse de les effacer. Un formulaire rempli qui disparaît redevient à fournir. Vrai si une ligne
+    était concernée : la liste est ensuite à refaire, pour prendre l'autre version de la trame s'il en reste une.
     SANS valider : le verrou tient jusque-là, une génération simultanée ne remet pas la pièce."""
     _une_seule_generation(db, project_id)
     lignes = db.query(ChecklistItem).filter(
         ChecklistItem.project_id == project_id,
-        or_(ChecklistItem.template_project_doc_id == piece_id, ChecklistItem.completed_project_doc_id == piece_id)).all()
+        or_(ChecklistItem.template_project_doc_id.in_(ids), ChecklistItem.completed_project_doc_id.in_(ids))).all()
     for ligne in lignes:
-        if ligne.template_project_doc_id == piece_id:
+        if ligne.template_project_doc_id in ids:
             ligne.template_project_doc_id = None
-        if ligne.completed_project_doc_id == piece_id:
+        if ligne.completed_project_doc_id in ids:
             ligne.completed_project_doc_id = None
             ligne.effacer_depot()
             if ligne.status != "non_applicable":

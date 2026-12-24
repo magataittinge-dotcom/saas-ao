@@ -28,6 +28,7 @@ COUTEUX = {
     "demander_apercu": "lance LibreOffice",
     "rendre_page_webp": "dessine une page de PDF",
     "generate_checklist_from_db": "relit tout le dossier",
+    "_retirer_pieces": "refait la liste des pièces",
     "Thread": "lance un fil",
     "upload_stream": "écrit un fichier",
 }
@@ -95,6 +96,8 @@ FICHIER = {"files": {"file": ("programme.exe", b"MZ", "application/octet-stream"
     ("POST", "/api/documents/from-project-doc", {"json": {"project_doc_id": "piece-x"}}, 30),
     ("POST", "/api/projects", {"json": {"name": "École"}}, 30),
     ("POST", "/api/projects/ao-x/checklist/regenerate", {}, 10),
+    ("DELETE", "/api/projects/ao-x/documents/piece-x", {}, 60),
+    ("POST", "/api/projects/ao-x/documents/supprimer", {"json": {"pieces": ["piece-x"]}}, 30),
     ("GET", "/api/projects/ao-x/lots", {}, 240),
     ("GET", "/api/projects/ao-x/checklist", {}, 240),
 ])

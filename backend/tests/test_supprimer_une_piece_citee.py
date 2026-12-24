@@ -16,6 +16,7 @@ from models.document import Document
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from models.user import User
+from schemas.project import PiecesASupprimer
 from services import checklist_builder
 from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 — SQLite à clés contrôlées, puis PostgreSQL
 
@@ -67,7 +68,7 @@ def _ligne(db):
 
 def _supprimer(monde, ident):
     db, utilisateur, _ = monde
-    projets.delete_project_document(AO, ident, user=utilisateur, db=db)
+    projets.delete_project_document.__wrapped__(None, AO, ident, user=utilisateur, db=db)
     db.expire_all()
 
 
@@ -156,7 +157,7 @@ def test_la_base_refuse_le_fichier_reste(monde, monkeypatch):
     """La ligne d'abord, les fichiers ensuite : ce que la base refuse d'effacer garde son fichier."""
     _piece(monde, "dc1")
     _exigence_dc1(monde)
-    monkeypatch.setattr(projets, "lacher_la_piece", lambda *a: False)
+    monkeypatch.setattr(projets, "lacher_les_pieces", lambda *a: False)
     with pytest.raises(Exception, match="(?i)foreign key"):
         _supprimer(monde, "dc1")
     monde[0].rollback()
@@ -212,7 +213,7 @@ def test_une_suppression_attend_la_liste_en_train_de_se_refaire(monde, moteur): 
 
 
 def test_toutes_les_cles_vers_une_piece_sont_connues():
-    """Une nouvelle colonne qui désigne une pièce du dossier : ``lacher_la_piece`` doit la connaître, sinon supprimer échoue."""
+    """Une nouvelle colonne qui désigne une pièce du dossier : ``lacher_les_pieces`` doit la connaître, sinon supprimer échoue."""
     import models  # noqa: F401 — toutes les tables enregistrées
     colonnes = {f"{t.name}.{fk.parent.name}" for t in Base.metadata.sorted_tables for fk in t.foreign_keys
                 if fk.column.table.name == "project_documents"}
@@ -229,3 +230,70 @@ def test_le_coffre_fort_garde_sa_copie(monde):
     db.commit()
     _supprimer(monde, "kbis")
     assert _fichiers(monde) == ["kbis.pdf"] and db.query(Document).count() == 1
+
+
+# ── « Tout supprimer » : une seule demande ───────────────────────────────────
+
+def _tout_supprimer(monde, *pieces):
+    db, utilisateur, _ = monde
+    projets.delete_project_documents.__wrapped__(None, AO, PiecesASupprimer(pieces=list(pieces)), user=utilisateur, db=db)
+    db.expire_all()
+
+
+def test_tout_un_dossier_se_supprime_en_une_fois(monde, monkeypatch):
+    db, utilisateur, _ = monde
+    _piece(monde, "dc1")
+    _piece(monde, "rempli", is_user_completed=True)
+    _piece(monde, "rc", type_="rc")
+    ligne = _exigence_dc1(monde)
+    assert (ligne.template_project_doc_id, ligne.completed_project_doc_id) == ("dc1", "rempli")
+    db.get(Project, AO).lots_detectes = [{"id": "lot1", "nom": "Lot 1"}]
+    db.commit()
+    refaites = []
+    refaire = projets.generate_checklist_from_db
+    monkeypatch.setattr(projets, "generate_checklist_from_db", lambda *a: (refaites.append(a[1]), refaire(*a)))
+
+    _tout_supprimer(monde, "dc1", "rempli", "rc")
+
+    assert db.query(ProjectDocument).count() == 0 and _fichiers(monde) == []
+    ligne = _ligne(db)
+    assert (ligne.template_project_doc_id, ligne.completed_project_doc_id, ligne.status) == (None, None, "manquant")
+    assert refaites == [AO]                                     # une fois, pas une par pièce
+    assert not db.get(Project, AO).lots_detectes                # les lots se cherchent de nouveau
+
+
+def test_ce_que_l_ecran_ne_montrait_pas_reste(monde):
+    """Une pièce ajoutée entre-temps, celle d'un autre AO : ni l'une ni l'autre n'était dans la demande de cet AO."""
+    db, _, _ = monde
+    db.add(Project(id="ao-voisin", organization_id=ORG, name="Voisin"))
+    db.commit()
+    db.add(ProjectDocument(id="voisine", project_id="ao-voisin", type="rc", file_name="RC.pdf", file_url="/uploads/x.pdf"))
+    _piece(monde, "affichee")
+    _piece(monde, "ajoutee-depuis")
+    _tout_supprimer(monde, "affichee", "voisine")
+    assert {i for (i,) in db.query(ProjectDocument.id)} == {"voisine", "ajoutee-depuis"}
+
+
+def test_une_demande_rejouee_ne_fait_rien(monde, monkeypatch):
+    _piece(monde, "dc1")
+    _tout_supprimer(monde, "dc1")
+    monkeypatch.setattr(projets, "_retirer_pieces", lambda *a: pytest.fail("il n'y avait plus rien à supprimer"))
+    _tout_supprimer(monde, "dc1")
+
+
+def test_le_dossier_d_une_autre_entreprise_repond_404(client, db_session):
+    db_session.add(Organization(id="org-autre", name="Autre"))
+    db_session.add(Project(id="ao-autre", organization_id="org-autre", name="AO"))
+    db_session.commit()
+    db_session.add(ProjectDocument(id="piece-autre", project_id="ao-autre", type="rc", file_name="RC.pdf", file_url="x"))
+    db_session.commit()
+    assert client.post("/api/projects/ao-autre/documents/supprimer", json={"pieces": ["piece-autre"]}).status_code == 404
+    assert client.delete("/api/projects/ao-autre/documents/piece-autre").status_code == 404
+    assert db_session.query(ProjectDocument).count() == 1
+
+
+@pytest.mark.parametrize("pieces", [[], ["x"] * 5001, ["x" * 65]])
+def test_une_demande_demesuree_est_refusee(client, db_session, test_org, pieces):
+    db_session.add(Project(id="ao-x", organization_id=test_org.id, name="AO"))
+    db_session.commit()
+    assert client.post("/api/projects/ao-x/documents/supprimer", json={"pieces": pieces}).status_code == 422

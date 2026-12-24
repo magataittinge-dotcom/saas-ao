@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from database import get_db
 from models.user import User
 from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_PIECES_CLES
-from schemas.project import ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
+from schemas.project import PiecesASupprimer, ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
 from schemas.document import ProjectDocumentResponse
 from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
@@ -25,7 +25,7 @@ from services.document_tagger import assign_document_lots
 from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.ai import modeles
 from services import stockage, upload_validation
-from services.checklist_builder import generate_checklist_from_db, lacher_la_piece
+from services.checklist_builder import generate_checklist_from_db, lacher_les_pieces
 from services.chrono import chronometre
 from services.journaux import motif
 from services.sans_accents import sans_accents
@@ -1721,38 +1721,65 @@ def update_project_document(
     return doc
 
 
+def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[ProjectDocument]) -> None:
+    """Supprime ces pièces du dossier d'un seul tenant, avec ce que l'appelant a déjà écrit dans la transaction."""
+    ids = {p.id for p in pieces}
+    fichiers = [url for p in pieces for url in (p.file_url, p.pdf_preview_url) if url]
+    liste_a_refaire = lacher_les_pieces(db, project_id, ids)
+    db.query(ProjectDocument).filter(ProjectDocument.id.in_(ids)).delete(synchronize_session=False)
+    db.commit()
+    # Les fichiers APRÈS les lignes : effacés avant elles, un refus de la base laissait une pièce sans son fichier.
+    for url in fichiers:
+        try:
+            storage.delete_local(url)
+        except OSError as exc:      # il partira avec le dossier de l'AO
+            logger.warning("Fichier d'une pièce supprimée resté sur le disque (projet %s) : %s", project_id, motif(exc))
+    if liste_a_refaire:
+        try:
+            generate_checklist_from_db(db, project_id, org_id)
+        except Exception as exc:    # les pièces sont bien supprimées ; « Actualiser » refait la liste
+            db.rollback()
+            logger.error("Liste des pièces non refaite après une suppression, projet %s : %s", project_id, motif(exc))
+    # Invalidate lots cache after document removal (AMÉLIORATION 7)
+    _invalidate_lots_cache(project_id, db)
+
+
+def _pieces_du_dossier(db: Session, project_id: str, ids) -> List[ProjectDocument]:
+    return (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
+            .filter(ProjectDocument.project_id == project_id, ProjectDocument.id.in_(ids)).all())
+
+
 @router.delete("/{project_id}/documents/{doc_id}", status_code=204)
+@limiter.limit("60/minute")
 def delete_project_document(
+    request: Request,
     project_id: str,
     doc_id: str,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
     _get_project_or_404(project_id, user.organization_id, db)
-    doc = db.query(ProjectDocument).filter(
-        ProjectDocument.id == doc_id,
-        ProjectDocument.project_id == project_id,
-    ).first()
-    if not doc:
+    pieces = _pieces_du_dossier(db, project_id, [doc_id])
+    if not pieces:
         raise HTTPException(status_code=404, detail="Document introuvable")
-    fichiers = [url for url in (doc.file_url, doc.pdf_preview_url) if url]
-    liste_a_refaire = lacher_la_piece(db, project_id, doc_id)
-    db.delete(doc)
-    db.commit()
-    # Les fichiers APRÈS la ligne : effacés avant elle, un refus de la base laissait une pièce sans son fichier.
-    for url in fichiers:
-        try:
-            storage.delete_local(url)
-        except OSError as exc:      # il partira avec le dossier de l'AO
-            logger.warning("Fichier d'une pièce supprimée resté sur le disque (pièce %s) : %s", doc_id, motif(exc))
-    if liste_a_refaire:
-        try:
-            generate_checklist_from_db(db, project_id, user.organization_id)
-        except Exception as exc:    # la pièce est bien supprimée ; « Actualiser » refait la liste
-            db.rollback()
-            logger.error("Liste des pièces non refaite après une suppression, projet %s : %s", project_id, motif(exc))
-    # Invalidate lots cache after document removal (AMÉLIORATION 7)
-    _invalidate_lots_cache(project_id, db)
+    _retirer_pieces(db, project_id, user.organization_id, pieces)
+
+
+@router.post("/{project_id}/documents/supprimer", status_code=204)
+@limiter.limit("30/minute")
+def delete_project_documents(
+    request: Request,
+    project_id: str,
+    payload: PiecesASupprimer,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """« Tout supprimer » : les pièces que l'écran montrait, en une demande (une par pièce : trois cents pièces refaisaient
+    trois cents fois la liste des lots, et une partie échouait). Celles qui n'y sont déjà plus sont ignorées."""
+    _get_project_or_404(project_id, user.organization_id, db)
+    pieces = _pieces_du_dossier(db, project_id, payload.pieces)
+    if pieces:
+        _retirer_pieces(db, project_id, user.organization_id, pieces)
 
 
 @router.get("/{project_id}/processing-status")
