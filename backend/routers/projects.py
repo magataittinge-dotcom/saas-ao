@@ -39,6 +39,7 @@ from services.lots_suivis import DECIDER, LotAffiche, avancer, lot_de_la_demande
 from services.lots_cites import lots_cites
 from services.pieces_par_lot import TRAMES
 from services.rangement_archive import Dossiers, lots_de, nommer
+from services.texte_libre import sans_controles
 from services.versions_pieces import Dossier, Piece
 from pathlib import Path as FilePath
 
@@ -1054,7 +1055,7 @@ def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
                 doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
                 if doc:
                     if result_text:
-                        doc.extracted_text = result_text.replace("\x00", "")
+                        doc.extracted_text = sans_controles(result_text)
                     doc.extraction_warning = result_warning
                     if result_pages is not None:
                         doc.page_count = result_pages
@@ -1227,7 +1228,7 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
             _log.error("Fichier introuvable pour extraction (pièce %s)", doc_id)
         else:
             texte, page_count, extraction_warning = _extraire_piece(path, filename, doc_id, on_page=on_page, retenir=retenir)
-            extracted_text = (texte or "").replace("\x00", "")
+            extracted_text = sans_controles(texte or "")
             type_lu = titre_de_piece.apres_lecture(*a_lire, extracted_text)
     except Exception as e:
         _log.error("Extraction texte (disque) échouée (pièce %s) : %s", doc_id, motif(e))

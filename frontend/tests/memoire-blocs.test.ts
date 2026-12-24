@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   assembler, cellulesLigneTable, decouper, ecrireFragments, htmlFragments, libelleACompleter, lireFragments, morceauxLigneTable,
-  remplacerBloc, remplacerCellule, texteDeLaSaisie, type NoeudLu,
+  remplacerBloc, remplacerCellule, texteColle, texteDeLaSaisie, type NoeudLu,
 } from '@/lib/memoireBlocs'
 import { depuisMarkdown, titresEditeur, versMarkdown } from '@/lib/memoireMarkdown'
 import type { MemoireContent } from '@/types'
@@ -124,6 +124,14 @@ test('une cellule de tableau se corrige seule : barres, espaces et autres cellul
   const cellule = cellulesLigneTable(ligne)[1]
   assert.equal(remplacerCellule(ligne, cellule.morceau, 'Mme Roy | cheffe'), '| Conducteur |  Mme Roy \\| cheffe  | 12 |')
   assert.equal(remplacerCellule(ligne, cellule.morceau, cellule.texte), ligne)
+})
+
+test('un texte collé d’un PowerPoint, d’un PDF ou de Windows arrive avec ses retours à la ligne et sans signe invisible', () => {
+  assert.equal(texteColle('trois phases.\u000bPhase 1\r\nPhase 2\rPhase 3\u000cPage 2\u2028fin'), 'trois phases.\nPhase 1\nPhase 2\nPhase 3\nPage 2\nfin')
+  assert.equal(texteColle('a\u0000b\u0001c\u001fd\u007fe\ufffef\uffffg'), 'abcdefg')
+  const intact = 'à\tune colonne\n\n« œuvre »\u00a0: 25\u00a0% 😀'
+  assert.equal(texteColle(intact), intact)
+  assert.match(sansCommentaires(lire('src/components/memoire/BlocsMemoire.tsx')), /inserer\(texteColle\(e\.clipboardData\.getData\('text\/plain'\)\)\)/)
 })
 
 test('le mémoire entier : ouvrir l’éditeur puis enregistrer sans rien changer rend le mémoire identique', () => {

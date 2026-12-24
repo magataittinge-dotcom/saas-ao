@@ -7,6 +7,22 @@ import re
 _MARQUES = re.compile(r"[━═─]+|<{2,}|>{2,}|[\x00-\x08\x0b-\x1f\x7f]")
 MAX = 1000
 
+# Des signes invisibles que ni un Word ni un Excel n'acceptent : un seul, et le fichier entier ne se fait pas. \x0b est le retour à la ligne
+# de PowerPoint, \x0c le saut de page d'un PDF ; \x80 à \x9f, des signes de Windows mal lus (« l\x92offre »).
+_A_LA_LIGNE = (0x0b, 0x0c, 0x2028, 0x2029)
+_RENDUS = {**dict.fromkeys([*range(0x09), *range(0x0e, 0x20), 0x7f, *range(0xd800, 0xe000), 0xfffe, 0xffff], ""),
+           **{n: bytes([n]).decode("cp1252", "ignore") for n in range(0x80, 0xa0)}}
+_INTERDITS = re.compile(f"[{''.join(map(chr, (*_A_LA_LIGNE, *_RENDUS)))}]")
+
+
+def sans_controles(valeur, saut: str = "\n"):
+    """Un texte, ou un JSON plein de textes, sans ces signes ; `saut` prend la place d'un retour à la ligne caché."""
+    if isinstance(valeur, str):
+        return valeur.translate({**_RENDUS, **dict.fromkeys(_A_LA_LIGNE, saut)}) if _INTERDITS.search(valeur) else valeur
+    if isinstance(valeur, dict):
+        return {sans_controles(cle, saut): sans_controles(v, saut) for cle, v in valeur.items()}
+    return [sans_controles(v, saut) for v in valeur] if isinstance(valeur, list) else valeur
+
 
 def texte_libre_propre(texte, maximum: int = MAX) -> str:
     t = _MARQUES.sub(" ", str(texte or ""))

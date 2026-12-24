@@ -2,7 +2,7 @@ import { Fragment, memo, useLayoutEffect, useRef, type ClipboardEvent, type Keyb
 import { cn } from '@/lib/utils'
 import {
   cellulesLigneTable, estNumerotee, estSeparateurTable, poserFragments, lireFragments, niveauTitre, prefixeDe, remplacerCellule, retraitPuce,
-  texteDeLaSaisie, type Bloc, type NoeudLu,
+  texteColle, texteDeLaSaisie, type Bloc, type NoeudLu,
 } from '@/lib/memoireBlocs'
 import { PARTIES, TITRES_PARTIES, TITRES_PARTIES_SOMMAIRE } from '@/lib/memoireSections'
 
@@ -65,7 +65,7 @@ function Saisie({
   }
   const coller = (e: ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault()
-    inserer(e.clipboardData.getData('text/plain').replace(/\r/g, ''))
+    inserer(texteColle(e.clipboardData.getData('text/plain')))
   }
 
   return (
