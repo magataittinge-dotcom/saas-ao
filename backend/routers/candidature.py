@@ -46,7 +46,9 @@ from services.rate_limit import limiter  # S1.2 — limiter partagé (org-keyed)
 
 
 @router.post("/{project_id}/checklist/regenerate")
+@limiter.limit("10/minute")
 def regenerate_checklist(
+    request: Request,
     project_id: str,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
@@ -81,7 +83,9 @@ def get_checklist_score(
 
 
 @router.get("/{project_id}/checklist", response_model=List[ChecklistItemResponse])
+@limiter.limit("240/minute")     # relue après chaque geste de l'écran des pièces
 def get_checklist(
+    request: Request,
     project_id: str,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),

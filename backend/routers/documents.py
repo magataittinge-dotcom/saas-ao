@@ -182,7 +182,9 @@ def _get_owned_project_doc(project_doc_id: str, org_id: str, db: Session) -> Pro
 
 
 @router.post("/from-project-doc", response_model=DocumentResponse)
+@limiter.limit("30/minute")
 async def save_project_doc_to_vault(
+    request: Request,
     payload: FromProjectDocRequest,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),

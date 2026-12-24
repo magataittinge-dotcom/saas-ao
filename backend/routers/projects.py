@@ -515,7 +515,9 @@ def list_projects(
 
 
 @router.post("", response_model=ProjectResponse)
+@limiter.limit("30/minute")
 def create_project(
+    request: Request,
     payload: ProjectCreate,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
@@ -1833,7 +1835,9 @@ def get_extraction_status(
 
 
 @router.get("/{project_id}/lots")
+@limiter.limit("240/minute")     # relue toutes les 2,5 s par chaque écran ouvert pendant la recherche des lots
 def detect_lots(
+    request: Request,
     project_id: str,
     sans_ia: bool = Query(False, description="Lecture sans IA seulement (écran de dépôt) : le filet IA n'est jamais appelé."),
     user: User = Depends(get_auth_user),

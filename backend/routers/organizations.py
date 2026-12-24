@@ -24,6 +24,7 @@ _LOGO_MAX_SIZE = 5 * 1024 * 1024
 
 
 @router.post("/me/logo")
+@limiter.limit("10/minute")
 async def upload_logo(
     request: Request,
     file: UploadFile = File(...),

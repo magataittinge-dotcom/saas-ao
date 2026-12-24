@@ -236,7 +236,9 @@ class CheckoutRequest(BaseModel):
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.post("/create-checkout-session")
+@limiter.limit("10/minute")
 def create_checkout_session(
+    request: Request,
     payload: CheckoutRequest,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
@@ -313,7 +315,9 @@ def create_checkout_session(
 
 
 @router.get("/portal")
+@limiter.limit("10/minute")
 def create_portal_session(
+    request: Request,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):

@@ -7,7 +7,6 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.datastructures import MutableHeaders
 from config import get_settings
@@ -243,7 +242,7 @@ _reconcile_orphans_at_boot()
 # Limiter PARTAGÉ (S1.2) : clé par org (non spoofable), stockage Redis en prod
 # (cross-worker), et SlowAPIMiddleware installé plus bas — sans lui les limites
 # globales ne s'appliquent JAMAIS (l'ancien default_limits était mort).
-from services.rate_limit import LimiteGlobaleMiddleware, limiter
+from services.rate_limit import LimiteGlobaleMiddleware, limiter, refus_de_debit
 
 def urls_documentation(debug: bool) -> dict:
     """Pages de documentation de l'API : ouvertes en DEBUG seulement.
@@ -270,7 +269,7 @@ app = FastAPI(
 )
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, refus_de_debit)
 # Travail PDF impossible (processus occupé, délai, plafond de mémoire) : 503 + Retry-After.
 from services.pdfium_http import installer_gestionnaire as _installer_gestionnaire_pdf  # noqa: E402
 _installer_gestionnaire_pdf(app)

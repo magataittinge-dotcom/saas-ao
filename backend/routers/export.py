@@ -759,6 +759,7 @@ _storage = FileStorage()
 
 
 @router.post("/{project_id}/dpgf-upload")
+@limiter.limit("10/minute")
 async def upload_filled_dpgf(
     request: Request,
     project_id: str,
