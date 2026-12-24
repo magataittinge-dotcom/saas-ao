@@ -12,7 +12,9 @@ from typing import NamedTuple, Optional
 from models.project import PIECES_REUNIES, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPES_GRILLES_DE_PRIX
 from services import additifs
 from services.dpgf_ouvrages import est_tableur, porte_des_prix
-from services.type_de_piece import CAHIER_DES_CHARGES, cite_une_annexe, clauses_citees, d_apres_le_nom, en_mots, est_un_word, reunion
+from services.type_de_piece import (
+    CAHIER_DES_CHARGES, D_INFORMATION, cite_une_annexe, clauses_citees, d_apres_le_nom, en_mots, est_un_word, reunion,
+)
 
 PAGE = "\n\n\n"            # entre deux pages d'un PDF (`document_processor`) ; un Word n'en a pas
 _TETE_DE_GARDE = 40         # lignes : la première page porte l'acheteur, l'objet, puis le titre
@@ -205,13 +207,13 @@ def _clauses(pages: list[list[str]], connue: str = "") -> dict[str, int]:
 
 
 _CLAUSES_LUES = frozenset({"rc", "ccap", "cctp", TYPE_CCP})
-_PAS_LUES = frozenset({"plan", "notice", "diagnostic", "planning", "dt", "pgc_sps"})
 
 
 def apres_lecture(nom: str, type_: str, texte: str) -> str:
-    """Le type de cette pièce une fois son texte lu. Celui que le client a choisi reste. Un nom qui dit déjà des clauses est cru, et
-    complété : « CCAP.pdf » qui porte aussi le CCTP réunit les deux. Un nom de plan ou de notice cède à un titre sans équivoque."""
-    if type_ != d_apres_le_nom(nom) or type_ not in {"autre", *_CLAUSES_LUES, *_PAS_LUES}:
+    """Le type de cette pièce une fois son texte lu. Celui que le client a choisi reste, comme celui de son dossier dans une archive.
+    Un nom qui dit déjà des clauses est cru, et complété : « CCAP.pdf » qui porte aussi le CCTP réunit les deux. Un nom de plan ou de
+    notice cède à un titre sans équivoque."""
+    if type_ != d_apres_le_nom(nom) or type_ not in {"autre", *_CLAUSES_LUES, *D_INFORMATION}:
         return type_
     if est_tableur(nom):
         return TYPE_DPGF if type_ == "autre" and porte_des_prix(texte) else type_
@@ -226,7 +228,7 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
         return annonce if type_ == "autre" else type_
     vues = _clauses(pages)
     sures = [piece for piece, rang in vues.items() if rang == 2]
-    if type_ in _PAS_LUES:
+    if type_ in D_INFORMATION:
         return reunion(sures) if sures else type_
     if annonce:
         return reunion(sures) if set(sures) - {TYPE_AE} else annonce

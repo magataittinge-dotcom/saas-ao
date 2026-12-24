@@ -4,7 +4,7 @@ Des noms courants chez les acheteurs publics, relevés ou de la même forme : un
 import pytest
 
 from models.project import PROJECT_DOC_TYPES
-from services.type_de_piece import d_apres_le_nom, reunion
+from services.type_de_piece import d_apres_le_nom, d_apres_un_dossier, reunion
 
 NOMS = {
     "rc": """R.C.pdf|R_C.pdf|RC_v2.pdf|RCv2.pdf|02RC.pdf|1.RC.pdf|RPAO.pdf|Lettre de consultation.pdf|Règlement.pdf|ReglementDeConsultation.pdf
@@ -50,10 +50,62 @@ NOMS = {
 }
 
 
+# Les dossiers d'une archive, par le type des pièces qu'ils rangent
+DOSSIERS = {
+    "plan": """Plans|05 - Plans|5_Plans_ARCHI|PLANS DWG|DWG|Pièces graphiques|Documents graphiques|Dossier graphique|Pièces dessinées|Carnet de plans|Plan
+        Plan de masse|3-Plans et coupes|Plans façades|LOT 3 - PLANS|PlansPDF|Plans - Ecole Pasteur""",
+    "diagnostic": "Diagnostics|Diagnostics amiante plomb|06 - DIAGNOSTICS TECHNIQUES|Diag|Etudes de sol|Etude de sol G2 PRO|Géotechnique|DTA|RAAT|RICT",
+    "pgc_sps": "PGC|PGC SPS|SPS|CSPS|Plan Général de Coordination",
+    "dt": "DT-DICT|DICT",
+    "planning": "Planning|Calendrier prévisionnel",
+    "notice": "Notices|Notice de sécurité",
+    "additif": "Additif n°1|Modificatif n°2|Questions réponses|Q-R",
+    "cctp": "CCTP|03-CCTP|3 - C.C.T.P.|CCTP par lots|CCTP LOT 3|Cahier des clauses techniques particulières|Prescriptions techniques particulières",
+    "acte_engagement_template": "AE|2 - AE|Actes d'engagement|Acte d’engagement|02_ACTE_ENGAGEMENT|ATTRI1",
+    "dpgf_template": "DPGF|04 - DPGF|D.P.G.F.|Cadres DPGF|DPGF Lot 2",
+    "bpu_template": "BPU|Bordereaux de prix",
+    "dqe_template": "DQE",
+    "cadre_reponse": "Cadre de réponse|Cadre de mémoire technique",
+    "dc1_template": "DC1",
+    "attestation_visite_template": "Attestation de visite",
+    # De plusieurs sortes, ou des annexes : chaque pièce y dit elle-même ce qu'elle est
+    "autre": """Annexes|Annexe|Annexes CCTP|RC|CCAP|CCAP-CCTP|Plans et CCTP|DPGF et DQE|Pièces écrites|Pièces écrites et plans|Pièces administratives|DC1-DC2
+        PLANS ET NOTICES|CCP|RC AE CCAP""",
+    # Un lot, un ouvrage, un lieu : rien sur les pièces
+    "": """DCE|Lot 3|LOT 03 - FACADES|Lot 1 Amiante|Amiante|Façades|Bâtiment A|Ecole Pasteur|PDF|Word|Pièces techniques|Dossier technique|DT|1|Plan d'eau de Valfleury
+        Entretien des plans d'eau|Plan de relance 2026|Plan local d'urbanisme|Centre de contrôle technique|Construction d'un étage|Fiches techniques
+        Notices descriptives|Généralités|Candidature|Offre|Mémoire|Prix|Tome 1|phase AE|Détails|Cahier des charges|Travaux d'implantation""",
+}
+
+
+def _table(noms):
+    return [nom.strip() for nom in noms.replace("\n", "|").split("|")]
+
+
 @pytest.mark.parametrize("type_", NOMS)
 def test_le_type_se_lit_dans_le_nom(type_):
-    noms = [nom.strip() for nom in NOMS[type_].replace("\n", "|").split("|")]
+    noms = _table(NOMS[type_])
     assert type_ in PROJECT_DOC_TYPES and {nom: d_apres_le_nom(nom) for nom in noms} == dict.fromkeys(noms, type_)
+
+
+@pytest.mark.parametrize("type_", DOSSIERS)
+def test_le_type_que_dit_un_dossier(type_):
+    noms = _table(DOSSIERS[type_])
+    assert (not type_ or type_ in PROJECT_DOC_TYPES) and {nom: d_apres_un_dossier(nom) for nom in noms} == dict.fromkeys(noms, type_)
+
+
+@pytest.mark.parametrize("chemin, type_", [
+    ("Plans/A-101.pdf", "plan"), ("Plans/ARCHI/101.pdf", "plan"), ("CCTP/Lot 01 Gros œuvre.pdf", "cctp"), ("CCTP/Lot 1/Peinture.pdf", "cctp"),
+    # Le nom l'emporte sur son dossier ; son dossier, sur un mot de dessin (« façades », « RDC » disent aussi un lot, un lieu)
+    ("Plans/CCTP.pdf", "cctp"), ("CCTP/Plans/P2.pdf", "plan"), ("Façades.pdf", "plan"), ("CCTP/Façades.pdf", "cctp"), ("DPGF/Façades.xlsx", "dpgf_template"),
+    # Des clauses, seulement juste dessous : ni une annexe, ni une fiche, ni un classeur
+    ("CCTP/Annexes/Etude.pdf", "autre"), ("CCTP/Annexe 2 - Etude.pdf", "autre"), ("CCTP/Fiches techniques/Pompe.pdf", "autre"), ("CCTP/Ouvrages.xlsx", "autre"),
+    # Tout ce que range un additif en est un, sauf ce que son nom ou un dossier plus proche dit
+    ("Additif 1/Courrier.pdf", "additif"), ("Additif 1/Divers/Courrier.pdf", "additif"), ("Additif 1/Plans/P2.pdf", "plan"), ("Additif 1/RC.pdf", "rc"),
+    ("LOT 03 - FACADES/Document1.pdf", "autre"), ("Plan d'eau de Valfleury/Document1.pdf", "autre")])
+def test_le_type_d_une_piece_rangee(chemin, type_):
+    *dossiers, nom = chemin.split("/")
+    assert d_apres_le_nom(nom, dossiers) == type_
 
 
 @pytest.mark.parametrize("pieces, type_", [

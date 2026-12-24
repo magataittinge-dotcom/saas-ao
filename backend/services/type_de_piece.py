@@ -5,11 +5,13 @@ varient d'un acheteur à l'autre (« C.C.T.P. Lot 3.pdf », « AE valant CCP.doc
 puis chaque règle passe à son tour, ce qui se remplit et les clauses avant les autres pièces."""
 import re
 import unicodedata
+from collections.abc import Sequence
 from typing import Optional
 
 from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPE_REUNIES
 from services import additifs
 from services.dpgf_ouvrages import est_tableur
+from services.lots_cites import lots_cites
 from services.sans_accents import sans_accents
 
 # ─── Les mots du nom ──────────────────────────────────────────────────────────
@@ -98,6 +100,9 @@ def reunion(pieces: list[str]) -> str:
 
 # ─── Le reste du dossier ──────────────────────────────────────────────────────
 
+# Rangées pour information : l'analyse ne les lit pas.
+D_INFORMATION = frozenset({"plan", "notice", "diagnostic", "planning", "dt", "pgc_sps"})
+
 def _regles(*regles: tuple[str, str]) -> tuple[tuple[str, re.Pattern], ...]:
     return tuple((type_, re.compile(motif)) for type_, motif in regles)
 
@@ -156,8 +161,18 @@ def _premier(mots: str, *familles) -> Optional[str]:
     return next((type_ for regles in familles for type_, motif in regles if motif.search(mots)), None)
 
 
-def d_apres_le_nom(nom: str) -> str:
-    """Le type que dit ce nom de fichier ; « autre » quand il n'en dit aucun."""
+def d_apres_le_nom(nom: str, dossiers: Sequence[str] = ()) -> str:
+    """Le type que dit ce nom de fichier, à défaut les dossiers qui le rangent (du plus large au plus proche) ; « autre » s'ils n'en disent
+    aucun. « Façades.pdf », « RDC.pdf » sont des dessins, sauf dans « CCTP/ »."""
+    trouve, mots = _d_apres_ses_mots(nom), en_mots(nom)
+    if trouve == "autre" and dossiers:
+        trouve = _d_apres_ses_dossiers(nom, dossiers)
+    if trouve == "autre" and not est_tableur(nom) and not _DES_TRAVAUX.search(mots):
+        trouve = _premier(mots, _DESSINS) or "autre"
+    return trouve
+
+
+def _d_apres_ses_mots(nom: str) -> str:
     mots = en_mots(nom)
     if _DESSIN.search(nom):
         return "plan"
@@ -186,7 +201,48 @@ def d_apres_le_nom(nom: str) -> str:
         return TYPE_REUNIES
     if _CDC.search(mots):
         return TYPE_CCP
-    return _premier(mots, _CCTP_D_UN_LOT, _PLANS, () if des_travaux else _DESSINS) or "autre"
+    return _premier(mots, _CCTP_D_UN_LOT, _PLANS) or "autre"
+
+
+# ─── Les dossiers d'une archive ───────────────────────────────────────────────
+
+# Des mots que ne portent ni un lot ni un chantier : « Façades », « Amiante », « Plan d'eau » ne disent rien des pièces rangées dessous.
+_DOSSIER_DE_CLAUSES = _regles(
+    ("cctp", r"cctp|(?:clauses|prescriptions) techniques? (?!generales )"),
+    (TYPE_AE, r" actes? (?:d )?engagement | attri ?1 |^ (?:\d+ )*ae $")) + _CANDIDATURE + _PRIX + _CADRE + _VISITE
+_DOSSIER_D_INFORMATIONS = _regles(
+    ("pgc_sps", r" pgc | plan general (?:simplifie )?de coordination | c?sps "),
+    ("diagnostic", r" (?:diag(?:nostics?|nostiques?)?|geotechniques?|reperages?|dta|raat|rict|crep) | (?:etudes?|rapports?) (?:de |des |du |d )?sols? "),
+    ("dt", r" dict "),
+    ("planning", r" (?:plannings?|calendriers?) "),
+    ("notice", r" notices? (?!descriptives? |techniques? )"),
+    ("plan", r" plans (?!d eau )|^ (?:\d+ )*(?:(?:carnets?|dossiers?) (?:de |des )?)?plan (?!d eau |de (?:relance|prevention|retrait|sauvegarde) |general |local |velo )"
+             r"| (?:pieces?|documents?|dossiers?) (?:graphiques?|dessinees?) | dw[gf] "))
+_DE_PLUSIEURS_SORTES = re.compile(r" pieces? ecrites? | (?:rc|reglement|ccap|ccp|administrati\w+) ")
+
+
+def _d_apres_ses_dossiers(nom: str, dossiers: Sequence[str]) -> str:
+    """Le type que dit le plus proche qui en dit un. Des clauses et des prix, seulement juste dessous, ou dans le dossier d'un lot :
+    « CCTP/Fiches techniques/Pompe.pdf » n'est pas un CCTP."""
+    dessous = not cite_une_annexe(en_mots(nom))
+    for dossier in reversed(dossiers):
+        if type_ := d_apres_un_dossier(dossier):
+            garde = type_ in D_INFORMATION or type_ == TYPE_ADDITIF or (dessous and not (type_ == "cctp" and est_tableur(nom)))
+            return type_ if garde else "autre"
+        dessous = dessous and bool(lots_cites(dossier))
+    return "autre"
+
+
+def d_apres_un_dossier(nom: str) -> str:
+    """Le type des pièces rangées dans ce dossier, quand leur nom n'en dit aucun ; « autre » s'il en porte de plusieurs sortes, ou des
+    annexes ; "" quand il n'en dit rien."""
+    mots = en_mots(nom)
+    if additifs.en_est_un(nom):
+        return TYPE_ADDITIF
+    types = {type_ for type_, motif in (*_DOSSIER_DE_CLAUSES, *_DOSSIER_D_INFORMATIONS) if motif.search(mots)}
+    if cite_une_annexe(mots) or _DE_PLUSIEURS_SORTES.search(mots) or len(types) > 1:
+        return "autre"
+    return next(iter(types), "")
 
 
 def _d_un_tableur(nom: str, mots: str) -> str:

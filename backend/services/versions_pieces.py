@@ -9,14 +9,17 @@ et le prix de leur analyse. C'est le contenu qui décide :
 
 Le numéro s'écrit entre parenthèses, comme le fait un navigateur : « CCTP_lot_2.pdf » se lirait « lot 2 »
 (`services/document_tagger.py`).
+
+Une pièce rangée dans une archive porte aussi le nom de son dossier (`services/rangement_archive.py`) : « Lot 2/CCTP.pdf » est au
+dossier sous le nom de « CCTP - Lot 2.pdf », et s'y reconnaît, même déposée seule.
 """
 from __future__ import annotations
 
 import os
 import re
 import unicodedata
-from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Iterator, Set
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,10 +30,12 @@ from sqlalchemy.orm import Session
 from models.project import ProjectDocument
 from schemas.document import ConstatDepot
 from schemas.project import Remplacement
+from services.document_tagger import est_commune
 from services.file_storage import NOM_MAX
 
 _BLOC = 256 * 1024
 _NUMERO = re.compile(r"(.+) \(\d+\)((?:\.[^.]+)?)")     # « rc (2).pdf »
+_LOT = re.compile(r"(.+) - lots? \w[^-]*?((?:\.[^.]+)?)")   # « cctp - lots 3 et 4.pdf »
 # Octets relus au plus par dépôt, un bloc au moins par comparaison. C'est plus qu'une archive entière (4 Go) ; au-delà, un
 # fichier entre sans être comparé : mille fichiers forgés de même nom et de même taille se compareraient tous entre eux.
 RELUS_MAX = 5 * 1024 ** 3
@@ -42,6 +47,7 @@ class Piece:
     chemin: Path | None = None      # None : aucun fichier local à comparer
     id: str | None = None           # None : écrite par le dépôt en cours, sa ligne n'existe pas encore
     remplie: bool = False           # formulaire rempli par l'entreprise : son nom est pris, rien de plus
+    lots: frozenset[str] = frozenset()      # ceux pour qui elle est lue ; vide : tous
 
     def octets(self) -> int:
         try:
@@ -66,43 +72,69 @@ def _famille(cle: str) -> str:
     return cle
 
 
+def _sans_lot(famille: str) -> str:
+    """« cctp - lot 2.pdf » et « cctp.pdf » : « cctp.pdf »"""
+    m = _LOT.fullmatch(famille)
+    return m[1] + m[2] if m else famille
+
+
 class Dossier:
     """Les pièces d'un AO par leur nom, le temps d'un dépôt, et ce que ce dépôt y a trouvé."""
 
     def __init__(self, pieces: Iterable[Piece] = ()):
         self._noms: set[str] = set()
-        self._familles: dict[str, list[Piece]] = defaultdict(list)
+        self._anciennes: dict[str, list[Piece]] = defaultdict(list)     # celles d'avant ce dépôt, par leur nom sans numéro ni lot
+        self._a_peser: list[Piece] = []
+        self._par_taille: dict[int, list[tuple[str, Piece]]] = defaultdict(list)        # octets : (famille, pièce)
         self._numeros: dict[str, int] = defaultdict(lambda: 1)
         self._a_relire = RELUS_MAX
-        self.deja_la: list[tuple[str, Piece]] = []              # (nom reçu, pièce identique)
-        self._proposes: list[tuple[str, ProjectDocument]] = []  # (identifiant de l'ancienne, pièce ajoutée)
+        self.deja_la: list[tuple[str, Piece]] = []                  # (nom reçu, pièce identique)
+        self._ajoutees: list[tuple[str, ProjectDocument]] = []      # (nom voulu, pièce ajoutée)
         for piece in pieces:
-            self.ajouter(piece)
+            self._noms.add(_cle(piece.nom))
+            if not piece.remplie:
+                self._a_peser.append(piece)
+                if piece.id:
+                    self._anciennes[_sans_lot(_famille(_cle(piece.nom)))].append(piece)
 
     @classmethod
     def lire(cls, db: Session, project_id: str, depots: Path) -> Dossier:
-        lignes = db.query(ProjectDocument.id, ProjectDocument.file_name, ProjectDocument.file_url, ProjectDocument.is_user_completed)
+        lignes = db.query(ProjectDocument.id, ProjectDocument.file_name, ProjectDocument.file_url, ProjectDocument.is_user_completed,
+                          ProjectDocument.related_lots)
         return cls(
-            Piece(nom, depots / url.removeprefix("/uploads/") if url.startswith("/uploads/") else None, ident, remplie)
-            for ident, nom, url, remplie in lignes.filter(ProjectDocument.project_id == project_id)
+            Piece(nom, depots / url.removeprefix("/uploads/") if url.startswith("/uploads/") else None, ident, remplie,
+                  frozenset() if est_commune(lots) or "info" in lots else frozenset(lots))
+            for ident, nom, url, remplie, lots in lignes.filter(ProjectDocument.project_id == project_id)
             .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
 
-    def ajouter(self, piece: Piece) -> None:
-        self._noms.add(_cle(piece.nom))
-        if not piece.remplie:
-            self._familles[_famille(_cle(piece.nom))].append(piece)
+    def recevoir(self, nom: str, chemin: Path) -> Piece:
+        """Un fichier que ce dépôt vient d'écrire : un autre exemplaire s'y reconnaîtra, avant même que la pièce ait son nom."""
+        piece = Piece(nom, chemin)
+        self._a_peser.append(piece)
+        return piece
 
-    def _de_la_famille(self, nom: str) -> list[Piece]:
-        return self._familles.get(_famille(_cle(nom)), [])
+    def _semblables(self, nom: str, octets: int, lots: Set[str]) -> Iterator[Piece]:
+        """Les pièces de cette taille que ce fichier peut être : son nom à un numéro près, ou une ancienne dont le nom ajoute au sien
+        celui d'un dossier (« CCTP - Lot 2.pdf »), si elle est lue pour les lots où l'archive le range."""
+        for piece in self._a_peser:
+            self._par_taille[piece.octets()].append((_famille(_cle(piece.nom)), piece))
+        self._a_peser = []
+        famille = _famille(_cle(nom))
+        corps, extension = os.path.splitext(famille)
+        for autre, piece in self._par_taille.get(octets, ()):
+            if autre == famille or (piece.id and autre.startswith(f"{corps} - ") and autre.endswith(extension)
+                                    and (not piece.lots or lots <= piece.lots)):
+                yield piece
 
-    def presume_identique(self, nom: str, octets: int) -> bool:
-        """Même famille de nom et même taille : sans doute la même pièce, à confirmer par `identique`."""
-        return any(p.octets() == octets for p in self._de_la_famille(nom))
+    def presume_identique(self, nom: str, octets: int, lots: Set[str] = frozenset()) -> bool:
+        """Même nom et même taille : sans doute la même pièce, à confirmer par `identique`."""
+        return any(True for _ in self._semblables(nom, octets, lots))
 
-    def identique(self, nom: str, octets: int, ouvrir: Callable[[], AbstractContextManager[IO[bytes]]]) -> Piece | None:
-        """La pièce du dossier de même nom (à un numéro près) et de même contenu, ou None."""
-        for piece in self._de_la_famille(nom):
-            if self._a_relire > 0 and piece.octets() == octets:
+    def identique(self, nom: str, octets: int, ouvrir: Callable[[], AbstractContextManager[IO[bytes]]],
+                  lots: Set[str] = frozenset()) -> Piece | None:
+        """La pièce du dossier de même nom et de même contenu, ou None. `lots` : ceux pour qui ce fichier est rangé."""
+        for piece in self._semblables(nom, octets, lots):
+            if self._a_relire > 0:
                 with ouvrir() as flux:
                     if self._memes_octets(flux, piece.chemin):
                         return piece
@@ -124,29 +156,43 @@ class Dossier:
 
     def proposer(self, nom: str, ajoutee: ProjectDocument) -> None:
         """La pièce reçue sous ce nom peut en remplacer une autre : l'écran posera la question."""
-        self._proposes.extend((ancienne.id, ajoutee) for ancienne in self.anciennes(nom))
+        self._ajoutees.append((nom, ajoutee))
 
     def constat(self) -> ConstatDepot:
         """Ce que l'écran en dit, une fois les pièces enregistrées. Une ancienne reçue à l'identique dans la même archive (le
         « CCTP.pdf » d'un autre lot) n'a pas été remplacée par l'acheteur."""
         gardees = {piece.id for _, piece in self.deja_la}
+        couples = [(ancienne.id, doc) for nom, doc in self._ajoutees for ancienne in self.anciennes(nom) if ancienne.id not in gardees]
+        gardees |= {ancienne for ancienne, _ in couples}
+        au_lot_pres = [(ancienne.id, doc) for nom, doc in self._ajoutees if not self.anciennes(nom)
+                       for ancienne in self._au_lot_pres(nom, gardees)]
+        fois = Counter(ancienne for ancienne, _ in au_lot_pres)
+        couples += [(ancienne, doc) for ancienne, doc in au_lot_pres if fois[ancienne] == 1]
         return ConstatDepot(
             deja_presentes=[nom for nom, _ in self.deja_la],
-            remplacements=[Remplacement(ancienne=i, nouvelle=doc.id) for i, doc in self._proposes if i not in gardees])
+            remplacements=[Remplacement(ancienne=ancienne, nouvelle=doc.id) for ancienne, doc in couples])
 
     def anciennes(self, nom: str) -> list[Piece]:
         """Les pièces d'avant ce dépôt que ce nom peut remplacer : le même nom, ou l'un des deux avec un numéro de plus.
         « Plan (1).pdf » et « Plan (2).pdf », deux pièces numérotées par l'acheteur, n'en sont pas."""
         cle = _cle(nom)
-        return [p for p in self._de_la_famille(nom)
-                if p.id and ((autre := _cle(p.nom)) == cle or _sans_numero(autre) == cle or _sans_numero(cle) == autre)]
+        return [p for p in self._anciennes.get(_sans_lot(_famille(cle)), ())
+                if (autre := _cle(p.nom)) == cle or _sans_numero(autre) == cle or _sans_numero(cle) == autre]
+
+    def _au_lot_pres(self, nom: str, gardees: Set[str]) -> list[Piece]:
+        """« CCTP.pdf » déposé seul, et « CCTP - Lot 2.pdf » venu d'une archive, ou l'inverse : la même pièce, si une seule peut l'être."""
+        famille = _famille(_cle(nom))
+        nue = _sans_lot(famille)
+        autres = [p for p in self._anciennes.get(nue, ()) if p.id not in gardees and (_famille(_cle(p.nom)) == nue) != (famille == nue)]
+        return autres if len(autres) == 1 else []
 
     def nom_libre(self, nom: str) -> str:
-        """Ce nom, ou le même avec le premier numéro libre."""
+        """Ce nom, ou le même avec le premier numéro libre. Il est pris."""
         corps, extension = os.path.splitext(nom)
         cle, libre = _cle(nom), nom
         while _cle(libre) in self._noms:
             self._numeros[cle] += 1
             suffixe = f" ({self._numeros[cle]}){extension}"
             libre = corps[:NOM_MAX - len(suffixe)].rstrip() + suffixe
+        self._noms.add(_cle(libre))
         return libre

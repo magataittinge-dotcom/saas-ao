@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 
 _LONGUEUR = 300             # un chemin d'archive peut faire 65 000 caractères
 
@@ -39,11 +40,33 @@ _DATE = re.compile(
 def lots_cites(nom: str) -> list[str]:
     """Leurs numéros, sans zéro de tête : « Lot 02 et 03 » → ['2', '3'], « Lots 1 à 3 » → ['1', '2', '3'], « Lot 7.1 » → ['7a'],
     « Lot B » → ['2']. Aucun si le nom n'en cite pas, ou les dit tous."""
+    return [_canonique(rang) for rang in _lus(nom)]
+
+
+def intitule(noms: Iterable[str]) -> str:
+    """Les lots que citent ces noms, sans le reste : « LOT 03 - FACADES » → « Lot 3 », avec « Lot 4 » → « Lots 3 et 4 », « LOT B » → « Lot B ».
+    `lots_cites` y relit les mêmes."""
+    ecrits = {rang: ecrit for nom in noms for rang, ecrit in _lus(nom).items()}
+    suites: list[list[tuple[int, int]]] = []                # [[1, 2, 3], [5]]
+    for rang in sorted(ecrits):
+        if suites and rang == _suivant(suites[-1][-1]):
+            suites[-1].append(rang)
+        else:
+            suites.append([rang])
+    parts = [part for suite in suites for part in (
+        [f"{ecrits[suite[0]]} à {ecrits[suite[-1]]}"] if len(suite) > 2 else [ecrits[rang] for rang in suite])]
+    if len(ecrits) < 2:
+        return f"Lot {parts[0]}" if parts else ""
+    return "Lots " + (f"{', '.join(parts[:-1])} et {parts[-1]}" if len(parts) > 1 else parts[0])
+
+
+def _lus(nom: str) -> dict[tuple[int, int], str]:
+    """Chaque lot cité, et comment ce nom l'écrit : « 3 », « 7.1 », « 1A », « B »."""
     texte = _a_plat(nom)
     if _COMMUN.search(texte):
-        return []
+        return {}
     sans_dates = _DATE.sub(lambda m: "|" * len(m[0]), texte)
-    return list(dict.fromkeys(_canonique(rang) for m in _LOT.finditer(texte) for rang in _enumeration(sans_dates, m)))
+    return {rang: _ecrit(rang, m["num"]) for m in _LOT.finditer(texte) for rang in _enumeration(sans_dates, m)}
 
 
 def _a_plat(nom: str) -> str:
@@ -95,5 +118,15 @@ def _de_a(debut: tuple[int, int], fin: tuple[int, int]) -> list[tuple[int, int]]
     return [(n, 0) for n in range(debut[0] + 1, fin[0])] + [fin]
 
 
+def _suivant(rang: tuple[int, int]) -> tuple[int, int]:
+    return (rang[0], rang[1] + 1) if rang[1] else (rang[0] + 1, 0)
+
+
 def _canonique(rang: tuple[int, int]) -> str:
     return f"{rang[0]}{chr(ord('a') - 1 + rang[1])}" if rang[1] else str(rang[0])
+
+
+def _ecrit(rang: tuple[int, int], modele: str) -> str:
+    if modele.isalpha():
+        return chr(ord("A") - 1 + rang[0])
+    return f"{rang[0]}.{rang[1]}" if rang[1] and modele[-1].isdigit() else _canonique(rang).upper()

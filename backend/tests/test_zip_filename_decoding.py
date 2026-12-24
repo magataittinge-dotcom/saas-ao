@@ -17,13 +17,22 @@ import zlib
 
 import pytest
 
-from routers.projects import _decode_zip_entry_name
+from routers.projects import _membres
 
 
 class _Member:
     def __init__(self, filename: str, flag: int = 0):
         self.filename = filename
         self.flag_bits = flag
+
+    def is_dir(self):
+        return False
+
+
+def _decode_zip_entry_name(member) -> str:
+    """Le nom que l'extraction donne à ce membre."""
+    ((_, _, nom, _),) = _membres(type("Archive", (), {"infolist": lambda self: [member]})(), ("DCE",))
+    return nom
 
 
 def test_clean_unicode_filename_passthrough():

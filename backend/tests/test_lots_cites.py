@@ -2,6 +2,7 @@
 ses formulaires, la recherche des lots.
 
 Avant : « CCTP Lot 1 à 5.pdf » n'était lu que pour le lot 1, et « CCTP lots 2 et 3.pdf » l'était pour tous. Noms inventés."""
+import random
 import time
 from types import SimpleNamespace
 
@@ -11,7 +12,7 @@ from models.project import TYPE_AE, TYPE_CCP, TYPE_DPGF
 from routers import analysis
 from services import lot_detector as LD
 from services.document_tagger import assign_document_lots, concerne_tous_les_lots
-from services.lots_cites import lots_cites
+from services.lots_cites import intitule, lots_cites
 from services.pieces_lues import pour_tous_les_lots, pour_un_lot
 from tests.test_b2_passes_dpgf import _liste, _xlsx
 from tests.test_pieces_par_lot import _plan
@@ -59,6 +60,22 @@ TOUS = ["CCTP tous lots.pdf", "CCTP tous les lots sauf lot 3.pdf", "CCTP hors lo
                          ids=["un seul", "plusieurs", "intervalles", "sous-lots", "lettres", "tous"])
 def test_les_lots_d_un_nom(noms):
     assert {nom: " ".join(lots_cites(nom)) for nom in noms} == noms
+
+
+@pytest.mark.parametrize("noms, texte", [
+    (["LOT 03 - FACADES"], "Lot 3"), (["Lot 4", "LOT 03 - FACADES"], "Lots 3 et 4"), (["lots 5 à 7", "Lot 1", "Lot 2"], "Lots 1, 2 et 5 à 7"),
+    (["Lot B"], "Lot B"), (["LOT A - Gros œuvre", "LOT B"], "Lots A et B"), (["Lot 7.1", "Lot 7.2"], "Lots 7.1 et 7.2"), (["Lot 1a"], "Lot 1A"),
+    (["Plans", "Tous lots"], ""), ([], "")])
+def test_les_lots_se_disent_en_peu_de_mots(noms, texte):
+    assert intitule(noms) == texte
+
+
+def test_les_lots_dits_se_relisent():
+    hasard = random.Random(44)
+    for _ in range(500):
+        lots = sorted(hasard.sample(range(1, 40), hasard.randint(1, 8)))
+        nom = f"CCTP - {intitule(f'Lot {n:02}' for n in lots)}.pdf"
+        assert lots_cites(nom) == [str(n) for n in lots], nom
 
 
 def test_un_nom_hostile_ne_ralentit_pas():
