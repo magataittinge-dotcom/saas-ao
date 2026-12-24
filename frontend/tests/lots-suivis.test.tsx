@@ -175,3 +175,24 @@ test('ce qui se lit ou s’écrit dans un mémoire, un plan ou un dossier nomme 
   assert.ok(appels.length >= 15, `${appels.length} appels trouvés`)
   assert.deepEqual(appels.filter((a) => !/\bparams\b|\blot: /.test(a)), [])
 })
+
+test('ce qu’aucun rendu ne montre : un lot ne garde rien de l’autre, rien de saisi ne se perd, rien ne part pour le mauvais lot', () => {
+  const REGLES: [fichier: string, regle: RegExp, pourquoi: string][] = [
+    ['src/routes/Project.tsx', /<StepAnalysis\s+key=\{lot\}[\s\S]*<StepVerification key=\{lot\}[\s\S]*<StepPlan key=\{lot\}[\s\S]*<StepMemoire key=\{lot\}[\s\S]*<StepExport\s+key=\{lot\}/, 'un autre lot s’ouvre : son étape repart de zéro'],
+    ['src/routes/project/StepPlan.tsx', /(scope: \{ id: `plan-\$\{project\.id\}` \}[\s\S]*){2}/, 'un envoi du plan plus ancien n’arrive jamais en dernier'],
+    ['src/routes/project/StepPlan.tsx', /useEffect\(\(\) => \(\) => partir\.current\?\.\(\), \[\]\)/, 'le dernier geste part quand on quitte le plan'],
+    ['src/routes/project/StepMemoire.tsx', /scope: \{ id: `memoire-\$\{project\.id\}` \}/, 'un envoi du mémoire plus ancien n’arrive jamais en dernier'],
+    ['src/components/memoire/EditeurMemoire.tsx', /reste\.current = modifie \? \(\) => onSave\(/, 'ce qu’on tapait s’enregistre quand l’éditeur disparaît'],
+    ['src/components/memoire/EditeurMemoire.tsx', /reste\.current = null; onClose\(\) \}\}>Fermer sans enregistrer</, 'ce qu’on abandonne ne s’enregistre pas'],
+    ['src/routes/project/StepAnalysis.tsx', /portsAnalyse\(project\.id, \{ lots: \[lotOuvert\(project\)\] \}\)/, 'relancer analyse le lot ouvert, pas tout le dossier'],
+    ['src/routes/project/StepAnalysis.tsx', /analysisRunning \|\| \(items\.length === 0 && !autreLotAuTravail\)/, 'l’avancement d’un autre lot ne se montre pas sur celui-ci'],
+    ['src/routes/project/StepAnalysis.tsx', /donneesAJour: projetRelu,/, 'l’écran ne clignote pas à chaque relecture de l’appel d’offres'],
+    ['src/routes/project/StepLotSelection.tsx', /onDelete=\{suivis\.has\(lot\.id\) \? undefined : /, 'un lot commencé ne se retire pas de la liste'],
+    ['src/routes/project/StepLotSelection.tsx', /nbLots: lecture\.demande\.corps\.lots\.filter\(\(l\) => l !== TOUS\)\.length/, '« tout le dossier » n’est pas un lot dans la fenêtre du coût'],
+    ['src/hooks/useLancerLecture.ts', /annuler: envoyee \? undefined : annuler/, 'une analyse envoyée ne s’annule plus'],
+    ['src/hooks/useLancerLecture.ts', /if \(!refuse\) void queryClient\.invalidateQueries\(\{ queryKey: \['projects', project\.id\]/, 'sans réponse, l’analyse a pu partir : l’appel d’offres se relit'],
+    ['src/hooks/useProject.ts', /refetchOnWindowFocus: 'always',\s+refetchInterval: [^\n]*travaux\(state\.data\)[^\n]*5_000/, 'le lot ouvert par un collègue et la fin d’un travail se voient'],
+    ['src/components/project/EcransLecture.tsx', /const enRoute = phase === 'in_progress'/, 'la fenêtre d’attente ne montre pas l’échec d’une analyse précédente'],
+  ]
+  for (const [fichier, regle, pourquoi] of REGLES) assert.match(sansCommentaires(lire(fichier)), regle, `${fichier}\u00a0: ${pourquoi}`)
+})

@@ -3,7 +3,6 @@
 La base ne gardait qu'un mémoire par appel d'offres. Rédiger le lot 2 effaçait le mémoire du lot 1, relu et retouché ; et le lot 2
 ouvert montrait le mémoire du lot 1, à l'écran comme dans le dossier envoyé à l'acheteur."""
 import ast
-import asyncio
 import importlib.util
 import io
 import threading
@@ -45,20 +44,26 @@ def _joindre():
 
 @pytest.fixture
 def ia(ao, test_org, monkeypatch):  # noqa: F811
-    """Rédige sans IA : le texte rendu nomme le lot demandé au générateur. `ia.attente` retient la rédaction en route."""
+    """Rédige sans IA : le texte rendu nomme le lot demandé au générateur. `attente` retient le travail avant qu'il commence,
+    `demandes` garde ce que le générateur a reçu."""
     class _IA:
-        attente = threading.Event()
+        attente, demandes = threading.Event(), []
     _IA.attente.set()
 
     async def generer(self, **demande):
-        await asyncio.to_thread(_IA.attente.wait, 20)
+        _IA.demandes.append(demande)
         return _contenu(demande["selected_lot"])
 
     async def refaire(self, part, cle, **demande):
-        await asyncio.to_thread(_IA.attente.wait, 20)
+        _IA.demandes.append(demande)
         return f"Refait pour le {demande['selected_lot_name']}.", {}
+
+    def retenir(travail):
+        return lambda *a, **k: _IA.attente.wait(20) and travail(*a, **k)
     monkeypatch.setattr(routes.MemoireGenerator, "generate", generer)
     monkeypatch.setattr(routes.MemoireGenerator, "refaire_section", refaire)
+    for travail in ("_run_memoire_job", "_run_refaire_job"):
+        monkeypatch.setattr(routes, travail, retenir(getattr(routes, travail)))
     test_org.plan = "pro"
     ao.commit()
     return _IA
@@ -123,9 +128,12 @@ def test_un_dossier_sans_lot_n_a_qu_un_memoire(client, ao, ia, monkeypatch, lot)
 
 @pytest.mark.parametrize("geste", ["generate", "sections/partie_b/dechets/refaire"])
 def test_un_lot_ouvert_pendant_la_redaction_ne_recoit_pas_le_memoire_de_l_autre(client, lot1_redige, ia, geste):
-    """Le travail relisait le lot ouvert en finissant : le mémoire du lot 1 devenait celui du lot 2, et son unité aussi."""
+    """Le travail relisait le lot ouvert : le mémoire du lot 1 devenait celui du lot 2, et son unité aussi. L'autre lot s'ouvre ici
+    dès le lancement, avant que le travail ait rien lu."""
     db = lot1_redige
-    db.add(MemoireTechnique(project_id=AO, lot="lot2", version=1, content_json=_contenu("lot2")))
+    db.add(MemoireTechnique(project_id=AO, lot="lot2", version=1, content_json=_contenu("lot2"), variables={"nb_ouvriers": "9"}))
+    db.add_all(ComplianceItem(project_id=AO, lot=lot, exigence_text=f"Planning du {lot}", category="technique", priority="obligatoire",
+                              status="non_couvert") for lot in ("lot1", "lot2"))
     db.commit()
     ia.attente.clear()
     assert client.post(f"/api/projects/{AO}/memoire/{geste}", json={}).status_code == 200
@@ -133,6 +141,9 @@ def test_un_lot_ouvert_pendant_la_redaction_ne_recoit_pas_le_memoire_de_l_autre(
     db.commit()
     ia.attente.set()
     _joindre()
+    [demande] = ia.demandes
+    assert (demande["selected_lot"], {e.lot for e in demande["compliance_items"]}) == ("lot1", {"_commun", "lot1"})
+    assert "nb_ouvriers" not in demande["variables"], "l'équipe du lot 2"
     memoires = _memoires(db)
     assert memoires["lot2"] == _contenu("lot2")
     if geste == "generate":

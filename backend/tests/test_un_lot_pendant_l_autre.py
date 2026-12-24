@@ -233,6 +233,22 @@ def test_un_seul_travail_a_la_fois(client, ia, lot1_fini, en_cours, chemin, phra
     assert (ligne.processing_status, ligne.activite_lots, ligne.selected_lot) == (en_cours, ["lot2"], "lot1")
 
 
+@pytest.mark.parametrize("chemin", ["analyze", "memoire/generate"])
+def test_un_appel_d_offres_clos_pendant_la_demande_ne_se_rouvre_pas(client, ia, lot1_fini, monkeypatch, chemin):  # noqa: F811
+    """Un collègue le dit gagné pendant que Synorix vérifie que l'IA répond : il repassait « en cours »."""
+    def gagner():
+        lot1_fini.query(Project).update({"status": "gagné"})
+        lot1_fini.commit()
+    monkeypatch.setattr(api_preflight, "_ping", gagner)
+    api_preflight._cache.update(ts=0.0, ok=False)
+    refus = client.post(f"/api/projects/{AO}/{chemin}", json={})
+    assert refus.status_code == 409 and refus.json()["detail"].startswith("Projet clôturé"), refus.text
+    lot1_fini.expire_all()
+    ligne = lot1_fini.get(Project, AO)
+    assert (ligne.status, ligne.processing_status, ligne.activite_lots) == ("gagné", "ready", None)
+    assert lot1_fini.query(QuotaConsumption).count() == 0
+
+
 # ─── Le score d'un lot ───────────────────────────────────────────────────────
 
 def test_le_score_d_un_lot_ne_lit_que_ses_exigences(client, ao):  # noqa: F811
