@@ -278,8 +278,9 @@ def _cle_ligne(item) -> tuple:
 
 
 def _choix_de(item) -> dict:
-    """Ce que l'utilisateur a pu poser sur une ligne (copie détachée de l'ORM)."""
+    """L'identifiant d'une ligne et ce que l'utilisateur a pu y poser (copie détachée de l'ORM)."""
     return dict(
+        id=item.id,
         linked_document_id=item.linked_document_id,
         completed_project_doc_id=item.completed_project_doc_id,
         signature_confirmed=bool(item.signature_confirmed),
@@ -352,13 +353,17 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
 
     # B2 §7 n°2 — « Actualiser » garde les choix : relevés AVANT le
     # remplacement, puis repris par la ligne qui remplace la même pièce.
-    choix = {_cle_ligne(c): _choix_de(c) for c in
-             db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()}
+    anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).all()
+    choix = {_cle_ligne(c): _choix_de(c) for c in anciennes}
     completes = {d.id for d in db.query(ProjectDocument.id).filter(
         ProjectDocument.project_id == project_id,
         ProjectDocument.is_user_completed.is_(True))}
 
-    # Remplacement idempotent
+    # Remplacement idempotent. Une pièce encore demandée garde son identifiant : l'écran ouvert avant (lecture lancée
+    # pendant l'analyse, autre onglet, collègue) agit toujours sur elle, au lieu de « n'est plus dans la liste ».
+    identifiants = {cle: ancien["id"] for cle, ancien in choix.items()}
+    for ancienne in anciennes:
+        db.expunge(ancienne)
     db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).delete(
         synchronize_session=False)
 
@@ -369,7 +374,10 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     for position, line in enumerate(plan.lines):
         item = _line_to_item(line, project_id, db, vault_by_type, position, selected_lot)
         item.source_article = _article_de(line, lecteurs)
-        _reprendre_les_choix(item, choix.get(_cle_ligne(item)), docs_par_id, completes)
+        cle = _cle_ligne(item)
+        _reprendre_les_choix(item, choix.get(cle), docs_par_id, completes)
+        if cle in identifiants:
+            item.id = identifiants.pop(cle)   # une seule fois : deux pièces « autre » de même libellé restent deux lignes
         db.add(item)
     db.commit()
 
