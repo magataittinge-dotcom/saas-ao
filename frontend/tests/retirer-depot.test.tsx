@@ -53,3 +53,33 @@ test('la confirmation retire ce fichier-là, puis relit la liste même après un
   assert.match(code, /api\.delete\(`\/projects\/\$\{projectId\}\/documents\/\$\{item\.completed_project_doc_id\}`\)/)
   assert.match(code, /finally \{\s*setEnCours\(false\)\s*await relire\(\)/)
 })
+
+const dc1 = (over: Partial<ChecklistItem>) => ligne({
+  document_type_required: 'dc1_template', document_group: 'completer', details: 'DC1 — Lettre de candidature',
+  completed_project_doc_id: 'rempli', depot_nom: 'DC1 signé.pdf', motif: 'Le texte de ce PDF ne se lit pas : relisez-le avant le dépôt.', ...over,
+})
+
+test('« Je l’ai relu » : sous le motif, tant que le fichier est à relire ; relu, la ligne est prête et le geste se défait', () => {
+  const aRelire = ecran([dc1({ status: 'warning', a_relire: true })])
+  assert.match(aRelire, /relisez-le avant le dépôt\.<\/span><button[^>]*aria-label="Je l’ai relu\u00a0: Lettre de candidature \(DC1\)"[^>]*>Je l’ai relu</)
+  const relu = ecran([dc1({ status: 'present', a_relire: false, jointe: true })])
+  assert.match(relu, />Prêt</)
+  assert.doesNotMatch(relu, /Je l’ai relu|relisez-le/)
+
+  const tableau = { valid: false, warnings: ['1 ligne à 0 € : ligne 3 (Bennes)'], notes: [], total_ht: null, nb_lignes: 2, nb_lignes_remplies: 1, nb_lignes_vides: 1 }
+  const prix = (over: Partial<ChecklistItem>) => ecran([ligne({ completed_project_doc_id: 'rempli', depot_nom: 'DPGF.xlsx', motif: tableau.warnings[0], tableau, ...over })])
+  assert.match(prix({ status: 'warning', a_relire: true }), /aria-label="Je l’ai relu\u00a0: Décomposition du prix \(DPGF\)"/)
+  const prixRelu = prix({ status: 'present' })
+  assert.match(prixRelu, />Relu</)
+  assert.match(prixRelu, /ligne 3 \(Bennes\)/)            // le fait reste écrit
+  assert.doesNotMatch(prixRelu, /Je l’ai relu|Rempli et vérifié/)
+})
+
+test('le geste vise le fichier, pas la ligne ; la liste se relit même après un refus ; l’inverse est dans le menu', () => {
+  const etape = sansCommentaires(lire('src/routes/project/StepVerification.tsx'))
+  assert.match(etape, /api\.post\(`\/projects\/\$\{project\.id\}\/documents\/\$\{item\.completed_project_doc_id\}\/relu`, \{ relu \}\)\s*\} finally \{\s*await refresh\(\)/)
+  assert.equal(etape.match(/onRelu=\{handleRelu\}/g)?.length, 2, 'formulaires et tableaux de prix')
+  assert.match(etape, /\{done && item\.motif && <MenuElement onSelect=\{\(\) => relire\(false\)\}>/)
+  const formulaires = sansCommentaires(lire('src/components/project/CandidatureSectionTemplates.tsx'))
+  assert.match(formulaires, /\{onRelu && item\.motif && !item\.a_relire && <MenuElement onSelect=\{\(\) => \{ void relire\(false\) \}\}>/)
+})

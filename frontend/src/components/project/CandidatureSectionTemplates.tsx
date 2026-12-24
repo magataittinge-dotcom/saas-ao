@@ -52,6 +52,8 @@ interface Props {
   onToggleSignature?: (item: ChecklistItem, confirmed: boolean) => Promise<void>
   onOpenSource?: (item: ChecklistItem) => void
   onNonConcerne?: (item: ChecklistItem, nonConcerne: boolean) => Promise<void>
+  /** « Je l'ai relu », ou l'inverse : le formulaire déposé que le contrôle laisse « À relire ». */
+  onRelu?: (item: ChecklistItem, relu: boolean) => Promise<void>
   /** Retirer le formulaire déposé (confirmé par l'écran, `RetirerDepot`). */
   onRetirer?: (item: ChecklistItem) => void
   /** Date limite de remise (AAAA-MM-JJ). */
@@ -59,7 +61,7 @@ interface Props {
 }
 
 export default function CandidatureSectionTemplates({
-  projectId, items, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, onRetirer, echeance,
+  projectId, items, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, onRelu, onRetirer, echeance,
 }: Props) {
   if (items.length === 0) return null
 
@@ -87,6 +89,7 @@ export default function CandidatureSectionTemplates({
           onToggleSignature={onToggleSignature}
           onOpenSource={onOpenSource}
           onNonConcerne={onNonConcerne}
+          onRelu={onRelu}
           onRetirer={onRetirer}
           echeance={echeance}
         />
@@ -104,7 +107,7 @@ export function redit(precision: string, nom: string): boolean {
 }
 
 function TemplateRow({
-  projectId, item, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, onRetirer, echeance,
+  projectId, item, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, onRelu, onRetirer, echeance,
 }: {
   echeance?: string | null
   projectId: string
@@ -113,6 +116,7 @@ function TemplateRow({
   onToggleSignature?: (item: ChecklistItem, confirmed: boolean) => Promise<void>
   onOpenSource?: (item: ChecklistItem) => void
   onNonConcerne?: (item: ChecklistItem, nonConcerne: boolean) => Promise<void>
+  onRelu?: (item: ChecklistItem, relu: boolean) => Promise<void>
   onRetirer?: (item: ChecklistItem) => void
 }) {
   const nonConcernee = estNonConcernee(item)
@@ -153,6 +157,15 @@ function TemplateRow({
     }
   }
 
+  const relire = async (relu: boolean) => {
+    setError(null)
+    try {
+      await onRelu?.(item, relu)
+    } catch (err: unknown) {
+      setError(await messageErreur(err, 'Ce geste n’a pas pu être enregistré. Réessayez dans un instant.'))
+    }
+  }
+
   const source = item.source_document ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
   const voirSource = item.source_exigence_id && onOpenSource ? () => onOpenSource(item) : undefined
   // Espaces insécables du français : « Fichier déposé : X » ne se coupe plus avant les deux-points (B7).
@@ -181,7 +194,12 @@ function TemplateRow({
             <Bouton asChild variante="lien"><a href={completedHref} target="_blank" rel="noreferrer" onClick={ouvrirAvecJeton}>Voir la version déposée</a></Bouton>
           )}
         </p>
-        {item.a_relire && item.motif && <p className="mt-0.5 break-words text-sm text-fg-2">{espacesFr(item.motif)}</p>}
+        {item.a_relire && (
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
+            {item.motif && <span>{espacesFr(item.motif)}</span>}
+            {onRelu && <Bouton variante="lien" aria-label={`Je l’ai relu : ${label}`} onClick={() => { void relire(true) }}>Je l’ai relu</Bouton>}
+          </p>
+        )}
         {/* Signature : case seulement si elle est demandée, sinon la mention */}
         <SignatureLigne item={item} onToggleSignature={onToggleSignature} onOpenSource={onOpenSource} />
         {depot && <p className="piece-note">{depot}</p>}
@@ -200,6 +218,7 @@ function TemplateRow({
       menu={(
         <NonConcerneBouton item={item} onNonConcerne={onNonConcerne}>
           {voirSource && <MenuElement onSelect={voirSource}>Voir dans le dossier</MenuElement>}
+          {onRelu && item.motif && !item.a_relire && <MenuElement onSelect={() => { void relire(false) }}>Remettre « À relire »</MenuElement>}
           {onRetirer && item.completed_project_doc_id && <MenuElement onSelect={() => onRetirer(item)}>Retirer le fichier déposé</MenuElement>}
         </NonConcerneBouton>
       )}

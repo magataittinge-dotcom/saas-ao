@@ -2,7 +2,8 @@
 
 Une ligne porte un fichier et un seul : le dernier déposé remplace le précédent, qui est effacé (le ZIP emportait les deux). Ce que
 le contrôle a relevé suit le fichier (`ProjectDocument.controle`), jamais la ligne, réécrite à chaque « Actualiser » : `motif` dit
-pourquoi il est « À relire », `tableau` est le rapport d'un tableau de prix. Pour le retirer : `DELETE …/documents/{id}`."""
+pourquoi il est « À relire », `tableau` est le rapport d'un tableau de prix, `relu` dit que la personne l'a relu elle-même.
+Pour le retirer : `DELETE …/documents/{id}`."""
 import logging
 from pathlib import Path
 from typing import Optional
@@ -82,3 +83,22 @@ def deposer(db: Session, project_id: str, ligne_id: str, user, *, url: str, nom:
         except OSError as exc:      # il partira avec le dossier de l'AO
             logger.warning("Fichier d'un formulaire remplacé resté sur le disque : %s", cause(exc))
     return ligne
+
+
+def marquer_relu(db: Session, project_id: str, piece_id: str, relu: bool) -> bool:
+    """« Je l'ai relu », ou l'inverse. C'est le fichier qui est relu, pas la ligne : celui qui le remplace se relit à son tour, et
+    « Actualiser » n'y change rien. False : ce fichier n'est plus dans l'AO (un collègue l'a remplacé ou retiré)."""
+    une_seule_generation(db, project_id)
+    piece = db.query(ProjectDocument).filter(
+        ProjectDocument.id == piece_id, ProjectDocument.project_id == project_id,
+        ProjectDocument.is_user_completed.is_(True)).populate_existing().first()
+    if piece is None:
+        return False
+    if piece.motif:
+        piece.controle = {**piece.controle, "relu": relu}
+        for ligne in db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id,
+                                                    ChecklistItem.completed_project_doc_id == piece.id).populate_existing():
+            if ligne.status != "non_applicable":
+                ligne.status = statut_du_depot(piece)
+    db.commit()
+    return True

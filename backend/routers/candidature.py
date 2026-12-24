@@ -215,6 +215,29 @@ async def upload_completed_template(
     return reponse
 
 
+class ReluBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    relu: bool
+
+
+@router.post("/{project_id}/documents/{doc_id}/relu", status_code=204)
+def marquer_relu(
+    project_id: str,
+    doc_id: str,
+    body: ReluBody,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """« Je l'ai relu » : la personne a relu elle-même un formulaire rempli que son contrôle laisse « À relire » (un acte
+    d'engagement signé puis scanné n'a pas de texte). Réversible, journalisé ; vise le fichier, jamais celui qui l'a remplacé."""
+    from services.audit_logger import log_action
+    _get_project_or_404(project_id, user.organization_id, db)
+    if not formulaires_remplis.marquer_relu(db, project_id, doc_id, body.relu):
+        raise HTTPException(status_code=404, detail="Ce fichier n’est plus dans le dossier : la liste des pièces a changé.")
+    log_action(db, user, "formulaire.relu" if body.relu else "formulaire.a_relire",
+               target_type="project_document", target_id=doc_id, extra={"project_id": project_id})
+
+
 class LinkVaultDocBody(BaseModel):
     document_id: str
 

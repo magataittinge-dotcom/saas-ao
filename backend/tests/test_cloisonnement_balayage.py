@@ -174,6 +174,7 @@ _CORPS: dict[tuple[str, str], dict] = {
     ("PUT", "/api/projects/{project_id}/checklist/{item_id}/link"): {"document_id": "vdoc-A"},
     ("PATCH", "/api/projects/{project_id}/checklist/{item_id}"): {"status": "non_applicable"},
     ("POST", "/api/projects/{project_id}/checklist/{item_id}/non-concerne"): {"non_concerne": True},
+    ("POST", "/api/projects/{project_id}/documents/{doc_id}/relu"): {"relu": True},
     ("PUT", "/api/projects/{project_id}/memoire/sections/{part}/{cle}/etat"): {"etat": "a_refaire"},
     ("POST", "/api/projects/{project_id}/memoire/rewrite-passage"): {"passage": "Un passage de A.",
                                                                      "action": "reformuler"},

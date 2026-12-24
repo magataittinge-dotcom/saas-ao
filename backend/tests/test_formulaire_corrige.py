@@ -16,9 +16,11 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 import routers.candidature as candidature
+from models.audit_log import AuditLog
 from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.document import Document
+from models.organization import Organization
 from models.project import Project, ProjectDocument
 from services.checklist_builder import generate_checklist_from_db
 from tests.pdf_fabrique import pdf_texte
@@ -191,6 +193,64 @@ def test_un_formulaire_a_relire_le_reste(client, ao, test_org):
     for non_concerne in (True, False):
         client.post(f"/api/projects/{AO}/checklist/{ligne.id}/non-concerne", json={"non_concerne": non_concerne})
     assert _ligne(ao, "dc1_template").status == "warning"
+
+
+# ─── « Je l'ai relu » ────────────────────────────────────────────────────────
+
+def _relire(client, piece_id, relu=True) -> int:
+    return client.post(f"/api/projects/{AO}/documents/{piece_id}/relu", json={"relu": relu}).status_code
+
+
+def test_je_l_ai_relu_clot_la_relecture(client, ao, test_org):
+    """Un formulaire signé à la main puis scanné n'a pas de texte : il restait « À relire » pour toujours, le dossier jamais prêt."""
+    def prets():
+        return client.get(f"/api/projects/{AO}/checklist/score").json()["conformes"]
+    depose = _depose(client, _ligne(ao, "dc1_template"), "DC1 scanné.pdf", texte="")
+    piece, avant = depose["completed_project_doc_id"], prets()
+    assert depose["a_relire"] is True
+
+    assert (_relire(client, piece), prets()) == (204, avant + 1)
+    _refaire(ao, test_org)                                          # « Actualiser » ne le redemande pas
+    assert (_ligne(ao, "dc1_template").status, _ligne(ao, "dc1_template").motif) == ("present", depose["motif"])
+    assert (_relire(client, piece, False), prets()) == (204, avant)
+    assert _ligne(ao, "dc1_template").status == "warning"
+    assert [a.action for a in ao.query(AuditLog).filter_by(target_id=piece).order_by(AuditLog.created_at)
+            if a.action.startswith("formulaire")] == ["formulaire.relu", "formulaire.a_relire"]
+
+
+def test_la_relecture_ne_vaut_que_pour_le_fichier_relu(client, ao):
+    """L'écran d'un collègue, ouvert avant le remplacement, ne valide pas le nouveau fichier à la place de l'ancien."""
+    ligne = _ligne(ao, "dc1_template")
+    premier = _depose(client, ligne, "DC1 v1.pdf", texte="")["completed_project_doc_id"]
+    second = _depose(client, ligne, "DC1 v2.pdf", texte="")["completed_project_doc_id"]
+    assert (_relire(client, premier), _ligne(ao, "dc1_template").status) == (404, "warning")
+    assert (_relire(client, second), _ligne(ao, "dc1_template").status) == (204, "present")
+    assert _depose(client, ligne, "DC1 v3.pdf", texte="")["a_relire"] is True
+
+
+def test_le_formulaire_d_une_autre_entreprise_ne_se_relit_pas(client, ao):
+    """Ni par son AO, ni en passant par le sien."""
+    ao.add(Organization(id="org-autre", name="Autre"))
+    ao.flush()
+    ao.add(Project(id="ao-autre", organization_id="org-autre", name="AO"))
+    ao.flush()
+    ao.add(ProjectDocument(id="dc1-autre", project_id="ao-autre", type="dc1_template", file_name="DC1.pdf", file_url="/uploads/x.pdf",
+                           is_user_completed=True, controle={"motif": "Le texte de ce PDF ne se lit pas."}))
+    ao.commit()
+    codes = [client.post(f"/api/projects/{projet}/documents/dc1-autre/relu", json={"relu": True}).status_code for projet in ("ao-autre", AO)]
+    ao.expire_all()
+    assert codes == [404, 404] and not ao.get(ProjectDocument, "dc1-autre").relu
+
+
+def test_seul_un_formulaire_rempli_se_relit_et_une_piece_ecartee_le_reste(client, ao):
+    assert _relire(client, "trame-ae") == 404                       # la trame de l'acheteur
+    ligne = _ligne(ao, "dc1_template")
+    piece = _depose(client, ligne, "DC1.pdf", texte="")["completed_project_doc_id"]
+    ecarter = f"/api/projects/{AO}/checklist/{ligne.id}/non-concerne"
+    client.post(ecarter, json={"non_concerne": True})
+    assert (_relire(client, piece), _ligne(ao, "dc1_template").status) == (204, "non_applicable")
+    client.post(ecarter, json={"non_concerne": False})
+    assert _ligne(ao, "dc1_template").status == "present"
 
 
 # ─── Un dépôt ne perd jamais sa ligne ────────────────────────────────────────

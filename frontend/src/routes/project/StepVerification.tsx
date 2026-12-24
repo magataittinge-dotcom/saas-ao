@@ -175,6 +175,16 @@ export default function StepVerification({ project }: Props) {
     await refresh()
   }
 
+  // « Je l'ai relu » : le contrôle laisse un fichier « À relire » (un scan n'a pas de texte, une ligne reste sans prix exprès) ;
+  // la personne le clôt elle-même, et peut y revenir. La liste se relit même après un refus : un collègue a pu le remplacer.
+  const handleRelu = async (item: ChecklistItem, relu: boolean) => {
+    try {
+      await api.post(`/projects/${project.id}/documents/${item.completed_project_doc_id}/relu`, { relu })
+    } finally {
+      await refresh()
+    }
+  }
+
   // ── Workflow DPGF/BPU (C12) — SUR la pièce, pas de saut vers Export ──
   // `depose` : le tableau rempli que porte la ligne, sous son nom ; sinon la trame de l'acheteur.
   const handleDownloadTemplate = async (item: ChecklistItem, depose = false) => {
@@ -313,6 +323,7 @@ export default function StepVerification({ project }: Props) {
             onToggleSignature={handleToggleSignature}
             onOpenSource={ouvrirSource}
             onNonConcerne={handleNonConcerne}
+            onRelu={handleRelu}
             onRetirer={setARetirer}
             echeance={echeance}
           />
@@ -324,6 +335,7 @@ export default function StepVerification({ project }: Props) {
             items={groups.workflow}
             onDownload={handleDownloadTemplate}
             onUpload={handleUploadDpgf}
+            onRelu={handleRelu}
             onRetirer={setARetirer}
           />
 
@@ -359,6 +371,7 @@ const libelleLot = (lot: string) => lot.replace(/^lot/i, 'Lot ')
 interface GestesTableau {
   onDownload: (item: ChecklistItem, depose?: boolean) => Promise<void>
   onUpload: (item: ChecklistItem, file: File) => Promise<void>
+  onRelu: (item: ChecklistItem, relu: boolean) => Promise<void>
   onRetirer: (item: ChecklistItem) => void
 }
 
@@ -374,16 +387,16 @@ function WorkflowSection({ items, ...gestes }: GestesTableau & { items: Checklis
   )
 }
 
-function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & { item: ChecklistItem }) {
+function WorkflowRow({ item, onDownload, onUpload, onRelu, onRetirer }: GestesTableau & { item: ChecklistItem }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState<'dl' | 'up' | null>(null)
+  const [busy, setBusy] = useState<'dl' | 'up' | 'relu' | null>(null)
   const done = item.status === 'present'
   const warn = item.status === 'warning'
   const nom = nomPiece(item.document_type_required, item.details)
 
   // 1.16 — un téléchargement ou un dépôt qui échoue est dit sur la pièce, avec « Réessayer »
   const [echec, setEchec] = useState<{ message: string; relancer: () => void } | null>(null)
-  const run = async (kind: 'dl' | 'up', fn: () => Promise<void>, defaut: string) => {
+  const run = async (kind: 'dl' | 'up' | 'relu', fn: () => Promise<void>, defaut: string) => {
     setBusy(kind)
     setEchec(null)
     try {
@@ -394,6 +407,7 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
       setBusy(null)
     }
   }
+  const relire = (relu: boolean) => { void run('relu', () => onRelu(item, relu), 'Ce geste n’a pas pu être enregistré.') }
 
   return (
     <LignePiece
@@ -412,8 +426,14 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
           )}
         </p>
         {item.tableau && <ControleTableau tableau={item.tableau} />}
-        {/* le motif d'un tableau à relire est fait de ses remarques, écrites au-dessus */}
-        {item.motif && item.tableau?.valid !== false && <p className="mt-0.5 break-words text-sm text-fg-2">{espacesFr(item.motif)}</p>}
+        {warn && (
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
+            {/* le motif d'un tableau à relire est fait de ses remarques, écrites au-dessus */}
+            {item.motif && item.tableau?.valid !== false && <span>{espacesFr(item.motif)}</span>}
+            <Bouton variante="lien" aria-label={`Je l’ai relu : ${nom}`} disabled={busy !== null} enCours={busy === 'relu'} libelleEnCours="Enregistrement…"
+              onClick={() => relire(true)}>Je l’ai relu</Bouton>
+          </p>
+        )}
         <EntreeFichier
           ref={inputRef}
           accept=".xlsx,.xls,.xlsm,.ods,.pdf"
@@ -426,7 +446,7 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
       </>}
       etat={<EtatDePiece
         statut={statutPiece({ status: item.status, jointe: done, a_relire: warn })}
-        texte={warn ? 'À relire' : !done ? 'À remplir' : formeVerifiee(item.tableau) ? 'Rempli et vérifié' : 'Déposé'}
+        texte={warn ? 'À relire' : !done ? 'À remplir' : item.motif ? 'Relu' : formeVerifiee(item.tableau) ? 'Rempli et vérifié' : 'Déposé'}
       />}
       actions={(
         <Bouton variante="secondaire" disabled={busy !== null} enCours={busy === 'up'} libelleEnCours="Dépôt en cours…" onClick={() => inputRef.current?.click()}>
@@ -439,6 +459,7 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
           <MenuElement onSelect={() => { void run('dl', () => onDownload(item, true), 'Le téléchargement du tableau déposé n’a pas abouti.') }}>
             Télécharger le fichier déposé
           </MenuElement>
+          {done && item.motif && <MenuElement onSelect={() => relire(false)}>Remettre « À relire »</MenuElement>}
           <MenuElement onSelect={() => onRetirer(item)}>Retirer le fichier déposé</MenuElement>
         </MenuPoints>
       )}

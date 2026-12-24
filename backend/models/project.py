@@ -132,7 +132,8 @@ class ProjectDocument(Base):
     pdf_preview_url = Column(String(500), nullable=True)  # URL du PDF converti pour prévisualisation
     related_lots = Column(JSON, nullable=True)             # ["all"] | ["info"] | ["5"] | ["5","13"]
     is_user_completed = Column(Boolean, nullable=False, default=False, server_default="false")
-    # Formulaire rempli : ce que son contrôle a relevé au dépôt, {"motif": …, "tableau": …} (services/formulaires_remplis.py).
+    # Formulaire rempli : ce que son contrôle a relevé au dépôt, {"motif": …, "tableau": …}, et la relecture qui le clôt,
+    # {"relu": true} (services/formulaires_remplis.py).
     controle = Column(JSON(none_as_null=True), nullable=True)
     # C16 — coffre-fort progressif : l'utilisateur a refusé (ou déjà accepté)
     # l'enregistrement de CE document au coffre → plus jamais re-proposé.
@@ -146,3 +147,8 @@ class ProjectDocument(Base):
     def motif(self):
         """Pourquoi ce formulaire rempli est « À relire » ; None : son contrôle n'a rien relevé."""
         return (self.controle or {}).get("motif")
+
+    @property
+    def relu(self) -> bool:
+        """« Je l'ai relu » : quelqu'un de l'entreprise l'a relu lui-même."""
+        return bool((self.controle or {}).get("relu"))

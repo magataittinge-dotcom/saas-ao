@@ -94,8 +94,9 @@ def _vault_status(ctype: str, vault_by_type: dict) -> tuple[Optional[str], str]:
 
 
 def statut_du_depot(piece: ProjectDocument) -> str:
-    """L'état de la ligne où ce formulaire rempli est déposé : « À relire » tant que son contrôle a relevé quelque chose."""
-    return "warning" if piece.motif else "present"
+    """L'état de la ligne où ce formulaire rempli est déposé : « À relire » si son contrôle a relevé quelque chose, et tant que
+    personne ne l'a relu."""
+    return "warning" if piece.motif and not piece.relu else "present"
 
 
 def _piece_du_lot(pieces: list, lot: Optional[str]):
