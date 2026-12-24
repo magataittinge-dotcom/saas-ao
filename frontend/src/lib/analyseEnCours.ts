@@ -21,10 +21,20 @@ export function poserAO(client: QueryClient, ao: Project): void {
   try { client.setQueryData<Project>(['projects', ao.id], ao) } finally { gesteDIci = false }
 }
 
-/** Le serveur a dit « lancée » : l'AO est relu avant d'ouvrir l'écran suivant. Une relecture partie avant le lancement ne compte plus. */
+/** Une analyse ou une rédaction change presque tout ce qui a été lu d'un AO, « Mes AO », l'accueil et la jauge de l'abonnement. */
+function perimer(client: QueryClient, id: string, refetchType?: 'none'): void {
+  void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id), refetchType })
+  void client.invalidateQueries({ queryKey: ['projects'], exact: true })
+  void client.invalidateQueries({ queryKey: ['dashboard-stats'] })
+  void client.invalidateQueries({ queryKey: ['billing-quota'] })
+}
+
+/** Le serveur a dit « lancée » : l'AO est relu avant d'ouvrir l'écran suivant. Une relecture partie avant le lancement ne compte plus,
+ *  et rien de ce qui a été lu avant ne reste : courte (un additif seul), l'analyse peut finir sans qu'on l'ait vue en cours. */
 export async function relireApresLancement(client: QueryClient, id: string): Promise<void> {
   const deLAO = { queryKey: ['projects', id], exact: true }
   await client.cancelQueries(deLAO)
+  perimer(client, id, 'none')
   try {
     poserAO(client, await lireProjet(id))
   } catch {
@@ -55,10 +65,7 @@ export function suivreLesAO(client: QueryClient, annoncer: (message: string, ton
     }
     const finis = Object.fromEntries(Object.entries(avant.travaux).filter(([lot, travail]) => vu.travaux[lot] !== travail))
     if (Object.keys(finis).length === 0) return
-    void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id) })
-    void client.invalidateQueries({ queryKey: ['projects'], exact: true })
-    void client.invalidateQueries({ queryKey: ['dashboard-stats'] })
-    void client.invalidateQueries({ queryKey: ['billing-quota'] })
+    perimer(client, id)
     if (affiche) for (const { message, ton } of annoncesDeFin(finis, ao)) annoncer(message, ton)
   })
 }

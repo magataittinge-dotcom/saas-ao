@@ -117,6 +117,13 @@ test('analyse lancée : l’AO est relu avant l’écran suivant, une lecture pa
   await lente
   await pause()
   assert.deepEqual([ouvert(), b.dits], [['lot2', 'analyzing'], []])
+  // Courte, l'analyse est déjà finie à cette relecture : personne ne l'a vue en cours, et l'écran suivant ne montre rien d'avant elle.
+  b.serveur.ao = projet('ao1', { ...deuxLots(null, 'lot2'), processing_status: 'ready' })
+  b.client.setQueryData(['projects', 'ao1'], b.serveur.ao)
+  const lus = [['compliance', 'ao1', 'lot2'], ['projects'], ['billing-quota'], ['compliance', 'ao2', 'lot1']]
+  for (const cle of lus) b.client.setQueryData(cle, [])
+  await relireApresLancement(b.client, 'ao1')
+  assert.deepEqual(lus.map(b.perime), [true, true, true, false])
   // L'AO ne se relit pas (réseau) : l'analyse est lancée quand même, l'écran suivant s'ouvre et le relira.
   b.client.setQueryData(['projects', 'ao2'], projet('ao2'))
   await relireApresLancement(b.client, 'ao2')
