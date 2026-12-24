@@ -20,6 +20,8 @@
      (`retirer_demande`).
    - Reprise depuis le portail du fournisseur (webhook `customer.subscription.updated` avec `cancel_at_period_end`
      faux) : la demande est retirée, sinon un arrêt d'abonnement des mois plus tard supprimerait le compte.
+   - Une annulation l'emporte jusqu'à l'effacement lui-même : la demande est relue sous verrou APRÈS l'échange avec le
+     fournisseur (`relire_sous_verrou`), que l'annulation prend aussi (audit de décembre, point 17).
    Un échec du fournisseur lève `ResiliationImpossible` : la route répond 502 et rien ne change (sauf une trace des
    arrêts tentés, `noter_tentative`, lue par un réessai : REVUE-2 P1-1). Une demande déjà posée n'est pas refaite.
 3. APRÈS la suppression des données : l'utilisateur est supprimé chez Clerk (API Backend). Un échec est journalisé
@@ -80,6 +82,14 @@ def _abonnements_ouverts(fournisseur, org) -> list[dict]:
     return [ouverts[k] for k in sorted(ouverts)]
 
 
+def _abonnements_avant_d_effacer(fournisseur, org) -> list[dict]:
+    """Les abonnements ouverts, une fois fermées les pages de paiement qui l'étaient encore : payée après la
+    suppression, l'une d'elles prélèverait chaque mois un compte qui n'existe plus."""
+    if getattr(org, "stripe_customer_id", None):
+        fournisseur.expire_open_checkout_sessions(org.stripe_customer_id)
+    return _abonnements_ouverts(fournisseur, org)
+
+
 def _fin_de_periode(sub: dict) -> datetime | None:
     """`current_period_end` (secondes) de l'abonnement, ou de ses lignes (API Stripe récente) ; UTC naïf."""
     valeurs = [sub.get("current_period_end")]
@@ -124,7 +134,7 @@ def programmer_ou_resilier(org, arretes: list[str] | None = None,
     tentes: list[str] = []
     try:
         fournisseur = _fournisseur()
-        ouverts = _abonnements_ouverts(fournisseur, org)
+        ouverts = _abonnements_avant_d_effacer(fournisseur, org)
         payants = [s for s in ouverts if s.get("status") in STATUTS_PAYANTS_VIVANTS]
         if not payants:
             for sub in ouverts:
@@ -264,13 +274,13 @@ def abonnement_payant_vivant(org) -> bool:
 
 
 def resilier_les_impayes(org) -> bool:
-    """Avant une suppression que le client n'a pas demandée (services/comptes_inactifs.py) : résilie les abonnements
-    ouverts mais non payants et rend vrai ; si un abonnement payant vit encore, ne touche à rien et rend faux. Lève en
-    cas de panne (l'appelant n'efface rien)."""
+    """Avant une suppression programmée, ou celle d'un compte sans visite (services/comptes_inactifs.py) : résilie les
+    abonnements ouverts mais non payants et rend vrai ; si un abonnement payant vit encore, n'en touche aucun et rend
+    faux. Lève en cas de panne (l'appelant n'efface rien)."""
     if not getattr(org, "stripe_customer_id", None):
         return True
     fournisseur = _fournisseur()
-    ouverts = _abonnements_ouverts(fournisseur, org)
+    ouverts = _abonnements_avant_d_effacer(fournisseur, org)
     if any(s.get("status") in STATUTS_PAYANTS_VIVANTS for s in ouverts):
         return False
     for sub in ouverts:
@@ -317,20 +327,34 @@ def executer_suppression(db, org_id: str, racine=None) -> dict:
     return bilan
 
 
+def relire_sous_verrou(db, org_id: str):
+    """L'organisation telle qu'elle est maintenant, sous un verrou gardé jusqu'au commit ; None si elle n'existe plus.
+    À prendre APRÈS l'échange avec le fournisseur : pendant qu'il répondait, le client a pu annuler sa demande, ou le
+    webhook et la tâche quotidienne se croiser."""
+    from models.organization import Organization
+    return db.get(Organization, org_id, populate_existing=True, with_for_update=True)
+
+
 def supprimer_si_demande(db, org) -> bool:
     """Fin d'abonnement (webhook ou filet) : supprime l'organisation si elle porte une demande et qu'aucun abonnement
-    payant ne vit encore chez le fournisseur. Panne du fournisseur : rien n'est effacé (le filet réessaiera)."""
+    payant ne vit encore chez le fournisseur ; vrai si elle n'existe plus. Panne du fournisseur : rien n'est effacé (le
+    filet réessaiera)."""
     if org is None or org.suppression_prevue_le is None:
         return False
+    org_id = org.id
     try:
-        if abonnement_payant_vivant(org):
+        if not resilier_les_impayes(org):
             return False
     except Exception as exc:
         logger.warning("Suppression programmée reportée (org=%s) : fournisseur injoignable (%s)",
-                       org.id, type(exc).__name__)
+                       org_id, type(exc).__name__)
         return False
-    executer_suppression(db, org.id)
-    return True
+    actuelle = relire_sous_verrou(db, org_id)
+    if actuelle is not None and actuelle.suppression_prevue_le is not None:
+        executer_suppression(db, org_id)
+        return True
+    db.rollback()
+    return actuelle is None
 
 
 def _purger_depenses_anonymes(db) -> None:

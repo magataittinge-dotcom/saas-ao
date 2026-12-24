@@ -26,9 +26,11 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 
-def lignes_de_l_organisation(db: Session, org_id: str) -> list[tuple]:
+def lignes_de_l_organisation(db: Session, org_id: str, verrou: bool = False) -> list[tuple]:
     """[(table, condition)] des parents vers les enfants, pour les tables liées à l'organisation : ce que la suppression
-    du compte efface, et ce que l'export des données copie (`services/export_donnees.py`)."""
+    du compte efface, et ce que l'export des données copie (`services/export_donnees.py`). `verrou` : chaque ligne qui
+    peut en porter d'autres (organisation, AO, pièces…) est verrouillée en la lisant ; une analyse qui tourne ne peut
+    alors plus rien y rattacher, ce qui ferait refuser la suppression par la base."""
     from database import Base
     import models  # noqa: F401 — toutes les tables enregistrées
 
@@ -38,7 +40,8 @@ def lignes_de_l_organisation(db: Session, org_id: str) -> list[tuple]:
     def valeurs_de(colonne) -> list:
         cle = (colonne.table.name, colonne.name)
         if cle not in valeurs:
-            valeurs[cle] = list(db.execute(select(colonne).where(conditions[colonne.table])).scalars().all())
+            requete = select(colonne).where(conditions[colonne.table])
+            valeurs[cle] = list(db.execute(requete.with_for_update() if verrou else requete).scalars().all())
         return valeurs[cle]
 
     ordre = []
@@ -77,8 +80,8 @@ def _garder_la_depense_du_jour(db: Session, org_id: str) -> None:
 def supprimer_organisation(db: Session, org_id: str) -> dict:
     """Supprime toutes les lignes de l'organisation SANS commit (l'appelant valide). Rend les identifiants des projets
     et les `file_url` des lignes supprimées, pour la purge des fichiers après le commit."""
+    tables = lignes_de_l_organisation(db, org_id, verrou=True)
     _garder_la_depense_du_jour(db, org_id)
-    tables = lignes_de_l_organisation(db, org_id)
     fichiers: list[str] = []
     project_ids: list[str] = []
     for table, condition in tables:
