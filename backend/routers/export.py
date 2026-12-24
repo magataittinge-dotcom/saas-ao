@@ -28,7 +28,7 @@ from services.raison_sociale import nom_entreprise_effectif
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, ChecklistExportItem, MemoireExportInfo, DpgfExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
 from services import stockage
-from services.file_storage import FileStorage
+from services.file_storage import FileStorage, nom_depose
 from services.upload_validation import RegleDepot, recevoir_fichier
 from services.dpgf_checker import check_dpgf
 from services.heure_paris import aujourdhui
@@ -774,8 +774,9 @@ async def upload_filled_dpgf(
 
     regle = RegleDepot(_DPGF_EXTENSIONS, _DPGF_MAX_SIZE, "XLSX, XLSM, XLS, ODS ou PDF")
     with await recevoir_fichier(request, file, regle) as recu:
+        nom = nom_depose(file.filename) or f"dpgf_remplie{recu.extension}"
         file_url = await _storage.upload_stream(
-            recu.flux, file.filename or f"dpgf_remplie{recu.extension}",
+            recu.flux, nom,
             prefix=f"projects/{project_id}/dpgf_remplie",
             content_type=file.content_type,
         )
@@ -791,14 +792,14 @@ async def upload_filled_dpgf(
     db.refresh(project, with_for_update=True)
     ancien = project.dpgf_remplie_url
     project.dpgf_remplie_url = file_url
-    project.dpgf_remplie_name = file.filename
+    project.dpgf_remplie_name = nom
     project.dpgf_remplie_check = verification
     db.commit()
     if ancien:      # remplacé : plus rien ne le désigne, il resterait sur le disque jusqu'à la purge de l'AO
         await asyncio.to_thread(_storage.delete_local, ancien)
 
     return {
-        "file_name": file.filename,
+        "file_name": nom,
         "file_url": file_url,
         "verification": verification,
     }

@@ -36,13 +36,13 @@ async def upload_logo(
 
     Stocké au coffre-fort catégorie references_moyens + organizations.logo_url."""
     from models.document import Document
-    from services.file_storage import FileStorage
+    from services.file_storage import FileStorage, nom_depose
 
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     if not org:
         raise HTTPException(status_code=404, detail="Organisation introuvable")
 
-    filename = (file.filename or "").strip()
+    filename = nom_depose(file.filename)
     stockage.verifier_avant_depot(db, user.organization_id, request)
     regle = RegleDepot(_LOGO_EXTENSIONS, _LOGO_MAX_SIZE, "PNG ou JPG")
     with await recevoir_fichier(request, file, regle) as recu:

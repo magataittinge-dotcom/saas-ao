@@ -16,7 +16,7 @@ from schemas.project import ProjectCreate, ProjectUpdate, ProjectResponse, Proje
 from schemas.document import ProjectDocumentResponse
 from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
-from services.file_storage import FileStorage
+from services.file_storage import FileStorage, _safe_filename, nom_depose
 from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
@@ -445,7 +445,7 @@ def _decode_zip_entry_name(member: zipfile.ZipInfo) -> str:
     # Collapse multiple underscores/spaces
     base = re.sub(r'_+', '_', base).strip('_. ')
 
-    return base or "fichier_sans_nom"
+    return nom_depose(base) or "fichier_sans_nom"
 
 
 # ─── Lots cache invalidation (AMÉLIORATION 7) ─────────────────────────────────
@@ -742,7 +742,7 @@ async def upload_project_document(
     db.rollback()
 
     # ── Cheap validation: extension first, before reading any bytes ──────────
-    raw_filename = (file.filename or "").strip()
+    raw_filename = nom_depose(file.filename)
     filename_lower = raw_filename.lower()
     ext = filename_lower[filename_lower.rfind("."):] if "." in filename_lower else ""
     # Mauvais type : 415, comme tous les dépôts (B8).
@@ -1577,7 +1577,7 @@ def _extract_zip_members(
                 continue
 
             # Stream the member straight to disk — avoids loading huge files into RAM.
-            key = f"{prefix}/{_uuid.uuid4()}-{base}"
+            key = f"{prefix}/{_uuid.uuid4()}-{_safe_filename(base)}"
             path = UPLOADS_ROOT / key
             path.parent.mkdir(parents=True, exist_ok=True)
             budget.written_paths.append(path)

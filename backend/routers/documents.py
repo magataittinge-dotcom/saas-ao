@@ -13,7 +13,7 @@ from models.project import Project, ProjectDocument
 from schemas.document import DocumentResponse, DocumentUpdateRequest
 from routers.auth import get_auth_user
 from services.audit_logger import log_action
-from services.file_storage import FileStorage
+from services.file_storage import FileStorage, nom_depose
 from services.heure_paris import aujourdhui
 from services import depot_cases, depot_controles, journal_effacements, stockage, upload_validation
 from services.vault_classifier import (
@@ -129,7 +129,8 @@ async def upload_document(
     # checklist (« qualibat_rge » → qualibat / rge) ; sinon classement auto par
     # nom de fichier ; rien de reconnu → unclassified (aucun badge de validité).
     from services.checklist_builder import type_coffre_pour_piece
-    doc_type = type_coffre_pour_piece(type, file.filename or "")
+    nom = nom_depose(file.filename)
+    doc_type = type_coffre_pour_piece(type, nom)
     category = "unclassified" if doc_type == "autre" else category_for_type(doc_type)
     status = compute_document_status(doc_type, exp_date, issued_date=iss_date)
 
@@ -138,7 +139,7 @@ async def upload_document(
         type=doc_type,
         category=category,
         file_url=file_url,
-        file_name=file.filename,
+        file_name=nom,
         issued_date=iss_date,
         expiry_date=exp_date,
         status=status,
@@ -149,7 +150,7 @@ async def upload_document(
     log_action(
         db, user, "vault.upload",
         target_type="document", target_id=doc.id,
-        extra={"type": type, "file_name": file.filename, "size": total},
+        extra={"type": type, "file_name": nom, "size": total},
     )
     return doc
 

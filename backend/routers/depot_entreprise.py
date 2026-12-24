@@ -32,7 +32,7 @@ from services import depot_budget, depot_cases, depot_controles, depot_extractio
 from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_available
 from services.audit_logger import log_action
 from services.depot_etat import etats
-from services.file_storage import FileStorage
+from services.file_storage import FileStorage, nom_depose
 from services.rate_limit import limiter
 from services.vault_classifier import compute_document_status, detect_vault_type
 
@@ -115,7 +115,7 @@ async def deposer(
     a_lire: list[str] = []
     ia_disponible: Optional[bool] = None     # pré-vol IA : une seule fois par envoi, et seulement si une lecture va partir
     for fichier in fichiers:
-        nom = (fichier.filename or "").strip() or "fichier"
+        nom = nom_depose(fichier.filename) or "fichier"
         if upload_validation.extension_of(nom) in depot_cases.ANCIENS_FORMATS:
             # .doc et .xls : refusés quel que soit leur contenu (pas de requalification silencieuse d'un zip renommé)
             resultats.append(_refus(nom, HTTPException(status_code=415, detail=depot_cases.MESSAGE_ANCIEN_FORMAT)))
