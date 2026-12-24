@@ -74,7 +74,7 @@ export const PIECE_JOINTE = 'Déclaration du candidat (DC2)'
 
 // ── Le second parcours (e2e/parcours-2.mjs) : les mots en plus, chacun UNE fois ─────────────────────────────────────────
 // Sources : components/project/VaultPickerModal.tsx, PointsAEclaircir.tsx, FormulaireMemoire.tsx, LectureLots.tsx,
-// routes/project/StepExport.tsx, components/common/SubscriptionWall.tsx, MettreAJourStatut.tsx + lib/etatAO.ts (CHOIX, D16),
+// components/project/LigneARemplir.tsx, RetirerDepot.tsx, components/common/SubscriptionWall.tsx, MettreAJourStatut.tsx + lib/etatAO.ts (CHOIX, D16),
 // routes/Dashboard.tsx (bilan), components/parametres/SuppressionCompte.tsx + lib/suppressionCompte.ts,
 // backend/services/rate_limit.py (patienter), lib/repriseEnvoi.ts (repriseEnvoi), lib/depotDossier.ts (deuxLotsReperes,
 // dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne).
@@ -82,6 +82,7 @@ export const PARCOURS_2 = {
   choisirPiece: 'Choisir',
   remplacerPiece: 'Remplacer',
   dialogueCoffre: 'Choisir une pièce du coffre-fort',
+  deposerAuCoffre: 'Déposer un nouveau fichier',
   pieceDuCoffre: 'Décennale',
   preparerQuestions: 'Préparer les questions',
   sourcePoint: 'Source : ',
@@ -89,7 +90,13 @@ export const PARCOURS_2 = {
   rienDecompte: 'Rien n’a été décompté',
   analyserLots: 'Analyser 2 lots',
   ouvrirLot: 'Ouvrir ce lot',
-  tableauAcheteur: 'Télécharger le tableau de l’acheteur',
+  trame: 'Télécharger la trame',
+  deposerTableau: 'Déposer le tableau',
+  tableauARemplir: 'À remplir',
+  tableauVerifie: 'Rempli et vérifié',
+  autresActions: 'Autres actions pour ',
+  retirerDepot: 'Retirer le fichier déposé',
+  retirer: 'Retirer',
   murAbonnement: 'Passez au niveau supérieur',
   votreOffre: 'Votre offre',
   passerA: 'Passer à ',

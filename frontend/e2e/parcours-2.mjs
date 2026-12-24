@@ -1,7 +1,9 @@
 // Le second test de bout en bout : les parcours que le premier (e2e/parcours.mjs) ne joue pas, sur la même API à IA SIMULÉE.
 // A (ordinateur) : une pièce choisie au coffre-fort → ZIP ; « Préparer les questions » ; IA en panne pendant la rédaction ;
 //                  « Je l'ai déposé », « Gagné », correction « Perdu » (D16) → le bilan de l'Accueil suit.
-// B (ordinateur) : deux lots lus d'un coup → l'Export de chaque lot propose la DPGF de SON lot.
+// B (ordinateur) : deux lots lus d'un coup → chaque lot a sa ligne pour son acte d'engagement et pour sa DPGF, avec SA trame, dans
+//                  le format de l'acheteur ; la DPGF remplie se glisse sur la ligne du lot 1 et ne va dans aucun autre dossier ;
+//                  une pièce que le coffre-fort n'a pas encore se dépose depuis « Choisir ».
 // C (ordinateur, puis téléphone) : quota du mois épuisé (organisation de test, base jetable) → mur d'abonnement, rien décompté.
 // D (ordinateur) : « Supprimer mon compte » sans abonnement (même organisation de test) : dialogue et message, NON confirmé
 //                  (la suppression appelle Clerk : services/resiliation_compte.py, executer_suppression).
@@ -70,7 +72,7 @@ function fabriquerDossiers() {
   const copie = (nom) => { const d = path.join(TRAVAIL, 'dce', `${MARQUE} ${nom}.zip`); copyFileSync(f[0], d); return d }
   return {
     coffre: copie('coffre'), quota: copie('quota'), quotaTel: copie('quota tel'),
-    deuxLots: f.find((x) => x.endsWith('deux lots.zip')), attestation: f.find((x) => x.includes('Attestation')),
+    deuxLots: f.find((x) => x.endsWith('deux lots.zip')), attestation: f.find((x) => x.includes('Attestation')), dpgfRemplie: f.find((x) => x.includes('chiffrage')),
     // L'AO prend le nom du premier fichier ; le règlement, qui nomme les lots, part en dernier.
     separees: readdirSync(path.join(TRAVAIL, 'dce', 'pieces-separees'))
       .sort((a, b) => (b.startsWith(MARQUE) - a.startsWith(MARQUE)) || (a.startsWith('RC') - b.startsWith('RC')) || a.localeCompare(b))
@@ -194,7 +196,7 @@ async function inventaire(page) {
 async function capturer(ctx, nom) {
   ctx.n += 1
   const f = path.join(CAPTURES, `${ctx.largeur.nom}-${ctx.parcours}-${String(ctx.n).padStart(2, '0')}-${nom}.png`)
-  await ctx.page.screenshot({ path: f, fullPage: false }).catch(() => {})
+  await ctx.page.screenshot({ path: f, fullPage: false, animations: 'disabled' }).catch(() => {})     // un dialogue qui s'ouvre est pris ouvert
   return f
 }
 
@@ -268,6 +270,26 @@ async function attendreDecider(ctx) {
   return action
 }
 
+/** Les pièces du coffre-fort de ce nom. */
+async function auCoffre(page, fichier) {
+  const docs = (await api_(page, 'GET', '/api/documents')).corps
+  return (Array.isArray(docs) ? docs : docs?.items ?? []).filter((d) => d.file_name === path.basename(fichier))
+}
+
+async function sortirDuCoffre(page, fichier) {
+  for (const d of await auCoffre(page, fichier)) await api_(page, 'DELETE', `/api/documents/${d.id}`)
+}
+
+/** Le choix du coffre-fort, ouvert depuis la ligne « Décennale » : « Choisir » si rien n'y est lié, « Remplacer » si le coffre-fort y
+ *  a déjà rattaché une pièce (à la création de la liste). */
+async function ouvrirLeCoffre(page) {
+  const geste = new RegExp(`^(${M.choisirPiece}|${M.remplacerPiece})$`)
+  await page.locator('[data-piece]').filter({ hasText: M.pieceDuCoffre }).getByRole('button', { name: geste }).click()
+  const dialogue = page.getByRole('dialog', { name: M.dialogueCoffre })
+  await dialogue.waitFor({ timeout: 15_000 })
+  return dialogue
+}
+
 // ── A : coffre-fort, questions, panne pendant la rédaction, statut ─────────
 async function parcoursA(nav, dossiers) {
   const { bctx, ctx } = await ouvrir(nav, ORDI)
@@ -277,10 +299,7 @@ async function parcoursA(nav, dossiers) {
   try {
     await menage(page)
     // La pièce est au coffre-fort AVANT le parcours (rangée là par l'entreprise) ; le parcours la CHOISIT, il ne la dépose pas.
-    const docs = await api_(page, 'GET', '/api/documents')
-    for (const d of (Array.isArray(docs.corps) ? docs.corps : docs.corps?.items ?? [])) {
-      if (d.file_name === path.basename(dossiers.attestation)) await api_(page, 'DELETE', `/api/documents/${d.id}`)
-    }
+    await sortirDuCoffre(page, dossiers.attestation)
     const range = await page.evaluate(async ({ b64, nom }) => {
       const t = await window.Clerk.session.getToken()
       const fd = new FormData()
@@ -321,14 +340,7 @@ async function parcoursA(nav, dossiers) {
     // 1. Pièces : l'attestation déjà au coffre-fort est CHOISIE pour la ligne « Décennale ».
     await page.waitForURL(/\/verification$/, { timeout: 30_000 })
     await controler(ctx, 'pieces', { titre: TITRES.pieces, fil: FIL[3] })
-    // La ligne « … décennale » : « Choisir » si rien n'y est lié, « Remplacer » si le coffre-fort y a déjà rattaché une pièce
-    // (rattachement automatique à la création de la liste) ; les deux ouvrent le même choix dans le coffre-fort.
-    const geste = new RegExp(`^(${M.choisirPiece}|${M.remplacerPiece})$`)
-    const ligne = page.locator('xpath=//*[.//button]').filter({ hasText: M.pieceDuCoffre }).filter({ has: page.getByRole('button', { name: geste }) }).last()
-    await ligne.getByRole('button', { name: geste }).click()
-    const dialogue = page.getByRole('dialog', { name: M.dialogueCoffre })
-    await dialogue.waitFor({ timeout: 15_000 })
-    await page.waitForTimeout(400) // fin de l'ouverture du dialogue : capture nette
+    const dialogue = await ouvrirLeCoffre(page)
     await capturer(ctx, 'coffre-fort-ouvert')
     const lien = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/checklist\/[^/]+\/link$/.test(new URL(r.url()).pathname), { timeout: 30_000 })
     await dialogue.getByRole('button', { name: `${M.choisirPiece} ${path.basename(dossiers.attestation)}`, exact: true }).click()
@@ -525,7 +537,24 @@ async function bilanAccueil(ctx, capture) {
   return (await ligne.innerText()).replace(/\s+/g, ' ')
 }
 
-// ── B : deux lots, l'Export de chaque lot propose la DPGF de son lot ───────
+/** Un fichier de l'ordinateur glissé sur une ligne (Playwright ne sait pas le faire à la souris). */
+async function glisser(ligne, fichier) {
+  await ligne.evaluate((el, { b64, nom }) => {
+    const donnees = new DataTransfer()
+    donnees.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], nom))
+    for (const type of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: donnees }))
+  }, { b64: readFileSync(fichier).toString('base64'), nom: path.basename(fichier) })
+}
+
+/** Le fichier qu'un bouton télécharge : son nom, et où il est rangé. */
+async function telecharger(page, geste) {
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), geste.click()])
+  const f = path.join(TRAVAIL, `telecharge-${Date.now()}`)
+  await dl.saveAs(f)
+  return { nom: dl.suggestedFilename(), f }
+}
+
+// ── B : deux lots, chacun ses documents à remplir ───────────────────────────
 async function parcoursB(nav, dossiers) {
   const { bctx, ctx } = await ouvrir(nav, ORDI)
   ctx.parcours = 'B'
@@ -533,6 +562,7 @@ async function parcoursB(nav, dossiers) {
   const debut = Date.now()
   try {
     await menage(page, `${MARQUE} deux lots`)
+    await sortirDuCoffre(page, dossiers.attestation)
     await deposer(ctx, dossiers.deuxLots)
     const avant = await unites(page)
     await page.getByRole('button', { name: /^Lot 01/ }).first().click()
@@ -574,29 +604,24 @@ async function parcoursB(nav, dossiers) {
         if (JSON.stringify(appelsDepuis(debut)) !== appelsAvant) throw new Echec('deux lots : rouvrir un lot a appelé l’IA')
         ctx.faits.push(`${lot.nom}, déjà lu : « ${M.ouvrirLot} » en fait le lot en cours (analyses ${unitesAvant.analyses} → ${unitesApres.analyses}, 0 appel d'IA)`)
       }
-      const detail = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/export/detail') && r.status() === 200, { timeout: 30_000 })
-      await page.goto(`${BASE}/projects/${ctx.id}/export`, { waitUntil: 'domcontentloaded' })
-      const d = await (await detail).json()
-      await controler(ctx, `export-${lot.id}`, { titre: TITRES.export, fil: FIL[6] })
-      const tableau = bouton(page, M.tableauAcheteur, true)
-      await tableau.scrollIntoViewIfNeeded()
-      const carte = tableau.locator('xpath=ancestor::div[1]')
-      const nomFichier = d.dpgf_info?.file_name || ''
-      await carte.getByText(nomFichier, { exact: true }).waitFor({ timeout: 10_000 })
-      await capturer(ctx, `dpgf-${lot.id}`)
       const numero = lot.nom.match(/Lot (\d+)/)?.[1]
-      if (!numero || !nomFichier.includes(`Lot ${numero}`)) throw new Echec(`deux lots : l'Export du ${lot.nom} propose « ${nomFichier} »`)
-      // Le fichier téléchargé est bien celui du lot (la feuille du tableur porte le numéro du lot).
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), tableau.click()])
-      const f = path.join(TRAVAIL, `dpgf-${lot.id}.xlsx`)
-      await dl.saveAs(f)
-      const feuilles = spawnSync('python3', ['-I', '-c', 'import sys,zipfile,re;print(" ".join(re.findall(r\'name="([^"]+)"\', zipfile.ZipFile(sys.argv[1]).read("xl/workbook.xml").decode())))', f], { encoding: 'utf8' }).stdout.trim()
-      if (feuilles !== `Lot ${numero}`) throw new Echec(`deux lots : le tableau téléchargé pour le ${lot.nom} a les feuilles « ${feuilles} »`)
-      vus.push(`${lot.nom} → « ${nomFichier} » (feuille « ${feuilles} »)`)
-      controlerConsole(ctx, `dpgf ${lot.id}`)
+      vus.push(await documentsDuLot(ctx, lot, numero, i === 0 ? dossiers.dpgfRemplie : null))
     }
     if (vus.length !== 2) throw new Echec(`deux lots : ${lots.length} lot(s) repéré(s) dans le dossier, attendu 2`)
-    ctx.faits.push(`deux lots lus d'un coup (analyses ${avant.analyses} → ${apres.analyses}) ; Export : ${vus.join(' ; ')}`)
+    // Une pièce que le coffre-fort n'a pas encore se dépose depuis « Choisir » : elle y entre, et la ligne la porte.
+    await page.goto(`${BASE}/projects/${ctx.id}/verification`, { waitUntil: 'domcontentloaded' })
+    const dialogue = await ouvrirLeCoffre(page)
+    const [choix] = await Promise.all([page.waitForEvent('filechooser'), dialogue.getByRole('button', { name: M.deposerAuCoffre, exact: true }).click()])
+    await choix.setFiles(dossiers.attestation)
+    try { await dialogue.waitFor({ state: 'hidden', timeout: 20_000 }) } catch {
+      throw new Echec(`coffre-fort : « ${M.deposerAuCoffre} » n’a pas rangé la pièce : ${(await dialogue.innerText()).slice(0, 300)}`)
+    }
+    const [rangee] = await auCoffre(page, dossiers.attestation)
+    const liste = (await api_(page, 'GET', `/api/projects/${ctx.id}/checklist`)).corps ?? []
+    if (!rangee || !liste.some((i) => i.linked_document_id === rangee.id)) throw new Echec('coffre-fort : la pièce déposée depuis « Choisir » n’est pas sur sa ligne')
+    await controler(ctx, 'piece-ajoutee-au-coffre', { titre: TITRES.pieces, fil: FIL[3] })
+    ctx.faits.push(`« ${M.deposerAuCoffre} » depuis « ${M.choisirPiece} » : « ${rangee.file_name} » entre au coffre-fort et rejoint sa ligne`)
+    ctx.faits.push(`deux lots lus d'un coup (analyses ${avant.analyses} → ${apres.analyses}) ; ${vus.join(' ; ')}`)
   } catch (e) {
     throw await echec(ctx, 'B', e)
   } finally {
@@ -604,6 +629,60 @@ async function parcoursB(nav, dossiers) {
     await bctx.close()
   }
   return ctx
+}
+
+/** Les documents à remplir d'un lot : une ligne chacun, la trame de CE lot, telle que l'acheteur l'a remise ; ce qui y est déposé n'est que là. */
+async function documentsDuLot(ctx, lot, numero, remplie) {
+  const { page } = ctx
+  const lignes = async () => ((await api_(page, 'GET', `/api/projects/${ctx.id}/checklist`)).corps ?? []).filter((l) => l.template_project_doc_id)
+  const ligne = (id) => page.locator(`[data-piece="${id}"]`)
+  await page.goto(`${BASE}/projects/${ctx.id}/verification`, { waitUntil: 'domcontentloaded' })
+  await controler(ctx, `pieces-${lot.id}`, { titre: TITRES.pieces, fil: FIL[3] })
+  const aRemplir = await lignes()
+  const types = aRemplir.map((l) => l.document_type_required).sort().join(', ')
+  if (types !== 'acte_engagement_template, dpgf_template') throw new Echec(`${lot.nom} : documents à remplir « ${types} », attendu un acte d’engagement et une DPGF`)
+  const trames = []
+  for (const l of aRemplir) {
+    await ligne(l.id).getByText(`Lot ${Number(numero)}`, { exact: true }).waitFor({ timeout: 10_000 })
+    const { nom, f } = await telecharger(page, ligne(l.id).getByRole('button', { name: nomCommence(M.trame) }))
+    if (!nom.includes(`Lot ${numero}`) || !/\.(docx|xlsx)$/.test(nom)) throw new Echec(`${lot.nom} : la trame téléchargée est « ${nom} »`)
+    // Le fichier est celui de l'acheteur (un Word, un tableur), pas sa copie en PDF : son contenu nomme le lot.
+    const contenu = spawnSync('python3', ['-I', '-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print("".join(z.read(n).decode("utf8","ignore") for n in z.namelist() if n.endswith(("document.xml","workbook.xml"))))', f], { encoding: 'utf8' }).stdout
+    if (!contenu.includes(`Lot ${numero}`)) throw new Echec(`${lot.nom} : la trame « ${nom} » n’est pas celle de ce lot`)
+    trames.push(nom)
+  }
+  const prix = aRemplir.find((l) => l.document_type_required === 'dpgf_template')
+  if (remplie) {
+    await glisser(ligne(prix.id), remplie)
+    await ligne(prix.id).getByText(M.tableauVerifie, { exact: true }).waitFor({ timeout: 20_000 })
+    await ligne(prix.id).getByText(path.basename(remplie), { exact: true }).waitFor({ timeout: 5_000 })
+    await ligne(prix.id).scrollIntoViewIfNeeded()
+    await capturer(ctx, `tableau-depose-${lot.id}`)
+  }
+  // Déposer : la même ligne, le même état ; le dossier à télécharger contient ce qui est déposé sur les lignes de CE lot, rien d'autre.
+  const detail = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/export/detail') && r.status() === 200, { timeout: 30_000 })
+  await page.goto(`${BASE}/projects/${ctx.id}/export`, { waitUntil: 'domcontentloaded' })
+  const contenu = (await (await detail).json()).pieces_zip.map((p) => p.nom)
+  await controler(ctx, `export-${lot.id}`, { titre: TITRES.export, fil: FIL[6] })
+  await ligne(prix.id).getByText(remplie ? M.tableauVerifie : M.tableauARemplir, { exact: true }).waitFor({ timeout: 10_000 })
+  await ligne(prix.id).scrollIntoViewIfNeeded()
+  await capturer(ctx, `dpgf-${lot.id}`)
+  if (contenu.length !== (remplie ? 1 : 0)) throw new Echec(`${lot.nom} : le dossier contiendrait « ${contenu.join(' ; ')} »`)
+  if (!remplie) return `${lot.nom} : ses trames « ${trames.join(' », « ')} », rien du premier lot dans son dossier`
+  // Retiré, le tableau est de nouveau à remplir, et le dossier est vide.
+  await ligne(prix.id).getByRole('button', { name: nomCommence(M.autresActions) }).click()
+  await page.getByRole('menuitem', { name: M.retirerDepot, exact: true }).click()
+  const question = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+  await question.getByText(path.basename(remplie), { exact: false }).first().waitFor({ timeout: 5_000 })
+  await capturer(ctx, `retirer-${lot.id}`)
+  await question.getByRole('button', { name: M.retirer, exact: true }).click()
+  await ligne(prix.id).getByText(M.tableauARemplir, { exact: true }).waitFor({ timeout: 15_000 })
+  // Déposé de nouveau, par le bouton cette fois : le lot suivant ne doit rien en montrer.
+  const [choix] = await Promise.all([page.waitForEvent('filechooser'), ligne(prix.id).getByRole('button', { name: nomCommence(M.deposerTableau) }).click()])
+  await choix.setFiles(remplie)
+  await ligne(prix.id).getByText(M.tableauVerifie, { exact: true }).waitFor({ timeout: 20_000 })
+  controlerConsole(ctx, `documents ${lot.id}`)
+  return `${lot.nom} : ses trames « ${trames.join(' », « ')} » ; tableau rempli glissé sur sa ligne, vérifié, seul dans le dossier, retiré puis redéposé`
 }
 
 // ── C : quota du mois épuisé → mur d'abonnement, rien décompté, rien envoyé à l'IA ──
