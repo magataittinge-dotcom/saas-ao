@@ -57,13 +57,6 @@ export function mentionSignature(
   return { kind: 'rien' }
 }
 
-/** La pièce attend-elle encore la confirmation de signature ? (gate d'export) */
-export function signatureAConfirmer(
-  item: Pick<ChecklistItem, 'signature_required' | 'signature_confirmed'>,
-): boolean {
-  return !!item.signature_required && !item.signature_confirmed
-}
-
 /** Le document source est-il le règlement de la consultation ? (vide : la ligne vient du RC, comme libelleSourceRc le suppose) */
 function sourceEstLeRc(document: string | null | undefined): boolean {
   const nom = (document ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()

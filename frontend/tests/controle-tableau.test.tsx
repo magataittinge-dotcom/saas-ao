@@ -35,7 +35,7 @@ const faits = (tableau: TableauDePrix) => pieces(deposee(tableau)).match(/<div d
 test('les deux écrans montrent la même section, mot pour mot et geste pour geste', () => {
   const cas = [
     [ligne()], [ligne({ template_project_doc_id: undefined })], [ligne({ status: 'non_applicable' })],
-    [deposee(JUSTE)], [deposee(PDF, { depot_nom: 'DPGF.pdf' })], [deposee(OUBLI, { status: 'warning', jointe: false, a_relire: true, motif: OUBLI.warnings[0] })],
+    [deposee(JUSTE)], [deposee(PDF, { depot_nom: 'DPGF.pdf' })], [deposee(OUBLI, { status: 'warning', a_relire: true, motif: OUBLI.warnings[0] })],
     [ligne({ id: 'a', lot: 'lot1' }), ligne({ id: 'b', lot: 'lot2' })],
   ]
   for (const lignes of cas) {
@@ -61,11 +61,11 @@ test('« vérifié » seulement quand des lignes ont été lues : un PDF est dé
 })
 
 test('à relire : l’état le dit, et chaque remarque une seule fois', () => {
-  const html = pieces(deposee(OUBLI, { status: 'warning', jointe: false, a_relire: true, motif: OUBLI.warnings[0] }))
+  const html = pieces(deposee(OUBLI, { status: 'warning', a_relire: true, motif: OUBLI.warnings[0] }))
   assert.match(html, /text-ambre-ink[^>]*>[\s\S]{0,400}?À relire</)
   assert.equal(html.split('ligne 7 (Constat').length - 1, 1)
   // un PDF peut être à relire pour une autre raison (l'entreprise n'y est pas nommée) : elle se dit aussi
-  assert.match(pieces(deposee(PDF, { status: 'warning', jointe: false, a_relire: true, motif: 'Votre raison sociale ne s’y lit pas' })), /Votre raison sociale ne s’y lit pas/)
+  assert.match(pieces(deposee(PDF, { status: 'warning', a_relire: true, motif: 'Votre raison sociale ne s’y lit pas' })), /Votre raison sociale ne s’y lit pas/)
 })
 
 test('rien de déposé : « À remplir », la trame de l’acheteur, un bouton qui dit quoi, un fichier qui se glisse', () => {

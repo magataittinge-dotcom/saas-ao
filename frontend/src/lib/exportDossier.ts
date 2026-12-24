@@ -4,8 +4,7 @@
 // et « dont M confirmées par vous » seulement si M > 0. Synorix ne pose jamais
 // « confirmée » tout seul : seul le geste de l'utilisateur.
 
-import { nTableaux, phraseTableaux, type ComptesTableaux } from '@/lib/resumePieces'
-import { statutPiece, type EntreeStatutPiece, type StatutPiece } from '@/lib/statutPiece'
+import { nTableaux, phraseTableaux, type ComptesPieces, type ComptesTableaux } from '@/lib/resumePieces'
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 
@@ -51,89 +50,61 @@ export function lireAvertissementsExport(valeur: unknown): string[] {
   }
 }
 
-// ── Pièces (décision du 25/10, point 3 ; statuts positifs au bloc 9) ─────────
-// La règle des statuts vit dans lib/statutPiece.ts (fonction pure). « Prêt » est
-// un FAIT calculé par le serveur (le fichier part dans le ZIP, valable et daté
-// pour une pièce du coffre) : jamais déduit d'un statut seul.
+// ── Pièces ──────────────────────────────────────────────────────────────────
+// La règle des statuts vit dans lib/statutPiece.ts, les comptes dans lib/resumePieces.ts. Ici, ce que Déposer en dit : une pièce
+// déposée part dans le dossier (`jointe`, un FAIT du serveur, décision du 25/10, point 3), même s'il y reste une date, une
+// signature ou un texte à vérifier ; une pièce à joindre ou dont la validité est passée n'y est pas.
 
-export type EtatPieceEntree = EntreeStatutPiece
-
-export function etatPiece(
-  p: EtatPieceEntree, echeance?: string | null,
-): { texte: string; ton: 'ok' | 'attention' | 'neutre'; statut: StatutPiece } {
-  const statut = statutPiece(p, echeance)
-  const ton = statut.code === 'pret' ? 'ok' : statut.action ? 'attention' : 'neutre'
-  return { texte: statut.texte, ton, statut }
-}
-
-const aJoindre = (n: number) => (n > 0 ? `${pluriel(n, 'pièce')} à joindre ou à confirmer` : null)
 const SANS_TABLEAU: ComptesTableaux = { total: 0, aRemplir: 0, aRelire: 0 }
 
-/** S6 — la ligne au-dessus de « Télécharger le dossier » : les pièces non prêtes (à joindre, ou jointes mais à confirmer :
- *  date, signature) et les tableaux de prix encore à remplir ne partent pas dans le ZIP. Décision du 1/11 : « à joindre ou à
- *  confirmer ». */
-export function phrasePiecesAJoindre(n: number, tableaux: ComptesTableaux = SANS_TABLEAU): string | null {
-  const prix = tableaux.aRemplir > 0 ? `${nTableaux(tableaux.aRemplir)} à remplir` : null
-  const reste = [aJoindre(n), prix].filter(Boolean).join(' et ')
-  if (!reste) return null
-  const pronom = prix ? 'Il' : 'Elle'
-  return `${reste}. ${n + tableaux.aRemplir > 1 ? `${pronom}s ne seront` : `${pronom} ne sera`} pas dans le dossier.`
+/** « a, b et c » */
+const enumere = (mots: string[]) => (mots.length > 1 ? `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}` : mots.join(''))
+
+/** « 6 pièces à joindre », « 1 à renouveler » : seulement ce qui se compte, et le mot « pièce » une fois, au premier compte. */
+const piecesDites = (...comptes: [number, string][]): string[] =>
+  comptes.filter(([n]) => n > 0).map(([n, etat], i) => `${i === 0 ? pluriel(n, 'pièce') : n} ${etat}`)
+
+/** S6 — ce qui ne sera pas dans le dossier : les pièces à joindre, celles dont la validité est passée, les tableaux de prix à remplir. */
+export function phraseHorsDossier(c: ComptesPieces, tableaux: ComptesTableaux = SANS_TABLEAU): string | null {
+  const pieces = piecesDites([c.aJoindre, 'à joindre'], [c.perimees, 'à renouveler'])
+  const prix = tableaux.aRemplir > 0 ? [`${nTableaux(tableaux.aRemplir)} à remplir`] : []
+  const n = c.aJoindre + c.perimees + tableaux.aRemplir
+  if (n === 0) return null
+  const pronom = prix.length > 0 ? 'Il' : 'Elle'
+  return `${enumere([...pieces, ...prix])}. ${n > 1 ? `${pronom}s ne seront` : `${pronom} ne sera`} pas dans le dossier.`
 }
 
-/** B7 — les documents remplis déposés « À relire » : ils partent dans le dossier tels quels, à relire avant le dépôt. */
-export function phrasePiecesARelire(n: number, tableaux: ComptesTableaux = SANS_TABLEAU): string | null {
-  const reste = [n > 0 && pluriel(n, 'formulaire'), nTableaux(tableaux.aRelire)].filter(Boolean).join(' et ')
-  if (!reste) return null
-  return `${reste} à relire avant le dépôt. ${n + tableaux.aRelire > 1
-    ? 'Ils partent dans le dossier tels que vous les avez déposés.'
-    : 'Il part dans le dossier tel que vous l’avez déposé.'}`
+/** Ce qui part dans le dossier et reste à vérifier avant le dépôt : une date ou une signature à confirmer, une pièce valable moins
+ *  longtemps que la remise, un formulaire ou un tableau de prix à relire (B7). */
+export function phraseAVerifier(c: ComptesPieces, tableaux: ComptesTableaux = SANS_TABLEAU): string | null {
+  const aRenouveler = c.aRenouveler - c.perimees
+  const pieces = piecesDites([c.aConfirmer, 'à confirmer'], [aRenouveler, 'à renouveler'])
+  const aRelire = [c.aRelire > 0 && pluriel(c.aRelire, 'formulaire'), nTableaux(tableaux.aRelire)].filter((m): m is string => Boolean(m))
+  if (aRelire.length > 0) aRelire.push(`${aRelire.pop()} à relire`)
+  const n = c.aConfirmer + aRenouveler + c.aRelire + tableaux.aRelire
+  if (n === 0) return null
+  const depose = aRelire.length > 0
+    ? n > 1 ? 'Ils partent dans le dossier tels que vous les avez déposés.' : 'Il part dans le dossier tel que vous l’avez déposé.'
+    : n > 1 ? 'Elles partent dans le dossier telles que vous les avez déposées.' : 'Elle part dans le dossier telle que vous l’avez déposée.'
+  return `${enumere([...pieces, ...aRelire])} avant le dépôt. ${depose}`
 }
 
 /**
  * Le héros de l'export : ce qu'il reste à faire avant le dépôt, en une ligne, sans couleur d'alarme (un travail à faire, pas une
  * alerte). Chaque reste est nommé, jamais « N points de contrôle » ; « prêt » seulement quand rien ne reste, mémoire compris.
  */
-export function ligneEtatDossier({ aFaire, aRelire, tableaux, memoire }: {
-  /** Pièces à joindre ou à confirmer. */
-  aFaire: number
-  /** Formulaires déposés, à relire. */
-  aRelire: number
+export function ligneEtatDossier({ pieces: c, tableaux, memoire }: {
+  pieces: ComptesPieces
   tableaux: ComptesTableaux
   /** Ce qui reste du mémoire technique ; `null` : rien. */
   memoire: 'à rédiger' | 'à compléter' | null
 }): string {
   const reste = [
-    aJoindre(aFaire), aRelire > 0 && `${pluriel(aRelire, 'formulaire')} à relire`, phraseTableaux(tableaux),
+    ...piecesDites([c.aJoindre, 'à joindre'], [c.aRenouveler, 'à renouveler'], [c.aConfirmer, 'à confirmer']),
+    c.aRelire > 0 && `${pluriel(c.aRelire, 'formulaire')} à relire`, phraseTableaux(tableaux),
     memoire && `mémoire technique ${memoire}`,
   ].filter(Boolean)
   return reste.length > 0 ? `Avant le dépôt\u00a0: ${reste.join(' · ')}` : 'Dossier prêt pour le dépôt'
-}
-
-/**
- * Les pièces demandées de l'Export, rangées une fois : à joindre ou à confirmer (hors du dossier), à relire (B7 : dans le
- * dossier, à relire avant le dépôt) et prêtes. `aucuneJointe` : rien ne part encore, ni prêt ni à relire.
- */
-export function bilanPiecesExport<T extends EtatPieceEntree>(
-  pieces: readonly T[], echeance: string | null | undefined, signatureAConfirmer: (p: T) => boolean,
-): { aFaire: T[]; aRelire: T[]; pretes: number; aucuneJointe: boolean } {
-  const CONFORMES = new Set(['present', 'expiration_proche', 'non_applicable'])
-  const aFaire: T[] = []
-  const aRelire: T[] = []
-  let pretes = 0
-  for (const p of pieces) {
-    if (p.status === 'non_applicable' || !pieceDemandee(p, echeance)) continue
-    if (statutPiece(p, echeance).code === 'a-relire') aRelire.push(p)
-    else if (!CONFORMES.has(p.status) || signatureAConfirmer(p)) aFaire.push(p)
-    else pretes += 1
-  }
-  return { aFaire, aRelire, pretes, aucuneJointe: aFaire.length > 0 && pretes === 0 && aRelire.length === 0 }
-}
-
-/** Les pièces de la ligne « N pièces à joindre ou à confirmer » : celles que le dépôt demande (prêtes, à joindre, à confirmer,
- *  à renouveler), comme les cartes de l'écran Pièces. Une pièce facultative ou « pour l'attribution » n'est pas comptée. */
-export function pieceDemandee(p: EtatPieceEntree, echeance?: string | null): boolean {
-  const code = statutPiece(p, echeance).code
-  return code === 'pret' || code === 'a-joindre' || code === 'a-confirmer' || code === 'a-relire' || code === 'a-renouveler'
 }
 
 /**

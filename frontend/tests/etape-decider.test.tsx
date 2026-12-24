@@ -31,7 +31,7 @@ test('le résumé : remise (date, jour, heure, temps restant, source), date lim
   assert.equal(remise.source?.libelle, 'RC-demo.pdf · page 4')
   assert.deepEqual([questions.valeur, questions.detail], ['12 mars 2027', '10 jours avant la remise des offres'])
   assert.equal(questions.source?.libelle, 'RC-demo.pdf')
-  assert.deepEqual([pieces.valeur, pieces.jauge], ['2', { rempli: 1, total: 3 }])
+  assert.deepEqual([pieces.valeur, pieces.detail, pieces.etat, pieces.jauge], ['2', '1 prête', 'a-verifier', { rempli: 1, total: 3 }])
   assert.equal(exigences.valeur, '62')
   const html = renderToStaticMarkup(<BandeResume cartes={cartes} />)
   assert.match(html, /Source : RC-demo\.pdf · page 4/)
@@ -41,7 +41,16 @@ test('le résumé : remise (date, jour, heure, temps restant, source), date lim
   assert.deepEqual(inconnue.find((c) => c.libelle.startsWith('Questions'))?.valeur, 'À vérifier dans le règlement')
 })
 
-test('sans remise lisible : « À vérifier dans le règlement », jamais une date inventée ; sans pièces ni exigences : pas de carte vide', () => {
+test('les pièces : ce qui est à joindre en grand, le reste de leur état dessous ; « Prêt » seulement quand rien ne reste', () => {
+  const carte = (...pieces: object[]) => cartesResumeAO(construireCarteAO({ projet: {}, pieces: pieces as never }), null).find((c) => c.libelle === 'Pièces à joindre')
+  const [prete, aConfirmer, aJoindre] = [{ status: 'present', jointe: true }, { status: 'warning', jointe: true }, { status: 'manquant' }]
+  assert.deepEqual([carte(prete, aConfirmer)?.valeur, carte(prete, aConfirmer)?.detail, carte(prete, aConfirmer)?.etat], ['0', '1 prête · 1 à confirmer', 'a-verifier'])
+  assert.deepEqual([carte(prete)?.detail, carte(prete)?.etat, carte(prete)?.rien], ['1 prête', 'pret', 'Aucune'])
+  assert.equal(carte(aJoindre, aJoindre)?.detail, 'sur 2 demandées au dépôt')
+  assert.equal(carte({ status: 'manquant', obligation: 'facultatif' }), undefined, 'rien n’est demandé au dépôt : pas de carte')
+})
+
+test('sans remise lisible : « À vérifier dans le règlement », jamais une date inventée ; sans pièces ni exigences : pas de carte vide', () => {
   const cartes = cartesResumeAO([], null)
   assert.deepEqual(cartes.map((c) => [c.libelle, c.valeur, c.etat]), [['Remise des offres', 'À vérifier dans le règlement', 'a-verifier']])
 })

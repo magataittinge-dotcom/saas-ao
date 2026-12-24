@@ -65,9 +65,14 @@ export type DocumentType =
   | 'organigramme_doc'
   | 'chiffre_affaires'
   | 'effectifs'
+  | 'attestation_travaux'
+  | 'rge'
+  | 'trc'
+  | 'dommages_ouvrage'
+  | 'dume'
   | 'autre'
 
-// « valid » = document reconnu ET daté — jamais « fichier reçu ».
+// « valid » = document reconnu, et daté s'il doit l'être (backend/services/vault_classifier.py) — jamais « fichier reçu ».
 export type DocumentStatus = 'valid' | 'expiring_soon' | 'expired' | 'unverified' | 'unclassified'
 
 export type VaultCategory =
@@ -86,8 +91,10 @@ export interface Document {
   category: VaultCategory
   file_url: string
   file_name: string
-  issued_date?: string
-  expiry_date?: string
+  issued_date?: string | null
+  expiry_date?: string | null
+  /** La date de fin que Synorix surveille : celle qui est saisie, sinon celle que donne la date d'émission (Kbis : 3 mois). */
+  valable_jusqu_au?: string | null
   status: DocumentStatus
   uploaded_at: string
 }

@@ -21,7 +21,6 @@ import { comptesDetailles, comptesTableaux, phraseComptesUtiles, phraseResumePie
 import VaultPickerModal from '@/components/project/VaultPickerModal'
 import PanneauSource, { type SelectionSource } from '@/components/project/source/PanneauSource'
 import { piecesComptees } from '@/components/project/NonConcerne'
-import { comptesPieces } from '@/lib/statutPiece'
 import { echeanceAO } from '@/lib/echeance'
 import type { Project, ChecklistItem, Document } from '@/types'
 import { messageActualisation, type EtatActualisation } from '@/lib/actualisation'
@@ -85,9 +84,8 @@ export default function StepVerification({ project }: Props) {
   // « Prêt » : fait vérifié par le serveur (plan du ZIP), comme à l'Export. Les pièces
   // « Si concerné », « Facultatif » et « Pour l'attribution » ne sont pas à joindre maintenant.
   const echeance = echeanceAO(project)?.date?.slice(0, 10) ?? null
-  // UN SEUL calcul des comptes (résumé, barre du bas, liste) : prêtes + à joindre + à renouveler = pièces demandées au dépôt
+  // UN SEUL calcul des comptes (résumé, barre du bas, liste, Décider, Déposer)
   const comptes = comptesDetailles(scored, echeance)
-  const { aJoindre, pretes } = comptesPieces(scored, echeance)
   const tableaux = comptesTableaux(groups.workflow)
 
   // ── Mutations ───────────────────────────────────────────────────
@@ -97,11 +95,10 @@ export default function StepVerification({ project }: Props) {
   const [actualisation, setActualisation] = useState<EtatActualisation | null>(null)
   const nombreDePieces = (liste: ChecklistItem[]): number => {
     const suivies = liste.filter((i) => ['fournir', 'completer'].includes(i.document_group ?? 'fournir'))
-    const c = comptesPieces(piecesComptees(suivies), echeance)
-    return c.aJoindre + c.pretes
+    return comptesDetailles(piecesComptees(suivies), echeance).total
   }
   const actualiser = async () => {
-    const avant = aJoindre + pretes
+    const avant = comptes.total
     setActualisation({ etat: 'en_cours' })
     try {
       await api.post(`/projects/${project.id}/checklist/regenerate`)

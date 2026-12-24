@@ -3,10 +3,11 @@
 // Une pièce n'est jamais « manquante » ou « expirée » à l'écran : elle est
 // « À joindre », « Prêt — valable jusqu'au … », « À renouveler », « Si concerné »,
 // « Facultatif » ou « Pour l'attribution ». L'ambre est réservé à ce qui demande
-// une action (À joindre, À renouveler, Date de validité à confirmer).
+// une action (À joindre, À renouveler, une date ou une signature à confirmer).
 //
 // Les faits viennent du serveur (GET /checklist) :
-//   • jointe / valable_jusqu_au : la pièce part dans le dossier (plan du ZIP) ;
+//   • jointe / valable_jusqu_au : la pièce part dans le dossier (plan du ZIP),
+//     même s'il y reste une date ou une signature à confirmer, un texte à relire ;
 //   • obligation / phase : lecture déterministe de l'extrait du RC
 //     (checklist_matcher.lire_obligation, lire_phase) ;
 //   • status : état de la ligne (expire, warning, non_applicable…).
@@ -16,10 +17,13 @@
 //     art. D8222-5 ;
 //   • Kbis 3 mois, attestation de régularité fiscale 6 mois, certificats Pro BTP
 //     et CIBTP 6 mois : usages courants des acheteurs, pas des textes
-//     (D8222-5 cite l'extrait K ou Kbis sans durée ; service-public F21000).
+//     (D8222-5 cite l'extrait K ou Kbis sans durée ; service-public F21000) ;
+//   • chiffre d'affaires des « trois derniers exercices disponibles », effectifs des
+//     « trois dernières années » : arrêté du 22 mars 2019, art. 2 et 3. Refaits
+//     chaque année.
 
 export type CodeStatutPiece =
-  | 'a-joindre' | 'pret' | 'a-renouveler' | 'a-confirmer' | 'a-relire'
+  | 'a-joindre' | 'pret' | 'a-renouveler' | 'a-confirmer' | 'a-signer' | 'a-relire'
   | 'si-concerne' | 'facultatif' | 'attribution' | 'non-concerne'
 
 export interface EntreeStatutPiece {
@@ -27,6 +31,8 @@ export interface EntreeStatutPiece {
   jointe?: boolean
   /** Date de fin de validité de la pièce liée (AAAA-MM-JJ), jointe ou non. */
   valable_jusqu_au?: string | null
+  signature_required?: boolean
+  signature_confirmed?: boolean
   obligation?: 'obligatoire' | 'si_concerne' | 'facultatif' | string
   phase?: 'depot' | 'attribution' | string
   /** B7 — formulaire rempli déposé, que le serveur n'a pas pu relier à l'entreprise (ni raison sociale ni SIRET dans son
@@ -36,11 +42,18 @@ export interface EntreeStatutPiece {
 
 export interface StatutPiece {
   code: CodeStatutPiece
+  /** L'état seul : « Prêt », « À renouveler ». */
+  mot: string
+  /** Ce que dit sa date : « valable jusqu’au 01/03/2027 », « fin de validité le 30/09/2026 ». */
+  validite: string | null
+  /** Les deux ensemble : « Prêt — valable jusqu’au 01/03/2027 ». */
   texte: string
   /** Classes sémantiques (styles/pieces.css) : jamais de couleur en dur dans le JSX. */
   classe: string
   /** Vrai si le statut demande une action de l'utilisateur (ambre). */
   action: boolean
+  /** La validité est passée : la pièce ne part pas dans le dossier (rouge). */
+  perimee: boolean
 }
 
 export function dateFr(iso: string): string {
@@ -48,9 +61,18 @@ export function dateFr(iso: string): string {
   return `${j}/${m}/${a}`
 }
 
-const fait = (code: CodeStatutPiece, texte: string, action: boolean): StatutPiece => ({
-  code, texte, action, classe: `statut-piece statut-piece--${code}`,
+const fait = (code: CodeStatutPiece, mot: string, action: boolean, validite: string | null = null, perimee = false): StatutPiece => ({
+  code, mot, validite, action, perimee,
+  texte: validite ? `${mot} — ${validite}` : mot,
+  classe: `statut-piece statut-piece--${code}${perimee ? ' statut-piece--perimee' : ''}`,
 })
+const jourDe = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null)
+const valable = (fin: string | null) => fin && `valable jusqu’au ${dateFr(fin)}`
+const aRenouveler = (fin: string | null) => fait('a-renouveler', 'À renouveler', true, fin && `fin de validité le ${dateFr(fin)}`, true)
+
+/** La pièce attend-elle encore « Je confirme avoir signé ce document » ? */
+export const signatureAConfirmer = (p: Pick<EntreeStatutPiece, 'signature_required' | 'signature_confirmed'>): boolean =>
+  !!p.signature_required && !p.signature_confirmed
 
 /**
  * Statut d'une pièce. `echeance` (AAAA-MM-JJ, date limite de remise) permet de
@@ -59,55 +81,20 @@ const fait = (code: CodeStatutPiece, texte: string, action: boolean): StatutPiec
  */
 export function statutPiece(p: EntreeStatutPiece, echeance?: string | null): StatutPiece {
   if (p.status === 'non_applicable') return fait('non-concerne', 'Non concerné', false)
-  const fin = p.valable_jusqu_au ? p.valable_jusqu_au.slice(0, 10) : null
+  const fin = jourDe(p.valable_jusqu_au)
+  if (p.status === 'expire') return aRenouveler(fin)
   if (p.jointe) {
-    const validite = fin ? ` — valable jusqu’au ${dateFr(fin)}` : ''
-    if (fin && echeance && fin < echeance.slice(0, 10)) {
-      return fait('a-renouveler', `À renouveler avant le dépôt${validite}`, true)
-    }
-    return fait('pret', `Prêt${validite}`, false)
+    // B7 : un formulaire déposé à relire n'a pas de date de validité ; il se relit, puis se remplace au besoin.
+    if (p.a_relire) return fait('a-relire', 'À relire', true)
+    if (p.status === 'warning') return fait('a-confirmer', 'Date de validité à confirmer', true)
+    if (fin && echeance && fin < echeance.slice(0, 10)) return fait('a-renouveler', 'À renouveler avant le dépôt', true, valable(fin))
+    if (signatureAConfirmer(p)) return fait('a-signer', 'Signature à confirmer', true)
+    return fait('pret', 'Prêt', false, valable(fin))
   }
-  if (p.status === 'expire') {
-    return { ...fait('a-renouveler', fin ? `À renouveler — fin de validité le ${dateFr(fin)}` : 'À renouveler', true), classe: 'statut-piece statut-piece--a-renouveler statut-piece--perimee' }
-  }
-  // B7 : un formulaire déposé à relire n'a pas de date de validité ; il se relit, puis se remplace au besoin.
-  if (p.a_relire) return { ...fait('a-relire', 'À relire', true), classe: 'statut-piece statut-piece--a-confirmer' }
-  if (p.status === 'warning') return fait('a-confirmer', 'Date de validité à confirmer', true)
   if (p.phase === 'attribution') return fait('attribution', 'Pour l’attribution — à préparer', false)
   if (p.obligation === 'facultatif') return fait('facultatif', 'Facultatif', false)
   if (p.obligation === 'si_concerne') return fait('si-concerne', 'Si concerné', false)
   return fait('a-joindre', 'À joindre', true)
-}
-
-/** Comptes de l'en-tête : pièces à joindre (action demandée) et pièces prêtes.
- *  « Non concerné », « Si concerné », « Facultatif » et « Pour l'attribution »
- *  ne sont pas à joindre maintenant. */
-export function comptesPieces(
-  pieces: readonly EntreeStatutPiece[], echeance?: string | null,
-): { aJoindre: number; pretes: number } {
-  let aJoindre = 0
-  let pretes = 0
-  for (const p of pieces) {
-    const s = statutPiece(p, echeance)
-    if (s.code === 'pret') pretes += 1
-    else if (s.action) aJoindre += 1
-  }
-  return { aJoindre, pretes }
-}
-
-/** « pièces à joindre · 5 prêtes » — pour un affichage où le nombre est à part. */
-export function suiteComptes(
-  aJoindre: number, pretes: number, nom: 'pièce' | 'formulaire' = 'pièce',
-): string {
-  const prete = nom === 'pièce' ? 'prête' : 'prêt'
-  return `${nom}${aJoindre > 1 ? 's' : ''} à joindre · ${pretes} ${pretes > 1 ? `${prete}s` : prete}`
-}
-
-/** « 3 pièces à joindre · 5 prêtes » — jamais de fraction. */
-export function libelleComptes(
-  aJoindre: number, pretes: number, nom: 'pièce' | 'formulaire' = 'pièce',
-): string {
-  return `${aJoindre} ${suiteComptes(aJoindre, pretes, nom)}`
 }
 
 /** Note de durée de validité d'un type de pièce du coffre, avec sa source. */
@@ -118,25 +105,20 @@ export function noteValidite(typeDocument: string): string | null {
     case 'fiscal': return 'Attestation fiscale : 6 mois, usage courant des acheteurs'
     case 'pro_btp': return 'Certificat Pro BTP : 6 mois, usage courant des acheteurs'
     case 'cibtp': return 'Certificat CIBTP : 6 mois, usage courant des acheteurs'
+    case 'chiffre_affaires': return 'Chiffre d’affaires : les trois derniers exercices, à refaire chaque année (arrêté du 22 mars 2019, art. 2)'
+    case 'effectifs': return 'Effectifs : les trois dernières années, à refaire chaque année (arrêté du 22 mars 2019, art. 3)'
     default: return null
   }
 }
 
 /**
- * Statut d'une pièce du coffre-fort, hors de tout AO : mêmes mots que les
- * pièces d'un dossier. « Prêt » exige une pièce reconnue ET datée (jamais un
- * simple fichier reçu) ; une pièce sans date reste « Date de validité à confirmer ».
+ * Statut d'une pièce du coffre-fort, hors de tout AO : mêmes mots que les pièces d'un dossier. « Prêt » exige une pièce reconnue,
+ * et datée si elle doit l'être (jamais un simple fichier reçu) : c'est le serveur qui le dit (services/vault_classifier.py).
  */
-export function statutDocument(
-  d: { status: string; expiry_date?: string | null; issued_date?: string | null },
-): StatutPiece {
-  const fin = d.expiry_date ? d.expiry_date.slice(0, 10) : null
-  if (d.status === 'expired') {
-    return { ...fait('a-renouveler', fin ? `À renouveler — fin de validité le ${dateFr(fin)}` : 'À renouveler', true), classe: 'statut-piece statut-piece--a-renouveler statut-piece--perimee' }
-  }
-  if ((d.status === 'valid' || d.status === 'expiring_soon') && (fin || d.issued_date)) {
-    return fait('pret', fin ? `Prêt — valable jusqu’au ${dateFr(fin)}` : 'Prêt', false)
-  }
+export function statutDocument(d: { status: string; valable_jusqu_au?: string | null }): StatutPiece {
+  const fin = jourDe(d.valable_jusqu_au)
+  if (d.status === 'expired') return aRenouveler(fin)
+  if (d.status === 'valid' || d.status === 'expiring_soon') return fait('pret', 'Prêt', false, valable(fin))
   return fait('a-confirmer', 'Date de validité à confirmer', true)
 }
 

@@ -1,5 +1,6 @@
-// Étape « Pièces » : UN SEUL calcul des comptes, partagé par le résumé, la barre du bas et la liste — prêtes + à joindre + à
-// renouveler = les pièces demandées au dépôt. Les statuts viennent de lib/statutPiece.ts ; aucune règle nouvelle.
+// UN SEUL calcul des comptes, partagé par « Décider », « Pièces » (résumé, barre du bas, liste) et « Déposer » : prêtes + à joindre +
+// à renouveler + à confirmer + à relire = les pièces demandées au dépôt. Les statuts viennent de lib/statutPiece.ts ; aucune règle
+// nouvelle.
 // Les pièces « si concerné », « facultatif », « pour l'attribution » et « non concerné » ne sont pas demandées maintenant :
 // elles sortent du total (comme dans le score du serveur) et sont comptées à part.
 import type { CarteResume } from '@/components/etape'
@@ -7,37 +8,36 @@ import { statutPiece, type EntreeStatutPiece, type StatutPiece } from '@/lib/sta
 
 export interface ComptesPieces {
   pretes: number
-  /** « À joindre » et « Date de validité à confirmer » : rien de prêt dans le dossier. */
+  /** Rien n'est encore déposé. */
   aJoindre: number
+  /** Valables moins longtemps que la date de remise. */
   aRenouveler: number
+  /** Parmi elles, celles dont la validité est déjà passée : elles ne partent pas dans le dossier, les autres si. */
+  perimees: number
+  /** Dans le dossier, avec une date de validité ou une signature à confirmer. */
+  aConfirmer: number
   /** B7 — formulaires déposés « À relire » : dans le dossier, à relire avant le dépôt ; jamais comptés « à joindre ». */
   aRelire: number
-  /** Pièces demandées au dépôt = pretes + aJoindre + aRenouveler + aRelire. */
+  /** Pièces demandées au dépôt = pretes + aJoindre + aRenouveler + aConfirmer + aRelire. */
   total: number
   /** Facultatives, « si concerné » ou pour l'attribution : non demandées maintenant. */
   autres: number
 }
 
 export function comptesDetailles(pieces: readonly EntreeStatutPiece[], echeance: string | null): ComptesPieces {
-  let pretes = 0
-  let aJoindre = 0
-  let aRenouveler = 0
-  let aRelire = 0
-  let autres = 0
+  const c = { pretes: 0, aJoindre: 0, aRenouveler: 0, perimees: 0, aConfirmer: 0, aRelire: 0, autres: 0 }
   for (const p of pieces) {
-    const code = statutPiece(p, echeance).code
-    if (code === 'pret') pretes += 1
-    else if (code === 'a-renouveler') aRenouveler += 1
-    else if (code === 'a-relire') aRelire += 1
-    else if (code === 'a-joindre' || code === 'a-confirmer') aJoindre += 1
-    else if (code !== 'non-concerne') autres += 1
+    const { code, perimee } = statutPiece(p, echeance)
+    if (code === 'pret') c.pretes += 1
+    else if (code === 'a-joindre') c.aJoindre += 1
+    else if (code === 'a-confirmer' || code === 'a-signer') c.aConfirmer += 1
+    else if (code === 'a-relire') c.aRelire += 1
+    else if (code === 'a-renouveler') {
+      c.aRenouveler += 1
+      if (perimee) c.perimees += 1
+    } else if (code !== 'non-concerne') c.autres += 1
   }
-  return { pretes, aJoindre, aRenouveler, aRelire, total: pretes + aJoindre + aRenouveler + aRelire, autres }
-}
-
-/** « 12 prêtes · 4 à joindre · 3 à renouveler » : les mots du résumé, repris par la barre du bas. */
-export function phraseComptes(c: ComptesPieces): string {
-  return `${c.pretes} ${c.pretes > 1 ? 'prêtes' : 'prête'} · ${c.aJoindre} à joindre · ${c.aRenouveler} à renouveler${c.aRelire > 0 ? ` · ${c.aRelire} à relire` : ''}`
+  return { ...c, total: c.pretes + c.aJoindre + c.aRenouveler + c.aConfirmer + c.aRelire }
 }
 
 /**
@@ -48,34 +48,34 @@ export function phrasePiecesAutres(c: Pick<ComptesPieces, 'autres'>): string | n
   return c.autres > 0 ? `${c.autres} facultative${c.autres > 1 ? 's' : ''} ou pour l’attribution` : null
 }
 
-/** Le mot et l'état d'une pièce, pour EtatElement : « Prêt », « À renouveler… », « À joindre »… */
-export function etatDeStatut(s: StatutPiece): { etat: 'pret' | 'a-verifier' | 'a-couvrir'; texte: string; perimee: boolean } {
-  const perimee = s.classe.includes('--perimee')
-  if (s.code === 'pret') return { etat: 'pret', texte: s.texte, perimee }
-  if (s.code === 'a-joindre') return { etat: 'a-couvrir', texte: s.texte, perimee }
-  return { etat: 'a-verifier', texte: s.texte, perimee }
+/** Pourquoi ces pièces sont à renouveler : leur validité est passée, ou s'arrête avant la remise. */
+function causeRenouvellement({ aRenouveler, perimees }: ComptesPieces): string {
+  if (aRenouveler === 0) return 'Aucune pièce ne périme avant la remise.'
+  if (perimees === aRenouveler) return aRenouveler > 1 ? 'Leur validité est passée.' : 'Sa validité est passée.'
+  return `${aRenouveler > 1 ? 'Valables' : 'Valable'} moins longtemps que la date de remise.`
 }
 
-export function cartesPieces(
-  pieces: readonly EntreeStatutPiece[], echeance: string | null,
-  groupes?: { coffre: readonly EntreeStatutPiece[]; formulaires: readonly EntreeStatutPiece[] },
-): CarteResume[] {
+/** Le mot et l'état d'une pièce, pour EtatElement : « Prêt », « À renouveler… », « À joindre »… */
+export function etatDeStatut({ code, texte, perimee }: StatutPiece): { etat: 'pret' | 'a-verifier' | 'a-couvrir'; texte: string; perimee: boolean } {
+  return { etat: code === 'pret' ? 'pret' : code === 'a-joindre' ? 'a-couvrir' : 'a-verifier', texte, perimee }
+}
+
+/** Les cases du résumé de l'étape Déposer. */
+export function cartesPieces(pieces: readonly EntreeStatutPiece[], echeance: string | null): CarteResume[] {
   const c = comptesDetailles(pieces, echeance)
-  const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
-  const coffre = groupes ? comptesDetailles(groupes.coffre, echeance) : null
-  const formulaires = groupes ? comptesDetailles(groupes.formulaires, echeance) : null
   return [
     {
       // « Prêtes : Aucune » (les pièces : au féminin), jamais « Aucun »
       libelle: 'Prêtes', valeur: String(c.pretes), rien: 'Aucune', etat: c.total > 0 && c.pretes === c.total ? 'pret' : 'neutre', jauge: { rempli: c.pretes, total: c.total },
       detail: `sur ${c.total} ${c.total > 1 ? 'pièces demandées' : 'pièce demandée'} au dépôt${phrasePiecesAutres(c) ? `, plus ${phrasePiecesAutres(c)}` : ''}`,
     },
-    {
-      libelle: 'À joindre', valeur: String(c.aJoindre), rien: 'Aucune', etat: c.aJoindre > 0 ? 'a-verifier' : 'pret',
-      detail: coffre && formulaires ? `${pluriel(coffre.aJoindre, 'pièce')} du coffre-fort · ${pluriel(formulaires.aJoindre, 'formulaire')} à compléter` : undefined,
-    },
-    { libelle: 'À renouveler', valeur: String(c.aRenouveler), rien: 'Aucune', etat: c.aRenouveler > 0 ? 'a-verifier' : 'pret', detail: c.aRenouveler > 0 ? 'Valables moins longtemps que la date de remise.' : 'Aucune pièce ne périme avant la remise.' },
-    // B7 : une case seulement quand un formulaire déposé est à relire (jamais « À relire : Aucune »)
+    { libelle: 'À joindre', valeur: String(c.aJoindre), rien: 'Aucune', etat: c.aJoindre > 0 ? 'a-verifier' : 'pret' },
+    { libelle: 'À renouveler', valeur: String(c.aRenouveler), rien: 'Aucune', etat: c.aRenouveler > 0 ? 'a-verifier' : 'pret', detail: causeRenouvellement(c) },
+    // Une case seulement quand elle compte quelque chose (jamais « À confirmer : Aucune », ni « À relire : Aucune »)
+    ...(c.aConfirmer > 0 ? [{
+      libelle: 'À confirmer', valeur: String(c.aConfirmer), rien: 'Aucune' as const, etat: 'a-verifier' as const,
+      detail: c.aConfirmer > 1 ? 'Dans le dossier\u00a0: leur date de validité ou leur signature reste à confirmer.' : 'Dans le dossier\u00a0: sa date de validité ou sa signature reste à confirmer.',
+    }] : []),
     ...(c.aRelire > 0 ? [{
       libelle: 'À relire', valeur: String(c.aRelire), rien: 'Aucune' as const, etat: 'a-verifier' as const,
       detail: c.aRelire > 1 ? 'Ils partent dans le dossier : relisez-les avant le dépôt.' : 'Il part dans le dossier : relisez-le avant le dépôt.',
@@ -128,11 +128,13 @@ export function phraseResumePieces(c: ComptesPieces, tableaux?: ComptesTableaux)
   }
   const demandees = `${c.total} ${c.total > 1 ? 'pièces demandées' : 'pièce demandée'} au dépôt`
   const tete = c.pretes === c.total ? `${demandees} : ${c.total > 1 ? 'toutes sont prêtes' : 'elle est prête'}`
-    : c.pretes === 0 && !c.aRelire ? `${demandees}, à joindre`
+    : c.aJoindre === c.total ? `${demandees}, à joindre`
     : c.pretes === 0 ? demandees
     : `${c.pretes} ${c.pretes > 1 ? 'pièces prêtes' : 'pièce prête'} sur ${demandees}`
   const suite = [
+    c.pretes === 0 && c.aJoindre > 0 && c.aJoindre < c.total ? `${c.aJoindre} à joindre` : null,
     c.aRenouveler > 0 ? `${c.aRenouveler} à renouveler avant la remise` : null,
+    c.aConfirmer > 0 ? `${c.aConfirmer} à confirmer` : null,
     c.aRelire > 0 ? `${c.aRelire} à relire` : null,
     prix,
     phrasePiecesAutres(c),
@@ -146,6 +148,7 @@ export function phraseComptesUtiles(c: ComptesPieces, tableaux?: ComptesTableaux
     c.pretes > 0 ? `${c.pretes} ${c.pretes > 1 ? 'prêtes' : 'prête'}` : null,
     c.aJoindre > 0 ? `${c.aJoindre} à joindre` : null,
     c.aRenouveler > 0 ? `${c.aRenouveler} à renouveler` : null,
+    c.aConfirmer > 0 ? `${c.aConfirmer} à confirmer` : null,
     c.aRelire > 0 ? `${c.aRelire} à relire` : null,
     tableaux ? phraseTableaux(tableaux) : null,
   ].filter(Boolean).join(' · ')

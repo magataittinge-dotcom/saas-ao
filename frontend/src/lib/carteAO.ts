@@ -8,7 +8,8 @@
 // sont rapportés tels que le RC les pondère.
 
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
-import { comptesPieces, libelleComptes, type EntreeStatutPiece } from '@/lib/statutPiece'
+import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
+import type { EntreeStatutPiece } from '@/lib/statutPiece'
 
 export interface SourceFait {
   document: string
@@ -67,7 +68,7 @@ export interface FaitCarte {
   /** Fait sur toute la largeur de la carte (texte long). */
   large?: boolean
   /** Pièces : les nombres derrière le libellé (bande de résumé de l'étape Décider). */
-  comptes?: { pretes: number; aJoindre: number }
+  comptes?: ComptesPieces
 }
 
 export interface EntreeCarte {
@@ -164,12 +165,9 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
     faits.push({ id: 'visite', libelle: 'Visite du site', valeur: 'Non mentionnée dans le dossier' })
   }
 
-  if (e.pieces && e.pieces.length > 0) {
-    const { aJoindre, pretes } = comptesPieces(e.pieces, echeance?.date)
-    // Jamais un zéro (« 14 pièces à joindre · 0 prête ») : on ne dit que ce qui se compte.
-    const valeur = pretes === 0 && aJoindre > 0 ? `${aJoindre} ${aJoindre > 1 ? 'pièces' : 'pièce'} à joindre` : libelleComptes(aJoindre, pretes)
-    faits.push({ id: 'pieces', libelle: 'Pièces', valeur, action: aJoindre > 0, comptes: { pretes, aJoindre } })
-  }
+  // Les mêmes comptes et les mêmes mots qu'à l'étape Pièces, et jamais un zéro (« 14 à joindre · 0 prête »).
+  const comptes = comptesDetailles(e.pieces ?? [], echeance?.date ?? null)
+  if (comptes.total > 0) faits.push({ id: 'pieces', libelle: 'Pièces', valeur: phraseComptesUtiles(comptes), action: comptes.pretes < comptes.total, comptes })
 
   const criteres = (champs?.criteres?.value ?? projet.criteres_jugement ?? []).filter((c) => c && c.nom)
   if (criteres.length > 0) {

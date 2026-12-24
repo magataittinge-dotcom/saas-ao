@@ -76,7 +76,7 @@ test('« Remise des offres » : la date corrigée, avec celle du règlement dess
   const [fait, pieces] = ['remise', 'pieces'].map((id) => faits.find((f) => f.id === id))
   assert.deepEqual([fait?.valeur, fait?.reste, fait?.note], ['vendredi 3 avril 2026 · 16h30', 'dans 24 jours', 'Le règlement indique le vendredi 20 mars 2026, 12h00.'])
   assert.deepEqual(fait?.source, REGLEMENT.source)
-  assert.deepEqual(pieces?.comptes, { pretes: 0, aJoindre: 1 }, 'une pièce valable jusqu\'au 25 mars ne couvre plus la remise')
+  assert.equal(pieces?.valeur, '1 à renouveler', 'une pièce valable jusqu\'au 25 mars ne couvre plus la remise')
   assert.match(texte(renderToStaticMarkup(<CarteAO30sVue faits={faits} onOpenSource={() => {}} />)),
     /vendredi 3 avril 2026 · 16 h 30 dans 24 jours Le règlement indique le vendredi 20 mars 2026, 12 h\. Voir dans le dossier/)
   // la seule heure change ; le règlement sans champs critiques (ancienne analyse) reste rappelé, sans lien

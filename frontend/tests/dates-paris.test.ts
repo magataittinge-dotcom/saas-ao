@@ -54,20 +54,14 @@ test('coffre-fort : les jours restants d\'une pièce sont ceux du calendrier de 
 })
 
 // Export : « 15 pièces à joindre » en haut, « 14 pièces demandées · 1 facultative » dessous.
-import { pieceDemandee } from '@/lib/exportDossier'
+import { phraseHorsDossier } from '@/lib/exportDossier'
 import { comptesDetailles } from '@/lib/resumePieces'
 
 test('Export : la ligne « N pièces à joindre » ne compte pas la pièce facultative (même nombre que les cartes de l\'écran Pièces)', () => {
-  const lignes = [
-    { id: 'a', status: 'missing', obligation: 'obligatoire' },
-    { id: 'b', status: 'missing', obligation: 'obligatoire' },
-    { id: 'c', status: 'missing', obligation: 'facultatif' },
-  ] as unknown as Parameters<typeof pieceDemandee>[0][]
-  const c = comptesDetailles(lignes as never, null)
-  const aJoindre = lignes.filter((l) => l.status !== 'present' && pieceDemandee(l, null)).length
-  assert.equal(aJoindre, c.aJoindre + c.aRenouveler)
+  const c = comptesDetailles([
+    { status: 'manquant', obligation: 'obligatoire' }, { status: 'manquant', obligation: 'obligatoire' }, { status: 'manquant', obligation: 'facultatif' },
+  ], null)
+  assert.equal(phraseHorsDossier(c), '2 pièces à joindre. Elles ne seront pas dans le dossier.')
   assert.equal(c.autres, 1)
-  assert.equal(pieceDemandee(lignes[2], null), false)
-  assert.equal(pieceDemandee(lignes[0], null), true)
   assert.doesNotMatch(sansCommentaires(lire('src/routes/project/StepExport.tsx')), /totalPieces - conformes/)
 })

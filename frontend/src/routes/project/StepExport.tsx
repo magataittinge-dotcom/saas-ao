@@ -9,20 +9,20 @@ import type { ChecklistItem, Project } from '@/types'
 import DocumentViewer, { type ViewableDocument } from '@/components/project/DocumentViewer'
 import EchecAction from '@/components/common/EchecAction'
 import { MettreAJourStatut } from '@/components/common/MettreAJourStatut'
-import { phraseSourceSignature, signatureAConfirmer } from '@/components/project/SignatureLigne'
+import { phraseSourceSignature } from '@/components/project/SignatureLigne'
 import { GabaritEtape, BandeResume, BarreEtape, BilanBarre, ActionsBarreTel, SectionEtape, EtatElement, AnalyseNonFaite, SqueletteBandeEtape, SqueletteSectionEtape } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
-import { cartePrix, cartesPieces, comptesTableaux, etatDeStatut } from '@/lib/resumePieces'
+import { cartePrix, cartesPieces, comptesDetailles, comptesTableaux, etatDeStatut } from '@/lib/resumePieces'
 import ExigencesDuDossier, { type ExigenceExport } from '@/components/project/ExigencesDuDossier'
 import {
-  etatPiece, ligneEtatDossier, lignesDuScore, lireAvertissementsExport, phraseDepot, phrasePiecesAJoindre, phrasePiecesARelire, bilanPiecesExport, resumeExigences, type GroupeExigences,
+  ligneEtatDossier, lignesDuScore, lireAvertissementsExport, phraseAVerifier, phraseDepot, phraseHorsDossier, resumeExigences, type GroupeExigences,
 } from '@/lib/exportDossier'
 import { messageErreur } from '@/lib/erreurs'
 import { Sigle } from '@/components/common/Sigle'
-import { noteDepot } from '@/lib/statutPiece'
+import { noteDepot, statutPiece } from '@/lib/statutPiece'
 import { nomLot, nomPiece } from '@/lib/nomsPieces'
 import { espacesFr } from '@/lib/espacesFr'
 import ControleFichiers from '@/components/project/ControleFichiers'
@@ -129,6 +129,10 @@ type LignePiece = { details?: string | null; document_type_required: string; sou
 export const titrePiece = (item: LignePiece): string =>
   item.source_kind === 'dce_template' ? nomPiece(item.document_type_required, null)
     : (item.details || item.document_type_required).trim()
+
+/** Le fichier de la pièce, sa date de validité, puis qui l'a déposé et quand ; rien encore, `null`. */
+export const faitsPiece = (item: Pick<ChecklistItem, 'depot_nom' | 'piece_nom' | 'depose_le' | 'depose_par'>, validite: string | null): string | null =>
+  [item.depot_nom ?? item.piece_nom, validite, noteDepot(item)].filter(Boolean).join(' · ') || null
 
 /** B7 — pourquoi un formulaire est « À relire » : une note sous le nom. */
 export const notePiece = (item: LignePiece): string | null => (item.a_relire && item.motif ? espacesFr(item.motif) : null)
@@ -301,25 +305,22 @@ export default function StepExport({ project }: Props) {
   // l'utilisateur les confirme s'il le souhaite.
   const resumeDesExigences = resumeExigences(
     detail.compliance_total, detail.compliance_with_source, detail.compliance_confirmed)
-  // Pièces : mêmes lignes et même règle que le score du serveur ; les tableaux de prix, à part.
+  // Pièces : les lignes du score du serveur (à fournir et à compléter), avec les états et les comptes de l'étape Pièces ; les
+  // tableaux de prix, à part. Une pièce facultative n'est pas comptée.
   const sourceEcheance = echeanceAO(project)
   const echeance = sourceEcheance?.date?.slice(0, 10) ?? null
-  const piecesDemandees = lignesDuScore(detail.checklist_items)
+  const piecesVisibles = lignesDuScore(detail.checklist_items).filter((p) => p.status !== 'non_applicable')
+  const comptes = comptesDetailles(piecesVisibles, echeance)
   const lignesPrix = detail.checklist_items.filter(estTableauDePrix)
   const tableaux = comptesTableaux(lignesPrix)
 
-  // Signature : règle serveur (signature_required) — DC1, DC2, DUME et AE seulement si le RC l'exige.
-  // Mêmes lignes que le score du serveur : pièces à fournir et à compléter. Une pièce facultative n'est pas comptée :
-  // même nombre que les cartes de l'écran Pièces. B7 : un formulaire « À relire » part dans le dossier ; il est compté à part.
-  const bilan = bilanPiecesExport(piecesDemandees, echeance, signatureAConfirmer)
-  const aRelire = bilan.aRelire.length
-
-  const piecesVisibles = piecesDemandees.filter((p) => p.status !== 'non_applicable')
-  // Les pièces, rangées sous leur état (dans l'ordre où les états apparaissent).
-  const groupesPieces: { lu: ReturnType<typeof etatDeStatut>; pieces: typeof piecesVisibles }[] = []
-  for (const piece of piecesVisibles) {
-    const lu = etatDeStatut(etatPiece(piece, echeance).statut)
-    const groupe = groupesPieces.find((g) => g.lu.etat === lu.etat && g.lu.texte === lu.texte)
+  // Les pièces, rangées sous leur état (dans l'ordre où les états apparaissent) ; la date de chacune se lit sur sa ligne.
+  const groupesPieces: { lu: ReturnType<typeof etatDeStatut>; pieces: { item: ChecklistItem; validite: string | null }[] }[] = []
+  for (const item of piecesVisibles) {
+    const statut = statutPiece(item, echeance)
+    const lu = etatDeStatut({ ...statut, texte: statut.mot })
+    const piece = { item, validite: statut.validite }
+    const groupe = groupesPieces.find((g) => g.lu.texte === lu.texte && g.lu.perimee === lu.perimee)
     if (groupe) groupe.pieces.push(piece)
     else groupesPieces.push({ lu, pieces: [piece] })
   }
@@ -333,7 +334,7 @@ export default function StepExport({ project }: Props) {
   // Aucune pièce n'est encore jointe : le dossier ne contiendrait que le mémoire. L'écran le dit, et son action devient
   // « Réunir les pièces » ; le téléchargement reste possible, au trait (jury, tour 1 : un aplat « Télécharger » sur un
   // dossier que l'écran déclarait lui-même sans pièce).
-  const aucunePieceJointe = bilan.aucuneJointe && !lignesPrix.some((l) => l.jointe || l.a_relire)
+  const aucunePieceJointe = comptes.total + tableaux.total > 0 && detail.pieces_zip.every((p) => p.genre === 'memoire')
   const allerAuxPieces = () => navigate(`/projects/${project.id}/verification`)
   // Un AO terminé (gagné, perdu…) : aucune action de préparation en bouton principal (lib/etatAO.ts).
   const boutons = boutonsExport(project, aucunePieceJointe)
@@ -363,9 +364,7 @@ export default function StepExport({ project }: Props) {
   ))
 
   // ── Barre du bas : l'état du dossier ; au téléphone, l'action de l'écran (au pouce).
-  const etatDossier = ligneEtatDossier({
-    aFaire: bilan.aFaire.length, aRelire, tableaux, memoire: !mem ? 'à rédiger' : passages ? 'à compléter' : null,
-  })
+  const etatDossier = ligneEtatDossier({ pieces: comptes, tableaux, memoire: !mem ? 'à rédiger' : passages ? 'à compléter' : null })
   const bottomBar = (
     <BarreEtape className="justify-between gap-3">
       <BilanBarre bureau={<p role="status" className="text-sm text-fg-2">{etatDossier}</p>} />
@@ -373,9 +372,8 @@ export default function StepExport({ project }: Props) {
     </BarreEtape>
   )
 
-  // Ce qui reste hors du dossier, puis ce qui y part à relire (B7) : deux phrases, jamais un seul compte.
-  const phrasePieces = [phrasePiecesAJoindre(bilan.aFaire.length, tableaux), phrasePiecesARelire(aRelire, tableaux)]
-    .filter(Boolean).join(' ') || null
+  // Ce qui reste hors du dossier, puis ce qui y part et reste à vérifier : deux phrases, jamais un seul compte.
+  const phrasePieces = [phraseHorsDossier(comptes, tableaux), phraseAVerifier(comptes, tableaux)].filter(Boolean).join(' ') || null
   // UN message à la fois sous l'en-tête, du plus pressant au moins pressant : le téléchargement qui n'a pas abouti, le
   // dossier qui se prépare, le dossier téléchargé, puis les pièces qui restent à joindre.
   const echecIci = (lieu: Lieu) => (echec && echec.lieu === lieu ? (
@@ -428,7 +426,7 @@ export default function StepExport({ project }: Props) {
       >
         {/* ── Pièces demandées : mêmes lignes et même règle que le résumé ── */}
         <SectionEtape titre="Pièces demandées"
-          description={piecesVisibles.length === 0 ? undefined : 'Une pièce prête ou à relire part dans le dossier ; une pièce à joindre, à renouveler ou à confirmer reste à traiter avant le dépôt.'}>
+          description={piecesVisibles.length === 0 ? undefined : 'Toute pièce déposée part dans le dossier, sauf celle dont la validité est passée.'}>
           {piecesVisibles.length === 0 ? (
             <p className="text-sm text-fg-2">La liste des pièces apparaît après l’analyse du <Sigle code="RC" />.</p>
           ) : (
@@ -437,7 +435,7 @@ export default function StepExport({ project }: Props) {
                   coupe ce qui dépasse de ses coins (tour 3 : la bande du premier état sortait à angles droits). */}
               <ul aria-label="Pièces demandées">
                 {groupesPieces.map((g) => (
-                  <li key={g.lu.texte ?? g.lu.etat} className="border-t border-bord first:border-t-0">
+                  <li key={`${g.lu.texte}-${g.lu.perimee}`} className="border-t border-bord first:border-t-0">
                     <div className="flex min-h-11 items-center gap-2 bg-surface-1 px-4 sm:px-5">
                       <EtatElement etat={g.lu.etat} texte={g.lu.texte} perimee={g.lu.perimee} />
                       <span className="text-xs text-fg-3">· {g.pieces.length}</span>
@@ -447,11 +445,11 @@ export default function StepExport({ project }: Props) {
                       )}
                     </div>
                     <ul>
-                      {g.pieces.map((item) => (
+                      {g.pieces.map(({ item, validite }) => (
                         <li key={item.id} className="min-h-11 border-t border-bord px-4 py-2.5 sm:px-5">
                           <p className="break-words text-sm font-medium text-fg">{[titrePiece(item), nomLot(item.lot)].filter(Boolean).join(' · ')}</p>
                           {notePiece(item) && <p className="max-w-prose text-xs text-fg-2">{notePiece(item)}</p>}
-                          {noteDepot(item) && <p className="break-words text-xs text-fg-3">{[item.depot_nom, noteDepot(item)].filter(Boolean).join(' · ')}</p>}
+                          {faitsPiece(item, validite) && <p className="break-words text-xs text-fg-3">{faitsPiece(item, validite)}</p>}
                           {phraseSourceSignature(item) && <p className="text-xs text-fg-3">{phraseSourceSignature(item)}</p>}
                         </li>
                       ))}

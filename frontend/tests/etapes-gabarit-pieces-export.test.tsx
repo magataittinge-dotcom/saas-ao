@@ -1,7 +1,7 @@
 // Étapes Pièces et Export dans le gabarit : cartes de résumé tirées des statuts existants, un seul bouton en dégradé par écran. Données inventées.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cartesPieces, comptesDetailles, phraseComptes } from '@/lib/resumePieces'
+import { cartesPieces, comptesDetailles, phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
 import { nomPiece } from '@/lib/nomsPieces'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import { ecran } from './outils/ecran'
@@ -13,25 +13,32 @@ const PIECES = [
   { status: 'present', jointe: true, valable_jusqu_au: '2026-12-01' },   // périme avant la remise : à renouveler
   { status: 'expire', valable_jusqu_au: '2026-09-01' },
   { status: 'manquant' },
-  { status: 'warning' },
+  { status: 'warning', jointe: true },                                   // au dossier, sa date reste à confirmer
   { status: 'manquant', obligation: 'si_concerne' },                     // « si concerné » : pas à joindre maintenant
   { status: 'non_applicable' },
 ]
 
-test('Pièces : un seul calcul — prêtes + à joindre + à renouveler = pièces demandées ; les autres statuts sortent du total', () => {
+test('Pièces : un seul calcul — chaque pièce demandée dans une case, et une seule ; les autres statuts sortent du total', () => {
   const c = comptesDetailles(PIECES, '2027-03-01')
-  assert.deepEqual(c, { pretes: 2, aJoindre: 2, aRenouveler: 2, aRelire: 0, total: 6, autres: 1 })
-  assert.equal(c.pretes + c.aJoindre + c.aRenouveler, c.total)
-  assert.equal(phraseComptes(c), '2 prêtes · 2 à joindre · 2 à renouveler')
+  assert.deepEqual(c, { pretes: 2, aJoindre: 1, aRenouveler: 2, perimees: 1, aConfirmer: 1, aRelire: 0, total: 6, autres: 1 })
+  assert.equal(phraseComptesUtiles(c), '2 prêtes · 1 à joindre · 2 à renouveler · 1 à confirmer')
+  assert.equal(phraseResumePieces(c), '2 pièces prêtes sur 6 pièces demandées au dépôt · 2 à renouveler avant la remise · 1 à confirmer · 1 facultative ou pour l’attribution.')
   // la même fonction nourrit le résumé : mêmes nombres, jamais deux calculs
-  const [pretes, aJoindre, aRenouveler] = cartesPieces(PIECES, '2027-03-01', {
-    coffre: PIECES.slice(0, 5), formulaires: PIECES.slice(5, 6),
-  })
-  assert.deepEqual([pretes.valeur, aJoindre.valeur, aRenouveler.valeur], ['2', '2', '2'])
+  const [pretes, aJoindre, aRenouveler, aConfirmer, ...autres] = cartesPieces(PIECES, '2027-03-01')
+  assert.deepEqual([pretes.valeur, aJoindre.valeur, aRenouveler.valeur, aConfirmer.valeur, autres.length], ['2', '1', '2', '1', 0])
   assert.deepEqual(pretes.jauge, { rempli: 2, total: 6 })
   assert.match(pretes.detail ?? '', /^sur 6 pièces demandées au dépôt, plus 1 facultative ou pour l’attribution$/)
-  assert.match(aJoindre.detail ?? '', /pièce.* du coffre-fort · 1 formulaire à compléter/)
   assert.equal(aJoindre.etat, 'a-verifier')
+  assert.equal(aConfirmer.detail, 'Dans le dossier\u00a0: sa date de validité ou sa signature reste à confirmer.')
+})
+
+test('Pièces : pourquoi une pièce est à renouveler, accordé à leur nombre', () => {
+  const detail = (...pieces: object[]) => cartesPieces(pieces as never, '2027-03-01').find((c) => c.libelle === 'À renouveler')?.detail
+  const [, , avantLaRemise, passee] = PIECES
+  assert.equal(detail(avantLaRemise), 'Valable moins longtemps que la date de remise.')
+  assert.equal(detail(avantLaRemise, passee), 'Valables moins longtemps que la date de remise.')
+  assert.equal(detail(passee), 'Sa validité est passée.')
+  assert.equal(detail(passee, passee), 'Leur validité est passée.')
 })
 
 test('Pièces : tout est prêt', () => {

@@ -6,7 +6,8 @@
    Les variables ci-dessous sont branchées sur les jetons clair / nuit.
 
    Règle : l'ambre (--warn) est réservé à ce qui demande une action
-   (À joindre, À renouveler, Date de validité à confirmer).
+   (À joindre, À renouveler, une date ou une signature à confirmer,
+   un texte à relire).
    ═══════════════════════════════════════════════════════════════ */
 
 :root,
@@ -50,7 +51,9 @@
 }
 .statut-piece--a-joindre,
 .statut-piece--a-renouveler,
-.statut-piece--a-confirmer { color: var(--piece-action); }
+.statut-piece--a-confirmer,
+.statut-piece--a-signer,
+.statut-piece--a-relire { color: var(--piece-action); }
 .statut-piece--pret { color: var(--piece-pret); }
 /* Une pièce dont la validité est déjà dépassée (statut « expire ») : rouge, avec le mot « À renouveler » et la date de fin. */
 .statut-piece--perimee { color: var(--piece-perimee); }
