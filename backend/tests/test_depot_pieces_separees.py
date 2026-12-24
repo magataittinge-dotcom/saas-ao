@@ -286,6 +286,80 @@ def test_un_dossier_modifie_efface_l_echec(client, db_session, test_org, recherc
     assert (recherches.faites, _etat(db_session)) == (1, ("ready", TROUVES))
 
 
+# ─── Un lot renommé garde son intitulé ────────────────────────────────────────
+
+RENOMME = "Lot 2 — Charpente et zinguerie"
+
+
+def _renommer(client, lot="lot2", intitule=RENOMME):
+    return client.patch(f"/api/projects/{PID}/lots/{lot}/rename", json={"user_label": intitule})
+
+
+def _intitules(client):
+    _attendre()
+    return {lot["id"]: lot.get("user_label") for lot in client.get(LOTS).json()["lots"]}
+
+
+@pytest.mark.parametrize("geste", ["ajouter", "retirer", "changer le type"])
+def test_un_lot_renomme_le_reste_quand_le_dossier_change(client, db_session, test_org, disque, recherches, geste):
+    _ao(db_session, test_org.id, lots_detectes=TROUVES)
+    _piece(db_session, "rc", REGLEMENT)
+    _piece(db_session, "annexe", "Annexe inventée.", "autre", "Annexe.pdf")
+    assert _renommer(client).status_code == 200
+    annexe = f"/api/projects/{PID}/documents/annexe"
+    {"ajouter": lambda: _envoyer(client, "CCAP.pdf", "Clauses administratives inventées."), "retirer": lambda: client.delete(annexe),
+     "changer le type": lambda: client.patch(annexe, json={"type": "ccap"})}[geste]()
+    assert _etat(db_session)[1] is None
+    client.get(LOTS)
+    assert (_intitules(client), recherches.faites) == ({"lot1": None, "lot2": RENOMME}, 1)
+    assert db_session.get(Project, PID).lots_ecartes == {"hors_liste": 0, "sans_intitule": 0}
+
+
+def test_un_intitule_attend_que_son_lot_soit_retrouve(client, db_session, test_org, disque, recherches, monkeypatch):
+    """Le règlement retiré puis redéposé, une recherche en échec entre les deux : l'intitulé saisi n'est pas perdu."""
+    _ao(db_session, test_org.id, lots_detectes=TROUVES)
+    _piece(db_session, "rc", REGLEMENT)
+    _piece(db_session, "annexe", "Annexe inventée.", "autre", "Annexe.pdf")
+    _renommer(client)
+    client.delete(f"/api/projects/{PID}/documents/rc")
+    recherches.panne = True
+    client.get(LOTS)
+    _attendre()
+    assert client.get(LOTS).json()["status"] == "error"
+    assert db_session.get(Project, PID).lots_ecartes == {
+        "echec": True, "renommes": {"lot2": {"nom": TROUVES[1]["nom"], "user_label": RENOMME}}}
+    recherches.panne = False
+    monkeypatch.setattr(projects_mod.lot_detector, "detect", lambda *_a, **_k: [])
+    client.get(LOTS, params={"reessayer": 1})
+    assert _intitules(client) == {}
+    monkeypatch.setattr(projects_mod.lot_detector, "detect", lambda *_a, **_k: [dict(lot) for lot in TROUVES])
+    _envoyer(client)
+    client.get(LOTS)
+    assert _intitules(client) == {"lot1": None, "lot2": RENOMME}
+
+
+def test_un_lot_que_l_acheteur_a_change_reprend_le_nom_du_dossier(client, db_session, test_org, recherches, monkeypatch):
+    _ao(db_session, test_org.id, lots_ecartes={"renommes": {"lot2": {"nom": "Lot 2", "user_label": RENOMME}}})
+    _piece(db_session, "rc", REGLEMENT)
+    client.get(LOTS)
+    assert _intitules(client) == {"lot1": None, "lot2": None}
+    assert db_session.get(Project, PID).lots_ecartes == {"hors_liste": 0, "sans_intitule": 0}
+
+
+def test_renommer_au_moment_d_un_depot_ne_remet_pas_l_ancienne_liste(client, db_session, test_org, recherches, monkeypatch):
+    _ao(db_session, test_org.id, lots_detectes=TROUVES)
+    lire = projects_mod._get_project_or_404
+
+    def lire_puis_vider(*args):
+        ao = lire(*args)
+        with sessionmaker(bind=db_session.get_bind())() as autre:
+            projects_mod._invalidate_lots_cache(PID, autre)
+        return ao
+    monkeypatch.setattr(projects_mod, "_get_project_or_404", lire_puis_vider)
+    assert _renommer(client).status_code == 404
+    assert _etat(db_session)[1] is None
+
+
 # ─── Toute lecture finie écrit quelque chose, et toute pièce est lue ──────────
 
 @pytest.mark.parametrize("chemin", ["seule", "archive"])

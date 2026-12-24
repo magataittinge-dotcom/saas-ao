@@ -444,14 +444,28 @@ def _decode_zip_entry_name(member: zipfile.ZipInfo) -> str:
 
 # ─── Lots cache invalidation (AMÉLIORATION 7) ─────────────────────────────────
 
+def _lots_renommes(project: Project) -> dict[str, dict]:
+    """Les lots renommés par l'utilisateur, par identifiant : leur nom dans le dossier et l'intitulé saisi. Quand la liste des lots
+    est vidée, ils attendent dans `lots_ecartes` la recherche qui retrouvera leur lot (`_ranger_lots`)."""
+    en_attente = (project.lots_ecartes or {}).get("renommes") or {}
+    return {**en_attente, **{lot["id"]: {"nom": lot["nom"], "user_label": lot["user_label"]}
+                             for lot in project.lots_detectes or [] if lot.get("user_label")}}
+
+
+def _sans_lots(project: Project) -> dict:
+    """Les colonnes d'un AO dont les lots restent à chercher."""
+    renommes = _lots_renommes(project)
+    return {"lots_detectes": None, "lots_ecartes": {"renommes": renommes} if renommes else None}
+
+
 def _invalidate_lots_cache(project_id: str, db: Session) -> None:
     """Set lots_detectes = NULL to force re-detection on next GET /lots.
     Toujours APRÈS le commit de la pièce ajoutée, retirée ou retypée : une recherche qui finit au même moment verrouille la
     ligne de l'AO puis relit les pièces (`_ranger_lots`) ; elle voit ce changement, ou ce vidage passe après elle."""
-    db.query(Project).filter(Project.id == project_id).update(
-        {"lots_detectes": None, "lots_ecartes": None},
-        synchronize_session=False,
-    )
+    project = db.query(Project).filter(Project.id == project_id).populate_existing().with_for_update().first()
+    if project:
+        for champ, valeur in _sans_lots(project).items():
+            setattr(project, champ, valeur)
     db.commit()
 
 
@@ -478,11 +492,10 @@ def _reprise_lots_a_faire(db: Session, project: Project) -> bool:
     return depot_budget.raison_de_report(db, project.organization_id, avec_file=False) is None
 
 
-def _prendre_recherche_lots(db: Session, project_id: str) -> bool:
+def _prendre_recherche_lots(db: Session, project: Project) -> bool:
     """Un seul appelant lance la recherche des lots, la première comme la reprise du filet IA : deux écrans ouverts ensemble, ou
     une analyse en cours, et la prise échoue. Elle vide le cache (état d'un cache manquant)."""
-    return activite_ao.prendre(db, project_id, activite_ao.LOTS, lots_detectes=None, lots_ecartes=None,
-                               processing_detail=_MSG_LOTS_DEPART)
+    return activite_ao.prendre(db, project.id, activite_ao.LOTS, processing_detail=_MSG_LOTS_DEPART, **_sans_lots(project))
 
 
 # ─── Project CRUD ─────────────────────────────────────────────────────────────
@@ -1877,7 +1890,7 @@ def detect_lots(
     } for doc in docs]
 
     # ── Cache miss: launch detection in background, une seule à la fois et jamais par-dessus une analyse ou une rédaction ──
-    if not _prendre_recherche_lots(db, project_id):
+    if not _prendre_recherche_lots(db, project):
         db.refresh(project)      # un autre écran vient de la prendre
         return trouves() if project.lots_detectes is not None else en_cours()
     threading.Thread(
@@ -1905,8 +1918,15 @@ def _ranger_lots(project_id: str, docs_data: list, echec: bool = False, **result
         project = db.query(Project).filter(Project.id == project_id).with_for_update().first()
         pieces = db.query(ProjectDocument.id, ProjectDocument.type).filter(ProjectDocument.project_id == project_id)
         if project and {(i, t) for i, t in pieces} == {(d["id"], d["type"]) for d in docs_data}:
+            renommes = _lots_renommes(project)
+            for lot in resultat.get("lots_detectes") or []:
+                ancien = renommes.pop(lot["id"], None)
+                if ancien and ancien["nom"] == lot["nom"]:      # l'acheteur a changé ce nom : c'est le nouveau qui s'affiche
+                    lot["user_label"] = ancien["user_label"]
             for champ, valeur in resultat.items():
                 setattr(project, champ, valeur)
+            if renommes:        # leur lot n'est pas dans cette liste : ils attendent la recherche suivante
+                project.lots_ecartes = {**(project.lots_ecartes or {}), "renommes": renommes}
         fin = {"etat": "error", "detail": _MSG_LOTS_ECHEC} if echec else {}
         if not activite_ao.rendre(db, project_id, activite_ao.LOTS, **fin):
             return          # une autre activité a pris l'AO : le suivi en cours est le sien
@@ -2072,6 +2092,8 @@ def rename_lot(
     if len(label) > 200:
         raise HTTPException(status_code=400, detail="Libellé trop long (200 caractères max)")
 
+    # Relu sous verrou : une pièce déposée au même moment vide cette liste, l'ancienne n'est pas remise.
+    db.refresh(project, with_for_update=True)
     lots = list(project.lots_detectes or [])
     found = False
     for lot in lots:
