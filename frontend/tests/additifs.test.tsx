@@ -35,7 +35,7 @@ const REMISE = { date_limite_remise: { value: { date: '2027-04-03', heure: '16h3
 test('chaque fait changé, dans l’ordre où il compte : sa valeur, celle du dossier, et le passage de l’additif', () => {
   const points = pointsChanges(PROJET, REMISE)
   assert.deepEqual(points.map((p) => [p.libelle, p.valeur, p.avant]), [
-    ['Remise des offres', 'samedi 3 avril 2027 · 16h30', 'samedi 20 mars 2027'],
+    ['Remise des offres', 'samedi 3 avril 2027 · 16h30', 'samedi 20 mars 2027 · 16h30'],
     ['Questions à l’acheteur jusqu’au', 'mercredi 24 mars 2027', '15 mars'],
     ['Visite du site', 'Obligatoire', 'Facultative'],
     ['Date de la visite', 'vendredi 12 mars 2027', null],
@@ -52,6 +52,22 @@ test('chaque fait changé, dans l’ordre où il compte : sa valeur, celle du do
   assert.deepEqual(pointsChanges({ infos_marche: { ...INFOS, additifs: undefined }, criteres_jugement: PROJET.criteres_jugement }), [], 'sans additif : rien à dire')
   assert.deepEqual(pointsChanges({ infos_marche: undefined, criteres_jugement: undefined }, null), [])
   assert.deepEqual(pointsChanges({ infos_marche: { additifs: { duree_marche: par('6 mois') } }, criteres_jugement: undefined }), [], 'un fait effacé depuis ne se dit pas')
+})
+
+test('le jour et l’heure de la remise : une ligne quand un additif change les deux, l’heure seule quand le jour n’a pas bougé', () => {
+  const [un, deux] = ['Additif n°1.pdf', 'Additif n°2.pdf']
+  const lignes = (additifs: InfosMarche['additifs']) => pointsChanges(
+    { infos_marche: { date_limite_reponse: '2027-04-03', heure_limite_reponse: '16h30', additifs }, criteres_jugement: undefined }, REMISE,
+  ).map((p) => [p.libelle, p.valeur, p.avant, p.source.document])
+  const change = (document: string, avant: unknown) => ({ source: { document, page: null, excerpt: 'Le passage.' }, avant })
+  assert.deepEqual(lignes({ date_limite_reponse: change(un, '2027-03-20'), heure_limite_reponse: change(un, '12h00') }),
+    [['Remise des offres', 'samedi 3 avril 2027 · 16h30', 'samedi 20 mars 2027 · 12h00', un]])
+  assert.deepEqual(lignes({ date_limite_reponse: change(un, '2027-03-20'), heure_limite_reponse: change(deux, '12h00') }), [
+    ['Remise des offres', 'samedi 3 avril 2027', 'samedi 20 mars 2027', un], ['Heure de remise des offres', '16h30', '12h00', deux],
+  ], 'deux additifs : chacun sa ligne et son passage')
+  assert.deepEqual(lignes({ heure_limite_reponse: change(un, '12h00') }), [['Heure de remise des offres', '16h30', '12h00', un]])
+  assert.deepEqual(lignes({ heure_limite_reponse: change(un, null) }), [['Heure de remise des offres', '16h30', null, un]], 'le règlement ne la disait pas')
+  assert.deepEqual(lignes({ date_limite_reponse: change(un, null), heure_limite_reponse: change(un, null) }), [['Remise des offres', 'samedi 3 avril 2027 · 16h30', null, un]])
 })
 
 test('les faits de l’écran sont ceux que le serveur peut changer', () => {
@@ -71,7 +87,7 @@ test('la section : la valeur d’avant sous la nouvelle, la source, et les exige
   const html = renderToStaticMarkup(<ChangementsAcheteur points={pointsChanges(PROJET, REMISE).slice(0, 4)} exigences={exigences} onVoir={() => undefined} onVoirExigences={() => undefined} />)
   const dit = texte(html)
   assert.match(dit, /Ce que l’acheteur a changé Ses additifs et ses réponses l’emportent sur le reste du dossier\./)
-  assert.match(dit, /Remise des offres samedi 3 avril 2027 · 16\u00a0h\u00a030 Avant\u00a0: samedi 20 mars 2027 Source\u00a0: Additif n°1\.pdf Voir dans le dossier/)
+  assert.match(dit, /Remise des offres samedi 3 avril 2027 · 16\u00a0h\u00a030 Avant\u00a0: samedi 20 mars 2027 · 16\u00a0h\u00a030 Source\u00a0: Additif n°1\.pdf Voir dans le dossier/)
   assert.match(dit, /Date de la visite vendredi 12 mars 2027 Le dossier ne le disait pas\./)
   assert.match(dit, /Exigences 2 exigences ajoutées par «\u00a0Additif n°2\.pdf\u00a0» Voir ces exigences Exigences 1 exigence ajoutée par «\u00a0Additif n°10\.pdf\u00a0» Voir cette exigence/)
   assert.doesNotMatch(dit, /manquant|incomplet|absent|!/i)
@@ -119,6 +135,7 @@ test('une date saisie par le client, une autre dans l’additif : c’est l’ad
   const note = (p: typeof projet) => construireCarteAO({ projet: p, champs: REMISE, maintenant: new Date('2027-03-01T09:00:00+01:00') }).find((f) => f.id === 'remise')?.note
   assert.equal(note(projet), '«\u00a0Additif n°1.pdf\u00a0» indique le samedi 3 avril 2027, 16h30.')
   assert.equal(note({ ...projet, infos_marche: { ...INFOS, additifs: { duree_marche: par('6 mois') } } }), 'Le règlement indique le samedi 3 avril 2027, 16h30.')
+  assert.equal(note({ ...projet, infos_marche: { ...INFOS, additifs: { heure_limite_reponse: par('12h00') } } }), '«\u00a0Additif n°1.pdf\u00a0» indique le samedi 3 avril 2027, 16h30.')
 })
 
 test('des critères classés sans pondération : leurs noms, jamais « null % » ; une décimale prend sa virgule', () => {

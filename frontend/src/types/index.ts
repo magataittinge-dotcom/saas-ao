@@ -186,6 +186,8 @@ export interface InfosMarche {
   maitre_oeuvre?: string
   lots?: string[]
   date_limite_reponse?: string
+  /** L'heure de remise, seulement si un additif l'a changée ; celle du règlement est dans les champs critiques. */
+  heure_limite_reponse?: string | null
   duree_marche?: string
   montant_estime?: string
   type_procedure?: string

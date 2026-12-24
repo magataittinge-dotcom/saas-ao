@@ -18,6 +18,7 @@ from models.organization import Organization
 from models.user import User
 from models.project import (
     PIECES_REUNIES, TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPE_REUNIES, Project, ProjectDocument,
+    types_portant,
 )
 from models.compliance_item import STATUT_A_CONFIRMER, ComplianceItem
 from models.document import Document
@@ -683,8 +684,10 @@ def _run_analysis_job_corps(
                     skills1, project_id, "", "Analyse des pièces administratives",
                 )
                 relevees = r1.get("requirements", [])
+                lus = r1.get("additifs") or []
+                pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap"))).all() if lus else []
                 infos, criteres = additifs.corriger(
-                    *(faits_ranges if completer else (r1.get("infos_marche"), r1.get("criteres_jugement"))), r1.get("additifs") or [])
+                    *(faits_ranges if completer else (r1.get("infos_marche"), r1.get("criteres_jugement"))), lus, pieces)
                 if not completer:
                     _ancrer_points_safe(db, project_id, infos, criteres)
                 _anchor_requirements_safe(db, project_id, relevees, COMMUN)

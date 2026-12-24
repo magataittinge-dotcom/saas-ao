@@ -6,6 +6,8 @@ Pour chaque lot analysé, produit des champs structurés avec leur source :
 
 Priorité aux données déjà extraites par l'analyse (infos_marche,
 criteres_jugement) ; à défaut, extraction regex CIBLÉE sur le RC/CCAP.
+L'heure de la remise, que l'IA ne rend pas, se lit toujours dans le
+texte (services/remise.py).
 Un champ absent du DCE vaut null EXPLICITE — jamais inventé.
 Un fait qu'un additif a changé a pour source le passage de l'additif
 (services/additifs.py).
@@ -35,7 +37,10 @@ _DATE_TEXTUAL = re.compile(
     r'\b(\d{1,2})(?:er)?\s+(janvier|fevrier|mars|avril|mai|juin|juillet|aout|'
     r'septembre|octobre|novembre|decembre)\s+(\d{4})\b'
 )
-_HEURE = re.compile(r"\b(?:(\d{1,2})\s*(?::\s*(\d{2})|h(?:eures?)?(?:\s*(\d{2})(?:\s*min(?:utes?)?)?)?)(?![a-z0-9])|(?<!apres.)midi\b)")
+# « 12h00 », « 12 H », « 17 heures 30 min », « 9:30 », « 16 : 00 », « midi » ; ni « Article 5 : 12 mois », ni « après-midi ».
+_HEURE = re.compile(
+    r"(?<!\d)(?:(?<=\d{4}[.,])|(?<!\d[.,:]))(\d\d?)(?:\s?h(?:eures?)?(?:\s?(\d\d)(?:\s?m(?:i?n|inutes?))?)?|:(\d\d)(?::\d\d)?"
+    r"|\s?:\s?(00|15|30|45)(?!\s?(?:%|€|euro|mois|jour|semaine|an|lot|m)))(?!\w)|(?<!apres.)\bmidi\b")
 
 
 def _strip_accents(text: str) -> str:
@@ -73,13 +78,13 @@ def parse_french_date(raw: str) -> Optional[date]:
 def _heure_ecrite(m: Optional[re.Match]) -> Optional[str]:
     if m is None:
         return None
-    heures, minutes = (12, 0) if m.group(1) is None else (int(m.group(1)), int(m.group(2) or m.group(3) or 0))
+    heures, minutes = (12, 0) if m.group(1) is None else (int(m.group(1)), int(m.group(2) or m.group(3) or m.group(4) or 0))
     return f"{heures}h{minutes:02d}" if heures < 24 and minutes < 60 else None
 
 
 def parse_heure(raw: Optional[str]) -> Optional[str]:
     """« 14:00 », « 14 h », « 14 heures 30 », « midi » : l'heure et rien d'autre, écrite « 14h00 » comme partout ici."""
-    return _heure_ecrite(_HEURE.fullmatch(_strip_accents((raw or "").strip().lower())))
+    return _heure_ecrite(_HEURE.fullmatch(re.sub(r"\s*:\s*", ":", _strip_accents((raw or "").strip().lower()))))
 
 
 CLE_DOSSIER = "_all"
@@ -183,13 +188,6 @@ def _locate_value(docs: List, needle: str, doc_types=("rc", "ccap")):
 
 # ─── Extracteurs ciblés ───────────────────────────────────────────────────────
 
-_REMISE_CTX = re.compile(
-    r'(?:remise\s+des\s+offres|les\s+offres[^.]{0,120}?|date\s+limite\s+de\s+(?:remise|reception))'
-    r'[^.]{0,150}?(\d{1,2}[/.]\d{1,2}[/.]\d{4}|\d{1,2}(?:er)?\s+\w+\s+\d{4})',
-    re.DOTALL,
-)
-
-
 def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str]:
     """« … le 30/09/2026 à 12h00 » → « 12h00 ».
 
@@ -209,12 +207,6 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
         return None
     m = _HEURE.search(norm, anchor_end, anchor_end + 45)      # quinze de plus que la portée : « 12 h 30 » ne se lit pas coupé
     return _heure_ecrite(m) if m and m.start() - anchor_end < 30 else None
-
-
-def _heure_maintenue(excerpt: str, heure: Optional[str]) -> Optional[str]:
-    """L'heure du règlement, quand l'additif qui reporte la remise n'en donne pas d'autre."""
-    ecrites = {_heure_ecrite(m) for m in _HEURE.finditer(_strip_accents(excerpt.lower()))}
-    return heure if ecrites <= {heure} else None
 
 
 _QUESTIONS_CTX = re.compile(
@@ -246,31 +238,20 @@ _PENALITE_CTX = re.compile(
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs
+    from services import additifs, remise
     infos = infos_marche or {}
 
-    # ── Deadline de remise (analyse d'abord, heure via regex) ────────────────
+    # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
     remise_value = None
-    remise_source = None
-    raw_deadline = infos.get("date_limite_reponse")
-    m, source = _find_in_docs(docs, _REMISE_CTX)
-    if raw_deadline:
-        parsed = parse_french_date(raw_deadline)
-        reportee = additifs.source(infos, "date_limite_reponse")
-        remise_source = reportee or source or _locate_value(docs, raw_deadline)
-        heure = _time_near_date((remise_source or {}).get("excerpt", ""), parsed)
-        if reportee and source and not heure:
-            avant = parse_french_date(infos["additifs"]["date_limite_reponse"]["avant"] or "")
-            heure = _heure_maintenue(reportee["excerpt"], avant and _time_near_date(source["excerpt"], avant))
-        remise_value = {"date": parsed.isoformat() if parsed else raw_deadline, "heure": heure}
-    elif m:
-        parsed = parse_french_date(m.group(1))
-        if parsed:
-            remise_value = {
-                "date": parsed.isoformat(),
-                "heure": _time_near_date((source or {}).get("excerpt", ""), parsed),
-            }
-            remise_source = source
+    raw_deadline = infos.get(additifs.REMISE)
+    du_dossier, remise_source = remise.du_dossier(docs, parse_french_date(additifs.avant(infos, additifs.REMISE) or ""))
+    jour = parse_french_date(raw_deadline) if raw_deadline else du_dossier and du_dossier.jour
+    if jour:
+        remise_value = {"date": jour.isoformat(), "heure": infos.get(additifs.HEURE) or (du_dossier.heure if du_dossier else None)}
+        remise_source = (additifs.source(infos, additifs.REMISE) or additifs.source(infos, additifs.HEURE) or remise_source
+                         or _locate_value(docs, raw_deadline))
+    elif raw_deadline:                                    # « courant mars »
+        remise_value, remise_source = {"date": raw_deadline, "heure": None}, _locate_value(docs, raw_deadline)
 
     # ── Date limite des questions : l'analyse d'abord si elle donne une vraie date ; sinon lecture du RC sans IA,
     # y compris « N jours avant la date limite de remise » (calculée depuis la remise) ──────────────────────────────

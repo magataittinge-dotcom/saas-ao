@@ -6,6 +6,7 @@ qui répète celle du dossier le suit (`suivre_la_remise`)."""
 from datetime import date, datetime, time
 from typing import Optional
 
+from services import additifs
 from services.critical_fields import champs_ranges, parse_french_date
 from services.heure_paris import PARIS
 
@@ -28,7 +29,7 @@ def du_dossier(projet) -> Optional[dict]:
     la dernière analyse, avec l'heure lue pour un autre lot (le règlement vaut pour tous)."""
     lots = projet.critical_fields if isinstance(projet.critical_fields, dict) else {}
     infos = projet.infos_marche if isinstance(projet.infos_marche, dict) else {}
-    relevee = _echeance(infos.get("date_limite_reponse"))
+    relevee = _echeance(infos.get(additifs.REMISE), infos.get(additifs.HEURE))
     ailleurs = (lue for lue in map(_du_reglement, lots.values()) if lue and (not relevee or lue["date"] == relevee["date"]))
     return _du_reglement(champs_ranges(lots, projet.selected_lot)) or next(ailleurs, relevee)
 
@@ -70,8 +71,8 @@ def suivre_la_remise(projet, jusque_la: Optional[dict]) -> bool:
     celle de l'avis d'où vient l'AO, s'efface quand un additif ou un nouveau règlement en donne une autre : sinon l'ancienne date
     passerait devant la nouvelle. Toute autre date saisie est un choix du client, et reste. Vrai si elle s'efface."""
     lue, saisie = du_dossier(projet), projet.deadline and {"date": projet.deadline.isoformat(), "heure": projet.deadline_heure}
-    if jusque_la is None and isinstance(projet.infos_marche, dict):       # première lecture : la date sans les additifs
-        jusque_la = _echeance(((projet.infos_marche.get("additifs") or {}).get("date_limite_reponse") or {}).get("avant"))
+    if jusque_la is None and isinstance(projet.infos_marche, dict):       # première lecture : la remise sans les additifs
+        jusque_la = _echeance(*(additifs.avant(projet.infos_marche, fait) for fait in (additifs.REMISE, additifs.HEURE)))
     if not lue or meme_remise(lue, jusque_la) or not meme_remise(saisie, jusque_la):
         return False
     projet.deadline = projet.deadline_heure = None

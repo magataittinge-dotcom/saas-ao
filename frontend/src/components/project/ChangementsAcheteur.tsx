@@ -21,7 +21,7 @@ export default function ChangementsAcheteur({ points, exigences, onVoir, onVoirE
         {points.map((p) => (
           <LigneDeFait key={p.fait} fait={p.fait} libelle={p.libelle} source={p.source} onVoir={onVoir}>
             {heureLisible(p.valeur)}
-            <span className="block text-sm font-normal text-fg-2">{p.avant ? `Avant\u00a0: ${p.avant}` : 'Le dossier ne le disait pas.'}</span>
+            <span className="block text-sm font-normal text-fg-2">{p.avant ? `Avant\u00a0: ${heureLisible(p.avant)}` : 'Le dossier ne le disait pas.'}</span>
           </LigneDeFait>
         ))}
         {exigences.map(({ piece, nombre }) => (

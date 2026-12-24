@@ -92,7 +92,7 @@ export function dateLongue(iso: string): string {
 
 /** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre ; un additif qui l'a changée est nommé. */
 export function rappelReglement(r: EcheanceSource, infos: ProjetCarte['infos_marche']): string {
-  const additif = infos?.additifs?.date_limite_reponse?.source.document
+  const additif = (infos?.additifs?.date_limite_reponse ?? infos?.additifs?.heure_limite_reponse)?.source.document
   return `${additif ? `«\u00a0${additif}\u00a0»` : 'Le règlement'} indique le ${dateLongue(r.date)}${r.heure ? `, ${r.heure}` : ''}.`
 }
 
