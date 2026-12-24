@@ -46,7 +46,8 @@ def ao(client, db_session, test_org, tmp_path, monkeypatch):
     for module in (candidature, routers.export, routers.projects, services.file_storage):
         monkeypatch.setattr(module, "UPLOADS_ROOT", tmp_path)
     db_session.add(Project(id=AO, organization_id=test_org.id, name="AO", processing_status="ready", lots_detectes=LOTS,
-                           selected_lot="lot1", selected_lot_name="Lot 01 : Gros œuvre", critical_fields={"lot1": {}, "lot2": {}}))
+                           selected_lot="lot1", selected_lot_name="Lot 01 : Gros œuvre", critical_fields={"lot1": {}, "lot2": {}},
+                           lectures={"_commun": [], "lot1": [], "lot2": []}))
     db_session.flush()
     for rang, (id_, texte, categorie) in enumerate([
             ("dc1", "Compléter le formulaire DC1", "candidature"), ("ae", "Compléter l'acte d'engagement (AE)", "offre"),

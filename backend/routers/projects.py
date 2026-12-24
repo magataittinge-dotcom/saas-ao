@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field
 from database import get_db
 from models.user import User
 from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
-from schemas.project import PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
+from schemas.project import (
+    DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate,
+)
 from schemas.document import PieceDeposeeResponse, ProjectDocumentResponse
 from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
@@ -24,6 +26,7 @@ from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import LotDetector
+from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
 from services import activite_ao, lecture_pieces, pipeline_tracker
@@ -564,10 +567,17 @@ def create_project(
     return project
 
 
+def _reponse(db: Session, project: Project) -> ProjectResponse:
+    """UN appel d'offres, tel que le rendent toutes ses routes : l'écran garde cette réponse à la place de la précédente."""
+    reponse = ProjectResponse.model_validate(project)
+    en_lecture, lots = depuis_l_analyse(db, project)
+    reponse.depuis_l_analyse = DepuisLAnalyse(en_lecture=en_lecture, lots=lots)
+    return reponse
+
+
 @router.get("/{project_id}", response_model=ProjectResponse)
 def get_project(project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
-    project = _get_project_or_404(project_id, user.organization_id, db)
-    return project
+    return _reponse(db, _get_project_or_404(project_id, user.organization_id, db))
 
 
 @router.patch("/{project_id}", response_model=ProjectResponse)
@@ -612,7 +622,7 @@ def update_project(
         org_cache.invalidate(f"dashboard_stats:{user.organization_id}")
         log_action(db, user, "project.status", target_type="project", target_id=project_id,
                    extra={"de": status_before, "vers": project.status})
-    return project
+    return _reponse(db, project)
 
 
 @router.delete("/{project_id}", status_code=204)
@@ -673,7 +683,7 @@ def restore_project(
         db, user, "project.restore",
         target_type="project", target_id=project_id,
     )
-    return project
+    return _reponse(db, project)
 
 
 # ─── Project Documents ────────────────────────────────────────────────────────
@@ -1319,7 +1329,7 @@ def _remettre_a_lire(db: Session, ids: List[str]) -> List[ProjectDocument]:
                 .all()) if ids else []
     if a_relire:
         (db.query(ProjectDocument).filter(ProjectDocument.id.in_([d.id for d in a_relire]))
-         .update({"extracted_text": None, "extraction_warning": None}, synchronize_session=False))
+         .update({"extracted_text": None, "empreinte_texte": None, "extraction_warning": None}, synchronize_session=False))
         db.commit()
     return a_relire
 
@@ -2134,7 +2144,7 @@ def rename_lot(
         raise HTTPException(status_code=404, detail="Lot introuvable")
     db.commit()
     db.refresh(project)
-    return project
+    return _reponse(db, project)
 
 
 @router.post("/{project_id}/lots/select", response_model=ProjectResponse)
@@ -2155,7 +2165,7 @@ def select_lot(
     if autre:
         suivre_le_dossier(db, project_id, user.organization_id)
     db.refresh(project)
-    return project
+    return _reponse(db, project)
 
 
 @router.post("/{project_id}/complete-step/{step}", response_model=ProjectResponse)
@@ -2172,7 +2182,7 @@ def complete_step(
     avancer(project, lot_de_la_demande(project, lot) if step >= DECIDER else project.selected_lot, (step,), step + 1)
     db.commit()
     db.refresh(project)
-    return project
+    return _reponse(db, project)
 
 
 @router.get("/{project_id}/go-no-go")

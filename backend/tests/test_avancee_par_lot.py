@@ -165,7 +165,7 @@ def test_une_decision_va_au_lot_de_l_ecran(client, lot1_fini):
 def test_une_analyse_finie_ne_touche_pas_au_lot_qu_elle_ne_lit_pas(client, ao, test_org, statut, etape, faites):  # noqa: F811
     ao.query(Project).update({"current_step": etape, "completed_steps": faites, "status": statut, "processing_status": "analyzing"})
     ao.commit()
-    analyse = {"requirements": [{"exigence": "Fournir un planning"}]}
+    analyse = [{"exigence": "Fournir un planning"}]
     assert _finalize_analysis(ao, AO, test_org.id, analyse, 1, 1, lot_specs=[{"lot_id": "lot3"}], lots_livres={"lot3"})
     assert _ou(client) == ("lot1", etape, faites, statut)
     assert ("lot3", 3) in [(l["id"], l["etape"]) for l in _lire(client)["mes_lots"]]
@@ -174,7 +174,7 @@ def test_une_analyse_finie_ne_touche_pas_au_lot_qu_elle_ne_lit_pas(client, ao, t
 def test_une_analyse_finie_rend_son_lot_a_decider(client, ao, test_org):  # noqa: F811
     ao.query(Project).update({"current_step": 3, "completed_steps": CHOISI, "status": "en_cours", "processing_status": "analyzing"})
     ao.commit()
-    analyse = {"requirements": [{"exigence": "Fournir un planning"}]}
+    analyse = [{"exigence": "Fournir un planning"}]
     assert _finalize_analysis(ao, AO, test_org.id, analyse, 1, 1, lot_specs=[{"lot_id": "lot2"}, {"lot_id": "lot1"}], lots_livres={"lot2", "lot1"})
     assert _ou(client) == ("lot1", 3, CHOISI, "analyzed")
 

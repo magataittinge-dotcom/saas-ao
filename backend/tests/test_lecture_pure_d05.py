@@ -79,16 +79,12 @@ def test_la_fin_de_l_analyse_range_les_champs_et_leur_page(client, db_session, t
     dossier = tmp_path / "projects" / "p-d05p"
     dossier.mkdir(parents=True)
     (dossier / "rc.pdf").write_bytes(pdf_texte(["Page un.", "Page deux.", REMISE]))
-    db_session.add(Project(id="p-d05p", organization_id=test_org.id, name="AO", selected_lot="lot1"))
+    db_session.add(Project(id="p-d05p", organization_id=test_org.id, name="AO", selected_lot="lot1",
+                           infos_marche={"date_limite_reponse": "12/03/2027"}))
     db_session.add(ProjectDocument(id="d-d05", project_id="p-d05p", type="rc", file_name="rc.pdf",
                                    file_url="/uploads/projects/p-d05p/rc.pdf", extracted_text=REMISE))
     db_session.commit()
-    infos = {"date_limite_reponse": "12/03/2027"}
-    analyse = {"requirements": [{"exigence": "Remettre l'offre", "source_document": "rc.pdf",
-                                 "category": "administratif", "priority": "obligatoire"}],
-               "criteres_jugement": [], "infos_marche": infos}
-    monkeypatch.setattr(analysis, "controler_infos_marche", lambda i, *a, **k: i, raising=False)
-    analysis._finalize_analysis(db_session, "p-d05p", test_org.id, analyse, 1, 1,
+    analysis._finalize_analysis(db_session, "p-d05p", test_org.id, [{"exigence": "Remettre l'offre"}], 1, 1,
                                 lot_specs=[{"lot_id": "lot1"}])
     db_session.expire_all()
     ranges = db_session.get(Project, "p-d05p").critical_fields["lot1"]
@@ -116,15 +112,13 @@ def test_dossier_sans_lot_une_seule_cle_et_la_lecture_ne_recalcule_rien(client, 
     from routers import analysis
     from schemas.project import ProjectResponse
     from services import critical_fields as cf, critical_fields_pages as cfp
-    db_session.add(Project(id="p-sans-lot", organization_id=test_org.id, name="AO", selected_lot=None))
+    db_session.add(Project(id="p-sans-lot", organization_id=test_org.id, name="AO", selected_lot=None,
+                           infos_marche={"date_limite_reponse": "12/03/2027"}))
     db_session.add(ProjectDocument(project_id="p-sans-lot", type="rc", file_name="rc.pdf",
                                    file_url="/uploads/projects/p-sans-lot/rc.pdf", extracted_text=REMISE))
     db_session.commit()
-    analyse = {"requirements": [{"exigence": "Remettre l'offre", "source_document": "rc.pdf",
-                                 "category": "administratif", "priority": "obligatoire"}],
-               "criteres_jugement": [], "infos_marche": {"date_limite_reponse": "12/03/2027"}}
-    monkeypatch.setattr(analysis, "controler_infos_marche", lambda i, *a, **k: i, raising=False)
-    analysis._finalize_analysis(db_session, "p-sans-lot", test_org.id, analyse, 1, 1, lot_specs=[{"lot_id": "all"}])
+    analysis._finalize_analysis(db_session, "p-sans-lot", test_org.id, [{"exigence": "Remettre l'offre"}], 1, 1,
+                                lot_specs=[{"lot_id": "all"}])
     db_session.expire_all()
     projet = db_session.get(Project, "p-sans-lot")
     assert list(projet.critical_fields) == ["_all"]

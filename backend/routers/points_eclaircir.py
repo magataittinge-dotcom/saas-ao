@@ -103,7 +103,7 @@ def date_limite_questions(project_id: str, user: User = Depends(get_auth_user), 
 async def preparer_points(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """« Préparer les questions » : Haiku 4.5 sur les seuls passages utiles du dossier. Ne décompte aucune unité."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    if project.processing_status in (activite_ao.ANALYSE, activite_ao.REDACTION):       # l'analyse d'un autre lot les effacerait
+    if project.processing_status in (activite_ao.ANALYSE, activite_ao.REDACTION):       # une analyse qui relit le règlement les effacerait
         raise HTTPException(status_code=409, detail=activite_ao.msg_occupe(project.processing_status, "préparer les questions"))
     docs = pieces_recues(db, project_id).all()
     pieces = _pieces_du_projet(docs, project.selected_lot)

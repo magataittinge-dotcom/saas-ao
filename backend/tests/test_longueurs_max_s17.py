@@ -203,9 +203,7 @@ def test_un_maitre_d_ouvrage_tres_long_ne_fait_plus_echouer_l_analyse(db_session
     """Un groupement de trente communes : la base refusait la fin de l'analyse, et chaque relance de même."""
     from routers import analysis
     acheteur = "Groupement de commandes de la communauté de communes : " + ", ".join(f"commune n° {i}" for i in range(1, 31))
-    analyse = {"requirements": [{"exigence": "Fournir le DC1"}], "criteres_jugement": [],
-               "infos_marche": {"maitre_ouvrage": acheteur}}
-    assert analysis._finalize_analysis(db_session, "p-s17", test_org.id, analyse, 1, 1)
+    analysis._ranger_commun(db_session, "p-s17", test_org.id, [{"exigence": "Fournir le DC1"}], [], {"maitre_ouvrage": acheteur}, None)
     ao = db_session.query(Project).filter(Project.id == "p-s17").one()
-    assert (ao.processing_status, ao.infos_marche["maitre_ouvrage"]) == ("ready", acheteur)
+    assert ao.infos_marche["maitre_ouvrage"] == acheteur
     assert ao.maitre_ouvrage.endswith("…") and 200 < len(ao.maitre_ouvrage) <= 255

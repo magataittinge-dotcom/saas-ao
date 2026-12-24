@@ -25,6 +25,7 @@ from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
 from services import borne_analyse, quota
 from services.ai import dce_analyzer
+from services.pieces_lues import photo
 from tests.test_couts_ia_c03_client_simule import FauxClient, _attendre, _projet, client_simule  # noqa: F401
 
 DEUX_LOTS = ["lot1", "lot2"]
@@ -458,6 +459,8 @@ def test_estimation_et_lancement_egaux_passe1_deja_en_base(client, db_session, t
     monkeypatch.setenv("ANALYSE_TRANCHES_PAR_UNITE", "4")
     _projet(db_session, test_org.id, "p-egal2")
     db_session.add(ComplianceItem(project_id="p-egal2", exigence_text="exigence commune", lot="_commun"))
+    projet = db_session.get(Project, "p-egal2")
+    projet.lectures = photo(projet, projet.documents, [])
     db_session.commit()
     est = client.post("/api/projects/p-egal2/analyze/estimation", json={"lots": DEUX_LOTS}).json()
     assert est["unites"] == 2                                  # 6 appels / 4 : la passe 1 n'est pas relue

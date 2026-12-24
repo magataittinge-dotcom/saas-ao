@@ -5,17 +5,19 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from sqlalchemy import null, or_
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models.organization import Organization
 from models.user import User
-from models.project import TYPE_AE, TYPE_DPGF, Project, ProjectDocument
-from models.compliance_item import ComplianceItem
+from models.project import TEXTE_PROVISOIRE, TYPE_AE, TYPE_DPGF, Project, ProjectDocument
+from models.compliance_item import STATUT_A_CONFIRMER, ComplianceItem
 from models.document import Document
 from routers.auth import get_auth_user
 from services import budget_ia, registre_essais
@@ -30,11 +32,12 @@ from services.document_tagger import (
 from services.dpgf_ouvrages import est_tableur, texte_ouvrages_du_lot
 from services import activite_ao, borne_analyse, pipeline_tracker, quota
 from services.checklist_builder import suivre_le_dossier
-from services.exigences import requete_exigences_du_dossier
+from services.exigences import rapprocher, requete_exigences_du_dossier
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
+from services.pieces_lues import COMMUN, Lecture, pour_tous_les_lots, pour_un_lot, prevoir
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.texte_libre import abreger
@@ -113,8 +116,8 @@ def _date_courte(iso: str | None) -> str | None:
 
 def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
     """Ce que le lancement et l'estimation partagent : documents du projet, lots demandés (refus 400/422 identiques),
-    textes des passes. Rend (documents, lot_ids, texte de la passe 1, spécification par lot, fichiers tronqués)."""
-    all_docs = pieces_recues(db, project_id).all()
+    textes des passes. Rend (documents, lot_ids, texte de la passe 1, spécification par lot, fichiers tronqués, ce qui se lit)."""
+    all_docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
 
     if not all_docs:
         raise HTTPException(status_code=400, detail="Aucun document déposé pour ce projet")
@@ -138,15 +141,7 @@ def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
             status_code=400,
             detail="Aucun texte extrait des documents. Déposez des PDF ou DOCX lisibles.",
         )
-    return all_docs, lot_ids, pass1_text, lot_specs, truncated_files
-
-
-def _estimer(db: Session, project_id: str, pass1_text: str, lot_specs: list):
-    """Coût du lancement en unités (services/borne_analyse.py), même calcul pour le devis et pour le lancement.
-    La passe 1 n'est pas relue si des exigences communes existent déjà (voir `_run_analysis_job_corps`)."""
-    passe1_deja_lue = db.query(ComplianceItem.id).filter(
-        ComplianceItem.project_id == project_id, ComplianceItem.lot == "_commun").first() is not None
-    return borne_analyse.estimer(pass1_text, lot_specs, passe1_deja_lue)
+    return all_docs, lot_ids, pass1_text, lot_specs, truncated_files, prevoir(db, project, all_docs, lot_ids)
 
 
 MSG_PLAFOND_DUR = ("Ce dossier est trop volumineux pour une seule analyse. Analysez-le lot par lot, "
@@ -212,8 +207,8 @@ def estimer_analyse(
     ni de plafond de lancements), aucune écriture, aucune unité, aucune réservation. Mêmes contrôles et mêmes refus
     que `trigger_analysis`. La réponse ne porte ni texte de DCE ni nom de fichier."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    _, _, pass1_text, lot_specs, _ = _preparer_textes(project, project_id, payload, db)
-    estimation = _estimer(db, project_id, pass1_text, lot_specs)
+    _, _, pass1_text, lot_specs, _, lecture = _preparer_textes(project, project_id, payload, db)
+    estimation = borne_analyse.estimer(pass1_text, lot_specs, passe1_deja_lue=not lecture.relire_commun)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     statut = quota.get_quota_status(db, org)["analyses"]
     solde = max(0, statut["limit"] - statut["used"])
@@ -250,7 +245,7 @@ def trigger_analysis(
     # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés et remboursés compris.
     from services import plafonds_ia
     plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_ANALYSE)
-    all_docs, lot_ids, pass1_text, lot_specs, truncated_files = _preparer_textes(project, project_id, payload, db)
+    all_docs, lot_ids, pass1_text, lot_specs, truncated_files, lecture = _preparer_textes(project, project_id, payload, db)
     docs_total = len(all_docs)
     docs_sent = max((s["docs_sent"] for s in lot_specs), default=docs_total)
 
@@ -260,7 +255,7 @@ def trigger_analysis(
     # ── Quota (C1, 1a-2) : le COÛT CALCULÉ du lancement, décompté AU LANCEMENT ──
     # Coût = unités de l'ensemble du lancement (services/borne_analyse.py), recalculé ici : le chiffre confirmé par le
     # client n'est jamais cru. Tous les refus ci-dessous passent AVANT le créneau et avant toute consommation.
-    estimation = _estimer(db, project_id, pass1_text, lot_specs)
+    estimation = borne_analyse.estimer(pass1_text, lot_specs, passe1_deja_lue=not lecture.relire_commun)
     unites = estimation.unites
     if estimation.depasse_plafond_dur:
         raise HTTPException(status_code=422, detail=MSG_PLAFOND_DUR)
@@ -337,7 +332,7 @@ def trigger_analysis(
         target=_run_analysis_job,
         args=(project_id, org_id, pass1_text, lot_specs,
               docs_sent, docs_total, truncated_files, registre),
-        kwargs={"reservation": budget_ia.reservation_de(request)},   # S-01 : sa réservation, exacte
+        kwargs={"lecture": lecture, "reservation": budget_ia.reservation_de(request)},   # S-01 : sa réservation, exacte
         daemon=True,
         name=thread_name,
     )
@@ -359,10 +354,8 @@ def trigger_analysis(
 # jamais en tableur brut ni avec une colonne de prix : seule la liste de ses
 # ouvrages (désignation, unité, quantité donnée par l'acheteur), lue sans IA,
 # part en passe 2. Une pièce remplie par l'entreprise (DPGF chiffrée, AE signé)
-# ne part jamais à l'IA.
+# ne part jamais à l'IA. Quelle pièce part dans quelle passe : services/pieces_lues.py.
 
-_PASS1_TYPES = frozenset({"rc", "ccap", TYPE_AE})   # tronc commun, identique pour tous les lots
-_PASS2_TYPES = frozenset({"cctp"})                  # + l'AE propre au lot, + les ouvrages de la DPGF
 _TYPES_ANCRAGE = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF})
 _LIBELLES = {TYPE_AE: "AE"}   # en-tête de section lu par l'IA
 
@@ -377,12 +370,7 @@ def _envoyable(doc) -> bool:
     tableur (grille de prix), ni texte provisoire."""
     text = doc.extracted_text or ""
     return (bool(text) and not getattr(doc, "is_user_completed", False)
-            and not est_tableur(doc.file_name) and not text.startswith("[document volumineux"))
-
-
-def _commune(doc) -> bool:
-    """Pièce commune à tous les lots (non étiquetée, « all » ou lot 0)."""
-    return est_commune(doc.related_lots)
+            and not est_tableur(doc.file_name) and not text.startswith(TEXTE_PROVISOIRE))
 
 
 def _build_texts(all_docs, lot_ids, lot_names, noms) -> tuple:
@@ -433,10 +421,8 @@ def _build_pass1_text(all_docs) -> tuple:
     truncated: list = []
     parts = []
     for doc in _dedup_by_content(d for d in all_docs if _envoyable(d)):
-        doc_type = doc.type or "autre"
-        if doc_type not in _PASS1_TYPES or (doc_type == TYPE_AE and not _commune(doc)):
-            continue
-        parts.append(_entete(doc) + _safety(doc, truncated))
+        if pour_tous_les_lots(doc):
+            parts.append(_entete(doc) + _safety(doc, truncated))
     return "\n\n".join(parts), truncated
 
 
@@ -453,11 +439,8 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None) -> dict:
     parts: list = []
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
     for doc in _dedup_by_content(d for d in docs if _envoyable(d)):
-        doc_type = doc.type or "autre"
-        if doc_type in _PASS2_TYPES and _commune(doc):
-            communs.append(_entete(doc) + _safety(doc, truncated))
-        elif doc_type in _PASS2_TYPES or (doc_type == TYPE_AE and not _commune(doc)):
-            parts.append(_entete(doc) + _safety(doc, truncated))
+        if pour_un_lot(doc):
+            (communs if est_commune(doc.related_lots) else parts).append(_entete(doc) + _safety(doc, truncated))
     ouvrages = texte_ouvrages_du_lot(all_docs, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc)
     if ouvrages:
         parts.append(ouvrages)
@@ -527,20 +510,17 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
     Une pièce remplie par l'entreprise n'est jamais une source.
     rangs : 0 = pièce propre au lot, 1 = pièce commune (« all », non rattachée)."""
     docs = pieces_recues(db, project_id).order_by(ProjectDocument.file_name).all()
-    if lot == "_commun":
-        retenus = [d for d in docs if (d.type or "autre") in _PASS1_TYPES
-                   and ((d.type or "autre") != TYPE_AE or _commune(d))]
+    if lot == COMMUN:
+        retenus = [d for d in docs if pour_tous_les_lots(d)]
     elif lot:
-        retenus = [d for d in get_documents_for_lot(docs, lot)
-                   if (d.type or "autre") in _PASS2_TYPES or (d.type or "autre") == TYPE_DPGF
-                   or ((d.type or "autre") == TYPE_AE and not _commune(d))]
+        retenus = [d for d in get_documents_for_lot(docs, lot) if pour_un_lot(d) or d.type == TYPE_DPGF]
     else:
-        retenus = [d for d in docs if (d.type or "autre") in _TYPES_ANCRAGE]
-    cible = _normalize_lot_num(lot) if lot and lot not in ("_commun", "all") else None
+        retenus = [d for d in docs if d.type in _TYPES_ANCRAGE]
+    cible = _normalize_lot_num(lot) if lot and lot not in (COMMUN, "all") else None
     texts, paths, rangs = {}, {}, {}
     for d in retenus:
         txt = d.extracted_text or ""
-        if len(txt) < 50 or txt.startswith("[document volumineux"):
+        if len(txt) < 50 or txt.startswith(TEXTE_PROVISOIRE):
             continue
         texts[d.file_name] = txt
         propre = cible is not None and any(
@@ -581,6 +561,7 @@ def _rendre_unites(db, registre: UnitesDuRun, lots_dus) -> None:
     a_rendre = registre.ids[dues:] if dues < len(registre.ids) else []
     if not a_rendre:
         return
+    db.rollback()       # une écriture refusée par la base laissait la session inutilisable : l'unité n'était jamais rendue
     try:
         quota.refund_ids(db, a_rendre)
         db.commit()
@@ -652,11 +633,12 @@ def _run_analysis_job_corps(
     docs_total: int,
     truncated_files: list,
     registre: UnitesDuRun,
+    lecture: Lecture | None = None,
 ) -> None:
     """Analyse multi-lots MUTUALISÉE — thread démon, session DB propre.
 
-    Tronc commun (pass1) : réutilisé s'il existe déjà en base ('_commun'),
-    sinon analysé une fois. Spécifique (pass2) : par lot, en parallèle
+    Tronc commun (pass1) : analysé une fois, puis réutilisé tant que ses pièces
+    ne changent pas (`lecture`). Spécifique (pass2) : par lot, en parallèle
     borné (2). Jamais d'exception qui fuit. `registre` : unités décomptées au
     lancement ; à chaque échec technique, `_rendre_unites` rend ce qui n'est
     plus dû (lots en échec retirés du calcul). Rend l'issue du lancement
@@ -671,26 +653,16 @@ def _run_analysis_job_corps(
     try:
         # ── Tronc commun ────────────────────────────────────────────────────
         pipeline_tracker.start_step(project_id, "analyzing_pass1")
-        commun_rows = db.query(ComplianceItem).filter(
-            ComplianceItem.project_id == project_id,
-            ComplianceItem.lot == "_commun",
-        ).all()
-        project = db.query(Project).filter(Project.id == project_id).first()
+        commun_reqs = [] if lecture and lecture.relire_commun else _requirements_from_rows(
+            db.query(ComplianceItem).filter(ComplianceItem.project_id == project_id, ComplianceItem.lot == COMMUN).all())
         # B5 — lecture finie : valeurs copiées, connexion rendue au pool AVANT la passe 1
         # (plusieurs minutes d'appels IA). La session se rouvre d'elle-même à l'écriture.
-        commun_reqs_lus = _requirements_from_rows(commun_rows) if commun_rows else None
-        n_commun = len(commun_rows)
-        criteres_lus = (project.criteres_jugement or []) if project else []
-        infos_lus = (project.infos_marche or {}) if project else {}
         db.rollback()
 
         try:
-            if commun_reqs_lus is not None:
+            if commun_reqs:
                 logger.info("Analyse %s : tronc commun RÉUTILISÉ (%d exigences, 0 appel Claude)",
-                            project_id, n_commun)
-                commun_reqs = commun_reqs_lus
-                criteres = criteres_lus
-                infos = infos_lus
+                            project_id, len(commun_reqs))
             else:
                 skills1, _ = _build_dce_skills(None)
                 r1 = analyzer._run_pass_chunked(
@@ -701,10 +673,8 @@ def _run_analysis_job_corps(
                 criteres = r1.get("criteres_jugement", [])
                 infos = r1.get("infos_marche", {})
                 _ancrer_points_safe(db, project_id, infos, criteres)
-                # Ancrage + persistance du tronc commun (scope '_commun' ;
-                # les lignes legacy lot IS NULL sont remplacées ici).
-                _anchor_requirements_safe(db, project_id, commun_reqs, "_commun")
-                _persist_scope(db, project_id, commun_reqs, "_commun", also_null=True)
+                _anchor_requirements_safe(db, project_id, commun_reqs, COMMUN)
+                _ranger_commun(db, project_id, org_id, commun_reqs, criteres, infos, lecture)
         except CoutMaxDepasse as arret:
             # 1c — AVANT `except Exception` : un arrêt de coût n'est jamais une panne ordinaire.
             return _arreter_pour_cout(db, registre, project_id, arret)
@@ -847,14 +817,9 @@ def _run_analysis_job_corps(
             logger.info("Analyse %s : lot %s → %d exigences spécifiques",
                         project_id, spec["lot_id"], len(reqs2))
 
-        analysis = {
-            "requirements": all_requirements,
-            "criteres_jugement": criteres,
-            "infos_marche": infos,
-        }
-        livre = _finalize_analysis(db, project_id, org_id, analysis, docs_sent, docs_total,
+        livre = _finalize_analysis(db, project_id, org_id, all_requirements, docs_sent, docs_total,
                                    lot_specs=lot_specs, truncated_files=truncated_files,
-                                   failed_lots=failed_lots, lots_livres=delivered_lots)
+                                   failed_lots=failed_lots, lots_livres=delivered_lots, lecture=lecture)
         return ("partiel" if failed_lots else "livre") if livre else "echec"
     except Exception as e:
         logger.error("Analyse %s : échec de finalisation", project_id, exc_info=True)
@@ -900,7 +865,7 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
     try:
         points = pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos))
         if points:
-            texts, paths, rangs = _build_anchor_docs(db, project_id, "_commun")
+            texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN)
             db.rollback()
             points = pe.ancrer(points, texts, paths, rangs)
         infos[pe.CLE_INFOS] = points
@@ -912,48 +877,88 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
 def _persist_scope(db: Session, project_id: str, requirements: list,
                    lot: str, also_null: bool = False) -> None:
     """Remplace les exigences d'UN scope (lot) — ne touche JAMAIS les
-    autres lots (fini l'écrasement global)."""
-    q = db.query(ComplianceItem).filter(ComplianceItem.project_id == project_id)
-    if also_null:
-        q = q.filter((ComplianceItem.lot == lot) | (ComplianceItem.lot.is_(None)))
-    else:
-        q = q.filter(ComplianceItem.lot == lot)
-    q.delete(synchronize_session=False)
-    for req in requirements:
-        db.add(ComplianceItem(
-            project_id=project_id,
-            exigence_text=req.get("exigence", ""),
-            source_document=req.get("source_document"),
-            source_page=_page_source(req.get("source_page")),
-            source_excerpt=req.get("source_excerpt"),
-            source_excerpt_ia=req.get("source_excerpt_ia"),
-            ancrage_niveau=req.get("ancrage_niveau"),
-            ancrage_score=req.get("ancrage_score"),
-            category=_safe_category(req.get("category")),
-            priority=_safe_priority(req.get("priority")),
-            status="non_couvert",
-            lot=lot,
-        ))
+    autres lots (fini l'écrasement global). Une exigence qui y était déjà
+    garde sa ligne, donc la confirmation du client."""
+    portee = ComplianceItem.lot == lot
+    rangees = db.query(ComplianceItem).filter(
+        ComplianceItem.project_id == project_id, or_(portee, ComplianceItem.lot.is_(None)) if also_null else portee,
+    ).order_by(ComplianceItem.created_at, ComplianceItem.id).all()
+    # Les exigences se lisent partout dans l'ordre de leur création : relue, une portée garde sa place parmi les autres.
+    debut = min((ligne.created_at for ligne in rangees if ligne.created_at), default=datetime.utcnow())
+    gardees = set()
+    for rang, (req, ligne) in enumerate(zip(requirements, rapprocher(requirements, rangees))):
+        if ligne is None:
+            ligne = ComplianceItem(project_id=project_id, status=STATUT_A_CONFIRMER)
+            db.add(ligne)
+        gardees.add(ligne)
+        ligne.lot = lot
+        ligne.exigence_text = req.get("exigence", "")
+        ligne.source_document = req.get("source_document")
+        ligne.source_page = _page_source(req.get("source_page"))
+        ligne.source_excerpt = req.get("source_excerpt")
+        ligne.source_excerpt_ia = req.get("source_excerpt_ia")
+        ligne.ancrage_niveau = req.get("ancrage_niveau")
+        ligne.ancrage_score = req.get("ancrage_score")
+        ligne.ancre = null()            # recalculée en fin d'analyse : sa pièce a pu être remplacée
+        ligne.category = _safe_category(req.get("category"))
+        ligne.priority = _safe_priority(req.get("priority"))
+        ligne.created_at = debut + timedelta(microseconds=rang)
+    for ligne in rangees:
+        if ligne not in gardees:
+            db.delete(ligne)
     db.commit()
 
 
+def _champs_critiques(db: Session, project_id: str, infos: dict | None, criteres: list | None, docs: list) -> dict:
+    """C5 : champs critiques structurés, les mêmes pour chaque lot. D-05 : la page de chaque source est cherchée ICI (travail
+    détaché), plus par le GET (qui ne range plus rien)."""
+    from services.critical_fields import build_critical_fields
+    fields = build_critical_fields(infos, criteres, docs)
+    try:
+        from services.critical_fields_pages import resoudre_pages
+        return resoudre_pages(db, project_id, fields) or fields
+    except Exception as exc:                      # jamais bloquant : la lecture cherchera la page
+        logger.warning("Pages des champs critiques non rangées (%s)", type(exc).__name__)
+        return fields
+
+
+def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, criteres: list, infos: dict,
+                   lecture: Lecture | None) -> None:
+    """Ce que la passe 1 a lu s'enregistre d'un seul tenant, avant les lots : si aucun n'aboutit, la relance retrouve les
+    exigences ET les faits du marché. Les lots déjà analysés les partagent : leurs champs critiques et la liste des pièces suivent."""
+    # Lieu d'exécution : gardé seulement s'il est sourcé dans le RC ou le CCAP
+    # (contrôle sans IA) ; sinon écarté, la carte ne montre que le siège.
+    from services.lieu_chantier import controler_infos_marche
+    project = db.query(Project).filter(Project.id == project_id).one()
+    docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
+    infos = controler_infos_marche(infos, docs, project.maitre_ouvrage)
+    analyses = list(project.critical_fields or {})
+    if analyses:
+        project.critical_fields = dict.fromkeys(analyses, _champs_critiques(db, project_id, infos, criteres, docs))
+    project.criteres_jugement = criteres or None
+    project.infos_marche = conserver_source_avis(project.infos_marche, infos) or None
+    # Auto-fill maitre_ouvrage from infos_marche if not already set
+    if infos and infos.get("maitre_ouvrage") and not project.maitre_ouvrage:
+        project.maitre_ouvrage = abreger(infos["maitre_ouvrage"], 255)     # sa colonne ; entier dans `infos_marche`
+    if lecture:
+        project.lectures = {**(project.lectures or {}), COMMUN: lecture.pieces[COMMUN]}
+    # Les lignes legacy lot IS NULL sont remplacées ici ; valide le tout.
+    _persist_scope(db, project_id, exigences, COMMUN, also_null=True)
+    if analyses:
+        suivre_le_dossier(db, project_id, org_id)
+
+
 def _finalize_analysis(
-    db: Session, project_id: str, org_id: str, analysis: dict,
+    db: Session, project_id: str, org_id: str, requirements: list,
     docs_sent: int, docs_total: int,
     lot_specs: list | None = None, truncated_files: list | None = None,
-    failed_lots: list | None = None, lots_livres: set | None = None,
+    failed_lots: list | None = None, lots_livres: set | None = None, lecture: Lecture | None = None,
 ) -> bool:
-    """Range l'analyse ; rend False si rien n'est livré (projet disparu, aucune exigence), True sinon."""
+    """Range les lots analysés ; rend False si rien n'est livré (projet disparu, aucune exigence), True sinon. Les critères et les
+    faits du marché sont déjà dans le projet (`_ranger_commun`)."""
     project = db.query(Project).filter(Project.id == project_id).first()
     if project is None:
         return False
-    all_docs = pieces_recues(db, project_id).all()
-
-    requirements = analysis.get("requirements", [])
-    criteres_jugement = analysis.get("criteres_jugement", [])
-    infos_marche = analysis.get("infos_marche", {})
-    partial_analysis = analysis.get("partial_analysis", False)
-    low_requirement_count = analysis.get("low_requirement_count", False)
 
     if not requirements:
         _fail_analysis(project_id,
@@ -961,36 +966,19 @@ def _finalize_analysis(
                        "contiennent du texte lisible, puis relancez.", "no_requirements")
         return False
 
-    # Store critères and infos on project
-    project.criteres_jugement = criteres_jugement or None
-    # Lieu d'exécution : gardé seulement s'il est sourcé dans le RC ou le CCAP
-    # (contrôle sans IA) ; sinon écarté, la carte ne montre que le siège.
-    from services.lieu_chantier import controler_infos_marche
-    infos_marche = controler_infos_marche(infos_marche, all_docs, project.maitre_ouvrage)
-    project.infos_marche = conserver_source_avis(project.infos_marche, infos_marche) or None
-
-    # Auto-fill maitre_ouvrage from infos_marche if not already set
-    if infos_marche and infos_marche.get("maitre_ouvrage") and not project.maitre_ouvrage:
-        project.maitre_ouvrage = abreger(infos_marche["maitre_ouvrage"], 255)     # sa colonne ; entier dans `infos_marche`
-
     # ── C5 : champs critiques structurés, persistés PAR LOT ──────────────────
     # (une relance d'analyse sur un autre lot n'écrase pas ceux-ci)
-    from services.critical_fields import build_critical_fields, cle_lot
-    fields = build_critical_fields(infos_marche, criteres_jugement, all_docs)
-    # D-05 — la page de chaque source est cherchée ICI (travail détaché), plus par le GET (qui ne range plus rien).
-    try:
-        from services.critical_fields_pages import resoudre_pages
-        fields = resoudre_pages(db, project_id, fields) or fields
-    except Exception as exc:                      # jamais bloquant : la lecture cherchera la page
-        logger.warning("Pages des champs critiques non rangées (%s)", type(exc).__name__)
-    existing_cf = dict(project.critical_fields or {})
+    from services.critical_fields import cle_lot
+    all_docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
+    fields = _champs_critiques(db, project_id, project.infos_marche, project.criteres_jugement, all_docs)
     # Seuls les lots livrés sont rangés : un lot en échec (unité rendue) n'est pas « Analysé » (`lots_analyses`).
     lances = [s_["lot_id"] for s_ in (lot_specs or [])]
     lots_ranges = [lot for lot in lances if lots_livres is None or lot in lots_livres]
     # Une seule clé pour le dossier entier (« _all ») : la spec d'un dossier sans lot s'appelle « all » (REVUE-2 P2-3).
-    for lot_key in (lots_ranges if lot_specs else [project.selected_lot]):
-        existing_cf[cle_lot(lot_key)] = fields
-    project.critical_fields = existing_cf
+    cles = [cle_lot(lot) for lot in (lots_ranges if lot_specs else [project.selected_lot])]
+    project.critical_fields = {**(project.critical_fields or {}), **dict.fromkeys(cles, fields)}
+    if lecture:
+        project.lectures = {**(project.lectures or {}), **{cle: lecture.pieces[cle] for cle in cles}}
 
     # (ancrage + persistance déjà faits PAR SCOPE — commun et chaque lot)
     pipeline_tracker.update_step_progress(project_id, 0.6, detail="Enregistrement des résultats…")
@@ -1076,11 +1064,8 @@ def _finalize_analysis(
 
     pipeline_tracker.complete_pipeline(project_id)
     logger.info(
-        "Analyse %s terminée : %d exigences, %d critères (docs %d/%d%s%s)",
-        project_id, len(requirements), len(criteres_jugement), docs_sent, docs_total,
-        ", partielle" if partial_analysis else "",
-        ", peu d'exigences" if low_requirement_count else "",
-    )
+        "Analyse %s terminée : %d exigences, %d critères (docs %d/%d)",
+        project_id, len(requirements), len(project.criteres_jugement or []), docs_sent, docs_total)
     return True
 
 

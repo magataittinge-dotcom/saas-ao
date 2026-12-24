@@ -1,10 +1,13 @@
+import hashlib
 import uuid
 from datetime import datetime
+from typing import Optional
+
 from sqlalchemy import (
     Boolean, Column, String, Integer, Date, DateTime, Text,
     ForeignKey, CheckConstraint, Enum as SAEnum, JSON,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship, validates
 from database import Base
 
 # Templates fournis vierges dans le DCE — l'utilisateur doit les compléter.
@@ -42,6 +45,16 @@ TYPE_DPGF = "dpgf_template"
 TYPES_GRILLES_DE_PRIX = frozenset({TYPE_DPGF, "bpu_template", "dqe_template"})
 # Pièces lues dès la première phase d'extraction, quelle que soit leur taille.
 TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF})
+
+# Le texte d'un gros PDF pas encore lu commence ainsi, jusqu'à la fin de sa lecture.
+TEXTE_PROVISOIRE = "[document volumineux"
+
+
+def empreinte_du_texte(texte: Optional[str]) -> Optional[str]:
+    """La même pour deux pièces au même texte. None : rien à analyser (pièce pas encore lue, sans texte, ou texte provisoire)."""
+    if not texte or texte.startswith(TEXTE_PROVISOIRE):
+        return None
+    return hashlib.md5(texte.encode(), usedforsecurity=False).hexdigest()
 
 
 # Pipeline of project.status values. Two distinct semantics share this column:
@@ -104,6 +117,8 @@ class Project(Base):
     # réconciliation au démarrage : un run laissé 'analyzing' par un crash
     # process est remboursé EXACTEMENT via ces ids, puis rouvert.
     active_run_consumptions = Column(Text, nullable=True)
+    # Les pièces que l'analyse a lues, lot par lot (services/pieces_lues.py) ; à part, la liste des appels d'offres s'en passe.
+    lectures = deferred(Column(JSON(none_as_null=True), nullable=True))
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     deleted_at = Column(DateTime, nullable=True, index=True)  # soft-delete
@@ -131,6 +146,8 @@ class ProjectDocument(Base):
     file_url = Column(String(500), nullable=False)
     file_name = Column(String(255), nullable=False)
     extracted_text = Column(Text, nullable=True)
+    # Suit `extracted_text` (`_empreinte`) : une pièce se compare à une autre sans relire leurs textes.
+    empreinte_texte = Column(String(32), nullable=True)
     # Audit écart #3 — plus d'échec d'extraction silencieux : message UI par
     # fichier (scanné / corrompu / .doc ancien), posé par la phase différée.
     extraction_warning = Column(String(300), nullable=True)
@@ -149,6 +166,11 @@ class ProjectDocument(Base):
 
     # Relationships
     project = relationship("Project", back_populates="documents")
+
+    @validates("extracted_text")
+    def _empreinte(self, _cle, texte):
+        self.empreinte_texte = empreinte_du_texte(texte)
+        return texte
 
     @property
     def motif(self):
