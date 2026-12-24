@@ -387,8 +387,8 @@ export default function StepUpload({ project }: Props) {
   const depotFini = hasDocuments && !anyUploading && !isProcessing && project.status !== 'analyzed' && (project.current_step ?? 1) <= 2
   const { lotUnique, ecartes } = useLotsDuDepot(project, depotFini)
   const lireLeLotUnique = () => {
-    if (!lotUnique || lecture.isAnalyzing || lecture.isSuccess) return
-    void lecture.lancer(lotUnique.id ? [lotUnique.id] : [], lotUnique.designation)
+    if (!lotUnique || lecture.isAnalyzing) return
+    void lecture.lancer(lotUnique.id ? [lotUnique.id] : [])
   }
   const erreurAffichee = nextError ?? lecture.analysisError
 
@@ -472,7 +472,7 @@ export default function StepUpload({ project }: Props) {
   const suiteBloquee =!hasDocuments || anyUploading || isProcessing || isNavigating
   // A7 — un seul lot : l'action de l'écran est « Analyser le dossier » (en-tête à l'ordinateur, barre du bas au téléphone).
   const actionLecture = (
-    <Bouton variante="principal" onClick={lireLeLotUnique} disabled={lecture.isAnalyzing || lecture.isSuccess}>
+    <Bouton variante="principal" onClick={lireLeLotUnique} disabled={lecture.isAnalyzing}>
       Analyser le dossier
     </Bouton>
   )

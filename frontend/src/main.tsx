@@ -23,7 +23,8 @@ import '@fontsource/geist-mono/latin-ext-600.css'
 import './styles/theme.css'
 import './styles/tokens.css'
 import './index.css'
-import { relireApresAnalyse } from './lib/analyseEnCours'
+import { annoncer } from './components/ui/toast'
+import { suivreLesAO } from './lib/analyseEnCours'
 import { retenirFichiersLaches } from './lib/fichierLache'
 import { installerRechargementDeploiement } from './lib/rechargementDeploiement'
 import { installerSignalementErreurs } from './lib/signalerErreur'
@@ -47,7 +48,7 @@ const queryClient = new QueryClient({
     },
   },
 })
-relireApresAnalyse(queryClient)
+suivreLesAO(queryClient, annoncer)
 
 // Clerk suit le thème clair / nuit : l'apparence est recalculée à chaque bascule (lib/clerkApparence.ts).
 function Racine() {

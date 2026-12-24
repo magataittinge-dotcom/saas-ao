@@ -6,10 +6,9 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, List, Optional
+from typing import Annotated, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
-from sqlalchemy import or_, update as _sql_update
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -29,10 +28,13 @@ from services.document_tagger import (
     est_commune, get_documents_for_lot, _normalize_lot_num,
 )
 from services.dpgf_ouvrages import est_tableur, texte_ouvrages_du_lot
-from services import borne_analyse, pipeline_tracker, quota
+from services import activite_ao, borne_analyse, pipeline_tracker, quota
+from services.checklist_builder import suivre_le_dossier
+from services.exigences import requete_exigences_du_dossier
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
+from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.texte_libre import abreger
@@ -52,10 +54,11 @@ _MAX_LOTS_PAR_ANALYSE = 40
 _LOT_AJOUTE_A_LA_MAIN = re.compile(r"^lot(?:[1-9]|[12][0-9]|30)$")
 
 IdentifiantLot = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+NomDeLot = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 
 
 class AnalyzeRequest(BaseModel):
-    """B10 — corps de POST /analyze. Absent ou {} : le lot sélectionné.
+    """B10 — corps de POST /analyze. Absent ou {} : le lot ouvert. « all », seul : le dossier entier.
 
     Avant : `dict` non validé — {"lots": "lot1"} était parcouru caractère par
     caractère (4 unités consommées) et un doublon faussait le remboursement."""
@@ -63,6 +66,8 @@ class AnalyzeRequest(BaseModel):
 
     lots: Optional[List[IdentifiantLot]] = Field(
         default=None, min_length=1, max_length=_MAX_LOTS_PAR_ANALYSE)
+    # Le nom des lots ajoutés à la main, que le dossier ne nomme pas : {"lot9": "Lot 9 — Espaces verts"}
+    noms: Dict[IdentifiantLot, NomDeLot] = Field(default_factory=dict, max_length=_MAX_LOTS_PAR_ANALYSE)
     # 1a-2 — unités annoncées par le devis (POST /analyze/estimation) et confirmées par l'utilisateur. Le serveur
     # recalcule toujours le coût : ce chiffre ne sert qu'à vérifier que le devis vu est encore le bon (412 sinon).
     cout_confirme: Optional[int] = Field(default=None, ge=1, strict=True)
@@ -84,10 +89,11 @@ def conserver_source_avis(avant, apres):
 
 
 def _lots_inconnus(project, lot_ids: list) -> list:
-    """Lots demandés qui ne sont ni détectés, ni sélectionnés, ni ajoutables
-    à la main dans l'écran Lots."""
+    """Lots demandés qui ne sont ni détectés, ni ouverts, ni déjà suivis, ni ajoutables à la main dans l'écran Lots."""
+    if lot_ids == ["all"]:
+        return []
     connus = {l.get("id") for l in (project.lots_detectes or []) if isinstance(l, dict)}
-    connus.add(project.selected_lot)
+    connus.update((project.selected_lot, *(project.lots_suivis or {})))
     return [l for l in lot_ids if l not in connus and not _LOT_AJOUTE_A_LA_MAIN.match(l)]
 
 
@@ -123,9 +129,9 @@ def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
                    + ". Choisissez les lots dans l'écran Lots.",
         )
     lot_names = {l.get("id"): l.get("nom") for l in (project.lots_detectes or [])}
+    noms = {lot: nom_du_lot(project, lot, payload and payload.noms.get(lot)) for lot in lot_ids}
 
-    pass1_text, lot_specs, truncated_files = _build_texts(
-        all_docs, lot_ids, lot_names, project.selected_lot, project.selected_lot_name)
+    pass1_text, lot_specs, truncated_files = _build_texts(all_docs, lot_ids, lot_names, noms)
 
     if not pass1_text and not any(s["pass2_text"] or s["pass2_commun"] for s in lot_specs):
         raise HTTPException(
@@ -237,7 +243,8 @@ def trigger_analysis(
 
     Multi-lots mutualisé : le tronc commun (RC/CCAP/AE) est analysé UNE
     fois et partagé ; seul le spécifique (CCTP/DPGF filtrés) est analysé
-    par lot. body optionnel : {"lots": ["lot1", "lot2"]} (AnalyzeRequest)."""
+    par lot. body optionnel : {"lots": ["lot1", "lot2"]} (AnalyzeRequest).
+    Le premier s'ouvre au lancement (sauf si le lot ouvert en est) : un lancement refusé laisse chacun sur son lot."""
     project = _get_project_or_404(project_id, user.organization_id, db)
     ensure_relaunchable(project)  # R12 — pas de relance sur projet clôturé
     # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés et remboursés compris.
@@ -279,23 +286,9 @@ def trigger_analysis(
     # différents se bloqueraient l'un l'autre.
     quota.advisory_org_lock(db, org.id)
 
-    # Anti double-run ATOMIQUE (R3) : réserve le créneau par une écriture
-    # conditionnelle sur la ligne projet. Sur Postgres, le verrou de ligne
-    # sérialise les demandes concurrentes — un double-clic ne peut plus
-    # lancer 2 runs. 0 ligne mise à jour = déjà en cours → 409, AVANT toute
-    # consommation. Tout refus rend le créneau et les verrous (rollback).
-    claimed = db.execute(
-        _sql_update(Project)
-        .where(
-            Project.id == project_id,
-            or_(Project.processing_status.is_(None),
-                Project.processing_status != "analyzing"),
-        )
-        .values(processing_status="analyzing")
-    ).rowcount
-    if not claimed:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="Une analyse est déjà en cours pour cet appel d’offres.")
+    # Anti double-run ATOMIQUE (R3) : le créneau de l'appel d'offres, 409 AVANT toute consommation. Tout refus qui suit le rend,
+    # avec les verrous (rollback).
+    activite_ao.reserver(db, project, activite_ao.ANALYSE, lot_ids)
 
     # Les `unites` lignes sont décomptées toutes ou aucune (une seule transaction) et
     # retenues par id pour un refund exact (R4). Colonne `lot` : le lot quand le
@@ -317,21 +310,21 @@ def trigger_analysis(
     consumed_rows = quota.consume_n(db, org, "analysis", unites, project_id=project_id, lot=seul_lot)
     registre = UnitesDuRun([row.id for row in consumed_rows], estimation)
 
-    # Update step before analysis — current_step ne RÉGRESSE plus jamais :
-    # un échec d'analyse laisse le projet à l'étape analyse avec un statut
-    # d'erreur explicite et un bouton relancer (vision : état persistant).
-    project.current_step = max(project.current_step or 0, 3)   # relancer un lot depuis l'étape 5 ou 6 n'y fait pas revenir
-    # B1 — l'étape Lots n'est cochée qu'ici, au lancement effectif de la lecture (plus à `lots/select`).
-    etapes_faites = dict(project.completed_steps or {})
-    etapes_faites["2"] = True
-    project.completed_steps = etapes_faites
+    # B1 — le lot s'ouvre et l'étape Lots se coche ici, au lancement effectif de la lecture. L'étape d'un lot ne RÉGRESSE jamais :
+    # le relire depuis l'étape 5 ou 6 n'en fait pas revenir ; un échec le laisse à l'étape 3, à relancer.
+    noms = payload.noms if payload else {}
+    autre_lot = False
+    if cle_du_lot(project.selected_lot) not in {cle_du_lot(lot) for lot in lot_ids}:
+        autre_lot = ouvrir(project, lot_ids[0], noms.get(lot_ids[0]))
+    for lot in lot_ids:
+        avancer(project, lot, (2,), DECIDER, noms.get(lot))
     project.status = "en_cours"
-    project.processing_status = "analyzing"
-    project.processing_detail = ""
     # R5 — trace les unités du run EN COURS : si le process meurt avant la
     # livraison, la réconciliation au boot les recréditera exactement.
     project.active_run_consumptions = json.dumps(list(registre.ids))
     db.commit()  # persiste créneau + consommations + trace, relâche les verrous
+    if autre_lot:
+        suivre_le_dossier(db, project_id, user.organization_id)       # son acte d'engagement, son tableau de prix
 
     pipeline_tracker.start_pipeline(project_id, "analysis")
     pipeline_tracker.start_step(project_id, "preparation")
@@ -392,13 +385,13 @@ def _commune(doc) -> bool:
     return est_commune(doc.related_lots)
 
 
-def _build_texts(all_docs, lot_ids, lot_names, selected_lot, selected_lot_name) -> tuple:
+def _build_texts(all_docs, lot_ids, lot_names, noms) -> tuple:
     """(texte de la passe 1, spécification par lot, fichiers tronqués) — bloquant."""
     pass1_text, truncated = _build_pass1_text(all_docs)
     truncated_files = list(truncated)
     lot_specs = []
     for lot_id in lot_ids:
-        spec = _build_lot_spec(all_docs, lot_id, lot_names, selected_lot, selected_lot_name)
+        spec = _build_lot_spec(all_docs, lot_id, lot_names, noms.get(lot_id))
         truncated_files.extend(spec.pop("truncated"))
         lot_specs.append(spec)
     return pass1_text, lot_specs, truncated_files
@@ -447,16 +440,15 @@ def _build_pass1_text(all_docs) -> tuple:
     return "\n\n".join(parts), truncated
 
 
-def _build_lot_spec(all_docs, lot_id, lot_names, selected_lot, selected_lot_name) -> dict:
+def _build_lot_spec(all_docs, lot_id, lot_names, nom=None) -> dict:
     """pass2_text + en-tête de contexte pour UN lot : CCTP, AE propre au lot, et la
-    liste des ouvrages de la DPGF (jamais le tableur brut). Bloquant (DPGF lue)."""
+    liste des ouvrages de la DPGF (jamais le tableur brut). Bloquant (DPGF lue).
+    `lot_names` : les lots que le dossier nomme ; `nom` : celui d'un lot qu'il ne nomme pas."""
     truncated: list = []
     lots_du_rc = list(lot_names)   # ids des lots du RC : sous-lots rattachés au lot
     docs = get_documents_for_lot(all_docs, lot_id, lots_du_rc)
     lot_num_norm = _normalize_lot_num(lot_id) if lot_id and lot_id != "all" else None
-    lot_label = (lot_names.get(lot_id)
-                 or (selected_lot_name if lot_id == selected_lot else None)
-                 or (f"Lot {lot_num_norm}" if lot_num_norm else None))
+    lot_label = lot_names.get(lot_id) or nom or (f"Lot {lot_num_norm}" if lot_num_norm else None)
 
     parts: list = []
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
@@ -495,6 +487,12 @@ _MSG_IA_INDISPONIBLE = "Service IA momentanément indisponible. Relancez l'analy
 # 1c — le coût réel du run a dépassé son plafond (`ANALYSE_COUT_MAX_EUR` × unités décomptées au lancement).
 MSG_ARRET_COUT = ("L'analyse a été arrêtée, ce dossier dépasse ce qu'une analyse peut lire. "
                   "Elle ne vous est pas décomptée.")
+
+
+def _message_echec(motifs: list) -> str:
+    if "rate_limit" in motifs:
+        return "Limite Anthropic atteinte. Relancez dans une minute."
+    return _MSG_IA_INDISPONIBLE if "auth" in motifs else "Erreur lors de l'analyse IA. Relancez l'analyse."
 
 
 def _fail_analysis(project_id: str, user_message: str, tracker_reason: str) -> None:
@@ -828,12 +826,7 @@ def _run_analysis_job_corps(
             return _arreter_pour_cout(db, registre, project_id, arret_cout)
 
         if not results and failed_lots:
-            _fail_analysis(project_id,
-                           "Limite Anthropic atteinte. Relancez dans une minute."
-                           if "rate_limit" in failed_lots else
-                           _MSG_IA_INDISPONIBLE if "auth" in failed_lots else
-                           "Erreur lors de l'analyse IA. Relancez l'analyse.",
-                           ";".join(failed_lots))
+            _fail_analysis(project_id, _message_echec(failed_lots), ";".join(failed_lots))
             return "echec"
 
         pipeline_tracker.complete_step(project_id, "analyzing_pass2")
@@ -992,7 +985,8 @@ def _finalize_analysis(
         logger.warning("Pages des champs critiques non rangées (%s)", type(exc).__name__)
     existing_cf = dict(project.critical_fields or {})
     # Seuls les lots livrés sont rangés : un lot en échec (unité rendue) n'est pas « Analysé » (`lots_analyses`).
-    lots_ranges = [s_["lot_id"] for s_ in (lot_specs or []) if lots_livres is None or s_["lot_id"] in lots_livres]
+    lances = [s_["lot_id"] for s_ in (lot_specs or [])]
+    lots_ranges = [lot for lot in lances if lots_livres is None or lot in lots_livres]
     # Une seule clé pour le dossier entier (« _all ») : la spec d'un dossier sans lot s'appelle « all » (REVUE-2 P2-3).
     for lot_key in (lots_ranges if lot_specs else [project.selected_lot]):
         existing_cf[cle_lot(lot_key)] = fields
@@ -1004,6 +998,12 @@ def _finalize_analysis(
     # Checklist de Vérification — générée depuis la BASE (scopes multi-lots
     # agrégés, dédupliqués) ; échec loggé ET visible, plus jamais silencieux.
     # AVANT d'annoncer la fin (`ready`) : l'écran qui s'ouvre alors demande la liste aussitôt, et la trouvait vide.
+    db.commit()
+    # Le lot qui s'est ouvert au lancement a échoué, et n'avait jamais été analysé : un lot analysé s'ouvre à sa place.
+    db.refresh(project, with_for_update=True)
+    du_lancement = {cle_du_lot(lot) for lot in lances}
+    if lots_ranges and cle_du_lot(project.selected_lot) in du_lancement and not analyse(project, project.selected_lot):
+        ouvrir(project, lots_ranges[0])
     db.commit()
     pipeline_tracker.update_step_progress(
         project_id, 0.8, detail="Génération de la checklist de candidature…")
@@ -1020,34 +1020,37 @@ def _finalize_analysis(
     # Analyse finie : l'AO attend la décision (étape 3, « Décider »). L'étape 3 n'est cochée que par « On y va »
     # (POST complete-step/3) ; un AO déjà décidé (relance d'un lot) repart des pièces, comme avant.
     # status 'analyzed' : le front sait que l'analyse est faite au prochain rafraîchissement du projet.
-    if (project.completed_steps or {}).get("3") and project.current_step <= 3:
-        project.current_step = 4
-    if project.status in ("brouillon", "en_cours"):
-        project.status = "analyzed"
-    project.processing_status = "ready"
+    # Un autre lot a pu s'ouvrir pendant l'analyse : le sien, analysé, attend sa décision ; celui-là ne bouge pas.
+    db.refresh(project, with_for_update=True)
+    if not lances or cle_du_lot(project.selected_lot) in du_lancement:
+        avancer(project, project.selected_lot, (2,), DECIDER)
+        if project.completed_steps.get("3") and project.current_step <= 3:
+            project.current_step = 4
+        if project.status in ("brouillon", "en_cours"):
+            project.status = "analyzed"
+    # Les lots en échec, et eux seuls, restent à relancer.
+    project.activite_lots = [lot for lot in lances if lot not in lots_ranges] or None
+    project.processing_status = "error" if project.activite_lots else "ready"
+    project.processing_detail = _message_echec(failed_lots or []) if project.activite_lots else ""
     project.active_run_consumptions = None  # R5 — run livré : plus rien à recréditer
-    warnings_ui = []
-    if truncated_files:
-        warnings_ui.append(
-            f"{_accord(len(set(truncated_files)), 'document exceptionnellement long tronqué', 'documents exceptionnellement longs tronqués')} "
-            f"au garde-fou de 500 000 caractères : {', '.join(sorted(set(truncated_files))[:3])}")
-    if failed_lots:
-        warnings_ui.append(f"{_accord(len(failed_lots), 'lot en échec — relancez-le.', 'lots en échec — relancez-les.')}")
-    project.processing_detail = " · ".join(warnings_ui)
     db.commit()
 
     # Audit #12 — notification sobre « analyse terminée » (in-app + email),
     # même canal que memoire_ready. Best-effort : n'échoue jamais le run.
     try:
         from services.notifications import emettre, nom_court
+        seul_lot = nom_du_lot(project, lots_ranges[0]) if len(lots_ranges) == 1 else None
         corps = (
-            f"L'analyse du DCE « {project.name} » est terminée : "
+            f"L'analyse du DCE « {project.name} »" + (f" ({seul_lot})" if seul_lot else "") + " est terminée : "
             f"{_accord(len(requirements), 'exigence relevée', 'exigences relevées')}"
-            + (f" sur {len(lot_specs)} lots" if lot_specs and len(lot_specs) > 1 else "")
+            + (f" sur {len(lots_ranges)} lots" if len(lots_ranges) > 1 else "")
             + ". La checklist de candidature est prête."
         )
         if failed_lots:
-            corps += f" {_accord(len(failed_lots), 'lot', 'lots')} à relancer depuis l'écran d'analyse."
+            corps += f" {_accord(len(failed_lots), 'lot', 'lots')} à relancer depuis l'écran des lots."
+        if truncated_files:
+            corps += (" Au-delà de 500 000 caractères, la fin d'une pièce n'est pas lue : "
+                      + ", ".join(sorted(set(truncated_files))[:3]) + ".")
         emettre(
             db, org_id, "analysis_ready", project_id=project_id,
             titre=f"Analyse terminée — {nom_court(project.name)}",
@@ -1239,9 +1242,7 @@ def get_synorix_score(
         Document.organization_id == user.organization_id,
         Document.deleted_at.is_(None),
     ).all()
-    compliance_items = db.query(ComplianceItem).filter(
-        ComplianceItem.project_id == project_id,
-    ).all()
+    compliance_items = requete_exigences_du_dossier(db, project).all()
 
     result = build_score(
         memoire_config=memoire_config,

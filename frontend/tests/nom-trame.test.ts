@@ -29,7 +29,8 @@ test('type inconnu : pas d’extension inventée', () => {
 
 test('la trame et la version déposée se téléchargent par le fichier d’origine : l’aperçu d’un Word est un PDF, qui ne se remplit pas', () => {
   const lib = sansCommentaires(lire('src/lib/fichierPiece.ts'))
-  assert.match(lib, /export async function telechargerPiece[\s\S]*?\/download`[\s\S]*?lien\.download = nomTrame\(secours,/)
+  assert.match(lib, /lien\.download = nomTrame\(secours,/)
+  assert.match(lib, /export async function telechargerPiece[^{]*\{\s*enregistrerFichier\(await api\.get<Blob>\(`[^`]*\/download`/)
   const ligne = sansCommentaires(lire('src/components/project/LigneARemplir.tsx'))
   assert.match(ligne, /faire\('trame', \(\) => telechargerPiece\(item\.project_id, trame, nom\)/)
   for (const f of ['src/components/project/LigneARemplir.tsx', 'src/components/project/TableauxDePrix.tsx', 'src/routes/project/StepVerification.tsx', 'src/routes/project/StepExport.tsx']) {

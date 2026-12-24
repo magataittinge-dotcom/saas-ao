@@ -102,7 +102,7 @@ export function ListeRelecture({ donnees, onAller, onSource, onProposer }: {
  * Le contrôle est fait par le serveur, sans IA ni coût : sous-critères du règlement, pièces de l'offre technique, passages
  * à compléter, DTU hors liste, longueur.
  */
-export default function RelectureMemoire({ projectId }: { projectId: string }) {
+export default function RelectureMemoire({ projectId, lot }: { projectId: string; lot: string }) {
   const [ouvert, setOuvert] = useState(false)
   const [selection, setSelection] = useState<SelectionSource | null>(null)
   const [avis, setAvis] = useState<string | null>(null)
@@ -136,7 +136,7 @@ export default function RelectureMemoire({ projectId }: { projectId: string }) {
     try {
       const { data } = await api.post<{ paragraphe: string }>(`/projects/${projectId}/memoire/proposer-paragraphe`, {
         sous_critere: ligne.texte, critere: ligne.detail, ancre: ligne.ancre,
-      }, { timeout: 120_000 })
+      }, { params: { lot }, timeout: 120_000 })
       setProposition({ etat: 'pret', sousCritere: ligne.texte, texte: data.paragraphe, section: ligne.ancre ? ligne.section : null, ligne })
     } catch (err) {
       setProposition({ etat: 'erreur', sousCritere: ligne.texte, message: detailErreur(err, 'La proposition n’a pas pu se faire. Rien n’a été décompté ; réessayez dans un instant.'), ligne })

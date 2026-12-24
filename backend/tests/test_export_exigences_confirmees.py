@@ -124,6 +124,9 @@ def test_tout_confirmer_respecte_le_lot_du_dossier(client, db_session, test_org)
     statuts = _statuts(db_session, pid)
     assert statuts["l1"] == "couvert" and statuts["t1"] == "couvert"
     assert statuts["l2"] == "non_couvert"
+    # L'écran du lot 2, pendant qu'un collègue a ouvert le lot 1 : c'est le lot 2 qui est confirmé.
+    r = client.post(f"/api/projects/{pid}/compliance/confirmer-groupe", json={"groupe": "execution", "lot": "lot2"})
+    assert r.status_code == 200 and _statuts(db_session, pid)["l2"] == "couvert"
 
 
 @pytest.mark.parametrize("corps", [
@@ -216,7 +219,8 @@ def test_avertissements_du_zip_lisibles_et_positifs(client, db_session, test_org
 
     r = client.get("/api/projects/proj-avert/export/zip", headers={"Origin": "http://localhost:3000"})
     assert r.status_code == 200, r.text
-    assert "x-export-warnings" in r.headers.get("access-control-expose-headers", "").lower()
+    lisibles = r.headers.get("access-control-expose-headers", "").lower()
+    assert "x-export-warnings" in lisibles and "content-disposition" in lisibles
     avertissements = json.loads(r.headers["x-export-warnings"])
     assert "Mémoire technique : à rédiger à l’étape Rédiger" in avertissements
     assert "DPGF remplie : à déposer" in avertissements

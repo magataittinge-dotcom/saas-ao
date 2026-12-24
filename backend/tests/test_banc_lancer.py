@@ -112,7 +112,7 @@ def _main(dossier, sortie, *args, client=None, reponse="OUI"):
 
 def test_entete_de_lot_identique_a_celui_de_l_analyse():
     from routers import analysis
-    spec = analysis._build_lot_spec([], "02", {"02": LOT}, None, None)
+    spec = analysis._build_lot_spec([], "02", {"02": LOT})
     assert bl.entete_lot(LOT) == spec["lot_header"]
     assert bl.entete_lot(None) == ""
 

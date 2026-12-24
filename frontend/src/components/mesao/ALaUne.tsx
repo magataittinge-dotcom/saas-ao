@@ -4,6 +4,7 @@ import { Bouton, classesBouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { TitreSection } from '@/components/ui/page'
 import { lectureAO, lienAO } from '@/lib/etatAO'
+import { nomDesLots } from '@/lib/lotsSuivis'
 import { usePrechargementAO } from '@/lib/prechargementAO'
 import { acheteurCourt, avancementAffiche, enTraitement, faitsALaUne, filDeLAO, niveauRemise, quandCourt } from '@/lib/mesAO'
 import { cn } from '@/lib/utils'
@@ -22,7 +23,7 @@ export function ALaUne({ projet, maintenant = new Date() }: { projet: Project; m
   const faits = faitsALaUne(projet, maintenant)
   const traitement = enTraitement(projet)
   const precharger = usePrechargementAO()
-  const complement = [acheteurCourt(projet.maitre_ouvrage), projet.selected_lot_name].filter(Boolean).join(' · ')
+  const complement = [acheteurCourt(projet.maitre_ouvrage), nomDesLots(projet)].filter(Boolean).join(' · ')
   return (
     <section aria-labelledby="une-titre" data-a-la-une={projet.id}>
       <TitreSection>À la une <span className="font-normal text-fg-3">· la prochaine remise</span></TitreSection>

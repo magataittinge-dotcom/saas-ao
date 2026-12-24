@@ -117,6 +117,27 @@ def test_la_date_d_un_avis_garde_l_heure_du_reglement(client, ao):
     assert client.get("/api/projects/autre").json()["echeance_dossier"] == REGLEMENT
 
 
+def test_un_lot_ajoute_garde_la_date_et_l_heure_du_reglement(client, ao, db_session):
+    """Le règlement vaut pour tous les lots. Pendant l'analyse d'un second lot, l'heure disparaissait de l'écran, et l'alerte
+    croyait la remise ouverte jusqu'à minuit."""
+    reporte = {"date": "2026-03-24", "heure": "17h00"}
+    lus = {lot: {"date_limite_remise": {"value": valeur, "source": None}} for lot, valeur in (("lot1", REGLEMENT), ("lot2", reporte))}
+
+    def echeance(lot, releve, *analyses):
+        projet = db_session.get(Project, "ao")
+        projet.selected_lot, projet.infos_marche = lot, {"date_limite_reponse": releve}
+        projet.critical_fields = {cle: lus[cle] for cle in analyses}
+        db_session.commit()
+        return client.get("/api/projects/ao").json()["echeance"]
+    ao()
+    assert echeance("lot2", "2026-03-20", "lot1") == REGLEMENT
+    # Un nouveau règlement a reporté la remise entre deux analyses : un troisième lot suit la dernière, et le lot 1 ce qu'il a lu.
+    assert echeance("lot3", "2026-03-24", "lot1", "lot2") == reporte and echeance("lot1", "2026-03-24", "lot1", "lot2") == REGLEMENT
+    # Personne ne donne d'heure pour ce jour-là : la date seule, jamais l'heure d'un autre jour.
+    assert echeance("lot3", "2026-03-27", "lot1", "lot2") == {"date": "2026-03-27", "heure": None}
+    assert echeance("lot3", "courant mars", "lot1") == REGLEMENT and echeance("lot3", "courant mars") is None
+
+
 def test_un_changement_de_statut_ne_touche_pas_a_la_date(client, ao, db_session):
     ao()
     _corriger(client, "2026-04-03", "16h30")

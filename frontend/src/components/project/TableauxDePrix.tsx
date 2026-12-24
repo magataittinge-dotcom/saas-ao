@@ -14,13 +14,13 @@ import type { ChecklistItem } from '@/types'
  * Les tableaux de prix (DPGF, BPU, DQE), à remplir et à déposer : la même section aux étapes Pièces et Déposer. Ils avaient deux
  * portes qui s'ignoraient : le dossier pouvait partir avec deux tableaux, donc deux prix, ou en réclamer un déjà déposé.
  */
-export default function TableauxDePrix({ projectId, lignes, echeance, onOpenSource, ajout = false }: {
+export default function TableauxDePrix({ projectId, lignes, echeance, onOpenSource, ajout }: {
   projectId: string
   lignes: ChecklistItem[]
   echeance?: string | null
   onOpenSource?: (item: ChecklistItem) => void
-  /** Étape Déposer : aucun tableau n'est demandé, l'entreprise peut en joindre un. */
-  ajout?: boolean
+  /** Étape Déposer : aucun tableau n'est demandé, l'entreprise peut en joindre un, à ce lot. */
+  ajout?: { lot: string }
 }) {
   if (lignes.length === 0 && !ajout) return null
   return (
@@ -31,21 +31,21 @@ export default function TableauxDePrix({ projectId, lignes, echeance, onOpenSour
       <ListePieces>
         {lignes.length > 0
           ? lignes.map((l) => <LigneARemplir key={l.id} item={l} echeance={echeance} onOpenSource={onOpenSource} />)
-          : <AjouterUnTableau projectId={projectId} />}
+          : <AjouterUnTableau projectId={projectId} params={ajout} />}
       </ListePieces>
     </SectionEtape>
   )
 }
 
 /** Le dossier n'a pas de tableau de prix et le règlement n'en demande pas : l'entreprise peut joindre le sien, il prend sa ligne. */
-function AjouterUnTableau({ projectId }: { projectId: string }) {
+function AjouterUnTableau({ projectId, params }: { projectId: string; params?: { lot: string } }) {
   const { enCours, changer, pied } = useGeste(projectId)
   const entree = useRef<HTMLInputElement>(null)
   const recevoir = (fichiers: File[]) => {
     if (!fichiers[0]) return
     const formulaire = new FormData()
     formulaire.append('file', fichiers[0])
-    void changer('depot', () => api.post(`/projects/${projectId}/dpgf-upload`, formulaire), 'Le tableau n’a pas pu être déposé.')
+    void changer('depot', () => api.post(`/projects/${projectId}/dpgf-upload`, formulaire, { params }), 'Le tableau n’a pas pu être déposé.')
   }
   return (
     <LignePiece

@@ -204,7 +204,7 @@ def test_memoire(client, db_session, test_org, monkeypatch, journal):
 
 def test_export_word_pdf_et_zip(client, db_session, test_org, journal):
     _projet(db_session, test_org.id, "proj-chr5")
-    db_session.add(MemoireTechnique(project_id="proj-chr5", content_json={"partie_a": {"historique": "Texte fictif."}}))
+    db_session.add(MemoireTechnique(project_id="proj-chr5", lot="lot1", content_json={"partie_a": {"historique": "Texte fictif."}}))
     db_session.commit()
 
     for chemin in ("memoire/export-docx", "export/docx", "export/zip"):
@@ -224,7 +224,7 @@ def test_export_en_erreur_est_journalise(client, db_session, test_org, journal):
 
 def test_aucune_ligne_ne_contient_de_nom_de_projet_ni_de_fichier(client, db_session, test_org, journal):
     db_session.add(Project(id="proj-chr7", organization_id=test_org.id, name="Groupe scolaire Secret"))
-    db_session.add(MemoireTechnique(project_id="proj-chr7", content_json={"partie_a": {"historique": "Texte fictif."}}))
+    db_session.add(MemoireTechnique(project_id="proj-chr7", lot="lot1", content_json={"partie_a": {"historique": "Texte fictif."}}))
     db_session.commit()
     client.get("/api/projects/proj-chr7/memoire/export-docx")
     messages = " ".join(r.getMessage() for r in journal.records if r.name == "synorix.chrono")

@@ -165,12 +165,13 @@ REFAIRE = ("POST", f"/api/projects/{PID}/memoire/sections/partie_a/implantation/
     ((_analyser(), _analyser(), _analyser()), [200, 409, 409], ["analyse"]),
     ((_rediger(), _rediger()), [200, 409], ["memoire"]),
     ((REFAIRE, REFAIRE), [200, 409], ["refaire"]),
-], ids=["analyser deux fois", "analyser trois fois", "rédiger deux fois", "refaire deux fois"])
+    ((_analyser(), _rediger(), REFAIRE), [200, 409, 409], ["analyse", "memoire", "refaire"]),
+], ids=["analyser deux fois", "analyser trois fois", "rédiger deux fois", "refaire deux fois", "analyser, rédiger et refaire"])
 def test_deux_lancements_ensemble_ne_figent_pas_l_api(base, ia_lente, demandes, attendus, lances):
     codes, silence = _ensemble(*demandes)
     assert sorted(codes) == attendus
     assert silence < SILENCE_ADMIS, f"la boucle est restée {silence:.1f} s sans répondre à personne"
-    assert ia_lente == lances
+    assert len(ia_lente) == 1 and ia_lente[0] in lances
 
 
 @pytest.mark.parametrize("deja,demandes,unite,attendus", [

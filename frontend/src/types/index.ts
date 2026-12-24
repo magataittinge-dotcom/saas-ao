@@ -225,6 +225,18 @@ export interface LotOption {
   tranches?: string[]    // ["Tranche ferme: Existant école", ...] (AMÉLIORATION 7)
 }
 
+/** Un lot auquel l'entreprise répond : où il en est, et ce que Synorix en fait (backend/services/lots_suivis.py, `mes_lots`). */
+export interface LotSuivi {
+  /** « lot1 » ; « all » : le dossier entier. */
+  id: string
+  /** « Lot 1 — Gros œuvre » ; null pour le dossier entier. */
+  nom: string | null
+  /** Son étape, numérotée comme `current_step`. */
+  etape: number
+  /** L'analyse ou la rédaction en cours, ou la dernière si elle s'est arrêtée avant la fin ; null sinon. */
+  activite: 'analyzing' | 'generating' | 'error' | null
+}
+
 /** Les pièces demandées au dépôt d'un AO, comptées par le serveur comme à l'étape Pièces ; les tableaux de prix à part, hors du total. */
 export interface PiecesAO {
   total: number
@@ -263,8 +275,10 @@ export interface Project {
   lots_detectes?: LotOption[]
   selected_lot?: string
   selected_lot_name?: string
-  /** Les lots déjà analysés : l'écran Lots les rouvre sans les relire (« Ouvrir ce lot »). */
+  /** Les lots déjà analysés, sans le dossier entier. */
   lots_analyses?: string[]
+  /** Les lots auxquels on répond, dans l'ordre de leur numéro. `selected_lot` est celui que montrent tous les écrans. */
+  mes_lots?: LotSuivi[]
   processing_status?: string
   processing_progress?: number
   processing_detail?: string

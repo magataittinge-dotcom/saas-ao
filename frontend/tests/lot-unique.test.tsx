@@ -62,7 +62,7 @@ test('marché unique : la carte le dit avec l’objet du marché ; lots cités
 
 test('A7 — un seul lot : « Analyser le dossier » est l’action principale de l’écran (en-tête et barre du téléphone), sans « (1 unité) » en dur, désactivée pendant la lecture', () => {
   const depot = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
-  assert.match(depot, /<Bouton variante="principal" onClick=\{lireLeLotUnique\} disabled=\{lecture\.isAnalyzing \|\| lecture\.isSuccess\}>\s*Analyser le dossier\s*<\/Bouton>/)
+  assert.match(depot, /<Bouton variante="principal" onClick=\{lireLeLotUnique\} disabled=\{lecture\.isAnalyzing\}>\s*Analyser le dossier\s*<\/Bouton>/)
   assert.match(depot, /actionPrincipale=\{!hasDocuments \? undefined : lotUnique \? actionLecture :/)
   assert.match(depot, /<ActionsBarreTel>\s*\{lotUnique \? actionLecture :/)
   assert.doesNotMatch(depot, /\(1 unité\)/)
@@ -79,10 +79,10 @@ test('l’écran de dépôt : aucune lecture ne part sans le clic ; le clic pa
   const lecteur = sansCommentaires(lire('src/hooks/useLotsDuDepot.ts'))     // détecter les lots lit seulement : aucun appel d'écriture ni de lecture du dossier
   assert.doesNotMatch(lecteur, /\.(post|put|patch|delete)\(|lancer|analyze/)
   const lots = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
-  assert.match(lots, /lecture\.lancer\(selectedLotIds, selectedName\)/)
+  assert.match(lots, /lecture\.lancer\(selectedLotIds, noms\)/)
   const hook = sansCommentaires(lire('src/hooks/useLancerLecture.ts'))
-  assert.match(hook, /`\/projects\/\$\{project\.id\}\/lots\/select`/)
-  assert.match(hook, /lancerAvecDevis\(portsAnalyse\(project\.id, lotsPayload\), confirme\)/)
+  assert.doesNotMatch(hook, /lots\/select/, 'le lancement ouvre son lot lui-même, une fois accepté')
+  assert.match(hook, /portsAnalyse\(project\.id, corps\)/)
   assert.match(sansCommentaires(lire('src/services/lancementAnalyse.ts')), /`\/projects\/\$\{projectId\}\/analyze`/)
   assert.match(hook, /err\.response\?\.status === 402/)          // la garde de quota du serveur ouvre la grille des offres
 })

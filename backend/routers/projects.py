@@ -32,9 +32,9 @@ from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
+from services.lots_suivis import DECIDER, LotAffiche, avancer, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
 from services.pieces_par_lot import TRAMES
 from services.sans_accents import sans_accents
-from services.texte_libre import abreger
 from services.versions_pieces import Dossier, Piece
 from pathlib import Path as FilePath
 
@@ -833,7 +833,7 @@ async def upload_project_document(
         if filename_lower.endswith(".zip"):
             from services import pipeline_tracker as _pt
             project = _get_project_or_404(project_id, user.organization_id, db)
-            project.processing_status = "extracting_zip"
+            project.processing_status, project.activite_lots = "extracting_zip", None
             project.processing_progress = 0
             project.processing_detail = "Extraction de l'archive..."
             db.commit()
@@ -2130,24 +2130,8 @@ def rename_lot(
 
     # Relu sous verrou : une pièce déposée au même moment vide cette liste, l'ancienne n'est pas remise.
     db.refresh(project, with_for_update=True)
-    lots = list(project.lots_detectes or [])
-    found = False
-    for lot in lots:
-        if lot.get("id") == lot_id:
-            lot["user_label"] = label
-            found = True
-            break
-    if not found:
+    if not renommer(project, lot_id, label):
         raise HTTPException(status_code=404, detail="Lot introuvable")
-
-    project.lots_detectes = lots
-    # Force JSON column dirty flag so SQLAlchemy actually writes the update.
-    from sqlalchemy.orm.attributes import flag_modified
-    flag_modified(project, "lots_detectes")
-    # If the user renamed the currently-selected lot, keep the
-    # selected_lot_name in sync.
-    if project.selected_lot == lot_id:
-        project.selected_lot_name = label
     db.commit()
     db.refresh(project)
     return project
@@ -2162,15 +2146,13 @@ def select_lot(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """Enregistre le lot choisi, avec son acte d'engagement et son tableau de prix dans la liste des pièces. N'avance PAS
-    l'étape (B1) : l'étape Lots est cochée et l'AO passe à l'étape 3 quand la lecture est effectivement lancée
-    (POST /analyze) — un lancement en échec (pré-vol IA, quota) laisse l'AO sur Lots."""
+    """Ouvre un lot, avec son avancée, son acte d'engagement et son tableau de prix. Un lot jamais analysé s'ouvre sur l'étape
+    Lots (B1) : elle est cochée quand la lecture est effectivement lancée (POST /analyze)."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-
-    avant, project.selected_lot = project.selected_lot, payload.lot_id or None
-    project.selected_lot_name = abreger(payload.lot_name, 255) or None
+    db.refresh(project, with_for_update=True)
+    autre = ouvrir(project, payload.lot_id, payload.lot_name)
     db.commit()
-    if project.selected_lot != avant:
+    if autre:
         suivre_le_dossier(db, project_id, user.organization_id)
     db.refresh(project)
     return project
@@ -2180,19 +2162,14 @@ def select_lot(
 def complete_step(
     project_id: str,
     step: Annotated[int, Path(ge=1, le=7)],     # R-06 : une étape du parcours, rien d'autre (422 sinon)
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """Mark a step as explicitly completed (user validation button). Advances current_step if needed."""
+    """Coche une étape (bouton de validation) et fait avancer le lot que montrait l'écran, même si un autre s'est ouvert depuis."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-
-    steps = dict(project.completed_steps or {})
-    steps[str(step)] = True
-    project.completed_steps = steps
-
-    if project.current_step <= step:
-        project.current_step = step + 1
-
+    db.refresh(project, with_for_update=True)
+    avancer(project, lot_de_la_demande(project, lot) if step >= DECIDER else project.selected_lot, (step,), step + 1)
     db.commit()
     db.refresh(project)
     return project
@@ -2216,7 +2193,6 @@ def get_go_no_go_score(
     For a full IA-backed scoring we have a P1 follow-up using the
     `scoring-offres-expert` skill.
     """
-    from models.memoire import MemoireTechnique
     from models.reference import Reference
 
     project = _get_project_or_404(project_id, user.organization_id, db)
@@ -2280,12 +2256,7 @@ def get_go_no_go_score(
     breakdown["references"] = {"score": ref_score, "max": 20, "message": ref_msg}
 
     # 4. Mémoire generated (worth 15 pts)
-    memoire = (
-        db.query(MemoireTechnique)
-        .filter(MemoireTechnique.project_id == project_id)
-        .first()
-    )
-    if memoire:
+    if memoire_du_lot(db, project):
         breakdown["memoire"] = {"score": 15, "max": 15, "message": "Mémoire généré"}
     else:
         breakdown["memoire"] = {"score": 0, "max": 15, "message": "Mémoire non généré"}

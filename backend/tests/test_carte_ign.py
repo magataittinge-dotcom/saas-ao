@@ -202,10 +202,11 @@ def test_export_ne_donne_jamais_le_nom_de_l_acheteur_a_la_carte(monkeypatch):
 
     monkeypatch.setattr(rm, "generate_location_map", faux)
     projet = SimpleNamespace(
-        id="p", name="AO", maitre_ouvrage="Commune de GUEUX", selected_lot_name=None,
+        id="p", name="AO", maitre_ouvrage="Commune de GUEUX", selected_lot=None, selected_lot_name=None,
+        lots_detectes=None, lots_suivis=None,
         infos_marche={"maitre_ouvrage": "Commune de GUEUX"}, organization_id="o",
     )
-    memoire = SimpleNamespace(content_json={}, variables={})
+    memoire = SimpleNamespace(content_json={}, variables={}, lot="")
     org = SimpleNamespace(name="ENTREPRISE TEST", address=SIEGE, logo_url=None, siret=None)
     rm.build_project_memoire_docx(projet, memoire, org, db=None)
     assert vus == [(SIEGE, None)]

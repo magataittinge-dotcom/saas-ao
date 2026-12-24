@@ -20,14 +20,14 @@ test('Décider à 390 px : le poids tient à son signe, « sur 93 » ne se coupe
 })
 
 test('Lots : « tout le dossier » tient dans la carte, « Lot 0x » sans chiffres à chasse fixe, colonnes fixes, « Analysé » dessiné', () => {
-  const tout = renderToStaticMarkup(<LotCard lot={{ id: 'all', nom: 'Analyser l’ensemble du dossier (tous les lots)' }} selected={false} onSelect={rien} cout="13 unités" pieces={[{ file_name: 'a.pdf' }, { file_name: 'b.pdf' }]} />)
+  const tout = renderToStaticMarkup(<LotCard lot={{ id: 'all', nom: 'Analyser l’ensemble du dossier (tous les lots)' }} selected={false} onSelect={rien} pieces={[{ file_name: 'a.pdf' }, { file_name: 'b.pdf' }]} />)
   assert.doesNotMatch(tout, /dans le dossier</)
   assert.match(tout, /max-sm:flex-wrap/)
   assert.match(tout, /pr-14/, 'la place du menu est réservée sur toutes les rangées : la colonne de droite ne bouge pas')
-  const lot = renderToStaticMarkup(<LotCard lot={{ id: 'lot1', nom: 'Lot 01 — Charpente inventée' }} selected={false} onSelect={rien} analyse cout="1 unité" pieces={[{ file_name: 'a.pdf' }]} />)
+  const lot = renderToStaticMarkup(<LotCard lot={{ id: 'lot1', nom: 'Lot 01 — Charpente inventée' }} selected={false} onSelect={rien} suivi={{ id: 'lot1', nom: 'Lot 01 — Charpente inventée', etape: 4, activite: null }} pieces={[{ file_name: 'a.pdf' }]} />)
   assert.match(lot, /<span class="shrink-0 font-medium text-fg-2 sm:w-14">Lot 01<\/span>/)
   assert.doesNotMatch(lot, /chiffres/)
-  assert.match(lot, /data-etat="analyse"[^>]*>.*Analysé/)
+  assert.match(lot, /data-etat-lot="vert"[^>]*>.*Analysé/)
   assert.doesNotMatch(lot, /1 unité/)
   assert.match(lot, /max-sm:flex-col/, 'au téléphone : « Lot 0x » au-dessus, l’intitulé dessous')
 })

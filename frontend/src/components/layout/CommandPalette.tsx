@@ -8,6 +8,7 @@ import {
 import { Bouton } from '@/components/ui/bouton'
 import { useProjects } from '@/hooks/useProject'
 import { aoDansEtat, lectureAO, lienAO } from '@/lib/etatAO'
+import { nomDesLots, nomsCherches } from '@/lib/lotsSuivis'
 import { acheteurCourt, comparerParRemise } from '@/lib/mesAO'
 import { scorePalette } from '@/lib/recherchePalette'
 import { ACCES_PALETTE } from './navigation'
@@ -68,7 +69,7 @@ export default function CommandPalette({ open, onOpenChange }: Props) {
         {enCours.length > 0 && (
           <CommandGroup heading="En cours">
             {enCours.map((p) => (
-              <CommandItem key={p.id} value={`${p.name} ${p.maitre_ouvrage ?? ''} ${p.selected_lot_name ?? ''} ${p.id}`} onSelect={() => aller(lienAO(p))}>
+              <CommandItem key={p.id} value={`${nomsCherches(p)} ${p.id}`} onSelect={() => aller(lienAO(p))}>
                 <FileText strokeWidth={1.8} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{p.name}</span>
@@ -85,11 +86,11 @@ export default function CommandPalette({ open, onOpenChange }: Props) {
         {aMettreAJour.length > 0 && (
           <CommandGroup heading={'À mettre à jour\u00a0: dire ce qu’ils sont devenus'}>
             {aMettreAJour.map((p) => (
-              <CommandItem key={p.id} value={`${p.name} ${p.maitre_ouvrage ?? ''} ${p.selected_lot_name ?? ''} ${p.id}`} onSelect={() => aller(lienAO(p))}>
+              <CommandItem key={p.id} value={`${nomsCherches(p)} ${p.id}`} onSelect={() => aller(lienAO(p))}>
                 <FileText strokeWidth={1.8} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{p.name}</span>
-                  {(p.maitre_ouvrage || p.selected_lot_name) && <span className="block truncate text-sm text-fg-3">{[acheteurCourt(p.maitre_ouvrage), p.selected_lot_name].filter(Boolean).join(' · ')}</span>}
+                  {(p.maitre_ouvrage || nomDesLots(p)) && <span className="block truncate text-sm text-fg-3">{[acheteurCourt(p.maitre_ouvrage), nomDesLots(p)].filter(Boolean).join(' · ')}</span>}
                 </span>
               </CommandItem>
             ))}
@@ -98,7 +99,7 @@ export default function CommandPalette({ open, onOpenChange }: Props) {
         {autres.length > 0 && (
           <CommandGroup heading="Terminés">
             {autres.map((p) => (
-              <CommandItem key={p.id} value={`${p.name} ${p.maitre_ouvrage ?? ''} ${p.selected_lot_name ?? ''} ${p.id}`} onSelect={() => aller(`/projects/${p.id}`)}>
+              <CommandItem key={p.id} value={`${nomsCherches(p)} ${p.id}`} onSelect={() => aller(`/projects/${p.id}`)}>
                 <FileText strokeWidth={1.8} />
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
                 {p.maitre_ouvrage && <span className="ml-3 max-w-[40%] shrink-0 truncate text-sm text-fg-3">{acheteurCourt(p.maitre_ouvrage)}</span>}

@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/services/api'
+import { pourLeLot, travaux } from '@/lib/lotsSuivis'
 import type { Project } from '@/types'
 
 export function useProjects() {
@@ -18,11 +19,16 @@ export async function lireProjet(id: string): Promise<Project> {
   return data
 }
 
+/** L'AO de la page. Il change sans elle : un collègue y ouvre un autre lot, une analyse ou une rédaction s'y termine (ce que ces
+ *  changements font oublier ou relire : lib/analyseEnCours.ts). */
 export function useProject(id: string) {
   return useQuery({
     queryKey: ['projects', id],
     queryFn: () => lireProjet(id),
     enabled: !!id,
+    staleTime: 30_000,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: ({ state }) => (state.data && Object.keys(travaux(state.data)).length > 0 ? 5_000 : false),
   })
 }
 
@@ -63,16 +69,16 @@ export function useChangerRemise(id: string) {
   })
 }
 
-export function useCompleteStep(projectId: string) {
+export function useCompleteStep(project: Pick<Project, 'id' | 'selected_lot'>) {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async (step: number) => {
-      const { data } = await api.post<Project>(`/projects/${projectId}/complete-step/${step}`)
+      const { data } = await api.post<Project>(`/projects/${project.id}/complete-step/${step}`, undefined, { params: pourLeLot(project) })
       return data
     },
     onSuccess: (updatedProject) => {
-      queryClient.setQueryData(['projects', projectId], updatedProject)
+      queryClient.setQueryData(['projects', project.id], updatedProject)
       queryClient.invalidateQueries({ queryKey: ['projects'] })
     },
   })

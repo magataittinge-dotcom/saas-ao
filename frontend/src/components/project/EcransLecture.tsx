@@ -12,6 +12,10 @@ const ANALYSIS_STEPS_FOR_DISPLAY: StepDescriptor[] = [
 
 /** La grille des offres (quota atteint, refus 402) et la fenêtre de progression de la lecture. */
 export default function EcransLecture({ lecture }: { lecture: LectureEnCours }) {
+  // Le flux est celui de tout ce qui se passe sur l'AO : « terminé » ou « en échec » y parlent d'un travail d'avant, jamais de
+  // l'analyse qu'on est en train de lancer.
+  const { step, progress, detail, phase } = lecture.analysisSse
+  const enRoute = phase === 'in_progress'
   return (
     <>
       <SubscriptionWall open={lecture.showPaywall} onClose={lecture.fermerPaywall} feature="analysis" message={lecture.paywallMessage} />
@@ -20,10 +24,10 @@ export default function EcransLecture({ lecture }: { lecture: LectureEnCours }) 
           variant="modal"
           title="Analyse du dossier en cours"
           steps={ANALYSIS_STEPS_FOR_DISPLAY}
-          currentStep={lecture.analysisSse.step}
-          progress={lecture.analysisSse.progress}
-          detail={lecture.analysisSse.detail}
-          phase={lecture.analysisSse.phase}
+          currentStep={enRoute ? step : null}
+          progress={enRoute ? progress : 0}
+          detail={enRoute ? detail : 'Synorix lance l’analyse du dossier.'}
+          phase={enRoute ? phase : 'pending'}
           onCancel={lecture.annuler}
         />
       )}

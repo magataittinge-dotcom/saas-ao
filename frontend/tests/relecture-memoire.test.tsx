@@ -66,7 +66,7 @@ test('les ancres du serveur sont celles de l’écran du mémoire (sec-<clé> et
 test('l’écran du mémoire n’ajoute que le bouton', () => {
   const ecran = sansCommentaires(lire('src/routes/project/StepMemoire.tsx'))
   assert.match(ecran, /import RelectureMemoire from '@\/components\/memoire\/RelectureMemoire'/)
-  assert.match(ecran, /<RelectureMemoire projectId=\{project\.id\} \/>/)
+  assert.match(ecran, /<RelectureMemoire projectId=\{project\.id\} lot=\{params\.lot\} \/>/)
 })
 
 // ── Jury, tour 1 : une pastille par groupe, pas par ligne ; une précision répétée ne se dit qu'une fois ──

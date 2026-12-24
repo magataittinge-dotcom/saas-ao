@@ -37,6 +37,6 @@ def test_les_generalites_entrent_dans_la_passe_2_de_chaque_lot():
     docs = [_Piece("CCTP lot 00 Généralités.pdf", ["0"], texte="PRESCRIPTIONS-COMMUNES " * 10),
             _Piece("CCTP lot 05.pdf", ["5"], texte="CCTP-LOT-5 " * 10)]
     for lot in ("lot5", "lot9"):
-        spec = _build_lot_spec(docs, lot, {}, None, None)
+        spec = _build_lot_spec(docs, lot, {})
         # partie commune à tous les lots, envoyée en préfixe mis en cache (26/10)
         assert "PRESCRIPTIONS-COMMUNES" in spec["pass2_commun"]

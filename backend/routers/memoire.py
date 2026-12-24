@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import or_, update as _sql_update
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, defer
 
 from database import SessionLocal, get_db, rendre_connexion
@@ -38,8 +38,11 @@ from services.pieces_recues import pieces_recues
 def _ids_des_lots(project) -> list:
     """Ids des lots du RC (« lot1 »…) : les sous-lots « 01a » s'y rattachent."""
     return [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
-from services import pipeline_tracker, quota
+from services import activite_ao, pipeline_tracker, quota
 from services.audit_logger import log_action
+from services.lots_suivis import (
+    LotAffiche, avancer, cle_du_lot, exiger_lot_ouvert, lot_de_la_demande, memoire_du_lot, nom_du_lot,
+)
 from services.project_status import ensure_relaunchable
 
 logger = logging.getLogger(__name__)
@@ -52,11 +55,13 @@ from services.rate_limit import limiter  # S1.2 — limiter partagé (org-keyed)
             responses={204: {"description": "Pas encore de mémoire pour ce projet"}})
 def get_memoire(
     project_id: str,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    _get_project_or_404(project_id, user.organization_id, db)   # 404 : projet inconnu ou d'une autre organisation
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    """Le mémoire du lot que montre l'écran, même si un autre s'est ouvert depuis : il sera enregistré dans ce lot."""
+    project = _get_project_or_404(project_id, user.organization_id, db)   # 404 : projet inconnu ou d'une autre organisation
+    memoire = memoire_du_lot(db, project, lot_de_la_demande(project, lot))
     if not memoire:
         # R31 : « pas encore de mémoire » est un état normal, pas une erreur : 204, la console du navigateur reste muette.
         return Response(status_code=204)
@@ -74,7 +79,7 @@ def get_memoire_criteres(
     from services.memoire_criteres import rattacher
 
     project = _get_project_or_404(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    memoire = memoire_du_lot(db, project)
     if not memoire:
         # Pas encore de mémoire : un état normal (comme le GET du mémoire, R31), rien à rattacher ni « À couvrir ».
         return {"sous_criteres": [], "a_couvrir": []}
@@ -164,25 +169,15 @@ def get_memoire_preflight(
     }
 
 
-MSG_REDACTION_EN_COURS = "Une rédaction est déjà en cours pour cet appel d’offres."
-
-
-def _prendre_le_creneau(db: Session, project_id: str, detail: str = "") -> None:
-    """Anti double-run ATOMIQUE (R3) : une seule rédaction à la fois par AO, génération ou « Refaire », par une écriture
-    conditionnelle sur la ligne projet (le verrou de ligne PostgreSQL sérialise les demandes). 0 ligne = déjà en cours → 409.
-    L'appelant committe, sans appel réseau entre les deux."""
-    pris = db.execute(
-        _sql_update(Project)
-        .where(
-            Project.id == project_id,
-            or_(Project.processing_status.is_(None),
-                Project.processing_status != "generating"),
-        )
-        .values(processing_status="generating", processing_detail=detail)
-    ).rowcount
-    if not pris:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=MSG_REDACTION_EN_COURS)
+def _prendre_le_creneau(db: Session, project: Project, lot: str | None, detail: str = "") -> None:
+    """Anti double-run ATOMIQUE (R3), génération ou « Refaire » : le créneau du lot ouvert (`activite_ao.reserver`), 409 si l'écran
+    en montrait un autre. L'appelant committe."""
+    activite_ao.reserver(db, project, activite_ao.REDACTION, detail=detail)
+    try:
+        exiger_lot_ouvert(project, lot)
+    except HTTPException:
+        db.rollback()      # rend le créneau
+        raise
 
 
 # « Générer » et « Refaire » sont des routes SYNCHRONES : FastAPI les joue dans un fil. Elles attendent des verrous de la base
@@ -195,6 +190,7 @@ def generate_memoire(
     request: Request,
     project_id: str,
     payload: MemoireGenerateRequest,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -229,7 +225,7 @@ def generate_memoire(
     # transaction, plus bas) : sinon des générations lancées en même temps sur plusieurs AO passaient toutes le contrôle.
     # Verrou de l'organisation, puis ligne du projet : le même ordre que le lancement de l'analyse.
     quota.advisory_org_lock(db, org.id)
-    _prendre_le_creneau(db, project_id)
+    _prendre_le_creneau(db, project, lot)
     try:
         quota.check_quota(db, org, "memoire", en_cours=_generations_en_cours(db, org.id, project_id))
     except HTTPException:
@@ -258,8 +254,7 @@ def generate_memoire(
     # État persistant : un reload retrouve « génération en cours ». L'étape
     # ne bouge pas ici — elle n'avance qu'au succès, dans le job.
     project.status = "en_cours"
-    project.processing_status = "generating"
-    project.processing_detail = ""
+    lot_redige = cle_du_lot(project.selected_lot)
     db.commit()  # persiste le créneau, relâche les verrous
 
     pipeline_tracker.start_pipeline(project_id, "memoire")
@@ -270,14 +265,14 @@ def generate_memoire(
     thread = threading.Thread(
         target=_run_memoire_job,
         args=(project_id, user.organization_id, user.id, variables,
-              profile_overrides, payload.reference_ids),
+              profile_overrides, payload.reference_ids, lot_redige),
         kwargs={"reservation": budget_ia.reservation_de(request)},   # S-01 : sa réservation, exacte
         daemon=True,
         name=thread_name,
     )
     thread.start()
 
-    return {"status": "started", "project_id": project_id, "lot": project.selected_lot}
+    return {"status": "started", "project_id": project_id, "lot": lot_redige or None}
 
 
 def _memoire_content_all_placeholders(content: dict) -> bool:
@@ -309,15 +304,15 @@ def _generations_en_cours(db, org_id: str, sauf_projet: str) -> int:
             .count())
 
 
-def _plan_valide(db, project, org_id: str, memoire_cfg) -> list[dict] | None:
-    """B3 — le plan VALIDÉ du dossier pour le lot choisi, tel que le générateur le lit, ou None (aucun plan, plan non
+def _plan_valide(db, project, org_id: str, memoire_cfg, lot: str) -> list[dict] | None:
+    """B3 — le plan VALIDÉ du dossier pour ce lot, tel que le générateur le lit, ou None (aucun plan, plan non
     validé, plan illisible : le mémoire est alors rédigé comme avant le plan). Références et équipe : seulement celles
     de l'organisation (un identifiant étranger n'est jamais lu)."""
     from models.plan_memoire import PlanMemoire
     from services import plan_fiches, plan_memoire as service
     ligne = (db.query(PlanMemoire)
              .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id,
-                     PlanMemoire.lot == (project.selected_lot or "")[:64])
+                     PlanMemoire.lot == lot)
              .first())
     if ligne is None or ligne.valide_le is None:
         return None
@@ -336,8 +331,8 @@ def _plan_valide(db, project, org_id: str, memoire_cfg) -> list[dict] | None:
     return plan_fiches.pour_generation(plan, rattachement, refs, equipe, materiel) or None
 
 
-def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: list | None) -> dict:
-    """Tout ce que le générateur lit en base pour construire le préfixe du mémoire.
+def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: list | None, lot: str) -> dict:
+    """Tout ce que le générateur lit en base pour construire le préfixe du mémoire de ce lot.
 
     Source UNIQUE de la génération complète et de « Refaire cette partie » : même contexte, donc même préfixe
     (et même cache). Les objets rendus sont chargés en entier, utilisables après `db.close()`."""
@@ -346,7 +341,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     memoire_cfg = db.query(MemoireConfig).filter(
         MemoireConfig.organization_id == org_id).first()
     all_docs = pieces_recues(db, project_id).all()
-    docs = get_documents_for_lot(all_docs, project.selected_lot, _ids_des_lots(project))
+    docs = get_documents_for_lot(all_docs, lot, _ids_des_lots(project))
     refs = db.query(Reference).filter(
         Reference.organization_id == org_id,
         Reference.is_reference == True,
@@ -357,10 +352,10 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     if reference_ids is not None:
         wanted = set(reference_ids)
         refs = [r for r in refs if r.id in wanted]
-    # Tranche A (bloc 3) : toutes les exigences du lot choisi (communes +
+    # Tranche A (bloc 3) : toutes les exigences du lot (communes +
     # propres au lot), pas celles des autres lots ; le générateur les range.
     from services.exigences import exigences_pour_memoire
-    compliance_items = exigences_pour_memoire(db, project)
+    compliance_items = exigences_pour_memoire(db, project, lot)
 
     # Check for reference template (imported mémoire)
     ref_template = db.query(MemoireTemplate).filter(
@@ -385,15 +380,15 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         reglementaire_block = build_reglementaire_block(db, compliance_items)
 
     return {
-        "plan": _plan_valide(db, project, org_id, memoire_cfg),
+        "plan": _plan_valide(db, project, org_id, memoire_cfg, lot),
         "organization": org, "memoire_config": memoire_cfg, "tous_les_docs": all_docs, "docs": docs,
         "references": refs, "compliance_items": compliance_items,
         "reference_template_text": ref_template_text, "reglementaire_block": reglementaire_block,
         "snap": {
             "name": project.name,
             "maitre_ouvrage": project.maitre_ouvrage or "",
-            "selected_lot": project.selected_lot,
-            "selected_lot_name": project.selected_lot_name or "",
+            "selected_lot": lot or None,
+            "selected_lot_name": nom_du_lot(project, lot) or "",
             "criteres_jugement": project.criteres_jugement or [],
             "lots_detectes": project.lots_detectes or [],
             "ids_des_lots": _ids_des_lots(project),
@@ -457,16 +452,18 @@ def _run_memoire_job(*args, **kwargs) -> None:
 MSG_ECHEC_REDACTION = "La rédaction du mémoire s’est arrêtée avant la fin. Rien n’a été décompté de votre abonnement."
 
 
-@chronometre("memoire", lot=lot_du_projet)
+@chronometre("memoire", lot=lambda demande: demande["lot"])
 def _run_memoire_job_corps(
     project_id: str, org_id: str, user_id: str, variables: dict,
-    profile_overrides: dict | None, reference_ids: list | None,
+    profile_overrides: dict | None, reference_ids: list | None, lot: str,
 ) -> None:
     """Job de génération détaché — session DB propre, tout le contexte est
-    rechargé par id (jamais d'objets ORM partagés entre threads)."""
+    rechargé par id (jamais d'objets ORM partagés entre threads).
+
+    ``lot`` : celui qui était ouvert au lancement. Un autre a pu s'ouvrir depuis : le lot ouvert n'est jamais relu ici."""
     db = SessionLocal()
     try:
-        ctx = _lire_contexte_generation(db, project_id, org_id, reference_ids)
+        ctx = _lire_contexte_generation(db, project_id, org_id, reference_ids, lot)
         # B5 — tout est lu : on RENDS la connexion au pool avant le travail long (lecture du
         # tableur DPGF, puis génération, plusieurs minutes). Les objets chargés restent
         # lisibles (détachés, aucun accès paresseux) ; on rouvre une session courte pour écrire.
@@ -496,12 +493,11 @@ def _run_memoire_job_corps(
 
         # B5 — session courte d'écriture : projet et organisation relus (la session de
         # lecture a été fermée avant la génération).
-        project = db.query(Project).filter(Project.id == project_id).first()
+        project = db.query(Project).filter(Project.id == project_id).with_for_update().first()     # son avancée s'écrit plus bas
         org = db.query(Organization).filter(Organization.id == org_id).first()
 
         # Upsert mémoire
-        existing = db.query(MemoireTechnique).filter(
-            MemoireTechnique.project_id == project_id).first()
+        existing = memoire_du_lot(db, project, lot)
         if existing:
             existing.content_json = content
             existing.version += 1
@@ -512,6 +508,7 @@ def _run_memoire_job_corps(
         else:
             memoire = MemoireTechnique(
                 project_id=project_id,
+                lot=lot,
                 content_json=content,
                 variables=_variables_stockees(variables, reference_ids),
                 profile_overrides=profile_overrides,
@@ -522,27 +519,22 @@ def _run_memoire_job_corps(
         # analyse inscrit lui aussi l'entreprise au registre (sinon : un mémoire offert par compte supprimé puis recréé).
         from services import registre_essais
         registre_essais.inscrire(db, org, strict=False)
-        quota.consume(db, org, "memoire", project_id=project_id, lot=project.selected_lot)
+        quota.consume(db, org, "memoire", project_id=project_id, lot=lot or None)
 
         # C23 — notification sobre « mémoire prêt » (in-app + e-mail en file). Même transaction que le mémoire : `emettre`
         # ne lève jamais, un refus de la base y perdait le texte rédigé.
         from services.notifications import emettre, nom_court
+        nom_lot = nom_du_lot(project, lot)
         emettre(
             db, org_id, "memoire_ready", project_id=project_id,
             titre=f"Mémoire technique prêt — {nom_court(project.name)}",
             corps=f"Le mémoire de l’appel d’offres « {project.name} »"
-                  + (f" ({project.selected_lot_name})" if project.selected_lot_name else "")
+                  + (f" ({nom_lot})" if nom_lot else "")
                   + " est rédigé. Relisez-le avant l’export.",
         )
 
-        # Mark steps 4+5 complete, advance to step 6 (export)
-        steps = dict(project.completed_steps or {})
-        steps["4"] = True
-        steps["5"] = True
-        project.completed_steps = steps
-        if project.current_step < 6:
-            project.current_step = 6
-        project.status = "en_cours"
+        if avancer(project, lot, (4, 5), 6):         # ses pièces vues, son mémoire écrit : il reste à déposer
+            project.status = "en_cours"
         project.processing_status = "ready"
         project.processing_detail = ""
         db.commit()
@@ -553,7 +545,7 @@ def _run_memoire_job_corps(
             log_action(
                 db, job_user, "memoire.generate",
                 target_type="project", target_id=project_id,
-                extra={"version": memoire.version, "lot": project.selected_lot},
+                extra={"version": memoire.version, "lot": lot or None},
             )
     except Exception:
         logger.error("Erreur génération mémoire projet %s", project_id, exc_info=True)
@@ -590,11 +582,11 @@ def _section_connue(part: str, cle: str, contenu: dict | None = None) -> None:
     raise HTTPException(status_code=404, detail="Partie du mémoire inconnue")
 
 
-def _contenu_du_projet(db, project_id: str) -> dict | None:
-    """Le JSON du mémoire du projet (pour reconnaître les parties ajoutées au plan) ; la propriété du projet est
-    vérifiée juste après par chaque route."""
-    ligne = db.query(MemoireTechnique.content_json).filter(MemoireTechnique.project_id == project_id).first()
-    return ligne[0] if ligne else None
+def _memoire_de_la_partie(db, project, lot: str | None, part: str, cle: str, *, verrouille: bool = False):
+    """Le mémoire du lot, ou None ; 404 si la partie n'en est pas une."""
+    memoire = memoire_du_lot(db, project, lot, verrouille=verrouille)
+    _section_connue(part, cle, memoire.content_json if memoire else None)
+    return memoire
 
 
 CLE_ETATS = "_etat_sections"   # {"partie_b.dechets": "a_refaire"} : seules les parties « À refaire » y figurent
@@ -606,6 +598,7 @@ def definir_etat_section(
     part: str,
     cle: str,
     payload: EtatSectionRequest,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -613,10 +606,8 @@ def definir_etat_section(
 
     Rangé dans le JSON du mémoire, sous une clé à part que l'export ignore : pas de migration."""
     import copy
-    _get_project_or_404(project_id, user.organization_id, db)    # l'AO d'abord : rien ne se lit d'un AO d'autrui
-    _section_connue(part, cle, _contenu_du_projet(db, project_id))
-    memoire = (db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id)
-               .with_for_update().first())
+    project = _get_project_or_404(project_id, user.organization_id, db)    # l'AO d'abord : rien ne se lit d'un AO d'autrui
+    memoire = _memoire_de_la_partie(db, project, lot, part, cle, verrouille=True)
     if not memoire:
         raise HTTPException(status_code=409, detail="Aucun mémoire : générez d'abord le mémoire.")
     contenu = copy.deepcopy(memoire.content_json)
@@ -665,9 +656,8 @@ def estimation_refaire_section(
     from services.ai.memoire_generator import modele_du_segment
     from services.memoire_refaire import estimer
 
-    _get_project_or_404(project_id, user.organization_id, db)    # l'AO d'abord : rien ne se lit d'un AO d'autrui
-    _section_connue(part, cle, _contenu_du_projet(db, project_id))
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    project = _get_project_or_404(project_id, user.organization_id, db)    # l'AO d'abord : rien ne se lit d'un AO d'autrui
+    memoire = _memoire_de_la_partie(db, project, None, part, cle)
     if not memoire:
         raise HTTPException(status_code=404, detail="Mémoire non généré")
     return estimer(memoire.content_json, part, cle, modele_du_segment(part))
@@ -680,6 +670,7 @@ def refaire_section_memoire(
     project_id: str,
     part: str,
     cle: str,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -689,9 +680,9 @@ def refaire_section_memoire(
     Ne décompte AUCUNE unité de quota : le mémoire de ce lot est déjà décompté. Un seul « Refaire » (ou une seule
     génération) à la fois par projet."""
     project = _get_project_or_404(project_id, user.organization_id, db)    # l'AO d'abord (cloisonnement)
-    _section_connue(part, cle, _contenu_du_projet(db, project_id))
+    exiger_lot_ouvert(project, lot)
+    memoire = _memoire_de_la_partie(db, project, None, part, cle)
     ensure_relaunchable(project)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
     if not memoire:
         raise HTTPException(status_code=409, detail="Aucun mémoire à retoucher : générez d'abord le mémoire.")
     if _refaire_des_dernieres_24h(db, user.organization_id) >= REFAIRE_MAX_PAR_JOUR:
@@ -700,7 +691,8 @@ def refaire_section_memoire(
     exiger_service_ia(db)
     # Même réservation atomique que la génération : deux Refaire (ou un Refaire pendant une génération) ne
     # peuvent pas courir ensemble sur le même mémoire.
-    _prendre_le_creneau(db, project_id, f"{REFAIRE_DETAIL}{part}.{cle}")
+    _prendre_le_creneau(db, project, memoire.lot, f"{REFAIRE_DETAIL}{part}.{cle}")
+    lot_refait = memoire.lot
     db.commit()
     # Comptée dès le départ (plafond ci-dessus), même si l'appel échoue ensuite.
     log_action(db, user, ACTION_REFAIRE, target_type="project", target_id=project_id,
@@ -712,7 +704,7 @@ def refaire_section_memoire(
 
     threading.Thread(
         target=_run_refaire_job,
-        args=(project_id, user.organization_id, user.id, part, cle),
+        args=(project_id, user.organization_id, user.id, part, cle, lot_refait),
         kwargs={"reservation": budget_ia.reservation_de(request)},   # S-01 : sa réservation, exacte
         daemon=True,
         name=f"synorix-refaire-{project_id[:12]}",
@@ -741,7 +733,7 @@ def _run_refaire_job(*args, **kwargs) -> None:
                     reservation=reservation)
 
 
-def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str, cle: str) -> None:
+def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str, cle: str, lot: str) -> None:
     """Job « Refaire cette partie » — session propre, contexte rechargé par id comme la génération.
 
     Seule la sous-section visée est réécrite, à partir du contenu LU AU MOMENT D'ÉCRIRE (une retouche faite dans
@@ -749,11 +741,11 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
     import copy
     db = SessionLocal()
     try:
-        memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+        memoire = memoire_du_lot(db, db.get(Project, project_id), lot)
         stockees = dict(memoire.variables or {})
         reference_ids = stockees.pop("reference_ids", None)
         profile_overrides = memoire.profile_overrides or None
-        ctx = _lire_contexte_generation(db, project_id, org_id, reference_ids)
+        ctx = _lire_contexte_generation(db, project_id, org_id, reference_ids, lot)
         contenu_actuel = memoire.content_json
         db.close()
 
@@ -780,8 +772,8 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         pipeline_tracker.complete_step(project_id, "generating")
         pipeline_tracker.start_step(project_id, "finalizing")
 
-        memoire = (db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id)
-                   .with_for_update().first())
+        project = db.query(Project).filter(Project.id == project_id).first()
+        memoire = memoire_du_lot(db, project, lot, verrouille=True)
         contenu = copy.deepcopy(memoire.content_json)
         contenu.setdefault(part, {})[cle] = texte
         # E3 — une partie refaite redevient « Rédigée » ; les autres gardent l'état choisi par le patron.
@@ -792,7 +784,6 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         else:
             contenu.pop(CLE_ETATS, None)
         memoire.content_json = contenu
-        project = db.query(Project).filter(Project.id == project_id).first()
         project.processing_status = "ready"
         project.processing_detail = ""
         db.commit()
@@ -833,6 +824,7 @@ async def rewrite_passage_endpoint(
     request: Request,
     project_id: str,
     payload: PassageRewriteRequest,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -846,6 +838,7 @@ async def rewrite_passage_endpoint(
     from services import fonctions_ia as F
 
     project = _get_project_or_404(project_id, user.organization_id, db)
+    lot = lot_de_la_demande(project, lot)
     # Place réservée sous verrou AVANT l'attente ci-dessous (contrôle du plafond puis ligne d'audit, sans attente entre
     # les deux, comme C1, C2 et C4 : services/fonctions_ia.reserver) ; sinon des demandes simultanées passaient toutes
     # le contrôle. Comptée dès le départ, même si l'appel au modèle échoue ensuite — comme « Refaire ».
@@ -857,8 +850,7 @@ async def rewrite_passage_endpoint(
         # la consigne, garde-fou déterministe sur la sortie. Lue ici, hors du thread SDK.
         docs = pieces_recues(db, project_id).all()
         regle = await asyncio.to_thread(
-            regle_dtu, docs, project.selected_lot, project.selected_lot_name,
-            project.lots_detectes or [], _ids_des_lots(project))
+            regle_dtu, docs, lot, nom_du_lot(project, lot), project.lots_detectes or [], _ids_des_lots(project))
     except BaseException:
         F.rendre(db, ligne)                    # échec avant l'appel au modèle : la place est rendue
         raise
@@ -978,12 +970,18 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
         map_caption=map_caption,
         visuels=visuels,
         logo_image=logo_image,
-        lot_name=project.selected_lot_name,
+        lot_name=nom_du_lot(project, memoire.lot),
         maitre_ouvrage=project.maitre_ouvrage,
         org_address=org.address if org else None,
         org_siret=org.siret if org else None,
         objet_marche=(project.infos_marche or {}).get("objet") if isinstance(project.infos_marche, dict) else None,
     )
+
+
+def nom_du_memoire(project, memoire, extension: str) -> str:
+    """« Memoire_Technique_<AO>_<lot>.docx », sans accent comme le reste du dossier : deux lots n'ont jamais le même fichier."""
+    from routers.export import _sanitize
+    return "_".join(_sanitize(p)[:80] for p in ("Memoire_Technique", project.name, nom_du_lot(project, memoire.lot)) if p) + f".{extension}"
 
 
 def _attachment_response(content: bytes, filename: str, media_type: str) -> Response:
@@ -1002,19 +1000,21 @@ def _attachment_response(content: bytes, filename: str, media_type: str) -> Resp
 def export_memoire_docx(
     request: Request,
     project_id: str,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
     """DOCX = version retouche (le PDF est la version dépôt, cf. export-pdf)."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    exiger_lot_ouvert(project, lot)
+    memoire = memoire_du_lot(db, project)
     if not memoire:
         raise HTTPException(status_code=404, detail="Mémoire non généré")
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
 
     from services.pdf_export import docx_numerote
     docx_bytes = build_project_memoire_docx(project, memoire, org, db)
-    nom = f"Memoire_Technique_{project.name.replace(' ', '_')}.docx"
+    nom = nom_du_memoire(project, memoire, "docx")
     rendre_connexion(db)                       # avant LibreOffice : jamais une connexion prise pendant la conversion
     return _attachment_response(
         docx_numerote(docx_bytes),             # sommaire numéroté ; LibreOffice occupé ou absent : tel quel
@@ -1029,6 +1029,7 @@ def export_memoire_docx(
 def export_memoire_pdf(
     request: Request,
     project_id: str,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -1036,7 +1037,8 @@ def export_memoire_pdf(
     from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 
     project = _get_project_or_404(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    exiger_lot_ouvert(project, lot)
+    memoire = memoire_du_lot(db, project)
     if not memoire:
         raise HTTPException(status_code=404, detail="Mémoire non généré")
     if not soffice_available():
@@ -1048,7 +1050,7 @@ def export_memoire_pdf(
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
 
     docx_bytes = build_project_memoire_docx(project, memoire, org, db)
-    nom = f"Memoire_Technique_{project.name.replace(' ', '_')}.pdf"
+    nom = nom_du_memoire(project, memoire, "pdf")
     rendre_connexion(db)                       # avant LibreOffice : jamais une connexion prise pendant la conversion
     try:
         pdf_bytes = docx_to_pdf(docx_bytes)
@@ -1064,11 +1066,13 @@ def export_memoire_pdf(
 def update_memoire(
     project_id: str,
     payload: MemoireUpdateRequest,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    _get_project_or_404(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    """Le texte retouché, enregistré dans le mémoire du lot où il a été écrit (``lot``), même si un autre s'est ouvert depuis."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    memoire = memoire_du_lot(db, project, lot)
     if not memoire:
         raise HTTPException(status_code=404, detail="Mémoire introuvable")
     # E3 — l'état des parties (« À refaire ») est choisi par le patron via sa propre route : l'enregistrement du

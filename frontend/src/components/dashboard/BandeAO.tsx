@@ -10,6 +10,7 @@ import { Carte } from '@/components/ui/carte'
 import { FilSeptEtapes } from '@/components/onboarding/FilSeptEtapes'
 import { TitreSection } from '@/components/ui/page'
 import { aLaUne, aoDansEtat, lectureAO, lienAO } from '@/lib/etatAO'
+import { nomDesLots } from '@/lib/lotsSuivis'
 import { momentParis } from '@/lib/remiseParis'
 import { usePrechargementAO } from '@/lib/prechargementAO'
 import { acheteurCourt, avancementAffiche, comparerParRemise, enTraitement, filDeLAO, jourCourt, lierNumero, niveauRemise, quandCourt } from '@/lib/mesAO'
@@ -93,7 +94,7 @@ export default function BandeAO({ projets, maintenant = new Date(), onStatut, on
               const lecture = lectureAO(p, maintenant)
               const { etape, total, nom } = avancementAffiche(p)
               const quand = quandCourt(p)
-              const sousTitre = [acheteurCourt(p.maitre_ouvrage), p.selected_lot_name].filter(Boolean).join(' · ')
+              const sousTitre = [acheteurCourt(p.maitre_ouvrage), nomDesLots(p)].filter(Boolean).join(' · ')
               const traitement = enTraitement(p)
               return (
                 <li key={p.id} data-ao={p.id} className={`${RANGEE_BANDE} ${COLONNES_BANDE}`}>

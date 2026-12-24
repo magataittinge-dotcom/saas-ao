@@ -67,6 +67,6 @@ def test_l_analyse_du_lot_recoit_la_liste_du_dqe(racine, monkeypatch):
     monkeypatch.setattr(analysis, "UPLOADS_ROOT", racine)
     dqe = _Piece("DQE lot 07.xlsx", "dqe_template")
     dqe.extracted_text = "Chape ciment\tm2\t310\t21.47\t6655.7 DQE-BRUT"
-    spec = analysis._build_lot_spec([dqe], "lot7", {"lot7": "Lot 07 — Chape"}, None, None)
+    spec = analysis._build_lot_spec([dqe], "lot7", {"lot7": "Lot 07 — Chape"})
     assert "Ragréage autolissant\tm2\t310" in spec["pass2_text"]
     assert "DQE-BRUT" not in spec["pass2_text"] and "21.47" not in spec["pass2_text"]

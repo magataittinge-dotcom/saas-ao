@@ -137,6 +137,7 @@ class PassageRewriteRequest(BaseModel):
 class MemoireResponse(BaseModel):
     id: str
     project_id: str
+    lot: str                       # « lot1 » ; vide : le dossier entier
     content_json: Any
     version: int
     generated_at: datetime

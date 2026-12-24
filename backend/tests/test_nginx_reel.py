@@ -6,6 +6,7 @@ import http.client
 import os
 import re
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -99,6 +100,9 @@ def site(tmp_path):
         raise AssertionError("nginx n'a pas démarré")
 
     def journaux():
+        """nginx écrit la ligne d'une demande après y avoir répondu : ses journaux se lisent une fois lui arrêté."""
+        nginx.send_signal(signal.SIGQUIT)
+        nginx.wait(timeout=20)
         return {f.name: f.read_text(encoding="utf-8") for f in (tmp_path / "journaux").iterdir()}
     try:
         yield demander, journaux, api, tmp_path

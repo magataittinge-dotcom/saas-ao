@@ -77,7 +77,8 @@ export const PIECE_JOINTE = 'Déclaration du candidat (DC2)'
 // components/vault/ClassifyDocumentModal.tsx, components/project/LigneARemplir.tsx, RetirerDepot.tsx, components/common/SubscriptionWall.tsx, MettreAJourStatut.tsx + lib/etatAO.ts (CHOIX, D16),
 // routes/Dashboard.tsx (bilan), components/parametres/SuppressionCompte.tsx + lib/suppressionCompte.ts,
 // backend/services/rate_limit.py (patienter), lib/repriseEnvoi.ts (repriseEnvoi), lib/depotDossier.ts (deuxLotsReperes,
-// dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne).
+// dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne), components/project/LotOuvert.tsx
+// (changerDeLot), lib/lotsSuivis.ts (états, finAnalyse, finRedaction, autreLot), lib/coutAnalyse.ts (lancerDeux, lancerUne).
 export const PARCOURS_2 = {
   choisirPiece: 'Choisir',
   remplacerPiece: 'Remplacer',
@@ -129,6 +130,24 @@ export const PARCOURS_2 = {
   dejaAuDossier: '2 fichiers n’ont pas été ajoutés',
   questionRemplacer: 'Remplacer l’ancienne pièce ?',
   remplacerAncienne: 'Remplacer l’ancienne',
+  changerDeLot: 'changer de lot',
+  passerAutreLot: 'Passer à un autre lot',
+  lotAnalyse: 'Analysé',
+  memoireRedige: 'Mémoire rédigé',
+  analyseEnCours: 'analyse en cours',
+  redactionEnCours: 'rédaction en cours',
+  finAnalyse: 'L’analyse est terminée : ',
+  finRedaction: 'Le mémoire est rédigé : ',
+  autreLotOuvert: 'Un autre lot est maintenant ouvert : ',
+  modificationsGardees: 'Vos dernières modifications du mémoire sont enregistrées.',
+  autreLot: 'et 1 autre lot',
+  dialogueCout: 'Lancer l’analyse de ce dossier ?',
+  lancerDeux: 'Lancer (2 analyses)',
+  lancerUne: 'Lancer (1 analyse)',
+  attenteRedaction: 'Synorix rédige votre mémoire',
+  synorixAnalyse: 'Synorix analyse « ',
+  synorixRedige: 'Synorix rédige le mémoire de « ',
+  titreDePartie: 'Titre de la partie',
 }
 
 /** Les titres (h1) des écrans en plus. */

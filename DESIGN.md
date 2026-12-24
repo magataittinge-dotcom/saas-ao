@@ -373,7 +373,7 @@ Un seul jeu de composants, dans `frontend/src/components/ui/`, aux jetons seulem
 
 ### Surcouches (`Dialogue`, `DialogueConfirmation`, `Menu`, `Infobulle`, `Sheet`, `Message`, toast)
 - Un seul de chaque, sur Radix (piège de focus, Échap, retour du focus). Voile sans flou. Un dialogue ne sert qu'à interrompre ou protéger un geste ; une confirmation porte la question en titre et le verbe sur son bouton.
-- **Message** en ligne : là où le fait se produit, une seule fois (jamais sous le bouton et dans la barre du bas). **Toast** : en bas de l'écran, jamais sur la barre du haut. **Infobulle** : jamais un `title=` natif, jamais une information nécessaire.
+- **Message** en ligne : là où le fait se produit, une seule fois (jamais sous le bouton et dans la barre du bas). **Toast** : en bas de l'écran, jamais sur la barre du haut ; au téléphone, en haut tant qu'une fenêtre est ouverte, pour ne pas recouvrir ses boutons. **Infobulle** : jamais un `title=` natif, jamais une information nécessaire.
 
 ### Navigation
 - Barre latérale : cinq entrées (Accueil · Mes AO · Entreprise · Coffre-fort · Paramètres), icône et nom 11 px dessous, **sur une ligne** (le nom complet « Mon entreprise » reste le titre de la page, l'`aria-label` et l'entrée de Ctrl K). Active : fond `--surface-1`, texte `--text-1`, icône et barre de 3 px `--accent-ui`. Au téléphone : cinq onglets en bas, libellé d'une ligne, zones de 56 px, aucune action dedans.
@@ -386,6 +386,7 @@ Un seul jeu de composants, dans `frontend/src/components/ui/`, aux jetons seulem
 
 ### La coquille d'un AO (`routes/Project.tsx`, `StepProgress`, `GabaritEtape`, `BarreEtape`)
 - La barre du haut porte « Mes AO / nom de l'AO » ; une ligne de contexte (acheteur, lot, remise, et le crayon qui corrige sa date tant que l'AO est en cours) ; le fil des sept étapes (faite : coche verte ; active : anneau d'accent sur papier, jamais un aplat ; à venir : anneau gris) ; puis l'étape, dont le titre est le `h1`.
+- **Plusieurs lots** (`LotOuvert`, `lib/lotsSuivis.ts`) : quand l'entreprise répond à plusieurs lots, le nom du lot ouvert, dans la ligne de contexte, devient le menu « Vos lots » (où en est chacun : une icône et un mot, « Analyser un autre lot » en dernier). Tout l'écran est celui du lot ouvert ; ce que Synorix fait d'un autre lot tient dans une pastille à côté du nom, et sa fin dans un toast. Ailleurs (Mes AO, Accueil, Ctrl K), une rangée dit l'étape du lot ouvert et nomme les lots en court : « Lot 01 et 1 autre lot » ; la recherche trouve les noms de tous les lots.
 - Le bouton « ? » de l'en-tête déplie trois lignes **dans l'écran** : ce que montre l'écran, ce que vous avez à faire, les mots de l'écran (sigles de `lib/lexique.ts`). Ni bulle flottante, ni visite guidée, ni lien d'aide.
 - Une seule action principale : la barre du bas (flottante, sans verre) cède l'aplat au bouton de l'en-tête quand il existe. Le message d'échec d'une étape est posé une fois, sous l'en-tête.
 

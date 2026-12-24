@@ -18,7 +18,7 @@ def test_l_echec_de_la_redaction_dit_que_rien_n_est_decompte(client, db_session,
         raise RuntimeError("Connection error [tentatives 3/3]")
     monkeypatch.setattr(mm, "_lire_contexte_generation", _panne)
 
-    mm._run_memoire_job_corps("proj-redac-panne", test_org.id, test_user.id, {}, None, None)
+    mm._run_memoire_job_corps("proj-redac-panne", test_org.id, test_user.id, {}, None, None, "")
 
     db_session.expire_all()
     p = db_session.get(Project, "proj-redac-panne")

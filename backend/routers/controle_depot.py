@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session, defer
 
 from database import get_db
-from models.memoire import MemoireTechnique
 from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
@@ -19,6 +18,7 @@ from services.controle_fichiers_zip import (
     FichierAControler, controler_fichiers, ligne_memoire, limite_de_taille,
 )
 from services.exigences import exigences_pour_memoire
+from services.lots_suivis import memoire_du_lot
 from services.project_access import get_owned_project
 from services.rate_limit import limiter
 
@@ -46,7 +46,7 @@ def controle_des_fichiers(
     from services.raison_sociale import nom_entreprise_effectif
 
     project = get_owned_project(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project.id).first()
+    memoire = memoire_du_lot(db, project)
     project_docs = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project.id).all())
     checklist_items, docs_par_id = lire_les_lignes(db, project)

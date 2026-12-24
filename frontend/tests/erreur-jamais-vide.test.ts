@@ -69,7 +69,7 @@ const PLAFONDS: Record<string, number> = {
   'src/hooks/useVeille.ts': 1,
   'src/routes/Dashboard.tsx': 1,
   'src/routes/Projects.tsx': 1,
-  'src/routes/project/StepAnalysis.tsx': 2,
+  'src/routes/project/StepAnalysis.tsx': 1,
   'src/routes/project/StepLotSelection.tsx': 2,
   'src/routes/project/StepMemoire.tsx': 6,
   'src/routes/project/StepPlan.tsx': 1,

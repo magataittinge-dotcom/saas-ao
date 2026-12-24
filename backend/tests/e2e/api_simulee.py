@@ -12,6 +12,8 @@ ne s'appelle pas synorix_fin_*. La clé posée en mémoire (« simulee-e2e ») n
 Mesure : chaque appel simulé est ajouté à E2E_APPELS (JSON lignes : horodatage, type, modèle).
 Panne : si le fichier E2E_PANNE existe et contient « analyse », les appels de lecture du dossier
 lèvent l'erreur réseau du fournisseur (anthropic.APIConnectionError).
+Attente : tant que le fichier E2E_ATTENTE existe et contient « redaction », les appels de rédaction ne
+répondent pas (trois minutes au plus) : le test fait autre chose pendant que Synorix travaille.
 """
 from __future__ import annotations
 
@@ -61,14 +63,21 @@ def _noter(genre: str, modele: str) -> None:
         f.write(json.dumps({"t": time.time(), "genre": genre, "modele": modele}) + "\n")
 
 
-def _en_panne(genre: str) -> bool:
-    chemin = os.environ.get("E2E_PANNE")
-    if not chemin or not os.path.exists(chemin):
+def _demande(variable: str, genre: str) -> bool:
+    """Le fichier que nomme cette variable existe et cite le début de ce genre d'appel."""
+    chemin = os.environ.get(variable)
+    if not chemin:
         return False
     try:
         return genre.startswith(Path(chemin).read_text(encoding="utf-8").strip() or "-")
     except OSError:
         return False
+
+
+def _patienter(genre: str) -> None:
+    fin = time.monotonic() + 180
+    while _demande("E2E_ATTENTE", genre) and time.monotonic() < fin:
+        time.sleep(0.1)
 
 
 # ── Réponses écrites à la main ──────────────────────────────────────────────
@@ -210,7 +219,8 @@ class _Messages:
         import httpx
         genre, texte = repondre(kw)
         _noter(genre, str(kw.get("model", "")))
-        if _en_panne(genre):
+        _patienter(genre)
+        if _demande("E2E_PANNE", genre):
             raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.invalid/v1/messages"))
         return texte
 

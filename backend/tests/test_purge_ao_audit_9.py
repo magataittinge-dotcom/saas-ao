@@ -89,7 +89,7 @@ def _ecrire(racine, pid, rel="dce/rc.pdf", contenu=b"x" * 1000):
 
 
 def _dossier(db, pid, org_id, jours_supprime=40):
-    """Un AO tel qu'un client réel le laisse : pièce, exigence, checklist, mémoire, plan de mémoire, unité de quota."""
+    """Un AO tel qu'un client réel le laisse : pièce, exigence, checklist, mémoires de deux lots, plan de mémoire, unité de quota."""
     db.add(Project(id=pid, organization_id=org_id, name=f"AO secret {pid}",
                    deleted_at=None if jours_supprime is None else MAINTENANT - timedelta(days=jours_supprime)))
     db.flush()
@@ -98,7 +98,7 @@ def _dossier(db, pid, org_id, jours_supprime=40):
     exigence = ComplianceItem(project_id=pid, exigence_text="x", category="technique", priority="obligatoire",
                               status="non_couvert")
     db.add_all([piece, exigence,
-                MemoireTechnique(project_id=pid, content_json={"a": "b"}),
+                *(MemoireTechnique(project_id=pid, lot=lot, content_json={"a": "b"}) for lot in ("lot1", "lot2")),
                 PlanMemoire(project_id=pid, organization_id=org_id, lot="", parties=[]),
                 QuotaConsumption(organization_id=org_id, kind="analysis", project_id=pid, lot="")])
     db.flush()
@@ -159,7 +159,7 @@ def test_le_dossier_voisin_et_celui_d_une_autre_entreprise_ne_perdent_rien(db, r
     assert {p.id for p in db.query(Project).all()} == {"vivant", "recent", "ailleurs"}
     for pid in ("vivant", "recent", "ailleurs"):
         for modele in MODELES_DU_DOSSIER:
-            assert _reste(db, modele, pid) == 1, (pid, modele.__tablename__)
+            assert _reste(db, modele, pid) == (2 if modele is MemoireTechnique else 1), (pid, modele.__tablename__)
     assert all(f.exists() for f in fichiers)
 
 

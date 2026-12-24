@@ -20,7 +20,6 @@ from database import get_db, rendre_connexion
 from models.user import User
 from models.project import TYPE_AE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
-from models.memoire import MemoireTechnique
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import compter_passages_a_completer
 from services.raison_sociale import nom_entreprise_effectif
@@ -29,6 +28,7 @@ from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, Me
 from routers.auth import get_auth_user
 from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.heure_paris import aujourdhui
+from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 from services.sans_accents import sans_accents
 
@@ -63,7 +63,7 @@ UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
 router = APIRouter()
 
 
-def _memoire_info(db: Session, memoire: Optional[MemoireTechnique], organization_id: str) -> Optional[MemoireExportInfo]:
+def _memoire_info(db: Session, memoire, organization_id: str) -> Optional[MemoireExportInfo]:
     """Les comptes du mémoire (sections, pages, passages à compléter) : UNE source pour le détail d'export et pour Rédiger."""
     if not memoire:
         return None
@@ -94,8 +94,8 @@ def get_export_memoire_info(
     """Les seuls comptes du mémoire que lit Rédiger (« N passages à compléter », le nombre de pages) : les mêmes que
     `memoire_info` du détail d'export, sans les exigences, la checklist ni les pièces (Rédiger lisait 194 Ko de détail
     pour deux nombres). `null` sans mémoire. Projet d'une autre organisation : 404."""
-    _get_project_or_404(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    memoire = memoire_du_lot(db, project)
     return _memoire_info(db, memoire, user.organization_id)
 
 
@@ -119,7 +119,7 @@ def get_export_detail(
     # B1 — pièces du coffre jugées à la date du jour, comme dans le ZIP ; gardé une fois la réponse bâtie.
     # Celles de l'organisation seules (S2.3) : jamais le nom du document d'une autre via un lien périmé ou forgé.
     checklist_items, docs_lies = lire_les_lignes(db, project)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    memoire = memoire_du_lot(db, project)
     # Textes extraits non lus (seul celui du RC sert, chargé à la demande plus bas).
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
@@ -198,7 +198,7 @@ def get_export_summary(
     from services.exigences import requete_exigences_du_dossier
     compliance_items = requete_exigences_du_dossier(db, project).all()
     checklist_items = lignes_du_dossier(db, project_id).all()
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    memoire = memoire_du_lot(db, project)
 
     return ExportSummary(
         compliance_total=len(compliance_items),
@@ -216,12 +216,13 @@ def get_export_summary(
 def export_docx(
     request: Request,
     project_id: str,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
     project = _get_project_or_404(project_id, user.organization_id, db)
-
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    exiger_lot_ouvert(project, lot)
+    memoire = memoire_du_lot(db, project)
     if not memoire:
         raise HTTPException(status_code=404, detail="Mémoire non généré")
 
@@ -231,11 +232,11 @@ def export_docx(
     # Point 7 — SOURCE UNIQUE : même builder complet que /memoire/export-docx
     # (page de garde, organigramme, carte, logo). Le builder nu laissait le
     # bouton de l'étape Export produire un docx sans page de garde ni images.
-    from routers.memoire import build_project_memoire_docx
+    from routers.memoire import build_project_memoire_docx, nom_du_memoire
     from services.pdf_export import docx_numerote
     docx_bytes = build_project_memoire_docx(project, memoire, org, db)
 
-    filename = f"Memoire_Technique_{project.name.replace(' ', '_')}.docx"
+    filename = nom_du_memoire(project, memoire, "docx")
     ascii_name = filename.encode("ascii", errors="replace").decode("ascii")
     utf8_name = quote(filename, safe="")
     rendre_connexion(db)  # avant l'envoi (FastAPI ≥ 0.118, cf. database.py) et avant LibreOffice
@@ -253,6 +254,7 @@ def export_docx(
 def export_zip(
     request: Request,
     project_id: str,
+    lot: LotAffiche = None,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -268,7 +270,8 @@ def export_zip(
                           + user-completed offer documents (AE complété, tableaux de prix remplis)
     """
     project = _get_project_or_404(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
+    exiger_lot_ouvert(project, lot)
+    memoire = memoire_du_lot(db, project)
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project_id).all())

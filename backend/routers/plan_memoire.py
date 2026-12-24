@@ -23,6 +23,7 @@ from services import plan_memoire as service
 from services.audit_logger import log_action
 from services.document_tagger import get_documents_for_lot
 from services.exigences import exigences_pour_memoire
+from services.lots_suivis import LotAffiche, lot_de_la_demande, nom_du_lot
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
 from services.project_status import ensure_relaunchable
@@ -34,18 +35,13 @@ router = APIRouter()
 _CATEGORIES_ANNONCE = ("offre", "technique")
 
 
-def _lot_du_plan(project) -> str:
-    return (project.selected_lot or "")[:64]
-
-
-def _plan_enregistre(db: Session, project, org_id: str) -> Optional[PlanMemoire]:
+def _plan_enregistre(db: Session, project, org_id: str, lot: str) -> Optional[PlanMemoire]:
     return (db.query(PlanMemoire)
-            .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id,
-                    PlanMemoire.lot == _lot_du_plan(project))
+            .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id, PlanMemoire.lot == lot)
             .first())
 
 
-def _textes_du_dossier(db: Session, project, exigences: list) -> tuple[list[dict], list[dict]]:
+def _textes_du_dossier(db: Session, project, exigences: list, lot: str) -> tuple[list[dict], list[dict]]:
     """(textes à lire pour les parties annoncées, exigences pour la limite de pages), avec leur source."""
     textes, pour_limite = [], []
     for e in exigences:
@@ -56,7 +52,7 @@ def _textes_du_dossier(db: Session, project, exigences: list) -> tuple[list[dict
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
     docs = (pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
             .filter(ProjectDocument.type.in_(("rc", "cctp"))).all())
-    retenus = get_documents_for_lot(docs, project.selected_lot, ids_lots)
+    retenus = get_documents_for_lot(docs, lot, ids_lots)
     # D-03 — les textes des pièces retenues en UNE requête (avant : une par pièce), dans l'ordre des pièces.
     par_id = dict(db.query(ProjectDocument.id, ProjectDocument.extracted_text)
                   .filter(ProjectDocument.id.in_([d.id for d in retenus])).all()) if retenus else {}
@@ -67,10 +63,12 @@ def _textes_du_dossier(db: Session, project, exigences: list) -> tuple[list[dict
     return textes, pour_limite
 
 
-def _reponse(db: Session, project, enregistre: Optional[PlanMemoire]) -> dict:
+def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire] = None) -> dict:
+    """Le plan que montre l'écran : celui de ce lot, enregistré, à défaut proposé."""
     org_id = project.organization_id
-    lues = exigences_pour_memoire(db, project)          # lues une fois pour les textes et les fiches (D-03)
-    textes, pour_limite = _textes_du_dossier(db, project, lues)
+    enregistre = enregistre or _plan_enregistre(db, project, org_id, lot)
+    lues = exigences_pour_memoire(db, project, lot)          # lues une fois pour les textes et les fiches (D-03)
+    textes, pour_limite = _textes_du_dossier(db, project, lues, lot)
     attendues = service.extraire_parties_attendues(textes)
     limite = limite_de_pages(pour_limite)
     plan = enregistre.parties if enregistre else service.proposer(project.criteres_jugement, attendues)
@@ -87,7 +85,7 @@ def _reponse(db: Session, project, enregistre: Optional[PlanMemoire]) -> dict:
     cfg = db.query(MemoireConfig).filter(MemoireConfig.organization_id == org_id).first()
     materiel = [l for l in (getattr(cfg, "materiel_liste", None) or []) if isinstance(l, dict)]
     par_exigences = plan_fiches.exigences_par_partie(plan, exigences)
-    par_cases = plan_fiches.propositions(plan, references, equipe, materiel, project.selected_lot_name)
+    par_cases = plan_fiches.propositions(plan, references, equipe, materiel, nom_du_lot(project, lot))
     for partie in corps["parties"]:
         partie["exigences"] = par_exigences.get(partie["cle"], [])
         partie["propose"] = par_cases.get(partie["cle"], {"references": [], "personnes": [], "materiel": []})
@@ -107,13 +105,12 @@ def _normaliser(payload: PlanMemoireIn) -> list[dict]:
         raise HTTPException(status_code=422, detail=str(e))
 
 
-def _enregistrer(db: Session, project, org_id: str, parties: list[dict], valider: bool) -> PlanMemoire:
+def _enregistrer(db: Session, project, org_id: str, lot: str, parties: list[dict], valider: bool) -> PlanMemoire:
     ligne = (db.query(PlanMemoire)
-             .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id,
-                     PlanMemoire.lot == _lot_du_plan(project))
+             .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id, PlanMemoire.lot == lot)
              .with_for_update().first())
     if ligne is None:
-        ligne = PlanMemoire(project_id=project.id, organization_id=org_id, lot=_lot_du_plan(project),
+        ligne = PlanMemoire(project_id=project.id, organization_id=org_id, lot=lot,
                             parties=parties, version=1, valide_le=None)
         db.add(ligne)
     elif ligne.parties != parties:
@@ -129,38 +126,43 @@ def _enregistrer(db: Session, project, org_id: str, parties: list[dict], valider
 
 @router.get("/{project_id}/plan-memoire")
 @limiter.limit("60/minute")
-def lire_plan(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+def lire_plan(request: Request, project_id: str, lot: LotAffiche = None, user: User = Depends(get_auth_user),
+              db: Session = Depends(get_db)):
+    """Le plan du lot que montre l'écran, même si un autre s'est ouvert depuis : il sera enregistré dans ce lot."""
     project = get_owned_project(project_id, user.organization_id, db)
-    return _reponse(db, project, _plan_enregistre(db, project, user.organization_id))
+    return plan_du_lot(db, project, lot_de_la_demande(project, lot))
 
 
 @router.put("/{project_id}/plan-memoire")
 @limiter.limit("60/minute")
-def enregistrer_plan(request: Request, project_id: str, payload: PlanMemoireIn,
+def enregistrer_plan(request: Request, project_id: str, payload: PlanMemoireIn, lot: LotAffiche = None,
                      user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Enregistre le plan du lot que montrait l'écran, même si un autre s'est ouvert depuis."""
     project = get_owned_project(project_id, user.organization_id, db)
     ensure_relaunchable(project)
-    ligne = _enregistrer(db, project, user.organization_id, _normaliser(payload), valider=False)
-    return _reponse(db, project, ligne)
+    lot = lot_de_la_demande(project, lot)
+    ligne = _enregistrer(db, project, user.organization_id, lot, _normaliser(payload), valider=False)
+    return plan_du_lot(db, project, lot, ligne)
 
 
 @router.post("/{project_id}/plan-memoire/valider")
 @limiter.limit("30/minute")
 def valider_plan(request: Request, project_id: str, payload: Optional[PlanMemoireIn] = Body(default=None),
-                 user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+                 lot: LotAffiche = None, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """Valide le plan : celui envoyé (enregistré d'abord), sinon le plan enregistré, sinon le plan proposé."""
     project = get_owned_project(project_id, user.organization_id, db)
     ensure_relaunchable(project)
+    lot = lot_de_la_demande(project, lot)
     if payload is not None:
         parties = _normaliser(payload)
     else:
-        existant = _plan_enregistre(db, project, user.organization_id)
+        existant = _plan_enregistre(db, project, user.organization_id, lot)
         if existant is not None:
             parties = existant.parties
         else:
-            textes, _ = _textes_du_dossier(db, project, exigences_pour_memoire(db, project))
+            textes, _ = _textes_du_dossier(db, project, exigences_pour_memoire(db, project, lot), lot)
             parties = service.proposer(project.criteres_jugement, service.extraire_parties_attendues(textes))
-    ligne = _enregistrer(db, project, user.organization_id, parties, valider=True)
+    ligne = _enregistrer(db, project, user.organization_id, lot, parties, valider=True)
     log_action(db, user, "memoire.plan_valide", target_type="project", target_id=project_id,
                extra={"version": ligne.version, "parties": len(parties)})
-    return _reponse(db, project, ligne)
+    return plan_du_lot(db, project, lot, ligne)

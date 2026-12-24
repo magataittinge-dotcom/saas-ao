@@ -13,6 +13,7 @@ import PartiePlanCarte from '@/components/plan/PartiePlanCarte'
 import PartiesHabituelles from '@/components/plan/PartiesHabituelles'
 import { ProposerFiches } from '@/components/plan/ProposerFiches'
 import { detailErreur, useFonctionsIA } from '@/lib/fonctionsIA'
+import { pourLeLot } from '@/lib/lotsSuivis'
 import { BarrePlan, BoutonPrincipalPlan, type EtatPlan } from '@/components/plan/ActionsPlan'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
@@ -53,11 +54,12 @@ export default function StepPlan({ project }: { project: Project }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const source = useSourceChamp(project.id)
-  const cle = ['plan-memoire', project.id]
+  const cle = ['plan-memoire', project.id, project.selected_lot]
+  const params = pourLeLot(project)
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: cle,
-    queryFn: async () => (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`)).data,
+    queryFn: async () => (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`, { params })).data,
     retry: false,
     staleTime: 0,
   })
@@ -93,13 +95,15 @@ export default function StepPlan({ project }: { project: Project }) {
   }, [queryClient, project.id])
 
   const enregistrer = useMutation({
+    scope: { id: `plan-${project.id}` },      // l'un après l'autre : un envoi plus ancien n'arrive jamais en dernier
     mutationFn: async (envoi: { liste: PartiePlan[]; version: number }) =>
-      (await api.put<VuePlan>(`/projects/${project.id}/plan-memoire`, corpsPlan(envoi.liste))).data,
+      (await api.put<VuePlan>(`/projects/${project.id}/plan-memoire`, corpsPlan(envoi.liste), { params })).data,
     onSuccess: (reponse, envoi) => { setErreur(null); lire(reponse, envoi.version) },
     onError: () => setErreur(MESSAGE_ECHEC),
   })
   const valider = useMutation({
-    mutationFn: async (liste: PartiePlan[]) => (await api.post<VuePlan>(`/projects/${project.id}/plan-memoire/valider`, corpsPlan(liste))).data,
+    scope: { id: `plan-${project.id}` },
+    mutationFn: async (liste: PartiePlan[]) => (await api.post<VuePlan>(`/projects/${project.id}/plan-memoire/valider`, corpsPlan(liste), { params })).data,
     onSuccess: (reponse) => { setErreur(null); lire(reponse, versionEnvoi.current); setModifie(false) },
     onError: (err) => {
       const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null
@@ -123,6 +127,10 @@ export default function StepPlan({ project }: { project: Project }) {
     return () => clearTimeout(minuteur)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parties, modifie])
+  // On quitte l'écran avant cet instant (une autre étape, un autre lot) : le dernier geste part quand même.
+  const partir = useRef<(() => void) | null>(null)
+  partir.current = modifie && parties && !valider.isPending ? () => enregistrer.mutate({ liste: parties, version: versionEnvoi.current }) : null
+  useEffect(() => () => partir.current?.(), [])
 
   const changer = (suivant: PartiePlan[]) => {
     versionEnvoi.current += 1
@@ -138,7 +146,7 @@ export default function StepPlan({ project }: { project: Project }) {
   const [propositions, setPropositions] = useState<Record<string, string> | null>(null)
   const proposer = useMutation({
     mutationFn: async () =>
-      (await api.post<{ propositions: Record<string, string> }>(`/projects/${project.id}/plan-memoire/proposer-voulu`, undefined, { timeout: 120_000 })).data,
+      (await api.post<{ propositions: Record<string, string> }>(`/projects/${project.id}/plan-memoire/proposer-voulu`, undefined, { params, timeout: 120_000 })).data,
     onSuccess: (r) => { setPropositions(r.propositions); setOuvertes((o) => new Set([...o, ...Object.keys(r.propositions)])) },
   })
   const laisserProposition = (c: string) => setPropositions((p) => {

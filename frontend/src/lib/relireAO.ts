@@ -20,8 +20,11 @@ export function relireCoffre(client: QueryClient): Promise<void> {
   return client.invalidateQueries({ predicate: ({ queryKey }) => ['documents', 'checklist', 'export-detail', 'dashboard-stats'].includes(String(queryKey[0])) })
 }
 
+/** Les mêmes pour tous les lots : l'AO, la liste de ses lots, les fichiers de son dossier. */
+const COMMUNES = ['projects', 'project-documents']
+
 /** Un autre lot est ouvert : ce qui a été lu parlait du précédent. Rien n'en reparaît, même le temps de relire. */
-export function oublierLeLot(client: QueryClient, id: string): Promise<void> {
-  client.removeQueries({ type: 'inactive', predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id) })
-  return relireAO(client, id)
+export function oublierLeLot(client: QueryClient, id: string): void {
+  void client.invalidateQueries({ queryKey: ['projects'], exact: true, refetchType: 'none' })
+  void client.resetQueries({ predicate: ({ queryKey }) => !COMMUNES.includes(String(queryKey[0])) && queryKey.includes(id) })
 }

@@ -15,9 +15,10 @@
  *   - title         : la phrase de Synorix (« Synorix lit votre dossier »)
  *   - avis          : la phrase rassurante (« Vous pouvez fermer cette page : … »), seulement si c'est vrai
  *   - onArrierePlan : « Continuer en arrière-plan » (traitement détaché) ; onCancel : « Annuler »
+ *   - autreAction   : ce qu'on peut faire d'autre pendant ce temps (« Passer à un autre lot »), dans la fenêtre « modal »
  *   - erreur, uniteRendue, onRelancer : l'état d'erreur dit ce qui s'est passé, que l'unité est rendue, et propose de relancer
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AlertCircle, Check } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Bouton } from '@/components/ui/bouton'
@@ -47,6 +48,7 @@ interface Props {
   onCancel?: () => void
   /** Le traitement continue côté serveur : l'utilisateur peut quitter l'attente. */
   onArrierePlan?: () => void
+  autreAction?: ReactNode
   avis?: string
   /** Ce qui s'est passé, en une phrase (jamais le message brut du serveur). */
   erreur?: string
@@ -91,7 +93,7 @@ function etatEtape(step: StepDescriptor, currentStep: string | null, steps: Step
 
 export default function ProgressDisplay({
   steps, currentStep, progress, detail = '', phase = 'in_progress', variant = 'inline', title,
-  onCancel, onArrierePlan, libelleArrierePlan = 'Continuer en arrière-plan', avis, erreur, uniteRendue, onRelancer,
+  onCancel, onArrierePlan, libelleArrierePlan = 'Continuer en arrière-plan', autreAction, avis, erreur, uniteRendue, onRelancer,
 }: Props) {
   const [avancement, setAvancement] = useState(() => avancementSuivant(0, progress, phase))
   useEffect(() => { setAvancement((p) => avancementSuivant(p, progress, phase)) }, [progress, phase])
@@ -186,6 +188,7 @@ export default function ProgressDisplay({
       actions={!enErreur && !termine && (onArrierePlan || onCancel) ? (
         <>
           {onCancel && <Bouton variante="discret" onClick={onCancel}>Annuler</Bouton>}
+          {autreAction}
           {onArrierePlan && <Bouton variante="secondaire" onClick={onArrierePlan}>{libelleArrierePlan}</Bouton>}
         </>
       ) : undefined}>

@@ -36,6 +36,7 @@ from config import get_settings
 from services import file_storage
 from services.heure_paris import PARIS
 from services.journaux import motif
+from services.lots_suivis import nom_du_lot
 from services.suppression_compte import lignes_de_l_organisation
 
 logger = logging.getLogger(__name__)
@@ -109,7 +110,7 @@ class Contenu:
     entreprise: str = ""
     tables: list[tuple] = field(default_factory=list)              # [(table, condition)]
     fichiers: list[Fichier] = field(default_factory=list)
-    memoires: list[tuple[str, str]] = field(default_factory=list)  # [(AO, place dans l'archive)]
+    memoires: list[tuple[str, str]] = field(default_factory=list)  # [(mémoire, place dans l'archive)]
     places: dict[tuple, str] = field(default_factory=dict)         # (table, ligne, colonne) → place dans l'archive
     non_joints: list[str] = field(default_factory=list)
 
@@ -178,13 +179,15 @@ def preparer(db: Session, org_id: str) -> Contenu:
     """Ce que l'archive contiendra : les tables, et chaque fichier avec sa place. Aucun fichier n'est ouvert ici."""
     tables = [(t, c) for t, c in lignes_de_l_organisation(db, org_id) if t.name not in TABLES_INTERNES]
     par_nom = {t.name: (t, c) for t, c in tables}
-    contenu, noms, dossiers_ao = Contenu(tables=tables), _Noms(), {}
+    contenu, noms, dossiers_ao, aos = Contenu(tables=tables), _Noms(), {}, {}
 
     org, condition = par_nom["organizations"]
     contenu.entreprise = db.execute(select(org.c.name).where(condition)).scalar() or ""
     if "projects" in par_nom:
         ao, condition = par_nom["projects"]
-        for ligne in db.execute(select(ao.c.id, ao.c.name, ao.c.deleted_at).where(condition).order_by(ao.c.created_at)):
+        utiles = (ao.c.id, ao.c.name, ao.c.deleted_at, ao.c.selected_lot, ao.c.selected_lot_name, ao.c.lots_detectes, ao.c.lots_suivis)
+        for ligne in db.execute(select(*utiles).where(condition).order_by(ao.c.created_at)):
+            aos[ligne.id] = ligne
             dossiers_ao[ligne.id] = noms.donner("Appels d'offres/Corbeille" if ligne.deleted_at else "Appels d'offres",
                                                 ligne.name)
 
@@ -208,8 +211,9 @@ def preparer(db: Session, org_id: str) -> Contenu:
 
     if "memoires_techniques" in par_nom:
         memoire, condition = par_nom["memoires_techniques"]
-        for ao_id in db.execute(select(memoire.c.project_id).where(condition)).scalars():
-            contenu.memoires.append((ao_id, noms.donner(dossiers_ao[ao_id], "Mémoire technique", ".docx")))
+        for ligne in db.execute(select(memoire.c.id, memoire.c.project_id, memoire.c.lot).where(condition).order_by(memoire.c.lot)):
+            nom = ", ".join(filter(None, ("Mémoire technique", nom_du_lot(aos[ligne.project_id], ligne.lot))))
+            contenu.memoires.append((ligne.id, noms.donner(dossiers_ao[ligne.project_id], nom, ".docx")))
     return contenu
 
 
@@ -279,15 +283,14 @@ def _lignes_json(sessions, table, condition, places: dict) -> Iterator[bytes]:
         yield b"\n]\n"
 
 
-def _memoire_word(sessions, ao_id: str) -> bytes:
+def _memoire_word(sessions, memoire_id: str) -> bytes:
     from models.memoire import MemoireTechnique
     from models.organization import Organization
-    from models.project import Project
     from routers.memoire import build_project_memoire_docx
 
     with _UN_WORD_A_LA_FOIS, sessions() as db:
-        ao = db.get(Project, ao_id)
-        memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == ao_id).one()
+        memoire = db.get_one(MemoireTechnique, memoire_id)
+        ao = memoire.project
         # Sans la carte : elle interroge le service de l'IGN, une fois par mémoire.
         return build_project_memoire_docx(ao, memoire, db.get(Organization, ao.organization_id), db, carte=False)
 
@@ -327,9 +330,9 @@ def archive(contenu: Contenu, sessions=None) -> Iterator[bytes]:
                     reste -= len(octets)
                     yield tuyau.vider()
 
-        for ao_id, nom in contenu.memoires:
+        for memoire_id, nom in contenu.memoires:
             try:
-                octets = _memoire_word(sessions, ao_id)
+                octets = _memoire_word(sessions, memoire_id)
             except Exception as exc:
                 renoncer(nom, exc)
                 continue
@@ -359,7 +362,7 @@ def _lisez_moi(entreprise: str, sujets: list[tuple[str, str]], non_joints: list[
         "VOS DONNÉES SYNORIX",
         f"{entreprise}, archive du {maintenant:%d/%m/%Y à %H:%M}.".removeprefix(", "),
         "",
-        "Appels d'offres/ : un dossier par appel d’offres, avec les pièces reçues, les pièces remplies et le mémoire en Word.",
+        "Appels d'offres/ : un dossier par appel d’offres, avec les pièces reçues, les pièces remplies et le mémoire de chaque lot, en Word.",
         "Coffre-fort/ : vos documents.",
         "Entreprise/ : votre logo.",
         "Données/ : tout ce qui est enregistré dans votre espace, au format JSON (texte UTF-8), un fichier par sujet :",

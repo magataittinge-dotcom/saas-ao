@@ -19,7 +19,7 @@ from models.project import TYPE_DPGF, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services import couts_ia, plafonds_ia, points_eclaircir as pe
+from services import activite_ao, couts_ia, plafonds_ia, points_eclaircir as pe
 from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
@@ -103,8 +103,8 @@ def date_limite_questions(project_id: str, user: User = Depends(get_auth_user), 
 async def preparer_points(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """« Préparer les questions » : Haiku 4.5 sur les seuls passages utiles du dossier. Ne décompte aucune unité."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    if project.processing_status in ("analyzing", "generating"):
-        raise HTTPException(status_code=409, detail="Une opération est déjà en cours pour cet appel d'offres : réessayez dans un instant.")
+    if project.processing_status in (activite_ao.ANALYSE, activite_ao.REDACTION):       # l'analyse d'un autre lot les effacerait
+        raise HTTPException(status_code=409, detail=activite_ao.msg_occupe(project.processing_status, "préparer les questions"))
     docs = pieces_recues(db, project_id).all()
     pieces = _pieces_du_projet(docs, project.selected_lot)
     if not pieces:

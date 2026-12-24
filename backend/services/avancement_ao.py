@@ -25,6 +25,7 @@ from schemas.project import AvancementAO, PiecesAO, UnitesAO
 from services.ai.checklist_matcher import lire_obligation, lire_phase, signature_requise
 from services.checklist_builder import DU_DOSSIER_OUVERT, lire_le_coffre, recaler_lignes_coffre
 from services.echeance import echeance_de, jour_de
+from services.lots_suivis import CLE_DU_LOT_OUVERT
 from services.vault_classifier import effective_expiry_date
 
 _COLONNES = (ChecklistItem.project_id, ChecklistItem.document_type_required, ChecklistItem.source_kind, ChecklistItem.document_group,
@@ -96,14 +97,12 @@ def avancements_par_projet(db: Session, organization_id: str, projets: Sequence[
 
     pieces = _pieces_a_reunir(db, organization_id, projets)
     plans = dict(
-        db.query(PlanMemoire.project_id, func.max(PlanMemoire.valide_le))
-        .filter(PlanMemoire.organization_id == organization_id, PlanMemoire.project_id.in_(ids))
-        .group_by(PlanMemoire.project_id)
+        db.query(PlanMemoire.project_id, PlanMemoire.valide_le).join(Project, Project.id == PlanMemoire.project_id)
+        .filter(PlanMemoire.organization_id == organization_id, PlanMemoire.project_id.in_(ids), PlanMemoire.lot == CLE_DU_LOT_OUVERT)
     )
     memoires = dict(
-        db.query(MemoireTechnique.project_id, func.max(MemoireTechnique.generated_at))
-        .filter(MemoireTechnique.project_id.in_(ids))
-        .group_by(MemoireTechnique.project_id)
+        db.query(MemoireTechnique.project_id, MemoireTechnique.generated_at).join(Project, Project.id == MemoireTechnique.project_id)
+        .filter(MemoireTechnique.project_id.in_(ids), MemoireTechnique.lot == CLE_DU_LOT_OUVERT)
     )
 
     return {

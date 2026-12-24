@@ -7,6 +7,7 @@ import { Infobulle } from '@/components/ui/infobulle'
 import { Message } from '@/components/ui/message'
 import { PastilleEtat } from '@/components/ui/pastille'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { annoncer } from '@/components/ui/toast'
 import RewritePassageBar, { type PassageSelection } from '@/components/project/RewritePassageBar'
 import { BlocMemoire } from '@/components/memoire/BlocsMemoire'
 import { GESTES, appliquerGeste, type Geste } from '@/lib/memoireEdition'
@@ -33,10 +34,12 @@ const ICONES_GESTES: Record<Geste, LucideIcon> = { titre: Heading, gras: Bold, i
  * Enregistrement automatique trois secondes après la dernière frappe ; fermer avec des modifications demande confirmation.
  */
 export default function EditeurMemoire({
-  content, projectId, onSave, onClose,
+  content, projectId, lot, onSave, onClose,
 }: {
   content: MemoireContent
   projectId: string
+  /** Le lot de ce mémoire (vide : le dossier entier). */
+  lot: string
   /** Enregistre le mémoire relu depuis l'éditeur ; échoue (promesse rejetée) si le serveur refuse. */
   onSave: (contenu: MemoireContent) => Promise<void>
   onClose: () => void
@@ -63,6 +66,15 @@ export default function EditeurMemoire({
   const structureRef = useRef(structure)
   structureRef.current = structure
   const modifie = raw !== enregistre
+  // Ce qu'il reste à enregistrer, si l'éditeur disparaît sans qu'on l'ait fermé : un collègue ouvre un autre lot, le navigateur recule.
+  const reste = useRef<(() => Promise<void>) | null>(null)
+  reste.current = modifie ? () => onSave(depuisMarkdown(raw, content)) : null
+  useEffect(() => () => {
+    void reste.current?.().then(
+      () => annoncer('Vos dernières modifications du mémoire sont enregistrées.', 'succes'),
+      () => annoncer('Vos dernières modifications du mémoire n’ont pas pu s’enregistrer.', 'erreur'),
+    )
+  }, [])
 
   const enregistrer = useCallback(async (texte: string): Promise<boolean> => {
     if (enCoursRef.current) return false
@@ -70,6 +82,7 @@ export default function EditeurMemoire({
     setEtat('en_cours')
     try {
       await onSaveRef.current(depuisMarkdown(texte, content))
+      reste.current = null
       setEnregistre(texte)
       setHeure(new Date())
       setEtat('enregistre')
@@ -183,7 +196,7 @@ export default function EditeurMemoire({
             })}
           </div>
           {/* C9b — réécriture ciblée (agit sur le paragraphe où l'on écrit, et sur lui seul) */}
-          <RewritePassageBar projectId={projectId} selection={selection} onApply={applyRewrite} />
+          <RewritePassageBar projectId={projectId} lot={lot} selection={selection} onApply={applyRewrite} />
         </div>
 
         <div data-texte-memoire="" className="min-h-0 flex-1 overflow-y-auto px-5 py-8 max-md:py-6">
@@ -205,7 +218,7 @@ export default function EditeurMemoire({
           enCours={etat === 'en_cours'}
           onConfirmer={async () => { if (await enregistrer(raw)) onClose(); else setConfirmerFermeture(false) }}
         >
-          <Bouton variante="lien" className="justify-self-start" onClick={onClose}>Fermer sans enregistrer</Bouton>
+          <Bouton variante="lien" className="justify-self-start" onClick={() => { reste.current = null; onClose() }}>Fermer sans enregistrer</Bouton>
         </DialogueConfirmation>
       </SheetContent>
     </Sheet>

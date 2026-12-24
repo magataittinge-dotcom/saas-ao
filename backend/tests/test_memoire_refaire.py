@@ -146,7 +146,7 @@ def _projet(db, org_id, pid=PID, avec_memoire=True, statut="en_cours"):
     db.add(ProjectDocument(project_id=pid, type="rc", file_url="x", file_name="rc.pdf",
                            extracted_text="Règlement de consultation. " * 30))
     if avec_memoire:
-        db.add(MemoireTechnique(project_id=pid, version=3, content_json=json.loads(json.dumps(CONTENU)),
+        db.add(MemoireTechnique(project_id=pid, lot="lot1", version=3, content_json=json.loads(json.dumps(CONTENU)),
                                 variables={"nb_ouvriers": 4}, profile_overrides=None))
     db.commit()
 
