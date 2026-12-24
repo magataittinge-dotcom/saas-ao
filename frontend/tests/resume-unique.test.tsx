@@ -62,7 +62,8 @@ test('V3 : plus de tuile « Pénalités de retard » ; la décision ne garde qu�
   assert.match(decision, /comp\.id === PENALITES \? \(/, 'la ligne des pénalités n’affiche pas son explication chiffrée')
   const tresorerie = sansCommentaires(lire('src/components/project/TresorerieCard.tsx'))
   assert.match(tresorerie, /id=\{ID_TRESORERIE\}/, 'le bloc porte l’ancre vers laquelle le lien mène')
-  assert.match(tresorerie, /scrollIntoView/)
+  assert.match(tresorerie, /voirTresorerie = \(\): void => allerA\(ID_TRESORERIE\)/)
+  assert.match(lire('src/lib/allerA.ts'), /getElementById\(id\)\?\.scrollIntoView\(\{ behavior: reduit \? 'auto' : 'smooth'/)
 })
 
 test('V3 : la carte « L’AO en 30 secondes » ne dit jamais les pénalités', async () => {

@@ -17,11 +17,14 @@ import { type FieldSource, type CriticalFieldsPayload } from '@/components/proje
 import { CarteAO30sVue, useFaitsAO, useFaitsAOEnLecture } from '@/components/project/CarteAO30s'
 import PointsAEclaircir from '@/components/project/PointsAEclaircir'
 import AVerifierAvantEngagement from '@/components/project/AVerifierAvantEngagement'
+import ChangementsAcheteur from '@/components/project/ChangementsAcheteur'
 import { voirTresorerie } from '@/components/project/TresorerieCard'
 import { GabaritEtape, SectionEtape, BarreEtape, ActionsBarre, ActionsBarreTel, BilanBarre, BoutonSuite } from '@/components/etape'
 import { Squelette } from '@/components/ui/squelette'
 import { enumerer } from '@/components/etape/LectureNonFaite'
 import { EtapeSansAnalyse } from '@/components/project/EtapeSansAnalyse'
+import { exigencesDesAdditifs, pointsChanges } from '@/lib/additifs'
+import { allerA } from '@/lib/allerA'
 import { pointsAVerifier } from '@/lib/resumeAO'
 import TresorerieCard from '@/components/project/TresorerieCard'
 import SynorixScoreCard from '@/components/project/SynorixScoreCard'
@@ -101,6 +104,7 @@ export default function StepAnalysis({ project }: Props) {
   // 1.16 — ce qui n'a pas abouti est dit (source introuvable, document qui ne s'ouvre pas, relance)
   const [avis, setAvis] = useState<{ message: string } | null>(null)
   const idDetailLot = useId()
+  const idExigences = useId()
   const [relanceEnCours, setRelanceEnCours] = useState(false)
   // 1a-3 — la relance annonce son coût comme le premier lancement : au-delà d'une analyse, elle attend la confirmation.
   const [relanceAConfirmer, setRelanceAConfirmer] = useState<Extract<IssueLancement, { issue: 'confirmer' }> | null>(null)
@@ -251,6 +255,8 @@ export default function StepAnalysis({ project }: Props) {
     () => pointsAVerifier(critiques?.fields, project.infos_marche, items),
     [critiques, project.infos_marche, items],
   )
+  const changes = useMemo(() => pointsChanges(project, critiques?.fields), [project, critiques])
+  const desAdditifs = useMemo(() => exigencesDesAdditifs(items, projectDocs), [items, projectDocs])
   const phraseDocuments = lotFilterInfo
     ? phraseDocumentsAnalyses({ analyses: lotFilterInfo.included.length, informations: lotFilterInfo.informations, autresLots: lotFilterInfo.autresLots })
     : null
@@ -424,6 +430,9 @@ export default function StepAnalysis({ project }: Props) {
         )}
       </div>
 
+      <ChangementsAcheteur points={changes} exigences={desAdditifs} onVoir={voirSource}
+        onVoirExigences={(piece) => { setSearch(piece); allerA(idExigences) }} />
+
       <AVerifierAvantEngagement points={aVerifier} onVoir={voirSource} onVoirPenalites={voirTresorerie} />
 
       {/* ── TRÉSORERIE (C19) + RÉTRO-PLANNING (C20) : cartes sœurs, mêmes têtes, même hauteur (jury, tour 3) ── */}
@@ -471,7 +480,7 @@ export default function StepAnalysis({ project }: Props) {
         )}
         {phraseDocuments?.detail && <p className="max-w-2xl text-xs text-fg-3">{phraseDocuments.detail}</p>}
 
-        <div className={selection ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : undefined}>
+        <div id={idExigences} className={cn('scroll-mt-20', selection && 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]')}>
           <div className={selection ? 'min-w-0 space-y-3 lg:pb-24' : 'min-w-0 space-y-3'}>
             <ChampRecherche
               value={search}
@@ -492,9 +501,10 @@ export default function StepAnalysis({ project }: Props) {
               />
             ) : (
               <div className="space-y-3">
+                {/* Une recherche ouvre les catégories où elle trouve ; effacée, elles se replient. */}
                 {Object.entries(grouped).map(([cat, catItems]) => (
                   <ExigenceSection
-                    key={cat}
+                    key={search.trim() ? `${cat}-recherche` : cat}
                     category={cat as ComplianceCategory}
                     items={catItems}
                     onOpenSource={openSourceDocument}

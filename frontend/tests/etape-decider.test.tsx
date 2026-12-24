@@ -81,7 +81,7 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(par.garanties.source?.document, 'CCAP-demo.pdf')
   const html = renderToStaticMarkup(<AVerifierAvantEngagement points={points} onVoir={() => undefined} onVoirPenalites={() => undefined} />)
   assert.match(html, /À vérifier avant de vous engager/)
-  assert.equal((html.match(/data-a-verifier=/g) ?? []).length, 6)
+  assert.equal((html.match(/data-fait=/g) ?? []).length, 6)
   assert.match(html, /Voir les pénalités/)
   assert.doesNotMatch(html, /manquant|incomplet|absent/i)
   assert.deepEqual(pointsAVerifier(null, null, []), [])

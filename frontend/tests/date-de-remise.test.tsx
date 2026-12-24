@@ -60,11 +60,14 @@ test('la ligne de l\'AO : la pastille et son crayon ; un dossier lu sans date de
 test('le formulaire : la date suivie, et celle du règlement quand c\'en est une autre', () => {
   const envoi = { isPending: false, mutate: () => {} } as unknown as React.ComponentProps<typeof FormulaireRemise>['envoi']
   const depart = saisieDepuisRemise({ date: '2026-04-03', heure: '16h30' })
-  const html = rendre(<FormulaireRemise id="f" libelle="Date de remise" depart={depart} dossier={{ date: '2026-03-20', heure: '12h00' }} envoi={envoi} onFait={() => {}} />)
+  const html = rendre(<FormulaireRemise id="f" libelle="Date de remise" depart={depart} projet={{ echeance_dossier: { date: '2026-03-20', heure: '12h00' } }} envoi={envoi} onFait={() => {}} />)
   assert.match(html, /<form id="f"/)
   assert.deepEqual([...html.matchAll(/value="([^"]*)"/g)].map((m) => m[1]), ['03/04/2026', '16h30'])
   assert.match(texte(html), /Date de remise Heure \(facultatif\) Le règlement indique le vendredi 20 mars 2026, 12 h\. Reprendre cette date/)
-  assert.doesNotMatch(rendre(<FormulaireRemise id="f" libelle="Date de remise" depart={depart} dossier={null} envoi={envoi} onFait={() => {}} />), /règlement|Reprendre/)
+  const additifs = { date_limite_reponse: { piece: 'Additif n°1.pdf', extrait: 'reportée au 20 mars', avant: '2026-03-13' } }
+  assert.match(texte(rendre(<FormulaireRemise id="f" libelle="Date de remise" depart={depart} projet={{ echeance_dossier: { date: '2026-03-20', heure: null }, infos_marche: { additifs } }} envoi={envoi} onFait={() => {}} />)),
+    /« Additif n°1\.pdf » indique le vendredi 20 mars 2026\. Reprendre cette date/)
+  assert.doesNotMatch(rendre(<FormulaireRemise id="f" libelle="Date de remise" depart={depart} projet={{ echeance_dossier: null }} envoi={envoi} onFait={() => {}} />), /règlement|Reprendre/)
 })
 
 const REGLEMENT = { value: { date: '2026-03-20', heure: '12h00' }, source: { document: 'RC', page: 4, excerpt: 'au plus tard le 20 mars 2026 à 12h00' } }

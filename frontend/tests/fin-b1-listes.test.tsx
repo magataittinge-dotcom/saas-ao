@@ -106,8 +106,8 @@ test('Décider : « à vérifier » en liste sans pastille, jamais « 0 prête �
     { id: 'delai', libelle: 'Délai d’exécution', valeur: '8 mois', source: { document: 'CCAP-demo.pdf', page: 3, excerpt: null } },
     { id: 'validite', libelle: 'Validité de l’offre', valeur: '120 jours', source: null },
   ]} onVoir={() => undefined} />)
-  assert.match(html, /data-liste-a-verifier=""/)
-  assert.equal((html.match(/data-a-verifier=/g) ?? []).length, 2)
+  assert.match(html, /data-liste-de-faits=""/)
+  assert.equal((html.match(/data-fait=/g) ?? []).length, 2)
   assert.doesNotMatch(html, /data-etat=|À vérifier<|md:grid-cols-2/)
   assert.match(html, /CCAP-demo\.pdf · page 3/)
   const faits = construireCarteAO({ projet: { name: 'AO inventé' }, champs: null, pieces: [{ status: 'manquant' }, { status: 'manquant' }], maintenant: new Date(2026, 10, 10, 9) })

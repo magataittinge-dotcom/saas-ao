@@ -10,6 +10,7 @@
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
+import type { InfosMarche } from '@/types'
 
 export interface SourceFait {
   document: string
@@ -40,6 +41,7 @@ export interface ProjetCarte {
     lots?: string[] | null
     date_limite_reponse?: string | null
     duree_marche?: string | null
+    additifs?: InfosMarche['additifs']
   } | null
 }
 
@@ -91,8 +93,11 @@ export function dateLongue(iso: string): string {
   return `${JOURS[jour.getDay()]} ${Number(m[3])} ${MOIS[Number(m[2]) - 1]} ${m[1]}`
 }
 
-/** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre. */
-export const rappelReglement = (r: EcheanceSource): string => `Le règlement indique le ${dateLongue(r.date)}${r.heure ? `, ${r.heure}` : ''}.`
+/** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre ; un additif qui l'a changée est nommé. */
+export function rappelReglement(r: EcheanceSource, infos: ProjetCarte['infos_marche']): string {
+  const additif = infos?.additifs?.date_limite_reponse?.piece
+  return `${additif ? `«\u00a0${additif}\u00a0»` : 'Le règlement'} indique le ${dateLongue(r.date)}${r.heure ? `, ${r.heure}` : ''}.`
+}
 
 /** Le même jour, et la même heure ou aucune : le règlement dit la même chose, et il donne l'heure et la source. */
 const memeRemise = (suivie: EcheanceSource, reglement: EcheanceSource): boolean =>
@@ -111,6 +116,11 @@ function tempsRestant(source: EcheanceSource, maintenant: Date): { texte: string
 }
 
 const texteNet = (v: string | null | undefined) => (v ?? '').replace(/\s+/g, ' ').trim()
+
+/** « Valeur technique 60 % · Prix 40 % ». Insécables (jury, tour 3 : « Valeur technique 50 » / « % » en fin de ligne à 390 px) :
+ *  le poids tient à son signe et au critère. Un règlement qui les classe sans les pondérer : les noms seuls. */
+export const listeCriteres = (criteres: readonly { nom: string; poids: number | null }[]): string =>
+  criteres.filter((c) => c && c.nom).map((c) => (c.poids == null ? texteNet(c.nom) : `${texteNet(c.nom)}\u00a0${c.poids}\u00a0%`)).join(' · ')
 
 export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
   const { projet, champs } = e
@@ -146,7 +156,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
       id: 'remise', libelle: 'Remise des offres',
       valeur: `${dateLongue(echeance.date)}${echeance.heure ? ` · ${echeance.heure}` : ''}`,
       reste: reste?.texte, action: reste?.action,
-      note: rappel ? rappelReglement(rappel) : undefined,
+      note: rappel ? rappelReglement(rappel, projet.infos_marche) : undefined,
       source: reglement ? lue?.source ?? null : null,
     })
   }
@@ -169,15 +179,8 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
   const comptes = comptesDetailles(e.pieces ?? [], echeance?.date ?? null)
   if (comptes.total > 0) faits.push({ id: 'pieces', libelle: 'Pièces', valeur: phraseComptesUtiles(comptes), action: comptes.pretes < comptes.total, comptes })
 
-  const criteres = (champs?.criteres?.value ?? projet.criteres_jugement ?? []).filter((c) => c && c.nom)
-  if (criteres.length > 0) {
-    faits.push({
-      id: 'criteres', libelle: 'Critères de jugement',
-      // Insécables (jury, tour 3 : « Valeur technique 50 » / « % » en fin de ligne à 390 px) : le poids tient à son signe et au critère.
-      valeur: criteres.map((c) => `${texteNet(c.nom)}\u00a0${c.poids}\u00a0%`).join(' · '),
-      source: champs?.criteres?.source ?? null, large: true,
-    })
-  }
+  const criteres = listeCriteres(champs?.criteres?.value ?? projet.criteres_jugement ?? [])
+  if (criteres) faits.push({ id: 'criteres', libelle: 'Critères de jugement', valeur: criteres, source: champs?.criteres?.source ?? null, large: true })
 
   const delai = texteNet(champs?.delai_execution?.value) || texteNet(infos.duree_marche)
   if (delai) {

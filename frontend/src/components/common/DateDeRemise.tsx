@@ -15,18 +15,19 @@ import { messageErreur } from '@/lib/erreurs'
  * `form={id}`. Une saisie illisible est dite à la sortie du champ (DESIGN.md) ; « Enregistrer » et la touche Entrée relisent
  * ce qui est écrit à cet instant. Le contenu d'un dialogue est monté à chaque ouverture : la saisie repart de `depart`.
  */
-export function FormulaireRemise({ id, libelle, depart, dossier, envoi, onFait }: {
+export function FormulaireRemise({ id, libelle, depart, projet, envoi, onFait }: {
   id: string
   libelle: string
   depart: SaisieRemise
-  /** Ce que dit le règlement, quand la date suivie en est une autre. */
-  dossier?: ProjetRemise['echeance_dossier']
+  /** Sa date, quand le dossier en donne une autre que la date suivie, est rappelée et se reprend d'un clic. */
+  projet?: Pick<ProjetRemise, 'echeance_dossier' | 'infos_marche'>
   envoi: ReturnType<typeof useChangerRemise>
   onFait: () => void
 }) {
   const [saisie, setSaisie] = useState(depart)
   const [erreurs, setErreurs] = useState<ErreursRemise>({})
   const [panne, setPanne] = useState<string | null>(null)
+  const dossier = projet?.echeance_dossier
   const changer = (s: SaisieRemise) => { setSaisie(s); setErreurs({}) }
   const quitter = (champ: keyof SaisieRemise) => {
     const lue = lireSaisieRemise(saisie)
@@ -57,7 +58,7 @@ export function FormulaireRemise({ id, libelle, depart, dossier, envoi, onFait }
       </div>
       {dossier && (
         <div className="grid justify-items-start gap-1 text-sm text-fg-2">
-          <p>{heureLisible(rappelReglement(dossier))}</p>
+          <p className="break-words">{heureLisible(rappelReglement(dossier, projet?.infos_marche))}</p>
           <Bouton variante="lien" disabled={envoi.isPending} onClick={() => changer(saisieDepuisRemise(dossier))}>Reprendre cette date</Bouton>
         </div>
       )}
@@ -79,7 +80,7 @@ export function ModifierDateRemise({ projet, ouvert, onOuvert }: { projet: Proje
         <Bouton onClick={() => onOuvert(false)} disabled={envoi.isPending}>Annuler</Bouton>
         <Bouton variante="principal" type="submit" form={idFormulaire} enCours={envoi.isPending} libelleEnCours="Enregistrement…">Enregistrer</Bouton>
       </>}>
-      <FormulaireRemise id={idFormulaire} libelle="Date de remise" depart={saisieDepuisRemise(suivie)} dossier={projet.echeance_dossier}
+      <FormulaireRemise id={idFormulaire} libelle="Date de remise" depart={saisieDepuisRemise(suivie)} projet={projet}
         envoi={envoi} onFait={() => onOuvert(false)} />
     </Dialogue>
   )
