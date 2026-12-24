@@ -10,7 +10,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from models.checklist_item import ChecklistItem
-from models.project import PROJECT_DOC_TYPES, TYPE_DPGF, ProjectDocument
+from models.project import PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from services import dpgf_checker
 from services.checklist_builder import statut_du_depot, une_seule_generation
 from services.controle_formulaire import controle_formulaire_rempli
@@ -21,7 +21,8 @@ from services.journaux import motif as cause
 logger = logging.getLogger(__name__)
 
 _PAGES_LUES = 30
-_TABLEURS = (".xlsx", ".xlsm", ".xls", ".ods")
+_REMARQUES = 3          # écrites sur la ligne ; le rapport les garde toutes
+_TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf")
 
 
 def type_de(ligne: ChecklistItem) -> str:
@@ -32,27 +33,19 @@ def type_de(ligne: ChecklistItem) -> str:
 def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[str]) -> Optional[dict]:
     """Ce que la lecture du fichier relève ; None : rien à dire. Le texte lu n'est jamais conservé. Longue (jusqu'à trente
     pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même."""
-    extension = chemin.suffix.lower()
-    if extension == ".pdf":
+    releve: dict = {}
+    if chemin.suffix.lower() == ".pdf":
         try:
             texte, _pages, _avertissement = DocumentProcessor().extract_ex(chemin, chemin.name, _PAGES_LUES)
         except Exception as exc:        # extract_ex ne lève pas ; garde-fou
             logger.warning("Lecture d'un formulaire rempli impossible : %s", cause(exc))
             texte = ""
-        motif = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
-        return {"motif": motif} if motif else None
-    if type_ != TYPE_DPGF or extension not in _TABLEURS:
-        return None
-    try:
-        tableau = dpgf_checker.check_dpgf(chemin)
-    except Exception as exc:
-        logger.warning("Contrôle d'un tableau de prix impossible : %s", cause(exc))
-        return None
-    vides = tableau.get("nb_lignes_vides") or 0
-    if tableau.get("valid") and not vides:
-        return {"tableau": tableau}
-    suite = " · ".join(tableau.get("warnings", [])[:3])
-    return {"tableau": tableau, "motif": f"DPGF : {vides} {'lignes' if vides > 1 else 'ligne'} sans prix" + (f" — {suite}" if suite else "")}
+        releve["motif"] = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
+    if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
+        tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin)
+        if not tableau["valid"]:
+            releve["motif"] = " · ".join(tableau["warnings"][:_REMARQUES])
+    return {cle: valeur for cle, valeur in releve.items() if valeur} or None
 
 
 def deposer(db: Session, project_id: str, ligne_id: str, user, *, url: str, nom: str, taille: int,

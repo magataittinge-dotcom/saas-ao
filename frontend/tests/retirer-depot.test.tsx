@@ -32,10 +32,10 @@ test('un tableau de prix déposé porte son nom et un menu ; sans dépôt, ni l�
   assert.match(depose, /Remplacer le tableau/)
 })
 
-test('un tableau à corriger garde le nom de la pièce ; ce que le contrôle a relevé est dit dessous', () => {
-  const html = ecran([ligne({ status: 'warning', completed_project_doc_id: 'rempli', depot_nom: 'DPGF_lot3.xlsx', a_relire: true, motif: 'DPGF : 2 lignes sans prix' })])
+test('un tableau à relire garde le nom de la pièce ; pourquoi il l’est est dit dessous', () => {
+  const html = ecran([ligne({ status: 'warning', completed_project_doc_id: 'rempli', depot_nom: 'DPGF_lot3.pdf', a_relire: true, motif: 'Le texte de ce PDF ne se lit pas : relisez-le avant le dépôt.' })])
   assert.match(html, />Décomposition du prix \(DPGF\)</)
-  assert.match(html, /DPGF\u00a0: 2 lignes sans prix/)
+  assert.match(html, />Le texte de ce PDF ne se lit pas\u00a0: relisez-le avant le dépôt\.</)
   // une ligne sans libellé (contrôlée avant que le motif ait sa place) porte le nom de son type
   assert.match(ecran([ligne({ details: undefined })]), />Tableau des prix \(DPGF\)</)
 })

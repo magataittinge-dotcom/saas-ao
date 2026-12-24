@@ -21,8 +21,8 @@ def sans_note_regroupement(texte: Optional[str]) -> Optional[str]:
 
 def formulaire_a_relire(ligne) -> bool:
     """B7 — règle unique de « À relire » (ligne de checklist en base ou réponse) : un formulaire rempli déposé que le
-    contrôle n'a pas pu relier à l'entreprise (PDF sans la raison sociale ni le SIRET du profil, scan sans texte, DPGF
-    avec des lignes sans prix) ; pourquoi : ``motif``. Jamais bloquant : le fichier part dans le ZIP.
+    contrôle n'a pas pu relier à l'entreprise (PDF sans la raison sociale ni le SIRET du profil, scan sans texte), ou un
+    tableau de prix dont une ligne est à revoir ; pourquoi : ``motif``. Jamais bloquant : le fichier part dans le ZIP.
     Lue par GET /checklist, la réponse du dépôt et GET /export/detail : les écrans Pièces et Export disent la même chose."""
     return (ligne.source_kind == "dce_template" and bool(ligne.completed_project_doc_id)
             and ligne.status == "warning")
@@ -43,6 +43,17 @@ class ComplianceItemResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class TableauDePrix(BaseModel):
+    """Contrôle de forme d'un tableau de prix rempli (`services/dpgf_checker.check_dpgf`), sans avis sur un prix."""
+    valid: bool
+    warnings: list[str] = []        # à relire
+    notes: list[str] = []           # ce qui n'a pas été vérifié ou compté
+    total_ht: Optional[float] = None
+    nb_lignes: int = 0              # à chiffrer ; 0 : la forme n'est pas vérifiée
+    nb_lignes_remplies: int = 0
+    nb_lignes_vides: int = 0
 
 
 class ChecklistItemResponse(BaseModel):
@@ -75,6 +86,7 @@ class ChecklistItemResponse(BaseModel):
     depot_nom: Optional[str] = None
     # Pourquoi il est « À relire » (`ChecklistItem.motif`) ; `details` est le nom de la pièce, que le dépôt ne change pas.
     motif: Optional[str] = None
+    tableau: Optional[TableauDePrix] = None     # le tableau de prix déposé : ses lignes, son total, ce qui est à relire
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.
     depose_le: Optional[datetime] = None
     depose_par: Optional[str] = None
@@ -119,7 +131,7 @@ class ChecklistItemResponse(BaseModel):
     @property
     def a_relire(self) -> bool:
         """B7 — formulaire rempli déposé mais à relire avant le dépôt (PDF sans la raison sociale ni le SIRET du
-        profil, scan sans texte, DPGF avec des lignes sans prix) : pourquoi, dans ``motif``. Jamais bloquant."""
+        profil, scan sans texte, tableau de prix à relire) : pourquoi, dans ``motif``. Jamais bloquant."""
         return formulaire_a_relire(self)
 
 

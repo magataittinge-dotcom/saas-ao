@@ -1,0 +1,428 @@
+"""Contrôle de forme d'un tableau de prix rempli (DPGF, BPU, DQE) : ni fausse alerte, ni « vérifié » sur un tableau vide.
+
+Les tableaux sont inventés ; leurs colonnes, leurs totaux et leurs habitudes viennent de vrais tableaux publiés par des acheteurs
+(titres de chapitre, « Qté ent. », « N° de Prix », TVA et TTC par bâtiment, options après le total, « Inclus » dans la quantité)."""
+import io
+
+import pytest
+
+from services.dpgf_checker import check_dpgf
+from tests.test_tableurs_lecture import _ods, _xlsx
+
+ENTETE = ["N°", "Désignation des ouvrages", "U", "Qté", "P.U. HT", "Montant HT"]
+FACADE = [
+    ["Commune de Test"], ["LOT 05 : REVÊTEMENT DE FAÇADE"], [],
+    ENTETE,
+    ["1", "TRAVAUX PRÉPARATOIRES"],
+    ["1.1", "Installation de chantier", "Ft", 1, 2500, 2500],
+    ["1.2", "Échafaudage de pied", "m²", 420, 11.5, 4830],
+    [None, "Sous-total chapitre 1", None, None, None, 7330],
+    ["2", "RAVALEMENT"],
+    ["2.1", "Enduits"],
+    ["2.1.1", "Enduit monocouche gratté", "m²", 420, 32, 13440],
+    ["2.1.2", "Nota : y compris raccords"],
+    [None, "Sous-total chapitre 2", None, None, None, 13440],
+    [None, "TOTAL HT", None, None, None, 20770],
+    [None, "T.V.A. 20 %", None, None, None, 4154],
+    [None, "TOTAL T.T.C.", None, None, None, 24924],
+]
+
+
+@pytest.fixture
+def controle(tmp_path):
+    """Le rapport d'un classeur : {onglet: lignes}, ou les lignes du seul onglet."""
+    def verifier(lignes, cache=None):
+        chemin = tmp_path / "tableau.xlsx"
+        chemin.write_bytes(_xlsx(lignes if isinstance(lignes, dict) else {"Lot 05": lignes}, cache))
+        return check_dpgf(chemin)
+    return verifier
+
+
+def _comptes(rapport):
+    return rapport["nb_lignes"], rapport["nb_lignes_remplies"], rapport["nb_lignes_vides"]
+
+
+def _modifie(lignes, numero, *cellules):
+    """La ligne `numero` du tableur (à partir de 1), avec d'autres valeurs en fin de ligne."""
+    copie = [list(l) for l in lignes]
+    ligne = copie[numero - 1]
+    ligne[len(ligne) - len(cellules):] = cellules
+    return copie
+
+
+# ─── Un tableau bien rempli ne reçoit aucune remarque ─────────────────────────
+
+def test_un_tableau_a_chapitres_bien_rempli_ne_recoit_aucune_remarque(controle):
+    """Quatre titres et une note passaient pour des « montants vides », et le total TTC pour une somme fausse."""
+    rapport = controle(FACADE)
+    assert (rapport["valid"], rapport["warnings"]) == (True, [])
+    assert _comptes(rapport) == (3, 3, 0)
+    assert rapport["total_ht"] == 20770         # le total hors taxes affiché, pas le TTC
+
+
+def test_un_bordereau_de_prix_en_chiffres_et_en_lettres(controle):
+    """La dernière colonne n'est pas un montant : « prix en lettres » donnait « montant vide » à chaque ligne."""
+    rapport = controle([
+        ["N°", "Désignation", "Unité", "Prix unitaire HT en chiffres", "Prix unitaire HT en toutes lettres"],
+        ["1", "TERRASSEMENTS"],
+        ["1.1", "Fouille en rigole", "m³", 38.5, "trente-huit euros et cinquante centimes"],
+        ["1.2", "Évacuation des terres", "m³", 22, None],
+        ["1.3", "Remblai d'apport", "m³", None, "dix-neuf euros"],
+    ])
+    assert (rapport["valid"], _comptes(rapport), rapport["total_ht"]) == (True, (3, 3, 0), None)
+
+
+def test_le_numero_de_prix_n_est_pas_un_prix(controle):
+    bpu = [["N° de Prix", "Désignation des ouvrages", "U", "P.U. H.T."],
+           ["1", "Installation et signalisation de chantier", "F", None],
+           ["2", "Rabotage-fraisage", "mètre carré", 4.2]]
+    dqe = [["Désignation", "N° de prix du BPU", "U", "Quantité", "PU HT", "Total HT"],
+           ["Installation et signalisation de chantier", 1, "F", 1, None, None],
+           ["Rabotage-fraisage", 2, "m²", 100, 4.2, 420]]
+    for tableau in (bpu, dqe):
+        rapport = controle(tableau)
+        assert _comptes(rapport) == (2, 1, 1)
+        assert rapport["warnings"] == ["1 ligne sans prix : ligne 2 (Installation et signalisation de chantier)"]
+
+
+@pytest.mark.parametrize("entete", [
+    # l'en-tête sur deux lignes, cellules fusionnées
+    [["N°", "Désignation", "U", "Qté", "Prix HT", None], [None, None, None, None, "Unitaire", "Total"]],
+    [["N°", "Désignation", "Quantités", None, "Prix unitaire", "Montant"], [None, None, "U", "Qté"]],
+    [[None, None, None, None, "Prix HT (€)", None], ["N°", "Désignation", "U", "Qté", "Unitaire", "Total"]],
+    [["N° art.", "DÉSIGNATION", "Unité de mesure", "Quantités établies par l'Entreprise", "PU", "MONTANT TOTAL HT"]],
+    [["N° DÉSIGNATION DES OUVRAGES", None, "U", "Q", "P.U.H.T.", "P.T.H.T."]],
+    [["DÉCOMPOSITION DU PRIX GLOBAL ET FORFAITAIRE", None, "U", "Nbre", "Prix € HT", "Montant € HT"]],
+], ids=["groupe-prix", "groupe-quantites", "groupe-au-dessus", "quantites-entreprise", "lettres-separees", "sans-designation"])
+def test_les_en_tetes_des_acheteurs_se_reconnaissent(controle, entete):
+    lignes = [["1", "Dépose de la couverture", "m²", 120, 18, 2160], ["2", "Pose de bac acier", "m²", 120, None, None],
+              [None, "MONTANT TOTAL H.T.", None, None, None, 2160]]
+    if entete[0][0] and entete[0][1] is None:       # le numéro et la désignation partagent la première colonne
+        lignes = [[f"{l[0] or ''} {l[1]}".strip(), None, *l[2:]] for l in lignes]
+    rapport = controle(entete + lignes)
+    assert _comptes(rapport) == (2, 1, 1), rapport
+    assert len(rapport["warnings"]) == 1 and f"ligne {len(entete) + 2}" in rapport["warnings"][0]
+
+
+def test_les_colonnes_de_l_entreprise_et_les_observations(controle):
+    """« Qté » de l'acheteur, « Qté ent. » laissée vide, observations en dernière colonne."""
+    rapport = controle([
+        ["N°", "Désignation", "Réf. et Obs. de l'entreprise", "U", "Qté", "Qté ent.", "P. Unitaire", "Montant HT", "Observations"],
+        ["1.2.1", "SÉCURITÉ ET PROTECTION DE LA SANTÉ"],
+        ["1.2.1.1", "Plan d'installation de chantier", None, "ft", 1, None, 350, 350, None],
+        ["1.2.1.2", "Clôture de chantier", "Heras", "ml", 20, 24, 15, 360, "24 ml relevés sur place"],
+        [None, "Sous-Total HT de SÉCURITÉ ET PROTECTION DE LA SANTÉ", None, None, None, None, None, 710],
+        [None, "MONTANT HT DU LOT N° 1 - GROS-ŒUVRE", None, None, None, None, None, 710],
+    ])
+    assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (2, 2, 0), 710)
+
+
+def test_les_colonnes_et_les_lignes_de_taxes_restent_hors_du_compte(controle):
+    """« Montant HT | Montant TVA | Montant TTC » : un seul total hors taxes. Après la TVA, un « TOTAL » sans autre mot est toutes taxes comprises."""
+    rapport = controle([["N°", "Désignation", "U", "Qté", "PU HT", "Montant HT", "Montant TVA", "Montant TTC"],
+                        ["1", "Bardage", "m²", 100, 50, 5000, 1000, 6000], ["2", "Constat", "Ft", 1, 450, 450, 90, 540],
+                        [None, "TOTAL", None, None, None, 5450, 1090, 6540]])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 5450)
+    rapport = controle(FACADE[:-1] + [[None, "TOTAL", None, None, None, 24924]])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 20770)
+
+
+def test_les_totaux_par_batiment_puis_le_recapitulatif(controle):
+    """Chaque bâtiment a son total, sa TVA et son TTC ; le récapitulatif reprend les totaux, puis les additionne."""
+    rapport = controle([
+        ["§", "DESIGNATION", "U", "Q", "P.U.H.T.", "P.T.H.T."],
+        [None, "A/ BATIMENT ANNEXES"],
+        [None, "Filtre à tamis", "u", 1, 60, 60], [None, "Robinet de vidange", "u", 2, 20, 40],
+        [None, "Sous-total", None, None, None, 100],
+        [None, "Montant HT Alimentation AEP :", None, None, None, 100],
+        [None, "MONTANT TOTAL HT BATIMENT ANNEXES", None, None, None, 100],
+        [None, "T.V.A 20%", None, 0.2, None, 20], [None, "MONTANT TOTAL TTC BATIMENT ANNEXES", None, None, None, 120],
+        [None, "B/ CHAPELLES"],
+        [None, "Radiateur", "u", 3, 200, 600],
+        [None, "MONTANT TOTAL HT TRAVAUX CHAPELLES", None, None, None, 600],
+        [None, "T.V.A 20%", None, 0.2, None, 120], [None, "MONTANT TOTAL TTC TRAVAUX CHAPELLES", None, None, None, 720],
+        [None, "RÉCAPITULATIF"],
+        [None, "MONTANT TOTAL HT BATIMENT ANNEXES", None, None, None, 100],
+        [None, "MONTANT TOTAL HT TRAVAUX CHAPELLES", None, None, None, 600],
+        [None, "MONTANT TOTAL H.T.", None, None, None, 700],
+        [None, "T.V.A. 20%", None, None, None, 140], [None, "MONTANT TOT T.T.C.", None, None, None, 840],
+    ])
+    assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (3, 3, 0), 700)
+
+
+def test_les_options_apres_le_total(controle):
+    """L'option a son propre total : ni compté dans celui du marché, ni signalé."""
+    rapport = controle(FACADE + [
+        [None, "OPTION 1 : DÉPLACEMENT DES DESCENTES"],
+        ["3.1", "Dépose et repose des descentes", "ml", 30, 20, 600],
+        [None, "SOUS-TOTAL OPTION 1 – HT", None, None, None, 600],
+        [None, "TOTAL OPTION 2 – HT", None, None, None, 0],
+    ])
+    assert (rapport["warnings"], _comptes(rapport)) == ([], (4, 4, 0))
+
+
+def test_une_option_dans_le_chapitre_reste_hors_du_total(controle):
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Option : bardage laqué", "m²", 100, 8, 800],
+                        [None, "TOTAL HT", None, None, None, 5000]])
+    assert (rapport["warnings"], _comptes(rapport)) == ([], (2, 2, 0))
+
+
+def test_les_sous_totaux_en_tete_de_chapitre_et_les_forfaits_sans_unite(controle):
+    en_tete = [ENTETE, ["1", "Total TERRASSEMENTS", None, None, None, 500], ["1.1", "Décapage", "m²", 100, 5, 500],
+               ["2", "RÉSEAUX", None, None, None, 300], ["2.1", "Drain", "ml", 30, 10, 300], [None, "TOTAL HT", None, None, None, 800]]
+    forfait = [ENTETE, ["1", "Installation de chantier", None, None, None, 2500], ["2", "Décapage", "m²", 100, 5, 500],
+               [None, "TOTAL HT", None, None, None, 3000]]
+    for tableau, total in ((en_tete, 800), (forfait, 3000)):
+        rapport = controle(tableau)
+        assert (rapport["warnings"], rapport["total_ht"]) == ([], total)
+
+
+def test_un_batiment_ou_une_tranche_par_colonne(controle):
+    """Chaque colonne de montants a ses totaux ; la dernière donne celui du tableau quand elle additionne les autres."""
+    entete = ["N°", "Désignation", "U", "Qté bât. A", "Montant HT bât. A", "Qté bât. B", "Montant HT bât. B", "Montant total HT"]
+    lignes = [["1", "Bardage", "m²", 10, 500, None, None, 500], ["2", "Couvertines", "ml", None, None, 4, 100, 100],
+              ["3", "Solins", "ml", 5, 60, 5, 60, 120], [None, "TOTAL HT", None, None, 560, None, 160, 720]]
+    rapport = controle([entete, *lignes])
+    assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (3, 3, 0), 720)
+    tranches = controle([[*entete[:4], "Montant HT tranche ferme", "Qté option", "Montant HT tranche optionnelle"],
+                         *([*l[:7]] for l in lignes[:3]), [None, "TOTAL HT", None, None, 660, None, 160]])
+    assert tranches["warnings"] == ["Ligne 5 : le total affiché (660,00\u00a0€) n'est pas la somme de ses lignes (560,00\u00a0€)"]
+    assert tranches["total_ht"] is None         # deux totaux, aucun qui les réunisse
+
+
+def test_une_seule_colonne_de_prix_avec_un_total(controle):
+    """« Prix HT » : prix unitaire ou montant de la ligne, rien ne le dit. Le total se lit s'il tombe juste ; sinon, aucune remarque."""
+    entete = ["Désignation", "U", "Qté", "Prix HT"]
+    juste = controle([entete, ["Bardage", "Ft", 1, 500], ["Solins", "Ft", 1, 100], ["TOTAL HT", None, None, 600]])
+    autre = controle([entete, ["Bardage", "m²", 10, 50], ["Solins", "ml", 10, 10], ["TOTAL HT", None, None, 600]])
+    assert (juste["warnings"], juste["total_ht"], autre["warnings"], autre["total_ht"]) == ([], 600, [], None)
+
+
+def test_les_colonnes_numerotees_sous_l_en_tete(controle):
+    for reperes in ([1, 2, 3, 4, 5, 6], ["A", "B", "C", "D", "E", "F = D x E"], [None, "(1)", "(2)", "(3)", "(4)", "(5) = (3) x (4)"]):
+        rapport = controle([ENTETE, reperes, ["1", "Bardage", "m²", 100, 50, 5000], [None, "TOTAL HT", None, None, None, 5000]])
+        assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (1, 1, 0), 5000), reperes
+
+
+def test_un_titre_qui_porte_une_unite_n_est_pas_a_chiffrer(controle):
+    """Certains logiciels écrivent « ens, 1 » sur le titre du chapitre : ses lignes portent les prix."""
+    lignes = [["1.2.1", "SÉCURITÉ", "ens", 1, None, None], ["1.2.1.1", "Clôture", "ml", 20, 10, 200], ["1.2.2", "Bungalow", "ens", 1, None, None],
+              ["1.2.3", "Panneau", "u", 1, 90, 90]]
+    rapport = controle([ENTETE, *lignes])
+    assert (rapport["warnings"], _comptes(rapport)) == (["1 ligne sans prix : ligne 4 (Bungalow)"], (3, 2, 1))
+
+
+@pytest.mark.parametrize("prix, montant", [
+    ("inclus", None), (None, "Compris dans 1.1"), ("PM", None), ("sans objet", None), ("Offert", 0),
+    ("12,50 €", 12.5), ("1 250,00 € HT", 1250), ("12,50 €/ml", 12.5), (None, 1500), (0, 1500), (-300, -300), ("  38.5 ", None),
+])
+def test_ce_qui_vaut_un_prix(controle, prix, montant):
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Constat d'huissier", "Ft", 1, prix, montant]])
+    assert "sans prix" not in str(rapport["warnings"]) and "0 €" not in str(rapport["warnings"]), rapport["warnings"]
+    assert _comptes(rapport) == (2, 2, 0)
+
+
+@pytest.mark.parametrize("prix", [None, "", "-", "€", " - € ", "…… € HT", "à compléter", "À remplir par l'entreprise", "NC"])
+def test_ce_qui_n_en_vaut_pas_un(controle, prix):
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Constat d'huissier", "Ft", 1, prix, None]])
+    assert rapport["warnings"] == ["1 ligne sans prix : ligne 3 (Constat d'huissier)"]
+    assert (rapport["valid"], _comptes(rapport)) == (False, (2, 1, 1))
+
+
+@pytest.mark.parametrize("ligne", [
+    ["9", "Protection du mobilier", "PM", None, None, None],
+    ["9", "Protection du mobilier", "U", "Inclus", None, None],
+    ["9", "Ouvrage supprimé", "m²", 0, None, 0],
+    ["9", "Hypothèses : terrain de classe 2", None, None, None, None],
+    ["9", "TOTAL GÉNÉRAL", None, 3, None, None],
+    ["9", "Prix HT", "U", "Qté", "P.U. HT", "Montant HT"],              # l'en-tête répété en haut de page
+], ids=["pour-memoire", "quantite-incluse", "quantite-nulle", "note", "total-des-quantites", "en-tete-repete"])
+def test_ce_qui_n_est_pas_a_chiffrer(controle, ligne):
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ligne])
+    assert (rapport["warnings"], _comptes(rapport)) == ([], (1, 1, 0))
+
+
+@pytest.mark.parametrize("ouvrage", ["Report d'alarme sur la GTC", "Remise en état des lieux", "Remise des DOE",
+                                     "Totalisateur d'heures", "Nettoyage total du bâtiment", "Description des ouvrages existants"])
+def test_un_ouvrage_dont_le_nom_ressemble_a_un_total_reste_a_chiffrer(controle, ouvrage):
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", ouvrage, "ens", 1, None, None]])
+    assert rapport["warnings"] == [f"1 ligne sans prix : ligne 3 ({ouvrage})"]
+
+
+# ─── Ce qui reste à faire se voit ─────────────────────────────────────────────
+
+def test_une_formule_a_zero_ne_vaut_pas_un_prix(controle):
+    """La trame de l'acheteur calcule quantité × prix : le prix oublié, le montant vaut 0 et la ligne passait pour remplie."""
+    lignes = [ENTETE, ["1", "Bardage", "m²", 100, 50, "=D2*E2"], ["2", "Couvertines", "ml", 40, None, "=D3*E3"],
+              [None, "TOTAL HT", None, None, None, "=SUM(F2:F3)"]]
+    rapport = controle(lignes, cache={"D2*E2": 5000, "D3*E3": 0, "SUM(F2:F3)": 5000})
+    assert rapport["warnings"] == ["1 ligne sans prix : ligne 3 (Couvertines)"]
+    assert (rapport["valid"], _comptes(rapport), rapport["total_ht"]) == (False, (2, 1, 1), 5000)
+
+
+def test_une_trame_dont_les_prix_valent_zero(controle):
+    """Certains acheteurs mettent 0 dans la colonne des prix (affiché « - ») : une ligne laissée à 0 € se dit."""
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Couvertines", "ml", 40, 0, 0], ["3", "Solins", "ml", 12, 0, 0]])
+    assert rapport["warnings"] == ["2 lignes à 0 € : ligne 3 (Couvertines), ligne 4 (Solins)"]
+    assert (rapport["valid"], _comptes(rapport)) == (False, (3, 1, 2))
+
+
+def test_la_trame_vierge_redeposee(controle):
+    vierge = [[*l[:4], *([None, 0] if len(l) == 6 and l[2] != "U" else l[4:])] for l in FACADE]
+    rapport = controle(vierge)
+    assert rapport["valid"] is False and _comptes(rapport) == (3, 0, 3)
+    assert rapport["warnings"] == ["Aucun prix dans ce tableau : ce fichier est peut-être la trame de l'acheteur, pas votre version remplie"]
+
+
+def test_une_trame_vierge_sans_unite_se_dit_aussi(controle):
+    """Des colonnes d'unité et de quantité laissées à l'entreprise : sans aucun prix, c'est encore la trame."""
+    entete = ["DESIGNATION", "QUANTITE", "UNITE", "PU HT", "PRIX TOTAL HT", "OBSERVATIONS"]
+    vierge = controle([entete, ["1. Installation de chantier"], ["3. Démolition"], ["Dépose de sols"], ["Montant total HT"]])
+    assert (vierge["valid"], _comptes(vierge)) == (False, (0, 0, 0)) and "Aucun prix dans ce tableau" in vierge["warnings"][0]
+    remplie = controle([entete, ["1. Installation de chantier", None, None, None, 800], ["3. Démolition"], ["Dépose de sols", None, None, None, 1200],
+                        ["Montant total HT", None, None, None, 2000]])
+    assert (remplie["valid"], remplie["warnings"], _comptes(remplie), remplie["total_ht"]) == (True, [], (0, 0, 0), 2000)
+    assert remplie["notes"][0].endswith("la forme n'est pas vérifiée")
+
+
+def test_un_classeur_jamais_recalcule_ne_dit_que_cela(controle):
+    """Ses montants se lisent vides : ni « sans montant », ni « total faux », une seule marche à suivre."""
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, "=D2*E2"], ["2", "Solins", "ml", 10, 5, "=D3*E3"], [None, "TOTAL HT", None, None, None, 5050]])
+    assert len(rapport["warnings"]) == 1 and "valeur enregistrée" in rapport["warnings"][0]
+    assert (rapport["valid"], _comptes(rapport), rapport["total_ht"]) == (False, (2, 2, 0), None)
+
+
+def test_des_montants_tapes_en_texte_que_le_total_n_additionne_pas(controle):
+    """« 1 250,00 € » tapé comme un texte : le tableur ne l'additionne pas, et le total affiché est trop bas."""
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Constat", "Ft", 1, None, "1 250,00 €"], [None, "TOTAL HT", None, None, None, 5000]])
+    assert rapport["warnings"] == ["Ligne 4 : le total affiché (5\u00a0000,00\u00a0€) n'est pas la somme de ses lignes (6\u00a0250,00\u00a0€)"]
+
+
+def test_au_dela_de_trois_lignes_leurs_numeros(controle):
+    """Trois lignes se nomment ; au-delà, leurs numéros, regroupés, pour les retrouver dans le tableur."""
+    vides = {2, 3, 4, 7, 9, 10}
+    rapport = controle([ENTETE, *([str(n), f"Ouvrage {n}", "U", 1, *((None, None) if n in vides else (10, 10))] for n in range(2, 12))])
+    assert rapport["warnings"] == ["6 lignes sans prix : lignes 2 à 4, 7, 9 et 10 du tableur"]
+
+
+def test_un_prix_unitaire_sans_montant(controle):
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Couvertines", "ml", 40, 25, None],
+                        ["3", "Solins", "ml", None, 12, 0], ["4", "Joints", "ml", 10, 3, 30]])
+    assert rapport["warnings"] == ["2 lignes avec un prix unitaire et sans montant : ligne 3 (Couvertines), ligne 4 (Solins)"]
+
+
+def test_une_colonne_de_montants_inutilisee_ne_se_signale_pas(controle):
+    """Un bordereau dont les quantités ne sont pas données : les montants calculés valent 0 partout."""
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", None, 50, 0], ["2", "Couvertines", "ml", None, 25, 0]])
+    assert (rapport["warnings"], _comptes(rapport)) == ([], (2, 2, 0))
+
+
+def test_une_cellule_en_erreur_de_calcul(controle):
+    """« inclus » écrit dans le prix unitaire : le montant et le total affichent #VALEUR!, et l'acheteur le verra."""
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Constat", "Ft", 1, "inclus", "#VALUE!"],
+                        [None, "TOTAL HT", None, None, None, "#VALUE!"]])
+    assert rapport["warnings"] == ["2 cellules en erreur de calcul : ligne 3 (Constat), ligne 4 (TOTAL HT)"]
+    assert (rapport["valid"], rapport["total_ht"]) == (False, None)
+
+
+@pytest.mark.parametrize("numero, affiche, attendu", [
+    (14, 21770, "Ligne 14 : le total affiché (21\u00a0770,00\u00a0€) n'est pas la somme de ses lignes (20\u00a0770,00\u00a0€)"),
+    (8, 7000, "Ligne 8 : le total affiché (7\u00a0000,00\u00a0€) n'est pas la somme de ses lignes (7\u00a0330,00\u00a0€)"),
+    (14, 0, "Ligne 14 : le total affiché (0,00\u00a0€) n'est pas la somme de ses lignes (20\u00a0770,00\u00a0€)"),
+], ids=["total", "sous-total", "total-a-zero"])
+def test_un_total_qui_n_est_pas_la_somme_de_ses_lignes(controle, numero, affiche, attendu):
+    rapport = controle(_modifie(FACADE, numero, affiche))
+    assert (rapport["valid"], rapport["warnings"]) == (False, [attendu])
+
+
+def test_un_arrondi_ou_une_remise_ne_sont_pas_une_erreur(controle):
+    assert controle(_modifie(FACADE, 14, 20770.4))["valid"] is True
+    avec_remise = FACADE[:14] + [[None, "Remise commerciale", None, None, None, -770], [None, "TOTAL HT APRÈS REMISE", None, None, None, 20000]]
+    rapport = controle(avec_remise)
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 20000)
+
+
+# ─── Plusieurs onglets ────────────────────────────────────────────────────────
+
+def test_un_classeur_de_tous_les_lots_ne_compte_que_les_onglets_remplis(controle):
+    vierge = [ENTETE, ["1", "Fouilles", "m³", 30, None, 0], ["2", "Évacuation", "m³", "Inclus", "Inclus", None], [None, "TOTAL HT", None, None, None, 0]]
+    rapport = controle({"Page de garde": [["Mairie de Test"]], "Lot 01": vierge, "Lot 05": FACADE, "Lot 06": vierge,
+                        "Récapitulatif": [["Lot", "Montant HT"], ["Lot 05", 20770]]})
+    assert (rapport["valid"], rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == (True, [], (3, 3, 0), 20770)
+    assert rapport["notes"] == ["Onglets sans aucun prix, non comptés : « Lot 01 », « Lot 06 »"]
+
+
+def test_deux_onglets_remplis_se_nomment(controle):
+    oubli = _modifie(FACADE, 6, None, None)
+    rapport = controle({"Bât. A": FACADE, "Bât. B": oubli})
+    assert _comptes(rapport) == (6, 5, 1)
+    assert rapport["warnings"][0] == "Onglet « Bât. B » : 1 ligne sans prix : ligne 6 (Installation de chantier)"
+
+
+def test_le_total_de_plusieurs_onglets_n_est_jamais_partiel(controle):
+    bordereau = [["N°", "Désignation", "Unité", "Prix unitaire HT"], ["1", "Enduit monocouche", "m²", 32]]
+    assert controle({"BPU": bordereau, "DQE": FACADE})["total_ht"] == 20770     # un bordereau de prix unitaires n'a pas de total
+    assert controle({"Bât. A": FACADE, "Bât. B": FACADE})["total_ht"] == 41540
+    remise_sans_total = FACADE[:14] + [[None, "Remise commerciale", None, None, None, -770]]
+    assert controle({"Bât. A": FACADE, "Bât. B": remise_sans_total})["total_ht"] is None
+
+
+# ─── Ce qui ne se vérifie pas ne se dit pas vérifié ───────────────────────────
+
+def test_sans_unite_ni_quantite_rien_n_est_verifie(controle):
+    rapport = controle([["Désignation", "Prix HT"], ["Installation de chantier", 2500], ["Démolition", None]])
+    assert (rapport["valid"], rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == (True, [], (0, 0, 0), None)
+    assert rapport["notes"][0].startswith("Synorix ne reconnaît pas les lignes à chiffrer de ce tableau")
+
+
+def test_un_pdf_n_est_pas_verifie(tmp_path):
+    chemin = tmp_path / "DPGF.pdf"
+    chemin.write_bytes(b"%PDF-1.4")
+    rapport = check_dpgf(chemin)
+    assert (rapport["valid"], _comptes(rapport), rapport["total_ht"]) == (True, (0, 0, 0), None)
+    assert "PDF" in rapport["notes"][0]
+
+
+# ─── Le même contrôle quel que soit le tableur ────────────────────────────────
+
+def test_ods_et_xls_donnent_le_meme_rapport_et_les_memes_lignes(controle, tmp_path):
+    import xlwt
+    oubli = _modifie(FACADE, 7, None, None)
+    attendu = controle(oubli)
+    assert "ligne 7 (Échafaudage de pied)" in attendu["warnings"][0]
+    ods = tmp_path / "tableau.ods"
+    ods.write_bytes(_ods({"Lot 05": oubli}))
+    classeur = xlwt.Workbook()
+    feuille = classeur.add_sheet("Lot 05")
+    for i, ligne in enumerate(oubli):
+        for j, valeur in enumerate(ligne):
+            if valeur is not None:
+                feuille.write(i, j, valeur)
+    flux = io.BytesIO()
+    classeur.save(flux)
+    xls = tmp_path / "tableau.xls"
+    xls.write_bytes(flux.getvalue())
+    assert check_dpgf(ods) == attendu and check_dpgf(xls) == attendu
+
+
+def test_une_cellule_en_erreur_dans_un_xls_n_est_pas_un_prix(tmp_path):
+    """xlrd rend le code de l'erreur (#VALEUR! : 15), qui se lisait « 15 € »."""
+    import xlwt
+    classeur = xlwt.Workbook()
+    feuille = classeur.add_sheet("Lot")
+    for j, titre in enumerate(ENTETE):
+        feuille.write(0, j, titre)
+    for j, valeur in enumerate(["1", "Bardage", "m²", 100, 50, 5000]):
+        feuille.write(1, j, valeur)
+    for j, valeur in enumerate(["2", "Constat", "Ft", 1]):
+        feuille.write(2, j, valeur)
+    feuille.row(2).set_cell_error(5, "#VALUE!")
+    chemin = tmp_path / "tableau.xls"
+    classeur.save(str(chemin))
+    rapport = check_dpgf(chemin)
+    assert "1 cellule en erreur de calcul : ligne 3 (Constat)" in rapport["warnings"]
+
+
+def test_aucun_mot_interdit_dans_les_messages(controle):
+    textes = " ".join([*controle(_modifie(FACADE, 6, None, None))["warnings"], *controle([["Prix"]])["notes"]]).lower()
+    assert not any(mot in textes for mot in ("manquant", "incomplet", "absent", "!"))

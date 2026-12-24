@@ -92,6 +92,11 @@ class ChecklistItem(Base):
         """Pourquoi le formulaire déposé est « À relire » ; ``details`` reste le nom de la pièce."""
         return self.completed_project_doc.motif if self.completed_project_doc is not None else None
 
+    @property
+    def tableau(self):
+        """Le contrôle de forme du tableau de prix déposé sur la ligne (`dpgf_checker`)."""
+        return (self.completed_project_doc.controle or {}).get("tableau") if self.completed_project_doc is not None else None
+
     def marquer_depose(self, user) -> None:
         self.depose_le = datetime.utcnow()
         self.depose_par_id = user.id

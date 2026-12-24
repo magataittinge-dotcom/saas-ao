@@ -1,370 +1,482 @@
-"""
-DPGF verification: check that a filled DPGF spreadsheet is complete and consistent.
-Supports xlsx (openpyxl), xls (xlrd), ods (services/lecture_ods, sans odfpy).
-"""
+"""Contrôle de forme d'un tableau de prix rempli par l'entreprise (DPGF, BPU, DQE) : sans IA, et sans avis sur un prix.
 
+Des faits, à leur ligne du tableur : une ligne sans prix ou à 0 €, une cellule en erreur de calcul, un total affiché qui n'est pas la
+somme de ses lignes. Une ligne est à chiffrer quand elle porte une unité ou une quantité : un titre de chapitre, une note, un sous-total
+n'en ont pas. Les colonnes se repèrent par l'en-tête ; sans colonne d'unité ou de quantité et de prix reconnues, rien n'est vérifié
+(`nb_lignes` à 0, dit dans `notes`) : jamais de devinette. Lecture bloquante : à appeler hors de la boucle d'événements."""
 import logging
+import math
 import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from itertools import islice, zip_longest
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
+from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets
 from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
+from services.lecture_ods import onglets_ods
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 
 logger = logging.getLogger(__name__)
 
+_MAX_LIGNES = 20_000        # lues par onglet
+_NOMMEES = 3                # lignes citées avec leur désignation ; au-delà, leurs numéros
+_PLAGES = 20                # numéros ou plages de numéros écrits dans une remarque
+_REMARQUES = 20
+_TOTAUX = 300               # totaux vérifiés par onglet, chacun contre autant de blocs au plus (un fichier hostile en aurait des milliers)
+_ENTETES = 200              # lignes sans aucun nombre où un second en-tête est cherché
+
+# En-têtes, en texte normalisé (`norm` : minuscules, sans accents ni ponctuation ; « P.U.H.T. » devient « p u h t »).
+_INTITULE = re.compile(r"^(?:n\w* (?:et )?)?(?:designations?|descripti(?:f|fs|on|ons)|libelles?|intitules?|natures?|ouvrages?|prestations?|denominations?)\b")
+_REPERE = re.compile(r"^(?:n|no|num|numero|ref|reference|code|art|article|poste)\b")      # « N° de prix » : un numéro, pas un prix
+_TVA = re.compile(r"\bt ?v ?a\b")
+_TTC = re.compile(r"\bt ?t ?c\b|\btoutes taxes\b|\bnet a payer\b")
+_HT = re.compile(r"\bh ?t\b|\bhors taxes?\b")
+_UNITAIRE = re.compile(r"\bunitaires?\b|\bp ?u(?: ?h ?t)?\b|\b(?:chiffres?|lettres?)\b")
+_MONTANT = re.compile(r"\b(?:montants?|tot(?:al|aux)?|global|somme)\b|\bp ?t(?: ?h ?t)?\b|^h ?t$")
+_PRIX = re.compile(r"€|\b(?:prix|couts?|valeur|h ?t|hors taxes?|euros?)\b")
+
+# Lignes de calcul. Un ouvrage dont le nom y ressemble (« Nettoyage total du bâtiment », « Remise en état ») garde son unité : il reste à chiffrer.
+_TOTAL = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b|^montant (?:tot(?:al)?|global|h ?t|hors taxes?|du lot|des travaux|de la tranche)\b")
+_TOTAL_AILLEURS = re.compile(r"\bsous tota(?:l|ux)\b|\btotal (?:general|h ?t|hors taxes?|du lot)\b|^prix (?:global|total)\b")
+_LIGNE_DE_TVA = re.compile(r"^(?:montant |dont )?(?:de (?:la )?)?t ?v ?a\b")
+_REMISE = re.compile(r"^(?:remise(?: commerciale| exceptionnelle| globale| de \d.*)?$|rabais|ristourne|escompte)\b")
+_OPTION = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e|plus value|moins value|supplementaires?|non compris\w*)\b")
+
+# Ce qu'une cellule dit sans nombre.
+_SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|inclus\w*|compris\w*|offert\w*|gratuit\w*|voir|cf|hors lot|non concerne\w*)\b")
+_A_REMPLIR = re.compile(r"^(?:a (?:completer|remplir|renseigner|chiffrer|preciser|definir)|non chiffre\w*|n ?c)\b")
+_MONNAIE = re.compile(r"€|\b(?:eur|euros?|h ?t|hors taxes?)\b")
+_EN_LETTRES = re.compile(r"\b(?:zero|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente"
+                         r"|quarante|cinquante|soixante|cents?|mille|un euro)\b")
+_ERREUR = re.compile(r"#\S.*|Err\s?:\s?\d+")
+_NOMBRE_ECRIT = re.compile(r"[-+]?\d[\d\s.,]*(?=\s*(?:€|eur|h\.?\s?t\b|/|$))", re.IGNORECASE)
+
+
+class _Colonnes(NamedTuple):
+    designation: int
+    mesures: Tuple[int, ...]        # unités et quantités
+    unitaires: Tuple[int, ...]
+    lettres: Tuple[int, ...]        # parmi les unitaires, celles où le prix s'écrit en toutes lettres
+    montants: Tuple[int, ...]       # hors taxes
+    titres: Tuple[str, ...]         # pour reconnaître l'en-tête répété en haut de chaque page
+    hauteur: int                    # une ou deux lignes de tableur
+
+
+class _Total(NamedTuple):
+    numero: int
+    montant: float
+    borne: int
+    option: bool
+
+
+@dataclass
+class _Onglet:
+    nom: str
+    lignes: int = 0
+    prix: int = 0                                           # lignes dont un prix ou un montant est un nombre non nul
+    sans_prix: List[Tuple[int, str]] = field(default_factory=list)
+    a_zero: List[Tuple[int, str]] = field(default_factory=list)
+    sans_montant: List[Tuple[int, str]] = field(default_factory=list)
+    en_erreur: List[Tuple[int, str]] = field(default_factory=list)
+    totaux_faux: List[str] = field(default_factory=list)
+    total: Optional[float] = None
+    a_un_total: bool = False                                # une colonne de montants : un total y est attendu (un bordereau n'en a pas)
+    forfaits: bool = False                                  # des montants sans unité ni quantité : lus, jamais comptés
+
 
 def check_dpgf(file_path: Path) -> dict:
-    """
-    Verify a DPGF file and return a structured report.
-
-    Returns:
-        {
-            "valid": bool,
-            "warnings": list[str],
-            "total_ht": float | None,
-            "nb_lignes": int,
-            "nb_lignes_remplies": int,
-            "nb_lignes_vides": int,
-        }
-    """
-    suffix = file_path.suffix.lower()
-
+    """Le rapport : `valid` (rien à relever), `warnings` (ce qui est à relire), `notes` (ce qui n'a pas été vérifié ou compté), `total_ht`
+    (le total hors taxes du tableau, None s'il ne se lit pas sans doute possible), `nb_lignes` à chiffrer, dont `nb_lignes_remplies` et
+    `nb_lignes_vides`."""
+    suffixe = file_path.suffix.lower()
+    if suffixe == ".pdf":
+        return _rapport(notes=["PDF : les prix ne s'y lisent pas cellule par cellule, la forme n'est pas vérifiée"])
+    if suffixe not in (".xlsx", ".xlsm", ".xls", ".ods"):
+        return _rapport([f"Format non supporté : {suffixe}"])
     try:
-        if suffix in (".xlsx", ".xlsm", ".xls", ".ods"):
-            controler_tableur(file_path)   # bombe de décompression : jamais ouverte
-        if suffix in (".xlsx", ".xlsm"):
-            return _check_xlsx(file_path)
-        elif suffix == ".xls":
-            return _check_xls(file_path)
-        elif suffix == ".ods":
-            return _check_ods(file_path)
-        elif suffix == ".pdf":
-            return {
-                "valid": True,
-                "warnings": ["Fichier PDF : vérification automatique limitée (pas de lecture des cellules)"],
-                "total_ht": None,
-                "nb_lignes": 0,
-                "nb_lignes_remplies": 0,
-                "nb_lignes_vides": 0,
-            }
+        controler_tableur(file_path)    # bombe de décompression : jamais ouverte
+        lus: list = []
+        if suffixe == ".ods":
+            feuilles = onglets_ods(file_path, lignes_vides_exactes=True, formules_sans_valeur=lus)
         else:
-            return {
-                "valid": False,
-                "warnings": [f"Format non supporté : {suffix}"],
-                "total_ht": None,
-                "nb_lignes": 0,
-                "nb_lignes_remplies": 0,
-                "nb_lignes_vides": 0,
-            }
+            feuilles = onglets(file_path)
+        releves = [o for o in (_lire_onglet(nom, lignes) for nom, lignes in feuilles) if o is not None]
+        sans_valeur = len(lus) if suffixe == ".ods" else compter_formules_sans_valeur(file_path)
     except Exception as e:
-        logger.warning("Contrôle de la DPGF impossible (%s) : %s", fichier_sans_nom(file_path), motif(e))
+        logger.warning("Contrôle d'un tableau de prix impossible (%s) : %s", fichier_sans_nom(file_path), motif(e))
         # Seule la garde des archives écrit pour l'utilisateur ; ailleurs, le texte peut citer un chemin du serveur.
         suite = str(e) if isinstance(e, ArchiveDemesuree) else (
             "ouvrez-le dans votre tableur, enregistrez-le au format .xlsx, puis redéposez-le")
-        return {
-            "valid": False,
-            "warnings": [f"Tableur non lisible en l’état : {suite}"],
-            "total_ht": None,
-            "nb_lignes": 0,
-            "nb_lignes_remplies": 0,
-            "nb_lignes_vides": 0,
-        }
+        return _rapport([f"Tableur non lisible en l’état : {suite}"])
+    return _assembler(releves, sans_valeur)
 
 
-# ── Price column detection heuristics ────────────────────────────────────────
+# ─── En-tête et colonnes ──────────────────────────────────────────────────────────
 
-_PRICE_HEADERS = re.compile(
-    r"montant|total|prix\s*(unitaire|u\.?p\.?|ht|ttc)?|"
-    r"p\.?u\.?\s*(ht)?|"
-    r"sous.?total|"
-    r"ht|"
-    r"amount",
-    re.IGNORECASE,
-)
-
-_SKIP_ROW = re.compile(
-    r"^(total|sous.?total|tva|ttc|ht|remise|avance|r[eé]capitulat)",
-    re.IGNORECASE,
-)
-
-
-def _is_number(val) -> bool:
-    """Check if a cell value is a numeric price."""
-    if val is None:
-        return False
-    if isinstance(val, (int, float)):
-        return True
-    if isinstance(val, str):
-        clean = val.strip().replace(" ", "").replace(",", ".").replace("€", "").replace("\xa0", "")
-        if not clean:
-            return False
-        try:
-            float(clean)
-            return True
-        except ValueError:
-            return False
-    return False
-
-
-def _to_float(val) -> Optional[float]:
-    """Convert cell value to float."""
-    if val is None:
+def _role(titre: str) -> Optional[str]:
+    """Ce que porte une colonne, d'après son en-tête."""
+    t = norm(titre)
+    if nature(titre) in ("unite", "quantite"):
+        return "mesure"
+    if _INTITULE.match(t):
+        return "designation"        # « Désignation des ouvrages et prix hors taxes » comprise
+    if not t or _REPERE.match(t) or _SANS_OBJET.match(t) or _TVA.search(t) or (_TTC.search(t) and not _HT.search(t)):
         return None
-    if isinstance(val, (int, float)):
-        return float(val)
-    if isinstance(val, str):
-        clean = val.strip().replace(" ", "").replace(",", ".").replace("€", "").replace("\xa0", "")
+    if _UNITAIRE.search(t):
+        return "lettres" if re.search(r"\blettres?\b", t) else "unitaire"
+    if _MONTANT.search(t):
+        return "montant"
+    if _PRIX.search(t):
+        return "unitaire"
+    return "designation" if nature(titre) in ("designation", "titre_lot") else None
+
+
+def _textes(ligne: Sequence) -> List[str]:
+    return [v if isinstance(v, str) else "" for v in ligne]
+
+
+def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
+    """Les colonnes, si la ligne i est l'en-tête d'un tableau de prix. `stricte` : la désignation doit y être titrée (un second tableau dans
+    la feuille), sinon c'est la colonne la plus fournie en texte à gauche des unités."""
+    titres = _textes(lignes[i])
+    designation = next((j for j, t in enumerate(titres) if _role(t) == "designation"), None)
+    hauteur = 1
+    if designation is not None and i + 1 < len(lignes):         # « Prix HT » au-dessus de « Unitaire » et « Total »
+        suite = lignes[i + 1]
+        remplies = [j for j, v in enumerate(suite) if v not in (None, "")]
+        if remplies and all(j > designation and isinstance(suite[j], str) for j in remplies) and any(_role(suite[j]) for j in remplies):
+            titres = [f"{haut} {bas}".strip() for haut, bas in zip_longest(titres, _textes(suite), fillvalue="")]
+            hauteur = 2
+    roles = [_role(t) for t in titres]
+    mesures = [j for j, r in enumerate(roles) if r == "mesure"]
+    if not mesures or not any(r in ("unitaire", "lettres", "montant") for r in roles):
+        return None
+    if designation is None and not stricte:
+        designation = colonne_de_texte(lignes[i + 1:i + 1 + ZONE_ENTETE], avant=min(mesures), exclues=set())
+    if designation is None:
+        return None
+
+    def de(*attendus: str) -> Tuple[int, ...]:
+        return tuple(j for j, r in enumerate(roles) if r in attendus and j > designation)
+
+    unitaires, montants = de("unitaire", "lettres"), de("montant")
+    if not unitaires and not montants:
+        return None
+    return _Colonnes(designation, tuple(mesures), unitaires, de("lettres"), montants, tuple(norm(t) for t in titres), hauteur)
+
+
+def _entete_repetee(ligne: list, colonnes: _Colonnes) -> bool:
+    memes = [j for j, titre in enumerate(colonnes.titres[:len(ligne)]) if titre and isinstance(ligne[j], str) and norm(ligne[j]) == titre]
+    return len(memes) >= 2 and any(j in colonnes.unitaires + colonnes.montants for j in memes)
+
+
+# ─── Cellules ─────────────────────────────────────────────────────────────────────
+
+def _nombre(valeur) -> Optional[float]:
+    """Un nombre, ou un nombre écrit : « 1 250,00 € HT », « 12,50 €/ml »."""
+    if isinstance(valeur, str):
+        ecrit = _NOMBRE_ECRIT.match(valeur.strip())
+        if ecrit is None:
+            return None
+        entiers, virgule, decimales = re.sub(r"\s", "", ecrit.group()).replace(",", ".").rpartition(".")
         try:
-            return float(clean)
+            return float(entiers.replace(".", "") + virgule + decimales)
         except ValueError:
             return None
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return None
+    return float(valeur) if math.isfinite(valeur) else None
+
+
+def _prix(valeur, en_lettres: bool = False) -> Union[None, float, str]:
+    """Une cellule de prix : un nombre, « texte » (« inclus », « pour mémoire »…), « erreur » (« #VALEUR! »), ou None : rien n'y vaut un prix."""
+    nombre = _nombre(valeur)
+    if nombre is not None or not isinstance(valeur, str):
+        return nombre
+    if _ERREUR.fullmatch(valeur.strip()):
+        return "erreur"
+    t = norm(valeur)
+    if en_lettres:
+        return "texte" if _SANS_OBJET.match(t) or _EN_LETTRES.search(t) else None
+    return "texte" if not _A_REMPLIR.match(t) and len(re.sub(r"[^a-z]", "", _MONNAIE.sub("", t))) >= 2 else None
+
+
+def _a_une_mesure(cellules: list) -> bool:
+    """L'unité et la quantité d'une ligne : y a-t-il quelque chose à chiffrer ? Ni « pour mémoire », ni « inclus », ni une quantité à 0."""
+    textes = [v for v in cellules if isinstance(v, str) and _nombre(v) is None]
+    if any(_SANS_OBJET.match(norm(t)) for t in textes):
+        return False
+    nombres = [n for n in map(_nombre, cellules) if n is not None]
+    return any(nombres) if nombres else any(len(t.strip()) <= 40 and re.search(r"[^\W\d_]", t) for t in textes)
+
+
+# ─── Un onglet ────────────────────────────────────────────────────────────────────
+
+def _lire_onglet(nom: str, brutes: Iterable[Sequence]) -> Optional[_Onglet]:
+    """Ce qu'un onglet contient, ou None s'il n'est pas un tableau de prix (page de garde, récapitulatif, planning)."""
+    lignes = [list(l)[:MAX_COLONNES] for l in islice(brutes, _MAX_LIGNES)]
+    debut = next(((i, c) for i in range(min(len(lignes), ZONE_ENTETE)) if (c := _colonnes(lignes, i, stricte=False))), None)
+    if debut is None:
+        return None
+    i, colonnes = debut
+    onglet = _Onglet(nom)
+    sommes: Dict[int, _Sommes] = defaultdict(_Sommes)       # une par colonne de montants (bâtiments, tranches)
+    sans_quantite: List[Tuple[int, str]] = []               # un prix unitaire, ni quantité ni montant
+    intitule, essais = "", 0
+    i += colonnes.hauteur
+    if i < len(lignes) and _numerote_les_colonnes(lignes[i]):
+        i += 1
+    while i < len(lignes):
+        ligne, numero = lignes[i], i + 1
+        i += 1
+        textes = [(j, norm(v)) for j, v in enumerate(ligne) if isinstance(v, str) and v.strip()]
+        if (not textes and all(v in (None, "") for v in ligne)) or _entete_repetee(ligne, colonnes):
+            continue
+        if len(textes) >= 3 and essais < _ENTETES and not any(_nombre(v) for v in ligne):
+            essais += 1
+            if (autre := _colonnes(lignes, i - 1, stricte=True)) is not None:
+                colonnes = autre
+                i += autre.hauteur - 1
+                continue
+
+        ligne += [None] * (max(colonnes.mesures + colonnes.unitaires + colonnes.montants) + 1 - len(ligne))
+        mesures = [ligne[j] for j in colonnes.mesures]
+        unitaires = [_prix(ligne[j], j in colonnes.lettres) for j in colonnes.unitaires]
+        montants = [_prix(ligne[j]) for j in colonnes.montants]
+        chiffres = [u for u in unitaires if isinstance(u, float)]
+        nombres = [m for m in montants if isinstance(m, float)]
+        libelle = ligne[colonnes.designation]
+        if not isinstance(libelle, str) or not libelle.strip():
+            libelle = next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), "")
+        libelle = " ".join(libelle.split())[:60]
+        a_une_unite = any(isinstance(v, str) and _nombre(v) is None and re.search(r"[^\W\d_]", v) for v in mesures)
+        genre = _genre([re.sub(r"^(?:\d+ )+", "", t) for _, t in textes], a_une_unite)
+        option = any(_OPTION.search(t) for _, t in textes)
+        # sans colonne de montants, un total s'écrit sous le dernier prix
+        additionnes = {j: v if isinstance(v, float) else None for j, v in
+                       (zip(colonnes.montants, montants) if colonnes.montants else [(colonnes.unitaires[-1], unitaires[-1])])}
+
+        if genre:
+            if "erreur" in unitaires + montants:
+                onglet.en_erreur.append((numero, libelle or "total"))
+            for j, affiche in additionnes.items():
+                sommes[j].calcul(genre, numero, affiche, option)
+            continue
+        a_chiffrer = _a_une_mesure(mesures)
+        if a_chiffrer and not any(chiffres + nombres) and _titre_du_suivant(ligne, lignes[i:i + 1], colonnes):
+            a_chiffrer = False                                  # « 1.2.1 Sécurité | ens | 1 », puis « 1.2.1.1 » : ses lignes portent les prix
+        if not a_chiffrer:                                      # un titre, une note, un forfait sans unité
+            for j, montant in additionnes.items():
+                sommes[j].titre(montant or 0.0)
+            onglet.forfaits = onglet.forfaits or any(chiffres + nombres)
+            intitule = libelle or intitule
+            continue
+
+        onglet.lignes += 1
+        for j, montant in additionnes.items():
+            sommes[j].ligne(montant or 0.0, option)
+        citee = (numero, libelle or intitule)
+        if "erreur" in unitaires + montants:
+            onglet.en_erreur.append(citee)
+        elif any(nombres):
+            onglet.prix += 1
+        elif "texte" in unitaires + montants:
+            pass
+        elif any(chiffres):
+            onglet.prix += 1
+            quantifiee = any(_nombre(v) for v in mesures)
+            (onglet.sans_montant if quantifiee and montants else sans_quantite).append(citee)
+        elif chiffres or (nombres and not unitaires):
+            onglet.a_zero.append(citee)
+        else:
+            onglet.sans_prix.append(citee)
+
+    if colonnes.montants and len(sans_quantite) * 2 <= onglet.prix:     # ailleurs, les montants sont remplis : ceux-là restent à calculer
+        onglet.sans_montant = sorted(onglet.sans_montant + sans_quantite)
+    verdicts = [sommes[j].verdict(lisible=j in colonnes.montants) for j in sorted(sommes)]
+    if colonnes.montants:       # une seule colonne de prix : rien ne dit qu'elle porte des montants plutôt que des prix unitaires
+        onglet.a_un_total = True
+        onglet.totaux_faux = [f for faux, _ in verdicts for f in faux]
+    totaux = [t for _, t in verdicts]
+    if totaux and None not in totaux and (len(totaux) == 1 or abs(totaux[-1] - sum(totaux[:-1])) <= 1.0):
+        onglet.total = totaux[-1]                               # plusieurs colonnes : la dernière, si elle additionne les autres
+    return onglet
+
+
+def _numerote_les_colonnes(ligne: list) -> bool:
+    """« 1 | 2 | 3 | 4 | 5 = 3 x 4 », ou « A | B | C », sous l'en-tête."""
+    reperes = [str(v).strip("() ").lower() for v in ligne if v not in (None, "")]
+    rangs = [r[0] for r in reperes if re.fullmatch(r"(?:[a-z]|\d)(?:\.0)?(?:\s*=.*)?", r)]
+    return len(rangs) >= 3 and len(rangs) == len(reperes) and rangs == sorted(set(rangs))
+
+
+def _titre_du_suivant(ligne: list, suivante: List[list], colonnes: _Colonnes) -> bool:
+    """La ligne suivante porte-t-elle un numéro de la même famille (« 1.2.1 », puis « 1.2.1.1 ») ?"""
+    def numero(cellules: list) -> str:
+        for v in cellules[:colonnes.designation + 1]:
+            if (m := re.match(r"\s*(\d+(?:\.\d+)*)", "" if v is None else str(v))):
+                return m.group(1)
+        return ""
+    ici = numero(ligne)
+    return bool(ici and suivante) and numero(suivante[0]).startswith(f"{ici}.")
+
+
+def _genre(textes: List[str], a_une_unite: bool) -> Optional[str]:
+    """« total ht », « total » (sans dire lequel), « ttc », « tva », « remise » ; None : ce n'est pas une ligne de calcul."""
+    for t in textes:
+        if _TOTAL.match(t) or (not a_une_unite and _TOTAL_AILLEURS.search(t)):
+            return "total ht" if _HT.search(t) else "ttc" if _TTC.search(t) else "total"
+        if not a_une_unite:
+            if _LIGNE_DE_TVA.match(t):
+                return "tva"
+            if _REMISE.match(t):
+                return "remise"
+            if _TTC.search(t):
+                return "ttc"
     return None
 
 
-def _analyze_rows(rows: list[list], sheet_name: str = "") -> dict:
-    """
-    Analyze rows from a spreadsheet sheet.
-    rows: list of lists, each inner list = cell values for one row.
-    """
-    if not rows:
-        return _empty_result()
+class _Sommes:
+    """Les montants, additionnés de bloc en bloc : un total affiché est juste s'il est la somme de blocs qui finissent, ou commencent, à sa
+    ligne, ou s'il reprend un total déjà affiché (récapitulatif). Deux additions : les lignes seules, et tout ce qui porte un montant (un
+    forfait sans unité, une option), parce que rien ne dit si l'acheteur le compte."""
 
-    # Step 1: find header row and price column(s)
-    header_row_idx = None
-    price_cols: list[int] = []
+    def __init__(self) -> None:
+        self._lignes = 0
+        self._seules = self._tout = 0.0
+        self._bornes: List[Tuple[float, float, int]] = [(0.0, 0.0, 0)]
+        self._precedente = ""
+        self._totaux: List[_Total] = []
+        self._taxes = self._remise = self._libre = self._muet = False
+        self._apres_remise: Optional[float] = None
 
-    for i, row in enumerate(rows[:15]):  # search in first 15 rows
-        for j, cell in enumerate(row):
-            if cell and isinstance(cell, str) and _PRICE_HEADERS.search(cell):
-                if header_row_idx is None:
-                    header_row_idx = i
-                price_cols.append(j)
+    def _borner(self) -> None:
+        self._bornes.append((self._seules, self._tout, self._lignes))
 
-    if header_row_idx is None:
-        # Fallback: look for rightmost numeric columns
-        return _fallback_check(rows, sheet_name)
+    def ligne(self, montant: float, option: bool) -> None:
+        self._lignes += 1
+        self._tout += montant
+        self._seules += 0.0 if option else montant
+        self._taxes, self._precedente = False, "ligne"
 
-    # Deduplicate and sort price columns
-    price_cols = sorted(set(price_cols))
+    def titre(self, montant: float) -> None:
+        if self._precedente != "titre" or montant:
+            self._borner()
+        self._tout += montant
+        self._libre = self._libre or bool(montant)
+        self._taxes, self._precedente = False, "titre"
 
-    # Use the LAST price column (usually "Montant total HT")
-    # If multiple, prefer the rightmost one
-    main_price_col = price_cols[-1] if price_cols else None
-
-    if main_price_col is None:
-        return _fallback_check(rows, sheet_name)
-
-    # Step 2: iterate data rows (after header)
-    warnings = []
-    nb_lignes = 0
-    nb_remplies = 0
-    nb_vides = 0
-    total_sum = 0.0
-    found_total_row = None
-
-    for i in range(header_row_idx + 1, len(rows)):
-        row = rows[i]
-        if not row or all(c is None or (isinstance(c, str) and not c.strip()) for c in row):
-            continue  # skip fully empty rows
-
-        # Get first text cell to check if it's a label
-        first_text = ""
-        for c in row:
-            if c and isinstance(c, str) and c.strip():
-                first_text = c.strip()
-                break
-
-        # Skip total/summary rows
-        if first_text and _SKIP_ROW.match(first_text):
-            val = row[main_price_col] if main_price_col < len(row) else None
-            f = _to_float(val)
-            if f is not None:
-                found_total_row = f
-            continue
-
-        # This looks like a data row — check if it has a description
-        has_description = bool(first_text)
-        if not has_description:
-            continue  # not a real line item
-
-        nb_lignes += 1
-        price_val = row[main_price_col] if main_price_col < len(row) else None
-
-        if _is_number(price_val):
-            nb_remplies += 1
-            f = _to_float(price_val)
-            if f is not None:
-                total_sum += f
+    def calcul(self, genre: str, numero: int, affiche: Optional[float], option: bool) -> None:
+        if genre == "remise":
+            self._remise = True
+        elif genre in ("tva", "ttc"):
+            self._taxes = True
+        elif self._taxes and genre == "total":                  # après la TVA, un « total » est toutes taxes comprises
+            pass
+        elif affiche is None:
+            self._muet = True
+        elif self._remise:
+            self._apres_remise = affiche
         else:
-            nb_vides += 1
-            prefix = f"[{sheet_name}] " if sheet_name else ""
-            warnings.append(f"{prefix}Ligne {i + 1} : montant vide ({first_text[:50]})")
+            if self._bornes[-1] != (self._seules, self._tout, self._lignes):
+                self._borner()
+            self._totaux.append(_Total(numero, affiche, len(self._bornes) - 1, option))
+        self._precedente = genre
 
-    # Step 3: check total consistency
-    total_ht = round(total_sum, 2) if nb_remplies > 0 else None
-
-    if found_total_row is not None and total_ht is not None:
-        ecart = abs(found_total_row - total_ht)
-        if ecart > 1.0:  # more than 1 euro difference
-            warnings.append(
-                f"Total incohérent : somme des lignes = {total_ht:.2f} €, "
-                f"total affiché = {found_total_row:.2f} € (écart de {ecart:.2f} €)"
-            )
-
-    valid = nb_vides == 0 and len(warnings) == 0
-
-    return {
-        "valid": valid,
-        "warnings": warnings[:20],  # cap warnings
-        "total_ht": total_ht,
-        "nb_lignes": nb_lignes,
-        "nb_lignes_remplies": nb_remplies,
-        "nb_lignes_vides": nb_vides,
-    }
-
-
-def _fallback_check(rows: list[list], sheet_name: str = "") -> dict:
-    """Fallback when no price header found: just count rows with numbers."""
-    nb_lignes = 0
-    nb_remplies = 0
-    total = 0.0
-
-    for row in rows:
-        if not row or all(c is None or (isinstance(c, str) and not c.strip()) for c in row):
-            continue
-        has_text = any(isinstance(c, str) and c.strip() for c in row)
-        has_number = any(_is_number(c) for c in row)
-        if has_text:
-            nb_lignes += 1
-            if has_number:
-                nb_remplies += 1
-                nums = [_to_float(c) for c in row if _is_number(c)]
-                total += max(n for n in nums if n is not None) if nums else 0
-
-    return {
-        "valid": True,
-        "warnings": ["En-têtes de prix non détectés — vérification partielle"] if nb_lignes > 0 else [],
-        "total_ht": round(total, 2) if nb_remplies > 0 else None,
-        "nb_lignes": nb_lignes,
-        "nb_lignes_remplies": nb_remplies,
-        "nb_lignes_vides": nb_lignes - nb_remplies,
-    }
+    def verdict(self, lisible: bool) -> Tuple[List[str], Optional[float]]:
+        """(totaux qui ne sont pas la somme de leurs lignes, total hors taxes du tableau). `lisible` : il y a une colonne de montants."""
+        self._borner()
+        marge = max(1.0, 0.01 * self._lignes)                   # les arrondis, ligne à ligne
+        faux: List[str] = []
+        total: Optional[float] = None
+        deja: List[float] = []
+        for t in self._totaux[:_TOTAUX]:
+            ici = self._bornes[t.borne]
+            avant = [ici[k] - b[k] for b in self._bornes[max(0, t.borne - _TOTAUX):t.borne] + self._bornes[:1] for k in (0, 1)]
+            apres = [b[k] - ici[k] for b in self._bornes[t.borne + 1:t.borne + 1 + _TOTAUX] if b[2] > ici[2] for k in (0, 1)]
+            justes = any(abs(t.montant - s) <= marge for s in (*avant, *apres, *deja)) or (t.option and not t.montant)
+            if not justes:
+                proche = min(avant, key=lambda s: abs(t.montant - s)) if t.montant else ici[0]
+                faux.append(f"Ligne {t.numero} : le total affiché ({_euros(t.montant)}) n'est pas la somme de ses lignes ({_euros(proche)})")
+            deja.append(t.montant)
+            if ici[2] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in (0, 1)):
+                total = t.montant                               # il additionne tout le tableau
+        if self._remise:
+            total = self._apres_remise
+        elif lisible and not (self._totaux or self._muet or self._libre) and self._tout:
+            total = self._tout
+        return faux, total if total is None else round(total, 2)
 
 
-def _empty_result() -> dict:
-    return {
-        "valid": False,
-        "warnings": ["Fichier vide ou illisible"],
-        "total_ht": None,
-        "nb_lignes": 0,
-        "nb_lignes_remplies": 0,
-        "nb_lignes_vides": 0,
-    }
+# ─── Le rapport ───────────────────────────────────────────────────────────────────
+
+def _euros(n: float) -> str:
+    return f"{n:,.2f}".replace(",", "\u00a0").replace(".", ",") + "\u00a0€"
 
 
-# ── Format-specific readers ──────────────────────────────────────────────────
-
-def _check_xlsx(file_path: Path) -> dict:
-    import openpyxl
-    wb = openpyxl.load_workbook(str(file_path), read_only=True, data_only=True)
-    try:
-        results = []
-        for sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
-            rows = []
-            for row in ws.iter_rows(values_only=True):
-                rows.append(list(row))
-            if rows:
-                results.append(_analyze_rows(rows, sheet_name))
-
-        return _avec_formules_sans_valeur(_merge_results(results), compter_formules_sans_valeur(file_path))
-    finally:
-        wb.close()
+def _pluriel(n: int, un: str, plusieurs: str) -> str:
+    return f"{n} {un if n == 1 else plusieurs}"
 
 
-def _check_xls(file_path: Path) -> dict:
-    import xlrd
-    wb = xlrd.open_workbook(str(file_path))
-    results = []
-    for sheet_name in wb.sheet_names():
-        ws = wb.sheet_by_name(sheet_name)
-        rows = []
-        for row_idx in range(ws.nrows):
-            rows.append([ws.cell_value(row_idx, c) for c in range(ws.ncols)])
-        if rows:
-            results.append(_analyze_rows(rows, sheet_name))
-    return _merge_results(results)
+def _plages(numeros: List[int]) -> str:
+    """« 2 à 4, 7, 9 et 10 »."""
+    suites: List[List[int]] = []
+    for n in numeros:
+        if suites and n == suites[-1][-1] + 1:
+            suites[-1].append(n)
+        else:
+            suites.append([n])
+    dites = [d for s in suites for d in ([f"{s[0]} à {s[-1]}"] if len(s) > 2 else map(str, s))]
+    if len(dites) > _PLAGES:
+        return ", ".join(dites[:_PLAGES]) + "…"
+    return " et ".join([", ".join(dites[:-1]), dites[-1]]) if len(dites) > 1 else dites[0]
 
 
-def _check_ods(file_path: Path) -> dict:
-    # Lecture sans odfpy (bloc 2) : absent en production, une licence GPL.
-    from services.lecture_ods import onglets_ods
-
-    results = []
-    sans_valeur: list = []
-    for sheet_name, lignes in onglets_ods(file_path, formules_sans_valeur=sans_valeur):
-        rows = [[_cellule_ods(v) for v in ligne] for ligne in lignes]
-        if rows:
-            results.append(_analyze_rows(rows, sheet_name))
-    return _avec_formules_sans_valeur(_merge_results(results), len(sans_valeur))
+def _remarque(sujet: str, lignes: List[Tuple[int, str]]) -> str:
+    """Trois lignes se nomment ; au-delà, leurs numéros, pour les retrouver dans le tableur."""
+    if len(lignes) <= _NOMMEES:
+        return f"{sujet} : " + ", ".join(f"ligne {n}" + (f" ({libelle})" if libelle else "") for n, libelle in lignes)
+    return f"{sujet} : lignes {_plages([n for n, _ in lignes])} du tableur"
 
 
-def _avec_formules_sans_valeur(rapport: dict, nombre: int) -> dict:
-    """Un classeur jamais recalculé (D2) : ses montants de formule se lisent vides. Le rapport le
-    dit en premier, avec la marche à suivre, pour que « montant vide » ne soit pas pris pour un oubli."""
-    if nombre:
-        rapport["warnings"] = [avertissement_formules(nombre)] + list(rapport["warnings"])
-    return rapport
+def _remarques(o: _Onglet) -> List[str]:
+    dites = [_remarque(_pluriel(len(lignes), un, plusieurs), lignes) for lignes, un, plusieurs in (
+        (o.sans_prix, "ligne sans prix", "lignes sans prix"),
+        (o.a_zero, "ligne à 0 €", "lignes à 0 €"),
+        (o.sans_montant, "ligne avec un prix unitaire et sans montant", "lignes avec un prix unitaire et sans montant"),
+        (o.en_erreur, "cellule en erreur de calcul", "cellules en erreur de calcul")) if lignes]
+    return dites + o.totaux_faux
 
 
-def _cellule_ods(valeur):
-    """Nombre tel quel ; texte en une ligne, converti en nombre s'il en est un."""
-    if not isinstance(valeur, str):
-        return valeur
-    texte = " ".join(valeur.split())
-    if not texte:
-        return None
-    nombre = _to_float(texte)
-    return nombre if nombre is not None else texte
+def _assembler(releves: List[_Onglet], sans_valeur: int) -> dict:
+    """Un classeur de tous les lots n'est rempli que dans les onglets de l'entreprise : les autres ne comptent pas, et le rapport le dit."""
+    remplis = [o for o in releves if o.prix or o.forfaits]
+    comptes = remplis or releves
+    lignes = sum(o.lignes for o in comptes)
+    alertes: List[str] = []
+    notes: List[str] = []
+    if sans_valeur:             # jamais recalculé : ses montants et ses totaux ne se lisent pas
+        alertes.append(avertissement_formules(sans_valeur))
+        for o in comptes:
+            o.sans_montant, o.totaux_faux, o.total = [], [], None
+    if releves and not remplis:
+        alertes.append("Aucun prix dans ce tableau : ce fichier est peut-être la trame de l'acheteur, pas votre version remplie")
+    else:
+        alertes += [f"Onglet « {o.nom} » : {r}" if len(comptes) > 1 else r for o in comptes for r in _remarques(o)]
+        if not lignes:
+            notes.append("Synorix ne reconnaît pas les lignes à chiffrer de ce tableau (une unité ou une quantité, et un prix) : la forme n'est pas vérifiée")
+    vides = [f"« {o.nom} »" for o in releves if remplis and o.lignes and o not in remplis]
+    if vides:
+        notes.append(("Onglet sans aucun prix, non compté" if len(vides) == 1 else "Onglets sans aucun prix, non comptés")
+                     + " : " + ", ".join(vides[:_NOMMEES]) + ("…" if len(vides) > _NOMMEES else ""))
+    totaux = [o.total for o in remplis if o.a_un_total or o.total is not None]
+    return _rapport(alertes[:_REMARQUES], notes, total_ht=round(sum(totaux), 2) if totaux and None not in totaux else None,
+                    lignes=lignes, vides=sum(len(o.sans_prix) + len(o.a_zero) for o in comptes))
 
 
-def _merge_results(results: list[dict]) -> dict:
-    """Merge results from multiple sheets into one report."""
-    if not results:
-        return _empty_result()
-
-    if len(results) == 1:
-        return results[0]
-
-    # Merge across sheets
-    warnings = []
-    total_ht = 0.0
-    nb_lignes = 0
-    nb_remplies = 0
-    nb_vides = 0
-    any_total = False
-
-    for r in results:
-        warnings.extend(r["warnings"])
-        nb_lignes += r["nb_lignes"]
-        nb_remplies += r["nb_lignes_remplies"]
-        nb_vides += r["nb_lignes_vides"]
-        if r["total_ht"] is not None:
-            total_ht += r["total_ht"]
-            any_total = True
-
-    valid = nb_vides == 0 and all(
-        w.startswith("En-têtes") or "vérification partielle" in w
-        for w in warnings
-    )
-
-    return {
-        "valid": valid and nb_lignes > 0,
-        "warnings": warnings[:20],
-        "total_ht": round(total_ht, 2) if any_total else None,
-        "nb_lignes": nb_lignes,
-        "nb_lignes_remplies": nb_remplies,
-        "nb_lignes_vides": nb_vides,
-    }
+def _rapport(alertes: Sequence[str] = (), notes: Sequence[str] = (), *, total_ht: Optional[float] = None, lignes: int = 0, vides: int = 0) -> dict:
+    return {"valid": not alertes, "warnings": list(alertes), "notes": list(notes), "total_ht": total_ht,
+            "nb_lignes": lignes, "nb_lignes_remplies": lignes - vides, "nb_lignes_vides": vides}

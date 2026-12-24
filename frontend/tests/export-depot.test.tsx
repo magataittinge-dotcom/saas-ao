@@ -29,7 +29,7 @@ const DETAIL = {
   project_documents: [], pieces_zip: [{ dossier: '02_Offre', nom: 'Memoire_technique.pdf', genre: 'memoire', document_projet_id: null }],
   memoire_info: { version: 2, generated_at: '2026-10-26T10:00:00', sections_count: 26, estimated_pages: 46, passages_a_completer: 136 },
   dpgf_info: { file_name: 'tableau.xlsx', file_id: 'd1' },
-  dpgf_remplie: { file_name: 'tableau-rempli.xlsx', verification: { valid: false, warnings: [], total_ht: null, nb_lignes: 40, nb_lignes_remplies: 37, nb_lignes_vides: 3 } },
+  dpgf_remplie: { file_name: 'tableau-rempli.xlsx', verification: { valid: false, warnings: [], notes: [], total_ht: null, nb_lignes: 40, nb_lignes_remplies: 37, nb_lignes_vides: 3 } },
   naming_convention: null,
 }
 

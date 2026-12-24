@@ -11,6 +11,7 @@ import RetirerDepot from '@/components/project/RetirerDepot'
 import EquipeDossier from '@/components/project/EquipeDossier'
 import { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/project/BarreEtape'
 import { EtatDePiece, LignePiece, ListePieces } from '@/components/project/LignePiece'
+import ControleTableau, { formeVerifiee } from '@/components/project/ControleTableau'
 import { GabaritEtape, BarreEtape, SectionEtape, ActionsBarreTel } from '@/components/etape'
 import { EtapeSansAnalyse } from '@/components/project/EtapeSansAnalyse'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
@@ -354,7 +355,7 @@ export default function StepVerification({ project }: Props) {
 const libelleLot = (lot: string) => lot.replace(/^lot/i, 'Lot ')
 
 // ── Tableaux de prix (DPGF, BPU) : télécharger la trame, la remplir, la déposer SUR la pièce ────
-// C12 : la trame vient du dossier de l'acheteur ; au dépôt, Synorix vérifie la FORME (aucune ligne sans prix), jamais les prix.
+// C12 : la trame vient du dossier de l'acheteur ; au dépôt, Synorix vérifie la FORME (lignes sans prix, totaux), jamais les prix.
 interface GestesTableau {
   onDownload: (item: ChecklistItem, depose?: boolean) => Promise<void>
   onUpload: (item: ChecklistItem, file: File) => Promise<void>
@@ -366,7 +367,7 @@ function WorkflowSection({ items, ...gestes }: GestesTableau & { items: Checklis
   return (
     <SectionEtape
       titre="Tableaux de prix à remplir"
-      description={<>Le <Sigle code="DPGF" /> ou le <Sigle code="BPU" /> de l’acheteur : téléchargez la trame, remplissez-la, puis déposez-la ici. Synorix vérifie qu’aucune ligne n’est restée sans prix.</>}
+      description={<>Le <Sigle code="DPGF" /> ou le <Sigle code="BPU" /> de l’acheteur : téléchargez la trame, remplissez-la, puis déposez-la ici. Dans un tableur, Synorix vérifie qu’aucune ligne n’est restée sans prix.</>}
     >
       <ListePieces>{items.map((i) => <WorkflowRow key={i.id} item={i} {...gestes} />)}</ListePieces>
     </SectionEtape>
@@ -410,7 +411,9 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
             </Bouton>
           )}
         </p>
-        {item.motif && <p className="mt-0.5 break-words text-sm text-fg-2">{espacesFr(item.motif)}</p>}
+        {item.tableau && <ControleTableau tableau={item.tableau} />}
+        {/* le motif d'un tableau à relire est fait de ses remarques, écrites au-dessus */}
+        {item.motif && item.tableau?.valid !== false && <p className="mt-0.5 break-words text-sm text-fg-2">{espacesFr(item.motif)}</p>}
         <EntreeFichier
           ref={inputRef}
           accept=".xlsx,.xls,.xlsm,.ods,.pdf"
@@ -422,8 +425,8 @@ function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & 
         />
       </>}
       etat={<EtatDePiece
-        statut={statutPiece({ status: item.status, jointe: done })}
-        texte={done ? 'Rempli et vérifié' : warn ? 'À corriger : des lignes sont sans prix' : 'À remplir'}
+        statut={statutPiece({ status: item.status, jointe: done, a_relire: warn })}
+        texte={warn ? 'À relire' : !done ? 'À remplir' : formeVerifiee(item.tableau) ? 'Rempli et vérifié' : 'Déposé'}
       />}
       actions={(
         <Bouton variante="secondaire" disabled={busy !== null} enCours={busy === 'up'} libelleEnCours="Dépôt en cours…" onClick={() => inputRef.current?.click()}>

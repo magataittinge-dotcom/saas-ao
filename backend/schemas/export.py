@@ -2,7 +2,7 @@ from pydantic import BaseModel, field_serializer, field_validator
 from typing import Optional
 from datetime import date, datetime
 
-from schemas.compliance import sans_note_regroupement
+from schemas.compliance import TableauDePrix, sans_note_regroupement
 
 
 class ExportSummary(BaseModel):
@@ -115,7 +115,7 @@ class DpgfExportInfo(BaseModel):
 
 class DpgfRemplieInfo(BaseModel):
     file_name: Optional[str] = None
-    verification: Optional[dict] = None
+    verification: Optional[TableauDePrix] = None
 
 
 class ExportDetail(BaseModel):

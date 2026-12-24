@@ -211,7 +211,7 @@ def get_export_detail(
     if project.dpgf_remplie_url:
         dpgf_remplie = {
             "file_name": project.dpgf_remplie_name,
-            "verification": project.dpgf_remplie_check or {},
+            "verification": project.dpgf_remplie_check or None,
         }
 
     # Project documents list for preview

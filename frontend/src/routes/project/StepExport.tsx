@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Archive, Download, FileDown } from 'lucide-react'
 import { api } from '@/services/api'
 import { verrouLancement } from '@/lib/verrouLancement'
-import type { Project } from '@/types'
+import type { Project, TableauDePrix } from '@/types'
 import DocumentViewer, { type ViewableDocument } from '@/components/project/DocumentViewer'
 import EchecAction from '@/components/common/EchecAction'
 import { MettreAJourStatut } from '@/components/common/MettreAJourStatut'
@@ -28,6 +28,7 @@ import { noteDepot } from '@/lib/statutPiece'
 import { nomPiece } from '@/lib/nomsPieces'
 import { espacesFr } from '@/lib/espacesFr'
 import ControleFichiers from '@/components/project/ControleFichiers'
+import ControleTableau, { formeVerifiee } from '@/components/project/ControleTableau'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { useMedia } from '@/hooks/useMedia'
@@ -104,18 +105,9 @@ interface DpgfExportInfo {
   file_id: string
 }
 
-interface DpgfVerification {
-  valid: boolean
-  warnings: string[]
-  total_ht: number | null
-  nb_lignes: number
-  nb_lignes_remplies: number
-  nb_lignes_vides: number
-}
-
 interface DpgfRemplieInfo {
   file_name: string | null
-  verification: DpgfVerification | null
+  verification: TableauDePrix | null
 }
 
 interface ExportDetail {
@@ -654,18 +646,10 @@ export default function StepExport({ project }: Props) {
               const v = detail.dpgf_remplie!.verification!
               return (
                 <div data-verification-dpgf="" className="space-y-2 border-t border-bord px-4 py-3 sm:px-5">
-                  <PastilleEtat sens={v.valid ? 'vert' : 'ambre'}>{v.valid ? 'Forme vérifiée' : 'À vérifier'}</PastilleEtat>
-                  {/* A11 — une ligne restée vide se dit « à remplir », à l'encre ambre : une friction, avec son geste */}
-                  <p className="chiffres text-sm text-fg-2">
-                    {v.nb_lignes} lignes · {v.nb_lignes_remplies} remplies
-                    {v.nb_lignes_vides > 0 && <> · <span className="font-medium text-ambre-ink">{v.nb_lignes_vides} à remplir</span></>}
-                    {v.total_ht != null && <> · total HT lu : <span className="font-medium text-fg">{v.total_ht.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €</span></>}
-                  </p>
-                  {v.warnings.length > 0 && (
-                    <ul className="space-y-0.5 text-sm text-fg-2">
-                      {v.warnings.map((w, i) => <li key={i}>{w}</li>)}
-                    </ul>
-                  )}
+                  <PastilleEtat sens={!v.valid ? 'ambre' : formeVerifiee(v) ? 'vert' : 'gris'}>
+                    {!v.valid ? 'À relire' : formeVerifiee(v) ? 'Forme vérifiée' : 'Forme non vérifiée'}
+                  </PastilleEtat>
+                  <ControleTableau tableau={v} />
                 </div>
               )
             })()}
