@@ -14,6 +14,11 @@ from services.critical_fields import _strip_accents, build_critical_fields
 JOUR = date(2027, 1, 15)
 
 
+@pytest.fixture(autouse=True)
+def le_24_decembre(monkeypatch):
+    monkeypatch.setattr(remise, "aujourdhui", lambda: date(2026, 12, 24))
+
+
 def _plie(texte: str) -> str:
     return _strip_accents(texte.lower())
 
@@ -158,16 +163,55 @@ def test_les_autres_facons_d_annoncer_une_heure():
     ("Les offres sont remises sur le profil d'acheteur, au plus tard le 15 janvier 2027 avant 16 h.", JOUR, "16h00"),
     ("Visite le 05/01/2027. Questions jusqu'au 08/01/2027. Remise des offres le 15/01/2027 à 12h00. Ouverture des plis le 18/01/2027.", JOUR, "12h00"),
     ("La remise des offres prévue le 08/01/2027 est reportée au 15/01/2027.", JOUR, None),
-    # Pas une limite : un arrêté, une loi, la date du règlement au bas de sa page ; et un jour sans année ne se devine pas
+    # Sans son année : celle où il tombe ce jour-là de la semaine, à un an près ; sans ce jour, rien ne la dit
+    ("Date et heure limites de réception des offres : Vendredi 15 janvier 12h00", JOUR, "12h00"),
+    ("Remise des offres le mercredi, 15 janvier à 12h00", date(2025, 1, 15), "12h00"), ("Remise des offres le lundi 15 janvier à 12h00", None, None),
+    ("Remise des offres le jeudi 29 février à 12h00", None, None), ("Date limite de remise des offres : 15 janvier à 12h00", None, None),
+    # Pas une limite : un arrêté, une loi, la date du règlement au bas de sa page
     ("Les offres sont signées selon l'arrêté du 22 mars 2019. Elles sont remises avant le 15/01/2027 à 12h00.", JOUR, "12h00"),
     ("Les offres respectent la loi n°2005-781 du 13 juillet 2005.", None, None),
     ("Les plis sont remis dans les conditions prévues par la plateforme, qui en accuse réception\n12 décembre 2026", None, None),
-    ("Date limite de remise des offres : vendredi 15 janvier à 12h00", None, None),
     ("Remise des offres le 31/02/2027 à 12h00", None, None),
 ])
 def test_le_jour_de_la_remise_se_lit_au_reglement(texte, jour, heure):
     lue = remise.lire(_plie(texte))
     assert (lue and lue.jour, lue and lue.heure) == (jour, heure)
+
+
+# ─── L'année, quand le règlement ne l'écrit pas ───────────────────────────────
+
+@pytest.mark.parametrize("de_l_ia,texte,connu,attendu", [
+    ("2026-01-15", "Remise des offres : vendredi 15 janvier 12h00", None, "2027-01-15"),             # l'année qu'elle a devinée est la mauvaise
+    ("2027-01-15", "Remise des offres : vendredi 15 janvier 12h00", None, "2027-01-15"),
+    ("2026-01-15", "Page de garde : 15 janvier. Remise des offres : le vendredi 15 janvier, 12h00", None, "2027-01-15"),
+    # Près de la date qu'un additif change, même sans le jour de la semaine
+    ("2023-07-26", "Remise des offres reportée au vendredi 26 juillet 12h00", "2024-07-23", "2024-07-26"),
+    ("2026-01-15", "Remise des offres reportée au 15 janvier", "2024-12-20", "2025-01-15"),
+    ("2026-12-28", "Remise des offres avancée au 28 décembre", "2025-01-06", "2024-12-28"),
+    ("2026-01-15", "Remise des offres reportée au lundi 15 janvier", "2024-12-20", "2024-01-15"),
+    # Rien n'y dit une autre année : la sienne reste
+    ("2026-01-15", "Remise des offres : 15 janvier 12h00", None, "2026-01-15"),
+    ("2026-01-15", "Remise des offres : lundi 15 janvier 12h00", None, "2026-01-15"),
+    ("2026-01-15", "Remise des offres : vendredi 15 janvier 12h00. Avis envoyé le 15/01/2026.", None, "2026-01-15"),
+    ("2026-01-15", "Arrêté du vendredi 15 janvier 1999. Remise des offres : 15/01 à 12h00", None, "2026-01-15"),
+    ("2026-01-15", "Arrêté du 15 janvier 1999. Remise des offres reportée au 15/01", "2024-12-20", "2026-01-15"),
+    ("2026-01-15", "Remise des offres : vendredi 22 janvier 12h00", None, "2026-01-15"), ("2026-01-15", "", None, "2026-01-15")])
+def test_le_jour_que_rend_l_ia_prend_l_annee_que_dit_le_texte(de_l_ia, texte, connu, attendu):
+    """L'IA ne sait pas quand elle lit : une remise un an trop tôt passe pour close, un an trop tard ne prévient personne."""
+    connu = connu and date.fromisoformat(connu)
+    assert remise.dans_son_annee(date.fromisoformat(de_l_ia), _plie(texte), connu) == date.fromisoformat(attendu)
+
+
+@pytest.mark.parametrize("infos,type_,attendu", [
+    ({"date_limite_reponse": "2026-02-26", "objet": "École"}, "rc", {"date_limite_reponse": "2027-02-26", "objet": "École"}),
+    ({"date_limite_reponse": "26/02/2026"}, "pieces_reunies", {"date_limite_reponse": "2027-02-26"}),
+    ({"date_limite_reponse": "26/02/2027"}, "rc", {"date_limite_reponse": "26/02/2027"}),            # rien à changer : écrite comme elle l'était
+    ({"date_limite_reponse": "2026-02-26"}, "ccap", {"date_limite_reponse": "2026-02-26"}),          # le règlement seul fixe la remise
+    ({"date_limite_reponse": "courant février"}, "rc", {"date_limite_reponse": "courant février"}), ({"objet": "École"}, "rc", {"objet": "École"}), (None, "rc", {})])
+def test_les_faits_de_l_analyse_prennent_l_annee_du_reglement(infos, type_, attendu):
+    donnes = infos and dict(infos)
+    pieces = [_piece("Notice.pdf", "rc", None), _piece("RC.pdf", type_, "Date limite de remise des offres : Vendredi 26 Février, 12h00")]
+    assert remise.dater(infos, pieces) == attendu and infos == donnes
 
 
 # ─── Dans les pièces du dossier ───────────────────────────────────────────────
@@ -210,11 +254,16 @@ def test_son_passage_est_celui_du_document():
     ({"date_limite_reponse": "15/01/2027"}, {"date": "2027-01-15", "heure": "12h00"}),
     ({}, {"date": "2027-01-15", "heure": "12h00"}),                                                 # l'IA n'a pas rendu la date
     ({"date_limite_reponse": "2027-01-22"}, {"date": "2027-01-22", "heure": None}),                 # un autre jour : pas l'heure de celui-là
-    ({"date_limite_reponse": "courant janvier"}, {"date": "courant janvier", "heure": None})])
+    ({"date_limite_reponse": "Vendredi 15 janvier"}, {"date": "2027-01-15", "heure": "12h00"})])    # pas un vrai jour : celui du règlement
 def test_le_champ_critique_porte_le_jour_de_l_analyse_et_l_heure_du_reglement(infos, champ):
     lu = build_critical_fields(infos, [], [RC])["date_limite_remise"]
     assert lu["value"] == champ
     assert (lu["source"] or {}).get("document") == ("RC.pdf" if champ["heure"] else None)
+
+
+def test_sans_vrai_jour_nulle_part_les_mots_de_l_analyse_restent():
+    lu = build_critical_fields({"date_limite_reponse": "courant mars"}, [], [_piece("RC.pdf", "rc", "Remise des offres : courant mars.")])["date_limite_remise"]
+    assert lu["value"] == {"date": "courant mars", "heure": None}
 
 
 @pytest.mark.parametrize("motif", ["remise des offres 15/01/2027 ", "12h00 ", "de ", "report du ", "15/01/2027 a ", "au lieu de ", "questions ", "\n ", "limite "])

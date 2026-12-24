@@ -6,6 +6,7 @@ anciennes pièces demandées, sans un mot. Et chaque nouvelle analyse d'un lot e
 import importlib.util
 import re
 import threading
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from models.organization import Organization
 from models.project import Project, ProjectDocument, empreinte_du_texte
 from models.quota_consumption import QuotaConsumption
 from routers import analysis
+from services import remise
 from services.exigences import exigences_pour_memoire, rapprocher
 from services.pieces_lues import depuis_l_analyse, ecarts
 from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 — une vraie base, clés étrangères contrôlées
@@ -139,6 +141,18 @@ def test_un_reglement_remplace_est_relu(client, ao):
     assert set(_exigences(client)) == {"Article 5", "Article 6", "Article 8", "Article 2"}, "l'article 7 n'est plus demandé"
     projet = _lire(client)
     assert (projet["echeance"]["date"], projet["criteres_jugement"]) == ("2027-03-19", [{"nom": "Prix", "poids": 50}])
+
+
+def test_une_remise_ecrite_sans_son_annee_prend_celle_de_son_jour(client, ao, monkeypatch):
+    """« Vendredi 12 mars à 12h00 », vu dans un vrai règlement : l'IA, qui ne sait pas quand elle lit, devine l'année."""
+    monkeypatch.setattr(remise, "aujourdhui", lambda: date(2026, 12, 24))
+    lire = _IA._run_pass_chunked
+    monkeypatch.setattr(_IA, "_run_pass_chunked", lambda *a, **k: lire(*a, **k) | {"infos_marche": {"date_limite_reponse": "2025-03-12"}})
+    _remplacer(ao, "RC.pdf", REGLEMENT.replace("le 12/03/2027 à 12h00", "vendredi 12 mars à 12h00"))
+    _analyser(client, "lot1")
+    projet = _lire(client)
+    assert projet["echeance"] == {"date": "2027-03-12", "heure": "12h00"}
+    assert projet["infos_marche"]["date_limite_reponse"] == "2027-03-12"
 
 
 @pytest.mark.parametrize("geste", ["rien", "un cahier des charges remplacé", "un plan ajouté", "le règlement renommé"])

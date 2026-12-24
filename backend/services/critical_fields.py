@@ -238,7 +238,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     remise_value = None
     raw_deadline = infos.get(additifs.REMISE)
     du_dossier, remise_source = remise.du_dossier(docs, parse_french_date(additifs.avant(infos, additifs.REMISE) or ""))
-    jour = parse_french_date(raw_deadline) if raw_deadline else du_dossier and du_dossier.jour
+    jour = parse_french_date(raw_deadline or "") or du_dossier and du_dossier.jour
     if jour:
         remise_value = {"date": jour.isoformat(), "heure": infos.get(additifs.HEURE) or (du_dossier.heure if du_dossier else None)}
         remise_source = (additifs.source(infos, additifs.REMISE) or additifs.source(infos, additifs.HEURE) or remise_source
@@ -276,7 +276,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     jour_dit = parse_french_date(visite_date or "") or parse_french_date(details)
     lue, jour_lu, visite_source = visite.du_dossier(docs, jour, jour_dit)
     lue = lue or visite.lire(details)
-    jour_dit = jour_dit or jour_lu
+    jour_dit = jour_lu or jour_dit
     visite_date = jour_dit.isoformat() if jour_dit else visite_date
     if oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
         statut = "obligatoire"

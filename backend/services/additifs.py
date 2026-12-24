@@ -187,8 +187,9 @@ Lecteur = Callable[[Any, Any, _Texte], Optional[tuple[Any, str]]]
 
 def _date(sujet: str, autre: str = r"(?!)") -> Lecteur:
     def lire(propose, connue, texte):
-        jour = parse_french_date(str(propose or ""))
-        if jour is None or jour == parse_french_date(str(connue or "")):
+        jour, connu = parse_french_date(str(propose or "")), parse_french_date(str(connue or ""))
+        jour = jour and remise.dans_son_annee(jour, texte.plie, connu)
+        if jour is None or jour == connu:
             return None
         passage = texte.passage(_motif_date(jour), sujet, autre)
         return passage and (jour.isoformat(), passage)

@@ -10,12 +10,23 @@ from datetime import date
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
-from services.critical_fields import _HEURE, _MONTHS_FR, _excerpt_around, _heure_ecrite, _position_d_origine, _strip_accents
+from services.critical_fields import (
+    _HEURE,
+    _MONTHS_FR,
+    _excerpt_around,
+    _heure_ecrite,
+    _position_d_origine,
+    _strip_accents,
+    parse_french_date,
+)
+from services.heure_paris import aujourdhui
 
 _PLIS = r"(?:plis?|offres?|candidatures?|enveloppes?|propositions?)"
 _JOUR = re.compile(
     r"(?<![\dh])(?:(\d{4})-(\d\d)-(\d\d)|(\d\d?)\s?[/.\-]\s?(\d\d?)\s?[/.\-]\s?(\d{4}|\d\d)"
     rf"|(\d\d?)(?:\s?er)?\s+({'|'.join(_MONTHS_FR)})\b(?:\s+(\d{{4}}))?)(?!\d)")
+_SEMAINE = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_JOUR_DIT = re.compile(rf"\b({'|'.join(_SEMAINE)})\s*,?\s*(?:le\s+)?$")
 # Ce que nomme le texte devant une heure ou un jour : un rendez-vous qui peut tomber le jour de la remise, un autre sujet, la remise, ou un mot
 # qui vaut pour tous.
 _SUJET = re.compile(
@@ -76,6 +87,39 @@ def _date(m: re.Match) -> Optional[date]:
         return date(*_jour(m)) if _jour(m)[0] else None
     except ValueError:                          # le 31 février
         return None
+
+
+def jour_dit(plie: str, m: re.Match) -> Optional[str]:
+    """« mardi », écrit devant « 23 juillet »."""
+    dit = _JOUR_DIT.search(plie, max(0, m.start() - 20), m.start())
+    return dit and dit[1]
+
+
+def jour_en(annee: int, m: re.Match, dit: Optional[str]) -> Optional[date]:
+    """Ce jour, cette année-là, s'il existe et tombe bien le jour de la semaine que dit le texte."""
+    try:
+        jour = date(annee, *_jour(m)[1:])
+    except ValueError:                          # le 29 février d'une année qui n'en a pas
+        return None
+    return jour if dit in (None, _SEMAINE[jour.weekday()]) else None
+
+
+def _sans_annee(plie: str, m: re.Match, connu: Optional[date] = None) -> Optional[date]:
+    """« Mardi 23 juillet », écrit sans son année : celle où il tombe un mardi, à un an près d'aujourd'hui. Sans ce mardi, la plus proche du jour
+    `connu` qu'il remplace ; None s'il n'en remplace aucun."""
+    dit, autour = jour_dit(plie, m), connu or aujourdhui()
+    if _jour(m)[0] or not (dit or connu):
+        return None
+    return min(filter(None, (jour_en(autour.year + ecart, m, dit) for ecart in (-1, 0, 1))), key=lambda jour: abs(jour - autour), default=None)
+
+
+def dans_son_annee(jour: date, plie: str, connu: Optional[date] = None) -> date:
+    """Ce jour, rendu par l'IA, dans l'année que dit le texte. Elle ne sait pas quand elle lit : un jour écrit sans son année lui en fait
+    deviner une."""
+    ecrits = [m for m in _JOUR.finditer(plie) if _jour(m)[1:] == (jour.month, jour.day)]
+    if any(_jour(m)[0] == jour.year for m in ecrits):
+        return jour
+    return next(filter(None, (_sans_annee(plie, m, connu) for m in ecrits)), jour)
 
 
 def _est_le(m: re.Match, jour: date) -> bool:
@@ -176,16 +220,16 @@ class _Lecture:
                     yield _passage(jour, None, m.start(), m.end(), sujet)
 
     def premier_jour(self) -> Optional[date]:
-        """Le premier jour, écrit avec son année, que le texte donne pour limite à la remise, dans la phrase qui parle d'elle : un règlement
-        cite aussi des arrêtés, et porte sa propre date en bas de page."""
+        """Le premier jour, écrit avec son année ou son jour de la semaine, que le texte donne pour limite à la remise, dans la phrase qui parle
+        d'elle : un règlement cite aussi des arrêtés, et porte sa propre date en bas de page."""
         for m in self.jours:
-            sujet = self._devant(m.start(), False)
-            if sujet is None or sujet.lastgroup in _DIT_AUTRE_CHOSE or sujet.end() < m.start() - 150 or _date(m) is None:
+            sujet, jour = self._devant(m.start(), False), _date(m) or _sans_annee(self.plie, m)
+            if sujet is None or sujet.lastgroup in _DIT_AUTRE_CHOSE or sujet.end() < m.start() - 150 or jour is None:
                 continue
             tout_pres = sujet.lastgroup == "remise" and m.start() - sujet.end() <= 40
             if ((tout_pres or _LIMITE.search(self.plie, max(0, sujet.start() - 60), m.start())) and not self._remplacee(m.start(), fin=m.end())
                     and not any(motif.search(self.plie, sujet.end(), m.start()) for motif in (_REFERENCE, _AUTRE_PHRASE))):
-                return _date(m)
+                return jour
         return None
 
     def _amenee(self, sujet: re.Match, h: re.Match) -> bool:
@@ -218,6 +262,17 @@ def lire(plie: str, jour: Optional[date] = None, sans_sujet: bool = False) -> Op
 def extrait(texte: str, remise: Remise) -> str:
     """Le passage du document d'où elle vient."""
     return _excerpt_around(texte, _position_d_origine(texte, remise.debut), _position_d_origine(texte, remise.fin - 1) + 1)
+
+
+def dater(infos: Optional[dict], pieces: Iterable) -> dict:
+    """Les faits que l'IA a lus, la remise dans l'année que dit le règlement."""
+    infos = dict(infos or {})
+    jour = parse_french_date(str(infos.get("date_limite_reponse") or ""))
+    for texte in (p.extracted_text or "" for p in pieces if jour and p.type in types_portant("rc")):
+        if (dite := dans_son_annee(jour, _strip_accents(texte.lower()))) != jour:
+            infos["date_limite_reponse"] = dite.isoformat()
+            break
+    return infos
 
 
 def du_dossier(pieces: Collection, jour: Optional[date] = None) -> tuple[Optional[Remise], Optional[dict]]:

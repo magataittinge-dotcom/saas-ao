@@ -12,7 +12,7 @@ from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
 from services.critical_fields import _excerpt_around, _strip_accents
-from services.remise import _JOUR, _date, _jour
+from services.remise import _JOUR, _date, _jour, jour_dit, jour_en
 
 _VISITE = re.compile(r"\b(?:visite(?:s|\(s\))?|visitée?s?|visiter|se rendre sur (?:place|(?:le )?site|les lieux))(?!\w)", re.I)
 _CANDIDAT = re.compile(r"\b(?:candidats?|soumissionnaires?|concurrents?|consultation|soumission|offres?)\b", re.I)
@@ -61,8 +61,6 @@ _AUTRE_JOUR = re.compile(r"\b(?:offres?|plis?|candidatures?|remises?|receptions?
 _SON_JOUR = re.compile(r"\bvisit(?:e|es|er)\b|\b(?:aur(?:a|ont) lieu|fixee?s?|organis\w+|prevue?s?|programm\w+|rendez.vous|deroul\w+|dates?|creneaux?|possibles?)\b")
 _FIN_DE_PHRASE = re.compile(r"(?<!\bm)(?<!\bmme)[.!?;](?=\s)")
 _TITRE = re.compile(r"\n\s{0,20}(?:(?i:article)\s+\d|\d{1,2}(?:\.\d{1,2})+(?!\d)|\d{1,2}\s?[.)–-]\s{0,3}[A-Z])")
-_SEMAINE = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-_JOUR_DIT = re.compile(rf"\b({'|'.join(_SEMAINE)})\s*,?\s*(?:le\s+)?$")
 _PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
 FERME = 5
 
@@ -116,18 +114,6 @@ def lire(texte: str, reglement: bool = True) -> Optional[Visite]:
     return lue if reglement or lue and lue.net == FERME else None
 
 
-def _l_annee(m: re.Match, dit: Optional[str], remise: Optional[date]) -> Optional[date]:
-    """« Jeudi 11 juillet », sans son année : le dernier avant la remise des offres, s'il tombe bien ce jour de la semaine."""
-    if remise is None:
-        return None
-    _, mois, j = _jour(m)
-    try:
-        jour = date(remise.year - ((mois, j) >= (remise.month, remise.day)), mois, j)
-    except ValueError:                          # le 31 février, le 29 février d'une année qui n'en a pas
-        return None
-    return jour if dit is None or _SEMAINE[jour.weekday()] == dit else None
-
-
 def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int, int]]:
     """Les jours où ce règlement dit la visite du site, avant la remise des offres, et leur place dans le texte."""
     for v in _phrases(texte):
@@ -136,15 +122,17 @@ def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int
         suite = suite[:titre.start() if titre else None].lower()
         for m in _JOUR.finditer(suite):
             devant = suite[max((fin.end() for fin in _FIN_DE_PHRASE.finditer(suite, 0, m.start())), default=0):m.start()]
-            dit = _JOUR_DIT.search(devant)
-            jour = _date(m) or (None if _jour(m)[0] else _l_annee(m, dit and dit[1], remise))
+            annee, *du_mois = _jour(m)
+            jour = _date(m)
+            if annee is None and remise:                      # « jeudi 11 juillet » : le dernier avant la remise
+                jour = jour_en(remise.year - (du_mois > [remise.month, remise.day]), m, jour_dit(suite, m))
             if jour and (remise is None or jour < remise) and _SON_JOUR.search(devant) and not _AUTRE_JOUR.search(devant):
                 yield jour, v.debut + m.start(), v.debut + m.end()
 
 
 def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> tuple[Optional[Visite], Optional[date], Optional[dict]]:
-    """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit), et sa source, écrite comme celle d'un
-    champ critique : le passage du jour, sinon la phrase. Le règlement d'abord ; les autres pièces s'il n'en parle pas."""
+    """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
+    comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement d'abord ; les autres pièces s'il n'en parle pas."""
     lues = []
     for porteuses in (types_portant("rc"), types_portant("ccap", "cctp", "AE")):
         for piece in pieces:
@@ -155,7 +143,8 @@ def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional
             break
     if not lues:
         return None, None, None
-    dits = [(j, debut, fin, nom, texte) for _, nom, texte in lues for j, debut, fin in jours(texte, remise) if jour in (None, j)]
+    dits = [(j, debut, fin, nom, texte) for _, nom, texte in lues for j, debut, fin in jours(texte, remise)
+            if jour is None or (j.month, j.day) == (jour.month, jour.day)]
     lue, nom, texte = max(lues, key=lambda l: l[0].net)
     lu, debut, fin, nom, texte = dits[0] if dits else (None, lue.debut, lue.fin, nom, texte)
     return lue, lu, {"document": nom, "page": None, "excerpt": _excerpt_around(texte, debut, fin)}

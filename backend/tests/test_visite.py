@@ -198,7 +198,7 @@ Objet du marché : travaux de couverture.""")
     # sans son année : le dernier avant la remise, s'il tombe bien ce jour de la semaine
     ("Les dates retenues pour les visites OBLIGATOIRES sont : / - Vendredi 12 février 10h30 / - Mardi 16 février 14h00", "2027-02-12"),
     ("La visite aura lieu le vendredi 18 décembre à 9h.", "2026-12-18"), ("La visite aura lieu le 12 février à 9h.", "2027-02-12"),
-    ("La visite aura lieu le mardi 12 février à 9h.", None), ("La visite aura lieu le 31 février à 9h.", None),
+    ("La visite aura lieu le mardi 12 février à 9h.", None), ("La visite aura lieu le 31 février à 9h.", None), ("La visite aura lieu le 15 mars.", None),
     # le jour d'autre chose
     ("La visite est obligatoire avant la remise des offres fixée au plus tard le 12/03/2027 à 12h00.", None),
     ("La visite du site est obligatoire. Les questions seront posées au plus tard le 10/02/2027.", None),
@@ -258,6 +258,13 @@ def test_la_source_est_le_jour_que_l_ecran_montre():
     assert "17/02/2027" in visite.du_dossier([rc], REMISE, date(2027, 2, 17))[2]["excerpt"]
     _, jour, source = visite.du_dossier([rc], REMISE, date(2027, 2, 24))
     assert jour is None and source["excerpt"].startswith("Visites obligatoires")
+
+
+def test_le_jour_de_l_analyse_prend_l_annee_du_reglement():
+    """« Vendredi 12 février » : l'IA en devine l'année."""
+    assert visite.du_dossier([RC], REMISE, date(2025, 2, 12))[1] == date(2027, 2, 12)
+    lu = build_critical_fields({"date_limite_reponse": "2027-03-15", "visite_site": {"date": "2025-02-12"}}, [], [RC])["visite_site"]
+    assert lu["value"] == {"statut": "obligatoire", "date": "2027-02-12"}
 
 
 def test_un_texte_pas_encore_lu_ne_dit_rien():

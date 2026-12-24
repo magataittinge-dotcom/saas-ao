@@ -46,6 +46,7 @@ from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_l
 from services.pieces_lues import COMMUN, Lecture, envoyable, pour_tous_les_lots, pour_un_lot, prevoir
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
+from services.remise import dater
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -691,9 +692,9 @@ def _run_analysis_job_corps(
                 )
                 relevees = r1.get("requirements", [])
                 lus = r1.get("additifs") or []
-                pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap"))).all() if lus else []
+                pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap"))).all()
                 infos, criteres = additifs.corriger(
-                    *(faits_ranges if completer else (r1.get("infos_marche"), r1.get("criteres_jugement"))), lus, pieces)
+                    *(faits_ranges if completer else (dater(r1.get("infos_marche"), pieces), r1.get("criteres_jugement"))), lus, pieces)
                 if not completer:
                     _ancrer_points_safe(db, project_id, infos, criteres)
                 _anchor_requirements_safe(db, project_id, relevees, COMMUN)

@@ -163,6 +163,10 @@ def _change(*lectures, infos=None, grille=GRILLE):
     ("Au 19/03/2027 à 11h30 : nouvelle limite de remise des offres.", {REMISE: "2027-03-19"}, {REMISE: "2027-03-19", HEURE: "11h30"}),
     ("La date limite de remise des offres reste fixée au 12 mars 2027.", {REMISE: "2027-03-12"}, {}),
     ("La remise des offres est reportée.", {REMISE: "2027-03-19"}, {}),
+    # Écrite sans son année, que l'IA devine
+    ("La remise des offres est reportée au vendredi 19 mars à 11h30.", {REMISE: "2025-03-19"}, {REMISE: "2027-03-19", HEURE: "11h30"}),
+    ("La remise des offres est reportée au 19 mars.", {REMISE: "2025-03-19"}, {REMISE: "2027-03-19"}),
+    ("La remise des offres est maintenue au 12 mars.", {REMISE: "2025-03-12"}, {}),
     ("La remise des offres prévue le 05/03/2027 à 12h00 est reportée au 12/03/2027.", {REMISE: "2027-03-05"}, {}),
     ("Remise des offres : lire 12/03/2027 au lieu du 05/03/2027.", {REMISE: "2027-03-05"}, {}),
     ("La visite obligatoire est reportée au 22/02/2027.", {REMISE: "2027-02-22"}, {}),
@@ -177,6 +181,8 @@ def _change(*lectures, infos=None, grille=GRILLE):
     # La visite
     ("La visite du site est reportée au 22/02/2027 à 9h.", {"visite_site": {"obligatoire": False, "date": "2027-02-22", "details": "Le 22/02/2027 à 9h"}},
      {"visite_site": {"obligatoire": False, "date": "2027-02-22", "details": "Le 22/02/2027 à 9h"}}),
+    ("La visite du site est reportée au lundi 22 février.", {"visite_site": {"date": "2025-02-22", "details": "Le lundi 22 février"}},
+     {"visite_site": {"obligatoire": False, "date": "2027-02-22", "details": "Le lundi 22 février"}}),
     ("Question 4 : La visite est-elle obligatoire ?\nRéponse : Oui.", {"visite_site": {"obligatoire": True, "date": None, "details": None}},
      {"visite_site": DOSSIER["visite_site"] | {"obligatoire": True}}),
     ("La visite du site n'est pas obligatoire.", {"visite_site": {"obligatoire": False}}, {}),
