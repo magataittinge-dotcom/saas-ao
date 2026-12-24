@@ -38,6 +38,21 @@ test('les écrans de Mes AO, du Plan et de l\'Export n\'ont plus leur propre mis
   assert.match(sansCommentaires(lire('src/lib/mesAO.ts')), /jourCourtParis\(/)
 })
 
+// Coffre-fort : la pièce valable jusqu'au 26 était « à renouveler d'ici 1 jour » le 24 (jours comptés en heures, tronqués).
+import { phraseExpiration } from '@/components/common/ExpiryAlert'
+
+test('coffre-fort : les jours restants d\'une pièce sont ceux du calendrier de Paris', () => {
+  const phrase = (instant: string, fin = '2026-12-26') => phraseExpiration(fin, new Date(instant))
+  assert.deepEqual(phrase('2026-12-24T08:00:00Z'), { expiree: false, texte: 'à renouveler d’ici 2 jours — valable jusqu’au 26/12/2026' })
+  assert.equal(phrase('2026-12-24T22:59:00Z')?.texte, 'à renouveler d’ici 2 jours — valable jusqu’au 26/12/2026')
+  assert.equal(phrase('2026-12-24T23:30:00Z')?.texte, 'à renouveler d’ici 1 jour — valable jusqu’au 26/12/2026')
+  assert.equal(phrase('2026-12-26T21:00:00Z')?.texte, 'à renouveler aujourd’hui — valable jusqu’au 26/12/2026')
+  assert.deepEqual(phrase('2026-12-26T23:30:00Z'), { expiree: true, texte: 'à renouveler — fin de validité le 26/12/2026' })
+  assert.notEqual(phrase('2026-12-24T08:00:00Z', '2027-01-23'), null)      // 30 jours : encore dite
+  assert.equal(phrase('2026-12-24T08:00:00Z', '2027-01-24'), null)
+  assert.equal(phrase('2026-12-24T08:00:00Z', 'illisible'), null)
+})
+
 // Export : « 15 pièces à joindre » en haut, « 14 pièces demandées · 1 facultative » dessous.
 import { pieceDemandee } from '@/lib/exportDossier'
 import { comptesDetailles } from '@/lib/resumePieces'

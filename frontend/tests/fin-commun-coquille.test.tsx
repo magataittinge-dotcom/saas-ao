@@ -105,6 +105,17 @@ test('notifications : la date en mots entiers ; au-delà d\'une semaine, le jour
   assert.equal(ilYA(4 * 86_400_000), 'il y a 4 jours')
   assert.match(ilYA(8 * 86_400_000), /^3 nov\.?$/)
   assert.doesNotMatch(ilYA(15 * 86_400_000), / j$/)
+  // l'heure du serveur est en temps universel, sans « Z » : la notification du moment n'a pas une heure de plus à Paris
+  const fuseau = process.env.TZ
+  process.env.TZ = 'Europe/Paris'          // l'ordinateur du client
+  try {
+    assert.equal(quandNotification('2026-11-11T09:00:00.123456', maintenant), 'à l’instant')
+    assert.equal(quandNotification('2026-11-11T06:00:00', maintenant), 'il y a 3 h')
+  } finally {
+    if (fuseau === undefined) delete process.env.TZ
+    else process.env.TZ = fuseau
+  }
+  assert.equal(quandNotification('illisible', maintenant), '')
   const code = sansCommentaires(lire('src/components/layout/NotificationBell.tsx'))
   assert.match(code, />Tout marquer comme lu</)
   assert.match(code, /'line-clamp-2 text-sm'/)
