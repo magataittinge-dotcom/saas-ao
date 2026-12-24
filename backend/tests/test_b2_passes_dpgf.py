@@ -25,6 +25,7 @@ Tous les documents sont fabriqués ici : aucun texte de DCE réel.
 import asyncio
 import io
 import threading
+import time
 import zipfile
 
 import openpyxl
@@ -344,6 +345,71 @@ def test_plusieurs_quantites_seul_le_total(tmp_path):
     texte = _liste(tmp_path, "dpgf lot 05.xlsx", _xlsx({"DPGF": lignes}), lots=["5"])
     assert "Dalle béton\tm3\t20" in texte          # la quantité totale, jamais une partielle
     assert "101" not in texte and "2030" not in texte
+
+
+# L'en-tête « Désignation » fusionné au-dessus du numéro et de l'ouvrage, et deux quantités : celle du maître d'œuvre, et celle que
+# l'entreprise vérifiera. Vu sur un vrai dossier : de cent ouvrages, aucun n'était lu.
+FUSIONNE = [
+    ["AMÉNAGEMENT DE LA PLACE\n"], ["LOT 05 - VOIRIE"], [],
+    ["Désignation", None, None, None, "Unité", "Quantité", "Quantité", "P.U.", "P. TOTAL"],
+    [None, None, None, None, None, "MOE", "Entreprise", "€ HT", "€ HT"], [],
+    [None, "2", "DESCRIPTION DES TRAVAUX"],
+    [None, None, "2.1", "INSTALLATION DE CHANTIER"],
+    [None, None, "2.1.1", "BASE DE VIE", "ens", 1.0, None, None, 0.0],
+    [None, None, "2.1.2", "BORDURES", "ml", 21.299999999999997, None, None, 0.0],
+    [None, None, None, "Phase 2", "ml", 40, None, None, 0.0],
+    [None, None, None, None, None, None, None, "TOTAL H.T.", 0.0],
+]
+
+
+def test_un_en_tete_fusionne_au_dessus_du_numero_et_de_l_ouvrage(tmp_path):
+    texte = _liste(tmp_path, "CDPGF lot 05.xls", _xls({"lot 05": FUSIONNE}), lots=["5"])
+    assert texte.splitlines()[4:] == ["DESCRIPTION DES TRAVAUX", "INSTALLATION DE CHANTIER", "BASE DE VIE\tens\t1", "BORDURES\tml\t21,3",
+                                      "Phase 2\tml\t40"]
+
+
+def test_les_colonnes_sans_titre_apres_la_derniere_titree_ne_sont_pas_lues(tmp_path):
+    lignes = [["U", "Qté", "PU", "Désignation"], ["m2", 12, None, "Enduit gratté", "ART", "111-A916"]]
+    assert _liste(tmp_path, "dpgf lot 05.xlsx", _xlsx({"DPGF": lignes}), lots=["5"]).splitlines()[-1] == "Enduit gratté\tm2\t12"
+
+
+def test_un_chapitre_ecrit_dans_la_colonne_des_numeros(tmp_path):
+    """Le titre d'une ligne fusionnée est dans sa première cellule. Celui que rien ne suit est le pied du tableau."""
+    lignes = [["N°", "Désignation", "Unité", "Quantité", "PU HT", "Total HT"],
+              ["PRÉAMBULE"], ["CHAPITRE A"], ["A1", "Fouilles en rigole", "m3", 53],
+              ["Gros béton", None, "m3", 40],
+              ["SOUS-TOTAL CHAPITRE A", None, None, None, None, 0], ["CHAPITRE B"], ["B1", "Longrines"],
+              ["TOTAL HT", None, None, None, None, 0], ["T.V.A. 20 %", None, None, None, None, 0],
+              ["Fait à"], ["Signature et cachet de l'entreprise"]]
+    texte = _liste(tmp_path, "dpgf lot 05.xlsx", _xlsx({"DPGF": lignes}), lots=["5"])
+    assert texte.splitlines()[4:] == ["PRÉAMBULE", "CHAPITRE A", "Fouilles en rigole\tm3\t53", "Gros béton\tm3\t40", "CHAPITRE B", "Longrines"]
+
+
+def test_un_tuyau_dit_par_son_seul_diametre(tmp_path):
+    lignes = [["D E S I G N A T I O N", "Uté", "Qté", "Prix Unit."], ["Tuyauterie acier"], ["Ø 12/17", "ml", 20], ["ø15", "ml", 30], ["1.2", "ml", 5],
+              ["T.V.A. 20,0 %"]]
+    texte = _liste(tmp_path, "dpgf lot 05.xls", _xls({"D.P.G.F.": lignes}), lots=["5"])
+    assert texte.splitlines()[4:] == ["Tuyauterie acier", "Ø 12/17\tml\t20", "ø15\tml\t30"]
+
+
+@pytest.mark.parametrize("titres, dessous, quantite", [
+    (["Qté MOE", "Qté entreprise"], [], "12"),
+    (["Quantité", "Quantité"], ["Candidat", "Maîtrise d'œuvre"], "15"),
+    (["Quantité du soumissionnaire", "PU"], [], ""),
+    (["Quantité bât. A", "Quantité bât. B"], [], ""),
+])
+def test_la_quantite_de_l_acheteur_jamais_celle_du_candidat(tmp_path, titres, dessous, quantite):
+    lignes = [["Désignation", "U", *titres, "Montant"], [None, None, *dessous], ["Enduit gratté", "m2", 12, 15]]
+    texte = _liste(tmp_path, "dpgf lot 05.xlsx", _xlsx({"DPGF": lignes}), lots=["5"])
+    assert texte.splitlines()[-1] == "Enduit gratté\tm2" + (f"\t{quantite}" if quantite else "")
+
+
+def test_une_cellule_geante_ne_retient_pas_le_serveur(tmp_path):
+    lignes = [["Désignation", "Unité", "Quantité", "PU"], *[["Dalle " + "1 " * 16_000, "m2", 1]] * 20]
+    contenu = _xlsx({"DPGF": lignes})
+    debut = time.perf_counter()
+    texte = _liste(tmp_path, "dpgf lot 05.xlsx", contenu, lots=["5"])
+    assert time.perf_counter() - debut < 2 and len(texte.splitlines()) == 24
 
 
 def test_sans_en_tete_rien_n_est_extrait(tmp_path):

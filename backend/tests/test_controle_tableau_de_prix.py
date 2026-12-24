@@ -257,6 +257,13 @@ def test_un_long_ouvrage_est_cite_sans_couper_un_mot(controle):
 
 # ─── Ce qui reste à faire se voit ─────────────────────────────────────────────
 
+def test_une_ligne_est_citee_par_son_ouvrage_pas_par_son_numero(controle):
+    """« Désignation » fusionné au-dessus du numéro et de l'ouvrage."""
+    rapport = controle([["Désignation", None, None, "Unité", "Quantité", "P.U.", "P. TOTAL"], [None, None, None, None, None, "€ HT", "€ HT"],
+                        [None, "2.1", "Base de vie", "ens", 1, 900, 900], [None, "2.2", "Bordures", "ml", 20, None, None]])
+    assert "Bordures" in rapport["warnings"][0] and "2.2" not in rapport["warnings"][0]
+
+
 def test_une_formule_a_zero_ne_vaut_pas_un_prix(controle):
     """La trame de l'acheteur calcule quantité × prix : le prix oublié, le montant vaut 0 et la ligne passait pour remplie."""
     lignes = [ENTETE, ["1", "Bardage", "m²", 100, 50, "=D2*E2"], ["2", "Couvertines", "ml", 40, None, "=D3*E3"],

@@ -13,7 +13,7 @@ from itertools import islice, zip_longest
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
-from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets
+from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets, texte_des_cellules, zone_des_intitules
 from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_ods import onglets_ods
@@ -58,6 +58,7 @@ _NOMBRE_ECRIT = re.compile(r"[-+]?\d[\d\s.,]*(?=\s*(?:€|eur|h\.?\s?t\b|/|$))",
 
 class _Colonnes(NamedTuple):
     designation: int
+    intitules: range                # la désignation, et les colonnes sans titre qu'elle couvre
     mesures: Tuple[int, ...]        # unités et quantités
     unitaires: Tuple[int, ...]
     lettres: Tuple[int, ...]        # parmi les unitaires, celles où le prix s'écrit en toutes lettres
@@ -166,7 +167,8 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
     unitaires, montants = de("unitaire", "lettres"), de("montant")
     if not unitaires and not montants:
         return None
-    return _Colonnes(designation, tuple(mesures), unitaires, de("lettres"), montants, tuple(norm(t) for t in titres), hauteur)
+    return _Colonnes(designation, zone_des_intitules(titres, designation), tuple(mesures), unitaires, de("lettres"), montants,
+                     tuple(norm(t) for t in titres), hauteur)
 
 
 def _entete_repetee(ligne: list, colonnes: _Colonnes) -> bool:
@@ -249,10 +251,8 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence]) -> Optional[_Onglet]:
         montants = [_prix(ligne[j]) for j in colonnes.montants]
         chiffres = [u for u in unitaires if isinstance(u, float)]
         nombres = [m for m in montants if isinstance(m, float)]
-        libelle = ligne[colonnes.designation]
-        if not isinstance(libelle, str) or not libelle.strip():
-            libelle = next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), "")
-        libelle = abreger(libelle, 60)
+        libelle = texte_des_cellules(ligne[colonnes.intitules.start:colonnes.intitules.stop])
+        libelle = abreger(libelle or next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), ""), 60)
         a_une_unite = any(isinstance(v, str) and _nombre(v) is None and re.search(r"[^\W\d_]", v) for v in mesures)
         genre = _genre([re.sub(r"^(?:\d+ )+", "", t) for _, t in textes], a_une_unite)
         option = any(_OPTION.search(t) for _, t in textes)
