@@ -26,7 +26,8 @@ import { echeanceAO } from '@/lib/echeance'
 import type { Project, ChecklistItem, Document } from '@/types'
 import { messageActualisation, type EtatActualisation } from '@/lib/actualisation'
 import { nomLot } from '@/lib/nomsPieces'
-import { relireAO } from '@/lib/relireAO'
+import { relireAO, relireCoffre } from '@/lib/relireAO'
+import { uploadService } from '@/services/upload'
 
 interface Props { project: Project }
 
@@ -121,19 +122,13 @@ export default function StepVerification({ project }: Props) {
     await refresh()
   }
 
-  // « Choisir » → téléverser un NOUVEAU fichier pour cette pièce : on l'ajoute
-  // au coffre-fort (avec le type de la pièce) puis on le rattache à l'exigence.
+  // « Choisir » → un NOUVEAU fichier pour cette pièce : il entre au coffre-fort (avec le type de la pièce), puis se rattache à
+  // la ligne. Si le rattachement échoue, il est déjà dans la liste du dialogue : il se choisit, sans second dépôt.
   const handleUploadNewVaultDoc = async (file: File) => {
     if (!pickerItem) return
-    const fd = new FormData()
-    fd.append('file', file)
-    fd.append('type', pickerItem.document_type_required || 'autre')
-    const { data: doc } = await api.post<Document>('/documents', fd)
-    await api.put(
-      `/projects/${project.id}/checklist/${pickerItem.id}/link`,
-      { document_id: doc.id },
-    )
-    await refresh()
+    const doc = await uploadService.uploadVaultDocument(file, pickerItem.document_type_required || 'autre')
+    void relireCoffre(queryClient)
+    await handleLinkVaultDoc(doc)
   }
 
   const TITRE = 'Réunir les pièces'

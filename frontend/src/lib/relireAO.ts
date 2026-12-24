@@ -13,6 +13,13 @@ export async function relireAO(client: QueryClient, id: string): Promise<void> {
   await client.invalidateQueries(deLAO(false))
 }
 
+/** Le coffre-fort a changé (une pièce rangée, datée, supprimée) : sa liste, mais aussi l'accueil et les pièces de chaque AO, qui en
+ *  disent l'état. */
+export function relireCoffre(client: QueryClient): Promise<void> {
+  void client.invalidateQueries({ queryKey: ['projects'], exact: true, refetchType: 'none' })
+  return client.invalidateQueries({ predicate: ({ queryKey }) => ['documents', 'checklist', 'export-detail', 'dashboard-stats'].includes(String(queryKey[0])) })
+}
+
 /** Un autre lot est ouvert : ce qui a été lu parlait du précédent. Rien n'en reparaît, même le temps de relire. */
 export function oublierLeLot(client: QueryClient, id: string): Promise<void> {
   client.removeQueries({ type: 'inactive', predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id) })

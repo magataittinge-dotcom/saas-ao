@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
-import { oublierLeLot, relireAO } from '@/lib/relireAO'
+import { oublierLeLot, relireAO, relireCoffre } from '@/lib/relireAO'
 import { fichiersSource, lire, sansCommentaires } from './outils/sources'
 
 /** Un client réglé comme celui de l'interface. `afficher` monte une lecture ; `lectures` compte les appels au serveur. */
@@ -48,6 +48,25 @@ test('un autre lot : rien du lot précédent ne reparaît, l’AO reste affiché
   assert.equal(b.client.getQueryData(['projects', 'ao', 'lots']), 'lot 1', 'la liste des lots ne dépend pas du lot ouvert')
   assert.equal(b.lectures['projects/ao'], 2)
   b.finir()
+})
+
+test('le coffre-fort a changé : sa liste se relit, l’accueil et les pièces de chaque AO aussi à leur ouverture', async () => {
+  const b = banc()
+  await b.afficher(['documents'])
+  await b.afficher(['projects'])
+  for (const cle of [['checklist', 'ao'], ['export-detail', 'autre'], ['dashboard-stats'], ['compliance', 'ao'], ['team']]) b.client.setQueryData(cle, 'avant')
+  await relireCoffre(b.client)
+  assert.deepEqual(b.lectures, { documents: 2, projects: 1 })
+  const perimee = (cle: unknown[]) => b.client.getQueryState(cle)?.isInvalidated
+  assert.deepEqual([['checklist', 'ao'], ['export-detail', 'autre'], ['dashboard-stats'], ['projects'], ['compliance', 'ao'], ['team']].map(perimee), [true, true, true, true, false, false])
+  b.finir()
+  // Partout où une pièce y entre, y change ou en sort ; personne ne relit la liste du coffre-fort dans son coin.
+  const sources = fichiersSource().filter((f) => f !== 'src/lib/relireAO.ts').map((f) => [f, sansCommentaires(lire(f))] as const)
+  assert.deepEqual(sources.filter(([, s]) => /\brelireCoffre\(/.test(s)).map(([f]) => f), [
+    'src/components/entreprise/CasesDepot.tsx', 'src/components/vault/VaultSavePrompt.tsx', 'src/hooks/useDocuments.ts',
+    'src/routes/Vault.tsx', 'src/routes/project/StepVerification.tsx',
+  ])
+  assert.deepEqual(sources.filter(([, s]) => /invalidateQueries\(\{ queryKey: \['documents'\]/.test(s)).map(([f]) => f), [])
 })
 
 test('le dépôt, les gestes d’une pièce et l’ouverture d’un lot passent tous par cette règle', () => {

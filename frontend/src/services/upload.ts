@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { Document, ProjectDocument, DocumentType, ProjectDocumentType } from '@/types'
+import type { Document, ProjectDocument, ProjectDocumentType } from '@/types'
 
 export interface Remplacement { ancienne: string; nouvelle: string }
 
@@ -8,10 +8,10 @@ export type ReponseDepot = { deja_presentes?: string[]; remplacements?: Remplace
   & (ProjectDocument | { documents: ProjectDocument[]; extracted_count: number; warnings?: string[] })
 
 export const uploadService = {
-  // Upload to vault (coffre-fort)
+  // Upload to vault (coffre-fort). `type` : un type du coffre-fort, ou celui d'une ligne d'AO, que le serveur traduit.
   uploadVaultDocument: async (
     file: File,
-    type: DocumentType,
+    type: string,
     issuedDate?: string,
     expiryDate?: string,
   ): Promise<Document> => {
