@@ -44,17 +44,21 @@ export function useCreateProject() {
   })
 }
 
-export function useUpdateProject(id: string) {
+/** Ce qui se calcule depuis la date de remise : la fiche de décision, le rétro-planning, le dernier jour des questions. */
+const LECTURES_DE_LA_REMISE = ['projects', 'synorix-score', 'retroplanning', 'date-questions']
+
+/** Enregistre la date de remise d'un AO, et relit tout ce qui en dépend. */
+export function useChangerRemise(id: string) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (payload: Partial<Project>) => {
-      const { data } = await api.patch<Project>(`/projects/${id}`, payload)
+    mutationFn: async ({ date, heure }: { date: string; heure: string | null }) => {
+      const { data } = await api.patch<Project>(`/projects/${id}`, { deadline: date, deadline_heure: heure })
       return data
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['projects', id] })
-      queryClient.invalidateQueries({ queryKey: ['projects'] })
+    onSuccess: (projet) => {
+      queryClient.setQueryData(['projects', id], projet)
+      for (const cle of LECTURES_DE_LA_REMISE) void queryClient.invalidateQueries({ queryKey: [cle] })
     },
   })
 }

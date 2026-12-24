@@ -25,6 +25,7 @@ export function CarteAO30sVue({
             <dd className={`carte-ao-30s__valeur${f.action ? ' carte-ao-30s__valeur--action' : ''}`}>
               {heureLisible(f.valeur)}
               {f.reste && <span className="carte-ao-30s__reste">{f.reste}</span>}
+              {f.note && <span className="carte-ao-30s__note">{heureLisible(f.note)}</span>}
               {f.source && onOpenSource && (
                 <Bouton variante="lien" className="carte-ao-30s__source" aria-label={`Voir dans le dossier : ${f.libelle}`} onClick={() => onOpenSource(f.source as SourceFait)}>
                   Voir dans le dossier

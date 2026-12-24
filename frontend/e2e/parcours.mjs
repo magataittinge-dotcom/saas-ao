@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
-import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, SUITE, CLOCHE } from './contrat.mjs'
+import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, SUITE, CLOCHE, REMISE } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKEND = path.join(RACINE, 'backend')
@@ -235,8 +235,64 @@ async function etapeDecider(ctx) {
     await action.waitFor({ timeout: ATTENTE_IA })
   }
   await controler(ctx, 'decider', { fil: FIL[2] })
+  await corrigerRemise(ctx)
   // La décision revient à l'utilisateur : « On y va » fait avancer l'étape, et mène aux pièces.
   await action.click()
+}
+
+/**
+ * L'acheteur reporte sa remise de douze jours : le crayon à côté de la date, la nouvelle date tapée au pavé numérique (que des
+ * chiffres), et l'écran la suit : pastille, « Remise des offres » (celle du règlement rappelée dessous), fiche de décision,
+ * calendrier. Puis la date du règlement est reprise, et le parcours continue comme avant.
+ */
+async function corrigerRemise(ctx) {
+  const { page, largeur } = ctx
+  const dialogue = page.getByRole('dialog', { name: REMISE.modifier })
+  const date = dialogue.getByLabel(REMISE.date, { exact: true })
+  const heure = dialogue.getByLabel(REMISE.heure, { exact: true })
+  const pastille = page.getByText(nomCommence(REMISE.pastille)).first()
+  const jours = Number((await pastille.innerText()).match(/\d+/)[0])
+  const enregistrer = async (geste) => {
+    const ecrit = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/projects/${ctx.id}`, { timeout: 15_000 })
+    await geste()
+    if ((await ecrit).status() >= 300) throw new Echec('date de remise : le serveur a refusé')
+    await dialogue.waitFor({ state: 'hidden', timeout: 15_000 })
+  }
+  const suit = async (quoi, repere) => {
+    try { await repere.first().waitFor({ timeout: 10_000 }) } catch { throw new Echec(`date de remise corrigée : ${quoi} ne la suit pas`) }
+  }
+  await bouton(page, REMISE.modifier, true).click()
+  const [j, m, a] = (await date.inputValue()).split('/').map(Number)
+  if ((await heure.inputValue()) !== '12h00') throw new Echec(`date de remise : heure du règlement « ${await heure.inputValue()} », attendu « 12h00 »`)
+  const reportee = new Date(Date.UTC(a, m - 1, j + 12)).toISOString().slice(0, 10).split('-').reverse()
+  await date.fill('')
+  await date.pressSequentially(reportee.join(''))
+  if ((await date.inputValue()) !== reportee.join('/')) throw new Echec(`date de remise : « ${reportee.join('')} » tapé, « ${await date.inputValue()} » affiché`)
+  await heure.fill('1630')
+  await page.waitForTimeout(400) // fin de l'ouverture du dialogue : capture nette
+  ctx.n += 1
+  await capturer(page, largeur, ctx.n, 'date-de-remise')
+  await enregistrer(() => bouton(dialogue, VERBES.enregistrer, true).click())
+  await suit('la pastille', page.getByText(nomCommence(`${REMISE.pastille}${jours + 12} jours`)))
+  await suit('la fiche de décision', page.getByText(nomCommence(`${REMISE.decision}${jours + 12} jours`)))
+  await suit('le calendrier', page.locator('li').filter({ hasText: /à 16\sh\s30/ }))
+  const rappel = page.getByText(nomCommence(REMISE.rappel))
+  await suit('« Remise des offres »', rappel)
+  // Le dialogue fermé à la souris rend le focus au crayon, sans rouvrir son infobulle par-dessus la page.
+  await page.waitForTimeout(400)
+  if (await page.getByRole('tooltip').count()) throw new Echec('date de remise : l’infobulle du crayon reste ouverte après l’enregistrement')
+  await rappel.first().scrollIntoViewIfNeeded()
+  await controler(ctx, 'decider', { fil: FIL[2] })
+  // Le règlement avait raison : « Reprendre cette date », puis la touche Entrée.
+  await bouton(page, REMISE.modifier, true).click()
+  await page.waitForTimeout(400)
+  ctx.n += 1
+  await capturer(page, largeur, ctx.n, 'date-du-reglement')
+  await bouton(dialogue, REMISE.reprendre, true).click()
+  await enregistrer(() => heure.press('Enter'))
+  await suit('la pastille', page.getByText(nomCommence(`${REMISE.pastille}${jours} jours`)))
+  await rappel.first().waitFor({ state: 'hidden', timeout: 10_000 })
+  ctx.pannes.push(`remise reportée de 12 jours (${jours} → ${jours + 12}) : pastille, décision et calendrier la suivent, la date du règlement est rappelée puis reprise`)
 }
 
 async function etapePieces(ctx) {

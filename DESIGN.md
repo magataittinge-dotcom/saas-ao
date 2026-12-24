@@ -381,11 +381,11 @@ Un seul jeu de composants, dans `frontend/src/components/ui/`, aux jetons seulem
 - Le bandeau « Nouveau » n'est pas dans la coquille.
 
 ### L'état d'un appel d'offres (`lib/etatAO.ts`, `MettreAJourStatut`)
-- Une seule source pour tous les écrans : **en cours**, **à mettre à jour** (remise passée sans statut mis à jour), **terminé**. Une remise passée n'a qu'une action : « Mettre à jour le statut » (jamais « Télécharger »). « À la une » = la prochaine remise à venir ; aucune à venir : pas de bloc. La phrase et les faits viennent de la même source ; les accords suivent le nombre.
+- Une seule source pour tous les écrans : **en cours**, **à mettre à jour** (remise passée sans statut mis à jour), **terminé**. Une remise passée n'a qu'une action : « Mettre à jour le statut » (jamais « Télécharger ») ; ce dialogue prend aussi la nouvelle date quand l'acheteur l'a reportée. « À la une » = la prochaine remise à venir ; aucune à venir : pas de bloc. La phrase et les faits viennent de la même source ; les accords suivent le nombre.
 - Un seul vocabulaire : étape Pièces = « Réunir les pièces », étape Export = « Télécharger le dossier ».
 
 ### La coquille d'un AO (`routes/Project.tsx`, `StepProgress`, `GabaritEtape`, `BarreEtape`)
-- La barre du haut porte « Mes AO / nom de l'AO » ; une ligne de contexte (acheteur, lot, remise) ; le fil des sept étapes (faite : coche verte ; active : anneau d'accent sur papier, jamais un aplat ; à venir : anneau gris) ; puis l'étape, dont le titre est le `h1`.
+- La barre du haut porte « Mes AO / nom de l'AO » ; une ligne de contexte (acheteur, lot, remise, et le crayon qui corrige sa date tant que l'AO est en cours) ; le fil des sept étapes (faite : coche verte ; active : anneau d'accent sur papier, jamais un aplat ; à venir : anneau gris) ; puis l'étape, dont le titre est le `h1`.
 - Le bouton « ? » de l'en-tête déplie trois lignes **dans l'écran** : ce que montre l'écran, ce que vous avez à faire, les mots de l'écran (sigles de `lib/lexique.ts`). Ni bulle flottante, ni visite guidée, ni lien d'aide.
 - Une seule action principale : la barre du bas (flottante, sans verre) cède l'aplat au bouton de l'en-tête quand il existe. Le message d'échec d'une étape est posé une fois, sous l'en-tête.
 

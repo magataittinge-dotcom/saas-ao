@@ -24,9 +24,9 @@ def ao(a, db_session, test_org):  # noqa: F811
     """Un AO analysé, le 2 mars 2026 ; le règlement donne le 20 mars à 12 h."""
     a(datetime(2026, 3, 2, 9, tzinfo=timezone.utc))
 
-    def creer(pid="ao", remise=REGLEMENT, rc=RC, **champs):
+    def creer(pid="ao", remise=REGLEMENT, rc=RC, questions="2026-03-10", **champs):
         ranges = {"_all": {"date_limite_remise": {"value": remise, "source": remise and {"document": "RC.pdf", "excerpt": RC}},
-                           "date_limite_questions": {"value": remise and "2026-03-10", "source": None}}}
+                           "date_limite_questions": {"value": remise and questions, "source": None}}}
         db_session.add(Project(id=pid, organization_id=test_org.id, name="École",
                                **{"status": "analyzed", "critical_fields": ranges, **champs}))
         db_session.add(ProjectDocument(project_id=pid, type="rc", file_url="x", file_name="RC.pdf", extracted_text=rc))
@@ -65,10 +65,13 @@ def test_la_remise_reportee_vaut_partout_et_le_reglement_reste_rappele(client, a
 
 
 def test_un_dernier_jour_des_questions_ecrit_en_date_ne_bouge_pas(client, ao, db_session):
-    ao(rc="Remise le 20/03/2026 à 12h00. Les questions sont posées avant le 10/03/2026.")
+    """Le calendrier garde la date relevée par l'analyse, la carte celle du règlement (qui passe avant le CCAP)."""
+    db_session.add(ProjectDocument(project_id="ao", type="ccap", file_url="x", file_name="CCAP.pdf",
+                                   extracted_text="Les questions sont posées avant le 05/03/2026."))
+    ao(rc="Remise le 20/03/2026 à 12h00. Les questions sont posées avant le 10/03/2026.", questions="2026-03-12")
     _corriger(client, "2026-04-03")
     calculs = _calculs(client)
-    assert (calculs["questions"], calculs["carte"], calculs["remise"]) == ("2026-03-10", "2026-03-10", ("2026-04-03", None))
+    assert (calculs["questions"], calculs["carte"], calculs["remise"]) == ("2026-03-12", "2026-03-10", ("2026-04-03", None))
 
 
 @pytest.mark.parametrize("retour", [("2026-03-20", "12h00"), ("2026-03-20", None), (None, None)])

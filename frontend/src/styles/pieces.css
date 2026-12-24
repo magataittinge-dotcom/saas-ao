@@ -127,6 +127,13 @@
   font-weight: 400;
   color: var(--carte-discret);
 }
+/* « Le règlement indique le … » : sa ligne, sous une date corrigée */
+.carte-ao-30s__note {
+  display: block;
+  margin-top: .125rem;
+  font-weight: 400;
+  color: var(--carte-discret);
+}
 /* Lien « Voir dans le dossier » : sur sa propre ligne, au bord du texte (jury, tour 3 : collé à la valeur, il se coupait
    d'elle en fin de ligne et se décalait de 8 px en passant dessous). Le lien du système, sans soulignement ni teinte à part :
    le même que dans la fiche de décision et « À vérifier ». */
