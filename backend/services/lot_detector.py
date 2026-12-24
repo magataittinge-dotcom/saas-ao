@@ -674,19 +674,28 @@ def _suite_d_intitule(label: str) -> bool:
 _POURSUIT = re.compile(r'[-–—,/&+(]|(?!page\b)[a-zà-öø-ÿœ]')
 
 
-def _jusqu_au_suivant(lignes: List[str], i: int, ouvre_un_lot) -> List[str]:
-    """Les lignes entre celle du lot, `i`, et celle du lot suivant ; aucune si celui-ci ne vient pas dans les trois lignes."""
-    suivant = next((k for k in range(i + 1, min(i + 4, len(lignes))) if ouvre_un_lot(lignes[k])), i + 1)
-    return lignes[i + 1:suivant]
+# Hors d'un tableau, une ligne plus courte n'a pas été coupée par la marge : ce qui la suit n'est pas la fin de l'intitulé.
+_LIGNE_PLEINE = 40
 
 
-def _avec_la_suite(label: str, entre: List[str]) -> str:
-    """Un intitulé écrit sur deux ou trois lignes, dans une colonne étroite. `entre` : les lignes qui le séparent de la rangée
-    suivante ; plus de deux, ou un numéro parmi elles, c'est un saut de page."""
-    lignes = [l.strip() for l in entre if l.strip()]
-    if len(lignes) > 2 or any(l[0].isdigit() for l in lignes):
+def _suivant(lignes: List[str], i: int, ouvre_un_lot) -> Optional[int]:
+    """La ligne du lot suivant, si elle vient dans les trois après celle du lot, `i`."""
+    return next((k for k in range(i + 1, min(i + 4, len(lignes))) if ouvre_un_lot(lignes[k])), None)
+
+
+def _avec_la_suite(label: str, lignes: List[str], debut: int, suivant: Optional[int]) -> str:
+    """Un intitulé écrit sur deux ou trois lignes, dans une colonne étroite : celles qui le séparent du lot suivant. Plus de deux, ou un
+    numéro parmi elles, c'est un saut de page.
+
+    Le dernier lot n'a pas de suivant. La ligne d'après n'y finit l'intitulé que si celle du lot est pleine et qu'elle s'ouvre sur une
+    minuscule ou une parenthèse ; un tiret ouvre une autre liste."""
+    if suivant is None:
+        ligne = lignes[debut].strip() if debut < len(lignes) else ""
+        return f"{label} {ligne}" if len(label) >= _LIGNE_PLEINE and _POURSUIT.match(ligne) and ligne[0] not in "-–—,/&+" else label
+    entre = [l.strip() for l in lignes[debut:suivant] if l.strip()]
+    if len(entre) > 2 or any(l[0].isdigit() for l in entre):
         return label
-    for ligne in lignes:
+    for ligne in entre:
         if not (_suite_d_intitule(label) or _POURSUIT.match(ligne)):
             break
         label = f"{label} {ligne}"
@@ -742,9 +751,7 @@ def _paires_verticales(scan_lines: List[str]) -> List[tuple]:
             suivant = rangee(j)
             if suivant and int(suivant[0]) > numero:
                 suite = j
-        if suite is not None:
-            label = _avec_la_suite(label, scan_lines[j:suite])
-        pairs.append((r[0], label, i + 1))
+        pairs.append((r[0], _avec_la_suite(label, scan_lines, j, suite), i + 1))
         if suite is None:
             break
         i = suite
@@ -813,7 +820,7 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
                 if not lot_id:
                     continue
                 rangee = _LOT_TABLE_ROW_NUM if m_num else _LOT_TABLE_ROW_ALPHA
-                label = _intitule(_avec_la_suite(_sans_colonnes(m.group(2)), _jusqu_au_suivant(scan_lines, line_idx, rangee.match)))
+                label = _intitule(_avec_la_suite(_sans_colonnes(m.group(2)), scan_lines, line_idx + 1, _suivant(scan_lines, line_idx, rangee.match)))
                 if _NOT_A_LOT_LABEL.search(label):
                     continue  # doc général (annexe, prescriptions communes…)
                 nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
@@ -881,9 +888,10 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
         after_num = re.sub(r'(?i)lot\s*[nN°]*\s*[\w.]+[\s:\-–—]*', '', raw, count=1).lstrip(' :—-–')
         # Pull a description excerpt from the lines after this match.
         match_line_idx = block.count("\n", 0, m.start(1))
-        label = _sans_colonnes(re.split(r'(?<!\d)\.(?!\d)', after_num)[0])
-        if len(label) >= _LIGNE_PLEINE:
-            label = _avec_la_suite(label, _jusqu_au_suivant(scan_lines, match_line_idx, _LOT_LINE.search))
+        phrases = re.split(r'(?<!\d)\.(?!\d)', after_num)
+        label = _sans_colonnes(phrases[0])
+        if len(phrases) == 1 and len(label) >= _LIGNE_PLEINE:
+            label = _avec_la_suite(label, scan_lines, match_line_idx + 1, _suivant(scan_lines, match_line_idx, _LOT_LINE.search))
         label = _intitule(label)
         if _NOT_A_LOT_LABEL.search(label):
             continue  # doc général (annexe, prescriptions communes…)
@@ -906,9 +914,6 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     # ── Strategy C : lots désignés par leur seul métier, sans numéro ──────────
     return _lots_sans_numero(scan_lines)
 
-
-# Hors d'un tableau, une ligne plus courte n'a pas été coupée par la marge : ce qui la suit n'est pas la fin de l'intitulé.
-_LIGNE_PLEINE = 40
 
 # « Lot 3 et 4 », « Lot 3 et lot 4 » : la suite « et 4 » après le premier numéro.
 _LOT_ET_SUIVANT = re.compile(r'\s+(?:et|&)\s+(?:lot\s*n?°?\s*)?(\d{1,2}[A-Za-z]?)\b', re.IGNORECASE)

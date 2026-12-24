@@ -81,11 +81,29 @@ def test_le_nom_d_un_onglet_reste_entier():
     ("LOT\nINTITULE\n01\nGros œuvre –\nVille des Grèbes\nRèglement\nde la consultation\n02\nPeinture\n03\nÉlectricité\n",
      "Lot 01 — Gros œuvre"),
     ("Lot 01 : Gros œuvre\nvisite obligatoire\nLot 02 : Peinture\n", "Lot 01 — Gros œuvre"),
+    ("Lot 01 : Menuiseries extérieures aluminium et occultations. Ce lot comprend\nla dépose\nLot 02 : Peinture\n",
+     "Lot 01 — Menuiseries extérieures aluminium et occultations"),
     ("N° lot Désignation des lots\n01 Gros œuvre\nles offres sont remises par voie électronique\nArticle 2\nArticle 3\n",
      "Lot 01 — Gros œuvre"),
 ])
 def test_un_intitule_ecrit_sur_plusieurs_lignes(texte, attendu):
     assert noms(texte)[0] == attendu
+
+
+@pytest.mark.parametrize("texte,attendu", [
+    ("Lot 02 : Menuiseries extérieures aluminium, occultations et habillages\nde façade\nArticle 3 : durée du marché\n",
+     "Lot 02 — Menuiseries extérieures aluminium, occultations et habillages de façade"),
+    ("N° lot Désignation des lots\n02 Menuiseries extérieures aluminium et occultations\n(bâtiments A et B)\nArticle 3\n",
+     "Lot 02 — Menuiseries extérieures aluminium et occultations (bâtiments A et B)"),
+    ("LOT\nINTITULE\n01\nPeinture\n02\nÉlectricité\n03\nMenuiseries extérieures aluminium et occultations\nde façade\nArticle 3\n",
+     "Lot 03 — Menuiseries extérieures aluminium et occultations de façade"),
+    # une autre liste, une ligne vide, un autre article, une phrase finie : l'intitulé s'arrête à sa ligne
+    *((f"Lot 02 : Menuiseries extérieures aluminium et occultations{suite}\n", "Lot 02 — Menuiseries extérieures aluminium et occultations")
+      for suite in ("\n– durée : 12 mois", "\n\nde façon générale", "\nArticle 3", ".\nles variantes sont admises", ". Ce lot comprend\nla dépose")),
+])
+def test_le_dernier_lot_a_aussi_la_fin_de_son_nom(texte, attendu):
+    """Aucun lot ne le suit pour dire où il s'arrête : son nom restait coupé au bout de la ligne."""
+    assert noms(texte)[-1] == attendu
 
 
 @pytest.mark.parametrize("texte", [
