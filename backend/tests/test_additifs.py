@@ -5,7 +5,7 @@ additif n'existaient pas pour Synorix. Ils ont leur type, sont lus après les au
 le passage de l'additif qui le dit. Quand un additif s'ajoute à un dossier déjà analysé, lui seul est lu."""
 import importlib.util
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
+from models.audit_log import AuditLog
 from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
 from models.notification import Notification
@@ -210,10 +211,22 @@ def test_le_dernier_additif_l_emporte_et_garde_la_trace_de_ce_qu_il_change():
             _lecture("Remise des offres reportée au 26/03/2027.", nom="Additif n°2.pdf", date_limite_reponse="2027-03-26")]
     change, traces = _change(*deux)
     assert change == {REMISE: "2027-03-26"}
-    assert traces == {REMISE: {"piece": "Additif n°2.pdf", "extrait": "Remise des offres reportée au 26/03/2027.", "avant": "2027-03-19"}}
+    assert traces == {REMISE: {"piece": "Additif n°2.pdf", "extrait": "Remise des offres reportée au 26/03/2027.", "avant": "12/03/2027"}}
     # Le second additif lu seul, plus tard : les faits rangés portent déjà la trace du premier
     premiers, grille = corriger(DOSSIER, GRILLE, deux[:1])
     assert corriger(premiers, grille, deux[1:]) == corriger(DOSSIER, GRILLE, deux)
+
+
+def test_un_additif_qui_revient_au_dossier_ne_laisse_rien_de_change():
+    """Reportée au 19, puis ramenée au 12 : c'est la date du règlement, et l'écran n'a plus rien à dire."""
+    faits = {REMISE: "2027-03-19", "penalites_retard": "1/500 par jour", "variantes_autorisees": True}
+    premier = _lecture("Remise des offres reportée au 19/03/2027. Pénalités : 1/500 par jour. Les variantes sont autorisées. "
+                       "Critères de jugement : prix 50 %, valeur technique 50 %.", MOITIE, **faits)
+    assert set(_change(premier)[1]) == {*faits, "criteres_jugement"}
+    retour = _lecture("Remise des offres ramenée au 12/03/2027. Pénalités : 1/1 000 par jour. Les variantes ne sont plus autorisées. "
+                      "Critères de jugement : prix 60 %, valeur technique 40 %.", GRILLE, nom="Additif n°2.pdf",
+                      **{REMISE: "2027-03-12", "penalites_retard": "1/1000 par jour", "variantes_autorisees": False})
+    assert _change(premier, retour) == ({}, {})
 
 
 def test_un_reglement_plus_recent_que_l_additif_garde_ses_faits():
@@ -312,7 +325,7 @@ def test_un_second_additif_se_lit_seul_a_son_tour(client, dossier):
     assert (remise["date"], grille) == ("2027-03-26", [50, 50]) and "Article 1" in articles, "l'article 14 du second"
     traces = _lire(client)["infos_marche"]["additifs"]
     assert {fait: (t["piece"], t["avant"]) for fait, t in traces.items()} == {
-        "date_limite_reponse": ("Additif n°2.pdf", "2027-03-19"), "criteres_jugement": ("Additif n°1.pdf", [{"nom": "Prix", "poids": 60}, {"nom": "Valeur technique", "poids": 40}])}
+        "date_limite_reponse": ("Additif n°2.pdf", "12/03/2027"), "criteres_jugement": ("Additif n°1.pdf", [{"nom": "Prix", "poids": 60}, {"nom": "Valeur technique", "poids": 40}])}
 
 
 ENTIER = ["passe1-admin-tranche1/2", "passe1-admin-tranche2/2", "passe2-lot1-commun-tranche1/1", "passe2-lot1"]
@@ -373,6 +386,47 @@ def test_les_autres_lots_analyses_suivent_la_nouvelle_date(client, dossier):
     champs = client.get(f"/api/projects/{AO}/critical-fields?lot=lot2").json()["fields"]
     assert champs["date_limite_remise"]["value"] == {"date": "2027-03-19", "heure": "11h30"}
     assert _changements(client) == {"lot2": {"Additif n°1.pdf": "ajout"}}, "ses prescriptions restent à lire"
+
+
+@pytest.mark.parametrize("saisie,heure,retenue", [
+    ("2027-03-12", None, {"date": "2027-03-19", "heure": "11h30"}),            # la date de l'avis d'où vient l'AO
+    ("2027-03-12", "12h00", {"date": "2027-03-19", "heure": "11h30"}),
+    ("2027-03-10", None, {"date": "2027-03-10", "heure": None}),               # le client vise une autre date : elle reste
+    (None, None, {"date": "2027-03-19", "heure": "11h30"}),
+])
+@pytest.mark.parametrize("publie", ["avec le dossier", "après l'analyse"])
+def test_une_date_saisie_qui_repetait_celle_du_dossier_le_suit(client, dossier, publie, saisie, heure, retenue):
+    """La date saisie passe avant celle du dossier. Sans cela, un AO créé depuis un avis gardait la date de l'avis, l'additif lu."""
+    projet = dossier.get(Project, AO)
+    projet.deadline, projet.deadline_heure = saisie and date.fromisoformat(saisie), heure
+    dossier.commit()
+    if publie == "après l'analyse":
+        _analyser(client, "lot1")
+        assert _lire(client)["echeance"]["date"] == saisie or not saisie
+    _publier(dossier)
+    _analyser(client, "lot1")
+    lu = _lire(client)
+    assert lu["echeance"] == retenue
+    efface = bool(saisie) and retenue["date"] != saisie
+    assert (lu["deadline"], bool(lu["echeance_dossier"])) == (None if efface else saisie, saisie == "2027-03-10")
+    traces = [(ligne.organization_id, ligne.extra["de"]["date"], ligne.extra["vers"]["date"]) for ligne in dossier.query(AuditLog).filter_by(action="project.deadline")]
+    assert traces == ([(projet.organization_id, saisie, "2027-03-19")] if efface else [])
+
+
+def test_la_notification_dit_la_date_qui_change(client, dossier):
+    def corps() -> str:
+        return dossier.query(Notification).filter_by(type="analysis_ready").order_by(Notification.created_at.desc()).first().corps
+    _analyser(client, "lot1")
+    assert "remise des offres" not in corps(), "la première date lue n'est pas un report"
+    _publier(dossier)
+    _analyser(client, "lot1")
+    assert corps().endswith(" La remise des offres passe au 19/03/2027 à 11h30, au lieu du 12/03/2027 à 12h00.")
+    _analyser(client, "lot1")
+    assert "remise des offres" not in corps()
+    dossier.query(ProjectDocument).filter(ProjectDocument.type.in_(["rc", "additif"])).delete()
+    dossier.commit()
+    _analyser(client, "lot1")
+    assert corps().endswith(" Le dossier ne donne plus de date de remise des offres : indiquez-la sur l'appel d'offres.")
 
 
 def test_une_lecture_en_panne_ne_perd_rien(client, dossier):

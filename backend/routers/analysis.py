@@ -31,7 +31,9 @@ from services.document_tagger import (
 )
 from services.critical_fields import cle_lot
 from services.dpgf_ouvrages import texte_ouvrages_du_lot
+from services.echeance import du_dossier, echeance_de, en_clair, meme_remise, suivre_la_remise
 from services import activite_ao, additifs, borne_analyse, pipeline_tracker, quota
+from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
@@ -660,7 +662,8 @@ def _run_analysis_job_corps(
             ComplianceItem.project_id == project_id, ComplianceItem.lot == lot).all())
             for lot, cle in portees.items() if seules.get(cle) is not None}
         commun_reqs = en_place.get(COMMUN, [])
-        faits_ranges = db.query(Project.infos_marche, Project.criteres_jugement).filter(Project.id == project_id).first()
+        projet = db.query(Project).filter(Project.id == project_id).one()
+        faits_ranges, remise = (projet.infos_marche, projet.criteres_jugement), echeance_de(projet)
         # B5 — lecture finie : valeurs copiées, connexion rendue au pool AVANT la passe 1
         # (plusieurs minutes d'appels IA). La session se rouvre d'elle-même à l'écriture.
         db.rollback()
@@ -827,7 +830,7 @@ def _run_analysis_job_corps(
 
         livre = _finalize_analysis(db, project_id, org_id, all_requirements, docs_sent, docs_total,
                                    lot_specs=lot_specs, truncated_files=truncated_files,
-                                   failed_lots=failed_lots, lots_livres=delivered_lots, lecture=lecture)
+                                   failed_lots=failed_lots, lots_livres=delivered_lots, lecture=lecture, remise=remise)
         return ("partiel" if failed_lots else "livre") if livre else "echec"
     except Exception as e:
         logger.error("Analyse %s : échec de finalisation", project_id, exc_info=True)
@@ -940,19 +943,21 @@ def _champs_critiques(db: Session, project_id: str, infos: dict | None, criteres
 def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, criteres: list, infos: dict,
                    lecture: Lecture | None, completer: bool = False) -> list:
     """Ce que la passe 1 a lu s'enregistre d'un seul tenant, avant les lots : si aucun n'aboutit, la relance retrouve les
-    exigences ET les faits du marché. Les lots déjà analysés les partagent : leurs champs critiques et la liste des pièces suivent.
-    Rend les exigences écrites."""
+    exigences ET les faits du marché. Les lots déjà analysés les partagent : leurs champs critiques et la liste des pièces suivent,
+    et la date de remise suit le dossier. Rend les exigences écrites."""
     # Lieu d'exécution : gardé seulement s'il est sourcé dans le RC ou le CCAP
     # (contrôle sans IA) ; sinon écarté, la carte ne montre que le siège.
     from services.lieu_chantier import controler_infos_marche
     project = db.query(Project).filter(Project.id == project_id).one()
     docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
     infos = controler_infos_marche(infos, docs, project.maitre_ouvrage)
+    jusque_la, remise = du_dossier(project), echeance_de(project)
     analyses = list(project.critical_fields or {})
     if analyses:
         project.critical_fields = dict.fromkeys(analyses, _champs_critiques(db, project_id, infos, criteres, docs))
     project.criteres_jugement = criteres or None
     project.infos_marche = conserver_source_avis(project.infos_marche, infos) or None
+    date_effacee = suivre_la_remise(project, jusque_la)
     # Auto-fill maitre_ouvrage from infos_marche if not already set
     if infos and infos.get("maitre_ouvrage") and not project.maitre_ouvrage:
         project.maitre_ouvrage = abreger(infos["maitre_ouvrage"], 255)     # sa colonne ; entier dans `infos_marche`
@@ -960,6 +965,9 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
         project.lectures = {**(project.lectures or {}), COMMUN: lecture.pieces[COMMUN]}
     # Les lignes legacy lot IS NULL sont remplacées ici ; valide le tout.
     ecrites = _persist_scope(db, project_id, exigences, COMMUN, also_null=True, completer=completer)
+    if date_effacee:                   # une date saisie ne s'efface jamais sans trace
+        log_action(db, None, "project.deadline", organization_id=org_id, target_type="project", target_id=project_id,
+                   extra={"de": remise, "vers": echeance_de(project)})
     if analyses:
         suivre_le_dossier(db, project_id, org_id)
     return ecrites
@@ -969,10 +977,10 @@ def _finalize_analysis(
     db: Session, project_id: str, org_id: str, requirements: list,
     docs_sent: int, docs_total: int,
     lot_specs: list | None = None, truncated_files: list | None = None,
-    failed_lots: list | None = None, lots_livres: set | None = None, lecture: Lecture | None = None,
+    failed_lots: list | None = None, lots_livres: set | None = None, lecture: Lecture | None = None, remise: dict | None = None,
 ) -> bool:
     """Range les lots analysés ; rend False si rien n'est livré (projet disparu, aucune exigence), True sinon. Les critères et les
-    faits du marché sont déjà dans le projet (`_ranger_commun`)."""
+    faits du marché sont déjà dans le projet (`_ranger_commun`). `remise` : l'échéance de l'AO avant l'analyse."""
     project = db.query(Project).filter(Project.id == project_id).first()
     if project is None:
         return False
@@ -1049,7 +1057,7 @@ def _finalize_analysis(
             f"{_accord(len(requirements), 'exigence relevée', 'exigences relevées')}"
             + (f" sur {len(lots_ranges)} lots" if len(lots_ranges) > 1 else "")
             + ". La checklist de candidature est prête."
-        )
+        ) + _remise_changee(remise, echeance_de(project))
         if failed_lots:
             corps += f" {_accord(len(failed_lots), 'lot', 'lots')} à relancer depuis l'écran des lots."
         if truncated_files:
@@ -1083,6 +1091,15 @@ def _finalize_analysis(
         "Analyse %s terminée : %d exigences, %d critères (docs %d/%d)",
         project_id, len(requirements), len(project.criteres_jugement or []), docs_sent, docs_total)
     return True
+
+
+def _remise_changee(avant: dict | None, apres: dict | None) -> str:
+    """Ce que la notification de fin dit d'une date de remise que l'analyse a changée ; "" sinon."""
+    if not avant or meme_remise(avant, apres):
+        return ""
+    if not apres:
+        return " Le dossier ne donne plus de date de remise des offres : indiquez-la sur l'appel d'offres."
+    return f" La remise des offres passe au {en_clair(apres)}, au lieu du {en_clair(avant)}."
 
 
 def _page_source(valeur) -> int | None:
@@ -1166,7 +1183,6 @@ def _champs_a_l_echeance(db: Session, project: Project) -> dict:
                                     and project.deadline_heure in (None, lue.get("heure"))):
         return champs
     from routers.points_eclaircir import lire_date_questions
-    from services.echeance import echeance_de
     champs = {**champs, "date_limite_remise": {"value": echeance_de(project), "source": None}}
     questions = lire_date_questions(db, project)
     if questions["regle"] == "relative" and questions["date"]:

@@ -285,11 +285,25 @@ def _criteres(proposes, connus, texte) -> Optional[tuple[list, str]]:
     return ([c for c in proposes if isinstance(c, dict)], passages[0]) if all(passages) else None
 
 
+def _change(traces: dict, fait: str, lire: Lecteur, propose: Any, connue: Any, piece: str, texte: _Texte) -> Optional[tuple]:
+    """(la nouvelle valeur,) de ce fait, et sa trace ; None s'il ne change pas. Un additif qui revient à ce que disait le dossier lui rend
+    sa valeur, et rien n'est plus changé."""
+    if (lu := lire(propose, connue, texte)) is None:
+        return None
+    if fait in traces:
+        connue = traces[fait]["avant"]
+        if lire(propose, connue, texte) is None:
+            del traces[fait]
+            return (connue,)
+    traces[fait] = {"piece": piece, "extrait": lu[1], "avant": connue}
+    return lu[:1]
+
+
 def corriger(infos: Optional[dict], criteres: Optional[list], lectures: Iterable[dict]) -> tuple[dict, list]:
     """Les faits et les critères du marché, corrigés par ce que l'IA a lu des additifs, du plus ancien au plus récent.
 
-    `infos["additifs"]` garde, pour chacun, l'additif qui le change, le passage qui le dit et la valeur d'avant :
-    {"date_limite_reponse": {"piece": "Additif n°1.pdf", "extrait": "… reportée au 17/01/2027 à 12h00", "avant": "2027-01-10"}}."""
+    `infos["additifs"]` garde, pour chacun, l'additif qui le change, le passage qui le dit et la valeur que donnait le dossier, sans aucun
+    additif : {"date_limite_reponse": {"piece": "Additif n°1.pdf", "extrait": "… reportée au 17/01/2027 à 12h00", "avant": "2027-01-10"}}."""
     infos, criteres = dict(infos or {}), criteres or []
     traces = dict(infos.pop(CLE_INFOS, None) or {})
     for lecture in lectures:
@@ -298,14 +312,14 @@ def corriger(infos: Optional[dict], criteres: Optional[list], lectures: Iterable
         proposes = lecture.get("infos_marche") if isinstance(lecture.get("infos_marche"), dict) else {}
         for fait, (porteuse, lire) in _FAITS.items():
             connue = _valeur(infos, fait)
-            if (porteuse not in recentes or connue in _VIDES) and (lu := lire(_valeur(proposes, fait), connue, texte)):
-                _poser(infos, fait, lu[0])
-                traces[fait] = {"piece": piece, "extrait": lu[1], "avant": connue}
+            if (porteuse not in recentes or connue in _VIDES) and (
+                    nouvelle := _change(traces, fait, lire, _valeur(proposes, fait), connue, piece, texte)):
+                _poser(infos, fait, *nouvelle)
                 if fait == "visite_site.date":          # les détails du dossier disaient l'ancienne
                     _poser(infos, "visite_site.details", _valeur(proposes, "visite_site.details"))
-        if ("rc" not in recentes or not criteres) and (lu := _criteres(lecture.get(CRITERES), criteres, texte)):
-            traces[CRITERES] = {"piece": piece, "extrait": lu[1], "avant": criteres or None}
-            criteres = lu[0]
+        if ("rc" not in recentes or not criteres) and (
+                nouvelle := _change(traces, CRITERES, _criteres, lecture.get(CRITERES), criteres or None, piece, texte)):
+            criteres = nouvelle[0] or []
         for fait, valeur in proposes.items():          # ce que le dossier ne disait pas
             if fait not in _PROUVES and valeur not in _VIDES and infos.get(fait) in _VIDES:
                 infos[fait] = valeur
