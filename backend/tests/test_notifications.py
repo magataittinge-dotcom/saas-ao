@@ -48,6 +48,14 @@ def test_dedup_key_prevents_duplicates(db_session, test_org):
     assert db_session.query(Notification).count() == 1
 
 
+def test_un_titre_trop_long_est_coupe_pas_refuse(db_session, test_org):
+    from services.notifications import notify
+
+    n = notify(db_session, test_org.id, "doc_expiring", titre="Attestation " * 40)
+    db_session.commit()
+    assert len(n.titre) <= 255 and n.titre.endswith("Attestation…")
+
+
 def test_unknown_type_rejected(db_session, test_org):
     from services.notifications import notify
 
@@ -71,43 +79,41 @@ def test_no_smtp_config_never_crashes(db_session, test_org, caplog):
     assert any("SMTP" in r.message for r in caplog.records)
 
 
-def test_smtp_configured_sends_email(db_session, test_org, test_user, monkeypatch):
-    import services.notifications as notif_mod
-
-    sent = {}
-
-    def fake_send(to, subject, body):
-        sent["to"] = to
-        sent["subject"] = subject
-    monkeypatch.setattr(notif_mod, "_smtp_configured", lambda: True)
-    monkeypatch.setattr(notif_mod, "_send_email", fake_send)
-
-    notif_mod.notify(
-        db_session, test_org.id, "deadline_j1",
-        titre="Échéance demain", corps="x", send_email=True,
-    )
-    db_session.commit()
-    assert sent["to"] == ["test@example.com"]
-    assert "Échéance demain" in sent["subject"]
-
-
-def test_smtp_failure_does_not_lose_notification(db_session, test_org, monkeypatch, caplog):
+def test_smtp_configure_l_e_mail_est_mis_en_file_jamais_envoye_ici(db_session, test_org, test_user, monkeypatch):
+    """Il part ensuite, du worker (tests/test_file_emails.py) : ni attente ni panne du serveur d'e-mails pour l'appelant."""
     import services.notifications as notif_mod
 
     monkeypatch.setattr(notif_mod, "_smtp_configured", lambda: True)
+    monkeypatch.setattr(notif_mod, "_send_email", lambda *_: pytest.fail("envoi pendant la transaction"))
+    for demande in (True, False):
+        n = notif_mod.notify(db_session, test_org.id, "deadline_j1", titre="Remise demain", corps="x", send_email=demande)
+        db_session.commit()
+        assert (n.email_apres is not None) is demande
 
-    def boom(*a, **k):
-        raise ConnectionError("smtp down")
-    monkeypatch.setattr(notif_mod, "_send_email", boom)
 
-    with caplog.at_level("WARNING"):
-        n = notif_mod.notify(
-            db_session, test_org.id, "doc_expiring", titre="Doc expirant",
-            corps="x", send_email=True,
-        )
+def test_une_notification_refusee_ne_coute_rien_a_son_appelant(db_session, test_org, monkeypatch, caplog):
+    """Le mémoire est rangé dans la même transaction que sa notification : il ne se perd plus avec elle."""
+    from services.notifications import emettre
+
+    db_session.add(Project(id="p-tient", organization_id=test_org.id, name="AO"))
+    assert emettre(db_session, test_org.id, "type_inconnu", titre="Secret Dupont") is False
+    assert emettre(db_session, test_org.id, "memoire_ready", titre="ok", dedup_key="k" * 300) is False    # refusé par la base
+    assert emettre(db_session, test_org.id, "memoire_ready", titre="Prêt", project_id="p-tient") is True
     db_session.commit()
-    assert n is not None
-    assert db_session.query(Notification).count() == 1
+    assert db_session.get(Project, "p-tient") is not None
+    assert [n.titre for n in db_session.query(Notification)] == ["Prêt"]
+    lignes = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert len(lignes) == 2 and all(l.startswith("ALERTE notifications : ") for l in lignes)
+    assert "Dupont" not in caplog.text
+
+
+def test_l_erreur_de_l_appelant_reste_la_sienne(db_session, test_org):
+    from sqlalchemy.exc import DataError
+    from services.notifications import emettre
+
+    db_session.add(Project(id="p-ko", organization_id=test_org.id, name="a" * 501))
+    with pytest.raises(DataError, match="projects.name"):
+        emettre(db_session, test_org.id, "memoire_ready", titre="Prêt")
 
 
 # ─── Scan quotidien : deadlines, docs expirants, relance ─────────────────────
@@ -193,7 +199,12 @@ def test_daily_scan_relance_not_before_30j(db_session, test_org):
 
 # ─── Émission memoire_ready à la génération ──────────────────────────────────
 
-def test_memoire_ready_emitted_on_generation(client, db_session, test_org, monkeypatch):
+# Un objet de marché repris de la veille va jusqu'à 500 caractères ; avec le titre de la notification, plus de 255.
+NOMS = pytest.mark.parametrize("nom", ["AO Gueux", ("AO Gueux, lots 1 à 12, " * 30)[:500]], ids=["court", "500"])
+
+
+@NOMS
+def test_memoire_ready_emitted_on_generation(client, db_session, test_org, monkeypatch, nom):
     import routers.memoire as memoire_mod
     from models.project import ProjectDocument
 
@@ -204,7 +215,7 @@ def test_memoire_ready_emitted_on_generation(client, db_session, test_org, monke
     monkeypatch.setattr(memoire_mod.MemoireGenerator, "generate", _fake)
 
     test_org.plan = "pro"
-    db_session.add(Project(id="p-notif", organization_id=test_org.id, name="AO Gueux"))
+    db_session.add(Project(id="p-notif", organization_id=test_org.id, name=nom))
     db_session.add(ProjectDocument(
         project_id="p-notif", type="rc", file_url="/uploads/x.pdf",
         file_name="rc.pdf", extracted_text="RC " * 30,
@@ -223,17 +234,20 @@ def test_memoire_ready_emitted_on_generation(client, db_session, test_org, monke
     ).all()
     assert len(notifs) == 1
     # Les mots du produit, écrits ici (l'écran ne les corrige plus par expressions régulières)
-    assert notifs[0].corps == "Le mémoire de l’appel d’offres « AO Gueux » est rédigé. Relisez-le avant l’export."
+    assert notifs[0].corps == f"Le mémoire de l’appel d’offres « {nom} » est rédigé. Relisez-le avant l’export."
+    assert notifs[0].project_id == "p-notif"
+    assert client.get("/api/projects/p-notif/memoire").json()["content_json"]["preambule"] == "x"      # le texte est rangé
 
 
-def test_analysis_ready_emitted_on_analysis_end(client, db_session, test_org, monkeypatch):
+@NOMS
+def test_analysis_ready_emitted_on_analysis_end(client, db_session, test_org, monkeypatch, nom):
     """Audit #12 — le type « fin d'analyse » n'existait pas : memoire_ready
     avait sa notification, l'analyse (le run le plus long du produit) non."""
     from models.project import Project, ProjectDocument
     from services.ai import dce_analyzer, checklist_matcher
 
     test_org.plan = "pro"
-    db_session.add(Project(id="p-notif-an", organization_id=test_org.id, name="AO Gueux"))
+    db_session.add(Project(id="p-notif-an", organization_id=test_org.id, name=nom))
     db_session.add(ProjectDocument(
         project_id="p-notif-an", type="rc", file_url="x",
         file_name="rc.pdf", extracted_text="RC " * 30,
@@ -302,3 +316,25 @@ def test_notifications_org_isolation(client, db_session, test_org):
     body = client.get("/api/notifications").json()
     assert body["unread"] == 0
     assert all(n["titre"] != "Secret" for n in body["items"])
+
+
+# ─── La page où elle mène ─────────────────────────────────────────────────────
+
+def test_chaque_notification_mene_a_sa_page(client, db_session, test_org):
+    from services.notifications import notify
+
+    db_session.add_all([Project(id="vivant", organization_id=test_org.id, name="A"),
+                        Project(id="corbeille", organization_id=test_org.id, name="B", deleted_at=datetime(2026, 3, 1))])
+    db_session.commit()
+    for type_, pid in (("analysis_ready", "vivant"), ("memoire_ready", "vivant"), ("deadline_j1", "vivant"),
+                       ("relance_30j", "vivant"), ("doc_expiring", None), ("export_donnees", None),
+                       ("memoire_ready", None), ("deadline_j3", "corbeille")):
+        notify(db_session, test_org.id, type_, titre=f"{type_} {pid}", project_id=pid)
+    db_session.commit()
+    items = client.get("/api/notifications").json()["items"]
+    assert {i["titre"]: i["lien"] for i in items} == {
+        "analysis_ready vivant": "/projects/vivant/analysis", "memoire_ready vivant": "/projects/vivant/memoire",
+        "deadline_j1 vivant": "/projects/vivant", "relance_30j vivant": "/projects/vivant",
+        "doc_expiring None": "/vault", "export_donnees None": "/settings",
+        "memoire_ready None": None,                          # émise avant la migration 0041
+        "deadline_j3 corbeille": None}

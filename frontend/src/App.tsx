@@ -1,10 +1,10 @@
-import React, { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import React, { lazy, Suspense, useEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, useClerk } from '@clerk/clerk-react'
 import { useSyncUser } from '@/hooks/useAuth'
 import EcranEnChargement from '@/components/common/EcranEnChargement'
 import { REDIRECTIONS_ENTREPRISE } from '@/lib/entreprise/redirections'
-import { retourApresConnexion } from '@/lib/sessionExpiree'
+import { garderRetour, retourApresConnexion } from '@/lib/sessionExpiree'
 import { AdresseInconnue } from '@/components/public/EcransEtat'
 import { AttenteEcran, AttenteSession } from '@/components/public/AttenteSession'
 import { ConnexionInterrompue, ErreurAppli, MorceauIntrouvable } from '@/components/public/EcransHorsRouteur'
@@ -56,14 +56,29 @@ export function morceauxDeDemarrage(chemin: string): (() => Promise<unknown>)[] 
 const cheminDeDemarrage = typeof window !== 'undefined' ? window.location?.pathname : undefined
 if (cheminDeDemarrage) for (const charger of morceauxDeDemarrage(cheminDeDemarrage)) charger().catch(() => {})
 
-function PrivateRoute({ children }: { children: React.ReactNode }) {
-  const { isSignedIn, isLoaded } = useAuth()
-  // Tant que Clerk ne sait pas qui est là : un squelette, puis l'écran qui le dit s'il n'arrive pas. Jamais rien.
-  if (!isLoaded) return <AttenteSession />
-  return isSignedIn ? <>{children}</> : <Navigate to="/login" replace />
+// Quelqu'un a été connecté depuis l'ouverture de cette page : en sortir est alors une déconnexion, pas un lien suivi.
+let dejaConnecte = false
+
+/** Page connectée ouverte sans l'être (le lien d'un e-mail, un favori) : la connexion y ramènera. */
+function VersLaConnexion() {
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!dejaConnecte) garderRetour(() => window.sessionStorage, pathname + search)
+    navigate('/login', { replace: true })
+  }, [navigate, pathname, search])
+  return <AttenteEcran />
 }
 
-// Après une session expirée (F-01), la connexion ramène à la page d'où l'on vient ; sinon, à l'accueil.
+function PrivateRoute({ children }: { children: React.ReactNode }) {
+  const { isSignedIn, isLoaded } = useAuth()
+  useEffect(() => { if (isSignedIn) dejaConnecte = true }, [isSignedIn])
+  // Tant que Clerk ne sait pas qui est là : un squelette, puis l'écran qui le dit s'il n'arrive pas. Jamais rien.
+  if (!isLoaded) return <AttenteSession />
+  return isSignedIn ? <>{children}</> : <VersLaConnexion />
+}
+
+// Après une session expirée (F-01) ou un lien suivi sans être connecté, la connexion ramène à la page demandée ; sinon, à l'accueil.
 function apresConnexion(): string {
   try {
     return retourApresConnexion(window.sessionStorage) ?? '/dashboard'

@@ -391,7 +391,7 @@ def test_le_siret_verifie_ne_va_pas_au_journal(journal, monkeypatch):
 def test_un_e_mail_refuse_dit_le_code_pas_l_adresse(journal, db_session, test_org, monkeypatch):
     from models.notification import NOTIFICATION_TYPES
     from models.user import User
-    from services import notifications
+    from services import file_emails, notifications
     db_session.add(User(id="u-journal", clerk_id="clerk-journal", organization_id=test_org.id, name=f"Jean {SECRET}",
                         email=f"jean.{SECRET.lower()}@exemple.fr"))
     db_session.commit()
@@ -401,6 +401,8 @@ def test_un_e_mail_refuse_dit_le_code_pas_l_adresse(journal, db_session, test_or
         raise smtplib.SMTPSenderRefused(553, b"refus", destinataires[-1])
     monkeypatch.setattr(notifications, "_send_email", _refus)
     notifications.notify(db_session, test_org.id, sorted(NOTIFICATION_TYPES)[0], titre=f"Mémoire de {SECRET}", send_email=True)
+    db_session.commit()
+    assert file_emails.passer(db_session)["remis"] == 1
     journal("SMTPSenderRefused", "code 553")
 
 

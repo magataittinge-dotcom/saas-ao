@@ -1133,6 +1133,19 @@ Breaches surface as a Coach explainer: *"Limite quotidienne atteinte, reprise à
 - Les deux répondent en GET et en HEAD, ne sont jamais limitées en débit ni gardées en cache (`no-store`). Le détail
   (version, disque libre, âge du battement) exige le jeton `METRICS_TOKEN`.
 
+### 9.5 Notifications et e-mails
+
+- **Une notification s'écrit dans la transaction de son appelant**, sous un point de reprise (`services/notifications.py`).
+  `emettre` ne lève jamais : un refus de la base ne perd plus le mémoire ou l'analyse qui l'annonçait. `dedup_key` la rend
+  unique ; `project_id` donne son lien (cloche et e-mail) et l'efface avec son AO.
+- **Son e-mail part après** (`email_apres`, `services/file_emails.py`) : la tâche `emails-en-file-2min` réserve les
+  notifications d'une entreprise, valide, puis envoie **un** message qui les contient toutes, le plus pressé en sujet.
+  Serveur d'e-mails injoignable : réessai toutes les 15 minutes ; au bout de 12 heures elle dirait « demain » pour
+  aujourd'hui, elle reste dans l'appli et une ligne d'erreur le dit.
+- **Alertes de remise** : chaque matin, pour tout AO ouvert dont la date est à trois jours ou moins. La date est celle que
+  lisent les écrans (`services/echeance.py`) : la date saisie, sinon celle du règlement lue par l'analyse. Une date qui
+  change donne une nouvelle alerte ; un passage manqué se rattrape (« dans 2 jours »).
+
 ---
 
 ## 10. Deployment

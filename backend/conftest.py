@@ -70,6 +70,8 @@ os.environ["ALERTES_EMAIL"] = ""
 import pytest  # noqa: E402
 from fastapi import Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import Enum, String, event, exc  # noqa: E402
+from sqlalchemy.orm import Mapper  # noqa: E402
 
 # Importing main triggers Base.metadata.create_all against the test SQLite engine.
 import models  # noqa: E402,F401 — ensure all model classes register with Base
@@ -78,6 +80,20 @@ from main import app  # noqa: E402
 from models.organization import Organization  # noqa: E402
 from models.user import User  # noqa: E402
 from routers.auth import get_auth_user  # noqa: E402
+
+
+@event.listens_for(Mapper, "before_insert")
+@event.listens_for(Mapper, "before_update")
+def _refuser_les_textes_trop_longs(mapper, _connexion, objet):
+    """PostgreSQL refuse un texte plus long que sa colonne, et toute la transaction avec lui ; SQLite le range sans rien
+    dire. Un mémoire rédigé se perdait ainsi (AO au nom de 480 caractères) : la suite refuse comme la production."""
+    for attribut in mapper.column_attrs:
+        colonne = attribut.columns[0]
+        limite = isinstance(colonne.type, String) and not isinstance(colonne.type, Enum) and colonne.type.length
+        valeur = objet.__dict__.get(attribut.key) if limite else None
+        if isinstance(valeur, str) and len(valeur) > limite:
+            raise exc.DataError(f"{colonne.table.name}.{colonne.name}", None, ValueError(
+                f"value too long for type character varying({limite}) : {len(valeur)} caractères"))
 
 
 @pytest.fixture(autouse=True)

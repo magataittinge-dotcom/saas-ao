@@ -10,6 +10,8 @@ beat_schedule déclare la tâche quotidienne, réellement enregistrée.
 """
 from datetime import date, timedelta
 
+from celery.schedules import crontab
+
 from models.project import Project
 from models.notification import Notification
 
@@ -43,10 +45,37 @@ def test_chaque_tache_planifiee_est_enregistree_et_dans_la_documentation():
 
     from tasks import celery_app
     doc = (Path(__file__).resolve().parents[2] / "docs/DEPLOYMENT.md").read_text(encoding="utf-8")
-    tableau = dict(re.findall(r"^\| `([a-z0-9-]+)` \| `(tasks\.[a-z_.]+)`", doc, flags=re.M))
+    lignes = re.findall(r"^\| `([a-z0-9-]+)` \| `(tasks\.[a-z_.]+)`.* \| ([^|]+) \|$", doc, flags=re.M)
     planning = {entree: reglage["task"] for entree, reglage in celery_app.conf.beat_schedule.items()}
-    assert tableau == planning
+    assert {entree: tache for entree, tache, _rythme in lignes} == planning
     assert set(planning.values()) <= set(celery_app.tasks)
+
+    def en_clair(rythme) -> str:
+        if isinstance(rythme, crontab):
+            [heure], [minute] = rythme.hour, rythme.minute
+            return ("lundi, " if rythme.day_of_week == {1} else "") + f"{heure} h{f' {minute}' if minute else ''} UTC"
+        return f"{rythme // 3600} h" if rythme >= 3600 else f"{rythme // 60} min"
+    assert {entree: rythme for entree, _tache, rythme in lignes} == {
+        entree: en_clair(reglage["schedule"]) for entree, reglage in celery_app.conf.beat_schedule.items()}
+
+
+def test_les_passages_quotidiens_ont_une_heure_fixe_effacements_puis_alertes():
+    """« Toutes les 24 heures » suivait l'heure du dernier déploiement : une alerte « remise demain » pouvait partir le soir."""
+    from tasks import celery_app
+    planning = celery_app.conf.beat_schedule
+    heures = [planning[entree]["schedule"] for entree in ("purge-ao-supprimes-daily", "durees-de-conservation-daily",
+                                                          "suppressions-comptes-echues-daily", "check-expiry-daily")]
+    assert heures == [crontab(minute=0, hour=4), crontab(minute=20, hour=4), crontab(minute=40, hour=4), crontab(minute=0, hour=5)]
+    assert str(celery_app.timezone) == "UTC"
+
+
+def test_une_tache_coupee_est_rejouee_jamais_pendant_qu_elle_tourne():
+    """Acquittée à sa fin seulement. Redis rend une tâche non acquittée au bout de `visibility_timeout` : la limite de temps
+    d'une tâche reste en dessous, sinon elle tournerait deux fois à la fois."""
+    from tasks import celery_app
+    c = celery_app.conf
+    assert c.task_acks_late is True and c.worker_prefetch_multiplier == 1
+    assert c.task_soft_time_limit < c.task_time_limit < c.broker_transport_options["visibility_timeout"]
 
 
 def test_daily_scan_task_executes_and_notifies(db_session, test_org):

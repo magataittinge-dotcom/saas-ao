@@ -71,6 +71,7 @@ DESTINATAIRES = {
     "services/billing/stripe_provider.py": STRIPE,
     "services/insee_service.py": "Recherche d'entreprises (État)",
     "services/maps_service.py": "Géoplateforme (IGN)",
+    "services/file_emails.py": "Hostinger International Ltd",
     "services/notifications.py": "Hostinger International Ltd",       # le SMTP du domaine (docs/DEPLOYMENT.md § 6)
     "services/points_eclaircir.py": ANTHROPIC,
     "services/file_storage.py": Settings.model_fields["AWS_ACCESS_KEY_ID"],

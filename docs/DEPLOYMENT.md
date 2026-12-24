@@ -115,12 +115,13 @@ Prouvé sur une base jetable (27/10/2026, Postgres 16, pgvector 0.6.0, rôle san
 sans cette ligne, `alembic upgrade head` échoue à la migration 0003 (« permission denied to create
 extension vector ») ; avec elle, les 34 migrations passent (0034 head, 25 tables dont `alembic_version`,
 schéma identique aux modèles hors `rag_chunks`, créée en SQL), puis l'API démarre (`/api/health` :
-`db: up`). La head est aujourd'hui **`0040_derniere_visite`** : **0035** ajoute la colonne `suppression_prevue_le` sur
+`db: up`). La head est aujourd'hui **`0041_file_emails`** : **0035** ajoute la colonne `suppression_prevue_le` sur
 `organizations` (D23 ; sans elle, toute lecture d'une organisation rend 500), **0036** la table `styles_entreprise`
 (fonction C4, éteinte ; 26 tables dont `alembic_version`), **0037** des index, **0038** la table `essais_consommes`
 (registre des AO offerts déjà utilisés), **0039** la table `depenses_ia_anonymes` (dépense d'IA du jour des comptes
 supprimés ; 28 tables dont `alembic_version`), **0040** trois dates sur `organizations` (dernière visite et messages qui
-précèdent la suppression d'un compte sans visite ; même 500 sans elle). Une base déjà à `0034` joue les six.
+précèdent la suppression d'un compte sans visite ; même 500 sans elle), **0041** deux colonnes sur `notifications` (l'AO
+dont elle parle, l'e-mail à envoyer ; sans elle, la cloche rend 500). Une base déjà à `0034` joue les sept.
 La migration **0037** (index de lecture à l'échelle) crée l'extension `pg_trgm` : extension « de confiance »
 (Postgres ≥ 13), le rôle synorix, propriétaire de la base, la crée sans superutilisateur. `alembic check` passe sur une
 base neuve (R-02, 12/11/2026) : il peut servir de garde avant une mise en ligne.
@@ -229,7 +230,7 @@ Valeur par défaut entre parenthèses ; pour les plafonds, `0` coupe la garde.
 | Dépôts de « Mon entreprise » | `DEPOT_APPELS_PAR_JOUR` (60), `DEPOT_BUDGET_MENSUEL_EUR` (3), `DEPOT_LECTURES_EN_ATTENTE` (10) | Lectures Haiku par entreprise ; au-delà, reportées et reprises par la tâche horaire du beat. |
 | Effacements (B18, D15) | `SYNORIX_PURGE_AO_ACTIVE` (0 = simulation), `SYNORIX_PURGE_AO_JOURS` (30) | Un seul interrupteur pour trois effacements du worker : les AO supprimés depuis N jours ; les pièces du coffre-fort, références et qualifications supprimées depuis N jours (lignes et fichiers) ; les comptes gratuits que personne n'a ouverts depuis 24 mois, après deux e-mails au client. Tant que la valeur est `0`, rien n'est effacé ni envoyé, alors que l'écran annonce au client une suppression définitive : un rappel part chaque lundi à `ALERTES_EMAIL` tant que quelque chose attend. Ce que la base ou le disque refuse d'effacer y part aussi, à chaque passage. |
 | Journal des effacements (audit 20) | `SYNORIX_JOURNAL_EFFACEMENTS` (vide = `uploads/_journal/effacements.jsonl`) | À laisser vide : c'est dans `uploads/` que la sauvegarde le prend. Chaque effacement demandé par un client y laisse une ligne (date et identifiants, aucun nom), gardée 215 jours. Après une restauration, `scripts/rejouer_effacements.py` refait ce qui manque (`BACKUP_RECOVERY.md` § 3.3). |
-| E-mails | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (tous vides) | Vides : notifications dans l'appli seulement (les e-mails de connexion sont envoyés par Clerk). Envoi en STARTTLS (587) ; le certificat du serveur est vérifié avant le mot de passe et le message. |
+| E-mails | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (tous vides) | Vides : notifications dans l'appli seulement (les e-mails de connexion sont envoyés par Clerk). Envoi en STARTTLS (587) ; le certificat du serveur est vérifié avant le mot de passe et le message. Une notification part dans les deux minutes (tâche `emails-en-file-2min`, § 9.2) ; jamais envoyée en 12 heures, elle reste dans l'appli et une ligne « ALERTE e-mails » le dit au journal du worker. |
 | Messages à l'exploitant | `ALERTES_EMAIL` (vide) | Adresse de la personne qui tient le serveur (plusieurs : séparées par des virgules), envoi par le SMTP ci-dessus. Reçoit la veille des modèles d'IA du lundi (`services/ai/veille_modeles.py`) : un message seulement pour un modèle jamais signalé, un modèle configuré déprécié (une fois, puis chaque semaine à moins de 30 jours du retrait), retiré ou inconnu de l'API (chaque semaine), ou une liste des modèles illisible. Reçoit aussi chaque suppression de compte programmée, annulée ou faite (« effacement à garder pour une restauration » : **à garder sept mois**, seule trace hors du serveur, `BACKUP_RECOVERY.md` § 3.3), et une alerte par jour tant que la base contredit le journal des effacements ou que la sauvegarde de nuit n'est pas allée au bout (`BACKUP_RECOVERY.md` § 2). Vide, ou SMTP vide : rien ne part ; le constat complet reste lisible par `venv/bin/python scripts/veille_modeles_ia.py` (code de sortie 0 rien à traiter, 1 un modèle configuré à traiter, 2 liste illisible). |
 | Suivi des erreurs (audit 18) | `SENTRY_DSN` (vide = éteint) | Adresse du projet chez un service compatible Sentry (§ 12.3). Posée : toute erreur imprévue de l'API (routes, analyse et mémoire en fil détaché), du worker et du beat, toute réponse 5xx, toute ligne ERROR du journal et toute erreur d'écran de l'interface y partent, réduites à une liste fermée de champs (`services/suivi_erreurs.py`). Mal copiée : le suivi reste éteint, une ligne au journal, le produit démarre. |
 | Exploitation | `METRICS_TOKEN` (vide = `/api/metrics`, le détail de `/api/health` et `/api/ops/erreur-volontaire` fermés), `SYNORIX_X_ACCEL_PREFIX` (vide), caches et isolation ci-dessous | |
@@ -484,15 +485,19 @@ planifie (`celery_app.conf.beat_schedule`, `backend/tasks/check_expiry.py`). San
 
 | Entrée du planning | Tâche | Rythme |
 |---|---|---|
-| `check-expiry-daily` | `tasks.check_expiry.check_all_expirations` (expirations du coffre, échéances J-3/J-1, relances) | 24 h |
-| `purge-ao-supprimes-daily` | `tasks.purge_ao.purger_ao_supprimes` (B18 ; simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1) | 24 h |
-| `durees-de-conservation-daily` | `tasks.conservation.appliquer_les_durees` (les autres durées annoncées aux clients, `ARCHITECTURE_V2.md` § 7.13 : corbeille du coffre-fort et comptes sans visite, en simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1 ; journal d'audit, notifications, registre des AO offerts et images d'aperçu, toujours) | 24 h |
-| `suppressions-comptes-echues-daily` | `tasks.suppression_comptes.executer_suppressions_echues` (D23 : filet des suppressions de compte programmées ; puis élague le journal des effacements et le compare à la base, `BACKUP_RECOVERY.md` § 3.3) | 24 h |
+| `check-expiry-daily` | `tasks.check_expiry.check_all_expirations` (expirations du coffre, remises dans trois jours ou moins, relances) | 5 h UTC |
+| `emails-en-file-2min` | `tasks.emails.envoyer` (les e-mails des notifications, un par entreprise ; serveur d'e-mails injoignable : réessai pendant 12 h, `services/file_emails.py`) | 2 min |
+| `purge-ao-supprimes-daily` | `tasks.purge_ao.purger_ao_supprimes` (B18 ; simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1) | 4 h UTC |
+| `durees-de-conservation-daily` | `tasks.conservation.appliquer_les_durees` (les autres durées annoncées aux clients, `ARCHITECTURE_V2.md` § 7.13 : corbeille du coffre-fort et comptes sans visite, en simulation tant que `SYNORIX_PURGE_AO_ACTIVE` ≠ 1 ; journal d'audit, notifications, registre des AO offerts et images d'aperçu, toujours) | 4 h 20 UTC |
+| `suppressions-comptes-echues-daily` | `tasks.suppression_comptes.executer_suppressions_echues` (D23 : filet des suppressions de compte programmées ; puis élague le journal des effacements et le compare à la base, `BACKUP_RECOVERY.md` § 3.3) | 4 h 40 UTC |
 | `veille-boamp-6h` | `tasks.veille_boamp.synchroniser_veille` (avis du BOAMP) | 6 h |
 | `depot-lectures-differees-1h` | `tasks.depot_lectures.reprendre_lectures_differees` (lectures de dépôts reportées) | 1 h |
 | `veille-modeles-ia-lundi` | `tasks.veille_modeles_ia.verifier_modeles` (veille des modèles d'IA : lecture du catalogue des modèles, aucun appel payant, aucun modèle changé ; e-mail à `ALERTES_EMAIL` seulement s'il y a du nouveau ; ce qui a été signalé est retenu dans Redis, ensemble `synorix:veille_modeles:signales`) | lundi, 6 h UTC |
 | `sauvegarde-de-nuit-chaque-matin` | `tasks.sauvegardes.surveiller` (la sauvegarde de 3 h est-elle allée au bout ? sinon, e-mail à `ALERTES_EMAIL`, `BACKUP_RECOVERY.md`) | 6 h 30 UTC |
 | `battement-sante-5min` | `tasks.battement.battre` (écrit l'heure dans Redis, clé `synorix:sante:battement` ; `/api/health` la relit : plus de battement depuis 15 minutes, la sonde répond 503, § 12.1) | 5 min |
+
+5 h UTC : 6 h à Paris l'hiver, 7 h l'été, après la sauvegarde de nuit et les effacements. Un passage manqué, serveur
+arrêté, part au redémarrage du beat.
 
 Après un déploiement qui ajoute une tâche, **redémarrer le beat** (il lit le planning à son démarrage) et vérifier :
 `sudo journalctl -u synorix-celery-beat --since "-5min" --no-pager | grep -c "beat: Starting"` → au moins `1`, puis
@@ -779,7 +784,8 @@ toujours par la descente, ou restauration de la sauvegarde (`BACKUP_RECOVERY.md`
 efface les colonnes et tables ajoutées par la migration, **avec leurs données** (0035 : les demandes de suppression de
 compte programmées, que le rejeu du journal repose, `BACKUP_RECOVERY.md` § 3.3 ; 0036 : les styles d'entreprise lus ; 0037 ne retire que des index, l'extension `pg_trgm` reste ;
 0038 : le registre des AO offerts déjà utilisés, un essai redeviendrait possible pour ces entreprises ; 0039 : la dépense
-du jour des comptes supprimés ; 0040 : les dates de visite, les 24 mois repartent du jour où elle est rejouée).
+du jour des comptes supprimés ; 0040 : les dates de visite, les 24 mois repartent du jour où elle est rejouée ; 0041 : les
+e-mails de notification encore en file).
 `alembic downgrade base` passe depuis R-01 (`eb4b2fc`, `tests/test_migrations_aller_retour_r01.py`) ; pour repartir de
 zéro, `dropdb` puis A11 (VPS.md C4) reste le plus sûr.
 
@@ -809,7 +815,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] `ALERTES_EMAIL` et `SMTP_*` posés, et un message d'essai reçu : `S /srv/synorix/backend/venv/bin/python -c "from services import alertes_exploitant as a; print(a.envoyer('Synorix : essai', 'Message d’essai'))"` → `True` (`S` : `BACKUP_RECOVERY.md` § 3.0). Sans eux, un compte supprimé depuis la dernière sauvegarde reviendrait sans que personne le sache si le serveur était perdu
 - [ ] Health check `https://synorix.tech/api/health` → 200 et `{"status":"ok","db":"up","redis":"up","celery":"up"}` (`"celery":"starting"` au plus 15 minutes après le démarrage ; ensuite `"up"`, sinon le worker ou le beat ne tourne pas)
 - [ ] Surveillance externe sur `https://synorix.tech/api/health` (alerte quand le code n'est pas 200), essayée une fois en arrêtant Redis deux minutes (§ 12.1)
-- [ ] `alembic current` → `0040 (head)` (les révisions s'appellent `0001` … `0040`) ; `alembic check` → aucune différence (§3)
+- [ ] `alembic current` → `0041 (head)` (les révisions s'appellent `0001` … `0041`) ; `alembic check` → aucune différence (§3)
 - [ ] Effacements : une simulation relue au journal (« Purge AO (SIMULATION… », « Purge de la corbeille (SIMULATION… », « Comptes sans visite (SIMULATION) ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`

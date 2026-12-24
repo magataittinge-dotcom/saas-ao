@@ -524,15 +524,15 @@ def _run_memoire_job_corps(
         registre_essais.inscrire(db, org, strict=False)
         quota.consume(db, org, "memoire", project_id=project_id, lot=project.selected_lot)
 
-        # C23 — notification sobre « mémoire prêt » (in-app + email best-effort).
-        from services.notifications import notify as _notify
-        _notify(
-            db, org_id, "memoire_ready",
-            titre=f"Mémoire technique prêt — {project.name}",
+        # C23 — notification sobre « mémoire prêt » (in-app + e-mail en file). Même transaction que le mémoire : `emettre`
+        # ne lève jamais, un refus de la base y perdait le texte rédigé.
+        from services.notifications import emettre, nom_court
+        emettre(
+            db, org_id, "memoire_ready", project_id=project_id,
+            titre=f"Mémoire technique prêt — {nom_court(project.name)}",
             corps=f"Le mémoire de l’appel d’offres « {project.name} »"
                   + (f" ({project.selected_lot_name})" if project.selected_lot_name else "")
                   + " est rédigé. Relisez-le avant l’export.",
-            send_email=True,
         )
 
         # Mark steps 4+5 complete, advance to step 6 (export)

@@ -441,8 +441,8 @@ def test_cinq_demandes_par_heure(client, entreprise):
 
 
 def test_l_entreprise_est_prevenue_dans_l_appli_et_par_e_mail(client, entreprise, db_session, monkeypatch):
-    """Une session volée peut demander l'archive : chaque compte de l'entreprise l'apprend aussitôt."""
-    from services import notifications
+    """Une session volée peut demander l'archive : chaque compte de l'entreprise l'apprend dans les deux minutes."""
+    from services import file_emails, notifications
     envois = []
     monkeypatch.setattr(notifications, "_smtp_configured", lambda: True)
     monkeypatch.setattr(notifications, "_send_email", lambda vers, titre, corps: envois.append((sorted(vers), titre, corps)))
@@ -453,18 +453,16 @@ def test_l_entreprise_est_prevenue_dans_l_appli_et_par_e_mail(client, entreprise
     [notification] = db_session.query(Notification).all()
     assert (notification.organization_id, notification.type) == (entreprise.id, "export_donnees")
     assert notification.corps.startswith("Test User a demandé une copie de toutes les données de votre entreprise le ")
-    assert envois == [(["collegue@example.invalid", "test@example.com"], notification.titre, notification.corps)]
+    file_emails.passer(db_session)
+    assert envois == [(["collegue@example.invalid", "test@example.com"], notification.titre,
+                       f"{notification.corps}\nOuvrir : http://localhost:3000/settings")]
 
 
-def test_un_e_mail_en_panne_n_empeche_pas_le_telechargement(client, entreprise, monkeypatch, caplog):
+def test_le_telechargement_n_attend_pas_le_serveur_d_e_mails(client, entreprise, monkeypatch):
     from services import notifications
-
-    def panne(*a):
-        raise OSError("connexion refusée par le serveur de test@example.com")
     monkeypatch.setattr(notifications, "_smtp_configured", lambda: True)
-    monkeypatch.setattr(notifications, "_send_email", panne)
+    monkeypatch.setattr(notifications, "_send_email", lambda *_: pytest.fail("envoyé par la file, jamais pendant la demande"))
     assert client.get(_demander(client)["url"]).status_code == 200
-    assert "test@example.com" not in caplog.text
 
 
 # ── Par l'exploitant, pour un client qui n'entre plus dans son compte ────────

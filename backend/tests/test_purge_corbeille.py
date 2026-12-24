@@ -521,7 +521,7 @@ def test_la_tache_est_planifiee_chaque_jour_et_signale_son_bilan(db_session, tes
     from services import purge_ao
     from tasks import celery_app
     entree = celery_app.conf.beat_schedule["durees-de-conservation-daily"]
-    assert entree["schedule"] == 86400 and entree["task"] in celery_app.tasks
+    assert entree["task"] in celery_app.tasks             # son heure : test_t4_r13_celery_beat.py
     monkeypatch.setattr(purge_ao, "_racine_uploads", lambda: racine)
     monkeypatch.setenv("SYNORIX_PURGE_AO_ACTIVE", "1")
     db_session.add(Document(id="d", organization_id=test_org.id, type="kbis", file_name="k.pdf",

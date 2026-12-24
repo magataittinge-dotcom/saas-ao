@@ -89,28 +89,10 @@ class ProjectResponse(BaseModel):
     @computed_field
     @property
     def echeance(self) -> Optional[dict]:
-        """1.14 — L'échéance unique de l'AO, la même pour tous les écrans :
-        la date saisie si elle existe (avec l'heure du RC quand le RC donne le
-        même jour), sinon la date et l'heure lues dans le RC (champs critiques
-        du lot courant), sinon la date relevée par l'analyse."""
-        rc = None
-        from services.critical_fields import champs_ranges
-        lot = champs_ranges(self.critical_fields, self.selected_lot)
-        if isinstance(lot, dict):
-            valeur = (lot.get("date_limite_remise") or {}).get("value")
-            if isinstance(valeur, dict) and valeur.get("date"):
-                rc = {"date": str(valeur["date"])[:10], "heure": valeur.get("heure") or None}
-        if self.deadline:
-            jour = self.deadline.isoformat()
-            return {"date": jour, "heure": rc["heure"] if rc and rc["date"] == jour else None}
-        if rc:
-            return rc
-        infos = self.infos_marche if isinstance(self.infos_marche, dict) else {}
-        brut = str(infos.get("date_limite_reponse") or "")
-        if len(brut) >= 10 and brut[4] == "-" and brut[7] == "-":
-            return {"date": brut[:10], "heure": None}
-        return None
+        """1.14 — L'échéance unique de l'AO, la même pour tous les écrans et pour les alertes (services/echeance.py)."""
+        from services.echeance import echeance_de
+        return echeance_de(self)
 
 
 class ProjectDocumentUpdate(BaseModel):
-    type: str
+    type: str = Field(max_length=64)

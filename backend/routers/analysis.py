@@ -35,6 +35,7 @@ from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.project_status import ensure_relaunchable
+from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
@@ -984,7 +985,7 @@ def _finalize_analysis(
 
     # Auto-fill maitre_ouvrage from infos_marche if not already set
     if infos_marche and infos_marche.get("maitre_ouvrage") and not project.maitre_ouvrage:
-        project.maitre_ouvrage = infos_marche["maitre_ouvrage"]
+        project.maitre_ouvrage = abreger(infos_marche["maitre_ouvrage"], 255)     # sa colonne ; entier dans `infos_marche`
 
     # ── C5 : champs critiques structurés, persistés PAR LOT ──────────────────
     # (une relance d'analyse sur un autre lot n'écrase pas ceux-ci)
@@ -1045,7 +1046,7 @@ def _finalize_analysis(
     # Audit #12 — notification sobre « analyse terminée » (in-app + email),
     # même canal que memoire_ready. Best-effort : n'échoue jamais le run.
     try:
-        from services.notifications import notify as _notify
+        from services.notifications import emettre, nom_court
         corps = (
             f"L'analyse du DCE « {project.name} » est terminée : "
             f"{_accord(len(requirements), 'exigence relevée', 'exigences relevées')}"
@@ -1054,11 +1055,10 @@ def _finalize_analysis(
         )
         if failed_lots:
             corps += f" {_accord(len(failed_lots), 'lot', 'lots')} à relancer depuis l'écran d'analyse."
-        _notify(
-            db, org_id, "analysis_ready",
-            titre=f"Analyse terminée — {project.name}",
+        emettre(
+            db, org_id, "analysis_ready", project_id=project_id,
+            titre=f"Analyse terminée — {nom_court(project.name)}",
             corps=corps,
-            send_email=True,
         )
         db.commit()
     except Exception:

@@ -47,6 +47,15 @@ export function creerReactionSessionExpiree(dep: { stockage: () => Stockage; adr
   }
 }
 
+/** Une page ouverte sans être connecté (le lien d'un e-mail, un favori) : la connexion y ramène. */
+export function garderRetour(stockage: () => Stockage, adresse: string): void {
+  try {
+    if (adresseDeRetourValide(adresse)) stockage().setItem(CLE_RETOUR, adresse)
+  } catch {
+    // stockage indisponible : la connexion mène à l'accueil
+  }
+}
+
 /** La page où revenir après la connexion ; null s'il n'y en a pas. La lecture ne l'efface pas (voir `oublierRetour`). */
 export function retourApresConnexion(stockage: Stockage): string | null {
   try {
