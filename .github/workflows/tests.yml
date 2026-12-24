@@ -1,7 +1,8 @@
-# Tests automatiques, à chaque demande de fusion et à chaque envoi direct sur main ou sprint-ozcan. Quatre contrôles :
+# Tests automatiques, à chaque demande de fusion et à chaque envoi direct sur main ou sprint-ozcan. Cinq contrôles :
 #   Interface : tests, lint, types et build du front ;
 #   Serveur   : suite pytest complète, sur les paquets du serveur de production (docs/DEPLOYMENT.md § 2) ;
 #   Parcours  : un client simulé joue le produit dans Chrome, du dépôt au dossier remis (frontend/e2e/LISEZMOI.md) ;
+#   Code      : défauts et failles que ruff lit dans le code du serveur (backend/ruff.toml), en une minute ;
 #   Secrets   : gitleaks sur tout l'historique, toutes branches.
 # Rien ici ne lit un secret ni ne déploie. Les actions sont épinglées par l'empreinte de leur commit (une étiquette
 # se déplace, une empreinte non) : lues le 20/12/2026 sur api.github.com.
@@ -112,6 +113,23 @@ jobs:
       - name: Étape en échec, en clair sur la page du passage
         if: ${{ failure() }}
         run: grep -E 'ÉCHEC' "$RUNNER_TEMP/parcours.log" | head -n 10 | sed 's/^/::error title=Parcours::/' || true
+
+  code:
+    name: Code
+    if: "${{ github.event_name != 'push' || github.ref_name == 'main' || !startsWith(github.event.head_commit.message, 'Merge pull request #') }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ruff, à la version et à l'empreinte du verrou
+        run: |
+          sed -n '/^ruff==/,/# via/p' backend/requirements-dev.lock > "$RUNNER_TEMP/ruff.txt"
+          python3 -m venv "$RUNNER_TEMP/ruff"
+          "$RUNNER_TEMP/ruff/bin/pip" install --disable-pip-version-check -q --no-deps --require-hashes -r "$RUNNER_TEMP/ruff.txt"
+      - name: Code du serveur
+        run: '"$RUNNER_TEMP/ruff/bin/ruff" check --output-format github backend'
 
   secrets:
     name: Secrets

@@ -573,7 +573,7 @@ tâches planifiées ne répondent pas ; `curl -s https://synorix.tech/api/health
 
 Ordre d'une mise à jour : `ssh deploy@synorix.tech /srv/synorix/deploy.sh`, puis `envoyer_front.sh`.
 Branche : `main`, après fusion de la branche de travail avec l'accord de Mohamed (décision du 27/10).
-Ne déployer qu'un commit de `main` dont les trois contrôles de GitHub (Interface, Serveur, Secrets) sont verts :
+Ne déployer qu'un commit de `main` dont tous les contrôles de GitHub sont verts (Interface, Serveur, Parcours, Code, Secrets) :
 onglet Actions du dépôt, `docs/ARCHITECTURE_V2.md` § 10.4.
 
 **Textes légaux** (`frontend/public/legal/*.md`, publiés avec le front) :
@@ -793,7 +793,7 @@ zéro, `dropdb` puis A11 (VPS.md C4) reste le plus sûr.
 La liste suivie le jour de la mise en ligne, case par case, avec la commande et ce qu'on doit voir :
 `.claude/echange/sprint-ozcan/JOUR-J.md`. Rappel des points de cette page :
 
-- [ ] Les trois contrôles de GitHub (Interface, Serveur, Secrets) sont verts sur le commit de `main` à déployer (§ 10)
+- [ ] Tous les contrôles de GitHub (Interface, Serveur, Parcours, Code, Secrets) sont verts sur le commit de `main` à déployer (§ 10)
 - [ ] `/etc/synorix/synorix.env` rempli avec toutes les vraies valeurs (pas de `sk_test_...`), sans `AWS_*`
 - [ ] `frontend/.env.production` avec `VITE_CLERK_PUBLISHABLE_KEY=pk_live_...` posé AVANT `npm run build` (sinon page blanche)
 - [ ] Stripe webhook configuré sur `https://synorix.tech/api/stripe/webhook` (événements `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`)
