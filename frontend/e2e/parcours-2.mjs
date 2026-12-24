@@ -10,6 +10,8 @@
 // E (ordinateur) : treize pièces déposées d'un coup, sans archive ; le serveur fait patienter au milieu (429) → toutes
 //                  reçues, et les deux lots repérés une fois le règlement lu ; puis trois pièces redéposées, dont une que
 //                  l'acheteur a modifiée → elle seule entre, et remplace l'ancienne au clic.
+// F (ordinateur, puis un écran au téléphone) : deux lots menés ensemble. On travaille sur l'un pendant que Synorix analyse ou
+//                  rédige l'autre ; chacun garde son plan et son mémoire, même quand un collègue ouvre l'autre lot.
 // Mode d'emploi : e2e/LISEZMOI.md. Lancement : `npm run e2e:2` (dans frontend/).
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
@@ -28,6 +30,7 @@ const TRAVAIL = process.env.E2E_TRAVAIL || path.join(os.tmpdir(), 'synorix-e2e-2
 const CAPTURES = process.env.E2E_CAPTURES || path.join(TRAVAIL, 'captures')
 const APPELS = path.join(TRAVAIL, 'appels.jsonl')
 const PANNE = path.join(TRAVAIL, 'panne')
+const ATTENTE = path.join(TRAVAIL, 'attente')
 /** La marque des AO de ce test (le ménage du premier test, « E2E Ecole des Grebes », ne les touche pas, et inversement). */
 const MARQUE = 'E2E2 Grebes'
 const ORDI = { nom: 'ordinateur', width: 1440, height: 900, tel: false }
@@ -35,7 +38,7 @@ const TEL = { nom: 'telephone', width: 390, height: 844, tel: true }
 const ATTENTE_IA = 120_000
 const STRICT = process.env.E2E_STRICT === '1'
 /** E2E2_SEUL=A,C : seulement ces parcours (mise au point). */
-const SEUL = (process.env.E2E2_SEUL || 'A,B,C,D,E').split(',').map((s) => s.trim().toUpperCase())
+const SEUL = (process.env.E2E2_SEUL || 'A,B,C,D,E,F').split(',').map((s) => s.trim().toUpperCase())
 
 /** Constats CONNUS (bugs portés au rapport, pas encore corrigés) : tolérés et listés en fin de passage ; E2E_STRICT=1 les rend bloquants. */
 function constat(ctx, texte) {
@@ -49,6 +52,7 @@ function constat(ctx, texte) {
 const CONSOLE_ATTENDUES = {
   quota: /Failed to load resource: the server responded with a status of 402/,
   patience: /Failed to load resource: the server responded with a status of 429/,
+  coutChange: /Failed to load resource: the server responded with a status of 412/,
 }
 
 const t0 = Date.now()
@@ -59,9 +63,9 @@ class Echec extends Error {}
 // ── Le dossier inventé, l'API simulée, la base jetable ─────────────────────
 mkdirSync(TRAVAIL, { recursive: true })
 mkdirSync(CAPTURES, { recursive: true })
-// Les captures d'un passage précédent de CE test (« <largeur>-<A|B|C|D|E>-… ») sont retirées : la galerie montre le dernier passage.
-for (const f of readdirSync(CAPTURES)) if (/^(ordinateur|telephone)-[ABCDE]-\d\d-.+\.png$/.test(f)) unlinkSync(path.join(CAPTURES, f))
-if (existsSync(PANNE)) unlinkSync(PANNE)
+// Les captures d'un passage précédent de CE test (« <largeur>-<A|B|C|D|E|F>-… ») sont retirées : la galerie montre le dernier passage.
+for (const f of readdirSync(CAPTURES)) if (/^(ordinateur|telephone)-[ABCDEF]-\d\d-.+\.png$/.test(f)) unlinkSync(path.join(CAPTURES, f))
+for (const f of [PANNE, ATTENTE]) if (existsSync(f)) unlinkSync(f)
 writeFileSync(APPELS, '')
 
 function fabriquerDossiers() {
@@ -69,10 +73,11 @@ function fabriquerDossiers() {
   if (r.status !== 0) throw new Echec('dossier inventé : ' + (r.stderr || r.stdout).slice(-400))
   const f = r.stdout.trim().split('\n')
   // Le dossier du premier test, sous le nom de ce test (le nom de l'AO vient du nom de l'archive).
-  const copie = (nom) => { const d = path.join(TRAVAIL, 'dce', `${MARQUE} ${nom}.zip`); copyFileSync(f[0], d); return d }
+  const copie = (nom, source = f[0]) => { const d = path.join(TRAVAIL, 'dce', `${MARQUE} ${nom}.zip`); copyFileSync(source, d); return d }
+  const deuxLots = f.find((x) => x.endsWith('deux lots.zip'))
   return {
     coffre: copie('coffre'), quota: copie('quota'), quotaTel: copie('quota tel'),
-    deuxLots: f.find((x) => x.endsWith('deux lots.zip')), attestation: f.find((x) => x.includes('Attestation')), dpgfRemplie: f.find((x) => x.includes('chiffrage')),
+    deuxLots, lotsEnsemble: copie('lots ensemble', deuxLots), attestation: f.find((x) => x.includes('Attestation')), dpgfRemplie: f.find((x) => x.includes('chiffrage')),
     // L'AO prend le nom du premier fichier ; le règlement, qui nomme les lots, part en dernier.
     separees: readdirSync(path.join(TRAVAIL, 'dce', 'pieces-separees'))
       .sort((a, b) => (b.startsWith(MARQUE) - a.startsWith(MARQUE)) || (a.startsWith('RC') - b.startsWith('RC')) || a.localeCompare(b))
@@ -108,7 +113,7 @@ async function lancerApi() {
   }
   api = spawn(PY, ['-m', 'tests.e2e.api_simulee'], {
     cwd: BACKEND, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, E2E_PORT: PORT_API, E2E_APPELS: APPELS, E2E_PANNE: PANNE, ANTHROPIC_API_KEY: '', VOYAGE_API_KEY: '' },
+    env: { ...process.env, E2E_PORT: PORT_API, E2E_APPELS: APPELS, E2E_PANNE: PANNE, E2E_ATTENTE: ATTENTE, ANTHROPIC_API_KEY: '', VOYAGE_API_KEY: '' },
   })
   const journal = []
   const noter = (d) => { journal.push(String(d)); if (journal.length > 200) journal.shift() }
@@ -852,6 +857,254 @@ async function dossierModifie(ctx, fichiers, avant) {
   ctx.faits.push(`dossier redéposé : ${fichiers.length - 1} pièces déjà là n'entrent pas deux fois, « ${changees[0].file_name} » modifiée remplace l'ancienne`)
 }
 
+// ── F : deux lots menés ensemble ─────────────────────────────────────────────
+async function parcoursF(nav, dossiers) {
+  const { bctx, ctx } = await ouvrir(nav, ORDI)
+  ctx.parcours = 'F'
+  const { page } = ctx
+  const debut = Date.now()
+  try {
+    await menage(page, `${MARQUE} lots ensemble`)
+    await deposer(ctx, dossiers.lotsEnsemble)
+    const avant = await unites(page)
+    await page.getByRole('button', { name: /^Lot 01/ }).first().click()
+    await bouton(page, VERBES.analyserLot).click()
+    await (await attendreDecider(ctx)).click()
+    await page.waitForURL(/\/verification$/, { timeout: 30_000 })
+    await suivant(ctx, FIL[4])
+    const [lot1, lot2] = (await api_(page, 'GET', `/api/projects/${ctx.id}`)).corps.lots_detectes
+
+    // Une partie du plan renommée, l'écran quitté aussitôt : le nom est gardé.
+    const titre = page.getByRole('textbox', { name: nomCommence(M.titreDePartie) }).first()
+    await titre.waitFor({ timeout: 30_000 })
+    const TITRE_DU_LOT_1 = 'Nos moyens sur le gros œuvre'
+    await titre.fill(TITRE_DU_LOT_1)
+    await etape(page, FIL[1]).click()
+    await page.waitForURL(/\/lots$/, { timeout: 30_000 })
+    await jusqua('le nouveau nom de la partie est enregistré', async () => (await plan(ctx, lot1)).includes(TITRE_DU_LOT_1))
+
+    await second(ctx, lot2)
+    await pendantLAnalyse(ctx, lot1, lot2, titre, TITRE_DU_LOT_1)
+    await pendantLaRedaction(ctx, lot1, lot2, titre, TITRE_DU_LOT_1)
+    const phrase = await unCollegueOuvreLAutreLot(ctx, lot1, lot2)
+    await redigerLeLot(ctx)
+    const apres = await unites(page)
+    if (apres.analyses !== avant.analyses + 2 || apres.memoires !== avant.memoires + 2) {
+      throw new Echec(`deux lots : analyses ${avant.analyses} → ${apres.analyses}, mémoires ${avant.memoires} → ${apres.memoires}, attendu +2 et +2`)
+    }
+    if ((await texteDuMemoire(ctx, lot2)).includes(phrase)) throw new Echec('deux lots : la phrase tapée dans le mémoire du lot 1 est dans celui du lot 2')
+    await deuxFichiersWord(ctx, lot1, lot2, phrase)
+    await citesPartout(ctx, lot1, lot2)
+    await menuAuTelephone(nav, ctx, lot1, lot2)
+    ctx.faits.push(`deux lots, deux analyses, deux mémoires (analyses ${avant.analyses} → ${apres.analyses}, mémoires ${avant.memoires} → ${apres.memoires})`)
+  } catch (e) {
+    throw await echec(ctx, 'F', e)
+  } finally {
+    if (existsSync(ATTENTE)) unlinkSync(ATTENTE)
+    ctx.appels = appelsDepuis(debut)
+    await bctx.close()
+  }
+  return ctx
+}
+
+/** Un rond du fil des étapes. */
+const etape = (page, nom) => page.getByRole('navigation', { name: NOM_FIL }).getByRole('button', { name: nomCommence(nom) })
+const plan = async (ctx, lot) => (await api_(ctx.page, 'GET', `/api/projects/${ctx.id}/plan-memoire?lot=${lot.id}`)).corps.parties.map((p) => p.titre)
+const texteDuMemoire = async (ctx, lot) => JSON.stringify((await api_(ctx.page, 'GET', `/api/projects/${ctx.id}/memoire?lot=${lot.id}`)).corps)
+/** Le nom du lot ouvert, dans la ligne de contexte : il ouvre la liste des lots. */
+const nomDuLot = (page, lot) => page.getByRole('button', { name: new RegExp(`^${lot ? echapper(lot.nom) : ''}.*${M.changerDeLot}$`) })
+
+async function jusqua(quoi, vrai, secondes = 10) {
+  for (let i = 0; i < secondes * 4; i++) { if (await vrai()) return; await new Promise((r) => setTimeout(r, 250)) }
+  throw new Echec(`deux lots : ${quoi} (attendu ${secondes} s)`)
+}
+
+/** Passe à un lot par le menu ouvert depuis le nom du lot affiché, qui dit où en est chacun. */
+async function passerAuLot(ctx, lot, etat, capture) {
+  const { page } = ctx
+  await nomDuLot(page).click()
+  const rangee = page.getByRole('menuitem', { name: nomCommence(lot.nom) })
+  await rangee.getByText(etat, { exact: true }).waitFor({ timeout: 10_000 })
+  if (capture) await capturer(ctx, capture)
+  await rangee.click()
+  await nomDuLot(page, lot).waitFor({ timeout: 15_000 })
+}
+
+/** Le second lot se coche seul (le lot ouvert lui laisse la place), son coût s'annonce et se confirme sans quitter l'écran. */
+async function second(ctx, lot2) {
+  const { page } = ctx
+  // Deux analyses annoncées pour ce lot (réponse posée par le test) : le serveur, lui, en compte une, et le dit au lancement.
+  const estimation = /\/analyze\/estimation$/
+  await page.route(estimation, (route) => route.fulfill({
+    json: { unites: 2, solde: 25, limite: 30, offre: 'pro', confirmation_requise: true, suffisant: true, depasse_plafond_dur: false },
+  }))
+  await page.getByRole('button', { name: nomCommence(lot2.nom.slice(0, 6)) }).first().click()
+  await bouton(page, VERBES.analyserLot).click()
+  const cout = page.getByRole('alertdialog', { name: M.dialogueCout }).or(page.getByRole('dialog', { name: M.dialogueCout }))
+  await cout.waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(1000)
+  if (!page.url().endsWith('/lots')) throw new Echec('deux lots : l’écran des lots se quitte avant que le coût du second soit confirmé')
+  await controler(ctx, 'cout-du-second-lot', { principal: false })
+  await page.unroute(estimation)
+  writeFileSync(ATTENTE, 'analyse')
+  await bouton(cout, M.lancerDeux, true).click()
+  await bouton(cout, M.lancerUne, true).click({ timeout: 15_000 })
+  await page.waitForURL(/\/analysis$/, { timeout: 30_000 })
+  await nomDuLot(page, lot2).waitFor({ timeout: 15_000 })
+  await controler(ctx, 'second-lot-en-analyse', { titre: TITRES.decider, fil: FIL[2], principal: false, attendues: CONSOLE_ATTENDUES.coutChange })
+  ctx.faits.push('second lot : son coût s’annonce et se confirme sur l’écran des lots ; le serveur en compte moins que confirmé, l’écran redemande')
+}
+
+/** Synorix analyse le lot 2 : le lot 1 reste ouvert à tout, sauf à une rédaction, et l'écran dit pourquoi. */
+async function pendantLAnalyse(ctx, lot1, lot2, titre, titreDuLot1) {
+  const { page } = ctx
+  await passerAuLot(ctx, lot1, M.lotAnalyse, 'menu-pendant-l-analyse')
+  const pastille = page.getByText(new RegExp(`\\s:\\s${M.analyseEnCours}$`))
+  await pastille.waitFor({ timeout: 10_000 })
+  await etape(page, FIL[4]).click()
+  await titre.waitFor({ timeout: 30_000 })
+  if (await titre.inputValue() !== titreDuLot1) throw new Echec(`deux lots : le plan du lot 1 affiche « ${await titre.inputValue()} », attendu « ${titreDuLot1} »`)
+  await versRediger(ctx)
+  await page.getByText(nomCommence(M.synorixAnalyse.trim())).waitFor({ timeout: 10_000 })
+  if (await bouton(page, VERBES.rediger, true).isEnabled()) throw new Echec('deux lots : « Rédiger le mémoire » reste cliquable pendant l’analyse de l’autre lot')
+  await controler(ctx, 'rediger-attend-l-analyse', { titre: TITRES.rediger, fil: FIL[5] })
+  unlinkSync(ATTENTE)
+  await page.getByText(`${M.finAnalyse}« ${lot2.nom} ».`).waitFor({ timeout: ATTENTE_IA })
+  await pastille.waitFor({ state: 'hidden', timeout: 10_000 })
+  await capturer(ctx, 'analyse-finie-ailleurs')
+  ctx.faits.push('pendant l’analyse du lot 2 : le plan du lot 1 se valide, « Rédiger » dit qu’il attend ; la fin est annoncée sur l’écran du lot 1')
+}
+
+/** Synorix rédige le lot 1 : on passe au lot 2, on prépare le sien, et la fin s'annonce là où l'on est. */
+async function pendantLaRedaction(ctx, lot1, lot2, titre, titreDuLot1) {
+  const { page } = ctx
+  writeFileSync(ATTENTE, 'redaction')
+  await bouton(page, VERBES.rediger, true).click()
+  const attente = page.getByRole('dialog', { name: M.attenteRedaction })
+  await attente.waitFor({ timeout: 30_000 })
+  await capturer(ctx, 'redaction-en-attente')
+  await bouton(attente, M.passerAutreLot, true).click()
+  await page.waitForURL(/\/lots$/, { timeout: 15_000 })
+  await page.getByText(nomCommence(M.synorixRedige.trim())).waitFor({ timeout: 10_000 })
+  await page.getByRole('button', { name: nomCommence(lot2.nom.slice(0, 6)) }).first().click()
+  await controler(ctx, 'lots-pendant-la-redaction', { titre: TITRES.lots, fil: FIL[1] })
+  await bouton(page, M.ouvrirLot, true).click()
+  await (await attendreDecider(ctx)).click()
+  const pastille = page.getByText(new RegExp(`\\s:\\s${M.redactionEnCours}$`))
+  await pastille.waitFor({ timeout: 10_000 })
+  await page.waitForURL(/\/verification$/, { timeout: 30_000 })
+  await suivant(ctx, FIL[4])
+  await titre.waitFor({ timeout: 30_000 })
+  if ((await plan(ctx, lot2)).includes(titreDuLot1) || await titre.inputValue() === titreDuLot1) throw new Echec('deux lots : le plan du lot 2 a pris le titre du lot 1')
+  await versRediger(ctx)
+  await controler(ctx, 'rediger-attend-la-redaction', { titre: TITRES.rediger, fil: FIL[5] })
+  unlinkSync(ATTENTE)
+  await page.getByText(`${M.finRedaction}« ${lot1.nom} ».`).waitFor({ timeout: ATTENTE_IA })
+  await pastille.waitFor({ state: 'hidden', timeout: 10_000 })
+  await capturer(ctx, 'redaction-finie-ailleurs')
+  ctx.faits.push('pendant la rédaction du lot 1 : « Passer à un autre lot », le lot 2 s’ouvre sans être relu et son plan se valide ; la fin est annoncée')
+}
+
+/** Le plan se valide, puis l'écran Rédiger avec ses deux champs remplis. */
+async function versRediger(ctx) {
+  const { page } = ctx
+  await bouton(page, VERBES.validerPlan, true).click()
+  await bouton(page, VERBES.rediger, true).click()
+  await page.waitForURL(/\/memoire$/, { timeout: 30_000 })
+  await page.getByLabel(CHAMPS_MEMOIRE.ouvriers).fill('4')
+  await page.getByLabel(CHAMPS_MEMOIRE.delai).fill('6 mois')
+}
+
+async function redigerLeLot(ctx) {
+  const { page } = ctx
+  await page.getByLabel(CHAMPS_MEMOIRE.ouvriers).fill('4')
+  await page.getByLabel(CHAMPS_MEMOIRE.delai).fill('6 mois')
+  await bouton(page, VERBES.rediger, true).click()
+  await bouton(page, VERBES.passerExport, true).waitFor({ timeout: ATTENTE_IA })
+}
+
+/** On écrit dans le mémoire du lot 1 ; un collègue ouvre le lot 2 : l'écran le suit, la phrase va dans le lot 1. */
+async function unCollegueOuvreLAutreLot(ctx, lot1, lot2) {
+  const { page } = ctx
+  await passerAuLot(ctx, lot1, M.memoireRedige, 'menu-memoire-redige')
+  await bouton(page, VERBES.modifierTexte).click()
+  const editeur = page.getByRole('dialog', { name: VERBES.editeur })
+  const bloc = editeur.getByRole('textbox').nth(1)
+  await bloc.click()
+  await page.keyboard.press('End')
+  const phrase = `Phrase du lot 1 ${Date.now()}.`
+  await page.keyboard.insertText(` ${phrase}`)
+  await page.evaluate(async ({ id, lot }) => {
+    const jeton = await window.Clerk.session.getToken()
+    await fetch(`/api/projects/${id}/lots/select`, {
+      method: 'POST', headers: { Authorization: `Bearer ${jeton}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ lot_id: lot }),
+    })
+    window.dispatchEvent(new Event('visibilitychange'))     // on revient sur l'onglet : l'AO se relit
+  }, { id: ctx.id, lot: lot2.id })
+  await page.getByText(`${M.autreLotOuvert}« ${lot2.nom} ».`).waitFor({ timeout: 15_000 })
+  await page.getByText(M.modificationsGardees).waitFor({ timeout: 15_000 })
+  await editeur.waitFor({ state: 'hidden', timeout: 10_000 })
+  await nomDuLot(page, lot2).waitFor({ timeout: 10_000 })
+  await controler(ctx, 'un-collegue-ouvre-l-autre-lot', { titre: TITRES.rediger, fil: FIL[5] })
+  if (!(await texteDuMemoire(ctx, lot1)).includes(phrase)) throw new Echec('deux lots : la phrase tapée quand un collègue a ouvert l’autre lot n’est pas dans le mémoire du lot 1')
+  ctx.faits.push('un collègue ouvre le lot 2 pendant qu’on écrit dans le mémoire du lot 1 : l’écran le dit, la phrase est gardée dans le lot 1')
+  return phrase
+}
+
+/** Le Word de chaque lot porte son nom, et le texte de son mémoire. */
+async function deuxFichiersWord(ctx, lot1, lot2, phrase) {
+  const { page } = ctx
+  await bouton(page, VERBES.passerExport, true).click()
+  await page.waitForURL(/\/export$/, { timeout: 30_000 })
+  await controler(ctx, 'export-du-lot-2', { titre: TITRES.export, fil: FIL[6] })
+  const second = await telecharger(page, bouton(page, VERBES.memoireWord, true))
+  await passerAuLot(ctx, lot1, M.memoireRedige)
+  await controler(ctx, 'export-du-lot-1', { titre: TITRES.export, fil: FIL[6] })
+  const premier = await telecharger(page, bouton(page, VERBES.memoireWord, true))
+  const porte = ({ nom, f }, lot) => {
+    const xml = spawnSync('python3', ['-I', '-c', 'import sys,zipfile,re;print(re.sub(r"<[^>]+>","",zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode()))', f], { encoding: 'utf8' }).stdout
+    if (!nom.includes(lot.nom.slice(0, 6).replace(' ', '_'))) throw new Echec(`deux lots : le Word du ${lot.nom} s’appelle « ${nom} »`)
+    return xml.includes(phrase)
+  }
+  if (!porte(premier, lot1) || porte(second, lot2)) throw new Echec('deux lots : la phrase du lot 1 n’est pas dans son Word, ou elle est dans celui du lot 2')
+  ctx.faits.push(`deux fichiers Word : « ${premier.nom} » et « ${second.nom} »`)
+}
+
+/** Mes AO dit le lot ouvert et compte l'autre ; la recherche trouve l'AO par le nom de l'un comme de l'autre. */
+async function citesPartout(ctx, lot1, lot2) {
+  const { page } = ctx
+  await page.goto(BASE + '/projects', { waitUntil: 'domcontentloaded' })
+  const rangee = page.locator(`[data-ligne-ao="${ctx.id}"]`)
+  await rangee.first().waitFor({ timeout: 30_000 })
+  const recherche = page.getByRole('search', { name: M.rechercheMesAO }).getByRole('searchbox').or(page.getByRole('search', { name: M.rechercheMesAO }).getByRole('textbox')).first()
+  for (const lot of [lot2, lot1]) {
+    await recherche.fill(lot.nom.split(/[—–-]/).pop().trim())
+    await page.waitForTimeout(400)
+    const texte = (await rangee.first().innerText({ timeout: 5_000 })).replace(/\s+/g, ' ')
+    if (!texte.includes(`${lot1.nom.slice(0, 6)} ${M.autreLot}`)) throw new Echec(`deux lots : Mes AO dit « ${texte} »`)
+  }
+  await controler(ctx, 'mes-ao', { principal: false })
+  ctx.faits.push(`Mes AO : « ${lot1.nom.slice(0, 6)} ${M.autreLot} », trouvé par le nom de chacun des deux lots`)
+}
+
+/** Au téléphone : le nom du lot et son menu tiennent dans l'écran. */
+async function menuAuTelephone(nav, ctx, lot1, lot2) {
+  const { bctx, ctx: tel } = await ouvrir(nav, TEL)
+  Object.assign(tel, { parcours: 'F', id: ctx.id })
+  try {
+    await tel.page.goto(`${BASE}/projects/${ctx.id}/memoire`, { waitUntil: 'domcontentloaded' })
+    await controler(tel, 'lot-ouvert', { titre: TITRES.rediger, fil: FIL[5] })
+    await nomDuLot(tel.page, lot1).click()
+    await tel.page.getByRole('menuitem', { name: nomCommence(lot2.nom) }).waitFor({ timeout: 10_000 })
+    await controler(tel, 'menu-des-lots', { principal: false })
+    ctx.faits.push('au téléphone : le menu des lots tient dans l’écran')
+  } catch (e) {
+    throw await echec(tel, 'F', e)
+  } finally {
+    await bctx.close()
+  }
+}
+
 async function echec(ctx, nom, e) {
   const f = await capturer(ctx, 'echec')
   const ou = e instanceof Echec ? '' : '\n' + String(e.stack || '').split('\n').filter((l) => l.includes('parcours-2.mjs')).slice(0, 2).join('\n')
@@ -876,6 +1129,7 @@ try {
   if (SEUL.includes('A')) { dire('A · coffre-fort, questions, panne pendant la rédaction, statut (ordinateur)'); bilan.push(await parcoursA(nav, dossiers)) }
   if (SEUL.includes('B')) { dire('B · deux lots (ordinateur)'); bilan.push(await parcoursB(nav, dossiers)) }
   if (SEUL.includes('E')) { dire('E · pièces séparées (ordinateur)'); bilan.push(await parcoursE(nav, dossiers)) }
+  if (SEUL.includes('F')) { dire('F · deux lots menés ensemble (ordinateur, puis un écran au téléphone)'); bilan.push(await parcoursF(nav, dossiers)) }
   if (SEUL.includes('C') || SEUL.includes('D')) {
     // L'organisation de test (base jetable) : offre Essentiel sans abonnement, 5 analyses décomptées sur 5.
     const org = baseJetable('organisation-de-test')
