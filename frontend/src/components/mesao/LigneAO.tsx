@@ -7,7 +7,7 @@ import { Bouton, classesBouton } from '@/components/ui/bouton'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import type { ColonneTableau } from '@/components/ui/tableau'
 import { lectureAO } from '@/lib/etatAO'
-import { etAutresLots, nomDuLotOuvert } from '@/lib/lotsSuivis'
+import { autresLots, nomDesLots } from '@/lib/lotsSuivis'
 import { momentParis } from '@/lib/remiseParis'
 import { usePrechargementAO } from '@/lib/prechargementAO'
 import { acheteurCourt, avancementAffiche, enTraitement, filDeLAO, jourCourt, lierNumero, niveauRemise, quandCourt, texteUnites, versAvisOrigine } from '@/lib/mesAO'
@@ -30,8 +30,8 @@ export function CelluleAO({ projet, detail = true, large = false, sansLien = fal
   const origine = detail ? versAvisOrigine(projet) : null
   const questions = detail ? projet.infos_marche?.points_a_eclaircir?.length ?? 0 : 0
   const acheteur = acheteurCourt(projet.maitre_ouvrage)
-  const lot = nomDuLotOuvert(projet)
-  const autresLots = etAutresLots(projet)
+  const lots = nomDesLots(projet)
+  const plusieursLots = autresLots(projet).length > 0
   const precharger = usePrechargementAO()
   return (
     <div data-ligne-ao={projet.id} className={cn('flex min-w-0 flex-col gap-1 py-1.5 max-md:py-0', large ? 'md:max-w-[34rem]' : 'md:max-w-[24rem]')}>
@@ -39,13 +39,12 @@ export function CelluleAO({ projet, detail = true, large = false, sansLien = fal
         ? <span className="block break-words text-base font-semibold leading-snug text-fg"><span className="line-clamp-2">{lierNumero(projet.name)}</span></span>
         : <Link to={`/projects/${projet.id}`} {...precharger(projet)} className="block break-words text-base font-semibold leading-snug text-fg underline-offset-4 hover:underline max-md:-my-3 max-md:py-3 [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3"><span className="line-clamp-2">{lierNumero(projet.name)}</span></Link>}
       {/* l'acheteur se coupe, le lot reste (jury, tour 1 : le lot, ce qui distingue les lignes, disparaissait) ; au téléphone la ligne passe à la ligne */}
-      {(acheteur || lot) && (
+      {(acheteur || lots) && (
         <span className="flex min-w-0 text-sm text-fg-2 max-md:flex-wrap max-md:gap-x-1">
-          {/* jury, tour 3 : l'acheteur se lit d'abord (jusqu'à la moitié de la ligne), le lot prend le reste et se coupe par « … » */}
-          {acheteur && <span className={cn('min-w-0 break-words max-md:line-clamp-1 md:truncate', lot && 'md:max-w-[55%] md:shrink-0')}>{acheteur}</span>}
-          {acheteur && lot && <span aria-hidden className="shrink-0 max-md:hidden">&nbsp;·&nbsp;</span>}
-          {lot && <span className="min-w-0 break-words max-md:line-clamp-1 md:truncate">{lot}</span>}
-          {autresLots && <span className="shrink-0 whitespace-nowrap md:pl-1">{autresLots}</span>}
+          {/* jury, tour 3 : l'acheteur se lit d'abord (jusqu'à la moitié de la ligne), le lot prend le reste et se coupe par « … » ; plusieurs lots, dits en court, restent entiers */}
+          {acheteur && <span className={cn('min-w-0 break-words max-md:line-clamp-1 md:truncate', lots && !plusieursLots && 'md:max-w-[55%] md:shrink-0')}>{acheteur}</span>}
+          {acheteur && lots && <span aria-hidden className="shrink-0 max-md:hidden">&nbsp;·&nbsp;</span>}
+          {lots && <span className={cn('min-w-0 break-words max-md:line-clamp-1 md:truncate', plusieursLots && 'md:max-w-[60%] md:shrink-0')}>{lots}</span>}
         </span>
       )}
       {/* un fait de la rangée, pas une alerte : une icône et un texte à l'ambre, sans fond (jury, tour 3 : 25 pastilles ambre par

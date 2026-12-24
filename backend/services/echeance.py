@@ -9,19 +9,27 @@ from services.critical_fields import champs_ranges, parse_french_date
 from services.heure_paris import PARIS
 
 
+def _echeance(brut, heure=None) -> Optional[dict]:
+    """None quand ce n'est pas une date (« courant mars »)."""
+    jour = parse_french_date(brut) if isinstance(brut, str) else None
+    return {"date": jour.isoformat(), "heure": heure or None} if jour else None
+
+
+def _du_reglement(champs) -> Optional[dict]:
+    """La date et l'heure que l'analyse d'un lot a lues dans le règlement."""
+    champ = champs.get("date_limite_remise") if isinstance(champs, dict) else None
+    valeur = champ.get("value") if isinstance(champ, dict) else None
+    return _echeance(valeur.get("date"), valeur.get("heure")) if isinstance(valeur, dict) else None
+
+
 def _lue(projet) -> Optional[dict]:
-    """Ce que dit le dossier : la date et l'heure du règlement (champs critiques du lot courant), sinon la date relevée par
-    l'analyse ; None quand ce n'est pas une date (« courant mars »)."""
-    lot = champs_ranges(projet.critical_fields, projet.selected_lot)
-    champ = lot.get("date_limite_remise") if isinstance(lot, dict) else None
-    reglement = champ.get("value") if isinstance(champ, dict) else None
-    reglement = reglement if isinstance(reglement, dict) else {}
+    """Ce que dit le dossier : la date et l'heure du règlement lues pour le lot ouvert ; tant qu'il n'est pas analysé, la date de
+    la dernière analyse, avec l'heure lue pour un autre lot (le règlement vaut pour tous)."""
+    lots = projet.critical_fields if isinstance(projet.critical_fields, dict) else {}
     infos = projet.infos_marche if isinstance(projet.infos_marche, dict) else {}
-    for brut, heure in ((reglement.get("date"), reglement.get("heure")), (infos.get("date_limite_reponse"), None)):
-        jour = parse_french_date(brut) if isinstance(brut, str) else None
-        if jour:
-            return {"date": jour.isoformat(), "heure": heure or None}
-    return None
+    relevee = _echeance(infos.get("date_limite_reponse"))
+    ailleurs = (lue for lue in map(_du_reglement, lots.values()) if lue and (not relevee or lue["date"] == relevee["date"]))
+    return _du_reglement(champs_ranges(lots, projet.selected_lot)) or next(ailleurs, relevee)
 
 
 def echeance_de(projet) -> Optional[dict]:

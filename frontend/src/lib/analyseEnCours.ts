@@ -58,6 +58,7 @@ export function suivreLesAO(client: QueryClient, annoncer: (message: string, ton
     void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id) })
     void client.invalidateQueries({ queryKey: ['projects'], exact: true })
     void client.invalidateQueries({ queryKey: ['dashboard-stats'] })
+    void client.invalidateQueries({ queryKey: ['billing-quota'] })
     if (affiche) for (const { message, ton } of annoncesDeFin(finis, ao)) annoncer(message, ton)
   })
 }

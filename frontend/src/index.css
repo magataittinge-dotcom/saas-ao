@@ -86,6 +86,8 @@ main:has([data-phase="chargement"], [data-squelette-ao], [data-squelette-etape],
 .toast-flottant { animation: monter-toast var(--dur-survol) var(--ease-survol); }
 @media (max-width: 768px) {
   .dialogue-flottant[data-state="open"] { animation-name: monter-feuille; }
+  /* une fenêtre tient en bas de l'écran, ses boutons aussi : tant qu'elle est ouverte, les messages passent en haut */
+  body:has(.voile-flottant) [data-zone-toasts] { top: max(0.75rem, env(safe-area-inset-top)); bottom: auto; }
 }
 /* le visage en petit (« Synorix parle ») : ses bords fondus, comme sur « Mon entreprise » */
 .visage-masque {

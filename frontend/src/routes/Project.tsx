@@ -103,7 +103,10 @@ function PageAO({ project }: { project: ProjetAO }) {
   const actionStatut = lecture.action.statut ? lecture.action.verbe : lecture.correction
   const jourRemise = quandRemise(project)
   const acheteur = acheteurCourt(project.maitre_ouvrage)
-  const aUnLot = !!project.selected_lot_name || autresLots(project).length > 0
+  const plusieursLots = autresLots(project).length > 0
+  const aUnLot = !!project.selected_lot_name || plusieursLots
+  // au téléphone, un lot qui se change est un bouton à sa ligne : le point serait resté seul au bout de celle de l'acheteur
+  const point = plusieursLots ? <><span className="max-[768px]:hidden"> · </span><br className="min-[769px]:hidden" /></> : ' · '
   // Un autre lot s'ouvre : l'étape repart de ce lot, sans rien garder de ce qui était saisi ou affiché pour le précédent.
   const lot = project.selected_lot ?? ''
 
@@ -114,7 +117,7 @@ function PageAO({ project }: { project: ProjetAO }) {
         <p className="min-w-0 break-words text-sm text-fg-2">
           {/* au téléphone, la barre du haut ne porte que le retour « Mes AO » : le nom de l'AO est écrit ici, en entier */}
           {(acheteur || aUnLot) && <span data-nom-ao-tel="" className="block text-base font-semibold text-fg min-[769px]:hidden">{project.name}</span>}
-          {acheteur}{acheteur && aUnLot && ' · '}{aUnLot && <LotOuvert project={project} />}{!acheteur && !aUnLot && project.name}
+          {acheteur}{acheteur && aUnLot && point}{aUnLot && <LotOuvert project={project} />}{!acheteur && !aUnLot && project.name}
         </p>
         <RemiseAO projet={project} />
       </div>

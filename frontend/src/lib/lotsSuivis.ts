@@ -18,14 +18,16 @@ export const autresLots = (p: ProjetALots): LotSuivi[] => (p.mes_lots ?? []).fil
 export const nomDuLotOuvert = (p: ProjetALots & Pick<Project, 'selected_lot_name'>): string | null =>
   p.selected_lot_name || (autresLots(p).length > 0 ? TOUT_LE_DOSSIER : null)
 
-/** Ce qu'une rangée ajoute au lot ouvert, dont elle dit l'étape : « et 1 autre lot ». Vide : il est seul. */
-export function etAutresLots(p: ProjetALots): string {
-  const n = autresLots(p).length
-  return n > 1 ? `et ${n} autres lots` : n === 1 ? 'et 1 autre lot' : ''
-}
+/** « Lot 02 » pour « Lot 02 — Façades ». */
+const numeroDuLot = (nom: string | null): string | undefined => nom?.match(/^lot\s+[0-9a-z]{1,4}(?=\s*(?:$|[—–:-]))/i)?.[0]
 
-/** « Lot 01 — Gros œuvre et 1 autre lot ». Vide : aucun lot n'est choisi. */
-export const nomDesLots = (p: Parameters<typeof nomDuLotOuvert>[0]): string => [nomDuLotOuvert(p), etAutresLots(p)].filter(Boolean).join(' ')
+/** Les lots d'un appel d'offres dans une rangée, qui dit l'étape du lot ouvert : « Lot 01 — Gros œuvre » s'il est seul, « Lot 01 et
+ *  1 autre lot » sinon (entier, son nom poussait la suite hors de la rangée). Vide : aucun lot n'est choisi. */
+export function nomDesLots(p: Parameters<typeof nomDuLotOuvert>[0]): string {
+  const nom = nomDuLotOuvert(p)
+  const autres = autresLots(p).length
+  return autres === 0 ? nom ?? '' : `${numeroDuLot(nom) ?? nom} et ${autres} ${autres > 1 ? 'autres lots' : 'autre lot'}`
+}
 
 /** Un appel d'offres se cherche par le nom de tous ses lots, pas seulement de celui qui est ouvert. */
 export const nomsCherches = (p: Pick<Project, 'name' | 'maitre_ouvrage' | 'selected_lot_name' | 'mes_lots'>): string =>
@@ -55,9 +57,7 @@ export const avecLotsSuivis = <L extends LotOption>(lots: readonly L[], p: Proje
 export const resteUnLot = (p: Pick<Project, 'lots_detectes' | 'mes_lots'>): boolean =>
   !!p.lots_detectes?.some((l) => l.id !== '!!' && !p.mes_lots?.some((s) => s.id === l.id))
 
-/** « Lot 02 » pour « Lot 02 — Façades ». */
-const nomCourt = ({ nom }: LotSuivi): string =>
-  nom === null ? TOUT_LE_DOSSIER : nom.match(/^lot\s+[0-9a-z]{1,4}(?=\s*(?:$|[—–:-]))/i)?.[0] ?? 'Un autre lot'
+const nomCourt = ({ nom }: LotSuivi): string => nom === null ? TOUT_LE_DOSSIER : numeroDuLot(nom) ?? 'Un autre lot'
 
 /** « 2 lots », « « Lot 02 — Façades » » ou « tout le dossier ». */
 const designer = (lots: readonly LotSuivi[]): string =>

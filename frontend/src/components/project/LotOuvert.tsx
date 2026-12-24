@@ -24,7 +24,8 @@ export function LotOuvert({ project }: { project: Project }) {
     if (lot !== ouvert) ouverture.mutate(lot, { onError: () => annoncer('Ce lot ne s’est pas ouvert. Réessayez dans un instant.', 'erreur') })
   }
   return (
-    <>
+    // la pastille va à la ligne avec le nom, pas en retrait sous lui
+    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2">
       <Menu>
         <MenuDeclencheur asChild>
           <Bouton variante="lien" enCours={ouverture.isPending} className="shrink gap-1 whitespace-normal text-left [&_svg]:size-4">
@@ -52,7 +53,7 @@ export function LotOuvert({ project }: { project: Project }) {
           )}
         </MenuContenu>
       </Menu>
-      {travail && <PastilleEtat sens={travail.sens} className="ml-2 align-middle">{travail.texte}</PastilleEtat>}
-    </>
+      {travail && <PastilleEtat sens={travail.sens}>{travail.texte}</PastilleEtat>}
+    </span>
   )
 }

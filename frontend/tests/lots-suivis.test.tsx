@@ -94,11 +94,10 @@ test('un seul lot : son nom, sans menu ; plusieurs : son nom ouvre la liste, et 
 
 test('Mes AO, l’Accueil et la recherche ne taisent pas les autres lots', () => {
   assert.deepEqual([ao(), ao({ mes_lots: [lot(1), lot(2), lot(3)] }), ao({ mes_lots: [lot(1)] }), ao({ selected_lot: null, selected_lot_name: null, mes_lots: [lot(1), ENTIER] }), projet('neuf')].map(nomDesLots),
-    ['Lot 01 — Gros œuvre et 1 autre lot', 'Lot 01 — Gros œuvre et 2 autres lots', 'Lot 01 — Gros œuvre', 'Tout le dossier et 1 autre lot', ''])
+    ['Lot 01 et 1 autre lot', 'Lot 01 et 2 autres lots', 'Lot 01 — Gros œuvre', 'Tout le dossier et 1 autre lot', ''])
   assert.match(nomsCherches(ao()), /Lot 01 — Gros œuvre.*Lot 02 — Façades/)
-  // un intitulé long se coupe ; ce qui suit reste lisible
-  assert.match(ecran(<CelluleAO projet={ao()} />), /md:truncate">Lot 01 — Gros œuvre<\/span><span class="shrink-0 [^"]*">et 1 autre lot<\/span>/)
-  assert.doesNotMatch(ecran(<CelluleAO projet={ao({ mes_lots: [lot(1)] })} />), /autre lot/)
+  assert.match(ecran(<CelluleAO projet={ao()} />), />Lot 01 et 1 autre lot</)
+  assert.match(ecran(<CelluleAO projet={ao({ mes_lots: [lot(1)] })} />), />Lot 01 — Gros œuvre</)
   for (const f of ['src/components/mesao/ALaUne.tsx', 'src/components/dashboard/BandeAO.tsx', 'src/lib/intelligence/action.ts']) assert.match(sansCommentaires(lire(f)), /nomDesLots\(/, f)
   for (const f of ['src/components/layout/CommandPalette.tsx', 'src/routes/Projects.tsx']) assert.match(sansCommentaires(lire(f)), /nomsCherches\(p\)/, f)
 })

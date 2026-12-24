@@ -39,10 +39,12 @@ def test_la_date_lue_par_l_analyse_donne_l_alerte_avec_l_heure(db_session, ao):
     ao("lu", critical_fields=_lu("2026-03-13", "14h00"))
     ao("releve", infos_marche={"date_limite_reponse": "2026-03-11"})
     ao("loin", critical_fields=_lu("2026-03-14"))
-    ao("autre-lot", critical_fields=_lu("2026-03-12", lot="lot1"))
+    ao("autre-lot", critical_fields=_lu("2026-03-12", "9h30", lot="lot1"))     # le règlement vaut pour tous les lots
     ao("inconnue", critical_fields=_lu("courant mars"), infos_marche={"date_limite_reponse": "courant mars"})
-    assert notifications.run_daily_scan(db_session, SIX_HEURES) == 2
+    assert notifications.run_daily_scan(db_session, SIX_HEURES) == 3
     assert _alertes(db_session) == {
+        "autre-lot": ("deadline_j3", "AO École — remise dans 2 jours",
+                      "La date limite de remise des offres de « École » est le 12/03/2026 à 9h30."),
         "lu": ("deadline_j3", "AO École — remise dans 3 jours",
                "La date limite de remise des offres de « École » est le 13/03/2026 à 14h00."),
         "releve": ("deadline_j1", "AO École — remise demain",

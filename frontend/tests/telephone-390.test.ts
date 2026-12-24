@@ -14,6 +14,12 @@ test('dialogue du socle : au téléphone, une feuille plafonnée à l’écran ;
   assert.match(c, /data-dialogue-actions="" className="[^"]*max-\[768px\]:shrink-0/)
 })
 
+test('une fenêtre ouverte au téléphone tient en bas de l’écran : les messages passent en haut, jamais sur ses boutons', () => {
+  assert.match(lire('src/index.css'), /@media \(max-width: 768px\) \{[^@]*body:has\(\.voile-flottant\) \[data-zone-toasts\] \{ top: [^;]+; bottom: auto; \}/)
+  assert.match(code('src/components/ui/dialogue.tsx'), /<D\.Overlay [^>]*className="voile-flottant [^"]*max-\[768px\]:place-items-end/)
+  assert.match(code('src/components/ui/toast.tsx'), /data-zone-toasts="" className="[^"]*fixed [^"]*max-\[768px\]:bottom-20/)
+})
+
 test('cases de résumé : deux colonnes au téléphone (quatre cases sur deux rangées), le bureau garde ses colonnes', () => {
   const c = code('src/components/ui/case-resume.tsx')
   assert.match(c, /max-md:grid-cols-2/)
