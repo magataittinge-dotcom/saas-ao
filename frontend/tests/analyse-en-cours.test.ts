@@ -127,8 +127,16 @@ test('analyse lancée : l’AO est relu avant l’écran suivant, une lecture pa
   for (const cle of lus) b.client.setQueryData(cle, [])
   await obtenirAncre('e1')
   await obtenirAncre('e1')
+  b.serveur.pieces = ['après']
   await relireApresLancement(b.client, 'ao1')
   assert.deepEqual(lus.map(b.perime), [true, true, true, false])
+  await pause()
+  assert.deepEqual(b.client.getQueryData(['checklist', 'ao1']), ['après'], 'relancée depuis l’écran qui la montre, la liste s’y relit')
+  const lues = b.lectures.pieces
+  b.serveur.ao = projet('ao1', { ...deuxLots('analyzing', 'lot2'), processing_status: 'analyzing' })
+  await relireApresLancement(b.client, 'ao1')
+  await pause()
+  assert.equal(b.lectures.pieces, lues, 'encore en cours : rien ne se relit pendant qu’elle écrit, tout à sa fin')
   await obtenirAncre('e1')
   assert.equal(sources, 2, 'une exigence garde son identifiant ; sa pièce et sa page ont pu changer')
   // L'AO ne se relit pas (réseau) : l'analyse est lancée quand même, l'écran suivant s'ouvre et le relira.

@@ -32,16 +32,20 @@ function perimer(client: QueryClient, id: string, refetchType?: 'none'): void {
 }
 
 /** Le serveur a dit « lancée » : l'AO est relu avant d'ouvrir l'écran suivant. Une relecture partie avant le lancement ne compte plus,
- *  et rien de ce qui a été lu avant ne reste : courte (un additif seul), l'analyse peut finir sans qu'on l'ait vue en cours. */
+ *  et rien de ce qui a été lu avant ne reste : courte (un additif seul), l'analyse peut finir sans qu'on l'ait vue en cours. Ce qui
+ *  est affiché se relit alors tout de suite ; sinon, à sa fin. */
 export async function relireApresLancement(client: QueryClient, id: string): Promise<void> {
   const deLAO = { queryKey: ['projects', id], exact: true }
   await client.cancelQueries(deLAO)
-  perimer(client, id, 'none')
+  let enCours = true
   try {
-    poserAO(client, await lireProjet(id))
+    const ao = await lireProjet(id)
+    poserAO(client, ao)
+    enCours = Object.keys(travaux(ao)).length > 0
   } catch {
     void client.invalidateQueries(deLAO)     // l'analyse est lancée : l'écran suivant s'ouvre, et le relit
   }
+  perimer(client, id, enCours ? 'none' : undefined)
 }
 
 /**
