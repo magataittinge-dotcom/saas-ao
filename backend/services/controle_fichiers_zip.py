@@ -159,10 +159,7 @@ def _textes_par_page(nom: str, octets: bytes) -> list[str]:
         if bas.endswith(".pdf"):
             from services.pdf_lecture import lire_document
             return lire_document(octets, max_pages=_PAGES_MAX).pages
-        if bas.endswith(".docx"):
-            from services.document_processor import texte_docx
-            return [texte_docx(octets)]
-        if bas.endswith((".xlsx", ".xlsm", ".xls", ".ods", ".txt")):
+        if bas.endswith((".docx", ".doc", ".odt", ".xlsx", ".xlsm", ".xls", ".ods", ".txt")):
             from services.document_processor import DocumentProcessor
             texte, _pages, _avertissement = DocumentProcessor().extract_ex(octets, nom)
             return [texte]

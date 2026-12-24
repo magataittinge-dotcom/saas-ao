@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from models.project import TEXTE_PROVISOIRE, types_portant
-from services.document_processor import EXTENSIONS_WORD, texte_word
+from services.document_processor import EXTENSIONS_TEXTE, texte_word
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.lots_cites import lots_cites
@@ -1209,7 +1209,7 @@ def detect_all_lots(
 
     # ── Step 2: Analyse RC / CCAP / DOCX text (5% → 10%) — per file ────────
     text_dets: List[LotDetection] = []
-    words = [d for d in documents if d.file_name.lower().endswith(EXTENSIONS_WORD) and _dit_les_lots(d)]
+    words = [d for d in documents if d.file_name.lower().endswith(EXTENSIONS_TEXTE) and _dit_les_lots(d)]
     if words:
         for i, doc in enumerate(words):
             pct = 5 + int(((i + 1) / len(words)) * 5)

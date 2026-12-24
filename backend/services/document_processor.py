@@ -11,6 +11,7 @@ from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_documen
 
 from services.garde_archives import controler_archive_office, controler_tableur
 from services.lecture_doc import texte_doc
+from services.lecture_odt import lignes_odt, rangee
 from services.lecture_ods import texte_cellule
 from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.ole2 import SIGNATURE as SIGNATURE_OLE2
@@ -43,10 +44,10 @@ _EXTENSIONS_TABLEUR = (".xlsx", ".xlsm", ".xls", ".ods")
 # Texte d'un .ods envoyé à l'analyse, tous onglets confondus (revue de sécurité D1) : une DPGF de
 # 20 000 lignes pèse ≈ 2 Mo de texte ; au-delà, la lecture s'arrête et le dépôt le dit.
 _MAX_CARACTERES_TABLEUR = 5_000_000
-EXTENSIONS_WORD = (".docx", ".doc")
+EXTENSIONS_TEXTE = (".docx", ".doc", ".odt")
 _MAX_DOC = 64 * 1024 * 1024        # un ancien Word se lit en entier
-_WARN_WORD_ILLISIBLE = (
-    "Word non lisible en l'état (fichier abîmé, protégé ou d'avant 1997) — "
+_WARN_TEXTE_ILLISIBLE = (
+    "Document non lisible en l'état (fichier abîmé, protégé ou d'avant 1997) — "
     "ouvrez-le dans votre traitement de texte, enregistrez-le au format .docx ou PDF puis redéposez-le"
 )
 _WARN_PDF_PROTEGE = (
@@ -110,7 +111,7 @@ class DocumentProcessor:
         lower = filename.lower()
 
         # Types jamais porteurs de texte (images, plans…) → pas de warning.
-        if not lower.endswith((".pdf", ".txt") + EXTENSIONS_WORD + _EXTENSIONS_TABLEUR):
+        if not lower.endswith((".pdf", ".txt") + EXTENSIONS_TEXTE + _EXTENSIONS_TABLEUR):
             return "", None, None
 
         try:
@@ -122,10 +123,10 @@ class DocumentProcessor:
         except Exception as e:
             logger.warning("Texte d'une pièce %s non extrait : %s", Path(lower).suffix, motif(e))
             return "", None, (_WARN_TABLEUR_ILLISIBLE if lower.endswith(_EXTENSIONS_TABLEUR)
-                              else _WARN_WORD_ILLISIBLE if lower.endswith(EXTENSIONS_WORD) else _WARN_UNREADABLE)
+                              else _WARN_TEXTE_ILLISIBLE if lower.endswith(EXTENSIONS_TEXTE) else _WARN_UNREADABLE)
 
         # Un Word qui ne porte que des pages numérisées, collées en images
-        if lower.endswith(EXTENSIONS_WORD) and not text.strip():
+        if lower.endswith(EXTENSIONS_TEXTE) and not text.strip():
             return "", None, _WARN_SCANNED
 
         if lower.endswith(".pdf"):
@@ -149,7 +150,7 @@ class DocumentProcessor:
         if lower.endswith(".pdf"):
             texte, pages, illisibles = self._extract_pdf(content, max_pages, on_page, on_pages)
             return texte, pages, illisibles, None
-        elif lower.endswith(EXTENSIONS_WORD):
+        elif lower.endswith(EXTENSIONS_TEXTE):
             return texte_word(content), None, (), None
         elif lower.endswith(".xls"):
             texte, avertissement = self._extract_xls_biff(content)
@@ -354,13 +355,18 @@ _DOCX_RELATIONS_MAX = 1024 * 1024
 
 
 def texte_word(source: Source) -> str:
-    """Le texte d'un .docx ou d'un .doc, d'après ce que le fichier est : un .docx enregistré « .doc » se lit quand même, et l'inverse."""
+    """Le texte d'un .docx, d'un .doc ou d'un .odt, d'après ce que le fichier est : un .docx enregistré « .doc » se lit quand même."""
     tete, taille = (source[:8], len(source)) if isinstance(source, (bytes, bytearray)) else _tete(source)
-    if tete != SIGNATURE_OLE2:
-        return texte_docx(source)
-    if taille > _MAX_DOC:
-        raise ValueError(f"ancien Word de {taille // (1024 * 1024)} Mo (max {_MAX_DOC // (1024 * 1024)} Mo)")
-    return texte_doc(_octets(source))
+    if tete == SIGNATURE_OLE2:
+        if taille > _MAX_DOC:
+            raise ValueError(f"ancien Word de {taille // (1024 * 1024)} Mo (max {_MAX_DOC // (1024 * 1024)} Mo)")
+        return texte_doc(_octets(source))
+    controler_archive_office(source)
+    with zipfile.ZipFile(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source) as archive:
+        if "content.xml" in archive.namelist():
+            with archive.open("content.xml") as flux:
+                return "\n".join(lignes_odt(flux))
+    return texte_docx(source)
 
 
 def _tete(chemin) -> Tuple[bytes, int]:
@@ -522,13 +528,7 @@ def _lignes_tableau(tableau) -> Iterator[str]:
                     a_la_suite.extend(_lignes_tableau(bloc))
             if paragraphes:
                 cellules.append(paragraphes)
-        if len(cellules) == 1:
-            yield from cellules[0]  # encadré : ses paragraphes, un par ligne
-        elif cellules:
-            yield "\t".join(
-                " ".join(paragraphes).replace("\t", " ").replace("\n", " ")
-                for paragraphes in cellules
-            )
+        yield from rangee(cellules)
         yield from a_la_suite
 
 

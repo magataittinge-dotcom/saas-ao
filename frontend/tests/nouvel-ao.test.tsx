@@ -28,6 +28,7 @@ test('le nom de l’AO est tiré du nom du fichier (extension et séparateurs re
   assert.equal(nomAODepuisFichier('DCE_Charleville-42_logements.zip'), 'DCE Charleville 42 logements')
   assert.equal(nomAODepuisFichier('Dossier  consultation.PDF'), 'Dossier consultation')
   assert.equal(nomAODepuisFichier('lot_03__gros-oeuvre.zip'), 'lot 03 gros oeuvre')
+  assert.equal(nomAODepuisFichier('RC_ecole.odt'), 'RC ecole')
   assert.equal(nomAODepuisFichier('.zip'), 'Nouvel appel d’offres', 'un fichier sans nom donne un nom par défaut')
   assert.equal(nomAODepuisFichier('sans-extension'), 'sans extension')
   for (const ext of ['doc', 'docx', 'xls', 'xlsx', 'xlsm', 'ods']) assert.equal(nomAODepuisFichier(`Travaux.${ext}`), 'Travaux')

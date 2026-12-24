@@ -10,6 +10,7 @@ export const FORMATS_ACCEPTES = {
   'application/vnd.ms-excel': ['.xls'],
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
   'application/vnd.ms-excel.sheet.macroEnabled.12': ['.xlsm'],
+  'application/vnd.oasis.opendocument.text': ['.odt'],
   'application/vnd.oasis.opendocument.spreadsheet': ['.ods'],
   'application/zip': ['.zip'],
   'application/x-zip-compressed': ['.zip'],

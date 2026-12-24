@@ -11,7 +11,7 @@ import pytest
 
 from models.project import ProjectDocument
 from services import document_processor, lot_detector
-from services.document_processor import _WARN_SCANNED, _WARN_WORD_ILLISIBLE, DocumentProcessor, texte_docx
+from services.document_processor import _WARN_SCANNED, _WARN_TEXTE_ILLISIBLE, DocumentProcessor, texte_docx
 from services.lecture_doc import DocIllisible, _sans_le_supprime, texte_doc
 from services.ole2 import Ole2, Ole2Illisible
 from tests.ole2_fabrique import ole2
@@ -124,8 +124,8 @@ def _word_95() -> bytes:
 ])
 @pytest.mark.parametrize("nom", ["CCAP.doc", "CCAP.docx"])
 def test_un_word_qui_ne_se_lit_pas_dit_quoi_faire(octets, nom):
-    assert _lire(octets, nom) == ("", None, _WARN_WORD_ILLISIBLE)
-    assert "enregistrez-le au format .docx ou PDF" in _WARN_WORD_ILLISIBLE
+    assert _lire(octets, nom) == ("", None, _WARN_TEXTE_ILLISIBLE)
+    assert "enregistrez-le au format .docx ou PDF" in _WARN_TEXTE_ILLISIBLE
 
 
 def test_un_ancien_word_demesure_n_est_pas_charge(monkeypatch, tmp_path):
@@ -134,8 +134,8 @@ def test_un_ancien_word_demesure_n_est_pas_charge(monkeypatch, tmp_path):
     assert _lire(str(fichier))[0] == LU
     monkeypatch.setattr(document_processor, "_MAX_DOC", fichier.stat().st_size - 1)
     monkeypatch.setattr(document_processor, "_octets", lambda _source: pytest.fail("lu en entier"))
-    assert _lire(str(fichier)) == ("", None, _WARN_WORD_ILLISIBLE)
-    assert _lire(fichier.read_bytes()) == ("", None, _WARN_WORD_ILLISIBLE)
+    assert _lire(str(fichier)) == ("", None, _WARN_TEXTE_ILLISIBLE)
+    assert _lire(fichier.read_bytes()) == ("", None, _WARN_TEXTE_ILLISIBLE)
 
 
 def test_un_word_qui_ne_porte_que_des_images_est_dit_numerise():
