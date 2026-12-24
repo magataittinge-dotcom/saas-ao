@@ -66,7 +66,9 @@ class Project(Base):
         default="brouillon",
         index=True,
     )
+    # Date de remise saisie (report de l'acheteur) ou venue d'un avis ; vide, celle du dossier vaut (services/echeance.py)
     deadline = Column(Date, nullable=True)
+    deadline_heure = Column(String(5), nullable=True)            # « 14h00 », comme l'heure lue dans le règlement
     maitre_ouvrage = Column(String(255), nullable=True)
     current_step = Column(Integer, default=1)
     completed_steps = Column(JSON, nullable=True, default=dict)  # {"1": true, "2": true, ...}

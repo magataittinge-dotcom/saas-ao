@@ -1,13 +1,15 @@
-from pydantic import BaseModel, Field, computed_field, field_validator, ValidationInfo
-from typing import Literal, Optional, List, Any
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator, ValidationInfo
+from typing import Annotated, Literal, Optional, List, Any
 from datetime import date, datetime
+
+DateDeRemise = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2099, 12, 31))]
 
 
 # S-17 — longueurs alignées sur les colonnes (projects.name String(500), maitre_ouvrage String(255)) : 422, jamais 500.
 class ProjectCreate(BaseModel):
     name: str = Field(max_length=500)
     maitre_ouvrage: Optional[str] = Field(default=None, max_length=255)
-    deadline: Optional[date] = None
+    deadline: Optional[DateDeRemise] = None
 
 
 class ProjectUpdate(BaseModel):
@@ -16,8 +18,25 @@ class ProjectUpdate(BaseModel):
         "brouillon", "en_cours", "analyzed", "sans_suite", "soumis", "gagné", "perdu",
     ]] = None
     maitre_ouvrage: Optional[str] = Field(default=None, max_length=255)
-    deadline: Optional[date] = None
+    # La date de remise et son heure s'envoient ensemble ; une date `null` rend la main au dossier (services/echeance.py).
+    deadline: Optional[DateDeRemise] = None
+    deadline_heure: Optional[str] = Field(default=None, max_length=20)
     current_step: Optional[int] = Field(default=None, ge=1, le=7)   # R-06 : les étapes du parcours, rien d'autre
+
+    @field_validator("deadline_heure")
+    @classmethod
+    def _heure_lisible(cls, saisie: Optional[str]) -> Optional[str]:
+        from services.critical_fields import parse_heure
+        heure = parse_heure(saisie)
+        if saisie and saisie.strip() and heure is None:
+            raise ValueError("heure illisible")
+        return heure
+
+    @model_validator(mode="after")
+    def _l_heure_a_sa_date(self):
+        if self.deadline_heure and not self.deadline:
+            raise ValueError("une heure sans date")
+        return self
 
 
 class UnitesAO(BaseModel):
@@ -46,6 +65,7 @@ class ProjectResponse(BaseModel):
     name: str
     status: str
     deadline: Optional[date]
+    deadline_heure: Optional[str] = None
     maitre_ouvrage: Optional[str]
     current_step: int
     completed_steps: Optional[dict] = None
@@ -92,6 +112,13 @@ class ProjectResponse(BaseModel):
         """1.14 — L'échéance unique de l'AO, la même pour tous les écrans et pour les alertes (services/echeance.py)."""
         from services.echeance import echeance_de
         return echeance_de(self)
+
+    @computed_field
+    @property
+    def echeance_dossier(self) -> Optional[dict]:
+        """La date que donne le dossier, quand l'échéance en est une autre : l'écran la rappelle et propose de la reprendre."""
+        from services.echeance import date_du_dossier
+        return date_du_dossier(self)
 
 
 class ProjectDocumentUpdate(BaseModel):

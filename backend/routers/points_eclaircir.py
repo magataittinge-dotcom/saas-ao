@@ -24,6 +24,7 @@ from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
 from services.document_tagger import get_documents_for_lot
+from services.echeance import echeance_de, jour_de
 from services.jetons import ligne_jetons
 from services.journaux import motif
 from services.project_access import get_owned_project as _get_project_or_404
@@ -53,14 +54,14 @@ _verrou = threading.Lock()
 
 
 def _date_remise(db: Session, project: Project) -> Optional[date]:
-    """Date limite de remise : champs critiques du lot (même lecture que l'écran : rangés, sinon calculés, D-05),
-    sinon l'analyse, sinon l'échéance saisie."""
+    """La date de remise retenue (services/echeance.py) ; sinon celle que l'écran calcule du règlement quand l'analyse n'a pas
+    rangé les champs critiques (D-05)."""
     from routers.analysis import _champs_critiques_lus
-    champ = (_champs_critiques_lus(db, project) or {}).get("date_limite_remise") or {}
-    valeur = champ.get("value") or {}
-    brut = valeur.get("date") if isinstance(valeur, dict) else None
-    return (parse_french_date(brut or "") or parse_french_date((project.infos_marche or {}).get("date_limite_reponse") or "")
-            or project.deadline)
+    retenue = jour_de(echeance_de(project))
+    if retenue:
+        return retenue
+    valeur = ((_champs_critiques_lus(db, project) or {}).get("date_limite_remise") or {}).get("value")
+    return parse_french_date((valeur.get("date") if isinstance(valeur, dict) else None) or "")
 
 
 def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str]) -> list[tuple[str, str, str]]:
@@ -80,16 +81,21 @@ def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str]) -> list[t
     return pieces
 
 
+def lire_date_questions(db: Session, project: Project) -> dict:
+    """Le dernier jour des questions, lu dans le RC puis le CCAP ; un délai « N jours avant la remise » se compte depuis la date
+    de remise retenue."""
+    pieces = db.query(ProjectDocument.file_name, ProjectDocument.extracted_text).filter(
+        ProjectDocument.project_id == project.id, ProjectDocument.type.in_(("rc", "ccap")),
+        ProjectDocument.is_user_completed.is_(False),
+    ).order_by(ProjectDocument.type.desc(), ProjectDocument.uploaded_at, ProjectDocument.id).all()      # le RC d'abord
+    return trouver_date_questions(pieces, _date_remise(db, project))
+
+
 @router.get("/{project_id}/date-limite-questions")
 def date_limite_questions(project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """Date limite des questions lue dans le RC (sans IA), avec sa source ; « À vérifier dans le RC » sinon."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
-    rc_d_abord = sorted(docs, key=lambda d: 0 if (d.type or "") == "rc" else 1)
-    pieces = [(d.file_name, d.extracted_text or "") for d in rc_d_abord
-              if (d.type or "") in ("rc", "ccap") and not getattr(d, "is_user_completed", False)]
-    lecture = trouver_date_questions(pieces, _date_remise(db, project))
-    return {**lecture, "rappel": RAPPEL_REGLE}
+    return {**lire_date_questions(db, project), "rappel": RAPPEL_REGLE}
 
 
 @router.post("/{project_id}/points-a-eclaircir", dependencies=[Depends(exiger_budget_ia)])
