@@ -1075,6 +1075,16 @@ def _numero_du_nom(nom: str, lot_id: str) -> str:
     return (m.group('num') if m and m.group('num') else lot_id.removeprefix('lot')) or lot_id
 
 
+def lot_abrege(nom: str, lot_id: str) -> str:
+    """« Lots 3 et 4 — Menuiseries » → « Lots 3 et 4 » ; le lot3 que le client appelle « Menuiseries » → « Lot 3 ». Un lot sans numéro
+    garde son nom."""
+    prefixe = _PREFIXE_LOT.match(nom)
+    if prefixe and prefixe.group('num'):
+        return prefixe.group(0).strip(' —–:-')
+    numero = re.fullmatch(r'lot(\d.*)', lot_id)
+    return f"Lot {numero.group(1)}" if numero else nom
+
+
 def _designation_de_fichier(file_name: str) -> str:
     """Ce qui suit « Lot N » dans le nom d'une pièce, sans les mots de pièce :
     « CCTP Lot 03 Menuiseries extérieures.pdf » → « Menuiseries extérieures »."""

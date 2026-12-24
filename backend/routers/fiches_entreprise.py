@@ -29,6 +29,7 @@ from services import fiches_excel  # noqa: F401
 from services import fiches_rendu
 from services import fiches_logo
 from services import stockage
+from services.export_naming import nom_propre
 from services.file_storage import FileStorage, sign_file_path
 from services.rate_limit import limiter
 from services.sans_accents import sans_accents
@@ -207,8 +208,8 @@ def retirer_logo(
 
 
 def _nom_de_fichier(rubrique: str, societe: str, extension: str) -> str:
-    nu = re.sub(r"[^A-Za-z0-9]+", "_", sans_accents(societe)).strip("_")[:40]
-    return f"{donnees_fiche.NOMS_FICHIER[rubrique]}{'_' + nu if nu else ''}.{extension}"
+    nu = re.sub(r"[^A-Za-z0-9]+", "_", sans_accents(societe)).strip("_")
+    return f"{donnees_fiche.NOMS_FICHIER[rubrique]}{'_' + nom_propre(nu, 40) if nu else ''}.{extension}"
 
 
 def _preparer(db: Session, org: Organization, rubrique: str):

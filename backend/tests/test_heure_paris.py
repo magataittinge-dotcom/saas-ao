@@ -97,12 +97,12 @@ def test_depose_ce_mois_ci(a, client, db_session, test_org):
     org_cache.invalidate(f"dashboard_stats:{test_org.id}")
 
 
-def test_le_dossier_telecharge_porte_le_jour_de_paris(a, client, db_session, test_org):
+def test_le_dossier_telecharge_porte_le_jour_et_l_heure_de_paris(a, client, db_session, test_org):
     a(MINUIT_ET_DEMI)
     db_session.add(Project(id="p-zip-paris", organization_id=test_org.id, name="Ecole", status="en_cours", deadline=date(2026, 3, 20)))
     db_session.commit()
     r = client.get("/api/projects/p-zip-paris/export/zip")
-    assert r.status_code == 200 and "_20260310.zip" in r.headers["content-disposition"]
+    assert r.status_code == 200 and "_20260310_00h30.zip" in r.headers["content-disposition"]
 
 
 def test_les_fichiers_exportes_portent_l_heure_de_paris():
