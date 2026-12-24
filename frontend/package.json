@@ -10,6 +10,7 @@
     "test": "node scripts/run-tests.mjs",
     "e2e": "node e2e/parcours.mjs",
     "e2e:2": "node e2e/parcours-2.mjs",
+    "e2e:simule": "node e2e/simule.mjs",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
@@ -55,6 +56,7 @@
     "eslint": "^8.57.0",
     "eslint-plugin-react-hooks": "^4.6.2",
     "eslint-plugin-react-refresh": "^0.4.8",
+    "playwright-core": "^1.66.0",
     "postcss": "^8.4.40",
     "tailwindcss": "^3.4.7",
     "typescript": "^5.5.3",

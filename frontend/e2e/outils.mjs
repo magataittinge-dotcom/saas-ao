@@ -1,20 +1,16 @@
 // Outils communs du test de bout en bout : navigateur, connexion Clerk de développement, garde des requêtes, contrôles.
-// Même playwright-core (Apache-2.0) et même Chromium local que banc/ecran.mjs ; rien n'est installé.
-import { createRequire } from 'node:module'
 import { existsSync, readFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
+import { chromium } from 'playwright-core'
 
-const require = createRequire(import.meta.url)
+export const EMAIL = process.env.E2E_EMAIL
+if (!EMAIL) throw new Error('E2E_EMAIL attendu : le compte Clerk de développement. Sans compte : npm run e2e:simule')
 
-function chargerPlaywright() {
-  // 1) frontend/node_modules (devDependencies), 2) cache npx déjà utilisé par banc/ecran.mjs
-  try { return require('playwright-core') } catch { /* pas installé dans node_modules */ }
-  const cache = process.env.E2E_PLAYWRIGHT || '/home/omarov/.npm/_npx/e41f203b7505f1fb/node_modules/playwright-core'
-  return require(cache)
+/** Le Chrome installé sur le poste, ou le navigateur désigné par E2E_CHROMIUM. `playwright-core` n'en télécharge aucun. */
+export function ouvrirNavigateur() {
+  const executablePath = process.env.E2E_CHROMIUM
+  return chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) })
 }
-export const { chromium } = chargerPlaywright()
-
-export const CHROMIUM = process.env.E2E_CHROMIUM || path.join(process.env.HOME, '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome')
 
 const secrets = []
 export function masquer(texte) {
@@ -47,8 +43,16 @@ async function clerk(racine, methode, url, corps) {
   return r.json()
 }
 
+/** Banc simulé (e2e/simule.mjs) : la vraie page de connexion, puis le bouton de la doublure de Clerk. */
+async function seConnecterSimule(page, base) {
+  await page.goto(base + '/login', { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await page.getByRole('button', { name: 'Connexion d’essai' }).click()
+  await page.waitForURL(/\/dashboard/, { timeout: 30000 })
+}
+
 /** Connexion par jeton Clerk à usage unique (instance de développement seulement), trois essais. */
 export async function seConnecter(page, base, racine, email) {
+  if (process.env.E2E_SESSION === 'simulee') return seConnecterSimule(page, base)
   let derniere
   for (let essai = 1; essai <= 3; essai++) {
     try {

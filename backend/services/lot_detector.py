@@ -1,5 +1,4 @@
 import re
-import unicodedata
 import logging
 from itertools import islice
 from pathlib import Path
@@ -7,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Tuple, Any
 
 from services.journaux import fichier_sans_nom, motif
+from services.sans_accents import sans_accents
 
 logger = logging.getLogger(__name__)
 
@@ -136,9 +136,7 @@ class LotDetection:
 
 def _normalize(text: str) -> str:
     """Lowercase + strip diacritics + collapse whitespace."""
-    nfkd = unicodedata.normalize("NFKD", text)
-    ascii_str = nfkd.encode("ascii", "ignore").decode("ascii")
-    return re.sub(r'\s+', ' ', ascii_str.lower()).strip()
+    return re.sub(r'\s+', ' ', sans_accents(text).lower()).strip()
 
 
 def _sort_key(lot_id: str) -> tuple:

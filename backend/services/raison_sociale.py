@@ -16,18 +16,18 @@ de son e-mail) et que le SIRET n'est pas validé.
 from __future__ import annotations
 
 import re
-import unicodedata
 from typing import Iterable, Optional
 
 from sqlalchemy.orm import Session, object_session
 from sqlalchemy.orm.exc import UnmappedInstanceError
 
+from services.sans_accents import sans_accents
+
 
 def _forme(texte: Optional[str]) -> str:
     """Forme de comparaison : sans accents ni casse, lettres et chiffres seulement
     (« Maga Taittinge » et « maga.taittinge » se valent)."""
-    sans_accents = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode("ascii")
-    return re.sub(r"[^a-z0-9]", "", sans_accents.lower())
+    return re.sub(r"[^a-z0-9]", "", sans_accents(texte).lower())
 
 
 def noms_du_compte(utilisateurs: Iterable) -> list[str]:

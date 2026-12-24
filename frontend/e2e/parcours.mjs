@@ -6,15 +6,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from '
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium, CHROMIUM, seConnecter, garderRequetes, masquer } from './outils.mjs'
+import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
 import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, SUITE } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKEND = path.join(RACINE, 'backend')
-const PY = process.env.E2E_PYTHON || path.join(os.homedir(), 'sprint-ozcan-wt/venv-sprint/bin/python')
+const PY = process.env.E2E_PYTHON || 'python3'
 const BASE = process.env.E2E_BASE || 'http://localhost:3127'
 const PORT_API = process.env.E2E_API_PORT || '8127'
-const EMAIL = process.env.E2E_EMAIL || 'maga.taittinge@gmail.com'
 const TRAVAIL = process.env.E2E_TRAVAIL || path.join(os.tmpdir(), 'synorix-e2e')
 const CAPTURES = process.env.E2E_CAPTURES || path.join(TRAVAIL, 'captures')
 const APPELS = path.join(TRAVAIL, 'appels.jsonl')
@@ -493,7 +492,7 @@ try {
   dire(`dossier inventé : ${path.basename(dossier.zip)}`)
   await lancerApi()
   dire(`API à IA simulée prête sur :${PORT_API}`)
-  nav = await chromium.launch({ headless: true, executablePath: CHROMIUM })
+  nav = await ouvrirNavigateur()
   for (const largeur of LARGEURS) {
     dire(`passage ${largeur.nom} (${largeur.width} × ${largeur.height})`)
     bilan.push(await passage(nav, largeur, dossier))

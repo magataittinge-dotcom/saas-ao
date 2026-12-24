@@ -11,15 +11,14 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium, CHROMIUM, seConnecter, garderRequetes, masquer } from './outils.mjs'
+import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
 import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, CHAMPS_MEMOIRE, SUITE, PARCOURS_2 as M, TITRES_2 } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKEND = path.join(RACINE, 'backend')
-const PY = process.env.E2E_PYTHON || path.join(os.homedir(), 'sprint-ozcan-wt/venv-sprint/bin/python')
+const PY = process.env.E2E_PYTHON || 'python3'
 const BASE = process.env.E2E_BASE || 'http://localhost:3127'
 const PORT_API = process.env.E2E_API_PORT || '8127'
-const EMAIL = process.env.E2E_EMAIL || 'maga.taittinge@gmail.com'
 const TRAVAIL = process.env.E2E_TRAVAIL || path.join(os.tmpdir(), 'synorix-e2e-2')
 const CAPTURES = process.env.E2E_CAPTURES || path.join(TRAVAIL, 'captures')
 const APPELS = path.join(TRAVAIL, 'appels.jsonl')
@@ -655,7 +654,7 @@ try {
   dire(`dossiers inventés : ${path.basename(dossiers.coffre)}, ${path.basename(dossiers.deuxLots)}`)
   await lancerApi()
   dire(`API à IA simulée prête sur :${PORT_API}`)
-  nav = await chromium.launch({ headless: true, executablePath: CHROMIUM })
+  nav = await ouvrirNavigateur()
   if (SEUL.includes('A')) { dire('A · coffre-fort, questions, panne pendant la rédaction, statut (ordinateur)'); bilan.push(await parcoursA(nav, dossiers)) }
   if (SEUL.includes('B')) { dire('B · deux lots (ordinateur)'); bilan.push(await parcoursB(nav, dossiers)) }
   if (SEUL.includes('C') || SEUL.includes('D')) {

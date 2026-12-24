@@ -105,7 +105,7 @@ def get_checklist(
         if analyzed:
             from services.checklist_builder import generate_checklist_from_db
             try:
-                generate_checklist_from_db(db, project_id, user.organization_id)
+                generate_checklist_from_db(db, project_id, user.organization_id, si_absente=True)
             except Exception:
                 logger.exception("Génération paresseuse de la checklist échouée (%s)", project_id)
                 db.rollback()
