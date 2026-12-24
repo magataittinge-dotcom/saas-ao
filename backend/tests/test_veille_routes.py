@@ -1,7 +1,7 @@
 """A6 — routes /api/veille : contrat, isolation, curseur, filtres, création d'AO."""
 import base64
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +15,7 @@ from models.project import Project
 from models.user import User
 from routers.auth import get_auth_user
 from services.cache import org_cache
+from services.heure_paris import PARIS
 
 AUJOURD = date.today()
 
@@ -64,8 +65,9 @@ def _avis(db, idweb, departements=("44",), jours=10, metiers=("couverture",), pr
                        date_parution=parution or AUJOURD - timedelta(days=1), date_limite=AUJOURD + timedelta(days=jours),
                        procedure=procedure, procedure_libelle="Procédure Ouverte", famille="FNS", metiers=list(metiers),
                        url_avis=f"https://www.boamp.fr/pages/avis/?q=idweb:{idweb}", url_dossier=url_dossier)
-    # Arrivé dans Synorix le jour de sa parution (comme en réel : synchronisation le jour même).
-    ligne.created_at = datetime.combine(ligne.date_parution, datetime.min.time())
+    # Arrivé dans Synorix le jour de sa parution (comme en réel : synchronisation le jour même), dès minuit à Paris.
+    minuit = datetime.combine(ligne.date_parution, datetime.min.time(), tzinfo=PARIS)
+    ligne.created_at = minuit.astimezone(timezone.utc).replace(tzinfo=None)
     db.add(ligne)
     db.commit()
     return ligne
