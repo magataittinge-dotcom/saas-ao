@@ -11,7 +11,6 @@ import re
 import shutil
 import stat
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -95,8 +94,8 @@ def test_une_nuit_entiere_avec_le_vrai_restic(banc, tmp_path):
     ancienne(1, banc.uploads / "plan.pdf", tmp_path / "efface.pdf")
     contenu = hashlib.sha256(efface).hexdigest()
     assert banc.restic("cat", "blob", contenu) == efface.decode()
-    with ThreadPoolExecutor(4) as fils:
-        list(fils.map(lambda mois: ancienne(mois, banc.uploads), range(2, 8)))
+    for mois in range(2, 8):    # à la suite : ensemble, l'un peut attendre plus d'une minute un verrou déjà retiré
+        ancienne(mois, banc.uploads)
 
     fait = banc.nuit()
     assert fait.returncode == 0, fait.stdout + fait.stderr
