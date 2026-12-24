@@ -42,7 +42,7 @@ def test_la_raison_sociale_se_reconnait():
 
 
 def test_le_poste_et_la_piece_se_reconnaissent():
-    from services.type_de_piece import _mots
+    from services.type_de_piece import en_mots
     from services.visuels.organigramme import CHANTIER, DIRECTION, classer_poste
     assert (classer_poste("Chef d’entreprise"), classer_poste("Chef d’équipe")) == (DIRECTION, CHANTIER)
-    assert _mots("Maîtrise d’Œuvre.pdf") == " maitrise d oeuvre "
+    assert en_mots("Maîtrise d’Œuvre.pdf") == " maitrise d oeuvre "

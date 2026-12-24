@@ -2,9 +2,14 @@
 // reconnues au fur et à mesure, phrase « vous pouvez quitter cette page ». Données inventées.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { ClerkProvider } from '@clerk/clerk-react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BandeResume } from '@/components/etape'
-import { cartesDepot, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import { cartesDepot, estAClasser, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import StepUpload from '@/routes/project/StepUpload'
+import type { ProjectDocument } from '@/types'
+import { ecran } from './outils/ecran'
+import { projet } from './outils/projetsFactices'
 import { lire, sansCommentaires } from './outils/sources'
 
 const DOCS = [
@@ -28,7 +33,7 @@ test('l’écran : dans le gabarit, la lecture est une section de la page, les 
   assert.match(code, /<GabaritEtape\s+titre="Dépôt du dossier"/)
   assert.ok(!code.includes('createPortal') && !code.includes('fixed inset-0'), 'plus de fenêtre qui recouvre la page')
   assert.match(code, /<SectionEtape titre="Analyse du dossier">/)
-  assert.match(code, /refetchInterval: phase === 'processing' \|\| lectureServeur \? 3000 : false/)
+  assert.match(code, /refetchInterval: \(q\) => \(phase === 'processing' \|\| lectureServeur \|\| q\.state\.data\?\.some\(\(d\) => d\.en_lecture\) \? 3000 : false\)/)
   assert.match(code, /Vous pouvez fermer cette page : l’analyse continue/)
   assert.match(code, /Gardez cette page ouverte pendant l’envoi/)
   assert.equal((code.match(/actionPrincipale=/g) ?? []).length, 1)
@@ -65,4 +70,34 @@ test('« Tout supprimer » part en une demande, avec les pièces affichées ; un
   assert.match(code, /if \('tous' in aSupprimer\) await api\.post\(`\$\{chemin\}\/supprimer`, \{ pieces: documents\.map\(\(d\) => d\.id\) \}\)/)
   assert.match(code, /else await api\.delete\(`\$\{chemin\}\/\$\{aSupprimer\.doc\.id\}`\)/)
   assert.equal((code.match(/api\.delete\(/g) ?? []).length, 1)
+})
+
+// ── Le type d'une pièce que son nom ne dit pas (« Document1.pdf ») se lit dans son texte, une fois ouverte ──
+
+const CLE = `pk_test_${btoa('exemple.clerk.accounts.dev$')}`
+const piece = (file_name: string, type: ProjectDocument['type'], en_lecture = false): ProjectDocument => ({
+  id: file_name, project_id: 'ao1', type, en_lecture, file_name, file_url: '', uploaded_at: '2026-12-01T09:00:00',
+})
+const depot = (...documents: ProjectDocument[]) => ecran(<ClerkProvider publishableKey={CLE}><StepUpload project={projet('ao1')} /></ClerkProvider>, [[['project-documents', 'ao1'], documents]])
+
+test('une pièce que Synorix ouvre encore n’est pas à classer, sauf si le client veut dire lui-même ce qu’elle est', () => {
+  assert.deepEqual([piece('a', 'autre', true), piece('b', 'autre'), piece('c', 'cctp', true)].map((d) => [estAClasser(d), reconnueComme(d)]),
+    [[false, 'Synorix ouvre ce fichier…'], [true, 'Autre'], [false, 'Clauses techniques (CCTP)']])
+  const html = depot(piece('Document1.pdf', 'autre', true), piece('CCTP.pdf', 'cctp', true))
+  assert.match(html, /Synorix ouvre ce fichier…/)
+  assert.match(html, /Clauses techniques \(CCTP\)/)
+  assert.doesNotMatch(html, /à classer|Type de Document1\.pdf/)
+})
+
+test('ouverte et toujours inconnue, elle est à classer : l’écran dit ce qu’il en coûte de la laisser', () => {
+  const html = depot(piece('Document1.pdf', 'autre'), piece('Document2.pdf', 'autre', true))
+  assert.match(html, /1 fichier à classer/)
+  assert.match(html, /L’analyse ne lit pas ce qui reste sous «\u00a0Autre\u00a0»\./)
+  assert.match(html, /aria-label="Type de Document1\.pdf"/)
+  assert.doesNotMatch(html, /Type de Document2\.pdf/)
+})
+
+test('la dernière pièce ouverte, ce qui dépend du dossier se relit : son texte a pu changer son type', () => {
+  const code = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
+  assert.match(code, /if \(attendait\.current && !aOuvrir\) dossierModifie\(\)\s+attendait\.current = aOuvrir\s+\}, \[aOuvrir, dossierModifie\]\)/)
 })

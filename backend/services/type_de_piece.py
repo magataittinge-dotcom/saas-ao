@@ -27,7 +27,11 @@ _EPELES = re.compile(
     + r"|r[._]+c|a[._]+e)(?![a-z0-9])")
 
 
-def _mots(nom: str) -> str:
+def est_un_word(nom: str) -> bool:
+    return bool(_WORD.search(nom))
+
+
+def en_mots(nom: str) -> str:
     """« 02_C.C.T.P. Lot n°3 – Façades.pdf » → « 02 cctp lot n 3 facades », entre deux espaces."""
     tige = _SIGNES.sub(" ", _EXTENSION.sub("", unicodedata.normalize("NFC", nom).strip()))
     tige = _EPELES.sub(lambda m: f" {re.sub('[^a-z]', '', m[0])} ", sans_accents(_COLLES.sub(" ", tige)).lower())
@@ -39,13 +43,14 @@ def _mots(nom: str) -> str:
 # D'autres règlements que celui de la consultation
 _AUTRE_REGLEMENT = (r"(?:de |du |de la |d |des |general |local |sanitaire )*(?:interieur|voirie|lotissement|copropriete|sanitaire|departemental"
                     r"|plui?|urbanisme|assainissement|services?|securite|financier|collecte|nommage|zone|zac)")
-_AUTRE_CAHIER = r"(?:bim|ssi|doe|cession|lotissement|graphique|numerique|informatique|fonctionnel)"
+CAHIER_DES_CHARGES = (r"cahier (?:des? )?charges?(?! (?:techniques?|administrati\w+|(?:\w+ )?"
+                      r"(?:bim|ssi|doe|cession|lotissement|graphique|numerique|informatique|fonctionnel)) )")
 _CLAUSES = tuple((type_, re.compile(motif)) for type_, motif in (
     ("rc", r" (?:rc(?:v\d|20\d\d)?|rce|rpao) | reglement ?(?:particulier )?(?:de |d )?(?:la |l )?(?:consultation|appel d offres?)| regl ?consul"
            rf"| lettres? (?:de )?consultation | reglement (?!{_AUTRE_REGLEMENT} )"),
     (TYPE_CCP, r"ccaptp|cctap|ccatp| ccp(?:v?\d+)? | clauses particulieres | clauses administratives? et (?:des )?(?:clauses )?techniques? "
                r"| clauses techniques? et (?:des )?(?:clauses )?administratives? | prescriptions speciales "
-               rf"| cahier (?:des? )?charges? (?!(?:techniques?|administrati\w+|(?:\w+ )?{_AUTRE_CAHIER}) )"),
+               rf"| {CAHIER_DES_CHARGES} "),
     ("ccap", r"ccap(?!tp)| (?:clauses|cahier)(?: des?)?(?: charges| clauses)? administrati(?:f|ves?) (?!generales |et (?:des )?(?:clauses )?techniques? )"),
     ("cctp", r"cctp| cctc? | (?:clauses|cahier)(?: des?)?(?: charges| clauses| prescriptions| specifications)? techniques? (?!generales |et (?:des )?(?:clauses )?administrati)"
              r"| cahier (?:des? )?prescriptions (?!speciales )| (?:prescriptions?|specifications?) techniques? | prescriptions communes | generalites "),
@@ -73,6 +78,15 @@ def _pieces_citees(mots: str, word: bool) -> list[str]:
     if not _PAS_L_ACTE.search(mots) and (acte := _ACTE.search(mots) or (_ACTE_CITE.search(mots) if places or word else None)):
         places[TYPE_AE] = acte.start()
     return sorted(places, key=places.__getitem__)
+
+
+def clauses_citees(mots: str, word: bool = False) -> list[str]:
+    """Les clauses que cite ce nom, dans l'ordre : ["ccap", "cctp"]. La liste des pièces du dossier n'en cite aucune."""
+    return [] if _SOMMAIRE.search(mots) else _pieces_citees(_AVEC_SES_ANNEXES.sub(" ", mots), word)      # « RC et ses annexes » : le règlement
+
+
+def cite_une_annexe(mots: str) -> bool:
+    return bool(_ANNEXE.search(_AVEC_SES_ANNEXES.sub(" ", mots)))
 
 
 def reunion(pieces: list[str]) -> str:
@@ -144,7 +158,7 @@ def _premier(mots: str, *familles) -> Optional[str]:
 
 def d_apres_le_nom(nom: str) -> str:
     """Le type que dit ce nom de fichier ; « autre » quand il n'en dit aucun."""
-    mots = _mots(nom)
+    mots = en_mots(nom)
     if _DESSIN.search(nom):
         return "plan"
     if trouve := _premier(mots, _CANDIDATURE):
@@ -152,9 +166,8 @@ def d_apres_le_nom(nom: str) -> str:
     if est_tableur(nom):
         return _d_un_tableur(nom, mots)
 
-    word, additif = bool(_WORD.search(nom)), additifs.en_est_un(nom)
-    clauses = _AVEC_SES_ANNEXES.sub(" ", mots)                                       # « RC et ses annexes » : le règlement
-    pieces, une_annexe = [] if _SOMMAIRE.search(mots) else _pieces_citees(clauses, word), _ANNEXE.search(clauses)
+    word, additif = est_un_word(nom), additifs.en_est_un(nom)
+    pieces, une_annexe = clauses_citees(mots, word), cite_une_annexe(mots)
     if TYPE_AE in pieces and (additif or une_annexe):
         return TYPE_AE
     if trouve := _premier(mots, _CADRE):

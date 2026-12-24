@@ -18,7 +18,7 @@ from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_GR
 from schemas.project import (
     DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate,
 )
-from schemas.document import PieceDeposeeResponse, ProjectDocumentResponse
+from schemas.document import PieceDeposeeResponse, PieceDuDossierResponse, ProjectDocumentResponse
 from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
 from services.file_storage import FileStorage, _safe_filename, nom_depose
@@ -29,7 +29,7 @@ from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
 from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
-from services import activite_ao, ancres_projet, lecture_pieces, pipeline_tracker, type_de_piece
+from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pipeline_tracker, titre_de_piece, type_de_piece
 from services.ai import modeles
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -495,15 +495,20 @@ def restore_project(
 
 # ─── Project Documents ────────────────────────────────────────────────────────
 
-@router.get("/{project_id}/documents", response_model=List[ProjectDocumentResponse])
+@router.get("/{project_id}/documents", response_model=List[PieceDuDossierResponse])
 def list_project_documents(
     project_id: str,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    _get_project_or_404(project_id, user.organization_id, db)
+    project = _get_project_or_404(project_id, user.organization_id, db)
     # Le texte extrait (3,3 M caractères sur Gueux) n'est pas renvoyé : ne pas le lire.
-    return pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text)).all()
+    pieces = pieces_recues(db, project_id, ProjectDocument, ProjectDocument.extracted_text.is_(None)).options(
+        defer(ProjectDocument.extracted_text)).all()
+    reponse = [PieceDuDossierResponse(**ProjectDocumentResponse.model_validate(piece).model_dump(), en_lecture=a_lire) for piece, a_lire in pieces]
+    if any(piece.en_lecture for piece in reponse):
+        _pieces_a_lire(db, project)     # l'écran de dépôt attend la fin de leur lecture
+    return reponse
 
 
 def _convert_to_pdf_background(doc_id: str, file_url: str, filename: str) -> None:
@@ -799,8 +804,8 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
     2-phase parallel text extraction.
 
     Phase 1 (FAST — user waits):
-      Pre-pass: big PDFs (>2MB) get a placeholder synchronously (no thread).
-      Pool: only small files (<2MB) + key doc types go to ThreadPoolExecutor.
+      Pre-pass: big PDFs (> 500 KB) the analysis never reads get a placeholder synchronously (no thread).
+      Pool: small files + key doc types + big PDFs whose name says nothing, read now if their first pages show a key piece.
       Marks processing_status='ready' when done → user can continue.
 
     Phase 2 (BACKGROUND — user has moved on):
@@ -850,6 +855,7 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     # ── Pre-pass: classify and immediately handle big files ───────────────
     # docs_info items: (doc_id, filename, doc_type, file_size, file_url)
     fast_docs = []     # (doc_id, file_url, filename) — submitted to thread pool
+    a_regarder = []    # (doc_id, file_url, filename) — gros PDF que son nom ne dit pas : ses premières pages d'abord
     phase2_docs = []   # (doc_id, filename) — deferred full extraction
 
     skipped = 0
@@ -862,12 +868,11 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
             is_pdf = lower.endswith(".pdf")
             is_key = doc_type in _KEY_TYPES
 
-            if is_pdf and not is_key and file_size > _500KB:
+            if is_pdf and file_size > _500KB and doc_type == "autre":
+                a_regarder.append((doc_id, file_url, filename))
+            elif is_pdf and not is_key and file_size > _500KB:
                 # PDF > 500KB non-key: placeholder immediately, no thread
-                doc = db.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
-                if doc and doc.extracted_text is None:
-                    doc.extracted_text = f"[document volumineux - {filename}]"
-                    skipped += 1
+                skipped += _reporter_en_phase_2(db, doc_id, filename)
                 phase2_docs.append((doc_id, filename))
             else:
                 # Small PDF (<500KB), key doc (any size), or DOCX/XLSX → pool
@@ -877,7 +882,7 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     finally:
         db.close()
 
-    total_fast = len(fast_docs)
+    total_fast = len(fast_docs) + len(a_regarder)
     print(
         f"[TIMING] pre-pass done: {total_all} total, "
         f"{total_fast} fast (pool), {skipped} placeholder, "
@@ -960,20 +965,36 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
 
         _extract_text_from_url_background(doc_id, file_url, filename, on_page=_on_page, retenir=True)
 
+        _compter(doc_id)
+
+    def _compter(doc_id: str) -> None:
         with count_lock:
             completed_count[0] += 1
             done = completed_count[0]
             page_fractions.pop(doc_id, None)  # le fichier compte désormais entier
         _update_progress(done)
 
+    def _regarder(doc_id: str, file_url: str, filename: str) -> None:
+        if _au_premier_regard(file_url, filename) in _KEY_TYPES:
+            _extract_fast(doc_id, file_url, filename)
+            return
+        db_r = SessionLocal()
+        try:
+            _reporter_en_phase_2(db_r, doc_id, filename)
+            db_r.commit()
+        finally:
+            db_r.close()
+        phase2_docs.append((doc_id, filename))
+        _compter(doc_id)
+
     # ── Phase 1: extract only small files in thread pool ─────────────────
     t0 = _time.monotonic()
     try:
-        if fast_docs:
+        if fast_docs or a_regarder:
             with ThreadPoolExecutor(max_workers=8) as executor:
                 futures = {
-                    executor.submit(_extract_fast, *piece): piece[0]
-                    for piece in fast_docs
+                    executor.submit(lire, *piece): piece[0]
+                    for lire, pieces in ((_extract_fast, fast_docs), (_regarder, a_regarder)) for piece in pieces
                 }
                 # Pas de délai global : chaque lecture a le sien, et sortir de ce bloc attend les huit fils de toute façon.
                 for future in as_completed(futures):
@@ -987,6 +1008,24 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     elapsed = _time.monotonic() - t0
     print(f"[TIMING] Phase 1 pool done: {total_fast} files in {elapsed:.1f}s", flush=True)
     return phase2_docs
+
+
+def _reporter_en_phase_2(db: Session, doc_id: str, filename: str) -> bool:
+    """Un texte provisoire, jusqu'à la fin de sa lecture ; False : la pièce n'est plus là, ou déjà lue."""
+    doc = db.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
+    if doc is None or doc.extracted_text is not None:
+        return False
+    doc.extracted_text = f"[document volumineux - {filename}]"
+    return True
+
+
+def _au_premier_regard(file_url: str, filename: str) -> str:
+    """Le type que disent les premières pages d'un gros PDF que son nom ne dit pas."""
+    try:
+        pages = extraction_processus.pages_pdf(UPLOADS_ROOT / file_url.removeprefix("/uploads/"), titre_de_piece.PAGES_DE_GARDE)
+        return titre_de_piece.apres_lecture(filename, "autre", titre_de_piece.PAGE.join(pages))
+    except Exception:       # sa lecture entière, en phase 2, dira pourquoi il ne se lit pas
+        return "autre"
 
 
 def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
@@ -1009,12 +1048,13 @@ def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
                 doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
                 if not doc or not doc.file_url:
                     return
-                file_path = UPLOADS_ROOT / doc.file_url.removeprefix("/uploads/")
+                file_path, nom, type_ = UPLOADS_ROOT / doc.file_url.removeprefix("/uploads/"), doc.file_name, doc.type
             finally:
                 db_inner.close()
             if not file_path.exists():
                 return
             result_text, result_pages, result_warning = _extraire_piece(file_path, filename, doc_id, retenir=True)
+            type_lu = titre_de_piece.apres_lecture(nom, type_, result_text)
             db_inner = SessionLocal()
             try:
                 doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
@@ -1024,7 +1064,7 @@ def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
                     doc.extraction_warning = result_warning
                     if result_pages is not None:
                         doc.page_count = result_pages
-                    db_inner.commit()
+                    _ranger_sous(db_inner, doc, type_lu if doc.type == type_ else doc.type)
             finally:
                 db_inner.close()
         except Exception as e:
@@ -1148,6 +1188,22 @@ def _relu(flux: IO[bytes]):
     yield flux
 
 
+def _ranger_sous(db: Session, doc: ProjectDocument, type_: str) -> None:
+    """Enregistre la pièce sous ce type, avec ce que l'appelant y a déjà écrit, puis ce que ce type change au dossier : ses lots à
+    chercher, sa ligne dans la liste des pièces."""
+    types = {doc.type, type_}
+    project_id, org_id = doc.project_id, doc.project.organization_id if len(types) > 1 else None
+    doc.type = type_
+    # Le type décide des lots de la pièce : un cahier des charges nommé « … plans » restait « pour information » une fois
+    # corrigé, et n'était jamais analysé.
+    doc.related_lots = assign_document_lots(doc.file_name, type_)
+    db.commit()
+    if org_id and types & TYPES_QUI_DISENT_LES_LOTS:
+        _invalidate_lots_cache(project_id, db)
+    if org_id and types & set(TRAMES.values()):
+        suivre_le_dossier(db, project_id, org_id)
+
+
 def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str, on_page=None, retenir: bool = False) -> None:
     """Lit une pièce sur le disque (par son chemin, au fil de l'eau) et écrit son texte. Toute fin écrit quelque chose : un
     texte NULL veut dire « à lire », et l'écran des lots comme le lancement de l'analyse l'attendraient sans fin."""
@@ -1156,14 +1212,14 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
     _log = _logging.getLogger(__name__)
     db = SessionLocal()
     try:
-        a_lire = db.query(ProjectDocument.id).filter(
+        a_lire = db.query(ProjectDocument.file_name, ProjectDocument.type).filter(
             ProjectDocument.id == doc_id, ProjectDocument.extracted_text.is_(None)).first()
     finally:
         db.close()          # B5 : aucune session tenue pendant la lecture
     if a_lire is None:
         return              # supprimée pendant qu'elle attendait son tour, ou déjà lue
 
-    extracted_text, page_count = "", None
+    extracted_text, page_count, type_lu = "", None, a_lire.type
     # Jamais un texte vide enregistré en silence : la pièce porte un message visible.
     extraction_warning = (
         f"La lecture de « {filename[:80]} » n'a pas abouti — "
@@ -1178,6 +1234,7 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
         else:
             texte, page_count, extraction_warning = _extraire_piece(path, filename, doc_id, on_page=on_page, retenir=retenir)
             extracted_text = (texte or "").replace("\x00", "")
+            type_lu = titre_de_piece.apres_lecture(*a_lire, extracted_text)
     except Exception as e:
         _log.error("Extraction texte (disque) échouée (pièce %s) : %s", doc_id, motif(e))
 
@@ -1190,7 +1247,7 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
                 doc.extraction_warning = extraction_warning
                 if page_count is not None:
                     doc.page_count = page_count
-                db.commit()
+                _ranger_sous(db, doc, type_lu if doc.type == a_lire.type else doc.type)     # changé entre-temps : c'est le client
         finally:
             db.close()
     except Exception as e:
@@ -1475,16 +1532,7 @@ def update_project_document(
         raise HTTPException(status_code=404, detail="Document introuvable")
     if payload.type not in PROJECT_DOC_TYPES:
         raise HTTPException(status_code=422, detail="Type de pièce inconnu")
-    types = {doc.type, payload.type}
-    doc.type = payload.type
-    # Le type décide des lots de la pièce : un cahier des charges nommé « … plans » restait « pour information » une fois
-    # corrigé, et n'était jamais analysé.
-    doc.related_lots = assign_document_lots(doc.file_name, doc.type)
-    db.commit()
-    if len(types) > 1 and types & TYPES_QUI_DISENT_LES_LOTS:
-        _invalidate_lots_cache(project_id, db)
-    if len(types) > 1 and types & set(TRAMES.values()):
-        suivre_le_dossier(db, project_id, user.organization_id)
+    _ranger_sous(db, doc, payload.type)
     db.refresh(doc)
     return doc
 

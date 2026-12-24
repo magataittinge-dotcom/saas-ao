@@ -27,7 +27,7 @@ import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
-import { estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
+import { estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
 import { ZoneDepot, SUITE_DEPOT, TitreDepot } from '@/components/depot/ZoneDepot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import CarteLotUnique from '@/components/depot/CarteLotUnique'
@@ -101,7 +101,7 @@ export default function StepUpload({ project }: Props) {
       return data
     },
     // Pendant la lecture, les pièces reconnues apparaissent au fur et à mesure
-    refetchInterval: phase === 'processing' || lectureServeur ? 3000 : false,
+    refetchInterval: (q) => (phase === 'processing' || lectureServeur || q.state.data?.some((d) => d.en_lecture) ? 3000 : false),
   })
   const documents = useMemo(() => requeteDocuments.data ?? [], [requeteDocuments.data])
 
@@ -111,6 +111,14 @@ export default function StepUpload({ project }: Props) {
     queryClient.removeQueries({ queryKey: ['projects', project.id, 'lots'] })
     void relireAO(queryClient, project.id)
   }, [project.id, queryClient])
+
+  // Le texte d'une pièce a pu dire ce que son nom ne disait pas : la dernière ouverte, ce qui dépend du dossier se relit.
+  const aOuvrir = documents.some((d) => d.en_lecture)
+  const attendait = useRef(false)
+  useEffect(() => {
+    if (attendait.current && !aOuvrir) dossierModifie()
+    attendait.current = aOuvrir
+  }, [aOuvrir, dossierModifie])
 
   // ─── Cleanup on unmount ────────────────────────────────────────────────────
   useEffect(() => {
@@ -442,7 +450,7 @@ export default function StepUpload({ project }: Props) {
           onChange={(v) => { setTypeEnEdition(null); void changerType(doc, v as ProjectDocumentType) }}
           options={optionsType(doc.type).map(({ value, label: l }) => ({ valeur: value, libelle: l }))}
         />
-      ) : <span className="text-fg-2">{libelleType(valeurListe(doc.type))}</span>),
+      ) : <span className="text-fg-2">{reconnueComme(doc)}</span>),
     },
     { cle: 'taille', titre: 'Taille', nombre: true, tel: true, classe: 'md:w-28', rendu: (doc) => tailleFichier(doc.file_size) },
     {
@@ -616,7 +624,10 @@ export default function StepUpload({ project }: Props) {
                         <CircleHelp aria-hidden size={14} />
                         {nbAClasser > 1 ? `${nbAClasser} fichiers à classer` : '1 fichier à classer'}
                       </span>
-                      <span>{nbAClasser > 1 ? 'Ils sont en tête de liste : indiquez ce qu’ils sont.' : 'Il est en tête de liste : indiquez ce qu’il est.'}</span>
+                      <span>
+                        {nbAClasser > 1 ? 'Ils sont en tête de liste : indiquez ce qu’ils sont.' : 'Il est en tête de liste : indiquez ce qu’il est.'}
+                        {' L’analyse ne lit pas ce qui reste sous « Autre ».'}
+                      </span>
                     </p>
                   )}
                   {erreurType && <Message ton="erreur" titre="Le type de ce fichier n’a pas changé" onFermer={() => setErreurType(null)}>{erreurType}</Message>}

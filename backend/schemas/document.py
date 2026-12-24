@@ -62,6 +62,10 @@ class ProjectDocumentResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PieceDuDossierResponse(ProjectDocumentResponse):
+    en_lecture: bool                    # pas encore lue : son type n'est encore que celui de son nom
+
+
 class ConstatDepot(BaseModel):
     """Ce qu'un dépôt a trouvé déjà au dossier."""
     deja_presentes: List[str] = []              # noms reçus à l'identique, non ajoutés une seconde fois

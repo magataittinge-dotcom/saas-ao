@@ -1,6 +1,6 @@
 // Étape « Dépôt du dossier » : les cartes du résumé, tirées des pièces déjà reconnues — pur, sans réseau.
 import type { CarteResume } from '@/components/etape'
-import { libelleType, reunit } from '@/lib/typesPieces'
+import { libelleType, reunit, valeurListe } from '@/lib/typesPieces'
 import { tailleFichier } from '@/lib/tailleFichier'
 import type { LotUnique } from '@/lib/lotUnique'
 import type { Remplacement, ReponseDepot } from '@/services/upload'
@@ -44,8 +44,14 @@ export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | '
   return cartes
 }
 
-/** Les fichiers que Synorix n'a pas su ranger : le seul geste que l'écran de dépôt demande. */
-export const estAClasser = (d: Pick<ProjectDocument, 'type'>): boolean => !d.type || d.type === 'autre'
+type PieceTypee = Pick<ProjectDocument, 'type' | 'en_lecture'>
+const sansType = (d: PieceTypee): boolean => !d.type || d.type === 'autre'
+
+/** Les fichiers que Synorix n'a pas su ranger, une fois ouverts : le seul geste que l'écran de dépôt demande. */
+export const estAClasser = (d: PieceTypee): boolean => sansType(d) && !d.en_lecture
+
+/** Ce que Synorix a reconnu. Un nom qui ne dit rien (« Document1.pdf ») attend le texte de la pièce. */
+export const reconnueComme = (d: PieceTypee): string => (sansType(d) && d.en_lecture ? 'Synorix ouvre ce fichier…' : libelleType(valeurListe(d.type)))
 
 export const enumerer = (mots: string[]): string => (mots.length <= 1 ? mots[0] ?? '' : `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}`)
 

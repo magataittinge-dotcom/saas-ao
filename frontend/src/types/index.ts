@@ -328,6 +328,7 @@ export interface ProjectDocument {
   page_count?: number
   pdf_preview_url?: string
   related_lots?: string[] | null   // ["all"] | ["info"] | ["5"] | null (untagged)
+  en_lecture?: boolean             // pas encore ouverte : son type n'est encore que celui de son nom
   uploaded_at: string
 }
 

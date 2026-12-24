@@ -68,7 +68,7 @@ test('Dépôt : des faits en une phrase, les fichiers à classer en tête, le ty
   assert.deepEqual(docs.map((d) => estAClasser(d)), [false, false, true, true])
   assert.match(depot, /if \(estAClasser\(d\)\) return -1/)
   assert.match(depot, /estAClasser\(doc\) \|\| typeEnEdition === doc\.id \? \(\s*<ListeDeroulante/)
-  assert.match(depot, /<span className="text-fg-2">\{libelleType\(valeurListe\(doc\.type\)\)\}<\/span>/)
+  assert.match(depot, /<span className="text-fg-2">\{reconnueComme\(doc\)\}<\/span>/)
   assert.match(depot, /<MenuElement onSelect=\{\(\) => setTypeEnEdition\(doc\.id\)\}>/)
   assert.doesNotMatch(depot, /<BandeResume|cartesDepot\(/)
   // au téléphone : les premières lignes, puis « Afficher les N fichiers »

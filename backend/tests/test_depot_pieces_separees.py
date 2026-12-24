@@ -391,7 +391,7 @@ def test_une_piece_supprimee_en_attendant_son_tour_ne_laisse_aucune_alerte(db_se
     assert caplog.text == ""
 
 
-@pytest.mark.parametrize("route", ["lots", "extraction-status"])
+@pytest.mark.parametrize("route", ["lots", "extraction-status", "documents"])
 @pytest.mark.parametrize("etat, relues", [("analyzing", ["oubliee"]), (None, ["oubliee"]), ("extracting_text", []), ("extracting_zip", [])])
 def test_une_piece_que_plus_personne_ne_lit_repart(client, db_session, test_org, monkeypatch, route, etat, relues):
     """L'API redémarrée au milieu d'un dépôt fichier par fichier, ou la base coupée au moment d'écrire : la pièce restait
