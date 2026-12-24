@@ -72,6 +72,65 @@ def test_un_bordereau_de_prix_en_chiffres_et_en_lettres(controle):
     assert (rapport["valid"], _comptes(rapport), rapport["total_ht"]) == (True, (3, 3, 0), None)
 
 
+EN_LETTRES = [["101", "Terrassement en déblai", "m3", 12.5, "douze euros cinquante centimes"], ["102", "Remblai en grave", "m3", 9, "neuf euros"],
+              ["103", "Grave non traitée", "t", 28, "vingt-huit euros"]]
+
+
+@pytest.mark.parametrize("entete, a_l_envers", [
+    ([["N° prix", "Désignation", "Unité", "Prix unitaire HT en chiffres", "Prix unitaire HT en lettres"]], False),
+    ([["N° prix", "Désignation", "Unité", "Prix HT (en toutes lettres)", "Prix HT (en chiffres)"]], True),
+    ([["N° prix", "Désignation", "Unité", "Prix unitaire HT", None], [None, None, None, "en chiffres", "en lettres"]], False),
+], ids=["chiffres-puis-lettres", "lettres-puis-chiffres", "groupe"])
+def test_un_bordereau_rempli_en_chiffres_et_en_lettres_n_est_pas_dit_vide(controle, entete, a_l_envers):
+    """Le prix en lettres faisait oublier son chiffre : « Aucun prix dans ce tableau », et la ligne vraiment oubliée n'était pas dite."""
+    lignes = [[*l[:3], *(reversed(l[3:]) if a_l_envers else l[3:])] for l in EN_LETTRES]
+    rapport = controle(entete + lignes)
+    assert (rapport["valid"], rapport["warnings"], _comptes(rapport)) == (True, [], (3, 3, 0))
+    lignes[1][3:] = [None, None]
+    rapport = controle(entete + lignes)
+    assert rapport["warnings"] == [f"1 ligne sans prix : ligne {len(entete) + 2} (Remblai en grave)"]
+    assert (rapport["valid"], _comptes(rapport)) == (False, (3, 2, 1))
+
+
+@pytest.mark.parametrize("prix, remarque", [
+    ([None, "neuf euros"], None), ([9, None], None), ([None, "un euro"], None), ([None, "un centime"], None), ([None, "Inclus au prix 101"], None),
+    ([0, "zéro euro"], "1 ligne à 0 €"), ([None, "Zéro euro"], "1 ligne à 0 €"), ([None, "zéro euro cinquante"], None),
+    ([None, "à compléter"], "1 ligne sans prix"), ([None, "…… euros"], "1 ligne sans prix"),
+])
+def test_ce_que_vaut_un_prix_en_lettres(controle, prix, remarque):
+    entete = ["N° prix", "Désignation", "Unité", "En chiffres", "En lettres"]
+    rapport = controle([entete, EN_LETTRES[0], ["102", "Remblai en grave", "m3", *prix], EN_LETTRES[2]])
+    assert rapport["warnings"] == ([f"{remarque} : ligne 3 (Remblai en grave)"] if remarque else [])
+
+
+def test_un_bordereau_rempli_en_lettres_seules_n_est_pas_dit_vide(controle):
+    entete = ["N° prix", "Désignation", "Unité", "Prix en chiffres", "Prix en lettres"]
+    rapport = controle([entete, *([*l[:3], None, l[4]] for l in EN_LETTRES)])
+    assert (rapport["warnings"], _comptes(rapport)) == ([], (3, 3, 0))
+    rapport = controle([entete, *EN_LETTRES, [None, "TOTAL HT", None, 49.5, "quarante-neuf euros cinquante"]])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 49.5)          # lu sous les chiffres, même quand les lettres viennent après
+
+
+def test_un_detail_estimatif_avec_ses_prix_en_lettres(controle):
+    """Le montant oublié et le total se vérifient comme sans la colonne en lettres ; « Montant … en chiffres » est un montant."""
+    entete = ["N°", "Désignation", "U", "Qté", "Prix unitaire en chiffres", "Prix unitaire en lettres", "Montant HT en chiffres"]
+    lignes = [["1", "Déblai", "m3", 10, 12.5, "douze euros cinquante", 125], ["2", "Remblai", "m3", 2, 9, "neuf euros", 18], [None, "TOTAL HT", None, None, None, None, 143]]
+    rapport = controle([entete, *lignes])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 143)
+    lignes[1][-1], lignes[2][-1] = None, 125
+    assert controle([entete, *lignes])["warnings"] == ["1 ligne avec un prix unitaire et sans montant : ligne 3 (Remblai)"]
+
+
+@pytest.mark.parametrize("montants, remarque", [
+    (None, None), ((1250, 180), None), ((1250, None), "1 ligne avec un prix unitaire et sans montant : ligne 3 (Fenêtre)"), ((1250, "inclus"), None),
+])
+def test_la_pose_incluse_dans_la_fourniture(controle, montants, remarque):
+    """« inclus » à côté d'un prix : la ligne est chiffrée, et son montant attendu comme pour une autre."""
+    rapport = controle([["N°", "Désignation", "U", "Qté", "Prix unitaire fourniture", "Prix unitaire pose", *(["Montant HT"] if montants else [])],
+                        ["1", "Porte", "u", 10, 125, "inclus", *(montants or ())[:1]], ["2", "Fenêtre", "u", 2, 90, "inclus", *(montants or ())[1:]]])
+    assert (rapport["warnings"], _comptes(rapport)) == ([remarque] if remarque else [], (2, 2, 0))
+
+
 def test_le_numero_de_prix_n_est_pas_un_prix(controle):
     bpu = [["N° de Prix", "Désignation des ouvrages", "U", "P.U. H.T."],
            ["1", "Installation et signalisation de chantier", "F", None],
