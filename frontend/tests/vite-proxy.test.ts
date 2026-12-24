@@ -9,10 +9,10 @@ const SCRIPT = `
 import { resolveConfig } from 'vite'
 const [commande] = process.argv.slice(1)
 const c = await resolveConfig({ configFile: 'vite.config.ts', root: process.cwd(), logLevel: 'silent' }, commande)
-console.log(JSON.stringify({ cible: c.server.proxy?.['/api']?.target ?? null, define: c.define ?? {} }))
+console.log(JSON.stringify({ cible: c.server.proxy?.['/api']?.target ?? null, define: c.define ?? {}, alias: c.resolve.alias.map((a) => String(a.find)) }))
 `
 
-function resoudre(valeur: string | undefined, commande: 'serve' | 'build' = 'serve'): { cible: string | null; define: object } {
+function resoudre(valeur: string | undefined, commande: 'serve' | 'build' = 'serve'): { cible: string | null; define: object; alias: string[] } {
   const env = { ...process.env }
   delete env.VITE_PROXY_API
   if (valeur !== undefined) env.VITE_PROXY_API = valeur
@@ -33,4 +33,10 @@ test('avec VITE_PROXY_API, le proxy vise le port choisi', () => {
 test('le build de production ne dépend pas de la variable ; elle est notée dans .env.example', () => {
   assert.deepEqual(resoudre('http://localhost:8102', 'build').define, resoudre(undefined, 'build').define)
   assert.match(lire('.env.example'), /VITE_PROXY_API=http:\/\/localhost:8000/)
+})
+
+test('la doublure de Clerk du banc (e2e/clerk-simule.tsx) n’entre pas dans le paquet du produit', () => {
+  const { alias } = resoudre(undefined, 'build')
+  assert.ok(alias.includes('@'), alias.join())
+  assert.deepEqual(alias.filter((a) => a.includes('clerk')), [])
 })

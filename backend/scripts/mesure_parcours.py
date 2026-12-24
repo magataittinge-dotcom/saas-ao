@@ -15,7 +15,7 @@ neutralisée : aucun appel facturable possible.
 
 Usage (depuis backend/) :
     venv/bin/python scripts/mesure_parcours.py --dce <dossier ou .zip> \\
-        --compte maga.taittinge@gmail.com --lot lot5 --sortie <dossier> [--payant]
+        --compte <e-mail du compte local> --lot lot5 --sortie <dossier> [--payant]
 
 Sorties dans --sortie : mesure.json (durées et détails), profil-<étape>.txt et
 .html (pyinstrument), journal de l'application sur la sortie standard.

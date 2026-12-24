@@ -166,7 +166,7 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 | Repo | `github.com/magataittinge-dotcom/saas-ao` (branche de travail `sprint-ozcan`, branche déployée `main`) |
 | Dev env | WSL2 Ubuntu on Windows |
 | Test framework (Python) | pytest + pytest-asyncio |
-| Test framework (TS) | `node --test` (`frontend/scripts/run-tests.mjs`, `npm test`) ; parcours de bout en bout `npm run e2e` / `e2e:2` (`playwright-core`, `frontend/e2e/`) |
+| Test framework (TS) | `node --test` (`frontend/scripts/run-tests.mjs`, `npm test`) ; parcours de bout en bout `npm run e2e:simule`, sans compte ni clé, ou `e2e` / `e2e:2` avec le Clerk de développement (`playwright-core`, `frontend/e2e/LISEZMOI.md`) |
 | Lint / format | ESLint (`npm run lint`, code 0 exigé, `frontend/.eslintrc.cjs`) ; aucun linter Python ni formateur configuré dans le dépôt |
 | Pre-commit | `.githooks/pre-commit` : gitleaks sur ce qui est indexé, refuse le commit qui porte un secret. À activer une fois par copie du dépôt : `git config core.hooksPath .githooks` |
 | CI | GitHub Actions, `.github/workflows/tests.yml` (§10.4) |
@@ -1180,19 +1180,20 @@ Mise en place, restauration, attaque : `docs/BACKUP_RECOVERY.md`. Intrusion, fui
 ### 10.4 CI — GitHub Actions
 
 `.github/workflows/tests.yml` tourne à chaque demande de fusion et à chaque envoi direct sur `main` ou `sprint-ozcan`
-(l'envoi qui n'est que la fusion d'une demande déjà testée ne relance rien, sauf sur `main`). Trois contrôles :
+(l'envoi qui n'est que la fusion d'une demande déjà testée ne relance rien, sauf sur `main`). Quatre contrôles :
 
 | Contrôle | Ce qu'il lance |
 |---|---|
 | Interface | `npm ci`, `npm test`, `npm run lint`, `npm run build` (types compris), Node 22 |
 | Serveur | Suite pytest complète sur Ubuntu 24.04, en utilisateur ordinaire, avec les paquets du serveur (`docs/DEPLOYMENT.md` § 2) : PostgreSQL 16 et pgvector (chaîne des migrations, `alembic check`), Redis (vrai worker Celery), LibreOffice (vraies conversions PDF sous Landlock et seccomp) |
+| Parcours | `npm run e2e:simule` dans Google Chrome (`frontend/e2e/LISEZMOI.md`) : le paquet minifié du produit, la vraie API, une base migrée depuis zéro, LibreOffice ; un client dépose un dossier, analyse un lot, rédige, exporte et ouvre le ZIP, sur ordinateur et téléphone. L'IA et la connexion Clerk sont simulées |
 | Secrets | gitleaks 8.30.1 sur tout l'historique, toutes branches ; les trouvailles connues et vérifiées sont dans `.gitleaksignore` |
 
 Aucun secret n'est lu et rien n'est déployé : la mise en ligne reste manuelle (`docs/DEPLOYMENT.md` § 10). Le jeton du
 passage est en lecture seule, les actions sont épinglées par l'empreinte de leur commit.
 
-**Non construit** : analyse statique (semgrep), audit des dépendances, parcours de bout en bout (`npm run e2e` demande
-un banc et un compte Clerk de développement), protection de branche, déploiement automatique.
+**Non construit** : analyse statique (semgrep), audit des dépendances, vraie connexion Clerk dans les parcours,
+protection de branche, déploiement automatique.
 
 **Coût** : gratuit tant que le dépôt est public. Dépôt privé, l'offre gratuite de GitHub inclut 2 000 minutes par mois
 (lu le 20/12/2026) ; au-delà, les passages s'arrêtent jusqu'au mois suivant, sans facture tant qu'aucun moyen de paiement

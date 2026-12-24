@@ -11,8 +11,9 @@ Fonction pure, testée sans base : ``controle_formulaire_rempli``.
 from __future__ import annotations
 
 import re
-import unicodedata
 from typing import Optional
+
+from services.sans_accents import sans_accents
 
 # Moins de caractères utiles que ça : rien à lire (scan, image, page blanche).
 _TEXTE_MINIMAL = 20
@@ -35,8 +36,7 @@ MOTIF_AUTRE_NOM = ("Ni votre raison sociale ni votre SIRET n’apparaissent dans
 def _forme(texte: str) -> str:
     """Minuscules, sans accents, lettres et chiffres séparés par une espace (« Maçonnerie-du  Bocage » →
     « maconnerie du bocage »)."""
-    sans_accents = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode("ascii")
-    return " ".join(re.findall(r"[a-z0-9]+", sans_accents.lower()))
+    return " ".join(re.findall(r"[a-z0-9]+", sans_accents(texte).lower()))
 
 
 def _nom_sans_forme(raison_sociale: str) -> str:

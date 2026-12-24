@@ -1010,6 +1010,22 @@ def _finalize_analysis(
     # (ancrage + persistance déjà faits PAR SCOPE — commun et chaque lot)
     pipeline_tracker.update_step_progress(project_id, 0.6, detail="Enregistrement des résultats…")
 
+    # Checklist de Vérification — générée depuis la BASE (scopes multi-lots
+    # agrégés, dédupliqués) ; échec loggé ET visible, plus jamais silencieux.
+    # AVANT d'annoncer la fin (`ready`) : l'écran qui s'ouvre alors demande la liste aussitôt, et la trouvait vide.
+    db.commit()
+    pipeline_tracker.update_step_progress(
+        project_id, 0.8, detail="Génération de la checklist de candidature…")
+    try:
+        from services.checklist_builder import generate_checklist_from_db
+        n_checklist = generate_checklist_from_db(db, project_id, org_id)
+        if n_checklist == 0:
+            logger.warning("Checklist vide après analyse %s", project_id)
+    except Exception:
+        logger.error("Génération checklist échouée (réparable via /checklist/regenerate), projet %s", project_id,
+                     exc_info=True)
+        db.rollback()
+
     # Analyse finie : l'AO attend la décision (étape 3, « Décider »). L'étape 3 n'est cochée que par « On y va »
     # (POST complete-step/3) ; un AO déjà décidé (relance d'un lot) repart des pièces, comme avant.
     # status 'analyzed' : le front sait que l'analyse est faite au prochain rafraîchissement du projet.
@@ -1028,20 +1044,6 @@ def _finalize_analysis(
         warnings_ui.append(f"{_accord(len(failed_lots), 'lot en échec — relancez-le.', 'lots en échec — relancez-les.')}")
     project.processing_detail = " · ".join(warnings_ui)
     db.commit()
-
-    # Checklist de Vérification — générée depuis la BASE (scopes multi-lots
-    # agrégés, dédupliqués) ; échec loggé ET visible, plus jamais silencieux.
-    pipeline_tracker.update_step_progress(
-        project_id, 0.8, detail="Génération de la checklist de candidature…")
-    try:
-        from services.checklist_builder import generate_checklist_from_db
-        n_checklist = generate_checklist_from_db(db, project_id, org_id)
-        if n_checklist == 0:
-            logger.warning("Checklist vide après analyse %s", project_id)
-    except Exception:
-        logger.error("Génération checklist échouée (réparable via /checklist/regenerate), projet %s", project_id,
-                     exc_info=True)
-        db.rollback()
 
     # Audit #12 — notification sobre « analyse terminée » (in-app + email),
     # même canal que memoire_ready. Best-effort : n'échoue jamais le run.

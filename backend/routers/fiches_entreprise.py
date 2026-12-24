@@ -8,7 +8,6 @@ par le serveur, jamais lu du corps ni de l'adresse) : aucune fiche d'une autre e
 import asyncio
 import io
 import re
-import unicodedata
 from typing import Optional
 from urllib.parse import quote
 
@@ -31,6 +30,7 @@ from services import fiches_rendu
 from services import fiches_logo
 from services.file_storage import FileStorage, sign_file_path
 from services.rate_limit import limiter
+from services.sans_accents import sans_accents
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 router = APIRouter()
@@ -205,8 +205,7 @@ def retirer_logo(
 
 
 def _nom_de_fichier(rubrique: str, societe: str, extension: str) -> str:
-    nu = unicodedata.normalize("NFKD", societe or "").encode("ascii", "ignore").decode("ascii")
-    nu = re.sub(r"[^A-Za-z0-9]+", "_", nu).strip("_")[:40]
+    nu = re.sub(r"[^A-Za-z0-9]+", "_", sans_accents(societe)).strip("_")[:40]
     return f"{donnees_fiche.NOMS_FICHIER[rubrique]}{'_' + nu if nu else ''}.{extension}"
 
 

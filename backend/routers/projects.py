@@ -2,7 +2,6 @@ import zipfile
 import re
 import shutil
 import tempfile
-import unicodedata
 import io as _io
 import threading
 from typing import IO, Annotated, List, Optional, Any
@@ -26,6 +25,7 @@ from services.ai import modeles
 from services import upload_validation
 from services.chrono import chronometre
 from services.journaux import motif
+from services.sans_accents import sans_accents
 from pathlib import Path as FilePath
 
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
@@ -184,8 +184,7 @@ class LotSelectPayload(BaseModel):
 
 def _normalize_fname(text: str) -> str:
     """Lowercase + strip diacritics (for filename matching)."""
-    nfkd = unicodedata.normalize("NFKD", text)
-    return re.sub(r'\s+', ' ', nfkd.encode("ascii", "ignore").decode("ascii").lower()).strip()
+    return re.sub(r'\s+', ' ', sans_accents(text).lower()).strip()
 
 
 def _detect_doc_type(filename: str, form_type: str) -> str:

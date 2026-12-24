@@ -1,9 +1,14 @@
 """Préparations du second test de bout en bout (frontend/e2e/parcours-2.mjs) dans la BASE JETABLE, jamais ailleurs.
 
+    cd backend && python -m tests.e2e.base_jetable verifier <email> <dossier de travail>
+    cd backend && python -m tests.e2e.base_jetable compte-de-test <email> <dossier de travail>
     cd backend && python -m tests.e2e.base_jetable organisation-de-test <email> <dossier de travail>
     cd backend && python -m tests.e2e.base_jetable restaurer <email> <dossier de travail>
     cd backend && python -m tests.e2e.base_jetable remise-a-zero <email> <dossier de travail>
 
+`verifier` : le garde-fou seul, avant les migrations du banc simulé.
+`compte-de-test` : pose dans une base neuve le compte du banc simulé (e2e/simule.mjs) et son entreprise, offre Pro. Sans
+effet si le compte existe.
 `organisation-de-test` : crée (ou reprend) l'organisation « E2E2 Organisation de test » (offre Essentiel, aucun
 abonnement chez le fournisseur de paiement, quota d'analyses du mois ÉPUISÉ : 5 lignes de consommation sur 5), puis y
 rattache le compte du test le temps d'un parcours ; l'organisation d'origine est notée dans <dossier>/origine-org.txt.
@@ -41,6 +46,27 @@ def _url() -> str:
 def _connexion():
     from sqlalchemy import create_engine
     return create_engine(_url()).begin()
+
+
+def verifier(email: str, travail: Path) -> dict:
+    return {"base_jetable": bool(_url())}
+
+
+def compte_de_test(email: str, travail: Path) -> dict:
+    """`user_e2e` : l'identifiant que portent les jetons du serveur de session (frontend/e2e/session-simulee.mjs)."""
+    from sqlalchemy import text
+    org, hier = str(uuid.uuid4()), datetime.utcnow() - timedelta(days=1)
+    with _connexion() as c:
+        if c.execute(text("select 1 from users where clerk_id = 'user_e2e'")).first():
+            return {"cree": False}
+        c.execute(text(
+            "insert into organizations (id, name, plan, siret_verified, trial_granted, subscription_started_at, created_at) "
+            "values (:id, 'E2E Entreprise de test', 'pro', false, true, :hier, :hier)"), {"id": org, "hier": hier})
+        c.execute(text(
+            "insert into users (id, clerk_id, organization_id, email, name, role, created_at) "
+            "values (:id, 'user_e2e', :o, :e, 'Camille Essai', 'admin', :hier)"),
+            {"id": str(uuid.uuid4()), "o": org, "e": email, "hier": hier})
+    return {"cree": True, "organisation": org}
 
 
 def organisation_de_test(email: str, travail: Path) -> dict:
@@ -96,7 +122,8 @@ def remise_a_zero(email: str, travail: Path) -> dict:
     return {"organisation": org, "unites_effacees": n}
 
 
-ACTIONS = {"organisation-de-test": organisation_de_test, "restaurer": restaurer, "remise-a-zero": remise_a_zero}
+ACTIONS = {"verifier": verifier, "compte-de-test": compte_de_test,
+           "organisation-de-test": organisation_de_test, "restaurer": restaurer, "remise-a-zero": remise_a_zero}
 
 if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.argv[1] not in ACTIONS:

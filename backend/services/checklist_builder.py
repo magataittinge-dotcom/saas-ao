@@ -22,6 +22,7 @@ Rejouable à volonté : POST /checklist/regenerate ou fin d'analyse.
 import logging
 from typing import Optional
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from models.checklist_item import ChecklistItem
@@ -316,8 +317,22 @@ def _reprendre_les_choix(item, ancien: Optional[dict], docs_par_id: dict, comple
         item.status = "non_applicable"
 
 
-def generate_checklist_from_db(db: Session, project_id: str, org_id: str) -> int:
-    """(Re)génère la checklist typée du projet. Retourne le nb de lignes."""
+def _une_seule_generation(db: Session, project_id: str) -> None:
+    """Une génération à la fois par projet. Deux générations simultanées (deux écrans ouverts, un double clic sur
+    « Actualiser ») effaçaient la même liste, puis écrivaient chacune la leur : toutes les pièces étaient demandées deux
+    fois. Verrou rendu avec la transaction ; sans effet hors PostgreSQL, comme ``quota.advisory_org_lock``."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"checklist:{project_id}"})
+
+
+def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_absente: bool = False) -> int:
+    """(Re)génère la checklist typée du projet. Retourne le nb de lignes. ``si_absente`` (première lecture) : une liste
+    écrite pendant l'attente du verrou est gardée, avec les identifiants que l'autre écran a déjà reçus."""
+    _une_seule_generation(db, project_id)
+    if si_absente:
+        presentes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).count()
+        if presentes:
+            return presentes
     rows = (
         db.query(ComplianceItem)
         .filter(ComplianceItem.project_id == project_id,

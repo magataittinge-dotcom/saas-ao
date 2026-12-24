@@ -13,6 +13,8 @@ import re
 import unicodedata
 from typing import Optional
 
+from services.sans_accents import sans_accents
+
 _KEYWORD_CTX = re.compile(
     r"(?:nommage|nomme?e?s|denomination|intitules?)\s+(?:des\s+|selon\s+|suivant\s+)?"
     r"|fichiers?\s+(?:seront|devront)\s+(?:etre\s+)?nommes?",
@@ -37,9 +39,7 @@ def _norm(text: str) -> str:
 
 def _sanitize_segment(value: str) -> str:
     """Valeur sûre pour un nom de fichier (accents/espaces/spéciaux → _)."""
-    nfkd = unicodedata.normalize("NFKD", value or "")
-    ascii_str = "".join(c for c in nfkd if not unicodedata.combining(c))
-    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", ascii_str).strip("_")
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", sans_accents(value)).strip("_")
     return cleaned or "X"
 
 
