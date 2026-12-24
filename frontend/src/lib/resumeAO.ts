@@ -5,10 +5,12 @@
 //    lien : le détail des pénalités vit dans le bloc trésorerie, V3). Jamais un avis ni un chiffre de prix ;
 //  • `texteACopier` : la question prête à poser sur le profil d'acheteur.
 import type { CarteResume } from '@/components/etape'
+import { sourceAdditif } from '@/lib/additifs'
 import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { dateLongue } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
+import { pourcent } from '@/lib/utils'
 import type { InfosMarche, PointAEclaircir } from '@/types'
 
 const AVERIFIER_RC = 'À vérifier dans le règlement'
@@ -106,13 +108,15 @@ export function pointsAVerifier(
 ): PointAVerifier[] {
   const points: PointAVerifier[] = []
   const i = infos ?? {}
+  // Un additif a changé ce fait : la première exigence qui en parle, souvent celle du règlement, dit encore l'ancienne valeur.
+  const source = (fait: string, mots: RegExp) => sourceAdditif(infos, fait) ?? sourceParMots(exigences, mots)
 
   const pen = champs?.penalites?.value
   if (pen?.retard || pen?.plafond || i.penalites_retard) {
-    points.push({ id: 'penalites', libelle: 'Pénalités de retard', valeur: 'Le marché prévoit des pénalités de retard.', source: champs?.penalites?.source ?? sourceParMots(exigences, /p[ée]nalit/i), versTresorerie: true })
+    points.push({ id: 'penalites', libelle: 'Pénalités de retard', valeur: 'Le marché prévoit des pénalités de retard.', source: champs?.penalites?.source ?? source('penalites_retard', /p[ée]nalit/i), versTresorerie: true })
   }
   const delai = (champs?.delai_execution?.value ?? '').trim() || (i.duree_marche ?? '').trim()
-  if (delai) points.push({ id: 'delai', libelle: 'Délai d’exécution', valeur: delai, source: champs?.delai_execution?.value ? champs.delai_execution.source : sourceParMots(exigences, /d[ée]lai d.ex[ée]cution|dur[ée]e du march/i) })
+  if (delai) points.push({ id: 'delai', libelle: 'Délai d’exécution', valeur: delai, source: champs?.delai_execution?.value ? champs.delai_execution.source : source('duree_marche', /d[ée]lai d.ex[ée]cution|dur[ée]e du march/i) })
 
   const v = champs?.visite_site?.value
   if (v && v.statut !== 'non_mentionnee') {
@@ -123,13 +127,13 @@ export function pointsAVerifier(
     })
   }
   if (typeof i.variantes_autorisees === 'boolean') {
-    points.push({ id: 'variantes', libelle: 'Variantes', valeur: i.variantes_autorisees ? 'Les variantes sont autorisées.' : 'Les variantes ne sont pas autorisées.', source: sourceParMots(exigences, /variante/i) })
+    points.push({ id: 'variantes', libelle: 'Variantes', valeur: i.variantes_autorisees ? 'Les variantes sont autorisées.' : 'Les variantes ne sont pas autorisées.', source: source('variantes_autorisees', /variante/i) })
   }
   const garanties: string[] = []
-  if (typeof i.retenue_garantie_pct === 'number') garanties.push(`retenue de garantie de ${i.retenue_garantie_pct}\u00a0%`)
+  if (typeof i.retenue_garantie_pct === 'number') garanties.push(`retenue de garantie de ${pourcent(i.retenue_garantie_pct)}`)
   if (i.caution_remplacante === true) garanties.push('remplaçable par une caution')
-  if (garanties.length) points.push({ id: 'garanties', libelle: 'Garanties', valeur: garanties[0].charAt(0).toUpperCase() + garanties.join(', ').slice(1) + '.', source: sourceParMots(exigences, /garantie|caution/i) })
-  if (typeof i.validite_offres_jours === 'number') points.push({ id: 'validite', libelle: 'Validité de l’offre', valeur: `${i.validite_offres_jours} jours`, source: sourceParMots(exigences, /validit[ée] des offres|d[ée]lai de validit/i) })
+  if (garanties.length) points.push({ id: 'garanties', libelle: 'Garanties', valeur: garanties[0].charAt(0).toUpperCase() + garanties.join(', ').slice(1) + '.', source: source('retenue_garantie_pct', /garantie|caution/i) })
+  if (typeof i.validite_offres_jours === 'number') points.push({ id: 'validite', libelle: 'Validité de l’offre', valeur: `${i.validite_offres_jours} jours`, source: source('validite_offres_jours', /validit[ée] des offres|d[ée]lai de validit/i) })
   if (i.assurances_specifiques?.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: i.assurances_specifiques.join(', '), source: sourceParMots(exigences, /assurance/i) })
   return points
 }

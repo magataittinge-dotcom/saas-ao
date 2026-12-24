@@ -354,10 +354,10 @@ def test_echec_de_finalisation_seuls_les_non_livres_rendus(client, db_session, t
     monkeypatch.setenv("ANALYSE_TRANCHES_PAR_UNITE", "4")
     vrai = analysis._persist_scope
 
-    def persist(db, project_id, requirements, lot, also_null=False):
+    def persist(db, project_id, requirements, lot, **options):
         if lot == "lot2":
             raise RuntimeError("base indisponible (simulée)")
-        return vrai(db, project_id, requirements, lot, also_null)
+        return vrai(db, project_id, requirements, lot, **options)
     monkeypatch.setattr(analysis, "_persist_scope", persist)
     _projet(db_session, test_org.id, "p-final")
     r = _lancer(client, "p-final", DEUX_LOTS, cout=3)

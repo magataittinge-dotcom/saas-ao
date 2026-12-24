@@ -161,12 +161,11 @@ export type ProjectStatus = 'brouillon' | 'en_cours' | 'analyzed' | 'sans_suite'
 
 export interface SousCritere {
   nom: string
-  poids: number
+  /** null : le règlement classe ses critères sans les pondérer. */
+  poids: number | null
 }
 
-export interface CritereJugement {
-  nom: string
-  poids: number
+export interface CritereJugement extends SousCritere {
   sous_criteres: SousCritere[]
 }
 
@@ -203,8 +202,23 @@ export interface InfosMarche {
   assurances_specifiques?: string[]
   /** Questions à poser à l'acheteur (absent : pas encore préparées ; liste vide : rien à poser). */
   points_a_eclaircir?: PointAEclaircir[]
+  /** Les faits qu'un additif de l'acheteur a changés, par leur nom ici (« visite_site.date » : la date de la visite). */
+  additifs?: Record<string, ChangementAdditif>
   /** L'avis de la veille d'où vient l'AO (conservé après l'analyse). */
   source_avis?: { id_boamp?: string | null; url_avis?: string | null; url_dossier?: string | null } | null
+}
+
+/** Où se lit un fait du marché : sa pièce, l'extrait qui le dit, et la page si l'analyse l'a repérée. */
+export interface SourceFait {
+  document: string
+  page: number | null
+  excerpt: string | null
+}
+
+/** L'additif qui change un fait et le passage qui le dit, et la valeur que donnait le dossier (null : il ne la donnait pas). */
+export interface ChangementAdditif {
+  source: SourceFait
+  avant: unknown
 }
 
 export interface PointAEclaircir {
@@ -297,7 +311,11 @@ export interface Project {
 
 // ─── Project Documents (DCE) ──────────────────────────────────────────────────
 
-export type ProjectDocumentType = 'rc' | 'cctp' | 'ccap' | 'dpgf' | 'acte_engagement' | 'plan' | 'autre'
+/** Les types que le serveur sait poser (PROJECT_DOC_TYPES, backend/models/project.py ; tests/types-pieces.test.ts compare). */
+export type ProjectDocumentType =
+  | 'rc' | 'cctp' | 'ccap' | 'additif' | 'plan' | 'diagnostic' | 'notice' | 'dt' | 'pgc_sps' | 'planning' | 'autre'
+  | 'dc1_template' | 'dc2_template' | 'acte_engagement_template' | 'dpgf_template' | 'bpu_template' | 'dqe_template'
+  | 'cadre_reponse' | 'attestation_visite_template'
 
 export interface ProjectDocument {
   id: string

@@ -91,7 +91,7 @@ const rendre = (p: PartiePlan, ouverte = false) => renderToStaticMarkup(
 test('une partie : titre modifiable, sous-critères avec poids, source annoncée par le dossier, gestes nommés', () => {
   const html = rendre(partie())
   assert.match(html, /value="Traitement des déchets"/)
-  assert.match(html, /Gestion des déchets · 30 %/)
+  assert.match(html, /Gestion des déchets · 30\u00a0%/)
   assert.match(html, /Demandé par le règlement de la consultation/)
   assert.match(html, /Source : RC\.pdf · page 7/)
   assert.match(html, /Voir dans le dossier/)
@@ -104,7 +104,7 @@ test('une partie : titre modifiable, sous-critères avec poids, source annoncé
 })
 
 test('une partie gardée dit pourquoi : sous-critère et poids, ou demandée par le dossier avec sa source, sinon partie habituelle', () => {
-  assert.match(rendre(partie({ attendues: [], source: null })), /Gestion des déchets · 30 %/)
+  assert.match(rendre(partie({ attendues: [], source: null })), /Gestion des déchets · 30\u00a0%/)
   const cctp = rendre(partie({ sous_criteres: [], attendues: [{ id: 'a', libelle: 'x', source: { document: '2-CCTP lot 5.pdf', page: 12 } }] }))
   assert.match(cctp, /Demandé par le cahier des clauses techniques \(CCTP\)/)
   assert.match(cctp, /Voir dans le dossier/)

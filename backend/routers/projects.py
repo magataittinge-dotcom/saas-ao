@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
+from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
 from schemas.project import (
     DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate,
 )
@@ -29,7 +29,7 @@ from services.lot_detector import LotDetector
 from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
-from services import activite_ao, lecture_pieces, pipeline_tracker
+from services import activite_ao, additifs, ancres_projet, lecture_pieces, pipeline_tracker
 from services.ai import modeles
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -221,7 +221,7 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
     Priority cascade (most specific first):
       DC1 → DC2 → AE → DPGF → BPU → DQE → cadre_reponse → visite →
       pgc_sps → diagnostic → notice → dt → planning →
-      RC → CCAP → CCTP → plan → autre.
+      additif → RC → CCAP → CCTP → plan → autre.
 
     DPGF wins over BPU/DQE; DC1/DC2 win over AE if both terms appear.
     """
@@ -292,7 +292,9 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
         return 'cadre_reponse'
 
     # ── 8. Attestation de visite ──────────────────────────────────────────
-    if re.search(
+    # « Additif n°1 - visite de site.pdf » en change la date : ce n'est pas l'attestation à faire signer.
+    un_additif = additifs.en_est_un(filename)
+    if not un_additif and re.search(
         r'attestation.{0,8}visite|visite.{0,8}obligatoire|visite.{0,8}site',
         norm,
     ):
@@ -345,6 +347,11 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
     if re.search(tok('planning'), norm):
         return 'planning'
 
+    # ── 14. Additif, rectificatif, réponses aux questions ─────────────────
+    # AVANT le RC et le CCTP, que leur nom cite souvent : « Additif au CCTP lot 3.pdf ».
+    if un_additif:
+        return TYPE_ADDITIF
+
     # ── Plan filename markers — used to disambiguate 'RDC' below ──────────
     is_plan_fname = bool(re.search(
         r'(?<![a-z0-9])arch\s*\d|coupe|niveau|zoom|etage|r\+\d|'
@@ -353,7 +360,7 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
     ))
     is_annexe = bool(re.search(r'annexe|nommage|liste|modele', norm))
 
-    # ── 14. RC — Règlement de Consultation ────────────────────────────────
+    # ── 15. RC — Règlement de Consultation ────────────────────────────────
     # 'RDC' is ambiguous: it can mean Règlement de Consultation (rc) OR
     # Rez-De-Chaussée (a plan). Disambiguation: if any plan marker is
     # present in the filename (Plan_RDC.dwg, RDC_coupe.pdf), keep it as
@@ -368,11 +375,11 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
     if is_rc and not is_annexe:
         return 'rc'
 
-    # ── 15. CCAP — Cahier des Clauses Administratives ─────────────────────
+    # ── 16. CCAP — Cahier des Clauses Administratives ─────────────────────
     if re.search(tok('ccap') + r'|clauses.{0,6}admin|cahier.{0,6}admin', norm):
         return 'ccap'
 
-    # ── 16. CCTP — Cahier des Clauses Techniques ──────────────────────────
+    # ── 17. CCTP — Cahier des Clauses Techniques ──────────────────────────
     if re.search(
         tok('cctp') + r'|clauses.{0,6}tech|cahier.{0,6}technique|'
         r'descriptif.{0,6}tech',
@@ -394,7 +401,7 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
     if re.search(r'^dce-[a-z]{2,4}\d{0,3}\.(pdf|docx)$', norm):
         return 'cctp'
 
-    # ── 17. Plans ─────────────────────────────────────────────────────────
+    # ── 18. Plans ─────────────────────────────────────────────────────────
     if is_plan_fname or re.search(
         tok('plans?') + r'|coupe|facade|niveau|rez.{0,4}de.{0,4}chaussee',
         norm,
@@ -1688,6 +1695,7 @@ def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[Proj
     recues = any(not p.is_user_completed for p in pieces)
     fichiers = [url for p in pieces for url in (p.file_url, p.pdf_preview_url) if url]
     liste_a_refaire = lacher_les_pieces(db, project_id, ids)
+    ancres_projet.oublier(db, project_id, ids)
     db.query(ProjectDocument).filter(ProjectDocument.id.in_(ids)).delete(synchronize_session=False)
     db.commit()
     # Les fichiers APRÈS les lignes : effacés avant elles, un refus de la base laissait une pièce sans son fichier.

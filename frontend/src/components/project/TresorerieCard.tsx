@@ -4,19 +4,14 @@ import { ArrowRight, ChevronRight } from 'lucide-react'
 import { Sigle } from '@/components/common/Sigle'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte, TitreCarte } from '@/components/ui/carte'
+import { allerA } from '@/lib/allerA'
 import { api } from '@/services/api'
-import type { FieldSource } from './CriticalBanner'
+import type { SourceFait } from '@/types'
 
 /** Ancre du bloc : les pénalités de retard ne sont détaillées qu'ici, les autres blocs y renvoient (V3). */
 export const ID_TRESORERIE = 'tresorerie-du-marche'
 
-/** Amène le bloc « Trésorerie du marché » à l'écran (sans animation si le mouvement est réduit). */
-export function voirTresorerie(): void {
-  const bloc = document.getElementById(ID_TRESORERIE)
-  if (!bloc) return
-  const reduit = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  bloc.scrollIntoView({ behavior: reduit ? 'auto' : 'smooth', block: 'start' })
-}
+export const voirTresorerie = (): void => allerA(ID_TRESORERIE)
 
 interface TresorerieLigne {
   id: string
@@ -24,12 +19,12 @@ interface TresorerieLigne {
   valeur: string
   explication: string
   formule?: string | null
-  source: FieldSource | null
+  source: SourceFait | null
 }
 
 interface Props {
   projectId: string
-  onOpenSource: (source: FieldSource) => void
+  onOpenSource: (source: SourceFait) => void
 }
 
 /**

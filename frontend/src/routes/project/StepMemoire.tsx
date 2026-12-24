@@ -38,6 +38,7 @@ import { useSourceChamp } from '@/hooks/useSourceChamp'
 import { useMedia } from '@/hooks/useMedia'
 import { autresLots, phraseOccupe, pourLeLot } from '@/lib/lotsSuivis'
 import type { RattachementCriteres } from '@/lib/memoireCriteres'
+import { pourcent } from '@/lib/utils'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 
 export { DocumentView }
@@ -208,7 +209,7 @@ export default function StepMemoire({ project }: Props) {
 
   // Poids total hors prix : la part de la note que le mémoire peut capter
   const techPct = useMemo(
-    () => Math.round(criteres.filter((c) => !c.nom.toLowerCase().includes('prix')).reduce((s, c) => s + c.poids, 0)),
+    () => Math.round(criteres.filter((c) => !c.nom.toLowerCase().includes('prix')).reduce((s, c) => s + (c.poids ?? 0), 0)),
     [criteres],
   )
 
@@ -445,12 +446,12 @@ export default function StepMemoire({ project }: Props) {
           }
           resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct)} />}
         >
-          <SectionEtape titre="Ce que le règlement note" description={<>La pondération relevée dans le <Sigle code="RC" />, hors prix.</>}>
+          <SectionEtape titre="Ce que le règlement note" description={techPct > 0 && <>La pondération relevée dans le <Sigle code="RC" />, hors prix.</>}>
             <PoidsMemoire techPct={techPct} />
             {criteres.length > 0 && (
-              <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-fg-2" aria-label="Pondération relevée dans le règlement">
+              <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-fg-2" aria-label="Critères relevés dans le règlement">
                 {criteres.map((c) => (
-                  <li key={c.nom}>{c.nom} · <span className="chiffres font-medium text-fg">{c.poids}&nbsp;%</span></li>
+                  <li key={c.nom}>{c.nom}{c.poids != null && <> · <span className="chiffres font-medium text-fg">{pourcent(c.poids)}</span></>}</li>
                 ))}
               </ul>
             )}

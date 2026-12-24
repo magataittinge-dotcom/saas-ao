@@ -4,25 +4,33 @@ import { libelleType } from '@/lib/typesPieces'
 import { tailleFichier } from '@/lib/tailleFichier'
 import type { LotUnique } from '@/lib/lotUnique'
 import type { Remplacement, ReponseDepot } from '@/services/upload'
-import type { Project, ProjectDocument } from '@/types'
+import type { Project, ProjectDocument, ProjectDocumentType } from '@/types'
 
 /** Statuts du projet pendant que le serveur lit le dossier (l'utilisateur peut avoir quitté la page). */
 export const ETATS_LECTURE_SERVEUR: readonly string[] = ['uploading', 'extracting_zip', 'extracting_text', 'detecting_lots']
 
-const TYPES_CLES = ['rc', 'ccap', 'cctp', 'dpgf', 'acte_engagement'] as const
+/** Les pièces clés d'un dossier, et leur nom dans une phrase. */
+const PIECES_CLES: readonly { types: readonly ProjectDocumentType[]; nom: string }[] = [
+  { types: ['rc'], nom: 'le règlement' },
+  { types: ['ccap'], nom: 'les clauses administratives' },
+  { types: ['cctp'], nom: 'les clauses techniques' },
+  { types: ['dpgf_template', 'bpu_template', 'dqe_template'], nom: 'le tableau des prix' },
+  { types: ['acte_engagement_template'], nom: 'l’acte d’engagement' },
+]
+const piecesReconnues = (documents: readonly Pick<ProjectDocument, 'type'>[]) => PIECES_CLES.filter(({ types }) => documents.some((d) => types.includes(d.type)))
 
 /** Fichiers déposés, pièces clés reconnues (règlement, clauses, prix, engagement), et ce qui reste à classer. Rien sans pièce. */
 export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | 'file_size'>[], project?: Pick<Project, 'lots_detectes'> | null, lotUnique?: LotUnique | null): CarteResume[] {
   if (documents.length === 0) return []
-  const reconnues = TYPES_CLES.filter((t) => documents.some((d) => d.type === t))
+  const reconnues = piecesReconnues(documents)
   const aClasser = documents.filter((d) => !d.type || d.type === 'autre').length
   const total = documents.reduce((s, d) => s + (d.file_size || 0), 0)
   const cartes: CarteResume[] = [
     { libelle: 'Fichiers déposés', valeur: String(documents.length), etat: 'neutre', detail: total > 0 ? tailleFichier(total) : undefined },
     {
-      libelle: 'Pièces clés reconnues', valeur: `${reconnues.length} sur ${TYPES_CLES.length}`, etat: reconnues.length > 0 ? 'pret' : 'a-verifier',
-      jauge: { rempli: reconnues.length, total: TYPES_CLES.length },
-      detail: reconnues.length ? reconnues.map((t) => libelleType(t)).join(' · ') : 'Choisissez le type de chaque pièce dans la liste.',
+      libelle: 'Pièces clés reconnues', valeur: `${reconnues.length} sur ${PIECES_CLES.length}`, etat: reconnues.length > 0 ? 'pret' : 'a-verifier',
+      jauge: { rempli: reconnues.length, total: PIECES_CLES.length },
+      detail: reconnues.length ? reconnues.map(({ types }) => libelleType(types[0])).join(' · ') : 'Choisissez le type de chaque pièce dans la liste.',
     },
     { libelle: 'À classer', valeur: String(aClasser), etat: aClasser > 0 ? 'a-verifier' : 'pret', detail: aClasser > 0 ? 'Indiquez ce que sont ces fichiers dans la liste ci-dessous.' : 'Tous les fichiers sont reconnus.' },
   ]
@@ -40,23 +48,21 @@ export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | '
 export const estAClasser = (d: Pick<ProjectDocument, 'type'>): boolean => !d.type || d.type === 'autre'
 
 export const enumerer = (mots: string[]): string => (mots.length <= 1 ? mots[0] ?? '' : `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}`)
-const NOMS_CLES: Record<(typeof TYPES_CLES)[number], string> = {
-  rc: 'le règlement', ccap: 'les clauses administratives', cctp: 'les clauses techniques', dpgf: 'le tableau des prix', acte_engagement: 'l’acte d’engagement',
-}
 
 /**
  * Le dossier déposé, dit en une ligne de faits sous le titre de la liste (jury, tour 1 : quatre cases égales, deux traitements
  * dans la même rangée, des pastilles « Prêt » sur des comptes) : combien de fichiers et leur poids, les pièces clés reconnues
- * en mots du métier, les lots repérés. Ce qui reste à classer n'est pas ici : c'est l'exception, dite à part (`estAClasser`).
+ * en mots du métier et les additifs de l'acheteur, les lots repérés. Ce qui reste à classer n'est pas ici : c'est l'exception, dite à part (`estAClasser`).
  */
 export function faitsDepot(documents: readonly Pick<ProjectDocument, 'type' | 'file_size'>[], project?: Pick<Project, 'lots_detectes'> | null, lotUnique?: LotUnique | null): string {
   if (documents.length === 0) return ''
   const total = documents.reduce((s, d) => s + (d.file_size || 0), 0)
-  const reconnues = TYPES_CLES.filter((t) => documents.some((d) => d.type === t))
+  const additifs = documents.filter((d) => d.type === 'additif').length
+  const reconnues = [...piecesReconnues(documents).map(({ nom }) => nom), ...(additifs ? [additifs > 1 ? `${additifs} additifs` : 'un additif'] : [])]
   const lots = project?.lots_detectes?.length ?? 0
   const faits = [
     `${documents.length} ${documents.length > 1 ? 'fichiers' : 'fichier'}${total > 0 ? `, ${tailleFichier(total)}` : ''}`,
-    reconnues.length > 0 ? `Synorix a reconnu ${enumerer(reconnues.map((t) => NOMS_CLES[t]))}` : null,
+    reconnues.length > 0 ? `Synorix a reconnu ${enumerer(reconnues)}` : null,
     lotUnique ? null : lots > 1 ? `${lots} lots repérés, à choisir à l’étape suivante` : null,
   ]
   return `${faits.filter(Boolean).join('. ')}.`

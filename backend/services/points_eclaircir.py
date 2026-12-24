@@ -7,7 +7,8 @@ d'acheteur. JAMAIS une question sur le prix ou le montant (règle produit : Syno
 Deux origines, un seul format (``question``, ``pourquoi``, ``source_document``, ``source_page``, ``extrait``) :
   • nouveaux AO : l'analyse (passe 1) renvoie ``points_a_eclaircir`` dans ``infos_marche`` ;
   • AO déjà analysés : « Préparer les questions » — un appel Haiku 4.5 sur les seuls passages utiles du RC, du CCAP et du
-    CCTP du lot (autour des mots signaux), plafonnés à ``BUDGET_CARACTERES``.
+    CCTP du lot (autour des mots signaux), plafonnés à ``BUDGET_CARACTERES``. Les additifs et les réponses déjà publiées par
+    l'acheteur partent avec eux : une question à laquelle il a répondu ne se repose pas.
 
 Ce module est pur (sauf ``appeler_haiku``, isolé pour les tests) : il ne touche ni la base ni le réseau ailleurs.
 """
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
 MAX_POINTS = 8
 BUDGET_CARACTERES = 40_000          # tout ce qui part au modèle, pièces comprises
+MAX_PUBLIE = 12_000                 # dont les additifs et les réponses de l'acheteur
 FENETRE = 320                       # caractères gardés de part et d'autre d'un mot signal
 SORTIE_MAX_JETONS = 2_500
 MAX_QUESTION = 450
@@ -49,6 +51,7 @@ RÈGLES ABSOLUES
 - Les passages fournis sont des EXTRAITS partiels du dossier, découpés autour des mots signaux : un passage qui commence ou se termine brusquement n'est pas un défaut du dossier. Ne signale jamais une coupure, ne demande jamais le texte, la suite ou la version complète d'un passage.
 - Rédige en français correct (orthographe et accords soignés), avec vouvoiement de l'acheteur.
 - Les « FAITS DÉJÀ LUS » éventuellement fournis (critères de jugement, validité des offres, variantes, délai d'exécution, visite) sont connus : ne pose aucune question dessus.
+- Ce qui est « DÉJÀ PUBLIÉ PAR L'ACHETEUR » (additifs, réponses aux candidats) l'emporte sur les autres pièces : ne pose aucune question à laquelle il répond.
 - Ne pose une question que sur une ambiguïté ou une contradiction du dossier, jamais sur ce que les extraits ne contiennent pas.
 - Au plus 8 questions, les plus utiles d'abord. Aucun point sûr ? Renvoie une liste vide : n'invente rien.
 - Chaque question est polie, sobre, autonome (elle se comprend sans le dossier) et se pose telle quelle sur le profil d'acheteur. Elle commence par « Pourriez-vous préciser… », « Pourriez-vous confirmer… » ou « Le dossier indique… ; pourriez-vous… ».
@@ -233,10 +236,21 @@ def selectionner_extraits(pieces: list[tuple[str, str, str]], budget: int = BUDG
     return retenus
 
 
-def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = None) -> str:
+def deja_publie(additifs: list[tuple[str, str]], maximum: int = MAX_PUBLIE) -> str:
+    """Le bloc des additifs et des réponses de l'acheteur (nom, texte), du plus ancien au plus récent ; trop longs, le début des plus
+    récents."""
+    blocs = []
+    for nom, texte in reversed(additifs):
+        texte = texte[:maximum]
+        if texte:
+            blocs.append(f"=== DÉJÀ PUBLIÉ PAR L'ACHETEUR : {nom} ===\n{texte}")
+            maximum -= len(texte)
+    return "\n\n".join(reversed(blocs))
+
+
+def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = None, publie: str = "") -> str:
     blocs = [f"=== PIÈCE : {nom} ===\n{texte}" for nom, texte in extraits]
-    bloc_faits = texte_faits(faits)
-    return "\n\n".join(([bloc_faits] if bloc_faits else []) + blocs)
+    return "\n\n".join(bloc for bloc in (texte_faits(faits), publie, *blocs) if bloc)
 
 
 # ── Appel Haiku (isolé pour les tests) ──────────────────────────────────────────────────────────────────────────

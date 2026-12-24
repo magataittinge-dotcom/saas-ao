@@ -1,5 +1,5 @@
 // « Voir dans le DCE » : accès à GET /api/sources/{exigence}  (ancre) et .../apercu (image WebP),
-// avec cache de session et préchargement borné des exigences visibles.
+// avec cache de session et préchargement borné des exigences visibles ; le passage d'un fait du marché, cherché au clic.
 //
 // Les images demandent l'authentification (jeton Bearer) : elles sont lues par axios puis rangées
 // en Blob ; le composant en fait une URL locale le temps de l'affichage.
@@ -7,6 +7,7 @@ import axios from 'axios'
 import { api } from '@/services/api'
 import { creerFile, type FilePrechargement } from '@/lib/filePrechargement'
 import { urlExpiree, type ReponseSource } from '@/lib/ancre'
+import type { SourceFait } from '@/types'
 
 /** Largeur de la loupe, la même au préchargement et à l'affichage (même entrée de cache serveur). */
 export const LARGEUR_LOUPE = 960
@@ -44,6 +45,13 @@ const apercus = new Map<string, Promise<Blob>>()
 const ORDRE_APERCUS: string[] = []
 const APERCUS_MAX = 150
 
+/** Le dossier a changé, ou il vient d'être analysé : une exigence garde son identifiant, sa pièce et sa page ont pu changer. */
+export function oublierLesSources(): void {
+  ancres.clear()
+  apercus.clear()
+  ORDRE_APERCUS.length = 0
+}
+
 /** 429 / 503 : le serveur demande d'attendre ; la file se met en pause. */
 function noterRefus(err: unknown): void {
   if (!axios.isAxiosError(err)) return
@@ -71,6 +79,14 @@ export function obtenirAncre(id: string, dansLaFile = false): Promise<ReponseSou
   entree.promesse.catch((err) => { ancres.delete(id); noterRefus(err) })
   ancres.set(id, entree)
   return entree.promesse
+}
+
+/** Le passage d'un fait (remise, pénalités, changement d'un additif…), cherché dans sa pièce ; non retrouvé, l'extrait tel que
+ *  l'analyse l'a lu. Il part dans le corps de la requête : aucun texte du dossier dans une adresse. */
+export async function chercherPassage(projetId: string, { document, page, excerpt }: SourceFait): Promise<ReponseSource> {
+  const extrait = (excerpt ?? '').trim()
+  const { data } = await api.post<ReponseSource>(`/projects/${projetId}/passage`, { document, page, extrait })
+  return { ...data, citation: data.citation ?? (extrait ? { avant: '', passage: extrait, apres: '' } : null) }
 }
 
 /** L'image d'une exigence (loupe du passage ou page entière), au palier de largeur demandé. */

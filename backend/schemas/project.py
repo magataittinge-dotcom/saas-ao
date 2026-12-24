@@ -113,11 +113,17 @@ class ProjectResponse(BaseModel):
 
     @field_validator("infos_marche", mode="after")
     @classmethod
-    def _points_filtres_a_la_lecture(cls, infos, info: ValidationInfo):
-        """« Points à éclaircir » enregistrés : les filtres déterministes (extrait tronqué, fait déjà lu, prix) s'appliquent aussi à la
+    def _infos_a_la_lecture(cls, infos, info: ValidationInfo):
+        """Ce que les additifs ont changé : leurs passages se lisent en entier, sans mot coupé (services/extrait.py).
+        « Points à éclaircir » enregistrés : les filtres déterministes (extrait tronqué, fait déjà lu, prix) s'appliquent aussi à la
         LECTURE, pour les questions enregistrées avant eux. La base n'est jamais réécrite."""
-        from services import points_eclaircir as pe
-        if not isinstance(infos, dict) or not isinstance(infos.get(pe.CLE_INFOS), list):
+        from services import additifs, points_eclaircir as pe
+        from services.extrait import extraits_lisibles
+        if not isinstance(infos, dict):
+            return infos
+        if infos.get(additifs.CLE_INFOS):
+            infos = {**infos, additifs.CLE_INFOS: extraits_lisibles(infos[additifs.CLE_INFOS])}
+        if not isinstance(infos.get(pe.CLE_INFOS), list):
             return infos
         faits = pe.faits_connus(info.data.get("criteres_jugement"), infos)
         return {**infos, pe.CLE_INFOS: pe.normaliser(infos[pe.CLE_INFOS], faits=faits)}

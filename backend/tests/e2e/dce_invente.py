@@ -7,8 +7,8 @@ CCAP, CCTP (PDF) et DPGF (tableur), réunies dans une archive ZIP (le geste du c
     python -m tests.e2e.dce_invente <dossier>     (depuis backend/) → écrit les quatre fichiers
     python -m tests.e2e.dce_invente <dossier> --parcours-2   → en plus, pour frontend/e2e/parcours-2.mjs : un dossier
         « E2E2 Grebes deux lots » (une DPGF et un acte d'engagement en Word par lot), une DPGF remplie, une attestation d'assurance à
-        ranger au coffre-fort avant le parcours, les mêmes pièces hors archive avec huit annexes, et le règlement que l'acheteur
-        corrige ensuite (toutes inventées)
+        ranger au coffre-fort avant le parcours, les mêmes pièces hors archive avec huit annexes, puis le règlement que l'acheteur
+        corrige et l'additif qu'il publie ensuite (toutes inventées)
 
 Les phrases citées par l'IA simulée (tests/e2e/api_simulee.py) viennent de PHRASES : elles sont
 recopiées mot pour mot dans les pièces, pour que l'ancrage des sources les retrouve.
@@ -54,6 +54,7 @@ PHRASES = {
     "coffrage": "Les parements vus sont de type soigné, sans reprise apparente.",
     "planning": "L'entreprise remet un planning détaillé des travaux de son lot sous quinze jours.",
     "menuiseries": "Les menuiseries extérieures sont en aluminium à rupture de pont thermique.",
+    "arbres": "Le candidat joint une note sur la protection des arbres conservés pendant les travaux.",
 }
 
 
@@ -179,6 +180,7 @@ DPGF_REMPLIE = "Notre chiffrage Lot 01.xlsx"      # déposée par l'entreprise, 
 ATTESTATION = "Attestation assurance decennale E2E2.pdf"
 REGLEMENT = "RC - Reglement de la consultation.pdf"
 DOSSIER_CORRIGE, REPORT = "reglement-corrige", 7       # le même règlement, la remise repoussée d'une semaine
+ADDITIF = "Additif n°1.pdf"             # et la remise repoussée d'une semaine encore
 DOSSIER_PIECES = "pieces-separees"     # treize fichiers à déposer d'un coup, sans archive
 PREMIERE_PIECE = "E2E2 Grebes pieces separees.pdf"      # l'AO prend le nom du premier fichier
 
@@ -196,6 +198,18 @@ def ecrire_pieces_separees(dossier: Path, pieces: list[Path]) -> None:
         ecrire_pdf(d / f"Annexe {n:02d} - Notice de chantier.pdf", [phrase * 60] * 600 if n == 7 else [phrase * 12] * 3)
     for f in pieces:
         (d / f.name).write_bytes(f.read_bytes())
+
+
+def texte_additif() -> list[str]:
+    """Ce que l'acheteur publie pendant la consultation : une date, un fait du marché et une pièce de plus."""
+    return ["ADDITIF N° 1 AU DOSSIER DE CONSULTATION\n"
+            f"{ACHETEUR}\n{OBJET}\n\n"
+            "Article 1 - Remise des offres\n"
+            f"La date limite de remise des offres est reportée au {_fr(date_remise() + timedelta(days=2 * REPORT))} à 17h00.\n\n"
+            "Article 2 - Pénalités\n"
+            "Les pénalités de retard sont portées à 1/1000 du montant du marché par jour calendaire.\n\n"
+            "Article 3 - Contenu de l'offre\n"
+            f"{PHRASES['arbres']}"]
 
 
 def ecrire_parcours_2(dossier: Path) -> list[Path]:
@@ -223,6 +237,7 @@ def ecrire_parcours_2(dossier: Path) -> list[Path]:
     ecrire_pieces_separees(dossier, pieces)
     (dossier / DOSSIER_CORRIGE).mkdir(exist_ok=True)
     ecrire_pdf(dossier / DOSSIER_CORRIGE / REGLEMENT, textes(report=REPORT)["RC"])
+    ecrire_pdf(dossier / ADDITIF, texte_additif())
     remplie = dossier / DPGF_REMPLIE
     remplie.write_bytes(dpgf_xlsx((LOT1,), remplie=True))
     fin = _fr(date.today() + timedelta(days=300))

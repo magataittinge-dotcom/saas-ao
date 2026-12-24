@@ -8,16 +8,16 @@ import {
   type ReponseSource, type VueSource,
 } from '@/lib/ancre'
 import { largeurPourConteneur } from '@/services/sources'
-import { useReponseExigence } from '@/hooks/useReponseSource'
+import { useReponseSource } from '@/hooks/useReponseSource'
 import { REQUETE_FEUILLE, REQUETE_MOUVEMENT_REDUIT, useLargeur, useMedia } from '@/hooks/useMedia'
 import NavigationPages from './NavigationPages'
 import { VueDocumentPdf, VuePage, VuePassage, VueSansPage } from './VuesSource'
+import type { SourceFait } from '@/types'
 
-/** Ce que le panneau montre : une exigence (images et ancre du serveur), ou la source d'un champ
- *  du bandeau (réponse déjà composée côté écran : le document seul, sans images serveur). */
+/** Ce que le panneau montre : une exigence (ancre et images du serveur), ou un fait du marché (son passage, cherché dans sa pièce). */
 export type SelectionSource =
   | { type: 'exigence'; id: string; titre?: string; nombrePages?: number | null }
-  | { type: 'champ'; reponse: ReponseSource; nombrePages?: number | null }
+  | { type: 'fait'; projetId: string; source: SourceFait; nombrePages?: number | null }
 
 interface Props {
   selection: SelectionSource
@@ -26,17 +26,23 @@ interface Props {
   rendreTableur?: (reponse: ReponseSource) => ReactNode
 }
 
-/** Le panneau d'une exigence ou d'un champ : lit l'ancre auprès du serveur, puis l'affiche. */
-export default function PanneauSource({ selection, onFermer, rendreTableur }: Props) {
-  const exigenceId = selection.type === 'exigence' ? selection.id : null
-  const { etat, reessayer } = useReponseExigence(exigenceId)
+/** Le panneau d'une exigence ou d'un fait. Une autre source est choisie : il repart de zéro (réponse, vue, page). */
+export default function PanneauSource(props: Props) {
+  const { selection } = props
+  return <PanneauDeLaSource key={selection.type === 'exigence' ? selection.id : `${selection.source.document}|${selection.source.excerpt}`} {...props} />
+}
+
+/** Lit l'ancre auprès du serveur, puis l'affiche. */
+function PanneauDeLaSource({ selection, onFermer, rendreTableur }: Props) {
+  const exigence = selection.type === 'exigence' ? selection : null
+  const { etat, reessayer } = useReponseSource(selection)
   return (
     <PanneauSourceVue
-      exigenceId={exigenceId}
-      titre={selection.type === 'exigence' ? selection.titre : undefined}
+      exigenceId={exigence?.id ?? null}
+      titre={selection.type === 'fait' ? selection.source.document : selection.titre}
       nombrePages={selection.nombrePages ?? null}
-      etat={selection.type === 'champ' ? 'pret' : etat.statut}
-      reponse={selection.type === 'champ' ? selection.reponse : (etat.statut === 'pret' ? etat.reponse : null)}
+      etat={etat.statut}
+      reponse={etat.statut === 'pret' ? etat.reponse : null}
       onReessayer={reessayer}
       onFermer={onFermer}
       rendreTableur={rendreTableur}
@@ -45,7 +51,7 @@ export default function PanneauSource({ selection, onFermer, rendreTableur }: Pr
 }
 
 interface VueProps {
-  /** Identifiant de l'exigence ; null pour une source de champ (pas d'images serveur). */
+  /** Identifiant de l'exigence ; null pour un fait (pas d'images serveur). */
   exigenceId: string | null
   titre?: string
   nombrePages: number | null
@@ -214,7 +220,7 @@ export function PanneauSourceVue({
                 </VueSansPage>
               )
             }
-            if (route !== 'pdf' || !vue) return <VueSansPage reponse={reponse} lien={lienOuvrir} champ={exigenceId === null} />
+            if (route !== 'pdf' || !vue) return <VueSansPage reponse={reponse} lien={lienOuvrir} fait={exigenceId === null} />
             if (vue === 'passage') return <VuePassage reponse={reponse} exigenceId={exigenceId} onVue={choisirVue} />
             if (vue === 'page') {
               return (

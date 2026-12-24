@@ -95,9 +95,18 @@ def _exigence(cle: str, doc: str, page: int, categorie: str, exigence: str, **au
             "source_excerpt": PHRASES[cle], "category": categorie, "priority": "obligatoire", **autres}
 
 
+_DANS_L_ADDITIF = re.compile(r"reportée\s+au\s+(\d\d)/(\d\d)/(\d{4})")
+
+
 def reponse_passe1(piece: str) -> dict:
-    """La date de remise est lue dans la pièce donnée : l'acheteur la reporte en corrigeant son règlement."""
+    """La date de remise est lue dans la pièce donnée : l'acheteur la reporte en corrigeant son règlement, puis par un additif."""
     from tests.e2e import dce_invente as d
+    if reportee := _DANS_L_ADDITIF.search(piece):
+        return {
+            "requirements": [_exigence("arbres", d.ADDITIF, 1, "offre", "Joindre une note sur la protection des arbres conservés")],
+            "infos_marche": {"date_limite_reponse": f"{reportee[3]}-{reportee[2]}-{reportee[1]}",
+                             "penalites_retard": "1/1000 du montant du marché par jour calendaire"},
+        }
     remise = re.search(r"remises\s+au\s+plus\s+tard\s+le\s+(\d\d)/(\d\d)/(\d{4})", piece)
     return {
         "requirements": [
@@ -138,8 +147,8 @@ def reponse_passe1(piece: str) -> dict:
     }
 
 
-def reponse_passe2() -> dict:
-    return {"requirements": [
+def reponse_passe2(piece: str) -> dict:
+    return {"requirements": [] if _DANS_L_ADDITIF.search(piece) else [
         _exigence("beton", "CCTP", 1, "technique", "Bétons de fondation C25/30 conformes à la NF EN 206"),
         _exigence("coffrage", "CCTP", 1, "technique", "Parements vus soignés, sans reprise apparente"),
         _exigence("planning", "CCTP", 1, "planning", "Remettre un planning détaillé sous quinze jours"),
@@ -183,7 +192,7 @@ def repondre(kw: dict) -> tuple[str, str]:
     if getattr(prompts, "DCE_PASS1_SYSTEM", "\0")[:400] == debut:
         return "analyse-passe1", json.dumps(reponse_passe1(message), ensure_ascii=False)
     if getattr(prompts, "DCE_PASS2_SYSTEM", "\0")[:400] == debut:
-        return "analyse-passe2", json.dumps(reponse_passe2(), ensure_ascii=False)
+        return "analyse-passe2", json.dumps(reponse_passe2(message), ensure_ascii=False)
     from services import points_eclaircir
     if points_eclaircir._SYSTEM[:400] == debut:
         return "analyse-points", json.dumps(reponse_points(), ensure_ascii=False)

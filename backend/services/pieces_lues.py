@@ -1,63 +1,89 @@
 """Les pièces que l'analyse a lues, et celles qui ont changé depuis.
 
-L'acheteur modifie souvent son dossier après coup : règlement corrigé, CCTP complété, tableau de prix remplacé. `projects.lectures`
-garde ce que la dernière analyse a lu : sous `_commun` les pièces communes à tous les lots (passe 1), puis, sous la clé de chaque lot
-analysé, les siennes (passe 2). Une pièce y est décrite par son type, l'empreinte de son texte et son nom.
+L'acheteur modifie souvent son dossier après coup : règlement corrigé, CCTP complété, additif. `projects.lectures` garde ce que la
+dernière analyse a lu : sous `_commun` les pièces de la passe 1, pour tous les lots, puis, sous la clé de chaque lot analysé, celles de
+sa passe 2. Une pièce y est décrite par son type, l'empreinte de son texte et son nom.
 
-Une seule comparaison (`ecarts`), deux usages :
-- au lancement, la partie commune n'est relue que si l'une de ses pièces a changé (`prevoir`) ; sinon ses exigences resservent ;
-- à l'écran, un lot dont les pièces ont changé depuis son analyse le dit, pièce par pièce (`depuis_l_analyse`)."""
+- Au lancement (`prevoir`), la passe 1 n'est relue que si l'une de ses pièces a changé ; et quand seuls des additifs se sont ajoutés, eux
+  seuls sont lus : ce qui est déjà extrait du dossier, et ce que le client en a confirmé, reste.
+- À l'écran (`depuis_l_analyse`), un lot dont les pièces ont changé depuis son analyse le dit, pièce par pièce."""
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Optional
 
+from sqlalchemy import and_, case, or_
 from sqlalchemy.orm import Session
 
 from models.compliance_item import ComplianceItem
-from models.project import STATUTS_OUVERTS, TYPE_AE, TYPES_GRILLES_DE_PRIX, ProjectDocument
+from models.project import STATUTS_OUVERTS, TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPES_GRILLES_DE_PRIX, ProjectDocument
+from services.additifs import dans_l_ordre
 from services.critical_fields import CLE_DOSSIER, cle_lot
 from services.document_tagger import est_commune, get_documents_for_lot
-from services.dpgf_ouvrages import est_tableur
+from services.dpgf_ouvrages import EXTENSIONS_TABLEUR, est_tableur, porte_des_prix
 from services.pieces_recues import pieces_recues
 
 COMMUN = "_commun"                                    # aussi la portée de ses exigences (compliance_items.lot)
-TYPES_PASSE_1 = frozenset({"rc", "ccap", TYPE_AE})
-TYPES_PASSE_2 = frozenset({"cctp"})
-CHANGEMENTS = ("version", "ajout", "type", "retrait")
+TYPES_PASSE_1 = frozenset({"rc", "ccap", TYPE_AE, TYPE_ADDITIF})
+TYPES_PASSE_2 = frozenset({"cctp", TYPE_ADDITIF})
+CHANGEMENTS = ("version", "type", "ajout", "retrait")
+
+
+def _tableau_de_prix(piece) -> bool:
+    """Un additif peut en être un, corrigé par l'acheteur. L'IA n'en reçoit que la liste des ouvrages (services/dpgf_ouvrages.py)."""
+    return est_tableur(piece.file_name) and (
+        piece.type in TYPES_GRILLES_DE_PRIX or (piece.type == TYPE_ADDITIF and porte_des_prix(piece.extracted_text or "")))
+
+
+def envoyable(piece) -> bool:
+    """Texte brut qui peut partir à l'IA : ni pièce remplie par l'entreprise, ni tableur (sauf les questions et les réponses d'un
+    additif), ni texte provisoire."""
+    texte = piece.extracted_text or ""
+    if not texte or getattr(piece, "is_user_completed", False) or texte.startswith(TEXTE_PROVISOIRE):
+        return False
+    return not est_tableur(piece.file_name) or (piece.type == TYPE_ADDITIF and not _tableau_de_prix(piece))
 
 
 def pour_tous_les_lots(piece) -> bool:
-    """Passe 1 : le règlement, le CCAP et l'acte d'engagement, sauf celui d'un seul lot."""
-    return piece.type in TYPES_PASSE_1 and (piece.type != TYPE_AE or est_commune(piece.related_lots))
+    """Passe 1 : le règlement, le CCAP, les additifs (même celui d'un lot peut reporter la remise), et l'acte d'engagement, sauf celui
+    d'un seul lot."""
+    return piece.type in TYPES_PASSE_1 and (piece.type != TYPE_AE or est_commune(piece.related_lots)) and not _tableau_de_prix(piece)
 
 
 def pour_un_lot(piece) -> bool:
-    """Passe 2 : les CCTP, communs compris, et l'acte d'engagement d'un seul lot."""
+    """Passe 2 : les CCTP et les additifs, communs compris, et l'acte d'engagement d'un seul lot."""
     return piece.type in TYPES_PASSE_2 or (piece.type == TYPE_AE and not est_commune(piece.related_lots))
 
 
 def _lue(piece) -> bool:
-    """D'un tableur, seule la liste des ouvrages d'un tableau de prix est lue (services/dpgf_ouvrages.py)."""
+    """D'un tableur, seuls sont lus un tableau de prix (la liste de ses ouvrages) et un additif (des questions et leurs réponses)."""
     if est_tableur(piece.file_name):
-        return piece.type in TYPES_GRILLES_DE_PRIX
+        return piece.type in TYPES_GRILLES_DE_PRIX or piece.type == TYPE_ADDITIF
     return pour_tous_les_lots(piece) or pour_un_lot(piece)
+
+
+def _portees(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:
+    """Les pièces que lit chaque passe de l'analyse de ces lots : {"_commun": […], "lot1": […]}."""
+    lues = [p for p in pieces if p.empreinte_texte and _lue(p)]
+    lots_du_rc = [lot.get("id") for lot in project.lots_detectes or []]
+    return {COMMUN: [p for p in lues if pour_tous_les_lots(p)],
+            **{cle_lot(lot): [p for p in get_documents_for_lot(lues, lot, lots_du_rc) if pour_un_lot(p) or not pour_tous_les_lots(p)]
+               for lot in lots}}
+
+
+def _type_lu(piece, portee: str) -> str:
+    """Un additif lu en passe 1 ne l'est pas encore pour chaque lot : sous la clé d'un lot, il porte un autre nom."""
+    return "additif_du_lot" if piece.type == TYPE_ADDITIF and portee != COMMUN else piece.type
 
 
 def photo(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:
     """Ce que l'analyse de ces lots lit de ces pièces : {"_commun": [[type, empreinte, nom], …], "lot1": […]}."""
-    lues = [p for p in pieces if p.empreinte_texte and _lue(p)]
-    lots_du_rc = [lot.get("id") for lot in project.lots_detectes or []]
-
-    def decrire(retenues) -> list:
-        return sorted([p.type, p.empreinte_texte, p.file_name] for p in retenues)
-
-    return {COMMUN: decrire(p for p in lues if pour_tous_les_lots(p)),
-            **{cle_lot(lot): decrire(p for p in get_documents_for_lot(lues, lot, lots_du_rc) if not pour_tous_les_lots(p))
-               for lot in lots}}
+    return {portee: sorted([_type_lu(p, portee), p.empreinte_texte, p.file_name] for p in retenues)
+            for portee, retenues in _portees(project, pieces, lots).items()}
 
 
 def ecarts(lues: Iterable, presentes: Iterable) -> list[dict]:
     """Ce qui a changé : [{"nom": "RC.pdf", "quoi": "version"}]. « version » : un autre texte sous le même nom ; « type » : le même texte
-    sous un autre type ; « ajout », « retrait ». Le même texte sous un autre nom n'est pas un changement."""
+    sous un autre type ; « ajout », « retrait ». Le même texte sous un autre nom n'est pas un changement. Un nom ne se dit qu'une fois."""
     parties = {(type_, empreinte): nom for type_, empreinte, nom in lues}
     venues = {(type_, empreinte): nom for type_, empreinte, nom in presentes}
     for cle in parties.keys() & venues.keys():
@@ -72,34 +98,60 @@ def ecarts(lues: Iterable, presentes: Iterable) -> list[dict]:
                 changees.append((quoi, nom))
                 del parties[ancienne], venues[cle]
     changees += [("ajout", nom) for nom in venues.values()] + [("retrait", nom) for nom in parties.values()]
-    return [{"nom": nom, "quoi": quoi} for quoi, nom in sorted(changees, key=lambda c: (CHANGEMENTS.index(c[0]), c[1].lower()))]
+    dites = {nom: quoi for quoi, nom in sorted(changees, key=lambda c: CHANGEMENTS.index(c[0]), reverse=True)}
+    return [{"nom": nom, "quoi": quoi} for nom, quoi in sorted(dites.items(), key=lambda c: (CHANGEMENTS.index(c[1]), c[0].lower()))]
 
 
 @dataclass(frozen=True)
 class Lecture:
-    """Ce qu'un lancement lit : la photo de ses pièces, et si la partie commune en fait partie."""
+    """Ce qu'un lancement lit : la photo de ses pièces et, pour `_commun` puis chaque lot, les seules à lire (leurs identifiants).
+    None : toutes. Aucune : ce qui en est extrait ressert tel quel."""
     pieces: dict[str, list]
-    relire_commun: bool
+    seules: dict[str, Optional[frozenset]]
+
+    @property
+    def relire_commun(self) -> bool:
+        return self.seules[COMMUN] != frozenset()
+
+
+def _additifs_en_plus(lues: list, portee: str, presentes: list) -> Optional[frozenset]:
+    """Les additifs venus s'ajouter aux pièces lues, après ceux déjà lus ; None si autre chose a changé."""
+    connues = {(type_, empreinte) for type_, empreinte, _nom in lues}
+    pieces = {(_type_lu(p, portee), p.empreinte_texte): p for p in presentes}
+    nouvelles = {p.id for cle, p in pieces.items() if cle not in connues}
+    derniers = {p.id for p in dans_l_ordre(filter(envoyable, pieces.values()))[-len(nouvelles):]} if nouvelles else set()
+    return frozenset(nouvelles) if connues <= pieces.keys() and nouvelles == derniers else None
 
 
 def prevoir(db: Session, project, pieces: list, lots: list[str]) -> Lecture:
-    """Les pièces communes ne se relisent que si l'une a changé, ou s'il ne reste aucune exigence de leur dernière lecture."""
-    prises = photo(project, pieces, lots)
-    lue = (project.lectures or {}).get(COMMUN)
-    rangee = db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project.id, ComplianceItem.lot == COMMUN).first()
-    return Lecture(prises, relire_commun=rangee is None or lue is None or bool(ecarts(lue, prises[COMMUN])))
+    """Ce qui n'a pas changé ne se relit pas, tant qu'il en reste des exigences. Un lot, lui, se relit en entier si rien n'est venu
+    s'ajouter nulle part (le client redemande son analyse), ou si la passe 1 l'est (ses exigences en étaient écartées)."""
+    lectures, portees = project.lectures or {}, _portees(project, pieces, lots)
+    rangees = {lot for lot, in db.query(ComplianceItem.lot).filter(ComplianceItem.project_id == project.id).distinct()}
+
+    def en_plus(portee: str, rangee: str) -> Optional[frozenset]:
+        return _additifs_en_plus(lectures[portee], portee, portees[portee]) if portee in lectures and rangee in rangees else None
+
+    seules = {COMMUN: en_plus(COMMUN, COMMUN)}
+    for lot in lots:
+        du_lot = en_plus(cle_lot(lot), lot) if seules[COMMUN] is not None else None
+        seules[cle_lot(lot)] = du_lot if du_lot or seules[COMMUN] else None
+    return Lecture(photo(project, pieces, lots), seules)
 
 
 def depuis_l_analyse(db: Session, project) -> tuple[bool, dict[str, list[dict]]]:
     """(une pièce que l'analyse lirait est encore à lire, {lot analysé: ce qui a changé depuis son analyse}). Un lot à jour n'y est pas.
-    Rien pour un appel d'offres clos, ou analysé avant que ses pièces soient notées. Aucun texte n'est relu."""
+    Rien pour un appel d'offres clos, ou analysé avant que ses pièces soient notées. Seul est relu le texte d'un additif en tableur :
+    il dit si c'est un tableau de prix."""
     lectures = project.lectures or {}
     lots = [cle for cle in lectures if cle != COMMUN]
     if not lots or project.status not in STATUTS_OUVERTS:
         return False, {}
+    additif_en_tableur = and_(ProjectDocument.type == TYPE_ADDITIF, or_(*(ProjectDocument.file_name.ilike(f"%{fin}") for fin in EXTENSIONS_TABLEUR)))
     pieces = [p for p in pieces_recues(
         db, project.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots, ProjectDocument.empreinte_texte,
-        ProjectDocument.extraction_warning, ProjectDocument.extracted_text.is_distinct_from("").label("a_du_texte")) if _lue(p)]
+        ProjectDocument.extraction_warning, ProjectDocument.extracted_text.is_distinct_from("").label("a_du_texte"),
+        case((additif_en_tableur, ProjectDocument.extracted_text)).label("extracted_text")) if _lue(p)]
     # Texte NULL ou provisoire : pas encore lue ; un avertissement : sa lecture est finie, elle n'a rien donné.
     if any(p.a_du_texte and not p.empreinte_texte and not p.extraction_warning for p in pieces):
         return True, {}

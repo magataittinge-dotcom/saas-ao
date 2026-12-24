@@ -15,7 +15,9 @@ from pydantic import ValidationError
 from config import get_settings
 from services.jetons import ligne_jetons, ligne_jetons_interrompu, transmettre  # transmettre : la collecte des jetons suit les fils (S-01)
 from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
+from services.additifs import lire_entete
 from schemas.compliance import RequirementFromAI
+from schemas.marche import criteres_lus, faits_lus
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
 from services.ai import modeles
@@ -428,7 +430,9 @@ class DCEAnalyzer:
         role: str = ROLE_PASSE_1,
     ) -> dict:
         """Exécute une passe en découpant chaque document en tranches si besoin,
-        puis FUSIONNE et DÉDUPLIQUE les exigences.
+        puis FUSIONNE et DÉDUPLIQUE les exigences. Les faits et les critères lus
+        dans un additif ne se fondent pas dans ceux du dossier : ils sont rendus à
+        part, tranche par tranche (`additifs`), pour les corriger (services/additifs.py).
 
         Corrige la troncature : 100 % de chaque document est analysé, sans perte
         silencieuse. Si > 1 tranche, un avertissement est loggé et le nombre de
@@ -475,15 +479,16 @@ class DCEAnalyzer:
                                    project_id, progress_cb=cb, role=role)
 
         # Cas nominal : un seul appel (document(s) sous le seuil de tranche).
-        if n == 1:
+        if n == 1 and not lire_entete(call_texts[0]):
             return _appel(call_texts[0], label, _tranche_cb(0))
 
         # Document(s) volumineux → plusieurs tranches.
-        logger.warning(
-            "[%s] document volumineux → analyse en %d tranches (chunking, aucune perte)",
-            label, len(call_texts),
-        )
-        print(f"[DCE Analyzer] [{label}] CHUNKING : {n} tranches", flush=True)
+        if n > 1:
+            logger.warning(
+                "[%s] document volumineux → analyse en %d tranches (chunking, aucune perte)",
+                label, len(call_texts),
+            )
+            print(f"[DCE Analyzer] [{label}] CHUNKING : {n} tranches", flush=True)
 
         # ── Parallélisation cache-friendly : la 1re tranche part SEULE
         # (elle écrit le prompt cache system+skills), les suivantes en
@@ -505,15 +510,22 @@ class DCEAnalyzer:
 
         merged: list[dict] = []
         criteres: list = []
+        faits: list = []
+        additifs: list = []
         partial = False
         for i in range(n):
             sub = subs.get(i) or {}
             merged.extend(sub.get("requirements", []))
-            if not criteres and sub.get("criteres_jugement"):
-                criteres = sub["criteres_jugement"]
             if sub.get("partial_analysis"):
                 partial = True
-        infos = fusionner_infos_marche([(subs.get(i) or {}).get("infos_marche") for i in range(n)])
+            if lire_entete(call_texts[i]):
+                additifs.append({"texte": call_texts[i], "infos_marche": sub.get("infos_marche"),
+                                 "criteres_jugement": sub.get("criteres_jugement")})
+                continue
+            faits.append(sub.get("infos_marche"))
+            if not criteres and sub.get("criteres_jugement"):
+                criteres = sub["criteres_jugement"]
+        infos = fusionner_infos_marche(faits)
 
         deduped = _dedup_requirements(merged)
         print(
@@ -527,6 +539,8 @@ class DCEAnalyzer:
             "infos_marche": infos,
             "chunked_passes": len(call_texts),
         }
+        if additifs:
+            result["additifs"] = additifs
         if partial:
             result["partial_analysis"] = True
         return result
@@ -732,11 +746,7 @@ class DCEAnalyzer:
         raw = collected.strip()
         print(f"[DCE Analyzer] [{label}] Réponse: {len(raw)} chars, stop_reason={stop_reason}", flush=True)
 
-        result = self._parse_json(raw)
-
-        result["requirements"] = self._validate_requirements(
-            result.get("requirements", []), label
-        )
+        result = self._demande(self._parse_json(raw), label)
         reqs = result["requirements"]
         print(f"[DCE Analyzer] [{label}] {len(reqs)} exigences extraites", flush=True)
 
@@ -745,61 +755,32 @@ class DCEAnalyzer:
 
         return result
 
+    @classmethod
+    def _demande(cls, reponse: dict, label: str) -> dict:
+        """De la réponse de l'IA, ce que les passes demandent, à la forme demandée ; rien d'autre."""
+        requirements = reponse.get("requirements")
+        return {
+            "requirements": cls._validate_requirements(requirements if isinstance(requirements, list) else [], label),
+            "criteres_jugement": criteres_lus(reponse.get("criteres_jugement")),
+            "infos_marche": faits_lus(reponse.get("infos_marche")),
+        }
+
     @staticmethod
     def _validate_requirements(raw_reqs: list, label: str) -> list[dict]:
-        """Run each requirement through RequirementFromAI.
-        Invalid source_kind/expected_template_type fall back to defaults
-        (vault, None). Other ValidationErrors drop the requirement and log."""
-        validated: list[dict] = []
-        invalid_kind = 0
-        invalid_template = 0
-        dropped = 0
-
-        for raw in raw_reqs:
-            if not isinstance(raw, dict):
-                dropped += 1
-                continue
-
-            patched = dict(raw)
-
-            # Pre-clean: unknown source_kind → fall back to vault
-            sk = patched.get("source_kind")
-            if sk not in (None, "vault", "dce_template"):
-                logger.warning("[%s] invalid source_kind=%s → fallback to 'vault'", label, mot_cle(sk))
-                patched["source_kind"] = "vault"
-                patched["expected_template_type"] = None
-                invalid_kind += 1
-
-            # Pre-clean: unknown expected_template_type → null
-            allowed_templates = {
-                "dc1_template", "dc2_template", "acte_engagement_template",
-                "dpgf_template", "bpu_template", "dqe_template",
-                "cadre_reponse", "attestation_visite_template",
-            }
-            ett = patched.get("expected_template_type")
-            if ett is not None and ett not in allowed_templates:
-                logger.warning("[%s] invalid expected_template_type=%s → fallback to null", label, mot_cle(ett))
-                patched["expected_template_type"] = None
-                invalid_template += 1
-
+        """Chaque exigence à la forme de RequirementFromAI. Une exigence n'est jamais perdue pour un détail : une catégorie inconnue ou une
+        page « 12-13 » prend sa valeur par défaut. Seule celle qui n'a pas de texte est laissée."""
+        gardees = []
+        for lue in (raw if isinstance(raw, dict) else {} for raw in raw_reqs):
             try:
-                req = RequirementFromAI(**patched)
+                exigence = RequirementFromAI.model_validate(lue)
             except ValidationError as e:
-                logger.warning("[%s] dropping invalid requirement: %s", label,
-                               [(*err["loc"], err["type"]) for err in e.errors()[:2]])
-                dropped += 1
-                continue
-
-            validated.append(req.model_dump(exclude_none=False))
-
-        if invalid_kind or invalid_template or dropped:
-            print(
-                f"[DCE Analyzer] [{label}] validation: "
-                f"{invalid_kind} bad source_kind, {invalid_template} bad template, "
-                f"{dropped} dropped",
-                flush=True,
-            )
-        return validated
+                hors_schema = {err["loc"][0] for err in e.errors()}
+                logger.warning("[%s] exigence hors schéma : %s", label, ", ".join(f"{c}={mot_cle(lue.get(c))}" for c in sorted(hors_schema)))
+                if "exigence" in hors_schema:
+                    continue
+                exigence = RequirementFromAI.model_validate({c: v for c, v in lue.items() if c not in hors_schema})
+            gardees.append(exigence.model_dump())
+        return gardees
 
     def _parse_json(self, raw: str) -> dict:
         """Extract JSON object from Claude's response, with repair fallback."""

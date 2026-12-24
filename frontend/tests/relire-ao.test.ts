@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { oublierLeLot, relireAO, relireCoffre } from '@/lib/relireAO'
+import { api } from '@/services/api'
+import { obtenirAncre, obtenirApercu } from '@/services/sources'
 import { fichiersSource, lire, sansCommentaires } from './outils/sources'
 
 /** Un client réglé comme celui de l'interface. `afficher` monte une lecture ; `lectures` compte les appels au serveur. */
@@ -35,6 +37,22 @@ test('ce qui est affiché se relit et s’attend ; le contrôle des fichiers fin
   assert.deepEqual([['checklist', 'ao'], ['projects'], ['synorix-score', 'ao'], ['checklist', 'autre']].map(perimee), [false, true, true, false])
   finir()
   b.finir()
+})
+
+test('« Voir dans le dossier » : une pièce a pu être remplacée, le passage d’une exigence se redemande', async () => {
+  const b = banc()
+  const { get } = api
+  let demandes = 0
+  api.get = (async () => { demandes += 1; return { data: {} } }) as typeof api.get
+  const ouvrir = () => Promise.all([obtenirAncre('e1'), obtenirApercu('e1', 'passage', 960)])
+  try {
+    await ouvrir()
+    await ouvrir()
+    assert.equal(demandes, 2, 'relu sans rien redemander')
+    await relireAO(b.client, 'ao')
+    await ouvrir()
+    assert.equal(demandes, 4)
+  } finally { api.get = get; b.finir() }
 })
 
 test('un autre lot : rien du lot précédent ne reparaît, même le temps de relire ; l’AO, ses lots et ses fichiers restent', async () => {

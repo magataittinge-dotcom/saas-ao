@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.organization import Organization
 from models.user import User
-from models.project import TEXTE_PROVISOIRE, TYPE_AE, TYPE_DPGF, Project, ProjectDocument
+from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, TYPE_DPGF, Project, ProjectDocument
 from models.compliance_item import STATUT_A_CONFIRMER, ComplianceItem
 from models.document import Document
 from routers.auth import get_auth_user
@@ -29,15 +29,18 @@ from services.ai.dce_analyzer import (
 from services.document_tagger import (
     est_commune, get_documents_for_lot, _normalize_lot_num,
 )
-from services.dpgf_ouvrages import est_tableur, texte_ouvrages_du_lot
-from services import activite_ao, borne_analyse, pipeline_tracker, quota
+from services.critical_fields import cle_lot
+from services.dpgf_ouvrages import texte_ouvrages_du_lot
+from services.echeance import du_dossier, echeance_de, en_clair, meme_remise, suivre_la_remise
+from services import activite_ao, additifs, borne_analyse, pipeline_tracker, quota
+from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
-from services.exigences import rapprocher, requete_exigences_du_dossier
+from services.exigences import forme, rapprocher, requete_exigences_du_dossier
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
-from services.pieces_lues import COMMUN, Lecture, pour_tous_les_lots, pour_un_lot, prevoir
+from services.pieces_lues import COMMUN, Lecture, envoyable, pour_tous_les_lots, pour_un_lot, prevoir
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.texte_libre import abreger
@@ -134,14 +137,15 @@ def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
     lot_names = {l.get("id"): l.get("nom") for l in (project.lots_detectes or [])}
     noms = {lot: nom_du_lot(project, lot, payload and payload.noms.get(lot)) for lot in lot_ids}
 
-    pass1_text, lot_specs, truncated_files = _build_texts(all_docs, lot_ids, lot_names, noms)
+    lecture = prevoir(db, project, all_docs, lot_ids)
+    pass1_text, lot_specs, truncated_files = _build_texts(all_docs, lot_ids, lot_names, noms, lecture)
 
     if not pass1_text and not any(s["pass2_text"] or s["pass2_commun"] for s in lot_specs):
         raise HTTPException(
             status_code=400,
             detail="Aucun texte extrait des documents. Déposez des PDF ou DOCX lisibles.",
         )
-    return all_docs, lot_ids, pass1_text, lot_specs, truncated_files, prevoir(db, project, all_docs, lot_ids)
+    return all_docs, lot_ids, pass1_text, lot_specs, truncated_files, lecture
 
 
 MSG_PLAFOND_DUR = ("Ce dossier est trop volumineux pour une seule analyse. Analysez-le lot par lot, "
@@ -355,8 +359,9 @@ def trigger_analysis(
 # ouvrages (désignation, unité, quantité donnée par l'acheteur), lue sans IA,
 # part en passe 2. Une pièce remplie par l'entreprise (DPGF chiffrée, AE signé)
 # ne part jamais à l'IA. Quelle pièce part dans quelle passe : services/pieces_lues.py.
+# Les additifs viennent en dernier : ils corrigent les autres (services/additifs.py).
 
-_TYPES_ANCRAGE = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF})
+_TYPES_ANCRAGE = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF})
 _LIBELLES = {TYPE_AE: "AE"}   # en-tête de section lu par l'IA
 
 
@@ -365,21 +370,13 @@ def _entete(doc) -> str:
     return f"=== {_LIBELLES.get(type_, type_.upper())} — {doc.file_name} ===\n"
 
 
-def _envoyable(doc) -> bool:
-    """Texte brut qui peut partir à l'IA : ni pièce remplie par l'entreprise, ni
-    tableur (grille de prix), ni texte provisoire."""
-    text = doc.extracted_text or ""
-    return (bool(text) and not getattr(doc, "is_user_completed", False)
-            and not est_tableur(doc.file_name) and not text.startswith(TEXTE_PROVISOIRE))
-
-
-def _build_texts(all_docs, lot_ids, lot_names, noms) -> tuple:
+def _build_texts(all_docs, lot_ids, lot_names, noms, lecture: Lecture) -> tuple:
     """(texte de la passe 1, spécification par lot, fichiers tronqués) — bloquant."""
-    pass1_text, truncated = _build_pass1_text(all_docs)
+    pass1_text, truncated = _build_pass1_text(all_docs, lecture.seules[COMMUN])
     truncated_files = list(truncated)
     lot_specs = []
     for lot_id in lot_ids:
-        spec = _build_lot_spec(all_docs, lot_id, lot_names, noms.get(lot_id))
+        spec = _build_lot_spec(all_docs, lot_id, lot_names, noms.get(lot_id), lecture.seules[cle_lot(lot_id)])
         truncated_files.extend(spec.pop("truncated"))
         lot_specs.append(spec)
     return pass1_text, lot_specs, truncated_files
@@ -415,21 +412,26 @@ def _safety(doc: ProjectDocument, truncated: list) -> str:
     return text
 
 
-def _build_pass1_text(all_docs) -> tuple:
-    """Texte du tronc commun (RC/CCAP/AE commun) — identique pour tous les lots.
-    Un AE propre à un lot part avec ce lot (passe 2)."""
+def _sections(docs, all_docs, truncated: list) -> list:
+    """(pièce, son texte sous son en-tête), sans doublon : les pièces du dossier, puis les additifs, du plus ancien au plus récent."""
+    retenues = _dedup_by_content(d for d in docs if envoyable(d))
+    return [(d, _entete(d) + _safety(d, truncated)) for d in retenues if d.type != TYPE_ADDITIF] + [
+        (d, additifs.entete(d, all_docs) + _safety(d, truncated)) for d in additifs.dans_l_ordre(retenues)]
+
+
+def _build_pass1_text(all_docs, seules=None) -> tuple:
+    """Texte du tronc commun (RC, CCAP, AE commun, additifs) — identique pour tous les lots.
+    Un AE propre à un lot part avec ce lot (passe 2). `seules` : les seules pièces à lire, s'il n'y en a pas d'autres."""
     truncated: list = []
-    parts = []
-    for doc in _dedup_by_content(d for d in all_docs if _envoyable(d)):
-        if pour_tous_les_lots(doc):
-            parts.append(_entete(doc) + _safety(doc, truncated))
-    return "\n\n".join(parts), truncated
+    docs = [d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)]
+    return "\n\n".join(texte for _, texte in _sections(docs, all_docs, truncated)), truncated
 
 
-def _build_lot_spec(all_docs, lot_id, lot_names, nom=None) -> dict:
-    """pass2_text + en-tête de contexte pour UN lot : CCTP, AE propre au lot, et la
+def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
+    """pass2_text + en-tête de contexte pour UN lot : CCTP, AE propre au lot, additifs, et la
     liste des ouvrages de la DPGF (jamais le tableur brut). Bloquant (DPGF lue).
-    `lot_names` : les lots que le dossier nomme ; `nom` : celui d'un lot qu'il ne nomme pas."""
+    `lot_names` : les lots que le dossier nomme ; `nom` : celui d'un lot qu'il ne nomme pas ;
+    `seules` : les seules pièces à lire, quand le reste l'est déjà (services/pieces_lues.py)."""
     truncated: list = []
     lots_du_rc = list(lot_names)   # ids des lots du RC : sous-lots rattachés au lot
     docs = get_documents_for_lot(all_docs, lot_id, lots_du_rc)
@@ -438,10 +440,9 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None) -> dict:
 
     parts: list = []
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
-    for doc in _dedup_by_content(d for d in docs if _envoyable(d)):
-        if pour_un_lot(doc):
-            (communs if est_commune(doc.related_lots) else parts).append(_entete(doc) + _safety(doc, truncated))
-    ouvrages = texte_ouvrages_du_lot(all_docs, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc)
+    for doc, texte in _sections([d for d in docs if pour_un_lot(d) and (seules is None or d.id in seules)], all_docs, truncated):
+        (communs if est_commune(doc.related_lots) else parts).append(texte)
+    ouvrages = texte_ouvrages_du_lot(all_docs, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc) if seules is None else ""
     if ouvrages:
         parts.append(ouvrages)
 
@@ -638,7 +639,8 @@ def _run_analysis_job_corps(
     """Analyse multi-lots MUTUALISÉE — thread démon, session DB propre.
 
     Tronc commun (pass1) : analysé une fois, puis réutilisé tant que ses pièces
-    ne changent pas (`lecture`). Spécifique (pass2) : par lot, en parallèle
+    ne changent pas (`lecture`), ou complété des seuls additifs venus s'y ajouter ;
+    un lot aussi. Spécifique (pass2) : par lot, en parallèle
     borné (2). Jamais d'exception qui fuit. `registre` : unités décomptées au
     lancement ; à chaque échec technique, `_rendre_unites` rend ce qui n'est
     plus dû (lots en échec retirés du calcul). Rend l'issue du lancement
@@ -653,28 +655,37 @@ def _run_analysis_job_corps(
     try:
         # ── Tronc commun ────────────────────────────────────────────────────
         pipeline_tracker.start_step(project_id, "analyzing_pass1")
-        commun_reqs = [] if lecture and lecture.relire_commun else _requirements_from_rows(
-            db.query(ComplianceItem).filter(ComplianceItem.project_id == project_id, ComplianceItem.lot == COMMUN).all())
+        # Ce qui ressert : les exigences de chaque portée qui n'est pas relue en entier.
+        seules = lecture.seules if lecture else {COMMUN: frozenset()}
+        portees = {COMMUN: COMMUN} | {spec["lot_id"]: cle_lot(spec["lot_id"]) for spec in lot_specs}
+        en_place = {lot: _requirements_from_rows(db.query(ComplianceItem).filter(
+            ComplianceItem.project_id == project_id, ComplianceItem.lot == lot).all())
+            for lot, cle in portees.items() if seules.get(cle) is not None}
+        commun_reqs = en_place.get(COMMUN, [])
+        projet = db.query(Project).filter(Project.id == project_id).one()
+        faits_ranges, remise = (projet.infos_marche, projet.criteres_jugement), echeance_de(projet)
         # B5 — lecture finie : valeurs copiées, connexion rendue au pool AVANT la passe 1
         # (plusieurs minutes d'appels IA). La session se rouvre d'elle-même à l'écriture.
         db.rollback()
 
         try:
-            if commun_reqs:
+            if commun_reqs and not (lecture and lecture.relire_commun):
                 logger.info("Analyse %s : tronc commun RÉUTILISÉ (%d exigences, 0 appel Claude)",
                             project_id, len(commun_reqs))
             else:
+                completer = bool(commun_reqs)       # seuls des additifs sont lus : ils corrigent les faits déjà rangés
                 skills1, _ = _build_dce_skills(None)
                 r1 = analyzer._run_pass_chunked(
                     pass1_text, DCE_PASS1_SYSTEM, "passe1-admin",
                     skills1, project_id, "", "Analyse des pièces administratives",
                 )
-                commun_reqs = r1.get("requirements", [])
-                criteres = r1.get("criteres_jugement", [])
-                infos = r1.get("infos_marche", {})
-                _ancrer_points_safe(db, project_id, infos, criteres)
-                _anchor_requirements_safe(db, project_id, commun_reqs, COMMUN)
-                _ranger_commun(db, project_id, org_id, commun_reqs, criteres, infos, lecture)
+                relevees = r1.get("requirements", [])
+                infos, criteres = additifs.corriger(
+                    *(faits_ranges if completer else (r1.get("infos_marche"), r1.get("criteres_jugement"))), r1.get("additifs") or [])
+                if not completer:
+                    _ancrer_points_safe(db, project_id, infos, criteres)
+                _anchor_requirements_safe(db, project_id, relevees, COMMUN)
+                commun_reqs = commun_reqs + _ranger_commun(db, project_id, org_id, relevees, criteres, infos, lecture, completer)
         except CoutMaxDepasse as arret:
             # 1c — AVANT `except Exception` : un arrêt de coût n'est jamais une panne ordinaire.
             return _arreter_pour_cout(db, registre, project_id, arret)
@@ -811,15 +822,15 @@ def _run_analysis_job_corps(
         for spec, r2 in results:
             reqs2 = _dedup_against(r2.get("requirements", []), commun_reqs)
             _anchor_requirements_safe(db, project_id, reqs2, spec["lot_id"])
-            _persist_scope(db, project_id, reqs2, spec["lot_id"])
+            rangees = _persist_scope(db, project_id, reqs2, spec["lot_id"], completer=spec["lot_id"] in en_place)
             delivered_lots.add(spec["lot_id"])
-            all_requirements.extend(reqs2)
+            all_requirements.extend(en_place.get(spec["lot_id"], []) + rangees)
             logger.info("Analyse %s : lot %s → %d exigences spécifiques",
                         project_id, spec["lot_id"], len(reqs2))
 
         livre = _finalize_analysis(db, project_id, org_id, all_requirements, docs_sent, docs_total,
                                    lot_specs=lot_specs, truncated_files=truncated_files,
-                                   failed_lots=failed_lots, lots_livres=delivered_lots, lecture=lecture)
+                                   failed_lots=failed_lots, lots_livres=delivered_lots, lecture=lecture, remise=remise)
         return ("partiel" if failed_lots else "livre") if livre else "echec"
     except Exception as e:
         logger.error("Analyse %s : échec de finalisation", project_id, exc_info=True)
@@ -836,11 +847,12 @@ def _run_analysis_job_corps(
 
 
 def _dedup_against(new_reqs: list, existing: list) -> list:
-    """Écarte les exigences déjà présentes dans le tronc commun (mêmes 60
-    premiers caractères normalisés)."""
-    seen = {(r.get("exigence") or "").lower().strip()[:60] for r in existing}
-    return [r for r in new_reqs
-            if (r.get("exigence") or "").lower().strip()[:60] not in seen]
+    """Écarte les exigences déjà présentes dans le tronc commun : le même texte, en entier (deux exigences qui commencent pareil n'en font
+    pas une : « … avec garantie minimale de 8 M€… », puis « … de 2 M€… »), ou le même passage dit autrement : les deux passes lisent un
+    additif, et l'IA n'y met pas deux fois les mêmes mots."""
+    seen = {forme(r.get("exigence")) for r in existing}
+    nouvelles = [r for r in new_reqs if forme(r.get("exigence")) not in seen]
+    return [r for r, connue in zip(nouvelles, rapprocher(nouvelles, existing)) if connue is None]
 
 
 def _anchor_requirements_safe(db: Session, project_id: str, requirements: list,
@@ -875,18 +887,25 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
 
 
 def _persist_scope(db: Session, project_id: str, requirements: list,
-                   lot: str, also_null: bool = False) -> None:
+                   lot: str, also_null: bool = False, completer: bool = False) -> list:
     """Remplace les exigences d'UN scope (lot) — ne touche JAMAIS les
     autres lots (fini l'écrasement global). Une exigence qui y était déjà
-    garde sa ligne, donc la confirmation du client."""
+    garde sa ligne, donc la confirmation du client. `completer` : celles
+    qui y sont restent telles quelles, les nouvelles les suivent. Rend
+    celles qui sont écrites."""
     portee = ComplianceItem.lot == lot
     rangees = db.query(ComplianceItem).filter(
         ComplianceItem.project_id == project_id, or_(portee, ComplianceItem.lot.is_(None)) if also_null else portee,
     ).order_by(ComplianceItem.created_at, ComplianceItem.id).all()
     # Les exigences se lisent partout dans l'ordre de leur création : relue, une portée garde sa place parmi les autres.
-    debut = min((ligne.created_at for ligne in rangees if ligne.created_at), default=datetime.utcnow())
-    gardees = set()
+    dates = [ligne.created_at for ligne in rangees if ligne.created_at] or [datetime.utcnow()]
+    debut = max(dates) + timedelta(microseconds=1) if completer else min(dates)
+    gardees = set(rangees) if completer else set()
+    ecrites = []
     for rang, (req, ligne) in enumerate(zip(requirements, rapprocher(requirements, rangees))):
+        if ligne is not None and completer:
+            continue
+        ecrites.append(req)
         if ligne is None:
             ligne = ComplianceItem(project_id=project_id, status=STATUT_A_CONFIRMER)
             db.add(ligne)
@@ -907,6 +926,7 @@ def _persist_scope(db: Session, project_id: str, requirements: list,
         if ligne not in gardees:
             db.delete(ligne)
     db.commit()
+    return ecrites
 
 
 def _champs_critiques(db: Session, project_id: str, infos: dict | None, criteres: list | None, docs: list) -> dict:
@@ -923,39 +943,46 @@ def _champs_critiques(db: Session, project_id: str, infos: dict | None, criteres
 
 
 def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, criteres: list, infos: dict,
-                   lecture: Lecture | None) -> None:
+                   lecture: Lecture | None, completer: bool = False) -> list:
     """Ce que la passe 1 a lu s'enregistre d'un seul tenant, avant les lots : si aucun n'aboutit, la relance retrouve les
-    exigences ET les faits du marché. Les lots déjà analysés les partagent : leurs champs critiques et la liste des pièces suivent."""
+    exigences ET les faits du marché. Les lots déjà analysés les partagent : leurs champs critiques et la liste des pièces suivent,
+    et la date de remise suit le dossier. Rend les exigences écrites."""
     # Lieu d'exécution : gardé seulement s'il est sourcé dans le RC ou le CCAP
     # (contrôle sans IA) ; sinon écarté, la carte ne montre que le siège.
     from services.lieu_chantier import controler_infos_marche
     project = db.query(Project).filter(Project.id == project_id).one()
     docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
     infos = controler_infos_marche(infos, docs, project.maitre_ouvrage)
+    jusque_la, remise = du_dossier(project), echeance_de(project)
     analyses = list(project.critical_fields or {})
     if analyses:
         project.critical_fields = dict.fromkeys(analyses, _champs_critiques(db, project_id, infos, criteres, docs))
     project.criteres_jugement = criteres or None
     project.infos_marche = conserver_source_avis(project.infos_marche, infos) or None
+    date_effacee = suivre_la_remise(project, jusque_la)
     # Auto-fill maitre_ouvrage from infos_marche if not already set
     if infos and infos.get("maitre_ouvrage") and not project.maitre_ouvrage:
         project.maitre_ouvrage = abreger(infos["maitre_ouvrage"], 255)     # sa colonne ; entier dans `infos_marche`
     if lecture:
         project.lectures = {**(project.lectures or {}), COMMUN: lecture.pieces[COMMUN]}
     # Les lignes legacy lot IS NULL sont remplacées ici ; valide le tout.
-    _persist_scope(db, project_id, exigences, COMMUN, also_null=True)
+    ecrites = _persist_scope(db, project_id, exigences, COMMUN, also_null=True, completer=completer)
+    if date_effacee:                   # une date saisie ne s'efface jamais sans trace
+        log_action(db, None, "project.deadline", organization_id=org_id, target_type="project", target_id=project_id,
+                   extra={"de": remise, "vers": echeance_de(project)})
     if analyses:
         suivre_le_dossier(db, project_id, org_id)
+    return ecrites
 
 
 def _finalize_analysis(
     db: Session, project_id: str, org_id: str, requirements: list,
     docs_sent: int, docs_total: int,
     lot_specs: list | None = None, truncated_files: list | None = None,
-    failed_lots: list | None = None, lots_livres: set | None = None, lecture: Lecture | None = None,
+    failed_lots: list | None = None, lots_livres: set | None = None, lecture: Lecture | None = None, remise: dict | None = None,
 ) -> bool:
     """Range les lots analysés ; rend False si rien n'est livré (projet disparu, aucune exigence), True sinon. Les critères et les
-    faits du marché sont déjà dans le projet (`_ranger_commun`)."""
+    faits du marché sont déjà dans le projet (`_ranger_commun`). `remise` : l'échéance de l'AO avant l'analyse."""
     project = db.query(Project).filter(Project.id == project_id).first()
     if project is None:
         return False
@@ -968,7 +995,6 @@ def _finalize_analysis(
 
     # ── C5 : champs critiques structurés, persistés PAR LOT ──────────────────
     # (une relance d'analyse sur un autre lot n'écrase pas ceux-ci)
-    from services.critical_fields import cle_lot
     all_docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
     fields = _champs_critiques(db, project_id, project.infos_marche, project.criteres_jugement, all_docs)
     # Seuls les lots livrés sont rangés : un lot en échec (unité rendue) n'est pas « Analysé » (`lots_analyses`).
@@ -1033,7 +1059,7 @@ def _finalize_analysis(
             f"{_accord(len(requirements), 'exigence relevée', 'exigences relevées')}"
             + (f" sur {len(lots_ranges)} lots" if len(lots_ranges) > 1 else "")
             + ". La checklist de candidature est prête."
-        )
+        ) + _remise_changee(remise, echeance_de(project))
         if failed_lots:
             corps += f" {_accord(len(failed_lots), 'lot', 'lots')} à relancer depuis l'écran des lots."
         if truncated_files:
@@ -1067,6 +1093,15 @@ def _finalize_analysis(
         "Analyse %s terminée : %d exigences, %d critères (docs %d/%d)",
         project_id, len(requirements), len(project.criteres_jugement or []), docs_sent, docs_total)
     return True
+
+
+def _remise_changee(avant: dict | None, apres: dict | None) -> str:
+    """Ce que la notification de fin dit d'une date de remise que l'analyse a changée ; "" sinon."""
+    if not avant or meme_remise(avant, apres):
+        return ""
+    if not apres:
+        return " Le dossier ne donne plus de date de remise des offres : indiquez-la sur l'appel d'offres."
+    return f" La remise des offres passe au {en_clair(apres)}, au lieu du {en_clair(avant)}."
 
 
 def _page_source(valeur) -> int | None:
@@ -1150,7 +1185,6 @@ def _champs_a_l_echeance(db: Session, project: Project) -> dict:
                                     and project.deadline_heure in (None, lue.get("heure"))):
         return champs
     from routers.points_eclaircir import lire_date_questions
-    from services.echeance import echeance_de
     champs = {**champs, "date_limite_remise": {"value": echeance_de(project), "source": None}}
     questions = lire_date_questions(db, project)
     if questions["regle"] == "relative" and questions["date"]:

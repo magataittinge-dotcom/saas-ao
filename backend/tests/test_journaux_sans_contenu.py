@@ -354,12 +354,12 @@ def test_l_analyse_ne_recopie_ni_exigence_ni_nom_de_piece(journal, monkeypatch):
         {**base, "source_kind": "dce_template", "expected_template_type": f"modèle {SECRET}"},
         {**base, "source_kind": "vault", "expected_template_type": "dc1_template"},
         {**base, "category": f"catégorie de {SECRET}"}], "passe1-admin")
-    assert len(gardees) == 4
+    assert len(gardees) == 5
     monkeypatch.setattr(analysis, "_SAFETY_MAX_CHARS", 10)
     coupes = []
     analysis._safety(SimpleNamespace(id=PIECE, extracted_text="x" * 11, file_name=f"{SECRET}.pdf"), coupes)
     assert coupes == [f"{SECRET}.pdf"]                # l'écran nomme la pièce coupée
-    journal("invalid source_kind=[texte]", "invalid source_kind=coffre", "('category', 'literal_error')", f"pièce {PIECE} : 11 chars")
+    journal("source_kind=[texte]", "source_kind=coffre", "expected_template_type=[texte]", "category=[texte]", f"pièce {PIECE} : 11 chars")
 
 
 def test_les_lots_ecartes_se_disent_par_leur_numero(journal, monkeypatch):

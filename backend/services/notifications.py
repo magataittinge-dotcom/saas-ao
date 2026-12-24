@@ -23,7 +23,7 @@ from models.document import Document
 from models.notification import NOTIFICATION_TYPES, Notification
 from models.project import STATUTS_OUVERTS, Project
 from services import heure_paris
-from services.echeance import echeance_de, jour_de, limite_de
+from services.echeance import echeance_de, en_clair, jour_de, limite_de
 from services.journaux import motif
 from services.texte_libre import abreger
 from services.vault_classifier import VALIDITY_MONTHS_BY_TYPE, effective_expiry_date, remplacees
@@ -165,7 +165,7 @@ def _alerte_de_remise(ao, echeance: dict, jours: int) -> dict:
     """L'alerte due : une à trois jours (ou deux, si un passage a manqué), une la veille (ou le jour même)."""
     jour = jour_de(echeance)
     nom = nom_court(ao.name)
-    quand = f"{jour:%d/%m/%Y}" + (f" à {echeance['heure']}" if echeance.get("heure") else "")
+    quand = en_clair(echeance)
     debut = f"La date limite de remise des offres de « {ao.name} » est"
     if jours > 1:
         return dict(type="deadline_j3", titre=f"AO {nom} — remise dans {jours} jours", corps=f"{debut} le {quand}.",

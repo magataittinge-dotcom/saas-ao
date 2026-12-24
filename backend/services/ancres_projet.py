@@ -21,10 +21,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Iterator, Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy import null
+from sqlalchemy.orm import Session, load_only
 
 from models.compliance_item import ComplianceItem
-from models.project import ProjectDocument
+from models.project import TYPE_ADDITIF, ProjectDocument
 from services import file_storage
 from services import tableur_ancre
 from services.pdf_ancre import VERSION, calculer_ancres
@@ -37,7 +38,7 @@ DELAI_PAR_PIECE_S = 120      # ouverture + toutes les exigences d'une pièce (Ca
 DELAI_TABLEUR_S = 60         # lecture bornée d'un tableur + toutes les exigences de la pièce
 
 __all__ = ["DELAI_PAR_PIECE_S", "DELAI_TABLEUR_S", "ancre_aucune", "calculer_et_stocker", "calculer_pour", "piece_de",
-           "chemin_pdf", "chemin_tableur", "trouver_piece"]
+           "chemin_pdf", "chemin_tableur", "oublier", "trouver_piece"]
 
 
 # ─── Quelle pièce ? ───────────────────────────────────────────────────────────
@@ -70,6 +71,8 @@ def trouver_piece(source_document: Optional[str], pieces: Iterable[ProjectDocume
         pieces = get_documents_for_lot(pieces, lot, lots_du_rc)
     for p in pieces:
         type_, nom = (p.type or "").lower(), (p.file_name or "").lower()
+        if type_ == TYPE_ADDITIF:       # « Additif au règlement.pdf » n'est pas le RC
+            continue
         if (base == type_
                 or (base in _ALIAS_RC and (type_ == "rc" or any(m in nom for m in ("règlement", "reglement", "_rc", " rc"))))
                 or (base == "cctp" and (type_ == "cctp" or "cctp" in nom))
@@ -80,7 +83,8 @@ def trouver_piece(source_document: Optional[str], pieces: Iterable[ProjectDocume
                 or (base == "cadre de réponse" and "cadre" in nom)
                 or (len(base) > 2 and base in nom)):
             return p
-    return None
+    additifs = [p for p in pieces if p.type == TYPE_ADDITIF and len(base) > 2 and (p.file_name or "").lower().startswith(base)]
+    return additifs[0] if len(additifs) == 1 else None
 
 
 def chemin_pdf(piece: ProjectDocument) -> Optional[Path]:
@@ -164,6 +168,15 @@ def _verrou_piece(project_id: str, piece_id: str, attente_s: float) -> Iterator[
     finally:
         if pris:
             verrou.release()
+
+
+def oublier(db: Session, project_id: str, ids: set[str]) -> None:
+    """Ces pièces quittent le dossier : au prochain clic, le passage qu'elles portaient se cherche dans celle qui les remplace.
+    SANS valider."""
+    for exigence in db.query(ComplianceItem).options(load_only(ComplianceItem.ancre)).filter(
+            ComplianceItem.project_id == project_id, ComplianceItem.ancre.is_not(None)):
+        if (exigence.ancre or {}).get("doc_id") in ids:
+            exigence.ancre = null()
 
 
 def ancre_aucune(doc_id: str) -> dict:

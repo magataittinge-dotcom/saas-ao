@@ -30,7 +30,9 @@ test('treize pièces : le serveur en refuse une, l’attente s’affiche seconde
   const adaptateur: AxiosAdapter = async (config) => {
     envois++
     if (envois === 7 || envois === 8) throw refus(429, '3')
-    recues.push(((config.data as FormData).get('file') as File).name)
+    const envoi = config.data as FormData
+    assert.deepEqual([...envoi.keys()], ['file'], 'le serveur dit ce qu’est la pièce : l’écran ne lui souffle aucun type')
+    recues.push((envoi.get('file') as File).name)
     return { data: { id: String(envois) }, status: 200, statusText: '', headers: {}, config }
   }
   const avant = api.defaults.adapter
@@ -40,7 +42,7 @@ test('treize pièces : le serveur en refuse une, l’attente s’affiche seconde
     const noms = Array.from({ length: 13 }, (_, i) => `Piece ${i + 1}.pdf`)
     let fini = false
     const depot = (async () => {
-      for (const nom of noms) await envoyerEnPatientant(() => uploadService.uploadProjectDocument('ao-1', new File(['x'], nom), 'autre'), (s) => dites.push(s))
+      for (const nom of noms) await envoyerEnPatientant(() => uploadService.uploadProjectDocument('ao-1', new File(['x'], nom)), (s) => dites.push(s))
       fini = true
     })()
     for (let i = 0; i < 400 && !fini; i++) { for (let k = 0; k < 5; k++) await tour(); mock.timers.tick(1000) }

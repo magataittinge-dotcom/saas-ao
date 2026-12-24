@@ -8,7 +8,7 @@ import logging
 import unicodedata
 from typing import List, Optional
 
-from models.project import DCE_TEMPLATE_TYPES
+from models.project import DCE_TEMPLATE_TYPES, TYPE_ADDITIF
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def _extract_lot_nums_from_filename(filename: str) -> List[str]:
 
 # ─── Informational document detection ─────────────────────────────────────────
 
-# Motifs en MOTS ENTIERS sur le nom normalisé (_mots_du_nom) : avant, des
+# Motifs en MOTS ENTIERS sur le nom normalisé (mots_du_nom) : avant, des
 # sous-chaînes (« plomb » dans « Plomberie », « coupe » dans « coupe-feu »).
 _INFO_MOTS = re.compile(
     r' (?:diag(?:nostics?|nostiques?)?|amiante|plomb|crep|dat|carrez|energetiques?'
@@ -69,10 +69,10 @@ _PLAN_MOTS = re.compile(
 _PLAN_EXTENSIONS = re.compile(r'\.(?:dwg|dwf|dxf)$', re.IGNORECASE)
 
 # Pièces qui portent les exigences d'un lot : le type décide, jamais le nom.
-_TYPES_DE_LOT = frozenset({"cctp", *DCE_TEMPLATE_TYPES})
+_TYPES_DE_LOT = frozenset({"cctp", TYPE_ADDITIF, *DCE_TEMPLATE_TYPES})
 
 
-def _mots_du_nom(file_name: str) -> str:
+def mots_du_nom(file_name: str) -> str:
     """« Lot05_Façade-ITE.pdf » → « lot05 facade ite pdf », entre deux espaces."""
     texte = unicodedata.normalize("NFKD", file_name or "")
     texte = "".join(c for c in texte if not unicodedata.combining(c)).lower()
@@ -96,8 +96,8 @@ def assign_document_lots(file_name: str, doc_type: str) -> List[str]:
         return ['all']
 
     # ── Le type décide avant le nom (bloc 2) ──────────────────────────────────
-    # CCTP et pièces à remplir (AE, DPGF, BPU, DQE, DC1…) : propres au lot que
-    # leur nom cite, sinon communs (classeur de tous les lots : l'onglet est
+    # CCTP, additifs et pièces à remplir (AE, DPGF, BPU, DQE, DC1…) : propres au lot
+    # que leur nom cite, sinon communs (classeur de tous les lots : l'onglet est
     # choisi à l'analyse). Jamais « info » : sur Gueux, le CCTP et la DPGF du
     # lot 10 « Plomberie » passaient pour un diagnostic plomb.
     if doc_type in _TYPES_DE_LOT:
@@ -108,7 +108,7 @@ def assign_document_lots(file_name: str, doc_type: str) -> List[str]:
         return ['info']
 
     # ── Autres pièces : motifs de nom, en mots entiers ────────────────────────
-    mots = _mots_du_nom(file_name)
+    mots = mots_du_nom(file_name)
     if _INFO_MOTS.search(mots) or _PLAN_MOTS.search(mots) or _PLAN_EXTENSIONS.search(file_name):
         return ['info']
 

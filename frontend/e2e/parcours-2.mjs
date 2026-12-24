@@ -86,6 +86,7 @@ function fabriquerDossiers() {
       .map((nom) => path.join(TRAVAIL, 'dce', 'pieces-separees', nom)),
     modifiees: fabriquerModifiees(path.join(TRAVAIL, 'dce')),
     reglementCorrige: path.join(TRAVAIL, 'dce', 'reglement-corrige', 'RC - Reglement de la consultation.pdf'),
+    additif: path.join(TRAVAIL, 'dce', 'Additif n°1.pdf'),
   }
 }
 
@@ -834,6 +835,7 @@ async function parcoursE(nav, dossiers) {
     await controler(ctx, 'lots', { titre: TITRES.lots, fil: FIL[1], attendues: CONSOLE_ATTENDUES.patience })
     ctx.faits.push(`${pieces.length} pièces déposées d'un coup en ${envois} envois (un refus « patientez », repris seul) ; deux lots repérés après la lecture du règlement`)
     await reglementCorrige(ctx, dossiers.reglementCorrige)
+    await additifRecu(ctx, dossiers.additif)
   } catch (e) {
     throw await echec(ctx, 'E', e)
   } finally {
@@ -861,17 +863,18 @@ async function dossierModifie(ctx, fichiers, avant) {
   ctx.faits.push(`dossier redéposé : ${fichiers.length - 1} pièces déjà là n'entrent pas deux fois, « ${changees[0].file_name} » modifiée remplace l'ancienne`)
 }
 
+const joursRestants = async (page) => Number((await page.getByText(nomCommence(REMISE.pastille)).first().innerText()).match(/\d+/)[0])
+const confirmees = async ({ page, id }) => (await api_(page, 'GET', `/api/projects/${id}/compliance`)).corps
+  .filter((e) => e.status === 'couvert').map((e) => e.exigence_text).sort().join(' ; ')
+
 /** Le lot 1 analysé, l'acheteur reporte sa remise d'une semaine : l'écran nomme la pièce, une nouvelle analyse relit le règlement. */
 async function reglementCorrige(ctx, reglement) {
   const { page } = ctx
   await premierLot(page).click()
   await bouton(page, VERBES.analyserLot).click()
   await attendreDecider(ctx)
-  const jours = async () => Number((await page.getByText(nomCommence(REMISE.pastille)).first().innerText()).match(/\d+/)[0])
-  const confirmees = async () => (await api_(page, 'GET', `/api/projects/${ctx.id}/compliance`)).corps
-    .filter((e) => e.status === 'couvert').map((e) => e.exigence_text).sort().join(' ; ')
   await api_(page, 'POST', `/api/projects/${ctx.id}/compliance/confirmer-groupe`, { groupe: 'candidature' })
-  const [remise, avant] = [await jours(), await confirmees()]
+  const [remise, avant] = [await joursRestants(page), await confirmees(ctx)]
   if (!avant) throw new Echec('règlement corrigé : aucune exigence de candidature confirmée')
 
   await etape(page, FIL[0]).click()
@@ -891,9 +894,51 @@ async function reglementCorrige(ctx, reglement) {
   await bouton(page, M.analyserDeNouveau, true).click()
   await attendreDecider(ctx)
   await message.waitFor({ state: 'hidden', timeout: 10_000 })
-  if (await jours() !== remise + 7) throw new Echec(`règlement corrigé : « ${REMISE.pastille}${await jours()} jours » après la nouvelle analyse, attendu ${remise + 7}`)
-  if (await confirmees() !== avant) throw new Echec(`règlement corrigé : exigences confirmées « ${await confirmees()} », attendu « ${avant} »`)
+  const [apres, gardees] = [await joursRestants(page), await confirmees(ctx)]
+  if (apres !== remise + 7) throw new Echec(`règlement corrigé : « ${REMISE.pastille}${apres} jours » après la nouvelle analyse, attendu ${remise + 7}`)
+  if (gardees !== avant) throw new Echec(`règlement corrigé : exigences confirmées « ${gardees} », attendu « ${avant} »`)
   ctx.faits.push(`règlement corrigé : l'écran le nomme à chaque étape, la nouvelle analyse passe la remise de ${remise} à ${remise + 7} jours et garde ${avant.split(' ; ').length} exigences confirmées`)
+}
+
+/** L'acheteur publie un additif : lui seul est lu, il l'emporte sur le règlement, et l'écran dit ce qu'il change. */
+async function additifRecu(ctx, additif) {
+  const { page } = ctx
+  const [remise, avant] = [await joursRestants(page), await confirmees(ctx)]
+  await etape(page, FIL[0]).click()
+  const [choix] = await Promise.all([page.waitForEvent('filechooser'), bouton(page, M.ajouterFichiers).click()])
+  // Par son contenu : Chromium ne lit pas « n° » dans un chemin quand la machine n'est pas en UTF-8, et le fichier se perdrait sans un mot.
+  await choix.setFiles({ name: path.basename(additif), mimeType: 'application/pdf', buffer: readFileSync(additif) })
+  const message = page.locator('[data-dossier-modifie]')
+  await message.getByText(`${M.pieceAjoutee}${path.basename(additif)}.`, { exact: true }).waitFor({ timeout: 30_000 })
+  await controler(ctx, 'additif-depose', { titre: TITRES.depot, fil: FIL[0], attendues: CONSOLE_ATTENDUES.patience })
+  await message.getByRole('link', { name: M.analyserDeNouveau, exact: true }).click()
+  await page.waitForURL(/\/lots$/, { timeout: 15_000 })
+  const debut = Date.now()
+  await bouton(page, M.analyserDeNouveau, true).click()
+  await attendreDecider(ctx)
+  const appels = appelsDepuis(debut)
+  if (appels['analyse-passe1'] !== 1 || appels['analyse-passe2'] !== 1) throw new Echec(`additif : ${JSON.stringify(appels)}, attendu un appel par passe : le reste du dossier a été relu`)
+
+  const [apres, gardees] = [await joursRestants(page), await confirmees(ctx)]
+  if (apres !== remise + 7) throw new Echec(`additif : « ${REMISE.pastille}${apres} jours » après la nouvelle analyse, attendu ${remise + 7}`)
+  if (gardees !== avant) throw new Echec(`additif : exigences confirmées « ${gardees} », attendu « ${avant} »`)
+  const changements = page.locator('section', { has: page.getByRole('heading', { name: M.changementsAcheteur, exact: true }) })
+  await changements.locator('[data-fait="exigences"]').waitFor({ timeout: 10_000 })
+  const dits = (await changements.locator('[data-fait]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '))
+  const attendus = [/^Remise des offres .* · 17 h Avant : /, /^Pénalités de retard 1\/1000 .*Avant : 1\/3000 /, /^Exigences 1 exigence ajoutée par « Additif n°1\.pdf »/]
+  if (dits.length !== attendus.length || !attendus.every((a, i) => a.test(dits[i]))) throw new Echec(`additif : l'écran dit\n${dits.join('\n')}`)
+  await changements.scrollIntoViewIfNeeded()
+  await controler(ctx, 'changements-acheteur', { titre: TITRES.decider, fil: FIL[2] })
+
+  // Le passage d'un fait se cherche au clic, dans la pièce qui le dit.
+  await changements.locator('[data-fait="penalites_retard"]').getByRole('button', { name: M.voirDansLeDossier, exact: true }).click()
+  const extrait = page.getByRole('dialog', { name: path.basename(additif), exact: true })
+  await extrait.getByText(`${M.texteExact}${path.basename(additif)}`, { exact: true }).waitFor({ timeout: 30_000 })
+  const surligne = (await extrait.locator('mark').innerText()).replace(/\s+/g, ' ')
+  if (!surligne.includes('pénalités de retard sont portées à 1/1000 du montant du marché')) throw new Echec(`additif : passage surligné « ${surligne} »`)
+  await controler(ctx, 'passage-de-l-additif', { titre: TITRES.decider, fil: FIL[2] })
+  await extrait.getByRole('button', { name: M.fermerExtrait, exact: true }).click()
+  ctx.faits.push(`additif : lui seul est lu (un appel par passe), la remise passe de ${remise} à ${apres} jours, l'écran dit les pénalités d'avant et l'exigence ajoutée, et surligne la clause dans la pièce`)
 }
 
 // ── F : deux lots menés ensemble ─────────────────────────────────────────────

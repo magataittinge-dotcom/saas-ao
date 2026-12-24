@@ -30,7 +30,7 @@ from itertools import chain, islice
 from pathlib import Path
 from typing import Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from models.project import TYPES_GRILLES_DE_PRIX
+from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX
 from services.garde_archives import controler_tableur
 from services.journaux import motif
 from services.lecture_ods import onglets_ods
@@ -171,6 +171,17 @@ def nature(valeur) -> Optional[str]:
     if _TITRE_LOT.match(t):
         return "titre_lot"   # « LOT 05 : REVÊTEMENT DE FAÇADE » au-dessus des désignations
     return None
+
+
+def porte_des_prix(texte: str) -> bool:
+    """Le texte d'un tableur (une ligne par rangée, des tabulations) a-t-il, dans un de ses onglets, l'en-tête d'un tableau de prix :
+    deux de ses colonnes au moins, côte à côte ? Dans le doute, oui. Une ligne qui pose une question n'est pas un en-tête."""
+    for ligne in texte.split("\n"):
+        roles = [nature(cellule) for cellule in ligne.split("\t") if len(cellule) <= 40]
+        colonnes = [role for role in roles if role in ("designation", "unite", "quantite", "prix")]
+        if len(colonnes) > 1 and set(colonnes) != {"designation"} and "?" not in ligne:
+            return True
+    return False
 
 
 def _entete(debut: List[Sequence]):
@@ -358,13 +369,13 @@ def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str]) -> set
 
 # ─── Liste du lot ───────────────────────────────────────────────────────────────
 
-_TYPES_SOURCES = TYPES_GRILLES_DE_PRIX | {"autre"}
+_TYPES_SOURCES = TYPES_GRILLES_DE_PRIX | {"autre", TYPE_ADDITIF}
 
 
 def _candidats(documents, lot_id: Optional[str], lots_du_rc=None) -> list:
     """Tableurs de l'acheteur pour ce lot : DPGF, BPU, DQE (même traitement,
-    décision du 25/10), ou tableur sans type reconnu (une DPGF mal nommée).
-    Jamais une pièce remplie par l'entreprise."""
+    décision du 25/10), tableur sans type reconnu (une DPGF mal nommée), ou
+    additif (une DPGF corrigée). Jamais une pièce remplie par l'entreprise."""
     retenus = []
     for doc in get_documents_for_lot(documents, lot_id, lots_du_rc):
         if getattr(doc, "is_user_completed", False):

@@ -49,7 +49,7 @@ from routers import (
     depot_entreprise,
 )
 from routers.file_serve import router as file_serve_router
-from routers.sources import router as sources_router
+from routers.sources import du_dossier as passages_router, router as sources_router
 from routers.csp_rapport import router as csp_rapport_router
 from routers.erreurs_interface import router as erreurs_interface_router
 from routers.fonctions_ia import router as fonctions_ia_router  # C1 à C4 : éteintes par défaut (services/fonctions_ia.py)
@@ -492,6 +492,7 @@ app.include_router(progress.router, prefix="/api/projects", tags=["progress"])
 app.include_router(calculators.router, prefix="/api/calculators", tags=["calculators"])
 app.include_router(file_serve_router, prefix="/api/files", tags=["files"])
 app.include_router(sources_router, prefix="/api/sources", tags=["sources"])
+app.include_router(passages_router, prefix="/api/projects", tags=["sources"])        # « Voir dans le dossier » d'un fait
 app.include_router(csp_rapport_router, prefix="/api", tags=["csp"])  # publique, plafonnée, limitée par IP
 app.include_router(erreurs_interface_router, prefix="/api", tags=["suivi"])  # publique, plafonnée, limitée par IP
 

@@ -12,13 +12,13 @@ from sqlalchemy.orm import Session, defer
 from database import get_db
 from models.memoire_config import MemoireConfig
 from models.plan_memoire import PlanMemoire
-from models.project import ProjectDocument
+from models.project import TYPE_ADDITIF, ProjectDocument
 from models.reference import Reference
 from models.team_member import TeamMember
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.plan_memoire import PlanMemoireIn
-from services import plan_fiches
+from services import additifs, plan_fiches
 from services import plan_memoire as service
 from services.audit_logger import log_action
 from services.document_tagger import get_documents_for_lot
@@ -43,15 +43,13 @@ def _plan_enregistre(db: Session, project, org_id: str, lot: str) -> Optional[Pl
 
 def _textes_du_dossier(db: Session, project, exigences: list, lot: str) -> tuple[list[dict], list[dict]]:
     """(textes à lire pour les parties annoncées, exigences pour la limite de pages), avec leur source."""
-    textes, pour_limite = [], []
-    for e in exigences:
-        source = {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page}
-        pour_limite.append({"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}})
-        if e.category in _CATEGORIES_ANNONCE:
-            textes.append({"texte": e.exigence_text, "source": source})
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
     docs = (pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
-            .filter(ProjectDocument.type.in_(("rc", "cctp"))).all())
+            .filter(ProjectDocument.type.in_(("rc", "cctp", TYPE_ADDITIF))).all())
+    pour_limite = [{"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}} for e in additifs.d_abord(exigences, docs)]
+    textes = [{"texte": e.exigence_text,
+               "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page}}
+              for e in exigences if e.category in _CATEGORIES_ANNONCE]
     retenus = get_documents_for_lot(docs, lot, ids_lots)
     # D-03 — les textes des pièces retenues en UNE requête (avant : une par pièce), dans l'ordre des pièces.
     par_id = dict(db.query(ProjectDocument.id, ProjectDocument.extracted_text)

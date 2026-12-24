@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LotCard, intituleRenomme } from '@/routes/project/StepLotSelection'
 import { phraseDocumentsAnalyses } from '@/lib/analyseLibelles'
+import { listeCriteres } from '@/lib/carteAO'
 import { TitreDepot, ZoneDepot, SUITE_DEPOT } from '@/components/depot/ZoneDepot'
 import { lire, sansCommentaires } from './outils/sources'
 
@@ -13,7 +14,7 @@ const css = lire('src/styles/pieces.css')
 
 test('Décider à 390 px : le poids tient à son signe, « sur 93 » ne se coupe pas, le lien de source a sa ligne', () => {
   assert.match(phraseDocumentsAnalyses({ analyses: 35, informations: 42, autresLots: 16 }).principale, /sur 93$/)
-  assert.match(sansCommentaires(lire('src/lib/carteAO.ts')), /\$\{texteNet\(c\.nom\)\}\\u00a0\$\{c\.poids\}\\u00a0%/)
+  assert.equal(listeCriteres([{ nom: 'Valeur technique', poids: 50 }]), 'Valeur technique\u00a050\u00a0%')
   const lien = css.match(/\.carte-ao-30s__valeur \.carte-ao-30s__source \{[^}]*\}/)?.[0] ?? ''
   assert.match(lien, /display: flex/)
   assert.doesNotMatch(lien, /underline|margin-left|color:/, 'le lien du système, au bord du texte, sans soulignement ni teinte à part')

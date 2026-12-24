@@ -127,7 +127,7 @@ export function aiguiller(reponse: Pick<ReponseSource, 'niveau' | 'format'>): Ai
 }
 
 /** Les vues proposées. `avecImages` : l'exigence existe côté serveur (loupe et page en images) ;
- *  une source de champ du bandeau n'a que le document. */
+ *  un fait du marché n'a que le passage et le document. */
 export function vuesDisponibles(
   reponse: Pick<ReponseSource, 'niveau' | 'format' | 'document'>,
   avecImages = true,
@@ -202,34 +202,4 @@ export function citationAffichee(c: Citation, max = 160): CitationAffichee {
 /** Le document est-il encore valable (URL signée à durée limitée) ? `marge` en secondes. */
 export function urlExpiree(recuA: number, expireDans: number, maintenant: number, marge = 60): boolean {
   return maintenant >= recuA + (expireDans - marge) * 1000
-}
-
-// ─── Source d'un champ du bandeau (date limite, visite, critères…) ─────────────
-
-export interface ChampSource {
-  page: number | null
-  excerpt: string | null
-}
-
-/** La réponse du panneau pour un champ du bandeau : pas d'ancre calculée (le serveur n'en a que pour
- *  les exigences), donc la page citée par l'analyse et l'extrait tel quel, sans surlignage. Les
- *  vues « image » n'existent pas pour elle ; le document s'affiche à la page citée. */
-export function reponseDeChamp(
-  piece: { id: string; file_name: string },
-  champ: ChampSource,
-  urls: { pdf: string | null; origine: string | null },
-): ReponseSource {
-  const page = champ.page && champ.page >= 1 ? champ.page : null
-  const extrait = (champ.excerpt ?? '').trim()
-  // Un classeur sans aperçu en pages (le tableau de l'acheteur) n'a ni « page » ni passage à lire ici : le panneau le dit et
-  // propose d'ouvrir la pièce (jury, tour 3 : une phrase sur une « page 1 » puis un panneau blanc).
-  const classeur = !urls.pdf && /\.(xlsx|xlsm|xls|ods|csv)$/i.test(piece.file_name)
-  return {
-    version: 1, doc_id: piece.id, page, rotation: 0, rects: [],
-    ...(classeur ? { format: 'tableur' } : {}),
-    niveau: page ? 'page' : 'aucun',
-    citation: extrait ? { avant: '', passage: extrait, apres: '' } : null,
-    cadrage: null,
-    document: { nom: piece.file_name, url: urls.pdf, origine: urls.origine, expire_dans: 900 },
-  }
 }

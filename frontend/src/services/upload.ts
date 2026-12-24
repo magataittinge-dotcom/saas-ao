@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { Document, ProjectDocument, ProjectDocumentType } from '@/types'
+import type { Document, ProjectDocument } from '@/types'
 
 export interface Remplacement { ancienne: string; nouvelle: string }
 
@@ -25,16 +25,14 @@ export const uploadService = {
     return data
   },
 
-  // Upload DCE file for a project
+  // Upload DCE file for a project. Le serveur dit ce qu'est la pièce (`_detect_doc_type`, backend/routers/projects.py).
   uploadProjectDocument: async (
     projectId: string,
     file: File,
-    type: ProjectDocumentType,
     onUploadProgress?: (progress: { loaded: number; total: number }) => void,
   ): Promise<ReponseDepot> => {
     const formData = new FormData()
     formData.append('file', file)
-    formData.append('type', type)
 
     const { data } = await api.post<ReponseDepot>(
       `/projects/${projectId}/documents`,

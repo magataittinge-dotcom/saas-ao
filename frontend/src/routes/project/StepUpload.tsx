@@ -52,16 +52,6 @@ const ORDRE_TYPES = optionsType('autre').map((o) => o.value)
 
 type Phase = 'idle' | 'uploading' | 'processing' | 'done'
 
-function detectDocType(filename: string): ProjectDocumentType {
-  const lower = filename.toLowerCase()
-  if (/\brc\b/.test(lower) || /r[eè]glement/.test(lower)) return 'rc'
-  if (/\bcctp\b/.test(lower)) return 'cctp'
-  if (/\bdpgf\b|\bbpu\b/.test(lower)) return 'dpgf'
-  if (/attri/.test(lower) || /acte.{0,6}engagement/i.test(lower)) return 'acte_engagement'
-  if (/\bplan\b|\bplans?\b/.test(lower)) return 'plan'
-  return 'autre'
-}
-
 interface Props { project: Project }
 
 export default function StepUpload({ project }: Props) {
@@ -253,9 +243,8 @@ export default function StepUpload({ project }: Props) {
         setUploading((prev) => ({ ...prev, [file.name]: true }))
         if (file.name.toLowerCase().endsWith('.zip')) hasZip = true
         try {
-          const detectedType = detectDocType(file.name)
           const result = await envoyerEnPatientant(() => uploadService.uploadProjectDocument(
-            project.id, file, detectedType,
+            project.id, file,
             ({ loaded, total }) => {
               const isComplete = total > 0 && loaded >= total
               const now = Date.now()

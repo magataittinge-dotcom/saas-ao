@@ -5,24 +5,26 @@ Construit la timeline du lot à partir des champs critiques (C5) :
     visite de site (si obligatoire et datée) → date limite des questions
     → dépôt recommandé (deadline − 24 h) → deadline.
 
-Aucune date n'est JAMAIS inventée : une étape sans date n'apparaît pas.
+Aucune date n'est JAMAIS inventée : une étape sans date n'apparaît pas, ni celle que le dossier ne donne qu'en mots
+(« sur rendez-vous », « dix jours avant la remise »).
 Les dates passées sont marquées (passed=True), pas supprimées.
 """
 from datetime import date, timedelta
 from typing import List, Optional
 
+from services.echeance import jour_de
 from services.heure_paris import aujourdhui
 
 
-def _step(sid: str, label: str, d: str, heure: Optional[str] = None,
+def _step(sid: str, label: str, jour: date, heure: Optional[str] = None,
           note: Optional[str] = None, today: Optional[date] = None) -> dict:
     return {
         "id": sid,
         "label": label,
-        "date": d,
+        "date": jour.isoformat(),
         "heure": heure,
         "note": note,
-        "passed": date.fromisoformat(d) < (today or aujourdhui()),
+        "passed": jour < (today or aujourdhui()),
     }
 
 
@@ -36,37 +38,31 @@ def build_retroplanning(critical_fields: dict, today: Optional[date] = None) -> 
 
     # ── Visite de site — uniquement si OBLIGATOIRE et datée ──────────────────
     visite = _value("visite_site") or {}
-    if visite.get("statut") == "obligatoire" and visite.get("date"):
+    if visite.get("statut") == "obligatoire" and (jour := jour_de(visite)):
         steps.append(_step(
-            "visite", "Visite de site obligatoire", visite["date"], today=today,
+            "visite", "Visite de site obligatoire", jour, today=today,
         ))
 
     # ── Date limite des questions ─────────────────────────────────────────────
-    questions = _value("date_limite_questions")
-    if questions:
+    if jour := jour_de({"date": _value("date_limite_questions")}):
         steps.append(_step(
-            "questions", "Dernier jour pour poser vos questions", questions, today=today,
+            "questions", "Dernier jour pour poser vos questions", jour, today=today,
         ))
 
     # ── Dépôt recommandé (J−1) puis deadline ──────────────────────────────────
     remise = _value("date_limite_remise") or {}
-    if remise.get("date"):
-        try:
-            deadline_date = date.fromisoformat(remise["date"])
-        except ValueError:
-            deadline_date = None
-        if deadline_date:
-            steps.append(_step(
-                "depot_recommande",
-                "Dépôt recommandé",
-                (deadline_date - timedelta(days=1)).isoformat(),
-                note="Les plateformes de dépôt saturent le dernier jour — visez la veille.",
-                today=today,
-            ))
-            steps.append(_step(
-                "deadline", "Remise des offres", deadline_date.isoformat(),
-                heure=remise.get("heure"), today=today,
-            ))
+    if jour := jour_de(remise):
+        steps.append(_step(
+            "depot_recommande",
+            "Dépôt recommandé",
+            jour - timedelta(days=1),
+            note="Les plateformes de dépôt saturent le dernier jour — visez la veille.",
+            today=today,
+        ))
+        steps.append(_step(
+            "deadline", "Remise des offres", jour,
+            heure=remise.get("heure"), today=today,
+        ))
 
     steps.sort(key=lambda s: s["date"])
     return steps

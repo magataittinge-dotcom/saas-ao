@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { lireProjet } from '@/hooks/useProject'
 import { annoncesDeFin, lotOuvert, TOUT_LE_DOSSIER, travaux, type Travail } from '@/lib/lotsSuivis'
 import { oublierLeLot } from '@/lib/relireAO'
+import { oublierLesSources } from '@/services/sources'
 import type { Project } from '@/types'
 
 /**
@@ -21,15 +22,30 @@ export function poserAO(client: QueryClient, ao: Project): void {
   try { client.setQueryData<Project>(['projects', ao.id], ao) } finally { gesteDIci = false }
 }
 
-/** Le serveur a dit « lancée » : l'AO est relu avant d'ouvrir l'écran suivant. Une relecture partie avant le lancement ne compte plus. */
+/** Une analyse ou une rédaction change presque tout ce qui a été lu d'un AO, « Mes AO », l'accueil et la jauge de l'abonnement. */
+function perimer(client: QueryClient, id: string, refetchType?: 'none'): void {
+  oublierLesSources()
+  void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id), refetchType })
+  void client.invalidateQueries({ queryKey: ['projects'], exact: true })
+  void client.invalidateQueries({ queryKey: ['dashboard-stats'] })
+  void client.invalidateQueries({ queryKey: ['billing-quota'] })
+}
+
+/** Le serveur a dit « lancée » : l'AO est relu avant d'ouvrir l'écran suivant. Une relecture partie avant le lancement ne compte plus,
+ *  et rien de ce qui a été lu avant ne reste : courte (un additif seul), l'analyse peut finir sans qu'on l'ait vue en cours. Ce qui
+ *  est affiché se relit alors tout de suite ; sinon, à sa fin. */
 export async function relireApresLancement(client: QueryClient, id: string): Promise<void> {
   const deLAO = { queryKey: ['projects', id], exact: true }
   await client.cancelQueries(deLAO)
+  let enCours = true
   try {
-    poserAO(client, await lireProjet(id))
+    const ao = await lireProjet(id)
+    poserAO(client, ao)
+    enCours = Object.keys(travaux(ao)).length > 0
   } catch {
     void client.invalidateQueries(deLAO)     // l'analyse est lancée : l'écran suivant s'ouvre, et le relit
   }
+  perimer(client, id, enCours ? 'none' : undefined)
 }
 
 /**
@@ -55,10 +71,7 @@ export function suivreLesAO(client: QueryClient, annoncer: (message: string, ton
     }
     const finis = Object.fromEntries(Object.entries(avant.travaux).filter(([lot, travail]) => vu.travaux[lot] !== travail))
     if (Object.keys(finis).length === 0) return
-    void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id) })
-    void client.invalidateQueries({ queryKey: ['projects'], exact: true })
-    void client.invalidateQueries({ queryKey: ['dashboard-stats'] })
-    void client.invalidateQueries({ queryKey: ['billing-quota'] })
+    perimer(client, id)
     if (affiche) for (const { message, ton } of annoncesDeFin(finis, ao)) annoncer(message, ton)
   })
 }
