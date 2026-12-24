@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import PurePath
 
 from services.checklist_typology import PIECES, ChecklistLine
-from services.document_tagger import _mots_du_nom, _normalize_lot_num, est_commune, get_documents_for_lot, rattache_au_lot
+from services.document_tagger import _normalize_lot_num, est_commune, get_documents_for_lot, mots_du_nom, rattache_au_lot
 
 # Formulaire de la liste → type de la trame remise par l'acheteur (ProjectDocument.type).
 TRAMES = {
@@ -105,7 +105,7 @@ def _format(trame) -> int:
 
 
 def _mots(trame) -> frozenset[str]:
-    mots = re.findall(r"[a-z]+|\d+", _mots_du_nom(PurePath(trame.file_name).stem))
+    mots = re.findall(r"[a-z]+|\d+", mots_du_nom(PurePath(trame.file_name).stem))
     return frozenset(m.lstrip("0") or "0" for m in mots) or frozenset([trame.file_name])
 
 

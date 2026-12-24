@@ -18,11 +18,12 @@ from services.jetons import ligne_jetons, ligne_jetons_interrompu
 from services.ai import modeles
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
-from models.project import TYPE_AE, TYPES_GRILLES_DE_PRIX
+from models.project import TYPE_ADDITIF, TYPE_AE, TYPES_GRILLES_DE_PRIX
+from services import additifs
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
-from services.dpgf_ouvrages import est_tableur
 from services.journaux import motif
 from services.nom_client import nom_du_client
+from services.pieces_lues import envoyable
 import logging
 
 logger = logging.getLogger(__name__)
@@ -379,6 +380,17 @@ _MAX_DCE_CHARS = 90_000
 _MAX_PAR_PIECE = {"rc": 8_000, "cctp": 55_000}
 _MAX_AUTRE_PIECE = 5_000
 _MAX_OUVRAGES = 15_000
+_MAX_ADDITIF, _MAX_ADDITIFS = 10_000, 20_000
+
+
+def _additifs_en_tete(docs: list) -> list[str]:
+    """Les additifs, avant les pièces qu'ils corrigent, du plus ancien au plus récent ; s'ils sont trop longs, les plus récents."""
+    gardes, reste = [], _MAX_ADDITIFS
+    for doc in reversed(additifs.dans_l_ordre(d for d in docs if envoyable(d))):
+        extrait = doc.extracted_text[:min(_MAX_ADDITIF, reste)]
+        reste -= len(extrait)
+        gardes += [additifs.entete(doc, docs) + extrait] if extrait else []
+    return gardes[::-1]
 
 
 def texte_dce_pour_memoire(all_docs: list, ouvrages_dpgf: str | None = None) -> str:
@@ -389,8 +401,7 @@ def texte_dce_pour_memoire(all_docs: list, ouvrages_dpgf: str | None = None) -> 
     entrees = []   # (priorité, rang, en-tête, texte, plafond)
     for rang, doc in enumerate(all_docs):
         type_ = doc.type or "autre"
-        if (not doc.extracted_text or getattr(doc, "is_user_completed", False)
-                or type_ in TYPES_GRILLES_DE_PRIX or est_tableur(doc.file_name)):
+        if type_ in TYPES_GRILLES_DE_PRIX or type_ == TYPE_ADDITIF or not envoyable(doc):
             continue
         libelle = type_.upper() if type_ != "autre" else "DOCUMENT"
         entrees.append((_PRIORITE_DCE.get(type_, 5), rang, f"=== {libelle} — {doc.file_name} ===\n",
@@ -399,7 +410,8 @@ def texte_dce_pour_memoire(all_docs: list, ouvrages_dpgf: str | None = None) -> 
         entrees.append((_PRIORITE_OUVRAGES, -1, "", ouvrages_dpgf, _MAX_OUVRAGES))
     entrees.sort(key=lambda e: (e[0], e[1]))
 
-    parts, total = [], 0
+    parts = _additifs_en_tete(all_docs)
+    total = sum(map(len, parts))
     for _priorite, _rang, entete, texte, plafond in entrees:
         reste = _MAX_DCE_CHARS - total
         if reste <= 0:

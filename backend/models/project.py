@@ -30,6 +30,7 @@ DCE_REFERENCE_TYPES = [
     "dt",           # DT concessionnaires (ENEDIS, GRDF, ORANGE, SIEM, CUGR…)
     "pgc_sps",      # Plan Général de Coordination SPS
     "planning",     # planning prévisionnel / travaux / DCE / chantier
+    "additif",      # additif, rectificatif, réponses aux questions : publié pendant la consultation (services/additifs.py)
     "autre",
 ]
 
@@ -40,11 +41,12 @@ PROJECT_DOC_TYPES = DCE_REFERENCE_TYPES + DCE_TEMPLATE_TYPES
 # valides (CHECK project_documents_type_check) : le code passe par ces noms.
 TYPE_AE = "acte_engagement_template"
 TYPE_DPGF = "dpgf_template"
+TYPE_ADDITIF = "additif"
 # Grilles de prix : leur texte brut ne part jamais à l'IA (décision de Mohamed,
 # 25/10/2026 : jamais le tableur brut, jamais une colonne de prix ou de montant).
 TYPES_GRILLES_DE_PRIX = frozenset({TYPE_DPGF, "bpu_template", "dqe_template"})
 # Pièces lues dès la première phase d'extraction, quelle que soit leur taille.
-TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF})
+TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF})
 
 # Le texte d'un gros PDF pas encore lu commence ainsi, jusqu'à la fin de sa lecture.
 TEXTE_PROVISOIRE = "[document volumineux"

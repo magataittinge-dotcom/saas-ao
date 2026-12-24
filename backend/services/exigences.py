@@ -67,7 +67,7 @@ def exigences_pour_memoire(db: Session, project, lot: Optional[str] = None) -> l
     )
 
 
-def _forme(texte: Optional[str]) -> str:
+def forme(texte: Optional[str]) -> str:
     """Sans casse, accents ni ponctuation."""
     return " ".join(re.findall(r"[a-z0-9]+", sans_accents(texte).lower()))
 
@@ -83,9 +83,9 @@ def rapprocher(relevees: list[dict], rangees: list) -> list:
         groupes = defaultdict(lambda: ([], []))
         for cote, exigences, prises in ((0, lues, set(trouvees)), (1, anciennes, set(trouvees.values()))):
             for rang, exigence in enumerate(exigences):
-                forme = _forme(exigence[compare])
-                if forme and rang not in prises:
-                    groupes[forme, frozenset(re.findall(r"\d+", f"{exigence}"))][cote].append(rang)
+                dite = forme(exigence[compare])
+                if dite and rang not in prises:
+                    groupes[dite, frozenset(re.findall(r"\d+", f"{exigence}"))][cote].append(rang)
         for rangs_lus, rangs_anciens in groupes.values():
             if compare == 0 or len(rangs_lus) == len(rangs_anciens) == 1:
                 trouvees.update(zip(rangs_lus, rangs_anciens))

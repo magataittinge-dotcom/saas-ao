@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models.organization import Organization
+from models.project import TYPE_ADDITIF
 from models.user import User
 from routers.auth import get_auth_user
+from services import additifs
 from services.ai.dtu_autorises import regle_dtu
 from services.checklist_builder import lignes_du_dossier
 from services.exigences import exigences_pour_memoire
@@ -69,7 +71,7 @@ def relire_mon_memoire(
     lues = exigences_pour_memoire(db, project)
     exigences = [
         {"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}}
-        for e in lues
+        for e in additifs.d_abord(lues, docs)
     ]
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     relecture = relire_memoire(
@@ -87,11 +89,12 @@ def relire_mon_memoire(
 
 
 def _exigences_reliees(contenu, lues, docs) -> dict:
-    """B4 — les exigences de contenu technique du RÈGLEMENT (document source de type « rc » ; tous les documents si
-    aucun RC n'est typé), dans l'ordre de ses pages, reliées au paragraphe du mémoire qui les traite."""
+    """B4 — les exigences de contenu technique du RÈGLEMENT et de ses additifs (tous les documents si aucun RC n'est typé),
+    dans l'ordre des pages, reliées au paragraphe du mémoire qui les traite."""
     from services.exigences_memoire import relier_exigences, resume
 
     noms_rc = {d.file_name for d in docs if (d.type or "") == "rc"}
+    noms_rc |= {d.file_name for d in docs if noms_rc and d.type == TYPE_ADDITIF}
     du_rc = [e for e in lues if e.source_document and (not noms_rc or e.source_document in noms_rc)]
     du_rc.sort(key=lambda e: e.source_page if e.source_page is not None else 10_000)
     exigences = [{"id": e.id, "texte": e.exigence_text, "categorie": e.category,

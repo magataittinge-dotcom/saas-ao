@@ -14,6 +14,7 @@ Champ absent du CCAP → ligne omise (jamais de « non trouvé » anxiogène).
 import re
 from typing import List, Optional
 
+from services import additifs
 from services.critical_fields import _find_in_docs  # helper de sourcing partagé
 
 _AVANCE_CTX = re.compile(r'avance[^.]{0,150}?(\d{1,2}(?:[.,]\d)?)\s*%', re.DOTALL)
@@ -62,7 +63,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
             f"{avance_pct} % du montant du marché",
             "Somme versée au démarrage, avant tout travail facturé — elle se "
             "rembourse ensuite sur vos situations.",
-            source,
+            additifs.source(infos, "conditions_paiement.avance_pct") or source,
         ))
 
     # ── Délai de paiement ─────────────────────────────────────────────────────
@@ -76,7 +77,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
             f"{delai} jours",
             "Temps maximum entre votre facture (situation) et le virement de "
             "l'acheteur public.",
-            source,
+            additifs.source(infos, "conditions_paiement.delai_jours") or source,
         ))
 
     # ── Retenue de garantie ───────────────────────────────────────────────────
@@ -105,7 +106,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
             "retenue_garantie", "Retenue de garantie",
             f"{rg_pct} % de chaque situation",
             explication,
-            source,
+            additifs.source(infos, "retenue_garantie_pct") or source,
         ))
 
     # ── Pénalités de retard ───────────────────────────────────────────────────
@@ -123,7 +124,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
             f"{retard}{plafond_txt}",
             "Montant retenu automatiquement par jour de dépassement du délai "
             "contractuel.",
-            source or plafond_source,
+            additifs.source(infos, "penalites_retard") or source or plafond_source,
         ))
 
     # ── Révision de prix ──────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from config import get_settings
 from services.jetons import ligne_jetons, ligne_jetons_interrompu, transmettre  # transmettre : la collecte des jetons suit les fils (S-01)
 from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
+from services.additifs import lire_entete
 from schemas.compliance import RequirementFromAI
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
@@ -428,7 +429,9 @@ class DCEAnalyzer:
         role: str = ROLE_PASSE_1,
     ) -> dict:
         """Exécute une passe en découpant chaque document en tranches si besoin,
-        puis FUSIONNE et DÉDUPLIQUE les exigences.
+        puis FUSIONNE et DÉDUPLIQUE les exigences. Les faits et les critères lus
+        dans un additif ne se fondent pas dans ceux du dossier : ils sont rendus à
+        part, tranche par tranche (`additifs`), pour les corriger (services/additifs.py).
 
         Corrige la troncature : 100 % de chaque document est analysé, sans perte
         silencieuse. Si > 1 tranche, un avertissement est loggé et le nombre de
@@ -475,15 +478,16 @@ class DCEAnalyzer:
                                    project_id, progress_cb=cb, role=role)
 
         # Cas nominal : un seul appel (document(s) sous le seuil de tranche).
-        if n == 1:
+        if n == 1 and not lire_entete(call_texts[0]):
             return _appel(call_texts[0], label, _tranche_cb(0))
 
         # Document(s) volumineux → plusieurs tranches.
-        logger.warning(
-            "[%s] document volumineux → analyse en %d tranches (chunking, aucune perte)",
-            label, len(call_texts),
-        )
-        print(f"[DCE Analyzer] [{label}] CHUNKING : {n} tranches", flush=True)
+        if n > 1:
+            logger.warning(
+                "[%s] document volumineux → analyse en %d tranches (chunking, aucune perte)",
+                label, len(call_texts),
+            )
+            print(f"[DCE Analyzer] [{label}] CHUNKING : {n} tranches", flush=True)
 
         # ── Parallélisation cache-friendly : la 1re tranche part SEULE
         # (elle écrit le prompt cache system+skills), les suivantes en
@@ -505,15 +509,22 @@ class DCEAnalyzer:
 
         merged: list[dict] = []
         criteres: list = []
+        faits: list = []
+        additifs: list = []
         partial = False
         for i in range(n):
             sub = subs.get(i) or {}
             merged.extend(sub.get("requirements", []))
-            if not criteres and sub.get("criteres_jugement"):
-                criteres = sub["criteres_jugement"]
             if sub.get("partial_analysis"):
                 partial = True
-        infos = fusionner_infos_marche([(subs.get(i) or {}).get("infos_marche") for i in range(n)])
+            if lire_entete(call_texts[i]):
+                additifs.append({"texte": call_texts[i], "infos_marche": sub.get("infos_marche"),
+                                 "criteres_jugement": sub.get("criteres_jugement")})
+                continue
+            faits.append(sub.get("infos_marche"))
+            if not criteres and sub.get("criteres_jugement"):
+                criteres = sub["criteres_jugement"]
+        infos = fusionner_infos_marche(faits)
 
         deduped = _dedup_requirements(merged)
         print(
@@ -527,6 +538,8 @@ class DCEAnalyzer:
             "infos_marche": infos,
             "chunked_passes": len(call_texts),
         }
+        if additifs:
+            result["additifs"] = additifs
         if partial:
             result["partial_analysis"] = True
         return result

@@ -24,7 +24,7 @@ from typing import Iterable, Iterator, Optional
 from sqlalchemy.orm import Session
 
 from models.compliance_item import ComplianceItem
-from models.project import ProjectDocument
+from models.project import TYPE_ADDITIF, ProjectDocument
 from services import file_storage
 from services import tableur_ancre
 from services.pdf_ancre import VERSION, calculer_ancres
@@ -70,6 +70,8 @@ def trouver_piece(source_document: Optional[str], pieces: Iterable[ProjectDocume
         pieces = get_documents_for_lot(pieces, lot, lots_du_rc)
     for p in pieces:
         type_, nom = (p.type or "").lower(), (p.file_name or "").lower()
+        if type_ == TYPE_ADDITIF:       # « Additif au règlement.pdf » n'est pas le RC
+            continue
         if (base == type_
                 or (base in _ALIAS_RC and (type_ == "rc" or any(m in nom for m in ("règlement", "reglement", "_rc", " rc"))))
                 or (base == "cctp" and (type_ == "cctp" or "cctp" in nom))
@@ -80,7 +82,8 @@ def trouver_piece(source_document: Optional[str], pieces: Iterable[ProjectDocume
                 or (base == "cadre de réponse" and "cadre" in nom)
                 or (len(base) > 2 and base in nom)):
             return p
-    return None
+    additifs = [p for p in pieces if p.type == TYPE_ADDITIF and len(base) > 2 and (p.file_name or "").lower().startswith(base)]
+    return additifs[0] if len(additifs) == 1 else None
 
 
 def chemin_pdf(piece: ProjectDocument) -> Optional[Path]:

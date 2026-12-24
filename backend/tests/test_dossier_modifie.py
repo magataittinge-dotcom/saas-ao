@@ -461,7 +461,7 @@ def test_ce_qui_a_change_se_lit_sans_relire_un_texte(db):
     sa.event.listen(db.get_bind(), "before_cursor_execute", lambda *a: requetes.append(a[2]))
     assert depuis_l_analyse(db, projet) == (False, {"all": [{"nom": "CCTP.pdf", "quoi": "version"}]})
     assert len(requetes) == 2, requetes                 # la photo de l'analyse, les pièces
-    assert not re.search(r"\bextracted_text\b(?! IS )", requetes[1])
+    assert not re.search(r"(?<!AS )\bextracted_text\b(?! IS | END AS )", requetes[1]), "sauf celui d'un additif en tableur (CASE … END)"
 
 
 def test_la_migration_0047_donne_leur_empreinte_aux_pieces_deja_lues(moteur):  # noqa: F811

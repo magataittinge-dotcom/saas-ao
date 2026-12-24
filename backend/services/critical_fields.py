@@ -7,6 +7,8 @@ Pour chaque lot analysé, produit des champs structurés avec leur source :
 Priorité aux données déjà extraites par l'analyse (infos_marche,
 criteres_jugement) ; à défaut, extraction regex CIBLÉE sur le RC/CCAP.
 Un champ absent du DCE vaut null EXPLICITE — jamais inventé.
+Un fait qu'un additif a changé a pour source le passage de l'additif
+(services/additifs.py).
 
 Limite connue : les textes extraits ne conservent pas les frontières de
 pages → source.page est null pour les champs localisés par regex ; le
@@ -206,6 +208,12 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
     return _heure_ecrite(m) if m and m.start() - anchor_end < 30 else None
 
 
+def _heure_maintenue(excerpt: str, heure: Optional[str]) -> Optional[str]:
+    """L'heure du règlement, quand l'additif qui reporte la remise n'en donne pas d'autre."""
+    ecrites = {_heure_ecrite(m) for m in _HEURE.finditer(_strip_accents(excerpt.lower()))}
+    return heure if ecrites <= {heure} else None
+
+
 _QUESTIONS_CTX = re.compile(
     r'(?:questions|renseignements?\s+complementaires?|demandes?\s+de\s+renseignements?)'
     r'[^.]{0,250}?(?:au\s+plus\s+tard\s+le|avant\s+le|jusqu\'?au)\s*'
@@ -235,6 +243,7 @@ _PENALITE_CTX = re.compile(
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
+    from services import additifs
     infos = infos_marche or {}
 
     # ── Deadline de remise (analyse d'abord, heure via regex) ────────────────
@@ -244,11 +253,13 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     m, source = _find_in_docs(docs, _REMISE_CTX)
     if raw_deadline:
         parsed = parse_french_date(raw_deadline)
-        remise_source = source or _locate_value(docs, raw_deadline)
-        remise_value = {
-            "date": parsed.isoformat() if parsed else raw_deadline,
-            "heure": _time_near_date((remise_source or {}).get("excerpt", ""), parsed),
-        }
+        reportee = additifs.source(infos, "date_limite_reponse")
+        remise_source = reportee or source or _locate_value(docs, raw_deadline)
+        heure = _time_near_date((remise_source or {}).get("excerpt", ""), parsed)
+        if reportee and source and not heure:
+            avant = parse_french_date(infos["additifs"]["date_limite_reponse"]["avant"] or "")
+            heure = _heure_maintenue(reportee["excerpt"], avant and _time_near_date(source["excerpt"], avant))
+        remise_value = {"date": parsed.isoformat() if parsed else raw_deadline, "heure": heure}
     elif m:
         parsed = parse_french_date(m.group(1))
         if parsed:
@@ -266,7 +277,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     parsed_raw = parse_french_date(raw_questions) if raw_questions else None
     if parsed_raw:
         questions_value = parsed_raw.isoformat()
-        questions_source = _locate_value(docs, raw_questions)
+        questions_source = additifs.source(infos, "date_limite_questions") or _locate_value(docs, raw_questions)
     else:
         from services.date_questions import trouver_date_questions
         pieces = [(d.file_name, getattr(d, "extracted_text", None) or "")
@@ -301,8 +312,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         parsed = parse_french_date(visite_details)
         if parsed:
             visite_date = parsed.isoformat()
-    visite_source = None
-    if visite_date is None:
+    visite_source = additifs.source(infos, "visite_site.date") or additifs.source(infos, "visite_site.obligatoire")
+    if visite_date is None and visite_source is None:
         m, source = _find_in_docs(docs, _VISITE_DATE_CTX)
         if m:
             parsed = parse_french_date(m.group(1))
@@ -320,15 +331,15 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
 
     # ── Critères de notation (analyse) ───────────────────────────────────────
     criteres_value = criteres_jugement or None
-    criteres_source = None
-    if criteres_value:
+    criteres_source = additifs.source(infos, additifs.CRITERES)
+    if criteres_value and not criteres_source:
         m, criteres_source = _find_in_docs(
             docs, re.compile(r'jugement\s+des\s+offres|criteres?\s+d[e\']\s*(?:attribution|jugement)'),
         )
 
     # ── Pénalités : montant/jour + plafond ───────────────────────────────────
     penalites_value = None
-    penalites_source = None
+    penalites_source = additifs.source(infos, "penalites_retard")
     retard = infos.get("penalites_retard")
     if not retard:
         m, source = _find_in_docs(docs, _PENALITE_CTX, doc_types=("ccap", "rc"))
@@ -345,7 +356,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
 
     # ── Délai d'exécution ─────────────────────────────────────────────────────
     delai_value = infos.get("duree_marche") or None
-    delai_source = _locate_value(docs, delai_value or "", ("ccap", "rc")) if delai_value else None
+    delai_source = additifs.source(infos, "duree_marche") or _locate_value(docs, delai_value or "", ("ccap", "rc"))
     if delai_source is None and delai_value:
         m, delai_source = _find_in_docs(
             docs, re.compile(r'delai\s+d[\'e]\s*execution[^.]{0,120}'), ("ccap", "rc"),

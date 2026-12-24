@@ -19,7 +19,7 @@ from models.project import TYPE_DPGF, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services import activite_ao, couts_ia, plafonds_ia, points_eclaircir as pe
+from services import activite_ao, additifs, couts_ia, plafonds_ia, points_eclaircir as pe
 from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
@@ -27,6 +27,7 @@ from services.document_tagger import get_documents_for_lot
 from services.echeance import echeance_de, jour_de
 from services.jetons import ligne_jetons
 from services.journaux import motif
+from services.pieces_lues import envoyable
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project as _get_project_or_404
 from services.rate_limit import limiter
@@ -83,8 +84,10 @@ def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str]) -> list[t
 
 
 def lire_date_questions(db: Session, project: Project) -> dict:
-    """Le dernier jour des questions, lu dans le RC puis le CCAP ; un délai « N jours avant la remise » se compte depuis la date
-    de remise retenue."""
+    """Le dernier jour des questions : celui qu'un additif a changé, sinon lu dans le RC puis le CCAP ; un délai « N jours avant la
+    remise » se compte depuis la date de remise retenue."""
+    if corrigee := additifs.date_des_questions(project.infos_marche):
+        return corrigee
     pieces = pieces_recues(db, project.id, ProjectDocument.file_name, ProjectDocument.extracted_text).filter(
         ProjectDocument.type.in_(("rc", "ccap")),
     ).order_by(ProjectDocument.type.desc(), ProjectDocument.uploaded_at, ProjectDocument.id).all()      # le RC d'abord
@@ -119,7 +122,9 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
     try:
         # Comptée dès le départ (plafond ci-dessus), même si l'appel échoue ensuite.
         log_action(db, user, ACTION, target_type="project", target_id=project_id)
-        extraits = pe.selectionner_extraits(pieces)
+        publies = [d for d in get_documents_for_lot(docs, project.selected_lot) if envoyable(d)]
+        publie = pe.deja_publie([(d.file_name, d.extracted_text) for d in additifs.dans_l_ordre(publies)])
+        extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie))
         org_id = user.organization_id
         faits = pe.faits_connus(project.criteres_jugement, project.infos_marche)
         texts: dict[str, str] = {}
@@ -132,7 +137,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         points: list[dict] = []
         if extraits:
             try:
-                bruts, usage = await asyncio.to_thread(pe.appeler_haiku, pe.construire_message(extraits, faits))
+                bruts, usage = await asyncio.to_thread(pe.appeler_haiku, pe.construire_message(extraits, faits, publie))
             except Exception as e:
                 logger.error("points à éclaircir projet %s : appel Haiku en échec : %s", project_id, motif(e))
                 raise HTTPException(status_code=503, detail=MSG_IA)
