@@ -788,15 +788,17 @@ async def upload_filled_dpgf(
         # R8 — parse openpyxl/xlrd hors event-loop (règle WSL2).
         verification = await asyncio.to_thread(check_dpgf, local_path)
 
-    # Save to project
-    db.refresh(project, with_for_update=True)
-    ancien = project.dpgf_remplie_url
-    project.dpgf_remplie_url = file_url
-    project.dpgf_remplie_name = nom
-    project.dpgf_remplie_check = verification
-    db.commit()
-    if ancien:      # remplacé : plus rien ne le désigne, il resterait sur le disque jusqu'à la purge de l'AO
-        await asyncio.to_thread(_storage.delete_local, ancien)
+    def ranger() -> None:       # dans un fil : la ligne de l'AO peut être tenue par une autre demande
+        db.refresh(project, with_for_update=True)
+        ancien = project.dpgf_remplie_url
+        project.dpgf_remplie_url = file_url
+        project.dpgf_remplie_name = nom
+        project.dpgf_remplie_check = verification
+        db.commit()
+        if ancien:      # remplacé : plus rien ne le désigne, il resterait sur le disque jusqu'à la purge de l'AO
+            _storage.delete_local(ancien)
+
+    await asyncio.to_thread(ranger)
 
     return {
         "file_name": nom,

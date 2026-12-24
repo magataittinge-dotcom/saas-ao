@@ -88,6 +88,15 @@ def etat_des_cases(
     return {"cases": etats(db, user.organization_id, rubrique)}
 
 
+def _inscrire(db: Session, doc: Document, lecture: LectureDepot) -> None:
+    """La pièce et sa lecture, validées ensemble. Dans un fil : la base peut faire attendre."""
+    db.add(doc)
+    db.flush()
+    lecture.document_id = doc.id
+    db.add(lecture)
+    db.commit()
+
+
 @router.post("/{case_id}")
 @limiter.limit("20/minute")
 async def deposer(
@@ -148,21 +157,13 @@ async def deposer(
             resultats.append(_refus(nom, exc))
             continue
 
-        type_piece = _type_de_la_piece(case, nom)
-        doc = Document(
-            organization_id=org_id, type=type_piece,
-            category=case.categorie, file_url=file_url, file_name=nom,
-            status=compute_document_status(type_piece, None),
-            rubrique_entreprise=case.rubrique, case_depot=case.id,
-        )
-        db.add(doc)
-        db.flush()
         # Plafonds de la lecture (appels du jour, dépense du mois, file) : au-delà, le fichier reste au coffre-fort,
         # sans lecture, et sera lu quand la place reviendra.
         raison = depot_budget.raison_de_report(db, org_id)
         # G6 — même pré-vol que l'analyse et le mémoire (jamais de SDK dans la boucle d'événements : to_thread). S'il
         # échoue, le fichier reste au coffre-fort, aucun appel ne part, et l'état « echec » (qui ne bloque pas le
-        # redépôt) porte la phrase « Lecture indisponible ».
+        # redépôt) porte la phrase « Lecture indisponible ». AVANT la première écriture : aucun verrou de la base n'est
+        # gardé pendant cette attente.
         indisponible = False
         if not raison:
             if ia_disponible is None:
@@ -176,12 +177,18 @@ async def deposer(
             etat, message = "echec", MESSAGE_LECTURE_INDISPONIBLE
         else:
             etat, message = ("differee", depot_budget.MESSAGES[raison]) if raison else ("en_lecture", None)
+        type_piece = _type_de_la_piece(case, nom)
+        doc = Document(
+            organization_id=org_id, type=type_piece,
+            category=case.categorie, file_url=file_url, file_name=nom,
+            status=compute_document_status(type_piece, None),
+            rubrique_entreprise=case.rubrique, case_depot=case.id,
+        )
         lecture = LectureDepot(
-            organization_id=org_id, document_id=doc.id, case_depot=case.id, rubrique=case.rubrique,
+            organization_id=org_id, case_depot=case.id, rubrique=case.rubrique,
             sha256=empreinte, etat=etat, message=message,
             terminee_le=datetime.utcnow() if indisponible else None)
-        db.add(lecture)
-        db.commit()
+        await asyncio.to_thread(_inscrire, db, doc, lecture)
         # Jamais le nom du fichier dans le journal : un CV ou une liste du personnel peut porter un nom de personne.
         log_action(db, user, "depot.upload", target_type="document", target_id=doc.id,
                    extra={"case": case.id, "rubrique": case.rubrique, "type": type_piece})

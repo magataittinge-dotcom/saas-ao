@@ -204,18 +204,8 @@ async def upload_completed_template(
         if template:
             doc_type = template.type
 
-    pd = ProjectDocument(
-        project_id=project_id,
-        type=doc_type,
-        file_url=file_url,
-        file_name=safe_name,
-        file_size=file_size,
-        is_user_completed=True,
-    )
-    db.add(pd)
-    db.flush()  # need pd.id before updating item
-
-    item.completed_project_doc_id = pd.id
+    # Les contrôles lisent le fichier hors de la boucle : ils passent AVANT la première écriture envoyée à la base, qui ne
+    # garde ainsi aucun verrou pendant qu'ils tournent (tests/test_api_jamais_figee.py).
     item.marquer_depose(user)
     item.status = "present"
     if item.details:
@@ -232,7 +222,7 @@ async def upload_completed_template(
             # R8 — parse openpyxl/xlrd hors event-loop (règle WSL2).
             report = await asyncio.to_thread(check_dpgf, abs_path)
         except Exception as exc:
-            logger.warning("Contrôle DPGF impossible (pièce %s) : %s", pd.id, motif(exc))
+            logger.warning("Contrôle DPGF impossible (ligne %s) : %s", item_id, motif(exc))
             report = None
         if report is not None:
             if report.get("valid") and not report.get("nb_lignes_vides"):
@@ -251,8 +241,22 @@ async def upload_completed_template(
                     + (f" — {warnings_txt}" if warnings_txt else "")
                 )
 
-    db.commit()
-    db.refresh(item)
+    def ranger() -> None:       # dans un fil : la ligne de l'AO peut être tenue par une autre demande
+        pd = ProjectDocument(
+            project_id=project_id,
+            type=doc_type,
+            file_url=file_url,
+            file_name=safe_name,
+            file_size=file_size,
+            is_user_completed=True,
+        )
+        db.add(pd)
+        db.flush()  # need pd.id before updating item
+        item.completed_project_doc_id = pd.id
+        db.commit()
+        db.refresh(item)
+
+    await asyncio.to_thread(ranger)
     return item
 
 

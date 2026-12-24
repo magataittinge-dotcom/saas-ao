@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import json
 import logging
@@ -22,7 +21,7 @@ from models.document import Document
 from routers.auth import get_auth_user
 from services import budget_ia, registre_essais
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_available
+from services.ai.api_preflight import exiger_service_ia
 from services.ai.dce_analyzer import (
     DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
 )
@@ -105,7 +104,7 @@ def _date_courte(iso: str | None) -> str | None:
     return f"{iso[8:10]}/{iso[5:7]}/{iso[0:4]}"
 
 
-async def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
+def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
     """Ce que le lancement et l'estimation partagent : documents du projet, lots demandés (refus 400/422 identiques),
     textes des passes. Rend (documents, lot_ids, texte de la passe 1, spécification par lot, fichiers tronqués)."""
     all_docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
@@ -124,12 +123,8 @@ async def _preparer_textes(project, project_id: str, payload, db: Session) -> tu
         )
     lot_names = {l.get("id"): l.get("nom") for l in (project.lots_detectes or [])}
 
-    # Textes des passes, construits dans un thread : la liste des ouvrages lit
-    # la DPGF (tableur) sur le disque — jamais dans la boucle d'événements (B2).
-    pass1_text, lot_specs, truncated_files = await asyncio.to_thread(
-        _build_texts, all_docs, lot_ids, lot_names,
-        project.selected_lot, project.selected_lot_name,
-    )
+    pass1_text, lot_specs, truncated_files = _build_texts(
+        all_docs, lot_ids, lot_names, project.selected_lot, project.selected_lot_name)
 
     if not pass1_text and not any(s["pass2_text"] or s["pass2_commun"] for s in lot_specs):
         raise HTTPException(
@@ -139,13 +134,12 @@ async def _preparer_textes(project, project_id: str, payload, db: Session) -> tu
     return all_docs, lot_ids, pass1_text, lot_specs, truncated_files
 
 
-async def _estimer(db: Session, project_id: str, pass1_text: str, lot_specs: list):
+def _estimer(db: Session, project_id: str, pass1_text: str, lot_specs: list):
     """Coût du lancement en unités (services/borne_analyse.py), même calcul pour le devis et pour le lancement.
-    La passe 1 n'est pas relue si des exigences communes existent déjà (voir `_run_analysis_job_corps`). Le découpage
-    des textes parcourt tout le dossier : dans un fil, jamais dans la boucle d'événements."""
+    La passe 1 n'est pas relue si des exigences communes existent déjà (voir `_run_analysis_job_corps`)."""
     passe1_deja_lue = db.query(ComplianceItem.id).filter(
         ComplianceItem.project_id == project_id, ComplianceItem.lot == "_commun").first() is not None
-    return await asyncio.to_thread(borne_analyse.estimer, pass1_text, lot_specs, passe1_deja_lue)
+    return borne_analyse.estimer(pass1_text, lot_specs, passe1_deja_lue)
 
 
 MSG_PLAFOND_DUR = ("Ce dossier est trop volumineux pour une seule analyse. Analysez-le lot par lot, "
@@ -194,9 +188,13 @@ def _exiger_devis(unites: int, cout_confirme: int | None) -> None:
             f"{_accord(unites, 'analyse', 'analyses')}."))
 
 
+# Le devis et le lancement sont des routes SYNCHRONES : FastAPI les joue dans un fil. Elles parcourent tout le dossier,
+# attendent des verrous de la base et le service d'IA ; sur la boucle d'événements, une seule de ces attentes prive tous les
+# clients de réponse, et deux lancements simultanés s'y bloquaient pour toujours (tests/test_api_jamais_figee.py).
+
 @router.post("/{project_id}/analyze/estimation")
 @limiter.limit("30/minute")
-async def estimer_analyse(
+def estimer_analyse(
     request: Request,
     project_id: str,
     payload: AnalyzeRequest | None = None,
@@ -207,8 +205,8 @@ async def estimer_analyse(
     ni de plafond de lancements), aucune écriture, aucune unité, aucune réservation. Mêmes contrôles et mêmes refus
     que `trigger_analysis`. La réponse ne porte ni texte de DCE ni nom de fichier."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    _, _, pass1_text, lot_specs, _ = await _preparer_textes(project, project_id, payload, db)
-    estimation = await _estimer(db, project_id, pass1_text, lot_specs)
+    _, _, pass1_text, lot_specs, _ = _preparer_textes(project, project_id, payload, db)
+    estimation = _estimer(db, project_id, pass1_text, lot_specs)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     statut = quota.get_quota_status(db, org)["analyses"]
     solde = max(0, statut["limit"] - statut["used"])
@@ -227,7 +225,7 @@ async def estimer_analyse(
 
 @router.post("/{project_id}/analyze", dependencies=[Depends(exiger_budget_ia)])
 @limiter.limit("5/minute")
-async def trigger_analysis(
+def trigger_analysis(
     request: Request,
     project_id: str,
     payload: AnalyzeRequest | None = None,
@@ -244,7 +242,7 @@ async def trigger_analysis(
     # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés et remboursés compris.
     from services import plafonds_ia
     plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_ANALYSE)
-    all_docs, lot_ids, pass1_text, lot_specs, truncated_files = await _preparer_textes(project, project_id, payload, db)
+    all_docs, lot_ids, pass1_text, lot_specs, truncated_files = _preparer_textes(project, project_id, payload, db)
     docs_total = len(all_docs)
     docs_sent = max((s["docs_sent"] for s in lot_specs), default=docs_total)
 
@@ -254,7 +252,7 @@ async def trigger_analysis(
     # ── Quota (C1, 1a-2) : le COÛT CALCULÉ du lancement, décompté AU LANCEMENT ──
     # Coût = unités de l'ensemble du lancement (services/borne_analyse.py), recalculé ici : le chiffre confirmé par le
     # client n'est jamais cru. Tous les refus ci-dessous passent AVANT le créneau et avant toute consommation.
-    estimation = await _estimer(db, project_id, pass1_text, lot_specs)
+    estimation = _estimer(db, project_id, pass1_text, lot_specs)
     unites = estimation.unites
     if estimation.depasse_plafond_dur:
         raise HTTPException(status_code=422, detail=MSG_PLAFOND_DUR)
@@ -271,11 +269,20 @@ async def trigger_analysis(
 
     thread_name = f"synorix-analysis-{project_id[:12]}"
 
+    # ── Garde pré-vol IA (audit risque #4) : jamais de run condamné d'avance (API down / crédit épuisé) — vérifiée AVANT
+    # le créneau et toute consommation de quota.
+    exiger_service_ia(db)
+
+    # Verrou org (anti-TOCTOU R3) : créneau, recontrôle du solde et consommation sérialisés pour l'org — deux projets
+    # concurrents ne dépassent plus la limite. Pris AVANT la ligne du projet, comme par la rédaction du mémoire : deux ordres
+    # différents se bloqueraient l'un l'autre.
+    quota.advisory_org_lock(db, org.id)
+
     # Anti double-run ATOMIQUE (R3) : réserve le créneau par une écriture
     # conditionnelle sur la ligne projet. Sur Postgres, le verrou de ligne
-    # sérialise les workers concurrents — un double-clic réparti sur 2
-    # workers ne peut plus lancer 2 runs. 0 ligne mise à jour = déjà en
-    # cours → 409, AVANT toute consommation (rollback si 402/503 ensuite).
+    # sérialise les demandes concurrentes — un double-clic ne peut plus
+    # lancer 2 runs. 0 ligne mise à jour = déjà en cours → 409, AVANT toute
+    # consommation. Tout refus rend le créneau et les verrous (rollback).
     claimed = db.execute(
         _sql_update(Project)
         .where(
@@ -286,27 +293,13 @@ async def trigger_analysis(
         .values(processing_status="analyzing")
     ).rowcount
     if not claimed:
+        db.rollback()
         raise HTTPException(status_code=409, detail="Une analyse est déjà en cours pour cet appel d’offres.")
 
-    # ── Garde pré-vol IA (audit risque #4) : jamais de run condamné d'avance
-    # (API down / crédit épuisé) — vérifiée AVANT toute consommation de quota.
-    # asyncio.to_thread : règle WSL2, jamais de SDK dans l'event-loop.
-    try:
-        await asyncio.to_thread(ensure_ai_service_available)
-    except AIServiceUnavailable:
-        db.rollback()  # relâche le créneau réservé + le verrou de ligne
-        raise HTTPException(
-            status_code=503,
-            detail="Service IA momentanément indisponible — réessayez dans quelques minutes.",
-        )
-
-    # Verrou org (anti-TOCTOU R3) : recontrôle du solde + consommation sérialisés
-    # pour l'org — deux projets concurrents ne dépassent plus la limite. Les
-    # `unites` lignes sont décomptées toutes ou aucune (une seule transaction) et
+    # Les `unites` lignes sont décomptées toutes ou aucune (une seule transaction) et
     # retenues par id pour un refund exact (R4). Colonne `lot` : le lot quand le
     # lancement n'en a qu'un ; sinon vide — l'unité appartient au lancement, pas à
     # un lot (personne ne lit cette colonne pour décider : refunds par id).
-    quota.advisory_org_lock(db, org.id)
     try:
         _exiger_solde(db, org, unites, len(lot_specs))
     except HTTPException:
