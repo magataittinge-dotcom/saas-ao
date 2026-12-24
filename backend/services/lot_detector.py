@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tupl
 
 from models.project import types_portant
 from services.journaux import fichier_sans_nom, motif
+from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.lots_cites import lots_cites
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
@@ -381,13 +382,9 @@ def _detect_tranches_in_excel(file_path: str, wb=None) -> List[str]:
                 wb.close()
 
         elif suffix == ".xls":
-            import xlrd
-            if wb is None:
-                wb = xlrd.open_workbook(str(path))
-            for ws in wb.sheets():
+            for ws in feuilles_xls(wb or ouvrir_xls(path)):
                 for row_idx in range(min(10, ws.nrows)):
-                    for col_idx in range(ws.ncols):
-                        cell_val = ws.cell_value(row_idx, col_idx)
+                    for cell_val in ws.row_values(row_idx):
                         if not cell_val:
                             continue
                         cell_str = str(cell_val).strip()
@@ -428,9 +425,7 @@ def _onglets_utiles(file_path: str, sheet_names: List[str], wb=None) -> Iterator
         from services.lecture_ods import onglets_ods
         yield from (lignes for nom, lignes in onglets_ods(file_path) if nom in noms)
     elif path.suffix.lower() == ".xls":
-        import xlrd
-        wb = wb or xlrd.open_workbook(str(path))
-        yield from ((ws.row_values(r) for r in range(ws.nrows)) for ws in wb.sheets() if ws.name in noms)
+        yield from ((ws.row_values(r) for r in range(ws.nrows)) for ws in feuilles_xls(wb or ouvrir_xls(path)) if ws.name in noms)
     else:                     # .xlsx, .xlsm : le même format
         import openpyxl
         ouvert_ici = wb is None
@@ -552,7 +547,7 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
         if suffix == ".xls":
             import xlrd
             try:
-                wb = xlrd.open_workbook(str(path))
+                wb = ouvrir_xls(path)
                 sheet_names = wb.sheet_names()
             except xlrd.biffh.XLRDError as e:
                 err_str = str(e).lower()

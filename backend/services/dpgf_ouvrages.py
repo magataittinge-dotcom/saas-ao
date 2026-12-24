@@ -32,6 +32,7 @@ from typing import Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX
 from services.garde_archives import controler_tableur
+from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.journaux import motif
 from services.lecture_ods import onglets_ods
 from services.document_tagger import est_commune, get_documents_for_lot, rattache_au_lot
@@ -122,21 +123,16 @@ def _onglets_xls(chemin: Path):
     import xlrd
 
     try:
-        classeur = xlrd.open_workbook(str(chemin), on_demand=True)
+        classeur = ouvrir_xls(chemin)
     except xlrd.biffh.XLRDError:
         if zipfile.is_zipfile(chemin):   # un .xlsx renommé en .xls
             yield from _onglets_xlsx(chemin)
             return
         raise
-    try:
-        for i in range(classeur.nsheets):
-            feuille = classeur.sheet_by_index(i)
-            # une cellule en erreur y vaut un nombre, son code : « #VALEUR! » se lirait 15
-            yield feuille.name, ([xlrd.error_text_from_code.get(c.value, "#N/A") if c.ctype == xlrd.XL_CELL_ERROR else c.value
-                                  for c in feuille.row(r)] for r in range(feuille.nrows))
-            classeur.unload_sheet(i)
-    finally:
-        classeur.release_resources()
+    for feuille in feuilles_xls(classeur):
+        # une cellule en erreur y vaut un nombre, son code : « #VALEUR! » se lirait 15
+        yield feuille.name, ([xlrd.error_text_from_code.get(c.value, "#N/A") if c.ctype == xlrd.XL_CELL_ERROR else c.value
+                              for c in feuille.row(r)] for r in range(feuille.nrows))
 
 
 def _onglets_csv(chemin: Path):

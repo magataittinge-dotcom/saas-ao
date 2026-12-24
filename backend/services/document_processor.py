@@ -11,6 +11,7 @@ from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_documen
 
 from services.garde_archives import controler_archive_office, controler_tableur
 from services.lecture_ods import texte_cellule
+from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 
 logger = logging.getLogger(__name__)
@@ -185,11 +186,8 @@ class DocumentProcessor:
         qui sont en réalité des xlsx renommés."""
         controler_tableur(content)   # bombe de décompression : jamais ouverte
         try:
-            import xlrd
-
-            wb = xlrd.open_workbook(file_contents=_octets(content))
             lines = []
-            for sheet in wb.sheets():
+            for sheet in feuilles_xls(ouvrir_xls(content)):
                 for rx in range(sheet.nrows):
                     row_text = "\t".join(
                         _texte_cellule_xls(c) for c in sheet.row(rx)
