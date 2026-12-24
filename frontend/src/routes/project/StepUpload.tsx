@@ -2,10 +2,11 @@ import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import { Sigle } from '@/components/common/Sigle'
 import { useDropzone } from 'react-dropzone'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleHelp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/services/api'
 import { messageErreur } from '@/lib/erreurs'
+import { envoyerEnPatientant } from '@/lib/repriseEnvoi'
 import { uploadService } from '@/services/upload'
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
 import { useProgressStream } from '@/hooks/useProgressStream'
@@ -78,6 +79,7 @@ export default function StepUpload({ project }: Props) {
   const [aSupprimer, setASupprimer] = useState<{ tous: true } | { doc: ProjectDocument } | null>(null)
   const [suppression, setSuppression] = useState(false)
   const [erreurSuppression, setErreurSuppression] = useState<string | null>(null)
+  const [erreurType, setErreurType] = useState<string | null>(null)
   const [filtreType, setFiltreType] = useState(TOUS)
   // Le type d'une pièce reconnue se lit en texte ; la liste déroulante ne s'ouvre qu'à la demande (une ligne à la fois).
   const [typeEnEdition, setTypeEnEdition] = useState<string | null>(null)
@@ -108,10 +110,13 @@ export default function StepUpload({ project }: Props) {
   })
   const documents = useMemo(() => requeteDocuments.data ?? [], [requeteDocuments.data])
 
-  const { mutateAsync: deleteDoc } = useMutation({
-    mutationFn: (docId: string) => api.delete(`/projects/${project.id}/documents/${docId}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] }),
-  })
+  // Une pièce ajoutée, retirée ou retypée : le serveur oublie les lots trouvés et les cherchera de nouveau. Ce que les écrans
+  // gardent de cet AO est périmé, et la liste de l'écran des lots, qui en part, ne doit pas s'y afficher avant la nouvelle.
+  const dossierModifie = useCallback(() => {
+    queryClient.removeQueries({ queryKey: ['projects', project.id, 'lots'] })
+    queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
+    queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] })
+  }, [project.id, queryClient])
 
   // ─── Cleanup on unmount ────────────────────────────────────────────────────
   useEffect(() => {
@@ -244,7 +249,7 @@ export default function StepUpload({ project }: Props) {
         if (file.name.toLowerCase().endsWith('.zip')) hasZip = true
         try {
           const detectedType = detectDocType(file.name)
-          const result = await uploadService.uploadProjectDocument(
+          const result = await envoyerEnPatientant(() => uploadService.uploadProjectDocument(
             project.id, file, detectedType,
             ({ loaded, total }) => {
               const isComplete = total > 0 && loaded >= total
@@ -265,7 +270,7 @@ export default function StepUpload({ project }: Props) {
                 startProcessing()
               }
             },
-          )
+          ), (secondes) => setSublabel(secondes > 0 ? `L’envoi reprend dans ${secondes}\u00a0s` : ''))
           if (result && typeof result === 'object' && 'warnings' in result) {
             const w = (result as { warnings?: string[] }).warnings
             if (w && w.length > 0) warnings.push(...w)
@@ -305,8 +310,9 @@ export default function StepUpload({ project }: Props) {
       }
 
       if (warnings.length > 0) setUploadWarnings(warnings)
+      dossierModifie()
     },
-    [project.id, queryClient, startProcessing],
+    [project.id, queryClient, startProcessing, dossierModifie],
   )
 
   // C15 — fichier déposé sur l'écran d'accueil (premier AO offert) :
@@ -346,9 +352,14 @@ export default function StepUpload({ project }: Props) {
     maxSize: 2 * 1024 * 1024 * 1024,
   })
 
-  const updateDocType = async (docId: string, type: ProjectDocumentType) => {
-    await api.patch(`/projects/${project.id}/documents/${docId}`, { type })
-    queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] })
+  const changerType = async (doc: ProjectDocument, type: ProjectDocumentType) => {
+    setErreurType(null)
+    try {
+      await api.patch(`/projects/${project.id}/documents/${doc.id}`, { type })
+      dossierModifie()
+    } catch (err) {
+      setErreurType(`${doc.file_name}\u00a0: ${await messageErreur(err, 'vérifiez votre connexion, puis choisissez son type à nouveau.')}`)
+    }
   }
 
   const hasDocuments = documents.length > 0
@@ -365,7 +376,7 @@ export default function StepUpload({ project }: Props) {
   // Un seul lot (ou un marché unique) : l'écran Lots est sauté, mais la lecture ne part qu'au clic (elle décompte 1 unité).
   const lecture = useLancerLecture(project)
   const depotFini = hasDocuments && !anyUploading && !isProcessing && project.status !== 'analyzed' && (project.current_step ?? 1) <= 2
-  const { lotUnique, ecartes } = useLotsDuDepot(project, { actif: depotFini, signature: documents.map((d) => d.id).join(',') })
+  const { lotUnique, ecartes } = useLotsDuDepot(project, depotFini)
   const lireLeLotUnique = () => {
     if (!lotUnique || lecture.isAnalyzing || lecture.isSuccess) return
     void lecture.lancer(lotUnique.id ? [lotUnique.id] : [], lotUnique.designation)
@@ -378,13 +389,16 @@ export default function StepUpload({ project }: Props) {
     setSuppression(true)
     setErreurSuppression(null)
     try {
-      if ('tous' in aSupprimer) await Promise.all(documents.map((d) => deleteDoc(d.id)))
-      else await deleteDoc(aSupprimer.doc.id)
+      const pieces = 'tous' in aSupprimer ? documents : [aSupprimer.doc]
+      const issues = await Promise.allSettled(pieces.map((d) => api.delete(`/projects/${project.id}/documents/${d.id}`)))
+      const refus = issues.find((i): i is PromiseRejectedResult => i.status === 'rejected')
+      if (refus) throw refus.reason
       setASupprimer(null)
     } catch (err) {
       setErreurSuppression(await messageErreur(err, 'La suppression n’a pas abouti. Réessayez.'))
     } finally {
       setSuppression(false)
+      dossierModifie()
     }
   }
 
@@ -414,7 +428,7 @@ export default function StepUpload({ project }: Props) {
         <ListeDeroulante
           libelle={`Type de ${doc.file_name}`}
           valeur={valeurListe(doc.type)}
-          onChange={(v) => { setTypeEnEdition(null); void updateDocType(doc.id, v as ProjectDocumentType) }}
+          onChange={(v) => { setTypeEnEdition(null); void changerType(doc, v as ProjectDocumentType) }}
           options={optionsType(doc.type).map(({ value, label: l }) => ({ valeur: value, libelle: l }))}
         />
       ) : <span className="text-fg-2">{libelleType(valeurListe(doc.type))}</span>),
@@ -590,6 +604,7 @@ export default function StepUpload({ project }: Props) {
                       <span>{nbAClasser > 1 ? 'Ils sont en tête de liste : indiquez ce qu’ils sont.' : 'Il est en tête de liste : indiquez ce qu’il est.'}</span>
                     </p>
                   )}
+                  {erreurType && <Message ton="erreur" titre="Le type de ce fichier n’a pas changé" onFermer={() => setErreurType(null)}>{erreurType}</Message>}
                   <div {...getRootProps()} data-zone-depot="liste" className={cn('rounded-carte transition-shadow duration-survol ease-survol', isDragActive && 'ring-2 ring-accent-ring')}>
                     <EntreeFichier {...getInputProps()} />
                     <Tableau

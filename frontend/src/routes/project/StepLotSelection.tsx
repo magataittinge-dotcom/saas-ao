@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useRef, type ReactNode } from 'react'
 import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer } from '@/lib/choixLots'
-import { etiquettesSourceLot, lotsAAfficher, phraseLotsEcartes, type LotsEcartes } from '@/lib/lotsSource'
+import { delaiRelecture, etatDesLots, lotsAAfficher, type ReponseRouteLots } from '@/lib/etatLots'
+import { etiquettesSourceLot, phraseLotsEcartes } from '@/lib/lotsSource'
 import { Link, useNavigate } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check as CheckIcon, CheckCircle2, CircleHelp, Pencil, Plus, X } from 'lucide-react'
@@ -21,9 +22,8 @@ import type { MemoireConfig } from '@/types'
 import { api } from '@/services/api'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
-import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
+import ProgressDisplay from '@/components/common/ProgressDisplay'
 import { Sigle } from '@/components/common/Sigle'
-import { useProgressStream } from '@/hooks/useProgressStream'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { Champ, ChampNombre, GroupeChamp } from '@/components/ui/champ'
@@ -34,10 +34,6 @@ import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
 import type { Project, LotOption } from '@/types'
 import { cn } from '@/lib/utils'
-
-const LOT_DETECTION_STEPS: StepDescriptor[] = [
-  { key: 'detecting_lots', label: 'Détection des lots', estimated_s: 30 },
-]
 
 const UTILITE = 'Choisissez le ou les lots sur lesquels votre entreprise répond : Synorix n’analyse que ceux-là.'
 
@@ -298,72 +294,6 @@ export default function StepLotSelection({ project }: Props) {
   const navigate = useNavigate()
   // 1.13 — un lot ne disparaît pas de la liste en un clic
   const [lotARetirer, setLotARetirer] = useState<LotOption | null>(null)
-  const [processingDetail, setProcessingDetail] = useState('')
-  const [waitingForExtraction, setWaitingForExtraction] = useState(false)
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  const { data: procStatus } = useQuery({
-    queryKey: ['processing-status', project.id],
-    queryFn: async () => {
-      const { data } = await api.get<{ status: string; progress: number; detail: string }>(
-        `/projects/${project.id}/processing-status`
-      )
-      return data
-    },
-  })
-
-  const isBackendBusy = procStatus?.status === 'extracting_text' || procStatus?.status === 'extracting_zip'
-
-  // Audit écart #3 — documents illisibles (scanné / corrompu / .doc ancien)
-  // signalés PAR FICHIER : la phase différée n'est plus jamais silencieuse.
-  const { data: extractionInfo } = useQuery({
-    queryKey: ['extraction-warnings', project.id, isBackendBusy],
-    queryFn: async () => {
-      const { data } = await api.get<{ warnings?: { file_name: string; warning: string }[] }>(
-        `/projects/${project.id}/extraction-status`,
-      )
-      return data
-    },
-    enabled: !isBackendBusy,
-  })
-  const extractionWarnings = extractionInfo?.warnings ?? []
-
-  useEffect(() => {
-    if (!isBackendBusy) {
-      if (waitingForExtraction) {
-        setWaitingForExtraction(false)
-        queryClient.invalidateQueries({ queryKey: ['projects', project.id, 'lots'] })
-      }
-      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
-      return
-    }
-    setWaitingForExtraction(true)
-    setProcessingDetail(procStatus?.detail ?? '')
-    if (!pollRef.current) {
-      pollRef.current = setInterval(async () => {
-        try {
-          const { data } = await api.get<{ status: string; progress: number; detail: string }>(
-            `/projects/${project.id}/processing-status`
-          )
-          setProcessingDetail(data.detail)
-          if (data.status === 'ready' || data.status === 'error') {
-            queryClient.invalidateQueries({ queryKey: ['processing-status', project.id] })
-          }
-        } catch { /* ignore */ }
-      }, 2000)
-    }
-    return () => {
-      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
-    }
-  }, [isBackendBusy, waitingForExtraction, procStatus, project.id, queryClient])
-
-  // ─── Lot detection ──────────────────────────────────────────────────────────
-  // The /lots endpoint either returns the cached lots, or kicks off a
-  // background detection thread and returns {status: 'detecting_lots'}.
-  // We then drive the UI from the SSE bus instead of polling.
-  const [detectPhase, setDetectPhase] = useState<'idle' | 'detecting' | 'done'>('idle')
-  const [detectLabel, setDetectLabel] = useState('Recherche des lots dans le règlement et les pièces du dossier…')
-  const detectDoneRef = useRef(false)
 
   // Les pièces du dossier : le nombre de pièces lues pour chaque lot (communes + propres au lot) et leur liste. Elles disent
   // aussi si un dossier est déposé : sans dépôt, le serveur refuse la lecture des lots (400 « Aucun document déposé »,
@@ -376,69 +306,55 @@ export default function StepLotSelection({ project }: Props) {
   const documents = requeteDocuments.data ?? []
   const sansDepot = requeteDocuments.isSuccess && documents.length === 0
 
+  // Le serveur rend la liste, ou dit où il en est, et l'écran relit cette seule route jusqu'à la liste. Le flux de progression,
+  // suivi avant, donnait la fin d'un autre traitement pour celle de la recherche : « Ce dossier n'a pas de lots », à tort.
+  const essaiDemande = useRef(false)
   const requeteLots = useQuery({
     enabled: requeteDocuments.isSuccess && documents.length > 0,
     queryKey: ['projects', project.id, 'lots'],
     queryFn: async () => {
-      const { data } = await api.get<{ lots?: LotOption[]; count?: number; cached?: boolean; status?: string; progress?: number; detail?: string; ecartes?: LotsEcartes | null }>(`/projects/${project.id}/lots`)
-      if (data.status === 'detecting_lots') {
-        if (!detectDoneRef.current) {
-          setDetectPhase('detecting')
-          setDetectLabel(data.detail || 'Recherche des lots dans le règlement et les pièces du dossier…')
-        }
-        return null
-      }
-      queryClient.invalidateQueries({ queryKey: ['projects', project.id], exact: true })
-      return data as { lots: LotOption[]; count: number; ecartes?: LotsEcartes | null }
+      const params = essaiDemande.current ? { reessayer: 1 } : undefined
+      const { data } = await api.get<ReponseRouteLots>(`/projects/${project.id}/lots`, { params })
+      essaiDemande.current = false
+      const etat = etatDesLots(data)
+      if (etat.etat !== 'en-cours') queryClient.invalidateQueries({ queryKey: ['projects', project.id], exact: true })
+      return etat
     },
+    refetchInterval: (q) => delaiRelecture(q.state.data),
   })
-  const { data: lotsData, isLoading: lotsLoading } = requeteLots
+  const { data: etatLots, isLoading: lotsLoading } = requeteLots
+  const chercherDeNouveau = () => { essaiDemande.current = true; void requeteLots.refetch() }
 
-  // SSE stream during detection. Disabled when not detecting so we don't
-  // hold an open HTTP connection on every page visit.
-  const detectSse = useProgressStream(project.id, {
-    enabled: detectPhase === 'detecting' && !detectDoneRef.current,
-    onComplete: async () => {
-      detectDoneRef.current = true
-      try {
-        const { data: lotsResult } = await api.get<{ lots: LotOption[]; count: number }>(`/projects/${project.id}/lots`)
-        const count = lotsResult?.lots?.filter((l: LotOption) => l.id !== '!!')?.length ?? 0
-        setDetectLabel(count > 0
-          ? `${count} lot${count > 1 ? 's' : ''} détecté${count > 1 ? 's' : ''}`
-          : 'Ce dossier n’a pas de lots')
-      } catch { /* ignore */ }
-      setDetectPhase('done')
-      queryClient.invalidateQueries({ queryKey: ['projects', project.id, 'lots'] })
-      setTimeout(() => { setDetectPhase('idle') }, 1200)
-    },
-    onError: () => {
-      detectDoneRef.current = true
-      setDetectPhase('idle')
-    },
+  // Audit écart #3 — les documents illisibles (scanné, corrompu, .doc ancien) sont signalés PAR FICHIER, une fois tout lu.
+  const { data: extractionInfo } = useQuery({
+    enabled: etatLots !== undefined && etatLots.etat !== 'en-cours',
+    queryKey: ['projects', project.id, 'pieces-illisibles'],
+    queryFn: async () => (await api.get<{ warnings?: { file_name: string; warning: string }[] }>(`/projects/${project.id}/extraction-status`)).data,
   })
+  const extractionWarnings = extractionInfo?.warnings ?? []
 
-  // Mirror the SSE "detail" line into the page label.
-  useEffect(() => {
-    if (detectPhase === 'detecting' && detectSse.detail) {
-      setDetectLabel(detectSse.detail)
-    }
-  }, [detectSse.detail, detectPhase])
-
-  const allDetected = lotsAAfficher(lotsData, project.lots_detectes)
+  const allDetected = lotsAAfficher(etatLots, project.lots_detectes)
   const errorLots = allDetected.filter(l => l.sources?.includes('error'))
   const [lots, setLots] = useState<(LotOption & { _manual?: boolean })[]>([])
   const [lotsInitialized, setLotsInitialized] = useState(false)
+
+  // Multi-sélection : cliquer une carte AJOUTE/RETIRE le lot ; « tous les
+  // lots » est exclusif. 1 POST /analyze = N lots (tronc commun mutualisé).
+  // R6 : plusieurs lots → aucun choix tant que le patron n'a pas cliqué.
+  const [choix, setChoix] = useState<Set<string> | null>(null)
 
   // Jamais avant que les pièces du dossier soient lues : la liste s'affichait avec « 0 pièce lue » sur chaque lot (jury, tour 1).
   if (!lotsInitialized && requeteDocuments.isSuccess && !lotsLoading && allDetected.length > 0) {
     setLots(allDetected.filter(l => l.id !== '!!'))
     setLotsInitialized(true)
   }
-
-  // Multi-sélection : cliquer une carte AJOUTE/RETIRE le lot ; « tous les
-  // lots » est exclusif. 1 POST /analyze = N lots (tronc commun mutualisé).
-  // R6 : plusieurs lots → aucun choix tant que le patron n'a pas cliqué.
-  const [choix, setChoix] = useState<Set<string> | null>(null)
+  // Le serveur cherche de nouveau (dossier modifié ailleurs) : la liste à l'écran est celle d'avant, la nouvelle la remplacera.
+  const recherche = etatLots?.etat === 'en-cours' ? etatLots : null
+  if (lotsInitialized && recherche) {
+    setLots([])
+    setChoix(null)
+    setLotsInitialized(false)
+  }
   const selectedIds = choix ?? choixParDefaut(project.selected_lot, lots.length)
   const toggleLot = (lotId: string) => {
     setChoix(basculerLot(selectedIds, lotId, lots.length))
@@ -520,7 +436,7 @@ export default function StepLotSelection({ project }: Props) {
   const cleEstimee = useValeurDifferee(cleCoches, 400)
   const lotsEstimes = cleEstimee ? cleEstimee.split('|') : []
   const memeChoix = cleEstimee === cleCoches
-  const estimationActive = lotsInitialized && !isBackendBusy && !isAnalyzing && !isSuccess && lotsEstimes.length > 0 && !aOuvrir
+  const estimationActive = lotsInitialized && !isAnalyzing && !isSuccess && lotsEstimes.length > 0 && !aOuvrir
   const requeteCout = useQuery<{ estimation: Estimation; nbLots: number }>({
     enabled: estimationActive,
     queryKey: ['analyse-estimation', project.id, lotsEstimes],
@@ -547,7 +463,8 @@ export default function StepLotSelection({ project }: Props) {
 
   // ── Ce que l'écran montre, dans l'ordre du motif de requête : erreur → rien de déposé → chargement → lots ──
   const chargementEchoue = (requeteLots.isError && lots.length === 0) || (requeteDocuments.isError && requeteDocuments.data === undefined)
-  const enDetection = !lotsInitialized && (lotsLoading || requeteDocuments.isLoading || detectPhase === 'detecting' || isBackendBusy)
+  const enDetection = !lotsInitialized && (lotsLoading || requeteDocuments.isLoading || recherche !== null)
+  const rechercheArretee = etatLots?.etat === 'echec' && lots.length === 0
   const lectureBloquee = isAnalyzing || isSuccess || !peutLancer(selectedIds)
   // Le seul bouton « Lire … » de l'écran : dans l'en-tête à l'ordinateur, dans la barre du bas au téléphone. Un seul lot coché,
   // déjà analysé : il dit « Ouvrir ce lot » (handleLaunch, ci-dessus).
@@ -562,7 +479,7 @@ export default function StepLotSelection({ project }: Props) {
     : aucunChoix ? 'Aucun lot choisi' : 'Tout le dossier'
   const numChoisi = selectedLotIds.length <= 1 && selectedId !== 'all' && selectedName ? splitLotLabel(selectedName).num : null
   const bilanTel = numChoisi ? `Lot ${numChoisi} choisi` : bilan
-  const ecartes = phraseLotsEcartes(lotsData?.ecartes)
+  const ecartes = phraseLotsEcartes(etatLots?.etat === 'trouves' ? etatLots.ecartes : null)
   // Le compte, en une ligne sous le titre de la liste (plus de cases « Lots détectés 13 / Lots choisis 1 » avec une jauge).
   const compte = `${lots.length} ${lots.length > 1 ? 'lots repérés' : 'lot repéré'} dans le dossier de l’acheteur · ${nbChoisis === 0 ? 'cochez au moins un lot pour lancer l’analyse' : nbChoisis > 1 ? `${nbChoisis} choisis` : '1 choisi'}`
 
@@ -585,21 +502,9 @@ export default function StepLotSelection({ project }: Props) {
         onConfirmer={() => { if (lotARetirer) handleDelete(lotARetirer.id); setLotARetirer(null) }}
       />
 
-      {detectPhase !== 'idle' && (
-        <ProgressDisplay
-          variant="modal"
-          title="Synorix repère les lots du dossier"
-          steps={LOT_DETECTION_STEPS}
-          currentStep="detecting_lots"
-          progress={detectPhase === 'done' ? 100 : detectSse.progress}
-          detail={detectLabel}
-          phase={detectPhase === 'done' ? 'complete' : 'in_progress'}
-        />
-      )}
-
       <GabaritEtape
         titre="Lots"
-        utilite={enDetection || sansDepot || chargementEchoue ? UTILITE : phraseCoutLots(lots.length)}
+        utilite={enDetection || sansDepot || chargementEchoue || rechercheArretee ? UTILITE : phraseCoutLots(lots.length)}
         actionPrincipale={peutLire ? actionLire : undefined}
         actionsSecondaires={peutLire && aOuvrir ? (
           <Bouton variante="secondaire" onClick={analyser} disabled={lectureBloquee || ouverture.isPending}>Analyser de nouveau</Bouton>
@@ -617,12 +522,6 @@ export default function StepLotSelection({ project }: Props) {
           </BarreEtape>
         )}
       >
-        {isBackendBusy && (
-          <Message ton="info" titre="Synorix finit de lire les pièces du dossier">
-            {processingDetail || 'Les lots apparaissent dès que la lecture des pièces est terminée.'}
-          </Message>
-        )}
-
         {/* Documents illisibles : signalés par fichier, jamais silencieux */}
         {extractionWarnings.length > 0 && (
           // Une phrase, les noms, un geste (jury, tour 1 : cinq lignes répétaient « aucune couche texte lisible — exigences non
@@ -699,8 +598,30 @@ export default function StepLotSelection({ project }: Props) {
             </SectionEtape>
             <LigneCoutLots estimation={coutAffiche?.estimation} nbLots={coutAffiche?.nbLots ?? 0} enCalcul={coutEnCalcul} />
           </>
+        ) : enDetection && recherche ? (
+          // Dans la page, pas dans une fenêtre : lire un gros dossier peut durer, et le client doit pouvoir partir d'ici.
+          <Carte>
+            <ProgressDisplay
+              key={recherche.activite}      // une barre par étape : lire les pièces, puis chercher les lots
+              variant="page"
+              title="Synorix repère les lots du dossier"
+              steps={[]}
+              currentStep={null}
+              progress={recherche.avancement}
+              detail={recherche.phrase}
+              avis="Vous pouvez quitter cette page : Synorix continue, et l’AO reste dans « Mes AO »."
+            />
+          </Carte>
         ) : enDetection ? (
           <SqueletteListe phrase="Synorix repère les lots du dossier et compte les pièces de chacun." />
+        ) : rechercheArretee ? (
+          <EtatErreur
+            titre="Les lots n’ont pas pu être repérés"
+            detail="Relancez la recherche. Si elle s’arrête encore, ajoutez vos lots à la main ou analysez l’ensemble du dossier."
+            className="max-w-3xl"
+            onReessayer={chercherDeNouveau}
+            enCours={requeteLots.isFetching}
+          />
         ) : (
           <Carte>
             <p className="text-base font-semibold text-fg">Ce dossier n’a pas de lots</p>

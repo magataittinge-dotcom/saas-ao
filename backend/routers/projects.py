@@ -21,7 +21,7 @@ from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import LotDetector
 from services.document_tagger import assign_document_lots
-from services import pipeline_tracker
+from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.ai import modeles
 from services import upload_validation
 from services.chrono import chronometre
@@ -445,7 +445,9 @@ def _decode_zip_entry_name(member: zipfile.ZipInfo) -> str:
 # ─── Lots cache invalidation (AMÉLIORATION 7) ─────────────────────────────────
 
 def _invalidate_lots_cache(project_id: str, db: Session) -> None:
-    """Set lots_detectes = NULL to force re-detection on next GET /lots."""
+    """Set lots_detectes = NULL to force re-detection on next GET /lots.
+    Toujours APRÈS le commit de la pièce ajoutée, retirée ou retypée : une recherche qui finit au même moment verrouille la
+    ligne de l'AO puis relit les pièces (`_ranger_lots`) ; elle voit ce changement, ou ce vidage passe après elle."""
     db.query(Project).filter(Project.id == project_id).update(
         {"lots_detectes": None, "lots_ecartes": None},
         synchronize_session=False,
@@ -464,7 +466,7 @@ def _reprise_lots_a_faire(db: Session, project: Project) -> bool:
     Jamais en tâche de fond : cette fonction n'est appelée que par la route de l'écran des lots (sans `sans_ia`)."""
     if (project.lots_ecartes or {}).get("ia_plafond") not in ("jour", "mois"):
         return False
-    if project.processing_status == "detecting_lots":
+    if project.processing_status in activite_ao.EN_COURS:
         return False
     if project.selected_lot or project.selected_lot_name:
         return False
@@ -476,22 +478,11 @@ def _reprise_lots_a_faire(db: Session, project: Project) -> bool:
     return depot_budget.raison_de_report(db, project.organization_id, avec_file=False) is None
 
 
-def _prendre_reprise_lots(db: Session, project_id: str) -> bool:
-    """Prise ATOMIQUE de la reprise : un seul UPDATE conditionnel passe le projet à « detecting_lots » et vide le cache (état d'un
-    cache manquant). Deux ouvertures simultanées : une seule voit « 1 ligne touchée » et lance le fil ; l'autre répond
-    « detecting_lots » comme pour une détection en cours. Les deux conditions (statut et marqueur) évitent aussi qu'une reprise
-    écrase une détection déjà repartie."""
-    from sqlalchemy import or_
-    touchees = db.query(Project).filter(
-        Project.id == project_id,
-        or_(Project.processing_status.is_(None), Project.processing_status != "detecting_lots"),
-    ).update(
-        {"lots_detectes": None, "lots_ecartes": None, "processing_status": "detecting_lots",
-         "processing_progress": 0, "processing_detail": "Démarrage de la détection..."},
-        synchronize_session=False,
-    )
-    db.commit()
-    return touchees == 1
+def _prendre_recherche_lots(db: Session, project_id: str) -> bool:
+    """Un seul appelant lance la recherche des lots, la première comme la reprise du filet IA : deux écrans ouverts ensemble, ou
+    une analyse en cours, et la prise échoue. Elle vide le cache (état d'un cache manquant)."""
+    return activite_ao.prendre(db, project_id, activite_ao.LOTS, lots_detectes=None, lots_ecartes=None,
+                               processing_detail=_MSG_LOTS_DEPART)
 
 
 # ─── Project CRUD ─────────────────────────────────────────────────────────────
@@ -706,7 +697,7 @@ def _convert_to_pdf_background(doc_id: str, file_url: str, filename: str) -> Non
 
 
 @router.post("/{project_id}/documents")
-@limiter.limit("10/minute")
+@limiter.limit("60/minute")     # une pièce par appel : un dossier de vingt fichiers séparés passait la limite à la onzième
 @chronometre("depot")
 async def upload_project_document(
     request: Request,
@@ -902,7 +893,7 @@ async def upload_project_document(
         project = _get_project_or_404(project_id, user.organization_id, db)
         doc = await _create_project_document_from_stream(
             spool, file_size, raw_filename, file.content_type or "",
-            type, project_id, background_tasks, db,
+            type, project_id, user.organization_id, background_tasks, db,
         )
         _invalidate_lots_cache(project_id, db)
         _mark_step_1_complete(project, db)
@@ -949,6 +940,34 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
     Phase 2 (BACKGROUND — user has moved on):
       Full extraction of deferred large PDFs for PDF viewer highlighting.
     """
+    prises = lecture_pieces.prendre(d[0] for d in docs_info)
+    try:
+        phase2_docs = _extraire_phase_1(project_id, docs_info)
+    finally:
+        lecture_pieces.rendre(prises)
+        _fin_de_lecture(project_id)
+    _extraire_phase_2(project_id, phase2_docs)
+
+
+def _fin_de_lecture(project_id: str) -> None:
+    """L'archive est lue : l'AO redevient libre, sauf si une autre activité l'a pris entre-temps (son suivi n'est pas touché)."""
+    import logging as _logging
+    from database import SessionLocal
+    try:
+        db = SessionLocal()
+        try:
+            if not activite_ao.rendre(db, project_id, "extracting_text"):
+                return
+        finally:
+            db.close()
+    except Exception as exc:
+        _logging.getLogger(__name__).error("Fin de lecture du dossier non enregistrée, projet %s : %s", project_id, motif(exc))
+    pipeline_tracker.complete_step(project_id, "extracting_text")
+    pipeline_tracker.complete_pipeline(project_id)
+
+
+def _extraire_phase_1(project_id: str, docs_info: list) -> list:
+    """Lit les pièces que l'utilisateur attend ; rend les gros PDF remis à la phase 2 : (identifiant, nom)."""
     import logging as _logging
     import time as _time
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -964,7 +983,7 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
 
     # ── Pre-pass: classify and immediately handle big files ───────────────
     # docs_info items: (doc_id, filename, doc_type, file_size, file_url)
-    fast_docs = []     # (doc_id, filename) — submitted to thread pool
+    fast_docs = []     # (doc_id, file_url, filename) — submitted to thread pool
     phase2_docs = []   # (doc_id, filename) — deferred full extraction
 
     skipped = 0
@@ -986,7 +1005,7 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
                 phase2_docs.append((doc_id, filename))
             else:
                 # Small PDF (<500KB), key doc (any size), or DOCX/XLSX → pool
-                fast_docs.append((doc_id, filename))
+                fast_docs.append((doc_id, file_url, filename))
 
         db.commit()
     finally:
@@ -1048,18 +1067,8 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
 
     _update_progress(skipped)
 
-    # Extraction dans le PROCESSUS pdfium (services/extraction_processus.py), par défaut :
-    # unique, recyclé, plafonné en mémoire, avec un délai par pièce. Les threads ci-dessous
-    # ne font qu'attendre et écrire. SYNORIX_EXTRACTION_PROCESSUS=0 : threads dans l'API.
-    def _extraire(file_path, filename: str, doc_id: str, on_page=None):
-        """(texte, pages, avertissement)."""
-        return _extraire_piece(file_path, filename, doc_id, on_page=on_page, retenir=True)
-
-    def _extract_fast(doc_id: str, filename: str) -> None:
+    def _extract_fast(doc_id: str, file_url: str, filename: str) -> None:
         """Extract text for a small file. Runs in thread pool."""
-        extracted_text = ""
-        page_count = None
-        extraction_warning = None
         # Libellé de sous-phase : les formats sans granularité page
         # (docx/xlsx lourds) changent au moins le libellé — jamais muet.
         try:
@@ -1073,60 +1082,17 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
             )
         except Exception:
             pass
-        # B5 : lire -> FERMER la session -> lecture longue -> nouvelle session courte pour
-        # écrire. Tenir la session pendant la lecture gardait une connexion du pool par
-        # pièce (8 par dépôt) pendant tout le parse.
-        file_path = None
-        try:
-            db_inner = SessionLocal()
-            try:
-                doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
-                if not doc or doc.extracted_text is not None:
-                    return
-                if not doc.file_url:
-                    return
-                rel = doc.file_url.removeprefix("/uploads/")
-                file_path = UPLOADS_ROOT / rel
-            finally:
-                db_inner.close()
-            if not file_path.exists():
-                return
 
-            def _on_page(done_pages: int, total_pages: int) -> None:
-                # Pas de lock ici : écriture d'une clé propre au thread,
-                # et _publish_partial prend count_lock lui-même.
-                page_fractions[doc_id] = done_pages / max(total_pages, 1)
-                # Le libellé porte la page : un gros PDF seul en fin de
-                # pool ne fait plus bouger le % — le libellé, si.
-                _publish_partial(
-                    detail=f"Indexation : {filename[:50]} — page {done_pages}/{total_pages}")
+        def _on_page(done_pages: int, total_pages: int) -> None:
+            # Pas de lock ici : écriture d'une clé propre au thread,
+            # et _publish_partial prend count_lock lui-même.
+            page_fractions[doc_id] = done_pages / max(total_pages, 1)
+            # Le libellé porte la page : un gros PDF seul en fin de
+            # pool ne fait plus bouger le % — le libellé, si.
+            _publish_partial(
+                detail=f"Indexation : {filename[:50]} — page {done_pages}/{total_pages}")
 
-            result_text, result_pages, extraction_warning = _extraire(
-                file_path, filename, doc_id, on_page=_on_page)
-            if result_text:
-                extracted_text = result_text.replace("\x00", "")
-            page_count = result_pages
-        except Exception as e:
-            _log.error("Fast extraction failed (pièce %s): %s", doc_id, motif(e))
-            # Jamais un texte vide enregistré en silence : la pièce porte un message visible.
-            extraction_warning = (
-                f"La lecture de « {filename[:80]} » n'a pas abouti — "
-                "redéposez la pièce ou joignez-en une version lisible.")[:300]
-
-        try:
-            db_inner = SessionLocal()
-            try:
-                doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
-                if doc and doc.extracted_text is None:
-                    doc.extracted_text = extracted_text
-                    doc.extraction_warning = extraction_warning
-                    if page_count is not None:
-                        doc.page_count = page_count
-                    db_inner.commit()
-            finally:
-                db_inner.close()
-        except Exception as e:
-            _log.error("DB update failed (pièce %s): %s", doc_id, motif(e))
+        _extract_text_from_url_background(doc_id, file_url, filename, on_page=_on_page, retenir=True)
 
         with count_lock:
             completed_count[0] += 1
@@ -1134,65 +1100,35 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
             page_fractions.pop(doc_id, None)  # le fichier compte désormais entier
         _update_progress(done)
 
-    def _mark_ready() -> None:
-        try:
-            db_r = SessionLocal()
-            try:
-                project = db_r.query(Project).filter(Project.id == project_id).first()
-                if project:
-                    project.processing_status = "ready"
-                    project.processing_progress = 100
-                    project.processing_detail = ""
-                    db_r.commit()
-            finally:
-                db_r.close()
-        except Exception as exc:
-            _log.error("Fin de lecture du dossier non enregistrée, projet %s : %s", project_id, motif(exc))
-        # SSE: signal completion of the upload pipeline (if active).
-        try:
-            from services import pipeline_tracker as _pt
-            _pt.complete_step(project_id, "extracting_text")
-            _pt.complete_pipeline(project_id)
-        except Exception:
-            pass
-
     # ── Phase 1: extract only small files in thread pool ─────────────────
     t0 = _time.monotonic()
     try:
         if fast_docs:
             with ThreadPoolExecutor(max_workers=8) as executor:
                 futures = {
-                    executor.submit(_extract_fast, doc_id, fname): doc_id
-                    for doc_id, fname in fast_docs
+                    executor.submit(_extract_fast, *piece): piece[0]
+                    for piece in fast_docs
                 }
-                # Global timeout: 60s max for entire phase 1
-                for future in as_completed(futures, timeout=60):
+                # Pas de délai global : chaque lecture a le sien, et sortir de ce bloc attend les huit fils de toute façon.
+                for future in as_completed(futures):
                     try:
                         future.result(timeout=0)  # already done from as_completed
                     except Exception as e:
                         _log.error("Fast extraction error (pièce %s): %s", futures[future], motif(e))
-    except TimeoutError:
-        # Global 60s timeout hit — mark remaining as empty
-        _log.warning(f"Phase 1 global timeout (60s) for {project_id}")
-        db_to = SessionLocal()
-        try:
-            remaining = db_to.query(ProjectDocument).filter(
-                ProjectDocument.project_id == project_id,
-                ProjectDocument.extracted_text.is_(None),
-            ).all()
-            for doc in remaining:
-                doc.extracted_text = ""
-            db_to.commit()
-        finally:
-            db_to.close()
     except Exception as e:
         _log.error("Phase 1 failed for %s: %s", project_id, motif(e))
 
     elapsed = _time.monotonic() - t0
     print(f"[TIMING] Phase 1 pool done: {total_fast} files in {elapsed:.1f}s", flush=True)
-    _mark_ready()
+    return phase2_docs
 
-    # ── Phase 2: full extraction of deferred large PDFs (silent) ─────────
+
+def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
+    """Full extraction of deferred large PDFs (silent)."""
+    import logging as _logging
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from database import SessionLocal
+    _log = _logging.getLogger(__name__)
     if not phase2_docs:
         return
 
@@ -1212,7 +1148,7 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
                 db_inner.close()
             if not file_path.exists():
                 return
-            result_text, result_pages, result_warning = _extraire(file_path, filename, doc_id)
+            result_text, result_pages, result_warning = _extraire_piece(file_path, filename, doc_id, retenir=True)
             db_inner = SessionLocal()
             try:
                 doc = db_inner.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
@@ -1375,6 +1311,7 @@ async def _create_project_document_from_stream(
     content_type: str,
     form_type: str,
     project_id: str,
+    org_id: str,
     background_tasks: BackgroundTasks,
     db: Session,
 ) -> ProjectDocument:
@@ -1405,48 +1342,55 @@ async def _create_project_document_from_stream(
     db.commit()
     db.refresh(doc)
 
-    background_tasks.add_task(_extract_text_from_url_background, doc.id, doc.file_url, filename)
+    background_tasks.add_task(lecture_pieces.lire_en_fond, org_id, _extract_text_from_url_background, doc.id, doc.file_url, filename)
 
     try:
         if PdfConverter.can_convert(filename):
-            background_tasks.add_task(_convert_to_pdf_background, doc.id, doc.file_url, filename)
+            background_tasks.add_task(lecture_pieces.convertir_en_fond, org_id, _convert_to_pdf_background, doc.id, doc.file_url, filename)
     except Exception as e:
         _log.error("Impossible de planifier la conversion PDF (pièce %s) : %s", doc.id, motif(e))
 
     return doc
 
 
-def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str) -> None:
-    """Background task: extract text from the persisted file on disk.
-    Passes the PATH to the processor: the file is read as it goes, never held whole in memory."""
+def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str, on_page=None, retenir: bool = False) -> None:
+    """Lit une pièce sur le disque (par son chemin, au fil de l'eau) et écrit son texte. Toute fin écrit quelque chose : un
+    texte NULL veut dire « à lire », et l'écran des lots comme le lancement de l'analyse l'attendraient sans fin."""
     import logging as _logging
+    from database import SessionLocal
     _log = _logging.getLogger(__name__)
-    extracted_text = ""
-    page_count = None
-    extraction_warning = None
+    db = SessionLocal()
     try:
-        if file_url.startswith("/uploads/"):
-            path = UPLOADS_ROOT / file_url.removeprefix("/uploads/")
-            if not path.exists():
-                _log.error("Fichier introuvable pour extraction (pièce %s)", doc_id)
-                return
-        else:
+        a_lire = db.query(ProjectDocument.id).filter(
+            ProjectDocument.id == doc_id, ProjectDocument.extracted_text.is_(None)).first()
+    finally:
+        db.close()          # B5 : aucune session tenue pendant la lecture
+    if a_lire is None:
+        return              # supprimée pendant qu'elle attendait son tour, ou déjà lue
+
+    extracted_text, page_count = "", None
+    # Jamais un texte vide enregistré en silence : la pièce porte un message visible.
+    extraction_warning = (
+        f"La lecture de « {filename[:80]} » n'a pas abouti — "
+        "redéposez la pièce ou joignez-en une version lisible.")[:300]
+    try:
+        path = UPLOADS_ROOT / file_url.removeprefix("/uploads/")
+        if not file_url.startswith("/uploads/"):
             # S3-backed file — extraction would need a download step we don't yet support.
             _log.warning("Extraction texte ignorée (URL non locale, pièce %s)", doc_id)
-            return
-        result_text, result_pages, extraction_warning = _extraire_piece(path, filename, doc_id)
-        if result_text:
-            extracted_text = result_text.replace("\x00", "")
-        page_count = result_pages
+        elif not path.exists():
+            _log.error("Fichier introuvable pour extraction (pièce %s)", doc_id)
+        else:
+            texte, page_count, extraction_warning = _extraire_piece(path, filename, doc_id, on_page=on_page, retenir=retenir)
+            extracted_text = (texte or "").replace("\x00", "")
     except Exception as e:
         _log.error("Extraction texte (disque) échouée (pièce %s) : %s", doc_id, motif(e))
 
     try:
-        from database import SessionLocal
         db = SessionLocal()
         try:
             doc = db.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
-            if doc:
+            if doc and doc.extracted_text is None:
                 doc.extracted_text = extracted_text
                 doc.extraction_warning = extraction_warning
                 if page_count is not None:
@@ -1740,8 +1684,14 @@ def update_project_document(
         raise HTTPException(status_code=404, detail="Document introuvable")
     if payload.type not in PROJECT_DOC_TYPES:
         raise HTTPException(status_code=422, detail="Type de pièce inconnu")
+    types = {doc.type, payload.type}
     doc.type = payload.type
+    # Le type décide des lots de la pièce : un cahier des charges nommé « … plans » restait « pour information » une fois
+    # corrigé, et n'était jamais analysé.
+    doc.related_lots = assign_document_lots(doc.file_name, doc.type)
     db.commit()
+    if len(types) > 1 and types & {"rc", "ccap", "autre"}:     # les seuls types que la recherche des lots distingue
+        _invalidate_lots_cache(project_id, db)
     db.refresh(doc)
     return doc
 
@@ -1809,6 +1759,13 @@ def get_processing_status(
     }
 
 
+def _pieces_a_lire(db: Session, project: Project) -> tuple[int, int]:
+    """(pièces encore à lire, pièces du dossier) ; celles que plus personne ne lit repartent, sauf pendant le dépôt d'une
+    archive, dont le fil va lire les pièces lui-même."""
+    en_depot = project.processing_status in activite_ao.DEPOT
+    return lecture_pieces.a_lire(db, project.id, None if en_depot else _extract_text_from_url_background)
+
+
 @router.get("/{project_id}/extraction-status")
 def get_extraction_status(
     project_id: str,
@@ -1817,14 +1774,8 @@ def get_extraction_status(
 ):
     """Check how many documents have completed text extraction (phase 2).
     NULL extracted_text = not yet processed."""
-    _get_project_or_404(project_id, user.organization_id, db)
-    total = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id,
-    ).count()
-    extracted = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id,
-        ProjectDocument.extracted_text.isnot(None),
-    ).count()
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    a_lire, total = _pieces_a_lire(db, project)
     # Audit écart #3 — les échecs de la phase différée remontent à l'UI,
     # par fichier (document scanné, corrompu, .doc ancien…).
     warned = db.query(ProjectDocument).filter(
@@ -1833,8 +1784,8 @@ def get_extraction_status(
     ).order_by(ProjectDocument.file_name).all()
     return {
         "total": total,
-        "extracted": extracted,
-        "ready": extracted >= total,
+        "extracted": total - a_lire,
+        "ready": a_lire == 0,
         "warnings": [
             {"file_name": d.file_name, "warning": d.extraction_warning}
             for d in warned
@@ -1843,11 +1794,12 @@ def get_extraction_status(
 
 
 @router.get("/{project_id}/lots")
-@limiter.limit("240/minute")     # relue toutes les 2,5 s par chaque écran ouvert pendant la recherche des lots
+@limiter.limit("240/minute")     # relue toutes les 2 s par chaque écran ouvert, jusqu'aux lots
 def detect_lots(
     request: Request,
     project_id: str,
     sans_ia: bool = Query(False, description="Lecture sans IA seulement (écran de dépôt) : le filet IA n'est jamais appelé."),
+    reessayer: bool = Query(False, description="Relance une recherche qui a échoué ; sans lui, son échec est redit."),
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -1856,9 +1808,10 @@ def detect_lots(
     Le filet IA (au plus un appel Sonnet, sur échec objectif) ne tourne qu'à l'écran des lots, jamais avec `sans_ia=1` (écran de
     dépôt) : si le filet se serait déclenché, la réponse est `ia_necessaire` et rien n'est mis en cache comme « fait ».
     AMÉLIORATION 7: returns cached result if lots_detectes is not NULL.
-    Cache is invalidated on document upload or delete.
+    Cache is invalidated on document upload, delete or type change.
     On cache miss: launches detection in background thread, returns status immediately.
-    Frontend polls /processing-status for real progress, then re-calls /lots for results.
+    Tant que les lots ne sont pas là, `status` dit l'activité en cours (`extracting_text`, `detecting_lots`, une analyse…) : l'écran
+    relit cette route, et c'est cette relecture qui lance la recherche une fois les pièces lues.
     """
     project = _get_project_or_404(project_id, user.organization_id, db)
     # Présence seulement : les textes ne sont lus que si la détection doit tourner
@@ -1870,46 +1823,63 @@ def detect_lots(
     if project.current_step <= 1:
         _mark_step_1_complete(project, db)
 
-    # ── Cache hit (AMÉLIORATION 7) ─────────────────────────────────────────────
-    reprise = False
-    if project.lots_detectes is not None:
-        cached = project.lots_detectes
-        # ── Reprise du filet IA (3/11, A1) : plafond remis à zéro depuis, jamais depuis le dépôt (`sans_ia`) ──
-        if sans_ia or not _reprise_lots_a_faire(db, project):
-            return {"lots": cached, "count": len(cached), "cached": True, "ecartes": project.lots_ecartes}
-        if not _prendre_reprise_lots(db, project_id):
-            db.refresh(project)       # une autre ouverture vient de la prendre : même réponse qu'une détection en cours
-            return {"status": "detecting_lots", "progress": project.processing_progress or 0, "detail": project.processing_detail or ""}
-        db.refresh(project)
-        reprise = True
+    def trouves() -> dict:
+        lots = project.lots_detectes
+        return {"lots": lots, "count": len(lots), "cached": True, "ecartes": project.lots_ecartes}
+
+    def en_cours() -> dict:
+        return {"status": project.processing_status, "progress": project.processing_progress or 0, "detail": project.processing_detail or ""}
+
+    # ── Cache hit (AMÉLIORATION 7), sauf reprise du filet IA (3/11, A1) : plafond remis à zéro depuis, jamais depuis le dépôt ;
+    #    et sauf pendant qu'une archive s'ouvre : ses pièces vont vider ce cache ──
+    en_depot = project.processing_status in activite_ao.DEPOT
+    if project.lots_detectes is not None and not en_depot and (sans_ia or not _reprise_lots_a_faire(db, project)):
+        return trouves()
 
     # ── Already detecting? Return current status ──────────────────────────────
-    if project.processing_status == "detecting_lots" and not reprise:
-        return {"status": "detecting_lots", "progress": project.processing_progress or 0, "detail": project.processing_detail or ""}
+    if project.processing_status == activite_ao.LOTS:
+        return en_cours()
+
+    # ── Rien ne se cherche dans un dossier encore en lecture : un règlement au texte pas encore écrit faisait passer un marché
+    #    de deux lots pour un marché unique, et ce résultat était gardé ──
+    a_lire, total = _pieces_a_lire(db, project)
+    if a_lire:
+        return {"status": "extracting_text", "progress": 100 * (total - a_lire) // total,
+                "detail": f"Synorix lit les pièces du dossier ({total - a_lire}\u00a0sur\u00a0{total})…"}
+    en_lecture = {"status": "extracting_text", "progress": 0, "detail": "Synorix lit les pièces du dossier…"}
+    if en_depot:
+        return en_lecture
 
     # ── Dépôt (sans IA) : la lecture sans IA a déjà tourné et le filet reste à passer à l'écran des lots ──
-    if sans_ia and (project.lots_ecartes or {}).get("ia_en_attente"):
+    marques = project.lots_ecartes or {}
+    if sans_ia and marques.get("ia_en_attente"):
         return {"lots": [], "count": 0, "cached": False, "ia_necessaire": True, "ecartes": None}
 
-    # ── Cache miss: launch detection in background ────────────────────────────
+    # ── La dernière recherche a échoué sur ces mêmes pièces : l'écran, qui relit cette route, ne la relance pas en boucle ──
+    if marques.get("echec") and not reessayer:
+        return {"status": "error", "detail": _MSG_LOTS_ECHEC}
+
+    if project.processing_status in activite_ao.EN_COURS:
+        return {"status": project.processing_status, "progress": 0,
+                "detail": "Synorix cherchera les lots dès que le travail en cours sur cet appel d’offres sera fini."}
     docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
-    project.processing_status = "detecting_lots"
-    project.processing_progress = 0
-    project.processing_detail = "Démarrage de la détection..."
-    db.commit()
+    if any(d.extracted_text is None for d in docs):
+        return en_lecture          # une pièce arrivée depuis le compte ci-dessus
 
     # Serialize document data for the background thread (avoid sharing SQLAlchemy objects)
-    docs_data = []
-    for doc in docs:
-        docs_data.append({
-            "id": doc.id,
-            "file_name": doc.file_name,
-            "file_url": doc.file_url,
-            "extracted_text": doc.extracted_text,
-            "type": doc.type,
-            "related_lots": doc.related_lots,
-        })
+    docs_data = [{
+        "id": doc.id,
+        "file_name": doc.file_name,
+        "file_url": doc.file_url,
+        "extracted_text": doc.extracted_text,
+        "type": doc.type,
+        "related_lots": doc.related_lots,
+    } for doc in docs]
 
+    # ── Cache miss: launch detection in background, une seule à la fois et jamais par-dessus une analyse ou une rédaction ──
+    if not _prendre_recherche_lots(db, project_id):
+        db.refresh(project)      # un autre écran vient de la prendre
+        return trouves() if project.lots_detectes is not None else en_cours()
     threading.Thread(
         target=_run_lot_detection_background,
         args=(project_id, docs_data, str(UPLOADS_ROOT)),
@@ -1918,10 +1888,35 @@ def detect_lots(
         name=f"synorix-lots-{project_id}",
     ).start()
 
-    return {"status": "detecting_lots", "progress": 0, "detail": "Démarrage de la détection..."}
+    return {"status": activite_ao.LOTS, "progress": 0, "detail": _MSG_LOTS_DEPART}
 
 
+_MSG_LOTS_DEPART = "Synorix cherche les lots du dossier…"
 _MSG_LOTS_ECHEC = "Les lots du dossier n’ont pas pu être repérés. Réessayez dans un instant."
+
+
+def _ranger_lots(project_id: str, docs_data: list, echec: bool = False, **resultat) -> None:
+    """Fin d'une recherche des lots : l'AO est libéré, et le résultat gardé si les pièces sont encore celles qui ont été lues, avec
+    les mêmes types. Sinon rien n'est gardé : l'écran, qui relit la route, en lance une autre sur le dossier à jour."""
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        # La ligne de l'AO d'abord, puis les pièces : voir `_invalidate_lots_cache`.
+        project = db.query(Project).filter(Project.id == project_id).with_for_update().first()
+        pieces = db.query(ProjectDocument.id, ProjectDocument.type).filter(ProjectDocument.project_id == project_id)
+        if project and {(i, t) for i, t in pieces} == {(d["id"], d["type"]) for d in docs_data}:
+            for champ, valeur in resultat.items():
+                setattr(project, champ, valeur)
+        fin = {"etat": "error", "detail": _MSG_LOTS_ECHEC} if echec else {}
+        if not activite_ao.rendre(db, project_id, activite_ao.LOTS, **fin):
+            return          # une autre activité a pris l'AO : le suivi en cours est le sien
+    finally:
+        db.close()
+    if echec:
+        pipeline_tracker.fail_pipeline(project_id, _MSG_LOTS_ECHEC)
+    else:
+        pipeline_tracker.complete_step(project_id, "detecting_lots")
+        pipeline_tracker.complete_pipeline(project_id)
 
 
 @chronometre("lots")
@@ -2006,20 +2001,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
         if sans_ia and besoin_filet:
             # Dépôt : aucun appel IA. Le résultat sans IA n'est PAS gardé comme « fait » (il empêcherait le filet de passer à
             # l'écran des lots) ; seul un marqueur dit que le filet reste à passer. Un dépôt ou une suppression l'efface.
-            db = SessionLocal()
-            try:
-                project = db.query(Project).filter(Project.id == project_id).first()
-                if project:
-                    project.lots_announced = announced
-                    project.lots_ecartes = {"ia_en_attente": True}
-                    project.processing_status = "ready"
-                    project.processing_progress = 100
-                    project.processing_detail = ""
-                    db.commit()
-            finally:
-                db.close()
-            pipeline_tracker.complete_step(project_id, "detecting_lots")
-            pipeline_tracker.complete_pipeline(project_id)
+            _ranger_lots(project_id, docs_data, lots_announced=announced, lots_ecartes={"ia_en_attente": True})
             return
 
         plafond = None
@@ -2057,36 +2039,11 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
         if plafond:
             ecartes = {**ecartes, "ia_plafond": plafond}     # l'écran des lots le dit d'une ligne sobre
 
-        # Save results
-        db = SessionLocal()
-        try:
-            project = db.query(Project).filter(Project.id == project_id).first()
-            if project:
-                project.lots_detectes = lots or []
-                project.lots_announced = announced
-                project.lots_ecartes = ecartes
-                project.processing_status = "ready"
-                project.processing_progress = 100
-                project.processing_detail = ""
-                db.commit()
-        finally:
-            db.close()
-        pipeline_tracker.complete_step(project_id, "detecting_lots")
-        pipeline_tracker.complete_pipeline(project_id)
+        _ranger_lots(project_id, docs_data, lots_detectes=lots or [], lots_announced=announced, lots_ecartes=ecartes)
 
     except Exception as e:
         _log.error("Lot detection failed for %s: %s", project_id, motif(e))
-        db = SessionLocal()
-        try:
-            project = db.query(Project).filter(Project.id == project_id).first()
-            if project:
-                project.processing_status = "error"
-                project.processing_progress = 0
-                project.processing_detail = _MSG_LOTS_ECHEC
-                db.commit()
-        finally:
-            db.close()
-        pipeline_tracker.fail_pipeline(project_id, _MSG_LOTS_ECHEC)
+        _ranger_lots(project_id, docs_data, echec=True, lots_ecartes={"echec": True})
 
 
 class LotRenamePayload(BaseModel):

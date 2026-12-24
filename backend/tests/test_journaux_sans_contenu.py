@@ -302,13 +302,22 @@ def test_les_ouvrages_illisibles_disent_l_identifiant_de_la_piece(journal, depot
     journal(f"Ouvrages DPGF illisibles (pièce {PIECE})")
 
 
-def test_les_taches_de_fond_du_depot_disent_l_identifiant_de_la_piece(journal, depot, tmp_path, monkeypatch):
+def test_les_taches_de_fond_du_depot_disent_l_identifiant_de_la_piece(journal, depot, tmp_path, monkeypatch, db_session, test_org):
+    from models.project import Project, ProjectDocument
     from routers import projects
     monkeypatch.setattr(projects, "UPLOADS_ROOT", tmp_path / "uploads")
     adresse, nom = f"/uploads/projects/{AO}/dce/{PIECE}-{SECRET}.docx", f"{SECRET}.docx"
+    db_session.add(Project(id=AO, organization_id=test_org.id, name="AO"))
+    db_session.add(ProjectDocument(id=PIECE, project_id=AO, file_url=adresse, file_name=nom))
+    db_session.commit()
+
+    def lire(url: str) -> None:
+        db_session.query(ProjectDocument).update({"extracted_text": None})
+        db_session.commit()
+        projects._extract_text_from_url_background(PIECE, url, nom)
     projects._convert_to_pdf_background(PIECE, adresse, nom)                      # fichier disparu
-    projects._extract_text_from_url_background(PIECE, adresse, nom)
-    projects._extract_text_from_url_background(PIECE, f"https://ailleurs.exemple/{nom}", nom)
+    lire(adresse)
+    lire(f"https://ailleurs.exemple/{nom}")
     depot(b"casse", ".docx")
     en_place = f"/uploads/projects/{AO}/dce/{PIECE}-DPGF {SECRET}.docx"
 
@@ -316,7 +325,7 @@ def test_les_taches_de_fond_du_depot_disent_l_identifiant_de_la_piece(journal, d
         raise ValueError(f"panne sur {nom}")
     monkeypatch.setattr(projects, "_extraire_piece", _panne)
     monkeypatch.setattr(projects.PdfConverter, "convert_to_pdf", _panne)
-    projects._extract_text_from_url_background(PIECE, en_place, nom)
+    lire(en_place)
     projects._convert_to_pdf_background(PIECE, en_place, nom)
     texte = journal("introuvable pour conversion", "introuvable pour extraction", "URL non locale", "(disque) échouée",
                     "Erreur conversion PDF background")

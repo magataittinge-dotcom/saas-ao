@@ -1141,7 +1141,7 @@ def detect_all_lots(
     for i in range(total_files):
         # Smooth ramp 0 → 5 instead of a single 5% jump.
         pct = int(((i + 1) / total_files) * 5)
-        _report(pct, "Scan des noms de fichiers...")
+        _report(pct, "Synorix regarde le nom des pièces…")
     filename_dets = _detect_lots_from_filenames(filenames)
 
     # ── Step 2: Analyse RC / CCAP / DOCX text (5% → 10%) — per file ────────
@@ -1151,7 +1151,7 @@ def detect_all_lots(
     if docx_docs:
         for i, doc in enumerate(docx_docs):
             pct = 5 + int(((i + 1) / docx_total) * 5)
-            _report(pct, "Analyse du règlement de consultation...")
+            _report(pct, "Synorix cherche les lots dans le règlement…")
             doc_type = getattr(doc, 'type', 'autre') or 'autre'
             text_to_scan = ""
             if uploads_root and doc.file_url:
@@ -1167,7 +1167,7 @@ def detect_all_lots(
                 text_dets.extend(dets)
     else:
         # No docx — bridge the gap so the bar still progresses.
-        _report(10, "Analyse du règlement de consultation...")
+        _report(10, "Synorix cherche les lots dans le règlement…")
 
     # ── Step 3: Analyse spreadsheets / DPGF (10% → 20%) — per file ────────
     excel_dets: List[LotDetection] = []
@@ -1180,7 +1180,7 @@ def detect_all_lots(
     if spreadsheet_docs:
         for i, doc in enumerate(spreadsheet_docs):
             pct = 10 + int(((i + 1) / excel_total) * 10)
-            _report(pct, "Analyse des DPGF...")
+            _report(pct, "Synorix cherche les lots dans les tableaux de prix…")
             fname_m = _LOT_FNAME.search(doc.file_name)
             if fname_m:
                 raw_id = fname_m.group(1)
@@ -1202,7 +1202,7 @@ def detect_all_lots(
                         tranches=d.get("tranches", []),
                     ))
     else:
-        _report(20, "Analyse des DPGF...")
+        _report(20, "Synorix cherche les lots dans les tableaux de prix…")
 
     # ── Step 4: Scan PDF content (20% → 95%) ───────────────────────────────
     pdfs_to_scan = []
@@ -1221,13 +1221,13 @@ def detect_all_lots(
 
     total_pdfs = len(pdfs_to_scan)
     if total_pdfs == 0:
-        _report(90, "Aucun PDF à scanner.")
+        _report(90, "Synorix cherche les lots dans les pièces…")
     for idx, doc in enumerate(pdfs_to_scan):
         # Report on every doc for small DCEs, every 3 for large ones — same
         # rate as before but with a wider range (20→90 instead of 25→90).
         if total_pdfs <= 10 or idx % 3 == 0 or idx == total_pdfs - 1:
             pct = 20 + int((idx / max(total_pdfs, 1)) * 70)
-            _report(pct, f"Scan du contenu... {idx + 1}/{total_pdfs} documents")
+            _report(pct, f"Synorix cherche les lots dans les pièces ({idx + 1}\u00a0sur\u00a0{total_pdfs})…")
 
         doc_type = getattr(doc, 'type', 'autre') or 'autre'
         text_to_scan = doc.extracted_text or ""
@@ -1250,7 +1250,7 @@ def detect_all_lots(
             text_dets.extend(dets)
 
     # ── Step 5: Consolidation (95%) ───────────────────────────────────────────
-    _report(95, "Consolidation des lots...")
+    _report(95, "Synorix rapproche les lots trouvés…")
     merged = _merge_detections(excel_dets, text_dets, filename_dets)
 
     merged = _rapprocher_onglets(merged)

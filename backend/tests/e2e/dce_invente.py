@@ -6,8 +6,8 @@ CCAP, CCTP (PDF) et DPGF (tableur), réunies dans une archive ZIP (le geste du c
 
     python -m tests.e2e.dce_invente <dossier>     (depuis backend/) → écrit les quatre fichiers
     python -m tests.e2e.dce_invente <dossier> --parcours-2   → en plus, pour frontend/e2e/parcours-2.mjs : un dossier
-        « E2E2 Grebes deux lots » dont la DPGF est découpée par lot (une par lot), et une attestation d'assurance à
-        ranger au coffre-fort avant le parcours (toutes inventées)
+        « E2E2 Grebes deux lots » dont la DPGF est découpée par lot (une par lot), une attestation d'assurance à
+        ranger au coffre-fort avant le parcours, et les mêmes pièces hors archive avec huit annexes (toutes inventées)
 
 Les phrases citées par l'IA simulée (tests/e2e/api_simulee.py) viennent de PHRASES : elles sont
 recopiées mot pour mot dans les pièces, pour que l'ancrage des sources les retrouve.
@@ -160,6 +160,23 @@ def ecrire(dossier: Path) -> list[Path]:
 NOM_ZIP_DEUX_LOTS = "E2E2 Grebes deux lots.zip"
 DPGF_PAR_LOT = {LOT1: "DPGF Lot 01 - Gros oeuvre.xlsx", LOT2: "DPGF Lot 02 - Menuiseries exterieures.xlsx"}
 ATTESTATION = "Attestation assurance decennale E2E2.pdf"
+DOSSIER_PIECES = "pieces-separees"     # treize fichiers à déposer d'un coup, sans archive
+PREMIERE_PIECE = "E2E2 Grebes pieces separees.pdf"      # l'AO prend le nom du premier fichier
+
+
+def ecrire_pieces_separees(dossier: Path, pieces: list[Path]) -> None:
+    """Le dossier « deux lots » tel qu'un client le reçoit par e-mail : des fichiers, le règlement en dernier. L'annexe 7 est longue
+    à lire : tout est déposé avant que le règlement soit lu, et rien ne peut dire encore que le marché a deux lots."""
+    from tests.pdf_fabrique import ecrire_pdf
+
+    d = dossier / DOSSIER_PIECES
+    d.mkdir(parents=True, exist_ok=True)
+    ecrire_pdf(d / PREMIERE_PIECE, [f"Lettre d'accompagnement. {ACHETEUR}. {OBJET}."])
+    for n in range(1, 8):
+        phrase = f"Notice de chantier n° {n}. {COMMUNE}. "
+        ecrire_pdf(d / f"Annexe {n:02d} - Notice de chantier.pdf", [phrase * 60] * 600 if n == 7 else [phrase * 12] * 3)
+    for f in pieces:
+        (d / f.name).write_bytes(f.read_bytes())
 
 
 def ecrire_parcours_2(dossier: Path) -> list[Path]:
@@ -182,6 +199,7 @@ def ecrire_parcours_2(dossier: Path) -> list[Path]:
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for f in pieces:
             z.write(f, f.name)
+    ecrire_pieces_separees(dossier, pieces)
     fin = _fr(date.today() + timedelta(days=300))
     attestation = ecrire_pdf(dossier / ATTESTATION, [
         "ATTESTATION D'ASSURANCE DE RESPONSABILITE CIVILE DECENNALE\nEntreprise E2E Batiment\n"

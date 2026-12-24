@@ -79,6 +79,6 @@ test('R9 : la ligne donne le nombre et la raison, jamais un nom de lot', () => 
 
 test('R9 : l’écran affiche la ligne sous le compte des lots', () => {
   const code = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
-  assert.match(code, /phraseLotsEcartes\(lotsData\?\.ecartes\)/)
+  assert.match(code, /phraseLotsEcartes\(etatLots\?\.etat === 'trouves' \? etatLots\.ecartes : null\)/)
   assert.match(code, /data-lots-ecartes/)
 })
