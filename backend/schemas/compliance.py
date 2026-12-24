@@ -71,6 +71,8 @@ class ChecklistItemResponse(BaseModel):
     jointe: bool = False
     piece_nom: Optional[str] = None
     valable_jusqu_au: Optional[date] = None
+    # Le formulaire (ou le tableau de prix) rempli déposé sur la ligne, « À relire » compris : son nom de fichier.
+    depot_nom: Optional[str] = None
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.
     depose_le: Optional[datetime] = None
     depose_par: Optional[str] = None

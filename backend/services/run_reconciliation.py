@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from models.project import Project, ProjectDocument
 from services import quota
+from services.pieces_recues import pieces_recues
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +66,7 @@ def lancer_extraction_en_fond(project_id: str, docs_info: list) -> None:
 def _docs_a_lire(db: Session, project_id: str) -> list:
     """(id, nom, type, taille, url) des pièces au texte NULL — le format de
     ``_extract_all_parallel``."""
-    rows = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id,
-        ProjectDocument.extracted_text.is_(None),
-    ).all()
+    rows = pieces_recues(db, project_id).filter(ProjectDocument.extracted_text.is_(None)).all()
     return [(d.id, d.file_name, d.type, d.file_size or 0, d.file_url or "") for d in rows]
 
 
@@ -91,8 +89,7 @@ def _reconcilier_depots(db: Session, relancer: Callable | None) -> tuple[int, li
         a_lire = _docs_a_lire(db, p.id)
         if not a_lire:
             if was == "extracting_zip":
-                has_docs = db.query(ProjectDocument.id).filter(
-                    ProjectDocument.project_id == p.id).first() is not None
+                has_docs = pieces_recues(db, p.id, ProjectDocument.id).first() is not None
                 if not has_docs:
                     p.processing_status = "error"       # relançable : l'utilisateur redépose
                     p.processing_progress = 0
@@ -109,9 +106,7 @@ def _reconcilier_depots(db: Session, relancer: Callable | None) -> tuple[int, li
         else:
             # Pas de fil de reprise (ou projet supprimé) : jamais de texte vide sans
             # explication — chaque pièce dit quoi faire.
-            for d in db.query(ProjectDocument).filter(
-                    ProjectDocument.project_id == p.id,
-                    ProjectDocument.extracted_text.is_(None)).all():
+            for d in pieces_recues(db, p.id).filter(ProjectDocument.extracted_text.is_(None)).all():
                 d.extracted_text = ""
                 d.extraction_warning = MSG_PIECE_A_REDEPOSER
             p.processing_status = "ready"
@@ -126,6 +121,7 @@ def _reconcilier_depots(db: Session, relancer: Callable | None) -> tuple[int, li
             .join(Project, Project.id == ProjectDocument.project_id)
             .filter(
                 ProjectDocument.extracted_text.like(_PLACEHOLDER + "%"),
+                ProjectDocument.is_user_completed.is_(False),
                 ProjectDocument.uploaded_at >= depuis,
                 Project.deleted_at.is_(None),
             ).all()

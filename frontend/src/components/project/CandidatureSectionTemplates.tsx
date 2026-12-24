@@ -52,12 +52,14 @@ interface Props {
   onToggleSignature?: (item: ChecklistItem, confirmed: boolean) => Promise<void>
   onOpenSource?: (item: ChecklistItem) => void
   onNonConcerne?: (item: ChecklistItem, nonConcerne: boolean) => Promise<void>
+  /** Retirer le formulaire déposé (confirmé par l'écran, `RetirerDepot`). */
+  onRetirer?: (item: ChecklistItem) => void
   /** Date limite de remise (AAAA-MM-JJ). */
   echeance?: string | null
 }
 
 export default function CandidatureSectionTemplates({
-  projectId, items, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, echeance,
+  projectId, items, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, onRetirer, echeance,
 }: Props) {
   if (items.length === 0) return null
 
@@ -85,6 +87,7 @@ export default function CandidatureSectionTemplates({
           onToggleSignature={onToggleSignature}
           onOpenSource={onOpenSource}
           onNonConcerne={onNonConcerne}
+          onRetirer={onRetirer}
           echeance={echeance}
         />
       ))}
@@ -101,7 +104,7 @@ export function redit(precision: string, nom: string): boolean {
 }
 
 function TemplateRow({
-  projectId, item, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, echeance,
+  projectId, item, onUploadCompleted, onToggleSignature, onOpenSource, onNonConcerne, onRetirer, echeance,
 }: {
   echeance?: string | null
   projectId: string
@@ -110,6 +113,7 @@ function TemplateRow({
   onToggleSignature?: (item: ChecklistItem, confirmed: boolean) => Promise<void>
   onOpenSource?: (item: ChecklistItem) => void
   onNonConcerne?: (item: ChecklistItem, nonConcerne: boolean) => Promise<void>
+  onRetirer?: (item: ChecklistItem) => void
 }) {
   const nonConcernee = estNonConcernee(item)
   const statut = statutPiece(item, echeance)
@@ -196,6 +200,7 @@ function TemplateRow({
       menu={(
         <NonConcerneBouton item={item} onNonConcerne={onNonConcerne}>
           {voirSource && <MenuElement onSelect={voirSource}>Voir dans le dossier</MenuElement>}
+          {onRetirer && item.completed_project_doc_id && <MenuElement onSelect={() => onRetirer(item)}>Retirer le fichier déposé</MenuElement>}
         </NonConcerneBouton>
       )}
       pied={error && <Message ton="erreur" onFermer={() => setError(null)}>{error}</Message>}

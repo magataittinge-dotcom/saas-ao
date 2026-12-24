@@ -71,7 +71,7 @@ def _dpgf_du_lot(project, project_docs):
     commune (non rattachée, « all ») ; jamais celle d'un autre lot (recette finale : l'Export du
     lot 05 proposait la DPGF du lot 01a). Sans lot choisi : la DPGF du dossier, comme avant."""
     from services.document_tagger import est_commune, get_documents_for_lot
-    modeles = [d for d in project_docs if (d.type or "") == "dpgf_template"]
+    modeles = [d for d in project_docs if (d.type or "") == "dpgf_template" and not d.is_user_completed]
     lots_du_rc = [l.get("id") for l in (project.lots_detectes or []) if isinstance(l, dict) and l.get("id")]
     retenus = get_documents_for_lot(modeles, project.selected_lot, lots_du_rc)
     propres = [d for d in retenus if not est_commune(d.related_lots)]

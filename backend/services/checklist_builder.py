@@ -36,6 +36,7 @@ from services.ai.checklist_matcher import (
     _vault_doc_status,
 )
 from services.checklist_typology import ChecklistLine, plan_checklist
+from services.pieces_recues import pieces_recues
 from services.vault_classifier import is_document_expired
 
 logger = logging.getLogger(__name__)
@@ -250,7 +251,7 @@ def _lecteurs_rc(db: Session, project_id: str, lignes) -> dict:
     citees = {l.source_document for l in lignes if l.source_excerpt and l.source_document}
     if not citees:
         return {}
-    pieces = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    pieces = pieces_recues(db, project_id).all()
     lecteurs: dict = {}
     for nom in citees:
         piece = trouver_piece(nom, pieces)

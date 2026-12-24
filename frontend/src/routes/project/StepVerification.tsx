@@ -7,6 +7,7 @@ import { api } from '@/services/api'
 import { useCompleteStep } from '@/hooks/useProject'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
+import RetirerDepot from '@/components/project/RetirerDepot'
 import EquipeDossier from '@/components/project/EquipeDossier'
 import { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/project/BarreEtape'
 import { EtatDePiece, LignePiece, ListePieces } from '@/components/project/LignePiece'
@@ -15,6 +16,7 @@ import { EtapeSansAnalyse } from '@/components/project/EtapeSansAnalyse'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import { actionEtape } from '@/lib/intelligence/action'
 import { Bouton } from '@/components/ui/bouton'
+import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import EntreeFichier from '@/components/depot/EntreeFichier'
@@ -54,6 +56,7 @@ export default function StepVerification({ project }: Props) {
   const items = useMemo(() => requetePieces.data ?? [], [requetePieces.data])
 
   const [pickerItem, setPickerItem] = useState<ChecklistItem | null>(null)
+  const [aRetirer, setARetirer] = useState<ChecklistItem | null>(null)
 
   // « Voir dans le DCE » : le passage du RC d'où la signature (ou la condition) a été lue.
   // Le panneau est celui de l'analyse : il lit l'ancre de l'exigence d'origine côté serveur.
@@ -170,18 +173,17 @@ export default function StepVerification({ project }: Props) {
   }
 
   // ── Workflow DPGF/BPU (C12) — SUR la pièce, pas de saut vers Export ──
-  const handleDownloadTemplate = async (item: ChecklistItem) => {
-    if (!item.template_project_doc_id) return
-    const res = await api.get(
-      `/projects/${project.id}/documents/${item.template_project_doc_id}/download`,
-      { responseType: 'blob' },
-    )
+  // `depose` : le tableau rempli que porte la ligne, sous son nom ; sinon la trame de l'acheteur.
+  const handleDownloadTemplate = async (item: ChecklistItem, depose = false) => {
+    const id = depose ? item.completed_project_doc_id : item.template_project_doc_id
+    if (!id) return
+    const res = await api.get(`/projects/${project.id}/documents/${id}/download`, { responseType: 'blob' })
     const url = window.URL.createObjectURL(new Blob([res.data]))
     const a = document.createElement('a')
     a.href = url
     // Une en-tête lue par axios n'est pas toujours un texte (liste, nombre) : seul un texte est pris, sinon le type du fichier reçu.
     const typeEnvoye = res.headers['content-type']
-    a.download = nomTrame(item.document_type_required, { entete: res.headers['content-disposition'], mime: typeof typeEnvoye === 'string' ? typeEnvoye : (res.data as Blob).type })
+    a.download = (depose && item.depot_nom) || nomTrame(item.document_type_required, { entete: res.headers['content-disposition'], mime: typeof typeEnvoye === 'string' ? typeEnvoye : (res.data as Blob).type })
     a.click()
     window.URL.revokeObjectURL(url)
   }
@@ -308,6 +310,7 @@ export default function StepVerification({ project }: Props) {
             onToggleSignature={handleToggleSignature}
             onOpenSource={ouvrirSource}
             onNonConcerne={handleNonConcerne}
+            onRetirer={setARetirer}
             echeance={echeance}
           />
 
@@ -318,9 +321,12 @@ export default function StepVerification({ project }: Props) {
             items={groups.workflow}
             onDownload={handleDownloadTemplate}
             onUpload={handleUploadDpgf}
+            onRetirer={setARetirer}
           />
 
           <SynorixJalonSection items={groups.synorix} />
+
+          <RetirerDepot projectId={project.id} item={aRetirer} onFermer={() => setARetirer(null)} relire={refresh} />
 
           {pickerItem && (
             <VaultPickerModal
@@ -347,31 +353,25 @@ const libelleLot = (lot: string) => lot.replace(/^lot/i, 'Lot ')
 
 // ── Tableaux de prix (DPGF, BPU) : télécharger la trame, la remplir, la déposer SUR la pièce ────
 // C12 : la trame vient du dossier de l'acheteur ; au dépôt, Synorix vérifie la FORME (aucune ligne sans prix), jamais les prix.
-function WorkflowSection({
-  items, onDownload, onUpload,
-}: {
-  items: ChecklistItem[]
-  onDownload: (item: ChecklistItem) => Promise<void>
+interface GestesTableau {
+  onDownload: (item: ChecklistItem, depose?: boolean) => Promise<void>
   onUpload: (item: ChecklistItem, file: File) => Promise<void>
-}) {
+  onRetirer: (item: ChecklistItem) => void
+}
+
+function WorkflowSection({ items, ...gestes }: GestesTableau & { items: ChecklistItem[] }) {
   if (items.length === 0) return null
   return (
     <SectionEtape
       titre="Tableaux de prix à remplir"
       description={<>Le <Sigle code="DPGF" /> ou le <Sigle code="BPU" /> de l’acheteur : téléchargez la trame, remplissez-la, puis déposez-la ici. Synorix vérifie qu’aucune ligne n’est restée sans prix.</>}
     >
-      <ListePieces>{items.map((i) => <WorkflowRow key={i.id} item={i} onDownload={onDownload} onUpload={onUpload} />)}</ListePieces>
+      <ListePieces>{items.map((i) => <WorkflowRow key={i.id} item={i} {...gestes} />)}</ListePieces>
     </SectionEtape>
   )
 }
 
-function WorkflowRow({
-  item, onDownload, onUpload,
-}: {
-  item: ChecklistItem
-  onDownload: (item: ChecklistItem) => Promise<void>
-  onUpload: (item: ChecklistItem, file: File) => Promise<void>
-}) {
+function WorkflowRow({ item, onDownload, onUpload, onRetirer }: GestesTableau & { item: ChecklistItem }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState<'dl' | 'up' | null>(null)
   const done = item.status === 'present'
@@ -398,6 +398,7 @@ function WorkflowRow({
       sous={<>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-fg-2">
           {item.lot && <span>{libelleLot(item.lot)}</span>}
+          {item.depot_nom && <span className="break-words">{item.depot_nom}</span>}
           {item.template_project_doc_id && (
             <Bouton variante="lien" disabled={busy !== null} enCours={busy === 'dl'} libelleEnCours="Téléchargement…"
               onClick={() => { void run('dl', () => onDownload(item), 'Le téléchargement de la trame n’a pas abouti.') }}>
@@ -425,6 +426,14 @@ function WorkflowRow({
           <Upload aria-hidden size={16} strokeWidth={1.5} />
           {done || warn ? 'Remplacer le tableau' : 'Déposer le tableau'}
         </Bouton>
+      )}
+      menu={item.completed_project_doc_id && (
+        <MenuPoints libelle={`Autres actions pour ${item.details ?? 'ce tableau'}`}>
+          <MenuElement onSelect={() => { void run('dl', () => onDownload(item, true), 'Le téléchargement du tableau déposé n’a pas abouti.') }}>
+            Télécharger le fichier déposé
+          </MenuElement>
+          <MenuElement onSelect={() => onRetirer(item)}>Retirer le fichier déposé</MenuElement>
+        </MenuPoints>
       )}
       pied={echec && (
         <Message ton="erreur" onFermer={() => setEchec(null)}

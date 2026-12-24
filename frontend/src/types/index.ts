@@ -317,6 +317,8 @@ export interface ChecklistItem {
   jointe?: boolean
   piece_nom?: string | null
   valable_jusqu_au?: string | null
+  /** Le formulaire ou le tableau de prix rempli déposé sur la ligne, « À relire » compris : son nom de fichier. */
+  depot_nom?: string | null
   /** « Déposé le … par … » : instant UTC (avec « Z ») et nom de l'auteur du geste. */
   depose_le?: string | null
   depose_par?: string | null

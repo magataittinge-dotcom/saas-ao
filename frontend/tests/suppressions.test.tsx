@@ -29,6 +29,7 @@ test('chaque écran qui supprime passe par une confirmation nommée', () => {
     ['src/routes/Projects.tsx', /`Supprimer « \$\{aSupprimer\.name\} » \?`/],
     ['src/routes/project/StepUpload.tsx', /`Supprimer « \$\{aSupprimer\.doc\.file_name\} » \?`/],
     ['src/routes/project/StepUpload.tsx', /`Supprimer les \$\{documents\.length\} fichiers du dossier \?`/],
+    ['src/components/project/RetirerDepot.tsx', /`Retirer «\\u00a0\$\{item\.depot_nom \?\? 'le fichier déposé'\}\\u00a0»\\u00a0\?`/],
     ['src/routes/Vault.tsx', /`Supprimer « \$\{pieceASupprimer\.file_name\} » du coffre-fort \?`/],
     ['src/routes/project/StepLotSelection.tsx', /`Retirer « \$\{lotARetirer\.user_label \|\| lotARetirer\.nom\} » de la liste \?`/],
   ]

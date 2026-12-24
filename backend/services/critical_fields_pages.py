@@ -18,9 +18,9 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from models.project import ProjectDocument
 from services import ancres_projet, pdfium_processus
 from services.pdf_pages_faits import localiser_pages
+from services.pieces_recues import pieces_recues
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +86,7 @@ def resoudre_pages(db: Session, project_id: str, fields: dict) -> Optional[dict]
         return None
 
     resultat = copy.deepcopy(fields)
-    pieces = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    pieces = pieces_recues(db, project_id).all()
     change = False
     for nom, lignes in a_chercher.items():
         piece = ancres_projet.trouver_piece(nom, pieces)

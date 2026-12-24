@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models.memoire import MemoireTechnique
-from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.memoire import PassageRewriteRequest
@@ -29,6 +28,7 @@ from services import fonctions_ia as F
 from services.ai import fonctions_c
 from services.ai.dtu_autorises import regle_dtu
 from services.budget_ia import exiger_budget_ia
+from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
 from services.rate_limit import limiter
 
@@ -101,7 +101,7 @@ async def proposer_paragraphe(request: Request, project_id: str, payload: Propos
         sections = sections_du_memoire(memoire.content_json)
         section = next((s.texte for s in sections if payload.ancre and s.ancre == payload.ancre), "")
         exigences = [e.exigence_text for e in exigences_pour_memoire(db, project) if e.exigence_text][:12]
-        docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project.id).all()
+        docs = pieces_recues(db, project.id).all()
         ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
         regle = await asyncio.to_thread(regle_dtu, docs, project.selected_lot, project.selected_lot_name,
                                         project.lots_detectes or [], ids_lots)
@@ -131,7 +131,7 @@ async def reecrire_trois(request: Request, project_id: str, payload: PassageRewr
     ligne = _reserver_reecriture(db, user, F.ACTION_REECRIRE_TROIS, project.id,
                                  {"action": payload.action, "chars": len(payload.passage)})
     try:
-        docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project.id).all()
+        docs = pieces_recues(db, project.id).all()
         ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
         regle = await asyncio.to_thread(regle_dtu, docs, project.selected_lot, project.selected_lot_name,
                                         project.lots_detectes or [], ids_lots)

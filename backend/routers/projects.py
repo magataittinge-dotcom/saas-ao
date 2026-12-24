@@ -24,6 +24,7 @@ from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import LotDetector
+from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
 from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.ai import modeles
@@ -684,9 +685,7 @@ def list_project_documents(
 ):
     _get_project_or_404(project_id, user.organization_id, db)
     # Le texte extrait (3,3 M caractères sur Gueux) n'est pas renvoyé : ne pas le lire.
-    return (db.query(ProjectDocument)
-            .options(defer(ProjectDocument.extracted_text))
-            .filter(ProjectDocument.project_id == project_id).all())
+    return pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text)).all()
 
 
 def _convert_to_pdf_background(doc_id: str, file_url: str, filename: str) -> None:
@@ -1254,97 +1253,6 @@ def _extraire_piece(file_path, filename: str, doc_id: str, on_page=None, retenir
         on_pages=(lambda pages: retenir_pages(str(file_path), pages)) if retenir else None)
 
 
-def _track_extraction_progress(project_id: str, total_needing_text: int) -> None:
-    """Background thread: poll DB every 2s to track text extraction progress.
-    Marks as ready when all docs have extracted_text set (NULL = not processed yet).
-    Stall detection: if no progress for 120s, assume all background tasks finished.
-    Hard timeout: 10 minutes max (large DCE with 78MB PDFs can be slow)."""
-    import logging as _logging
-    import time
-    _logging.basicConfig(level=_logging.INFO)
-    _log = _logging.getLogger(__name__)
-    print(f"=== TRACKER STARTED === project={project_id}, docs_needing_text={total_needing_text}", flush=True)
-    try:
-        from database import SessionLocal
-        poll_interval = 2  # poll every 2s for granular progress
-        max_wait = 600     # 10 minutes hard timeout
-        stall_max = 120    # 120s with no progress change → done
-        elapsed = 0
-        last_extracted = -1
-        stall_time = 0
-
-        while elapsed < max_wait:
-            time.sleep(poll_interval)
-            elapsed += poll_interval
-            db = SessionLocal()
-            try:
-                project = db.query(Project).filter(Project.id == project_id).first()
-                if not project or project.processing_status != "extracting_text":
-                    _log.info(f"Tracker {project_id}: status changed to '{project.processing_status if project else 'N/A'}', stopping")
-                    break
-                total_docs = db.query(ProjectDocument).filter(
-                    ProjectDocument.project_id == project_id
-                ).count()
-                extracted = db.query(ProjectDocument).filter(
-                    ProjectDocument.project_id == project_id,
-                    ProjectDocument.extracted_text.isnot(None),
-                ).count()
-
-                # Stall detection
-                if extracted == last_extracted:
-                    stall_time += poll_interval
-                else:
-                    stall_time = 0
-                    last_extracted = extracted
-
-                pct = min(int((extracted / max(total_docs, 1)) * 100), 99)
-                project.processing_progress = pct
-                project.processing_detail = f"{extracted}/{total_docs} documents"
-
-                print(f"[TRACKER] {project_id}: {extracted}/{total_docs} docs, pct={pct}%, stall={stall_time}s, elapsed={elapsed}s", flush=True)
-
-                done = extracted >= total_docs or stall_time >= stall_max
-                if done:
-                    project.processing_status = "ready"
-                    project.processing_progress = 100
-                    project.processing_detail = ""
-                    db.commit()
-                    _log.info(f"Tracker done for {project_id}: {extracted}/{total_docs} docs (stall={stall_time}s, elapsed={elapsed}s)")
-                    break
-                db.commit()
-            finally:
-                db.close()
-
-        # Hard timeout fallback — always mark ready
-        db = SessionLocal()
-        try:
-            project = db.query(Project).filter(Project.id == project_id).first()
-            if project and project.processing_status == "extracting_text":
-                project.processing_status = "ready"
-                project.processing_progress = 100
-                project.processing_detail = ""
-                db.commit()
-                _log.warning(f"Tracker hard timeout for {project_id} after {elapsed}s")
-        finally:
-            db.close()
-    except Exception as e:
-        _log.error("_track_extraction_progress error for %s: %s", project_id, motif(e))
-        # Emergency: mark ready so frontend isn't stuck forever
-        try:
-            from database import SessionLocal
-            db = SessionLocal()
-            try:
-                project = db.query(Project).filter(Project.id == project_id).first()
-                if project and project.processing_status == "extracting_text":
-                    project.processing_status = "ready"
-                    project.processing_progress = 100
-                    db.commit()
-            finally:
-                db.close()
-        except Exception as exc:
-            _log.error("Fin de lecture du dossier non enregistrée, projet %s : %s", project_id, motif(exc))
-
-
 async def _create_project_document_from_stream(
     spool: IO[bytes],
     file_size: int,
@@ -1734,10 +1642,7 @@ def update_project_document(
     db: Session = Depends(get_db),
 ):
     _get_project_or_404(project_id, user.organization_id, db)
-    doc = db.query(ProjectDocument).filter(
-        ProjectDocument.id == doc_id,
-        ProjectDocument.project_id == project_id,
-    ).first()
+    doc = pieces_recues(db, project_id).filter(ProjectDocument.id == doc_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document introuvable")
     if payload.type not in PROJECT_DOC_TYPES:
@@ -1757,6 +1662,7 @@ def update_project_document(
 def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[ProjectDocument]) -> None:
     """Supprime ces pièces du dossier d'un seul tenant, avec ce que l'appelant a déjà écrit dans la transaction."""
     ids = {p.id for p in pieces}
+    recues = any(not p.is_user_completed for p in pieces)
     fichiers = [url for p in pieces for url in (p.file_url, p.pdf_preview_url) if url]
     liste_a_refaire = lacher_les_pieces(db, project_id, ids)
     db.query(ProjectDocument).filter(ProjectDocument.id.in_(ids)).delete(synchronize_session=False)
@@ -1773,8 +1679,9 @@ def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[Proj
         except Exception as exc:    # les pièces sont bien supprimées ; « Actualiser » refait la liste
             db.rollback()
             logger.error("Liste des pièces non refaite après une suppression, projet %s : %s", project_id, motif(exc))
-    # Invalidate lots cache after document removal (AMÉLIORATION 7)
-    _invalidate_lots_cache(project_id, db)
+    # Invalidate lots cache after document removal (AMÉLIORATION 7) ; un formulaire rempli n'en a jamais donné aucun
+    if recues:
+        _invalidate_lots_cache(project_id, db)
 
 
 def _pieces_du_dossier(db: Session, project_id: str, ids) -> List[ProjectDocument]:
@@ -1913,10 +1820,8 @@ def get_extraction_status(
     a_lire, total = _pieces_a_lire(db, project)
     # Audit écart #3 — les échecs de la phase différée remontent à l'UI,
     # par fichier (document scanné, corrompu, .doc ancien…).
-    warned = db.query(ProjectDocument).filter(
-        ProjectDocument.project_id == project_id,
-        ProjectDocument.extraction_warning.isnot(None),
-    ).order_by(ProjectDocument.file_name).all()
+    warned = pieces_recues(db, project_id).filter(
+        ProjectDocument.extraction_warning.isnot(None)).order_by(ProjectDocument.file_name).all()
     return {
         "total": total,
         "extracted": total - a_lire,
@@ -1951,7 +1856,7 @@ def detect_lots(
     project = _get_project_or_404(project_id, user.organization_id, db)
     # Présence seulement : les textes ne sont lus que si la détection doit tourner
     # (l'écran Lots rappelle cette route à chaque visite, lots déjà en cache).
-    if not db.query(ProjectDocument.id).filter(ProjectDocument.project_id == project_id).first():
+    if not pieces_recues(db, project_id, ProjectDocument.id).first():
         raise HTTPException(status_code=400, detail="Aucun document déposé pour ce projet")
 
     # Ensure step 1 is marked complete (covers projects uploaded before this fix)
@@ -1997,7 +1902,7 @@ def detect_lots(
     if project.processing_status in activite_ao.EN_COURS:
         return {"status": project.processing_status, "progress": 0,
                 "detail": "Synorix cherchera les lots dès que le travail en cours sur cet appel d’offres sera fini."}
-    docs = db.query(ProjectDocument).filter(ProjectDocument.project_id == project_id).all()
+    docs = pieces_recues(db, project_id).all()
     if any(d.extracted_text is None for d in docs):
         return en_lecture          # une pièce arrivée depuis le compte ci-dessus
 
@@ -2038,7 +1943,7 @@ def _ranger_lots(project_id: str, docs_data: list, echec: bool = False, **result
     try:
         # La ligne de l'AO d'abord, puis les pièces : voir `_invalidate_lots_cache`.
         project = db.query(Project).filter(Project.id == project_id).with_for_update().first()
-        pieces = db.query(ProjectDocument.id, ProjectDocument.type).filter(ProjectDocument.project_id == project_id)
+        pieces = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.type)
         if project and {(i, t) for i, t in pieces} == {(d["id"], d["type"]) for d in docs_data}:
             renommes = _lots_renommes(project)
             for lot in resultat.get("lots_detectes") or []:

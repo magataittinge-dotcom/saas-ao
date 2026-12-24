@@ -147,6 +147,8 @@ def _avec_le_fait_jointe(db: Session, project, items, org_id: str) -> list:
         ligne = ChecklistItemResponse.model_validate(item)
         ligne.jointe, ligne.piece_nom, ligne.valable_jusqu_au = _etat_piece(item, docs_lies, docs_projet, plan)
         ligne.valable_jusqu_au = ligne.valable_jusqu_au or _fin_validite_liee(item, docs_lies)
+        depot = docs_projet.get(item.completed_project_doc_id)
+        ligne.depot_nom = depot.file_name if depot else None
         reponse.append(ligne)
     return reponse
 
