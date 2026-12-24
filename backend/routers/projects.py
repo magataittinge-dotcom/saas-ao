@@ -251,11 +251,11 @@ class _Membre(NamedTuple):
 
 
 def _membres(zf: zipfile.ZipFile, racine: Dossiers) -> List[_Membre]:
-    """Les fichiers d'une archive, sans les fichiers cachés ni ceux qu'un Mac y ajoute."""
+    """Les fichiers d'une archive, sans les fichiers cachés, ceux qu'un Mac y ajoute, ni le « ~$CCTP.docx » d'un Word resté ouvert."""
     membres = []
     for info in zf.infolist():
         *dossiers, nom = chemin = _chemin_lu(info).replace("\\", "/").split("/")
-        if info.is_dir() or any(p.startswith(("__MACOSX", ".")) and p not in (".", "..") for p in chemin):
+        if info.is_dir() or any(p.startswith(("__MACOSX", ".", "~$")) and p not in (".", "..") for p in chemin):
             continue
         # Un chemin forgé porte des milliers de dossiers, longs de milliers de lettres : les plus proches et leur début suffisent.
         place = (*racine, *filter(None, (_propre(d[:_DOSSIER_LU]) for d in dossiers[-_DOSSIERS_LUS:])))
@@ -651,7 +651,7 @@ async def upload_project_document(
             project = _get_project_or_404(project_id, user.organization_id, db)
             project.processing_status, project.activite_lots = "extracting_zip", None
             project.processing_progress = 0
-            project.processing_detail = "Extraction de l'archive..."
+            project.processing_detail = "Ouverture du dossier…"
             db.commit()
 
             # Drive an "upload" pipeline so SSE subscribers see the same
@@ -662,7 +662,7 @@ async def upload_project_document(
             _pt.start_step(project_id, "uploading")
             _pt.complete_step(project_id, "uploading")
             _pt.start_step(project_id, "extracting_zip")
-            _pt.update_step_progress(project_id, 0.0, detail="Vérification de l'archive…")
+            _pt.update_step_progress(project_id, 0.0, detail="Ouverture du dossier…")
 
             _t1 = _time.monotonic()
             try:
@@ -1601,7 +1601,7 @@ def get_processing_status(
     # Map legacy DB status to structured format
     step_map = {
         "uploading":        ("Envoi des fichiers", 5),
-        "extracting_zip":   ("Extraction de l'archive", 15),
+        "extracting_zip":   ("Ouverture du dossier", 15),
         "extracting_text":  ("Extraction des documents", 10 + int(db_progress * 0.15)),
         "detecting_lots":   ("Détection des lots", 30),
         "ready":            ("Prêt", 0),

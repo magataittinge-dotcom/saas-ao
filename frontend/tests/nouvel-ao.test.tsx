@@ -30,13 +30,14 @@ test('le nom de l’AO est tiré du nom du fichier (extension et séparateurs re
   assert.equal(nomAODepuisFichier('lot_03__gros-oeuvre.zip'), 'lot 03 gros oeuvre')
   assert.equal(nomAODepuisFichier('.zip'), 'Nouvel appel d’offres', 'un fichier sans nom donne un nom par défaut')
   assert.equal(nomAODepuisFichier('sans-extension'), 'sans extension')
+  for (const ext of ['doc', 'docx', 'xls', 'xlsx', 'xlsm', 'ods']) assert.equal(nomAODepuisFichier(`Travaux.${ext}`), 'Travaux')
 })
 
 test('la zone crée l’AO avec ce seul nom, passe le fichier à l’étape de dépôt et ne touche à aucune route', () => {
   const zone = sansCommentaires(lire('src/components/onboarding/ZoneDepotAO.tsx'))
-  assert.match(zone, /nomAODepuisFichier\(file\.name\)/)
+  assert.match(zone, /nomAODepuisFichier\(dossierGlisse\(fichiers\) \?\? premier\.name\)/, 'le nom du dossier glissé, sinon celui du fichier')
   assert.match(zone, /createProject\(\{ name \}/, 'la charge utile reste { name }')
-  assert.match(zone, /setPendingUpload\(fichiers\)/, 'FIN-B1 : tous les fichiers déposés partent à l’étape de dépôt')
+  assert.match(zone, /setPendingUpload\(fichiers, laisses\)/, 'FIN-B1 : tous les fichiers déposés partent à l’étape de dépôt')
   assert.match(zone, /multiple: true/)
   assert.match(zone, /navigate\(`\/projects\/\$\{project\.id\}\/upload`\)/)
   const bienvenue = sansCommentaires(lire('src/components/onboarding/FirstAOWelcome.tsx'))

@@ -1,0 +1,12 @@
+import { Message } from '@/components/ui/message'
+import type { NonEnvoyes } from '@/lib/formatsDepot'
+
+/** Les fichiers d'un dépôt qui ne sont pas partis, et pourquoi. */
+export default function FichiersNonEnvoyes({ fichiers, onFermer, className }: { fichiers: NonEnvoyes; onFermer: () => void; className?: string }) {
+  if (fichiers.nombre === 0) return null
+  return (
+    <Message ton={fichiers.aReprendre ? 'erreur' : 'info'} titre={fichiers.nombre > 1 ? 'Ces fichiers n’ont pas été envoyés' : 'Ce fichier n’a pas été envoyé'} onFermer={onFermer} className={className}>
+      <ul className="grid gap-0.5">{fichiers.phrases.map((phrase, i) => <li key={i} className="break-words">{phrase}</li>)}</ul>
+    </Message>
+  )
+}

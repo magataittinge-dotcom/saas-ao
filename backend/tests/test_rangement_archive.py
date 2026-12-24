@@ -89,7 +89,8 @@ def test_chaque_piece_garde_son_lot_et_son_type(client, db_session, ao):  # noqa
     muet = pdf_texte(["CAHIER DES CLAUSES TECHNIQUES PARTICULIERES\nLot inventé"])
     r = _archive(client, ("DCE/Lot 1/CCTP.pdf", CCTP), ("DCE/Lot 2/CCTP.pdf", CCTP_LOT2), ("DCE/Lot 1/RC.pdf", RC), ("DCE/Lot 2/RC.pdf", RC),
                  ("DCE/Lot 2/Document1.pdf", muet), ("DCE/Plans/A-101.pdf", pdf_texte(["Niveau 1"])),
-                 ("__MACOSX/DCE/Lot 1/._CCTP.pdf", b"x"), ("DCE/Lot 1/.cache/CCTP.pdf", CCTP))
+                 ("__MACOSX/DCE/Lot 1/._CCTP.pdf", b"x"), ("DCE/Lot 1/.cache/CCTP.pdf", CCTP),
+                 ("DCE/Lot 1/~$CCTP.docx", b"x"))
     assert r["deja_presentes"] == ["RC.pdf"] and r["extracted_count"] == 5 and "warnings" not in r
     assert _rangees(db_session) == {
         "CCTP - Lot 1.pdf": ("cctp", ["1"]), "CCTP - Lot 2.pdf": ("cctp", ["2"]), "RC.pdf": ("rc", ["all"]), "A-101.pdf": ("plan", ["info"]),

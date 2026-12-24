@@ -4,7 +4,7 @@ import { Sigle } from '@/components/common/Sigle'
 import { Page } from '@/components/ui/page'
 
 // /projects/new : un seul geste, déposer le dossier de l'acheteur. Pas de formulaire « Nom du projet » : le nom de l'AO est
-// tiré du nom du fichier et se modifie ensuite (S2). Pas de lien « Retour » : le chemin « Mes AO / Nouvel AO » de la barre
+// tiré du nom du dossier ou du fichier et se modifie ensuite (S2). Pas de lien « Retour » : le chemin « Mes AO / Nouvel AO » de la barre
 // du haut le fait déjà.
 export default function NewProject() {
   return (
@@ -17,7 +17,7 @@ export default function NewProject() {
         suite
         titre={<TitreDepot />}
         className="md:min-h-80"
-        precision={<>Le <Sigle code="DCE" /> entier en ZIP, tel que vous l’avez téléchargé, ou plusieurs fichiers à la fois. Le nom de l’AO vient du fichier ; vous pourrez le modifier ensuite.</>}
+        precision={<>Le <Sigle code="DCE" /> entier, en ZIP ou décompressé, ou plusieurs fichiers à la fois. L’AO en prend le nom ; vous pourrez le modifier ensuite.</>}
       />
     </Page>
   )

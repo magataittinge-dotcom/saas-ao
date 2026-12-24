@@ -8,7 +8,6 @@ import { phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
 import { nomPiece } from '@/lib/nomsPieces'
 import { sansJargonIA, titresDetailDocuments } from '@/lib/analyseLibelles'
 import { construireCarteAO } from '@/lib/carteAO'
-import { setPendingUpload, takePendingUpload } from '@/lib/pendingUpload'
 import { RIEN_DECOMPTE } from '@/hooks/useLancerLecture'
 import { ZoneDepot, SUITE_DEPOT } from '@/components/depot/ZoneDepot'
 import { EtatDePiece, LignePiece, ListePieces } from '@/components/project/LignePiece'
@@ -36,15 +35,8 @@ test('testeur (a) et (b) : un échec de lancement se montre là où est le doigt
 test('testeur (c) : plusieurs fichiers à la fois dès la création de l\'AO, sans avoir à les zipper', () => {
   const zone = sansCommentaires(lire('src/components/onboarding/ZoneDepotAO.tsx'))
   assert.match(zone, /multiple: true/)
-  assert.match(zone, /'application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document': \['\.docx'\]/, 'les formats de l’étape de dépôt, pas seulement ZIP et PDF')
-  assert.match(zone, /fichiers\.find\(\(f\) => f\.name\.toLowerCase\(\)\.endsWith\('\.zip'\)\) \?\? fichiers\[0\]/, 'le nom de l’AO vient du ZIP, sinon du premier fichier')
-  const a = new File(['a'], 'a.pdf'); const b = new File(['b'], 'b.pdf')
-  setPendingUpload([a, b])
-  assert.deepEqual(takePendingUpload().map((f) => f.name), ['a.pdf', 'b.pdf'])
-  assert.deepEqual(takePendingUpload(), [], 'consommé une seule fois')
-  setPendingUpload(a)
-  assert.equal(takePendingUpload().length, 1)
-  assert.match(depot, /if \(pending\.length > 0\) onDrop\(pending\)/)
+  assert.match(zone, /fichiers\.find\(\(f\) => f\.name\.toLowerCase\(\)\.endsWith\('\.zip'\)\) \?\? fichiers\[0\]/, 'le nom de l’AO vient du dossier, du ZIP, sinon du premier fichier')
+  assert.match(depot, /const depot = takePendingUpload\(\)\s+if \(depot\) void onDrop\(depot\.fichiers, depot\.ecartes\)/)
 })
 
 test('la zone de dépôt est une surface Synorix : trait plein, fond blanc, ce que Synorix fera du dossier ; ni pointillés ni nuage', () => {

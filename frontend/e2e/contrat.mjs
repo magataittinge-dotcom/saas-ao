@@ -77,7 +77,7 @@ export const PIECE_JOINTE = 'Déclaration du candidat (DC2)'
 // components/vault/ClassifyDocumentModal.tsx, components/project/LigneARemplir.tsx, RetirerDepot.tsx, components/common/SubscriptionWall.tsx, MettreAJourStatut.tsx + lib/etatAO.ts (CHOIX, D16),
 // routes/Dashboard.tsx (bilan), components/parametres/SuppressionCompte.tsx + lib/suppressionCompte.ts,
 // backend/services/rate_limit.py (patienter), lib/repriseEnvoi.ts (repriseEnvoi), lib/depotDossier.ts (deuxLotsReperes,
-// dejaAuDossier), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne), components/project/LotOuvert.tsx
+// dejaAuDossier), lib/formatsDepot.ts (formatNonLu), components/depot/PiecesDeMemeNom.tsx (questionRemplacer, remplacerAncienne), components/project/LotOuvert.tsx
 // (changerDeLot), lib/lotsSuivis.ts (états, finAnalyse, finRedaction, autreLot), lib/coutAnalyse.ts (lancerDeux, lancerUne),
 // components/project/DossierModifie.tsx + lib/dossierModifie.ts (dossierChange, nouvelleVersion, pieceAjoutee, analyserDeNouveau),
 // components/project/ChangementsAcheteur.tsx (changementsAcheteur), components/project/ListeDeFaits.tsx (voirDansLeDossier),
@@ -131,6 +131,7 @@ export const PARCOURS_2 = {
   deuxLotsReperes: '2 lots repérés',
   ajouterFichiers: 'Ajouter des fichiers',
   dejaAuDossier: '2 fichiers n’ont pas été ajoutés',
+  formatNonLu: 'ce format n’est pas lu',
   questionRemplacer: 'Remplacer l’ancienne pièce ?',
   remplacerAncienne: 'Remplacer l’ancienne',
   dossierChange: 'Le dossier a changé depuis l’analyse de ce lot',

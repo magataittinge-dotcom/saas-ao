@@ -7,8 +7,8 @@ CCAP, CCTP (PDF) et DPGF (tableur), réunies dans une archive ZIP (le geste du c
     python -m tests.e2e.dce_invente <dossier>     (depuis backend/) → écrit les quatre fichiers
     python -m tests.e2e.dce_invente <dossier> --parcours-2   → en plus, pour frontend/e2e/parcours-2.mjs : un dossier
         « E2E2 Grebes deux lots » (une DPGF et un acte d'engagement en Word par lot), une DPGF remplie, une attestation d'assurance à
-        ranger au coffre-fort avant le parcours, les mêmes pièces hors archive avec huit annexes, puis le règlement que l'acheteur
-        corrige et l'additif qu'il publie ensuite (toutes inventées)
+        ranger au coffre-fort avant le parcours, les mêmes pièces hors archive avec huit annexes, le même dossier décompressé (un
+        sous-dossier par lot), puis le règlement que l'acheteur corrige et l'additif qu'il publie ensuite (toutes inventées)
 
 Les phrases citées par l'IA simulée (tests/e2e/api_simulee.py) viennent de PHRASES : elles sont
 recopiées mot pour mot dans les pièces, pour que l'ancrage des sources les retrouve.
@@ -183,6 +183,7 @@ DOSSIER_CORRIGE, REPORT = "reglement-corrige", 7       # le même règlement, la
 ADDITIF = "Additif n°1.pdf"             # et la remise repoussée d'une semaine encore
 DOSSIER_PIECES = "pieces-separees"     # treize fichiers à déposer d'un coup, sans archive
 PREMIERE_PIECE = "E2E2 Grebes pieces separees.pdf"      # l'AO prend le nom du premier fichier
+DOSSIER_RANGE = "E2E2 Grebes lots ensemble"      # et celui du dossier glissé
 
 
 def ecrire_pieces_separees(dossier: Path, pieces: list[Path]) -> None:
@@ -198,6 +199,22 @@ def ecrire_pieces_separees(dossier: Path, pieces: list[Path]) -> None:
         ecrire_pdf(d / f"Annexe {n:02d} - Notice de chantier.pdf", [phrase * 60] * 600 if n == 7 else [phrase * 12] * 3)
     for f in pieces:
         (d / f.name).write_bytes(f.read_bytes())
+
+
+def ecrire_dossier_range(dossier: Path, t: dict[str, list[str]]) -> None:
+    """Le dossier « deux lots », décompressé : les pièces de chaque lot portent le même nom, chacune dans son sous-dossier ; le nom des
+    clauses techniques ne dit pas ce qu'elles sont ; le plan est d'un format que Synorix ne lit pas."""
+    from tests.pdf_fabrique import ecrire_pdf
+
+    d = dossier / DOSSIER_RANGE
+    for n, lot in enumerate((LOT1, LOT2), 1):
+        (d / f"Lot {n}").mkdir(parents=True, exist_ok=True)
+        (d / f"Lot {n}" / "DPGF.xlsx").write_bytes(dpgf_xlsx((lot,)))
+        (d / f"Lot {n}" / "Acte d'engagement.docx").write_bytes(acte_engagement_docx(lot))
+    ecrire_pdf(d / REGLEMENT, t["RC"])
+    ecrire_pdf(d / "CCAP.pdf", t["CCAP"])
+    ecrire_pdf(d / "Document1.pdf", t["CCTP"])
+    (d / "Plan de masse.dwg").write_bytes(b"AC1032")
 
 
 def texte_additif() -> list[str]:
@@ -235,6 +252,7 @@ def ecrire_parcours_2(dossier: Path) -> list[Path]:
         for lot, nom in AE_PAR_LOT.items():
             z.writestr(nom, acte_engagement_docx(lot))
     ecrire_pieces_separees(dossier, pieces)
+    ecrire_dossier_range(dossier, t)
     (dossier / DOSSIER_CORRIGE).mkdir(exist_ok=True)
     ecrire_pdf(dossier / DOSSIER_CORRIGE / REGLEMENT, textes(report=REPORT)["RC"])
     ecrire_pdf(dossier / ADDITIF, texte_additif())
