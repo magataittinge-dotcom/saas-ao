@@ -357,7 +357,7 @@ Un seul jeu de composants, dans `frontend/src/components/ui/`, aux jetons seulem
 - Rien à compter : « Aucune » ou « Aucun », en texte ; jamais un gros « 0 ».
 
 ### Inputs / Fields (`Champ`, `ZoneTexte`, `ChampRecherche`, `ChampDate`, `ChampNombre`, `ListeDeroulante`, `CaseACocher`, `GroupeRadio`, `Interrupteur`, `GroupeChamp`)
-- Saisie et liste déroulante : la même forme, rectangle de 14 px, 44 px (au bureau aussi), trait `--border-field` (3:1). Recherche : pilule. **Aucun contrôle natif visible** : la liste (Radix Select), la date (jj/mm/aaaa) et le nombre sont dessinés.
+- Saisie et liste déroulante : la même forme, rectangle de 14 px, 44 px (au bureau aussi), trait `--border-field` (3:1). Recherche : pilule. **Aucun contrôle natif visible** : la liste (Radix Select), la date (jj/mm/aaaa) et le nombre sont dessinés. Les barres de la date se posent seules : le pavé numérique d'un iPhone n'a que des chiffres.
 - Focus : trait et contour `--accent-ring`. Validation à la sortie du champ : message en `--rouge-ink` qui nomme la correction à faire, avec une icône. L'aide est un exemple, pas une consigne.
 - **Filtre** (`PuceFiltre`) : une puce à deux états, proposée (« + Métier ») ou active (elle porte sa valeur et sa croix). « Effacer les filtres » en fin de rangée, seulement si un filtre est actif.
 
