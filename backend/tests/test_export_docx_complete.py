@@ -44,7 +44,7 @@ def _setup(db, org_id):
         maitre_ouvrage="Commune de Gueux",
     ))
     db.add(MemoireTechnique(
-        project_id="proj-exdocx",
+        project_id="proj-exdocx", lot="lot1",
         content_json=_CONTENT,
         variables={"include_organigramme": True},
     ))

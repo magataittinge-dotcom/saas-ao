@@ -93,7 +93,7 @@ def _projet(db, org_id, plan=None, valide=True, avec_refs=True):
                    criteres_jugement=[{"nom": "Valeur", "poids": 100, "sous_criteres": [
                        {"nom": "Gestion et valorisation des déchets", "poids": 100}]}]))
     db.add(ProjectDocument(project_id=PID, type="rc", file_url="x", file_name="rc.pdf", extracted_text="RC. " * 30))
-    db.add(MemoireTechnique(project_id=PID, version=1, content_json=json.loads(json.dumps(CONTENU)),
+    db.add(MemoireTechnique(project_id=PID, lot="lot1", version=1, content_json=json.loads(json.dumps(CONTENU)),
                             variables={}, profile_overrides=None))
     if avec_refs:
         db.add(Reference(id="ref-a", organization_id=org_id, intitule="ITE d'une école inventée", maitre_ouvrage="Ville X",
@@ -118,7 +118,7 @@ def _plan_stocke(**fiche_dechets):
 
 def _contexte(db_session):
     from routers.memoire import _lire_contexte_generation
-    return _lire_contexte_generation(db_session, PID, "org-test-1", None)
+    return _lire_contexte_generation(db_session, PID, "org-test-1", None, "lot1")
 
 
 def test_pas_de_plan_ou_plan_non_valide_rien_ne_change(db_session, test_org):

@@ -52,7 +52,7 @@ def _peupler(db, org: str, prefixe: str, nb_projets: int):
                     issued_date=aujourdhui() - timedelta(days=5)))
     for i in range(nb_projets):
         pid = f"{prefixe}-{i}"
-        db.add(Project(id=pid, organization_id=org, name=f"AO {pid}"))
+        db.add(Project(id=pid, organization_id=org, name=f"AO {pid}", selected_lot="lot1"))
         db.flush()
         db.add(QuotaConsumption(organization_id=org, kind="analysis", project_id=pid, lot="1"))
         if i % 2 == 0:
@@ -61,8 +61,8 @@ def _peupler(db, org: str, prefixe: str, nb_projets: int):
         db.add(ChecklistItem(project_id=pid, document_type_required="urssaf", status="manquant"))
         db.add(ChecklistItem(project_id=pid, document_type_required="caces", status="non_applicable"))
         if i == 0:
-            db.add(PlanMemoire(project_id=pid, organization_id=org, lot="1", parties=[], valide_le=datetime(2026, 11, 2, 9, 0)))
-            db.add(MemoireTechnique(project_id=pid, content_json={}))
+            db.add(PlanMemoire(project_id=pid, organization_id=org, lot="lot1", parties=[], valide_le=datetime(2026, 11, 2, 9, 0)))
+            db.add(MemoireTechnique(project_id=pid, lot="lot1", content_json={}))
     db.commit()
 
 

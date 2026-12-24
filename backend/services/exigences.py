@@ -18,6 +18,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from models.compliance_item import COMPLIANCE_CATEGORIES, ComplianceItem
+from services.lots_suivis import cle_du_lot
 
 GROUPES_EXIGENCES: dict[str, tuple[str, ...]] = {
     "candidature": ("candidature",),
@@ -39,10 +40,10 @@ def categories_sans_groupe() -> set[str]:
 
 
 def requete_exigences_du_dossier(db: Session, project, lot: Optional[str] = None):
-    """Exigences du dossier : tronc commun ('_commun'), lot demandé (défaut :
-    lot sélectionné du projet) et lignes anciennes sans lot. Sans lot : tout."""
+    """Exigences du dossier : tronc commun ('_commun'), lot demandé (absent :
+    le lot ouvert) et lignes anciennes sans lot. Dossier entier (vide) : tout."""
     q = db.query(ComplianceItem).filter(ComplianceItem.project_id == project.id)
-    scope = lot or project.selected_lot
+    scope = cle_du_lot(project.selected_lot if lot is None else lot)
     if scope:
         q = q.filter(
             (ComplianceItem.lot == "_commun")
@@ -52,12 +53,12 @@ def requete_exigences_du_dossier(db: Session, project, lot: Optional[str] = None
     return q
 
 
-def exigences_pour_memoire(db: Session, project) -> list:
+def exigences_pour_memoire(db: Session, project, lot: Optional[str] = None) -> list:
     """Exigences remises au générateur de mémoire : tronc commun + celles du lot
-    choisi (et lignes anciennes sans lot), jamais celles des autres lots. Ordre
+    (à défaut, du lot ouvert ; et lignes anciennes sans lot), jamais celles des autres lots. Ordre
     d'origine (création) ; le générateur les range ensuite par catégorie."""
     return (
-        requete_exigences_du_dossier(db, project)
+        requete_exigences_du_dossier(db, project, lot)
         .order_by(ComplianceItem.created_at, ComplianceItem.id)
         .all()
     )

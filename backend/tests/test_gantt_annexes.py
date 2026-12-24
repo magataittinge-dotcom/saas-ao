@@ -166,7 +166,7 @@ def test_zip_includes_selected_annexes(client, db_session, test_org, workspace):
     evil = _vault_doc(db_session, workspace, "org-bonus-evil", "Secret.pdf")
 
     db_session.add(MemoireTechnique(
-        project_id="proj-bonus3", content_json=dict(CONTENT),
+        project_id="proj-bonus3", lot="lot1", content_json=dict(CONTENT),
         variables={"annexe_document_ids": [doc.id, evil.id]},
     ))
     db_session.commit()
@@ -182,7 +182,7 @@ def test_zip_includes_selected_annexes(client, db_session, test_org, workspace):
 def test_zip_no_annexes_section_when_none_selected(client, db_session, test_org, workspace):
     _setup(db_session, test_org.id, pid="proj-bonus4")
     db_session.add(MemoireTechnique(
-        project_id="proj-bonus4", content_json=dict(CONTENT), variables={},
+        project_id="proj-bonus4", lot="lot1", content_json=dict(CONTENT), variables={},
     ))
     db_session.commit()
 

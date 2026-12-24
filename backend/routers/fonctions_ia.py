@@ -20,7 +20,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models.memoire import MemoireTechnique
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.memoire import PassageRewriteRequest
@@ -28,6 +27,7 @@ from services import fonctions_ia as F
 from services.ai import fonctions_c
 from services.ai.dtu_autorises import regle_dtu
 from services.budget_ia import exiger_budget_ia
+from services.lots_suivis import LotAffiche, lot_de_la_demande, memoire_du_lot, nom_du_lot
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
 from services.rate_limit import limiter
@@ -85,7 +85,7 @@ class ProposerParagrapheIn(BaseModel):
 @router.post("/projects/{project_id}/memoire/proposer-paragraphe",
              dependencies=[Depends(F.exiger("relecture_proposer")), Depends(exiger_budget_ia)])
 @limiter.limit("10/minute")
-async def proposer_paragraphe(request: Request, project_id: str, payload: ProposerParagrapheIn,
+async def proposer_paragraphe(request: Request, project_id: str, payload: ProposerParagrapheIn, lot: LotAffiche = None,
                               user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """C1 — un paragraphe PROPOSÉ pour couvrir un sous-critère : rien n'est écrit dans le mémoire (l'utilisateur
     l'insère ou non). Sonnet 5.5 (`MEMOIRE_MODELE`), plafond partagé avec la réécriture d'un passage."""
@@ -93,18 +93,18 @@ async def proposer_paragraphe(request: Request, project_id: str, payload: Propos
     from services.relecture_memoire import sections_du_memoire
 
     project = get_owned_project(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project.id).first()
+    lot = lot_de_la_demande(project, lot)
+    memoire = memoire_du_lot(db, project, lot)
     if memoire is None or not isinstance(memoire.content_json, dict):
         raise HTTPException(status_code=404, detail="Aucun mémoire pour ce dossier.")
     ligne = _reserver_reecriture(db, user, F.ACTION_PROPOSER_PARAGRAPHE, project.id, {})
     try:
         sections = sections_du_memoire(memoire.content_json)
         section = next((s.texte for s in sections if payload.ancre and s.ancre == payload.ancre), "")
-        exigences = [e.exigence_text for e in exigences_pour_memoire(db, project) if e.exigence_text][:12]
+        exigences = [e.exigence_text for e in exigences_pour_memoire(db, project, lot) if e.exigence_text][:12]
         docs = pieces_recues(db, project.id).all()
         ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
-        regle = await asyncio.to_thread(regle_dtu, docs, project.selected_lot, project.selected_lot_name,
-                                        project.lots_detectes or [], ids_lots)
+        regle = await asyncio.to_thread(regle_dtu, docs, lot, nom_du_lot(project, lot), project.lots_detectes or [], ids_lots)
         message = fonctions_c.message_paragraphe(payload.sous_critere, payload.critere, section, exigences,
                                                  fonctions_c.profil_court(db, user.organization_id), regle.consigne())
         ligne.extra = {"chars": len(message)}
@@ -122,19 +122,19 @@ async def proposer_paragraphe(request: Request, project_id: str, payload: Propos
 @router.post("/projects/{project_id}/memoire/reecrire-trois",
              dependencies=[Depends(F.exiger("reecrire_trois")), Depends(exiger_budget_ia)])
 @limiter.limit("10/minute")
-async def reecrire_trois(request: Request, project_id: str, payload: PassageRewriteRequest,
+async def reecrire_trois(request: Request, project_id: str, payload: PassageRewriteRequest, lot: LotAffiche = None,
                          user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """C2 — trois réécritures du passage sélectionné (mêmes gestes, même modèle, même règle DTU que la réécriture
     d'aujourd'hui, qui reste inchangée sur sa route). Ne modifie jamais le mémoire : le front montre les trois
     propositions et leurs différences, puis applique celle que l'utilisateur accepte par le PATCH existant."""
     project = get_owned_project(project_id, user.organization_id, db)
+    lot = lot_de_la_demande(project, lot)
     ligne = _reserver_reecriture(db, user, F.ACTION_REECRIRE_TROIS, project.id,
                                  {"action": payload.action, "chars": len(payload.passage)})
     try:
         docs = pieces_recues(db, project.id).all()
         ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
-        regle = await asyncio.to_thread(regle_dtu, docs, project.selected_lot, project.selected_lot_name,
-                                        project.lots_detectes or [], ids_lots)
+        regle = await asyncio.to_thread(regle_dtu, docs, lot, nom_du_lot(project, lot), project.lots_detectes or [], ids_lots)
     except BaseException:
         F.rendre(db, ligne)                    # échec avant l'appel au modèle : la place est rendue
         raise
@@ -149,20 +149,21 @@ async def reecrire_trois(request: Request, project_id: str, payload: PassageRewr
 @router.post("/projects/{project_id}/plan-memoire/proposer-voulu",
              dependencies=[Depends(F.exiger("fiche_proposee")), Depends(exiger_budget_ia)])
 @limiter.limit("5/minute")
-async def proposer_voulu(request: Request, project_id: str, user: User = Depends(get_auth_user),
+async def proposer_voulu(request: Request, project_id: str, lot: LotAffiche = None, user: User = Depends(get_auth_user),
                          db: Session = Depends(get_db)):
     """C3 — une proposition de « Ce que vous voulez dire » par partie gardée du plan (enregistré, sinon proposé),
     par Haiku 4.5, depuis les exigences rattachées à la partie et Mon entreprise. Rien n'est enregistré : l'écran
     montre chaque proposition, l'utilisateur la prend ou non, et le texte pris suit le chemin d'aujourd'hui (champ
     `voulu` de la fiche, enregistré par PUT /plan-memoire, lu par le générateur sans changer son prompt)."""
-    from routers.plan_memoire import _plan_enregistre, _reponse
+    from routers.plan_memoire import plan_du_lot
 
     project = get_owned_project(project_id, user.organization_id, db)
+    lot = lot_de_la_demande(project, lot)
     if F.demandes_24h(db, user.organization_id, (F.ACTION_FICHE_PROPOSEE,)) >= F.FICHE_PROPOSEE_MAX_PAR_JOUR:
         raise HTTPException(status_code=429, detail=(
             f"Vous avez demandé {F.FICHE_PROPOSEE_MAX_PAR_JOUR} propositions de fiches dans les dernières 24 heures : "
             "c'est le plafond du jour. Vous pourrez en demander d'autres demain."))
-    vue = _reponse(db, project, _plan_enregistre(db, project, user.organization_id))
+    vue = plan_du_lot(db, project, lot)
     parties = [p for p in vue.get("parties") or [] if isinstance(p, dict) and not p.get("retiree")]
     if not parties:
         raise HTTPException(status_code=409, detail="Le plan ne compte aucune partie à proposer.")

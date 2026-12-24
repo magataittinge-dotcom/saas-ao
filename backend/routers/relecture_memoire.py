@@ -6,13 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.user import User
 from routers.auth import get_auth_user
 from services.ai.dtu_autorises import regle_dtu
 from services.checklist_builder import lignes_du_dossier
 from services.exigences import exigences_pour_memoire
+from services.lots_suivis import memoire_du_lot
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
 from services.raison_sociale import nom_entreprise_effectif
@@ -57,7 +57,7 @@ def relire_mon_memoire(
     db: Session = Depends(get_db),
 ):
     project = get_owned_project(project_id, user.organization_id, db)
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project.id).first()
+    memoire = memoire_du_lot(db, project)
     if memoire is None or not isinstance(memoire.content_json, dict):
         raise HTTPException(status_code=404, detail="Aucun mémoire à relire pour ce dossier.")
 

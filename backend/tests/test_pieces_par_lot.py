@@ -225,7 +225,7 @@ def test_aucun_ecran_ne_montre_les_pieces_d_un_autre_lot(client, ao, test_org, m
     for id_, texte, lot in (("kbis", "Fournir un extrait Kbis", "_commun"), ("rge", "Fournir le certificat Qualibat", "lot2")):
         ao.add(ComplianceItem(id=id_, project_id=AO, exigence_text=texte, category="candidature", priority="obligatoire",
                               status="non_couvert", lot=lot))
-    ao.add(MemoireTechnique(project_id=AO, version=1, content_json={}))
+    ao.add_all(MemoireTechnique(project_id=AO, lot=lot, version=1, content_json={}) for lot in ("lot1", "lot2"))
     ao.commit()
     _refaire(ao, test_org)
     relues = []

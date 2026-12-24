@@ -110,7 +110,7 @@ class Project(Base):
     documents = relationship("ProjectDocument", back_populates="project", cascade="all, delete-orphan")
     compliance_items = relationship("ComplianceItem", back_populates="project", cascade="all, delete-orphan")
     checklist_items = relationship("ChecklistItem", back_populates="project", cascade="all, delete-orphan")
-    memoire = relationship("MemoireTechnique", back_populates="project", cascade="all, delete-orphan", uselist=False)
+    memoires = relationship("MemoireTechnique", back_populates="project", cascade="all, delete-orphan")
 
 
 class ProjectDocument(Base):

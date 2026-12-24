@@ -32,6 +32,7 @@ from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
+from services.lots_suivis import memoire_du_lot
 from services.pieces_par_lot import TRAMES
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
@@ -2216,7 +2217,6 @@ def get_go_no_go_score(
     For a full IA-backed scoring we have a P1 follow-up using the
     `scoring-offres-expert` skill.
     """
-    from models.memoire import MemoireTechnique
     from models.reference import Reference
 
     project = _get_project_or_404(project_id, user.organization_id, db)
@@ -2280,12 +2280,7 @@ def get_go_no_go_score(
     breakdown["references"] = {"score": ref_score, "max": 20, "message": ref_msg}
 
     # 4. Mémoire generated (worth 15 pts)
-    memoire = (
-        db.query(MemoireTechnique)
-        .filter(MemoireTechnique.project_id == project_id)
-        .first()
-    )
-    if memoire:
+    if memoire_du_lot(db, project):
         breakdown["memoire"] = {"score": 15, "max": 15, "message": "Mémoire généré"}
     else:
         breakdown["memoire"] = {"score": 0, "max": 15, "message": "Mémoire non généré"}

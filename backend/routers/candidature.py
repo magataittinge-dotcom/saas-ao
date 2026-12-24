@@ -32,6 +32,7 @@ from services.checklist_builder import (
     garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
 )
 from services.file_storage import _safe_filename, nom_depose
+from services.lots_suivis import memoire_du_lot
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -125,14 +126,12 @@ def _avec_le_fait_jointe(db: Session, project, items, docs_par_id: dict) -> list
     """« Jointe » à l'écran Vérification, avec la même règle que l'Export : le
     plan du ZIP dit ce qui part (routers/export._plan_du_zip, lignes_lues)."""
     from sqlalchemy.orm import defer
-    from models.memoire import MemoireTechnique
     from routers.export import _plan_du_zip, lignes_lues
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project.id).all())
-    memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project.id).first()
     plan = _plan_du_zip(db, project, project.organization_id, checklist_items=items, project_docs=project_docs,
-                        memoire=memoire, docs_par_id=docs_par_id, nommer=False)
+                        memoire=memoire_du_lot(db, project), docs_par_id=docs_par_id, nommer=False)
     return lignes_lues(items, docs_par_id, project_docs, plan)
 
 
