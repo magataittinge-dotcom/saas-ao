@@ -1,3 +1,4 @@
+import logging
 import zipfile
 import re
 import tempfile
@@ -24,12 +25,14 @@ from services.document_tagger import assign_document_lots
 from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.ai import modeles
 from services import stockage, upload_validation
+from services.checklist_builder import generate_checklist_from_db, lacher_la_piece
 from services.chrono import chronometre
 from services.journaux import motif
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 from pathlib import Path as FilePath
 
+logger = logging.getLogger(__name__)
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
 
 # Upload limits — DCE archives can legitimately reach ~1.5 GB on big projects.
@@ -1732,9 +1735,22 @@ def delete_project_document(
     ).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document introuvable")
-    storage.delete_local(doc.file_url)
+    fichiers = [url for url in (doc.file_url, doc.pdf_preview_url) if url]
+    liste_a_refaire = lacher_la_piece(db, project_id, doc_id)
     db.delete(doc)
     db.commit()
+    # Les fichiers APRÈS la ligne : effacés avant elle, un refus de la base laissait une pièce sans son fichier.
+    for url in fichiers:
+        try:
+            storage.delete_local(url)
+        except OSError as exc:      # il partira avec le dossier de l'AO
+            logger.warning("Fichier d'une pièce supprimée resté sur le disque (pièce %s) : %s", doc_id, motif(exc))
+    if liste_a_refaire:
+        try:
+            generate_checklist_from_db(db, project_id, user.organization_id)
+        except Exception as exc:    # la pièce est bien supprimée ; « Actualiser » refait la liste
+            db.rollback()
+            logger.error("Liste des pièces non refaite après une suppression, projet %s : %s", project_id, motif(exc))
     # Invalidate lots cache after document removal (AMÉLIORATION 7)
     _invalidate_lots_cache(project_id, db)
 

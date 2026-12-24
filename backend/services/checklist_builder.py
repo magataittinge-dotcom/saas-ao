@@ -22,7 +22,7 @@ Rejouable à volonté : POST /checklist/regenerate ou fin d'analyse.
 import logging
 from typing import Optional
 
-from sqlalchemy import text
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from models.checklist_item import ChecklistItem
@@ -324,6 +324,27 @@ def _une_seule_generation(db: Session, project_id: str) -> None:
     fois. Verrou rendu avec la transaction ; sans effet hors PostgreSQL, comme ``quota.advisory_org_lock``."""
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"checklist:{project_id}"})
+
+
+def lacher_la_piece(db: Session, project_id: str, piece_id: str) -> bool:
+    """Une pièce du dossier va être supprimée : les lignes qui la désignent (trame à remplir, formulaire rempli) la lâchent,
+    sinon la base refuse de l'effacer. Un formulaire rempli qui disparaît redevient à fournir. Vrai si une ligne était
+    concernée : la liste est ensuite à refaire, pour prendre l'autre version de la trame s'il en reste une.
+    SANS valider : le verrou tient jusque-là, une génération simultanée ne remet pas la pièce."""
+    _une_seule_generation(db, project_id)
+    lignes = db.query(ChecklistItem).filter(
+        ChecklistItem.project_id == project_id,
+        or_(ChecklistItem.template_project_doc_id == piece_id, ChecklistItem.completed_project_doc_id == piece_id)).all()
+    for ligne in lignes:
+        if ligne.template_project_doc_id == piece_id:
+            ligne.template_project_doc_id = None
+        if ligne.completed_project_doc_id == piece_id:
+            ligne.completed_project_doc_id = None
+            ligne.effacer_depot()
+            if ligne.status != "non_applicable":
+                ligne.status = "manquant"
+    db.flush()
+    return bool(lignes)
 
 
 def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_absente: bool = False) -> int:
