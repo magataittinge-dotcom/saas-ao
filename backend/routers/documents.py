@@ -20,6 +20,7 @@ from services.vault_classifier import (
     category_for_type,
     compute_document_status,
     detect_vault_type,
+    effective_expiry_date,
 )
 
 router = APIRouter()
@@ -52,26 +53,21 @@ def list_expiring_soon(
     """
     days = max(1, min(days, 365))
     today = aujourdhui()
-    docs = (
-        db.query(Document)
-        .filter(
-            Document.organization_id == user.organization_id,
-            Document.deleted_at.is_(None),
-            Document.expiry_date.isnot(None),
-        )
-        .order_by(Document.expiry_date.asc())
-        .all()
-    )
+    docs = db.query(Document).filter(
+        Document.organization_id == user.organization_id,
+        Document.deleted_at.is_(None),
+    ).all()
+    datees = [(effective_expiry_date(d.type, d.expiry_date, d.issued_date), d) for d in docs]
     out = []
-    for d in docs:
-        days_left = (d.expiry_date - today).days
+    for fin, d in sorted(((fin, d) for fin, d in datees if fin), key=lambda paire: paire[0]):
+        days_left = (fin - today).days
         if days_left > days:
             continue
         out.append({
             "id": d.id,
             "type": d.type,
             "file_name": d.file_name,
-            "expiry_date": d.expiry_date.isoformat(),
+            "expiry_date": fin.isoformat(),
             "days_left": days_left,
             "status": "expired" if days_left < 0 else "expiring_soon",
             "file_url": d.file_url,

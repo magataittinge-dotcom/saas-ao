@@ -11,7 +11,7 @@ Notifications sobres (C23) — in-app + email.
 Ton : sobre, factuel, jamais marketing (CLAUDE.md).
 """
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import List, Optional
 
 from sqlalchemy import and_, or_
@@ -26,6 +26,7 @@ from services import heure_paris
 from services.echeance import echeance_de, jour_de, limite_de
 from services.journaux import motif
 from services.texte_libre import abreger
+from services.vault_classifier import VALIDITY_MONTHS_BY_TYPE, effective_expiry_date
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +179,35 @@ def _alerte_de_remise(ao, echeance: dict, jours: int) -> dict:
                 dedup_key=f"deadline_j1:{ao.id}:{jour.isoformat()}")
 
 
+def _pieces_en_fin_de_validite(db: Session, today: date) -> list[tuple]:
+    """(pièce, date de fin) des pièces du coffre-fort dont la validité s'achève sous 30 jours : la date saisie, sinon celle que
+    donne la date d'émission. Un Kbis n'a que celle-ci : sans elle, il passait ses trois mois sans que personne ne le dise."""
+    fenetre = today + timedelta(days=_EXPIRING_WINDOW_DAYS)
+    pieces = db.query(
+        Document.id, Document.organization_id, Document.file_name, Document.type, Document.expiry_date, Document.issued_date,
+    ).filter(
+        Document.deleted_at.is_(None),
+        or_(Document.expiry_date.between(today, fenetre),
+            and_(Document.expiry_date.is_(None), Document.type.in_(tuple(VALIDITY_MONTHS_BY_TYPE)),
+                 Document.issued_date >= today - timedelta(days=366))),
+    ).all()
+    datees = [(piece, effective_expiry_date(piece.type, piece.expiry_date, piece.issued_date)) for piece in pieces]
+    return [(piece, fin) for piece, fin in datees if today <= fin <= fenetre]
+
+
+def _alerte_de_piece(piece, fin: date) -> dict:
+    """Une date saisie est la fin écrite sur la pièce ; une date d'émission dit seulement qu'elle vieillit."""
+    if piece.expiry_date:
+        quoi, suite = "expire", "Pensez à le renouveler avant votre prochaine candidature."
+    else:
+        mois = VALIDITY_MONTHS_BY_TYPE[piece.type]
+        quoi = f"aura {'un an' if mois == 12 else f'{mois} mois'}"
+        suite = "Un acheteur en demande en général un plus récent : pensez à le renouveler avant votre prochaine candidature."
+    return dict(titre=f"{nom_court(piece.file_name)} {quoi} le {fin:%d/%m/%Y}",
+                corps=f"Le document « {piece.file_name} » de votre coffre-fort {quoi} le {fin:%d/%m/%Y}. {suite}",
+                dedup_key=f"doc_expiring:{piece.id}:{fin.isoformat()}")
+
+
 def run_daily_scan(db: Session, maintenant: Optional[datetime] = None) -> int:
     """Remises proches, documents expirants, relance 30 j après dépôt.
 
@@ -191,22 +221,9 @@ def run_daily_scan(db: Session, maintenant: Optional[datetime] = None) -> int:
     for ao, echeance, jours in _remises_proches(db, maintenant):
         emitted += emettre(db, ao.organization_id, project_id=ao.id, **_alerte_de_remise(ao, echeance, jours))
 
-    # ── Documents du coffre expirant sous 30 jours ────────────────────────────
-    docs = db.query(Document.id, Document.organization_id, Document.file_name, Document.expiry_date).filter(
-        Document.expiry_date.isnot(None),
-        Document.expiry_date >= today,
-        Document.expiry_date <= today + timedelta(days=_EXPIRING_WINDOW_DAYS),
-        Document.deleted_at.is_(None),
-    ).all()
-    for doc in docs:
-        emitted += emettre(
-            db, doc.organization_id, "doc_expiring",
-            titre=f"{nom_court(doc.file_name)} expire le {doc.expiry_date.strftime('%d/%m/%Y')}",
-            corps=f"Le document « {doc.file_name} » de votre coffre-fort expire le "
-                  f"{doc.expiry_date.strftime('%d/%m/%Y')}. Pensez à le renouveler "
-                  "avant votre prochaine candidature.",
-            dedup_key=f"doc_expiring:{doc.id}:{doc.expiry_date.isoformat()}",
-        )
+    # ── Pièces du coffre-fort en fin de validité ─────────────────────────────
+    for piece, fin in _pieces_en_fin_de_validite(db, today):
+        emitted += emettre(db, piece.organization_id, "doc_expiring", **_alerte_de_piece(piece, fin))
 
     # ── Relance 30 j après dépôt (statut soumis, une seule fois par AO) ──────
     # `depose_at` est posé au passage en « soumis » (C14) ; les AO d'avant n'ont que `updated_at`.
