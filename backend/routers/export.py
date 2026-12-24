@@ -553,16 +553,16 @@ def _a_deposer(checklist_items, noms: dict, lot_ouvert: Optional[str]) -> list[s
 
 
 def _etat_piece(item, docs_par_id: dict, docs_projet: dict, plan: PlanZip):
-    """(jointe, nom, valable jusqu'au) d'une ligne de checklist — un FAIT : le
-    fichier part dans le ZIP, et une pièce du coffre est valable et datée."""
-    from services.vault_classifier import current_document_status, effective_expiry_date
+    """(jointe, nom, valable jusqu'au) d'une ligne de checklist — un FAIT : le fichier part dans le ZIP. Ce qu'il y reste à
+    confirmer ou à relire, c'est le statut de la ligne qui le dit."""
+    from services.vault_classifier import effective_expiry_date
     if (item.source_kind or "vault") == "vault":
         doc = docs_par_id.get(item.linked_document_id) if item.linked_document_id else None
-        if doc and doc.id in plan.coffre_joint and current_document_status(doc) in ("valid", "expiring_soon"):
+        if doc and doc.id in plan.coffre_joint:
             return True, doc.file_name, effective_expiry_date(doc.type, doc.expiry_date, doc.issued_date)
         return False, None, None
     complet = docs_projet.get(item.completed_project_doc_id) if item.completed_project_doc_id else None
-    if complet and complet.id in plan.projet_joint and item.status == "present":
+    if complet and complet.id in plan.projet_joint:
         return True, complet.file_name, None
     return False, None, None
 

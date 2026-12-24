@@ -287,7 +287,7 @@ def link_vault_document(
         item.effacer_depot()        # la signature confirmée était celle de l'autre pièce
     item.linked_document_id = doc.id
     item.marquer_depose(user)
-    item.status = _vault_doc_status(doc)
+    item.status = _vault_doc_status(doc, item.document_type_required)
     db.commit()
     db.refresh(item)
     return item
@@ -396,7 +396,7 @@ def _statut_des_faits(item: ChecklistItem, org_id: str, db: Session) -> str:
             Document.organization_id == org_id,
             Document.deleted_at.is_(None),
         ).first() if item.linked_document_id else None
-        return _vault_doc_status(doc) if doc else "manquant"
+        return _vault_doc_status(doc, item.document_type_required) if doc else "manquant"
     depose = item.completed_project_doc
     return statut_du_depot(depose) if depose is not None else "manquant"
 

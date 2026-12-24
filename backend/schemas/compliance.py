@@ -82,8 +82,9 @@ class ChecklistItemResponse(BaseModel):
 
     document_group: str = "fournir"  # fournir | completer | synorix | workflow
     # « Jointe » : FAIT vérifié sur le plan du ZIP (routers/export._etat_piece),
-    # renseigné par GET /checklist — le fichier part dans le dossier, valable et
-    # daté pour une pièce du coffre ; avec son nom et sa date de fin.
+    # renseigné par GET /checklist — le fichier part dans le dossier, avec son nom
+    # et sa date de fin. « Prêt » demande aussi un statut conforme (rien à
+    # confirmer ni à relire) : c'est l'écran qui le dit (lib/statutPiece.ts).
     jointe: bool = False
     piece_nom: Optional[str] = None
     valable_jusqu_au: Optional[date] = None

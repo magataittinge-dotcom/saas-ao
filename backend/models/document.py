@@ -24,9 +24,9 @@ DOCUMENT_TYPES = [
     "autre",
 ]
 
-# « valid » = document reconnu ET daté — jamais « fichier reçu ».
-#   unverified   → type reconnu mais date de validité inconnue (à saisir)
-#   unclassified → type non reconnu (jamais de badge de validité)
+# « valid » = document reconnu, et daté s'il doit l'être (services/vault_classifier.py) — jamais « fichier reçu ».
+#   unverified   → pièce à dater, dont la date de validité est inconnue (à saisir)
+#   unclassified → type non reconnu, pas encore rangé (jamais de badge de validité)
 DOCUMENT_STATUSES = ["valid", "expiring_soon", "expired", "unverified", "unclassified"]
 
 VAULT_CATEGORIES = [

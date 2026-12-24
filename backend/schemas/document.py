@@ -15,6 +15,8 @@ class DocumentResponse(BaseModel):
     issued_date: Optional[date]
     expiry_date: Optional[date]
     status: str
+    # La date de fin que Synorix surveille : celle qui est saisie, sinon celle que donne la date d'émission (Kbis : 3 mois).
+    valable_jusqu_au: Optional[date] = None
     uploaded_at: datetime
 
     model_config = {"from_attributes": True}
@@ -24,13 +26,14 @@ class DocumentResponse(BaseModel):
         """Statut jugé à la LECTURE : une pièce passe « expirée » (« À renouveler »)
         le jour où sa date de fin passe, sans attendre le job quotidien
         (tasks/check_expiry) — même règle que lui (current_document_status)."""
-        from services.vault_classifier import current_document_status
+        from services.vault_classifier import current_document_status, effective_expiry_date
         self.status = current_document_status(self)
+        self.valable_jusqu_au = effective_expiry_date(self.type, self.expiry_date, self.issued_date)
         return self
 
 
 class DocumentUpdateRequest(BaseModel):
-    """Re-classement manuel d'un document du coffre-fort (PATCH)."""
+    """Re-classement manuel d'un document du coffre-fort (PATCH) : ce qui n'est pas envoyé ne change pas."""
     type: Optional[str] = Field(default=None, max_length=64)
     category: Optional[str] = Field(default=None, max_length=40)
     issued_date: Optional[date] = None

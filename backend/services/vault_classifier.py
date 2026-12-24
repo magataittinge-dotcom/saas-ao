@@ -1,9 +1,9 @@
 """
 Classement déterministe du coffre-fort (0 € API) — catégories + états honnêtes.
 
-Principe : « valid » signifie « document reconnu ET daté », jamais « fichier
-reçu ». Un fichier non reconnu reste "unclassified" tant que l'utilisateur ne
-l'a pas classé lui-même.
+Principe : « valid » signifie « reconnu, et daté s'il doit l'être », jamais
+« fichier reçu ». Un fichier non reconnu reste "unclassified" tant que personne
+ne l'a rangé.
 """
 import unicodedata
 from datetime import date
@@ -13,9 +13,11 @@ from services.heure_paris import aujourdhui
 
 EXPIRING_SOON_DAYS = 30
 
-# C11 — durée de validité réglementaire par type (dérivée de la date
-# d'émission quand aucune date de fin explicite n'est fournie).
+# C11 — durée de validité par type (dérivée de la date d'émission quand
+# aucune date de fin explicite n'est fournie).
 #   Attestations sociales/fiscales : 6 mois · KBIS : 3 mois.
+#   Chiffre d'affaires et effectifs : 1 an. Ils portent sur les trois derniers
+#   exercices et les trois dernières années (arrêté du 22 mars 2019, art. 2 et 3).
 #   Assurances : pas de dérivation — seule la date de fin d'attestation vaut.
 VALIDITY_MONTHS_BY_TYPE: dict = {
     "urssaf": 6,
@@ -23,7 +25,15 @@ VALIDITY_MONTHS_BY_TYPE: dict = {
     "pro_btp": 6,
     "cibtp": 6,
     "kbis": 3,
+    "chiffre_affaires": 12,
+    "effectifs": 12,
 }
+
+# Ces pièces n'ont pas de date de fin : rien à dater, elles sont prêtes dès qu'elles sont reconnues. Une date saisie quand même
+# (un pouvoir donné jusqu'à un jour précis) compte.
+TYPES_SANS_DATE_DE_FIN = frozenset({
+    "rib", "pouvoir", "declaration_honneur", "dume", "organigramme_doc", "attestation_travaux",
+})
 
 # type de document → catégorie du coffre-fort
 TYPE_TO_CATEGORY: dict = {
@@ -133,18 +143,21 @@ def effective_expiry_date(doc_type: Optional[str], expiry_date: Optional[date],
 
 def compute_document_status(doc_type: Optional[str], expiry_date: Optional[date],
                             today: Optional[date] = None,
-                            issued_date: Optional[date] = None) -> str:
+                            issued_date: Optional[date] = None,
+                            category: Optional[str] = None) -> str:
     """État honnête d'un document du coffre-fort.
 
-    • type non reconnu ("autre"/None) → "unclassified" (jamais de validité)
-    • type reconnu sans date exploitable → "unverified" (date à saisir)
-    • type reconnu + date (explicite ou dérivée C11) → valid / expiring_soon / expired
+    • type non reconnu ("autre"/None), pas encore rangé → "unclassified"
+    • type daté sans date exploitable → "unverified" (date à saisir)
+    • une date (explicite ou dérivée C11) → valid / expiring_soon / expired
+    • sans date de fin par nature, ou rangé à la main dans « Autres » → valid : rien ne reste à confirmer
     """
-    if not doc_type or doc_type == "autre":
+    inconnu = not doc_type or doc_type == "autre"
+    if inconnu and category in (None, "unclassified"):
         return "unclassified"
     effective = effective_expiry_date(doc_type, expiry_date, issued_date)
     if effective is None:
-        return "unverified"
+        return "valid" if inconnu or doc_type in TYPES_SANS_DATE_DE_FIN else "unverified"
     days_left = (effective - (today or aujourdhui())).days
     if days_left < 0:
         return "expired"
@@ -176,11 +189,13 @@ def is_document_expired(doc, today: Optional[date] = None) -> bool:
 
 def current_document_status(doc, today: Optional[date] = None) -> str:
     """Statut du document à la date du jour : la règle du job quotidien,
-    appliquée au moment de la lecture. Un document non classé le reste
-    (jamais de validité, C10) ; sans date connue, le statut stocké."""
+    appliquée au moment de la lecture. Une pièce à dater dont aucune date
+    n'est connue garde son statut stocké."""
     stored = getattr(doc, "status", None) or "unclassified"
-    if stored == "unclassified" or _effective_expiry_of(doc) is None:
+    if getattr(doc, "type", None) is None:
         return stored
-    return compute_document_status(
-        doc.type, doc.expiry_date, today=today, issued_date=doc.issued_date,
+    status = compute_document_status(
+        doc.type, getattr(doc, "expiry_date", None), today=today,
+        issued_date=getattr(doc, "issued_date", None), category=getattr(doc, "category", None),
     )
+    return stored if status == "unverified" and stored != "unclassified" else status

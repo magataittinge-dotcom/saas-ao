@@ -52,7 +52,7 @@ def get_dashboard_stats(user: User = Depends(get_auth_user), db: Session = Depen
     # le job quotidien (tasks/check_expiry) ; une requête, colonnes légères.
     from services.vault_classifier import current_document_status
     statuts = [current_document_status(d) for d in db.query(
-        Document.type, Document.expiry_date, Document.issued_date, Document.status,
+        Document.type, Document.category, Document.expiry_date, Document.issued_date, Document.status,
     ).filter(
         Document.organization_id == org_id,
         Document.deleted_at.is_(None),

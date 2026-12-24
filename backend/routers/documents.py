@@ -124,7 +124,7 @@ async def upload_document(
             file.content_type,
         )
 
-    # États honnêtes : « valide » = reconnu ET daté, jamais « fichier reçu ».
+    # États honnêtes : « valide » = reconnu, et daté s'il doit l'être ; jamais « fichier reçu ».
     # Un type explicite du front prime — traduit s'il vient d'une ligne de
     # checklist (« qualibat_rge » → qualibat / rge) ; sinon classement auto par
     # nom de fichier ; rien de reconnu → unclassified (aucun badge de validité).
@@ -256,8 +256,8 @@ def update_document(
 ):
     """Re-classement manuel (catégorie + type + dates) — ownership org vérifié.
 
-    Le statut est recalculé honnêtement : type reconnu + date → validité
-    réelle ; sans date → unverified ; type "autre" → unclassified."""
+    Une date envoyée vide (null) s'efface. Le statut est recalculé honnêtement :
+    une date → validité réelle ; pièce à dater sans date → unverified."""
     doc = db.query(Document).filter(
         Document.id == doc_id,
         Document.organization_id == user.organization_id,
@@ -275,12 +275,11 @@ def update_document(
         if payload.category not in VAULT_CATEGORIES:
             raise HTTPException(status_code=422, detail=f"Catégorie inconnue : {payload.category}")
         doc.category = payload.category
-    if payload.issued_date is not None:
-        doc.issued_date = payload.issued_date
-    if payload.expiry_date is not None:
-        doc.expiry_date = payload.expiry_date
+    for champ in ("issued_date", "expiry_date"):
+        if champ in payload.model_fields_set:
+            setattr(doc, champ, getattr(payload, champ))
 
-    doc.status = compute_document_status(doc.type, doc.expiry_date, issued_date=doc.issued_date)
+    doc.status = compute_document_status(doc.type, doc.expiry_date, issued_date=doc.issued_date, category=doc.category)
     db.commit()
     db.refresh(doc)
     log_action(

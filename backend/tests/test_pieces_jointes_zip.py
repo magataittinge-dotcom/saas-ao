@@ -2,9 +2,9 @@
 Pièces du dossier — décision de Mohamed du 25/10 (export « 0/N », point 3).
 
   • « Jointe » se pose toute seule quand c'est un fait vérifiable : le fichier
-    part dans le ZIP et il est valable et daté. On l'affiche avec son nom et sa
-    date de validité. Une pièce sans date, expirée, ou dont le fichier n'est
-    plus sur le serveur n'est jamais « Jointe ».
+    part dans le ZIP. On l'affiche avec son nom et sa date de validité ; le
+    statut de la ligne dit ce qui y reste à confirmer. Une pièce expirée, ou
+    dont le fichier n'est plus sur le serveur, n'est jamais « Jointe ».
   • Un même document lié à deux lignes ne part qu'une fois dans le ZIP.
   • L'écran Export ne liste que ce que le ZIP contient vraiment (plus les
     originaux du DCE) : même plan pour le ZIP et pour l'écran.
@@ -110,8 +110,11 @@ def test_jointe_est_un_fait_verifiable(client, db_session, test_org, ws):
     assert lignes["l-urssaf-bis"]["piece_nom"] == "urssaf_ok.pdf"
     assert lignes["l-dc1"]["jointe"] is True and lignes["l-dc1"]["piece_nom"] == "DC1_rempli.pdf"
     assert lignes["l-dc1"]["valable_jusqu_au"] is None
-    # sans date, expirée, fichier disparu, formulaire non déposé : jamais « Jointe »
-    for id_ in ("l-qualibat", "l-fiscal", "l-rib", "l-dc2"):
+    # sans date : elle part, et la ligne dit ce qui reste à confirmer
+    assert (lignes["l-qualibat"]["jointe"], lignes["l-qualibat"]["status"]) == (True, "warning")
+    assert lignes["l-qualibat"]["piece_nom"] == "qualibat_sans_date.pdf"
+    # expirée, fichier disparu, formulaire non déposé : jamais « Jointe »
+    for id_ in ("l-fiscal", "l-rib", "l-dc2"):
         assert lignes[id_]["jointe"] is False, id_
         assert lignes[id_]["piece_nom"] is None, id_
 

@@ -91,7 +91,7 @@ def _vault_status(ctype: str, vault_by_type: dict) -> tuple[Optional[str], str]:
     best = _pick_best_vault_doc(candidates)   # B1 : valable > expirée, jamais supprimée
     if best is None:
         return None, "manquant"
-    return str(best.id), _vault_doc_status(best)
+    return str(best.id), _vault_doc_status(best, ctype)
 
 
 def statut_du_depot(piece: ProjectDocument) -> str:
@@ -178,7 +178,7 @@ def recaler_lignes_coffre(lines, docs_by_id: dict) -> int:
             line.status = "manquant"
             changed += 1
             continue
-        status = _vault_doc_status(doc)
+        status = _vault_doc_status(doc, line.document_type_required)
         if line.status != status:
             line.status = status
             changed += 1
@@ -266,7 +266,7 @@ def _reprendre_les_choix(item, ancienne: ChecklistItem, docs_par_id: dict, rempl
     if item.source_kind == "vault" and item.document_group != "synorix":
         doc = docs_par_id.get(ancienne.linked_document_id)
         if doc is not None and not is_document_expired(doc):   # le choix repris garde son dépôt
-            item.linked_document_id, item.status = doc.id, _vault_doc_status(doc)
+            item.linked_document_id, item.status = doc.id, _vault_doc_status(doc, item.document_type_required)
             item.depose_le, item.depose_par_id = ancienne.depose_le, ancienne.depose_par_id
     elif item.source_kind == "dce_template" and depose is not None:
         item.completed_project_doc_id, item.status = depose.id, statut_du_depot(depose)
