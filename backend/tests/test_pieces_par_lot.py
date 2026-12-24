@@ -206,7 +206,7 @@ def test_une_trame_que_le_reglement_ne_cite_pas_est_a_remplir(client, ao, test_o
     _refaire(ao, test_org)
     [bpu] = _lignes(client, BPU)
     assert (bpu["details"], bpu["source_kind"], bpu["document_group"], bpu["status"], bpu["source_in_rc"], bpu["lot"]) == (
-        "BPU — Bordereau des prix unitaires", "dce_template", "workflow", "manquant", None, "lot1")
+        "Bordereau des prix unitaires (BPU)", "dce_template", "workflow", "manquant", None, "lot1")
     assert "BPU rempli : à déposer" in _zip(client)[1]
 
 
@@ -373,7 +373,7 @@ def test_un_devis_libre_prend_sa_ligne_puis_s_en_va(client, ao, test_org, tmp_pa
 
     ligne = _ajouter(client).json()
     assert (ligne["lot"], ligne["status"], ligne["depot_nom"], ligne["details"], ligne["tableau"]["valid"]) == (
-        "lot1", "present", "Devis.xlsx", "DPGF — Décomposition du prix global et forfaitaire", True)
+        "lot1", "present", "Devis.xlsx", "Décomposition du prix global et forfaitaire (DPGF)", True)
     second = _ajouter(client, "Devis 2.xlsx")
     assert second.status_code == 409 and "déjà déposé" in second.json()["detail"]
     assert [p.name.split("_", 1)[1] for p in tmp_path.rglob("*.xlsx")] == ["Devis.xlsx"]

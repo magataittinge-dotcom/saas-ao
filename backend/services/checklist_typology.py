@@ -89,11 +89,11 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
     # ── 2. FORMULAIRES à compléter ─────────────────────────────────────────
     ("completer", "attestation_visite", "Attestation de visite du site",
         ["visite des lieux", "visite du site", "attestation de visite", "visite obligatoire"]),
-    ("completer", "dc1", "DC1 — Lettre de candidature",
+    ("completer", "dc1", "Lettre de candidature (DC1)",
         ["dc1", "lettre de candidature"]),
-    ("completer", "dc2", "DC2 — Déclaration du candidat",
+    ("completer", "dc2", "Déclaration du candidat (DC2)",
         ["dc2", "declaration du candidat", "déclaration du candidat"]),
-    ("completer", "dc4", "DC4 — Déclaration de sous-traitance",
+    ("completer", "dc4", "Déclaration de sous-traitance (DC4)",
         ["dc4", "declaration de sous-traitance", "déclaration de sous-traitance",
          "declarations de sous-traitance", "déclarations de sous-traitance"]),
     ("completer", "declaration_honneur", "Déclaration sur l'honneur",
@@ -103,11 +103,11 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
          "cadre d'acte d'engagement", "ae valant"]),
 
     # ── 3. WORKFLOW dédié (DPGF/BPU/DQE) ────────────────────────────────────
-    ("workflow", "dpgf", "DPGF — Décomposition du prix global et forfaitaire",
+    ("workflow", "dpgf", "Décomposition du prix global et forfaitaire (DPGF)",
         ["dpgf", "decomposition du prix global", "décomposition du prix global"]),
-    ("workflow", "bpu", "BPU — Bordereau des prix unitaires",
+    ("workflow", "bpu", "Bordereau des prix unitaires (BPU)",
         ["bpu", "bordereau des prix"]),
-    ("workflow", "dqe", "DQE — Détail quantitatif estimatif",
+    ("workflow", "dqe", "Détail quantitatif estimatif (DQE)",
         ["dqe", "detail quantitatif", "détail quantitatif"]),
 
     # ── 4. PRODUIT PAR SYNORIX (jalon) ──────────────────────────────────────
