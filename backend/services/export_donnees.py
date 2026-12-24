@@ -391,8 +391,8 @@ def _lisez_moi(entreprise: str, sujets: list[tuple[str, str]], non_joints: list[
 
 
 def nom_de_l_archive(entreprise: str) -> str:
-    from services.export_naming import _sanitize_segment
-    qui = _sanitize_segment(entreprise)[:60] if entreprise.strip() else "entreprise"
+    from services.export_naming import _sanitize_segment, nom_propre
+    qui = nom_propre(_sanitize_segment(entreprise), 60) if entreprise.strip() else "entreprise"
     return f"Synorix_{qui}_{datetime.now(PARIS):%Y-%m-%d}.zip"
 
 

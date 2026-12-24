@@ -27,10 +27,10 @@ from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
 from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
-from services.heure_paris import aujourdhui
-from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot
+from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, detect_naming_convention, nom_de_la_reponse, nom_propre
+from services.heure_paris import maintenant
+from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
-from services.sans_accents import sans_accents
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +145,6 @@ def get_export_detail(
     ]
 
     # C13b — convention de nommage du RC (signalée dans l'UI d'export)
-    from services.export_naming import detect_naming_convention
     rc_doc = next(
         (d for d in project_docs if (d.type or "") == "rc" and d.extracted_text
          and not d.extracted_text.startswith("[document volumineux")),
@@ -308,7 +307,7 @@ def export_zip(
                 warnings.append(
                     "Mémoire fourni en Word (conversion PDF indisponible sur ce serveur)"
                 )
-                zf.writestr(f"{root}/{entree.dossier}/Memoire_technique.docx", docx_bytes)
+                zf.writestr(f"{root}/{entree.dossier}/{FilePath(entree.nom).stem}.docx", docx_bytes)
 
             # R28 (recette du 2/11) : plus de dossier vide créé d'office ; un dossier n'existe que s'il contient
             # un fichier (l'écran dit déjà quelles pièces ne sont pas dans le dossier).
@@ -401,7 +400,6 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     annexes. Un fichier absent du serveur n'est pas listé : il est signalé « à redéposer »."""
     from models.document import Document
     from models.organization import Organization
-    from services.export_naming import apply_convention, detect_naming_convention
     from services.vault_classifier import effective_expiry_date, is_document_expired
 
     org = db.query(Organization).filter(Organization.id == org_id).first()
@@ -414,11 +412,13 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         None,
     ) if nommer else None
     convention = detect_naming_convention(rc_doc.extracted_text) if rc_doc else None
-    lot_segment = project.selected_lot or (project.selected_lot_name or "lot").split("—")[0].strip()
-    lot_suffix = "_" + _sanitize(project.selected_lot_name) if project.selected_lot_name else ""
-    date_str = f"{aujourdhui():%Y%m%d}"
-    plan = PlanZip(racine=f"Reponse_AO_{_sanitize(project.name)}{lot_suffix}_{date_str}", org=org)
-    vus: dict[str, int] = {}
+    lot, nom_lot = project.selected_lot, nom_du_lot(project, project.selected_lot)
+    lot_segment = lot if re.match(r"lot\d", lot or "") else nom_lot or "lot"
+    # L'heure y est : l'archive refaite après une correction, ou celle d'un marché au nom voisin, ouverte au même endroit que la
+    # première, s'y mélangerait, et une pièce remplacée repartirait à l'acheteur.
+    plan = PlanZip(racine=nom_de_la_reponse("Reponse_AO", project.name, nom_lot, lot, fin=f"{maintenant():%Y%m%d_%Hh%M}",
+                                            maximum=ARCHIVE_MAX), org=org)
+    vus: set[str] = set()
     signales: set[str] = set()
 
     def _piece_arcname(counter: int, original_name: str) -> str:
@@ -426,8 +426,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         stem = FilePath(original_name).stem
         ext = FilePath(original_name).suffix
         if convention:
-            named = apply_convention(convention["template"], lot=lot_segment,
-                                     entreprise=org_name, piece=stem)
+            named = apply_convention(convention["template"], lot=lot_segment, entreprise=org_name, piece=stem,
+                                     maximum=FICHIER_MAX - 3)      # « 01_ »
             return f"{counter:02d}_{named}{ext}"
         return f"{counter:02d}_{original_name}"
 
@@ -441,7 +441,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         if chemin is None or not chemin.exists():
             _signaler(cle, f"{nom_affiche} : fichier introuvable sur le serveur — à redéposer")
             return None
-        entree = EntreeZip(dossier, _nom_dans_zip(dossier, nom_voulu, chemin, vus), genre, chemin, **ids)
+        entree = EntreeZip(dossier, _nom_dans_zip(dossier, FilePath(nom_voulu).stem, chemin.suffix, vus), genre, chemin, **ids)
         plan.entrees.append(entree)
         return entree
 
@@ -480,7 +480,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
     # ── 02_Offre : mémoire technique, généré à l'export (PDF ; Word sans LibreOffice)
     if memoire:
-        nom = "Memoire_technique.pdf" if soffice_available() else "Memoire_technique.docx"
+        nom = _nom_dans_zip("02_Offre", "Memoire_technique", ".pdf" if soffice_available() else ".docx", vus)
         plan.entrees.append(EntreeZip("02_Offre", nom, "memoire"))
     else:
         plan.avertissements.append("Mémoire technique : à rédiger à l’étape Rédiger")
@@ -570,30 +570,16 @@ def _chemin_local(file_url: Optional[str]) -> Optional[FilePath]:
     return UPLOADS_ROOT / file_url.removeprefix("/uploads/")
 
 
-def _nom_dans_zip(dossier: str, nom_voulu: str, chemin: FilePath, vus: dict) -> str:
-    """Nom nettoyé (sans accents ni caractères spéciaux), extension du fichier
-    réel, doublons du même dossier suffixés _2, _3…"""
-    ext = chemin.suffix
-    stem = _sanitize(FilePath(nom_voulu).stem)
-    nom = f"{stem}{ext}"
-    cle = f"{dossier}/{nom}"
-    if cle in vus:
-        vus[cle] += 1
-        nom = f"{stem}_{vus[cle]}{ext}"
-    else:
-        vus[cle] = 1
+def _nom_dans_zip(dossier: str, nom_voulu: str, extension: str, vus: set[str]) -> str:
+    """Nom nettoyé et court, jamais deux fois le même dans un dossier (_2, _3…) : à l'ouverture de l'archive, l'un effacerait
+    l'autre. Windows et macOS ne distinguent pas « DC1.pdf » de « dc1.pdf »."""
+    base = nom_propre(nom_voulu, FICHIER_MAX)
+    nom, rang = f"{base}{extension}", 1
+    while f"{dossier}/{nom}".lower() in vus:
+        rang += 1
+        nom = f"{base}_{rang}{extension}"
+    vus.add(f"{dossier}/{nom}".lower())
     return nom
-
-
-# ── Helpers ──────────────────────────────────────────────────────────────────
-
-def _sanitize(name: str) -> str:
-    """Normalize filename: remove accents, replace spaces/special chars with underscores."""
-    # Replace non-alphanumeric (except dot, hyphen) with underscore
-    clean = re.sub(r"[^a-zA-Z0-9.\-]", "_", sans_accents(name))
-    # Collapse multiple underscores
-    clean = re.sub(r"_+", "_", clean).strip("_")
-    return clean or "document"
 
 
 # ── Document download ────────────────────────────────────────────────────────

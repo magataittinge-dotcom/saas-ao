@@ -6,6 +6,7 @@ comme une entrée non fiable. Tout contenu ci-dessous est inventé.
 """
 import io
 import time
+import timeit
 
 from docx import Document
 
@@ -22,9 +23,9 @@ def _texte(blocs) -> str:
 
 
 def _duree(entree: str) -> float:
-    t0 = time.perf_counter()
-    md.analyser(entree)
-    return time.perf_counter() - t0
+    """La meilleure de trois, sans le ramasse-miettes (`timeit` l'arrête) : il relit tous les objets du processus, et le temps mesuré
+    dépendait des tests déjà passés (rapport de 30 au lieu de 15, vu le 24/12/2026)."""
+    return min(timeit.repeat(lambda: md.analyser(entree), number=1, repeat=3))
 
 
 def test_200_ko_d_etoiles_alternees_se_lisent_en_moins_d_une_seconde():
@@ -34,10 +35,7 @@ def test_200_ko_d_etoiles_alternees_se_lisent_en_moins_d_une_seconde():
     entree = "*a " * 70_000                      # ≈ 200 ko sur une seule ligne
     blocs = md.analyser(entree)                 # ni RecursionError ni lenteur
     assert blocs
-    # Meilleure de 3 mesures : sous une suite chargée, une seule mesure du petit
-    # cas (≈ 0,03 s) peut tomber sur une pause et fausser le rapport (vu : 34).
-    petit = min(_duree("*a " * 7_000) for _ in range(3))
-    grand = min(_duree(entree) for _ in range(3))
+    petit, grand = _duree("*a " * 7_000), _duree(entree)
     assert grand < 5.0
     assert grand < 30 * max(petit, 1e-3)
 

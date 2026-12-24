@@ -18,6 +18,7 @@ from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_ods import onglets_ods
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
+from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +252,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence]) -> Optional[_Onglet]:
         libelle = ligne[colonnes.designation]
         if not isinstance(libelle, str) or not libelle.strip():
             libelle = next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), "")
-        libelle = " ".join(libelle.split())[:60]
+        libelle = abreger(libelle, 60)
         a_une_unite = any(isinstance(v, str) and _nombre(v) is None and re.search(r"[^\W\d_]", v) for v in mesures)
         genre = _genre([re.sub(r"^(?:\d+ )+", "", t) for _, t in textes], a_une_unite)
         option = any(_OPTION.search(t) for _, t in textes)

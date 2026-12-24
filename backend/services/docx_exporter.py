@@ -21,6 +21,7 @@ from services.docx_sommaire import inserer_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
+from services.texte_libre import abreger
 
 # ─── Passages « À compléter » ──────────────────────────────────────────────────
 #
@@ -341,8 +342,7 @@ def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
         bas.set(qn(cle), val)
     bordure.append(bas)
     ppr.append(bordure)
-    titre_court = titre_entete if len(titre_entete) <= 70 else titre_entete[:69].rstrip() + "…"
-    morceaux = [titre_court] + ([f"\t{org_name}"] if org_name else [])
+    morceaux = [abreger(titre_entete, 70)] + ([f"\t{org_name}"] if org_name else [])
     for texte in morceaux:
         if not texte:
             continue
@@ -458,7 +458,8 @@ def _cover_page(
 
     surtitre = _centered_line(doc, "Mémoire technique", size=12, color=_GREY_META, space_after=16)
     surtitre.paragraph_format.space_before = Pt(0 if logo_pose else 150)
-    titre = _centered_line(doc, project_name, size=22 if len(project_name) <= 60 else 19,
+    n = len(project_name)      # l'objet d'un avis va jusqu'à 500 caractères : le bloc de l'entreprise reste sur la page
+    titre = _centered_line(doc, project_name, size=22 if n <= 60 else 19 if n <= 260 else 14,
                            color=_ENCRE, bold=True, space_after=12)
     titre.paragraph_format.keep_with_next = True
     if lot_name:

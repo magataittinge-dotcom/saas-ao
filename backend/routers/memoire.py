@@ -29,6 +29,7 @@ from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA
 from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import build_memoire_docx
+from services.export_naming import nom_de_la_reponse
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.document_tagger import get_documents_for_lot
@@ -980,8 +981,8 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
 
 def nom_du_memoire(project, memoire, extension: str) -> str:
     """« Memoire_Technique_<AO>_<lot>.docx », sans accent comme le reste du dossier : deux lots n'ont jamais le même fichier."""
-    from routers.export import _sanitize
-    return "_".join(_sanitize(p)[:80] for p in ("Memoire_Technique", project.name, nom_du_lot(project, memoire.lot)) if p) + f".{extension}"
+    nom = nom_de_la_reponse("Memoire_Technique", project.name, nom_du_lot(project, memoire.lot), memoire.lot, maximum=120)
+    return f"{nom}.{extension}"
 
 
 def _attachment_response(content: bytes, filename: str, media_type: str) -> Response:

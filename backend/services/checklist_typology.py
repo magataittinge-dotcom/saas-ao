@@ -33,6 +33,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
 
+from services.texte_libre import abreger
+
 logger = logging.getLogger(__name__)
 
 DOCUMENT_GROUPS = ("fournir", "completer", "synorix", "workflow")
@@ -224,7 +226,7 @@ def classify_requirement(text: str) -> Classification:
         return Classification(group=None, canonical_type="engagement", label=_RAISON_ENGAGEMENT,
                               excluded=True, exclude_reason=_RAISON_ENGAGEMENT)
     # Pièce demandée, mais inconnue de la typologie : à fournir, libellé brut — jamais perdu.
-    return Classification(group="fournir", canonical_type="autre", label=text.strip()[:120])
+    return Classification(group="fournir", canonical_type="autre", label=abreger(text, 120))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

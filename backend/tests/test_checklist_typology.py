@@ -93,6 +93,14 @@ def test_unmapped_defaults_to_fournir_with_raw_label():
     assert c.canonical_type == "autre"
 
 
+def test_une_longue_demande_est_coupee_apres_un_mot():
+    from services.checklist_typology import classify_requirement
+    c = classify_requirement("Le candidat doit fournir un échantillon de chaque zinc proposé,\n  avec sa patine, son épaisseur, "
+                             "son façonnage et le nom du laminoir")
+    assert (c.canonical_type, c.label) == ("autre", "Le candidat doit fournir un échantillon de chaque zinc proposé, "
+                                                    "avec sa patine, son épaisseur, son façonnage et le nom…")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  2. Plan de consolidation (rows → lignes + exclusions), sans DB
 # ─────────────────────────────────────────────────────────────────────────────
