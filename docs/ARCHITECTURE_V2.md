@@ -164,7 +164,7 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 | Concern | Choice |
 |---|---|
 | Repo | `github.com/magataittinge-dotcom/saas-ao` (branche de travail `sprint-ozcan`, branche déployée `main`) |
-| Dev env | WSL2 Ubuntu on Windows |
+| Dev env | Ubuntu 24.04, seul ou dans WSL2 : `docs/SETUP.md` |
 | Test framework (Python) | pytest + pytest-asyncio |
 | Test framework (TS) | `node --test` (`frontend/scripts/run-tests.mjs`, `npm test`) ; parcours de bout en bout `npm run e2e:simule`, sans compte ni clé, ou `e2e` / `e2e:2` avec le Clerk de développement (`playwright-core`, `frontend/e2e/LISEZMOI.md`) |
 | Lint / format | ESLint (`npm run lint`, code 0 exigé, `frontend/.eslintrc.cjs`) ; aucun linter Python ni formateur configuré dans le dépôt |
@@ -1192,8 +1192,12 @@ Mise en place, restauration, attaque : `docs/BACKUP_RECOVERY.md`. Intrusion, fui
 Aucun secret n'est lu et rien n'est déployé : la mise en ligne reste manuelle (`docs/DEPLOYMENT.md` § 10). Le jeton du
 passage est en lecture seule, les actions sont épinglées par l'empreinte de leur commit.
 
-**Non construit** : analyse statique (semgrep), audit des dépendances, vraie connexion Clerk dans les parcours,
-protection de branche, déploiement automatique.
+`.github/workflows/dependances.yml` cherche les failles connues des paquets (`npm audit`, `pip-audit`) quand leur liste
+change et chaque lundi, une fois ce fichier sur `main`. Les paquets installés, partout, sont ceux des verrous
+(`package-lock.json`, `requirements.lock`), chacun avec son empreinte ; règles de mise à jour : `docs/SETUP.md` § 5.
+
+**Non construit** : analyse statique (semgrep), vraie connexion Clerk dans les parcours, protection de branche,
+déploiement automatique.
 
 **Coût** : gratuit tant que le dépôt est public. Dépôt privé, l'offre gratuite de GitHub inclut 2 000 minutes par mois
 (lu le 20/12/2026) ; au-delà, les passages s'arrêtent jusqu'au mois suivant, sans facture tant qu'aucun moyen de paiement

@@ -100,6 +100,7 @@ Les prompts système sont définis dans `backend/services/ai/prompts.py` ; ceux 
 - Front : `cd frontend && npm test` (`# fail 0`), `node_modules/.bin/tsc --noEmit -p .` (0), `npm run lint` (code 0).
 - Parcours de bout en bout dans un vrai navigateur, IA simulée : `npm run e2e:simule` (sans compte ni clé, 2 minutes), ou `npm run e2e` et `npm run e2e:2` avec le Clerk de développement (mode d'emploi : `frontend/e2e/LISEZMOI.md`). Un libellé, un écran ou une étape qui change : relancer, puis corriger `e2e/contrat.mjs` si c'est voulu.
 - Serveur : `cd backend && TMPDIR=<dossier court, hors de /tmp> python -m pytest -p no:cacheprovider -q -o addopts=""` (suite complète : plus de 4 000 tests, 11 à 40 min selon la machine).
+- Ajouter ou monter un paquet : `docs/SETUP.md` § 5 (verrous avec empreintes, versions d'au moins sept jours ; `tests/test_verrou_dependances.py`).
 - GitHub relance tout à chaque demande de fusion et à chaque envoi sur `main` ou `sprint-ozcan` (`.github/workflows/tests.yml` : Interface, Serveur, Parcours, Secrets ; `docs/ARCHITECTURE_V2.md` § 10.4). Crochet avant commit (gitleaks sur ce qui est indexé), à activer une fois par copie : `git config core.hooksPath .githooks`.
 
 ## Notes importantes
