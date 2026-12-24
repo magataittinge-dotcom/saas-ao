@@ -5,6 +5,7 @@ import axios from 'axios'
 import { api } from '@/services/api'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import { messageErreur } from '@/lib/erreurs'
+import { marquerEnAnalyse } from '@/lib/analyseEnCours'
 import { sansJargonIA } from '@/lib/analyseLibelles'
 import { MSG_PLAFOND_DUR, type Estimation } from '@/lib/coutAnalyse'
 import { lancerAvecDevis } from '@/lib/lancementAnalyse'
@@ -123,7 +124,7 @@ export function useLancerLecture(project: Project) {
       const issue = await lancerAvecDevis(portsAnalyse(project.id, lotsPayload), confirme)
       if (abort.signal.aborted) return
       if (issue.issue === 'lance') {
-        queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
+        marquerEnAnalyse(queryClient, project.id)
         navigate(`/projects/${project.id}/analysis`)
         return
       }
