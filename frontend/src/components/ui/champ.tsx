@@ -76,7 +76,6 @@ export function ChampDate({ valeur, onChange, className, onBlur, ...props }: Omi
     <input
       type="text" inputMode="numeric" autoComplete="off" placeholder="jj/mm/aaaa" maxLength={10}
       value={saisie}
-      aria-invalid={fausse || props['aria-invalid'] || undefined}
       onChange={(e) => { setSaisie(avecBarres(e.target.value, saisie)); setFausse(false) }}
       onBlur={(e) => {
         const texte = e.target.value.trim()
@@ -87,6 +86,8 @@ export function ChampDate({ valeur, onChange, className, onBlur, ...props }: Omi
       }}
       className={cn(classeChamp, 'chiffres h-11', className)}
       {...props}
+      // après `props` : GroupeChamp y met toujours la clé, vide quand il n'a pas d'erreur, et elle effaçait celle du champ
+      aria-invalid={fausse || props['aria-invalid'] || undefined}
     />
   )
 }
