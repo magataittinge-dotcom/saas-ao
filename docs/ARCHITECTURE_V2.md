@@ -1027,6 +1027,14 @@ All AI generation streams via SSE. The frontend renders progressively; no spinne
 
 Every Anthropic SDK call wraps in `asyncio.to_thread` — even though the SDK exposes async, this prevents WSL2 event-loop starvation during dev. In production we re-evaluate, but the wrapping is harmless.
 
+**Rien n'attend sur la boucle d'événements.** L'API tourne dans un seul processus : ce qui attend sur sa boucle fait attendre tous les clients, et deux demandes qui s'y attendent l'une l'autre la figent jusqu'au redémarrage (deux analyses lancées ensemble sur un AO, reproduit sur PostgreSQL). D'où trois règles, tenues par `tests/test_api_jamais_figee.py` :
+
+- une route qui attend la base ou le réseau s'écrit en `def` : FastAPI la joue dans un fil (devis et lancement de l'analyse, « Générer », « Refaire ») ;
+- dans une route `async` (réception d'un fichier), une écriture qui prend un verrou va dans une fonction jouée par `asyncio.to_thread`, après les contrôles longs ;
+- aucun verrou n'est attendu plus de 15 s (`database.ATTENTE_VERROU_S`, `lock_timeout` de PostgreSQL) : au-delà, 503 avec une phrase et `Retry-After` (`services/base_occupee.py`), et une ligne `ERROR` au journal.
+
+Lancements d'une même entreprise : verrou de l'organisation (`quota.advisory_org_lock`), puis ligne de l'AO, toujours dans cet ordre.
+
 **Exécuteur nommé et borné (R-04).** Par défaut, asyncio prend `min(32, cpu + 4)` fils (6 sur les 2 vCPU du KVM 2, 5 sur 1 vCPU), partagés par tous les `to_thread` (appels courts à l'IA, copies vers le coffre, aperçus PDF). `services/executeur.py` pose au démarrage de l'API (`lifespan=cycle_de_vie`, `main.py`) un `ThreadPoolExecutor` de `SYNORIX_FILS_TO_THREAD` fils (16 par défaut, borné à 64). Les longs travaux (analyse, mémoire, « Refaire ») tournent, eux, dans un fil démon détaché de la requête (`threading.Thread`, `routers/analysis.py`, `routers/memoire.py`).
 
 ### 8.7 Bundle size (frontend)

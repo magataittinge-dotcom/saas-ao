@@ -13,6 +13,9 @@ import logging
 import threading
 import time
 
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
 from services.journaux import motif
 
 logger = logging.getLogger(__name__)
@@ -22,6 +25,9 @@ _CACHE_TTL_OK = 120.0  # un ping OK vaut 2 minutes
 
 _cache = {"ts": 0.0, "ok": False}
 _lock = threading.Lock()
+
+
+MSG_INDISPONIBLE = "Service IA momentanément indisponible — réessayez dans quelques minutes."
 
 
 class AIServiceUnavailable(Exception):
@@ -65,3 +71,13 @@ def ensure_ai_service_available() -> None:
         raise AIServiceUnavailable(str(exc)) from exc
     with _lock:
         _cache.update(ts=now, ok=True)
+
+
+def exiger_service_ia(db: Session) -> None:
+    """503 si l'API Claude ne peut pas servir le travail demandé. Pour une route `def` (jouée dans un fil), AVANT de prendre le
+    créneau : un appel réseau, donc la connexion est rendue d'abord et aucun verrou de la base n'est gardé pendant."""
+    db.rollback()
+    try:
+        ensure_ai_service_available()
+    except AIServiceUnavailable:
+        raise HTTPException(status_code=503, detail=MSG_INDISPONIBLE)

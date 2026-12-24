@@ -12,6 +12,7 @@ from database import SessionLocal, get_db, rendre_connexion
 from models.user import User
 from models.project import Project, ProjectDocument
 from models.memoire import MemoireTechnique
+from services.ai.api_preflight import exiger_service_ia
 from services.ai.dtu_autorises import regle_dtu
 from models.organization import Organization
 from models.team_member import TeamMember
@@ -162,9 +163,34 @@ def get_memoire_preflight(
     }
 
 
+MSG_REDACTION_EN_COURS = "Une rédaction est déjà en cours pour cet appel d’offres."
+
+
+def _prendre_le_creneau(db: Session, project_id: str, detail: str = "") -> None:
+    """Anti double-run ATOMIQUE (R3) : une seule rédaction à la fois par AO, génération ou « Refaire », par une écriture
+    conditionnelle sur la ligne projet (le verrou de ligne PostgreSQL sérialise les demandes). 0 ligne = déjà en cours → 409.
+    L'appelant committe, sans appel réseau entre les deux."""
+    pris = db.execute(
+        _sql_update(Project)
+        .where(
+            Project.id == project_id,
+            or_(Project.processing_status.is_(None),
+                Project.processing_status != "generating"),
+        )
+        .values(processing_status="generating", processing_detail=detail)
+    ).rowcount
+    if not pris:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=MSG_REDACTION_EN_COURS)
+
+
+# « Générer » et « Refaire » sont des routes SYNCHRONES : FastAPI les joue dans un fil. Elles attendent des verrous de la base
+# et le service d'IA ; sur la boucle d'événements, une seule de ces attentes prive tous les clients de réponse, et deux
+# lancements simultanés s'y bloquaient pour toujours (tests/test_api_jamais_figee.py).
+
 @router.post("/{project_id}/memoire/generate", dependencies=[Depends(exiger_budget_ia)])
 @limiter.limit("3/minute")
-async def generate_memoire(
+def generate_memoire(
     request: Request,
     project_id: str,
     payload: MemoireGenerateRequest,
@@ -184,8 +210,8 @@ async def generate_memoire(
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     quota.exiger_siret_pour_essai(org)   # S-05 — ESSAI_EXIGE_SIRET (allumée par défaut, 2a)
 
-    # Route async : ne pas lire ici les textes du DCE (plusieurs Mo, bloquerait la
-    # boucle) — le job les recharge ; seul compte qu'il y ait des pièces pour le lot.
+    # Les textes du DCE (plusieurs Mo) ne sont pas lus ici : le job les recharge ;
+    # seul compte qu'il y ait des pièces pour le lot.
     all_docs = (db.query(ProjectDocument)
                 .options(defer(ProjectDocument.extracted_text))
                 .filter(ProjectDocument.project_id == project_id).all())
@@ -196,44 +222,20 @@ async def generate_memoire(
     # ── Quota (C1) : blocage doux 402 AVANT lancement ; l'unité n'est
     # décomptée qu'AU SUCCÈS, dans le job — « 1 mémoire PAR LOT généré ».
     thread_name = f"synorix-memoire-{project_id[:12]}"
-    statut_avant = project.processing_status
-
-    # Anti double-run ATOMIQUE (R3) : réservation conditionnelle sur la ligne
-    # projet. Le verrou de ligne Postgres sérialise les workers — deux
-    # générations concurrentes ne peuvent plus consommer 2 unités pour un
-    # seul mémoire. 0 ligne = déjà en cours → 409, avant toute écriture.
-    # S-04 — l'unité n'est décomptée qu'au succès : les générations EN COURS de l'organisation comptent dans le
-    # contrôle du quota, et la réservation du créneau est validée tout de suite (sans `await` entre le contrôle et le
-    # commit), sinon des générations lancées en même temps sur plusieurs AO passaient toutes le contrôle.
     quota.check_quota(db, org, "memoire", en_cours=_generations_en_cours(db, org.id, project_id))
-    claimed = db.execute(
-        _sql_update(Project)
-        .where(
-            Project.id == project_id,
-            or_(Project.processing_status.is_(None),
-                Project.processing_status != "generating"),
-        )
-        .values(processing_status="generating", processing_detail="")
-    ).rowcount
-    if not claimed:
-        raise HTTPException(status_code=409, detail="Une rédaction est déjà en cours pour cet appel d’offres.")
-    db.commit()
+    exiger_service_ia(db)      # audit risque #4 : jamais de run condamné d'avance (API down / crédit épuisé)
 
-    # ── Garde pré-vol IA (audit risque #4) : jamais de run condamné d'avance
-    # (API down / crédit épuisé). asyncio.to_thread : règle WSL2.
-    from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_available
+    # S-04 — l'unité n'est décomptée qu'au succès : les générations EN COURS de l'organisation comptent dans le contrôle du
+    # quota. Le contrôle est refait sous le verrou de l'organisation, une fois le créneau pris, et validé avec lui (une seule
+    # transaction, plus bas) : sinon des générations lancées en même temps sur plusieurs AO passaient toutes le contrôle.
+    # Verrou de l'organisation, puis ligne du projet : le même ordre que le lancement de l'analyse.
+    quota.advisory_org_lock(db, org.id)
+    _prendre_le_creneau(db, project_id)
     try:
-        await asyncio.to_thread(ensure_ai_service_available)
-    except AIServiceUnavailable:
-        db.rollback()
-        # le créneau a été validé plus haut (S-04) : il est rendu explicitement
-        db.execute(_sql_update(Project).where(Project.id == project_id, Project.processing_status == "generating")
-                   .values(processing_status=statut_avant))
-        db.commit()
-        raise HTTPException(
-            status_code=503,
-            detail="Service IA momentanément indisponible — réessayez dans quelques minutes.",
-        )
+        quota.check_quota(db, org, "memoire", en_cours=_generations_en_cours(db, org.id, project_id))
+    except HTTPException:
+        db.rollback()      # rend le créneau
+        raise
 
     variables = payload.model_dump(
         exclude_none=True,
@@ -243,7 +245,7 @@ async def generate_memoire(
 
     # C9a — case « mettre à jour mon profil » : propage les overrides dans la
     # couche stable entreprise (MemoireConfig). Sans la case, ils restent
-    # LOCAUX à ce mémoire. Écriture immédiate, hors run.
+    # LOCAUX à ce mémoire. Écrite avec le créneau, hors run.
     if profile_overrides and payload.update_profile:
         memoire_cfg = db.query(MemoireConfig).filter(
             MemoireConfig.organization_id == user.organization_id).first()
@@ -259,7 +261,7 @@ async def generate_memoire(
     project.status = "en_cours"
     project.processing_status = "generating"
     project.processing_detail = ""
-    db.commit()
+    db.commit()  # persiste le créneau, relâche les verrous
 
     pipeline_tracker.start_pipeline(project_id, "memoire")
     pipeline_tracker.start_step(project_id, "preparing")
@@ -675,7 +677,7 @@ def estimation_refaire_section(
 
 @router.post("/{project_id}/memoire/sections/{part}/{cle}/refaire", dependencies=[Depends(exiger_budget_ia)])
 @limiter.limit("3/minute")
-async def refaire_section_memoire(
+def refaire_section_memoire(
     request: Request,
     project_id: str,
     part: str,
@@ -697,29 +699,10 @@ async def refaire_section_memoire(
     if _refaire_des_dernieres_24h(db, user.organization_id) >= REFAIRE_MAX_PAR_JOUR:
         raise HTTPException(status_code=429, detail=MSG_REFAIRE_PLAFOND)
 
+    exiger_service_ia(db)
     # Même réservation atomique que la génération : deux Refaire (ou un Refaire pendant une génération) ne
     # peuvent pas courir ensemble sur le même mémoire.
-    claimed = db.execute(
-        _sql_update(Project)
-        .where(
-            Project.id == project_id,
-            or_(Project.processing_status.is_(None),
-                Project.processing_status != "generating"),
-        )
-        .values(processing_status="generating", processing_detail=f"{REFAIRE_DETAIL}{part}.{cle}")
-    ).rowcount
-    if not claimed:
-        raise HTTPException(status_code=409, detail="Une rédaction est déjà en cours pour cet appel d’offres.")
-
-    from services.ai.api_preflight import AIServiceUnavailable, ensure_ai_service_available
-    try:
-        await asyncio.to_thread(ensure_ai_service_available)
-    except AIServiceUnavailable:
-        db.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="Service IA momentanément indisponible — réessayez dans quelques minutes.",
-        )
+    _prendre_le_creneau(db, project_id, f"{REFAIRE_DETAIL}{part}.{cle}")
     db.commit()
     # Comptée dès le départ (plafond ci-dessus), même si l'appel échoue ensuite.
     log_action(db, user, ACTION_REFAIRE, target_type="project", target_id=project_id,

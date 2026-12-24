@@ -273,6 +273,9 @@ app.add_exception_handler(RateLimitExceeded, refus_de_debit)
 # Travail PDF impossible (processus occupé, délai, plafond de mémoire) : 503 + Retry-After.
 from services.pdfium_http import installer_gestionnaire as _installer_gestionnaire_pdf  # noqa: E402
 _installer_gestionnaire_pdf(app)
+# Verrou de la base tenu trop longtemps par une autre demande (database.ATTENTE_VERROU_S) : 503 + Retry-After.
+from services.base_occupee import installer_gestionnaire as _installer_gestionnaire_base  # noqa: E402
+_installer_gestionnaire_base(app)
 # Sans ce middleware, `default_limits` ne s'applique à aucune route (S1.2).
 # SlowAPIMiddleware dont la recherche de route voit les routeurs inclus
 # (FastAPI ≥ 0.137, cf. services/rate_limit.py).

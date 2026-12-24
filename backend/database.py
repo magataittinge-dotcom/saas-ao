@@ -8,6 +8,12 @@ from config import get_settings
 settings = get_settings()
 
 
+# Une requête n'attend jamais un verrou plus longtemps : au-delà elle échoue (503, `services/base_occupee.py`). Sans cette
+# borne, deux demandes qui s'attendent l'une l'autre par la boucle d'événements figent toute l'API jusqu'au redémarrage
+# (tests/test_api_jamais_figee.py). Les migrations n'ont pas cette borne (alembic/env.py crée son propre moteur).
+ATTENTE_VERROU_S = 15
+
+
 def build_engine_kwargs(database_url: str) -> dict:
     """kwargs de create_engine selon le type de base — extrait pour être
     testable sans connexion (O5, audit prod)."""
@@ -27,7 +33,7 @@ def build_engine_kwargs(database_url: str) -> dict:
             "pool_size": 10,
             "max_overflow": 5,
             "pool_recycle": 1800,
-            "connect_args": {"options": "-c client_encoding=utf8"},
+            "connect_args": {"options": f"-c client_encoding=utf8 -c lock_timeout={int(ATTENTE_VERROU_S * 1000)}"},
         })
     elif is_sqlite:
         kwargs["connect_args"] = {"check_same_thread": False}
