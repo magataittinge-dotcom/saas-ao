@@ -330,3 +330,136 @@ def test_rc_vertical_un_numero_peut_manquer():
 def test_rc_vertical_formes_d_entete(entete):
     rc = f"REGLEMENT DE LA CONSULTATION\n{entete}\n01\nTerrassements\n02\nMaçonnerie\n03\nÉtanchéité\n"
     assert ids(LD._detect_lots_from_rc_text(rc, "rc")) == ["lot1", "lot2", "lot3"]
+
+
+# ─── Vus sur de vrais dossiers (24/12), textes inventés ──────────────────────
+
+@pytest.mark.parametrize("entete", ["Lot(s) Désignation ", "LOT INTITULÉ", "Lots Libellé du lot", "Lot(s)\tDésignation\tMontant"])
+def test_rc_tableau_sous_lot_s_designation(entete):
+    rc = f"REGLEMENT DE LA CONSULTATION\nLes prestations sont réparties en 2 lots : \n{entete}\n01 VOIRIE \n02 SERRURERIE \n \nChaque lot est un marché.\n"
+    d = LD._detect_lots_from_rc_text(rc, "rc")
+    assert [x.nom for x in d] == ["Lot 01 — VOIRIE", "Lot 02 — SERRURERIE"] and "rc_table" in d[0].sources
+
+
+def test_rc_des_lots_designes_dans_une_phrase_n_ouvrent_pas_un_tableau():
+    rc = "REGLEMENT DE LA CONSULTATION\nLes lots désignés plus bas sont attribués séparément.\n3 exemplaires sont remis.\n12 jours de délai.\n"
+    assert LD._detect_lots_from_rc_text(rc, "rc") == []
+
+
+def test_rc_numero_colle_au_mot_lot():
+    rc = "REGLEMENT DE LA CONSULTATION\nLes travaux sont répartis en deux lots :\n− LOT1 : VOIRIE\n− LOT2 : EAUX USÉES, et LOT3 : ESPACES VERTS\n"
+    assert [x.nom for x in LD._detect_lots_from_rc_text(rc, "rc")] == ["Lot 1 — VOIRIE", "Lot 2 — EAUX USÉES", "Lot 3 — ESPACES VERTS"]
+
+
+@pytest.mark.parametrize("guillemets", ["“{}”", '"{}"', "« {} »"])
+def test_rc_intitule_entre_guillemets(guillemets):
+    rc = f"REGLEMENT DE LA CONSULTATION\nLot 1 : {guillemets.format('GROS ŒUVRE')}\nLot 2 : {guillemets.format('PEINTURE')}\n"
+    assert [x.nom for x in LD._detect_lots_from_rc_text(rc, "rc")] == ["Lot 1 — GROS ŒUVRE", "Lot 2 — PEINTURE"]
+
+
+def test_rc_intitule_en_sigle():
+    rc = "REGLEMENT DE LA CONSULTATION\nLot 1 : V.R.D.\nLot 2 : C.V.C. Le lot comprend la dépose.\nLot 3 : Peinture. Hors façade.\n"
+    assert [x.nom for x in LD._detect_lots_from_rc_text(rc, "rc")] == ["Lot 1 — V.R.D.", "Lot 2 — C.V.C.", "Lot 3 — Peinture"]
+
+
+@pytest.mark.parametrize("texte, nombre", [
+    ("Les travaux sont répartis en deux lots :", 2), ("Le marché est divisé en dix-sept lots.", 17), ("alloti en 5 (cinq) lots", 5),
+    ("La consultation comporte trois (3) lots", 3), ("comprend une tranche ferme et quatre lots", 4), ("Il y a sept lots distincts.", 7),
+    ("Le candidat répond à un ou deux lots.", None),
+])
+def test_nombre_annonce_en_toutes_lettres(texte, nombre):
+    assert LD.extract_announced_lot_count(texte) == nombre
+
+
+def test_un_nombre_de_lots_en_toutes_lettres_parle_d_allotissement():
+    assert LD.mentions_allotissement("Les prestations sont réparties en deux lots") is True
+
+
+@pytest.mark.parametrize("nom, lot", [
+    ("DPGF - Lot N°02 MACONNERIE.xlsx", "2"), ("CCTP LOT n° 3.pdf", "3"), ("CCTP_Lot_N_04.pdf", "4"), ("CCTP Lot Nº05.pdf", "5"),
+    ("CCTP lot No 6.pdf", "6"), ("CCTP lot n.7.pdf", "7"), ("CCTP LOT°8.pdf", "8"), ("CCTP lot-9.pdf", "9"),
+])
+def test_le_numero_de_lot_d_un_fichier(nom, lot):
+    assert [d.id for d in LD._detect_lots_from_filenames([nom])] == [f"lot{lot}"]
+    assert DT.assign_document_lots(nom, "cctp") == [lot]
+
+
+@pytest.mark.parametrize("nom, attendu", [("CCTP Lot B.pdf", ["lot2"]), ("CCTP Lot N° B.pdf", ["lot2"]), ("CCTP Lot N°.pdf", []), ("Lots.pdf", []),
+                                          ("Lot NORD.pdf", [])])
+def test_un_lot_en_lettre_dans_un_nom_de_fichier(nom, attendu):
+    assert [d.id for d in LD._detect_lots_from_filenames([nom])] == attendu
+
+
+@pytest.mark.parametrize("intitule, est_un_lot", [
+    ("CAHIER DES CLAUSES TECHNIQUES COMMUNES", False), ("C.C.T.C.", False), ("Clauses techniques communes", False), ("Dispositions communes", False),
+    ("Prescriptions valables pour tous les lots", False), ("Tous corps d'état", False), ("TCE", False), ("Désamiantage", True),
+])
+def test_le_lot_00_des_clauses_communes_n_est_pas_un_lot(intitule, est_un_lot):
+    d = LD._detect_lots_from_rc_text(f"DCE\nLot 00 : {intitule}\nLot 01 : Maçonnerie\n", "autre")
+    assert ids(d) == (["lot0", "lot1"] if est_un_lot else ["lot1"])
+    assert (LD._sheet_to_detection(f"Lot 00 - {intitule}") is not None) is est_un_lot
+
+
+def test_un_marche_tous_corps_d_etat_reste_un_lot():
+    d = LD._detect_lots_from_rc_text("REGLEMENT DE LA CONSULTATION\nLot 1 : Tous corps d'état\nLot 2 : Ascenseur\n", "rc")
+    assert ids(d) == ["lot1", "lot2"]
+
+
+def test_la_piece_du_lot_00_n_en_fait_pas_un():
+    assert LD._detect_lots_from_filenames(["CCTP lot 00.pdf", "Lot 0 - Généralités.pdf"]) == []
+    assert LD.detect_all_lots([SimpleNamespace(file_name="DPGF lot 00.xlsx", type="dpgf_template", file_url="", extracted_text="")]) == []
+
+
+def _classeur(chemin, onglets):
+    classeur = openpyxl.Workbook()
+    classeur.remove(classeur.active)
+    for nom, lignes in onglets.items():
+        feuille = classeur.create_sheet(nom)
+        for ligne in lignes:
+            feuille.append(ligne)
+    classeur.save(chemin)
+    return chemin
+
+
+def _numerotes(dets):
+    return [d["id"] for d in dets if not d["id"].startswith("lot_sheet_")]
+
+
+ENTETE = ["Désignation", "U", "Qté", "PU"]
+
+
+def test_le_titre_d_un_tableau_prime_sur_le_nom_de_son_onglet(tmp_path):
+    """Une trame reprise d'un autre dossier : l'onglet s'appelle encore « lot 04 »."""
+    chemin = _classeur(tmp_path / "a.xlsx", {"lot 04": [["LOT 02 - SERRURERIE"], ENTETE, ["Portail", "u", 1]], "Feuil2": []})
+    assert [(d["id"], d["nom"]) for d in LD.detect_lots_from_excel(str(chemin))] == [("lot2", "Lot 02 — SERRURERIE")]
+
+
+def test_le_nom_du_fichier_prime_sur_le_seul_onglet(tmp_path):
+    def lots(nom, onglets):
+        _classeur(tmp_path / nom, onglets)
+        return _numerotes(LD.detect_all_lots([SimpleNamespace(file_name=nom, type="dpgf_template", file_url=f"/uploads/{nom}", extracted_text="")], tmp_path))
+
+    assert lots("DPGF LOT 02.xlsx", {"lot 04": [ENTETE, ["Portail", "u", 1]]}) == ["lot2"]
+    assert lots("DPGF lot 1 à 3.xlsx", {f"Lot {n}": [ENTETE] for n in (1, 2, 3)}) == ["lot1", "lot2", "lot3"]
+    assert lots("DPGF lot 02 bis.xlsx", {"Lot 02A": [ENTETE]}) == ["lot2", "lot2A"]
+
+
+def test_un_lot_cite_dans_un_ouvrage_n_en_est_pas_un(tmp_path):
+    ouvrages = [["DPGF - LOT 02 - SERRURERIE"], ENTETE, ["Réservations du lot 5", "u", 2], *[[f"Garde-corps {i}", "ml", i] for i in range(1, 20)],
+                ["Raccordement sur attente du lot 13", "u", 1]]
+    recap = [["RÉCAPITULATIF"], *[[""]] * 20, ["LOT 01 - VRD"], ["Lot n° 3 : Peinture"]]
+    assert _numerotes(LD.detect_lots_from_excel(str(_classeur(tmp_path / "a.xlsx", {"DPGF": ouvrages, "Tableau": ouvrages})))) == ["lot2"]
+    assert _numerotes(LD.detect_lots_from_excel(str(_classeur(tmp_path / "b.xlsx", {"Tableau": recap})))) == ["lot1", "lot3"]
+
+
+CADRE = "MÉMOIRE TECHNIQUE\nLot n°\nIntitulé du lot\nNom du candidat\n1 – Mode opératoire et organisation\n2 - Moyens humains\n3 – Planning d'intervention"
+
+
+@pytest.mark.parametrize("extension", ["docx", "pdf"])
+def test_un_cadre_de_memoire_ne_nomme_pas_les_lots(extension):
+    """Ses titres numérotés se lisaient comme le tableau des lots : le lot 1 s'appelait « Mode opératoire et organisation »."""
+    rc = SimpleNamespace(file_name=f"RC.{extension}", type="rc", file_url="", extracted_text="REGLEMENT DE LA CONSULTATION\nLot n°1 : Terrassement\nLot n°2 : Maçonnerie\n")
+    pieces = [SimpleNamespace(file_name=f"Cadre mémoire technique.{extension}", type="cadre_reponse", file_url="", extracted_text=CADRE), rc]
+    lots = LD.detect_all_lots(pieces)
+    assert [l["nom"] for l in lots] == ["Lot 1 — Terrassement", "Lot 2 — Maçonnerie"]
+    assert LF.filet_necessaire({rc.file_name: rc.extracted_text}, lots, LD.extract_announced_from_docs(pieces)) is False

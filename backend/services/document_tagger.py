@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 _LOT_NUM_IN_FNAME = re.compile(
     # « lot » en début de mot : « ilot 2 » ou « pilote » ne sont pas un lot.
-    r'(?<![^\W\d_])lot[\s_\-]*[nN°]*[\s_\-]*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)',
+    r'(?<![^\W\d_])lot[\s_\-]*(?:n[°ºo]?\.?|[°º])?[\s_\-]*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)',
     re.IGNORECASE,
 )
 # « Lot 02 et 03 », « lot 5 & 6 » : le second numéro, juste après le premier.
