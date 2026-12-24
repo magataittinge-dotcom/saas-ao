@@ -110,10 +110,12 @@ def base(monkeypatch, tmp_path):
 @pytest.fixture
 def ia_lente(base, monkeypatch):
     """Un service d'IA qui répond lentement, et trois travaux de fond remplacés par une note. Pendant l'appel au service,
-    aucune ligne d'AO n'est tenue : `NOWAIT` échouerait."""
+    la demande ne tient aucune ligne d'AO : elle attendrait ici son propre verrou, sans fin. Celui d'une autre demande, qui
+    prend le créneau au même instant, se rend en quelques millisecondes ; `FOR SHARE` : deux vérifications ne se gênent pas."""
     def repondre():
         with base() as s:
-            s.execute(select(Project.id).with_for_update(nowait=True)).all()
+            s.execute(text("SET LOCAL lock_timeout = '1s'"))
+            s.execute(select(Project.id).with_for_update(read=True)).all()
         time.sleep(ATTENTE_IA)
     monkeypatch.setattr(api_preflight, "_ping", repondre)
     lances = []
