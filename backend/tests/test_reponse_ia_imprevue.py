@@ -88,6 +88,7 @@ def test_une_exigence_au_champ_imprevu_est_gardee():
     assert [(e["exigence"], e["category"], e["priority"], e["source_page"], e["source_kind"]) for e in lues] == [
         (base["exigence"], categorie, "obligatoire", page, "vault") for categorie, page in (("offre", None), ("offre", None), ("candidature", None), ("offre", 7))]
     assert lues[3]["source_document"] == "RC ; CCAP"
+    assert [DCEAnalyzer._demande({"requirements": autre}, "passe1")["requirements"] for autre in (None, 12, "Fournir le DC1", {"1": base})] == [[]] * 4
 
 
 # ─── L'analyse aboutit, et les écrans se lisent ───────────────────────────────

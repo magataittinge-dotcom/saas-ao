@@ -72,12 +72,18 @@ def forme(texte: Optional[str]) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", sans_accents(texte).lower()))
 
 
-def rapprocher(relevees: list[dict], rangees: list) -> list:
-    """Pour chaque exigence que l'analyse vient de relever, la ligne déjà rangée qui dit la même chose, sinon None : même texte, ou
+def _dite(exigence) -> tuple:
+    """Le texte et le passage d'une exigence, relevée par l'analyse (dict) ou rangée (ligne)."""
+    if isinstance(exigence, dict):
+        return exigence.get("exigence"), exigence.get("source_excerpt")
+    return exigence.exigence_text, exigence.source_excerpt
+
+
+def rapprocher(relevees: list[dict], connues: list) -> list:
+    """Pour chaque exigence que l'analyse vient de relever, celle déjà connue qui dit la même chose, sinon None : même texte, ou
     même passage du dossier s'il ne porte qu'une exigence de part et d'autre. Un nombre qui change (date, montant, durée) fait une
     autre exigence : le client ne l'a pas confirmée."""
-    lues = [(e.get("exigence"), e.get("source_excerpt")) for e in relevees]
-    anciennes = [(ligne.exigence_text, ligne.source_excerpt) for ligne in rangees]
+    lues, anciennes = [_dite(e) for e in relevees], [_dite(e) for e in connues]
     trouvees: dict[int, int] = {}
     for compare in (0, 1):                      # le texte, puis le passage
         groupes = defaultdict(lambda: ([], []))
@@ -89,4 +95,4 @@ def rapprocher(relevees: list[dict], rangees: list) -> list:
         for rangs_lus, rangs_anciens in groupes.values():
             if compare == 0 or len(rangs_lus) == len(rangs_anciens) == 1:
                 trouvees.update(zip(rangs_lus, rangs_anciens))
-    return [rangees[trouvees[rang]] if rang in trouvees else None for rang in range(len(relevees))]
+    return [connues[trouvees[rang]] if rang in trouvees else None for rang in range(len(relevees))]

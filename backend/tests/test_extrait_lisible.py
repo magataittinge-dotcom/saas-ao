@@ -80,14 +80,15 @@ def test_commence_par_points_de_suspension_au_milieu_d_une_phrase():
 
 
 def test_un_nombre_coupe_en_tete_ne_se_montre_pas():
-    suite = "Les pénalités de retard sont portées à 1/1000 du montant du marché par jour calendaire, sans mise en demeure préalable du titulaire."
+    suite = ("Les pénalités de retard sont portées à 1/1000 du montant du marché par jour calendaire, sans mise en demeure préalable du "
+             "titulaire ni autre formalité.")
     for coupe, lu in (("6/02/2027 à 17h00. Article 2 - Pénalités ", "Article 2 - Pénalités "),       # le 16/02/2027
                       ("6 février 2027 au plus tard, et ", "… février 2027 au plus tard, et "),
                       ("6 Février 2027 au plus tard, et ", "… Février 2027 au plus tard, et "),
                       ("3 000 000 € HT au total, et ", "… HT au total, et "),                          # 13 000 000 € HT
                       ("5 % du montant initial, et ", "… du montant initial, et "),                    # 15 %
                       ("7.3 Pénalités : ", "7.3 Pénalités : "), ("4 - Délais : ", "4 - Délais : "), ("2) Retard : ", "2) Retard : ")):
-        assert extrait_lisible(coupe + suite) == lu + suite, coupe
+        assert len(coupe + suite) >= 150 and extrait_lisible(coupe + suite) == lu + suite, coupe
     assert extrait_lisible("30 jours à compter de la réception de la facture.") == "30 jours à compter de la réception de la facture."
 
 

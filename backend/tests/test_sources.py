@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from database import SessionLocal, get_db
+from database import SessionLocal, engine, get_db
 from main import app
 from models.compliance_item import ComplianceItem
 from models.organization import Organization
@@ -20,6 +20,7 @@ from routers.auth import get_auth_user
 from services import cache_apercus, file_storage, pdfium_processus
 from services.pdfium_processus import TravailPdfiumEchoue
 from tests.pdf_fabrique import pdf_regle, pdf_texte
+from tests.test_connexion_rendue_avant_envoi import _liberer_la_session_du_test
 
 P1 = "Les menuiseries extérieures seront livrées avec leurs vitrages feuilletés."
 P2 = "Le titulaire fournit les fiches techniques de tous les produits mis en œuvre."
@@ -441,7 +442,10 @@ def test_un_passage_non_retrouve_ne_s_invente_pas(client, dossier, extrait, page
     assert (lu["niveau"], lu["page"]) == attendu and lu["rects"] == [] and lu["document"]["url"]
 
 
-def test_une_piece_qui_n_est_pas_au_dossier(client, dossier):
+def test_une_piece_qui_n_est_pas_au_dossier(client, db_session, dossier):
+    db_session.add(ProjectDocument(id="d-nous", project_id="p-src", type="acte_engagement_template", file_name="autre.pdf", is_user_completed=True,
+                                   file_url="/uploads/projects/p-src/cctp.pdf"))      # remplie par l'entreprise : elle ne vient pas de l'acheteur
+    db_session.commit()
     r = _fait(client, document="autre.pdf")
     assert (r.status_code, r.json()["detail"]) == (404, "Passage introuvable dans le dossier.")
 
@@ -472,6 +476,13 @@ def test_un_fait_quand_la_lecture_des_pdf_ne_repond_pas(client, dossier, monkeyp
         assert (r.json()["niveau"], r.json()["page"]) == ("page", 2)
 
 
+def test_la_recherche_d_un_fait_ne_tient_pas_la_base(client, db_session, test_user, dossier, monkeypatch):
+    tenues, chercher = [], pdfium_processus.executer
+    monkeypatch.setattr(pdfium_processus, "executer", lambda *a, **k: tenues.append(engine.pool.checkedout()) or chercher(*a, **k))
+    _liberer_la_session_du_test(db_session, test_user)
+    assert _fait(client).json()["niveau"] == "passage" and tenues == [0]
+
+
 def test_un_fait_dans_une_piece_illisible_ou_perdue_n_est_jamais_une_erreur(client, dossier):
     dossier.write_bytes(b"pas un pdf")
     assert (_fait(client, page=2).json()["niveau"], _fait(client).json()["niveau"]) == ("page", "aucun")
@@ -489,6 +500,8 @@ def test_un_fait_d_une_autre_organisation_404_et_rien_n_est_lu(en_tant_que_b, do
 
 def test_une_piece_remplacee_le_passage_se_retrouve_dans_la_nouvelle(client, db_session, dossier):
     assert client.get("/api/sources/e1").json()["doc_id"] == "d-src" and client.get("/api/sources/e2").json()["page"] == 2
+    ailleurs = {"version": 1, "doc_id": "d-ccap", "page": 4, "rotation": 0, "rects": [], "niveau": "page", "citation": None}
+    db_session.add(ComplianceItem(id="e5", project_id="p-src", exigence_text="x", source_document="CCAP.pdf", source_page=4, ancre=ailleurs))
     (dossier.parent / "corrige.pdf").write_bytes(pdf_texte(["Un.", "Une page de plus.", P1 + "\nUne phrase corrigée."]))
     db_session.add(ProjectDocument(id="d-new", project_id="p-src", type="autre", file_name="cctp corrigé.pdf",
                                    file_url="/uploads/projects/p-src/corrige.pdf"))
@@ -500,6 +513,8 @@ def test_une_piece_remplacee_le_passage_se_retrouve_dans_la_nouvelle(client, db_
     assert client.delete("/api/projects/p-src/documents/d-new").status_code == 204
     lu = client.get("/api/sources/e1").json()
     assert (lu["niveau"], lu["document"]) == ("aucun", None)
+    db_session.expire_all()
+    assert db_session.get(ComplianceItem, "e5").ancre == ailleurs, "les passages des autres pièces restent"
 
 
 # ─── débit ────────────────────────────────────────────────────────────────────

@@ -157,6 +157,7 @@ def _change(*lectures, infos=None, grille=GRILLE):
     ("La date limite de remise des offres, fixée au 12 mars 2027 à 12h00, est reportée au vendredi 19 mars 2027.", {REMISE: "19/03/2027"},
      {REMISE: "2027-03-19"}),
     ("Nouvelle échéance : 19.03.27 à 12h00\n\nQuestion n°1 : la visite est-elle obligatoire ?", {REMISE: "2027-03-19"}, {REMISE: "2027-03-19"}),
+    ("Au 19/03/2027 à 11h30 : nouvelle limite de remise des offres.", {REMISE: "2027-03-19"}, {REMISE: "2027-03-19"}),
     ("La date limite de remise des offres reste fixée au 12 mars 2027.", {REMISE: "2027-03-12"}, {}),
     ("La remise des offres est reportée.", {REMISE: "2027-03-19"}, {}),
     ("La remise des offres prévue le 05/03/2027 à 12h00 est reportée au 12/03/2027.", {REMISE: "2027-03-05"}, {}),
@@ -169,6 +170,7 @@ def _change(*lectures, infos=None, grille=GRILLE):
      {"visite_site": {"obligatoire": False, "date": "2027-02-22", "details": "Le 22/02/2027 à 9h"}}),
     ("Question 4 : La visite est-elle obligatoire ?\nRéponse : Oui.", {"visite_site": {"obligatoire": True, "date": None, "details": None}},
      {"visite_site": DOSSIER["visite_site"] | {"obligatoire": True}}),
+    ("La visite du site n'est pas obligatoire.", {"visite_site": {"obligatoire": False}}, {}),
     # Les délais, les pénalités, l'avance
     ("Le délai d'exécution est porté de 14 à 16 mois, période de préparation comprise.", {"duree_marche": "16 mois (au lieu de 14 mois)"},
      {"duree_marche": "16 mois (au lieu de 14 mois)"}),
@@ -177,6 +179,8 @@ def _change(*lectures, infos=None, grille=GRILLE):
      {"penalites_retard": "1/3000 par jour calendaire"}),
     ("Pénalité : 150 euros par jour de retard.", {"penalites_retard": "150 € par jour"}, {"penalites_retard": "150 € par jour"}),
     ("Les pénalités de retard sont plafonnées à 15 % du marché.", {"penalites_retard": "plafonnées à 15 %"}, {}),
+    ("Les pénalités de retard passent à 1/3 000 par jour.", {"penalites_retard": "1/3000 par jour, 200 € au moins"}, {}),
+    ("La retenue de garantie reste de 5 %.", {"retenue_garantie_pct": 5}, {}),
     ("L'avance est portée à 10 %. La retenue de garantie est ramenée à 3 %.", {"conditions_paiement": {"avance_pct": 10, "delai_jours": 60},
                                                                               "retenue_garantie_pct": 3},
      {"conditions_paiement": {"delai_jours": 30, "avance_pct": 10, "acomptes": "mensuel"}, "retenue_garantie_pct": 3}),
@@ -192,7 +196,7 @@ def _change(*lectures, infos=None, grille=GRILLE):
 ])
 def test_un_fait_change_quand_l_additif_l_ecrit(texte, propose, attendu):
     change, traces = _change(_lecture(texte, **propose))
-    assert change == attendu
+    assert change == attendu and {fait.partition(".")[0] for fait in traces} <= change.keys(), "rien n'est dit changé qui ne l'est pas"
     sources = [t["source"] for t in traces.values()]
     assert {s["document"] for s in sources} <= {"Additif n°1.pdf"} and all(s["excerpt"] in " ".join(texte.split()) for s in sources)
 
@@ -289,6 +293,11 @@ def _etat(client, lot="lot1") -> tuple:
             {article.strip(" :"): e["status"] for article, e in _exigences(client, lot).items()})
 
 
+def test_l_analyse_lit_les_pieces_puis_les_additifs_du_plus_ancien_au_plus_recent():
+    pieces = [_doc("Additif n°2.pdf", texte="Deux."), _doc("Additif n°1.pdf", texte="Un."), _doc("RC.pdf", type_="rc", texte="Règlement.")]
+    assert re.findall(r"^(\w+)\.$", analysis._build_pass1_text(pieces)[0], re.MULTILINE) == ["Règlement", "Un", "Deux"]
+
+
 def test_un_additif_depose_avec_le_dossier_le_corrige(client, dossier):
     _publier(dossier)
     assert _analyser(client, "lot1") == [f"passe1-admin-tranche{n}/2" for n in (1, 2)] + ["passe2-lot1-commun-tranche1/1", "passe2-lot1"]
@@ -317,11 +326,11 @@ def test_ajoute_apres_l_analyse_lui_seul_est_lu(client, dossier):
     """Un appel court au lieu de relire le dossier : les exigences confirmées le restent, les siennes les suivent."""
     _analyser(client, "lot1")
     _tout_confirmer(client)
-    _publier(dossier)
+    _publier(dossier, texte=ADDITIF + "\nArticle 5 : Compléter le formulaire DC1.")      # il en répète un, que chaque passe dit autrement
     assert _changements(client) == {"lot1": {"Additif n°1.pdf": "ajout"}}
     devis = client.post(f"/api/projects/{AO}/analyze/estimation", json={"lots": ["lot1"]}).json()
     assert (devis["appels"], devis["unites"]) == (2, 1)
-    avant = [e["id"] for e in client.get(f"/api/projects/{AO}/compliance?lot=lot1").json()]
+    avant = {e["id"]: e["exigence_text"] for e in client.get(f"/api/projects/{AO}/compliance?lot=lot1").json()}
     assert _analyser(client, "lot1") == [LUE, DU_LOT]
     remise, grille, articles = _etat(client)
     assert (remise, grille) == ({"date": "2027-03-19", "heure": "11h30"}, [50, 50])
@@ -330,7 +339,7 @@ def test_ajoute_apres_l_analyse_lui_seul_est_lu(client, dossier):
     toutes = dossier.query(ComplianceItem).order_by(ComplianceItem.created_at, ComplianceItem.id).all()
     communes = [e.source_excerpt[:10].strip(" :") for e in toutes if e.lot == "_commun"]
     assert communes == ["Article 5", "Article 6", "Article 7", "Article 9", "Article 12"]
-    assert {e.id for e in toutes} > set(avant)
+    assert {e.id: e.exigence_text for e in toutes if e.id in avant} == avant, "celles du dossier restent mot pour mot"
     assert dossier.query(Notification).order_by(Notification.created_at.desc()).first().corps.count(f"{len(toutes)} exigences") == 1
 
 
@@ -426,9 +435,20 @@ def test_une_date_saisie_qui_repetait_celle_du_dossier_le_suit(client, dossier, 
     lu = _lire(client)
     assert lu["echeance"] == retenue
     efface = bool(saisie) and retenue["date"] != saisie
-    assert (lu["deadline"], bool(lu["echeance_dossier"])) == (None if efface else saisie, saisie == "2027-03-10")
+    assert (lu["deadline"], bool(lu["echeance_dossier"])) == (None if efface else saisie, bool(saisie) and not efface)
     traces = [(ligne.organization_id, ligne.extra["de"]["date"], ligne.extra["vers"]["date"]) for ligne in dossier.query(AuditLog).filter_by(action="project.deadline")]
     assert traces == ([(projet.organization_id, saisie, "2027-03-19")] if efface else [])
+
+
+def test_une_autre_heure_du_meme_jour_est_un_choix_du_client(client, dossier):
+    _analyser(client, "lot1")
+    projet = dossier.get(Project, AO)
+    projet.deadline, projet.deadline_heure = date(2027, 3, 12), "09h00"        # midi au règlement
+    dossier.commit()
+    _publier(dossier)
+    _analyser(client, "lot1")
+    lu = _lire(client)
+    assert (lu["echeance"], lu["echeance_dossier"]) == ({"date": "2027-03-12", "heure": "09h00"}, {"date": "2027-03-19", "heure": "11h30"})
 
 
 def test_la_notification_dit_la_date_qui_change(client, dossier):

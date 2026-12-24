@@ -847,10 +847,12 @@ def _run_analysis_job_corps(
 
 
 def _dedup_against(new_reqs: list, existing: list) -> list:
-    """Écarte les exigences déjà présentes dans le tronc commun : le même texte, en entier. Deux exigences qui commencent pareil n'en
-    font pas une (« Fournir l'attestation d'assurance RC en cours de travaux avec garantie minimale de 8 M€… », puis « … de 2 M€… »)."""
+    """Écarte les exigences déjà présentes dans le tronc commun : le même texte, en entier (deux exigences qui commencent pareil n'en font
+    pas une : « … avec garantie minimale de 8 M€… », puis « … de 2 M€… »), ou le même passage dit autrement : les deux passes lisent un
+    additif, et l'IA n'y met pas deux fois les mêmes mots."""
     seen = {forme(r.get("exigence")) for r in existing}
-    return [r for r in new_reqs if forme(r.get("exigence")) not in seen]
+    nouvelles = [r for r in new_reqs if forme(r.get("exigence")) not in seen]
+    return [r for r, connue in zip(nouvelles, rapprocher(nouvelles, existing)) if connue is None]
 
 
 def _anchor_requirements_safe(db: Session, project_id: str, requirements: list,
