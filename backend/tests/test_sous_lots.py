@@ -76,5 +76,5 @@ def test_l_analysis_du_lot_01_recoit_ses_sous_lots():
     from routers.analysis import _build_lot_spec
     go = _Piece("CCTP Lot 01a GO.pdf", ["01a"])
     go.extracted_text = "CCTP-SOUS-LOT-01A " * 10
-    spec = _build_lot_spec([go], "lot1", {"lot1": "Lot 01", "lot2": "Lot 02"}, None, None)
+    spec = _build_lot_spec([go], "lot1", {"lot1": "Lot 01", "lot2": "Lot 02"})
     assert "CCTP-SOUS-LOT-01A" in spec["pass2_text"]

@@ -95,7 +95,8 @@ class Project(Base):
     selected_lot_name = Column(String(255), nullable=True)  # "Lot 1 — Gros œuvre"
     # L'avancée des lots qui ne sont pas ouverts ; `current_step` et `completed_steps` sont celle du lot ouvert (services/lots_suivis.py)
     lots_suivis = Column(JSON(none_as_null=True), nullable=True)
-    processing_status = Column(Text, nullable=True)   # uploading|extracting_text|detecting_lots|ready|error
+    processing_status = Column(Text, nullable=True)   # uploading|extracting_text|detecting_lots|analyzing|generating|ready|error
+    activite_lots = Column(JSON(none_as_null=True), nullable=True)     # les lots de l'analyse ou de la rédaction, en cours ou arrêtée ; vide : le dossier
     processing_progress = Column(Integer, default=0)
     processing_detail = Column(Text, nullable=True)   # "45/93 documents traités"
     # R5 — ids des consommations de quota du run d'analyse EN COURS (JSON

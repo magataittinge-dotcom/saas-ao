@@ -42,8 +42,8 @@ def test_specification_separe_le_commun_du_propre_au_lot():
     from routers.analysis import _build_lot_spec
     docs = [_Piece("CCTP lot 00 Généralités.pdf", ["all"], "PRESCRIPTIONS-COMMUNES " * 10),
             _Piece("CCTP lot 05.pdf", ["5"], "CCTP-LOT-5 " * 10)]
-    lot5 = _build_lot_spec(docs, "lot5", {"lot5": "Lot 05"}, None, None)
-    lot9 = _build_lot_spec(docs, "lot9", {"lot9": "Lot 09"}, None, None)
+    lot5 = _build_lot_spec(docs, "lot5", {"lot5": "Lot 05"})
+    lot9 = _build_lot_spec(docs, "lot9", {"lot9": "Lot 09"})
     assert "PRESCRIPTIONS-COMMUNES" in lot5["pass2_commun"]
     assert lot5["pass2_commun"] == lot9["pass2_commun"]          # identique pour tous les lots
     assert "PRESCRIPTIONS-COMMUNES" not in (lot5["pass2_text"] or "")

@@ -32,9 +32,7 @@ from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
-from services.lots_suivis import (
-    DECIDER, LotAffiche, avancer, cle_du_lot, lot_de_la_demande, memoire_du_lot, ouvrir, renommer,
-)
+from services.lots_suivis import DECIDER, LotAffiche, avancer, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
 from services.pieces_par_lot import TRAMES
 from services.sans_accents import sans_accents
 from services.versions_pieces import Dossier, Piece
@@ -835,7 +833,7 @@ async def upload_project_document(
         if filename_lower.endswith(".zip"):
             from services import pipeline_tracker as _pt
             project = _get_project_or_404(project_id, user.organization_id, db)
-            project.processing_status = "extracting_zip"
+            project.processing_status, project.activite_lots = "extracting_zip", None
             project.processing_progress = 0
             project.processing_detail = "Extraction de l'archive..."
             db.commit()
@@ -2152,10 +2150,6 @@ def select_lot(
     Lots (B1) : elle est cochée quand la lecture est effectivement lancée (POST /analyze)."""
     project = _get_project_or_404(project_id, user.organization_id, db)
     db.refresh(project, with_for_update=True)
-    if project.processing_status == "generating" and cle_du_lot(payload.lot_id) != cle_du_lot(project.selected_lot):
-        redige = f" : « {project.selected_lot_name} »" if project.selected_lot_name else ""
-        raise HTTPException(status_code=409, detail=(
-            f"Un mémoire est en cours de rédaction{redige}. Vous pourrez ouvrir un autre lot dès qu’il sera prêt."))
     autre = ouvrir(project, payload.lot_id, payload.lot_name)
     db.commit()
     if autre:

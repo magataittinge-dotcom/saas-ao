@@ -4,8 +4,9 @@ Revision ID: 0046
 Revises: 0045
 
 `projects.current_step` et `completed_steps` disent l'avancée du lot ouvert ; la nouvelle colonne `lots_suivis` garde celle des
-autres lots (services/lots_suivis.py). Un appel d'offres dont le mémoire est celui d'un autre lot que le lot ouvert : l'avancée
-revient au lot du mémoire, le lot ouvert reprend à « Décider » s'il est analysé, sinon au choix des lots.
+autres lots, et `activite_lots` dit de quels lots parle `processing_status` (services/lots_suivis.py). Un appel d'offres dont le
+mémoire est celui d'un autre lot que le lot ouvert : l'avancée revient au lot du mémoire, le lot ouvert reprend à « Décider » s'il
+est analysé, sinon au choix des lots.
 
 Idempotent. SQLite (tests) et PostgreSQL.
 Downgrade : l'avancée des lots qui ne sont pas ouverts disparaît ; leurs mémoires restent.
@@ -28,7 +29,10 @@ def _colonnes() -> set[str]:
 
 
 def upgrade() -> None:
-    if "lots_suivis" in _colonnes():
+    presentes = _colonnes()
+    if "activite_lots" not in presentes:
+        op.add_column("projects", sa.Column("activite_lots", sa.JSON(), nullable=True))
+    if "lots_suivis" in presentes:
         return
     op.add_column("projects", sa.Column("lots_suivis", sa.JSON(), nullable=True))
     db = op.get_bind()
@@ -49,5 +53,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if "lots_suivis" in _colonnes():
-        op.drop_column("projects", "lots_suivis")
+    for colonne in _colonnes() & {"lots_suivis", "activite_lots"}:
+        op.drop_column("projects", colonne)

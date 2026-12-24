@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field, computed_field, field_validator, model_validator, ValidationInfo
+from pydantic import (
+    BaseModel, Field, FieldSerializationInfo, ValidationInfo, computed_field, field_serializer, field_validator, model_validator,
+)
 from typing import Annotated, Literal, Optional, List, Any
 from datetime import date, datetime
 
@@ -81,7 +83,8 @@ class ProjectResponse(BaseModel):
     lots_detectes: Optional[List[Any]] = None
     selected_lot: Optional[str] = None
     selected_lot_name: Optional[str] = None
-    lots_suivis: Optional[Any] = Field(default=None, exclude=True)       # rendu par `mes_lots`
+    lots_suivis: Optional[Any] = Field(default=None, exclude=True)       # rendus par `mes_lots`
+    activite_lots: Optional[List[str]] = Field(default=None, exclude=True)
     processing_status: Optional[str] = None
     processing_progress: Optional[int] = 0
     processing_detail: Optional[str] = None
@@ -117,9 +120,17 @@ class ProjectResponse(BaseModel):
     @computed_field
     @property
     def mes_lots(self) -> List[dict]:
-        """Les lots analysés et où chacun en est : [{"id": "lot1", "nom": "Lot 1 — Gros œuvre", "etape": 6}]."""
+        """Les lots commencés et où chacun en est : [{"id": "lot1", "nom": "Lot 1 — Gros œuvre", "etape": 6, "activite": null}]."""
         from services.lots_suivis import mes_lots
         return mes_lots(self)
+
+    @field_serializer("processing_status", "processing_detail")
+    def _du_lot_ouvert(self, valeur, info: FieldSerializationInfo):
+        """L'analyse ou la rédaction d'un autre lot ne se montre pas sur celui-ci : `mes_lots` la dit."""
+        from services.lots_suivis import occupe_ailleurs
+        if not occupe_ailleurs(self):
+            return valeur
+        return "ready" if info.field_name == "processing_status" else ""
 
     @computed_field
     @property

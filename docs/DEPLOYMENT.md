@@ -126,7 +126,7 @@ dont elle parle, l'e-mail à envoyer ; sans elle, la cloche rend 500), **0042** 
 `project_documents` (sans elle, toute lecture d'une pièce rend 500), **0044** range les tableaux de prix remplis avec les
 autres formulaires et retire trois colonnes de `projects`, **0045** donne son lot à chaque mémoire (un par lot et non plus un
 par appel d'offres ; sans elle, toute lecture d'un mémoire rend 500), **0046** garde sur `projects` l'avancée des lots qui ne
-sont pas ouverts (même 500 que 0042 sans elle). Une base déjà à `0034` joue les douze.
+sont pas ouverts, et les lots de l'analyse ou de la rédaction en cours (même 500 que 0042 sans elle). Une base déjà à `0034` joue les douze.
 La migration **0037** (index de lecture à l'échelle) crée l'extension `pg_trgm` : extension « de confiance »
 (Postgres ≥ 13), le rôle synorix, propriétaire de la base, la crée sans superutilisateur. `alembic check` passe sur une
 base neuve (R-02, 12/11/2026) : il peut servir de garde avant une mise en ligne.

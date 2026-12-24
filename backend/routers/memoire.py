@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import or_, update as _sql_update
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, defer
 
 from database import SessionLocal, get_db, rendre_connexion
@@ -38,7 +38,7 @@ from services.pieces_recues import pieces_recues
 def _ids_des_lots(project) -> list:
     """Ids des lots du RC (« lot1 »…) : les sous-lots « 01a » s'y rattachent."""
     return [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
-from services import pipeline_tracker, quota
+from services import activite_ao, pipeline_tracker, quota
 from services.audit_logger import log_action
 from services.lots_suivis import (
     LotAffiche, avancer, cle_du_lot, exiger_lot_ouvert, lot_de_la_demande, memoire_du_lot, nom_du_lot,
@@ -167,27 +167,10 @@ def get_memoire_preflight(
     }
 
 
-MSG_REDACTION_EN_COURS = "Une rédaction est déjà en cours pour cet appel d’offres."
-
-
 def _prendre_le_creneau(db: Session, project: Project, lot: str | None, detail: str = "") -> None:
-    """Anti double-run ATOMIQUE (R3) : une seule rédaction à la fois par AO, génération ou « Refaire », par une écriture
-    conditionnelle sur la ligne projet (le verrou de ligne PostgreSQL sérialise les demandes). 0 ligne = déjà en cours → 409.
-    Sous ce verrou, le projet est relu : son lot ouvert est celui qui sera rédigé, 409 si l'écran en montrait un autre.
-    L'appelant committe, sans appel réseau entre les deux."""
-    pris = db.execute(
-        _sql_update(Project)
-        .where(
-            Project.id == project.id,
-            or_(Project.processing_status.is_(None),
-                Project.processing_status != "generating"),
-        )
-        .values(processing_status="generating", processing_detail=detail)
-    ).rowcount
-    if not pris:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=MSG_REDACTION_EN_COURS)
-    db.refresh(project)
+    """Anti double-run ATOMIQUE (R3), génération ou « Refaire » : le créneau du lot ouvert (`activite_ao.reserver`), 409 si l'écran
+    en montrait un autre. L'appelant committe."""
+    activite_ao.reserver(db, project, activite_ao.REDACTION, detail=detail)
     try:
         exiger_lot_ouvert(project, lot)
     except HTTPException:
@@ -269,8 +252,6 @@ def generate_memoire(
     # État persistant : un reload retrouve « génération en cours ». L'étape
     # ne bouge pas ici — elle n'avance qu'au succès, dans le job.
     project.status = "en_cours"
-    project.processing_status = "generating"
-    project.processing_detail = ""
     lot_redige = cle_du_lot(project.selected_lot)
     db.commit()  # persiste le créneau, relâche les verrous
 
