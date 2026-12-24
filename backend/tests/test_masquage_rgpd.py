@@ -201,7 +201,7 @@ def test_domicile_separateurs_et_espaces_speciaux(texte):
     "Date de naissance : 12/09/1978\nà Riom", "né le 12/09/1978\nà Riom",
     "Date de naissance : 12/09/1978 à Riom",                 # espace cadratin
     "Lieu de nais\u00adsance : Riom",                             # trait d'union conditionnel, dans le mot
-    "Date de naissance​: 12/09/1978 à Riom",                 # espace sans chasse
+    "Date de naissance\u200b: 12/09/1978 à Riom",                 # espace sans chasse
     "Lieu de naissance Riom",                                # séparateur de ligne Unicode
 ])
 def test_etat_civil_unicode_et_separateurs_meles(texte):

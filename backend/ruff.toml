@@ -1,0 +1,26 @@
+# Contrôle du code du serveur : `ruff check backend`, sur GitHub à chaque demande de fusion (contrôle « Code »).
+# Une sélection étroite : des défauts et des failles, jamais du style.
+target-version = "py312"
+
+[lint]
+select = [
+  "E9", "F", "PLE",   # code qui ne tourne pas : syntaxe, nom inconnu, import ou variable inutile
+  "B",                # pièges de Python : argument par défaut partagé, comparaison sans effet…
+  "S",                # sécurité : SQL assemblé à la main, shell, TLS non vérifié, désérialisation, secret en dur…
+  "ASYNC", "FAST003", # boucle d'événements bloquée, paramètre de route oublié
+  "LOG",
+  "DTZ005", "DTZ011", # `datetime.now()` et `date.today()` sans fuseau : heure du serveur, pas celle de Paris (services/heure_paris.py)
+]
+ignore = [
+  "B007", "B904", "B905",   # style
+  "B008",                   # `Depends(...)` par défaut : l'écriture de FastAPI
+  "S101",                   # un `assert` d'invariant est permis
+  "S110", "S112",           # « au mieux », dit en commentaire là où c'est voulu
+  "S603",                   # tout appel à subprocess, même sans shell
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["B", "S", "ASYNC", "DTZ", "F811"]       # F811 : une fixture importée puis reçue en argument
+"scripts/**" = ["DTZ"]
+"services/libreoffice_*.py" = ["S108", "S606"]        # /tmp privé et processus isolé : l'objet même de ces fichiers
+"services/depot_extraction.py" = ["B023"]             # fonctions appelées aussitôt, dans le même tour de boucle

@@ -4,7 +4,6 @@ import re
 import threading
 from datetime import date
 
-import pytest
 
 from models.project import Project, ProjectDocument
 

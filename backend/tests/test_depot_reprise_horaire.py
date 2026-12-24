@@ -13,7 +13,6 @@ from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot
 from models.document import Document
-from models.organization import Organization
 from services import depot_budget, depot_extraction
 from tests import depot_fabrique as fab
 from tests.depot_fabrique import (KBIS_COMPLET, attendre_les_lectures, coffre, deposer_et_lire, deux_orgs, etat_de,  # noqa: F401

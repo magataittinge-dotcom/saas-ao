@@ -128,7 +128,6 @@ def test_rattachement_explicite_du_profil():
         {"poste": "Chef de chantier", "nom": "Karim Benali", "role": "", "rattache_a": "Sophie Lemaire"},
     ]
     svg, _ = org.organigramme_svg(org.personnes_depuis(_cfg(equipe, gerant=(None, None))), TH)
-    cartes = {tuple(round(v, 1) for v in c) for c in _cartes(_lire(svg))}
     textes = {"".join(t.itertext()): (float(t.get("x")), float(t.get("y"))) for t in _lire(svg).iter(NS + "text")}
     liens = _liens(svg)
     assert len(liens) == 1                      # un seul lien : le chef de chantier n'a qu'un supérieur

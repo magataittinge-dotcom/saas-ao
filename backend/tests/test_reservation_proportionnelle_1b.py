@@ -13,7 +13,7 @@ Prouvé ici :
 4. la fonction ne baisse jamais une réservation et ignore une référence absente.
 Aucun appel réel (faux client du SDK)."""
 import threading
-from datetime import date, datetime
+from datetime import date
 
 import pytest
 from services.ai import modeles
@@ -22,7 +22,7 @@ from fastapi import HTTPException
 from models.depot_entreprise import CoutIA
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
-from services import budget_ia, couts_ia
+from services import budget_ia
 from services.ai import dce_analyzer
 from tests.test_couts_ia_c03_client_simule import FauxClient, _attendre, _projet, client_simule  # noqa: F401
 

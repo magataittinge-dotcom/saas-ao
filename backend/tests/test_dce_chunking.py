@@ -9,7 +9,6 @@ Le correctif envoie le document ENTIER, découpé en tranches par l'analyzer
 et dédupliqué (`_dedup_requirements`). Ces fonctions sont PURES → testées ici
 sans aucun appel API.
 """
-import re
 from pathlib import Path
 
 import pytest

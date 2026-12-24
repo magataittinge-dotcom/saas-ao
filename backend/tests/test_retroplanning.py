@@ -7,7 +7,6 @@ Aucune date inventée : étape sans date → absente. Dates passées marquées.
 """
 from datetime import date, timedelta
 
-import pytest
 
 
 def _cf(remise=None, heure=None, questions=None, visite_statut=None, visite_date=None):

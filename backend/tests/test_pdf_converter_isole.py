@@ -3,7 +3,6 @@ profil jetable (conversions concurrentes sans échec), environnement minimal, PD
 from __future__ import annotations
 
 import io
-import json
 import shutil
 import sys
 import threading

@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections import Counter
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable
 
 from services.memoire_criteres import _COURANTES, _est_prix, _racines, _sans_accents
 from services.relecture_memoire import _LIMITE_PAGES, sections_du_memoire

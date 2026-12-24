@@ -230,7 +230,6 @@ def get_status(project_id: str) -> Optional[dict]:
     # Find current step and compute progress
     current_step_label = ""
     progress = 0
-    current_step_status = state.status
 
     for s in state.steps:
         if s.status == "completed":

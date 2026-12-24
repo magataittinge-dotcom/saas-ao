@@ -1,7 +1,6 @@
 """TTL cache smoke tests."""
 import time
 
-import pytest
 
 from services.cache import _OrgCache, org_cache
 

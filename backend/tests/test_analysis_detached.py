@@ -6,7 +6,6 @@ relance ; exigences de la passe 1 persistées au fil de l'eau.
 import threading
 from datetime import date
 
-import pytest
 
 from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument

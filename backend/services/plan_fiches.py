@@ -14,7 +14,6 @@ Le texte libre n'est jamais une consigne : voir ``bloc_notes`` (délimité, nett
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from services.memoire_criteres import _COURANTES, _racines, _racines_precises, _est_prix

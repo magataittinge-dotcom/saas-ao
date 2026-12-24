@@ -18,7 +18,7 @@ import json
 import logging
 import re
 import unicodedata
-from typing import Optional, Tuple
+from typing import Tuple
 
 from services.journaux import mot_cle
 

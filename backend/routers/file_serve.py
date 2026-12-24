@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from database import get_db, rendre_connexion
 from models.user import User
 from models.project import Project
-from models.document import Document
 from routers.auth import get_auth_user
 from services import export_donnees, journaux
 from services.file_storage import SIGNED_URL_TTL, sign_file_path, verify_file_signature

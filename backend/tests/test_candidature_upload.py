@@ -4,9 +4,7 @@ Tests for the candidature checklist endpoints:
 - PUT  /projects/{project_id}/checklist/{item_id}/link
 """
 import io
-from pathlib import Path
 
-import pytest
 
 from models.checklist_item import ChecklistItem
 from models.document import Document

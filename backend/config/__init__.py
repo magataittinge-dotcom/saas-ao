@@ -4,7 +4,7 @@ from functools import lru_cache
 
 # Valeur d'exemple de backend/.env.example — ne doit jamais tourner en prod
 # (SECRET_KEY signe les URLs de fichiers : un secret public = URLs forgeables).
-_SECRET_KEY_PLACEHOLDER = "your-secret-key-here-generate-with-openssl-rand-hex-32"
+_SECRET_KEY_PLACEHOLDER = "your-secret-key-here-generate-with-openssl-rand-hex-32"   # noqa: S105 (valeur refusée au démarrage)
 
 # Produits Stripe du MODE TEST du compte de développement : seul repli quand
 # STRIPE_PRODUCT_PRO / STRIPE_PRODUCT_BUSINESS sont vides ET que la clé est de test.

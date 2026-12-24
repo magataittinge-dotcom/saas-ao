@@ -245,7 +245,7 @@ def _fallback_check(rows: list[list], sheet_name: str = "") -> dict:
 
     return {
         "valid": True,
-        "warnings": [f"En-têtes de prix non détectés — vérification partielle"] if nb_lignes > 0 else [],
+        "warnings": ["En-têtes de prix non détectés — vérification partielle"] if nb_lignes > 0 else [],
         "total_ht": round(total, 2) if nb_remplies > 0 else None,
         "nb_lignes": nb_lignes,
         "nb_lignes_remplies": nb_remplies,

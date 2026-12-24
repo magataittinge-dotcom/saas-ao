@@ -159,7 +159,6 @@ def test_page_paysage_dans_le_pdf_et_texte_dans_la_page():
 
 def test_le_document_est_en_a4_portrait_et_paysage():
     from docx import Document
-    from docx.shared import Cm
     from services.docx_exporter import build_memoire_docx
     v = g.construire([{"nom": "Gros oeuvre", "duree_semaines": 20}, {"nom": "Façades", "duree_semaines": 12}], TH)
     doc = Document(io.BytesIO(build_memoire_docx({"partie_c": {"methodologie": "M."}}, "P", "E", visuels=[v])))

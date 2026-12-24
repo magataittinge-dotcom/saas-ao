@@ -3,7 +3,7 @@ import re
 from datetime import date, datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, computed_field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, computed_field, field_serializer, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 

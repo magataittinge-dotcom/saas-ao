@@ -5,7 +5,6 @@ Override defaults with env vars: SEED_EMAIL, SEED_PASSWORD, SEED_NAME, SEED_ORG
 """
 import os
 import uuid
-from datetime import datetime
 
 from passlib.context import CryptContext
 from database import SessionLocal, Base, engine

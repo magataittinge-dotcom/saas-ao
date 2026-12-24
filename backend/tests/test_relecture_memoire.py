@@ -1,11 +1,9 @@
 """« Relire mon mémoire » (phase F) : contrôle déterministe, sans IA. Chaînes inventées (jamais de texte de DCE)."""
-import pytest
 
 from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project
-from models.user import User
 from services.relecture_memoire import (
     A_CITER, A_COMPLETER, A_COUVRIR, A_RESSERRER, HORS_LISTE, MESSAGE_RAS,
     limite_de_pages, mots_significatifs, relire_memoire, sections_du_memoire,

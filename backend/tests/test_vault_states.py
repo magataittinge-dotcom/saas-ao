@@ -9,7 +9,6 @@ Principe : « valide » = document reconnu ET daté, JAMAIS « fichier reçu ».
   • PATCH /documents/{id}       → re-classement manuel (catégorie/type/dates),
     ownership org vérifié, statut recalculé honnêtement
 """
-import io
 from datetime import date, timedelta
 
 import pytest

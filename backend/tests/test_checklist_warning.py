@@ -6,7 +6,6 @@ Un document du coffre matché sur une exigence mais expiré / non vérifié
 Score de conformité X/Y : les ⚠️ (warning/expire) ne comptent pas
 conformes ; les non_applicable sortent du dénominateur.
 """
-import pytest
 
 from models.document import Document
 from models.checklist_item import ChecklistItem

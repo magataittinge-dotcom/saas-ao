@@ -8,7 +8,6 @@ from datetime import datetime
 
 import pytest
 
-from models.organization import Organization
 from tests.test_paiement_revue import (  # noqa: F401  (fixtures `abonne`, `poser`)
     FauxFournisseur, _abonnement, _org, _session, _webhook, abonne, poser,
 )

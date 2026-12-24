@@ -104,7 +104,7 @@ def test_un_formulaire_d_une_autre_entreprise_est_a_relire(client, db_session, t
     assert "DC1_rempli.pdf" in _motif_propre(corps["details"])
     # la pièce reste déposée : elle part dans le dossier, rien n'est bloqué
     assert corps["completed_project_doc_id"]
-    ligne = [l for l in client.get(f"/api/projects/p-b7/checklist").json() if l["id"] == "p-b7-l"][0]
+    ligne = [l for l in client.get("/api/projects/p-b7/checklist").json() if l["id"] == "p-b7-l"][0]
     assert ligne["a_relire"] is True and ligne["jointe"] is False
 
 

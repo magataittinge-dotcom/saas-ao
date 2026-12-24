@@ -6,10 +6,9 @@ Stockage hors webroot sous un nom aléatoire ; service par URL signée avec appa
 """
 import io
 import re
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 import pytest
-from fastapi import HTTPException
 from PIL import Image
 
 from models.fiche_entreprise import FicheEntreprise
@@ -125,7 +124,6 @@ def test_png_accepte_stocke_hors_webroot_et_servi_par_url_signee(client, uploads
     assert j["logo_origine"] == "fiche" and "/api/files/view/" in j["logo_url"]
     assert str(uploads) not in str(j)
     # L'URL signée sert bien l'image.
-    chemin, q = urlparse(url), parse_qs(urlparse(url).query)
     vu = client.get(url)
     assert vu.status_code == 200 and vu.content[:4] == b"RIFF"
 

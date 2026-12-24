@@ -8,7 +8,6 @@ Tests C14 — cycle de vie des statuts post-export + stats.
 """
 from datetime import datetime, timedelta
 
-import pytest
 
 from models.notification import Notification
 from models.project import Project
@@ -121,7 +120,7 @@ def test_stats_soumis_ce_mois_based_on_depose_at(client, db_session, test_org):
 def test_relance_uses_depose_at(client, db_session, test_org):
     from services.notifications import run_daily_scan
 
-    p = _project(db_session, test_org.id, "p-c14h")
+    _project(db_session, test_org.id, "p-c14h")
     assert _patch_status(client, "p-c14h", "soumis").status_code == 200
     # Dépôt daté d'il y a 31 jours (updated_at récent : c'est bien depose_at qui compte)
     db_session.expire_all()

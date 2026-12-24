@@ -8,7 +8,6 @@ import os
 import zipfile
 from datetime import date
 
-import pytest
 
 from main import app
 from models.organization import Organization

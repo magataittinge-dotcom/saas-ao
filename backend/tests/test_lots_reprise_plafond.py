@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from models.depot_entreprise import CoutIA
 from models.project import Project, ProjectDocument
 import services.ai.lot_fallback as lf
 from services.ai import modeles

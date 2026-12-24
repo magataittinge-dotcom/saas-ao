@@ -9,7 +9,6 @@ import io
 import time
 import zipfile
 
-import pytest
 
 from services import document_processor as dp
 from services.document_processor import DocumentProcessor

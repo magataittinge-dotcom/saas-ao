@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from models.depot_entreprise import LectureDepot, PropositionProfil
 from models.document import Document
-from services.depot_cases import CASES, CaseDepot, cases_de, definition_publique
+from services.depot_cases import CaseDepot, cases_de, definition_publique
 
 # Une lecture « en cours » depuis plus longtemps que cela n'a plus de fil qui la porte (redémarrage du serveur) :
 # elle passe à « à relancer » au premier affichage, jamais « en lecture » pour toujours.

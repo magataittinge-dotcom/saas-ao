@@ -283,7 +283,7 @@ app.add_middleware(LimiteGlobaleMiddleware)
 # ── Global exception handler — never leak stack traces in prod ───────────────
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error("Unhandled exception on %s %s", request.method, chemin_sans_nom(request.url.path), exc_info=True)
+    logger.error("Unhandled exception on %s %s", request.method, chemin_sans_nom(request.url.path), exc_info=exc)
     if settings.DEBUG:
         return JSONResponse(status_code=500, content={"detail": str(exc)})
     return JSONResponse(status_code=500, content={"detail": "Erreur interne du serveur"})

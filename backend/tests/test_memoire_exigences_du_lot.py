@@ -12,7 +12,7 @@ from models.compliance_item import ComplianceItem
 from models.project import Project
 from services.exigences import exigences_pour_memoire
 from tests.test_memoire_generator_segments import (
-    _build_side_effect, _make_org, _run,
+    _build_side_effect, _make_org,
 )
 from services.ai.memoire_generator import MemoireGenerator
 

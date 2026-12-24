@@ -4,7 +4,6 @@ Aucun appel réel : client simulé (tests/capture_memoire.py). Données inventé
 import json
 from pathlib import Path
 
-import pytest
 
 from tests import capture_memoire as cap
 from services import plan_fiches as pf

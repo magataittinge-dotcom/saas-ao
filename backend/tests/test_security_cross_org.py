@@ -8,8 +8,6 @@ endpoint must scope its query by `user.organization_id`.
 If a future refactor accidentally drops the org filter, one of these
 tests will fail.
 """
-import io
-from datetime import datetime, date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -173,7 +171,7 @@ def test_user_b_cannot_view_user_a_project_file(db_session, two_orgs, tmp_path, 
     try:
         c_b = _client_as(user_b)
         # Accès direct sans signature → refus (C22).
-        resp = c_b.get(f"/api/files/view/projects/proj-X/dce/leaked.pdf")
+        resp = c_b.get("/api/files/view/projects/proj-X/dce/leaked.pdf")
         assert resp.status_code in (403, 404), resp.text
         assert b"secret CCTP" not in resp.content
 

@@ -12,7 +12,6 @@ from database import SessionLocal, get_db, rendre_connexion
 from models.user import User
 from models.project import Project, ProjectDocument
 from models.memoire import MemoireTechnique
-from models.compliance_item import ComplianceItem
 from services.ai.dtu_autorises import regle_dtu
 from models.organization import Organization
 from models.team_member import TeamMember

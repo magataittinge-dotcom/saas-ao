@@ -12,7 +12,6 @@ Règles :
   • Les lots issus du filet portent source "ia_fallback".
   • Jamais de lot sans libellé en sortie (anomalie loggée, pas affichée).
 """
-import pytest
 
 from models.project import Project, ProjectDocument
 

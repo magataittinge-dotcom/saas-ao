@@ -67,4 +67,4 @@ def test_aucune_tuile_de_compte_ecrite_au_pluriel_seul():
     source = inspect.getsource(fiches_donnees)
     for figé in ('"matériels")', '"véhicules")', '"chefs d\'équipe")', '"chantiers")', '"chantiers référencés")',
                  '"donneurs d\'ordre")', '"personnes clés")'):
-        assert f"_tuile(" not in source.split(figé)[0].rsplit("\n", 1)[-1], figé
+        assert "_tuile(" not in source.split(figé)[0].rsplit("\n", 1)[-1], figé

@@ -16,7 +16,7 @@ from models.project import Project, ProjectDocument
 from models.user import User
 from routers import sources
 from routers.auth import get_auth_user
-from services import ancres_projet, cache_apercus, file_storage, pdfium_processus
+from services import cache_apercus, file_storage, pdfium_processus
 from services.pdfium_processus import TravailPdfiumEchoue
 from tests.pdf_fabrique import pdf_regle, pdf_texte
 

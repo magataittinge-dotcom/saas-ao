@@ -8,12 +8,11 @@ dans l'image elle-même, toujours.
 """
 from __future__ import annotations
 
-import re
 
 from .couleurs import Theme
 from .modele import Visuel
 from .organigramme import _norme
-from .svg import LARGEUR_PORTRAIT, chemin, cercle, document_svg, hachures_rect, ligne, r, t
+from .svg import LARGEUR_PORTRAIT, document_svg, hachures_rect, r, t
 from .texte import couper, nettoyer
 
 MENTION = ("Schéma de principe, non à l'échelle, à arrêter en période de préparation avec la maîtrise "

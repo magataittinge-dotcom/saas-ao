@@ -17,7 +17,7 @@ from config import get_settings
 from services.jetons import ligne_jetons, ligne_jetons_interrompu
 from services.ai import modeles
 from .prompts import MEMOIRE_GENERATION_SYSTEM
-from services.skill_loader import load_skill, load_skills_bundle, load_skill_reference
+from services.skill_loader import load_skills_bundle, load_skill_reference
 from models.project import TYPE_AE, TYPES_GRILLES_DE_PRIX
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.dpgf_ouvrages import est_tableur
