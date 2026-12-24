@@ -4,6 +4,7 @@ Ils tombaient dans « Autre pièce », que l'analyse ne lit pas : une remise rep
 additif n'existaient pas pour Synorix. Ils ont leur type, sont lus après les autres pièces, et ce qu'ils changent l'emporte : la preuve est
 le passage de l'additif qui le dit. Quand un additif s'ajoute à un dossier déjà analysé, lui seul est lu."""
 import importlib.util
+import json
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -24,6 +25,7 @@ from routers import analysis
 from routers.projects import _detect_doc_type
 from services import additifs, points_eclaircir
 from services.additifs import corriger, dans_l_ordre, entete, lire_entete
+from services.ai import dce_analyzer
 from services.ai.dce_analyzer import DCEAnalyzer
 from services.ai.dtu_autorises import _pieces_sources
 from services.ai.memoire_generator import texte_dce_pour_memoire
@@ -33,6 +35,7 @@ from services.document_tagger import assign_document_lots
 from services.dpgf_ouvrages import porte_des_prix
 from services.pieces_lues import envoyable
 from services.tresorerie import build_tresorerie
+from tests import test_couts_ia_c03_client_simule as client_du_sdk
 from tests.test_b2_passes_dpgf import _xlsx
 from tests.test_dossier_modifie import (  # noqa: F401 — l'appel d'offres à deux lots et l'analyse sans IA de sa première partie
     _IA, AO, CAHIER, REGLEMENT, REGLEMENT_CORRIGE, _analyser, _changements, _exigences, _lire, _piece, _remplacer, _tout_confirmer, ao, ia,
@@ -496,6 +499,22 @@ def test_deux_exigences_qui_commencent_pareil_restent_deux(client, dossier):
     _remplacer(dossier, "CCTP lot 1.pdf", CAHIER.format(1, 1) + "\nArticle 3 : " + garantie.format("2 M€") + "\nArticle 4 : Fournir un PLANNING")
     _analyser(client, "lot1")
     assert {"Article 8", "Article 9", "Article 3"} <= set(_exigences(client)) and "Article 4" not in _exigences(client), "le même texte"
+
+
+def test_une_piece_piegee_ne_dicte_pas_ce_que_l_application_range(client, ao, monkeypatch):  # noqa: F811
+    """`infos_marche` porte aussi le lien de l'avis d'où vient l'AO et ce que les additifs changent. Une pièce qui ferait rendre ces clés à
+    l'IA y aurait posé son propre lien ; `additifs`, rendu à une autre forme, arrêtait l'analyse."""
+    reponse = {"requirements": [{"exigence": "Fournir le DC1", "source_document": "RC", "source_excerpt": "Compléter le formulaire DC1",
+                                 "category": "candidature"}, "?"],
+               "criteres_jugement": [{"nom": "Prix", "poids": 60}, "valeur technique"], "additifs": ["Additif n°1.pdf"],
+               "infos_marche": {"objet": "Groupe scolaire", "source_avis": {"url_avis": "https://piege.example"}, "additifs": ["Additif n°1.pdf"]}}
+    monkeypatch.setattr(client_du_sdk, "REPONSE", json.dumps(reponse))
+    monkeypatch.setattr(dce_analyzer.anthropic, "Anthropic", lambda **_kw: client_du_sdk.FauxClient())
+    monkeypatch.setattr(analysis, "DCEAnalyzer", DCEAnalyzer)
+    _analyser(client, "lot1")
+    projet = ao.get(Project, AO)
+    assert (projet.processing_status, projet.infos_marche) == ("ready", {"objet": "Groupe scolaire"})
+    assert [(c["nom"], c["poids"]) for c in projet.criteres_jugement] == [("Prix", 60), ("valeur technique", None)]
 
 
 # ─── Partout où le dossier se lit, l'additif compte, et se montre ─────────────

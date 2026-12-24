@@ -1,9 +1,11 @@
 import logging
 import re
 from datetime import date, datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, computed_field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, computed_field, field_serializer, field_validator, model_validator
+
+from schemas.marche import Texte, texte
 
 logger = logging.getLogger(__name__)
 
@@ -156,21 +158,19 @@ RequirementCategory = Literal[
     "candidature", "offre", "technique", "planning", "criteres_notation"
 ]
 RequirementPriority = Literal["obligatoire", "souhaitée"]
+_EnMinuscules = BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v)
 
 
 class RequirementFromAI(BaseModel):
-    """A single requirement extracted by the IA from a DCE document.
+    """A single requirement extracted by the IA from a DCE document. A field outside this schema takes its default value
+    (`DCEAnalyzer._validate_requirements`): only a requirement without a text is dropped."""
 
-    Validates the new ``source_kind`` and ``expected_template_type`` fields,
-    falling back to safe defaults (``vault`` / ``None``) when the model
-    returns a value outside the allowed set."""
-
-    exigence: str
-    source_document: Optional[str] = None
+    exigence: Annotated[str, BeforeValidator(texte)]
+    source_document: Texte = None
     source_page: Optional[int] = None
-    source_excerpt: Optional[str] = None
-    category: RequirementCategory
-    priority: RequirementPriority = "obligatoire"
+    source_excerpt: Texte = None
+    category: Annotated[RequirementCategory, _EnMinuscules] = "offre"
+    priority: Annotated[RequirementPriority, _EnMinuscules] = "obligatoire"
     source_kind: SourceKind = "vault"
     expected_template_type: Optional[ExpectedTemplateType] = None
 

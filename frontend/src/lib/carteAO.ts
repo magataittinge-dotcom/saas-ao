@@ -21,7 +21,7 @@ export interface SourceFait {
 export interface ChampsCritiquesCarte {
   date_limite_remise?: { value: { date: string; heure: string | null } | null; source: SourceFait | null }
   visite_site?: { value: { statut: 'obligatoire' | 'facultative' | 'non_mentionnee'; date: string | null } | null; source: SourceFait | null }
-  criteres?: { value: { nom: string; poids: number }[] | null; source: SourceFait | null }
+  criteres?: { value: { nom: string; poids: number | null }[] | null; source: SourceFait | null }
   delai_execution?: { value: string | null; source: SourceFait | null }
 }
 
@@ -33,7 +33,7 @@ export interface ProjetCarte {
   maitre_ouvrage?: string | null
   selected_lot_name?: string | null
   lots_detectes?: { nom: string }[] | null
-  criteres_jugement?: { nom: string; poids: number }[] | null
+  criteres_jugement?: { nom: string; poids: number | null }[] | null
   infos_marche?: {
     objet?: string | null
     maitre_ouvrage?: string | null

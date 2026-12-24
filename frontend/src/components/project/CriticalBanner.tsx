@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, HelpCircle } from 'lucide-react'
 import { api } from '@/services/api'
+import type { CritereJugement } from '@/types'
 
 // ── Types (miroir de services/critical_fields.py) ────────────────────────────
 
@@ -21,7 +22,7 @@ export interface CriticalFieldsPayload {
     date_limite_remise: Field<{ date: string; heure: string | null }>
     date_limite_questions: Field<string>
     visite_site: Field<{ statut: 'obligatoire' | 'facultative' | 'non_mentionnee'; date: string | null }>
-    criteres: Field<{ nom: string; poids: number; sous_criteres?: { nom: string; poids: number }[] }[]>
+    criteres: Field<CritereJugement[]>
     penalites: Field<{ retard: string | null; plafond: string | null }>
     delai_execution: Field<string>
   }

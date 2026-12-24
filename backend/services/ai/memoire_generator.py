@@ -553,16 +553,21 @@ class MemoireGenerator:
         # ── 5. Critères de jugement block ─────────────────────────────────────
         criteres_block = ""
         if criteres_jugement:
-            lines = ["CRITÈRES D'ÉVALUATION DES OFFRES (pondérations réelles du RC) :"]
+            def _poids(critere) -> float:
+                return critere.get("poids") or 0          # un règlement peut les classer sans les pondérer
+
+            def _ligne(critere) -> str:
+                return critere["nom"] + (f" : {critere['poids']}%" if _poids(critere) else "")
+            lines = ["CRITÈRES D'ÉVALUATION DES OFFRES " + ("(pondérations réelles du RC) :" if any(map(_poids, criteres_jugement)) else
+                                                            "(dans l'ordre du RC, qui ne donne aucune pondération) :")]
             for c in criteres_jugement:
-                lines.append(f"- {c['nom']} : {c['poids']}%")
-                for sc in c.get("sous_criteres", []):
-                    lines.append(f"    • {sc['nom']} : {sc['poids']}%")
-            tech = next((c for c in criteres_jugement if c["poids"] >= 40 and c.get("sous_criteres")), None)
-            if tech:
-                top_sc = max(tech["sous_criteres"], key=lambda x: x["poids"], default=None)
-                if top_sc:
-                    lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur '{top_sc['nom']}' ({top_sc['poids']}%) — c'est le sous-critère le mieux pondéré.")
+                lines.append(f"- {_ligne(c)}")
+                for sc in c.get("sous_criteres") or []:
+                    lines.append(f"    • {_ligne(sc)}")
+            tech = next((c for c in criteres_jugement if _poids(c) >= 40 and c.get("sous_criteres")), None)
+            top_sc = max(tech["sous_criteres"], key=_poids) if tech else None
+            if top_sc and _poids(top_sc):
+                lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur '{top_sc['nom']}' ({top_sc['poids']}%) — c'est le sous-critère le mieux pondéré.")
             criteres_block = "\n".join(lines)
 
         # ── 6. Build STABLE blocks (cached) — same across all calls of an org ─

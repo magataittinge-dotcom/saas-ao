@@ -161,12 +161,11 @@ export type ProjectStatus = 'brouillon' | 'en_cours' | 'analyzed' | 'sans_suite'
 
 export interface SousCritere {
   nom: string
-  poids: number
+  /** null : le règlement classe ses critères sans les pondérer. */
+  poids: number | null
 }
 
-export interface CritereJugement {
-  nom: string
-  poids: number
+export interface CritereJugement extends SousCritere {
   sous_criteres: SousCritere[]
 }
 

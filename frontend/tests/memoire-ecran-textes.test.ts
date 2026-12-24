@@ -6,7 +6,7 @@ import { lire, sansCommentaires } from './outils/sources'
 
 test('R24 : la pondération est « relevée dans le règlement », le mémoire n\'est pas « optimisé »', () => {
   const code = sansCommentaires(lire('src/routes/project/StepMemoire.tsx'))
-  assert.ok(code.includes('Pondération relevée dans le règlement'))
+  assert.ok(code.includes('La pondération relevée dans le <Sigle code="RC" />') && code.includes('Critères relevés dans le règlement'))
   assert.ok(!/optimisé pour/i.test(code))
 })
 
