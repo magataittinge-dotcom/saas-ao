@@ -25,6 +25,7 @@ from routers.auth import get_auth_user
 from services.heure_paris import aujourdhui, jour_a_paris
 from schemas.veille import (MAX_DEPARTEMENTS, MAX_MOTS_CLES, PreferencesIn, PreferencesOut, Procedure)
 from services.rate_limit import limiter
+from services.texte_libre import abreger
 from services.veille import comptes as service_comptes
 from services.veille.comptes import Filtres, iso_utc, requete_avis
 from services.veille.departements import departement_valide
@@ -259,8 +260,8 @@ _VERROU_CREATION = threading.Lock()
 def _nouveau_projet(organisation: str, avis: AvisVeille) -> Project:
     return Project(
         organization_id=organisation,
-        name=avis.objet[:500],
-        maitre_ouvrage=(avis.acheteur or None) and avis.acheteur[:255],
+        name=abreger(avis.objet, 500),
+        maitre_ouvrage=abreger(avis.acheteur, 255) or None,
         deadline=avis.date_limite,
         status="brouillon",
         current_step=1,

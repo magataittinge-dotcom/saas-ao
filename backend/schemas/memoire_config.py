@@ -1,7 +1,9 @@
+import json
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List, Any
+from typing import Annotated, Optional, List, Any
 from datetime import datetime
 
+from schemas.organization import MAX_TEXTE_PROFIL
 from schemas.profil_entreprise import (
     LigneChiffreAffaires, LigneEffectif, LigneHabilitation, LigneMoyen, Metier,
     valider_chiffre_affaires, valider_departements_intervention, valider_effectifs, valider_habilitations,
@@ -57,26 +59,31 @@ class MemoireConfigResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# S-17 — un texte du profil part dans le prompt de chaque mémoire : borné, comme ceux de l'entreprise.
+_TexteProfil = Annotated[Optional[str], Field(max_length=MAX_TEXTE_PROFIL)]
+
+
 class MemoireConfigUpdate(BaseModel):
-    nom_entreprise: Optional[str] = None
-    date_creation: Optional[str] = None
-    gerant_nom: Optional[str] = None
-    gerant_titre: Optional[str] = None
-    zone_intervention: Optional[str] = None
-    historique: Optional[str] = None
-    activites: Optional[str] = None
+    # Les cinq premiers tiennent dans leur colonne : au-delà, 422, jamais 500.
+    nom_entreprise: Optional[str] = Field(default=None, max_length=255)
+    date_creation: Optional[str] = Field(default=None, max_length=20)
+    gerant_nom: Optional[str] = Field(default=None, max_length=255)
+    gerant_titre: Optional[str] = Field(default=None, max_length=255)
+    zone_intervention: Optional[str] = Field(default=None, max_length=500)
+    historique: _TexteProfil = None
+    activites: _TexteProfil = None
     chiffre_affaires: Optional[List[LigneChiffreAffaires]] = None
-    organigramme_description: Optional[str] = None
-    postes_cles: Optional[List[Any]] = None
-    moyens_informatiques: Optional[str] = None
-    vehicules: Optional[str] = None
-    materiel: Optional[str] = None
-    demarche_qualite: Optional[str] = None
-    procedure_demarrage: Optional[str] = None
-    gestion_securite: Optional[str] = None
-    traitement_dechets: Optional[str] = None
-    mesures_environnementales: Optional[str] = None
-    fournisseurs_principaux: Optional[str] = None
+    organigramme_description: _TexteProfil = None
+    postes_cles: Optional[List[Any]] = Field(default=None, max_length=100)
+    moyens_informatiques: _TexteProfil = None
+    vehicules: _TexteProfil = None
+    materiel: _TexteProfil = None
+    demarche_qualite: _TexteProfil = None
+    procedure_demarrage: _TexteProfil = None
+    gestion_securite: _TexteProfil = None
+    traitement_dechets: _TexteProfil = None
+    mesures_environnementales: _TexteProfil = None
+    fournisseurs_principaux: _TexteProfil = None
 
     # Migration 0029 — listes typées et bornes (INFORMATIONS-ENTREPRISE.md § 2.3).
     metiers: Optional[List[Metier]] = None
@@ -88,6 +95,13 @@ class MemoireConfigUpdate(BaseModel):
     sous_traitance_partenaires: Optional[str] = Field(default=None, max_length=2000)
     sous_traitance_part_pct: Optional[int] = Field(default=None, ge=0, le=100)
     sav_garantie: Optional[str] = Field(default=None, max_length=3000)
+
+    @field_validator("postes_cles")
+    @classmethod
+    def _postes(cls, v):
+        if v and len(json.dumps(v, ensure_ascii=False)) > MAX_TEXTE_PROFIL:
+            raise ValueError(f"Les postes clés dépassent {MAX_TEXTE_PROFIL} caractères au total.")
+        return v
 
     @field_validator("chiffre_affaires")
     @classmethod

@@ -224,7 +224,7 @@ def run_fallback_if_needed(
     merged = [dict(l) for l in detected]
     by_id = {l.get("id"): l for l in merged}
     for ia_lot in ia_lots:
-        lot_id = (ia_lot.get("id") or "").strip()
+        lot_id = (ia_lot.get("id") or "").strip()[:50]          # projects.selected_lot
         nom = (ia_lot.get("nom") or "").strip()
         if not lot_id:
             continue

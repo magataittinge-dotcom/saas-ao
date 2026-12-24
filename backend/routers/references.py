@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
@@ -14,16 +14,19 @@ from services.audit_logger import log_action
 
 router = APIRouter()
 
+Statut = Literal["gagné", "perdu", "en_cours"]
 
+
+# S-17 : chaque texte tient dans sa colonne ; au-delà, 422, jamais 500.
 class ReferenceCreate(BaseModel):
-    intitule: str
-    adresse: Optional[str] = None
-    maitre_ouvrage: Optional[str] = None
-    maitre_oeuvre: Optional[str] = None
-    lot: Optional[str] = None
+    intitule: str = Field(max_length=500)
+    adresse: Optional[str] = Field(default=None, max_length=500)
+    maitre_ouvrage: Optional[str] = Field(default=None, max_length=255)
+    maitre_oeuvre: Optional[str] = Field(default=None, max_length=255)
+    lot: Optional[str] = Field(default=None, max_length=255)
     montant_ht: Optional[float] = None
     annee: Optional[int] = None
-    statut: str = "en_cours"
+    statut: Statut = "en_cours"
     is_reference: bool = True
     # Migration 0029
     description: Optional[str] = Field(default=None, max_length=1500)
@@ -85,14 +88,14 @@ def create_reference(
 
 
 class ReferenceUpdate(BaseModel):
-    intitule: Optional[str] = None
-    adresse: Optional[str] = None
-    maitre_ouvrage: Optional[str] = None
-    maitre_oeuvre: Optional[str] = None
-    lot: Optional[str] = None
+    intitule: Optional[str] = Field(default=None, max_length=500)
+    adresse: Optional[str] = Field(default=None, max_length=500)
+    maitre_ouvrage: Optional[str] = Field(default=None, max_length=255)
+    maitre_oeuvre: Optional[str] = Field(default=None, max_length=255)
+    lot: Optional[str] = Field(default=None, max_length=255)
     montant_ht: Optional[float] = None
     annee: Optional[int] = None
-    statut: Optional[str] = None
+    statut: Optional[Statut] = None
     is_reference: Optional[bool] = None
     description: Optional[str] = Field(default=None, max_length=1500)
     client_type: Optional[ClientType] = None

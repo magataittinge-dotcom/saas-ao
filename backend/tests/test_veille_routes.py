@@ -287,7 +287,7 @@ def test_creer_ao_prerempli_dans_l_organisation_de_l_utilisateur(db_session, deu
     assert r.status_code == 200
     projet = db_session.get(Project, r.json()["project_id"])
     assert projet.organization_id == "org-A"
-    assert projet.name == "O" * 500 and projet.maitre_ouvrage == "Commune d'Exemple"
+    assert projet.name == "O" * 499 + "…" and projet.maitre_ouvrage == "Commune d'Exemple"
     assert projet.deadline == AUJOURD + timedelta(days=12) and projet.status == "brouillon"
     assert projet.infos_marche["source_avis"] == {"id_boamp": "ao1", "url_avis": avis.url_avis, "url_dossier": avis.url_dossier}
     assert db_session.query(Project).filter_by(organization_id="org-B").count() == 0

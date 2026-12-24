@@ -113,4 +113,4 @@ class ProjectResponse(BaseModel):
 
 
 class ProjectDocumentUpdate(BaseModel):
-    type: str
+    type: str = Field(max_length=64)

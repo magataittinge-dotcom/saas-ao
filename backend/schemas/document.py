@@ -1,4 +1,4 @@
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional
 from datetime import date, datetime
 
@@ -29,8 +29,8 @@ class DocumentResponse(BaseModel):
 
 class DocumentUpdateRequest(BaseModel):
     """Re-classement manuel d'un document du coffre-fort (PATCH)."""
-    type: Optional[str] = None
-    category: Optional[str] = None
+    type: Optional[str] = Field(default=None, max_length=64)
+    category: Optional[str] = Field(default=None, max_length=40)
     issued_date: Optional[date] = None
     expiry_date: Optional[date] = None
 

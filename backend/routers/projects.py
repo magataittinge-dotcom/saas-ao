@@ -6,7 +6,7 @@ import threading
 from typing import IO, Annotated, List, Optional, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, UploadFile, File, Form
 from sqlalchemy.orm import Session, defer
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
@@ -26,6 +26,7 @@ from services import upload_validation
 from services.chrono import chronometre
 from services.journaux import motif
 from services.sans_accents import sans_accents
+from services.texte_libre import abreger
 from pathlib import Path as FilePath
 
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
@@ -176,8 +177,8 @@ lot_detector = LotDetector()
 
 
 class LotSelectPayload(BaseModel):
-    lot_id: Optional[str] = None       # None = pas de lot sélectionné (marché unique)
-    lot_name: Optional[str] = None
+    lot_id: Optional[str] = Field(default=None, max_length=50)       # None = pas de lot sélectionné (marché unique)
+    lot_name: Optional[str] = Field(default=None, max_length=2000)   # une désignation lue dans le RC : abrégée, jamais refusée
 
 
 # ─── Document type detection (AMÉLIORATION 8) ─────────────────────────────────
@@ -1727,6 +1728,8 @@ def update_project_document(
     ).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document introuvable")
+    if payload.type not in PROJECT_DOC_TYPES:
+        raise HTTPException(status_code=422, detail="Type de pièce inconnu")
     doc.type = payload.type
     db.commit()
     db.refresh(doc)
@@ -2136,7 +2139,7 @@ def select_lot(
     project = _get_project_or_404(project_id, user.organization_id, db)
 
     project.selected_lot = payload.lot_id or None
-    project.selected_lot_name = payload.lot_name or None
+    project.selected_lot_name = abreger(payload.lot_name, 255) or None
 
     db.commit()
     db.refresh(project)

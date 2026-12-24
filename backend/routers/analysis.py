@@ -35,6 +35,7 @@ from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.project_status import ensure_relaunchable
+from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
@@ -984,7 +985,7 @@ def _finalize_analysis(
 
     # Auto-fill maitre_ouvrage from infos_marche if not already set
     if infos_marche and infos_marche.get("maitre_ouvrage") and not project.maitre_ouvrage:
-        project.maitre_ouvrage = infos_marche["maitre_ouvrage"]
+        project.maitre_ouvrage = abreger(infos_marche["maitre_ouvrage"], 255)     # sa colonne ; entier dans `infos_marche`
 
     # ── C5 : champs critiques structurés, persistés PAR LOT ──────────────────
     # (une relance d'analyse sur un autre lot n'écrase pas ceux-ci)
