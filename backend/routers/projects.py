@@ -213,57 +213,35 @@ def _detect_doc_type(filename: str, form_type: str) -> str:
 
 # ─── ZIP filename decoding (AMÉLIORATION 4) ────────────────────────────────────
 
-def _decode_zip_entry_name(member: zipfile.ZipInfo) -> str:
-    """
-    Robustly decode a ZIP entry filename.
-    Handles CP437 (default ZIP), Latin-1, CP850, CP1252 and UTF-8 encodings
-    used by French public procurement platforms (PLACE, achatpublic.com, AWS).
+# Ce qu'une lecture dans le mauvais codage ne donne presque jamais : un accent de la casse de son mot, « 1 à 5 », « l’école », « n°3 », « RC – CCAP ».
+_BAS, _HAUT = "àâäçéèêëîïôöùûüœæ", "ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŒÆ"
+_DU_FRANCAIS = re.compile(
+    rf"(?<=[a-z{_BAS}])[{_BAS}]|[{_BAS}](?=[a-z{_BAS}])|\bà\b|\b[{_HAUT}]|(?<=[A-Z{_HAUT}])[{_HAUT}](?![a-z{_BAS}])|(?<=\d)[àÀ]"
+    rf"|(?<=[^\W\d_])’(?=[^\W\d_])|(?<=[nN\d])[°º]|°(?=\d)|(?<![a-z{_BAS}])[–—](?![a-z{_BAS}])|[«»²³]")
 
-    The fix from earlier rounds (cp437→latin-1 only) leaked control chars
-    like U+0090 / U+0082 for files originally encoded in CP850 (typical for
-    French Windows ZIPs, e.g. "DCE - CARNET DE DÉTAIL.pdf" → 0x90 in CP850).
 
-    Strategy: rebuild the original bytes from Python's CP437 decode, then try
-    a list of likely encodings — keep the one whose result has the fewest
-    control characters (best signal of "real text").
-    """
+def _chemin_lu(member: zipfile.ZipInfo) -> str:
+    """Le chemin d'un membre. Une archive n'en dit le codage que par un drapeau, souvent absent : un Mac écrit de l'UTF-8, Windows du CP850,
+    d'anciennes plateformes du CP1252. Lu de travers, « Règlement.pdf » devient « R├¿glement.pdf », ou « RÞglement.pdf »."""
     if member.flag_bits & 0x800:
-        # UTF-8 flag set — Python already decoded it correctly
-        raw = member.filename
-    else:
-        try:
-            raw_bytes = member.filename.encode('cp437')
-        except UnicodeEncodeError:
-            raw_bytes = member.filename.encode('cp437', errors='replace')
+        return member.filename
+    try:
+        octets = member.filename.encode("cp437")                        # ce que zipfile a pris, faute de mieux
+    except UnicodeEncodeError:
+        return member.filename                                          # WinZip et WinRAR l'écrivent aussi à part, en UTF-8 : déjà lu là
+    try:
+        return octets.decode("utf-8")                                   # des accents écrits en CP850 ou en CP1252 n'en sont presque jamais
+    except UnicodeDecodeError:
+        lectures = [octets.decode(codage, errors="replace") for codage in ("cp850", "cp1252")]
+        return max(lectures, key=lambda lecture: len(_DU_FRANCAIS.findall(lecture)))
 
-        # Score candidate decodings by # of control chars (lower = better).
-        # CP850 first because it's the historical French-Windows ZIP encoding
-        # and is the source of the U+0090/U+0082 bug we hit on Gueux DCE.
-        candidates = []
-        for enc in ("cp850", "cp1252", "latin-1", "utf-8"):
-            try:
-                decoded = raw_bytes.decode(enc)
-                ctrl_count = sum(
-                    1 for c in decoded
-                    if (ord(c) < 0x20 and c not in "\t\n\r") or 0x7F <= ord(c) < 0xA0
-                )
-                candidates.append((ctrl_count, len(decoded), enc, decoded))
-            except UnicodeDecodeError:
-                continue
 
-        if candidates:
-            # Pick the decoding with the fewest control chars; tiebreak on
-            # length (longer wins — favours full-information encoding).
-            candidates.sort(key=lambda c: (c[0], -c[1]))
-            raw = candidates[0][3]
-        else:
-            raw = member.filename
-
-    # Keep only the basename (flatten directory structure)
-    base = raw.replace("\\", "/").split("/")[-1]
+def _decode_zip_entry_name(member: zipfile.ZipInfo) -> str:
+    """Le nom d'un membre, sans ses dossiers ni les signes qu'un disque ou une adresse refuse."""
+    base = _chemin_lu(member).replace("\\", "/").split("/")[-1]
 
     # Sanitize characters that are invalid on most filesystems and in URLs
-    base = re.sub(r'[<>:"|?*\x00-\x1f]', '_', base)
+    base = re.sub(r'[<>:"|?*\x00-\x1f\x7f-\x9f]', '_', base)
     # Collapse multiple underscores/spaces
     base = re.sub(r'_+', '_', base).strip('_. ')
 
