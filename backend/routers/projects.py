@@ -29,7 +29,7 @@ from services.lot_detector import LotDetector
 from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
-from services import activite_ao, additifs, lecture_pieces, pipeline_tracker
+from services import activite_ao, additifs, ancres_projet, lecture_pieces, pipeline_tracker
 from services.ai import modeles
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -1695,6 +1695,7 @@ def _retirer_pieces(db: Session, project_id: str, org_id: str, pieces: List[Proj
     recues = any(not p.is_user_completed for p in pieces)
     fichiers = [url for p in pieces for url in (p.file_url, p.pdf_preview_url) if url]
     liste_a_refaire = lacher_les_pieces(db, project_id, ids)
+    ancres_projet.oublier(db, project_id, ids)
     db.query(ProjectDocument).filter(ProjectDocument.id.in_(ids)).delete(synchronize_session=False)
     db.commit()
     # Les fichiers APRÈS les lignes : effacés avant elles, un refus de la base laissait une pièce sans son fichier.

@@ -6,6 +6,7 @@ import {
 import { LARGEUR_LOUPE } from '@/services/sources'
 import { ImageSource } from './FeuilleSource'
 import { Bouton } from '@/components/ui/bouton'
+import { PASSAGE_INTROUVABLE } from '@/lib/pieceCitee'
 
 // pdf.js n'est chargé qu'à l'ouverture de la vue « Document ».
 const VueDocument = lazy(() => import('./VueDocument'))
@@ -149,11 +150,10 @@ export function VueSansPage({ reponse, lien, children, fait = false }: {
   reponse: ReponseSource; lien: ReactNode; children?: ReactNode; fait?: boolean
 }) {
   const sansApercu = !reponse.document?.url
-  const phrase = sansApercu
-    ? 'Cette pièce n’a pas d’aperçu à l’écran pour le moment. Vous pouvez l’ouvrir en entier.'
-    : fait
-      ? 'Ce fait est lu dans la pièce ; la page exacte n’est pas repérée. Vous pouvez ouvrir la pièce en entier.'
-      : 'Cette exigence s’appuie sur la pièce dans son ensemble.'
+  const phrase = !reponse.document ? PASSAGE_INTROUVABLE
+    : sansApercu ? 'Cette pièce n’a pas d’aperçu à l’écran pour le moment. Vous pouvez l’ouvrir en entier.'
+    : fait ? 'Ce fait est lu dans la pièce ; la page exacte n’est pas repérée. Vous pouvez ouvrir la pièce en entier.'
+    : 'Cette exigence s’appuie sur la pièce dans son ensemble.'
   return (
     <div className="source-vide" role="status">
       {/* sans aperçu, personne n'a cherché l'extrait dans la pièce : rien ne dit qu'il n'y est pas */}

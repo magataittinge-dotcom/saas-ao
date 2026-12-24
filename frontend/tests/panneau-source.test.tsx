@@ -72,6 +72,11 @@ test('niveau « aucun » : texte positif sobre et lien vers la pièce, pas d’o
   assert.ok(!html.includes('role="tab"'))
 })
 
+test('la pièce citée a quitté le dossier : le passage est dit introuvable, sans lien', () => {
+  const html = rendre(base({ niveau: 'aucun', page: null, rects: [], citation: null, cadrage: null, document: null }))
+  assert.ok(html.includes('Passage introuvable dans le dossier.') && !html.includes('Ouvrir la pièce'), html)
+})
+
 test('Word sans PDF converti : repli positif et lien vers la pièce déposée', () => {
   const html = rendre(base({
     niveau: 'aucun', page: null, rects: [], citation: null, cadrage: null,

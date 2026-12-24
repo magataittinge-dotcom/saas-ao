@@ -45,6 +45,13 @@ const apercus = new Map<string, Promise<Blob>>()
 const ORDRE_APERCUS: string[] = []
 const APERCUS_MAX = 150
 
+/** Le dossier a changé, ou il vient d'être analysé : une exigence garde son identifiant, sa pièce et sa page ont pu changer. */
+export function oublierLesSources(): void {
+  ancres.clear()
+  apercus.clear()
+  ORDRE_APERCUS.length = 0
+}
+
 /** 429 / 503 : le serveur demande d'attendre ; la file se met en pause. */
 function noterRefus(err: unknown): void {
   if (!axios.isAxiosError(err)) return

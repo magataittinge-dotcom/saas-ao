@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { poserAO, relireApresLancement, suivreLesAO } from '@/lib/analyseEnCours'
 import { api } from '@/services/api'
+import { obtenirAncre } from '@/services/sources'
 import type { LotSuivi, Project } from '@/types'
 import { projet } from './outils/projetsFactices'
 import { lire, sansCommentaires } from './outils/sources'
@@ -103,8 +104,10 @@ test('analyse lancée : l’AO est relu avant l’écran suivant, une lecture pa
   const b = await banc(deuxLots(null))
   const adaptateur = api.defaults.adapter
   finir.push(() => { api.defaults.adapter = adaptateur })
+  let sources = 0
   api.defaults.adapter = async (config) => {
-    if (config.url !== '/projects/ao1') throw new Error('panne')
+    if (config.url === '/sources/e1') sources += 1
+    else if (config.url !== '/projects/ao1') throw new Error('panne')
     return { data: b.serveur.ao, status: 200, statusText: '', headers: {}, config }
   }
   let repondre = () => {}
@@ -122,8 +125,12 @@ test('analyse lancée : l’AO est relu avant l’écran suivant, une lecture pa
   b.client.setQueryData(['projects', 'ao1'], b.serveur.ao)
   const lus = [['compliance', 'ao1', 'lot2'], ['projects'], ['billing-quota'], ['compliance', 'ao2', 'lot1']]
   for (const cle of lus) b.client.setQueryData(cle, [])
+  await obtenirAncre('e1')
+  await obtenirAncre('e1')
   await relireApresLancement(b.client, 'ao1')
   assert.deepEqual(lus.map(b.perime), [true, true, true, false])
+  await obtenirAncre('e1')
+  assert.equal(sources, 2, 'une exigence garde son identifiant ; sa pièce et sa page ont pu changer')
   // L'AO ne se relit pas (réseau) : l'analyse est lancée quand même, l'écran suivant s'ouvre et le relira.
   b.client.setQueryData(['projects', 'ao2'], projet('ao2'))
   await relireApresLancement(b.client, 'ao2')

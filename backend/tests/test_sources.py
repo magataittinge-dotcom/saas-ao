@@ -487,6 +487,21 @@ def test_un_fait_d_une_autre_organisation_404_et_rien_n_est_lu(en_tant_que_b, do
     assert r.status_code == 404 and appels == [] and "sig=" not in r.text
 
 
+def test_une_piece_remplacee_le_passage_se_retrouve_dans_la_nouvelle(client, db_session, dossier):
+    assert client.get("/api/sources/e1").json()["doc_id"] == "d-src" and client.get("/api/sources/e2").json()["page"] == 2
+    (dossier.parent / "corrige.pdf").write_bytes(pdf_texte(["Un.", "Une page de plus.", P1 + "\nUne phrase corrigée."]))
+    db_session.add(ProjectDocument(id="d-new", project_id="p-src", type="autre", file_name="cctp corrigé.pdf",
+                                   file_url="/uploads/projects/p-src/corrige.pdf"))
+    db_session.commit()
+    assert client.post("/api/projects/p-src/documents/remplacer", json={"remplacements": [{"ancienne": "d-src", "nouvelle": "d-new"}]}).status_code == 204
+    lu = client.get("/api/sources/e1").json()
+    assert (lu["doc_id"], lu["niveau"], lu["page"], lu["document"]["nom"]) == ("d-new", "passage", 3, "cctp.pdf")
+    assert client.get("/api/sources/e2").json()["niveau"] == "page", "sa phrase n'y est plus : seule la page citée reste"
+    assert client.delete("/api/projects/p-src/documents/d-new").status_code == 204
+    lu = client.get("/api/sources/e1").json()
+    assert (lu["niveau"], lu["document"]) == ("aucun", None)
+
+
 # ─── débit ────────────────────────────────────────────────────────────────────
 
 def test_limite_de_debit_sur_les_routes(client, dossier):

@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { lireProjet } from '@/hooks/useProject'
 import { annoncesDeFin, lotOuvert, TOUT_LE_DOSSIER, travaux, type Travail } from '@/lib/lotsSuivis'
 import { oublierLeLot } from '@/lib/relireAO'
+import { oublierLesSources } from '@/services/sources'
 import type { Project } from '@/types'
 
 /**
@@ -23,6 +24,7 @@ export function poserAO(client: QueryClient, ao: Project): void {
 
 /** Une analyse ou une rédaction change presque tout ce qui a été lu d'un AO, « Mes AO », l'accueil et la jauge de l'abonnement. */
 function perimer(client: QueryClient, id: string, refetchType?: 'none'): void {
+  oublierLesSources()
   void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'projects' && queryKey.includes(id), refetchType })
   void client.invalidateQueries({ queryKey: ['projects'], exact: true })
   void client.invalidateQueries({ queryKey: ['dashboard-stats'] })

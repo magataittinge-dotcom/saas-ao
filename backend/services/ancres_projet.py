@@ -21,7 +21,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Iterator, Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy import null
+from sqlalchemy.orm import Session, load_only
 
 from models.compliance_item import ComplianceItem
 from models.project import TYPE_ADDITIF, ProjectDocument
@@ -37,7 +38,7 @@ DELAI_PAR_PIECE_S = 120      # ouverture + toutes les exigences d'une pièce (Ca
 DELAI_TABLEUR_S = 60         # lecture bornée d'un tableur + toutes les exigences de la pièce
 
 __all__ = ["DELAI_PAR_PIECE_S", "DELAI_TABLEUR_S", "ancre_aucune", "calculer_et_stocker", "calculer_pour", "piece_de",
-           "chemin_pdf", "chemin_tableur", "trouver_piece"]
+           "chemin_pdf", "chemin_tableur", "oublier", "trouver_piece"]
 
 
 # ─── Quelle pièce ? ───────────────────────────────────────────────────────────
@@ -167,6 +168,15 @@ def _verrou_piece(project_id: str, piece_id: str, attente_s: float) -> Iterator[
     finally:
         if pris:
             verrou.release()
+
+
+def oublier(db: Session, project_id: str, ids: set[str]) -> None:
+    """Ces pièces quittent le dossier : au prochain clic, le passage qu'elles portaient se cherche dans celle qui les remplace.
+    SANS valider."""
+    for exigence in db.query(ComplianceItem).options(load_only(ComplianceItem.ancre)).filter(
+            ComplianceItem.project_id == project_id, ComplianceItem.ancre.is_not(None)):
+        if (exigence.ancre or {}).get("doc_id") in ids:
+            exigence.ancre = null()
 
 
 def ancre_aucune(doc_id: str) -> dict:

@@ -1,4 +1,5 @@
 import type { Query, QueryClient } from '@tanstack/react-query'
+import { oublierLesSources } from '@/services/sources'
 
 /**
  * Le dossier d'un AO a changé : une pièce déposée, retirée ou retypée, un formulaire rempli, un tableau de prix. L'interface garde
@@ -7,6 +8,7 @@ import type { Query, QueryClient } from '@tanstack/react-query'
  * prochaine ouverture.
  */
 export async function relireAO(client: QueryClient, id: string): Promise<void> {
+  oublierLesSources()
   const deLAO = (detail: boolean) => ({ predicate: ({ queryKey }: Query) => queryKey.includes(id) && queryKey.length > 2 === detail })
   void client.invalidateQueries({ queryKey: ['projects'], exact: true, refetchType: 'none' })   // « Mes AO » compte les pièces prêtes
   void client.invalidateQueries(deLAO(true))      // le contrôle des fichiers, les lots : ils finissent de leur côté
