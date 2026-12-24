@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
+from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
 from schemas.project import (
     DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate,
 )
@@ -29,7 +29,7 @@ from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
 from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
-from services import activite_ao, additifs, ancres_projet, lecture_pieces, pipeline_tracker
+from services import activite_ao, ancres_projet, lecture_pieces, pipeline_tracker, type_de_piece
 from services.ai import modeles
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -37,7 +37,6 @@ from services.chrono import chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, LotAffiche, avancer, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
 from services.pieces_par_lot import TRAMES
-from services.sans_accents import sans_accents
 from services.versions_pieces import Dossier, Piece
 from pathlib import Path as FilePath
 
@@ -203,212 +202,13 @@ class LotSelectPayload(BaseModel):
     lot_name: Optional[str] = Field(default=None, max_length=2000)   # une désignation lue dans le RC : abrégée, jamais refusée
 
 
-# ─── Document type detection (AMÉLIORATION 8) ─────────────────────────────────
-
-def _normalize_fname(text: str) -> str:
-    """Lowercase + strip diacritics (for filename matching)."""
-    return re.sub(r'\s+', ' ', sans_accents(text).lower()).strip()
-
+# ─── Le type d'une pièce déposée ──────────────────────────────────────────────
 
 def _detect_doc_type(filename: str, form_type: str) -> str:
-    """
-    Auto-detect a project_documents.type value from a filename.
-
-    Returns a value from PROJECT_DOC_TYPES, defaulting to 'autre'.
-    Word boundaries use (?<![a-z0-9]) / (?![a-z0-9]) so that underscores,
-    dashes and dots act as separators (regex \\b doesn't help with '_').
-
-    Priority cascade (most specific first):
-      DC1 → DC2 → AE → DPGF → BPU → DQE → cadre_reponse → visite →
-      pgc_sps → diagnostic → notice → dt → planning →
-      additif → RC → CCAP → CCTP → plan → autre.
-
-    DPGF wins over BPU/DQE; DC1/DC2 win over AE if both terms appear.
-    """
-    if form_type and form_type != "autre" and form_type in PROJECT_DOC_TYPES:
+    """Le type choisi au dépôt, sinon celui que dit le nom du fichier."""
+    if form_type != "autre" and form_type in PROJECT_DOC_TYPES:
         return form_type
-
-    norm = _normalize_fname(filename)
-    if not norm:
-        return "autre"
-
-    def tok(t: str) -> str:
-        return r'(?<![a-z0-9])' + t + r'(?![a-z0-9])'
-
-    # ── 1. DC1 — Lettre de candidature ─────────────────────────────────────
-    if re.search(
-        r'(?<![a-z0-9])dc[\s_\-]?1(?![a-z0-9])|lettre.{0,8}candidature',
-        norm,
-    ):
-        return 'dc1_template'
-
-    # ── 2. DC2 — Déclaration du candidat ───────────────────────────────────
-    if re.search(
-        r'(?<![a-z0-9])dc[\s_\-]?2(?![a-z0-9])|declaration.{0,8}candidat',
-        norm,
-    ):
-        return 'dc2_template'
-
-    # ── 3. Acte d'engagement ───────────────────────────────────────────────
-    # 'AE' alone is too generic — only trust it at start of name, just before
-    # the file extension ("2829 - AE.pdf", "DCE_AE.pdf"), with the full phrase,
-    # or with explicit confirmers (signe, rempli, vierge…).
-    if re.search(
-        r'acte.{0,6}engagement|'
-        r'^ae(?![a-z0-9])|'
-        r'(?<![a-z0-9])ae(?=\.[a-z]{2,5}$)|'
-        r'(?<![a-z0-9])ae[\s_.\-](?:signe|rempli|vierge|template|complete|final)|'
-        r'(?<![a-z0-9])attri\d+',
-        norm,
-    ):
-        return 'acte_engagement_template'
-
-    # ── 4. DPGF — Décomposition Prix Global et Forfaitaire ────────────────
-    # DPGF wins when combined with BPU/DQE in the same filename.
-    if filename.lower().endswith(".ods") and re.search(
-        r'dpgf|prix|bordereau|decomposition', norm,
-    ):
-        return 'dpgf_template'
-    if re.search(
-        r'dpgf|d[eé]composition.{0,12}prix|'       # « CDPGF », « DPGF01 »
-        r'prix.{0,6}global|prix.{0,6}forfaitaire',
-        norm,
-    ):
-        return 'dpgf_template'
-
-    # ── 5. BPU — Bordereau de Prix Unitaire ───────────────────────────────
-    if re.search(r'bpu|bordereau.{0,6}prix|prix.{0,6}unitaire', norm):
-        return 'bpu_template'
-
-    # ── 6. DQE — Détail Quantitatif Estimatif ─────────────────────────────
-    if re.search(
-        r'dqe|d[eé]tail.{0,6}quantitatif|quantitatif.{0,6}estimatif',
-        norm,
-    ):
-        return 'dqe_template'
-
-    # ── 7. Cadre de réponse mémoire ───────────────────────────────────────
-    if re.search(r'cadre.{0,8}r[eé]ponse|cadre.{0,8}memoire', norm):
-        return 'cadre_reponse'
-
-    # ── 8. Attestation de visite ──────────────────────────────────────────
-    # « Additif n°1 - visite de site.pdf » en change la date : ce n'est pas l'attestation à faire signer.
-    un_additif = additifs.en_est_un(filename)
-    if not un_additif and re.search(
-        r'attestation.{0,8}visite|visite.{0,8}obligatoire|visite.{0,8}site',
-        norm,
-    ):
-        return 'attestation_visite_template'
-
-    # ── 9. PGC SPS — Plan Général de Coordination Sécurité Protection Santé ─
-    # Goes BEFORE 'planning' so "PGC SPS.pdf" doesn't get planning'd by mistake.
-    if re.search(
-        r'(?<![a-z0-9])pgc[\s_.\-]?sps(?![a-z0-9])|'
-        r'plan.{0,8}general.{0,8}coordination|'
-        r'coordination.{0,8}sps',
-        norm,
-    ):
-        return 'pgc_sps'
-
-    # ── 10. Diagnostic / contrôle technique ───────────────────────────────
-    # DAT (Dossier Amiante Travaux), CREP (plomb), RAAT, étude structure /
-    # géotech (G2 PRO, G2 AVP…), bureaux de contrôle (APAVE, SOCOTEC,
-    # QUALICONSULT, BUREAU VERITAS), diag amiante / plomb / termite.
-    if re.search(
-        r'diagnos|' +
-        tok('diag') + r'|' +
-        tok('dat') + r'|' +
-        tok('crep') + r'|' +
-        tok('raat') + r'|' +
-        r'apave|socotec|qualiconsult|veritas|bureau.{0,4}controle|'
-        r'controle.{0,4}technique|'
-        r'(?<![a-z0-9])g2[\s_.\-]?(?:pro|avp|aps|g[12])?(?![a-z0-9])|'
-        r'etude.{0,4}structure|etude.{0,4}geotechnique|'
-        r'(?<![a-z0-9])amiante(?![a-z0-9])|'
-        r'(?<![a-z0-9])plomb(?![a-z0-9])',
-        norm,
-    ):
-        return 'diagnostic'
-
-    # ── 11. Notice (accessibilité / sécurité / acoustique / PC / EP) ──────
-    # In a DCE, "notice" is almost always a design/safety notice attached
-    # to the permis de construire or a technical chapter.
-    if re.search(tok('notice'), norm):
-        return 'notice'
-
-    # ── 12. DT — déclarations concessionnaires (ENEDIS, GRDF, ORANGE…) ────
-    # Pattern: 'DT' + separator + ≥3 letters (operator name).
-    # Rejects DTU/DTI (no separator after DT) so technical reference docs
-    # don't get miscategorised.
-    if re.search(r'^dt[\s_.\-][a-z]{3,}', norm):
-        return 'dt'
-
-    # ── 13. Planning ──────────────────────────────────────────────────────
-    if re.search(tok('planning'), norm):
-        return 'planning'
-
-    # ── 14. Additif, rectificatif, réponses aux questions ─────────────────
-    # AVANT le RC et le CCTP, que leur nom cite souvent : « Additif au CCTP lot 3.pdf ».
-    if un_additif:
-        return TYPE_ADDITIF
-
-    # ── Plan filename markers — used to disambiguate 'RDC' below ──────────
-    is_plan_fname = bool(re.search(
-        r'(?<![a-z0-9])arch\s*\d|coupe|niveau|zoom|etage|r\+\d|'
-        r'(?<![a-z0-9])el\d|(?<![a-z0-9])plan\b|\.dwg$|\.dwf$|\.dxf$',
-        norm,
-    ))
-    is_annexe = bool(re.search(r'annexe|nommage|liste|modele', norm))
-
-    # ── 15. RC — Règlement de Consultation ────────────────────────────────
-    # 'RDC' is ambiguous: it can mean Règlement de Consultation (rc) OR
-    # Rez-De-Chaussée (a plan). Disambiguation: if any plan marker is
-    # present in the filename (Plan_RDC.dwg, RDC_coupe.pdf), keep it as
-    # a plan; otherwise treat it as a règlement.
-    is_rc = bool(re.search(
-        r'reglement|r[eè]gl[\._\s]?consul|' + tok('rc') + r'|' + tok('rce') + r'|'
-        r'reglement.{0,4}consultation|r[eè]glement.{0,4}la.{0,4}consultation',
-        norm,
-    ))
-    if not is_rc and not is_plan_fname and re.search(tok('rdc'), norm):
-        is_rc = True
-    if is_rc and not is_annexe:
-        return 'rc'
-
-    # ── 16. CCAP — Cahier des Clauses Administratives ─────────────────────
-    if re.search(tok('ccap') + r'|clauses.{0,6}admin|cahier.{0,6}admin', norm):
-        return 'ccap'
-
-    # ── 17. CCTP — Cahier des Clauses Techniques ──────────────────────────
-    if re.search(
-        tok('cctp') + r'|clauses.{0,6}tech|cahier.{0,6}technique|'
-        r'descriptif.{0,6}tech',
-        norm,
-    ):
-        return 'cctp'
-    # Carnet de détail / menuiseries / plans = pièces écrites techniques.
-    if re.search(r'carnet.{0,4}(?:de.{0,4})?(?:detail|menuiserie|plan)', norm):
-        return 'cctp'
-    # Lot-specific DCE PDFs are usually per-lot CCTPs: "lot 01 GO_DCE.pdf"
-    if re.search(r'lot[\s_-]*\d{1,2}.*_dce\.pdf$', norm) and not is_annexe:
-        return 'cctp'
-    # Corps-d'état prefix: "DCE-GO01.pdf", "DCE-CVC.pdf", "DCE-MEN03.docx".
-    # Codes BTP courants : GO (Gros Œuvre), ST (Structure), PIC (Plomberie),
-    # CVC (Chauffage-Ventilation), MEN (Menuiserie), ELE (Électricité),
-    # PEI (Peinture), REV (Revêtements), VRD (Voirie), ITE (Isolation
-    # Thermique Extérieure), FAC (Façade), CHA (Charpente), COU (Couverture),
-    # ETA (Étanchéité). 2–4 lettres + 0–3 chiffres pour rester strict.
-    if re.search(r'^dce-[a-z]{2,4}\d{0,3}\.(pdf|docx)$', norm):
-        return 'cctp'
-
-    # ── 18. Plans ─────────────────────────────────────────────────────────
-    if is_plan_fname or re.search(
-        tok('plans?') + r'|coupe|facade|niveau|rez.{0,4}de.{0,4}chaussee',
-        norm,
-    ):
-        return 'plan'
-
-    return 'autre'
+    return type_de_piece.d_apres_le_nom(filename)
 
 
 # ─── ZIP filename decoding (AMÉLIORATION 4) ────────────────────────────────────

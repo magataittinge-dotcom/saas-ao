@@ -35,17 +35,22 @@ _ADDITIF = re.compile(
     r"| (?:report|prolongation|prorogation|decalage) (?:\w+ ){0,5}(?:dates?|delais?|dlro|remise|depot|echeance|limite|visites?) "
     r"| avis de (?:report|prolongation) | nouvelles? (?:dates?|dlro|echeances?) | nouveaux? delais? "
     r"| (?:modif(?:ication)?s?|mises? a jour|maj) (?:\w+ ){0,3}(?:dce|dossier|reglement|consultation|dates?|delais?|dlro|pieces) ")
-# « Rectificatif au CCTP » corrige le CCTP ; « CCTP rectificatif » est le nouveau CCTP.
+# « Rectificatif au CCTP » corrige le CCTP ; « CCTP rectificatif » est le nouveau CCTP, « DPGF rectificative » le nouveau tableau.
 _RECTIFICATIF = re.compile(r" (?:rectificati|modificati)(?:fs?|ves?) ")
-_PIECE = re.compile(r" (?:rc|rce|rdc|reglement|ccap|cctp|cahier|plans?|planning|notice) ")
+_PIECE = re.compile(r" (?:rc|rce|rdc|reglement|ccap|cctp|ccp|cahier|dpgf|bpu|dqe|bordereau|plans?|planning|notice) ")
 _PERMIS = re.compile(r" (?:pc|permis|arretes?) ")
 _DESSIN = re.compile(r"\.(?:dwg|dwf|dxf)$", re.IGNORECASE)
+
+
+def repond(nom: str) -> bool:
+    """Le nom dit-il des questions de candidats et leurs réponses ?"""
+    return bool(_QUESTIONS.search(mots_du_nom(nom)))
 
 
 def en_est_un(nom: str) -> bool:
     """Le nom dit-il un additif ? D'un tableur, seules des questions et réponses : « Additif n°1.xlsx » est un tableau de prix corrigé."""
     mots = mots_du_nom(nom)
-    if _QUESTIONS.search(mots):
+    if repond(nom):
         return True
     if est_tableur(nom) or _DESSIN.search(nom):
         return False
