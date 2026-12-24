@@ -5,7 +5,6 @@ import logging
 import os
 import re
 import tempfile
-import unicodedata
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -33,6 +32,7 @@ from services.file_storage import FileStorage
 from services.upload_validation import RegleDepot, recevoir_fichier
 from services.dpgf_checker import check_dpgf
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
+from services.sans_accents import sans_accents
 
 logger = logging.getLogger(__name__)
 
@@ -674,11 +674,8 @@ def _nom_dans_zip(dossier: str, nom_voulu: str, chemin: FilePath, vus: dict) -> 
 
 def _sanitize(name: str) -> str:
     """Normalize filename: remove accents, replace spaces/special chars with underscores."""
-    # Decompose unicode and strip accents
-    nfkd = unicodedata.normalize("NFKD", name)
-    ascii_str = nfkd.encode("ascii", "ignore").decode("ascii")
     # Replace non-alphanumeric (except dot, hyphen) with underscore
-    clean = re.sub(r"[^a-zA-Z0-9.\-]", "_", ascii_str)
+    clean = re.sub(r"[^a-zA-Z0-9.\-]", "_", sans_accents(name))
     # Collapse multiple underscores
     clean = re.sub(r"_+", "_", clean).strip("_")
     return clean or "document"

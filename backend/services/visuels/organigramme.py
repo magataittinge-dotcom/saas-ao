@@ -12,7 +12,8 @@ va à cette personne ; sinon il va au groupe du niveau du dessus (un trait commu
 from __future__ import annotations
 
 import re
-import unicodedata
+
+from services.sans_accents import sans_accents
 
 from .couleurs import Theme
 from .modele import Visuel
@@ -26,8 +27,7 @@ _RANG = {DIRECTION: 0, ENCADREMENT: 1, CHANTIER: 2, TERRAIN: 3}
 
 
 def _norme(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode("ascii")
-    return re.sub(r"[’`]", "'", s).lower().strip()
+    return sans_accents(s).replace("`", "'").lower().strip()
 
 
 _SUPPORT = re.compile(r"\b(qse|qhse|hse|securite|qualite|environnement|assistant|assistante|secretaire|comptab|"
