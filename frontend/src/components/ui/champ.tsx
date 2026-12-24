@@ -43,6 +43,25 @@ export const saisieDepuisDate = (iso: string | null | undefined): string => {
 }
 
 /**
+ * La date à chaque frappe : les barres se posent seules après le jour et le mois (le pavé numérique d'un iPhone n'a que des
+ * chiffres). Rien ne se pose quand on efface, ni après un jour ou un mois d'un seul chiffre (« 1/3/2027 »).
+ */
+export function avecBarres(texte: string, avant: string): string {
+  const net = texte.replace(/[/.\- ]{2,}/g, '/')
+  if (net.length <= avant.length || !/^\d{2}\/?(\d{0,2}|\d{2}\/?\d{0,4})$/.test(net)) return net
+  const c = net.replace(/\D/g, '')
+  return `${c.slice(0, 2)}/${c.slice(2, 4)}${c.length >= 4 ? '/' : ''}${c.slice(4)}`
+}
+
+/** « 14h00 » depuis « 14h », « 14:00 », « 14 » ou « 1400 » ; null si la saisie n'est pas une heure. */
+export function heureDepuisSaisie(saisie: string): string | null {
+  const m = saisie.trim().match(/^(\d{1,2})(?:\s*[h:]\s*(\d{2})?|(\d{2}))?$/i)
+  if (!m) return null
+  const [heures, minutes] = [Number(m[1]), Number(m[2] ?? m[3] ?? 0)]
+  return heures < 24 && minutes < 60 ? `${heures}h${String(minutes).padStart(2, '0')}` : null
+}
+
+/**
  * Date : une saisie « jj/mm/aaaa » (aucun sélecteur natif, dont le format dépend du navigateur). `valeur` et `onChange` parlent
  * en AAAA-MM-JJ ; la saisie est vérifiée à la sortie du champ, et une date impossible le marque en erreur.
  */
@@ -58,7 +77,7 @@ export function ChampDate({ valeur, onChange, className, onBlur, ...props }: Omi
       type="text" inputMode="numeric" autoComplete="off" placeholder="jj/mm/aaaa" maxLength={10}
       value={saisie}
       aria-invalid={fausse || props['aria-invalid'] || undefined}
-      onChange={(e) => { setSaisie(e.target.value); setFausse(false) }}
+      onChange={(e) => { setSaisie(avecBarres(e.target.value, saisie)); setFausse(false) }}
       onBlur={(e) => {
         const texte = e.target.value.trim()
         const iso = texte ? dateDepuisSaisie(texte) : null

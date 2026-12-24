@@ -45,6 +45,18 @@ export const TITRES = {
 /** La cloche (NotificationBell) et le titre de la notification du mémoire (backend/routers/memoire.py). */
 export const CLOCHE = { nom: 'Notifications', memoirePret: 'Mémoire technique prêt' }
 
+/** La date de remise et sa correction (components/project/RemiseAO.tsx, components/common/DateDeRemise.tsx, lib/carteAO.ts). */
+export const REMISE = {
+  pastille: 'Remise dans ',
+  modifier: 'Modifier la date de remise',
+  date: 'Date de remise',
+  heure: 'Heure (facultatif)',
+  rappel: 'Le règlement indique le ',
+  reprendre: 'Reprendre cette date',
+  decision: 'Il reste ',
+  calendrier: 'Rétro-planning',
+}
+
 /** Le titre du message d'un AO déposé (routes/Project.tsx). */
 export const DEPOSE = 'Le dossier est déposé'
 
@@ -79,6 +91,9 @@ export const PARCOURS_2 = {
   murAbonnement: 'Passez au niveau supérieur',
   votreOffre: 'Votre offre',
   passerA: 'Passer à ',
+  remisePassee: 'La date de remise est passée',
+  reportee: 'L’acheteur a reporté la date',
+  nouvelleDate: 'Nouvelle date de remise',
   statut: 'Indiquer le résultat',
   gagne: 'Gagné',
   corrigerPerdu: 'Corriger : Perdu',

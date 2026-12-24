@@ -15,7 +15,7 @@ const projet = sansCommentaires(lire('src/routes/Project.tsx'))
 
 test('remise passée : dite une seule fois (le bandeau, avec la date) ; la pastille de date ne s\'affiche pas en plus', () => {
   assert.match(projet, /const remisePassee = lecture\.etat === 'a_mettre_a_jour'/)
-  assert.match(projet, /lecture\.echeance\.etat !== 'sans_date' && !remisePassee && \(\s*<PastilleEtat/)
+  assert.match(projet, /<RemiseAO projet=\{project\} \/>/, 'la pastille : components/project/RemiseAO.tsx, vide quand la remise est passée (date-de-remise.test.tsx)')
   assert.match(projet, /Elle était fixée au \$\{jourRemise/)
 })
 

@@ -1142,9 +1142,13 @@ Breaches surface as a Coach explainer: *"Limite quotidienne atteinte, reprise à
   notifications d'une entreprise, valide, puis envoie **un** message qui les contient toutes, le plus pressé en sujet.
   Serveur d'e-mails injoignable : réessai toutes les 15 minutes ; au bout de 12 heures elle dirait « demain » pour
   aujourd'hui, elle reste dans l'appli et une ligne d'erreur le dit.
-- **Alertes de remise** : chaque matin, pour tout AO ouvert dont la date est à trois jours ou moins. La date est celle que
-  lisent les écrans (`services/echeance.py`) : la date saisie, sinon celle du règlement lue par l'analyse. Une date qui
-  change donne une nouvelle alerte ; un passage manqué se rattrape (« dans 2 jours »).
+- **Alertes de remise** : chaque matin, pour tout AO ouvert dont la date est à trois jours ou moins. Une date qui change
+  donne une nouvelle alerte ; un passage manqué se rattrape (« dans 2 jours »).
+- **La date de remise n'a qu'une lecture** (`services/echeance.py`), pour les écrans, le score, le rétro-planning, le
+  dernier jour des questions et les alertes : celle que l'utilisateur indique (`projects.deadline`, `deadline_heure` ;
+  l'acheteur reporte sa remise sans refaire son règlement), sinon celle du dossier. Celle du dossier reste rappelée à côté
+  (`echeance_dossier`) ; la reprendre n'enregistre rien, une nouvelle analyse la mettra donc à jour. Les faits lus dans le
+  règlement (`critical-fields`) ne changent pas. Chaque correction est au journal d'audit (`project.deadline`).
 
 ---
 

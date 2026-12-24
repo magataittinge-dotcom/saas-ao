@@ -1,7 +1,6 @@
 import { heureLisible } from '@/lib/carteAO'
 import { useQuery } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
-import { Sigle } from '@/components/common/Sigle'
 import { Carte, TitreCarte } from '@/components/ui/carte'
 import { cn } from '@/lib/utils'
 import { lireDate } from '@/lib/dateParis'
@@ -29,7 +28,8 @@ function formatFr(iso: string): string {
 
 /**
  * C20 — rétro-planning auto : timeline verticale sobre dérivée des dates
- * du DCE (visite obligatoire → questions → dépôt recommandé J−1 → deadline).
+ * du DCE (visite obligatoire → questions → dépôt recommandé J−1 → deadline),
+ * et de la date de remise corrigée par l'utilisateur quand il y en a une.
  * Aucune date inventée : une étape sans date n'apparaît pas.
  */
 export default function RetroPlanning({ projectId }: Props) {
@@ -48,7 +48,7 @@ export default function RetroPlanning({ projectId }: Props) {
     <Carte sansMarge className="min-w-0">
       <header className="grid gap-1 border-b border-bord px-5 py-4 sm:px-6">
         <TitreCarte>Rétro-planning</TitreCarte>
-        <p className="text-sm text-fg-2">Les dates lues dans le <Sigle code="RC" />, dans l’ordre.</p>
+        <p className="text-sm text-fg-2">Les dates à tenir, dans l’ordre.</p>
       </header>
       <ol className="grid px-5 py-4 sm:px-6">
         {data.steps.map((step, i) => (

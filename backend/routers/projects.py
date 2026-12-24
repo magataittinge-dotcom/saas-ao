@@ -14,6 +14,7 @@ from models.project import Project, ProjectDocument, PROJECT_DOC_TYPES, TYPES_PI
 from schemas.project import ProjectCreate, ProjectUpdate, ProjectResponse, ProjectDocumentUpdate
 from schemas.document import ProjectDocumentResponse
 from routers.auth import get_auth_user
+from services.echeance import echeance_de, jour_de, saisir
 from services.file_storage import FileStorage
 from services.heure_paris import aujourdhui
 from services.document_processor import DocumentProcessor
@@ -554,6 +555,7 @@ def update_project(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
+    from services.audit_logger import log_action
     from services.cache import org_cache
 
     project = _get_project_or_404(project_id, user.organization_id, db)
@@ -572,14 +574,20 @@ def update_project(
             from datetime import datetime as _datetime
             project.depose_at = _datetime.utcnow()
 
-    for field, value in payload.model_dump(exclude_none=True).items():
+    for field, value in payload.model_dump(exclude_none=True, exclude={"deadline", "deadline_heure"}).items():
         setattr(project, field, value)
+    remise_avant = echeance_de(project)
+    if "deadline" in payload.model_fields_set:             # `null` compris : la date du dossier reprend la main
+        saisir(project, payload.deadline, payload.deadline_heure)
     db.commit()
     db.refresh(project)
-    if project.status != status_before:
+    remise = echeance_de(project)
+    # Une date de remise et un statut changés sont datés et journalisés (avant et après, rien d'autre).
+    if remise != remise_avant:
+        log_action(db, user, "project.deadline", target_type="project", target_id=project_id,
+                   extra={"de": remise_avant, "vers": remise})
+    if project.status != status_before:                    # D16
         org_cache.invalidate(f"dashboard_stats:{user.organization_id}")
-        # D16 — chaque changement de statut est daté et journalisé (ancien et nouveau statut, rien d'autre).
-        from services.audit_logger import log_action
         log_action(db, user, "project.status", target_type="project", target_id=project_id,
                    extra={"de": status_before, "vers": project.status})
     return project
@@ -2199,8 +2207,9 @@ def get_go_no_go_score(
     breakdown: dict[str, dict] = {}
 
     # 1. Time pressure (worth 25 pts)
-    if project.deadline:
-        days = (project.deadline - aujourdhui()).days
+    remise = jour_de(echeance_de(project))
+    if remise:
+        days = (remise - aujourdhui()).days
         if days < 0:
             time_score = 0
             time_msg = "Échéance dépassée"

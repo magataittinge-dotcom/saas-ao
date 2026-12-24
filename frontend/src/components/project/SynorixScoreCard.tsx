@@ -29,10 +29,12 @@ const PENALITES = 'penalites'
 /** Conditions lues dans le profil de l'entreprise (les autres viennent du DCE). */
 const CONDITIONS_DE_PROFIL = new Set(['ca', 'qualifications'])
 
-/** Libellés calmes (1.7) : jamais de verdict alarmant, la décision reste au patron. */
-export function libelleStatut(c: Pick<Composante, 'id' | 'statut'>): string {
-  if (c.statut === 'ok') return CONDITIONS_DE_PROFIL.has(c.id) ? 'Correspond à votre profil' : 'Relevé dans le dossier'
-  return 'À confirmer par vous'
+/** Libellés calmes (1.7) : jamais de verdict alarmant, la décision reste au patron. Un délai sans source se compte depuis une
+ *  date que le dossier ne donne pas (reportée par l'acheteur, venue de l'avis). */
+export function libelleStatut(c: Pick<Composante, 'id' | 'statut'> & Partial<Pick<Composante, 'source'>>): string {
+  if (c.statut !== 'ok') return 'À confirmer par vous'
+  if (c.id === 'delai' && c.source === null) return 'Calculé depuis la date de remise'
+  return CONDITIONS_DE_PROFIL.has(c.id) ? 'Correspond à votre profil' : 'Relevé dans le dossier'
 }
 
 interface Props {

@@ -7,7 +7,7 @@
 // pas repris ici (il n'est affiché nulle part ailleurs) ; les critères de jugement
 // sont rapportés tels que le RC les pondère.
 
-import { etatEcheance, type EcheanceSource } from '@/lib/echeance'
+import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { comptesPieces, libelleComptes, type EntreeStatutPiece } from '@/lib/statutPiece'
 
 export interface SourceFait {
@@ -27,6 +27,7 @@ export interface ProjetCarte {
   name?: string
   deadline?: string | null
   echeance?: EcheanceSource | null
+  echeance_dossier?: EcheanceSource | null
   maitre_ouvrage?: string | null
   selected_lot_name?: string | null
   lots_detectes?: { nom: string }[] | null
@@ -57,6 +58,8 @@ export interface FaitCarte {
   valeur: string
   /** Complément discret : temps restant, date de visite… */
   reste?: string
+  /** Une phrase dessous : ce que dit la source, quand la valeur en est une autre (date de remise corrigée). */
+  note?: string
   /** Source dans le DCE, si elle existe. */
   source?: SourceFait | null
   /** Le fait demande une action de l'utilisateur (ambre). */
@@ -86,6 +89,13 @@ export function dateLongue(iso: string): string {
   const jour = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
   return `${JOURS[jour.getDay()]} ${Number(m[3])} ${MOIS[Number(m[2]) - 1]} ${m[1]}`
 }
+
+/** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre. */
+export const rappelReglement = (r: EcheanceSource): string => `Le règlement indique le ${dateLongue(r.date)}${r.heure ? `, ${r.heure}` : ''}.`
+
+/** Le même jour, et la même heure ou aucune : le règlement dit la même chose, et il donne l'heure et la source. */
+const memeRemise = (suivie: EcheanceSource, reglement: EcheanceSource): boolean =>
+  suivie.date.slice(0, 10) === reglement.date.slice(0, 10) && (!suivie.heure || suivie.heure === reglement.heure)
 
 function tempsRestant(source: EcheanceSource, maintenant: Date): { texte: string; action: boolean } | null {
   const e = etatEcheance(source, maintenant)
@@ -121,20 +131,22 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
     || (projet.lots_detectes?.length ? projet.lots_detectes.map((l) => texteNet(l.nom)).join(' · ') : '')
   if (lots) faits.push({ id: 'lots', libelle: (lots.includes(' · ') ? 'Lots' : 'Lot'), valeur: lots, large: lots.length > 50 })
 
-  // Remise des offres : le champ lu dans le RC (avec sa source) puis l'échéance consolidée de l'AO
-  const remise = champs?.date_limite_remise?.value
-  const echeance: EcheanceSource | null = remise?.date
-    ? { date: remise.date, heure: remise.heure }
-    : projet.echeance?.date ? projet.echeance
-      : projet.deadline ? { date: projet.deadline }
-        : infos.date_limite_reponse ? { date: infos.date_limite_reponse } : null
+  // Remise des offres : le champ lu dans le RC (avec sa source), sauf si l'échéance de l'AO est une autre date (reportée par
+  // l'acheteur, venue de l'avis) : elle s'affiche, et le règlement est rappelé dessous avec sa source.
+  const lue = champs?.date_limite_remise
+  const reglement: EcheanceSource | null = lue?.value?.date ? lue.value : null
+  const suivie = echeanceAO(projet)
+  const corrigee = Boolean(projet.deadline && suivie && !(reglement && memeRemise(suivie, reglement)))
+  const echeance = corrigee ? suivie : reglement ?? suivie
   if (echeance?.date && /^\d{4}-\d{2}-\d{2}/.test(echeance.date)) {
     const reste = tempsRestant(echeance, maintenant)
+    const rappel = corrigee ? reglement ?? projet.echeance_dossier : null
     faits.push({
       id: 'remise', libelle: 'Remise des offres',
       valeur: `${dateLongue(echeance.date)}${echeance.heure ? ` · ${echeance.heure}` : ''}`,
       reste: reste?.texte, action: reste?.action,
-      source: remise ? champs?.date_limite_remise?.source ?? null : null,
+      note: rappel ? rappelReglement(rappel) : undefined,
+      source: reglement ? lue?.source ?? null : null,
     })
   }
 

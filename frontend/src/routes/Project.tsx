@@ -3,11 +3,12 @@ import { QueryClientContext } from '@tanstack/react-query'
 import { Link, useParams, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { useProject } from '@/hooks/useProject'
 import { prechargerDonneesEtape, prechargerEtape } from '@/lib/prechargementAO'
+import { RemiseAO } from '@/components/project/RemiseAO'
 import { StepProgress, segmentDeEtape } from '@/components/project/StepProgress'
 import { lotUniqueDuDossier } from '@/lib/lotUnique'
-import { actionEtape, libelleRemise, quandRemise } from '@/lib/intelligence/action'
+import { actionEtape, quandRemise } from '@/lib/intelligence/action'
 import { lectureAO } from '@/lib/etatAO'
-import { acheteurCourt, niveauRemise, quandCourt } from '@/lib/mesAO'
+import { acheteurCourt } from '@/lib/mesAO'
 import { dossierLu } from '@/lib/dossierLu'
 import { AIDE_ETAPES, AideEtapeContexte, LectureNonFaite, SqueletteEtape, SqueletteFil } from '@/components/etape'
 import { MettreAJourStatut } from '@/components/common/MettreAJourStatut'
@@ -15,7 +16,6 @@ import { AplatCede, Bouton } from '@/components/ui/bouton'
 import { AOIntrouvable } from '@/components/public/EcransEtat'
 import { EtatErreur, EtatRequete } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
-import { PastilleEtat } from '@/components/ui/pastille'
 import { Squelette } from '@/components/ui/squelette'
 import type { Project as ProjetAO } from '@/types'
 
@@ -79,10 +79,7 @@ function PageAO({ project }: { project: ProjetAO }) {
   const [statut, setStatut] = useState(false)
   const segment = pathname.match(/^\/projects\/[^/]+\/(\w+)/)?.[1] ?? ''
   const lecture = lectureAO(project)
-  const niveau = niveauRemise(project)
-  const quand = quandCourt(project)
-  // Une seule alerte de date (jury, tour 1 : la remise passée était dite deux fois, pastille rouge ET bandeau). Remise
-  // passée : le bandeau la dit, avec la date et la seule action permise ; la pastille ne s'affiche pas. Sinon : la pastille.
+  // Remise passée : le bandeau la dit, avec la date et la seule action permise. Sinon : la pastille de RemiseAO.
   const remisePassee = lecture.etat === 'a_mettre_a_jour'
   // Le dialogue de statut, depuis la page : remise passée, AO déposé, ou AO gagné ou perdu (« Corriger le résultat », D16).
   const actionStatut = lecture.action.statut ? lecture.action.verbe : lecture.correction
@@ -98,13 +95,7 @@ function PageAO({ project }: { project: ProjetAO }) {
           {contexte && <span data-nom-ao-tel="" className="block text-base font-semibold text-fg min-[769px]:hidden">{project.name}</span>}
           {contexte || project.name}
         </p>
-        {lecture.echeance.etat !== 'sans_date' && !remisePassee && (
-          <PastilleEtat sens={lecture.etat === 'termine' ? 'gris' : niveau === 'rouge' ? 'rouge' : niveau === 'ambre' ? 'ambre' : 'gris'} icone={lecture.etat === 'termine' || niveau === 'neutre' ? null : undefined}
-            // une phrase, pas un nombre isolé : chiffres proportionnels (jury, tour 3 : « Remise dans 2 1 jours · … 1 4 h »)
-            className="![font-variant-numeric:proportional-nums]">
-            {libelleRemise(lecture.echeance)}{quand ? ` · ${quand}` : ''}
-          </PastilleEtat>
-        )}
+        <RemiseAO projet={project} />
       </div>
 
       {/* Le fil des étapes défile avec la page : collé, il recouvrait le contenu et les messages d'erreur (G3). */}

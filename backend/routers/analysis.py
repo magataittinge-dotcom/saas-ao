@@ -1161,6 +1161,23 @@ def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = Fals
     return champs
 
 
+def _champs_a_l_echeance(db: Session, project: Project) -> dict:
+    """Les champs critiques, avec la date de remise retenue quand ce n'est pas celle du dossier (remise reportée) : le score et
+    le rétro-planning la suivent, le dernier jour des questions aussi s'il se compte depuis la remise."""
+    champs = _champs_critiques_lus(db, project)               # D-05 : lecture pure
+    lue = (champs.get("date_limite_remise") or {}).get("value") or {}
+    if project.deadline is None or (lue.get("date") == project.deadline.isoformat()
+                                    and project.deadline_heure in (None, lue.get("heure"))):
+        return champs
+    from routers.points_eclaircir import lire_date_questions
+    from services.echeance import echeance_de
+    champs = {**champs, "date_limite_remise": {"value": echeance_de(project), "source": None}}
+    questions = lire_date_questions(db, project)
+    if questions["regle"] == "relative" and questions["date"]:
+        champs["date_limite_questions"] = {"value": questions["date"], "source": None}
+    return champs
+
+
 @router.get("/{project_id}/critical-fields")
 def get_critical_fields(
     project_id: str,
@@ -1206,9 +1223,8 @@ def get_retroplanning(
     from services.retroplanning import build_retroplanning
 
     project = _get_project_or_404(project_id, user.organization_id, db)
-    champs_critiques = _champs_critiques_lus(db, project)   # D-05 : lecture pure
     from services.extrait import extraits_lisibles
-    return extraits_lisibles({"lot": project.selected_lot, "steps": build_retroplanning(champs_critiques)})
+    return extraits_lisibles({"lot": project.selected_lot, "steps": build_retroplanning(_champs_a_l_echeance(db, project))})
 
 
 @router.get("/{project_id}/synorix-score")
@@ -1224,7 +1240,7 @@ def get_synorix_score(
     from services.synorix_score import build_score
 
     project = _get_project_or_404(project_id, user.organization_id, db)
-    champs_critiques = _champs_critiques_lus(db, project)   # D-05 : lecture pure
+    champs_critiques = _champs_a_l_echeance(db, project)
 
     memoire_config = db.query(MemoireConfig).filter(
         MemoireConfig.organization_id == user.organization_id,

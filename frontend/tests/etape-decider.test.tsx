@@ -181,5 +181,6 @@ test('Décider : décision, trésorerie et rétro-planning en Carte du système
   assert.match(decision, /data-decision="aller"/)
   assert.match(decision, /<Sigle code="DCE" \/>/)
   assert.match(sansCommentaires(lire('src/components/project/TresorerieCard.tsx')), /<Sigle code="CCAP" \/>/)
-  assert.match(sansCommentaires(lire('src/components/project/RetroPlanning.tsx')), /<Sigle code="RC" \/>/)
+  // des dates du règlement et une date de remise que l'utilisateur a pu corriger : le sous-titre ne les dit plus « lues dans le RC »
+  assert.match(sansCommentaires(lire('src/components/project/RetroPlanning.tsx')), /Les dates à tenir, dans l’ordre\./)
 })
