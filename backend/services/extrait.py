@@ -30,6 +30,12 @@ _TITRE = re.compile(
 _POINTILLES = re.compile(r"(?:\s*[.…·]){4,}")          # points de conduite d'un sommaire
 _FIN_DE_PHRASE = re.compile(rf"[.!?](?=\s+[{_MAJ}0-9«\"“(])")
 _FINIT_PHRASE = re.compile(r"[.!?…»\"”)]$")
+# Un nombre en tête d'une fenêtre a pu être coupé (« 16/02/2027 » se lirait « 6/02/2027 ») : seul le numéro d'un article se garde.
+_NUMERO_D_ARTICLE = re.compile(
+    rf"\d{{1,2}}(?:\.\d{{1,2}}){{0,3}}[.)]?\s*(?:[-–—:]\s*)?"
+    rf"(?!(?i:janv|f[ée]v|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|d[ée]c))[{_MAJ}]"
+)
+_NOMBRE_EN_TETE = re.compile(r"\d\S*(?:\s+\d{3}(?!\d))*\s*[%€]?")
 
 
 def _derniere_fin_de_phrase(texte: str, apres: int, avant: int) -> Optional[int]:
@@ -84,13 +90,14 @@ def extrait_lisible(texte: Optional[str], limite: int = LIMITE) -> Optional[str]
     # 2. Le début : au milieu d'une phrase, on repart après la phrase précédente si elle finit avant le fait,
     #    sinon on retire le premier mot (souvent coupé) et l'extrait commence par « … ».
     prefixe = ""
-    if debut == 0 and morceau and not (morceau[0].isupper() or morceau[0].isdigit() or morceau[0] in "«\"“(◼•-–"):
+    nombre = morceau[:1].isdigit() and fenetre and not _NUMERO_D_ARTICLE.match(morceau)
+    if debut == 0 and morceau and (nombre or not (morceau[0].isupper() or morceau[0].isdigit() or morceau[0] in "«\"“(◼•-–")):
         fin_phrase = _derniere_fin_de_phrase(morceau, 1, min(_DEBUT_SUR, centre)) if fenetre else None
         if fin_phrase is not None and fin_phrase < len(morceau):
             morceau = morceau[fin_phrase:].lstrip()
         else:
             if fenetre and " " in morceau:
-                morceau = morceau.split(" ", 1)[1].lstrip(" ,;:–—-")
+                morceau = (_NOMBRE_EN_TETE.sub("", morceau, count=1) if nombre else morceau.split(" ", 1)[1]).lstrip(" ,;:–—-")
             prefixe = "… "
 
     # 3. La fin : à la fin d'une phrase, sinon au dernier mot entier suivi de « … ».
