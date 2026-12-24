@@ -39,7 +39,6 @@ export function ImportDialog({ ouvert, onClose, onImported }: ImportDialogProps)
       const { data } = await api.post<{ extracted: Record<string, unknown>; fields_count: number }>(
         '/memoire-config/import',
         fd,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
       )
       return data
     },

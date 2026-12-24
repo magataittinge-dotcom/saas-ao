@@ -268,7 +268,7 @@ export default function CasesDepot({ rubrique, apresValidation, disposition = 'g
       const form = new FormData()
       for (const f of acceptes) form.append('fichiers', f as File)
       const { data } = await api.post<{ resultats: { nom: string; accepte: boolean; statut?: number; detail?: string }[] }>(
-        `/entreprise/depots/${caseId}`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+        `/entreprise/depots/${caseId}`, form)
       const refuses = data.resultats.filter((r) => !r.accepte).map((r) => `${r.nom} : ${messageRefus(r.statut, r.detail)}`)
       setErreurs((e) => ({ ...e, [caseId]: [...refus.map((r) => `${r.nom} : ${r.message}`), ...refuses].join(' ') || null }))
     } catch (e) {

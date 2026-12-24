@@ -21,9 +21,7 @@ export const uploadService = {
     if (issuedDate) formData.append('issued_date', issuedDate)
     if (expiryDate) formData.append('expiry_date', expiryDate)
 
-    const { data } = await api.post<Document>('/documents', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    const { data } = await api.post<Document>('/documents', formData)
     return data
   },
 
@@ -42,7 +40,6 @@ export const uploadService = {
       `/projects/${projectId}/documents`,
       formData,
       {
-        headers: { 'Content-Type': 'multipart/form-data' },
         timeout: 30 * 60 * 1000,
         onUploadProgress: onUploadProgress
           ? (e) => onUploadProgress({ loaded: e.loaded ?? 0, total: e.total ?? file.size })

@@ -110,7 +110,7 @@ export default function StyleEntreprise() {
     mutationFn: async (f: File) => {
       const fd = new FormData()
       fd.append('file', f)
-      return (await api.post<ReponseStyle>('/entreprise/style', fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 })).data
+      return (await api.post<ReponseStyle>('/entreprise/style', fd, { timeout: 120_000 })).data
     },
     onSuccess: (r) => { queryClient.setQueryData(['style-entreprise'], r); setDialogue(false) },
     onError: (err) => setErreur(detailErreur(err, 'Le style n’a pas pu être relevé. Rien n’a été décompté ; réessayez dans un instant.')),

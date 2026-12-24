@@ -5,12 +5,9 @@ import axios from 'axios'
 const isProd = import.meta.env.PROD
 export const API_URL = isProd ? (import.meta.env.VITE_API_URL || '') : ''
 
-export const api = axios.create({
-  baseURL: `${API_URL}/api`,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-})
+// Aucun Content-Type par défaut : axios écrit JSON pour un objet, le navigateur écrit celui d'un fichier. Un JSON imposé ici
+// changeait tout fichier déposé en « {"file":{}} », refusé par le serveur (tests/depot-de-fichier.test.ts).
+export const api = axios.create({ baseURL: `${API_URL}/api` })
 
 // Token provider — set synchronously by useSyncUser before any route renders
 let _getToken: (() => Promise<string | null>) | null = null
