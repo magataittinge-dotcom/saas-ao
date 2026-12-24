@@ -1,19 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, HelpCircle } from 'lucide-react'
 import { api } from '@/services/api'
-import type { CritereJugement } from '@/types'
+import type { CritereJugement, SourceFait } from '@/types'
 
 // ── Types (miroir de services/critical_fields.py) ────────────────────────────
 
-export interface FieldSource {
-  document: string
-  page: number | null
-  excerpt: string | null
-}
-
 interface Field<T> {
   value: T | null
-  source: FieldSource | null
+  source: SourceFait | null
 }
 
 export interface CriticalFieldsPayload {
@@ -30,7 +24,7 @@ export interface CriticalFieldsPayload {
 
 interface Props {
   projectId: string
-  onOpenSource: (source: FieldSource) => void
+  onOpenSource: (source: SourceFait) => void
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -41,7 +35,7 @@ function formatFr(iso: string): string {
   return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-function SourceLink({ source, onOpen }: { source: FieldSource | null; onOpen: (s: FieldSource) => void }) {
+function SourceLink({ source, onOpen }: { source: SourceFait | null; onOpen: (s: SourceFait) => void }) {
   if (!source) return null
   return (
     <button
@@ -84,7 +78,7 @@ function Tile({ icon, label, accent, wide, children }: {
  * « Trésorerie du marché » (V3). Chaque champ garde
  * sa source cliquable ; un champ absent du DCE est absent de la grille.
  */
-export function CriticalBannerVue({ data, onOpenSource }: { data: CriticalFieldsPayload; onOpenSource: (s: FieldSource) => void }) {
+export function CriticalBannerVue({ data, onOpenSource }: { data: CriticalFieldsPayload; onOpenSource: (s: SourceFait) => void }) {
   const f = data.fields
 
   const tiles: React.ReactNode[] = []

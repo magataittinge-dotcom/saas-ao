@@ -12,8 +12,8 @@ import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
 import { annoncer } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
-import { api, getSignedFileUrl } from '@/services/api'
-import { type FieldSource, type CriticalFieldsPayload } from '@/components/project/CriticalBanner'
+import { api } from '@/services/api'
+import { type CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import { CarteAO30sVue, useFaitsAO, useFaitsAOEnLecture } from '@/components/project/CarteAO30s'
 import PointsAEclaircir from '@/components/project/PointsAEclaircir'
 import AVerifierAvantEngagement from '@/components/project/AVerifierAvantEngagement'
@@ -30,14 +30,15 @@ import TresorerieCard from '@/components/project/TresorerieCard'
 import SynorixScoreCard from '@/components/project/SynorixScoreCard'
 import RetroPlanning from '@/components/project/RetroPlanning'
 import PanneauSource, { type SelectionSource } from '@/components/project/source/PanneauSource'
+import { voirLeFait } from '@/components/project/source/voirLeFait'
 import VueTableau, { enAncreTableur } from '@/components/project/source/VueTableau'
-import { pageCitee, reponseDeChamp } from '@/lib/ancre'
+import { pageCitee } from '@/lib/ancre'
 import { precharger, abandonner } from '@/services/sources'
 import { useVisible } from '@/hooks/useVisible'
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import { useMedia } from '@/hooks/useMedia'
-import type { Project, ComplianceItem, ComplianceCategory, ProjectDocument } from '@/types'
+import type { Project, ComplianceItem, ComplianceCategory, ProjectDocument, SourceFait } from '@/types'
 import { useCompleteStep } from '@/hooks/useProject'
 import { messageErreur } from '@/lib/erreurs'
 import { MSG_PLAFOND_DUR } from '@/lib/coutAnalyse'
@@ -48,7 +49,6 @@ import { phraseDocumentsAnalyses, phraseExigences, repartirDocuments, titresDeta
 import { PASSAGE_INTROUVABLE, trouverPieceCitee } from '@/lib/pieceCitee'
 import { lectureNonDemarree } from '@/lib/lectureNonDemarree'
 import { lotOuvert, pourLeLot, travaux } from '@/lib/lotsSuivis'
-import { ouvrirOngletExterne } from '@/lib/adresseSure'
 
 const ANALYSIS_STEPS: StepDescriptor[] = [
   { key: 'preparation',     label: 'Analyse des documents',      estimated_s: 2 },
@@ -112,24 +112,10 @@ export default function StepAnalysis({ project }: Props) {
   const nombrePagesDe = (nomPiece: string | null | undefined): number | null =>
     (nomPiece ? projectDocs.find((d) => d.file_name === nomPiece)?.page_count : null) ?? null
 
-  // C5 — ouvrir la source exacte d'un champ du bandeau critique (ni ancre ni images serveur :
-  // la page citée par l'analyse dans le document, et l'extrait tel quel).
-  const openFieldSource = async (src: FieldSource) => {
-    const doc = projectDocs.find(d => d.file_name === src.document)
-    if (!doc) { annoncer(PASSAGE_INTROUVABLE, 'erreur'); return }
-    if (doc.file_url.startsWith('http')) { ouvrirOngletExterne(doc.file_url); return }
-    try {
-      const origine = await getSignedFileUrl(doc.file_url)
-      const pdfRel = [doc.file_url, doc.pdf_preview_url].find((u) => u && u.toLowerCase().endsWith('.pdf')) ?? null
-      const pdf = pdfRel === null ? null : pdfRel === doc.file_url ? origine : await getSignedFileUrl(pdfRel)
-      setSelection({
-        type: 'champ', nombrePages: doc.page_count ?? null,
-        reponse: reponseDeChamp(doc, { page: src.page, excerpt: src.excerpt }, { pdf, origine }),
-      })
-    } catch {
-      // 1.16 — ce qui n'a pas abouti est dit, là où l'on regarde (le clic est au milieu d'un long écran)
-      annoncer('Le document source n’a pas pu s’ouvrir. Réessayez dans un instant.', 'erreur')
-    }
+  // C5 — la source d'un fait du marché. 1.16 — introuvable, elle est dite introuvable là où l'on regarde (le clic est au milieu d'un
+  // long écran).
+  const openFieldSource = (source: SourceFait) => {
+    if (!voirLeFait(project.id, source, documentsLus ? projectDocs : undefined, setSelection)) annoncer(PASSAGE_INTROUVABLE, 'erreur')
   }
 
   // Ouvrir la source d'une exigence : le panneau lit l'ancre auprès du serveur (au premier clic
@@ -393,7 +379,6 @@ export default function StepAnalysis({ project }: Props) {
     </BarreEtape>
   )
 
-  const voirSource = (src: FieldSource) => { void openFieldSource(src) }
   // Les faits du marché, remise des offres et pièces comprises (la bande de quatre cases égales est partie : une date, une
   // phrase, un compteur et un nombre n'ont pas la même nature, et « 448 exigences » n'est pas ce qui décide).
   const marche = faits.filter((f) => ['acheteur', 'objet', 'lots', 'remise', 'criteres', 'delai', 'pieces'].includes(f.id))
@@ -425,15 +410,15 @@ export default function StepAnalysis({ project }: Props) {
         </SectionEtape>
         {marche.length > 0 && (
           <SectionEtape titre="Le marché en bref">
-            <CarteAO30sVue faits={marche} titre={null} onOpenSource={voirSource} />
+            <CarteAO30sVue faits={marche} titre={null} onOpenSource={openFieldSource} />
           </SectionEtape>
         )}
       </div>
 
-      <ChangementsAcheteur points={changes} exigences={desAdditifs} onVoir={voirSource}
+      <ChangementsAcheteur points={changes} exigences={desAdditifs} onVoir={openFieldSource}
         onVoirExigences={(piece) => { setSearch(piece); allerA(idExigences) }} />
 
-      <AVerifierAvantEngagement points={aVerifier} onVoir={voirSource} onVoirPenalites={voirTresorerie} />
+      <AVerifierAvantEngagement points={aVerifier} onVoir={openFieldSource} onVoirPenalites={voirTresorerie} />
 
       {/* ── TRÉSORERIE (C19) + RÉTRO-PLANNING (C20) : cartes sœurs, mêmes têtes, même hauteur (jury, tour 3) ── */}
       <SectionEtape titre="Trésorerie et calendrier" colonnes={2} classeContenu="md:[&>*:only-child]:col-span-2">
@@ -441,7 +426,7 @@ export default function StepAnalysis({ project }: Props) {
         <RetroPlanning projectId={project.id} />
       </SectionEtape>
 
-      <PointsAEclaircir project={project} onOpenSource={voirSource} />
+      <PointsAEclaircir project={project} onOpenSource={openFieldSource} />
 
       {/* ── LISTE | PANNEAU « Voir dans le dossier » (ordinateur : côte à côte ; téléphone : feuille) ── */}
       <SectionEtape
@@ -517,7 +502,6 @@ export default function StepAnalysis({ project }: Props) {
           </div>
           {selection && (
             <PanneauSource
-              key={selection.type === 'exigence' ? selection.id : `champ-${selection.reponse.doc_id}-${selection.reponse.page}`}
               selection={selection}
               onFermer={fermerSelection}
               rendreTableur={(reponse) => selection.type === 'exigence'

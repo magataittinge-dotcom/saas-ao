@@ -2,6 +2,7 @@
 image WebP, isolation par organisation, débit. Textes inventés."""
 import hashlib
 import io
+from datetime import datetime
 
 import pytest
 from fastapi import Request
@@ -407,12 +408,91 @@ def test_une_autre_organisation_ne_recoit_aucune_url_signee(client, en_tant_que_
     assert r.status_code == 404 and "sig=" not in r.text
 
 
+# ─── Un fait du marché : son passage, cherché au clic ─────────────────────────
+
+FAIT = "/api/projects/p-src/passage"
+
+
+def _fait(client, document="cctp.pdf", extrait=P1, page=None):
+    return client.post(FAIT, json={"document": document, "extrait": extrait, "page": page})
+
+
+def test_le_passage_d_un_fait_est_cherche_dans_sa_piece(client, db_session, test_org, dossier):
+    r = _fait(client)
+    lu = r.json()
+    assert (r.status_code, lu["niveau"], lu["page"], lu["doc_id"], lu["citation"]["passage"]) == (200, "passage", 2, "d-src", P1)
+    assert lu["rects"] and lu["document"]["nom"] == "cctp.pdf" and "sig=" in lu["document"]["url"]
+    assert "no-store" in r.headers["cache-control"]
+    # le même que celui d'une exigence qui cite ce passage
+    assert {k: v for k, v in lu.items() if k != "document"} == {k: v for k, v in client.get("/api/sources/e1").json().items() if k != "document"}
+    # l'extrait montré à l'écran, avec ses points de suspension
+    assert _fait(client, extrait="… extérieures seront livrées avec leurs vitrages…").json()["page"] == 2
+
+
+@pytest.mark.parametrize("extrait,page,attendu", [
+    ("Phrase qui n'existe nulle part ici", None, ("aucun", None)),
+    ("Phrase qui n'existe nulle part ici", 2, ("page", 2)),
+    ("Phrase qui n'existe nulle part ici", 40, ("aucun", None)),       # une page que la pièce n'a pas
+    ("", 2, ("page", 2)),
+    ("", None, ("aucun", None)),
+])
+def test_un_passage_non_retrouve_ne_s_invente_pas(client, dossier, extrait, page, attendu):
+    lu = _fait(client, extrait=extrait, page=page).json()
+    assert (lu["niveau"], lu["page"]) == attendu and lu["rects"] == [] and lu["document"]["url"]
+
+
+def test_une_piece_qui_n_est_pas_au_dossier(client, dossier):
+    r = _fait(client, document="autre.pdf")
+    assert (r.status_code, r.json()["detail"]) == (404, "Passage introuvable dans le dossier.")
+
+
+def test_deux_pieces_du_meme_nom_celle_ou_se_lit_le_passage(client, db_session, dossier):
+    (dossier.parent / "ancien.pdf").write_bytes(pdf_texte([P2]))
+    db_session.add(ProjectDocument(id="d-0", project_id="p-src", type="cctp", file_name="cctp.pdf", file_url="/uploads/projects/p-src/ancien.pdf",
+                                   uploaded_at=datetime(2020, 1, 1)))
+    db_session.commit()
+    assert (_fait(client).json()["doc_id"], _fait(client, extrait="Phrase absente des deux pièces").json()["doc_id"]) == ("d-src", "d-0")
+
+
+def test_un_tableur_n_a_pas_de_page(client, db_session, dossier):
+    db_session.add(ProjectDocument(id="d-xls", project_id="p-src", type="dpgf_template", file_name="prix.xlsx", file_url="/uploads/projects/p-src/prix.xlsx"))
+    db_session.commit()
+    lu = _fait(client, document="prix.xlsx").json()
+    assert (lu["format"], lu["niveau"], lu["document"]["url"]) == ("tableur", "aucun", None)
+
+
+@pytest.mark.parametrize("raison,statut", [("attente", 503), ("indisponible", 503), ("delai", 200)])
+def test_un_fait_quand_la_lecture_des_pdf_ne_repond_pas(client, dossier, monkeypatch, raison, statut):
+    def refuse(*a, **k):
+        raise TravailPdfiumEchoue(raison, "")
+    monkeypatch.setattr(pdfium_processus, "executer", refuse)
+    r = _fait(client, page=2)
+    assert r.status_code == statut
+    if statut == 200:
+        assert (r.json()["niveau"], r.json()["page"]) == ("page", 2)
+
+
+def test_un_fait_dans_une_piece_illisible_ou_perdue_n_est_jamais_une_erreur(client, dossier):
+    dossier.write_bytes(b"pas un pdf")
+    assert (_fait(client, page=2).json()["niveau"], _fait(client).json()["niveau"]) == ("page", "aucun")
+    dossier.unlink()
+    lu = _fait(client, page=2).json()
+    assert (lu["niveau"], lu["document"]["url"]) == ("aucun", None)
+
+
+def test_un_fait_d_une_autre_organisation_404_et_rien_n_est_lu(en_tant_que_b, dossier, monkeypatch):
+    appels = []
+    monkeypatch.setattr(pdfium_processus, "executer", lambda *a, **k: appels.append(1))
+    r = _fait(en_tant_que_b())
+    assert r.status_code == 404 and appels == [] and "sig=" not in r.text
+
+
 # ─── débit ────────────────────────────────────────────────────────────────────
 
 def test_limite_de_debit_sur_les_routes(client, dossier):
     from services.rate_limit import limiter
     cles = [k for k in limiter._route_limits if k.startswith("routers.sources.")]
-    assert sorted(cles) == ["routers.sources.apercu", "routers.sources.lire_ancre", "routers.sources.tableau"]
+    assert sorted(cles) == ["routers.sources.apercu", "routers.sources.chercher_passage", "routers.sources.lire_ancre", "routers.sources.tableau"]
     limiter.enabled = True
     try:
         limiter.reset()

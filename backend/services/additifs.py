@@ -295,15 +295,16 @@ def _change(traces: dict, fait: str, lire: Lecteur, propose: Any, connue: Any, p
         if lire(propose, connue, texte) is None:
             del traces[fait]
             return (connue,)
-    traces[fait] = {"piece": piece, "extrait": lu[1], "avant": connue}
+    traces[fait] = {"source": {"document": piece, "page": None, "excerpt": lu[1]}, "avant": connue}
     return lu[:1]
 
 
 def corriger(infos: Optional[dict], criteres: Optional[list], lectures: Iterable[dict]) -> tuple[dict, list]:
     """Les faits et les critères du marché, corrigés par ce que l'IA a lu des additifs, du plus ancien au plus récent.
 
-    `infos["additifs"]` garde, pour chacun, l'additif qui le change, le passage qui le dit et la valeur que donnait le dossier, sans aucun
-    additif : {"date_limite_reponse": {"piece": "Additif n°1.pdf", "extrait": "… reportée au 17/01/2027 à 12h00", "avant": "2027-01-10"}}."""
+    `infos["additifs"]` garde, pour chacun, l'additif qui le change et le passage qui le dit (écrits comme la source d'un champ critique), et
+    la valeur que donnait le dossier, sans aucun additif : {"date_limite_reponse": {"source": {"document": "Additif n°1.pdf", "page": None,
+    "excerpt": "… reportée au 17/01/2027 à 12h00"}, "avant": "2027-01-10"}}."""
     infos, criteres = dict(infos or {}), criteres or []
     traces = dict(infos.pop(CLE_INFOS, None) or {})
     for lecture in lectures:
@@ -336,6 +337,6 @@ def date_des_questions(infos: Optional[dict]) -> Optional[dict]:
 
 
 def source(infos: Optional[dict], fait: str) -> Optional[dict]:
-    """La source d'un fait qu'un additif a changé, écrite comme celles des champs critiques ; None s'il vient du dossier."""
+    """La source d'un fait qu'un additif a changé ; None s'il vient du dossier."""
     trace = ((infos or {}).get(CLE_INFOS) or {}).get(fait)
-    return {"document": trace["piece"], "page": None, "excerpt": trace["extrait"]} if trace else None
+    return trace["source"] if trace else None

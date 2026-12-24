@@ -6,7 +6,7 @@ import type { EntreeSommaire } from '@/lib/memoireSections'
 import {
   bilanCriteres, libelleSousCritere, parSection, type RattachementCriteres,
 } from '@/lib/memoireCriteres'
-import type { SourceChamp } from '@/hooks/useSourceChamp'
+import type { SourceFait } from '@/types'
 import { bilanARefaire, etatDe, type EtatsSections } from '@/lib/memoireEtats'
 
 interface Props {
@@ -16,8 +16,8 @@ interface Props {
   /** E1 — sous-critères du RC rattachés à chaque partie, et ceux à couvrir (null = pas encore lu). */
   criteres?: RattachementCriteres | null
   /** Source des critères dans le règlement : « Voir dans le dossier » des sous-critères à couvrir. */
-  sourceCriteres?: SourceChamp | null
-  onOpenSource?: (source: SourceChamp) => void
+  sourceCriteres?: SourceFait | null
+  onOpenSource?: (source: SourceFait) => void
   /** Sous 1 280 px : le sommaire se replie (fermé par défaut) au-dessus du document au lieu d'être collé à gauche. */
   repliable?: boolean
   /** E3 — parties que le patron a marquées « À refaire ». */

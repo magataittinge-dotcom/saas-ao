@@ -6,10 +6,12 @@ import assert from 'node:assert/strict'
 import { lire, sansCommentaires } from './outils/sources'
 
 test('pièce ouverte dans un onglet : noopener et noreferrer, http(s) seulement', () => {
+  // Un seul chemin ouvre la pièce d'un fait, et les trois écrans qui en montrent passent par lui.
+  assert.match(sansCommentaires(lire('src/components/project/source/voirLeFait.ts')), /ouvrirOngletExterne\(piece\.file_url\)/)
   for (const f of ['src/routes/project/StepAnalysis.tsx', 'src/components/memoire/RelectureMemoire.tsx', 'src/hooks/useSourceChamp.tsx']) {
     const src = sansCommentaires(lire(f))
-    assert.doesNotMatch(src, /window\.open\(doc\.file_url, '_blank'\)/, f)
-    assert.match(src, /ouvrirOngletExterne\(doc\.file_url\)/, f)
+    assert.doesNotMatch(src, /window\.open\(/, f)
+    assert.match(src, /voirLeFait\(/, f)
   }
 })
 

@@ -11,12 +11,16 @@ GET /api/sources/{exigence_id}/tableau
     Tableur (DPGF, BPU, DQE) : l'en-tête et une fenêtre de lignes autour de la ligne citée, en
     texte, tels que le fichier les contient (aucun calcul). Même sécurité ; lecture bornée dans
     le processus plafonné en mémoire et à délai.
+POST /api/projects/{project_id}/passage
+    La même ancre pour un fait du marché (remise, pénalités, changement d'un additif…), cherchée au
+    clic dans la pièce qui le dit. Rien n'est rangé.
 
 Sécurité by-design :
 - l'exigence doit appartenir à un projet (non supprimé) de l'organisation de l'utilisateur,
   sinon 404 — indistinguable d'une exigence inexistante ;
 - la pièce lue est celle de l'ancre, retrouvée DANS le même projet, et son fichier doit se
-  trouver sous uploads/ ; le client ne donne ni chemin, ni texte, ni numéro de page ;
+  trouver sous uploads/ ; le client ne donne ni chemin, ni texte, ni numéro de page (pour un fait,
+  ceux que l'écran lui a montrés : le nom se cherche parmi les pièces de l'AO, l'extrait dans la pièce) ;
 - aucun texte du DCE dans l'URL (B26) ; le PDF n'est jamais réécrit (B17) : on le rend ;
 - limite de débit par organisation (rendu = endpoint coûteux) ; largeur bornée et ramenée à
   quelques paliers (moins d'entrées de cache, rendu borné) ;
@@ -31,7 +35,8 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session, defer
 
 from database import get_db, rendre_connexion
 from models.compliance_item import ComplianceItem
@@ -40,19 +45,24 @@ from models.user import User
 from routers.auth import get_auth_user
 from services import ancres_projet, file_storage, pdf_positions, pdfium_processus, tableur_ancre
 from services.cache_apercus import cache_par_defaut
+from services.pdf_ancre import calculer_ancres
 from services.pdf_lecture import PdfIllisible
 from services.pdf_rendu import RenduRefuse, rendre_page_webp
 from services.pdfium_processus import TravailPdfiumEchoue
+from services.pieces_recues import pieces_recues
+from services.project_access import get_owned_project
 from services.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+du_dossier = APIRouter()          # montée sous /api/projects
 
 LIMITE_ANCRE = "120/minute"
 LIMITE_APERCU = "300/minute"      # le front précharge les passages des exigences visibles
 LIMITE_TABLEAU = "120/minute"
 DELAI_TABLEAU_S = 20              # lecture d'une fenêtre de tableur, dans le processus plafonné
+DELAI_PASSAGE_S = 30              # un passage dans une pièce
 
 # Largeurs d'image servies (px) : la demande est ramenée au palier supérieur.
 PALIERS_LARGEUR = (480, 720, 960, 1280, 1600)
@@ -109,7 +119,11 @@ def _repli(db: Session, item: ComplianceItem) -> dict:
     page = item.source_page if cite and item.source_page and item.source_page >= 1 else None
     if piece is None or page is None or ancres_projet.chemin_pdf(piece) is None:
         return ancres_projet.ancre_aucune(piece.id if piece else None)
-    return {"version": 1, "doc_id": piece.id, "page": page, "rotation": 0, "rects": [],
+    return _ancre_page(piece.id, page)
+
+
+def _ancre_page(piece_id: str, page: int) -> dict:
+    return {"version": 1, "doc_id": piece_id, "page": page, "rotation": 0, "rects": [],
             "niveau": "page", "citation": None}
 
 
@@ -127,17 +141,19 @@ def _url_signee(chemin: Optional[Path], org_id: str) -> Optional[str]:
 
 
 def _document_de(db: Session, item: ComplianceItem, ancre: dict, org_id: str) -> Optional[dict]:
-    """Le document à montrer à l'écran : ``url`` = le PDF (celui de la pièce, ou son PDF converti
-    pour un Word ; None s'il n'y en a pas), ``origine`` = la pièce déposée (lien « Ouvrir la
-    pièce »). La pièce est celle de l'ancre, retrouvée DANS le projet de l'exigence ; None si
-    elle n'y est pas."""
+    """La pièce est celle de l'ancre, retrouvée DANS le projet de l'exigence ; None si elle n'y est pas."""
     if not ancre.get("doc_id"):
         return None
     piece = (db.query(ProjectDocument)
              .filter(ProjectDocument.id == ancre["doc_id"],
                      ProjectDocument.project_id == item.project_id).first())
-    if piece is None:
-        return None
+    return _document(piece, org_id) if piece else None
+
+
+def _document(piece: ProjectDocument, org_id: str) -> dict:
+    """Le document à montrer à l'écran : ``url`` = le PDF (celui de la pièce, ou son PDF converti
+    pour un Word ; None s'il n'y en a pas), ``origine`` = la pièce déposée (lien « Ouvrir la
+    pièce »)."""
     origine = None
     if piece.file_url and not piece.file_url.lower().startswith("http"):
         origine = _url_signee(file_storage.UPLOADS_ROOT / piece.file_url.removeprefix("/uploads/").lstrip("/"),
@@ -150,6 +166,13 @@ def _document_de(db: Session, item: ComplianceItem, ancre: dict, org_id: str) ->
 
 # ─── A5 : l'ancre ─────────────────────────────────────────────────────────────
 
+def _reponse(ancre: dict, document: Optional[dict]) -> JSONResponse:
+    """Une copie : l'ancre rangée en base ne reçoit jamais le cadrage ni les URLs signées."""
+    cadre = cadrage_passage(ancre)
+    return JSONResponse({**ancre, "cadrage": list(cadre) if cadre else None, "document": document},
+                        headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/{exigence_id}")
 @limiter.limit(LIMITE_ANCRE)
 async def lire_ancre(
@@ -160,11 +183,53 @@ async def lire_ancre(
 ):
     item = _exigence_de_l_org(db, exigence_id, user.organization_id)
     ancre = await asyncio.to_thread(_ancre_de, db, item)
-    cadre = cadrage_passage(ancre)
-    corps = {**ancre,           # une copie : l'ancre rangée en base ne reçoit jamais ces champs
-             "cadrage": list(cadre) if cadre else None,
-             "document": _document_de(db, item, ancre, user.organization_id)}
-    return JSONResponse(corps, headers={"Cache-Control": "private, no-store"})
+    return _reponse(ancre, _document_de(db, item, ancre, user.organization_id))
+
+
+class PassageCherche(BaseModel):
+    """Un fait lu par l'analyse, tel que l'écran le montre : sa pièce, l'extrait qui le dit, sa page si elle est connue."""
+    document: str = Field(max_length=255)
+    extrait: str = Field(default="", max_length=2000)
+    page: Optional[int] = Field(default=None, ge=1)
+
+
+@du_dossier.post("/{project_id}/passage")
+@limiter.limit(LIMITE_ANCRE)
+def chercher_passage(
+    request: Request,
+    project_id: str,
+    cherche: PassageCherche,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """« Voir dans le dossier » pour un fait du marché. Deux pièces du même nom : celle où se lit le passage."""
+    get_owned_project(project_id, user.organization_id, db)
+    pieces = [(piece.id, ancres_projet.chemin_pdf(piece), _document(piece, user.organization_id), tableur_ancre.est_tableur(piece.file_url))
+              for piece in pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text))
+              .filter(ProjectDocument.file_name == cherche.document).order_by(ProjectDocument.uploaded_at, ProjectDocument.id)]
+    rendre_connexion(db)         # plus de base ensuite : la recherche peut durer
+    if not pieces:
+        raise HTTPException(status_code=404, detail="Passage introuvable dans le dossier.")
+    lues = [(tableur_ancre.ancre_aucune(id_) if tableur else _ancre_du_fait(id_, chemin, cherche), document)
+            for id_, chemin, document, tableur in pieces]
+    return _reponse(*next((lue for lue in lues if lue[0]["niveau"] == "passage"), lues[0]))
+
+
+def _ancre_du_fait(piece_id: str, chemin: Optional[Path], cherche: PassageCherche) -> dict:
+    """Le passage dans cette pièce ; sinon la page connue ; sinon rien. Jamais d'erreur 500 pour une pièce illisible."""
+    if chemin is None:
+        return ancres_projet.ancre_aucune(piece_id)
+    try:
+        demande = {"id": piece_id, "page": cherche.page, "extrait": cherche.extrait}
+        ancres = pdfium_processus.executer(calculer_ancres, str(chemin), piece_id, [demande], delai_s=DELAI_PASSAGE_S)
+        return ancres[piece_id] or ancres_projet.ancre_aucune(piece_id)
+    except TravailPdfiumEchoue as e:
+        if e.raison in ("attente", "indisponible"):
+            raise            # 503 + Retry-After (gestionnaire de pdfium_http)
+        logger.warning("Passage d'un fait : pièce %s abandonnée (%s)", piece_id, e.raison)
+    except Exception as e:   # PdfIllisible, OSError…
+        logger.warning("Passage d'un fait : pièce %s illisible (%s)", piece_id, type(e).__name__)
+    return _ancre_page(piece_id, cherche.page) if cherche.page else ancres_projet.ancre_aucune(piece_id)
 
 
 # ─── A6 : l'aperçu ────────────────────────────────────────────────────────────

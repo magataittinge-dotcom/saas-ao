@@ -240,11 +240,7 @@ export default function StepVerification({ project }: Props) {
         </GabaritEtape>
       </div>
       {selection && (
-        <PanneauSource
-          key={selection.type === 'exigence' ? selection.id : 'champ'}
-          selection={selection}
-          onFermer={fermerSelection}
-        />
+        <PanneauSource selection={selection} onFermer={fermerSelection} />
       )}
     </div>
   )

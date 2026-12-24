@@ -9,10 +9,7 @@ type Infos = Pick<InfosMarche, 'additifs'> | null | undefined
 export const changement = (infos: Infos, fait: string): ChangementAdditif | null => infos?.additifs?.[fait] ?? null
 
 /** La source d'un fait qu'un additif a changé : la première venue dans le dossier dirait l'ancienne valeur. */
-export function sourceAdditif(infos: Infos, fait: string): SourceFait | null {
-  const lu = changement(infos, fait)
-  return lu && { document: lu.piece, page: null, excerpt: lu.extrait }
-}
+export const sourceAdditif = (infos: Infos, fait: string): SourceFait | null => changement(infos, fait)?.source ?? null
 
 const texte = (v: unknown): string | null => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : typeof v === 'number' ? String(v) : '') || null
 const date = (v: unknown): string | null => { const t = texte(v); return t && dateLongue(t) }

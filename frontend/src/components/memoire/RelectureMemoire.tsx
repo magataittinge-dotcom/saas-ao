@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, ArrowLeft, Check, CircleHelp, ListChecks } from 'lucide-react'
-import { api, getSignedFileUrl } from '@/services/api'
+import { api } from '@/services/api'
 import { Bouton, classesBouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
@@ -10,16 +10,15 @@ import { PastilleEtat } from '@/components/ui/pastille'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { SqueletteLignes } from '@/components/ui/squelette'
 import PanneauSource, { type SelectionSource } from '@/components/project/source/PanneauSource'
+import { voirLeFait } from '@/components/project/source/voirLeFait'
 import ExigencesMemoire from '@/components/memoire/ExigencesMemoire'
 import PropositionParagraphe, { type EtatProposition } from '@/components/memoire/PropositionParagraphe'
 import { annoncer } from '@/components/ui/toast'
 import { detailErreur, useFonctionsIA } from '@/lib/fonctionsIA'
-import { reponseDeChamp } from '@/lib/ancre'
 import { PASSAGE_INTROUVABLE } from '@/lib/pieceCitee'
 import { allerALAncre, resumeRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
 import { cn } from '@/lib/utils'
 import type { ProjectDocument } from '@/types'
-import { ouvrirOngletExterne } from '@/lib/adresseSure'
 
 /**
  * La couleur d'un groupe dit son poids (COULEURS.md), toujours avec son mot et son icône : rouge = hors de la limite du
@@ -117,7 +116,7 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
     staleTime: 0,
     refetchOnMount: 'always',
   })
-  const { data: docs = [] } = useQuery({
+  const { data: docs } = useQuery({
     queryKey: ['project-documents', projectId],
     queryFn: async () => (await api.get<ProjectDocument[]>(`/projects/${projectId}/documents`)).data,
     enabled: ouvert,
@@ -154,20 +153,10 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
     if (ligne.ancre) aller(ligne)
   }
 
-  const ouvrirSource = async (source: SourceLigne) => {
+  const ouvrirSource = (source: SourceLigne) => {
     setAvis(null)
-    if (source.type === 'exigence') { setSelection({ type: 'exigence', id: source.id }); return }
-    const doc = docs.find((d) => d.file_name === source.document)
-    if (!doc) { setAvis(PASSAGE_INTROUVABLE); return }
-    if (doc.file_url.startsWith('http')) { ouvrirOngletExterne(doc.file_url); return }
-    try {
-      const origine = await getSignedFileUrl(doc.file_url)
-      const pdfRel = [doc.file_url, doc.pdf_preview_url].find((u) => u && u.toLowerCase().endsWith('.pdf')) ?? null
-      const pdf = pdfRel === null ? null : pdfRel === doc.file_url ? origine : await getSignedFileUrl(pdfRel)
-      setSelection({ type: 'champ', nombrePages: doc.page_count ?? null, reponse: reponseDeChamp(doc, { page: source.page, excerpt: source.excerpt }, { pdf, origine }) })
-    } catch {
-      setAvis('Le document source n’a pas pu s’ouvrir. Réessayez dans un instant.')
-    }
+    if (source.type === 'exigence') setSelection({ type: 'exigence', id: source.id })
+    else if (!voirLeFait(projectId, source, docs, setSelection)) setAvis(PASSAGE_INTROUVABLE)
   }
 
   return (
@@ -199,10 +188,7 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
                 <Bouton variante="lien" onClick={() => setSelection(null)} className="min-h-9">
                   <ArrowLeft aria-hidden="true" /> Retour à la relecture
                 </Bouton>
-                <PanneauSource
-                  key={selection.type === 'exigence' ? selection.id : `champ-${selection.reponse.doc_id}-${selection.reponse.page}`}
-                  selection={selection} onFermer={() => setSelection(null)}
-                />
+                <PanneauSource selection={selection} onFermer={() => setSelection(null)} />
               </div>
             ) : isFetching && !data ? (
               <div role="status" aria-busy="true">

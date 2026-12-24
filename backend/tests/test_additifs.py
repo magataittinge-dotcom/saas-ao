@@ -193,7 +193,8 @@ def _change(*lectures, infos=None, grille=GRILLE):
 def test_un_fait_change_quand_l_additif_l_ecrit(texte, propose, attendu):
     change, traces = _change(_lecture(texte, **propose))
     assert change == attendu
-    assert {t["piece"] for t in traces.values()} <= {"Additif n°1.pdf"} and all(t["extrait"] in " ".join(texte.split()) for t in traces.values())
+    sources = [t["source"] for t in traces.values()]
+    assert {s["document"] for s in sources} <= {"Additif n°1.pdf"} and all(s["excerpt"] in " ".join(texte.split()) for s in sources)
 
 
 @pytest.mark.parametrize("texte,grille,nouvelle", [
@@ -214,7 +215,8 @@ def test_le_dernier_additif_l_emporte_et_garde_la_trace_de_ce_qu_il_change():
             _lecture("Remise des offres reportée au 26/03/2027.", nom="Additif n°2.pdf", date_limite_reponse="2027-03-26")]
     change, traces = _change(*deux)
     assert change == {REMISE: "2027-03-26"}
-    assert traces == {REMISE: {"piece": "Additif n°2.pdf", "extrait": "Remise des offres reportée au 26/03/2027.", "avant": "12/03/2027"}}
+    assert traces == {REMISE: {"source": {"document": "Additif n°2.pdf", "page": None, "excerpt": "Remise des offres reportée au 26/03/2027."},
+                               "avant": "12/03/2027"}}
     # Le second additif lu seul, plus tard : les faits rangés portent déjà la trace du premier
     premiers, grille = corriger(DOSSIER, GRILLE, deux[:1])
     assert corriger(premiers, grille, deux[1:]) == corriger(DOSSIER, GRILLE, deux)
@@ -298,6 +300,19 @@ def test_un_additif_depose_avec_le_dossier_le_corrige(client, dossier):
     assert champ["source"]["document"] == "Additif n°1.pdf" and "19/03/2027 à 11h30" in champ["source"]["excerpt"]
 
 
+def test_le_passage_d_un_changement_se_lit_sans_mot_coupe(client, dossier):
+    projet = dossier.get(Project, AO)
+    texte = ("Le pouvoir adjudicateur informe les candidats d'une modification du calendrier de la présente consultation. La date limite de "
+             "remise des offres est reportée au 19/03/2027 à 11h30. Les candidats ayant déjà transmis leur pli peuvent le remplacer jusque-là.")
+    projet.infos_marche = _corrige(texte, date_limite_reponse="2027-03-19")[0]
+    dossier.commit()
+    source = _lire(client)["infos_marche"]["additifs"][REMISE]["source"]
+    assert source["excerpt"] == "La date limite de remise des offres est reportée au 19/03/2027 à 11h30."
+    dossier.expire_all()
+    rangee = dossier.get(Project, AO).infos_marche["additifs"][REMISE]["source"]
+    assert rangee == {"document": "Additif n°1.pdf", "page": None, "excerpt": source["excerpt_exact"]} and source["excerpt_exact"] in texte
+
+
 def test_ajoute_apres_l_analyse_lui_seul_est_lu(client, dossier):
     """Un appel court au lieu de relire le dossier : les exigences confirmées le restent, les siennes les suivent."""
     _analyser(client, "lot1")
@@ -327,7 +342,7 @@ def test_un_second_additif_se_lit_seul_a_son_tour(client, dossier):
     remise, grille, articles = _etat(client)
     assert (remise["date"], grille) == ("2027-03-26", [50, 50]) and "Article 1" in articles, "l'article 14 du second"
     traces = _lire(client)["infos_marche"]["additifs"]
-    assert {fait: (t["piece"], t["avant"]) for fait, t in traces.items()} == {
+    assert {fait: (t["source"]["document"], t["avant"]) for fait, t in traces.items()} == {
         "date_limite_reponse": ("Additif n°2.pdf", "12/03/2027"), "criteres_jugement": ("Additif n°1.pdf", [{"nom": "Prix", "poids": 60}, {"nom": "Valeur technique", "poids": 40}])}
 
 

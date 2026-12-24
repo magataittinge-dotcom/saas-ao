@@ -5,7 +5,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PanneauSourceVue } from '@/components/project/source/PanneauSource'
-import { reponseDeChamp, type ReponseSource } from '@/lib/ancre'
+import { voirLeFait } from '@/components/project/source/voirLeFait'
+import type { ReponseSource } from '@/lib/ancre'
+import { api } from '@/services/api'
+import { chercherPassage } from '@/services/sources'
+import type { ProjectDocument } from '@/types'
 import { fichiersSource, lire, sansCommentaires } from './outils/sources'
 
 const base = (sur: Partial<ReponseSource> = {}): ReponseSource => ({
@@ -109,11 +113,29 @@ test('chargement et échec : dits en positif, « Réessayer » proposé', () => 
   assert.ok(echec.includes('n’a pas pu s’afficher') && echec.includes('Réessayer'))
 })
 
-test('source d’un champ du bandeau : extrait cité non surligné, pas de loupe, Passage et Document', () => {
-  const r = reponseDeChamp({ id: 'd2', file_name: 'rc.pdf' }, { page: 3, excerpt: 'Remise des offres avant le 12 mars.' },
-    { pdf: '/api/files/view/rc', origine: '/api/files/view/rc' })
-  assert.equal(r.niveau, 'page')
-  const html = rendre(r, { exigenceId: null })
+const FAIT = { document: 'rc.pdf', page: 3, excerpt: ' Remise des offres avant le 12 mars. ' }
+const SANS_ANCRE = { rects: [], citation: null, cadrage: null } as const
+/** Ce que le panneau reçoit quand le serveur répond `reponse` à la recherche du passage d'un fait, et ce qui lui a été demandé. */
+async function passageDuFait(reponse: ReponseSource, fait: Parameters<typeof chercherPassage>[1] = FAIT) {
+  const envoi = api.post
+  const demandes: unknown[] = []
+  api.post = (async (...a: unknown[]) => { demandes.push(a); return { data: reponse } }) as typeof api.post
+  try { return { lu: await chercherPassage('ao1', fait), demandes } } finally { api.post = envoi }
+}
+
+test('un fait du marché : son passage est cherché dans sa pièce, et surligné comme celui d’une exigence', async () => {
+  const { lu, demandes } = await passageDuFait(base())
+  assert.deepEqual(demandes, [['/projects/ao1/passage', { document: 'rc.pdf', page: 3, extrait: 'Remise des offres avant le 12 mars.' }]])
+  const html = rendre(lu, { exigenceId: null })
+  assert.ok(html.includes('<mark>Le titulaire fournit les fiches techniques de tous les produits.</mark>') && html.includes('Texte exact de la page 7 · cctp.pdf'), html)
+  assert.ok(html.includes('Passage retrouvé') && !html.includes('non retrouvé'))
+  assert.ok(!html.includes('Sur la page'), 'pas d’images du serveur : elles sont rangées par exigence')
+  assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1]), ['Passage', 'Document'])
+})
+
+test('un fait dont le passage n’est pas retrouvé : l’extrait lu, sans surlignage, et la page connue', async () => {
+  const { lu } = await passageDuFait(base({ niveau: 'page', page: 3, ...SANS_ANCRE }))
+  const html = rendre(lu, { exigenceId: null })
   assert.ok(html.includes('Remise des offres avant le 12 mars.') && !html.includes('<mark>'))
   // jury, tour 3 : le fait une fois. L'en-tête dit « Page citée par Synorix », sans coche ; la phrase du corps dit que le
   // passage n'est pas retrouvé mot pour mot ; la légende de l'extrait ne le redit plus.
@@ -121,14 +143,20 @@ test('source d’un champ du bandeau : extrait cité non surligné, pas de loupe
   assert.equal(html.split('non retrouvé mot pour mot').length - 1, 1)
   assert.ok(!html.includes('lucide-check'))
   // un classeur sans aperçu en pages : ni « page », ni panneau blanc ; la phrase et « Ouvrir la pièce »
-  const classeur = reponseDeChamp({ id: 'd3', file_name: 'DPGF Lot 01.xlsx' }, { page: 1, excerpt: null }, { pdf: null, origine: '/api/files/view/dpgf' })
-  assert.equal(classeur.format, 'tableur')
-  const vueClasseur = rendre(classeur, { exigenceId: null })
+  const vueClasseur = rendre(base({ format: 'tableur', niveau: 'aucun', page: null, ...SANS_ANCRE, document: { nom: 'DPGF Lot 01.xlsx', url: null, origine: '/api/files/view/dpgf', expire_dans: 900 } }), { exigenceId: null })
   assert.ok(vueClasseur.includes('Cette pièce est un tableur') && vueClasseur.includes('Ouvrir la pièce') && !vueClasseur.includes('page 1'), vueClasseur)
   assert.ok(!html.includes('Sur la page'))
   assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1]), ['Passage', 'Document'])
-  const sansPage = reponseDeChamp({ id: 'd2', file_name: 'rc.pdf' }, { page: null, excerpt: null }, { pdf: null, origine: '/o' })
-  assert.equal(sansPage.niveau, 'aucun')
+  assert.equal((await passageDuFait(base({ niveau: 'page', ...SANS_ANCRE }), { ...FAIT, excerpt: null })).lu.citation, null, 'aucun extrait : rien à citer')
+})
+
+test('un fait s’ouvre dans sa pièce ; retirée du dossier, elle est dite introuvable ; pas encore lue, le serveur tranche', () => {
+  const montres: unknown[] = []
+  const voir = (pieces: ProjectDocument[] | undefined) => voirLeFait('ao1', FAIT, pieces, (s) => montres.push(s))
+  const piece = (file_name: string) => ({ file_name, file_url: `/uploads/${file_name}`, page_count: 12 }) as ProjectDocument
+  assert.deepEqual([voir([piece('ccap.pdf')]), montres.length], [false, 0])
+  assert.deepEqual([voir([piece('ccap.pdf'), piece('rc.pdf')]), voir(undefined)], [true, true])
+  assert.deepEqual(montres, [{ type: 'fait', projetId: 'ao1', source: FAIT, nombrePages: 12 }, { type: 'fait', projetId: 'ao1', source: FAIT, nombrePages: undefined }])
 })
 
 test('aucun texte du panneau ne dit « manquant », « incomplet », « absent » ni ne crie', () => {
@@ -160,14 +188,16 @@ test('vue Document : pdf.js lit par plages, sans pré-chargement ni flux complet
   assert.match(code, /renderTextLayer=\{false\}/, 'sans recherche : pas de couche de texte')
 })
 
-test('R14 : source d\'un champ sans page — l\'extrait est montré, aucune promesse de page ni de surlignage', () => {
-  const sansPage = reponseDeChamp({ id: 'd2', file_name: 'rc.pdf' }, { page: null, excerpt: 'Remise des offres avant le 12 mars.' },
-    { pdf: '/api/files/view/rc', origine: '/api/files/view/rc' })
-  assert.equal(sansPage.niveau, 'aucun')
-  const html = rendre(sansPage, { exigenceId: null })
+test('R14 : source d\'un fait sans page — l\'extrait est montré, aucune promesse de page ni de surlignage', async () => {
+  const sansPage = base({ niveau: 'aucun', page: null, ...SANS_ANCRE })
+  const html = rendre((await passageDuFait(sansPage)).lu, { exigenceId: null })
   const t = texte(html)
   assert.ok(t.includes('Remise des offres avant le 12 mars.'))
-  assert.ok(t.includes('Ce fait est lu dans la pièce'))
+  assert.ok(t.includes('Ce fait est lu dans la pièce') && t.includes('non retrouvé mot pour mot'))
+  // Un Word sans aperçu : personne n'a cherché l'extrait, l'écran ne dit pas qu'il n'y est pas
+  const word = (await passageDuFait({ ...sansPage, document: { nom: 'additif.docx', url: null, origine: '/api/files/view/a.docx', expire_dans: 900 } })).lu
+  const w = texte(rendre(word, { exigenceId: null }))
+  assert.ok(w.includes('Remise des offres avant le 12 mars.') && w.includes('n’a pas d’aperçu') && !w.includes('non retrouvé'), w)
   assert.ok(!/Cette exigence|surlign|passage retrouvé/i.test(t), t)
   assert.ok(!html.includes('<mark>'))
   // une exigence sans page garde sa phrase

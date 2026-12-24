@@ -12,7 +12,7 @@ const VueDocument = lazy(() => import('./VueDocument'))
 
 interface CommunProps {
   reponse: ReponseSource
-  /** Identifiant de l'exigence ; null pour une source de champ du bandeau (pas d'images serveur). */
+  /** Identifiant de l'exigence ; null pour un fait du marché (pas d'images serveur). */
   exigenceId: string | null
 }
 
@@ -62,7 +62,7 @@ export function VuePassage({
           Passage non retrouvé mot pour mot dans la pièce : la clause est à lire {reponse.page ? `à la page ${reponse.page}` : 'sur la page citée'}.
         </p>
       )}
-      <Citation reponse={reponse} surligner={reponse.niveau === 'passage' && exigenceId !== null} sansLegende={reponse.niveau === 'page'} />
+      <Citation reponse={reponse} surligner={reponse.niveau === 'passage'} sansLegende={reponse.niveau === 'page'} />
       {exigenceId !== null && (
         <>
           <p className="source-sous-titre">Sur la page</p>
@@ -143,20 +143,21 @@ export function VueDocumentPdf({
 }
 
 /** Quand il n'y a rien à montrer à l'écran : un texte positif et le lien vers la pièce.
- *  Pour un champ du résumé (`champ`), l'extrait lu est reproduit tel quel et la phrase ne promet
+ *  Pour un fait du marché (`fait`), l'extrait lu est reproduit tel quel et la phrase ne promet
  *  ni page ni surlignage (R14). */
-export function VueSansPage({ reponse, lien, children, champ = false }: {
-  reponse: ReponseSource; lien: ReactNode; children?: ReactNode; champ?: boolean
+export function VueSansPage({ reponse, lien, children, fait = false }: {
+  reponse: ReponseSource; lien: ReactNode; children?: ReactNode; fait?: boolean
 }) {
   const sansApercu = !reponse.document?.url
   const phrase = sansApercu
     ? 'Cette pièce n’a pas d’aperçu à l’écran pour le moment. Vous pouvez l’ouvrir en entier.'
-    : champ
+    : fait
       ? 'Ce fait est lu dans la pièce ; la page exacte n’est pas repérée. Vous pouvez ouvrir la pièce en entier.'
       : 'Cette exigence s’appuie sur la pièce dans son ensemble.'
   return (
     <div className="source-vide" role="status">
-      {champ && <Citation reponse={reponse} surligner={false} />}
+      {/* sans aperçu, personne n'a cherché l'extrait dans la pièce : rien ne dit qu'il n'y est pas */}
+      {fait && <Citation reponse={reponse} surligner={false} sansLegende={sansApercu} />}
       {children ?? <p>{phrase}</p>}
       {lien}
     </div>

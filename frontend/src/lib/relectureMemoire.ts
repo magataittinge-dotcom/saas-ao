@@ -2,13 +2,14 @@
 // et les petites règles d'affichage. Contrôle déterministe côté serveur, sans IA.
 
 import type { BlocExigences } from '@/lib/exigencesMemoire'
+import type { SourceFait } from '@/types'
 
 export type TypeLigne = 'sous_critere' | 'piece' | 'a_completer' | 'dtu' | 'longueur'
 
 /** La source d'une ligne dans le dossier : une exigence (le panneau s'y ancre) ou un document et une page cités. */
 export type SourceLigne =
   | { type: 'exigence'; id: string }
-  | { type: 'champ'; document: string; page: number | null; excerpt: string | null }
+  | ({ type: 'champ' } & SourceFait)
 
 export interface LigneRelecture {
   type: TypeLigne

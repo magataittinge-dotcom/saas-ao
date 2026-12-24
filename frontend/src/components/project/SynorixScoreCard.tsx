@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sigle } from '@/components/common/Sigle'
 import { Link } from 'react-router-dom'
 import { api } from '@/services/api'
-import type { Project } from '@/types'
-import type { FieldSource } from './CriticalBanner'
+import type { Project, SourceFait } from '@/types'
 import { voirTresorerie } from './TresorerieCard'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte, TitreCarte } from '@/components/ui/carte'
@@ -16,7 +15,7 @@ interface Composante {
   label: string
   statut: 'ok' | 'warning' | 'ko' | 'non_evaluable'
   explication: string
-  source: FieldSource | null
+  source: SourceFait | null
   action: 'completer_profil' | null
 }
 
@@ -39,7 +38,7 @@ export function libelleStatut(c: Pick<Composante, 'id' | 'statut'> & Partial<Pic
 
 interface Props {
   project: Project
-  onOpenSource: (source: FieldSource) => void
+  onOpenSource: (source: SourceFait) => void
   /** « On y va » : l'analyse est validée, l'AO passe à la vérification. */
   onYAller: () => void
   enCours?: boolean

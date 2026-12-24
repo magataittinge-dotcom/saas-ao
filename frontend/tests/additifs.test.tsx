@@ -13,7 +13,7 @@ import type { InfosMarche } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
 
 const ADDITIF = 'Additif n°1.pdf'
-const par = (avant: unknown, extrait = 'Le passage de l’additif.', piece = ADDITIF) => ({ piece, extrait, avant })
+const par = (avant: unknown, excerpt = 'Le passage de l’additif.') => ({ source: { document: ADDITIF, page: null, excerpt }, avant })
 const texte = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, '\u00a0').replace(/[ \n]+/g, ' ').trim()
 
 const INFOS = {

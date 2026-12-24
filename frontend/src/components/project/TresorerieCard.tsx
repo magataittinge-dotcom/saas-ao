@@ -6,7 +6,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { Carte, TitreCarte } from '@/components/ui/carte'
 import { allerA } from '@/lib/allerA'
 import { api } from '@/services/api'
-import type { FieldSource } from './CriticalBanner'
+import type { SourceFait } from '@/types'
 
 /** Ancre du bloc : les pénalités de retard ne sont détaillées qu'ici, les autres blocs y renvoient (V3). */
 export const ID_TRESORERIE = 'tresorerie-du-marche'
@@ -19,12 +19,12 @@ interface TresorerieLigne {
   valeur: string
   explication: string
   formule?: string | null
-  source: FieldSource | null
+  source: SourceFait | null
 }
 
 interface Props {
   projectId: string
-  onOpenSource: (source: FieldSource) => void
+  onOpenSource: (source: SourceFait) => void
 }
 
 /**

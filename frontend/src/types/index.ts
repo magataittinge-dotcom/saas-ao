@@ -208,10 +208,16 @@ export interface InfosMarche {
   source_avis?: { id_boamp?: string | null; url_avis?: string | null; url_dossier?: string | null } | null
 }
 
-/** L'additif qui change un fait, le passage qui le dit, et la valeur que donnait le dossier (null : il ne la donnait pas). */
+/** Où se lit un fait du marché : sa pièce, l'extrait qui le dit, et la page si l'analyse l'a repérée. */
+export interface SourceFait {
+  document: string
+  page: number | null
+  excerpt: string | null
+}
+
+/** L'additif qui change un fait et le passage qui le dit, et la valeur que donnait le dossier (null : il ne la donnait pas). */
 export interface ChangementAdditif {
-  piece: string
-  extrait: string
+  source: SourceFait
   avant: unknown
 }
 
