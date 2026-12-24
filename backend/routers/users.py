@@ -226,7 +226,8 @@ def cancel_account_deletion(
     from models.organization import Organization
     from services import journal_effacements, resiliation_compte
 
-    org = db.query(Organization).filter(Organization.id == user.organization_id).first()
+    org_id = user.organization_id
+    org = db.query(Organization).filter(Organization.id == org_id).first()
     if org is None or org.suppression_prevue_le is None:
         raise HTTPException(status_code=409, detail="Aucune suppression du compte n’est prévue.")
     try:
@@ -235,10 +236,13 @@ def cancel_account_deletion(
     except resiliation_compte.ResiliationImpossible:
         raise HTTPException(status_code=502, detail="L’abonnement n’a pas pu être repris : la suppression reste prévue. "
                                                     "Réessayez dans quelques minutes ou écrivez-nous.")
+    org = resiliation_compte.relire_sous_verrou(db, org_id)
+    if org is None:
+        raise HTTPException(status_code=409, detail="L’annulation est arrivée trop tard : le compte vient d’être supprimé.")
     resiliation_compte.retirer_demande(db, org, "annulee", user.id)
     db.commit()
-    journal_effacements.inscrire(journal_effacements.COMPTE_DEMANDE_RETIREE, org.id)
-    logger.info("RGPD: suppression du compte annulée — org=%s", org.id)
+    journal_effacements.inscrire(journal_effacements.COMPTE_DEMANDE_RETIREE, org_id)
+    logger.info("RGPD: suppression du compte annulée — org=%s", org_id)
     return {"suppression_prevue_le": None, "abonnement_repris": reprise["abonnement_repris"],
             "prochain_prelevement": _date_iso(reprise["prochain_prelevement"])}
 
