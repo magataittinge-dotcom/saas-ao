@@ -40,7 +40,9 @@ def _ids_des_lots(project) -> list:
     return [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
 from services import pipeline_tracker, quota
 from services.audit_logger import log_action
-from services.lots_suivis import LotAffiche, cle_du_lot, exiger_lot_ouvert, lot_de_la_demande, memoire_du_lot, nom_du_lot
+from services.lots_suivis import (
+    LotAffiche, avancer, cle_du_lot, exiger_lot_ouvert, lot_de_la_demande, memoire_du_lot, nom_du_lot,
+)
 from services.project_status import ensure_relaunchable
 
 logger = logging.getLogger(__name__)
@@ -508,7 +510,7 @@ def _run_memoire_job_corps(
 
         # B5 — session courte d'écriture : projet et organisation relus (la session de
         # lecture a été fermée avant la génération).
-        project = db.query(Project).filter(Project.id == project_id).first()
+        project = db.query(Project).filter(Project.id == project_id).with_for_update().first()     # son avancée s'écrit plus bas
         org = db.query(Organization).filter(Organization.id == org_id).first()
 
         # Upsert mémoire
@@ -548,14 +550,8 @@ def _run_memoire_job_corps(
                   + " est rédigé. Relisez-le avant l’export.",
         )
 
-        # Mark steps 4+5 complete, advance to step 6 (export)
-        steps = dict(project.completed_steps or {})
-        steps["4"] = True
-        steps["5"] = True
-        project.completed_steps = steps
-        if project.current_step < 6:
-            project.current_step = 6
-        project.status = "en_cours"
+        if avancer(project, lot, (4, 5), 6):         # ses pièces vues, son mémoire écrit : il reste à déposer
+            project.status = "en_cours"
         project.processing_status = "ready"
         project.processing_detail = ""
         db.commit()

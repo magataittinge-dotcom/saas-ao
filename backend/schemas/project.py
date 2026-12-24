@@ -81,6 +81,7 @@ class ProjectResponse(BaseModel):
     lots_detectes: Optional[List[Any]] = None
     selected_lot: Optional[str] = None
     selected_lot_name: Optional[str] = None
+    lots_suivis: Optional[Any] = Field(default=None, exclude=True)       # rendu par `mes_lots`
     processing_status: Optional[str] = None
     processing_progress: Optional[int] = 0
     processing_detail: Optional[str] = None
@@ -112,6 +113,13 @@ class ProjectResponse(BaseModel):
         les relire (« Ouvrir ce lot », aucune unité). Le dossier entier (« _all ») n'en est pas un."""
         cache = self.critical_fields if isinstance(self.critical_fields, dict) else {}
         return sorted(k for k in cache if k not in ("_all", "all"))   # « all » : ancienne clé du dossier entier
+
+    @computed_field
+    @property
+    def mes_lots(self) -> List[dict]:
+        """Les lots analysés et où chacun en est : [{"id": "lot1", "nom": "Lot 1 — Gros œuvre", "etape": 6}]."""
+        from services.lots_suivis import mes_lots
+        return mes_lots(self)
 
     @computed_field
     @property

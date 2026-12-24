@@ -33,6 +33,7 @@ from services import borne_analyse, pipeline_tracker, quota
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
+from services.lots_suivis import cle_du_lot
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.texte_libre import abreger
@@ -1020,10 +1021,13 @@ def _finalize_analysis(
     # Analyse finie : l'AO attend la décision (étape 3, « Décider »). L'étape 3 n'est cochée que par « On y va »
     # (POST complete-step/3) ; un AO déjà décidé (relance d'un lot) repart des pièces, comme avant.
     # status 'analyzed' : le front sait que l'analyse est faite au prochain rafraîchissement du projet.
-    if (project.completed_steps or {}).get("3") and project.current_step <= 3:
-        project.current_step = 4
-    if project.status in ("brouillon", "en_cours"):
-        project.status = "analyzed"
+    # Un autre lot a pu s'ouvrir pendant l'analyse : le sien, analysé, attend sa décision ; celui-là ne bouge pas.
+    db.refresh(project, with_for_update=True)
+    if not lot_specs or cle_du_lot(project.selected_lot) in {cle_du_lot(s_["lot_id"]) for s_ in lot_specs}:
+        if (project.completed_steps or {}).get("3") and project.current_step <= 3:
+            project.current_step = 4
+        if project.status in ("brouillon", "en_cours"):
+            project.status = "analyzed"
     project.processing_status = "ready"
     project.active_run_consumptions = None  # R5 — run livré : plus rien à recréditer
     warnings_ui = []

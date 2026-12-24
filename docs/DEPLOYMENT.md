@@ -115,7 +115,7 @@ Prouvé sur une base jetable (27/10/2026, Postgres 16, pgvector 0.6.0, rôle san
 sans cette ligne, `alembic upgrade head` échoue à la migration 0003 (« permission denied to create
 extension vector ») ; avec elle, les 34 migrations passent (0034 head, 25 tables dont `alembic_version`,
 schéma identique aux modèles hors `rag_chunks`, créée en SQL), puis l'API démarre (`/api/health` :
-`db: up`). La head est aujourd'hui **`0045_un_memoire_par_lot`** : **0035** ajoute la colonne `suppression_prevue_le` sur
+`db: up`). La head est aujourd'hui **`0046_une_avancee_par_lot`** : **0035** ajoute la colonne `suppression_prevue_le` sur
 `organizations` (D23 ; sans elle, toute lecture d'une organisation rend 500), **0036** la table `styles_entreprise`
 (fonction C4, éteinte ; 26 tables dont `alembic_version`), **0037** des index, **0038** la table `essais_consommes`
 (registre des AO offerts déjà utilisés), **0039** la table `depenses_ia_anonymes` (dépense d'IA du jour des comptes
@@ -125,7 +125,8 @@ dont elle parle, l'e-mail à envoyer ; sans elle, la cloche rend 500), **0042** 
 (sans elle, toute lecture d'un AO rend 500), **0043** ce que le contrôle d'un formulaire rempli relève, sur
 `project_documents` (sans elle, toute lecture d'une pièce rend 500), **0044** range les tableaux de prix remplis avec les
 autres formulaires et retire trois colonnes de `projects`, **0045** donne son lot à chaque mémoire (un par lot et non plus un
-par appel d'offres ; sans elle, toute lecture d'un mémoire rend 500). Une base déjà à `0034` joue les onze.
+par appel d'offres ; sans elle, toute lecture d'un mémoire rend 500), **0046** garde sur `projects` l'avancée des lots qui ne
+sont pas ouverts (même 500 que 0042 sans elle). Une base déjà à `0034` joue les douze.
 La migration **0037** (index de lecture à l'échelle) crée l'extension `pg_trgm` : extension « de confiance »
 (Postgres ≥ 13), le rôle synorix, propriétaire de la base, la crée sans superutilisateur. `alembic check` passe sur une
 base neuve (R-02, 12/11/2026) : il peut servir de garde avant une mise en ligne.
@@ -792,7 +793,7 @@ du jour des comptes supprimés ; 0040 : les dates de visite, les 24 mois reparte
 e-mails de notification encore en file ; 0042 : l'heure des dates de remise corrigées, la date reste ; 0043 : les rapports
 des tableaux de prix, le motif « À relire » reprend la place du nom de la pièce ; 0044 : rien ne se perd, les tableaux de
 prix restent sur leur ligne de la liste, l'ancien écran Déposer ne les montre plus ; 0045 : refusée tant qu'un appel d'offres a
-deux mémoires, elle en effacerait un).
+deux mémoires, elle en effacerait un ; 0046 : l'avancée des lots qui ne sont pas ouverts, leurs mémoires restent).
 `alembic downgrade base` passe depuis R-01 (`eb4b2fc`, `tests/test_migrations_aller_retour_r01.py`) ; pour repartir de
 zéro, `dropdb` puis A11 (VPS.md C4) reste le plus sûr.
 
@@ -822,7 +823,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] `ALERTES_EMAIL` et `SMTP_*` posés, et un message d'essai reçu : `S /srv/synorix/backend/venv/bin/python -c "from services import alertes_exploitant as a; print(a.envoyer('Synorix : essai', 'Message d’essai'))"` → `True` (`S` : `BACKUP_RECOVERY.md` § 3.0). Sans eux, un compte supprimé depuis la dernière sauvegarde reviendrait sans que personne le sache si le serveur était perdu
 - [ ] Health check `https://synorix.tech/api/health` → 200 et `{"status":"ok","db":"up","redis":"up","celery":"up"}` (`"celery":"starting"` au plus 15 minutes après le démarrage ; ensuite `"up"`, sinon le worker ou le beat ne tourne pas)
 - [ ] Surveillance externe sur `https://synorix.tech/api/health` (alerte quand le code n'est pas 200), essayée une fois en arrêtant Redis deux minutes (§ 12.1)
-- [ ] `alembic current` → `0045 (head)` (les révisions s'appellent `0001` … `0045`) ; `alembic check` → aucune différence (§3)
+- [ ] `alembic current` → `0046 (head)` (les révisions s'appellent `0001` … `0046`) ; `alembic check` → aucune différence (§3)
 - [ ] Effacements : une simulation relue au journal (« Purge AO (SIMULATION… », « Purge de la corbeille (SIMULATION… », « Comptes sans visite (SIMULATION) ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)
 - [ ] `/api/metrics` : 404 sans jeton, JSON avec `Authorization: Bearer $METRICS_TOKEN`

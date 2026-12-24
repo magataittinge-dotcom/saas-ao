@@ -185,7 +185,7 @@ def preparer(db: Session, org_id: str) -> Contenu:
     contenu.entreprise = db.execute(select(org.c.name).where(condition)).scalar() or ""
     if "projects" in par_nom:
         ao, condition = par_nom["projects"]
-        utiles = (ao.c.id, ao.c.name, ao.c.deleted_at, ao.c.selected_lot, ao.c.selected_lot_name, ao.c.lots_detectes)
+        utiles = (ao.c.id, ao.c.name, ao.c.deleted_at, ao.c.selected_lot, ao.c.selected_lot_name, ao.c.lots_detectes, ao.c.lots_suivis)
         for ligne in db.execute(select(*utiles).where(condition).order_by(ao.c.created_at)):
             aos[ligne.id] = ligne
             dossiers_ao[ligne.id] = noms.donner("Appels d'offres/Corbeille" if ligne.deleted_at else "Appels d'offres",
