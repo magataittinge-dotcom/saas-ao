@@ -50,6 +50,11 @@ TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF})
 #   - workflow markers: "brouillon" (initial), "en_cours" (analysis launched),
 #     "analyzed" (compliance items extracted, ready for candidature)
 # The frontend maps each value to a label/colour in STATUS_MAP.
+
+# Le dossier est parti chez l'acheteur : ses pièces sont celles qui y sont.
+STATUTS_REMIS = ("soumis", "gagné", "perdu")
+
+
 class Project(Base):
     __tablename__ = "projects"
 

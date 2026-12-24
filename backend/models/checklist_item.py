@@ -79,8 +79,8 @@ class ChecklistItem(Base):
 
     @property
     def depose_par(self):
-        """Nom de l'auteur du dépôt (lu par le schéma de réponse)."""
-        return self.deposant.name if self.deposant is not None else None
+        """Nom de l'auteur du dépôt (lu par le schéma de réponse) ; il se dit avec sa date."""
+        return self.deposant.name if self.depose_le is not None and self.deposant is not None else None
 
     @property
     def depot_nom(self):

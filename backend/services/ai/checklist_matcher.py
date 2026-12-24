@@ -265,7 +265,7 @@ def _pick_best_vault_doc(candidates: list[Document],
         fin = effective_expiry_date(getattr(d, "type", None), getattr(d, "expiry_date", None),
                                     getattr(d, "issued_date", None))
         return (not is_document_expired(d, t), fin or date.min,
-                getattr(d, "uploaded_at", None) or datetime.min)
+                getattr(d, "uploaded_at", None) or datetime.min, str(d.id))      # la même à chaque lecture
 
     return max(live, key=_rang)
 

@@ -14,13 +14,12 @@ import mimetypes
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse, FileResponse
 from services.rate_limit import limiter
-from sqlalchemy.orm import Session, defer, joinedload
+from sqlalchemy.orm import Session, defer
 
 from database import get_db, rendre_connexion
 from models.user import User
 from models.project import TYPE_AE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
-from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import compter_passages_a_completer
@@ -28,7 +27,7 @@ from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
-from services.checklist_builder import lignes_du_dossier, recaler_lignes_coffre
+from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.heure_paris import aujourdhui
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 from services.sans_accents import sans_accents
@@ -117,29 +116,15 @@ def get_export_detail(
         .order_by(ComplianceItem.category, ComplianceItem.created_at)
         .all()
     )
-    checklist_items = lignes_du_dossier(db, project_id).options(joinedload(ChecklistItem.deposant)).all()   # sans requête par ligne
+    # B1 — pièces du coffre jugées à la date du jour, comme dans le ZIP ; gardé une fois la réponse bâtie.
+    # Celles de l'organisation seules (S2.3) : jamais le nom du document d'une autre via un lien périmé ou forgé.
+    checklist_items, docs_lies = lire_les_lignes(db, project)
     memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
     # Textes extraits non lus (seul celui du RC sert, chargé à la demande plus bas).
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project_id).all())
 
-    # Une seule requête pour toutes les pièces liées (avant : une par ligne de la liste).
-    from models.document import Document
-    lies = {i.linked_document_id for i in checklist_items if i.linked_document_id}
-    docs_lies = {}
-    if lies:
-        # Filtre org (S2.3) : ne jamais exposer le nom d'un Document d'une
-        # autre org via un linked_document_id périmé/forgé.
-        docs_lies = {d.id: d for d in db.query(Document).filter(
-            Document.id.in_(lies),
-            Document.organization_id == user.organization_id,
-            Document.deleted_at.is_(None),
-        ).all()}
-    # B1 — pièces du coffre jugées à la date du jour, comme dans le ZIP.
-    # Recalage en mémoire ; écrit après la construction de la réponse (un
-    # commit plus tôt rechargerait chaque ligne une par une).
-    recalees = recaler_lignes_coffre(checklist_items, docs_lies)
     # Même plan que le ZIP : « Jointe » et la liste des pièces disent ce qui part.
     plan = _plan_du_zip(db, project, user.organization_id, checklist_items=checklist_items,
                         project_docs=project_docs, memoire=memoire, docs_par_id=docs_lies)
@@ -198,12 +183,7 @@ def get_export_detail(
         memoire_info=memoire_info,
         naming_convention=convention["template"] if convention else None,
     )
-    if recalees:
-        try:
-            db.commit()
-        except Exception:
-            logger.exception("Recalage des pièces du coffre non enregistré (%s)", project_id)
-            db.rollback()
+    garder_le_recalage(db, project_id)
     return detail
 
 
@@ -288,23 +268,12 @@ def export_zip(
                           + user-completed offer documents (AE complété, tableaux de prix remplis)
     """
     project = _get_project_or_404(project_id, user.organization_id, db)
-    from models.document import Document
-
     memoire = db.query(MemoireTechnique).filter(MemoireTechnique.project_id == project_id).first()
     project_docs = (db.query(ProjectDocument)
                     .options(defer(ProjectDocument.extracted_text))
                     .filter(ProjectDocument.project_id == project_id).all())
-    checklist_items = lignes_du_dossier(db, project_id).all()
-    linked_doc_ids = {ci.linked_document_id for ci in checklist_items if ci.linked_document_id}
-    docs_par_id = {
-        # Filtre org (S2.3) : seuls les Documents de l'org appelante entrent
-        # dans le ZIP, même si un linked_document_id pointe ailleurs.
-        d.id: d for d in db.query(Document).filter(
-            Document.id.in_(linked_doc_ids),
-            Document.organization_id == user.organization_id,
-            Document.deleted_at.is_(None),
-        ).all()
-    } if linked_doc_ids else {}
+    # Filtre org (S2.3) : seuls les documents de l'organisation entrent dans le ZIP, même si un lien pointe ailleurs.
+    checklist_items, docs_par_id = lire_les_lignes(db, project)
 
     # Même plan que l'écran Export (pieces_zip) : ce qui est listé est ce qui part.
     plan = _plan_du_zip(db, project, user.organization_id, checklist_items=checklist_items,

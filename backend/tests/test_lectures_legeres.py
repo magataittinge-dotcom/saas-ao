@@ -60,9 +60,9 @@ def test_export_une_requete_pour_toutes_les_pieces_liees(client, db_session, tes
         db_session.add(ChecklistItem(id=f"ci-{i}", project_id="proj-exp", document_type_required="kbis",
                                      source_kind="vault", linked_document_id=f"vault-{i}", status="present"))
     # une pièce d'une autre organisation, liée par un identifiant périmé : jamais exposée
-    db_session.add(Document(id="vault-autre", organization_id="org-autre", type="kbis",
+    db_session.add(Document(id="vault-autre", organization_id="org-autre", type="rib",
                             file_url="/uploads/organizations/org-autre/x.pdf", file_name="SECRET_AUTRE_ORG.pdf"))
-    db_session.add(ChecklistItem(id="ci-autre", project_id="proj-exp", document_type_required="kbis",
+    db_session.add(ChecklistItem(id="ci-autre", project_id="proj-exp", document_type_required="rib",
                                  source_kind="vault", linked_document_id="vault-autre", status="present"))
     db_session.commit()
 

@@ -26,14 +26,15 @@ import logging
 from typing import Optional
 
 from sqlalchemy import or_, text
-from sqlalchemy.orm import Query, Session, defer, load_only, make_transient
+from sqlalchemy.orm import Query, Session, defer, joinedload, load_only, make_transient
 
 from models.checklist_item import ChecklistItem
 from schemas.compliance import sans_note_regroupement
 from models.compliance_item import ComplianceItem
 from models.document import Document
-from models.project import TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
+from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
 from services.ai.checklist_matcher import (
+    _CONFORME_STATUSES,
     _index_vault_by_type,
     _pick_best_vault_doc,
     _vault_doc_status,
@@ -42,7 +43,7 @@ from services.checklist_typology import PIECES, ChecklistLine, plan_checklist
 from services.journaux import motif
 from services.pieces_par_lot import TRAMES, decliner
 from services.pieces_recues import pieces_recues
-from services.vault_classifier import is_document_expired
+from services.vault_classifier import remplacees
 
 logger = logging.getLogger(__name__)
 
@@ -83,15 +84,31 @@ def type_coffre_pour_piece(type_demande: Optional[str], nom_fichier: str) -> str
     return detecte
 
 
-def _vault_status(ctype: str, vault_by_type: dict) -> tuple[Optional[str], str]:
-    """(linked_document_id, status) pour une pièce à fournir depuis le coffre."""
-    candidates: list[Document] = []
-    for t in _VAULT_TYPES_FOR.get(ctype, []):
-        candidates += vault_by_type.get(t, [])
-    best = _pick_best_vault_doc(candidates)   # B1 : valable > expirée, jamais supprimée
-    if best is None:
-        return None, "manquant"
-    return str(best.id), _vault_doc_status(best, ctype)
+class Coffre:
+    """Le coffre-fort d'une entreprise : quelle pièce va sur chaque ligne d'un dossier, aujourd'hui."""
+
+    def __init__(self, documents):
+        self.par_id = {d.id: d for d in documents if d.deleted_at is None}
+        self._par_type = _index_vault_by_type(list(self.par_id.values()))
+        self._anciennes = remplacees(self.par_id.values())
+
+    def piece_de(self, ligne) -> Optional[Document]:
+        """La pièce choisie par le client tient tant qu'elle est valable. Celle que Synorix a trouvée tient tant qu'elle est prête
+        et que la suivante n'est pas arrivée. Sinon : la meilleure du coffre-fort."""
+        piece = self.par_id.get(ligne.linked_document_id)
+        if piece is not None:
+            statut = _vault_doc_status(piece, ligne.document_type_required)
+            tient = statut != "expire" if ligne.depose_le else statut in _CONFORME_STATUSES and piece.id not in self._anciennes
+            if tient:
+                return piece
+        return self._meilleure(ligne.document_type_required) or piece
+
+    def _meilleure(self, piece_demandee: str) -> Optional[Document]:
+        return _pick_best_vault_doc([d for t in _VAULT_TYPES_FOR.get(piece_demandee, ()) for d in self._par_type.get(t, ())])
+
+
+def lire_le_coffre(db: Session, org_id: str) -> Coffre:
+    return Coffre(db.query(Document).filter(Document.organization_id == org_id, Document.deleted_at.is_(None)).all())
 
 
 def statut_du_depot(piece: ProjectDocument) -> str:
@@ -100,7 +117,7 @@ def statut_du_depot(piece: ProjectDocument) -> str:
     return "warning" if piece.motif and not piece.relu else "present"
 
 
-def _line_to_item(line: ChecklistLine, project_id: str, vault_by_type: dict, position: Optional[int]) -> ChecklistItem:
+def _line_to_item(line: ChecklistLine, project_id: str, position: Optional[int]) -> ChecklistItem:
     excerpt = (line.source_excerpt or "")[:490] or None
     # Le nom de la pièce, sans note du logiciel : « (N exigences du RC regroupées) » n'est plus écrit (12/11/2026).
     base = dict(
@@ -121,9 +138,8 @@ def _line_to_item(line: ChecklistLine, project_id: str, vault_by_type: dict, pos
         base.update(source_kind="vault", status="non_applicable", details=line.label[:490])
         return ChecklistItem(**base)
 
-    if line.group == "fournir":
-        linked, status = _vault_status(line.canonical_type, vault_by_type)
-        base.update(source_kind="vault", linked_document_id=linked, status=status)
+    if line.group == "fournir":      # sa pièce vient du coffre-fort (`recaler_lignes_coffre`)
+        base.update(source_kind="vault", status="manquant")
         return ChecklistItem(**base)
 
     # completer / workflow : à remplir. Le formulaire déposé, lui, vient de la ligne remplacée (_reprendre_les_choix).
@@ -148,77 +164,54 @@ def ligne_pour_un_tableau(db: Session, project_id: str) -> Optional[ChecklistIte
         return next((l for l in lignes if not l.completed_project_doc_id), None)
     groupe, libelle = PIECES["dpgf"]
     lot = db.query(Project.selected_lot).filter(Project.id == project_id).scalar()
-    ligne = _line_to_item(ChecklistLine(None if lot in _DOSSIER_ENTIER else lot, groupe, "dpgf", libelle, "", None), project_id, {}, None)
+    ligne = _line_to_item(ChecklistLine(None if lot in _DOSSIER_ENTIER else lot, groupe, "dpgf", libelle, "", None), project_id, None)
     db.add(ligne)
     db.flush()
     return ligne
 
 
-def recaler_lignes_coffre(lines, docs_by_id: dict) -> int:
-    """B1 — recale les pièces du coffre liées sur l'état du document AUJOURD'HUI.
+def recaler_lignes_coffre(lignes, coffre: Coffre, *, remis: bool = False) -> int:
+    """Chaque ligne du coffre-fort prend la pièce et l'état d'AUJOURD'HUI, en mémoire. Retourne le nombre de lignes changées.
 
-    Le statut d'une ligne est figé quand elle est générée ou liée : une
-    attestation qui expire ensuite, ou un document retiré du coffre, restait
-    « Conforme » à l'écran alors que le ZIP l'écarte. Ne touche ni une ligne
-    « non applicable », ni un formulaire du DCE ; ne change jamais le document
-    lié (le choix reste celui de la génération ou de l'utilisateur) ; un
-    document absent de ``docs_by_id`` (retiré du coffre, ou d'une autre org)
-    n'est plus lié. Modifie les lignes en mémoire, sans commit ; retourne le
-    nombre de lignes modifiées.
-
-    ``docs_by_id`` : documents de l'org du projet, NON supprimés, par id."""
-    changed = 0
-    for line in lines:
-        if (line.source_kind != "vault" or not line.linked_document_id
-                or line.status == "non_applicable"):
+    Une attestation renouvelée au coffre-fort prend sa place dans tous les dossiers en cours, une pièce qui y arrive aussi ;
+    une pièce qui expire ou qui en est retirée ne reste pas « Prêt ». Un dossier déjà ``remis`` garde ses pièces. Ne touche ni
+    « Non concerné », ni un formulaire à remplir."""
+    changees = 0
+    for ligne in lignes:
+        if ligne.source_kind != "vault" or ligne.status == "non_applicable":
             continue
-        doc = docs_by_id.get(line.linked_document_id)
-        if doc is None:
-            line.linked_document_id = None
-            line.status = "manquant"
-            changed += 1
+        piece = coffre.par_id.get(ligne.linked_document_id) if remis else coffre.piece_de(ligne)
+        if piece is None and ligne.linked_document_id is None:
             continue
-        status = _vault_doc_status(doc, line.document_type_required)
-        if line.status != status:
-            line.status = status
-            changed += 1
-    return changed
+        lie = piece.id if piece is not None else None
+        statut = _vault_doc_status(piece, ligne.document_type_required) if piece is not None else "manquant"
+        if (ligne.linked_document_id, ligne.status) == (lie, statut):
+            continue
+        if ligne.linked_document_id != lie:
+            ligne.effacer_depot()
+            ligne.linked_document_id = lie
+        ligne.status = statut
+        changees += 1
+    return changees
 
 
-def sync_vault_lines(db: Session, project_id: str, org_id: str) -> int:
-    """Recalage (voir ``recaler_lignes_coffre``) appelé à la lecture de la
-    checklist et du score. Idempotent : n'écrit que ce qui change."""
-    lines = (
-        db.query(ChecklistItem)
-        .filter(ChecklistItem.project_id == project_id,
-                ChecklistItem.source_kind == "vault",
-                ChecklistItem.linked_document_id.isnot(None),
-                ChecklistItem.status != "non_applicable")
-        .all()
-    )
-    if not lines:
-        return 0
-    docs = {
-        d.id: d for d in db.query(Document).filter(
-            Document.id.in_({l.linked_document_id for l in lines}),
-            Document.organization_id == org_id,
-            Document.deleted_at.is_(None),
-        ).all()
-    }
-    changed = recaler_lignes_coffre(lines, docs)
-    if changed:
-        db.commit()
-        logger.info("Checklist %s : %d pièce(s) du coffre recalée(s) sur leur état du jour",
-                    project_id, changed)
-    return changed
+def lire_les_lignes(db: Session, project: Project) -> tuple[list[ChecklistItem], dict[str, Document]]:
+    """Les lignes du dossier ouvert, recalées sur le coffre-fort d'aujourd'hui, et ses pièces par identifiant. SANS valider : un
+    commit avant la réponse bâtie rechargerait chaque ligne une par une (`garder_le_recalage`)."""
+    lignes = lignes_du_dossier(db, project.id).options(joinedload(ChecklistItem.deposant)).all()     # sans requête par ligne
+    coffre = lire_le_coffre(db, project.organization_id)
+    recaler_lignes_coffre(lignes, coffre, remis=project.status in STATUTS_REMIS)
+    return lignes, coffre.par_id
 
 
-def sync_vault_lines_safe(db: Session, project_id: str, org_id: str) -> None:
-    """Lecture d'abord : un échec du recalage ne casse jamais l'affichage."""
+def garder_le_recalage(db: Session, project_id: str) -> None:
+    """Écrit ce que `lire_les_lignes` a recalé. Lecture d'abord : un échec ne casse jamais l'affichage."""
+    if not db.dirty:
+        return
     try:
-        sync_vault_lines(db, project_id, org_id)
+        db.commit()
     except Exception:
-        logger.exception("Recalage des pièces du coffre impossible (%s)", project_id)
+        logger.exception("Recalage des pièces du coffre non enregistré (%s)", project_id)
         db.rollback()
 
 
@@ -256,18 +249,15 @@ def _cle_ligne(item) -> tuple:
     return (type_, item.lot, sans_note_regroupement(item.details) if type_ == "autre" or type_ in TYPES_GRILLES_DE_PRIX else None)
 
 
-def _reprendre_les_choix(item, ancienne: ChecklistItem, docs_par_id: dict, remplis: dict) -> None:
+def _reprendre_les_choix(item, ancienne: ChecklistItem, remplis: dict) -> None:
     """B2 §7 n°2 — la ligne régénérée reprend les choix de celle qu'elle remplace :
-    pièce choisie au coffre (tant qu'elle n'est ni supprimée ni expirée — sinon
-    le choix automatique B1 s'applique), formulaire déposé avec son état,
-    confirmation de signature, « Non concerné »."""
+    pièce du coffre (`recaler_lignes_coffre` dit ensuite si elle tient encore),
+    formulaire déposé avec son état, confirmation de signature, « Non concerné »."""
     item.signature_confirmed = bool(ancienne.signature_confirmed)
     depose = remplis.get(ancienne.completed_project_doc_id)
     if item.source_kind == "vault" and item.document_group != "synorix":
-        doc = docs_par_id.get(ancienne.linked_document_id)
-        if doc is not None and not is_document_expired(doc):   # le choix repris garde son dépôt
-            item.linked_document_id, item.status = doc.id, _vault_doc_status(doc, item.document_type_required)
-            item.depose_le, item.depose_par_id = ancienne.depose_le, ancienne.depose_par_id
+        item.linked_document_id = ancienne.linked_document_id
+        item.depose_le, item.depose_par_id = ancienne.depose_le, ancienne.depose_par_id
     elif item.source_kind == "dce_template" and depose is not None:
         item.completed_project_doc_id, item.status = depose.id, statut_du_depot(depose)
         item.depose_le, item.depose_par_id = ancienne.depose_le, ancienne.depose_par_id
@@ -275,7 +265,7 @@ def _reprendre_les_choix(item, ancienne: ChecklistItem, docs_par_id: dict, rempl
         item.status = "non_applicable"
 
 
-def _reprendre_la_liste(nouvelles: list, anciennes: list, docs_par_id: dict, remplis: dict, lot_ouvert: Optional[str]) -> list:
+def _reprendre_la_liste(nouvelles: list, anciennes: list, remplis: dict, lot_ouvert: Optional[str]) -> list:
     """Chaque ligne reprend les choix et l'identifiant de celle qu'elle remplace : même pièce, même lot. L'écran ouvert avant
     (lecture lancée pendant l'analyse, autre onglet, collègue) agit ainsi toujours sur elle.
 
@@ -289,7 +279,7 @@ def _reprendre_la_liste(nouvelles: list, anciennes: list, docs_par_id: dict, rem
         cle = _cle_ligne(ligne)
         if cle not in choix:
             continue
-        _reprendre_les_choix(ligne, choix[cle], docs_par_id, remplis)
+        _reprendre_les_choix(ligne, choix[cle], remplis)
         if restantes.pop(cle, None):    # une seule fois : deux pièces « autre » de même libellé restent deux lignes
             ligne.id = choix[cle].id
 
@@ -304,7 +294,7 @@ def _reprendre_la_liste(nouvelles: list, anciennes: list, docs_par_id: dict, rem
                 n.template_project_doc_id is not None and n.template_project_doc_id == ancienne.template_project_doc_id)]
             if suivantes:
                 suivante = min(suivantes, key=lambda n: n.lot != lot_ouvert)
-                _reprendre_les_choix(suivante, ancienne, docs_par_id, remplis)
+                _reprendre_les_choix(suivante, ancienne, remplis)
                 suivante.id = suivante.id or ancienne.id
                 gardees.remove(ancienne)
     for ancienne in gardees:
@@ -365,16 +355,11 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
         return 0
 
     plan = plan_checklist(rows)
-    selected_lot, lots_detectes, analyses = db.query(
-        Project.selected_lot, Project.lots_detectes, Project.critical_fields).filter(Project.id == project_id).one()
+    selected_lot, lots_detectes, analyses, statut = db.query(
+        Project.selected_lot, Project.lots_detectes, Project.critical_fields, Project.status).filter(Project.id == project_id).one()
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
     lignes = decliner(plan.lines, trames, lot_ouvert=lot_ouvert, lots_du_rc=[l["id"] for l in lots_detectes or [] if l.get("id")],
                       lots={lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"})
-    # B1 — un document supprimé du coffre n'est jamais candidat.
-    coffre = db.query(Document).filter(Document.organization_id == org_id,
-                                       Document.deleted_at.is_(None)).all()
-    vault_by_type = _index_vault_by_type(coffre)
-
     # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
     anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
     remplis = {p.id: p for p in db.query(ProjectDocument).options(load_only(ProjectDocument.id, ProjectDocument.controle)).filter(
@@ -387,10 +372,11 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lecteurs = _lecteurs_rc(db, project_id, lignes)
     nouvelles = []
     for position, line in enumerate(lignes):
-        item = _line_to_item(line, project_id, vault_by_type, position)
+        item = _line_to_item(line, project_id, position)
         item.source_article = _article_de(line, lecteurs)
         nouvelles.append(item)
-    gardees = _reprendre_la_liste(nouvelles, anciennes, {d.id: d for d in coffre}, remplis, lot_ouvert)
+    gardees = _reprendre_la_liste(nouvelles, anciennes, remplis, lot_ouvert)
+    recaler_lignes_coffre(nouvelles, lire_le_coffre(db, org_id), remis=statut in STATUTS_REMIS)
     db.add_all(nouvelles + gardees)
     db.commit()
 
