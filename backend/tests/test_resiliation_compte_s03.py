@@ -23,6 +23,11 @@ class FauxFournisseur:
             raise RuntimeError("fournisseur injoignable")
         self.resilies.append((subscription_id, at_period_end))
 
+    def expire_open_checkout_sessions(self, customer_id):
+        if self.panne:
+            raise RuntimeError("fournisseur injoignable")
+        return 0
+
 
 class FauxClerk:
     def __init__(self, statut=200, panne=False):

@@ -42,6 +42,10 @@ class FauxFournisseur:
         self._verifier()
         self.repris.append(subscription_id)
 
+    def expire_open_checkout_sessions(self, customer_id):
+        self._verifier()
+        return 0
+
     def verify_webhook(self, payload, signature):
         return json.loads(payload)
 

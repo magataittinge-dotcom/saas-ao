@@ -191,6 +191,21 @@ def _signaler_doublon(db: Session, org: Organization, sub_id: str) -> None:
         db.commit()
 
 
+def _signaler_paiement_sans_compte(org_id: str, sub_id: str) -> None:
+    """Un abonnement payé pour une entreprise qui n'existe plus : page de paiement ouverte à l'instant où le compte était
+    supprimé (les autres sont fermées avant, services/resiliation_compte.py). Comme pour un doublon, rien n'est résilié
+    ni remboursé d'office : l'exploitant est prévenu, identifiants seulement."""
+    from services import alertes_exploitant
+    logger.error("Abonnement payé pour un compte qui n'existe plus (org=%s, abonnement=%s) : à résilier et rembourser "
+                 "depuis le tableau de bord du fournisseur", org_id, sub_id)
+    alertes_exploitant.envoyer(
+        "Synorix : un paiement reçu pour un compte supprimé",
+        f"L’abonnement {sub_id} vient d’être payé pour l’organisation {org_id}, qui n’existe plus dans la base.\n"
+        "À faire dans le tableau de bord de Stripe : résilier l’abonnement tout de suite et rembourser le paiement. "
+        "Sans cela, il sera prélevé chaque mois.\n"
+        "Si la base vient d’être restaurée, le compte a pu être créé après la sauvegarde : le vérifier d’abord.")
+
+
 def _get_or_create_customer(org: Organization, user: User) -> str:
     """Return the customer id, creating one on the active provider if needed."""
     billing = get_billing_provider()
@@ -454,6 +469,8 @@ def stripe_webhook(request: Request, payload: bytes = Depends(_corps_brut), db: 
         subscription_id = data_object.get("subscription")
         org = db.query(Organization).filter(Organization.id == org_id).first() if org_id else None
 
+        if org is None and org_id and subscription_id:
+            _signaler_paiement_sans_compte(org_id, subscription_id)
         if org is not None and subscription_id and org.stripe_subscription_id != subscription_id:
             try:
                 sub = billing.retrieve_subscription(subscription_id)

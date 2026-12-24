@@ -2,8 +2,8 @@
 fournisseur de paiement, puis effaçait. « Annuler la suppression » pendant cet échange répondait « annulée », et tout
 partait quand même. Relue maintenant sous un verrou gardé jusqu'à l'effacement ; l'annulation prend le même.
 
-Aussi : une ligne ajoutée pendant la suppression (analyse en cours) ne la fait plus échouer. SQLite puis PostgreSQL ;
-fournisseur et Clerk faux."""
+Aussi : une page de paiement encore ouverte est fermée avant d'effacer, et une ligne ajoutée pendant la suppression
+(analyse en cours) ne la fait plus échouer. SQLite puis PostgreSQL ; fournisseur, Clerk et e-mails faux."""
 import threading
 from datetime import datetime
 from types import SimpleNamespace
@@ -17,11 +17,11 @@ from models.audit_log import AuditLog
 from models.compliance_item import ComplianceItem
 from models.organization import Organization
 from models.project import Project
-from routers.users import cancel_account_deletion
-from services import journal_effacements, resiliation_compte
+from routers.users import cancel_account_deletion, delete_my_account
+from services import alertes_exploitant, journal_effacements, resiliation_compte
 from tests.test_comptes_inactifs import monde  # noqa: F401
 from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 — SQLite puis PostgreSQL, clés contrôlées
-from tests.test_suppression_programmee_d23 import FauxFournisseur
+from tests.test_suppression_programmee_d23 import FauxFournisseur, _webhook, poser  # noqa: F401
 
 ECHUE = datetime(2024, 3, 14)
 FINI = {"id": "sub_a", "status": "canceled"}
@@ -31,12 +31,22 @@ class Fournisseur(FauxFournisseur):
     """`pendant` : ce que le client fait dans un autre onglet pendant que le fournisseur répond."""
     def __init__(self, abonnements=(), pendant=lambda: None):
         super().__init__(abonnements)
-        self.pendant = pendant
+        self.pendant, self.gestes = pendant, []
 
     def list_subscriptions(self, customer_id):
+        self.gestes.append("liste")
         abonnements = super().list_subscriptions(customer_id)
         self.pendant()
         return abonnements
+
+    def cancel_subscription(self, subscription_id, at_period_end=True):
+        self.gestes.append(f"arrêt {subscription_id}")
+        super().cancel_subscription(subscription_id, at_period_end)
+
+    def expire_open_checkout_sessions(self, customer_id):
+        self._verifier()
+        self.gestes.append("pages de paiement fermées")
+        return 1
 
 
 @pytest.fixture
@@ -126,12 +136,22 @@ def test_le_filet_et_le_webhook_au_meme_instant(compte):
     assert _gestes_au_journal().count(journal_effacements.COMPTE_SUPPRIME) == 1
 
 
-# ─── Les abonnements impayés ─────────────────────────────────────────────────
+# ─── Plus rien ne peut être payé après ───────────────────────────────────────
 
-def test_les_abonnements_impayes_sont_resilies_avant_d_effacer(compte):
+def test_les_pages_de_paiement_ouvertes_sont_fermees_avant_de_lire_les_abonnements(compte):
+    """Payée après la suppression, une page ouverte la veille prélèverait chaque mois un compte qui n'existe plus."""
     compte.fournisseur.abonnements.append({"id": "sub_impaye", "status": "unpaid"})
     assert PAR_LE_FILET(compte) == 1
+    assert compte.fournisseur.gestes[-3:] == ["pages de paiement fermées", "liste", "arrêt sub_impaye"]
     assert compte.fournisseur.resilies == [("sub_impaye", False)] and compte.lire("a") is None
+
+
+def test_suppression_immediate_les_pages_de_paiement_aussi(compte):
+    with compte.fabrique() as db:
+        db.get(Organization, "a").suppression_prevue_le = None
+        db.commit()
+        assert delete_my_account(user=_admin(), db=db)["deleted"] is True
+    assert compte.fournisseur.gestes == ["pages de paiement fermées", "liste"] and compte.lire("a") is None
 
 
 # ─── Une analyse tourne pendant la suppression ───────────────────────────────
@@ -162,3 +182,21 @@ def test_une_ligne_ajoutee_pendant_la_suppression_ne_la_fait_pas_echouer(compte,
         assert db.execute(text("SELECT count(*) FROM compliance_items")).scalar() == 0
         assert db.query(AuditLog).filter(AuditLog.organization_id == "a").count() == 0
 
+
+# ─── Payé à l'instant où le compte était supprimé ────────────────────────────
+
+@pytest.mark.parametrize("session, prevenu", [
+    ({"metadata": {"organization_id": "partie"}, "subscription": "sub_x"}, True),
+    ({"client_reference_id": "partie", "subscription": "sub_x"}, True),
+    ({"metadata": {"organization_id": "partie"}, "subscription": None}, False),        # rien ne sera prélevé
+    ({"subscription": "sub_x"}, False),                                                # une vente étrangère à Synorix
+], ids=["métadonnées", "référence", "sans abonnement", "autre vente"])
+def test_un_abonnement_paye_sans_compte_est_signale(client, poser, monkeypatch, caplog, session, prevenu):  # noqa: F811
+    poser(FauxFournisseur(panne=True))                    # rien n'est lu ni résilié chez le fournisseur
+    messages = []
+    monkeypatch.setattr(alertes_exploitant, "envoyer", lambda sujet, corps: messages.append(corps) or True)
+    assert _webhook(client, "checkout.session.completed", {"customer": "cus_x", **session}).status_code == 200
+    assert bool(messages) is prevenu
+    assert any(r.levelname == "ERROR" and "sub_x" in r.getMessage() for r in caplog.records) is prevenu
+    if prevenu:
+        assert "sub_x" in messages[0] and "partie" in messages[0] and "résilier" in messages[0]

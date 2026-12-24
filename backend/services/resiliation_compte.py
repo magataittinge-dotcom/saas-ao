@@ -82,6 +82,14 @@ def _abonnements_ouverts(fournisseur, org) -> list[dict]:
     return [ouverts[k] for k in sorted(ouverts)]
 
 
+def _abonnements_avant_d_effacer(fournisseur, org) -> list[dict]:
+    """Les abonnements ouverts, une fois fermées les pages de paiement qui l'étaient encore : payée après la
+    suppression, l'une d'elles prélèverait chaque mois un compte qui n'existe plus."""
+    if getattr(org, "stripe_customer_id", None):
+        fournisseur.expire_open_checkout_sessions(org.stripe_customer_id)
+    return _abonnements_ouverts(fournisseur, org)
+
+
 def _fin_de_periode(sub: dict) -> datetime | None:
     """`current_period_end` (secondes) de l'abonnement, ou de ses lignes (API Stripe récente) ; UTC naïf."""
     valeurs = [sub.get("current_period_end")]
@@ -126,7 +134,7 @@ def programmer_ou_resilier(org, arretes: list[str] | None = None,
     tentes: list[str] = []
     try:
         fournisseur = _fournisseur()
-        ouverts = _abonnements_ouverts(fournisseur, org)
+        ouverts = _abonnements_avant_d_effacer(fournisseur, org)
         payants = [s for s in ouverts if s.get("status") in STATUTS_PAYANTS_VIVANTS]
         if not payants:
             for sub in ouverts:
@@ -272,7 +280,7 @@ def resilier_les_impayes(org) -> bool:
     if not getattr(org, "stripe_customer_id", None):
         return True
     fournisseur = _fournisseur()
-    ouverts = _abonnements_ouverts(fournisseur, org)
+    ouverts = _abonnements_avant_d_effacer(fournisseur, org)
     if any(s.get("status") in STATUTS_PAYANTS_VIVANTS for s in ouverts):
         return False
     for sub in ouverts:
