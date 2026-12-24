@@ -175,6 +175,11 @@ export function htmlFragments(texte: string): string {
   )).join('')
 }
 
+/** Écrit un texte dans une zone de saisie. Seul endroit de l'interface qui pose du HTML (`.eslintrc.cjs`) : `htmlFragments` échappe tout texte. */
+export function poserFragments(el: { innerHTML: string }, texte: string): void {
+  el.innerHTML = htmlFragments(texte)
+}
+
 /** Ce qu'il faut d'un nœud du navigateur pour relire une saisie (un `Node` y répond). */
 export interface NoeudLu {
   nodeType: number
