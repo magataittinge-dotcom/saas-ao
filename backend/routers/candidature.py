@@ -26,6 +26,7 @@ from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
+from services import stockage
 from services.journaux import motif
 from services.upload_validation import RegleDepot, recevoir_fichier
 
@@ -177,6 +178,7 @@ async def upload_completed_template(
     if not safe_name or ".." in safe_name:
         raise HTTPException(status_code=400, detail="Ce nom de fichier n’est pas accepté. Renommez le fichier, puis déposez-le de nouveau.")
 
+    stockage.verifier_avant_depot(db, user.organization_id, request)
     regle = RegleDepot(_COMPLETED_ALLOWED_EXTENSIONS, _COMPLETED_MAX_SIZE, "PDF, DOCX, XLSX, XLSM, XLS ou ODS")
     with await recevoir_fichier(request, file, regle) as recu:
         ext = recu.extension

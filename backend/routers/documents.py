@@ -15,7 +15,7 @@ from routers.auth import get_auth_user
 from services.audit_logger import log_action
 from services.file_storage import FileStorage
 from services.heure_paris import aujourdhui
-from services import depot_cases, depot_controles, journal_effacements, upload_validation
+from services import depot_cases, depot_controles, journal_effacements, stockage, upload_validation
 from services.vault_classifier import (
     category_for_type,
     compute_document_status,
@@ -110,8 +110,6 @@ async def upload_document(
     if upload_validation.extension_of(file.filename or "") in depot_cases.ANCIENS_FORMATS:
         # .doc / .xls : refusés quel que soit leur contenu, comme dans « Mon entreprise » (pas de requalification d'un zip renommé)
         raise HTTPException(status_code=415, detail=depot_cases.MESSAGE_ANCIEN_FORMAT)
-    # S-06 — quota de stockage de l'organisation et garde du disque, avant d'écrire.
-    from services import stockage
     stockage.verifier_avant_depot(db, user.organization_id, request)
     with await upload_validation.recevoir_fichier(request, file, regle) as recu:
         total = recu.taille
@@ -202,8 +200,10 @@ async def save_project_doc_to_vault(
     # B8 — le coffre garde son plafond de documents unitaires ; la pièce est
     # copiée en flux, dans un thread : jamais lue en entier en RAM (un plan de
     # DCE peut peser des centaines de Mo), jamais copiée dans la boucle.
-    if src.stat().st_size > upload_validation.VAULT_MAX_UPLOAD_SIZE:
+    taille = src.stat().st_size
+    if taille > upload_validation.VAULT_MAX_UPLOAD_SIZE:
         raise upload_validation.refus_trop_volumineux(upload_validation.VAULT_MAX_UPLOAD_SIZE)
+    stockage.verifier_avant_depot(db, user.organization_id, octets=taille)
     with open(src, "rb") as flux:      # noqa: ASYNC230 (ouverture seule, la copie se fait dans un fil)
         file_url = await storage.upload_stream(
             flux, pd.file_name, f"organizations/{user.organization_id}/vault",

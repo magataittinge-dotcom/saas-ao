@@ -344,8 +344,8 @@ export default function StepExport({ project }: Props) {
       fd.append('file', file)
       await api.post(`/projects/${project.id}/dpgf-upload`, fd)
       queryClient.invalidateQueries({ queryKey: ['export-detail', project.id] })
-    } catch {
-      setDpgfError(`L’envoi du ${developper('DPGF')} n’a pas abouti.`)
+    } catch (err) {
+      setDpgfError(await messageErreur(err, `L’envoi du ${developper('DPGF')} n’a pas abouti.`))
     } finally {
       setDpgfUploading(false)
     }

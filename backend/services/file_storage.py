@@ -144,6 +144,4 @@ class FileStorage:
     def delete_local(self, file_url: str) -> None:
         """Delete a locally stored file given its URL."""
         if file_url.startswith("/uploads/"):
-            path = UPLOADS_ROOT / file_url.removeprefix("/uploads/")
-            if path.exists():
-                path.unlink()
+            (UPLOADS_ROOT / file_url.removeprefix("/uploads/")).unlink(missing_ok=True)

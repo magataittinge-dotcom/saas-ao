@@ -28,6 +28,7 @@ from services import fiches_entreprise as generation
 from services import fiches_excel  # noqa: F401
 from services import fiches_rendu
 from services import fiches_logo
+from services import stockage
 from services.file_storage import FileStorage, sign_file_path
 from services.rate_limit import limiter
 from services.sans_accents import sans_accents
@@ -165,6 +166,7 @@ async def deposer_logo(
     au plus, métadonnées perdues), rangé sous un nom aléatoire hors webroot, servi par URL signée."""
     _rubrique_ou_404(rubrique)
     org = _org_ou_404(db, user)
+    stockage.verifier_avant_depot(db, org.id, request)
     with await recevoir_fichier(request, file, _REGLE_LOGO) as recu:
         octets = await recu.octets()
     try:

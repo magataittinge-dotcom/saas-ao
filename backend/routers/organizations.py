@@ -8,6 +8,7 @@ from models.user import User
 from models.organization import Organization
 from schemas.organization import OrganizationResponse, OrganizationUpdate
 from routers.auth import get_auth_user
+from services import stockage
 from services.maps_service import generate_location_map
 from services.rate_limit import limiter
 from services.raison_sociale import organisation_publique
@@ -42,6 +43,7 @@ async def upload_logo(
         raise HTTPException(status_code=404, detail="Organisation introuvable")
 
     filename = (file.filename or "").strip()
+    stockage.verifier_avant_depot(db, user.organization_id, request)
     regle = RegleDepot(_LOGO_EXTENSIONS, _LOGO_MAX_SIZE, "PNG ou JPG")
     with await recevoir_fichier(request, file, regle) as recu:
         file_url = await FileStorage().upload_stream(

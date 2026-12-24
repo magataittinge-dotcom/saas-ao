@@ -4,7 +4,10 @@
 // sauf 503), 429 de « Reformuler » (phrase fixe), 402 SIRET (ouvrait la grille des offres au lieu de Mon entreprise).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { AxiosError, AxiosHeaders } from 'axios'
+import { BandeauRangement, type EtatRangement } from '@/components/vault/VaultSavePrompt'
 import { messageErreur } from '@/lib/erreurs'
 import { estRefusSiret } from '@/lib/refus'
 import { lire, sansCommentaires } from './outils/sources'
@@ -25,7 +28,30 @@ test('507 disque presque plein : la phrase du serveur (dépôt du DCE, coffre-fo
 })
 
 test('413 stockage plein : la phrase du serveur', async () => {
-  assert.equal(await messageErreur(refus(413, 'Votre espace de stockage est plein.'), 'défaut'), 'Votre espace de stockage est plein.')
+  const plein = 'Ce dépôt ne tient pas dans votre espace de stockage : vous occupez déjà 5 Go sur 5 Go.'
+  assert.equal(await messageErreur(refus(413, plein), 'défaut'), plein)
+})
+
+// S-06 : la garde du stockage est aussi sur ces deux dépôts, dont l'écran taisait la raison du refus.
+test('refus d’un tableau des prix rempli : la phrase du serveur', () => {
+  const src = sansCommentaires(lire('src/routes/project/StepExport.tsx'))
+  assert.match(src, /setDpgfError\(await messageErreur\(err,/)
+})
+
+test('refus d’une pièce à ranger au coffre-fort : le bandeau reste et dit pourquoi', () => {
+  const src = sansCommentaires(lire('src/components/vault/VaultSavePrompt.tsx'))
+  assert.match(src, /catch \(err\) \{\s*setEtat\(\{ refus: await messageErreur\(err,/)
+  const bandeau = (etat: EtatRangement) => renderToStaticMarkup(createElement(BandeauRangement, {
+    suggestion: { docId: 'd', fileName: 'kbis.pdf', type: 'kbis', category: 'documents_legaux' }, etat,
+    onEnregistrer: () => {}, onRefuser: () => {},
+  }))
+  const refuse = bandeau({ refus: DISQUE })
+  assert.match(refuse, new RegExp(`role="alert"[^>]*>${DISQUE}`))
+  assert.match(refuse, />Enregistrer</)
+  assert.match(refuse, />Non merci</)
+  assert.match(bandeau('envoi'), /disabled=""[^>]*>Enregistrement…/)
+  assert.doesNotMatch(bandeau('range'), /<button/)
+  assert.match(bandeau('range'), /enregistré dans votre coffre-fort/)
 })
 
 test('402 SIRET reconnu ; 402 quota (même « essai déjà utilisé pour ce SIRET ») non', () => {

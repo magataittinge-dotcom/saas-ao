@@ -119,6 +119,14 @@ def _ai_preflight_no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _disque_de_la_machine_ignore(monkeypatch):
+    """La garde du disque (services/stockage.py) lirait celui de la machine qui lance les tests : sous 15 % d'espace libre,
+    tous les dépôts des tests étaient refusés. Les tests de la garde posent leur propre disque."""
+    from services import stockage
+    monkeypatch.setattr(stockage, "_espace_disque", lambda chemin: (100 * stockage.GO, 50 * stockage.GO))
+
+
+@pytest.fixture(autouse=True)
 def _lectures_champs_critiques_vides():
     """Le petit cache des champs critiques lus (D-05, clé : projet, lot, empreinte des données) vit dans le processus :
     la base est refaite à chaque test, le cache aussi (sinon un projet de même id hérite des champs du test d'avant)."""

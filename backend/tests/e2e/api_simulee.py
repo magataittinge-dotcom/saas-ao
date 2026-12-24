@@ -237,6 +237,7 @@ def main() -> None:
     # l'usage simulé vaut 0 jeton, la réservation se libère à la fin de chaque travail.
     os.environ.setdefault("PLAFOND_JOUR_ANALYSES", "500")
     os.environ.setdefault("PLAFOND_JOUR_MEMOIRES", "500")
+    os.environ.setdefault("DISQUE_LIBRE_MIN_POURCENT", "1")   # le disque de la machine d'essai n'est pas celui du serveur
     os.environ.setdefault("PLAFOND_JOUR_QUESTIONS", "500")   # « Préparer les questions » (second test), jamais coupé
     import anthropic
     anthropic.Anthropic = FauxAnthropic  # la couture : tout `anthropic.Anthropic(...)` du produit

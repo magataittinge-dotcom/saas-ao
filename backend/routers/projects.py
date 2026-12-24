@@ -23,7 +23,7 @@ from services.lot_detector import LotDetector
 from services.document_tagger import assign_document_lots
 from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.ai import modeles
-from services import upload_validation
+from services import stockage, upload_validation
 from services.chrono import chronometre
 from services.journaux import motif
 from services.sans_accents import sans_accents
@@ -54,11 +54,14 @@ class ZipBombError(Exception):
 
 class _ZipBudget:
     """Compteurs partagés à travers la récursion des archives imbriquées,
-    + traces (fichiers écrits, docs commis) pour le cleanup en cas de rejet."""
+    + traces (fichiers écrits, docs commis) pour le cleanup en cas de rejet.
+    `place` : ce que l'entreprise peut encore déposer, comparé à ce que l'archive va écrire."""
 
-    def __init__(self):
+    def __init__(self, place: Optional[stockage.Place] = None):
         self.files = 0
         self.declared_bytes = 0
+        self.a_ecrire = 0
+        self.place = place
         self.written_bytes = 0
         self.written_paths: list = []
         self.created_doc_ids: list = []
@@ -729,9 +732,7 @@ async def upload_project_document(
     _t0 = _time.monotonic()
 
     _get_project_or_404(project_id, user.organization_id, db)
-    # S-06 — quota de stockage de l'organisation et garde du disque, AVANT de recevoir le moindre octet.
-    from services import stockage
-    stockage.verifier_avant_depot(db, user.organization_id, request)
+    place = stockage.verifier_avant_depot(db, user.organization_id, request)
     # B5 : lecture seule faite -> la connexion retourne au pool pendant la réception du
     # corps (jusqu'à plusieurs minutes pour un DCE de 380 Mo). Rouverte à la première
     # écriture ; les objets déjà chargés se rechargent d'eux-mêmes.
@@ -836,7 +837,7 @@ async def upload_project_document(
 
             _t1 = _time.monotonic()
             try:
-                docs, zip_warnings = await _handle_zip_upload(spool, project_id, background_tasks, db)
+                docs, zip_warnings = await _handle_zip_upload(spool, project_id, background_tasks, db, place)
             except HTTPException as e:
                 project.processing_status = "error"
                 project.processing_detail = str(e.detail)
@@ -1468,6 +1469,11 @@ def _extract_zip_members(
 
     # Anti-zip-bomb (C21) : pré-check sur les métadonnées avant toute extraction.
     _check_zip_archive_budget(zf, budget)
+    # S-06 : le contrôle du début a vu la taille compressée ; celui-ci voit ce que l'archive va écrire (les formats
+    # laissés de côté, plans DWG et photos, n'y comptent pas).
+    budget.a_ecrire += sum(m.file_size for m in zf.infolist() if FilePath(m.filename).suffix.lower() in _ZIP_ALLOWED)
+    if budget.place is not None:
+        budget.place.verifier(budget.a_ecrire)
 
     import uuid as _uuid
 
@@ -1536,7 +1542,7 @@ def _extract_zip_members(
                             existing_names, used_in_zip, warnings, budget, depth=depth + 1,
                         )
                     created.extend(inner_docs)
-                except ZipBombError:
+                except (ZipBombError, HTTPException):
                     raise
                 except Exception as e:
                     _log.warning("Archive imbriquée non extraite (projet %s) : %s", project_id, motif(e))
@@ -1632,6 +1638,7 @@ async def _handle_zip_upload(
     project_id: str,
     background_tasks: BackgroundTasks,
     db: Session,
+    place: Optional[stockage.Place] = None,
 ) -> tuple[List[ProjectDocument], List[str]]:
     """
     Extract a ZIP and create one ProjectDocument per valid file inside.
@@ -1649,7 +1656,7 @@ async def _handle_zip_upload(
     db.commit()   # B5 : rien en attente ; la connexion est rendue pendant l'extraction (6-20 s)
     used_in_zip: set = set()
     warnings: List[str] = []
-    budget = _ZipBudget()
+    budget = _ZipBudget(place)
 
     try:
         # asyncio.to_thread : 6-20 s d'IO disque synchrone (écriture des
@@ -1663,8 +1670,8 @@ async def _handle_zip_upload(
             source, project_id, background_tasks, db,
             existing_names, used_in_zip, warnings, budget, 0,
         )
-    except ZipBombError as e:
-        # Rejet propre : rien ne doit rester ni sur disque ni en DB.
+    except Exception as e:
+        # Archive refusée ou extraction interrompue : rien ne doit rester ni sur disque ni en DB.
         db.rollback()
         for path in budget.written_paths:
             try:
@@ -1676,7 +1683,9 @@ async def _handle_zip_upload(
                 ProjectDocument.id.in_(budget.created_doc_ids),
             ).delete(synchronize_session=False)
             db.commit()
-        raise HTTPException(status_code=413, detail=str(e))
+        if isinstance(e, ZipBombError):
+            raise HTTPException(status_code=413, detail=str(e))
+        raise
     return created, warnings
 
 
