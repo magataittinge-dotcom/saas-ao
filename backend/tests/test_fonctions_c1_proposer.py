@@ -202,3 +202,13 @@ def test_les_actions_du_plafond_partage_sont_les_memes_des_deux_cotes():
     from services import fonctions_ia as F
     assert F.ACTION_PROPOSER_PARAGRAPHE in ACTIONS_PLAFOND_REECRIRE
     assert F.ACTION_REECRIRE_TROIS in ACTIONS_PLAFOND_REECRIRE
+
+
+def test_le_profil_envoye_laisse_une_qualification_supprimee(db_session, test_org):
+    from datetime import datetime
+    from models.qualification import Qualification
+    from services.ai.fonctions_c import profil_court
+    db_session.add_all([Qualification(organization_id=test_org.id, famille="rge", intitule="RGE façades"),
+                        Qualification(organization_id=test_org.id, famille="rge", intitule="Retirée", deleted_at=datetime.utcnow())])
+    db_session.commit()
+    assert "Qualifications : RGE façades" in profil_court(db_session, test_org.id).splitlines()

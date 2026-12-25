@@ -4,9 +4,10 @@
   nombre d'ouvriers dédiés saisi pour ce mémoire (`nb_ouvriers`, chefs d'équipe compris) ;
   le dirigeant n'entre jamais dans l'effectif, mais il figure sur la ligne « Encadrement »
   du synoptique ;
-- matériels : les lignes des champs libres `materiel`, `vehicules` et `materiel_specifique`.
-  La quantité (« 2 camions benne ») et le statut (« location », « en propre ») ne sont lus
-  que s'ils sont écrits dans la ligne ; sinon rien n'est affiché.
+- matériels : les listes du matériel et des véhicules, puis les lignes de leurs descriptions
+  libres et de `materiel_specifique` (`services/moyens_declares.py`). Dans un texte libre, la
+  quantité (« 2 camions benne ») et le statut (« location », « en propre ») ne sont lus que
+  s'ils sont écrits dans la ligne ; sinon rien n'est affiché.
 Sans donnée, le générateur renvoie None et le bloc disparaît.
 """
 from __future__ import annotations
@@ -14,12 +15,13 @@ from __future__ import annotations
 import re
 
 from ..accords import accord
+from ..moyens_declares import cle, nom_de, quantite_de
 
 from .couleurs import Theme
 from .modele import Visuel
 from .organigramme import DIRECTION, ENCADREMENT, _norme, personnes_depuis
 from .svg import LARGEUR_PORTRAIT, cercle, chemin, document_svg, pastille, r, t
-from .texte import couper, nettoyer, tenir_sur_une_ligne
+from .texte import couper, largeur, nettoyer, tenir_sur_une_ligne
 
 MAX_MATERIELS = 24
 MAX_CARTES_HUMAINS = 12
@@ -33,27 +35,32 @@ _LOCATION = re.compile(r"\b(location|loue|louee|loues|louees|loueur)\b")
 _PROPRE = re.compile(r"\b(en propre|propriete)\b")
 
 
-def lignes_materiel(*champs: str | None) -> list[dict]:
-    """[{nom, quantite, statut}] lus dans les champs libres, sans doublon, sans rien ajouter."""
+def _lus(champ: dict | str | None) -> list[tuple[str, str]]:
+    """[(nom, quantité)] d'une ligne de la liste, ou d'un texte libre."""
+    if isinstance(champ, dict):
+        return [(nettoyer(nom_de(champ)), nettoyer(quantite_de(champ)))]
+    lus = []
+    for brut in _COUPURE.split(nettoyer(champ or "")):
+        ligne = re.sub(r"^[\s\-–—*•·>]+", "", brut).strip().rstrip(".").strip()
+        m = _QUANTITE.match(ligne)
+        lus.append((m.group(2).strip(), m.group(1)) if m else (ligne, ""))
+    return lus
+
+
+def lignes_materiel(*champs: dict | str | None) -> list[dict]:
+    """[{nom, quantite, statut}] de ce que l'entreprise a écrit, sans doublon, sans rien ajouter."""
     vus: set[str] = set()
     items: list[dict] = []
-    for champ in champs:
-        for brut in _COUPURE.split(nettoyer(champ or "")):
-            ligne = re.sub(r"^[\s\-–—*•·>]+", "", brut).strip().rstrip(".").strip()
-            if len(ligne) < 2 or not re.search(r"[A-Za-zÀ-ÿ]", ligne):
-                continue
-            norme = _norme(ligne)
-            statut = "Location" if _LOCATION.search(norme) else "En propre" if _PROPRE.search(norme) else ""
-            nom, quantite = ligne, ""
-            m = _QUANTITE.match(ligne)
-            if m:
-                quantite, nom = m.group(1), m.group(2).strip()
-            nom = re.sub(r"\s*\((?:location|en propre)[^)]*\)\s*$", "", nom, flags=re.IGNORECASE).strip() or nom
-            cle = _norme(nom)
-            if cle in vus:
-                continue
-            vus.add(cle)
-            items.append({"nom": nom, "quantite": quantite, "statut": statut, "picto": _picto_pour(norme)})
+    for ligne, quantite in (lu for champ in champs for lu in _lus(champ)):
+        if len(ligne) < 2 or not re.search(r"[A-Za-zÀ-ÿ]", ligne):
+            continue
+        norme = _norme(ligne)
+        statut = "Location" if _LOCATION.search(norme) else "En propre" if _PROPRE.search(norme) else ""
+        nom = re.sub(r"\s*\((?:location|en propre)[^)]*\)\s*$", "", ligne, flags=re.IGNORECASE).strip() or ligne
+        if cle(nom) in vus:
+            continue
+        vus.add(cle(nom))
+        items.append({"nom": nom, "quantite": quantite, "statut": statut, "picto": _picto_pour(norme)})
     return items
 
 
@@ -212,7 +219,9 @@ def synoptique_materiels(items: list[dict], th: Theme) -> tuple[str, str] | None
             corps.append(r(x, y, tw, h, fill="#FFFFFF", stroke=th.filet, rx=4))
             corps.append(_picto(m["picto"], x + 8, y + 7, th.accent))
             if m["quantite"]:
-                corps.append(t(x + tw - 8, y + 27, m["quantite"], 16 if len(m["quantite"]) < 4 else 12, True,
+                libre = tw - 60                                 # à droite du pictogramme
+                taille = next((c for c in (16, 12, 9) if largeur(m["quantite"], c, True) <= libre), 7.5)
+                corps.append(t(x + tw - 8, y + 27, tenir_sur_une_ligne(m["quantite"], taille, libre, True), taille, True,
                                th.accent_fonce, "end"))
             yy = y + 47
             for ln in nl:
@@ -246,9 +255,9 @@ def construire_humains(cfg, team_members, nb_ouvriers, th: Theme) -> Visuel | No
                   "Moyens humains — d'après le profil de l'entreprise", 17.0)
 
 
-def construire_materiels(cfg, materiel_specifique, th: Theme) -> Visuel | None:
-    items = lignes_materiel(getattr(cfg, "materiel", None), getattr(cfg, "vehicules", None), materiel_specifique)
-    res = synoptique_materiels(items, th)
+def construire_materiels(declares: list, materiel_specifique, th: Theme) -> Visuel | None:
+    """``declares`` : `moyens_declares.elements`, le matériel puis les véhicules."""
+    res = synoptique_materiels(lignes_materiel(*declares, materiel_specifique), th)
     if not res:
         return None
     svg, alt = res

@@ -20,6 +20,7 @@ from models.team_member import TeamMember
 from models.reference import Reference
 from models.memoire_config import MemoireConfig
 from models.memoire_template import MemoireTemplate
+from models.qualification import Qualification
 from schemas.memoire import (
     MemoireGenerateRequest, MemoireUpdateRequest, MemoireResponse,
     PassageRewriteRequest, EtatSectionRequest,
@@ -27,6 +28,7 @@ from schemas.memoire import (
 from routers.auth import get_auth_user
 from services import budget_ia, corps_metier
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
+from services.ai.memoire_entreprise import effectifs_dits
 from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import CARTE, build_memoire_docx, dessins_poses
@@ -36,10 +38,11 @@ from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.limite_pages import depassement
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
+from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, repartir
 from services.document_tagger import get_documents_for_lot
 from services.pages_memoire import pages_du_memoire, part_de_page
 from services.pieces_recues import pieces_recues
-from services.plan_dossier import limites_du_memoire, plan_de_la_redaction, references_du_plan
+from services.plan_dossier import choix_du_plan, limites_du_memoire, plan_de_la_redaction
 from services.structure_memoire import MODELE, parties_suivies, plan_redige, texte_utile
 
 
@@ -111,6 +114,7 @@ def get_memoire_preflight(
         MemoireConfig.organization_id == user.organization_id,
     ).first()
 
+    choix = choix_du_plan(db, project, cle_du_lot(project.selected_lot))
     profil = {
         "nom": (cfg.nom_entreprise if cfg and cfg.nom_entreprise else raison_sociale_de(org, db)),
         "gerant_nom": cfg.gerant_nom if cfg else None,
@@ -125,8 +129,9 @@ def get_memoire_preflight(
             cfg.moyens_informatiques if cfg and cfg.moyens_informatiques
             else org.moyens_informatiques
         ),
-        "vehicules": (cfg.vehicules if cfg and cfg.vehicules else org.vehicules),
-        "materiel": (cfg.materiel if cfg and cfg.materiel else org.materiel),
+        "vehicules": "\n".join(dits(du_profil(VEHICULES, cfg, org))) or None,
+        "materiel": "\n".join(dits(du_profil(MATERIEL, cfg, org, choix.materiel_ecarte))) or None,
+        "effectifs": effectifs_dits(cfg),
         "effectif_tranche": org.effectif_tranche,
     }
 
@@ -137,8 +142,7 @@ def get_memoire_preflight(
     ).all()
     ranked = [r for r, _du_metier in corps_metier.classer(refs, project.selected_lot_name)]
     # Celles que présente le plan suivi. Sans partie pour elles dans ce plan, les huit plus proches du lot en plus.
-    du_plan, a_leur_partie = references_du_plan(db, project, cle_du_lot(project.selected_lot))
-    cochees = {*(du_plan or ()), *(() if a_leur_partie else (r.id for r in ranked[:8]))}
+    cochees = {*(choix.references or ()), *(() if choix.partie_des_references else (r.id for r in ranked[:8]))}
     references = [
         {
             "id": r.id,
@@ -169,7 +173,7 @@ def get_memoire_preflight(
         "lot": project.selected_lot,
         "profil": profil,
         "references": references,
-        "references_du_plan": a_leur_partie,
+        "references_du_plan": choix.partie_des_references,
         "quota": status["memoires"],
         # C8a — l'option organigramme n'est proposée que si le profil équipe
         # permet un rendu réel (jamais d'organigramme vide).
@@ -258,6 +262,10 @@ def generate_memoire(
             db.add(memoire_cfg)
         _CFG_FIELD_MAP = {"nom": "nom_entreprise"}
         for key, value in profile_overrides.items():
+            if key in (MATERIEL, VEHICULES):        # l'écran y montre la liste du profil et sa description : chacune reprend la sienne
+                ecartes = choix_du_plan(db, project, cle_du_lot(project.selected_lot)).materiel_ecarte if key == MATERIEL else ()
+                gardees, value = repartir(value or "", getattr(memoire_cfg, f"{key}_liste"), ecartes)
+                setattr(memoire_cfg, f"{key}_liste", gardees)
             setattr(memoire_cfg, _CFG_FIELD_MAP.get(key, key), value)
 
     # État persistant : un reload retrouve « génération en cours ». L'étape
@@ -319,8 +327,8 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     Source UNIQUE de la génération complète et de « Refaire cette partie » : même contexte, donc même préfixe
     (et même cache). Les objets rendus sont chargés en entier, utilisables après `db.close()`."""
     project = db.query(Project).filter(Project.id == project_id).first()
-    du_plan, _a_leur_partie = references_du_plan(db, project, lot)
-    reference_ids = _references_a_jour(reference_ids, references_du_plan_alors, du_plan)
+    choix = choix_du_plan(db, project, lot)
+    reference_ids = _references_a_jour(reference_ids, references_du_plan_alors, choix.references)
     org = db.query(Organization).filter(Organization.id == org_id).first()
     memoire_cfg = db.query(MemoireConfig).filter(
         MemoireConfig.organization_id == org_id).first()
@@ -336,6 +344,9 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     if reference_ids is not None:
         wanted = set(reference_ids)
         refs = [r for r in refs if r.id in wanted]
+    qualifications = (db.query(Qualification)
+                      .filter(Qualification.organization_id == org_id, Qualification.deleted_at.is_(None))
+                      .order_by(Qualification.famille, Qualification.intitule, Qualification.id).all())
     # Tranche A (bloc 3) : toutes les exigences du lot (communes +
     # propres au lot), pas celles des autres lots ; le générateur les range.
     compliance_items = exigences_pour_memoire(db, project, lot)
@@ -365,9 +376,11 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     plan, limite = plan_de_la_redaction(db, project, lot, compliance_items, reference_ids)
     return {
         "plan": plan, "limite": limite,
-        "reference_ids": reference_ids, "references_du_plan": references_du_plan_alors if du_plan is None else du_plan,
+        "reference_ids": reference_ids,
+        "references_du_plan": references_du_plan_alors if choix.references is None else choix.references,
+        "materiel_ecarte": choix.materiel_ecarte,
         "organization": org, "memoire_config": memoire_cfg, "tous_les_docs": all_docs, "docs": docs,
-        "references": refs, "compliance_items": compliance_items,
+        "references": refs, "qualifications": qualifications, "compliance_items": compliance_items,
         "reference_template_text": ref_template_text, "reglementaire_block": reglementaire_block,
         "snap": {
             "name": project.name,
@@ -400,6 +413,8 @@ def _arguments_generateur(ctx: dict, ouvrages_dpgf: str | None) -> dict:
         organization=ctx["organization"],
         raison_sociale=snap["raison_sociale"],
         memoire_config=ctx["memoire_config"],
+        qualifications=ctx["qualifications"],
+        materiel_ecarte=ctx["materiel_ecarte"],
         project_name=snap["name"],
         maitre_ouvrage=snap["maitre_ouvrage"],
         selected_lot_name=snap["selected_lot_name"],
@@ -725,7 +740,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
     try:
         memoire = memoire_du_lot(db, db.get(Project, project_id), lot)
         stockees = dict(memoire.variables or {})
-        choisies, du_plan = (stockees.pop(cle_stockee, None) for cle_stockee in _REFERENCES_STOCKEES)
+        choisies, du_plan, _ecarte = (stockees.pop(cle_stockee, None) for cle_stockee in _STOCKEES)
         profile_overrides = memoire.profile_overrides or None
         ctx = _lire_contexte_generation(db, project_id, org_id, choisies, lot, du_plan)
         plan = plan_redige(memoire.content_json, ctx["plan"])        # celui qu'il a suivi, même si le dossier en a un autre depuis
@@ -875,16 +890,18 @@ def _references_du_memoire(db, org_id, variables: dict):
     return refs
 
 
-# Rangées avec le mémoire, jamais envoyées au générateur : les références choisies (le tableau du Word les reprend), et celles que le plan
-# présentait alors (« Refaire » y lit ce qui a changé depuis).
-_REFERENCES_STOCKEES = ("reference_ids", "references_du_plan")
+# Rangés avec le mémoire, jamais envoyés au générateur : les références choisies (le tableau du Word les reprend), celles que le plan
+# présentait alors (« Refaire » y lit ce qui a changé depuis), et le matériel décoché (le dessin des moyens ne le montre pas non plus).
+_STOCKEES = ("reference_ids", "references_du_plan", "materiel_ecarte")
 
 
 def _variables_stockees(variables: dict, ctx: dict) -> dict:
-    """Variables rangées avec le mémoire : celles du générateur, plus ses références (``ctx`` : `_lire_contexte_generation`)."""
-    if ctx["reference_ids"] is None:
-        return dict(variables)
-    return {**variables, **{cle: list(ctx[cle]) for cle in _REFERENCES_STOCKEES if ctx[cle] is not None}}
+    """Variables rangées avec le mémoire : celles du générateur, plus ce que le plan en a choisi (``ctx`` : `_lire_contexte_generation`)."""
+    choisi = {cle: ctx[cle] for cle in _STOCKEES}
+    if choisi["reference_ids"] is None:
+        choisi["references_du_plan"] = None
+    choisi["materiel_ecarte"] = choisi["materiel_ecarte"] or None
+    return {**variables, **{cle: list(valeur) for cle, valeur in choisi.items() if valeur is not None}}
 
 
 def _visuels_du_memoire(project, memoire, db, logo_image, *, images: bool = True) -> list:

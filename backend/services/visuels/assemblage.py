@@ -7,8 +7,8 @@ visuel est omis.
 from __future__ import annotations
 
 import logging
-from types import SimpleNamespace
 
+from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, elements
 from services.structure_memoire import chapitres_du_memoire
 
 from .couleurs import ACCENT_PAR_DEFAUT, Theme, couleur_dominante_logo
@@ -79,16 +79,15 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     try:
         from . import moyens
         _placer(moyens.construire_humains(cfg, team_members, variables.get("nb_ouvriers"), th), "moyens humains", visuels, gardees)
-        sur = profile_overrides or {}
-        champs = SimpleNamespace(
-            materiel=sur["materiel"] if "materiel" in sur else getattr(cfg, "materiel", None),
-            vehicules=sur["vehicules"] if "vehicules" in sur else getattr(cfg, "vehicules", None))
-        _placer(moyens.construire_materiels(champs, variables.get("materiel_specifique"), th),
+        corriges, ecartes = profile_overrides or {}, {MATERIEL: variables.get("materiel_ecarte") or ()}
+        declares = [e for champ in (MATERIEL, VEHICULES)
+                    for e in (elements(None, corriges[champ]) if champ in corriges else du_profil(champ, cfg, ecartes=ecartes.get(champ, ())))]
+        _placer(moyens.construire_materiels(declares, variables.get("materiel_specifique"), th),
                 "moyens matériels", visuels, gardees)
         # Plan d'installation de principe : seulement les installations écrites par l'entreprise
         from . import installation
-        _placer(installation.construire(champs.materiel, champs.vehicules,
-                                        " \n ".join(str(variables.get(k) or "") for k in ("materiel_specifique", "particularites")), th),
+        ecrit = [*dits(declares), *(str(variables.get(k) or "") for k in ("materiel_specifique", "particularites"))]
+        _placer(installation.construire(ecrit, th),
                 "plan d'installation", visuels, gardees)
     except Exception as exc:
         logger.warning("Moyens omis : %s", type(exc).__name__)

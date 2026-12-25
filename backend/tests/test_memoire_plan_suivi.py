@@ -9,9 +9,11 @@ import pytest
 from docx import Document
 
 from models.memoire import MemoireTechnique
+from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
+from models.qualification import Qualification
 from models.reference import Reference
 from models.team_member import TeamMember
 from services import plan_memoire as pm
@@ -470,3 +472,50 @@ def test_refaire_quand_le_plan_n_est_plus_valide_garde_les_references_du_memoire
     plan_suivi, references, _variables, memoire = _refaire(client, db_session, monkeypatch, "partie_a", "references")
     assert (plan_suivi, references) == (None, ["g0", "p7"])
     assert sorted(memoire.variables["references_du_plan"]) == ["g0", "g1", "p7"], "ce que le plan présentait, pour quand il sera revalidé"
+
+
+# ── Ce que « Mon entreprise » dit en dehors du plan ───────────────────────────
+
+def _materiel(*noms):
+    return [{"quantite": 1, "designation": nom, "unite": None, "famille": None} for nom in noms]
+
+
+def test_un_materiel_decoche_partout_ne_part_ni_a_la_redaction_ni_au_dessin(client, db_session, test_org, monkeypatch):
+    """La fiche du plan promet : décoché, rien ne part. Le profil complet, lui, part avec chaque appel."""
+    from routers.memoire import _visuels_du_memoire
+    plan = pm.valider([{**p, "fiche": {**p["fiche"], "materiel": ["Nacelle articulée"] if p["cle"] == "partie_c.materiels" else []}}
+                       for p in pm.proposer([], [])])
+    _projet(db_session, test_org.id, plan=plan, avec_refs=False)
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel_liste=_materiel("Nacelle articulée", "Grue à tour", "Échafaudage"),
+                                 vehicules_liste=_materiel("Fourgon")))
+    db_session.commit()
+    profil = client.get(f"/api/projects/{PID}/memoire/preflight").json()["profil"]
+    assert (profil["materiel"], profil["vehicules"]) == ("1 × Nacelle articulée", "1 × Fourgon")
+    recus = _lancer_la_generation(client, monkeypatch)
+    assert sorted(recus["materiel_ecarte"]) == ["Grue à tour", "Échafaudage"]
+    assert "materiel_ecarte" not in recus["variables"]
+    db_session.expire_all()
+    memoire = db_session.query(MemoireTechnique).filter_by(lot="lot1").one()
+    assert sorted(memoire.variables["materiel_ecarte"]) == ["Grue à tour", "Échafaudage"]
+    memoire.content_json = {"partie_c": {"materiels": "Nos moyens."}}
+    [dessin] = _visuels_du_memoire(db_session.get(Project, PID), memoire, db_session, None, images=False)
+    assert "Nacelle articulée" in dessin.svg and "Fourgon" in dessin.svg
+    assert "Grue" not in dessin.svg and "Échafaudage" not in dessin.svg
+    # recoché depuis dans le plan, il repart avec la partie refaite, et le dessin suit
+    db_session.query(PlanMemoire).one().parties = pm.valider(pm.proposer([], []))
+    db_session.commit()
+    _lignes, _references, variables, memoire = _refaire(client, db_session, monkeypatch, "partie_a", "references")
+    assert "materiel_ecarte" not in variables and "materiel_ecarte" not in memoire.variables
+
+
+def test_le_job_passe_les_qualifications_de_l_organisation_et_d_elle_seule(client, db_session, test_org, monkeypatch):
+    _projet(db_session, test_org.id)
+    db_session.add_all([
+        Qualification(organization_id=test_org.id, famille="rge", intitule="RGE façades"),
+        Qualification(organization_id=test_org.id, famille="qualification", intitule="Maçonnerie courante"),
+        Qualification(organization_id=test_org.id, famille="qualification", intitule="Retirée", deleted_at=datetime.utcnow()),
+        Qualification(organization_id="org-autre", famille="qualification", intitule="Secret d'ailleurs")])
+    db_session.commit()
+    recus = _lancer_la_generation(client, monkeypatch)
+    assert [q.intitule for q in recus["qualifications"]] == ["Maçonnerie courante", "RGE façades"]
+    assert not recus["materiel_ecarte"]

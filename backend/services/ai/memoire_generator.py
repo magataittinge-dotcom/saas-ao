@@ -7,7 +7,7 @@ La densité normative vient du PROMPT + corpus skills, mais un DTU n'est cité q
 """
 import json
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 import threading
 import time
@@ -21,10 +21,10 @@ from services.skill_loader import load_skills_bundle, load_skill_reference
 from services import corps_metier
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.ai.memoire_dossier import texte_du_dossier
-from services.ai.memoire_entreprise import chantier_dit
+from services.ai.memoire_entreprise import chantier_dit, entreprise_dite, reference_dite
+from services.heure_paris import aujourdhui
 from services.journaux import motif
 from services.longueur_redaction import Longueur
-from services.nom_client import nom_du_client
 from services.structure_memoire import A_REGENERER, MODELE, plan_range
 import logging
 
@@ -199,90 +199,29 @@ class MemoireGenerator:
         lots_detectes: list | None = None,
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
         longueur: Longueur | None = None,   # ce que la limite de pages laisse à chaque partie ; None : pas de limite qui compte
+        qualifications: Iterable = (),      # models.qualification, celles de l'organisation
+        materiel_ecarte: Collection[str] = (),  # le matériel que le plan montre et ne coche nulle part
     ) -> "_PromptMemoire":
         """Le préfixe de tous les appels du mémoire (système + référentiels, profil, bloc du marché).
 
         Source UNIQUE : la génération complète et « Refaire cette partie » passent par ici, donc le préfixe mis
         en cache est identique à l'octet ; seule la consigne de segment (non cachée) change."""
 
-        # ── 1. Company profile ────────────────────────────────────────────────
-        cfg = memoire_config
-        company_block = {
-            # Jamais `organization.name` : à la création d'un compte il a longtemps reçu le nom de l'utilisateur
-            # (décision du 2/11). Sans raison sociale connue, la clé est omise (filtre des clés vides plus bas).
-            "nom": (cfg.nom_entreprise if cfg and cfg.nom_entreprise else raison_sociale),
-            "siret": organization.siret,
-            "adresse": organization.address,
-        }
+        # ── 1. L'entreprise, et ses références : celles du métier du lot d'abord, sans écarter les autres ──
+        profil = entreprise_dite(organization, memoire_config, raison_sociale, qualifications=qualifications,
+                                 corrections=profile_overrides, materiel_ecarte=materiel_ecarte, jour=aujourdhui())
+        chantiers = [reference_dite(r) for r, _du_metier in corps_metier.classer(references, selected_lot_name)[:35]]
 
-        if cfg:
-            company_block.update({
-                "date_creation": cfg.date_creation,
-                "gerant_nom": cfg.gerant_nom,
-                "gerant_titre": cfg.gerant_titre,
-                "zone_intervention": cfg.zone_intervention,
-                "historique": cfg.historique or organization.historique,
-                "activites": cfg.activites or organization.activites,
-                "chiffre_affaires": cfg.chiffre_affaires,
-                "organigramme_description": cfg.organigramme_description or organization.organigramme,
-                "postes_cles": cfg.postes_cles,
-                "moyens_informatiques": cfg.moyens_informatiques or organization.moyens_informatiques,
-                "vehicules": cfg.vehicules or organization.vehicules,
-                "materiel": cfg.materiel or organization.materiel,
-                "demarche_qualite": cfg.demarche_qualite,
-                "procedure_demarrage": cfg.procedure_demarrage,
-                "gestion_securite": cfg.gestion_securite,
-                "traitement_dechets": cfg.traitement_dechets,
-                "mesures_environnementales": cfg.mesures_environnementales,
-                "fournisseurs": cfg.fournisseurs_principaux or organization.fournisseurs,
-            })
-        else:
-            company_block.update({
-                "historique": organization.historique,
-                "activites": organization.activites,
-                "organigramme_description": organization.organigramme,
-                "moyens_informatiques": organization.moyens_informatiques,
-                "vehicules": organization.vehicules,
-                "materiel": organization.materiel,
-                "fournisseurs": organization.fournisseurs,
-            })
-
-        # C9a — couche override du pre-flight : prime sur cfg et organization,
-        # LOCALE à ce mémoire (le profil org n'est jamais modifié ici).
-        if profile_overrides:
-            company_block.update({
-                k: v for k, v in profile_overrides.items() if v is not None
-            })
-
-        # Les clés vides (None, "", [], {}) ne partent pas : elles n'apportent rien au modèle et gonflent le
-        # préfixe mis en cache (constat § 6.5 de l'étude du 1er/11). Le reste du branchement (team_members,
-        # adresse et maître d'œuvre des références, champs 0029) est une tranche d'après Ozcan.
-        company_block = {k: v for k, v in company_block.items() if v not in (None, "", [], {})}
-
-        # ── 2. Références : celles du métier du lot d'abord, sans écarter les autres ──
-        ref_list = [
-            {
-                "intitule": r.intitule,
-                # Un client particulier n'entre dans le prompt que par ses initiales, sauf accord coché (RGPD, 0031).
-                "maitre_ouvrage": nom_du_client(r) or None,
-                "lot": r.lot,
-                "montant_ht": r.montant_ht,
-                "annee": r.annee,
-                "description": getattr(r, "description", None),
-            }
-            for r, _du_metier in corps_metier.classer(references, selected_lot_name)[:35]
-        ]
-
-        # ── 3. Le dossier de l'acheteur ───────────────────────────────────────
+        # ── 2. Le dossier de l'acheteur ───────────────────────────────────────
         dce_text = texte_du_dossier(all_docs, ouvrages_dpgf, lot=selected_lot, nom_du_lot=selected_lot_name,
                                     lots_detectes=lots_detectes, exigences=compliance_items)
 
-        # ── 4. Compliance summary ─────────────────────────────────────────────
+        # ── 3. Compliance summary ─────────────────────────────────────────────
         # Toutes les exigences du lot (le routeur fournit communes + propres au
         # lot) : plus de plafond à 80. Forme compacte, voir _exigences_compactes.
         compliance_summary = _exigences_compactes(compliance_items)
 
-        # ── 5. Critères de jugement block ─────────────────────────────────────
+        # ── 4. Critères de jugement block ─────────────────────────────────────
         criteres_block = ""
         if criteres_jugement:
             def _poids(critere) -> float:
@@ -302,7 +241,7 @@ class MemoireGenerator:
                 lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur '{top_sc['nom']}' ({top_sc['poids']}%) — c'est le sous-critère le mieux pondéré.")
             criteres_block = "\n".join(lines)
 
-        # ── 6. Build STABLE blocks (cached) — same across all calls of an org ─
+        # ── 5. Build STABLE blocks (cached) — same across all calls of an org ─
         methodology_ref = _load_methodology_reference(selected_lot_name)
         memoire_skills, _ = _build_memoire_skills(has_references=len(references) > 0)
 
@@ -328,14 +267,14 @@ class MemoireGenerator:
             )
 
         org_block_text = (
-            "━━━ PROFIL ENTREPRISE (memoire_config) ━━━\n"
-            f"{json.dumps(company_block, ensure_ascii=False, indent=2)}\n\n"
-            + ("" if company_block.get("nom") else _CONSIGNE_SANS_RAISON_SOCIALE)
+            "━━━ PROFIL DE L'ENTREPRISE ━━━\n"
+            f"{json.dumps(profil, ensure_ascii=False, indent=2)}\n\n"
+            + ("" if profil.get("nom") else _CONSIGNE_SANS_RAISON_SOCIALE)
             + "━━━ RÉFÉRENCES CHANTIERS ━━━\n"
-            + f"{json.dumps(ref_list, ensure_ascii=False, indent=2)}\n"
+            + f"{json.dumps(chantiers, ensure_ascii=False, indent=2)}\n"
         )
 
-        # ── 7. Build DYNAMIC block (uncached — varies per AO) ────────────────
+        # ── 6. Build DYNAMIC block (uncached — varies per AO) ────────────────
         # DTU autorisés : lus sans IA dans le CCTP du lot et les pièces communes.
         # Dans le bloc VARIABLE, jamais dans le préfixe stable (cache par modèle).
         # Pièces du lot 00 : seuls les articles rattachés au lot comptent (décision du 27/10).
@@ -392,7 +331,9 @@ class MemoireGenerator:
         lots_detectes: list | None = None,  # lots du projet [{id, nom}] (désignations des autres lots)
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
         plan: list[dict] | None = None,  # B3 — le plan suivi (services/plan_dossier.plan_de_la_redaction) ; None = modèle d'origine
-        longueur: Longueur | None = None,   # comme pour `_construire_prompt`
+        longueur: Longueur | None = None,   # ces trois-là : comme pour `_construire_prompt`
+        qualifications: Iterable = (),
+        materiel_ecarte: Collection[str] = (),
     ) -> dict:
         """Generate a complete mémoire technique (modèle du rôle de rédaction).
 
@@ -412,9 +353,9 @@ class MemoireGenerator:
             organization, memoire_config, project_name, maitre_ouvrage, selected_lot_name, all_docs,
             compliance_items, references, variables, criteres_jugement, reference_template_text,
             profile_overrides, reglementaire_block, ouvrages_dpgf, selected_lot, lots_detectes,
-            raison_sociale, longueur)
+            raison_sociale, longueur, qualifications, materiel_ecarte)
 
-        # ── 8. Génération : le premier appel SEUL, puis les autres EN PARALLÈLE ──
+        # ── 7. Génération : le premier appel SEUL, puis les autres EN PARALLÈLE ──
         # Évite la troncature du monobloc. Le premier (préambule et fiche commune) écrit le
         # prompt cache du préfixe stable (système + skills + profil + DCE) ; les parties
         # partent ensuite ensemble, avec sa fiche, et le relisent (cache_read). Même schéma

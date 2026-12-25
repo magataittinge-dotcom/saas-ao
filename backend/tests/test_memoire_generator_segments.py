@@ -257,7 +257,7 @@ async def test_company_block_sans_cle_vide_dans_le_prefixe_cache(monkeypatch):
     monkeypatch.setattr(gen.client.messages, "stream", side_effect)
     await _run(gen)
     # Le bloc profil + références est le premier contenu du message utilisateur (caché, identique pour chaque partie).
-    bloc = next(b["text"] for b in calls["kwargs"][0]["messages"][0]["content"] if b["text"].startswith("━━━ PROFIL ENTREPRISE"))
-    profil = json.loads(bloc.split("━━━ PROFIL ENTREPRISE (memoire_config) ━━━\n")[1].split("\n\n━━━")[0])
-    assert profil == {"nom": "ENTREPRISE TEST", "siret": "12345678901234"}, profil
+    bloc = next(b["text"] for b in calls["kwargs"][0]["messages"][0]["content"] if b["text"].startswith("━━━ PROFIL DE L'ENTREPRISE"))
+    profil = json.loads(bloc.split("━━━ PROFIL DE L'ENTREPRISE ━━━\n")[1].split("\n\n━━━")[0])
+    assert profil == {"nom": "ENTREPRISE TEST", "SIRET": "12345678901234"}, profil
     assert ": null" not in bloc and '""' not in bloc

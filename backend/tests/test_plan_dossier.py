@@ -6,7 +6,7 @@ from models.organization import Organization
 from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
 from services.exigences import exigences_pour_memoire
-from services.plan_dossier import plan_de_la_redaction, references_du_plan
+from services.plan_dossier import ChoixDuPlan, choix_du_plan, plan_de_la_redaction
 from tests.test_plan_memoire_routes import (  # noqa: F401 — un dossier dont le règlement ne donne pas de plan, et des pièces qui en donnent un
     CADRE, PID, RC_TROIS, URL, _corps, _pas_de_limite, _piece, _projet,
 )
@@ -162,6 +162,6 @@ def test_la_limite_se_dit_aussi_quand_le_plan_est_valide_ou_celui_de_l_acheteur(
 
 def test_les_references_cochees_d_avance_viennent_du_meme_plan(client, dossier):
     projet = dossier.query(Project).filter(Project.id == PID).one()
-    assert references_du_plan(dossier, projet, "lot1") == (None, False)
+    assert choix_du_plan(dossier, projet, "lot1") == ChoixDuPlan()
     _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages, avec vos références.")
-    assert references_du_plan(dossier, projet, "lot1")[0] is not None
+    assert choix_du_plan(dossier, projet, "lot1").references is not None

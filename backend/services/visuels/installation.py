@@ -8,6 +8,7 @@ dans l'image elle-même, toujours.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 
 from .couleurs import Theme
 from .modele import Visuel
@@ -83,8 +84,9 @@ def plan_svg(elements: list[str], th: Theme) -> tuple[str, str] | None:
     return svg, alt
 
 
-def construire(materiel: str | None, vehicules: str | None, precisions: str | None, th: Theme) -> Visuel | None:
-    res = plan_svg(elements_declares(materiel, vehicules, precisions), th)
+def construire(ecrit: Iterable[str | None], th: Theme) -> Visuel | None:
+    """``ecrit`` : le matériel, les véhicules et les précisions du mémoire, tels que l'entreprise les a écrits."""
+    res = plan_svg(elements_declares(*ecrit), th)
     if not res:
         return None
     svg, alt = res

@@ -41,9 +41,41 @@ def test_lignes_de_materiel_lues_sans_rien_ajouter():
     assert all(i["quantite"] == "" for i in items if i["nom"] in ("Fourgon atelier", "malaxeur électrique"))
 
 
+def test_une_ligne_de_la_liste_se_dessine_entiere():
+    """« Échafaudage de pied, 200 m² » est une ligne de la liste : la virgule n'y sépare rien, contrairement à un texte libre."""
+    items = moyens.lignes_materiel({"quantite": 3, "designation": "Échafaudage de pied, console comprise", "unite": None, "famille": None},
+                                   {"quantite": 1200, "designation": "Banches (location)", "unite": "m²"}, "3 échafaudages de pieds console comprise")
+    assert [(i["nom"], i["quantite"], i["statut"], i["picto"]) for i in items] == [
+        ("Échafaudage de pied, console comprise", "3", "", "echafaudage"), ("Banches", "1200 m²", "Location", "outil")]
+
+
+@pytest.mark.parametrize("quantite, unite, taille", [(4, None, 16.0), (1200, "m²", 16.0), (9999, "m² posés", 9.0), (9999, "ml par jour", 7.5)])
+def test_une_quantite_tient_a_cote_de_son_pictogramme(quantite, unite, taille):
+    svg = moyens.construire_materiels([{"quantite": quantite, "designation": "Banches", "unite": unite}], None, TH).svg
+    ecrit = " ".join(str(x) for x in (quantite, unite) if x)
+    [texte] = [e for e in ET.fromstring(svg).iter(NS + "text") if "".join(e.itertext()) == ecrit]
+    assert float(texte.get("font-size")) == taille
+    [carte] = [e for e in ET.fromstring(svg).iter(NS + "rect") if float(e.get("width")) > 60 and e.get("stroke") not in (None, "none")]
+    assert float(texte.get("x")) - largeur(ecrit, taille, True) >= float(carte.get("x")) + 48, "jamais sur le pictogramme"
+
+
+def test_le_schema_d_installation_lit_aussi_les_listes():
+    from services.visuels.assemblage import construire_visuels
+    cfg = _cfg(materiel="Base vie 2 modules")
+    cfg.materiel_liste = [{"quantite": 1, "designation": "Échafaudage de pied"}, {"quantite": 1, "designation": "Malaxeur"}]
+    cfg.vehicules_liste = [{"quantite": 2, "designation": "Camion benne"}]
+    contenu = {"partie_b": {"demarrage": "Texte."}, "partie_c": {"materiels": "Texte."}}
+    dessins = {v.nom: v.svg for v in construire_visuels({"materiel_ecarte": ["Malaxeur"]}, cfg, content_json=contenu, images=False)}
+    assert all(mot in dessins["plan d'installation"] for mot in ("Base vie", "Échafaudage", "Bennes de tri")) and "gâchage" not in dessins["plan d'installation"]
+    assert all(mot in dessins["moyens matériels"] for mot in ("Base vie", "Échafaudage de pied", "Camion benne")) and "Malaxeur" not in dessins["moyens matériels"]
+    # corrigé à l'étape « Rédiger » : ce texte-là, et lui seul
+    [seul] = construire_visuels({}, cfg, profile_overrides={"materiel": "2 × Grue", "vehicules": ""}, content_json=contenu, images=False)
+    assert seul.nom == "moyens matériels" and "Grue" in seul.svg and "Échafaudage" not in seul.svg and "Camion" not in seul.svg
+
+
 def test_aucun_materiel_aucun_visuel():
     assert moyens.lignes_materiel("", None, "  \n ;") == []
-    assert moyens.construire_materiels(_cfg(), None, TH) is None
+    assert moyens.construire_materiels([], None, TH) is None
 
 
 # ── Humains ──────────────────────────────────────────────────────────────────
@@ -224,8 +256,8 @@ def test_export_prend_les_references_choisies_de_son_organisation(db_session, te
 def test_la_selection_de_references_est_conservee_avec_le_memoire():
     from routers.memoire import _variables_stockees
     v = {"nb_ouvriers": 4}
-    assert _variables_stockees(v, {"reference_ids": ["r1"], "references_du_plan": ["r1", "r2"]}) == {
-        "nb_ouvriers": 4, "reference_ids": ["r1"], "references_du_plan": ["r1", "r2"]}
+    assert _variables_stockees(v, {"reference_ids": ["r1"], "references_du_plan": ["r1", "r2"], "materiel_ecarte": ["Nacelle"]}) == {
+        "nb_ouvriers": 4, "reference_ids": ["r1"], "references_du_plan": ["r1", "r2"], "materiel_ecarte": ["Nacelle"]}
     assert v == {"nb_ouvriers": 4}                     # l'original (envoyé au générateur) reste intact
-    assert _variables_stockees(v, {"reference_ids": [], "references_du_plan": None}) == {"nb_ouvriers": 4, "reference_ids": []}
-    assert _variables_stockees(v, {"reference_ids": None, "references_du_plan": ["r1"]}) == {"nb_ouvriers": 4}
+    assert _variables_stockees(v, {"reference_ids": [], "references_du_plan": None, "materiel_ecarte": ()}) == {"nb_ouvriers": 4, "reference_ids": []}
+    assert _variables_stockees(v, {"reference_ids": None, "references_du_plan": ["r1"], "materiel_ecarte": []}) == {"nb_ouvriers": 4}

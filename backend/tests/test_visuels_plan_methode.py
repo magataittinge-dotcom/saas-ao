@@ -101,13 +101,13 @@ def test_elements_lus_seulement_s_ils_sont_ecrits():
 
 
 def test_un_seul_element_ou_aucun_pas_de_plan():
-    assert installation.construire("Échafaudage", None, None, TH) is None
-    assert installation.construire(None, None, None, TH) is None
-    assert installation.construire("Fourgon\nPerforateur", None, None, TH) is None
+    assert installation.construire(["Échafaudage"], TH) is None
+    assert installation.construire([None, ""], TH) is None
+    assert installation.construire(["Fourgon\nPerforateur"], TH) is None
 
 
 def test_le_plan_ne_dessine_que_les_elements_declares_et_porte_sa_mention():
-    v = installation.construire("Échafaudage de pied\nBase vie 2 modules", "Benne 10 m³", None, TH)
+    v = installation.construire(["Échafaudage de pied\nBase vie 2 modules", "Benne 10 m³"], TH)
     assert v.section == ("partie_b", "demarrage")
     textes = _textes(v.svg)
     corps = " ".join(textes)
@@ -121,20 +121,20 @@ def test_le_plan_ne_dessine_que_les_elements_declares_et_porte_sa_mention():
 
 
 def test_aucun_acces_ni_element_invente_dans_le_plan():
-    corps = " ".join(_textes(installation.construire("Échafaudage\nBase vie", None, None, TH).svg))
+    corps = " ".join(_textes(installation.construire(["Échafaudage\nBase vie"], TH).svg))
     assert "Accès" not in corps and "Rue" not in corps
 
 
 def test_la_mention_est_la_ou_le_plan_est_quelles_que_soient_les_donnees():
     for champs in (("Base vie\nSanitaires", None, None), ("Nacelle\nGrue\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires\nClôture", None, None),
                    (None, None, "Clôture et palissade ; benne")):
-        v = installation.construire(*champs, TH)
+        v = installation.construire(champs, TH)
         assert v is not None and MENTION in " ".join(_textes(v.svg))
 
 
 def test_tout_le_texte_du_plan_tient_dans_l_image():
     from services.visuels import largeur
-    v = installation.construire("Nacelle\nGrue\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires\nClôture\nÉchafaudage", None, None, TH)
+    v = installation.construire(["Nacelle\nGrue\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires\nClôture\nÉchafaudage"], TH)
     racine = ET.fromstring(v.svg)
     vb = [float(x) for x in racine.get("viewBox").split()]
     for tx in racine.iter(NS + "text"):
@@ -243,7 +243,7 @@ def test_textes_du_plan_et_du_schema_dans_le_pdf():
     from services.docx_exporter import build_memoire_docx
     from services.pdf_export import docx_to_pdf
     from services.pdf_lecture import lire_pages
-    plan = installation.construire("Échafaudage de pied\nBase vie", None, None, TH)
+    plan = installation.construire(["Échafaudage de pied\nBase vie"], TH)
     schema = methode.construire(TEXTE, TH)
     contenu = {"partie_b": {"demarrage": "Démarrage."}, "partie_c": {"methodologie": TEXTE}}
     texte = " ".join(lire_pages(docx_to_pdf(build_memoire_docx(contenu, "P", "E", visuels=[plan, schema])))).replace("\n", " ")
