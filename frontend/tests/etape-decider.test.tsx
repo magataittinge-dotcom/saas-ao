@@ -119,7 +119,7 @@ test('points à éclaircir : invitation sans unité décomptée, puis questions
 
   const enCours = renderToStaticMarkup(<PointsAEclaircirVue points={undefined} date={null} preparation={{ ...PREP, enCours: true }} />)
   assert.match(enCours, /aria-busy="true"/)
-  assert.match(enCours, /Vous pouvez rester sur cette page/)
+  assert.match(enCours, /Cela prend une à deux minutes\. Vous pouvez rester sur cette page/)
 
   const avec = renderToStaticMarkup(<PointsAEclaircirVue points={[POINT, { ...POINT, question: 'Pourriez-vous confirmer la durée du préavis avant intervention ?', source_page: null }]} date={DATE_RELATIVE} onVoir={() => undefined} preparation={PREP} />)
   assert.equal((avec.match(/data-point-a-eclaircir/g) ?? []).length, 2)
@@ -132,7 +132,13 @@ test('points à éclaircir : invitation sans unité décomptée, puis questions
   assert.match(vide, /rien à poser à l’acheteur/)
 })
 
-test('l’écran Décider passe par le gabarit : une seule action principale en tête, les sections dans l’ordre, aucun doublon des pénalités', () => {
+test('préparer les questions : l’écran attend plus longtemps que le serveur, qui essaie deux fois', () => {
+  const [, ecran] = lire('src/components/project/PointsAEclaircir.tsx').match(/points-a-eclaircir`, \{\}, \{ timeout: ([\d_]+) \}/) ?? []
+  const [, serveur] = lire('../backend/services/points_eclaircir.py').match(/^DELAI_S = ([\d.]+)/m) ?? []
+  assert.ok(Number(ecran.replaceAll('_', '')) > 2 * Number(serveur) * 1000)
+})
+
+test('l’écran Décider passe par le gabarit : une seule action principale en tête, les sections dans l’ordre, aucun doublon des pénalités', () => {
   const code = sansCommentaires(lire('src/routes/project/StepAnalysis.tsx'))
   assert.match(code, /<GabaritEtape\s+titre="Décider"/)
   assert.equal((code.match(/actionPrincipale=/g) ?? []).length, 1)

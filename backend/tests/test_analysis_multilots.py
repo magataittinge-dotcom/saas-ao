@@ -102,6 +102,24 @@ def test_multilots_one_pass1_shared(client, db_session, test_org):
     assert used == 1
 
 
+def test_un_lot_long_a_lire_est_livre(client, db_session, test_org, monkeypatch):
+    """Un délai sur l'attente d'un lot n'arrêtait pas sa lecture (le pool attend ses fils) : il jetait un lot payé."""
+    from concurrent.futures import Future
+    attendre = Future.result
+
+    def sans_patience(futur, timeout=None):
+        if timeout is not None:
+            raise TimeoutError
+        return attendre(futur)
+    monkeypatch.setattr(Future, "result", sans_patience)
+    _mk(db_session, test_org.id, "proj-long")
+    assert client.post("/api/projects/proj-long/analyze", json={"lots": ["lot1", "lot2"]}).status_code == 200
+    _join()
+    db_session.expire_all()
+    assert db_session.get(Project, "proj-long").processing_status == "ready"
+    assert {i.lot for i in db_session.query(ComplianceItem).filter(ComplianceItem.project_id == "proj-long")} == {"_commun", "lot1", "lot2"}
+
+
 def test_second_run_reuses_commun_and_keeps_other_lots(client, db_session, test_org):
     _mk(db_session, test_org.id, "proj-ml2")
     client.post("/api/projects/proj-ml2/analyze", json={"lots": ["lot1"]})

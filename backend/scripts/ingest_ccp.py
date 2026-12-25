@@ -6,7 +6,7 @@ Usage :
     python -u scripts/ingest_ccp.py
 
 Idempotent : ré-exécution = upsert des mêmes lignes (index unique 0017),
-contextes Haiku existants réutilisés (pas de coût redondant).
+contextes existants réutilisés (pas de coût redondant).
 """
 import logging
 import sys

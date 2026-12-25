@@ -1,4 +1,4 @@
-"""Extraction d'informations d'un fichier déposé dans une case de « Mon entreprise » — Haiku 4.5.
+"""Extraction d'informations d'un fichier déposé dans une case de « Mon entreprise » (rôle `MODELE_PETIT`).
 
 Un prompt par case (« extracteur ») : une Kbis ne peut proposer que de l'identité, une liste de matériel que des
 lignes de matériel, etc. Le même style que `profile_structurer` : n'extraire QUE ce qui est écrit, omettre le reste,

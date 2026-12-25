@@ -3,7 +3,7 @@
 Parcours d'une lecture (tâche détachée, une seule à la fois par organisation) :
   1. texte sans IA, page par page (`depot_lecture`) ; scan ou image : « lisible seulement avec un OCR » ;
   2. masquage RGPD avant tout envoi (`masquage_rgpd`) : seul le texte masqué part chez le modèle ;
-  3. découpe en morceaux de taille raisonnable (jamais de troncature silencieuse), un appel Haiku par morceau
+  3. découpe en morceaux de taille raisonnable (jamais de troncature silencieuse), un appel au modèle par morceau
      (`ai.depot_extracteur`), le coût de chaque appel est enregistré (`couts_ia`) ;
   4. fusion, schéma Pydantic strict de la case (les lignes invalides sont écartées), puis GARDE « MOT POUR MOT » :
      toute valeur dont les termes ne se retrouvent pas dans le texte source est écartée (dates et nombres compris) ;

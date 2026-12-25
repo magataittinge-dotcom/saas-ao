@@ -29,7 +29,7 @@ def _plan_valide(**modifs):
 
 def test_sans_plan_les_requetes_sont_identiques_a_la_base_0572366(monkeypatch):
     """Les requêtes de la base 0572366, figées avec des données inventées : mêmes blocs (hachage), mêmes caches,
-    même consigne, mêmes arguments, au caractère près."""
+    même consigne, au caractère près."""
     _res, reqs = cap.capturer(monkeypatch)
     actuel = {cap.segment_de(r["messages"][0]["content"][-1]["text"]): cap.empreinte(r) for r in reqs}
     figé = json.loads(FIGE.read_text(encoding="utf-8"))

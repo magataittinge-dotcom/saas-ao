@@ -1,5 +1,5 @@
 """Tranche 1-3 — la rédaction (mémoire, « Refaire », réécriture d'un passage, C1, C2) choisit son modèle par le rôle
-MODELE_REDACTION. Le test de caractérisation 1-0 garde les envois par défaut ; ici, ce qui change quand la variable
+MODELE_REDACTION. Le test de caractérisation garde les envois par défaut ; ici, ce qui change quand la variable
 est posée. Aucun appel réel : la classe `anthropic.Anthropic` est remplacée."""
 import asyncio
 import json
@@ -135,7 +135,8 @@ def test_modele_redaction_sonnet_46_ni_temperature_ni_reflexion(nom, capture, mo
 
 
 @pytest.mark.parametrize("nom", list(APPELS))
-def test_modele_redaction_haiku_55_reflexion_disabled(nom, capture, monkeypatch):
+def test_modele_redaction_haiku_55_la_reflexion_se_dose(nom, capture, monkeypatch):
+    """Moins de réflexion pour les textes courts : quelqu'un attend devant l'écran."""
     monkeypatch.setenv("MODELE_REDACTION", HAIKU_55)
     APPELS[nom](capture)
     envois = _tous(capture)
@@ -143,7 +144,7 @@ def test_modele_redaction_haiku_55_reflexion_disabled(nom, capture, monkeypatch)
     for kw in envois:
         assert kw["model"] == HAIKU_55
         assert "temperature" not in kw
-        assert kw["extra_body"] == {"thinking": {"type": "disabled"}}
+        assert kw["extra_body"] == {"output_config": {"effort": "medium" if nom in ("memoire", "refaire") else "low"}}
 
 
 @pytest.mark.parametrize("nom", list(APPELS))

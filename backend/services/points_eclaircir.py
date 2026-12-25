@@ -6,7 +6,7 @@ d'acheteur. JAMAIS une question sur le prix ou le montant (règle produit : Syno
 
 Deux origines, un seul format (``question``, ``pourquoi``, ``source_document``, ``source_page``, ``extrait``) :
   • nouveaux AO : l'analyse (passe 1) renvoie ``points_a_eclaircir`` dans ``infos_marche`` ;
-  • AO déjà analysés : « Préparer les questions » — un appel Haiku 4.5 sur les seuls passages utiles du RC, du CCAP et du
+  • AO déjà analysés : « Préparer les questions » — un appel au modèle de la passe 1 sur les seuls passages utiles du RC, du CCAP et du
     CCTP du lot (autour des mots signaux), plafonnés à ``BUDGET_CARACTERES``. Les additifs et les réponses déjà publiées par
     l'acheteur partent avec eux : une question à laquelle il a répondu ne se repose pas.
 
@@ -23,12 +23,13 @@ from models.project import TYPE_CCP, TYPE_REUNIES
 
 logger = logging.getLogger(__name__)
 
-_ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
+_ROLE = "MODELE_ANALYSE_FIN"   # croiser les pièces demande autant que la passe 1, qui prépare ces questions pour les nouveaux AO
 MAX_POINTS = 8
 BUDGET_CARACTERES = 40_000          # tout ce qui part au modèle, pièces comprises
 MAX_PUBLIE = 12_000                 # dont les additifs et les réponses de l'acheteur
 FENETRE = 320                       # caractères gardés de part et d'autre d'un mot signal
 SORTIE_MAX_JETONS = 2_500
+DELAI_S = 240.0                     # le modèle réfléchit avant d'écrire : une à deux minutes
 MAX_QUESTION = 450
 MAX_POURQUOI = 320
 MAX_EXTRAIT = 600
@@ -254,20 +255,14 @@ def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = 
     return "\n\n".join(bloc for bloc in (texte_faits(faits), publie, *blocs) if bloc)
 
 
-# ── Appel Haiku (isolé pour les tests) ──────────────────────────────────────────────────────────────────────────
+# ── L'appel au modèle (isolé pour les tests) ─────────────────────────────────────────────────────────────────────
 
-def modele() -> str:
-    """Le modèle du rôle : celui que `interroger` appelle."""
-    from services.ai import modeles
-    return modeles.modele_pour(_ROLE)
-
-
-def interroger(message: str) -> tuple[list, dict]:
-    """L'appel au modèle. Retourne (points bruts, usage). À envelopper dans ``asyncio.to_thread`` (WSL2)."""
+def interroger(message: str) -> list:
+    """L'appel au modèle : les points bruts. À envelopper dans ``asyncio.to_thread`` (WSL2)."""
     from services.ai import appels
 
-    reponse = appels.repondre(_ROLE, _SYSTEM, message, SORTIE_MAX_JETONS, "points_a_eclaircir")
-    return appels.objet_json(reponse.texte).get("points", []), reponse.usage
+    reponse = appels.repondre(_ROLE, _SYSTEM, message, SORTIE_MAX_JETONS, "points_a_eclaircir", delai_s=DELAI_S)
+    return appels.objet_json(reponse.texte).get("points", [])
 
 
 def ancrer(points: list[dict], texts: dict, paths: dict, rangs: dict) -> list[dict]:

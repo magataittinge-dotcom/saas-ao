@@ -2,8 +2,8 @@
 
 Mocke le client Anthropic (aucun appel réseau). Vérifie :
 - 4 appels séquentiels (preambule, partie_a, partie_b, partie_c),
-- `temperature` JAMAIS transmis (déprécié pour opus-4-7),
-- `max_tokens` relevé (32000),
+- `temperature` JAMAIS transmis (refusée par les modèles récents),
+- `max_tokens` assez grand pour une partie longue (32000),
 - assemblage au contrat de sortie {preambule, partie_a, partie_b, partie_c},
 - récupération GRACIEUSE : une sous-section manquante → placeholder + warning,
   jamais de ValueError qui jetterait tout le mémoire.
@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from config.modeles_ia import FAMILLES
 from services.ai.memoire_generator import (
     MemoireGenerator,
     _MEMOIRE_SEGMENTS,
@@ -131,10 +132,10 @@ async def test_four_calls_no_temperature_full_assembly(monkeypatch):
 
     # 4 appels = une partie chacun
     assert len(calls["kwargs"]) == 4
-    # temperature JAMAIS transmis ; max_tokens relevé
+    # temperature JAMAIS transmis ; la place d'une partie longue
     for kw in calls["kwargs"]:
         assert "temperature" not in kw
-        assert kw["max_tokens"] == 32000
+        assert kw["max_tokens"] >= 32000
     # contrat de sortie préservé
     assert set(["preambule", "partie_a", "partie_b", "partie_c"]).issubset(result.keys())
     assert result["preambule"] == "Préambule de test."
@@ -243,10 +244,8 @@ async def test_modele_force_par_reglage_sonnet55_sans_reflexion(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sans_reglage_les_4_parties_sont_en_sonnet_55(monkeypatch):
-    """Décision du 26/10 : Sonnet 5.5 par défaut pour le mémoire (0,974 $ contre
-    1,105 $ en 4.6, 181,5 s contre ≈ 480 s sur Gueux) — réflexion coupée
-    (`between_tools`), ni `temperature` ni prefill assistant."""
+async def test_sans_reglage_les_4_parties_partent_au_modele_le_plus_recent(monkeypatch):
+    """Le même modèle pour les quatre parties (un seul cache), ni `temperature` ni début de réponse imposé."""
     from config import get_settings
     monkeypatch.setattr(get_settings(), "MEMOIRE_MODELE", "", raising=False)
     monkeypatch.delenv("MODELE_REDACTION", raising=False)
@@ -256,13 +255,12 @@ async def test_sans_reglage_les_4_parties_sont_en_sonnet_55(monkeypatch):
 
     result = await _run(gen)
 
-    assert {_modele_redaction()} == {"claude-sonnet-5-5"}
-    assert [kw["model"] for kw in calls["kwargs"]] == ["claude-sonnet-5-5"] * 4
+    recent = FAMILLES["sonnet"][0]
+    assert [kw["model"] for kw in calls["kwargs"]] == [recent] * 4
     for kw in calls["kwargs"]:
-        assert kw["extra_body"] == {"thinking": {"type": "between_tools"}}
         assert "temperature" not in kw
         assert [m["role"] for m in kw["messages"]] == ["user"]      # pas de prefill
-    assert set(result["_generation_meta"]["models"].values()) == {"claude-sonnet-5-5"}
+    assert set(result["_generation_meta"]["models"].values()) == {recent}
 
 
 @pytest.mark.asyncio

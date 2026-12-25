@@ -7,12 +7,13 @@ import io
 from datetime import datetime, timedelta
 
 import pytest
-from services import jetons
+from services import couts_ia, jetons
 from services.ai import modeles
 
 from models.audit_log import AuditLog
 from models.depot_entreprise import CoutIA
 
+PAYE = {"input_tokens": 20_000, "output_tokens": 3_000}
 DOCX = b"PK\x03\x04" + b"\x00" * 2000
 MSG = "Plafond du jour atteint pour cette action. Il se remet à zéro demain."
 
@@ -25,8 +26,7 @@ def faux_import(monkeypatch):
     class FauxImporteur:
         async def extract(self, text):
             etat["n"] += 1
-            jetons.ligne_jetons("import_memoire", modeles.modele_pour("MODELE_ANALYSE_FIN"),
-                                {"input_tokens": 20_000, "output_tokens": 3_000})
+            jetons.ligne_jetons("import_memoire", modeles.modele_pour("MODELE_LECTURE_COURTE"), PAYE)
             if etat["echec"]:
                 raise ValueError("réponse illisible")
             return {"presentation": "x"}
@@ -87,9 +87,9 @@ def test_un_import_en_echec_compte_quand_meme(client, faux_import, db_session, t
 def test_le_cout_de_l_import_est_inscrit(client, faux_import, db_session, test_org):
     assert _importer(client).status_code == 200
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "import_memoire").one()
-    assert ligne.organization_id == test_org.id and ligne.modele == modeles.modele_pour("MODELE_ANALYSE_FIN")
+    assert ligne.organization_id == test_org.id and ligne.modele == modeles.modele_pour("MODELE_LECTURE_COURTE")
     assert ligne.jetons_entree == 20_000 and ligne.jetons_sortie == 3_000
-    assert ligne.cout_usd == pytest.approx((20_000 * 3 + 3_000 * 15) / 1_000_000)
+    assert ligne.cout_usd == couts_ia.calculer(ligne.modele, PAYE)[0] > 0
 
 
 def test_le_cout_d_un_import_en_echec_est_inscrit_aussi(client, faux_import, db_session):

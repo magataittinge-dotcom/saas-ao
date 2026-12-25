@@ -38,13 +38,19 @@ from tests.test_couts_ia_c03_client_simule import FauxClient, _attendre, _projet
 DEUX_LOTS = ["lot1", "lot2"]
 MSG_ARRET = ("L'analyse a été arrêtée, ce dossier dépasse ce qu'une analyse peut lire. "
              "Elle ne vous est pas décomptée.")
-# COUT_USD_EUR=1 et Sonnet 4.6 à 15 $ le million de jetons de sortie : 1 000 jetons de sortie = 0,015 €.
-SORTIE_PETITE = 2_000            # 0,03 €
-SORTIE_1_5 = 100_000             # 1,50 €
-SORTIE_3 = 200_000               # 3,00 €
-SORTIE_9 = 600_000               # 9,00 €
-SORTIE_10_5 = 700_000            # 10,50 €
-SORTIE_0_75 = 50_000             # 0,75 €
+
+
+def _jetons_pour(euros: float) -> int:
+    """Les jetons de sortie qui coûtent `euros` au modèle d'analyse, quel que soit son tarif (COUT_USD_EUR=1)."""
+    return round(euros * 1_000_000 / modeles.tarif(modeles.modele_pour("MODELE_ANALYSE_FIN")).sortie)
+
+
+SORTIE_PETITE = _jetons_pour(0.03)
+SORTIE_1_5 = _jetons_pour(1.5)
+SORTIE_3 = _jetons_pour(3)
+SORTIE_9 = _jetons_pour(9)
+SORTIE_10_5 = _jetons_pour(10.5)
+SORTIE_0_75 = _jetons_pour(0.75)
 _NUMEROS = itertools.count(1)
 
 

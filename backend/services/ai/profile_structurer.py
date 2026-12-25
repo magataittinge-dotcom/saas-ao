@@ -1,7 +1,7 @@
 """
-Reformulation du texte libre du profil (C7) — Haiku 4.5.
+Reformulation du texte libre du profil (C7), rôle `MODELE_PETIT`.
 
-L'utilisateur décrit ses moyens/équipe/activité en langage libre ; Haiku
+L'utilisateur décrit ses moyens/équipe/activité en langage libre ; le modèle
 structure vers les champs du profil. Le résultat est une PROPOSITION
 (preview) que l'utilisateur valide/édite — jamais d'écriture directe.
 
@@ -11,7 +11,7 @@ Anti-invention à deux étages :
      significatifs (mots > 3 lettres, nombres) ne sont pas retrouvés dans
      le texte saisi est écartée et loggée.
 
-Coût loggé à chaque appel (Haiku ≈ fraction de centime par structuration).
+Coût loggé à chaque appel (une fraction de centime par structuration).
 """
 import asyncio
 import json

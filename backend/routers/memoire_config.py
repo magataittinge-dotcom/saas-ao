@@ -44,7 +44,7 @@ async def structure_text(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """C7 — Haiku structure le texte libre vers les champs du profil.
+    """C7 — le petit modèle structure le texte libre vers les champs du profil.
 
     Retourne une PROPOSITION (preview) : rien n'est écrit en base — c'est
     le PUT /memoire-config existant qui persiste après validation.

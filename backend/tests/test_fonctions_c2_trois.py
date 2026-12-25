@@ -93,7 +93,6 @@ def test_succes_trois_propositions_meme_modele_meme_consigne(client, projet, fau
     assert r.json() == {"original": CORPS["passage"], "propositions": TROIS, "action": "reformuler"}
     req = faux_modele["requetes"][-1]
     assert req["model"] == modeles.modele_pour("MODELE_REDACTION") and "temperature" not in req
-    assert req["extra_body"] == {"thinking": {"type": "between_tools"}}
     from services.ai.passage_rewriter import ACTIONS
     assert ACTIONS["reformuler"] in req["messages"][0]["content"]
     assert CORPS["passage"] in req["messages"][0]["content"]

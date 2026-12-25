@@ -1,12 +1,12 @@
 """
-Contextualisation des chunks (contextual retrieval) — Haiku 4.5, BATCHÉE.
+Contextualisation des chunks (contextual retrieval), rôle `MODELE_PETIT`, BATCHÉE.
 
 Chaque article reçoit un contexte court (1-2 lignes) qui situe l'article
 dans sa hiérarchie (partie/livre/titre) et résume son objet — stocké dans
 `rag_chunks.contexte`, concaténé au contenu pour le FTS et l'embedding.
 
 Batché : N articles par appel (réponse JSON ref → contexte) pour limiter
-le nombre d'appels. Coût agrégé loggé (Haiku ≈ 1 $/M in, 5 $/M out).
+le nombre d'appels. Coût agrégé loggé.
 """
 import json
 import logging

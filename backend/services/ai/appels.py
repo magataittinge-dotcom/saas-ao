@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 ESSAIS_D_UN_FLUX = 3
 PAS_D_AVANCEMENT_S = 0.3        # au plus trois signes d'avancement par seconde
 DELAI_COURT_S = 120.0           # une tâche courte : quelqu'un attend devant l'écran
+# Rien ne dit, pendant qu'un modèle réfléchit, ce qu'il a déjà écrit : un flux coupé alors se compte au temps passé.
+JETONS_DE_REFLEXION_PAR_S = 150
 # Un appel d'un bloc au-delà de 21 333 jetons de sortie est refusé par les SDK récents (réponse trop longue sans flux).
 SORTIE_MAX_SANS_FLUX = 21_000
 
@@ -123,17 +125,19 @@ def nature(erreur: BaseException) -> str:
 def en_flux(client: "anthropic.Anthropic", role: str, *, systeme, message, sortie: int, etape: str,
             temperature: Optional[float] = None, avant_essai: Optional[Callable[[], None]] = None,
             au_fil: Optional[Callable[[int], None]] = None, lisible: Optional[Callable[[str], bool]] = None) -> Reponse:
-    """Un appel en flux, trois essais au plus. `sortie` : jetons de texte au plus.
+    """Un appel en flux, trois essais au plus. `sortie` : jetons de texte au plus, la réflexion en plus.
 
     `avant_essai` est appelée avant chaque essai (garde de coût) : ce qu'elle lève arrête tout. `au_fil` reçoit le nombre de
     caractères reçus. `lisible` dit si le texte est ce qui était demandé. Lève l'erreur du dernier essai."""
     def un_essai(reglages: dict) -> Reponse:
-        debut, dernier_signe = time.monotonic(), time.monotonic()
+        debut = dernier_signe = time.monotonic()
+        premier_texte: Optional[float] = None
         recu, flux = "", None
         try:
             with client.messages.stream(**reglages, system=systeme,
                                         messages=[{"role": "user", "content": message}]) as flux:
                 for morceau in flux.text_stream:
+                    premier_texte = premier_texte or time.monotonic()
                     recu += morceau
                     if au_fil is not None and time.monotonic() - dernier_signe >= PAS_D_AVANCEMENT_S:
                         au_fil(len(recu))
@@ -144,7 +148,9 @@ def en_flux(client: "anthropic.Anthropic", role: str, *, systeme, message, sorti
                 raise FluxInacheve(f"{reglages['model']} : flux terminé sans la fin du message")
         except Exception:
             # Un flux coupé après son démarrage est payé : ses jetons vont au journal, à la collecte et à la garde de coût.
-            coupee = ligne_jetons_interrompu(etape, reglages["model"], flux, recu)
+            reflexion = min(reglages["max_tokens"] - sortie,
+                            int(((premier_texte or time.monotonic()) - debut) * JETONS_DE_REFLEXION_PAR_S))
+            coupee = ligne_jetons_interrompu(etape, reglages["model"], flux, recu, reflexion)
             if coupee:
                 print(coupee, flush=True)
             raise
@@ -156,9 +162,10 @@ def en_flux(client: "anthropic.Anthropic", role: str, *, systeme, message, sorti
                     sortie=sortie, temperature=temperature)
 
 
-def repondre(role: str, systeme: str, message: str, sortie: int, etape: str, *, delai_s: float = DELAI_COURT_S) -> Reponse:
+def repondre(role: str, systeme: str, message: str, sortie: int, etape: str, *, effort: Optional[str] = None,
+             delai_s: float = DELAI_COURT_S) -> Reponse:
     """Un appel court, réponse d'un bloc. Le SDK réessaie une fois le réseau, le débit et la surcharge ; ici, seul le modèle
-    de secours est essayé en plus."""
+    de secours est essayé en plus. `effort` : celui de l'appel, s'il est plus simple que son rôle."""
     from config import get_settings
     client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY, timeout=delai_s, max_retries=1)
 
@@ -171,7 +178,7 @@ def repondre(role: str, systeme: str, message: str, sortie: int, etape: str, *, 
         return Reponse(texte_de(rendu), reglages["model"], _en_dict(usage), getattr(rendu, "stop_reason", None),
                        time.monotonic() - debut)
 
-    return _essayer(un_essai, role, etape, 2, {SURCHARGE: (0,)}, None, None, sortie=sortie)
+    return _essayer(un_essai, role, etape, 2, {SURCHARGE: (0,)}, None, None, sortie=sortie, effort=effort)
 
 
 def _essayer(un_essai: Callable[[dict], Reponse], role: str, etape: str, essais: int, attentes: Mapping[str, tuple[int, ...]],

@@ -29,10 +29,10 @@ def modele_petit() -> str:
     return modeles.modele_pour(_ROLE_PETIT)
 
 
-def _appeler(role: str, systeme: str, message: str, sortie: int, etape: str) -> str:
+def _appeler(role: str, systeme: str, message: str, sortie: int, etape: str, effort: Optional[str] = None) -> str:
     """L'appel au modèle du rôle (synchrone, à envelopper dans `asyncio.to_thread`)."""
     try:
-        return appels.repondre(role, systeme, message, sortie, etape).texte.strip()
+        return appels.repondre(role, systeme, message, sortie, etape, effort=effort).texte.strip()
     except appels.SansReponse as e:
         raise SortieIllisible(str(e)) from e
 
@@ -144,7 +144,7 @@ def valider_paragraphe(brut: str) -> str:
 async def proposer_paragraphe(message: str, regle) -> str:
     """C1 : l'appel (thread), la validation, puis le garde-fou DTU de la génération sur la sortie."""
     brut = await asyncio.to_thread(_appeler, modeles.ROLE_REDACTION, P.PROPOSER_PARAGRAPHE_SYSTEM, message,
-                                   PARAGRAPHE_MAX_JETONS, "proposer_paragraphe")
+                                   PARAGRAPHE_MAX_JETONS, "proposer_paragraphe", "low")
     texte = valider_paragraphe(brut)
     texte, _retires = regle.garde_texte(texte)
     return texte
@@ -199,11 +199,11 @@ async def reecrire_trois(passage: str, action: str, instruction: Optional[str], 
     """C2 : l'appel (thread), la validation, puis le garde-fou DTU de la génération sur chaque proposition."""
     message = message_trois(passage, action, instruction, regle.consigne())
     brut = await asyncio.to_thread(_appeler, modeles.ROLE_REDACTION, P.REECRIRE_TROIS_SYSTEM, message,
-                                   max_jetons_trois(passage), "reecrire_trois")
+                                   max_jetons_trois(passage), "reecrire_trois", "low")
     return [regle.garde_texte(t)[0] for t in valider_trois(brut, passage)]
 
 
-# ── C3 — « Ce que vous voulez dire » de chaque fiche du plan, proposé par Haiku 4.5 ────────────────────────────────
+# ── C3 — « Ce que vous voulez dire » de chaque fiche du plan ──────────────────────────────────────────────────────
 
 FICHE_MAX_PARTIES = 60          # MAX_PARTIES du plan (services/plan_memoire.py)
 FICHE_MAX_CARACTERES = 400       # 300 demandés au modèle, et sa marge ; le champ de la fiche en porte 1 000
@@ -265,7 +265,7 @@ async def proposer_fiches(parties: list[dict], profil: str) -> dict[str, str]:
     return valider_fiches(brut, {p["cle"] for p in parties[:FICHE_MAX_PARTIES]})
 
 
-# ── C4 — « Le style de mon entreprise », lu dans un ancien mémoire (Haiku 4.5), lecture seule ─────────────────────
+# ── C4 — « Le style de mon entreprise », lu dans un ancien mémoire, lecture seule ─────────────────────────────────
 
 STYLE_MAX_CARACTERES = 48_000     # ≈ 15 000 jetons : le début du mémoire suffit à lire une façon d'écrire
 STYLE_MIN_CARACTERES = 1_000

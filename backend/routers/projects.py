@@ -1667,7 +1667,7 @@ def detect_lots(
 ):
     """
     Detect lots from uploaded documents. Fast (no AI), uses extracted text only.
-    Le filet IA (au plus un appel Sonnet, sur échec objectif) ne tourne qu'à l'écran des lots, jamais avec `sans_ia=1` (écran de
+    Le filet IA (au plus un appel au modèle, sur échec objectif) ne tourne qu'à l'écran des lots, jamais avec `sans_ia=1` (écran de
     dépôt) : si le filet se serait déclenché, la réponse est `ia_necessaire` et rien n'est mis en cache comme « fait ».
     AMÉLIORATION 7: returns cached result if lots_detectes is not NULL.
     Cache is invalidated on document upload, delete or type change.
@@ -1793,7 +1793,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
     """Background thread: run lot detection with real progress updates to DB
     AND to the SSE bus via pipeline_tracker.
 
-    Le filet IA (au plus un appel Sonnet) : jamais avec `sans_ia` (écran de dépôt) ; sinon seulement si le plafond du jour et du
+    Le filet IA (au plus un appel au modèle) : jamais avec `sans_ia` (écran de dépôt) ; sinon seulement si le plafond du jour et du
     mois de l'entreprise le permet (`depot_budget`), et son appel est compté dans ce plafond (table `couts_ia`)."""
     import logging
     _log = logging.getLogger(__name__)
@@ -1860,7 +1860,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
         from services.ai import lot_fallback
         announced = extract_announced_from_docs(doc_proxies)
 
-        # ── C4 : filet IA (au plus UN appel Sonnet) sur échec objectif ────────
+        # ── C4 : filet IA (au plus UN appel au modèle) sur échec objectif ─────
         doc_texts = {
             p.file_name: (p.extracted_text or "")
             for p in doc_proxies
@@ -1897,7 +1897,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
                 print(f"[LOTS] filet IA non lancé : plafond atteint ({plafond})", flush=True)
 
         # Fantômes écartés AVANT le déclencheur IA : sinon l'écart brut
-        # (fantômes inclus) déclenche ~11 s d'appel Sonnet pour rien alors
+        # (fantômes inclus) déclenche ~11 s d'appel au modèle pour rien alors
         # que le tableau RC est complet.
         lots, ia_used, ecartes = lot_fallback.finaliser_lots(
             doc_texts, lots or [], announced, ia_permise=not sans_ia and plafond is None, on_usage=enregistrer_appel)

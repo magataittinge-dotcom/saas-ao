@@ -83,7 +83,7 @@ def test_eteinte_par_defaut_les_trois_routes_n_existent_pas(client, faux_modele,
     assert db_session.query(StyleEntreprise).count() == 0
 
 
-def test_succes_haiku_style_valide_enregistre_et_relu(client, faux_modele, allumee, db_session):
+def test_succes_style_valide_enregistre_et_relu(client, faux_modele, allumee, db_session):
     assert client.get("/api/entreprise/style").json() == {"style": None, "source_fichier": None, "lu_le": None}
     r = _deposer(client)
     assert r.status_code == 200, r.text
@@ -92,7 +92,7 @@ def test_succes_haiku_style_valide_enregistre_et_relu(client, faux_modele, allum
     assert corps["style"]["exemples"] == [PHRASE]                         # l'exemple inventé est écarté
     assert corps["style"]["vocabulaire"] == STYLE["vocabulaire"]
     req = faux_modele["requetes"][-1]
-    assert req["model"] == modeles.modele_pour("MODELE_PETIT") and "temperature" not in req and "extra_body" not in req
+    assert req["model"] == modeles.modele_pour("MODELE_PETIT") and "temperature" not in req
     assert PHRASE in req["messages"][0]["content"]
     assert client.get("/api/entreprise/style").json() == corps
     assert _audit(db_session) == 1 and _couts(db_session, "style_entreprise") == 1

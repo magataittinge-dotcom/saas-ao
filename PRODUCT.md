@@ -64,7 +64,7 @@ Succès : un dossier déposé, puis gagné. Le produit suit le cycle de vie des 
 - Vocabulaire : « Synorix » (jamais « le SaaS »), « AO », « skill », « coffre-fort », « lot ». Tout en français.
 
 **Technique**
-- Front React 18 + TypeScript strict + Tailwind + shadcn/ui ; API FastAPI + PostgreSQL + Redis + Celery ; IA Claude (Haiku 4.5 routage et reformulation, Sonnet 4.6 extraction, Sonnet 5.5 génération et réécriture). Déploiement VPS Hostinger.
+- Front React 18 + TypeScript strict + Tailwind + shadcn/ui ; API FastAPI + PostgreSQL + Redis + Celery ; IA Claude, toujours la version la plus récente (Sonnet lit les dossiers et rédige, Haiku fait les petites tâches). Déploiement VPS Hostinger.
 - Sécurité by-design : isolation multi-tenant stricte (`org_id` sur chaque requête, tests cross-org), coffre-fort hors webroot avec URLs signées, validation Pydantic, limitation de débit, secrets en variables d'environnement, données en UE, logs sans données personnelles.
 - Coût mesuré : environ 2,30 € par analyse complète et moins de 1 € par mémoire ; le produit ne doit pas réintroduire de troncature naïve du DCE.
 

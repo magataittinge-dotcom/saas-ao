@@ -6,7 +6,8 @@ from models.depot_entreprise import CoutIA
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
-from services import points_eclaircir as pe
+from services import jetons, points_eclaircir as pe
+from services.ai import modeles
 
 PID = "proj-points"
 RC = ("Règlement de la consultation (texte inventé). Article 3 : le délai d'exécution est à préciser selon le phasage retenu avec le "
@@ -69,14 +70,15 @@ def test_extraits_plafonnes_rc_et_ccap_avant_le_cctp_et_aucun_texte_brut():
 
 @pytest.fixture
 def modele(monkeypatch):
-    """Le modèle simulé : enregistre les messages reçus, renvoie les points demandés."""
+    """Le modèle simulé : enregistre les messages reçus, se fait payer, renvoie les points demandés."""
     etat = {"appels": [], "sortie": [Q1], "erreur": None}
 
     def _faux(message):
         etat["appels"].append(message)
+        jetons.ligne_jetons("points_a_eclaircir", modeles.modele_pour(pe._ROLE), USAGE)
         if etat["erreur"]:
             raise etat["erreur"]
-        return list(etat["sortie"]), dict(USAGE)
+        return list(etat["sortie"])
     monkeypatch.setattr(pe, "interroger", _faux)
     return etat
 
@@ -112,7 +114,7 @@ def test_preparer_enregistre_ancre_et_ne_decompte_aucune_unite(client, db_sessio
     # aucune unité décomptée ; le coût est tracé (jetons, pas d'euros à l'écran)
     assert db_session.query(QuotaConsumption).count() == 0
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "points_a_eclaircir").one()
-    assert (ligne.modele, ligne.jetons_entree, ligne.jetons_sortie, ligne.reference) == (pe.modele(), 4200, 600, PID)
+    assert (ligne.modele, ligne.jetons_entree, ligne.jetons_sortie, ligne.reference) == (modeles.modele_pour(pe._ROLE), 4200, 600, PID)
 
 
 def test_seuls_les_extraits_utiles_partent_au_modele_jamais_la_grille_de_prix(client, db_session, test_org, modele):
@@ -151,6 +153,7 @@ def test_panne_du_modele_503_rien_n_est_enregistre_et_on_peut_recommencer(client
     r = client.post(f"/api/projects/{PID}/points-a-eclaircir")
     assert r.status_code == 503 and "indisponible" in r.json()["detail"]
     assert _infos(db_session) == {"objet": "x"}
+    assert db_session.query(CoutIA).filter(CoutIA.usage == "points_a_eclaircir").count() == 1      # payé, même sans réponse lisible
     modele["erreur"] = None
     assert client.post(f"/api/projects/{PID}/points-a-eclaircir").status_code == 200    # le verrou est bien rendu
 

@@ -1,9 +1,9 @@
 """La couche de choix des modèles d'IA : seule à lire `config/modeles_ia.py`.
 
-- `modele_pour(role)` : le modèle d'un rôle (variable d'environnement du même nom, sinon le défaut du fichier).
+- `modele_pour(role)` : le modèle d'un rôle (variable d'environnement du même nom, sinon le plus récent de sa famille).
 - `parametres(role, …)` : les arguments à passer au SDK pour ce rôle (modèle, `temperature` si le modèle l'accepte,
-  réflexion coupée par `extra_body` quand le modèle réfléchit par défaut, place de la réponse) ; `secours=True` : ceux
-  du modèle qui prend le relais (`a_un_secours`). Lu par `services/ai/appels.py`, qui fait tous les appels.
+  réflexion dosée ou coupée par `extra_body`, place de la réponse) ; `secours=True` : ceux du modèle qui prend le relais
+  (`a_un_secours`). Lu par `services/ai/appels.py`, qui fait tous les appels.
 - `tarif(modele, jetons_requete=None)` : les quatre valeurs du tarif, palier de longueur compris.
 - `roles_anthropic()` et `palier(modele)` : ce que lit la veille des modèles (`services/ai/veille_modeles.py`).
 - `verifier_configuration()` : appelée au démarrage de l'API (`main.py`) ; un modèle sans tarif refuse le démarrage.
@@ -66,7 +66,7 @@ def _ancien_nom_redaction() -> str:
 
 
 def _resoudre(role: str) -> tuple[str, str]:
-    """(modèle, nom de la variable qui l'a fourni, ou le rôle si c'est le défaut), sans contrôle du tarif."""
+    """(modèle, nom de la variable qui l'a fourni, ou le rôle si aucune ne le force), sans contrôle du tarif."""
     fiche = _fiche_role(role)
     valeur = (os.environ.get(role) or "").strip()
     if valeur:
@@ -75,7 +75,7 @@ def _resoudre(role: str) -> tuple[str, str]:
         ancien = _ancien_nom_redaction()
         if ancien:
             return ancien, modeles_ia.ANCIEN_NOM_REDACTION
-    return fiche["defaut"], role
+    return fiche.get("defaut") or modeles_ia.FAMILLES[fiche["famille"]][0], role
 
 
 def modele_pour(role: str) -> str:
@@ -99,24 +99,29 @@ def a_un_secours(role: str) -> bool:
 
 
 def parametres(role: str, temperature: Optional[float] = None, *, sortie: Optional[int] = None,
-               secours: bool = False) -> dict:
+               effort: Optional[str] = None, secours: bool = False) -> dict:
     """Les arguments nommés à passer à `messages.create` / `messages.stream` pour ce rôle (copie neuve).
 
-    `model` toujours ; `temperature` seulement si l'appelant en demande une ET que le modèle l'accepte ; la réflexion
-    par défaut coupée sous la forme `extra_body={"thinking": {...}}` quand le modèle en a une, rien sinon.
-    `sortie` : les jetons de texte attendus au plus. `secours` : le modèle qui prend le relais, s'il y en a un."""
+    `model` toujours ; `temperature` seulement si l'appelant en demande une ET que le modèle l'accepte ; la réflexion par
+    `extra_body` : dosée (`output_config.effort`) ou coupée (`thinking`), selon la fiche du modèle.
+    `sortie` : les jetons de texte attendus au plus ; la place de la réflexion s'y ajoute. `effort` : celui de l'appel, quand
+    il est plus simple que son rôle. `secours` : le modèle qui prend le relais, s'il y en a un."""
     if not _fiche_role(role)["tarif_compte"]:
         raise ValueError(f"{role} n'est pas un rôle de modèle de messages Anthropic (pas de paramètres à envoyer).")
+    effort = effort or _fiche_role(role)["effort"]
     modele = modele_pour(role)
     if secours:
         modele = _releve_de(modele) or modele
     fiche = modeles_ia.MODELES[modele]
+    se_dose = fiche["reflexion"] == "effort"
     demande: dict = {"model": modele}
     if sortie is not None:
-        demande["max_tokens"] = sortie
+        demande["max_tokens"] = sortie + (modeles_ia.PLACE_DE_LA_REFLEXION[effort] if se_dose else 0)
     if temperature is not None and fiche["temperature_acceptee"]:
         demande["temperature"] = temperature
-    if fiche["reflexion"]:
+    if se_dose:
+        demande["extra_body"] = {"output_config": {"effort": effort}}
+    elif fiche["reflexion"]:
         demande["extra_body"] = {"thinking": copy.deepcopy(fiche["reflexion"])}
     return demande
 

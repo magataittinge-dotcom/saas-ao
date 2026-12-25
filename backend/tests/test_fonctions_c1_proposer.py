@@ -1,7 +1,7 @@
 """C1 — « Proposer un paragraphe » sur une ligne « À couvrir » de la relecture (RELECTURE_PROPOSER, éteinte par défaut).
 
 Modèle simulé seulement (aucun appel réel, 0 €). Prouve : éteinte = la route n'existe pas (404, ni budget, ni audit, ni
-coût) et la réécriture d'aujourd'hui est identique au caractère près dans les deux positions ; allumée = Sonnet 5.5 sans
+coût) et la réécriture d'aujourd'hui est identique au caractère près dans les deux positions ; allumée = modèle de rédaction sans
 `temperature`, coût inscrit dans couts_ia, plafond partagé avec la réécriture compté avant l'appel, échec du fournisseur
 = message clair et rien de consommé, cloisonnement entre organisations, sortie validée (un paragraphe, rien d'autre)."""
 from types import SimpleNamespace
@@ -94,14 +94,13 @@ def test_la_reecriture_d_aujourd_hui_est_identique_dans_les_deux_positions(clien
 
 # ── Allumée ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_succes_sonnet_sans_temperature_cout_inscrit_et_compte(client, projet, faux_modele, allumee, db_session):
+def test_succes_sans_temperature_cout_inscrit_et_compte(client, projet, faux_modele, allumee, db_session):
     assert client.get("/api/fonctions-ia").json()["relecture_proposer"] is True
     r = client.post(URL, json=CORPS)
     assert r.status_code == 200, r.text
     assert r.json() == {"sous_critere": CORPS["sous_critere"], "ancre": "sec-dechets", "paragraphe": PARAGRAPHE}
     req = faux_modele["requetes"][-1]
     assert req["model"] == modeles.modele_pour("MODELE_REDACTION") and "temperature" not in req
-    assert req["extra_body"] == {"thinking": {"type": "between_tools"}}
     message = req["messages"][0]["content"]
     assert "Gestion des déchets de chantier" in message and "Les déchets sont évacués." in message
     assert "Synorix Test BTP" in message                                  # le profil de l'entreprise

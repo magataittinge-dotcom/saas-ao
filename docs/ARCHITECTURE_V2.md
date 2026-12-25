@@ -53,7 +53,7 @@
 └──┬──────┬──────┬───────────┘         └────────────────────────────┘
    │      │      │
    │      │      └────────────────► Anthropic API (Claude)
-   │      │                          - Haiku 4.5 / Sonnet 4.6 / Sonnet 5.5 (mémoire + réécriture de paragraphe) / Opus 4.7 (repli seulement)
+   │      │                          - Sonnet (analyse, mémoire, réécriture) / Haiku (petites tâches), versions les plus récentes : §3.1
    │      │                          - Streaming via asyncio.to_thread
    │      │
    │      └─► Redis (cache, session-scratch, pub/sub for Coach)
@@ -175,13 +175,19 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 
 ## 3. Multi-Model AI Architecture
 
-### 3.1 Model assignment per skill
+### 3.1 Model assignment per role
 
-| Model | Use | Avg cost / call | Skills assigned |
-|---|---|---|---|
-| **Claude Haiku 4.5** | **Reformulation de texte libre du profil**, lecture des dépôts de Mon entreprise, « Préparer les questions », pré-vol de la clé (1 jeton) ; C3 et C4 (éteintes) | €0.005–0.02 | Profil mémoire vivant (§3.7), étape Décider ; aucun routage par modèle, rien à l'étape Dépôt |
-| **Claude Sonnet 4.6 / 5.5** | Bulk analysis, extraction-with-reasoning, import d'un ancien mémoire, filet des lots (4.6) ; long-form memo composition, réécriture, C1 et C2 éteintes (5.5) | €0.02–0.90 | Step 3 (analyse), filet de l'étape 2 sur échec objectif, **Step 4 memo composition** |
-| **Claude Opus 4.7** | Fallback only (default of `MemoireGenerator.MODEL`, never called today) | €0.10–0.30 | Repli par défaut du générateur. La réécriture ciblée de paragraphe (éditeur mémoire) est passée sur Sonnet 5.5 (décision du 4/11, recette Ozcan), plafonnée à 60 par jour et par organisation |
+Chaque étape a un **rôle** ; chaque rôle, une **famille** et un **effort** (la réflexion demandée) choisis d'après la difficulté de la tâche. La version la plus récente de la famille sert ; la précédente prend le relais si elle décline la demande, n'existe plus ou reste surchargée. Les noms de versions et leurs tarifs ne sont écrits que dans `backend/config/modeles_ia.py` ; en changer : `docs/changer-de-modele.md`. Tous les appels passent par `services/ai/appels.py`.
+
+| Rôle | Famille, effort | Étapes |
+|---|---|---|
+| `MODELE_ANALYSE_FIN` | Sonnet, medium | Analyse du DCE, passe 1 (pièces administratives) ; « Préparer les questions » (étape Décider) |
+| `MODELE_ANALYSE_RAPIDE` | Sonnet, medium | Analyse du DCE, passe 2 (pièces techniques). Haiku essayé le 25/12/2026 sur quatre CCTP réels : citations justes, mais des obligations oubliées |
+| `MODELE_LECTURE_COURTE` | Sonnet, low | Filet de l'étape 2 sur échec objectif, import d'un ancien mémoire |
+| `MODELE_REDACTION` | Sonnet, medium (low pour une réécriture) | Mémoire, « Refaire cette partie », réécriture de paragraphe (60 par jour et par organisation), C1 et C2 (éteintes) |
+| `MODELE_PETIT` | Haiku, medium | Reformulation de texte libre du profil (§3.7), lecture des dépôts de Mon entreprise, pré-vol de la clé (1 jeton), C3 et C4 (éteintes) |
+
+Aucun modèle Opus n'est appelé ni prévu en repli.
 
 > **Synorix Score = déterministe 0 € (Vision V1 FINALE).** Le go/no-go d'éligibilité (PRD §1.7 D1) et le score de conformité étape 5 (« 14/16 », PRD §3.5) sont **calculés sans LLM** sur les données déjà extraites — Opus n'y intervient **pas**. Le Synorix Score qualité mémoire /100 (LLM) est déclassé en V1.5.
 
@@ -189,26 +195,26 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 >
 > | | Interrupteur | Route | Modèle | Plafond / 24 h |
 > |---|---|---|---|---|
-> | C1 « Proposer un paragraphe » (ligne « À couvrir » de la relecture) | `RELECTURE_PROPOSER` | `POST /api/projects/{id}/memoire/proposer-paragraphe` | Sonnet 5.5 (`MEMOIRE_MODELE`) | 60, partagé avec la réécriture (`REECRIRE_MAX_PAR_JOUR`) |
-> | C2 réécriture en trois propositions | `REECRIRE_TROIS` | `POST /api/projects/{id}/memoire/reecrire-trois` | Sonnet 5.5 | idem |
-> | C3 « Ce que vous voulez dire » proposé par fiche du plan | `FICHE_PROPOSEE` | `POST /api/projects/{id}/plan-memoire/proposer-voulu` | Haiku 4.5 | 20 |
-> | C4 « Le style de mon entreprise » (ancien mémoire) | `STYLE_ENTREPRISE` | `GET`, `POST`, `DELETE /api/entreprise/style` | Haiku 4.5 | 5 ; table `styles_entreprise` (migration `0036`), **jamais lue par le générateur** |
+> | C1 « Proposer un paragraphe » (ligne « À couvrir » de la relecture) | `RELECTURE_PROPOSER` | `POST /api/projects/{id}/memoire/proposer-paragraphe` | Sonnet | 60, partagé avec la réécriture (`REECRIRE_MAX_PAR_JOUR`) |
+> | C2 réécriture en trois propositions | `REECRIRE_TROIS` | `POST /api/projects/{id}/memoire/reecrire-trois` | Sonnet | idem |
+> | C3 « Ce que vous voulez dire » proposé par fiche du plan | `FICHE_PROPOSEE` | `POST /api/projects/{id}/plan-memoire/proposer-voulu` | Haiku | 20 |
+> | C4 « Le style de mon entreprise » (ancien mémoire) | `STYLE_ENTREPRISE` | `GET`, `POST`, `DELETE /api/entreprise/style` | Haiku | 5 ; table `styles_entreprise` (migration `0036`), **jamais lue par le générateur** |
 
 ### 3.2 Cost target per AO
 
 | Step | Model | Estimated cost |
 |---|---|---|
 | 1 — Upload | aucun (classement et étiquetage déterministes) | €0 |
-| 2 — Lots | déterministe (`services/lot_detector.py` : tableaux du règlement, une rangée ou une cellule par ligne, liste sous la phrase qui l'annonce, « Lot 1 : … », tableaux de prix, noms des pièces) ; Sonnet 4.6 seulement en filet sur échec objectif (`services/ai/lot_fallback.py`) | €0 (filet : quelques centimes) |
-| 3 — AI Analysis | Sonnet 4.6 | €0.40 |
-| 4 — Memo | Sonnet 5.5 | ~€0.50† |
+| 2 — Lots | déterministe (`services/lot_detector.py` : tableaux du règlement, une rangée ou une cellule par ligne, liste sous la phrase qui l'annonce, « Lot 1 : … », tableaux de prix, noms des pièces) ; Sonnet seulement en filet sur échec objectif (`services/ai/lot_fallback.py`) | €0 (filet : quelques centimes) |
+| 3 — AI Analysis | Sonnet | €0.40 |
+| 4 — Memo | Sonnet | ~€0.50† |
 | 5 — Verification | Déterministe 0 € (score conformité, dates, DPGF, signatures, rapprochement exigences ↔ pièces : `services/ai/checklist_matcher.py`, « pure Python, no AI call ») | €0 |
 | 6 — Export | none | €0 |
 | **Total per AO** | | **~€1.0†** |
 
-> **Mesures plus récentes, citées par le code** (`services/budget_ia.py`, forfaits du budget d'IA) : sur le DCE Gueux (gros dossier), une analyse réelle a coûté **2,30 €** (2/11/2026) et un mémoire **0,87 €** ; d'où les forfaits réservés de 3 € et 1,5 €. Les montants du tableau (analyse €0.40, total ~€1) sont donc des cibles, pas la mesure d'un gros DCE. Coût réel par appel : table `couts_ia` et `backend/scripts/couts_journal.py`.
+> **Mesures plus récentes, citées par le code** (`services/budget_ia.py`, forfaits du budget d'IA) : sur le DCE Gueux (gros dossier), une analyse réelle a coûté **2,30 €** (2/11/2026, Sonnet 4.6) et un mémoire **0,87 €** (Sonnet 5.5) ; d'où les forfaits réservés de 3 € et 1,5 €. Les montants du tableau (analyse €0.40, total ~€1) sont donc des cibles, pas la mesure d'un gros DCE. Coût réel par appel : table `couts_ia` et `backend/scripts/couts_journal.py`.
 
-> † **Mesuré (full-Sonnet).** La génération mémoire tourne sur Sonnet 5.5 depuis le 26/10 (tous segments, réflexion coupée `between_tools`, réglage `MEMOIRE_MODELE` pour forcer un autre modèle), pas Opus. Passage payant n° 1 sur Gueux : 0,974 $ contre 1,105 $ en Sonnet 4.6, 181,5 s contre ≈ 480 s. Un DTU n'est cité que s'il figure dans le CCTP du lot ou dans un article du lot 00 rattaché au lot avec certitude (annexe découpée par article, décision du 27/10 ; liste dans le prompt + garde-fou après génération, même règle pour la réécriture de paragraphe via `regle_dtu`, `services/ai/dtu_autorises.py`). Mesure sur le DCE Gueux (gros DCE) : mémoire ≈ **€0.90 en Sonnet vs ~€6 en Opus** (~7× moins cher), cf. `docs/comparaison-memoire-AB/RESULTAT.md`. Coût/AO réel mesuré **~€1**, dominé par la mémoire ; la réécriture ciblée de paragraphe tourne sur le même modèle (Sonnet 5.5, plafond 60 par jour et par organisation) ; Opus 4.7 n'est plus que le repli par défaut du générateur.
+> † **Mesuré (full-Sonnet).** Tous les segments du mémoire tournent sur un même Sonnet, pas Opus. Passage payant n° 1 sur Gueux, en Sonnet 5.5 : 0,974 $ contre 1,105 $ en Sonnet 4.6, 181,5 s contre ≈ 480 s ; pas encore remesuré avec les modèles du 25/12/2026, qui réfléchissent avant d'écrire. Un DTU n'est cité que s'il figure dans le CCTP du lot ou dans un article du lot 00 rattaché au lot avec certitude (annexe découpée par article, décision du 27/10 ; liste dans le prompt + garde-fou après génération, même règle pour la réécriture de paragraphe via `regle_dtu`, `services/ai/dtu_autorises.py`). Mesure sur le DCE Gueux (gros DCE) : mémoire ≈ **€0.90 en Sonnet vs ~€6 en Opus** (~7× moins cher), cf. `docs/comparaison-memoire-AB/RESULTAT.md`. Coût/AO réel mesuré **~€1**, dominé par la mémoire ; la réécriture ciblée de paragraphe tourne sur le même modèle (plafond 60 par jour et par organisation).
 
 À 30 mémoires/mois sur Pro (€349, quota du 2026-11-11) → ~€30 de coût IA → **>90 % de marge brute** (Sonnet ~7× moins cher qu'Opus ; le profil mémoire vivant + prompt caching abaissent le coût des mémoires suivants à **< €0,50**).
 
@@ -240,17 +246,16 @@ Frontend connects via `EventSource` and progressively renders.
 ### 3.5 Timeouts
 
 - WSL2 development environment causes blocking-call timeouts. Every Anthropic SDK call wraps in `asyncio.to_thread(...)` to avoid event-loop starvation.
-- Production timeout per call: **120 s** (Haiku/Sonnet standard), **300 s** (memo composition — Sonnet 5.5, long-form).
-- Retry policy: 1 retry on 5xx and 429, exponential back-off.
+- Appel court (`appels.repondre`, réponse d'un bloc) : **120 s**, 240 s pour « Préparer les questions » ; un nouvel essai par le SDK. Appel long (`appels.en_flux` : analyse, mémoire, import) : en flux, trois essais au plus, coupure au milieu du flux comprise.
 
 ### 3.6 Failure modes
 
 | Failure | Behaviour |
 |---|---|
-| Rate limit (429) | Retry with back-off; if persistent, queue and resume |
-| 5xx | 1 retry; on persistent failure, surface a banner with "réessayer" CTA |
+| Coupure réseau, 429 | Nouvel essai après une attente (`services/ai/appels.py`), puis message avec « Réessayer », unité rendue |
+| Surcharge (5xx) | Nouvel essai, le dernier sur la version précédente de la famille |
+| Demande déclinée (`stop_reason: refusal`), réponse vide ou illisible, modèle retiré (404) | Essai suivant tout de suite sur la version précédente. Pièce toujours sans réponse : l'analyse est livrée et dit de la lire |
 | Cost guard breach | Soft cap per user/day; hard cap per account; alert via Sentry |
-| Output validation failure (Pydantic schema mismatch) | Retry with stricter prompt; on second failure, log + surface graceful error |
 
 ### 3.7 Profil mémoire vivant <!-- v2.5 - vision V1 FINALE -->
 
@@ -258,7 +263,7 @@ Le profil entreprise est une **couche stable persistée en BDD** (design : `comp
 
 - **Lecture au moment T.** La génération du mémoire (Step 4) lit le profil **à l'instant de la génération** ; aucune reconstruction depuis zéro à chaque AO.
 - **Overrides locaux par mémoire.** Les modifications faites dans le pre-flight preview sont **locales au mémoire** par défaut (réel : `memoires_techniques.profile_overrides`, `models/memoire.py`) ; une case « mettre à jour mon profil » les promeut dans le profil (`routers/memoire.py`, `update_profile`).
-- **Reformulation texte libre → Haiku.** Les champs narratifs libres (historique, présentation) sont reformulables via **Haiku 4.5** (coût négligeable), sans toucher aux données factuelles.
+- **Reformulation texte libre → Haiku.** Les champs narratifs libres (historique, présentation) sont reformulables via **Haiku** (coût négligeable), sans toucher aux données factuelles.
 - **Coût.** Profil stable + prompt caching (§3.3) tiennent la cible : **1er mémoire ≤ €1, suivants < €0,50**.
 
 ---
@@ -1276,7 +1281,7 @@ SECRET_KEY=...                      # signe les URLs de fichiers ; refus de dém
 DATABASE_URL=postgresql://...
 REDIS_URL=redis://localhost:6379/0
 ANTHROPIC_API_KEY=...
-MEMOIRE_MODELE=                     # vide = Sonnet 5.5
+MODELE_REDACTION=                   # et les autres rôles, §3.1 : vides = la version la plus récente
 CLERK_SECRET_KEY=...
 CLERK_JWKS_URL=...
 STRIPE_SECRET_KEY=...
@@ -1393,6 +1398,10 @@ The expert knowledge is **baked in at build time**, not retrieved at runtime —
 ---
 
 ## 12. Changelog
+
+### 2.7 — 2026-12-25
+
+- **§3.1, §3.2, §3.5, §3.6** — Un rôle par étape, servi par la version la plus récente de sa famille ; un seul module d'appel, avec modèle de secours.
 
 ### 2.6 — 2026-11-12 (relu contre le code, mission finale)
 

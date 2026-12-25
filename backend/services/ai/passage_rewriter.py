@@ -11,8 +11,8 @@ le front qui applique (accepter) ou non (rejeter).
 
 Gotchas respectés (CLAUDE.md) :
   • appel SDK enveloppé dans asyncio.to_thread (WSL2 : famine d'event-loop)
-  • PAS de `temperature` : jamais transmise ; la réflexion par défaut du modèle est coupée par la couche
-    `services/ai/modeles.py` (`parametres`), comme pour la génération
+  • PAS de `temperature` : jamais transmise ; moins de réflexion que la génération (un passage est court, et quelqu'un
+    attend)
 
 DTU (décision de Mohamed du 27/10, « une seule règle partout où l'IA écrit le
 mémoire ») : la réécriture reçoit la même liste fermée que la génération et sa
@@ -66,7 +66,7 @@ def _call_modele(passage: str, action: str, instruction: Optional[str],
         consigne = consigne.format(instruction=instruction)
     message = "\n\n".join(filter(None, (consigne, consigne_dtu, f"Passage :\n{passage}")))
     sortie = max(1024, min(len(passage) * 2, 8000))
-    return appels.repondre(modeles.ROLE_REDACTION, _SYSTEM, message, sortie, "reecriture_passage").texte.strip()
+    return appels.repondre(modeles.ROLE_REDACTION, _SYSTEM, message, sortie, "reecriture_passage", effort="low").texte.strip()
 
 
 async def rewrite_passage(passage: str, action: str, instruction: Optional[str],

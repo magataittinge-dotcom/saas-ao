@@ -4,9 +4,9 @@ Même mécanique que « Refaire cette partie » (`routers/memoire.py`) : une lig
 24 heures glissantes, vérifiée PUIS inscrite avant l'appel au modèle ; un appel qui échoue compte donc quand même.
 Les plafonds se règlent par variable d'environnement, lue à chaque demande ; 0 coupe le plafond.
 
-- « Importer un mémoire » (Sonnet 4.6, ~0,10 € l'appel) : `IMPORT_MEMOIRE_MAX_PAR_JOUR`, 5 par défaut ;
-- « Reformuler » le texte libre du profil (Haiku 4.5, ~0,01 €) : `REFORMULER_MAX_PAR_JOUR`, 30 par défaut ;
-- « Préparer les questions » (Haiku 4.5) : `PLAFOND_JOUR_QUESTIONS`, 10 par défaut (compté et refusé par `routers/points_eclaircir.py`).
+- « Importer un mémoire » (~0,10 € l'appel) : `IMPORT_MEMOIRE_MAX_PAR_JOUR`, 5 par défaut ;
+- « Reformuler » le texte libre du profil (moins de 0,01 €) : `REFORMULER_MAX_PAR_JOUR`, 30 par défaut ;
+- « Préparer les questions » (~0,10 €) : `PLAFOND_JOUR_QUESTIONS`, 10 par défaut (compté et refusé par `routers/points_eclaircir.py`).
 """
 from __future__ import annotations
 

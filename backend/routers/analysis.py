@@ -789,7 +789,7 @@ def _run_analysis_job_corps(
                 futures = [(pool.submit(transmettre(_one_lot), spec), spec) for spec in lot_specs]
                 for fut, spec in futures:
                     try:
-                        results.append(fut.result(timeout=1200))
+                        results.append(fut.result())     # sans délai : le pool attend ses fils, et un lot lu est payé
                     except CoutMaxDepasse as arret:
                         # 1c — pas un « lot en échec » : noté, et les autres lots finissent (leurs appels déjà
                         # partis vont au bout ; la garde refuse tout nouvel appel). Décision après le pool.

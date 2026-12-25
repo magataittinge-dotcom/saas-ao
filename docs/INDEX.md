@@ -9,7 +9,7 @@ Carte de tous les rapports et référentiels du repo. Branche de travail : `refa
 - **[PLAN_DESIGN.md](design/PLAN_DESIGN.md)** — plan d'action du chantier design (ordre, outils, captures).
 
 ## 🔬 Comparaisons mémoire (`docs/comparaison-memoire-AB/`)
-- **[RESULTAT.md](comparaison-memoire-AB/RESULTAT.md)** — Opus vs Sonnet vs hybride vs full-Sonnet renforcé (densité, coût, anti-invention). **Conclusion retenue en prod : full-Sonnet** (Sonnet 4.6 sur tous les segments, ~7× moins cher qu'Opus).
+- **[RESULTAT.md](comparaison-memoire-AB/RESULTAT.md)** — Opus vs Sonnet vs hybride vs full-Sonnet renforcé (densité, coût, anti-invention). **Conclusion retenue en prod : full-Sonnet** (un même Sonnet sur tous les segments, ~7× moins cher qu'Opus).
 - Artefacts : `memoire-gueux-SONNET-F1v2.{md,json}` (**version retenue** : full-Sonnet + prompt F1 v2), + SONNET / RENFORCE / HYBRIDE / F1 (historique des tests).
 
 ## 🏗️ Référentiels produit / architecture (`docs/`)

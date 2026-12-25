@@ -63,7 +63,6 @@ def test_le_modele_est_celui_de_la_generation_sans_temperature(client, projet, f
     req = faux_modele[-1]
     assert req["model"] == modeles.modele_pour("MODELE_REDACTION")
     assert "temperature" not in req
-    assert req["extra_body"] == {"thinking": {"type": "between_tools"}}   # réflexion coupée, comme la génération
 
 
 def test_le_reglage_memoire_modele_s_applique_aussi_a_la_reecriture(client, projet, faux_modele, monkeypatch):

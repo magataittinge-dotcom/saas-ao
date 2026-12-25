@@ -2,7 +2,7 @@
 Garde pré-vol du service IA (audit risque #4).
 
 Un run condamné d'avance (API Claude injoignable, crédit épuisé) ne démarre
-JAMAIS : ping minimal (1 token Haiku, coût négligeable) AVANT tout lancement
+JAMAIS : ping minimal (1 jeton du petit modèle, coût négligeable) AVANT tout lancement
 d'analyse ou de génération — donc AVANT toute consommation de quota.
 
 Un ping OK est mis en cache (_CACHE_TTL_OK) : pas de latence ni de coût par
@@ -48,7 +48,7 @@ def _ping() -> None:
     )
     for secours in (False, True):
         try:
-            client.messages.create(**modeles.parametres(_ROLE, sortie=1, secours=secours),
+            client.messages.create(**modeles.parametres(_ROLE, secours=secours), max_tokens=1,
                                    messages=[{"role": "user", "content": "ping"}])
             return
         except Exception as erreur:

@@ -88,7 +88,7 @@ export function ApercuStyle({ donnees }: { donnees: ReponseStyle }) {
 
 /**
  * C4 — « Le style de mon entreprise » (STYLE_ENTREPRISE, éteinte par défaut côté serveur) : le style lu dans un ancien
- * mémoire par Haiku 4.5, enregistré et montré ici. LECTURE SEULE (décision D5) : jamais envoyé au générateur.
+ * mémoire par le petit modèle, enregistré et montré ici. LECTURE SEULE (décision D5) : jamais envoyé au générateur.
  * Rendu par Mon entreprise seulement quand le serveur dit la fonction allumée.
  */
 export default function StyleEntreprise() {

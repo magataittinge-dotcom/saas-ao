@@ -146,8 +146,11 @@ def test_la_reponse_est_le_texte_ecrit_apres_la_reflexion(service, appeler, caps
         recu = appeler(service, dit('{"a": 1}'))
     assert (recu.texte, recu.modele, recu.arret, recu.usage) == ('{"a": 1}', RECENT, "end_turn", {**USAGE, "modele": RECENT})
     demande = service.demandes[0]
-    assert (demande["model"], demande["max_tokens"], demande["system"]) == (RECENT, 900, "Consigne.")
+    assert (demande["model"], demande["system"]) == (RECENT, "Consigne.")
     assert demande["messages"] == [{"role": "user", "content": "Pièce inventée."}]
+    # la réflexion se dose, et compte dans `max_tokens` : sa place s'ajoute à celle du texte, sauf plafond d'un appel d'un bloc
+    assert demande["output_config"] == {"effort": "medium"} and demande["max_tokens"] == (24_900 if appeler is _flux else 21_000)
+    assert not {"temperature", "thinking"} & set(demande)
     assert payes == [(RECENT, USAGE)]
     assert f"jetons etape=essai modele={RECENT} entree=1000 cache_lecture=200 cache_ecriture=30 sortie=50" in capsys.readouterr().out
 
@@ -165,12 +168,25 @@ def test_un_flux_dit_ou_il_en_est_trois_fois_par_seconde_au_plus(service, monkey
     assert (recu.texte, recu.duree_s, signes) == ("mots" * 4, 0.8, [8, 16])
 
 
+def test_un_appel_plus_simple_que_son_role_demande_moins_de_reflexion(service):
+    _bref(service, dit("", "refusal"), dit("oui"), effort="low")
+    assert [(d["output_config"], d["max_tokens"]) for d in service.demandes[:1]] == [({"effort": "low"}, 16_900)]
+    assert "output_config" not in service.demandes[1], "la version d'avant ne se dose pas"
+
+
 def test_une_tache_courte_ne_fait_pas_attendre_sans_fin(service):
     _bref(service, dit("oui"), delai_s=7.0)
     assert (service.clients[0]["timeout"], service.clients[0]["max_retries"]) == (7.0, 1)
     service.reponses = [dit("oui")]
     appels.repondre(ROLE, "Consigne.", "Question.", 40_000, "essai")
     assert service.demandes[-1]["max_tokens"] == appels.SORTIE_MAX_SANS_FLUX < 21_333, "au-delà, les SDK récents refusent sans flux"
+
+
+def test_preparer_les_questions_laisse_au_modele_le_temps_de_croiser_les_pieces(service):
+    from services import points_eclaircir
+    service.reponses = [dit('{"points": []}')]
+    assert points_eclaircir.interroger("Pièce inventée.") == []
+    assert service.clients[0]["timeout"] == points_eclaircir.DELAI_S > appels.DELAI_COURT_S
 
 
 # ── Une réponse qui ne sert pas : le modèle de secours ───────────────────────
@@ -224,6 +240,32 @@ def test_un_flux_coupe_repart_avec_le_meme_modele(service, fin):
     assert (recu.texte, service.modeles, service.attentes) == ("entier", [RECENT] * 2, [3])
     assert payes[0] == (RECENT, {**ENTREE, "output_tokens": 3}), "neuf caractères reçus : trois jetons, comptés prudemment"
     assert recu.usage == {**USAGE, "modele": RECENT}
+
+
+@pytest.mark.parametrize("avant,ecrit,jetons_comptes", [
+    (20, [], 3_000),                                                          # coupé pendant la réflexion : 150 jetons par seconde
+    (1_000, [], 24_000),                                                      # jamais plus que la place qui lui est donnée
+    (10, _ecrit('{"debut":').rpartition(b"event: content_block_delta"), 1_503)])    # le texte commencé, seul ce qui est reçu s'ajoute
+def test_une_reflexion_coupee_se_compte_au_temps_passe(service, monkeypatch, avant, ecrit, jetons_comptes):
+    heure = [100.0]
+    monkeypatch.setattr(appels.time, "monotonic", lambda: heure[0])
+
+    def passer(secondes):
+        return lambda: heure.__setitem__(0, heure[0] + secondes)
+    coupee = [_debut(), passer(avant), *ecrit[:1], passer(300 if ecrit else 0), *ecrit[1:], httpx.ReadError("reset")]
+    with jetons.collecter() as payes:
+        _flux(service, lambda demande: httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=_Corps(coupee)), dit("entier"))
+    assert payes[0] == (RECENT, {**ENTREE, "output_tokens": jetons_comptes})
+
+
+def test_un_modele_sans_reflexion_n_en_paie_aucune(service, monkeypatch):
+    monkeypatch.setenv(ROLE, "claude-sonnet-4-6")
+    heure = [100.0]
+    monkeypatch.setattr(appels.time, "monotonic", lambda: heure[0])
+    coupee = [_debut(), lambda: heure.__setitem__(0, 400.0), httpx.ReadError("reset")]
+    with jetons.collecter() as payes:
+        _flux(service, lambda demande: httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=_Corps(coupee)), dit("entier"))
+    assert payes[0][1]["output_tokens"] <= 1
 
 
 def test_trois_coupures_et_l_erreur_remonte(service):
@@ -350,10 +392,10 @@ def test_le_cout_porte_le_nom_du_modele_qui_a_repondu(client, db_session, test_o
                                   (f"/api/projects/{PID}/points-a-eclaircir", None, '{"points": []}')):
         service.reponses = [dit("", "refusal"), dit(reponse)]
         assert client.post(route, json=corps).status_code == 200
-    premier, secours = service.modeles[:2]
+    premier, secours, fin, secours_fin = service.modeles
     assert premier != secours == modeles.parametres("MODELE_PETIT", secours=True)["model"]
-    assert {c.usage: (c.modele, c.jetons_sortie) for c in db_session.query(CoutIA)} == {
-        "structure_texte": (secours, 100), "points_a_eclaircir": (secours, 100)}
+    assert {(c.usage, c.modele, c.jetons_sortie) for c in db_session.query(CoutIA)} == {
+        ("structure_texte", secours, 100), ("points_a_eclaircir", fin, 50), ("points_a_eclaircir", secours_fin, 50)}
     assert appels.modele_de({"modele": secours}, "MODELE_PETIT") == secours and appels.modele_de({}, "MODELE_PETIT") == premier
 
 

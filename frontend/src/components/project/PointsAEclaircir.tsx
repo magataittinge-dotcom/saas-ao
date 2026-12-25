@@ -105,7 +105,7 @@ export function InvitationPreparer({ onPreparer, enCours, erreur, onFermerErreur
       <div className="flex flex-wrap items-center gap-3">
         {/* au trait : l'action de l'écran est la décision (un seul aplat) ; en cours, le libellé change, aucune roue */}
         <Bouton variante="secondaire" onClick={onPreparer} enCours={enCours} libelleEnCours="Préparation en cours…">{erreur ? 'Réessayer' : 'Préparer les questions'}</Bouton>
-        {enCours && <p role="status" className="text-sm text-fg-2">Cela prend quelques secondes. Vous pouvez rester sur cette page.</p>}
+        {enCours && <p role="status" className="text-sm text-fg-2">Cela prend une à deux minutes. Vous pouvez rester sur cette page.</p>}
       </div>
     </div>
   )
@@ -159,7 +159,8 @@ export default function PointsAEclaircir({ project, onOpenSource }: { project: P
   })
 
   const preparer = useMutation({
-    mutationFn: async () => (await api.post(`/projects/${project.id}/points-a-eclaircir`, {}, { timeout: 120_000 })).data,
+    // Plus long que l'attente du serveur, essai suivant compris (`DELAI_S`) : sa réponse arrive toujours, et rien n'est payé deux fois.
+    mutationFn: async () => (await api.post(`/projects/${project.id}/points-a-eclaircir`, {}, { timeout: 500_000 })).data,
     onSuccess: () => {
       setErreur(null)
       void queryClient.invalidateQueries({ queryKey: ['projects', project.id] })

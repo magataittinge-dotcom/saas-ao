@@ -1,8 +1,9 @@
 """Tranche 1-1 — le fichier unique des modèles (`config/modeles_ia.py`), la couche de choix (`services/ai/modeles.py`)
 et le contrôle au démarrage de l'API.
 
-Une variable d'environnement désigne un RÔLE (son nom est celui du rôle), jamais une version. Les noms de versions et
-leurs tarifs ne vivent que dans `config/modeles_ia.py`. Aucun site d'appel n'est encore branché (tranches suivantes).
+Un rôle a une famille de modèles, et c'est la version la plus récente de la famille qui sert ; la variable
+d'environnement au nom du rôle en force une autre. Les noms de versions et leurs tarifs ne vivent que dans
+`config/modeles_ia.py`.
 """
 import ast
 import logging
@@ -17,15 +18,16 @@ BACKEND = Path(__file__).resolve().parent.parent
 
 SONNET_46 = "claude-sonnet-4-6"
 SONNET_55 = "claude-sonnet-5-5"
+SONNET_56 = "claude-sonnet-5-6"
 HAIKU_45 = "claude-haiku-4-5-20251001"
 HAIKU_55 = "claude-haiku-5-5"
 
 DEFAUTS = {
-    "MODELE_ANALYSE_FIN": SONNET_46,
-    "MODELE_ANALYSE_RAPIDE": SONNET_46,
-    "MODELE_LECTURE_COURTE": SONNET_46,
-    "MODELE_REDACTION": SONNET_55,
-    "MODELE_PETIT": HAIKU_45,
+    "MODELE_ANALYSE_FIN": SONNET_56,
+    "MODELE_ANALYSE_RAPIDE": SONNET_56,
+    "MODELE_LECTURE_COURTE": SONNET_56,
+    "MODELE_REDACTION": SONNET_56,
+    "MODELE_PETIT": HAIKU_55,
     "MODELE_PLONGEMENT": "voyage-context-3",
     "MODELE_RECLASSEMENT": "rerank-2.5",
 }
@@ -54,12 +56,32 @@ def ancien_nom(monkeypatch):
 
 # ── 1. Les rôles et leurs défauts ────────────────────────────────────────────────────────────────────────────────────
 
-def test_chaque_role_rend_son_defaut_et_les_defauts_sont_ceux_d_aujourd_hui():
+def test_chaque_role_est_servi_par_le_modele_le_plus_recent_de_sa_famille():
     from config import modeles_ia
     from services.ai.modeles import modele_pour
     assert set(modeles_ia.ROLES) == set(DEFAUTS)
     assert {role: modele_pour(role) for role in DEFAUTS} == DEFAUTS
-    assert {role: fiche["defaut"] for role, fiche in modeles_ia.ROLES.items()} == DEFAUTS
+
+
+def test_une_version_ajoutee_en_tete_de_sa_famille_sert_aussitot_tous_ses_roles(monkeypatch):
+    """Adopter une version : sa fiche, puis son nom en tête de la famille. Rien d'autre à changer, et la précédente prend le relais."""
+    from config import modeles_ia
+    from services.ai.modeles import modele_pour, parametres
+    monkeypatch.setitem(modeles_ia.MODELES, "claude-sonnet-futur", {**modeles_ia.MODELES[SONNET_56], "entree": 1.5})
+    monkeypatch.setitem(modeles_ia.FAMILLES, "sonnet", ("claude-sonnet-futur", *modeles_ia.FAMILLES["sonnet"]))
+    for role, defaut in DEFAUTS.items():
+        assert modele_pour(role) == ("claude-sonnet-futur" if defaut == SONNET_56 else defaut)
+    assert parametres("MODELE_REDACTION", secours=True)["model"] == SONNET_56
+
+
+def test_chaque_version_d_une_famille_a_sa_fiche_et_chaque_role_ses_reglages():
+    from config import modeles_ia
+    assert {m for versions in modeles_ia.FAMILLES.values() for m in versions} == set(modeles_ia.MODELES)
+    for role, fiche in modeles_ia.ROLES.items():
+        if fiche["tarif_compte"]:
+            assert fiche["famille"] in modeles_ia.FAMILLES and fiche["effort"] in modeles_ia.PLACE_DE_LA_REFLEXION, role
+        else:
+            assert fiche["defaut"], role
 
 
 def test_chaque_role_decrit_ses_etapes():
@@ -72,14 +94,14 @@ def test_une_variable_de_role_surcharge_le_defaut(monkeypatch):
     from services.ai.modeles import modele_pour
     monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_45)
     assert modele_pour("MODELE_ANALYSE_RAPIDE") == HAIKU_45
-    assert modele_pour("MODELE_ANALYSE_FIN") == SONNET_46              # les autres rôles ne bougent pas
+    assert modele_pour("MODELE_ANALYSE_FIN") == SONNET_56              # les autres rôles ne bougent pas
 
 
 @pytest.mark.parametrize("vide", ["", "   "])
 def test_une_variable_vide_rend_le_defaut(monkeypatch, vide):
     from services.ai.modeles import modele_pour
     monkeypatch.setenv("MODELE_PETIT", vide)
-    assert modele_pour("MODELE_PETIT") == HAIKU_45
+    assert modele_pour("MODELE_PETIT") == HAIKU_55
 
 
 def test_un_role_inconnu_est_une_erreur_de_programmation():
@@ -94,7 +116,7 @@ def test_l_ancien_nom_est_lu_pour_la_redaction_quand_le_nouveau_est_absent(ancie
     from services.ai.modeles import modele_pour
     ancien_nom(SONNET_46)
     assert modele_pour("MODELE_REDACTION") == SONNET_46
-    assert modele_pour("MODELE_ANALYSE_FIN") == SONNET_46 and modele_pour("MODELE_PETIT") == HAIKU_45
+    assert modele_pour("MODELE_ANALYSE_FIN") == SONNET_56 and modele_pour("MODELE_PETIT") == HAIKU_55
 
 
 def test_le_nouveau_nom_gagne_quand_les_deux_sont_poses(ancien_nom, monkeypatch):
@@ -200,33 +222,35 @@ def test_main_appelle_le_controle_avant_la_preparation_du_schema():
 
 # ── 5. Les arguments à passer au SDK ─────────────────────────────────────────────────────────────────────────────────
 
-def test_parametres_sonnet_46_avec_temperature_0():
+@pytest.mark.parametrize("modele", [SONNET_56, HAIKU_55])
+def test_un_modele_dont_la_reflexion_se_dose_recoit_l_effort_et_jamais_la_temperature(monkeypatch, modele):
     from services.ai.modeles import parametres
-    assert parametres("MODELE_ANALYSE_FIN", temperature=0) == {"model": SONNET_46, "temperature": 0}
+    monkeypatch.setenv("MODELE_REDACTION", modele)
+    moyen, faible = {"output_config": {"effort": "medium"}}, {"output_config": {"effort": "low"}}
+    assert parametres("MODELE_REDACTION", temperature=0) == {"model": modele, "extra_body": moyen}
+    assert parametres("MODELE_REDACTION", effort="low") == {"model": modele, "extra_body": faible}     # un appel plus simple que son rôle
+    # La réflexion compte dans `max_tokens` : sa place s'ajoute à celle du texte.
+    assert parametres("MODELE_REDACTION", sortie=1000)["max_tokens"] == 25_000
+    assert parametres("MODELE_REDACTION", sortie=1000, effort="low")["max_tokens"] == 17_000
 
 
-def test_parametres_sonnet_46_sans_temperature():
+def test_l_effort_est_celui_du_role():
     from services.ai.modeles import parametres
-    assert parametres("MODELE_LECTURE_COURTE") == {"model": SONNET_46}
+    assert {role: parametres(role)["extra_body"]["output_config"]["effort"] for role in DEFAUTS if role.startswith("MODELE_") and
+            role not in ("MODELE_PLONGEMENT", "MODELE_RECLASSEMENT")} == {
+        "MODELE_ANALYSE_FIN": "medium", "MODELE_ANALYSE_RAPIDE": "medium", "MODELE_LECTURE_COURTE": "low",
+        "MODELE_REDACTION": "medium", "MODELE_PETIT": "medium"}
 
 
-def test_parametres_sonnet_55_refuse_la_temperature_et_coupe_la_reflexion_par_between_tools():
+@pytest.mark.parametrize("modele, attendu", [
+    (SONNET_46, {"model": SONNET_46, "max_tokens": 900, "temperature": 0}),
+    (HAIKU_45, {"model": HAIKU_45, "max_tokens": 900, "temperature": 0}),
+    (SONNET_55, {"model": SONNET_55, "max_tokens": 900, "extra_body": {"thinking": {"type": "between_tools"}}})])
+def test_les_versions_d_avant_recoivent_leur_demande_d_avant(monkeypatch, modele, attendu):
+    """Le retour arrière par variable : ni effort, ni place de réflexion."""
     from services.ai.modeles import parametres
-    assert parametres("MODELE_REDACTION", temperature=0) == {
-        "model": SONNET_55, "extra_body": {"thinking": {"type": "between_tools"}}}
-    assert parametres("MODELE_REDACTION") == {"model": SONNET_55, "extra_body": {"thinking": {"type": "between_tools"}}}
-
-
-def test_parametres_haiku_55_sans_temperature_reflexion_disabled(monkeypatch):
-    from services.ai.modeles import parametres
-    monkeypatch.setenv("MODELE_PETIT", HAIKU_55)
-    assert parametres("MODELE_PETIT", temperature=0) == {
-        "model": HAIKU_55, "extra_body": {"thinking": {"type": "disabled"}}}
-
-
-def test_parametres_haiku_45_sans_temperature_le_modele_seul():
-    from services.ai.modeles import parametres
-    assert parametres("MODELE_PETIT") == {"model": HAIKU_45}
+    monkeypatch.setenv("MODELE_ANALYSE_FIN", modele)
+    assert parametres("MODELE_ANALYSE_FIN", temperature=0, sortie=900) == attendu
 
 
 def test_parametres_redaction_forcee_sur_sonnet_46_par_l_ancien_nom(ancien_nom):
@@ -236,8 +260,9 @@ def test_parametres_redaction_forcee_sur_sonnet_46_par_l_ancien_nom(ancien_nom):
     assert parametres("MODELE_REDACTION") == {"model": SONNET_46}
 
 
-def test_parametres_rend_une_copie_neuve():
+def test_parametres_rend_une_copie_neuve(monkeypatch):
     from services.ai.modeles import parametres
+    monkeypatch.setenv("MODELE_REDACTION", SONNET_55)
     premier = parametres("MODELE_REDACTION")
     premier["extra_body"]["thinking"]["type"] = "abime"
     assert parametres("MODELE_REDACTION")["extra_body"] == {"thinking": {"type": "between_tools"}}
@@ -252,13 +277,14 @@ def test_parametres_d_un_role_voyage_est_une_erreur():
 # ── 6. Les tarifs ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_tarifs_des_modeles_existants():
-    """Les tarifs des trois modèles d'avant la couche (entrée, sortie, lecture, écriture du cache), figés en clair
-    depuis que `couts_ia` ne garde plus sa propre table (tranche 1-4)."""
+    """Les tarifs des modèles sans palier (entrée, sortie, lecture, écriture du cache), figés en clair depuis que
+    `couts_ia` ne garde plus sa propre table (tranche 1-4)."""
     from config import modeles_ia
     from services.ai.modeles import tarif
     TARIFS = {HAIKU_45: (1.00, 5.00, 0.10, 1.25), SONNET_46: (3.00, 15.00, 0.10, 1.25),
-              SONNET_55: (2.00, 10.00, 0.05, 1.25)}    # lecture du cache de Sonnet 5.5 : 0,05 × (tranche 1-5)
-    assert {HAIKU_45, SONNET_46, SONNET_55} <= set(modeles_ia.MODELES)
+              SONNET_55: (2.00, 10.00, 0.05, 1.25),    # lecture du cache des Sonnet 5.x : 0,05 × (tranche 1-5)
+              SONNET_56: (2.00, 10.00, 0.05, 1.25)}
+    assert set(TARIFS) == set(modeles_ia.MODELES) - {HAIKU_55}
     for modele, attendu in TARIFS.items():
         assert tuple(tarif(modele)) == attendu, modele
         assert tuple(tarif(modele, jetons_requete=500_000)) == attendu, modele    # pas de palier pour eux
@@ -303,7 +329,8 @@ def test_particularites_par_modele():
     assert m[SONNET_46]["temperature_acceptee"] is True and m[SONNET_46]["reflexion"] is None
     assert m[HAIKU_45]["temperature_acceptee"] is True and m[HAIKU_45]["reflexion"] is None
     assert m[SONNET_55]["temperature_acceptee"] is False and m[SONNET_55]["reflexion"] == {"type": "between_tools"}
-    assert m[HAIKU_55]["temperature_acceptee"] is False and m[HAIKU_55]["reflexion"] == {"type": "disabled"}
+    for modele in (SONNET_56, HAIKU_55):
+        assert m[modele]["temperature_acceptee"] is False and m[modele]["reflexion"] == "effort"
 
 
 # ── 7. Le fichier de configuration : des données seules ──────────────────────────────────────────────────────────────

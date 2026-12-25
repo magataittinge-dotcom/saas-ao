@@ -53,9 +53,9 @@ async def test_le_prefixe_est_identique_a_celui_de_la_generation(monkeypatch):
     # système + référentiels (cachés) et blocs « profil » et « marché » (cachés) : identiques à l'octet
     assert json.dumps(k["system"], sort_keys=True) == json.dumps(appel_b["system"], sort_keys=True)
     assert k["messages"][0]["content"][:2] == appel_b["messages"][0]["content"][:2]
-    assert "temperature" not in k and k["max_tokens"] == 32000
+    # même modèle, mêmes réglages : le cache de la génération sert encore
+    assert {a: v for a, v in k.items() if a != "messages"} == {a: v for a, v in appel_b.items() if a != "messages"}
     assert k["model"] == modeles.modele_pour("MODELE_REDACTION")
-    assert not k["model"].startswith("claude-opus")
     # la consigne (dernier bloc, non caché) ne nomme que cette sous-section
     consigne = k["messages"][0]["content"][-1]["text"]
     assert "- dechets" in consigne
