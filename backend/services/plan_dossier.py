@@ -78,10 +78,15 @@ def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None
     return plan or plan_memoire.proposer(project.criteres_jugement, parties_des_listes(listes))
 
 
-def _plan_de_l_acheteur(listes: list[dict]) -> Optional[dict]:
-    """D'où vient le plan que l'acheteur donne, pour le dire à l'écran ; None s'il n'en donne pas."""
+def _plan_de_l_acheteur(listes: list[dict], plan: list[dict]) -> Optional[dict]:
+    """D'où vient le plan que l'acheteur donne, et si ``plan`` en a tous les chapitres (``suivi``), pour le dire à l'écran ; None s'il n'en
+    donne pas."""
     liste = plan_chapitres.liste_du_plan(listes)
-    return {"source": liste["parties"][0]["source"], "chapitres": len(liste["parties"])} if liste else None
+    if not liste:
+        return None
+    demandes = [p["id"] for p in liste["parties"]]
+    return {"source": liste["parties"][0]["source"], "chapitres": len(demandes),
+            "suivi": set(demandes) <= set(plan_memoire.chapitres_du_plan(plan))}
 
 
 # ── Ce que « Mon entreprise » peut mettre en avant ────────────────────────────
@@ -119,7 +124,8 @@ def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire
 
     # B2 — la fiche de chaque partie : exigences du dossier rattachées (sans IA) et cases proposées de « Mon entreprise »
     exigences = [{"id": e.id, "texte": e.exigence_text, "categorie": e.category,
-                  "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page}}
+                  "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page,
+                             "extrait": e.source_excerpt}}
                  for e in lues]
     par_exigences = plan_fiches.exigences_par_partie(plan, exigences)
     par_cases = plan_fiches.propositions(plan, *_moyens(db, project.organization_id), nom_du_lot(project, lot))
@@ -128,7 +134,7 @@ def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire
         partie["propose"] = par_cases.get(partie["cle"], {"references": [], "personnes": [], "materiel": []})
     return {
         **corps,
-        "plan_acheteur": _plan_de_l_acheteur(listes),
+        "plan_acheteur": _plan_de_l_acheteur(listes, plan),
         "enregistre": enregistre is not None,
         "valide": bool(enregistre and enregistre.valide_le),
         "valide_le": enregistre.valide_le.isoformat() if enregistre and enregistre.valide_le else None,

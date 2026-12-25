@@ -43,11 +43,13 @@ test('serveur à l’étape 6 : Export est accessible, et Plan et Rédiger sont
 })
 
 test('cartes de préparation : plan validé ou non, poids dans la note, une unité d’abonnement, aucun euro', () => {
-  const plan = { resume: { parties: 22 }, valide: true } as unknown as VuePlan
+  const plan = { resume: { parties: 22 }, valide: true, chapitres: [], plan_acheteur: null } as unknown as VuePlan
   const c = cartesPreparation(plan, 60)
   assert.equal(c[0].valeur, '22 parties')
   assert.equal(c[0].etat, 'pret')
-  assert.equal(cartesPreparation({ ...plan, valide: false } as VuePlan, 60)[0].etat, 'a-verifier')
+  const nonValide = cartesPreparation({ ...plan, valide: false }, 60)[0]
+  assert.equal(nonValide.etat, 'a-verifier')
+  assert.match(nonValide.detail ?? '', /le plan du modèle sera suivi/)
   assert.equal(cartesPreparation(null, 0)[0].valeur, 'Plan du modèle')
   assert.equal(c[1].valeur, '60 %')
   assert.equal(c[2].valeur, '1 unité')
@@ -75,7 +77,7 @@ const partie = (extra: Partial<PartiePlan> = {}): PartiePlan => ({
   cle: 'partie_b.dechets', partie: 'partie_b', titre: 'Traitement des déchets', titre_modele: 'Traitement des déchets',
   retiree: false, attendue: null, fiche: { references: null, personnes: null, materiel: null, voulu: '' },
   sous_criteres: [{ critere: 'Valeur technique', nom: 'Gestion des déchets', poids: 30 }],
-  attendues: [{ id: 'att_1234567890', libelle: 'Gestion des déchets', source: { document: 'RC.pdf', page: 7 } }],
+  attendues: [{ id: 'att_1234567890', libelle: 'Gestion des déchets', numero: '', source: { document: 'RC.pdf', page: 7 } }],
   source: { document: 'RC.pdf', page: 7 },
   exigences: [{ id: 'e1', texte: 'Les déchets sont triés.', source: { type: 'exigence', id: 'e1', document: 'CCTP.pdf', page: 14 } }],
   propose: { references: [{ id: 'r1', libelle: 'ITE d’une école', detail: 'Ville X · 2024', coche: true }], personnes: [], materiel: [] },
@@ -83,14 +85,14 @@ const partie = (extra: Partial<PartiePlan> = {}): PartiePlan => ({
 })
 const rendre = (p: PartiePlan, ouverte = false) => renderToStaticMarkup(
   <PartiePlanCarte
-    partie={p} numero={6} ouverte={ouverte} peutMonter peutDescendre seulementGardee={false}
+    partie={p} numero="6" ouverte={ouverte} peutMonter peutDescendre seulementGardee={false}
     onBasculerFiche={() => {}} onRenommer={() => {}} onRetirer={() => {}} onSupprimer={() => {}} onMonter={() => {}}
     onDescendre={() => {}} onFiche={() => {}} onVoirSource={() => {}}
   />)
 
 test('une partie : titre modifiable, sous-critères avec poids, source annoncée par le dossier, gestes nommés', () => {
   const html = rendre(partie())
-  assert.match(html, /value="Traitement des déchets"/)
+  assert.match(html, /<textarea[^>]*aria-label="Titre de la partie 6"[^>]*>Traitement des déchets<\/textarea>/)
   assert.match(html, /Gestion des déchets · 30\u00a0%/)
   assert.match(html, /Demandé par le règlement de la consultation/)
   assert.match(html, /Source : RC\.pdf · page 7/)
@@ -105,7 +107,7 @@ test('une partie : titre modifiable, sous-critères avec poids, source annoncé
 
 test('une partie gardée dit pourquoi : sous-critère et poids, ou demandée par le dossier avec sa source, sinon partie habituelle', () => {
   assert.match(rendre(partie({ attendues: [], source: null })), /Gestion des déchets · 30\u00a0%/)
-  const cctp = rendre(partie({ sous_criteres: [], attendues: [{ id: 'a', libelle: 'x', source: { document: '2-CCTP lot 5.pdf', page: 12 } }] }))
+  const cctp = rendre(partie({ sous_criteres: [], attendues: [{ id: 'a', libelle: 'x', numero: '', source: { document: '2-CCTP lot 5.pdf', page: 12 } }] }))
   assert.match(cctp, /Demandé par le cahier des clauses techniques \(CCTP\)/)
   assert.match(cctp, /Voir dans le dossier/)
   assert.match(rendre(partie({ sous_criteres: [], attendues: [] })), /Partie habituelle du mémoire/)

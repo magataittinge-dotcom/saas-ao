@@ -51,15 +51,20 @@ const MEMOIRE_GEN_STEPS: StepDescriptor[] = [
 
 const TITRE = 'Rédiger le mémoire'
 
+/** Le plan que la rédaction suivra. Celui de l'acheteur l'est même sans validation (services/plan_dossier, `plan_de_la_redaction`). */
+function cartePlan(plan: VuePlan | null): CarteResume {
+  if (!plan) return { libelle: 'Plan', valeur: 'Plan du modèle', detail: 'Le plan du modèle sera suivi.' }
+  const n = plan.resume.parties
+  const carte = { libelle: 'Plan', valeur: `${n} partie${n > 1 ? 's' : ''}`, etat: ETAT_A_VERIFIER }
+  if (plan.plan_acheteur && !plan.plan_acheteur.suivi) return { ...carte, detail: 'Votre plan ne suit pas celui que l’acheteur demande.' }
+  if (plan.valide) return { ...carte, etat: ETAT_PRET, detail: 'Plan validé\u00a0: la rédaction le suit.' }
+  return { ...carte, detail: `Plan non validé\u00a0: ${plan.chapitres.length > 0 ? 'la rédaction suivra quand même ses chapitres' : 'le plan du modèle sera suivi'}.` }
+}
+
 /** Les cartes de l'écran de préparation : le plan suivi, le poids dans la note, ce que la rédaction décompte. */
 export function cartesPreparation(plan: VuePlan | null, techPct: number): CarteResume[] {
   return [
-    plan
-      ? {
-        libelle: 'Plan', valeur: `${plan.resume.parties} parties`, etat: plan.valide ? ETAT_PRET : ETAT_A_VERIFIER,
-        detail: plan.valide ? 'Plan validé : la rédaction le suit.' : 'Plan non validé : le plan du modèle sera suivi.',
-      }
-      : { libelle: 'Plan', valeur: 'Plan du modèle', detail: 'Le plan du modèle sera suivi.' },
+    cartePlan(plan),
     techPct > 0
       ? { libelle: 'Poids dans la note', valeur: `${techPct} %`, detail: 'Pondération hors prix relevée dans le règlement.' }
       : { libelle: 'Poids dans la note', valeur: 'Non précisé', detail: 'Le règlement ne donne pas de pondération.' },

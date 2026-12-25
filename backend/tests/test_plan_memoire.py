@@ -126,8 +126,8 @@ def test_validation_regroupe_a_b_c_sans_melanger_les_parties():
 def test_un_mot_courant_ne_rattache_pas_une_partie_annoncee():
     """« Suivi connecté du chantier » ne devient pas « Interlocuteur dédié » parce qu'ils partagent « suivi » : une partie nouvelle
     est proposée."""
-    att = [{"id": "att_aaaaaaaaaa", "libelle": "Un dispositif de suivi connecté du chantier", "source": {"document": "RC.pdf", "page": 7}},
-           {"id": "att_bbbbbbbbbb", "libelle": "La gestion des déchets", "source": {"document": "RC.pdf", "page": 7}}]
+    att = [{"id": "att_aaaaaaaaaa", "libelle": "Un dispositif de suivi connecté du chantier", "numero": "", "source": {"document": "RC.pdf", "page": 7}},
+           {"id": "att_bbbbbbbbbb", "libelle": "La gestion des déchets", "numero": "", "source": {"document": "RC.pdf", "page": 7}}]
     plan = pm.proposer([], att)
     assert len(plan) == 26 and plan[-1]["attendue"] == "att_aaaaaaaaaa"
     v = pm.vue(plan, [], att, None)
@@ -212,7 +212,7 @@ def test_par_defaut_seules_les_parties_qui_servent_un_critere_sont_gardees():
 
 
 def test_par_defaut_une_partie_annoncee_par_le_rc_est_gardee_avec_sa_source():
-    att = [{"id": "att_ref", "libelle": "Les références de l'entreprise", "source": {"document": "RC.pdf", "page": 7}}]
+    att = [{"id": "att_ref", "libelle": "Les références de l'entreprise", "numero": "", "source": {"document": "RC.pdf", "page": 7}}]
     sans = {p["cle"]: p for p in pm.proposer([], [])}
     cible = "partie_a.references"
     plan = pm.proposer(CRITERES, att)
@@ -247,3 +247,39 @@ def test_remettre_une_partie_decochee_garde_un_plan_valide():
     retiree = next(p for p in plan if p["retiree"])
     retiree["retiree"] = False
     assert pm.valider(plan)          # le plan reste valide, la partie remise est gardée
+
+
+def _demande(id_: str, libelle: str, type_: str = "champ", document: str = "RC.pdf") -> dict:
+    return {"id": f"att_{id_ * 10}", "libelle": libelle, "numero": "", "source": {"type": type_, "document": document, "page": 7}}
+
+
+def _dits(plan: list[dict], annoncees: list[dict]) -> dict[str, list[str]]:
+    return {cle: [d["libelle"] for d in liste] for cle, liste in pm.demandes(plan, annoncees)[1].items()}
+
+
+@pytest.mark.parametrize("releve, gardee", [
+    (_demande("b", "Tri et évacuation des déchets", "exigence"), False),
+    (_demande("b", "Tri et évacuation des déchets", "exigence", "CCAP.pdf"), True),      # une autre pièce le demande : une demande de plus
+    (_demande("b", "Tri et évacuation des déchets", "champ"), True),                     # lue dans la pièce elle-même : jamais écartée
+])
+def test_ce_que_l_analyse_redit_d_une_piece_n_est_pas_dit_deux_fois(releve, gardee):
+    lue = _demande("a", "La gestion des déchets")
+    dits = _dits(pm.proposer([], [lue]), [lue, releve])
+    assert dits == {"partie_b.dechets": [lue["libelle"], *([releve["libelle"]] if gardee else [])]}
+
+
+def test_ce_que_l_analyse_releve_d_autre_dans_la_meme_piece_est_garde():
+    lue, releve = _demande("a", "La gestion des déchets"), _demande("b", "Le planning détaillé des travaux", "exigence")
+    assert _dits(pm.proposer([], [lue]), [lue, releve]) == {"partie_b.dechets": [lue["libelle"]], "partie_c.delai": [releve["libelle"]]}
+
+
+def test_une_demande_que_dit_deja_le_chapitre_n_est_pas_redite_par_sa_partie():
+    """Le chapitre « Gestion des déchets » est la demande : la partie qu'il contient ne la répète pas avec les mots de l'analyse."""
+    lue, releve = _demande("a", "Gestion des déchets"), _demande("b", "Tri et évacuation des déchets", "exigence")
+    plan = [{**p, "chapitre": {"id": lue["id"], "titre": lue["libelle"]}} for p in pm.proposer([], [])
+            if p["cle"] in ("partie_b.dechets", "partie_b.securite")]
+    assert _dits(plan, [lue, releve]) == {}
+    ailleurs = _demande("b", "Tri et évacuation des déchets", "exigence", "CCAP.pdf")
+    assert _dits(plan, [lue, ailleurs]) == {"partie_b.dechets": [ailleurs["libelle"]]}
+    autre_sujet = _demande("b", "La sécurité du chantier", "exigence")
+    assert _dits(plan, [lue, autre_sujet]) == {"partie_b.securite": [autre_sujet["libelle"]]}

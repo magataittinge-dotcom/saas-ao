@@ -63,8 +63,27 @@ export const DEPOSE = 'Le dossier est déposé'
 /** Le bouton de suite d'un écran : « Étape suivante : Lots » à l'ordinateur, « Suivant : Lots » dans la barre du bas au téléphone. */
 export const SUITE = { ordinateur: 'Étape suivante : ', telephone: 'Suivant : ' }
 
-/** La partie du mémoire que le parcours ouvre depuis le sommaire (plan type, partie A). */
-export const PARTIE_OUVERTE = '1. Implantation géographique'
+/** L'écran Plan quand le règlement donne les chapitres du mémoire, et ceux que donne le règlement inventé (dce_invente.py). Sources :
+ *  components/plan/{ChapitrePlan,AjouterPartie,ChangerDePlan,PartiePlanCarte}.tsx, routes/project/StepPlan.tsx. */
+export const PLAN = {
+  chapitres: ['Méthodologie', 'Moyens humains et matériels', 'Planning'],
+  titreDuChapitre: 'Titre du chapitre ',
+  ouverture: 'Texte du chapitre',
+  nouvellePartie: 'Titre de la nouvelle partie',
+  dansLeChapitre: 'Dans le chapitre',
+  nouveauChapitre: 'Un nouveau chapitre, à la fin',
+  ajouter: 'Ajouter',
+  actions: 'Actions : ',
+  monter: 'Monter',
+  descendre: 'Descendre',
+  supprimer: 'Supprimer',
+  prendreHabituel: 'Prendre le plan habituel',
+  suivreAcheteur: 'Suivre le plan de l’acheteur',
+  partieA: 'Partie A — Présentation générale',
+}
+
+/** La partie du mémoire que le parcours ouvre depuis le sommaire (chapitre 2 du plan que donne le règlement inventé). */
+export const PARTIE_OUVERTE = '2.1 Organigramme'
 
 /** Les deux champs demandés avant la rédaction (FormulaireMemoire). */
 export const CHAMPS_MEMOIRE = { ouvriers: 'Nombre d’ouvriers dédiés', delai: 'Délai estimé' }

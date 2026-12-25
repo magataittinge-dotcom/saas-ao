@@ -2,9 +2,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ajouter, basculerRetrait, casesCochees, changerFiche, corpsPlan, deplacer, ficheRemplie, numeroDansLaPartie,
+  ajouter, basculerRetrait, casesCochees, changerFiche, corpsPlan, deplacer, ficheRemplie,
   parGroupe, peutDeplacer, renommer, resumeDuPlan, supprimerAjout, type PartiePlan,
 } from '@/lib/planMemoire'
+import { numerosDuPlan } from '@/lib/numerosPlan'
 
 const p = (cle: string, titre = cle, extra: Partial<PartiePlan> = {}): PartiePlan => ({
   cle, partie: cle.split('.')[0] as PartiePlan['partie'], titre, titre_modele: titre, retiree: false, attendue: null,
@@ -34,9 +35,9 @@ test('retirer, remettre, et garder au moins une partie', () => {
 
 test('renommer borne le titre ; la numérotation suit les parties gardées', () => {
   assert.equal(renommer(PLAN, 'partie_a.x', 'x'.repeat(200))[0].titre.length, 120)
-  const retire = basculerRetrait(PLAN, 'partie_a.x')
-  assert.equal(numeroDansLaPartie(retire, 'partie_a.y'), 1)
-  assert.equal(numeroDansLaPartie(retire, 'partie_a.x'), null)
+  const numeros = numerosDuPlan(basculerRetrait(PLAN, 'partie_a.x'), new Map())
+  assert.deepEqual([...numeros.parties], [['partie_a.y', '1'], ['partie_a.z', '2'], ['partie_b.u', '1'], ['partie_c.v', '1']])
+  assert.equal(numeros.chapitres.size, 0)              // les parties A, B et C portent leur lettre
 })
 
 test('ajouter pose la partie à la fin de A, B ou C, avec le numéro suivant', () => {
@@ -61,7 +62,8 @@ test('fiche : cases cochées = choix du patron, sinon proposition ; une fiche to
 
 test('le corps envoyé ne contient que ce que le serveur accepte', () => {
   const corps = corpsPlan([p('partie_a.x', 'T', { sous_criteres: [{ critere: 'c', nom: 'n', poids: 1 }] })])
-  assert.deepEqual(Object.keys(corps.parties[0]).sort(), ['attendue', 'cle', 'fiche', 'retiree', 'titre'])
+  assert.deepEqual(Object.keys(corps.parties[0]).sort(), ['attendue', 'chapitre', 'cle', 'fiche', 'retiree', 'titre'])
+  assert.equal(corps.parties[0].chapitre, null)
 })
 
 test('résumé : chaque morceau seulement s’il existe', () => {

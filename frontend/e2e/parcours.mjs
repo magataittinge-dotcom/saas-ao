@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
-import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, SUITE, CLOCHE, REMISE } from './contrat.mjs'
+import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, PLAN, SUITE, CLOCHE, REMISE } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKEND = path.join(RACINE, 'backend')
@@ -338,8 +338,74 @@ async function etapePlan(ctx) {
   await page.waitForURL(/\/plan$/, { timeout: 15_000 })
   await controler(ctx, 'plan', { fil: FIL[4] })
   if (process.env.E2E_SESSION === 'simulee') await lienSansEtreConnecte(ctx)
+  await planDeLAcheteur(ctx)
   await bouton(page, VERBES.validerPlan, true).click()
   await bouton(page, VERBES.rediger, true).click()
+}
+
+/**
+ * Le règlement donne les chapitres du mémoire : l'écran les suit. Une partie ajoutée se voit aussitôt et le clavier la suit d'un chapitre à
+ * l'autre ; elle reste quand on prend le plan habituel, puis de nouveau celui de l'acheteur ; elle ne s'efface qu'une fois confirmée.
+ */
+async function planDeLAcheteur(ctx) {
+  const { page } = ctx
+  const AJOUT = 'Nos engagements'
+  const plan = () => page.locator('main').evaluate((main, debut) => [...main.querySelectorAll('textarea[aria-label^="Titre d"]')]
+    .map((t) => (t.getAttribute('aria-label').startsWith(debut) ? `[${t.value}]` : t.value || t.placeholder)), PLAN.titreDuChapitre)
+  const verifier = async (attendu, quand) => {
+    const lu = (await plan()).join(' ')
+    if (!attendu.test(lu)) throw new Echec(`plan de l'acheteur, ${quand} : lu « ${lu} »`)
+  }
+  const suivie = async (quand) => {
+    await page.waitForTimeout(300)
+    const { nom, visible } = await page.evaluate(() => {
+      const { top, bottom } = document.activeElement.getBoundingClientRect()
+      return { nom: document.activeElement.getAttribute('aria-label') ?? '', visible: top >= 0 && bottom <= window.innerHeight }
+    })
+    if (nom.replace(/\s/g, ' ') !== PLAN.actions + AJOUT || !visible) throw new Echec(`plan, ${quand} : le focus est sur « ${nom} », à l'écran : ${visible}`)
+  }
+  const geste = async (verbe) => {
+    await page.getByRole('button', { name: nomCommence(PLAN.actions + AJOUT) }).click()
+    await page.getByRole('menuitem', { name: verbe, exact: true }).click()
+  }
+  const confirmer = async (verbe) => {
+    const question = page.getByRole('dialog')
+    await bouton(question, verbe, true).click()
+    await question.waitFor({ state: 'hidden', timeout: 15_000 })
+  }
+  const [methode, moyens, planning] = PLAN.chapitres.map((c) => `\\[${c}\\]`)
+  const lesSiens = new RegExp(`^${methode} ${PLAN.ouverture} .*${moyens} \\w.* ${planning} ${PLAN.ouverture}$`)
+  await verifier(lesSiens, 'à l’ouverture')
+
+  await page.getByLabel(PLAN.nouvellePartie).fill(AJOUT)
+  const ou = page.getByRole('combobox', { name: PLAN.dansLeChapitre })
+  const dernier = `${PLAN.chapitres.length}. ${PLAN.chapitres.at(-1)}`
+  if ((await ou.innerText()).trim() !== dernier) throw new Echec(`plan : une partie nouvelle irait dans « ${await ou.innerText()} », pas dans « ${dernier} »`)
+  await ou.click()
+  await page.getByRole('option', { name: PLAN.nouveauChapitre, exact: true }).click()
+  await bouton(page, PLAN.ajouter, true).click()
+  await suivie('la partie ajoutée')
+  await verifier(new RegExp(`${planning} ${PLAN.ouverture} \\[${AJOUT}\\] ${PLAN.ouverture}$`), 'un chapitre ajouté')
+  await controler(ctx, 'plan', { fil: FIL[4] })
+  await geste(PLAN.monter)
+  await suivie('la partie passée dans un autre chapitre')
+  await verifier(new RegExp(`${planning} ${PLAN.ouverture} ${AJOUT}$`), 'la partie montée d’un chapitre')
+
+  await bouton(page, PLAN.prendreHabituel).click()
+  await confirmer(PLAN.prendreHabituel)
+  await page.getByRole('heading', { name: nomCommence(PLAN.partieA) }).waitFor({ timeout: 15_000 })
+  await verifier(new RegExp(`^[^[]*${AJOUT}[^[]*$`), 'le plan habituel')
+  await controler(ctx, 'plan', { fil: FIL[4] })
+  await bouton(page, PLAN.suivreAcheteur).click()
+  await confirmer(PLAN.suivreAcheteur)
+  await page.getByRole('textbox', { name: nomCommence(PLAN.titreDuChapitre) }).first().waitFor({ timeout: 15_000 })
+  await verifier(new RegExp(`^${methode} .*${moyens} .*${planning} `), 'de retour')
+  await verifier(new RegExp(` ${AJOUT}( |$)`), 'de retour, la partie ajoutée')
+
+  await geste(PLAN.supprimer)
+  await confirmer(PLAN.supprimer)
+  await verifier(lesSiens, 'la partie supprimée')
+  ctx.pannes.push('plan de l’acheteur : ses chapitres, une partie ajoutée suivie d’un chapitre à l’autre, gardée en changeant de plan, supprimée après confirmation')
 }
 
 /**

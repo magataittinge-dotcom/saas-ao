@@ -247,26 +247,37 @@ def valider(parties: list[dict]) -> list[dict]:
 
 # ── Vue pour l'écran ──────────────────────────────────────────────────────────
 
+def _redite(demande: dict, sujet: Any, autres: list[dict]) -> bool:
+    """L'analyse redit avec ses mots ce qu'une pièce demande : déjà lu dans la pièce elle-même, sur le même sujet."""
+    source = demande["source"]
+    return source.get("type") == "exigence" and any(
+        a["source"].get("document") == source.get("document") and sujet in sujets(a["libelle"]) for a in autres)
+
+
 def demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], dict[str, list[dict]]]:
     """Ce que le dossier annonce : par identifiant, et par partie du plan qui le traite (celle qui porte l'annonce, sinon celle du
-    même sujet). Une rubrique devenue chapitre n'est dite que par son chapitre."""
+    même sujet). Une rubrique devenue chapitre n'est dite que par son chapitre, et une demande n'est dite qu'une fois."""
     par_id = {x["id"]: x for a in attendues for x in (a, *a.get("sous", ()))}
     par_partie = {p["cle"]: [par_id[p["attendue"]]] for p in plan if p.get("attendue") in par_id}
     dites = {p.get("attendue") for p in plan} | set(chapitres_du_plan(plan))
     retirees = {p["cle"]: p["retiree"] for p in plan}
+    du_chapitre = {p["cle"]: [par_id[p["chapitre"]["id"]]] for p in plan if p.get("chapitre") and p["chapitre"]["id"] in par_id}
     for identifiant, demande in par_id.items():
         if identifiant in dites:
             continue
         for s in sujets(demande["libelle"]):
             candidates = [cle for cle in (s.principale, *s.jumelles) if cle in retirees]
-            if candidates:
-                par_partie.setdefault(min(candidates, key=retirees.__getitem__), []).append(demande)
+            if not candidates:
+                continue
+            cle = min(candidates, key=retirees.__getitem__)
+            if not _redite(demande, s, [*par_partie.get(cle, ()), *du_chapitre.get(cle, ())]):
+                par_partie.setdefault(cle, []).append(demande)
     return par_id, par_partie
 
 
 def _dite(demande: dict | None) -> dict | None:
-    """Une demande de l'acheteur, à l'écran : ses mots et l'endroit où il les écrit."""
-    return demande and {k: demande[k] for k in ("id", "libelle", "source")}
+    """Une demande de l'acheteur, à l'écran : ses mots, son numéro et l'endroit où il l'écrit."""
+    return demande and {k: demande[k] for k in ("id", "libelle", "numero", "source")}
 
 
 def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: dict | None) -> dict:

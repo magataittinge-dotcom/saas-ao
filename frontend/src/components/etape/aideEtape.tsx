@@ -37,7 +37,7 @@ export const AIDE_ETAPES: Readonly<Record<string, AideEtape>> = {
     sigles: [LEXIQUE.DC1, LEXIQUE.DC2, LEXIQUE.DUME],
   },
   plan: {
-    montre: 'Le plan proposé pour votre mémoire, bâti sur les critères de jugement du règlement.',
+    montre: 'Le plan proposé pour votre mémoire\u00a0: celui que l’acheteur demande quand le dossier en donne un, sinon un plan bâti sur les critères de jugement du règlement.',
     aFaire: 'Changez l’ordre ou le titre des parties si besoin, puis validez le plan.',
     sigles: [LEXIQUE.RC],
   },

@@ -8,7 +8,12 @@ import { useSourceChamp } from '@/hooks/useSourceChamp'
 import {
   BandeResume, EtatElement, GabaritEtape, SectionEtape, SqueletteBandeEtape, SqueletteSectionEtape,
 } from '@/components/etape'
+import { numerosDeLAcheteur, numerosDuPlan } from '@/lib/numerosPlan'
 import { recoupements } from '@/lib/planRecoupe'
+import AjouterPartie from '@/components/plan/AjouterPartie'
+import { AutrePlan, ConfirmerPlan, PlanNonSuivi, type ModeleDePlan } from '@/components/plan/ChangerDePlan'
+import ChapitrePlan from '@/components/plan/ChapitrePlan'
+import DemandesEcartees from '@/components/plan/DemandesEcartees'
 import PartiePlanCarte from '@/components/plan/PartiePlanCarte'
 import PartiesHabituelles from '@/components/plan/PartiesHabituelles'
 import { ProposerFiches } from '@/components/plan/ProposerFiches'
@@ -17,20 +22,21 @@ import { pourLeLot } from '@/lib/lotsSuivis'
 import { BarrePlan, BoutonPrincipalPlan, type EtatPlan } from '@/components/plan/ActionsPlan'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
-import { Champ, GroupeChamp } from '@/components/ui/champ'
 import { EtatErreur } from '@/components/ui/etats'
-import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { Message } from '@/components/ui/message'
+import DeleteConfirmModal from '@/components/common/DeleteConfirmModal'
 import { Sigle } from '@/components/common/Sigle'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import type { Project } from '@/types'
-import type { PartieId } from '@/lib/memoireSections'
 import {
-  ETAT_A_VERIFIER, ETAT_PRET, MAX_PARTIES, MAX_TITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteLongueur, libelleFichesRemplies, libellePoids,
-  numeroDansLaPartie, parGroupe, peutDeplacer, renommer, supprimerAjout, titrePartieLisible, type PartiePlan, type SourcePlan, type VuePlan,
+  ETAT_A_VERIFIER, ETAT_PRET, MAX_CHAPITRES, MAX_PARTIES, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteLongueur, carteParties,
+  demandesEcartees, enChapitres, groupeDe, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout,
+  type GroupePlan, type PartiePlan, type SourcePlan, type VuePlan,
 } from '@/lib/planMemoire'
 
 const DELAI_ENREGISTREMENT_MS = 1200
+/** Sous l'en-tête et au-dessus de la barre du bas, une rangée se voit : en deçà, l'écran la ramène au milieu. */
+const MARGE_VUE = 120
 
 /** Les champs que le serveur recalcule à chaque lecture : repris de sa réponse, jamais écrasés par l'état local. */
 function avecCalculs(locales: PartiePlan[], serveur: PartiePlan[]): PartiePlan[] {
@@ -41,12 +47,7 @@ function avecCalculs(locales: PartiePlan[], serveur: PartiePlan[]): PartiePlan[]
   })
 }
 
-const UTILITE = 'Les parties de votre mémoire, avant sa rédaction : retirez, ajoutez, renommez, ordonnez, puis validez.'
-const OPTIONS_PARTIE = [
-  { valeur: 'partie_a', libelle: 'Partie A' },
-  { valeur: 'partie_b', libelle: 'Partie B' },
-  { valeur: 'partie_c', libelle: 'Partie C' },
-] as const
+const UTILITE = 'Les parties de votre mémoire, avant sa rédaction\u00a0: retirez, ajoutez, renommez, ordonnez, puis validez.'
 
 const MESSAGE_ECHEC = 'Le plan n’a pas pu être enregistré. Vos modifications restent ici ; réessayez dans un instant.'
 
@@ -70,20 +71,21 @@ export default function StepPlan({ project }: { project: Project }) {
   })
   const sourceCriteres = champsCritiques?.fields.criteres?.source ?? null
 
-  const [parties, setParties] = useState<PartiePlan[] | null>(null)
-  const [vue, setVue] = useState<VuePlan | null>(null)
+  const [parties, setParties] = useState<PartiePlan[] | null>(data?.parties ?? null)
+  const [vue, setVue] = useState<VuePlan | null>(data ?? null)
   const [ouvertes, setOuvertes] = useState<Set<string>>(new Set())
   const [modifie, setModifie] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
-  const [nouveauTitre, setNouveauTitre] = useState('')
-  const [nouvellePartie, setNouvellePartie] = useState<PartieId>('partie_c')
+  const [autrePlan, setAutrePlan] = useState<ModeleDePlan | null>(null)
+  const [aSupprimer, setASupprimer] = useState<string | null>(null)
   const [echecValidation, setEchecValidation] = useState(0)
   const versionEnvoi = useRef(0)
 
-  // Première lecture : le plan enregistré, ou celui que le serveur propose.
+  // Le plan enregistré, ou celui que le serveur propose ; relu au retour sur l'écran (une référence ajoutée à Mon entreprise, un autre
+  // onglet), tant que rien n'a été touché ici.
   useEffect(() => {
-    if (data && parties === null) { setParties(data.parties); setVue(data) }
-  }, [data, parties])
+    if (data && versionEnvoi.current === 0) { setParties(data.parties); setVue(data) }
+  }, [data])
 
   const lire = useCallback((reponse: VuePlan, envoyeesVersion: number) => {
     setVue(reponse)
@@ -112,6 +114,27 @@ export default function StepPlan({ project }: { project: Project }) {
     },
   })
 
+  // Prendre le plan de l'acheteur, ou le plan habituel : le serveur le propose avec les fiches et les parties ajoutées du plan enregistré.
+  // Ce qui n'est pas encore enregistré part donc d'abord.
+  const changerDePlan = useMutation({
+    scope: { id: `plan-${project.id}` },
+    mutationFn: async ({ modele, enAttente }: { modele: ModeleDePlan; enAttente: PartiePlan[] | null }) => {
+      if (enAttente) await api.put(`/projects/${project.id}/plan-memoire`, corpsPlan(enAttente), { params })
+      const propose = (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`, { params: { ...params, modele } })).data
+      return (await api.put<VuePlan>(`/projects/${project.id}/plan-memoire`, corpsPlan(propose.parties), { params })).data
+    },
+    onSuccess: (reponse) => {
+      queryClient.setQueryData(cle, reponse)
+      setVue(reponse)
+      setParties(reponse.parties)
+      setOuvertes(new Set())
+      setErreur(null)
+      setAutrePlan(null)
+      document.querySelector('main h1')?.scrollIntoView({ block: 'center' })
+    },
+    onError: (_erreur, { enAttente }) => { if (enAttente) setModifie(true) },
+  })
+
   // « Valider le plan » a échoué : la page revient au message (jury, tour 3 : au téléphone, le bouton est dans la barre du
   // bas et le message sous l'en-tête, hors de l'écran : on appuyait et rien ne semblait se passer). Le message reste dit
   // une seule fois, à sa place.
@@ -137,9 +160,30 @@ export default function StepPlan({ project }: { project: Project }) {
     setParties(suivant)
     setModifie(true)
   }
+  // La partie que l'écran suit : une nouvelle, parfois loin du formulaire, ou une qui passe dans un autre chapitre (sa rangée est refaite,
+  // et le focus se perdrait avec l'ancienne).
+  const [suivie, setSuivie] = useState<string | null>(null)
+  useEffect(() => {
+    if (!suivie) return undefined
+    const minuteur = setTimeout(() => {
+      const actions = document.querySelector<HTMLElement>(`main [data-partie="${suivie}"] [aria-haspopup="menu"]`)
+      setSuivie(null)
+      if (!actions) return
+      actions.focus({ preventScroll: true })
+      const { top, bottom } = actions.getBoundingClientRect()
+      if (top < MARGE_VUE || bottom > window.innerHeight - MARGE_VUE) actions.scrollIntoView({ block: 'center' })
+    }, 0)
+    return () => clearTimeout(minuteur)
+  }, [suivie])
+  const bouger = (p: PartiePlan, sens: -1 | 1) => {
+    const suivant = deplacer(parties ?? [], p.cle, sens)
+    changer(suivant)
+    if (suivant.some((q) => q.cle === p.cle && groupeDe(q) !== groupeDe(p))) setSuivie(p.cle)
+  }
+  const ouvrante = useRef<string | null>(null)      // la partie qui ouvrait le chapitre quand on a commencé à en changer le titre
   const basculerFiche = (c: string) =>
     setOuvertes((o) => { const n = new Set(o); if (n.has(c)) n.delete(c); else n.add(c); return n })
-  const voir = (s: SourcePlan) => { if (s.document) source.ouvrir({ document: s.document, page: s.page ?? null, excerpt: null }) }
+  const voir = (s: SourcePlan) => { if (s.document) source.ouvrir({ document: s.document, page: s.page ?? null, excerpt: s.extrait ?? null }) }
 
   // C3 (FICHE_PROPOSEE, éteinte par défaut côté serveur) : « Ce que vous voulez dire » proposé pour chaque fiche, à prendre ou non.
   const { fiche_proposee: fichesProposees } = useFonctionsIA()
@@ -184,21 +228,21 @@ export default function StepPlan({ project }: { project: Project }) {
   }
 
   const gardees = parties.filter((p) => !p.retiree)
-  const habituelles = parties.filter((p) => p.retiree)
-  const ajoutees = parties.filter((p) => p.cle.includes('.ajout_') && !p.retiree).length
+  const ecartees = demandesEcartees(parties, vue.chapitres)
+  const habituelles = parties.filter((p) => p.retiree && !ecartees.some((e) => e.cle === p.cle))
+  const parChapitres = enChapitres(parties)
+  const tousLesGroupes = parGroupe(parties)
+  const numeros = numerosDuPlan(parties, numerosDeLAcheteur(parties, vue.chapitres))
+  const acheteur = vue.plan_acheteur
+  const citee = parChapitres && acheteur?.suivi ? acheteur.source.document : null      // la case « Parties » nomme déjà cette pièce
   const resume = vue.resume
   const fiches = gardees.filter((p) => p.fiche.voulu.trim() || p.fiche.references !== null || p.fiche.personnes !== null || p.fiche.materiel !== null).length
   const valideEtAJour = vue.valide && !modifie && !enregistrer.isPending
-  const enCours = valider.isPending || enregistrer.isPending
+  const enCours = valider.isPending || enregistrer.isPending || changerDePlan.isPending
   const complet = parties.length >= MAX_PARTIES
 
   const cartes = [
-    {
-      libelle: 'Parties', valeur: String(gardees.length),
-      detail: [ajoutees > 0 ? `${ajoutees} ajoutée${ajoutees > 1 ? 's' : ''}` : null,
-        parties.length - gardees.length > 0 ? `${parties.length - gardees.length} habituelle${parties.length - gardees.length > 1 ? 's' : ''} à ajouter si utile` : null]
-        .filter(Boolean).join(' · ') || 'Le plan du modèle, sans changement',
-    },
+    carteParties(parties, acheteur, ecartees.length, voir),
     resume.sous_criteres_total > 0
       ? {
         libelle: 'Critères du règlement', valeur: `${resume.sous_criteres_servis} sur ${resume.sous_criteres_total}`,
@@ -225,7 +269,48 @@ export default function StepPlan({ project }: { project: Project }) {
     else enregistrer.mutate({ liste: parties, version: versionEnvoi.current })
   }
   const actionPrincipale = <BoutonPrincipalPlan etat={etat} onValider={() => valider.mutate(parties)} onRediger={versRedaction} />
+  const prendreLAutrePlan = () => {
+    if (!autrePlan) return
+    setModifie(false)      // l'enregistrement en attente ne repassera pas l'ancien plan par-dessus le nouveau
+    changerDePlan.mutate({ modele: autrePlan, enAttente: modifie ? parties : null })
+  }
+  const ajouterEtOuvrir = (ou: string, titre: string) => {
+    const suivant = ajouter(parties, ou, titre)
+    changer(suivant)
+    const nouvelle = suivant.find((p) => !parties.some((q) => q.cle === p.cle))
+    if (!nouvelle) return
+    setOuvertes((o) => new Set(o).add(nouvelle.cle))
+    setSuivie(nouvelle.cle)
+  }
+  const partieASupprimer = parties.find((p) => p.cle === aSupprimer)
 
+  const rangees = (g: GroupePlan) => {
+    const ouvre = partieQuiOuvre(parties, g.id)
+    return g.parties.map((p) => (
+      <PartiePlanCarte
+        key={p.cle}
+        partie={p}
+        numero={numeros.parties.get(p.cle) ?? ''}
+        chapitreOuvert={p.cle === ouvre ? numeros.chapitres.get(g.id) : null}
+        citee={citee}
+        ouverte={ouvertes.has(p.cle)}
+        peutMonter={peutDeplacer(parties, p.cle, -1)}
+        peutDescendre={peutDeplacer(parties, p.cle, 1)}
+        seulementGardee={gardees.length <= 1}
+        recoupe={recoupes.get(p.cle) ?? null}
+        onBasculerFiche={() => basculerFiche(p.cle)}
+        onRenommer={(t) => changer(renommer(parties, p.cle, t))}
+        onRetirer={() => changer(basculerRetrait(parties, p.cle))}
+        onSupprimer={() => setASupprimer(p.cle)}
+        onMonter={() => bouger(p, -1)}
+        onDescendre={() => bouger(p, 1)}
+        onFiche={(f) => changer(changerFiche(parties, p.cle, f))}
+        onVoirSource={voir}
+        proposition={fichesProposees ? propositions?.[p.cle] ?? null : null}
+        onIgnorerProposition={fichesProposees ? () => laisserProposition(p.cle) : undefined}
+      />
+    ))
+  }
   return (
     <>
       <GabaritEtape
@@ -238,6 +323,7 @@ export default function StepPlan({ project }: { project: Project }) {
               {erreur}
             </Message>
           )
+          : acheteur && !acheteur.suivi ? <PlanNonSuivi plan={acheteur} onSuivre={() => setAutrePlan('acheteur')} />
           : valideEtAJour ? <Message ton="succes">Le plan est validé : la rédaction le suivra, partie par partie.</Message> : undefined}
         resume={<BandeResume cartes={cartes} libelle="Résumé du plan" />}
         barre={<BarrePlan etat={etat} onValider={() => valider.mutate(parties)} onRediger={versRedaction} />}
@@ -261,12 +347,7 @@ export default function StepPlan({ project }: { project: Project }) {
                     <Bouton
                       variante="secondaire"
                       disabled={complet}
-                      onClick={() => {
-                        const suivant = ajouter(parties, c.partie ?? 'partie_c', c.nom)
-                        changer(suivant)
-                        const nouvelle = suivant.find((p) => !parties.some((q) => q.cle === p.cle))
-                        if (nouvelle) setOuvertes((o) => new Set(o).add(nouvelle.cle))
-                      }}
+                      onClick={() => ajouterEtOuvrir(c.chapitre ?? c.partie ?? 'partie_c', c.nom)}
                       aria-label={`Ajouter une partie pour ce critère : ${c.nom}`}
                     >
                       <Plus aria-hidden /> Ajouter une partie pour ce critère
@@ -277,6 +358,8 @@ export default function StepPlan({ project }: { project: Project }) {
             </Carte>
           </SectionEtape>
         )}
+
+        <DemandesEcartees demandes={ecartees} onRemettre={(c) => changer(basculerRetrait(parties, c))} onVoirSource={voir} />
 
         {fichesProposees && (
           <SectionEtape titre="Ce que vous voulez dire, partie par partie">
@@ -289,71 +372,54 @@ export default function StepPlan({ project }: { project: Project }) {
           </SectionEtape>
         )}
 
-        {groupes.map((g, i) => (
+        {groupes.map((g, i) => (parChapitres ? (
+          <ChapitrePlan
+            key={g.id} numero={numeros.chapitres.get(g.id) ?? ''} titre={g.titre} nombre={g.parties.length}
+            demande={vue.chapitres.find((c) => c.id === g.id)?.demande ?? null} citee={citee} ajoute={g.id.startsWith('chap_')}
+            description={i === 0 && acheteur?.suivi
+              ? <>Ces chapitres sont ceux que l’acheteur demande, dans son ordre. Le plan y range les parties qui servent un sous-critère du <Sigle code="RC" /> et celles que le dossier demande.</>
+              : undefined}
+            onEntree={() => { ouvrante.current = partieQuiOuvre(parties, g.id) }}
+            onRenommer={(t) => changer(renommerChapitre(parties, g.id, t, ouvrante.current))}
+            onVoirSource={voir}
+          >
+            {rangees(g)}
+          </ChapitrePlan>
+        ) : (
           <SectionEtape
-            key={g.partie} titre={`${titrePartieLisible(g.partie)} · ${g.parties.length} ${g.parties.length > 1 ? 'parties' : 'partie'}`}
+            key={g.id} titre={`${g.titre} · ${g.parties.length} ${g.parties.length > 1 ? 'parties' : 'partie'}`}
             description={i === 0 ? <>Le plan retient les parties qui servent un sous-critère du <Sigle code="RC" /> et celles que le dossier demande.</> : undefined}
           >
-            <Carte sansMarge>
-              <ul aria-label={titrePartieLisible(g.partie)}>
-                {g.parties.map((p) => (
-                  <PartiePlanCarte
-                    key={p.cle}
-                    partie={p}
-                    numero={numeroDansLaPartie(parties, p.cle)}
-                    ouverte={ouvertes.has(p.cle)}
-                    peutMonter={peutDeplacer(parties, p.cle, -1)}
-                    peutDescendre={peutDeplacer(parties, p.cle, 1)}
-                    seulementGardee={gardees.length <= 1}
-                    recoupe={recoupes.get(p.cle) ?? null}
-                    onBasculerFiche={() => basculerFiche(p.cle)}
-                    onRenommer={(t) => changer(renommer(parties, p.cle, t))}
-                    onRetirer={() => changer(basculerRetrait(parties, p.cle))}
-                    onSupprimer={() => changer(supprimerAjout(parties, p.cle))}
-                    onMonter={() => changer(deplacer(parties, p.cle, -1))}
-                    onDescendre={() => changer(deplacer(parties, p.cle, 1))}
-                    onFiche={(f) => changer(changerFiche(parties, p.cle, f))}
-                    onVoirSource={voir}
-                    proposition={fichesProposees ? propositions?.[p.cle] ?? null : null}
-                    onIgnorerProposition={fichesProposees ? () => laisserProposition(p.cle) : undefined}
-                  />
-                ))}
-              </ul>
-            </Carte>
+            <Carte sansMarge><ul aria-label={g.titre}>{rangees(g)}</ul></Carte>
           </SectionEtape>
-        ))}
+        )))}
 
         <PartiesHabituelles parties={habituelles} onAjouter={(cle) => changer(basculerRetrait(parties, cle))} />
 
-        <SectionEtape
-          titre="Ajouter une partie"
-          description={complet
-            ? `Le plan compte ${MAX_PARTIES} parties, le plus qu’il peut porter : retirez-en une pour en ajouter une autre.`
-            : 'Une partie de plus, rattachée à la partie A, B ou C. Vous la renseignez ensuite dans sa fiche.'}
-        >
-          <form
-            className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto]"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!nouveauTitre.trim() || complet) return
-              const suivant = ajouter(parties, nouvellePartie, nouveauTitre)
-              changer(suivant)
-              setOuvertes((o) => new Set(o).add(suivant.find((p) => p.partie === nouvellePartie && p.titre === nouveauTitre.trim().slice(0, MAX_TITRE))?.cle ?? ''))
-              setNouveauTitre('')
-            }}
-          >
-            <GroupeChamp libelle="Titre de la nouvelle partie">
-              <Champ value={nouveauTitre} maxLength={MAX_TITRE} onChange={(e) => setNouveauTitre(e.target.value)} placeholder="Par exemple : Suivi de chantier connecté" className="h-11" />
-            </GroupeChamp>
-            <GroupeChamp libelle="Rattachée à la">
-              <ListeDeroulante valeur={nouvellePartie} onChange={(v) => setNouvellePartie(v as PartieId)} options={OPTIONS_PARTIE} />
-            </GroupeChamp>
-            <Bouton type="submit" variante="secondaire" disabled={!nouveauTitre.trim() || complet}>
-              <Plus aria-hidden /> Ajouter
-            </Bouton>
-          </form>
-        </SectionEtape>
+        <AjouterPartie
+          chapitres={parChapitres} complet={complet} onAjouter={ajouterEtOuvrir}
+          ou={parChapitres
+            ? [...tousLesGroupes.map((g) => ({ valeur: g.id, libelle: [numeros.chapitres.get(g.id), g.titre].filter(Boolean).join('. ') })),
+              ...(tousLesGroupes.length < MAX_CHAPITRES ? [{ valeur: NOUVEAU_CHAPITRE, libelle: 'Un nouveau chapitre, à la fin' }] : [])]
+            : tousLesGroupes.map((g) => ({ valeur: g.id, libelle: g.titre.split(' — ')[0] }))}
+        />
+
+        {acheteur?.suivi && <AutrePlan onPrendre={() => setAutrePlan('habituel')} />}
       </GabaritEtape>
+      {acheteur && autrePlan && (
+        <ConfirmerPlan
+          vers={autrePlan} plan={acheteur} enCours={changerDePlan.isPending} erreur={changerDePlan.isError}
+          onFermer={() => { setAutrePlan(null); changerDePlan.reset() }} onConfirmer={prendreLAutrePlan}
+        />
+      )}
+      {partieASupprimer && (
+        <DeleteConfirmModal
+          title={`Supprimer «\u00a0${partieASupprimer.titre}\u00a0»\u00a0?`}
+          detail="La partie et ce que vous avez écrit dans sa fiche s’effacent du plan."
+          onConfirm={() => { changer(supprimerAjout(parties, partieASupprimer.cle)); setASupprimer(null) }}
+          onCancel={() => setASupprimer(null)}
+        />
+      )}
       {source.panneau}
     </>
   )

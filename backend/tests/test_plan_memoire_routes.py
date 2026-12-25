@@ -113,10 +113,11 @@ def test_le_cadre_de_l_acheteur_donne_les_chapitres(client, db_session, test_org
     r = client.get(URL)
     assert _titres(r) == ["Mode opératoire", "Moyens humains et matériels", "Planning"]
     c = r.json()
-    assert c["plan_acheteur"]["chapitres"] == 3
+    assert c["plan_acheteur"]["chapitres"] == 3 and c["plan_acheteur"]["suivi"] is True
     assert c["plan_acheteur"]["source"].items() >= {"type": "cadre", "document": "Cadre mémoire.docx"}.items()
     assert c["chapitres"][0]["demande"]["source"]["extrait"] == "1 – Mode opératoire"
-    assert set(c["chapitres"][0]["demande"]) == {"id", "libelle", "source"}              # le reste ne sert qu'à la rédaction
+    assert set(c["chapitres"][0]["demande"]) == {"id", "libelle", "numero", "source"}    # le reste ne sert qu'à la rédaction
+    assert [x["demande"]["numero"] for x in c["chapitres"]] == ["1", "2", "3"]           # ceux du mémoire, que l'écran montre
     # enregistré tel quel, relu tel quel, puis validé
     assert client.put(URL, json=_corps(c["parties"])).json()["version"] == 1
     relu = client.get(URL)
@@ -138,6 +139,7 @@ def test_un_chapitre_se_renomme_et_un_autre_s_ajoute(client, db_session, test_or
     assert _titres(r) == ["Notre mode opératoire", "Moyens humains et matériels", "Planning", "Nos engagements"]
     assert r.json()["chapitres"][0]["demande"]["libelle"] == "Mode opératoire"           # toujours celui que l'acheteur demande
     assert r.json()["chapitres"][3]["demande"] is None
+    assert r.json()["plan_acheteur"]["suivi"] is True                                    # les siens y sont, un de plus ne change rien
 
 
 def test_le_plan_habituel_reste_a_un_geste(client, db_session, test_org):
@@ -149,12 +151,27 @@ def test_le_plan_habituel_reste_a_un_geste(client, db_session, test_org):
     client.put(URL, json=corps)
     habituel = client.get(URL + "?modele=habituel")
     assert _titres(habituel) == [] and habituel.json()["plan_acheteur"]["chapitres"] == 3
+    assert habituel.json()["plan_acheteur"]["suivi"] is False
     assert next(p for p in habituel.json()["parties"] if p["cle"] == "partie_b.dechets")["fiche"]["voulu"] == "Nos bennes"
     assert _titres(client.get(URL)) == ["Mode opératoire", "Moyens humains et matériels", "Planning"]     # rien n'est écrit par là
     client.put(URL, json=_corps(habituel.json()["parties"]))
     assert _titres(client.get(URL)) == []                                                # son choix, jamais recalculé
-    assert len(_titres(client.get(URL + "?modele=acheteur"))) == 3
+    assert client.get(URL).json()["plan_acheteur"]["suivi"] is False
+    acheteur = client.get(URL + "?modele=acheteur")
+    assert len(_titres(acheteur)) == 3 and acheteur.json()["plan_acheteur"]["suivi"] is True
     assert client.get(URL + "?modele=autre").status_code == 422
+
+
+def test_un_cadre_remplace_par_l_acheteur_n_est_plus_suivi(client, db_session, test_org):
+    """Le plan enregistré ne se recalcule pas ; l'écran sait que l'acheteur en demande maintenant un autre."""
+    _projet(db_session, test_org.id)
+    _piece(db_session, "cadre_reponse", "Cadre.docx", CADRE, ["all"])
+    assert client.post(URL + "/valider").json()["plan_acheteur"]["suivi"] is True
+    _piece(db_session, "cadre_reponse", "Cadre du lot 1.docx", CADRE.replace("Planning", "Délais"), ["1"])
+    c = client.get(URL)
+    assert _titres(c) == ["Mode opératoire", "Moyens humains et matériels", "Planning"] and c.json()["valide"] is True
+    assert c.json()["plan_acheteur"]["suivi"] is False
+    assert _titres(client.get(URL + "?modele=acheteur")) == ["Mode opératoire", "Moyens humains et matériels", "Délais"]
 
 
 def test_quelle_piece_donne_le_plan(client, db_session, test_org):
@@ -248,7 +265,8 @@ def test_la_fiche_porte_exigences_sources_et_cases_proposees(client, db_session,
     from models.team_member import TeamMember
     _projet(db_session, test_org.id)
     db_session.add(ComplianceItem(project_id=PID, exigence_text="Les déchets sont triés puis évacués en benne agréée.",
-                                  source_document="CCTP.pdf", source_page=14, category="technique", lot="_commun"))
+                                  source_document="CCTP.pdf", source_page=14, source_excerpt="déchets triés, évacués en benne agréée",
+                                  category="technique", lot="_commun"))
     db_session.add(ComplianceItem(project_id=PID, exigence_text="Fournir les attestations de déchets triés.",
                                   category="candidature", lot="_commun"))
     db_session.add(Reference(id="ref-1", organization_id=test_org.id, intitule="ITE d'une école inventée", annee=2024,
@@ -265,6 +283,7 @@ def test_la_fiche_porte_exigences_sources_et_cases_proposees(client, db_session,
     c = client.get(URL).json()
     d = next(p for p in c["parties"] if p["cle"] == "partie_b.dechets")
     assert [e["source"]["document"] for e in d["exigences"]] == ["CCTP.pdf"] and d["exigences"][0]["source"]["page"] == 14
+    assert d["exigences"][0]["source"]["extrait"] == "déchets triés, évacués en benne agréée"     # le passage à surligner
     assert len(d["exigences"]) == 1                              # la pièce de candidature n'est pas rattachée
     assert [r["id"] for r in next(p for p in c["parties"] if p["cle"] == "partie_a.references")["propose"]["references"]] == ["ref-1"]
     assert [x["id"] for x in next(p for p in c["parties"] if p["cle"] == "partie_a.organigramme")["propose"]["personnes"]] == ["tm-1"]

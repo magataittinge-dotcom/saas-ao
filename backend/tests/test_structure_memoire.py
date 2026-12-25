@@ -329,6 +329,16 @@ def test_sans_numero_chez_l_acheteur_ils_sont_comptes():
     assert _lus(_parties(), {}) == [("1", "1.1"), ("1", "1.2"), ("2", ""), ("3", "3.1"), ("3", "3.2")]
 
 
+@pytest.mark.parametrize("cas", json.loads((Path(__file__).parent / "fixtures" / "numeros_du_plan.json").read_text(encoding="utf-8"))["cas"],
+                         ids=lambda c: c["nom"])
+def test_les_numeros_sont_ceux_que_montre_l_ecran_du_plan(cas):
+    """Les mêmes exemples que frontend/tests/plan-chapitres.test.tsx : le plan qu'on valide a les numéros du mémoire."""
+    gardees = [p for p in cas["parties"] if not p["retiree"]]
+    lus = sm.numeroter(gardees, cas["numeros"])
+    assert [p["numero"] for p in lus] == [p["numero"] for p in gardees]
+    assert {p["chapitre"]["id"]: p["chapitre"]["numero"] for p in lus} == cas["chapitres"]
+
+
 def test_numeroter_ne_touche_pas_au_plan_recu():
     parties = _parties()
     avant = copy.deepcopy(parties)

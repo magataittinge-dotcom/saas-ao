@@ -1,0 +1,48 @@
+{"cas": [
+ {"nom": "les numéros de l'acheteur sont gardés, même s'il en saute un",
+  "numeros": {"att_0000000001": "1", "att_00000000a1": "1.1", "att_00000000a2": "1.2", "att_0000000002": "2", "att_0000000003": "4"},
+  "chapitres": {"att_0000000001": "1", "att_0000000002": "2", "att_0000000003": "4"},
+  "parties": [
+   {"cle": "partie_a.organigramme", "titre": "Équipe dédiée", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a1", "retiree": false, "numero": "1.1"},
+   {"cle": "partie_c.materiels", "titre": "Matériel mis à disposition", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a2", "retiree": false, "numero": "1.2"},
+   {"cle": "partie_c.methodologie", "titre": "Méthodologie d'exécution", "chapitre": {"id": "att_0000000002", "titre": "Méthodologie d'exécution"}, "attendue": null, "retiree": false, "numero": ""},
+   {"cle": "partie_c.delai", "titre": "Délais", "chapitre": {"id": "att_0000000003", "titre": "Délais et qualité"}, "attendue": null, "retiree": false, "numero": "4.1"},
+   {"cle": "partie_c.ajout_1", "titre": "Autocontrôles", "chapitre": {"id": "att_0000000003", "titre": "Délais et qualité"}, "attendue": null, "retiree": false, "numero": "4.2"}]},
+ {"nom": "sans numéro de l'acheteur, un chapitre ajouté prend la suite ; une partie retirée n'en a pas",
+  "numeros": {},
+  "chapitres": {"att_0000000001": "1", "att_0000000003": "2", "chap_1": "3"},
+  "parties": [
+   {"cle": "partie_a.organigramme", "titre": "Organigramme", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": null, "retiree": false, "numero": "1.1"},
+   {"cle": "partie_a.vehicules", "titre": "Véhicules", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": null, "retiree": true, "numero": null},
+   {"cle": "partie_c.effectifs", "titre": "Effectifs", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": null, "retiree": false, "numero": "1.2"},
+   {"cle": "partie_c.methodologie", "titre": "Méthodologie d'exécution", "chapitre": {"id": "att_0000000002", "titre": "Méthodologie d'exécution"}, "attendue": null, "retiree": true, "numero": null},
+   {"cle": "partie_c.delai", "titre": "Délais", "chapitre": {"id": "att_0000000003", "titre": "Délais et qualité"}, "attendue": null, "retiree": false, "numero": "2.1"},
+   {"cle": "partie_c.ajout_1", "titre": "Nos engagements", "chapitre": {"id": "chap_1", "titre": "Nos engagements"}, "attendue": null, "retiree": false, "numero": ""}]},
+ {"nom": "l'écriture de l'acheteur, en chiffres romains et en lettres",
+  "numeros": {"att_0000000001": "II", "att_00000000a1": "II.A", "att_00000000a2": "II.B", "att_0000000002": "III", "att_0000000003": ""},
+  "chapitres": {"att_0000000001": "II", "att_0000000002": "III", "att_0000000003": "IV"},
+  "parties": [
+   {"cle": "partie_a.organigramme", "titre": "Équipe", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a1", "retiree": false, "numero": "II.A"},
+   {"cle": "partie_c.materiels", "titre": "Matériel", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a2", "retiree": false, "numero": "II.B"},
+   {"cle": "partie_c.effectifs", "titre": "Effectifs", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": null, "retiree": false, "numero": "II.C"},
+   {"cle": "partie_c.methodologie", "titre": "Méthodologie d'exécution", "chapitre": {"id": "att_0000000002", "titre": "Méthodologie d'exécution"}, "attendue": null, "retiree": false, "numero": ""},
+   {"cle": "partie_b.dechets", "titre": "Tri des déchets", "chapitre": {"id": "att_0000000002", "titre": "Méthodologie d'exécution"}, "attendue": null, "retiree": false, "numero": "III.1"},
+   {"cle": "partie_c.delai", "titre": "Délais", "chapitre": {"id": "att_0000000003", "titre": "Délais et qualité"}, "attendue": null, "retiree": false, "numero": "IV.1"}]},
+ {"nom": "un ordre changé par l'entreprise renumérote tout",
+  "numeros": {"att_0000000001": "1", "att_00000000a1": "1.1", "att_00000000a2": "1.2", "att_0000000002": "2", "att_0000000003": "4"},
+  "chapitres": {"att_0000000003": "1", "att_0000000001": "2", "att_0000000002": "3"},
+  "parties": [
+   {"cle": "partie_c.delai", "titre": "Délais", "chapitre": {"id": "att_0000000003", "titre": "Délais et qualité"}, "attendue": null, "retiree": false, "numero": "1.1"},
+   {"cle": "partie_c.materiels", "titre": "Matériel", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a2", "retiree": false, "numero": "2.1"},
+   {"cle": "partie_a.organigramme", "titre": "Équipe", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a1", "retiree": false, "numero": "2.2"},
+   {"cle": "partie_c.methodologie", "titre": "Méthodologie d'exécution", "chapitre": {"id": "att_0000000002", "titre": "Méthodologie d'exécution"}, "attendue": null, "retiree": false, "numero": ""}]},
+ {"nom": "une partie venue d'un autre chapitre prend la suite du sien, et une rubrique retirée garde son numéro",
+  "numeros": {"att_0000000001": "1", "att_00000000a1": "1.1", "att_00000000a2": "1.2", "att_0000000002": "2", "att_0000000003": "3", "att_00000000b1": "1.7"},
+  "chapitres": {"att_0000000001": "1", "att_0000000002": "2", "att_0000000003": "3"},
+  "parties": [
+   {"cle": "partie_a.organigramme", "titre": "Équipe", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a1", "retiree": true, "numero": null},
+   {"cle": "partie_c.materiels", "titre": "Matériel", "chapitre": {"id": "att_0000000001", "titre": "Moyens humains et matériels"}, "attendue": "att_00000000a2", "retiree": false, "numero": "1.2"},
+   {"cle": "partie_c.methodologie", "titre": "Méthode", "chapitre": {"id": "att_0000000002", "titre": "Méthodologie d'exécution"}, "attendue": null, "retiree": false, "numero": "2.1"},
+   {"cle": "partie_a.references", "titre": "Références", "chapitre": {"id": "att_0000000003", "titre": "Délais et qualité"}, "attendue": "att_00000000b1", "retiree": false, "numero": "3.1"},
+   {"cle": "partie_c.delai", "titre": "Délais", "chapitre": {"id": "att_0000000003", "titre": "Délais et qualité"}, "attendue": null, "retiree": false, "numero": "3.2"}]}
+]}

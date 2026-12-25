@@ -93,7 +93,7 @@ test('la mention : « Se recoupe avec « <titre> » » et « Retirer cette
 
 const carte = (props: Partial<Parameters<typeof PartiePlanCarte>[0]> = {}) => renderToStaticMarkup(
   <PartiePlanCarte
-    partie={p('partie_b.b', 'Matériels dédiés', { sous_criteres: [SC('Moyens')] })} numero={2} ouverte={false} peutMonter peutDescendre seulementGardee={false}
+    partie={p('partie_b.b', 'Matériels dédiés', { sous_criteres: [SC('Moyens')] })} numero="2" ouverte={false} peutMonter peutDescendre seulementGardee={false}
     onBasculerFiche={noop} onRenommer={noop} onRetirer={noop} onSupprimer={noop} onMonter={noop} onDescendre={noop} onFiche={noop} onVoirSource={noop}
     {...props} />)
 
