@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { Bouton } from '@/components/ui/bouton'
 import { CaseACocher } from '@/components/ui/case'
 import { Champ, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
+import type { PlanningLu } from '@/components/project/PlanningAcheteur'
 
 // ── Types (miroir de GET /memoire/preflight) ─────────────────────────────────
 
@@ -38,6 +39,7 @@ interface PreflightReference {
 
 interface PreflightPayload {
   lot: string | null
+  planning_acheteur: PlanningLu | null
   profil: PreflightProfil
   references: PreflightReference[]
   /** Les références cochées d'avance sont celles que le plan présente ; sinon, les plus proches du lot. */
@@ -80,7 +82,7 @@ const PROFILE_FIELDS: { key: Exclude<keyof PreflightProfil, 'effectifs'>; label:
 const SECTION = 'space-y-3 border-t border-bord pt-4 first:border-t-0 first:pt-0'
 const TITRE = 'text-sm font-semibold text-fg'
 
-function usePreflight(projectId: string) {
+export function usePreflight(projectId: string) {
   return useQuery<PreflightPayload>({
     queryKey: ['memoire-preflight', projectId],
     queryFn: async () => {

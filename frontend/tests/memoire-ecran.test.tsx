@@ -92,7 +92,7 @@ function formulaire(props: Partial<Parameters<typeof FormulaireMemoire>[0]> = {}
       <MemoryRouter>
         <FormulaireMemoire
           projectId="p1" variables={VARIABLES_VIDES} onVariables={() => {}} onPreflight={() => {}}
-          stats={{ filled: 3, total: 18, nom_entreprise: null }} hasMemoire={false} enCours={false}
+          stats={{ filled: 3, total: 18, nom_entreprise: null }} hasMemoire={false} enCours={false} onVoirSource={() => {}}
           erreur={null} onGenerer={() => {}} {...props} />
       </MemoryRouter>
     </QueryClientProvider>)

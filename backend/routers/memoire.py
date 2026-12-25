@@ -26,7 +26,7 @@ from schemas.memoire import (
     PassageRewriteRequest, EtatSectionRequest,
 )
 from routers.auth import get_auth_user
-from services import budget_ia, corps_metier
+from services import budget_ia, corps_metier, planning_acheteur
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.memoire_entreprise import effectifs_dits
 from services.ai.memoire_generator import MemoireGenerator
@@ -169,8 +169,15 @@ def get_memoire_preflight(
         ).order_by(_VaultDoc.category, _VaultDoc.file_name).all()
     ]
 
+    lots = _ids_des_lots(project)
+    plannings = get_documents_for_lot(
+        pieces_recues(db, project_id).filter(ProjectDocument.type == "planning")
+        .order_by(ProjectDocument.uploaded_at.desc(), ProjectDocument.file_name).all(), project.selected_lot, lots, avec_info=True)
+
     return {
         "lot": project.selected_lot,
+        # Ce que l'acheteur prévoit pour ce lot, à côté du délai que l'entreprise annonce.
+        "planning_acheteur": planning_acheteur.pour_le_lot(plannings, project.selected_lot, lots),
         "profil": profil,
         "references": references,
         "references_du_plan": choix.partie_des_references,
