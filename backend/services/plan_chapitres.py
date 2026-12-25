@@ -1,14 +1,14 @@
-"""Le plan du mémoire quand l'acheteur donne le sien : ses rubriques deviennent les chapitres, dans son ordre et sous ses titres.
+"""Le plan du mémoire quand le dossier en donne les chapitres, dans l'ordre de l'acheteur et sous ses titres.
 
 Une offre peut être rejetée parce que son mémoire ne suit pas le cadre imposé. Le plan proposé suit donc le cadre de mémoire
-joint au dossier, à défaut la liste que le règlement annonce (« le mémoire technique comprendra : … »), et les parties du modèle
-s'y rangent :
+joint au dossier, à défaut la liste que le règlement annonce (« le mémoire technique comprendra : … »), à défaut les sous-critères
+qu'il note, un chapitre chacun : celui qui note trouve chaque réponse à sa place. Les parties du modèle s'y rangent :
 
 - une sous-rubrique de l'acheteur devient une partie du chapitre, sous son titre à lui ; un chapitre sans sous-rubrique garde les
   parties du modèle qui traitent son sujet (``services/sujets_memoire.py``) ; ce que le modèle ne traite pas donne une partie nouvelle ;
 - une partie du modèle ne sert qu'une fois : deux parties sur le même sujet se répéteraient ;
-- ce que le dossier demande ailleurs (cahier des charges, additif), et un sous-critère du règlement que rien ne sert encore,
-  gardent la partie du modèle qui les traite, dans le chapitre le plus proche ;
+- ce que le dossier demande ailleurs (cahier des charges, additif) garde la partie du modèle qui le traite, dans le chapitre le plus
+  proche ; de même un sous-critère noté que rien ne sert encore, qui a son propre chapitre quand aucun cadre n'est imposé ;
 - les autres parties du modèle y sont aussi, décochées : l'entreprise les ajoute d'un geste.
 
 Module pur, sans IA. Les clés du contenu (``partie_a.references``…) ne changent pas : seuls l'ordre et les titres sont ceux de
@@ -17,13 +17,16 @@ l'acheteur.
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from services.listes_texte import fond
-from services.memoire_criteres import _THEMES, _racines_precises
+from services.listes_texte import fond, sans_etiquette
+from services.memoire_criteres import _THEMES, _racines, _racines_precises, detailles, id_du_critere, unites_precises
+from services.parties_annoncees import MAX_EXTRAIT, libelle
 from services.plan_memoire import (
-    MAX_TITRE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, valider,
+    MAX_CHAPITRES, MAX_TITRE, NOTE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, valider,
 )
 from services.sujets_memoire import Sujet, sujets
 
@@ -70,13 +73,52 @@ def titre_court(libelle: str, exact: bool = False) -> str:
 
 # ── La liste qui donne les chapitres ──────────────────────────────────────────
 
+_POINTS = re.compile(r"\d\s*(?:%|/|pts?\b|points?\b)|\bsur\s+\d|(?<![.…\s])\s+\d{1,3}$", re.I | re.M)      # pas « Délai ........ 6 » d'un sommaire
+_LIGNES_D_UN_NOM = 3                        # un sous-critère s'écrit sur trois lignes au plus
+_MOTS_RETROUVES = 0.75                      # l'analyse abrège parfois son nom : les trois quarts de ses mots le retrouvent
+
+
+def _sources_des_notes(noms: list[str], textes: Iterable[dict]) -> list[dict]:
+    """Pour chaque sous-critère, le passage où l'acheteur le note : les lignes qui en portent le plus de mots, avec leurs points de
+    préférence. Sans pièce si aucune ne les porte."""
+    trouves: list[tuple[tuple, dict]] = [((_MOTS_RETROUVES,), {"document": None, "page": None, "extrait": ""})] * len(noms)
+    cherchees = [_racines(nom) for nom in noms]
+    utiles = frozenset().union(*cherchees)
+    for x in textes:
+        lignes = [(ligne.strip(), _racines(ligne) & utiles) for ligne in x["texte"].split("\n") if ligne.strip()]
+        for i in range(len(lignes)):
+            for n in range(1, min(_LIGNES_D_UN_NOM, len(lignes) - i) + 1 if lignes[i][1] else 0):
+                portees = frozenset().union(*(racines for _ligne, racines in lignes[i:i + n]))
+                passage = "\n".join(ligne for ligne, _racines_ in lignes[i:i + n])[:MAX_EXTRAIT]
+                points = bool(_POINTS.search(passage))
+                for k, racines in enumerate(cherchees):
+                    rang = (len(racines & portees) / len(racines), points, -n)
+                    if rang > trouves[k][0] and racines & lignes[i][1]:
+                        trouves[k] = (rang, {**x["source"], "extrait": passage})
+    return [{**source, "type": NOTE} for _rang, source in trouves]
+
+
+def liste_des_notes(criteres: Any, textes: Iterable[dict] = ()) -> dict:
+    """Les sous-critères que le règlement note, hors prix, à la forme d'une liste de ``parties_annoncees.listes_du_memoire`` : ils font le
+    plan quand ils détaillent l'essentiel de la note (``plan``). ``textes`` : ceux du règlement et de ses additifs, où l'acheteur les écrit."""
+    unites = unites_precises(criteres)[:MAX_CHAPITRES]
+    parties = {(i := id_du_critere(critere, nom)): {
+        "id": i, "libelle": libelle(sans_etiquette(nom)) or nom[:MAX_TITRE], "numero": "", "details": "", "poids": poids, "source": source,
+        "sous": []} for (critere, nom, poids), source in zip(unites, _sources_des_notes([nom for _c, nom, _p in unites], textes))}
+    en_sous_criteres = any(n >= 2 for n in Counter(critere for critere, nom, _poids in unites if nom != critere).values())
+    return {"cadre": False, "plan": en_sous_criteres and len(parties) >= _MIN_RUBRIQUES and detailles(criteres), "memoire": True, "jointes": False, "notes": True,
+            "parties": list(parties.values())}
+
+
 def liste_du_plan(listes: list[dict]) -> dict | None:
-    """Le cadre de mémoire joint au dossier, sinon la première liste des parties du mémoire. Celle d'une pièce technique
-    (``plan`` faux) ne donne pas le plan : ses demandes se rangent dans les chapitres."""
+    """Le cadre de mémoire joint au dossier, sinon la première liste des parties du mémoire, sinon les sous-critères notés, sinon les documents
+    à joindre au mémoire. Celle d'une pièce technique (``plan`` faux) ne donne pas le plan : ses demandes se rangent dans les chapitres."""
     donnees = [l for l in listes if l["plan"]]
     completes = [l for l in donnees if len(l["parties"]) >= _MIN_RUBRIQUES]
+    rang = [lambda l: not l.get("notes") and not l["jointes"] and l["memoire"], lambda l: not l.get("notes") and not l["jointes"],
+            lambda l: l.get("notes"), lambda l: True]
     return next((l for l in donnees if l["cadre"] and len(l["parties"]) >= 2), None) or next(
-        (l for l in completes if l["memoire"]), completes[0] if completes else None)
+        (l for choix in rang for l in completes if choix(l)), None)
 
 
 def _sous_rubriques(parties: list[dict]) -> dict[str, list[dict]]:
@@ -132,7 +174,7 @@ class _Rangement:
                 return True
         return False
 
-    def _ajouter(self, c: _Chapitre, titre: str, attendue: str) -> None:
+    def _ajouter(self, c: _Chapitre, titre: str, attendue: str | None) -> None:
         self.ajouts += 1
         famille = _partie_d_une_attendue(_racines_precises(titre))
         c.parties.append(_partie(f"{famille}.ajout_{self.ajouts}", titre, attendue, {"id": c.id, "titre": c.titre}))
@@ -153,12 +195,17 @@ class _Rangement:
                     intro = not any(p["titre"] == c.titre for p in c.parties)
                     self._prendre(c, (s.principale,), c.titre if intro else None, debut=intro)
             else:
-                for cle in dict.fromkeys(cle for s in c.sujets for cle in s.gardees):
-                    self._prendre(c, (cle,))
-                if len(c.parties) == 1:
-                    c.parties[0]["titre"] = c.titre
+                self._remplir(c)
             if not c.parties:
                 self._ajouter(c, c.titre, c.id)
+
+    def _remplir(self, c: _Chapitre) -> None:
+        """Un chapitre sans sous-rubrique : les parties du modèle qui traitent ses sujets ; quand un autre les a prises, leur jumelle."""
+        for s in c.sujets:
+            if not [cle for cle in s.gardees if self._prendre(c, (cle,))] and s.principale not in {p["cle"] for p in c.parties}:
+                self._prendre(c, s.jumelles)
+        if len(c.parties) == 1:
+            c.parties[0]["titre"] = c.titre
 
     def _proche(self, racines: frozenset[str], cle: str) -> _Chapitre:
         """Le chapitre qui parle du même sujet, à défaut des mêmes mots, à défaut celui des parties voisines."""
@@ -176,7 +223,8 @@ class _Rangement:
     def autres_demandes(self, demandes: list[dict]) -> None:
         """Ce que le dossier demande ailleurs que dans la liste suivie."""
         for d in demandes:
-            racines, dits = _racines_precises(d["libelle"]), sujets(d["libelle"])
+            titre, dits = titre_court(d["libelle"]), sujets(d["libelle"])
+            racines = _racines_precises(titre)          # « Une note établie suite à… » ne dit rien du sujet
             placees = {p["cle"] for p in self.plan()}
             for s in dits:
                 if not placees & {s.principale, *s.jumelles}:
@@ -184,18 +232,31 @@ class _Rangement:
             titres = [_racines_precises(t) for t in {x for p in self.plan() for x in (p["titre"], p["chapitre"]["titre"])}]
             deja_dite = any(2 * len(racines & t) >= len(racines) for t in titres)
             if not dits and not deja_dite and len(placees) + len(self.libres) < _MAX_PROPOSEES:
-                titre = titre_court(d["libelle"])
                 self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + "."), titre, d["id"])
 
     def criteres(self, criteres: Any) -> None:
-        """Les sous-critères du règlement que rien ne sert encore."""
-        for c in rattacher_criteres(self.plan(), criteres)["a_couvrir"]:
-            racines = _racines_precises(c["nom"])
-            if any(racines & _THEMES.get(p["cle"], frozenset()) for p in self.plan()):
-                continue                    # une partie gardée à l'instant pour un autre le sert aussi
-            directes = [cle for s in sujets(c["nom"]) for cle in (s.principale, *s.jumelles)]
-            voisines = sorted((cle for cle in self.libres if racines & _THEMES[cle]), key=lambda cle: -len(racines & _THEMES[cle]))
-            self._garder((*directes, *voisines), racines)
+        """Les sous-critères du règlement que rien ne sert encore : dans le chapitre qui parle du même sujet, sinon dans le leur. Un cadre imposé
+        ne reçoit pas de chapitre de plus : le plus proche les prend."""
+        def a_couvrir() -> list[tuple[str, str]]:
+            return [(c["critere"], c["nom"]) for c in rattacher_criteres(self.plan(), criteres)["a_couvrir"]]
+
+        for critere, nom in a_couvrir():
+            avant = len(self.plan())
+            if avant >= _MAX_PROPOSEES or (critere, nom) not in a_couvrir():
+                continue                                    # une partie gardée à l'instant pour un autre le sert aussi
+            dits, racines = sujets(nom), _racines_precises(nom)
+            directes = [cle for s in dits for cle in (s.principale, *s.jumelles)]
+            if self.exact or len(self.chapitres) >= MAX_CHAPITRES or any(ch.cite(cle) for ch in self.chapitres for cle in directes):
+                voisines = sorted((cle for cle in self.libres if racines & _THEMES[cle]), key=lambda cle: -len(racines & _THEMES[cle]))
+                self._garder((*directes, *voisines), racines)
+                if len(self.plan()) == avant:
+                    self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + "."), titre_court(nom), None)
+            else:
+                chapitre = _Chapitre(id_du_critere(critere, nom), titre_court(nom), dits, [])
+                self.chapitres.append(chapitre)
+                self._remplir(chapitre)
+                if not chapitre.parties:
+                    self._ajouter(chapitre, chapitre.titre, chapitre.id)
 
     def reste(self) -> None:
         """Les autres parties du modèle, décochées, dans le chapitre le plus proche."""
@@ -208,13 +269,13 @@ class _Rangement:
 
 def proposer(criteres: Any, listes: list[dict]) -> list[dict] | None:
     """Le plan proposé dans les chapitres de l'acheteur, ou None quand le dossier n'en donne pas (le plan est alors celui du
-    modèle, ``plan_memoire.proposer``). ``listes`` : ``parties_annoncees.listes_du_memoire``."""
+    modèle, ``plan_memoire.proposer``). ``listes`` : ``parties_annoncees.listes_du_memoire``, et ``liste_des_notes``."""
     liste = liste_du_plan(listes)
     if liste is None:
         return None
     r = _Rangement(liste)
     r.rubriques()
-    r.autres_demandes([p for l in listes if l is not liste for p in l["parties"]])
+    r.autres_demandes([p for l in listes if l is not liste and not l.get("notes") for p in l["parties"]])
     r.criteres(criteres)
     r.reste()
     return valider(r.plan())

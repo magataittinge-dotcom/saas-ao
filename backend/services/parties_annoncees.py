@@ -25,6 +25,7 @@ from services.listes_texte import (
     abrege, debut_de_phrase, en_capitales, fond, ligne_de_sommaire, lire_liste, pied_de_page, reperes, sans_etiquette, suit, titre_d_article,
 )
 from services.memoire_criteres import _THEMES, _racines, _racines_precises
+from services.pieces_demandees import dessin
 
 MAX_LIBELLE = 120
 MAX_PARTIES_LUES = 25
@@ -214,12 +215,29 @@ def _dit_le_contenu(avant: str, apres: str) -> bool | None:
     return None
 
 
+# « À ce document seront joints des documents explicatifs, notamment : », « il devra être joint : » ; mais « il sera joint à l'offre et décrira : ».
+_JOINT = r"\bjoi(?:nts?|ntes?|ndr\w+|gn\w+)\b"
+_JOINTES = re.compile(_JOINT + r"(?!\s+(?:a|au|aux|dans)\b)")
+_AU_MEMOIRE = re.compile(r"\b(?:auquel|a laquelle|y)\b")
+_AU = re.compile(r"\b(?:au|a (?:ce|son|leur|votre))(?: present)?$")
+
+
+def _a_joindre(avant: str, dite: str, autre_phrase: bool) -> bool:
+    """La phrase demande des documents en plus du mémoire. Dans celle qui le nomme, c'est d'abord lui que l'on joint, sauf « au mémoire
+    technique seront joints : ». ``avant`` : ce qu'elle dit avant de le nommer."""
+    if not autre_phrase and _AU.search(avant):
+        return bool(re.search(_JOINT, f"{avant} {dite}"))
+    verbes = list(_CONTENU.finditer(dite))
+    return bool(verbes and _JOINTES.search(dite, verbes[-1].start()) and (autre_phrase or _AU_MEMOIRE.search(dite)))
+
+
 class _Annonce(NamedTuple):
     phrase: int                       # où commence la phrase qui annonce
     liste: int                        # où commence la liste
     sure: bool                        # False : la liste doit en plus parler du métier
     parent: tuple[Repere, ...] = ()   # le repère de la ligne qui annonce
     fin: int | None = None            # la liste est dans la phrase et s'arrête là
+    jointes: bool = False             # « à ce document seront joints : » des documents de plus, pas les parties du mémoire
 
 
 def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
@@ -268,14 +286,15 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
         if signe == ":":
             essais += 1
             if (sure := verdict(fin)) is not None:
-                yield _Annonce(phrase if phrases == 0 else debut, i, sure, parent)
+                yield _Annonce(phrase if phrases == 0 else debut, i, sure, parent, jointes=_a_joindre(avant, t.plie[debut:fin], phrases > 0))
             continue
         if signe == "." and abrege(t, fin):
             continue
         if verdict(fin):                                                      # « … devra comporter les moyens humains, le planning »
             verbe = list(_CONTENU.finditer(t.plie, debut, fin))
             if verbe and _DETERMINE.match(t.plie, verbe[-1].end()):
-                yield _Annonce(phrase if phrases == 0 else debut, verbe[-1].end(), False, fin=fin)
+                yield _Annonce(phrase if phrases == 0 else debut, verbe[-1].end(), False, fin=fin,
+                               jointes=_a_joindre(avant, t.plie[debut:verbe[-1].end()], phrases > 0))
         phrases, debut = phrases + 1, i
         suite = t.plie[debut:min(limite, debut + 200)]
         if signe == ";" or phrases > 3 or not (_REPRISE.match(suite) or titre and _CANDIDAT.match(suite)):
@@ -503,11 +522,12 @@ def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int,
 
 
 def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
-    """Ce que le dossier demande dans le mémoire, liste par liste : ``{"cadre", "plan", "memoire", "parties"}``.
+    """Ce que le dossier demande dans le mémoire, liste par liste : ``{"cadre", "plan", "memoire", "jointes", "parties"}``.
 
     ``textes`` : des ``{"texte", "source"}``, avec ``"cadre": True`` pour le cadre de mémoire joint au dossier et ``"plan": False``
     pour une pièce technique (elle ajoute des demandes, elle ne donne pas le plan du mémoire). ``memoire`` : la liste est celle du
-    mémoire technique, pas d'une note à part (« note méthodologique », « notice environnementale »).
+    mémoire technique, pas d'une note à part (« note méthodologique », « notice environnementale »). ``jointes`` : ce sont des documents
+    à joindre au mémoire (programme, notes) ; les dessins n'y sont pas, la liste des pièces les demande à l'entreprise.
     ``parties`` : ``{"id", "libelle", "numero", "details", "source", "sous"}``, dans l'ordre de l'acheteur ; ``details`` = ce qu'il
     écrit dessous, ``sous`` = ses sous-rubriques, ``source["extrait"]`` = le passage à montrer (celui de la source, si elle en a
     un). Rien quand il ne donne pas de liste."""
@@ -515,12 +535,13 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     for entree in textes:
         t, source = Texte(entree.get("texte") or ""), entree.get("source") or {}
         if entree.get("cadre"):
-            lues = [(0, True, _elements(rubriques_du_cadre(t)))]
+            lues = [(0, True, False, _elements(rubriques_du_cadre(t)))]
         else:
-            lues = [(annonce.phrase, memoire, elements) for annonce, memoire, elements in islice(_listes_annoncees(t), _MAX_LISTES)]
-        for annonce, memoire, elements in lues:
+            lues = [(annonce.phrase, memoire, annonce.jointes, [e for e in elements if not (annonce.jointes and dessin(e.libelle))])
+                    for annonce, memoire, elements in islice(_listes_annoncees(t), _MAX_LISTES)]
+        for annonce, memoire, jointes, elements in lues:
             if parties := _parties(t, elements, source, annonce):
-                sortie.append({"cadre": bool(entree.get("cadre")), "plan": entree.get("plan", True), "memoire": memoire,
+                sortie.append({"cadre": bool(entree.get("cadre")), "plan": entree.get("plan", True), "memoire": memoire, "jointes": jointes,
                                "parties": parties})
     return sortie
 

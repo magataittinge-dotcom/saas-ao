@@ -61,6 +61,21 @@ def test_la_piece_se_lit_quelle_que_soit_sa_forme(rendu, attendu):
     assert piece_lue(rendu) == attendu
 
 
+@pytest.mark.parametrize("nom, code", [
+    ("Plans d'ensemble et de détail", "autre"),
+    ("Des schémas de principe", "autre"),
+    ("Les photos du site", "autre"),
+    ("Plan d'installation de chantier", "memoire_technique"),         # le mémoire en parle
+    ("Plan de circulation", "memoire_technique"),
+    ("Note sur les plans de repérage", "memoire_technique"),
+    ("Programme d'exécution", "memoire_technique"),
+    ("", "memoire_technique"),
+])
+def test_un_dessin_a_joindre_au_memoire_est_une_piece_a_fournir(nom, code):
+    assert piece_lue({"type": "memoire_technique", "nom": nom})["type"] == code
+    assert piece_lue({"type": "planning", "nom": nom})["type"] == "planning"
+
+
 def test_un_nom_trop_long_est_abrege():
     nom = piece_lue({"type": "autre", "nom": "Note " + "sur les ouvrages " * 20})["nom"]
     assert len(nom) <= NOM_MAX and nom.endswith("sur les…")

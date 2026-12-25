@@ -8,7 +8,7 @@ from models.project import Project, ProjectDocument
 from services.exigences import exigences_pour_memoire
 from services.plan_dossier import ChoixDuPlan, choix_du_plan, plan_de_la_redaction
 from tests.test_plan_memoire_routes import (  # noqa: F401 — un dossier dont le règlement ne donne pas de plan, et des pièces qui en donnent un
-    CADRE, PID, RC_TROIS, URL, _corps, _pas_de_limite, _piece, _projet,
+    CADRE, NOTES, PID, RC_TROIS, URL, _corps, _exigence, _pas_de_limite, _piece, _projet,
 )
 
 
@@ -110,7 +110,51 @@ def test_ce_qu_une_autre_piece_demande_va_a_la_partie_qui_le_traite(avec_cadre):
 
 def test_un_reglement_qui_annonce_les_parties_donne_aussi_le_plan(dossier):
     _piece(dossier, "rc", "RC 2.pdf", RC_TROIS)
-    assert list(dict.fromkeys(p["chapitre"]["titre"] for p in _suivi(dossier))) == ["Méthodologie", "Références", "Planning"]
+    assert list(dict.fromkeys(p["chapitre"]["titre"] for p in _suivi(dossier))) == [
+        "Méthodologie", "Références", "Planning", *NOTES]
+
+
+def _notes(db, *noms):
+    db.query(Project).filter(Project.id == PID).update({"criteres_jugement": [
+        {"nom": "Valeur technique", "poids": 60, "sous_criteres": [{"nom": n, "poids": 20} for n in noms]}, {"nom": "Prix", "poids": 40}]})
+    db.commit()
+
+
+def test_sans_plan_demande_la_redaction_suit_les_criteres_notes(client, dossier):
+    """Un chapitre par sous-critère, sous ses mots et avec l'endroit où le règlement le note ; le plan habituel reste au choix."""
+    _notes(dossier, "Moyens humains", "Gestion des déchets", "Visite sur site")
+    _piece(dossier, "rc", "RC 2.pdf", "Jugement des offres\n- Moyens humains (20 points)\n- La gestion des déchets du chantier (20 points)\n")
+    dossier.add(_exigence("e-visite", "Rendre compte de la visite sur site", "RC 2.pdf"))
+    dossier.commit()
+    vu = client.get(URL).json()
+    assert vu["plan_acheteur"] == {"origine": "criteres", "chapitres": 3, "suivi": True, "source": {
+        "type": "critere", "document": "RC 2.pdf", "page": None, "extrait": "- Moyens humains (20 points)"}}
+    # « Visite sur site » n'est pas dans le règlement : les mots que l'IA en a relevés ne passent pas pour ceux de l'acheteur
+    demandes = [(c["titre"], c["demande"]["poids"], c["demande"]["source"]["document"]) for c in vu["chapitres"]]
+    assert demandes == [("Moyens humains", 20, "RC 2.pdf"), ("Gestion des déchets", 20, "RC 2.pdf"), ("Visite sur site", 20, None)]
+    plan = _suivi(dossier)
+    assert _parties(plan) == _a_l_ecran(client) and list(dict.fromkeys(p["chapitre"]["titre"] for p in plan)) == [d[0] for d in demandes]
+    # le plan habituel, sur demande : ni chapitre, ni sous-critère pris pour une demande du dossier
+    habituel = client.get(URL + "?modele=habituel").json()
+    assert habituel["chapitres"] == [] and habituel["plan_acheteur"]["suivi"] is False and habituel["a_couvrir"] == []
+    assert [(p["titre"], p["attendue"]) for p in habituel["parties"] if ".ajout_" in p["cle"]] == [
+        ("Un zorglub quantique inventé", habituel["parties"][-2]["attendue"]), ("Visite sur site", None)]
+    assert not [a for p in habituel["parties"] for a in p["attendues"] if a["source"]["type"] == "critere"]
+    client.post(URL + "/valider", json=_corps(habituel["parties"]))
+    assert not any("chapitre" in p for p in _suivi(dossier))
+
+
+def test_un_plan_demande_par_le_dossier_passe_avant_les_criteres(client, avec_cadre):
+    _notes(avec_cadre, "Moyens humains", "Gestion des déchets", "Visite sur site")
+    vu = client.get(URL).json()
+    assert vu["plan_acheteur"]["origine"] == "dossier" and vu["plan_acheteur"]["source"]["type"] == "cadre"
+    assert [c["titre"] for c in vu["chapitres"]] == ["Mode opératoire", "Moyens humains et matériels", "Planning"] and vu["a_couvrir"] == []
+
+
+def test_le_cahier_des_charges_n_est_pas_l_endroit_ou_le_sous_critere_est_note(client, dossier):
+    _notes(dossier, "Moyens humains", "Gestion des déchets", "Visite sur site")
+    _piece(dossier, "cctp", "CCTP.pdf", "Article 4 : gestion des déchets (3 points de collecte)")
+    assert {c["demande"]["source"]["document"] for c in client.get(URL).json()["chapitres"]} == {None}
 
 
 # ── Un mémoire qui a une limite de pages ──────────────────────────────────────

@@ -8,23 +8,26 @@ Le plan a deux formes. Habituelle : les parties A, B, C du modèle (``proposer``
 cadre ou annonce les parties du mémoire : chaque partie porte son ``chapitre`` (``{"id", "titre"}``), dans l'ordre de
 l'acheteur (``services/plan_chapitres.py``).
 
-- ``rattacher_criteres`` : pour chaque partie, les sous-critères du RC qu'elle sert (table de thèmes de
-  ``memoire_criteres``, AVANT toute rédaction), et ceux qu'aucune partie ne sert : « À couvrir ». Le critère prix
-  est écarté avant tout calcul (frontière chiffrage) ;
+- ``rattacher_criteres`` : pour chaque partie, les sous-critères du RC qu'elle sert (son sujet, ``services/sujets_memoire.py``, à
+  défaut ses mots, AVANT toute rédaction), et ceux qu'aucune partie ne sert : « À couvrir ». Le critère prix est écarté avant
+  tout calcul (frontière chiffrage) ;
 - ``valider`` : la forme du plan (clés connues, titres, ordre A/B/C ou des chapitres, au moins une partie gardée).
 """
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from services.memoire_criteres import (
-    PARTIES, _THEMES, _racines, _racines_precises, _unites,
+    PARTIES, _THEMES, _racines, _racines_precises, detailles, id_du_critere, unites_precises,
 )
 from services.structure_memoire import MODELE
 from services.sujets_memoire import sujets
 
+NOTE = "critere"                            # la source d'un chapitre qui répond à un sous-critère noté
 MAX_PARTIES = 60
+_MIN_GARDEES = 3                            # moins de parties servies par les critères seuls : le modèle entier
 MAX_CHAPITRES = 30
 MAX_TITRE = 120
 MAX_TEXTE_LIBRE = 1000
@@ -70,14 +73,15 @@ def _theme_de(cle: str, titre: str) -> frozenset[str]:
 
 
 def proposer(criteres: Any, attendues: list[dict]) -> list[dict]:
-    """Le plan proposé : les 25 parties du modèle, plus une partie nouvelle pour chaque partie annoncée par le dossier
-    qu'aucune partie du modèle ne traite.
+    """Le plan proposé : les 25 parties du modèle, plus une partie nouvelle pour chaque partie annoncée par le dossier, et pour chaque
+    sous-critère noté, qu'aucune partie du modèle ne traite.
 
     Plan court par défaut (décision du 3/11) : une partie du modèle est GARDÉE si elle sert au moins un sous-critère du
     règlement (hors prix) ou si le dossier l'annonce pour le mémoire ; une partie nouvelle annoncée est toujours gardée.
     Les autres restent dans le plan, décochées (``retiree``) : le patron les ajoute d'un geste. Quand rien ne permet de
-    trier (ni sous-critère détaillé, ni annonce), le modèle entier est gardé : on ne propose pas un plan vide. Ne sert
-    que pour un plan NON enregistré : un plan enregistré par le patron n'est jamais recalculé."""
+    trier (aucune annonce, et l'essentiel de la note porte sur la « valeur technique » en général, ou sur le seul délai), le modèle
+    entier est gardé : un mémoire d'une ou deux parties ne défend pas une offre.
+    Ne sert que pour un plan NON enregistré : un plan enregistré par le patron n'est jamais recalculé."""
     plan = [_partie(p["cle"], p["titre"]) for p in parties_de_base()]
     annoncees: set[str] = set()
     suivant = 1      # numéro d'ajout UNIQUE dans tout le plan : les ancres « sec-ajout_<n> » du mémoire ne se doublent jamais
@@ -88,9 +92,13 @@ def proposer(criteres: Any, attendues: list[dict]) -> list[dict]:
         partie = _partie_d_une_attendue(_racines_precises(att["libelle"]))
         plan.append(_partie(f"{partie}.ajout_{suivant}", att["libelle"][:MAX_TITRE], att["id"]))
         suivant += 1
-    servies = set(rattacher_criteres(plan, criteres)["par_partie"])
+    rattachement = rattacher_criteres(plan, criteres)
+    servies = set(rattachement["par_partie"])
+    for c in rattachement["a_couvrir"][:MAX_PARTIES - len(plan)]:
+        plan.append(_partie(f"{c['partie']}.ajout_{suivant}", c["nom"][:MAX_TITRE]))
+        suivant += 1
     a_garder = servies | annoncees
-    if a_garder or len(plan) > 25:
+    if attendues or detailles(criteres) and len(servies) + suivant - 1 >= _MIN_GARDEES:
         for p in plan:
             if ".ajout_" not in p["cle"] and p["cle"] not in a_garder:
                 p["retiree"] = True
@@ -144,24 +152,42 @@ def chapitre_proche(plan: list[dict], racines: frozenset[str]) -> str | None:
     return meilleur if notes[meilleur] else methode
 
 
+def _qui_servent(gardees: list[dict]) -> Callable[[str, str, frozenset[str]], list[str]]:
+    """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom ; à défaut celles qui traitent son
+    sujet ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu
+    autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est pas là."""
+    cles = {p["cle"] for p in gardees}
+    themes = {p["cle"]: _theme_de(p["cle"], p["titre"]) for p in gardees}
+    titres = {p["cle"]: {s.principale for s in sujets(p["titre"])} for p in gardees if p["titre"] != _TITRES_BASE.get(p["cle"])}
+    chapitres: dict[str, list[str]] = {}
+    tetes: dict[str, tuple[str, frozenset[str]]] = {}
+    for p in gardees:
+        if chapitre := p.get("chapitre"):
+            chapitres.setdefault(chapitre["id"], []).append(p["cle"])
+            tetes.setdefault(chapitre["id"], (p["cle"], _racines_precises(chapitre["titre"])))
+
+    def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
+        if siennes := chapitres.get(id_du_critere(critere, nom)):
+            return siennes
+        voulues: set[str] = set()
+        for s in sujets(nom):
+            directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}
+            voulues |= directes or cles & set(s.jumelles)
+        return ([cle for cle in themes if cle in voulues] or [cle for cle, theme in themes.items() if racines & theme]
+                or [cle for cle, mots in tetes.values() if racines & mots])
+    return servent
+
+
 def rattacher_criteres(plan: list[dict], criteres: Any) -> dict:
-    """Pour chaque partie GARDÉE, les sous-critères hors prix qu'elle sert (thème de la partie, à défaut titre de son chapitre),
-    et ceux qu'aucune partie gardée ne sert. Un sous-critère général (aucun mot précis) n'est pas compté, comme dans le
-    mémoire rédigé."""
-    themes = {p["cle"]: _theme_de(p["cle"], p["titre"]) for p in plan if not p.get("retiree")}
-    tetes: dict[str, tuple[str, frozenset[str]]] = {}          # la première partie gardée de chaque chapitre, et les mots de son titre
-    for p in plan:
-        if p.get("chapitre") and not p.get("retiree"):
-            tetes.setdefault(p["chapitre"]["id"], (p["cle"], _racines_precises(p["chapitre"]["titre"])))
+    """Pour chaque partie GARDÉE, les sous-critères hors prix qu'elle sert, et ceux qu'aucune partie gardée ne sert. Un sous-critère général
+    (aucun mot précis) n'est pas compté, comme dans le mémoire rédigé."""
+    servent = _qui_servent([p for p in plan if not p.get("retiree")])
     par_partie: dict[str, list[dict]] = {}
     a_couvrir, total, servis = [], 0, 0
-    for critere, nom, poids in _unites(criteres):
-        racines = _racines_precises(nom)
-        if not racines:
-            continue
+    for critere, nom, poids in unites_precises(criteres):
         total += 1
-        parties = ([cle for cle, theme in themes.items() if racines & theme]
-                   or [cle for cle, mots in tetes.values() if racines & mots])
+        racines = _racines_precises(nom)
+        parties = servent(critere, nom, racines)
         fiche = {"critere": critere, "nom": nom, "poids": poids}
         for cle in parties:
             par_partie.setdefault(cle, []).append(fiche)
@@ -256,10 +282,11 @@ def _redite(demande: dict, sujet: Any, autres: list[dict]) -> bool:
 
 def demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], dict[str, list[dict]]]:
     """Ce que le dossier annonce : par identifiant, et par partie du plan qui le traite (celle qui porte l'annonce, sinon celle du
-    même sujet). Une rubrique devenue chapitre n'est dite que par son chapitre, et une demande n'est dite qu'une fois."""
+    même sujet). Une rubrique devenue chapitre n'est dite que par son chapitre, et une demande n'est dite qu'une fois. Un sous-critère
+    noté ne se dit que de son chapitre : ailleurs, ``rattacher_criteres`` le rattache déjà aux parties."""
     par_id = {x["id"]: x for a in attendues for x in (a, *a.get("sous", ()))}
     par_partie = {p["cle"]: [par_id[p["attendue"]]] for p in plan if p.get("attendue") in par_id}
-    dites = {p.get("attendue") for p in plan} | set(chapitres_du_plan(plan))
+    dites = {p.get("attendue") for p in plan} | set(chapitres_du_plan(plan)) | {i for i, d in par_id.items() if d["source"].get("type") == NOTE}
     retirees = {p["cle"]: p["retiree"] for p in plan}
     du_chapitre = {p["cle"]: [par_id[p["chapitre"]["id"]]] for p in plan if p.get("chapitre") and p["chapitre"]["id"] in par_id}
     for identifiant, demande in par_id.items():
@@ -277,7 +304,7 @@ def demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], 
 
 def _dite(demande: dict | None) -> dict | None:
     """Une demande de l'acheteur, à l'écran : ses mots, son numéro et l'endroit où il l'écrit."""
-    return demande and {k: demande[k] for k in ("id", "libelle", "numero", "source")}
+    return demande and {k: demande[k] for k in ("id", "libelle", "numero", "source", "poids") if k in demande}
 
 
 def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: dict | None) -> dict:
@@ -292,7 +319,8 @@ def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: di
             **p,
             "chapitre": p.get("chapitre"),
             "titre_modele": _TITRES_BASE.get(p["cle"]),
-            "sous_criteres": rattachement["par_partie"].get(p["cle"], []) if not p["retiree"] else [],
+            "sous_criteres": [{**s, "id": id_du_critere(s["critere"], s["nom"])}
+                              for s in rattachement["par_partie"].get(p["cle"], []) if not p["retiree"]],
             "attendues": propres,
             "source": propres[0]["source"] if propres else None,
         })

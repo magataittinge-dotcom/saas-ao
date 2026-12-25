@@ -232,6 +232,48 @@ def test_par_defaut_une_partie_nouvelle_annoncee_est_gardee():
     assert len(nouvelle) == 1 and nouvelle[0]["retiree"] is False and nouvelle[0]["attendue"] == "att_x"
 
 
+def test_par_defaut_un_sous_critere_que_le_modele_ne_traite_pas_a_sa_partie():
+    """Le règlement le note : le plan ne laisse pas à l'entreprise le soin de s'en apercevoir."""
+    criteres = [{"nom": "Valeur technique", "poids": 60, "sous_criteres": [
+        {"nom": "Visite sur site", "poids": 10}, {"nom": "Gestion des déchets", "poids": 10}, {"nom": "Zorglub quantique", "poids": 5}]}]
+    rc = "Le mémoire technique comprendra :\n- un zorglub quantique ;\n- le planning.\nArticle 7"
+    plan = pm.proposer(criteres, extraire_parties_attendues([{"texte": rc, "source": {}}]))
+    ajouts = [(p["cle"].split(".")[1], p["titre"], p["attendue"] is None) for p in plan if ".ajout_" in p["cle"]]
+    assert ajouts == [("ajout_1", "Un zorglub quantique", False), ("ajout_2", "Visite sur site", True)]
+    assert pm.rattacher_criteres(plan, criteres)["a_couvrir"] == []
+
+
+@pytest.mark.parametrize("criteres, gardees", [
+    ([("Valeur technique", 40), ("Délai d'exécution", 10)], 25),                         # tout le mémoire est noté
+    ([("Valeur technique appréciée au vu du mémoire technique", 50)], 25),
+    ([("Valeur technique", 30), ("Moyens humains", 10), ("Délai d'exécution", 10)], 25),
+    ([("Délai d'exécution", 50)], 25),                                                   # un mémoire d'une partie ne défend rien
+    ([("Moyens humains", 30), ("Délai d'exécution", 10)], 4),
+    ([("Valeur technique", 10), ("Moyens humains", 30), ("Délai d'exécution", 10)], 4),  # l'essentiel de la note est détaillé
+])
+def test_le_modele_entier_quand_les_criteres_ne_suffisent_pas_a_choisir(criteres, gardees):
+    criteres = [{"nom": "Prix", "poids": 50}, *({"nom": nom, "poids": poids} for nom, poids in criteres)]
+    plan = pm.proposer(criteres, [])
+    assert len([p for p in plan if not p["retiree"]]) == gardees and len(plan) == 25
+
+
+def test_un_sous_critere_va_a_la_partie_de_son_sujet_pas_a_celles_qui_partagent_un_mot():
+    def servent(nom, retirees=()):
+        plan = [{**p, "retiree": p["cle"] in retirees} for p in pm.proposer([], [])]
+        return list(pm.rattacher_criteres(plan, [{"nom": "Valeur", "sous_criteres": [{"nom": nom}]}])["par_partie"])
+    assert servent("Moyens matériels") == ["partie_c.materiels"]
+    assert servent("Moyens matériels", {"partie_c.materiels"}) == ["partie_a.materiel"]          # la jumelle, à défaut
+    assert servent("Phasage", {"partie_c.methodologie", "partie_c.delai"}) == ["partie_b.respect_planning"]
+    assert servent("Durées", {"partie_c.delai"}) == ["partie_b.respect_planning"]                # sans un mot en commun
+    assert servent("Références des fournisseurs") == ["partie_a.fournisseurs"]
+    assert servent("Intempéries") == ["partie_b.respect_planning"]                               # aucun sujet : ses mots
+
+
+def test_le_titre_d_une_partie_ajoutee_dit_son_sujet():
+    plan = [{**p, "retiree": True} for p in pm.proposer([], [])] + [pm._partie("partie_a.ajout_1", "Nos engins"), pm._partie("partie_a.ajout_2", "Nos projets")]
+    assert list(pm.rattacher_criteres(plan, [{"nom": "Moyens matériels"}])["par_partie"]) == ["partie_a.ajout_1"]
+
+
 def test_par_defaut_sans_aucune_information_le_plan_garde_le_modele_entier():
     # aucun critère, aucune annonce : rien ne permet de trier, on ne propose pas un plan vide
     assert all(not p["retiree"] for p in pm.proposer([], []))

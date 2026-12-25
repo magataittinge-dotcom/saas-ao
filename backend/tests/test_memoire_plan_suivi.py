@@ -140,7 +140,7 @@ def test_plan_valide_lu_avec_fiches_et_sans_reference_d_une_autre_organisation(d
     assert [p["sous_cle"] for p in plan if p["partie"] == "partie_c"][-1] == "ajout_1"
     d = next(p for p in plan if p["sous_cle"] == "dechets")
     assert d["titre"] == "Gestion des déchets de chantier" and d["voulu"] == "Insister sur le tri."
-    assert d["criteres"] == [{"nom": "Gestion et valorisation des déchets", "poids": 100}]
+    assert [(c["nom"], c["poids"]) for c in d["criteres"]] == [("Gestion et valorisation des déchets", 100)]
     texte = " ".join(d["lignes"])
     assert "ITE d'une école inventée" in texte and "secret" not in texte
     assert next(p for p in plan if p["sous_cle"] == "ajout_1")["ajout"] is True

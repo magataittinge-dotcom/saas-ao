@@ -5,9 +5,11 @@ imprévue ne se devine pas : un code inconnu devient « autre », un moment inco
 vaut une pièce de trop à joindre qu'une pièce oubliée)."""
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from schemas.marche import texte
+from services.listes_texte import fond
 from services.texte_libre import abreger
 
 # Ce que l'IA écrit → la pièce de la liste (`services/checklist_typology.PIECES`).
@@ -34,9 +36,20 @@ def piece_lue(valeur: Any) -> dict:
     if code in ("", "null", "none", AUCUNE) and not nom:
         return {"type": AUCUNE}
     condition = _mot(valeur.get("si"))
+    if code == "memoire_technique" and dessin(nom):
+        code = "autre"                              # joint au mémoire, à fournir par l'entreprise : Synorix écrit, il ne dessine pas ses plans
     return {"type": code if code in CODES else "autre", "nom": nom or None,
             "quand": ATTRIBUTION if _mot(valeur.get("quand")) == ATTRIBUTION else DEPOT,
             "si": condition if condition in CONDITIONS else None}
+
+
+_DESSIN = re.compile(r"\W*(?:(?:des|les)\s+)?(?:plans|schemas|croquis|dessins|coupes|photos|photographies)\b(?!\s+(?:d.)?organisa)")
+
+
+def dessin(nom: str) -> bool:
+    """« Des plans d'ensemble et de détail » : des dessins que l'entreprise joint. « Plan d'installation de chantier », « plan de circulation » se
+    traitent dans le texte du mémoire."""
+    return bool(_DESSIN.match(fond(nom[:NOM_MAX])))
 
 
 def demandee(exigence: dict) -> Optional[str]:

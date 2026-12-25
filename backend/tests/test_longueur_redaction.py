@@ -146,6 +146,10 @@ def test_un_critere_que_sert_un_autre_chapitre_que_celui_de_son_nom():
     plan[4]["criteres"] = [{"nom": "Gestion des déchets", "poids": 40}]
     points = lr._points(plan, {f"{p['partie']}.{p['sous_cle']}": 100 for p in plan})
     assert points["partie_c.delai"] == 20 and points["partie_c.ajout_1"] == pytest.approx(20)
+    # un plan tiré des critères : le chapitre qui répond à celui-là, pas un autre où son nom revient
+    plan[4]["criteres"] = [{"id": "c2", "nom": "Planning des équipes", "poids": 40}]
+    points = lr._points(plan, {f"{p['partie']}.{p['sous_cle']}": 100 for p in plan})
+    assert points["partie_c.delai"] == 20 and points["partie_c.ajout_1"] == pytest.approx(20)
 
 
 # ── Les dessins ───────────────────────────────────────────────────────────────

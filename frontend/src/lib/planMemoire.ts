@@ -17,8 +17,8 @@ export const MAX_TITRE = 120
 export const MAX_TEXTE_LIBRE = 1000
 
 export interface SourcePlan {
-  /** `cadre` : le cadre de mémoire que l'acheteur joint au dossier. */
-  type?: 'cadre' | 'champ' | 'exigence'
+  /** `cadre` : le cadre de mémoire que l'acheteur joint au dossier ; `critere` : un sous-critère que le règlement note. */
+  type?: 'cadre' | 'champ' | 'exigence' | 'critere'
   id?: string
   document?: string | null
   page?: number | null
@@ -26,10 +26,12 @@ export interface SourcePlan {
   extrait?: string | null
 }
 
-/** Une demande de l'acheteur : ses mots, le numéro qu'elle a dans son document (« 2.1 », vide sans numéro), l'endroit où il l'écrit. */
-export interface DemandePlan { id: string; libelle: string; numero: string; source: SourcePlan }
+/** Une demande de l'acheteur : ses mots, le numéro qu'elle a dans son document (« 2.1 », vide sans numéro), l'endroit où il l'écrit. `poids` :
+ *  ce qu'un sous-critère noté pèse dans la note, quand le règlement le dit. */
+export interface DemandePlan { id: string; libelle: string; numero: string; source: SourcePlan; poids?: number | null }
 
-/** Le chapitre d'une partie : une rubrique de l'acheteur (`att_…`), ou un chapitre que l'entreprise a ajouté (`chap_<n>`). */
+/** Le chapitre d'une partie : une rubrique de l'acheteur ou un sous-critère qu'il note (`att_…`), ou un chapitre que l'entreprise a ajouté
+ *  (`chap_<n>`). */
 export interface ChapitrePartie { id: string; titre: string }
 
 export interface FichePlan {
@@ -52,7 +54,8 @@ export interface PartiePlan {
   /** null au plan habituel (parties A, B et C). */
   chapitre?: ChapitrePartie | null
   fiche: FichePlan
-  sous_criteres: { critere: string; nom: string; poids: number | null }[]
+  /** `id` : celui du chapitre qui répond à ce sous-critère, au plan des critères notés. */
+  sous_criteres: { id?: string; critere: string; nom: string; poids: number | null }[]
   attendues: DemandePlan[]
   source: SourcePlan | null
   exigences: { id: string | null; texte: string; source: SourcePlan | null }[]
@@ -63,8 +66,9 @@ export interface VuePlan extends Limites {
   parties: PartiePlan[]
   /** Les chapitres, dans l'ordre du plan ; vide au plan habituel. `demande` : ce que l'acheteur y demande, null pour un chapitre ajouté. */
   chapitres: { id: string; titre: string; demande: DemandePlan | null }[]
-  /** Le plan que l'acheteur donne ; null s'il n'en donne pas. `suivi` : le plan montré en a tous les chapitres. */
-  plan_acheteur: { source: SourcePlan; chapitres: number; suivi: boolean } | null
+  /** Le plan que l'acheteur donne ; null s'il n'en donne pas. `origine` : `dossier`, il le demande (cadre joint, liste du règlement) ;
+   *  `criteres`, ce sont les sous-critères qu'il note, un ordre conseillé. `suivi` : le plan montré en a tous les chapitres. */
+  plan_acheteur: { origine: 'dossier' | 'criteres'; source: SourcePlan; chapitres: number; suivi: boolean } | null
   /** `partie`, `chapitre` : où ajouter une partie pour ce sous-critère (le plus proche par thème). */
   a_couvrir: { critere: string; nom: string; poids: number | null; partie?: PartieId; chapitre?: string | null }[]
   resume: {
@@ -289,13 +293,17 @@ export function resumeDuPlan(vue: Pick<VuePlan, 'resume'>): string {
 
 export const libellePoids = (nom: string, poids: number | null | undefined) => (poids == null ? nom : `${nom} · ${pourcent(poids)}`)
 
+/** Le plan que l'acheteur demande (cadre joint, liste du règlement), et que celui de l'entreprise ne suit pas : l'offre risque gros. */
+export const horsDuPlanDemande = (vue: Pick<VuePlan, 'plan_acheteur'>): boolean =>
+  vue.plan_acheteur?.origine === 'dossier' && !vue.plan_acheteur.suivi
+
 /**
  * Ce que le dossier demande et que le plan ne retient pas : les parties retirées qui y répondent, et les chapitres de l'acheteur dont
- * aucune partie n'est gardée. `cle` : la partie à remettre dans le plan.
+ * aucune partie n'est gardée (un sous-critère noté se lit déjà dans « À couvrir »). `cle` : la partie à remettre dans le plan.
  */
 export function demandesEcartees(parties: readonly PartiePlan[], chapitres: VuePlan['chapitres']): { cle: string; titre: string; source: SourcePlan }[] {
   const gardes = new Set(parties.filter((p) => !p.retiree).map(groupeDe))
-  const vides = new Map(chapitres.filter((c) => !gardes.has(c.id)).map((c) => [c.id, c]))
+  const vides = new Map(chapitres.filter((c) => !gardes.has(c.id) && c.demande?.source.type !== 'critere').map((c) => [c.id, c]))
   const ecartees = []
   for (const p of parties.filter((q) => q.retiree)) {
     const chapitre = vides.get(groupeDe(p))
@@ -340,6 +348,10 @@ export function carteParties(parties: readonly PartiePlan[], acheteur: VuePlan['
   const siens = ids.filter((id) => id.startsWith('att_')).length
   const combien = pluriel(ids.length, 'chapitre', 'chapitres')
   if (!acheteur?.suivi || siens === 0) return { ...carte, detail: combien }
+  if (acheteur.origine === 'criteres') {
+    const parCritere = siens < ids.length ? `dont ${pluriel(siens, 'critère noté', 'critères notés')}` : 'un par critère noté'
+    return { ...carte, detail: `${combien}, ${parCritere}`, source: sourceDeCarte(acheteur.source, voir) }
+  }
   const dontSiens = siens < ids.length ? `dont ${siens} de l’acheteur` : ids.length > 1 ? 'ceux de l’acheteur' : 'celui de l’acheteur'
   return { ...carte, detail: `${combien}, ${dontSiens}`, source: sourceDeCarte(acheteur.source, voir) }
 }

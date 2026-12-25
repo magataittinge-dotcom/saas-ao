@@ -39,8 +39,7 @@ ANNONCES = [
          '-\n Un compte rendu établi après la reconnaissance du chantier. \n-\n Un programme des travaux donnant la durée des \n'
          'grandes phases du chantier. \nLa signature des documents n’est pas demandée au dépôt des plis (candidature \net offre). \n'
          '10. ARTICLE 9 – JUGEMENT DES CANDIDATURES ET DES OFFRES : \n'),
-     ["Des schémas d'ensemble et de détail illustrant la proposition",
-      "Des précisions sur l'origine des principales fournitures et, le cas échéant, les coordonnées des fabricants retenus",
+     ["Des précisions sur l'origine des principales fournitures et, le cas échéant, les coordonnées des fabricants retenus",
       'Un compte rendu établi après la reconnaissance du chantier',
       'Un programme des travaux donnant la durée des grandes phases du chantier']),
     ('en particulier, il devra être joint', (

@@ -15,6 +15,7 @@ URL = f"/api/projects/{PID}/plan-memoire"
 CRITERES = [{"nom": "Valeur technique", "poids": 60, "sous_criteres": [
     {"nom": "Gestion et valorisation des déchets", "poids": 30}, {"nom": "Moyens humains et matériels", "poids": 30}]},
     {"nom": "Prix", "poids": 40}]
+NOTES = ["Gestion et valorisation des déchets", "Moyens humains et matériels"]     # un chapitre chacun, quand la liste du règlement les tait
 
 RC = ("Article 5. Le mémoire technique comprendra :\n- la présentation de l'organisation du chantier ;\n"
       "- un zorglub quantique inventé ;\nArticle 6. Jugement.")
@@ -190,10 +191,10 @@ def test_quelle_piece_donne_le_plan(client, db_session, test_org):
     _piece(db_session, "cctp", "CCTP.pdf", RC_TROIS.replace("la méthodologie", "les fiches techniques"), ["all"])
     assert _titres(client.get(URL)) == []
     _piece(db_session, "rc", "RC 2.pdf", RC_TROIS, ["all"])
-    assert _titres(client.get(URL)) == ["Méthodologie", "Références", "Planning"]
+    assert _titres(client.get(URL)) == ["Méthodologie", "Références", "Planning", *NOTES]
     _piece(db_session, "additif", "Additif n°1.pdf", RC_TROIS.replace("les références", "les moyens humains"), ["all"])
     _piece(db_session, "additif", "Additif n°2.pdf", RC_TROIS.replace("les références", "les moyens matériels"), ["all"])
-    assert _titres(client.get(URL)) == ["Méthodologie", "Moyens matériels", "Planning"]
+    assert _titres(client.get(URL)) == ["Méthodologie", "Moyens matériels", "Planning", NOTES[0]]
     _piece(db_session, "cadre_reponse", "Cadre.docx", CADRE, ["all"])
     _piece(db_session, "cadre_reponse", "Cadre lot 2.docx", CADRE.replace("Planning", "Qualité"), ["2"])
     assert _titres(client.get(URL)) == ["Mode opératoire", "Moyens humains et matériels", "Planning"]

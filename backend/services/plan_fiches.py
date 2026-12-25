@@ -20,7 +20,7 @@ from typing import Any, NamedTuple, Optional
 
 from services.accords import accord
 from services.corps_metier import classer
-from services.memoire_criteres import _COURANTES, _racines, _racines_precises, _est_prix
+from services.memoire_criteres import _COURANTES, _est_prix, _racines, _racines_precises, id_du_critere
 from services.nom_client import nom_du_client
 from services.plan_memoire import _theme_de, chapitres_du_plan, demandes
 from services.structure_memoire import numeroter
@@ -273,7 +273,7 @@ def pour_generation(plan: list[dict], rattachement: dict, moyens: Moyens = Moyen
         partie = {
             "partie": p["partie"], "sous_cle": p["cle"].split(".", 1)[1], "titre": p["titre"],
             "ajout": ".ajout_" in p["cle"],
-            "criteres": [{"nom": s["nom"], "poids": s["poids"]} for s in rattachement["par_partie"].get(p["cle"], [])],
+            "criteres": [{"id": id_du_critere(s["critere"], s["nom"]), "nom": s["nom"], "poids": s["poids"]} for s in rattachement["par_partie"].get(p["cle"], [])],
             "lignes": lignes(p["cle"]),
             "voulu": texte_libre_propre((p.get("fiche") or {}).get("voulu")),
             "demandes": [mots(d) for d in par_partie.get(p["cle"], [])],
