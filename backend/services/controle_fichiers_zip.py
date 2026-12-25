@@ -28,10 +28,12 @@ import unicodedata
 import zipfile
 from collections import OrderedDict
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable, Optional, Union
 
+from services import extraction_processus
 from services.docx_exporter import _A_COMPLETER_RE
+from services.pdfium_processus import TravailPdfiumEchoue
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +48,7 @@ CHEMIN_MAX = 150                      # caractères, chemin et nom compris (mêm
 _PERMIS = re.compile(r"[A-Za-z0-9._\-]")
 _LECTURE_MAX = 60_000_000             # octets décompressés lus pour chercher le texte d'un fichier
 # P2-3 (relecture du 12/11) — 30 pages lues au plus par formulaire, comme le contrôle du dépôt (B7,
-# routers/candidature.py `_controler_pdf_rempli`) : un formulaire rempli fait quelques pages ; 300 pages relues à
-# chaque appel, dans le processus de l'API et sous le verrou de PDFium, coûtaient sans rien apporter.
+# `formulaires_remplis.controler`) : un formulaire rempli fait quelques pages.
 _PAGES_MAX = 30
 # Comptes de « [À COMPLÉTER » par page, par fichier sur disque (chemin, taille, date de modification en ns, extension
 # du nom dans le ZIP) : un fichier inchangé n'est pas relu à chaque ouverture de « Avant de déposer ». Rien que des
@@ -152,20 +153,17 @@ def _controle_nom(chemin: str) -> list[dict]:
     return lignes
 
 
-def _textes_par_page(nom: str, octets: bytes) -> list[str]:
-    """Le texte d'un fichier, par page pour un PDF (une seule « page » sinon). Vide si illisible."""
-    bas = nom.lower()
+def _textes_par_page(nom: str, source: Union[bytes, Path]) -> Optional[list[str]]:
+    """Le texte d'un fichier, par page pour un PDF (une seule « page » sinon), lu hors de l'API. Vide si illisible ; None : le
+    serveur est occupé, à relire la prochaine fois."""
     try:
-        if bas.endswith(".pdf"):
-            from services.pdf_lecture import lire_document
-            return lire_document(octets, max_pages=_PAGES_MAX).pages
-        if bas.endswith((".docx", ".doc", ".odt", ".xlsx", ".xlsm", ".xls", ".ods", ".txt")):
-            from services.document_processor import DocumentProcessor
-            texte, _pages, _avertissement = DocumentProcessor().extract_ex(octets, nom)
-            return [texte]
+        return extraction_processus.pages_du_fichier(source, nom, _PAGES_MAX)
+    except TravailPdfiumEchoue as echec:
+        logger.info("Contrôle B9 : texte non lu (%s)", echec.raison)
+        return None if echec.raison == "attente" else []
     except Exception as exc:   # un fichier illisible n'empêche jamais le contrôle des autres
         logger.info("Contrôle B9 : texte non lu (%s)", type(exc).__name__)
-    return []
+        return []
 
 
 class _CacheComptes:
@@ -194,8 +192,9 @@ class _CacheComptes:
 _CACHE = _CacheComptes()
 
 
-def _comptes_par_page(chemin: str, octets: bytes) -> tuple[int, ...]:
-    return tuple(len(_A_COMPLETER_RE.findall(t or "")) for t in _textes_par_page(chemin, octets))
+def _comptes_par_page(chemin: str, source: Union[bytes, Path]) -> Optional[tuple[int, ...]]:
+    textes = _textes_par_page(chemin, source)
+    return None if textes is None else tuple(len(_A_COMPLETER_RE.findall(t)) for t in textes)
 
 
 def _ligne_a_completer(chemin: str, comptes: tuple[int, ...]) -> Optional[dict]:
@@ -215,12 +214,12 @@ def _ligne_a_completer(chemin: str, comptes: tuple[int, ...]) -> Optional[dict]:
 @dataclass(frozen=True)
 class FichierAControler:
     """Un fichier qui part dans le dossier : son chemin dans le ZIP, sa taille (None : inconnue avant l'export,
-    le mémoire généré), et de quoi lire ses octets quand son texte doit être cherché (None : pas lu). ``cle`` : son
+    le mémoire généré), et ce qui le donne, octets ou chemin, quand son texte doit être cherché (None : pas lu). ``cle`` : son
     identité sur disque (chemin absolu, taille, date de modification) pour ne pas le relire inchangé ; None : pas de
     cache (archive en mémoire)."""
     chemin: str
     taille: Optional[int] = None
-    lire: Optional[Callable[[], bytes]] = None
+    lire: Optional[Callable[[], Union[bytes, Path]]] = None
     cle: Optional[tuple] = None
 
 
@@ -235,13 +234,8 @@ def controler_fichiers(fichiers: Iterable[FichierAControler], limite: Optional[d
             cle = (*f.cle, f.chemin.lower().rsplit(".", 1)[-1]) if f.cle is not None else None
             comptes = _CACHE.lire(cle) if cle is not None else None
             if comptes is None:
-                try:
-                    octets = f.lire()
-                except OSError as exc:
-                    logger.info("Contrôle B9 : fichier non lu (%s)", type(exc).__name__)
-                    octets = b""
-                comptes = _comptes_par_page(f.chemin, octets) if octets else ()
-                if cle is not None and octets:
+                comptes = _comptes_par_page(f.chemin, f.lire())
+                if cle is not None and comptes is not None:
                     _CACHE.poser(cle, comptes)
             ligne = _ligne_a_completer(f.chemin, comptes) if comptes else None
             if ligne:

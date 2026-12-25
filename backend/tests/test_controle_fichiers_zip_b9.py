@@ -247,6 +247,24 @@ def test_p2_3_un_fichier_inchange_n_est_pas_relu(monkeypatch):
     assert len(lectures) == 4                                   # sans clé (ZIP en mémoire) : jamais de cache
 
 
+@pytest.mark.parametrize("raison, relu", [("attente", True), ("delai", False)])
+def test_un_serveur_occupe_se_relit_un_fichier_piege_jamais(monkeypatch, raison, relu):
+    from services import controle_fichiers_zip as cfz
+    from services.pdfium_processus import TravailPdfiumEchoue
+    monkeypatch.setattr(cfz, "_CACHE", type(cfz._CACHE)())
+    demandes = []
+
+    def lecture(*a):
+        demandes.append(a)
+        if len(demandes) == 1:
+            raise TravailPdfiumEchoue(raison)
+        return ["Nom : [À COMPLÉTER : nom]"]
+    monkeypatch.setattr(cfz.extraction_processus, "pages_du_fichier", lecture)
+    fichier = cfz.FichierAControler("D/01_DC1.pdf", 10, lambda: b"%PDF", ("/u/DC1.pdf", 10, 1))
+    assert [len(cfz.controler_fichiers([fichier])) for _ in range(3)] == ([0, 1, 1] if relu else [0, 0, 0])
+    assert len(demandes) == (2 if relu else 1)
+
+
 def test_p2_3_la_route_ne_relit_pas_un_formulaire_inchange(client, db_session, test_org, uploads, monkeypatch):
     from services import controle_fichiers_zip as cfz
     monkeypatch.setattr(cfz, "_CACHE", type(cfz._CACHE)())

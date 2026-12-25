@@ -1,10 +1,9 @@
-"""B7 — contrôle d'un formulaire rempli déposé en PDF (DC1, DC2, acte d'engagement…).
+"""B7 — contrôle d'un formulaire rempli (DC1, DC2, acte d'engagement…), en PDF ou dans un format de traitement de texte.
 
-Avant : n'importe quel PDF importé comme formulaire rempli comptait « prêt » sans contrôle (RECETTE-OZCAN, détail
-« 1 prête sans contrôle »). Désormais, le texte lu dans le PDF au moment du dépôt doit contenir la raison sociale OU
-le SIRET de l'entreprise (profil « Mon entreprise ») ; sinon la ligne passe « À relire ». Un scan sans texte passe
-« À relire » aussi. Simple recoupement de chaînes, aucune règle juridique, aucune IA ; jamais bloquant (le fichier
-part dans le dossier). Le texte lu n'est pas conservé : une pièce remplie par l'entreprise n'est jamais une source.
+Le texte lu au moment du dépôt doit contenir la raison sociale OU le SIRET de l'entreprise (profil « Mon entreprise ») ;
+sinon la ligne passe « À relire ». Un scan sans texte passe « À relire » aussi. Simple recoupement de chaînes, aucune
+règle juridique, aucune IA ; jamais bloquant (le fichier part dans le dossier). Le texte lu n'est pas conservé : une
+pièce remplie par l'entreprise n'est jamais une source.
 
 Fonction pure, testée sans base : ``controle_formulaire_rempli``.
 """
@@ -25,11 +24,12 @@ _FORMES = frozenset({
     "ei", "eirl", "gie", "sem", "scic",
 })
 
-MOTIF_SANS_TEXTE = ("Le texte de ce PDF ne se lit pas (scan ou image) : relisez-le avant le dépôt pour vérifier "
-                    "qu’il est bien rempli au nom de votre entreprise.")
+_A_VERIFIER = "relisez-le avant le dépôt pour vérifier qu’il est bien rempli au nom de votre entreprise."
+MOTIF_SANS_TEXTE = f"Le texte de ce fichier ne se lit pas (scan, image ou fichier protégé) : {_A_VERIFIER}"
+MOTIF_NON_LU = f"Synorix n’a pas pu ouvrir ce fichier : {_A_VERIFIER}"
 MOTIF_PROFIL = ("Renseignez votre raison sociale ou votre SIRET dans « Mon entreprise » : Synorix pourra alors "
                 "vérifier que ce formulaire est rempli à votre nom. En attendant, relisez-le avant le dépôt.")
-MOTIF_AUTRE_NOM = ("Ni votre raison sociale ni votre SIRET n’apparaissent dans le texte de ce formulaire : "
+MOTIF_AUTRE_NOM = ("Synorix n’a trouvé ni votre raison sociale ni votre SIRET dans le texte de ce formulaire : "
                    "relisez-le avant le dépôt.")
 
 
@@ -67,9 +67,11 @@ def contient_siret(texte: str, siret: Optional[str]) -> bool:
     return re.search(rf"(?<!\d){chiffres}(?!\d)", _chiffres_colles(texte)) is not None
 
 
-def controle_formulaire_rempli(texte: str, *, raison_sociale: str, siret: Optional[str]) -> Optional[str]:
+def controle_formulaire_rempli(texte: Optional[str], *, raison_sociale: str, siret: Optional[str]) -> Optional[str]:
     """``None`` si le formulaire porte la raison sociale ou le SIRET de l'entreprise ; sinon le motif « À relire »
-    à afficher (une phrase, sans « manquant », « incomplet » ni « absent »)."""
+    à afficher (une phrase, sans « manquant », « incomplet » ni « absent »). ``texte`` à None : sa lecture a échoué."""
+    if texte is None:
+        return MOTIF_NON_LU
     if len(re.sub(r"\s", "", texte or "")) < _TEXTE_MINIMAL:
         return MOTIF_SANS_TEXTE
     nom_connu = len(_nom_sans_forme(raison_sociale).replace(" ", "")) >= 3

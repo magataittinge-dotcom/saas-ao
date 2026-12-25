@@ -170,6 +170,19 @@ def test_un_fichier_se_lit_page_par_page_ou_d_un_seul_tenant(tmp_path, appels, p
     assert appels == ["lire_un_fichier"] * 4
 
 
+@pytest.mark.parametrize("nom", ["DC1.pdf", "DC1.docx"])
+def test_un_formulaire_rempli_se_lit_dans_le_processus(tmp_path, appels, monkeypatch, nom):
+    """Au dépôt comme avant de déposer : PDFium lisait ces fichiers dans l'API."""
+    from services import controle_fichiers_zip, formulaires_remplis
+    texte = "Candidat : Bocage Construction [À COMPLÉTER : SIRET]"
+    chemin = tmp_path / nom
+    chemin.write_bytes(pdf_texte([texte]) if nom.endswith("pdf") else _docx(texte))
+    assert formulaires_remplis.controler(chemin, "dc1_template", raison_sociale="Bocage Construction", siret=None) is None
+    [ligne] = controle_fichiers_zip.controler_fichiers([controle_fichiers_zip.FichierAControler(f"01_{nom}", 10, lambda: chemin)])
+    assert ligne["nombre"] == 1
+    assert appels == ["lire_un_fichier"] * 2
+
+
 @pytest.mark.asyncio
 async def test_un_serveur_occupe_demande_de_reessayer(db_session, test_org, test_user, monkeypatch):
     def occupe(*a, **k):
