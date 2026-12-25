@@ -457,6 +457,7 @@ export default function StepMemoire({ project }: Props) {
           <SectionEtape titre="Vos informations pour ce mémoire">
             <FormulaireMemoire
               projectId={project.id}
+              delaiDuDossier={champsCritiques?.fields.delai_execution?.value}
               variables={variables}
               onVariables={setSaisie}
               onPreflight={handlePreflightChange}

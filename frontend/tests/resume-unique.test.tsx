@@ -59,7 +59,7 @@ test('V3 : plus de tuile « Pénalités de retard » ; la décision ne garde qu�
   const decision = sansCommentaires(lire('src/components/project/SynorixScoreCard.tsx'))
   assert.match(decision, /Voir les pénalités/)
   assert.match(decision, /voirTresorerie/)
-  assert.match(decision, /comp\.id === PENALITES \? \(/, 'la ligne des pénalités n’affiche pas son explication chiffrée')
+  assert.match(decision, /comp\.id === PENALITES && comp\.statut !== 'non_evaluable' \? \(/, 'relevées, la ligne des pénalités n’affiche pas son explication chiffrée')
   const tresorerie = sansCommentaires(lire('src/components/project/TresorerieCard.tsx'))
   assert.match(tresorerie, /id=\{ID_TRESORERIE\}/, 'le bloc porte l’ancre vers laquelle le lien mène')
   assert.match(tresorerie, /voirTresorerie = \(\): void => allerA\(ID_TRESORERIE\)/)

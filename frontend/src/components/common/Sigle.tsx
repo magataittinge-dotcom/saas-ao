@@ -65,7 +65,8 @@ export function Sigle({ code, majuscule = false }: Props) {
   useEffect(() => () => portee?.liberer(code, id), [portee, code, id])
   const [ouvert, setOuvert] = useState(false)
 
-  const developpe = majuscule ? entree.developpe.charAt(0).toUpperCase() + entree.developpe.slice(1) : entree.developpe
+  const nom = entree.dansUnePhrase ?? entree.developpe
+  const developpe = majuscule ? nom.charAt(0).toUpperCase() + nom.slice(1) : nom
   const bouton = (
     <TooltipProvider delayDuration={150}>
       <Tooltip open={ouvert} onOpenChange={setOuvert}>

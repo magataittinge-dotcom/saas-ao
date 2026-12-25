@@ -40,7 +40,7 @@ from services import activite_ao, additifs, borne_analyse, pipeline_tracker, quo
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
-from services.exigences_du_lot import du_lot
+from services.exigences_du_lot import du_lot, part_du_lot
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
@@ -972,10 +972,11 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
     et la date de remise suit le dossier. Rend les exigences écrites."""
     # Lieu d'exécution : gardé seulement s'il est sourcé dans le RC ou le CCAP
     # (contrôle sans IA) ; sinon écarté, la carte ne montre que le siège.
+    from services.critical_fields import accorder_visite
     from services.lieu_chantier import controler_infos_marche
     project = db.query(Project).filter(Project.id == project_id).one()
     docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
-    infos = controler_infos_marche(infos, docs, project.maitre_ouvrage)
+    infos = accorder_visite(controler_infos_marche(infos, docs, project.maitre_ouvrage) or {}, docs)
     jusque_la, remise = du_dossier(project), echeance_de(project)
     analyses = list(project.critical_fields or {})
     if analyses:
@@ -1173,6 +1174,15 @@ def _empreinte_des_pieces(db: Session, project_id: str) -> list:
 
 
 def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = False) -> dict:
+    """Les champs critiques du dossier, le délai réduit à celui du lot ouvert : « lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines »."""
+    champs = _champs_du_dossier(db, project, avec_pages)
+    delai = champs.get("delai_execution") or {}
+    if not delai.get("value"):
+        return champs
+    return {**champs, "delai_execution": {**delai, "value": part_du_lot(delai["value"], project.selected_lot, project.lots_detectes)}}
+
+
+def _champs_du_dossier(db: Session, project: Project, avec_pages: bool) -> dict:
     """Champs critiques du lot courant, sans écrire : ceux rangés par l'analyse, sinon calculés depuis
     infos_marche/criteres + RC/CCAP ; `avec_pages` : la page des sources pas encore cherchée l'est (PDF)."""
     from services.critical_fields import champs_ranges, cle_lot
@@ -1288,7 +1298,7 @@ def get_synorix_score(
         Document.organization_id == user.organization_id,
         Document.deleted_at.is_(None),
     ).all()
-    compliance_items = requete_exigences_du_dossier(db, project).all()
+    compliance_items = requete_exigences_du_dossier(db, project).order_by(ComplianceItem.created_at, ComplianceItem.id).all()
 
     result = build_score(
         memoire_config=memoire_config,

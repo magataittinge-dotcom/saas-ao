@@ -7,7 +7,7 @@ import re
 from types import SimpleNamespace
 
 
-from services.critical_fields import _find_in_docs, _PENALITE_CTX
+from services.critical_fields import _find_in_docs
 from services.extrait import extrait_lisible, extraits_lisibles
 from services.tresorerie import build_tresorerie
 
@@ -158,6 +158,6 @@ def test_la_fenetre_est_centree_sur_le_fait_malgre_les_ligatures():
     """« ﬀ » devient « ff » dans le texte normalisé : sans correspondance des positions, la fenêtre montrée tombait
     avant le fait (une ligature = un caractère de décalage ; trente lignes en décalent des dizaines)."""
     doc = SimpleNamespace(type="ccap", file_name="CCAP_invente.pdf", extracted_text=CCAP_INVENTE)
-    m, source = _find_in_docs([doc], _PENALITE_CTX, ("ccap",))
+    m, source = _find_in_docs([doc], re.compile(r"penalite[^.]{0,200}?\d+ € ht par jour"), ("ccap",))
     assert m is not None
     assert "150 € HT par jour" in source["excerpt"]

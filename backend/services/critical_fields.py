@@ -20,11 +20,12 @@ front ouvre alors le document avec surlignage de l'excerpt.
 import re
 import unicodedata
 from bisect import bisect_right
+from collections.abc import Iterable, Iterator
 from datetime import date
 from functools import lru_cache
 from typing import List, Optional
 
-from models.project import types_portant
+from models.project import TEXTE_PROVISOIRE, types_portant
 
 _MONTHS_FR = {
     "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
@@ -151,26 +152,45 @@ def _position_d_origine(text: str, k: int) -> int:
     return k - ecart
 
 
-def _find_in_docs(docs: List, pattern: re.Pattern, doc_types=("rc", "ccap")):
-    """Première occurrence du motif dans les documents ciblés, dans l'ordre de `doc_types` : le CCAP fixe les pénalités, le règlement les
-    critères, quel que soit celui qu'on a déposé en premier.
-
-    Retourne (match, source_dict) ou (None, None). Les docs RC/CCAP, seuls ou
-    réunis à d'autres pièces, sont scannés chacun sur son texte débarrassé des accents."""
+def textes_normalises(docs: Iterable, doc_types: Iterable[str]) -> Iterator[tuple]:
+    """(pièce, son texte, le même en minuscules sans accents) pour chaque pièce lue, seule ou réunie à d'autres, dans l'ordre de `doc_types` :
+    le CCAP fixe les pénalités, le règlement les critères, quel que soit celui qu'on a déposé en premier."""
     ordre = list(dict.fromkeys(type_ for piece in doc_types for type_ in types_portant(piece)))
     for doc in sorted((d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
         text = getattr(doc, "extracted_text", None) or ""
-        if not text or text.startswith("[document volumineux"):
-            continue
-        norm = _strip_accents(text.lower())
-        m = pattern.search(norm)
-        if m:
-            return m, {
-                "document": doc.file_name,
-                "page": None,  # frontières de pages non conservées dans le texte
-                "excerpt": _excerpt_around(text, _position_d_origine(text, m.start()),
-                                           _position_d_origine(text, max(m.start(), m.end() - 1)) + 1),
-            }
+        if text and not text.startswith(TEXTE_PROVISOIRE):
+            yield doc, text, _strip_accents(text.lower())
+
+
+def source_du_passage(doc, text: str, debut: int, fin: int) -> dict:
+    """La source d'un fait lu entre ces deux rangs du texte normalisé. Pas de page : le texte n'en garde pas les frontières."""
+    return {"document": doc.file_name, "page": None,
+            "excerpt": _excerpt_around(text, _position_d_origine(text, debut), _position_d_origine(text, max(debut, fin - 1)) + 1)}
+
+
+# « 4-1- DELAI D'EXECUTION DES TRAVAUX 14 », « ARTICLE 4 ........ 6 » : une ligne du sommaire annonce un sujet, elle ne dit rien.
+_POINTS_DE_CONDUITE = re.compile(r"[.…_·]{4}|(?:\. ){4}")
+_FOLIO = re.compile(r"[^\d\s][ \t]+\d{1,3}\s*$")
+
+
+def _au_sommaire(norm: str, rang: int) -> bool:
+    """La ligne porte des points de conduite, ou finit par un folio comme l'une de ses voisines."""
+    avant, apres = norm[max(0, rang - 400):rang].split("\n"), norm[rang:rang + 400].split("\n")
+    ligne = avant[-1] + apres[0]
+    voisines = avant[-2:-1] + apres[1:2]
+    return bool(_POINTS_DE_CONDUITE.search(ligne) or _FOLIO.search(ligne) and any(_FOLIO.search(v) for v in voisines))
+
+
+def _find_in_docs(docs: List, pattern: re.Pattern, doc_types=("rc", "ccap")):
+    """Première occurrence du motif dans les documents ciblés, dans l'ordre de `doc_types` ; celle du sommaire à défaut d'une autre.
+
+    Retourne (match, source_dict) ou (None, None)."""
+    for doc, text, norm in textes_normalises(docs, doc_types):
+        m = premiere = pattern.search(norm)
+        while m and _au_sommaire(norm, m.start()):
+            m = pattern.search(norm, m.start() + 1)            # la clause elle-même peut commencer dans la fin de ce passage
+        if m := m or premiere:
+            return m, source_du_passage(doc, text, *m.span())
     return None, None
 
 
@@ -206,21 +226,74 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
     return _heure_ecrite(m) if m and m.start() - anchor_end < 30 else None
 
 
-_PLAFOND_CTX = re.compile(
-    r'(?:plafonn?\w*|plafond)[^.]{0,80}?(\d{1,2}(?:[.,]\d{1,2})?)\s*%',
-    re.DOTALL,
-)
+_PIECES_DU_DELAI = ("ccap", "rc", "AE")
+_DUREE = re.compile(r"(\d{1,3})\s*(?:(?:a|et|ou|-|–)\s*(\d{1,3})\s*)?(mois|semaine|jour)")
+_DU_DELAI, _D_UN_AUTRE = re.compile(r"\b(?:delais?|durees?)\b"), re.compile(r"\b(?:validite|paiement|garantie|parfait|preparation|questions?|remise|offres?)\b")
 
-_PENALITE_CTX = re.compile(
-    r'penalite[^.]{0,200}?(\d[\d\s.,/]*\s*(?:€|euros?)\s*(?:ht\s*)?(?:par|/)\s*jour|1\s*/\s*\d{3,4})',
-    re.DOTALL,
-)
+
+def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
+    """Le passage qui donne cette durée après avoir parlé d'un délai : « 12 mois » est aussi l'âge d'une garantie, et l'IA écrit « 8 à 12 semaines »
+    ce que le règlement range dans un tableau (« 8 semaines 12 semaines »). À défaut, la clause du délai qui en donne un, écrit en lettres."""
+    if duree := _DUREE.search(_strip_accents(valeur.lower())):
+        bas, haut, unite = duree.groups()
+        ecrite = re.compile(rf"\b0?{bas}\b" + (rf"[^.;]{{0,24}}?\b0?{haut}\b" if haut else "") + rf"\s*(?:\([^)\n]{{1,20}}\)\s*)?{unite}")
+        for doc, text, norm in textes_normalises(docs, _PIECES_DU_DELAI):
+            for m in ecrite.finditer(norm):
+                avant = norm[max(0, m.start() - 300):m.start()]
+                if _DU_DELAI.search(avant) and not _D_UN_AUTRE.search(avant[-60:]):
+                    return source_du_passage(doc, text, *m.span())
+    return (_locate_value(docs, valeur, _PIECES_DU_DELAI)
+            or _find_in_docs(docs, re.compile(r"delai\s+d\W{0,2}execution[^.]{0,120}?\b(?:mois|semaines?|jours?)\b"), _PIECES_DU_DELAI)[1])
+
+
+def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None) -> dict:
+    """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
+    valeur (« non mentionnée » en est une), et une source quand une pièce en parle."""
+    from services import additifs, visite
+    dite = infos.get("visite_site") or {}
+    details, visite_date = dite.get("details") or "", dite.get("date")
+    oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
+    jour_dit = parse_french_date(visite_date or "") or parse_french_date(details)
+    lue, jour_lu, source, au_reglement = visite.du_dossier(docs, jour, jour_dit)
+    lue = lue or visite.lire(details)
+    jour_dit = jour_lu or jour_dit
+    visite_date = jour_dit.isoformat() if jour_dit else visite_date
+    notee = _visite_notee(criteres)
+    if oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
+        statut = "obligatoire"
+    elif lue and lue.statut == "aucune" and not visite_date:
+        statut = "aucune"
+    else:
+        statut = "facultative" if lue or details or visite_date or notee else "non_mentionnee"
+    confirmee = additifs.source(infos, "visite_site.obligatoire")
+    valeur = {"statut": statut, "date": visite_date}
+    if statut == "facultative" and notee:                 # personne n'y oblige, mais ne pas la faire coûte des points
+        valeur["notee"] = True
+    if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent
+        valeur["reglement"] = au_reglement.dit
+    else:
+        source = additifs.source(infos, "visite_site.date") or confirmee or source
+    return {"value": valeur, "source": source}
+
+
+def _visite_notee(criteres: Optional[list]) -> bool:
+    """Un critère ou un sous-critère porte sur la visite : « Visite sur site (4 points) »."""
+    notes = [n for c in criteres or [] if isinstance(c, dict) for n in (c, *(c.get("sous_criteres") or [])) if isinstance(n, dict)]
+    return any(re.search(r"\bvisites?\b", _strip_accents(str(n.get("nom") or "").lower())) for n in notes)
+
+
+def accorder_visite(infos: dict, docs: List) -> dict:
+    """Les faits du marché, la visite dite obligatoire quand une pièce l'écrit : l'IA l'a parfois lue facultative, et l'écran disait déjà le contraire."""
+    dite = infos.get("visite_site") or {}
+    if dite.get("obligatoire") or _visite(infos, docs, None)["value"]["statut"] != "obligatoire":
+        return infos
+    return {**infos, "visite_site": {"details": None, "date": None, **dite, "obligatoire": True}}
 
 
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs, date_questions, remise, visite
+    from services import additifs, date_questions, penalites, remise
     infos = infos_marche or {}
 
     # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
@@ -250,28 +323,6 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     elif raw_questions and not dite:                                          # « dix jours avant »
         questions_value, questions_source = raw_questions, _locate_value(docs, raw_questions)
 
-    # ── Visite de site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre ──
-    dite = infos.get("visite_site") or {}
-    details, visite_date = dite.get("details") or "", dite.get("date")
-    oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
-    jour_dit = parse_french_date(visite_date or "") or parse_french_date(details)
-    lue, jour_lu, visite_source, au_reglement = visite.du_dossier(docs, jour, jour_dit)
-    lue = lue or visite.lire(details)
-    jour_dit = jour_lu or jour_dit
-    visite_date = jour_dit.isoformat() if jour_dit else visite_date
-    if oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
-        statut = "obligatoire"
-    elif lue and lue.statut == "aucune" and not visite_date:
-        statut = "aucune"
-    else:
-        statut = "facultative" if lue or details or visite_date else "non_mentionnee"
-    confirmee = additifs.source(infos, "visite_site.obligatoire")
-    visite_value = {"statut": statut, "date": visite_date}
-    if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent
-        visite_value["reglement"] = au_reglement.dit
-    else:
-        visite_source = additifs.source(infos, "visite_site.date") or confirmee or visite_source
-
     # ── Critères de notation (analyse) ───────────────────────────────────────
     criteres_value = criteres_jugement or None
     criteres_source = additifs.source(infos, additifs.CRITERES)
@@ -281,39 +332,21 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         )
 
     # ── Pénalités : montant/jour + plafond ───────────────────────────────────
-    penalites_value = None
-    penalites_source = additifs.source(infos, "penalites_retard")
-    retard = infos.get("penalites_retard")
-    if not retard:
-        m, source = _find_in_docs(docs, _PENALITE_CTX, doc_types=("ccap", "rc"))
-        if m:
-            retard = " ".join(m.group(1).split())
-            penalites_source = source
-    plafond = None
-    m, plafond_source = _find_in_docs(docs, _PLAFOND_CTX, doc_types=("ccap", "rc"))
-    if m:
-        plafond = f"{m.group(1)} % du montant du marché"
-    if retard or plafond:
-        penalites_value = {"retard": retard, "plafond": plafond}
-        penalites_source = penalites_source or plafond_source or _locate_value(docs, retard or "", ("ccap", "rc"))
+    penalites_value = penalites_source = None
+    lues = penalites.du_dossier(docs, infos.get("penalites_retard"))
+    retard = infos.get("penalites_retard") or lues.retard
+    if retard or lues.plafond:
+        penalites_value = {"retard": retard, "plafond": lues.plafond and f"{lues.plafond} du montant du marché"}
+        penalites_source = additifs.source(infos, "penalites_retard") or lues.source or lues.source_du_plafond or _locate_value(docs, retard or "", ("ccap", "rc"))
 
     # ── Délai d'exécution ─────────────────────────────────────────────────────
     delai_value = infos.get("duree_marche") or None
-    delai_source = additifs.source(infos, "duree_marche") or _locate_value(docs, delai_value or "", ("ccap", "rc"))
-    if delai_source is None and delai_value:
-        m, delai_source = _find_in_docs(
-            docs, re.compile(r'delai\s+d[\'e]\s*execution[^.]{0,120}'), ("ccap", "rc"),
-        )
+    delai_source = additifs.source(infos, "duree_marche") or (_source_du_delai(docs, delai_value) if delai_value else None)
 
     return {
         "date_limite_remise": _field(remise_value, remise_source),
         "date_limite_questions": _field(questions_value, questions_source),
-        "visite_site": {
-            # La visite a toujours une valeur (statut non_mentionnee est une
-            # information en soi) mais une source uniquement si mentionnée.
-            "value": visite_value,
-            "source": visite_source,
-        },
+        "visite_site": _visite(infos, docs, jour, criteres_jugement),
         "criteres": _field(criteres_value, criteres_source),
         "penalites": _field(penalites_value, penalites_source),
         "delai_execution": _field(delai_value, delai_source),

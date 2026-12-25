@@ -1,0 +1,99 @@
+"""Les pénalités de retard d'exécution, lues dans le CCAP ou le règlement, et leur plafond.
+
+Un CCAP en prévoit dix : pour un document remis en retard, une absence en réunion, une carte professionnelle oubliée. Une seule court chaque
+jour où le chantier dépasse son délai, et c'est elle qui pèse : la première venue disait « 100 € par jour » là où le marché en prend un
+millième. Quand aucune ne se dit du délai des travaux, rien n'est rendu."""
+import re
+from collections.abc import Collection
+from typing import NamedTuple, Optional
+
+from services.critical_fields import source_du_passage, textes_normalises
+
+_MONTANT = re.compile(r"(?<![\d/.,])(?:(?P<euros>\d[\d .\u00a0]{0,14}(?:,\d{1,2})?)\s?(?:€|euros?\b)(?P<ht>\s?(?:ht\b|h\.\s?t))?"
+                      r"|1\s?/\s?(?P<part>\d[\d .\u00a0]{1,6}\d)|(?P<pour>\d(?:[.,]\d{1,3})?)\s?%)")
+_FIN_DE_PHRASE = re.compile(r"(?<!\bart)(?<!\bc\.c\.a\.g)[.;](?=\s)|\n\s*\n")
+_AVANT, _APRES = 420, 200                       # en signes : la phrase autour du montant
+_JOUR = re.compile(r"\bjour(?:s|nalieres?)?\b")
+_RETARD = re.compile(r"\b(?:retards?|delais?|depassement)\b")
+_DES_TRAVAUX = re.compile(r"\bretards?\b[^.;]{0,30}\b(?:execution|achevement|livraison|travaux)\b|\bdelais?\s+(?:contractuels?|globa\w+|d.\s?execution)\b"
+                          r"|\bdate\s+(?:limite\s+)?(?:d.achevement|de livraison)\b|\bdepassement\b[^.;]{0,25}\bdelais?\b|\bcalendrier detaille\b")
+_D_AUTRE_CHOSE = re.compile(r"\b(?:documents?|plans?|doe|reunions?|absences?|cartes?|securite|proprete|nettoyage|repliement|paracheve\w+|attestations?"
+                            r"|interpret\w+|dissimul\w+|information|infractions?|sous.?trait\w*|levee|insertion)\b|(?<!sous )\breserves\b")
+_D_UNE_ETAPE = re.compile(r"\bpartie d.ouvrage|\btaches?\b|\bintermediaires?\b")
+_PLAFOND = re.compile(r"\b(?:plafon\w*|limite(?:e?s?)\s+a|exceder?|depasser)\b[^.;%]{0,80}?(\d{1,2}(?:[.,]\d{1,2})?)\s?%")
+
+
+class Penalites(NamedTuple):
+    retard: Optional[str] = None                # « 1/1 000 du montant du marché par jour »
+    source: Optional[dict] = None
+    plafond: Optional[str] = None               # « 10 % »
+    source_du_plafond: Optional[dict] = None
+
+
+def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
+    """Ce que le CCAP, puis le règlement, écrivent des retards du chantier. `dite` : la pénalité que l'analyse a lue, dont il faut la source."""
+    cherchee = _valeur(m) if (m := _MONTANT.search((dite or "").lower())) else None
+    retard = source = plafond = source_du_plafond = None
+    for piece, texte, norme in textes_normalises(pieces, ("ccap", "rc")):
+        lues = sorted(_lues(norme), key=lambda l: (_valeur(l[1]) != cherchee, -l[0]))
+        if lues and source is None:
+            m = lues[0][1]
+            retard, source = _dire(m), source_du_passage(piece, texte, *m.span())
+        if plafond is None and (m := _plafond(norme)):
+            plafond, source_du_plafond = f"{pourcentage(m[1])} %", source_du_passage(piece, texte, *m.span())
+    return Penalites(retard, source, plafond, source_du_plafond)
+
+
+def _lues(norme: str) -> list[tuple[int, re.Match]]:
+    """Chaque montant par jour de retard, et combien sa phrase parle du délai des travaux."""
+    lues = []
+    for m in _MONTANT.finditer(norme):
+        avant, apres = _phrase(norme, m.start(), m.end())
+        phrase = avant + m[0] + apres
+        if "penalit" in phrase and _JOUR.search(phrase) and _RETARD.search(phrase):
+            net = 2 * bool(_DES_TRAVAUX.search(phrase)) - 3 * bool(_D_AUTRE_CHOSE.search(phrase)) - bool(_D_UNE_ETAPE.search(phrase))
+            if net >= -1:
+                lues.append((net, m))
+    return lues
+
+
+def _plafond(norme: str) -> Optional[re.Match]:
+    for m in _PLAFOND.finditer(norme):
+        avant, _ = _phrase(norme, m.start(), m.end())
+        if "penalit" in avant and not re.search(r"\bavances?\b|\bretenue\b|\bdissimul", avant):
+            return m
+    return None
+
+
+def _phrase(norme: str, debut: int, fin: int) -> tuple[str, str]:
+    avant, apres = norme[max(0, debut - _AVANT):debut], norme[fin:fin + _APRES]
+    fins = [f.end() for f in _FIN_DE_PHRASE.finditer(avant)]
+    suite = _FIN_DE_PHRASE.search(apres)
+    return avant[fins[-1] if fins else 0:], apres[:suite.start() if suite else None]
+
+
+def _valeur(m: re.Match) -> tuple[str, str]:
+    """La même pour « 1/1000 » et « 1/1 000 », « 300 € » et « 300,00 € »."""
+    if m["pour"]:
+        return "pour", pourcentage(m["pour"])
+    return ("part", _entier(m["part"])) if m["part"] else ("euros", _entier(m["euros"]))
+
+
+def _entier(ecrit: str) -> str:
+    return re.sub(r"\D", "", re.sub(r"[,.]\d{1,2}\s*$", "", ecrit)).lstrip("0")
+
+
+def _dire(m: re.Match) -> str:
+    sorte, valeur = _valeur(m)
+    if sorte == "pour":
+        return f"{valeur} % du montant du marché par jour"
+    nombre = f"{int(valeur or 0):,}".replace(",", " ")
+    return f"1/{nombre} du montant du marché par jour" if sorte == "part" else f"{nombre} €{' HT' if m['ht'] else ''} par jour"
+
+
+def pourcentage(valeur: object) -> str:
+    """« 5.0 » → « 5 », « 2.50 » → « 2,5 » : un pourcentage comme on l'écrit ; un texte (« 5 à 10 ») reste tel quel."""
+    try:
+        return f"{float(str(valeur).replace(',', '.')):g}".replace(".", ",")
+    except ValueError:
+        return str(valeur)

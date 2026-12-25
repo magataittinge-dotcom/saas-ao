@@ -184,7 +184,7 @@ export interface VisiteSite {
 export type StatutVisite = 'obligatoire' | 'facultative' | 'aucune' | 'non_mentionnee'
 
 /** `reglement` : ce que le règlement écrit d'une visite qu'une autre pièce, celle de la source, exige avant l'offre. */
-export interface VisiteLue { statut: StatutVisite; date: string | null; reglement?: 'conseillée' | 'facultative' | 'aucune' }
+export interface VisiteLue { statut: StatutVisite; date: string | null; /** Un critère de jugement porte sur elle. */ notee?: boolean; reglement?: 'conseillée' | 'facultative' | 'aucune' }
 
 export interface InfosMarche {
   objet?: string

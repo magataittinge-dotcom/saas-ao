@@ -7,6 +7,10 @@ import { cartesResumeAO, pointsAVerifier, texteACopier, libelleDateQuestions, so
 import { PointsAEclaircirVue } from '@/components/project/PointsAEclaircir'
 import AVerifierAvantEngagement from '@/components/project/AVerifierAvantEngagement'
 import { BandeResume } from '@/components/etape'
+import SynorixScoreCard from '@/components/project/SynorixScoreCard'
+import FormulaireMemoire from '@/components/project/FormulaireMemoire'
+import type { Project } from '@/types'
+import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
 
 const SOURCE = { document: 'RC-demo.pdf', page: 4, excerpt: 'Les offres sont remises avant le 20 novembre 2026.' }
@@ -192,7 +196,38 @@ test('réponse de l’acheteur N jours avant la remise : « Réponses de l’a
 })
 
 // ── Mission finale (10/11) : les cartes de Décider sont celles du système ──
-test('Décider : décision, trésorerie et rétro-planning en Carte du système ; un seul aplat (l’en-tête) ; sigles expliqués (A3)', () => {
+test('Une visite que personne n’impose, mais que le règlement note, se dit notée', () => {
+  const champs = (notee: boolean) => ({ visite_site: { value: { statut: 'facultative' as const, date: null, notee }, source: null } })
+  const visite = (notee: boolean) => [
+    pointsAVerifier(champs(notee), {}, []).find((p) => p.id === 'visite')?.valeur,
+    construireCarteAO({ projet: { name: 'AO inventé' }, champs: champs(notee) }).find((f) => f.id === 'visite')?.valeur,
+  ]
+  assert.deepEqual(visite(true), ['Facultative, mais notée', 'Facultative, mais notée'])
+  assert.deepEqual(visite(false), ['Facultative', 'Facultative'])
+})
+
+test('Les pénalités : relevées, un lien vers leur seul détail ; sans montant relevé, la phrase qui le dit', () => {
+  const carte = (penalites: object) => ecran(
+    <SynorixScoreCard project={{ id: 'p1', status: 'analyzed' } as Project} onOpenSource={() => {}} onYAller={() => {}} />,
+    [[['synorix-score', 'p1'], { composantes: [{ id: 'penalites', label: 'Pénalités', action: null, profil: false, ...penalites }] }]])
+  const relevees = carte({ statut: 'warning', explication: 'Pénalités élevées au contrat : 1/1 000 par jour.', source: null })
+  assert.match(relevees, /Voir les pénalités/)
+  assert.doesNotMatch(relevees, /1\/1 000/)
+  const sans = carte({ statut: 'non_evaluable', explication: 'Aucun montant de pénalité relevé dans les pièces lues.', source: null })
+  assert.match(sans, /Aucun montant de pénalité relevé/)
+  assert.match(sans, /À confirmer par vous/)
+  assert.doesNotMatch(sans, /Voir les pénalités|Relevé dans le dossier/)
+})
+
+test('Rédiger : sous « Délai estimé », celui que le dossier donne à ce lot', () => {
+  const formulaire = (delaiDuDossier?: string | null) => ecran(<FormulaireMemoire
+    projectId="p1" variables={{ nb_ouvriers: '', delai: '' } as never} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
+    enCours={false} erreur={null} onGenerer={() => {}} onVoirSource={() => {}} delaiDuDossier={delaiDuDossier} />)
+  assert.match(formulaire('8 à 12 semaines'), /Dans le dossier\s: 8 à 12 semaines/)
+  assert.match(formulaire(null), /Exemple\s: 3 mois/)
+})
+
+test('Décider : décision, trésorerie et rétro-planning en Carte du système ; un seul aplat (l’en-tête) ; sigles expliqués (A3)', () => {
   const cartes = ['SynorixScoreCard', 'TresorerieCard', 'RetroPlanning', 'AVerifierAvantEngagement', 'CarteAO30s'].map((f) => `src/components/project/${f}.tsx`)
   for (const f of cartes) {
     assert.doesNotMatch(sansCommentaires(lire(f)), /<button\b|style=\{\{|glass-card|glass-btn|microlabel|uppercase|font-mono|title=/, f)

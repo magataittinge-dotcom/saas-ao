@@ -9,6 +9,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { Champ, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
 import { Message } from '@/components/ui/message'
+import { espacesFr } from '@/lib/espacesFr'
 import type { SourceFait } from '@/types'
 
 interface Props {
@@ -28,6 +29,8 @@ interface Props {
   echec?: boolean
   onGenerer: () => void
   onVoirSource: (source: SourceFait) => void
+  /** Le délai du lot que l'analyse a lu : rappelé sous le champ à remplir. */
+  delaiDuDossier?: string | null
 }
 
 /** Le profil en une ligne : le compte de Mon entreprise (informations indispensables), ou rien tant que les données ne sont pas là. */
@@ -50,7 +53,7 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
  * est dans le repli est facultatif (le titre du repli le dit une fois).
  */
 export default function FormulaireMemoire({
-  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource,
+  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier,
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
   const donnees = useDonneesEntreprise()
@@ -69,7 +72,7 @@ export default function FormulaireMemoire({
               onChange={(n) => onVariables({ ...variables, nb_ouvriers: n == null ? '' : String(Math.round(n)) })}
             />
           </GroupeChamp>
-          <GroupeChamp libelle="Délai estimé" aide="Exemple : 3 mois">
+          <GroupeChamp libelle="Délai estimé" aide={delaiDuDossier ? `Dans le dossier\u00a0: ${espacesFr(delaiDuDossier)}` : 'Exemple\u00a0: 3 mois'}>
             <Champ value={variables.delai} onChange={maj('delai')} />
           </GroupeChamp>
         </div>

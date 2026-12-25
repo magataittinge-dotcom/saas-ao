@@ -3,7 +3,8 @@ Synorix Score go/no-go (C18) — déterministe, 0 € API, AUCUN LLM.
 
 Croisement factuel : exigences extraites du DCE × profil de l'entreprise
 (Mon entreprise + coffre-fort). Quatre composantes, chacune ok/warning/ko/
-non_evaluable + explication factuelle + source.
+non_evaluable + explication factuelle + source ; `profil` : le point a été
+comparé à ce que l'entreprise a rempli.
 
 1.7 — Aucun critère de prix : la composante « pondération prix / technique »
 (qui commentait le poids du prix) est retirée ; la fiche de décision montre
@@ -21,6 +22,8 @@ from datetime import date
 from typing import List, Optional
 
 from services.heure_paris import aujourdhui
+from services.mots_cles import motif
+from services.pieces_demandees import AU_CHOIX, CAPACITES_TIERS, GROUPEMENT, SOUS_TRAITANCE
 from services.vault_classifier import current_document_status
 
 # Poids des composantes dans le score /100 (pondération simple).
@@ -28,14 +31,21 @@ _WEIGHTS = {"ca": 25, "qualifications": 25, "delai": 20, "penalites": 10}
 _STATUS_POINTS = {"ok": 1.0, "warning": 0.5, "ko": 0.0}
 
 _QUAL_KEYWORDS = {
-    "qualibat": ["qualibat"],
-    "rge": ["rge", "reconnu garant de l'environnement"],
-    "caces": ["caces"],
-    "amiante_ss4": ["amiante", "ss4", "sous-section 4", "sous section 4"],
+    "qualibat": motif(["qualibat"]),
+    "rge": motif(["rge", "reconnu garant de l'environnement"]),
+    "caces": motif(["caces"]),
+    # « Diagnostic amiante », « lot 1 désamiantage » : le mot seul ne demande aucune qualification.
+    "amiante_ss4": re.compile(motif(["ss4", "sous-section 4", "sous section 4"]).pattern
+                              + r"|\b(?:formations?|habilitations?|attestations? de (?:competence|formation))\b[^.;]{0,40}\bamiante\b"),
 }
+# Ce que seul un sous-traitant, un cotraitant ou un tiers remettrait n'est pas exigé de l'entreprise.
+_POUR_UN_AUTRE = frozenset({SOUS_TRAITANCE, GROUPEMENT, CAPACITES_TIERS})
+# « Qualibat 2112 ou trois références analogues » : sans le certificat, l'offre se défend autrement.
+_AUTREMENT = re.compile(r"\bequivalen|\btout (?:autre )?moyen|\bou (?:\w+ |d.){0,4}(?:references?|certificats?|attestations?|justificatifs?)\b")
 _QUAL_LABELS = {"qualibat": "Qualibat", "rge": "RGE", "caces": "CACES", "amiante_ss4": "Amiante SS4"}
 
-_CA_REQ_RE = re.compile(r"chiffre\s+d'?affaires", re.IGNORECASE)
+_CA_REQ_RE = re.compile(r"\bchiffres?\s+d\W{0,2}affaires")
+_CA_MINIMUM_RE = re.compile(r"\bminim(?:um|al)|\bau moins egal|\bsuperieur|\bseuil\b|\bplancher\b|\bfois le (?:montant|marche)")
 _AMOUNT_RE = re.compile(r'(\d{1,3}(?:[  .]\d{3})+|\d{4,})\s*(?:€|euros?)', re.IGNORECASE)
 _MULTIPLIER_RE = re.compile(r'(\d(?:[.,]\d)?)\s*fois\s+le\s+montant', re.IGNORECASE)
 _PENALTY_AMOUNT_RE = re.compile(r'(\d[\d\s .,]*)\s*€')
@@ -65,14 +75,14 @@ def _source_of(req) -> Optional[dict]:
     doc = getattr(req, "source_document", None)
     if not doc:
         return None
-    return {"document": doc, "page": getattr(req, "source_page", None), "excerpt": None}
+    return {"document": doc, "page": getattr(req, "source_page", None), "excerpt": getattr(req, "source_excerpt", None)}
 
 
 def _comp(cid: str, label: str, statut: str, explication: str,
-          source: Optional[dict] = None, action: Optional[str] = None) -> dict:
+          source: Optional[dict] = None, action: Optional[str] = None, profil: bool = False) -> dict:
     return {
         "id": cid, "label": label, "statut": statut,
-        "explication": explication, "source": source, "action": action,
+        "explication": explication, "source": source, "action": action, "profil": profil,
     }
 
 
@@ -80,11 +90,14 @@ def _comp(cid: str, label: str, statut: str, explication: str,
 
 def _eval_ca(compliance_items, memoire_config, infos_marche) -> dict:
     label = "Chiffre d'affaires exigé"
-    ca_reqs = [r for r in compliance_items if _CA_REQ_RE.search(getattr(r, "exigence_text", "") or "")]
+    ca_reqs = [r for r in compliance_items if _CA_REQ_RE.search(_norm(getattr(r, "exigence_text", "")))]
     if not ca_reqs:
         return _comp("ca", label, "ok", "Le RC n'exige pas de chiffre d'affaires minimum.")
 
-    req = ca_reqs[0]
+    # « Déclarer le chiffre d'affaires des trois derniers exercices » se remplit ; un minimum élimine.
+    req = next((r for r in ca_reqs if parse_amount(r.exigence_text) or _CA_MINIMUM_RE.search(_norm(r.exigence_text))), None)
+    if req is None:
+        return _comp("ca", label, "ok", "Le RC demande de déclarer votre chiffre d'affaires, sans fixer de minimum.", _source_of(ca_reqs[0]))
     req_text = req.exigence_text
     required = parse_amount(req_text)
     if required is None:
@@ -130,18 +143,25 @@ def _eval_ca(compliance_items, memoire_config, infos_marche) -> dict:
     return _comp(
         "ca", label, statut,
         f"CA exigé : {required_txt} · votre CA ({latest.get('annee', '?')}) : {ca_txt} — {verdict_txt}.",
-        _source_of(req),
+        _source_of(req), profil=True,
     )
 
 
 def _eval_qualifications(compliance_items, vault_docs) -> dict:
     label = "Qualifications exigées"
-    required: dict = {}
+    required: dict = {}                 # la qualification → la première exigence qui l'impose, sinon la première qui la cite
+    fermes: set = set()
     for req in compliance_items:
-        text = _norm(getattr(req, "exigence_text", "") or "")
-        for qual, keywords in _QUAL_KEYWORDS.items():
-            if qual not in required and any(kw in text for kw in keywords):
+        text, condition = _norm(getattr(req, "exigence_text", "")), (getattr(req, "piece", None) or {}).get("si")
+        if condition in _POUR_UN_AUTRE:
+            continue
+        for qual, mots in _QUAL_KEYWORDS.items():
+            if qual in fermes or not mots.search(text):
+                continue
+            if condition != AU_CHOIX and not _AUTREMENT.search(text):
+                fermes.add(qual)
                 required[qual] = req
+            required.setdefault(qual, req)
     if not required:
         return _comp("qualifications", label, "ok",
                      "Aucune qualification spécifique exigée dans le DCE.")
@@ -150,7 +170,7 @@ def _eval_qualifications(compliance_items, vault_docs) -> dict:
         quals = ", ".join(_QUAL_LABELS[q] for q in required)
         return _comp(
             "qualifications", label, "non_evaluable",
-            f"Le DCE exige : {quals}. Votre coffre-fort est vide — ajoutez vos "
+            f"Le DCE {'exige' if fermes else 'demande'} : {quals}. Votre coffre-fort est vide — ajoutez vos "
             "qualifications pour évaluer ce point.",
             _source_of(next(iter(required.values()))), action="completer_profil",
         )
@@ -159,11 +179,11 @@ def _eval_qualifications(compliance_items, vault_docs) -> dict:
     for doc in vault_docs:
         held.setdefault(doc.type, []).append(doc)
 
-    missing, warning_quals, ok_quals = [], [], []
+    missing, replaceable, warning_quals, ok_quals = [], [], [], []
     for qual in required:
         docs = held.get(qual, [])
         if not docs:
-            missing.append(_QUAL_LABELS[qual])
+            (missing if qual in fermes else replaceable).append(_QUAL_LABELS[qual])
         # statut jugé à la date du jour (current_document_status), pas le
         # statut stocké rafraîchi une fois par jour
         elif any(current_document_status(d) in ("valid", "expiring_soon") for d in docs):
@@ -171,26 +191,34 @@ def _eval_qualifications(compliance_items, vault_docs) -> dict:
         else:
             warning_quals.append(_QUAL_LABELS[qual])
 
-    first_source = _source_of(next(iter(required.values())))
+    def _source(noms: list) -> Optional[dict]:
+        return _source_of(next(req for qual, req in required.items() if _QUAL_LABELS[qual] == noms[0]))
+
     if missing:
         return _comp(
             "qualifications", label, "ko",
             f"{'Qualifications exigées' if len(missing) > 1 else 'Qualification exigée'}, pas encore dans votre "
             f"coffre-fort : {', '.join(missing)}.",
-            first_source,
+            _source(missing), profil=True,
+        )
+    if replaceable:
+        return _comp(
+            "qualifications", label, "warning",
+            f"{'Qualifications demandées' if len(replaceable) > 1 else 'Qualification demandée'}, ou un équivalent (références, autre "
+            f"justificatif) : {', '.join(replaceable)}. Pas encore dans votre coffre-fort.",
+            _source(replaceable), profil=True,
         )
     if warning_quals:
         return _comp(
             "qualifications", label, "warning",
-            f"{'Qualifications détenues mais expirées' if len(warning_quals) > 1 else 'Qualification détenue mais expirée'}"
-            f" ou à vérifier : {', '.join(warning_quals)} — "
+            f"{'Qualifications' if len(warning_quals) > 1 else 'Qualification'} à renouveler ou à vérifier : {', '.join(warning_quals)} — "
             "mettez le justificatif à jour avant le dépôt.",
-            first_source,
+            _source(warning_quals), profil=True,
         )
     return _comp(
         "qualifications", label, "ok",
-        f"Toutes les qualifications exigées sont dans votre coffre-fort : {', '.join(ok_quals)}.",
-        first_source,
+        f"Toutes les qualifications demandées sont dans votre coffre-fort : {', '.join(ok_quals)}.",
+        _source(ok_quals), profil=True,
     )
 
 
@@ -224,8 +252,8 @@ def _eval_penalites(critical_fields) -> dict:
     pen = ((critical_fields or {}).get("penalites") or {}).get("value")
     source = ((critical_fields or {}).get("penalites") or {}).get("source")
     if not pen:
-        return _comp("penalites", label, "ok",
-                     "Aucune pénalité notable relevée dans les documents analysés.")
+        return _comp("penalites", label, "non_evaluable",
+                     "Aucun montant de pénalité relevé dans les pièces lues : si le marché renvoie au CCAG Travaux, son barème s'applique.")
     retard = pen.get("retard") or ""
     plafond = pen.get("plafond")
     amount = None
