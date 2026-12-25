@@ -1,8 +1,9 @@
 """La couche de choix des modèles d'IA : seule à lire `config/modeles_ia.py`.
 
 - `modele_pour(role)` : le modèle d'un rôle (variable d'environnement du même nom, sinon le défaut du fichier).
-- `parametres(role, temperature=None)` : les arguments à passer au SDK pour ce rôle (modèle, `temperature` si le
-  modèle l'accepte, réflexion coupée par `extra_body` quand le modèle réfléchit par défaut).
+- `parametres(role, …)` : les arguments à passer au SDK pour ce rôle (modèle, `temperature` si le modèle l'accepte,
+  réflexion coupée par `extra_body` quand le modèle réfléchit par défaut, place de la réponse) ; `secours=True` : ceux
+  du modèle qui prend le relais (`a_un_secours`). Lu par `services/ai/appels.py`, qui fait tous les appels.
 - `tarif(modele, jetons_requete=None)` : les quatre valeurs du tarif, palier de longueur compris.
 - `roles_anthropic()` et `palier(modele)` : ce que lit la veille des modèles (`services/ai/veille_modeles.py`).
 - `verifier_configuration()` : appelée au démarrage de l'API (`main.py`) ; un modèle sans tarif refuse le démarrage.
@@ -85,21 +86,39 @@ def modele_pour(role: str) -> str:
     return modele
 
 
-def parametres(role: str, temperature: Optional[float] = None) -> dict:
+def _releve_de(modele: str) -> Optional[str]:
+    """Le modèle qui prend le relais de `modele` : le précédent de sa famille, ou le plus récent s'il était le plus
+    ancien (une version forcée par variable, que le fournisseur a retirée). None s'il est seul ou hors des familles."""
+    versions = next((v for v in modeles_ia.FAMILLES.values() if modele in v), (modele,))
+    releve = [*versions, versions[0]][versions.index(modele) + 1]
+    return releve if releve != modele else None
+
+
+def a_un_secours(role: str) -> bool:
+    return _releve_de(modele_pour(role)) is not None
+
+
+def parametres(role: str, temperature: Optional[float] = None, *, sortie: Optional[int] = None,
+               secours: bool = False) -> dict:
     """Les arguments nommés à passer à `messages.create` / `messages.stream` pour ce rôle (copie neuve).
 
     `model` toujours ; `temperature` seulement si l'appelant en demande une ET que le modèle l'accepte ; la réflexion
-    par défaut coupée sous la forme `extra_body={"thinking": {...}}` quand le modèle en a une, rien sinon."""
+    par défaut coupée sous la forme `extra_body={"thinking": {...}}` quand le modèle en a une, rien sinon.
+    `sortie` : les jetons de texte attendus au plus. `secours` : le modèle qui prend le relais, s'il y en a un."""
     if not _fiche_role(role)["tarif_compte"]:
         raise ValueError(f"{role} n'est pas un rôle de modèle de messages Anthropic (pas de paramètres à envoyer).")
     modele = modele_pour(role)
+    if secours:
+        modele = _releve_de(modele) or modele
     fiche = modeles_ia.MODELES[modele]
-    sortie: dict = {"model": modele}
+    demande: dict = {"model": modele}
+    if sortie is not None:
+        demande["max_tokens"] = sortie
     if temperature is not None and fiche["temperature_acceptee"]:
-        sortie["temperature"] = temperature
+        demande["temperature"] = temperature
     if fiche["reflexion"]:
-        sortie["extra_body"] = {"thinking": copy.deepcopy(fiche["reflexion"])}
-    return sortie
+        demande["extra_body"] = {"thinking": copy.deepcopy(fiche["reflexion"])}
+    return demande
 
 
 def tarif(modele: str, jetons_requete: Optional[int] = None) -> Tarif:

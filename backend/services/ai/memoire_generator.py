@@ -12,10 +12,8 @@ from dataclasses import dataclass
 import threading
 import time
 import anthropic
-from json_repair import repair_json
 from config import get_settings
-from services.jetons import ligne_jetons, ligne_jetons_interrompu
-from services.ai import modeles
+from services.ai import appels, modeles
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
 from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_REUNIES, TYPES_GRILLES_DE_PRIX
@@ -114,6 +112,7 @@ _MEMOIRE_SEGMENTS: list[tuple[str, list[str] | None]] = [
 # ⚠️ CACHE : le préfixe stable est caché PAR MODÈLE. Tous les segments sur le même modèle → 1 seul cache_write puis
 # cache_read sur les 3 suivants (optimal). Ne jamais donner à un segment un autre modèle que celui du rôle.
 ROLE_REDACTION = modeles.ROLE_REDACTION
+SORTIE_MAX = 32_000      # jetons d'une partie : une partie dense en prend 9 000 environ
 
 
 def _bloc_plan(plan_segment: list[dict]) -> str:
@@ -422,8 +421,10 @@ def texte_dce_pour_memoire(all_docs: list, ouvrages_dpgf: str | None = None) -> 
     return "\n\n".join(parts)
 
 
-class RefaireVide(Exception):
-    """Le modèle n'a rendu aucun texte pour la sous-section demandée : le mémoire reste tel quel."""
+def _sections_lues(objet: dict, partie: str, cles: list[str]) -> dict:
+    """Les sous-sections demandées qu'une réponse donne, rangées sous la clé de la partie ou sans elle."""
+    interne = objet[partie] if isinstance(objet.get(partie), dict) else objet
+    return {cle: interne[cle] for cle in cles if str(interne.get(cle) or "").strip()}
 
 
 def modele_du_segment(segment_key: str) -> str:
@@ -741,7 +742,7 @@ class MemoireGenerator:
 
             if seg_subkeys is None:
                 # preambule (valeur = chaîne)
-                val = parsed.get("preambule") if isinstance(parsed, dict) else None
+                val = parsed.get("preambule")
                 if (not val or not str(val).strip()) and seg_meta.get("raw_fallback"):
                     val = seg_meta["raw_fallback"]
                 if not val or not str(val).strip():
@@ -749,22 +750,9 @@ class MemoireGenerator:
                     meta["warnings"].append("preambule")
                 assembled["preambule"] = val
             else:
-                obj = None
-                if isinstance(parsed, dict):
-                    if isinstance(parsed.get(seg_key), dict):
-                        obj = parsed[seg_key]
-                    elif any(sk in parsed for sk in seg_subkeys):
-                        obj = parsed  # le modèle a renvoyé l'objet interne directement
-                obj = obj or {}
-                filled: dict = {}
-                for sk in seg_subkeys:
-                    v = obj.get(sk)
-                    if not v or not str(v).strip():
-                        filled[sk] = f"[SECTION À RÉGÉNÉRER : {seg_key}.{sk}]"
-                        meta["warnings"].append(f"{seg_key}.{sk}")
-                    else:
-                        filled[sk] = v
-                assembled[seg_key] = filled
+                lues = _sections_lues(parsed, seg_key, seg_subkeys)
+                assembled[seg_key] = {sk: lues.get(sk, f"[SECTION À RÉGÉNÉRER : {seg_key}.{sk}]") for sk in seg_subkeys}
+                meta["warnings"] += [f"{seg_key}.{sk}" for sk in seg_subkeys if sk not in lues]
 
         # Garantit le contrat de sortie {preambule, partie_a, partie_b, partie_c}.
         for seg_key, seg_subkeys in _MEMOIRE_SEGMENTS:
@@ -816,7 +804,7 @@ class MemoireGenerator:
 
         Même construction que `generate` (`_construire_prompt`, même préfixe mis en cache, même modèle) ; seule la
         consigne de segment, non cachée, est limitée à cette sous-section. Retourne (texte, méta de l'appel).
-        Lève `RefaireVide` si le modèle ne rend rien pour elle ; ne touche jamais au reste du mémoire."""
+        Lève `appels.ReponseIllisible` si le modèle ne rend rien pour elle ; ne touche jamais au reste du mémoire."""
         sous_sections = dict(_MEMOIRE_SEGMENTS).get(part)
         if plan_partie and plan_partie.get("partie") == part and plan_partie.get("sous_cle") == cle:
             sous_sections = [cle]          # y compris une partie ajoutée par le patron (« ajout_<n> »)
@@ -835,12 +823,9 @@ class MemoireGenerator:
             progress_cb=maj, etiquette_journal=f"memoire_refaire_{part}_{cle}",
             plan_segment=[plan_partie] if plan_partie else None,
         )
-        bloc = parsed.get(part) if isinstance(parsed, dict) else None
-        if not isinstance(bloc, dict) and isinstance(parsed, dict) and cle in parsed:
-            bloc = parsed      # le modèle a renvoyé l'objet interne directement
-        texte = bloc.get(cle) if isinstance(bloc, dict) else None
-        if not isinstance(texte, str) or not texte.strip():
-            raise RefaireVide(f"{part}.{cle}")
+        texte = _sections_lues(parsed, part, [cle]).get(cle)
+        if not isinstance(texte, str):
+            raise appels.ReponseIllisible(f"{part}.{cle}")
         # Même garde-fou DTU que la génération : une citation hors de la liste autorisée est retirée.
         contenu = {part: {cle: texte}}
         meta["dtu"] = prompt.regle.garde_contenu(contenu)
@@ -860,11 +845,10 @@ class MemoireGenerator:
         etiquette_journal: str | None = None,
         plan_segment: list[dict] | None = None,
     ) -> tuple[dict, dict]:
-        """Un appel streaming pour UNE SEULE partie du mémoire, avec le modèle du rôle de rédaction.
+        """Un appel en flux pour UNE SEULE partie du mémoire, avec le modèle du rôle de rédaction.
 
-        Retourne (parsed_json, seg_meta). NE LÈVE PAS sur troncature ou parse
-        impossible (gracieux — l'appelant remplit des placeholders) ; ne lève
-        que sur erreur d'authentification ou retries transitoires épuisés.
+        Retourne (objet lu, méta de l'appel). Une réponse coupée est lue jusqu'où elle va (l'appelant remplit ce qui
+        manque) ; une réponse illisible, déclinée ou une panne passe par les essais de `services/ai/appels.py`, puis lève.
 
         Prompt caching : le préfixe stable (système + skills + profil + bloc DCE
         dynamique) est IDENTIQUE pour toutes les parties et marqué ephemeral. Le
@@ -908,127 +892,41 @@ class MemoireGenerator:
 
         seg_estimate_chars = _poids_segment(segment_subkeys)
 
-        last_error = None
-        raw = ""
-        # Modèle, réflexion éventuelle (`extra_body`) et absence de `temperature` : portés par la couche des modèles.
-        reglages = modeles.parametres(ROLE_REDACTION)
-        model = reglages["model"]
-        seg_meta: dict = {"segment": segment_key, "model": model}
-        for attempt in range(1, 4):
-            t0 = time.monotonic()
-            try:
-                print(
-                    f"[Memoire Generator] Partie '{segment_key}' — tentative {attempt}/3 "
-                    f"(streaming {model}, max_tokens=32000)",
-                    flush=True,
-                )
-                collected = ""
-                last_publish = time.time()
+        def avancer(recus: int) -> None:
+            # Progrès réel : part de la partie écrite, agrégée par l'appelant (parties parallèles) ou mappée sur sa bande.
+            local = min(recus / seg_estimate_chars, 1.0)
+            if progress_cb:
+                progress_cb(local)
+            elif project_id:
+                _safe_update_progress(project_id, min(progress_base + local * progress_span, 0.99))
 
-                flux = None
-                try:
-                    with self.client.messages.stream(
-                        **reglages,
-                        max_tokens=32000,
-                        system=system_blocks,
-                        messages=[{"role": "user", "content": user_content}],
-                    ) as stream:
-                        flux = stream
-                        for text in stream.text_stream:
-                            collected += text
-                            # Progrès réel : part de la partie écrite, agrégée par
-                            # l'appelant (parties parallèles) ou mappée sur sa bande.
-                            if project_id or progress_cb:
-                                now = time.time()
-                                if now - last_publish >= 0.3:
-                                    local = min(len(collected) / seg_estimate_chars, 1.0)
-                                    if progress_cb:
-                                        progress_cb(local)
-                                    else:
-                                        _safe_update_progress(
-                                            project_id,
-                                            min(progress_base + local * progress_span, 0.99),
-                                        )
-                                    last_publish = now
-                except Exception:
-                    # Étape 2 — une partie coupée après son démarrage est payée : ses jetons vont au journal et à
-                    # la collecte (couts_ia du mémoire) avant que la boucle de réessai ne reparte.
-                    ligne_coupee = ligne_jetons_interrompu(etiquette_journal or f"memoire_{segment_key}", model,
-                                                           flux, collected)
-                    if ligne_coupee:
-                        print(ligne_coupee, flush=True)
-                    raise
+        def lisible(texte: str) -> bool:
+            if segment_subkeys is None:       # le préambule peut revenir en clair, sans JSON
+                return not texte.lstrip().startswith("{") or bool(appels.objet_json(texte).get("preambule"))
+            return bool(_sections_lues(appels.objet_json(texte), segment_key, segment_subkeys))
 
-                final_message = stream.get_final_message()
-                elapsed = time.monotonic() - t0
-                stop_reason = final_message.stop_reason
-                usage = getattr(final_message, "usage", None)
-                cache_read = getattr(usage, "cache_read_input_tokens", 0) if usage else 0
-                cache_write = getattr(usage, "cache_creation_input_tokens", 0) if usage else 0
-                input_uncached = getattr(usage, "input_tokens", 0) if usage else 0
-                output_tokens = getattr(usage, "output_tokens", 0) if usage else 0
-                print(
-                    f"[TIMING] Partie '{segment_key}' [{model}]: {elapsed:.1f}s, {len(collected)} chars, "
-                    f"stop_reason={stop_reason}, in={input_uncached}, "
-                    f"cache_read={cache_read}, cache_write={cache_write}, out={output_tokens}",
-                    flush=True,
-                )
-                print(ligne_jetons(etiquette_journal or f"memoire_{segment_key}", model, usage), flush=True)
-                seg_meta.update({
-                    "stop_reason": stop_reason,
-                    "elapsed_s": round(elapsed, 1),
-                    "chars": len(collected),
-                    "input_tokens": input_uncached,
-                    "cache_read": cache_read,
-                    "cache_write": cache_write,
-                    "output_tokens": output_tokens,
-                })
-                if stop_reason == "max_tokens":
-                    seg_meta["truncated"] = True
-                    print(
-                        f"[Memoire Generator] ⚠ Partie '{segment_key}' TRONQUÉE "
-                        f"(stop_reason=max_tokens) — à découper plus finement",
-                        flush=True,
-                    )
-                raw = collected.strip()
-                break
+        reponse = appels.en_flux(
+            self.client, ROLE_REDACTION, systeme=system_blocks, message=user_content, sortie=SORTIE_MAX,
+            etape=etiquette_journal or f"memoire_{segment_key}", au_fil=avancer, lisible=lisible)
+        seg_meta: dict = {
+            "segment": segment_key, "model": reponse.modele,
+            "stop_reason": reponse.arret,
+            "elapsed_s": round(reponse.duree_s, 1),
+            "chars": len(reponse.texte),
+            "input_tokens": reponse.usage["input_tokens"],
+            "cache_read": reponse.usage["cache_read_input_tokens"],
+            "cache_write": reponse.usage["cache_creation_input_tokens"],
+            "output_tokens": reponse.usage["output_tokens"],
+        }
+        print(f"[TIMING] Partie '{segment_key}' [{reponse.modele}]: {reponse.duree_s:.1f}s, {len(reponse.texte)} chars, "
+              f"stop_reason={reponse.arret}", flush=True)
+        if reponse.arret == "max_tokens":
+            seg_meta["truncated"] = True
+            print(f"[Memoire Generator] ⚠ Partie '{segment_key}' TRONQUÉE (stop_reason=max_tokens) — à découper plus finement",
+                  flush=True)
 
-            except anthropic.AuthenticationError:
-                raise
-            except (anthropic.APIConnectionError, anthropic.APITimeoutError) as e:
-                elapsed = time.monotonic() - t0
-                print(f"[Memoire Generator] Partie '{segment_key}' tentative {attempt} échouée après {elapsed:.1f}s: {e}", flush=True)
-                last_error = e
-                if attempt < 3:
-                    time.sleep(3)
-            except anthropic.APIStatusError as e:
-                if e.status_code in (429, 500, 502, 503, 529) and attempt < 3:
-                    print(f"[Memoire Generator] Partie '{segment_key}' status {e.status_code}, retry...", flush=True)
-                    last_error = e
-                    time.sleep(5)
-                else:
-                    raise
-        else:
-            raise Exception(f"Partie '{segment_key}' — échec après 3 tentatives. Dernière erreur: {last_error}") from last_error
-
-        # ── Parse JSON (GRACIEUX — ne lève jamais) ────────────────────────────
-        parsed: dict = {}
-        start = raw.find("{")
-        if start != -1:
-            try:
-                parsed, _ = json.JSONDecoder().raw_decode(raw, start)
-            except json.JSONDecodeError:
-                try:
-                    repaired = repair_json(raw[start:], return_objects=True)
-                    if isinstance(repaired, dict):
-                        parsed = repaired
-                except Exception as e:  # noqa: BLE001
-                    print(f"[Memoire Generator] json_repair échec partie '{segment_key}': {motif(e)}", flush=True)
-                    parsed = {}
-        if not isinstance(parsed, dict):
-            parsed = {}
-        # preambule peut revenir en texte brut (sans JSON) → conservé en fallback.
+        raw = reponse.texte.strip()
+        parsed = appels.objet_json(raw)
         if segment_subkeys is None and not parsed.get("preambule"):
-            if raw and not raw.lstrip().startswith("{"):
-                seg_meta["raw_fallback"] = raw
+            seg_meta["raw_fallback"] = raw
         return parsed, seg_meta

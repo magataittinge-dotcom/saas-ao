@@ -82,7 +82,8 @@ DESTINATAIRES = {
     "services/veille/boamp_sync.py": None,     # lit les avis publics, les mêmes pour tous : rien d'un client ne part
 }
 RESEAU = re.compile(r"^\s*(?:import|from) (?:httpx|requests|aiohttp|urllib3|urllib\.request|http\.client|smtplib|boto3|"
-                    r"anthropic|openai|mistralai|cohere|stripe|voyageai|sentry_sdk|websockets?|ftplib)\b", re.M)
+                    r"anthropic|openai|mistralai|cohere|stripe|voyageai|sentry_sdk|websockets?|ftplib)\b"
+                    r"|\bappels\.(?:en_flux|repondre)\(", re.M)       # les deux portes vers l'IA (services/ai/appels.py)
 
 
 def test_chaque_module_qui_parle_a_l_exterieur_a_son_destinataire_dans_la_politique():

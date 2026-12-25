@@ -206,7 +206,7 @@ def _contexte_memoire() -> dict:
 
 def _generer(capture):
     from services.ai.memoire_generator import MemoireGenerator
-    capture.texte = json.dumps({"preambule": "Préambule de test."})   # les parties manquantes : placeholders, sans erreur
+    capture.texte = json.dumps(dict.fromkeys(("preambule", "historique", "dechets", "delai"), "Texte de test."))    # une clé par partie
     return asyncio.run(MemoireGenerator().generate(**_contexte_memoire()))
 
 
@@ -428,9 +428,9 @@ def test_depots_haiku_3000(capture):
 
 
 def test_questions_haiku_2500(capture):
-    from services.points_eclaircir import appeler_haiku
+    from services.points_eclaircir import interroger
     capture.texte = json.dumps({"points": []})
-    appeler_haiku("Pièce inventée.")
+    interroger("Pièce inventée.")
     assert capture.stream == [] and len(capture.create) == 1
     _verifier_haiku(capture.create[0], 2500)
 

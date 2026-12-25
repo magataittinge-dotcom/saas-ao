@@ -745,7 +745,7 @@ def _extraire(db, lecture: LectureDepot, case: CaseDepot, doc: Document, lu: Lec
         if arret is not None:
             break
         champs, usage = depot_extracteur.extraire(case.extracteur, morceau)
-        couts_ia.enregistrer(db, lecture.organization_id, USAGE_COUT, depot_extracteur.modele(), usage, lecture.id)
+        couts_ia.enregistrer(db, lecture.organization_id, USAGE_COUT, usage.get("modele") or depot_extracteur.modele(), usage, lecture.id)
         sorties.append(champs)
     unites_norm = [(u, _norm(u.texte)) for u in masquees]
     norm = " ".join(t for _, t in unites_norm)

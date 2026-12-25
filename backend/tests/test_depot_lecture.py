@@ -86,6 +86,14 @@ def test_cout_reel_enregistre_par_appel(client, coffre, db_session, modele):
     assert c.cout_usd == usd and c.cout_eur == round(usd * 0.92, 6)
 
 
+def test_le_cout_porte_le_nom_du_modele_de_secours_quand_c_est_lui_qui_a_lu(client, coffre, db_session, monkeypatch):
+    from services.ai import depot_extracteur
+    secours = modeles.parametres("MODELE_PETIT", secours=True)["model"]
+    monkeypatch.setattr(depot_extracteur, "_call_haiku", lambda s, t: ({}, {"input_tokens": 10, "output_tokens": 5, "modele": secours}))
+    deposer_et_lire(client, "kbis", ("kbis.pdf", fab.pdf(fab.TEXTE_KBIS)))
+    assert [c.modele for c in db_session.query(CoutIA)] == [secours] != [modeles.modele_pour("MODELE_PETIT")]
+
+
 def test_valeur_deja_identique_non_proposee_valeur_differente_a_confirmer(client, coffre, db_session, modele):
     modele({"kbis": KBIS_COMPLET})
     org = db_session.get(Organization, "org-test-1")

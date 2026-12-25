@@ -7,6 +7,7 @@ import io
 from datetime import datetime, timedelta
 
 import pytest
+from services import jetons
 from services.ai import modeles
 
 from models.audit_log import AuditLog
@@ -22,12 +23,10 @@ def faux_import(monkeypatch):
     etat = {"n": 0, "echec": False}
 
     class FauxImporteur:
-        def __init__(self):
-            self.usage = None
-
         async def extract(self, text):
             etat["n"] += 1
-            self.usage = {"input_tokens": 20_000, "output_tokens": 3_000}
+            jetons.ligne_jetons("import_memoire", modeles.modele_pour("MODELE_ANALYSE_FIN"),
+                                {"input_tokens": 20_000, "output_tokens": 3_000})
             if etat["echec"]:
                 raise ValueError("réponse illisible")
             return {"presentation": "x"}

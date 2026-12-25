@@ -4,6 +4,7 @@ import logging
 import re
 import threading
 from collections import OrderedDict
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -678,6 +679,7 @@ def _run_analysis_job_corps(
         # B5 — lecture finie : valeurs copiées, connexion rendue au pool AVANT la passe 1
         # (plusieurs minutes d'appels IA). La session se rouvre d'elle-même à l'écriture.
         db.rollback()
+        a_verifier: set = set()       # les pièces que l'IA n'a pas lues jusqu'au bout
 
         try:
             if commun_reqs and not (lecture and lecture.relire_commun):
@@ -691,6 +693,7 @@ def _run_analysis_job_corps(
                     skills1, project_id, "", "Analyse des pièces administratives",
                 )
                 relevees = r1.get("requirements", [])
+                a_verifier.update(r1.get("a_verifier", ()))
                 lus = r1.get("additifs") or []
                 pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap"))).all()
                 infos, criteres = additifs.corriger(
@@ -756,7 +759,9 @@ def _run_analysis_job_corps(
         def _analyser_un_lot(spec):
             exigences: list = []
             if spec["pass2_commun"]:
-                exigences.extend(_partie_commune(spec).get("requirements", []))
+                commune = _partie_commune(spec)
+                exigences.extend(commune.get("requirements", []))
+                a_verifier.update(commune.get("a_verifier", ()))
             if spec["pass2_text"]:
                 skills_lot, _ = _build_dce_skills(spec["lot_label"])
                 r2 = analyzer._run_pass_chunked(
@@ -766,6 +771,7 @@ def _run_analysis_job_corps(
                     role=ROLE_PASSE_2,
                 )
                 exigences.extend(r2.get("requirements", []))
+                a_verifier.update(r2.get("a_verifier", ()))
             return spec, {"requirements": exigences}
 
         results = []
@@ -842,7 +848,7 @@ def _run_analysis_job_corps(
                         project_id, spec["lot_id"], len(reqs2))
 
         livre = _finalize_analysis(db, project_id, org_id, all_requirements, docs_sent, docs_total,
-                                   lot_specs=lot_specs, truncated_files=truncated_files,
+                                   lot_specs=lot_specs, truncated_files=truncated_files, a_verifier=a_verifier,
                                    failed_lots=failed_lots, lots_livres=delivered_lots, lecture=lecture, remise=remise)
         return ("partiel" if failed_lots else "livre") if livre else "echec"
     except Exception as e:
@@ -991,7 +997,7 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
 def _finalize_analysis(
     db: Session, project_id: str, org_id: str, requirements: list,
     docs_sent: int, docs_total: int,
-    lot_specs: list | None = None, truncated_files: list | None = None,
+    lot_specs: list | None = None, truncated_files: list | None = None, a_verifier: Collection[str] = (),
     failed_lots: list | None = None, lots_livres: set | None = None, lecture: Lecture | None = None, remise: dict | None = None,
 ) -> bool:
     """Range les lots analysés ; rend False si rien n'est livré (projet disparu, aucune exigence), True sinon. Les critères et les
@@ -1078,6 +1084,8 @@ def _finalize_analysis(
         if truncated_files:
             corps += (" Au-delà de 500 000 caractères, la fin d'une pièce n'est pas lue : "
                       + ", ".join(sorted(set(truncated_files))[:3]) + ".")
+        if a_verifier:
+            corps += " À relire vous-même, une partie n'a pas pu être analysée : " + ", ".join(sorted(a_verifier)[:3]) + "."
         emettre(
             db, org_id, "analysis_ready", project_id=project_id,
             titre=f"Analyse terminée — {nom_court(project.name)}",

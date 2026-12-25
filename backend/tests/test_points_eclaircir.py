@@ -69,7 +69,7 @@ def test_extraits_plafonnes_rc_et_ccap_avant_le_cctp_et_aucun_texte_brut():
 
 @pytest.fixture
 def modele(monkeypatch):
-    """Haiku simulé : enregistre les messages reçus, renvoie les points demandés."""
+    """Le modèle simulé : enregistre les messages reçus, renvoie les points demandés."""
     etat = {"appels": [], "sortie": [Q1], "erreur": None}
 
     def _faux(message):
@@ -77,7 +77,7 @@ def modele(monkeypatch):
         if etat["erreur"]:
             raise etat["erreur"]
         return list(etat["sortie"]), dict(USAGE)
-    monkeypatch.setattr(pe, "appeler_haiku", _faux)
+    monkeypatch.setattr(pe, "interroger", _faux)
     return etat
 
 
@@ -97,7 +97,7 @@ def _infos(db, pid=PID):
     return db.get(Project, pid).infos_marche
 
 
-def test_preparer_enregistre_ancre_et_ne_decompte_aucune_unite(client, db_session, test_org, modele, capsys):
+def test_preparer_enregistre_ancre_et_ne_decompte_aucune_unite(client, db_session, test_org, modele):
     _projet(db_session, test_org.id, infos={"objet": "Réhabilitation (inventé)", "source_avis": "avis-1"})
     r = client.post(f"/api/projects/{PID}/points-a-eclaircir")
     assert r.status_code == 200, r.text
@@ -109,11 +109,10 @@ def test_preparer_enregistre_ancre_et_ne_decompte_aucune_unite(client, db_sessio
     # enregistré, sans toucher au reste de l'analyse
     infos = _infos(db_session)
     assert infos["points_a_eclaircir"] == corps["points"] and infos["objet"] == "Réhabilitation (inventé)" and infos["source_avis"] == "avis-1"
-    # aucune unité décomptée ; le coût est tracé (jetons, pas d'euros à l'écran) et la ligne `jetons` est au journal
+    # aucune unité décomptée ; le coût est tracé (jetons, pas d'euros à l'écran)
     assert db_session.query(QuotaConsumption).count() == 0
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "points_a_eclaircir").one()
     assert (ligne.modele, ligne.jetons_entree, ligne.jetons_sortie, ligne.reference) == (pe.modele(), 4200, 600, PID)
-    assert f"jetons etape=points_a_eclaircir modele={pe.modele()} entree=4200" in capsys.readouterr().out
 
 
 def test_seuls_les_extraits_utiles_partent_au_modele_jamais_la_grille_de_prix(client, db_session, test_org, modele):

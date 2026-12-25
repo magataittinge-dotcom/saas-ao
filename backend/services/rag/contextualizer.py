@@ -18,6 +18,7 @@ from services.journaux import motif
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
+SORTIE_MAX = 4_000
 
 _SYSTEM = """Tu contextualises des articles du Code de la commande publique pour un moteur de recherche.
 
@@ -30,24 +31,11 @@ Réponds UNIQUEMENT avec un objet JSON : {"REF": "contexte", ...} — une entré
 
 
 def _call_haiku(batch_prompt: str) -> Tuple[str, dict]:
-    """Un appel Haiku — isolé pour les tests. Retourne (texte, usage)."""
-    import anthropic
-    from config import get_settings
-    from services.ai import modeles
+    """L'appel au modèle, isolé pour les tests. Retourne (texte, usage)."""
+    from services.ai import appels
 
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
-    response = client.messages.create(
-        **modeles.parametres(_ROLE),
-        max_tokens=4000,
-        system=_SYSTEM,
-        messages=[{"role": "user", "content": batch_prompt}],
-    )
-    raw = "".join(b.text for b in response.content if hasattr(b, "text"))
-    usage = getattr(response, "usage", None)
-    return raw, {
-        "input_tokens": getattr(usage, "input_tokens", 0) if usage else 0,
-        "output_tokens": getattr(usage, "output_tokens", 0) if usage else 0,
-    }
+    reponse = appels.repondre(_ROLE, _SYSTEM, batch_prompt, SORTIE_MAX, "contexte_corpus")
+    return reponse.texte, reponse.usage
 
 
 def _build_batch_prompt(batch: List[dict]) -> str:

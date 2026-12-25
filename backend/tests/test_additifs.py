@@ -687,7 +687,7 @@ def test_la_date_des_questions_reportee_l_emporte(client, dossier):
 
 def test_une_question_deja_repondue_ne_se_prepare_pas(client, dossier, monkeypatch):
     recus = []
-    monkeypatch.setattr(points_eclaircir, "appeler_haiku", lambda message: recus.append(message) or ([], {"input_tokens": 1, "output_tokens": 1}))
+    monkeypatch.setattr(points_eclaircir, "interroger", lambda message: recus.append(message) or ([], {"input_tokens": 1, "output_tokens": 1}))
     _remplacer(dossier, "RC.pdf", REGLEMENT + "\nLe délai sera précisé ultérieurement. Le phasage des travaux reste à définir par le maître d'œuvre.")
     _publier(dossier, "Réponses n°1.pdf", "Le phasage est de trois tranches.")
     _publier(dossier, "Additif CCTP lot 2.pdf", "Le lot 2 est modifié.", ["2"])

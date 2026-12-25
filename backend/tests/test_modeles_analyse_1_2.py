@@ -215,14 +215,14 @@ def test_par_defaut_import_et_filet_inchanges(capture):
 
 
 def test_le_cout_du_filet_suit_le_modele_du_role(monkeypatch):
-    """`routers/projects.py` inscrit le coût du filet avec `modele_pour(rôle)` : il suit la variable d'environnement."""
+    """`routers/projects.py` inscrit le coût du filet au nom du modèle qui a répondu, sinon de celui du rôle."""
     from services.ai import lot_fallback, modeles
     monkeypatch.delenv("MODELE_LECTURE_COURTE", raising=False)
     assert modeles.modele_pour(lot_fallback._ROLE) == SONNET_46
     monkeypatch.setenv("MODELE_LECTURE_COURTE", HAIKU_55)
     assert modeles.modele_pour(lot_fallback._ROLE) == HAIKU_55
     source = (Path(__file__).resolve().parents[1] / "routers" / "projects.py").read_text(encoding="utf-8")
-    assert "modeles.modele_pour(lot_fallback._ROLE)" in source and "lot_fallback._MODEL" not in source
+    assert "appels.modele_de(usage, lot_fallback._ROLE)" in source and "lot_fallback._MODEL" not in source
 
 
 # ── Porte fermée partielle ──────────────────────────────────────────────────────────────────────────────────────────

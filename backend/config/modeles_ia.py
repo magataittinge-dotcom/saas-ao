@@ -137,6 +137,15 @@ MODELES = {
     },
 }
 
+# ── Les familles, de la version la plus récente à la plus ancienne ─────────────────────────────────────────────────────
+# Sert au modèle de secours d'un appel : un modèle qui décline, n'existe plus ou reste surchargé laisse la place au
+# précédent de sa famille (au plus récent, quand c'est le plus ancien qui servait).
+
+FAMILLES = {
+    "haiku": ("claude-haiku-5-5", "claude-haiku-4-5-20251001"),
+    "sonnet": ("claude-sonnet-5-5", "claude-sonnet-4-6"),
+}
+
 # L'ancien nom de la variable de MODELE_REDACTION, lu par `config.get_settings().MEMOIRE_MODELE` tant que le nouveau
 # nom est vide (le démarrage avertit alors de renommer la variable).
 ANCIEN_NOM_REDACTION = "MEMOIRE_MODELE"

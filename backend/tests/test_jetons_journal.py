@@ -48,12 +48,3 @@ def test_journal_additionne_par_modele(tmp_path, capsys):
     assert "TOTAL : 18.100 $ = 18.100 €" in sortie
     assert couts_journal.main([str(j), "--depuis-ligne", "4", "--taux", "1"]) == 0
     assert "TOTAL : 0.100 $" in capsys.readouterr().out
-
-
-def test_les_trois_appels_du_parcours_ecrivent_la_ligne():
-    import inspect
-
-    from services.ai import dce_analyzer, lot_fallback, memoire_generator
-
-    for module in (dce_analyzer, lot_fallback, memoire_generator):
-        assert "ligne_jetons(" in inspect.getsource(module), module.__name__

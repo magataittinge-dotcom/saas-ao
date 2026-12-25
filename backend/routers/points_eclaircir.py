@@ -25,7 +25,6 @@ from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
 from services.document_tagger import get_documents_for_lot
 from services.echeance import echeance_de, jour_de
-from services.jetons import ligne_jetons
 from services.journaux import motif
 from services.pieces_lues import envoyable
 from services.pieces_recues import pieces_recues
@@ -135,13 +134,11 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         points: list[dict] = []
         if extraits:
             try:
-                bruts, usage = await asyncio.to_thread(pe.appeler_haiku, pe.construire_message(extraits, faits, publie))
+                bruts, usage = await asyncio.to_thread(pe.interroger, pe.construire_message(extraits, faits, publie))
             except Exception as e:
-                logger.error("points à éclaircir projet %s : appel Haiku en échec : %s", project_id, motif(e))
+                logger.error("points à éclaircir projet %s : appel au modèle en échec : %s", project_id, motif(e))
                 raise HTTPException(status_code=503, detail=MSG_IA)
-            modele = pe.modele()
-            print(ligne_jetons("points_a_eclaircir", modele, usage), flush=True)
-            couts_ia.enregistrer(db, org_id, "points_a_eclaircir", modele, usage, reference=project_id)
+            couts_ia.enregistrer(db, org_id, "points_a_eclaircir", usage.get("modele") or pe.modele(), usage, reference=project_id)
             points = await asyncio.to_thread(pe.ancrer, pe.normaliser(bruts, faits=faits), texts, paths, rangs)
         project = _get_project_or_404(project_id, org_id, db)
         project.infos_marche = {**(project.infos_marche or {}), pe.CLE_INFOS: points}

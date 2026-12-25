@@ -87,7 +87,7 @@ def _contexte_memoire() -> dict:
 
 def _memoire(capture):
     from services.ai.memoire_generator import MemoireGenerator
-    capture.texte = json.dumps({"preambule": "Préambule de test."})
+    capture.texte = json.dumps(dict.fromkeys(("preambule", "historique", "dechets", "delai"), "Texte de test."))    # une clé par partie
     return asyncio.run(MemoireGenerator().generate(**_contexte_memoire()))
 
 

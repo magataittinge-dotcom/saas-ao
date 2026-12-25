@@ -176,7 +176,8 @@ def test_sortie_hors_format_refusee_et_comptee(client, projet, faux_modele, allu
     assert r.status_code == 502
     assert "n'a pas la forme attendue" in r.json()["detail"]
     assert _audit(db_session) == 1                                       # REVUE-2 P2-2 : les jetons sont payés
-    assert _couts(db_session, "proposer_paragraphe") == 1               # les jetons facturés restent inscrits
+    # les jetons facturés restent inscrits ; une réponse sans texte a aussi été demandée au modèle de secours
+    assert _couts(db_session, "proposer_paragraphe") == (1 if sortie else 2)
 
 
 def test_deux_paragraphes_deviennent_un_seul(client, projet, faux_modele, allumee):

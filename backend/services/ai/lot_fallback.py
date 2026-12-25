@@ -17,14 +17,14 @@ import logging
 import re
 from typing import Callable, Dict, List, Optional, Tuple
 
-from services.jetons import ligne_jetons
-from services.ai import modeles
+from services.ai import appels
 from services.journaux import motif
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_LECTURE_COURTE"   # modèle résolu à l'appel (services/ai/modeles.py)
+SORTIE_MAX = 2_000
 _MAX_EXCERPT_CHARS = 12_000
 _EXCERPT_CONTEXT_LINES = 3
 _LIGNES_D_UNE_LISTE = 40     # sous « N° du lot | Désignation » ou « répartis en 12 lots : » : les noms des lots ne redisent pas « lot »
@@ -107,9 +107,7 @@ def _call_claude(excerpts: str, detected: List[dict], announced: Optional[int],
     """UN appel au modèle du rôle de lecture courte. Appelé depuis le thread de détection (pas d'event loop
     FastAPI ici — l'appel synchrone au SDK est sans risque de famine asyncio).
     `on_usage` reçoit les jetons de l'appel (comptage dans le plafond de l'entreprise)."""
-    import anthropic
     from json_repair import repair_json
-    from config import get_settings
 
     detected_summary = json.dumps(
         [{"id": l.get("id"), "nom": l.get("nom")} for l in detected],
@@ -121,21 +119,10 @@ def _call_claude(excerpts: str, detected: List[dict], announced: Optional[int],
         f"Extraits du DCE :\n{excerpts}"
     )
 
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
-    parametres_modele = modeles.parametres(_ROLE)
-    response = client.messages.create(
-        **parametres_modele,
-        max_tokens=2000,
-        system=_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_msg}],
-    )
-    print(ligne_jetons("repli_lots", parametres_modele["model"], getattr(response, "usage", None)), flush=True)
+    reponse = appels.repondre(_ROLE, _SYSTEM_PROMPT, user_msg, SORTIE_MAX, "repli_lots")
     if on_usage is not None:
-        usage = getattr(response, "usage", None)
-        on_usage({cle: int(getattr(usage, cle, 0) or 0) for cle in
-                  ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")})
-    raw = "".join(block.text for block in response.content if hasattr(block, "text"))
-    m = re.search(r'\[.*\]', raw, re.DOTALL)
+        on_usage(reponse.usage)
+    m = re.search(r'\[.*\]', reponse.texte, re.DOTALL)
     if not m:
         return []
     parsed = json.loads(repair_json(m.group(0)))

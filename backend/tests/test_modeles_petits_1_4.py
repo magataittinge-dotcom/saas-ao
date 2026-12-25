@@ -84,11 +84,12 @@ def test_depots(capture, petit_haiku_55):
     assert copie.modele() == HAIKU_55
 
 
-def test_questions(capture, petit_haiku_55):
+def test_questions(capture, petit_haiku_55, capsys):
     from services import points_eclaircir
     capture.texte = json.dumps({"points": []})
-    points_eclaircir.appeler_haiku("Pièce inventée.")
+    points_eclaircir.interroger("Pièce inventée.")
     _verifier(capture)
+    assert f"jetons etape=points_a_eclaircir modele={HAIKU_55} " in capsys.readouterr().out
     assert points_eclaircir.modele() == HAIKU_55
 
 

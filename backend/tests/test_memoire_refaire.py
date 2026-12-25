@@ -13,7 +13,7 @@ from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
-from services.ai import modeles
+from services.ai import appels, modeles
 from services.ai.memoire_generator import MemoireGenerator
 from tests.test_memoire_generator_segments import (
     _build_side_effect, _FakeStream, _make_org, _run, _subkeys,
@@ -91,12 +91,12 @@ async def test_le_modele_forcé_par_reglage_est_respecte(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_une_sous_section_vide_est_une_erreur_pas_un_texte_vide(monkeypatch):
-    from services.ai.memoire_generator import RefaireVide
+@pytest.mark.parametrize("rendu", ["  ", ["Tri à la source."], None])
+async def test_une_sous_section_sans_texte_est_une_erreur(monkeypatch, rendu):
     gen = MemoireGenerator()
     monkeypatch.setattr(gen.client.messages, "stream",
-                        lambda **kw: _FakeStream(json.dumps({"partie_b": {"dechets": "  "}})))
-    with pytest.raises(RefaireVide):
+                        lambda **kw: _FakeStream(json.dumps({"partie_b": {"dechets": rendu}})))
+    with pytest.raises(appels.ReponseIllisible):
         await gen.refaire_section("partie_b", "dechets", **_refaire_kwargs())
 
 

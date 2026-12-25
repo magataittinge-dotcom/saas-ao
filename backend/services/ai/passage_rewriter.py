@@ -22,7 +22,7 @@ import asyncio
 import logging
 from typing import Optional
 
-from services.ai import modeles
+from services.ai import appels, modeles
 from services.ai.dtu_autorises import RegleDtu
 
 logger = logging.getLogger(__name__)
@@ -61,31 +61,12 @@ def modele_de_reecriture() -> str:
 def _call_modele(passage: str, action: str, instruction: Optional[str],
                  consigne_dtu: str = "") -> str:
     """Un appel synchrone au modèle de la génération — isolé pour les tests (mock) et to_thread."""
-    import anthropic
-    from config import get_settings
-
     consigne = ACTIONS[action]
     if action == "insister":
         consigne = consigne.format(instruction=instruction)
-
-    # Modèle, réflexion éventuelle (`extra_body`) et absence de `temperature` : portés par la couche des modèles.
-    reglages = modeles.parametres(modeles.ROLE_REDACTION)
-    modele = reglages["model"]
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
-    response = client.messages.create(
-        **reglages,
-        max_tokens=max(1024, min(len(passage) * 2, 8000)),
-        system=_SYSTEM,
-        messages=[{
-            "role": "user",
-            "content": f"{consigne}\n\n{consigne_dtu}\n\nPassage :\n{passage}" if consigne_dtu
-                       else f"{consigne}\n\nPassage :\n{passage}",
-        }],
-    )
-    # Jetons facturés : ligne du journal (nombres seulement) et collecte de la route, inscrite dans couts_ia.
-    from services.jetons import ligne_jetons
-    print(ligne_jetons("reecriture_passage", modele, getattr(response, "usage", None)), flush=True)
-    return "".join(b.text for b in response.content if hasattr(b, "text")).strip()
+    message = "\n\n".join(filter(None, (consigne, consigne_dtu, f"Passage :\n{passage}")))
+    sortie = max(1024, min(len(passage) * 2, 8000))
+    return appels.repondre(modeles.ROLE_REDACTION, _SYSTEM, message, sortie, "reecriture_passage").texte.strip()
 
 
 async def rewrite_passage(passage: str, action: str, instruction: Optional[str],

@@ -32,7 +32,7 @@ from models.depot_entreprise import CoutIA
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
 from services import borne_analyse, couts_ia, garde_cout, jetons
-from services.ai import dce_analyzer
+from services.ai import appels, dce_analyzer
 from tests.test_couts_ia_c03_client_simule import FauxClient, _attendre, _projet, client_simule  # noqa: F401
 
 DEUX_LOTS = ["lot1", "lot2"]
@@ -209,8 +209,8 @@ def test_arret_sur_un_lot_suivant_de_la_passe_1_deja_finie(client, db_session, t
 
 def test_sync_call_ne_reessaie_jamais_l_arret(client_simule, monkeypatch):
     """La vérification lève une seule fois : si la boucle de réessai l'avalait, la tentative suivante appellerait le
-    client. Aucune tentative de plus, et l'exception remonte telle quelle (pas « Échec après 3 tentatives »)."""
-    monkeypatch.setattr(dce_analyzer.time, "sleep", lambda s: None)
+    client. Aucune tentative de plus, et l'exception remonte telle quelle."""
+    monkeypatch.setattr(appels.time, "sleep", lambda s: None)
     verifications = []
 
     def une_fois():

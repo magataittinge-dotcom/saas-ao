@@ -25,16 +25,9 @@ def test_claude_rate_limit_error_is_distinct_class():
 
 
 def test_max_tokens_at_least_16384():
-    """The literal _MAX_TOKENS constant must not regress below 16384."""
-    import inspect
+    """La réponse d'une tranche garde au moins 16 384 jetons : à 8 000, elle était coupée à chaque passe (af7a796)."""
     from services.ai import dce_analyzer
-
-    src = inspect.getsource(dce_analyzer)
-    # Keep this assertion robust to formatting — match the assignment.
-    assert "_MAX_TOKENS = 16384" in src or "_MAX_TOKENS = 16_384" in src, (
-        "max_tokens regressed below the 16384 floor — see commit af7a796"
-    )
-    # And the Stripe SDK is not affected by this change (sanity).
+    assert dce_analyzer.SORTIE_MAX >= 16_384
 
 
 def _join_analysis_threads():

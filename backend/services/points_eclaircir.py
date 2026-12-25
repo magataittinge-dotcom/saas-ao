@@ -10,11 +10,10 @@ Deux origines, un seul format (``question``, ``pourquoi``, ``source_document``, 
     CCTP du lot (autour des mots signaux), plafonnés à ``BUDGET_CARACTERES``. Les additifs et les réponses déjà publiées par
     l'acheteur partent avec eux : une question à laquelle il a répondu ne se repose pas.
 
-Ce module est pur (sauf ``appeler_haiku``, isolé pour les tests) : il ne touche ni la base ni le réseau ailleurs.
+Ce module est pur (sauf ``interroger``, isolé pour les tests) : il ne touche ni la base ni le réseau ailleurs.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 import unicodedata
@@ -258,39 +257,17 @@ def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = 
 # ── Appel Haiku (isolé pour les tests) ──────────────────────────────────────────────────────────────────────────
 
 def modele() -> str:
-    """Le modèle que `appeler_haiku` envoie à l'appel (pour inscrire le coût avec le bon nom)."""
+    """Le modèle du rôle : celui que `interroger` appelle."""
     from services.ai import modeles
     return modeles.modele_pour(_ROLE)
 
 
-def appeler_haiku(message: str) -> tuple[list, dict]:
-    """Un appel Haiku 4.5. Retourne (points bruts, usage). À envelopper dans ``asyncio.to_thread`` (WSL2)."""
-    import anthropic
-    from json_repair import repair_json
-    from config import get_settings
-    from services.ai import modeles
+def interroger(message: str) -> tuple[list, dict]:
+    """L'appel au modèle. Retourne (points bruts, usage). À envelopper dans ``asyncio.to_thread`` (WSL2)."""
+    from services.ai import appels
 
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY, timeout=120.0)
-    reponse = client.messages.create(
-        **modeles.parametres(_ROLE), max_tokens=SORTIE_MAX_JETONS, system=_SYSTEM,
-        messages=[{"role": "user", "content": message}],
-    )
-    brut = "".join(b.text for b in reponse.content if hasattr(b, "text"))
-    m = re.search(r"\{.*\}", brut, re.DOTALL)
-    try:
-        donnees = json.loads(repair_json(m.group(0))) if m else {}
-    except Exception:
-        donnees = {}
-    usage = getattr(reponse, "usage", None)
-    return (
-        donnees.get("points", []) if isinstance(donnees, dict) else [],
-        {
-            "input_tokens": getattr(usage, "input_tokens", 0) if usage else 0,
-            "output_tokens": getattr(usage, "output_tokens", 0) if usage else 0,
-            "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) if usage else 0,
-            "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) if usage else 0,
-        },
-    )
+    reponse = appels.repondre(_ROLE, _SYSTEM, message, SORTIE_MAX_JETONS, "points_a_eclaircir")
+    return appels.objet_json(reponse.texte).get("points", []), reponse.usage
 
 
 def ancrer(points: list[dict], texts: dict, paths: dict, rangs: dict) -> list[dict]:

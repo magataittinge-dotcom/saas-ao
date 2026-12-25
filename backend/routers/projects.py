@@ -30,7 +30,7 @@ from services.pieces_lues import depuis_l_analyse
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
 from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pipeline_tracker, titre_de_piece, type_de_piece
-from services.ai import modeles
+from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
@@ -1888,7 +1888,7 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
                     """Un appel du filet : une ligne dans `couts_ia` (usage « depot_entreprise »), donc dans le plafond du jour."""
                     db_c = SessionLocal()
                     try:
-                        couts_ia.enregistrer(db_c, org_id, depot_budget.USAGE, modeles.modele_pour(lot_fallback._ROLE), usage, f"lots:{project_id}")
+                        couts_ia.enregistrer(db_c, org_id, depot_budget.USAGE, appels.modele_de(usage, lot_fallback._ROLE), usage, f"lots:{project_id}")
                     except Exception as exc:            # le comptage ne casse jamais la détection
                         _log.warning(f"Filet IA lots : comptage impossible ({type(exc).__name__})")
                     finally:

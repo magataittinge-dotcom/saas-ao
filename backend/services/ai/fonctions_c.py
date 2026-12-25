@@ -1,10 +1,8 @@
 """Les appels d'IA des fonctions C1 à C4 (éteintes par défaut : services/fonctions_ia.py), À CÔTÉ du pipeline.
 
-Aucun prompt ni aucun appel existant n'est touché : chaque fonction a son prompt (prompts_fonctions_c.py), son appel
-isolé (`_appeler`, remplacé par un modèle simulé dans les tests) et sa validation de sortie. Pièges respectés
-(CLAUDE.md) : appel du SDK dans `asyncio.to_thread` (WSL2), jamais de `temperature`, réflexion par défaut du modèle coupée par
-la couche `services/ai/modeles.py` (comme la génération), prompt système stable en tête (préfixe du cache), jetons inscrits par
-`ligne_jetons` (journal) et collectés pour `couts_ia` par la route. Rien n'est écrit en base ici.
+Chaque fonction a son prompt (prompts_fonctions_c.py) et sa validation de sortie ; l'appel est celui de tous
+(`services/ai/appels.py`), dans `asyncio.to_thread` (WSL2), et ses jetons sont collectés pour `couts_ia` par la route.
+Rien n'est écrit en base ici.
 """
 from __future__ import annotations
 
@@ -13,7 +11,7 @@ import json
 import re
 from typing import Any, Optional
 
-from services.ai import modeles
+from services.ai import appels, modeles
 from services.ai import prompts_fonctions_c as P
 
 _ROLE_PETIT = "MODELE_PETIT"   # C3 et C4 : modèle résolu à l'appel
@@ -26,32 +24,17 @@ class SortieIllisible(ValueError):
     (ses jetons sont payés, REVUE-2 P2-2)."""
 
 
-def reglages_redaction() -> dict:
-    """C1 et C2 : les réglages d'appel du rôle de rédaction (modèle, réflexion éventuelle ; jamais de `temperature`)."""
-    return modeles.parametres(modeles.ROLE_REDACTION)
-
-
 def modele_petit() -> str:
     """Le modèle de C3 et C4 (pour inscrire le modèle réellement utilisé)."""
     return modeles.modele_pour(_ROLE_PETIT)
 
 
-def _appeler(modele: "str | dict", systeme: str, message: str, max_tokens: int, etape: str) -> str:
-    """UN appel synchrone au fournisseur (à envelopper dans `asyncio.to_thread`). Isolé pour les tests.
-
-    `modele` : un nom de modèle seul (C3, C4), ou les réglages complets d'un rôle (`modeles.parametres`)."""
-    import anthropic
-    from config import get_settings
-    from services.jetons import ligne_jetons
-
-    reglages = modele if isinstance(modele, dict) else {"model": modele}
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY, timeout=120.0)
-    reponse = client.messages.create(
-        **reglages, max_tokens=max_tokens, system=systeme,
-        messages=[{"role": "user", "content": message}],
-    )
-    print(ligne_jetons(etape, reglages["model"], getattr(reponse, "usage", None)), flush=True)
-    return "".join(b.text for b in reponse.content if hasattr(b, "text")).strip()
+def _appeler(role: str, systeme: str, message: str, sortie: int, etape: str) -> str:
+    """L'appel au modèle du rôle (synchrone, à envelopper dans `asyncio.to_thread`)."""
+    try:
+        return appels.repondre(role, systeme, message, sortie, etape).texte.strip()
+    except appels.SansReponse as e:
+        raise SortieIllisible(str(e)) from e
 
 
 def _coupe(texte: Any, n: int) -> str:
@@ -160,7 +143,7 @@ def valider_paragraphe(brut: str) -> str:
 
 async def proposer_paragraphe(message: str, regle) -> str:
     """C1 : l'appel (thread), la validation, puis le garde-fou DTU de la génération sur la sortie."""
-    brut = await asyncio.to_thread(_appeler, reglages_redaction(), P.PROPOSER_PARAGRAPHE_SYSTEM, message,
+    brut = await asyncio.to_thread(_appeler, modeles.ROLE_REDACTION, P.PROPOSER_PARAGRAPHE_SYSTEM, message,
                                    PARAGRAPHE_MAX_JETONS, "proposer_paragraphe")
     texte = valider_paragraphe(brut)
     texte, _retires = regle.garde_texte(texte)
@@ -215,7 +198,7 @@ def valider_trois(brut: str, passage: str) -> list[str]:
 async def reecrire_trois(passage: str, action: str, instruction: Optional[str], regle) -> list[str]:
     """C2 : l'appel (thread), la validation, puis le garde-fou DTU de la génération sur chaque proposition."""
     message = message_trois(passage, action, instruction, regle.consigne())
-    brut = await asyncio.to_thread(_appeler, reglages_redaction(), P.REECRIRE_TROIS_SYSTEM, message,
+    brut = await asyncio.to_thread(_appeler, modeles.ROLE_REDACTION, P.REECRIRE_TROIS_SYSTEM, message,
                                    max_jetons_trois(passage), "reecrire_trois")
     return [regle.garde_texte(t)[0] for t in valider_trois(brut, passage)]
 
@@ -277,7 +260,7 @@ def valider_fiches(brut: str, cles: set[str]) -> dict[str, str]:
 async def proposer_fiches(parties: list[dict], profil: str) -> dict[str, str]:
     """C3 : un appel au petit modèle (rôle MODELE_PETIT) pour tout le plan (thread), puis la validation."""
     message = message_fiches(parties, profil)
-    brut = await asyncio.to_thread(_appeler, modeles.parametres(_ROLE_PETIT), P.FICHE_PROPOSEE_SYSTEM, message,
+    brut = await asyncio.to_thread(_appeler, _ROLE_PETIT, P.FICHE_PROPOSEE_SYSTEM, message,
                                    FICHE_MAX_JETONS, "fiche_proposee")
     return valider_fiches(brut, {p["cle"] for p in parties[:FICHE_MAX_PARTIES]})
 
@@ -334,6 +317,6 @@ def valider_style(brut: str, texte_lu: str) -> dict:
 async def lire_style(texte: str) -> dict:
     """C4 : un appel au petit modèle (rôle MODELE_PETIT) sur le début du mémoire (thread), puis la validation."""
     extrait = extrait_pour_style(texte)
-    brut = await asyncio.to_thread(_appeler, modeles.parametres(_ROLE_PETIT), P.STYLE_ENTREPRISE_SYSTEM,
+    brut = await asyncio.to_thread(_appeler, _ROLE_PETIT, P.STYLE_ENTREPRISE_SYSTEM,
                                    f"ANCIEN MÉMOIRE :\n{extrait}", STYLE_MAX_JETONS, "style_entreprise")
     return valider_style(brut, extrait)

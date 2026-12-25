@@ -10,7 +10,8 @@ from models.memoire_config import MemoireConfig
 from schemas.memoire_config import MemoireConfigResponse, MemoireConfigUpdate
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services import extraction_processus, plafonds_ia
+from services import couts_ia, extraction_processus, jetons, plafonds_ia
+from services.ai import appels
 from services.document_processor import EXTENSIONS_TEXTE
 from services.rate_limit import limiter
 from services.pdfium_processus import TravailPdfiumEchoue
@@ -62,9 +63,7 @@ async def structure_text(
             detail="Structuration indisponible — réessayez dans un instant.",
         )
     # Coût réel de l'appel (registre `couts_ia`) : une ligne, des nombres seulement.
-    from services import couts_ia
-    from services.ai import modeles
-    couts_ia.enregistrer(db, user.organization_id, "structure_texte", modeles.modele_pour("MODELE_PETIT"), usage)
+    couts_ia.enregistrer(db, user.organization_id, "structure_texte", appels.modele_de(usage, "MODELE_PETIT"), usage)
     return {"proposed": proposed, "usage": usage}
 
 
@@ -208,22 +207,17 @@ async def import_memoire(
 
     plafonds_ia.verifier(db, user.organization_id, plafonds_ia.ACTION_IMPORT)
     plafonds_ia.inscrire(db, user, plafonds_ia.ACTION_IMPORT)
-    importer = MemoireImporter()
-    try:
-        extracted = await importer.extract(text)
-    except Exception:
-        import logging as _logging
-        _logging.getLogger(__name__).error("Erreur extraction mémoire import", exc_info=True)
-        raise HTTPException(status_code=500, detail="Le mémoire n’a pas pu être lu. Rien n’est enregistré ; réessayez dans un instant.")
-    finally:
-        # Coût réel de l'appel (registre `couts_ia`), même quand la réponse n'a pas pu être lue.
-        usage = getattr(importer, "usage", None)
-        if usage is not None:
-            from services import couts_ia
-            from services.ai import modeles
-            couts_ia.enregistrer(db, user.organization_id, "import_memoire",
-                                 modeles.modele_pour(getattr(importer, "ROLE", "MODELE_LECTURE_COURTE")),
-                                 couts_ia.en_dict(usage))
+    org_id = user.organization_id
+    with jetons.collecter() as payes:
+        try:
+            extracted = await MemoireImporter().extract(text)
+        except Exception:
+            import logging as _logging
+            _logging.getLogger(__name__).error("Erreur extraction mémoire import", exc_info=True)
+            raise HTTPException(status_code=500, detail="Le mémoire n’a pas pu être lu. Rien n’est enregistré ; réessayez dans un instant.")
+        finally:
+            # Coût réel de l'appel (registre `couts_ia`), même quand la réponse n'a pas pu être lue.
+            couts_ia.enregistrer_collecte(org_id, "import_memoire", payes)
 
     # Count non-null fields
     fields_count = sum(1 for v in extracted.values() if v is not None and v != "" and v != [])
