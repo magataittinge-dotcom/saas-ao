@@ -61,6 +61,8 @@ def _reglages_par_defaut(monkeypatch):
                 "BUDGET_IA_JOUR_EUR"):
         monkeypatch.delenv(nom, raising=False)
     monkeypatch.setenv("COUT_USD_EUR", "1")
+    # Les deux passes au même tarif : `_jetons_pour` donne alors le coût de n'importe quel appel.
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", modeles.modele_pour("MODELE_ANALYSE_FIN"))
 
 
 class _FluxTarife:

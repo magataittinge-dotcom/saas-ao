@@ -25,7 +25,7 @@ HAIKU_55 = "claude-haiku-5-5"
 
 DEFAUTS = {
     "MODELE_ANALYSE_FIN": SONNET_56,
-    "MODELE_ANALYSE_RAPIDE": SONNET_56,
+    "MODELE_ANALYSE_RAPIDE": HAIKU_55,
     "MODELE_LECTURE_COURTE": SONNET_56,
     "MODELE_REDACTION": SONNET_56,
     "MODELE_PETIT": HAIKU_55,
@@ -62,6 +62,32 @@ def test_chaque_role_est_servi_par_le_modele_le_plus_recent_de_sa_famille():
     from services.ai.modeles import modele_pour
     assert set(modeles_ia.ROLES) == set(DEFAUTS)
     assert {role: modele_pour(role) for role in DEFAUTS} == DEFAUTS
+
+
+def test_les_pieces_techniques_se_rabattent_sur_une_famille_plus_forte(monkeypatch):
+    """La version précédente de Haiku n'a jamais été essayée sur un CCTP : c'est Sonnet qui prend le relais."""
+    from services.ai.modeles import a_un_secours, parametres
+
+    def secours(role):
+        assert a_un_secours(role)
+        return parametres(role, secours=True)["model"]
+    assert secours("MODELE_ANALYSE_RAPIDE") == SONNET_56
+    assert secours("MODELE_PETIT") == HAIKU_45                         # les petites tâches gardent leur famille
+    assert secours("MODELE_ANALYSE_FIN") == SONNET_55
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", SONNET_56)             # ramenées sur Sonnet : sa version précédente
+    assert secours("MODELE_ANALYSE_RAPIDE") == SONNET_55
+
+
+def test_texte_et_reflexion_tiennent_dans_une_reponse():
+    """128 000 jetons au plus par réponse, la réflexion comprise : au-delà, l'API refuse toute la demande."""
+    from config import modeles_ia
+    from services.ai import dce_analyzer, memoire_generator
+    from services.ai.modeles import parametres
+    for role, fiche in modeles_ia.ROLES.items():
+        if fiche["tarif_compte"]:
+            sortie = max(dce_analyzer.SORTIE_MAX, memoire_generator.SORTIE_MAX)
+            for secours in (False, True):
+                assert sortie <= parametres(role, sortie=sortie, secours=secours)["max_tokens"] <= 128_000, role
 
 
 def test_une_version_plus_recente_dans_le_fichier_sert_aussitot_tous_les_roles_de_sa_famille(monkeypatch):
@@ -241,7 +267,7 @@ def test_l_effort_est_celui_du_role():
     from services.ai.modeles import parametres
     assert {role: parametres(role)["extra_body"]["output_config"]["effort"] for role in DEFAUTS if role.startswith("MODELE_") and
             role not in ("MODELE_PLONGEMENT", "MODELE_RECLASSEMENT")} == {
-        "MODELE_ANALYSE_FIN": "medium", "MODELE_ANALYSE_RAPIDE": "medium", "MODELE_LECTURE_COURTE": "low",
+        "MODELE_ANALYSE_FIN": "medium", "MODELE_ANALYSE_RAPIDE": "high", "MODELE_LECTURE_COURTE": "low",
         "MODELE_REDACTION": "medium", "MODELE_PETIT": "medium"}
 
 

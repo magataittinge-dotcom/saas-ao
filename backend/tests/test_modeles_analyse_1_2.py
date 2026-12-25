@@ -13,7 +13,8 @@ import pytest
 
 from services.ai.modeles import versions
 
-DEFAUT = versions("sonnet")[0]
+DEFAUT = versions("sonnet")[0]            # la passe 1, le filet des lots, l'import
+DEFAUT_PASSE_2 = versions("haiku")[0]
 SONNET_46 = "claude-sonnet-4-6"
 SONNET_55 = "claude-sonnet-5-5"
 HAIKU_55 = "claude-haiku-5-5"
@@ -94,13 +95,13 @@ def _passe2_lot():
 
 @pytest.mark.parametrize("passe2", [_passe2_commune, _passe2_lot], ids=["communes", "lot"])
 def test_passe_2_part_sur_le_modele_rapide(capture, monkeypatch, passe2):
-    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", SONNET_55)
     passe2()
-    assert [kw["model"] for kw in capture.stream] == [HAIKU_55]
+    assert [kw["model"] for kw in capture.stream] == [SONNET_55]
 
 
 def test_passe_1_reste_sur_le_defaut_quand_seule_la_passe_2_change(capture, monkeypatch):
-    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", SONNET_55)
     _passe1()
     assert [kw["model"] for kw in capture.stream] == [DEFAUT]
 
@@ -126,15 +127,15 @@ def test_la_temperature_zero_de_l_analyse_part_au_modele_qui_l_accepte(capture, 
 def test_passe_2_inchangee_quand_seule_la_passe_1_change(capture, monkeypatch, passe2):
     monkeypatch.setenv("MODELE_ANALYSE_FIN", SONNET_55)
     passe2()
-    assert [kw["model"] for kw in capture.stream] == [DEFAUT]
+    assert [kw["model"] for kw in capture.stream] == [DEFAUT_PASSE_2]
 
 
 def test_porte_publique_deux_passes_chaque_passe_son_role(capture, monkeypatch):
     from services.ai.dce_analyzer import DCEAnalyzer
-    monkeypatch.setenv("MODELE_ANALYSE_FIN", SONNET_55)
-    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
+    monkeypatch.setenv("MODELE_ANALYSE_FIN", HAIKU_55)
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", SONNET_55)
     asyncio.run(DCEAnalyzer().extract_full_analysis_multi_pass("Pièces administratives.", "Pièces techniques."))
-    assert [kw["model"] for kw in capture.stream] == [SONNET_55, HAIKU_55]
+    assert [kw["model"] for kw in capture.stream] == [HAIKU_55, SONNET_55]
 
 
 def test_le_role_arrive_depuis_le_travail_d_analyse():
@@ -148,12 +149,12 @@ def test_le_role_arrive_depuis_le_travail_d_analyse():
 
 def test_la_ligne_de_jetons_porte_le_modele_reel(capture, monkeypatch, capfd):
     from services import jetons
-    monkeypatch.setenv("MODELE_ANALYSE_FIN", SONNET_55)
-    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
+    monkeypatch.setenv("MODELE_ANALYSE_FIN", HAIKU_55)
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", SONNET_55)
     with jetons.collecter() as collecte:
         _passe1()
         _passe2_lot()
-    assert [m for m, _usage in collecte] == [SONNET_55, HAIKU_55]
+    assert [m for m, _usage in collecte] == [HAIKU_55, SONNET_55]
     sortie = capfd.readouterr().out
     assert f"modele={SONNET_55}" in sortie and f"modele={HAIKU_55}" in sortie
     assert f"modele={DEFAUT}" not in sortie
@@ -161,10 +162,10 @@ def test_la_ligne_de_jetons_porte_le_modele_reel(capture, monkeypatch, capfd):
 
 def test_le_modele_est_resolu_a_l_appel_pas_a_l_import(capture, monkeypatch):
     _passe2_lot()
-    assert capture.stream[-1]["model"] == DEFAUT
-    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
+    assert capture.stream[-1]["model"] == DEFAUT_PASSE_2
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", SONNET_55)
     _passe2_lot()
-    assert capture.stream[-1]["model"] == HAIKU_55
+    assert capture.stream[-1]["model"] == SONNET_55
 
 
 # ── Filet des lots et import d'un mémoire ───────────────────────────────────────────────────────────────────────────

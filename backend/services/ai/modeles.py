@@ -183,19 +183,23 @@ def modele_pour(role: str) -> str:
     return modele
 
 
-def _releve_de(modele: str) -> Optional[str]:
-    """Le modèle qui prend le relais de `modele` : le précédent de sa famille, ou le plus récent s'il était le plus
-    ancien (une version forcée par variable, que le fournisseur a retirée). None s'il est seul, ou à l'examen."""
+def _releve(role: str, modele: str) -> Optional[str]:
+    """Le modèle qui prend le relais de `modele` dans ce rôle : le plus récent de la famille de secours du rôle ; sans elle, le
+    précédent de sa propre famille, ou le plus récent s'il était le plus ancien (une version forcée par variable, que le
+    fournisseur a retirée). None s'il est seul, ou à l'examen."""
     if _etat().imposee:
         return None
     fiches = _fiches()
-    autres = [m for m in versions(fiches[modele]["famille"]) if m != modele]
+    famille, plus_forte = fiches[modele]["famille"], _fiche_role(role).get("secours")
+    if plus_forte and plus_forte != famille:
+        return versions(plus_forte)[0]
+    autres = [m for m in versions(famille) if m != modele]
     precedents = [m for m in autres if fiches[m]["sorti_le"] <= fiches[modele]["sorti_le"]]
     return next(iter(precedents or autres), None)
 
 
 def a_un_secours(role: str) -> bool:
-    return _releve_de(modele_pour(role)) is not None
+    return _releve(role, modele_pour(role)) is not None
 
 
 def parametres(role: str, temperature: Optional[float] = None, *, sortie: Optional[int] = None,
@@ -211,7 +215,7 @@ def parametres(role: str, temperature: Optional[float] = None, *, sortie: Option
     effort = effort or _fiche_role(role)["effort"]
     modele = modele_pour(role)
     if secours:
-        modele = _releve_de(modele) or modele
+        modele = _releve(role, modele) or modele
     fiche = _fiches()[modele]
     se_dose = fiche["reflexion"] == "effort"
     demande: dict = {"model": modele}
