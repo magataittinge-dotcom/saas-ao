@@ -20,7 +20,7 @@ from models.project import (
 )
 from services.additifs import dans_l_ordre
 from services.critical_fields import CLE_DOSSIER, cle_lot
-from services.document_tagger import d_un_seul_lot, get_documents_for_lot
+from services.document_tagger import d_un_seul_lot, est_commune, get_documents_for_lot
 from services.dpgf_ouvrages import EXTENSIONS_TABLEUR, est_tableur, porte_des_prix
 from services.pieces_recues import pieces_recues
 
@@ -28,6 +28,7 @@ COMMUN = "_commun"                                    # aussi la portée de ses 
 TYPES_PASSE_1 = frozenset({"rc", "ccap", TYPE_AE, TYPE_ADDITIF, *PIECES_REUNIES})
 TYPES_PASSE_2 = frozenset({"cctp", TYPE_ADDITIF, *PIECES_REUNIES})
 CHANGEMENTS = ("version", "type", "ajout", "retrait")
+_CAHIERS = TYPES_PASSE_2 - {TYPE_ADDITIF}             # les textes qui décrivent les ouvrages
 
 
 def _tableau_de_prix(piece) -> bool:
@@ -58,6 +59,14 @@ def pour_un_lot(piece) -> bool:
     return piece.type in TYPES_PASSE_2 or (piece.type == TYPE_AE and d_un_seul_lot(piece.related_lots))
 
 
+def ouvrages_decrits(du_lot: Iterable, pieces: Iterable) -> bool:
+    """Un texte décrit-il les ouvrages de ce lot : son CCTP, ou le cahier commun d'un dossier qui n'en a pas par lot ? L'analyse se passe
+    alors de son tableau de prix, dont chaque ligne ferait une exigence de plus (« Semelles filantes : 63 ml »), déjà dite par le cahier.
+    Celui d'un additif, qui change le dossier, se lit toujours ; et la rédaction reçoit toujours la liste des ouvrages. `du_lot`, `pieces` : celles du lot et du dossier, lisibles."""
+    cahiers, propres = ([est_commune(p.related_lots) for p in lisibles if p.type in _CAHIERS] for lisibles in (pieces, du_lot))
+    return not all(propres) or (bool(propres) and all(cahiers))
+
+
 def _lue(piece) -> bool:
     """D'un tableur, seuls sont lus un tableau de prix (la liste de ses ouvrages) et un additif (des questions et leurs réponses)."""
     if est_tableur(piece.file_name):
@@ -69,9 +78,10 @@ def _portees(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:
     """Les pièces que lit chaque passe de l'analyse de ces lots : {"_commun": […], "lot1": […]}."""
     lues = [p for p in pieces if p.empreinte_texte and _lue(p)]
     lots_du_rc = [lot.get("id") for lot in project.lots_detectes or []]
+    du_lot = {cle_lot(lot): get_documents_for_lot(lues, lot, lots_du_rc) for lot in lots}
     return {COMMUN: [p for p in lues if pour_tous_les_lots(p)],
-            **{cle_lot(lot): [p for p in get_documents_for_lot(lues, lot, lots_du_rc) if pour_un_lot(p) or not pour_tous_les_lots(p)]
-               for lot in lots}}
+            **{cle: [p for p in retenues if pour_un_lot(p) or not (pour_tous_les_lots(p) or ouvrages_decrits(retenues, lues))]
+               for cle, retenues in du_lot.items()}}
 
 
 def _type_lu(piece, portee: str) -> str:
@@ -163,5 +173,11 @@ def depuis_l_analyse(db: Session, project) -> tuple[bool, dict[str, list[dict]]]
         return False, {}            # plus rien à analyser : l'écran Dépôt demande le dossier
     ids = {cle: "all" if cle == CLE_DOSSIER else cle for cle in lots}
     presentes = photo(project, pieces, ids.values())
-    changes = {ids[cle]: ecarts([*lectures.get(COMMUN, []), *lectures[cle]], [*presentes[COMMUN], *presentes[cle]]) for cle in lots}
+
+    def lues(cle: str) -> list:
+        """Un tableau de prix lu faute de CCTP ne manque pas quand le CCTP arrive : l'analyse ne le lirait plus."""
+        prix_lus = any(type_ in TYPES_GRILLES_DE_PRIX for type_, _empreinte, _nom in presentes[cle])
+        return [lue for lue in lectures[cle] if prix_lus or lue[0] not in TYPES_GRILLES_DE_PRIX]
+
+    changes = {ids[cle]: ecarts([*lectures.get(COMMUN, []), *lues(cle)], [*presentes[COMMUN], *presentes[cle]]) for cle in lots}
     return False, {lot: pieces_changees for lot, pieces_changees in changes.items() if pieces_changees}

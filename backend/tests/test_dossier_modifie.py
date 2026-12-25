@@ -355,10 +355,10 @@ RC, CCTP1, CCTP2 = "RC.pdf", "CCTP lot 1.pdf", "CCTP lot 2.pdf"
     (lambda db: db.query(ProjectDocument).filter_by(file_name=CCTP1).delete(), {"lot1": {CCTP1: "retrait"}}),
     (lambda db: db.query(ProjectDocument).filter_by(file_name=RC).update({"type": "ccap"}), {"lot1": {RC: "type"}, "lot2": {RC: "type"}}),
     (lambda db: db.query(ProjectDocument).filter_by(file_name=RC).update({"file_name": "Règlement.pdf"}), {}),
-    (lambda db: db.add(_piece("DPGF lot 1.xlsx", "Ouvrages", "dpgf_template", "1")), {"lot1": {"DPGF lot 1.xlsx": "ajout"}}),
     (lambda db: db.add(_piece("AE lot 2.pdf", "Acte d'engagement du lot 2", "acte_engagement_template", "2")), {"lot2": {"AE lot 2.pdf": "ajout"}}),
-    # Ce que l'analyse ne lit pas : un tableau de prix en PDF, un autre tableur, un plan, une pièce illisible, un formulaire que
-    # l'entreprise a rempli.
+    # Ce que l'analyse ne lit pas : un tableau de prix quand le CCTP décrit les ouvrages, un autre tableur, un plan, une pièce illisible,
+    # un formulaire que l'entreprise a rempli.
+    (lambda db: db.add(_piece("DPGF lot 1.xlsx", "Ouvrages", "dpgf_template", "1")), {}),
     (lambda db: db.add(_piece("DPGF lot 1.pdf", "Ouvrages", "dpgf_template", "1")), {}),
     (lambda db: db.add(_piece("Phasage.xlsx", "Semaine 1", "cctp")), {}),
     (lambda db: db.add(_piece("Coupe.pdf", "Coupe A", "plan", ["info"])), {}),
@@ -371,6 +371,22 @@ def test_ce_qui_a_change_depuis_l_analyse_de_chaque_lot(client, ao, geste, atten
     geste(ao)
     ao.commit()
     assert _changements(client) == attendu
+
+
+def test_un_tableau_de_prix_lu_faute_de_cctp(client, ao):
+    """Sans CCTP, il dit seul les ouvrages du lot : corrigé, il est à relire. Le CCTP arrive : lui seul est annoncé, le tableau n'a pas
+    disparu."""
+    ao.query(ProjectDocument).filter_by(file_name=CCTP1).delete()
+    ao.add(_piece("DPGF lot 1.xlsx", "Ouvrages", "dpgf_template", "1"))
+    ao.commit()
+    _analyser(client, "lot1")
+    assert _changements(client) == {}
+    _remplacer(ao, "DPGF lot 1.xlsx", "Ouvrages corrigés")
+    ao.commit()
+    assert _changements(client) == {"lot1": {"DPGF lot 1.xlsx": "version"}}
+    ao.add(_piece(CCTP1, CAHIER.format(1, 1), "cctp", "1"))
+    ao.commit()
+    assert _changements(client) == {"lot1": {CCTP1: "ajout"}}
 
 
 def test_un_lot_reanalyse_remet_aussi_les_autres_a_jour_de_la_partie_commune(client, ao):

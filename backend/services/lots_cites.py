@@ -1,4 +1,5 @@
-"""Les lots que cite un nom de fichier ou de dossier : « CCTP Lot 02 et 03.pdf », « Lots 1 à 4 », « DPGF lots 1, 3 et 5.xlsx ».
+"""Les lots que cite un nom de fichier ou de dossier : « CCTP Lot 02 et 03.pdf », « Lots 1 à 4 », « DPGF lots 1, 3 et 5.xlsx » ; et ceux
+qu'une exigence nomme avant ses deux-points (`en_tete`).
 
 Pur : ni base, ni fichier, ni IA. Dans le doute, un lot de trop plutôt qu'un lot oublié : l'analyse de celui-ci se passerait de la
 pièce sans que rien ne le dise."""
@@ -7,6 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from typing import NamedTuple, Optional
 
 _LONGUEUR = 300             # un chemin d'archive peut faire 65 000 caractères
 
@@ -58,6 +60,33 @@ def intitule(noms: Iterable[str]) -> str:
     if len(ecrits) < 2:
         return f"Lot {parts[0]}" if parts else ""
     return "Lots " + (f"{', '.join(parts[:-1])} et {parts[-1]}" if len(parts) > 1 else parts[0])
+
+
+class EnTete(NamedTuple):
+    """« Lots 4 et 5 (façade) : … » → (['4', '5'], False) ; « Tous les lots sauf le lot 2 : … » → (['2'], True)."""
+    lots: list[str]
+    sauf: bool
+
+
+_NUM = r"(?:n[°o]?s?[ .]?)?(?:\d{1,2}(?:\.\d{1,2}|[a-z])?|(?-i:[A-M]))(?!\w)"
+_LISTE = rf"{_NUM}(?: ?(?:,|;|&|/|-|>|et|ou|au?)+ ?(?:et )?(?:les? )?(?:lots? )?{_NUM})*"
+_ARTICLE = r"(?:(?:les?|du|des) )?"
+_EN_TETE = re.compile(
+    rf"[ *•-]*(?P<pour>pour |concernant )?(?:{_ARTICLE}(?P<vises>lots?(?:\(s\))? ?{_LISTE})"
+    rf"|(?:(?:tous )?{_ARTICLE}(?:autres )?lots,? )?(?:sauf|hors|excepte|(?:autres )?que|> l['’]exception) {_ARTICLE}(?P<exclus>lots? ?{_LISTE}))"
+    r"(?: ?[(-][^:]{0,160})? ?(?P<fin>[:,])", re.IGNORECASE)
+
+
+def en_tete(phrase: Optional[str]) -> Optional[EnTete]:
+    """Les lots à qui cette phrase s'adresse, quand elle commence par eux, avec leur nom ou sans. None : à tous, ou on ne sait pas
+    (« Le lot 1 installe la base vie : … » concerne aussi les autres)."""
+    lu = _EN_TETE.match(_a_plat(phrase or ""))
+    if lu is None or (lu["fin"] == "," and not lu["pour"]):
+        return None
+    liste = re.sub(r" ?(?:\bou\b|/) ?", " et ", lu["vises"] or lu["exclus"])
+    lots = lots_cites(liste)
+    tous_lus = {int(n) for n in re.findall(r"(?<!\.)\d+", liste)} <= {int(n) for lot in lots for n in re.findall(r"\d+", lot)}
+    return EnTete(lots, lu["vises"] is None) if lots and tous_lus else None
 
 
 def _lus(nom: str) -> dict[tuple[int, int], str]:

@@ -20,6 +20,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from models.compliance_item import COMPLIANCE_CATEGORIES, ComplianceItem
+from services.exigences_du_lot import du_lot
 from services.lots_suivis import cle_du_lot
 from services.sans_accents import sans_accents
 
@@ -44,7 +45,8 @@ def categories_sans_groupe() -> set[str]:
 
 def requete_exigences_du_dossier(db: Session, project, lot: Optional[str] = None):
     """Exigences du dossier : tronc commun ('_commun'), lot demandé (absent :
-    le lot ouvert) et lignes anciennes sans lot. Dossier entier (vide) : tout."""
+    le lot ouvert) et lignes anciennes sans lot. Dossier entier (vide) : tout.
+    Une exigence commune qui ne vise que d'autres lots (« Lot 3 : … ») n'y est pas."""
     q = db.query(ComplianceItem).filter(ComplianceItem.project_id == project.id)
     scope = cle_du_lot(project.selected_lot if lot is None else lot)
     if scope:
@@ -53,6 +55,13 @@ def requete_exigences_du_dossier(db: Session, project, lot: Optional[str] = None
             | (ComplianceItem.lot == scope)
             | (ComplianceItem.lot.is_(None))
         )
+        vaut = du_lot(scope, project.lots_detectes)
+        d_autres_lots = [id_ for id_, texte, extrait in db.query(
+            ComplianceItem.id, ComplianceItem.exigence_text, ComplianceItem.source_excerpt).filter(
+            ComplianceItem.project_id == project.id, ComplianceItem.lot.is_distinct_from(scope), ComplianceItem.exigence_text.ilike("%lot%"),
+            (ComplianceItem.lot == "_commun") | ComplianceItem.lot.is_(None)) if not vaut(texte, extrait)]
+        if d_autres_lots:
+            q = q.filter(ComplianceItem.id.not_in(d_autres_lots))
     return q
 
 

@@ -655,6 +655,8 @@ Exemple 10 — dce_template (cadre de réponse) :
 CANDIDATURE (chacun = 1 exigence séparée) :
 DC1, DC2, déclaration sur l'honneur, attestation URSSAF (<6 mois), attestation fiscale (<6 mois), Kbis (<3 mois), assurance décennale, assurance RC pro, attestation Pro BTP, attestation CIBTP, Qualibat/RGE, CACES, amiante SS4, CA 3 derniers exercices, effectifs, liste travaux 5 ans, organigramme, pouvoir signataire, RIB, DUME, toute pièce spécifique.
 
+CE QUI NE VAUT QUE POUR CERTAINS LOTS (qualification, effectif, références, délai, visite… demandés à un lot) : "exigence" commence par ces lots, numéro et nom, puis deux-points : "Lot 3 (Étanchéité) : justifier de…", "Lots 4 et 5 : …", "Tous les lots sauf le lot 7 : …". Une exigence par demande, même quand un tableau en donne une par lot. Ce qui vaut pour tous les lots n'en nomme aucun.
+
 OFFRE (chacun = 1 exigence séparée) :
 AE/ATTRI1 complété, DPGF/BPU/DQE renseigné, mémoire technique, planning, sous-détails de prix, cadre de réponse, PAQ, SOGED, PPSPS.
 

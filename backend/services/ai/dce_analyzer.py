@@ -23,6 +23,7 @@ from schemas.marche import chiffre, criteres_lus, faits_lus
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
 from services.ai import appels
+from services.ai.redites import sans_redites
 from services.journaux import mot_cle, motif
 import logging
 
@@ -215,6 +216,12 @@ def _split_into_chunks(text: str, max_chars: int = _CHUNK_CHARS, overlap: int = 
             break
         start = max(end - overlap, start + 1)
     return chunks
+
+
+def _recouvrement(avant: str, apres: str) -> str:
+    """Ce que deux appels qui se suivent lisent tous deux d'une même pièce ; vide pour deux pièces."""
+    debut = apres.partition("\n")[2][:_CHUNK_OVERLAP]
+    return debut if avant.partition("\n")[0] == apres.partition("\n")[0] and avant.endswith(debut) else ""
 
 
 def _split_segments(text: str) -> list[tuple[str, str]]:
@@ -566,14 +573,16 @@ class DCEAnalyzer:
                     subs[i] = future.result()
                     _tranche_cb(i)(1.0)
 
-        merged: list[dict] = []
+        releves = [(subs.get(i) or {}).get("requirements", []) for i in range(n)]
+        for i in range(1, n):
+            releves[i - 1], releves[i] = sans_redites(releves[i - 1], releves[i], _recouvrement(call_texts[i - 1], call_texts[i]))
+        merged: list[dict] = [exigence for releve in releves for exigence in releve]
         grilles: list = []
         faits: list = []
         du_ccap: list = []
         additifs: list = []
         for i in range(n):
             sub = subs.get(i) or {}
-            merged.extend(sub.get("requirements", []))
             if lire_entete(call_texts[i]):
                 additifs.append({"texte": call_texts[i], "infos_marche": sub.get("infos_marche"),
                                  "criteres_jugement": sub.get("criteres_jugement")})

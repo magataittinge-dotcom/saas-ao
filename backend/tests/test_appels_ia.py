@@ -236,7 +236,8 @@ def test_un_modele_seul_n_a_pas_de_secours(service, appeler, monkeypatch):
 
 @pytest.mark.parametrize("fin", [
     (httpx.ReadError("Connection reset"),), (httpx.RemoteProtocolError("peer closed connection"),), (httpx.ReadTimeout("lecture"),), ()])
-def test_un_flux_coupe_repart_avec_le_meme_modele(service, fin):
+def test_un_flux_coupe_repart_avec_le_meme_modele(service, monkeypatch, fin):
+    monkeypatch.setattr(appels.time, "monotonic", lambda: 100.0)              # une machine lente compterait un jeton de réflexion
     with jetons.collecter() as payes:
         recu = _flux(service, coupe(*fin), dit("entier"))
     assert (recu.texte, service.modeles, service.attentes) == ("entier", [RECENT] * 2, [3])

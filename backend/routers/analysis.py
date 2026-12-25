@@ -40,11 +40,12 @@ from services import activite_ao, additifs, borne_analyse, pipeline_tracker, quo
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
+from services.exigences_du_lot import du_lot
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
-from services.pieces_lues import COMMUN, Lecture, envoyable, pour_tous_les_lots, pour_un_lot, prevoir
+from services.pieces_lues import COMMUN, Lecture, envoyable, ouvrages_decrits, pour_tous_les_lots, pour_un_lot, prevoir
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.remise import dater
@@ -440,8 +441,8 @@ def _build_pass1_text(all_docs, seules=None) -> tuple:
 
 
 def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
-    """pass2_text + en-tête de contexte pour UN lot : CCTP, AE propre au lot, additifs, et la
-    liste des ouvrages de la DPGF (jamais le tableur brut). Bloquant (DPGF lue).
+    """pass2_text + en-tête de contexte pour UN lot : CCTP, AE propre au lot, additifs et, si aucun cahier ne décrit
+    ses ouvrages, leur liste lue dans la DPGF (jamais le tableur brut) ; celle d'un additif, toujours. Bloquant (DPGF lue).
     `lot_names` : les lots que le dossier nomme ; `nom` : celui d'un lot qu'il ne nomme pas ;
     `seules` : les seules pièces à lire, quand le reste l'est déjà (services/pieces_lues.py)."""
     truncated: list = []
@@ -454,9 +455,12 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
     for doc, texte in _sections([d for d in docs if pour_un_lot(d) and (seules is None or d.id in seules)], all_docs, truncated):
         (communs if concerne_tous_les_lots(doc.related_lots, lots_du_rc) else parts).append(texte)
-    ouvrages = texte_ouvrages_du_lot(all_docs, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc) if seules is None else ""
-    if ouvrages:
-        parts.append(ouvrages)
+    if seules is None:
+        decrits = ouvrages_decrits(filter(envoyable, docs), filter(envoyable, all_docs))
+        tableaux = [d for d in all_docs if d.type == TYPE_ADDITIF] if decrits else all_docs     # un tableau corrigé change le dossier
+        ouvrages = texte_ouvrages_du_lot(tableaux, lot_id, UPLOADS_ROOT, lot_label, lots_du_rc)
+        if ouvrages:
+            parts.append(ouvrages)
 
     return {
         "lot_id": lot_id or "all",
@@ -509,8 +513,8 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
     d'un autre lot, que l'IA n'avait pas reçu) :
       '_commun'       → pièces de la passe 1 (RC, CCAP, AE commun) ;
       'lotN' ou 'all' → pièces de la passe 2 (get_documents_for_lot) : CCTP, AE
-                        propre au lot, et DPGF du lot, dont les ouvrages partent
-                        à l'IA (son texte sert à retrouver les extraits qui les citent) ;
+                        propre au lot, et DPGF du lot quand ses ouvrages partent à
+                        l'IA (son texte sert à retrouver les extraits qui les citent) ;
       None            → toutes les pièces ancrables.
     Une pièce remplie par l'entreprise n'est jamais une source.
     rangs : 0 = pièce propre au lot, 1 = pièce commune (« all », non rattachée)."""
@@ -518,7 +522,9 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
     if lot == COMMUN:
         retenus = [d for d in docs if pour_tous_les_lots(d)]
     elif lot:
-        retenus = [d for d in get_documents_for_lot(docs, lot) if pour_un_lot(d) or d.type == TYPE_DPGF]
+        siens = get_documents_for_lot(docs, lot)
+        decrits = ouvrages_decrits(filter(envoyable, siens), filter(envoyable, docs))
+        retenus = [d for d in siens if pour_un_lot(d) or (d.type == TYPE_DPGF and not decrits)]
     else:
         retenus = [d for d in docs if d.type in _TYPES_ANCRAGE]
     cible = _normalize_lot_num(lot) if lot and lot not in (COMMUN, "all") else None
@@ -669,6 +675,7 @@ def _run_analysis_job_corps(
         commun_reqs = en_place.get(COMMUN, [])
         projet = db.query(Project).filter(Project.id == project_id).one()
         faits_ranges, remise = (projet.infos_marche, projet.criteres_jugement), echeance_de(projet)
+        lots_detectes = projet.lots_detectes
         # B5 — lecture finie : valeurs copiées, connexion rendue au pool AVANT la passe 1
         # (plusieurs minutes d'appels IA). La session se rouvre d'elle-même à l'écriture.
         db.rollback()
@@ -832,7 +839,8 @@ def _run_analysis_job_corps(
         all_requirements = list(commun_reqs)
         delivered_lots = set()
         for spec, r2 in results:
-            reqs2 = _dedup_against(r2.get("requirements", []), commun_reqs)
+            vaut = du_lot(spec["lot_id"], lots_detectes)
+            reqs2 = _dedup_against(r2.get("requirements", []), [r for r in commun_reqs if vaut(r.get("exigence"), r.get("source_excerpt"))])
             _anchor_requirements_safe(db, project_id, reqs2, spec["lot_id"])
             rangees = _persist_scope(db, project_id, reqs2, spec["lot_id"], completer=spec["lot_id"] in en_place)
             delivered_lots.add(spec["lot_id"])
@@ -1068,9 +1076,11 @@ def _finalize_analysis(
     try:
         from services.notifications import emettre, nom_court
         seul_lot = nom_du_lot(project, lots_ranges[0]) if len(lots_ranges) == 1 else None
+        juges = [du_lot(lot, project.lots_detectes) for lot in lots_ranges] or [du_lot(None, None)]
+        relevees = sum(any(vaut(e.get("exigence"), e.get("source_excerpt")) for vaut in juges) for e in requirements)
         corps = (
             f"L'analyse du DCE « {project.name} »" + (f" ({seul_lot})" if seul_lot else "") + " est terminée : "
-            f"{_accord(len(requirements), 'exigence relevée', 'exigences relevées')}"
+            f"{_accord(relevees, 'exigence relevée', 'exigences relevées')}"
             + (f" sur {len(lots_ranges)} lots" if len(lots_ranges) > 1 else "")
             + ". La checklist de candidature est prête."
         ) + _remise_changee(remise, echeance_de(project))

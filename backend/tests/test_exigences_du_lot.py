@@ -1,0 +1,118 @@
+"""Une exigence commune qui ne vise que d'autres lots n'est ni montrée, ni confirmée, ni demandée, ni envoyée à la rédaction.
+
+Vu sur un vrai règlement de neuf lots : le lot 2 recevait les qualifications des huit autres (« Lot 3 : justifier de la qualification
+Qualibat 3211 »), et sa liste de pièces citait celle du lot 1. Rien n'est effacé : le lot 3, analysé plus tard, retrouve la sienne sans
+que le règlement soit relu."""
+import time
+
+import pytest
+
+from models.checklist_item import ChecklistItem
+from models.compliance_item import ComplianceItem
+from models.notification import Notification
+from models.project import Project
+from services.exigences import exigences_pour_memoire
+from services.exigences_du_lot import du_lot
+from services.lots_cites import EnTete, en_tete
+from tests.test_dossier_modifie import AO, REGLEMENT, _analyser, _exigences, _remplacer, ao, ia  # noqa: F401
+
+NEUF = [{"id": f"lot{n}", "nom": f"Lot {n} — {nom}"} for n, nom in enumerate(
+    ("Terrassement / VRD", "Maçonnerie / Gros Œuvre", "Étanchéité", "Façade", "Menuiseries extérieures / Serrurerie"), 1)]
+RC = REGLEMENT + """
+Article 11 : Lot 1 : justifier de la qualification Qualibat 2112
+Article 12 : Lot 2 (Façades) : justifier de la qualification Qualibat 6111
+Article 13 : Lots autres que le lot 1 : disposer d'un effectif d'au moins 3 personnes
+Article 14 : Tous les lots : fournir l'attestation d'assurance décennale"""
+
+
+@pytest.mark.parametrize("phrase,lots,sauf", [
+    ("Lot 3 : justifier", ["3"], False), ("Lots 4 et 5 : justifier", ["4", "5"], False), ("Lots 1, 3 et 5 : x", ["1", "3", "5"], False),
+    ("Lots 1 à 4 : x", ["1", "2", "3", "4"], False), ("Lots 1, 2 ou 3 : x", ["1", "2", "3"], False), ("LOT N° 03 — Étanchéité : x", ["3"], False),
+    ("Pour le lot n°3 (étanchéité), fournir", ["3"], False), ("Lot 1a : x", ["1a"], False), ("Lot B : x", ["2"], False), ("• Lot(s) 4 : x", ["4"], False),
+    ("Lots autres que le lot 2 : x", ["2"], True), ("Tous les lots sauf le lot 2 : x", ["2"], True), ("À l'exception des lots 2 et 3 : x", ["2", "3"], True),
+    ("Hors lot 2 : x", ["2"], True)])
+def test_les_lots_qu_une_exigence_nomme_d_abord(phrase, lots, sauf):
+    assert en_tete(phrase) == EnTete(lots, sauf)
+
+
+@pytest.mark.parametrize("phrase", [
+    None, "", "Tous les lots : x", "Lots concernés : 3", "Lot unique : x", "Remettre la DPGF du lot 3 : x", "Lot 3, assurer l'étanchéité : x",
+    "Le lot 1 installe la base vie : les autres lots s'y raccordent", "Lot 3 et réception : x", "Lots 1 à douze : x", "Lot 4, 2 : x", "Fournir le DC1 (lot 3)"])
+def test_sans_lot_en_tete_elle_vaut_pour_tous(phrase):
+    assert en_tete(phrase) is None
+
+
+@pytest.mark.parametrize("texte,extrait,lots", [
+    ("Lot 3 : justifier", None, "3"), ("Lots 4 et 5 : justifier", None, "45"), ("Lots autres que le lot 2 : x", None, "1345"), ("Fournir le DC1", None, "12345"),
+    # Vu au CCAP du même dossier : « les piquetages sont intégrés à l'offre du lot 1 : Maçonnerie / Gros œuvre », où c'est le lot 2.
+    ("Lot 1 (Maçonnerie / Gros œuvre) : intégrer les piquetages à l'offre", None, "12"),
+    ("Lot 1 : intégrer les piquetages à l'offre", "Les piquetages sont intégrés à l’offre du lot 1: Maçonnerie / Gros œuvre.", "12"),
+    ("Lot 1 : intégrer les piquetages à l'offre du terrassement", "Les piquetages sont dus par le lot 1.", "1")])
+def test_a_quels_lots_vaut_une_exigence_commune(texte, extrait, lots):
+    assert "".join(n for n in "12345" if du_lot(f"lot{n}", NEUF)(texte, extrait)) == lots
+    assert all(du_lot(tout, NEUF)(texte, extrait) for tout in (None, "", "all")), "le dossier entier les a toutes"
+
+
+@pytest.mark.parametrize("du_rc,ouvert,cite,vaut", [
+    (["lot1", "lot2"], "lot1", "1a", True), (["lot1a", "lot1b"], "lot1a", "1", True), (["lot1a", "lot1b"], "lot1a", "1b", False),
+    ([], "lot9", "9", True), ([], "lot9", "8", False)])
+def test_les_sous_lots_et_les_lots_ajoutes_a_la_main(du_rc, ouvert, cite, vaut):
+    assert du_lot(ouvert, [{"id": i, "nom": i} for i in du_rc])(f"Lot {cite} : justifier") is vaut
+
+
+def test_un_texte_hostile_se_juge_vite():
+    debut = time.perf_counter()
+    for texte in ("Lots " + "1, " * 5_000, "lot " * 5_000, "Lot 1 (" * 3_000, "Tous les lots sauf " * 1_000, "Lot 1 : " + "lot 1 (a" * 5_000):
+        du_lot("lot2", NEUF)(texte, texte)
+    assert time.perf_counter() - debut < 5
+
+
+def _pieces(db, *champs) -> set:
+    db.expire_all()
+    return {(l.document_type_required, l.lot, l.source_in_rc) for l in db.query(ChecklistItem).filter_by(project_id=AO)
+            if l.document_type_required in champs}
+
+
+def test_chaque_lot_n_a_que_ses_exigences(client, ao):  # noqa: F811
+    _remplacer(ao, "RC.pdf", RC)
+    assert _analyser(client, "lot1") == ["passe1-admin", "passe2-lot1"]
+    commun = {"Article 5", "Article 6", "Article 7", "Article 2"}
+    # `_exigences` ne garde que neuf signes : « Article 11 » et « Article 12 » n’en feraient qu’un.
+    lues = lambda lot: {e["source_excerpt"][:10].strip(" :") for e in client.get(f"/api/projects/{AO}/compliance?lot={lot}").json()}  # noqa: E731
+    assert lues("lot1") == commun | {"Article 11", "Article 14"}
+    projet = ao.query(Project).filter_by(id=AO).one()
+    assert "Lot 1 : justifier de la qualification Qualibat 2112" in {e.exigence_text for e in exigences_pour_memoire(ao, projet)}
+    assert not any("6111" in e.exigence_text or "3 personnes" in e.exigence_text for e in exigences_pour_memoire(ao, projet))
+    assert _pieces(ao, "qualibat_rge", "effectifs") == {("qualibat_rge", "lot1", "Article 11 : Lot 1 : justifier de la qualification Qualibat 2112")}
+
+    # Le lot 2 : le règlement n'est pas relu, ses demandes l'attendaient.
+    assert _analyser(client, "lot2") == ["passe2-lot2"]
+    assert lues("lot2") == commun | {"Article 12", "Article 13", "Article 14"} and lues("lot1") == commun | {"Article 11", "Article 14"}
+    assert {(lot, source[:10]) for _, lot, source in _pieces(ao, "qualibat_rge")} == {("lot1", "Article 11"), ("lot2", "Article 12")}
+    assert ao.query(ComplianceItem).filter_by(project_id=AO, lot="_commun").count() == 7, "rien n'est effacé"
+
+
+def test_tout_confirmer_ne_confirme_pas_ce_qu_on_ne_voit_pas(client, ao):  # noqa: F811
+    _remplacer(ao, "RC.pdf", RC)
+    _analyser(client, "lot1")
+    reponse = client.post(f"/api/projects/{AO}/compliance/confirmer-groupe", json={"groupe": "candidature"}).json()
+    ao.expire_all()
+    confirmees = {e.exigence_text[:5] for e in ao.query(ComplianceItem).filter_by(project_id=AO, status="couvert")}
+    assert reponse["exigences"] == len(_exigences(client)) and "Lot 1" in confirmees and "Lot 2" not in confirmees
+
+
+def test_le_message_compte_ce_que_l_ecran_montre(client, ao):  # noqa: F811
+    _remplacer(ao, "RC.pdf", RC)
+    _analyser(client, "lot1")
+    visibles = len(client.get(f"/api/projects/{AO}/compliance?lot=lot1").json())
+    corps = ao.query(Notification).filter_by(project_id=AO, type="analysis_ready").one().corps
+    assert visibles == 6 and f"{visibles} exigences relevées" in corps
+
+
+def test_ce_que_dit_le_cahier_du_lot_n_est_pas_ecarte_par_la_demande_d_un_autre(client, ao):  # noqa: F811
+    """Le même passage, lu pour un autre lot au règlement et pour celui-ci dans son cahier."""
+    demande = "Lot 2 : fournir le plan de calepinage"
+    _remplacer(ao, "RC.pdf", REGLEMENT + f"\nArticle 11 : {demande}")
+    _remplacer(ao, "CCTP lot 1.pdf", f"CCTP du lot 1.\nArticle 11 : {demande}")
+    _analyser(client, "lot1")
+    assert [e.lot for e in ao.query(ComplianceItem).filter(ComplianceItem.source_excerpt.like("Article 11%"))] == ["_commun", "lot1"]

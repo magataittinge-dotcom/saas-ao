@@ -12,7 +12,9 @@ et le mémoire recevait le texte brut de toutes les pièces, DPGF comprise.
 
 On prouve, en inspectant le texte de CHAQUE appel envoyé à l'IA :
   1. composition : l'AE commun en passe 1 ; en passe 2, le CCTP du lot, l'AE propre
-     au lot et la liste des ouvrages, sous « Ouvrages du lot — DPGF de l'acheteur » ;
+     au lot et, si aucun cahier ne décrit ses ouvrages, leur liste, sous « Ouvrages du
+     lot — DPGF de l'acheteur » (sinon chaque ligne du tableau faisait une exigence de
+     plus : 40 sur les 296 d'un vrai lot) ;
   2. aucun prix : tableur fabriqué avec colonnes PU, montant, TVA et des montants
      repérables — aucun n'apparaît, ni aucun « € » ;
   3. le tableur brut n'est jamais envoyé (ni son texte extrait) ;
@@ -160,6 +162,14 @@ def projet(db_session, test_org, tmp_path, monkeypatch):
     return pid
 
 
+@pytest.fixture
+def sans_cctp(projet, db_session):
+    """L'acheteur n'a remis aucun CCTP : seul le tableau de prix dit les ouvrages des lots."""
+    db_session.query(ProjectDocument).filter_by(project_id=projet, type="cctp").delete()
+    db_session.commit()
+    return projet
+
+
 def _analyser(client, pid, lots):
     resp = client.post(f"/api/projects/{pid}/analyze", json={"lots": lots})
     assert resp.status_code == 200, resp.text
@@ -181,23 +191,39 @@ def test_composition_des_passes(client, projet, ia_espionnee):
     assert "MARQUEUR-AE-LOT6" not in passe1         # un AE propre à un lot part avec ce lot
     assert dpgf.TITRE not in passe1
 
-    assert "MARQUEUR-CCTP5" in passe2
+    assert "MARQUEUR-CCTP5" in passe2 and "MARQUEUR-CCTP6" not in passe2 and "MARQUEUR-AE-LOT6" not in passe2
+    assert dpgf.TITRE not in passe2, "le CCTP du lot décrit déjà ses ouvrages"
+
+
+@pytest.mark.parametrize("cahiers,part", [
+    ([], True), ([("CCTP lot 06.pdf", ["6"])], True), ([("CCTP commun.pdf", ["all"])], False), ([("CCTP lots 5 et 6.pdf", ["5", "6"])], False),
+    ([("CCTP commun.pdf", ["all"]), ("CCTP lot 06.pdf", ["6"])], True)])        # le CCTP du lot 5 n'est pas là : le cahier commun ne dit pas ses ouvrages
+def test_la_liste_des_ouvrages_part_si_aucun_cahier_ne_les_decrit(client, sans_cctp, ia_espionnee, db_session, tmp_path, cahiers, part):
+    for nom, lots in cahiers:
+        _deposer(db_session, tmp_path, sans_cctp, nom, "cctp", lots=lots, texte="Prescriptions du cahier. " * 20)
+    db_session.commit()
+    _analyser(client, sans_cctp, ["lot5"])
+    assert (dpgf.TITRE in _textes(ia_espionnee, "passe2-lot5")) is part
+
+
+def test_la_liste_des_ouvrages_du_lot(client, sans_cctp, ia_espionnee):
+    _analyser(client, sans_cctp, ["lot5"])
+    passe2 = _textes(ia_espionnee, "passe2-lot5")
     assert f"=== {dpgf.TITRE} ===" in passe2
     assert "Échafaudage de pied\tens\t1" in passe2
     assert "Enduit monocouche gratté\tm2\t245,5" in passe2
     assert "Provision pour reprises : (montant retiré) HT\tens" in passe2
-    for autre_lot in ("MARQUEUR-CCTP6", "MARQUEUR-AE-LOT6", "Peinture acrylique des murs"):
-        assert autre_lot not in passe2
+    assert "Peinture acrylique des murs" not in passe2
 
 
-def test_l_ae_propre_a_un_lot_part_avec_ce_lot(client, projet, ia_espionnee):
-    _analyser(client, projet, ["lot6"])
+def test_l_ae_propre_a_un_lot_part_avec_ce_lot(client, sans_cctp, ia_espionnee):
+    _analyser(client, sans_cctp, ["lot6"])
     assert "MARQUEUR-AE-LOT6" in _textes(ia_espionnee, "passe2-lot6")
     assert "Peinture acrylique des murs\tm2\t120" in _textes(ia_espionnee, "passe2-lot6")
 
 
-def test_aucun_prix_aucun_tableur_brut_aucune_piece_de_l_entreprise(client, projet, ia_espionnee):
-    _analyser(client, projet, ["lot5", "lot6"])
+def test_aucun_prix_aucun_tableur_brut_aucune_piece_de_l_entreprise(client, sans_cctp, ia_espionnee):
+    _analyser(client, sans_cctp, ["lot5", "lot6"])
     assert {label.split("-")[0] for label, _ in ia_espionnee} == {"passe1", "passe2"}
     tout = "\n".join(texte for _, texte in ia_espionnee)
 
@@ -211,7 +237,7 @@ def test_aucun_prix_aucun_tableur_brut_aucune_piece_de_l_entreprise(client, proj
     assert "SECRET-ENTREPRISE" not in tout and "AE-SIGNE-ENTREPRISE" not in tout
 
 
-def test_la_dpgf_est_lue_hors_de_la_boucle(client, projet, ia_espionnee, monkeypatch):
+def test_la_dpgf_est_lue_hors_de_la_boucle(client, sans_cctp, ia_espionnee, monkeypatch):
     import routers.analysis as analysis
 
     lieux = []
@@ -226,7 +252,7 @@ def test_la_dpgf_est_lue_hors_de_la_boucle(client, projet, ia_espionnee, monkeyp
         return vraie(*a, **kw)
 
     monkeypatch.setattr(analysis, "texte_ouvrages_du_lot", _sonde)
-    _analyser(client, projet, ["lot5"])
+    _analyser(client, sans_cctp, ["lot5"])
     assert lieux == ["thread"]
 
 
