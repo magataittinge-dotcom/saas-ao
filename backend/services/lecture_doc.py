@@ -2,28 +2,33 @@
 
 Dans son conteneur (`ole2.py`), le flux « WordDocument » porte les caractères par morceaux, que la table des morceaux d'un autre flux remet
 dans l'ordre ([MS-DOC] § 2.4.1). Même forme que le texte d'un .docx (`document_processor.texte_docx`) : un paragraphe par ligne, une ligne
-de tableau par ligne, ses cellules séparées par une tabulation, une zone de texte après la ligne qui la porte."""
+de tableau par ligne, ses cellules séparées par une tabulation, un tableau imbriqué ou une zone de texte après la ligne qui les porte."""
 import re
-from struct import unpack_from
+from struct import pack, unpack_from
+from typing import Iterator, List, Tuple
 
+from services.lecture_odt import rangee
 from services.ole2 import Ole2
 
 _WORD_97 = 0xA5EC
 _CHIFFRE, _TABLE_1 = 0x0100, 0x0200
 # Dans l'en-tête : la longueur de chaque partie du texte, puis la place des tables de l'autre flux
-_LONGUEURS, _FORMES, _MORCEAUX, _ANCRES, _ZONES = 0x4C, 0xFA, 0x1A2, 0x1DA, 0x25A
+_LONGUEURS, _CARACTERES, _PARAGRAPHES, _MORCEAUX, _ANCRES, _ZONES = 0x4C, 0xFA, 0x102, 0x1A2, 0x1DA, 0x25A
 _HUIT_BITS = 0x4000_0000
 # Les mises en forme, par pages : combien d'octets prend la valeur d'un réglage, selon sa sorte (la septième dit elle-même sa longueur)
-_PAGE, _PASSAGES_MAX, _VALEURS = 512, 101, (1, 1, 2, 4, 2, 2, None, 3)
-_SUPPRIME = 0x0800
+_PAGE, _VALEURS = 512, (1, 1, 2, 4, 2, 2, None, 3)
+_SUPPRIME, _EN_TABLEAU, _FIN_DE_RANGEE, _PROFONDEUR, _FIN_DE_SOUS_CELLULE, _FIN_DE_SOUS_RANGEE = 0x0800, 0x2416, 0x2417, 0x6649, 0x244B, 0x244C
+_AILLEURS, _SYMBOLE = 0x6646, 0x6A09        # une rangée de vingt colonnes a trop de réglages pour la page : ils sont ailleurs
 
 # Un champ (« page 3 », un lien) : seul son résultat s'affiche
 _CHAMP = re.compile("\x13[^\x13-\x15]*(?:\x14([^\x13-\x15]*))?\x15")
 _CHAMPS_IMBRIQUES = 20
-_FIN_DE_LIGNE = re.compile("\r|\x07{2,}")
 _EFFACE = 0x02                      # l'octet mis à la place d'un caractère supprimé : « \x02 », ou « \u0202 » sur deux octets
-_SIGNES = str.maketrans({"\r": "\n", "\x0b": "\n", "\x0c": "\n", "\x0e": "\n", "\x07": "\t", "\x1e": "-",
-                         **dict.fromkeys(map(chr, (*range(1, 7), 8, *range(0x13, 0x16), 0x1F, _EFFACE * 0x101)))})
+_SIGNES = str.maketrans({"\x1e": "-", **dict.fromkeys(map(chr, (*range(1, 7), 8, *range(0x13, 0x16), 0x1F, _EFFACE * 0x101)))})
+# Mis à la place des fins de paragraphe d'un tableau : dans une cellule, fin de rangée ; puis les mêmes dans un tableau imbriqué
+_PARAGRAPHE, _RANGEE, _SOUS_PARAGRAPHE, _SOUS_CELLULE, _SOUS_RANGEE = "\x1c\x1d\x18\x1a\x19"
+_CELLULE = "\x07"
+_FIN_DE_LIGNE = re.compile("[\r\x1d]")
 
 
 class DocIllisible(ValueError):
@@ -41,12 +46,14 @@ def texte_doc(octets: bytes) -> str:
         raise DocIllisible("protégé par un mot de passe")
     tables = conteneur.flux("1Table" if drapeaux & _TABLE_1 else "0Table") or b""
 
-    lettres = _recolle(_sans_le_supprime(texte, _table(texte, tables, _FORMES)), _table(texte, tables, _MORCEAUX))
+    lu = bytearray(texte)
+    _marque_les_rangees(lu, texte, _table(texte, tables, _PARAGRAPHES))
+    _efface_le_supprime(lu, texte, _table(texte, tables, _CARACTERES))
+    lettres = _recolle(bytes(lu), _table(texte, tables, _MORCEAUX))
     corps, notes, en_tetes, macros, commentaires, notes_de_fin, zones = unpack_from("<7I", texte, _LONGUEURS)
     avant = corps + notes + en_tetes + macros + commentaires + notes_de_fin
     return _en_lignes(_avec_ses_zones(
-        lettres[:2 * corps].decode("utf-16-le", "replace"), lettres[2 * avant:2 * (avant + zones)].decode("utf-16-le", "replace"),
-        _table(texte, tables, _ANCRES), _table(texte, tables, _ZONES)))
+        _en_texte(lettres[:2 * corps]), _en_texte(lettres[2 * avant:2 * (avant + zones)]), _table(texte, tables, _ANCRES), _table(texte, tables, _ZONES)))
 
 
 def _table(texte: bytes, tables: bytes, place: int) -> bytes:
@@ -62,32 +69,58 @@ def _bornes(table: bytes, debut: int, n: int) -> tuple:
     return bornes
 
 
-def _sans_le_supprime(texte: bytes, formes: bytes) -> bytes:
-    """Le suivi des modifications garde dans le fichier ce qu'il a supprimé, une ancienne date de remise par exemple, et ne le dit que dans
-    les mises en forme ([MS-DOC] § 2.8.25). Effacé sur place : les autres tables comptent en caractères. Une page abîmée est passée."""
-    n, lu, efface = (len(formes) - 4) // 8, bytearray(texte), 0
+def _passages(texte: bytes, formes: bytes, largeur: int, *cherches: int) -> Iterator[Tuple[int, int, dict]]:
+    """(début, fin, réglages) des passages du fichier, dans les pages où l'un des réglages cherchés figure ([MS-DOC] § 2.9.33 et 2.9.167).
+    Une page abîmée est passée, ce qui recule aussi : cent fois le même passage occuperait le serveur."""
+    n, lu = (len(formes) - 4) // 8, 0
     for place in dict.fromkeys(unpack_from(f"<{n}I", formes, 4 * (n + 1)) if n > 0 else ()):
         page = texte[_PAGE * (place & 0x3F_FFFF):][:_PAGE]
-        if len(page) < _PAGE or page[-1] > _PASSAGES_MAX or b"\0\x08" not in page:     # le réglage
+        if len(page) < _PAGE or 4 + (4 + largeur) * page[-1] >= _PAGE or not any(pack("<H", reglage) in page for reglage in cherches):
             continue
-        passages = page[-1]
-        bornes = unpack_from(f"<{passages + 1}I", page)
+        bornes = unpack_from(f"<{page[-1] + 1}I", page)
+        if list(bornes) != sorted(bornes):
+            continue
         for k, (debut, fin) in enumerate(zip(bornes, bornes[1:])):
-            reglages = 2 * page[4 * (passages + 1) + k]
-            if reglages and efface <= debut <= fin <= len(lu) and _est_supprime(page[reglages + 1:][:page[reglages]]):
-                lu[debut:fin] = bytes([_EFFACE]) * (fin - debut)
-                efface = fin
-    return bytes(lu)
+            if lu <= debut < fin <= len(texte):
+                yield debut, fin, _reglages(page, 2 * page[4 * len(bornes) + largeur * k], largeur > 1)
+                lu = fin
 
 
-def _est_supprime(reglages: bytes) -> bool:
-    i = 0
-    while i + 3 <= len(reglages):
-        reglage, valeur = unpack_from("<HB", reglages, i)
-        if reglage == _SUPPRIME:
-            return bool(valeur & 1)                         # 1, ou 0x81 : « le contraire du style », qui ne supprime jamais rien
+def _reglages(page: bytes, place: int, de_paragraphe: bool) -> dict:
+    """{réglage: premier octet de sa valeur}. Ceux d'un paragraphe suivent le numéro de son style, et leur longueur compte par deux."""
+    lus: dict = {}
+    if not place:
+        return lus                                          # ceux du style
+    i, fin = place + 1, place + 1 + page[place]
+    if de_paragraphe:
+        i, fin = (place + 3, place + 2 * page[place]) if page[place] else (place + 4, place + 2 + 2 * page[place + 1])
+    while i + 3 <= min(fin, _PAGE):
+        reglage, valeur = unpack_from("<HB", page, i)
+        lus[reglage] = valeur
         i += 2 + (_VALEURS[reglage >> 13] or valeur + 1)
-    return False
+    return lus
+
+
+def _efface_le_supprime(lu: bytearray, texte: bytes, formes: bytes) -> None:
+    """Le suivi des modifications garde dans le fichier ce qu'il a supprimé, une ancienne date de remise par exemple, et ne le dit que dans
+    les mises en forme. Effacé sur place : les autres tables comptent en caractères. Une case à cocher aussi, ou un « µ » pris dans une police
+    de symboles : Word écrit « ( » à leur place."""
+    for debut, fin, reglages in _passages(texte, formes, 1, _SUPPRIME, _SYMBOLE):
+        supprime = reglages.get(_SUPPRIME, 0) & 1           # 1, ou 0x81 : « le contraire du style », qui ne supprime jamais rien
+        if supprime or _SYMBOLE in reglages and not texte[debut:fin].strip(b"(\0"):
+            lu[debut:fin] = bytes([_EFFACE]) * (fin - debut)
+
+
+def _marque_les_rangees(lu: bytearray, texte: bytes, formes: bytes) -> None:
+    """Dans un tableau, un paragraphe d'une cellule finit comme un autre, et une rangée comme une cellule : seules leurs mises en forme les
+    distinguent ([MS-DOC] § 2.4.3). Marqués sur place."""
+    for _debut, fin, reglages in _passages(texte, formes, 13, _EN_TABLEAU, _AILLEURS):
+        i = fin - (2 if texte[fin - 2:fin] in (b"\r\0", b"\x07\0") else 1)               # un caractère de deux octets, ou d'un
+        if texte[i] == 0x07 and (reglages.get(_FIN_DE_RANGEE) or _AILLEURS in reglages):
+            lu[i] = ord(_RANGEE)
+        elif texte[i] == 0x0D and reglages.get(_EN_TABLEAU):
+            lu[i] = ord(_SOUS_RANGEE if reglages.get(_FIN_DE_SOUS_RANGEE) else _SOUS_CELLULE if reglages.get(_FIN_DE_SOUS_CELLULE)
+                        else _SOUS_PARAGRAPHE if reglages.get(_PROFONDEUR, 1) > 1 else _PARAGRAPHE)
 
 
 def _recolle(texte: bytes, clx: bytes) -> bytes:
@@ -110,6 +143,12 @@ def _recolle(texte: bytes, clx: bytes) -> bytes:
         else:
             morceaux.append(texte[place:place + 2 * (fin - debut)])
     return b"".join(morceaux)
+
+
+def _en_texte(lettres: bytes) -> str:
+    """Sans les mises en forme (abîmées), deux fins de cellule de suite finissent une rangée. La longueur ne change pas : les ancres comptent."""
+    texte = lettres.decode("utf-16-le", "replace")
+    return texte if _RANGEE in texte else re.sub("\x07{2,}", lambda fins: fins[0][1:] + _RANGEE, texte)
 
 
 def _avec_ses_zones(corps: str, zones: str, ancres: bytes, places: bytes) -> str:
@@ -139,5 +178,21 @@ def _en_lignes(texte: str) -> str:
         if "\x13" not in texte:
             break
         texte = _CHAMP.sub(lambda m: m[1] or "", texte)
-    lignes = (ligne.strip(" \t") for ligne in re.sub("\x07{2,}", "\n", texte).translate(_SIGNES).split("\n"))
-    return "\n".join(ligne for ligne in lignes if ligne)
+    lignes: List[str] = []
+    for ligne in re.split("[\r\x0c\x0e\x1d]", texte.translate(_SIGNES)):
+        *avec, reste = ligne.split(_SOUS_RANGEE)
+        dehors, dedans = [], []
+        for partie in avec:                                 # la cellule jusqu'au tableau imbriqué, puis la rangée de celui-ci
+            coupe = max(partie.rfind(_CELLULE), partie.rfind(_PARAGRAPHE)) + 1
+            dehors.append(partie[:coupe])
+            dedans.append(partie[coupe:])
+        lignes += rangee(_cellules("".join(dehors) + reste, _CELLULE))
+        for sous_rangee in dedans:
+            lignes += rangee(_cellules(sous_rangee, _SOUS_CELLULE))
+    return "\n".join(lignes)
+
+
+def _cellules(ligne: str, separateur: str) -> List[List[str]]:
+    """Les cellules remplies de cette rangée, chacune par ses paragraphes ; un paragraphe hors tableau est une rangée d'une cellule."""
+    cellules = ([p.strip(" \t") for p in re.split("[\x0b\x18\x1a\x1c]", cellule)] for cellule in ligne.split(separateur))
+    return [paragraphes for cellule in cellules if (paragraphes := [p for p in cellule if p])]

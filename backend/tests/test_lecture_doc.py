@@ -12,7 +12,7 @@ import pytest
 from models.project import ProjectDocument
 from services import document_processor, lot_detector
 from services.document_processor import _WARN_SCANNED, _WARN_TEXTE_ILLISIBLE, DocumentProcessor, texte_docx
-from services.lecture_doc import DocIllisible, _sans_le_supprime, texte_doc
+from services.lecture_doc import DocIllisible, _efface_le_supprime, texte_doc
 from services.ole2 import Ole2, Ole2Illisible
 from tests.ole2_fabrique import ole2
 from tests.test_depot_pieces_separees import PID, _ao, _attendre, disque, recherches  # noqa: F401
@@ -63,11 +63,40 @@ def test_les_signes_propres_a_word():
         "Un avant-projet\nDe la démolition\nUne ligne\npuis l’autre\nUn plan")
 
 
+@pytest.mark.parametrize("morceau", [3, 40, 5000])
+def test_un_tableau_garde_ses_rangees(morceau):
+    """Une ligne par rangée, même si une cellule a deux paragraphes ou est vide : « Prix des travaux » et « 40 % » restent ensemble."""
+    corps = ("Critères\rCritère\x07Poids\x07\x1dPrix\x1cdes travaux\x1c\x0740\x0b%\x07\x1dDélai\x07\x0760 %\x07\x1bRemise des offres\x1cle 12/03/2027\x07\x1d"
+             "Article 5\r")
+    assert texte_doc(word97(corps, morceau=morceau)).split("\n") == [
+        "Critères", "Critère\tPoids", "Prix des travaux\t40 %", "Délai\t60 %", "Remise des offres", "le 12/03/2027", "Article 5"]
+
+
+def test_un_tableau_imbrique_suit_la_rangee_qui_le_porte():
+    corps = "Lot 1\x1cDélai\x1a3\x18mois\x1a\x19Reprise\x1a2 mois\x1a\x19seul\x07Gros œuvre\x07\x1dLot 2\x07Travaux\x1a40 %\x1a\x19Façades\x07\x1d"
+    assert texte_doc(word97(corps)).split("\n") == [
+        "Lot 1 seul\tGros œuvre", "Délai\t3 mois", "Reprise\t2 mois", "Lot 2\tFaçades", "Travaux\t40 %"]
+
+
+def test_une_case_a_cocher_n_est_pas_une_parenthese():
+    corps = "( oui ( non (à préciser)\r"
+    assert texte_doc(word97(corps, symboles=(0, 6), morceau=4)) == "oui  non (à préciser)"
+    assert texte_doc(word97(corps, symboles=(2,))) == corps.strip()         # une lettre n'en est pas un
+
+
 def test_une_zone_de_texte_suit_la_ligne_qui_la_porte():
     corps = "RÈGLEMENT\rObjet du marché\rLot\x07Nom\x07\x07Fin\r"
     zones = ((3, "Remise des offres :\rle 12/03/2027\r"), (corps.index("Nom"), "encadré du tableau\r"))
     assert texte_doc(word97(corps, zones=zones)).split("\n") == [
         "RÈGLEMENT", "Remise des offres :", "le 12/03/2027", "Objet du marché", "Lot\tNom", "encadré du tableau", "Fin"]
+
+
+def test_une_zone_de_texte_dans_un_tableau_suit_sa_rangee():
+    corps = "Lot 1\x1c1ʳᵉ tranche\x07Gros œuvre\x07\x1dLot 2\x07Façades\x07\x1d"
+    assert texte_doc(word97(corps, zones=((3, "Attention\r"),))).split("\n") == ["Lot 1 1ʳᵉ tranche\tGros œuvre", "Attention", "Lot 2\tFaçades"]
+    sans_mises_en_forme = "a\x07b\x07\x07" * 3 + "c\x07\x07\x07Fin\rSuite\r"
+    assert texte_doc(word97(sans_mises_en_forme, zones=((sans_mises_en_forme.index("Fin"), "Attention\r"),))).split("\n") == [
+        "a\tb", "a\tb", "a\tb", "c", "Fin", "Attention", "Suite"]
 
 
 def test_deux_zones_de_la_meme_ligne_la_suivent_dans_l_ordre():
@@ -184,7 +213,9 @@ def test_des_passages_supprimes_qui_se_recouvrent():
         return bytes(formes)
 
     texte = b"a" * 1024 + page(0, 600) + page(1024, 0) + page(300, 1024) + page(700, 100_000)
-    assert _sans_le_supprime(texte, pack("<9I", *range(5), 2, 3, 4, 5)) == b"\x02" * 600 + texte[600:]
+    lu = bytearray(texte)
+    _efface_le_supprime(lu, texte, pack("<9I", *range(5), 2, 3, 4, 5))
+    assert bytes(lu) == b"\x02" * 600 + texte[600:]
 
 
 @pytest.mark.parametrize("place, valeur", [(0, 0x7FFF_FFFF), (4, 0), (508, 0xFF00_0000), (508, 0x6600_0000)])
