@@ -1,6 +1,6 @@
-"""Mémoire rédigé en parallèle (0 API) : le préambule part SEUL (il écrit le
-prompt cache), puis les parties A, B et C, ou les chapitres de l'acheteur,
-partent ENSEMBLE (elles le relisent).
+"""Mémoire rédigé en parallèle (0 API) : le premier appel part SEUL (il écrit le
+prompt cache et la fiche commune), puis les parties A, B et C, ou les chapitres
+de l'acheteur, partent ENSEMBLE (elles les relisent).
 
 Client Anthropic simulé : chaque appel dure 0,2 s. Vérifie l'ordre (le
 préambule finit avant que les parties commencent), le chevauchement des
@@ -18,7 +18,8 @@ import pytest
 
 import services.ai.memoire_generator as mg
 from services.ai import appels
-from services.ai.memoire_generator import MemoireGenerator, _MEMOIRE_SEGMENTS
+from services.ai.memoire_generator import MemoireGenerator
+from services.structure_memoire import MODELE
 from tests.capture_memoire import corps_reponse, segment_de
 from tests.test_memoire_appels import _suite
 
@@ -65,7 +66,7 @@ async def _generer(gen, project_id=None, plan=None):
     return await gen.generate(
         organization=_org(), memoire_config=None, project_name="Projet Test",
         maitre_ouvrage="MOA Test", selected_lot_name="Lot 05 — Façade – ITE",
-        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", extracted_text="Texte CCTP façade.")],
+        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", related_lots=["all"], extracted_text="Texte CCTP façade.")],
         compliance_items=[], references=[], variables={}, criteres_jugement=[],
         reference_template_text=None, project_id=project_id, plan=plan,
     )
@@ -100,7 +101,7 @@ async def test_preambule_seul_puis_parties_en_parallele(monkeypatch):
     # ≈ 2 appels (préambule + la plus longue partie) au lieu de 4 en séquence
     assert duree < 3 * DUREE_APPEL, f"{duree:.2f} s : les parties ne sont pas parallèles"
     # contrat de sortie intact, dans l'ordre des parties
-    assert [s["segment"] for s in resultat["_generation_meta"]["segments"]] == [k for k, _ in _MEMOIRE_SEGMENTS]
+    assert [s["segment"] for s in resultat["_generation_meta"]["segments"]] == ["preambule", *MODELE]
     assert resultat["_generation_meta"]["mode"] == "per-partie-parallele"
     assert resultat["_generation_meta"]["warnings"] == []
     assert len(resultat["partie_a"]) == 11 and len(resultat["partie_c"]) == 7

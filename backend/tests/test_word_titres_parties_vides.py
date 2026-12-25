@@ -9,9 +9,9 @@ from docx import Document
 
 from services.docx_exporter import build_memoire_docx
 
-TITRE_A = "PARTIE A"
-TITRE_B = "PARTIE B"
-TITRE_C = "PARTIE C"
+TITRE_A = "Partie A"
+TITRE_B = "Partie B"
+TITRE_C = "Partie C"
 
 
 def _titres(octets: bytes) -> str:
@@ -51,4 +51,4 @@ def test_sections_blanches_comptent_comme_vides():
 
 def test_toutes_les_parties_absentes_ne_plante_pas():
     texte = _export({})
-    assert "PARTIE" not in texte
+    assert "Partie" not in texte

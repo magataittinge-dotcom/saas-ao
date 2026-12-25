@@ -92,7 +92,7 @@ function formulaire(props: Partial<Parameters<typeof FormulaireMemoire>[0]> = {}
       <MemoryRouter>
         <FormulaireMemoire
           projectId="p1" variables={VARIABLES_VIDES} onVariables={() => {}} onPreflight={() => {}}
-          stats={{ filled: 3, total: 18, nom_entreprise: null }} hasMemoire={false} enCours={false}
+          stats={{ filled: 3, total: 18, nom_entreprise: null }} hasMemoire={false} enCours={false} onVoirSource={() => {}}
           erreur={null} onGenerer={() => {}} {...props} />
       </MemoryRouter>
     </QueryClientProvider>)
@@ -101,6 +101,7 @@ function formulaire(props: Partial<Parameters<typeof FormulaireMemoire>[0]> = {}
 test('les 2 champs obligatoires et le bouton viennent avant les options, qui sont repliées', () => {
   const html = formulaire()
   const iOuvriers = html.indexOf('Nombre d’ouvriers dédiés')
+  assert.ok(html.includes('Chefs d’équipe compris.'), 'le nombre se compte comme dans le mémoire et son dessin')
   const iDelai = html.indexOf('Délai estimé')
   const iBouton = html.indexOf('Rédiger le mémoire')
   const iOptions = html.indexOf('Options (facultatif)')
@@ -200,10 +201,15 @@ import MemoirePreflight from '@/components/project/MemoirePreflight'
 import { ecran } from './outils/ecran'
 
 const reference = (id: string, selected: boolean) => ({ id, intitule: `Chantier ${id}`, lot: null, maitre_ouvrage: 'Ville de Lorval', annee: 2024, montant_ht: null, selected })
-const avantRedaction = (references_du_plan: boolean) => ecran(<MemoirePreflight projectId="ao" onChange={() => {}} />, [[['memoire-preflight', 'ao'], {
-  lot: 'lot2', profil: {}, references: [reference('a', true), reference('b', false), reference('c', true)], references_du_plan,
+const avantRedaction = (references_du_plan: boolean, effectifs: string[] = []) => ecran(<MemoirePreflight projectId="ao" onChange={() => {}} />, [[['memoire-preflight', 'ao'], {
+  lot: 'lot2', profil: { effectifs }, references: [reference('a', true), reference('b', false), reference('c', true)], references_du_plan,
   quota: { used: 0, limit: 5 }, organigramme_available: true, vault_documents: [],
 }]])
+
+test('les effectifs saisis en nombres se voient sous le champ « Équipe / effectifs », et rien ne s’affiche sans eux', () => {
+  assert.match(avantRedaction(true, ['3 maçons', '1 chef d’équipe']), /Déjà dans votre profil\u00a0: 3 maçons\u00a0; 1 chef d’équipe/)
+  assert.doesNotMatch(avantRedaction(true), /Déjà dans votre profil/)
+})
 
 test('les références cochées d’avance sont celles que dit le serveur, et l’écran dit d’où elles viennent', () => {
   const duPlan = avantRedaction(true)

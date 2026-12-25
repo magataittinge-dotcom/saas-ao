@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
 import MemoirePreflight, { QuotaMemoire, type PreflightSelection } from '@/components/project/MemoirePreflight'
+import PlanningAcheteur from '@/components/project/PlanningAcheteur'
 import type { VariablesMemoire } from '@/lib/memoireGeneration'
 import { useDonneesEntreprise } from '@/components/entreprise/useDonneesEntreprise'
 import { avancementTotal, libelleAvancement, type DonneesEntreprise } from '@/lib/entreprise/avancement'
@@ -8,6 +9,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { Champ, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
 import { Message } from '@/components/ui/message'
+import type { SourceFait } from '@/types'
 
 interface Props {
   projectId: string
@@ -25,6 +27,7 @@ interface Props {
   /** La dernière rédaction s'est arrêtée avant la fin (pas un refus au lancement) : le geste devient « Relancer la rédaction ». */
   echec?: boolean
   onGenerer: () => void
+  onVoirSource: (source: SourceFait) => void
 }
 
 /** Le profil en une ligne : le compte de Mon entreprise (informations indispensables), ou rien tant que les données ne sont pas là. */
@@ -47,7 +50,7 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
  * est dans le repli est facultatif (le titre du repli le dit une fois).
  */
 export default function FormulaireMemoire({
-  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer,
+  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource,
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
   const donnees = useDonneesEntreprise()
@@ -60,7 +63,7 @@ export default function FormulaireMemoire({
       {/* ── L'essentiel : 2 champs, un bouton ── */}
       <Carte className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <GroupeChamp libelle="Nombre d’ouvriers dédiés" aide="Exemple : 4">
+          <GroupeChamp libelle="Nombre d’ouvriers dédiés" aide="Chefs d’équipe compris. Exemple : 4">
             <ChampNombre
               valeur={Number.isFinite(ouvriers) ? ouvriers : null} min={0}
               onChange={(n) => onVariables({ ...variables, nb_ouvriers: n == null ? '' : String(Math.round(n)) })}
@@ -70,6 +73,7 @@ export default function FormulaireMemoire({
             <Champ value={variables.delai} onChange={maj('delai')} />
           </GroupeChamp>
         </div>
+        <PlanningAcheteur projectId={projectId} delai={variables.delai} onDelai={(delai) => onVariables({ ...variables, delai })} onVoirSource={onVoirSource} />
 
         {erreur && <Message ton="erreur">{erreur}</Message>}
 

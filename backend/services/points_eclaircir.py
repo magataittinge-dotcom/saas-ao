@@ -4,7 +4,8 @@ Une question vise : une contradiction entre deux pièces, une information que le
 délai flou. Chacune garde sa source (pièce, page, extrait copié du dossier) et un texte prêt à copier sur le profil
 d'acheteur. JAMAIS une question sur le prix ou le montant (règle produit : Synorix ne commente pas le chiffrage).
 
-Deux origines, un seul format (``question``, ``pourquoi``, ``source_document``, ``source_page``, ``extrait``) :
+Trois origines, un seul format (``question``, ``pourquoi``, ``source_document``, ``source_page``, ``extrait``) :
+  • sans l'IA, le désaccord que le texte dit à lui seul : une pièce exige la visite que le règlement conseille (``du_texte``) ;
   • nouveaux AO : l'analyse (passe 1) renvoie ``points_a_eclaircir`` dans ``infos_marche`` ;
   • AO déjà analysés : « Préparer les questions » — un appel au modèle de la passe 1 sur les seuls passages utiles du RC, du CCAP et du
     CCTP du lot (autour des mots signaux), plafonnés à ``BUDGET_CARACTERES``. Les additifs et les réponses déjà publiées par
@@ -17,9 +18,12 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from typing import Iterable, Optional
+from pathlib import PurePath
+from typing import Collection, Iterable, Optional
 
 from models.project import TYPE_CCP, TYPE_REUNIES
+from services import visite
+from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +198,33 @@ def fusionner(*listes: Iterable[dict], maximum: int = MAX_POINTS) -> list[dict]:
     for liste in listes:
         tout.extend(x for x in (liste or []) if isinstance(x, dict))
     return normaliser(tout, maximum=maximum)
+
+
+_SUR_VISITE = re.compile(r"\bvisites?\b")
+_VISITE_AU_REGLEMENT = {
+    "conseillée": "Le règlement conseille la visite du site",
+    "facultative": "Le règlement dit la visite du site facultative",
+    "aucune": "Le règlement ne prévoit pas de visite du site",
+}
+
+
+def du_texte(pieces: Collection) -> list[dict]:
+    """Ce que le texte des pièces dit à lui seul : l'une exige la visite avant l'offre, le règlement non, et l'acheteur seul peut trancher."""
+    _, _, exigence, reglement = visite.du_dossier(pieces)
+    if reglement is None:
+        return []
+    piece = abreger(PurePath(exigence["document"]).stem, 120)
+    return [{
+        "question": f"{_VISITE_AU_REGLEMENT[reglement.dit]}, alors que la pièce « {piece} » l'exige avant la remise de l'offre : pourriez-vous préciser "
+                    "si elle est obligatoire et comment la faire attester ?",
+        "pourquoi": "Une visite obligatoire que l'entreprise n'a pas faite peut faire écarter son offre.",
+        "source_document": reglement.source["document"], "source_page": None, "extrait": reglement.source["excerpt"],
+    }]
+
+
+def precedes(points: list[dict], par_le_texte: list[dict]) -> list[dict]:
+    """Les points du modèle, après ceux de `du_texte` ; le sien sur la visite s'efface."""
+    return fusionner(par_le_texte, [p for p in points if not _SUR_VISITE.search(_plie(p["question"]))]) if par_le_texte else points
 
 
 # ── Extraits utiles ─────────────────────────────────────────────────────────────────────────────────────────────

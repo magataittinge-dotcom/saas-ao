@@ -17,7 +17,7 @@ import { annoncer } from '@/components/ui/toast'
 import { detailErreur, useFonctionsIA } from '@/lib/fonctionsIA'
 import { nbPages, phraseLongueur } from '@/lib/longueurMemoire'
 import { PASSAGE_INTROUVABLE } from '@/lib/pieceCitee'
-import { allerALAncre, resumeRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
+import { allerALAncre, pointsAReprendre, resumeRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
 import { cn } from '@/lib/utils'
 import type { ProjectDocument } from '@/types'
 
@@ -50,7 +50,8 @@ export function groupesRelecture(lignes: readonly LigneRelecture[]): { libelle: 
 
 /**
  * La liste courte : les points à reprendre, rangés sous leur mot, dit UNE fois en tête de groupe avec son compte (jury,
- * tour 1 : trente pastilles rouges identiques ne triaient rien) ; ou « Conforme » et une phrase sobre quand tout va bien.
+ * tour 1 : trente pastilles rouges identiques ne triaient rien) ; ou « Rien à reprendre » et une phrase sobre. Jamais
+ * « Conforme » : le contrôle se fait sur les mots, l'entreprise reste juge.
  */
 export function ListeRelecture({ donnees, onAller, onSource, onProposer }: {
   donnees: ReponseRelecture
@@ -62,7 +63,7 @@ export function ListeRelecture({ donnees, onAller, onSource, onProposer }: {
   if (donnees.lignes.length === 0) {
     return (
       <div className="space-y-2">
-        <PastilleEtat sens="vert" icone={Check}>Conforme</PastilleEtat>
+        {pointsAReprendre(donnees) === 0 && <PastilleEtat sens="vert" icone={Check}>Rien à reprendre</PastilleEtat>}
         <p className="text-sm text-fg-2">{donnees.message}</p>
       </div>
     )
@@ -205,7 +206,7 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
               />
             ) : (
               <div className="space-y-4">
-                {data.nombre > 0 && (
+                {pointsAReprendre(data) > 0 && (
                   <p className="text-sm text-fg-2"><span className="font-semibold text-fg">{resumeRelecture(data)}</span> avant le dépôt, rangés par nature. Chaque point mène à son passage.</p>
                 )}
                 <ListeRelecture donnees={data} onAller={aller} onSource={ouvrirSource} onProposer={fonctions.relecture_proposer ? (l) => { void proposer(l) } : undefined} />

@@ -11,13 +11,13 @@ import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
 import { pourcent } from '@/lib/utils'
-import type { InfosMarche, SourceFait, StatutVisite } from '@/types'
+import type { InfosMarche, SourceFait, StatutVisite, VisiteLue } from '@/types'
 
 export type { SourceFait }
 
 export interface ChampsCritiquesCarte {
   date_limite_remise?: { value: { date: string; heure: string | null } | null; source: SourceFait | null }
-  visite_site?: { value: { statut: StatutVisite; date: string | null } | null; source: SourceFait | null }
+  visite_site?: { value: VisiteLue | null; source: SourceFait | null }
   criteres?: { value: { nom: string; poids: number | null }[] | null; source: SourceFait | null }
   delai_execution?: { value: string | null; source: SourceFait | null }
 }

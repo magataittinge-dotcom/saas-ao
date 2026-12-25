@@ -6,7 +6,9 @@ couleurs de l'outil (bleu saturé, aplats pleins sous texte blanc) ; colonnes é
 les mots. Contenu inventé.
 """
 import io
+import pathlib
 import re
+import shutil
 import zipfile
 
 import pytest
@@ -75,10 +77,65 @@ def test_en_tete_courant_dit_le_marche_et_l_entreprise():
     assert doc.sections[0].first_page_header.paragraphs[0].text == ""
 
 
-def test_en_tete_courant_coupe_apres_un_mot():
-    objet = "Réhabilitation lourde et extension de la salle des fêtes communale-annexe et du préau de Villefictive"
-    marche = Document(io.BytesIO(_octets(objet_marche=objet))).sections[0].header.paragraphs[0].text.split("\t")[0]
-    assert marche == "Réhabilitation lourde et extension de la salle des fêtes…"
+LONG = "Réhabilitation lourde et extension de la salle des fêtes communale et du préau de Villefictive, tranche ferme et tranche optionnelle"
+
+
+@pytest.mark.parametrize("objet, entreprise, dit", [
+    ("Extension d'environ 100 m² de la salle de détente du lycée de Villefictive (99000)", "ENTREPRISE TEST",
+     "Extension d'environ 100 m² de la salle de détente du lycée de Villefictive (99000)\tENTREPRISE TEST"),
+    (LONG, "Maçonnerie Exemple", f"{LONG}\n\tMaçonnerie Exemple"),                                      # elle passe à la ligne
+    (f"{LONG}, aménagement des abords compris", "", f"{LONG},…"),                                         # plus d'une ligne : après un mot
+    ("École", "Entreprise " * 20 + "Test", "École\n\t" + "Entreprise " * 11 + "Entreprise…"),
+], ids=["sur la même ligne", "à la ligne", "sans entreprise", "entreprise au nom sans fin"])
+def test_l_en_tete_dit_l_objet_du_marche_en_entier(objet, entreprise, dit):
+    """Il s'arrêtait à 70 caractères : « Extension d'environ 100 m² de la salle de détente du… »."""
+    word = Document(io.BytesIO(build_memoire_docx(CONTENU, "ao", entreprise, objet_marche=objet)))
+    assert word.sections[0].header.paragraphs[0].text == dit
+
+
+def _en_paysage(semaines: int):
+    from services.visuels.couleurs import Theme
+    from services.visuels.gantt import construire
+    planning = construire([{"nom": "Pose", "duree_semaines": semaines}], Theme())
+    planning.section = ("partie_a", "vehicules")
+    return planning
+
+
+def test_l_en_tete_va_au_bord_de_la_page_couchee_puis_revient():
+    """L'entreprise restait à 17 cm, au milieu d'une page de 25,7 cm."""
+    sections = Document(io.BytesIO(_octets(visuels=[_en_paysage(40)]))).sections
+    droites = [s.header._element.xpath(".//w:tab[@w:val='right']/@w:pos") for s in sections]
+    assert droites == [["9638"], ["14570"], ["9638"]] and len({s.header.paragraphs[0].text for s in sections}) == 1
+    assert [len(s.header.paragraphs) for s in sections] == [1, 1, 1] and "Villefictive" in sections[1].header.paragraphs[0].text
+
+
+def test_toute_image_du_produit_est_posee_sans_marge():
+    """La carte, les logos et les dessins : `add_picture` seul laisse LibreOffice décaler l'image."""
+    services = pathlib.Path(__file__).parents[1] / "services"
+    assert [f.name for f in services.rglob("*.py") if ".add_picture(" in f.read_text(encoding="utf-8")] == ["word.py"]
+
+
+@pytest.mark.skipif(not (shutil.which("soffice") or shutil.which("libreoffice")), reason="LibreOffice absent")
+def test_rien_ne_sort_des_marges_du_pdf():
+    """Une image large comme le texte sortait de 9 pt à droite ; un en-tête sur deux lignes ne pousse pas le texte."""
+    import pypdfium2
+
+    from services.pdf_export import docx_to_pdf
+    from services.visuels.couleurs import Theme
+    from services.visuels.moyens import construire_materiels
+    liste = construire_materiels([{"quantite": 60, "designation": "Étais"}, {"quantite": 1, "designation": "Carotteuse"}], None, Theme())
+    liste.section = ("partie_c", "methodologie")
+    pdf = pypdfium2.PdfDocument(docx_to_pdf(build_memoire_docx(CONTENU, "ao", "Maçonnerie Exemple", objet_marche=LONG, visuels=[_en_paysage(40), liste])))
+    dessins, bords, hauts = [], set(), set()
+    for page in pdf:
+        largeur, hauteur = page.get_size()
+        dessins += [o.get_bounds() for o in page.get_objects(max_depth=1) if o.type == 2 and o.get_bounds()[2] - o.get_bounds()[0] > 470 and hauteur > largeur]
+        texte = page.get_textpage()
+        rects = [texte.get_rect(k) for k in range(texte.count_rects())]
+        bords |= {round(largeur - r[2]) for r in rects if r[1] > hauteur - 60}           # à droite de l'en-tête
+        hauts |= {hauteur - r[3] for r in rects if 58 < hauteur - r[3] < 100}
+    assert dessins and all(55.5 <= gauche and droite <= 540 for gauche, _, droite, _ in dessins), dessins
+    assert min(hauts) > 70 and min(bords) in (57, 58)
 
 
 def test_couleurs_sobres_et_en_tetes_de_tableau_imprimables():
@@ -126,7 +183,7 @@ def test_pdf_sommaire_cliquable_et_numerote(tmp_path):
              if a.get_object().get("/Subtype") == "/Link"]
     assert len(liens) >= 3
     sommaire = lecteur.pages[1].extract_text()
-    assert re.search(r"PRÉAMBULE\W+3", sommaire), sommaire[:400]
+    assert re.search(r"Préambule\W+3", sommaire), sommaire[:400]
 
 
 def test_tableau_des_visuels_en_tete_claire_et_trait_de_couleur():

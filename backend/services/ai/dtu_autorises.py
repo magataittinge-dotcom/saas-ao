@@ -25,6 +25,7 @@ import re
 import unicodedata
 from bisect import bisect_right
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Iterable, Optional
 
 from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX, types_portant
@@ -271,6 +272,7 @@ _SIGLES = (
 _POINTS_DE_SIGLE = re.compile(r"\b(?:[a-z]\.){2,3}(?![a-z])")   # « V.R.D. » → « vrd »
 
 
+@lru_cache(maxsize=2_048)
 def _mots(texte: str) -> frozenset[str]:
     """Mots significatifs, sans accents ni casse, au singulier approché (« s » final retiré).
     Les formules à sigle (« gros œuvre » = « GO »…) sont ramenées au sigle."""

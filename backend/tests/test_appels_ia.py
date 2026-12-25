@@ -236,7 +236,8 @@ def test_un_modele_seul_n_a_pas_de_secours(service, appeler, monkeypatch):
 
 @pytest.mark.parametrize("fin", [
     (httpx.ReadError("Connection reset"),), (httpx.RemoteProtocolError("peer closed connection"),), (httpx.ReadTimeout("lecture"),), ()])
-def test_un_flux_coupe_repart_avec_le_meme_modele(service, fin):
+def test_un_flux_coupe_repart_avec_le_meme_modele(service, monkeypatch, fin):
+    monkeypatch.setattr(appels.time, "monotonic", lambda: 100.0)              # une machine lente compterait un jeton de réflexion
     with jetons.collecter() as payes:
         recu = _flux(service, coupe(*fin), dit("entier"))
     assert (recu.texte, service.modeles, service.attentes) == ("entier", [RECENT] * 2, [3])
@@ -381,11 +382,12 @@ def test_une_partie_du_memoire_qui_n_est_pas_celle_demandee_est_redemandee(servi
     assert (ecrit, meta["model"], len(service.demandes)) == (lu, ANCIEN, 2)
 
 
-def test_un_preambule_ecrit_en_clair_est_garde(service, monkeypatch):
+def test_un_preambule_ecrit_en_clair_est_redemande(service, monkeypatch):
+    """La fiche commune que les autres parties suivent se perdrait avec lui."""
     monkeypatch.setenv(modeles.ROLE_REDACTION, RECENT)
-    service.reponses = [dit("Notre entreprise répond.")]
-    lu, meta = rediger(Appel(PREAMBULE, (PREAMBULE,), "Écris."))
-    assert (lu, meta["model"]) == ({"preambule": "Notre entreprise répond."}, RECENT)
+    service.reponses = [dit("Notre entreprise répond."), dit('{"fiche_commune": "S1.", "preambule": "Notre entreprise répond."}')]
+    lu, meta = rediger(Appel(PREAMBULE, (PREAMBULE,), "Écris.", fiche=True))
+    assert (lu, meta["model"], len(service.demandes)) == ({"fiche_commune": "S1.", "preambule": "Notre entreprise répond."}, ANCIEN, 2)
 
 
 def test_un_ancien_memoire_lu_en_vain_est_redemande(service):

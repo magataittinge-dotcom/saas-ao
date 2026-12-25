@@ -3,10 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { api } from '@/services/api'
+import { espacesFr } from '@/lib/espacesFr'
 import { useAuthStore } from '@/stores/authStore'
 import { Bouton } from '@/components/ui/bouton'
 import { CaseACocher } from '@/components/ui/case'
 import { Champ, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
+import type { PlanningLu } from '@/components/project/PlanningAcheteur'
 
 // ── Types (miroir de GET /memoire/preflight) ─────────────────────────────────
 
@@ -21,6 +23,8 @@ interface PreflightProfil {
   vehicules: string | null
   materiel: string | null
   effectif_tranche: string | null
+  /** « ouvriers et compagnons, maçons : 6 » : ce que « Mon entreprise » compte déjà, et que la rédaction reçoit. */
+  effectifs: string[]
 }
 
 interface PreflightReference {
@@ -35,6 +39,7 @@ interface PreflightReference {
 
 interface PreflightPayload {
   lot: string | null
+  planning_acheteur: PlanningLu | null
   profil: PreflightProfil
   references: PreflightReference[]
   /** Les références cochées d'avance sont celles que le plan présente ; sinon, les plus proches du lot. */
@@ -64,7 +69,7 @@ interface Props {
 }
 
 // Champs du profil condensé affichés/éditables au pre-flight.
-const PROFILE_FIELDS: { key: keyof PreflightProfil; label: string; multiline?: boolean }[] = [
+const PROFILE_FIELDS: { key: Exclude<keyof PreflightProfil, 'effectifs'>; label: string; multiline?: boolean }[] = [
   { key: 'nom', label: 'Entreprise' },
   { key: 'gerant_nom', label: 'Gérant' },
   { key: 'zone_intervention', label: 'Zone d’intervention' },
@@ -77,7 +82,7 @@ const PROFILE_FIELDS: { key: keyof PreflightProfil; label: string; multiline?: b
 const SECTION = 'space-y-3 border-t border-bord pt-4 first:border-t-0 first:pt-0'
 const TITRE = 'text-sm font-semibold text-fg'
 
-function usePreflight(projectId: string) {
+export function usePreflight(projectId: string) {
   return useQuery<PreflightPayload>({
     queryKey: ['memoire-preflight', projectId],
     queryFn: async () => {
@@ -175,10 +180,13 @@ export default function MemoirePreflight({ projectId, onChange }: Props) {
           {PROFILE_FIELDS.map(({ key, label, multiline }) => {
             const original = data.profil[key] ?? ''
             const value = key in overrides ? overrides[key] : original
+            const aide = [key in overrides && 'Modifié pour ce mémoire',
+              key === 'organigramme_description' && data.profil.effectifs.length > 0 && espacesFr(`Déjà dans votre profil\u00a0: ${data.profil.effectifs.join(' ; ')}`)]
+              .filter(Boolean).join('. ')
             return (
-              <GroupeChamp key={key} libelle={label} aide={key in overrides ? 'Modifié pour ce mémoire' : undefined} className={multiline ? 'sm:col-span-2' : undefined}>
+              <GroupeChamp key={key} libelle={label} aide={aide || undefined} className={multiline ? 'sm:col-span-2' : undefined}>
                 {multiline
-                  ? <ZoneTexte rows={2} value={value ?? ''} onChange={(e) => setField(key, e.target.value, original)} />
+                  ? <ZoneTexte rows={Math.min(8, Math.max(2, value.split('\n').length))} value={value ?? ''} onChange={(e) => setField(key, e.target.value, original)} />
                   : <Champ value={value ?? ''} onChange={(e) => setField(key, e.target.value, original)} />}
               </GroupeChamp>
             )

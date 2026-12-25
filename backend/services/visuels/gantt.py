@@ -27,8 +27,9 @@ SEMAINES_PAR_MOIS = 52 / 12
 
 
 def phases_valides(phases) -> list[dict] | None:
-    """[{nom, duree}] nettoyées et bornées, ou None si rien d'exploitable ou hors bornes."""
-    propres = []
+    """[{nom, duree, debut, fin}] nettoyées et bornées, ou None si rien d'exploitable ou hors bornes. Elles se suivent : ``debut`` et
+    ``fin`` sont les numéros de leurs semaines, la première étant S1."""
+    propres, fin = [], 0
     for p in phases or []:
         if not isinstance(p, dict):
             continue
@@ -38,13 +39,18 @@ def phases_valides(phases) -> list[dict] | None:
         except (TypeError, ValueError):
             duree = 0
         if nom and duree > 0:
-            propres.append({"nom": nom, "duree": duree})
+            propres.append({"nom": nom, "duree": duree, "debut": fin + 1, "fin": (fin := fin + duree)})
     if not propres:
         return None
     if (len(propres) > GANTT_MAX_PHASES or any(p["duree"] > GANTT_DUREE_MAX for p in propres)
-            or sum(p["duree"] for p in propres) > GANTT_TOTAL_MAX):
+            or fin > GANTT_TOTAL_MAX):
         return None
     return propres
+
+
+def semaines(phase: dict) -> str:
+    """« S3 », « S1 à S2 »."""
+    return f"S{phase['debut']}" if phase["debut"] == phase["fin"] else f"S{phase['debut']} à S{phase['fin']}"
 
 
 def _pas_etiquettes(largeur_semaine: float) -> int:
@@ -59,7 +65,7 @@ def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
     propres = phases_valides(phases)
     if not propres:
         return None
-    total = sum(p["duree"] for p in propres)
+    total = propres[-1]["fin"]
     paysage = total > SEUIL_PAYSAGE
     W = LARGEUR_PAYSAGE if paysage else LARGEUR_PORTRAIT
     col_lib = 200.0 if paysage else 158.0
@@ -96,7 +102,6 @@ def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
         if s % k == 0 or s == total:
             corps.append(ligne(x0 + s * sw_, haut_entete - 3, x0 + s * sw_, y_fin, th.filet_clair, 0.5))
     y = y_debut
-    cursor = 0
     for i, (p, lg, h) in enumerate(zip(propres, lignes_phase, hauteurs)):
         if i % 2 == 1:
             corps.append(r(0, y, W, h, fill=th.fond))
@@ -105,18 +110,15 @@ def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
         for ln in lg:
             corps.append(t(2, yy, ln, taille_lib, False, th.encre))
             yy += 10
-        xa = x0 + cursor * sw_
+        xa = x0 + (p["debut"] - 1) * sw_
         wb = p["duree"] * sw_
         corps.append(r(xa + 0.8, y + h / 2 - 6, max(wb - 1.6, 1.0), 12, fill=th.accent, rx=2, extra=' class="gantt-bar"'))
-        debut, fin = cursor + 1, cursor + p["duree"]
-        etiquette = f"S{debut}" if debut == fin else f"S{debut} à S{fin}"
-        etiquette += f" · {p['duree']} sem."
+        etiquette = f"{semaines(p)} · {p['duree']} sem."
         lw = largeur(etiquette, taille_axe)
         if xa + wb + 4 + lw <= W - 2:
             corps.append(t(xa + wb + 4, y + h / 2 + 3, etiquette, taille_axe, False, th.encre))
         else:
             corps.append(t(xa - 4, y + h / 2 + 3, etiquette, taille_axe, False, th.encre, "end"))
-        cursor += p["duree"]
         y += h
     corps.append(ligne(0, y_fin, W, y_fin, th.filet, 0.75))
 
@@ -138,5 +140,5 @@ def construire(phases, th: Theme) -> Visuel | None:
     if not res:
         return None
     svg, alt, paysage, largeur_cm = res
-    return Visuel(("partie_c", "methodologie"), svg, alt, "Planning prévisionnel des travaux",
+    return Visuel(("partie_c", "delai"), svg, alt, "Planning prévisionnel des travaux",
                   largeur_cm, paysage)

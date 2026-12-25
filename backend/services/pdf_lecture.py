@@ -9,7 +9,7 @@ PyMuPDF (bascule : tranche T7 du plan H).
 ``lire_document`` / ``lire_pages`` rendent le texte de chaque page dans la forme de
 ``page.get_text()`` de PyMuPDF (lignes séparées par « \\n », « \\n » final), pour que le
 texte stocké et les extraits déjà ancrés restent comparables. Une page passe par :
-aplatissement des champs → textpage → filtre du texte masqué → texte → normalisation.
+aplatissement des champs → textpage → filtre du texte masqué → ordre de lecture (``pdf_ordre``) → texte → normalisation.
 Un gros fichier donné par son chemin (plus de ``SEUIL_LECTURE_EN_UNE_FOIS``) est ouvert par
 PDFium, qui le lit au fil des pages : il n'est jamais chargé en entier en mémoire (dépôts
 de plusieurs centaines de Mo, extraits à 8 en parallèle, serveur de 4 Go).
@@ -40,6 +40,8 @@ from typing import Callable, NamedTuple, Optional, TypeVar, Union
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from services import pdf_ordre
+
 __all__ = [
     "ERREUR_FORMAT",
     "ERREUR_MOT_DE_PASSE",
@@ -51,6 +53,7 @@ __all__ = [
     "lire_document",
     "page_aplatie",
     "lire_pages",
+    "lignes_en_ordre",
     "normaliser_texte_pdfium",
 ]
 
@@ -60,6 +63,7 @@ VERROU_PDFIUM = threading.RLock()
 # 1,3 million sur Gueux), le filtre du texte masqué n'est pas appliqué (trop cher : H §2.3)
 # et la mémoire est rendue au système après le document (H §3.3).
 SEUIL_OBJETS = 20_000
+SEUIL_CARACTERES = 20_000     # d'une page dont on vérifie l'ordre des lignes
 
 # Un fichier donné par son chemin est lu d'un seul tenant jusqu'à cette taille ; au-delà,
 # PDFium l'ouvre lui-même et le lit au fil des pages, sans jamais le charger en entier.
@@ -290,19 +294,39 @@ def _avec_page(
 
 
 def _texte_visible(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: frozenset) -> str:
-    """Texte de la page sans les caractères masqués, normalisé (H §2.3 et §2.2)."""
-    if not masques:
+    """Texte de la page dans l'ordre de lecture, sans les caractères masqués, normalisé (H §2.3 et §2.2)."""
+    rangees = lignes_en_ordre(page, textpage, masques)
+    if not masques and rangees is None:
         return normaliser_texte_pdfium(textpage.get_text_bounded())
-    morceaux, debut = [], None
-    n = textpage.count_chars()
-    for i in range(n + 1):
-        visible = i < n and i not in masques
-        if visible and debut is None:
-            debut = i
-        elif not visible and debut is not None:
-            morceaux.append(textpage.get_text_range(debut, i - debut))
-            debut = None
+    morceaux = []
+    for depart, fin in ((x.debut, x.fin) for x in rangees) if rangees else ((0, textpage.count_chars()),):
+        debut = None
+        for i in range(depart, fin + 1):
+            visible = i < fin and i not in masques
+            if visible and debut is None:
+                debut = i
+            elif not visible and debut is not None:
+                morceaux.append(textpage.get_text_range(debut, i - debut).removesuffix("\r\n"))
+                debut = None
     return normaliser_texte_pdfium("\r\n".join(m for m in morceaux if m.strip()))
+
+
+def lignes_en_ordre(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: frozenset) -> Optional[list[pdf_ordre.Ligne]]:
+    """Sous le verrou : les lignes de la page dans l'ordre de lecture, ou None quand celui du fichier convient. Une page tournée garde le sien."""
+    n = textpage.count_chars()
+    if n > SEUIL_CARACTERES or page.get_rotation():
+        return None
+    lignes, debut, bouts = [], 0, []
+    for i in range(n + 1):
+        code = pdfium_c.FPDFText_GetUnicode(textpage, i) if i < n else 10
+        if code == 10:
+            if boites := [textpage.get_charbox(k, loose=True) for k in bouts]:
+                g, b, d, h = zip(*boites)
+                lignes.append(pdf_ordre.Ligne(debut, min(i + 1, n), min(g), min(b), max(d), max(h)))
+            debut, bouts = i + 1, []
+        elif code > 32 and code != 160 and i not in masques:
+            bouts = [bouts[0], i] if bouts else [i]
+    return pdf_ordre.ranger(lignes)
 
 
 # ─── Champs de formulaire et annotations (H §2.4) ─────────────────────────────

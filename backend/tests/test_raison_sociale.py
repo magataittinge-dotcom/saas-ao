@@ -183,7 +183,7 @@ def test_company_block_sans_nom_et_consigne_notre_entreprise(monkeypatch):
     asyncio.run(lancer())          # sans raison sociale transmise
     texte = json.dumps(appels["kwargs"], ensure_ascii=False)
     assert "maga.taittinge" not in texte
-    assert '"nom"' not in texte.split("PROFIL ENTREPRISE")[1].split("RÉFÉRENCES CHANTIERS")[0]
+    assert '"nom"' not in texte.split("PROFIL DE L'ENTREPRISE")[1].split("RÉFÉRENCES CHANTIERS")[0]
     assert "notre entreprise" in texte
     assert "jamais de crochets" in texte
 

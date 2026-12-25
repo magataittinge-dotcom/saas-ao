@@ -297,7 +297,7 @@ def test_les_dessins_et_la_carte_comptent_sans_etre_dessines(client, db_session,
     db_session.commit()
     _longueurs(client)
     assert [plus["carte"] for plus in vus] == [False] * 3 + [True] * 6           # le siège ou le chantier suffit
-    assert [[v.section for v in plus["visuels"]] for plus in vus] == [[("partie_c", "methodologie")]] * 9
+    assert [[v.section for v in plus["visuels"]] for plus in vus] == [[("partie_c", "delai")]] * 9
 
 
 def test_le_cadre_rempli_par_l_entreprise_n_est_pas_celui_de_l_acheteur(client, db_session, test_org):

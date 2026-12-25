@@ -1,30 +1,31 @@
 """Génération du mémoire technique, en plusieurs appels.
 
-Le préambule part seul (il écrit le prompt cache), les parties ensuite, en parallèle (elles le relisent) : même schéma que l'analyse.
+Le premier appel part seul (il écrit le prompt cache, et la fiche commune que les parties suivent), les parties ensuite, en parallèle.
 Ce que chaque appel écrit, et sa consigne : `memoire_appels.py`. Le modèle est celui du rôle de rédaction
 (`modeles.modele_pour("MODELE_REDACTION")`, forçable par la variable `MODELE_REDACTION`, ancien nom `MEMOIRE_MODELE`).
 La densité normative vient du PROMPT + corpus skills, mais un DTU n'est cité que s'il est dans le CCTP du lot ou dans un article du lot des pièces communes (dtu_autorises.py, regle_dtu : même règle que la réécriture de paragraphe : liste dans le prompt + garde-fou après génération).
 """
 import json
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 import threading
 import time
 import anthropic
 from config import get_settings
 from services.ai import appels, modeles
-from services.ai.memoire_appels import PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, consigne_de_longueur
+from services.ai.memoire_appels import (
+    FICHE, PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, avec_la_fiche, consigne_de_longueur)
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
-from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_CCP, TYPE_REUNIES, TYPES_GRILLES_DE_PRIX
-from services import additifs, corps_metier
+from services import corps_metier
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
+from services.ai.memoire_dossier import texte_du_dossier
+from services.ai.memoire_entreprise import chantier_dit, entreprise_dite, reference_dite
+from services.heure_paris import aujourdhui
 from services.journaux import motif
 from services.longueur_redaction import Longueur
-from services.nom_client import nom_du_client
-from services.pieces_lues import envoyable
-from services.structure_memoire import MODELE, plan_range
+from services.structure_memoire import A_REGENERER, MODELE, plan_range
 import logging
 
 logger = logging.getLogger(__name__)
@@ -75,10 +76,6 @@ _DETAIL_INSTRUCTION = "Génère un mémoire technique COMPLET et DÉTAILLÉ de 2
 
 # Skills always loaded for mémoire generation
 _ALWAYS_LOAD_MEMOIRE = ["memoire-technique-expert", "scoring-offres-expert", "redaction-gagnante-btp"]
-
-# Les appels d'un mémoire sans plan et leurs sections : pour les tests et les essais `scripts/e2e_memoire_gueux*.py`.
-_MEMOIRE_SEGMENTS: list[tuple[str, list[str] | None]] = [
-    (PREAMBULE, None), *((partie, [cle for cle, _titre in sections]) for partie, sections in MODELE.items())]
 
 # ── Le modèle : celui du rôle de rédaction, le même pour tous les appels ────────────────────────────────
 # Le modèle (et la réflexion qu'il demande, jamais de `temperature`) vient de la couche `services/ai/modeles.py` :
@@ -164,60 +161,6 @@ def _append_reglementaire(dynamic_block: str, reglementaire_block: str | None) -
     )
 
 
-# ── Extraits du DCE envoyés au mémoire (B2) ──────────────────────────────────
-# Décision de Mohamed (25/10/2026) : jamais le tableur brut à l'IA, jamais une
-# colonne de prix ou de montant ; la DPGF chiffrée par l'entreprise ne part
-# jamais. La DPGF n'entre donc que par la liste de ses ouvrages (lue sans IA,
-# services/dpgf_ouvrages.py), à la place qu'avait son texte brut.
-# Le cadre de l'acheteur en tête (il est court), puis le CCTP : la méthodologie.
-_PRIORITE_DCE = {TYPE_CADRE: -1, "cctp": 0, TYPE_CCP: 0, TYPE_REUNIES: 0, "rc": 1, TYPE_AE: 2, "plan": 4}
-_EN_TETES = {TYPE_CADRE: "CADRE DE MÉMOIRE DE L'ACHETEUR", "autre": "DOCUMENT"}
-_PRIORITE_OUVRAGES = 3
-_MAX_DCE_CHARS = 90_000
-_MAX_PAR_PIECE = {TYPE_CADRE: 8_000, "rc": 8_000, "cctp": 55_000, TYPE_CCP: 60_000, TYPE_REUNIES: 68_000}      # réunies : la somme de leurs parts
-_MAX_AUTRE_PIECE = 5_000
-_MAX_OUVRAGES = 15_000
-_MAX_ADDITIF, _MAX_ADDITIFS = 10_000, 20_000
-
-
-def _additifs_en_tete(docs: list) -> list[str]:
-    """Les additifs, avant les pièces qu'ils corrigent, du plus ancien au plus récent ; s'ils sont trop longs, les plus récents."""
-    gardes, reste = [], _MAX_ADDITIFS
-    for doc in reversed(additifs.dans_l_ordre(d for d in docs if envoyable(d))):
-        extrait = doc.extracted_text[:min(_MAX_ADDITIF, reste)]
-        reste -= len(extrait)
-        gardes += [additifs.entete(doc, docs) + extrait] if extrait else []
-    return gardes[::-1]
-
-
-def texte_dce_pour_memoire(all_docs: list, ouvrages_dpgf: str | None = None) -> str:
-    """Extraits du DCE pour le prompt du mémoire, par priorité et dans un budget.
-
-    Jamais : une grille de prix (DPGF, BPU, DQE), un tableur, une pièce remplie
-    par l'entreprise."""
-    entrees = []   # (priorité, rang, en-tête, texte, plafond)
-    for rang, doc in enumerate(all_docs):
-        type_ = doc.type or "autre"
-        if type_ in TYPES_GRILLES_DE_PRIX or type_ == TYPE_ADDITIF or not envoyable(doc):
-            continue
-        entrees.append((_PRIORITE_DCE.get(type_, 5), rang, f"=== {_EN_TETES.get(type_, type_.upper())} — {doc.file_name} ===\n",
-                        doc.extracted_text, _MAX_PAR_PIECE.get(type_, _MAX_AUTRE_PIECE)))
-    if ouvrages_dpgf:
-        entrees.append((_PRIORITE_OUVRAGES, -1, "", ouvrages_dpgf, _MAX_OUVRAGES))
-    entrees.sort(key=lambda e: (e[0], e[1]))
-
-    parts = _additifs_en_tete(all_docs)
-    total = sum(map(len, parts))
-    for _priorite, _rang, entete, texte, plafond in entrees:
-        reste = _MAX_DCE_CHARS - total
-        if reste <= 0:
-            break
-        extrait = texte[:min(plafond, reste)]
-        parts.append(entete + extrait)
-        total += len(extrait)
-    return "\n\n".join(parts)
-
-
 def modele_du_segment(segment_key: str) -> str:
     """Le modèle d'une partie : celui du rôle de rédaction, le même pour toutes les parties. Source commune à
     « Refaire cette partie » et à son estimation de coût."""
@@ -256,89 +199,29 @@ class MemoireGenerator:
         lots_detectes: list | None = None,
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
         longueur: Longueur | None = None,   # ce que la limite de pages laisse à chaque partie ; None : pas de limite qui compte
+        qualifications: Iterable = (),      # models.qualification, celles de l'organisation
+        materiel_ecarte: Collection[str] = (),  # le matériel que le plan montre et ne coche nulle part
     ) -> "_PromptMemoire":
         """Le préfixe de tous les appels du mémoire (système + référentiels, profil, bloc du marché).
 
         Source UNIQUE : la génération complète et « Refaire cette partie » passent par ici, donc le préfixe mis
         en cache est identique à l'octet ; seule la consigne de segment (non cachée) change."""
 
-        # ── 1. Company profile ────────────────────────────────────────────────
-        cfg = memoire_config
-        company_block = {
-            # Jamais `organization.name` : à la création d'un compte il a longtemps reçu le nom de l'utilisateur
-            # (décision du 2/11). Sans raison sociale connue, la clé est omise (filtre des clés vides plus bas).
-            "nom": (cfg.nom_entreprise if cfg and cfg.nom_entreprise else raison_sociale),
-            "siret": organization.siret,
-            "adresse": organization.address,
-        }
+        # ── 1. L'entreprise, et ses références : celles du métier du lot d'abord, sans écarter les autres ──
+        profil = entreprise_dite(organization, memoire_config, raison_sociale, qualifications=qualifications,
+                                 corrections=profile_overrides, materiel_ecarte=materiel_ecarte, jour=aujourdhui())
+        chantiers = [reference_dite(r) for r, _du_metier in corps_metier.classer(references, selected_lot_name)[:35]]
 
-        if cfg:
-            company_block.update({
-                "date_creation": cfg.date_creation,
-                "gerant_nom": cfg.gerant_nom,
-                "gerant_titre": cfg.gerant_titre,
-                "zone_intervention": cfg.zone_intervention,
-                "historique": cfg.historique or organization.historique,
-                "activites": cfg.activites or organization.activites,
-                "chiffre_affaires": cfg.chiffre_affaires,
-                "organigramme_description": cfg.organigramme_description or organization.organigramme,
-                "postes_cles": cfg.postes_cles,
-                "moyens_informatiques": cfg.moyens_informatiques or organization.moyens_informatiques,
-                "vehicules": cfg.vehicules or organization.vehicules,
-                "materiel": cfg.materiel or organization.materiel,
-                "demarche_qualite": cfg.demarche_qualite,
-                "procedure_demarrage": cfg.procedure_demarrage,
-                "gestion_securite": cfg.gestion_securite,
-                "traitement_dechets": cfg.traitement_dechets,
-                "mesures_environnementales": cfg.mesures_environnementales,
-                "fournisseurs": cfg.fournisseurs_principaux or organization.fournisseurs,
-            })
-        else:
-            company_block.update({
-                "historique": organization.historique,
-                "activites": organization.activites,
-                "organigramme_description": organization.organigramme,
-                "moyens_informatiques": organization.moyens_informatiques,
-                "vehicules": organization.vehicules,
-                "materiel": organization.materiel,
-                "fournisseurs": organization.fournisseurs,
-            })
+        # ── 2. Le dossier de l'acheteur ───────────────────────────────────────
+        dce_text = texte_du_dossier(all_docs, ouvrages_dpgf, lot=selected_lot, nom_du_lot=selected_lot_name,
+                                    lots_detectes=lots_detectes, exigences=compliance_items)
 
-        # C9a — couche override du pre-flight : prime sur cfg et organization,
-        # LOCALE à ce mémoire (le profil org n'est jamais modifié ici).
-        if profile_overrides:
-            company_block.update({
-                k: v for k, v in profile_overrides.items() if v is not None
-            })
-
-        # Les clés vides (None, "", [], {}) ne partent pas : elles n'apportent rien au modèle et gonflent le
-        # préfixe mis en cache (constat § 6.5 de l'étude du 1er/11). Le reste du branchement (team_members,
-        # adresse et maître d'œuvre des références, champs 0029) est une tranche d'après Ozcan.
-        company_block = {k: v for k, v in company_block.items() if v not in (None, "", [], {})}
-
-        # ── 2. Références : celles du métier du lot d'abord, sans écarter les autres ──
-        ref_list = [
-            {
-                "intitule": r.intitule,
-                # Un client particulier n'entre dans le prompt que par ses initiales, sauf accord coché (RGPD, 0031).
-                "maitre_ouvrage": nom_du_client(r) or None,
-                "lot": r.lot,
-                "montant_ht": r.montant_ht,
-                "annee": r.annee,
-                "description": getattr(r, "description", None),
-            }
-            for r, _du_metier in corps_metier.classer(references, selected_lot_name)[:35]
-        ]
-
-        # ── 3. DCE text (priority: CCTP first — critical for méthodologie) ─────
-        dce_text = texte_dce_pour_memoire(all_docs, ouvrages_dpgf)
-
-        # ── 4. Compliance summary ─────────────────────────────────────────────
+        # ── 3. Compliance summary ─────────────────────────────────────────────
         # Toutes les exigences du lot (le routeur fournit communes + propres au
         # lot) : plus de plafond à 80. Forme compacte, voir _exigences_compactes.
         compliance_summary = _exigences_compactes(compliance_items)
 
-        # ── 5. Critères de jugement block ─────────────────────────────────────
+        # ── 4. Critères de jugement block ─────────────────────────────────────
         criteres_block = ""
         if criteres_jugement:
             def _poids(critere) -> float:
@@ -358,7 +241,7 @@ class MemoireGenerator:
                 lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur '{top_sc['nom']}' ({top_sc['poids']}%) — c'est le sous-critère le mieux pondéré.")
             criteres_block = "\n".join(lines)
 
-        # ── 6. Build STABLE blocks (cached) — same across all calls of an org ─
+        # ── 5. Build STABLE blocks (cached) — same across all calls of an org ─
         methodology_ref = _load_methodology_reference(selected_lot_name)
         memoire_skills, _ = _build_memoire_skills(has_references=len(references) > 0)
 
@@ -384,14 +267,14 @@ class MemoireGenerator:
             )
 
         org_block_text = (
-            "━━━ PROFIL ENTREPRISE (memoire_config) ━━━\n"
-            f"{json.dumps(company_block, ensure_ascii=False, indent=2)}\n\n"
-            + ("" if company_block.get("nom") else _CONSIGNE_SANS_RAISON_SOCIALE)
+            "━━━ PROFIL DE L'ENTREPRISE ━━━\n"
+            f"{json.dumps(profil, ensure_ascii=False, indent=2)}\n\n"
+            + ("" if profil.get("nom") else _CONSIGNE_SANS_RAISON_SOCIALE)
             + "━━━ RÉFÉRENCES CHANTIERS ━━━\n"
-            + f"{json.dumps(ref_list, ensure_ascii=False, indent=2)}\n"
+            + f"{json.dumps(chantiers, ensure_ascii=False, indent=2)}\n"
         )
 
-        # ── 7. Build DYNAMIC block (uncached — varies per AO) ────────────────
+        # ── 6. Build DYNAMIC block (uncached — varies per AO) ────────────────
         # DTU autorisés : lus sans IA dans le CCTP du lot et les pièces communes.
         # Dans le bloc VARIABLE, jamais dans le préfixe stable (cache par modèle).
         # Pièces du lot 00 : seuls les articles rattachés au lot comptent (décision du 27/10).
@@ -405,7 +288,7 @@ class MemoireGenerator:
             f"TYPE DE LOT : {selected_lot_name or 'Non renseigné'}\n\n"
             f"CONSIGNE LONGUEUR : {consigne_de_longueur(longueur) if longueur else _DETAIL_INSTRUCTION}\n\n"
             f"━━━ VARIABLES CHANTIER ━━━\n"
-            f"{json.dumps(variables, ensure_ascii=False, indent=2)}\n\n"
+            f"{json.dumps(chantier_dit(variables), ensure_ascii=False, indent=2)}\n\n"
             + (f"━━━ CRITÈRES DE JUGEMENT ━━━\n{criteres_block}\n\n" if criteres_block else "")
             + (f"━━━ EXIGENCES DCE (compliance matrix) ━━━\n{compliance_summary}\n\n" if compliance_summary else "")
             + f"{liste_dtu}\n\n"
@@ -448,7 +331,9 @@ class MemoireGenerator:
         lots_detectes: list | None = None,  # lots du projet [{id, nom}] (désignations des autres lots)
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
         plan: list[dict] | None = None,  # B3 — le plan suivi (services/plan_dossier.plan_de_la_redaction) ; None = modèle d'origine
-        longueur: Longueur | None = None,   # comme pour `_construire_prompt`
+        longueur: Longueur | None = None,   # ces trois-là : comme pour `_construire_prompt`
+        qualifications: Iterable = (),
+        materiel_ecarte: Collection[str] = (),
     ) -> dict:
         """Generate a complete mémoire technique (modèle du rôle de rédaction).
 
@@ -468,14 +353,14 @@ class MemoireGenerator:
             organization, memoire_config, project_name, maitre_ouvrage, selected_lot_name, all_docs,
             compliance_items, references, variables, criteres_jugement, reference_template_text,
             profile_overrides, reglementaire_block, ouvrages_dpgf, selected_lot, lots_detectes,
-            raison_sociale, longueur)
+            raison_sociale, longueur, qualifications, materiel_ecarte)
 
-        # ── 8. Génération : le préambule SEUL, puis les autres appels EN PARALLÈLE ──
-        # Évite la troncature du monobloc. Le préambule écrit le prompt cache du préfixe
-        # stable (système + skills + profil + DCE) ; les parties partent ensuite
-        # ensemble et le relisent (cache_read). Même schéma que l'analyse
-        # (dce_analyzer : 1re tranche seule, puis parallèle borné).
-        # Durée ≈ préambule + le plus long des autres appels, au lieu de la somme.
+        # ── 7. Génération : le premier appel SEUL, puis les autres EN PARALLÈLE ──
+        # Évite la troncature du monobloc. Le premier (préambule et fiche commune) écrit le
+        # prompt cache du préfixe stable (système + skills + profil + DCE) ; les parties
+        # partent ensuite ensemble, avec sa fiche, et le relisent (cache_read). Même schéma
+        # que l'analyse (dce_analyzer : 1re tranche seule, puis parallèle borné).
+        # Durée ≈ premier appel + le plus long des autres, au lieu de la somme.
         a_faire = appels_du_memoire(plan, longueur)
         modele_redaction = modeles.modele_pour(ROLE_REDACTION)
         meta: dict = {
@@ -504,9 +389,11 @@ class MemoireGenerator:
 
         t_gen = time.monotonic()
         resultats = [await _lancer(0)]
+        fiche = resultats[0][0].get(FICHE, "")
+        a_faire[1:] = [avec_la_fiche(appel, fiche) for appel in a_faire[1:]]
         resultats += await asyncio.gather(*(_lancer(i) for i in range(1, len(a_faire))))
         print(f"[TIMING] Mémoire : {len(resultats)} appels en {time.monotonic() - t_gen:.1f}s "
-              f"(le 1er seul, puis {len(resultats) - 1} en parallèle)", flush=True)
+              f"(le 1er seul, puis {len(resultats) - 1} en parallèle), fiche commune de {len(fiche)} signes", flush=True)
 
         # Le contrat de sortie est toujours entier : {preambule, partie_a, partie_b, partie_c}.
         assembled: dict = {PREAMBULE: "", **{partie: {} for partie in MODELE}}
@@ -514,7 +401,7 @@ class MemoireGenerator:
             meta["segments"].append(seg_meta)
             meta["warnings"] += [section for section in appel.sections if section not in textes]
             for section in appel.sections:
-                texte = textes.get(section, f"[SECTION À RÉGÉNÉRER : {section}]")
+                texte = textes.get(section, f"{A_REGENERER} : {section}]")
                 partie, _, cle = section.partition(".")
                 if cle:
                     assembled[partie][cle] = texte
@@ -549,19 +436,20 @@ class MemoireGenerator:
 
     async def refaire_section(
         self,
+        contenu: dict,                     # le mémoire écrit : les autres parties, auxquelles celle-ci se tient
         part: str,
         cle: str,
         project_id: str | None = None,
-        plan: list[dict] | None = None,    # le plan du mémoire (structure_memoire.plan_redige) ; None ou partie absente = comme avant
+        plan: list[dict] | None = None,    # ce que le plan du dossier dit de ses parties (structure_memoire.plan_redige)
         longueur: Longueur | None = None,
         **contexte,
     ) -> tuple[str, dict]:
         """« Refaire cette partie » : régénère UNE sous-section, rien d'autre.
 
         Même construction que `generate` (`_construire_prompt`, même préfixe mis en cache, même modèle) ; seule la
-        consigne, non cachée, est limitée à cette sous-section. Retourne (texte, méta de l'appel).
+        consigne, non cachée, est limitée à cette sous-section et porte le reste du mémoire. Retourne (texte, méta de l'appel).
         Lève `appels.ReponseIllisible` si le modèle ne rend rien pour elle ; ne touche jamais au reste du mémoire."""
-        appel = appel_pour_refaire(part, cle, plan, longueur)
+        appel = appel_pour_refaire(contenu, part, cle, plan, longueur)
         prompt = self._construire_prompt(**contexte, longueur=longueur)
 
         def maj(local: float) -> None:
@@ -570,9 +458,9 @@ class MemoireGenerator:
 
         textes, meta = await asyncio.to_thread(self._appeler, prompt, appel, maj, f"memoire_refaire_{part}_{cle}")
         # Même garde-fou DTU que la génération : une citation hors de la liste autorisée est retirée.
-        contenu = {part: {cle: textes[f"{part}.{cle}"]}}
-        meta["dtu"] = prompt.regle.garde_contenu(contenu)
-        return contenu[part][cle], meta
+        refait = {part: {cle: textes[f"{part}.{cle}"]}}
+        meta["dtu"] = prompt.regle.garde_contenu(refait)
+        return refait[part][cle], meta
 
     def _appeler(self, prompt: _PromptMemoire, appel: Appel, avancer: Callable[[float], None] = lambda fait: None,
                  etape: str | None = None) -> tuple[dict[str, str], dict]:

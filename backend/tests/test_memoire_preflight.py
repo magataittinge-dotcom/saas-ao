@@ -178,6 +178,43 @@ def test_update_profile_checkbox_propagates(client, db_session, test_org, monkey
     assert cfg.gerant_nom == "Karim Omarov"
 
 
+def _profil_en_listes(db, org_id):
+    """Le profil tel que l'écran « Mon entreprise » le remplit : des listes, et une description libre à côté."""
+    _setup(db, org_id)
+    cfg = db.query(MemoireConfig).filter(MemoireConfig.organization_id == org_id).one()
+    cfg.materiel = "Outillage électroportatif"
+    cfg.materiel_liste = [{"quantite": 4, "designation": "Échafaudage de façade", "unite": None, "famille": None},
+                          {"quantite": 1, "designation": "Nacelle ciseaux", "unite": None, "famille": None}]
+    cfg.vehicules_liste = [{"quantite": 2, "designation": "Fourgon", "unite": None, "famille": None}]
+    cfg.effectifs_par_categorie = [{"categorie": "ouvrier", "specialite": "façadiers", "effectif": 6}]
+    db.commit()
+
+
+def test_l_ecran_montre_le_materiel_les_vehicules_et_les_effectifs_saisis_en_listes(client, db_session, test_org):
+    _profil_en_listes(db_session, test_org.id)
+    profil = client.get("/api/projects/proj-c9a/memoire/preflight").json()["profil"]
+    assert profil["materiel"] == "4 × Échafaudage de façade\n1 × Nacelle ciseaux\nOutillage électroportatif"
+    assert profil["vehicules"] == "2 × Fourgon"
+    assert profil["effectifs"] == ["ouvriers et compagnons, façadiers : 6"]
+
+
+def test_mettre_a_jour_le_profil_range_la_liste_et_la_description_a_leur_place(client, db_session, test_org, monkeypatch):
+    test_org.plan = "pro"
+    _profil_en_listes(db_session, test_org.id)
+    _mock_generator(monkeypatch, {})
+    resp = client.post("/api/projects/proj-c9a/memoire/generate", json={"update_profile": True, "profile_overrides": {
+        "materiel": "4 × Échafaudage de façade\n2 × Nacelle ciseaux\nOutillage électroportatif", "vehicules": ""}})
+    assert resp.status_code == 200, resp.text
+    _join()
+    db_session.expire_all()
+    cfg = db_session.query(MemoireConfig).filter(MemoireConfig.organization_id == test_org.id).one()
+    assert [x["designation"] for x in cfg.materiel_liste] == ["Échafaudage de façade"]
+    assert cfg.materiel == "2 × Nacelle ciseaux\nOutillage électroportatif"
+    assert (cfg.vehicules_liste, cfg.vehicules) == ([], "")
+    profil = client.get("/api/projects/proj-c9a/memoire/preflight").json()["profil"]
+    assert (profil["materiel"], profil["vehicules"]) == ("4 × Échafaudage de façade\n2 × Nacelle ciseaux\nOutillage électroportatif", None)
+
+
 def test_unknown_override_keys_rejected(client, db_session, test_org, monkeypatch):
     _setup(db_session, test_org.id)
     _mock_generator(monkeypatch, {})

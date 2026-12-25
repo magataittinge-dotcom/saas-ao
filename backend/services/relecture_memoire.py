@@ -4,9 +4,8 @@ Fonction pure, sans base : elle reçoit le contenu du mémoire et ce que l'analy
 sous-critères du règlement de consultation, pièces de la checklist, liste des DTU autorisés, limite de pages
 éventuelle) et rend UNE LISTE COURTE, une ligne par point à reprendre. Cinq contrôles :
 
-  1. « À couvrir »  : chaque sous-critère du RC est nommé dans le mémoire. Un sous-critère est « nommé » quand
-     tous ses mots significatifs (sans accents, casse, mots vides ni pluriel simple) figurent dans un même
-     paragraphe du mémoire.
+  1. « À couvrir »  : chaque sous-critère du RC est abordé par un passage du mémoire (``passages_memoire``, le même rapprochement
+     que les exigences du règlement) ; « À vérifier » quand un passage s'en approche seulement.
   2. « À citer »    : les pièces de l'offre technique demandées par le RC sont citées. Règle simple : les pièces
      de la checklist dont le type est un contenu de l'offre technique (planning, organigramme, références de
      travaux, effectifs) doivent apparaître par leur mot dans le mémoire. Les attestations et formulaires
@@ -28,15 +27,16 @@ from typing import Any, Iterable, Optional
 
 from services.ai.dtu_autorises import trouver_dtu
 from services.docx_exporter import _A_COMPLETER_RE
-from services.structure_memoire import chapitres_du_memoire, texte_de
+from services.passages_memoire import Memoire, Section, mots_du_sujet, noms_des_sections, sections_du_memoire
 
 A_COUVRIR = "À couvrir"
+A_VERIFIER = "À vérifier"
 A_CITER = "À citer"
 A_COMPLETER = "À compléter"
 HORS_LISTE = "Hors liste autorisée"
 A_RESSERRER = "À resserrer"
 
-MESSAGE_RAS = ("Le mémoire nomme chaque sous-critère du règlement, cite les pièces attendues et ne contient "
+MESSAGE_RAS = ("Le mémoire aborde chaque sous-critère du règlement, cite les pièces attendues et ne contient "
                "aucun passage à compléter ni DTU hors liste.")
 
 # Mots vides : n'identifient pas un sous-critère (« moyens humains ET matériels affectés AU chantier »).
@@ -80,41 +80,7 @@ def mots_significatifs(texte: str) -> list[str]:
     return [_mot_simple(m) for m in brut if m not in _MOTS_VIDES and len(m) > 1]
 
 
-@dataclass(frozen=True)
-class Section:
-    ancre: str       # « preambule » ou « sec-<clé> » (ancres de StepMemoire.tsx)
-    titre: str
-    texte: str
-
-
-def noms_des_sections(contenu: Any) -> dict[str, str]:
-    """Le nom de chaque section de ce mémoire, rédigée ou non, par ancre."""
-    return {"preambule": "Préambule"} | {f"sec-{s.cle}": s.lisible for chapitre in chapitres_du_memoire(contenu) for s in chapitre.sections}
-
-
-def sections_du_memoire(contenu: dict[str, Any]) -> list[Section]:
-    """Préambule puis les sections rédigées, dans l'ordre du document (mêmes sections que l'export)."""
-    sections: list[Section] = []
-    pre = contenu.get("preambule")
-    if isinstance(pre, str) and pre.strip():
-        sections.append(Section("preambule", "Préambule", pre))
-    for chapitre in chapitres_du_memoire(contenu):
-        sections += [Section(f"sec-{s.cle}", s.lisible, texte) for s in chapitre.sections if (texte := texte_de(contenu, s))]
-    return sections
-
-
 # ── 1. Sous-critères ───────────────────────────────────────────────────────────
-
-def _paragraphes(sections: list[Section]) -> list[tuple[str, set[str]]]:
-    """(ancre, mots significatifs) de chaque paragraphe (ligne) du mémoire."""
-    out: list[tuple[str, set[str]]] = []
-    for s in sections:
-        for ligne in s.texte.split("\n"):
-            mots = set(mots_significatifs(ligne))
-            if mots:
-                out.append((s.ancre, mots))
-    return out
-
 
 def sous_criteres_du_rc(criteres: Any) -> list[tuple[str, str]]:
     """(critère, sous-critère) de ``projects.criteres_jugement``. Un critère sans sous-critère ne produit rien."""
@@ -129,26 +95,20 @@ def sous_criteres_du_rc(criteres: Any) -> list[tuple[str, str]]:
     return out
 
 
-def _controle_sous_criteres(sections: list[Section], criteres: Any, source: Optional[dict]) -> list[dict]:
-    paragraphes = _paragraphes(sections)
-    par_section: dict[str, set[str]] = {}
-    for ancre, mots in paragraphes:
-        par_section.setdefault(ancre, set()).update(mots)
+def _controle_sous_criteres(contenu: Any, criteres: Any, source: Optional[dict]) -> list[dict]:
+    memoire = Memoire(contenu)
     lignes: list[dict] = []
-    deja: set[str] = set()
+    deja: set[frozenset[str]] = set()
     for critere, nom in sous_criteres_du_rc(criteres):
-        mots = set(mots_significatifs(nom))
-        cle = " ".join(sorted(mots))
-        if not mots or cle in deja:
+        mots = mots_du_sujet(nom)
+        if not mots or mots in deja:
             continue
-        deja.add(cle)
-        if any(mots <= p for _, p in paragraphes):
+        deja.add(mots)
+        passage, aborde, proche = memoire.cherche(mots)
+        if aborde:
             continue
-        # Section la plus proche : celle qui porte le plus de mots du sous-critère (préambule à défaut).
-        ancre = max(par_section, key=lambda a: len(mots & par_section[a]), default="preambule")
-        if not (mots & par_section.get(ancre, set())):
-            ancre = "preambule"
-        lignes.append(_ligne("sous_critere", A_COUVRIR, nom, ancre, source, detail=critere or None))
+        libelle, ancre = (A_VERIFIER, passage.ancre) if passage else (A_COUVRIR, proche or "preambule")
+        lignes.append(_ligne("sous_critere", libelle, nom, ancre, source, detail=critere or None))
     return lignes
 
 
@@ -256,7 +216,7 @@ def relire_memoire(
     sections = sections_du_memoire(contenu or {})
     noms = noms_des_sections(contenu)
     lignes = (
-        _controle_sous_criteres(sections, criteres, source_criteres)
+        _controle_sous_criteres(contenu, criteres, source_criteres)
         + _controle_pieces(sections, pieces, noms)
         + _controle_a_completer(sections, raison_sociale_vide)
         + _controle_dtu(sections, set(dtu_autorises))

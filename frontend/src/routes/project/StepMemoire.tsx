@@ -473,6 +473,7 @@ export default function StepMemoire({ project }: Props) {
                 setEchecRun(false)
                 generate()
               }}
+              onVoirSource={source.ouvrir}
             />
           </SectionEtape>
         </GabaritEtape>

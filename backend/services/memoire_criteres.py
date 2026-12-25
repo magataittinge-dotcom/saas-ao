@@ -25,11 +25,9 @@ import unicodedata
 from collections import Counter
 from typing import Any
 
-from services.structure_memoire import MODELE, chapitre_de, parties_suivies
+from services.structure_memoire import MODELE, chapitre_de, parties_suivies, texte_utile
 
 PARTIES = tuple(MODELE)
-
-_MARQUE_PLACEHOLDER = "[SECTION À RÉGÉNÉRER"
 
 _MOTS_VIDES = frozenset(
     "des les aux par pour sur avec dans une qui que ses son sans leur leurs ainsi afin vis visant "
@@ -112,12 +110,6 @@ def _est_prix(nom: str) -> bool:
     return any(m in n for m in _PRIX)
 
 
-def _texte_utile(valeur: Any) -> str:
-    if not isinstance(valeur, str) or not valeur.strip() or valeur.lstrip().startswith(_MARQUE_PLACEHOLDER):
-        return ""
-    return valeur
-
-
 def _comptes_par_section(contenu: Any) -> dict[str, Counter]:
     """Racines (avec leur nombre d'occurrences) du texte rédigé de chaque sous-section."""
     sortie: dict[str, Counter] = {}
@@ -128,7 +120,7 @@ def _comptes_par_section(contenu: Any) -> dict[str, Counter]:
         if not isinstance(bloc, dict):
             continue
         for sous, valeur in bloc.items():
-            texte = _texte_utile(valeur)
+            texte = texte_utile(valeur)
             if texte:
                 sortie[f"{part}.{sous}"] = Counter(_mots(texte))
     return sortie

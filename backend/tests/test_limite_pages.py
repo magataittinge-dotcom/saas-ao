@@ -263,4 +263,4 @@ def test_une_regle_de_longueur_n_est_pas_un_contenu(texte, contenu):
 def test_la_longueur_ne_compte_pas_dans_ce_que_le_memoire_doit_traiter():
     exigence = {"id": "e", "texte": "Le candidat décrira en 2 pages maximum le tri des déchets.", "categorie": "offre", "source": {"document": "RC.pdf"}}
     memoire = {"partie_b": {"dechets": "Le tri des déchets se fait sur place."}}
-    assert [ligne["statut"] for ligne in relier_exigences(memoire, [exigence])] == ["traitee"]
+    assert [ligne["statut"] for ligne in relier_exigences(memoire, [exigence])] == ["abordee"]

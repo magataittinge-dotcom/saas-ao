@@ -18,7 +18,7 @@ from routers import analysis
 from routers.points_eclaircir import _pieces_du_projet, lire_date_questions
 from services.additifs import entete, lire_entete
 from services.ai.dtu_autorises import _pieces_sources
-from services.ai.memoire_generator import texte_dce_pour_memoire
+from services.ai.memoire_dossier import texte_du_dossier
 from services.ancres_projet import trouver_piece
 from services.critical_fields import build_critical_fields
 from services.document_tagger import assign_document_lots
@@ -175,9 +175,9 @@ def test_la_date_limite_des_questions(ao, presentation):  # noqa: F811
 @pytest.mark.parametrize("presentation", PRESENTATIONS)
 def test_le_memoire_recoit_ses_clauses_techniques(presentation):
     pieces = PRESENTATIONS[presentation]
-    assert TECHNIQUE in texte_dce_pour_memoire(pieces) and pieces[-1] in _pieces_sources(pieces)
+    assert TECHNIQUE in texte_du_dossier(pieces) and pieces[-1] in _pieces_sources(pieces)
     long = _doc("Long.pdf", pieces[-1].type, "Préambule. " * 1_000 + TECHNIQUE)
-    assert TECHNIQUE in texte_dce_pour_memoire([*(_doc(f"Etude {i}.pdf", "notice", "x" * 5_000) for i in range(20)), long])
+    assert TECHNIQUE in texte_du_dossier([*(_doc(f"Etude {i}.pdf", "notice", "x" * 5_000) for i in range(20)), long])
 
 
 def test_le_plan_du_memoire_lit_ce_que_le_reglement_annonce(client, ao):  # noqa: F811

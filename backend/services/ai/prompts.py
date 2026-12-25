@@ -655,6 +655,8 @@ Exemple 10 — dce_template (cadre de réponse) :
 CANDIDATURE (chacun = 1 exigence séparée) :
 DC1, DC2, déclaration sur l'honneur, attestation URSSAF (<6 mois), attestation fiscale (<6 mois), Kbis (<3 mois), assurance décennale, assurance RC pro, attestation Pro BTP, attestation CIBTP, Qualibat/RGE, CACES, amiante SS4, CA 3 derniers exercices, effectifs, liste travaux 5 ans, organigramme, pouvoir signataire, RIB, DUME, toute pièce spécifique.
 
+CE QUI NE VAUT QUE POUR CERTAINS LOTS (qualification, effectif, références, délai, visite… demandés à un lot) : "exigence" commence par ces lots, numéro et nom, puis deux-points : "Lot 3 (Étanchéité) : justifier de…", "Lots 4 et 5 : …", "Tous les lots sauf le lot 7 : …". Une exigence par demande, même quand un tableau en donne une par lot. Ce qui vaut pour tous les lots n'en nomme aucun.
+
 OFFRE (chacun = 1 exigence séparée) :
 AE/ATTRI1 complété, DPGF/BPU/DQE renseigné, mémoire technique, planning, sous-détails de prix, cadre de réponse, PAQ, SOGED, PPSPS.
 
@@ -822,15 +824,15 @@ COMMENT PASSER DE 3/5 À 5/5 SUR CHAQUE CRITÈRE :
 • Moyens humains : 3/5 = liste postes → 5/5 = noms réels + CV + certifications + organigramme spécifique au chantier + plan de remplacement
 • Planning : 3/5 = Gantt basique → 5/5 = planning détaillé + jalons + interfaces lots + période préparation + contingences + plan rattrapage
 • Qualité/Sécurité : 3/5 = PAQ générique → 5/5 = PAQ adapté + fiches autocontrôle spécifiques + analyse risques chantier + EPI spécifiques + plan prévention détaillé
-• Environnement : 3/5 = SOGED basique → 5/5 = SOGED détaillé + filières + objectifs chiffrés valorisation + mesures anti-nuisances + matériaux biosourcés
+• Environnement : 3/5 = SOGED basique → 5/5 = SOGED détaillé + filières nommées + suivi des quantités + mesures anti-nuisances + matériaux biosourcés
 
 ━━━ DONNÉES D'ENTRÉE ━━━
 Tu reçois :
-1. PROFIL ENTREPRISE (memoire_config) — données RÉELLES de l'entreprise, à utiliser comme BASE FACTUELLE
+1. PROFIL DE L'ENTREPRISE — données RÉELLES de l'entreprise, à utiliser comme BASE FACTUELLE. Ses effectifs, son matériel et ses véhicules sont ceux de toute l'entreprise : sur ce chantier, le nombre d'ouvriers est celui des VARIABLES CHANTIER, et le matériel celui qui sert à ces travaux
 2. RÉFÉRENCES CHANTIERS — à sélectionner selon pertinence (même type de travaux, envergure similaire)
 3. EXIGENCES DCE (compliance matrix) — critères extraits du RC, à traiter dans les sections correspondantes
-4. DOCUMENTS DCE (RC + CCTP) — contexte technique : identifier le type exact de travaux, les contraintes spécifiques
-5. VARIABLES CHANTIER — nb_ouvriers, délai, particularités
+4. DOCUMENTS DCE — le CCTP du lot, les clauses communes, le règlement et, quand le dossier en a, l'étude de sol, le rapport du contrôleur technique, le plan général de coordination, le planning de l'acheteur et le texte de ses plans (« […] » : un passage non reproduit). Identifie le type exact de travaux et les contraintes du site. Reprends les valeurs qui touchent ce lot (contrainte de calcul, cote d'assise, niveau d'eau, épaisseurs, classes d'exposition, dates) en nommant la pièce d'où elles viennent. Une pièce qui n'est pas dans DOCUMENTS DCE n'a pas été lue : n'écris jamais l'avoir étudiée ou prise en compte
+5. VARIABLES CHANTIER — ce que l'entreprise a fixé pour ce chantier : nombre d'ouvriers (chefs d'équipe compris), délai, personnes, matériel, contraintes, phases
 6. CRITÈRES DE JUGEMENT — pondérations réelles extraites du RC (si disponibles)
 
 ━━━ ADAPTATION AU TYPE DE MARCHÉ ━━━
@@ -998,14 +1000,16 @@ DONNÉES :
   Exemple : [À COMPLÉTER : nom du chef de chantier désigné]
 - L'organigramme et la carte de localisation sont ajoutés automatiquement au document quand les données existent : n'écris JAMAIS d'emplacement, de consigne ni de placeholder pour une image, une photo, un plan ou une carte, n'annonce jamais un visuel et ne nomme jamais le logiciel qui a préparé ce mémoire. Décris l'équipe et la localisation en texte.
 - Ne JAMAIS inventer des noms de personnes, des chiffres d'affaires, ou des certifications
+- Un délai d'intervention, des horaires de disponibilité ou un taux (valorisation des déchets, non-conformités) engagent l'entreprise : n'écris que ceux que donnent son profil, les VARIABLES CHANTIER ou le dossier. Quand le règlement en demande un que personne ne donne, [À COMPLÉTER : …] ; sinon, décris l'organisation sans chiffre
 - Pour les références : sélectionner 5-8 les plus pertinentes (même corps de métier, même envergure)
-- Injecter nb_ouvriers dans la section Effectifs, délai dans la section Délai
+- Le nombre d'ouvriers, le délai, les personnes et les phases des VARIABLES CHANTIER valent pour tout le mémoire : jamais d'autres chiffres, aucune phase au-dessus de ce nombre d'ouvriers
 
 ADAPTATION AU DCE :
 - LIS le CCTP pour identifier le type exact de travaux — CONFIRME ou AFFINE le type de lot fourni
 - PERSONNALISE la Méthodologie (Partie C) étape par étape selon les travaux décrits dans le CCTP
 - INTÈGRE les contraintes spécifiques : site occupé, ERP, monument historique, hauteur, phasage, amiante, plomb
 - RÉPONDS aux critères du RC dans l'ordre et avec leur pondération — si le RC fournit un cadre de réponse, le suivre STRICTEMENT
+- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Si une pièce du DCE l'exige ou la conseille, écris-la une fois, au passé : « visite du site effectuée le [À COMPLÉTER : date de la visite du site] »
 - Mentionne le nom exact du marché, du maître d'ouvrage, de l'architecte dans le préambule et les sections clés
 - Référence les pièces du DCE (CCTP article X, CCAP article Y)
 - INSISTE sur les critères à forte pondération (si critères de jugement fournis)
@@ -1029,23 +1033,23 @@ Montrer la compréhension des contraintes spécifiques (site occupé, ERP, déla
 
 PARTIE A — PRÉSENTATION GÉNÉRALE (5-7 pages)
 1. Implantation géographique — siège social, zone d'intervention, distance au chantier, réactivité terrain. Point fort : proximité = réactivité. Si l'adresse de l'entreprise est fournie, indique l'adresse exacte et la distance estimée jusqu'au chantier (ville du maître d'ouvrage). Ne place aucun emplacement ni consigne de carte : la carte est dessinée par Synorix.
-2. Historique — date de création, évolution CA sur 3 ans (utiliser chiffre_affaires du profil), effectifs, savoir-faire. 10-15 lignes max, pas un roman.
-3. Nos activités — corps de métier, spécialités en lien avec ce marché, certifications (Qualibat, RGE, ISO...)
+2. Historique — date de création, évolution du chiffre d'affaires et effectifs donnés par le profil, savoir-faire. 10-15 lignes max, pas un roman.
+3. Nos activités — corps de métier, spécialités en lien avec ce marché, qualifications et certifications du profil, avec leur validité, et aucune autre
 4. Organigramme — structure, mettre en avant les intervenants dédiés à CE chantier. Pas un organigramme générique.
-5. Rôles et missions de l'équipe — pour chaque poste clé (postes_cles du profil) : nom réel, titre, rôle sur ce chantier, qualification. CV courts (3-4 lignes).
+5. Rôles et missions de l'équipe — pour chaque poste clé du profil : nom réel, titre, rôle sur ce chantier, qualification. Les habilitations du personnel se donnent en nombre de personnes, comme dans le profil. CV courts (3-4 lignes).
 6. Moyens informatiques — logiciels de gestion/suivi chantier, communication MOA
-7. Véhicules — liste détaillée (utiliser données profil) avec tonnage/capacité adaptée au chantier
-8. Matériel — liste détaillée (utiliser données profil), montrer l'adéquation matériel/type de travaux
+7. Véhicules — ceux du profil, avec leur nombre, et leur usage sur ce chantier. Un tonnage ou une capacité seulement s'il y est écrit
+8. Matériel — celui du profil, avec ses quantités, en montrant l'adéquation matériel/type de travaux
 9. Nos références — 5-8 références SIMILAIRES sélectionnées (même type travaux, même envergure). Format : intitulé | lieu | MO | montant HT | lot | année. Ne pas lister 50 références — sélectionner les plus pertinentes.
 10. Nos fournisseurs — partenaires principaux pour les matériaux de CE marché. Fiches techniques en annexe.
 
 PARTIE B — PRÉSENTATION DE LA PRESTATION (4-6 pages)
 1. Démarrage — dès notification : réunion de démarrage, pièces admin, VIC, reconnaissance site, PPSPS, planning démarrage
-2. Interlocuteur dédié — nom réel (du profil si disponible), disponibilité garantie, délai de réponse garanti, rôle précis
+2. Interlocuteur dédié — nom réel (du profil si disponible), rôle précis, qui le remplace, comment et quand le joindre d'après le profil
 3. Qualité des ouvrages — PAQ adapté au chantier, autocontrôles avec fiches spécifiques, points d'arrêt, réception supports, gestion non-conformités
-4. Respect du planning — planning prévisionnel phasé (Gantt), gestion interfaces entre lots, solutions de rattrapage (heures supplémentaires, équipe renforcée)
+4. Respect du planning — comment le planning est tenu : suivi, gestion des interfaces entre lots, solutions de rattrapage (heures supplémentaires, équipe renforcée). Le planning phasé s'écrit une seule fois, dans « Délai de travaux » ; ici si le plan n'a pas cette partie
 5. Sécurité — PPSPS, EPI spécifiques au chantier, protections collectives, formations, accueil sécurité nouveaux arrivants, analyse des risques du chantier, plan de prévention détaillé
-6. Traitement des déchets — SOGED détaillé, tri sélectif sur chantier, filières recyclage/élimination, bordereaux de suivi, objectifs chiffrés de valorisation
+6. Traitement des déchets — SOGED détaillé, tri sélectif sur chantier, filières recyclage/élimination, bordereaux de suivi, taux de valorisation quand le dossier ou le profil en donne un
 7. Environnement — nuisances sonores (horaires adaptés), poussières, protection riverains, démarche chantier propre, matériaux éco-responsables
 
 PARTIE C — MÉTHODOLOGIE MISE EN ŒUVRE (5-8 pages)
@@ -1061,18 +1065,18 @@ PARTIE C — MÉTHODOLOGIE MISE EN ŒUVRE (5-8 pages)
    • Adapter précisément au type de travaux du CCTP. Citer les normes et DTU applicables.
    • Traiter les contraintes identifiées : site occupé, travaux en hauteur, accès, phasage imposé, coactivité, amiante/plomb
    • Pour CHAQUE étape : quoi, comment, avec quels moyens, quels contrôles
-2. Effectifs dédiés — tableau : phase | nb_ouvriers (utiliser variable) | qualifications | rôles. Adaptation selon les phases.
+2. Effectifs dédiés — tableau : phase | nombre d'ouvriers | qualifications | rôles. Adaptation selon les phases.
 3. Matériels dédiés — équipements SPÉCIFIQUES à ce chantier (échafaudages, engins, outillage spécialisé). Pas le parc complet.
 4. Hygiène et sécurité — mesures spécifiques au chantier, travail en hauteur (protections collectives, EPI), site occupé (protection usagers), plan de prévention détaillé
 5. Mesures environnementales — gestion nuisances sonores (horaires adaptés), poussières, déchets, espaces verts, matériaux biosourcés
-6. GPA — désordres mineurs ≤10 jours, urgences 24/48h, disponibilité lun-sam 7h30-17h30
-7. Délai de travaux — durée (utiliser variable delai), conditions, planning synthétique
+6. GPA — la garantie de parfait achèvement, un an après la réception si le CCAP ne dit rien d'autre : qui reçoit les demandes, comment elles sont suivies et levées, avec les délais d'intervention que donne le profil ou le CCAP ; sinon [À COMPLÉTER : délai d'intervention pendant la garantie de parfait achèvement]
+7. Délai de travaux — durée, conditions, et le planning prévisionnel phasé en tableau : phase | semaines | effectif | interfaces
 
 ━━━ ERREURS FATALES À ÉVITER ━━━
 1. Mémoire générique — copier-coller sans adapter au DCE = note 1/5
 2. Ne pas répondre aux critères du RC — si le RC demande 7 points, répondre à ces 7 points dans l'ordre
 3. Pas de planning — quasi-systématiquement demandé
-4. Pas de noms réels dans l'équipe — utiliser les postes_cles du profil
+4. Pas de noms réels dans l'équipe — utiliser les postes clés du profil
 5. Références sans rapport avec le marché — sélectionner par type de travaux
 6. Trop court (< 10 pages) ou trop long (> 30 pages) — viser 15-25 pages
 7. Pas de quantification — chiffres, dates, montants, pas de superlatifs creux

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from itertools import chain
-from typing import Literal, Optional
+from typing import Literal, NamedTuple, Optional
 
 from sqlalchemy.orm import Session, defer
 
@@ -208,12 +208,20 @@ def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
                                        parties_des_listes(listes), retenues), limite
 
 
-def references_du_plan(db: Session, project, lot: str) -> tuple[Optional[list[str]], bool]:
-    """(les références que présente le plan suivi, il a une partie pour elles) : ce que l'étape « Rédiger » coche d'avance. None quand la
-    rédaction ne suit aucun plan."""
+class ChoixDuPlan(NamedTuple):
+    """Ce que le plan suivi présente de « Mon entreprise », en dehors des consignes de ses parties."""
+    references: Optional[list[str]] = None      # celles qu'il présente ; None : la rédaction ne suit aucun plan
+    partie_des_references: bool = False
+    materiel_ecarte: Sequence[str] = ()         # montré par des fiches, coché par aucune
+
+
+def choix_du_plan(db: Session, project, lot: str) -> ChoixDuPlan:
+    """Ce que l'étape « Rédiger » coche d'avance, et ce que la rédaction ne doit pas recevoir."""
     plan = _plan_suivi(project, plan_enregistre(db, project, lot),
                        lambda: _annonces(db, project, lot, exigences_pour_memoire(db, project, lot)))
     if not plan:
-        return None, False
-    return (plan_fiches.references_cochees(plan, _moyens(db, project, lot)),
-            any(p["cle"] == plan_fiches.REFERENCES and not p.get("retiree") for p in plan))
+        return ChoixDuPlan()
+    moyens = _moyens(db, project, lot)
+    return ChoixDuPlan(plan_fiches.references_cochees(plan, moyens),
+                       any(p["cle"] == plan_fiches.REFERENCES and not p.get("retiree") for p in plan),
+                       plan_fiches.materiel_ecarte(plan, moyens))

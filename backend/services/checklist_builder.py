@@ -23,6 +23,7 @@ dossier ouvert (``lignes_du_dossier``).
 Rejouable à volonté : POST /checklist/regenerate, fin d'analyse, ou quand le dossier change (``suivre_le_dossier``).
 """
 import logging
+from types import SimpleNamespace
 from typing import Optional
 
 from sqlalchemy import or_, text
@@ -40,7 +41,9 @@ from services.ai.checklist_matcher import (
     _vault_doc_status,
 )
 from services.checklist_typology import PIECES, ChecklistLine, plan_checklist
+from services.exigences_du_lot import du_lot
 from services.journaux import motif
+from services.lots_cites import en_tete
 from services.pieces_par_lot import TRAMES, decliner
 from services.pieces_recues import pieces_recues
 from services.vault_classifier import remplacees
@@ -354,12 +357,13 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
         logger.info("Checklist %s : aucune exigence candidature/offre en base", project_id)
         return 0
 
-    plan = plan_checklist(rows)
     selected_lot, lots_detectes, analyses, statut = db.query(
         Project.selected_lot, Project.lots_detectes, Project.critical_fields, Project.status).filter(Project.id == project_id).one()
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
+    lots = {lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"}
+    plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes))
     lignes = decliner(plan.lines, trames, lot_ouvert=lot_ouvert, lots_du_rc=[l["id"] for l in lots_detectes or [] if l.get("id")],
-                      lots={lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"})
+                      lots=lots)
     # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
     anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
     remplis = {p.id: p for p in db.query(ProjectDocument).options(load_only(ProjectDocument.id, ProjectDocument.controle)).filter(
@@ -383,6 +387,21 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     logger.info("Checklist %s : %s (entrée=%d exigences)",
                 project_id, plan.summary(), len(rows))
     return len(nouvelles) + len(gardees)
+
+
+def _par_lot_vise(exigences: list, lots: set[str], lots_detectes) -> list:
+    """« Lot 2 : justifier de la qualification Qualibat 2112 », lue dans le règlement avec les exigences communes, demande une pièce au
+    lot 2 seul : elle devient la sienne, et celle d'un lot que l'entreprise ne suit pas n'entre pas dans sa liste. Sans lot ouvert ni
+    analysé (dossier entier), rien ne change."""
+    rendues, juges = [], {lot: du_lot(lot, lots_detectes) for lot in sorted(lots)}
+    for e in exigences:
+        if not lots or e.lot not in (None, "_commun") or en_tete(e.exigence_text) is None:
+            rendues.append(e)
+            continue
+        rendues += [SimpleNamespace(id=e.id, lot=lot, exigence_text=e.exigence_text, source_excerpt=e.source_excerpt,
+                                    source_document=e.source_document, source_page=e.source_page)
+                    for lot, vaut in juges.items() if vaut(e.exigence_text, e.source_excerpt)]
+    return rendues
 
 
 def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:

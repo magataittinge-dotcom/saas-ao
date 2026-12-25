@@ -1,4 +1,6 @@
 """« Points à éclaircir » : questions à l'acheteur. Aucun appel réel (le modèle est simulé), textes INVENTÉS."""
+from types import SimpleNamespace
+
 import pytest
 
 from models.audit_log import AuditLog
@@ -66,6 +68,39 @@ def test_extraits_plafonnes_rc_et_ccap_avant_le_cctp_et_aucun_texte_brut():
     assert sum(len(t) for _, t in petit) <= 2_000
 
 
+# ── Ce que le texte dit à lui seul ───────────────────────────────────────────
+
+CLAUSES = "Clauses techniques communes (texte inventé). 0.6 Les entreprises ont l'obligation de visiter les lieux avant de remettre leur offre. " * 2
+
+
+def _pieces(rc="1.4 Visite du site : la visite du site est conseillée."):
+    return [SimpleNamespace(file_name=nom, type=type_, extracted_text=texte) for nom, type_, texte in
+            (("Clauses communes.pdf", "cctp", CLAUSES), ("RC-demo.pdf", "rc", rc))]
+
+
+@pytest.mark.parametrize("rc,debut", [
+    ("1.4 La visite du site est conseillée.", "Le règlement conseille la visite du site, "), ("La visite du site est facultative.", "Le règlement dit la visite du site facultative, "),
+    ("Aucune visite du site n'est prévue.", "Le règlement ne prévoit pas de visite du site, "),
+])
+def test_la_visite_exigee_par_une_piece_et_pas_par_le_reglement_est_une_question(rc, debut):
+    [point] = pe.normaliser(pe.du_texte(_pieces(rc)), faits={"visite": "facultative"})
+    assert point["question"] == (debut + "alors que la pièce « Clauses communes » l'exige avant la remise de l'offre : pourriez-vous préciser si elle est "
+                                         "obligatoire et comment la faire attester ?")
+    assert point["source_document"] == "RC-demo.pdf" and point["extrait"] in rc and point["pourquoi"]
+
+
+def test_aucune_question_quand_les_pieces_disent_la_meme_chose():
+    assert pe.du_texte(_pieces("La visite du site est obligatoire.")) == pe.du_texte(_pieces()[1:]) == pe.du_texte(_pieces("Rien.")) == []
+
+
+def test_elle_passe_la_premiere_et_remplace_celle_du_modele():
+    du_modele = [{"question": f"Pourriez-vous préciser le point numéro {i} du dossier ?"} for i in range(8)]
+    sienne = {"question": "Pourriez-vous confirmer que la visite est facultative ?"}
+    fondus = pe.precedes([sienne, *du_modele], pe.du_texte(_pieces()))
+    assert [p["question"][:20] for p in fondus] == ["Le règlement conseil"] + ["Pourriez-vous précis"] * 7
+    assert pe.precedes([sienne], []) == [sienne]
+
+
 # ── La route ─────────────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -131,6 +166,16 @@ def test_une_question_sur_le_prix_et_une_source_introuvable_sont_ecartees(client
     modele["sortie"] = [Q_PRIX, Q_FAUSSE_SOURCE, Q1]
     r = client.post(f"/api/projects/{PID}/points-a-eclaircir")
     assert [p["question"] for p in r.json()["points"]] == [Q1["question"]]
+
+
+def test_la_question_de_la_visite_s_enregistre_avec_sa_source(client, db_session, test_org, modele):
+    _projet(db_session, test_org.id)
+    db_session.query(ProjectDocument).filter_by(file_name="RC-demo.pdf").update({"extracted_text": RC + "1.4 La visite du site est conseillée."})
+    db_session.add(ProjectDocument(project_id=PID, type="cctp", file_url="/x", file_name="Clauses communes.pdf", extracted_text=CLAUSES, related_lots=["all"]))
+    db_session.commit()
+    points = client.post(f"/api/projects/{PID}/points-a-eclaircir").json()["points"]
+    assert [p["question"][:28] for p in points] == ["Le règlement conseille la vi", Q1["question"][:28]]
+    assert points[0]["source_document"] == "RC-demo.pdf" and "La visite du site est conseillée." in points[0]["extrait"]
 
 
 def test_un_dossier_sans_passage_ambigu_n_appelle_pas_le_modele(client, db_session, test_org, modele):

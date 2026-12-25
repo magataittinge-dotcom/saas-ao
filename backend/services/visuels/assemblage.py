@@ -7,17 +7,17 @@ visuel est omis.
 from __future__ import annotations
 
 import logging
-from types import SimpleNamespace
 
-from services.structure_memoire import parties_par_chapitres
+from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, elements
+from services.structure_memoire import chapitres_du_memoire
 
 from .couleurs import ACCENT_PAR_DEFAUT, Theme, couleur_dominante_logo
 from .modele import Visuel
 
 logger = logging.getLogger(__name__)
 
-# Au plan habituel, chaque visuel a sa section. Au plan de l'acheteur, elle n'est pas toujours là : la première de celles-ci qu'il garde
-# le porte. Aucune : l'acheteur ne demande rien de tel, le visuel ne sort pas.
+# Le plan du mémoire ne garde pas toujours la section d'un visuel : la première de celles-ci qu'il garde le porte, là où le texte en parle.
+# Aucune : rien de tel n'est demandé, le visuel ne sort pas.
 _HOTES = {
     "organigramme": ("partie_a.organigramme", "partie_a.roles_missions", "partie_c.effectifs"),
     "moyens humains": ("partie_c.effectifs", "partie_a.roles_missions", "partie_a.organigramme"),
@@ -27,18 +27,12 @@ _HOTES = {
 }
 
 
-def _placer(visuel: Visuel | None, nom: str, visuels: list[Visuel], gardees: set[str] | None) -> None:
-    """Ajoute le visuel à la liste, dans la section qui le porte.
-    ``gardees`` : les sections du plan de l'acheteur ; None au plan habituel."""
-    if visuel is None:
-        return
-    if gardees is not None:
-        hote = next((h for h in _HOTES.get(nom, (".".join(visuel.section),)) if h in gardees), None)
-        if hote is None:
-            return
-        visuel.section = tuple(hote.split("."))
-    visuel.nom = nom
-    visuels.append(visuel)
+def _placer(visuel: Visuel | None, nom: str, visuels: list[Visuel], gardees: set[str]) -> None:
+    """Ajoute le visuel à la liste, dans la section qui le porte. ``gardees`` : les sections du mémoire."""
+    hote = visuel and next((h for h in _HOTES.get(nom, (".".join(visuel.section),)) if h in gardees), None)
+    if hote:
+        visuel.section, visuel.nom = tuple(hote.split(".")), nom
+        visuels.append(visuel)
 
 
 def _dessine(visuel: Visuel) -> bool:
@@ -55,8 +49,7 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
                        content_json: dict | None = None, *, images: bool = True) -> list[Visuel]:
     """``images=False`` : sans leurs PNG de repli, longs à calculer ; assez pour compter les pages (``pages_memoire``)."""
     visuels: list[Visuel] = []
-    suivies = parties_par_chapitres(content_json)
-    gardees = suivies and {f"{p['partie']}.{p['sous_cle']}" for p in suivies}
+    gardees = {f"{section.partie}.{section.cle}" for chapitre in chapitres_du_memoire(content_json) for section in chapitre.sections}
 
     th = Theme(couleur_dominante_logo(logo_image) if logo_image else ACCENT_PAR_DEFAUT)
 
@@ -86,16 +79,15 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     try:
         from . import moyens
         _placer(moyens.construire_humains(cfg, team_members, variables.get("nb_ouvriers"), th), "moyens humains", visuels, gardees)
-        sur = profile_overrides or {}
-        champs = SimpleNamespace(
-            materiel=sur["materiel"] if "materiel" in sur else getattr(cfg, "materiel", None),
-            vehicules=sur["vehicules"] if "vehicules" in sur else getattr(cfg, "vehicules", None))
-        _placer(moyens.construire_materiels(champs, variables.get("materiel_specifique"), th),
+        corriges, ecartes = profile_overrides or {}, {MATERIEL: variables.get("materiel_ecarte") or ()}
+        declares = [e for champ in (MATERIEL, VEHICULES)
+                    for e in (elements(None, corriges[champ]) if champ in corriges else du_profil(champ, cfg, ecartes=ecartes.get(champ, ())))]
+        _placer(moyens.construire_materiels(declares, variables.get("materiel_specifique"), th),
                 "moyens matériels", visuels, gardees)
         # Plan d'installation de principe : seulement les installations écrites par l'entreprise
         from . import installation
-        _placer(installation.construire(champs.materiel, champs.vehicules,
-                                        " \n ".join(str(variables.get(k) or "") for k in ("materiel_specifique", "particularites")), th),
+        ecrit = [*dits(declares), *(str(variables.get(k) or "") for k in ("materiel_specifique", "particularites"))]
+        _placer(installation.construire(ecrit, th),
                 "plan d'installation", visuels, gardees)
     except Exception as exc:
         logger.warning("Moyens omis : %s", type(exc).__name__)

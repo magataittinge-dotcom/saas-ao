@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from services.ai import examen_dossier as dossier
 
 _REPERES = (
-    ("memoire", "PROFIL ENTREPRISE (memoire_config)"), ("rc", "=== RC — rc.pdf ===\n"), ("ccap", "=== CCAP — ccap.pdf ===\n"),
+    ("memoire", "━━━ PROFIL DE L'ENTREPRISE ━━━"), ("rc", "=== RC — rc.pdf ===\n"), ("ccap", "=== CCAP — ccap.pdf ===\n"),
     ("cctp", "=== CCTP — cctp.pdf ===\n"), ("passage", dossier.PASSAGE[:60]), ("lots", "=== reglement.pdf ==="),
     ("profil", dossier.PROFIL[:60]), ("personnel", dossier.PERSONNEL[:60]), ("certificat", dossier.CERTIFICAT[:60]))
 

@@ -1,0 +1,33 @@
+"""Les exigences communes qui ne visent que certains lots.
+
+Le règlement et le CCAP se lisent une seule fois, pour tous les lots : ce qu'ils demandent est rangé avec les exigences communes, même
+« Lot 3 : justifier de la qualification Qualibat 3211 ». Le lot 2 n'a rien à en faire, ni à l'écran, ni dans sa liste de pièces, ni dans
+son mémoire. Rien n'est effacé : le lot 3, ouvert plus tard, la retrouve sans nouvelle lecture. Pur : ni base, ni IA."""
+import re
+from collections.abc import Callable, Iterable
+from typing import Optional
+
+from services.ai.dtu_autorises import lot_cible, rattache_article
+from services.document_tagger import rattache_au_lot
+from services.lots_cites import en_tete
+
+# « lot 1 : Maçonnerie / Gros œuvre », « Lot 1 (Maçonnerie) » : le nom écrit après le numéro.
+_NOM_DU_LOT = re.compile(r"\blots? ?(?:n ?[°o]? ?)?\d{1,2}[a-z]? ?[:(–—-] ?(?P<nom>[^.;:()\n]{3,80})", re.IGNORECASE)
+
+
+def du_lot(lot: Optional[str], lots_detectes: Optional[Iterable]) -> Callable[[Optional[str], Optional[str]], bool]:
+    """Ce que dit une exigence commune (son texte, son passage du dossier) vaut-il pour ce lot (« lot2 ») ? Dans le doute, oui ; et
+    toujours pour le dossier entier (aucun lot, « all »)."""
+    cible = lot_cible(lot, None, lots_detectes) if lot and lot != "all" else None
+    lots_du_rc = [l.get("id") for l in lots_detectes or [] if isinstance(l, dict)]
+
+    def vaut(texte: Optional[str], extrait: Optional[str] = None) -> bool:
+        tete = en_tete(texte)
+        if cible is None or tete is None:
+            return True
+        if any(rattache_au_lot(cite, cible.numero, lots_du_rc) for cite in tete.lots):
+            return not tete.sauf
+        # « lot 1 : Maçonnerie / Gros œuvre » dans un dossier où c'est le lot 2 : l'acheteur s'est trompé de numéro, pas de métier.
+        return tete.sauf or any(rattache_article(nomme["nom"], cible) for dit in (texte, extrait) for nomme in _NOM_DU_LOT.finditer(dit or ""))
+
+    return vaut

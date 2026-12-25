@@ -14,7 +14,7 @@ export type SourceLigne =
 
 export interface LigneRelecture {
   type: TypeLigne
-  /** Mot positif : « À couvrir », « À citer », « À compléter », « Hors liste autorisée », « À resserrer ». */
+  /** Mot positif : « À couvrir », « À vérifier », « À citer », « À compléter », « Hors liste autorisée », « À resserrer ». */
   libelle: string
   texte: string
   /** « preambule » ou « sec-<clé> » : les ancres de l'écran du mémoire ; null = aucune partie (page de garde). */
@@ -31,15 +31,21 @@ export interface ReponseRelecture extends LongueurMemoire {
   lignes: LigneRelecture[]
   nombre: number
   message: string | null
-  /** B4 — les exigences de contenu du règlement et le paragraphe qui les traite (lib/exigencesMemoire.ts). */
+  /** B4 — les exigences de contenu du règlement et le paragraphe qui en parle (lib/exigencesMemoire.ts). */
   exigences?: BlocExigences | null
 }
 
+/** Les points de la liste, et les demandes du règlement dont le mémoire ne parle pas encore. */
+export function pointsAReprendre(r: Pick<ReponseRelecture, 'nombre' | 'exigences'>): number {
+  return r.nombre + (r.exigences?.a_couvrir ?? 0)
+}
+
 /** Le résumé du bouton une fois le contrôle fait. Mots positifs seulement. */
-export function resumeRelecture(r: Pick<ReponseRelecture, 'nombre'> | null | undefined): string {
+export function resumeRelecture(r: Pick<ReponseRelecture, 'nombre' | 'exigences'> | null | undefined): string {
   if (!r) return 'Relire mon mémoire'
-  if (r.nombre === 0) return 'Relu : rien à reprendre'
-  return `${r.nombre} ${r.nombre > 1 ? 'points à reprendre' : 'point à reprendre'}`
+  const points = pointsAReprendre(r)
+  if (points === 0) return 'Relu\u00a0: rien à reprendre'
+  return `${points} ${points > 1 ? 'points à reprendre' : 'point à reprendre'}`
 }
 
 /** Remonte au passage du mémoire (ancres de StepMemoire) ; false si l'ancre n'existe pas à l'écran. */

@@ -134,7 +134,7 @@ def rattache_au_lot(etiquette: str, cible: str, lots_du_rc=None) -> bool:
 
 # ─── Document filtering ────────────────────────────────────────────────────────
 
-def get_documents_for_lot(documents, selected_lot: Optional[str], lots_du_rc=None) -> list:
+def get_documents_for_lot(documents, selected_lot: Optional[str], lots_du_rc=None, avec_info: bool = False) -> list:
     """
     Filter project documents to those relevant for the selected lot.
 
@@ -142,12 +142,14 @@ def get_documents_for_lot(documents, selected_lot: Optional[str], lots_du_rc=Non
         documents : iterable of ProjectDocument ORM objects
         selected_lot : lot id like "lot4", "lot05", "all", or None
         lots_du_rc : ids des lots du projet (sous-lots, voir rattache_au_lot)
+        avec_info : les études, les rapports et les plans aussi, sauf ceux dont le nom cite d'autres lots (l'analyse s'en passe, pas
+            la rédaction)
 
     Returns:
         filtered list — if selected_lot is None/"all", all non-info docs are returned.
     """
     if not selected_lot or selected_lot == 'all':
-        return [d for d in documents if not _is_info_only(d)]
+        return [d for d in documents if avec_info or not _is_info_only(d)]
 
     target = _normalize_lot_num(selected_lot)
 
@@ -162,6 +164,9 @@ def get_documents_for_lot(documents, selected_lot: Optional[str], lots_du_rc=Non
 
         # Pure info → skip
         if all(t == 'info' for t in tags):
+            nommes = lots_cites(doc.file_name) if avec_info else []
+            if avec_info and (not nommes or any(rattache_au_lot(n, target, lots_du_rc) for n in nommes)):
+                result.append(doc)
             continue
 
         # Check if any tag matches target lot

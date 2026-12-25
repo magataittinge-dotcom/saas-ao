@@ -8,6 +8,7 @@ dans l'image elle-même, toujours.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 
 from .couleurs import Theme
 from .modele import Visuel
@@ -40,13 +41,15 @@ def plan_svg(elements: list[str], th: Theme) -> tuple[str, str] | None:
     if len(elements) < 2:
         return None
     W = LARGEUR_PORTRAIT
-    H = 262.0
     c: list[str] = []
-    x0, y0, w0, h0 = 6, 8, W - 12, H - 40
+    # à gauche et à droite de l'ouvrage, tour à tour ; l'emprise s'arrête sous le dernier dessiné
+    modules = [e for e in ("base_vie", "sanitaires", "stockage", "gachage", "benne") if e in elements]
+    bas = max(18 + 64 * ((len(modules) + 1) // 2), 176 if "levage" in elements else 146 if "echafaudage" in elements else 0)
+    x0, y0, w0, h0 = 6, 8, W - 12, bas + 6
     clot = "cloture" in elements
     c.append(r(x0, y0, w0, h0, fill="#FAFBFC", stroke=th.accent_fonce if clot else "#9AA4B1", sw=1.8 if clot else 0.9,
                extra=' stroke-dasharray="7 3"' if clot else ' stroke-dasharray="6 2 1 2"'))
-    c.append(t(x0 + 6, y0 + 12, "EMPRISE DU CHANTIER", 8, True, th.discret))
+    c.append(t(x0 + 6, y0 + 12, "Emprise du chantier", 8, True, th.discret))
     # ouvrage + échafaudage / levage au centre, modules autour (positions de principe)
     cx, cy, cw, ch = 165.0, 62.0, 150.0, 84.0
     if "echafaudage" in elements or "levage" in elements:
@@ -62,13 +65,12 @@ def plan_svg(elements: list[str], th: Theme) -> tuple[str, str] | None:
             lx, ly = cx + cw / 2 - 40, cy + ch + 12
             c.append(r(lx, ly, 80, 18, fill="#FFFFFF", stroke=th.accent, sw=1, rx=3))
             c.append(t(lx + 40, ly + 12.5, "Nacelle / grue", 8, True, th.encre, "middle"))
-    modules = [e for e in ("base_vie", "sanitaires", "stockage", "gachage", "benne") if e in elements]
-    slots = [(16, 28), (16, 92), (16, 156), (352, 28), (352, 92), (352, 156)]
-    for cle, (sx, sy) in zip(modules, slots):
+    for k, cle in enumerate(modules):
+        sx, sy = (354 if k % 2 else 16), 28 + 64 * (k // 2)
         libelle = ELEMENTS[cle][0]
         c.append(r(sx, sy + 8, 112, 46, fill="#FFFFFF", stroke=th.accent, sw=1, rx=3))
-        for k, ligne_ in enumerate(couper(libelle, 9, 100, True, 2)):
-            c.append(t(sx + 56, sy + 36 + k * 10.5 - (5 if len(libelle) > 14 else 0), ligne_, 9, True, th.encre, "middle"))
+        for n, ligne_ in enumerate(couper(libelle, 9, 100, True, 2)):
+            c.append(t(sx + 56, sy + 36 + n * 10.5 - (5 if len(libelle) > 14 else 0), ligne_, 9, True, th.encre, "middle"))
     if not any(e in elements for e in ("echafaudage", "levage")) and not modules:
         return None
     # mention de principe, toujours ; coupée large pour rester entière même avec une police de repli plus large
@@ -83,8 +85,9 @@ def plan_svg(elements: list[str], th: Theme) -> tuple[str, str] | None:
     return svg, alt
 
 
-def construire(materiel: str | None, vehicules: str | None, precisions: str | None, th: Theme) -> Visuel | None:
-    res = plan_svg(elements_declares(materiel, vehicules, precisions), th)
+def construire(ecrit: Iterable[str | None], th: Theme) -> Visuel | None:
+    """``ecrit`` : le matériel, les véhicules et les précisions du mémoire, tels que l'entreprise les a écrits."""
+    res = plan_svg(elements_declares(*ecrit), th)
     if not res:
         return None
     svg, alt = res

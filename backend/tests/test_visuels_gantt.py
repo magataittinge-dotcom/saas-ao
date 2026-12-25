@@ -117,7 +117,8 @@ def test_gantt_en_a4_paysage_dans_le_word_puis_retour_au_portrait():
     from services.docx_exporter import build_memoire_docx
     longues = [{"nom": "Gros oeuvre", "duree_semaines": 20}, {"nom": "Façades", "duree_semaines": 12}]
     v = g.construire(longues, TH)
-    assert v.paysage and v.section == ("partie_c", "methodologie")
+    assert v.paysage and v.section == ("partie_c", "delai")
+    v.section = ("partie_c", "methodologie")                       # au plan de l'acheteur, d'autres parties peuvent suivre
     out = build_memoire_docx({"partie_c": {"methodologie": "Méthode.", "effectifs": "Équipe."}}, "P", "E", visuels=[v])
     doc = Document(io.BytesIO(out))
     orient = [s.orientation for s in doc.sections]
@@ -135,6 +136,7 @@ def test_un_memoire_qui_finit_sur_son_planning_n_a_pas_de_page_blanche():
     from docx.oxml.ns import qn
     from services.docx_exporter import build_memoire_docx
     v = g.construire([{"nom": "Gros oeuvre", "duree_semaines": 20}, {"nom": "Façades", "duree_semaines": 12}], TH)
+    v.section = ("partie_c", "methodologie")
     for suite, visuels, orientations, porteurs in (({}, [v], [0, 1], ["Méthode."]),
                                                    ({"effectifs": "Équipe."}, [v], [0, 1, 0], ["Méthode.", v.legende]),
                                                    ({}, [v, v], [0, 1, 1], ["Méthode.", v.legende])):
@@ -162,7 +164,7 @@ def test_page_paysage_dans_le_pdf_et_texte_dans_la_page():
     from services.pdf_export import docx_to_pdf
     from services.pdf_lecture import lire_pages
     v = g.construire([{"nom": "Gros oeuvre", "duree_semaines": 20}, {"nom": "Façades et enduits", "duree_semaines": 18}], TH)
-    pdf = docx_to_pdf(build_memoire_docx({"partie_c": {"methodologie": "Méthode.", "effectifs": "Équipe."}}, "P", "E",
+    pdf = docx_to_pdf(build_memoire_docx({"partie_c": {"effectifs": "Équipe.", "delai": "Huit mois."}}, "P", "E",
                                          visuels=[v]))
     doc = pdfium.PdfDocument(pdf)
     formats = [(p.get_width() > p.get_height()) for p in doc]

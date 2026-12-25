@@ -3,7 +3,10 @@
 Avant la première analyse, ou quand l'IA n'en dit rien, seul le texte peut le dire ; une visite obligatoire manquée fait écarter l'offre.
 Un règlement en parle à plusieurs endroits : le sommaire, un titre, le critère noté, l'attestation à joindre. Chaque phrase est lue à part, et
 la plus nette l'emporte : une visite « obligatoire » pour quelques lots l'est ; « conseillée », elle ne devient pas obligatoire parce que son
-attestation est à joindre ; un titre ne dit que son sujet."""
+attestation est à joindre ; un titre ne dit que son sujet.
+
+Un cahier des clauses qui l'exige avant l'offre l'emporte sur un règlement qui la conseille ou n'en dit rien : la faire ne coûte qu'un
+déplacement, la manquer peut coûter le marché. Le désaccord des deux pièces est rendu avec le reste (`Dossier.reglement`)."""
 import re
 from collections.abc import Collection, Iterator
 from datetime import date
@@ -67,16 +70,18 @@ _AUTRE_JOUR = re.compile(r"\b(?:offres?|plis?|candidatures?|remises?|receptions?
 _SON_JOUR = re.compile(r"\bvisit(?:e|es|er)\b|\b(?:aur(?:a|ont) lieu|fixee?s?|organis\w+|prevue?s?|programm\w+|rendez.vous|deroul\w+|dates?|creneaux?|possibles?)\b")
 _FIN_DE_PHRASE = re.compile(r"(?<!\bm)(?<!\bmme)[.!?;](?=\s)")
 _TITRE = re.compile(r"\n\s{0,20}(?:(?i:article)\s+\d|\d{1,2}(?:\.\d{1,2})+(?!\d)|\d{1,2}\s?[.)–-]\s{0,3}[A-Z])")
+_CONSEILLEE = re.compile(r"\b(?:conseill|recommand|preconis|souhait)", re.I)
 _PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
-FERME = 5
+FERME, _AFFIRME = 5, 2                             # « obligatoire » ; la phrase dit un statut, pas seulement qu'il y a une visite
 
 
 class Visite(NamedTuple):
-    """Ce que dit une phrase : son statut, de 0 (un sommaire) à 5 (« obligatoire ») s'il est net, et sa place dans le texte."""
+    """Ce que dit une phrase : son statut, de 0 (un sommaire) à 5 (« obligatoire ») s'il est net, sa place dans le texte, et ses mots, sans accents."""
     statut: str
     net: int
     debut: int
     fin: int
+    phrase: str
 
 
 def _statut(mot: str, avant: str, apres: str) -> Optional[tuple[str, int]]:
@@ -110,7 +115,7 @@ def _phrases(texte: str, reglement: bool = True) -> Iterator[Visite]:
                 or not (reglement and m[0][0] in "vV" or _CANDIDAT.search(avant + apres))):
             continue
         if lu := _statut(m[0], avant, apres):
-            yield Visite(*lu, m.start(), m.end() + min(len(apres), 120))
+            yield Visite(*lu, m.start(), m.end() + min(len(apres), 120), avant + m[0] + apres)
 
 
 def lire(texte: str, reglement: bool = True) -> Optional[Visite]:
@@ -133,21 +138,43 @@ def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int
                 yield jour, v.debut + m.start(), v.debut + m.end()
 
 
-def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> tuple[Optional[Visite], Optional[date], Optional[dict]]:
+class Reglement(NamedTuple):
+    """Ce que le règlement écrit de la visite qu'une autre pièce impose : « conseillée », « facultative » ou « aucune »."""
+    dit: str
+    source: dict
+
+
+class Dossier(NamedTuple):
+    lue: Optional[Visite] = None
+    jour: Optional[date] = None
+    source: Optional[dict] = None
+    reglement: Optional[Reglement] = None
+
+
+def _lues(pieces: Collection, porteuses: Collection, reglement: bool) -> list[tuple[Visite, str, str]]:
+    return [(lue, p.file_name, p.extracted_text) for p in pieces
+            if p.type in porteuses and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE) and (lue := lire(p.extracted_text or "", reglement))]
+
+
+def _source(nom: str, texte: str, debut: int, fin: int) -> dict:
+    return {"document": nom, "page": None, "excerpt": _excerpt_around(texte, debut, fin)}
+
+
+def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> Dossier:
     """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
-    comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement d'abord ; les autres pièces s'il n'en parle pas."""
-    lues = []
-    for porteuses in (types_portant("rc"), types_portant("ccap", "cctp", "AE")):
-        for piece in pieces:
-            texte = piece.extracted_text or ""
-            if piece.type in porteuses and not texte.startswith(TEXTE_PROVISOIRE) and (lue := lire(texte, porteuses[0] == "rc")):
-                lues.append((lue, piece.file_name, texte))
-        if lues:
-            break
-    if not lues:
-        return None, None, None
-    dits = [(j, debut, fin, nom, texte) for _, nom, texte in lues for j, debut, fin in jours(texte, remise)
+    comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement parle d'abord, sauf si une autre pièce exige la visite et
+    pas lui : la source est alors ce qui l'exige, et `reglement` ce qu'il en écrit, s'il l'écrit."""
+    au_reglement = _lues(pieces, types_portant("rc"), True)
+    exigee = [] if any(lue.statut == "obligatoire" for lue, *_ in au_reglement) else _lues(pieces, types_portant("ccap", "cctp", "AE"), False)
+    if not (lues := exigee or au_reglement):
+        return Dossier()
+    dits = [(j, debut, fin, nom, texte) for _, nom, texte in au_reglement + exigee for j, debut, fin in jours(texte, remise)
             if jour is None or (j.month, j.day) == (jour.month, jour.day)]
     lue, nom, texte = max(lues, key=lambda l: l[0].net)
-    lu, debut, fin, nom, texte = dits[0] if dits else (None, lue.debut, lue.fin, nom, texte)
-    return lue, lu, {"document": nom, "page": None, "excerpt": _excerpt_around(texte, debut, fin)}
+    lu = dits[0][0] if dits else None
+    if not (exigee and au_reglement):
+        return Dossier(lue, lu, _source(*dits[0][3:], *dits[0][1:3]) if dits else _source(nom, texte, lue.debut, lue.fin))
+    rc, nom_rc, texte_rc = max(au_reglement, key=lambda l: l[0].net)
+    dit = "aucune" if rc.statut == "aucune" else "conseillée" if _CONSEILLEE.search(rc.phrase) else "facultative"
+    return Dossier(lue, lu, _source(nom, texte, lue.debut, lue.fin),
+                   Reglement(dit, _source(nom_rc, texte_rc, rc.debut, rc.fin)) if rc.net >= _AFFIRME else None)

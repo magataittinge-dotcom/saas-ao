@@ -183,6 +183,9 @@ export interface VisiteSite {
 /** La visite du site dans les champs critiques ; « aucune » : le dossier dit qu'il n'y en a pas. */
 export type StatutVisite = 'obligatoire' | 'facultative' | 'aucune' | 'non_mentionnee'
 
+/** `reglement` : ce que le règlement écrit d'une visite qu'une autre pièce, celle de la source, exige avant l'offre. */
+export interface VisiteLue { statut: StatutVisite; date: string | null; reglement?: 'conseillée' | 'facultative' | 'aucune' }
+
 export interface InfosMarche {
   objet?: string
   maitre_ouvrage?: string

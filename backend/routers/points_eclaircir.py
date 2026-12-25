@@ -121,6 +121,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         # Comptée dès le départ (plafond ci-dessus), même si l'appel échoue ensuite.
         log_action(db, user, ACTION, target_type="project", target_id=project_id)
         publies = [d for d in get_documents_for_lot(docs, project.selected_lot) if envoyable(d)]
+        par_le_texte = pe.du_texte(publies)
         publie = pe.deja_publie([(d.file_name, d.extracted_text) for d in additifs.dans_l_ordre(publies)])
         extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie))
         org_id = user.organization_id
@@ -142,7 +143,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
                     raise HTTPException(status_code=503, detail=MSG_IA)
                 finally:        # le coût réel, même quand la réponse n'a pas pu être lue
                     couts_ia.enregistrer_collecte(org_id, "points_a_eclaircir", payes, reference=project_id)
-            points = await asyncio.to_thread(pe.ancrer, pe.normaliser(bruts, faits=faits), texts, paths, rangs)
+            points = await asyncio.to_thread(pe.ancrer, pe.precedes(pe.normaliser(bruts, faits=faits), par_le_texte), texts, paths, rangs)
         project = _get_project_or_404(project_id, org_id, db)
         project.infos_marche = {**(project.infos_marche or {}), pe.CLE_INFOS: points}
         db.commit()

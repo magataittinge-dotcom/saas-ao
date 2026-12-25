@@ -21,13 +21,22 @@ SVG_EXT_URI = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
 NS_ASVG = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 
 
+def poser_image(run, octets: bytes, **cotes):
+    """Une image dans la ligne, sans la marge que LibreOffice prête à celle qui n'en dit rien : 9 pt de chaque côté. Aussi large que le
+    texte, l'image sortait d'autant à droite dans le PDF ; une image à gauche était décalée d'autant."""
+    forme = run.add_picture(io.BytesIO(octets), **cotes)
+    for cote in ("distT", "distB", "distL", "distR"):
+        forme._inline.set(cote, "0")
+    return forme
+
+
 def inserer_svg_png(paragraphe, svg: str | bytes, png: bytes, largeur_cm: float,
                     texte_alt: str = ""):
     """Ajoute au paragraphe une image PNG portant le SVG en extension. Retourne la forme."""
     if isinstance(svg, str):
         svg = svg.encode("utf-8")
     run = paragraphe.add_run()
-    forme = run.add_picture(io.BytesIO(png), width=Cm(largeur_cm))
+    forme = poser_image(run, png, width=Cm(largeur_cm))
     package = run.part.package
     n = sum(1 for p in package.iter_parts() if str(p.partname).endswith(".svg")) + 1
     partie = Part(PackURI(f"/word/media/visuel{n}.svg"), "image/svg+xml", svg, package)

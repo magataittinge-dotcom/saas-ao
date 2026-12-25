@@ -28,7 +28,7 @@ from services.additifs import corriger, dans_l_ordre, entete, lire_entete
 from services.ai import dce_analyzer
 from services.ai.dce_analyzer import DCEAnalyzer
 from services.ai.dtu_autorises import _pieces_sources
-from services.ai.memoire_generator import texte_dce_pour_memoire
+from services.ai.memoire_dossier import texte_du_dossier
 from services.ancres_projet import trouver_piece
 from services.critical_fields import build_critical_fields
 from services.document_tagger import assign_document_lots
@@ -707,11 +707,11 @@ def test_les_reponses_trop_longues_gardent_les_plus_recentes(maximum, attendu):
 def test_le_memoire_recoit_les_additifs_avant_les_pieces_qu_ils_corrigent():
     pieces = [_doc("CCTP.pdf", type_="cctp", texte="Béton courant."), _doc("Additif n°2.pdf", texte="Béton bas carbone."),
               _doc("Additif n°1.pdf", texte="Béton gris."), _doc("Additif n°3.xlsx", texte=PRIX), _doc("Questions-réponses.xlsx", texte=QUESTIONS)]
-    texte = texte_dce_pour_memoire(pieces)
+    texte = texte_du_dossier(pieces)
     assert [texte.index(t) for t in ("Peut-on visiter", "Béton gris", "Béton bas carbone", "Béton courant")] == sorted(
         texte.index(t) for t in ("Peut-on visiter", "Béton gris", "Béton bas carbone", "Béton courant"))
     assert texte.count(entete(pieces[1], pieces)) == 1 and "Prix unitaire" not in texte
-    longs = texte_dce_pour_memoire([_doc(f"Additif n°{n}.pdf", texte=str(n) * 12_000) for n in (1, 2, 3)] + pieces[:1])
+    longs = texte_du_dossier([_doc(f"Additif n°{n}.pdf", texte=str(n) * 12_000) for n in (1, 2, 3)] + pieces[:1])
     assert [longs.count(c * 100) for c in "123"] == [0, 100, 100] and "Béton courant" in longs, "les deux derniers, dix mille signes chacun"
 
 

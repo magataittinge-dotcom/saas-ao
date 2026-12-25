@@ -8,6 +8,8 @@ traitement, décision du 25/10], et seule cette liste courte part en
 passe 2 : le mémoire et le planning suivent ainsi les ouvrages du lot. La DPGF
 chiffrée par l'entreprise ne part jamais à l'IA. Sa conformité de forme reste
 vérifiée sans IA. »
+La rédaction reçoit toujours cette liste ; l'analyse, seulement quand aucun
+cahier ne décrit les ouvrages du lot (`pieces_lues.ouvrages_decrits`).
 
 Ce module ne lit que trois colonnes, repérées par l'en-tête du tableau :
 désignation, unité, quantité. Une colonne de prix, de montant, de total ou de

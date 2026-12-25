@@ -101,13 +101,13 @@ def test_elements_lus_seulement_s_ils_sont_ecrits():
 
 
 def test_un_seul_element_ou_aucun_pas_de_plan():
-    assert installation.construire("Échafaudage", None, None, TH) is None
-    assert installation.construire(None, None, None, TH) is None
-    assert installation.construire("Fourgon\nPerforateur", None, None, TH) is None
+    assert installation.construire(["Échafaudage"], TH) is None
+    assert installation.construire([None, ""], TH) is None
+    assert installation.construire(["Fourgon\nPerforateur"], TH) is None
 
 
 def test_le_plan_ne_dessine_que_les_elements_declares_et_porte_sa_mention():
-    v = installation.construire("Échafaudage de pied\nBase vie 2 modules", "Benne 10 m³", None, TH)
+    v = installation.construire(["Échafaudage de pied\nBase vie 2 modules", "Benne 10 m³"], TH)
     assert v.section == ("partie_b", "demarrage")
     textes = _textes(v.svg)
     corps = " ".join(textes)
@@ -121,20 +121,20 @@ def test_le_plan_ne_dessine_que_les_elements_declares_et_porte_sa_mention():
 
 
 def test_aucun_acces_ni_element_invente_dans_le_plan():
-    corps = " ".join(_textes(installation.construire("Échafaudage\nBase vie", None, None, TH).svg))
+    corps = " ".join(_textes(installation.construire(["Échafaudage\nBase vie"], TH).svg))
     assert "Accès" not in corps and "Rue" not in corps
 
 
 def test_la_mention_est_la_ou_le_plan_est_quelles_que_soient_les_donnees():
     for champs in (("Base vie\nSanitaires", None, None), ("Nacelle\nGrue\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires\nClôture", None, None),
                    (None, None, "Clôture et palissade ; benne")):
-        v = installation.construire(*champs, TH)
+        v = installation.construire(champs, TH)
         assert v is not None and MENTION in " ".join(_textes(v.svg))
 
 
 def test_tout_le_texte_du_plan_tient_dans_l_image():
     from services.visuels import largeur
-    v = installation.construire("Nacelle\nGrue\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires\nClôture\nÉchafaudage", None, None, TH)
+    v = installation.construire(["Nacelle\nGrue\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires\nClôture\nÉchafaudage"], TH)
     racine = ET.fromstring(v.svg)
     vb = [float(x) for x in racine.get("viewBox").split()]
     for tx in racine.iter(NS + "text"):
@@ -167,7 +167,7 @@ def test_assemblage_methode_et_plan_selon_les_donnees():
     assert construire_visuels({}, vide, content_json={"partie_c": {"methodologie": "Texte plat."}}) == []
 
 
-def test_schema_avant_le_gantt_dans_la_methodologie_et_plan_en_B1():
+def test_le_schema_suit_la_methodologie_le_gantt_le_delai_et_le_plan_est_en_B1():
     from services.docx_exporter import build_memoire_docx
     from services.visuels.assemblage import construire_visuels
     cfg = SimpleNamespace(gerant_nom=None, gerant_titre=None, postes_cles=[], materiel="Échafaudage\nBase vie", vehicules="")
@@ -183,13 +183,14 @@ def test_schema_avant_le_gantt_dans_la_methodologie_et_plan_en_B1():
     assert any("svgBlip" in p for p in paras[i_b1:i_b2])                       # le plan est en B.1
     i_c1 = max(i for i, x in enumerate(texte) if "1. Méthodologie détaillée" in x)
     i_c3 = max(i for i, x in enumerate(texte) if "3. Matériels dédiés" in x)
-    images_c1 = [i for i, p in enumerate(paras) if "svgBlip" in p and i_c1 < i < i_c3]
-    assert len(images_c1) == 2                                                # schéma puis Gantt
+    i_c7 = max(i for i, x in enumerate(texte) if "7. Délai de travaux" in x)
+    assert len([i for i, p in enumerate(paras) if "svgBlip" in p and i_c1 < i < i_c3]) == 1            # le schéma
+    assert len([i for i, p in enumerate(paras) if "svgBlip" in p and i > i_c7]) == 1                   # le Gantt, là où se détaille le planning
     legendes = [x for x in texte if x in ("Schéma de la méthodologie", "Planning prévisionnel des travaux")]
     assert legendes == ["Schéma de la méthodologie", "Planning prévisionnel des travaux"]
 
 
-# ── Au plan de l'acheteur : sa section habituelle n'y est pas toujours ────────
+# ── La section d'un visuel n'est pas toujours au plan ─────────────────────────
 
 def _places(*gardees, chapitre={"id": "chap_1", "titre": "Moyens et méthode", "numero": "1"}):
     """Où va chaque visuel d'un mémoire qui ne garde que ces sections."""
@@ -208,7 +209,7 @@ def test_chaque_visuel_va_dans_sa_section_quand_l_acheteur_la_demande():
     assert _places("partie_a.organigramme", "partie_a.references", "partie_b.demarrage", "partie_c.methodologie", "partie_c.effectifs",
                    "partie_c.materiels", "partie_c.delai") == {
         "Organigramme du chantier": "partie_a.organigramme", "Schéma de la méthodologie": "partie_c.methodologie",
-        "Planning prévisionnel des travaux": "partie_c.delai",                 # au plan habituel : à la fin de la méthodologie
+        "Planning prévisionnel des travaux": "partie_c.delai",
         "Moyens humains": "partie_c.effectifs", "Moyens matériels": "partie_c.materiels", "Plan d'installation de chantier": "partie_b.demarrage",
         "Références de l'entreprise": "partie_a.references"}
 
@@ -229,9 +230,28 @@ def test_sinon_il_va_dans_la_plus_proche_ou_il_ne_sort_pas(gardees, places):
     assert _places(*gardees) == places
 
 
-def test_au_plan_habituel_valide_rien_ne_change_de_place():
-    places = _places("partie_a.roles_missions", "partie_c.delai", chapitre=None)
-    assert places["Planning prévisionnel des travaux"] == "partie_c.methodologie" and places["Organigramme du chantier"] == "partie_a.organigramme"
+def test_au_plan_habituel_les_visuels_suivent_aussi_les_parties_gardees():
+    """Un visuel dont la section était retirée du plan ne sortait nulle part."""
+    assert _places("partie_a.roles_missions", "partie_b.respect_planning", chapitre=None) == {
+        "Organigramme du chantier": "partie_a.roles_missions", "Moyens humains": "partie_a.roles_missions",
+        "Planning prévisionnel des travaux": "partie_b.respect_planning"}
+    assert _places("partie_b.dechets", chapitre=None) == {}
+
+
+@pytest.mark.parametrize("ecrit, a_gauche, a_droite", [
+    ("Échafaudage\nMalaxeur\nBenne", ["Aire de gâchage"], ["Bennes de tri"]),
+    ("Nacelle\nBenne", ["Bennes de tri"], []),
+    ("Nacelle\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires", ["Base vie", "Stockage", "Bennes de tri"], ["Sanitaires", "Aire de gâchage"]),
+])
+def test_les_installations_se_rangent_de_chaque_cote_de_l_ouvrage(ecrit, a_gauche, a_droite):
+    """Toutes à gauche, elles laissaient la moitié du dessin vide ; l'emprise s'arrête sous la dernière."""
+    racine = ET.fromstring(installation.construire([ecrit], TH).svg)
+    places = {"".join(e.itertext()): float(e.get("x")) for e in racine.iter(f"{NS}text")}
+    assert [n for n, x in places.items() if x < 150 and n in a_gauche] == a_gauche and [n for n, x in places.items() if x > 330] == a_droite
+    _, emprise, *cadres = [tuple(float(e.get(k) or 0) for k in ("x", "y", "width", "height")) for e in racine.iter(f"{NS}rect")]
+    x, y, l, h = emprise
+    assert all(x < a and y < b and a + c < x + l and b + d < y + h for a, b, c, d in cadres)
+    assert y + h - max(b + d for _, b, _, d in cadres) == 14
 
 
 @needs_soffice
@@ -239,9 +259,9 @@ def test_textes_du_plan_et_du_schema_dans_le_pdf():
     from services.docx_exporter import build_memoire_docx
     from services.pdf_export import docx_to_pdf
     from services.pdf_lecture import lire_pages
-    plan = installation.construire("Échafaudage de pied\nBase vie", None, None, TH)
+    plan = installation.construire(["Échafaudage de pied\nBase vie"], TH)
     schema = methode.construire(TEXTE, TH)
     contenu = {"partie_b": {"demarrage": "Démarrage."}, "partie_c": {"methodologie": TEXTE}}
     texte = " ".join(lire_pages(docx_to_pdf(build_memoire_docx(contenu, "P", "E", visuels=[plan, schema])))).replace("\n", " ")
-    assert "EMPRISE DU CHANTIER" in texte and "non à l'échelle" in texte and "coordonnateur SPS" in texte
+    assert "Emprise du chantier" in texte and "non à l'échelle" in texte and "coordonnateur SPS" in texte
     assert "Diagnostic et réception des supports" in texte

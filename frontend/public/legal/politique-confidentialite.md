@@ -44,7 +44,7 @@ Synorix lit vos pièces et rédige avec Claude, le modèle d'Anthropic.
 **Ce qui lui est envoyé**, quand vous lancez une analyse, une rédaction, une reformulation ou un import, ou quand vous déposez un fichier à lire dans « Mon entreprise » :
 
 - le texte des pièces de l'appel d'offres, tel que l'acheteur l'a écrit, noms des interlocuteurs compris ;
-- le profil de votre entreprise : présentation, moyens, postes clés, nom et fonction du dirigeant ;
+- le profil de votre entreprise : présentation, chiffre d'affaires, effectifs, qualifications et assurances, habilitations en nombre de personnes, moyens, postes clés, nom et fonction du dirigeant ;
 - vos références de chantiers : un client particulier n'y figure que par ses initiales, sauf si vous cochez le contraire ;
 - le nom, la fonction, l'expérience et les qualifications des personnes cochées dans le plan du mémoire : Synorix en coche d'avance, vous décochez celles que vous ne voulez pas présenter ;
 - le texte que vous faites reformuler, et l'ancien mémoire que vous importez.

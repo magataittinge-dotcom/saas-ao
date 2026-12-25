@@ -94,7 +94,8 @@ def profil_court(db, org_id: str, maximum: int = 3000) -> str:
     if materiel:
         lignes.append("Matériel : " + _coupe("; ".join(
             f"{m.get('quantite') or 1} × {m['designation']}" for m in materiel[:15]), 500))
-    quals = db.query(Qualification).filter(Qualification.organization_id == org_id).limit(10).all()
+    quals = (db.query(Qualification).filter(Qualification.organization_id == org_id, Qualification.deleted_at.is_(None))
+             .order_by(Qualification.famille, Qualification.intitule).limit(10).all())
     if quals:
         lignes.append("Qualifications : " + _coupe("; ".join(q.intitule for q in quals), 400))
     refs = (db.query(Reference).filter(Reference.organization_id == org_id, Reference.is_reference == True,  # noqa: E712

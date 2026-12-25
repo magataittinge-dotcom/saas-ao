@@ -77,10 +77,16 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
   const visites = (['facultative', 'aucune', 'non_mentionnee'] as const).map((statut) => pointsAVerifier({ visite_site: { value: { statut, date: null }, source: null } }, {}, []))
   assert.deepEqual(visites.map((v) => v.map((p) => p.valeur)), [['Facultative'], [], []], 'une visite qui n’a pas lieu n’est pas à vérifier')
+  assert.equal(par.visite.precision, undefined)
   assert.equal(par.variantes.valeur, 'Les variantes ne sont pas autorisées.')
   assert.equal(par.variantes.source?.page, 7)
   assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une caution.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
   assert.equal(par.garanties.source?.document, 'CCAP-demo.pdf')
+  // une pièce exige la visite, le règlement non : la valeur est la plus stricte, sa source est cette pièce, et le désaccord se lit dessous
+  const [exigee] = pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', date: null, reglement: 'conseillée' }, source: { document: 'Clauses-demo.pdf', page: 6, excerpt: null } } }, {}, [])
+  assert.equal(exigee.valeur, 'Obligatoire, date à planifier')
+  assert.match(renderToStaticMarkup(<AVerifierAvantEngagement points={[exigee]} onVoir={() => undefined} />),
+    /Obligatoire, date à planifier<p[^>]*>Le règlement la conseille seulement, cette pièce l’exige avant l’offre\.<\/p>.*Clauses-demo\.pdf · page 6/)
   const html = renderToStaticMarkup(<AVerifierAvantEngagement points={points} onVoir={() => undefined} onVoirPenalites={() => undefined} />)
   assert.match(html, /À vérifier avant de vous engager/)
   assert.equal((html.match(/data-fait=/g) ?? []).length, 6)

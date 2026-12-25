@@ -97,17 +97,12 @@ def test_applique_au_memoire_compte_et_liste_les_retraits():
 async def test_generate_applique_le_garde_fou_et_trace_dans_la_meta(monkeypatch):
     from types import SimpleNamespace
     from services.ai.memoire_generator import MemoireGenerator
-    from tests.test_memoire_generator_segments import _FakeStream, _make_org, _subkeys
+    from tests.capture_memoire import cles_de
+    from tests.test_memoire_generator_segments import _FakeStream, _make_org
 
     def side_effect(**kw):
-        instr = kw["messages"][0]["content"][-1]["text"]
-        if "« partie_a »" in instr:
-            return _FakeStream(json.dumps({"partie_a": {k: "Selon NF DTU 41.2 et NF DTU 77.7." for k in _subkeys("partie_a")}}))
-        if "« partie_b »" in instr:
-            return _FakeStream(json.dumps({"partie_b": {k: "ok" for k in _subkeys("partie_b")}}))
-        if "« partie_c »" in instr:
-            return _FakeStream(json.dumps({"partie_c": {k: "ok" for k in _subkeys("partie_c")}}))
-        return _FakeStream(json.dumps({"preambule": "Préambule."}))
+        cles = cles_de(kw["messages"][0]["content"][-1]["text"]) or ["preambule"]
+        return _FakeStream(json.dumps({c: "Selon NF DTU 41.2 et NF DTU 77.7." if c.startswith("partie_a.") else "ok" for c in cles}))
 
     gen = MemoireGenerator()
     monkeypatch.setattr(gen.client.messages, "stream", side_effect)
@@ -117,7 +112,7 @@ async def test_generate_applique_le_garde_fou_et_trace_dans_la_meta(monkeypatch)
         criteres_jugement=[], reference_template_text=None, project_id=None,
         all_docs=[SimpleNamespace(type="cctp", file_name="c.pdf", related_lots=["5"],
                                   extracted_text="Prescription : NF DTU 41.2.")])
-    assert res["partie_a"][_subkeys("partie_a")[0]] == "Selon NF DTU 41.2."
+    assert set(res["partie_a"].values()) == {"Selon NF DTU 41.2."}
     assert res["_generation_meta"]["dtu"] == {
         "autorises": ["41.2"], "retraits": 11, "retires": ["77.7"]}
 

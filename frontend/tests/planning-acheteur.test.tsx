@@ -1,0 +1,55 @@
+// « Rédiger » : ce que l'acheteur prévoit se dit à côté du délai que l'entreprise annonce, avec sa source ; dessiné, il est à ouvrir.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import FormulaireMemoire from '@/components/project/FormulaireMemoire'
+import type { PlanningLu } from '@/components/project/PlanningAcheteur'
+import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
+import { ecran } from './outils/ecran'
+import { lire, sansCommentaires } from './outils/sources'
+
+const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', semaines: 6, du_lot: true, source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
+const rediger = (planning_acheteur: PlanningLu | null, delai = '') => {
+  const html = ecran(
+    <FormulaireMemoire projectId="ao" variables={{ ...VARIABLES_VIDES, delai }} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
+      enCours={false} erreur={null} onGenerer={() => {}} onVoirSource={() => {}} />,
+    [[['memoire-preflight', 'ao'], {
+      lot: 'lot2', planning_acheteur, profil: { effectifs: [] }, references: [], references_du_plan: false, quota: { used: 0, limit: 5 },
+      organigramme_available: true, vault_documents: [],
+    }]])
+  return html.slice(html.indexOf('Délai estimé'), html.indexOf('Rédiger le mémoire')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+}
+
+test('les dates du lot, leur durée, la source, et le délai qu’un clic reprend', () => {
+  const texte = rediger(LU)
+  assert.match(texte, /Planning de l’acheteur : les travaux de votre lot vont du lundi 10 mai 2027 au vendredi 18 juin 2027 , soit 6 semaines \.|Planning de l’acheteur : les travaux de votre lot vont du lundi 10 mai 2027 au vendredi 18 juin 2027, soit 6 semaines\./)
+  assert.match(texte, /Voir dans le dossier/)
+  assert.match(texte, /Indiquer 6 semaines/)
+  assert.doesNotMatch(rediger(LU, '6 semaines'), /Indiquer/)
+  assert.match(rediger(LU, '3 mois'), /Indiquer 6 semaines/)
+  assert.match(rediger({ ...LU, semaines: 1 }), /soit 1 semaine\b/)
+})
+
+test('un planning qui ne nomme pas le lot ne propose pas son délai', () => {
+  const texte = rediger({ ...LU, du_lot: false })
+  assert.match(texte, /l’ensemble des travaux va du lundi 10 mai 2027/)
+  assert.doesNotMatch(texte, /votre lot|Indiquer \d/)
+})
+
+test('un planning dessiné est nommé, à ouvrir avant d’indiquer le délai', () => {
+  const texte = rediger({ debut: null, fin: null, semaines: null, du_lot: false, source: { ...LU.source, excerpt: null } })
+  assert.match(texte, /Aucune date relevée dans «\sPlanning\.pdf\s»\s: ouvrez-le avant d’indiquer votre délai\./)
+  assert.match(texte, /Voir dans le dossier/)
+})
+
+test('sans planning au dossier, rien ne s’affiche', () => {
+  assert.doesNotMatch(rediger(null), /[Pp]lanning|Voir dans le dossier/)
+})
+
+test('une réponse du serveur en échec se dit, avec « Réessayer » : ce n’est pas « pas de planning »', () => {
+  assert.match(sansCommentaires(lire('src/components/project/PlanningAcheteur.tsx')),
+    /if \(isError && !data\) \{\s*return \([\s\S]*?n’a pas pu être relevé[\s\S]*?refetch\(\)[\s\S]*?Réessayer/)
+})
+
+test('« Rédiger » ouvre la source dans son panneau', () => {
+  assert.match(sansCommentaires(lire('src/routes/project/StepMemoire.tsx')), /onVoirSource=\{source\.ouvrir\}/)
+})

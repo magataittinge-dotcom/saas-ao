@@ -199,6 +199,13 @@ def references_cochees(plan: list[dict], moyens: Moyens) -> list[str]:
     return list(dict.fromkeys(c.id for sortes in _cases(plan, moyens).values() for c in sortes["references"] if c.coche))
 
 
+def materiel_ecarte(plan: list[dict], moyens: Moyens) -> list[str]:
+    """Le matériel que des fiches montrent et qu'aucune ne coche : décoché partout, il ne part pas à la rédaction."""
+    cases = [c for sortes in _cases(plan, moyens).values() for c in sortes["materiel"]]
+    coches = {c.id for c in cases if c.coche}
+    return list(dict.fromkeys(c.id for c in cases if c.id not in coches))
+
+
 # ── Vers le générateur ────────────────────────────────────────────────────────
 
 _RESUME_AU_PLUS = 300
