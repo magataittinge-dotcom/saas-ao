@@ -596,7 +596,9 @@ def _trait_bas(cellule, couleur_hex: str, epaisseur: int = 8):
 
 
 def _rendre_tableau(doc: Document, tableau: md.Tableau):
-    """Vrai tableau Word : en-tête répété sur chaque page, lignes non coupées."""
+    """Vrai tableau Word : en-tête répété sur chaque page."""
+    from services.visuels.word import corps_de_la_marque, tenir_les_rangees
+
     n = len(tableau.entetes)
     if n == 0:
         return
@@ -629,6 +631,7 @@ def _rendre_tableau(doc: Document, tableau: md.Tableau):
         cellule.width = Cm(largeur)
         p = cellule.paragraphs[0]
         p.paragraph_format.space_after = Pt(0)
+        corps_de_la_marque(p, TEXTE_TABLEAU_PT)
         _ajouter_segments(
             p, segments, taille=TEXTE_TABLEAU_PT, gras=entete,
             couleur=_ENCRE if entete else None,
@@ -639,16 +642,13 @@ def _rendre_tableau(doc: Document, tableau: md.Tableau):
         remplir(cellule, segs, largeurs[j], entete=True)
         _ombrer(cellule, _FOND_ENTETE_TABLEAU)
         _trait_bas(cellule, _TRAIT_ENTETE)
-    ligne0 = t.rows[0]._tr.get_or_add_trPr()
-    ligne0.append(OxmlElement("w:cantSplit"))
-    ligne0.append(OxmlElement("w:tblHeader"))
     for k, ligne in enumerate(tableau.lignes):
         row = t.add_row()
-        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
         for j, segs in enumerate(ligne):
             remplir(row.cells[j], segs, largeurs[j])
             if k % 2 == 1:
                 _ombrer(row.cells[j], _FOND_LIGNE_PAIRE)
+    tenir_les_rangees(t)
     # respiration après le tableau
     espace = doc.add_paragraph()
     espace.paragraph_format.space_after = Pt(2)
