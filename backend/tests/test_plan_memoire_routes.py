@@ -283,7 +283,7 @@ def test_les_dessins_et_la_carte_comptent_sans_etre_dessines(client, db_session,
     monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: pytest.fail("la carte est demandée à l'IGN"))
     monkeypatch.setattr(Visuel, "png", property(lambda self: pytest.fail("une image est calculée")))
     _projet(db_session, test_org.id)
-    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"preambule": "Un mot."},
+    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"partie_a": {"implantation": "Notre siège."}},
                                     variables={"gantt_phases": [{"nom": "Ravalement", "duree_semaines": 9}]}))
     test_org.address = None
     db_session.commit()

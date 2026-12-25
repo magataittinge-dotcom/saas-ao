@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PAGES_MAX, carteLimite, choisirLongueur, depasseLeDossier, direLongueur, type ChoixLongueur, type LimitePages, type Limites,
+  PAGES_MAX, carteLimite, choisirLongueur, depasseLeDossier, direLongueur, tropDeParties, type ChoixLongueur, type LimitePages, type Limites,
 } from '@/lib/longueurMemoire'
 import { corpsPlan } from '@/lib/planMemoire'
 import { lire, sansCommentaires } from './outils/sources'
@@ -81,6 +81,15 @@ test('passer outre une limite du dossier se signale ; viser moins, ou dépasser 
   assert.deepEqual([choix(21), choix(0), choix(12), choix(19), null].map((c) => depasseLeDossier(limite(), c)), [true, true, false, false, false])
   assert.deepEqual([choix(30), choix(0)].map((c) => depasseLeDossier(limite({ conseil: true }), c)), [false, false])
   assert.equal(depasseLeDossier(null, choix(200, null)), false)
+})
+
+test('trop de parties pour si peu de pages : l’écran le dit avant la rédaction, avec le remède', () => {
+  assert.equal(lu(tropDeParties(25, 8) ?? ''), '25 parties pour 8 pages : moins de 100 mots chacune. Retirez celles qui comptent le moins.')
+  assert.equal(tropDeParties(25, 10)?.slice(0, 26), '25 parties pour 10 pages\u00a0:')
+  assert.equal(tropDeParties(4, 2)?.slice(0, 24), '4 parties pour 2 pages\u00a0:')
+  // assez de place, pas de limite, ou une limite que l'entreprise ne retient pas
+  assert.deepEqual([tropDeParties(25, 11), tropDeParties(10, 8), tropDeParties(3, 2), tropDeParties(25, undefined), tropDeParties(25, 0)],
+    [null, null, null, null, null])
 })
 
 test('le nombre tapé : celui du dossier, ou rien, le suit ; un autre est gardé avec ce que le dossier disait', () => {

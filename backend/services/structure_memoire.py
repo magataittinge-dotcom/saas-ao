@@ -54,6 +54,11 @@ _TITRES_DES_PARTIES = {
 }
 
 
+def cle_entiere(partie: dict) -> str:
+    """Le nom d'une section dans tout le mémoire : « partie_b.dechets », « partie_c.ajout_1 »."""
+    return f"{partie['partie']}.{partie['sous_cle']}"
+
+
 @dataclass(frozen=True)
 class Section:
     partie: str          # « partie_a »

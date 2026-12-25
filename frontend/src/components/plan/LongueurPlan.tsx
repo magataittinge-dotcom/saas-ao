@@ -3,26 +3,32 @@ import { EtatElement, SectionEtape } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { ChampNombre, GroupeChamp } from '@/components/ui/champ'
-import { PAGES_MAX, choisirLongueur, depasseLeDossier, direLongueur, type ChoixLongueur, type LimitePages } from '@/lib/longueurMemoire'
+import {
+  PAGES_MAX, choisirLongueur, depasseLeDossier, direLongueur, tropDeParties, type ChoixLongueur, type LimitePages,
+} from '@/lib/longueurMemoire'
 import type { SourcePlan } from '@/lib/planMemoire'
 import { libelleSource } from './FichePartie'
 
 /** Combien de pages le mémoire peut compter : ce que le dossier en dit, où, et le nombre que l'entreprise lui préfère. */
-export default function LongueurPlan({ dossier, choix, onChoisir, onVoirSource }: {
+export default function LongueurPlan({ dossier, choix, parties, onChoisir, onVoirSource }: {
   dossier: LimitePages | null
   /** null : le mémoire suit le dossier. */
   choix: ChoixLongueur | null
+  /** Combien le plan en garde. */
+  parties: number
   onChoisir: (choix: ChoixLongueur | null) => void
   onVoirSource: (source: SourcePlan) => void
 }) {
   const [vide, setVide] = useState(false)      // effacé pour retaper : le nombre du dossier ne revient qu'en quittant le champ
   const source = dossier?.source
+  const trop = tropDeParties(parties, (choix ?? dossier)?.pages)
   return (
     <SectionEtape titre="Longueur du mémoire">
       <Carte data-longueur="" className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 flex-1 basis-72 space-y-1">
           <p className="text-sm text-fg">{direLongueur(dossier, choix)}</p>
           {depasseLeDossier(dossier, choix) && <EtatElement etat="a-verifier" texte="Un mémoire trop long peut perdre des points, ou faire écarter l’offre." />}
+          {trop && <EtatElement etat="a-verifier" texte={trop} />}
           {dossier && (
             <p className="flex flex-wrap items-center gap-x-4 text-sm text-fg-2">
               {source && <span className="min-w-0 break-words">Source&nbsp;: {libelleSource(source)}</span>}

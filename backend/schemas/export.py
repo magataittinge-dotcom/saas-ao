@@ -68,6 +68,7 @@ class LongueurMemoire(BaseModel):
     limite_pages: Optional[LimitePages] = None      # celle que le mémoire suit : celle du dossier, sauf choix de l'entreprise
     limite_dossier: Optional[LimitePages] = None
     depassement: Optional[str] = None        # « 25 pages pour 20 au plus » ; None : le mémoire tient dans la limite
+    dessins_retires: list[str] = []          # « la carte » : ce que le Word laisse de côté quand la limite est très courte
 
 
 class MemoireExportInfo(LongueurMemoire):

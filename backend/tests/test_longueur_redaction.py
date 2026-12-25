@@ -1,0 +1,231 @@
+"""Les mots que la limite de pages laisse à chaque partie du mémoire (services/longueur_redaction.py). Sans IA, sans base ; plans inventés.
+Le compte des pages : test_pages_memoire.py ; la consigne donnée à l'IA : test_memoire_appels.py ; la tâche : test_memoire_plan_suivi.py."""
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from services import longueur_redaction as lr
+from services.docx_exporter import CARTE
+from services.pages_memoire import pages_du_memoire
+from services.structure_memoire import MODELE, plan_range
+
+METHODE = {"id": "c1", "titre": "Méthodologie d'exécution", "numero": "1", "demande": None}
+MOYENS = {"id": "c2", "titre": "Moyens humains et matériels", "numero": "2", "demande": None}
+PLANNING = {"id": "c3", "titre": "Planning", "numero": "3", "demande": None}
+
+
+def _partie(section, chapitre=None, numero="", *criteres):
+    partie, cle = section.split(".")
+    rangee = {"partie": partie, "sous_cle": cle, "titre": cle.capitalize(), "criteres": [{"nom": nom, "poids": poids} for nom, poids in criteres]}
+    return {**rangee, "chapitre": chapitre, "numero": numero} if chapitre else rangee
+
+
+def _plan(methode=20, moyens=20, planning=20):
+    """Trois chapitres de l'acheteur, six parties, les points de chaque chapitre."""
+    return [
+        _partie("partie_c.methodologie", METHODE, "", ("Méthodologie d'exécution", methode)), _partie("partie_b.securite", METHODE, "1.1"),
+        _partie("partie_a.organigramme", MOYENS, "2.1", ("Moyens humains et matériels", moyens)), _partie("partie_c.effectifs", MOYENS, "2.2"),
+        _partie("partie_c.ajout_1", MOYENS, "2.3"), _partie("partie_c.delai", PLANNING, "", ("Planning", planning)),
+    ]
+
+
+def _limite(pages, *sans):
+    return {"pages": pages, "sans": list(sans), "avec": [], "precision": "", "conseil": False, "source": None}
+
+
+def _longueur(pages, plan=None, *sans, compter=pages_du_memoire):
+    return lr.longueur_a_tenir(_limite(pages, *sans), plan, compter)
+
+
+def _ecrit(plan, longueur, part=1.0):
+    """Le mémoire dont chaque partie aurait ``part`` fois le plus de mots qui lui est demandé."""
+    return lr._contenu(plan, lambda section: lr._remplissage(longueur.mots[section][1] * part))
+
+
+def _plus(longueur, section):
+    return longueur.mots[section][1]
+
+
+# ── Tenir dans la limite ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("plan, pages", [(None, 12), (None, 20), (None, 30), (_plan(), 6), (_plan(), 8), (_plan(), 12), (_plan(60, 10, 10), 12)])
+def test_ecrit_au_plus_long_le_memoire_remplit_la_limite_sans_la_depasser(plan, pages):
+    longueur = _longueur(pages, plan)
+    assert pages_du_memoire(_ecrit(plan, longueur)).total == pages
+    assert pages_du_memoire(_ecrit(plan, longueur, 1.2)).total > pages
+    assert set(longueur.mots) == {"preambule"} | ({f"{p['partie']}.{p['sous_cle']}" for p in plan} if plan
+                                                  else {f"{partie}.{cle}" for partie, sections in MODELE.items() for cle, _titre in sections})
+
+
+def test_ce_que_l_acheteur_ne_compte_pas_laisse_de_la_place_au_texte():
+    tout, sans_garde, sans_les_deux = (_longueur(8, _plan(), *sans) for sans in ((), ("garde",), ("garde", "sommaire")))
+    assert tout.au_plus(tout.mots) + 300 < sans_garde.au_plus(tout.mots) < sans_les_deux.au_plus(tout.mots) - 300
+
+
+def test_les_dessins_et_la_carte_prennent_leur_place():
+    plan = [*_plan(), _partie("partie_a.implantation", MOYENS, "2.4")]
+    sans = _longueur(8, plan)
+    avec = _longueur(8, plan, compter=lambda contenu: pages_du_memoire(contenu, carte=True))
+    assert avec.au_plus(avec.mots) + 100 < sans.au_plus(sans.mots)
+
+
+@pytest.mark.parametrize("limite, plan", [(None, None), (None, _plan())])
+def test_sans_limite_rien_n_est_compte(limite, plan):
+    assert lr.longueur_a_tenir(limite, plan, lambda _contenu: pytest.fail("rien à compter")) is None
+
+
+@pytest.mark.parametrize("plan, pages", [(None, 100), (_plan(), 30)])
+def test_une_limite_que_l_ia_ne_risque_pas_de_depasser_ne_change_rien(plan, pages):
+    assert _longueur(pages, plan) is None
+
+
+def test_une_limite_large_n_allonge_pas_le_memoire():
+    """Chaque partie garde à peu près la taille qu'elle a dans un mémoire ordinaire, quelle que soit la place qui reste."""
+    large, plus_large = _longueur(40), _longueur(60)
+    assert large == lr.Longueur(_limite(40), plus_large.mots)
+    assert large.au_plus(large.mots) <= 1.2 * sum(lr._D_ORDINAIRE.values()) and _plus(large, "preambule") == 200
+    assert pages_du_memoire(_ecrit(None, large)).total < 40
+
+
+@pytest.mark.parametrize("plan", [None, _plan()])
+def test_une_limite_intenable_laisse_a_chaque_partie_de_quoi_dire_quelque_chose(plan):
+    """L'écran du plan prévient, et celui du mémoire dira de combien il dépasse."""
+    longueur = _longueur(2, plan)
+    assert set(n for section, (_moins, n) in longueur.mots.items() if section != "preambule") == {40} and longueur.mots["preambule"] == (70, 80)
+
+
+def test_au_moins_et_au_plus_a_la_dizaine():
+    longueur = _longueur(20, _plan())
+    assert all(moins < plus <= 1.25 * moins + 10 and moins % 10 == plus % 10 == 0 for moins, plus in longueur.mots.values())
+    assert longueur.mots["preambule"] == (180, 200)
+    assert longueur.au_plus(["preambule", "partie_c.delai"]) == 200 + _plus(longueur, "partie_c.delai")
+
+
+# ── Partager entre les parties ────────────────────────────────────────────────
+
+def test_les_points_du_reglement_donnent_de_la_place():
+    egaux, methode, moyens = (_longueur(12, plan) for plan in (_plan(), _plan(60, 10, 10), _plan(10, 60, 10)))
+    du_chapitre = ["partie_a.organigramme", "partie_c.effectifs", "partie_c.ajout_1"]
+    assert _plus(moyens, "partie_c.methodologie") < _plus(egaux, "partie_c.methodologie") < _plus(methode, "partie_c.methodologie")
+    assert methode.au_plus(du_chapitre) < egaux.au_plus(du_chapitre) < moyens.au_plus(du_chapitre)
+    # les points d'un chapitre profitent à toutes ses parties, pas seulement à celle qui porte le critère
+    assert all(_plus(methode, cle) < _plus(egaux, cle) < _plus(moyens, cle) for cle in du_chapitre)
+
+
+def test_sans_ponderation_chaque_critere_compte_autant():
+    assert _longueur(12, _plan(None, None, None)).mots == _longueur(12, _plan(25, 25, 25)).mots
+    # un seul poids manque : les autres ne s'y comparent pas
+    assert _longueur(12, _plan(60, None, 10)).mots == _longueur(12, _plan()).mots
+
+
+def test_une_partie_tres_bien_notee_ne_se_delaie_pas():
+    tailles = lr._tailles(_plan(1, 1, 98))
+    assert tailles["partie_c.delai"] == 1.5 * lr._D_ORDINAIRE["partie_c.delai"]
+    assert all(lr._D_ORDINAIRE.get(cle, 500) / 2 <= taille for cle, taille in tailles.items())
+
+
+def test_sans_critere_les_tailles_d_un_memoire_ordinaire():
+    assert lr._tailles([_partie("partie_b.dechets"), _partie("partie_c.ajout_3")]) == {"partie_b.dechets": 300, "partie_c.ajout_3": 500}
+
+
+def test_au_plan_habituel_les_points_vont_aux_parties_qui_servent_le_critere():
+    """Y compris quand la méthodologie, qui touche à tout, sert le même : elle n'y prend pas plus qu'une partie ordinaire."""
+    dechets = ("Gestion des déchets", 30)
+    tailles = lr._tailles([_partie("partie_b.dechets", None, "", dechets), _partie("partie_c.methodologie", None, "", dechets),
+                           _partie("partie_a.historique")])
+    assert tailles["partie_b.dechets"] == 1.5 * 300 and tailles["partie_c.methodologie"] < 1800 and tailles["partie_a.historique"] == 60
+
+
+def test_un_critere_que_sert_un_autre_chapitre_que_celui_de_son_nom():
+    """Ses points vont au chapitre qui en porte le nom ; à défaut, à celui dont une partie le sert."""
+    plan = _plan()
+    plan[4]["criteres"] = [{"nom": "Planning", "poids": 40}]
+    points = lr._points(plan, {f"{p['partie']}.{p['sous_cle']}": 100 for p in plan})
+    assert points["partie_c.delai"] == 60 and points["partie_c.ajout_1"] == pytest.approx(20 / 3)
+    plan[4]["criteres"] = [{"nom": "Gestion des déchets", "poids": 40}]
+    points = lr._points(plan, {f"{p['partie']}.{p['sous_cle']}": 100 for p in plan})
+    assert points["partie_c.delai"] == 20 and points["partie_c.ajout_1"] == pytest.approx(20)
+
+
+# ── Les dessins ───────────────────────────────────────────────────────────────
+
+PLACES = {"organigramme": 0.3, "schéma de méthodologie": 0.25, "gantt": 0.2, "moyens humains": 0.25, "moyens matériels": 0.5,
+          "plan d'installation": 0.45, CARTE: 0.4}
+
+
+@pytest.mark.parametrize("pages, sans, gardes", [
+    (12, (), {*PLACES}),                                                                        # 2,35 pages de dessins pour 10 de corps
+    (8, (), {*PLACES} - {CARTE, "moyens matériels"}),
+    (7, ("garde",), {*PLACES} - {CARTE, "moyens matériels"}),                                   # le même corps de six pages
+    (6, ("garde", "sommaire"), {*PLACES} - {CARTE, "moyens matériels"}),
+    (6, (), {"organigramme", "gantt", "plan d'installation"}),
+    (3, (), {"organigramme", "gantt"}),                                                         # l'acheteur les attend : jamais retirés
+])
+def test_un_memoire_tres_court_laisse_de_cote_les_dessins_les_moins_utiles(pages, sans, gardes):
+    assert set(PLACES) - set(lr.dessins_de_trop(_limite(pages, *sans), PLACES)) == gardes
+
+
+def test_les_dessins_laisses_de_cote_se_nomment():
+    assert lr.dessins_de_trop(_limite(8), PLACES) == {CARTE: "la carte", "moyens matériels": "le dessin des matériels"}
+    # celui que le mémoire n'a pas ne se dit pas retiré
+    assert lr.dessins_de_trop(_limite(5), {"organigramme": 0.3, "moyens humains": 0.9}) == {"moyens humains": "le dessin des effectifs"}
+    assert lr.dessins_de_trop(None, PLACES) == lr.dessins_de_trop(_limite(8), {}) == {}
+
+
+def test_l_esquisse_porte_les_dessins_du_memoire_a_ecrire():
+    contenu = lr.esquisse(_plan())
+    assert contenu["_plan"] == plan_range(_plan()) and contenu["partie_c"]["methodologie"].count("### ") == 6
+    assert all(contenu[p["partie"]][p["sous_cle"]] for p in _plan())
+    assert "_plan" not in lr.esquisse(None) and set(lr.esquisse(None)["partie_b"]) == set(dict(MODELE["partie_b"]))
+
+
+# ── Refaire une partie ────────────────────────────────────────────────────────
+
+CLE = "partie_c.ajout_1"
+
+
+def _refaire(memoire, longueur):
+    return lr.pour_refaire(longueur, memoire, *CLE.split("."), pages_du_memoire)
+
+
+def test_une_partie_refaite_prend_la_place_que_les_autres_lui_laissent():
+    """À un tiers près de la sienne : ni une page de plus parce que les autres sont courtes, ni trois lignes parce qu'elles débordent."""
+    plan = _plan()
+    longueur = _longueur(12, plan)
+    sienne = _plus(longueur, CLE)
+    refaits = [_refaire(_ecrit(plan, longueur, part), longueur) for part in (0.7, 1.0, 1.02, 1.3)]
+    mots = [_plus(refait, CLE) for refait in refaits]
+    assert mots == sorted(mots, reverse=True) and mots[0] == int(sienne * 4 / 3) // 10 * 10 and mots[-1] == int(sienne * 2 / 3) // 10 * 10
+    assert all({**refait.mots, CLE: None} == {**longueur.mots, CLE: None} for refait in refaits)
+
+
+def test_la_partie_refaite_ne_fait_pas_deborder_le_memoire():
+    plan = _plan()
+    longueur = _longueur(12, plan)
+    memoire = _ecrit(plan, longueur, 0.95)
+    refait = _refaire(memoire, longueur)
+    memoire["partie_c"]["ajout_1"] = lr._remplissage(_plus(refait, CLE))
+    assert pages_du_memoire(memoire).total == 12 and _plus(refait, CLE) > _plus(longueur, CLE)
+
+
+def test_une_partie_vide_ou_une_page_jamais_ecrite_se_refait_aussi():
+    plan = _plan()
+    longueur = _longueur(12, plan)
+    for memoire in ({"_plan": plan_range(plan)}, {"_plan": plan_range(plan), "partie_c": None}):
+        assert _plus(_refaire(memoire, longueur), CLE) == int(_plus(longueur, CLE) * 4 / 3) // 10 * 10
+
+
+# ── La vitesse ────────────────────────────────────────────────────────────────
+
+def test_soixante_parties_se_calculent_vite():
+    plan = [_partie(f"partie_c.ajout_{n}", MOYENS, f"2.{n}", (f"Critère {n}", n)) for n in range(1, 61)]
+    debut = time.perf_counter()
+    longueur = _longueur(60, plan)
+    assert _refaire(_ecrit(plan, longueur), longueur) and time.perf_counter() - debut < 5
+
+
+def test_la_longueur_ne_garde_que_la_limite_et_les_mots():
+    """Passée au fil qui rédige, base fermée : rien d'autre ne s'y accroche."""
+    longueur = lr.longueur_a_tenir(_limite(12), _plan(), lambda contenu: SimpleNamespace(comptees=pages_du_memoire(contenu).comptees))
+    assert vars(longueur).keys() == {"limite", "mots"}

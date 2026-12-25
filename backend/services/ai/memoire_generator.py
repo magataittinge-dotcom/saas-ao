@@ -14,13 +14,14 @@ import time
 import anthropic
 from config import get_settings
 from services.ai import appels, modeles
-from services.ai.memoire_appels import PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire
+from services.ai.memoire_appels import PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, consigne_de_longueur
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
 from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_CCP, TYPE_REUNIES, TYPES_GRILLES_DE_PRIX
 from services import additifs, corps_metier
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.journaux import motif
+from services.longueur_redaction import Longueur
 from services.nom_client import nom_du_client
 from services.pieces_lues import envoyable
 from services.structure_memoire import MODELE, plan_range
@@ -254,6 +255,7 @@ class MemoireGenerator:
         selected_lot: str | None = None,
         lots_detectes: list | None = None,
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
+        longueur: Longueur | None = None,   # ce que la limite de pages laisse à chaque partie ; None : pas de limite qui compte
     ) -> "_PromptMemoire":
         """Le préfixe de tous les appels du mémoire (système + référentiels, profil, bloc du marché).
 
@@ -401,7 +403,7 @@ class MemoireGenerator:
             f"MARCHÉ : {project_name}\n"
             f"MAÎTRE D'OUVRAGE : {maitre_ouvrage or 'Non renseigné'}\n"
             f"TYPE DE LOT : {selected_lot_name or 'Non renseigné'}\n\n"
-            f"CONSIGNE LONGUEUR : {_DETAIL_INSTRUCTION}\n\n"
+            f"CONSIGNE LONGUEUR : {consigne_de_longueur(longueur) if longueur else _DETAIL_INSTRUCTION}\n\n"
             f"━━━ VARIABLES CHANTIER ━━━\n"
             f"{json.dumps(variables, ensure_ascii=False, indent=2)}\n\n"
             + (f"━━━ CRITÈRES DE JUGEMENT ━━━\n{criteres_block}\n\n" if criteres_block else "")
@@ -446,6 +448,7 @@ class MemoireGenerator:
         lots_detectes: list | None = None,  # lots du projet [{id, nom}] (désignations des autres lots)
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
         plan: list[dict] | None = None,  # B3 — le plan suivi (services/plan_dossier.plan_de_la_redaction) ; None = modèle d'origine
+        longueur: Longueur | None = None,   # comme pour `_construire_prompt`
     ) -> dict:
         """Generate a complete mémoire technique (modèle du rôle de rédaction).
 
@@ -465,7 +468,7 @@ class MemoireGenerator:
             organization, memoire_config, project_name, maitre_ouvrage, selected_lot_name, all_docs,
             compliance_items, references, variables, criteres_jugement, reference_template_text,
             profile_overrides, reglementaire_block, ouvrages_dpgf, selected_lot, lots_detectes,
-            raison_sociale)
+            raison_sociale, longueur)
 
         # ── 8. Génération : le préambule SEUL, puis les autres appels EN PARALLÈLE ──
         # Évite la troncature du monobloc. Le préambule écrit le prompt cache du préfixe
@@ -473,7 +476,7 @@ class MemoireGenerator:
         # ensemble et le relisent (cache_read). Même schéma que l'analyse
         # (dce_analyzer : 1re tranche seule, puis parallèle borné).
         # Durée ≈ préambule + le plus long des autres appels, au lieu de la somme.
-        a_faire = appels_du_memoire(plan)
+        a_faire = appels_du_memoire(plan, longueur)
         modele_redaction = modeles.modele_pour(ROLE_REDACTION)
         meta: dict = {
             "mode": "chapitres-parallele" if plan and plan[0].get("chapitre") else "per-partie-parallele",
@@ -482,6 +485,8 @@ class MemoireGenerator:
             "segments": [],
             "warnings": [],
         }
+        if longueur:            # à comparer au texte rendu
+            meta["longueur"] = {"pages": longueur.limite["pages"], "mots": longueur.au_plus(longueur.mots)}
         print(f"[Memoire Generator] {len(a_faire)} appels, modèle {modele_redaction}", flush=True)
         avancement = _AvancementSegments(project_id, [appel.poids for appel in a_faire])
 
@@ -548,6 +553,7 @@ class MemoireGenerator:
         cle: str,
         project_id: str | None = None,
         plan: list[dict] | None = None,    # le plan du mémoire (structure_memoire.plan_redige) ; None ou partie absente = comme avant
+        longueur: Longueur | None = None,
         **contexte,
     ) -> tuple[str, dict]:
         """« Refaire cette partie » : régénère UNE sous-section, rien d'autre.
@@ -555,8 +561,8 @@ class MemoireGenerator:
         Même construction que `generate` (`_construire_prompt`, même préfixe mis en cache, même modèle) ; seule la
         consigne, non cachée, est limitée à cette sous-section. Retourne (texte, méta de l'appel).
         Lève `appels.ReponseIllisible` si le modèle ne rend rien pour elle ; ne touche jamais au reste du mémoire."""
-        appel = appel_pour_refaire(part, cle, plan)
-        prompt = self._construire_prompt(**contexte)
+        appel = appel_pour_refaire(part, cle, plan, longueur)
+        prompt = self._construire_prompt(**contexte, longueur=longueur)
 
         def maj(local: float) -> None:
             if project_id:

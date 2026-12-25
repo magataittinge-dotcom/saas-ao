@@ -9,6 +9,7 @@ from services import plan_chapitres
 from services import plan_fiches as pf
 from services import plan_memoire as pm
 from services.ai import memoire_appels as ma
+from services.longueur_redaction import Longueur
 from services.parties_annoncees import MAX_DETAILS, MAX_LIBELLE, listes_du_memoire, parties_des_listes
 from services.structure_memoire import MODELE, numeroter
 
@@ -237,6 +238,60 @@ def test_un_plan_habituel_valide_dit_aussi_les_mots_de_l_acheteur():
     assert list(appels)[0] == "preambule" and "LE PLAN DU MÉMOIRE EST CELUI DE L'ACHETEUR" not in "".join(appels.values())
     assert "- dechets — titre : « Traitement des déchets »\n    Le dossier demande, dans les mots de l'acheteur :\n    <<<\n" in appels["partie_b"]
     assert "traçabilité" in appels["partie_b"] and "traçabilité" not in appels["partie_c"]
+
+
+# ── La longueur ───────────────────────────────────────────────────────────────
+
+def _longueur(mots=100, plan=None, **limite):
+    """``mots`` au plus pour chaque partie de ``plan``, à défaut du modèle."""
+    sections = [ma.cle_entiere(p) for p in plan] if plan else [f"{partie}.{cle}" for partie, cles in MODELE.items() for cle, _ in cles]
+    return Longueur({"pages": 12, "precision": "", "conseil": False, "source": {"document": "RC.pdf"}, **limite},
+                    {section: (mots - 10, mots) for section in ["preambule", *sections]})
+
+
+def _habituel():
+    return pf.pour_generation(plan := pm.proposer([], []), pm.rattacher_criteres(plan, []))
+
+
+@pytest.mark.parametrize("plan", [None, _habituel(), _plan()], ids=["modele", "plan-habituel", "plan-de-l-acheteur"])
+def test_chaque_texte_demande_dit_son_nombre_de_mots(plan):
+    preambule, *autres = ma.appels_du_memoire(plan, _longueur(100, plan))
+    for appel in autres:
+        demandees = re.findall(r"^  - (\S+) — de 90 à 100 mots$", appel.consigne, re.M)
+        assert [d if "." in d else f"{appel.segment}.{d}" for d in demandees] == list(appel.sections)
+        regle = appel.consigne.splitlines()[-1]
+        assert regle.startswith("LONGUEUR (IMPÉRATIVE) : chaque texte compte entre ses deux nombres de mots, au plus près du second")
+        assert f"ta réponse entière {100 * len(appel.sections)} mots au plus." in regle and "N'écris nulle part le nombre de mots." in regle
+        assert (appel.mots, appel.poids) == (100 * len(appel.sections), 700 * len(appel.sections))
+    assert preambule.consigne.splitlines()[-1].startswith("LONGUEUR (IMPÉRATIVE) : de 90 à 100 mots, au plus près du second") and preambule.mots == 100
+    # sans limite, pas un mot de tout cela
+    for sans, avec in zip(ma.appels_du_memoire(plan), [preambule, *autres]):
+        assert sans.mots == 0 and "LONGUEUR (IMPÉRATIVE)" not in sans.consigne
+        assert re.sub(r" — de 90 à 100 mots$", "", avec.consigne, flags=re.M).rpartition("\nLONGUEUR")[0] == sans.consigne
+
+
+@pytest.mark.parametrize("mots, appels", [(100, [16]), (280, [16]), (290, [8, 8]), (1000, [8, 8])])
+def test_un_memoire_court_s_ecrit_d_un_seul_tenant(mots, appels):
+    """Rien n'y est dit deux fois, aucun planning n'en contredit un autre."""
+    plan = _suite(8, 8)
+    assert [len(a.sections) for a in ma.appels_du_memoire(plan, _longueur(mots, plan))[1:]] == appels
+
+
+@pytest.mark.parametrize("limite, dit", [
+    ({}, "12 pages au plus pour tout le mémoire. L'acheteur fixe cette limite : plus long, le mémoire peut faire écarter l'offre. Elle remplace "),
+    ({"precision": "hors page de garde", "conseil": True}, "12 pages au plus pour tout le mémoire, hors page de garde. L'acheteur conseille cette longueur. "),
+    ({"source": None}, "12 pages au plus pour tout le mémoire. L'entreprise a choisi cette longueur. "),
+])
+def test_la_limite_se_dit_a_tous_les_appels_avec_qui_la_fixe(limite, dit):
+    consigne = ma.consigne_de_longueur(_longueur(**limite))
+    assert consigne.startswith(dit) and consigne == ma.consigne_de_longueur(_longueur(700, **limite)), "le préfixe commun ne dépend pas des mots"
+
+
+def test_refaire_une_partie_dans_une_limite_de_pages():
+    for plan in (None, _habituel(), _plan()):
+        appel = ma.appel_pour_refaire("partie_b", "dechets", plan, _longueur(130, plan))
+        assert re.findall(r"^  - (\S+) — de 120 à 130 mots$", appel.consigne, re.M)[0].endswith("dechets") and appel.mots == 130
+        assert appel.consigne.splitlines()[-1].startswith("LONGUEUR (IMPÉRATIVE) : de 120 à 130 mots, au plus près du second, tableaux")
 
 
 # ── « Refaire cette partie » ──────────────────────────────────────────────────

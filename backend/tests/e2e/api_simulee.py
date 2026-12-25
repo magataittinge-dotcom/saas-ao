@@ -174,9 +174,10 @@ def reponse_segment(consigne: str) -> dict:
         return {cle: (f"Paragraphe simulé de la sous-section {cle.rpartition('.')[2].replace('_', ' ')}. "
                       "Les bétons de fondation sont de classe C25/30 ; le planning détaillé est remis sous quinze jours.") for cle in cles}
 
+    longueur = r"(?: — de \d+ à \d+ mots)?$"           # quand le mémoire a une limite de pages
     if m := re.search(r"UNIQUEMENT la partie « ([^»]+) »", consigne):
-        return {m.group(1): textes(re.findall(r"^  - (\S+)$", consigne[m.end():consigne.index("Ne génère AUCUNE")], re.M))}
-    return textes(re.findall(r"^  - (partie_[abc]\.\S+)$", consigne, re.M))
+        return {m.group(1): textes(re.findall(r"^  - (\S+)" + longueur, consigne[m.end():consigne.index("Ne génère AUCUNE")], re.M))}
+    return textes(re.findall(r"^  - (partie_[abc]\.\S+)" + longueur, consigne, re.M))
 
 
 def repondre(kw: dict) -> tuple[str, str]:

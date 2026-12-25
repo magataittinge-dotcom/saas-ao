@@ -227,6 +227,12 @@ class _Document:
             self.poser(p)
 
 
+def part_de_page(dessin: Any) -> float:
+    """La place que prend un dessin : un ``Visuel``, ou ``CARTE``. En paysage, une page entière."""
+    paves = list(_paves([dessin]))
+    return 1.0 if any(p.a_part for p in paves) else sum(p.avant + sum(p.rangees) + p.apres for p in paves) / _BAS
+
+
 class Pages(NamedTuple):
     """Les pages du Word : la garde (une), le sommaire, le corps."""
     sommaire: int

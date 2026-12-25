@@ -8,6 +8,7 @@ cache identique avec ou sans plan.
 import asyncio
 import hashlib
 import json
+import re
 from types import SimpleNamespace
 
 from services.ai import memoire_generator as mg
@@ -38,8 +39,8 @@ class _Flux:
 
 
 def cles_de(consigne: str) -> list[str]:
-    """Ce que la consigne demande : les sous-sections d'une partie, ou des clés entières au plan de l'acheteur."""
-    return [ln[4:] for ln in consigne.splitlines() if ln.startswith("  - ") and " " not in ln[4:]]
+    """Ce que la consigne demande : les sous-sections d'une partie, ou des clés entières au plan de l'acheteur, avec ou sans leur longueur."""
+    return re.findall(r"^  - (\S+)(?: — de \d+ à \d+ mots)?$", consigne, re.M)
 
 
 def segment_de(consigne: str) -> str:

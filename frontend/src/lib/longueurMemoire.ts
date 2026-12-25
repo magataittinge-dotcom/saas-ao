@@ -2,6 +2,8 @@
 // dans les pièces (services/limite_pages.py), garde celle que l'entreprise lui préfère avec le plan du lot, et dit quand elle est
 // dépassée ; ici, seulement les mots, les mêmes partout.
 import type { CarteResume } from '@/components/etape/BandeResume'
+import { enumerer } from '@/lib/depotDossier'
+import { SEUIL_SECTION_BREVE } from '@/lib/memoireControles'
 import { ETAT_A_VERIFIER, ETAT_PRET, sourceDeCarte, type SourcePlan } from '@/lib/planMemoire'
 
 export interface LimitePages {
@@ -31,6 +33,8 @@ export interface LongueurMemoire extends Limites {
   pages_comptees: number
   /** « 25 pages pour 20 au plus » ; null quand le mémoire tient dans la limite. */
   depassement: string | null
+  /** « la carte », « le dessin des matériels » : ce que le Word ne porte pas, faute de place dans une limite très courte. */
+  dessins_retires: string[]
 }
 
 const LIBELLE = 'Longueur'
@@ -88,6 +92,19 @@ export function direLongueur(dossier: LimitePages | null, choix: ChoixLongueur |
   return texte + (/annexes comprises/.test(dossier.precision) ? ' Synorix ne compte que celles du mémoire\u00a0: gardez de la place pour vos annexes.' : '')
 }
 
+/** Ce que tient une page du Word, titres et dessins compris ; la page de garde et le sommaire en prennent deux. */
+const MOTS_PAR_PAGE = 300
+
+/** Trop de parties pour si peu de pages : à savoir avant de rédiger. */
+export function tropDeParties(parties: number, pages: number | undefined): string | null {
+  if (!pages || Math.max(1, pages - 2) * MOTS_PAR_PAGE >= parties * SEUIL_SECTION_BREVE) return null
+  return `${parties} parties pour ${nbPages(pages)}\u00a0: moins de ${SEUIL_SECTION_BREVE} mots chacune. Retirez celles qui comptent le moins.`
+}
+
+/** Une partie brève ne s'étoffe que s'il reste de la place : sans limite de pages, ou avec un quart de ce qu'elle admet. */
+export const resteDeLaPlace = (longueur: LongueurMemoire | null | undefined): boolean =>
+  !longueur?.limite_pages || longueur.pages_comptees <= longueur.limite_pages.pages * 0.75
+
 /** L'entreprise passe outre une limite du dossier : l'écran dit ce que l'offre risque. */
 export const depasseLeDossier = (dossier: LimitePages | null, choix: ChoixLongueur | null): boolean =>
   !!dossier && !dossier.conseil && !!choix && (choix.pages === 0 || choix.pages > dossier.pages)
@@ -95,9 +112,10 @@ export const depasseLeDossier = (dossier: LimitePages | null, choix: ChoixLongue
 /** La case du mémoire rédigé. `longueur` : `undefined` tant que le compte n'est pas arrivé. */
 export function carteLongueur(longueur: LongueurMemoire | null | undefined, enEchec: boolean, voir?: (s: SourcePlan) => void): CarteResume {
   if (!longueur) return enEchec ? { libelle: LIBELLE, valeur: 'À compter', detail: 'Rechargez la page pour relancer le compte.' } : { libelle: LIBELLE, valeur: 'Compte en cours' }
-  const { pages, limite_pages, depassement } = longueur
+  const { pages, limite_pages, depassement, dessins_retires } = longueur
+  const dessins = dessins_retires.length > 0 ? ` Pour garder la place au texte, Synorix a laissé de côté ${enumerer(dessins_retires)}.` : ''
   return {
     libelle: LIBELLE, valeur: nbPages(pages), etat: !limite_pages ? undefined : depassement ? ETAT_A_VERIFIER : ETAT_PRET,
-    detail: phraseLongueur(longueur), source: sourceDeCarte(limite_pages?.source, voir),
+    detail: phraseLongueur(longueur) + dessins, source: sourceDeCarte(limite_pages?.source, voir),
   }
 }

@@ -2,7 +2,8 @@
 
 ``parties`` : liste ordonnée de ``{cle, titre, retiree, attendue, fiche}`` (voir services/plan_memoire.py), plus ``chapitre``
 quand le plan suit celui de l'acheteur. La rédaction suit un plan VALIDÉ (``valide_le`` renseigné ; toute modification des parties le
-remet à valider), et celui de l'acheteur même sans validation (``services/plan_dossier._plan_suivi``).
+remet à valider) ; même sans validation, celui de l'acheteur, et celui d'un mémoire qui a une limite de pages
+(``services/plan_dossier._plan_suivi``).
 
 ``longueur`` (migration 0051) : ``{pages, dossier}``, les pages que l'entreprise donne à ce mémoire (0 : aucune limite) et celles que le
 dossier disait alors (None : aucune) ; vide, elle suit le dossier. Voir ``services/limite_pages.py``.

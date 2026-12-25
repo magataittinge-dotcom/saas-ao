@@ -49,6 +49,9 @@ test('cartes de préparation : plan validé ou non, longueur, poids dans la note
   const nonValide = cartesPreparation({ ...plan, valide: false }, 60)[0]
   assert.equal(nonValide.etat, 'a-verifier')
   assert.match(nonValide.detail ?? '', /le plan du modèle sera suivi/)
+  // un mémoire qui a une limite de pages suit le plan montré, validé ou non (services/plan_dossier.py)
+  const limite = { pages: 20, conseil: false, precision: '', source: null }
+  assert.match(cartesPreparation({ ...plan, valide: false, limite_pages: limite }, 60)[0].detail ?? '', /^Plan non validé.*la rédaction suivra quand même ses parties\.$/)
   assert.equal(cartesPreparation(null, 0)[0].valeur, 'Plan du modèle')
   assert.deepEqual([c[1].valeur, cartesPreparation(null, 0)[1].valeur], ['Libre', 'Celle du plan'])      // ses mots : fonctions-b8-longueur-plan.test.ts
   assert.equal(c[2].valeur, '60 %')

@@ -37,6 +37,7 @@ def _placer(visuel: Visuel | None, nom: str, visuels: list[Visuel], gardees: set
         if hote is None:
             return
         visuel.section = tuple(hote.split("."))
+    visuel.nom = nom
     visuels.append(visuel)
 
 

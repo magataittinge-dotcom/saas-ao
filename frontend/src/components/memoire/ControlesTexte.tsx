@@ -14,11 +14,12 @@ export interface SectionBreve { part: string; cle: string; titre: string; mots: 
 /**
  * « Contrôles du texte » (A9 : l'ancien « Compagnon Synorix ») : deux contrôles calculés sur le texte du mémoire, rien
  * d'inventé. Du texte à côté de la feuille, deux blocs séparés par un filet (aucune carte). `repliable` (A14) : sous
- * 1 024 px, le bloc passe sous le document, replié ; son en-tête dit ce qu'il contient.
+ * 1 024 px, le bloc passe sous le document, replié ; son en-tête dit ce qu'il contient. `breves` : null quand la limite de pages ne
+ * laisse pas de place pour les étoffer.
  */
 export default function ControlesTexte({ references, breves, onAller, repliable = false, className }: {
   references: ControleReferences | null
-  breves: readonly SectionBreve[]
+  breves: readonly SectionBreve[] | null
   onAller: (ancre: string) => void
   repliable?: boolean
   className?: string
@@ -50,27 +51,29 @@ export default function ControlesTexte({ references, breves, onAller, repliable 
           </p>
         )}
       </section>
-      <section className="border-t border-bord py-3">
-        <h3 className="text-sm font-semibold text-fg">Sections brèves</h3>
-        {breves.length === 0 ? (
-          <p className="mt-1 text-sm text-fg-2">Toutes les sections font au moins {SEUIL_SECTION_BREVE} mots.</p>
-        ) : (
-          <>
-            <p className="mt-1 text-sm text-fg-2">
-              {breves.length} section{breves.length > 1 ? 's font' : ' fait'} moins de {SEUIL_SECTION_BREVE} mots, à étoffer si besoin :
-            </p>
-            <ul className="mt-1">
-              {breves.map((sb) => (
-                <li key={`${sb.part}-${sb.cle}`}>
-                  <Bouton variante="lien" onClick={() => onAller(`sec-${sb.cle}`)} className="h-auto min-h-8 whitespace-normal text-left text-xs">
-                    {sb.titre} · <span className="chiffres">{sb.mots}</span> mots
-                  </Bouton>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
+      {breves && (
+        <section className="border-t border-bord py-3">
+          <h3 className="text-sm font-semibold text-fg">Sections brèves</h3>
+          {breves.length === 0 ? (
+            <p className="mt-1 text-sm text-fg-2">Toutes les sections font au moins {SEUIL_SECTION_BREVE} mots.</p>
+          ) : (
+            <>
+              <p className="mt-1 text-sm text-fg-2">
+                {breves.length} section{breves.length > 1 ? 's font' : ' fait'} moins de {SEUIL_SECTION_BREVE} mots, à étoffer si besoin&nbsp;:
+              </p>
+              <ul className="mt-1">
+                {breves.map((sb) => (
+                  <li key={`${sb.part}-${sb.cle}`}>
+                    <Bouton variante="lien" onClick={() => onAller(`sec-${sb.cle}`)} className="h-auto min-h-8 whitespace-normal text-left text-xs">
+                      <span>{sb.titre} · <span className="chiffres">{sb.mots}</span>&nbsp;mots</span>
+                    </Bouton>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
     </>
   )
 
@@ -80,7 +83,7 @@ export default function ControlesTexte({ references, breves, onAller, repliable 
         <Bouton variante="discret" onClick={() => setOuvert((o) => !o)} aria-expanded={ouvert} className="w-full justify-between px-4 font-semibold text-fg">
           Contrôles du texte
           <span className="flex items-center gap-2 text-xs font-normal text-fg-3">
-            Références, sections brèves
+            {breves ? 'Références, sections brèves' : 'Références'}
             <ChevronDown aria-hidden className={cn('transition-transform duration-survol ease-survol motion-reduce:transition-none', ouvert && 'rotate-180')} />
           </span>
         </Bouton>
@@ -92,7 +95,7 @@ export default function ControlesTexte({ references, breves, onAller, repliable 
   return (
     <aside data-controles-texte="" aria-label="Contrôles du texte" className={cn('sticky top-4 w-60', className)}>
       <h2 className="text-sm font-semibold text-fg">Contrôles du texte</h2>
-      <p className="mb-3 mt-1 text-xs text-fg-3">Deux contrôles faits sur le texte de ce mémoire.</p>
+      <p className="mb-3 mt-1 text-xs text-fg-3">{breves ? 'Deux contrôles faits' : 'Un contrôle fait'} sur le texte de ce mémoire.</p>
       {corps}
     </aside>
   )

@@ -4,18 +4,23 @@ import pytest
 
 from models.organization import Organization
 from models.plan_memoire import PlanMemoire
-from models.project import Project
+from models.project import Project, ProjectDocument
 from services.exigences import exigences_pour_memoire
-from services.plan_dossier import plan_de_la_redaction
+from services.plan_dossier import plan_de_la_redaction, references_du_plan
 from tests.test_plan_memoire_routes import (  # noqa: F401 — un dossier dont le règlement ne donne pas de plan, et des pièces qui en donnent un
     CADRE, PID, RC_TROIS, URL, _corps, _pas_de_limite, _piece, _projet,
 )
 
 
-def _suivi(db, lot="lot1"):
+def _redaction(db, lot="lot1"):
+    """(le plan que suit la rédaction, sa limite de pages)."""
     db.expire_all()
     projet = db.query(Project).filter(Project.id == PID).one()
     return plan_de_la_redaction(db, projet, lot, exigences_pour_memoire(db, projet, lot))
+
+
+def _suivi(db, lot="lot1"):
+    return _redaction(db, lot)[0]
 
 
 def _parties(plan):
@@ -106,3 +111,57 @@ def test_ce_qu_une_autre_piece_demande_va_a_la_partie_qui_le_traite(avec_cadre):
 def test_un_reglement_qui_annonce_les_parties_donne_aussi_le_plan(dossier):
     _piece(dossier, "rc", "RC 2.pdf", RC_TROIS)
     assert list(dict.fromkeys(p["chapitre"]["titre"] for p in _suivi(dossier))) == ["Méthodologie", "Références", "Planning"]
+
+
+# ── Un mémoire qui a une limite de pages ──────────────────────────────────────
+
+def _cles(plan):
+    return plan and [f"{p['partie']}.{p['sous_cle']}" for p in plan]
+
+
+def test_une_limite_de_pages_fait_suivre_le_plan_montre_meme_sans_validation(client, dossier):
+    """Dans douze pages, les 25 sections du modèle se réduiraient à quelques phrases chacune."""
+    assert _redaction(dossier) == (None, None)
+    _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages.")
+    parties = client.get(URL).json()["parties"]
+    montrees = [p["cle"] for p in parties if not p["retiree"]]
+    plan, limite = _redaction(dossier)
+    assert _cles(plan) == montrees and 0 < len(montrees) < 25 and (limite["pages"], limite["source"]["document"]) == (12, "RC 2.pdf")
+    # celui que l'entreprise a changé, pas encore validé
+    corps = _corps(parties)
+    next(p for p in corps["parties"] if p["cle"] == montrees[0])["retiree"] = True
+    assert client.put(URL, json=corps).json()["valide"] is False
+    assert _cles(_suivi(dossier)) == montrees[1:]
+
+
+def test_la_limite_suivie_est_celle_de_l_entreprise(client, dossier):
+    _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages.")
+    corps = _corps(client.get(URL).json()["parties"])
+    client.put(URL, json={**corps, "longueur": {"pages": 8, "dossier": 12}})
+    plan, limite = _redaction(dossier)
+    assert plan and (limite["pages"], limite["source"]) == (8, None)
+    # aucune limite retenue : un plan habituel que personne n'a validé ne compte pas, comme avant
+    client.put(URL, json={**corps, "longueur": {"pages": 0, "dossier": 12}})
+    assert _redaction(dossier) == (None, None)
+    # l'entreprise en donne une que le dossier n'a pas
+    dossier.query(PlanMemoire).delete()
+    dossier.query(ProjectDocument).filter_by(file_name="RC 2.pdf").delete()
+    dossier.commit()
+    client.put(URL, json={**corps, "longueur": {"pages": 15, "dossier": None}})
+    assert _redaction(dossier)[1]["pages"] == 15 and _suivi(dossier)
+
+
+def test_la_limite_se_dit_aussi_quand_le_plan_est_valide_ou_celui_de_l_acheteur(client, avec_cadre):
+    _piece(avec_cadre, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages.")
+    attendu = _cles(_suivi(avec_cadre))
+    assert _redaction(avec_cadre)[1]["pages"] == 12 and _parties(_suivi(avec_cadre))
+    client.post(URL + "/valider")
+    plan, limite = _redaction(avec_cadre)
+    assert limite["pages"] == 12 and _cles(plan) == attendu
+
+
+def test_les_references_cochees_d_avance_viennent_du_meme_plan(client, dossier):
+    projet = dossier.query(Project).filter(Project.id == PID).one()
+    assert references_du_plan(dossier, projet, "lot1") == (None, False)
+    _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages, avec vos références.")
+    assert references_du_plan(dossier, projet, "lot1")[0] is not None

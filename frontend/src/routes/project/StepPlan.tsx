@@ -378,7 +378,7 @@ export default function StepPlan({ project }: { project: Project }) {
 
         <DemandesEcartees demandes={ecartees} onRemettre={(c) => changer(basculerRetrait(parties, c))} onVoirSource={voir} />
 
-        <LongueurPlan dossier={vue.limite_dossier} choix={longueur} onChoisir={changerLongueur} onVoirSource={voir} />
+        <LongueurPlan dossier={vue.limite_dossier} choix={longueur} parties={gardees.length} onChoisir={changerLongueur} onVoirSource={voir} />
 
         {fichesProposees && (
           <SectionEtape titre="Ce que vous voulez dire, partie par partie">

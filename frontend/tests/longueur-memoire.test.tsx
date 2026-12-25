@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
-import { carteLongueur, phraseLongueur, type LimitePages, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { carteLongueur, phraseLongueur, resteDeLaPlace, type LimitePages, type LongueurMemoire } from '@/lib/longueurMemoire'
 import { versLeDossier, type SourcePlan } from '@/lib/planMemoire'
 import StepExport from '@/routes/project/StepExport'
 import StepMemoire from '@/routes/project/StepMemoire'
@@ -14,7 +14,7 @@ import { lire, sansCommentaires } from './outils/sources'
 const RC: SourcePlan = { type: 'champ', document: 'RC', page: 7, extrait: 'Le mémoire technique ne dépassera pas 20 pages.' }
 const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, ...plus })
 const longueur = (plus: Partial<LongueurMemoire> = {}): LongueurMemoire =>
-  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, ...plus })
+  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, dessins_retires: [], ...plus })
 const TROP = { pages: 26, pages_comptees: 25, limite_pages: limite({ precision: 'hors page de garde' }), depassement: '25 pages pour 20 au plus, hors page de garde' }
 /** Le dossier ne dit rien. */
 const LIBRE = { limite_pages: null, limite_dossier: null }
@@ -56,6 +56,22 @@ test('la case de Rédiger : « Prêt » dans la limite, « À vérifier » au-de
   assert.deepEqual(vus, [RC])
 })
 
+test('les dessins laissés de côté dans un mémoire très court : dits dans la case, après la limite, et là seulement', () => {
+  const courte = (...dessins_retires: string[]) => longueur({ pages: 7, pages_comptees: 7, limite_pages: limite({ pages: 8 }), dessins_retires })
+  const dit = (...dessins: string[]) => carteLongueur(courte(...dessins), false).detail?.replace(/\u00a0/g, ' ')
+  assert.equal(dit(), 'Limite du dossier : 8 pages.')
+  assert.equal(dit('la carte'), 'Limite du dossier : 8 pages. Pour garder la place au texte, Synorix a laissé de côté la carte.')
+  assert.equal(dit('la carte', 'le dessin des matériels', 'le plan d’installation'),
+    'Limite du dossier : 8 pages. Pour garder la place au texte, Synorix a laissé de côté la carte, le dessin des matériels et le plan d’installation.')
+  assert.equal(phraseLongueur(courte('la carte')).replace(/\u00a0/g, ' '), 'Limite du dossier : 8 pages.')
+})
+
+test('une partie brève ne s’étoffe que s’il reste un quart de la limite, dans les pages que l’acheteur compte', () => {
+  const reste = (pages: number, pages_comptees = pages, limite_pages: LimitePages | null = limite()) => resteDeLaPlace(longueur({ pages, pages_comptees, limite_pages }))
+  assert.deepEqual([reste(15), reste(16), reste(25), reste(17, 15), reste(60, 60, null)], [true, false, false, true, true])
+  assert.deepEqual([resteDeLaPlace(null), resteDeLaPlace(undefined)], [true, true])
+})
+
 test('« Voir dans le dossier » ouvre la pièce, à la page et à la phrase de la limite ; sans pièce, rien', () => {
   const vus: unknown[] = []
   const voir = versLeDossier((s) => vus.push(s))
@@ -87,6 +103,10 @@ test('Rédiger montre les pages comptées par le serveur, la limite et sa source
   ))
   assert.match(rediger({}), /Longueur .*18 pages .*Limite du dossier : 20 pages\. Source : RC · page 7 Voir dans le dossier/)
   assert.match(rediger(TROP), /26 pages .*25 pages pour 20 au plus, hors page de garde\./)
+  // les sections brèves ne se signalent que si le mémoire a la place de les étoffer
+  assert.match(rediger(LIBRE), /Références, sections brèves .*Deux contrôles faits sur le texte de ce mémoire\. .*Sections brèves/)
+  assert.match(rediger({}), /Contrôles du texte Références .*Un contrôle fait sur le texte de ce mémoire\./)
+  assert.doesNotMatch(rediger({}), /sections brèves/i)
 })
 
 test('Rédiger, avant la rédaction : la limite que le mémoire suivra, avec sa source', () => {

@@ -24,7 +24,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import { Squelette, SqueletteLignes } from '@/components/ui/squelette'
-import { carteLimite, carteLongueur, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { carteLimite, carteLongueur, resteDeLaPlace, type LongueurMemoire } from '@/lib/longueurMemoire'
 import { ETAT_A_VERIFIER, ETAT_PRET, versLeDossier, type SourcePlan, type VuePlan } from '@/lib/planMemoire'
 import type { Project, MemoireTechnique, MemoireContent, Reference } from '@/types'
 import { referencesRetrouvees, sectionsBreves } from '@/lib/memoireControles'
@@ -52,14 +52,17 @@ const MEMOIRE_GEN_STEPS: StepDescriptor[] = [
 
 const TITRE = 'Rédiger le mémoire'
 
-/** Le plan que la rédaction suivra. Celui de l'acheteur l'est même sans validation (services/plan_dossier, `plan_de_la_redaction`). */
+/** Le plan que la rédaction suivra. Celui de l'acheteur l'est même sans validation, comme tout plan dont le mémoire a une limite de pages
+ *  (services/plan_dossier, `_plan_suivi`). */
 function cartePlan(plan: VuePlan | null): CarteResume {
   if (!plan) return { libelle: 'Plan', valeur: 'Plan du modèle', detail: 'Le plan du modèle sera suivi.' }
   const n = plan.resume.parties
   const carte = { libelle: 'Plan', valeur: `${n} partie${n > 1 ? 's' : ''}`, etat: ETAT_A_VERIFIER }
   if (plan.plan_acheteur && !plan.plan_acheteur.suivi) return { ...carte, detail: 'Votre plan ne suit pas celui que l’acheteur demande.' }
   if (plan.valide) return { ...carte, etat: ETAT_PRET, detail: 'Plan validé\u00a0: la rédaction le suit.' }
-  return { ...carte, detail: `Plan non validé\u00a0: ${plan.chapitres.length > 0 ? 'la rédaction suivra quand même ses chapitres' : 'le plan du modèle sera suivi'}.` }
+  const suite = plan.chapitres.length > 0 ? 'la rédaction suivra quand même ses chapitres'
+    : plan.limite_pages ? 'la rédaction suivra quand même ses parties' : 'le plan du modèle sera suivi'
+  return { ...carte, detail: `Plan non validé\u00a0: ${suite}.` }
 }
 
 /** Les cartes de l'écran de préparation : le plan et la longueur que la rédaction suivra, le poids dans la note, ce qu'elle décompte. */
@@ -230,8 +233,8 @@ export default function StepMemoire({ project }: Props) {
     queryFn: async () => (await api.get<Reference[]>('/references')).data,
   })
   const breves = useMemo(
-    () => (displayContent ? sectionsBreves(displayContent, sectionsDuContenu(displayContent)) : []),
-    [displayContent],
+    () => (displayContent && resteDeLaPlace(comptesExport) ? sectionsBreves(displayContent, sectionsDuContenu(displayContent)) : null),
+    [displayContent, comptesExport],
   )
   const controleRefs = useMemo(
     () => (displayContent

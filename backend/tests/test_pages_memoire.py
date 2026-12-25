@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from services.docx_exporter import build_memoire_docx
-from services.pages_memoire import Pages, pages_du_memoire
+from services.docx_exporter import CARTE, build_memoire_docx
+from services.pages_memoire import Pages, pages_du_memoire, part_de_page
 from services.pdf_export import convertir_en_pdf, docx_to_pdf, soffice_available
 from services.pdf_lecture import lire_pages
 from services.structure_memoire import MODELE, numeroter
@@ -95,6 +95,13 @@ def test_ce_sont_celles_du_pdf():
         faits = [fils.submit(pages, 102, convertir_en_pdf), fils.submit(pages, 94, docx_to_pdf),
                  fils.submit(pages, 55, convertir_en_pdf, map_image=carte.getvalue(), map_caption=LEGENDE)]
         assert [f.result() for f in faits] == [COMPTES[102], COMPTES[94], AVEC_LA_CARTE[55]]
+
+
+def test_la_place_que_prend_un_dessin():
+    places = {graine: {v.nom: part_de_page(v) for v in _dessins(graine, _memoire(graine), images=False)} for graine in (1, 3)}
+    assert places[3].pop("gantt") == 1 and 0.1 < places[1].pop("gantt") < 0.4      # quarante semaines : une page en paysage, à lui seul
+    assert places[1] == places[3] and all(0.1 < place < 0.6 for place in places[1].values()) and len(places[1]) > 3
+    assert part_de_page(CARTE) == pytest.approx(0.38, abs=0.02)
 
 
 UN_TITRE = "\n### Un titre\n\nUn mot."

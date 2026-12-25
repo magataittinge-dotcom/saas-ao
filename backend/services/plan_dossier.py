@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Callable, Collection
-from functools import cache
 from itertools import chain
 from typing import Literal, Optional
 
@@ -179,32 +178,41 @@ def _lisible(project, enregistre: Optional[PlanMemoire]) -> Optional[list[dict]]
         return None
 
 
-def _plan_suivi(db: Session, project, lot: str, listes: Callable[[], list[dict]]) -> Optional[list[dict]]:
+def _plan_suivi(project, enregistre: Optional[PlanMemoire], annonces: Callable[[], tuple[list[dict], Optional[dict]]]) -> Optional[list[dict]]:
     """Le plan que suit la rédaction ; None : les 25 sections du modèle, comme avant le plan.
 
     Un plan validé est toujours suivi. Celui de l'acheteur l'est même sans validation (enregistré par chapitres, ou proposé quand rien
     n'est enregistré) : un mémoire hors du cadre demandé peut faire rejeter l'offre. Un plan habituel que l'entreprise n'a pas validé ne
-    compte pas. ``listes`` : ce que le dossier dit du mémoire, lu seulement si rien n'est enregistré."""
+    l'est que si le mémoire a une limite de pages, où les 25 sections se réduiraient à quelques phrases chacune. ``annonces`` : ce que le
+    dossier dit du mémoire (``_annonces``), lu seulement s'il le faut."""
+    plan = _lisible(project, enregistre)
+    if plan and (enregistre.valide_le or plan_memoire.chapitres_du_plan(plan)):
+        return plan
+    listes, limite = annonces()
+    if limite_retenue(limite, enregistre.longueur if enregistre else None):
+        return plan or _proposer(project, listes)
+    return None if plan else plan_chapitres.proposer(project.criteres_jugement, listes)
+
+
+def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
+                         retenues: Optional[Collection[str]] = None) -> tuple[Optional[list[dict]], Optional[dict]]:
+    """(le plan que suit la rédaction, tel que le générateur le lit, la limite de pages du mémoire). ``retenues`` : les références gardées
+    à l'étape « Rédiger »."""
     enregistre = plan_enregistre(db, project, lot)
-    if plan := _lisible(project, enregistre):
-        return plan if enregistre.valide_le or plan_memoire.chapitres_du_plan(plan) else None
-    return plan_chapitres.proposer(project.criteres_jugement, listes())
-
-
-def plan_de_la_redaction(db: Session, project, lot: str, exigences: list, retenues: Optional[Collection[str]] = None) -> Optional[list[dict]]:
-    """Le plan que suit la rédaction, tel que le générateur le lit. ``retenues`` : les références gardées à l'étape « Rédiger »."""
-    listes = cache(lambda: _annonces(db, project, lot, exigences)[0])
-    plan = _plan_suivi(db, project, lot, listes)
+    listes, du_dossier = _annonces(db, project, lot, exigences)
+    limite = limite_retenue(du_dossier, enregistre.longueur if enregistre else None)
+    plan = _plan_suivi(project, enregistre, lambda: (listes, du_dossier))
     if not plan:
-        return None
+        return None, limite
     return plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, project.criteres_jugement), _moyens(db, project, lot),
-                                       parties_des_listes(listes()), retenues)
+                                       parties_des_listes(listes), retenues), limite
 
 
 def references_du_plan(db: Session, project, lot: str) -> tuple[Optional[list[str]], bool]:
     """(les références que présente le plan suivi, il a une partie pour elles) : ce que l'étape « Rédiger » coche d'avance. None quand la
     rédaction ne suit aucun plan."""
-    plan = _plan_suivi(db, project, lot, lambda: _annonces(db, project, lot, exigences_pour_memoire(db, project, lot))[0])
+    plan = _plan_suivi(project, plan_enregistre(db, project, lot),
+                       lambda: _annonces(db, project, lot, exigences_pour_memoire(db, project, lot)))
     if not plan:
         return None, False
     return (plan_fiches.references_cochees(plan, _moyens(db, project, lot)),
