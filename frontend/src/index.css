@@ -865,11 +865,12 @@ p { text-wrap: pretty; }
   .source-panneau { animation: source-monte var(--dur-pop) var(--ease-survol) both; }
   .source-voile { animation: source-voile var(--dur-survol) var(--ease-survol) both; }
 }
-/* « Voir dans le dossier » depuis le mémoire : le panneau prend une colonne à droite (ordinateur) ; sous 1024 px
-   il est une feuille fixe et la colonne n'existe pas. */
+/* « Voir dans le dossier » depuis le plan et le mémoire : le panneau prend une colonne à droite (ordinateur), aussi haute que
+   l'écran qu'elle borde, sans quoi il ne pourrait pas suivre le défilement ; sous 1024 px il est une feuille fixe et la
+   colonne n'existe pas. */
 .memoire-source-colonne { display: contents; }
 @media (min-width: 1024px) {
-  .memoire-source-colonne { display: block; flex: 0 0 min(440px, 38vw); min-width: 0; }
+  .memoire-source-colonne { display: block; align-self: stretch; flex: 0 0 min(440px, 38vw); min-width: 0; }
 }
 @keyframes source-monte { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes source-voile { from { opacity: 0; } to { opacity: 1; } }

@@ -332,6 +332,7 @@ export default function StepPlan({ project }: { project: Project }) {
           : valideEtAJour ? <Message ton="succes">Le plan est validé : la rédaction le suivra, partie par partie.</Message> : undefined}
         resume={<BandeResume cartes={cartes} libelle="Résumé du plan" />}
         barre={<BarrePlan etat={etat} onValider={() => valider.mutate(parties)} onRediger={versRedaction} />}
+        panneau={source.panneau}
       >
         {resume.sous_criteres_total > 0 && vue.a_couvrir.length > 0 && (
           <SectionEtape
@@ -425,7 +426,6 @@ export default function StepPlan({ project }: { project: Project }) {
           onCancel={() => setASupprimer(null)}
         />
       )}
-      {source.panneau}
     </>
   )
 }
