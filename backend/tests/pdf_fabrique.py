@@ -76,6 +76,22 @@ def pdf_texte(
             pdf.close()
 
 
+def pdf_lignes(*lignes: tuple[str, float, float]) -> bytes:
+    """Une page dont les lignes ``(texte, x, y)`` s'écrivent dans le fichier dans l'ordre donné, où qu'elles soient sur la page."""
+    with VERROU_PDFIUM:
+        pdf = pdfium.PdfDocument.new()
+        try:
+            police = pdfium_c.FPDFText_LoadStandardFont(pdf, b"Helvetica")
+            page = pdf.new_page(*A4)
+            for texte, x, y in lignes:
+                pdfium_c.FPDFPage_InsertObject(page, _objet_texte(pdf, police, texte, x, y))
+            page.gen_content()
+            page.close()
+            return _enregistrer(pdf)
+        finally:
+            pdf.close()
+
+
 def ecrire_pdf(chemin: Path, pages: list[str], **options) -> Path:
     """Écrit le PDF de ``pdf_texte(pages, **options)`` dans ``chemin`` et le rend."""
     chemin = Path(chemin)

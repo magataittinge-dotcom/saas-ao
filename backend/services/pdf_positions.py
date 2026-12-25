@@ -87,19 +87,22 @@ class PageTexte(NamedTuple):
     """Le texte d'une page, sans aucun objet PDFium."""
 
     index: int               # 0 = première page
-    texte: str               # un caractère par index de PDFium ; masqués : U+0000
+    texte: str               # un caractère par index de PDFium, dans l'ordre de lecture ; masqués : U+0000
     flux: str                # lettres et chiffres normalisés
     origine: array           # origine[k] : index (dans texte) du caractère du flux[k]
     rotation: int            # 0, 90, 180 ou 270 (sens des aiguilles d'une montre)
     largeur: float           # cadre visible non tourné, en points PDF
     hauteur: float
+    indices: Optional[array] = None      # indices[k] : l'index de PDFium de texte[k] ; None : k
 
 
 def _lire_page(page, textpage, masques: frozenset, index: int) -> PageTexte:
     """Sous le verrou : texte par caractère, flux, rotation et taille du cadre."""
     brut = pdf_lecture.pdfium_c.FPDFText_GetUnicode
     morceaux: list[str] = []
-    for i in range(textpage.count_chars()):
+    rangees = pdf_lecture.lignes_en_ordre(page, textpage, masques)
+    indices = array("i", (i for ligne in rangees for i in range(ligne.debut, ligne.fin))) if rangees else None
+    for i in indices or range(textpage.count_chars()):
         if i in masques:
             morceaux.append(MASQUE)
             continue
@@ -109,17 +112,17 @@ def _lire_page(page, textpage, masques: frozenset, index: int) -> PageTexte:
     flux, origine = forme_flux(texte)
     gauche, bas, droite, haut = page.get_cropbox()
     return PageTexte(index, texte, flux, origine, int(page.get_rotation()) % 360,
-                     float(droite - gauche), float(haut - bas))
+                     float(droite - gauche), float(haut - bas), indices)
 
 
-def _boites(page, textpage, masques: frozenset, a: int, b: int, texte: str) -> list[list[float]]:
+def _boites(page, textpage, masques: frozenset, a: int, b: int, texte: str, indices: Optional[array] = None) -> list[list[float]]:
     """Sous le verrou : un rectangle (fractions) par ligne pour les caractères a..b."""
     gauche, bas, droite, haut = page.get_cropbox()
     largeur, hauteur = (droite - gauche) or 1.0, (haut - bas) or 1.0
     lignes: list[list[float]] = []
     precedent: Optional[list[float]] = None
-    for i in range(max(a, 0), min(b, len(texte) - 1) + 1):
-        car = texte[i]
+    for k in range(max(a, 0), min(b, len(texte) - 1) + 1):
+        car, i = texte[k], indices[k] if indices else k
         if car.isspace() or car in (CESURE, MASQUE) or i in masques:
             continue
         try:
@@ -217,7 +220,7 @@ class LecturePdf:
         try:
             rects, _lourde = pdf_lecture._avec_page(
                 self._pdf, index,
-                lambda page, textpage, masques: _boites(page, textpage, masques, a, b, lue.texte))
+                lambda page, textpage, masques: _boites(page, textpage, masques, a, b, lue.texte, lue.indices))
         except PdfIllisible:
             return []
         return rects
