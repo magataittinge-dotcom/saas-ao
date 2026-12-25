@@ -5,13 +5,14 @@ import { FileText } from 'lucide-react'
 import { api } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { messageErreur } from '@/lib/erreurs'
+import { FORMATS_REDIGES, NOMS_REDIGES } from '@/lib/formatsDepot'
 import { Bouton } from '@/components/ui/bouton'
 import { Champ } from '@/components/ui/champ'
 import { Dialogue } from '@/components/ui/dialogue'
 import { Message } from '@/components/ui/message'
 import type { MemoireConfig } from '@/types'
 
-// Import d'un mémoire déjà rédigé (.docx ou .pdf) : Synorix pré-remplit le profil, l'utilisateur vérifie avant d'enregistrer.
+// Import d'un mémoire déjà rédigé : Synorix pré-remplit le profil, l'utilisateur vérifie avant d'enregistrer.
 // Le Dialogue du système porte le portail, le voile, Échap et le piège de focus (l'ancienne fenêtre `fixed`, posée dans
 // une section animée, se plaçait dans la section et non sur l'écran).
 
@@ -20,11 +21,6 @@ export interface ImportDialogProps {
   onClose: () => void
   onImported: (extracted: Partial<MemoireConfig>, count: number) => void
 }
-
-const FORMATS = {
-  'application/pdf': ['.pdf'],
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
-} as const
 
 export function ImportDialog({ ouvert, onClose, onImported }: ImportDialogProps) {
   const [file, setFile] = useState<File | null>(null)
@@ -51,13 +47,13 @@ export function ImportDialog({ ouvert, onClose, onImported }: ImportDialogProps)
   })
 
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    accept: FORMATS,
+    accept: FORMATS_REDIGES,
     multiple: false,
     noClick: true,
     noKeyboard: true,
     disabled: isPending,
     onDrop: (acceptes) => { if (acceptes[0]) { setFile(acceptes[0]); setError(null) } },
-    onDropRejected: () => setError('Ce format n’est pas lu : déposez un fichier Word (.docx) ou PDF.'),
+    onDropRejected: () => setError(`Ce format n’est pas lu\u00a0: déposez un fichier ${NOMS_REDIGES}.`),
   })
 
   return (
@@ -83,7 +79,7 @@ export function ImportDialog({ ouvert, onClose, onImported }: ImportDialogProps)
             <span className="chiffres shrink-0 font-normal text-fg-3">{Math.max(1, Math.round(file.size / 1024))} Ko</span>
           </p>
         ) : (
-          <p className="text-sm text-fg-2">Glissez le fichier dans cette fenêtre, ou choisissez-le. Word (.docx) ou PDF.</p>
+          <p className="text-sm text-fg-2">Glissez le fichier dans cette fenêtre, ou choisissez-le. {NOMS_REDIGES}.</p>
         )}
         <Bouton variante="secondaire" onClick={open} disabled={isPending}>{file ? 'Choisir un autre fichier' : 'Choisir un fichier'}</Bouton>
       </div>

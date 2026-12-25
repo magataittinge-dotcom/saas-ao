@@ -45,8 +45,8 @@ def faux_modele(monkeypatch):
             return SimpleNamespace(content=[SimpleNamespace(text=etat["reponse"])], usage=USAGE)
 
     class _Processeur:
-        def extract(self, content, filename):
-            return etat["texte"], {}
+        def extract_ex(self, content, filename):
+            return etat["texte"], None, None
     monkeypatch.setattr(anthropic, "Anthropic", _Faux)
     monkeypatch.setattr(document_processor, "DocumentProcessor", _Processeur)
     return etat

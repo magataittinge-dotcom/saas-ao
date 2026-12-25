@@ -3,14 +3,20 @@ sources, import d'un mémoire) passent par le processus pdfium (services/pdfium_
 mémoire, délai, et jamais de relecture dans l'API d'un fichier qui vient de faire tomber le processus."""
 from __future__ import annotations
 
+import io
+
+import docx
 import httpx
 import pytest
 from httpx import ASGITransport
 
 from services import extraction_processus as ep
 from services import pdfium_processus as pp
+from tests.odt_fabrique import odt, paragraphe
 from tests.pdf_fabrique import ecrire_pdf, pdf_texte
 from tests.test_pdf_bombe_pypdf import _pdf_bombe
+from tests.test_pdfium_landlock import needs_landlock
+from tests.word97_fabrique import word97
 
 
 @pytest.fixture(autouse=True)
@@ -115,19 +121,72 @@ def _client_import(db_session, test_org, test_user):
     return httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://t")
 
 
+def _docx(texte):
+    document = docx.Document()
+    document.add_paragraph(texte)
+    flux = io.BytesIO()
+    document.save(flux)
+    return flux.getvalue()
+
+
+PRESENTATION = "Notre entreprise fictive intervient sur des chantiers de ravalement depuis vingt ans. " * 3
+MEMOIRES = {"memoire.pdf": lambda: pdf_texte([PRESENTATION]), "memoire.docx": lambda: _docx(PRESENTATION),
+            "Mémoire 2009.DOC": lambda: word97(PRESENTATION), "memoire.odt": lambda: odt(paragraphe(PRESENTATION))}
+
+
+@pytest.mark.parametrize("isole", ["aucun", pytest.param("auto", marks=needs_landlock)])
+@pytest.mark.parametrize("nom", MEMOIRES)
 @pytest.mark.asyncio
-async def test_import_d_un_pdf_passe_par_le_processus(db_session, test_org, test_user, appels, monkeypatch):
+async def test_import_d_un_memoire_lu_par_le_processus(db_session, test_org, test_user, appels, monkeypatch, nom, isole):
+    """Sous les règles du serveur (« auto »), le processus n'ouvre que les dossiers de pièces : un mémoire en PDF, passé par un fichier
+    de /tmp, n'y était jamais lu."""
     from routers import memoire_config as mc
-    contenu = pdf_texte(["Notre entreprise fictive intervient sur des chantiers de ravalement depuis vingt ans. " * 3])
+    monkeypatch.setenv("SYNORIX_PDFIUM_LANDLOCK", isole)
+    lus = []
 
     async def faux_extract(self, texte):
+        lus.append(texte)
         return {"champ": "v"}
 
     monkeypatch.setattr(mc.MemoireImporter, "extract", faux_extract)
     async with _client_import(db_session, test_org, test_user) as c:
-        r = await c.post("/api/memoire-config/import", files={"file": ("memoire.pdf", contenu, "application/pdf")})
+        r = await c.post("/api/memoire-config/import", files={"file": (nom, MEMOIRES[nom](), "application/octet-stream")})
     assert r.status_code == 200, r.text
-    assert appels == ["extraire_fichier"]
+    assert "ravalement depuis vingt ans" in " ".join(lus[0].split())
+    assert appels == ["lire_un_fichier"]
+
+
+@pytest.mark.parametrize("par_octets", [True, False])
+def test_un_fichier_se_lit_page_par_page_ou_d_un_seul_tenant(tmp_path, appels, par_octets):
+    contenus = {"DC1.PDF": pdf_texte(["Une", "", "Trois", "Quatre"]), "DC1.docx": _docx("Candidat"), "abime.pdf": b"%PDF-1.4 rien", "abime.odt": b"PK rien"}
+    sources = dict(contenus)
+    if not par_octets:
+        for nom in contenus:
+            sources[nom] = tmp_path / nom
+            sources[nom].write_bytes(contenus[nom])
+    assert [page.strip() for page in ep.pages_du_fichier(sources["DC1.PDF"], "DC1.PDF", 3)] == ["Une", "", "Trois"]
+    assert ep.pages_du_fichier(sources["DC1.docx"], "DC1.docx", 3) == ["Candidat"]
+    assert ep.pages_du_fichier(sources["abime.pdf"], "abime.pdf") == ep.pages_du_fichier(sources["abime.odt"], "abime.odt") == []
+    assert appels == ["lire_un_fichier"] * 4
+
+
+@pytest.mark.asyncio
+async def test_un_serveur_occupe_demande_de_reessayer(db_session, test_org, test_user, monkeypatch):
+    def occupe(*a, **k):
+        raise pp.TravailPdfiumEchoue("attente")
+    monkeypatch.setattr(ep, "pages_du_fichier", occupe)
+    async with _client_import(db_session, test_org, test_user) as c:
+        r = await c.post("/api/memoire-config/import", files={"file": ("memoire.pdf", pdf_texte(["Texte"]), "application/pdf")})
+    assert (r.status_code, r.headers["Retry-After"]) == (503, "5") and "Réessayez" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_un_memoire_scanne_ou_protege_se_refuse_en_disant_quoi_faire(db_session, test_org, test_user, appels):
+    async with _client_import(db_session, test_org, test_user) as c:
+        for nom, contenu in (("scan.pdf", pdf_texte(["", ""])), ("abime.pdf", b"%PDF-1.4 rien"), ("protege.doc", word97("Texte. " * 50, chiffre=True))):
+            r = await c.post("/api/memoire-config/import", files={"file": (nom, contenu, "application/octet-stream")})
+            assert r.status_code == 422 and "enregistré depuis votre traitement de texte" in r.json()["detail"], (nom, r.text)
+    assert appels == ["lire_un_fichier"] * 3
 
 
 @pytest.mark.asyncio

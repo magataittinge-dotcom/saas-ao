@@ -4,14 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, rendre_connexion
 from models.user import User
 from models.memoire_config import MemoireConfig
 from schemas.memoire_config import MemoireConfigResponse, MemoireConfigUpdate
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services import extraction_processus, plafonds_ia
-from services.document_processor import DocumentProcessor
+from services.document_processor import EXTENSIONS_TEXTE
 from services.rate_limit import limiter
 from services.pdfium_processus import TravailPdfiumEchoue
 from services.ai.memoire_importer import MemoireImporter
@@ -167,25 +167,24 @@ def get_memoire_config_stats(
 # photos pèse de 2 à 30 Mo en DOCX ou en PDF ; 50 Mo couvre les plus illustrés.
 # Son texte est extrait en mémoire : le plafond borne aussi la mémoire de la
 # requête (avant : aucun plafond).
-_IMPORT_EXTENSIONS = frozenset({".docx", ".pdf"})
 _IMPORT_MAX_SIZE = 50 * 1024 * 1024
+_IMPORT_EXTENSIONS = frozenset({".pdf", *EXTENSIONS_TEXTE})
 
 
-def _texte_pdf_importe(content: bytes, filename: str) -> str:
-    """Texte d'un PDF d'import lu dans le processus pdfium ; un échec du travail devient un 422/503
-    en clair (le fichier n'est jamais relu dans l'API)."""
-    import tempfile
-    with tempfile.NamedTemporaryFile(suffix=".pdf") as tmp:
-        tmp.write(content)
-        tmp.flush()
-        try:
-            return extraction_processus.texte_pdf(tmp.name, filename)
-        except TravailPdfiumEchoue as e:
-            if e.raison == "attente":
-                raise HTTPException(status_code=503, detail="Le serveur lit d'autres documents. Réessayez dans quelques instants.",
-                                    headers={"Retry-After": "5"}) from None
-            raise HTTPException(status_code=422, detail="Ce PDF n'a pas pu être lu (fichier très volumineux ou non standard). "
-                                                       "Le format Word est accepté.") from None
+async def texte_du_memoire(request: Request, file: UploadFile) -> str:
+    """Le texte d'un ancien mémoire déposé, contrôlé puis lu hors de l'API ; un échec de la lecture devient un 422 ou un 503 en clair."""
+    regle = RegleDepot(_IMPORT_EXTENSIONS, _IMPORT_MAX_SIZE, "PDF, DOCX, DOC ou ODT")
+    with await recevoir_fichier(request, file, regle) as recu:
+        contenu = await recu.octets()
+    try:
+        pages = await asyncio.to_thread(extraction_processus.pages_du_fichier, contenu, file.filename)
+    except TravailPdfiumEchoue as e:
+        if e.raison == "attente":
+            raise HTTPException(status_code=503, detail="Le serveur lit d'autres documents. Réessayez dans quelques instants.",
+                                headers={"Retry-After": "5"}) from None
+        raise HTTPException(status_code=422, detail="Ce fichier n'a pas pu être lu (très volumineux ou non standard). Enregistrez-le de "
+                                                   "nouveau en Word ou en PDF, puis redéposez-le.") from None
+    return "\n\n".join(page for page in pages if page)
 
 
 @router.post("/import", dependencies=[Depends(exiger_budget_ia)])
@@ -196,25 +195,16 @@ async def import_memoire(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """Extract structured data from an existing mémoire technique (.docx or .pdf).
+    """Ce qu'un mémoire technique déjà rédigé (PDF, Word, OpenDocument) dit de l'entreprise.
 
     S-01 — plafonné par organisation et par jour (`IMPORT_MEMOIRE_MAX_PAR_JOUR`), compté avant l'appel au modèle ;
     le coût de l'appel est inscrit dans `couts_ia`, même si la réponse n'a pas pu être lue."""
     plafonds_ia.verifier(db, user.organization_id, plafonds_ia.ACTION_IMPORT)
-    filename = file.filename or ""
-    regle = RegleDepot(_IMPORT_EXTENSIONS, _IMPORT_MAX_SIZE, "DOCX ou PDF")
-    with await recevoir_fichier(request, file, regle) as recu:
-        content = await recu.octets()
-    processor = DocumentProcessor()
-    # R8 — extraction docx/pdf hors event-loop (WSL2). Un PDF déposé est lu dans le processus pdfium
-    # (plafond de mémoire, délai), pas dans l'API.
-    if filename.lower().endswith(".pdf") and extraction_processus.actif():
-        text = await asyncio.to_thread(_texte_pdf_importe, content, filename)
-    else:
-        text, _ = await asyncio.to_thread(processor.extract, content, filename)
-
-    if not text or len(text.strip()) < 100:
-        raise HTTPException(status_code=422, detail="Impossible d'extraire le texte du document")
+    rendre_connexion(db)        # la lecture du fichier peut durer : la connexion ne l'attend pas
+    text = await texte_du_memoire(request, file)
+    if len(text.strip()) < 100:
+        raise HTTPException(status_code=422, detail="Ce fichier n'a pas assez de texte à lire (scan, image ou fichier protégé). Déposez "
+                                                   "votre mémoire en Word, ou en PDF enregistré depuis votre traitement de texte.")
 
     plafonds_ia.verifier(db, user.organization_id, plafonds_ia.ACTION_IMPORT)
     plafonds_ia.inscrire(db, user, plafonds_ia.ACTION_IMPORT)

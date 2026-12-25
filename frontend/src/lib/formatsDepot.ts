@@ -2,15 +2,21 @@
 import type { FileRejection } from 'react-dropzone'
 import { enumerer } from '@/lib/depotDossier'
 
-/** Les formats que le serveur lit (`_ALLOWED_EXTENSIONS`, routers/projects.py). */
-export const FORMATS_ACCEPTES = {
+/** Un document rédigé, comme l'ancien mémoire qu'on importe (`_IMPORT_EXTENSIONS`, routers/memoire_config.py). */
+export const FORMATS_REDIGES = {
   'application/pdf': ['.pdf'],
   'application/msword': ['.doc'],
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+  'application/vnd.oasis.opendocument.text': ['.odt'],
+}
+export const NOMS_REDIGES = 'PDF, Word ou OpenDocument'
+
+/** Les formats que le serveur lit (`_ALLOWED_EXTENSIONS`, routers/projects.py). */
+export const FORMATS_ACCEPTES = {
+  ...FORMATS_REDIGES,
   'application/vnd.ms-excel': ['.xls'],
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
   'application/vnd.ms-excel.sheet.macroEnabled.12': ['.xlsm'],
-  'application/vnd.oasis.opendocument.text': ['.odt'],
   'application/vnd.oasis.opendocument.spreadsheet': ['.ods'],
   'application/zip': ['.zip'],
   'application/x-zip-compressed': ['.zip'],

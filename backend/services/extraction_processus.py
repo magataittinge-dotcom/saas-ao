@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Callable, Optional, Tuple
+from typing import Callable, Optional, Tuple, Union
 
 from services import pdfium_processus
 
@@ -45,9 +45,9 @@ def actif() -> bool:
     return os.environ.get("SYNORIX_EXTRACTION_PROCESSUS", "1").strip() != "0"
 
 
-def delai_extraction_s(chemin: str) -> float:
+def delai_extraction_s(source: Union[str, bytes]) -> float:
     try:
-        mo = os.path.getsize(chemin) / (1024 * 1024)
+        mo = (len(source) if isinstance(source, bytes) else os.path.getsize(source)) / (1024 * 1024)
     except OSError:
         mo = 0.0
     return min(DELAI_MAX_S, DELAI_BASE_S + DELAI_PAR_MO_S * mo)
@@ -121,12 +121,30 @@ def pages_pdf(chemin, max_pages: Optional[int] = None) -> list:
         attente_s=pdfium_processus.attente_extraction_s(), lot=True)
 
 
-def texte_pdf(chemin, nom: str) -> str:
-    """Texte complet d'un PDF déposé (import d'un mémoire existant), lu dans le processus pdfium."""
+def lire_un_fichier(source: Union[str, bytes], nom: str, max_pages: Optional[int]) -> list:
+    """Exécuté dans le processus pdfium : le texte de chaque page d'un PDF, celui d'un Word ou d'un tableur d'un seul tenant.
+    [] : ce fichier ne se lit pas (abîmé, protégé)."""
+    from services import document_processor, pdf_lecture
+
+    if nom.lower().endswith(".pdf"):
+        try:
+            return pdf_lecture.lire_document(source, max_pages).pages
+        except pdf_lecture.PdfIllisible:
+            return []
+    texte = document_processor.DocumentProcessor().extract_ex(source, nom)[0]
+    return [texte] if texte else []
+
+
+def pages_du_fichier(source, nom: str, max_pages: Optional[int] = None, attente_s: Optional[float] = None) -> list:
+    """``lire_un_fichier`` pour un fichier dont le client attend la lecture (mémoire importé, formulaire rempli), hors de l'API quel
+    que soit son format. ``source`` : ses octets, ou son chemin SOUS ``uploads``, le seul dossier de pièces que le processus ait le
+    droit de lire. Lève ``pdfium_processus.TravailPdfiumEchoue`` : l'appelant ne relit JAMAIS le fichier dans l'API."""
+    source = source if isinstance(source, bytes) else str(source)
+    if not actif():
+        return lire_un_fichier(source, nom, max_pages)
     return pdfium_processus.executer(
-        extraire_fichier, str(chemin), nom, "",
-        delai_s=delai_extraction_s(str(chemin)),
-        attente_s=pdfium_processus.attente_interactive_s())[0]
+        lire_un_fichier, source, nom, max_pages, delai_s=delai_extraction_s(source),
+        attente_s=pdfium_processus.attente_interactive_s() if attente_s is None else attente_s)
 
 
 def avertissement_travail(nom: str, echec: "pdfium_processus.TravailPdfiumEchoue") -> str:

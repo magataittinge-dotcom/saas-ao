@@ -69,14 +69,13 @@ def _clear_overrides():
     app.dependency_overrides.clear()
 
 
-# ─── 1. POST /api/memoire-config/import → DocumentProcessor.extract ───────────
+# ─── 1. POST /api/memoire-config/import → extraction_processus.pages_du_fichier
 
 def test_memoire_import_parse_runs_off_loop(db_session, test_org, test_user, monkeypatch):
     from routers import memoire_config as mc
 
     record = []
-    monkeypatch.setattr(mc.DocumentProcessor, "extract",
-                        _loop_probe(record, ("x" * 200, {})))
+    monkeypatch.setattr(mc.extraction_processus, "pages_du_fichier", _loop_probe(record, ["x" * 200]))
     monkeypatch.setattr(mc.MemoireImporter, "extract", _make_async({"champ": "v"}))
 
     _override_auth(test_user)
@@ -89,7 +88,7 @@ def test_memoire_import_parse_runs_off_loop(db_session, test_org, test_user, mon
         _clear_overrides()
 
     assert resp.status_code == 200, resp.text
-    assert record == ["worker"], f"extract a tourné sur {record} (attendu ['worker'])"
+    assert record == ["worker"], f"la lecture a tourné sur {record} (attendu ['worker'])"
 
 
 # ─── 2. GET /api/files/view/... : « highlight » (T11, retrait de PyMuPDF) ─────
