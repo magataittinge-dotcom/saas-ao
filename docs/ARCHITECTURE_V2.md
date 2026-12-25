@@ -199,7 +199,7 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 | Step | Model | Estimated cost |
 |---|---|---|
 | 1 — Upload | aucun (classement et étiquetage déterministes) | €0 |
-| 2 — Lots | déterministe ; Sonnet 4.6 seulement en filet sur échec objectif (`services/ai/lot_fallback.py`) | €0 (filet : quelques centimes) |
+| 2 — Lots | déterministe (`services/lot_detector.py` : tableaux du règlement, une rangée ou une cellule par ligne, liste sous la phrase qui l'annonce, « Lot 1 : … », tableaux de prix, noms des pièces) ; Sonnet 4.6 seulement en filet sur échec objectif (`services/ai/lot_fallback.py`) | €0 (filet : quelques centimes) |
 | 3 — AI Analysis | Sonnet 4.6 | €0.40 |
 | 4 — Memo | Sonnet 5.5 | ~€0.50† |
 | 5 — Verification | Déterministe 0 € (score conformité, dates, DPGF, signatures, rapprochement exigences ↔ pièces : `services/ai/checklist_matcher.py`, « pure Python, no AI call ») | €0 |

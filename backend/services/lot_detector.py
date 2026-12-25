@@ -59,9 +59,10 @@ _LOT_TABLE_ROW_ALPHA = re.compile(r'^\s*([A-Z])\s{1,6}(?![-–—])(\S.+)')
 # Pas de lettre après lot : « PAR LOTS SEPARES » ne doit pas se décomposer en
 # « Lot » + « S » (fantôme « Lot S » constaté sur le RC Gueux). « LOT1 » en est un.
 # Une tranche (ferme, optionnelle) n'est PAS un lot : deux notions distinctes.
+# Se cherche ligne par ligne : « capacité financière du candidat Lot ⏎ 1 Déclarations de banques » ne nomme pas le lot 1.
 _LOT_LINE = re.compile(
-    r'(?:^|[\s\-–—:])lot(?![^\W\d_])\s*[nN°º]*\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|[A-Za-z])\b[^\n]{0,80}',
-    re.IGNORECASE | re.MULTILINE,
+    r'(?:^|[\s\-–—:])lot(?![^\W\d_])\s*(?:num[eé]ro|[nN°º]*)\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|[A-Za-z])\b.{0,80}',
+    re.IGNORECASE,
 )
 # Tableau PDF aplati VERTICALEMENT (format réel RC Gueux) :
 #   LOT ⏎ INTITULE ⏎ 01 ⏎ Démolition… ⏎ 02 ⏎ Etanchéité…
@@ -242,7 +243,7 @@ def _intitule(texte: str) -> str:
     """La désignation d'un lot telle qu'elle s'affiche, jusque sur la page de garde du mémoire : entière et seule ; au-delà de
     120 caractères, coupée au dernier mot et finie par « … »."""
     libelle = _sans_colonnes(texte).strip(' :—–-')
-    entre_guillemets = re.fullmatch(r'[«“"]\s*([^«»“”"]+?)\s*[»”"]', libelle)
+    entre_guillemets = re.fullmatch(r'[«“"(]\s*([^«»“”"()]+?)\s*[»”")]', libelle)
     libelle = entre_guillemets.group(1) if entre_guillemets else libelle
     return abreger(libelle[:1].upper() + libelle[1:], _INTITULE_MAX)
 
@@ -618,20 +619,29 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
 
 # ─── Text detection ────────────────────────────────────────────────────────────
 
-_ENTETE_LOT = re.compile(r'^\s*(?:(?:num[eé]ro|n[°o]\.?)\s*)?lots?\s*(?:n[°o]\.?)?\s*$', re.IGNORECASE)
-_ENTETE_INTITULE = re.compile(r'^\s*(?:intitul[eé]s?|d[eé]signations?|libell[eé]s?|objet)\b', re.IGNORECASE)
+# Les deux colonnes qui font un tableau des lots : le numéro (« N° du lot », « Lot(s) », « Lot n° ») et l'intitulé (« Désignation »,
+# « Corps d'état »…), dans l'un ou l'autre ordre ; « N° | Désignation du lot » en est un aussi. Rien d'autre que des titres de colonnes :
+# une phrase n'ouvre pas un tableau.
+_COLONNE_NUMERO = r"(?:(?:num[eé]ros?|n[°ºo]s?\.?)\s?(?:d(?:e|u|es)\s)?lots?|lots?\s?(?:\(s\))?\s?(?:n[°ºo]s?\.?)?)"
+_COLONNE_INTITULE = r"(?:intitul[eé]s?|d[eé]signations?|libell[eé]s?|d[eé]nominations?|descriptions?|natures?|objets?|travaux|corps\sd\W?\s?[eé]tats?)"
+_AUTRE_ENTETE = r"(?:(?:codes?\s)?cpv|(?:montants?|estimations?)(?:\s[^\s.;:?!]+){0,2})"      # entre les deux : « Lot | CPV | Désignation »
+_ENTETE_DU_TABLEAU = re.compile(
+    rf"(?:{_COLONNE_NUMERO}[ |]+(?:{_AUTRE_ENTETE}[ |]+)?{_COLONNE_INTITULE}|(?:num[eé]ro|n[°ºo]|r[eé]f(?:[eé]rence)?)\s?\.?[ |]+(?:{_COLONNE_INTITULE}\s(?:d(?:e|u|es)\s)?)?lots?"
+    rf"|{_COLONNE_INTITULE}(?:\sd(?:e|u|es)\slots?)?[ |]+{_COLONNE_NUMERO})(?!\w)[^.;:?!]{{0,80}}",
+    re.IGNORECASE,
+)
 
 
-def _entete_vertical(scan_lines: List[str]) -> Optional[int]:
-    """Index de la première ligne qui suit l'en-tête « LOT ⏎ INTITULE » (dans l'un ou
-    l'autre ordre), ou None. Sans cet en-tête, une suite « 1 ⏎ OBJET… ⏎ 2 ⏎ CONDITIONS… »
-    est un sommaire, pas le tableau des lots."""
-    for i in range(len(scan_lines) - 1):
-        a, b = scan_lines[i], scan_lines[i + 1]
-        if (_ENTETE_LOT.match(a) and _ENTETE_INTITULE.match(b)) or \
-                (_ENTETE_INTITULE.match(a) and _ENTETE_LOT.match(b)):
-            return i + 2
-    return None
+def _apres_les_entetes(lignes: List[str]) -> List[int]:
+    """La ligne qui suit chaque en-tête du tableau des lots, écrit sur une ligne ou une cellule par ligne (trois au plus). Sans cet en-tête,
+    une suite « 1 ⏎ OBJET… ⏎ 2 ⏎ CONDITIONS… » est un sommaire. Il y en a un par page quand le tableau en couvre plusieurs."""
+    courtes = [" ".join(ligne.split()) if len(ligne) <= 160 else "." for ligne in lignes]
+    fins = []
+    for i in range(len(courtes)):
+        fin = next((i + k for k in (1, 2, 3) if courtes[i] and _ENTETE_DU_TABLEAU.fullmatch(" ".join(courtes[i:i + k]).strip())), None)
+        if fin is not None:
+            fins.append(fin)
+    return fins
 
 
 def _suite_d_intitule(label: str) -> bool:
@@ -672,16 +682,12 @@ def _avec_la_suite(label: str, lignes: List[str], debut: int, suivant: Optional[
     return label
 
 
-def _paires_verticales(scan_lines: List[str]) -> List[tuple]:
-    """(numéro, intitulé, index de la ligne du libellé) du tableau « vertical » des lots.
+def _paires_verticales(scan_lines: List[str], debut: int) -> List[tuple]:
+    """(numéro, intitulé, index de la ligne du libellé) des lots écrits une cellule par ligne, sous l'en-tête qui finit avant `debut`.
 
-    Conditions : en-tête « LOT / INTITULE » ; numéros croissants (un saut est permis
-    si la rangée suit immédiatement), au moins trois rangées. Tolère, entre deux rangées, un intitulé sur deux lignes et
-    quelques lignes de saut de page (en-tête ou pied de page, numéro de page) : on
-    reprend à la rangée suivante."""
-    debut = _entete_vertical(scan_lines)
-    if debut is None:
-        return []
+    Conditions : numéros croissants (un saut est permis si la rangée suit immédiatement), au moins trois rangées, ou les seuls lots 1
+    et 2. Tolère, entre deux rangées, un intitulé sur deux lignes et quelques lignes de saut de page (en-tête ou pied de page, numéro de
+    page) : on reprend à la rangée suivante."""
     n = len(scan_lines)
 
     def rangee(i: int):
@@ -725,10 +731,10 @@ def _paires_verticales(scan_lines: List[str]) -> List[tuple]:
         if suite is None:
             break
         i = suite
-    return pairs if len(pairs) >= 3 else []
+    return pairs if len(pairs) >= 3 or [int(numero) for numero, _, _ in pairs] == [1, 2] else []
 
 
-def _extract_description_excerpt(text: str, line_idx: int, lines: List[str]) -> str:
+def _extract_description_excerpt(line_idx: int, lines: List[str]) -> str:
     """Take a 250-char excerpt after the line at line_idx.
 
     Use case: when we just spotted "Lot 5 — Façade" we grab the next ~3
@@ -756,133 +762,164 @@ def _extract_description_excerpt(text: str, line_idx: int, lines: List[str]) -> 
     return excerpt
 
 
+# « 01 Gros œuvre », « 1 - Gros œuvre », « 1. Gros œuvre », « • 1) Gros œuvre ». Sous un en-tête sûr seulement : ailleurs, « 3. Durée du
+# marché » est un article.
+_RANGEE = re.compile(r'^[\s•*·–—-]*(\d{1,2})(?:\s{1,6}|\s?[.):–—-]\s{0,3})(\S.+)')
+# Le code CPV ou l'estimation, quand leur colonne vient avant celle de l'intitulé.
+_COLONNE_DEVANT = re.compile(
+    r'^[\s\-–—:|]*(?:(?:CPV\W{0,3})?\d{8}(?:-\d)?|\d{1,3}(?:[\s.]?\d{3}){0,3}(?:,\d{1,2})?\s?(?:€|euros?\b)(?:\s?H\.?T\b\.?)?)[\s\-–—:|]+(?=[^\W\d_])',
+    re.IGNORECASE,
+)
+
+_NOMBRE = re.compile(r'\d+(?![^\W\d_])')      # « 45 | 000 € », « 1 | .1 Objet » ; « 1er étage » est un intitulé
+
+
+def _lot_du_tableau(raw_id: str, label: str, lignes: List[str], i: int) -> Optional[LotDetection]:
+    lot_id, label = _lot_id_from_raw(raw_id), _intitule(label)
+    if not lot_id or _piece_generale(lot_id, label):
+        return None
+    return LotDetection(id=lot_id, nom=f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}", confidence=90, sources=["rc_table", "rc_text"],
+                        description_long=_extract_description_excerpt(i, lignes))
+
+
+def _lots_en_rangees(lignes: List[str], debut: int, motif: re.Pattern) -> List[LotDetection]:
+    """Une rangée par ligne, à partir de `debut`, jusqu'à trois lignes de suite qui n'en sont pas."""
+    lots: Dict[str, LotDetection] = {}
+    lettres: List[tuple] = []   # (lettre, ligne, lot) — validées après coup
+    manquees = 0
+    for i in range(debut, len(lignes)):
+        rangee = motif if motif.match(lignes[i]) else _LOT_TABLE_ROW_ALPHA
+        m = rangee.match(lignes[i])
+        texte = _COLONNE_DEVANT.sub('', m.group(2)) if m else ""
+        if not m or _NOMBRE.match(texte):
+            if lignes[i].strip():
+                manquees += 1
+                if manquees >= 3:
+                    break
+            continue
+        manquees = 0
+        det = _lot_du_tableau(m.group(1), _avec_la_suite(_sans_colonnes(texte), lignes, i + 1, _suivant(lignes, i, rangee.match)), lignes, i)
+        if det is None:
+            continue
+        if rangee is _LOT_TABLE_ROW_ALPHA:
+            lettres.append((m.group(1), lignes[i], det))
+        else:
+            lots.setdefault(det.id, det)
+    for _lettre, _ligne, det in _lignes_alpha_valides(lettres):
+        lots.setdefault(det.id, det)
+    return list(lots.values())
+
+
+def _lots_en_colonnes(lignes: List[str], debut: int) -> List[LotDetection]:
+    """Une cellule par ligne, comme un PDF rend souvent un tableau : « 01 ⏎ Démolition… ⏎ 02 ⏎ Étanchéité »."""
+    lots = (_lot_du_tableau(numero, label, lignes, i) for numero, label, i in _paires_verticales(lignes, debut))
+    return [det for det in lots if det]
+
+
+# Au-delà, ce n'est plus un règlement : chaque en-tête fait relire tout ce qui le suit.
+_ENTETES_MAX = 10
+
+
+def _lots_des_tableaux(lignes: List[str]) -> List[LotDetection]:
+    """Les lots de chaque tableau qui en porte l'en-tête, et de la première ligne qui parle d'une liste de lots. Un en-tête sûr annonce
+    deux lots au moins ; le premier tableau qui nomme un lot fait foi."""
+    surs = _apres_les_entetes(lignes)[:_ENTETES_MAX]
+    large = next((i + 1 for i, ligne in enumerate(lignes) if _LOT_TABLE_HEADER.search(ligne)), None)
+    lots: Dict[str, LotDetection] = {}
+    for debut in sorted({*surs, large} - {None}):
+        trouves = _lots_en_rangees(lignes, debut, _RANGEE) if debut in surs else []
+        if len(trouves) < 2:
+            trouves = _lots_en_colonnes(lignes, debut) if debut in surs else []
+        if not trouves and debut == large:
+            trouves = _lots_en_rangees(lignes, debut, _LOT_TABLE_ROW_NUM)
+            # « 2 Allotissement : liste des lots ⏎ 3 Durée du marché » : l'article suivant du sommaire, pas le lot 3.
+            if trouves and lignes[debut - 1].lstrip()[:1].isdigit() and trouves[0].id != "lot1":
+                trouves = []
+        for det in trouves:
+            lots.setdefault(det.id, det)
+    return list(lots.values())
+
+
+# La phrase qui ouvre la liste finit sur les lots : « … répartis en 3 lots désignés ci-dessous : ».
+_FINIT_SUR_LES_LOTS = re.compile(r'\blots?\b[^.,;?!]{0,60}$', re.IGNORECASE)
+
+
+def _lots_sous_l_annonce(lignes: List[str]) -> List[LotDetection]:
+    """« Les travaux sont répartis en 3 lots : ⏎ 1 – Gros œuvre ⏎ 2 – Charpente ⏎ 3 – Plomberie » : autant de lignes numérotées que la
+    phrase en annonce, ni plus ni moins."""
+    for debut, nombre in _annonces(lignes)[:_ENTETES_MAX]:
+        for lots in (_lots_en_rangees(lignes, debut, _RANGEE), _lots_en_colonnes(lignes, debut)):
+            if nombre > 1 and [det.id for det in lots] == [f"lot{n}" for n in range(1, nombre + 1)]:
+                return lots
+    return []
+
+
+def _annonces(lignes: List[str]) -> List[Tuple[int, int]]:
+    """(ligne d'après, nombre de lots) pour chaque phrase qui annonce des lots et finit dessus."""
+    fins = [i for i, ligne in enumerate(lignes) if _FINIT_SUR_LES_LOTS.search(ligne[-120:])]
+    nombres = [(i + 1, extract_announced_lot_count(" ".join(lignes[max(0, i - 1):i + 1])[-400:])) for i in fins]
+    return [(debut, nombre) for debut, nombre in nombres if nombre]
+
+
+def debuts_de_liste(lignes: List[str]) -> List[int]:
+    """Les lignes où une liste de lots peut commencer : après l'en-tête d'un tableau, après la phrase qui les annonce."""
+    return sorted({*_apres_les_entetes(lignes), *(debut for debut, _ in _annonces(lignes))})
+
+
 def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     """Extract lots from document text (RC, CCAP, or any doc with RC markers)."""
-    is_rc_content = bool(_RC_MARKER.search(text[:5000]))
-    nombre = 500 if doc_type in (*types_portant("rc"), "ccap") or is_rc_content else 200
+    reglement = doc_type in (*types_portant("rc"), "ccap") or bool(_RC_MARKER.search(text[:5000]))
+    nombre = 500 if reglement else 200
     # Des lignes bornées, sans suite de blancs : les motifs relisent une suite autant de fois qu'elle a de signes, et tout le serveur
     # attend pendant ce temps. « Lot » suivi de 20 000 espaces l'arrêtait dix secondes ; le double, quatre fois plus.
     scan_lines = [re.sub(r'[^\S\t]+', ' ', ligne[:2000]) for ligne in text.splitlines()[:nombre]]
 
+    return (_lots_des_tableaux(scan_lines) or _lots_sous_l_annonce(scan_lines) or _lots_cites(scan_lines, reglement)
+            or _lots_sans_numero(scan_lines))
+
+
+def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
+    """Les lots que le texte cite : « Lot 1 : Gros œuvre », « Lot A », « Lot 3 et 4 ». Le nom vient d'un titre, sinon de la ligne d'en dessous
+    (dans un règlement), sinon de la première phrase qui cite le lot."""
+    lignes = [morceau for ligne in _numero_a_cote(lignes) for morceau in _un_lot_par_ligne(ligne)]
+    dessous = _noms_dessous(lignes) if reglement else {}
     lots: Dict[str, LotDetection] = {}
-
-    # ── Strategy A : tabular format ────────────────────────────────────────────
-    header_idx = None
-    for i, line in enumerate(scan_lines):
-        if _LOT_TABLE_HEADER.search(line):
-            header_idx = i
-            logger.debug("Tabular lot header at line %d", i + 1)
-            break
-
-    if header_idx is not None:
-        consecutive_misses = 0
-        lignes_alpha: List[tuple] = []   # (lettre, lot, ligne) — validées après coup
-        for offset, line in enumerate(scan_lines[header_idx + 1:]):
-            line_idx = header_idx + 1 + offset
-            m_num = _LOT_TABLE_ROW_NUM.match(line)
-            m_alpha = _LOT_TABLE_ROW_ALPHA.match(line) if not m_num else None
-
-            if m_num or m_alpha:
-                consecutive_misses = 0
-                m = m_num or m_alpha
-                raw_id = m.group(1)
-                lot_id = _lot_id_from_raw(raw_id)
-                if not lot_id:
-                    continue
-                rangee = _LOT_TABLE_ROW_NUM if m_num else _LOT_TABLE_ROW_ALPHA
-                label = _intitule(_avec_la_suite(_sans_colonnes(m.group(2)), scan_lines, line_idx + 1, _suivant(scan_lines, line_idx, rangee.match)))
-                if _piece_generale(lot_id, label):
-                    continue
-                nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
-                description = _extract_description_excerpt(text, line_idx, scan_lines)
-                det = LotDetection(
-                    id=lot_id, nom=nom, confidence=90,
-                    sources=["rc_table", "rc_text"],
-                    description_long=description,
-                )
-                if m_alpha:
-                    lignes_alpha.append((raw_id, line, det))
-                else:
-                    lots.setdefault(lot_id, det)
-            else:
-                if line.strip():
-                    consecutive_misses += 1
-                    if consecutive_misses >= 3:
-                        break
-
-        for raw_id, _ligne, det in _lignes_alpha_valides(lignes_alpha):
-            lots.setdefault(det.id, det)
-
-        if lots:
-            return list(lots.values())
-
-    # ── Strategy A2 : tableau aplati VERTICALEMENT (extraction PDF) ────────────
-    # Format réel (RC Gueux) : « LOT ⏎ INTITULE ⏎ 01 ⏎ Démolition… » — le
-    # numéro et l'intitulé sont sur des lignes séparées.
-    for raw_id, label, line_idx in _paires_verticales(scan_lines):
-        lot_id = _lot_id_from_raw(raw_id)
-        if not lot_id:
-            continue
-        label = _intitule(label)
-        if _piece_generale(lot_id, label):
-            continue
-        description = _extract_description_excerpt(text, line_idx, scan_lines)
-        lots.setdefault(lot_id, LotDetection(
-            id=lot_id, nom=f"Lot {raw_id} — {label}", confidence=90,
-            sources=["rc_table", "rc_text"], description_long=description,
-        ))
-    if lots:
-        return list(lots.values())
-
-    # ── Strategy B : inline "Lot N" / "Lot A" pattern ─────────────────────────
-    scan_lines = [morceau for ligne in scan_lines for morceau in _un_lot_par_ligne(ligne)]
-    block = "\n".join(scan_lines)
-    for m in _LOT_LINE.finditer(block):
-        # Le motif s'arrête à 80 caractères (un autre lot suit parfois sur la ligne) ; l'intitulé va jusqu'à ce lot, ou jusqu'au bout.
-        raw = (m.group(0) + re.match(r'(?i)(?:(?!\blot\b)[^\n])*', block[m.end():m.end() + 2000]).group(0)).strip()
-        raw_id = m.group(1)
-        lot_id = _lot_id_from_raw(raw_id)
-        if lot_id is None:
-            continue
-
-        # « Lot 3 et 4 : Menuiseries » : deux lots qui portent la même désignation.
-        reste_apres_numero = raw[re.search(re.escape(raw_id), raw).end():]
-        suite = _LOT_ET_SUIVANT.match(reste_apres_numero)
-        ids_lot = [(raw_id, lot_id)]
-        if suite:
-            autre = _lot_id_from_raw(suite.group(1))
-            if autre and autre != lot_id:
-                ids_lot.append((suite.group(1), autre))
-            raw = raw[:re.search(re.escape(raw_id), raw).end()] + reste_apres_numero[suite.end():]
-
-        after_num = re.sub(r'(?i)lot\s*[nN°]*\s*[\w.]+[\s:\-–—]*', '', raw, count=1).lstrip(' :—-–')
-        # Pull a description excerpt from the lines after this match.
-        match_line_idx = block.count("\n", 0, m.start(1))
-        phrases = _FIN_DE_PHRASE.split(after_num)
-        label = _sans_colonnes(phrases[0])
-        if len(phrases) == 1 and len(label) >= _LIGNE_PLEINE:
-            label = _avec_la_suite(label, scan_lines, match_line_idx + 1, _suivant(scan_lines, match_line_idx, _LOT_LINE.search))
-        label = _intitule(label)
-        if _piece_generale(lot_id, label):
-            continue
-
-        description = _extract_description_excerpt(text, match_line_idx, scan_lines)
-
-        for rid, lid in ids_lot:
-            if lid in lots:
+    rangs: Dict[str, int] = {}      # 2 : un titre ; 1 : la ligne d'en dessous ; 0 : une phrase, ou rien
+    for i, ligne in enumerate(lignes):
+        for m in _LOT_LINE.finditer(ligne):
+            lot_id = _lot_id_from_raw(m.group(1))
+            if lot_id is None:
                 continue
-            nom = f"Lot {rid} — {label}" if label else f"Lot {rid}"
-            lots[lid] = LotDetection(
-                id=lid, nom=nom, confidence=80, sources=["rc_text"],
-                description_long=description,
-                avec=[autre for _, autre in ids_lot] if len(ids_lot) > 1 else [],
-            )
+            # Le motif s'arrête à 80 caractères (un autre lot suit parfois sur la ligne) ; l'intitulé va jusqu'à ce lot, ou jusqu'au bout.
+            reste = ligne[m.end(1):m.end()] + re.match(r'(?i)(?:(?!\blot\b).)*', ligne[m.end():]).group(0)
 
-    if lots:
-        return list(lots.values())
+            # « Lot 3 et 4 : Menuiseries » : deux lots qui portent la même désignation.
+            ids_lot = [(m.group(1), lot_id)]
+            if suite := _LOT_ET_SUIVANT.match(reste):
+                autre = _lot_id_from_raw(suite.group(1))
+                if autre and autre != lot_id:
+                    ids_lot.append((suite.group(1), autre))
+                reste = reste[suite.end():]
 
-    # ── Strategy C : lots désignés par leur seul métier, sans numéro ──────────
-    return _lots_sans_numero(scan_lines)
+            nom = reste.lstrip(' \t.:—-–')
+            titre = bool(_OUVRE_UN_NOM.match(reste)) or (nom[:1].isupper() and bool(_OUVRE_LA_LIGNE.match(ligne)))
+            phrases = _FIN_DE_PHRASE.split(nom or dessous.get(i, ""))
+            label = _sans_colonnes(phrases[0])
+            if len(phrases) == 1 and len(label) >= _LIGNE_PLEINE:
+                label = _avec_la_suite(label, lignes, i + 1, _suivant(lignes, i, _LOT_LINE.search))
+            label = _intitule(label)
+            if _piece_generale(lot_id, label):
+                continue
+            rang = 0 if not label else 2 if nom and titre else 1 if not nom else 0
+            for numero, lid in ids_lot:
+                if rang > rangs.get(lid, -1):
+                    rangs[lid] = rang
+                    lots[lid] = LotDetection(
+                        id=lid, nom=f"Lot {numero} — {label}" if label else f"Lot {numero}", confidence=80, sources=["rc_text"],
+                        description_long=_extract_description_excerpt(i, lignes),
+                        avec=[autre for _, autre in ids_lot] if len(ids_lot) > 1 else [],
+                    )
+    return list(lots.values())
 
 
 # Un point finit la phrase, sauf dans un nombre ou un sigle (« V.R.D. Les travaux comprennent… »).
@@ -893,6 +930,46 @@ _LOT_ET_SUIVANT = re.compile(r'\s+(?:et|&)\s+(?:lot\s*n?°?\s*)?(\d{1,2}[A-Za-z]
 
 # « Lot 2 : », « lot n° 2 – », « lot 2 « » : un numéro suivi de son intitulé.
 _TETE_DE_LOT = re.compile(r'(?<![^\W\d_])lot(?![^\W\d_])\s*[nN°º]*\s*\d{1,2}(?:\.\d{1,2})?[A-Za-z]?\s*[:–—«-]\s*(?=\S)', re.IGNORECASE)
+
+
+# « Lot 1 : gros œuvre », et « Lot 1 Gros œuvre » en tête de ligne, sont des titres ; « le lot 1 doit être fini avant… » est une phrase.
+_OUVRE_UN_NOM = re.compile(r'\s*[:—–«“"(-]')
+_OUVRE_LA_LIGNE = re.compile(r'[\s\-–—•*·]*lot\b', re.IGNORECASE)
+_LOT_SEUL = re.compile(r'[\s\-–—•*·]*lot\s?(?:num[eé]ro|n?[°ºo]?\.?)\s?(?P<numero>\d{1,2}(?:\.\d{1,2})?[a-z]?)?\s?[:.–—-]?\s?', re.IGNORECASE)
+# Ce qui suit « Lot 1 » à la ligne sans en être le nom : une autre colonne, une réponse de formulaire, un article.
+_PAS_UN_NOM = re.compile(
+    r"(?:oui|non|n[ée]ant|sans\s+objet|obligatoire|facultati|conseill|recommand|montant|prix|estim|date|d[ée]lai|dur[ée]e|quali|visite|crit[èe]re"
+    r"|pond[ée]r|mini|maxi|candidat|titulaire|attribu|total|variante|tranche|option|code|cpv|article|page|m\.|mme)", re.IGNORECASE)
+
+
+def _numero_a_cote(lignes: List[str]) -> List[str]:
+    """« Lot ⏎ 1 ⏎ Gros œuvre », une cellule par ligne : le numéro revient à côté du mot."""
+    sortie: List[str] = []
+    for ligne in lignes:
+        seul = _LOT_SEUL.fullmatch(sortie[-1]) if sortie and len(sortie[-1]) <= 40 else None
+        if seul and not seul.group("numero") and _LOT_NUM_ALONE.match(ligne):
+            sortie[-1] = f"{sortie[-1].rstrip()} {ligne.strip()}"
+        else:
+            sortie.append(ligne)
+    return sortie
+
+
+def _noms_dessous(lignes: List[str]) -> Dict[int, str]:
+    """« Lot 1 ⏎ Gros œuvre ⏎ Lot 2 ⏎ Charpente » : le nom est sous le numéro, comme un PDF rend souvent un tableau. Le nom par index de la
+    ligne « Lot 1 » ; deux lots au moins, de noms différents, sinon ce n'est pas la liste des lots."""
+    noms: Dict[int, str] = {}
+    premiers: Dict[str, str] = {}
+    for i, ligne in enumerate(lignes):
+        seul = _LOT_SEUL.fullmatch(ligne) if len(ligne) <= 40 else None
+        if not seul or not seul.group("numero"):
+            continue
+        j = next((k for k in range(i + 1, min(i + 3, len(lignes))) if lignes[k].strip()), i)
+        nom = lignes[j].lstrip(' \t:—–-').rstrip()
+        if j > i and len(nom) >= 3 and (nom[0].isupper() or nom[0] in '«“"') and not (
+                _PAS_UN_NOM.match(nom) or _MOTS_NON_METIER.match(nom) or _LOT_LINE.match(nom)):
+            noms[i] = _avec_la_suite(nom, lignes, j + 1, _suivant(lignes, j, _LOT_LINE.search))
+            premiers.setdefault(seul.group("numero").lstrip("0"), _normalize(noms[i]))
+    return noms if len(premiers) >= 2 and len(set(premiers.values())) == len(premiers) else {}
 
 
 def _un_lot_par_ligne(ligne: str) -> List[str]:
@@ -913,8 +990,8 @@ def _sans_liaison(texte: str) -> str:
 # Ligne de liste : « - Lot Maçonnerie », « Lot Couverture zinc ». Le mot qui suit « Lot »
 # doit commencer par une majuscule (un métier), pas par un article ni « unique ».
 _LOT_SANS_NUMERO = re.compile(
-    r"^[\s\-–—•*·]*(?i:lot)\s+(?!(?i:unique|n\W|\d)\b)([A-ZÀ-ÖØ-Þ][^\n.:;]{2,58})\s*$", re.MULTILINE)
-_MOTS_NON_METIER = re.compile(r"^(?:Le|La|Les|De|Du|Des|Un|Une|Voir|Cf|Selon|Concern)", re.IGNORECASE)
+    r"[\s\-–—•*·]*(?i:lot)\s+(?!(?i:unique|n\W|\d)\b)([A-ZÀ-ÖØ-Þ][^.:;]{2,58})\s*")
+_MOTS_NON_METIER = re.compile(r"^(?:(?:Le|La|Les|De|Du|Des|Un|Une|Voir|Cf|Selon)\b|Concern)", re.IGNORECASE)
 
 
 def _lots_sans_numero(scan_lines: List[str]) -> List[LotDetection]:
@@ -922,9 +999,10 @@ def _lots_sans_numero(scan_lines: List[str]) -> List[LotDetection]:
     une mention isolée (« le lot Maçonnerie ») est une phrase, pas une liste de lots.
     L'identifiant vient du métier (lot_nom_<métier>), jamais d'un numéro inventé."""
     trouves: Dict[str, LotDetection] = {}
-    for m in _LOT_SANS_NUMERO.finditer("\n".join(scan_lines)):
-        label = re.sub(r'\s+', ' ', m.group(1)).strip(' -–—')
-        if _MOTS_NON_METIER.match(label) or _NOT_A_LOT_LABEL.search(label):
+    for ligne in scan_lines:
+        m = _LOT_SANS_NUMERO.fullmatch(ligne)
+        label = re.sub(r'\s+', ' ', m.group(1)).strip(' -–—') if m else ""
+        if not label or _MOTS_NON_METIER.match(label) or _NOT_A_LOT_LABEL.search(label):
             continue
         cle = re.sub(r'[^a-z0-9]', '_', _normalize(label))[:30].strip('_')
         if cle:
