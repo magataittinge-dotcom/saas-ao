@@ -31,10 +31,10 @@ logger = logging.getLogger(__name__)
 # propres à chaque lot). Transmis explicitement de l'appelant jusqu'à `_sync_call`.
 ROLE_PASSE_1 = "MODELE_ANALYSE_FIN"
 ROLE_PASSE_2 = "MODELE_ANALYSE_RAPIDE"
-# La réponse d'une tranche dense : à 8 000 jetons, elle était coupée à chaque passe.
-SORTIE_MAX = 16_384
+# Le texte d'une réponse, en jetons. Une tranche de CCTP dense en demande 18 000 : aucun nombre d'exigences ne la limite.
+SORTIE_MAX = 32_000
 _DEMANDES = {"requirements", "criteres_jugement", "infos_marche"}     # une réponse lisible porte au moins l'une des trois
-# Le texte d'une réponse pleine (environ 3,5 caractères par jeton) : ce que vaut 100 % de la barre d'une tranche.
+# La réponse à une tranche dense, en caractères : ce que vaut 100 % de la barre d'une tranche.
 CARACTERES_D_UNE_REPONSE = 57_344
 settings = get_settings()
 
@@ -190,9 +190,8 @@ _DEMO_RESULT = {
 
 
 # ── Chunking (Option A — corrige la troncature 30k SANS perte) ───────────────
-# Taille d'une tranche envoyée au modèle. Choisie < plafond de SORTIE
-# (max_tokens=16384 ≈ ~55k chars JSON) pour qu'une tranche dense ne tronque pas
-# la réponse, et assez grande pour éviter un chunking inutile sur les docs courts.
+# Taille d'une tranche envoyée au modèle : la réponse à une tranche dense (55 000 caractères) tient dans SORTIE_MAX, et un
+# document court reste entier.
 _CHUNK_CHARS = 40_000
 _CHUNK_OVERLAP = 1_500   # recouvrement : évite de couper une exigence à la frontière
 
@@ -268,6 +267,13 @@ def _dedup_requirements(reqs: list[dict]) -> list[dict]:
         seen.add(key)
         out.append(r)
     return out
+
+
+def entete_du_lot(lot: Optional[str]) -> str:
+    """Ce qui dit à l'IA, avant ou après une pièce, le lot dont elle doit relever les exigences ; vide sans lot nommé."""
+    return (f"IMPORTANT : Cette analyse concerne spécifiquement le {lot}. "
+            f"Concentre-toi UNIQUEMENT sur les exigences relatives à ce lot. "
+            f"Ignore les informations relatives aux autres lots.\n\n") if lot else ""
 
 
 def _contenu_utilisateur(dce_text: str, suffixe: str = "") -> list[dict]:

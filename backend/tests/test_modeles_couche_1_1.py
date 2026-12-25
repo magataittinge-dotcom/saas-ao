@@ -8,6 +8,7 @@ d'environnement au nom du rôle en force une autre. Les noms de versions et leur
 import ast
 import logging
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ HAIKU_55 = "claude-haiku-5-5"
 
 DEFAUTS = {
     "MODELE_ANALYSE_FIN": SONNET_56,
-    "MODELE_ANALYSE_RAPIDE": SONNET_56,
+    "MODELE_ANALYSE_RAPIDE": HAIKU_55,
     "MODELE_LECTURE_COURTE": SONNET_56,
     "MODELE_REDACTION": SONNET_56,
     "MODELE_PETIT": HAIKU_55,
@@ -63,23 +64,50 @@ def test_chaque_role_est_servi_par_le_modele_le_plus_recent_de_sa_famille():
     assert {role: modele_pour(role) for role in DEFAUTS} == DEFAUTS
 
 
-def test_une_version_ajoutee_en_tete_de_sa_famille_sert_aussitot_tous_ses_roles(monkeypatch):
-    """Adopter une version : sa fiche, puis son nom en tête de la famille. Rien d'autre à changer, et la précédente prend le relais."""
+def test_les_pieces_techniques_se_rabattent_sur_une_famille_plus_forte(monkeypatch):
+    """La version précédente de Haiku n'a jamais été essayée sur un CCTP : c'est Sonnet qui prend le relais."""
+    from services.ai.modeles import a_un_secours, parametres
+
+    def secours(role):
+        assert a_un_secours(role)
+        return parametres(role, secours=True)["model"]
+    assert secours("MODELE_ANALYSE_RAPIDE") == SONNET_56
+    assert secours("MODELE_PETIT") == HAIKU_45                         # les petites tâches gardent leur famille
+    assert secours("MODELE_ANALYSE_FIN") == SONNET_55
+    monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", SONNET_56)             # ramenées sur Sonnet : sa version précédente
+    assert secours("MODELE_ANALYSE_RAPIDE") == SONNET_55
+
+
+def test_texte_et_reflexion_tiennent_dans_une_reponse():
+    """128 000 jetons au plus par réponse, la réflexion comprise : au-delà, l'API refuse toute la demande."""
+    from config import modeles_ia
+    from services.ai import dce_analyzer, memoire_generator
+    from services.ai.modeles import parametres
+    for role, fiche in modeles_ia.ROLES.items():
+        if fiche["tarif_compte"]:
+            sortie = max(dce_analyzer.SORTIE_MAX, memoire_generator.SORTIE_MAX)
+            for secours in (False, True):
+                assert sortie <= parametres(role, sortie=sortie, secours=secours)["max_tokens"] <= 128_000, role
+
+
+def test_une_version_plus_recente_dans_le_fichier_sert_aussitot_tous_les_roles_de_sa_famille(monkeypatch):
+    """Rien d'autre à changer que sa fiche, et la précédente prend le relais."""
     from config import modeles_ia
     from services.ai.modeles import modele_pour, parametres
-    monkeypatch.setitem(modeles_ia.MODELES, "claude-sonnet-futur", {**modeles_ia.MODELES[SONNET_56], "entree": 1.5})
-    monkeypatch.setitem(modeles_ia.FAMILLES, "sonnet", ("claude-sonnet-futur", *modeles_ia.FAMILLES["sonnet"]))
+    monkeypatch.setitem(modeles_ia.MODELES, "claude-sonnet-futur", {**modeles_ia.MODELES[SONNET_56], "sorti_le": "2027-01-20"})
     for role, defaut in DEFAUTS.items():
         assert modele_pour(role) == ("claude-sonnet-futur" if defaut == SONNET_56 else defaut)
     assert parametres("MODELE_REDACTION", secours=True)["model"] == SONNET_56
 
 
-def test_chaque_version_d_une_famille_a_sa_fiche_et_chaque_role_ses_reglages():
+def test_chaque_fiche_a_la_forme_de_celles_de_la_veille_et_chaque_role_ses_reglages():
     from config import modeles_ia
-    assert {m for versions in modeles_ia.FAMILLES.values() for m in versions} == set(modeles_ia.MODELES)
+    from schemas.version_ia import FicheModele
+    from services.ai.modeles import versions
+    assert all(FicheModele.model_validate(fiche).model_dump() == fiche for fiche in modeles_ia.MODELES.values())
     for role, fiche in modeles_ia.ROLES.items():
         if fiche["tarif_compte"]:
-            assert fiche["famille"] in modeles_ia.FAMILLES and fiche["effort"] in modeles_ia.PLACE_DE_LA_REFLEXION, role
+            assert versions(fiche["famille"]) and fiche["effort"] in modeles_ia.PLACE_DE_LA_REFLEXION, role
         else:
             assert fiche["defaut"], role
 
@@ -198,8 +226,8 @@ def test_la_configuration_par_defaut_passe_le_controle():
 
 def test_le_demarrage_de_l_api_echoue_avec_le_message_quand_un_role_n_a_pas_de_tarif(tmp_path):
     """Processus neuf qui importe `main` (comme uvicorn), en DEBUG (posé par le conftest), avec une variable de rôle
-    sans tarif. La base désignée ne doit même pas être créée : le refus précède toute préparation du schéma."""
-    base = tmp_path / "jamais_creee.db"
+    sans tarif. Aucune table n'est créée : le refus précède toute préparation du schéma."""
+    base = tmp_path / "jamais_preparee.db"
     env = os.environ.copy()
     env.update({"MODELE_ANALYSE_RAPIDE": "x", "MEMOIRE_MODELE": "", "DEBUG": "true",
                 "DATABASE_URL": f"sqlite:///{base}"})
@@ -208,7 +236,8 @@ def test_le_demarrage_de_l_api_echoue_avec_le_message_quand_un_role_n_a_pas_de_t
     assert r.returncode != 0
     assert "ModeleSansTarif" in r.stderr
     assert MESSAGE_SANS_TARIF in r.stderr
-    assert not base.exists()
+    with sqlite3.connect(base) as lue:
+        assert lue.execute("SELECT count(*) FROM sqlite_master").fetchone() == (0,)
 
 
 def test_main_appelle_le_controle_avant_la_preparation_du_schema():
@@ -238,7 +267,7 @@ def test_l_effort_est_celui_du_role():
     from services.ai.modeles import parametres
     assert {role: parametres(role)["extra_body"]["output_config"]["effort"] for role in DEFAUTS if role.startswith("MODELE_") and
             role not in ("MODELE_PLONGEMENT", "MODELE_RECLASSEMENT")} == {
-        "MODELE_ANALYSE_FIN": "medium", "MODELE_ANALYSE_RAPIDE": "medium", "MODELE_LECTURE_COURTE": "low",
+        "MODELE_ANALYSE_FIN": "medium", "MODELE_ANALYSE_RAPIDE": "high", "MODELE_LECTURE_COURTE": "low",
         "MODELE_REDACTION": "medium", "MODELE_PETIT": "medium"}
 
 

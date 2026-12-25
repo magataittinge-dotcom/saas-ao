@@ -435,10 +435,11 @@ def _run_memoire_job(*args, **kwargs) -> None:
     """S-01 — le travail ci-dessous, et ses jetons facturés (lignes « jetons » du journal) inscrits dans `couts_ia`
     à la fin, réussite ou échec, et la réservation du budget d'IA réglée (services/budget_ia.py)."""
     from services import couts_ia, jetons
+    from services.ai import modeles
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
-    with jetons.collecter() as collecte:
+    with modeles.figer(), jetons.collecter() as collecte:
         try:
             return _run_memoire_job_corps(*args, **kwargs)
         finally:
@@ -721,10 +722,11 @@ def _run_refaire_job(*args, **kwargs) -> None:
     """S-01 — le travail ci-dessous, et ses jetons facturés (lignes « jetons » du journal) inscrits dans `couts_ia`
     à la fin, réussite ou échec, et la réservation du budget d'IA réglée (services/budget_ia.py)."""
     from services import couts_ia, jetons
+    from services.ai import modeles
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
-    with jetons.collecter() as collecte:
+    with modeles.figer(), jetons.collecter() as collecte:
         try:
             return _run_refaire_job_corps(*args, **kwargs)
         finally:

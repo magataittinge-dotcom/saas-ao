@@ -66,6 +66,8 @@ os.environ.setdefault("ESSAI_EXIGE_SIRET", "0")
 os.environ["SENTRY_DSN"] = os.environ.get("SYNORIX_TEST_SENTRY_DSN", "")
 # Aucun test n'écrit à l'exploitant : avec un vrai .env, chaque suppression de compte simulée partirait par e-mail.
 os.environ["ALERTES_EMAIL"] = ""
+# Une veille jouée par un test n'examine ni n'adopte aucune version, sauf ceux qui sont faits pour (test_adoption_modeles.py).
+os.environ["MODELES_ADOPTION_AUTO"] = "false"
 
 import pytest  # noqa: E402
 from fastapi import Request  # noqa: E402
@@ -116,6 +118,15 @@ def _ai_preflight_no_network(monkeypatch):
     from services.ai import api_preflight
     monkeypatch.setattr(api_preflight, "_ping", lambda: None)
     api_preflight._cache.update(ts=0.0, ok=False)
+
+
+@pytest.fixture(autouse=True)
+def _versions_ia_du_fichier(monkeypatch):
+    """Les versions de modèles de `config/modeles_ia.py`, seules : la table des versions adoptées n'est pas relue (son état vit
+    dans le processus). Un test qui en adopte une appelle `modeles.rafraichir(tout_de_suite=True)`."""
+    from services.ai import modeles
+    monkeypatch.setattr(modeles, "_dernier_etat", modeles._EnService())
+    monkeypatch.setattr(modeles, "_a_relire_apres", float("inf"))
 
 
 @pytest.fixture(autouse=True)

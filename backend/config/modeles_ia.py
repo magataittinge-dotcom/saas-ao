@@ -4,10 +4,12 @@ DONNÉES SEULES : aucune fonction, aucun import. La logique (lecture des variabl
 dans `services/ai/modeles.py`, seul module à lire ce fichier.
 
 Chaque étape a un RÔLE ; chaque rôle, une FAMILLE et un EFFORT choisis d'après la difficulté de la tâche. C'est la version
-la plus récente de la famille qui sert : la première de sa ligne dans `FAMILLES`. Pour en adopter une nouvelle : sa fiche
-dans `MODELES` (tarifs lus sur la page officielle, avec la date), puis son nom en tête de sa famille. Aucun autre fichier
-n'a à connaître le nom d'une version. La marche complète (veille, tarif, banc d'essai, bascule, retour arrière) :
-docs/changer-de-modele.md.
+la plus récente de la famille qui sert ; si elle décline, n'existe plus ou reste surchargée, la précédente prend le relais,
+ou la plus récente d'une famille plus forte (`secours`).
+
+Une version qui sort ensuite s'adopte sans toucher à ce fichier : la veille du lundi lit son prix, lui fait passer un examen,
+puis range sa fiche dans la table `versions_ia` (`services/ai/adoption.py`). Une fiche écrite ici l'emporte sur la sienne.
+La marche complète (à la main, essai, retour arrière) : docs/changer-de-modele.md.
 
 Une variable d'environnement au nom du rôle force une version (`MODELE_REDACTION=claude-sonnet-5-5`), le temps d'un essai ou
 d'un retour arrière. Si elle désigne un modèle Anthropic absent de `MODELES`, l'API refuse de démarrer.
@@ -15,20 +17,26 @@ d'un retour arrière. Si elle désigne un modèle Anthropic absent de `MODELES`,
 
 # ── Les rôles ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 # `effort` : la réflexion demandée au modèle quand elle se dose (un appel plus simple que son rôle peut en demander moins).
+# `secours` (facultatif) : la famille qui prend le relais, quand la version précédente de la sienne n'a pas fait ses preuves là.
 # `etapes` : ce qui l'utilise. `tarif_compte` : False pour un autre fournisseur (Voyage), qui a un `defaut` au lieu d'une
 # famille et dont le coût n'est pas inscrit dans `couts_ia` : le contrôle des tarifs ne l'exige pas.
 
 ROLES = {
     "MODELE_ANALYSE_FIN": {
+        # Haiku y lit les mêmes faits, mais range mal ce que demande un CCAP : une assurance à prouver après la notification
+        # devient une pièce de la candidature (essai du 25/12/2026).
         "famille": "sonnet",
         "effort": "medium",
         "etapes": "Analyse du DCE, passe 1 (pièces administratives : RC, CCAP, AE) ; « Préparer les questions ».",
         "tarif_compte": True,
     },
     "MODELE_ANALYSE_RAPIDE": {
-        # Essai du 25/12/2026 sur quatre CCTP réels : Haiku 5.5 cite juste mais oublie des obligations que Sonnet 5.6 relève.
-        "famille": "sonnet",
-        "effort": "medium",
+        # Essai du 25/12/2026 sur quatre CCTP réels et un inventé : Haiku 5.5 garde autant de valeurs et cite plus d'obligations
+        # que Sonnet 5.6, sans rien inventer, pour vingt fois moins cher. « Use `high` for […] strict instruction following »
+        # (https://platform.claude.com/docs/en/build-with-claude/effort , lu le 25/12/2026).
+        "famille": "haiku",
+        "effort": "high",
+        "secours": "sonnet",
         "etapes": "Analyse du DCE, passe 2 : pièces techniques communes et pièces propres à chaque lot.",
         "tarif_compte": True,
     },
@@ -67,8 +75,8 @@ ROLES = {
 }
 
 # ── Les modèles Anthropic et leurs tarifs ─────────────────────────────────────────────────────────────────────────────
-# Prix en dollars par million de jetons. `facteur_lecture_cache` et `facteur_ecriture_cache` (cache de 5 minutes)
-# multiplient le prix d'entrée, comme dans `services/couts_ia.py`.
+# `famille` et `sorti_le` : ce qui dit laquelle sert. Prix en dollars par million de jetons. `facteur_lecture_cache` et
+# `facteur_ecriture_cache` (cache de 5 minutes) multiplient le prix d'entrée, comme dans `services/couts_ia.py`.
 # `palier` (facultatif) : prix au-delà d'une longueur de requête (tous les jetons d'entrée, lectures et écritures de
 # cache comprises). `temperature_acceptee` : False = ne jamais l'envoyer. `reflexion` : comment la régler. « effort » : elle
 # se dose (`output_config.effort`, celui du rôle) ; un dictionnaire : la valeur de `thinking` qui la coupe ; None : le modèle
@@ -79,6 +87,8 @@ ROLES = {
 
 MODELES = {
     "claude-sonnet-5-6": {
+        "famille": "sonnet",
+        "sorti_le": "2026-12-21",
         # Page des tarifs, lue le 25/12/2026 : entrée 2 $, sortie 10 $, écriture 5 min 2,50 $, lecture 0,10 $.
         "entree": 2.00,
         "sortie": 10.00,
@@ -91,6 +101,8 @@ MODELES = {
         "reflexion": "effort",
     },
     "claude-haiku-4-5-20251001": {
+        "famille": "haiku",
+        "sorti_le": "2025-10-15",
         # Page des tarifs, lue le 13/12/2026 : entrée 1 $, sortie 5 $, écriture 5 min 1,25 $, lecture 0,10 $.
         "entree": 1.00,
         "sortie": 5.00,
@@ -103,6 +115,8 @@ MODELES = {
         "reflexion": None,
     },
     "claude-sonnet-4-6": {
+        "famille": "sonnet",
+        "sorti_le": "2026-02-17",
         # Page des tarifs, lue le 13/12/2026 : entrée 3 $, sortie 15 $, écriture 5 min 3,75 $, lecture 0,30 $.
         "entree": 3.00,
         "sortie": 15.00,
@@ -116,6 +130,8 @@ MODELES = {
         "reflexion": None,
     },
     "claude-sonnet-5-5": {
+        "famille": "sonnet",
+        "sorti_le": "2026-09-28",
         # Page des tarifs, lue le 13/12/2026 : entrée 2 $, sortie 10 $, écriture 5 min 2,50 $, lecture 0,10 $.
         "entree": 2.00,
         "sortie": 10.00,
@@ -132,6 +148,8 @@ MODELES = {
         "reflexion": {"type": "between_tools"},
     },
     "claude-haiku-5-5": {
+        "famille": "haiku",
+        "sorti_le": "2026-10-07",
         # Page des tarifs, lue le 13/12/2026, ligne « Claude Haiku 5.5 (for prompts up to 100,000 tokens) » :
         # entrée 0,10 $, sortie 0,50 $, écriture 5 min 0,125 $, lecture 0,01 $.
         "entree": 0.10,
@@ -156,21 +174,12 @@ MODELES = {
     },
 }
 
-# ── Les familles, de la version la plus récente à la plus ancienne ─────────────────────────────────────────────────────
-# La première sert. Un modèle qui décline, n'existe plus ou reste surchargé laisse la place au suivant (au premier, quand
-# c'est le dernier qui servait).
-
-FAMILLES = {
-    "haiku": ("claude-haiku-5-5", "claude-haiku-4-5-20251001"),
-    "sonnet": ("claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-4-6"),
-}
-
 # ── La place de la réflexion ───────────────────────────────────────────────────────────────────────────────────────────
 # Les jetons ajoutés à ceux du texte dans `max_tokens`, par effort : la réflexion y compte, et une place trop courte
 # couperait la réponse. Seuls les jetons écrits se paient. Le guide de migration de Sonnet 5.6 en conseille 16 000 de plus
-# pour un document, à l'effort « low ».
+# pour un document, à l'effort « low ». Texte et réflexion : 128 000 au plus par réponse.
 
-PLACE_DE_LA_REFLEXION = {"low": 16_000, "medium": 24_000}
+PLACE_DE_LA_REFLEXION = {"low": 16_000, "medium": 24_000, "high": 64_000}
 
 # L'ancien nom de la variable de MODELE_REDACTION, lu par `config.get_settings().MEMOIRE_MODELE` tant que le nouveau
 # nom est vide (le démarrage avertit alors de renommer la variable).

@@ -4,12 +4,14 @@ client du SDK (simulé) et non plus seulement en remplaçant `_run_pass_chunked`
 Une analyse de deux lots, chaque passe en trois tranches (neuf appels au client simulé) :
 1. les appels au client sont identiques, un à un, avec et sans l'inscription de la dépense (aucun prompt, modèle,
    paramètre ni appel changé) ;
-2. `couts_ia` reçoit la somme des neuf usages, au coût de `couts_ia.calculer`, et la réservation du forfait est réglée ;
+2. `couts_ia` reçoit la somme des neuf usages, une ligne par modèle, au coût de `couts_ia.calculer`, et la réservation
+   du forfait est réglée ;
 3. budget du jour : sans inscription (état de l'audit), la dépense d'une analyse disparaît du budget quand la
    réservation expire (120 min) ; avec, la dépense réelle compte 24 h.
 Aucun appel réel."""
 import json
 import threading
+from collections import Counter
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -136,23 +138,28 @@ def test_analyse_au_client_simule_memes_appels_et_cout_inscrit(client, db_sessio
     # 1. Mêmes appels au client, un à un (modèle, max_tokens, temperature, system, messages).
     assert appels_apres == appels_avant
 
-    # 2. La dépense réelle est inscrite, la réservation réglée.
+    # 2. La dépense réelle est inscrite, une ligne par modèle, et la réservation réglée.
+    par_modele = Counter(json.loads(a)["model"] for a in appels_apres)
+    assert par_modele == {modeles.modele_pour("MODELE_ANALYSE_FIN"): 3, modeles.modele_pour("MODELE_ANALYSE_RAPIDE"): 6}
     db_session.expire_all()
     lignes = db_session.query(CoutIA).filter(CoutIA.organization_id == org).all()
-    assert [lg.usage for lg in lignes] == ["analyse"], [lg.usage for lg in lignes]
-    ligne = lignes[0]
-    assert ligne.reference == "p-apres" and ligne.modele == modeles.modele_pour("MODELE_ANALYSE_FIN")
-    assert (ligne.jetons_entree, ligne.jetons_sortie, ligne.jetons_cache_lecture, ligne.jetons_cache_ecriture) == (
-        9 * USAGE["input_tokens"], 9 * USAGE["output_tokens"], 9 * USAGE["cache_read_input_tokens"],
-        9 * USAGE["cache_creation_input_tokens"])
-    usd_un, eur_un = couts_ia.calculer(modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE)
-    assert ligne.cout_usd == pytest.approx(9 * usd_un, abs=1e-5)
-    assert ligne.cout_eur == pytest.approx(9 * eur_un, abs=1e-5)
+    assert Counter(lg.modele for lg in lignes) == dict.fromkeys(par_modele, 1)
+    total_eur = 0.0
+    for ligne in lignes:
+        n = par_modele[ligne.modele]
+        assert (ligne.usage, ligne.reference) == ("analyse", "p-apres")
+        assert (ligne.jetons_entree, ligne.jetons_sortie, ligne.jetons_cache_lecture, ligne.jetons_cache_ecriture) == (
+            n * USAGE["input_tokens"], n * USAGE["output_tokens"], n * USAGE["cache_read_input_tokens"],
+            n * USAGE["cache_creation_input_tokens"])
+        usd_un, eur_un = couts_ia.calculer(ligne.modele, USAGE)
+        assert ligne.cout_usd == pytest.approx(n * usd_un, abs=1e-5)
+        assert ligne.cout_eur == pytest.approx(n * eur_un, abs=1e-5)
+        total_eur += n * eur_un
 
     # 3. Budget du jour : la dépense réelle compte, et compte encore après 120 min.
-    assert budget_ia.depense_24h(db_session, org) == pytest.approx(9 * eur_un, abs=1e-5)
+    assert budget_ia.depense_24h(db_session, org) == pytest.approx(total_eur, abs=2e-5)
     _vieillir(db_session, org, 121)
-    assert budget_ia.depense_24h(db_session, org) == pytest.approx(9 * eur_un, abs=1e-5)
+    assert budget_ia.depense_24h(db_session, org) == pytest.approx(total_eur, abs=2e-5)
     _vieillir(db_session, org, 24 * 60)
     assert budget_ia.depense_24h(db_session, org) == 0.0
 

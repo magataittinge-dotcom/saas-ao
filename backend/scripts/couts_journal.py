@@ -6,9 +6,9 @@
 
 Par modèle : nombre d'appels, jetons (entrée, lecture du cache, écriture du cache, sortie) et coût en dollars, puis le
 total en dollars et en euros (taux INDICATIF ``--taux``, 0,92 par défaut ; le dollar est la donnée sûre).
-Les tarifs sont ceux de `config/modeles_ia.py` (lus par `services/ai/modeles.tarif` : entrée, sortie, lecture et
-écriture du cache, palier de longueur de requête appliqué APPEL PAR APPEL), les mêmes que le registre `couts_ia`.
-Un modèle sans tarif est compté en jetons et signalé, jamais deviné.
+Les tarifs sont ceux du registre `couts_ia` (`services/ai/modeles.tarif` : entrée, sortie, lecture et écriture du cache,
+palier de longueur de requête appliqué APPEL PAR APPEL) : le fichier `config/modeles_ia.py` et, quand la base répond, les
+versions adoptées en service. Un modèle sans tarif est compté en jetons et signalé, jamais deviné.
 Lecture seule.
 """
 from __future__ import annotations
@@ -62,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--depuis-ligne", type=int, default=1, help="première ligne lue (1 = tout le journal)")
     p.add_argument("--taux", type=float, default=0.92, help="taux dollar -> euro, indicatif")
     a = p.parse_args(argv)
+    modeles.rafraichir()
     flux = open(a.journal, encoding="utf-8", errors="replace") if a.journal else sys.stdin
     with flux:
         lignes = [l for i, l in enumerate(flux, start=1) if i >= a.depuis_ligne]

@@ -173,6 +173,7 @@ def test_plafond_dur_arrete_avant_l_appel_suivant(dossier, tmp_path):
 def test_le_plafond_vaut_pour_toutes_les_repetitions(dossier, tmp_path):
     """3 € par appel, 2 appels par essai, plafond 7 € : le 1er essai coûte 6 €, le 2e s'arrête au 2e appel."""
     code, client, _ = _main(dossier, tmp_path / "essais", "--nom", "e1", "--repetitions", "2",
+                            "--modele-passe2", modeles.modele_pour(bl.ROLE_PASSE_1),            # un seul tarif
                             "--plafond-eur", "7", client=FauxClient(sortie=_jetons_pour(3)))
     assert code == 2 and len(client.appels) == 3
     assert json.loads((tmp_path / "essais/e1/repetition-2/resume.json").read_text())["issue"] == "arret_plafond"

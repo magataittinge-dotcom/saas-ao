@@ -53,7 +53,7 @@
 └──┬──────┬──────┬───────────┘         └────────────────────────────┘
    │      │      │
    │      │      └────────────────► Anthropic API (Claude)
-   │      │                          - Sonnet (analyse, mémoire, réécriture) / Haiku (petites tâches), versions les plus récentes : §3.1
+   │      │                          - Sonnet (règlement et CCAP, mémoire, réécriture) / Haiku (pièces techniques, petites tâches), versions les plus récentes : §3.1
    │      │                          - Streaming via asyncio.to_thread
    │      │
    │      └─► Redis (cache, session-scratch, pub/sub for Coach)
@@ -177,12 +177,12 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 
 ### 3.1 Model assignment per role
 
-Chaque étape a un **rôle** ; chaque rôle, une **famille** et un **effort** (la réflexion demandée) choisis d'après la difficulté de la tâche. La version la plus récente de la famille sert ; la précédente prend le relais si elle décline la demande, n'existe plus ou reste surchargée. Les noms de versions et leurs tarifs ne sont écrits que dans `backend/config/modeles_ia.py` ; en changer : `docs/changer-de-modele.md`. Tous les appels passent par `services/ai/appels.py`.
+Chaque étape a un **rôle** ; chaque rôle, une **famille** et un **effort** (la réflexion demandée) choisis d'après la difficulté de la tâche. La version la plus récente de la famille sert ; si elle décline la demande, n'existe plus ou reste surchargée, la précédente prend le relais (pour les pièces techniques, Sonnet). Les noms de versions et leurs tarifs ne sont écrits que dans `backend/config/modeles_ia.py`. Une version qui sort ensuite est adoptée sans déploiement : le lundi, la veille lit son prix sur la page officielle, lui fait passer un examen sur un dossier inventé face à celle en service (`services/ai/examen_modele.py`), et range la décision dans la table `versions_ia`, que chaque processus relit au plus une fois par minute (`services/ai/modeles.py`) ; un travail commencé garde ses modèles jusqu'au bout. Décider à la main, revenir en arrière : `docs/changer-de-modele.md`. Tous les appels passent par `services/ai/appels.py`.
 
 | Rôle | Famille, effort | Étapes |
 |---|---|---|
 | `MODELE_ANALYSE_FIN` | Sonnet, medium | Analyse du DCE, passe 1 (pièces administratives) ; « Préparer les questions » (étape Décider) |
-| `MODELE_ANALYSE_RAPIDE` | Sonnet, medium | Analyse du DCE, passe 2 (pièces techniques). Haiku essayé le 25/12/2026 sur quatre CCTP réels : citations justes, mais des obligations oubliées |
+| `MODELE_ANALYSE_RAPIDE` | Haiku, high ; secours Sonnet | Analyse du DCE, passe 2 (pièces techniques). Essai du 25/12/2026 sur quatre CCTP réels et un inventé : autant de valeurs gardées et plus d'obligations citées que Sonnet, rien d'inventé, vingt fois moins cher. Sur la passe 1, Haiku range mal ce que demande un CCAP |
 | `MODELE_LECTURE_COURTE` | Sonnet, low | Filet de l'étape 2 sur échec objectif, import d'un ancien mémoire |
 | `MODELE_REDACTION` | Sonnet, medium (low pour une réécriture) | Mémoire, « Refaire cette partie », réécriture de paragraphe (60 par jour et par organisation), C1 et C2 (éteintes) |
 | `MODELE_PETIT` | Haiku, medium | Reformulation de texte libre du profil (§3.7), lecture des dépôts de Mon entreprise, pré-vol de la clé (1 jeton), C3 et C4 (éteintes) |

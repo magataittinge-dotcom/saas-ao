@@ -184,6 +184,7 @@ def repondre(role: str, systeme: str, message: str, sortie: int, etape: str, *, 
 def _essayer(un_essai: Callable[[dict], Reponse], role: str, etape: str, essais: int, attentes: Mapping[str, tuple[int, ...]],
              avant_essai: Optional[Callable[[], None]], lisible: Optional[Callable[[str], bool]], **demande) -> Reponse:
     """Joue `un_essai` jusqu'à une réponse. Un modèle en cause passe la main tout de suite ; une surcharge, au dernier essai."""
+    modeles.rafraichir()
     secours, payes = False, []
     for rang in range(1, essais + 1):
         if avant_essai is not None:

@@ -22,7 +22,7 @@ HAIKU = "claude-haiku-5-5"
 # Les versions d'avant, forcées par une variable (retour arrière) : leurs demandes sont celles d'avant.
 SONNET_55 = "claude-sonnet-5-5"
 SONNET_46 = "claude-sonnet-4-6"
-PLACE = {"low": 16_000, "medium": 24_000}       # ajoutée aux jetons du texte
+PLACE = {"low": 16_000, "medium": 24_000, "high": 64_000}       # ajoutée aux jetons du texte
 SANS_FLUX = 21_000                              # le plafond d'un appel d'un bloc
 
 USAGE = SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=0, cache_creation_input_tokens=5)
@@ -114,8 +114,12 @@ def _verifier(kw: dict, modele: str, sortie: int, effort: str, *, d_un_bloc: boo
 DCE_JSON = json.dumps({"requirements": [], "criteres_jugement": [], "infos_marche": {}})
 
 
-def _verifier_analyse(kw: dict) -> None:
-    _verifier(kw, SONNET, 16384, "medium")
+def _verifier_passe_1(kw: dict) -> None:
+    _verifier(kw, SONNET, 32000, "medium")
+
+
+def _verifier_passe_2(kw: dict) -> None:
+    _verifier(kw, HAIKU, 32000, "high")
 
 
 def test_analyse_passe_1(capture):
@@ -123,28 +127,28 @@ def test_analyse_passe_1(capture):
     capture.texte = DCE_JSON
     DCEAnalyzer()._run_pass_chunked("Texte administratif inventé.", "Système inventé.", "passe1-admin")
     assert capture.create == [] and len(capture.stream) == 1
-    _verifier_analyse(capture.stream[0])
+    _verifier_passe_1(capture.stream[0])
 
 
-def test_analyse_passe_2_commune_avec_suffixe_meme_modele(capture):
-    from services.ai.dce_analyzer import DCEAnalyzer
+def test_analyse_passe_2_commune_avec_suffixe(capture):
+    from services.ai.dce_analyzer import ROLE_PASSE_2, DCEAnalyzer
     capture.texte = DCE_JSON
     DCEAnalyzer()._run_pass_chunked(
         "Texte technique commun inventé.", "Système inventé.", "passe2-lot1-commun",
-        "", None, "EN-TETE-DU-LOT-INVENTE", "Analyse", entete_apres=True)
+        "", None, "EN-TETE-DU-LOT-INVENTE", "Analyse", entete_apres=True, role=ROLE_PASSE_2)
     assert capture.create == [] and len(capture.stream) == 1
-    _verifier_analyse(capture.stream[0])
+    _verifier_passe_2(capture.stream[0])
     assert "EN-TETE-DU-LOT-INVENTE" in json.dumps(capture.stream[0]["messages"])
 
 
-def test_analyse_passe_2_lot_meme_modele(capture):
-    from services.ai.dce_analyzer import DCEAnalyzer
+def test_analyse_passe_2_lot(capture):
+    from services.ai.dce_analyzer import ROLE_PASSE_2, DCEAnalyzer
     capture.texte = DCE_JSON
     DCEAnalyzer()._run_pass_chunked(
         "Texte technique du lot inventé.", "Système inventé.", "passe2-lot1",
-        "", None, "EN-TETE-DU-LOT-INVENTE", "Analyse")
+        "", None, "EN-TETE-DU-LOT-INVENTE", "Analyse", role=ROLE_PASSE_2)
     assert capture.create == [] and len(capture.stream) == 1
-    _verifier_analyse(capture.stream[0])
+    _verifier_passe_2(capture.stream[0])
 
 
 def test_analyse_en_deux_passes_par_la_porte_publique(capture):
@@ -152,8 +156,8 @@ def test_analyse_en_deux_passes_par_la_porte_publique(capture):
     capture.texte = DCE_JSON
     asyncio.run(DCEAnalyzer().extract_full_analysis_multi_pass("Pièces administratives.", "Pièces techniques."))
     assert len(capture.stream) == 2 and capture.create == []
-    for kw in capture.stream:
-        _verifier_analyse(kw)
+    _verifier_passe_1(capture.stream[0])
+    _verifier_passe_2(capture.stream[1])
 
 
 def test_analyse_forcee_sur_sonnet_46_la_demande_d_avant(capture, monkeypatch):
@@ -164,7 +168,7 @@ def test_analyse_forcee_sur_sonnet_46_la_demande_d_avant(capture, monkeypatch):
     DCEAnalyzer()._run_pass_chunked("Texte administratif inventé.", "Système inventé.", "passe1-admin")
     kw = capture.stream[0]
     assert set(kw) == CLES | {"temperature"}
-    assert (kw["model"], kw["temperature"], kw["max_tokens"]) == (SONNET_46, 0, 16384)
+    assert (kw["model"], kw["temperature"], kw["max_tokens"]) == (SONNET_46, 0, 32000)
 
 
 # ── 2. Filet des lots — appel simple ─────────────────────────────────────────────────────────────────────────────────

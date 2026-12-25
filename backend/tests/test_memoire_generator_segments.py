@@ -14,7 +14,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from config.modeles_ia import FAMILLES
 from services.ai.memoire_generator import (
     MemoireGenerator,
     _MEMOIRE_SEGMENTS,
@@ -255,7 +254,7 @@ async def test_sans_reglage_les_4_parties_partent_au_modele_le_plus_recent(monke
 
     result = await _run(gen)
 
-    recent = FAMILLES["sonnet"][0]
+    recent = modeles.versions("sonnet")[0]
     assert [kw["model"] for kw in calls["kwargs"]] == [recent] * 4
     for kw in calls["kwargs"]:
         assert "temperature" not in kw

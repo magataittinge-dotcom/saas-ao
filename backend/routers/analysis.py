@@ -28,7 +28,7 @@ from services import budget_ia, registre_essais
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.api_preflight import exiger_service_ia
 from services.ai.dce_analyzer import (
-    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
+    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2, entete_du_lot,
 )
 from services.document_tagger import (
     concerne_tous_les_lots, get_documents_for_lot, _normalize_lot_num,
@@ -458,21 +458,13 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     if ouvrages:
         parts.append(ouvrages)
 
-    lot_header = ""
-    if lot_label:
-        lot_header = (
-            f"IMPORTANT : Cette analyse concerne spécifiquement le {lot_label}. "
-            f"Concentre-toi UNIQUEMENT sur les exigences relatives à ce lot. "
-            f"Ignore les informations relatives aux autres lots.\n\n"
-        )
-
     return {
         "lot_id": lot_id or "all",
         "lot_label": lot_label,
         "pass2_text": "\n\n".join(parts) if parts else None,
         # Identique pour tous les lots : envoyé en premier, en cache (décision du 26/10).
         "pass2_commun": "\n\n".join(communs) if communs else None,
-        "lot_header": lot_header,
+        "lot_header": entete_du_lot(lot_label),
         "docs_sent": len(docs),
         "truncated": truncated,
     }
@@ -592,6 +584,7 @@ def _run_analysis_job(*args, **kwargs) -> None:
     unités décomptées AU LANCEMENT (avant tout remboursement) ; et une ligne de calibrage au journal à la fin de
     chaque lancement (réussite, échec, arrêt)."""
     from services import couts_ia, garde_cout, jetons
+    from services.ai import modeles
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
@@ -599,7 +592,7 @@ def _run_analysis_job(*args, **kwargs) -> None:
     unites = len(registre.ids) if registre is not None else 0
     plafond = borne_analyse.cout_max_eur() * unites
     issue = "echec"
-    with jetons.collecter() as collecte, garde_cout.plafonner(plafond):
+    with modeles.figer(), jetons.collecter() as collecte, garde_cout.plafonner(plafond):
         try:
             issue = _run_analysis_job_corps(*args, **kwargs) or "echec"
         finally:
