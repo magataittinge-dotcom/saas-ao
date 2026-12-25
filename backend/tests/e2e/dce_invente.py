@@ -45,6 +45,7 @@ PHRASES = {
     "dc2": "Le candidat produit le formulaire DC2 ou une déclaration équivalente.",
     "assurance": "Le candidat joint son attestation d'assurance de responsabilité civile décennale en cours de validité.",
     "memoire": "Le candidat remet un mémoire technique présentant la méthodologie, les moyens humains et matériels et le planning.",
+    "longueur": "Le mémoire technique est limité à 20 pages, hors page de garde et sommaire.",
     "criteres": "Les offres sont jugées sur la valeur technique pour 60 % et sur le prix pour 40 %.",
     "delai": "Le délai global d'exécution est de six mois à compter de l'ordre de service.",
     "penalites": "Les pénalités de retard sont fixées à 1/3000 du montant du marché par jour calendaire.",
@@ -76,6 +77,7 @@ def textes(report: int = 0) -> dict[str, list[str]]:
         f"{PHRASES['dc1']}\n{PHRASES['dc2']}\n{PHRASES['assurance']}\n\n"
         "Article 5 - Contenu de l'offre\n"
         f"{PHRASES['memoire']}\n"
+        f"{PHRASES['longueur']}\n"
         "Le candidat joint la DPGF du lot complétée.\n\n"
         "Article 6 - Jugement des offres\n"
         f"{PHRASES['criteres']}",

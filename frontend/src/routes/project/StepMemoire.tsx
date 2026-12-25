@@ -24,8 +24,8 @@ import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import { Squelette, SqueletteLignes } from '@/components/ui/squelette'
-import { carteLongueur, type LongueurMemoire } from '@/lib/longueurMemoire'
-import { ETAT_A_VERIFIER, ETAT_PRET, versLeDossier, type VuePlan } from '@/lib/planMemoire'
+import { carteLimite, carteLongueur, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { ETAT_A_VERIFIER, ETAT_PRET, versLeDossier, type SourcePlan, type VuePlan } from '@/lib/planMemoire'
 import type { Project, MemoireTechnique, MemoireContent, Reference } from '@/types'
 import { referencesRetrouvees, sectionsBreves } from '@/lib/memoireControles'
 import { sectionsDuContenu, sommaireMemoire } from '@/lib/memoireSections'
@@ -62,10 +62,11 @@ function cartePlan(plan: VuePlan | null): CarteResume {
   return { ...carte, detail: `Plan non validé\u00a0: ${plan.chapitres.length > 0 ? 'la rédaction suivra quand même ses chapitres' : 'le plan du modèle sera suivi'}.` }
 }
 
-/** Les cartes de l'écran de préparation : le plan suivi, le poids dans la note, ce que la rédaction décompte. */
-export function cartesPreparation(plan: VuePlan | null, techPct: number): CarteResume[] {
+/** Les cartes de l'écran de préparation : le plan et la longueur que la rédaction suivra, le poids dans la note, ce qu'elle décompte. */
+export function cartesPreparation(plan: VuePlan | null, techPct: number, voir?: (s: SourcePlan) => void): CarteResume[] {
   return [
     cartePlan(plan),
+    plan ? carteLimite(plan, voir) : { libelle: 'Longueur', valeur: 'Celle du plan' },
     techPct > 0
       ? { libelle: 'Poids dans la note', valeur: `${techPct} %`, detail: 'Pondération hors prix relevée dans le règlement.' }
       : { libelle: 'Poids dans la note', valeur: 'Non précisé', detail: 'Le règlement ne donne pas de pondération.' },
@@ -437,7 +438,8 @@ export default function StepMemoire({ project }: Props) {
           actionsSecondaires={
             <Bouton variante="secondaire" onClick={() => navigate(`/projects/${project.id}/plan`)}>Voir le plan</Bouton>
           }
-          resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct)} />}
+          resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct, versLeDossier(source.ouvrir))} />}
+          panneau={source.panneau}
         >
           <SectionEtape titre="Ce que le règlement note" description={techPct > 0 && <>La pondération relevée dans le <Sigle code="RC" />, hors prix.</>}>
             <PoidsMemoire techPct={techPct} />
@@ -471,7 +473,6 @@ export default function StepMemoire({ project }: Props) {
             />
           </SectionEtape>
         </GabaritEtape>
-
       </>
     )
   }

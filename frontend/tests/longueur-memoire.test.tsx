@@ -14,8 +14,10 @@ import { lire, sansCommentaires } from './outils/sources'
 const RC: SourcePlan = { type: 'champ', document: 'RC', page: 7, extrait: 'Le mémoire technique ne dépassera pas 20 pages.' }
 const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, ...plus })
 const longueur = (plus: Partial<LongueurMemoire> = {}): LongueurMemoire =>
-  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), depassement: null, ...plus })
+  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, ...plus })
 const TROP = { pages: 26, pages_comptees: 25, limite_pages: limite({ precision: 'hors page de garde' }), depassement: '25 pages pour 20 au plus, hors page de garde' }
+/** Le dossier ne dit rien. */
+const LIBRE = { limite_pages: null, limite_dossier: null }
 
 test('la phrase : la limite du dossier, puis les pages que l’acheteur compte quand ce ne sont pas toutes celles du Word', () => {
   const dite = (plus: Partial<LongueurMemoire>) => phraseLongueur(longueur(plus))
@@ -28,7 +30,19 @@ test('la phrase : la limite du dossier, puis les pages que l’acheteur compte q
   assert.equal(dite({ ...horsGarde, limite_pages: limite({ conseil: true, precision: 'hors page de garde' }) }), '17 pages pour 20 conseillées, hors page de garde.')
   assert.equal(dite(TROP), '25 pages pour 20 au plus, hors page de garde.')
   assert.equal(dite({ pages: 25, pages_comptees: 25, depassement: '25 pages pour 20 au plus' }), '25 pages pour 20 au plus.')
-  assert.equal(dite({ limite_pages: null }), 'Aucune limite de pages relevée dans le dossier.')
+  assert.equal(dite(LIBRE), 'Aucune limite de pages relevée dans le dossier.')
+})
+
+test('la phrase d’une limite fixée dans le plan : elle le dit, et rappelle celle du dossier quand le mémoire la dépasse', () => {
+  const dite = (plus: Partial<LongueurMemoire>) => phraseLongueur(longueur(plus)).replace(/\u00a0/g, ' ')
+  const fixee = (pages: number, precision = '') => limite({ pages, precision, source: null })
+  assert.equal(dite({ limite_pages: fixee(30), limite_dossier: limite() }), 'Limite de votre plan : 30 pages.')
+  assert.equal(dite({ pages: 25, pages_comptees: 25, limite_pages: fixee(30), limite_dossier: limite() }), 'Limite de votre plan : 30 pages ; le dossier en admet 20.')
+  assert.equal(dite({ pages: 25, pages_comptees: 25, limite_pages: fixee(30), limite_dossier: limite({ conseil: true }) }), 'Limite de votre plan : 30 pages ; le dossier en conseille 20.')
+  assert.equal(dite({ pages: 25, pages_comptees: 25, limite_pages: fixee(30), limite_dossier: null }), 'Limite de votre plan : 30 pages.')
+  assert.equal(dite({ pages: 26, pages_comptees: 25, limite_pages: fixee(30, 'hors page de garde'), limite_dossier: limite({ precision: 'hors page de garde' }) }),
+    '25 pages pour 30 au plus dans votre plan, hors page de garde ; le dossier en admet 20.')
+  assert.equal(dite({ limite_pages: null, limite_dossier: limite() }), 'Vous ne retenez pas la limite du dossier : 20 pages.')
 })
 
 test('la case de Rédiger : « Prêt » dans la limite, « À vérifier » au-delà, aucune pastille sans limite', () => {
@@ -36,7 +50,7 @@ test('la case de Rédiger : « Prêt » dans la limite, « À vérifier » au-de
   const case_ = (plus: Partial<LongueurMemoire>) => carteLongueur(longueur(plus), false, (s) => vus.push(s))
   assert.deepEqual([case_({}).valeur, case_({}).etat], ['18 pages', 'pret'])
   assert.deepEqual([case_(TROP).valeur, case_(TROP).etat, case_(TROP).detail], ['26 pages', 'a-verifier', '25 pages pour 20 au plus, hors page de garde.'])
-  assert.deepEqual([case_({ limite_pages: null }).etat, case_({ limite_pages: null }).source], [undefined, undefined])
+  assert.deepEqual([case_(LIBRE).etat, case_(LIBRE).source], [undefined, undefined])
   assert.equal(case_({}).source?.libelle, 'RC · page 7')
   case_({}).source?.onVoir?.()
   assert.deepEqual(vus, [RC])
@@ -73,6 +87,18 @@ test('Rédiger montre les pages comptées par le serveur, la limite et sa source
   ))
   assert.match(rediger({}), /Longueur .*18 pages .*Limite du dossier : 20 pages\. Source : RC · page 7 Voir dans le dossier/)
   assert.match(rediger(TROP), /26 pages .*25 pages pour 20 au plus, hors page de garde\./)
+})
+
+test('Rédiger, avant la rédaction : la limite que le mémoire suivra, avec sa source', () => {
+  const plan = { resume: { parties: 9 }, valide: true, chapitres: [], plan_acheteur: null, limite_pages: limite(), limite_dossier: limite() }
+  const preparer = (plus: object) => texte(ecran(
+    <ClerkProvider publishableKey={CLE}><StepMemoire project={projet('a', { selected_lot: 'lot1' })} /></ClerkProvider>,
+    [[['memoire', 'a', 'lot1'], null], [['plan-memoire', 'a', 'lot1'], { ...plan, ...plus }]],
+  ))
+  assert.match(preparer({}), /Plan Prêt 9 parties .*Limite de pages 20 pages Source : RC · page 7 Voir dans le dossier/)
+  assert.match(preparer({ limite_pages: limite({ pages: 15, source: null }) }), /Limite de pages 15 pages Fixée dans votre plan Poids dans la note/)
+  // le passage s'ouvre aussi depuis cet écran : le panneau y est posé, comme sur le mémoire rédigé
+  assert.equal(sansCommentaires(lire('src/routes/project/StepMemoire.tsx')).match(/\{source\.panneau\}/g)?.length, 2)
 })
 
 test('Export : un mémoire trop long n’est pas « Prêt », et sa section dit de combien', () => {

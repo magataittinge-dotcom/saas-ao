@@ -37,7 +37,7 @@ from services.maps_service import generate_location_map, lieu_execution, lieu_so
 from services.document_tagger import get_documents_for_lot
 from services.pages_memoire import pages_du_memoire
 from services.pieces_recues import pieces_recues
-from services.plan_dossier import limite_du_memoire, plan_de_la_redaction, references_du_plan
+from services.plan_dossier import limites_du_memoire, plan_de_la_redaction, references_du_plan
 from services.structure_memoire import MODELE, parties_suivies, plan_redige
 
 
@@ -959,15 +959,16 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
 
 
 def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None) -> dict:
-    """La longueur du Word que `build_project_memoire_docx` écrirait, comptée sans l'écrire, face à la limite du dossier (`LongueurMemoire`).
+    """La longueur du Word que `build_project_memoire_docx` écrirait, comptée sans l'écrire, face à celle qu'il doit tenir (`LongueurMemoire`).
     L'IGN n'est pas appelé : la carte compte dès qu'une adresse est connue."""
     lot = memoire.lot or ""
-    limite = limite_du_memoire(db, project, lot, exigences_pour_memoire(db, project, lot) if exigences is None else exigences)
+    limite, du_dossier = limites_du_memoire(db, project, lot, exigences_pour_memoire(db, project, lot) if exigences is None else exigences)
     pages = pages_du_memoire(
         memoire.content_json or {}, visuels=_visuels_du_memoire(project, memoire, db, None, images=False),
         carte=bool((org and org.address or "").strip() or lieu_execution(project)))
     comptees = pages.comptees(limite["sans"] if limite else ())
-    return {"pages": pages.total, "pages_comptees": comptees, "limite_pages": limite, "depassement": depassement(comptees, limite)}
+    return {"pages": pages.total, "pages_comptees": comptees, "limite_pages": limite, "limite_dossier": du_dossier,
+            "depassement": depassement(comptees, limite)}
 
 
 def nom_du_memoire(project, memoire, extension: str) -> str:

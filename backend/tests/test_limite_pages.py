@@ -22,6 +22,7 @@ def _pages(texte, lot=None, **plus):
 
 @pytest.mark.parametrize("texte,pages", [
     ("Le mémoire technique est limité à 20 pages.", 20),
+    ("Le mémoire technique est limité à 300 pages.", 300),
     ("Le mémoire technique ne devra en aucun cas dépasser les 20 pages.", 20),
     ("Le mémoire technique n’excédera pas trente (30) pages.", 30),
     ("Le mémoire technique ne dépassera pas vingt et une pages.", 21),
@@ -91,7 +92,7 @@ def test_de_quoi_parle_la_phrase(texte, pages):
     "Le mémoire technique peut dépasser 20 pages.",
     "Le mémoire technique est-il limité à 20 pages ?",
     "Le mémoire technique est limité à 1 page.",
-    "Le mémoire technique est limité à 500 pages.",
+    "Le mémoire technique est limité à 301 pages.",
     "Le mémoire technique est limité à 1,5 page.",
     "Mémoire technique.\nPlanning des travaux\nCe document est limité à 12 pages.",
     "Mémoire technique.\nLe présent document est limité à 12 pages.",

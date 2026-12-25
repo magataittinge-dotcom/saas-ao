@@ -223,7 +223,7 @@ const PROJET = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_
 const vuePlan = (plus: Partial<VuePlan> = {}): VuePlan => ({
   parties: PLAN, chapitres: CHAPITRES, plan_acheteur: ACHETEUR, a_couvrir: [],
   resume: { parties: 5, retirees: 0, sous_criteres_total: 0, sous_criteres_servis: 0, limite_pages: null, fiches_remplies: 0 },
-  limite_pages: null, enregistre: false, valide: false, valide_le: null, version: 0, ...plus,
+  limite_pages: null, limite_dossier: null, longueur: null, enregistre: false, valide: false, valide_le: null, version: 0, ...plus,
 })
 const texte = (html: string) => html.replace(/<span aria-hidden="true" class="[^"]*invisible[^"]*">.*?<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ')
 const ouvrir = (plus: Partial<VuePlan> = {}) => ecran(<StepPlan project={PROJET} />, [[['plan-memoire', 'ao', 'lot2'], vuePlan(plus)]], '/projects/ao/plan')
@@ -261,6 +261,27 @@ test('un plan qui ne suit pas celui de l’acheteur : l’écran le dit, et offr
   // sans plan de l'acheteur, rien n'en parle
   const seul = texte(ouvrir({ parties: habituel, chapitres: [], plan_acheteur: null }))
   assert.doesNotMatch(seul, /acheteur|Un autre plan/)
+})
+
+test('la longueur du mémoire : ce que le dossier dit, sa source, et le nombre que l’entreprise lui préfère', () => {
+  const dossier = { pages: 20, conseil: false, precision: 'hors page de garde', source: { type: 'champ' as const, document: 'RC.pdf', page: 7 } }
+  const section = (plus: Partial<VuePlan>) => {
+    const html = ouvrir(plus)
+    const bloc = html.slice(html.indexOf('data-longueur')).split('</section>')[0]
+    const champ = /<input[^>]*>/.exec(bloc)?.[0] ?? ''
+    assert.match(champ, /placeholder="Libre"/)
+    return [texte(`<${bloc}`).trim(), /value="([^"]*)"/.exec(champ)?.[1], (texte(html).match(/20 pages/g) ?? []).length]
+  }
+  assert.deepEqual(section({}), ['Aucune limite de pages relevée dans le dossier. Vous pouvez en fixer une : la rédaction la suivra. Pages au plus', '', 0])
+  // dite une fois sur l'écran, avec sa source
+  assert.deepEqual(section({ limite_dossier: dossier }),
+    ['Le dossier limite le mémoire à 20 pages, hors page de garde. Source : RC.pdf · page 7 Voir dans le dossier Ne pas en tenir compte Pages au plus', '20', 1])
+  const SOURCE = 'Source : RC.pdf · page 7 Voir dans le dossier Reprendre celle du dossier Pages au plus'
+  const RISQUE = 'Un mémoire trop long peut perdre des points, ou faire écarter l’offre.'
+  const choisie = (pages: number) => section({ limite_dossier: dossier, longueur: { pages, dossier: 20 } }).slice(0, 2)
+  assert.deepEqual(choisie(12), [`Vous demandez 12 pages au plus ; le dossier en admet 20, hors page de garde. ${SOURCE}`, '12'])
+  assert.deepEqual(choisie(30), [`Vous demandez 30 pages au plus ; le dossier en admet 20, hors page de garde. ${RISQUE} ${SOURCE}`, '30'])
+  assert.deepEqual(choisie(0), [`Vous ne retenez pas la limite du dossier : 20 pages, hors page de garde. ${RISQUE} ${SOURCE}`, ''])
 })
 
 test('ce que le plan laisse de côté se remet d’un geste, hors des parties habituelles', () => {

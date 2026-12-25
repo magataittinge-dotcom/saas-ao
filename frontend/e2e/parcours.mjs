@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
-import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, PARTIE_OUVERTE, PLAN, SUITE, CLOCHE, REMISE } from './contrat.mjs'
+import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, EXTRAIT, LONGUEUR, PARTIE_OUVERTE, PLAN, SUITE, CLOCHE, REMISE } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKEND = path.join(RACINE, 'backend')
@@ -339,6 +339,7 @@ async function etapePlan(ctx) {
   await controler(ctx, 'plan', { fil: FIL[4] })
   if (process.env.E2E_SESSION === 'simulee') await lienSansEtreConnecte(ctx)
   await planDeLAcheteur(ctx)
+  await longueurDuMemoire(ctx)
   await bouton(page, VERBES.validerPlan, true).click()
   await bouton(page, VERBES.rediger, true).click()
 }
@@ -408,6 +409,53 @@ async function planDeLAcheteur(ctx) {
   ctx.pannes.push('plan de l’acheteur : ses chapitres, une partie ajoutée suivie d’un chapitre à l’autre, gardée en changeant de plan, supprimée après confirmation')
 }
 
+/** Le règlement limite la longueur du mémoire : l'écran le dit, montre le passage, et garde le nombre que l'entreprise lui préfère. */
+async function longueurDuMemoire(ctx) {
+  const { page } = ctx
+  const carte = page.getByRole('region', { name: LONGUEUR.titre, exact: true })
+  const champ = carte.getByLabel(LONGUEUR.champ)
+  const dite = async (phrase, nombre, quand) => {
+    await carte.getByText(phrase, { exact: true }).waitFor({ timeout: 15_000 })
+    for (let i = 0; i < 50 && (await champ.inputValue()) !== nombre; i += 1) await page.waitForTimeout(100)
+    if ((await champ.inputValue()) !== nombre) throw new Echec(`longueur du mémoire, ${quand} : « ${await champ.inputValue()} » dans le champ, attendu « ${nombre} »`)
+  }
+  await dite(LONGUEUR.duDossier, '20', 'à l’ouverture')
+  await bouton(carte, EXTRAIT.voir, true).click()
+  const extrait = page.getByRole('dialog', { name: LONGUEUR.piece, exact: true })
+  await extrait.locator('mark').first().waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(600)
+  ctx.n += 1
+  await capturer(page, ctx.largeur, ctx.n, 'longueur-du-memoire-passage')
+  if (!ctx.largeur.tel) {      // à côté de la ligne qui le cite, sans emmener ailleurs dans la page
+    const [c, e] = [await carte.boundingBox(), await extrait.boundingBox()]
+    const haut = page.viewportSize().height
+    if (c.y + c.height < 0 || c.y > haut || e.y < 0 || e.y > haut || e.x < c.x + c.width) {
+      throw new Echec(`le passage ne s'ouvre pas à côté de la longueur du mémoire : ${JSON.stringify({ carte: c, extrait: e })}`)
+    }
+  }
+  const surligne = (await extrait.locator('mark').allInnerTexts()).join(' ').replace(/\s+/g, ' ')
+  if (!surligne.includes(LONGUEUR.passage)) throw new Echec(`longueur du mémoire : passage surligné « ${surligne} »`)
+  await bouton(extrait, ctx.largeur.tel ? EXTRAIT.fermerTel : EXTRAIT.fermer, true).click()
+
+  await bouton(carte, LONGUEUR.ignorer, true).click()
+  await dite(LONGUEUR.ignoree, '', 'la limite du dossier laissée de côté')
+  await bouton(carte, LONGUEUR.reprendre, true).click()
+  await dite(LONGUEUR.duDossier, '20', 'la limite du dossier reprise')
+  await champ.fill('')
+  await champ.blur()
+  await dite(LONGUEUR.duDossier, '20', 'le champ vidé puis quitté')
+  const garde = page.waitForResponse((r) => r.request().method() === 'PUT' && /plan-memoire/.test(r.url()) && r.request().postDataJSON().longueur?.pages === 12, { timeout: 20_000 })
+  await champ.fill('12')
+  await dite(LONGUEUR.choisie, '12', 'une autre longueur')
+  if ((await garde).status() >= 300) throw new Echec(`longueur du mémoire : l'enregistrement a répondu ${(await garde).status()}`)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await dite(LONGUEUR.choisie, '12', 'après un rechargement')
+  await carte.scrollIntoViewIfNeeded()
+  ctx.n += 1
+  await capturer(page, ctx.largeur, ctx.n, 'longueur-du-memoire')
+  ctx.pannes.push('longueur du mémoire : la limite du règlement et son passage, puis celle de l’entreprise, retrouvée après un rechargement')
+}
+
 /**
  * Le lien d'un e-mail ouvert sur un appareil où personne n'est connecté : la connexion ramène à l'AO. Après une déconnexion
  * voulue, elle mène à l'accueil. Banc simulé seulement : la connexion du vrai Clerk ne passe pas par l'écran.
@@ -437,6 +485,7 @@ async function etapeRediger(ctx) {
   const { page } = ctx
   await page.waitForURL(/\/memoire$/, { timeout: 30_000 })
   await controler(ctx, 'rediger', { fil: FIL[5] })
+  await page.getByText(LONGUEUR.avantRedaction, { exact: true }).waitFor({ timeout: 15_000 })
   await page.getByLabel(CHAMPS_MEMOIRE.ouvriers).fill('4')
   await page.getByLabel(CHAMPS_MEMOIRE.delai).fill('6 mois')
   await bouton(page, VERBES.rediger, true).click()
@@ -451,6 +500,7 @@ async function etapeRediger(ctx) {
   }
   await page.waitForTimeout(1000)
   await controler(ctx, 'rediger', { fil: FIL[5] })
+  await page.getByText(LONGUEUR.redige).first().waitFor({ timeout: 15_000 })
   // Une partie s'ouvre depuis le sommaire (replié derrière « Sommaire » au téléphone).
   if (ctx.largeur.tel) await bouton(page, VERBES.sommaire, true).click()
   await page.getByRole('button', { name: PARTIE_OUVERTE, exact: true }).first().click()

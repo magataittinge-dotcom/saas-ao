@@ -24,7 +24,7 @@ from models.team_member import TeamMember
 from services import additifs, plan_chapitres, plan_fiches, plan_memoire
 from services.document_tagger import est_commune, get_documents_for_lot
 from services.exigences import exigences_pour_memoire
-from services.limite_pages import limite_de_pages
+from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_retenue
 from services.lots_suivis import nom_du_lot
 from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes
 from services.pieces_recues import pieces_recues
@@ -86,9 +86,12 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     return listes_du_memoire(pour_le_plan), limite_de_pages(pour_la_longueur, lot)
 
 
-def limite_du_memoire(db: Session, project, lot: str, exigences: list) -> Optional[dict]:
-    """La limite de pages que le dossier fixe au mémoire de ce lot, telle que ``limite_pages`` la rend."""
-    return limite_de_pages(_textes(db, project, lot, exigences)[1], lot)
+def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple[Optional[dict], Optional[dict]]:
+    """(la limite de pages que suit le mémoire de ce lot, celle que dit le dossier), telles que ``limite_pages`` les rend : la même, sauf si
+    l'entreprise en a choisi une autre dans son plan."""
+    enregistre = plan_enregistre(db, project, lot)
+    du_dossier = limite_de_pages(_textes(db, project, lot, exigences)[1], lot)
+    return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
 
 
 def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:
@@ -141,7 +144,8 @@ def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire
     else:
         plan = _proposer(project, listes, modele)
         plan = plan_memoire.reprendre(plan, enregistre.parties) if enregistre else plan
-    corps = plan_memoire.vue(plan, project.criteres_jugement, parties_des_listes(listes), limite)
+    choix = enregistre.longueur if enregistre else None
+    corps = plan_memoire.vue(plan, project.criteres_jugement, parties_des_listes(listes), limite_retenue(limite, choix))
 
     # B2 — la fiche de chaque partie : exigences du dossier rattachées (sans IA) et cases proposées de « Mon entreprise »
     exigences = [{"id": e.id, "texte": e.exigence_text, "categorie": e.category,
@@ -155,6 +159,8 @@ def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire
         partie["propose"] = par_cases.get(partie["cle"], {"references": [], "personnes": [], "materiel": []})
     return {
         **corps,
+        "limite_dossier": limite,
+        "longueur": choix_en_vigueur(limite, choix),
         "plan_acheteur": _plan_de_l_acheteur(listes, plan),
         "enregistre": enregistre is not None,
         "valide": bool(enregistre and enregistre.valide_le),

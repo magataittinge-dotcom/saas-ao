@@ -33,7 +33,7 @@ def _normaliser(payload: PlanMemoireIn) -> list[dict]:
         raise HTTPException(status_code=422, detail=str(e))
 
 
-def _enregistrer(db: Session, project, org_id: str, lot: str, parties: list[dict], valider: bool) -> PlanMemoire:
+def _enregistrer(db: Session, project, org_id: str, lot: str, parties: list[dict], payload: Optional[PlanMemoireIn], valider: bool) -> PlanMemoire:
     ligne = (db.query(PlanMemoire)
              .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id, PlanMemoire.lot == lot)
              .with_for_update().first())
@@ -45,6 +45,8 @@ def _enregistrer(db: Session, project, org_id: str, lot: str, parties: list[dict
         ligne.parties = copy.deepcopy(parties)
         ligne.version = (ligne.version or 0) + 1
         ligne.valide_le = None            # un plan modifié est à valider de nouveau
+    if payload and "longueur" in payload.model_fields_set:
+        ligne.longueur = payload.longueur.model_dump() if payload.longueur else None
     if valider:
         ligne.valide_le = datetime.utcnow()
     db.commit()
@@ -70,7 +72,7 @@ def enregistrer_plan(request: Request, project_id: str, payload: PlanMemoireIn, 
     project = get_owned_project(project_id, user.organization_id, db)
     ensure_relaunchable(project)
     lot = lot_de_la_demande(project, lot)
-    ligne = _enregistrer(db, project, user.organization_id, lot, _normaliser(payload), valider=False)
+    ligne = _enregistrer(db, project, user.organization_id, lot, _normaliser(payload), payload, valider=False)
     return plan_du_lot(db, project, lot, ligne)
 
 
@@ -87,7 +89,7 @@ def valider_plan(request: Request, project_id: str, payload: Optional[PlanMemoir
     else:
         existant = plan_enregistre(db, project, lot)
         parties = existant.parties if existant else plan_propose(db, project, lot)
-    ligne = _enregistrer(db, project, user.organization_id, lot, parties, valider=True)
+    ligne = _enregistrer(db, project, user.organization_id, lot, parties, payload, valider=True)
     log_action(db, user, "memoire.plan_valide", target_type="project", target_id=project_id,
                extra={"version": ligne.version, "parties": len(parties)})
     return plan_du_lot(db, project, lot, ligne)

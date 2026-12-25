@@ -1,5 +1,6 @@
-// La longueur du mémoire face à celle que le dossier admet. Le serveur compte les pages du Word (services/pages_memoire.py), lit la
-// limite dans les pièces (services/limite_pages.py) et dit quand elle est dépassée ; ici, seulement les mots, les mêmes partout.
+// La longueur du mémoire face à celle qu'il doit tenir. Le serveur compte les pages du Word (services/pages_memoire.py), lit la limite
+// dans les pièces (services/limite_pages.py), garde celle que l'entreprise lui préfère avec le plan du lot, et dit quand elle est
+// dépassée ; ici, seulement les mots, les mêmes partout.
 import type { CarteResume } from '@/components/etape/BandeResume'
 import { ETAT_A_VERIFIER, ETAT_PRET, sourceDeCarte, type SourcePlan } from '@/lib/planMemoire'
 
@@ -9,15 +10,25 @@ export interface LimitePages {
   conseil: boolean
   /** « hors page de garde et sommaire, annexes comprises » ; vide quand le dossier n'en dit rien. */
   precision: string
+  /** null : l'entreprise l'a fixée elle-même, dans le plan. */
   source: SourcePlan | null
 }
 
-export interface LongueurMemoire {
+/** `limite_pages` : celle que le mémoire suit ; `limite_dossier` : celle que dit le dossier. La même, sauf si l'entreprise en a choisi
+ *  une autre, ou aucune. */
+export interface Limites { limite_pages: LimitePages | null; limite_dossier: LimitePages | null }
+
+/** Les pages que l'entreprise demande au lieu de celles du dossier (0 : aucune limite). `dossier` : ce qu'il disait alors ; s'il change
+ *  de limite, le serveur oublie ce choix. */
+export interface ChoixLongueur { pages: number; dossier: number | null }
+
+export const PAGES_MAX = 300
+
+export interface LongueurMemoire extends Limites {
   /** Toutes les pages du Word. */
   pages: number
   /** Celles que l'acheteur compte : sa limite laisse parfois de côté la page de garde ou le sommaire. */
   pages_comptees: number
-  limite_pages: LimitePages | null
   /** « 25 pages pour 20 au plus » ; null quand le mémoire tient dans la limite. */
   depassement: string | null
 }
@@ -28,26 +39,58 @@ const SANS_LIMITE = 'Aucune limite de pages relevée dans le dossier.'
 
 export const nbPages = (n: number): string => `${n} page${n > 1 ? 's' : ''}`
 
-/** « Limite du dossier : 20 pages. », ou « 19 pages pour 20 au plus, hors page de garde. » quand l'acheteur ne compte pas toutes celles du Word. */
-export function phraseLongueur({ pages, pages_comptees, limite_pages, depassement }: LongueurMemoire): string {
+const liste = (...morceaux: string[]): string => morceaux.filter(Boolean).join(', ')
+/** « 20 pages, hors page de garde ». */
+const etendue = ({ pages, precision }: LimitePages): string => liste(nbPages(pages), precision)
+/** « le dossier en admet 20 ». */
+const admis = ({ pages, conseil }: LimitePages): string => `le dossier en ${conseil ? 'conseille' : 'admet'} ${pages}`
+const nonRetenue = (dossier: LimitePages): string =>
+  `Vous ne retenez pas la ${dossier.conseil ? 'longueur conseillée par le' : 'limite du'} dossier\u00a0: ${etendue(dossier)}.`
+
+/** « Limite du dossier : 20 pages. », ou « 19 pages pour 20 au plus, hors page de garde. » quand l'acheteur ne compte pas toutes celles du
+ *  Word. Une limite que l'entreprise a fixée se dit telle, et celle du dossier se rappelle quand le mémoire la dépasse. */
+export function phraseLongueur({ pages, pages_comptees, limite_pages, limite_dossier, depassement }: LongueurMemoire): string {
   if (depassement) return `${depassement}.`
-  if (!limite_pages) return SANS_LIMITE
-  const { conseil, precision, pages: admises } = limite_pages
+  if (!limite_pages) return limite_dossier ? nonRetenue(limite_dossier) : SANS_LIMITE
+  const { conseil, precision, pages: admises, source } = limite_pages
   const debut = pages_comptees !== pages
-    ? `${nbPages(pages_comptees)} pour ${admises} ${conseil ? 'conseillées' : 'au plus'}`
-    : `${conseil ? 'Longueur conseillée par le dossier' : 'Limite du dossier'}\u00a0: ${nbPages(admises)}`
-  return `${[debut, precision].filter(Boolean).join(', ')}.`
+    ? `${nbPages(pages_comptees)} pour ${admises} ${conseil ? 'conseillées' : 'au plus'}${source ? '' : ' dans votre plan'}`
+    : `${!source ? 'Limite de votre plan' : conseil ? 'Longueur conseillée par le dossier' : 'Limite du dossier'}\u00a0: ${nbPages(admises)}`
+  const rappel = !source && limite_dossier && pages_comptees > limite_dossier.pages ? `\u00a0; ${admis(limite_dossier)}` : ''
+  return `${liste(debut, precision)}${rappel}.`
 }
 
-/** La case du plan, avant la rédaction : la limite et sa source (« Source : RC · page 7 », « Voir dans le dossier »). */
-export function carteLimite(limite: LimitePages | null, voir?: (s: SourcePlan) => void): CarteResume {
-  if (!limite) return { libelle: LIBELLE, valeur: 'Libre', detail: SANS_LIMITE }
-  const { precision } = limite
+/** La case d'avant la rédaction : la limite que le mémoire suivra, et sa source (« Source : RC · page 7 », « Voir dans le dossier »). */
+export function carteLimite({ limite_pages, limite_dossier }: Limites, voir?: (s: SourcePlan) => void): CarteResume {
+  if (!limite_pages) return { libelle: LIBELLE, valeur: 'Libre', detail: limite_dossier ? nonRetenue(limite_dossier) : SANS_LIMITE }
+  const { pages, conseil, precision, source } = limite_pages
+  const rappel = !source && limite_dossier && pages > limite_dossier.pages ? `\u00a0; ${admis(limite_dossier)}` : ''
+  const detail = liste(source ? '' : 'fixée dans votre plan', precision) + rappel
   return {
-    libelle: limite.conseil ? 'Longueur conseillée' : 'Limite de pages', valeur: nbPages(limite.pages),
-    detail: precision ? precision[0].toUpperCase() + precision.slice(1) : undefined, source: sourceDeCarte(limite.source, voir),
+    libelle: conseil ? 'Longueur conseillée' : 'Limite de pages', valeur: nbPages(pages),
+    detail: detail ? detail[0].toUpperCase() + detail.slice(1) : undefined, source: sourceDeCarte(source, voir),
   }
 }
+
+/** Le nombre tapé à la place de celui du dossier ; rien, ou le même : le mémoire suit le dossier. */
+export function choisirLongueur(pages: number | null, dossier: LimitePages | null): ChoixLongueur | null {
+  const voulues = Math.trunc(pages ?? 0)
+  return voulues && voulues !== dossier?.pages ? { pages: voulues, dossier: dossier?.pages ?? null } : null
+}
+
+/** Ce que l'écran du plan dit de la longueur. */
+export function direLongueur(dossier: LimitePages | null, choix: ChoixLongueur | null): string {
+  if (!dossier) return choix ? `Vous demandez ${nbPages(choix.pages)} au plus. ${SANS_LIMITE}` : `${SANS_LIMITE} Vous pouvez en fixer une\u00a0: la rédaction la suivra.`
+  if (choix && !choix.pages) return nonRetenue(dossier)
+  const texte = choix ? `Vous demandez ${nbPages(choix.pages)} au plus\u00a0; ${liste(admis(dossier), dossier.precision)}.`
+    : `Le dossier ${dossier.conseil ? 'conseille' : 'limite le mémoire à'} ${etendue(dossier)}.`
+  // les annexes que l'acheteur compte ne sont pas dans le compte de Synorix : à savoir avant de choisir
+  return texte + (/annexes comprises/.test(dossier.precision) ? ' Synorix ne compte que celles du mémoire\u00a0: gardez de la place pour vos annexes.' : '')
+}
+
+/** L'entreprise passe outre une limite du dossier : l'écran dit ce que l'offre risque. */
+export const depasseLeDossier = (dossier: LimitePages | null, choix: ChoixLongueur | null): boolean =>
+  !!dossier && !dossier.conseil && !!choix && (choix.pages === 0 || choix.pages > dossier.pages)
 
 /** La case du mémoire rédigé. `longueur` : `undefined` tant que le compte n'est pas arrivé. */
 export function carteLongueur(longueur: LongueurMemoire | null | undefined, enEchec: boolean, voir?: (s: SourcePlan) => void): CarteResume {

@@ -24,7 +24,8 @@ _MAX_PAGES = 5_000           # « pages » regardées dans un même texte
 _MAX_PHRASES = 300           # phrases lues de près
 _AVANT = 2_000               # ce qu'on relit au-dessus d'une phrase qui ne dit pas de quoi elle parle
 _MAX_SANS_NOM = 6            # lignes qui n'y nomment aucun document, avant de renoncer
-_BORNES = range(2, 301)      # en dehors, ce n'est pas la longueur d'un mémoire
+PAGES_MAX = 300
+_BORNES = range(2, PAGES_MAX + 1)      # en dehors, ce n'est pas la longueur d'un mémoire
 _PETITE = 4                  # si courte, la phrase doit nommer le mémoire
 _CELLE_D_UN_MORCEAU = 10     # « Ce document » sous une liste, « Nombre de pages » dans un cadre : en dessous, il peut s'agir d'une rubrique
 
@@ -405,8 +406,25 @@ def depassement(pages: int, limite: dict | None) -> str | None:
     """« 25 pages pour 20 au plus, hors page de garde » : ce que dit un mémoire de ``pages`` pages comptées, trop long pour sa limite."""
     if not limite or pages <= limite["pages"]:
         return None
-    admis = f"{limite['pages']} {'conseillées' if limite.get('conseil') else 'au plus'}"
+    admis = f"{limite['pages']} {'conseillées' if limite.get('conseil') else 'au plus'}{'' if limite['source'] else ' dans votre plan'}"
     return ", ".join(filter(None, (f"{pages} pages pour {admis}", limite.get("precision"))))
+
+
+def choix_en_vigueur(limite: dict | None, choix: dict | None) -> dict | None:
+    """La longueur que l'entreprise a choisie (``{pages, dossier}``, ``models/plan_memoire.py``), tant qu'elle vaut : une limite que le
+    dossier change ensuite l'emporte."""
+    du_dossier = limite["pages"] if limite else None
+    return choix if choix and choix["dossier"] == du_dossier and choix["pages"] != (du_dossier or 0) else None
+
+
+def limite_retenue(limite: dict | None, choix: dict | None) -> dict | None:
+    """La limite que suit le mémoire : celle du dossier, ou celle de l'entreprise, alors sans source ; ce que l'acheteur compte ou non
+    reste vrai."""
+    choix = choix_en_vigueur(limite, choix)
+    if not choix:
+        return limite
+    du_dossier = limite or {"sans": [], "avec": [], "precision": ""}
+    return {**du_dossier, "pages": choix["pages"], "conseil": False, "source": None} if choix["pages"] else None
 
 
 def limite_de_pages(textes: Iterable[dict], lot: str | None = None) -> dict | None:

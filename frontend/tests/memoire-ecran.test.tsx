@@ -215,10 +215,10 @@ test('les références cochées d’avance sont celles que dit le serveur, et l�
   assert.match(avantRedaction(false), /pré-sélection selon le lot, à ajuster librement/)
 })
 
-test('un plan enregistré, validé ou changé fait relire les références cochées d’avance', () => {
+test('un plan enregistré, validé ou changé fait relire les références cochées d’avance, et la limite de pages', () => {
   const plan = sansCommentaires(lire('src/routes/project/StepPlan.tsx'))
-  assert.match(plan, /const relireAvantRedaction = \(\) => \{ void queryClient\.resetQueries\(\{ queryKey: \['memoire-preflight', project\.id\] \}\) \}/)
+  assert.match(plan, /const relireAilleurs = \(\) => \{\s*void queryClient\.resetQueries\(\{ queryKey: \['memoire-preflight', project\.id\] \}\)\s*void queryClient\.invalidateQueries\(\{ queryKey: \['export-detail', project\.id\], refetchType: 'none' \}\)\s*\}/)
   // à la réponse d'un enregistrement ou d'une validation (`lire`), et au changement de plan
-  assert.equal(plan.match(/relireAvantRedaction\(\)/g)?.length, 2)
-  assert.match(plan, /const lire = useCallback\([^)]*\) => \{\s*relireAvantRedaction\(\)/)
+  assert.equal(plan.match(/relireAilleurs\(\)/g)?.length, 2)
+  assert.match(plan, /const lire = useCallback\([^)]*\) => \{\s*relireAilleurs\(\)/)
 })

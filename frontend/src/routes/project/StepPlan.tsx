@@ -14,6 +14,7 @@ import AjouterPartie from '@/components/plan/AjouterPartie'
 import { AutrePlan, ConfirmerPlan, PlanNonSuivi, type ModeleDePlan } from '@/components/plan/ChangerDePlan'
 import ChapitrePlan from '@/components/plan/ChapitrePlan'
 import DemandesEcartees from '@/components/plan/DemandesEcartees'
+import LongueurPlan from '@/components/plan/LongueurPlan'
 import PartiePlanCarte from '@/components/plan/PartiePlanCarte'
 import PartiesHabituelles from '@/components/plan/PartiesHabituelles'
 import { ProposerFiches } from '@/components/plan/ProposerFiches'
@@ -31,9 +32,9 @@ import type { Project } from '@/types'
 import {
   ETAT_A_VERIFIER, ETAT_PRET, MAX_CHAPITRES, MAX_PARTIES, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteParties,
   demandesEcartees, enChapitres, groupeDe, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout, versLeDossier,
-  type GroupePlan, type PartiePlan, type VuePlan,
+  type CorpsPlan, type GroupePlan, type PartiePlan, type VuePlan,
 } from '@/lib/planMemoire'
-import { carteLimite } from '@/lib/longueurMemoire'
+import type { ChoixLongueur } from '@/lib/longueurMemoire'
 
 const DELAI_ENREGISTREMENT_MS = 1200
 /** Sous l'en-tête et au-dessus de la barre du bas, une rangée se voit : en deçà, l'écran la ramène au milieu. */
@@ -73,6 +74,7 @@ export default function StepPlan({ project }: { project: Project }) {
   const sourceCriteres = champsCritiques?.fields.criteres?.source ?? null
 
   const [parties, setParties] = useState<PartiePlan[] | null>(data?.parties ?? null)
+  const [longueur, setLongueur] = useState<ChoixLongueur | null>(data?.longueur ?? null)
   const [vue, setVue] = useState<VuePlan | null>(data ?? null)
   const [ouvertes, setOuvertes] = useState<Set<string>>(new Set())
   const [modifie, setModifie] = useState(false)
@@ -85,31 +87,34 @@ export default function StepPlan({ project }: { project: Project }) {
   // Le plan enregistré, ou celui que le serveur propose ; relu au retour sur l'écran (une référence ajoutée à Mon entreprise, un autre
   // onglet), tant que rien n'a été touché ici.
   useEffect(() => {
-    if (data && versionEnvoi.current === 0) { setParties(data.parties); setVue(data) }
+    if (data && versionEnvoi.current === 0) { setParties(data.parties); setLongueur(data.longueur); setVue(data) }
   }, [data])
 
-  // Les références que l'étape « Rédiger » coche d'avance sont celles du plan : elle les relira.
-  const relireAvantRedaction = () => { void queryClient.resetQueries({ queryKey: ['memoire-preflight', project.id] }) }
+  // Les références que l'étape « Rédiger » coche d'avance, et la limite que Rédiger et l'export rappellent, sont celles du plan : ils les relisent.
+  const relireAilleurs = () => {
+    void queryClient.resetQueries({ queryKey: ['memoire-preflight', project.id] })
+    void queryClient.invalidateQueries({ queryKey: ['export-detail', project.id], refetchType: 'none' })
+  }
   const lire = useCallback((reponse: VuePlan, envoyeesVersion: number) => {
-    relireAvantRedaction()
+    relireAilleurs()
     setVue(reponse)
     // Les calculs du serveur (sous-critères, propositions…) rejoignent l'état local sans en changer l'ordre ni les titres.
     setParties((locales) => (locales ? avecCalculs(locales, reponse.parties) : locales))
-    if (envoyeesVersion === versionEnvoi.current) setModifie(false)
+    if (envoyeesVersion === versionEnvoi.current) { setLongueur(reponse.longueur); setModifie(false) }
     queryClient.setQueryData(cle, reponse)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryClient, project.id])
 
   const enregistrer = useMutation({
     scope: { id: `plan-${project.id}` },      // l'un après l'autre : un envoi plus ancien n'arrive jamais en dernier
-    mutationFn: async (envoi: { liste: PartiePlan[]; version: number }) =>
-      (await api.put<VuePlan>(`/projects/${project.id}/plan-memoire`, corpsPlan(envoi.liste), { params })).data,
+    mutationFn: async ({ corps }: { corps: CorpsPlan; version: number }) =>
+      (await api.put<VuePlan>(`/projects/${project.id}/plan-memoire`, corps, { params })).data,
     onSuccess: (reponse, envoi) => { setErreur(null); lire(reponse, envoi.version) },
     onError: () => setErreur(MESSAGE_ECHEC),
   })
   const valider = useMutation({
     scope: { id: `plan-${project.id}` },
-    mutationFn: async (liste: PartiePlan[]) => (await api.post<VuePlan>(`/projects/${project.id}/plan-memoire/valider`, corpsPlan(liste), { params })).data,
+    mutationFn: async (corps: CorpsPlan) => (await api.post<VuePlan>(`/projects/${project.id}/plan-memoire/valider`, corps, { params })).data,
     onSuccess: (reponse) => { setErreur(null); lire(reponse, versionEnvoi.current); setModifie(false) },
     onError: (err) => {
       const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null
@@ -122,16 +127,17 @@ export default function StepPlan({ project }: { project: Project }) {
   // Ce qui n'est pas encore enregistré part donc d'abord.
   const changerDePlan = useMutation({
     scope: { id: `plan-${project.id}` },
-    mutationFn: async ({ modele, enAttente }: { modele: ModeleDePlan; enAttente: PartiePlan[] | null }) => {
-      if (enAttente) await api.put(`/projects/${project.id}/plan-memoire`, corpsPlan(enAttente), { params })
+    mutationFn: async ({ modele, enAttente }: { modele: ModeleDePlan; enAttente: CorpsPlan | null }) => {
+      if (enAttente) await api.put(`/projects/${project.id}/plan-memoire`, enAttente, { params })
       const propose = (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`, { params: { ...params, modele } })).data
       return (await api.put<VuePlan>(`/projects/${project.id}/plan-memoire`, corpsPlan(propose.parties), { params })).data
     },
     onSuccess: (reponse) => {
       queryClient.setQueryData(cle, reponse)
-      relireAvantRedaction()
+      relireAilleurs()
       setVue(reponse)
       setParties(reponse.parties)
+      setLongueur(reponse.longueur)
       setOuvertes(new Set())
       setErreur(null)
       setAutrePlan(null)
@@ -151,18 +157,23 @@ export default function StepPlan({ project }: { project: Project }) {
   // Enregistrement automatique : quelques instants après le dernier geste.
   useEffect(() => {
     if (!modifie || !parties || valider.isPending) return
-    const minuteur = setTimeout(() => enregistrer.mutate({ liste: parties, version: versionEnvoi.current }), DELAI_ENREGISTREMENT_MS)
+    const minuteur = setTimeout(() => enregistrer.mutate({ corps: corpsPlan(parties, longueur), version: versionEnvoi.current }), DELAI_ENREGISTREMENT_MS)
     return () => clearTimeout(minuteur)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parties, modifie])
+  }, [parties, longueur, modifie])
   // On quitte l'écran avant cet instant (une autre étape, un autre lot) : le dernier geste part quand même.
   const partir = useRef<(() => void) | null>(null)
-  partir.current = modifie && parties && !valider.isPending ? () => enregistrer.mutate({ liste: parties, version: versionEnvoi.current }) : null
+  partir.current = modifie && parties && !valider.isPending ? () => enregistrer.mutate({ corps: corpsPlan(parties, longueur), version: versionEnvoi.current }) : null
   useEffect(() => () => partir.current?.(), [])
 
   const changer = (suivant: PartiePlan[]) => {
     versionEnvoi.current += 1
     setParties(suivant)
+    setModifie(true)
+  }
+  const changerLongueur = (choix: ChoixLongueur | null) => {
+    versionEnvoi.current += 1
+    setLongueur(choix)
     setModifie(true)
   }
   // La partie que l'écran suit : une nouvelle, parfois loin du formulaire, ou une qui passe dans un autre chapitre (sa rangée est refaite,
@@ -215,7 +226,7 @@ export default function StepPlan({ project }: { project: Project }) {
     return (
       // la bande dans `resume` (là où sera la vraie), la section dans les sections : rien ne descend à l'arrivée du plan
       <GabaritEtape titre="Plan du mémoire" utilite={UTILITE}
-        resume={<div role="status" aria-busy="true"><span className="sr-only">Chargement du plan</span><SqueletteBandeEtape /></div>}>
+        resume={<div role="status" aria-busy="true"><span className="sr-only">Chargement du plan</span><SqueletteBandeEtape cases={3} /></div>}>
         <SqueletteSectionEtape />
       </GabaritEtape>
     )
@@ -257,7 +268,6 @@ export default function StepPlan({ project }: { project: Project }) {
         detail: vue.a_couvrir.length === 0 ? 'Chaque sous-critère est servi par une partie.' : `${vue.a_couvrir.length} à couvrir`,
       }
       : { libelle: 'Critères du règlement', valeur: 'Non détaillés', detail: 'Le règlement ne détaille pas de sous-critères.' },
-    carteLimite(vue.limite_pages, voir),
     {
       libelle: 'Fiches remplies', valeur: fiches > 0 ? String(fiches) : libelleFichesRemplies(fiches), rien: 'Aucune' as const,
       detail: 'Facultatif\u00a0: ce que Synorix a coché d’avance est gardé.',
@@ -269,15 +279,16 @@ export default function StepPlan({ project }: { project: Project }) {
   }
   const versRedaction = () => navigate(`/projects/${project.id}/memoire`)
   // Le geste qui a échoué se rejoue depuis le message : la validation si c'est elle, sinon l'enregistrement.
+  const corps = corpsPlan(parties, longueur)
   const reessayer = () => {
-    if (valider.isError) valider.mutate(parties)
-    else enregistrer.mutate({ liste: parties, version: versionEnvoi.current })
+    if (valider.isError) valider.mutate(corps)
+    else enregistrer.mutate({ corps, version: versionEnvoi.current })
   }
-  const actionPrincipale = <BoutonPrincipalPlan etat={etat} onValider={() => valider.mutate(parties)} onRediger={versRedaction} />
+  const actionPrincipale = <BoutonPrincipalPlan etat={etat} onValider={() => valider.mutate(corps)} onRediger={versRedaction} />
   const prendreLAutrePlan = () => {
     if (!autrePlan) return
     setModifie(false)      // l'enregistrement en attente ne repassera pas l'ancien plan par-dessus le nouveau
-    changerDePlan.mutate({ modele: autrePlan, enAttente: modifie ? parties : null })
+    changerDePlan.mutate({ modele: autrePlan, enAttente: modifie ? corps : null })
   }
   const ajouterEtOuvrir = (ou: string, titre: string) => {
     const suivant = ajouter(parties, ou, titre)
@@ -331,7 +342,7 @@ export default function StepPlan({ project }: { project: Project }) {
           : acheteur && !acheteur.suivi ? <PlanNonSuivi plan={acheteur} onSuivre={() => setAutrePlan('acheteur')} />
           : valideEtAJour ? <Message ton="succes">Le plan est validé : la rédaction le suivra, partie par partie.</Message> : undefined}
         resume={<BandeResume cartes={cartes} libelle="Résumé du plan" />}
-        barre={<BarrePlan etat={etat} onValider={() => valider.mutate(parties)} onRediger={versRedaction} />}
+        barre={<BarrePlan etat={etat} onValider={() => valider.mutate(corps)} onRediger={versRedaction} />}
         panneau={source.panneau}
       >
         {resume.sous_criteres_total > 0 && vue.a_couvrir.length > 0 && (
@@ -366,6 +377,8 @@ export default function StepPlan({ project }: { project: Project }) {
         )}
 
         <DemandesEcartees demandes={ecartees} onRemettre={(c) => changer(basculerRetrait(parties, c))} onVoirSource={voir} />
+
+        <LongueurPlan dossier={vue.limite_dossier} choix={longueur} onChoisir={changerLongueur} onVoirSource={voir} />
 
         {fichesProposees && (
           <SectionEtape titre="Ce que vous voulez dire, partie par partie">

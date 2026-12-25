@@ -4,7 +4,7 @@
 //
 // Deux formes de plan : les parties A, B et C du modèle, ou les chapitres de l'acheteur quand son dossier donne le plan du
 // mémoire. Chaque partie porte alors son `chapitre`. Les numéros sont dans lib/numerosPlan.
-import type { LimitePages } from '@/lib/longueurMemoire'
+import type { ChoixLongueur, Limites } from '@/lib/longueurMemoire'
 import type { PartieId } from '@/lib/memoireSections'
 import type { CarteResume } from '@/components/etape'
 import type { SourceFait } from '@/types'
@@ -59,7 +59,7 @@ export interface PartiePlan {
   propose: { references: CaseProposee[]; personnes: CaseProposee[]; materiel: CaseProposee[] }
 }
 
-export interface VuePlan {
+export interface VuePlan extends Limites {
   parties: PartiePlan[]
   /** Les chapitres, dans l'ordre du plan ; vide au plan habituel. `demande` : ce que l'acheteur y demande, null pour un chapitre ajouté. */
   chapitres: { id: string; titre: string; demande: DemandePlan | null }[]
@@ -72,7 +72,8 @@ export interface VuePlan {
     sous_criteres_total: number; sous_criteres_servis: number
     limite_pages: number | null; fiches_remplies: number
   }
-  limite_pages: LimitePages | null
+  /** La longueur que l'entreprise a choisie pour ce lot ; null quand elle suit le dossier. */
+  longueur: ChoixLongueur | null
   enregistre: boolean
   valide: boolean
   valide_le: string | null
@@ -105,12 +106,19 @@ export interface PartieEnvoyee {
   fiche: FichePlan
 }
 
-export function corpsPlan(parties: readonly PartiePlan[]): { parties: PartieEnvoyee[] } {
+export interface CorpsPlan {
+  parties: PartieEnvoyee[]
+  /** Absente : le serveur garde celle qu'il a. */
+  longueur?: ChoixLongueur | null
+}
+
+export function corpsPlan(parties: readonly PartiePlan[], longueur?: ChoixLongueur | null): CorpsPlan {
   return {
     parties: parties.map((p) => ({
       cle: p.cle, titre: p.titre.slice(0, MAX_TITRE), retiree: p.retiree, attendue: p.attendue, chapitre: p.chapitre ?? null,
       fiche: { ...p.fiche, voulu: p.fiche.voulu.slice(0, MAX_TEXTE_LIBRE) },
     })),
+    longueur,
   }
 }
 

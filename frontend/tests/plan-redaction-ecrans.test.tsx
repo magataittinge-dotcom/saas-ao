@@ -41,8 +41,8 @@ test('serveur à l’étape 6 : Export est accessible, et Plan et Rédiger sont
   assert.doesNotMatch(html, /disabled=""/)
 })
 
-test('cartes de préparation : plan validé ou non, poids dans la note, une unité d’abonnement, aucun euro', () => {
-  const plan = { resume: { parties: 22 }, valide: true, chapitres: [], plan_acheteur: null } as unknown as VuePlan
+test('cartes de préparation : plan validé ou non, longueur, poids dans la note, une unité d’abonnement, aucun euro', () => {
+  const plan = { resume: { parties: 22 }, valide: true, chapitres: [], plan_acheteur: null, limite_pages: null, limite_dossier: null } as unknown as VuePlan
   const c = cartesPreparation(plan, 60)
   assert.equal(c[0].valeur, '22 parties')
   assert.equal(c[0].etat, 'pret')
@@ -50,8 +50,9 @@ test('cartes de préparation : plan validé ou non, poids dans la note, une uni
   assert.equal(nonValide.etat, 'a-verifier')
   assert.match(nonValide.detail ?? '', /le plan du modèle sera suivi/)
   assert.equal(cartesPreparation(null, 0)[0].valeur, 'Plan du modèle')
-  assert.equal(c[1].valeur, '60 %')
-  assert.equal(c[2].valeur, '1 unité')
+  assert.deepEqual([c[1].valeur, cartesPreparation(null, 0)[1].valeur], ['Libre', 'Celle du plan'])      // ses mots : fonctions-b8-longueur-plan.test.ts
+  assert.equal(c[2].valeur, '60 %')
+  assert.equal(c[3].valeur, '1 unité')
   assert.doesNotMatch(JSON.stringify(c), /€|euro/i)
 })
 
@@ -158,7 +159,7 @@ test('la fiche sans rien : des phrases positives, aucun mot interdit', () => {
 import { ligneQuotaMemoire } from '@/components/project/MemoirePreflight'
 
 test('G8 : la carte Abonnement dit l’unité, pour toutes les offres (11/11/2026) ; la ligne du bouton ne parle plus de coût', () => {
-  assert.equal(cartesPreparation(null, 0)[2].valeur, '1 unité')
+  assert.equal(cartesPreparation(null, 0)[3].valeur, '1 unité')
   assert.doesNotMatch(JSON.stringify(cartesPreparation(null, 0)), /illimit/i)
   assert.match(ligneQuotaMemoire('business', { used: 5, limit: 70 }), /^5 sur 70 mémoires utilisés ce mois · Rédaction : quelques minutes$/)
   assert.match(ligneQuotaMemoire('pro', { used: 3, limit: 30 }), /^3 sur 30 mémoires utilisés ce mois · Rédaction : quelques minutes$/)

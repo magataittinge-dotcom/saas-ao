@@ -255,7 +255,7 @@ def _longueurs(client) -> list[dict]:
     """La longueur du mémoire telle que la disent Rédiger, la relecture et l'export."""
     lues = [client.get(f"/api/projects/{PID}/{route}").json() for route in ("export/memoire-info", "memoire/relecture", "export/detail")]
     lues[2] = lues[2]["memoire_info"]
-    return [{cle: lue[cle] for cle in ("pages", "pages_comptees", "limite_pages", "depassement")} for lue in lues]
+    return [{cle: lue[cle] for cle in ("pages", "pages_comptees", "limite_pages", "limite_dossier", "depassement")} for lue in lues]
 
 
 def test_la_longueur_est_la_meme_sur_les_trois_ecrans(client, db_session, test_org):
@@ -264,14 +264,16 @@ def test_la_longueur_est_la_meme_sur_les_trois_ecrans(client, db_session, test_o
     db_session.commit()
     rediger, relecture, export = _longueurs(client)
     n = rediger["pages"]
-    assert rediger == relecture == export == {"pages": n, "pages_comptees": n, "limite_pages": None, "depassement": None} and n > 9
+    sans_limite = {"limite_pages": None, "limite_dossier": None, "depassement": None}
+    assert rediger == relecture == export == {"pages": n, "pages_comptees": n, **sans_limite} and n > 9
     phrase = f"Mémoire technique : {n - 3} pages maximum, hors page de garde et sommaire."
     _piece(db_session, "rc", "RC 2.pdf", phrase)
+    limite = {"pages": n - 3, "conseil": False, "precision": "hors page de garde et sommaire",
+              "source": {"document": "RC 2.pdf", "page": None, "extrait": phrase}}
     rediger, relecture, export = _longueurs(client)
     assert rediger == relecture == export == {
         "pages": n, "pages_comptees": n - 2, "depassement": f"{n - 2} pages pour {n - 3} au plus, hors page de garde et sommaire",
-        "limite_pages": {"pages": n - 3, "conseil": False, "precision": "hors page de garde et sommaire",
-                         "source": {"document": "RC 2.pdf", "page": None, "extrait": phrase}}}
+        "limite_pages": limite, "limite_dossier": limite}
 
 
 def test_les_dessins_et_la_carte_comptent_sans_etre_dessines(client, db_session, test_org, monkeypatch):
