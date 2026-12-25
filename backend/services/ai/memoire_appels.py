@@ -39,7 +39,7 @@ _EN_CLAIR = re.compile(r"(?!\s*(?:```\w*\s*)?\{)\s*\S")
 
 @dataclass(frozen=True)
 class Appel:
-    nom: str                     # « partie_b », « chapitres_2 » : au journal, et dans la trace gardée avec le mémoire
+    segment: str                 # « partie_b », « chapitres_2 » : au journal, et dans la trace gardée avec le mémoire
     sections: tuple[str, ...]    # ce qu'il écrit, dans l'ordre du document
     consigne: str
 

@@ -584,7 +584,7 @@ class MemoireGenerator:
         meta: dict = {
             "mode": "chapitres-parallele" if plan and plan[0].get("chapitre") else "per-partie-parallele",
             "default_model": modele_redaction,
-            "models": {appel.nom: modele_redaction for appel in a_faire},
+            "models": {appel.segment: modele_redaction for appel in a_faire},
             "segments": [],
             "warnings": [],
         }
@@ -598,8 +598,8 @@ class MemoireGenerator:
             except anthropic.AuthenticationError:
                 raise
             except Exception as e:  # noqa: BLE001 — ne jamais perdre les bonnes parties
-                logger.error("Appel '%s' échoué (placeholders conservés) : %s", appel.nom, motif(e))
-                resultat = ({}, {"segment": appel.nom, "sections": list(appel.sections), "model": modele_redaction, "error": motif(e)})
+                logger.error("Appel '%s' échoué (placeholders conservés) : %s", appel.segment, motif(e))
+                resultat = ({}, {"segment": appel.segment, "sections": list(appel.sections), "model": modele_redaction, "error": motif(e)})
             avancement.rappel(i)(1.0)
             return resultat
 
@@ -698,10 +698,10 @@ class MemoireGenerator:
             {"type": "text", "text": appel.consigne},
         ]
         reponse = appels.en_flux(
-            self.client, ROLE_REDACTION, systeme=systeme, message=message, sortie=SORTIE_MAX, etape=etape or f"memoire_{appel.nom}",
+            self.client, ROLE_REDACTION, systeme=systeme, message=message, sortie=SORTIE_MAX, etape=etape or f"memoire_{appel.segment}",
             au_fil=lambda recus: avancer(min(recus / appel.poids, 1.0)), lisible=lambda texte: bool(appel.lire(texte)))
         meta: dict = {
-            "segment": appel.nom, "sections": list(appel.sections), "model": reponse.modele,
+            "segment": appel.segment, "sections": list(appel.sections), "model": reponse.modele,
             "stop_reason": reponse.arret,
             "elapsed_s": round(reponse.duree_s, 1),
             "chars": len(reponse.texte),
@@ -710,9 +710,9 @@ class MemoireGenerator:
             "cache_write": reponse.usage["cache_creation_input_tokens"],
             "output_tokens": reponse.usage["output_tokens"],
         }
-        print(f"[TIMING] Appel '{appel.nom}' [{reponse.modele}]: {reponse.duree_s:.1f}s, {len(reponse.texte)} chars, "
+        print(f"[TIMING] Appel '{appel.segment}' [{reponse.modele}]: {reponse.duree_s:.1f}s, {len(reponse.texte)} chars, "
               f"stop_reason={reponse.arret}", flush=True)
         if reponse.arret == "max_tokens":
             meta["truncated"] = True
-            print(f"[Memoire Generator] ⚠ Appel '{appel.nom}' TRONQUÉ (stop_reason=max_tokens) : à découper plus finement", flush=True)
+            print(f"[Memoire Generator] ⚠ Appel '{appel.segment}' TRONQUÉ (stop_reason=max_tokens) : à découper plus finement", flush=True)
         return appel.lire(reponse.texte), meta

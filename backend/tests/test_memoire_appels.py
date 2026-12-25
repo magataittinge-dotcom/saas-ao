@@ -43,7 +43,7 @@ def _partages(plan):
 
 def test_sans_plan_le_preambule_puis_une_partie_du_modele_par_appel():
     appels = ma.appels_du_memoire(None)
-    assert [a.nom for a in appels] == ["preambule", "partie_a", "partie_b", "partie_c"]
+    assert [a.segment for a in appels] == ["preambule", "partie_a", "partie_b", "partie_c"]
     assert [s for a in appels for s in a.sections] == ["preambule", *(f"{p}.{cle}" for p, sections in MODELE.items() for cle, _ in sections)]
     assert [a.poids for a in appels] == [4000, 11 * 6000, 7 * 6000, 7 * 6000]
 
@@ -72,9 +72,9 @@ def test_jamais_plus_de_quatre_appels_ni_un_appel_vide(taille):
 
 def test_au_plan_de_l_acheteur_un_appel_ecrit_les_chapitres():
     preambule, seul = ma.appels_du_memoire(_plan())
-    assert (preambule.nom, preambule.sections, seul.nom) == ("preambule", ("preambule",), "chapitres_1")
+    assert (preambule.segment, preambule.sections, seul.segment) == ("preambule", ("preambule",), "chapitres_1")
     assert seul.sections == ("partie_a.organigramme", "partie_c.effectifs", "partie_c.ajout_1", "partie_c.methodologie", "partie_b.dechets", "partie_c.delai")
-    assert [a.nom for a in ma.appels_du_memoire(_suite(5, 4, 1))] == ["preambule", "chapitres_1", "chapitres_2"]
+    assert [a.segment for a in ma.appels_du_memoire(_suite(5, 4, 1))] == ["preambule", "chapitres_1", "chapitres_2"]
 
 
 # ── La consigne au plan de l'acheteur ─────────────────────────────────────────
@@ -213,7 +213,7 @@ def test_un_plan_habituel_valide_dit_aussi_les_mots_de_l_acheteur():
     listes = listes_du_memoire([{"texte": REGLEMENT, "source": {}, "plan": False}])
     plan = pm.proposer([], parties_des_listes(listes))
     gen = pf.pour_generation(plan, pm.rattacher_criteres(plan, []), {}, {}, set(), parties_des_listes(listes))
-    appels = {a.nom: a.consigne for a in ma.appels_du_memoire(gen)}
+    appels = {a.segment: a.consigne for a in ma.appels_du_memoire(gen)}
     assert list(appels)[0] == "preambule" and "LE PLAN DU MÉMOIRE EST CELUI DE L'ACHETEUR" not in "".join(appels.values())
     assert "- dechets — titre : « Traitement des déchets »\n    Le dossier demande, dans les mots de l'acheteur :\n    <<<\n" in appels["partie_b"]
     assert "traçabilité" in appels["partie_b"] and "traçabilité" not in appels["partie_c"]
@@ -223,7 +223,7 @@ def test_un_plan_habituel_valide_dit_aussi_les_mots_de_l_acheteur():
 
 def test_refaire_une_partie_garde_sa_place_dans_le_plan_de_l_acheteur():
     appel = ma.appel_pour_refaire("partie_b", "dechets", _plan())
-    assert (appel.nom, appel.sections) == ("partie_b", ("partie_b.dechets",))
+    assert (appel.segment, appel.sections) == ("partie_b", ("partie_b.dechets",))
     assert SOMMAIRE in appel.consigne and '- "partie_b.dechets" : partie 2.3 — Traitement des déchets' in appel.consigne
     assert "UNIQUEMENT les parties décrites ci-dessous" in appel.consigne and "Ses autres parties sont rédigées à part" in appel.consigne
     assert re.findall(r"^  - (\S+)$", appel.consigne, re.M) == ["partie_b.dechets"]
