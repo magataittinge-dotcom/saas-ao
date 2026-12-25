@@ -1,3 +1,5 @@
+import json
+
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from schemas.organization import MAX_TEXTE_PROFIL
 from services.visuels.limites import GANTT_DUREE_MAX, GANTT_MAX_PHASES, GANTT_TOTAL_MAX
@@ -12,6 +14,7 @@ PROFILE_OVERRIDE_FIELDS = {
     **dict.fromkeys(("historique", "activites", "organigramme_description", "moyens_informatiques", "vehicules",
                      "materiel"), MAX_TEXTE_PROFIL),
 }
+MEMOIRE_MAX = 1_000_000          # caractères : plus de 300 pages. Le relire, en compter les pages et l'écrire en Word se fait dans l'API.
 _Identifiant = Annotated[str, StringConstraints(max_length=64)]
 _Nom = Annotated[Optional[str], Field(max_length=255)]
 _Texte = Annotated[Optional[str], Field(max_length=MAX_TEXTE_PROFIL)]
@@ -91,6 +94,8 @@ class MemoireUpdateRequest(BaseModel):
             bloc = v[partie]
             if not isinstance(bloc, dict) or not all(isinstance(t, str) for t in bloc.values()):
                 raise ValueError(f"« {partie} » doit contenir des textes.")
+        if len(json.dumps(v, ensure_ascii=False)) > MEMOIRE_MAX:
+            raise ValueError("Le mémoire dépasse un million de caractères.")
         return v
 
 

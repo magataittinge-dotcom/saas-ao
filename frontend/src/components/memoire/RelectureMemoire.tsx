@@ -15,6 +15,7 @@ import ExigencesMemoire from '@/components/memoire/ExigencesMemoire'
 import PropositionParagraphe, { type EtatProposition } from '@/components/memoire/PropositionParagraphe'
 import { annoncer } from '@/components/ui/toast'
 import { detailErreur, useFonctionsIA } from '@/lib/fonctionsIA'
+import { nbPages, phraseLongueur } from '@/lib/longueurMemoire'
 import { PASSAGE_INTROUVABLE } from '@/lib/pieceCitee'
 import { allerALAncre, resumeRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
 import { cn } from '@/lib/utils'
@@ -209,9 +210,8 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
                 )}
                 <ListeRelecture donnees={data} onAller={aller} onSource={ouvrirSource} onProposer={fonctions.relecture_proposer ? (l) => { void proposer(l) } : undefined} />
                 <ExigencesMemoire exigences={data.exigences} onAller={(ancre) => aller({ ancre })} onSource={ouvrirSource} />
-                {data.limite_pages !== null && (
-                  <p className="border-t border-bord pt-3 text-xs text-fg-3">Longueur estimée : environ {data.pages_estimees} pages, pour {data.limite_pages} au plus dans le règlement.</p>
-                )}
+                {/* trop long : la liste le dit déjà, avec sa source */}
+                {!data.depassement && <p className="border-t border-bord pt-3 text-xs text-fg-3">Longueur&nbsp;: {nbPages(data.pages)}. {phraseLongueur(data)}</p>}
                 {avis && <Message ton="attention">{avis}</Message>}
               </div>
             )}

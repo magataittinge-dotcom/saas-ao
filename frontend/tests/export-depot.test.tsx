@@ -34,7 +34,7 @@ const DETAIL = {
     { dossier: '02_Offre', nom: 'Memoire_technique.pdf', genre: 'memoire', document_projet_id: null },
     { dossier: '02_Offre', nom: 'tableau-rempli.xlsx', genre: 'complete', document_projet_id: 'd2' },
   ],
-  memoire_info: { version: 2, generated_at: '2026-10-26T10:00:00', sections_count: 26, estimated_pages: 46, passages_a_completer: 136 },
+  memoire_info: { version: 2, generated_at: '2026-10-26T10:00:00', sections_count: 26, pages: 46, pages_comptees: 46, limite_pages: null, depassement: null, passages_a_completer: 136 },
   naming_convention: null,
 }
 

@@ -103,12 +103,6 @@ def sections_du_memoire(contenu: dict[str, Any]) -> list[Section]:
     return sections
 
 
-def estimation_pages(sections: Iterable[Section]) -> int:
-    """~500 mots par page (même ordre de grandeur que l'estimation de l'écran d'export), au moins 1."""
-    mots = sum(len(s.texte.split()) for s in sections)
-    return max(1, mots // 500)
-
-
 # ── 1. Sous-critères ───────────────────────────────────────────────────────────
 
 def _paragraphes(sections: list[Section]) -> list[tuple[str, set[str]]]:
@@ -217,14 +211,8 @@ def _controle_dtu(sections: list[Section], autorises: set[str]) -> list[dict]:
 
 # ── 5. Longueur ────────────────────────────────────────────────────────────────
 
-def _controle_longueur(sections: list[Section], limite: Optional[dict]) -> list[dict]:
-    if not limite:
-        return []
-    pages = estimation_pages(sections)
-    if pages <= limite["pages"]:
-        return []
-    return [_ligne("longueur", A_RESSERRER, f"environ {pages} pages pour {limite['pages']} au plus",
-                   "preambule", limite.get("source"))]
+def _controle_longueur(depassement: Optional[str], source: Optional[dict]) -> list[dict]:
+    return [_ligne("longueur", A_RESSERRER, depassement, "preambule", source)] if depassement else []
 
 
 # ── Assemblage ─────────────────────────────────────────────────────────────────
@@ -242,16 +230,12 @@ def _ligne(type_: str, libelle: str, texte: str, ancre: Optional[str], source: O
 @dataclass
 class Relecture:
     lignes: list[dict] = field(default_factory=list)
-    pages_estimees: int = 0
-    limite_pages: Optional[int] = None
 
     def en_dict(self) -> dict:
         return {
             "lignes": self.lignes,
             "nombre": len(self.lignes),
             "message": MESSAGE_RAS if not self.lignes else None,
-            "pages_estimees": self.pages_estimees,
-            "limite_pages": self.limite_pages,
         }
 
 
@@ -262,11 +246,13 @@ def relire_memoire(
     source_criteres: Optional[dict] = None,
     pieces: Iterable[dict] = (),
     dtu_autorises: Iterable[str] = (),
-    limite: Optional[dict] = None,
+    depassement: Optional[str] = None,
+    source_limite: Optional[dict] = None,
     raison_sociale_vide: bool = False,
 ) -> Relecture:
-    """Le contrôle complet. ``pieces`` : ``[{type, source}]`` (type canonique de la checklist) ; ``limite`` : ``{pages, source}`` ;
-    ``source`` : ``{type: "champ", document, page, excerpt}`` ou ``{type: "exigence", id}`` (voir le routeur)."""
+    """Le contrôle complet. ``pieces`` : ``[{type, source}]`` (type canonique de la checklist) ; ``depassement`` : « 25 pages pour 20 au
+    plus » (``limite_pages.depassement``) ; ``source`` : ``{type: "champ", document, page, excerpt}`` ou ``{type: "exigence", id}`` (voir le
+    routeur)."""
     sections = sections_du_memoire(contenu or {})
     noms = noms_des_sections(contenu)
     lignes = (
@@ -274,8 +260,8 @@ def relire_memoire(
         + _controle_pieces(sections, pieces, noms)
         + _controle_a_completer(sections, raison_sociale_vide)
         + _controle_dtu(sections, set(dtu_autorises))
-        + _controle_longueur(sections, limite)
+        + _controle_longueur(depassement, source_limite)
     )
     for ligne in lignes:
         ligne["section"] = noms.get(ligne["ancre"])
-    return Relecture(lignes, estimation_pages(sections), limite["pages"] if limite else None)
+    return Relecture(lignes)

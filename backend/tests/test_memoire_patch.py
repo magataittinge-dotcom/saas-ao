@@ -42,6 +42,16 @@ def test_patch_refuses_partial_content_and_keeps_memoire(client, db_session, tes
     assert _en_base(db_session) == CONTENU
 
 
+def test_patch_refuse_un_memoire_demesure(client, db_session, test_org):
+    """Le relire, en compter les pages et l'écrire en Word se fait dans l'API : où que soit le texte, un million de caractères au plus."""
+    _make(db_session, test_org.id)
+    long = "é" * 999_000
+    assert client.patch(f"/api/projects/{PID}/memoire", json={"content_json": {**CONTENU, "preambule": long}}).status_code == 200
+    for abime in ({**CONTENU, "preambule": long * 2}, {**CONTENU, "autre": {long: long}}, {**CONTENU, "partie_a": {str(k): "a" * 9 for k in range(60_000)}}):
+        assert client.patch(f"/api/projects/{PID}/memoire", json={"content_json": abime}).status_code == 422
+    assert _en_base(db_session)["preambule"] == long
+
+
 def test_patch_refuses_malformed_content(client, db_session, test_org):
     _make(db_session, test_org.id)
     for abime in ("texte brut", {**CONTENU, "preambule": 3}, {**CONTENU, "partie_a": {"implantation": None}},

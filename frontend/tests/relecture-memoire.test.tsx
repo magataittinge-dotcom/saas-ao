@@ -14,7 +14,7 @@ const RIEN = () => {}
 const rendre = (d: ReponseRelecture) => renderToStaticMarkup(<MemoryRouter><ListeRelecture donnees={d} onAller={RIEN} onSource={RIEN} /></MemoryRouter>)
 
 const DONNEES: ReponseRelecture = {
-  nombre: 3, message: null, pages_estimees: 12, limite_pages: null,
+  nombre: 3, message: null, pages: 12, pages_comptees: 12, limite_pages: null, depassement: null,
   lignes: [
     { type: 'sous_critere', libelle: 'À couvrir', texte: 'Gestion des déchets (inventé)', detail: 'Valeur technique', ancre: 'sec-dechets', section: 'Partie B · 6. Traitement des déchets', source: { type: 'champ', document: 'RC.pdf', page: 7, excerpt: null } },
     { type: 'a_completer', libelle: 'À compléter', texte: 'Raison sociale, page de garde', detail: null, ancre: null, section: null, source: null, nombre: 1, lien: '/company?rubrique=identite' },
@@ -37,7 +37,7 @@ test('chaque ligne renvoie à sa partie du mémoire ; « Voir dans le dossier�
 })
 
 test('tout va bien : une phrase sobre, aucune liste', () => {
-  const html = rendre({ lignes: [], nombre: 0, message: 'Le mémoire nomme chaque sous-critère.', pages_estimees: 10, limite_pages: null })
+  const html = rendre({ lignes: [], nombre: 0, message: 'Le mémoire nomme chaque sous-critère.', pages: 10, pages_comptees: 10, limite_pages: null, depassement: null })
   assert.match(html, /Le mémoire nomme chaque sous-critère\./)
   assert.doesNotMatch(html, /data-ligne=/)
 })

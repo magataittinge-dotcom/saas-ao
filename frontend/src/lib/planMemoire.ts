@@ -4,8 +4,10 @@
 //
 // Deux formes de plan : les parties A, B et C du modèle, ou les chapitres de l'acheteur quand son dossier donne le plan du
 // mémoire. Chaque partie porte alors son `chapitre`. Les numéros sont dans lib/numerosPlan.
+import type { LimitePages } from '@/lib/longueurMemoire'
 import type { PartieId } from '@/lib/memoireSections'
 import type { CarteResume } from '@/components/etape'
+import type { SourceFait } from '@/types'
 import { libelleSource } from '@/lib/resumeAO'
 import { pourcent } from '@/lib/utils'
 
@@ -70,7 +72,7 @@ export interface VuePlan {
     sous_criteres_total: number; sous_criteres_servis: number
     limite_pages: number | null; fiches_remplies: number
   }
-  limite_pages: { pages: number; source: SourcePlan | null } | null
+  limite_pages: LimitePages | null
   enregistre: boolean
   valide: boolean
   valide_le: string | null
@@ -306,11 +308,8 @@ export const ETAT_A_VERIFIER = 'a-verifier' as const
 /** La carte « Fiches » : « Aucune remplie », « 1 remplie », « 3 remplies ». */
 export const libelleFichesRemplies = (n: number): string => (n <= 0 ? 'Aucune remplie' : n === 1 ? '1 remplie' : `${n} remplies`)
 
-/** La carte « Longueur » : « 1 page au plus », « 20 pages au plus ». */
-export const libelleLongueur = (pages: number): string => `${pages} page${pages > 1 ? 's' : ''} au plus`
-
 /** L'endroit du dossier d'où vient une case de la bande : « Source : RC · page 7 », « Voir dans le dossier ». */
-function sourceDeCarte(source: SourcePlan | null | undefined, voir?: (s: SourcePlan) => void): CarteResume['source'] {
+export function sourceDeCarte(source: SourcePlan | null | undefined, voir?: (s: SourcePlan) => void): CarteResume['source'] {
   if (!source?.document) return undefined
   const libelle = libelleSource({ document: source.document, page: source.page ?? null })
   return libelle ? { libelle, onVoir: voir ? () => voir(source) : undefined } : undefined
@@ -337,13 +336,7 @@ export function carteParties(parties: readonly PartiePlan[], acheteur: VuePlan['
   return { ...carte, detail: `${combien}, ${dontSiens}`, source: sourceDeCarte(acheteur.source, voir) }
 }
 
-/**
- * B8 — la case « Longueur » du plan, avant la rédaction : la limite de pages du règlement avec sa source (« Source :
- * RC · page 7 », « Voir dans le dossier »), seulement si l'analyse l'a relevée. Sinon l'écran dit ce que Synorix a lu
- * (« aucune limite relevée »), jamais ce que le règlement ne fixerait pas.
- */
-export function carteLongueur(limite: VuePlan['limite_pages'], voir?: (s: SourcePlan) => void): CarteResume {
-  if (!limite) return { libelle: 'Longueur', valeur: 'Libre', detail: 'Aucune limite de pages relevée dans le dossier.' }
-  // l'étiquette dit d'où vient le chiffre ; la source suit, sans phrase de plus
-  return { libelle: 'Limite du règlement', valeur: libelleLongueur(limite.pages), source: sourceDeCarte(limite.source, voir) }
+/** « Voir dans le dossier » : ouvre la source d'une case dans le panneau du dossier (`useSourceChamp`). */
+export const versLeDossier = (ouvrir: (s: SourceFait) => void) => (s: SourcePlan) => {
+  if (s.document) ouvrir({ document: s.document, page: s.page ?? null, excerpt: s.extrait ?? null })
 }

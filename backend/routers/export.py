@@ -34,41 +34,18 @@ from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_availab
 
 logger = logging.getLogger(__name__)
 
-# R27 (recette du 2/11) — pages annoncées à l'export. Mesuré sur les deux mémoires réels de Gueux (43 et 46 pages
-# de PDF) : ~450 mots de texte par page de corps, plus la page de garde et le sommaire. On compte les mots des
-# seuls textes (ni les noms de clés, ni les clés internes « _… »).
-_MOTS_PAR_PAGE = 450
-_PAGES_GARDE_ET_SOMMAIRE = 2
-
-
-def _textes_memoire(valeur):
-    if isinstance(valeur, str):
-        yield valeur
-    elif isinstance(valeur, dict):
-        for cle, v in valeur.items():
-            if not str(cle).startswith("_"):
-                yield from _textes_memoire(v)
-    elif isinstance(valeur, list):
-        for v in valeur:
-            yield from _textes_memoire(v)
-
-
-def pages_estimees(content_json: dict) -> int:
-    mots = sum(len(t.split()) for t in _textes_memoire(content_json or {}))
-    return _PAGES_GARDE_ET_SOMMAIRE + round(mots / _MOTS_PAR_PAGE)
-
-
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
 
 router = APIRouter()
 
 
-def _memoire_info(db: Session, memoire, organization_id: str) -> Optional[MemoireExportInfo]:
+def _memoire_info(db: Session, project, memoire) -> Optional[MemoireExportInfo]:
     """Les comptes du mémoire (sections, pages, passages à compléter) : UNE source pour le détail d'export et pour Rédiger."""
     if not memoire:
         return None
     from models.organization import Organization
-    org_obj = db.query(Organization).filter(Organization.id == organization_id).first()
+    from routers.memoire import longueur_du_memoire
+    org_obj = db.query(Organization).filter(Organization.id == project.organization_id).first()
     cj = memoire.content_json or {}
     sections = 1  # preambule
     for part_key in ("partie_a", "partie_b", "partie_c"):
@@ -79,7 +56,7 @@ def _memoire_info(db: Session, memoire, organization_id: str) -> Optional[Memoir
         version=memoire.version,
         generated_at=memoire.generated_at,
         sections_count=sections,
-        estimated_pages=pages_estimees(cj),
+        **longueur_du_memoire(project, memoire, org_obj, db),
         passages_a_completer=compter_passages_a_completer(
             cj, raison_sociale_vide=not nom_entreprise_effectif(org_obj, db)),
     )
@@ -96,7 +73,7 @@ def get_export_memoire_info(
     pour deux nombres). `null` sans mémoire. Projet d'une autre organisation : 404."""
     project = _get_project_or_404(project_id, user.organization_id, db)
     memoire = memoire_du_lot(db, project)
-    return _memoire_info(db, memoire, user.organization_id)
+    return _memoire_info(db, project, memoire)
 
 
 @router.get("/{project_id}/export/detail", response_model=ExportDetail)
@@ -131,7 +108,7 @@ def get_export_detail(
     checklist_export = lignes_lues(checklist_items, docs_lies, project_docs, plan)
 
     # Mémoire info
-    memoire_info = _memoire_info(db, memoire, user.organization_id)
+    memoire_info = _memoire_info(db, project, memoire)
 
     # Project documents list for preview
     project_docs_export = [

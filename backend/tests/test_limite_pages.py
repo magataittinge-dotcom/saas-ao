@@ -4,7 +4,7 @@ import time
 import pytest
 
 from services.exigences_memoire import est_contenu_technique, relier_exigences
-from services.limite_pages import MAX_EXTRAIT, limite_de_pages
+from services.limite_pages import MAX_EXTRAIT, depassement, limite_de_pages
 
 GARDE, SOMMAIRE, ANNEXES = "garde", "sommaire", "annexes"
 
@@ -113,10 +113,12 @@ def test_dans_le_doute_rien(texte):
     ("Le mémoire technique, hors fiches techniques, est limité à 20 pages.", [ANNEXES], []),
     ("Le mémoire technique est limité à 20 pages, annexes comprises.", [], [ANNEXES]),
     ("Le mémoire technique est limité à 20 pages, y compris le sommaire et les annexes.", [], [ANNEXES, SOMMAIRE]),
+    ("Le mémoire technique est limité à 20 pages, page de garde, sommaire et annexes compris.", [], [ANNEXES, GARDE, SOMMAIRE]),
     ("Le mémoire technique est limité à 20 pages, annexes non comprises.", [ANNEXES], []),
     ("Le mémoire technique est limité à 20 pages, annexes comprises, hormis les CV.", [], [ANNEXES]),
     ("Mémoire technique : 20 pages maximum + annexes", [ANNEXES], []),
     ("Le mémoire technique et ses annexes ne dépasseront pas 20 pages.", [], [ANNEXES]),
+    ("Le mémoire technique est limité à 20 pages, hors page de garde et sommaire, annexes comprises.", [GARDE, SOMMAIRE], [ANNEXES]),
     ("Un mémoire technique (20 pages maximum) et ses annexes.", [], []),
     ("Le mémoire technique ne dépassera pas 20 pages. Les annexes et le sommaire ne sont pas comptés.", [ANNEXES, SOMMAIRE], []),
     ("Le mémoire technique ne dépassera pas 20 pages. Les annexes sont comptées.", [], [ANNEXES]),
@@ -136,6 +138,25 @@ def test_ce_qui_compte_ou_non(texte, sans, avec):
 ])
 def test_une_longueur_conseillee_se_dit(texte, conseil):
     assert (_lue(texte)["pages"], _lue(texte)["conseil"]) == (20, conseil)
+
+
+@pytest.mark.parametrize("texte,precision", [
+    ("Mémoire technique : 20 pages maximum (hors page de garde, sommaire et annexes)", "hors page de garde, sommaire et annexes"),
+    ("Mémoire technique : 20 pages maximum, hors sommaire et page de garde", "hors page de garde et sommaire"),
+    ("Le mémoire technique est limité à 20 pages, annexes comprises.", "annexes comprises"),
+    ("Le mémoire technique est limité à 20 pages, hors page de garde, annexes comprises.", "hors page de garde, annexes comprises"),
+    ("Le mémoire technique est limité à 20 pages.", ""),
+])
+def test_ce_que_l_acheteur_compte_se_dit_en_quelques_mots(texte, precision):
+    lue = _lue(texte)
+    assert lue["precision"] == precision
+    assert depassement(21, lue) == "21 pages pour 20 au plus" + (f", {precision}" if precision else "")
+
+
+def test_un_memoire_dans_sa_limite_ne_dit_rien():
+    lue = _lue("Le mémoire technique est limité à 20 pages.")
+    assert [depassement(20, lue), depassement(3, lue), depassement(99, None)] == [None] * 3
+    assert depassement(21, _lue("Le mémoire technique comptera environ 20 pages.")) == "21 pages pour 20 conseillées"
 
 
 def test_un_dossier_qui_ne_dit_jamais_memoire():

@@ -12,7 +12,7 @@ import { lire, sansCommentaires } from './outils/sources'
 
 const RIEN = () => {}
 const DONNEES: ReponseRelecture = {
-  nombre: 2, message: null, pages_estimees: 12, limite_pages: null,
+  nombre: 2, message: null, pages: 12, pages_comptees: 12, limite_pages: null, depassement: null,
   lignes: [
     { type: 'sous_critere', libelle: 'À couvrir', texte: 'Gestion des déchets (inventé)', detail: 'Valeur technique', ancre: 'sec-dechets', section: 'Partie B · 6. Traitement des déchets', source: null },
     { type: 'dtu', libelle: 'Hors liste autorisée', texte: 'DTU 52.2', detail: null, ancre: 'sec-methodologie', section: 'Partie C · 1. Méthodologie détaillée', source: null },

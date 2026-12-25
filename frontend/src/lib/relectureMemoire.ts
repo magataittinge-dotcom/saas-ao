@@ -2,6 +2,7 @@
 // et les petites règles d'affichage. Contrôle déterministe côté serveur, sans IA.
 
 import type { BlocExigences } from '@/lib/exigencesMemoire'
+import type { LongueurMemoire } from '@/lib/longueurMemoire'
 import type { SourceFait } from '@/types'
 
 export type TypeLigne = 'sous_critere' | 'piece' | 'a_completer' | 'dtu' | 'longueur'
@@ -26,12 +27,10 @@ export interface LigneRelecture {
   lien?: string
 }
 
-export interface ReponseRelecture {
+export interface ReponseRelecture extends LongueurMemoire {
   lignes: LigneRelecture[]
   nombre: number
   message: string | null
-  pages_estimees: number
-  limite_pages: number | null
   /** B4 — les exigences de contenu du règlement et le paragraphe qui les traite (lib/exigencesMemoire.ts). */
   exigences?: BlocExigences | null
 }

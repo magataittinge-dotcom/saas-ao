@@ -6,6 +6,8 @@ from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
+from services.pages_memoire import Pages
+from services.visuels.modele import Visuel
 
 PID = "proj-plan"
 URL = f"/api/projects/{PID}/plan-memoire"
@@ -231,13 +233,69 @@ def test_la_limite_de_pages_du_lot_ouvert(client, db_session, test_org):
     _projet(db_session, test_org.id)
     db_session.query(Project).filter(Project.id == PID).update({
         "lots_detectes": [{"id": "lot1"}, {"id": "lot2"}], "lots_suivis": {"lot2": {"nom": "Lot 2", "etape": 4, "faites": ["3"]}}})
-    _piece(db_session, "rc", "RC 2.pdf", "Mémoire technique : 15 pages maximum pour le lot 1, 25 pages maximum pour le lot 2.")
-    assert (_limite(client)[0], _limite(client, "?lot=lot2")[0]) == (15, 25)
-    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"preambule": "mot " * 12_000}))
+    _piece(db_session, "rc", "RC 2.pdf", "Mémoire technique : 25 pages maximum pour le lot 1, 15 pages maximum pour le lot 2.")
+    assert (_limite(client)[0], _limite(client, "?lot=lot2")[0]) == (25, 15)
+    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"preambule": "mot " * 30_000}))
     db_session.commit()
     ligne = next(l for l in client.get(f"/api/projects/{PID}/memoire/relecture").json()["lignes"] if l["type"] == "longueur")
-    assert ligne["texte"].endswith("pages pour 15 au plus") and ligne["source"] == {
-        "type": "champ", "document": "RC 2.pdf", "page": None, "excerpt": "Mémoire technique : 15 pages maximum pour le lot 1, 25 pages maximum pour le lot 2."}
+    assert ligne["texte"].endswith("pages pour 25 au plus") and ligne["source"] == {
+        "type": "champ", "document": "RC 2.pdf", "page": None, "excerpt": "Mémoire technique : 25 pages maximum pour le lot 1, 15 pages maximum pour le lot 2."}
+
+
+def test_un_depassement_renvoie_a_l_exigence_qui_fixe_la_limite(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    db_session.add(_exigence("exi-1", "Le mémoire technique ne dépassera pas 5 pages.", "RC.pdf"))
+    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"preambule": "mot " * 9_000}))
+    db_session.commit()
+    ligne = next(l for l in client.get(f"/api/projects/{PID}/memoire/relecture").json()["lignes"] if l["type"] == "longueur")
+    assert ligne["texte"].endswith("pages pour 5 au plus") and ligne["source"] == {"type": "exigence", "id": "exi-1"}
+
+
+def _longueurs(client) -> list[dict]:
+    """La longueur du mémoire telle que la disent Rédiger, la relecture et l'export."""
+    lues = [client.get(f"/api/projects/{PID}/{route}").json() for route in ("export/memoire-info", "memoire/relecture", "export/detail")]
+    lues[2] = lues[2]["memoire_info"]
+    return [{cle: lue[cle] for cle in ("pages", "pages_comptees", "limite_pages", "depassement")} for lue in lues]
+
+
+def test_la_longueur_est_la_meme_sur_les_trois_ecrans(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"preambule": "mot " * 9_000}))
+    db_session.commit()
+    rediger, relecture, export = _longueurs(client)
+    n = rediger["pages"]
+    assert rediger == relecture == export == {"pages": n, "pages_comptees": n, "limite_pages": None, "depassement": None} and n > 9
+    phrase = f"Mémoire technique : {n - 3} pages maximum, hors page de garde et sommaire."
+    _piece(db_session, "rc", "RC 2.pdf", phrase)
+    rediger, relecture, export = _longueurs(client)
+    assert rediger == relecture == export == {
+        "pages": n, "pages_comptees": n - 2, "depassement": f"{n - 2} pages pour {n - 3} au plus, hors page de garde et sommaire",
+        "limite_pages": {"pages": n - 3, "conseil": False, "precision": "hors page de garde et sommaire",
+                         "source": {"document": "RC 2.pdf", "page": None, "extrait": phrase}}}
+
+
+def test_les_dessins_et_la_carte_comptent_sans_etre_dessines(client, db_session, test_org, monkeypatch):
+    """Ouvrir l'export ne calcule aucune image et n'appelle pas l'IGN."""
+    vus = []
+    monkeypatch.setattr("routers.memoire.pages_du_memoire", lambda contenu, **plus: vus.append(plus) or Pages(1, 5))
+    monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: pytest.fail("la carte est demandée à l'IGN"))
+    monkeypatch.setattr(Visuel, "png", property(lambda self: pytest.fail("une image est calculée")))
+    _projet(db_session, test_org.id)
+    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"preambule": "Un mot."},
+                                    variables={"gantt_phases": [{"nom": "Ravalement", "duree_semaines": 9}]}))
+    test_org.address = None
+    db_session.commit()
+    assert _longueurs(client)[0]["pages"] == 7
+    test_org.address = "12 rue des Tilleuls, 49000 Clairval"
+    db_session.commit()
+    _longueurs(client)
+    test_org.address = " "
+    db_session.query(Project).filter(Project.id == PID).update({"infos_marche": {"lieu_execution": {
+        "adresse": "rue des Tisserands", "document": "RC", "extrait": "Les travaux se situent rue des Tisserands."}}})
+    db_session.commit()
+    _longueurs(client)
+    assert [plus["carte"] for plus in vus] == [False] * 3 + [True] * 6           # le siège ou le chantier suffit
+    assert [[v.section for v in plus["visuels"]] for plus in vus] == [[("partie_c", "methodologie")]] * 9
 
 
 def test_le_cadre_rempli_par_l_entreprise_n_est_pas_celui_de_l_acheteur(client, db_session, test_org):

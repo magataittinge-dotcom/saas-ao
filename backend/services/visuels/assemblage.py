@@ -27,9 +27,8 @@ _HOTES = {
 }
 
 
-def _pret(visuel: Visuel | None, nom: str, visuels: list[Visuel], gardees: set[str] | None) -> None:
-    """Ajoute le visuel à la liste après avoir calculé son PNG de repli : une erreur de
-    rastérisation le fait disparaître ici, jamais dans la construction du Word.
+def _placer(visuel: Visuel | None, nom: str, visuels: list[Visuel], gardees: set[str] | None) -> None:
+    """Ajoute le visuel à la liste, dans la section qui le porte.
     ``gardees`` : les sections du plan de l'acheteur ; None au plan habituel."""
     if visuel is None:
         return
@@ -38,18 +37,22 @@ def _pret(visuel: Visuel | None, nom: str, visuels: list[Visuel], gardees: set[s
         if hote is None:
             return
         visuel.section = tuple(hote.split("."))
-    try:
-        if not visuel.tableau:
-            _ = visuel.png       # la rastérisation se fait à cette lecture
-    except Exception as exc:       # journal sans donnée personnelle
-        logger.warning("Visuel %s omis : %s", nom, type(exc).__name__)
-        return
     visuels.append(visuel)
+
+
+def _dessine(visuel: Visuel) -> bool:
+    """Calcule son PNG de repli : une erreur de rastérisation le fait disparaître ici, jamais dans la construction du Word."""
+    try:
+        return bool(visuel.tableau or visuel.png)
+    except Exception as exc:       # journal sans donnée personnelle
+        logger.warning("Visuel %s omis : %s", ".".join(visuel.section), type(exc).__name__)
+        return False
 
 
 def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, team_members=None,
                        references=None, profile_overrides: dict | None = None,
-                       content_json: dict | None = None) -> list[Visuel]:
+                       content_json: dict | None = None, *, images: bool = True) -> list[Visuel]:
+    """``images=False`` : sans leurs PNG de repli, longs à calculer ; assez pour compter les pages (``pages_memoire``)."""
     visuels: list[Visuel] = []
     suivies = parties_par_chapitres(content_json)
     gardees = suivies and {f"{p['partie']}.{p['sous_cle']}" for p in suivies}
@@ -59,7 +62,7 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     if variables.get("include_organigramme"):
         try:
             from .organigramme import construire
-            _pret(construire(cfg, team_members, th), "organigramme", visuels, gardees)
+            _placer(construire(cfg, team_members, th), "organigramme", visuels, gardees)
         except Exception as exc:
             logger.warning("Organigramme omis : %s", type(exc).__name__)
 
@@ -67,39 +70,39 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     try:
         from . import methode
         texte = ((content_json or {}).get("partie_c") or {}).get("methodologie") or ""
-        _pret(methode.construire(texte, th), "schéma de méthodologie", visuels, gardees)
+        _placer(methode.construire(texte, th), "schéma de méthodologie", visuels, gardees)
     except Exception as exc:
         logger.warning("Schéma de méthodologie omis : %s", type(exc).__name__)
 
     if variables.get("gantt_phases"):
         try:
             from .gantt import construire as gantt
-            _pret(gantt(variables["gantt_phases"], th), "gantt", visuels, gardees)
+            _placer(gantt(variables["gantt_phases"], th), "gantt", visuels, gardees)
         except Exception as exc:
             logger.warning("Gantt omis : %s", type(exc).__name__)
 
     # Moyens humains (C.2) et matériels (C.3) : toujours, dès qu'il y a une donnée saisie
     try:
         from . import moyens
-        _pret(moyens.construire_humains(cfg, team_members, variables.get("nb_ouvriers"), th), "moyens humains", visuels, gardees)
+        _placer(moyens.construire_humains(cfg, team_members, variables.get("nb_ouvriers"), th), "moyens humains", visuels, gardees)
         sur = profile_overrides or {}
         champs = SimpleNamespace(
             materiel=sur["materiel"] if "materiel" in sur else getattr(cfg, "materiel", None),
             vehicules=sur["vehicules"] if "vehicules" in sur else getattr(cfg, "vehicules", None))
-        _pret(moyens.construire_materiels(champs, variables.get("materiel_specifique"), th),
-              "moyens matériels", visuels, gardees)
+        _placer(moyens.construire_materiels(champs, variables.get("materiel_specifique"), th),
+                "moyens matériels", visuels, gardees)
         # Plan d'installation de principe : seulement les installations écrites par l'entreprise
         from . import installation
-        _pret(installation.construire(champs.materiel, champs.vehicules,
-                                      " \n ".join(str(variables.get(k) or "") for k in ("materiel_specifique", "particularites")), th),
-              "plan d'installation", visuels, gardees)
+        _placer(installation.construire(champs.materiel, champs.vehicules,
+                                        " \n ".join(str(variables.get(k) or "") for k in ("materiel_specifique", "particularites")), th),
+                "plan d'installation", visuels, gardees)
     except Exception as exc:
         logger.warning("Moyens omis : %s", type(exc).__name__)
 
     # Tableau des références (A.10)
     try:
         from . import references as refs
-        _pret(refs.construire(references, th.accent), "références", visuels, gardees)
+        _placer(refs.construire(references, th.accent), "références", visuels, gardees)
     except Exception as exc:
         logger.warning("Tableau des références omis : %s", type(exc).__name__)
-    return visuels
+    return [v for v in visuels if _dessine(v)] if images else visuels

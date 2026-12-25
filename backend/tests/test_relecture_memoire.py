@@ -126,16 +126,11 @@ def test_dtu_hors_liste():
 
 # ── 5. longueur ───────────────────────────────────────────────────────────────
 
-def test_longueur_trop_grande_seulement_si_limite_relevee():
-    long = " ".join(["mot"] * 5200)            # ~10 pages
-    c = memoire(methodologie=long)
-    sans = relire_memoire(c)
-    assert sans.lignes == [] and sans.limite_pages is None
-    r = relire_memoire(c, limite={"pages": 6, "source": {"type": "exigence", "id": "e9"}})
-    assert types(r) == [("longueur", A_RESSERRER)]
-    assert r.lignes[0]["source"] == {"type": "exigence", "id": "e9"} and r.limite_pages == 6
-    ok = relire_memoire(c, limite={"pages": 30, "source": None})
-    assert ok.lignes == []
+def test_un_memoire_trop_long_pour_le_dossier():
+    r = relire_memoire(memoire(), depassement="12 pages pour 6 au plus", source_limite={"type": "exigence", "id": "e9"})
+    assert types(r) == [("longueur", A_RESSERRER)] and r.lignes[0]["texte"] == "12 pages pour 6 au plus"
+    assert r.lignes[0]["source"] == {"type": "exigence", "id": "e9"}
+    assert relire_memoire(memoire(), source_limite={"type": "exigence", "id": "e9"}).lignes == []
 
 
 # ── Tout va bien / vocabulaire ────────────────────────────────────────────────

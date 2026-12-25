@@ -10,7 +10,7 @@ document est limité à 20 pages ») se comprend avec ce qui la précède. Modul
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from itertools import islice
 from typing import Literal, NamedTuple
 
@@ -76,9 +76,10 @@ _EXCLUES = (r"(?:non (?:compris|inclus|compte|comptabilise|decompte)\w*|exclu(?:
             r"(?:ne |n')(?:sont|seront|est|sera|entrent|rentrent) pas (?:[\w' ]{1,40}? )?(?:compt|compris|inclus|decompt)\w*)")
 _INCLUSES = r"(?:comprise?s?|incluse?s?|(?:sont|seront|est|sera) (?:comprise?s?|incluse?s?|compte?e?s?|comptabilise?e?s?))"
 _APRES_LES_TERMES = re.compile(rf"(?P<termes>{_SUITE}) (?:(?P<sans>{_EXCLUES})|(?P<avec>{_INCLUSES}))\b")
-_AVANT_LES_TERMES = re.compile(
-    r"\b(?:(?P<avec>y compris|incluant|et(?= (?:ses|leurs) [^\0]*\0))|(?P<sans>hors|hormis|sauf|excepte\w*|non (?:compris|compte|comptabilise)\w*|en dehors d\w+|"
-    r"sans (?:compter|prendre en compte|tenir compte d\w+)|a l'exc(?:lusion|eption) d\w+|sans(?= (?:les? |la )?(?:annexe|page|sommaire))))\b")
+_HORS = (r"(?:hors|hormis|sauf|excepte\w*|non (?:compris|compte|comptabilise)\w*|en dehors d\w+|sans (?:compter|prendre en compte|tenir compte d\w+)|"
+         r"a l'exc(?:lusion|eption) d\w+|sans(?= (?:les? |la )?(?:annexe|page|sommaire)))")
+_AVANT_LES_TERMES = re.compile(rf"\b(?:(?P<avec>y compris|incluant|et(?= (?:ses|leurs) [^\0]*\0))|(?P<sans>{_HORS}))\b")
+_JUSTE_HORS = re.compile(rf"\b{_HORS} ?$")
 _PLUS_LES_TERMES = re.compile(rf"\+ ?(?={_DET}{_TERME})")                                   # « 20 pages + annexes »
 _BORNE = re.compile(                                                                       # où s'arrête ce que « hors » énumère
     r"[).;:\0]|\d|\bn'|\b(?:est|sont|sera|seront|ne|doit|doivent|devra|devront|peut|pourra|se|limite\w*|maxi\w*|max|pour|au format|"
@@ -94,8 +95,10 @@ def _comptes(phrase: str) -> tuple[str, set[str], set[str]]:
         (sans if hors else avec).update(nom for nom, terme in _TERMES.items() if re.search(rf"\b{terme}", termes))
 
     def suffixe(m: re.Match[str]) -> str:
-        ranger(m["termes"], bool(m["sans"]))
-        return " "
+        # « hors page de garde, annexes comprises » : seul ce qui suit la virgule est compris
+        debut = m["termes"].rfind(",") + 1 if _JUSTE_HORS.search(m.string[max(0, m.start() - 40):m.start()]) else 0
+        ranger(m["termes"][debut:], bool(m["sans"]))
+        return m["termes"][:debut] + " "
 
     phrase = _PLUS_LES_TERMES.sub(" hors ", _APRES_LES_TERMES.sub(suffixe, phrase))
     morceaux, i = [], 0
@@ -391,8 +394,23 @@ def _retenue(t: Texte, lues: list[_Lue], lot: frozenset[str]) -> _Lue | None:
     return min(gardees, key=lambda lue: (lue.conseil, not lue.nomme, lue.pages), default=None)
 
 
+def _precision(sans: Collection[str], avec: Collection[str]) -> str:
+    """« hors page de garde et sommaire », « annexes comprises » : ce que l'acheteur compte ou non, quand il le dit."""
+    hors = [nom for terme, nom in (("garde", "page de garde"), ("sommaire", "sommaire"), ("annexes", "annexes")) if terme in sans]
+    dit = [f"hors {', '.join(hors[:-1])} et {hors[-1]}" if len(hors) > 1 else f"hors {hors[0]}"] if hors else []
+    return ", ".join([*dit, *(["annexes comprises"] if "annexes" in avec else [])])
+
+
+def depassement(pages: int, limite: dict | None) -> str | None:
+    """« 25 pages pour 20 au plus, hors page de garde » : ce que dit un mémoire de ``pages`` pages comptées, trop long pour sa limite."""
+    if not limite or pages <= limite["pages"]:
+        return None
+    admis = f"{limite['pages']} {'conseillées' if limite.get('conseil') else 'au plus'}"
+    return ", ".join(filter(None, (f"{pages} pages pour {admis}", limite.get("precision"))))
+
+
 def limite_de_pages(textes: Iterable[dict], lot: str | None = None) -> dict | None:
-    """La limite de pages du mémoire : ``{pages, sans, avec, conseil, source}``, ou None si le dossier n'en dit rien.
+    """La limite de pages du mémoire : ``{pages, sans, avec, conseil, precision, source}``, ou None si le dossier n'en dit rien.
 
     ``textes`` : ``[{texte, source, cadre?}]``, le premier qui en donne une l'emporte. ``cadre`` : le cadre de mémoire, dont « ce
     document » est le mémoire lui-même. ``lot`` : le lot ouvert, quand l'acheteur donne une limite par lot. ``sans`` / ``avec`` : ce qui
@@ -404,6 +422,7 @@ def limite_de_pages(textes: Iterable[dict], lot: str | None = None) -> dict | No
         if retenue := _retenue(t, _lues(t, second, bool(e.get("cadre"))), numeros):
             extrait = " ".join(t.brut[retenue.debut:retenue.fin].split())[:MAX_EXTRAIT]
             return {"pages": retenue.pages, "sans": sorted(retenue.sans), "avec": sorted(retenue.avec), "conseil": retenue.conseil,
+                    "precision": _precision(retenue.sans, retenue.avec),
                     "source": {**source, "extrait": source.get("extrait") or extrait} if (source := e.get("source")) else None}
     return None
 

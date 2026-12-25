@@ -10,12 +10,13 @@ from models.organization import Organization
 from models.project import TYPE_ADDITIF, types_portant
 from models.user import User
 from routers.auth import get_auth_user
+from routers.memoire import longueur_du_memoire
+from schemas.export import LongueurMemoire
 from services.ai.dtu_autorises import regle_dtu
 from services.checklist_builder import lignes_du_dossier
 from services.exigences import exigences_pour_memoire
-from services.lots_suivis import cle_du_lot, memoire_du_lot
+from services.lots_suivis import memoire_du_lot
 from services.pieces_recues import pieces_recues
-from services.plan_dossier import limite_du_memoire
 from services.project_access import get_owned_project
 from services.raison_sociale import nom_entreprise_effectif
 from services.rate_limit import limiter
@@ -50,14 +51,13 @@ def _source_criteres(db: Session, project) -> dict | None:
             "excerpt": source.get("excerpt")}
 
 
-def _limite(db: Session, project, exigences: list) -> dict | None:
-    """La limite de pages du dossier, la même que montre le plan."""
-    limite = limite_du_memoire(db, project, cle_du_lot(project.selected_lot), exigences)
-    if limite is None:
+def _source_limite(limite: dict | None) -> dict | None:
+    """Où le dossier fixe la longueur, écrit comme la source des autres lignes de la relecture."""
+    source = limite and limite["source"]
+    if not source:
         return None
-    source = limite["source"]
-    return {**limite, "source": {"type": "exigence", "id": source["id"]} if source["type"] == "exigence" else
-            {"type": "champ", "document": source["document"], "page": source["page"], "excerpt": source["extrait"]}}
+    return {"type": "exigence", "id": source["id"]} if source["type"] == "exigence" else {
+        "type": "champ", "document": source["document"], "page": source["page"], "excerpt": source["extrait"]}
 
 
 @router.get("/{project_id}/memoire/relecture")
@@ -80,16 +80,18 @@ def relire_mon_memoire(
     pieces = [{"type": i.document_type_required, "source": _source_exigence(i)} for i in lignes_du_dossier(db, project.id)]
     lues = exigences_pour_memoire(db, project)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
+    longueur = longueur_du_memoire(project, memoire, org, db, lues)
     relecture = relire_memoire(
         memoire.content_json,
         criteres=project.criteres_jugement,
         source_criteres=_source_criteres(db, project),
         pieces=pieces,
         dtu_autorises=regle.numeros(),
-        limite=_limite(db, project, lues),
+        depassement=longueur["depassement"],
+        source_limite=_source_limite(longueur["limite_pages"]),
         raison_sociale_vide=not nom_entreprise_effectif(org, db),
     )
-    corps = relecture.en_dict()
+    corps = {**relecture.en_dict(), **LongueurMemoire(**longueur).model_dump()}
     corps["exigences"] = _exigences_reliees(memoire.content_json, lues, docs)   # B4
     return corps
 

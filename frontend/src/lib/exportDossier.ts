@@ -96,8 +96,8 @@ export function phraseAVerifier(c: ComptesPieces, tableaux: ComptesTableaux = SA
 export function ligneEtatDossier({ pieces: c, tableaux, memoire }: {
   pieces: EtatDesPieces
   tableaux: EtatDesTableaux
-  /** Ce qui reste du mémoire technique ; `null` : rien. */
-  memoire: 'à rédiger' | 'à compléter' | null
+  /** Ce qui reste du mémoire technique (« à rédiger », « à compléter et à resserrer ») ; vide ou `null` : rien. */
+  memoire: string | null
 }): string {
   const reste = [
     ...piecesDites([c.aJoindre, 'à joindre'], [c.aRenouveler, 'à renouveler'], [c.aConfirmer, 'à confirmer']),

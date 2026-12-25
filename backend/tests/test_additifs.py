@@ -33,6 +33,7 @@ from services.ancres_projet import trouver_piece
 from services.critical_fields import build_critical_fields
 from services.document_tagger import assign_document_lots
 from services.dpgf_ouvrages import porte_des_prix
+from services.pages_memoire import Pages
 from services.pieces_lues import envoyable
 from services.tresorerie import build_tresorerie
 from tests import test_couts_ia_c03_client_simule as client_du_sdk
@@ -727,7 +728,7 @@ def _exigence(id_, texte, document, page=1, categorie="offre"):
 
 def test_la_limite_de_pages_d_un_additif_l_emporte(client, dossier, monkeypatch):
     """Vingt pages au règlement, trente dans l'additif : le plan et la relecture retiennent trente."""
-    monkeypatch.setattr("services.relecture_memoire.estimation_pages", lambda _sections: 25)
+    monkeypatch.setattr("routers.memoire.pages_du_memoire", lambda *a, **k: Pages(sommaire=1, corps=23))
     _publier(dossier)
     dossier.add_all([_exigence("rc", "Le mémoire technique ne doit pas dépasser 20 pages.", "RC.pdf"),
                      _exigence("additif", "Le mémoire technique ne doit pas dépasser 30 pages.", "Additif n°1.pdf"),

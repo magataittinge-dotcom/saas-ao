@@ -47,11 +47,32 @@ class ProjectDocumentExportItem(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class MemoireExportInfo(BaseModel):
+class SourceLimite(BaseModel):
+    document: Optional[str] = None
+    page: Optional[int] = None
+    extrait: Optional[str] = None
+
+
+class LimitePages(BaseModel):
+    """La longueur que le dossier fixe au mémoire (`services/limite_pages.py`)."""
+    pages: int
+    conseil: bool
+    precision: str
+    source: Optional[SourceLimite] = None
+
+
+class LongueurMemoire(BaseModel):
+    """La longueur du Word face à celle que le dossier admet : la même pour Rédiger, la relecture et l'export."""
+    pages: int                               # toutes celles du Word
+    pages_comptees: int                      # celles que l'acheteur compte : sa limite laisse parfois de côté la garde ou le sommaire
+    limite_pages: Optional[LimitePages] = None
+    depassement: Optional[str] = None        # « 25 pages pour 20 au plus » ; None : le mémoire tient dans la limite
+
+
+class MemoireExportInfo(LongueurMemoire):
     version: int
     generated_at: datetime
     sections_count: int
-    estimated_pages: int
     # Passages « [À COMPLÉTER : … ] » restant dans le texte : l'écran dit « N passages à compléter ».
     passages_a_completer: int = 0
 

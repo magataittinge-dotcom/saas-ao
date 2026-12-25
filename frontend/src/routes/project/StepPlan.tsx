@@ -29,10 +29,11 @@ import { Sigle } from '@/components/common/Sigle'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import type { Project } from '@/types'
 import {
-  ETAT_A_VERIFIER, ETAT_PRET, MAX_CHAPITRES, MAX_PARTIES, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteLongueur, carteParties,
-  demandesEcartees, enChapitres, groupeDe, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout,
-  type GroupePlan, type PartiePlan, type SourcePlan, type VuePlan,
+  ETAT_A_VERIFIER, ETAT_PRET, MAX_CHAPITRES, MAX_PARTIES, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteParties,
+  demandesEcartees, enChapitres, groupeDe, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout, versLeDossier,
+  type GroupePlan, type PartiePlan, type VuePlan,
 } from '@/lib/planMemoire'
+import { carteLimite } from '@/lib/longueurMemoire'
 
 const DELAI_ENREGISTREMENT_MS = 1200
 /** Sous l'en-tête et au-dessus de la barre du bas, une rangée se voit : en deçà, l'écran la ramène au milieu. */
@@ -187,7 +188,7 @@ export default function StepPlan({ project }: { project: Project }) {
   const ouvrante = useRef<string | null>(null)      // la partie qui ouvrait le chapitre quand on a commencé à en changer le titre
   const basculerFiche = (c: string) =>
     setOuvertes((o) => { const n = new Set(o); if (n.has(c)) n.delete(c); else n.add(c); return n })
-  const voir = (s: SourcePlan) => { if (s.document) source.ouvrir({ document: s.document, page: s.page ?? null, excerpt: s.extrait ?? null }) }
+  const voir = versLeDossier(source.ouvrir)
 
   // C3 (FICHE_PROPOSEE, éteinte par défaut côté serveur) : « Ce que vous voulez dire » proposé pour chaque fiche, à prendre ou non.
   const { fiche_proposee: fichesProposees } = useFonctionsIA()
@@ -256,7 +257,7 @@ export default function StepPlan({ project }: { project: Project }) {
         detail: vue.a_couvrir.length === 0 ? 'Chaque sous-critère est servi par une partie.' : `${vue.a_couvrir.length} à couvrir`,
       }
       : { libelle: 'Critères du règlement', valeur: 'Non détaillés', detail: 'Le règlement ne détaille pas de sous-critères.' },
-    carteLongueur(vue.limite_pages, voir),   // B8 : la limite du règlement avec sa source
+    carteLimite(vue.limite_pages, voir),
     {
       libelle: 'Fiches remplies', valeur: fiches > 0 ? String(fiches) : libelleFichesRemplies(fiches), rien: 'Aucune' as const,
       detail: 'Facultatif\u00a0: ce que Synorix a coché d’avance est gardé.',

@@ -4,12 +4,11 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { StepProgress, STEPS, segmentDeEtape } from '@/components/project/StepProgress'
-import { cartesPreparation, cartesRedaction, pagesEstimees } from '@/routes/project/StepMemoire'
+import { cartesPreparation, cartesRedaction } from '@/routes/project/StepMemoire'
 import PartiePlanCarte from '@/components/plan/PartiePlanCarte'
 import FichePartie from '@/components/plan/FichePartie'
 import PartiesHabituelles from '@/components/plan/PartiesHabituelles'
 import { demandePar } from '@/components/plan/demandePar'
-import type { MemoireContent } from '@/types'
 import type { PartiePlan, VuePlan } from '@/lib/planMemoire'
 import { lire } from './outils/sources'
 
@@ -56,21 +55,16 @@ test('cartes de préparation : plan validé ou non, poids dans la note, une uni
   assert.doesNotMatch(JSON.stringify(c), /€|euro/i)
 })
 
-test('cartes du mémoire rédigé : critères traités, parties à refaire, longueur face à la limite', () => {
+const LONGUEUR = { libelle: 'Longueur', valeur: '24 pages' }
+
+test('cartes du mémoire rédigé : critères traités, parties à refaire, longueur', () => {
   const rattachement = { sous_criteres: [{ traite: true }, { traite: false }], a_couvrir: [] } as never
-  const c = cartesRedaction({ version: 2, completionPct: 96, rattachement, nbARefaire: 1, pages: 24, limite: 20 })
+  const c = cartesRedaction({ version: 2, completionPct: 96, rattachement, nbARefaire: 1, longueur: LONGUEUR })
   assert.equal(c[1].valeur, '1 sur 2')
   assert.equal(c[1].etat, 'a-verifier')
   assert.equal(c[2].valeur, '1')
-  assert.equal(c[3].etat, 'a-verifier')
-  assert.equal(cartesRedaction({ version: 1, completionPct: 100, rattachement: undefined, nbARefaire: 0, pages: 18, limite: 20 })[3].etat, 'pret')
+  assert.equal(c[3], LONGUEUR)      // ses mots et son état : tests/longueur-memoire.test.tsx
   assert.doesNotMatch(JSON.stringify(c), /€|euro/i)
-})
-
-test('pages estimées : environ 500 mots par page', () => {
-  const contenu = { preambule: 'mot '.repeat(1000), partie_a: { x: 'mot '.repeat(1000) }, partie_b: {}, partie_c: {} } as unknown as MemoireContent
-  assert.equal(pagesEstimees(contenu), 4)
-  assert.equal(pagesEstimees(null), 0)
 })
 
 const partie = (extra: Partial<PartiePlan> = {}): PartiePlan => ({
@@ -172,7 +166,7 @@ test('G8 : la carte Abonnement dit l’unité, pour toutes les offres (11/11/20
 })
 
 test('comptes uniques : la carte « Rédaction » dit la phrase de l’Export, avec le compte du serveur ; sans compte, la version', () => {
-  const base = { version: 2, completionPct: 100, rattachement: undefined, nbARefaire: 0, pages: 46, limite: null }
+  const base = { version: 2, completionPct: 100, rattachement: undefined, nbARefaire: 0, longueur: LONGUEUR }
   const avec = cartesRedaction({ ...base, passages: 136 })[0]
   assert.equal(avec.detail, '136 passages à compléter avant le dépôt')
   assert.equal(avec.etat, 'a-verifier')
@@ -185,6 +179,6 @@ test('comptes uniques : la carte « Rédaction » dit la phrase de l’Export
   // commence par celle du détail ; l'enregistrement du texte la rafraîchit
   const code = lire('src/routes/project/StepMemoire.tsx')
   assert.match(code, /queryKey: \['export-detail', project\.id, 'memoire-info'\],\s*queryFn: [^\n]*\/export\/memoire-info/)
-  assert.doesNotMatch(code, /\/export\/detail/, 'Rédiger ne lit plus le détail d’export entier (194 Ko) pour deux nombres')
+  assert.doesNotMatch(code, /\/export\/detail/, 'Rédiger ne lit plus le détail d’export entier (194 Ko) pour quelques nombres')
   assert.equal((code.match(/invalidateQueries\(\{ queryKey: \['export-detail', project\.id\] \}\)/g) ?? []).length, 2)
 })

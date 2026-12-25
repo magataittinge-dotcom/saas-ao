@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { BarrePlan, type EtatPlan } from '@/components/plan/ActionsPlan'
 import MentionRecoupe from '@/components/plan/MentionRecoupe'
 import PartiePlanCarte from '@/components/plan/PartiePlanCarte'
-import { libelleFichesRemplies, libelleLongueur, type PartiePlan } from '@/lib/planMemoire'
+import { libelleFichesRemplies, type PartiePlan } from '@/lib/planMemoire'
 import { recoupements, titresProches } from '@/lib/planRecoupe'
 import { lire, sansCommentaires } from './outils/sources'
 
@@ -128,10 +128,8 @@ test('un seul appel de validation dans l’écran du plan', () => {
   assert.doesNotMatch(code, /onValiderEtRediger/)
 })
 
-test('libellés de la bande : « Aucune remplie », singulier et pluriel, « 1 page au plus »', () => {
+test('libellés de la bande : « Aucune remplie », singulier et pluriel', () => {
   assert.equal(libelleFichesRemplies(0), 'Aucune remplie')
   assert.equal(libelleFichesRemplies(1), '1 remplie')
   assert.equal(libelleFichesRemplies(3), '3 remplies')
-  assert.equal(libelleLongueur(1), '1 page au plus')
-  assert.equal(libelleLongueur(20), '20 pages au plus')
 })

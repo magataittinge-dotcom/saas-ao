@@ -29,12 +29,15 @@ from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA
 from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import build_memoire_docx
+from services.exigences import exigences_pour_memoire
 from services.export_naming import nom_de_la_reponse
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
+from services.limite_pages import depassement
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.document_tagger import get_documents_for_lot
+from services.pages_memoire import pages_du_memoire
 from services.pieces_recues import pieces_recues
-from services.plan_dossier import plan_de_la_redaction, references_du_plan
+from services.plan_dossier import limite_du_memoire, plan_de_la_redaction, references_du_plan
 from services.structure_memoire import MODELE, parties_suivies, plan_redige
 
 
@@ -343,7 +346,6 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         refs = [r for r in refs if r.id in wanted]
     # Tranche A (bloc 3) : toutes les exigences du lot (communes +
     # propres au lot), pas celles des autres lots ; le générateur les range.
-    from services.exigences import exigences_pour_memoire
     compliance_items = exigences_pour_memoire(db, project, lot)
 
     # Check for reference template (imported mémoire)
@@ -888,7 +890,7 @@ def _variables_stockees(variables: dict, ctx: dict) -> dict:
     return {**variables, **{cle: list(ctx[cle]) for cle in _REFERENCES_STOCKEES if ctx[cle] is not None}}
 
 
-def _visuels_du_memoire(project, memoire, db, logo_image) -> list:
+def _visuels_du_memoire(project, memoire, db, logo_image, *, images: bool = True) -> list:
     """Visuels du mémoire (organigramme, Gantt, moyens, références, plan, schéma), tirés des
     seules données saisies. Sans base ou en cas d'erreur : aucun visuel, l'export continue."""
     if db is None:
@@ -904,7 +906,7 @@ def _visuels_du_memoire(project, memoire, db, logo_image) -> list:
             _membres_equipe(db, project.organization_id),
             _references_du_memoire(db, project.organization_id, variables),
             getattr(memoire, "profile_overrides", None) or None,
-            getattr(memoire, "content_json", None))
+            getattr(memoire, "content_json", None), images=images)
     except Exception as exc:
         import logging as _logging
         _logging.getLogger(__name__).warning("Visuels omis : %s", type(exc).__name__)
@@ -954,6 +956,18 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
         org_siret=org.siret if org else None,
         objet_marche=(project.infos_marche or {}).get("objet") if isinstance(project.infos_marche, dict) else None,
     )
+
+
+def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None) -> dict:
+    """La longueur du Word que `build_project_memoire_docx` écrirait, comptée sans l'écrire, face à la limite du dossier (`LongueurMemoire`).
+    L'IGN n'est pas appelé : la carte compte dès qu'une adresse est connue."""
+    lot = memoire.lot or ""
+    limite = limite_du_memoire(db, project, lot, exigences_pour_memoire(db, project, lot) if exigences is None else exigences)
+    pages = pages_du_memoire(
+        memoire.content_json or {}, visuels=_visuels_du_memoire(project, memoire, db, None, images=False),
+        carte=bool((org and org.address or "").strip() or lieu_execution(project)))
+    comptees = pages.comptees(limite["sans"] if limite else ())
+    return {"pages": pages.total, "pages_comptees": comptees, "limite_pages": limite, "depassement": depassement(comptees, limite)}
 
 
 def nom_du_memoire(project, memoire, extension: str) -> str:
