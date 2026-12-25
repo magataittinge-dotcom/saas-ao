@@ -116,14 +116,10 @@ def _bloc(b):
 
 
 def empreinte(requete: dict) -> dict:
-    """Tout ce qui part au modèle, sous forme comparable : hachage + longueur de chaque bloc, texte intégral de
-    la consigne (dernier bloc, non mis en cache)."""
+    """Tout le texte qui part au modèle, sous forme comparable : hachage + longueur de chaque bloc, texte intégral de
+    la consigne (dernier bloc, non mis en cache). Le modèle et ses réglages : tests/test_modeles_caracterisation_1_0.py."""
     contenu = requete["messages"][0]["content"]
     return {
-        "modele": requete["model"],
-        "max_tokens": requete["max_tokens"],
-        "autres_arguments": sorted(k for k in requete if k not in ("model", "max_tokens", "system", "messages")),
-        "extra_body": requete.get("extra_body"),
         "system": [_bloc(b) for b in requete["system"]],
         "user": [_bloc(b) for b in contenu],
         "consigne": contenu[-1]["text"],

@@ -5,27 +5,24 @@ des exigences administratives/techniques/critères, détection des pièges, synt
 Applique le chunking anti-troncature (CCAP/CCTP entiers + dedup) pour ne pas amputer
 les gros documents. Skills domaine chargés depuis `ai_skills/` via `skill_loader`.
 """
-import json
 import re
 import asyncio
-import time
 from collections.abc import Collection
 from itertools import zip_longest
 from typing import Optional
 
 import anthropic
-from json_repair import repair_json
 from pydantic import ValidationError
 from config import get_settings
-from services.jetons import ligne_jetons, ligne_jetons_interrompu, transmettre  # transmettre : la collecte des jetons suit les fils (S-01)
+from services.jetons import transmettre  # la collecte des jetons suit les fils (S-01)
 from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
 from services.additifs import lire_entete
 from schemas.compliance import RequirementFromAI
 from schemas.marche import chiffre, criteres_lus, faits_lus
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.skill_loader import load_skill, load_skill_section
-from services.ai import modeles
-from services.journaux import mot_cle
+from services.ai import appels
+from services.journaux import mot_cle, motif
 import logging
 
 logger = logging.getLogger(__name__)
@@ -34,6 +31,11 @@ logger = logging.getLogger(__name__)
 # propres à chaque lot). Transmis explicitement de l'appelant jusqu'à `_sync_call`.
 ROLE_PASSE_1 = "MODELE_ANALYSE_FIN"
 ROLE_PASSE_2 = "MODELE_ANALYSE_RAPIDE"
+# La réponse d'une tranche dense : à 8 000 jetons, elle était coupée à chaque passe.
+SORTIE_MAX = 16_384
+_DEMANDES = {"requirements", "criteres_jugement", "infos_marche"}     # une réponse lisible porte au moins l'une des trois
+# Le texte d'une réponse pleine (environ 3,5 caractères par jeton) : ce que vaut 100 % de la barre d'une tranche.
+CARACTERES_D_UNE_REPONSE = 57_344
 settings = get_settings()
 
 
@@ -283,6 +285,18 @@ def _contenu_utilisateur(dce_text: str, suffixe: str = "") -> list[dict]:
             {"type": "text", "text": suffixe}]
 
 
+def _piece_de(texte: str) -> str:
+    """Le nom de la pièce d'où vient un texte envoyé à l'IA : chacun de ses morceaux porte son en-tête."""
+    additif = lire_entete(texte)
+    if additif:
+        return additif[0]
+    entete = texte.partition("\n")[0]
+    if not entete.startswith("=== "):
+        return "une pièce du dossier"
+    libelle, _, nom = entete.removeprefix("=== ").removesuffix(" ===").partition(" — ")
+    return nom or libelle.capitalize()
+
+
 def _build_call_texts(pass_text: str) -> list[str]:
     """Transforme le texte d'une passe en liste de textes d'appels modèle :
     chaque document est chunké, et l'en-tête du document est ré-injecté en tête
@@ -510,19 +524,26 @@ class DCEAnalyzer:
                 )
             return cb
 
+        # Les pièces dont un morceau n'a pas été lu jusqu'au bout (réponse coupée, déclinée ou illisible) : dites au client.
+        a_verifier: set[str] = set()
+
         def _appel(texte: str, etiquette: str, cb):
             # Pièces communes (entete_apres) : document en premier, en cache,
             # l'en-tête du lot après ; sinon l'en-tête précède, comme avant.
             if entete_apres:
-                return self._sync_call(texte, system_prompt, etiquette, skills_ref,
-                                       project_id, progress_cb=cb, suffixe=lot_header, role=role)
-            return self._sync_call(lot_header + texte, system_prompt, etiquette, skills_ref,
-                                   project_id, progress_cb=cb, role=role)
+                lu = self._sync_call(texte, system_prompt, etiquette, skills_ref,
+                                     project_id, progress_cb=cb, suffixe=lot_header, role=role)
+            else:
+                lu = self._sync_call(lot_header + texte, system_prompt, etiquette, skills_ref,
+                                     project_id, progress_cb=cb, role=role)
+            if lu.get("partial_analysis"):
+                a_verifier.add(_piece_de(texte))
+            return lu
 
         # Cas nominal : un seul appel (document(s) sous le seuil de tranche).
         if n == 1 and not lire_entete(call_texts[0]):
             seul = _appel(call_texts[0], label, _tranche_cb(0))
-            return {**seul, "infos_marche": fusionner_infos_marche([seul.get("infos_marche")])}
+            return {**seul, "infos_marche": fusionner_infos_marche([seul.get("infos_marche")]), "a_verifier": sorted(a_verifier)}
 
         # Document(s) volumineux → plusieurs tranches.
         if n > 1:
@@ -555,12 +576,9 @@ class DCEAnalyzer:
         faits: list = []
         du_ccap: list = []
         additifs: list = []
-        partial = False
         for i in range(n):
             sub = subs.get(i) or {}
             merged.extend(sub.get("requirements", []))
-            if sub.get("partial_analysis"):
-                partial = True
             if lire_entete(call_texts[i]):
                 additifs.append({"texte": call_texts[i], "infos_marche": sub.get("infos_marche"),
                                  "criteres_jugement": sub.get("criteres_jugement")})
@@ -582,10 +600,11 @@ class DCEAnalyzer:
             "criteres_jugement": _grille(grilles),
             "infos_marche": infos,
             "chunked_passes": len(call_texts),
+            "a_verifier": sorted(a_verifier),
         }
         if additifs:
             result["additifs"] = additifs
-        if partial:
+        if a_verifier:
             result["partial_analysis"] = True
         return result
 
@@ -632,18 +651,11 @@ class DCEAnalyzer:
         suffixe: str = "",  # en-tête du lot APRÈS le document (pièces communes, en cache)
         role: str = ROLE_PASSE_1,  # rôle du modèle (services/ai/modeles.py) : passe 1 = fin, passe 2 = rapide
     ) -> dict:
-        """Synchronous streaming Claude call with 3 retries — runs in a thread.
+        """L'appel au modèle pour une tranche, et ce qu'elle demande, à la forme demandée. Synchrone : joué dans un fil.
 
-        Streaming keeps TCP alive (bytes every ~100ms), avoiding WSL2 NAT timeout.
-        Prompt caching is enabled on the system prompt + skills bundle: a typical
-        DCE pipeline calls this fn 3-8 times for chunks of the same archive →
-        cache hit on calls 2..N saves ~90 % of system+skills input tokens.
-
-        If ``project_id`` is set, the chars received during streaming are
-        published to ``pipeline_tracker.update_step_progress`` so SSE clients
-        get a real progress signal (no more elapsed-time interpolation).
-        """
-        # Stable system blocks (cached) — system prompt + BTP skills bundle.
+        Le flux garde la connexion vivante (un octet toutes les ~100 ms : pas de coupure NAT sous WSL2) et donne l'avancement
+        réel ; les essais, le modèle de secours et le journal des jetons sont ceux de `services/ai/appels.py`. Le prompt système
+        et les référentiels sont en cache : les tranches suivantes de la même passe les relisent au dixième du prix."""
         system_blocks: list[dict] = [{"type": "text", "text": system_prompt}]
         if skills_ref:
             system_blocks.append({
@@ -664,133 +676,48 @@ class DCEAnalyzer:
                 "cache_control": {"type": "ephemeral"},
             }
 
-        user_content = _contenu_utilisateur(dce_text, suffixe)
-        last_error = None
-
-        # Larger output budget: at 8000 the model truncated systematically
-        # on dense DCEs (cf logs "stop_reason=max_tokens" on every pass).
-        # 16384 is the safe upper bound for the analysis models without the extended-
-        # output beta header. We log a warning further down if even this
-        # cap is hit so we know it's time for option B (continue-from-cut).
-        _MAX_TOKENS = 16384
-        # Approx 3.5 chars per output token in French → ~57k chars at full
-        # 16384 budget. Used as the denominator for the streaming progress.
-        chars_estimate = _MAX_TOKENS * 3.5
-
-        for attempt in range(1, 4):
-            # 1c — garde de coût du run, AVANT chaque appel (chaque tranche, chaque tentative) et HORS du `try` :
-            # aucune clause de la boucle de réessai ne la voit ; `CoutMaxDepasse` remonte telle quelle jusqu'au
-            # travail, qui arrête le run entier. Sans plafond posé (hors analyse) : ne fait rien.
-            garde_cout.verifier()
-            t0 = time.monotonic()
-            try:
-                print(f"[DCE Analyzer] [{label}] Tentative {attempt}/3 (streaming)...", flush=True)
-                collected = ""
-                last_publish = time.time()
-
-                # Modèle résolu à l'appel (une variable d'environnement posée en cours de route est prise en compte).
-                parametres_modele = modeles.parametres(role, temperature=0)
-                modele_utilise = parametres_modele["model"]
-                flux = None
+        def avancer(recus: int) -> None:
+            ratio = min(recus / CARACTERES_D_UNE_REPONSE, 0.99)
+            if progress_cb is not None:
                 try:
-                    with self.client.messages.stream(
-                        **parametres_modele,
-                        max_tokens=_MAX_TOKENS,
-                        system=system_blocks,
-                        messages=[{"role": "user", "content": user_content}],
-                    ) as stream:
-                        flux = stream
-                        for text in stream.text_stream:
-                            collected += text
-                            # Throttled real-progress signal — at most ~3 publishes
-                            # per second per ongoing stream. We only publish if a
-                            # project_id was supplied (else the call is one-shot).
-                            if project_id or progress_cb:
-                                now = time.time()
-                                if now - last_publish >= 0.3:
-                                    ratio = min(len(collected) / chars_estimate, 0.99)
-                                    if progress_cb is not None:
-                                        try:
-                                            progress_cb(ratio)
-                                        except Exception:
-                                            pass
-                                    else:
-                                        _safe_update_progress(project_id, ratio)
-                                    last_publish = now
+                    progress_cb(ratio)
                 except Exception:
-                    # Étape 2 — un flux coupé après son démarrage est payé : ses jetons vont au journal, à la
-                    # collecte (couts_ia) et à la garde de coût, avant que la boucle de réessai ne reparte.
-                    ligne_coupee = ligne_jetons_interrompu(label, modele_utilise, flux, collected)
-                    if ligne_coupee:
-                        print(ligne_coupee, flush=True)
-                    raise
+                    pass
+            elif project_id:
+                _safe_update_progress(project_id, ratio)
 
-                final_message = stream.get_final_message()
-                elapsed = time.monotonic() - t0
-                stop_reason = final_message.stop_reason
-                print(f"[TIMING] [{label}] Streaming: {elapsed:.1f}s (attempt {attempt})", flush=True)
-                print(ligne_jetons(label, modele_utilise, getattr(final_message, "usage", None)), flush=True)
-                break
+        try:
+            # 1c — la garde de coût passe avant chaque essai ; `CoutMaxDepasse` remonte telle quelle et arrête le run entier.
+            reponse = appels.en_flux(
+                self.client, role, systeme=system_blocks, message=_contenu_utilisateur(dce_text, suffixe),
+                sortie=SORTIE_MAX, etape=label, temperature=0, avant_essai=garde_cout.verifier, au_fil=avancer,
+                lisible=lambda texte: bool(_DEMANDES & appels.objet_json(texte).keys()))
+        except anthropic.AuthenticationError as e:
+            if settings.SYNORIX_ANALYSE_DEMO:
+                # Démonstration explicite seulement (SYNORIX_ANALYSE_DEMO=1).
+                logger.warning("[%s] clé API refusée — jeu de démonstration "
+                               "(SYNORIX_ANALYSE_DEMO)", label)
+                self._demo_mode = True
+                return _DEMO_RESULT
+            # B9 — sans le drapeau, jamais de _DEMO_RESULT présenté comme une
+            # vraie analyse : l'erreur remonte, le job rend l'unité.
+            raise ClaudeAuthenticationError(f"[{label}] Clé API Anthropic refusée") from e
+        except appels.SansReponse as e:
+            # Ni le modèle ni son secours n'ont rien rendu de lisible pour ce morceau : l'analyse garde le reste, et la pièce est
+            # dite à vérifier (`a_verifier`).
+            logger.warning("[%s] aucune réponse lisible : %s", label, motif(e))
+            return {**self._demande({}, label), "partial_analysis": True}
+        except Exception as e:
+            if appels.nature(e) == appels.DEBIT:
+                raise ClaudeRateLimitError(f"[{label}] Limite de débit Anthropic dépassée. Réessayez dans une minute.") from e
+            raise
 
-            except anthropic.AuthenticationError as e:
-                if settings.SYNORIX_ANALYSE_DEMO:
-                    # Démonstration explicite seulement (SYNORIX_ANALYSE_DEMO=1).
-                    logger.warning("[%s] clé API refusée — jeu de démonstration "
-                                   "(SYNORIX_ANALYSE_DEMO)", label)
-                    self._demo_mode = True
-                    return _DEMO_RESULT
-                # B9 — sans le drapeau, jamais de _DEMO_RESULT présenté comme une
-                # vraie analyse : l'erreur remonte, le job rend l'unité.
-                raise ClaudeAuthenticationError(f"[{label}] Clé API Anthropic refusée") from e
-            except (anthropic.APITimeoutError, anthropic.APIConnectionError) as e:
-                elapsed = time.monotonic() - t0
-                print(f"[DCE Analyzer] [{label}] Tentative {attempt} échouée après {elapsed:.1f}s: {e}", flush=True)
-                last_error = e
-                if attempt < 3:
-                    time.sleep(3)
-            except anthropic.APIStatusError as e:
-                last_error = e
-                # 429 = input-token-per-minute rate limit (default 30k for
-                # a free tier). 5 s sleep was not enough to clear
-                # the window; back off 20 s, 45 s on subsequent attempts.
-                # Other transient errors keep the original 5 s backoff.
-                if e.status_code == 429:
-                    if attempt < 3:
-                        wait = 20 if attempt == 1 else 45
-                        elapsed = time.monotonic() - t0
-                        print(
-                            f"[DCE Analyzer] [{label}] Rate-limit 429 après {elapsed:.1f}s, "
-                            f"retry dans {wait}s...",
-                            flush=True,
-                        )
-                        time.sleep(wait)
-                    # else: fall through to the for/else branch below.
-                elif e.status_code in (500, 502, 503, 529) and attempt < 3:
-                    elapsed = time.monotonic() - t0
-                    print(f"[DCE Analyzer] [{label}] Tentative {attempt} status {e.status_code} après {elapsed:.1f}s, retry...", flush=True)
-                    time.sleep(5)
-                else:
-                    raise Exception(f"Erreur API Claude (status {e.status_code}): {e.message}")
-        else:
-            # Loop completed all 3 attempts without breaking — final error.
-            if isinstance(last_error, anthropic.APIStatusError) and getattr(last_error, "status_code", None) == 429:
-                raise ClaudeRateLimitError(
-                    f"[{label}] Limite de débit Anthropic dépassée après 3 tentatives. "
-                    f"Réessayez dans une minute."
-                )
-            raise Exception(f"[{label}] Échec après 3 tentatives. Dernière erreur: {last_error}")
+        print(f"[DCE Analyzer] [{label}] {reponse.duree_s:.1f}s, {len(reponse.texte)} chars, stop_reason={reponse.arret}", flush=True)
+        partial = reponse.arret == "max_tokens"
+        if partial:
+            logger.warning("[%s] Réponse tronquée (max_tokens atteint)", label)
 
-        # Check stop_reason for truncated responses
-        partial = False
-        if stop_reason == "max_tokens":
-            logger.warning(f"[{label}] Réponse tronquée (max_tokens atteint)")
-            print(f"[DCE Analyzer] [{label}] ⚠ TRONQUÉ — stop_reason=max_tokens", flush=True)
-            partial = True
-
-        raw = collected.strip()
-        print(f"[DCE Analyzer] [{label}] Réponse: {len(raw)} chars, stop_reason={stop_reason}", flush=True)
-
-        result = self._demande(self._parse_json(raw), label)
+        result = self._demande(appels.objet_json(reponse.texte), label)
         reqs = result["requirements"]
         print(f"[DCE Analyzer] [{label}] {len(reqs)} exigences extraites", flush=True)
 
@@ -825,25 +752,6 @@ class DCEAnalyzer:
                 exigence = RequirementFromAI.model_validate({c: v for c, v in lue.items() if c not in hors_schema})
             gardees.append(exigence.model_dump())
         return gardees
-
-    def _parse_json(self, raw: str) -> dict:
-        """Extract JSON object from Claude's response, with repair fallback."""
-        start = raw.find("{")
-        if start == -1:
-            return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
-
-        try:
-            decoder = json.JSONDecoder()
-            result, _ = decoder.raw_decode(raw, start)
-        except json.JSONDecodeError:
-            try:
-                result = repair_json(raw[start:], return_objects=True)
-                if not isinstance(result, dict):
-                    return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
-            except Exception:
-                return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
-
-        return result
 
     @property
     def is_demo(self) -> bool:

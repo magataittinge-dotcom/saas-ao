@@ -88,7 +88,7 @@ class ProposerParagrapheIn(BaseModel):
 async def proposer_paragraphe(request: Request, project_id: str, payload: ProposerParagrapheIn, lot: LotAffiche = None,
                               user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """C1 — un paragraphe PROPOSÉ pour couvrir un sous-critère : rien n'est écrit dans le mémoire (l'utilisateur
-    l'insère ou non). Sonnet 5.5 (`MEMOIRE_MODELE`), plafond partagé avec la réécriture d'un passage."""
+    l'insère ou non). Modèle de la rédaction, plafond partagé avec la réécriture d'un passage."""
     from services.exigences import exigences_pour_memoire
     from services.relecture_memoire import sections_du_memoire
 
@@ -152,7 +152,7 @@ async def reecrire_trois(request: Request, project_id: str, payload: PassageRewr
 async def proposer_voulu(request: Request, project_id: str, lot: LotAffiche = None, user: User = Depends(get_auth_user),
                          db: Session = Depends(get_db)):
     """C3 — une proposition de « Ce que vous voulez dire » par partie gardée du plan (enregistré, sinon proposé),
-    par Haiku 4.5, depuis les exigences rattachées à la partie et Mon entreprise. Rien n'est enregistré : l'écran
+    par le petit modèle, depuis les exigences rattachées à la partie et Mon entreprise. Rien n'est enregistré : l'écran
     montre chaque proposition, l'utilisateur la prend ou non, et le texte pris suit le chemin d'aujourd'hui (champ
     `voulu` de la fiche, enregistré par PUT /plan-memoire, lu par le générateur sans changer son prompt)."""
     from routers.plan_memoire import plan_du_lot
@@ -205,7 +205,7 @@ def effacer_style_entreprise(user: User = Depends(get_auth_user), db: Session = 
 async def lire_style_d_un_memoire(request: Request, file: UploadFile = File(...),
                                   user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """C4 — lit la façon d'écrire d'un ancien mémoire (mêmes formats et mêmes contrôles que l'import d'un mémoire) avec
-    Haiku 4.5, et l'enregistre pour l'organisation (une ligne, remplacée à chaque lecture). Le fichier n'est pas gardé.
+    le petit modèle, et l'enregistre pour l'organisation (une ligne, remplacée à chaque lecture). Le fichier n'est pas gardé.
     LECTURE SEULE (décision D5) : rien ici n'est lu par le générateur du mémoire."""
     from models.style_entreprise import StyleEntreprise
     from routers.memoire_config import texte_du_memoire

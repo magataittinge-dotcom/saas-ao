@@ -8,7 +8,6 @@ import logging
 
 from config import modeles_ia
 from services import couts_ia
-from services.ai import modeles
 
 
 def _plus_cher():
@@ -37,8 +36,8 @@ def test_modele_sans_tarif_compte_au_tarif_le_plus_cher(caplog):
 
 
 def test_modele_connu_garde_son_tarif():
-    usd, _ = couts_ia.calculer(modeles.modele_pour("MODELE_PETIT"), {"input_tokens": 1_000_000})
-    assert usd == 1.0
+    for modele, fiche in modeles_ia.MODELES.items():
+        assert couts_ia.calculer(modele, {"input_tokens": 100_000})[0] == round(fiche["entree"] / 10, 6)
 
 
 def test_l_estimation_d_un_modele_sans_tarif_n_est_jamais_nulle():

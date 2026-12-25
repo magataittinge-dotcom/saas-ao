@@ -1,12 +1,12 @@
 """
-Contextualisation des chunks (contextual retrieval) — Haiku 4.5, BATCHÉE.
+Contextualisation des chunks (contextual retrieval), rôle `MODELE_PETIT`, BATCHÉE.
 
 Chaque article reçoit un contexte court (1-2 lignes) qui situe l'article
 dans sa hiérarchie (partie/livre/titre) et résume son objet — stocké dans
 `rag_chunks.contexte`, concaténé au contenu pour le FTS et l'embedding.
 
 Batché : N articles par appel (réponse JSON ref → contexte) pour limiter
-le nombre d'appels. Coût agrégé loggé (Haiku ≈ 1 $/M in, 5 $/M out).
+le nombre d'appels. Coût agrégé loggé.
 """
 import json
 import logging
@@ -18,6 +18,7 @@ from services.journaux import motif
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
+SORTIE_MAX = 4_000
 
 _SYSTEM = """Tu contextualises des articles du Code de la commande publique pour un moteur de recherche.
 
@@ -30,24 +31,11 @@ Réponds UNIQUEMENT avec un objet JSON : {"REF": "contexte", ...} — une entré
 
 
 def _call_haiku(batch_prompt: str) -> Tuple[str, dict]:
-    """Un appel Haiku — isolé pour les tests. Retourne (texte, usage)."""
-    import anthropic
-    from config import get_settings
-    from services.ai import modeles
+    """L'appel au modèle, isolé pour les tests. Retourne (texte, usage)."""
+    from services.ai import appels
 
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
-    response = client.messages.create(
-        **modeles.parametres(_ROLE),
-        max_tokens=4000,
-        system=_SYSTEM,
-        messages=[{"role": "user", "content": batch_prompt}],
-    )
-    raw = "".join(b.text for b in response.content if hasattr(b, "text"))
-    usage = getattr(response, "usage", None)
-    return raw, {
-        "input_tokens": getattr(usage, "input_tokens", 0) if usage else 0,
-        "output_tokens": getattr(usage, "output_tokens", 0) if usage else 0,
-    }
+    reponse = appels.repondre(_ROLE, _SYSTEM, batch_prompt, SORTIE_MAX, "contexte_corpus")
+    return reponse.texte, reponse.usage
 
 
 def _build_batch_prompt(batch: List[dict]) -> str:

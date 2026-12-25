@@ -2,7 +2,7 @@
 
 Rôles : passe 1 = MODELE_ANALYSE_FIN ; passe 2 (pièces communes ET propres au lot) = MODELE_ANALYSE_RAPIDE ;
 filet des lots et import = MODELE_LECTURE_COURTE. Le modèle est résolu à l'appel. Aucun appel réel : la classe
-`anthropic.Anthropic` est remplacée (même façon que le test de caractérisation 1-0, qui garde les envois par défaut).
+`anthropic.Anthropic` est remplacée (même façon que le test de caractérisation, qui garde les envois par défaut).
 """
 import asyncio
 import json
@@ -11,6 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from config.modeles_ia import FAMILLES
+
+DEFAUT = FAMILLES["sonnet"][0]
 SONNET_46 = "claude-sonnet-4-6"
 SONNET_55 = "claude-sonnet-5-5"
 HAIKU_55 = "claude-haiku-5-5"
@@ -87,32 +90,19 @@ def _passe2_lot():
         "", None, "EN-TETE", "Analyse", role=ROLE_PASSE_2)
 
 
-def _est_haiku_55_sans_reflexion_active(kw):
-    assert kw["model"] == HAIKU_55
-    assert "temperature" not in kw
-    assert kw["extra_body"] == {"thinking": {"type": "disabled"}}
-
-
-def _est_ancien_sonnet_a_zero(kw):
-    assert kw["model"] == SONNET_46
-    assert kw["temperature"] == 0
-    assert "extra_body" not in kw
-
-
 # ── Passe 2 rapide ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("passe2", [_passe2_commune, _passe2_lot], ids=["communes", "lot"])
 def test_passe_2_part_sur_le_modele_rapide(capture, monkeypatch, passe2):
     monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
     passe2()
-    assert len(capture.stream) == 1
-    _est_haiku_55_sans_reflexion_active(capture.stream[0])
+    assert [kw["model"] for kw in capture.stream] == [HAIKU_55]
 
 
 def test_passe_1_reste_sur_le_defaut_quand_seule_la_passe_2_change(capture, monkeypatch):
     monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
     _passe1()
-    _est_ancien_sonnet_a_zero(capture.stream[0])
+    assert [kw["model"] for kw in capture.stream] == [DEFAUT]
 
 
 # ── Passe 1 fine ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -122,15 +112,21 @@ def test_passe_1_part_sur_le_modele_fin(capture, monkeypatch):
     _passe1()
     kw = capture.stream[0]
     assert kw["model"] == SONNET_55
-    assert "temperature" not in kw
+    assert "temperature" not in kw                       # demandée par l'analyse, refusée par ce modèle
     assert kw["extra_body"] == {"thinking": {"type": "between_tools"}}
+
+
+def test_la_temperature_zero_de_l_analyse_part_au_modele_qui_l_accepte(capture, monkeypatch):
+    monkeypatch.setenv("MODELE_ANALYSE_FIN", SONNET_46)
+    _passe1()
+    assert capture.stream[0]["temperature"] == 0 and "extra_body" not in capture.stream[0]
 
 
 @pytest.mark.parametrize("passe2", [_passe2_commune, _passe2_lot], ids=["communes", "lot"])
 def test_passe_2_inchangee_quand_seule_la_passe_1_change(capture, monkeypatch, passe2):
     monkeypatch.setenv("MODELE_ANALYSE_FIN", SONNET_55)
     passe2()
-    _est_ancien_sonnet_a_zero(capture.stream[0])
+    assert [kw["model"] for kw in capture.stream] == [DEFAUT]
 
 
 def test_porte_publique_deux_passes_chaque_passe_son_role(capture, monkeypatch):
@@ -160,12 +156,12 @@ def test_la_ligne_de_jetons_porte_le_modele_reel(capture, monkeypatch, capfd):
     assert [m for m, _usage in collecte] == [SONNET_55, HAIKU_55]
     sortie = capfd.readouterr().out
     assert f"modele={SONNET_55}" in sortie and f"modele={HAIKU_55}" in sortie
-    assert f"modele={SONNET_46}" not in sortie
+    assert f"modele={DEFAUT}" not in sortie
 
 
 def test_le_modele_est_resolu_a_l_appel_pas_a_l_import(capture, monkeypatch):
     _passe2_lot()
-    assert capture.stream[-1]["model"] == SONNET_46
+    assert capture.stream[-1]["model"] == DEFAUT
     monkeypatch.setenv("MODELE_ANALYSE_RAPIDE", HAIKU_55)
     _passe2_lot()
     assert capture.stream[-1]["model"] == HAIKU_55
@@ -189,40 +185,26 @@ def test_filet_des_lots_suit_le_role_lecture_courte(capture, monkeypatch):
     capture.texte = "[]"
     _lots, appele = _filet()
     assert appele is True
-    kw = capture.create[0]
-    assert kw["model"] == HAIKU_55
-    assert "temperature" not in kw
-    assert kw["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert [kw["model"] for kw in capture.create] == [HAIKU_55]
 
 
-def test_import_suit_le_role_lecture_courte_et_n_envoie_plus_de_temperature(capture, monkeypatch):
-    monkeypatch.setenv("MODELE_LECTURE_COURTE", HAIKU_55)
+@pytest.mark.parametrize("modele, temperature", [(HAIKU_55, None), (SONNET_46, 0)])
+def test_import_suit_le_role_lecture_courte(capture, monkeypatch, modele, temperature):
+    monkeypatch.setenv("MODELE_LECTURE_COURTE", modele)
     capture.texte = json.dumps({"presentation": "x"})
     _import()
-    kw = capture.stream[0]
-    assert kw["model"] == HAIKU_55
-    assert "temperature" not in kw
-    assert kw["extra_body"] == {"thinking": {"type": "disabled"}}
-
-
-def test_par_defaut_import_et_filet_inchanges(capture):
-    capture.texte = "[]"
-    _filet()
-    assert capture.create[0]["model"] == SONNET_46 and "temperature" not in capture.create[0]
-    capture.texte = json.dumps({"presentation": "x"})
-    _import()
-    assert capture.stream[0]["model"] == SONNET_46 and capture.stream[0]["temperature"] == 0
+    assert [(kw["model"], kw.get("temperature")) for kw in capture.stream] == [(modele, temperature)]
 
 
 def test_le_cout_du_filet_suit_le_modele_du_role(monkeypatch):
-    """`routers/projects.py` inscrit le coût du filet avec `modele_pour(rôle)` : il suit la variable d'environnement."""
+    """`routers/projects.py` inscrit le coût du filet au nom du modèle qui a répondu, sinon de celui du rôle."""
     from services.ai import lot_fallback, modeles
     monkeypatch.delenv("MODELE_LECTURE_COURTE", raising=False)
-    assert modeles.modele_pour(lot_fallback._ROLE) == SONNET_46
+    assert modeles.modele_pour(lot_fallback._ROLE) == DEFAUT
     monkeypatch.setenv("MODELE_LECTURE_COURTE", HAIKU_55)
     assert modeles.modele_pour(lot_fallback._ROLE) == HAIKU_55
     source = (Path(__file__).resolve().parents[1] / "routers" / "projects.py").read_text(encoding="utf-8")
-    assert "modeles.modele_pour(lot_fallback._ROLE)" in source and "lot_fallback._MODEL" not in source
+    assert "appels.modele_de(usage, lot_fallback._ROLE)" in source and "lot_fallback._MODEL" not in source
 
 
 # ── Porte fermée partielle ──────────────────────────────────────────────────────────────────────────────────────────

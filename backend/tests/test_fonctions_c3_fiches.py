@@ -1,7 +1,7 @@
-"""C3 — « Ce que vous voulez dire » de chaque fiche du plan, proposé par Haiku 4.5 (FICHE_PROPOSEE, éteinte par défaut).
+"""C3 — « Ce que vous voulez dire » de chaque fiche du plan, proposé par le petit modèle (FICHE_PROPOSEE, éteinte par défaut).
 
 Modèle simulé seulement (0 €). Éteinte : 404, ni audit ni coût, et le plan d'aujourd'hui est identique au caractère
-près dans les deux positions. Allumée : Haiku 4.5 sans `temperature`, une proposition par partie gardée, rien
+près dans les deux positions. Allumée : petit modèle sans `temperature`, une proposition par partie gardée, rien
 d'enregistré, plafond du jour compté avant l'appel, échec rendu, cloisonnement, sortie validée (clés du plan
 seulement, longueur, ni prix ni point d'exclamation) ; le texte pris suit le champ existant `voulu`."""
 import json
@@ -90,13 +90,13 @@ def test_le_plan_d_aujourd_hui_est_identique_dans_les_deux_positions(client, pro
     assert client.get("/api/projects/p-c3/plan-memoire").text == reference
 
 
-def test_succes_haiku_une_proposition_par_partie_rien_d_enregistre(client, cles, faux_modele, allumee, db_session):
+def test_succes_une_proposition_par_partie_rien_d_enregistre(client, cles, faux_modele, allumee, db_session):
     faux_modele["reponse"] = _reponse(cles)
     r = client.post(URL)
     assert r.status_code == 200, r.text
     assert r.json() == {"propositions": {c: f"Nous détaillons {c}." for c in cles}}
     req = faux_modele["requetes"][-1]
-    assert req["model"] == modeles.modele_pour("MODELE_PETIT") and "temperature" not in req and "extra_body" not in req
+    assert req["model"] == modeles.modele_pour("MODELE_PETIT") and "temperature" not in req
     message = req["messages"][0]["content"]
     assert "Tri en benne sur chaque chantier." in message                   # Mon entreprise
     assert all(f"[{c}]" in message for c in cles)                           # chaque partie, par sa clé

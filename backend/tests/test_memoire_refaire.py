@@ -13,7 +13,7 @@ from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
-from services.ai import modeles
+from services.ai import appels, modeles
 from services.ai.memoire_generator import MemoireGenerator
 from tests.test_memoire_generator_segments import (
     _build_side_effect, _FakeStream, _make_org, _run, _subkeys,
@@ -53,9 +53,9 @@ async def test_le_prefixe_est_identique_a_celui_de_la_generation(monkeypatch):
     # système + référentiels (cachés) et blocs « profil » et « marché » (cachés) : identiques à l'octet
     assert json.dumps(k["system"], sort_keys=True) == json.dumps(appel_b["system"], sort_keys=True)
     assert k["messages"][0]["content"][:2] == appel_b["messages"][0]["content"][:2]
-    assert "temperature" not in k and k["max_tokens"] == 32000
+    # même modèle, mêmes réglages : le cache de la génération sert encore
+    assert {a: v for a, v in k.items() if a != "messages"} == {a: v for a, v in appel_b.items() if a != "messages"}
     assert k["model"] == modeles.modele_pour("MODELE_REDACTION")
-    assert not k["model"].startswith("claude-opus")
     # la consigne (dernier bloc, non caché) ne nomme que cette sous-section
     consigne = k["messages"][0]["content"][-1]["text"]
     assert "- dechets" in consigne
@@ -91,12 +91,12 @@ async def test_le_modele_forcé_par_reglage_est_respecte(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_une_sous_section_vide_est_une_erreur_pas_un_texte_vide(monkeypatch):
-    from services.ai.memoire_generator import RefaireVide
+@pytest.mark.parametrize("rendu", ["  ", ["Tri à la source."], None])
+async def test_une_sous_section_sans_texte_est_une_erreur(monkeypatch, rendu):
     gen = MemoireGenerator()
     monkeypatch.setattr(gen.client.messages, "stream",
-                        lambda **kw: _FakeStream(json.dumps({"partie_b": {"dechets": "  "}})))
-    with pytest.raises(RefaireVide):
+                        lambda **kw: _FakeStream(json.dumps({"partie_b": {"dechets": rendu}})))
+    with pytest.raises(appels.ReponseIllisible):
         await gen.refaire_section("partie_b", "dechets", **_refaire_kwargs())
 
 

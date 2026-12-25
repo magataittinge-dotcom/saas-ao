@@ -1,7 +1,7 @@
 """
 Ingestion du Code de la commande publique dans rag_chunks (Phase 1, tranche 1).
 
-Pipeline : loader (articles) → contextualisation Haiku batchée →
+Pipeline : loader (articles) → contextualisation batchée (petit modèle) →
 embeddings Voyage (rôle MODELE_PLONGEMENT) → UPSERT idempotent (ON CONFLICT sur
 (source_document, article_ref, version), index unique de la migration 0017).
 
@@ -60,7 +60,7 @@ def ingest_ccp(db: Session, pdf_path: Path, skip_context: bool = False) -> dict:
     logger.info("ingest_ccp : %d articles (édition %s)", len(articles), version)
 
     # Ré-ingestion économe : les contextes déjà en base (même source+version)
-    # sont réutilisés — Haiku n'est appelé que pour les articles nouveaux.
+    # sont réutilisés — le modèle n'est appelé que pour les articles nouveaux.
     existing = dict(db.execute(sql_text(
         "SELECT article_ref, contexte FROM rag_chunks "
         "WHERE source_document = :src AND version = :v AND contexte IS NOT NULL"
@@ -74,7 +74,7 @@ def ingest_ccp(db: Session, pdf_path: Path, skip_context: bool = False) -> dict:
         contexts.update(contextualize_articles(missing))
 
     # Phase A — persistance IMMÉDIATE contenu+contexte (reprenable : un
-    # échec d'embedding ne perd ni le parsing ni le coût Haiku).
+    # échec d'embedding ne perd ni le parsing ni le coût des contextes).
     import json
     for art in articles:
         db.execute(_UPSERT_SQL, {

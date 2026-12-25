@@ -1,14 +1,13 @@
-"""Tranche 1-0 — caractérisation : ce que CHAQUE site d'appel envoie au fournisseur d'IA, tel quel, aujourd'hui.
+"""Caractérisation : ce que CHAQUE site d'appel envoie au fournisseur d'IA, tel quel, aujourd'hui.
 
-Ce test est VERT sur le code d'avant la couche unique de choix du modèle et ne doit jamais rougir pendant les tranches
-suivantes : il prouve « aucun changement de comportement ». Il observe seulement les arguments reçus par le client
-(la classe `anthropic.Anthropic` est remplacée ; `httpx.post` l'est pour Voyage) et écrit les identifiants EN CLAIR,
-sans référence aux constantes internes qui vont disparaître. Aucun appel réel, aucune base nécessaire (sauf la route du
-point 12, qui lit le registre `couts_ia`).
+Un changement de modèle se lit ici, et nulle part ailleurs : les identifiants y sont écrits EN CLAIR, sans référence au
+fichier des modèles. On observe seulement les arguments reçus par le client (la classe `anthropic.Anthropic` est
+remplacée ; `httpx.post` l'est pour Voyage). Aucun appel réel, aucune base nécessaire (sauf la route du point 12, qui
+lit le registre `couts_ia`).
 
-Pour chaque appel, on fige : le modèle exact, la présence ou l'ABSENCE de `temperature` (et sa valeur), la réflexion
-(`thinking`) et la FAÇON dont elle est transmise (ici : `extra_body={"thinking": {"type": "between_tools"}}`, jamais en
-argument direct), `max_tokens`, et l'ENSEMBLE exact des arguments nommés.
+Pour chaque appel, on fige : le modèle exact, la présence ou l'ABSENCE de `temperature` (et sa valeur), la réflexion et
+la FAÇON dont elle est transmise (par `extra_body`, jamais en argument direct : le SDK installé ne connaît pas ces
+champs), `max_tokens`, et l'ENSEMBLE exact des arguments nommés.
 """
 import asyncio
 import importlib.util
@@ -18,10 +17,13 @@ from types import SimpleNamespace
 
 import pytest
 
-SONNET_46 = "claude-sonnet-4-6"
+SONNET = "claude-sonnet-5-6"
+HAIKU = "claude-haiku-5-5"
+# Les versions d'avant, forcées par une variable (retour arrière) : leurs demandes sont celles d'avant.
 SONNET_55 = "claude-sonnet-5-5"
-HAIKU = "claude-haiku-4-5-20251001"
-REFLEXION_55 = {"extra_body": {"thinking": {"type": "between_tools"}}}
+SONNET_46 = "claude-sonnet-4-6"
+PLACE = {"low": 16_000, "medium": 24_000}       # ajoutée aux jetons du texte
+SANS_FLUX = 21_000                              # le plafond d'un appel d'un bloc
 
 USAGE = SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=0, cache_creation_input_tokens=5)
 
@@ -96,27 +98,27 @@ def _sans_reflexion(kw: dict) -> None:
     assert "thinking" not in kw and "extra_body" not in kw
 
 
-def _reflexion_coupee_55(kw: dict) -> None:
-    """Sonnet 5.x : réflexion coupée par `between_tools`, transmise par `extra_body` (jamais en argument direct)."""
-    assert "thinking" not in kw
-    assert kw["extra_body"] == REFLEXION_55["extra_body"]
+CLES = {"model", "max_tokens", "system", "messages"}
 
 
-# ── 1. Analyse du DCE — claude-sonnet-4-6, temperature 0, 16384, flux ───────────────────────────────────────────────
+def _verifier(kw: dict, modele: str, sortie: int, effort: str, *, d_un_bloc: bool = False) -> None:
+    """La demande d'aujourd'hui : un modèle dont la réflexion se dose, jamais de `temperature`."""
+    assert set(kw) == CLES | {"extra_body"}
+    assert kw["model"] == modele
+    assert kw["max_tokens"] == (min(sortie + PLACE[effort], SANS_FLUX) if d_un_bloc else sortie + PLACE[effort])
+    assert kw["extra_body"] == {"output_config": {"effort": effort}}
+
+
+# ── 1. Analyse du DCE — flux ─────────────────────────────────────────────────────────────────────────────────────────
 
 DCE_JSON = json.dumps({"requirements": [], "criteres_jugement": [], "infos_marche": {}})
-CLES_DCE = {"model", "max_tokens", "temperature", "system", "messages"}
 
 
 def _verifier_analyse(kw: dict) -> None:
-    assert set(kw) == CLES_DCE
-    assert kw["model"] == SONNET_46
-    assert kw["temperature"] == 0
-    assert kw["max_tokens"] == 16384
-    _sans_reflexion(kw)
+    _verifier(kw, SONNET, 16384, "medium")
 
 
-def test_analyse_passe_1_sonnet_46_temperature_0(capture):
+def test_analyse_passe_1(capture):
     from services.ai.dce_analyzer import DCEAnalyzer
     capture.texte = DCE_JSON
     DCEAnalyzer()._run_pass_chunked("Texte administratif inventé.", "Système inventé.", "passe1-admin")
@@ -154,39 +156,40 @@ def test_analyse_en_deux_passes_par_la_porte_publique(capture):
         _verifier_analyse(kw)
 
 
-# ── 2. Filet des lots — claude-sonnet-4-6, pas de temperature, 2000, appel simple ───────────────────────────────────
+def test_analyse_forcee_sur_sonnet_46_la_demande_d_avant(capture, monkeypatch):
+    """Le retour arrière par variable : température 0, aucune réflexion, la place du texte seul."""
+    from services.ai.dce_analyzer import DCEAnalyzer
+    monkeypatch.setenv("MODELE_ANALYSE_FIN", SONNET_46)
+    capture.texte = DCE_JSON
+    DCEAnalyzer()._run_pass_chunked("Texte administratif inventé.", "Système inventé.", "passe1-admin")
+    kw = capture.stream[0]
+    assert set(kw) == CLES | {"temperature"}
+    assert (kw["model"], kw["temperature"], kw["max_tokens"]) == (SONNET_46, 0, 16384)
 
-def test_filet_des_lots_sonnet_46_sans_temperature(capture):
+
+# ── 2. Filet des lots — appel simple ─────────────────────────────────────────────────────────────────────────────────
+
+def test_filet_des_lots(capture):
     from services.ai.lot_fallback import run_fallback_if_needed
     capture.texte = "[]"
     _lots, appele = run_fallback_if_needed(
         {"RC.pdf": "Allotissement : le marché est alloti.\nLot 1 — Gros œuvre\nLot 2 — Couverture"}, [], announced=None)
     assert appele is True
     assert capture.stream == [] and len(capture.create) == 1
-    kw = capture.create[0]
-    assert set(kw) == {"model", "max_tokens", "system", "messages"}
-    assert kw["model"] == SONNET_46
-    assert kw["max_tokens"] == 2000
-    assert "temperature" not in kw
-    _sans_reflexion(kw)
+    _verifier(capture.create[0], SONNET, 2000, "low", d_un_bloc=True)
 
 
-# ── 3. Import d'un mémoire — claude-sonnet-4-6, temperature 0, 4000, flux ───────────────────────────────────────────
+# ── 3. Import d'un mémoire — flux ────────────────────────────────────────────────────────────────────────────────────
 
-def test_import_memoire_sonnet_46_temperature_0(capture):
+def test_import_memoire(capture):
     from services.ai.memoire_importer import MemoireImporter
     capture.texte = json.dumps({"presentation": "x"})
     asyncio.run(MemoireImporter().extract("Mémoire technique inventé. " * 20))
     assert capture.create == [] and len(capture.stream) == 1
-    kw = capture.stream[0]
-    assert set(kw) == {"model", "max_tokens", "temperature", "system", "messages"}
-    assert kw["model"] == SONNET_46
-    assert kw["temperature"] == 0
-    assert kw["max_tokens"] == 4000
-    _sans_reflexion(kw)
+    _verifier(capture.stream[0], SONNET, 4000, "low")
 
 
-# ── 4. Génération du mémoire — 4 parties, 32000, jamais de temperature ──────────────────────────────────────────────
+# ── 4. Génération du mémoire — 4 parties, jamais de temperature ─────────────────────────────────────────────────────
 
 def _faux_organisation():
     return SimpleNamespace(
@@ -206,22 +209,26 @@ def _contexte_memoire() -> dict:
 
 def _generer(capture):
     from services.ai.memoire_generator import MemoireGenerator
-    capture.texte = json.dumps({"preambule": "Préambule de test."})   # les parties manquantes : placeholders, sans erreur
+    capture.texte = json.dumps(dict.fromkeys(("preambule", "historique", "dechets", "delai"), "Texte de test."))    # une clé par partie
     return asyncio.run(MemoireGenerator().generate(**_contexte_memoire()))
 
 
-CLES_MEMOIRE = {"model", "max_tokens", "system", "messages"}
-
-
-def test_memoire_defaut_sonnet_55_reflexion_between_tools(capture, memoire_modele):
+def test_memoire(capture, memoire_modele):
     _generer(capture)
     assert capture.create == [] and len(capture.stream) == 4        # preambule, partie_a, partie_b, partie_c
     for kw in capture.stream:
-        assert set(kw) == CLES_MEMOIRE | {"extra_body"}
-        assert kw["model"] == SONNET_55
-        assert kw["max_tokens"] == 32000
-        assert "temperature" not in kw
-        _reflexion_coupee_55(kw)
+        _verifier(kw, SONNET, 32000, "medium")
+
+
+def test_memoire_force_sonnet_55_la_demande_d_avant(capture, memoire_modele):
+    """Sonnet 5.5 : réflexion coupée par `between_tools`, la place du texte seul."""
+    memoire_modele(SONNET_55)
+    _generer(capture)
+    assert len(capture.stream) == 4
+    for kw in capture.stream:
+        assert set(kw) == CLES | {"extra_body"}
+        assert (kw["model"], kw["max_tokens"]) == (SONNET_55, 32000)
+        assert kw["extra_body"] == {"thinking": {"type": "between_tools"}}
 
 
 def test_memoire_force_sonnet_46_aucune_reflexion_envoyee(capture, memoire_modele):
@@ -229,7 +236,7 @@ def test_memoire_force_sonnet_46_aucune_reflexion_envoyee(capture, memoire_model
     _generer(capture)
     assert len(capture.stream) == 4
     for kw in capture.stream:
-        assert set(kw) == CLES_MEMOIRE
+        assert set(kw) == CLES
         assert kw["model"] == SONNET_46
         assert kw["max_tokens"] == 32000
         assert "temperature" not in kw
@@ -243,20 +250,17 @@ def _refaire(capture):
     assert texte == "Texte refait."
 
 
-def test_refaire_cette_partie_defaut_sonnet_55(capture, memoire_modele):
+def test_refaire_cette_partie(capture, memoire_modele):
     _refaire(capture)
     assert capture.create == [] and len(capture.stream) == 1
-    kw = capture.stream[0]
-    assert set(kw) == CLES_MEMOIRE | {"extra_body"}
-    assert kw["model"] == SONNET_55 and kw["max_tokens"] == 32000 and "temperature" not in kw
-    _reflexion_coupee_55(kw)
+    _verifier(capture.stream[0], SONNET, 32000, "medium")
 
 
 def test_refaire_cette_partie_force_sonnet_46(capture, memoire_modele):
     memoire_modele(SONNET_46)
     _refaire(capture)
     kw = capture.stream[0]
-    assert set(kw) == CLES_MEMOIRE
+    assert set(kw) == CLES
     assert kw["model"] == SONNET_46 and kw["max_tokens"] == 32000 and "temperature" not in kw
     _sans_reflexion(kw)
 
@@ -278,18 +282,15 @@ def _reecrire(capture, passage="Un passage court du mémoire."):
     return asyncio.run(rewrite_passage(passage, "reformuler", None, _RegleSansDtu()))
 
 
-def test_reecriture_defaut_sonnet_55_reflexion_between_tools(capture, memoire_modele):
+def test_reecriture(capture, memoire_modele):
+    """Le modèle du mémoire, avec moins de réflexion : quelqu'un attend devant un passage court."""
     assert _reecrire(capture) == "Passage réécrit."
     assert capture.stream == [] and len(capture.create) == 1
-    kw = capture.create[0]
-    assert set(kw) == {"model", "max_tokens", "system", "messages", "extra_body"}
-    assert kw["model"] == SONNET_55
-    assert kw["max_tokens"] == 1024                      # max(1024, min(2 × longueur, 8000)) : plancher
-    assert "temperature" not in kw
-    _reflexion_coupee_55(kw)
+    _verifier(capture.create[0], SONNET, 1024, "low", d_un_bloc=True)     # max(1024, min(2 × longueur, 8000)) : plancher
 
 
 def test_reecriture_max_tokens_suit_la_longueur_du_passage(capture, memoire_modele):
+    memoire_modele(SONNET_55)
     _reecrire(capture, "x" * 3000)
     _reecrire(capture, "x" * 6000)
     assert [kw["max_tokens"] for kw in capture.create] == [6000, 8000]
@@ -321,13 +322,10 @@ def _c2(capture):
     return asyncio.run(reecrire_trois("Un passage court du mémoire.", "reformuler", None, _RegleSansDtu()))
 
 
-def test_c1_proposer_paragraphe_sonnet_55_par_defaut(capture, memoire_modele):
+def test_c1_proposer_paragraphe(capture, memoire_modele):
     assert _c1(capture) == PARAGRAPHE
     assert capture.stream == [] and len(capture.create) == 1
-    kw = capture.create[0]
-    assert set(kw) == {"model", "max_tokens", "system", "messages", "extra_body"}
-    assert kw["model"] == SONNET_55 and kw["max_tokens"] == 700 and "temperature" not in kw
-    _reflexion_coupee_55(kw)
+    _verifier(capture.create[0], SONNET, 700, "low", d_un_bloc=True)
 
 
 def test_c1_suit_memoire_modele(capture, memoire_modele):
@@ -339,13 +337,10 @@ def test_c1_suit_memoire_modele(capture, memoire_modele):
     _sans_reflexion(kw)
 
 
-def test_c2_reecrire_trois_sonnet_55_par_defaut(capture, memoire_modele):
+def test_c2_reecrire_trois(capture, memoire_modele):
     assert len(_c2(capture)) == 3
     assert capture.stream == [] and len(capture.create) == 1
-    kw = capture.create[0]
-    assert set(kw) == {"model", "max_tokens", "system", "messages", "extra_body"}
-    assert kw["model"] == SONNET_55 and kw["max_tokens"] == 1500 and "temperature" not in kw
-    _reflexion_coupee_55(kw)
+    _verifier(capture.create[0], SONNET, 1500, "low", d_un_bloc=True)
 
 
 def test_c2_suit_memoire_modele(capture, memoire_modele):
@@ -357,16 +352,13 @@ def test_c2_suit_memoire_modele(capture, memoire_modele):
     _sans_reflexion(kw)
 
 
-def test_c3_proposer_fiches_haiku_sans_temperature_ni_reflexion(capture, memoire_modele):
+def test_c3_proposer_fiches(capture, memoire_modele):
     from services.ai.fonctions_c import proposer_fiches
     capture.texte = json.dumps({"fiches": [{"cle": "a", "texte": "Un texte court."}]})
     fiches = asyncio.run(proposer_fiches([{"cle": "a", "titre": "Titre inventé"}], "Profil inventé."))
     assert fiches == {"a": "Un texte court."}
     assert capture.stream == [] and len(capture.create) == 1
-    kw = capture.create[0]
-    assert set(kw) == {"model", "max_tokens", "system", "messages"}
-    assert kw["model"] == HAIKU and kw["max_tokens"] == 2500 and "temperature" not in kw
-    _sans_reflexion(kw)
+    _verifier_petit(capture.create[0], 2500)
 
 
 def test_c3_ne_suit_pas_memoire_modele(capture, memoire_modele):
@@ -377,7 +369,7 @@ def test_c3_ne_suit_pas_memoire_modele(capture, memoire_modele):
     assert capture.create[0]["model"] == HAIKU
 
 
-def test_c4_lire_style_haiku_sans_temperature_ni_reflexion(capture, memoire_modele):
+def test_c4_lire_style(capture, memoire_modele):
     from services.ai.fonctions_c import lire_style
     capture.texte = json.dumps({
         "ton": "Sobre.", "personne": "Première personne du pluriel.", "longueur_phrases": "Courtes.",
@@ -385,28 +377,30 @@ def test_c4_lire_style_haiku_sans_temperature_ni_reflexion(capture, memoire_mode
     style = asyncio.run(lire_style("Nous réalisons le chantier avec soin. " * 40))
     assert style["ton"] == "Sobre."
     assert capture.stream == [] and len(capture.create) == 1
+    _verifier_petit(capture.create[0], 900)
+
+
+# ── 7 à 10. Les petites tâches ───────────────────────────────────────────────────────────────────────────────────────
+
+def _verifier_petit(kw: dict, sortie: int) -> None:
+    _verifier(kw, HAIKU, sortie, "medium", d_un_bloc=True)
+
+
+def test_petite_tache_forcee_sur_haiku_45_la_demande_d_avant(capture, monkeypatch):
+    from services.ai.profile_structurer import structure_profile_text
+    monkeypatch.setenv("MODELE_PETIT", "claude-haiku-4-5-20251001")
+    capture.texte = json.dumps({"materiel": "3 camions benne"})
+    asyncio.run(structure_profile_text("On a 3 camions benne. " * 20))
     kw = capture.create[0]
-    assert set(kw) == {"model", "max_tokens", "system", "messages"}
-    assert kw["model"] == HAIKU and kw["max_tokens"] == 900 and "temperature" not in kw
-    _sans_reflexion(kw)
+    assert set(kw) == CLES and kw["max_tokens"] == 1500
 
 
-# ── 7 à 10. Les appels Haiku ─────────────────────────────────────────────────────────────────────────────────────────
-
-def _verifier_haiku(kw: dict, max_tokens: int, cles=("model", "max_tokens", "system", "messages")) -> None:
-    assert set(kw) == set(cles)
-    assert kw["model"] == HAIKU
-    assert kw["max_tokens"] == max_tokens
-    assert "temperature" not in kw
-    _sans_reflexion(kw)
-
-
-def test_reformulation_du_profil_haiku_1500(capture):
+def test_reformulation_du_profil(capture):
     from services.ai.profile_structurer import structure_profile_text
     capture.texte = json.dumps({"materiel": "3 camions benne"})
     asyncio.run(structure_profile_text("On a 3 camions benne. " * 20))
     assert capture.stream == [] and len(capture.create) == 1
-    _verifier_haiku(capture.create[0], 1500)
+    _verifier_petit(capture.create[0], 1500)
 
 
 def _charger_copie_du_module(nom_module: str):
@@ -418,41 +412,42 @@ def _charger_copie_du_module(nom_module: str):
     return copie
 
 
-def test_depots_haiku_3000(capture):
+def test_depots(capture):
     # Le conftest remplace `_call_haiku` du module d'origine par un refus : on exécute une copie neuve du fichier.
     copie = _charger_copie_du_module("services.ai.depot_extracteur")
     capture.texte = json.dumps({"certificats": []})
     copie.extraire("certificat", "Texte de certificat inventé.")
     assert capture.stream == [] and len(capture.create) == 1
-    _verifier_haiku(capture.create[0], 3000)
+    _verifier_petit(capture.create[0], 3000)
 
 
-def test_questions_haiku_2500(capture):
-    from services.points_eclaircir import appeler_haiku
+def test_questions(capture):
+    """Croiser les pièces d'un dossier demande le modèle de la passe 1, pas le petit."""
+    from services.points_eclaircir import interroger
     capture.texte = json.dumps({"points": []})
-    appeler_haiku("Pièce inventée.")
+    interroger("Pièce inventée.")
     assert capture.stream == [] and len(capture.create) == 1
-    _verifier_haiku(capture.create[0], 2500)
+    _verifier(capture.create[0], SONNET, 2500, "medium", d_un_bloc=True)
 
 
-def test_pre_vol_haiku_1_jeton(capture):
+def test_pre_vol_un_jeton(capture):
     # Le conftest remplace `_ping` par un no-op : on exécute une copie neuve du module (cache vide, ping réel simulé).
     copie = _charger_copie_du_module("services.ai.api_preflight")
     copie.ensure_ai_service_available()
-    assert capture.stream == [] and len(capture.create) == 1
-    _verifier_haiku(capture.create[0], 1, cles=("model", "max_tokens", "messages"))
-    assert capture.create[0]["messages"] == [{"role": "user", "content": "ping"}]
+    assert capture.stream == [] and capture.create == [
+        {"model": HAIKU, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}],
+         "extra_body": {"output_config": {"effort": "medium"}}}]
 
 
 # ── 11. Le corpus (RAG) ──────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_contextualisation_du_corpus_haiku_4000(capture):
+def test_contextualisation_du_corpus(capture):
     from services.rag.contextualizer import contextualize_articles
     capture.texte = json.dumps({"L2111-1": "Contexte inventé."})
     contextes = contextualize_articles([{"ref": "L2111-1", "hierarchie": "Partie 2", "texte": "Texte d'article inventé."}])
     assert contextes == {"L2111-1": "Contexte inventé."}
     assert capture.stream == [] and len(capture.create) == 1
-    _verifier_haiku(capture.create[0], 4000)
+    _verifier_petit(capture.create[0], 4000)
 
 
 @pytest.fixture
@@ -497,7 +492,7 @@ def test_rerank_du_corpus_voyage_rerank_25(faux_voyage):
 
 # ── 12. La ligne de coût de la reformulation (route) ────────────────────────────────────────────────────────────────
 
-def test_route_reformulation_inscrit_la_ligne_de_cout_haiku(client, capture, db_session, test_org):
+def test_route_reformulation_inscrit_la_ligne_de_cout(client, capture, db_session, test_org):
     from models.depot_entreprise import CoutIA
     capture.texte = json.dumps({"materiel": "3 camions benne"})
     rep = client.post("/api/memoire-config/structure-text", json={"text": "On a 3 camions benne. " * 20})
@@ -505,7 +500,7 @@ def test_route_reformulation_inscrit_la_ligne_de_cout_haiku(client, capture, db_
     assert len(capture.create) == 1 and capture.create[0]["model"] == HAIKU
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "structure_texte").one()
     assert ligne.organization_id == test_org.id
-    assert ligne.modele == "claude-haiku-4-5-20251001"
+    assert ligne.modele == HAIKU
 
 
 # ── 13. Les tarifs d'aujourd'hui ─────────────────────────────────────────────────────────────────────────────────────
@@ -520,19 +515,15 @@ def test_tarif_sonnet_46_en_dollars():
     assert calculer(SONNET_46, USAGE_TARIF)[0] == pytest.approx(0.0489, abs=1e-9)
 
 
-def test_tarif_haiku_45_en_dollars():
+def test_tarif_haiku_en_dollars():
     from services.couts_ia import calculer
-    # (1000 × 1 + 2000 × 5 + 3000 × 1 × 0,10 + 4000 × 1 × 1,25) / 1 000 000
-    assert calculer(HAIKU, USAGE_TARIF)[0] == pytest.approx(0.0163, abs=1e-9)
+    # 5.5 : (1000 × 0,10 + 2000 × 0,50 + 3000 × 0,01 + 4000 × 0,125) / 1 000 000 ; 4.5, dix fois plus
+    assert calculer(HAIKU, USAGE_TARIF)[0] == pytest.approx(0.00163, abs=1e-9)
+    assert calculer("claude-haiku-4-5-20251001", USAGE_TARIF)[0] == pytest.approx(0.0163, abs=1e-9)
 
 
-def test_tarif_sonnet_55_entree_sortie_ecriture_de_cache_sans_la_lecture():
+@pytest.mark.parametrize("modele", [SONNET, SONNET_55])
+def test_tarif_sonnet_5_en_dollars(modele):
     from services.couts_ia import calculer
-    # La lecture de cache n'est PAS figée (son multiplicateur sera corrigé plus tard) : usage sans lecture.
-    usage = {"input_tokens": 1000, "output_tokens": 2000, "cache_creation_input_tokens": 4000}
-    # (1000 × 2 + 2000 × 10 + 4000 × 2 × 1,25) / 1 000 000
-    assert calculer(SONNET_55, usage)[0] == pytest.approx(0.032, abs=1e-9)
-    # entrée seule, sortie seule, écriture de cache seule : 2 $, 10 $ et 2,5 $ par million de jetons
-    assert calculer(SONNET_55, {"input_tokens": 1_000_000})[0] == pytest.approx(2.0)
-    assert calculer(SONNET_55, {"output_tokens": 1_000_000})[0] == pytest.approx(10.0)
-    assert calculer(SONNET_55, {"cache_creation_input_tokens": 1_000_000})[0] == pytest.approx(2.5)
+    # (1000 × 2 + 2000 × 10 + 3000 × 0,10 + 4000 × 2,50) / 1 000 000
+    assert calculer(modele, USAGE_TARIF)[0] == pytest.approx(0.0323, abs=1e-9)

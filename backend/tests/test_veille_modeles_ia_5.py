@@ -79,11 +79,16 @@ class FauxClient:
         raise anthropic.NotFoundError("introuvable", response=httpx.Response(404, request=requete), body=None)
 
 
+CONFIGURES = {"MODELE_ANALYSE_FIN": "claude-sonnet-4-6", "MODELE_ANALYSE_RAPIDE": "claude-sonnet-4-6",
+              "MODELE_LECTURE_COURTE": "claude-sonnet-4-6", "MODELE_REDACTION": "claude-sonnet-5-5",
+              "MODELE_PETIT": "claude-haiku-4-5-20251001"}
+
+
 @pytest.fixture(autouse=True)
-def _roles_par_defaut(monkeypatch):
-    for role in modeles_ia.ROLES:
-        monkeypatch.delenv(role, raising=False)
-    monkeypatch.setattr(get_settings(), "MEMOIRE_MODELE", "", raising=False)
+def _roles_configures(monkeypatch):
+    """Des versions fixées ici, pas celles qui servent aujourd'hui : le catalogue inventé date de novembre."""
+    for role, modele in CONFIGURES.items():
+        monkeypatch.setenv(role, modele)
 
 
 def _constat(client=None, **kw):
@@ -129,12 +134,9 @@ def test_une_liste_sans_fin_s_arrete():
 
 # ── Le constat ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_constat_avec_les_modeles_par_defaut():
+def test_constat_avec_les_modeles_configures():
     constat = _constat()
-    assert {r.role: r.modele for r in constat.roles} == {
-        "MODELE_ANALYSE_FIN": "claude-sonnet-4-6", "MODELE_ANALYSE_RAPIDE": "claude-sonnet-4-6",
-        "MODELE_LECTURE_COURTE": "claude-sonnet-4-6", "MODELE_REDACTION": "claude-sonnet-5-5",
-        "MODELE_PETIT": "claude-haiku-4-5-20251001"}                              # les rôles Voyage ne sont pas surveillés
+    assert {r.role: r.modele for r in constat.roles} == CONFIGURES                # les rôles Voyage ne sont pas surveillés
     assert constat.alertes == []
     # Plus récents qu'au moins un modèle configuré, actifs, non configurés ; du plus récent au plus ancien.
     assert [c.modele.id for c in constat.candidats] == ["claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5",

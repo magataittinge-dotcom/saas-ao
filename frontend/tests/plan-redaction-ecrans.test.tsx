@@ -156,16 +156,15 @@ test('la fiche sans rien : des phrases positives, aucun mot interdit', () => {
 })
 
 // G8 (recette du 4/11) — « 1 unité » et « offre illimitée : non décompté » s'affichaient ensemble ; « environ 15 minutes »
-// pour un mémoire mesuré à 169 s. Une seule phrase de coût selon l'offre ; durée mesurée.
-import { ligneQuotaMemoire, DUREE_REDACTION } from '@/components/project/MemoirePreflight'
+// pour un mémoire mesuré à 169 s. Une seule phrase de coût selon l'offre ; durée sans chiffre depuis que le modèle change.
+import { ligneQuotaMemoire } from '@/components/project/MemoirePreflight'
 
 test('G8 : la carte Abonnement dit l’unité, pour toutes les offres (11/11/2026) ; la ligne du bouton ne parle plus de coût', () => {
   assert.equal(cartesPreparation(null, 0)[2].valeur, '1 unité')
   assert.doesNotMatch(JSON.stringify(cartesPreparation(null, 0)), /illimit/i)
-  assert.match(ligneQuotaMemoire('business', { used: 5, limit: 70 }), /^5 sur 70 mémoires utilisés ce mois · Rédaction : environ 3 minutes$/)
-  assert.match(ligneQuotaMemoire('pro', { used: 3, limit: 30 }), /^3 sur 30 mémoires utilisés ce mois · Rédaction : environ 3 minutes$/)
+  assert.match(ligneQuotaMemoire('business', { used: 5, limit: 70 }), /^5 sur 70 mémoires utilisés ce mois · Rédaction : quelques minutes$/)
+  assert.match(ligneQuotaMemoire('pro', { used: 3, limit: 30 }), /^3 sur 30 mémoires utilisés ce mois · Rédaction : quelques minutes$/)
   assert.match(ligneQuotaMemoire('free', { used: 0, limit: 1 }), /sur votre essai/)
-  assert.match(DUREE_REDACTION, /3 minutes/)
 })
 
 test('comptes uniques : la carte « Rédaction » dit la phrase de l’Export, avec le compte du serveur ; sans compte, la version', () => {

@@ -1,7 +1,7 @@
 """
-Reformulation du texte libre du profil (C7) — Haiku 4.5.
+Reformulation du texte libre du profil (C7), rôle `MODELE_PETIT`.
 
-L'utilisateur décrit ses moyens/équipe/activité en langage libre ; Haiku
+L'utilisateur décrit ses moyens/équipe/activité en langage libre ; le modèle
 structure vers les champs du profil. Le résultat est une PROPOSITION
 (preview) que l'utilisateur valide/édite — jamais d'écriture directe.
 
@@ -11,7 +11,7 @@ Anti-invention à deux étages :
      significatifs (mots > 3 lettres, nombres) ne sont pas retrouvés dans
      le texte saisi est écartée et loggée.
 
-Coût loggé à chaque appel (Haiku ≈ fraction de centime par structuration).
+Coût loggé à chaque appel (une fraction de centime par structuration).
 """
 import asyncio
 import json
@@ -25,6 +25,7 @@ from services.journaux import mot_cle
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
+SORTIE_MAX = 1_500
 MAX_TEXT_CHARS = 8000
 
 # Champs de profil que la structuration peut proposer (whitelist).
@@ -51,30 +52,14 @@ Réponds UNIQUEMENT avec un objet JSON."""
 
 
 def _call_haiku(text: str) -> Tuple[dict, dict]:
-    """Un appel Haiku — isolé pour les tests. Retourne (champs, usage)."""
-    import anthropic
+    """L'appel au modèle, isolé pour les tests. Retourne (champs, usage)."""
     from json_repair import repair_json
-    from config import get_settings
-    from services.ai import modeles
+    from services.ai import appels
 
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
-    response = client.messages.create(
-        **modeles.parametres(_ROLE),
-        max_tokens=1500,
-        system=_SYSTEM,
-        messages=[{"role": "user", "content": f"Description :\n{text}"}],
-    )
-    raw = "".join(b.text for b in response.content if hasattr(b, "text"))
-    m = re.search(r"\{.*\}", raw, re.DOTALL)
+    reponse = appels.repondre(_ROLE, _SYSTEM, f"Description :\n{text}", SORTIE_MAX, "structure_texte")
+    m = re.search(r"\{.*\}", reponse.texte, re.DOTALL)
     fields = json.loads(repair_json(m.group(0))) if m else {}
-    usage = getattr(response, "usage", None)
-    return (
-        fields if isinstance(fields, dict) else {},
-        {
-            "input_tokens": getattr(usage, "input_tokens", 0) if usage else 0,
-            "output_tokens": getattr(usage, "output_tokens", 0) if usage else 0,
-        },
-    )
+    return (fields if isinstance(fields, dict) else {}), reponse.usage
 
 
 def _norm(text: str) -> str:
@@ -126,8 +111,8 @@ async def structure_profile_text(text: str) -> Tuple[dict, dict]:
         proposed[key] = value.strip()
 
     from services import couts_ia
-    from services.ai import modeles
-    cost_usd = couts_ia.calculer(modeles.modele_pour(_ROLE), usage)[0]
+    from services.ai import appels
+    cost_usd = couts_ia.calculer(appels.modele_de(usage, _ROLE), usage)[0]
     usage_out = {**usage, "cost_usd": round(cost_usd, 6)}
     logger.info(
         "structure-text : %d champs proposés, in=%d out=%d tokens, coût=%.6f USD",

@@ -6,6 +6,7 @@ import logging
 import re
 
 import pytest
+from services import couts_ia
 from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot, PropositionProfil
@@ -82,8 +83,16 @@ def test_cout_reel_enregistre_par_appel(client, coffre, db_session, modele):
         "org-test-1", "depot_entreprise", modeles.modele_pour("MODELE_PETIT"), res["lecture_id"])
     systeme_et_texte = len(m.appels[0][1])
     assert c.jetons_entree > systeme_et_texte // 4 - 1 and c.jetons_sortie == 220
-    usd = round((c.jetons_entree * 1.00 + 220 * 5.00) / 1_000_000, 6)
-    assert c.cout_usd == usd and c.cout_eur == round(usd * 0.92, 6)
+    usd, eur = couts_ia.calculer(c.modele, {"input_tokens": c.jetons_entree, "output_tokens": 220})
+    assert c.cout_usd == usd > 0 and c.cout_eur == eur
+
+
+def test_le_cout_porte_le_nom_du_modele_de_secours_quand_c_est_lui_qui_a_lu(client, coffre, db_session, monkeypatch):
+    from services.ai import depot_extracteur
+    secours = modeles.parametres("MODELE_PETIT", secours=True)["model"]
+    monkeypatch.setattr(depot_extracteur, "_call_haiku", lambda s, t: ({}, {"input_tokens": 10, "output_tokens": 5, "modele": secours}))
+    deposer_et_lire(client, "kbis", ("kbis.pdf", fab.pdf(fab.TEXTE_KBIS)))
+    assert [c.modele for c in db_session.query(CoutIA)] == [secours] != [modeles.modele_pour("MODELE_PETIT")]
 
 
 def test_valeur_deja_identique_non_proposee_valeur_differente_a_confirmer(client, coffre, db_session, modele):
@@ -395,12 +404,12 @@ def test_une_seule_extraction_a_la_fois_par_organisation(client, coffre, modele)
 
 def test_decrire_avec_vos_mots_enregistre_son_cout(client, db_session, monkeypatch):
     from services.ai import profile_structurer
-    monkeypatch.setattr(profile_structurer, "_call_haiku", lambda texte: (
-        {"vehicules": "3 camions benne"}, {"input_tokens": 400, "output_tokens": 50}))
+    paye = {"input_tokens": 400, "output_tokens": 50}
+    monkeypatch.setattr(profile_structurer, "_call_haiku", lambda texte: ({"vehicules": "3 camions benne"}, paye))
     r = client.post("/api/memoire-config/structure-text", json={"text": "On a 3 camions benne pour nos chantiers de terrassement."})
     assert r.status_code == 200 and r.json()["proposed"] == {"vehicules": "3 camions benne"}
     c = db_session.query(CoutIA).one()
-    assert (c.usage, c.jetons_entree, c.jetons_sortie) == ("structure_texte", 400, 50) and c.cout_usd == round((400 + 250) / 1e6, 6)
+    assert (c.usage, c.jetons_entree, c.jetons_sortie) == ("structure_texte", 400, 50) and c.cout_usd == couts_ia.calculer(c.modele, paye)[0] > 0
 
 
 # ── isolation : la lecture d'une entreprise ne produit rien chez l'autre ────

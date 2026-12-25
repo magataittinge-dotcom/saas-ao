@@ -1,7 +1,7 @@
 """Tranche 1-4 — les petits appels par le rôle MODELE_PETIT, une seule table de tarifs.
 
 Aucun appel réel : la classe `anthropic.Anthropic` est remplacée, `httpx.post` l'est pour Voyage. Le test de
-caractérisation 1-0 garde les envois par défaut ; ici, ce qui change quand le rôle est surchargé, et la façon dont
+caractérisation garde les envois par défaut ; ici, ce qui change quand le rôle est surchargé, et la façon dont
 `couts_ia` calcule les coûts (table unique, palier de longueur appliqué appel par appel)."""
 import asyncio
 import importlib
@@ -18,7 +18,6 @@ HAIKU_55 = "claude-haiku-5-5"
 SONNET_46 = "claude-sonnet-4-6"
 SONNET_55 = "claude-sonnet-5-5"
 USAGE = SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=0, cache_creation_input_tokens=5)
-SANS_REFLEXION_55 = {"thinking": {"type": "disabled"}}
 
 
 class Capture:
@@ -46,8 +45,9 @@ def capture(monkeypatch):
 
 
 @pytest.fixture
-def petit_haiku_55(monkeypatch):
-    monkeypatch.setenv("MODELE_PETIT", HAIKU_55)
+def petit_force(monkeypatch):
+    """Une autre version que celle qui sert, par la variable du rôle."""
+    monkeypatch.setenv("MODELE_PETIT", HAIKU_45)
 
 
 def _copie(nom_module: str):
@@ -59,54 +59,54 @@ def _copie(nom_module: str):
     return copie
 
 
-def _verifier(capture, extra_body=SANS_REFLEXION_55, modele=HAIKU_55):
+def _verifier(capture, modele=HAIKU_45):
     assert len(capture.create) == 1
     kw = capture.create[0]
     assert kw["model"] == modele
-    assert kw.get("extra_body") == extra_body
-    assert "temperature" not in kw and "thinking" not in kw
+    assert not {"extra_body", "temperature", "thinking"} & set(kw)     # rien de la version qui sert d'office
 
 
 # ── 1. Chaque petit appel part avec le modèle du rôle ──────────────────────────────────────────────────────────────
 
-def test_profil(capture, petit_haiku_55):
+def test_profil(capture, petit_force):
     from services.ai.profile_structurer import structure_profile_text
     capture.texte = json.dumps({"materiel": "3 camions benne"})
     asyncio.run(structure_profile_text("On a 3 camions benne. " * 20))
     _verifier(capture)
 
 
-def test_depots(capture, petit_haiku_55):
+def test_depots(capture, petit_force):
     copie = _copie("services.ai.depot_extracteur")
     capture.texte = json.dumps({"certificats": []})
     copie.extraire("certificat", "Texte de certificat inventé.")
     _verifier(capture)
-    assert copie.modele() == HAIKU_55
+    assert copie.modele() == HAIKU_45
 
 
-def test_questions(capture, petit_haiku_55):
+def test_questions_avec_le_modele_de_la_passe_1(capture, petit_force, monkeypatch, capsys):
     from services import points_eclaircir
+    monkeypatch.setenv("MODELE_ANALYSE_FIN", SONNET_46)
     capture.texte = json.dumps({"points": []})
-    points_eclaircir.appeler_haiku("Pièce inventée.")
-    _verifier(capture)
-    assert points_eclaircir.modele() == HAIKU_55
+    assert points_eclaircir.interroger("Pièce inventée.") == []
+    _verifier(capture, SONNET_46)
+    assert f"jetons etape=points_a_eclaircir modele={SONNET_46} " in capsys.readouterr().out
 
 
-def test_pre_vol(capture, petit_haiku_55):
+def test_pre_vol(capture, petit_force):
     copie = _copie("services.ai.api_preflight")
     copie.ensure_ai_service_available()
     _verifier(capture)
 
 
-def test_c3_fiches(capture, petit_haiku_55):
+def test_c3_fiches(capture, petit_force):
     from services.ai import fonctions_c
     capture.texte = json.dumps({"fiches": []})
     asyncio.run(fonctions_c.proposer_fiches([{"cle": "a", "titre": "Titre inventé"}], "Profil inventé."))
     _verifier(capture)
-    assert fonctions_c.modele_petit() == HAIKU_55
+    assert fonctions_c.modele_petit() == HAIKU_45
 
 
-def test_c4_style(capture, petit_haiku_55):
+def test_c4_style(capture, petit_force):
     from services.ai import fonctions_c
     capture.texte = json.dumps({"style": {}})
     try:
@@ -116,29 +116,22 @@ def test_c4_style(capture, petit_haiku_55):
     _verifier(capture)
 
 
-def test_contexte_du_corpus(capture, petit_haiku_55):
+def test_contexte_du_corpus(capture, petit_force):
     from services.rag.contextualizer import contextualize_articles
     capture.texte = json.dumps({"L2111-1": "Contexte inventé."})
     contextualize_articles([{"ref": "L2111-1", "hierarchie": "Partie 2", "texte": "Texte d'article inventé."}])
     _verifier(capture)
 
 
-def test_sans_surcharge_haiku_45_sans_reflexion(capture):
-    from services.ai.profile_structurer import structure_profile_text
-    capture.texte = json.dumps({"materiel": "3 camions benne"})
-    asyncio.run(structure_profile_text("On a 3 camions benne. " * 20))
-    _verifier(capture, extra_body=None, modele=HAIKU_45)
-
-
-def test_le_cout_enregistre_porte_le_modele_du_role(client, capture, db_session, test_org, petit_haiku_55):
+def test_le_cout_enregistre_porte_le_modele_du_role(client, capture, db_session, test_org, petit_force):
     from models.depot_entreprise import CoutIA
     capture.texte = json.dumps({"materiel": "3 camions benne"})
     rep = client.post("/api/memoire-config/structure-text", json={"text": "On a 3 camions benne. " * 20})
     assert rep.status_code == 200
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "structure_texte").one()
-    assert ligne.modele == HAIKU_55 and capture.create[0]["model"] == HAIKU_55
-    # le prix de Haiku 5.5 (0,10 / 0,50), pas celui de Haiku 4.5
-    assert ligne.cout_usd == pytest.approx((10 * 0.10 + 20 * 0.50 + 5 * 0.10 * 1.25) / 1_000_000, abs=1e-6)
+    assert ligne.modele == HAIKU_45 and capture.create[0]["model"] == HAIKU_45
+    # le prix de Haiku 4.5 (1 / 5), pas celui de la version qui sert
+    assert ligne.cout_usd == pytest.approx((10 * 1.00 + 20 * 5.00 + 5 * 1.00 * 1.25) / 1_000_000, abs=1e-6)
 
 
 # ── 2. Le corpus (autre fournisseur) ───────────────────────────────────────────────────────────────────────────────
