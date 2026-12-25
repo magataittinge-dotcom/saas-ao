@@ -128,12 +128,6 @@ export function sectionsDuContenu(contenu: AvecPlan): readonly SectionMemoire[] 
 
 // ── Sommaire (1.9) : construit depuis les vrais titres du document ─────────────
 
-/** Sections reprises en annexe de la vue document (même texte, identifiants propres). */
-const ANNEXES_MEMOIRE: readonly { cle: 'engagement_qualitatif' | 'references'; titre: string }[] = [
-  { cle: 'engagement_qualitatif', titre: 'Certifications' },
-  { cle: 'references', titre: 'Références similaires' },
-]
-
 export interface EntreeSommaire {
   id: string
   titre: string
@@ -149,26 +143,21 @@ const redige = (c: ContenuMemoire, part: PartieId, cle: string) => {
   return typeof v === 'string' && v.trim().length > 0
 }
 
-/** Les annexes de la vue document. Aucune quand le mémoire suit les chapitres de l'acheteur : il n'a demandé que les siens, et le
- *  Word n'en imprime pas. */
-export const annexesDuContenu = (contenu: ContenuMemoire) => (
-  partiesDeLAcheteur(contenu) ? [] : ANNEXES_MEMOIRE.filter((a) => redige(contenu, 'partie_a', a.cle)))
+/** Les chapitres tels que le Word les imprime : leurs sections rédigées, et aucun chapitre vide. */
+export const chapitresRediges = (contenu: ContenuMemoire): ChapitreMemoire[] => chapitresDuContenu(contenu)
+  .map((c) => ({ ...c, sections: c.sections.filter((s) => redige(contenu, s.part, s.cle)) }))
+  .filter((c) => c.sections.length > 0)
 
-/** Le sommaire du mémoire : chaque entrée mène à la section de même nom (seules les sections rédigées). */
+/** Le sommaire du mémoire : chaque entrée mène à la section de même nom. */
 export function sommaireMemoire(contenu: ContenuMemoire): EntreeSommaire[] {
-  const entrees: EntreeSommaire[] = [{ id: 'preambule', titre: 'Préambule', enfants: [] }]
-  for (const c of chapitresDuContenu(contenu)) {
-    const redigees = c.sections.filter((s) => redige(contenu, s.part, s.cle))
-    const ouverture = redigees.find((s) => s.ouvre)
-    entrees.push({
+  return [{ id: 'preambule', titre: 'Préambule', enfants: [] }, ...chapitresRediges(contenu).map((c) => {
+    const ouverture = c.sections.find((s) => s.ouvre)
+    return {
       id: c.id,
       titre: c.lisible,
-      enfants: redigees.filter((s) => !s.ouvre)
+      enfants: c.sections.filter((s) => !s.ouvre)
         .map((s) => ({ id: `sec-${s.cle}`, titre: s.titre, enfants: [], section: `${s.part}.${s.cle}` })),
       ...(ouverture && { section: `${ouverture.part}.${ouverture.cle}` }),
-    })
-  }
-  const annexes = annexesDuContenu(contenu).map((a) => ({ id: `annexe-${a.cle}`, titre: a.titre, enfants: [] }))
-  if (annexes.length > 0) entrees.push({ id: 'annexes', titre: 'Annexes', enfants: annexes })
-  return entrees
+    }
+  })]
 }

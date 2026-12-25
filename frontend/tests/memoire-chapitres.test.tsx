@@ -7,7 +7,6 @@ import { DocumentView } from '@/components/memoire/DocumentMemoire'
 import SommaireMemoire from '@/components/memoire/SommaireMemoire'
 import { chapitresDuContenu, sectionsDuContenu, sommaireMemoire } from '@/lib/memoireSections'
 import { depuisMarkdown, titresEditeur, versMarkdown } from '@/lib/memoireMarkdown'
-import { sansTitreRedit } from '@/lib/memoireAffichage'
 import type { RattachementCriteres } from '@/lib/memoireCriteres'
 import type { MemoireContent, Project } from '@/types'
 import { lire } from './outils/sources'
@@ -73,16 +72,6 @@ test('le texte qui ouvre un chapitre vient droit sous son titre, dit une fois, a
   assert.equal((html.match(/memoire-etat/g) ?? []).length, 6)                         // une fois par section rédigée
   // un chapitre sans texte à lui n'a pas de geste à côté de son titre
   assert.match(html, /<h2[^>]*>1\. Moyens humains et matériels<\/h2><\/div>/)
-})
-
-test('un titre redit en tête du texte ne s’affiche pas deux fois ; un autre titre reste', () => {
-  const titre = '2. Méthodologie d’exécution'
-  for (const redite of ['## Méthodologie d’exécution', "# 2. Méthodologie d'exécution", '### 2.1 - METHODOLOGIE D’EXECUTION', '## **II. Méthodologie d’exécution**']) {
-    assert.equal(sansTitreRedit(`${redite}\n\nTrois phases.`, titre), 'Trois phases.', redite)
-  }
-  for (const texte of ['## Préparation\n\nTrois phases.', 'Trois phases.', '## Méthodologie d’exécution des enduits\n\nSuite.', '']) {
-    assert.equal(sansTitreRedit(texte, titre), texte)
-  }
 })
 
 const CRITERES: RattachementCriteres = {

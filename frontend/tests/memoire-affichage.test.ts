@@ -2,7 +2,7 @@
 // l'écran ne montre pas les notes de l'outil (comme le Word), dessine l'arbre tapé au clavier, écrit un seul titre.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lireArbre, retirerConsignes, titreEnTete } from '../src/lib/memoireAffichage'
+import { lireArbre, retirerConsignes, sansTitreRedit, titresDuTexte } from '../src/lib/memoireAffichage'
 import { lire } from './outils/sources'
 
 test('les notes de l’outil entre crochets ne sont pas montrées, comme dans le Word', () => {
@@ -60,9 +60,15 @@ test('un arbre à branches « ├── » et traits verticaux se lit aussi ; un
   assert.equal(lireArbre('une seule ligne'), null)
 })
 
-test('le titre en tête du texte d’une partie se lit une fois', () => {
-  assert.deepEqual(titreEnTete('## A.1 — Implantation géographique et proximité du chantier\n\n**Marché** : école.'),
-    { titre: 'A.1 — Implantation géographique et proximité du chantier', corps: '**Marché** : école.' })
-  assert.deepEqual(titreEnTete('Nous plaçons le démarrage…\n\n## Plus bas'), { titre: null, corps: 'Nous plaçons le démarrage…\n\n## Plus bas' })
-  assert.equal(titreEnTete('## Siège [À COMPLÉTER : adresse]\n\nTexte').titre, null)
+// Les mêmes exemples que le Word (backend/tests/test_word_markdown.py).
+const REDITS = JSON.parse(lire('../backend/tests/fixtures/titres_redits.json')) as { cas: string; titres: string[]; texte: string; reste: string | null }[]
+
+for (const { cas, titres, texte, reste } of REDITS) {
+  test(`un titre redit en tête du texte : ${cas}`, () => { assert.equal(sansTitreRedit(texte, ...titres), reste ?? texte) })
+}
+
+test('les titres d’un texte, hors des schémas tapés au clavier', () => {
+  const texte = '## **Siège** ##\nReims.\n```\n# Gérant\n```\n   #### Atelier\n    ### trop loin\n#sans espace\n### '
+  assert.deepEqual(titresDuTexte(texte).map((t) => [t.niveau, t.texte, texte.slice(t.debut, t.fin)]),
+    [[2, 'Siège', '## **Siège** ##\n'], [4, 'Atelier', '   #### Atelier\n']])
 })

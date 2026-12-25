@@ -40,16 +40,28 @@ test('chaque entrée du sommaire mène à la section de même nom', () => {
   assert.ok(!toutes.some((e) => e.id === 'sec-environnement'))
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
   assert.equal(new Set(ids).size, ids.length)
-  // les annexes redisent le texte de leur section ; sans elles, aucun titre « Annexes » suivi de rien
-  assert.match(html, / id="annexe-references".*Trois chantiers\./)
-  const sansAnnexe = { ...CONTENU, partie_a: { implantation: 'Reims.' } } as unknown as MemoireContent
-  assert.doesNotMatch(renderToStaticMarkup(<DocumentView content={sansAnnexe} project={{ name: 'AO' } as Project} docRef={{ current: null }} />), /Annexes/)
+  // le document lu est celui qui sera remis : ni annexes que le Word n'a pas, ni partie sans texte
+  assert.doesNotMatch(html, /Annexes/)
+  assert.equal(html.split('Trois chantiers.').length - 1, 1)
+  const uneSeulePartie = { partie_a: { implantation: 'Reims.' } } as unknown as MemoireContent
+  assert.deepEqual(sommaireMemoire(uneSeulePartie as never).map((e) => e.id), ['preambule', 'partie-a'])
+  assert.doesNotMatch(renderToStaticMarkup(<DocumentView content={uneSeulePartie} project={{ name: 'AO' } as Project} docRef={{ current: null }} />), /Partie [BC]/)
 })
 
-test('le titre que le texte d’une partie porte en première ligne remplace celui du plan', () => {
-  const contenu = { partie_b: { dechets: '## Tri des déchets sur le chantier\n\nTri sélectif.' } } as unknown as MemoireContent
+test('un seul titre par partie, celui du plan ; les intertitres du texte viennent juste dessous', () => {
+  const contenu = {
+    preambule: '# MÉMOIRE TECHNIQUE\n\n### Préambule\n\nBonjour.',
+    partie_a: {
+      organigramme: '# PARTIE A — PRÉSENTATION GÉNÉRALE\n\n### La direction\n\nUne gérante.\n\n#### Son adjoint\n\nUn conducteur.',
+      references: '## A.10 — Nos références\n\nTrois écoles.',
+    },
+    partie_b: { dechets: '## Tri des déchets sur le chantier\n\nTri sélectif.' },
+  } as unknown as MemoireContent
   const html = renderToStaticMarkup(<DocumentView content={contenu} project={{ name: 'AO' } as Project} docRef={{ current: null }} />)
-  assert.deepEqual([...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1]), ['Tri des déchets sur le chantier'])
+  assert.deepEqual([...html.matchAll(/<h([2-6])[^>]*>([^<]*)<\/h\1>/g)].map((m) => `${m[1]} ${m[2]}`), [
+    '2 Préambule', '2 Partie A — Présentation générale', '3 5. Organigramme', '4 La direction', '5 Son adjoint', '3 10. Références chantiers',
+    '2 Partie B — Présentation de la prestation', '3 6. Traitement des déchets'])
+  for (const texte of ['Bonjour.', 'Trois écoles.', 'Tri sélectif.']) assert.match(html, new RegExp(texte))
 })
 
 test('plus aucun libellé sans accent sur l’écran du mémoire', () => {

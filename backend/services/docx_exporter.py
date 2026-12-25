@@ -661,12 +661,13 @@ def _rendre_tableau(doc: Document, tableau: md.Tableau):
     espace.paragraph_format.space_after = Pt(2)
 
 
-def _body(doc: Document, text: str, *, skip_map_placeholder: bool = False, niveau_base: int = 2):
+def _body(doc: Document, text: str, *titres: str, skip_map_placeholder: bool = False, niveau_base: int = 2):
     """Convertit le Markdown d'une section en styles Word natifs (titres, listes
-    à puces et numérotées, gras, italique, tableaux). `niveau_base` : niveau du
-    titre qui précède la section ; un `#` de l'IA descend d'un cran dessous."""
+    à puces et numérotées, gras, italique, tableaux). `titres` : ceux qui viennent
+    d'être imprimés au-dessus (un texte qui les redit ne les imprime pas deux fois) ;
+    `niveau_base` : le niveau du dernier, sous lequel descendent ceux du texte."""
     text = _marquer_passages(text or "", retirer_marqueur_carte=skip_map_placeholder)
-    for bloc in md.analyser(text):
+    for bloc in md.sous_titre(md.analyser(text), *titres):
         if isinstance(bloc, md.Titre):
             niveau = min(niveau_base + bloc.niveau, 6)
             p = doc.add_heading("", level=niveau)
@@ -767,12 +768,11 @@ def _add_chapitre(
         else:                                      # le texte vient droit sous le titre du chapitre
             _SECTION.set(chapitre.titre)
         niveau_base = 2 if section.intitule or len(chapitre.sections) > 1 else 1
-        text = retirer_gabarits(text, ses_visuels)
-        if section.cle == "implantation" and map_image:
-            _body(doc, text, skip_map_placeholder=True, niveau_base=niveau_base)
+        avec_carte = section.cle == "implantation" and map_image
+        _body(doc, retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre,
+              skip_map_placeholder=bool(avec_carte), niveau_base=niveau_base)
+        if avec_carte:
             _add_map_image(doc, map_image, map_caption or "")
-        else:
-            _body(doc, text, niveau_base=niveau_base)
         for v in ses_visuels:
             if v.tableau:
                 from services.visuels.word import ajouter_tableau
@@ -827,7 +827,7 @@ def build_memoire_docx(
     if preambule and preambule.strip():
         _SECTION.set("Préambule")
         _h1(doc, "PRÉAMBULE" if chapitres[0].habituel else "Préambule")
-        _body(doc, preambule, niveau_base=1)
+        _body(doc, preambule, "Préambule", "Mémoire technique", niveau_base=1)
 
     for chapitre in chapitres:
         _add_chapitre(doc, chapitre, content_json, map_image=map_image, map_caption=map_caption, visuels=visuels)

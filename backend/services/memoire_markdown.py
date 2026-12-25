@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from services.sans_accents import sans_accents
+
 
 @dataclass(frozen=True)
 class Segment:
@@ -342,3 +344,42 @@ def analyser(texte: str) -> list[Bloc]:
 def analyser_inline_brut(texte: str) -> list[Segment]:
     """Texte littéral (bloc de code) : aucune mise en forme, découpe bornée."""
     return [Segment(m) for m in _decouper_long(texte) if m]
+
+
+# ─── Sous le titre d'une section ───────────────────────────────────────────
+
+# « B.6 — », « 2. », « II - », « PARTIE C — » : le numéro qui ouvre un titre
+_NUMERO_DU_TITRE = re.compile(r"^\s*(?:(?:PARTIE|Partie)\s+)?(?:\d{1,2}|[IVX]{1,4}|[A-Z])(?:[.-](?:\d{1,2}|[IVX]{1,4}|[A-Z]))*\s*[.):–—-]?\s+")
+_MOTS_COURANTS = frozenset(("chanti", "travau", "dedie", "dedies", "marche", "notre"))
+_A_GARDER = re.compile(r"[\[\]\ue000-\uf8ff]")           # un passage à compléter : le document ne le perd jamais
+
+
+def _mots(titre: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", sans_accents(_NUMERO_DU_TITRE.sub("", titre, count=1)).lower())
+
+
+def _racines(titre: str) -> set[str]:
+    return {m[:6] for m in _mots(titre) if len(m) > 3} - _MOTS_COURANTS
+
+
+def sous_titre(blocs: list[Bloc], *titres: str) -> list[Bloc]:
+    """Les blocs d'un texte tels qu'ils s'impriment sous ces titres (la section, son chapitre).
+
+    - Un titre qui les redit en première ligne n'y est plus : les mêmes mots, ou bien un « # » ou un « ## » qui coiffe tout le texte et
+      en partage un mot (« ## B.6 — Gestion des déchets : notre démarche » : l'IA titre ainsi la section qu'elle écrit). La feuille de
+      l'écran suit la même règle : ``frontend/src/lib/memoireAffichage.ts``, mêmes exemples (``tests/fixtures/titres_redits.json``).
+    - Les autres descendent d'un rang à la fois : 1 est juste sous la section, même quand l'IA n'écrit que des « ### »."""
+    while blocs and isinstance(tete := blocs[0], Titre):
+        ecrit = "".join(s.texte for s in tete.segments)
+        coiffe = tete.niveau <= 2 and all(b.niveau > tete.niveau for b in blocs[1:] if isinstance(b, Titre))
+        if _A_GARDER.search(ecrit) or not any(_mots(ecrit) == _mots(t) or coiffe and _racines(ecrit) & _racines(t) for t in titres):
+            break
+        blocs = blocs[1:]
+    niveaux = sorted({b.niveau for b in blocs if isinstance(b, Titre)})
+    sortie, rang = [], 0
+    for bloc in blocs:
+        if isinstance(bloc, Titre):
+            rang = min(niveaux.index(bloc.niveau), rang) + 1
+            bloc = Titre(rang, bloc.segments)
+        sortie.append(bloc)
+    return sortie
