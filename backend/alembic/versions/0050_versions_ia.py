@@ -24,14 +24,14 @@ def upgrade() -> None:
     if TABLE in sa.inspect(op.get_bind()).get_table_names():
         return
     op.create_table(
-        TABLE,
-        sa.Column("id", sa.String(), primary_key=True),
-        sa.Column("famille", sa.String(), nullable=False),
-        sa.Column("etat", sa.String(), nullable=False),
-        sa.Column("fiche", sa.JSON(), nullable=True),
-        sa.Column("examen", sa.JSON(), nullable=True),
-        sa.Column("motif", sa.Text(), nullable=False),
-        sa.Column("decide_le", sa.DateTime(), nullable=False),
+            "versions_ia",
+            sa.Column("id", sa.String(), primary_key=True),
+            sa.Column("famille", sa.String(), nullable=False),
+            sa.Column("etat", sa.String(), nullable=False),
+            sa.Column("fiche", sa.JSON(), nullable=True),
+            sa.Column("examen", sa.JSON(), nullable=True),
+            sa.Column("motif", sa.Text(), nullable=False),
+            sa.Column("decide_le", sa.DateTime(), nullable=False),
     )
 
 
