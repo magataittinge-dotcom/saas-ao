@@ -28,7 +28,7 @@ from typing import IO
 from sqlalchemy.orm import Session
 
 from models.project import ProjectDocument
-from schemas.document import ConstatDepot
+from schemas.document import ConstatDepot, FichierEcarte
 from schemas.project import Remplacement
 from services.document_tagger import est_commune
 from services.file_storage import NOM_MAX
@@ -89,6 +89,7 @@ class Dossier:
         self._numeros: dict[str, int] = defaultdict(lambda: 1)
         self._a_relire = RELUS_MAX
         self.deja_la: list[tuple[str, Piece]] = []                  # (nom reçu, pièce identique)
+        self.ecartes: list[FichierEcarte] = []
         self._ajoutees: list[tuple[str, ProjectDocument]] = []      # (nom voulu, pièce ajoutée)
         for piece in pieces:
             self._noms.add(_cle(piece.nom))
@@ -154,6 +155,10 @@ class Dossier:
                 if not recu:
                     return True
 
+    def ecarter(self, nom: str, raison: str) -> None:
+        """Un fichier de l'archive n'entre pas au dossier : l'écran dira lequel, et pourquoi."""
+        self.ecartes.append(FichierEcarte(nom=nom, raison=raison))
+
     def proposer(self, nom: str, ajoutee: ProjectDocument) -> None:
         """La pièce reçue sous ce nom peut en remplacer une autre : l'écran posera la question."""
         self._ajoutees.append((nom, ajoutee))
@@ -170,7 +175,8 @@ class Dossier:
         couples += [(ancienne, doc) for ancienne, doc in au_lot_pres if fois[ancienne] == 1]
         return ConstatDepot(
             deja_presentes=[nom for nom, _ in self.deja_la],
-            remplacements=[Remplacement(ancienne=ancienne, nouvelle=doc.id) for ancienne, doc in couples])
+            remplacements=[Remplacement(ancienne=ancienne, nouvelle=doc.id) for ancienne, doc in couples],
+            ecartes=self.ecartes)
 
     def anciennes(self, nom: str) -> list[Piece]:
         """Les pièces d'avant ce dépôt que ce nom peut remplacer : le même nom, ou l'un des deux avec un numéro de plus.

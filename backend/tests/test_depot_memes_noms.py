@@ -154,7 +154,7 @@ def test_une_piece_illisible_dans_l_archive_n_arrete_pas_le_reste(client, db_ses
     abimee = bytearray(_zip(("CCTP.pdf", CCTP), ("RC.pdf", RC)))
     abimee[60:80] = bytes(20)
     r = client.post(DOCS, files={"file": ("dce.zip", bytes(abimee), "application/zip")}).json()
-    assert [d["file_name"] for d in r["documents"]] == ["RC.pdf"] and "CCTP.pdf" in r["warnings"][0]
+    assert [d["file_name"] for d in r["documents"]] == ["RC.pdf"] and r["ecartes"] == [{"nom": "CCTP.pdf", "raison": "illisible"}]
 
 
 # ── La place ─────────────────────────────────────────────────────────────────

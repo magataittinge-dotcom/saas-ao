@@ -2,10 +2,11 @@ import { api } from './api'
 import type { Document, ProjectDocument } from '@/types'
 
 export interface Remplacement { ancienne: string; nouvelle: string }
+export interface FichierEcarte { nom: string; raison: 'format' | 'vide' | 'illisible' }
 
-/** Les pièces ajoutées, et ce que le dépôt a trouvé déjà au dossier (schemas/document.py, `ConstatDepot`). */
-export type ReponseDepot = { deja_presentes?: string[]; remplacements?: Remplacement[] }
-  & (ProjectDocument | { documents: ProjectDocument[]; extracted_count: number; warnings?: string[] })
+/** Les pièces ajoutées, ce que le dépôt a trouvé déjà au dossier, et ce qu'il a laissé dehors (schemas/document.py, `ConstatDepot`). */
+export type ReponseDepot = { deja_presentes?: string[]; remplacements?: Remplacement[]; ecartes?: FichierEcarte[] }
+  & (ProjectDocument | { documents: ProjectDocument[]; extracted_count: number })
 
 export const uploadService = {
   // Upload to vault (coffre-fort). `type` : un type du coffre-fort, ou celui d'une ligne d'AO, que le serveur traduit.

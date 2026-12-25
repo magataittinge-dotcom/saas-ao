@@ -244,6 +244,10 @@ def _propre(nom: str) -> str:
     return nom_depose(re.sub(r"_+", "_", re.sub(r'[<>:"|?*\x00-\x1f\x7f-\x9f]', "_", nom)).strip("_. "))
 
 
+# Les réglages et vignettes que Windows et macOS posent dans un dossier.
+_DU_SYSTEME = {"thumbs.db", "ehthumbs.db", "desktop.ini", "icon\r"}
+
+
 class _Membre(NamedTuple):
     info: zipfile.ZipInfo
     place: Dossiers             # l'archive, puis ses dossiers
@@ -252,11 +256,11 @@ class _Membre(NamedTuple):
 
 
 def _membres(zf: zipfile.ZipFile, racine: Dossiers) -> List[_Membre]:
-    """Les fichiers d'une archive, sans les fichiers cachés, ceux qu'un Mac y ajoute, ni le « ~$CCTP.docx » d'un Word resté ouvert."""
+    """Les fichiers d'une archive, sans les fichiers cachés, ceux que le système y ajoute, ni le « ~$CCTP.docx » d'un Word resté ouvert."""
     membres = []
     for info in zf.infolist():
         *dossiers, nom = chemin = _chemin_lu(info).replace("\\", "/").split("/")
-        if info.is_dir() or any(p.startswith(("__MACOSX", ".", "~$")) and p not in (".", "..") for p in chemin):
+        if info.is_dir() or nom.lower() in _DU_SYSTEME or any(p.startswith(("__MACOSX", ".", "~$")) and p not in (".", "..") for p in chemin):
             continue
         # Un chemin forgé porte des milliers de dossiers, longs de milliers de lettres : les plus proches et leur début suffisent.
         place = (*racine, *filter(None, (_propre(d[:_DOSSIER_LU]) for d in dossiers[-_DOSSIERS_LUS:])))
@@ -667,7 +671,7 @@ async def upload_project_document(
 
             _t1 = _time.monotonic()
             try:
-                docs, zip_warnings, dossier = await _handle_zip_upload(spool, project_id, background_tasks, db, place, raw_filename)
+                docs, dossier = await _handle_zip_upload(spool, project_id, background_tasks, db, place, raw_filename)
             except HTTPException as e:
                 project.processing_status = "error"
                 project.processing_detail = str(e.detail)
@@ -725,17 +729,15 @@ async def upload_project_document(
             if docs or relues:
                 _invalidate_lots_cache(project_id, db)
             await _suivre_les_trames(db, project_id, user.organization_id, {p.type for p in pieces})
-            _mark_step_1_complete(project, db)
+            if docs or dossier.deja_la:
+                _mark_step_1_complete(project, db)
 
             print(f"[TIMING] endpoint returning response (total: {_time.monotonic()-_t0:.2f}s)", flush=True)
-            response: dict = {
+            return {
                 "documents": pieces,
                 "extracted_count": len(pieces),
                 **constat.model_dump(),
             }
-            if zip_warnings:
-                response["warnings"] = zip_warnings
-            return response
 
         # ── Single-file upload — stream spool to storage via copyfileobj ─────
         dossier = Dossier.lire(db, project_id, UPLOADS_ROOT)
@@ -1268,7 +1270,6 @@ def _extract_zip_members(
     background_tasks: BackgroundTasks,
     db: Session,
     dossier: Dossier,
-    warnings: List[str],
     budget: _ZipBudget,
     archive: str = "",
 ) -> List[ProjectDocument]:
@@ -1277,7 +1278,9 @@ def _extract_zip_members(
     import time as _time
     debut = _time.monotonic()
     extraits: dict[Piece, _Extrait] = {}
-    _deballer(source, project_id, dossier, warnings, budget, extraits, (FilePath(archive).stem,))
+    _deballer(source, project_id, dossier, budget, extraits, (FilePath(archive).stem,))
+    if not extraits and not dossier.ecartes:
+        dossier.ecarter(archive, "vide")
 
     docs: List[ProjectDocument] = []
     for extrait, (nom, type_) in zip(extraits.values(), nommer([(e.nom, e.places) for e in extraits.values()])):
@@ -1301,7 +1304,6 @@ def _deballer(
     source: IO[bytes],
     project_id: str,
     dossier: Dossier,
-    warnings: List[str],
     budget: _ZipBudget,
     extraits: dict[Piece, _Extrait],
     racine: Dossiers,
@@ -1316,10 +1318,9 @@ def _deballer(
         source.seek(0)
         zf = zipfile.ZipFile(source)
     except zipfile.BadZipFile:
-        if profondeur == 0:
-            raise HTTPException(status_code=400, detail="Cette archive ZIP ne s’ouvre pas. Vérifiez le fichier, puis déposez-le de nouveau.")
-        warnings.append("Archive ZIP imbriquée invalide ou corrompue (ignorée)")
-        return
+        if profondeur:
+            raise
+        raise HTTPException(status_code=400, detail="Cette archive ZIP ne s’ouvre pas. Vérifiez le fichier, puis déposez-le de nouveau.")
 
     with zf:
         # Anti-zip-bomb (C21) : pré-check sur les métadonnées avant toute extraction.
@@ -1357,29 +1358,29 @@ def _deballer(
         for info, place, nom, lots in membres:
             _avancer()
             extension = FilePath(nom).suffix.lower()
+            if extension != ".zip" and extension not in _ZIP_ALLOWED:
+                dossier.ecarter(nom, "format")
+                continue
+            if info.file_size == 0:
+                dossier.ecarter(nom, "vide")
+                continue
 
             # Archive imbriquée : copie bornée dans un fichier temporaire (RAM au plus 10 Mo, puis disque). Un membre qui ment sur
             # sa taille déclarée est rejeté avant de saturer le disque.
-            if extension == ".zip" and profondeur < 2:
-                if info.file_size == 0:
+            if extension == ".zip":
+                if profondeur == 2:
+                    dossier.ecarter(nom, "illisible")
                     continue
                 try:
                     with tempfile.SpooledTemporaryFile(max_size=_UPLOAD_SPOOL_THRESHOLD) as dedans:
                         with zf.open(info) as src:
                             _copy_zip_member_bounded(src, dedans, info.file_size, budget)
-                        _deballer(dedans, project_id, dossier, warnings, budget, extraits, (*place, FilePath(nom).stem), profondeur + 1)
+                        _deballer(dedans, project_id, dossier, budget, extraits, (*place, FilePath(nom).stem), profondeur + 1)
                 except (ZipBombError, HTTPException):
                     raise
                 except Exception as e:
                     logger.warning("Archive imbriquée non extraite (projet %s) : %s", project_id, motif(e))
-                    warnings.append(f"{nom} : archive imbriquée non extractible — déposez-la à part")
-                continue
-
-            if extension not in _ZIP_ALLOWED:
-                if extension in (".rar", ".7z"):
-                    warnings.append(f"{nom} : format {extension} non supporté — convertissez en .zip")
-                continue
-            if info.file_size == 0:
+                    dossier.ecarter(nom, "illisible")
                 continue
 
             cle = f"projects/{project_id}/dce/{uuid.uuid4()}-{_safe_filename(nom)}"
@@ -1401,7 +1402,7 @@ def _deballer(
                 raise
             except Exception as e:
                 logger.warning("Fichier d'une archive non extrait (projet %s) : %s", project_id, motif(e))
-                warnings.append(f"{nom} : fichier illisible dans l’archive — déposez-le à part")
+                dossier.ecarter(nom, "illisible")
                 try:
                     chemin.unlink(missing_ok=True)
                 except OSError:
@@ -1417,17 +1418,16 @@ async def _handle_zip_upload(
     db: Session,
     place: Optional[stockage.Place] = None,
     nom: str = "",
-) -> tuple[List[ProjectDocument], List[str], Dossier]:
+) -> tuple[List[ProjectDocument], Dossier]:
     """
     Extract a ZIP and create one ProjectDocument per valid file inside.
-    Returns (created_docs, warnings, dossier) — le dossier dit les pièces déjà là et les noms déjà pris.
+    Returns (created_docs, dossier) — le dossier dit les pièces déjà là, les noms déjà pris et les fichiers laissés dehors.
 
     `source` is a file-like (the streamed upload spool); members are unpacked
     to disk without ever holding the whole archive as bytes.
     """
     dossier = Dossier.lire(db, project_id, UPLOADS_ROOT)
     db.commit()   # B5 : rien en attente ; la connexion est rendue pendant l'extraction (6-20 s)
-    warnings: List[str] = []
     budget = _ZipBudget(place)
 
     try:
@@ -1439,7 +1439,7 @@ async def _handle_zip_upload(
         created = await asyncio.to_thread(
             _extract_zip_members,
             source, project_id, background_tasks, db,
-            dossier, warnings, budget, nom,
+            dossier, budget, nom,
         )
     except Exception as e:
         # Archive refusée ou extraction interrompue : rien ne doit rester ni sur disque ni en DB.
@@ -1457,7 +1457,7 @@ async def _handle_zip_upload(
         if isinstance(e, ZipBombError):
             raise HTTPException(status_code=413, detail=str(e))
         raise
-    return created, warnings, dossier
+    return created, dossier
 
 
 @router.patch("/{project_id}/documents/{doc_id}", response_model=ProjectDocumentResponse)

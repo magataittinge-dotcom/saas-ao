@@ -7,7 +7,7 @@ import { fromEvent } from 'file-selector'
 import { renderToStaticMarkup } from 'react-dom/server'
 import FichiersNonEnvoyes from '@/components/depot/FichiersNonEnvoyes'
 import { dossierGlisse, preparerEnvois } from '@/lib/dossierGlisse'
-import { FORMATS_ACCEPTES, FORMATS_DEPOT, fichiersEcartes, nonOuverts, reunirNonEnvoyes, TOUT_EST_PARTI } from '@/lib/formatsDepot'
+import { FORMATS_ACCEPTES, FORMATS_DEPOT, fichiersEcartes, nonOuverts, restesDehors, reunirNonEnvoyes, TOUT_EST_PARTI } from '@/lib/formatsDepot'
 import { setPendingUpload, takePendingUpload } from '@/lib/pendingUpload'
 import { lire, sansCommentaires } from './outils/sources'
 
@@ -148,6 +148,39 @@ test('un fichier écarté dit pourquoi ; au-delà de trois, une phrase pour tous
     nombre: 15, aReprendre: false, phrases: [`15 fichiers d’un format qui n’est pas lu\u00a0: 12 .dwg, 2 .jpg et 1 sans extension. ${FORMATS_DEPOT}.`],
   })
   assert.match(fichiersEcartes('a.a b.b c.c d.d e.e f.f'.split(' ').map((nom) => refuse(nom)), false).phrases[0], /\u00a0: 1 \.a, 1 \.b, 1 \.c, 1 \.d et 2 d’un autre\./)
+  assert.deepEqual(fichiersEcartes('a.rar b.7z c.rar d.rar'.split(' ').map((nom) => refuse(nom)), false).phrases, [
+    'a.rar, b.7z, c.rar et un autre sont des archives .rar ou .7z, qui ne sont pas lues. Convertissez-les en .zip, puis déposez-les.'])
+})
+
+test('les réglages que Windows et macOS posent dans un dossier ne se disent pas', () => {
+  assert.deepEqual(fichiersEcartes(['desktop.ini', 'Thumbs.db', '.DS_Store', '~$Notice.pptx'].map((nom) => refuse(nom)), true), TOUT_EST_PARTI)
+  assert.equal(fichiersEcartes(['desktop.ini', 'Plan.dwg'].map((nom) => refuse(nom)), false).nombre, 1)
+})
+
+test('ce que le serveur a laissé dans l’archive se dit, avec le geste qui reste', () => {
+  assert.deepEqual(restesDehors([]), TOUT_EST_PARTI)
+  // un plan DWG au milieu d'un dossier reçu est un fait : rien à refaire
+  assert.deepEqual(restesDehors([{ nom: 'Façade.dwg', raison: 'format' }]), {
+    nombre: 1, aReprendre: false, phrases: [`Façade.dwg\u00a0: ce format n’est pas lu. ${FORMATS_DEPOT}.`] })
+  assert.deepEqual(restesDehors([
+    { nom: 'Façade.dwg', raison: 'format' }, { nom: 'Annexes.rar', raison: 'format' }, { nom: 'RC.pdf', raison: 'vide' }, { nom: 'Lots.zip', raison: 'illisible' },
+  ]), {
+    nombre: 4, aReprendre: true,
+    phrases: [
+      'Lots.zip\u00a0: ce fichier n’a pas pu être ouvert. Déposez-le à part.',
+      'RC.pdf\u00a0: ce fichier est vide. Téléchargez-le à nouveau, puis déposez-le.',
+      'Annexes.rar\u00a0: les archives .rar et .7z ne sont pas lues. Convertissez-la en .zip, puis déposez-la.',
+      `Façade.dwg\u00a0: ce format n’est pas lu. ${FORMATS_DEPOT}.`,
+    ],
+  })
+  // une archive par raison suffit à demander un geste ; mille fichiers font une phrase
+  for (const raison of ['vide', 'illisible'] as const) assert.equal(restesDehors([{ nom: 'a.pdf', raison }]).aReprendre, true)
+  assert.equal(restesDehors([{ nom: 'a.7Z', raison: 'format' }]).aReprendre, true)
+  const mille = Array.from({ length: 1000 }, (_, i) => ({ nom: `${i}.pdf`, raison: 'illisible' as const }))
+  assert.equal(restesDehors(mille.slice(0, 3)).phrases.length, 3)
+  assert.deepEqual(restesDehors(mille).phrases, ['0.pdf, 1.pdf, 2.pdf et 997 autres n’ont pas pu être ouverts. Déposez-les à part.'])
+  assert.deepEqual(restesDehors(mille.slice(0, 4).map((e) => ({ ...e, raison: 'vide' }))).phrases, [
+    '0.pdf, 1.pdf, 2.pdf et un autre sont vides. Téléchargez-les à nouveau, puis déposez-les.'])
 })
 
 test('ce que l’appareil n’a pas ouvert, puis tout ce qui n’est pas parti en un seul message', () => {
@@ -156,15 +189,15 @@ test('ce que l’appareil n’a pas ouvert, puis tout ce qui n’est pas parti e
   assert.deepEqual([deux.nombre, deux.phrases.length], [2, 2])
   assert.match(deux.phrases[0], /^a\.pdf\u00a0: ce fichier n’a pas pu être ouvert sur votre appareil\./)
   assert.deepEqual(nonOuverts(Array.from({ length: 40 }, (_, i) => `${i}.pdf`)).phrases, [
-    '40 fichiers n’ont pas pu être ouverts sur votre appareil. Vérifiez qu’ils s’ouvrent, puis déposez-les.'])
+    '0.pdf, 1.pdf, 2.pdf et 37 autres n’ont pas pu être ouverts sur votre appareil. Vérifiez qu’ils s’ouvrent, puis déposez-les.'])
   const rendu = (fichiers: typeof deux) => renderToStaticMarkup(<FichiersNonEnvoyes fichiers={fichiers} onFermer={rien} />)
   assert.equal(rendu(TOUT_EST_PARTI), '')
-  assert.match(rendu(nonOuverts(['a.pdf'])), /data-message="erreur"[\s\S]*Ce fichier n’a pas été envoyé/)
+  assert.match(rendu(nonOuverts(['a.pdf'])), /data-message="erreur"[\s\S]*Ce fichier n’a pas été ajouté/)
   // un plan DWG au milieu d'un dossier parti est un fait ; seul, le geste est à refaire
   assert.match(rendu(fichiersEcartes([refuse('Plan.dwg')], false)), /data-message="info"/)
   assert.match(rendu(fichiersEcartes([refuse('Plan.dwg')], true)), /data-message="erreur"/)
   const html = rendu(reunirNonEnvoyes(fichiersEcartes([refuse('Plan.dwg')], false), deux))
-  assert.match(html, /data-message="erreur"[\s\S]*Ces fichiers n’ont pas été envoyés/)
+  assert.match(html, /data-message="erreur"[\s\S]*Ces fichiers n’ont pas été ajoutés/)
   assert.equal((html.match(/<li[ >]/g) ?? []).length, 3)
 })
 
@@ -189,4 +222,8 @@ test('les écrans de dépôt : les mêmes formats, ceux que le serveur ouvre ; r
     assert.match(code, /<FichiersNonEnvoyes fichiers=\{nonEnvoyes\}/, ecran)
     assert.match(code, /fichiersEcartes\(refus, \w+\.length === 0\)/, ecran)
   }
+  // les raisons du serveur, et l'écran qui les lit toutes
+  const raisons = lire('../backend/schemas/document.py').match(/raison: Literal\[([^\]]*)\]/)![1].match(/\w+/g)!
+  assert.deepEqual(raisons.map((raison) => restesDehors([{ nom: 'a.pdf', raison: raison as 'vide' }]).phrases.length), raisons.map(() => 1))
+  assert.match(sansCommentaires(lire('src/routes/project/StepUpload.tsx')), /restesDehors\(reponses\.flatMap\(\(r\) => r\.ecartes \?\? \[\]\)\)/)
 })

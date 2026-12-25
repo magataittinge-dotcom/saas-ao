@@ -91,7 +91,7 @@ def test_chaque_piece_garde_son_lot_et_son_type(client, db_session, ao):  # noqa
                  ("DCE/Lot 2/Document1.pdf", muet), ("DCE/Plans/A-101.pdf", pdf_texte(["Niveau 1"])),
                  ("__MACOSX/DCE/Lot 1/._CCTP.pdf", b"x"), ("DCE/Lot 1/.cache/CCTP.pdf", CCTP),
                  ("DCE/Lot 1/~$CCTP.docx", b"x"))
-    assert r["deja_presentes"] == ["RC.pdf"] and r["extracted_count"] == 5 and "warnings" not in r
+    assert r["deja_presentes"] == ["RC.pdf"] and r["extracted_count"] == 5 and r["ecartes"] == []
     assert _rangees(db_session) == {
         "CCTP - Lot 1.pdf": ("cctp", ["1"]), "CCTP - Lot 2.pdf": ("cctp", ["2"]), "RC.pdf": ("rc", ["all"]), "A-101.pdf": ("plan", ["info"]),
         "Document1 - Lot 2.pdf": ("cctp", ["2"])}, "le type de la dernière vient de son texte, son lot de son dossier"

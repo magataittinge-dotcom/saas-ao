@@ -1,6 +1,7 @@
 // Ce que le dépôt d'un dossier accepte (Nouvel appel d'offres, écrans d'accueil, étape Dépôt), et ce qu'il dit des fichiers écartés.
 import type { FileRejection } from 'react-dropzone'
 import { enumerer } from '@/lib/depotDossier'
+import type { FichierEcarte } from '@/services/upload'
 
 /** Un document rédigé, comme l'ancien mémoire qu'on importe (`_IMPORT_EXTENSIONS`, routers/memoire_config.py). */
 export const FORMATS_REDIGES = {
@@ -24,7 +25,7 @@ export const FORMATS_ACCEPTES = {
 export const POIDS_MAX = 2 * 1024 ** 3
 export const FORMATS_DEPOT = 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier'
 
-/** Les fichiers d'un dépôt qui ne sont pas partis : combien, pourquoi, et s'il reste un geste à faire (les plans DWG n'en demandent pas). */
+/** Les fichiers d'un dépôt restés hors du dossier : combien, pourquoi, et s'il reste un geste à faire (les plans DWG n'en demandent pas). */
 export interface NonEnvoyes { nombre: number; phrases: string[]; aReprendre: boolean }
 export const TOUT_EST_PARTI: NonEnvoyes = { nombre: 0, phrases: [], aReprendre: false }
 
@@ -34,6 +35,18 @@ export const reunirNonEnvoyes = (a: NonEnvoyes, b: NonEnvoyes): NonEnvoyes => ({
 
 const UN_A_UN = 3
 const extension = (nom: string) => /\.[^.\s]{1,8}$/.exec(nom)?.[0].toLowerCase() ?? 'sans extension'
+const estArchive = (nom: string) => /\.(rar|7z)$/i.test(nom)
+
+/** Une phrase par fichier ; au-delà de trois, une seule, qui nomme les premiers. */
+function chacun(noms: readonly string[], un: string, plusieurs: string): string[] {
+  const autres = noms.length - UN_A_UN
+  if (autres <= 0) return noms.map((nom) => `${nom}\u00a0: ${un}`)
+  return [`${noms.slice(0, UN_A_UN).join(', ')} et ${autres > 1 ? `${autres} autres` : 'un autre'} ${plusieurs}`]
+}
+
+const aConvertir = (archives: readonly string[]) => chacun(archives,
+  'les archives .rar et .7z ne sont pas lues. Convertissez-la en .zip, puis déposez-la.',
+  'sont des archives .rar ou .7z, qui ne sont pas lues. Convertissez-les en .zip, puis déposez-les.')
 
 /** Un dossier de l'acheteur porte ses plans DWG et ses photos par dizaines : au-delà de trois, une phrase pour tous. */
 export function dUnAutreFormat(noms: readonly string[]): string[] {
@@ -49,26 +62,43 @@ export function dUnAutreFormat(noms: readonly string[]): string[] {
 /** Les fichiers que l'appareil n'a pas pu ouvrir : déplacés depuis, ou restés dans le nuage. */
 export const nonOuverts = (noms: readonly string[]): NonEnvoyes => ({
   nombre: noms.length,
-  phrases: noms.length > UN_A_UN
-    ? [`${noms.length} fichiers n’ont pas pu être ouverts sur votre appareil. Vérifiez qu’ils s’ouvrent, puis déposez-les.`]
-    : noms.map((nom) => `${nom}\u00a0: ce fichier n’a pas pu être ouvert sur votre appareil. Vérifiez qu’il s’ouvre, puis déposez-le.`),
+  phrases: chacun(noms, 'ce fichier n’a pas pu être ouvert sur votre appareil. Vérifiez qu’il s’ouvre, puis déposez-le.',
+    'n’ont pas pu être ouverts sur votre appareil. Vérifiez qu’ils s’ouvrent, puis déposez-les.'),
   aReprendre: noms.length > 0,
 })
+
+/** Les réglages que Windows et macOS posent dans un dossier : personne ne les a déposés. */
+const DU_SYSTEME = /^(\.|~\$|(desktop\.ini|(eh)?thumbs\.db)$)/i
 
 /** Ce que le navigateur écarte avant l'envoi ; `seuls` : rien d'autre n'a été déposé, le geste est à refaire. */
 export function fichiersEcartes(refus: readonly Pick<FileRejection, 'file' | 'errors'>[], seuls: boolean): NonEnvoyes {
   const archives: string[] = [], lourds: string[] = [], autres: string[] = []
   for (const { file, errors } of refus) {
-    const pile = /\.(rar|7z)$/i.test(file.name) ? archives : errors.some((e) => e.code === 'file-invalid-type') ? autres : lourds
+    if (DU_SYSTEME.test(file.name)) continue
+    const pile = estArchive(file.name) ? archives : errors.some((e) => e.code === 'file-invalid-type') ? autres : lourds
     pile.push(file.name)
   }
+  const nombre = archives.length + lourds.length + autres.length
   return {
-    nombre: refus.length,
+    nombre,
+    phrases: [...aConvertir(archives), ...chacun(lourds, 'ce fichier dépasse 2 Go.', 'dépassent 2 Go.'), ...dUnAutreFormat(autres)],
+    aReprendre: nombre > 0 && (seuls || archives.length + lourds.length > 0),
+  }
+}
+
+/** Ce que le serveur a laissé hors du dossier en ouvrant une archive : un plan DWG est un fait, un règlement vide est à redéposer. */
+export function restesDehors(ecartes: readonly FichierEcarte[]): NonEnvoyes {
+  const noms = (raison: FichierEcarte['raison']) => ecartes.filter((e) => e.raison === raison).map((e) => e.nom)
+  const [illisibles, vides, formats] = [noms('illisible'), noms('vide'), noms('format')]
+  const archives = formats.filter(estArchive)
+  return {
+    nombre: ecartes.length,
     phrases: [
-      ...archives.map((nom) => `${nom}\u00a0: les archives .rar et .7z ne sont pas lues. Convertissez-la en .zip, puis déposez-la.`),
-      ...lourds.map((nom) => `${nom}\u00a0: ce fichier dépasse 2 Go.`),
-      ...dUnAutreFormat(autres),
+      ...chacun(illisibles, 'ce fichier n’a pas pu être ouvert. Déposez-le à part.', 'n’ont pas pu être ouverts. Déposez-les à part.'),
+      ...chacun(vides, 'ce fichier est vide. Téléchargez-le à nouveau, puis déposez-le.', 'sont vides. Téléchargez-les à nouveau, puis déposez-les.'),
+      ...aConvertir(archives),
+      ...dUnAutreFormat(formats.filter((nom) => !estArchive(nom))),
     ],
-    aReprendre: refus.length > 0 && (seuls || archives.length + lourds.length > 0),
+    aReprendre: illisibles.length + vides.length + archives.length > 0,
   }
 }
