@@ -10,6 +10,7 @@ import pytest
 
 from models.project import TEXTE_PROVISOIRE, Project, ProjectDocument
 from services import visite
+from services.ai.prompts import MEMOIRE_GENERATION_SYSTEM
 from services.critical_fields import build_critical_fields
 
 REMISE = date(2027, 3, 15)                       # un lundi
@@ -235,20 +236,44 @@ CCTP = _piece("CCTP.pdf", "cctp", "Article 3 : avant la remise de son offre, l'e
 
 
 def test_le_reglement_parle_avant_les_autres_pieces():
-    lue, jour, source = visite.du_dossier([CCAP, CCTP, RC], REMISE)
+    lue, jour, source, _ = visite.du_dossier([CCAP, CCTP, RC], REMISE)
     assert (lue.statut, lue.net, jour) == ("obligatoire", visite.FERME, date(2027, 2, 12))
     assert source["document"] == "RC.pdf" and "aura lieu le vendredi 12 février" in source["excerpt"] and "......" not in source["excerpt"]
 
 
 def test_un_cahier_ne_compte_que_s_il_l_exige_pour_l_offre():
     """« La visite est obligatoire » du CCAP est celle du chantier."""
-    assert visite.du_dossier([MUET, CCAP]) == (None, None, None)
-    lue, _, source = visite.du_dossier([MUET, CCAP, CCTP])
-    assert lue.statut == "obligatoire" and source["document"] == "CCTP.pdf"
+    assert visite.du_dossier([MUET, CCAP]) == (None, None, None, None)
+    lue, _, source, reglement = visite.du_dossier([MUET, CCAP, CCTP])
+    assert lue.statut == "obligatoire" and source["document"] == "CCTP.pdf" and reglement is None
 
 
-def test_un_reglement_qui_la_conseille_vaut_mieux_que_le_cahier():
-    assert visite.du_dossier([CCTP, _piece("RC.pdf", "rc", "Visite conseillée.")])[0].statut == "facultative"
+@pytest.mark.parametrize("rc,dit", [
+    ("1.4 Visite du site\nVisite conseillée\nContact : la mairie", "conseillée"), ("Il est recommandé aux candidats de visiter le site.", "conseillée"),
+    ("La visite du site est préconisée.", "conseillée"), ("La visite du site est facultative.", "facultative"), ("La visite n'est pas obligatoire.", "facultative"),
+    ("6.2 - Visites sur site\nAucune visite sur site n'est prévue.", "aucune"),
+    # il en parle sans rien en demander : aucun désaccord à dire
+    ("SOMMAIRE\n5.3 Visite du site .......... 7", None), ("Sous-critère n° 5 : Visite du site (4 points)", None),
+])
+def test_un_cahier_qui_l_exige_l_emporte_sur_un_reglement_qui_ne_la_demande_pas(rc, dit):
+    """Un vrai dossier : « Visite conseillée » au règlement, « l'obligation de visiter les lieux avant de remettre leur offre » dans les clauses communes."""
+    lue, _, source, reglement = visite.du_dossier([CCAP, CCTP, _piece("RC.pdf", "rc", rc)])
+    assert (lue.statut, source["document"]) == ("obligatoire", "CCTP.pdf") and "devra obligatoirement visiter les lieux" in source["excerpt"]
+    assert (reglement and reglement.dit) == dit
+    if dit:
+        assert reglement.source["document"] == "RC.pdf" and "isit" in reglement.source["excerpt"]
+
+
+def test_un_reglement_qui_l_exige_parle_seul():
+    for rc in (RC, _piece("RC.pdf", "rc", "Le candidat joindra l'attestation de visite signée.")):
+        _, _, source, reglement = visite.du_dossier([CCTP, rc])
+        assert source["document"] == "RC.pdf" and reglement is None
+
+
+def test_le_jour_du_reglement_reste_celui_de_la_visite_qu_un_cahier_exige():
+    rc = _piece("RC.pdf", "rc", "La visite du site est conseillée. Elle aura lieu le vendredi 12 février à 9h00.")
+    lue, jour, source, reglement = visite.du_dossier([CCTP, rc], REMISE)
+    assert (lue.statut, jour, source["document"], reglement.dit) == ("obligatoire", date(2027, 2, 12), "CCTP.pdf", "conseillée")
 
 
 def test_la_source_est_le_jour_que_l_ecran_montre():
@@ -256,7 +281,7 @@ def test_la_source_est_le_jour_que_l_ecran_montre():
     rc = _piece("RC.pdf", "rc", "Visites obligatoires le 10/02/2027 à 9h." + " Prescriptions sans rapport." * 12 + " Une autre visite aura lieu le 17/02/2027.")
     assert "10/02/2027" in visite.du_dossier([rc], REMISE)[2]["excerpt"]
     assert "17/02/2027" in visite.du_dossier([rc], REMISE, date(2027, 2, 17))[2]["excerpt"]
-    _, jour, source = visite.du_dossier([rc], REMISE, date(2027, 2, 24))
+    _, jour, source, _ = visite.du_dossier([rc], REMISE, date(2027, 2, 24))
     assert jour is None and source["excerpt"].startswith("Visites obligatoires")
 
 
@@ -268,7 +293,7 @@ def test_le_jour_de_l_analyse_prend_l_annee_du_reglement():
 
 
 def test_un_texte_pas_encore_lu_ne_dit_rien():
-    assert visite.du_dossier([_piece("RC.pdf", "rc", TEXTE_PROVISOIRE + " : visite obligatoire]"), _piece("CCAP.pdf", "ccap", None)]) == (None, None, None)
+    assert visite.du_dossier([_piece("RC.pdf", "rc", TEXTE_PROVISOIRE + " : visite obligatoire]"), _piece("CCAP.pdf", "ccap", None)]) == (None, None, None, None)
 
 
 @pytest.mark.parametrize("motif", ["visite ", "visite obligatoire pas ", "aucune a a visite", "visite" + " " * 200, "obligat de d du des a la l ", "\n\n visite", "1.1.1.1 visite\n",
@@ -314,10 +339,35 @@ def test_le_jour_montre(dite, jour):
     assert build_critical_fields({"visite_site": dite}, None, [RC])["visite_site"]["value"] == {"statut": "obligatoire", "date": jour}
 
 
+def test_l_exigence_d_un_cahier_se_montre_avec_ce_que_dit_le_reglement():
+    """Même quand l'IA n'a retenu que « Visite conseillée » ; sans désaccord, rien de plus."""
+    for dite in (None, {"obligatoire": False, "details": "Visite conseillée ; contact : la mairie"}, {"obligatoire": True}):
+        champ = build_critical_fields({"visite_site": dite}, None, [CONSEILLEE, CCTP])["visite_site"]
+        assert champ["value"] == {"statut": "obligatoire", "date": None, "reglement": "conseillée"} and champ["source"]["document"] == "CCTP.pdf"
+    assert build_critical_fields({}, None, [CONSEILLEE, CCAP])["visite_site"]["value"] == {"statut": "facultative", "date": None}
+
+
+@pytest.mark.parametrize("fait,montre", [("visite_site.obligatoire", False), ("visite_site.date", True)])
+def test_un_additif_qui_la_rend_obligatoire_leve_le_desaccord(fait, montre):
+    """Celui qui n'en change que le jour ne dit pas laquelle des deux pièces croire."""
+    source = {"document": "Additif n°1.pdf", "page": None, "excerpt": "La visite du site du 17/02/2027 est obligatoire."}
+    infos = {"visite_site": {"obligatoire": True, "date": "2027-02-17"}, "additifs": {fait: {"source": source, "avant": None}}}
+    champ = build_critical_fields(infos, None, [CONSEILLEE, CCTP])["visite_site"]
+    assert ("reglement" in champ["value"], champ["source"]["document"]) == ((True, "CCTP.pdf") if montre else (False, "Additif n°1.pdf"))
+    assert champ["value"]["date"] == "2027-02-17"
+
+
 def test_l_additif_qui_la_change_en_est_la_source():
     source = {"document": "Additif n°1.pdf", "page": None, "excerpt": "La visite est reportée au 17/02/2027."}
     infos = {"visite_site": {"obligatoire": True, "date": "2027-02-17"}, "additifs": {"visite_site.date": {"source": source, "avant": "2027-02-12"}}}
     assert build_critical_fields(infos, None, [RC])["visite_site"] == {"value": {"statut": "obligatoire", "date": "2027-02-17"}, "source": source}
+
+
+def test_le_memoire_ne_met_pas_la_visite_apres_la_remise():
+    """Dans les onze mémoires d'essai, la visite du site ouvrait la période de préparation, après la notification."""
+    [consigne] = [ligne for ligne in MEMOIRE_GENERATION_SYSTEM.splitlines() if "visite" in ligne.lower()]
+    assert "AVANT la remise de l'offre" in consigne and "jamais une étape de la préparation ni du calendrier" in consigne
+    assert "[À COMPLÉTER : date de la visite du site]" in consigne
 
 
 def test_avant_toute_analyse_la_carte_et_le_retro_planning_la_disent(client, db_session, test_org):

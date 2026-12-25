@@ -63,6 +63,24 @@ def test_ancrage_a_la_finalisation_verbatim_sans_prix_et_sans_source_inventee(db
     assert points[0]["source_document"] == "RC-demo.pdf" and points[0]["extrait"] in RC
 
 
+def test_la_visite_qu_une_piece_commune_exige_malgre_le_reglement_devient_une_question(db_session, test_org):
+    """Les clauses d'un seul lot n'engagent pas les autres : la question de tout le dossier ne part que des pièces communes."""
+    from routers.analysis import _ancrer_points_safe
+    db_session.add(Project(id="p-pt", organization_id=test_org.id, name="AO", status="en_cours"))
+    clauses = ProjectDocument(project_id="p-pt", type="cctp", file_url="y", file_name="Clauses.pdf", related_lots=["lot3"],
+                              extracted_text="Texte inventé. Les entreprises ont l'obligation de visiter les lieux avant de remettre leur offre.")
+    db_session.add_all([clauses, ProjectDocument(project_id="p-pt", type="rc", file_url="x", file_name="RC-demo.pdf",
+                                                 extracted_text=RC + "\n1.4 Visite du site\nVisite conseillée\n")])
+    db_session.commit()
+    for lots, attendues in ((["lot3"], []), (["all"], ["Le règlement conseille la visite du site"])):
+        clauses.related_lots = lots
+        db_session.commit()
+        infos = {"points_a_eclaircir": []}
+        _ancrer_points_safe(db_session, "p-pt", infos)
+        assert [p["question"].partition(",")[0] for p in infos["points_a_eclaircir"]] == attendues
+    assert "Visite conseillée" in infos["points_a_eclaircir"][0]["extrait"]
+
+
 def test_sans_la_cle_l_analyse_ancienne_n_est_pas_touchee(db_session):
     from routers.analysis import _ancrer_points_safe
     infos = {"objet": "x"}

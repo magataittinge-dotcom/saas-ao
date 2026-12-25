@@ -31,7 +31,7 @@ from services.ai.dce_analyzer import (
     DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2, entete_du_lot,
 )
 from services.document_tagger import (
-    concerne_tous_les_lots, get_documents_for_lot, _normalize_lot_num,
+    concerne_tous_les_lots, est_commune, get_documents_for_lot, _normalize_lot_num,
 )
 from services.critical_fields import cle_lot
 from services.dpgf_ouvrages import texte_ouvrages_du_lot
@@ -887,7 +887,9 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
     if not isinstance(infos, dict) or pe.CLE_INFOS not in infos:
         return
     try:
-        points = pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos))
+        communes = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap", "cctp"))).all()
+        points = pe.precedes(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)),
+                             pe.du_texte([d for d in communes if est_commune(d.related_lots)]))
         if points:
             texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN)
             db.rollback()

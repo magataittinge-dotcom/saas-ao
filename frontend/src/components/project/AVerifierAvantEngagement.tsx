@@ -23,6 +23,7 @@ export default function AVerifierAvantEngagement({ points, onVoir, onVoirPenalit
         {points.map((p) => (
           <LigneDeFait key={p.id} fait={p.id} libelle={p.libelle} source={p.source} onVoir={onVoir}>
             {p.valeur}
+            {p.precision && <p className="text-sm font-normal text-fg-2">{p.precision}</p>}
             {p.versTresorerie && onVoirPenalites && (
               <Bouton variante="lien" className="ml-3" onClick={onVoirPenalites}>Voir les pénalités <ArrowDown size={14} aria-hidden /></Bouton>
             )}

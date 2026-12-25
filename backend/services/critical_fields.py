@@ -250,12 +250,12 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     elif raw_questions and not dite:                                          # « dix jours avant »
         questions_value, questions_source = raw_questions, _locate_value(docs, raw_questions)
 
-    # ── Visite de site : obligatoire si l'analyse, un additif ou le texte du dossier le dit ; la manquer fait écarter l'offre ──
+    # ── Visite de site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre ──
     dite = infos.get("visite_site") or {}
     details, visite_date = dite.get("details") or "", dite.get("date")
     oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
     jour_dit = parse_french_date(visite_date or "") or parse_french_date(details)
-    lue, jour_lu, visite_source = visite.du_dossier(docs, jour, jour_dit)
+    lue, jour_lu, visite_source, au_reglement = visite.du_dossier(docs, jour, jour_dit)
     lue = lue or visite.lire(details)
     jour_dit = jour_lu or jour_dit
     visite_date = jour_dit.isoformat() if jour_dit else visite_date
@@ -265,7 +265,12 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         statut = "aucune"
     else:
         statut = "facultative" if lue or details or visite_date else "non_mentionnee"
-    visite_source = additifs.source(infos, "visite_site.date") or additifs.source(infos, "visite_site.obligatoire") or visite_source
+    confirmee = additifs.source(infos, "visite_site.obligatoire")
+    visite_value = {"statut": statut, "date": visite_date}
+    if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent
+        visite_value["reglement"] = au_reglement.dit
+    else:
+        visite_source = additifs.source(infos, "visite_site.date") or confirmee or visite_source
 
     # ── Critères de notation (analyse) ───────────────────────────────────────
     criteres_value = criteres_jugement or None
@@ -306,7 +311,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "visite_site": {
             # La visite a toujours une valeur (statut non_mentionnee est une
             # information en soi) mais une source uniquement si mentionnée.
-            "value": {"statut": statut, "date": visite_date},
+            "value": visite_value,
             "source": visite_source,
         },
         "criteres": _field(criteres_value, criteres_source),

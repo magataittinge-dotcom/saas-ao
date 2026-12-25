@@ -11,9 +11,16 @@ import { dateLongue } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
 import { pourcent } from '@/lib/utils'
-import type { InfosMarche, PointAEclaircir } from '@/types'
+import type { InfosMarche, PointAEclaircir, VisiteLue } from '@/types'
 
 const AVERIFIER_RC = 'À vérifier dans le règlement'
+
+/** Le règlement ne demande pas la visite, une autre pièce si : la source du fait est cette pièce. */
+const VISITE_AU_REGLEMENT: Record<NonNullable<VisiteLue['reglement']>, string> = {
+  conseillée: 'Le règlement la conseille seulement, cette pièce l’exige avant l’offre.',
+  facultative: 'Le règlement la dit facultative, cette pièce l’exige avant l’offre.',
+  aucune: 'Le règlement n’en prévoit aucune, cette pièce en exige une avant l’offre.',
+}
 
 /** « RC · page 4 » : la pièce et la page, sans rien inventer. */
 export function libelleSource(s: { document: string; page: number | null } | null | undefined): string | null {
@@ -86,6 +93,8 @@ export interface PointAVerifier {
   id: 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
   libelle: string
   valeur: string
+  /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
+  precision?: string
   source: SourceFait | null
   /** Pénalités : l'écran ajoute « Voir les pénalités » (vers le bloc trésorerie) au lieu de les détailler. */
   versTresorerie?: boolean
@@ -123,6 +132,7 @@ export function pointsAVerifier(
     points.push({
       id: 'visite', libelle: 'Visite du site',
       valeur: v.statut === 'obligatoire' ? (v.date ? `Obligatoire, le ${dateLongue(v.date)}` : 'Obligatoire, date à planifier') : 'Facultative',
+      precision: v.reglement && VISITE_AU_REGLEMENT[v.reglement],
       source: champs?.visite_site?.source ?? null,
     })
   }
