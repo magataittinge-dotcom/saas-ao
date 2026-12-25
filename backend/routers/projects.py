@@ -2107,23 +2107,9 @@ def get_go_no_go_score(
 
 
 def _rank_refs_for_score(refs, selected_lot_name: str | None):
-    """Tag each ref with `matched=True` if its lot field contains keywords from
-    selected_lot_name. Mirrors the scoring used in memoire_generator."""
-    from services.ai.memoire_generator import _CORPS_METIER_KEYWORDS
-    if not selected_lot_name:
-        return [{"ref": r, "matched": False} for r in refs]
-    lot_lower = selected_lot_name.lower()
-    matched_kw: list[str] = []
-    for kws, _file in _CORPS_METIER_KEYWORDS:
-        if any(kw in lot_lower for kw in kws):
-            matched_kw = kws
-            break
-    out = []
-    for r in refs:
-        ref_text = ((r.lot or "") + " " + (r.intitule or "")).lower()
-        is_match = bool(matched_kw) and any(kw in ref_text for kw in matched_kw)
-        out.append({"ref": r, "matched": is_match})
-    return out
+    """Chaque référence, et si elle est du métier du lot (même règle que la rédaction)."""
+    from services.corps_metier import classer
+    return [{"ref": r, "matched": du_metier} for r, du_metier in classer(refs, selected_lot_name)]
 
 
 # R11 — source UNIQUE (filtre org + soft-delete) ; fini les 7 copies.

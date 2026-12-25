@@ -18,7 +18,7 @@ from services.ai.memoire_appels import PREAMBULE, Appel, appel_pour_refaire, app
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
 from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_CCP, TYPE_REUNIES, TYPES_GRILLES_DE_PRIX
-from services import additifs
+from services import additifs, corps_metier
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.journaux import motif
 from services.nom_client import nom_du_client
@@ -107,27 +107,8 @@ def _build_memoire_skills(has_references: bool) -> tuple[str, list[str]]:
     print(f"[Memoire Generator] Skills chargés : {skill_names} — {total_chars:,} chars", flush=True)
     return combined, skill_names
 
-# ── Mapping corps de métier → fichier référence méthodologie ──────────────
 _METHODOLOGY_SKILL = "methodologie-par-corps-de-metier"
-
-_CORPS_METIER_KEYWORDS: list[tuple[list[str], str]] = [
-    (["façade", "facade", "ite", "ravalement", "bardage", "enduit ext", "isolation ext"],
-     "01-facades-ite-ravalement.md"),
-    (["gros œuvre", "gros oeuvre", "maçonnerie", "maconnerie", "béton", "beton", "fondation", "structure"],
-     "02-gros-oeuvre-maconnerie.md"),
-    (["peinture", "revêtement", "revetement", "sol souple", "papier peint", "enduit int"],
-     "03-peinture-revetements.md"),
-    (["électricité", "electricite", "electricité", "electrique", "électrique", "courant", "cfo", "cfa"],
-     "04-electricite.md"),
-    (["vrd", "voirie", "assainissement", "réseaux divers", "enrobé", "enrobe", "terrassement"],
-     "05-vrd.md"),
-    (["plomberie", "cvc", "chauffage", "ventilation", "climatisation", "sanitaire", "ecs"],
-     "06-plomberie-cvc.md"),
-    (["étanchéité", "etancheite", "couverture", "toiture", "terrasse", "charpente"],
-     "07-etancheite-couverture.md"),
-    (["menuiserie", "fenêtre", "fenetre", "porte ext", "baie", "volet", "fermeture"],
-     "08-menuiseries-exterieures.md"),
-]
+_METHODES_AU_PLUS = 2        # « Charpente, couverture, bardage » : deux métiers, deux méthodes ; au-delà, elles se diluent
 
 
 _ORDRE_CATEGORIES_EXIGENCES = {
@@ -160,96 +141,14 @@ def _exigences_compactes(compliance_items: list) -> str:
     return "\n\n".join(blocs)
 
 
-def _rank_references_for_lot(references: list, selected_lot_name: str | None) -> list:
-    """Sort references so the ones matching the lot's corps de métier come first.
-
-    A candidate offering façade ITE ought to push its 3 façade references on top,
-    not its 12 best-paid plumbing jobs. We bucket references in 3 tiers:
-      • TIER 1: lot keywords match the reference's `lot` field
-      • TIER 2: same broad family (gros œuvre / second œuvre / VRD …)
-      • TIER 3: rest
-    Within each tier we sort by year desc, then montant_ht desc.
-    """
-    if not references:
-        return []
-    if not selected_lot_name:
-        return sorted(
-            references,
-            key=lambda r: (r.annee or 0, r.montant_ht or 0),
-            reverse=True,
-        )
-
-    lot_lower = selected_lot_name.lower()
-    matched_keywords: list[str] = []
-    for keywords, _file in _CORPS_METIER_KEYWORDS:
-        if any(kw in lot_lower for kw in keywords):
-            matched_keywords = keywords
-            break
-
-    tier1, tier2, tier3 = [], [], []
-    for r in references:
-        ref_lot = (r.lot or "").lower()
-        if matched_keywords and any(kw in ref_lot for kw in matched_keywords):
-            tier1.append(r)
-        elif matched_keywords and any(kw in (r.intitule or "").lower() for kw in matched_keywords):
-            tier2.append(r)
-        else:
-            tier3.append(r)
-
-    def _sort_key(r):
-        return (r.annee or 0, r.montant_ht or 0)
-
-    tier1.sort(key=_sort_key, reverse=True)
-    tier2.sort(key=_sort_key, reverse=True)
-    tier3.sort(key=_sort_key, reverse=True)
-    print(
-        "[Memoire Generator] References ranked for the lot: "
-        f"tier1={len(tier1)} (lot match), tier2={len(tier2)} (intitule match), "
-        f"tier3={len(tier3)} (other)",
-        flush=True,
-    )
-    return tier1 + tier2 + tier3
-
-
 def _load_methodology_reference(selected_lot_name: str | None) -> str:
-    """Load the BTP methodology reference matching the lot's corps de métier.
-
-    Returns the combined text of the matching reference file + the transversal
-    data (autocontrôles, conditions météo, sécurité). Returns empty string if
-    no match or files not found.
-    """
-    if not selected_lot_name:
+    """La méthode de référence des métiers du lot, puis ce qui vaut pour tous (autocontrôles, météo, sécurité, déchets) ; vide quand
+    aucune ne parle de ce métier."""
+    fichiers = corps_metier.methodes(selected_lot_name)[:_METHODES_AU_PLUS]
+    if not fichiers:
         return ""
-
-    lot_lower = selected_lot_name.lower()
-
-    # Find matching reference file
-    matched_file: str | None = None
-    for keywords, filename in _CORPS_METIER_KEYWORDS:
-        if any(kw in lot_lower for kw in keywords):
-            matched_file = filename
-            break
-
-    if not matched_file:
-        return ""
-
-    parts: list[str] = []
-
-    # Load specific corps de métier reference via skill_loader
-    content = load_skill_reference(_METHODOLOGY_SKILL, matched_file)
-    if content:
-        parts.append(content)
-
-    # Load transversal data (autocontrôles, météo, sécurité, déchets)
-    transversal = load_skill_reference(_METHODOLOGY_SKILL, "00-transversal.md")
-    if transversal:
-        parts.append(transversal)
-
-    if not parts:
-        return ""
-
-    print(f"[Memoire Generator] Référentiel méthodologie chargé: {matched_file} + 00-transversal.md", flush=True)
-    return "\n\n".join(parts)
+    textes = (load_skill_reference(_METHODOLOGY_SKILL, f) for f in (*fichiers, "00-transversal.md"))
+    return "\n\n".join(filter(None, textes))
 
 
 def _append_reglementaire(dynamic_block: str, reglementaire_block: str | None) -> str:
@@ -415,12 +314,7 @@ class MemoireGenerator:
         # adresse et maître d'œuvre des références, champs 0029) est une tranche d'après Ozcan.
         company_block = {k: v for k, v in company_block.items() if v not in (None, "", [], {})}
 
-        # ── 2. References — sorted by relevance to the lot, then by year ──────
-        # The acheteur public scores higher when a candidate proves it has done
-        # similar projects. Façade reference for a façade lot beats a generic
-        # one by year alone. We do NOT drop unrelated references — Claude will
-        # still see them as fallbacks — but we put the matching ones first.
-        sorted_refs = _rank_references_for_lot(references, selected_lot_name)
+        # ── 2. Références : celles du métier du lot d'abord, sans écarter les autres ──
         ref_list = [
             {
                 "intitule": r.intitule,
@@ -431,7 +325,7 @@ class MemoireGenerator:
                 "annee": r.annee,
                 "description": getattr(r, "description", None),
             }
-            for r in sorted_refs[:35]
+            for r, _du_metier in corps_metier.classer(references, selected_lot_name)[:35]
         ]
 
         # ── 3. DCE text (priority: CCTP first — critical for méthodologie) ─────

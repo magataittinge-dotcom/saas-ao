@@ -65,16 +65,16 @@ def _setup(db, org_id, pid="proj-c9a", lot_name="Lot 2 — Ravalement de façade
         zone_intervention="Normandie",
         materiel="2 échafaudages MDS",
     ))
-    # 3 références façades (pertinentes) + 7 hors sujet
-    for i in range(3):
-        db.add(Reference(
-            organization_id=org_id, intitule=f"Ravalement façade école {i}",
-            lot="Ravalement de façades", annee=2024 - i, montant_ht=100000 + i,
-        ))
+    # 7 références hors sujet, plus récentes, puis 3 références façades (pertinentes)
     for i in range(7):
         db.add(Reference(
-            organization_id=org_id, intitule=f"Plomberie immeuble {i}",
-            lot="Plomberie sanitaire", annee=2020, montant_ht=50000,
+            id=f"a-{i}", organization_id=org_id, intitule=f"Plomberie immeuble {i}",
+            lot="Plomberie sanitaire", annee=2025, montant_ht=50000,
+        ))
+    for i in range(3):
+        db.add(Reference(
+            id=f"b-{i}", organization_id=org_id, intitule=f"Ravalement façade école {i}",
+            lot="Ravalement de façades", annee=2024 - i, montant_ht=100000 + i,
         ))
     db.commit()
     return p

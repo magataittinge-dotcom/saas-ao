@@ -24,7 +24,7 @@ from schemas.memoire import (
     PassageRewriteRequest, EtatSectionRequest,
 )
 from routers.auth import get_auth_user
-from services import budget_ia
+from services import budget_ia, corps_metier
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
@@ -98,7 +98,6 @@ def get_memoire_preflight(
     """C9a — pre-flight avant génération : profil condensé éditable,
     références classées par pertinence pour CE lot (5-8 pré-cochées),
     rappel quota (« consommera 1 mémoire — X/30 ce mois » en Pro)."""
-    from services.ai.memoire_generator import _rank_references_for_lot
     from services import quota
 
     project = _get_project_or_404(project_id, user.organization_id, db)
@@ -131,7 +130,7 @@ def get_memoire_preflight(
         Reference.is_reference == True,
         Reference.deleted_at.is_(None),
     ).all()
-    ranked = _rank_references_for_lot(refs, project.selected_lot_name or "")
+    ranked = [r for r, _du_metier in corps_metier.classer(refs, project.selected_lot_name)]
     # 5 à 8 pré-cochées : les plus pertinentes d'abord (jamais plus de 8).
     preselected_count = min(8, max(5, min(len(ranked), 8))) if ranked else 0
     references = [
