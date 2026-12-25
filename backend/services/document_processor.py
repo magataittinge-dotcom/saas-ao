@@ -14,6 +14,7 @@ from services.lecture_doc import texte_doc
 from services.lecture_odt import lignes_odt, rangee
 from services.lecture_ods import texte_cellule
 from services.lecture_xls import feuilles_xls, ouvrir_xls
+from services.numeros_word import Numeros
 from services.ole2 import SIGNATURE as SIGNATURE_OLE2
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 
@@ -384,7 +385,8 @@ def texte_docx(source) -> str:
         source = io.BytesIO(source)
     controler_archive_office(source)   # répertoire et parties XML jaugés avant ouverture
     with zipfile.ZipFile(source) as archive:
-        info = archive.getinfo(_partie_principale(archive))
+        principale = _partie_principale(archive)
+        info = archive.getinfo(principale)
         if info.file_size > _DOCX_PARTIE_MAX:
             raise ValueError(
                 f"partie principale de {info.file_size // (1024 * 1024)} Mo une fois "
@@ -393,7 +395,7 @@ def texte_docx(source) -> str:
         # zipfile s'arrête à la taille annoncée : un en-tête falsifié ne fait
         # pas lire davantage, il rend le flux illisible.
         with archive.open(info) as flux:
-            return "\n".join(_lignes_corps(flux))
+            return "\n".join(_lignes_corps(flux, Numeros.lire(archive, principale, _parseur())))
 
 
 def _parseur():
@@ -419,7 +421,7 @@ def _partie_principale(archive: zipfile.ZipFile) -> str:
     return "word/document.xml"
 
 
-def _lignes_corps(flux) -> Iterator[str]:
+def _lignes_corps(flux, numeros: Numeros) -> Iterator[str]:
     from lxml import etree
 
     blocs = etree.iterparse(
@@ -430,7 +432,7 @@ def _lignes_corps(flux) -> Iterator[str]:
         parent = bloc.getparent()
         if parent is None or parent.tag != _CORPS:
             continue  # bloc imbriqué : lu avec le bloc du corps qui le contient
-        yield from _lignes_bloc(bloc)
+        yield from _lignes_bloc(bloc, numeros)
         # Bloc lu : libéré, avec tout ce qui le précède dans le corps.
         bloc.clear()
         while bloc.getprevious() is not None:
@@ -451,35 +453,35 @@ def _contenu(element) -> Iterator:
             yield enfant
 
 
-def _lignes_conteneur(conteneur) -> Iterator[str]:
+def _lignes_conteneur(conteneur, numeros: Numeros) -> Iterator[str]:
     """Lignes d'une cellule, d'une zone de texte ou d'un contenu de contrôle."""
     for bloc in _contenu(conteneur):
-        yield from _lignes_bloc(bloc)
+        yield from _lignes_bloc(bloc, numeros)
 
 
-def _lignes_bloc(bloc) -> Iterator[str]:
+def _lignes_bloc(bloc, numeros: Numeros) -> Iterator[str]:
     if bloc.tag == _PARAGRAPHE:
-        texte, zones = _texte_paragraphe(bloc)
+        numero, texte, zones = _paragraphe(bloc, numeros)
         if texte.strip():
-            yield texte
+            yield f"{numero} {texte.lstrip()}" if numero else texte
         for zone in zones:
-            yield from _lignes_conteneur(zone)
+            yield from _lignes_conteneur(zone, numeros)
     elif bloc.tag == _TABLEAU:
-        yield from _lignes_tableau(bloc)
+        yield from _lignes_tableau(bloc, numeros)
     elif bloc.tag == _CONTROLE:
         corps = bloc.find(_CONTENU_CONTROLE)
         if corps is not None:
-            yield from _lignes_conteneur(corps)
+            yield from _lignes_conteneur(corps, numeros)
     elif bloc.tag == _XML_PERSO:
-        yield from _lignes_conteneur(bloc)
+        yield from _lignes_conteneur(bloc, numeros)
 
 
-def _texte_paragraphe(paragraphe) -> Tuple[str, list]:
-    """(texte affiché du paragraphe, zones de texte qu'il porte)."""
+def _paragraphe(paragraphe, numeros: Numeros) -> Tuple[str, str, list]:
+    """(son numéro ou sa puce, son texte affiché, les zones de texte qu'il porte)."""
     morceaux: List[str] = []
     zones: list = []
     _parcourir(paragraphe, morceaux, zones)
-    return "".join(morceaux), zones
+    return numeros.devant(paragraphe), "".join(morceaux), zones
 
 
 def _parcourir(element, morceaux: List[str], zones: list) -> None:
@@ -507,7 +509,7 @@ def _parcourir(element, morceaux: List[str], zones: list) -> None:
             _parcourir(enfant, morceaux, zones)  # passage, lien, contrôle, insertion…
 
 
-def _lignes_tableau(tableau) -> Iterator[str]:
+def _lignes_tableau(tableau, numeros: Numeros) -> Iterator[str]:
     for ligne in _contenu(tableau):
         if ligne.tag != _LIGNE:
             continue
@@ -519,13 +521,13 @@ def _lignes_tableau(tableau) -> Iterator[str]:
             paragraphes: List[str] = []
             for bloc in _contenu(cellule):
                 if bloc.tag == _PARAGRAPHE:
-                    texte, zones = _texte_paragraphe(bloc)
-                    if texte.strip():
-                        paragraphes.append(texte.strip())
+                    numero, texte, zones = _paragraphe(bloc, numeros)
+                    if texte.strip() or numero not in ("", "-"):        # une case où Word n'écrit qu'un numéro : « 1 | Gros œuvre »
+                        paragraphes.append(f"{numero} {texte.strip()}".strip())
                     for zone in zones:
-                        a_la_suite.extend(_lignes_conteneur(zone))
+                        a_la_suite.extend(_lignes_conteneur(zone, numeros))
                 elif bloc.tag == _TABLEAU:
-                    a_la_suite.extend(_lignes_tableau(bloc))
+                    a_la_suite.extend(_lignes_tableau(bloc, numeros))
             if paragraphes:
                 cellules.append(paragraphes)
         yield from rangee(cellules)

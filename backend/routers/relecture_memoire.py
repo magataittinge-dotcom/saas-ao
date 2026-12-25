@@ -10,7 +10,8 @@ from models.organization import Organization
 from models.project import TYPE_ADDITIF, types_portant
 from models.user import User
 from routers.auth import get_auth_user
-from services import additifs
+from routers.memoire import longueur_du_memoire
+from schemas.export import LongueurMemoire
 from services.ai.dtu_autorises import regle_dtu
 from services.checklist_builder import lignes_du_dossier
 from services.exigences import exigences_pour_memoire
@@ -50,6 +51,15 @@ def _source_criteres(db: Session, project) -> dict | None:
             "excerpt": source.get("excerpt")}
 
 
+def _source_limite(limite: dict | None) -> dict | None:
+    """Où le dossier fixe la longueur, écrit comme la source des autres lignes de la relecture."""
+    source = limite and limite["source"]
+    if not source:
+        return None
+    return {"type": "exigence", "id": source["id"]} if source["type"] == "exigence" else {
+        "type": "champ", "document": source["document"], "page": source["page"], "excerpt": source["extrait"]}
+
+
 @router.get("/{project_id}/memoire/relecture")
 @limiter.limit("30/minute")
 def relire_mon_memoire(
@@ -69,21 +79,19 @@ def relire_mon_memoire(
 
     pieces = [{"type": i.document_type_required, "source": _source_exigence(i)} for i in lignes_du_dossier(db, project.id)]
     lues = exigences_pour_memoire(db, project)
-    exigences = [
-        {"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}}
-        for e in additifs.d_abord(lues, docs)
-    ]
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
+    longueur = longueur_du_memoire(project, memoire, org, db, lues)
     relecture = relire_memoire(
         memoire.content_json,
         criteres=project.criteres_jugement,
         source_criteres=_source_criteres(db, project),
         pieces=pieces,
         dtu_autorises=regle.numeros(),
-        exigences=exigences,
+        depassement=longueur["depassement"],
+        source_limite=_source_limite(longueur["limite_pages"]),
         raison_sociale_vide=not nom_entreprise_effectif(org, db),
     )
-    corps = relecture.en_dict()
+    corps = {**relecture.en_dict(), **LongueurMemoire(**longueur).model_dump()}
     corps["exigences"] = _exigences_reliees(memoire.content_json, lues, docs)   # B4
     return corps
 

@@ -10,7 +10,7 @@ Prouvé ici, sans aucun appel réel (faux flux du SDK) :
 2. Analyse (`dce_analyzer._sync_call`) : la tentative coupée laisse une ligne « <étape>_interrompu » dans la collecte,
    puis la tentative réussie la sienne ; une erreur rendue AVANT le démarrage (429 à l'ouverture) ne laisse rien.
 3. La garde de coût 1c voit la tentative coupée : plafond dépassé par elle seule, la tentative suivante ne part pas.
-4. Mémoire (`memoire_generator._sync_call_segment`) : même relevé sur une partie coupée puis réussie.
+4. Mémoire (`memoire_generator._appeler`) : même relevé sur une partie coupée puis réussie.
 5. Import d'un ancien mémoire : même relevé, que la route inscrit dans `couts_ia`.
 """
 import json
@@ -22,6 +22,7 @@ import pytest
 
 from services import garde_cout, jetons
 from services.ai import appels, dce_analyzer, memoire_generator, memoire_importer, modeles
+from services.ai.memoire_appels import PREAMBULE, Appel
 
 _REQUETE = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
 REPONSE_ANALYSE = json.dumps({"requirements": [], "criteres_jugement": [], "infos_marche": {}})
@@ -206,9 +207,9 @@ def test_garde_arrete_avant_la_tentative_suivante(monkeypatch):
 def test_memoire_partie_coupee_puis_reussie(monkeypatch):
     client = _ClientScenarise([_FluxCoupe(["x" * 300]), _FluxComplet('{"preambule": "Texte."}')])
     monkeypatch.setattr(memoire_generator.anthropic, "Anthropic", lambda **kw: client)
-    generateur = memoire_generator.MemoireGenerator()
+    prompt = memoire_generator._PromptMemoire("Compétences.", "Entreprise.", "DCE.", None)
     with jetons.collecter() as collecte:
-        generateur._sync_call_segment("Compétences.", "Entreprise.", "DCE.", "preambule", None)
+        memoire_generator.MemoireGenerator()._appeler(prompt, Appel(PREAMBULE, (PREAMBULE,), "Écris."))
     assert client.appels == 2
     modele = modeles.modele_pour("MODELE_REDACTION")
     assert [m for m, _ in collecte] == [modele, modele]

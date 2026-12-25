@@ -8,9 +8,14 @@ le Word et dans le PDF.
 Contenu entièrement inventé, au format de ce que produit l'IA.
 """
 import io
+import json
+from pathlib import Path
 
+import pytest
 from docx import Document
+from docx.oxml.ns import qn
 
+from services import memoire_markdown as md
 from services.docx_exporter import build_memoire_docx
 
 TABLEAU_EFFECTIFS = """\
@@ -81,7 +86,12 @@ def test_tableau_markdown_devient_un_vrai_tableau_word():
     assert [c.text for c in t.rows[2].cells] == ["Gros œuvre", "8", "6 semaines"]
     xml = t._tbl.xml
     assert "w:tblHeader" in xml          # en-tête répété sur chaque page
-    assert xml.count("w:cantSplit") == 4  # lignes non coupées
+    assert xml.count("w:cantSplit") == 3  # une page ne coupe pas une rangée ; l'en-tête, non dit insécable, tient à la suivante
+    assert all(p.paragraph_format.keep_with_next and p.paragraph_format.keep_together for c in t.rows[0].cells for p in c.paragraphs)
+    # entre les deux premières rangées, le filet est celui du haut de la deuxième (pourquoi : test_tableaux_dans_le_pdf.py)
+    def filet(rangee, cote):
+        return {(e.get(qn("w:val")), e.get(qn("w:color"))) for tc in t.rows[rangee]._tr.tc_lst for e in tc.iter(qn(f"w:{cote}")) if e.getparent().tag == qn("w:tcBorders")}
+    assert filet(1, "bottom") == {("nil", None)} and filet(2, "top") == {("single", "D1D5DB")} and not filet(3, "top")
     # le gras d'une cellule est un vrai gras
     assert any(r.bold for r in t.rows[2].cells[1].paragraphs[0].runs)
 
@@ -97,6 +107,36 @@ def test_titres_markdown_en_styles_natifs():
     niveau = lambda nom: int(styles[nom].split()[-1])  # noqa: E731
     assert niveau("Nos spécialités") > 2 and niveau("Phase de préparation") > 2
     assert niveau("Contrôle des supports") > niveau("Phase de préparation")
+
+
+REDITS = json.loads((Path(__file__).parent / "fixtures" / "titres_redits.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("cas", REDITS, ids=[c["cas"] for c in REDITS])
+def test_un_titre_redit_en_tete_n_est_pas_imprime_deux_fois(cas):
+    """Les mêmes exemples que l'écran (``frontend/tests/memoire-affichage.test.ts``)."""
+    lus = md.sous_titre(md.analyser(cas["texte"]), *cas["titres"])
+    assert lus == md.sous_titre(md.analyser(cas["texte"] if cas["reste"] is None else cas["reste"]))
+
+
+@pytest.mark.parametrize("niveaux, rangs", [
+    ([3, 3], [1, 1]), ([2, 3, 4], [1, 2, 3]), ([1, 4], [1, 2]), ([3, 2, 3, 5], [1, 1, 2, 3]), ([4, 1, 4], [1, 1, 2]), ([], [])])
+def test_les_intertitres_descendent_d_un_rang_a_la_fois(niveaux, rangs):
+    texte = "Bonjour.\n" + "\n".join(f"{'#' * n} Titre {i}\nTexte." for i, n in enumerate(niveaux))
+    assert [b.niveau for b in md.sous_titre(md.analyser(texte), "1. Méthode") if isinstance(b, md.Titre)] == rangs
+
+
+def test_le_word_n_ecrit_qu_un_titre_par_partie_et_ne_saute_aucun_niveau():
+    """Tel que l'IA écrit aujourd'hui : « ### Préambule » sous « PRÉAMBULE », et des « ### » pour seuls intertitres."""
+    doc = Document(io.BytesIO(build_memoire_docx({
+        "preambule": "# MÉMOIRE TECHNIQUE\n\n### Préambule\n\nBonjour.",
+        "partie_a": {"implantation": "# PARTIE A — PRÉSENTATION GÉNÉRALE\n\n## A.1 — Implantation géographique et proximité\n\nÀ dix kilomètres.\n\n"
+                                     "### Le siège\n\nÀ Reims."},
+        "partie_c": {"effectifs": "### Encadrement\n\nUn chef.\n\n### Par phase\n\nHuit.\n\n#### Finitions\n\nDeux."},
+    }, "École", "Exemple BTP")))
+    assert [(int(p.style.name[-1]), p.text) for p in doc.paragraphs if p.style.name.startswith("Heading")] == [
+        (1, "PRÉAMBULE"), (1, "PARTIE A — PRÉSENTATION GÉNÉRALE"), (2, "1. Implantation géographique"), (3, "Le siège"),
+        (1, "PARTIE C — MÉTHODOLOGIE MISE EN ŒUVRE"), (2, "2. Effectifs dédiés au chantier"), (3, "Encadrement"), (3, "Par phase"), (4, "Finitions")]
 
 
 def test_listes_puces_et_numerotees():

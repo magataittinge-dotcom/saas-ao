@@ -2,9 +2,9 @@ import { Plus } from 'lucide-react'
 import { Bouton } from '@/components/ui/bouton'
 import { TITRES_PARTIES_PLAN, type PartiePlan } from '@/lib/planMemoire'
 
-/** « PARTIE B — PRÉSENTATION… » → « Partie B » : le rattachement de la partie, en peu de place. */
-function etiquette(partie: PartiePlan['partie']): string {
-  return `Partie ${TITRES_PARTIES_PLAN[partie].charAt(7)}`
+/** Où la partie ira : son chapitre, ou « Partie B » (« PARTIE B — PRÉSENTATION… », en peu de place). */
+function etiquette(partie: PartiePlan): string {
+  return partie.chapitre?.titre ?? `Partie ${TITRES_PARTIES_PLAN[partie.partie].charAt(7)}`
 }
 
 /**
@@ -22,7 +22,7 @@ export default function PartieHabituelle({ partie, onAjouter }: { partie: Partie
     >
       <p className="min-w-0 flex-1 break-words text-sm text-fg">
         <span className="font-medium">{nom}</span>
-        <span className="text-fg-3"> · {etiquette(partie.partie)}</span>
+        <span className="text-fg-3"> · {etiquette(partie)}</span>
       </p>
       <Bouton variante="discret" onClick={onAjouter} aria-label={`Ajouter au plan : ${nom}`}>
         <Plus aria-hidden /> Ajouter

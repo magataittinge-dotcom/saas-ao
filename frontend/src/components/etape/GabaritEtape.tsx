@@ -10,7 +10,8 @@ import { useAideEtape, type AideEtape } from './aideEtape'
  *     UNE ligne qui dit à quoi elle sert, le bouton « ? » (A4) et l'action de l'étape à droite ;
  *  2. `message` : ce qui vient d'arriver (une erreur, un échec), UNE fois, ici, jamais aussi dans la barre du bas ;
  *  3. le résumé : une bande de cases (`BandeResume`) ;
- *  4. les sections, sur toute la largeur (`SectionEtape`) ;
+ *  4. les sections, sur toute la largeur (`SectionEtape`) ; `panneau`, la pièce ouverte par « Voir dans le dossier », se pose
+ *     à leur droite et suit le défilement : on lit le passage sans quitter la ligne qui le cite (feuille du bas sous 1024 px) ;
  *  5. la barre d'action du bas (`BarreEtape`), facultative.
  *
  * Une seule action principale par écran (P1) : quand `barre` est fournie, c'est elle qui porte l'action principale au
@@ -21,7 +22,7 @@ import { useAideEtape, type AideEtape } from './aideEtape'
  * sigles de lib/lexique.ts). Ni bulle flottante, ni visite guidée, ni lien d'aide. L'aide vient de `aide`, sinon de la
  * page de l'AO (aideEtape.tsx, une entrée par étape).
  */
-export function GabaritEtape({ titre, utilite, actionPrincipale, actionsSecondaires, message, resume, barre, aide, children, className }: {
+export function GabaritEtape({ titre, utilite, actionPrincipale, actionsSecondaires, message, resume, barre, panneau, aide, children, className }: {
   titre: string
   utilite: string
   actionPrincipale?: ReactNode
@@ -30,6 +31,7 @@ export function GabaritEtape({ titre, utilite, actionPrincipale, actionsSecondai
   message?: ReactNode
   resume?: ReactNode
   barre?: ReactNode
+  panneau?: ReactNode
   aide?: AideEtape
   children?: ReactNode
   className?: string
@@ -80,7 +82,12 @@ export function GabaritEtape({ titre, utilite, actionPrincipale, actionsSecondai
       )}
       {message && <div data-message-etape="">{message}</div>}
       {resume}
-      {children && <div className="space-y-8">{children}</div>}
+      {children && (
+        <div className="flex min-w-0 items-start gap-8">
+          <div className="min-w-0 flex-1 space-y-8">{children}</div>
+          {panneau}
+        </div>
+      )}
       {barre}
     </div>
   )

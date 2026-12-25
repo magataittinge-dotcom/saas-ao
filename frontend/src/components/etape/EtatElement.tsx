@@ -10,8 +10,8 @@ const ETATS: Record<EtatPiece, { texte: string; icone: LucideIcon; classe: strin
 }
 
 export interface SourceEtat {
-  /** « RC · page 4 » : la pièce et la page d'où vient l'élément. */
-  libelle: string
+  /** « RC · page 4 » : la pièce et la page d'où vient l'élément ; null quand l'écran l'a déjà dit plus haut : le lien suffit. */
+  libelle: string | null
   /** Ouvre le passage dans le dossier. Sans cette fonction, seule la source est écrite. */
   onVoir?: () => void
 }
@@ -33,7 +33,7 @@ export function EtatElement({ etat, source, className, texte, perimee }: { etat:
       </span>
       {source && (
         <span className="inline-flex flex-wrap items-center gap-x-2">
-          <span>Source : {source.libelle}</span>
+          {source.libelle && <span>Source&nbsp;: {source.libelle}</span>}
           {source.onVoir && (
             <button
               type="button"

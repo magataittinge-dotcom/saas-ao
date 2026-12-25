@@ -12,7 +12,7 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
 from docx.oxml import OxmlElement, parse_xml
-from docx.oxml.ns import nsdecls
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm
 
 from .texte import nettoyer
@@ -46,11 +46,51 @@ def inserer_svg_png(paragraphe, svg: str | bytes, png: bytes, largeur_cm: float,
     return forme
 
 
+def corps_de_la_marque(p, taille: float):
+    """La marque de fin de paragraphe d'une cellule, au corps de son texte. À celui du document, elle rehausse dans Word la
+    dernière ligne de la cellule, et fait toute la hauteur d'une cellule vide."""
+    v = round(taille * 2)
+    p._p.get_or_add_pPr().append(parse_xml(f'<w:rPr {nsdecls("w")}><w:sz w:val="{v}"/><w:szCs w:val="{v}"/></w:rPr>'))
+
+
+def tenir_les_rangees(table):
+    """L'en-tête se répète en haut de chaque page, et une page ne coupe pas une rangée.
+
+    LibreOffice, qui fait le PDF, perdait toute la suite du tableau quand l'en-tête insécable, ou la première rangée, tenait au bas d'une
+    page sans son filet du bas mais pas avec. L'en-tête n'est donc pas dit insécable (ses paragraphes le sont, pour Word), et le filet
+    sous la première rangée est celui du haut de la deuxième : `tests/test_tableaux_dans_le_pdf.py`."""
+    entete, *rangees = table.rows
+    entete._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+    for cellule in entete.cells:
+        for p in cellule.paragraphs:
+            p.paragraph_format.keep_with_next = p.paragraph_format.keep_together = True
+    for rangee in rangees:
+        rangee._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    if len(rangees) > 1:
+        filet = table._tbl.tblPr.find(qn("w:tblBorders")).find(qn("w:insideH"))
+        for tc in rangees[0]._tr.tc_lst:
+            _filet(tc, "bottom", {qn("w:val"): "nil"})
+        for tc in rangees[1]._tr.tc_lst:
+            _filet(tc, "top", filet.attrib)
+
+
+def _filet(tc, cote: str, traits) -> None:
+    """Le filet d'un côté d'une cellule, sauf si elle a déjà le sien."""
+    pr = tc.get_or_add_tcPr()
+    bords = pr.find(qn("w:tcBorders"))
+    if bords is None:
+        bords = OxmlElement("w:tcBorders")
+        pr.append(bords)
+    if bords.find(qn(f"w:{cote}")) is None:
+        filet = OxmlElement(f"w:{cote}")
+        filet.attrib.update(traits)
+        bords.append(filet)
+
+
 def ajouter_tableau(doc, tab: dict, legende: str | None = None):
-    """Tableau Word natif : en-tête colorée répétée d'une page à l'autre, lignes non coupées.
+    """Tableau Word natif : en-tête colorée répétée d'une page à l'autre.
     Le texte est celui des données saisies ; une seconde ligne (après « \\n ») est en gris."""
     from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.oxml.ns import qn
     from docx.shared import Pt, RGBColor
 
     entetes, lignes, largeurs = tab["entetes"], tab["lignes"], tab["largeurs_cm"]
@@ -65,12 +105,7 @@ def ajouter_tableau(doc, tab: dict, legende: str | None = None):
     marges = parse_xml(
         f'<w:tblCellMar {nsdecls("w")}><w:top w:w="50" w:type="dxa"/><w:left w:w="100" w:type="dxa"/>'
         f'<w:bottom w:w="50" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>')
-    look = tbl.tblPr.find(qn("w:tblLook"))        # ordre du schéma : bordures, marges, puis tblLook
-    for el in (bordures, marges):
-        if look is not None:
-            look.addprevious(el)
-        else:
-            tbl.tblPr.append(el)
+    tbl.tblPr.extend((bordures, marges))
 
     def remplir(cellule, texte, *, entete=False, largeur_cm=None):
         if largeur_cm:
@@ -78,6 +113,7 @@ def ajouter_tableau(doc, tab: dict, legende: str | None = None):
         p = cellule.paragraphs[0]
         p.paragraph_format.space_after = Pt(0)
         p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        corps_de_la_marque(p, 9)
         for i, morceau in enumerate(str(texte).split("\n")):
             if i:
                 p.add_run().add_break()
@@ -91,7 +127,7 @@ def ajouter_tableau(doc, tab: dict, legende: str | None = None):
                 run.font.color.rgb = RGBColor(0x5D, 0x6A, 0x79)
         if entete:
             # Mission finale DOCUMENTS : fond clair et texte foncé (lisible imprimé en noir et blanc) ; la
-            # couleur de l'entreprise devient le trait sous l'en-tête (ordre du schéma : tcBorders, puis shd).
+            # couleur de l'entreprise devient le trait sous l'en-tête.
             tc_pr = cellule._tc.get_or_add_tcPr()
             tc_pr.append(parse_xml(
                 f'<w:tcBorders {nsdecls("w")}><w:bottom w:val="single" w:sz="12" w:space="0" '
@@ -106,11 +142,7 @@ def ajouter_tableau(doc, tab: dict, legende: str | None = None):
             remplir(cells[i], v, largeur_cm=largeurs[i])
     for i, w in enumerate(largeurs):      # grille du tableau (LibreOffice lit tblGrid, pas les cellules)
         table.columns[i].width = Cm(w)
-    for k, row in enumerate(table.rows):
-        tr_pr = row._tr.get_or_add_trPr()
-        tr_pr.append(parse_xml(f'<w:cantSplit {nsdecls("w")}/>'))
-        if k == 0:
-            tr_pr.append(parse_xml(f'<w:tblHeader {nsdecls("w")}/>'))
+    tenir_les_rangees(table)
     if legende:
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER

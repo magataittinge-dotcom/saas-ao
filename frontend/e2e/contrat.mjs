@@ -63,8 +63,45 @@ export const DEPOSE = 'Le dossier est déposé'
 /** Le bouton de suite d'un écran : « Étape suivante : Lots » à l'ordinateur, « Suivant : Lots » dans la barre du bas au téléphone. */
 export const SUITE = { ordinateur: 'Étape suivante : ', telephone: 'Suivant : ' }
 
-/** La partie du mémoire que le parcours ouvre depuis le sommaire (plan type, partie A). */
-export const PARTIE_OUVERTE = '1. Implantation géographique'
+/** L'écran Plan quand le règlement donne les chapitres du mémoire, et ceux que donne le règlement inventé (dce_invente.py). Sources :
+ *  components/plan/{ChapitrePlan,AjouterPartie,ChangerDePlan,PartiePlanCarte}.tsx, routes/project/StepPlan.tsx. */
+export const PLAN = {
+  chapitres: ['Méthodologie', 'Moyens humains et matériels', 'Planning'],
+  titreDuChapitre: 'Titre du chapitre ',
+  ouverture: 'Texte du chapitre',
+  nouvellePartie: 'Titre de la nouvelle partie',
+  dansLeChapitre: 'Dans le chapitre',
+  nouveauChapitre: 'Un nouveau chapitre, à la fin',
+  ajouter: 'Ajouter',
+  actions: 'Actions : ',
+  monter: 'Monter',
+  descendre: 'Descendre',
+  supprimer: 'Supprimer',
+  prendreHabituel: 'Prendre le plan habituel',
+  suivreAcheteur: 'Suivre le plan de l’acheteur',
+  partieA: 'Partie A — Présentation générale',
+}
+
+/** Une phrase du dossier, ouverte depuis l'écran qui la cite : un panneau à côté (ordinateur), une feuille du bas (téléphone). */
+export const EXTRAIT = { voir: 'Voir dans le dossier', fermer: 'Fermer l’extrait du dossier', fermerTel: 'Fermer' }
+
+/** La longueur du mémoire : celle que limite le règlement inventé (dce_invente.py), puis celle que l'entreprise lui préfère. */
+export const LONGUEUR = {
+  titre: 'Longueur du mémoire',
+  champ: 'Pages au plus',
+  duDossier: 'Le dossier limite le mémoire à 20 pages, hors page de garde et sommaire.',
+  ignorer: 'Ne pas en tenir compte',
+  ignoree: 'Vous ne retenez pas la limite du dossier : 20 pages, hors page de garde et sommaire.',
+  reprendre: 'Reprendre celle du dossier',
+  choisie: 'Vous demandez 12 pages au plus ; le dossier en admet 20, hors page de garde et sommaire.',
+  piece: 'RC - Reglement de la consultation.pdf',
+  passage: 'est limité à 20 pages, hors page de garde et sommaire',
+  avantRedaction: 'Fixée dans votre plan, hors page de garde et sommaire',
+  redige: 'pour 12 au plus dans votre plan, hors page de garde et sommaire.',
+}
+
+/** La partie du mémoire que le parcours ouvre depuis le sommaire (chapitre 2 du plan que donne le règlement inventé). */
+export const PARTIE_OUVERTE = '2.1 Organigramme'
 
 /** Les deux champs demandés avant la rédaction (FormulaireMemoire). */
 export const CHAMPS_MEMOIRE = { ouvriers: 'Nombre d’ouvriers dédiés', delai: 'Délai estimé' }
@@ -138,8 +175,8 @@ export const PARCOURS_2 = {
   nouvelleVersion: 'Nouvelle version : ',
   pieceAjoutee: 'Pièce ajoutée : ',
   changementsAcheteur: 'Ce que l’acheteur a changé',
-  voirDansLeDossier: 'Voir dans le dossier',
-  fermerExtrait: 'Fermer l’extrait du dossier',
+  voirDansLeDossier: EXTRAIT.voir,
+  fermerExtrait: EXTRAIT.fermer,
   texteExact: 'Texte exact de la page 1 · ',
   dossierModifie: 'Dossier modifié',
   analyserDeNouveau: 'Analyser de nouveau',

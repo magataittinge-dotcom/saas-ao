@@ -25,7 +25,9 @@ import unicodedata
 from collections import Counter
 from typing import Any
 
-PARTIES = ("partie_a", "partie_b", "partie_c")
+from services.structure_memoire import MODELE, chapitre_de, parties_suivies
+
+PARTIES = tuple(MODELE)
 
 _MARQUE_PLACEHOLDER = "[SECTION À RÉGÉNÉRER"
 
@@ -102,6 +104,9 @@ _THEMES: dict[str, frozenset[str]] = {k: _racines(v) for k, v in {
 }.items()}
 
 
+_TITRES = {f"{partie}.{cle}": titre for partie, sections in MODELE.items() for cle, titre in sections}
+
+
 def _est_prix(nom: str) -> bool:
     n = _sans_accents(nom)
     return any(m in n for m in _PRIX)
@@ -153,16 +158,18 @@ def _racines_precises(nom: str) -> frozenset[str]:
 
 
 def _themes_du_memoire(contenu: Any) -> dict[str, frozenset[str]]:
-    """La table de thèmes du modèle, plus les parties ajoutées par le patron (plan suivi, ``_plan``) : leur thème est
-    fait des mots de leur titre. Sans plan : la table du modèle, telle quelle."""
-    plan = contenu.get("_plan") if isinstance(contenu, dict) else None
-    liste = plan.get("parties") if isinstance(plan, dict) else None
-    themes = dict(_THEMES)
-    if isinstance(liste, list):
-        for p in liste:
-            if isinstance(p, dict) and isinstance(p.get("sous_cle"), str) and str(p["sous_cle"]).startswith("ajout_"):
-                themes[f"{p.get('partie')}.{p['sous_cle']}"] = _racines_precises(str(p.get("titre") or ""))
-    return themes
+    """La table de thèmes du modèle, complétée par les titres du plan suivi : une partie ajoutée ou renommée parle aussi de ce que dit
+    son titre, la première d'un chapitre de l'acheteur, de ce que dit celui du chapitre. Dans l'ordre du document."""
+    themes: dict[str, frozenset[str]] = {}
+    ouverts: set[str] = set()
+    for p in parties_suivies(contenu) or ():
+        cle, chapitre = f"{p['partie']}.{p['sous_cle']}", chapitre_de(p)
+        titres = [p["titre"]] if p["titre"] != _TITRES.get(cle) else []
+        if chapitre and chapitre["id"] not in ouverts:
+            ouverts.add(chapitre["id"])
+            titres.append(chapitre["titre"])
+        themes[cle] = _THEMES.get(cle, frozenset()) | _racines_precises(" ".join(titres))
+    return themes | {cle: theme for cle, theme in _THEMES.items() if cle not in themes}
 
 
 def _sections_du_sous_critere(racines: frozenset[str], comptes: dict[str, Counter],

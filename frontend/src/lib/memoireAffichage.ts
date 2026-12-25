@@ -5,7 +5,7 @@
 //    (backend/services/docx_exporter.py, `_CONSIGNE_RE` et `_retirer_consignes` : même règle, même résultat) ; l'écran ne
 //    les montre pas non plus. Un « [À COMPLÉTER : … ] » n'en est pas une : il reste, surligné et compté.
 //  - `lireArbre` : un schéma tapé au clavier (« └── Directeur Travaux (…) ») redevient un arbre, que l'écran dessine.
-//  - `titreEnTete` : le titre que le texte d'une partie porte en première ligne, pour ne l'écrire qu'une fois.
+//  - `sansTitreRedit` : le titre d'une partie que son texte redit en première ligne, pour ne l'écrire qu'une fois.
 
 const CONSIGNE = new RegExp(
   String.raw`\[\s*(?:ici\s*:|l['’]organigramme(?![\p{L}\p{N}_])|(?:ins[ée]rer|ins[ée]rez|ajouter|ajoutez)(?![\p{L}\p{N}_])`
@@ -65,16 +65,57 @@ export function lireArbre(brut: string): NoeudArbre[] | null {
   return branches > 0 ? racines : null
 }
 
+export interface TitreDuTexte {
+  niveau: number
+  texte: string
+  /** Sa ligne : où elle commence, où commence la suivante. */
+  debut: number
+  fin: number
+}
+
+/** Les titres écrits dans un texte (« ## Moyens humains »), hors des schémas entre « ``` ». */
+export function titresDuTexte(texte: string): TitreDuTexte[] {
+  const titres: TitreDuTexte[] = []
+  let schema = false
+  let debut = 0
+  for (const ligne of texte.split('\n')) {
+    const fin = debut + ligne.length + 1
+    const m = /^ {0,3}(#{1,6})[ \t]/.exec(ligne)
+    if (ligne.trim().startsWith('```')) schema = !schema
+    else if (m && !schema) {
+      const dit = ligne.slice(m[0].length).replace(/[*_`#]/g, '').trim()
+      if (dit) titres.push({ niveau: m[1].length, texte: dit, debut, fin })
+    }
+    debut = fin
+  }
+  return titres
+}
+
+/** Les mots d'un titre, sans le numéro qui l'ouvre (« 2. », « II - », « B.1 — », « PARTIE C — ») ni les accents ni la casse. */
+const motsDuTitre = (titre: string): string[] => titre
+  .replace(/^\s*(?:(?:PARTIE|Partie)\s+)?(?:\d{1,2}|[IVX]{1,4}|[A-Z])(?:[.-](?:\d{1,2}|[IVX]{1,4}|[A-Z]))*\s*[.):–—-]?\s+/, '')
+  .normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+
+const MOTS_COURANTS = ['chanti', 'travau', 'dedie', 'dedies', 'marche', 'notre']
+const racines = (titre: string) => motsDuTitre(titre).filter((m) => m.length > 3).map((m) => m.slice(0, 6)).filter((r) => !MOTS_COURANTS.includes(r))
+
 /**
- * Le titre que le texte d'une partie porte en première ligne (« ## A.1 — Implantation géographique et proximité du
- * chantier ») et le texte sans cette ligne. L'écran écrit ce titre une fois, à la place du titre du plan, au lieu de
- * deux titres qui se suivent. Sans titre en tête (ou un titre qui porte un passage entre crochets) : `titre` est nul et
- * le texte est rendu tel quel.
+ * Le texte qui vient droit sous des titres déjà écrits (la section, son chapitre) : un titre qui les redit en première ligne
+ * n'est pas affiché. Ce sont les mêmes mots, ou bien un « # » ou un « ## » qui coiffe tout le texte et en partage un mot
+ * (« ## B.6 — Gestion des déchets : notre démarche » : l'IA titre ainsi la section qu'elle écrit). Un autre titre reste à sa
+ * place, comme un titre qui porte un passage entre crochets. Le Word suit la même règle : `sous_titre`,
+ * backend/services/memoire_markdown.py.
  */
-export function titreEnTete(texte: string): { titre: string | null; corps: string } {
-  const m = /^\s*#{1,3}[ \t]+([^\n]+?)[ \t]*#*[ \t]*(?:\n|$)/.exec(texte)
-  if (!m || /[[\]]/.test(m[1])) return { titre: null, corps: texte }
-  const titre = m[1].replace(/[*_`]/g, '').trim()
-  if (!titre) return { titre: null, corps: texte }
-  return { titre, corps: texte.slice(m[0].length).replace(/^\n+/, '') }
+export function sansTitreRedit(texte: string, ...titres: string[]): string {
+  let reste = texte
+  for (;;) {
+    const [premier, ...autres] = titresDuTexte(reste)
+    if (!premier || reste.slice(0, premier.debut).trim() || /[[\]]/.test(premier.texte)) return reste
+    const mots = motsDuTitre(premier.texte).join(' ')
+    const coiffe = premier.niveau <= 2 && autres.every((t) => t.niveau > premier.niveau)
+    const ditLaMemeChose = (titre: string) => mots === motsDuTitre(titre).join(' ')
+      || (coiffe && racines(titre).some((r) => racines(premier.texte).includes(r)))
+    if (!titres.some(ditLaMemeChose)) return reste
+    reste = reste.slice(premier.fin).replace(/^\n+/, '')
+  }
 }

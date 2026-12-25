@@ -6,7 +6,7 @@ le préfixe est ÉCRIT dans le cache (125 % du prix d'entrée), puis la sortie e
 
 - taille du préfixe : les jetons réels de la dernière génération, gardés dans le mémoire (`_generation_meta`) ;
   à défaut, une valeur typique mesurée sur les mémoires de Gueux (84 000 à 129 000 jetons) ;
-- sortie : la longueur actuelle de la sous-section × le ratio jetons/caractère mesuré sur sa partie ;
+- sortie : la longueur actuelle de la sous-section × le ratio jetons/caractère mesuré sur l'appel qui l'a écrite ;
 - prix : `services/couts_ia.py` (un seul endroit).
 """
 from __future__ import annotations
@@ -35,6 +35,12 @@ def _entier(valeur: Any) -> int:
         return 0
 
 
+def _a_ecrit(segment: dict, part: str, cle: str) -> bool:
+    """Cet appel de la dernière génération a-t-il écrit ``part.cle`` ? Un ancien mémoire ne garde que le nom de la partie."""
+    sections = segment.get("sections")
+    return f"{part}.{cle}" in sections if isinstance(sections, list) else segment.get("segment") == part
+
+
 def estimer(contenu: Any, part: str, cle: str, modele: str) -> dict:
     """Jetons et coût estimés pour refaire ``part.cle``. ``base`` = « reel » (jetons de la dernière génération)
     ou « typique » (aucun jeton gardé : ancien mémoire)."""
@@ -49,7 +55,7 @@ def estimer(contenu: Any, part: str, cle: str, modele: str) -> dict:
     texte = ((contenu or {}).get(part) or {}).get(cle) if isinstance(contenu, dict) else None
     caracteres = len(texte) if isinstance(texte, str) and not texte.lstrip().startswith(_MARQUE_PLACEHOLDER) else 0
     ratio = RATIO_JETONS_PAR_CARACTERE
-    propre = next((s for s in segments if s.get("segment") == part), None)
+    propre = next((s for s in segments if _a_ecrit(s, part, cle)), None)
     if propre and _entier(propre.get("chars")) > 0 and _entier(propre.get("output_tokens")) > 0:
         ratio = _entier(propre["output_tokens"]) / _entier(propre["chars"])
     jetons_sortie = math.ceil(max(caracteres, CARACTERES_MINIMUM) * ratio)

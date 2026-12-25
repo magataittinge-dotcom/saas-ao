@@ -155,7 +155,7 @@ async def proposer_voulu(request: Request, project_id: str, lot: LotAffiche = No
     par le petit modèle, depuis les exigences rattachées à la partie et Mon entreprise. Rien n'est enregistré : l'écran
     montre chaque proposition, l'utilisateur la prend ou non, et le texte pris suit le chemin d'aujourd'hui (champ
     `voulu` de la fiche, enregistré par PUT /plan-memoire, lu par le générateur sans changer son prompt)."""
-    from routers.plan_memoire import plan_du_lot
+    from services.plan_dossier import plan_du_lot
 
     project = get_owned_project(project_id, user.organization_id, db)
     lot = lot_de_la_demande(project, lot)

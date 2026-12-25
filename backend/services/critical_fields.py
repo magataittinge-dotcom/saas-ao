@@ -206,13 +206,6 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
     return _heure_ecrite(m) if m and m.start() - anchor_end < 30 else None
 
 
-_QUESTIONS_CTX = re.compile(
-    r'(?:questions|renseignements?\s+complementaires?|demandes?\s+de\s+renseignements?)'
-    r'[^.]{0,250}?(?:au\s+plus\s+tard\s+le|avant\s+le|jusqu\'?au)\s*'
-    r'(\d{1,2}[/.]\d{1,2}[/.]\d{4}|\d{1,2}(?:er)?\s+\w+\s+\d{4})',
-    re.DOTALL,
-)
-
 _PLAFOND_CTX = re.compile(
     r'(?:plafonn?\w*|plafond)[^.]{0,80}?(\d{1,2}(?:[.,]\d{1,2})?)\s*%',
     re.DOTALL,
@@ -227,7 +220,7 @@ _PENALITE_CTX = re.compile(
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs, remise, visite
+    from services import additifs, date_questions, remise, visite
     infos = infos_marche or {}
 
     # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
@@ -242,28 +235,20 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     elif raw_deadline:                                    # « courant mars »
         remise_value, remise_source = {"date": raw_deadline, "heure": None}, _locate_value(docs, raw_deadline)
 
-    # ── Date limite des questions : l'analyse d'abord si elle donne une vraie date ; sinon lecture du RC sans IA,
-    # y compris « N jours avant la date limite de remise » (calculée depuis la remise) ──────────────────────────────
-    questions_value = None
-    questions_source = None
+    # ── Date limite des questions : celle d'un additif, sinon celle du texte ; un jour que l'analyse donne et que le texte n'écrit pas ne compte pas ──
+    questions_value, questions_source = None, None
     raw_questions = infos.get("date_limite_questions")
-    parsed_raw = parse_french_date(raw_questions) if raw_questions else None
-    if parsed_raw:
-        questions_value = parsed_raw.isoformat()
-        questions_source = additifs.source(infos, "date_limite_questions") or _locate_value(docs, raw_questions)
-    else:
-        from services.date_questions import trouver_date_questions
+    dite = parse_french_date(raw_questions or "")
+    lu = additifs.date_des_questions(infos)
+    if lu is None:
         pieces = [(d.file_name, getattr(d, "extracted_text", None) or "")
                   for d in sorted(docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc") else 1)
                   if (getattr(d, "type", "") or "") in types_portant("rc", "ccap")]
-        remise_date = parse_french_date((remise_value or {}).get("date") or "")
-        lu = trouver_date_questions(pieces, remise_date)
-        if lu["statut"] == "trouvee" and lu["regle"] != "reponse_acheteur":   # la date de réponse de l'acheteur n'est pas la date limite des questions
-            questions_value = lu["date"]
-            questions_source = {"document": lu["document"], "page": None, "excerpt": lu["extrait"]}
-        elif raw_questions:
-            questions_value = raw_questions
-            questions_source = _locate_value(docs, raw_questions)
+        lu = date_questions.trouver_date_questions(pieces, parse_french_date((remise_value or {}).get("date") or ""), dite)
+    if lu["statut"] == "trouvee" and lu["regle"] != "reponse_acheteur":       # la date de réponse de l'acheteur n'est pas celle des questions
+        questions_value, questions_source = lu["date"], {"document": lu["document"], "page": None, "excerpt": lu["extrait"]}
+    elif raw_questions and not dite:                                          # « dix jours avant »
+        questions_value, questions_source = raw_questions, _locate_value(docs, raw_questions)
 
     # ── Visite de site : obligatoire si l'analyse, un additif ou le texte du dossier le dit ; la manquer fait écarter l'offre ──
     dite = infos.get("visite_site") or {}

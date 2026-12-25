@@ -206,6 +206,17 @@ def test_date_limite_des_questions_absente_a_verifier(client, db_session, test_o
     assert corps["statut"] == "a_verifier" and corps["date"] is None and corps["motif"]
 
 
+@pytest.mark.parametrize("jour,attendu", [("12/03/2027", ("trouvee", "2027-03-12", "17h00")), ("11/03/2027", ("a_verifier", None, None)),
+                                          (None, ("a_verifier", None, None))])
+def test_la_date_de_l_analyse_ne_s_affiche_que_si_le_reglement_l_ecrit(client, db_session, test_org, modele, jour, attendu):
+    _projet(db_session, test_org.id, infos={"date_limite_reponse": "2027-03-22", "date_limite_questions": jour}, docs=False)
+    db_session.add(ProjectDocument(project_id=PID, type="rc", file_url="x", file_name="RC-demo.pdf",
+                                   extracted_text="Le module d'échange avec l'acheteur ferme le vendredi 12 mars 2027 à 17h00."))
+    db_session.commit()
+    corps = client.get(f"/api/projects/{PID}/date-limite-questions").json()
+    assert (corps["statut"], corps["date"], corps["heure"]) == attendu and modele["appels"] == []
+
+
 # ── Retour de l'essai réel (2/11) : extraits partiels, faits déjà lus, page absente, réponse de l'acheteur ─────
 
 @pytest.mark.parametrize("question", [

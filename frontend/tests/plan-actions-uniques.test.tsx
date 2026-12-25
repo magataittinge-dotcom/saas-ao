@@ -62,5 +62,5 @@ test('Rédiger : « Passer à l’export » est le seul bouton principal (l’en
 test('« À couvrir » propose d’ajouter une partie pour le critère, dans la partie la plus proche', () => {
   const code = sansCommentaires(lire('src/routes/project/StepPlan.tsx'))
   assert.match(code, /Ajouter une partie pour ce critère/)
-  assert.match(code, /ajouter\(parties, c\.partie \?\? 'partie_c', c\.nom\)/)
+  assert.match(code, /ajouterEtOuvrir\(c\.chapitre \?\? c\.partie \?\? 'partie_c', c\.nom\)/)
 })

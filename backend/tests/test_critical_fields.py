@@ -267,6 +267,14 @@ def test_questions_deadline_unreadable_analysis_value_is_not_replaced_by_a_guess
     assert f["value"] == "dix jours avant"   # comportement d'avant conservé : la valeur brute de l'analyse, jamais une date inventée
 
 
+@pytest.mark.parametrize("jour,retenu", [("2027-03-12", "2027-03-12"), ("2027-03-11", None)])
+def test_un_jour_rendu_par_l_analyse_ne_vaut_que_si_le_dossier_l_ecrit(jour, retenu):
+    from services.critical_fields import build_critical_fields
+    rc = _Doc("RC-demo.pdf", "rc", "Le module d'échange avec l'acheteur ferme le vendredi 12 mars 2027 à 17h00.")
+    f = build_critical_fields({"date_limite_reponse": "2027-03-22", "date_limite_questions": jour}, [], [rc])["date_limite_questions"]
+    assert f["value"] == retenu and (f["source"] or {}).get("excerpt") == (retenu and rc.extracted_text)
+
+
 def test_la_reponse_de_l_acheteur_n_est_pas_la_date_limite_des_questions():
     from services.critical_fields import build_critical_fields
     rc = _Doc("RC-demo.pdf", "rc", "Une réponse sera adressée aux candidats six jours au plus tard avant la date limite de dépôt des plis.")

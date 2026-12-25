@@ -2,6 +2,7 @@
 import pytest
 
 from services import plan_memoire as pm
+from services.parties_annoncees import extraire_parties_attendues
 
 CRITERES = [
     {"nom": "Valeur technique", "poids": 60, "sous_criteres": [
@@ -66,7 +67,7 @@ TEXTE_RC = (
 
 
 def test_parties_attendues_par_le_rc_avec_leur_source():
-    att = pm.extraire_parties_attendues([{"texte": TEXTE_RC, "source": {"type": "champ", "document": "RC.pdf", "page": None}}])
+    att = extraire_parties_attendues([{"texte": TEXTE_RC, "source": {"type": "champ", "document": "RC.pdf", "page": None}}])
     assert [a["libelle"] for a in att] == [
         "La présentation de l'organisation du chantier", "Les moyens humains et matériels affectés",
         "Le plan d'assurance qualité environnementale du site"]
@@ -76,15 +77,15 @@ def test_parties_attendues_par_le_rc_avec_leur_source():
 
 def test_liste_a_lettres_et_phrase_sans_liste():
     t = "Le mémoire technique devra comporter : a) un planning détaillé ; b) la liste du matériel ; c) les références."
-    assert [a["libelle"] for a in pm.extraire_parties_attendues([{"texte": t, "source": {}}])] == [
+    assert [a["libelle"] for a in extraire_parties_attendues([{"texte": t, "source": {}}])] == [
         "Un planning détaillé", "La liste du matériel", "Les références"]
     # pas de liste : rien n'est inventé
-    assert pm.extraire_parties_attendues([{"texte": "Le mémoire technique comprendra des éléments.", "source": {}}]) == []
-    assert pm.extraire_parties_attendues([{"texte": "Les candidats remettent un mémoire.", "source": {}}]) == []
+    assert extraire_parties_attendues([{"texte": "Le mémoire technique comprendra des éléments.", "source": {}}]) == []
+    assert extraire_parties_attendues([{"texte": "Les candidats remettent un mémoire.", "source": {}}]) == []
 
 
 def test_partie_attendue_rattachee_ou_ajoutee():
-    att = pm.extraire_parties_attendues([{"texte": TEXTE_RC, "source": {"type": "champ", "document": "RC.pdf", "page": 7}}])
+    att = extraire_parties_attendues([{"texte": TEXTE_RC, "source": {"type": "champ", "document": "RC.pdf", "page": 7}}])
     plan = pm.proposer(CRITERES, att)
     ajouts = [p for p in plan if ".ajout_" in p["cle"]]
     # « plan d'assurance qualité environnementale » est rattaché à une partie existante ; « organisation du chantier » aussi ;
@@ -122,13 +123,11 @@ def test_validation_regroupe_a_b_c_sans_melanger_les_parties():
     assert [p["cle"] for p in sortie][:2] == ["partie_a.implantation", "partie_a.historique"]
 
 
-def test_un_seul_mot_en_commun_ne_rattache_pas_une_partie_annoncee():
-    """« Suivi connecté du chantier » ne devient pas « Interlocuteur dédié » parce qu'ils partagent « suivi » : il faut un mot
-    du titre de la partie ET du thème (ou deux mots du thème). Sinon, une partie nouvelle est proposée."""
-    assert pm.attendue_la_plus_proche("Un dispositif de suivi connecté du chantier") is None
-    assert pm.attendue_la_plus_proche("La gestion des déchets") == "partie_b.dechets"
-    att = [{"id": "att_aaaaaaaaaa", "libelle": "Un dispositif de suivi connecté du chantier", "source": {"document": "RC.pdf", "page": 7}},
-           {"id": "att_bbbbbbbbbb", "libelle": "La gestion des déchets", "source": {"document": "RC.pdf", "page": 7}}]
+def test_un_mot_courant_ne_rattache_pas_une_partie_annoncee():
+    """« Suivi connecté du chantier » ne devient pas « Interlocuteur dédié » parce qu'ils partagent « suivi » : une partie nouvelle
+    est proposée."""
+    att = [{"id": "att_aaaaaaaaaa", "libelle": "Un dispositif de suivi connecté du chantier", "numero": "", "source": {"document": "RC.pdf", "page": 7}},
+           {"id": "att_bbbbbbbbbb", "libelle": "La gestion des déchets", "numero": "", "source": {"document": "RC.pdf", "page": 7}}]
     plan = pm.proposer([], att)
     assert len(plan) == 26 and plan[-1]["attendue"] == "att_aaaaaaaaaa"
     v = pm.vue(plan, [], att, None)
@@ -139,7 +138,7 @@ def test_un_seul_mot_en_commun_ne_rattache_pas_une_partie_annoncee():
 def test_numeros_d_ajout_uniques_dans_tout_le_plan():
     """Les ancres du mémoire sont « sec-ajout_<n> » : deux parties ajoutées ne portent jamais le même numéro."""
     att = [{"id": "att_aaaaaaaaaa", "libelle": "Zorglub quantique", "source": {}},
-           {"id": "att_bbbbbbbbbb", "libelle": "Présentation de l'entreprise zorglub", "source": {}}]
+           {"id": "att_bbbbbbbbbb", "libelle": "Certificat de l'entreprise zorglub", "source": {}}]
     cles = [p["cle"] for p in pm.proposer([], att) if ".ajout_" in p["cle"]]
     assert len({c.split(".")[1] for c in cles}) == len(cles) == 2
     plan = pm.proposer([], [])
@@ -173,7 +172,7 @@ TEXTE_PUCES_CARRES = (
 
 
 def test_parties_annoncees_avec_puces_carrees_et_phrase_sur_plusieurs_lignes():
-    att = pm.extraire_parties_attendues([{"texte": TEXTE_PUCES_CARRES, "source": {"document": "RC.pdf", "page": None}}])
+    att = extraire_parties_attendues([{"texte": TEXTE_PUCES_CARRES, "source": {"document": "RC.pdf", "page": None}}])
     assert [a["libelle"] for a in att] == [
         "La présentation de l'entreprise et de son encadrement", "Les moyens humains et matériels affectés au chantier",
         "La méthodologie d'exécution des travaux"]
@@ -182,18 +181,18 @@ def test_parties_annoncees_avec_puces_carrees_et_phrase_sur_plusieurs_lignes():
 @pytest.mark.parametrize("puce", ["◼", "■", "▪", "●", "➢", "", "", "–", "•"])
 def test_toutes_les_puces_usuelles_des_pdf(puce):
     t = f"Le mémoire technique comprend :\n{puce} un planning détaillé ;\n{puce} la liste du matériel.\nSuite."
-    assert [a["libelle"] for a in pm.extraire_parties_attendues([{"texte": t, "source": {}}])] == ["Un planning détaillé", "La liste du matériel"]
+    assert [a["libelle"] for a in extraire_parties_attendues([{"texte": t, "source": {}}])] == ["Un planning détaillé", "La liste du matériel"]
 
 
 def test_le_dernier_element_ne_avale_pas_le_paragraphe_suivant():
     t = ("Le mémoire technique comprend :\n- le planning détaillé,\n- la liste du matériel affecté au chantier. "
          "Les candidats veillent à respecter les prescriptions ci-dessus, qui sont rappelées dans tout le document remis.")
-    assert [a["libelle"] for a in pm.extraire_parties_attendues([{"texte": t, "source": {}}])] == ["Le planning détaillé", "La liste du matériel affecté au chantier"]
+    assert [a["libelle"] for a in extraire_parties_attendues([{"texte": t, "source": {}}])] == ["Le planning détaillé", "La liste du matériel affecté au chantier"]
 
 
 def test_un_element_tres_long_est_coupe_a_la_fin_d_un_mot():
     long = "un descriptif détaillé des " + "moyens humains et matériels spécifiques " * 6
-    att = pm.extraire_parties_attendues([{"texte": f"Le mémoire technique comprend :\n- {long.strip()},\n- le planning.\nSuite.", "source": {}}])
+    att = extraire_parties_attendues([{"texte": f"Le mémoire technique comprend :\n- {long.strip()},\n- le planning.\nSuite.", "source": {}}])
     titre = att[0]["libelle"]
     assert len(titre) <= pm.MAX_TITRE and titre.endswith("…") and not titre[:-1].endswith(" ")
     assert titre[:-1].split(" ")[-1] in ("humains", "et", "matériels", "spécifiques", "des", "moyens")     # mot entier
@@ -213,10 +212,9 @@ def test_par_defaut_seules_les_parties_qui_servent_un_critere_sont_gardees():
 
 
 def test_par_defaut_une_partie_annoncee_par_le_rc_est_gardee_avec_sa_source():
-    att = [{"id": "att_ref", "libelle": "Les références de l'entreprise", "source": {"document": "RC.pdf", "page": 7}}]
+    att = [{"id": "att_ref", "libelle": "Les références de l'entreprise", "numero": "", "source": {"document": "RC.pdf", "page": 7}}]
     sans = {p["cle"]: p for p in pm.proposer([], [])}
-    cible = pm.attendue_la_plus_proche(att[0]["libelle"])
-    assert cible is not None
+    cible = "partie_a.references"
     plan = pm.proposer(CRITERES, att)
     par_cle = {p["cle"]: p for p in plan}
     assert par_cle[cible]["retiree"] is False
@@ -249,3 +247,39 @@ def test_remettre_une_partie_decochee_garde_un_plan_valide():
     retiree = next(p for p in plan if p["retiree"])
     retiree["retiree"] = False
     assert pm.valider(plan)          # le plan reste valide, la partie remise est gardée
+
+
+def _demande(id_: str, libelle: str, type_: str = "champ", document: str = "RC.pdf") -> dict:
+    return {"id": f"att_{id_ * 10}", "libelle": libelle, "numero": "", "source": {"type": type_, "document": document, "page": 7}}
+
+
+def _dits(plan: list[dict], annoncees: list[dict]) -> dict[str, list[str]]:
+    return {cle: [d["libelle"] for d in liste] for cle, liste in pm.demandes(plan, annoncees)[1].items()}
+
+
+@pytest.mark.parametrize("releve, gardee", [
+    (_demande("b", "Tri et évacuation des déchets", "exigence"), False),
+    (_demande("b", "Tri et évacuation des déchets", "exigence", "CCAP.pdf"), True),      # une autre pièce le demande : une demande de plus
+    (_demande("b", "Tri et évacuation des déchets", "champ"), True),                     # lue dans la pièce elle-même : jamais écartée
+])
+def test_ce_que_l_analyse_redit_d_une_piece_n_est_pas_dit_deux_fois(releve, gardee):
+    lue = _demande("a", "La gestion des déchets")
+    dits = _dits(pm.proposer([], [lue]), [lue, releve])
+    assert dits == {"partie_b.dechets": [lue["libelle"], *([releve["libelle"]] if gardee else [])]}
+
+
+def test_ce_que_l_analyse_releve_d_autre_dans_la_meme_piece_est_garde():
+    lue, releve = _demande("a", "La gestion des déchets"), _demande("b", "Le planning détaillé des travaux", "exigence")
+    assert _dits(pm.proposer([], [lue]), [lue, releve]) == {"partie_b.dechets": [lue["libelle"]], "partie_c.delai": [releve["libelle"]]}
+
+
+def test_une_demande_que_dit_deja_le_chapitre_n_est_pas_redite_par_sa_partie():
+    """Le chapitre « Gestion des déchets » est la demande : la partie qu'il contient ne la répète pas avec les mots de l'analyse."""
+    lue, releve = _demande("a", "Gestion des déchets"), _demande("b", "Tri et évacuation des déchets", "exigence")
+    plan = [{**p, "chapitre": {"id": lue["id"], "titre": lue["libelle"]}} for p in pm.proposer([], [])
+            if p["cle"] in ("partie_b.dechets", "partie_b.securite")]
+    assert _dits(plan, [lue, releve]) == {}
+    ailleurs = _demande("b", "Tri et évacuation des déchets", "exigence", "CCAP.pdf")
+    assert _dits(plan, [lue, ailleurs]) == {"partie_b.dechets": [ailleurs["libelle"]]}
+    autre_sujet = _demande("b", "La sécurité du chantier", "exigence")
+    assert _dits(plan, [lue, autre_sujet]) == {"partie_b.securite": [autre_sujet["libelle"]]}

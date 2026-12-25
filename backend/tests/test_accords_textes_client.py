@@ -72,7 +72,7 @@ PLURIEL_ENTRE_PARENTHESES = re.compile(r"[A-Za-zÀ-ÿ]\((?:s|e|es|x|le|ne|nes)\)
 EXCLUS_TEXTES_AU_MODELE = {
     "services/ai/prompts.py": "prompts système du pipeline (« renseigné(e) », « référence(s) ») : aucun prompt ne change",
     "services/ai/prompts_fonctions_c.py": "prompts des fonctions C1 à C4 (éteintes) : aucun prompt ne change",
-    "services/ai/memoire_generator.py": "le plan transmis au modèle (« sert le(s) sous-critère(s) ») : aucun prompt ne change",
+    "services/ai/memoire_appels.py": "le plan transmis au modèle (« sert le(s) sous-critère(s) ») : aucun prompt ne change",
 }
 DOSSIERS_HORS_CHAMP = {"tests", "alembic", "scripts", "venv", ".venv", "uploads", "node_modules", "__pycache__"}
 JOURNAUX = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}

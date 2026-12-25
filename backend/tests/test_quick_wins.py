@@ -87,6 +87,7 @@ def test_go_no_go_full_project_high_score(client, db_session, test_org):
                   is_reference=True)
         for i in range(4)
     ])
+    db_session.add(Reference(id="ref-elec", organization_id=test_org.id, intitule="Mairie", lot="ELECTRICITE", annee=2024, is_reference=True))
     db_session.add_all([
         ChecklistItem(id=f"ci-{i}", project_id="proj-full",
                       document_type_required=f"piece_{i}", status="present",
@@ -106,6 +107,8 @@ def test_go_no_go_full_project_high_score(client, db_session, test_org):
     body = resp.json()
     assert body["score"] >= 80
     assert body["verdict"] == "GO"
+    # « ELECTRICITE » contient « ite » : ce n'est pas une référence de façades.
+    assert body["breakdown"]["references"]["message"] == "4 références directement pertinentes"
 
 
 def test_go_no_go_blocks_cross_org(client, db_session):

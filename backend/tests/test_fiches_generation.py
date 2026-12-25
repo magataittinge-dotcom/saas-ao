@@ -149,6 +149,7 @@ def test_word_references_tableau_total_note_et_sections(db_session, entreprise):
     entete = [c.text for c in tableau.rows[0].cells]
     assert entete == ["N°", "CLIENT / DONNEUR D'ORDRE", "INTERVENTION", "CHANTIER ET TRAVAUX RÉALISÉS", "MONTANT HT"]
     assert "w:tblHeader" in tableau.rows[0]._tr.xml                          # en-tête répété à chaque page
+    assert len(tableau._tbl.tblPr.findall(f".//{qn('w:insideH')}")) == 1     # un seul filet par côté : le format n'en admet pas deux
     premiere = tableau.rows[1].cells
     assert premiere[0].text == "01" and premiere[1].text == "Ville de Reims"
     assert premiere[2].text.strip() == "EN DIRECT" and premiere[4].text == "18 000 € HT"

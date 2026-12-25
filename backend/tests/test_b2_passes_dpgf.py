@@ -459,13 +459,19 @@ def test_memoire_sans_tableur_brut_ni_piece_de_l_entreprise():
         _Doc(TYPE_AE, "AE.pdf", "AE-COMMUN"),
         _Doc("cctp", "CCTP.pdf", "CCTP-LOT"),
         _Doc("rc", "RC.pdf", "RC-TEXTE"),
+        _Doc("cadre_reponse", "Cadre rempli.docx", "CADRE-ENTREPRISE", entreprise=True),
+        _Doc("cadre_reponse", "Cadre.docx", "CADRE-ACHETEUR"),
     ]
     ouvrages = f"=== {dpgf.TITRE} ===\nEnduit gratté\tm2"
     texte = texte_dce_pour_memoire(docs, ouvrages)
-    for absent in ("DPGF-BRUTE", "BPU-BRUT", "TABLEUR-BRUT", "AE-SIGNE", "4321", "38.91", "9552"):
+    for absent in ("DPGF-BRUTE", "BPU-BRUT", "TABLEUR-BRUT", "AE-SIGNE", "CADRE-ENTREPRISE", "4321", "38.91", "9552"):
         assert absent not in texte
-    positions = [texte.index(m) for m in ("CCTP-LOT", "RC-TEXTE", "AE-COMMUN", dpgf.TITRE, "NOTICE-AUTRE")]
-    assert positions == sorted(positions)   # CCTP, RC, AE, ouvrages, puis le reste
+    positions = [texte.index(m) for m in ("CADRE-ACHETEUR", "CCTP-LOT", "RC-TEXTE", "AE-COMMUN", dpgf.TITRE, "NOTICE-AUTRE")]
+    assert positions == sorted(positions)   # cadre de mémoire, CCTP, RC, AE, ouvrages, puis le reste
+    assert "=== CADRE DE MÉMOIRE DE L'ACHETEUR — Cadre.docx ===\nCADRE-ACHETEUR" in texte
+    # un cadre très long ne prend pas la place du CCTP
+    long = texte_dce_pour_memoire([_Doc("cadre_reponse", "Cadre.docx", "c" * 9_000), _Doc("cctp", "CCTP.pdf", "t" * 60_000)])
+    assert (long.count("c" * 8_000), long.count("c" * 8_001)) == (1, 0) and "t" * 55_000 in long
 
 
 def test_le_job_memoire_passe_la_liste_des_ouvrages(client, db_session, projet, monkeypatch):

@@ -1,0 +1,144 @@
+{
+ "contenu": {
+  "preambule": "Notre engagement pour ce chantier.",
+  "partie_a": {
+   "organigramme": "Un conducteur de travaux et trois compagnons.",
+   "references": ""
+  },
+  "partie_b": {
+   "securite": "Un registre de sécurité est tenu sur place."
+  },
+  "partie_c": {
+   "materiels": "Une mini-pelle et deux échafaudages.",
+   "methodologie": "## Méthodologie d'exécution\n\nNous suivons trois phases.\n\n### Préparation\n\nVisite et piquetage.",
+   "delai": "Quatre mois.",
+   "ajout_1": "Une fiche par ouvrage."
+  },
+  "_plan": {
+   "parties": [
+    {
+     "partie": "partie_a",
+     "sous_cle": "organigramme",
+     "titre": "Équipe dédiée au chantier",
+     "numero": "1.1",
+     "chapitre": {
+      "id": "att_0000000001",
+      "titre": "Moyens humains et matériels",
+      "numero": "1"
+     }
+    },
+    {
+     "partie": "partie_c",
+     "sous_cle": "materiels",
+     "titre": "Matériel mis à disposition",
+     "numero": "1.2",
+     "chapitre": {
+      "id": "att_0000000001",
+      "titre": "Moyens humains et matériels",
+      "numero": "1"
+     }
+    },
+    {
+     "partie": "partie_c",
+     "sous_cle": "methodologie",
+     "titre": "Méthodologie d'exécution",
+     "numero": "",
+     "chapitre": {
+      "id": "att_0000000002",
+      "titre": "Méthodologie d'exécution",
+      "numero": "2"
+     }
+    },
+    {
+     "partie": "partie_b",
+     "sous_cle": "securite",
+     "titre": "Sécurité du chantier",
+     "numero": "2.1",
+     "chapitre": {
+      "id": "att_0000000002",
+      "titre": "Méthodologie d'exécution",
+      "numero": "2"
+     }
+    },
+    {
+     "partie": "partie_a",
+     "sous_cle": "references",
+     "titre": "Références",
+     "numero": "2.2",
+     "chapitre": {
+      "id": "att_0000000002",
+      "titre": "Méthodologie d'exécution",
+      "numero": "2"
+     }
+    },
+    {
+     "partie": "partie_c",
+     "sous_cle": "delai",
+     "titre": "Délais",
+     "numero": "4.1",
+     "chapitre": {
+      "id": "att_0000000003",
+      "titre": "Délais et qualité",
+      "numero": "4"
+     }
+    },
+    {
+     "partie": "partie_c",
+     "sous_cle": "ajout_1",
+     "titre": "Autocontrôles",
+     "numero": "4.2",
+     "chapitre": {
+      "id": "att_0000000003",
+      "titre": "Délais et qualité",
+      "numero": "4"
+     }
+    }
+   ]
+  }
+ },
+ "chapitres": [
+  [
+   "1. Moyens humains et matériels",
+   [
+    [
+     "partie_a.organigramme",
+     "1.1 Équipe dédiée au chantier"
+    ],
+    [
+     "partie_c.materiels",
+     "1.2 Matériel mis à disposition"
+    ]
+   ]
+  ],
+  [
+   "2. Méthodologie d'exécution",
+   [
+    [
+     "partie_c.methodologie",
+     ""
+    ],
+    [
+     "partie_b.securite",
+     "2.1 Sécurité du chantier"
+    ],
+    [
+     "partie_a.references",
+     "2.2 Références"
+    ]
+   ]
+  ],
+  [
+   "4. Délais et qualité",
+   [
+    [
+     "partie_c.delai",
+     "4.1 Délais"
+    ],
+    [
+     "partie_c.ajout_1",
+     "4.2 Autocontrôles"
+    ]
+   ]
+  ]
+ ]
+}

@@ -24,7 +24,8 @@ import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import { Squelette, SqueletteLignes } from '@/components/ui/squelette'
-import { ETAT_A_VERIFIER, ETAT_PRET, type VuePlan } from '@/lib/planMemoire'
+import { carteLimite, carteLongueur, resteDeLaPlace, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { ETAT_A_VERIFIER, ETAT_PRET, versLeDossier, type SourcePlan, type VuePlan } from '@/lib/planMemoire'
 import type { Project, MemoireTechnique, MemoireContent, Reference } from '@/types'
 import { referencesRetrouvees, sectionsBreves } from '@/lib/memoireControles'
 import { sectionsDuContenu, sommaireMemoire } from '@/lib/memoireSections'
@@ -51,15 +52,24 @@ const MEMOIRE_GEN_STEPS: StepDescriptor[] = [
 
 const TITRE = 'Rédiger le mémoire'
 
-/** Les cartes de l'écran de préparation : le plan suivi, le poids dans la note, ce que la rédaction décompte. */
-export function cartesPreparation(plan: VuePlan | null, techPct: number): CarteResume[] {
+/** Le plan que la rédaction suivra. Celui de l'acheteur l'est même sans validation, comme tout plan dont le mémoire a une limite de pages
+ *  (services/plan_dossier, `_plan_suivi`). */
+function cartePlan(plan: VuePlan | null): CarteResume {
+  if (!plan) return { libelle: 'Plan', valeur: 'Plan du modèle', detail: 'Le plan du modèle sera suivi.' }
+  const n = plan.resume.parties
+  const carte = { libelle: 'Plan', valeur: `${n} partie${n > 1 ? 's' : ''}`, etat: ETAT_A_VERIFIER }
+  if (plan.plan_acheteur && !plan.plan_acheteur.suivi) return { ...carte, detail: 'Votre plan ne suit pas celui que l’acheteur demande.' }
+  if (plan.valide) return { ...carte, etat: ETAT_PRET, detail: 'Plan validé\u00a0: la rédaction le suit.' }
+  const suite = plan.chapitres.length > 0 ? 'la rédaction suivra quand même ses chapitres'
+    : plan.limite_pages ? 'la rédaction suivra quand même ses parties' : 'le plan du modèle sera suivi'
+  return { ...carte, detail: `Plan non validé\u00a0: ${suite}.` }
+}
+
+/** Les cartes de l'écran de préparation : le plan et la longueur que la rédaction suivra, le poids dans la note, ce qu'elle décompte. */
+export function cartesPreparation(plan: VuePlan | null, techPct: number, voir?: (s: SourcePlan) => void): CarteResume[] {
   return [
-    plan
-      ? {
-        libelle: 'Plan', valeur: `${plan.resume.parties} parties`, etat: plan.valide ? ETAT_PRET : ETAT_A_VERIFIER,
-        detail: plan.valide ? 'Plan validé : la rédaction le suit.' : 'Plan non validé : le plan du modèle sera suivi.',
-      }
-      : { libelle: 'Plan', valeur: 'Plan du modèle', detail: 'Le plan du modèle sera suivi.' },
+    cartePlan(plan),
+    plan ? carteLimite(plan, voir) : { libelle: 'Longueur', valeur: 'Celle du plan' },
     techPct > 0
       ? { libelle: 'Poids dans la note', valeur: `${techPct} %`, detail: 'Pondération hors prix relevée dans le règlement.' }
       : { libelle: 'Poids dans la note', valeur: 'Non précisé', detail: 'Le règlement ne donne pas de pondération.' },
@@ -67,26 +77,17 @@ export function cartesPreparation(plan: VuePlan | null, techPct: number): CarteR
   ]
 }
 
-/** ~500 mots par page (même ordre de grandeur que la relecture et l'export). */
-export function pagesEstimees(contenu: MemoireContent | null): number {
-  if (!contenu) return 0
-  const textes = [contenu.preambule, ...Object.values(contenu.partie_a ?? {}), ...Object.values(contenu.partie_b ?? {}), ...Object.values(contenu.partie_c ?? {})]
-  const mots = textes.reduce((n, t) => n + (typeof t === 'string' ? t.split(/\s+/).filter(Boolean).length : 0), 0)
-  return Math.max(1, Math.round(mots / 500))
-}
-
 /**
  * Les cartes du mémoire rédigé : avancement, critères traités, parties à refaire, longueur. `passages` : le compte du
  * serveur (celui de l'Export) ; la carte « Rédaction » dit alors la même phrase que l'Export, mot pour mot.
  */
-export function cartesRedaction({ version, completionPct, rattachement, nbARefaire, pages, limite, passages }: {
+export function cartesRedaction({ version, completionPct, rattachement, nbARefaire, longueur, passages }: {
   version: number
   completionPct: number
   passages?: number | null
   rattachement: RattachementCriteres | undefined
   nbARefaire: number
-  pages: number
-  limite: number | null
+  longueur: CarteResume
 }): CarteResume[] {
   const total = rattachement?.sous_criteres.length ?? 0
   const traites = rattachement?.sous_criteres.filter((s) => s.traite).length ?? 0
@@ -108,9 +109,7 @@ export function cartesRedaction({ version, completionPct, rattachement, nbARefai
     nbARefaire > 0
       ? { libelle: 'Parties à refaire', valeur: String(nbARefaire), etat: ETAT_A_VERIFIER, detail: 'Marquées « À refaire » dans le sommaire.' }
       : { libelle: 'Parties à refaire', valeur: 'Aucune', rien: 'Aucune', etat: ETAT_PRET, detail: 'Toutes les parties sont rédigées.' },
-    limite
-      ? { libelle: 'Longueur', valeur: `environ ${pages} pages`, etat: pages <= limite ? ETAT_PRET : ETAT_A_VERIFIER, detail: `Limite du dossier : ${limite} pages.` }
-      : { libelle: 'Longueur', valeur: `environ ${pages} pages`, detail: 'Le dossier ne fixe pas de limite.' },
+    longueur,
   ]
 }
 
@@ -157,15 +156,13 @@ export default function StepMemoire({ project }: Props) {
   const { data: memoire, isLoading } = requeteMemoire
   const variables = saisie ?? variablesDuMemoire(memoire?.variables)
 
-  // « N passages à compléter avant le dépôt » et le nombre de pages : une seule source, les comptes du serveur que lit
-  // aussi l'Export (`memoire_info` du détail d'export, même calcul serveur), par leur lecture légère (le détail pesait
-  // 194 Ko pour ces deux nombres) ; la clé commence par celle du détail : ce qui le relit relit aussi les comptes. Elle part
-  // avec le mémoire, sans l'attendre (`null` sans mémoire). Sans réponse : pas de phrase des passages, et l'estimation
-  // locale des pages en attendant.
-  const { data: comptesExport } = useQuery({
+  // « N passages à compléter avant le dépôt » et la longueur : une seule source, les comptes du serveur que lit aussi
+  // l'Export (`memoire_info` du détail d'export, même calcul serveur), par leur lecture légère (le détail pesait
+  // 194 Ko pour ces quelques nombres) ; la clé commence par celle du détail : ce qui le relit relit aussi les comptes. Elle
+  // part avec le mémoire, sans l'attendre (`null` sans mémoire).
+  const { data: comptesExport, isError: comptesEnEchec } = useQuery({
     queryKey: ['export-detail', project.id, 'memoire-info'],
-    queryFn: async () => (await api.get<{ passages_a_completer: number; estimated_pages: number } | null>(`/projects/${project.id}/export/memoire-info`)).data,
-    select: (d) => ({ passages: d?.passages_a_completer ?? 0, pages: d?.estimated_pages ?? null }),
+    queryFn: async () => (await api.get<({ passages_a_completer: number } & LongueurMemoire) | null>(`/projects/${project.id}/export/memoire-info`)).data,
   })
 
   // Fetch profile stats
@@ -236,8 +233,8 @@ export default function StepMemoire({ project }: Props) {
     queryFn: async () => (await api.get<Reference[]>('/references')).data,
   })
   const breves = useMemo(
-    () => (displayContent ? sectionsBreves(displayContent, sectionsDuContenu(displayContent)) : []),
-    [displayContent],
+    () => (displayContent && resteDeLaPlace(comptesExport) ? sectionsBreves(displayContent, sectionsDuContenu(displayContent)) : null),
+    [displayContent, comptesExport],
   )
   const controleRefs = useMemo(
     () => (displayContent
@@ -444,7 +441,8 @@ export default function StepMemoire({ project }: Props) {
           actionsSecondaires={
             <Bouton variante="secondaire" onClick={() => navigate(`/projects/${project.id}/plan`)}>Voir le plan</Bouton>
           }
-          resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct)} />}
+          resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct, versLeDossier(source.ouvrir))} />}
+          panneau={source.panneau}
         >
           <SectionEtape titre="Ce que le règlement note" description={techPct > 0 && <>La pondération relevée dans le <Sigle code="RC" />, hors prix.</>}>
             <PoidsMemoire techPct={techPct} />
@@ -478,7 +476,6 @@ export default function StepMemoire({ project }: Props) {
             />
           </SectionEtape>
         </GabaritEtape>
-
       </>
     )
   }
@@ -545,8 +542,7 @@ export default function StepMemoire({ project }: Props) {
             libelle="Résumé du mémoire"
             cartes={cartesRedaction({
               version: memoire!.version, completionPct, rattachement, nbARefaire: Object.keys(etats ?? {}).length,
-              pages: comptesExport?.pages ?? pagesEstimees(displayContent), limite: plan?.limite_pages?.pages ?? null,
-              passages: comptesExport?.passages,
+              longueur: carteLongueur(comptesExport, comptesEnEchec, versLeDossier(source.ouvrir)), passages: comptesExport?.passages_a_completer,
             })}
           />
         }

@@ -29,6 +29,7 @@ import ControleFichiers from '@/components/project/ControleFichiers'
 import { estTableauDePrix } from '@/components/project/LigneARemplir'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
 import { enregistrerFichier, seLitDansUnOnglet } from '@/lib/fichierPiece'
+import { nbPages, type LongueurMemoire } from '@/lib/longueurMemoire'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { useMedia } from '@/hooks/useMedia'
@@ -60,11 +61,10 @@ interface ProjectDocumentExportItem {
   pdf_preview_url: string | null
 }
 
-interface MemoireExportInfo {
+interface MemoireExportInfo extends LongueurMemoire {
   version: number
   generated_at: string
   sections_count: number
-  estimated_pages: number
   passages_a_completer: number
 }
 
@@ -346,7 +346,8 @@ export default function StepExport({ project }: Props) {
   ))
 
   // ── Barre du bas : l'état du dossier ; au téléphone, l'action de l'écran (au pouce).
-  const etatDossier = ligneEtatDossier({ pieces: comptes, tableaux, memoire: !mem ? 'à rédiger' : passages ? 'à compléter' : null })
+  const resteDuMemoire = mem ? [passages && 'à compléter', mem.depassement && 'à resserrer'].filter(Boolean).join(' et ') : 'à rédiger'
+  const etatDossier = ligneEtatDossier({ pieces: comptes, tableaux, memoire: resteDuMemoire })
   const bottomBar = (
     <BarreEtape className="justify-between gap-3">
       <BilanBarre bureau={<p role="status" className="text-sm text-fg-2">{etatDossier}</p>} />
@@ -400,7 +401,7 @@ export default function StepExport({ project }: Props) {
           // et la liste le disent) ; les passages à compléter se lisent dans la section du mémoire, à côté de ses boutons.
           ...cartesPieces(piecesVisibles, echeance).filter((c) => c.valeur !== '0')
             .map((c) => ({ ...c, rien: 'Aucune' as const, etat: c.libelle === 'À joindre' ? 'neutre' as const : c.etat })),
-          { libelle: 'Mémoire technique', valeur: mem ? `${mem.estimated_pages} pages` : 'À rédiger', etat: mem && !passages ? 'pret' as const : 'a-verifier' as const,
+          { libelle: 'Mémoire technique', valeur: mem ? nbPages(mem.pages) : 'À rédiger', etat: resteDuMemoire ? 'a-verifier' as const : 'pret' as const,
             detail: mem ? `Version ${mem.version}, rédigée le ${jourCourtParis(mem.generated_at)}` : undefined },
           ...cartePrix(tableaux),
         ]} />}
@@ -451,9 +452,11 @@ export default function StepExport({ project }: Props) {
                 <div className="min-w-0 flex-1 basis-64">
                   <p className="text-sm font-medium text-fg">Mémoire technique, version {mem.version}</p>
                   <p className="mt-0.5 text-sm text-fg-2">
-                    {mem.estimated_pages} pages, {mem.sections_count} sections · rédigé le {jourCourtParis(mem.generated_at)}
+                    {nbPages(mem.pages)}, {mem.sections_count} sections · rédigé le {jourCourtParis(mem.generated_at)}
                   </p>
-                  <EtatElement etat={passages ? 'a-verifier' : 'pret'} texte={passages ?? undefined} className="mt-1.5" />
+                  {passages && <EtatElement etat="a-verifier" texte={passages} className="mt-1.5" />}
+                  {mem.depassement && <EtatElement etat="a-verifier" texte={mem.depassement} className="mt-1.5" />}
+                  {!resteDuMemoire && <EtatElement etat="pret" className="mt-1.5" />}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {formatsMemoire()}

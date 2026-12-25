@@ -206,7 +206,7 @@ def test_export_ne_donne_jamais_le_nom_de_l_acheteur_a_la_carte(monkeypatch):
         lots_detectes=None, lots_suivis=None,
         infos_marche={"maitre_ouvrage": "Commune de GUEUX"}, organization_id="o",
     )
-    memoire = SimpleNamespace(content_json={}, variables={}, lot="")
+    memoire = SimpleNamespace(content_json={"partie_a": {"implantation": "Notre siège."}}, variables={}, lot="")
     org = SimpleNamespace(name="ENTREPRISE TEST", address=SIEGE, logo_url=None, siret=None)
     rm.build_project_memoire_docx(projet, memoire, org, db=None)
     assert vus == [(SIEGE, None)]
@@ -214,6 +214,17 @@ def test_export_ne_donne_jamais_le_nom_de_l_acheteur_a_la_carte(monkeypatch):
                                                "extrait": f"Les travaux ont lieu au {CHANTIER}."}}
     rm.build_project_memoire_docx(projet, memoire, org, db=None)
     assert vus[-1] == (SIEGE, CHANTIER)
+
+
+def test_un_memoire_sans_la_partie_implantation_ne_demande_pas_la_carte(monkeypatch):
+    """Elle ne s'y dessinerait pas : un plan peut ne pas garder cette partie."""
+    import routers.memoire as rm
+    monkeypatch.setattr(rm, "generate_location_map", lambda *a, **k: pytest.fail("la carte est demandée à l'IGN"))
+    projet = SimpleNamespace(id="p", name="AO", maitre_ouvrage=None, selected_lot=None, selected_lot_name=None, lots_detectes=None,
+                             lots_suivis=None, infos_marche=None, organization_id="o")
+    org = SimpleNamespace(name="ENTREPRISE TEST", address=SIEGE, logo_url=None, siret=None)
+    for contenu in ({"partie_a": {"historique": "Fondée en 1999."}}, {"partie_a": {"implantation": " "}}, {}):
+        rm.build_project_memoire_docx(projet, SimpleNamespace(content_json=contenu, variables={}, lot=""), org, db=None)
 
 
 def test_plus_aucune_trace_de_google_dans_le_service():

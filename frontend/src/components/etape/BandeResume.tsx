@@ -124,10 +124,10 @@ export function BandeResume({ cartes, libelle = 'Résumé de l’étape', classN
         const pastille = c.etat && c.etat !== 'neutre' && valeurDeCase(c.valeur) !== null && valeurDeCase(c.valeur) !== 0 ? PASTILLE[c.etat] : null
         return (
           <CaseResume key={c.libelle} etiquette={c.libelle} valeur={valeurDeCase(c.valeur)} rien={c.rien ?? 'Aucun'} precision={c.detail}
-            etat={pastille ? <PastilleEtat sens={pastille.sens}>{pastille.texte}</PastilleEtat> : undefined}>
+            etat={pastille ? <PastilleEtat sens={pastille.sens}>{pastille.texte}</PastilleEtat> : undefined}
+            action={c.source && <SourceCarte source={c.source} />}>
             {c.designation && <DesignationCarte texte={c.designation} />}
             {c.jauge && <Jauge libelle={c.libelle} {...c.jauge} />}
-            {c.source && <SourceCarte source={c.source} />}
           </CaseResume>
         )
       })}

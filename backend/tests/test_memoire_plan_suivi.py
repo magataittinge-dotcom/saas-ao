@@ -13,6 +13,7 @@ from models.organization import Organization
 from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
 from models.reference import Reference
+from models.team_member import TeamMember
 from services import plan_memoire as pm
 from services.docx_exporter import build_memoire_docx, compter_passages_a_completer
 from services.memoire_criteres import rattacher
@@ -162,6 +163,11 @@ def _joindre():
             t.join(timeout=30)
 
 
+def _dans(plan, cle):
+    """Ce que le plan passé au générateur dit d'une section."""
+    return next(p for p in plan if p["sous_cle"] == cle)
+
+
 def _faux_refaire(monkeypatch):
     import routers.memoire as memoire_mod
     appels = []
@@ -179,7 +185,7 @@ def test_refaire_une_partie_ajoutee_reprend_son_titre_du_plan_suivi(client, db_s
     r = client.post(f"/api/projects/{PID}/memoire/sections/partie_c/ajout_1/refaire")
     assert r.status_code == 200, r.text
     _joindre()
-    p = appels[0][2]["plan_partie"]
+    p = _dans(appels[0][2]["plan"], "ajout_1")
     assert p["titre"] == "Suivi de chantier connecté" and p["ajout"] is True
     db_session.expire_all()
     assert db_session.query(MemoireTechnique).first().content_json["partie_c"]["ajout_1"] == "Texte refait."
@@ -191,6 +197,8 @@ def test_refaire_une_partie_inconnue_ou_ajout_absent_du_plan_404(client, db_sess
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_c/ajout_2/refaire").status_code == 404
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_a/ajout_1/refaire").status_code == 404
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_c/zzz/refaire").status_code == 404
+    # une section du modèle que ce mémoire n'a pas gardée : son texte n'aurait de place nulle part
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_c/delai/refaire").status_code == 404
 
 
 def test_refaire_reprend_la_fiche_du_plan_valide(client, db_session, test_org, monkeypatch):
@@ -198,16 +206,55 @@ def test_refaire_reprend_la_fiche_du_plan_valide(client, db_session, test_org, m
     appels = _faux_refaire(monkeypatch)
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
     _joindre()
-    p = appels[0][2]["plan_partie"]
+    p = _dans(appels[0][2]["plan"], "dechets")
     assert p["voulu"] == "Insister sur le tri." and any("ITE d'une école" in l for l in p["lignes"])
 
 
 def test_refaire_sans_plan_comme_avant(client, db_session, test_org, monkeypatch):
+    """Un mémoire écrit sans plan, un dossier sans plan : rien ne dit une partie de plus que le modèle."""
+    _projet(db_session, test_org.id)
+    memoire = db_session.query(MemoireTechnique).one()
+    memoire.content_json = {k: v for k, v in CONTENU.items() if k != "_plan"}
+    db_session.commit()
+    appels = _faux_refaire(monkeypatch)
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
+    _joindre()
+    assert appels[0][2]["plan"] == []
+
+
+def test_refaire_quand_le_plan_n_est_plus_valide_garde_le_titre_du_memoire(client, db_session, test_org, monkeypatch):
     _projet(db_session, test_org.id)
     appels = _faux_refaire(monkeypatch)
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
     _joindre()
-    assert appels[0][2]["plan_partie"] is None
+    assert _dans(appels[0][2]["plan"], "dechets") == {
+        "partie": "partie_b", "sous_cle": "dechets", "titre": "Gestion des déchets de chantier", "ajout": False}
+
+
+CHAPITRE = {"id": "att_0000000001", "titre": "Moyens et méthode", "numero": "2"}
+PAR_CHAPITRES = {"parties": [
+    {"partie": "partie_c", "sous_cle": "ajout_1", "titre": "Suivi de chantier connecté", "numero": "2.1", "chapitre": CHAPITRE},
+    {"partie": "partie_b", "sous_cle": "dechets", "titre": "Tri et évacuation", "numero": "2.2", "chapitre": CHAPITRE}]}
+
+
+def test_refaire_dans_un_memoire_par_chapitres_garde_sa_place(client, db_session, test_org, monkeypatch):
+    """Le dossier est revenu depuis au plan habituel : le mémoire garde ses chapitres, la fiche d'aujourd'hui sert quand même."""
+    _projet(db_session, test_org.id, plan=_plan_stocke())
+    memoire = db_session.query(MemoireTechnique).one()
+    memoire.content_json = {**CONTENU, "_plan": PAR_CHAPITRES}
+    db_session.commit()
+    appels = _faux_refaire(monkeypatch)
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
+    _joindre()
+    plan = appels[0][2]["plan"]
+    assert [(p["numero"], p["titre"], p["chapitre"]["titre"]) for p in plan] == [
+        ("2.1", "Suivi de chantier connecté", "Moyens et méthode"), ("2.2", "Tri et évacuation", "Moyens et méthode")]
+    assert _dans(plan, "dechets")["voulu"] == "Insister sur le tri."
+    db_session.expire_all()
+    contenu = db_session.query(MemoireTechnique).one().content_json
+    assert contenu["partie_b"]["dechets"] == "Texte refait." and contenu["_plan"] == PAR_CHAPITRES
+    # une section que ce mémoire n'a pas
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_a/historique/refaire").status_code == 404
 
 
 def test_l_enregistrement_de_l_editeur_ne_remplace_jamais_le_plan_suivi(client, db_session, test_org):
@@ -232,7 +279,7 @@ def test_l_enregistrement_de_l_editeur_ne_remplace_jamais_le_plan_suivi(client, 
 
 # ── Le job de rédaction : le plan validé part au générateur, sinon rien ──────
 
-def _lancer_la_generation(client, monkeypatch):
+def _lancer_la_generation(client, monkeypatch, **corps):
     import routers.memoire as memoire_mod
     monkeypatch.setattr(memoire_mod.limiter, "enabled", False, raising=False)
     recus = {}
@@ -242,7 +289,7 @@ def _lancer_la_generation(client, monkeypatch):
         return {"preambule": "ok", "partie_a": {"historique": "ok"}, "partie_b": {}, "partie_c": {}}
 
     monkeypatch.setattr(memoire_mod.MemoireGenerator, "generate", _capture)
-    r = client.post(f"/api/projects/{PID}/memoire/generate", json={})
+    r = client.post(f"/api/projects/{PID}/memoire/generate", json=corps)
     assert r.status_code == 200, r.text
     for t in threading.enumerate():
         if t.name.startswith("synorix-memoire-"):
@@ -260,8 +307,166 @@ def test_le_job_passe_le_plan_valide_au_generateur(client, db_session, test_org,
     assert any(p["titre"] == "Gestion des déchets de chantier" for p in recus["plan"])
 
 
+def test_le_job_passe_le_plan_de_l_acheteur_que_personne_n_a_valide(client, db_session, test_org, monkeypatch):
+    """Un mémoire hors du cadre demandé peut faire rejeter l'offre : il est suivi sans attendre un clic."""
+    _projet(db_session, test_org.id)
+    db_session.query(MemoireTechnique).delete()
+    db_session.add(ProjectDocument(project_id=PID, type="cadre_reponse", file_url="x", file_name="Cadre.docx",
+                                   extracted_text="CADRE DE RÉPONSE\n1 – Mode opératoire\n2 – Moyens humains\n3 – Planning\n"))
+    db_session.commit()
+    plan = _lancer_la_generation(client, monkeypatch)["plan"]
+    assert list(dict.fromkeys((p["chapitre"]["numero"], p["chapitre"]["titre"]) for p in plan)) == [
+        ("1", "Mode opératoire"), ("2", "Moyens humains"), ("3", "Planning")]
+
+
 def test_le_job_sans_plan_valide_n_envoie_aucun_plan(client, db_session, test_org, monkeypatch):
     _projet(db_session, test_org.id, plan=_plan_stocke(), valide=False)
     db_session.query(MemoireTechnique).delete()
     db_session.commit()
     assert _lancer_la_generation(client, monkeypatch)["plan"] is None
+
+
+# ── Les cases cochées, de l'écran du plan à la rédaction ─────────────────────
+
+def _entreprise(db, org_id):
+    """Dix chantiers d'un autre métier, plus récents, deux de celui du lot, et une personne ; une autre entreprise à côté."""
+    db.add_all([Reference(id=f"p{i}", organization_id=org_id, intitule=f"École {i}", lot="Peinture", annee=2025) for i in range(10)])
+    db.add_all([Reference(id=f"g{i}", organization_id=org_id, intitule=f"Mairie {i}", lot="Gros œuvre", annee=2020 + i) for i in range(2)])
+    db.add(TeamMember(id="t1", organization_id=org_id, name="Camille Martin", role="Conductrice de travaux", experience_years=12))
+    db.add(Organization(id="org-voisine", name="Voisine"))
+    db.add(TeamMember(id="t2", organization_id="org-voisine", name="Espion Discret", role="Conducteur de travaux"))
+    db.get(Project, PID).selected_lot_name = "Lot 1 - GROS-ŒUVRE"
+    db.commit()
+
+
+def _preflight(client):
+    r = client.get(f"/api/projects/{PID}/memoire/preflight")
+    assert r.status_code == 200, r.text
+    return [x["id"] for x in r.json()["references"] if x["selected"]], r.json()["references_du_plan"]
+
+
+def _avec_fiche(cle, **fiche):
+    plan = _plan_stocke(references=[])
+    next(p for p in plan if p["cle"] == cle)["fiche"].update(fiche)
+    return plan
+
+
+def test_la_redaction_recoit_ce_que_l_ecran_coche(client, db_session, test_org):
+    """Un plan validé sans ouvrir une fiche partait vide : une référence sur quatre était citée dans le mémoire."""
+    _projet(db_session, test_org.id, plan=_plan_stocke(references=None), avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    ecran = {p["cle"]: p["propose"] for p in client.get(f"/api/projects/{PID}/plan-memoire").json()["parties"] if not p["retiree"]}
+    redaction = {f"{p['partie']}.{p['sous_cle']}": p["lignes"] for p in _contexte(db_session)["plan"]}
+    assert ecran.keys() == redaction.keys()
+    for cle, propose in ecran.items():
+        coches = [c["libelle"] for sorte in propose.values() for c in sorte if c["coche"]]
+        assert len([ligne for ligne in redaction[cle] if ligne.startswith("- ")]) == len(coches), cle
+        assert all(any(libelle in ligne for ligne in redaction[cle]) for libelle in coches), cle
+    assert redaction["partie_a.roles_missions"] == ["Personnes à présenter :", "- Camille Martin, Conductrice de travaux — 12 ans d'expérience"]
+    assert redaction["partie_c.methodologie"] == ["Références à mettre en avant :", "- Mairie 1 (2021)", "- Mairie 0 (2020)"]
+    assert "Espion" not in str(redaction) + str(ecran)
+
+
+def test_une_reference_a_la_corbeille_ou_pas_a_citer_n_est_ni_proposee_ni_envoyee(client, db_session, test_org):
+    _projet(db_session, test_org.id, plan=_avec_fiche("partie_a.references", references=None), avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    db_session.get(Reference, "g1").deleted_at = datetime.utcnow()
+    db_session.get(Reference, "g0").is_reference = False
+    db_session.commit()
+    ecran = str(client.get(f"/api/projects/{PID}/plan-memoire").json())
+    redaction = str(_contexte(db_session)["plan"])
+    assert "École 0" in ecran and "École 0" in redaction
+    assert "Mairie" not in ecran + redaction
+
+
+def test_l_etape_rediger_part_des_references_du_plan(client, db_session, test_org):
+    _projet(db_session, test_org.id, plan=_avec_fiche("partie_a.references", references=["p7", "g0"]), avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    # les deux choisies, et celles que la méthodologie donne en exemple
+    assert _preflight(client) == (["g1", "g0", "p7"], True)
+
+
+def test_l_etape_rediger_sans_partie_references_garde_les_plus_proches_du_lot(client, db_session, test_org):
+    plan = _avec_fiche("partie_b.dechets", references=["p9"])
+    for p in plan:
+        p["retiree"] = p["cle"] == "partie_a.references"
+    _projet(db_session, test_org.id, plan=plan, avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    cochees, du_plan = _preflight(client)
+    assert (cochees, du_plan) == (["g1", "g0", "p0", "p1", "p2", "p3", "p4", "p5", "p9"], False)
+
+
+def test_l_etape_rediger_sans_plan_suivi_comme_avant(client, db_session, test_org):
+    """Un plan habituel que personne n'a validé ne sert pas à la rédaction : ses cases non plus."""
+    _projet(db_session, test_org.id, plan=_avec_fiche("partie_a.references", references=["p7"]), valide=False, avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    assert _preflight(client) == (["g1", "g0", "p0", "p1", "p2", "p3", "p4", "p5"], False)
+    db_session.query(PlanMemoire).delete()
+    db_session.commit()
+    assert _preflight(client) == (["g1", "g0", "p0", "p1", "p2", "p3", "p4", "p5"], False)
+
+
+def test_l_etape_rediger_lit_le_plan_de_l_acheteur_que_personne_n_a_ouvert(client, db_session, test_org):
+    _projet(db_session, test_org.id, avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    db_session.add(ProjectDocument(project_id=PID, type="cadre_reponse", file_url="x", file_name="Cadre.docx",
+                                   extracted_text="CADRE DE RÉPONSE\n1 – Références similaires\n2 – Moyens humains\n3 – Planning\n"))
+    db_session.commit()
+    assert _preflight(client) == (["g1", "g0", "p0", "p1", "p2", "p3", "p4", "p5"], True)
+
+
+def _refaire(client, db, monkeypatch, partie, cle):
+    """Ce que « Refaire » envoie au générateur : (les lignes de la partie, les références, les variables), et le mémoire ensuite."""
+    appels = _faux_refaire(monkeypatch)
+    r = client.post(f"/api/projects/{PID}/memoire/sections/{partie}/{cle}/refaire")
+    assert r.status_code == 200, r.text
+    _joindre()
+    db.expire_all()
+    recus = appels[-1][2]
+    return (next(p["lignes"] for p in recus["plan"] if p["sous_cle"] == cle), sorted(r.id for r in recus["references"]), recus["variables"],
+            db.query(MemoireTechnique).filter_by(lot="lot1").one())
+
+
+def test_ce_qu_on_change_a_l_etape_rediger_l_emporte_sur_le_plan(client, db_session, test_org, monkeypatch):
+    """Décochée là, une référence du plan ne part pas ; ajoutée là, elle rejoint la partie des références, et elle seule."""
+    _projet(db_session, test_org.id, plan=_avec_fiche("partie_a.references", references=["p7", "g0"]), avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    recus = _lancer_la_generation(client, monkeypatch, reference_ids=["g0", "p1"])
+    assert _dans(recus["plan"], "references")["lignes"] == ["Références à mettre en avant :", "- Mairie 0 (2020)", "- École 1 (2025)"]
+    assert _dans(recus["plan"], "methodologie")["lignes"] == ["Références à mettre en avant :", "- Mairie 0 (2020)"]
+    assert not {"reference_ids", "references_du_plan"} & recus["variables"].keys()
+    # « Refaire » garde ce choix : rien n'a changé dans le plan
+    lignes, references, variables, memoire = _refaire(client, db_session, monkeypatch, "partie_a", "references")
+    assert (lignes[1:], references) == (["- Mairie 0 (2020)", "- École 1 (2025)"], ["g0", "p1"])
+    assert not {"reference_ids", "references_du_plan"} & variables.keys()
+    assert memoire.variables["reference_ids"] == ["g0", "p1"]
+
+
+def test_refaire_suit_les_references_cochees_ou_decochees_dans_le_plan_depuis(client, db_session, test_org, monkeypatch):
+    """Le mémoire est écrit, une référence y manque : on la coche dans le plan, puis « Refaire ». Elle doit partir, entière."""
+    _projet(db_session, test_org.id, plan=_avec_fiche("partie_a.references", references=["p7", "g0", "p3"]), avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    _lancer_la_generation(client, monkeypatch, reference_ids=["g0", "g1", "p1", "p3"])      # p7 décochée, p1 ajoutée à l'étape « Rédiger »
+    ligne = db_session.query(PlanMemoire).filter_by(project_id=PID).one()
+    ligne.parties = _avec_fiche("partie_a.references", references=["p7", "g0", "p5"])        # puis, dans le plan : p5 cochée, p3 décochée
+    db_session.commit()
+    lignes, references, _variables, memoire = _refaire(client, db_session, monkeypatch, "partie_a", "references")
+    assert lignes[1:] == ["- Mairie 0 (2020)", "- École 1 (2025)", "- École 5 (2025)"]
+    assert references == ["g0", "g1", "p1", "p5"]
+    # le tableau des références du Word suit le texte refait
+    assert sorted(memoire.variables["reference_ids"]) == ["g0", "g1", "p1", "p5"]
+    # une seconde fois, sans nouveau geste : rien ne bouge
+    assert _refaire(client, db_session, monkeypatch, "partie_a", "references")[:2] == (lignes, references)
+
+
+def test_refaire_quand_le_plan_n_est_plus_valide_garde_les_references_du_memoire(client, db_session, test_org, monkeypatch):
+    _projet(db_session, test_org.id, plan=_avec_fiche("partie_a.references", references=["p7", "g0"]), avec_refs=False)
+    _entreprise(db_session, test_org.id)
+    _lancer_la_generation(client, monkeypatch, reference_ids=["g0", "p7"])
+    ligne = db_session.query(PlanMemoire).filter_by(project_id=PID).one()
+    ligne.valide_le = None
+    db_session.commit()
+    monkeypatch.setattr("routers.memoire.plan_redige", lambda contenu, plan: [{"partie": "partie_a", "sous_cle": "references", "lignes": plan}])
+    plan_suivi, references, _variables, memoire = _refaire(client, db_session, monkeypatch, "partie_a", "references")
+    assert (plan_suivi, references) == (None, ["g0", "p7"])
+    assert sorted(memoire.variables["references_du_plan"]) == ["g0", "g1", "p7"], "ce que le plan présentait, pour quand il sera revalidé"

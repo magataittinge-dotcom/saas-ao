@@ -33,11 +33,11 @@ export function ListeDeroulante({ valeur, onChange, options, placeholder = 'Choi
       </Select.Trigger>
       <Select.Portal>
         <Select.Content position="popper" sideOffset={6} data-theme={theme}
-          className="menu-flottant z-50 max-h-[min(22rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-bord bg-surface-pop text-fg shadow-flottant">
+          className="menu-flottant z-50 max-h-[min(22rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-content-available-width)] overflow-hidden rounded-lg border border-bord bg-surface-pop text-fg shadow-flottant">
           <Select.Viewport className="p-1">
             {options.map((o) => (
               <Select.Item key={o.valeur} value={o.valeur} disabled={o.desactive}
-                className="flex min-h-11 cursor-pointer select-none items-center justify-between gap-3 rounded-md px-3 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-surface-1 data-[state=checked]:font-semibold data-[disabled]:text-fg-disabled">
+                className="flex min-h-11 cursor-pointer select-none items-center justify-between gap-3 rounded-md px-3 py-1.5 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-surface-1 data-[state=checked]:font-semibold data-[disabled]:text-fg-disabled">
                 <Select.ItemText>{o.libelle}</Select.ItemText>
                 <Select.ItemIndicator><Check aria-hidden size={16} strokeWidth={2} className="text-accent-ui" /></Select.ItemIndicator>
               </Select.Item>

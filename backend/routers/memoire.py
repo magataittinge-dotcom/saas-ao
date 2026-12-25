@@ -2,6 +2,7 @@ import asyncio
 import logging
 import threading
 from datetime import datetime
+from types import SimpleNamespace
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -24,16 +25,22 @@ from schemas.memoire import (
     PassageRewriteRequest, EtatSectionRequest,
 )
 from routers.auth import get_auth_user
-from services import budget_ia
+from services import budget_ia, corps_metier
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
-from services.docx_exporter import build_memoire_docx
+from services.docx_exporter import CARTE, build_memoire_docx, dessins_poses
+from services.exigences import exigences_pour_memoire
 from services.export_naming import nom_de_la_reponse
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
+from services.limite_pages import depassement
+from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.document_tagger import get_documents_for_lot
+from services.pages_memoire import pages_du_memoire, part_de_page
 from services.pieces_recues import pieces_recues
+from services.plan_dossier import limites_du_memoire, plan_de_la_redaction, references_du_plan
+from services.structure_memoire import MODELE, parties_suivies, plan_redige
 
 
 def _ids_des_lots(project) -> list:
@@ -94,9 +101,8 @@ def get_memoire_preflight(
     db: Session = Depends(get_db),
 ):
     """C9a — pre-flight avant génération : profil condensé éditable,
-    références classées par pertinence pour CE lot (5-8 pré-cochées),
+    références classées par pertinence pour CE lot, celles du plan cochées (sinon les huit plus proches),
     rappel quota (« consommera 1 mémoire — X/30 ce mois » en Pro)."""
-    from services.ai.memoire_generator import _rank_references_for_lot
     from services import quota
 
     project = _get_project_or_404(project_id, user.organization_id, db)
@@ -129,9 +135,10 @@ def get_memoire_preflight(
         Reference.is_reference == True,
         Reference.deleted_at.is_(None),
     ).all()
-    ranked = _rank_references_for_lot(refs, project.selected_lot_name or "")
-    # 5 à 8 pré-cochées : les plus pertinentes d'abord (jamais plus de 8).
-    preselected_count = min(8, max(5, min(len(ranked), 8))) if ranked else 0
+    ranked = [r for r, _du_metier in corps_metier.classer(refs, project.selected_lot_name)]
+    # Celles que présente le plan suivi. Sans partie pour elles dans ce plan, les huit plus proches du lot en plus.
+    du_plan, a_leur_partie = references_du_plan(db, project, cle_du_lot(project.selected_lot))
+    cochees = {*(du_plan or ()), *(() if a_leur_partie else (r.id for r in ranked[:8]))}
     references = [
         {
             "id": r.id,
@@ -140,9 +147,9 @@ def get_memoire_preflight(
             "maitre_ouvrage": r.maitre_ouvrage,
             "annee": r.annee,
             "montant_ht": r.montant_ht,
-            "selected": i < preselected_count,
+            "selected": r.id in cochees,
         }
-        for i, r in enumerate(ranked)
+        for r in ranked
     ]
 
     status = quota.get_quota_status(db, org)
@@ -162,6 +169,7 @@ def get_memoire_preflight(
         "lot": project.selected_lot,
         "profil": profil,
         "references": references,
+        "references_du_plan": a_leur_partie,
         "quota": status["memoires"],
         # C8a — l'option organigramme n'est proposée que si le profil équipe
         # permet un rendu réel (jamais d'organigramme vide).
@@ -305,39 +313,24 @@ def _generations_en_cours(db, org_id: str, sauf_projet: str) -> int:
             .count())
 
 
-def _plan_valide(db, project, org_id: str, memoire_cfg, lot: str) -> list[dict] | None:
-    """B3 — le plan VALIDÉ du dossier pour ce lot, tel que le générateur le lit, ou None (aucun plan, plan non
-    validé, plan illisible : le mémoire est alors rédigé comme avant le plan). Références et équipe : seulement celles
-    de l'organisation (un identifiant étranger n'est jamais lu)."""
-    from models.plan_memoire import PlanMemoire
-    from services import plan_fiches, plan_memoire as service
-    ligne = (db.query(PlanMemoire)
-             .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id,
-                     PlanMemoire.lot == lot)
-             .first())
-    if ligne is None or ligne.valide_le is None:
-        return None
-    try:
-        plan = service.valider(list(ligne.parties or []))
-    except (ValueError, TypeError, AttributeError):
-        logger.warning("Plan du mémoire illisible pour %s : ignoré", project.id)
-        return None
-    refs = {r.id: r for r in db.query(Reference).filter(
-        Reference.organization_id == org_id, Reference.is_reference == True,  # noqa: E712
-        Reference.deleted_at.is_(None)).all()}
-    equipe = {m.id: m for m in db.query(TeamMember).filter(TeamMember.organization_id == org_id).all()}
-    liste = (getattr(memoire_cfg, "materiel_liste", None) or []) if memoire_cfg else []
-    materiel = {str(l.get("designation") or "").strip()[:160] for l in liste if isinstance(l, dict)}
-    rattachement = service.rattacher_criteres(plan, project.criteres_jugement)
-    return plan_fiches.pour_generation(plan, rattachement, refs, equipe, materiel) or None
+def _references_a_jour(choisies: list | None, alors: list | None, maintenant: list | None) -> list | None:
+    """« Refaire » : les références choisies à l'étape « Rédiger », plus ce qui s'est coché dans le plan depuis, moins ce qui s'y est
+    décoché. ``alors`` : celles que le plan présentait quand le mémoire s'est écrit."""
+    if choisies is None or alors is None or maintenant is None:
+        return choisies
+    changees = set(alors) ^ set(maintenant)
+    return [*(r for r in choisies if r not in changees), *(r for r in maintenant if r in changees)]
 
 
-def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: list | None, lot: str) -> dict:
+def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: list | None, lot: str,
+                              references_du_plan_alors: list | None = None) -> dict:
     """Tout ce que le générateur lit en base pour construire le préfixe du mémoire de ce lot.
 
     Source UNIQUE de la génération complète et de « Refaire cette partie » : même contexte, donc même préfixe
     (et même cache). Les objets rendus sont chargés en entier, utilisables après `db.close()`."""
     project = db.query(Project).filter(Project.id == project_id).first()
+    du_plan, _a_leur_partie = references_du_plan(db, project, lot)
+    reference_ids = _references_a_jour(reference_ids, references_du_plan_alors, du_plan)
     org = db.query(Organization).filter(Organization.id == org_id).first()
     memoire_cfg = db.query(MemoireConfig).filter(
         MemoireConfig.organization_id == org_id).first()
@@ -355,7 +348,6 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         refs = [r for r in refs if r.id in wanted]
     # Tranche A (bloc 3) : toutes les exigences du lot (communes +
     # propres au lot), pas celles des autres lots ; le générateur les range.
-    from services.exigences import exigences_pour_memoire
     compliance_items = exigences_pour_memoire(db, project, lot)
 
     # Check for reference template (imported mémoire)
@@ -380,8 +372,10 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         from services.rag.enrichment import build_reglementaire_block
         reglementaire_block = build_reglementaire_block(db, compliance_items)
 
+    plan, limite = plan_de_la_redaction(db, project, lot, compliance_items, reference_ids)
     return {
-        "plan": _plan_valide(db, project, org_id, memoire_cfg, lot),
+        "plan": plan, "limite": limite,
+        "reference_ids": reference_ids, "references_du_plan": references_du_plan_alors if du_plan is None else du_plan,
         "organization": org, "memoire_config": memoire_cfg, "tous_les_docs": all_docs, "docs": docs,
         "references": refs, "compliance_items": compliance_items,
         "reference_template_text": ref_template_text, "reglementaire_block": reglementaire_block,
@@ -466,6 +460,7 @@ def _run_memoire_job_corps(
     db = SessionLocal()
     try:
         ctx = _lire_contexte_generation(db, project_id, org_id, reference_ids, lot)
+        longueur = _longueur_de_la_redaction(db, project_id, ctx, variables, profile_overrides)
         # B5 — tout est lu : on RENDS la connexion au pool avant le travail long (lecture du
         # tableur DPGF, puis génération, plusieurs minutes). Les objets chargés restent
         # lisibles (détachés, aucun accès paresseux) ; on rouvre une session courte pour écrire.
@@ -483,6 +478,7 @@ def _run_memoire_job_corps(
             project_id=project_id,
             profile_overrides=profile_overrides,
             plan=ctx["plan"],
+            longueur=longueur,
         ))
         # Contenu 100 % placeholders = panne du service IA en plein run
         # (constat audit : crédit épuisé → 26/26 sections vides quand même
@@ -503,7 +499,7 @@ def _run_memoire_job_corps(
         if existing:
             existing.content_json = content
             existing.version += 1
-            existing.variables = _variables_stockees(variables, reference_ids)
+            existing.variables = _variables_stockees(variables, ctx)
             existing.profile_overrides = profile_overrides
             existing.generated_at = datetime.utcnow()
             memoire = existing
@@ -512,7 +508,7 @@ def _run_memoire_job_corps(
                 project_id=project_id,
                 lot=lot,
                 content_json=content,
-                variables=_variables_stockees(variables, reference_ids),
+                variables=_variables_stockees(variables, ctx),
                 profile_overrides=profile_overrides,
             )
             db.add(memoire)
@@ -570,18 +566,11 @@ def _run_memoire_job_corps(
 
 
 def _section_connue(part: str, cle: str, contenu: dict | None = None) -> None:
-    """404 si ``part.cle`` n'est pas une des 25 sous-sections rédigées du mémoire (jamais le préambule) ni une partie
-    ajoutée par le patron dans le plan suivi de ce mémoire (``ajout_<n>``, présente dans ``_plan``)."""
-    from services.ai.memoire_generator import _MEMOIRE_SEGMENTS
-    sous = dict(_MEMOIRE_SEGMENTS).get(part)
-    if sous and cle in sous:
-        return
-    plan = (contenu or {}).get("_plan") if isinstance(contenu, dict) else None
-    suivies = plan.get("parties") if isinstance(plan, dict) else None
-    if isinstance(suivies, list) and any(isinstance(p, dict) and p.get("partie") == part and p.get("sous_cle") == cle
-                                         and cle.startswith("ajout_") for p in suivies):
-        return
-    raise HTTPException(status_code=404, detail="Partie du mémoire inconnue")
+    """404 si ``part.cle`` n'est pas une section de ce mémoire (jamais le préambule) : celles du plan qu'il a suivi, à défaut
+    les 25 du modèle."""
+    suivies = parties_suivies(contenu)
+    if not (any(p["partie"] == part and p["sous_cle"] == cle for p in suivies) if suivies else cle in dict(MODELE.get(part, ()))):
+        raise HTTPException(status_code=404, detail="Partie du mémoire inconnue")
 
 
 def _memoire_de_la_partie(db, project, lot: str | None, part: str, cle: str, *, verrouille: bool = False):
@@ -746,27 +735,19 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
     try:
         memoire = memoire_du_lot(db, db.get(Project, project_id), lot)
         stockees = dict(memoire.variables or {})
-        reference_ids = stockees.pop("reference_ids", None)
+        choisies, du_plan = (stockees.pop(cle_stockee, None) for cle_stockee in _REFERENCES_STOCKEES)
         profile_overrides = memoire.profile_overrides or None
-        ctx = _lire_contexte_generation(db, project_id, org_id, reference_ids, lot)
-        contenu_actuel = memoire.content_json
+        ctx = _lire_contexte_generation(db, project_id, org_id, choisies, lot, du_plan)
+        plan = plan_redige(memoire.content_json, ctx["plan"])        # celui qu'il a suivi, même si le dossier en a un autre depuis
+        longueur = _longueur_pour_refaire(db, project_id, ctx, memoire, plan, part, cle)
         db.close()
-
-        # B3 — la fiche de la partie (plan validé), ou à défaut son titre dans le plan suivi (partie ajoutée) ;
-        # sans plan, « Refaire » est celui d'avant.
-        plan_partie = next((p for p in (ctx["plan"] or []) if p["partie"] == part and p["sous_cle"] == cle), None)
-        if plan_partie is None and cle.startswith("ajout_"):
-            suivi = next((p for p in ((contenu_actuel or {}).get("_plan") or {}).get("parties", [])
-                          if isinstance(p, dict) and p.get("partie") == part and p.get("sous_cle") == cle), None)
-            if suivi:
-                plan_partie = {"partie": part, "sous_cle": cle, "titre": suivi.get("titre") or cle, "ajout": True,
-                               "criteres": [], "lignes": [], "voulu": ""}
 
         ouvrages_dpgf = _ouvrages_du_contexte(ctx)
         pipeline_tracker.start_step(project_id, "generating")
         texte, _meta = asyncio.run(MemoireGenerator().refaire_section(
             part, cle,
-            plan_partie=plan_partie,
+            plan=plan,
+            longueur=longueur,
             **_arguments_generateur(ctx, ouvrages_dpgf),
             variables=stockees,
             project_id=project_id,
@@ -787,6 +768,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         else:
             contenu.pop(CLE_ETATS, None)
         memoire.content_json = contenu
+        memoire.variables = _variables_stockees(stockees, ctx)      # le tableau des références du Word suit ce qui vient d'être écrit
         project.processing_status = "ready"
         project.processing_detail = ""
         db.commit()
@@ -885,7 +867,6 @@ async def rewrite_passage_endpoint(
 
 def _membres_equipe(db, org_id):
     """Membres de l'équipe de l'organisation (seconde source de l'organigramme)."""
-    from models.team_member import TeamMember
     return db.query(TeamMember).filter(TeamMember.organization_id == org_id).all()
 
 
@@ -904,16 +885,19 @@ def _references_du_memoire(db, org_id, variables: dict):
     return refs
 
 
-def _variables_stockees(variables: dict, reference_ids) -> dict:
-    """Variables rangées avec le mémoire : celles du générateur + la sélection de références
-    (pour le tableau de l'export). Le générateur, lui, reçoit `variables` sans cette clé."""
-    stockees = dict(variables)
-    if reference_ids is not None:
-        stockees["reference_ids"] = list(reference_ids)
-    return stockees
+# Rangées avec le mémoire, jamais envoyées au générateur : les références choisies (le tableau du Word les reprend), et celles que le plan
+# présentait alors (« Refaire » y lit ce qui a changé depuis).
+_REFERENCES_STOCKEES = ("reference_ids", "references_du_plan")
 
 
-def _visuels_du_memoire(project, memoire, db, logo_image) -> list:
+def _variables_stockees(variables: dict, ctx: dict) -> dict:
+    """Variables rangées avec le mémoire : celles du générateur, plus ses références (``ctx`` : `_lire_contexte_generation`)."""
+    if ctx["reference_ids"] is None:
+        return dict(variables)
+    return {**variables, **{cle: list(ctx[cle]) for cle in _REFERENCES_STOCKEES if ctx[cle] is not None}}
+
+
+def _visuels_du_memoire(project, memoire, db, logo_image, *, images: bool = True) -> list:
     """Visuels du mémoire (organigramme, Gantt, moyens, références, plan, schéma), tirés des
     seules données saisies. Sans base ou en cas d'erreur : aucun visuel, l'export continue."""
     if db is None:
@@ -929,11 +913,20 @@ def _visuels_du_memoire(project, memoire, db, logo_image) -> list:
             _membres_equipe(db, project.organization_id),
             _references_du_memoire(db, project.organization_id, variables),
             getattr(memoire, "profile_overrides", None) or None,
-            getattr(memoire, "content_json", None))
+            getattr(memoire, "content_json", None), images=images)
     except Exception as exc:
         import logging as _logging
         _logging.getLogger(__name__).warning("Visuels omis : %s", type(exc).__name__)
         return []
+
+
+def _dessins_du_memoire(project, memoire, org, db, limite: dict | None, logo_image=None, *, images: bool = True) -> tuple[list, bool, dict[str, str]]:
+    """Ses visuels, s'il porte la carte, et ce que ``limite`` (`limite_pages`) lui fait laisser de côté. L'IGN n'est pas appelé : la carte
+    compte dès qu'une adresse est connue."""
+    visuels, carte = dessins_poses(memoire.content_json or {}, _visuels_du_memoire(project, memoire, db, logo_image, images=images),
+                                   carte=bool((org and org.address or "").strip() or lieu_execution(project)))
+    de_trop = dessins_de_trop(limite, {v.nom: part_de_page(v) for v in visuels} | ({CARTE: part_de_page(CARTE)} if carte else {}))
+    return [v for v in visuels if v.nom not in de_trop], carte and CARTE not in de_trop, de_trop
 
 
 def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True) -> bytes:
@@ -941,16 +934,6 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
     organigramme, logo) — source unique pour export-docx, export-pdf et ZIP.
     `carte=False` : sans la carte, donc sans appel au service de l'IGN (export de toutes les données)."""
     org_name = nom_entreprise_effectif(org, db) if org else ""   # vide : la page de garde dit « À compléter »
-
-    # Generate location map (graceful fallback to None)
-    # Carte IGN : le siège, et le CHANTIER seulement si l'analyse en a extrait le
-    # lieu d'exécution — jamais le nom de l'acheteur (bloc 3, tranche B).
-    company_address = org.address if org else None
-    map_image, map_caption = generate_location_map(
-        company_address or "",
-        lieu_execution(project),
-        source_lieu=lieu_source(project),
-    ) if carte else (None, None)
 
     # C8b — logo pour la page de garde (fallback texte propre si absent/illisible)
     logo_image = None
@@ -963,7 +946,16 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
             except Exception:
                 logo_image = None
 
-    visuels = _visuels_du_memoire(project, memoire, db, logo_image)
+    limite = _limites(db, project, memoire)[0] if db else None
+    visuels, avec_carte, _de_trop = _dessins_du_memoire(project, memoire, org, db, limite, logo_image)
+
+    # Carte IGN : le siège, et le CHANTIER seulement si l'analyse en a extrait le
+    # lieu d'exécution — jamais le nom de l'acheteur (bloc 3, tranche B).
+    map_image = map_caption = None
+    if carte and avec_carte:
+        if db:
+            rendre_connexion(db)               # tout est lu : l'IGN peut mettre quatorze secondes à répondre
+        map_image, map_caption = generate_location_map((org and org.address) or "", lieu_execution(project), source_lieu=lieu_source(project))
 
     return build_memoire_docx(
         content_json=memoire.content_json,
@@ -979,6 +971,45 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
         org_siret=org.siret if org else None,
         objet_marche=(project.infos_marche or {}).get("objet") if isinstance(project.infos_marche, dict) else None,
     )
+
+
+def _limites(db, project, memoire, exigences: list | None = None) -> tuple[dict | None, dict | None]:
+    """La limite de pages que suit ce mémoire, et celle que dit le dossier."""
+    lot = memoire.lot or ""
+    return limites_du_memoire(db, project, lot, exigences_pour_memoire(db, project, lot) if exigences is None else exigences)
+
+
+def _compter(db, project_id: str, ctx: dict, memoire) -> Compter:
+    """De quoi compter les pages du Word que `build_project_memoire_docx` écrirait pour un contenu, avec les dessins de ce mémoire."""
+    visuels, carte, _de_trop = _dessins_du_memoire(db.get(Project, project_id), memoire, ctx["organization"], db, ctx["limite"], images=False)
+    return lambda contenu: pages_du_memoire(contenu, visuels=visuels, carte=carte)
+
+
+def _longueur_de_la_redaction(db, project_id: str, ctx: dict, variables: dict, profile_overrides: dict | None) -> Longueur | None:
+    """Les mots que la limite de pages laisse à chaque partie du mémoire à écrire."""
+    if not ctx["limite"]:
+        return None
+    a_ecrire = SimpleNamespace(variables=_variables_stockees(variables, ctx), profile_overrides=profile_overrides, content_json=esquisse(ctx["plan"]))
+    return longueur_a_tenir(ctx["limite"], ctx["plan"], _compter(db, project_id, ctx, a_ecrire))
+
+
+def _longueur_pour_refaire(db, project_id: str, ctx: dict, memoire, plan: list[dict], part: str, cle: str) -> Longueur | None:
+    """De même pour une seule partie d'un mémoire écrit ; ``plan`` : celui qu'il a suivi."""
+    if not ctx["limite"]:
+        return None
+    compter = _compter(db, project_id, ctx, memoire)
+    longueur = longueur_a_tenir(ctx["limite"], plan if parties_suivies(memoire.content_json) else None, compter)
+    return longueur and pour_refaire(longueur, memoire.content_json, part, cle, compter)
+
+
+def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None) -> dict:
+    """La longueur du Word du mémoire, face à celle qu'il doit tenir (`LongueurMemoire`)."""
+    limite, du_dossier = _limites(db, project, memoire, exigences)
+    visuels, carte, de_trop = _dessins_du_memoire(project, memoire, org, db, limite, images=False)
+    pages = pages_du_memoire(memoire.content_json or {}, visuels=visuels, carte=carte)
+    comptees = pages.comptees(limite["sans"] if limite else ())
+    return {"pages": pages.total, "pages_comptees": comptees, "limite_pages": limite, "limite_dossier": du_dossier,
+            "depassement": depassement(comptees, limite), "dessins_retires": list(de_trop.values())}
 
 
 def nom_du_memoire(project, memoire, extension: str) -> str:

@@ -7,10 +7,12 @@ numéros de page ne se connaissent qu'une fois le document mis en page.
   passe 1 : le .docx porte un sommaire complet (titres connus à la
             construction) dont les numéros de page sont vides ; LibreOffice en
             fait un PDF ;
-  entre   : on lit dans ce PDF la page de chaque titre (signets du PDF) ;
+  entre   : on lit dans ce PDF la page de chaque titre (signets du PDF), et les
+            titres que LibreOffice a laissés seuls en bas de page (`reprendre`) ;
   passe 2 : on écrit ces numéros dans le .docx et LibreOffice refait le PDF.
             La mise en page ne bouge pas : seul un chiffre s'ajoute à des lignes
-            déjà là.
+            déjà là. Avec un titre laissé seul, il ouvre la page suivante et le
+            nouveau PDF est relu : une passe de plus si un numéro a bougé.
 
 Word, lui, recalcule le champ à l'ouverture (`w:updateFields`, champ « dirty »)
 et à la touche F9. Le résultat en cache sert surtout au PDF.
@@ -22,7 +24,7 @@ import logging
 import re
 import unicodedata
 import zipfile
-from typing import Any
+from typing import Any, NamedTuple
 
 from docx.document import Document as _Document
 from docx.enum.style import WD_STYLE_TYPE
@@ -174,16 +176,21 @@ def inserer_sommaire(doc: _Document, ancre) -> bool:
     return True
 
 
-# ─── Passe 1 → passe 2 ─────────────────────────────────────────────────────────
+# ─── Entre deux conversions ────────────────────────────────────────────────────
+
+class _Titre(NamedTuple):
+    p: etree._Element
+    niveau: int
+    texte: str
+
 
 def _normaliser(texte: str) -> str:
     texte = unicodedata.normalize("NFKC", texte)
     return re.sub(r"\s+", " ", texte).strip().casefold()
 
 
-def _lire_document_xml(docx_bytes: bytes) -> etree._Element:
-    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
-        return etree.fromstring(z.read("word/document.xml"))
+def _serre(texte: str) -> str:
+    return "".join(unicodedata.normalize("NFKC", texte).split())
 
 
 def _texte(p: etree._Element) -> str:
@@ -195,22 +202,18 @@ def _style_id(p: etree._Element) -> str:
     return st.get(f"{_W}val", "") if st is not None else ""
 
 
-def titres_du_document(docx_bytes: bytes) -> list[tuple[int, str]]:
-    """Tous les titres (niveau, texte) du corps, dans l'ordre."""
-    racine = _lire_document_xml(docx_bytes)
+def _titres_ecrits(racine: etree._Element) -> list[_Titre]:
+    """Tous les titres du corps, dans l'ordre."""
     titres = []
     for p in racine.iter(f"{_W}p"):
         m = re.fullmatch(r"Heading([1-9])", _style_id(p))
         if m and _texte(p).strip():
-            titres.append((int(m.group(1)), _texte(p).strip()))
+            titres.append(_Titre(p, int(m.group(1)), _texte(p).strip()))
     return titres
 
 
-def _signets_pdf(pdf_bytes: bytes) -> list[tuple[str, int]]:
-    """(titre, numéro de page à partir de 1) de chaque signet, à plat, dans l'ordre."""
-    from pypdf import PdfReader
-
-    lecteur = PdfReader(io.BytesIO(pdf_bytes))
+def _signets(lecteur) -> list[tuple[str, int]]:
+    """(titre, numéro de page à partir de 1) de chaque signet du PDF, à plat, dans l'ordre."""
     resultat: list[tuple[str, int]] = []
 
     def parcourir(noeuds):
@@ -224,14 +227,13 @@ def _signets_pdf(pdf_bytes: bytes) -> list[tuple[str, int]]:
     return resultat
 
 
-def pages_des_titres(pdf_bytes: bytes, titres: list[tuple[int, str]]) -> list[int | None]:
-    """Page de chaque titre dans le PDF de la passe 1, par ses signets. Un titre
-    sans signet reçoit None."""
-    signets = _signets_pdf(pdf_bytes)
+def _pages_des_titres(lecteur, titres: list[_Titre]) -> list[int | None]:
+    """La page de chaque titre dans le PDF, par ses signets. Un titre sans signet reçoit None."""
+    signets = _signets(lecteur)
     pages: list[int | None] = []
     curseur = 0
-    for _, texte in titres:
-        cible = _normaliser(texte)
+    for titre in titres:
+        cible = _normaliser(titre.texte)
         trouve = None
         for k in range(curseur, len(signets)):
             if _normaliser(signets[k][0]) == cible:
@@ -242,58 +244,98 @@ def pages_des_titres(pdf_bytes: bytes, titres: list[tuple[int, str]]) -> list[in
     return pages
 
 
-def renseigner_sommaire(docx_bytes: bytes, pages: dict[int, int]) -> bytes:
-    """Écrit les numéros de page dans les lignes du sommaire.
-    `pages` : rang de l'entrée du sommaire (0, 1, 2…) → numéro de page."""
-    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
-        racine = etree.fromstring(z.read("word/document.xml"))
-        rang = 0
-        for p in racine.iter(f"{_W}p"):
-            if not re.fullmatch(r"TOC[1-9]", _style_id(p)):
-                continue
-            runs = list(p.iter(f"{_W}r"))     # les runs d'une ligne sont dans son lien interne
-            for k, run in enumerate(runs):
-                if run.find(f"{_W}tab") is not None and k + 1 < len(runs):
-                    page_run = runs[k + 1]
-                    for t in page_run.findall(f"{_W}t"):
-                        page_run.remove(t)
-                    if rang in pages:
-                        t = etree.SubElement(page_run, f"{_W}t")
-                        t.text = str(pages[rang])
-                    break
-            rang += 1
-        nouveau = etree.tostring(racine, xml_declaration=True, encoding="UTF-8", standalone=True)
-        sortie = io.BytesIO()
-        with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as out:
-            for info in z.infolist():
-                donnees = nouveau if info.filename == "word/document.xml" else z.read(info.filename)
-                out.writestr(info, donnees)
-    return sortie.getvalue()
+def _finit_la_page(texte_de_la_page: str, titre: str) -> bool:
+    """Le titre occupe-t-il, à lui seul, les dernières lignes de la page (au-dessus de « Page 5 / 8 ») ?"""
+    lignes = [ligne for ligne in map(_serre, texte_de_la_page.splitlines()) if ligne]
+    if lignes and re.fullmatch(r"Page\d+/\d+", lignes[-1]):
+        lignes.pop()
+    cible, fin = _serre(titre), ""
+    while lignes and len(fin) < len(cible):
+        fin = lignes.pop() + fin
+    return fin == cible
 
 
-def completer_sommaire(docx_bytes: bytes, pdf_bytes: bytes) -> bytes | None:
-    """.docx de la passe 2 (numéros de page écrits) d'après le PDF de la passe 1,
-    ou None s'il n'y a pas de sommaire à remplir ou si les pages sont
-    introuvables."""
+def _laisses_seuls(lecteur, titres: list[_Titre], pages: list[int | None]) -> list[int]:
+    """Les rangs des titres restés au bas d'une page alors que leur texte ouvre la suivante.
+
+    « Solidaire du suivant » l'interdit et Word s'y tient ; LibreOffice l'oublie parfois, selon la façon dont il a d'abord réparti les
+    paragraphes. Un titre qui ferme une section (un dessin en paysage le suit) ou le document est à sa place."""
+    seuls: list[int] = []
+    for k in reversed(range(len(titres))):
+        suivant = titres[k].p.getnext()
+        if pages[k] is None or suivant is None or suivant.tag == f"{_W}sectPr" or titres[k].p.find(f"{_W}pPr/{_W}sectPr") is not None:
+            continue
+        if k + 1 < len(titres) and pages[k + 1] == pages[k]:
+            seul = suivant is titres[k + 1].p and k + 1 in seuls       # une suite de titres reste ensemble
+        else:
+            seul = _finit_la_page(lecteur.pages[pages[k] - 1].extract_text(), titres[k].texte)
+        if seul:
+            seuls.append(k)
+    return seuls[::-1]
+
+
+def _numeroter(racine: etree._Element, numeros: list[int | None]) -> bool:
+    """Écrit les numéros de page au bout des lignes du sommaire. False : ils y étaient déjà."""
+    lignes = [p for p in racine.iter(f"{_W}p") if re.fullmatch(r"TOC[1-9]", _style_id(p))]
+    change = False
+    for ligne, numero in zip(lignes, numeros):
+        runs = list(ligne.iter(f"{_W}r"))     # les runs d'une ligne sont dans son lien interne
+        rang = next((k for k, run in enumerate(runs) if run.find(f"{_W}tab") is not None), len(runs))
+        if rang + 1 >= len(runs):
+            continue
+        case, voulu = runs[rang + 1], "" if numero is None else str(numero)
+        if _texte(case) == voulu:
+            continue
+        for t in case.findall(f"{_W}t"):
+            case.remove(t)
+        etree.SubElement(case, f"{_W}t").text = voulu
+        change = True
+    return change
+
+
+def _ouvrir_une_page(p: etree._Element) -> bool:
+    """Le titre en haut de la page suivante, sans l'espace qui le précède : comme s'il y était venu avec son texte.
+    False : il ouvre déjà une page."""
+    proprietes = p.find(f"{_W}pPr")
+    if proprietes.find(f"{_W}pageBreakBefore") is not None:
+        return False
+    proprietes.insert(1, etree.Element(f"{_W}pageBreakBefore"))
+    espace = proprietes.find(f"{_W}spacing")
+    if espace is None:
+        espace = etree.SubElement(proprietes, f"{_W}spacing")
+    espace.set(f"{_W}before", "0")
+    return True
+
+
+def reprendre(docx_bytes: bytes, pdf_bytes: bytes, *, sauts: bool = True) -> bytes | None:
+    """Le .docx à convertir de nouveau, d'après son PDF : les numéros de page du sommaire, et un saut de page devant le premier titre
+    laissé seul (un seul à la fois : il déplace tout ce qui le suit). None : il n'y a rien à reprendre, ou le PDF ne se lit pas.
+
+    ``sauts=False`` pour le Word remis : lui n'a que les numéros, Word place lui-même un titre avec son texte."""
+    from pypdf import PdfReader
+
     try:
-        racine = _lire_document_xml(docx_bytes)
-        entrees_toc = [p for p in racine.iter(f"{_W}p") if re.fullmatch(r"TOC[1-9]", _style_id(p))]
-        if not entrees_toc:
-            return None
-        titres = titres_du_document(docx_bytes)
-        pages_titres = pages_des_titres(pdf_bytes, titres)
-        # le sommaire reprend les titres de niveau <= NIVEAU_MAX, dans l'ordre
-        pages = {}
-        rang = 0
-        for (niveau, _), page in zip(titres, pages_titres):
-            if niveau > NIVEAU_MAX:
-                continue
-            if page is not None:
-                pages[rang] = page
-            rang += 1
-        if not pages:
-            return None
-        return renseigner_sommaire(docx_bytes, pages)
-    except Exception:  # noqa: BLE001 — jamais bloquer l'export : le PDF 1 reste valable
+        with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
+            racine = etree.fromstring(z.read("word/document.xml"))
+            titres = _titres_ecrits(racine)
+            lecteur = PdfReader(io.BytesIO(pdf_bytes))
+            pages = _pages_des_titres(lecteur, titres)
+            if not any(pages):
+                return None
+            seuls = _laisses_seuls(lecteur, titres, pages)
+            # le sommaire reprend les titres de niveau <= NIVEAU_MAX, dans l'ordre ; un titre laissé seul est attendu à la page suivante
+            change = _numeroter(racine, [page and page + (k in seuls) for k, (titre, page) in enumerate(zip(titres, pages))
+                                         if titre.niveau <= NIVEAU_MAX])
+            if sauts and seuls:
+                change |= _ouvrir_une_page(titres[seuls[0]].p)
+            if not change:
+                return None
+            sortie = io.BytesIO()
+            with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as out:
+                for info in z.infolist():
+                    out.writestr(info, etree.tostring(racine, xml_declaration=True, encoding="UTF-8", standalone=True)
+                                 if info.filename == "word/document.xml" else z.read(info.filename))
+            return sortie.getvalue()
+    except Exception:  # noqa: BLE001 — jamais bloquer l'export : le PDF reste valable
         logger.warning("Sommaire : numéros de page non calculés", exc_info=True)
         return None

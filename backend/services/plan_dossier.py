@@ -1,0 +1,219 @@
+"""Le plan du mémoire d'un lot, lu en base : celui que l'entreprise a enregistré, à défaut celui que le dossier donne.
+
+L'écran du plan (``routers/plan_memoire.py``) et la rédaction (``routers/memoire.py``) passent par ici : le mémoire suit le plan que
+l'écran montre. Le calcul, sans base ni IA, est dans ``plan_memoire``, ``plan_chapitres`` et ``plan_fiches``.
+
+Isolement multi-tenant : le plan, les références et l'équipe sont toujours cherchés avec l'organisation du projet, que l'appelant a
+lu pour l'utilisateur."""
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from collections.abc import Callable, Collection
+from itertools import chain
+from typing import Literal, Optional
+
+from sqlalchemy.orm import Session, defer
+
+from models.memoire_config import MemoireConfig
+from models.plan_memoire import PlanMemoire
+from models.project import TYPE_ADDITIF, TYPE_CADRE, TYPE_CCP, ProjectDocument, types_portant
+from models.reference import Reference
+from models.team_member import TeamMember
+from services import additifs, plan_chapitres, plan_fiches, plan_memoire
+from services.document_tagger import est_commune, get_documents_for_lot
+from services.exigences import exigences_pour_memoire
+from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_retenue
+from services.lots_suivis import nom_du_lot
+from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes
+from services.pieces_recues import pieces_recues
+
+logger = logging.getLogger(__name__)
+
+_CATEGORIES_ANNONCE = ("offre", "technique")
+_PIECES_TECHNIQUES = ("cctp", TYPE_CCP)
+
+ModeleDePlan = Literal["acheteur", "habituel"]
+
+
+def plan_enregistre(db: Session, project, lot: str) -> Optional[PlanMemoire]:
+    return (db.query(PlanMemoire)
+            .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == project.organization_id, PlanMemoire.lot == lot)
+            .first())
+
+
+# ── Ce que le dossier dit du mémoire ──────────────────────────────────────────
+
+def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], list[dict]]:
+    """(les textes qui peuvent donner le plan du mémoire, ceux qui peuvent en fixer la longueur), avec leur source : le premier qui répond
+    l'emporte. Le plan : le cadre de mémoire (d'abord celui du lot), le dernier additif, le règlement, ce que l'analyse en a relevé ; une
+    pièce technique ne donne que des demandes de plus. La longueur : un additif la change, il passe donc avant le cadre ; après le texte
+    de chaque pièce, ce que l'analyse y a relevé."""
+    ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
+    docs = (pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
+            .filter(ProjectDocument.type.in_((*types_portant("rc", "cctp"), TYPE_ADDITIF, TYPE_CADRE))).all())
+    retenus = get_documents_for_lot(docs, lot, ids_lots)
+    # D-03 — les textes des pièces retenues en UNE requête (avant : une par pièce).
+    par_id = dict(db.query(ProjectDocument.id, ProjectDocument.extracted_text)
+                  .filter(ProjectDocument.id.in_([d.id for d in retenus])).all()) if retenus else {}
+
+    def lus(pieces, origine: str = "champ", **plus) -> list[dict]:
+        return [{"texte": par_id[d.id], "source": {"type": origine, "document": d.file_name, "page": None}, **plus}
+                for d in pieces if par_id.get(d.id)]
+
+    relevees = [(e, {"texte": e.exigence_text,                  # les mots de l'IA : le passage à montrer est celui qu'elle a cité
+                     "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page,
+                                "extrait": (e.source_excerpt or "")[:MAX_EXTRAIT]}})
+                for e in additifs.d_abord(exigences, docs)]
+    cadres = lus(sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: est_commune(d.related_lots)), "cadre", cadre=True)
+    corrections = lus(reversed(additifs.dans_l_ordre(retenus)))
+    autres = [d for d in retenus if d.type not in (TYPE_CADRE, TYPE_ADDITIF)]
+    pieces = lus(d for d in autres if d.type not in _PIECES_TECHNIQUES)
+    techniques = lus((d for d in autres if d.type in _PIECES_TECHNIQUES), plan=False)
+
+    par_piece = defaultdict(list)
+    for e, texte in relevees:
+        par_piece[e.source_document].append(texte)
+    longueur = [t for piece in (*corrections, *cadres, *pieces) for t in (piece, *par_piece.pop(piece["source"]["document"], ()))]
+    return ([*cadres, *corrections, *pieces, *(texte for e, texte in relevees if e.category in _CATEGORIES_ANNONCE), *techniques],
+            [*longueur, *chain.from_iterable(par_piece.values()), *techniques])
+
+
+def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], Optional[dict]]:
+    """(les listes de ce que le mémoire doit contenir, sa limite de pages), avec leur source."""
+    pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
+    return listes_du_memoire(pour_le_plan), limite_de_pages(pour_la_longueur, lot)
+
+
+def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple[Optional[dict], Optional[dict]]:
+    """(la limite de pages que suit le mémoire de ce lot, celle que dit le dossier), telles que ``limite_pages`` les rend : la même, sauf si
+    l'entreprise en a choisi une autre dans son plan."""
+    enregistre = plan_enregistre(db, project, lot)
+    du_dossier = limite_de_pages(_textes(db, project, lot, exigences)[1], lot)
+    return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
+
+
+def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:
+    """Le plan de l'acheteur quand le dossier le donne, sinon (ou si l'entreprise le demande) le plan habituel."""
+    plan = plan_chapitres.proposer(project.criteres_jugement, listes) if modele != "habituel" else None
+    return plan or plan_memoire.proposer(project.criteres_jugement, parties_des_listes(listes))
+
+
+def _plan_de_l_acheteur(listes: list[dict], plan: list[dict]) -> Optional[dict]:
+    """D'où vient le plan que l'acheteur donne, et si ``plan`` en a tous les chapitres (``suivi``), pour le dire à l'écran ; None s'il n'en
+    donne pas."""
+    liste = plan_chapitres.liste_du_plan(listes)
+    if not liste:
+        return None
+    demandes = [p["id"] for p in liste["parties"]]
+    return {"source": liste["parties"][0]["source"], "chapitres": len(demandes),
+            "suivi": set(demandes) <= set(plan_memoire.chapitres_du_plan(plan))}
+
+
+# ── Ce que « Mon entreprise » peut mettre en avant ────────────────────────────
+
+def _moyens(db: Session, project, lot: str) -> plan_fiches.Moyens:
+    """Les références, l'équipe et le matériel de l'organisation, et d'elle seule, pour ce lot."""
+    org_id = project.organization_id
+    references = (db.query(Reference)
+                  .filter(Reference.organization_id == org_id, Reference.is_reference == True,  # noqa: E712
+                          Reference.deleted_at.is_(None)).all())
+    equipe = db.query(TeamMember).filter(TeamMember.organization_id == org_id).order_by(TeamMember.name, TeamMember.id).all()
+    cfg = db.query(MemoireConfig).filter(MemoireConfig.organization_id == org_id).first()
+    materiel = [l for l in (getattr(cfg, "materiel_liste", None) or []) if isinstance(l, dict)]
+    return plan_fiches.Moyens(references, equipe, materiel, nom_du_lot(project, lot))
+
+
+# ── Pour l'écran ──────────────────────────────────────────────────────────────
+
+def plan_propose(db: Session, project, lot: str) -> list[dict]:
+    """Le plan proposé pour ce lot, sans regarder celui qui est enregistré."""
+    listes, _limite = _annonces(db, project, lot, exigences_pour_memoire(db, project, lot))
+    return _proposer(project, listes)
+
+
+def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire] = None, modele: Optional[ModeleDePlan] = None) -> dict:
+    """Le plan que montre l'écran : celui de ce lot, enregistré, à défaut proposé. ``modele`` : l'autre forme de plan, proposée avec ce
+    que l'entreprise a déjà mis dans le sien ; rien n'est enregistré."""
+    enregistre = enregistre or plan_enregistre(db, project, lot)
+    lues = exigences_pour_memoire(db, project, lot)          # lues une fois pour les textes et les fiches (D-03)
+    listes, limite = _annonces(db, project, lot, lues)
+    if enregistre and not modele:
+        plan = enregistre.parties
+    else:
+        plan = _proposer(project, listes, modele)
+        plan = plan_memoire.reprendre(plan, enregistre.parties) if enregistre else plan
+    choix = enregistre.longueur if enregistre else None
+    corps = plan_memoire.vue(plan, project.criteres_jugement, parties_des_listes(listes), limite_retenue(limite, choix))
+
+    # B2 — la fiche de chaque partie : exigences du dossier rattachées (sans IA) et cases proposées de « Mon entreprise »
+    exigences = [{"id": e.id, "texte": e.exigence_text, "categorie": e.category,
+                  "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page,
+                             "extrait": e.source_excerpt}}
+                 for e in lues]
+    par_exigences = plan_fiches.exigences_par_partie(plan, exigences)
+    par_cases = plan_fiches.propositions(plan, _moyens(db, project, lot))
+    for partie in corps["parties"]:
+        partie["exigences"] = par_exigences.get(partie["cle"], [])
+        partie["propose"] = par_cases.get(partie["cle"], {"references": [], "personnes": [], "materiel": []})
+    return {
+        **corps,
+        "limite_dossier": limite,
+        "longueur": choix_en_vigueur(limite, choix),
+        "plan_acheteur": _plan_de_l_acheteur(listes, plan),
+        "enregistre": enregistre is not None,
+        "valide": bool(enregistre and enregistre.valide_le),
+        "valide_le": enregistre.valide_le.isoformat() if enregistre and enregistre.valide_le else None,
+        "version": enregistre.version if enregistre else 0,
+    }
+
+
+# ── Pour la rédaction ─────────────────────────────────────────────────────────
+
+def _lisible(project, enregistre: Optional[PlanMemoire]) -> Optional[list[dict]]:
+    try:
+        return plan_memoire.valider(list(enregistre.parties or [])) if enregistre else None
+    except (ValueError, TypeError, AttributeError):
+        logger.warning("Plan du mémoire illisible pour %s : ignoré", project.id)
+        return None
+
+
+def _plan_suivi(project, enregistre: Optional[PlanMemoire], annonces: Callable[[], tuple[list[dict], Optional[dict]]]) -> Optional[list[dict]]:
+    """Le plan que suit la rédaction ; None : les 25 sections du modèle, comme avant le plan.
+
+    Un plan validé est toujours suivi. Celui de l'acheteur l'est même sans validation (enregistré par chapitres, ou proposé quand rien
+    n'est enregistré) : un mémoire hors du cadre demandé peut faire rejeter l'offre. Un plan habituel que l'entreprise n'a pas validé ne
+    l'est que si le mémoire a une limite de pages, où les 25 sections se réduiraient à quelques phrases chacune. ``annonces`` : ce que le
+    dossier dit du mémoire (``_annonces``), lu seulement s'il le faut."""
+    plan = _lisible(project, enregistre)
+    if plan and (enregistre.valide_le or plan_memoire.chapitres_du_plan(plan)):
+        return plan
+    listes, limite = annonces()
+    if limite_retenue(limite, enregistre.longueur if enregistre else None):
+        return plan or _proposer(project, listes)
+    return None if plan else plan_chapitres.proposer(project.criteres_jugement, listes)
+
+
+def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
+                         retenues: Optional[Collection[str]] = None) -> tuple[Optional[list[dict]], Optional[dict]]:
+    """(le plan que suit la rédaction, tel que le générateur le lit, la limite de pages du mémoire). ``retenues`` : les références gardées
+    à l'étape « Rédiger »."""
+    enregistre = plan_enregistre(db, project, lot)
+    listes, du_dossier = _annonces(db, project, lot, exigences)
+    limite = limite_retenue(du_dossier, enregistre.longueur if enregistre else None)
+    plan = _plan_suivi(project, enregistre, lambda: (listes, du_dossier))
+    if not plan:
+        return None, limite
+    return plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, project.criteres_jugement), _moyens(db, project, lot),
+                                       parties_des_listes(listes), retenues), limite
+
+
+def references_du_plan(db: Session, project, lot: str) -> tuple[Optional[list[str]], bool]:
+    """(les références que présente le plan suivi, il a une partie pour elles) : ce que l'étape « Rédiger » coche d'avance. None quand la
+    rédaction ne suit aucun plan."""
+    plan = _plan_suivi(project, plan_enregistre(db, project, lot),
+                       lambda: _annonces(db, project, lot, exigences_pour_memoire(db, project, lot)))
+    if not plan:
+        return None, False
+    return (plan_fiches.references_cochees(plan, _moyens(db, project, lot)),
+            any(p["cle"] == plan_fiches.REFERENCES and not p.get("retiree") for p in plan))

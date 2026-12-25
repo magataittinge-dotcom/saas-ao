@@ -88,7 +88,8 @@ def lire_date_questions(db: Session, project: Project) -> dict:
     pieces = pieces_recues(db, project.id, ProjectDocument.file_name, ProjectDocument.extracted_text).filter(
         ProjectDocument.type.in_(types_portant("rc", "ccap")),
     ).order_by(ProjectDocument.type.desc(), ProjectDocument.uploaded_at, ProjectDocument.id).all()      # le RC, seul ou réuni, d'abord
-    return trouver_date_questions(pieces, _date_remise(db, project))
+    dite = parse_french_date(str((project.infos_marche or {}).get("date_limite_questions") or ""))
+    return trouver_date_questions(pieces, _date_remise(db, project), dite)
 
 
 @router.get("/{project_id}/date-limite-questions")

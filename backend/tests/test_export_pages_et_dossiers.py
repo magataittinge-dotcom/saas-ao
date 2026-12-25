@@ -1,29 +1,34 @@
 """Recette du 2/11 : R27 (pages annoncées à l'export) et R28 (dossiers vides dans le ZIP). Contenu inventé.
 
-R27 — l'écran d'export annonçait 38 pages pour un PDF de 46 (et 35 pour 43 sur le mémoire réel du 2/11) :
-l'estimation comptait les mots du JSON entier, à 500 mots par page. Mesuré sur ces deux mémoires réels :
-~450 mots de texte par page de corps, plus la page de garde et le sommaire → 2 + arrondi(mots / 450) donne
-43 et 46, les vrais nombres.
+R27 — l'écran d'export annonçait 38 pages pour un PDF de 46 (et 35 pour 43 sur le mémoire réel du 2/11) : il les
+estimait au nombre de mots. Elles sont comptées (`services/pages_memoire.py`) : ce sont celles du PDF du ZIP.
 R28 — le ZIP ne crée plus de dossier vide (« 01_Candidature/ », « 03_Technique/ » sans fichier)."""
 import io
 import zipfile
 
+import pytest
+
 from models.memoire import MemoireTechnique
 from models.project import Project
-from routers.export import pages_estimees
+from services.pdf_export import soffice_available
+from services.pdf_lecture import lire_pages
 
 
-def _mots(n: int) -> str:
-    return " ".join(["mot"] * n)
-
-
-def test_pages_estimees_sur_le_texte_et_non_sur_le_json():
-    # 18 314 et 19 809 mots de texte : les deux mémoires réels du 2/11 (43 et 46 pages de PDF)
-    assert pages_estimees({"preambule": _mots(314), "partie_a": {"a": _mots(18000)}}) == 43
-    assert pages_estimees({"preambule": _mots(809), "partie_b": {"b": _mots(19000)}}) == 46
-    # clés internes (« _… ») et noms de clés jamais comptés
-    assert pages_estimees({"preambule": _mots(450), "_etat": {"x": _mots(9000)}}) == 3
-    assert pages_estimees({}) == 2
+@pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+def test_les_pages_annoncees_sont_celles_du_pdf_remis(client, db_session, test_org):
+    """Avec ses dessins : l'organigramme, l'équipe et le planning sur sa page en paysage."""
+    texte = "Les supports sont sondés au marteau, puis les zones creuses purgées jusqu'au support sain avant toute reprise. " * 9
+    db_session.add(Project(id="proj-r27", organization_id=test_org.id, name="AO fictif R27"))
+    db_session.add(MemoireTechnique(
+        project_id="proj-r27", version=1,
+        variables={"nb_ouvriers": 4, "gantt_phases": [{"nom": "Installation", "duree_semaines": 2}, {"nom": "Ravalement", "duree_semaines": 30}]},
+        content_json={"preambule": texte, "partie_a": {"historique": f"{texte}\n\n{texte}"}, "partie_b": {"demarrage": "- " + texte},
+                      "partie_c": {"methodologie": f"{texte}\n\n| Phase | Ce qui est fait |\n|---|---|\n| Une | {texte} |", "delai": texte}}))
+    db_session.commit()
+    annonce = client.get("/api/projects/proj-r27/export/detail").json()["memoire_info"]
+    remis = zipfile.ZipFile(io.BytesIO(client.get("/api/projects/proj-r27/export/zip").content))
+    pdf = next(n for n in remis.namelist() if n.endswith("Memoire_technique.pdf"))
+    assert (annonce["pages"], len(lire_pages(remis.read(pdf)))) == (6, 6)
 
 
 def test_zip_sans_dossier_vide(client, db_session, test_org):

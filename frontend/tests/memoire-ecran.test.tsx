@@ -40,6 +40,28 @@ test('chaque entrée du sommaire mène à la section de même nom', () => {
   assert.ok(!toutes.some((e) => e.id === 'sec-environnement'))
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
   assert.equal(new Set(ids).size, ids.length)
+  // le document lu est celui qui sera remis : ni annexes que le Word n'a pas, ni partie sans texte
+  assert.doesNotMatch(html, /Annexes/)
+  assert.equal(html.split('Trois chantiers.').length - 1, 1)
+  const uneSeulePartie = { partie_a: { implantation: 'Reims.' } } as unknown as MemoireContent
+  assert.deepEqual(sommaireMemoire(uneSeulePartie as never).map((e) => e.id), ['preambule', 'partie-a'])
+  assert.doesNotMatch(renderToStaticMarkup(<DocumentView content={uneSeulePartie} project={{ name: 'AO' } as Project} docRef={{ current: null }} />), /Partie [BC]/)
+})
+
+test('un seul titre par partie, celui du plan ; les intertitres du texte viennent juste dessous', () => {
+  const contenu = {
+    preambule: '# MÉMOIRE TECHNIQUE\n\n### Préambule\n\nBonjour.',
+    partie_a: {
+      organigramme: '# PARTIE A — PRÉSENTATION GÉNÉRALE\n\n### La direction\n\nUne gérante.\n\n#### Son adjoint\n\nUn conducteur.',
+      references: '## A.10 — Nos références\n\nTrois écoles.',
+    },
+    partie_b: { dechets: '## Tri des déchets sur le chantier\n\nTri sélectif.' },
+  } as unknown as MemoireContent
+  const html = renderToStaticMarkup(<DocumentView content={contenu} project={{ name: 'AO' } as Project} docRef={{ current: null }} />)
+  assert.deepEqual([...html.matchAll(/<h([2-6])[^>]*>([^<]*)<\/h\1>/g)].map((m) => `${m[1]} ${m[2]}`), [
+    '2 Préambule', '2 Partie A — Présentation générale', '3 5. Organigramme', '4 La direction', '5 Son adjoint', '3 10. Références chantiers',
+    '2 Partie B — Présentation de la prestation', '3 6. Traitement des déchets'])
+  for (const texte of ['Bonjour.', 'Trois écoles.', 'Tri sélectif.']) assert.match(html, new RegExp(texte))
 })
 
 test('plus aucun libellé sans accent sur l’écran du mémoire', () => {
@@ -171,4 +193,32 @@ test('le formulaire et le repli ne gardent aucun libellé sans accent', () => {
   const sansAccent = /\b(dedies?|delai|estime|materiel|specifique|particulieres?|experience|ingenieur|echafaudage|articulee|occupe|memoire|genere|redige|reference|equipe|securite|qualite|methodologie|deja)\b/i
   const fautes = textesAffiches('src/components/project/FormulaireMemoire.tsx').filter((t) => sansAccent.test(t.texte))
   assert.deepEqual(fautes.map((t) => t.texte), [])
+})
+
+// ── Les références cochées d'avance à l'étape « Rédiger » ──
+import MemoirePreflight from '@/components/project/MemoirePreflight'
+import { ecran } from './outils/ecran'
+
+const reference = (id: string, selected: boolean) => ({ id, intitule: `Chantier ${id}`, lot: null, maitre_ouvrage: 'Ville de Lorval', annee: 2024, montant_ht: null, selected })
+const avantRedaction = (references_du_plan: boolean) => ecran(<MemoirePreflight projectId="ao" onChange={() => {}} />, [[['memoire-preflight', 'ao'], {
+  lot: 'lot2', profil: {}, references: [reference('a', true), reference('b', false), reference('c', true)], references_du_plan,
+  quota: { used: 0, limit: 5 }, organigramme_available: true, vault_documents: [],
+}]])
+
+test('les références cochées d’avance sont celles que dit le serveur, et l’écran dit d’où elles viennent', () => {
+  const duPlan = avantRedaction(true)
+  const liste = duPlan.slice(duPlan.indexOf('Références à citer'))
+  assert.match(liste, /^Références à citer \(2 sélectionnées\)/)
+  assert.deepEqual([...liste.matchAll(/role="checkbox" aria-checked="(true|false)"/g)].slice(0, 3).map(([, coche]) => coche), ['true', 'false', 'true'])
+  assert.match(duPlan, /reprises de votre plan, à ajuster librement/)
+  assert.doesNotMatch(duPlan, /pré-sélection selon le lot/)
+  assert.match(avantRedaction(false), /pré-sélection selon le lot, à ajuster librement/)
+})
+
+test('un plan enregistré, validé ou changé fait relire les références cochées d’avance, et la limite de pages', () => {
+  const plan = sansCommentaires(lire('src/routes/project/StepPlan.tsx'))
+  assert.match(plan, /const relireAilleurs = \(\) => \{\s*void queryClient\.resetQueries\(\{ queryKey: \['memoire-preflight', project\.id\] \}\)\s*void queryClient\.invalidateQueries\(\{ queryKey: \['export-detail', project\.id\], refetchType: 'none' \}\)\s*\}/)
+  // à la réponse d'un enregistrement ou d'une validation (`lire`), et au changement de plan
+  assert.equal(plan.match(/relireAilleurs\(\)/g)?.length, 2)
+  assert.match(plan, /const lire = useCallback\([^)]*\) => \{\s*relireAilleurs\(\)/)
 })

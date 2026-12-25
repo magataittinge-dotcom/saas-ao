@@ -14,8 +14,8 @@ sous-critères du règlement de consultation, pièces de la checklist, liste des
   3. « À compléter » : les passages « [À COMPLÉTER : …] » restants, comptés par section, avec la MÊME règle que
      l'export Word (``docx_exporter``), plus la raison sociale de la page de garde quand elle est inconnue.
   4. « Hors liste autorisée » : les DTU cités qui ne sont pas dans la liste du lot (``dtu_autorises.regle_dtu``).
-  5. « À resserrer » : la longueur estimée dépasse la limite de pages du RC, SI l'analyse a relevé une limite
-     (dans les exigences). Sans limite relevée, la ligne n'apparaît pas : rien n'est inventé.
+  5. « À resserrer » : la longueur dépasse la limite de pages du dossier (``limite_pages``). Sans limite lue, la
+     ligne n'apparaît pas : rien n'est inventé.
 
 Mots positifs seulement : jamais « manquant », « incomplet » ni « absent ».
 """
@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
 from services.ai.dtu_autorises import trouver_dtu
-from services.docx_exporter import _A_COMPLETER_RE, _PART_A, _PART_B, _PART_C, sections_de_la_partie
+from services.docx_exporter import _A_COMPLETER_RE
+from services.structure_memoire import chapitres_du_memoire, texte_de
 
 A_COUVRIR = "À couvrir"
 A_CITER = "À citer"
@@ -46,12 +47,12 @@ _MOTS_VIDES = frozenset({
 })
 
 # Pièces de l'offre technique, par type canonique de la checklist (checklist_typology) :
-# (mots cherchés dans le mémoire, ancre de la section où la pièce est citée).
-_PIECES_TECHNIQUES: dict[str, tuple[tuple[str, ...], str]] = {
-    "planning": (("planning", "calendrier"), "sec-respect_planning"),
-    "organigramme_doc": (("organigramme",), "sec-organigramme"),
-    "attestation_travaux": (("reference", "references"), "sec-references"),
-    "effectifs": (("effectif", "effectifs"), "sec-effectifs"),
+# (mots cherchés dans le mémoire, sections où la pièce a sa place : la première que ce mémoire a).
+_PIECES_TECHNIQUES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "planning": (("planning", "calendrier"), ("respect_planning", "delai", "methodologie")),
+    "organigramme_doc": (("organigramme",), ("organigramme", "roles_missions", "effectifs")),
+    "attestation_travaux": (("reference", "references"), ("references", "historique")),
+    "effectifs": (("effectif", "effectifs"), ("effectifs", "roles_missions", "organigramme")),
 }
 
 _LIBELLES_PIECES = {
@@ -60,12 +61,6 @@ _LIBELLES_PIECES = {
     "attestation_travaux": "Références de travaux",
     "effectifs": "Déclaration des effectifs",
 }
-
-_TITRES: dict[str, str] = {}
-for _part, _lettre, _liste in (("partie_a", "A", _PART_A), ("partie_b", "B", _PART_B), ("partie_c", "C", _PART_C)):
-    for _cle, _titre in _liste:
-        _TITRES[f"sec-{_cle}"] = f"Partie {_lettre} · {_titre}"
-_TITRES["preambule"] = "Préambule"
 
 
 def _sans_accents(texte: str) -> str:
@@ -92,31 +87,20 @@ class Section:
     texte: str
 
 
+def noms_des_sections(contenu: Any) -> dict[str, str]:
+    """Le nom de chaque section de ce mémoire, rédigée ou non, par ancre."""
+    return {"preambule": "Préambule"} | {f"sec-{s.cle}": s.lisible for chapitre in chapitres_du_memoire(contenu) for s in chapitre.sections}
+
+
 def sections_du_memoire(contenu: dict[str, Any]) -> list[Section]:
-    """Préambule puis les sections des parties A, B, C, dans l'ordre du document (mêmes sections que l'export)."""
+    """Préambule puis les sections rédigées, dans l'ordre du document (mêmes sections que l'export)."""
     sections: list[Section] = []
     pre = contenu.get("preambule")
     if isinstance(pre, str) and pre.strip():
-        sections.append(Section("preambule", _TITRES["preambule"], pre))
-    for cle, lettre, defaut in (("partie_a", "A", _PART_A), ("partie_b", "B", _PART_B), ("partie_c", "C", _PART_C)):
-        partie = contenu.get(cle)
-        if not isinstance(partie, dict):
-            continue
-        liste = sections_de_la_partie(contenu, cle, defaut)
-        for sous_cle, titre in liste:
-            texte = partie.get(sous_cle)
-            if isinstance(texte, str) and texte.strip():
-                ancre = f"sec-{sous_cle}"
-                # plan suivi : titre du patron sans son numéro ; sinon le titre du modèle
-                propre = _TITRES[ancre] if liste is defaut else f"Partie {lettre} · {titre.split('. ', 1)[-1]}"
-                sections.append(Section(ancre, propre, texte))
+        sections.append(Section("preambule", "Préambule", pre))
+    for chapitre in chapitres_du_memoire(contenu):
+        sections += [Section(f"sec-{s.cle}", s.lisible, texte) for s in chapitre.sections if (texte := texte_de(contenu, s))]
     return sections
-
-
-def estimation_pages(sections: Iterable[Section]) -> int:
-    """~500 mots par page (même ordre de grandeur que l'estimation de l'écran d'export), au moins 1."""
-    mots = sum(len(s.texte.split()) for s in sections)
-    return max(1, mots // 500)
 
 
 # ── 1. Sous-critères ───────────────────────────────────────────────────────────
@@ -170,7 +154,7 @@ def _controle_sous_criteres(sections: list[Section], criteres: Any, source: Opti
 
 # ── 2. Pièces de l'offre technique ─────────────────────────────────────────────
 
-def _controle_pieces(sections: list[Section], pieces: Iterable[dict]) -> list[dict]:
+def _controle_pieces(sections: list[Section], pieces: Iterable[dict], ancres: Iterable[str]) -> list[dict]:
     mots_memoire = {m for s in sections for m in mots_significatifs(s.texte)}
     lignes: list[dict] = []
     deja: set[str] = set()
@@ -179,9 +163,10 @@ def _controle_pieces(sections: list[Section], pieces: Iterable[dict]) -> list[di
         if type_ not in _PIECES_TECHNIQUES or type_ in deja:
             continue
         deja.add(type_)
-        mots, ancre = _PIECES_TECHNIQUES[type_]
+        mots, places = _PIECES_TECHNIQUES[type_]
         if any(_mot_simple(m) in mots_memoire for m in mots):
             continue
+        ancre = next((f"sec-{cle}" for cle in places if f"sec-{cle}" in ancres), "preambule")
         lignes.append(_ligne("piece", A_CITER, _LIBELLES_PIECES[type_], ancre, p.get("source")))
     return lignes
 
@@ -226,33 +211,8 @@ def _controle_dtu(sections: list[Section], autorises: set[str]) -> list[dict]:
 
 # ── 5. Longueur ────────────────────────────────────────────────────────────────
 
-_DEPASSER = (r"(?:ne\s+(?:doit|devra|pourra|peut)\s+pas\s+(?:depasser|exceder)|n['’]excedera\s+pas|ne\s+depassera\s+pas"
-             r"|ne\s+depassant\s+pas|maximum|max\.?|limite[es]?\s+a|au\s+plus|pas\s+plus\s+de)")
-_LIMITE_PAGES = re.compile(_DEPASSER + r"[^.\n]{0,40}?(\d{1,3})\s*pages?\b")
-_OFFRE_TECHNIQUE = re.compile(r"memoire|note\s+methodologique|offre\s+technique|note\s+technique")
-
-
-def limite_de_pages(exigences: Iterable[dict]) -> Optional[dict]:
-    """La limite de pages du mémoire, SI une exigence relevée par l'analyse la porte
-    (« le mémoire technique ne devra pas dépasser 20 pages ») : ``{pages, source}``. Sinon None."""
-    for e in exigences:
-        texte = _sans_accents(str(e.get("texte") or "")).lower().replace("’", "'")
-        if not _OFFRE_TECHNIQUE.search(texte):
-            continue
-        m = _LIMITE_PAGES.search(texte)
-        if m and int(m.group(1)) > 0:
-            return {"pages": int(m.group(1)), "source": e.get("source")}
-    return None
-
-
-def _controle_longueur(sections: list[Section], limite: Optional[dict]) -> list[dict]:
-    if not limite:
-        return []
-    pages = estimation_pages(sections)
-    if pages <= limite["pages"]:
-        return []
-    return [_ligne("longueur", A_RESSERRER, f"environ {pages} pages pour {limite['pages']} au plus",
-                   "preambule", limite.get("source"))]
+def _controle_longueur(depassement: Optional[str], source: Optional[dict]) -> list[dict]:
+    return [_ligne("longueur", A_RESSERRER, depassement, "preambule", source)] if depassement else []
 
 
 # ── Assemblage ─────────────────────────────────────────────────────────────────
@@ -261,7 +221,7 @@ def _ligne(type_: str, libelle: str, texte: str, ancre: Optional[str], source: O
            detail: Optional[str] = None) -> dict:
     return {
         "type": type_, "libelle": libelle, "texte": texte,
-        "ancre": ancre, "section": _TITRES.get(ancre or ""),
+        "ancre": ancre, "section": None,                   # nommée par `relire_memoire`
         "source": source if isinstance(source, dict) else None,
         "detail": detail,
     }
@@ -270,16 +230,12 @@ def _ligne(type_: str, libelle: str, texte: str, ancre: Optional[str], source: O
 @dataclass
 class Relecture:
     lignes: list[dict] = field(default_factory=list)
-    pages_estimees: int = 0
-    limite_pages: Optional[int] = None
 
     def en_dict(self) -> dict:
         return {
             "lignes": self.lignes,
             "nombre": len(self.lignes),
             "message": MESSAGE_RAS if not self.lignes else None,
-            "pages_estimees": self.pages_estimees,
-            "limite_pages": self.limite_pages,
         }
 
 
@@ -290,22 +246,22 @@ def relire_memoire(
     source_criteres: Optional[dict] = None,
     pieces: Iterable[dict] = (),
     dtu_autorises: Iterable[str] = (),
-    exigences: Iterable[dict] = (),
+    depassement: Optional[str] = None,
+    source_limite: Optional[dict] = None,
     raison_sociale_vide: bool = False,
 ) -> Relecture:
-    """Le contrôle complet. ``pieces`` : ``[{type, source}]`` (type canonique de la checklist) ; ``exigences`` : ``[{texte, source}]`` ;
-    ``source`` : ``{type: "champ", document, page, excerpt}`` ou ``{type: "exigence", id}`` (voir le routeur)."""
+    """Le contrôle complet. ``pieces`` : ``[{type, source}]`` (type canonique de la checklist) ; ``depassement`` : « 25 pages pour 20 au
+    plus » (``limite_pages.depassement``) ; ``source`` : ``{type: "champ", document, page, excerpt}`` ou ``{type: "exigence", id}`` (voir le
+    routeur)."""
     sections = sections_du_memoire(contenu or {})
-    limite = limite_de_pages(exigences)
+    noms = noms_des_sections(contenu)
     lignes = (
         _controle_sous_criteres(sections, criteres, source_criteres)
-        + _controle_pieces(sections, pieces)
+        + _controle_pieces(sections, pieces, noms)
         + _controle_a_completer(sections, raison_sociale_vide)
         + _controle_dtu(sections, set(dtu_autorises))
-        + _controle_longueur(sections, limite)
+        + _controle_longueur(depassement, source_limite)
     )
-    titres = {sec.ancre: sec.titre for sec in sections}      # plan suivi : le titre du patron, pas celui du modèle
     for ligne in lignes:
-        if ligne.get("ancre") in titres:
-            ligne["section"] = titres[ligne["ancre"]]
-    return Relecture(lignes, estimation_pages(sections), limite["pages"] if limite else None)
+        ligne["section"] = noms.get(ligne["ancre"])
+    return Relecture(lignes)

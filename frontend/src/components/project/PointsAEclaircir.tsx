@@ -8,6 +8,7 @@ import EchecAction from '@/components/common/EchecAction'
 import { Bouton } from '@/components/ui/bouton'
 import { messageErreur } from '@/lib/erreurs'
 import { copierTexte } from '@/lib/copier'
+import { espacesFr } from '@/lib/espacesFr'
 import { etatEcheance } from '@/lib/echeance'
 import { libelleSource, libelleDateQuestions, texteACopier, type DateQuestions } from '@/lib/resumeAO'
 import type { SourceFait } from '@/lib/carteAO'
@@ -50,7 +51,7 @@ export function DateLimiteQuestions({ date, onVoir }: { date: DateQuestions | nu
         </p>
       )}
       {precision && <p className="text-sm text-fg-2">{precision}</p>}
-      {date?.motif && date.statut !== 'trouvee' && date.extrait && <p className="text-sm text-fg-2">{date.motif}</p>}
+      {date?.motif && date.statut !== 'trouvee' && date.extrait && <p className="text-sm text-fg-2">{espacesFr(date.motif)}</p>}
       {source && <SourceDuPoint libelle={libelleSource({ document: source.document, page: null }) ?? source.document} onVoir={onVoir ? () => onVoir(source) : undefined} />}
       {date?.rappel && <p className="max-w-[70ch] text-sm text-fg-2">{date.rappel}</p>}
     </div>

@@ -17,6 +17,7 @@ from config import get_settings
 from services.jetons import transmettre  # la collecte des jetons suit les fils (S-01)
 from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
 from services.additifs import lire_entete
+from services.corps_metier import en_mots, un_de
 from schemas.compliance import RequirementFromAI
 from schemas.marche import chiffre, criteres_lus, faits_lus
 from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
@@ -61,31 +62,19 @@ class ClaudeAuthenticationError(Exception):
     démonstration renvoyé comme une vraie analyse."""
 
 # ── Mapping lot keywords → DTU section headers in normes-dtu-btp ────────────
-_DTU_SECTION_KEYWORDS: list[tuple[list[str], str]] = [
-    (["façade", "facade", "ravalement", "bardage", "enduit ext"],
-     "Façades / Ravalement"),
-    (["ite", "isolation ext", "isolation thermique"],
-     "Isolation thermique / ITE"),
-    (["gros œuvre", "gros oeuvre", "maçonnerie", "maconnerie", "béton", "beton", "fondation", "structure"],
-     "Gros œuvre / Maçonnerie"),
-    (["peinture", "revêtement", "revetement", "sol souple", "papier peint", "enduit int", "carrelage"],
-     "Peinture / Revêtements"),
-    (["électricité", "electricite", "electricité", "electrique", "électrique", "courant", "cfo", "cfa"],
-     "Électricité"),
-    (["vrd", "voirie", "assainissement", "réseaux divers", "enrobé", "enrobe", "terrassement"],
-     "VRD"),
-    (["plomberie", "sanitaire"],
-     "Plomberie / Sanitaire"),
-    (["chauffage", "cvc", "ventilation", "climatisation"],
-     "Chauffage / Climatisation"),
-    (["étanchéité", "etancheite", "couverture", "toiture", "terrasse"],
-     "Couverture"),
-    (["menuiserie", "fenêtre", "fenetre", "porte ext", "baie", "volet", "fermeture"],
-     "Menuiserie / Fermeture"),
-    (["charpente", "bois", "ossature bois"],
-     "Charpente / Structure bois"),
-    (["plâtrerie", "platrerie", "cloison", "placo", "plâtre", "platre"],
-     "Plâtrerie / Cloisons"),
+_DTU_SECTION_KEYWORDS: list[tuple[re.Pattern[str], str]] = [
+    (un_de("facade", "ravalement", "bardage", "enduit ext*"), "Façades / Ravalement"),
+    (un_de("ite", "isolation ext*", "isolation thermique"), "Isolation thermique / ITE"),
+    (un_de("gros oeuvre", "maconnerie", "beton", "fondation", "structure"), "Gros œuvre / Maçonnerie"),
+    (un_de("peinture", "revetement", "sol souple", "papier peint", "enduit int*", "carrelage"), "Peinture / Revêtements"),
+    (un_de("electricite", "electrique", "courant", "cfo", "cfa"), "Électricité"),
+    (un_de("vrd", "voirie", "assainissement", "reseau divers", "enrobe", "terrassement"), "VRD"),
+    (un_de("plomberie", "sanitaire"), "Plomberie / Sanitaire"),
+    (un_de("chauffage", "cvc", "ventilation", "climatisation"), "Chauffage / Climatisation"),
+    (un_de("etancheite", "couverture", "toiture", "terrasse"), "Couverture"),
+    (un_de("menuiserie", "fenetre", "porte ext*", "baie", "volet", "fermeture"), "Menuiserie / Fermeture"),
+    (un_de("charpente", "bois"), "Charpente / Structure bois"),
+    (un_de("platrerie", "cloison", "placo*", "platre"), "Plâtrerie / Cloisons"),
 ]
 
 # Skills always loaded for DCE analysis
@@ -109,14 +98,14 @@ def _build_dce_skills(selected_lot_name: str | None = None) -> tuple[str, list[s
 
     # Conditionally load normes-dtu-btp sections matching the lot
     if selected_lot_name:
-        lot_lower = selected_lot_name.lower()
+        lot = en_mots(selected_lot_name)
         dtu_sections: list[str] = []
         matched_names: list[str] = []
         seen: set[str] = set()
         for keywords, section_header in _DTU_SECTION_KEYWORDS:
             if section_header in seen:
                 continue
-            if any(kw in lot_lower for kw in keywords):
+            if keywords.search(lot):
                 section = load_skill_section("normes-dtu-btp", section_header)
                 if section:
                     dtu_sections.append(section)

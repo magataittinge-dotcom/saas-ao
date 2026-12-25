@@ -29,6 +29,8 @@ from services.docx_exporter import (
 )
 from services.fiches_donnees import INTERVENTIONS, VIDE_SECTION
 from services.libreoffice_isole import PdfConversionError, convertir_en_pdf, soffice_available  # noqa: F401
+from services.visuels.word import tenir_les_rangees
+from services.word_conforme import enregistrer
 
 LARGEUR_CM = 18.0                      # A4, marges de 1,5 cm
 TYPE_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -108,17 +110,17 @@ def _bordure(element_pr, cote: str, taille_8e: int, couleur: str = "auto", valeu
     e.set(qn("w:sz"), str(taille_8e))
     e.set(qn("w:space"), "0")
     e.set(qn("w:color"), couleur)
-    parent.append(e)
+    ancienne = parent.find(e.tag)
+    if ancienne is None:
+        parent.append(e)
+    else:
+        parent.replace(ancienne, e)
 
 
 def _table(doc, lignes: int, colonnes: int, largeurs_cm: list[float]):
     t = doc.add_table(rows=lignes, cols=colonnes)
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
-    tbl_pr = t._tbl.tblPr
-    disposition = OxmlElement("w:tblLayout")
-    disposition.set(qn("w:type"), "fixed")
-    tbl_pr.append(disposition)
     for col, l in zip(t.columns, largeurs_cm):
         col.width = Cm(l)
     for ligne in t.rows:
@@ -130,7 +132,7 @@ def _table(doc, lignes: int, colonnes: int, largeurs_cm: list[float]):
         e = OxmlElement(f"w:{cote}")
         e.set(qn("w:val"), "nil")
         bordures.append(e)
-    tbl_pr.append(bordures)
+    t._tbl.tblPr.append(bordures)
     return t
 
 
@@ -167,13 +169,6 @@ def _filet_haut(para, couleur: str, taille_8e: int = 4) -> None:
     h.set(qn("w:color"), _hex(couleur))
     b.append(h)
     ppr.append(b)
-
-
-def _ligne_non_coupee(ligne, entete: bool = False) -> None:
-    tr_pr = ligne._tr.get_or_add_trPr()
-    tr_pr.append(OxmlElement("w:cantSplit"))
-    if entete:
-        tr_pr.append(OxmlElement("w:tblHeader"))
 
 
 # ─── Contenu commun ────────────────────────────────────────────────────────────
@@ -314,7 +309,7 @@ def _sections(doc, donnees: dict, lignes_libres: list[dict], pal: dict) -> None:
         tc_pr.append(marges)
         _section(cellule, section, lignes_effectives(section, lignes_libres), pal)
     for ligne in t.rows:
-        _ligne_non_coupee(ligne)
+        ligne._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
 
 
 def _tableau_references(doc, ref: dict, pal: dict) -> None:
@@ -328,10 +323,8 @@ def _tableau_references(doc, ref: dict, pal: dict) -> None:
         _ombrer(cellule, _hex(pal["bandeau"]))
         p = _premier_para(cellule, align=WD_ALIGN_PARAGRAPH.RIGHT if i == 4 else None)
         _run(p, texte.upper(), taille=7, gras=True, couleur=pal["bandeau_texte"], espace=0.8)
-    _ligne_non_coupee(t.rows[0], entete=True)
     for x in ref["lignes"]:
         ligne = t.add_row()
-        _ligne_non_coupee(ligne)
         for cellule, l in zip(ligne.cells, largeurs):
             cellule.width = Cm(l)
         c = ligne.cells
@@ -361,11 +354,11 @@ def _tableau_references(doc, ref: dict, pal: dict) -> None:
              couleur=pal["encre"])
     total = ref["total"]
     ligne = t.add_row()
-    _ligne_non_coupee(ligne)
     fusion = ligne.cells[0].merge(ligne.cells[3])
     for cellule in (fusion, ligne.cells[4]):
         _ombrer(cellule, _hex(pal["accent_pale"]))
         _bordure(cellule._tc.get_or_add_tcPr(), "top", 12, _hex(pal["accent"]))
+    tenir_les_rangees(t)
     p = _premier_para(fusion)
     n = total["chantiers"]
     _run(p, f"TOTAL  ·  {n} chantier{'s' if n > 1 else ''}", taille=9, gras=True, couleur=pal["accent_texte"],
@@ -430,9 +423,7 @@ def generer_docx(donnees: dict, bordereau: dict, pal: dict, logo_png: Optional[b
     _sections(doc, donnees, bordereau.get("lignes_libres") or [], pal)
     _pied(doc, donnees, pal)
     # Le premier paragraphe du corps (vide, créé par python-docx) n'existe pas : le bandeau ouvre la page.
-    sortie = io.BytesIO()
-    doc.save(sortie)
-    return sortie.getvalue()
+    return enregistrer(doc)
 
 
 def generer_pdf(docx: bytes) -> bytes:

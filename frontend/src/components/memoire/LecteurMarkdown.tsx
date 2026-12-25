@@ -2,19 +2,19 @@ import { Children, Fragment, isValidElement, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import { decouperTables, type SegmentTable } from '@/lib/tablesMarkdown'
 import { afficherACompleter, ANCRE_A_COMPLETER } from '@/lib/memoireBlocs'
-import { lireArbre, retirerConsignes, type NoeudArbre } from '@/lib/memoireAffichage'
+import { lireArbre, retirerConsignes, titresDuTexte, type NoeudArbre } from '@/lib/memoireAffichage'
 import { cn } from '@/lib/utils'
 
 /**
  * Les titres écrits dans le texte d'une section descendent sous ceux de l'écran (h1 : l'étape ; h2 : la partie ; h3 : la
- * section) : un « # » ou un « ## » du texte devient un h4, un « ### » un h5. Un seul h1 par écran, et des titres en serif à
- * l'échelle du document (22 px, puis 17 px), au lieu des titres géants du gabarit de prose.
+ * section, 22 px) : le premier rang du texte est un h4, que l'IA ait écrit des « ## » ou seulement des « ### », le reste un h5.
+ * Un seul h1 par écran, et des titres en serif à la taille du texte, comme dans l'éditeur (BlocsMemoire).
  */
 function Titre4({ children }: { children?: ReactNode }) {
-  return <h4 className="mb-2 mt-8 font-memoire text-xl font-semibold leading-snug text-fg first:mt-0">{children}</h4>
+  return <h4 className="mb-1.5 mt-7 font-memoire text-lg font-semibold leading-snug text-fg first:mt-0">{children}</h4>
 }
 function Titre5({ children }: { children?: ReactNode }) {
-  return <h5 className="mb-1.5 mt-6 font-memoire text-lg font-semibold leading-snug text-fg">{children}</h5>
+  return <h5 className="mb-1 mt-5 font-memoire text-lg font-semibold leading-snug text-fg-2 first:mt-0">{children}</h5>
 }
 /**
  * « À compléter : … » surligné, comme dans le Word (le texte enregistré garde ses crochets : `afficherACompleter`).
@@ -63,15 +63,20 @@ function Schema({ children }: { children?: ReactNode }) {
   return <div className="my-4 whitespace-pre-wrap rounded-lg border border-bord bg-surface-1 px-4 py-3 font-sans text-sm leading-relaxed text-fg-2">{children}</div>
 }
 
-const TITRES: Components = {
-  ...A_COMPLETER,
-  pre: ({ children }) => <Schema>{children}</Schema>,
-  code: ({ children }) => <span>{children}</span>,
-  h1: ({ children }) => <Titre4>{children}</Titre4>,
-  h2: ({ children }) => <Titre4>{children}</Titre4>,
-  h3: ({ children }) => <Titre5>{children}</Titre5>,
-  h4: ({ children }) => <Titre5>{children}</Titre5>,
+/** Le rendu d'un texte dont les titres commencent au niveau `premier`. */
+const rendu = (premier: number): Components => {
+  const titre = (niveau: number) => {
+    const Titre = niveau <= premier ? Titre4 : Titre5
+    return ({ children }: { children?: ReactNode }) => <Titre>{children}</Titre>
+  }
+  return {
+    ...A_COMPLETER,
+    pre: ({ children }) => <Schema>{children}</Schema>,
+    code: ({ children }) => <span>{children}</span>,
+    h1: titre(1), h2: titre(2), h3: titre(3), h4: titre(4), h5: titre(5), h6: titre(6),
+  }
 }
+const RENDUS = [1, 2, 3, 4, 5, 6].map(rendu)
 
 /** Une cellule de tableau : du texte courant (gras, italique), sans paragraphe autour. Une cellule « # » (l'en-tête d'une
  *  colonne de numéros) reste un « # » : sans cela, elle devenait un titre h1 vide dans la page. */
@@ -125,11 +130,12 @@ function Tableau({ table }: { table: SegmentTable }) {
  * Les tableaux Markdown sont rendus en vrais tableaux, comme dans le Word (G4).
  */
 export default function LecteurMarkdown({ text }: { text: string }) {
+  const composants = RENDUS[Math.min(6, ...titresDuTexte(text).map((t) => t.niveau)) - 1]
   return (
     <div className="lecteur-memoire prose max-w-[72ch] text-lg leading-[1.65] prose-headings:font-semibold prose-code:text-xs text-pretty">
       {/* les notes de l'outil entre crochets ne sont pas montrées, comme dans le Word (lib/memoireAffichage.ts) */}
       {decouperTables(retirerConsignes(text)).map((s, i) =>
-        s.type === 'table' ? <Tableau key={i} table={s} /> : <ReactMarkdown key={i} components={TITRES}>{afficherACompleter(s.texte)}</ReactMarkdown>,
+        s.type === 'table' ? <Tableau key={i} table={s} /> : <ReactMarkdown key={i} components={composants}>{afficherACompleter(s.texte)}</ReactMarkdown>,
       )}
     </div>
   )

@@ -5,31 +5,33 @@ Tout est déterministe, sans IA, et recalculé à chaque lecture. Trois règles 
 1. Exigences (RC, CCTP, CCAP déjà lues par l'analyse) : une exigence va à une partie quand elle emploie au moins DEUX
    mots du thème de la partie, ou un mot du thème ET un mot du titre de la partie. Les exigences de candidature
    (pièces administratives) et celles qui parlent de prix ne sont jamais rattachées (frontière chiffrage). Huit au plus.
-2. Cases proposées : une référence, une personne, un matériel est PRÉCOCHÉ quand il partage au moins un mot avec le thème
-   de la partie ; les parties « humaines » (organigramme, rôles, interlocuteur, effectifs) précochent l'équipe,
-   les parties « matériel » le matériel, la partie « Références » les 5 à 8 références les plus proches du lot.
-3. Seul ce que le patron a choisi (case cochée ou décochée, ligne libre) part au modèle ; une fiche non touchée n'envoie rien.
+2. Cases : une référence, une personne ou un matériel est PROPOSÉ là où il parle du thème de la partie, et COCHÉ D'AVANCE là où il la
+   sert vraiment : les références du métier du lot, les personnes d'après leur fonction, le matériel dans ses propres parties.
+3. L'écran dit vrai : ce qu'il montre coché est ce que la rédaction reçoit, choisi par l'entreprise ou coché d'avance. Décoché, rien
+   ne part.
 
-Le texte libre n'est jamais une consigne : voir ``bloc_notes`` (délimité, nettoyé).
+Le texte libre n'est jamais une consigne : voir ``texte_libre`` (délimité, nettoyé).
 """
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any, NamedTuple, Optional
 
+from services.accords import accord
+from services.corps_metier import classer
 from services.memoire_criteres import _COURANTES, _racines, _racines_precises, _est_prix
 from services.nom_client import nom_du_client
-from services.plan_memoire import _theme_de
+from services.plan_memoire import _theme_de, chapitres_du_plan, demandes
+from services.structure_memoire import numeroter
+from services.texte_libre import abreger, texte_libre_propre
+from services.visuels.organigramme import CHANTIER, DIRECTION, ENCADREMENT, SUPPORT, TERRAIN, classer_poste
 
 MAX_EXIGENCES = 8
 MAX_REFERENCES = 35
 MAX_PERSONNES = 20
 MAX_MATERIEL = 30
 _TEXTE_EXIGENCE = 400
-
-_PARTIES_HUMAINES = frozenset({"partie_a.organigramme", "partie_a.roles_missions", "partie_b.interlocuteur",
-                               "partie_c.effectifs"})
-_PARTIES_MATERIEL = frozenset({"partie_a.materiel", "partie_c.materiels"})
-_PARTIE_REFERENCES = "partie_a.references"
 
 
 # ── Exigences ─────────────────────────────────────────────────────────────────
@@ -59,111 +61,217 @@ def exigences_par_partie(plan: list[dict], exigences: list[dict]) -> dict[str, l
     return sortie
 
 
-# ── Cases proposées ───────────────────────────────────────────────────────────
+# ── Ce que « Mon entreprise » peut mettre en avant ────────────────────────────
 
-def _chevauchement(texte: str, theme: frozenset[str]) -> int:
-    return len(_racines(texte) & theme)
-
-
-def _references(cle: str, theme: frozenset[str], references: list[Any], lot: frozenset[str]) -> list[dict]:
-    notees = []
-    for r in references:
-        texte = " ".join(str(x) for x in (r.intitule, getattr(r, "lot", None), getattr(r, "description", None)) if x)
-        racines = _racines(texte)
-        notees.append((len(racines & theme) * 2 + len(racines & lot), r.annee or 0, r, len(racines & theme)))
-    notees.sort(key=lambda n: (-n[0], -n[1]))
-    if cle == _PARTIE_REFERENCES:
-        gardees = notees[:MAX_REFERENCES]
-        precoches = min(8, max(5, len(gardees))) if gardees else 0
-        return [_ligne_reference(r, i < precoches) for i, (_s, _a, r, _t) in enumerate(gardees)]
-    return [_ligne_reference(r, True) for _s, _a, r, du_theme in notees[:8] if du_theme > 0]   # le thème de la partie décide
+@dataclass(frozen=True)
+class Moyens:
+    """Lus pour SON organisation, et pour elle seule : ce qui n'y est pas n'est jamais ni proposé ni transmis."""
+    references: Sequence[Any] = ()          # models.reference.Reference
+    equipe: Sequence[Any] = ()              # models.team_member.TeamMember
+    materiel: Sequence[dict] = ()           # MemoireConfig.materiel_liste
+    lot: Optional[str] = None               # le nom du lot, qui dit son métier
 
 
-def _ligne_reference(r: Any, coche: bool) -> dict:
-    detail = " · ".join(str(x) for x in (r.maitre_ouvrage, r.annee) if x)
-    return {"id": r.id, "libelle": r.intitule, "detail": detail or None, "coche": coche}
+class Case(NamedTuple):
+    id: str
+    quoi: Any                               # la référence, la personne ou la ligne de matériel
+    coche: bool
 
 
-def _personnes(cle: str, theme: frozenset[str], equipe: list[Any]) -> list[dict]:
-    lignes = []
-    for m in equipe:
-        texte = " ".join(str(x) for x in (m.role, getattr(m, "specialite", None), getattr(m, "certifications", None),
-                                          getattr(m, "experience_resume", None)) if x)
-        if cle in _PARTIES_HUMAINES or _chevauchement(texte, theme) > 0:
-            lignes.append({"id": m.id, "libelle": m.name, "detail": m.role, "coche": True})
-    return lignes[:MAX_PERSONNES]
+REFERENCES, METHODOLOGIE = "partie_a.references", "partie_c.methodologie"
+ORGANIGRAMME, ROLES, EFFECTIFS, INTERLOCUTEUR = (
+    "partie_a.organigramme", "partie_a.roles_missions", "partie_c.effectifs", "partie_b.interlocuteur")
+_DE_L_EQUIPE = (ROLES, EFFECTIFS, ORGANIGRAMME, INTERLOCUTEUR)      # dans l'ordre où une personne s'y présente en entier
+_DU_MATERIEL = frozenset({"partie_a.materiel", "partie_c.materiels"})
+
+_REFERENCES_COCHEES = 8                     # dans « Références » : cinq à huit, comme un acheteur en attend
+_EXEMPLES_COCHES = 3                        # ailleurs : des exemples, à l'appui de ce que la partie dit
+_AILLEURS = 8
+
+# Des mots du thème d'une partie qui, dans le nom d'un chantier ou d'un matériel, ne la concernent pas : « équipement public », « mise en
+# œuvre », « outils ».
+_TROP_COURANTS = _racines("mise en œuvre, équipement, outils, réalisation, gestion")
+
+_RANG = {categorie: rang for rang, categorie in enumerate((DIRECTION, ENCADREMENT, CHANTIER, SUPPORT, TERRAIN))}
 
 
-def _materiel(cle: str, theme: frozenset[str], materiel: list[dict]) -> list[dict]:
-    lignes = []
-    for ligne in materiel:
-        designation = str(ligne.get("designation") or "").strip()
-        if not designation:
-            continue
-        texte = f"{designation} {ligne.get('famille') or ''}"
-        if cle in _PARTIES_MATERIEL or _chevauchement(texte, theme) > 0:
-            quantite = ligne.get("quantite")
-            detail = f"{quantite} {ligne.get('unite') or ''}".strip() if quantite not in (None, "") else None
-            lignes.append({"id": designation[:160], "libelle": designation, "detail": detail, "coche": True})
-    return lignes[:MAX_MATERIEL]
+def _mots(*textes: Any) -> frozenset[str]:
+    return _racines(" ".join(str(x) for x in textes if x)) - _TROP_COURANTS
 
 
-def propositions(plan: list[dict], references: list[Any], equipe: list[Any], materiel: list[dict],
-                 nom_du_lot: str | None) -> dict[str, dict]:
-    """Les cases proposées pour chaque partie gardée : ``{cle: {references, personnes, materiel}}`` (précochées par pertinence)."""
-    lot = _racines_precises(nom_du_lot or "")
+def _references(cle: str, theme: frozenset[str], refs: list[tuple]) -> list[Case]:
+    """``refs`` : (référence, du métier du lot ?, tous ses mots, ceux de sa description), de la plus proche du lot à la moins proche."""
+    if cle == REFERENCES:
+        return [Case(r.id, r, rang < _REFERENCES_COCHEES) for rang, (r, *_) in enumerate(refs[:MAX_REFERENCES])]
+    if cle == METHODOLOGIE:
+        return [Case(r.id, r, du_metier and rang < _EXEMPLES_COCHES) for rang, (r, du_metier, *_) in enumerate(refs[:_AILLEURS])]
+    # Une référence prouve quelque chose sur la façon de mener un chantier (parties B et C) quand sa description en parle.
+    prouve = not cle.startswith("partie_a.") and cle not in _DU_MATERIEL and cle not in _DE_L_EQUIPE
+    cases: list[Case] = []
+    for r, du_metier, mots, description in [ref for ref in refs if ref[2] & theme][:_AILLEURS]:
+        coche = prouve and du_metier and bool(description & theme) and sum(c.coche for c in cases) < _EXEMPLES_COCHES
+        cases.append(Case(r.id, r, coche))
+    return cases
+
+
+def _equipe_cochee(cle: str, categories: list[str]) -> Collection[int]:
+    """Les rangs des personnes qu'une partie de l'équipe présente d'avance, d'après leur fonction ; tout le monde, faute de mieux."""
+    def de(*voulues: str) -> list[int]:
+        return [rang for rang, categorie in enumerate(categories) if categorie in voulues]
+
+    tous = range(len(categories))
+    if cle == INTERLOCUTEUR:
+        return (de(ENCADREMENT) or de(DIRECTION) or de(CHANTIER) or tous)[:1]
+    if cle == ROLES:
+        return de(DIRECTION, ENCADREMENT, CHANTIER, SUPPORT) or tous
+    if cle == EFFECTIFS:                    # sans conducteur de travaux, c'est le dirigeant qui mène le chantier
+        return de(ENCADREMENT, CHANTIER, TERRAIN) if de(ENCADREMENT) else de(DIRECTION, CHANTIER, TERRAIN) or tous
+    return tous
+
+
+def _personnes(cle: str, theme: frozenset[str], gens: list[tuple]) -> list[Case]:
+    """``gens`` : (personne, sa catégorie, les mots de sa fonction, tous ses mots), du dirigeant aux compagnons."""
+    if cle in _DE_L_EQUIPE:
+        gens = gens[:MAX_PERSONNES]
+        coches = _equipe_cochee(cle, [categorie for _m, categorie, *_ in gens])
+        return [Case(m.id, m, rang in coches) for rang, (m, *_) in enumerate(gens)]
+    return [Case(m.id, m, bool(fonction & theme)) for m, _categorie, fonction, mots in gens if mots & theme][:MAX_PERSONNES]
+
+
+def _materiel(cle: str, theme: frozenset[str], lignes: list[tuple]) -> list[Case]:
+    """``lignes`` : (identifiant, ligne, ses mots), dans l'ordre de « Mon entreprise »."""
+    return [Case(i, ligne, True) for i, ligne, mots in lignes if cle in _DU_MATERIEL or mots & theme][:MAX_MATERIEL]
+
+
+def _cases(plan: list[dict], moyens: Moyens) -> dict[str, dict[str, list[Case]]]:
+    """Pour chaque partie gardée, les cases que montre sa fiche. Ce que l'entreprise a choisi prime sur ce qui est coché d'avance, et
+    reste montré même quand mieux se propose depuis."""
+    refs = [(r, du_metier, _mots(r.intitule, r.lot, r.description), _mots(r.description)) for r, du_metier in classer(moyens.references, moyens.lot)]
+    gens = [(m, classer_poste(m.role), _mots(m.role, m.specialite), _mots(m.role, m.specialite, m.certifications, m.experience_resume))
+            for m in moyens.equipe]
+    gens.sort(key=lambda g: _RANG[g[1]])
+    lignes = [(nom[:160], ligne, _mots(nom, ligne.get("famille")))
+              for ligne in moyens.materiel if (nom := str(ligne.get("designation") or "").strip())]
+    sortes = {"references": (_references, refs, {r.id: r for r, *_ in refs}), "personnes": (_personnes, gens, {m.id: m for m, *_ in gens}),
+              "materiel": (_materiel, lignes, {i: ligne for i, ligne, _ in lignes})}
     sortie = {}
     for p in plan:
         if p.get("retiree"):
             continue
         theme = _theme_de(p["cle"], p["titre"]) - _COURANTES
-        sortie[p["cle"]] = {
-            "references": _references(p["cle"], theme, references, lot),
-            "personnes": _personnes(p["cle"], theme, equipe),
-            "materiel": _materiel(p["cle"], theme, materiel),
-        }
+        fiche = p.get("fiche") or {}
+        sortie[p["cle"]] = cases = {}
+        for sorte, (proposer, connus, par_id) in sortes.items():
+            cases[sorte] = proposer(p["cle"], theme, connus)
+            if (choix := fiche.get(sorte)) is not None:
+                proposees = {c.id for c in cases[sorte]}
+                cases[sorte] = [*(c._replace(coche=c.id in choix) for c in cases[sorte]),
+                                *(Case(i, par_id[i], True) for i in choix if i in par_id and i not in proposees)]
     return sortie
+
+
+# ── Pour l'écran ──────────────────────────────────────────────────────────────
+
+def _quantite(ligne: dict) -> str:
+    quantite = ligne.get("quantite")
+    return "" if quantite in (None, "") else f"{quantite} {ligne.get('unite') or ''}".strip()
+
+
+_A_L_ECRAN = {
+    "references": lambda r: (r.intitule, " · ".join(str(x) for x in (r.maitre_ouvrage, r.annee) if x)),
+    "personnes": lambda m: (m.name, m.role),
+    "materiel": lambda ligne: (str(ligne["designation"]).strip(), _quantite(ligne)),
+}
+
+
+def propositions(plan: list[dict], moyens: Moyens) -> dict[str, dict]:
+    """Les cases de chaque partie gardée : ``{cle: {references, personnes, materiel}}``, chacune cochée ou non."""
+    def montree(sorte: str, case: Case) -> dict:
+        libelle, detail = _A_L_ECRAN[sorte](case.quoi)
+        return {"id": case.id, "libelle": libelle, "detail": detail or None, "coche": case.coche}
+
+    return {cle: {sorte: [montree(sorte, c) for c in cases] for sorte, cases in sortes.items()}
+            for cle, sortes in _cases(plan, moyens).items()}
+
+
+def references_cochees(plan: list[dict], moyens: Moyens) -> list[str]:
+    """Les références que le plan présente, dans son ordre."""
+    return list(dict.fromkeys(c.id for sortes in _cases(plan, moyens).values() for c in sortes["references"] if c.coche))
 
 
 # ── Vers le générateur ────────────────────────────────────────────────────────
 
-from services.texte_libre import texte_libre_propre  # noqa: E402,F401  (réexporté)
+_RESUME_AU_PLUS = 300
 
 
-def lignes_de_la_fiche(fiche: dict | None, references: dict[str, Any], equipe: dict[str, Any],
-                       materiel: set[str]) -> list[str]:
-    """Les choix du patron pour une partie, en lignes de texte. ``references`` / ``equipe`` : seulement les objets de
-    SON organisation, indexés par id (un id étranger est ignoré). Fiche non touchée : liste vide."""
-    f = fiche or {}
-    lignes = []
-    refs = [references[i] for i in (f.get("references") or []) if i in references]
-    if refs:
-        details = [", ".join(str(x) for x in (nom_du_client(r), r.annee) if x) for r in refs]
-        lignes.append("Références à mettre en avant : " + " ; ".join(
-            f"{r.intitule}" + (f" ({d})" if d else "") for r, d in zip(refs, details)))
-    gens = [equipe[i] for i in (f.get("personnes") or []) if i in equipe]
-    if gens:
-        lignes.append("Personnes à présenter : " + " ; ".join(f"{m.name} ({m.role})" for m in gens))
-    mats = [m for m in (f.get("materiel") or []) if m in materiel]
-    if mats:
-        lignes.append("Matériel à citer : " + " ; ".join(mats))
-    return lignes
+def _reference_dite(r: Any) -> str:
+    details = ", ".join(str(x) for x in (nom_du_client(r), r.annee) if x)
+    return f"{r.intitule} ({details})" if details else r.intitule
 
 
-def pour_generation(plan: list[dict], rattachement: dict, references: dict[str, Any], equipe: dict[str, Any],
-                    materiel: set[str]) -> list[dict]:
-    """Le plan validé tel que le générateur le lit : les parties GARDÉES, dans l'ordre, avec titre, sous-critères servis
-    (hors prix, par le thème), lignes de la fiche et ligne libre. ``rattachement`` : ``rattacher_criteres(plan, …)``."""
+def _personne_dite(m: Any) -> str:
+    parcours = (m.specialite, accord(m.experience_years, "an d'expérience", "ans d'expérience") if m.experience_years else None,
+                m.certifications, abreger(m.experience_resume, _RESUME_AU_PLUS))
+    return " — ".join(filter(None, (f"{m.name}, {m.role}", " ; ".join(x.strip() for x in parcours if x and x.strip()))))
+
+
+def _materiel_dit(ligne: dict) -> str:
+    return " : ".join(filter(None, (str(ligne["designation"]).strip(), _quantite(ligne))))
+
+
+def _presentees(cases: dict[str, dict[str, list[Case]]]) -> dict[str, str]:
+    """La partie où chaque personne se présente en entier : une seule, pour que son parcours ne soit pas écrit trois fois."""
+    ordre = sorted(cases, key=lambda cle: _DE_L_EQUIPE.index(cle) if cle in _DE_L_EQUIPE else len(_DE_L_EQUIPE))
+    ou: dict[str, str] = {}
+    for cle in ordre:
+        for c in cases[cle]["personnes"]:
+            if c.coche:
+                ou.setdefault(c.id, cle)
+    return ou
+
+
+def pour_generation(plan: list[dict], rattachement: dict, moyens: Moyens = Moyens(), attendues: Iterable[dict] = (),
+                    retenues: Optional[Collection[str]] = None) -> list[dict]:
+    """Le plan tel que la rédaction le lit : les parties GARDÉES, dans l'ordre, avec titre, sous-critères servis (hors prix, par le
+    thème), ce qui est coché dans la fiche, ligne libre et ce que le dossier demande pour elles, dans les mots de l'acheteur. Au plan de
+    l'acheteur, chacune porte aussi son numéro et son chapitre, avec ce qu'il y demande.
+
+    ``rattachement`` : ``rattacher_criteres(plan, …)`` ; ``attendues`` : ``parties_annoncees.parties_des_listes`` ; ``retenues`` : les
+    références choisies à l'étape « Rédiger » (None : celles du plan). Décochée là, une référence du plan ne part pas ; ajoutée là, elle
+    rejoint la partie des références."""
+    par_id, par_partie = demandes(plan, list(attendues))
+    cases = _cases(plan, moyens)
+    ou = _presentees(cases)
+    ajoutees = set(retenues or ()) - {c.id for sortes in cases.values() for c in sortes["references"] if c.coche}
+
+    def mots(demande: dict | None) -> dict | None:
+        return demande and {k: demande[k] for k in ("libelle", "details")}
+
+    def lignes(cle: str) -> list[str]:
+        """Ce qui est coché dans une partie, une ligne chacun."""
+        coches = {sorte: [c for c in siennes if c.coche or (cle == REFERENCES and c.id in ajoutees)] for sorte, siennes in cases[cle].items()}
+        dites = {
+            "Références à mettre en avant :": [_reference_dite(c.quoi) for c in coches["references"] if retenues is None or c.id in retenues],
+            "Personnes à présenter :": [_personne_dite(c.quoi) for c in coches["personnes"] if ou[c.id] == cle],
+            "Personnes à nommer, présentées dans une autre partie :": [
+                f"{c.quoi.name}, {c.quoi.role}" for c in coches["personnes"] if ou[c.id] != cle],
+            "Matériel à citer :": [_materiel_dit(c.quoi) for c in coches["materiel"]],
+        }
+        return [ligne for titre, siennes in dites.items() if siennes for ligne in (titre, *(f"- {x}" for x in siennes))]
+
     sortie = []
     for p in plan:
         if p.get("retiree"):
             continue
-        fiche = p.get("fiche") or {}
-        sortie.append({
+        partie = {
             "partie": p["partie"], "sous_cle": p["cle"].split(".", 1)[1], "titre": p["titre"],
             "ajout": ".ajout_" in p["cle"],
             "criteres": [{"nom": s["nom"], "poids": s["poids"]} for s in rattachement["par_partie"].get(p["cle"], [])],
-            "lignes": lignes_de_la_fiche(fiche, references, equipe, materiel),
-            "voulu": texte_libre_propre(fiche.get("voulu")),
-        })
-    return sortie
+            "lignes": lignes(p["cle"]),
+            "voulu": texte_libre_propre((p.get("fiche") or {}).get("voulu")),
+            "demandes": [mots(d) for d in par_partie.get(p["cle"], [])],
+        }
+        if chapitre := p.get("chapitre"):
+            partie.update(attendue=p.get("attendue"), chapitre={**chapitre, "demande": mots(par_id.get(chapitre["id"]))})
+        sortie.append(partie)
+    return numeroter(sortie, {i: d["numero"] for i, d in par_id.items()}) if chapitres_du_plan(plan) else sortie

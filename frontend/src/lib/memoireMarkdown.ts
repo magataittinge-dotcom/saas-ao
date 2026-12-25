@@ -7,20 +7,24 @@
 //   (une barre de plus à chaque niveau), et désescapée à la relecture ;
 // - le séparateur « --- » posé avant chaque partie est retiré exactement.
 import type { MemoireContent } from '@/types'
-import { PARTIES, TITRES_PARTIES, sectionsDuContenu, type PartieId, type SectionMemoire } from '@/lib/memoireSections'
+import { chapitresDuContenu, type ChapitreMemoire, type PartieId, type SectionMemoire } from '@/lib/memoireSections'
 
 const TITRE_PREAMBULE = '# PRÉAMBULE'
 const SEPARATEUR = '---'
-const titrePartie = (p: PartieId) => `# ${TITRES_PARTIES[p]}`
+const titreChapitre = (c: ChapitreMemoire) => `# ${c.titre}`
 const titreSection = (s: SectionMemoire) => `## ${s.titre}`
 
-/** Les titres d'éditeur d'un mémoire (ceux de son plan suivi, ou du modèle) : seuls à séparer des sections. */
-function titresDe(sections: readonly SectionMemoire[]): ReadonlySet<string> {
-  return new Set([TITRE_PREAMBULE, ...PARTIES.map(titrePartie), ...sections.map(titreSection)])
+/** Les titres d'éditeur d'un mémoire (ceux de son plan suivi, ou du modèle) : seuls à séparer des sections. La section qui ouvre un
+ *  chapitre sous son titre n'en a pas : son texte suit celui du chapitre. */
+function titresDe(chapitres: readonly ChapitreMemoire[]): ReadonlySet<string> {
+  return new Set([
+    TITRE_PREAMBULE,
+    ...chapitres.flatMap((c) => [titreChapitre(c), ...c.sections.filter((s) => !s.ouvre).map(titreSection)]),
+  ])
 }
 
 /** Les titres qui découpent le texte de l'éditeur pour ce mémoire : l'éditeur les montre, il ne les laisse pas modifier. */
-export const titresEditeur = (content: MemoireContent): ReadonlySet<string> => titresDe(sectionsDuContenu(content))
+export const titresEditeur = (content: MemoireContent): ReadonlySet<string> => titresDe(chapitresDuContenu(content))
 
 /** Les trois gestes d'échappement, pour un jeu de titres donné. */
 function echappement(titres: ReadonlySet<string>) {
@@ -39,26 +43,26 @@ function texteDe(partie: unknown, cle: string): string {
 
 /** Le mémoire en un seul texte Markdown, pour l'éditeur. */
 export function versMarkdown(content: MemoireContent): string {
-  const sections = sectionsDuContenu(content)
-  const { echapper } = echappement(titresDe(sections))
+  const chapitres = chapitresDuContenu(content)
+  const { echapper } = echappement(titresDe(chapitres))
   const lignesDe = (texte: string): string[] => texte.split('\n').map(echapper)
   const lignes: string[] = [TITRE_PREAMBULE, '', ...lignesDe(content.preambule ?? ''), '']
-  for (const p of PARTIES) {
-    lignes.push(SEPARATEUR, '', titrePartie(p), '')
-    for (const s of sections.filter((x) => x.part === p)) {
-      const texte = texteDe(content[p], s.cle)
-      if (texte) lignes.push(titreSection(s), '', ...lignesDe(texte), '')
+  for (const c of chapitres) {
+    lignes.push(SEPARATEUR, '', titreChapitre(c), '')
+    for (const s of c.sections) {
+      const texte = texteDe(content[s.part], s.cle)
+      if (texte) lignes.push(...(s.ouvre ? [] : [titreSection(s), '']), ...lignesDe(texte), '')
     }
   }
   return lignes.join('\n')
 }
 
-type Cible = { type: 'preambule' } | { type: 'partie'; part: PartieId } | { type: 'section'; section: SectionMemoire }
+type Cible = { type: 'preambule' } | { type: 'chapitre'; chapitre: ChapitreMemoire } | { type: 'section'; section: SectionMemoire }
 
 /** Relit le texte de l'éditeur. Les sections absentes du texte gardent leur contenu d'origine. */
 export function depuisMarkdown(raw: string, original: MemoireContent): MemoireContent {
-  const sections = sectionsDuContenu(original)
-  const { desechapper } = echappement(titresDe(sections))
+  const chapitres = chapitresDuContenu(original)
+  const { desechapper } = echappement(titresDe(chapitres))
   const resultat = {
     ...original,
     partie_a: { ...original.partie_a },
@@ -66,19 +70,19 @@ export function depuisMarkdown(raw: string, original: MemoireContent): MemoireCo
     partie_c: { ...original.partie_c },
   } as MemoireContent
   const blocs: { cible: Cible; lignes: string[] }[] = []
-  let partieCourante: PartieId | null = null
+  let chapitreCourant: ChapitreMemoire | null = null
 
   for (const ligne of raw.split('\n')) {
     let cible: Cible | null = null
-    if (ligne === TITRE_PREAMBULE && partieCourante === null) cible = { type: 'preambule' }
-    const p = PARTIES.find((x) => ligne === titrePartie(x))
-    if (p) cible = { type: 'partie', part: p }
-    if (!cible && partieCourante) {
-      const s = sections.find((x) => x.part === partieCourante && ligne === titreSection(x))
+    if (ligne === TITRE_PREAMBULE && chapitreCourant === null) cible = { type: 'preambule' }
+    const c = chapitres.find((x) => ligne === titreChapitre(x))
+    if (c) cible = { type: 'chapitre', chapitre: c }
+    if (!cible && chapitreCourant) {
+      const s: SectionMemoire | undefined = chapitreCourant.sections.find((x) => !x.ouvre && ligne === titreSection(x))
       if (s) cible = { type: 'section', section: s }
     }
     if (cible) {
-      if (cible.type === 'partie') partieCourante = cible.part
+      if (cible.type === 'chapitre') chapitreCourant = cible.chapitre
       blocs.push({ cible, lignes: [] })
     } else {
       // Texte placé avant tout titre (titre « PRÉAMBULE » effacé) : il reste au préambule.
@@ -87,12 +91,12 @@ export function depuisMarkdown(raw: string, original: MemoireContent): MemoireCo
     }
   }
 
-  // Inverse exact de versMarkdown : « --- » + ligne vide avant une partie,
+  // Inverse exact de versMarkdown : « --- » + ligne vide avant un chapitre,
   // une ligne vide après chaque titre et après chaque texte.
   const textes = blocs.map((b, i) => {
     const l = [...b.lignes]
     const suivant = blocs[i + 1]
-    if (suivant?.cible.type === 'partie' && l.length >= 2 && l[l.length - 2] === SEPARATEUR && l[l.length - 1] === '') {
+    if (suivant?.cible.type === 'chapitre' && l.length >= 2 && l[l.length - 2] === SEPARATEUR && l[l.length - 1] === '') {
       l.splice(-2, 2)
     }
     if (l[0] === '') l.shift()
@@ -100,15 +104,18 @@ export function depuisMarkdown(raw: string, original: MemoireContent): MemoireCo
     return l.map(desechapper).join('\n')
   })
 
-  // Texte saisi entre un titre de partie et sa première section : rattaché
-  // au début de la section suivante (ou à la fin du bloc précédent) — jamais perdu.
+  // Texte placé entre un titre de chapitre et sa première section : c'est celui de la section qui ouvre le chapitre. S'il n'y en a
+  // pas, il est rattaché au début de la section suivante (ou à la fin du bloc précédent) — jamais perdu.
   const contenus = new Map<string, string[]>()
   const ajouter = (cle: string, texte: string) => contenus.set(cle, [...(contenus.get(cle) ?? []), texte])
   let enAttente: string[] = []
   blocs.forEach((b, i) => {
     const texte = textes[i]
-    if (b.cible.type === 'partie') {
-      if (texte.trim()) enAttente.push(texte)
+    if (b.cible.type === 'chapitre') {
+      const ouverture = b.cible.chapitre.sections.find((s) => s.ouvre)
+      if (ouverture) {
+        if (texte || texteDe(original[ouverture.part], ouverture.cle)) ajouter(`${ouverture.part}.${ouverture.cle}`, texte)
+      } else if (texte.trim()) enAttente.push(texte)
       return
     }
     const cle = b.cible.type === 'preambule' ? 'preambule' : `${b.cible.section.part}.${b.cible.section.cle}`

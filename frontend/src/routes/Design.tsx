@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Archive, Bell, Briefcase, Building2, Download, FileText, FolderOpen, Plus, Search, Settings, Trash2, Users } from 'lucide-react'
 import { Page, TitreSection } from '@/components/ui/page'
 import { Bouton, BoutonIcone } from '@/components/ui/bouton'
-import { Champ, ChampDate, ChampNombre, ChampRecherche, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
+import { Champ, ChampDate, ChampNombre, ChampRecherche, ChampTitre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
 import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { CaseACocher, GroupeRadio } from '@/components/ui/case'
 import { Interrupteur } from '@/components/ui/interrupteur'
@@ -170,6 +170,7 @@ function Formulaire() {
   const [tri, setTri] = useState('remise')
   const [date, setDate] = useState<string | null>('2026-12-04')
   const [taux, setTaux] = useState<number | null>(5)
+  const [titre, setTitre] = useState('Moyens humains et matériels que l’entreprise affecte au chantier')
   const [coche, setCoche] = useState(true)
   const [resultat, setResultat] = useState<'gagne' | 'perdu'>('gagne')
   const [anime, setAnime] = useState(true)
@@ -183,6 +184,7 @@ function Formulaire() {
       <GroupeChamp libelle="Taux de la retenue"><ChampNombre valeur={taux} onChange={setTaux} unite="%" min={0} max={100} /></GroupeChamp>
       <GroupeChamp libelle="Moyens techniques" className="sm:col-span-2"><ZoneTexte placeholder="Matériel, effectifs, certifications…" /></GroupeChamp>
       <div className="sm:col-span-2"><ChampRecherche placeholder="Rechercher un appel d’offres" aria-label="Rechercher un appel d’offres" /></div>
+      <div className="sm:col-span-2"><ChampTitre valeur={titre} onChange={setTitre} maxLength={120} aria-label="Titre du chapitre" className="text-lg" /></div>
       <div className="grid gap-1">
         <CaseACocher libelle="Mettre à jour mon profil" coche={coche} onChange={setCoche} />
         <CaseACocher libelle="Case désactivée" coche={false} onChange={() => {}} disabled />

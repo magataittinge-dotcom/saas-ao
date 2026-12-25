@@ -19,6 +19,40 @@ export const ZoneTexte = React.forwardRef<HTMLTextAreaElement, React.ComponentPr
 ))
 ZoneTexte.displayName = 'ZoneTexte'
 
+/**
+ * Un titre qui se modifie en place : au repos, c'est un titre ; le trait du champ ne paraît qu'au survol et au focus. Un titre long passe
+ * à la ligne, il n'est jamais coupé : un texte caché de même forme donne sa hauteur à la saisie. Vidé, il rend la valeur d'avant la
+ * saisie : un titre vide ne s'enregistre pas. La taille du texte se passe par `className`.
+ */
+export const ChampTitre = React.forwardRef<HTMLTextAreaElement, Omit<React.ComponentProps<'textarea'>, 'value' | 'onChange' | 'rows'> & {
+  valeur: string
+  onChange: (titre: string) => void
+}>(({ valeur, onChange, className, onFocus, onBlur, ...props }, ref) => {
+  const avant = React.useRef(valeur)
+  const [saisie, setSaisie] = React.useState<string | null>(null)      // pendant la frappe, le champ montre ce qui est tapé, tel quel
+  const texte = saisie ?? valeur
+  const forme = cn(classeChamp, 'col-start-1 row-start-1 min-h-11 min-w-0 whitespace-pre-wrap break-words border-transparent bg-transparent px-2 py-[9px] font-semibold leading-6 hover:border-bord-champ focus-visible:bg-surface-0', className)
+  return (
+    <span className="grid min-w-0 flex-1">
+      <span aria-hidden className={cn(forme, 'invisible')}>{texte}{'\u200b'}</span>
+      <textarea
+        ref={ref} rows={1} value={texte}
+        onFocus={(e) => { avant.current = valeur; onFocus?.(e) }}
+        onChange={(e) => {
+          const saisi = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ')      // un titre collé sur deux lignes n'en fait qu'une
+          setSaisie(saisi)
+          onChange(saisi.trim() ? saisi : avant.current)
+        }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur() } }}
+        onBlur={(e) => { setSaisie(null); onBlur?.(e) }}
+        className={cn(forme, 'resize-none overflow-hidden placeholder:text-fg-2')}
+        {...props}
+      />
+    </span>
+  )
+})
+ChampTitre.displayName = 'ChampTitre'
+
 /** Recherche : la seule saisie en pilule, loupe à gauche. */
 export const ChampRecherche = React.forwardRef<HTMLInputElement, Omit<React.ComponentProps<'input'>, 'type'>>(({ className, ...props }, ref) => (
   <span className={cn('relative block', className)}>

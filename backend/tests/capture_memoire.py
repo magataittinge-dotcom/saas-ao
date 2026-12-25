@@ -8,6 +8,7 @@ cache identique avec ou sans plan.
 import asyncio
 import hashlib
 import json
+import re
 from types import SimpleNamespace
 
 from services.ai import memoire_generator as mg
@@ -37,11 +38,17 @@ class _Flux:
         return SimpleNamespace(stop_reason="end_turn", usage=usage)
 
 
+def cles_de(consigne: str) -> list[str]:
+    """Ce que la consigne demande : les sous-sections d'une partie, ou des clés entières au plan de l'acheteur, avec ou sans leur longueur."""
+    return re.findall(r"^  - (\S+)(?: — de \d+ à \d+ mots)?$", consigne, re.M)
+
+
 def segment_de(consigne: str) -> str:
+    """La partie du modèle que la consigne demande ; au plan de l'acheteur, la première des siennes."""
     for cle in ("partie_a", "partie_b", "partie_c"):
         if f"« {cle} »" in consigne:
             return cle
-    return "preambule"
+    return next(iter(cles_de(consigne)), "preambule")
 
 
 def organisation():
@@ -87,8 +94,8 @@ def corps_reponse(consigne: str) -> str:
     seg = segment_de(consigne)
     if seg == "preambule":
         return json.dumps({"preambule": "Preambule de test."})
-    cles = [ln.strip()[2:].split(" ")[0] for ln in consigne.splitlines() if ln.startswith("  - ")]
-    return json.dumps({seg: {c: f"contenu {c}" for c in cles}})
+    textes = {c: f"contenu {c}" for c in cles_de(consigne)}
+    return json.dumps(textes if "." in seg else {seg: textes})
 
 
 def capturer(monkeypatch, **plus):

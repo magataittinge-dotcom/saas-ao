@@ -49,7 +49,6 @@ TEXTES_A_NOUS = {
 RELUS = {      # (fichier, nom) : porte un de ces noms, pas un contenu
     ("services/budget_ia.py", "nom"): "nom d'un réglage",
     ("services/plafonds_ia.py", "nom"): "nom d'un réglage",
-    ("services/visuels/assemblage.py", "nom"): "nom d'un visuel, écrit dans ce fichier",
     ("services/ai/veille_modeles.py", "texte"): "phrase sur un modèle d'IA",
     ("services/ai/veille_modeles.py", "titre"): "nombres de modèles",
     ("services/insee_service.py", "last_error"): "phrase de SireneUnavailableError : un code, jamais le SIRET",

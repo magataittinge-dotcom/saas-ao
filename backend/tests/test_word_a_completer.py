@@ -107,8 +107,10 @@ def test_marqueur_carte_d_un_ancien_memoire_disparait_quand_la_carte_est_dessine
     png = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
            b"\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x00\x03\x00\x01\x18\xdd\x8d\xb4\x00\x00\x00\x00IEND\xaeB`\x82")
     resultat = build_memoire_docx_ex(CONTENU, "Chantier fictif", "ENTREPRISE TEST", map_image=png, map_caption="Carte")
+    doc = _doc(resultat.octets)
     assert "carte de localisation" not in [p.libelle for p in resultat.a_completer]
-    assert "📍" not in _tout_le_texte(_doc(resultat.octets))
+    assert "📍" not in _tout_le_texte(doc)
+    assert len(doc.inline_shapes) == 1 and [p.text for p in doc.paragraphs].count("Carte") == 1
 
 
 def test_build_memoire_docx_garde_sa_signature_et_renvoie_des_octets():

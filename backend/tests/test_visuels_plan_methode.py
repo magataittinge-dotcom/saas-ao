@@ -189,6 +189,51 @@ def test_schema_avant_le_gantt_dans_la_methodologie_et_plan_en_B1():
     assert legendes == ["Schéma de la méthodologie", "Planning prévisionnel des travaux"]
 
 
+# ── Au plan de l'acheteur : sa section habituelle n'y est pas toujours ────────
+
+def _places(*gardees, chapitre={"id": "chap_1", "titre": "Moyens et méthode", "numero": "1"}):
+    """Où va chaque visuel d'un mémoire qui ne garde que ces sections."""
+    from services.visuels.assemblage import construire_visuels
+    cfg = SimpleNamespace(gerant_nom="Alix Morel", gerant_titre="Gérance", vehicules="Benne", materiel="Échafaudage de pied\nBase vie", postes_cles=[
+        {"poste": "Conduite de travaux", "nom": "Camille Roy", "role": ""}, {"poste": "Chef d'équipe", "nom": "Dominique Petit", "role": ""}])
+    parties = [{"partie": s.split(".")[0], "sous_cle": s.split(".")[1], "titre": s, "numero": f"1.{n}", "chapitre": chapitre} for n, s in enumerate(gardees, 1)]
+    visuels = construire_visuels(
+        {"include_organigramme": True, "nb_ouvriers": 4, "gantt_phases": [{"nom": "Pose", "duree_semaines": 4}]}, cfg,
+        references=[SimpleNamespace(intitule="École inventée", adresse=None, maitre_ouvrage="Commune", lot=None, montant_ht=None, annee=2024)],
+        content_json={"partie_c": {"methodologie": TEXTE} if "partie_c.methodologie" in gardees else {}, "_plan": {"parties": parties}})
+    return {v.legende.split(" — ")[0]: ".".join(v.section) for v in visuels}
+
+
+def test_chaque_visuel_va_dans_sa_section_quand_l_acheteur_la_demande():
+    assert _places("partie_a.organigramme", "partie_a.references", "partie_b.demarrage", "partie_c.methodologie", "partie_c.effectifs",
+                   "partie_c.materiels", "partie_c.delai") == {
+        "Organigramme du chantier": "partie_a.organigramme", "Schéma de la méthodologie": "partie_c.methodologie",
+        "Planning prévisionnel des travaux": "partie_c.delai",                 # au plan habituel : à la fin de la méthodologie
+        "Moyens humains": "partie_c.effectifs", "Moyens matériels": "partie_c.materiels", "Plan d'installation de chantier": "partie_b.demarrage",
+        "Références de l'entreprise": "partie_a.references"}
+
+
+@pytest.mark.parametrize("gardees, places", [
+    (("partie_a.roles_missions", "partie_a.materiel", "partie_b.respect_planning"), {
+        "Organigramme du chantier": "partie_a.roles_missions", "Moyens humains": "partie_a.roles_missions",
+        "Moyens matériels": "partie_a.materiel", "Planning prévisionnel des travaux": "partie_b.respect_planning"}),
+    (("partie_a.organigramme", "partie_a.vehicules", "partie_c.methodologie"), {
+        "Organigramme du chantier": "partie_a.organigramme", "Moyens humains": "partie_a.organigramme", "Moyens matériels": "partie_a.vehicules",
+        "Schéma de la méthodologie": "partie_c.methodologie", "Planning prévisionnel des travaux": "partie_c.methodologie",
+        "Plan d'installation de chantier": "partie_c.methodologie"}),
+    (("partie_a.organigramme", "partie_a.roles_missions"), {
+        "Organigramme du chantier": "partie_a.organigramme", "Moyens humains": "partie_a.roles_missions"}),
+    (("partie_c.effectifs",), {"Organigramme du chantier": "partie_c.effectifs", "Moyens humains": "partie_c.effectifs"}),
+    (("partie_b.dechets",), {})])                                               # rien de tel n'est demandé : aucun visuel
+def test_sinon_il_va_dans_la_plus_proche_ou_il_ne_sort_pas(gardees, places):
+    assert _places(*gardees) == places
+
+
+def test_au_plan_habituel_valide_rien_ne_change_de_place():
+    places = _places("partie_a.roles_missions", "partie_c.delai", chapitre=None)
+    assert places["Planning prévisionnel des travaux"] == "partie_c.methodologie" and places["Organigramme du chantier"] == "partie_a.organigramme"
+
+
 @needs_soffice
 def test_textes_du_plan_et_du_schema_dans_le_pdf():
     from services.docx_exporter import build_memoire_docx

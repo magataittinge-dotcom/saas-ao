@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
  *    (« à poser »), jamais l'étiquette répétée ;
  *  - rien à compter (0, null) : « Aucune » ou « Aucun » (`rien`), en texte, jamais un gros « 0 » ni l'étiquette redite ;
  *  - un texte (une date, un nom) : en 17 px / 600.
- * `precision` : une ligne dessous, qui dit autre chose. `action` : un lien en bas de la case.
+ * `precision` : une ligne dessous, qui dit autre chose. `action` : un lien en bas de la case, ou la source de la valeur.
  */
 export function CaseResume({ etiquette, valeur, unite, rien = 'Aucun', precision, etat, action, children, className }: {
   etiquette: string
@@ -18,7 +18,7 @@ export function CaseResume({ etiquette, valeur, unite, rien = 'Aucun', precision
   /** Une pastille d'état, à droite de l'étiquette. */
   etat?: React.ReactNode
   action?: React.ReactNode
-  /** Sous la valeur : une jauge, une désignation, une source. */
+  /** Sous la valeur : une jauge, une désignation. */
   children?: React.ReactNode
   className?: string
 }) {

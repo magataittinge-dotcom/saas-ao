@@ -19,6 +19,7 @@ class Visuel:
     paysage: bool = False             # posé sur une page A4 paysage (section dédiée)
     gabarits: tuple[str, ...] = field(default_factory=tuple)   # voir `retirer_gabarits`
     tableau: dict | None = None       # {entetes, lignes, largeurs_cm, couleur} : tableau Word natif
+    nom: str = ""                     # « gantt » : donné par l'assemblage
 
     def __post_init__(self):
         self.texte_alt = nettoyer(self.texte_alt)

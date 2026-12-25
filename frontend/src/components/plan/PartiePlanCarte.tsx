@@ -2,30 +2,36 @@ import { useId, useRef } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { EtatElement } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
-import { Champ } from '@/components/ui/champ'
+import { ChampTitre } from '@/components/ui/champ'
 import { MenuElement, MenuPoints, MenuSeparateur } from '@/components/ui/menu'
 import { PastilleEtat } from '@/components/ui/pastille'
 import { cn } from '@/lib/utils'
-import { MAX_TITRE, ficheRemplie, libellePoids, type FichePlan, type PartiePlan, type SourcePlan } from '@/lib/planMemoire'
-import FichePartie, { libelleSource } from './FichePartie'
-import { demandePar } from './demandePar'
+import { MAX_TITRE, ajoutDeLEntreprise, ficheRemplie, libellePoids, type FichePlan, type PartiePlan, type SourcePlan } from '@/lib/planMemoire'
+import FichePartie from './FichePartie'
+import { ligneDemande } from './demandePar'
 import MentionRecoupe from './MentionRecoupe'
 
 /**
  * Une partie du plan : une rangée à filet dans la carte de son groupe (jamais une carte par partie). Son titre se modifie en
- * place (le champ ne montre son trait qu'au survol et au focus : au repos, c'est un titre), dessous ce qui la justifie (les
- * sous-critères du règlement qu'elle sert avec leur poids, la source quand le dossier l'annonce). Deux gestes à droite :
- * « Fiche » (déplie) et le menu « … » de la rangée, dont chaque geste est écrit en mots (Renommer, Monter, Descendre,
- * Retirer du plan ou Supprimer). Monter et descendre laissent le menu ouvert : on déplace d'un cran à la fois sans le rouvrir.
- * Une partie retirée passe sous « Parties habituelles » (PartieHabituelle), d'où on la remet.
+ * place, dessous ce qui la justifie (les sous-critères du règlement qu'elle sert avec leur poids, la source quand le dossier
+ * l'annonce). Deux gestes à droite : « Fiche » (déplie) et le menu « … » de la rangée, dont chaque geste est écrit en mots
+ * (Renommer, Monter, Descendre, Retirer du plan ou Supprimer). Monter et descendre laissent le menu ouvert : on déplace d'un
+ * cran à la fois sans le rouvrir ; passée dans un autre chapitre, la partie garde le focus sur son menu.
+ * Une partie retirée passe plus bas dans l'écran (DemandesEcartees, PartiesHabituelles), d'où on la remet. Celle que l'entreprise
+ * a ajoutée d'elle-même se supprime.
  */
 export default function PartiePlanCarte({
-  partie, numero, ouverte, peutMonter, peutDescendre, seulementGardee,
+  partie, numero, chapitreOuvert, citee, ouverte, peutMonter, peutDescendre, seulementGardee,
   recoupe, onBasculerFiche, onRenommer, onRetirer, onSupprimer, onMonter, onDescendre, onFiche, onVoirSource,
   proposition, onIgnorerProposition,
 }: {
   partie: PartiePlan
-  numero: number | null
+  /** Son numéro dans le mémoire : « 3 » dans une partie A, B ou C, « 2.1 » dans un chapitre. */
+  numero: string
+  /** Le numéro du chapitre qu'elle ouvre : elle porte le même titre que lui, et n'a ni titre ni numéro à elle. */
+  chapitreOuvert?: string | null
+  /** La pièce qui donne le plan, déjà nommée en tête de l'écran. */
+  citee?: string | null
   ouverte: boolean
   peutMonter: boolean
   peutDescendre: boolean
@@ -46,10 +52,11 @@ export default function PartiePlanCarte({
   onIgnorerProposition?: () => void
 }) {
   const idFiche = useId()
-  const champ = useRef<HTMLInputElement>(null)
-  const ajout = partie.cle.includes('.ajout_')
+  const champ = useRef<HTMLTextAreaElement>(null)
+  const ajout = ajoutDeLEntreprise(partie)
   const nom = partie.titre || partie.titre_modele || 'cette partie'
-  const annoncee = partie.attendues[0]
+  const chapitre = partie.chapitre
+  const annoncee = partie.attendues.find((a) => a.id !== chapitre?.id)      // ce que demande le chapitre se lit sous son titre
 
   // Ordinateur : « Fiche » à droite du titre. Téléphone : sous la justification, pour laisser sa largeur au titre.
   const boutonFiche = (classe: string) => (
@@ -63,16 +70,16 @@ export default function PartiePlanCarte({
 
   return (
     <li data-partie={partie.cle} className="min-w-0 border-t border-bord px-4 py-3 first:border-t-0 sm:px-5">
-      <div className="flex items-center gap-x-1 sm:gap-x-2">
-        <span className="chiffres w-6 shrink-0 text-sm font-medium text-fg-3" aria-hidden>{numero ?? '–'}</span>
-        <Champ
+      <div className="flex items-start gap-x-1 sm:gap-x-2">
+        <span className={cn('chiffres shrink-0 py-2.5 text-sm font-medium leading-6 text-fg-3', chapitre ? 'w-10' : 'w-6')} aria-hidden>{numero}</span>
+        <ChampTitre
           ref={champ}
-          value={partie.titre}
+          valeur={chapitreOuvert ? '' : partie.titre}
+          placeholder={chapitreOuvert ? 'Texte du chapitre' : undefined}
+          onChange={(titre) => onRenommer(titre || chapitre?.titre || '')}      // sans titre à elle, elle ouvre le chapitre
           maxLength={MAX_TITRE}
-          aria-label={`Titre de la partie ${numero ?? ''}`.trim()}
-          onChange={(e) => onRenommer(e.target.value)}
-          onBlur={(e) => { if (!e.target.value.trim()) onRenommer(partie.titre_modele ?? 'Nouvelle partie') }}
-          className="-ml-2 h-11 min-w-0 flex-1 truncate border-transparent bg-transparent px-2 text-base font-semibold hover:border-bord-champ focus-visible:bg-surface-0"
+          aria-label={chapitreOuvert ? `Titre de la partie qui ouvre le chapitre ${chapitreOuvert}` : `Titre de la partie ${numero}`}
+          className="-ml-2 text-base"
         />
         {boutonFiche('px-3 max-sm:hidden')}
         <MenuPoints libelle={`Actions : ${nom}`}>
@@ -92,7 +99,8 @@ export default function PartiePlanCarte({
         </MenuPoints>
       </div>
 
-      <div className="space-y-1 pb-1 pl-8" data-justification="">
+      <div className={cn('space-y-1 pb-1', chapitre ? 'pl-12' : 'pl-8')} data-justification="">
+        {chapitreOuvert && <p className="text-sm text-fg-2">Il vient juste sous son titre.</p>}
         {partie.sous_criteres.length > 0 && (
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-2" aria-label="Sous-critères servis">
             {partie.sous_criteres.map((s) => (
@@ -104,23 +112,16 @@ export default function PartiePlanCarte({
           </ul>
         )}
         {annoncee ? (
-          <EtatElement
-            etat="pret"
-            texte={demandePar(annoncee.source)}
-            source={{
-              libelle: libelleSource(annoncee.source),
-              onVoir: annoncee.source?.document ? () => onVoirSource(annoncee.source) : undefined,
-            }}
-          />
+          <EtatElement etat="pret" {...ligneDemande(annoncee.source, onVoirSource, citee)} />
         ) : (
-          partie.sous_criteres.length === 0 && !ajout && <p className="text-sm text-fg-2">Partie habituelle du mémoire.</p>
+          !chapitre && partie.sous_criteres.length === 0 && !ajout && <p className="text-sm text-fg-2">Partie habituelle du mémoire.</p>
         )}
         {recoupe && <MentionRecoupe titre={recoupe.titre} onRetirer={ajout ? onSupprimer : onRetirer} />}
         {boutonFiche('px-3 sm:hidden')}
       </div>
 
       {ouverte && (
-        <div id={idFiche}>
+        <div id={idFiche} className={cn(chapitre && 'sm:pl-4')}>
           <FichePartie partie={partie} onChange={onFiche} onVoirSource={onVoirSource} proposition={proposition} onIgnorerProposition={onIgnorerProposition} />
         </div>
       )}

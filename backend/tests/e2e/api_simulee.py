@@ -165,17 +165,19 @@ def reponse_points() -> dict:
 
 
 def reponse_segment(consigne: str) -> dict:
-    """Une partie du mémoire, au format exact demandé par la consigne de l'appel."""
+    """Ce qu'un appel de la rédaction demande, au format exact de sa consigne : le préambule, les sous-sections d'une partie du modèle, ou
+    des parties du plan de l'acheteur (« partie_c.methodologie »), à un seul niveau."""
     if "UNIQUEMENT le préambule" in consigne:
         return {"preambule": "Notre entreprise présente ici sa réponse au lot, établie à partir du dossier de consultation."}
-    m = re.search(r"UNIQUEMENT la partie « ([^»]+) »", consigne)
-    cle = (m.group(1).strip() if m else "partie")
-    bloc = consigne[m.end():] if m else consigne
-    fin = bloc.find("Ne génère AUCUNE")
-    sous = re.findall(r"^\s+- (\S+)\s*$", bloc[: fin if fin > 0 else None], re.M)
-    return {cle: {s: (f"Paragraphe simulé de la sous-section {s.replace('_', ' ')}. "
-                      "Les bétons de fondation sont de classe C25/30 ; le planning détaillé est remis sous quinze jours.")
-                  for s in sous}}
+
+    def textes(cles: list[str]) -> dict[str, str]:
+        return {cle: (f"Paragraphe simulé de la sous-section {cle.rpartition('.')[2].replace('_', ' ')}. "
+                      "Les bétons de fondation sont de classe C25/30 ; le planning détaillé est remis sous quinze jours.") for cle in cles}
+
+    longueur = r"(?: — de \d+ à \d+ mots)?$"           # quand le mémoire a une limite de pages
+    if m := re.search(r"UNIQUEMENT la partie « ([^»]+) »", consigne):
+        return {m.group(1): textes(re.findall(r"^  - (\S+)" + longueur, consigne[m.end():consigne.index("Ne génère AUCUNE")], re.M))}
+    return textes(re.findall(r"^  - (partie_[abc]\.\S+)" + longueur, consigne, re.M))
 
 
 def repondre(kw: dict) -> tuple[str, str]:
@@ -186,7 +188,7 @@ def repondre(kw: dict) -> tuple[str, str]:
     message = _texte((kw.get("messages") or [{}])[-1].get("content"))
     if kw.get("max_tokens") == 1 and message.strip() == "ping":
         return "pre-vol", "ok"
-    if "CONSIGNE DE CET APPEL" in message and "génère UNIQUEMENT" in message:
+    if "CONSIGNE DE CET APPEL (IMPÉRATIVE)" in message:
         return "redaction", json.dumps(reponse_segment(message), ensure_ascii=False)
     debut = systeme[:400]
     if getattr(prompts, "DCE_PASS1_SYSTEM", "\0")[:400] == debut:

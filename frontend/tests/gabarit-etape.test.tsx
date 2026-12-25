@@ -39,6 +39,15 @@ test("l’en-tête porte le titre, une ligne d’utilité et une seule action pr
   assert.equal((h.match(/signature-btn/g) ?? []).length, 1)
 })
 
+test('« Voir dans le dossier » : la pièce ouverte se pose à droite des sections, pas au bas de l’écran ; la colonne suit le défilement', () => {
+  const h = page({ panneau: <aside data-piece="">La pièce citée</aside> })
+  assert.match(h, /<div class="flex min-w-0 items-start gap-8"><div class="min-w-0 flex-1 space-y-8"><section[\s\S]*<\/section><\/div><aside data-piece="">La pièce citée<\/aside><\/div>/)
+  // fermé, l'écran garde la même structure : l'ouvrir ne remonte pas les sections (une saisie en cours reste)
+  assert.match(page(), /<div class="flex min-w-0 items-start gap-8"><div class="min-w-0 flex-1 space-y-8"><section/)
+  assert.match(lire('src/index.css'), /\.memoire-source-colonne \{ display: block; align-self: stretch;/)
+  for (const f of ['src/routes/project/StepPlan.tsx', 'src/routes/project/StepMemoire.tsx']) assert.match(lire(f), /panneau=\{source\.panneau\}/)
+})
+
 test('le résumé rend une carte par fait, avec pastille, jauge et détail', () => {
   const h = page()
   assert.equal((h.match(/data-case-resume/g) ?? []).length, 3)
