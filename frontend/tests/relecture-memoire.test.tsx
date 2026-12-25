@@ -47,6 +47,15 @@ test('le résumé du bouton', () => {
   assert.equal(resumeRelecture({ nombre: 0 }), 'Relu : rien à reprendre')
   assert.equal(resumeRelecture({ nombre: 1 }), '1 point à reprendre')
   assert.equal(resumeRelecture({ nombre: 4 }), '4 points à reprendre')
+  // une demande du règlement dont le mémoire ne parle pas est un point à reprendre, « À vérifier » n'en est pas un
+  assert.equal(resumeRelecture({ nombre: 1, exigences: { lignes: [], abordees: 3, a_verifier: 2, a_couvrir: 2 } }), '3 points à reprendre')
+})
+
+test('« Rien à reprendre » ne se dit que si le règlement est couvert, et « Conforme » jamais', () => {
+  const vide = { lignes: [], nombre: 0, message: 'Le mémoire aborde chaque sous-critère.', pages: 10, pages_comptees: 10, limite_pages: null, depassement: null }
+  assert.match(rendre(vide), /Rien à reprendre/)
+  assert.doesNotMatch(rendre({ ...vide, exigences: { lignes: [], abordees: 3, a_verifier: 0, a_couvrir: 1 } }), /Rien à reprendre/)
+  assert.doesNotMatch(sansCommentaires(lire('src/components/memoire/RelectureMemoire.tsx')), /Conforme/)
 })
 
 test('allerALAncre : défile jusqu’à l’ancre, false si elle n’existe pas', () => {

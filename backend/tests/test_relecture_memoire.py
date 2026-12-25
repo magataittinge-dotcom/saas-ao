@@ -5,7 +5,7 @@ from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project
 from services.relecture_memoire import (
-    A_CITER, A_COMPLETER, A_COUVRIR, A_RESSERRER, HORS_LISTE, MESSAGE_RAS,
+    A_CITER, A_COMPLETER, A_COUVRIR, A_RESSERRER, A_VERIFIER, HORS_LISTE, MESSAGE_RAS,
     mots_significatifs, relire_memoire, sections_du_memoire,
 )
 
@@ -52,24 +52,25 @@ def test_sous_criteres_nommes_aucune_ligne():
 
 def test_sous_critere_a_couvrir_avec_section_et_source():
     c = memoire(methodologie="La méthodologie d'exécution suit trois phases.",
-                dechets="Les déchets sont triés.")
+                dechets="Les bennes sont changées chaque semaine.")
     source = {"type": "champ", "document": "RC.pdf", "page": 7, "excerpt": "Critères"}
-    r = relire_memoire(c, criteres=CRITERES, source_criteres=source)
-    assert types(r) == [(("sous_critere"), A_COUVRIR)] * 2
+    criteres = [*CRITERES, {"nom": "Environnement", "sous_criteres": [{"nom": "Bennes, compostage, réemploi, tri à la source"}]}]
+    r = relire_memoire(c, criteres=criteres, source_criteres=source)
+    assert types(r) == [("sous_critere", A_COUVRIR)] * 2          # « Gestion des déchets » : c'est le titre de la section
     humains = r.lignes[0]
     assert humains["texte"] == "Moyens humains et matériels affectés au chantier"
     assert humains["detail"] == "Valeur technique"
     assert humains["source"] == source and humains["ancre"]
-    # « Gestion des déchets » : les mots sont dans deux phrases de la même section mais pas dans un même paragraphe
-    assert r.lignes[1]["texte"] == "Gestion des déchets"
+    assert r.lignes[1]["texte"].startswith("Bennes")
     assert r.lignes[1]["ancre"] == "sec-dechets"          # la section la plus proche
     assert r.lignes[1]["section"].startswith("Partie B")
 
 
-def test_sous_critere_les_mots_dans_un_meme_paragraphe_seulement():
-    c = memoire(dechets="Moyens humains.\nMoyens matériels affectés au chantier.")
-    r = relire_memoire(c, criteres=[{"nom": "X", "sous_criteres": [{"nom": "Moyens humains et matériels"}]}])
-    assert len(r.lignes) == 1
+def test_sous_critere_des_mots_disperses_sont_a_verifier():
+    criteres = [{"nom": "X", "sous_criteres": [{"nom": "Moyens humains et matériels"}]}]
+    r = relire_memoire(memoire(dechets="Moyens humains.\n### Bennes\nMoyens matériels."), criteres=criteres)
+    assert types(r) == [("sous_critere", A_VERIFIER)] and r.lignes[0]["ancre"] == "sec-dechets"
+    assert relire_memoire(memoire(dechets="Moyens humains.\nMoyens matériels."), criteres=criteres).lignes == []
 
 
 def test_criteres_sans_sous_criteres_ou_vides():
@@ -173,7 +174,7 @@ def test_route_relecture_sans_aucun_appel_au_modele(client, db_session, test_org
     par_type = {}
     for l in d["lignes"]:
         par_type[l["type"]] = par_type.get(l["type"], 0) + 1
-    assert par_type == {"sous_critere": 3, "piece": 1, "a_completer": 1, "dtu": 1}
+    assert par_type == {"sous_critere": 2, "piece": 1, "a_completer": 1, "dtu": 1}
     piece = next(l for l in d["lignes"] if l["type"] == "piece")
     assert piece["source"] == {"type": "champ", "document": "RC.pdf", "page": 4, "excerpt": "Planning détaillé"}
     # la raison sociale de l'organisation de test est renseignée : seul le passage du texte est compté

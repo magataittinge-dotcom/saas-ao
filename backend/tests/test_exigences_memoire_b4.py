@@ -1,11 +1,11 @@
 """B4 (PLAN § 7.3, reste) — chaque exigence de contenu technique du règlement pointe vers le paragraphe du mémoire qui
-la traite, sinon « À couvrir ». Fonction pure ``services.exigences_memoire.relier_exigences`` (même normalisation que
+en parle, sinon « À couvrir ». Fonction pure ``services.exigences_memoire.relier_exigences`` (même normalisation que
 ``memoire_criteres`` : accents, casse, pluriels, racines, mots d'usage courant), sans IA. Exigences et mémoire inventés."""
 from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
-from services.exigences_memoire import A_COUVRIR, TRAITEE, relier_exigences
+from services.exigences_memoire import A_COUVRIR, ABORDEE, relier_exigences
 
 MOTS_INTERDITS = ("manquant", "incomplet", "absent")
 
@@ -24,26 +24,26 @@ def _e(i, texte, categorie="offre", document="RC.pdf", page=4):
             "source": {"type": "exigence", "id": i, "document": document, "page": page}}
 
 
-def test_une_exigence_traitee_pointe_vers_son_paragraphe():
+def test_une_exigence_abordee_pointe_vers_son_paragraphe():
     lignes = relier_exigences(MEMOIRE, [
         _e("e1", "Le candidat précisera les modalités de tri et d'évacuation des déchets et gravats."),
     ])
     assert len(lignes) == 1
     l = lignes[0]
-    assert l["statut"] == TRAITEE and l["libelle"] == "Traitée"
-    # deux paragraphes en traitent la moitié chacun : le premier, dans l'ordre du document
+    assert l["statut"] == ABORDEE and l["libelle"] == "Abordée"
+    # deux paragraphes en portent chacun la plupart : le premier, dans l'ordre du document
     assert l["ancre"] == "sec-dechets" and l["paragraphe"] == 0
     assert l["extrait"].startswith("Les déchets de chantier sont triés")
     assert l["source"] == {"type": "exigence", "id": "e1", "document": "RC.pdf", "page": 4}
     assert l["section"] == "Partie B · Gestion des déchets" or l["section"].startswith("Partie B")
 
 
-def test_le_paragraphe_qui_en_traite_le_plus_l_emporte():
+def test_le_paragraphe_qui_en_parle_le_plus_l_emporte():
     lignes = relier_exigences(MEMOIRE, [_e("e8", "Évacuation des gravats inertes vers une filière de recyclage")])
-    assert lignes[0]["statut"] == TRAITEE and lignes[0]["paragraphe"] == 1
+    assert lignes[0]["statut"] == ABORDEE and lignes[0]["paragraphe"] == 1
 
 
-def test_une_exigence_non_traitee_est_a_couvrir():
+def test_une_exigence_dont_rien_ne_parle_est_a_couvrir():
     lignes = relier_exigences(MEMOIRE, [
         _e("e2", "Le mémoire décrira les mesures de protection contre le bruit et la poussière pour les riverains."),
     ])
@@ -55,7 +55,7 @@ def test_une_exigence_non_traitee_est_a_couvrir():
 
 def test_accents_casse_et_pluriels_ne_comptent_pas():
     lignes = relier_exigences(MEMOIRE, [_e("e3", "ENCADREMENT : CHEF D'EQUIPE ET COMPAGNONS MACONS")])
-    assert lignes[0]["statut"] == TRAITEE and lignes[0]["ancre"] == "sec-organigramme"
+    assert lignes[0]["statut"] == ABORDEE and lignes[0]["ancre"] == "sec-organigramme"
 
 
 def test_seules_les_exigences_de_contenu_technique_sont_reliees():
@@ -116,7 +116,7 @@ def test_la_relecture_rend_les_exigences_reliees(client, db_session, test_org):
     r = client.get(_projet(db_session, test_org.id, "p-b4"))
     assert r.status_code == 200, r.text
     bloc = r.json()["exigences"]
-    assert bloc["traitees"] == 1 and bloc["a_couvrir"] == 1
+    assert (bloc["abordees"], bloc["a_verifier"], bloc["a_couvrir"]) == (1, 0, 1)
     assert [l["id"] for l in bloc["lignes"]] == ["p-b4-1", "p-b4-2"]
     assert bloc["lignes"][0]["ancre"] == "sec-dechets"
     # les lignes historiques de la relecture ne changent pas de forme
@@ -130,12 +130,12 @@ def test_la_relecture_d_une_autre_organisation_reste_invisible(client, db_sessio
     assert r.status_code == 404 and "riverains" not in r.text
 
 
-def test_une_exigence_qui_enumere_est_traitee_element_par_element():
+def test_une_exigence_qui_enumere_est_reliee_element_par_element():
     lignes = relier_exigences(MEMOIRE, [_e(
         "e9", "Le mémoire comprendra : l'encadrement du chantier par un chef d'équipe, le tri des déchets et "
               "gravats, les protections contre le bruit des riverains (10 pts)")])
     l = lignes[0]
-    assert [x["statut"] for x in l["elements"]] == [TRAITEE, TRAITEE, A_COUVRIR]
+    assert [x["statut"] for x in l["elements"]] == [ABORDEE, ABORDEE, A_COUVRIR]
     assert l["statut"] == A_COUVRIR and l["libelle"] == "À couvrir"   # un élément à couvrir suffit
     assert l["elements"][0]["ancre"] == "sec-organigramme" and l["elements"][1]["ancre"] == "sec-dechets"
     assert l["elements"][2]["texte"].startswith("les protections contre le bruit")
