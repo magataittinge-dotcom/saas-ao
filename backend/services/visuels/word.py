@@ -80,7 +80,7 @@ def _filet(tc, cote: str, traits) -> None:
     bords = pr.find(qn("w:tcBorders"))
     if bords is None:
         bords = OxmlElement("w:tcBorders")
-        pr.insert_element_before(bords, "w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
+        pr.append(bords)
     if bords.find(qn(f"w:{cote}")) is None:
         filet = OxmlElement(f"w:{cote}")
         filet.attrib.update(traits)
@@ -105,12 +105,7 @@ def ajouter_tableau(doc, tab: dict, legende: str | None = None):
     marges = parse_xml(
         f'<w:tblCellMar {nsdecls("w")}><w:top w:w="50" w:type="dxa"/><w:left w:w="100" w:type="dxa"/>'
         f'<w:bottom w:w="50" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>')
-    look = tbl.tblPr.find(qn("w:tblLook"))        # ordre du schéma : bordures, marges, puis tblLook
-    for el in (bordures, marges):
-        if look is not None:
-            look.addprevious(el)
-        else:
-            tbl.tblPr.append(el)
+    tbl.tblPr.extend((bordures, marges))
 
     def remplir(cellule, texte, *, entete=False, largeur_cm=None):
         if largeur_cm:
@@ -132,7 +127,7 @@ def ajouter_tableau(doc, tab: dict, legende: str | None = None):
                 run.font.color.rgb = RGBColor(0x5D, 0x6A, 0x79)
         if entete:
             # Mission finale DOCUMENTS : fond clair et texte foncé (lisible imprimé en noir et blanc) ; la
-            # couleur de l'entreprise devient le trait sous l'en-tête (ordre du schéma : tcBorders, puis shd).
+            # couleur de l'entreprise devient le trait sous l'en-tête.
             tc_pr = cellule._tc.get_or_add_tcPr()
             tc_pr.append(parse_xml(
                 f'<w:tcBorders {nsdecls("w")}><w:bottom w:val="single" w:sz="12" w:space="0" '

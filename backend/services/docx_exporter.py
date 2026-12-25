@@ -24,6 +24,7 @@ from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
 from services.structure_memoire import chapitres_du_memoire, texte_de
 from services.texte_libre import abreger, sans_controles
+from services.word_conforme import enregistrer
 
 # ─── Passages « À compléter » ──────────────────────────────────────────────────
 #
@@ -582,17 +583,12 @@ def _ombrer(cellule, couleur_hex: str):
 
 def _trait_bas(cellule, couleur_hex: str, epaisseur: int = 8):
     """Trait sous la cellule d'en-tête (en huitièmes de point) : sépare l'en-tête sans aplat foncé."""
-    tc_pr = cellule._tc.get_or_add_tcPr()
     bords = OxmlElement("w:tcBorders")
     bas = OxmlElement("w:bottom")
     for cle, val in (("w:val", "single"), ("w:sz", str(epaisseur)), ("w:space", "0"), ("w:color", couleur_hex)):
         bas.set(qn(cle), val)
     bords.append(bas)
-    shd = tc_pr.find(qn("w:shd"))
-    if shd is not None:
-        shd.addprevious(bords)       # ordre du schéma : tcBorders avant shd
-    else:
-        tc_pr.append(bords)
+    cellule._tc.get_or_add_tcPr().append(bords)
 
 
 def _rendre_tableau(doc: Document, tableau: md.Tableau):
@@ -831,10 +827,7 @@ def build_memoire_docx(
             _poser_visuel(doc, bloc)
 
     inserer_sommaire(doc, ancre_sommaire._p)
-
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    return enregistrer(doc)
 
 
 def compter_passages_a_completer(content_json: dict[str, Any] | None, *, raison_sociale_vide: bool = False) -> int:

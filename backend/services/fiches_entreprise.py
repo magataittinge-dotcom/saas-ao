@@ -30,6 +30,7 @@ from services.docx_exporter import (
 from services.fiches_donnees import INTERVENTIONS, VIDE_SECTION
 from services.libreoffice_isole import PdfConversionError, convertir_en_pdf, soffice_available  # noqa: F401
 from services.visuels.word import tenir_les_rangees
+from services.word_conforme import enregistrer
 
 LARGEUR_CM = 18.0                      # A4, marges de 1,5 cm
 TYPE_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -120,10 +121,6 @@ def _table(doc, lignes: int, colonnes: int, largeurs_cm: list[float]):
     t = doc.add_table(rows=lignes, cols=colonnes)
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
-    tbl_pr = t._tbl.tblPr
-    disposition = OxmlElement("w:tblLayout")
-    disposition.set(qn("w:type"), "fixed")
-    tbl_pr.append(disposition)
     for col, l in zip(t.columns, largeurs_cm):
         col.width = Cm(l)
     for ligne in t.rows:
@@ -135,7 +132,7 @@ def _table(doc, lignes: int, colonnes: int, largeurs_cm: list[float]):
         e = OxmlElement(f"w:{cote}")
         e.set(qn("w:val"), "nil")
         bordures.append(e)
-    tbl_pr.append(bordures)
+    t._tbl.tblPr.append(bordures)
     return t
 
 
@@ -426,9 +423,7 @@ def generer_docx(donnees: dict, bordereau: dict, pal: dict, logo_png: Optional[b
     _sections(doc, donnees, bordereau.get("lignes_libres") or [], pal)
     _pied(doc, donnees, pal)
     # Le premier paragraphe du corps (vide, créé par python-docx) n'existe pas : le bandeau ouvre la page.
-    sortie = io.BytesIO()
-    doc.save(sortie)
-    return sortie.getvalue()
+    return enregistrer(doc)
 
 
 def generer_pdf(docx: bytes) -> bytes:
