@@ -210,11 +210,11 @@ def test_les_ancres_du_serveur_sont_les_cles_de_l_ecran_du_memoire():
     """Chaque `sec-<clé>` rendue par le service existe dans lib/memoireSections.ts (la liste de l'écran)."""
     import re
     from pathlib import Path
-    from services.relecture_memoire import _TITRES
+    from services.relecture_memoire import noms_des_sections
 
     ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "memoireSections.ts").read_text(encoding="utf-8")
     cles_ecran = set(re.findall(r"cle: '([a-z_]+)'", ts))
-    cles_serveur = {a.removeprefix("sec-") for a in _TITRES if a.startswith("sec-")}
+    cles_serveur = {a.removeprefix("sec-") for a in noms_des_sections({}) if a.startswith("sec-")}
     assert cles_serveur == cles_ecran
 
 

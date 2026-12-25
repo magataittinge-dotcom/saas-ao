@@ -3,14 +3,19 @@ import LecteurMarkdown from '@/components/memoire/LecteurMarkdown'
 import EtatPartieChoix from '@/components/memoire/EtatPartie'
 import { BoutonRefaire, type CibleRefaire } from '@/components/memoire/RefaireSection'
 import { etatDe, type EtatPartie, type EtatsSections } from '@/lib/memoireEtats'
-import { ANNEXES_MEMOIRE, sectionsDuContenu, type SectionMemoire } from '@/lib/memoireSections'
-import { titrePartieLisible } from '@/lib/planMemoire'
-import { titreEnTete } from '@/lib/memoireAffichage'
+import { annexesDuContenu, chapitresDuContenu, type ChapitreMemoire, type SectionMemoire } from '@/lib/memoireSections'
+import { sansTitreRedit, titreEnTete } from '@/lib/memoireAffichage'
 import type { MemoireContent, Project } from '@/types'
 
-/** Le titre d'une partie du document (h2) : en serif, comme dans le mémoire imprimé, sans barre latérale. */
-function TitrePartie({ children }: { children: ReactNode }) {
-  return <h2 className="border-b border-bord pb-3 font-memoire text-xl font-semibold text-fg">{children}</h2>
+/** Le titre d'une partie du document (h2) : en serif, comme dans le mémoire imprimé, sans barre latérale. `gestes` : ceux de la
+ *  section dont le texte vient droit sous lui. */
+function TitrePartie({ children, gestes }: { children: ReactNode; gestes?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-bord pb-3">
+      <h2 className="min-w-0 break-words font-memoire text-xl font-semibold text-fg">{children}</h2>
+      {gestes}
+    </div>
+  )
 }
 
 /**
@@ -32,48 +37,56 @@ export function DocumentView({
   etats?: EtatsSections
   onEtat?: (cible: { part: string; cle: string }, etat: EtatPartie) => void
 }) {
-  // Un seul titre par partie (jury, tour 3) : celui que le texte porte en première ligne, tel qu'il sera imprimé ; à défaut,
-  // celui du plan. Les gestes gardent le nom du plan (`label`), celui du sommaire.
-  const entete = (part: string, cle: string, label: string, titre: string) => (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      <h3 className="min-w-0 break-words font-memoire text-lg font-semibold text-fg">{titre}</h3>
-      {(onEtat || onRefaire) && (
-        // passée sous un titre long, la rangée part du bord de la colonne (elle en sortait de 12 px à gauche)
-        <div className="-mr-3 flex flex-wrap items-center">
-          {onEtat && (
-            <EtatPartieChoix titre={label} etat={etatDe(etats, part, cle)} desactive={refaireDesactive}
-              onChange={(e) => onEtat({ part, cle }, e)} />
-          )}
-          {onRefaire && (
-            <BoutonRefaire titre={label} desactive={refaireDesactive} onClick={() => onRefaire({ part, cle, titre: label })} />
-          )}
-        </div>
+  // passée sous un titre long, la rangée part du bord de la colonne (elle en sortait de 12 px à gauche)
+  const gestes = ({ part, cle, titre }: SectionMemoire) => (onEtat || onRefaire) && (
+    <div className="-mr-3 flex flex-wrap items-center">
+      {onEtat && (
+        <EtatPartieChoix titre={titre} etat={etatDe(etats, part, cle)} desactive={refaireDesactive}
+          onChange={(e) => onEtat({ part, cle }, e)} />
+      )}
+      {onRefaire && (
+        <BoutonRefaire titre={titre} desactive={refaireDesactive} onClick={() => onRefaire({ part, cle, titre })} />
       )}
     </div>
   )
-  const textes = (part: SectionMemoire['part']) => (content[part] ?? {}) as unknown as Record<string, string>
-  const items = (part: SectionMemoire['part']): [string, string][] =>
-    sectionsDuContenu(content).filter((s) => s.part === part).map((s) => [s.cle, s.titre])
-  const a = textes('partie_a')
+  const texteDe = (s: Pick<SectionMemoire, 'part' | 'cle'>) => (content[s.part] as unknown as Record<string, string> | undefined)?.[s.cle]
   // Le préambule : son titre écrit dans le texte (« Préambule — Engagement de… ») remplace « Préambule », il ne le suit pas.
   const lu = titreEnTete(content.preambule ?? '')
   const preambule = lu.titre && /^pr[ée]ambule/i.test(lu.titre) ? lu : { titre: null, corps: content.preambule ?? '' }
 
-  const partie = (part: SectionMemoire['part'], id: string) => (
-    <section id={id}>
-      <TitrePartie>{titrePartieLisible(part)}</TitrePartie>
-      {items(part).map(([key, label]) => {
-        if (!textes(part)[key]) return null
-        const { titre, corps } = titreEnTete(textes(part)[key])
-        return (
-          <div key={key} id={`sec-${key}`} className="mt-8 scroll-mt-6">
-            {entete(part, key, label, titre ?? label)}
-            <LecteurMarkdown text={corps} />
-          </div>
-        )
-      })}
-    </section>
-  )
+  const annexes = annexesDuContenu(content)
+
+  const chapitre = (c: ChapitreMemoire) => {
+    const redigees = c.sections.filter((s) => texteDe(s))
+    const ouverture = redigees.find((s) => s.ouvre)
+    return (
+      <section key={c.id} id={c.id}>
+        <TitrePartie gestes={ouverture && gestes(ouverture)}>{c.lisible}</TitrePartie>
+        {redigees.map((s) => {
+          // La section qui ouvre le chapitre n'a pas de titre à elle : son texte vient droit sous celui du chapitre.
+          if (s.ouvre) {
+            return (
+              <div key={s.cle} id={`sec-${s.cle}`} className="mt-6 scroll-mt-24">
+                <LecteurMarkdown text={sansTitreRedit(texteDe(s) ?? '', c.lisible)} />
+              </div>
+            )
+          }
+          // Un seul titre par partie (jury, tour 3) : celui que le texte porte en première ligne, tel qu'il sera imprimé ; à
+          // défaut, celui du plan. Les gestes gardent le nom du plan, celui du sommaire.
+          const { titre, corps } = titreEnTete(texteDe(s) ?? '')
+          return (
+            <div key={s.cle} id={`sec-${s.cle}`} className="mt-8 scroll-mt-6">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <h3 className="min-w-0 break-words font-memoire text-lg font-semibold text-fg">{titre ?? s.titre}</h3>
+                {gestes(s)}
+              </div>
+              <LecteurMarkdown text={corps} />
+            </div>
+          )
+        })}
+      </section>
+    )
+  }
 
   return (
     <article ref={docRef} data-surface="" data-document-memoire="" className="min-w-0 rounded-carte border border-bord bg-surface-0 shadow-card">
@@ -91,19 +104,19 @@ export function DocumentView({
           <div className="mt-6"><LecteurMarkdown text={preambule.corps} /></div>
         </section>
 
-        {partie('partie_a', 'partie-a')}
-        {partie('partie_b', 'partie-b')}
-        {partie('partie_c', 'partie-c')}
+        {chapitresDuContenu(content).map(chapitre)}
 
-        <section id="annexes">
-          <TitrePartie>Annexes</TitrePartie>
-          {ANNEXES_MEMOIRE.map(({ cle, titre }) => a?.[cle] ? (
-            <div key={cle} id={`annexe-${cle}`} className="mt-8 scroll-mt-6">
-              <h3 className="mb-2 font-memoire text-lg font-semibold text-fg">{titre}</h3>
-              <LecteurMarkdown text={a[cle]} />
-            </div>
-          ) : null)}
-        </section>
+        {annexes.length > 0 && (
+          <section id="annexes">
+            <TitrePartie>Annexes</TitrePartie>
+            {annexes.map(({ cle, titre }) => (
+              <div key={cle} id={`annexe-${cle}`} className="mt-8 scroll-mt-6">
+                <h3 className="mb-2 font-memoire text-lg font-semibold text-fg">{titre}</h3>
+                <LecteurMarkdown text={texteDe({ part: 'partie_a', cle }) ?? ''} />
+              </div>
+            ))}
+          </section>
+        )}
       </div>
     </article>
   )

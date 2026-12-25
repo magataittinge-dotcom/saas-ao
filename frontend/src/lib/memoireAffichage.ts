@@ -78,3 +78,15 @@ export function titreEnTete(texte: string): { titre: string | null; corps: strin
   if (!titre) return { titre: null, corps: texte }
   return { titre, corps: texte.slice(m[0].length).replace(/^\n+/, '') }
 }
+
+/** Un titre réduit à ses mots, sans le numéro qui l'ouvre (« 2. », « II - », « B.1 — ») ni les accents ni la casse. */
+const motsDuTitre = (titre: string): string => titre
+  .replace(/^\s*(?:\d+|[IVX]+|[A-Z])(?:[.-](?:\d+|[IVX]+|[A-Z]))*\s*[.):–—-]?\s+/, '')
+  .normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** Le texte qui vient droit sous un titre déjà écrit : s'il commence par le redire (« ## Moyens humains » sous « 2. Moyens
+ *  humains »), la redite n'est pas affichée. Un autre titre reste à sa place. */
+export function sansTitreRedit(texte: string, titre: string): string {
+  const lu = titreEnTete(texte)
+  return lu.titre && motsDuTitre(lu.titre) === motsDuTitre(titre) ? lu.corps : texte
+}

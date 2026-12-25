@@ -1,5 +1,7 @@
-// Structure du mémoire technique : les 25 sections rédigées, dans l'ordre du
-// document (mêmes clés que backend/services/ai/memoire_generator.py).
+// Structure du mémoire technique : ses chapitres et leurs sections, dans l'ordre du document. La même lecture que le
+// serveur (backend/services/structure_memoire.py) : trois parties A, B et C au plan habituel, les chapitres de
+// l'acheteur quand le plan suivi les porte.
+import type { PartieSuivie } from '@/types'
 
 export type PartieId = 'partie_a' | 'partie_b' | 'partie_c'
 
@@ -7,6 +9,8 @@ export interface SectionMemoire {
   part: PartieId
   cle: string
   titre: string
+  /** Son texte vient droit sous le titre de son chapitre, qui est aussi le sien : aucun titre de section. */
+  ouvre?: true
 }
 
 export const TITRES_PARTIES: Record<PartieId, string> = {
@@ -45,31 +49,7 @@ export const SECTIONS_MEMOIRE: readonly SectionMemoire[] = [
   { part: 'partie_c', cle: 'delai', titre: '7. Délai de travaux' },
 ]
 
-/** Le plan suivi à la rédaction (rangé par le serveur avec le mémoire, clé `_plan`) : titres du patron, ordre, parties ajoutées. */
-export interface PlanSuivi {
-  parties: { partie: PartieId; sous_cle: string; titre: string }[]
-}
-
-/**
- * Les sections d'un mémoire, dans l'ordre du document : celles du plan suivi (titres du patron, renumérotés dans
- * chaque partie, parties ajoutées comprises) ; sans plan, les 25 du modèle, telles quelles.
- */
-export function sectionsDuContenu(contenu: { _plan?: unknown } | null | undefined): readonly SectionMemoire[] {
-  const plan = contenu?._plan as PlanSuivi | undefined
-  if (!plan || !Array.isArray(plan.parties)) return SECTIONS_MEMOIRE
-  const compteurs: Record<string, number> = {}
-  const sortie: SectionMemoire[] = []
-  for (const p of plan.parties) {
-    if (!PARTIES.includes(p.partie) || typeof p.sous_cle !== 'string' || typeof p.titre !== 'string') continue
-    compteurs[p.partie] = (compteurs[p.partie] ?? 0) + 1
-    sortie.push({ part: p.partie, cle: p.sous_cle, titre: `${compteurs[p.partie]}. ${p.titre}` })
-  }
-  return sortie
-}
-
-// ── Sommaire (1.9) : construit depuis les vrais titres du document ─────────────
-
-/** Titres des parties tels qu'affichés dans le sommaire (la vue document les met en capitales). */
+/** Titres des parties tels qu'affichés à l'écran (le texte enregistré et le Word les portent en capitales). */
 export const TITRES_PARTIES_SOMMAIRE: Record<PartieId, string> = {
   partie_a: 'Partie A — Présentation générale',
   partie_b: 'Partie B — Présentation de la prestation',
@@ -78,8 +58,78 @@ export const TITRES_PARTIES_SOMMAIRE: Record<PartieId, string> = {
 
 export const ID_PARTIE: Record<PartieId, string> = { partie_a: 'partie-a', partie_b: 'partie-b', partie_c: 'partie-c' }
 
+export interface ChapitreMemoire {
+  /** Son ancre à l'écran : « partie-a », « chapitre-att_1f… ». */
+  id: string
+  /** Son titre dans le texte de l'éditeur, comme dans le Word : « PARTIE A — … », « 2. Moyens humains et matériels ». */
+  titre: string
+  /** Son titre à l'écran : « Partie A — Présentation générale », « 2. Moyens humains et matériels ». */
+  lisible: string
+  sections: readonly SectionMemoire[]
+}
+
+type AvecPlan = { _plan?: unknown } | null | undefined
+type PartieDeChapitre = Required<PartieSuivie>
+
+/** Les parties du plan suivi, dans l'ordre ; null pour un mémoire écrit sans plan. */
+function partiesSuivies(contenu: AvecPlan): PartieSuivie[] | null {
+  const parties = (contenu?._plan as { parties?: unknown } | undefined)?.parties
+  if (!Array.isArray(parties)) return null
+  return (parties as (PartieSuivie | null)[]).filter((p): p is PartieSuivie => (
+    !!p && PARTIES.includes(p.partie) && typeof p.sous_cle === 'string' && typeof p.titre === 'string'))
+}
+
+const aSonChapitre = (p: PartieSuivie): p is PartieDeChapitre => {
+  const c = p.chapitre
+  return typeof p.numero === 'string' && !!c && [c.id, c.titre, c.numero].every((v) => typeof v === 'string')
+}
+
+/** Les parties d'un mémoire qui suit les chapitres de l'acheteur (chacune porte le sien) ; null au plan habituel. */
+function partiesDeLAcheteur(contenu: AvecPlan): PartieDeChapitre[] | null {
+  const suivies = partiesSuivies(contenu)
+  return suivies && suivies.length > 0 && suivies.every(aSonChapitre) ? suivies : null
+}
+
+function chapitresDeLAcheteur(parties: readonly PartieDeChapitre[]): ChapitreMemoire[] {
+  const parChapitre = new Map<string, PartieDeChapitre[]>()
+  for (const p of parties) parChapitre.set(p.chapitre.id, [...(parChapitre.get(p.chapitre.id) ?? []), p])
+  return [...parChapitre].map(([id, siennes]) => {
+    const titre = `${siennes[0].chapitre.numero}. ${siennes[0].chapitre.titre}`
+    return {
+      id: `chapitre-${id}`, titre, lisible: titre,
+      sections: siennes.map((p): SectionMemoire => ({
+        part: p.partie, cle: p.sous_cle, ...(p.numero ? { titre: `${p.numero} ${p.titre}` } : { titre, ouvre: true }),
+      })),
+    }
+  })
+}
+
+/**
+ * Les chapitres d'un mémoire et leurs sections, rédigées ou non, dans l'ordre du document (sans le préambule) : ceux de
+ * l'acheteur si chaque partie du plan suivi en porte un ; sinon les parties A, B et C, avec les titres du patron
+ * (renumérotés dans chacune, parties ajoutées comprises) ou, sans plan, les 25 sections du modèle.
+ */
+export function chapitresDuContenu(contenu: AvecPlan): ChapitreMemoire[] {
+  const deLAcheteur = partiesDeLAcheteur(contenu)
+  if (deLAcheteur) return chapitresDeLAcheteur(deLAcheteur)
+  const suivies = partiesSuivies(contenu)
+  return PARTIES.map((part) => ({
+    id: ID_PARTIE[part], titre: TITRES_PARTIES[part], lisible: TITRES_PARTIES_SOMMAIRE[part],
+    sections: suivies
+      ? suivies.filter((p) => p.partie === part).map((p, i) => ({ part, cle: p.sous_cle, titre: `${i + 1}. ${p.titre}` }))
+      : SECTIONS_MEMOIRE.filter((s) => s.part === part),
+  }))
+}
+
+/** Les sections d'un mémoire, dans l'ordre du document ; sans plan suivi, les 25 du modèle, telles quelles. */
+export function sectionsDuContenu(contenu: AvecPlan): readonly SectionMemoire[] {
+  return partiesSuivies(contenu) ? chapitresDuContenu(contenu).flatMap((c) => c.sections) : SECTIONS_MEMOIRE
+}
+
+// ── Sommaire (1.9) : construit depuis les vrais titres du document ─────────────
+
 /** Sections reprises en annexe de la vue document (même texte, identifiants propres). */
-export const ANNEXES_MEMOIRE: readonly { cle: 'engagement_qualitatif' | 'references'; titre: string }[] = [
+const ANNEXES_MEMOIRE: readonly { cle: 'engagement_qualitatif' | 'references'; titre: string }[] = [
   { cle: 'engagement_qualitatif', titre: 'Certifications' },
   { cle: 'references', titre: 'Références similaires' },
 ]
@@ -88,6 +138,8 @@ export interface EntreeSommaire {
   id: string
   titre: string
   enfants: EntreeSommaire[]
+  /** La section que l'entrée ouvre (« partie_b.dechets ») : ses sous-critères et son état se disent là. */
+  section?: string
 }
 
 type ContenuMemoire = { preambule?: string; _plan?: unknown } & Partial<Record<PartieId, unknown>>
@@ -97,21 +149,26 @@ const redige = (c: ContenuMemoire, part: PartieId, cle: string) => {
   return typeof v === 'string' && v.trim().length > 0
 }
 
+/** Les annexes de la vue document. Aucune quand le mémoire suit les chapitres de l'acheteur : il n'a demandé que les siens, et le
+ *  Word n'en imprime pas. */
+export const annexesDuContenu = (contenu: ContenuMemoire) => (
+  partiesDeLAcheteur(contenu) ? [] : ANNEXES_MEMOIRE.filter((a) => redige(contenu, 'partie_a', a.cle)))
+
 /** Le sommaire du mémoire : chaque entrée mène à la section de même nom (seules les sections rédigées). */
 export function sommaireMemoire(contenu: ContenuMemoire): EntreeSommaire[] {
   const entrees: EntreeSommaire[] = [{ id: 'preambule', titre: 'Préambule', enfants: [] }]
-  for (const p of PARTIES) {
+  for (const c of chapitresDuContenu(contenu)) {
+    const redigees = c.sections.filter((s) => redige(contenu, s.part, s.cle))
+    const ouverture = redigees.find((s) => s.ouvre)
     entrees.push({
-      id: ID_PARTIE[p],
-      titre: TITRES_PARTIES_SOMMAIRE[p],
-      enfants: sectionsDuContenu(contenu)
-        .filter((s) => s.part === p && redige(contenu, p, s.cle))
-        .map((s) => ({ id: `sec-${s.cle}`, titre: s.titre, enfants: [] })),
+      id: c.id,
+      titre: c.lisible,
+      enfants: redigees.filter((s) => !s.ouvre)
+        .map((s) => ({ id: `sec-${s.cle}`, titre: s.titre, enfants: [], section: `${s.part}.${s.cle}` })),
+      ...(ouverture && { section: `${ouverture.part}.${ouverture.cle}` }),
     })
   }
-  const annexes = ANNEXES_MEMOIRE
-    .filter((a) => redige(contenu, 'partie_a', a.cle))
-    .map((a) => ({ id: `annexe-${a.cle}`, titre: a.titre, enfants: [] }))
+  const annexes = annexesDuContenu(contenu).map((a) => ({ id: `annexe-${a.cle}`, titre: a.titre, enfants: [] }))
   if (annexes.length > 0) entrees.push({ id: 'annexes', titre: 'Annexes', enfants: annexes })
   return entrees
 }

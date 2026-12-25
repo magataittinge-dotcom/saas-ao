@@ -421,6 +421,16 @@ export interface ChecklistItem {
 
 // ─── Mémoire Technique ────────────────────────────────────────────────────────
 
+/** Une partie du plan suivi à la rédaction d'un mémoire. Au plan de l'acheteur, elle porte son chapitre et son numéro (« 2.1 » ;
+ *  vide quand elle ouvre le chapitre sous le même titre : son texte vient alors droit sous celui-ci). */
+export interface PartieSuivie {
+  partie: 'partie_a' | 'partie_b' | 'partie_c'
+  sous_cle: string
+  titre: string
+  numero?: string
+  chapitre?: { id: string; titre: string; numero: string }
+}
+
 export interface MemoireContent {
   preambule: string
   partie_a: {
@@ -457,9 +467,9 @@ export interface MemoireContent {
   /** E3 — parties que le patron a marquées « À refaire » (« partie_b.dechets » → 'a_refaire') ; absent = « Rédigée ».
    *  Clé technique tenue par le serveur : l'export ne la lit pas. */
   _etat_sections?: Record<string, 'a_refaire'>
-  /** Plan suivi à la rédaction (titres du patron, ordre, parties ajoutées « ajout_<n> »). Posé par le serveur ; absent
-   *  quand le mémoire a été rédigé sans plan validé. */
-  _plan?: { parties: { partie: 'partie_a' | 'partie_b' | 'partie_c'; sous_cle: string; titre: string }[] }
+  /** Plan suivi à la rédaction (titres du patron, ordre, parties ajoutées « ajout_<n> »). Posé par le serveur, lu par
+   *  lib/memoireSections ; absent quand le mémoire a été rédigé sans plan. */
+  _plan?: { parties: PartieSuivie[] }
 }
 
 export interface MemoireTechnique {

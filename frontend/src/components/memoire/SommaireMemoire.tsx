@@ -7,7 +7,7 @@ import {
   bilanCriteres, libelleSousCritere, parSection, type RattachementCriteres,
 } from '@/lib/memoireCriteres'
 import type { SourceFait } from '@/types'
-import { bilanARefaire, etatDe, type EtatsSections } from '@/lib/memoireEtats'
+import { bilanARefaire, type EtatsSections } from '@/lib/memoireEtats'
 
 interface Props {
   entrees: EntreeSommaire[]
@@ -29,7 +29,8 @@ const LIEN = 'flex w-full min-w-0 items-start gap-2 rounded-md text-left transit
 /**
  * Le sommaire du mémoire : parties et sections, sans carte (du texte à côté de la feuille). Chaque section dit dessous, en
  * petit, les sous-critères du règlement qu'elle traite (une ligne de texte, plus une pastille grise par critère) ; la
- * section lue porte un trait d'accent à gauche ; une partie « À refaire » le dit à l'encre ambre.
+ * section lue porte un trait d'accent à gauche ; une partie « À refaire » le dit à l'encre ambre. Un chapitre dont le texte
+ * vient droit sous son titre porte lui-même ces mentions.
  */
 export default function SommaireMemoire({
   entrees, activeSection, onNavigate, criteres, sourceCriteres, onOpenSource, repliable = false, etats,
@@ -49,11 +50,20 @@ export default function SommaireMemoire({
   const aCouvrir = criteres?.a_couvrir ?? []
   const bilan = bilanCriteres(criteres)
   const bilanRefaire = bilanARefaire(etats)
-  // « sec-dechets » → clés « partie_b.dechets » : l'identifiant d'une section ne porte que la sous-section
-  const cleDe = (parent: EntreeSommaire, enfant: EntreeSommaire) => {
-    const part = parent.id.replace('partie-', 'partie_')
-    return `${part}.${enfant.id.replace('sec-', '')}`
-  }
+  const traitesPar = (entree: EntreeSommaire) => (entree.section ? rattaches[entree.section] : undefined) ?? []
+  const noms = (entree: EntreeSommaire) => traitesPar(entree).map((s) => s.nom).join('|')
+
+  /** Sous le nom d'une entrée : « À refaire », puis les sous-critères que sa section traite. Un critère se dit une fois par suite
+   *  de sections qui le traitent (jury, tour 3 : le même critère redit sous chaque entrée doublait la hauteur du sommaire) : il
+   *  court jusqu'au critère suivant. */
+  const mentions = (entree: EntreeSommaire, precedente?: EntreeSommaire) => (
+    <>
+      {entree.section && etats?.[entree.section] && <span className="memoire-a-refaire text-xs font-semibold text-ambre-ink">À refaire</span>}
+      {(!precedente || noms(entree) !== noms(precedente)) && traitesPar(entree).map((s) => (
+        <span key={s.nom} className="memoire-critere text-xs font-normal text-fg-3">{libelleSousCritere(s.nom, s.poids)}</span>
+      ))}
+    </>
+  )
 
   const corps = (
     <>
@@ -96,19 +106,16 @@ export default function SommaireMemoire({
                 aria-current={active ? 'location' : undefined}
                 className={cn('h-auto min-h-9 w-full justify-between gap-2 whitespace-normal px-2 py-1.5 text-left font-semibold text-fg', LIEN)}
               >
-                <span className="min-w-0 break-words">{section.titre}</span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="min-w-0 break-words">{section.titre}</span>
+                  {mentions(section)}
+                </span>
                 {aEnfants && <ChevronDown aria-hidden className={cn('mt-0.5 text-fg-3 transition-transform duration-survol ease-survol motion-reduce:transition-none', !ouverte && '-rotate-90')} />}
               </Bouton>
               {aEnfants && ouverte && (
                 <ul className="ml-2 border-l border-bord">
                   {section.enfants.map((enfant, rang) => {
                     const enfantActif = activeSection === enfant.id
-                    const traites = rattaches[cleDe(section, enfant)] ?? []
-                    // Un critère se dit une fois par suite de sections qui le traitent (jury, tour 3 : le même critère
-                    // redit sous chaque entrée doublait la hauteur du sommaire) : il court jusqu'au critère suivant.
-                    const precedente = rang > 0 ? rattaches[cleDe(section, section.enfants[rang - 1])] ?? [] : []
-                    const redit = traites.length > 0 && traites.map((s) => s.nom).join('|') === precedente.map((s) => s.nom).join('|')
-                    const aRefaire = etatDe(etats, section.id.replace('partie-', 'partie_'), enfant.id.replace('sec-', '')) === 'a_refaire'
                     return (
                       <li key={enfant.id}>
                         <Bouton
@@ -121,10 +128,7 @@ export default function SommaireMemoire({
                           )}
                         >
                           <span className="min-w-0 break-words">{enfant.titre}</span>
-                          {aRefaire && <span className="memoire-a-refaire font-semibold text-ambre-ink">À refaire</span>}
-                          {!redit && traites.map((s) => (
-                            <span key={s.nom} className="memoire-critere font-normal text-fg-3">{libelleSousCritere(s.nom, s.poids)}</span>
-                          ))}
+                          {mentions(enfant, rang > 0 ? section.enfants[rang - 1] : section)}
                         </Bouton>
                       </li>
                     )

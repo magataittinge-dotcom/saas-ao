@@ -40,6 +40,16 @@ test('chaque entrée du sommaire mène à la section de même nom', () => {
   assert.ok(!toutes.some((e) => e.id === 'sec-environnement'))
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
   assert.equal(new Set(ids).size, ids.length)
+  // les annexes redisent le texte de leur section ; sans elles, aucun titre « Annexes » suivi de rien
+  assert.match(html, / id="annexe-references".*Trois chantiers\./)
+  const sansAnnexe = { ...CONTENU, partie_a: { implantation: 'Reims.' } } as unknown as MemoireContent
+  assert.doesNotMatch(renderToStaticMarkup(<DocumentView content={sansAnnexe} project={{ name: 'AO' } as Project} docRef={{ current: null }} />), /Annexes/)
+})
+
+test('le titre que le texte d’une partie porte en première ligne remplace celui du plan', () => {
+  const contenu = { partie_b: { dechets: '## Tri des déchets sur le chantier\n\nTri sélectif.' } } as unknown as MemoireContent
+  const html = renderToStaticMarkup(<DocumentView content={contenu} project={{ name: 'AO' } as Project} docRef={{ current: null }} />)
+  assert.deepEqual([...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1]), ['Tri des déchets sur le chantier'])
 })
 
 test('plus aucun libellé sans accent sur l’écran du mémoire', () => {

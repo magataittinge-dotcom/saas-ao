@@ -18,10 +18,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from services.docx_exporter import _PART_A, _PART_B, _PART_C
 from services.memoire_criteres import (
     PARTIES, _THEMES, _racines, _racines_precises, _unites,
 )
+from services.structure_memoire import MODELE
 from services.sujets_memoire import sujets
 
 MAX_PARTIES = 60
@@ -31,17 +31,9 @@ MAX_TEXTE_LIBRE = 1000
 FICHE_VIDE = {"references": None, "personnes": None, "materiel": None, "voulu": ""}
 
 
-def _sans_numero(titre: str) -> str:
-    return re.sub(r"^\d+\.\s*", "", titre).strip()
-
-
 def parties_de_base() -> list[dict]:
-    """Les 25 sous-sections du modèle du générateur, dans l'ordre du document, avec le titre du Word (sans numéro)."""
-    sortie = []
-    for partie, liste in zip(PARTIES, (_PART_A, _PART_B, _PART_C)):
-        for sous, titre in liste:
-            sortie.append({"cle": f"{partie}.{sous}", "partie": partie, "titre": _sans_numero(titre)})
-    return sortie
+    """Les 25 sous-sections du modèle du générateur, dans l'ordre du document, avec leur titre dans le Word."""
+    return [{"cle": f"{partie}.{sous}", "partie": partie, "titre": titre} for partie, liste in MODELE.items() for sous, titre in liste]
 
 
 _CLES_BASE = {p["cle"] for p in parties_de_base()}

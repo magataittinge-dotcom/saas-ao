@@ -4,8 +4,10 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { ListeRelecture } from '@/components/memoire/RelectureMemoire'
+import { DocumentView } from '@/components/memoire/DocumentMemoire'
 import { allerALAncre, resumeRelecture, type ReponseRelecture } from '@/lib/relectureMemoire'
 import { SECTIONS_MEMOIRE } from '@/lib/memoireSections'
+import type { MemoireContent, Project } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
 
 const RIEN = () => {}
@@ -57,9 +59,12 @@ test('allerALAncre : défile jusqu’à l’ancre, false si elle n’existe pas'
 })
 
 test('les ancres du serveur sont celles de l’écran du mémoire (sec-<clé> et préambule)', () => {
-  const ecran = sansCommentaires(lire('src/components/memoire/DocumentMemoire.tsx'))
-  assert.match(ecran, /id="preambule"/)
-  assert.match(ecran, /id=\{`sec-\$\{key\}`\}/)
+  const contenu: Record<string, unknown> = { preambule: 'Bonjour.', partie_a: {}, partie_b: {}, partie_c: {} }
+  for (const s of SECTIONS_MEMOIRE) (contenu[s.part] as Record<string, string>)[s.cle] = 'Texte.'
+  const html = renderToStaticMarkup(
+    <DocumentView content={contenu as unknown as MemoireContent} project={{ name: 'AO' } as Project} docRef={{ current: null }} />)
+  assert.match(html, / id="preambule"/)
+  for (const s of SECTIONS_MEMOIRE) assert.ok(html.includes(` id="sec-${s.cle}"`), s.cle)
   assert.ok(SECTIONS_MEMOIRE.length >= 25)    // les clés sont comparées à celles du serveur dans test_relecture_memoire.py
 })
 

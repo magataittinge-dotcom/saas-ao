@@ -21,6 +21,7 @@ from services.docx_sommaire import inserer_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
+from services.structure_memoire import Chapitre, chapitres_du_memoire, texte_de
 from services.texte_libre import abreger, sans_controles
 
 # ─── Passages « À compléter » ──────────────────────────────────────────────────
@@ -128,55 +129,6 @@ _GREY_PG  = RGBColor(0x6B, 0x72, 0x80)   # pied de page, date de couverture
 _FOND_ENTETE_TABLEAU = "E5E7EB"          # fond clair, texte foncé : lisible en noir et blanc
 _FOND_LIGNE_PAIRE    = "F3F4F6"
 _TRAIT_ENTETE        = "4B5563"
-
-_PART_A: list[tuple[str, str]] = [
-    ("implantation",          "1. Implantation géographique"),
-    ("historique",            "2. Historique"),
-    ("engagement_qualitatif", "3. Engagement qualitatif"),
-    ("activites",             "4. Nos activités"),
-    ("organigramme",          "5. Organigramme"),
-    ("roles_missions",        "6. Rôles et missions de l'équipe d'encadrement"),
-    ("moyens_informatiques",  "7. Moyens informatiques"),
-    ("vehicules",             "8. Véhicules"),
-    ("materiel",              "9. Matériel"),
-    ("references",            "10. Références chantiers"),
-    ("fournisseurs",          "11. Fournisseurs"),
-]
-_PART_B: list[tuple[str, str]] = [
-    ("demarrage",        "1. Démarrage du chantier"),
-    ("interlocuteur",    "2. Interlocuteur dédié"),
-    ("qualite_ouvrages", "3. Qualité des ouvrages"),
-    ("respect_planning", "4. Respect du planning"),
-    ("securite",         "5. Dispositions relatives à la sécurité"),
-    ("dechets",          "6. Traitement des déchets"),
-    ("environnement",    "7. Environnement"),
-]
-_PART_C: list[tuple[str, str]] = [
-    ("methodologie",             "1. Méthodologie détaillée"),
-    ("effectifs",                "2. Effectifs dédiés au chantier"),
-    ("materiels",                "3. Matériels dédiés"),
-    ("hygiene_securite",         "4. Hygiène et sécurité"),
-    ("mesures_environnementales","5. Mesures environnementales"),
-    ("gpa",                      "6. Garantie de parfait achèvement (GPA)"),
-    ("delai",                    "7. Délai de travaux"),
-]
-
-
-def sections_de_la_partie(content_json: dict[str, Any] | None, part_key: str,
-                          defaut: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """Les sections d'une partie (clé, titre numéroté) : celles du plan suivi à la rédaction (``_plan``, rangé avec
-    le mémoire : titres du patron, ordre, parties ajoutées), sinon les 25 du modèle. Sans plan : ``defaut`` tel quel."""
-    plan = (content_json or {}).get("_plan") if isinstance(content_json, dict) else None
-    liste = plan.get("parties") if isinstance(plan, dict) else None
-    if not isinstance(liste, list):
-        return defaut
-    sortie: list[tuple[str, str]] = []
-    for p in liste:
-        if isinstance(p, dict) and p.get("partie") == part_key and isinstance(p.get("sous_cle"), str) \
-                and isinstance(p.get("titre"), str):
-            sortie.append((p["sous_cle"], f"{len(sortie) + 1}. {p['titre']}"))
-    return sortie
-
 
 # ─── Date en français, sans dépendre de la locale du système ───────────────────
 
@@ -786,40 +738,41 @@ def _changer_orientation(doc: Document, *, paysage: bool):
     s.different_first_page_header_footer = False   # pas de « première page » sur ces sections
 
 
-def _add_part(
+def _add_chapitre(
     doc: Document,
-    title: str,
-    part: dict[str, Any],
-    sections: list[tuple[str, str]],
+    chapitre: Chapitre,
+    content_json: dict[str, Any],
     *,
-    part_key: str = "",
     map_image: bytes | None = None,
     map_caption: str | None = None,
     visuels: list | None = None,
 ):
     from services.visuels.modele import retirer_gabarits
 
-    part = part or {}
-    # Les sections qui ont du contenu (texte ou visuel), dans l'ordre. Aucune : le titre de la partie
+    # Les sections qui ont du contenu (texte ou visuel), dans l'ordre. Aucune : le titre du chapitre
     # ne s'imprime pas non plus (sinon « PARTIE B » sortait seul, suivi de rien).
     a_ecrire = []
-    for key, label in sections:
-        text = part.get(key, "")
-        ses_visuels = [v for v in (visuels or []) if v.section == (part_key, key)]
-        if (text and text.strip()) or ses_visuels:
-            a_ecrire.append((key, label, text, ses_visuels))
+    for section in chapitre.sections:
+        text = texte_de(content_json, section)
+        ses_visuels = [v for v in (visuels or []) if v.section == (section.partie, section.cle)]
+        if text or ses_visuels:
+            a_ecrire.append((section, text, ses_visuels))
     if not a_ecrire:
         return
 
-    _h1(doc, title)
-    for key, label, text, ses_visuels in a_ecrire:
-        _h2(doc, label)
-        text = retirer_gabarits(text or "", ses_visuels)
-        if key == "implantation" and map_image:
-            _body(doc, text, skip_map_placeholder=True)
+    _h1(doc, chapitre.titre)
+    for section, text, ses_visuels in a_ecrire:
+        if section.intitule:
+            _h2(doc, section.intitule)
+        else:                                      # le texte vient droit sous le titre du chapitre
+            _SECTION.set(chapitre.titre)
+        niveau_base = 2 if section.intitule or len(chapitre.sections) > 1 else 1
+        text = retirer_gabarits(text, ses_visuels)
+        if section.cle == "implantation" and map_image:
+            _body(doc, text, skip_map_placeholder=True, niveau_base=niveau_base)
             _add_map_image(doc, map_image, map_caption or "")
         else:
-            _body(doc, text)
+            _body(doc, text, niveau_base=niveau_base)
         for v in ses_visuels:
             if v.tableau:
                 from services.visuels.word import ajouter_tableau
@@ -869,15 +822,15 @@ def build_memoire_docx(
 
     ancre_sommaire = doc.add_paragraph()   # le sommaire prendra cette place, une fois les titres écrits
 
+    chapitres = chapitres_du_memoire(content_json)
     preambule = content_json.get("preambule", "")
     if preambule and preambule.strip():
         _SECTION.set("Préambule")
-        _h1(doc, "PRÉAMBULE")
+        _h1(doc, "PRÉAMBULE" if chapitres[0].habituel else "Préambule")
         _body(doc, preambule, niveau_base=1)
 
-    _add_part(doc, "PARTIE A — PRÉSENTATION GÉNÉRALE",       content_json.get("partie_a", {}), sections_de_la_partie(content_json, "partie_a", _PART_A), part_key="partie_a", map_image=map_image, map_caption=map_caption, visuels=visuels)
-    _add_part(doc, "PARTIE B — PRÉSENTATION DE LA PRESTATION", content_json.get("partie_b", {}), sections_de_la_partie(content_json, "partie_b", _PART_B), part_key="partie_b", visuels=visuels)
-    _add_part(doc, "PARTIE C — MÉTHODOLOGIE MISE EN ŒUVRE",   content_json.get("partie_c", {}), sections_de_la_partie(content_json, "partie_c", _PART_C), part_key="partie_c", visuels=visuels)
+    for chapitre in chapitres:
+        _add_chapitre(doc, chapitre, content_json, map_image=map_image, map_caption=map_caption, visuels=visuels)
 
     inserer_sommaire(doc, ancre_sommaire._p)
 
@@ -888,21 +841,14 @@ def build_memoire_docx(
 
 def compter_passages_a_completer(content_json: dict[str, Any] | None, *, raison_sociale_vide: bool = False) -> int:
     """Nombre de passages « À compléter » du mémoire, SANS construire le Word (pas de carte ni de visuels :
-    l'écran d'export l'appelle à chaque ouverture). Mêmes sections et même règle que l'export : le préambule
-    et les sections des parties A, B, C. Seuls les « [À COMPLÉTER : … ] » sont comptés ; l'ancienne consigne
-    « [📍 … ] » d'un vieux mémoire ne l'est pas (l'export la retire quand la carte est dessinée).
+    l'écran d'export l'appelle à chaque ouverture). Mêmes sections et même règle que l'export. Seuls les
+    « [À COMPLÉTER : … ] » sont comptés ; l'ancienne consigne « [📍 … ] » d'un vieux mémoire ne l'est pas (l'export
+    la retire quand la carte est dessinée).
     `raison_sociale_vide` : la page de garde porte alors un passage « À compléter » de plus, compté ici aussi."""
     cj = content_json or {}
-    textes: list[str] = []
+    textes = [texte_de(cj, section) for chapitre in chapitres_du_memoire(cj) for section in chapitre.sections]
     if isinstance(cj.get("preambule"), str):
         textes.append(cj["preambule"])
-    for cle, defaut in (("partie_a", _PART_A), ("partie_b", _PART_B), ("partie_c", _PART_C)):
-        partie = cj.get(cle)
-        if not isinstance(partie, dict):
-            continue
-        for sous_cle, _ in sections_de_la_partie(cj, cle, defaut):
-            if isinstance(partie.get(sous_cle), str):
-                textes.append(partie[sous_cle])
     return sum(len(_A_COMPLETER_RE.findall(t)) for t in textes) + (1 if raison_sociale_vide else 0)
 
 

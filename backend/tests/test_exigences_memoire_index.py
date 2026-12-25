@@ -63,11 +63,10 @@ def _phrase(rng, vocab, n):
 
 
 def _memoire(rng, vocab, sections, paragraphes, mots, fixe=False):
-    from services.docx_exporter import _PART_A, _PART_B, _PART_C
+    from services.structure_memoire import MODELE
     contenu = {"preambule": "\n".join(_phrase(rng, vocab, mots) for _ in range(2)),
                "partie_a": {}, "partie_b": {}, "partie_c": {}}
-    cles = ([("partie_a", k) for k, _ in _PART_A] + [("partie_b", k) for k, _ in _PART_B]
-            + [("partie_c", k) for k, _ in _PART_C])
+    cles = [(partie, k) for partie, sections in MODELE.items() for k, _ in sections]
     for partie, cle in cles[:sections]:
         contenu[partie][cle] = "\n".join(_phrase(rng, vocab, mots if fixe else rng.randint(2, mots))
                                           for _ in range(paragraphes))
