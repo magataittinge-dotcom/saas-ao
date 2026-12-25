@@ -1,4 +1,4 @@
-"""Extraction d'informations d'un fichier déposé dans une case de « Mon entreprise » — Haiku 4.5.
+"""Extraction d'informations d'un fichier déposé dans une case de « Mon entreprise » (rôle `MODELE_PETIT`).
 
 Un prompt par case (« extracteur ») : une Kbis ne peut proposer que de l'identité, une liste de matériel que des
 lignes de matériel, etc. Le même style que `profile_structurer` : n'extraire QUE ce qui est écrit, omettre le reste,
@@ -15,12 +15,12 @@ import logging
 import re
 from typing import Tuple
 
-from services.ai import modeles
+from services.ai import appels, modeles
 
 logger = logging.getLogger(__name__)
 
 _ROLE = "MODELE_PETIT"   # modèle résolu à l'appel (services/ai/modeles.py)
-MAX_TOKENS_SORTIE = 3000
+SORTIE_MAX = 3_000
 
 _REGLES = """RÈGLES ABSOLUES :
 - Tu n'extrais QUE des informations PRÉSENTES dans le texte. Tu n'ajoutes, ne complètes, ne devines RIEN.
@@ -69,33 +69,17 @@ def prompt_systeme(extracteur: str) -> str:
 
 
 def _call_haiku(systeme: str, texte: str) -> Tuple[dict, dict]:
-    """Un appel Haiku — isolé pour les tests. Retourne (champs, usage)."""
-    import anthropic
+    """L'appel au modèle, isolé pour les tests. Retourne (champs, usage)."""
     from json_repair import repair_json
-    from config import get_settings
 
-    client = anthropic.Anthropic(api_key=get_settings().ANTHROPIC_API_KEY)
-    reponse = client.messages.create(
-        **modeles.parametres(_ROLE), max_tokens=MAX_TOKENS_SORTIE, system=systeme,
-        messages=[{"role": "user", "content": f"Texte du document :\n{texte}"}],
-    )
-    brut = "".join(b.text for b in reponse.content if hasattr(b, "text"))
-    m = re.search(r"\{.*\}", brut, re.DOTALL)
+    reponse = appels.repondre(_ROLE, systeme, f"Texte du document :\n{texte}", SORTIE_MAX, "lecture_depot")
+    m = re.search(r"\{.*\}", reponse.texte, re.DOTALL)
     champs = json.loads(repair_json(m.group(0))) if m else {}
-    u = getattr(reponse, "usage", None)
-
-    def _n(nom: str) -> int:
-        return int(getattr(u, nom, 0) or 0) if u else 0
-
-    return (champs if isinstance(champs, dict) else {}), {
-        "input_tokens": _n("input_tokens"), "output_tokens": _n("output_tokens"),
-        "cache_read_input_tokens": _n("cache_read_input_tokens"),
-        "cache_creation_input_tokens": _n("cache_creation_input_tokens"),
-    }
+    return (champs if isinstance(champs, dict) else {}), reponse.usage
 
 
 def modele() -> str:
-    """Le modèle que `extraire` envoie à l'appel (pour inscrire le coût avec le bon nom)."""
+    """Le modèle du rôle : celui que `extraire` appelle."""
     return modeles.modele_pour(_ROLE)
 
 

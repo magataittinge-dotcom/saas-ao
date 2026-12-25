@@ -4,16 +4,13 @@ Analyse un mémoire technique fourni par l'utilisateur (modèle du rôle de lect
 sections taggées (méthodologie, sécurité, etc.) réutilisables comme base/bibliothèque
 pour de futures générations ("Utiliser comme référence").
 """
-import json
 import asyncio
-import time
 import anthropic
-from json_repair import repair_json
 from config import get_settings
-from services.jetons import ligne_jetons, ligne_jetons_interrompu, usage_flux_interrompu
-from services.ai import modeles
+from services.ai import appels
 
 settings = get_settings()
+SORTIE_MAX = 4_000
 
 IMPORT_SYSTEM = (
     "Tu es un expert en appels d'offres BTP. "
@@ -60,66 +57,13 @@ class MemoireImporter:
     def __init__(self):
         # Synchronous client — more reliable for long-running calls
         self.client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-        # S-01 — jetons facturés du dernier appel (lus après l'appel, pour `couts_ia`) ; None tant qu'il n'a pas répondu.
-        self.usage = None
 
     async def extract(self, text: str) -> dict:
         prompt = _IMPORT_PROMPT_TEMPLATE + text[:60_000]
         return await asyncio.to_thread(self._sync_call, prompt)
 
     def _sync_call(self, prompt: str) -> dict:
-        """Synchronous streaming Claude call — runs in a thread."""
-        t0 = time.monotonic()
-        print(f"[Memoire Importer] Streaming à Claude: {len(prompt)} chars", flush=True)
-
-        collected = ""
-        parametres_modele = modeles.parametres(self.ROLE, temperature=0)
-        flux = None
-        try:
-            with self.client.messages.stream(
-                **parametres_modele,
-                max_tokens=4000,
-                system=IMPORT_SYSTEM,
-                messages=[{"role": "user", "content": prompt}],
-            ) as stream:
-                flux = stream
-                for text in stream.text_stream:
-                    collected += text
-        except Exception:
-            # Étape 2 — flux coupé après son démarrage : sa dépense est portée par `self.usage`, que la route inscrit
-            # dans `couts_ia` même en cas d'échec.
-            self.usage = usage_flux_interrompu(flux, collected)
-            ligne_coupee = ligne_jetons_interrompu("import_memoire", parametres_modele["model"], flux, collected)
-            if ligne_coupee:
-                print(ligne_coupee, flush=True)
-            raise
-        with stream:
-            try:
-                self.usage = getattr(stream.get_final_message(), "usage", None)
-                print(ligne_jetons("import_memoire", parametres_modele["model"], self.usage), flush=True)
-            except Exception:   # le compte des jetons ne fait jamais échouer l'import
-                self.usage = None
-
-        elapsed = time.monotonic() - t0
-        raw = collected.strip()
-        print(f"[TIMING] Memoire Import streaming: {elapsed:.1f}s, {len(raw)} chars", flush=True)
-
-        start = raw.find("{")
-        if start == -1:
-            raise ValueError(f"Pas de JSON dans la réponse : {raw[:200]}")
-
-        try:
-            decoder = json.JSONDecoder()
-            try:
-                result, _ = decoder.raw_decode(raw, start)
-            except json.JSONDecodeError:
-                repaired = repair_json(raw[start:], return_objects=True)
-                if not isinstance(repaired, dict):
-                    raise ValueError("json_repair a échoué")
-                result = repaired
-        except ValueError:
-            raise
-        except Exception as e:
-            raise ValueError(f"JSON invalide : {e}")
-
-        return result
+        """L'appel au modèle, joué dans un fil. Ses jetons vont à la collecte de la route (`couts_ia`), même s'il échoue."""
+        reponse = appels.en_flux(self.client, self.ROLE, systeme=IMPORT_SYSTEM, message=prompt, sortie=SORTIE_MAX,
+                                 etape="import_memoire", temperature=0, lisible=lambda texte: bool(appels.objet_json(texte)))
+        return appels.objet_json(reponse.texte)

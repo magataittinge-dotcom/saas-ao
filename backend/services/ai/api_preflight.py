@@ -2,7 +2,7 @@
 Garde pré-vol du service IA (audit risque #4).
 
 Un run condamné d'avance (API Claude injoignable, crédit épuisé) ne démarre
-JAMAIS : ping minimal (1 token Haiku, coût négligeable) AVANT tout lancement
+JAMAIS : ping minimal (1 jeton du petit modèle, coût négligeable) AVANT tout lancement
 d'analyse ou de génération — donc AVANT toute consommation de quota.
 
 Un ping OK est mis en cache (_CACHE_TTL_OK) : pas de latence ni de coût par
@@ -35,22 +35,25 @@ class AIServiceUnavailable(Exception):
 
 
 def _ping() -> None:
-    """Appel minimal — lève l'erreur SDK réelle si le service ne peut pas
-    servir (auth, crédit, 5xx, réseau). 1 token de sortie max."""
+    """Appel minimal — lève l'erreur SDK réelle si le service ne peut pas servir (auth, crédit, 5xx, réseau). Un modèle que le
+    fournisseur vient de retirer n'est pas une panne du service : celui qui prend son relais est essayé."""
     import anthropic
     from config import get_settings
-    from services.ai import modeles
+    from services.ai import appels, modeles
 
     client = anthropic.Anthropic(
         api_key=get_settings().ANTHROPIC_API_KEY,
         max_retries=1,
         timeout=15.0,
     )
-    client.messages.create(
-        **modeles.parametres(_ROLE),
-        max_tokens=1,
-        messages=[{"role": "user", "content": "ping"}],
-    )
+    for secours in (False, True):
+        try:
+            client.messages.create(**modeles.parametres(_ROLE, secours=secours), max_tokens=1,
+                                   messages=[{"role": "user", "content": "ping"}])
+            return
+        except Exception as erreur:
+            if secours or appels.nature(erreur) != appels.MODELE or not modeles.a_un_secours(_ROLE):
+                raise
 
 
 def ensure_ai_service_available() -> None:

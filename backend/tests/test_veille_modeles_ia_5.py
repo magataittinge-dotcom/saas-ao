@@ -1,8 +1,8 @@
 """Étape 5 du plan coûts IA — veille des modèles : ce que l'API propose de plus récent que les modèles configurés.
 
-Sans appel payant (`GET /v1/models` et `GET /v1/models/{id}` : aucun jeton), et sans changer aucun modèle : ni
-variable, ni fichier, ni base. Elle rend un constat ; une personne décide (docs/changer-de-modele.md). Le passage du
-lundi écrit à l'exploitant seulement s'il y a du nouveau, et retient ce qu'il a déjà signalé.
+Ici, le constat : sans appel payant (`GET /v1/models` et `GET /v1/models/{id}` : aucun jeton), et sans changer aucun modèle, ni
+variable, ni fichier, ni base. Le passage du lundi écrit à l'exploitant seulement s'il y a du nouveau, et retient ce qu'il a
+déjà signalé. L'adoption d'une version (éteinte ici, conftest.py) : test_adoption_modeles.py.
 
 Les réponses de l'API sont inventées ici, à la forme de la référence officielle lue le 20/12/2026
 (https://platform.claude.com/docs/en/api/models/list) : `id`, `display_name`, `created_at`, `line`, `lifecycle`,
@@ -79,11 +79,16 @@ class FauxClient:
         raise anthropic.NotFoundError("introuvable", response=httpx.Response(404, request=requete), body=None)
 
 
+CONFIGURES = {"MODELE_ANALYSE_FIN": "claude-sonnet-4-6", "MODELE_ANALYSE_RAPIDE": "claude-sonnet-4-6",
+              "MODELE_LECTURE_COURTE": "claude-sonnet-4-6", "MODELE_REDACTION": "claude-sonnet-5-5",
+              "MODELE_PETIT": "claude-haiku-4-5-20251001"}
+
+
 @pytest.fixture(autouse=True)
-def _roles_par_defaut(monkeypatch):
-    for role in modeles_ia.ROLES:
-        monkeypatch.delenv(role, raising=False)
-    monkeypatch.setattr(get_settings(), "MEMOIRE_MODELE", "", raising=False)
+def _roles_configures(monkeypatch):
+    """Des versions fixées ici, pas celles qui servent aujourd'hui : le catalogue inventé date de novembre."""
+    for role, modele in CONFIGURES.items():
+        monkeypatch.setenv(role, modele)
 
 
 def _constat(client=None, **kw):
@@ -129,29 +134,31 @@ def test_une_liste_sans_fin_s_arrete():
 
 # ── Le constat ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_constat_avec_les_modeles_par_defaut():
+def test_constat_avec_les_modeles_configures():
     constat = _constat()
-    assert {r.role: r.modele for r in constat.roles} == {
-        "MODELE_ANALYSE_FIN": "claude-sonnet-4-6", "MODELE_ANALYSE_RAPIDE": "claude-sonnet-4-6",
-        "MODELE_LECTURE_COURTE": "claude-sonnet-4-6", "MODELE_REDACTION": "claude-sonnet-5-5",
-        "MODELE_PETIT": "claude-haiku-4-5-20251001"}                              # les rôles Voyage ne sont pas surveillés
+    assert {r.role: r.modele for r in constat.roles} == CONFIGURES                # les rôles Voyage ne sont pas surveillés
     assert constat.alertes == []
-    # Plus récents qu'au moins un modèle configuré, actifs, non configurés ; du plus récent au plus ancien.
-    assert [c.modele.id for c in constat.candidats] == ["claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5",
-                                                        "claude-sonnet-5"]
+    # Plus récents qu'au moins un modèle configuré, actifs, non configurés ; du plus récent au plus ancien. Pas Sonnet 5 : un
+    # Sonnet plus récent sert déjà.
+    assert [c.modele.id for c in constat.candidats] == ["claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5"]
     par_id = {c.modele.id: c for c in constat.candidats}
     # Opus 4.5 est plus récent que Haiku 4.5 mais déprécié : jamais proposé.
     assert "claude-opus-4-5-20251101" not in par_id
     # Même famille : seulement les rôles dont le modèle, de la même famille, est plus ancien.
     assert par_id["claude-haiku-5-5"].roles_meme_famille == ("MODELE_PETIT",)
-    assert par_id["claude-sonnet-5"].roles_meme_famille == ("MODELE_ANALYSE_FIN", "MODELE_ANALYSE_RAPIDE",
-                                                            "MODELE_LECTURE_COURTE")      # pas la rédaction (5.5)
     assert par_id["claude-fable-5-2"].roles_meme_famille == ()
     assert set(par_id["claude-opus-5-5"].roles_plus_anciens) == {"MODELE_ANALYSE_FIN", "MODELE_ANALYSE_RAPIDE",
                                                                  "MODELE_LECTURE_COURTE", "MODELE_PETIT"}
-    # Tarif : seulement s'il est dans config/modeles_ia.py.
+    # Tarif : seulement si Synorix a sa fiche.
     assert par_id["claude-haiku-5-5"].tarif.entree == 0.10 and par_id["claude-haiku-5-5"].tarif.sortie == 0.50
-    assert par_id["claude-sonnet-5"].tarif is None and par_id["claude-fable-5-2"].tarif is None
+    assert par_id["claude-opus-5-5"].tarif is None and par_id["claude-fable-5-2"].tarif is None
+
+
+def test_une_version_plus_recente_que_toutes_celles_de_sa_famille_est_proposee_a_chacun_de_ses_roles():
+    liste = [_m("claude-sonnet-6", "Claude Sonnet 6", "2026-11-15T00:00:00Z", "sonnet")] + _catalogue()
+    candidat = _constat(FauxClient(liste)).candidats[0]
+    assert candidat.modele.id == "claude-sonnet-6"
+    assert candidat.roles_meme_famille == ("MODELE_ANALYSE_FIN", "MODELE_ANALYSE_RAPIDE", "MODELE_LECTURE_COURTE", "MODELE_REDACTION")
 
 
 def test_une_variable_de_role_est_prise_en_compte(monkeypatch):
@@ -195,7 +202,7 @@ def test_un_modele_configure_retire_ou_inconnu_est_signale():
     assert len(constat.alertes) == 1 and "inconnu de l'API" in constat.alertes[0].texte and constat.alertes[0].urgente
     assert {r.role: r.fiche for r in constat.roles}["MODELE_PETIT"] is None
     # Les autres rôles restent comparés : la veille ne s'arrête pas sur un modèle perdu.
-    assert "claude-sonnet-5" in [c.modele.id for c in constat.candidats]
+    assert "claude-fable-5-2" in [c.modele.id for c in constat.candidats]
 
 
 def test_un_alias_est_resolu_par_l_api(monkeypatch):
@@ -246,9 +253,11 @@ def test_le_texte_dit_tout_et_rien_de_plus():
     assert "MODELE_PETIT" in ligne_haiku and "1,00 $" in ligne_haiku and "5,00 $" in ligne_haiku
     # Un candidat sans tarif : dit clairement, avec la page officielle.
     ligne_fable = next(l for l in texte.splitlines() if l.startswith("- claude-fable-5-2"))
-    assert "tarif absent de config/modeles_ia.py" in ligne_fable
+    assert "tarif à lire sur la page officielle" in ligne_fable
     assert "https://platform.claude.com/docs/en/about-claude/pricing" in texte
-    assert "Rien n'a été changé" in texte and "docs/changer-de-modele.md" in texte
+    assert "Examiner, adopter ou écarter une version : docs/changer-de-modele.md." in texte
+    assert "- MODELE_REDACTION : claude-sonnet-5-5 (Claude Sonnet 5.5, sorti le 05/10/2026), actif ; épinglé par MODELE_REDACTION, il ne " \
+           "suivra pas une nouvelle version" in texte.splitlines()
     assert "!" not in texte
 
 
@@ -279,7 +288,7 @@ def test_avec_le_vrai_sdk_seules_des_lectures_de_la_liste_des_modeles_partent(mo
     client = anthropic.Anthropic(api_key="cle-de-test", max_retries=0,
                                  http_client=httpx.Client(transport=httpx.MockTransport(transport)))
     env_avant = dict(os.environ)
-    constat = veille_modeles.constater(client, maintenant=MAINTENANT, taille_page=4)
+    constat = veille_modeles.constater(client, MAINTENANT, veille_modeles.lister_modeles(client, taille_page=4))
     assert dict(os.environ) == env_avant
     assert {methode for methode, *_ in vus} == {"GET"}
     assert {chemin for _, chemin, *_ in vus} == {"/v1/models", "/v1/models/claude-haiku-4-5-20251001"}
@@ -322,7 +331,7 @@ def test_la_commande_affiche_le_constat(monkeypatch, capsys):
     monkeypatch.setattr(veille_modeles, "constater", lambda *a, **k: constat)
     assert script.main([]) == 0
     sortie = capsys.readouterr().out
-    assert "claude-fable-5-2" in sortie and "Rien n'a été changé" in sortie
+    assert "claude-fable-5-2" in sortie and "Cette commande n'a rien changé." in sortie
 
 
 def test_la_commande_rend_1_quand_un_modele_configure_est_a_traiter(monkeypatch, capsys):
@@ -382,18 +391,17 @@ def _passage(liste=None, memoire=None, maintenant=MAINTENANT):
 def test_premier_passage_tout_est_dit_une_fois_puis_plus_rien(boite):
     memoire = FausseMemoire()
     bilan = _passage(memoire=memoire)
-    assert bilan == {"candidats": 4, "nouveaux": ["claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5",
-                                                  "claude-sonnet-5"], "a_traiter": [], "email": True}
+    assert bilan == {"decisions": [], "en_attente": [], "candidats": 3, "nouveaux": ["claude-fable-5-2", "claude-haiku-5-5",
+                                                                                     "claude-opus-5-5"], "a_traiter": [], "email": True}
     (destinataires, sujet, corps), = boite
     assert destinataires == ["exploitant@exemple.test"]
-    assert sujet == "Synorix, modèles d'IA : 4 nouveaux modèles"
-    assert corps.startswith("Jamais signalés jusqu'ici : claude-fable-5-2, claude-haiku-5-5, claude-opus-5-5, "
-                            "claude-sonnet-5.")
-    assert "Modèles configurés" in corps and "Rien n'a été changé" in corps and "!" not in sujet + corps
-    assert memoire.cles == {"claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5"}
+    assert sujet == "Synorix, modèles d'IA : 3 nouveaux modèles"
+    assert corps.startswith("Jamais signalés jusqu'ici : claude-fable-5-2, claude-haiku-5-5, claude-opus-5-5.\n")
+    assert "Modèles configurés" in corps and "!" not in sujet + corps
+    assert memoire.cles == {"claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5"}
     # La semaine suivante, même catalogue : aucun e-mail.
     bilan = _passage(memoire=memoire, maintenant=datetime(2026, 11, 27, 9, 0))
-    assert bilan["email"] is False and bilan["nouveaux"] == [] and bilan["candidats"] == 4 and len(boite) == 1
+    assert bilan["email"] is False and bilan["nouveaux"] == [] and bilan["candidats"] == 3 and len(boite) == 1
 
 
 def test_un_modele_jamais_signale_declenche_un_e_mail_qui_le_nomme(boite):
@@ -401,7 +409,7 @@ def test_un_modele_jamais_signale_declenche_un_e_mail_qui_le_nomme(boite):
     _passage(memoire=memoire)
     # Sorti il y a longtemps selon l'API mais jamais vu ici (ouverture tardive à ce compte) : signalé quand même.
     liste = [_m("claude-sonnet-6", "Claude Sonnet 6", "2026-11-25T00:00:00Z", "sonnet"),
-             _m("claude-tardif", "Tardif", "2026-03-01T00:00:00Z", "sonnet")] + _catalogue()
+             _m("claude-tardif", "Tardif", "2026-03-01T00:00:00Z", "opus")] + _catalogue()
     bilan = _passage(liste, memoire, datetime(2026, 11, 27, 9, 0))
     assert bilan["nouveaux"] == ["claude-sonnet-6", "claude-tardif"] and bilan["email"] is True
     _, sujet, corps = boite[-1]
@@ -456,7 +464,7 @@ def test_un_modele_configure_retire_ou_inconnu_est_redit_chaque_semaine(boite):
         bilan = _passage(sans_haiku, memoire, datetime(2026, 11, semaine, 9, 0))
         assert bilan["email"] is True and "inconnu de l'API" in bilan["a_traiter"][0]
     assert boite[-1][1] == "Synorix, modèles d'IA : 1 point à traiter"
-    assert boite[0][1] == "Synorix, modèles d'IA : 4 nouveaux modèles, 1 point à traiter"
+    assert boite[0][1] == "Synorix, modèles d'IA : 3 nouveaux modèles, 1 point à traiter"
 
 
 @pytest.mark.parametrize("reglage", ["ALERTES_EMAIL", "SMTP_HOST"])
@@ -465,12 +473,12 @@ def test_sans_adresse_ou_sans_smtp_rien_ne_part_et_rien_n_est_retenu(boite, monk
     monkeypatch.setattr(get_settings(), reglage, "", raising=False)
     with caplog.at_level(logging.WARNING, logger="services.ai.veille_modeles"):
         bilan = _passage(memoire=memoire)
-    assert bilan["email"] is False and len(bilan["nouveaux"]) == 4 and boite == [] and memoire.cles == set()
+    assert bilan["email"] is False and len(bilan["nouveaux"]) == 3 and boite == [] and memoire.cles == set()
     assert "e-mail non parti" in caplog.text and "ALERTES_EMAIL" in caplog.text
     # Le jour où l'e-mail est configuré, le premier message dit tout.
     monkeypatch.setattr(get_settings(), reglage, "exploitant@exemple.test" if reglage == "ALERTES_EMAIL"
                         else "smtp.exemple.test", raising=False)
-    assert _passage(memoire=memoire)["email"] is True and len(memoire.cles) == 4
+    assert _passage(memoire=memoire)["email"] is True and len(memoire.cles) == 3
 
 
 def test_un_envoi_en_echec_ne_leve_pas_et_sera_refait(boite, monkeypatch, caplog):
@@ -496,9 +504,8 @@ def test_une_memoire_en_panne_ne_fait_jamais_taire_la_veille(boite):
         def sadd(self, nom, *valeurs):
             raise ConnectionError("redis injoignable")
     memoire = Illisible()
-    memoire.cles = {"claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5"}
-    assert _passage(memoire=memoire)["nouveaux"] == ["claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5",
-                                                     "claude-sonnet-5"]             # tout est redit
+    memoire.cles = {"claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5"}
+    assert _passage(memoire=memoire)["nouveaux"] == ["claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5"]     # tout est redit
     assert _passage(memoire=NonInscriptible())["email"] is True and len(boite) == 2
 
 
@@ -506,7 +513,7 @@ def test_un_reglage_redis_illisible_ne_fait_pas_taire_la_veille(boite, monkeypat
     monkeypatch.setattr(get_settings(), "REDIS_URL", "pas-une-adresse-redis", raising=False)
     with caplog.at_level(logging.WARNING, logger="services.ai.veille_modeles"):
         bilan = veille_modeles.passage_hebdomadaire(FauxClient(_catalogue()), maintenant=MAINTENANT)
-    assert bilan["email"] is True and len(bilan["nouveaux"]) == 4 and len(boite) == 1
+    assert bilan["email"] is True and len(bilan["nouveaux"]) == 3 and len(boite) == 1
     assert "mémoire indisponible" in caplog.text
 
 
@@ -543,8 +550,7 @@ def test_la_memoire_sur_un_vrai_redis(boite, monkeypatch):
     try:
         client = FauxClient(_catalogue())
         assert veille_modeles.passage_hebdomadaire(client, maintenant=MAINTENANT)["email"] is True
-        assert serveur.smembers(veille_modeles.CLE_MEMOIRE) == {"claude-fable-5-2", "claude-haiku-5-5",
-                                                                "claude-opus-5-5", "claude-sonnet-5"}
+        assert serveur.smembers(veille_modeles.CLE_MEMOIRE) == {"claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5"}
         assert serveur.ttl(veille_modeles.CLE_MEMOIRE) == -1                      # jamais d'expiration
         assert veille_modeles.passage_hebdomadaire(client, maintenant=MAINTENANT)["email"] is False
         assert len(boite) == 1

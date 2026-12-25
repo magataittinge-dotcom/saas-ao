@@ -1,7 +1,7 @@
 """Étape « Décider » : date limite des questions et « Points à éclaircir » (questions à poser à l'acheteur).
 
 - GET  /{project_id}/date-limite-questions : lecture du RC sans IA (0 €), calculée quand elle est relative à la remise.
-- POST /{project_id}/points-a-eclaircir    : « Préparer les questions » pour un AO déjà analysé — Haiku 4.5 sur les seuls
+- POST /{project_id}/points-a-eclaircir    : « Préparer les questions » pour un AO déjà analysé — le modèle de la passe 1 sur les seuls
   passages utiles (RC, CCAP, CCTP du lot), résultat ENREGISTRÉ dans `infos_marche` (clé `points_a_eclaircir`, pas de migration).
   Ne décompte AUCUNE unité ; plafonné par minute et par organisation sur 24 h ; un seul appel à la fois par projet.
 """
@@ -19,13 +19,12 @@ from models.project import Project, ProjectDocument, types_portant
 from models.user import User
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services import activite_ao, additifs, couts_ia, plafonds_ia, points_eclaircir as pe
+from services import activite_ao, additifs, couts_ia, jetons, plafonds_ia, points_eclaircir as pe
 from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
 from services.document_tagger import get_documents_for_lot
 from services.echeance import echeance_de, jour_de
-from services.jetons import ligne_jetons
 from services.journaux import motif
 from services.pieces_lues import envoyable
 from services.pieces_recues import pieces_recues
@@ -103,7 +102,7 @@ def date_limite_questions(project_id: str, user: User = Depends(get_auth_user), 
 @router.post("/{project_id}/points-a-eclaircir", dependencies=[Depends(exiger_budget_ia)])
 @limiter.limit("3/minute")
 async def preparer_points(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
-    """« Préparer les questions » : Haiku 4.5 sur les seuls passages utiles du dossier. Ne décompte aucune unité."""
+    """« Préparer les questions » : un appel au modèle sur les seuls passages utiles du dossier. Ne décompte aucune unité."""
     project = _get_project_or_404(project_id, user.organization_id, db)
     if project.processing_status in (activite_ao.ANALYSE, activite_ao.REDACTION):       # une analyse qui relit le règlement les effacerait
         raise HTTPException(status_code=409, detail=activite_ao.msg_occupe(project.processing_status, "préparer les questions"))
@@ -135,14 +134,14 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         db.rollback()   # lecture finie : la connexion est rendue avant l'appel au modèle
         points: list[dict] = []
         if extraits:
-            try:
-                bruts, usage = await asyncio.to_thread(pe.appeler_haiku, pe.construire_message(extraits, faits, publie))
-            except Exception as e:
-                logger.error("points à éclaircir projet %s : appel Haiku en échec : %s", project_id, motif(e))
-                raise HTTPException(status_code=503, detail=MSG_IA)
-            modele = pe.modele()
-            print(ligne_jetons("points_a_eclaircir", modele, usage), flush=True)
-            couts_ia.enregistrer(db, org_id, "points_a_eclaircir", modele, usage, reference=project_id)
+            with jetons.collecter() as payes:
+                try:
+                    bruts = await asyncio.to_thread(pe.interroger, pe.construire_message(extraits, faits, publie))
+                except Exception as e:
+                    logger.error("points à éclaircir projet %s : appel au modèle en échec : %s", project_id, motif(e))
+                    raise HTTPException(status_code=503, detail=MSG_IA)
+                finally:        # le coût réel, même quand la réponse n'a pas pu être lue
+                    couts_ia.enregistrer_collecte(org_id, "points_a_eclaircir", payes, reference=project_id)
             points = await asyncio.to_thread(pe.ancrer, pe.normaliser(bruts, faits=faits), texts, paths, rangs)
         project = _get_project_or_404(project_id, org_id, db)
         project.infos_marche = {**(project.infos_marche or {}), pe.CLE_INFOS: points}

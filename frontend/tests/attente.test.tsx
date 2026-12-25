@@ -86,12 +86,11 @@ test('les attentes longues (analyse, mémoire) branchent l’arrière-plan et l�
   assert.equal((memoire.match(/onArrierePlan=\{\(\) => navigate\('\/dashboard'\)\}/g) ?? []).length, 2)
 })
 
-test('avant la génération : quota selon l’offre et durée mesurée, aucun chiffre inventé', () => {
+test('avant la génération : quota selon l’offre et durée sans chiffre inventé', () => {
   const code = sansCommentaires(lire('src/components/project/MemoirePreflight.tsx'))
-  assert.ok(code.includes('Rédaction : environ 3 minutes'))      // 169 s mesurées sur le mémoire réel (recette du 4/11, G8)
-  assert.ok(!code.includes('15 minutes'))
+  assert.ok(code.includes('Rédaction : quelques minutes'))
   assert.ok(code.includes('sur votre essai'))                    // l'essai est à vie, pas « ce mois »
-  assert.ok(!/20 pages|2 minutes/.test(code))
+  assert.ok(!/20 pages|\d+ minutes/.test(code))
 })
 
 // R11 — la promesse de l'e-mail suit la configuration réelle du serveur.

@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 import services.ai.memoire_generator as mg
+from services.ai import appels
 from services.ai.memoire_generator import MemoireGenerator, _MEMOIRE_SEGMENTS
 
 DUREE_APPEL = 0.2
@@ -120,15 +121,7 @@ async def test_avancement_agrege_monotone_et_borne(monkeypatch):
     _brancher(monkeypatch, gen)
     publies = []
     monkeypatch.setattr(mg, "_safe_update_progress", lambda pid, r: publies.append(r))
-    # publication à chaque morceau reçu (au lieu de toutes les 0,3 s)
-    reel = time.time
-    horloge = {"t": reel()}
-
-    def avance():
-        horloge["t"] += 1.0
-        return horloge["t"]
-
-    monkeypatch.setattr(mg.time, "time", avance)
+    monkeypatch.setattr(appels, "PAS_D_AVANCEMENT_S", 0)       # publication à chaque morceau reçu
 
     await _generer(gen, project_id="proj-parallele")
 

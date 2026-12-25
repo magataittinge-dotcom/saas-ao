@@ -11,7 +11,7 @@ Prouvé ici, sans aucun appel réel (faux flux du SDK) :
    puis la tentative réussie la sienne ; une erreur rendue AVANT le démarrage (429 à l'ouverture) ne laisse rien.
 3. La garde de coût 1c voit la tentative coupée : plafond dépassé par elle seule, la tentative suivante ne part pas.
 4. Mémoire (`memoire_generator._sync_call_segment`) : même relevé sur une partie coupée puis réussie.
-5. Import d'un ancien mémoire : flux coupé, `importer.usage` porte la dépense (la route l'inscrit dans `couts_ia`).
+5. Import d'un ancien mémoire : même relevé, que la route inscrit dans `couts_ia`.
 """
 import json
 from types import SimpleNamespace
@@ -21,7 +21,7 @@ import httpx
 import pytest
 
 from services import garde_cout, jetons
-from services.ai import dce_analyzer, memoire_generator, memoire_importer, modeles
+from services.ai import appels, dce_analyzer, memoire_generator, memoire_importer, modeles
 
 _REQUETE = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
 REPONSE_ANALYSE = json.dumps({"requirements": [], "criteres_jugement": [], "infos_marche": {}})
@@ -114,8 +114,7 @@ class _ClientScenarise:
 
 @pytest.fixture(autouse=True)
 def _sans_attente(monkeypatch):
-    monkeypatch.setattr(dce_analyzer.time, "sleep", lambda s: None)
-    monkeypatch.setattr(memoire_generator.time, "sleep", lambda s: None)
+    monkeypatch.setattr(appels.time, "sleep", lambda s: None)
     monkeypatch.setenv("COUT_USD_EUR", "1")
 
 
@@ -182,7 +181,7 @@ def test_analyse_erreur_a_l_ouverture_ne_laisse_aucune_ligne(monkeypatch):
 def test_analyse_trois_coupures_trois_lignes_puis_echec(monkeypatch):
     analyseur, client = _analyseur(monkeypatch, [_FluxCoupe(["a"]), _FluxCoupe(["b"]), _FluxCoupe(["c"])])
     with jetons.collecter() as collecte:
-        with pytest.raises(Exception, match="Échec après 3 tentatives"):
+        with pytest.raises(anthropic.APIConnectionError):
             analyseur._sync_call("Texte inventé.", "Système inventé.", "essai")
     assert client.appels == 3 and len(collecte) == 3
 
@@ -220,15 +219,12 @@ def test_memoire_partie_coupee_puis_reussie(monkeypatch):
 # ── 5. Import d'un ancien mémoire ──────────────────────────────────────────────────────────────────────────────
 
 def test_import_flux_coupe_porte_sa_depense(monkeypatch):
-    client = _ClientScenarise([_FluxCoupe(["x" * 30])])
+    client = _ClientScenarise([_FluxCoupe(["x" * 30]), _FluxComplet('{"presentation": "Texte."}')])
     monkeypatch.setattr(memoire_importer.anthropic, "Anthropic", lambda **kw: client)
-    importeur = memoire_importer.MemoireImporter()
     with jetons.collecter() as collecte:
-        with pytest.raises(anthropic.APIConnectionError):
-            importeur._sync_call("Ancien mémoire inventé.")
-    assert importeur.usage == {"input_tokens": 1_000, "output_tokens": 10, "cache_read_input_tokens": 20_000,
-                               "cache_creation_input_tokens": 3_000}
-    assert len(collecte) == 1
+        assert memoire_importer.MemoireImporter()._sync_call("Ancien mémoire inventé.") == {"presentation": "Texte."}
+    assert [u for _, u in collecte] == [{"input_tokens": 1_000, "output_tokens": 10, "cache_read_input_tokens": 20_000,
+                                         "cache_creation_input_tokens": 3_000}, USAGE_FINAL]
 
 
 def test_l_etiquette_longue_garde_son_suffixe():

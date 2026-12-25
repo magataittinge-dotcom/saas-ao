@@ -1,16 +1,6 @@
 {
  "partie_a": {
-  "autres_arguments": [
-   "extra_body"
-  ],
   "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_a ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_a\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - implantation\n  - historique\n  - engagement_qualitatif\n  - activites\n  - organigramme\n  - roles_missions\n  - moyens_informatiques\n  - vehicules\n  - materiel\n  - references\n  - fournisseurs\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_a\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }.",
-  "extra_body": {
-   "thinking": {
-    "type": "between_tools"
-   }
-  },
-  "max_tokens": 32000,
-  "modele": "claude-sonnet-5-5",
   "system": [
    {
     "cache": null,
@@ -48,17 +38,7 @@
   ]
  },
  "partie_b": {
-  "autres_arguments": [
-   "extra_body"
-  ],
   "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_b ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_b\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - demarrage\n  - interlocuteur\n  - qualite_ouvrages\n  - respect_planning\n  - securite\n  - dechets\n  - environnement\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_b\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }.",
-  "extra_body": {
-   "thinking": {
-    "type": "between_tools"
-   }
-  },
-  "max_tokens": 32000,
-  "modele": "claude-sonnet-5-5",
   "system": [
    {
     "cache": null,
@@ -96,17 +76,7 @@
   ]
  },
  "partie_c": {
-  "autres_arguments": [
-   "extra_body"
-  ],
   "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_c ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_c\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - methodologie\n  - effectifs\n  - materiels\n  - hygiene_securite\n  - mesures_environnementales\n  - gpa\n  - delai\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_c\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }.",
-  "extra_body": {
-   "thinking": {
-    "type": "between_tools"
-   }
-  },
-  "max_tokens": 32000,
-  "modele": "claude-sonnet-5-5",
   "system": [
    {
     "cache": null,
@@ -144,17 +114,7 @@
   ]
  },
  "preambule": {
-  "autres_arguments": [
-   "extra_body"
-  ],
   "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT le préambule.\nRéponds avec un objet JSON STRICT contenant EXACTEMENT cette unique clé : {\"preambule\": \"markdown...\"} — et RIEN d'autre. Ne génère aucune autre partie. Ta réponse commence par { et finit par }.",
-  "extra_body": {
-   "thinking": {
-    "type": "between_tools"
-   }
-  },
-  "max_tokens": 32000,
-  "modele": "claude-sonnet-5-5",
   "system": [
    {
     "cache": null,

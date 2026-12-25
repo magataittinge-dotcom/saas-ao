@@ -86,8 +86,8 @@ function usePreflight(projectId: string) {
   })
 }
 
-/** Durée annoncée de la rédaction : mesurée, environ 3 minutes (169 s sur le dossier de démonstration, recette du 4/11). */
-export const DUREE_REDACTION = 'Rédaction : environ 3 minutes'
+/** Durée annoncée de la rédaction : sans chiffre, elle dépend du modèle du jour et de la taille du dossier. */
+export const DUREE_REDACTION = 'Rédaction : quelques minutes'
 
 /** La ligne sous le bouton : où en est le quota, puis la durée. Le coût (1 unité) est dit une fois, dans la carte « Abonnement » (G8). */
 export function ligneQuotaMemoire(plan: string, quota: { used: number; limit: number }): string {
@@ -99,7 +99,7 @@ export function ligneQuotaMemoire(plan: string, quota: { used: number; limit: nu
  * Rappel du quota et de la durée, affiché près du bouton « Rédiger le mémoire », même quand le pré-contrôle est
  * replié (même requête, même cache que le pré-contrôle).
  * 1.10 — quota selon l'offre (l'essai gratuit est à vie, pas « ce mois »). G8 (4/11) — plus de phrase de coût ici
- * (elle doublait la carte « 1 unité ») et durée mesurée : environ 3 minutes, pas 15.
+ * (elle doublait la carte « 1 unité »).
  */
 export function QuotaMemoire({ projectId }: { projectId: string }) {
   const plan = useAuthStore((st) => st.organization?.plan ?? 'free')

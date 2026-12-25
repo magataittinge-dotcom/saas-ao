@@ -176,7 +176,8 @@ def test_chaque_table_dit_a_quelle_entreprise_elle_appartient():
     publiques : la nommer ici, avec sa raison, ou lui donner ce lien."""
     publiques = {"avis_veille",                      # avis de marché du BOAMP, communs à tous
                  "depenses_ia_anonymes",             # dépense du jour des comptes supprimés : à personne, exprès
-                 "essais_consommes"}                 # empreintes de SIREN, sans identifiant
+                 "essais_consommes",                 # empreintes de SIREN, sans identifiant
+                 "versions_ia"}                      # versions de modèles d'IA adoptées par la veille, communes à tous
     tables = Base.metadata.sorted_tables
     assert {t.name for t in tables if acces_croises.organisation_de(t) is None} == publiques
     assert all(isinstance(t.c.id.type, String) for t in tables if "id" in t.c)     # comparé à un texte par PostgreSQL

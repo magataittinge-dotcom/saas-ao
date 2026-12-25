@@ -83,11 +83,12 @@ def ligne_jetons(etape: str, modele: str, usage: object) -> str:
 CARACTERES_PAR_JETON_PRUDENT = 3.0
 
 
-def usage_flux_interrompu(flux: object, texte_recu: str) -> "dict | None":
+def usage_flux_interrompu(flux: object, texte_recu: str, reflexion: int = 0) -> "dict | None":
     """Les jetons facturés d'un flux coupé, ou None s'il n'avait pas démarré (erreur à l'ouverture : rien de facturé).
 
     `flux` : l'objet rendu par `messages.stream(...).__enter__` (None si l'ouverture a échoué). Son instantané
-    (`current_message_snapshot`) existe dès `message_start` ; le SDK lève une assertion avant."""
+    (`current_message_snapshot`) existe dès `message_start` ; le SDK lève une assertion avant. `reflexion` : les jetons que
+    le modèle a pu écrire avant son premier texte."""
     if flux is None:
         return None
     try:
@@ -97,7 +98,7 @@ def usage_flux_interrompu(flux: object, texte_recu: str) -> "dict | None":
     if instantane is None:
         return None
     usage = getattr(instantane, "usage", None)
-    estimee = math.ceil(len(texte_recu or "") / CARACTERES_PAR_JETON_PRUDENT)
+    estimee = math.ceil(len(texte_recu or "") / CARACTERES_PAR_JETON_PRUDENT) + reflexion
     return {
         "input_tokens": _n(usage, "input_tokens"),
         "cache_read_input_tokens": _n(usage, "cache_read_input_tokens"),
@@ -106,10 +107,10 @@ def usage_flux_interrompu(flux: object, texte_recu: str) -> "dict | None":
     }
 
 
-def ligne_jetons_interrompu(etape: str, modele: str, flux: object, texte_recu: str) -> "str | None":
+def ligne_jetons_interrompu(etape: str, modele: str, flux: object, texte_recu: str, reflexion: int = 0) -> "str | None":
     """`ligne_jetons` d'une tentative coupée (étiquette « <étape>_interrompu »), collectée comme les autres : la garde
     de coût et `couts_ia` la voient. None (rien collecté) si le flux n'avait pas démarré."""
-    usage = usage_flux_interrompu(flux, texte_recu)
+    usage = usage_flux_interrompu(flux, texte_recu, reflexion)
     if usage is None:
         return None
     base = _NON_SUR.sub("_", str(etape or "appel")).strip("_")[:48] or "appel"   # le suffixe tient dans les 60

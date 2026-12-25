@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     # Adresse(s) de l'exploitant (plusieurs : séparées par des virgules) pour les messages du serveur
     # (services/alertes_exploitant.py : veille des modèles d'IA). Vide : rien ne part.
     ALERTES_EMAIL: str = ""
+    # Une nouvelle version d'IA, pas plus chère et qui réussit l'examen, sert dès le lundi qui suit (services/ai/adoption.py).
+    # False : la veille la signale, sans l'examiner ni l'adopter.
+    MODELES_ADOPTION_AUTO: bool = True
 
     # Ops — jeton d'accès à /api/metrics (agrégats plateforme, jamais public).
     # Vide + prod → endpoint fermé (404). Vide + DEBUG → toléré (S3.5).

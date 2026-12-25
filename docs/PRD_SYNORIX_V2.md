@@ -75,7 +75,7 @@ Synorix's wedge is the **automated generation of personalised, deposit-grade tec
 - **Barre de navigation permanente (5 entrées, chacune avec son nom sous l'icône)** — Accueil, Mes AO, Mon entreprise, Coffre-fort, Paramètres ; bouton `[+ Nouvel AO]` hors nav ; jauge quota → Paramètres > Abonnement. Équipe et Mes références sont des accès de Mon entreprise ; Retenue de garantie n'est plus dans la barre. **Le pipeline n'apparaît jamais dans la barre.**
 - **Synorix Coach** — level-3 strategic chatbot (bulle flottante)
 - **86 modular skills V1** — each grounded in real BTP expertise from 8 validated NotebookLM notebooks (193 curated sources) <!-- v2.1 - notebooks 17/5/26 -->
-- **Multi-model AI stack** — Haiku 4.5 (**reformulation de texte libre du profil**, lecture des dépôts de Mon entreprise, questions à poser ; aucun routage) / Sonnet 4.6 (extraction, analyse) / Sonnet 5.5 (**génération mémoire**) / Opus 4.7 (repli seulement ; la réécriture ciblée tourne sur le modèle de la génération, Sonnet 5.5) — cost target **~€1 per complete tender response** (1er mémoire ≤ €1, suivants < €0,50 via profil mémoire vivant + prompt caching) ; mesuré sur un gros DCE (Gueux, 2/11/2026) : analyse 2,30 €, mémoire 0,87 € (`backend/services/budget_ia.py`)
+- **Multi-model AI stack** — chaque étape sur la version la plus récente de la famille adaptée à sa difficulté : Sonnet (pièces administratives du dossier, questions à poser, **génération mémoire**, réécriture ciblée) / Haiku (pièces techniques, **reformulation de texte libre du profil**, lecture des dépôts de Mon entreprise) — cost target **~€1 per complete tender response** (1er mémoire ≤ €1, suivants < €0,50 via profil mémoire vivant + prompt caching) ; mesuré sur un gros DCE (Gueux, 2/11/2026) : analyse 2,30 €, mémoire 0,87 € (`backend/services/budget_ia.py`)
 - **Three plans** (grille du 2026-11-11 : plus aucune offre illimitée) — Essentiel (€149/mo, **5 analyses + 5 mémoires/mois**), Pro (€349/mo, 1 seat, **30 analyses + 30 mémoires/mois**) and Business (€599/mo, 5 seats, **70 analyses + 70 mémoires/mois**). Paiement Stripe **carte uniquement en V1**. **1 AO offert** à la création (SIRET vérifié via API Sirene INSEE).
 
 ### 1.7 Différenciateurs V1 — déterministes, 0 € API <!-- v3.0 - vision V1 FINALE -->
@@ -330,7 +330,7 @@ Transform a raw DCE into a concrete, actionable plan:
 - **Identify documents to be filled by the company** (DPGF, BPU, DC1, DC2, AE).
 - **Enable in-place editing** of those documents — never force the user into external Excel or Word.
 
-This is the page where most of the AI cost is spent (~€0.40 / response, Sonnet 4.6).
+This is the page where most of the AI cost is spent (~€0.40 / response, Sonnet).
 
 #### 3.3.2 UX Architecture — Three Zones
 
@@ -607,7 +607,7 @@ After generation, the memo opens in a section-by-section editor:
 └─────────────────────────────────────────────────────┘
 ```
 
-The **"Réécrire avec instructions"** action takes a selected paragraph plus a free-text instruction (e.g., *"insiste davantage sur le respect de l'environnement urbain"*) and rewrites just that paragraph with the same model as the memo generation (Sonnet 5.5; capped at 60 rewrites per day and per organization, no unit consumed).
+The **"Réécrire avec instructions"** action takes a selected paragraph plus a free-text instruction (e.g., *"insiste davantage sur le respect de l'environnement urbain"*) and rewrites just that paragraph with the same model as the memo generation (capped at 60 rewrites per day and per organization, no unit consumed).
 
 #### 3.4.7 Output Formats
 
@@ -1055,7 +1055,7 @@ Both plans include: full 6-step pipeline, full sidebar, Synorix Coach (bulle flo
 
 ### 6.2 Unit Economics
 
-Coût IA par AO (mesuré, full-Sonnet) : **~€1** — 1er mémoire ≤ €1, suivants **< €0,50** via profil mémoire vivant + prompt caching (cf. `docs/comparaison-memoire-AB/RESULTAT.md`). La génération mémoire tourne sur **Sonnet 5.5** (tous segments, `memoire_generator.py`, réglage `MEMOIRE_MODELE`), ~7× moins cher qu'Opus (mémoire ≈ €0,90 en Sonnet vs ~€6 en Opus). Aux quotas V1 (2026-11-11 : Pro 30 analyses + 30 mémoires ; Business 70 + 70), les marges restent **> 90 %** en usage normal (chiffres indicatifs) :
+Coût IA par AO (mesuré, full-Sonnet) : **~€1** — 1er mémoire ≤ €1, suivants **< €0,50** via profil mémoire vivant + prompt caching (cf. `docs/comparaison-memoire-AB/RESULTAT.md`). La génération mémoire tourne sur **Sonnet** (tous segments, `memoire_generator.py`), ~7× moins cher qu'Opus (mémoire ≈ €0,90 en Sonnet vs ~€6 en Opus ; mesuré avant les modèles du 25/12/2026). Aux quotas V1 (2026-11-11 : Pro 30 analyses + 30 mémoires ; Business 70 + 70), les marges restent **> 90 %** en usage normal (chiffres indicatifs) :
 
 | Scenario | AO/mois | Coût IA/mois | Marge Pro (€349) | Marge Business (€599) |
 |---|---|---|---|---|
@@ -1424,6 +1424,10 @@ Synorix's design system lives in code, not as an AI skill.
 ---
 
 ## 11. Changelog
+
+### 3.0.2 — 2026-12-25
+
+- §1.6, §6.2 : chaque étape tourne sur la version la plus récente de sa famille de modèles (Sonnet, Haiku), sans version écrite dans le produit ; Haiku lit les pièces techniques.
 
 ### 3.0.1 — 2026-11-12 (faits relus contre le code, vision inchangée)
 

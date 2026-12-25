@@ -1,9 +1,9 @@
 """Les quatre fonctions à appel d'IA de la mission finale (C1 à C4), chacune derrière son interrupteur, ÉTEINT par défaut.
 
-  C1  RELECTURE_PROPOSER  « Proposer un paragraphe » sur une ligne « À couvrir » de la relecture (Sonnet 5.5, MEMOIRE_MODELE)
+  C1  RELECTURE_PROPOSER  « Proposer un paragraphe » sur une ligne « À couvrir » de la relecture (rôle MODELE_REDACTION)
   C2  REECRIRE_TROIS      la réécriture d'un passage en trois propositions, avec « Voir les différences » (même modèle)
-  C3  FICHE_PROPOSEE      « Ce que vous voulez dire » de chaque fiche du plan, proposé par Haiku 4.5, à valider
-  C4  STYLE_ENTREPRISE    « Le style de mon entreprise » lu dans un ancien mémoire (Haiku 4.5), lecture seule (décision D5 :
+  C3  FICHE_PROPOSEE      « Ce que vous voulez dire » de chaque fiche du plan, proposé par le petit modèle, à valider
+  C4  STYLE_ENTREPRISE    « Le style de mon entreprise » lu dans un ancien mémoire (petit modèle), lecture seule (décision D5 :
                           jamais envoyé au générateur)
 
 Éteinte (variable absente, vide ou « 0 »), une fonction n'existe pas : sa route répond 404 AVANT toute autre dépendance

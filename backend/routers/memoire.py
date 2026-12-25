@@ -435,10 +435,11 @@ def _run_memoire_job(*args, **kwargs) -> None:
     """S-01 — le travail ci-dessous, et ses jetons facturés (lignes « jetons » du journal) inscrits dans `couts_ia`
     à la fin, réussite ou échec, et la réservation du budget d'IA réglée (services/budget_ia.py)."""
     from services import couts_ia, jetons
+    from services.ai import modeles
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
-    with jetons.collecter() as collecte:
+    with modeles.figer(), jetons.collecter() as collecte:
         try:
             return _run_memoire_job_corps(*args, **kwargs)
         finally:
@@ -721,10 +722,11 @@ def _run_refaire_job(*args, **kwargs) -> None:
     """S-01 — le travail ci-dessous, et ses jetons facturés (lignes « jetons » du journal) inscrits dans `couts_ia`
     à la fin, réussite ou échec, et la réservation du budget d'IA réglée (services/budget_ia.py)."""
     from services import couts_ia, jetons
+    from services.ai import modeles
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
-    with jetons.collecter() as collecte:
+    with modeles.figer(), jetons.collecter() as collecte:
         try:
             return _run_refaire_job_corps(*args, **kwargs)
         finally:
@@ -806,7 +808,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         db.close()
 
 
-# Plafond de dépense de la réécriture de passage (éditeur) : un appel Sonnet 5.5 sur un passage (≤ 6 000 caractères),
+# Plafond de dépense de la réécriture de passage (éditeur) : un appel au modèle de la rédaction sur un passage (≤ 6 000 caractères),
 # ~0,01 à 0,02 €, sans unité décomptée. Compté par organisation sur 24 heures glissantes, au DÉPART de chaque demande
 # (ligne d'audit « memoire.rewrite_passage »), comme « Refaire » (10 par jour) mais plus haut : la reformulation est
 # bien plus légère (60 appels ≈ 1 € au plus). Le front annonce la même valeur (RewritePassageBar.tsx : un test les compare).
@@ -829,7 +831,7 @@ async def rewrite_passage_endpoint(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """C9b — réécrit le passage sélectionné SEUL (Sonnet 5.5, le modèle de la génération du mémoire).
+    """C9b — réécrit le passage sélectionné SEUL (le modèle de la génération du mémoire).
 
     Ne modifie JAMAIS le mémoire en base : le front affiche le diff
     avant/après et applique (ou non) via le PATCH mémoire existant.

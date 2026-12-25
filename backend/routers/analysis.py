@@ -4,6 +4,7 @@ import logging
 import re
 import threading
 from collections import OrderedDict
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -27,7 +28,7 @@ from services import budget_ia, registre_essais
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.api_preflight import exiger_service_ia
 from services.ai.dce_analyzer import (
-    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
+    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2, entete_du_lot,
 )
 from services.document_tagger import (
     concerne_tous_les_lots, get_documents_for_lot, _normalize_lot_num,
@@ -457,21 +458,13 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     if ouvrages:
         parts.append(ouvrages)
 
-    lot_header = ""
-    if lot_label:
-        lot_header = (
-            f"IMPORTANT : Cette analyse concerne spécifiquement le {lot_label}. "
-            f"Concentre-toi UNIQUEMENT sur les exigences relatives à ce lot. "
-            f"Ignore les informations relatives aux autres lots.\n\n"
-        )
-
     return {
         "lot_id": lot_id or "all",
         "lot_label": lot_label,
         "pass2_text": "\n\n".join(parts) if parts else None,
         # Identique pour tous les lots : envoyé en premier, en cache (décision du 26/10).
         "pass2_commun": "\n\n".join(communs) if communs else None,
-        "lot_header": lot_header,
+        "lot_header": entete_du_lot(lot_label),
         "docs_sent": len(docs),
         "truncated": truncated,
     }
@@ -591,6 +584,7 @@ def _run_analysis_job(*args, **kwargs) -> None:
     unités décomptées AU LANCEMENT (avant tout remboursement) ; et une ligne de calibrage au journal à la fin de
     chaque lancement (réussite, échec, arrêt)."""
     from services import couts_ia, garde_cout, jetons
+    from services.ai import modeles
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
@@ -598,7 +592,7 @@ def _run_analysis_job(*args, **kwargs) -> None:
     unites = len(registre.ids) if registre is not None else 0
     plafond = borne_analyse.cout_max_eur() * unites
     issue = "echec"
-    with jetons.collecter() as collecte, garde_cout.plafonner(plafond):
+    with modeles.figer(), jetons.collecter() as collecte, garde_cout.plafonner(plafond):
         try:
             issue = _run_analysis_job_corps(*args, **kwargs) or "echec"
         finally:
@@ -678,6 +672,7 @@ def _run_analysis_job_corps(
         # B5 — lecture finie : valeurs copiées, connexion rendue au pool AVANT la passe 1
         # (plusieurs minutes d'appels IA). La session se rouvre d'elle-même à l'écriture.
         db.rollback()
+        a_verifier: set = set()       # les pièces que l'IA n'a pas lues jusqu'au bout
 
         try:
             if commun_reqs and not (lecture and lecture.relire_commun):
@@ -691,6 +686,7 @@ def _run_analysis_job_corps(
                     skills1, project_id, "", "Analyse des pièces administratives",
                 )
                 relevees = r1.get("requirements", [])
+                a_verifier.update(r1.get("a_verifier", ()))
                 lus = r1.get("additifs") or []
                 pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap"))).all()
                 infos, criteres = additifs.corriger(
@@ -756,7 +752,9 @@ def _run_analysis_job_corps(
         def _analyser_un_lot(spec):
             exigences: list = []
             if spec["pass2_commun"]:
-                exigences.extend(_partie_commune(spec).get("requirements", []))
+                commune = _partie_commune(spec)
+                exigences.extend(commune.get("requirements", []))
+                a_verifier.update(commune.get("a_verifier", ()))
             if spec["pass2_text"]:
                 skills_lot, _ = _build_dce_skills(spec["lot_label"])
                 r2 = analyzer._run_pass_chunked(
@@ -766,6 +764,7 @@ def _run_analysis_job_corps(
                     role=ROLE_PASSE_2,
                 )
                 exigences.extend(r2.get("requirements", []))
+                a_verifier.update(r2.get("a_verifier", ()))
             return spec, {"requirements": exigences}
 
         results = []
@@ -783,7 +782,7 @@ def _run_analysis_job_corps(
                 futures = [(pool.submit(transmettre(_one_lot), spec), spec) for spec in lot_specs]
                 for fut, spec in futures:
                     try:
-                        results.append(fut.result(timeout=1200))
+                        results.append(fut.result())     # sans délai : le pool attend ses fils, et un lot lu est payé
                     except CoutMaxDepasse as arret:
                         # 1c — pas un « lot en échec » : noté, et les autres lots finissent (leurs appels déjà
                         # partis vont au bout ; la garde refuse tout nouvel appel). Décision après le pool.
@@ -842,7 +841,7 @@ def _run_analysis_job_corps(
                         project_id, spec["lot_id"], len(reqs2))
 
         livre = _finalize_analysis(db, project_id, org_id, all_requirements, docs_sent, docs_total,
-                                   lot_specs=lot_specs, truncated_files=truncated_files,
+                                   lot_specs=lot_specs, truncated_files=truncated_files, a_verifier=a_verifier,
                                    failed_lots=failed_lots, lots_livres=delivered_lots, lecture=lecture, remise=remise)
         return ("partiel" if failed_lots else "livre") if livre else "echec"
     except Exception as e:
@@ -991,7 +990,7 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
 def _finalize_analysis(
     db: Session, project_id: str, org_id: str, requirements: list,
     docs_sent: int, docs_total: int,
-    lot_specs: list | None = None, truncated_files: list | None = None,
+    lot_specs: list | None = None, truncated_files: list | None = None, a_verifier: Collection[str] = (),
     failed_lots: list | None = None, lots_livres: set | None = None, lecture: Lecture | None = None, remise: dict | None = None,
 ) -> bool:
     """Range les lots analysés ; rend False si rien n'est livré (projet disparu, aucune exigence), True sinon. Les critères et les
@@ -1078,6 +1077,8 @@ def _finalize_analysis(
         if truncated_files:
             corps += (" Au-delà de 500 000 caractères, la fin d'une pièce n'est pas lue : "
                       + ", ".join(sorted(set(truncated_files))[:3]) + ".")
+        if a_verifier:
+            corps += " À relire vous-même, une partie n'a pas pu être analysée : " + ", ".join(sorted(a_verifier)[:3]) + "."
         emettre(
             db, org_id, "analysis_ready", project_id=project_id,
             titre=f"Analyse terminée — {nom_court(project.name)}",

@@ -217,10 +217,12 @@ def lancer_un(dossier: Dossier, dossier_sortie: Path, etape: str, plafond_eur: f
                 exigences: list = []
                 if dossier.passe2_commun:
                     skills_c, _ = dce_analyzer._build_dce_skills(None)
-                    exigences += analyseur._run_pass_chunked(
+                    r2c = analyseur._run_pass_chunked(
                         dossier.passe2_commun, DCE_PASS2_SYSTEM, "passe2-commun", skills_c, None, entete,
-                        "Analyse des pièces techniques", entete_apres=True,
-                        role=ROLE_PASSE_2).get("requirements", [])
+                        "Analyse des pièces techniques", entete_apres=True, role=ROLE_PASSE_2)
+                    exigences += r2c.get("requirements", [])
+                    if r2c.get("partial_analysis"):
+                        resultats["passe2_partielle"] = True
                 if dossier.passe2:
                     skills_l, _ = dce_analyzer._build_dce_skills(dossier.lot)
                     r2 = analyseur._run_pass_chunked(

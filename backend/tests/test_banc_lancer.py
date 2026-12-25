@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from services.ai import modeles
+
 _DOSSIER_SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
 
@@ -97,6 +99,11 @@ class FauxClient:
         return _Flux()
 
 
+def _jetons_pour(euros: float) -> int:
+    """Les jetons de sortie qui coûtent `euros` au modèle de la passe 1, quel que soit son tarif (COUT_USD_EUR=1)."""
+    return round(euros * 1_000_000 / modeles.tarif(modeles.modele_pour(bl.ROLE_PASSE_1)).sortie)
+
+
 def _main(dossier, sortie, *args, client=None, reponse="OUI"):
     client = client or FauxClient()
     demandes = []
@@ -123,7 +130,7 @@ def test_essai_complet_memes_consignes_roles_et_fichiers(dossier, tmp_path, monk
                                    "--modele-passe2", "claude-haiku-5-5")
     assert code == 0 and len(demandes) == 1                       # confirmé, puis accepté par le comparateur
     assert [a["system"][0]["text"] for a in client.appels] == [DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM]
-    assert [a["model"] for a in client.appels] == ["claude-sonnet-4-6", "claude-haiku-5-5"]
+    assert [a["model"] for a in client.appels] == [modeles.modele_pour(bl.ROLE_PASSE_1), "claude-haiku-5-5"]
     texte_p1 = json.dumps(client.appels[0]["messages"], ensure_ascii=False)
     texte_p2 = json.dumps(client.appels[1]["messages"], ensure_ascii=False)
     assert "=== CCAP — ccap.txt ===" in texte_p1 and "IMPORTANT : Cette analyse concerne spécifiquement" not in texte_p1
@@ -156,8 +163,8 @@ def test_oui_ne_demande_rien(dossier, tmp_path):
 
 
 def test_plafond_dur_arrete_avant_l_appel_suivant(dossier, tmp_path):
-    """Sonnet 4.6 à 15 $ le million en sortie : 1 million de jetons = 15 € > plafond 6 € dès le 1er appel."""
-    code, client, _ = _main(dossier, tmp_path / "essais", "--nom", "e1", client=FauxClient(sortie=1_000_000))
+    """15 € > plafond 6 € dès le 1er appel."""
+    code, client, _ = _main(dossier, tmp_path / "essais", "--nom", "e1", client=FauxClient(sortie=_jetons_pour(15)))
     assert code == 2 and len(client.appels) == 1
     resume = json.loads((tmp_path / "essais" / "e1" / "resume.json").read_text(encoding="utf-8"))
     assert resume["issue"] == "arret_plafond" and resume["cout_eur"] == pytest.approx(15.0, abs=0.01)
@@ -166,7 +173,8 @@ def test_plafond_dur_arrete_avant_l_appel_suivant(dossier, tmp_path):
 def test_le_plafond_vaut_pour_toutes_les_repetitions(dossier, tmp_path):
     """3 € par appel, 2 appels par essai, plafond 7 € : le 1er essai coûte 6 €, le 2e s'arrête au 2e appel."""
     code, client, _ = _main(dossier, tmp_path / "essais", "--nom", "e1", "--repetitions", "2",
-                            "--plafond-eur", "7", client=FauxClient(sortie=200_000))
+                            "--modele-passe2", modeles.modele_pour(bl.ROLE_PASSE_1),            # un seul tarif
+                            "--plafond-eur", "7", client=FauxClient(sortie=_jetons_pour(3)))
     assert code == 2 and len(client.appels) == 3
     assert json.loads((tmp_path / "essais/e1/repetition-2/resume.json").read_text())["issue"] == "arret_plafond"
 
