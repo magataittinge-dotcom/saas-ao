@@ -43,7 +43,7 @@ CONTENUS = {
 }
 # Exceptions dont le texte est une phrase à nous, ou fixe chez le fournisseur de l'IA : jamais un contenu.
 TEXTES_A_NOUS = {
-    "SortieIllisible", "TravailPdfiumEchoue", "PdfConversionError", "BillingError", "VeilleErreur",
+    "SortieIllisible", "TravailPdfiumEchoue", "PdfConversionError", "BillingError", "VeilleErreur", "PrixInconnu",
     "APITimeoutError", "APIConnectionError",
 }
 RELUS = {      # (fichier, nom) : porte un de ces noms, pas un contenu

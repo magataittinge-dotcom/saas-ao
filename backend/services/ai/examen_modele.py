@@ -61,11 +61,12 @@ class Examen(NamedTuple):
 
 
 class ExamenInterrompu(Exception):
-    """L'examen n'a pas pu aller au bout. `nature` : celle de l'erreur (`appels.nature`) ; `cout_usd` : ce qu'il a déjà coûté."""
+    """L'examen n'a pas pu aller au bout. `modele` : celui qui n'a pas répondu ; `nature` : celle de l'erreur
+    (`appels.nature`) ; `cout_usd` : ce que l'examen a déjà coûté."""
 
-    def __init__(self, nature: str, cout_usd: float):
-        self.nature, self.cout_usd = nature, cout_usd
-        super().__init__(f"examen interrompu ({nature})")
+    def __init__(self, modele: str, nature: str, cout_usd: float):
+        self.modele, self.nature, self.cout_usd = modele, nature, cout_usd
+        super().__init__(f"examen interrompu : {modele} ({nature})")
 
 
 # ── Lire une réponse ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -213,7 +214,7 @@ def passer(modele: str, fiche: Optional[dict], epreuves: tuple[Epreuve, ...]) ->
                 envois = [fils.submit(jetons.transmettre(_noter), epreuve) for epreuve in epreuves]
             copies = {epreuve.nom: envoi.result() for epreuve, envoi in zip(epreuves, envois)}
         except Exception as erreur:
-            raise ExamenInterrompu(appels.nature(erreur.__cause__ or erreur), cout()) from erreur
+            raise ExamenInterrompu(modele, appels.nature(erreur.__cause__ or erreur), cout()) from erreur
         return Note(modele, copies, cout(), round(time.monotonic() - debut, 1))
 
 
@@ -232,31 +233,38 @@ def _ecarts(epreuve: Epreuve, copie: Copie, reference: Copie) -> list[str]:
 def comparer(modele: str, fiche: Optional[dict], en_service: str, epreuves: tuple[Epreuve, ...]) -> Examen:
     """Les mêmes épreuves à la version nouvelle, puis à celle en service. Rien n'est changé. Lève `ExamenInterrompu`.
 
-    Une épreuve moins bien réussie se rejoue une fois, et compte alors le meilleur des deux passages : aucun modèle ne répond
-    deux fois pareil, et un échec écarte la version pour de bon."""
+    Une épreuve ratée se rejoue une fois, par l'une comme par l'autre, et compte alors le meilleur des deux passages : aucun
+    modèle ne répond deux fois pareil, et un échec écarte la version pour de bon."""
     payes: list[float] = []
 
     def jouer(version: str, sa_fiche: Optional[dict], lesquelles: tuple[Epreuve, ...]) -> Note:
         try:
             note = passer(version, sa_fiche, lesquelles)
         except ExamenInterrompu as arret:
-            raise ExamenInterrompu(arret.nature, sum(payes) + arret.cout_usd) from arret
+            raise ExamenInterrompu(version, arret.nature, sum(payes) + arret.cout_usd) from arret
         payes.append(note.cout_usd)
         return note
+
+    def rejouer(note: Note, sa_fiche: Optional[dict], ratee: Callable[[Epreuve], object]) -> tuple[Epreuve, ...]:
+        ratees = tuple(e for e in epreuves if ratee(e))
+        if ratees:
+            for nom, reprise in jouer(note.modele, sa_fiche, ratees).copies.items():
+                premiere = note.copies[nom]
+                note.copies[nom] = Copie(premiere.trouves | reprise.trouves, min(premiere.fautes, reprise.fautes, key=len))
+        return ratees
 
     def rendre(issue: str, raisons: list[str]) -> Examen:
         return Examen(issue, tuple(raisons), nouvelle, reference, sum(payes))
 
     nouvelle, reference = jouer(modele, fiche, epreuves), jouer(en_service, None, epreuves)
-    caduques = [e for e in epreuves if len(reference.copies[e.nom].trouves) < PART_ATTENDUE * len(e.points)]
+
+    def caduque(e: Epreuve) -> bool:
+        return len(reference.copies[e.nom].trouves) < PART_ATTENDUE * len(e.points)
+    caduques = [e for e in rejouer(reference, None, caduque) if caduque(e)]
     if caduques:
         return rendre(SANS_CONCLUSION, [f"{e.nom} : la version en service n'y retrouve elle-même que "
                                         f"{len(reference.copies[e.nom].trouves)} points sur {len(e.points)}" for e in caduques])
-    moins_bien = tuple(e for e in epreuves if _ecarts(e, nouvelle.copies[e.nom], reference.copies[e.nom]))
-    if moins_bien:
-        for nom, reprise in jouer(modele, fiche, moins_bien).copies.items():
-            premiere = nouvelle.copies[nom]
-            nouvelle.copies[nom] = Copie(premiere.trouves | reprise.trouves, min(premiere.fautes, reprise.fautes, key=len))
+    moins_bien = rejouer(nouvelle, fiche, lambda e: _ecarts(e, nouvelle.copies[e.nom], reference.copies[e.nom]))
     raisons = [raison for e in moins_bien for raison in _ecarts(e, nouvelle.copies[e.nom], reference.copies[e.nom])]
     if reference.cout_usd and nouvelle.cout_usd > COUT_TOLERE * reference.cout_usd:
         fois = f"{nouvelle.cout_usd / reference.cout_usd:.1f}".replace(".", ",")

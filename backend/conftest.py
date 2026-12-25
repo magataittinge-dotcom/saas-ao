@@ -66,6 +66,8 @@ os.environ.setdefault("ESSAI_EXIGE_SIRET", "0")
 os.environ["SENTRY_DSN"] = os.environ.get("SYNORIX_TEST_SENTRY_DSN", "")
 # Aucun test n'écrit à l'exploitant : avec un vrai .env, chaque suppression de compte simulée partirait par e-mail.
 os.environ["ALERTES_EMAIL"] = ""
+# Une veille jouée par un test n'examine ni n'adopte aucune version, sauf ceux qui sont faits pour (test_adoption_modeles.py).
+os.environ["MODELES_ADOPTION_AUTO"] = "false"
 
 import pytest  # noqa: E402
 from fastapi import Request  # noqa: E402

@@ -9,7 +9,8 @@
   réflexion dosée ou coupée par `extra_body`, place de la réponse) ; `secours=True` : ceux du modèle qui prend le relais
   (`a_un_secours`). Lu par `services/ai/appels.py`, qui fait tous les appels.
 - `tarif(modele, jetons_requete=None)` : les quatre valeurs du tarif, palier de longueur compris.
-- `roles_anthropic()` et `palier(modele)` : ce que lit la veille des modèles (`services/ai/veille_modeles.py`).
+- `roles_anthropic()`, `familles()`, `roles_de(famille)`, `forcee(role)`, `fiche_de(modele)`… : ce que lisent la veille
+  (`veille_modeles.py`), l'examen et la décision (`adoption.py`).
 - `verifier_configuration()` : appelée au démarrage de l'API (`main.py`) ; un modèle sans tarif refuse le démarrage.
 
 Un modèle Anthropic sans tarif n'est jamais accepté : sa dépense échapperait au budget d'IA du jour.
@@ -150,6 +151,19 @@ def roles_de(famille: str) -> tuple[str, ...]:
     return tuple(role for role, fiche in modeles_ia.ROLES.items() if fiche.get("famille") == famille)
 
 
+def familles() -> tuple[str, ...]:
+    return tuple(dict.fromkeys(fiche["famille"] for fiche in modeles_ia.ROLES.values() if fiche.get("famille")))
+
+
+def fiche_de(modele: str) -> Optional[dict]:
+    """La fiche du modèle (du fichier, sinon de la table), en copie ; None s'il n'en a pas."""
+    return copy.deepcopy(_fiches().get(modele))
+
+
+def du_fichier(modele: str) -> bool:
+    return modele in modeles_ia.MODELES
+
+
 def _fiche_role(role: str) -> dict:
     try:
         return modeles_ia.ROLES[role]
@@ -165,19 +179,21 @@ def _ancien_nom_redaction() -> str:
     return (getattr(get_settings(), modeles_ia.ANCIEN_NOM_REDACTION, "") or "").strip()
 
 
+def forcee(role: str) -> Optional[tuple[str, str]]:
+    """(modèle, variable d'environnement) quand une variable épingle le rôle : une version adoptée ne l'y remplace pas."""
+    valeur = (os.environ.get(role) or "").strip()
+    if valeur:
+        return valeur, role
+    ancien = _ancien_nom_redaction() if role == ROLE_REDACTION else ""
+    return (ancien, modeles_ia.ANCIEN_NOM_REDACTION) if ancien else None
+
+
 def _resoudre(role: str) -> tuple[str, str]:
     """(modèle, nom de la variable qui l'a fourni, ou le rôle si aucune ne le force), sans contrôle du tarif."""
     fiche = _fiche_role(role)
     if _etat().imposee and fiche["tarif_compte"]:
         return _etat().imposee, role
-    valeur = (os.environ.get(role) or "").strip()
-    if valeur:
-        return valeur, role
-    if role == ROLE_REDACTION:
-        ancien = _ancien_nom_redaction()
-        if ancien:
-            return ancien, modeles_ia.ANCIEN_NOM_REDACTION
-    return fiche.get("defaut") or versions(fiche["famille"])[0], role
+    return forcee(role) or (fiche.get("defaut") or versions(fiche["famille"])[0], role)
 
 
 def modele_pour(role: str) -> str:
@@ -241,6 +257,11 @@ def tarif(modele: str, jetons_requete: Optional[int] = None) -> Tarif:
     fiche = _fiches().get(modele)
     if fiche is None:
         raise ModeleSansTarif(modele)
+    return tarif_d_une_fiche(fiche, jetons_requete)
+
+
+def tarif_d_une_fiche(fiche: dict, jetons_requete: Optional[int] = None) -> Tarif:
+    """Le même, pour une version qui ne sert pas encore."""
     palier = fiche.get("palier")
     source = palier if (palier and jetons_requete is not None and jetons_requete > palier["au_dela_de_jetons"]) \
         else fiche

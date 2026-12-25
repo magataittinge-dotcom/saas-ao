@@ -75,8 +75,8 @@ ROLES = {
 }
 
 # ── Les modèles Anthropic et leurs tarifs ─────────────────────────────────────────────────────────────────────────────
-# `famille` et `sorti_le` : ce qui dit laquelle sert. Prix en dollars par million de jetons. `facteur_lecture_cache` et `facteur_ecriture_cache` (cache de 5 minutes)
-# multiplient le prix d'entrée, comme dans `services/couts_ia.py`.
+# `famille` et `sorti_le` : ce qui dit laquelle sert. Prix en dollars par million de jetons. `facteur_lecture_cache` et
+# `facteur_ecriture_cache` (cache de 5 minutes) multiplient le prix d'entrée, comme dans `services/couts_ia.py`.
 # `palier` (facultatif) : prix au-delà d'une longueur de requête (tous les jetons d'entrée, lectures et écritures de
 # cache comprises). `temperature_acceptee` : False = ne jamais l'envoyer. `reflexion` : comment la régler. « effort » : elle
 # se dose (`output_config.effort`, celui du rôle) ; un dictionnaire : la valeur de `thinking` qui la coupe ; None : le modèle

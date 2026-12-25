@@ -223,7 +223,14 @@ def test_quand_la_version_en_service_echoue_elle_meme_l_examen_ne_conclut_pas(ia
     rendu = _comparer()
     assert rendu.issue == examen.SANS_CONCLUSION
     assert rendu.raisons == (f"{LOTS} : la version en service n'y retrouve elle-même que 0 points sur 5",)
-    assert len(ia.joues(NOUVEAU)) == 5, "rien n'est rejoué, donc rien de plus n'est payé"
+    assert len(ia.joues(NOUVEAU)) == 5 and ia.joues(SONNET).count("lots") == 2 and len(ia.joues(SONNET)) == 6
+
+
+def test_un_rate_d_un_seul_passage_de_la_version_en_service_n_empeche_pas_de_conclure(ia):
+    ia.reponses[SONNET] = {"lots": ("Je ne peux pas répondre.", bonnes_reponses()["lots"])}
+    rendu = _comparer(LOTS)
+    assert (rendu.issue, rendu.en_service.copies[LOTS]) == (examen.REUSSI, rendu.nouvelle.copies[LOTS])
+    assert rendu.cout_usd == pytest.approx(rendu.nouvelle.cout_usd + 2 * rendu.en_service.cout_usd)
 
 
 @pytest.mark.parametrize("jetons,issue", [(1_400, examen.REUSSI), (4_000, examen.ECHOUE)])
@@ -246,7 +253,7 @@ def test_une_api_en_panne_interrompt_l_examen_et_dit_ce_qu_il_a_coute(ia, qui, r
     with pytest.raises(examen.ExamenInterrompu) as arret:
         _comparer(LOTS, PASSAGE)
     un_appel = examen.couts_ia._usd_brut(SONNET, {"input_tokens": 1_000, "output_tokens": 1_000})
-    assert arret.value.nature == appels.RESEAU
+    assert (arret.value.modele, arret.value.nature) == (qui, appels.RESEAU)
     assert arret.value.cout_usd == pytest.approx(un_appel * recues), "les réponses reçues avant la panne se paient"
 
 

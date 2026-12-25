@@ -7,7 +7,7 @@ ligne ou un montant d'une autre forme, et le prix est dit inconnu : une version 
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Optional, Union
 
 import httpx
 
@@ -44,6 +44,12 @@ def lire_la_page() -> str:
     except httpx.HTTPError as erreur:
         raise PrixInconnu(f"la page des tarifs est injoignable ({type(erreur).__name__})") from None
     return recu.decode("utf-8", errors="replace")
+
+
+def en_dollars(prix: float) -> str:
+    """« 0,125 $ » : deux décimales au moins, quatre au plus (le cache d'un petit modèle se paie moins d'un cent)."""
+    entier, decimales = f"{prix:.4f}".split(".")
+    return f"{entier},{decimales.rstrip('0').ljust(2, '0')} $"
 
 
 def _cellules(ligne: str) -> list[str]:
@@ -124,3 +130,21 @@ def prix_de(nom: str, page: str) -> dict:
     seuil, = seuils
     return {**_prix(longueurs["up to", seuil], places),
             "palier": {"au_dela_de_jetons": seuil, **_prix(longueurs["over", seuil], places)}}
+
+
+class Tarifs:
+    """Les prix de la page officielle, lue une seule fois, à la première question ; injoignable, elle l'est pour toutes."""
+
+    def __init__(self) -> None:
+        self._lue: Union[str, PrixInconnu, None] = None
+
+    def de(self, nom: str) -> dict:
+        """`prix_de`. Lève `PrixInconnu`."""
+        if self._lue is None:
+            try:
+                self._lue = lire_la_page()
+            except PrixInconnu as panne:
+                self._lue = panne
+        if isinstance(self._lue, PrixInconnu):
+            raise self._lue
+        return prix_de(nom, self._lue)
