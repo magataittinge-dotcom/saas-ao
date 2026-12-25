@@ -115,7 +115,7 @@ DCE_JSON = json.dumps({"requirements": [], "criteres_jugement": [], "infos_march
 
 
 def _verifier_analyse(kw: dict) -> None:
-    _verifier(kw, SONNET, 16384, "medium")
+    _verifier(kw, SONNET, 32000, "medium")
 
 
 def test_analyse_passe_1(capture):
@@ -164,7 +164,7 @@ def test_analyse_forcee_sur_sonnet_46_la_demande_d_avant(capture, monkeypatch):
     DCEAnalyzer()._run_pass_chunked("Texte administratif inventé.", "Système inventé.", "passe1-admin")
     kw = capture.stream[0]
     assert set(kw) == CLES | {"temperature"}
-    assert (kw["model"], kw["temperature"], kw["max_tokens"]) == (SONNET_46, 0, 16384)
+    assert (kw["model"], kw["temperature"], kw["max_tokens"]) == (SONNET_46, 0, 32000)
 
 
 # ── 2. Filet des lots — appel simple ─────────────────────────────────────────────────────────────────────────────────

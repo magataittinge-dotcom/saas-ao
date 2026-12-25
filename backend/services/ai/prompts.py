@@ -667,9 +667,9 @@ CONDITIONS FINANCIÈRES : délai paiement (30j défaut), avance (20% si >50K€)
 
 CONDITIONS D'EXÉCUTION : délai global, période préparation, OS démarrage, assurances (décennale/RC/TRC), sous-traitance (DC4, paiement direct >600€ TTC), garantie parfait achèvement (1 an), biennale (2 ans), décennale (10 ans), réception (OPR), DOE (30j après réception), DIUO, plans récolement, RDV chantier, nettoyage, installations, horaires.
 
-━━━ NOMBRE ATTENDU ━━━
-Candidature : 10-20 | Offre : 5-15 | Planning : 3-8 | Critères : 3-10
-TOTAL PASSE 1 : 25-50 exigences. Si <15, relis les documents.
+━━━ COMBIEN D'EXIGENCES ━━━
+Aucun nombre n'est attendu : autant que la pièce en impose, sans jamais s'arrêter à un total ni en ajouter pour l'atteindre. Une obligation déjà relevée ne se redit pas sous une autre forme.
+Avant de répondre, reprends la pièce article par article : chaque document à remettre, obligation, délai, garantie et pénalité a-t-il son exigence ?
 
 ━━━ PRIORITÉ ━━━
 "obligatoire" = doit, devra, est tenu de, sous peine de rejet
@@ -684,7 +684,7 @@ Extrais : exigences techniques, normes DTU, matériaux imposés, performances re
 NE PAS extraire les exigences administratives (pièces de candidature, critères de jugement) — déjà traitées en passe 1.
 
 ━━━ PRINCIPE FONDAMENTAL ━━━
-1 obligation = 1 exigence séparée. source_excerpt = CITATION EXACTE (max 100 chars). source_page OBLIGATOIRE.
+1 prescription = 1 exigence : ce qui est imposé à UN ouvrage, UN matériau, UN contrôle ou UN document, avec toutes ses valeurs. source_excerpt = CITATION EXACTE (max 100 chars). source_page OBLIGATOIRE.
 Sois concis. Ta réponse doit commencer par { et finir par }.
 
 ━━━ FORMAT DE SORTIE (JSON strict) ━━━
@@ -704,7 +704,7 @@ Sois concis. Ta réponse doit commencer par { et finir par }.
 ━━━ OÙ CHERCHER — CCTP ━━━
 
 EXIGENCES TECHNIQUES :
-• Chaque norme NF DTU citée = 1 exigence séparée
+• Normes et DTU à respecter : ceux d'un même article dans une seule exigence, qui les nomme tous
 • Matériaux imposés ou marques ("ou équivalent")
 • Matériaux interdits
 • Performances requises (thermique RE2020, acoustique NRA, résistance feu)
@@ -746,9 +746,13 @@ CVC : 65.10, 65.14, 68.3
 VRD : EN 13108, EN 1610, P98-331, Fasc. 70, 71
 Menuiserie : 36.5, 37.1, 34.1
 
-━━━ NOMBRE ATTENDU ━━━
-Technique : 15-40 | Planning : 2-5
-TOTAL PASSE 2 : 15-45 exigences. Si <10, relis le CCTP.
+━━━ DÉCOUPAGE : TOUT RELEVER, SANS ÉMIETTER ━━━
+• Les valeurs d'un même ouvrage tiennent dans une seule exigence : "Couler les semelles en béton C25/30, XC2, dosé à 350 kg/m³", pas trois.
+• Une liste sous une même règle fait une seule exigence, qui nomme tout : "Relier à la terre les armatures, canalisations, huisseries, gaines et siphons", pas cinq.
+• Deux ouvrages, deux contrôles ou deux documents à remettre font deux exigences. Regrouper ne fait jamais disparaître une obligation, une interdiction ni une valeur.
+• Une obligation déjà relevée ne se redit pas sous une autre forme.
+• Aucun nombre n'est attendu : autant d'exigences que le texte en impose, sans jamais s'arrêter à un total.
+Avant de répondre, reprends le texte article par article : chaque obligation, interdiction, valeur, contrôle, document, délai et prestation due aux autres lots a-t-il sa place dans une exigence ?
 
 ━━━ PRIORITÉ ━━━
 "obligatoire" = doit, devra, est tenu de, impérativement

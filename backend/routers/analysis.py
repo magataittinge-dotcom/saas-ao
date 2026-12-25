@@ -28,7 +28,7 @@ from services import budget_ia, registre_essais
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.api_preflight import exiger_service_ia
 from services.ai.dce_analyzer import (
-    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2,
+    DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2, entete_du_lot,
 )
 from services.document_tagger import (
     concerne_tous_les_lots, get_documents_for_lot, _normalize_lot_num,
@@ -458,21 +458,13 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     if ouvrages:
         parts.append(ouvrages)
 
-    lot_header = ""
-    if lot_label:
-        lot_header = (
-            f"IMPORTANT : Cette analyse concerne spécifiquement le {lot_label}. "
-            f"Concentre-toi UNIQUEMENT sur les exigences relatives à ce lot. "
-            f"Ignore les informations relatives aux autres lots.\n\n"
-        )
-
     return {
         "lot_id": lot_id or "all",
         "lot_label": lot_label,
         "pass2_text": "\n\n".join(parts) if parts else None,
         # Identique pour tous les lots : envoyé en premier, en cache (décision du 26/10).
         "pass2_commun": "\n\n".join(communs) if communs else None,
-        "lot_header": lot_header,
+        "lot_header": entete_du_lot(lot_label),
         "docs_sent": len(docs),
         "truncated": truncated,
     }
