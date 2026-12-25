@@ -1,0 +1,283 @@
+"""La pièce que demande une exigence, telle que l'analyse la lit dans le dossier : laquelle, à quel moment, à quelle condition. La liste
+des pièces à remettre en sort. Essayé le 25/12/2026 sur quatre vrais règlements ; les textes d'ici sont inventés, de même forme."""
+import importlib.util
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+
+from models.checklist_item import ChecklistItem
+from models.compliance_item import ComplianceItem
+from routers import analysis
+from schemas.compliance import RequirementFromAI
+from services.ai import dce_analyzer, prompts
+from services.ai.checklist_matcher import lire_obligation, lire_phase
+from services.ai.dce_analyzer import DCEAnalyzer
+from services.checklist_builder import generate_checklist_from_db
+from services.checklist_typology import PIECES, classer, plan_checklist
+from services.mots_cles import motif
+from services.pieces_demandees import AUCUNE, CODES, CONDITIONS, NOM_MAX, piece_lue
+from services.vault_classifier import detect_vault_type
+from tests import test_couts_ia_c03_client_simule as client_du_sdk
+from tests.test_dossier_modifie import AO, _analyser, ao, ia  # noqa: F401 — l'appel d'offres à deux lots
+from tests.test_purge_ao_audit_9 import moteur  # noqa: F401
+
+RIEN = {"type": AUCUNE}
+
+
+def _piece(type_: str, nom: "str | None" = None, *, quand: str = "depot", si: "str | None" = None) -> dict:
+    return {"type": type_, "nom": nom, "quand": quand, "si": si}
+
+
+def _demande(texte: str, piece: "dict | None" = None, *, lot: "str | None" = None, extrait: "str | None" = None) -> SimpleNamespace:
+    return SimpleNamespace(id=texte, exigence_text=texte, piece=piece, lot=lot, source_excerpt=extrait or texte, source_document="RC.pdf",
+                           source_page=2)
+
+
+def _lignes(*demandes) -> list[tuple]:
+    return [(l.canonical_type, l.label, l.quand, l.si) for l in plan_checklist(demandes).lines]
+
+
+# ── Ce que l'IA écrit ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("rendu, attendu", [
+    ({"type": "dc1", "nom": "Lettre de candidature", "quand": "depot", "si": None}, _piece("dc1", "Lettre de candidature")),
+    ({"type": " KBIS ", "quand": "Attribution", "si": "Groupement"}, _piece("kbis", quand="attribution", si="groupement")),
+    ("urssaf", _piece("urssaf")),
+    # une forme imprévue : la pièce reste demandée, au dépôt et à tous
+    ({"type": "notice_securite", "nom": "Notice de sécurité"}, _piece("autre", "Notice de sécurité")),
+    ({"nom": "Notice de sécurité"}, _piece("autre", "Notice de sécurité")),
+    ({"type": "rib", "quand": "plus tard", "si": "selon le cas"}, _piece("rib")),
+    ({"type": "rib", "nom": ["RIB", "IBAN"], "quand": ["depot"], "si": 3}, _piece("rib", "RIB ; IBAN")),
+    # rien à remettre
+    (None, RIEN), ({}, RIEN), ("null", RIEN), ({"type": "aucune"}, RIEN), ({"type": None, "nom": ""}, RIEN), ([], RIEN), (3, RIEN), (False, RIEN),
+])
+def test_la_piece_se_lit_quelle_que_soit_sa_forme(rendu, attendu):
+    assert piece_lue(rendu) == attendu
+
+
+def test_un_nom_trop_long_est_abrege():
+    nom = piece_lue({"type": "autre", "nom": "Note " + "sur les ouvrages " * 20})["nom"]
+    assert len(nom) <= NOM_MAX and nom.endswith("sur les…")
+
+
+def test_une_piece_non_dite_n_est_pas_une_piece_refusee():
+    """Clé absente : l'IA l'a oubliée, les mots-clés décident. `null` : elle dit que rien n'est à remettre."""
+    base = {"exigence": "Fournir le DC1", "category": "candidature"}
+    assert RequirementFromAI(**base).piece is None
+    assert RequirementFromAI(**base, piece=None).piece == RIEN
+    assert [e["piece"] for e in DCEAnalyzer._validate_requirements([base, {**base, "piece": {"type": "dc1"}}], "passe1")] == [None, _piece("dc1")]
+
+
+def test_la_consigne_et_le_code_ont_les_memes_listes():
+    partie = prompts.DCE_PASS1_SYSTEM.partition('━━━ PIÈCE À REMETTRE ("piece") ━━━')[2].partition("━━━")[0]
+    codes = re.findall(r"(?:^• [A-Z]\w+ : |· |^• )([a-z][a-z0-9_]+)(?=[ ·(:\n])", partie.partition('"type"')[2].partition("Un renvoi à la loi")[0], re.M)
+    assert set(codes) == set(CODES)
+    forme = re.search(r'"piece": null \| \{.*"quand": (.*?), "si": null \| (.*?)\}', prompts.DCE_PASS1_SYSTEM)
+    assert re.findall(r'"(\w+)"', forme[1]) == ["depot", "attribution"]
+    assert re.findall(r'"(\w+)"', forme[2]) == list(CONDITIONS)
+    assert all(f'"{condition}"' in partie for condition in CONDITIONS)
+
+
+def test_chaque_code_a_sa_ligne():
+    assert set(CODES.values()) - {"autre"} <= set(PIECES)
+
+
+# ── Un mot-clé ne se trouve pas dans un mot plus long ─────────────────────────
+
+@pytest.mark.parametrize("mots, texte, trouve", [
+    (["rge"], "cahier des charges", False), (["rge"], "certificat rge en cours", True), (["rge"], "certificat_rge2026.pdf", True),
+    (["rib"], "l'attributaire remet", False), (["rib"], "joindre un rib.", True),
+    (["dce"], "dcestructure", False), (["decennale"], "attestations decennales", True), (["urssaf"], "attestationurssaf.pdf", True),
+    (["memoire tech"], "memoire technique", False), (["ae signe"], "ae signe", True), (["(paq)"], "le plan (paq) du lot", True),
+])
+def test_un_mot_court_se_cherche_entier(mots, texte, trouve):
+    assert bool(motif(mots).search(texte)) is trouve
+
+
+@pytest.mark.parametrize("nom, type_", [
+    ("Cahier-des-charges.pdf", "autre"), ("Liste des attributaires.pdf", "autre"), ("RGE 2026.pdf", "rge"), ("RIB_banque.pdf", "rib"),
+    ("AttestationURSSAF.pdf", "urssaf")])
+def test_un_fichier_du_coffre_fort_se_reconnait_a_son_nom(nom, type_):
+    assert detect_vault_type(nom) == type_
+
+
+# ── D'une exigence à sa ligne ─────────────────────────────────────────────────
+
+def test_l_analyse_l_emporte_sur_les_mots_cles():
+    """« après avoir fourni la déclaration du candidat » ne demande pas de DC2 ; une note au nom propre au dossier garde ce nom."""
+    engagement = _demande("Après avoir fourni la déclaration du candidat (DC2), je m'engage à exécuter les travaux", RIEN)
+    assert classer(engagement).excluded and classer(_demande(engagement.exigence_text)).canonical_type == "dc2"
+    notice = classer(_demande("Remettre dans l'offre une notice de sécurité", _piece("autre", "notice de sécurité et de protection de la santé")))
+    assert (notice.group, notice.canonical_type, notice.label) == ("fournir", "autre", "Notice de sécurité et de protection de la santé")
+    sans_nom = classer(_demande("Fournir un échantillon de zinc", _piece("autre")))
+    assert sans_nom.label == "Fournir un échantillon de zinc"
+
+
+@pytest.mark.parametrize("code, type_, groupe", [
+    ("references", "attestation_travaux", "fournir"), ("organigramme", "organigramme_doc", "fournir"), ("moyens_materiels", "moyens_materiels", "fournir"),
+    ("acte_engagement", "acte_engagement", "completer"), ("dqe", "dqe", "workflow"), ("memoire_technique", "memoire_technique", "synorix")])
+def test_un_code_rejoint_la_ligne_de_la_liste(code, type_, groupe):
+    rangee = classer(_demande("x", _piece(code, "Un nom du dossier")))
+    assert (rangee.canonical_type, rangee.group, rangee.label) == (type_, groupe, PIECES[type_][1])
+
+
+def test_une_piece_demandee_deux_fois_garde_la_demande_la_plus_forte():
+    """URSSAF citée pour l'attributaire, puis demandée dans l'offre : au dépôt, avec le passage qui le dit."""
+    plus_tard = _demande("Attestation sociale de l'attributaire", _piece("urssaf", quand="attribution"), extrait="l'attributaire remet ses attestations")
+    au_depot = _demande("Joindre l'attestation de vigilance", _piece("urssaf"), extrait="joindre l'attestation de vigilance")
+    for ordre in ((plus_tard, au_depot), (au_depot, plus_tard)):
+        plan = plan_checklist(ordre)
+        [ligne] = plan.lines
+        assert (ligne.quand, ligne.si, ligne.source_excerpt, ligne.source_exigence_id, ligne.merged_count) == (
+            "depot", None, au_depot.source_excerpt, au_depot.id, 2)
+    si_besoin = _demande("Un pouvoir, si nécessaire", _piece("pouvoir", si="autre"))
+    assert _lignes(si_besoin, _demande("Le pouvoir du signataire", _piece("pouvoir")))[0][2:] == ("depot", None)
+    assert _lignes(si_besoin)[0][2:] == ("depot", "autre")
+
+
+def test_deux_pieces_inconnues_de_meme_nom_sont_la_meme():
+    note = _piece("autre", "Note sur les déchets")
+    assert [l[1] for l in _lignes(_demande("a", note), _demande("b", {**note, "nom": "note sur les DÉCHETS"}), _demande("c", _piece("autre", "Note acoustique")))] == [
+        "Note sur les déchets", "Note acoustique"]
+    assert len(_lignes(_demande("Fournir un agrément spécial"), _demande("Fournir un agrément spécial"))) == 2     # trouvées par les seuls mots-clés
+
+
+def test_les_certificats_portent_leurs_noms():
+    general = PIECES["qualibat_rge"][1]
+
+    def nom(*noms):
+        [ligne] = _lignes(*(_demande(str(n), _piece("qualification", n)) for n in noms))
+        return ligne[1]
+    assert nom(None) == general and nom(None, "Qualibat 2112") == "Qualibat 2112" == nom("Qualibat 2112", None)
+    assert nom("Qualibat 2112", "Qualifelec", "qualibat 2112") == "Qualibat 2112, Qualifelec"
+    assert nom("Qualibat", "Qualibat 2112") == "Qualibat 2112"
+    assert len(nom(*(f"Certificat numéro {n} de l'organisme" for n in range(12)))) <= NOM_MAX
+
+
+def test_les_pieces_d_une_autre_entreprise_tiennent_en_une_ligne():
+    """Le DC2 du sous-traitant n'est pas celui de l'entreprise : une ligne par cas, jamais comptée comme obligatoire."""
+    demandes = [_demande("DC4 par sous-traitant", _piece("dc4", si="sous_traitance")), _demande("DC2 du sous-traitant", _piece("dc2", si="sous_traitance")),
+                _demande("Notice du sous-traitant", _piece("autre", "Notice", si="sous_traitance")),
+                _demande("Pouvoirs des cotraitants", _piece("pouvoir", si="groupement")), _demande("DC2 de chaque membre", _piece("dc2", si="groupement")),
+                _demande("Engagement écrit du tiers", _piece("autre", "Engagement", si="capacites_tiers")), _demande("Mon DC2", _piece("dc2"))]
+    assert _lignes(*demandes) == [
+        ("dc4", "Déclaration de sous-traitance (DC4)", "depot", "sous_traitance"),
+        ("autre", "Groupement : pouvoirs et pièces de chaque membre", "depot", "groupement"),
+        ("autre", "Engagement et pièces de l’entreprise dont vous utilisez les moyens", "depot", "capacites_tiers"),
+        ("dc2", PIECES["dc2"][1], "depot", None)]
+
+
+def test_le_dc1_porte_la_declaration_sur_l_honneur():
+    """Le DC1 est lui-même cette déclaration : une seule ligne ; laissé au choix, il devient la pièce qui la porte."""
+    honneur = _demande("Déclaration sur l'honneur", _piece("declaration_honneur"))
+    dc1 = PIECES["dc1"][1] + ", déclaration sur l’honneur comprise"
+    assert _lignes(_demande("Lettre", _piece("dc1")), honneur) == [("dc1", dc1, "depot", None)]
+    assert _lignes(honneur, _demande("Un DC1 peut servir", _piece("dc1", si="au_choix"))) == [("dc1", dc1, "depot", None)]
+    assert [l[0] for l in _lignes(honneur, _demande("DC1 du mandataire", _piece("dc1", quand="attribution")))] == ["declaration_honneur", "dc1"]
+    # le modèle que l'acheteur joint, trouvé par les seuls mots-clés, reste une pièce à part
+    seule = _demande("Compléter la déclaration sur l'honneur (modèle joint)")
+    assert [l[0] for l in _lignes(_demande("Lettre", _piece("dc1")), seule)] == ["dc1", "declaration_honneur"]
+
+
+def test_le_dume_remplace_les_formulaires():
+    dume, honneur = _demande("Un DUME", _piece("dume")), _demande("Déclaration sur l'honneur", _piece("declaration_honneur"))
+    remplace = ("dume", "DUME, à la place des formulaires DC1 et DC2", "depot", "au_choix")
+    assert _lignes(dume, _demande("Déclaration", _piece("dc2"))) == [remplace, ("dc2", PIECES["dc2"][1], "depot", None)]
+    assert _lignes(dume) == [("dume", "DUME", "depot", None)]
+    assert _lignes(dume, honneur) == [("dume", "DUME, déclaration sur l’honneur comprise", "depot", None)]
+    assert _lignes(_demande("Lettre", _piece("dc1")), dume, honneur)[0][1].endswith("déclaration sur l’honneur comprise")
+
+
+@pytest.mark.parametrize("nom, si", [
+    ("Cahier des clauses administratives particulières (CCAP)", "au_choix"), ("Le CCTP et ses annexes", "au_choix"),
+    ("CCAP daté et signé", None), ("Cahier des clauses techniques particulières, paraphé à chaque page", None), ("Note d'accès au chantier", None)])
+def test_le_cahier_de_l_acheteur_n_est_pas_a_remettre_sauf_signe(nom, si):
+    """L'acte d'engagement vaut acceptation du CCAP et du CCTP : un règlement qui les range dans l'offre ne les fait pas obligatoires."""
+    assert classer(_demande("x", _piece("autre", nom))).si == si
+
+
+def test_rien_ne_se_perd():
+    demandes = [_demande("Remettre avant midi", RIEN), _demande("DC1", _piece("dc1")), _demande("Honneur", _piece("declaration_honneur")),
+                _demande("Déposer l'offre sur la plateforme")]
+    plan = plan_checklist(demandes)
+    assert sum(l.merged_count for l in plan.lines) + len(plan.excluded) == len(demandes) and len(plan.excluded) == 2
+
+
+def test_une_piece_d_un_lot_rejoint_celle_de_tous():
+    assert len(_lignes(_demande("DC1", _piece("dc1")), _demande("DC1 du lot", _piece("dc1"), lot="lot2"))) == 1
+    assert len(_lignes(_demande("Fiche", _piece("autre", "Fiche technique")), _demande("Fiche du lot", _piece("autre", "Fiche technique"), lot="lot2"))) == 1
+
+
+# ── Quand et à quelle condition ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("quand, condition, extrait, attendu", [
+    ("depot", None, "Si le candidat le souhaite, l'attributaire remettra", ("obligatoire", "depot")),       # l'analyse a lu le passage entier
+    ("attribution", None, "joindre à l'offre", ("obligatoire", "attribution")),
+    ("depot", "au_choix", None, ("facultatif", "depot")), ("depot", "groupement", None, ("si_concerne", "depot")),
+    ("depot", "autre", None, ("si_concerne", "depot")),
+    (None, None, "En cas de groupement, un pouvoir est joint", ("si_concerne", "depot")),                   # liste d'avant : l'extrait
+    (None, None, None, ("obligatoire", "depot")),
+])
+def test_l_obligation_et_le_moment(quand, condition, extrait, attendu):
+    ligne = SimpleNamespace(document_type_required="pouvoir", quand=quand, condition=condition, source_in_rc=extrait)
+    assert (lire_obligation(ligne), lire_phase(ligne)) == attendu
+
+
+# ── De l'analyse à la liste ───────────────────────────────────────────────────
+
+def test_l_analyse_ecrit_les_pieces_et_la_liste_les_suit(client, ao, monkeypatch, test_org):  # noqa: F811
+    def lue(texte, categorie="candidature", **plus):
+        return {"exigence": texte, "source_document": "RC", "source_excerpt": texte, "category": categorie, **plus}
+    reponse = {"requirements": [
+        lue("Lettre de candidature", piece={"type": "dc1", "nom": "Lettre", "quand": "depot", "si": None}),
+        lue("Remettre l'offre avant midi avec l'attestation URSSAF en tête", "offre", piece=None),
+        lue("Extrait Kbis de l'attributaire", piece={"type": "kbis", "quand": "attribution"}),
+        lue("La note environnementale est jugée sur 10 points", "criteres_notation", piece={"type": "autre", "nom": "Note environnementale"}),
+        lue("Le prix compte pour 40 %", "criteres_notation", piece=None),
+        lue("Lot 1 : justifier d'une qualification", piece={"type": "qualification", "nom": "Qualibat 2112"}),
+        lue("Un pouvoir, le cas échéant", piece={"type": "pouvoir", "si": "autre"}),
+        lue("Fournir le DC2")], "criteres_jugement": [], "infos_marche": {}}
+    monkeypatch.setattr(client_du_sdk, "REPONSE", json.dumps(reponse))
+    monkeypatch.setattr(dce_analyzer.anthropic, "Anthropic", lambda **_kw: client_du_sdk.FauxClient())
+    monkeypatch.setattr(analysis, "DCEAnalyzer", DCEAnalyzer)
+    _analyser(client, "lot1")
+    ao.expire_all()
+    ecrites = {e.exigence_text: e.piece for e in ao.query(ComplianceItem).filter_by(project_id=AO)}
+    assert ecrites["Lettre de candidature"] == _piece("dc1", "Lettre") and ecrites["Le prix compte pour 40 %"] == RIEN and ecrites["Fournir le DC2"] is None
+    assert ao.query(ComplianceItem).filter(ComplianceItem.project_id == AO, ComplianceItem.piece.is_(None)).count() == 1    # un vrai NULL
+    generate_checklist_from_db(ao, AO, test_org.id)
+    ao.commit()
+    lignes = {l.details: (l.quand, l.condition, l.lot) for l in ao.query(ChecklistItem).filter_by(project_id=AO)}
+    assert lignes == {PIECES["dc1"][1]: ("depot", None, None), PIECES["dc2"][1]: (None, None, None), PIECES["kbis"][1]: ("attribution", None, None),
+                      "Note environnementale": ("depot", None, None), PIECES["pouvoir"][1]: ("depot", "autre", None),
+                      "Qualibat 2112": ("depot", None, "lot1")}
+    rendues = {l["details"]: (l["obligation"], l["phase"], "condition" in l) for l in client.get(f"/api/projects/{AO}/checklist").json()}
+    assert rendues[PIECES["kbis"][1]] == ("obligatoire", "attribution", False)
+    assert rendues[PIECES["pouvoir"][1]] == ("si_concerne", "depot", False)
+
+
+# ── Les colonnes ──────────────────────────────────────────────────────────────
+
+def test_la_migration_0052_ajoute_puis_retire_les_colonnes(moteur):  # noqa: F811
+    spec = importlib.util.spec_from_file_location("m0052", Path(__file__).resolve().parents[1] / "alembic/versions/0052_pieces_demandees.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+
+    def jouer(fonction):
+        with moteur.begin() as c, Operations.context(MigrationContext.configure(c)):
+            fonction()
+
+    def colonnes():
+        return {(table, c["name"]): (str(c["type"]), c["nullable"]) for table in ("compliance_items", "checklist_items")
+                for c in sa.inspect(moteur).get_columns(table)}
+    du_modele = colonnes()
+    jouer(m.downgrade), jouer(m.downgrade)
+    assert set(du_modele) - set(colonnes()) == {("compliance_items", "piece"), ("checklist_items", "quand"), ("checklist_items", "condition")}
+    jouer(m.upgrade), jouer(m.upgrade)
+    assert colonnes() == du_modele

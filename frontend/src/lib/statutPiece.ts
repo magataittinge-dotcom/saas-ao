@@ -8,8 +8,8 @@
 // Les faits viennent du serveur (GET /checklist) :
 //   • jointe / valable_jusqu_au : la pièce part dans le dossier (plan du ZIP),
 //     même s'il y reste une date ou une signature à confirmer, un texte à relire ;
-//   • obligation / phase : lecture déterministe de l'extrait du RC
-//     (checklist_matcher.lire_obligation, lire_phase) ;
+//   • obligation / phase : ce que l'analyse a lu dans le dossier, à défaut l'extrait
+//     du RC (checklist_matcher.lire_obligation, lire_phase) ;
 //   • status : état de la ligne (expire, warning, non_applicable…).
 //
 // Durées de validité (note_validite) — sourcées, jamais inventées :
@@ -35,6 +35,8 @@ export interface EntreeStatutPiece {
   signature_confirmed?: boolean
   obligation?: 'obligatoire' | 'si_concerne' | 'facultatif' | string
   phase?: 'depot' | 'attribution' | string
+  /** Quelqu'un a choisi ou déposé la pièce ; vide : Synorix l'a trouvée au coffre-fort. */
+  depose_le?: string | null
   /** B7 — formulaire rempli déposé, que le serveur n'a pas pu relier à l'entreprise (ni raison sociale ni SIRET dans son
    *  texte, scan sans texte), ou tableau de prix à relire ; pourquoi : `motif` (schemas/compliance.py, `a_relire`). */
   a_relire?: boolean
@@ -82,16 +84,26 @@ export const signatureAConfirmer = (p: Pick<EntreeStatutPiece, 'signature_requir
  */
 export function statutPiece(p: EntreeStatutPiece, echeance?: string | null): StatutPiece {
   if (p.status === 'non_applicable') return fait('non-concerne', 'Non concerné', false)
+  const demande = statutDeLaDemande(p)
+  const fichier = statutDuFichier(p, echeance)
+  // Synorix a mis cette pièce du coffre-fort sur une ligne que le dépôt n'exige pas : sa date ne retarde pas le dépôt.
+  if (demande.code !== 'a-joindre' && !p.depose_le && (fichier?.code === 'a-renouveler' || fichier?.code === 'a-confirmer')) return demande
+  return fichier ?? demande
+}
+
+function statutDuFichier(p: EntreeStatutPiece, echeance?: string | null): StatutPiece | null {
   const fin = jourDe(p.valable_jusqu_au)
   if (p.status === 'expire') return aRenouveler(fin)
-  if (p.jointe) {
-    // B7 : un formulaire déposé à relire n'a pas de date de validité ; il se relit, puis se remplace au besoin.
-    if (p.a_relire) return fait('a-relire', 'À relire', true)
-    if (p.status === 'warning') return fait('a-confirmer', 'Date de validité à confirmer', true)
-    if (fin && echeance && fin < echeance.slice(0, 10)) return fait('a-renouveler', 'À renouveler avant le dépôt', true, valable(fin))
-    if (signatureAConfirmer(p)) return fait('a-signer', 'Signature à confirmer', true)
-    return fait('pret', 'Prêt', false, valable(fin))
-  }
+  if (!p.jointe) return null
+  // B7 : un formulaire déposé à relire n'a pas de date de validité ; il se relit, puis se remplace au besoin.
+  if (p.a_relire) return fait('a-relire', 'À relire', true)
+  if (p.status === 'warning') return fait('a-confirmer', 'Date de validité à confirmer', true)
+  if (fin && echeance && fin < echeance.slice(0, 10)) return fait('a-renouveler', 'À renouveler avant le dépôt', true, valable(fin))
+  if (signatureAConfirmer(p)) return fait('a-signer', 'Signature à confirmer', true)
+  return fait('pret', 'Prêt', false, valable(fin))
+}
+
+function statutDeLaDemande(p: EntreeStatutPiece): StatutPiece {
   if (p.phase === 'attribution') return fait('attribution', 'Pour l’attribution — à préparer', false)
   if (p.obligation === 'facultatif') return fait('facultatif', 'Facultatif', false)
   if (p.obligation === 'si_concerne') return fait('si-concerne', 'Si concerné', false)

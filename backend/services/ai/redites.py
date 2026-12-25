@@ -5,6 +5,7 @@ lignes est donc relevé deux fois, en d'autres mots : « Respecter une période 
 délai » puis « Prévoir une période de préparation d'un mois et demi débutant avec le délai ». Pur : ni base, ni IA."""
 import re
 
+from services.pieces_demandees import demandee
 from services.sans_accents import sans_accents
 
 _ECART = 200                # de caractères entre leurs deux passages : la même phrase, ou presque
@@ -23,22 +24,23 @@ def _dit(exigence: dict) -> tuple[frozenset, frozenset]:
 
 
 def _dans_le_recouvrement(exigences: list, recouvrement: str) -> list[tuple]:
-    """(rang, place de son passage, mots, nombres) de celles dont le passage s'y trouve en entier."""
+    """(rang, place de son passage, pièce demandée, mots, nombres) de celles dont le passage s'y trouve en entier."""
     places = ((rang, recouvrement.find(_a_plat(e.get("source_excerpt")) or "\n"), e) for rang, e in enumerate(exigences) if isinstance(e, dict))
-    return [(rang, place, *_dit(e)) for rang, place, e in places if place >= 0]
+    return [(rang, place, demandee(e), *_dit(e)) for rang, place, e in places if place >= 0]
 
 
 def sans_redites(avant: list, apres: list, recouvrement: str) -> tuple[list, list]:
-    """Les exigences de deux tranches qui se suivent, sans celles de l'une que l'autre dit aussi. Reste celle qui donne le plus de
-    nombres ; deux qui n'en donnent pas les mêmes sont deux exigences. Chacune n'en écarte qu'une : « attestation décennale » et
+    """Les exigences de deux tranches qui se suivent, sans celles de l'une que l'autre dit aussi. Reste celle qui dit la pièce à
+    remettre, puis celle qui donne le plus de nombres ; deux pièces, ou des nombres différents, sont deux exigences. Chacune n'en écarte qu'une : « attestation décennale » et
     « attestation de responsabilité civile », tirées de la même phrase, restent deux."""
     texte = _a_plat(recouvrement)
     couples = []
-    for rang_a, place_a, mots_a, nombres_a in _dans_le_recouvrement(avant, texte):
-        for rang_b, place_b, mots_b, nombres_b in _dans_le_recouvrement(apres, texte):
+    for rang_a, place_a, piece_a, mots_a, nombres_a in _dans_le_recouvrement(avant, texte):
+        for rang_b, place_b, piece_b, mots_b, nombres_b in _dans_le_recouvrement(apres, texte):
             communs = len(mots_a & mots_b) / (min(len(mots_a), len(mots_b)) or 1)
-            if communs >= _EN_COMMUN and abs(place_a - place_b) <= _ECART and (nombres_a <= nombres_b or nombres_b <= nombres_a):
-                couples.append((-communs, rang_a, rang_b, nombres_a < nombres_b))
+            if (communs >= _EN_COMMUN and abs(place_a - place_b) <= _ECART and (nombres_a <= nombres_b or nombres_b <= nombres_a)
+                    and (piece_a == piece_b or None in (piece_a, piece_b))):
+                couples.append((-communs, rang_a, rang_b, nombres_a < nombres_b if piece_a == piece_b else piece_a is None))
     prises_a, prises_b, de_trop_a, de_trop_b = set(), set(), set(), set()
     for _, rang_a, rang_b, la_seconde_en_dit_plus in sorted(couples):
         if rang_a in prises_a or rang_b in prises_b:

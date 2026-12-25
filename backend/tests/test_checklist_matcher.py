@@ -1,8 +1,7 @@
 """
-Tests for ChecklistMatcher + RequirementFromAI Pydantic schema.
+Tests for ChecklistMatcher.
 
 Covers:
-- Pydantic validation of source_kind / expected_template_type with fallbacks
 - Vault branch (with/without doc, expired, expiring soon)
 - DCE template branch (template found, completed copy linked, missing template,
   multiple templates → first + warn)
@@ -14,7 +13,6 @@ import pytest
 from models.checklist_item import CHECKLIST_STATUSES
 from models.document import Document
 from models.project import Project, ProjectDocument
-from schemas.compliance import RequirementFromAI
 from services.ai.checklist_matcher import (
     ChecklistMatcher,
     _detect_vault_type,
@@ -57,52 +55,6 @@ def _make_vault_doc(db_session, test_org, doc_type, status="valid", suffix=""):
     db_session.add(d)
     db_session.commit()
     return d
-
-
-# ─── Pydantic RequirementFromAI ──────────────────────────────────────────────
-
-def test_requirement_pydantic_defaults():
-    req = RequirementFromAI(exigence="Fournir Kbis", category="candidature")
-    assert req.source_kind == "vault"
-    assert req.expected_template_type is None
-    assert req.priority == "obligatoire"
-
-
-def test_requirement_pydantic_invalid_source_kind_raises():
-    with pytest.raises(Exception):
-        RequirementFromAI(
-            exigence="x", category="candidature", source_kind="invalid",
-        )
-
-
-def test_requirement_pydantic_invalid_template_raises():
-    with pytest.raises(Exception):
-        RequirementFromAI(
-            exigence="x", category="candidature",
-            source_kind="dce_template",
-            expected_template_type="not_a_real_template",
-        )
-
-
-def test_requirement_pydantic_vault_with_template_clears_template(caplog):
-    """source_kind=vault but expected_template_type set → cleared with warning."""
-    req = RequirementFromAI(
-        exigence="x",
-        category="candidature",
-        source_kind="vault",
-        expected_template_type="dc1_template",
-    )
-    assert req.expected_template_type is None
-
-
-def test_requirement_pydantic_dce_template_without_type_keeps_kind(caplog):
-    """source_kind=dce_template but expected_template_type=None → kept (warning logged)."""
-    req = RequirementFromAI(
-        exigence="x", category="candidature", source_kind="dce_template",
-        expected_template_type=None,
-    )
-    assert req.source_kind == "dce_template"
-    assert req.expected_template_type is None
 
 
 # ─── Vault keyword detection ─────────────────────────────────────────────────

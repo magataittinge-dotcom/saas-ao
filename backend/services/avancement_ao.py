@@ -30,7 +30,7 @@ from services.vault_classifier import effective_expiry_date
 
 _COLONNES = (ChecklistItem.project_id, ChecklistItem.document_type_required, ChecklistItem.source_kind, ChecklistItem.document_group,
              ChecklistItem.linked_document_id, ChecklistItem.completed_project_doc_id, ChecklistItem.status, ChecklistItem.source_in_rc,
-             ChecklistItem.signature_confirmed, ChecklistItem.depose_le)
+             ChecklistItem.signature_confirmed, ChecklistItem.depose_le, ChecklistItem.quand, ChecklistItem.condition)
 # Où chaque état se compte ; les autres (facultative, si concerné, non concernée, à l'attribution) ne sont pas demandés au dépôt.
 _COMPTES = {"pret": "pretes", "a-joindre": "a_joindre", "a-renouveler": "a_renouveler", "a-confirmer": "a_confirmer",
             "a-signer": "a_confirmer", "a-relire": "a_relire"}
@@ -42,19 +42,27 @@ def etat_de_la_piece(ligne, fin: Optional[date], remise: Optional[date]) -> str:
     frontend/tests/statuts-pieces.json, éprouvent les deux. ``fin`` : fin de validité de la pièce du coffre-fort."""
     if ligne.status == "non_applicable":
         return "non-concerne"
+    demande = "attribution" if lire_phase(ligne) == "attribution" else {
+        "facultatif": "facultatif", "si_concerne": "si-concerne"}.get(lire_obligation(ligne), "a-joindre")
+    fichier = _etat_du_fichier(ligne, fin, remise)
+    # Synorix a mis cette pièce du coffre-fort sur une ligne que le dépôt n'exige pas : sa date ne retarde pas le dépôt.
+    if fichier in ("a-renouveler", "a-confirmer") and demande != "a-joindre" and not ligne.depose_le:
+        return demande
+    return fichier or demande
+
+
+def _etat_du_fichier(ligne, fin: Optional[date], remise: Optional[date]) -> Optional[str]:
     if ligne.status == "expire":
         return "a-renouveler"
-    if ligne.linked_document_id or ligne.completed_project_doc_id:
-        if formulaire_a_relire(ligne):
-            return "a-relire"
-        if ligne.status == "warning":
-            return "a-confirmer"
-        if fin and remise and fin < remise:
-            return "a-renouveler"
-        return "a-signer" if signature_requise(ligne) and not ligne.signature_confirmed else "pret"
-    if lire_phase(ligne) == "attribution":
-        return "attribution"
-    return {"facultatif": "facultatif", "si_concerne": "si-concerne"}.get(lire_obligation(ligne), "a-joindre")
+    if not (ligne.linked_document_id or ligne.completed_project_doc_id):
+        return None
+    if formulaire_a_relire(ligne):
+        return "a-relire"
+    if ligne.status == "warning":
+        return "a-confirmer"
+    if fin and remise and fin < remise:
+        return "a-renouveler"
+    return "a-signer" if signature_requise(ligne) and not ligne.signature_confirmed else "pret"
 
 
 def _pieces_a_reunir(db: Session, organization_id: str, projets: Sequence[Project]) -> dict[str, PiecesAO]:

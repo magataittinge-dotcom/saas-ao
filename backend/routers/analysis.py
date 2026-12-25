@@ -943,6 +943,7 @@ def _persist_scope(db: Session, project_id: str, requirements: list,
         ligne.ancre = null()            # recalculée en fin d'analyse : sa pièce a pu être remplacée
         ligne.category = _safe_category(req.get("category"))
         ligne.priority = _safe_priority(req.get("priority"))
+        ligne.piece = req.get("piece") or null()
         ligne.created_at = debut + timedelta(microseconds=rang)
     for ligne in rangees:
         if ligne not in gardees:

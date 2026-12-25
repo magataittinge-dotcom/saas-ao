@@ -56,15 +56,26 @@ CERTIFICAT = {"certificats": [{
     "perimetre": "2112", "date_obtention": "2025-09-14", "date_fin": "2029-09-13"}]}
 
 
+DEMANDES = (("dc1", r"\(formulaire DC1"), ("dc2", r"\(formulaire DC2"), ("declaration_honneur", "sur l'honneur"), ("chiffre_affaires", "chiffre d'affaires"),
+            ("effectifs", "les effectifs moyens"), ("references", "liste des travaux exécutés"), ("rc_civile", "attestations d'assurance"),
+            ("decennale", "attestations d'assurance"), ("qualification", "Qualibat 2112"), ("acte_engagement", "l'acte d'engagement du lot"),
+            ("dpgf", r"DPGF\) du lot"), ("memoire_technique", "limité à 25 pages"), ("planning", "planning détaillé"),
+            ("autre", "note sur l'organisation"), ("autre", "fiches techniques des produits"), ("attestation_visite", "Elle est jointe à l'offre"))
+
+
 def phrases(piece: str) -> list[str]:
     return [p for ligne in piece.splitlines() for p in re.split(r"(?<=[.;]) (?=[A-ZÀ-Ü\d])", ligne) if len(p) > 12]
 
 
 def lecture(piece: str, sans: str = "") -> dict:
-    """Une exigence par phrase de la pièce, sa citation avec ; `sans` : ce que l'IA oublie (expression régulière)."""
+    """Une exigence par phrase de la pièce, sa citation avec, et une par document que le règlement demande ; `sans` : ce que l'IA
+    oublie (expression régulière)."""
+    dites = [p for p in phrases(dossier.PIECES[piece.upper()]) if not (sans and re.search(sans, p))]
+    demandes = [(p, {"type": code, "nom": p[:60], "quand": "depot", "si": None}) for p in dites if piece == "rc"
+                for code, cherche in DEMANDES if re.search(cherche, p)]
     return {"requirements": [
         {"exigence": p, "source_excerpt": p, "source_document": piece.upper(), "source_page": 1, "category": "technique",
-         "priority": "obligatoire"} for p in phrases(dossier.PIECES[piece.upper()]) if not (sans and re.search(sans, p))],
+         "priority": "obligatoire", "piece": demandee} for p, demandee in [(p, None) for p in dites] + demandes],
         "criteres_jugement": CRITERES if piece == "rc" else [], "infos_marche": FAITS.get(piece, {})}
 
 

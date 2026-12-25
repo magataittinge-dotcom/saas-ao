@@ -45,6 +45,16 @@ def test_une_exigence_dite_deux_fois_n_en_fait_qu_une(avant, apres, gardees_avan
     assert sans_redites(avant, apres, RECOUVREMENT) == (gardees_avant, gardees_apres)
 
 
+def test_celle_qui_dit_la_piece_a_remettre_reste():
+    """L'IA a vu la pièce dans une tranche et pas dans l'autre : la liste des pièces ne la perd pas. Deux pièces restent deux exigences."""
+    def lue(exigence, piece):
+        return {**exigence, "piece": {"type": piece}}
+    vue, pas_vue = lue(PERIODE, "autre"), lue(PERIODE_2, "aucune")          # la seconde écrit la durée, sans la pièce
+    assert sans_redites([vue], [pas_vue], RECOUVREMENT) == ([vue], []) and sans_redites([pas_vue], [vue], RECOUVREMENT) == ([], [vue])
+    urssaf, fiscale = lue(LABO, "urssaf"), lue(LABO_2, "fiscal")
+    assert sans_redites([urssaf], [fiscale], RECOUVREMENT) == ([urssaf], [fiscale])
+
+
 def test_une_exigence_sans_extrait_reste():
     assert sans_redites([_e(LABO["exigence"], None)], [_e(LABO["exigence"], "")], RECOUVREMENT) == ([_e(LABO["exigence"], None)], [_e(LABO["exigence"], "")])
     assert sans_redites([LABO], [LABO_2], "") == ([LABO], [LABO_2]), "deux pièces ne se recouvrent pas"

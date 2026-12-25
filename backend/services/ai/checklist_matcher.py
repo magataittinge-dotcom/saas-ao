@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from models.document import Document
 from models.project import Project, ProjectDocument
 from services.heure_paris import aujourdhui
+from services.pieces_demandees import AU_CHOIX
 from services.vault_classifier import (
     TYPES_SANS_DATE_DE_FIN,
     current_document_status,
@@ -165,9 +166,10 @@ def signature_requise(item) -> bool:
 
 
 # ── Obligation et phase des pièces (bloc 9, statuts positifs) ───────────────
-# Lecture déterministe de l'extrait du document de la consultation rattaché à la
-# ligne (source_in_rc, ancré mot pour mot) : jamais de la phrase reformulée par
-# l'IA. Sources : DC4 « un par sous-traitant » (service-public F32144) → pièce
+# Ce que l'analyse a lu dans le dossier (`quand`, `condition` :
+# services/pieces_demandees.py). Si elle n'en a rien dit : lecture déterministe de
+# l'extrait du document de la consultation rattaché à la ligne (source_in_rc,
+# ancré mot pour mot), jamais de la phrase reformulée. Sources : DC4 « un par sous-traitant » (service-public F32144) → pièce
 # « si concerné » par nature. Prudence : un doute reste « obligatoire » et « au
 # dépôt » (mieux vaut une pièce de trop à joindre qu'une pièce oubliée).
 SI_CONCERNE_TYPES = {"dc4"}
@@ -188,9 +190,12 @@ _SIGNATURE_SEULE = re.compile(r"\bsign(?:e|ee|es|ees|er|ature|atures)\b")
 
 def lire_obligation(item) -> str:
     """« obligatoire » | « si_concerne » | « facultatif » — d'après le type de
-    pièce (DC4) puis l'extrait du RC. Source unique pour l'API et l'écran."""
+    pièce (DC4), l'analyse puis l'extrait du RC. Source unique pour l'API et l'écran."""
     if (getattr(item, "document_type_required", "") or "") in SI_CONCERNE_TYPES:
         return "si_concerne"
+    if getattr(item, "quand", None):
+        condition = getattr(item, "condition", None)
+        return "obligatoire" if condition is None else "facultatif" if condition == AU_CHOIX else "si_concerne"
     extrait = getattr(item, "source_in_rc", None)
     if not extrait:
         return "obligatoire"
@@ -204,9 +209,11 @@ def lire_obligation(item) -> str:
 
 
 def lire_phase(item) -> str:
-    """« depot » | « attribution » — la pièce est remise par l'attributaire
-    seulement quand l'extrait le dit sans mentionner le dépôt. Une phrase qui ne
+    """« depot » | « attribution » — d'après l'analyse, à défaut l'extrait : la pièce est
+    remise par l'attributaire seulement quand il le dit sans mentionner le dépôt. Une phrase qui ne
     parle que de la signature à l'attribution ne déplace pas la remise."""
+    if getattr(item, "quand", None):
+        return item.quand
     extrait = getattr(item, "source_in_rc", None)
     if not extrait:
         return "depot"

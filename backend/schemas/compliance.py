@@ -1,13 +1,11 @@
-import logging
 import re
 from datetime import date, datetime
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, BeforeValidator, computed_field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, computed_field, field_serializer, field_validator
 
 from schemas.marche import Texte, texte
-
-logger = logging.getLogger(__name__)
+from services.pieces_demandees import piece_lue
 
 # Anciennes notes du logiciel dans le nom d'une pièce : « Pouvoir (2 exigences du RC regroupées) », « Mémoire technique —
 # généré par Synorix à l'étape Mémoire » (puis « — rédigé par Synorix à l'étape Rédiger »). Le serveur ne les écrit plus
@@ -71,6 +69,9 @@ class ChecklistItemResponse(BaseModel):
     source_in_rc: Optional[str]
     signature_confirmed: bool = False
     lot: Optional[str] = None   # NULL = pièce commune ; 'lotN' = pièce du lot
+    # Ce que l'analyse a lu du moment et de la condition : dit à l'écran par `phase` et `obligation`.
+    quand: Optional[str] = Field(default=None, exclude=True)
+    condition: Optional[str] = Field(default=None, exclude=True)
 
     @field_validator("lot")
     @classmethod
@@ -143,17 +144,6 @@ class ChecklistItemResponse(BaseModel):
         return formulaire_a_relire(self)
 
 
-SourceKind = Literal["vault", "dce_template"]
-ExpectedTemplateType = Literal[
-    "dc1_template",
-    "dc2_template",
-    "acte_engagement_template",
-    "dpgf_template",
-    "bpu_template",
-    "dqe_template",
-    "cadre_reponse",
-    "attestation_visite_template",
-]
 RequirementCategory = Literal[
     "candidature", "offre", "technique", "planning", "criteres_notation"
 ]
@@ -171,22 +161,9 @@ class RequirementFromAI(BaseModel):
     source_excerpt: Texte = None
     category: Annotated[RequirementCategory, _EnMinuscules] = "offre"
     priority: Annotated[RequirementPriority, _EnMinuscules] = "obligatoire"
-    source_kind: SourceKind = "vault"
-    expected_template_type: Optional[ExpectedTemplateType] = None
+    piece: Annotated[Optional[dict], BeforeValidator(piece_lue)] = None      # None : l'IA n'en a rien dit (passe 2, oubli)
 
     model_config = {
         # Tolerate extra keys if the AI sends them — we just ignore them.
         "extra": "ignore",
     }
-
-    @model_validator(mode="after")
-    def _coherence_check(self) -> "RequirementFromAI":
-        # Mismatch warnings — don't fail, just log so we can spot bad outputs.
-        if self.source_kind == "dce_template" and self.expected_template_type is None:
-            logger.warning("RequirementFromAI: source_kind='dce_template' but expected_template_type is null — "
-                           "keeping dce_template, downstream matcher will warn")
-        elif self.source_kind == "vault" and self.expected_template_type is not None:
-            logger.warning("RequirementFromAI: source_kind='vault' but expected_template_type=%r — "
-                           "clearing expected_template_type", self.expected_template_type)
-            object.__setattr__(self, "expected_template_type", None)
-        return self
