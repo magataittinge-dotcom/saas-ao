@@ -119,6 +119,15 @@ def _ai_preflight_no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _versions_ia_du_fichier(monkeypatch):
+    """Les versions de modèles de `config/modeles_ia.py`, seules : la table des versions adoptées n'est pas relue (son état vit
+    dans le processus). Un test qui en adopte une appelle `modeles.rafraichir(tout_de_suite=True)`."""
+    from services.ai import modeles
+    monkeypatch.setattr(modeles, "_dernier_etat", modeles._EnService())
+    monkeypatch.setattr(modeles, "_a_relire_apres", float("inf"))
+
+
+@pytest.fixture(autouse=True)
 def _disque_de_la_machine_ignore(monkeypatch):
     """La garde du disque (services/stockage.py) lirait celui de la machine qui lance les tests : sous 15 % d'espace libre,
     tous les dépôts des tests étaient refusés. Les tests de la garde posent leur propre disque."""

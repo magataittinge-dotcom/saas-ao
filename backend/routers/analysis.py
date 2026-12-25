@@ -592,6 +592,7 @@ def _run_analysis_job(*args, **kwargs) -> None:
     unités décomptées AU LANCEMENT (avant tout remboursement) ; et une ligne de calibrage au journal à la fin de
     chaque lancement (réussite, échec, arrêt)."""
     from services import couts_ia, garde_cout, jetons
+    from services.ai import modeles
     reservation = kwargs.pop("reservation", None)      # référence exacte de la réservation du budget d'IA
     org_id = kwargs.get("org_id", args[1] if len(args) > 1 else None)
     project_id = kwargs.get("project_id", args[0] if args else None)
@@ -599,7 +600,7 @@ def _run_analysis_job(*args, **kwargs) -> None:
     unites = len(registre.ids) if registre is not None else 0
     plafond = borne_analyse.cout_max_eur() * unites
     issue = "echec"
-    with jetons.collecter() as collecte, garde_cout.plafonner(plafond):
+    with modeles.figer(), jetons.collecter() as collecte, garde_cout.plafonner(plafond):
         try:
             issue = _run_analysis_job_corps(*args, **kwargs) or "echec"
         finally:

@@ -18,7 +18,8 @@ from services.ai import appels, dce_analyzer, memoire_generator, memoire_importe
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROLE = "MODELE_ANALYSE_FIN"
-RECENT, ANCIEN = modeles_ia.FAMILLES["sonnet"][:2]
+RECENT, ANCIEN = modeles.versions("sonnet")[:2]
+FAMILLES = sorted({fiche["famille"] for fiche in modeles_ia.MODELES.values()})
 ENTREE = {"input_tokens": 1_000, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 30}
 USAGE = {**ENTREE, "output_tokens": 50}
 REFLEXION = {"type": "thinking", "thinking": "", "signature": "c2lnbmF0dXJl"}
@@ -224,7 +225,7 @@ def test_un_modele_retire_ou_qui_refuse_la_demande_laisse_la_place(service, appe
 
 @LES_DEUX
 def test_un_modele_seul_n_a_pas_de_secours(service, appeler, monkeypatch):
-    monkeypatch.setattr(modeles_ia, "FAMILLES", {"sonnet": (RECENT,)})
+    monkeypatch.setattr(modeles_ia, "MODELES", {RECENT: modeles_ia.MODELES[RECENT]})
     with pytest.raises(appels.Refus):
         appeler(service, dit("", "refusal"))
     assert service.modeles == [RECENT]
@@ -284,7 +285,7 @@ def test_une_surcharge_qui_dure_passe_au_secours_au_dernier_essai(service, panne
 
 
 def test_une_surcharge_sans_secours_reessaie_le_meme(service, monkeypatch):
-    monkeypatch.setattr(modeles_ia, "FAMILLES", {"sonnet": (RECENT,)})
+    monkeypatch.setattr(modeles_ia, "MODELES", {RECENT: modeles_ia.MODELES[RECENT]})
     assert _flux(service, *[erreur(529, "overloaded_error")] * 2, dit("utile")).modele == RECENT
 
 
@@ -336,20 +337,19 @@ def test_ce_que_veut_dire_une_erreur_inconnue():
 # ── Le modèle de secours ─────────────────────────────────────────────────────
 
 def test_le_secours_est_le_precedent_de_la_famille_ou_le_plus_recent(monkeypatch):
-    for versions in modeles_ia.FAMILLES.values():
+    for versions in map(modeles.versions, FAMILLES):
         for rang, modele in enumerate(versions):
             monkeypatch.setenv(ROLE, modele)
             attendu = versions[rang + 1] if rang + 1 < len(versions) else versions[0]
             assert modeles.parametres(ROLE, secours=True)["model"] == attendu and modeles.a_un_secours(ROLE)
-    monkeypatch.setattr(modeles_ia, "FAMILLES", {})
+    monkeypatch.setattr(modeles_ia, "MODELES", {modele: modeles_ia.MODELES[modele]})
     assert not modeles.a_un_secours(ROLE) and modeles.parametres(ROLE, secours=True)["model"] == modele
 
 
 def test_chaque_modele_de_messages_est_dans_une_famille_et_une_seule():
-    ranges = [m for versions in modeles_ia.FAMILLES.values() for m in versions]
-    assert sorted(ranges) == sorted(m for m, fiche in modeles_ia.MODELES.items() if m.startswith("claude-"))
-    for famille, versions in modeles_ia.FAMILLES.items():
-        assert all(famille in m for m in versions)
+    ranges = [m for famille in FAMILLES for m in modeles.versions(famille)]
+    assert sorted(ranges) == sorted(modeles_ia.MODELES)
+    assert all(fiche["famille"] in modele for modele, fiche in modeles_ia.MODELES.items())
 
 
 def test_aucun_autre_fichier_ne_parle_au_modele():
@@ -424,7 +424,7 @@ def pre_vol(service):
 def test_un_modele_retire_n_est_pas_une_panne_du_service(service, pre_vol):
     service.reponses = [erreur(404, "not_found_error"), dit("p")]
     pre_vol.ensure_ai_service_available()
-    petits = modeles_ia.FAMILLES["haiku"]
+    petits = modeles.versions("haiku")
     assert set(service.modeles) == set(petits) and [d["max_tokens"] for d in service.demandes] == [1, 1]
 
 

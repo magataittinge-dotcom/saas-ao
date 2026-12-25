@@ -11,9 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from config.modeles_ia import FAMILLES
+from services.ai.modeles import versions
 
-DEFAUT = FAMILLES["sonnet"][0]
+DEFAUT = versions("sonnet")[0]
 SONNET_46 = "claude-sonnet-4-6"
 SONNET_55 = "claude-sonnet-5-5"
 HAIKU_55 = "claude-haiku-5-5"

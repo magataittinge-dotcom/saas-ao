@@ -1,6 +1,10 @@
-"""La couche de choix des modèles d'IA : seule à lire `config/modeles_ia.py`.
+"""La couche de choix des modèles d'IA : seule à lire `config/modeles_ia.py` et la table `versions_ia`.
 
 - `modele_pour(role)` : le modèle d'un rôle (variable d'environnement du même nom, sinon le plus récent de sa famille).
+- `versions(famille)` : les versions qui peuvent servir, de la plus récente à la plus ancienne : celles du fichier et celles
+  que la veille a adoptées (`services/ai/adoption.py`), moins celles qui ont été écartées.
+- `rafraichir()` : relit la table, au plus une fois par minute ; `figer()` : la même version du premier au dernier appel d'un
+  travail ; `imposer(modele, fiche)` : une seule version pour tous les rôles, le temps de son examen.
 - `parametres(role, …)` : les arguments à passer au SDK pour ce rôle (modèle, `temperature` si le modèle l'accepte,
   réflexion dosée ou coupée par `extra_body`, place de la réponse) ; `secours=True` : ceux du modèle qui prend le relais
   (`a_un_secours`). Lu par `services/ai/appels.py`, qui fait tous les appels.
@@ -15,13 +19,19 @@ from __future__ import annotations
 import copy
 import logging
 import os
-from typing import NamedTuple, Optional
+import threading
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Iterator, Mapping, NamedTuple, Optional
 
 from config import modeles_ia
+from services.journaux import motif
 
 logger = logging.getLogger(__name__)
 
 ROLE_REDACTION = "MODELE_REDACTION"
+FRAICHEUR_S = 60.0          # une version adoptée ou écartée l'est partout en une minute, sans redémarrage
 
 
 class ModeleSansTarif(RuntimeError):
@@ -50,6 +60,91 @@ class Tarif(NamedTuple):
     facteur_ecriture_cache: float
 
 
+class _EnService(NamedTuple):
+    """Ce que la table `versions_ia` ajoute au fichier."""
+    fiches: Mapping[str, dict] = {}             # celles des versions écartées aussi : leur tarif reste connu
+    ecartees: frozenset[str] = frozenset()
+    imposee: Optional[str] = None               # la version qui passe son examen
+
+
+_dernier_etat = _EnService()
+_a_relire_apres = 0.0                           # `time.monotonic()`
+_VERROU = threading.Lock()
+_DU_TRAVAIL: ContextVar[Optional[_EnService]] = ContextVar("synorix_versions_ia", default=None)
+
+
+def _etat() -> _EnService:
+    return _DU_TRAVAIL.get() or _dernier_etat
+
+
+def rafraichir(tout_de_suite: bool = False) -> None:
+    """Relit la table des versions, au plus une fois par minute. Ne lève jamais : base en panne, le dernier état connu sert.
+    Un accès à la base : jamais sur la boucle d'événements (`services/ai/appels.py` est toujours dans un fil)."""
+    global _dernier_etat, _a_relire_apres
+    if (time.monotonic() < _a_relire_apres and not tout_de_suite) or not _VERROU.acquire(blocking=tout_de_suite):
+        return
+    try:
+        _a_relire_apres = time.monotonic() + FRAICHEUR_S
+        _dernier_etat = _lire_la_table()
+    except Exception as erreur:
+        logger.warning("Versions d'IA adoptées non relues, le dernier état connu sert : %s", motif(erreur))
+    finally:
+        _VERROU.release()
+
+
+def _lire_la_table() -> _EnService:
+    from database import SessionLocal
+    from models.version_ia import ECARTEE, VersionIA
+    from schemas.version_ia import FicheModele
+    fiches, ecartees = {}, set()
+    with SessionLocal() as db:
+        lignes = db.query(VersionIA.id, VersionIA.etat, VersionIA.fiche).all()
+    for modele, etat, fiche in lignes:
+        if etat == ECARTEE:
+            ecartees.add(modele)
+        if fiche is not None:
+            try:
+                fiches[modele] = FicheModele.model_validate(fiche).model_dump()
+            except ValueError:
+                logger.error("Versions d'IA : la fiche de %s est illisible dans la table versions_ia, il ne sert pas.", modele)
+    return _EnService(fiches, frozenset(ecartees))
+
+
+@contextmanager
+def figer() -> Iterator[None]:
+    """La même version pour tous les appels d'un travail : une version adoptée entre-temps servira au suivant (le cache des
+    consignes est propre à chaque modèle, et un mémoire s'écrit d'une seule main)."""
+    rafraichir()
+    jeton = _DU_TRAVAIL.set(_etat())
+    try:
+        yield
+    finally:
+        _DU_TRAVAIL.reset(jeton)
+
+
+@contextmanager
+def imposer(modele: str, fiche: dict) -> Iterator[None]:
+    """`modele` pour tous les rôles, sans modèle de secours ni variable d'environnement : l'examen note une version, pas
+    celle qui la remplacerait."""
+    jeton = _DU_TRAVAIL.set(_EnService({**_etat().fiches, modele: fiche}, _etat().ecartees, modele))
+    try:
+        yield
+    finally:
+        _DU_TRAVAIL.reset(jeton)
+
+
+def _fiches() -> dict[str, dict]:
+    return {**_etat().fiches, **modeles_ia.MODELES}
+
+
+def versions(famille: str) -> tuple[str, ...]:
+    """Les versions de la famille qui peuvent servir, de la plus récente à la plus ancienne. Toutes écartées : toutes."""
+    fiches = _fiches()
+    toutes = sorted((m for m, fiche in fiches.items() if fiche["famille"] == famille),
+                    key=lambda m: fiches[m]["sorti_le"], reverse=True)
+    return tuple(m for m in toutes if m not in _etat().ecartees) or tuple(toutes)
+
+
 def _fiche_role(role: str) -> dict:
     try:
         return modeles_ia.ROLES[role]
@@ -68,6 +163,8 @@ def _ancien_nom_redaction() -> str:
 def _resoudre(role: str) -> tuple[str, str]:
     """(modèle, nom de la variable qui l'a fourni, ou le rôle si aucune ne le force), sans contrôle du tarif."""
     fiche = _fiche_role(role)
+    if _etat().imposee and fiche["tarif_compte"]:
+        return _etat().imposee, role
     valeur = (os.environ.get(role) or "").strip()
     if valeur:
         return valeur, role
@@ -75,23 +172,26 @@ def _resoudre(role: str) -> tuple[str, str]:
         ancien = _ancien_nom_redaction()
         if ancien:
             return ancien, modeles_ia.ANCIEN_NOM_REDACTION
-    return fiche.get("defaut") or modeles_ia.FAMILLES[fiche["famille"]][0], role
+    return fiche.get("defaut") or versions(fiche["famille"])[0], role
 
 
 def modele_pour(role: str) -> str:
     """Le modèle du rôle. Lève `RoleInconnu` (rôle absent) ou `ModeleSansTarif` (modèle Anthropic sans tarif)."""
     modele, variable = _resoudre(role)
-    if modeles_ia.ROLES[role]["tarif_compte"] and modele not in modeles_ia.MODELES:
+    if modeles_ia.ROLES[role]["tarif_compte"] and modele not in _fiches():
         raise ModeleSansTarif(modele, variable)
     return modele
 
 
 def _releve_de(modele: str) -> Optional[str]:
     """Le modèle qui prend le relais de `modele` : le précédent de sa famille, ou le plus récent s'il était le plus
-    ancien (une version forcée par variable, que le fournisseur a retirée). None s'il est seul ou hors des familles."""
-    versions = next((v for v in modeles_ia.FAMILLES.values() if modele in v), (modele,))
-    releve = [*versions, versions[0]][versions.index(modele) + 1]
-    return releve if releve != modele else None
+    ancien (une version forcée par variable, que le fournisseur a retirée). None s'il est seul, ou à l'examen."""
+    if _etat().imposee:
+        return None
+    fiches = _fiches()
+    autres = [m for m in versions(fiches[modele]["famille"]) if m != modele]
+    precedents = [m for m in autres if fiches[m]["sorti_le"] <= fiches[modele]["sorti_le"]]
+    return next(iter(precedents or autres), None)
 
 
 def a_un_secours(role: str) -> bool:
@@ -112,7 +212,7 @@ def parametres(role: str, temperature: Optional[float] = None, *, sortie: Option
     modele = modele_pour(role)
     if secours:
         modele = _releve_de(modele) or modele
-    fiche = modeles_ia.MODELES[modele]
+    fiche = _fiches()[modele]
     se_dose = fiche["reflexion"] == "effort"
     demande: dict = {"model": modele}
     if sortie is not None:
@@ -129,7 +229,7 @@ def parametres(role: str, temperature: Optional[float] = None, *, sortie: Option
 def tarif(modele: str, jetons_requete: Optional[int] = None) -> Tarif:
     """Le tarif du modèle ; au-delà du palier de longueur (si le modèle en a un et que `jetons_requete` est fourni :
     tous les jetons d'entrée de la requête, lectures et écritures de cache comprises), les prix du palier."""
-    fiche = modeles_ia.MODELES.get(modele)
+    fiche = _fiches().get(modele)
     if fiche is None:
         raise ModeleSansTarif(modele)
     palier = fiche.get("palier")
@@ -150,16 +250,15 @@ def roles_anthropic() -> tuple[str, ...]:
 def palier(modele: str) -> Optional[tuple[int, Tarif]]:
     """(longueur de requête en jetons, tarif au-delà) si le modèle a un palier de longueur ; None sinon, ou si le
     modèle n'est pas dans la table."""
-    fiche = modeles_ia.MODELES.get(modele) or {}
-    source = fiche.get("palier")
+    source = _fiches().get(modele, {}).get("palier")
     return (int(source["au_dela_de_jetons"]), _tarif_de(source)) if source else None
 
 
 def tarif_le_plus_cher() -> Tarif:
-    """Le tarif le plus élevé de la table (sortie, puis entrée), paliers de longueur compris : le repli d'un modèle sans
+    """Le tarif le plus élevé connu (sortie, puis entrée), paliers de longueur compris : le repli d'un modèle sans
     tarif, pour que sa dépense ne soit jamais comptée à 0."""
     candidats = []
-    for fiche in modeles_ia.MODELES.values():
+    for fiche in _fiches().values():
         candidats.append(_tarif_de(fiche))
         if fiche.get("palier"):
             candidats.append(_tarif_de(fiche["palier"]))
@@ -169,6 +268,7 @@ def tarif_le_plus_cher() -> Tarif:
 def verifier_configuration() -> dict[str, str]:
     """Résout tous les rôles (au démarrage de l'API) et rend {rôle: modèle}. Lève `ModeleSansTarif` au premier modèle
     sans tarif. Avertit (sans valeur) quand c'est l'ancien nom `MEMOIRE_MODELE` qui est lu."""
+    rafraichir()
     resolus: dict[str, str] = {}
     for role in modeles_ia.ROLES:
         _modele, variable = _resoudre(role)
