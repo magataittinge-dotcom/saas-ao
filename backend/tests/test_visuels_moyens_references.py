@@ -65,6 +65,14 @@ def test_humains_par_poste_sans_le_dirigeant_et_ouvriers_saisis():
     assert moyens.construire_humains(_cfg(), None, None, TH) is None
 
 
+@pytest.mark.parametrize("poste, dit", [
+    ("Chef d'équipe", True), ("Cheffe d’équipe façadière", True), ("Chefs d'equipe", True), ("Chef de chantier", False), ("Compagnon", False)])
+def test_un_chef_d_equipe_montre_a_part_est_dit_compris_dans_les_ouvriers(poste, dit):
+    """« 1 chef d'équipe » à côté de « 4 ouvriers » se lisait cinq personnes ; le texte du mémoire en disait quatre."""
+    *_, ouvriers = moyens.cartes_humaines(_cfg(postes=[{"poste": poste, "nom": "Dominique Petit", "role": ""}]), None, 4)
+    assert (ouvriers["role"], ouvriers["nombre"]) == (f"Ouvriers dédiés au chantier{', chefs d' + chr(39) + 'équipe compris' if dit else ''}", 4)
+
+
 def _verifier_texte_dans_cartes(svg):
     racine = ET.fromstring(svg)
     cartes = [(float(e.get("x")), float(e.get("y")), float(e.get("width")), float(e.get("height")))

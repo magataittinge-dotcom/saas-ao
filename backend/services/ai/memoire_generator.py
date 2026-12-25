@@ -1,6 +1,6 @@
 """Génération du mémoire technique, en plusieurs appels.
 
-Le préambule part seul (il écrit le prompt cache), les parties ensuite, en parallèle (elles le relisent) : même schéma que l'analyse.
+Le premier appel part seul (il écrit le prompt cache, et la fiche commune que les parties suivent), les parties ensuite, en parallèle.
 Ce que chaque appel écrit, et sa consigne : `memoire_appels.py`. Le modèle est celui du rôle de rédaction
 (`modeles.modele_pour("MODELE_REDACTION")`, forçable par la variable `MODELE_REDACTION`, ancien nom `MEMOIRE_MODELE`).
 La densité normative vient du PROMPT + corpus skills, mais un DTU n'est cité que s'il est dans le CCTP du lot ou dans un article du lot des pièces communes (dtu_autorises.py, regle_dtu : même règle que la réécriture de paragraphe : liste dans le prompt + garde-fou après génération).
@@ -14,16 +14,18 @@ import time
 import anthropic
 from config import get_settings
 from services.ai import appels, modeles
-from services.ai.memoire_appels import PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, consigne_de_longueur
+from services.ai.memoire_appels import (
+    FICHE, PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, avec_la_fiche, consigne_de_longueur)
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
 from services import corps_metier
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.ai.memoire_dossier import texte_du_dossier
+from services.ai.memoire_entreprise import chantier_dit
 from services.journaux import motif
 from services.longueur_redaction import Longueur
 from services.nom_client import nom_du_client
-from services.structure_memoire import MODELE, plan_range
+from services.structure_memoire import A_REGENERER, MODELE, plan_range
 import logging
 
 logger = logging.getLogger(__name__)
@@ -74,10 +76,6 @@ _DETAIL_INSTRUCTION = "Génère un mémoire technique COMPLET et DÉTAILLÉ de 2
 
 # Skills always loaded for mémoire generation
 _ALWAYS_LOAD_MEMOIRE = ["memoire-technique-expert", "scoring-offres-expert", "redaction-gagnante-btp"]
-
-# Les appels d'un mémoire sans plan et leurs sections : pour les tests et les essais `scripts/e2e_memoire_gueux*.py`.
-_MEMOIRE_SEGMENTS: list[tuple[str, list[str] | None]] = [
-    (PREAMBULE, None), *((partie, [cle for cle, _titre in sections]) for partie, sections in MODELE.items())]
 
 # ── Le modèle : celui du rôle de rédaction, le même pour tous les appels ────────────────────────────────
 # Le modèle (et la réflexion qu'il demande, jamais de `temperature`) vient de la couche `services/ai/modeles.py` :
@@ -351,7 +349,7 @@ class MemoireGenerator:
             f"TYPE DE LOT : {selected_lot_name or 'Non renseigné'}\n\n"
             f"CONSIGNE LONGUEUR : {consigne_de_longueur(longueur) if longueur else _DETAIL_INSTRUCTION}\n\n"
             f"━━━ VARIABLES CHANTIER ━━━\n"
-            f"{json.dumps(variables, ensure_ascii=False, indent=2)}\n\n"
+            f"{json.dumps(chantier_dit(variables), ensure_ascii=False, indent=2)}\n\n"
             + (f"━━━ CRITÈRES DE JUGEMENT ━━━\n{criteres_block}\n\n" if criteres_block else "")
             + (f"━━━ EXIGENCES DCE (compliance matrix) ━━━\n{compliance_summary}\n\n" if compliance_summary else "")
             + f"{liste_dtu}\n\n"
@@ -416,12 +414,12 @@ class MemoireGenerator:
             profile_overrides, reglementaire_block, ouvrages_dpgf, selected_lot, lots_detectes,
             raison_sociale, longueur)
 
-        # ── 8. Génération : le préambule SEUL, puis les autres appels EN PARALLÈLE ──
-        # Évite la troncature du monobloc. Le préambule écrit le prompt cache du préfixe
-        # stable (système + skills + profil + DCE) ; les parties partent ensuite
-        # ensemble et le relisent (cache_read). Même schéma que l'analyse
-        # (dce_analyzer : 1re tranche seule, puis parallèle borné).
-        # Durée ≈ préambule + le plus long des autres appels, au lieu de la somme.
+        # ── 8. Génération : le premier appel SEUL, puis les autres EN PARALLÈLE ──
+        # Évite la troncature du monobloc. Le premier (préambule et fiche commune) écrit le
+        # prompt cache du préfixe stable (système + skills + profil + DCE) ; les parties
+        # partent ensuite ensemble, avec sa fiche, et le relisent (cache_read). Même schéma
+        # que l'analyse (dce_analyzer : 1re tranche seule, puis parallèle borné).
+        # Durée ≈ premier appel + le plus long des autres, au lieu de la somme.
         a_faire = appels_du_memoire(plan, longueur)
         modele_redaction = modeles.modele_pour(ROLE_REDACTION)
         meta: dict = {
@@ -450,9 +448,11 @@ class MemoireGenerator:
 
         t_gen = time.monotonic()
         resultats = [await _lancer(0)]
+        fiche = resultats[0][0].get(FICHE, "")
+        a_faire[1:] = [avec_la_fiche(appel, fiche) for appel in a_faire[1:]]
         resultats += await asyncio.gather(*(_lancer(i) for i in range(1, len(a_faire))))
         print(f"[TIMING] Mémoire : {len(resultats)} appels en {time.monotonic() - t_gen:.1f}s "
-              f"(le 1er seul, puis {len(resultats) - 1} en parallèle)", flush=True)
+              f"(le 1er seul, puis {len(resultats) - 1} en parallèle), fiche commune de {len(fiche)} signes", flush=True)
 
         # Le contrat de sortie est toujours entier : {preambule, partie_a, partie_b, partie_c}.
         assembled: dict = {PREAMBULE: "", **{partie: {} for partie in MODELE}}
@@ -460,7 +460,7 @@ class MemoireGenerator:
             meta["segments"].append(seg_meta)
             meta["warnings"] += [section for section in appel.sections if section not in textes]
             for section in appel.sections:
-                texte = textes.get(section, f"[SECTION À RÉGÉNÉRER : {section}]")
+                texte = textes.get(section, f"{A_REGENERER} : {section}]")
                 partie, _, cle = section.partition(".")
                 if cle:
                     assembled[partie][cle] = texte
@@ -495,19 +495,20 @@ class MemoireGenerator:
 
     async def refaire_section(
         self,
+        contenu: dict,                     # le mémoire écrit : les autres parties, auxquelles celle-ci se tient
         part: str,
         cle: str,
         project_id: str | None = None,
-        plan: list[dict] | None = None,    # le plan du mémoire (structure_memoire.plan_redige) ; None ou partie absente = comme avant
+        plan: list[dict] | None = None,    # ce que le plan du dossier dit de ses parties (structure_memoire.plan_redige)
         longueur: Longueur | None = None,
         **contexte,
     ) -> tuple[str, dict]:
         """« Refaire cette partie » : régénère UNE sous-section, rien d'autre.
 
         Même construction que `generate` (`_construire_prompt`, même préfixe mis en cache, même modèle) ; seule la
-        consigne, non cachée, est limitée à cette sous-section. Retourne (texte, méta de l'appel).
+        consigne, non cachée, est limitée à cette sous-section et porte le reste du mémoire. Retourne (texte, méta de l'appel).
         Lève `appels.ReponseIllisible` si le modèle ne rend rien pour elle ; ne touche jamais au reste du mémoire."""
-        appel = appel_pour_refaire(part, cle, plan, longueur)
+        appel = appel_pour_refaire(contenu, part, cle, plan, longueur)
         prompt = self._construire_prompt(**contexte, longueur=longueur)
 
         def maj(local: float) -> None:
@@ -516,9 +517,9 @@ class MemoireGenerator:
 
         textes, meta = await asyncio.to_thread(self._appeler, prompt, appel, maj, f"memoire_refaire_{part}_{cle}")
         # Même garde-fou DTU que la génération : une citation hors de la liste autorisée est retirée.
-        contenu = {part: {cle: textes[f"{part}.{cle}"]}}
-        meta["dtu"] = prompt.regle.garde_contenu(contenu)
-        return contenu[part][cle], meta
+        refait = {part: {cle: textes[f"{part}.{cle}"]}}
+        meta["dtu"] = prompt.regle.garde_contenu(refait)
+        return refait[part][cle], meta
 
     def _appeler(self, prompt: _PromptMemoire, appel: Appel, avancer: Callable[[float], None] = lambda fait: None,
                  etape: str | None = None) -> tuple[dict[str, str], dict]:

@@ -39,16 +39,14 @@ class _Flux:
 
 
 def cles_de(consigne: str) -> list[str]:
-    """Ce que la consigne demande : les sous-sections d'une partie, ou des clés entières au plan de l'acheteur, avec ou sans leur longueur."""
+    """Les parties que la consigne demande, par leur clé entière ; aucune pour le premier appel (préambule et fiche commune)."""
     return re.findall(r"^  - (\S+)(?: — de \d+ à \d+ mots)?$", consigne, re.M)
 
 
 def segment_de(consigne: str) -> str:
-    """La partie du modèle que la consigne demande ; au plan de l'acheteur, la première des siennes."""
-    for cle in ("partie_a", "partie_b", "partie_c"):
-        if f"« {cle} »" in consigne:
-            return cle
-    return next(iter(cles_de(consigne)), "preambule")
+    """La partie A, B ou C du plan habituel que la consigne demande ; au plan de l'acheteur, la première des siennes."""
+    cle = next(iter(cles_de(consigne)), "preambule")
+    return cle if "CELUI DE L'ACHETEUR" in consigne else cle.partition(".")[0]
 
 
 def organisation():
@@ -91,12 +89,9 @@ def arguments(**plus):
 
 
 def corps_reponse(consigne: str) -> str:
-    """Une réponse JSON valide pour la consigne reçue (sous-sections lues dans la consigne)."""
-    seg = segment_de(consigne)
-    if seg == "preambule":
-        return json.dumps({"preambule": "Preambule de test."})
-    textes = {c: f"contenu {c}" for c in cles_de(consigne)}
-    return json.dumps(textes if "." in seg else {seg: textes})
+    """Une réponse JSON valide pour la consigne reçue (parties lues dans la consigne)."""
+    return json.dumps({c: f"contenu {c}" for c in cles_de(consigne)}
+                      or {"fiche_commune": "1. CALENDRIER : S1, installation.", "preambule": "Preambule de test."})
 
 
 def capturer(monkeypatch, **plus):

@@ -120,7 +120,7 @@ def test_une_partie_refaite_redevient_redigee(client, db_session, test_org, monk
     client.put(CHEMIN + "/etat", json={"etat": "a_refaire"})
     client.put(f"/api/projects/{PID}/memoire/sections/partie_b/securite/etat", json={"etat": "a_refaire"})
 
-    async def _faux(self, part, cle, **kw):
+    async def _faux(self, contenu, part, cle, **kw):
         return "Texte refait.", {"segment": part}
     monkeypatch.setattr(memoire_mod.MemoireGenerator, "refaire_section", _faux)
     assert client.post(CHEMIN + "/refaire").status_code == 200
@@ -135,7 +135,7 @@ def test_un_refaire_en_echec_garde_l_etat(client, db_session, test_org, monkeypa
     _projet(db_session, test_org.id)
     client.put(CHEMIN + "/etat", json={"etat": "a_refaire"})
 
-    async def _boom(self, part, cle, **kw):
+    async def _boom(self, contenu, part, cle, **kw):
         raise RuntimeError("claude down")
     monkeypatch.setattr(memoire_mod.MemoireGenerator, "refaire_section", _boom)
     client.post(CHEMIN + "/refaire")

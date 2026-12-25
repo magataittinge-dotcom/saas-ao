@@ -14,28 +14,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from services.ai.memoire_generator import (
-    MemoireGenerator,
-    _MEMOIRE_SEGMENTS,
-)
 from services.ai import modeles
+from services.ai.memoire_generator import MemoireGenerator
+from services.structure_memoire import MODELE
+from tests.capture_memoire import corps_reponse, segment_de
 
-_SEGMENTS = ("preambule", "partie_a", "partie_b", "partie_c")
+_SEGMENTS = ("preambule", *MODELE)
 
 
 def _modele_redaction() -> str:
     """Le modèle du rôle de rédaction : le même pour les 4 segments (ancienne table `_MEMOIRE_SEGMENT_MODELS`)."""
     return modeles.modele_pour("MODELE_REDACTION")
-
-
-def _segment_of(instr: str) -> str:
-    if "« partie_a »" in instr:
-        return "partie_a"
-    if "« partie_b »" in instr:
-        return "partie_b"
-    if "« partie_c »" in instr:
-        return "partie_c"
-    return "preambule"
 
 
 class _FakeStream:
@@ -69,36 +58,19 @@ def _make_org():
     )
 
 
-def _subkeys(key: str) -> list[str]:
-    return next(sub for k, sub in _MEMOIRE_SEGMENTS if k == key)
-
-
 def _build_side_effect(*, drop_delai: bool = False):
-    """Retourne une réponse JSON canonique selon la partie demandée.
+    """Retourne une réponse JSON canonique selon les parties demandées (`corps_reponse`).
 
-    Si drop_delai=True, partie_c omet la sous-section 'delai' ET renvoie
+    Si drop_delai=True, la réponse omet « partie_c.delai » ET renvoie
     stop_reason=max_tokens → simule une troncature partielle (test gracieux).
     """
     calls = {"kwargs": []}
 
     def side_effect(**kwargs):
         calls["kwargs"].append(kwargs)
-        instr = kwargs["messages"][0]["content"][-1]["text"]
-        if "« partie_a »" in instr:
-            body = {k: f"contenu {k}" for k in _subkeys("partie_a")}
-            return _FakeStream(json.dumps({"partie_a": body}))
-        if "« partie_b »" in instr:
-            body = {k: f"contenu {k}" for k in _subkeys("partie_b")}
-            return _FakeStream(json.dumps({"partie_b": body}))
-        if "« partie_c »" in instr:
-            sub = _subkeys("partie_c")
-            if drop_delai:
-                sub = [s for s in sub if s != "delai"]
-            body = {k: f"contenu {k}" for k in sub}
-            stop = "max_tokens" if drop_delai else "end_turn"
-            return _FakeStream(json.dumps({"partie_c": body}), stop_reason=stop)
-        # preambule
-        return _FakeStream(json.dumps({"preambule": "Préambule de test."}))
+        corps = json.loads(corps_reponse(kwargs["messages"][0]["content"][-1]["text"]))
+        coupee = drop_delai and corps.pop("partie_c.delai", None)
+        return _FakeStream(json.dumps(corps), stop_reason="max_tokens" if coupee else "end_turn")
 
     return side_effect, calls
 
@@ -137,8 +109,8 @@ async def test_four_calls_no_temperature_full_assembly(monkeypatch):
         assert kw["max_tokens"] >= 32000
     # contrat de sortie préservé
     assert set(["preambule", "partie_a", "partie_b", "partie_c"]).issubset(result.keys())
-    assert result["preambule"] == "Préambule de test."
-    # 26 sous-sections complètes, aucune manquante
+    assert result["preambule"] == "Preambule de test."
+    # 25 sous-sections complètes, aucune manquante
     assert len(result["partie_a"]) == 11
     assert len(result["partie_b"]) == 7
     assert len(result["partie_c"]) == 7
@@ -181,7 +153,7 @@ async def test_model_per_segment_and_cache_grouping(monkeypatch):
     # 1) bon modèle par segment (selon le mapping centralisé)
     seq = []
     for kw in calls["kwargs"]:
-        seg = _segment_of(kw["messages"][0]["content"][-1]["text"])
+        seg = segment_de(kw["messages"][0]["content"][-1]["text"])
         assert kw["model"] == _modele_redaction(), (seg, kw["model"])
         seq.append(kw["model"])
 
@@ -215,10 +187,10 @@ async def test_graceful_recovery_missing_subsection(monkeypatch):
     assert result["partie_c"]["delai"] == "[SECTION À RÉGÉNÉRER : partie_c.delai]"
     assert "partie_c.delai" in result["_generation_meta"]["warnings"]
     # les autres sous-sections de partie_c sont bien là
-    assert result["partie_c"]["methodologie"] == "contenu methodologie"
+    assert result["partie_c"]["methodologie"] == "contenu partie_c.methodologie"
     # le reste du mémoire est intact
     assert len(result["partie_a"]) == 11
-    assert result["preambule"] == "Préambule de test."
+    assert result["preambule"] == "Preambule de test."
 
 
 @pytest.mark.asyncio

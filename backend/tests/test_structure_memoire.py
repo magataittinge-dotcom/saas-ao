@@ -354,10 +354,10 @@ def test_seule_la_premiere_partie_ouvre_le_chapitre_sans_numero():
 # ── Le modèle ─────────────────────────────────────────────────────────────────
 
 def test_le_plan_les_themes_et_le_generateur_ont_les_memes_sections_que_le_modele():
-    from services.ai.memoire_generator import _MEMOIRE_SEGMENTS
+    from services.ai.memoire_appels import appels_du_memoire
     from services.memoire_criteres import _THEMES
     cles = {partie: [cle for cle, _ in sections] for partie, sections in sm.MODELE.items()}
-    assert dict(_MEMOIRE_SEGMENTS[1:]) == cles
+    assert {a.segment: [s.split(".")[1] for s in a.sections] for a in appels_du_memoire(None)[1:]} == cles
     assert set(_THEMES) == {f"{partie}.{cle}" for partie, siennes in cles.items() for cle in siennes}
     assert [(p["cle"], p["titre"]) for p in pm.parties_de_base()] == [
         (f"{partie}.{cle}", titre) for partie, sections in sm.MODELE.items() for cle, titre in sections]

@@ -94,7 +94,7 @@ def _memoire(capture):
 def _refaire(capture):
     from services.ai.memoire_generator import MemoireGenerator
     capture.texte = json.dumps({"partie_b": {"dechets": "Texte refait."}})
-    asyncio.run(MemoireGenerator().refaire_section("partie_b", "dechets", **_contexte_memoire()))
+    asyncio.run(MemoireGenerator().refaire_section({}, "partie_b", "dechets", **_contexte_memoire()))
 
 
 def _reecrire(capture):

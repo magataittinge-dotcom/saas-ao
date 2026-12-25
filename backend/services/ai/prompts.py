@@ -830,7 +830,7 @@ Tu reçois :
 2. RÉFÉRENCES CHANTIERS — à sélectionner selon pertinence (même type de travaux, envergure similaire)
 3. EXIGENCES DCE (compliance matrix) — critères extraits du RC, à traiter dans les sections correspondantes
 4. DOCUMENTS DCE — le CCTP du lot, les clauses communes, le règlement et, quand le dossier en a, l'étude de sol, le rapport du contrôleur technique, le plan général de coordination, le planning de l'acheteur et le texte de ses plans (« […] » : un passage non reproduit). Identifie le type exact de travaux et les contraintes du site. Reprends les valeurs qui touchent ce lot (contrainte de calcul, cote d'assise, niveau d'eau, épaisseurs, classes d'exposition, dates) en nommant la pièce d'où elles viennent. Une pièce qui n'est pas dans DOCUMENTS DCE n'a pas été lue : n'écris jamais l'avoir étudiée ou prise en compte
-5. VARIABLES CHANTIER — nb_ouvriers, délai, particularités
+5. VARIABLES CHANTIER — ce que l'entreprise a fixé pour ce chantier : nombre d'ouvriers (chefs d'équipe compris), délai, personnes, matériel, contraintes, phases
 6. CRITÈRES DE JUGEMENT — pondérations réelles extraites du RC (si disponibles)
 
 ━━━ ADAPTATION AU TYPE DE MARCHÉ ━━━
@@ -999,7 +999,7 @@ DONNÉES :
 - L'organigramme et la carte de localisation sont ajoutés automatiquement au document quand les données existent : n'écris JAMAIS d'emplacement, de consigne ni de placeholder pour une image, une photo, un plan ou une carte, n'annonce jamais un visuel et ne nomme jamais le logiciel qui a préparé ce mémoire. Décris l'équipe et la localisation en texte.
 - Ne JAMAIS inventer des noms de personnes, des chiffres d'affaires, ou des certifications
 - Pour les références : sélectionner 5-8 les plus pertinentes (même corps de métier, même envergure)
-- Injecter nb_ouvriers dans la section Effectifs, délai dans la section Délai
+- Le nombre d'ouvriers, le délai, les personnes et les phases des VARIABLES CHANTIER valent pour tout le mémoire : jamais d'autres chiffres, aucune phase au-dessus de ce nombre d'ouvriers
 
 ADAPTATION AU DCE :
 - LIS le CCTP pour identifier le type exact de travaux — CONFIRME ou AFFINE le type de lot fourni
@@ -1043,7 +1043,7 @@ PARTIE B — PRÉSENTATION DE LA PRESTATION (4-6 pages)
 1. Démarrage — dès notification : réunion de démarrage, pièces admin, VIC, reconnaissance site, PPSPS, planning démarrage
 2. Interlocuteur dédié — nom réel (du profil si disponible), disponibilité garantie, délai de réponse garanti, rôle précis
 3. Qualité des ouvrages — PAQ adapté au chantier, autocontrôles avec fiches spécifiques, points d'arrêt, réception supports, gestion non-conformités
-4. Respect du planning — planning prévisionnel phasé (Gantt), gestion interfaces entre lots, solutions de rattrapage (heures supplémentaires, équipe renforcée)
+4. Respect du planning — comment le planning est tenu : suivi, gestion des interfaces entre lots, solutions de rattrapage (heures supplémentaires, équipe renforcée). Le planning phasé s'écrit une seule fois, dans « Délai de travaux » ; ici si le plan n'a pas cette partie
 5. Sécurité — PPSPS, EPI spécifiques au chantier, protections collectives, formations, accueil sécurité nouveaux arrivants, analyse des risques du chantier, plan de prévention détaillé
 6. Traitement des déchets — SOGED détaillé, tri sélectif sur chantier, filières recyclage/élimination, bordereaux de suivi, objectifs chiffrés de valorisation
 7. Environnement — nuisances sonores (horaires adaptés), poussières, protection riverains, démarche chantier propre, matériaux éco-responsables
@@ -1061,12 +1061,12 @@ PARTIE C — MÉTHODOLOGIE MISE EN ŒUVRE (5-8 pages)
    • Adapter précisément au type de travaux du CCTP. Citer les normes et DTU applicables.
    • Traiter les contraintes identifiées : site occupé, travaux en hauteur, accès, phasage imposé, coactivité, amiante/plomb
    • Pour CHAQUE étape : quoi, comment, avec quels moyens, quels contrôles
-2. Effectifs dédiés — tableau : phase | nb_ouvriers (utiliser variable) | qualifications | rôles. Adaptation selon les phases.
+2. Effectifs dédiés — tableau : phase | nombre d'ouvriers | qualifications | rôles. Adaptation selon les phases.
 3. Matériels dédiés — équipements SPÉCIFIQUES à ce chantier (échafaudages, engins, outillage spécialisé). Pas le parc complet.
 4. Hygiène et sécurité — mesures spécifiques au chantier, travail en hauteur (protections collectives, EPI), site occupé (protection usagers), plan de prévention détaillé
 5. Mesures environnementales — gestion nuisances sonores (horaires adaptés), poussières, déchets, espaces verts, matériaux biosourcés
 6. GPA — désordres mineurs ≤10 jours, urgences 24/48h, disponibilité lun-sam 7h30-17h30
-7. Délai de travaux — durée (utiliser variable delai), conditions, planning synthétique
+7. Délai de travaux — durée, conditions, et le planning prévisionnel phasé en tableau : phase | semaines | effectif | interfaces
 
 ━━━ ERREURS FATALES À ÉVITER ━━━
 1. Mémoire générique — copier-coller sans adapter au DCE = note 1/5

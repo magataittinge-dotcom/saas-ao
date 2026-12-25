@@ -40,7 +40,7 @@ from services.document_tagger import get_documents_for_lot
 from services.pages_memoire import pages_du_memoire, part_de_page
 from services.pieces_recues import pieces_recues
 from services.plan_dossier import limites_du_memoire, plan_de_la_redaction, references_du_plan
-from services.structure_memoire import MODELE, parties_suivies, plan_redige
+from services.structure_memoire import MODELE, parties_suivies, plan_redige, texte_utile
 
 
 def _ids_des_lots(project) -> list:
@@ -289,18 +289,8 @@ def _memoire_content_all_placeholders(content: dict) -> bool:
     ex. crédit API épuisé : le générateur conserve des placeholders
     « [SECTION À RÉGÉNÉRER] » par segment). Un tel run est un ÉCHEC : pas de
     mémoire fantôme en base, pas d'unité consommée."""
-    leaves: list[str] = []
-    for key, val in (content or {}).items():
-        if key.startswith("_"):      # _generation_meta, _etat_sections : techniques, pas des sections
-            continue
-        if isinstance(val, dict):
-            leaves.extend(str(v) for v in val.values())
-        elif val is not None:
-            leaves.append(str(val))
-    return not any(
-        v.strip() and not v.strip().startswith("[SECTION À RÉGÉNÉRER")
-        for v in leaves
-    )
+    sections = {cle: valeur for cle, valeur in (content or {}).items() if not cle.startswith("_")}     # _generation_meta… : techniques
+    return not any(texte_utile(texte) for valeur in sections.values() for texte in (valeur.values() if isinstance(valeur, dict) else [valeur]))
 
 
 def _generations_en_cours(db, org_id: str, sauf_projet: str) -> int:
@@ -745,7 +735,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         ouvrages_dpgf = _ouvrages_du_contexte(ctx)
         pipeline_tracker.start_step(project_id, "generating")
         texte, _meta = asyncio.run(MemoireGenerator().refaire_section(
-            part, cle,
+            memoire.content_json, part, cle,
             plan=plan,
             longueur=longueur,
             **_arguments_generateur(ctx, ouvrages_dpgf),

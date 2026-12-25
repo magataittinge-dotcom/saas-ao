@@ -250,7 +250,7 @@ def test_memoire_force_sonnet_46_aucune_reflexion_envoyee(capture, memoire_model
 def _refaire(capture):
     from services.ai.memoire_generator import MemoireGenerator
     capture.texte = json.dumps({"partie_b": {"dechets": "Texte refait."}})
-    texte, _meta = asyncio.run(MemoireGenerator().refaire_section("partie_b", "dechets", **_contexte_memoire()))
+    texte, _meta = asyncio.run(MemoireGenerator().refaire_section({}, "partie_b", "dechets", **_contexte_memoire()))
     assert texte == "Texte refait."
 
 

@@ -167,7 +167,7 @@ def test_assemblage_methode_et_plan_selon_les_donnees():
     assert construire_visuels({}, vide, content_json={"partie_c": {"methodologie": "Texte plat."}}) == []
 
 
-def test_schema_avant_le_gantt_dans_la_methodologie_et_plan_en_B1():
+def test_le_schema_suit_la_methodologie_le_gantt_le_delai_et_le_plan_est_en_B1():
     from services.docx_exporter import build_memoire_docx
     from services.visuels.assemblage import construire_visuels
     cfg = SimpleNamespace(gerant_nom=None, gerant_titre=None, postes_cles=[], materiel="Échafaudage\nBase vie", vehicules="")
@@ -183,13 +183,14 @@ def test_schema_avant_le_gantt_dans_la_methodologie_et_plan_en_B1():
     assert any("svgBlip" in p for p in paras[i_b1:i_b2])                       # le plan est en B.1
     i_c1 = max(i for i, x in enumerate(texte) if "1. Méthodologie détaillée" in x)
     i_c3 = max(i for i, x in enumerate(texte) if "3. Matériels dédiés" in x)
-    images_c1 = [i for i, p in enumerate(paras) if "svgBlip" in p and i_c1 < i < i_c3]
-    assert len(images_c1) == 2                                                # schéma puis Gantt
+    i_c7 = max(i for i, x in enumerate(texte) if "7. Délai de travaux" in x)
+    assert len([i for i, p in enumerate(paras) if "svgBlip" in p and i_c1 < i < i_c3]) == 1            # le schéma
+    assert len([i for i, p in enumerate(paras) if "svgBlip" in p and i > i_c7]) == 1                   # le Gantt, là où se détaille le planning
     legendes = [x for x in texte if x in ("Schéma de la méthodologie", "Planning prévisionnel des travaux")]
     assert legendes == ["Schéma de la méthodologie", "Planning prévisionnel des travaux"]
 
 
-# ── Au plan de l'acheteur : sa section habituelle n'y est pas toujours ────────
+# ── La section d'un visuel n'est pas toujours au plan ─────────────────────────
 
 def _places(*gardees, chapitre={"id": "chap_1", "titre": "Moyens et méthode", "numero": "1"}):
     """Où va chaque visuel d'un mémoire qui ne garde que ces sections."""
@@ -208,7 +209,7 @@ def test_chaque_visuel_va_dans_sa_section_quand_l_acheteur_la_demande():
     assert _places("partie_a.organigramme", "partie_a.references", "partie_b.demarrage", "partie_c.methodologie", "partie_c.effectifs",
                    "partie_c.materiels", "partie_c.delai") == {
         "Organigramme du chantier": "partie_a.organigramme", "Schéma de la méthodologie": "partie_c.methodologie",
-        "Planning prévisionnel des travaux": "partie_c.delai",                 # au plan habituel : à la fin de la méthodologie
+        "Planning prévisionnel des travaux": "partie_c.delai",
         "Moyens humains": "partie_c.effectifs", "Moyens matériels": "partie_c.materiels", "Plan d'installation de chantier": "partie_b.demarrage",
         "Références de l'entreprise": "partie_a.references"}
 
@@ -229,9 +230,12 @@ def test_sinon_il_va_dans_la_plus_proche_ou_il_ne_sort_pas(gardees, places):
     assert _places(*gardees) == places
 
 
-def test_au_plan_habituel_valide_rien_ne_change_de_place():
-    places = _places("partie_a.roles_missions", "partie_c.delai", chapitre=None)
-    assert places["Planning prévisionnel des travaux"] == "partie_c.methodologie" and places["Organigramme du chantier"] == "partie_a.organigramme"
+def test_au_plan_habituel_les_visuels_suivent_aussi_les_parties_gardees():
+    """Un visuel dont la section était retirée du plan ne sortait nulle part."""
+    assert _places("partie_a.roles_missions", "partie_b.respect_planning", chapitre=None) == {
+        "Organigramme du chantier": "partie_a.roles_missions", "Moyens humains": "partie_a.roles_missions",
+        "Planning prévisionnel des travaux": "partie_b.respect_planning"}
+    assert _places("partie_b.dechets", chapitre=None) == {}
 
 
 @needs_soffice

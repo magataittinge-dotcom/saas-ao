@@ -17,9 +17,9 @@ from models.quota_consumption import QuotaConsumption
 from services import memoire_refaire
 from services.ai import appels, modeles
 from services.ai.memoire_generator import MemoireGenerator
-from tests.test_memoire_generator_segments import (
-    _build_side_effect, _FakeStream, _make_org, _run, _subkeys,
-)
+from services.ai.memoire_appels import deja_ecrit
+from tests.capture_memoire import cles_de, segment_de
+from tests.test_memoire_generator_segments import _build_side_effect, _FakeStream, _make_org, _run
 
 PID = "proj-refaire"
 CHEMIN = f"/api/projects/{PID}/memoire/sections/partie_b/dechets"
@@ -43,12 +43,12 @@ async def test_le_prefixe_est_identique_a_celui_de_la_generation(monkeypatch):
     side_effect, calls = _build_side_effect()
     monkeypatch.setattr(gen.client.messages, "stream", side_effect)
     await _run(gen)
-    appel_b = next(k for k in calls["kwargs"] if "« partie_b »" in k["messages"][0]["content"][-1]["text"])
+    appel_b = next(k for k in calls["kwargs"] if segment_de(k["messages"][0]["content"][-1]["text"]) == "partie_b")
 
     gen2 = MemoireGenerator()
     side_effect2, calls2 = _build_side_effect()
     monkeypatch.setattr(gen2.client.messages, "stream", side_effect2)
-    texte, meta = await gen2.refaire_section("partie_b", "dechets", **_refaire_kwargs())
+    texte, meta = await gen2.refaire_section(CONTENU, "partie_b", "dechets", **_refaire_kwargs())
 
     assert len(calls2["kwargs"]) == 1                      # un seul appel
     k = calls2["kwargs"][0]
@@ -58,15 +58,12 @@ async def test_le_prefixe_est_identique_a_celui_de_la_generation(monkeypatch):
     # même modèle, mêmes réglages : le cache de la génération sert encore
     assert {a: v for a, v in k.items() if a != "messages"} == {a: v for a, v in appel_b.items() if a != "messages"}
     assert k["model"] == modeles.modele_pour("MODELE_REDACTION")
-    # la consigne (dernier bloc, non caché) ne nomme que cette sous-section
+    # la consigne (dernier bloc, non caché) ne demande que cette sous-section, le reste du mémoire sous les yeux
     consigne = k["messages"][0]["content"][-1]["text"]
-    assert "- dechets" in consigne
-    for autre in _subkeys("partie_b"):
-        if autre != "dechets":
-            assert f"- {autre}\n" not in consigne and not consigne.rstrip().endswith(f"- {autre}")
-    assert "« partie_a »" not in consigne and "« partie_c »" not in consigne
+    assert cles_de(consigne) == ["partie_b.dechets"]
+    assert "Texte sur la sécurité." in consigne and "Quatre mois." in consigne and "Texte d'origine sur les déchets." not in consigne
     # la sortie : le texte de cette sous-section seule
-    assert texte == "contenu dechets"
+    assert texte == "contenu partie_b.dechets"
     assert meta["segment"] == "partie_b"
 
 
@@ -75,7 +72,7 @@ async def test_une_ligne_jetons_est_au_journal(monkeypatch, capsys):
     gen = MemoireGenerator()
     side_effect, _ = _build_side_effect()
     monkeypatch.setattr(gen.client.messages, "stream", side_effect)
-    await gen.refaire_section("partie_c", "delai", **_refaire_kwargs())
+    await gen.refaire_section(CONTENU, "partie_c", "delai", **_refaire_kwargs())
     sortie = capsys.readouterr().out
     lignes = [l for l in sortie.splitlines() if l.startswith("jetons etape=memoire_refaire_partie_c_delai ")]
     assert len(lignes) == 1 and "modele=" in lignes[0] and "sortie=20" in lignes[0]
@@ -88,7 +85,7 @@ async def test_le_modele_forcé_par_reglage_est_respecte(monkeypatch):
     gen = MemoireGenerator()
     side_effect, calls = _build_side_effect()
     monkeypatch.setattr(gen.client.messages, "stream", side_effect)
-    await gen.refaire_section("partie_a", "historique", **_refaire_kwargs())
+    await gen.refaire_section(CONTENU, "partie_a", "historique", **_refaire_kwargs())
     assert calls["kwargs"][0]["model"] == "claude-sonnet-4-6"
 
 
@@ -99,14 +96,14 @@ async def test_une_sous_section_sans_texte_est_une_erreur(monkeypatch, rendu):
     monkeypatch.setattr(gen.client.messages, "stream",
                         lambda **kw: _FakeStream(json.dumps({"partie_b": {"dechets": rendu}})))
     with pytest.raises(appels.ReponseIllisible):
-        await gen.refaire_section("partie_b", "dechets", **_refaire_kwargs())
+        await gen.refaire_section(CONTENU, "partie_b", "dechets", **_refaire_kwargs())
 
 
 @pytest.mark.asyncio
 async def test_sous_section_inconnue_refusee():
     gen = MemoireGenerator()
     with pytest.raises(ValueError):
-        await gen.refaire_section("partie_b", "inconnue", **_refaire_kwargs())
+        await gen.refaire_section(CONTENU, "partie_b", "inconnue", **_refaire_kwargs())
 
 
 # ── Les routes ────────────────────────────────────────────────────────────────
@@ -162,8 +159,8 @@ def _faux_refaire(monkeypatch, texte="Texte refait sur les déchets.", attente=N
     import routers.memoire as memoire_mod
     appels = []
 
-    async def _faux(self, part, cle, **kwargs):
-        appels.append((part, cle, kwargs))
+    async def _faux(self, contenu, part, cle, **kwargs):
+        appels.append((part, cle, {"contenu": contenu, **kwargs}))
         if attente is not None:
             await asyncio.to_thread(attente.wait, 20)
         if erreur is not None:
@@ -192,6 +189,8 @@ def test_refaire_ne_change_que_la_sous_section(client, db_session, test_org, mon
     # même contexte que la génération : le profil et les variables enregistrés avec le mémoire sont repris
     assert appels[0][0:2] == ("partie_b", "dechets")
     assert appels[0][2]["variables"] == {"nb_ouvriers": 4}
+    # et le mémoire tel qu'il est écrit, auquel la partie refaite se tient
+    assert appels[0][2]["contenu"] == avant
     # le projet est de nouveau disponible, l'étape n'a pas bougé
     db_session.expire_all()
     p = db_session.get(Project, PID)
@@ -293,11 +292,13 @@ def test_estimation_deterministe_depuis_les_jetons_reels(client, db_session, tes
     r = client.get(CHEMIN + "/refaire/estimation")
     assert r.status_code == 200, r.text
     e = r.json()
-    # préfixe réel de la dernière génération : le plus grand préfixe des parties (200 + 80 000), écriture du cache à 125 % de l'entrée (2 $/M)
-    assert e["jetons_prefixe"] == 80200
+    # préfixe réel de la dernière génération : le plus grand préfixe des parties (200 + 80 000), et le reste du mémoire ;
+    # écriture du cache à 125 % de l'entrée (2 $/M)
+    prefixe = 80200 + math.ceil(len(deja_ecrit(CONTENU, "partie_b.dechets")) * memoire_refaire.RATIO_JETONS_PAR_CARACTERE)
+    assert e["jetons_prefixe"] == prefixe > 80200
     assert e["base"] == "reel"
     assert e["modele"] == modeles.modele_pour("MODELE_REDACTION")
-    attendu_usd = (80200 * 2.0 * 1.25 + e["jetons_sortie"] * 10.0) / 1_000_000
+    attendu_usd = (prefixe * 2.0 * 1.25 + e["jetons_sortie"] * 10.0) / 1_000_000
     assert e["cout_usd"] == pytest.approx(attendu_usd, rel=0.02)
     assert 0 < e["cout_eur"] < 1
     # même appel, même résultat

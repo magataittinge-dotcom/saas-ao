@@ -172,7 +172,7 @@ def _faux_refaire(monkeypatch):
     import routers.memoire as memoire_mod
     appels = []
 
-    async def _faux(self, part, cle, **kwargs):
+    async def _faux(self, contenu, part, cle, **kwargs):
         appels.append((part, cle, kwargs))
         return "Texte refait.", {"segment": part}
     monkeypatch.setattr(memoire_mod.MemoireGenerator, "refaire_section", _faux)

@@ -142,7 +142,7 @@ def test_aucune_connexion_n_est_tenue_pendant_que_l_ia_ecrit(client, db_session,
         tenues.append((bool(longueur), engine.pool.checkedout()))
         return {"preambule": "ok", "partie_a": {}, "partie_b": {}, "partie_c": {}}
 
-    async def refaire(self, part, cle, longueur=None, **kwargs):
+    async def refaire(self, contenu, part, cle, longueur=None, **kwargs):
         tenues.append((bool(longueur), engine.pool.checkedout()))
         return "Texte refait.", {}
     monkeypatch.setattr(memoire_mod.MemoireGenerator, "refaire_section", refaire)

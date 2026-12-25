@@ -178,6 +178,14 @@ def texte_de(contenu: Any, section: Section) -> str:
     return texte if isinstance(texte, str) and texte.strip() else ""
 
 
+A_REGENERER = "[SECTION À RÉGÉNÉRER"        # ce que porte une section dont la rédaction a échoué
+
+
+def texte_utile(valeur: Any) -> str:
+    """Un texte rédigé ; vide si ce n'en est pas un, ou si sa rédaction a échoué."""
+    return valeur if isinstance(valeur, str) and valeur.strip() and not valeur.lstrip().startswith(A_REGENERER) else ""
+
+
 # ── Les numéros ───────────────────────────────────────────────────────────────
 
 _ROMAINS = [d + u for d in ("", "X", "XX", "XXX") for u in ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX")][1:]

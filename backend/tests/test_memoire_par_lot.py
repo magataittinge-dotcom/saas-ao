@@ -54,7 +54,7 @@ def ia(ao, test_org, monkeypatch):  # noqa: F811
         _IA.demandes.append(demande)
         return _contenu(demande["selected_lot"])
 
-    async def refaire(self, part, cle, **demande):
+    async def refaire(self, contenu, part, cle, **demande):
         _IA.demandes.append(demande)
         return f"Refait pour le {demande['selected_lot_name']}.", {}
 

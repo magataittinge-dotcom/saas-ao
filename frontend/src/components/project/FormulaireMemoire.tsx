@@ -60,7 +60,7 @@ export default function FormulaireMemoire({
       {/* ── L'essentiel : 2 champs, un bouton ── */}
       <Carte className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <GroupeChamp libelle="Nombre d’ouvriers dédiés" aide="Exemple : 4">
+          <GroupeChamp libelle="Nombre d’ouvriers dédiés" aide="Chefs d’équipe compris. Exemple : 4">
             <ChampNombre
               valeur={Number.isFinite(ouvriers) ? ouvriers : null} min={0}
               onChange={(n) => onVariables({ ...variables, nb_ouvriers: n == null ? '' : String(Math.round(n)) })}

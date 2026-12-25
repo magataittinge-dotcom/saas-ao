@@ -1,8 +1,9 @@
 """Moyens humains et matériels : synoptiques SVG, à partir des seules données saisies.
 
 - humains : les personnes du profil (postes clés + équipe), regroupées par poste, et le
-  nombre d'ouvriers dédiés saisi pour ce mémoire (`nb_ouvriers`) ; le dirigeant n'entre
-  jamais dans l'effectif, mais il figure sur la ligne « Encadrement » du synoptique ;
+  nombre d'ouvriers dédiés saisi pour ce mémoire (`nb_ouvriers`, chefs d'équipe compris) ;
+  le dirigeant n'entre jamais dans l'effectif, mais il figure sur la ligne « Encadrement »
+  du synoptique ;
 - matériels : les lignes des champs libres `materiel`, `vehicules` et `materiel_specifique`.
   La quantité (« 2 camions benne ») et le statut (« location », « en propre ») ne sont lus
   que s'ils sont écrits dans la ligne ; sinon rien n'est affiché.
@@ -105,6 +106,9 @@ def _picto(nom: str, x: float, y: float, c: str) -> str:
 
 # ── Humains ──────────────────────────────────────────────────────────────────
 
+_CHEF_D_EQUIPE = re.compile(r"\bchef(?:fe)?s? d'equipe\b")
+
+
 def cartes_humaines(cfg, team_members, nb_ouvriers) -> list[dict]:
     """[{role, nombre, noms}] : personnes du profil par poste + ouvriers dédiés saisis."""
     par_poste: dict[str, dict] = {}
@@ -121,7 +125,8 @@ def cartes_humaines(cfg, team_members, nb_ouvriers) -> list[dict]:
     except (TypeError, ValueError):
         n = 0
     if 0 < n <= 500:
-        cartes.append({"role": "Ouvriers dédiés au chantier", "nombre": n, "noms": []})
+        chefs = ", chefs d'équipe compris" if any(_CHEF_D_EQUIPE.search(_norme(c["role"])) for c in cartes) else ""
+        cartes.append({"role": f"Ouvriers dédiés au chantier{chefs}", "nombre": n, "noms": []})
     return cartes[:MAX_CARTES_HUMAINS]
 
 

@@ -165,19 +165,14 @@ def reponse_points() -> dict:
 
 
 def reponse_segment(consigne: str) -> dict:
-    """Ce qu'un appel de la rédaction demande, au format exact de sa consigne : le préambule, les sous-sections d'une partie du modèle, ou
-    des parties du plan de l'acheteur (« partie_c.methodologie »), à un seul niveau."""
-    if "UNIQUEMENT le préambule" in consigne:
-        return {"preambule": "Notre entreprise présente ici sa réponse au lot, établie à partir du dossier de consultation."}
-
-    def textes(cles: list[str]) -> dict[str, str]:
-        return {cle: (f"Paragraphe simulé de la sous-section {cle.rpartition('.')[2].replace('_', ' ')}. "
-                      "Les bétons de fondation sont de classe C25/30 ; le planning détaillé est remis sous quinze jours.") for cle in cles}
-
-    longueur = r"(?: — de \d+ à \d+ mots)?$"           # quand le mémoire a une limite de pages
-    if m := re.search(r"UNIQUEMENT la partie « ([^»]+) »", consigne):
-        return {m.group(1): textes(re.findall(r"^  - (\S+)" + longueur, consigne[m.end():consigne.index("Ne génère AUCUNE")], re.M))}
-    return textes(re.findall(r"^  - (partie_[abc]\.\S+)" + longueur, consigne, re.M))
+    """Ce qu'un appel de la rédaction demande, au format exact de sa consigne : la fiche commune et le préambule, ou des parties du plan
+    (« partie_c.methodologie »), avec leur longueur quand le mémoire a une limite de pages."""
+    cles = re.findall(r"^  - (partie_[abc]\.\S+)(?: — de \d+ à \d+ mots)?$", consigne, re.M)
+    if not cles:
+        return {"fiche_commune": "1. CALENDRIER : S1 à S2, installation ; S3 à S10, fondations. 2. ÉQUIPE : quatre ouvriers.",
+                "preambule": "Notre entreprise présente ici sa réponse au lot, établie à partir du dossier de consultation."}
+    return {cle: (f"Paragraphe simulé de la sous-section {cle.rpartition('.')[2].replace('_', ' ')}. "
+                  "Les bétons de fondation sont de classe C25/30 ; le planning détaillé est remis sous quinze jours.") for cle in cles}
 
 
 def repondre(kw: dict) -> tuple[str, str]:
