@@ -162,6 +162,11 @@ def _joindre():
             t.join(timeout=30)
 
 
+def _dans(plan, cle):
+    """Ce que le plan passé au générateur dit d'une section."""
+    return next(p for p in plan if p["sous_cle"] == cle)
+
+
 def _faux_refaire(monkeypatch):
     import routers.memoire as memoire_mod
     appels = []
@@ -179,7 +184,7 @@ def test_refaire_une_partie_ajoutee_reprend_son_titre_du_plan_suivi(client, db_s
     r = client.post(f"/api/projects/{PID}/memoire/sections/partie_c/ajout_1/refaire")
     assert r.status_code == 200, r.text
     _joindre()
-    p = appels[0][2]["plan_partie"]
+    p = _dans(appels[0][2]["plan"], "ajout_1")
     assert p["titre"] == "Suivi de chantier connecté" and p["ajout"] is True
     db_session.expire_all()
     assert db_session.query(MemoireTechnique).first().content_json["partie_c"]["ajout_1"] == "Texte refait."
@@ -191,6 +196,8 @@ def test_refaire_une_partie_inconnue_ou_ajout_absent_du_plan_404(client, db_sess
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_c/ajout_2/refaire").status_code == 404
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_a/ajout_1/refaire").status_code == 404
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_c/zzz/refaire").status_code == 404
+    # une section du modèle que ce mémoire n'a pas gardée : son texte n'aurait de place nulle part
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_c/delai/refaire").status_code == 404
 
 
 def test_refaire_reprend_la_fiche_du_plan_valide(client, db_session, test_org, monkeypatch):
@@ -198,16 +205,55 @@ def test_refaire_reprend_la_fiche_du_plan_valide(client, db_session, test_org, m
     appels = _faux_refaire(monkeypatch)
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
     _joindre()
-    p = appels[0][2]["plan_partie"]
+    p = _dans(appels[0][2]["plan"], "dechets")
     assert p["voulu"] == "Insister sur le tri." and any("ITE d'une école" in l for l in p["lignes"])
 
 
 def test_refaire_sans_plan_comme_avant(client, db_session, test_org, monkeypatch):
+    """Un mémoire écrit sans plan, un dossier sans plan : rien ne dit une partie de plus que le modèle."""
+    _projet(db_session, test_org.id)
+    memoire = db_session.query(MemoireTechnique).one()
+    memoire.content_json = {k: v for k, v in CONTENU.items() if k != "_plan"}
+    db_session.commit()
+    appels = _faux_refaire(monkeypatch)
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
+    _joindre()
+    assert appels[0][2]["plan"] == []
+
+
+def test_refaire_quand_le_plan_n_est_plus_valide_garde_le_titre_du_memoire(client, db_session, test_org, monkeypatch):
     _projet(db_session, test_org.id)
     appels = _faux_refaire(monkeypatch)
     assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
     _joindre()
-    assert appels[0][2]["plan_partie"] is None
+    assert _dans(appels[0][2]["plan"], "dechets") == {
+        "partie": "partie_b", "sous_cle": "dechets", "titre": "Gestion des déchets de chantier", "ajout": False}
+
+
+CHAPITRE = {"id": "att_0000000001", "titre": "Moyens et méthode", "numero": "2"}
+PAR_CHAPITRES = {"parties": [
+    {"partie": "partie_c", "sous_cle": "ajout_1", "titre": "Suivi de chantier connecté", "numero": "2.1", "chapitre": CHAPITRE},
+    {"partie": "partie_b", "sous_cle": "dechets", "titre": "Tri et évacuation", "numero": "2.2", "chapitre": CHAPITRE}]}
+
+
+def test_refaire_dans_un_memoire_par_chapitres_garde_sa_place(client, db_session, test_org, monkeypatch):
+    """Le dossier est revenu depuis au plan habituel : le mémoire garde ses chapitres, la fiche d'aujourd'hui sert quand même."""
+    _projet(db_session, test_org.id, plan=_plan_stocke())
+    memoire = db_session.query(MemoireTechnique).one()
+    memoire.content_json = {**CONTENU, "_plan": PAR_CHAPITRES}
+    db_session.commit()
+    appels = _faux_refaire(monkeypatch)
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_b/dechets/refaire").status_code == 200
+    _joindre()
+    plan = appels[0][2]["plan"]
+    assert [(p["numero"], p["titre"], p["chapitre"]["titre"]) for p in plan] == [
+        ("2.1", "Suivi de chantier connecté", "Moyens et méthode"), ("2.2", "Tri et évacuation", "Moyens et méthode")]
+    assert _dans(plan, "dechets")["voulu"] == "Insister sur le tri."
+    db_session.expire_all()
+    contenu = db_session.query(MemoireTechnique).one().content_json
+    assert contenu["partie_b"]["dechets"] == "Texte refait." and contenu["_plan"] == PAR_CHAPITRES
+    # une section que ce mémoire n'a pas
+    assert client.post(f"/api/projects/{PID}/memoire/sections/partie_a/historique/refaire").status_code == 404
 
 
 def test_l_enregistrement_de_l_editeur_ne_remplace_jamais_le_plan_suivi(client, db_session, test_org):
@@ -258,6 +304,18 @@ def test_le_job_passe_le_plan_valide_au_generateur(client, db_session, test_org,
     assert recus["plan"] is not None
     assert [p["sous_cle"] for p in recus["plan"] if p["partie"] == "partie_c"][-1] == "ajout_1"
     assert any(p["titre"] == "Gestion des déchets de chantier" for p in recus["plan"])
+
+
+def test_le_job_passe_le_plan_de_l_acheteur_que_personne_n_a_valide(client, db_session, test_org, monkeypatch):
+    """Un mémoire hors du cadre demandé peut faire rejeter l'offre : il est suivi sans attendre un clic."""
+    _projet(db_session, test_org.id)
+    db_session.query(MemoireTechnique).delete()
+    db_session.add(ProjectDocument(project_id=PID, type="cadre_reponse", file_url="x", file_name="Cadre.docx",
+                                   extracted_text="CADRE DE RÉPONSE\n1 – Mode opératoire\n2 – Moyens humains\n3 – Planning\n"))
+    db_session.commit()
+    plan = _lancer_la_generation(client, monkeypatch)["plan"]
+    assert list(dict.fromkeys((p["chapitre"]["numero"], p["chapitre"]["titre"]) for p in plan)) == [
+        ("1", "Mode opératoire"), ("2", "Moyens humains"), ("3", "Planning")]
 
 
 def test_le_job_sans_plan_valide_n_envoie_aucun_plan(client, db_session, test_org, monkeypatch):

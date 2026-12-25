@@ -247,11 +247,10 @@ def valider(parties: list[dict]) -> list[dict]:
 
 # ── Vue pour l'écran ──────────────────────────────────────────────────────────
 
-def _demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], dict[str, list[dict]]]:
+def demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], dict[str, list[dict]]]:
     """Ce que le dossier annonce : par identifiant, et par partie du plan qui le traite (celle qui porte l'annonce, sinon celle du
     même sujet). Une rubrique devenue chapitre n'est dite que par son chapitre."""
-    lues = [x for a in attendues for x in (a, *a.get("sous", ()))]
-    par_id = {a["id"]: {"id": a["id"], "libelle": a["libelle"], "source": a["source"]} for a in lues}
+    par_id = {x["id"]: x for a in attendues for x in (a, *a.get("sous", ()))}
     par_partie = {p["cle"]: [par_id[p["attendue"]]] for p in plan if p.get("attendue") in par_id}
     dites = {p.get("attendue") for p in plan} | set(chapitres_du_plan(plan))
     retirees = {p["cle"]: p["retiree"] for p in plan}
@@ -265,14 +264,19 @@ def _demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict],
     return par_id, par_partie
 
 
+def _dite(demande: dict | None) -> dict | None:
+    """Une demande de l'acheteur, à l'écran : ses mots et l'endroit où il les écrit."""
+    return demande and {k: demande[k] for k in ("id", "libelle", "source")}
+
+
 def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: dict | None) -> dict:
     """Le plan enrichi pour l'écran : sous-critères servis par partie, parties et chapitres annoncés par le dossier (avec leur
     source), « À couvrir », résumé. Tout est recalculé ; rien de cela n'est enregistré."""
     rattachement = rattacher_criteres(plan, criteres)
-    par_id, annoncees = _demandes(plan, attendues)
+    par_id, annoncees = demandes(plan, attendues)
     parties = []
     for p in plan:
-        propres = annoncees.get(p["cle"], [])
+        propres = [_dite(a) for a in annoncees.get(p["cle"], [])]
         parties.append({
             **p,
             "chapitre": p.get("chapitre"),
@@ -285,7 +289,7 @@ def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: di
     fiches = sum(1 for p in gardees if fiche_remplie(p.get("fiche")))
     return {
         "parties": parties,
-        "chapitres": [{"id": identifiant, "titre": titre, "demande": par_id.get(identifiant)}
+        "chapitres": [{"id": identifiant, "titre": titre, "demande": _dite(par_id.get(identifiant))}
                       for identifiant, titre in chapitres_du_plan(plan).items()],
         "a_couvrir": rattachement["a_couvrir"],
         "resume": {

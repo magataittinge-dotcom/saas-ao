@@ -15,6 +15,7 @@ from models.depot_entreprise import CoutIA
 from models.project import ProjectDocument
 from services import additifs, garde_cout, jetons
 from services.ai import appels, dce_analyzer, memoire_generator, memoire_importer, modeles
+from services.ai.memoire_appels import PREAMBULE, Appel
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROLE = "MODELE_ANALYSE_FIN"
@@ -361,23 +362,30 @@ def test_aucun_autre_fichier_ne_parle_au_modele():
 
 # ── Le mémoire, l'import, les coûts inscrits ─────────────────────────────────
 
-@pytest.mark.parametrize("cle,parties,inutile,utile", [
-    ("partie_c", ["delai", "gpa"], "Je ne sais pas.", '{"delai": "Huit semaines."}'),
-    ("partie_c", ["delai"], '{"planning": "Huit semaines."}', '{"partie_c": {"delai": "Huit semaines."}}'),
-    ("partie_c", ["delai"], '{"delai": " "}', '{"delai": "Huit semaines."}'),
-    ("preambule", None, '{"introduction": "Bonjour."}', '{"preambule": "Bonjour."}')])
-def test_une_partie_du_memoire_qui_n_est_pas_celle_demandee_est_redemandee(service, monkeypatch, cle, parties, inutile, utile):
+def rediger(appel):
+    return memoire_generator.MemoireGenerator()._appeler(
+        memoire_generator._PromptMemoire("Compétences.", "Entreprise.", "DCE.", None), appel)
+
+
+@pytest.mark.parametrize("sections,inutile,utile,lu", [
+    (("partie_c.delai", "partie_c.gpa"), "Je ne sais pas.", '{"delai": "Huit semaines."}', {"partie_c.delai": "Huit semaines."}),
+    (("partie_c.delai",), '{"planning": "Huit semaines."}', '{"partie_c": {"delai": "Huit semaines."}}', {"partie_c.delai": "Huit semaines."}),
+    (("partie_c.delai",), '{"delai": " "}', '{"delai": "Huit semaines."}', {"partie_c.delai": "Huit semaines."}),
+    (("partie_c.delai",), '{"delai": ["Huit", "semaines"]}', '{"partie_c.delai": "Huit semaines."}', {"partie_c.delai": "Huit semaines."}),
+    ((PREAMBULE,), '{"introduction": "Bonjour."}', '{"preambule": "Bonjour."}', {"preambule": "Bonjour."}),
+    ((PREAMBULE,), '```json\n{"introduction": "Bonjour."}\n```', '{"preambule": "Bonjour."}', {"preambule": "Bonjour."})])
+def test_une_partie_du_memoire_qui_n_est_pas_celle_demandee_est_redemandee(service, monkeypatch, sections, inutile, utile, lu):
     monkeypatch.setenv(modeles.ROLE_REDACTION, RECENT)
     service.reponses = [dit(inutile), dit(utile)]
-    ecrit, meta = memoire_generator.MemoireGenerator()._sync_call_segment("Compétences.", "Entreprise.", "DCE.", cle, parties)
-    assert (ecrit, meta["model"], len(service.demandes)) == (json.loads(utile), ANCIEN, 2)
+    ecrit, meta = rediger(Appel("essai", sections, "Écris."))
+    assert (ecrit, meta["model"], len(service.demandes)) == (lu, ANCIEN, 2)
 
 
 def test_un_preambule_ecrit_en_clair_est_garde(service, monkeypatch):
     monkeypatch.setenv(modeles.ROLE_REDACTION, RECENT)
     service.reponses = [dit("Notre entreprise répond.")]
-    lu, meta = memoire_generator.MemoireGenerator()._sync_call_segment("Compétences.", "Entreprise.", "DCE.", "preambule", None)
-    assert (lu, meta["raw_fallback"], meta["model"]) == ({}, "Notre entreprise répond.", RECENT)
+    lu, meta = rediger(Appel(PREAMBULE, (PREAMBULE,), "Écris."))
+    assert (lu, meta["model"]) == ({"preambule": "Notre entreprise répond."}, RECENT)
 
 
 def test_un_ancien_memoire_lu_en_vain_est_redemande(service):

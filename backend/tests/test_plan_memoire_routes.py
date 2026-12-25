@@ -116,6 +116,7 @@ def test_le_cadre_de_l_acheteur_donne_les_chapitres(client, db_session, test_org
     assert c["plan_acheteur"]["chapitres"] == 3
     assert c["plan_acheteur"]["source"].items() >= {"type": "cadre", "document": "Cadre mémoire.docx"}.items()
     assert c["chapitres"][0]["demande"]["source"]["extrait"] == "1 – Mode opératoire"
+    assert set(c["chapitres"][0]["demande"]) == {"id", "libelle", "source"}              # le reste ne sert qu'à la rédaction
     # enregistré tel quel, relu tel quel, puis validé
     assert client.put(URL, json=_corps(c["parties"])).json()["version"] == 1
     relu = client.get(URL)

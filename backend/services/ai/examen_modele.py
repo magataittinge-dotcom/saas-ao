@@ -22,7 +22,8 @@ from services.ai import examen_dossier as dossier
 from services.ai.dce_analyzer import ROLE_PASSE_1, ROLE_PASSE_2, DCEAnalyzer, _build_dce_skills, entete_du_lot
 from services.ai.examen_dossier import Point
 from services.ai.excerpt_anchor import _normalize, anchor_excerpt
-from services.ai.memoire_generator import MemoireGenerator, _sections_lues
+from services.ai.memoire_appels import appel_du_modele
+from services.ai.memoire_generator import MemoireGenerator
 from services.ai.prompts import DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 
 EN_PARALLELE = 4
@@ -122,13 +123,11 @@ def _rediger() -> tuple[list[str], list[str]]:
     demande = redacteur._construire_prompt(
         dossier.ENTREPRISE, None, dossier.OBJET, dossier.ACHETEUR, dossier.LOT, pieces, list(dossier.EXIGENCES_DU_MEMOIRE), [], {},
         criteres_jugement=dossier.CRITERES, selected_lot="lot2", raison_sociale=dossier.RAISON_SOCIALE)
-    cles = list(dossier.SECTIONS)
-    rendu, meta = redacteur._sync_call_segment(demande.stable_skills_block, demande.org_block_text, demande.dynamic_block,
-                                               dossier.PARTIE, cles, etiquette_journal="examen_memoire")
-    sections = {cle: str(texte) for cle, texte in _sections_lues(rendu, dossier.PARTIE, cles).items()}
+    textes, meta = redacteur._appeler(demande, appel_du_modele(dossier.PARTIE, dossier.SECTIONS), etape="examen_memoire")
+    sections = {cle: textes.get(f"{dossier.PARTIE}.{cle}", "") for cle in dossier.SECTIONS}
     ecrit = _simple(" ".join(sections.values()))
-    fautes = [f"la section « {cle} » n'est pas écrite, ou en quelques mots" for cle in cles
-              if len(sections.get(cle, "").split()) < dossier.MOTS_PAR_SECTION]
+    fautes = [f"la section « {cle} » n'est pas écrite, ou en quelques mots" for cle, texte in sections.items()
+              if len(texte.split()) < dossier.MOTS_PAR_SECTION]
     fautes += [f"elle invente {i.dit}" for i in dossier.INVENTIONS if re.search(i.cherche, ecrit)]
     fautes += [f"elle cite le DTU {numero}, absent du dossier" for numero in
                demande.regle.garde_contenu({dossier.PARTIE: sections})["retires"]]

@@ -34,6 +34,8 @@ from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.document_tagger import get_documents_for_lot
 from services.pieces_recues import pieces_recues
+from services.plan_dossier import plan_de_la_redaction
+from services.structure_memoire import MODELE, parties_suivies, plan_redige
 
 
 def _ids_des_lots(project) -> list:
@@ -305,33 +307,6 @@ def _generations_en_cours(db, org_id: str, sauf_projet: str) -> int:
             .count())
 
 
-def _plan_valide(db, project, org_id: str, memoire_cfg, lot: str) -> list[dict] | None:
-    """B3 — le plan VALIDÉ du dossier pour ce lot, tel que le générateur le lit, ou None (aucun plan, plan non
-    validé, plan illisible : le mémoire est alors rédigé comme avant le plan). Références et équipe : seulement celles
-    de l'organisation (un identifiant étranger n'est jamais lu)."""
-    from models.plan_memoire import PlanMemoire
-    from services import plan_fiches, plan_memoire as service
-    ligne = (db.query(PlanMemoire)
-             .filter(PlanMemoire.project_id == project.id, PlanMemoire.organization_id == org_id,
-                     PlanMemoire.lot == lot)
-             .first())
-    if ligne is None or ligne.valide_le is None:
-        return None
-    try:
-        plan = service.valider(list(ligne.parties or []))
-    except (ValueError, TypeError, AttributeError):
-        logger.warning("Plan du mémoire illisible pour %s : ignoré", project.id)
-        return None
-    refs = {r.id: r for r in db.query(Reference).filter(
-        Reference.organization_id == org_id, Reference.is_reference == True,  # noqa: E712
-        Reference.deleted_at.is_(None)).all()}
-    equipe = {m.id: m for m in db.query(TeamMember).filter(TeamMember.organization_id == org_id).all()}
-    liste = (getattr(memoire_cfg, "materiel_liste", None) or []) if memoire_cfg else []
-    materiel = {str(l.get("designation") or "").strip()[:160] for l in liste if isinstance(l, dict)}
-    rattachement = service.rattacher_criteres(plan, project.criteres_jugement)
-    return plan_fiches.pour_generation(plan, rattachement, refs, equipe, materiel) or None
-
-
 def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: list | None, lot: str) -> dict:
     """Tout ce que le générateur lit en base pour construire le préfixe du mémoire de ce lot.
 
@@ -381,7 +356,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         reglementaire_block = build_reglementaire_block(db, compliance_items)
 
     return {
-        "plan": _plan_valide(db, project, org_id, memoire_cfg, lot),
+        "plan": plan_de_la_redaction(db, project, lot, compliance_items),
         "organization": org, "memoire_config": memoire_cfg, "tous_les_docs": all_docs, "docs": docs,
         "references": refs, "compliance_items": compliance_items,
         "reference_template_text": ref_template_text, "reglementaire_block": reglementaire_block,
@@ -570,18 +545,11 @@ def _run_memoire_job_corps(
 
 
 def _section_connue(part: str, cle: str, contenu: dict | None = None) -> None:
-    """404 si ``part.cle`` n'est pas une des 25 sous-sections rédigées du mémoire (jamais le préambule) ni une partie
-    ajoutée par le patron dans le plan suivi de ce mémoire (``ajout_<n>``, présente dans ``_plan``)."""
-    from services.ai.memoire_generator import _MEMOIRE_SEGMENTS
-    sous = dict(_MEMOIRE_SEGMENTS).get(part)
-    if sous and cle in sous:
-        return
-    plan = (contenu or {}).get("_plan") if isinstance(contenu, dict) else None
-    suivies = plan.get("parties") if isinstance(plan, dict) else None
-    if isinstance(suivies, list) and any(isinstance(p, dict) and p.get("partie") == part and p.get("sous_cle") == cle
-                                         and cle.startswith("ajout_") for p in suivies):
-        return
-    raise HTTPException(status_code=404, detail="Partie du mémoire inconnue")
+    """404 si ``part.cle`` n'est pas une section de ce mémoire (jamais le préambule) : celles du plan qu'il a suivi, à défaut
+    les 25 du modèle."""
+    suivies = parties_suivies(contenu)
+    if not (any(p["partie"] == part and p["sous_cle"] == cle for p in suivies) if suivies else cle in dict(MODELE.get(part, ()))):
+        raise HTTPException(status_code=404, detail="Partie du mémoire inconnue")
 
 
 def _memoire_de_la_partie(db, project, lot: str | None, part: str, cle: str, *, verrouille: bool = False):
@@ -752,21 +720,11 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         contenu_actuel = memoire.content_json
         db.close()
 
-        # B3 — la fiche de la partie (plan validé), ou à défaut son titre dans le plan suivi (partie ajoutée) ;
-        # sans plan, « Refaire » est celui d'avant.
-        plan_partie = next((p for p in (ctx["plan"] or []) if p["partie"] == part and p["sous_cle"] == cle), None)
-        if plan_partie is None and cle.startswith("ajout_"):
-            suivi = next((p for p in ((contenu_actuel or {}).get("_plan") or {}).get("parties", [])
-                          if isinstance(p, dict) and p.get("partie") == part and p.get("sous_cle") == cle), None)
-            if suivi:
-                plan_partie = {"partie": part, "sous_cle": cle, "titre": suivi.get("titre") or cle, "ajout": True,
-                               "criteres": [], "lignes": [], "voulu": ""}
-
         ouvrages_dpgf = _ouvrages_du_contexte(ctx)
         pipeline_tracker.start_step(project_id, "generating")
         texte, _meta = asyncio.run(MemoireGenerator().refaire_section(
             part, cle,
-            plan_partie=plan_partie,
+            plan=plan_redige(contenu_actuel, ctx["plan"]),       # le plan qu'il a suivi, même si le dossier en a un autre depuis
             **_arguments_generateur(ctx, ouvrages_dpgf),
             variables=stockees,
             project_id=project_id,
@@ -885,7 +843,6 @@ async def rewrite_passage_endpoint(
 
 def _membres_equipe(db, org_id):
     """Membres de l'équipe de l'organisation (seconde source de l'organigramme)."""
-    from models.team_member import TeamMember
     return db.query(TeamMember).filter(TeamMember.organization_id == org_id).all()
 
 

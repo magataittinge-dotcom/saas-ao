@@ -1,0 +1,108 @@
+"""Le plan que suit la rédaction (services/plan_dossier.py) : celui que l'écran du plan montre, tant qu'il compte. Sans IA ; données inventées.
+Ce que l'écran montre, et quelle pièce donne le plan : test_plan_memoire_routes.py."""
+import pytest
+
+from models.organization import Organization
+from models.plan_memoire import PlanMemoire
+from models.project import Project
+from services.exigences import exigences_pour_memoire
+from services.plan_dossier import plan_de_la_redaction
+from tests.test_plan_memoire_routes import (  # noqa: F401 — un dossier dont le règlement ne donne pas de plan, et des pièces qui en donnent un
+    CADRE, PID, RC_TROIS, URL, _corps, _pas_de_limite, _piece, _projet,
+)
+
+
+def _suivi(db, lot="lot1"):
+    db.expire_all()
+    projet = db.query(Project).filter(Project.id == PID).one()
+    return plan_de_la_redaction(db, projet, lot, exigences_pour_memoire(db, projet, lot))
+
+
+def _parties(plan):
+    return [(f"{p['partie']}.{p['sous_cle']}", p["titre"], p["chapitre"]["titre"]) for p in plan]
+
+
+def _a_l_ecran(client, suffixe=""):
+    return [(p["cle"], p["titre"], p["chapitre"]["titre"]) for p in client.get(URL + suffixe).json()["parties"] if not p["retiree"]]
+
+
+@pytest.fixture
+def dossier(db_session, test_org):
+    _projet(db_session, test_org.id)
+    return db_session
+
+
+@pytest.fixture
+def avec_cadre(dossier):
+    _piece(dossier, "cadre_reponse", "Cadre.docx", CADRE)
+    return dossier
+
+
+def test_sans_rien_enregistrer_la_redaction_suit_le_plan_que_l_ecran_montre(client, avec_cadre):
+    plan = _suivi(avec_cadre)
+    assert _parties(plan) == _a_l_ecran(client) and [p["chapitre"]["numero"] for p in plan][::len(plan) - 1] == ["1", "3"]
+    # les mots de l'acheteur, que l'écran ne montre pas entiers
+    assert plan[0]["chapitre"]["demande"]["details"].startswith("Décrivez votre méthode.\n- Analyse des contraintes du site")
+
+
+def test_l_acheteur_ne_donne_pas_de_plan_le_modele_entier_est_redige(dossier):
+    assert _suivi(dossier) is None
+
+
+def test_un_plan_par_chapitres_modifie_est_suivi_sans_attendre_sa_validation(client, avec_cadre):
+    corps = _corps(client.get(URL).json()["parties"])
+    corps["parties"] = corps["parties"][::-1]
+    corps["parties"].insert(0, {"cle": "partie_a.ajout_40", "titre": "Nos labels", "chapitre": {"id": "chap_1", "titre": "Nos engagements"}})
+    assert client.put(URL, json=corps).json()["valide"] is False
+    plan = _suivi(avec_cadre)
+    assert _parties(plan) == _a_l_ecran(client) and _parties(plan)[0] == ("partie_a.ajout_40", "Nos labels", "Nos engagements")
+    assert client.post(URL + "/valider").json()["valide"] is True and _suivi(avec_cadre) == plan
+
+
+def test_le_plan_habituel_choisi_malgre_celui_de_l_acheteur(client, avec_cadre):
+    """Un choix de l'entreprise : jamais défait. Non validé, il ne change rien au modèle, comme avant."""
+    habituel = client.get(URL + "?modele=habituel").json()["parties"]
+    client.put(URL, json=_corps(habituel))
+    assert _suivi(avec_cadre) is None
+    client.post(URL + "/valider")
+    plan = _suivi(avec_cadre)
+    assert [f"{p['partie']}.{p['sous_cle']}" for p in plan] == [p["cle"] for p in habituel if not p["retiree"]]
+    assert not any("chapitre" in p or "numero" in p for p in plan)
+
+
+@pytest.mark.parametrize("parties", [[], [{"cle": "partie_z.delai"}], ["texte"], [None], {"cle": "partie_a.historique"}])
+def test_un_plan_enregistre_illisible_ne_compte_pas(client, avec_cadre, test_org, caplog, parties):
+    attendu = _suivi(avec_cadre)
+    avec_cadre.add(PlanMemoire(project_id=PID, organization_id=test_org.id, lot="lot1", parties=parties, version=1))
+    avec_cadre.commit()
+    assert _suivi(avec_cadre) == attendu and attendu
+    assert [r.getMessage() for r in caplog.records if "illisible" in r.getMessage()] == [f"Plan du mémoire illisible pour {PID} : ignoré"]
+
+
+def test_ni_le_plan_d_une_autre_organisation_ni_celui_d_un_autre_lot(client, avec_cadre, test_org):
+    attendu = _suivi(avec_cadre)
+    autre = [{"cle": "partie_a.historique", "titre": "Espion", "chapitre": {"id": "chap_1", "titre": "Ailleurs"}}]
+    avec_cadre.add(Organization(id="org-autre", name="Autre BTP"))
+    avec_cadre.add(PlanMemoire(project_id=PID, organization_id="org-autre", lot="lot1", parties=autre, version=1))
+    avec_cadre.add(PlanMemoire(project_id=PID, organization_id=test_org.id, lot="lot9", parties=autre, version=1))
+    avec_cadre.commit()
+    assert _suivi(avec_cadre) == attendu
+    assert _parties(_suivi(avec_cadre, "lot9")) == [("partie_a.historique", "Espion", "Ailleurs")]
+
+
+def test_chaque_lot_suit_le_cadre_du_sien(client, avec_cadre):
+    avec_cadre.query(Project).filter(Project.id == PID).update({"lots_detectes": [{"id": "lot1"}, {"id": "lot2"}]})
+    _piece(avec_cadre, "cadre_reponse", "Cadre lot 2.docx", CADRE.replace("Planning", "Qualité"), ["2"])
+    assert _suivi(avec_cadre)[-1]["chapitre"]["titre"] == "Planning" and _suivi(avec_cadre, "lot2")[-1]["chapitre"]["titre"] == "Qualité"
+
+
+def test_ce_qu_une_autre_piece_demande_va_a_la_partie_qui_le_traite(avec_cadre):
+    """Le cadre donne le plan ; le cahier des charges demande une note de plus : la rédaction la reçoit dans les mots de l'acheteur."""
+    _piece(avec_cadre, "cctp", "CCTP.pdf", "Le mémoire technique comprendra :\n- les moyens humains affectés, avec leurs habilitations ;\n- le planning.\n")
+    demandes = [d["details"] or d["libelle"] for p in _suivi(avec_cadre) for d in p["demandes"]]
+    assert any("habilitations" in d for d in demandes)
+
+
+def test_un_reglement_qui_annonce_les_parties_donne_aussi_le_plan(dossier):
+    _piece(dossier, "rc", "RC 2.pdf", RC_TROIS)
+    assert list(dict.fromkeys(p["chapitre"]["titre"] for p in _suivi(dossier))) == ["Méthodologie", "Références", "Planning"]

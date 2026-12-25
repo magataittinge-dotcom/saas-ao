@@ -92,6 +92,49 @@ def chapitre_de(partie: dict) -> dict | None:
     return chapitre if entier else None
 
 
+def parties_par_chapitres(contenu: Any) -> list[dict] | None:
+    """De même, quand elles sont rangées dans les chapitres de l'acheteur ; None au plan habituel."""
+    suivies = parties_suivies(contenu)
+    return suivies if suivies and all(chapitre_de(p) for p in suivies) else None
+
+
+def plan_range(plan: list[dict]) -> dict:
+    """Le plan suivi, tel qu'il se range avec le mémoire (``_plan``) : l'export, le sommaire et « Refaire » y lisent les titres, l'ordre et
+    les numéros, même si le plan du dossier change ensuite."""
+    parties = []
+    for p in plan:
+        rangee = {k: p[k] for k in ("partie", "sous_cle", "titre")}
+        if chapitre := chapitre_de(p):
+            rangee.update(numero=p["numero"], chapitre={k: chapitre[k] for k in ("id", "titre", "numero")})
+        parties.append(rangee)
+    return {"parties": parties}
+
+
+def plan_redige(contenu: Any, plan: list[dict] | None) -> list[dict]:
+    """Le plan d'un mémoire déjà écrit, pour en refaire une partie à sa place et sous son titre.
+
+    ``plan`` : celui du dossier aujourd'hui (``plan_fiches.pour_generation``), pour ce qu'il dit de ces parties (fiche, sous-critères,
+    demandes de l'acheteur), même si l'entreprise en a changé l'ordre, les titres ou les chapitres. Il vaut aussi, sans ses chapitres,
+    pour un mémoire écrit sans plan."""
+    dites = {(p["partie"], p["sous_cle"]): {k: v for k, v in p.items() if k not in ("chapitre", "numero")} for p in plan or ()}
+    demandes = {p["chapitre"]["id"]: p["chapitre"].get("demande") for p in plan or () if p.get("chapitre")}
+    suivies = parties_suivies(contenu)
+    if suivies is None:
+        return [p for p in dites.values() if not p.get("ajout")]
+    par_chapitres = parties_par_chapitres(contenu) is not None
+    sortie = []
+    for p in suivies:
+        rangee = {k: p[k] for k in ("partie", "sous_cle", "titre")}
+        ajout = p["sous_cle"].startswith("ajout_")
+        dite = dites.get((p["partie"], p["sous_cle"])) or {}
+        if ajout and dite.get("titre") != p["titre"]:
+            dite = {}                       # ce numéro d'ajout est celui d'une autre partie dans le plan d'aujourd'hui
+        if par_chapitres:
+            rangee.update(numero=p["numero"], chapitre={**p["chapitre"], "demande": demandes.get(p["chapitre"]["id"])})
+        sortie.append({**dite, **rangee, "ajout": ajout})
+    return sortie
+
+
 def _partie_habituelle(partie: str, suivies: list[dict] | None) -> Chapitre:
     titres = MODELE[partie] if suivies is None else [(p["sous_cle"], p["titre"]) for p in suivies if p["partie"] == partie]
     sections = []
@@ -117,9 +160,9 @@ def _chapitres_de_l_acheteur(suivies: list[dict]) -> list[Chapitre]:
 
 def chapitres_du_memoire(contenu: Any) -> list[Chapitre]:
     """Les chapitres d'un mémoire et leurs sections, rédigées ou non, dans l'ordre du document (sans le préambule)."""
-    suivies = parties_suivies(contenu)
-    if suivies and all(chapitre_de(p) for p in suivies):
+    if suivies := parties_par_chapitres(contenu):
         return _chapitres_de_l_acheteur(suivies)
+    suivies = parties_suivies(contenu)
     return [_partie_habituelle(partie, suivies) for partie in MODELE]
 
 

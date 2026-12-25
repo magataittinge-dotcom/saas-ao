@@ -4,6 +4,7 @@ Aucun appel réel : le client Anthropic est simulé (générateur) ou le génér
 Textes et entreprises inventés."""
 import asyncio
 import json
+import math
 import threading
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
+from services import memoire_refaire
 from services.ai import appels, modeles
 from services.ai.memoire_generator import MemoireGenerator
 from tests.test_memoire_generator_segments import (
@@ -300,6 +302,17 @@ def test_estimation_deterministe_depuis_les_jetons_reels(client, db_session, tes
     assert 0 < e["cout_eur"] < 1
     # même appel, même résultat
     assert client.get(CHEMIN + "/refaire/estimation").json() == e
+
+
+@pytest.mark.parametrize("sections, ratio", [
+    (["partie_a.historique", "partie_b.dechets"], 9000 / 10000), (["partie_b.securite"], memoire_refaire.RATIO_JETONS_PAR_CARACTERE),
+    (5, memoire_refaire.RATIO_JETONS_PAR_CARACTERE)])
+def test_l_estimation_prend_la_mesure_de_l_appel_qui_a_ecrit_la_section(sections, ratio):
+    """Au plan de l'acheteur, un appel écrit des sections de plusieurs parties du modèle et n'en porte pas le nom."""
+    contenu = {"partie_b": {"dechets": "Tri. " * 2_000}, "_generation_meta": {"segments": [
+        {"segment": "chapitres_1", "sections": sections, "input_tokens": 80000, "output_tokens": 9000, "chars": 10000}]}}
+    e = memoire_refaire.estimer(contenu, "partie_b", "dechets", modeles.modele_pour("MODELE_REDACTION"))
+    assert e["jetons_sortie"] == math.ceil(10_000 * ratio) and e["base"] == "reel"
 
 
 def test_estimation_sans_jetons_enregistres_prend_la_valeur_typique(client, db_session, test_org):

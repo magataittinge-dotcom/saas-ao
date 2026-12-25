@@ -14,11 +14,13 @@ Le texte libre n'est jamais une consigne : voir ``bloc_notes`` (délimité, nett
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from services.memoire_criteres import _COURANTES, _racines, _racines_precises, _est_prix
 from services.nom_client import nom_du_client
-from services.plan_memoire import _theme_de
+from services.plan_memoire import _theme_de, chapitres_du_plan, demandes
+from services.structure_memoire import numeroter
 
 MAX_EXIGENCES = 8
 MAX_REFERENCES = 35
@@ -151,19 +153,31 @@ def lignes_de_la_fiche(fiche: dict | None, references: dict[str, Any], equipe: d
 
 
 def pour_generation(plan: list[dict], rattachement: dict, references: dict[str, Any], equipe: dict[str, Any],
-                    materiel: set[str]) -> list[dict]:
-    """Le plan validé tel que le générateur le lit : les parties GARDÉES, dans l'ordre, avec titre, sous-critères servis
-    (hors prix, par le thème), lignes de la fiche et ligne libre. ``rattachement`` : ``rattacher_criteres(plan, …)``."""
+                    materiel: set[str], attendues: Iterable[dict] = ()) -> list[dict]:
+    """Le plan tel que la rédaction le lit : les parties GARDÉES, dans l'ordre, avec titre, sous-critères servis (hors prix, par le
+    thème), lignes de la fiche, ligne libre et ce que le dossier demande pour elles, dans les mots de l'acheteur. Au plan de
+    l'acheteur, chacune porte aussi son numéro et son chapitre, avec ce qu'il y demande.
+
+    ``rattachement`` : ``rattacher_criteres(plan, …)`` ; ``attendues`` : ``parties_annoncees.parties_des_listes``."""
+    par_id, par_partie = demandes(plan, list(attendues))
+
+    def mots(demande: dict | None) -> dict | None:
+        return demande and {k: demande[k] for k in ("libelle", "details")}
+
     sortie = []
     for p in plan:
         if p.get("retiree"):
             continue
         fiche = p.get("fiche") or {}
-        sortie.append({
+        partie = {
             "partie": p["partie"], "sous_cle": p["cle"].split(".", 1)[1], "titre": p["titre"],
             "ajout": ".ajout_" in p["cle"],
             "criteres": [{"nom": s["nom"], "poids": s["poids"]} for s in rattachement["par_partie"].get(p["cle"], [])],
             "lignes": lignes_de_la_fiche(fiche, references, equipe, materiel),
             "voulu": texte_libre_propre(fiche.get("voulu")),
-        })
-    return sortie
+            "demandes": [mots(d) for d in par_partie.get(p["cle"], [])],
+        }
+        if chapitre := p.get("chapitre"):
+            partie.update(attendue=p.get("attendue"), chapitre={**chapitre, "demande": mots(par_id.get(chapitre["id"]))})
+        sortie.append(partie)
+    return numeroter(sortie, {i: d["numero"] for i, d in par_id.items()}) if chapitres_du_plan(plan) else sortie

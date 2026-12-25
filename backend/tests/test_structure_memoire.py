@@ -62,6 +62,83 @@ def test_les_chapitres_sont_ceux_de_l_ecran():
             for c in sm.chapitres_du_memoire(lu["contenu"])] == lu["chapitres"]
 
 
+# ── Le plan rangé avec le mémoire ─────────────────────────────────────────────
+
+def _du_dossier(parties, **plus):
+    """Le plan tel que la rédaction le reçoit (``plan_fiches.pour_generation``) : numéroté, avec ce que l'acheteur et l'entreprise en disent."""
+    dites = [{**p, "ajout": p["sous_cle"].startswith("ajout_"), "criteres": [], "lignes": [f"Fiche de {p['sous_cle']}."], "voulu": "", "demandes": [],
+              "chapitre": {**p["chapitre"], "demande": {"libelle": p["chapitre"]["titre"], "details": f"Mots du chapitre {p['chapitre']['id']}."}}}
+             for p in parties]
+    return sm.numeroter(dites, NUMEROS)
+
+
+def test_le_plan_se_range_sans_les_mots_de_l_acheteur_ni_les_fiches():
+    """Il part au navigateur avec le mémoire, et se relit tel quel : titres, ordre et numéros."""
+    range_ = sm.plan_range(_du_dossier(_parties()))
+    assert range_["parties"][0] == {"partie": "partie_a", "sous_cle": "organigramme", "titre": "Équipe dédiée au chantier", "numero": "1.1",
+                                    "chapitre": {"id": HUMAINS, "titre": "Moyens humains et matériels", "numero": "1"}}
+    assert {k for p in range_["parties"] for k in p} == {"partie", "sous_cle", "titre", "numero", "chapitre"}
+    ecrit = json.loads(json.dumps(range_))
+    assert _titres_word(_contenu(_plan=ecrit)) == _titres_word(_contenu())
+    # au plan habituel : ni chapitre ni numéro
+    assert sm.plan_range([{"partie": "partie_c", "sous_cle": "delai", "titre": "Délais", "ajout": False, "lignes": ["Quatre mois."]}]) == {
+        "parties": [{"partie": "partie_c", "sous_cle": "delai", "titre": "Délais"}]}
+
+
+def test_un_memoire_par_chapitres_se_refait_au_plan_qu_il_a_suivi():
+    """L'entreprise a depuis renommé, déplacé et ajouté : la partie refaite garde sa place et son titre, avec la fiche d'aujourd'hui."""
+    aujourd_hui = _parties()[::-1]
+    aujourd_hui[-1]["titre"] = "Notre équipe"
+    aujourd_hui[-1]["chapitre"] = {"id": "chap_9", "titre": "Autre chapitre"}
+    aujourd_hui[0]["titre"] = "Suivi photographique"                            # ajout_1 est une autre partie aujourd'hui
+    refait = sm.plan_redige(_contenu(), _du_dossier(aujourd_hui))
+    assert sm.plan_range(refait) == sm.plan_range(_contenu()["_plan"]["parties"])
+    par_cle = {p["sous_cle"]: p for p in refait}
+    assert par_cle["organigramme"]["lignes"] == ["Fiche de organigramme."] and par_cle["organigramme"]["ajout"] is False
+    assert par_cle["methodologie"]["chapitre"]["demande"]["details"] == f"Mots du chapitre {METHODE}."
+    assert par_cle["organigramme"]["chapitre"]["demande"]["details"] == f"Mots du chapitre {HUMAINS}."      # une autre partie y est encore
+    assert "lignes" not in par_cle["ajout_1"] and par_cle["ajout_1"]["ajout"] is True and par_cle["ajout_1"]["titre"] == "Autocontrôles"
+
+
+def test_une_partie_ajoutee_qui_a_garde_son_titre_garde_sa_fiche():
+    refait = sm.plan_redige(_contenu(), _du_dossier(_parties()))
+    assert next(p for p in refait if p["sous_cle"] == "ajout_1")["lignes"] == ["Fiche de ajout_1."]
+
+
+@pytest.mark.parametrize("plan", [None, []])
+def test_un_memoire_par_chapitres_se_refait_meme_si_le_dossier_n_a_plus_de_plan(plan):
+    refait = sm.plan_redige(_contenu(), plan)
+    assert [(p["numero"], p["titre"]) for p in refait] == [
+        ("1.1", "Équipe dédiée au chantier"), ("1.2", "Matériel mis à disposition"), ("", "Méthodologie d'exécution"), ("4.1", "Délais"),
+        ("4.2", "Autocontrôles")]
+    assert {p["chapitre"]["demande"] for p in refait} == {None}
+
+
+def test_un_memoire_au_plan_habituel_se_refait_a_ses_titres_sans_les_chapitres_du_dossier():
+    suivi = {"parties": [{"partie": "partie_a", "sous_cle": "organigramme", "titre": "Notre équipe"},
+                         {"partie": "partie_b", "sous_cle": "dechets", "titre": "Tri des déchets"}]}
+    refait = sm.plan_redige(_contenu(_plan=suivi), _du_dossier(_parties()))
+    assert [(p["sous_cle"], p["titre"], p.get("lignes")) for p in refait] == [
+        ("organigramme", "Notre équipe", ["Fiche de organigramme."]), ("dechets", "Tri des déchets", None)]
+    assert not any("chapitre" in p or "numero" in p for p in refait)
+
+
+def test_un_memoire_ecrit_sans_plan_ne_prend_que_les_fiches_du_dossier():
+    sans = {k: v for k, v in _contenu().items() if k != "_plan"}
+    assert sm.plan_redige(sans, None) == []
+    refait = sm.plan_redige(sans, _du_dossier(_parties()))
+    assert [p["sous_cle"] for p in refait] == ["organigramme", "materiels", "methodologie", "delai"]       # une partie ajoutée n'y est pas
+    assert not any("chapitre" in p or "numero" in p for p in refait) and all(p["lignes"] for p in refait)
+
+
+def test_refaire_ne_touche_ni_au_memoire_ni_au_plan_recu():
+    contenu, plan = _contenu(), _du_dossier(_parties())
+    avant = copy.deepcopy((contenu, plan))
+    for p in sm.plan_redige(contenu, plan):
+        p["chapitre"]["titre"] = p["titre"] = "Changé"
+    assert (contenu, plan) == avant
+
+
 # ── Le Word ───────────────────────────────────────────────────────────────────
 
 def test_le_word_suit_les_chapitres_les_numeros_et_les_titres_de_l_acheteur():
