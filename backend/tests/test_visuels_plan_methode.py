@@ -238,6 +238,22 @@ def test_au_plan_habituel_les_visuels_suivent_aussi_les_parties_gardees():
     assert _places("partie_b.dechets", chapitre=None) == {}
 
 
+@pytest.mark.parametrize("ecrit, a_gauche, a_droite", [
+    ("Échafaudage\nMalaxeur\nBenne", ["Aire de gâchage"], ["Bennes de tri"]),
+    ("Nacelle\nBenne", ["Bennes de tri"], []),
+    ("Nacelle\nBenne\nBase vie\nStockage\nMalaxeur\nSanitaires", ["Base vie", "Stockage", "Bennes de tri"], ["Sanitaires", "Aire de gâchage"]),
+])
+def test_les_installations_se_rangent_de_chaque_cote_de_l_ouvrage(ecrit, a_gauche, a_droite):
+    """Toutes à gauche, elles laissaient la moitié du dessin vide ; l'emprise s'arrête sous la dernière."""
+    racine = ET.fromstring(installation.construire([ecrit], TH).svg)
+    places = {"".join(e.itertext()): float(e.get("x")) for e in racine.iter(f"{NS}text")}
+    assert [n for n, x in places.items() if x < 150 and n in a_gauche] == a_gauche and [n for n, x in places.items() if x > 330] == a_droite
+    _, emprise, *cadres = [tuple(float(e.get(k) or 0) for k in ("x", "y", "width", "height")) for e in racine.iter(f"{NS}rect")]
+    x, y, l, h = emprise
+    assert all(x < a and y < b and a + c < x + l and b + d < y + h for a, b, c, d in cadres)
+    assert y + h - max(b + d for _, b, _, d in cadres) == 14
+
+
 @needs_soffice
 def test_textes_du_plan_et_du_schema_dans_le_pdf():
     from services.docx_exporter import build_memoire_docx
@@ -247,5 +263,5 @@ def test_textes_du_plan_et_du_schema_dans_le_pdf():
     schema = methode.construire(TEXTE, TH)
     contenu = {"partie_b": {"demarrage": "Démarrage."}, "partie_c": {"methodologie": TEXTE}}
     texte = " ".join(lire_pages(docx_to_pdf(build_memoire_docx(contenu, "P", "E", visuels=[plan, schema])))).replace("\n", " ")
-    assert "EMPRISE DU CHANTIER" in texte and "non à l'échelle" in texte and "coordonnateur SPS" in texte
+    assert "Emprise du chantier" in texte and "non à l'échelle" in texte and "coordonnateur SPS" in texte
     assert "Diagnostic et réception des supports" in texte

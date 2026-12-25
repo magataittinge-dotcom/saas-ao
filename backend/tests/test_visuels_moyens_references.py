@@ -36,7 +36,6 @@ def test_lignes_de_materiel_lues_sans_rien_ajouter():
     assert par_nom["Échafaudage de pied"]["statut"] == "Location"
     assert par_nom["Nettoyeur haute pression en propre"]["quantite"] == "3"
     assert par_nom["Nettoyeur haute pression en propre"]["statut"] == "En propre"
-    assert par_nom["Nacelle articulée 16 m"]["picto"] == "nacelle"
     assert sum(1 for i in items if i["nom"].lower() == "fourgon atelier") == 1      # doublon retiré
     assert all(i["quantite"] == "" for i in items if i["nom"] in ("Fourgon atelier", "malaxeur électrique"))
 
@@ -45,18 +44,56 @@ def test_une_ligne_de_la_liste_se_dessine_entiere():
     """« Échafaudage de pied, 200 m² » est une ligne de la liste : la virgule n'y sépare rien, contrairement à un texte libre."""
     items = moyens.lignes_materiel({"quantite": 3, "designation": "Échafaudage de pied, console comprise", "unite": None, "famille": None},
                                    {"quantite": 1200, "designation": "Banches (location)", "unite": "m²"}, "3 échafaudages de pieds console comprise")
-    assert [(i["nom"], i["quantite"], i["statut"], i["picto"]) for i in items] == [
-        ("Échafaudage de pied, console comprise", "3", "", "echafaudage"), ("Banches", "1200 m²", "Location", "outil")]
+    assert items == [{"nom": "Échafaudage de pied, console comprise", "quantite": "3", "statut": ""},
+                     {"nom": "Banches", "quantite": "1200 m²", "statut": "Location"}]
 
 
-@pytest.mark.parametrize("quantite, unite, taille", [(4, None, 16.0), (1200, "m²", 16.0), (9999, "m² posés", 9.0), (9999, "ml par jour", 7.5)])
-def test_une_quantite_tient_a_cote_de_son_pictogramme(quantite, unite, taille):
-    svg = moyens.construire_materiels([{"quantite": quantite, "designation": "Banches", "unite": unite}], None, TH).svg
+def _ecrits(visuel) -> dict[str, tuple[float, float, float, float]]:
+    """{texte: (gauche, droite, ligne, taille)} d'un dessin."""
+    lus = {}
+    for e in ET.fromstring(visuel.svg).iter(NS + "text"):
+        dit, taille, x = "".join(e.itertext()), float(e.get("font-size")), float(e.get("x"))
+        place = largeur(dit, taille, e.get("font-weight") == "bold")
+        gauche = x - {"end": place, "middle": place / 2}.get(e.get("text-anchor"), 0)
+        lus[dit] = (gauche, gauche + place, float(e.get("y")), taille)
+    return lus
+
+
+@pytest.mark.parametrize("quantite, unite, taille", [(4, None, 10.0), (1200, "m²", 10.0), (9999, "m² posés", 10.0), (9999, "ml par jour", 8.5), (9999, "ml / semaine", 7.5)])
+def test_une_quantite_tient_a_cote_du_nom(quantite, unite, taille):
+    lus = _ecrits(moyens.construire_materiels([{"quantite": quantite, "designation": "Banches", "unite": unite}], None, TH))
     ecrit = " ".join(str(x) for x in (quantite, unite) if x)
-    [texte] = [e for e in ET.fromstring(svg).iter(NS + "text") if "".join(e.itertext()) == ecrit]
-    assert float(texte.get("font-size")) == taille
-    [carte] = [e for e in ET.fromstring(svg).iter(NS + "rect") if float(e.get("width")) > 60 and e.get("stroke") not in (None, "none")]
-    assert float(texte.get("x")) - largeur(ecrit, taille, True) >= float(carte.get("x")) + 48, "jamais sur le pictogramme"
+    assert lus[ecrit][3] == taille and lus[ecrit][0] >= -0.05
+    assert lus["Banches"][0] >= lus[ecrit][1] + 9 and lus["Banches"][2] == lus[ecrit][2]
+
+
+def test_une_quantite_trop_longue_se_coupe_avant_le_nom():
+    lus = _ecrits(moyens.construire_materiels([{"quantite": 9999, "designation": "Banches", "unite": "ml posés par jour"}], None, TH))
+    [coupee] = [q for q in lus if q.endswith("…")]
+    assert coupee.startswith("9999 ml posés") and lus[coupee][0] >= -0.05 and lus["Banches"][0] >= lus[coupee][1] + 9
+
+
+def test_le_materiel_se_lit_en_deux_colonnes_sans_pictogramme():
+    """Seize cartes avec la même caisse à outils tenaient une demi-page : la quantité et le nom, l'un sous l'autre, en disent autant."""
+    noms = ["Mini-pelle", "Étais", "Carotteuse", "Laser rotatif", "Fourgon"]
+    dessin = moyens.construire_materiels([{"quantite": n, "designation": nom} for n, nom in zip((1, 60, 2, None, 3), noms)], "Nacelle (location)", TH)
+    lus = _ecrits(dessin)
+    assert "<path" not in dessin.svg and "Moyens matériels" not in lus                                     # la légende le dit déjà
+    gauche, droite = noms[:3], [*noms[3:], "Nacelle"]                                                    # la première colonne jusqu'en bas
+    assert [lus[n][2] for n in gauche] == [lus[n][2] for n in droite] == sorted({lus[n][2] for n in noms})
+    assert {lus[n][0] for n in gauche} < {lus[n][0] for n in noms} and len({lus[n][0] for n in droite}) == 1
+    assert len({round(lus[q][1], 1) for q in ("1", "60", "2")}) == 1                                      # les quantités, alignées à droite
+    assert lus["Location"][0] > lus["Nacelle"][1] and lus["Location"][1] <= 482
+    assert float(ET.fromstring(dessin.svg).get("viewBox").split()[3]) < 70
+
+
+def test_un_nom_long_ne_passe_ni_sur_le_statut_ni_sur_la_colonne_voisine():
+    nom = "Échafaudage de pied multidirectionnel avec consoles, planchers, garde-corps et filets de protection"
+    lus = _ecrits(moyens.construire_materiels([], f"{nom.replace(',', '')} (location)\nÉtais\nGrue", TH))
+    [_, *suite] = morceaux = [n for n in lus if n not in ("Étais", "Grue", "Location")]
+    assert suite and " ".join(morceaux) == nom.replace(",", "") and max(lus[n][1] for n in morceaux) < lus["Location"][0]
+    assert lus["Étais"][2] > max(lus[n][2] for n in morceaux) and lus["Grue"][0] > lus["Location"][1]
+    assert lus["Étais"][0] == 0, "aucune quantité écrite : les noms partent du bord"
 
 
 def test_le_schema_d_installation_lit_aussi_les_listes():
@@ -127,9 +164,9 @@ def test_synoptiques_texte_dans_leurs_cartes_et_conformes():
     items = moyens.lignes_materiel("Échafaudage de pied multidirectionnel de 1 400 m² (location)\nNacelle\nCamion benne\n"
                                    "Base vie\nMalaxeur\nAspirateur classe M\nNettoyeur haute pression\nOutil quelconque")
     svg_m, alt_m = moyens.synoptique_materiels(items, TH)
+    _verifier_texte_dans_cartes(svg_h)
     for svg in (svg_h, svg_m):
         assert svg_conforme(svg) == []
-        _verifier_texte_dans_cartes(svg)
         assert max(float(e.get("x", 0)) + float(e.get("width")) for e in ET.fromstring(svg).iter(NS + "rect")
                    if e.get("fill") != "#FFFFFF" or e.get("stroke") != "none") <= 482.5
     assert "Sophie Lemaire" in svg_h and "12" in svg_h and "Moyens humains" in alt_h
@@ -219,7 +256,7 @@ def test_moyens_et_references_dans_le_pdf():
     vis = construire_visuels({"nb_ouvriers": 4}, cfg, references=REFS)
     contenu = {"partie_a": {"references": "Texte."}, "partie_c": {"effectifs": "Équipe.", "materiels": "Matériels."}}
     texte = " ".join(lire_pages(docx_to_pdf(build_memoire_docx(contenu, "P", "E", visuels=vis))))
-    for attendu in ("MOYENS HUMAINS", "Sophie Lemaire", "MOYENS MATÉRIELS", "Échafaudage de pied", "Opération", "gymnase", "320"):
+    for attendu in ("Moyens humains", "Sophie Lemaire", "Moyens matériels", "Échafaudage de pied", "Opération", "gymnase", "320"):
         assert attendu in texte
 
 

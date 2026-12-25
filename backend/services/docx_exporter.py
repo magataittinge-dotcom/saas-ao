@@ -1,11 +1,11 @@
 """Convertit le content_json d'un mémoire technique en fichier .docx formaté."""
 from __future__ import annotations
 
-import io
 import logging
 import re
 from collections.abc import Iterator, Sequence
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -24,7 +24,10 @@ from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
 from services.structure_memoire import chapitres_du_memoire, texte_de
-from services.texte_libre import abreger, sans_controles
+from services.texte_libre import sans_controles
+from services.visuels.texte import couper
+from services.visuels.texte import largeur as largeur_ecrite
+from services.visuels.word import inserer_svg_png, poser_image
 from services.word_conforme import enregistrer
 
 # ─── Passages « À compléter » ──────────────────────────────────────────────────
@@ -271,9 +274,11 @@ def _langue_par_defaut(doc: Document, langue: str = "fr-FR"):
 
 # La mise en page : `pages_memoire` compte les pages avec ces mêmes valeurs.
 LARGEUR_UTILE_CM = 17.0              # A4, 21 cm moins 2 × 2 cm de marge
+LARGEUR_PAYSAGE_CM = 25.7            # la même page couchée
 HAUTEUR_UTILE_CM = 24.7              # 29,7 cm moins 2 × 2,5 cm
 TEXTE_PT = 11
 TEXTE_TABLEAU_PT = 9.5
+ENTETE_PT = 8.5
 LARGEUR_CARTE_CM = 15                # deux fois sa hauteur
 TITRES = {1: (16, 20, 8), 2: (13, 12, 4), 3: (11.5, 10, 3), 4: (11, 8, 2), 5: (11, 6, 2), 6: (11, 6, 2)}   # taille, écart avant, après
 
@@ -291,8 +296,9 @@ def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
     # Les en-têtes / pieds ci-dessous valent pour les pages suivantes.
     section.different_first_page_header_footer = True
 
-    # En-tête courant : le marché à gauche, l'entreprise à droite, un trait fin dessous. Raison sociale
-    # inconnue : le marché seul (la page de garde porte le passage « À compléter »).
+    # En-tête courant : le marché à gauche, l'entreprise à droite, un trait fin dessous ; l'entreprise passe à la ligne quand
+    # l'objet du marché, écrit en entier, ne lui laisse pas la place. Raison sociale inconnue : le marché seul (la page de garde
+    # porte le passage « À compléter »).
     header = section.header
     header.is_linked_to_previous = False
     hp = header.paragraphs[0]
@@ -306,13 +312,15 @@ def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
         bas.set(qn(cle), val)
     bordure.append(bas)
     ppr.append(bordure)
-    morceaux = [abreger(titre_entete, 70)] + ([f"\t{org_name}"] if org_name else [])
-    for texte in morceaux:
+    place = LARGEUR_UTILE_CM * 72 / 2.54
+    marche, entreprise = (couper(texte, ENTETE_PT, place, lignes_max=1)[0] for texte in (titre_entete, org_name))
+    a_la_ligne = "\n" if marche and largeur_ecrite(marche, ENTETE_PT) + largeur_ecrite(entreprise, ENTETE_PT) > place - 12 else ""
+    for texte in (marche, entreprise and f"{a_la_ligne}\t{entreprise}"):
         if not texte:
             continue
         hr = hp.add_run(texte)
         hr.font.name = "Calibri"
-        hr.font.size = Pt(8.5)
+        hr.font.size = Pt(ENTETE_PT)
         hr.font.color.rgb = _GREY_META
 
     _add_footer_page_numbers(section)
@@ -407,7 +415,7 @@ def _cover_page(
             p_logo = doc.add_paragraph()
             p_logo.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p_logo.paragraph_format.space_before = Pt(36)
-            image = p_logo.add_run().add_picture(io.BytesIO(logo_image), width=Cm(4.5))
+            image = poser_image(p_logo.add_run(), logo_image, width=Cm(4.5))
             if image.height > image.width:      # un logo en hauteur : la même borne, sur sa hauteur
                 image.width, image.height = image.width * image.width // image.height, image.width
             p_logo.paragraph_format.space_after = Pt(30)
@@ -677,11 +685,9 @@ def _rendre_tableau(doc: Document, tableau: md.Tableau):
 
 def _add_map_image(doc: Document, map_image: bytes, caption: str):
     """Insert a map PNG image with a caption below it."""
-    img_stream = io.BytesIO(map_image)
     p_img = doc.add_paragraph()
     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = p_img.add_run()
-    run.add_picture(img_stream, width=Cm(LARGEUR_CARTE_CM))
+    poser_image(p_img.add_run(), map_image, width=Cm(LARGEUR_CARTE_CM))
     p_img.paragraph_format.space_before = Pt(8)
     p_img.paragraph_format.space_after = Pt(4)
     p_img.paragraph_format.keep_with_next = True
@@ -700,8 +706,6 @@ def _ajouter_visuel(doc: Document, svg: str, png: bytes, largeur_cm: float,
                     texte_alt: str, legende: str | None = None, paysage: bool = False):
     """Pose un visuel (SVG vectoriel + PNG de repli + texte alternatif) et sa légende.
     `paysage` : sur une page A4 paysage ; le bloc suivant ramène le portrait (`_en_portrait`)."""
-    from services.visuels.word import inserer_svg_png
-
     if paysage:
         _changer_orientation(doc, paysage=True)
     p_img = doc.add_paragraph()
@@ -735,6 +739,15 @@ def _changer_orientation(doc: Document, *, paysage: bool):
     s.orientation = WD_ORIENT.LANDSCAPE if paysage else WD_ORIENT.PORTRAIT
     s.page_width, s.page_height = (portrait_h, portrait_l) if paysage else (portrait_l, portrait_h)
     s.different_first_page_header_footer = False   # pas de « première page » sur ces sections
+    # Le même en-tête, l'entreprise au bord droit de cette page-ci.
+    s.header.is_linked_to_previous = False
+    entete = s.header._element
+    for p in list(entete):
+        entete.remove(p)
+    for p in doc.sections[0].header._element:
+        entete.append(deepcopy(p))
+    [arret] = s.header.paragraphs[0]._p.pPr.xpath("w:tabs/w:tab[@w:val='right']")
+    arret.set(qn("w:pos"), str(Cm(LARGEUR_PAYSAGE_CM if paysage else LARGEUR_UTILE_CM).twips))
 
 
 def _en_portrait(doc: Document):
@@ -793,7 +806,7 @@ def derouler(content_json: dict[str, Any], *, carte: bool = False, visuels: Sequ
     preambule = content_json.get("preambule", "")
     if preambule and preambule.strip():
         _SECTION.set("Préambule")
-        yield titre(1, "PRÉAMBULE" if chapitres[0].habituel else "Préambule")
+        yield titre(1, "Préambule")
         yield from _blocs_du_texte(preambule, "Préambule", "Mémoire technique", niveau_base=1)
 
     for chapitre in chapitres:
@@ -807,7 +820,7 @@ def derouler(content_json: dict[str, Any], *, carte: bool = False, visuels: Sequ
                 a_ecrire.append((section, text, ses_visuels))
         if not a_ecrire:
             continue
-        yield titre(1, chapitre.titre)
+        yield titre(1, chapitre.imprime)
         for section, text, ses_visuels in a_ecrire:
             _SECTION.set(section.intitule or chapitre.titre)
             if section.intitule:                   # sinon le texte vient droit sous le titre du chapitre

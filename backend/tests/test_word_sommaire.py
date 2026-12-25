@@ -57,7 +57,7 @@ CONTENU = {
 }
 
 
-SEUL = "PARTIE B — PRÉSENTATION DE LA PRESTATION"
+SEUL = "Partie B — Présentation de la prestation"
 
 
 def _docx() -> bytes:
@@ -74,7 +74,7 @@ def test_le_word_porte_un_champ_toc_avec_une_ligne_par_titre_1_et_2():
     titres = [p.text for p in doc.paragraphs if p.style.name in ("Heading 1", "Heading 2")]
     lignes = [p.text.split("\t")[0] for p in doc.paragraphs if p.style.name in ("TOC 1", "TOC 2")]
     assert lignes == titres and len(titres) >= 8
-    assert lignes[0] == "PRÉAMBULE"
+    assert lignes[0] == "Préambule"
     assert any(p.text == "Sommaire" for p in doc.paragraphs)
 
 
@@ -243,7 +243,7 @@ def test_pdf_sommaire_rempli_titres_et_numeros_justes(tmp_path):
     lignes = [re.match(r"^\s*(.+?)\s*\.{2,}\s*(\d+)\s*$", l) for l in sommaire.splitlines()]
     entrees = [(m.group(1), int(m.group(2))) for m in lignes if m]
     assert len(entrees) >= 8, sommaire
-    assert entrees[0] == ("PRÉAMBULE", 3)
+    assert entrees[0] == ("Préambule", 3)
     pages_distinctes = {n for _, n in entrees}
     assert len(pages_distinctes) >= 4
     for titre, numero in entrees:

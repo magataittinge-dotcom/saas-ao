@@ -21,6 +21,7 @@ from .couleurs import Theme
 from .modele import Visuel
 from .organigramme import DIRECTION, ENCADREMENT, _norme, personnes_depuis
 from .svg import LARGEUR_PORTRAIT, cercle, chemin, document_svg, pastille, r, t
+from .svg import ligne as filet
 from .texte import couper, largeur, nettoyer, tenir_sur_une_ligne
 
 MAX_MATERIELS = 24
@@ -60,55 +61,8 @@ def lignes_materiel(*champs: dict | str | None) -> list[dict]:
         if cle(nom) in vus:
             continue
         vus.add(cle(nom))
-        items.append({"nom": nom, "quantite": quantite, "statut": statut, "picto": _picto_pour(norme)})
+        items.append({"nom": nom, "quantite": quantite, "statut": statut})
     return items
-
-
-_PICTOS = [
-    ("echafaudage", ("echafaud",)), ("nacelle", ("nacelle", "plateforme elevatrice", "pemp")),
-    ("camion", ("camion", "benne", "plateau", "poids lourd")),
-    ("fourgon", ("fourgon", "utilitaire", "vehicule", "camionnette", "voiture", "pick-up")),
-    ("malaxeur", ("malaxeur", "betonniere", "mixeur")), ("aspirateur", ("aspirateur", "aspiration")),
-    ("nettoyeur", ("nettoyeur", "haute pression", "karcher", "hydrogom", "sableuse", "aerogom")),
-    ("basevie", ("base vie", "base-vie", "bungalow", "vestiaire", "cantonnement")),
-]
-
-
-def _picto_pour(norme: str) -> str:
-    for nom, mots in _PICTOS:
-        if any(m in norme for m in mots):
-            return nom
-    return "outil"
-
-
-def _picto(nom: str, x: float, y: float, c: str) -> str:
-    """Pictogrammes au trait (cadre 40 x 30), sans <marker> ni filtre."""
-    s = f' stroke="{c}" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"'
-    g = f'<g transform="translate({x:.1f},{y:.1f})">'
-    if nom == "echafaudage":
-        g += f'<path d="M6,28 V4 M20,28 V4 M34,28 V4 M3,4 H37 M3,14 H37 M3,24 H37 M6,24 L20,14 M20,24 L34,14"{s}/>'
-    elif nom == "nacelle":
-        g += (f'<path d="M4,24 H24 V18 H4 Z M14,18 L22,9 L33,6 M29,2 H39 V8 H29 Z"{s}/>'
-              f'<circle cx="8" cy="27" r="2.4"{s}/><circle cx="20" cy="27" r="2.4"{s}/>')
-    elif nom == "camion":
-        g += (f'<path d="M2,23 V12 H10 L14,7 H18 V23 M18,23 H38 V9 L22,9 L18,15 M2,23 H38"{s}/>'
-              f'<circle cx="8" cy="25" r="2.6"{s}/><circle cx="31" cy="25" r="2.6"{s}/>')
-    elif nom == "fourgon":
-        g += (f'<path d="M2,23 V10 Q2,6 7,6 H28 L37,14 V23 Z M28,6 V14 H37 M18,6 V23"{s}/>'
-              f'<circle cx="9" cy="24" r="2.6"{s}/><circle cx="30" cy="24" r="2.6"{s}/>')
-    elif nom == "malaxeur":
-        g += f'<path d="M12,3 H28 M20,3 V12 M14,12 H26 V16 H14 Z M20,16 V26 M15,22 Q20,18 25,22 Q20,26 15,22"{s}/>'
-    elif nom == "aspirateur":
-        g += (f'<path d="M6,10 H22 V26 H6 Z M10,10 V6 H18 V10 M22,14 Q32,14 32,22 V26 M28,26 H38"{s}/>'
-              f'<circle cx="10" cy="28" r="1.6"{s}/><circle cx="18" cy="28" r="1.6"{s}/>')
-    elif nom == "nettoyeur":
-        g += (f'<path d="M4,12 H18 V26 H4 Z M18,16 Q26,16 26,10 L36,4 M33,2 L39,6"{s}/>'
-              f'<path d="M37,9 L39,11 M35,12 L36,15"{s}/>')
-    elif nom == "basevie":
-        g += f'<path d="M2,26 V8 H38 V26 Z M8,26 V15 H15 V26 M21,13 H33 V20 H21 Z M2,8 L5,4 H35 L38,8"{s}/>'
-    else:  # outil : caisse à outils
-        g += f'<path d="M4,12 H36 V26 H4 Z M14,12 V8 H26 V12 M4,18 H36"{s}/>'
-    return g + "</g>"
 
 
 # ── Humains ──────────────────────────────────────────────────────────────────
@@ -149,11 +103,10 @@ def synoptique_humains(cartes: list[dict], th: Theme, encadrement: list[str] | N
     if not cartes:
         return None
     W = LARGEUR_PORTRAIT
-    cols = 4      # grille fixe, comme les matériels : une carte seule ne s'étire pas sur 17 cm
+    cols = 4      # grille fixe : une carte seule ne s'étire pas sur 17 cm
     gap = 6.0
     cw = (W - (cols - 1) * gap) / cols
-    corps = [t(0, 11, "MOYENS HUMAINS", 8, True, th.accent_fonce)]
-    y = 20.0
+    corps, y = [], 0.0
     ligne_encadrement = ""
     if encadrement:
         ligne_encadrement = "Encadrement : " + ", ".join(encadrement)
@@ -198,50 +151,48 @@ def synoptique_humains(cartes: list[dict], th: Theme, encadrement: list[str] | N
 
 # ── Matériels ────────────────────────────────────────────────────────────────
 
+_NOM_PT, _QUANTITE_PT, _LARGEUR_QUANTITE = 9.5, 10, 64
+
+
 def synoptique_materiels(items: list[dict], th: Theme) -> tuple[str, str] | None:
+    """Une liste sur deux colonnes, la quantité devant le nom. Pas de pictogramme : presque tout ce qu'une entreprise écrit (étais,
+    carotteuse, laser…) n'en a pas de reconnaissable, et la même caisse à outils se répétait sur une demi-page."""
     if not items:
         return None
-    W = LARGEUR_PORTRAIT
     exces = max(0, len(items) - MAX_MATERIELS)
     items = items[:MAX_MATERIELS]
-    cols = 4
-    gap = 6.0
-    tw = (W - (cols - 1) * gap) / cols
-    corps = [t(0, 11, "MOYENS MATÉRIELS", 8, True, th.accent_fonce)]
-    y0 = 20.0
-    rangs = [items[i:i + cols] for i in range(0, len(items), cols)]
-    y = y0
-    for rang in rangs:
-        noms_l = [couper(m["nom"], 8.5, tw - 14, True, 3) for m in rang]
-        h = max(70.0, 52 + max(len(n) for n in noms_l) * 10.5 + (14 if any(m["statut"] for m in rang) else 2))
-        for col, (m, nl) in enumerate(zip(rang, noms_l)):
-            x = col * (tw + gap)
-            corps.append(r(x, y, tw, h, fill="#FFFFFF", stroke=th.filet, rx=4))
-            corps.append(_picto(m["picto"], x + 8, y + 7, th.accent))
+    entre = 24.0
+    lc = (LARGEUR_PORTRAIT - entre) / 2
+    taille = {m["quantite"]: next((c for c in (_QUANTITE_PT, 8.5) if largeur(m["quantite"], c, True) <= _LARGEUR_QUANTITE), 7.5) for m in items}
+    dite = {q: tenir_sur_une_ligne(q, c, _LARGEUR_QUANTITE, True) for q, c in taille.items()}
+    lq = max(largeur(dite[q], c, True) for q, c in taille.items())
+    retrait = lq + 10 if lq else 0                       # aucune quantité écrite : les noms partent du bord
+    statut = max((largeur(m["statut"], 7.5, True) + 9 + 8 for m in items if m["statut"]), default=0)
+    noms = [couper(m["nom"], _NOM_PT, lc - retrait - statut, lignes_max=3) for m in items]
+    hauteur = (len(items) + 1) // 2                      # la première colonne se lit jusqu'en bas, puis la seconde
+    corps, y = [], 0.0
+    for rang in range(hauteur):
+        h = 7 + 11.5 * max(len(noms[k]) for k in (rang, rang + hauteur) if k < len(items))
+        for col, k in enumerate((rang, rang + hauteur)):
+            if k >= len(items):
+                continue
+            x, m = col * (lc + entre), items[k]
             if m["quantite"]:
-                libre = tw - 60                                 # à droite du pictogramme
-                taille = next((c for c in (16, 12, 9) if largeur(m["quantite"], c, True) <= libre), 7.5)
-                corps.append(t(x + tw - 8, y + 27, tenir_sur_une_ligne(m["quantite"], taille, libre, True), taille, True,
-                               th.accent_fonce, "end"))
-            yy = y + 47
-            for ln in nl:
-                corps.append(t(x + 8, yy, ln, 8.5, True, th.encre))
-                yy += 10.5
+                corps.append(t(x + lq, y + 12.5, dite[m["quantite"]], taille[m["quantite"]], True, th.accent_fonce, "end"))
+            for n, ligne_ in enumerate(noms[k]):
+                corps.append(t(x + retrait, y + 12.5 + n * 11.5, ligne_, _NOM_PT, False, th.encre))
             if m["statut"]:
                 propre = m["statut"] == "En propre"
-                svg_p, _ = pastille(x + 8, yy - 4, m["statut"], th,
-                                    fond=th.accent_clair if propre else th.fond,
-                                    texte=th.accent_fonce if propre else th.discret, taille=7.5)
-                corps.append(svg_p)
-        y += h + gap
-    bas = y - gap + 4
+                corps.append(pastille(x + lc - largeur(m["statut"], 7.5, True) - 9, y + 3, m["statut"], th, fond=th.accent_clair if propre else th.fond,
+                                      texte=th.accent_fonce if propre else th.discret, taille=7.5)[0])
+            corps.append(filet(x, y + h, x + lc, y + h, th.filet_clair, 0.6))
+        y += h
     if exces:
-        corps.append(t(0, bas + 10, f"et {accord(exces, 'autre élément', 'autres éléments')} du profil", 8, False,
-                       th.discret))
-        bas += 14
+        corps.append(t(0, y + 13, f"et {accord(exces, 'autre élément', 'autres éléments')} du profil", 8, False, th.discret))
+        y += 15
     alt = "Moyens matériels : " + " ; ".join(
         (f"{m['quantite']} " if m["quantite"] else "") + m["nom"] for m in items) + "."
-    return document_svg(W, bas, "".join(corps), "Moyens matériels"), alt
+    return document_svg(LARGEUR_PORTRAIT, y + 2, "".join(corps), "Moyens matériels"), alt
 
 
 # ── Visuels ─────────────────────────────────────────────────────────────────

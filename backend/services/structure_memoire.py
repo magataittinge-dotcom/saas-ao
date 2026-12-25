@@ -78,6 +78,12 @@ class Chapitre:
         """Une partie du plan habituel, pas un chapitre de l'acheteur."""
         return self.id in MODELE
 
+    @property
+    def imprime(self) -> str:
+        """Le titre dans le Word, en minuscules comme tous les autres : « Partie A — Présentation générale »."""
+        lettre, _, nom = self.titre.removeprefix("PARTIE ").partition(" — ")
+        return f"Partie {lettre} — {nom.capitalize()}" if self.habituel else self.titre
+
 
 def parties_suivies(contenu: Any) -> list[dict] | None:
     """Les parties du plan suivi à la rédaction, dans l'ordre ; None pour un mémoire écrit sans plan."""

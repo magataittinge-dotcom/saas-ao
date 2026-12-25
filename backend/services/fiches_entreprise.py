@@ -13,7 +13,6 @@ polices, champs de pied de page, ombrage).
 """
 from __future__ import annotations
 
-import io
 from typing import Optional
 
 from docx import Document
@@ -29,7 +28,7 @@ from services.docx_exporter import (
 )
 from services.fiches_donnees import INTERVENTIONS, VIDE_SECTION
 from services.libreoffice_isole import PdfConversionError, convertir_en_pdf, soffice_available  # noqa: F401
-from services.visuels.word import tenir_les_rangees
+from services.visuels.word import poser_image, tenir_les_rangees
 from services.word_conforme import enregistrer
 
 LARGEUR_CM = 18.0                      # A4, marges de 1,5 cm
@@ -191,7 +190,7 @@ def _banniere(doc, bordereau: dict, societe: dict, pal: dict, logo_png: Optional
     inseree = False
     if logo_png:
         try:
-            p.add_run().add_picture(io.BytesIO(logo_png), height=Cm(1.5))
+            poser_image(p.add_run(), logo_png, height=Cm(1.5))
             inseree = True
         except Exception:
             inseree = False
