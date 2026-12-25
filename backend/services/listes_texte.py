@@ -205,6 +205,54 @@ class Texte:
         return re.sub(r"\d+", "#", " ".join(ligne.split()))
 
 
+# ── Phrases ───────────────────────────────────────────────────────────────────
+
+FIN_DE_PHRASE = re.compile(r"[:;]|[.!?](?=\s|$)")
+FIN_FORTE = re.compile(r"[.!?;](?=\s|$)")                       # « Mémoire technique : 20 pages » est une seule phrase
+_ABREGE = re.compile(r"(?:\b(?:art|cf|ex|p|pp|al|m|mm|st|ste|ref|env|max|min|tel|no|num|inc)|n°?)$")
+_NUMERO_SEUL = re.compile(r"\s*\(?(?:\d{1,2}|[a-z]|[ivx]{1,5})$")
+
+
+def abrege(t: Texte, point: int) -> bool:
+    """Le point d'une abréviation : « 20 pages max. hors annexes »."""
+    return bool(_ABREGE.search(t.plie[max(0, point - 6):point]))
+
+
+def _numero(t: Texte, ligne: int, point: int) -> bool:
+    """Le point du numéro qui ouvre la ligne : « 2. Un mémoire technique »."""
+    return point - ligne < 12 and bool(_NUMERO_SEUL.match(t.plie[ligne:point]))
+
+
+def debut_de_phrase(t: Texte, a: int, fins: re.Pattern[str] = FIN_DE_PHRASE) -> int:
+    """Où commence la phrase qui contient la position ``a`` : après une ponctuation forte, une ligne vide, ou au début d'une
+    ligne à puce."""
+    plancher, fin = max(0, a - 500), a
+    while True:
+        debut = max(t.brut.rfind("\n", plancher, fin) + 1, plancher)
+        for m in reversed(list(fins.finditer(t.brut, debut, fin))):
+            if not abrege(t, m.start()) and not _numero(t, debut, m.start()):
+                return m.end()
+        ligne = t.brut[debut:a].partition("\n")[0]
+        if debut == plancher or reperes(ligne)[0] or not t.brut[t.brut.rfind("\n", plancher, debut - 1) + 1:debut - 1].strip():
+            return debut
+        fin = debut - 1
+
+
+def fin_de_phrase(t: Texte, b: int, longueur: int = 400) -> int:
+    """Où elle finit, son signe compris : une ponctuation forte, une ligne vide, une ligne à puce, ou ``longueur`` caractères."""
+    limite, debut = min(len(t.brut), b + longueur), b
+    while True:
+        fin = t.brut.find("\n", debut, limite)
+        fin = limite if fin < 0 else fin
+        for m in FIN_FORTE.finditer(t.brut, debut, fin):
+            if not abrege(t, m.start()):
+                return m.end()
+        suivante = t.brut[fin + 1:fin + 200].partition("\n")[0]
+        if fin == limite or not suivante.strip() or reperes(suivante)[0]:
+            return fin
+        debut = fin + 1
+
+
 _LIAISON = re.compile(r"(?:\b(?:de|des|du|d'|la|le|les|l'|et|ou|a|au|aux|en|par|pour|sur|avec|dans|un|une|son|sa|ses|leur|leurs|que|qui|"
                       r"sous|vers|sans|selon|entre)|[-,(/])\s*$")
 _NOUVELLE_PHRASE = re.compile(r"(?:le|la|les|l'|un|une|il|elle|ils|elles|ce|cet|cette|ces|en|pour|dans|tout|toute|tous|aucun|aucune|si|a|"

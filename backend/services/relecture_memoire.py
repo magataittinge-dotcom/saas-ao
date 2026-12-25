@@ -14,8 +14,8 @@ sous-critères du règlement de consultation, pièces de la checklist, liste des
   3. « À compléter » : les passages « [À COMPLÉTER : …] » restants, comptés par section, avec la MÊME règle que
      l'export Word (``docx_exporter``), plus la raison sociale de la page de garde quand elle est inconnue.
   4. « Hors liste autorisée » : les DTU cités qui ne sont pas dans la liste du lot (``dtu_autorises.regle_dtu``).
-  5. « À resserrer » : la longueur estimée dépasse la limite de pages du RC, SI l'analyse a relevé une limite
-     (dans les exigences). Sans limite relevée, la ligne n'apparaît pas : rien n'est inventé.
+  5. « À resserrer » : la longueur dépasse la limite de pages du dossier (``limite_pages``). Sans limite lue, la
+     ligne n'apparaît pas : rien n'est inventé.
 
 Mots positifs seulement : jamais « manquant », « incomplet » ni « absent ».
 """
@@ -217,25 +217,6 @@ def _controle_dtu(sections: list[Section], autorises: set[str]) -> list[dict]:
 
 # ── 5. Longueur ────────────────────────────────────────────────────────────────
 
-_DEPASSER = (r"(?:ne\s+(?:doit|devra|pourra|peut)\s+pas\s+(?:depasser|exceder)|n['’]excedera\s+pas|ne\s+depassera\s+pas"
-             r"|ne\s+depassant\s+pas|maximum|max\.?|limite[es]?\s+a|au\s+plus|pas\s+plus\s+de)")
-_LIMITE_PAGES = re.compile(_DEPASSER + r"[^.\n]{0,40}?(\d{1,3})\s*pages?\b")
-_OFFRE_TECHNIQUE = re.compile(r"memoire|note\s+methodologique|offre\s+technique|note\s+technique")
-
-
-def limite_de_pages(exigences: Iterable[dict]) -> Optional[dict]:
-    """La limite de pages du mémoire, SI une exigence relevée par l'analyse la porte
-    (« le mémoire technique ne devra pas dépasser 20 pages ») : ``{pages, source}``. Sinon None."""
-    for e in exigences:
-        texte = _sans_accents(str(e.get("texte") or "")).lower().replace("’", "'")
-        if not _OFFRE_TECHNIQUE.search(texte):
-            continue
-        m = _LIMITE_PAGES.search(texte)
-        if m and int(m.group(1)) > 0:
-            return {"pages": int(m.group(1)), "source": e.get("source")}
-    return None
-
-
 def _controle_longueur(sections: list[Section], limite: Optional[dict]) -> list[dict]:
     if not limite:
         return []
@@ -281,14 +262,13 @@ def relire_memoire(
     source_criteres: Optional[dict] = None,
     pieces: Iterable[dict] = (),
     dtu_autorises: Iterable[str] = (),
-    exigences: Iterable[dict] = (),
+    limite: Optional[dict] = None,
     raison_sociale_vide: bool = False,
 ) -> Relecture:
-    """Le contrôle complet. ``pieces`` : ``[{type, source}]`` (type canonique de la checklist) ; ``exigences`` : ``[{texte, source}]`` ;
+    """Le contrôle complet. ``pieces`` : ``[{type, source}]`` (type canonique de la checklist) ; ``limite`` : ``{pages, source}`` ;
     ``source`` : ``{type: "champ", document, page, excerpt}`` ou ``{type: "exigence", id}`` (voir le routeur)."""
     sections = sections_du_memoire(contenu or {})
     noms = noms_des_sections(contenu)
-    limite = limite_de_pages(exigences)
     lignes = (
         _controle_sous_criteres(sections, criteres, source_criteres)
         + _controle_pieces(sections, pieces, noms)

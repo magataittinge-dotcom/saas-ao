@@ -260,6 +260,10 @@ def test_un_titre_en_capitales_retrouve_ses_accents_et_garde_ses_sigles():
         "Moyens humains, qualité et sécurité des équipes")
     assert pa.libelle("PPSPS ET GESTION DES DECHETS") == "PPSPS et gestion des déchets"
     assert pa.libelle("les moyens humains, etc.") == "Les moyens humains"
+    for longueur in ("(2 pages maximum)", ": 5 pages au plus", "– 1 page A3 maxi", "(deux pages max. – 10 points)", "(10 points) - 2 pages",
+                     "en 3 pages recto verso", ", limités à 4 pages", "(maximum 3 pages, hors annexes)"):
+        assert pa.libelle(f"Moyens humains {longueur}") == "Moyens humains", longueur
+    assert pa.libelle("Mise en page") == "Mise en page"
     assert pa.libelle("b) le planning : ") == "Le planning"
 
 

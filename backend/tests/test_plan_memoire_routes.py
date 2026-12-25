@@ -2,6 +2,7 @@
 import pytest
 
 from models.compliance_item import ComplianceItem
+from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
@@ -99,6 +100,11 @@ def _piece(db, type_, nom, texte, tags=None, **plus):
     db.commit()
 
 
+def _exigence(id_, texte, document):
+    return ComplianceItem(id=id_, project_id=PID, lot="lot1", exigence_text=texte, source_document=document, source_page=3, category="offre",
+                          status="non_couvert", source_excerpt="« Mémoire : 35 p. maximum »")
+
+
 def _corps(parties):
     return {"parties": [{k: p[k] for k in ("cle", "titre", "retiree", "attendue", "chapitre", "fiche")} for p in parties]}
 
@@ -192,6 +198,46 @@ def test_quelle_piece_donne_le_plan(client, db_session, test_org):
     _piece(db_session, "cadre_reponse", "Cadre lot 1.docx", CADRE.replace("Planning", "Délais"), ["1"])
     assert _titres(client.get(URL)) == ["Mode opératoire", "Moyens humains et matériels", "Délais"]
     assert _titres(client.get(URL + "?lot=lot2")) == ["Mode opératoire", "Moyens humains et matériels", "Qualité"]
+
+
+def _limite(client, suffixe=""):
+    limite = client.get(URL + suffixe).json()["limite_pages"]
+    return limite and (limite["pages"], limite["source"]["type"], limite["source"]["document"], limite["source"]["extrait"])
+
+
+def test_quelle_piece_donne_la_limite_de_pages(client, db_session, test_org):
+    """Lue dans les pièces elles-mêmes : le règlement, puis le cadre, puis le dernier additif. Une pièce technique ne sert qu'à défaut."""
+    _projet(db_session, test_org.id)
+    assert _limite(client) is None
+    _piece(db_session, "cctp", "CCTP.pdf", "Le mémoire technique est limité à 40 pages.")
+    assert _limite(client) == (40, "champ", "CCTP.pdf", "Le mémoire technique est limité à 40 pages.")
+    db_session.add(_exigence("exi-1", "Le mémoire technique ne dépassera pas 35 pages.", "Annonce.pdf"))
+    db_session.commit()
+    assert _limite(client) == (35, "exigence", "Annonce.pdf", "« Mémoire : 35 p. maximum »")       # les mots de la pièce, pas ceux de l'IA
+    _piece(db_session, "rc", "RC 2.pdf", "Article 5.\nLe mémoire technique est limité\nà 30 pages.")
+    assert _limite(client) == (30, "champ", "RC 2.pdf", "Le mémoire technique est limité à 30 pages.")
+    _piece(db_session, "cadre_reponse", "Cadre.docx", CADRE + "\nLe présent document est limité à 25 pages, annexes comprises.")
+    assert _limite(client)[:3] == (25, "cadre", "Cadre.docx")
+    assert client.get(URL).json()["limite_pages"]["avec"] == ["annexes"]
+    _piece(db_session, "additif", "Additif n°1.pdf", "Le mémoire technique est porté à 45 pages au maximum.")
+    assert _limite(client)[0] == 45
+    _piece(db_session, "additif", "Additif n°2.pdf", "Réponse 1 : voir le mémoire technique.")
+    db_session.add(_exigence("exi-2", "Le mémoire technique ne dépassera pas 50 pages.", "Additif n°2.pdf"))
+    db_session.commit()
+    assert _limite(client)[:3] == (50, "exigence", "Additif n°2.pdf")        # le plus récent, même quand seule l'analyse l'y a relevée
+
+
+def test_la_limite_de_pages_du_lot_ouvert(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    db_session.query(Project).filter(Project.id == PID).update({
+        "lots_detectes": [{"id": "lot1"}, {"id": "lot2"}], "lots_suivis": {"lot2": {"nom": "Lot 2", "etape": 4, "faites": ["3"]}}})
+    _piece(db_session, "rc", "RC 2.pdf", "Mémoire technique : 15 pages maximum pour le lot 1, 25 pages maximum pour le lot 2.")
+    assert (_limite(client)[0], _limite(client, "?lot=lot2")[0]) == (15, 25)
+    db_session.add(MemoireTechnique(project_id=PID, lot="lot1", content_json={"preambule": "mot " * 12_000}))
+    db_session.commit()
+    ligne = next(l for l in client.get(f"/api/projects/{PID}/memoire/relecture").json()["lignes"] if l["type"] == "longueur")
+    assert ligne["texte"].endswith("pages pour 15 au plus") and ligne["source"] == {
+        "type": "champ", "document": "RC 2.pdf", "page": None, "excerpt": "Mémoire technique : 15 pages maximum pour le lot 1, 25 pages maximum pour le lot 2."}
 
 
 def test_le_cadre_rempli_par_l_entreprise_n_est_pas_celui_de_l_acheteur(client, db_session, test_org):

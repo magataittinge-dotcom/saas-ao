@@ -10,12 +10,12 @@ from models.organization import Organization
 from models.project import TYPE_ADDITIF, types_portant
 from models.user import User
 from routers.auth import get_auth_user
-from services import additifs
 from services.ai.dtu_autorises import regle_dtu
 from services.checklist_builder import lignes_du_dossier
 from services.exigences import exigences_pour_memoire
-from services.lots_suivis import memoire_du_lot
+from services.lots_suivis import cle_du_lot, memoire_du_lot
 from services.pieces_recues import pieces_recues
+from services.plan_dossier import limite_du_memoire
 from services.project_access import get_owned_project
 from services.raison_sociale import nom_entreprise_effectif
 from services.rate_limit import limiter
@@ -50,6 +50,16 @@ def _source_criteres(db: Session, project) -> dict | None:
             "excerpt": source.get("excerpt")}
 
 
+def _limite(db: Session, project, exigences: list) -> dict | None:
+    """La limite de pages du dossier, la même que montre le plan."""
+    limite = limite_du_memoire(db, project, cle_du_lot(project.selected_lot), exigences)
+    if limite is None:
+        return None
+    source = limite["source"]
+    return {**limite, "source": {"type": "exigence", "id": source["id"]} if source["type"] == "exigence" else
+            {"type": "champ", "document": source["document"], "page": source["page"], "excerpt": source["extrait"]}}
+
+
 @router.get("/{project_id}/memoire/relecture")
 @limiter.limit("30/minute")
 def relire_mon_memoire(
@@ -69,10 +79,6 @@ def relire_mon_memoire(
 
     pieces = [{"type": i.document_type_required, "source": _source_exigence(i)} for i in lignes_du_dossier(db, project.id)]
     lues = exigences_pour_memoire(db, project)
-    exigences = [
-        {"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}}
-        for e in additifs.d_abord(lues, docs)
-    ]
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
     relecture = relire_memoire(
         memoire.content_json,
@@ -80,7 +86,7 @@ def relire_mon_memoire(
         source_criteres=_source_criteres(db, project),
         pieces=pieces,
         dtu_autorises=regle.numeros(),
-        exigences=exigences,
+        limite=_limite(db, project, lues),
         raison_sociale_vide=not nom_entreprise_effectif(org, db),
     )
     corps = relecture.en_dict()

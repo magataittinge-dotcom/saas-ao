@@ -1,0 +1,419 @@
+"""La limite de pages que l'acheteur fixe au mémoire technique, lue SANS IA dans les textes du dossier.
+
+Un mémoire trop long peut faire écarter l'offre. La limite se lit donc partout où l'acheteur l'écrit (règlement, cadre de mémoire,
+additif), et seulement celle du mémoire : « note de présentation (2 pages maximum) », « lettre de motivation d'une page » ou « le
+présent règlement comporte 17 pages » n'en sont pas. Dans le doute, rien : une limite lue trop petite gâcherait le mémoire.
+
+On part de chaque « pages », on lit sa phrase : un nombre, un maximum, et de quoi l'on parle. Une phrase qui ne le dit pas (« Ce
+document est limité à 20 pages ») se comprend avec ce qui la précède. Module pur : ni base, ni fichier, ni modèle.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from itertools import islice
+from typing import Literal, NamedTuple
+
+from services.listes_texte import (
+    FIN_FORTE, Ligne, Texte, debut_de_phrase, en_capitales, fin_de_phrase, fond, pied_de_page, reperes, titre_d_article,
+)
+from services.lots_cites import lots_cites
+
+MAX_EXTRAIT = 300
+_MAX_PAGES = 5_000           # « pages » regardées dans un même texte
+_MAX_PHRASES = 300           # phrases lues de près
+_AVANT = 2_000               # ce qu'on relit au-dessus d'une phrase qui ne dit pas de quoi elle parle
+_MAX_SANS_NOM = 6            # lignes qui n'y nomment aucun document, avant de renoncer
+_BORNES = range(2, 301)      # en dehors, ce n'est pas la longueur d'un mémoire
+_PETITE = 4                  # si courte, la phrase doit nommer le mémoire
+_CELLE_D_UN_MORCEAU = 10     # « Ce document » sous une liste, « Nombre de pages » dans un cadre : en dessous, il peut s'agir d'une rubrique
+
+
+# ── Les nombres ───────────────────────────────────────────────────────────────
+# Toutes les expressions de ce module se lisent sur une phrase sans accents ni capitales, aux espaces simples.
+
+def _en_lettres() -> dict[str, int]:
+    """« douze », « trente-cinq », « quatre-vingts »."""
+    petits = ("un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit "
+              "dix-neuf").split()
+    mots = {mot: n for n, mot in enumerate(petits, 1)}
+    for dizaine, valeur in (("vingt", 20), ("trente", 30), ("quarante", 40), ("cinquante", 50), ("soixante", 60)):
+        mots |= {dizaine: valeur, f"{dizaine}-et-une": valeur + 1} | {f"{dizaine}-{petits[n - 1]}": valeur + n for n in range(2, 10)}
+    return mots | {"soixante-dix": 70, "quatre-vingts": 80, "quatre-vingt": 80, "quatre-vingt-dix": 90, "cent": 100}
+
+
+_LETTRES = _en_lettres()
+_ENVIRONS = {"dizaine": 10, "douzaine": 12, "quinzaine": 15, "vingtaine": 20, "trentaine": 30, "quarantaine": 40, "cinquantaine": 50,
+             "soixantaine": 60, "centaine": 100}
+_MOTS = "|".join(sorted((mot.replace("-", "[- ]") for mot in _LETTRES if mot != "un"), key=len, reverse=True))
+_N = rf"(?:\d{{1,3}}|{_MOTS})"
+# « trente (30) pages », « 15 à 20 pages », « les 20 premières pages », « la 20e page », « une vingtaine de pages »
+_NOMBRE_AVANT = re.compile(
+    rf"(?<![\w.,°/-])(?P<de>\d{{1,3}} ?(?:a|et|ou|-|–|/) ?|(?:{_MOTS}) (?:a|et|ou) )?"
+    rf"(?P<n>{_N})(?: ?\( ?(?P<p>{_N}) ?\))?(?: ?(?P<rang>i?e|i?emes?|premieres?))?$"
+    rf"|\b(?P<aine>{'|'.join(_ENVIRONS)}) de$")
+# « nombre maximum de pages : 20 »
+_NOMBRE_APRES = re.compile(
+    rf"(?<![\w.,°/-])(?P<n>{_N})(?: ?\( ?(?P<p>{_N}) ?\))?(?![\w%°]| ?(?:points?|pts?|euros?|jours?|mois|lots|cm|mm)\b)")
+
+
+def _valeur(ecrit: str) -> int:
+    return int(ecrit) if ecrit.isdigit() else _LETTRES[ecrit.replace(" ", "-")]
+
+
+# ── Ce qui se compte ou non ───────────────────────────────────────────────────
+
+_TERMES = {
+    "garde": r"(?:pages? de (?:garde|presentation|titre)|couvertures?|premiere page)",
+    "sommaire": r"(?:(?:page de )?sommaires?|tables? des matieres)",
+    "annexes": r"(?:annexes?|fiches? (?:techniques?|produits?|materiaux)|documentations?(?: techniques?)?|c\.?v\.?s?\b|curriculum\w*|"
+               r"references?|plannings?|plans?|certificats?|attestations?|photos?|schemas?|illustrations?|cartes? grises?)",
+}
+_TERME = f"(?:{'|'.join(_TERMES.values())})"
+_DET = r"(?:(?:les?|la|l'|des?|du|d'|ses|leurs?|eventuel(?:le)?s?|toutes?) ?)*"
+_SUITE = rf"{_DET}{_TERME}(?:(?: ?, ?(?:et |ou )?| et | ou |/){_DET}{_TERME})*"
+_EXCLUES = (r"(?:non (?:compris|inclus|compte|comptabilise|decompte)\w*|exclu(?:e?s?|ses?)|"
+            r"(?:ne |n')(?:sont|seront|est|sera|entrent|rentrent) pas (?:[\w' ]{1,40}? )?(?:compt|compris|inclus|decompt)\w*)")
+_INCLUSES = r"(?:comprise?s?|incluse?s?|(?:sont|seront|est|sera) (?:comprise?s?|incluse?s?|compte?e?s?|comptabilise?e?s?))"
+_APRES_LES_TERMES = re.compile(rf"(?P<termes>{_SUITE}) (?:(?P<sans>{_EXCLUES})|(?P<avec>{_INCLUSES}))\b")
+_AVANT_LES_TERMES = re.compile(
+    r"\b(?:(?P<avec>y compris|incluant|et(?= (?:ses|leurs) [^\0]*\0))|(?P<sans>hors|hormis|sauf|excepte\w*|non (?:compris|compte|comptabilise)\w*|en dehors d\w+|"
+    r"sans (?:compter|prendre en compte|tenir compte d\w+)|a l'exc(?:lusion|eption) d\w+|sans(?= (?:les? |la )?(?:annexe|page|sommaire))))\b")
+_PLUS_LES_TERMES = re.compile(rf"\+ ?(?={_DET}{_TERME})")                                   # « 20 pages + annexes »
+_BORNE = re.compile(                                                                       # où s'arrête ce que « hors » énumère
+    r"[).;:\0]|\d|\bn'|\b(?:est|sont|sera|seront|ne|doit|doivent|devra|devront|peut|pourra|se|limite\w*|maxi\w*|max|pour|au format|"
+    rf"sous format|format|recto|police)\b|,(?! ?{_DET}{_TERME})")
+
+
+def _comptes(phrase: str) -> tuple[str, set[str], set[str]]:
+    """(la phrase sans ces précisions, ce qui ne compte pas, ce qui compte) : « hors page de garde, sommaire et annexes »."""
+    sans: set[str] = set()
+    avec: set[str] = set()
+
+    def ranger(termes: str, hors: bool) -> None:
+        (sans if hors else avec).update(nom for nom, terme in _TERMES.items() if re.search(rf"\b{terme}", termes))
+
+    def suffixe(m: re.Match[str]) -> str:
+        ranger(m["termes"], bool(m["sans"]))
+        return " "
+
+    phrase = _PLUS_LES_TERMES.sub(" hors ", _APRES_LES_TERMES.sub(suffixe, phrase))
+    morceaux, i = [], 0
+    for m in _AVANT_LES_TERMES.finditer(phrase):
+        if m.start() < i:
+            continue
+        borne = _BORNE.search(phrase, m.end())
+        enumeres = list(re.finditer(rf"\b{_TERME}", phrase[m.end():min(borne.start() if borne else len(phrase), m.end() + 160)]))
+        if enumeres:
+            fin = m.end() + enumeres[-1].end()
+            ranger(phrase[m.end():fin], bool(m["sans"]))
+            morceaux += [phrase[i:m.start()], " "]
+            i = fin
+    return "".join(morceaux) + phrase[i:], sans - avec, avec
+
+
+# ── Le maximum ────────────────────────────────────────────────────────────────
+
+_LIEN = (r"(?:pas|jamais|en aucun cas|imperativement|strictement|ou egale?s?|fixee?s?|est|sont|sera|soit|a|au|aux|de|d|des|les?|la|un|une|en|"
+         r"total|nombre|maximum|maximale?|volume|seuil|plafond|format)")
+_PLAFOND_AVANT = re.compile(
+    # « ne devra pas dépasser », « est limité à un total de », « jusqu'à »
+    r"\b(?:depass\w+|exced\w+|limit\w+|plafonn\w+|restrein\w+|maxi(?:mum|mums|male?s?|maux)?|max|jusqu'a|au[- ]dela|au plus|pas plus|plus de|"
+    rf"inferieure?s?|superieure?s?)\b(?:\W+{_LIEN}\b){{0,7}}\W*$"
+    # « limiter leur mémoire technique à »
+    r"|\blimit(?:er?|ez|ent|era|eront|ant) (?:sa|son|leurs?|votre|vos|les?|la|ce|cette) (?:[\w'-]+ ){1,7}a\W*$"
+    # « taille maximale du mémoire : », « la limite du mémoire est de »
+    r"|\b(?:taille|longueur|volume|nombre(?: de pages?)?|total) maxi?m\w+ [^.;\d]{0,90}$|\blimite (?:de|du|pour) [^.;\d]{0,60}(?:\ba|\bde|:) ?$")
+_FIXE = re.compile(rf"\b(?:limit\w+|maxim\w+|nombre de pages)\b.{{0,120}}\b(?:fixe|porte|ramene|reduit)e?s?(?:\W+{_LIEN}\b){{0,4}}\W*$")
+_NOMBRE_DE = re.compile(r"\b(?:nombre|total)(?: (?:total|max\w*))* de$")
+_FORMAT = (r"(?:[ ,;()/+-]|\b(?:au format|format|sous format|en|de type|a ?[345]|recto|verso|r ?/ ?v|simples?|faces?|dactylographiees?|"
+           r"numerotees?|imprimees?|portrait|paysage|au total|et|ou)\b)*")
+_MAX = r"(?:(?:au (?:grand )?)?max(?:i(?:mum|mums|male?s?)?)?\b|au plus\b)"
+_PLAFOND_APRES = re.compile(rf"{_FORMAT}(?:{_MAX}|a ne pas (?:depasser|exceder)\b|(?:est|sont|constitue\w*) (?:un|le) maximum\b)")
+_PLANCHER_AVANT = re.compile(
+    r"\b(?:au moins|(?:au )?mini(?:mum)?|min|a minima|(?:pas|ni) (?:\w+ ){0,3}inferieure?s?(?: ou egale?s?)? a)\W*(?:de\W*)?$"
+    r"|(?<!ne )\b(?:peut|peuvent|pourra|pourront) (?:depasser|exceder)\W*(?:les )?$")
+_PLANCHER_APRES = re.compile(rf"{_FORMAT}(?:(?:au )?mini(?:mum)?\b|au moins\b|min\b)")
+_CONSEIL = re.compile(r"\b(?:conseill|recommand|souhait|indicati|preconis|de preference|idealement|si possible)")
+_ENVIRON = re.compile(r"\benviron\b")
+_SEULES = re.compile(r"\b(?:seule?s?|seulement|uniquement|que les|limit\w+|borner\w*)\b")
+_AU_DELA = re.compile(r"\bau[- ]dela d(?:e|u|es)(?: les?| la)?$")
+_AU_DELA_APRES = re.compile(rf"(?:[\w']+ ){{0,6}}?au[- ]dela d(?:e|u|es) (?:la |les )?(?P<n>{_N})(?: ?i?e(?:me)?s?\b)?")
+_RECTO_VERSO = re.compile(rf"{_FORMAT}(?<=verso)")
+_SOIT = re.compile(rf"[^.;]{{0,60}}?\bsoit (?P<n>{_N}) pages?\b")
+# Ce qu'une phrase qui fixe une longueur contient forcément : le premier tri, rapide.
+_INDICE = re.compile(r"\b(?:max|limit|plafonn|restrein|exced|depass|jusqu|au[- ]dela|premieres|pas plus|au plus|plus de|inferieur|superieur|"
+                     r"environ|entre|(?:fixe|porte|ramene|reduit)e?s? a)|aine de|\d ?(?:a|et|-|–|/) ?\d")
+
+
+class _Longueur(NamedTuple):
+    pages: int
+    conseil: bool          # « conseillé », « environ » : pas une règle
+    ferme: bool            # un maximum est écrit ; sinon la phrase doit nommer le mémoire
+    devant: str            # la phrase jusqu'au nombre
+
+
+def _longueur(avant: str, mot: str, apres: str) -> _Longueur | None:
+    """Le nombre de pages que fixe la phrase « avant [pages] apres », s'il est dit au plus."""
+    conseil = bool(_CONSEIL.search(avant[-90:]) or _CONSEIL.search(apres[:70]))
+    if m := _NOMBRE_AVANT.search(avant):
+        devant = avant[:m.start()].rstrip(" (")
+        if m["aine"]:
+            return _Longueur(_ENVIRONS[m["aine"]], True, bool(_PLAFOND_AVANT.search(devant.removesuffix(" une"))), devant)
+        n = _valeur(m["p"] or m["n"])
+        if _PLANCHER_AVANT.search(devant) or _PLANCHER_APRES.match(apres) or devant.endswith("soit"):
+            return None
+        if m["rang"]:
+            return _Longueur(n, conseil, True, devant) if _AU_DELA.search(devant) or _SEULES.search(devant[-60:]) else None
+        if mot.startswith("feuill"):
+            soit = _SOIT.match(apres)
+            n = max(n, _valeur(soit["n"])) if soit else 2 * n if _RECTO_VERSO.match(apres) else n
+        ferme = bool(_PLAFOND_AVANT.search(devant) or _PLAFOND_APRES.match(apres) or _FIXE.search(devant))
+        environ = bool(_ENVIRON.search(devant[-12:]) or apres.startswith("environ"))
+        return _Longueur(n, conseil or environ, ferme, devant) if ferme or m["de"] or environ else None
+    if m := _AU_DELA_APRES.match(apres):                        # « les pages au-delà de la 20e ne seront pas lues »
+        return _Longueur(_valeur(m["n"]), conseil, True, avant)
+    if _NOMBRE_DE.search(avant) and (m := _NOMBRE_APRES.search(apres[:160])):
+        entre, suite = apres[:m.start()], apres[m.end():].removeprefix(" pages")
+        if "max" in avant[-40:] or _PLAFOND_AVANT.search(entre) or _FIXE.search(f"nombre de pages {entre}") or _PLAFOND_APRES.match(suite):
+            return _Longueur(_valeur(m["p"] or m["n"]), conseil, True, f"{avant} {entre}")
+    return None
+
+
+# ── De quoi parle la phrase ───────────────────────────────────────────────────
+
+_SORTE = r"(?:technique|methodologique|justificati(?:f|ve)|explicati(?:f|ve)|technico[- ]\w+)s?"
+_MORCEAU = r"(?:partie|chapitre|item|rubrique|volet|theme|paragraphe|point|question|section|critere|reponse|sous[- ](?:critere|partie|chapitre))"
+_NOM = re.compile(
+    r"(?<![\w-])(?:"
+    # un autre mémoire, demandé à part
+    r"(?P<autre_memoire>memoires? (?:(?:de|du|d'|sur|relatif) ?(?:au |a la |la |le |l')?)?(?:developpement durable|environnement\w*|social\w*|"
+    r"societal\w*|r\.?s\.?e\b|insertion|financier\w*|hygiene|securite|presentation|candidature|administratif\w*|reclamation|defense|depenses|"
+    r"frais|travaux))|"
+    r"(?P<memoire>memoires?\b|(?:cadres?|trame) (?:de|du) (?:memoire|reponse)s?)|"
+    rf"(?P<second>(?:notes?|notices?|dossiers?|documents?|propositions?|reponses?|offres?) {_SORTE})\b|"
+    r"(?P<autre>(?:notes?|notices?|lettres?|courriers?|(?<!en )annexes?|c\.?v\.?s?|curriculum\w*|fiches?|plannings?|calendriers?|syntheses?|"
+    r"presentations?(?! d(?:u|e|es) (?:l'|la |son |votre )?(?:memoire|offre|document|dossier))|resumes?|references?|candidatures?|"
+    r"organigrammes?|plaquettes?|books?|portfolios?|rapports?|planches?|plans?|certificats?|attestations?|reglement|r\.?c\b\.?|"
+    r"c\.?c\.?[at]\.?p\b\.?|c\.?c\.?p\b\.?|d\.?c\.?e\b\.?|d\.?p\.?g\.?f\b\.?|dossiers? de \w+|acte d'engagement|bordereaux?|devis|"
+    r"descriptifs?|photos?|schemas?|tableaux?|listes?|methodologies?|projets?|esquisses?|programmes?|procedures?|demarches?|exemples?|"
+    r"comptes?[- ]rendus?|supports?)\b|"
+    # un morceau du mémoire : « chaque partie », « sous-critère 2 »
+    rf"(?:(?:chaque|chacune? des|par|cette?|la|le|une?) {_MORCEAU}s?|{_MORCEAU}s? (?:n ?° ?)?\d+)\b))")
+# « dans son mémoire technique, le candidat… » : le mémoire n'est pas le sujet.
+_DANS = re.compile(r"\b(?:de|du|des|d'|a|au|aux|dans|pour|par|avec|sur|en|selon|outre|hors|sans|sous|via|suivant|conformement) ?"
+                   r"(?:les?|la|l'|son|sa|ses|leurs?|ce|cette|un|une|votre|vos|toutes?|chaque)? ?$")
+_COMPLEMENT = re.compile(r" (?:de presentation )?(?:d(?:e|u|es)|sur|relati\w+ aux?) ?(?:l'|la |le |les |son |sa |leur |votre |ce |cette )?")
+_VERBE = re.compile(
+    r"\b(?:est|sont|sera|seront|doit|doivent|devra|devront|devrait|peut|pourra|pourront|saurait|se limite\w*|(?:excede|depasse)(?:ra|ront|nt)?|"
+    r"(?:comporte|comprend|compte|totalise|represente|reste)(?:ra)?|contien(?:t|dra)|tien(?:t|dra)|fera|fait|aura|auront)\b")
+_QUI = re.compile(r"\b(?:qui|que|dont|lequel|laquelle|lesquels|lesquelles)\b")
+_POUR = re.compile(rf"{_FORMAT}(?:{_MAX}\W*)?(?:pour|concernant|constituant|formant|tenant lieu de) "
+                   r"(?:chaque |les? |la |l'|ce |cette |son |leur |un |une |du |de )*")
+_LOT = re.compile(r"(?:tous |chacun |des |autres )*(?:lots?|ensemble|tout|offre)\b")
+# « 2 pages maximum chacun », « 5 pages au plus par critère » ; « par lot » : le mémoire entier.
+_CHACUN = re.compile(rf"{_FORMAT}(?:{_MAX}\W*)?(?:chacune?s?\b|par (?!(?:lot|candidat|entreprise|soumissionnaire|groupement|offre)))")
+_ENTREE = (r"(?:(?:toutefois|attention|nb|n\.b\.|nota(?: bene)?|important|remarque|rappel|oui|non|reponse|r|par ailleurs|en outre|de plus|a noter|"
+           r"il est (?:rappele|precise|demande))\b\W*(?:que |de |d')?)*")
+_SEUL = re.compile(rf"\W*{_ENTREE}\W*$")                                                     # « 20 pages maximum »
+_LE_DOCUMENT = re.compile(rf"\W*{_ENTREE}(?:(?:le|ce|cet|l'|la) ?)?(?P<present>present )?(?:document|dossier|cadre|ensemble|tout|fichier)\b")
+_SANS_SUJET = re.compile(                                                                  # « Nombre de pages : », « Il », « Limité à »
+    rf"\W*{_ENTREE}(?:(?:il|elle|celui[- ]ci|celle[- ]ci|ce dernier|cette derniere|l'analyse|la lecture|le pouvoir adjudicateur|l'acheteur)\b|"
+    r"(?:les? |la |l'|leur |son |sa )?(?:nombre|longueur|taille|volume|format|limite|limitation|maximum)\b|"
+    r"(?:seules?|pages?|premieres|maxi|max|limitee?s?|ne|n'|sera|est|devra|doit|etre|faire|pas plus)\b|(?:comport|depass|exced)|"
+    r"(?:les|toute)(?: page| premiere|$)|au[- ]dela|(?:en|de|sur|a)$)")
+
+_Sujet = Literal["memoire", "autre", "sans", "seul"]
+
+
+def _genre(nom: re.Match[str], second: bool) -> _Sujet:
+    """``second`` : le dossier ne dit jamais « mémoire » ; sa « note méthodologique » en est un."""
+    return "memoire" if nom.lastgroup == "memoire" or nom.lastgroup == "second" and second else "autre"
+
+
+def _sujet(devant: str, apres: str, second: bool, cadre: bool = False) -> _Sujet:
+    """De quoi parle la phrase : du mémoire, d'un autre document (ou on ne sait pas) ; ou elle ne le dit pas : « ce document », « il »,
+    « nombre de pages : » (``sans``), et rien d'autre que le nombre (``seul``)."""
+    if _CHACUN.match(apres):
+        return "autre"
+    if m := _POUR.match(apres):                                 # « 2 pages maximum pour la présentation »
+        if nom := _NOM.match(apres, m.end()):
+            return _genre(nom, second)
+        if not _LOT.match(apres, m.end()):
+            return "autre"
+    if noms := list(_NOM.finditer(devant)):
+        suite = devant[noms[-1].end():]
+        verbe = _VERBE.search(suite)
+        if verbe is None or _QUI.search(suite, 0, verbe.start()):
+            nom = noms.pop()                                    # « une note de 2 pages », « un mémoire qui ne dépassera pas… »
+            while noms and _COMPLEMENT.fullmatch(devant, noms[-1].end(), nom.start()):
+                nom = noms.pop()                                # « une note de présentation du mémoire (2 pages) » : la note
+            return _genre(nom, second)
+        clause = [n for n in noms if n.start() > devant.rfind(":", 0, noms[-1].end() + verbe.start())] or noms
+        return _genre(next((n for n in clause if not _DANS.search(devant[:n.start()][-24:])), clause[0]), second)
+    nom = next(_NOM.finditer(apres[:120]), None)                # « 20 pages maximum (mémoire technique) »
+    if nom and _genre(nom, second) == "memoire" and not _VERBE.search(apres, 0, nom.start()):
+        return "memoire"
+    if _SEUL.match(devant):
+        return "seul"
+    if m := _LE_DOCUMENT.match(devant):                         # au règlement, « le présent document » est le règlement
+        return "memoire" if cadre else "autre" if m["present"] else "sans"
+    return "sans" if _SANS_SUJET.match(devant) else "autre"
+
+
+_MEMOIRE = re.compile(r"(?<![\w-])memoires?\b")
+_ANNONCE = re.compile(r":\s*$|\b(?:compren|comport|contien|conten|precis|detaill|decri|present|expos|indiqu|inclu|suivant)")
+
+
+def _sous_entendu(t: Texte, debut: int, seul: bool, pages: int, second: bool, cadre: bool) -> bool:
+    """La phrase ne dit pas de quoi elle parle : est-ce du mémoire ? On le lit dans ce que nomme la phrase d'avant, sinon le titre ou la
+    phrase qui ouvre la liste au-dessus ; dans une liste de documents (« - Un mémoire, - Une note »), c'est le dernier cité. ``seul`` : la
+    ligne ne dit que « 20 pages maximum », elle parle de celle du dessus."""
+    if cadre and not seul and pages >= _CELLE_D_UN_MORCEAU:
+        return True
+    plancher, fin, sautees, documents, sans_nom, rien = max(0, debut - _AVANT), debut, set(), False, 0, True
+    while fin > plancher:
+        debut = max(t.brut.rfind("\n", plancher, fin - 1) + 1, plancher)
+        brut = t.brut[debut:fin].rstrip()                       # la première s'arrête où commence la phrase
+        ligne = Ligne(debut, fin, brut, t.plie[debut:fin].rstrip(), *reperes(brut))
+        texte, fin = " ".join(ligne.plie.split()), debut
+        if not texte or pied_de_page(ligne) or len(brut) < 120 and t.revient(ligne) and not _MEMOIRE.search(texte):
+            continue
+        rien = False
+        phrases = [phrase for phrase in reversed(FIN_FORTE.split(texte)) if phrase.strip()]
+        if seul and phrases and not texte.endswith("."):
+            return _sujet(phrases[0], "", second) == "memoire"
+        puce = next((r.genre for r in ligne.reperes if "." not in r.ecrit), None)
+        nom = next((n for phrase in phrases if (n := _NOM.search(phrase))), None)
+        if nom is None:
+            sautees.add(puce)
+            sans_nom += puce is None
+            if cadre or sans_nom > _MAX_SANS_NOM or titre_d_article(ligne) or en_capitales(ligne.reste):
+                return False
+            continue
+        du_memoire = _genre(nom, second) == "memoire"
+        if puce and not du_memoire:
+            sautees.add(puce)
+            documents = True
+            continue
+        if not du_memoire or documents and pages < _CELLE_D_UN_MORCEAU:
+            return False
+        if puce:
+            return puce not in sautees
+        return not documents or bool(_ANNONCE.search(texte)) or len(texte) - len(nom.group(0)) < 30
+    return cadre and rien                                       # « 15 pages maximum » en tête du cadre
+
+
+# ── Le texte ──────────────────────────────────────────────────────────────────
+
+class _Lue(NamedTuple):
+    pages: int
+    conseil: bool
+    nomme: bool                  # la phrase nomme le mémoire
+    sans: frozenset[str]
+    avec: frozenset[str]
+    lots: frozenset[str]         # vide : tous
+    debut: int
+    fin: int
+
+
+_PAGES = re.compile(r"\b(?:pages?|feuilles?|feuillets?)\b")
+# « - Planning », puis « Ce document est limité à… » à la ligne : une nouvelle phrase.
+_A_LA_LIGNE = re.compile(r"\n\s*(?=(?:Ce|Cet|Cette|Le|La|L['’]|Les|Il|Elle|Un|Une|Pour|Dans|Tout|Chaque|Seules|Au-delà|Celui|Celle|En|Si|Ne|Nombre|"
+                         r"Longueur|Volume|Format|Taille|Limite|Limité)\b)")
+_NUMERO = re.compile(r"\W*(?:\d{1,2}(?:\.\d{1,2})* ?[.)/–-] ?|[a-z] ?[.)] )?")
+_POUR_LE_LOT = re.compile(rf"{_FORMAT}(?:{_MAX}\W*)?(?:pour|par) (?=(?:tous |chacun |des |les? |l'|chaque |autres |ensemble )*lots?\b)")
+_TITRE_DE_LOT = re.compile(r"\W*(?:pour (?:le|les) )?lots?\b")
+# « 15 pages pour le lot 1 et 25 pages pour le lot 2 », « … ; pour le lot 2, à 30 pages » : la même règle, un autre lot.
+_DE_MEME = re.compile(rf"\W*(?:{_MAX}\W*)?(?:(?:et )?(?:pour )?(?:les? )?(?:autres )?lots?\b[\w ,°:]{{0,60}}?\W*)?(?:et )?(?:a |de )?(?P<n>{_N})$")
+
+
+def _lots(devant: str, apres: str) -> frozenset[str]:
+    """« 15 pages pour le lot 1 », « lot 2 : 30 pages » ; vide : tous, ou « les autres lots »."""
+    if m := _POUR_LE_LOT.match(apres):
+        ici = re.split(rf"\bet (?:a|de) |;|(?:,|\bet)? ?\(?{_N}\)? pages?\b", apres[m.end():m.end() + 120])[0]
+    else:
+        ici = re.split(rf"\b{_N} ?\)? pages?\b", devant)[-1][-290:]
+    return frozenset(lots_cites(ici))
+
+
+def _lots_au_dessus(t: Texte, debut: int) -> frozenset[str]:
+    """Le lot du titre qui précède (« LOT 2 : GROS ŒUVRE »), quand le règlement donne une limite par lot."""
+    for ligne in reversed(t.brut[max(0, debut - 6_000):debut].split("\n")[:-1]):
+        if len(ligne) < 200 and _TITRE_DE_LOT.match(fond(ligne[:40])) and (lots := lots_cites(ligne)):
+            return frozenset(lots)
+    return frozenset()
+
+
+def _phrase(t: Texte, m: re.Match[str], second: bool, cadre: bool, derniere: _Lue | None) -> _Lue | None:
+    """La longueur que fixe la phrase où ce « pages » est écrit, si c'est celle du mémoire. ``derniere`` : celle qui a été lue juste avant."""
+    debut, fin = debut_de_phrase(t, m.start(), FIN_FORTE), fin_de_phrase(t, m.end())
+    if t.brut[fin - 1:fin] == "?":
+        return None
+    debut += max((saut.end() for saut in _A_LA_LIGNE.finditer(t.brut[debut:m.start()])), default=0)
+    # « hors annexes » se lit d'un trait, de part et d'autre du mot « pages » ; aucun texte lu ne contient ce zéro (``sans_controles``).
+    avant, _, apres = " ".join(f"{t.plie[debut:m.start()]} \0 {t.plie[m.end():fin]}".split()).partition("\0")
+    entiere, sans, avec = _comptes(f"{avant}\0{apres}")
+    avant, _, apres = (" ".join(x.split()) for x in entiere.partition("\0"))
+    lue = _longueur(avant, m.group(0), apres)
+    if lue is None:
+        if (derniere and derniere.lots and not t.brut[derniere.fin:debut].strip() and (n := _DE_MEME.match(_PAGES.split(avant)[-1]))
+                and (lots := _lots(avant[:-len(n["n"])], apres))):
+            return derniere._replace(pages=_valeur(n["n"]), lots=lots, debut=debut, fin=fin)
+        return None
+    if lue.pages not in _BORNES:
+        return None
+    sujet = _sujet(_NUMERO.sub("", lue.devant, count=1), apres, second, cadre)
+    if sujet != "memoire" and not (sujet != "autre" and lue.ferme and lue.pages >= _PETITE
+                                   and _sous_entendu(t, debut, sujet == "seul", lue.pages, second, cadre)):
+        return None
+    if n := _APRES_LES_TERMES.search(" ".join(t.plie[fin:fin + 300].split())):                  # « Les annexes ne sont pas comptées. »
+        _, aussi_sans, aussi_avec = _comptes(n.group(0))
+        sans, avec = sans | aussi_sans - avec, avec | aussi_avec - sans
+    return _Lue(lue.pages, lue.conseil, sujet == "memoire", frozenset(sans), frozenset(avec), _lots(lue.devant, apres), debut, fin)
+
+
+def _lues(t: Texte, second: bool, cadre: bool) -> list[_Lue]:
+    candidats = (m for m in islice(_PAGES.finditer(t.plie), _MAX_PAGES) if _INDICE.search(t.plie, max(0, m.start() - 160), m.end() + 160))
+    lues: list[_Lue] = []
+    for m in islice(candidats, _MAX_PHRASES):
+        if lue := _phrase(t, m, second, cadre, lues[-1] if lues else None):
+            lues.append(lue)
+    return lues
+
+
+def _retenue(t: Texte, lues: list[_Lue], lot: frozenset[str]) -> _Lue | None:
+    """Celle du lot, à défaut celle de tous ; la plus sûre ; entre deux valeurs, la plus petite."""
+    if len({lue.pages for lue in lues}) > 1:
+        lues = [lue if lue.lots else lue._replace(lots=_lots_au_dessus(t, lue.debut)) for lue in lues]
+    a_tous = [lue for lue in lues if not lue.lots]
+    gardees = [lue for lue in lues if lue.lots & lot] or a_tous if lot else a_tous or lues
+    return min(gardees, key=lambda lue: (lue.conseil, not lue.nomme, lue.pages), default=None)
+
+
+def limite_de_pages(textes: Iterable[dict], lot: str | None = None) -> dict | None:
+    """La limite de pages du mémoire : ``{pages, sans, avec, conseil, source}``, ou None si le dossier n'en dit rien.
+
+    ``textes`` : ``[{texte, source, cadre?}]``, le premier qui en donne une l'emporte. ``cadre`` : le cadre de mémoire, dont « ce
+    document » est le mémoire lui-même. ``lot`` : le lot ouvert, quand l'acheteur donne une limite par lot. ``sans`` / ``avec`` : ce qui
+    ne compte pas, ou compte (``garde``, ``sommaire``, ``annexes``). La source porte l'``extrait`` qui la dit, sauf si elle a déjà le sien."""
+    lus = [(Texte(e.get("texte") or ""), e) for e in textes]
+    second = not any(_MEMOIRE.search(t.plie) for t, _ in lus)
+    numeros = frozenset(lots_cites(lot or ""))
+    for t, e in lus:
+        if retenue := _retenue(t, _lues(t, second, bool(e.get("cadre"))), numeros):
+            extrait = " ".join(t.brut[retenue.debut:retenue.fin].split())[:MAX_EXTRAIT]
+            return {"pages": retenue.pages, "sans": sorted(retenue.sans), "avec": sorted(retenue.avec), "conseil": retenue.conseil,
+                    "source": {**source, "extrait": source.get("extrait") or extrait} if (source := e.get("source")) else None}
+    return None
+
+
+def fixe_une_longueur(texte: str) -> bool:
+    """Cette exigence dit combien de pages, de quoi que ce soit : une règle de forme, pas un contenu."""
+    t = Texte(texte[:5_000])
+    for m in islice(_PAGES.finditer(t.plie), 20):
+        debut, fin = debut_de_phrase(t, m.start(), FIN_FORTE), fin_de_phrase(t, m.end())
+        lue = _longueur(" ".join(t.plie[debut:m.start()].split()), m.group(0), " ".join(t.plie[m.end():fin].split()))
+        if lue and lue.ferme:
+            return True
+    return False

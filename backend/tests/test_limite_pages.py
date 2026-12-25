@@ -1,0 +1,244 @@
+"""La limite de pages du mémoire, lue dans les textes du dossier (``services/limite_pages.py``). Textes inventés, aux tournures courantes."""
+import time
+
+import pytest
+
+from services.exigences_memoire import est_contenu_technique, relier_exigences
+from services.limite_pages import MAX_EXTRAIT, limite_de_pages
+
+GARDE, SOMMAIRE, ANNEXES = "garde", "sommaire", "annexes"
+
+
+def _lue(texte, lot=None, **plus):
+    return limite_de_pages([{"texte": texte, "source": {"type": "champ", "document": "RC.pdf", "page": None}, **plus}], lot)
+
+
+def _pages(texte, lot=None, **plus):
+    lue = _lue(texte, lot, **plus)
+    return lue and lue["pages"]
+
+
+# ── La limite du mémoire ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("texte,pages", [
+    ("Le mémoire technique est limité à 20 pages.", 20),
+    ("Le mémoire technique ne devra en aucun cas dépasser les 20 pages.", 20),
+    ("Le mémoire technique n’excédera pas trente (30) pages.", 30),
+    ("Le mémoire technique ne dépassera pas vingt et une pages.", 21),
+    ("Le mémoire technique tiendra en quatre-vingt-dix pages au plus.", 90),
+    ("Un mémoire technique de 15 pages maximum, qui précisera l'organisation du chantier.", 15),
+    ("- Mémoire technique (maxi 12 pages R/V, police 11)", 12),
+    ("Mémoire technique : entre 15 et 20 pages", 20),
+    ("Le mémoire technique (voir § 4) comportera au maximum 25 pages (§ 7).", 25),
+    ("Les candidats veilleront à limiter leur mémoire technique et ses schémas à 35 pages.", 35),
+    ("Le volume du mémoire technique est inférieur ou égal à 25 pages.", 25),
+    ("La limite de pages du mémoire technique est fixée à 25 pages.", 25),
+    ("Le nombre maximal de pages du mémoire technique est de 25.", 25),
+    ("Le nombre de pages du mémoire technique est fixé à 25.", 25),
+    ("Le maximum prévu pour le mémoire technique est porté à 45 pages.", 45),
+    ("Seules les 40 premières pages du mémoire technique seront analysées.", 40),
+    ("Les pages du mémoire technique au-delà de la 30e ne seront pas lues.", 30),
+    ("Mémoire technique : 10 feuilles recto verso au maximum", 20),
+    ("Mémoire technique : 10 feuilles au maximum, soit 20 pages", 20),
+    ("Mémoire technique : 20 pages maximum, soit 10 feuilles", 20),
+    ("20 pages A4 maximum pour le mémoire technique, planning compris.", 20),
+    ("Trame de mémoire à compléter, 14 pages maximum.", 14),
+])
+def test_la_limite_du_memoire(texte, pages):
+    assert _pages(texte) == pages
+
+
+@pytest.mark.parametrize("texte,pages", [
+    ("Une note de présentation (2 pages maximum), un mémoire technique (20 pages maximum) et un planning.", 20),
+    ("Un mémoire technique (20 pages maximum) et une notice de sécurité (3 pages maximum).", 20),
+    ("Dans son mémoire technique, que le candidat limitera à 20 pages, il présentera ses moyens.", 20),
+    ("Présentation du mémoire technique : 20 pages maximum", 20),
+    ("Le mémoire technique est noté sur 60 points. Il comporte au maximum 25 pages.", 25),
+    ("5.2 Mémoire technique\n\n25 pages maximum", 25),
+    ("L'offre comprend un acte d'engagement, un planning et un mémoire technique\n\n25 pages maximum", 25),
+    ("En plus des références, le mémoire technique ne doit pas dépasser 20 pages.", 20),
+    ("Mémoire technique\nNombre de pages maximum : 16", 16),
+    ("Le mémoire technique comprendra :\n- les moyens humains ;\n- la méthodologie.\nCe document est limité à 18 pages.", 18),
+    ("Contenu de l'offre :\n- un acte d'engagement ;\n- un mémoire technique.\nCe document ne dépassera pas 18 pages.", 18),
+    ("Le mémoire technique comprendra :\n- le planning ;\n- les fiches produits.\nCe document ne dépassera pas 18 pages.", 18),
+    ("Le mémoire technique est-il limité ? Oui, à 20 pages maximum.", 20),
+])
+def test_de_quoi_parle_la_phrase(texte, pages):
+    assert _pages(texte) == pages
+
+
+@pytest.mark.parametrize("texte", [
+    "Le mémoire technique est noté sur 40 points ; ses pages sont numérotées.",
+    "Le présent règlement comporte 17 pages au maximum. Un mémoire technique est demandé.",
+    "Note de présentation de l'entreprise (2 pages maximum), jointe au mémoire technique.",
+    "Le mémoire technique comprendra une note sur l'hygiène de 6 pages maximum.",
+    "Le mémoire technique comprendra une note de présentation qui ne dépassera pas 6 pages.",
+    "Mémoire technique : la note de présentation ne dépassera pas 6 pages.",
+    "Dans le mémoire technique, la méthodologie ne devra pas dépasser 6 pages.",
+    "Une note de présentation du mémoire technique (6 pages maximum).",
+    "Le mémoire technique s'ouvre sur 5 pages maximum pour la présentation de l'entreprise.",
+    "Le mémoire technique consacrera 6 pages maximum pour les moyens humains.",
+    "Un mémoire environnemental, limité à 14 pages.",
+    "Chaque partie du mémoire technique ne dépassera pas 5 pages.",
+    "Mémoire technique, sous-critère 2 : 5 pages maximum.",
+    "Le mémoire technique présentera trois chantiers, 5 pages maximum chacun.",
+    "Le mémoire technique : 5 pages maximum par critère.",
+    "Le mémoire technique comptera au moins 10 pages.",
+    "Le mémoire technique comptera 10 à 15 pages au minimum.",
+    "Le nombre maximal de pages du mémoire technique est le même pour les 8 lots.",
+    "Le nombre de pages du mémoire technique vaut 10 dans une note maximale de 60.",
+    "Le mémoire technique ne dépassera pas le format A4 et sera paraphé à la 10e page.",
+    "Le mémoire technique peut dépasser 20 pages.",
+    "Le mémoire technique est-il limité à 20 pages ?",
+    "Le mémoire technique est limité à 1 page.",
+    "Le mémoire technique est limité à 500 pages.",
+    "Le mémoire technique est limité à 1,5 page.",
+    "Mémoire technique.\nPlanning des travaux\nCe document est limité à 12 pages.",
+    "Mémoire technique.\nLe présent document est limité à 12 pages.",
+    "Mémoire technique.\nCe dossier compte environ 40 pages.",
+    "Le mémoire technique présente l'entreprise.\nCe document est limité à 3 pages.",
+    "Contenu de l'offre :\n- un mémoire technique ;\n- un planning.\nCe document ne dépassera pas 5 pages.",
+    "Contenu de l'offre :\n- un mémoire technique ;\n- un planning.\nCe document ne dépassera pas 12 pages.",
+    "L'offre comprend un mémoire technique.\n- Un planning détaillé\n20 pages maximum",
+    "Mémoire technique.\nARTICLE 9 – SÉCURITÉ\nCe document ne dépassera pas 12 pages.",
+    "Mémoire technique : 6 pages maximum pour les fiches de sécurité.",
+    "Il ne dépassera pas 12 pages.",
+])
+def test_dans_le_doute_rien(texte):
+    assert _lue(texte) is None
+
+
+@pytest.mark.parametrize("texte,sans,avec", [
+    ("Mémoire technique : 20 pages maximum (hors page de garde, sommaire et annexes)", [ANNEXES, GARDE, SOMMAIRE], []),
+    ("Le mémoire technique, hors fiches techniques, est limité à 20 pages.", [ANNEXES], []),
+    ("Le mémoire technique est limité à 20 pages, annexes comprises.", [], [ANNEXES]),
+    ("Le mémoire technique est limité à 20 pages, y compris le sommaire et les annexes.", [], [ANNEXES, SOMMAIRE]),
+    ("Le mémoire technique est limité à 20 pages, annexes non comprises.", [ANNEXES], []),
+    ("Le mémoire technique est limité à 20 pages, annexes comprises, hormis les CV.", [], [ANNEXES]),
+    ("Mémoire technique : 20 pages maximum + annexes", [ANNEXES], []),
+    ("Le mémoire technique et ses annexes ne dépasseront pas 20 pages.", [], [ANNEXES]),
+    ("Un mémoire technique (20 pages maximum) et ses annexes.", [], []),
+    ("Le mémoire technique ne dépassera pas 20 pages. Les annexes et le sommaire ne sont pas comptés.", [ANNEXES, SOMMAIRE], []),
+    ("Le mémoire technique ne dépassera pas 20 pages. Les annexes sont comptées.", [], [ANNEXES]),
+    ("Le mémoire technique ne dépassera pas 20 pages. Les annexes sont remises à part.", [], []),
+])
+def test_ce_qui_compte_ou_non(texte, sans, avec):
+    lue = _lue(texte)
+    assert (lue["pages"], lue["sans"], lue["avec"]) == (20, sans, avec)
+
+
+@pytest.mark.parametrize("texte,conseil", [
+    ("Le mémoire technique est limité à 20 pages.", False),
+    ("Il est recommandé de limiter le mémoire technique à 20 pages.", True),
+    ("Mémoire technique : 20 pages maximum (à titre indicatif)", True),
+    ("Le mémoire technique comptera environ 20 pages.", True),
+    ("Le mémoire technique comptera une vingtaine de pages.", True),
+])
+def test_une_longueur_conseillee_se_dit(texte, conseil):
+    assert (_lue(texte)["pages"], _lue(texte)["conseil"]) == (20, conseil)
+
+
+def test_un_dossier_qui_ne_dit_jamais_memoire():
+    """La « note méthodologique » d'un dossier sans « mémoire » est le mémoire ; à côté d'un mémoire, c'est une autre pièce."""
+    assert _pages("La note méthodologique est limitée à 12 pages.") == 12
+    assert _pages("Un mémoire technique est demandé. La note méthodologique est limitée à 12 pages.") is None
+    assert limite_de_pages([{"texte": "La note méthodologique est limitée à 12 pages."}, {"texte": "Mémoire technique : cadre joint."}]) is None
+
+
+# ── Le cadre de mémoire ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("texte,pages", [
+    ("CADRE DE MÉMOIRE TECHNIQUE\nLe présent document ne devra pas dépasser 20 pages.", 20),
+    ("15 pages maximum\n1. Moyens humains", 15),
+    ("1. Moyens humains\n2. Méthodologie\nNombre de pages maximum : 20", 20),
+    ("CADRE DE RÉPONSE\n1. Moyens humains\n5 pages maximum\n2. Méthodologie (5 pages maximum)", None),
+    ("CADRE DE RÉPONSE\n1. Moyens humains\nNombre de pages maximum : 5", None),
+    ("CADRE DE RÉPONSE\n1. Méthodologie\nNombre de pages maximum : 5", None),
+    ("- Planning\nNombre de pages maximum : 5", None),
+])
+def test_dans_le_cadre_ce_document_est_le_memoire(texte, pages):
+    assert _pages(texte, cadre=True) == pages
+
+
+# ── Un marché à plusieurs lots ────────────────────────────────────────────────
+
+PAR_LOT = "Mémoire technique : 15 pages maximum pour le lot 1, 25 pages maximum pour le lot 2 et 10 pages maximum pour les autres lots."
+SOUS_CHAQUE_LOT = ("LOT 1 : GROS ŒUVRE\nMémoire technique\nNombre de pages maximum : 15\n"
+                   "LOT 2 : PEINTURE\nMémoire technique\nNombre de pages maximum : 8")
+
+
+@pytest.mark.parametrize("texte,lot,pages", [
+    (PAR_LOT, "lot1", 15), (PAR_LOT, "lot2", 25), (PAR_LOT, "lot5", 10), (PAR_LOT, None, 10),
+    (SOUS_CHAQUE_LOT, "lot1", 15), (SOUS_CHAQUE_LOT, "lot2", 8), (SOUS_CHAQUE_LOT, "lot3", None),
+    ("Pour les lots 1 et 3, le mémoire technique est limité à 15 pages ; pour le lot 2, à 30 pages.", "lot3", 15),
+    ("Pour les lots 1 et 3, le mémoire technique est limité à 15 pages ; pour le lot 2, à 30 pages.", "lot2", 30),
+    ("Le mémoire technique est limité à 15 pages pour le lot 1 et 25 pages pour le lot 2.", "lot2", 25),
+    ("Pour chaque lot, le mémoire technique est limité à 15 pages.", "lot4", 15),
+    ("Pour tous les lots à l'exception du lot 3, le mémoire technique est limité à 15 pages.", "lot4", 15),
+    ("Un mémoire technique par lot, 15 pages maximum par lot.", "lot4", 15),
+])
+def test_la_limite_du_lot_ouvert(texte, lot, pages):
+    assert _pages(texte, lot) == pages
+
+
+# ── Laquelle, et d'où elle vient ──────────────────────────────────────────────
+
+def test_le_premier_texte_qui_en_donne_une_l_emporte_et_se_cite():
+    lue = limite_de_pages([
+        {"texte": "Le mémoire technique est attendu.", "source": {"document": "Additif.pdf"}},
+        {"texte": "Article 5\nLe mémoire technique est limité\nà 20 pages. Il sera signé.", "source": {"document": "RC.pdf", "page": None}},
+        {"texte": "Le mémoire technique est limité à 12 pages.", "source": {"document": "CCTP.pdf"}},
+    ])
+    assert lue["pages"] == 20
+    assert lue["source"] == {"document": "RC.pdf", "page": None, "extrait": "Le mémoire technique est limité à 20 pages."}
+
+
+def test_le_passage_deja_cite_par_l_analyse_est_garde():
+    """Le texte d'une exigence est de l'IA : la source garde les mots de la pièce."""
+    lue = limite_de_pages([{"texte": "Le mémoire technique est limité à 20 pages.", "source": {"id": "e1", "extrait": "Mémoire : 20 p. maxi"}}])
+    assert lue["source"] == {"id": "e1", "extrait": "Mémoire : 20 p. maxi"}
+    assert limite_de_pages([{"texte": "Le mémoire technique est limité à 20 pages."}])["source"] is None
+
+
+def test_l_extrait_reste_court():
+    lue = _lue("Le mémoire technique, " + "clair et " * 30 + "concis, est limité à 20 pages, " + "sans autre précision " * 30)
+    assert lue["pages"] == 20 and len(lue["source"]["extrait"]) == MAX_EXTRAIT
+
+
+@pytest.mark.parametrize("texte,pages", [
+    ("Le mémoire technique est limité à 30 pages. Rappel : mémoire technique, 20 pages maximum.", 20),            # la plus petite
+    ("Mémoire technique : 15 pages maximum conseillées. Le mémoire technique ne dépassera pas 30 pages.", 30),      # la règle avant le conseil
+    ("Mémoire technique.\nIl ne dépassera pas 12 pages. Le mémoire technique est limité à 30 pages.", 30),          # celle qui le nomme
+])
+def test_entre_deux_longueurs(texte, pages):
+    assert _pages(texte) == pages
+
+
+@pytest.mark.parametrize("motif", ["20 pages max ", "ce document 20 pages. ", "\n- 20 pages maximum", "hors annexes, ", "limité à ", "1" * 9 + " ", "\n",
+                                   "mémoire technique de la ", "pour le lot 1 et "])
+def test_un_texte_piege_ne_ralentit_pas(motif):
+    texte = "Mémoire technique " + motif * (200_000 // len(motif)) + " 20 pages maximum"
+    depart = time.perf_counter()
+    _lue(texte, "lot1")
+    assert time.perf_counter() - depart < 5
+
+
+# ── Les exigences reliées au mémoire ──────────────────────────────────────────
+
+@pytest.mark.parametrize("texte,contenu", [
+    ("Le mémoire technique ne devra pas dépasser 20 pages, hors annexes et sommaire.", False),
+    ("Le mémoire technique comprendra 20 pages maximum, annexes comprises.", False),
+    ("Mémoire technique : 20 pages maximum, hors annexes, sommaire et page de garde.", False),
+    ("La notice de sécurité ne devra pas dépasser 3 pages.", False),
+    ("Le candidat décrira en 2 pages maximum le tri des déchets de chantier.", True),
+    ("Mémoire technique de 20 pages maximum : tri des déchets, protection des riverains, encadrement.", True),
+    ("Le mémoire décrira le tri des déchets de chantier.", True),
+])
+def test_une_regle_de_longueur_n_est_pas_un_contenu(texte, contenu):
+    assert est_contenu_technique({"texte": texte, "categorie": "offre", "source": {"document": "RC.pdf"}}) is contenu
+
+
+def test_la_longueur_ne_compte_pas_dans_ce_que_le_memoire_doit_traiter():
+    exigence = {"id": "e", "texte": "Le candidat décrira en 2 pages maximum le tri des déchets.", "categorie": "offre", "source": {"document": "RC.pdf"}}
+    memoire = {"partie_b": {"dechets": "Le tri des déchets se fait sur place."}}
+    assert [ligne["statut"] for ligne in relier_exigences(memoire, [exigence])] == ["traitee"]

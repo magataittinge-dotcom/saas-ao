@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 from services.listes_texte import (
     CLASSE_PUCES, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
-    en_capitales, fond, ligne_de_sommaire, lire_liste, pied_de_page, reperes, sans_etiquette, suit, titre_d_article,
+    abrege, debut_de_phrase, en_capitales, fond, ligne_de_sommaire, lire_liste, pied_de_page, reperes, sans_etiquette, suit, titre_d_article,
 )
 from services.memoire_criteres import _THEMES, _racines, _racines_precises
 
@@ -39,7 +39,11 @@ _MAX_LIGNES_CADRE = 1500
 # ── Libellés ──────────────────────────────────────────────────────────────────
 
 _NOTE = re.compile(r"[\s(\[:;,/–—-]*(?:notee?s?\s+)?(?:(?:sur|/)\s*)?\d{1,3}(?:[.,]\d{1,2})?\s*(?:%|pts?\b\.?|points?\b)"
-                   r"(?:\s*(?:au\s+)?maxi?(?:mum)?\.?)?\s*[)\]]?[\s.;,]*$|[\s(\[]*(?:sur|/)\s*\d{1,3}\s*[)\]]?[\s.;,]*$", re.I)
+                   r"(?:\s*(?:au\s+)?maxi?(?:mum)?\.?)?\s*[)\]]?[\s.;,]*$|[\s(\[]*(?:sur|/)\s*\d{1,3}\s*[)\]]?[\s.;,]*$"
+                   # « (2 pages maximum) », « : 5 pages au plus »
+                   r"|[\s(\[:;,/–—-]*(?:(?:maxi(?:mum)?|max\.?|limitée?s?\s+à|en|sur)\s+)?(?:\d{1,3}|une|deux|trois|quatre|cinq|six|dix)\s*(?:pages?|p\.)"
+                   r"(?:\s*(?:A\s?[34]|recto(?:[\s/-]*verso)?))*(?:\s*(?:au\s+)?(?:maxi(?:mum)?|max|plus)\b\.?)?(?:,?\s*hors\s[^()]{1,30})?"
+                   r"\s*[)\]]?[\s.;,]*$", re.I)
 _COUPE_DE_PHRASE = re.compile(r"\.\s+(?=[A-ZÀ-Ý0-9])")
 _VAGUE = re.compile(r"[\s,;(]*(?:\betc\b[\s.…]*|…|\.\.\.)[)\s]*$", re.I)
 _LIEN_DE_LISTE = re.compile(r"^(?:\(?(?:[A-Za-z]|\d{1,2})\)\s+)?(?:(?:et|ou|puis|enfin|ainsi que)\s+)?")
@@ -68,7 +72,8 @@ def _sans_fin(motif: re.Pattern[str], texte: str) -> str:
 
 
 def libelle(brut: str) -> str:
-    """Le titre d'une partie : sans numéro, sans barème (« (10 points) »), en minuscules, coupé entre deux mots."""
+    """Le titre d'une partie : sans numéro, sans barème ni longueur (« (10 points) », « (2 pages maximum) »), en minuscules, coupé entre
+    deux mots."""
     t = _COUPE_DE_PHRASE.split(" ".join(brut[:MAX_TITRE].split()), maxsplit=1)[0]      # le dernier s'arrête à la fin de sa phrase
     t = _sans_fin(_VAGUE, _sans_fin(_NOTE, t)).strip(f" {PUCES}{TIRETS};,.:")
     t = _LIEN_DE_LISTE.sub("", _sans_fin(_NOTE, t))
@@ -187,8 +192,6 @@ _REPRISE = re.compile(
 _CANDIDAT = re.compile(rf"\W*(?:(?:chaque|le|la|les|l')\s*(?:candidat|entreprise|soumissionnaire|entrepreneur|concurrent|societe)s?\b|"
                        rf"(?:les|ces)\s+{_CHOSES}\b|(?:cadre|trame|modele)\b)")
 _SIGNE = re.compile(r"[:;(]|[.!?](?=\s|$)|\n")
-_FIN_DE_PHRASE = re.compile(r"[:;]|[.!?](?=\s|$)")
-_ABREGE = re.compile(r"(?:\b(?:art|cf|ex|p|pp|al|m|mm|st|ste|ref|env|max|min|tel|no|num|inc)|n°?)$")
 
 
 def _dit_le_contenu(avant: str, apres: str) -> bool | None:
@@ -219,38 +222,11 @@ class _Annonce(NamedTuple):
     fin: int | None = None            # la liste est dans la phrase et s'arrête là
 
 
-_NUMERO_SEUL = re.compile(r"\s*\(?(?:\d{1,2}|[a-z]|[ivx]{1,5})$")
-
-
-def _abrege(t: Texte, point: int) -> bool:
-    return bool(_ABREGE.search(t.plie[max(0, point - 6):point]))
-
-
-def _numero(t: Texte, ligne: int, point: int) -> bool:
-    """Le point du numéro qui ouvre la ligne : « 2. Un mémoire technique »."""
-    return point - ligne < 12 and bool(_NUMERO_SEUL.match(t.plie[ligne:point]))
-
-
-def _debut_de_phrase(t: Texte, a: int) -> int:
-    """Où commence la phrase qui contient la position ``a`` : après une ponctuation forte, une ligne vide, ou au début d'une
-    ligne à puce."""
-    plancher, fin = max(0, a - 500), a
-    while True:
-        debut = max(t.brut.rfind("\n", plancher, fin) + 1, plancher)
-        for m in reversed(list(_FIN_DE_PHRASE.finditer(t.brut, debut, fin))):
-            if not _abrege(t, m.start()) and not _numero(t, debut, m.start()):
-                return m.end()
-        ligne = t.brut[debut:a].partition("\n")[0]
-        if debut == plancher or reperes(ligne)[0] or not t.brut[t.brut.rfind("\n", plancher, debut - 1) + 1:debut - 1].strip():
-            return debut
-        fin = debut - 1
-
-
 def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
     """Les endroits où peut commencer la liste annoncée par le « mémoire technique » écrit de ``a`` à ``b`` : après le
     deux-points de sa phrase, dans une parenthèse, dans la phrase même (« doit comporter les moyens humains, le planning… »),
     ou de même dans l'une des trois suivantes si elle le reprend (« Ce document comprendra : »)."""
-    phrase = _debut_de_phrase(t, a)
+    phrase = debut_de_phrase(t, a)
     ligne = t.brut[phrase:a].partition("\n")[0].rstrip()
     trouves, reste = reperes(ligne)
     parent = tuple(trouves)
@@ -294,7 +270,7 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
             if (sure := verdict(fin)) is not None:
                 yield _Annonce(phrase if phrases == 0 else debut, i, sure, parent)
             continue
-        if signe == "." and _abrege(t, fin):
+        if signe == "." and abrege(t, fin):
             continue
         if verdict(fin):                                                      # « … devra comporter les moyens humains, le planning »
             verbe = list(_CONTENU.finditer(t.plie, debut, fin))
@@ -376,7 +352,7 @@ def _elements_dans_la_phrase(t: Texte, debut: int, fin: int | None) -> list[_Ele
     separateurs = (_POINT_VIRGULE, _RANG, _PUCE, _VIRGULE_ARTICLE, _VIRGULE)
     if fin is None:
         limite = min(len(t.brut), debut + 1500)
-        fins = (m.start() for m in _FIN_DE_ZONE.finditer(t.brut, debut, limite) if m.group(0) != "." or not _abrege(t, m.start()))
+        fins = (m.start() for m in _FIN_DE_ZONE.finditer(t.brut, debut, limite) if m.group(0) != "." or not abrege(t, m.start()))
         fin = next(fins, limite)
     elif t.brut[debut - 1] != "(":
         separateurs = (_VIRGULE_ARTICLE,)                      # une phrase sans deux-points
@@ -520,7 +496,7 @@ def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int,
             sortie[cle] = {
                 "id": "att_" + hashlib.sha1((chemin + cle).encode(), usedforsecurity=False).hexdigest()[:10],
                 "libelle": e.libelle, "numero": e.numero, "details": "\n".join(e.lignes)[:MAX_DETAILS],
-                "source": {**source, "extrait": _extrait(t, e, precedent, annonce)},
+                "source": {**source, "extrait": source.get("extrait") or _extrait(t, e, precedent, annonce)},
                 "sous": [] if chemin else _parties(t, e.sous[:MAX_PARTIES_LUES], source, e.debut, f"{cle} / ")}
         precedent = e.debut
     return list(sortie.values())[:MAX_PARTIES_LUES]
@@ -533,7 +509,8 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     pour une pièce technique (elle ajoute des demandes, elle ne donne pas le plan du mémoire). ``memoire`` : la liste est celle du
     mémoire technique, pas d'une note à part (« note méthodologique », « notice environnementale »).
     ``parties`` : ``{"id", "libelle", "numero", "details", "source", "sous"}``, dans l'ordre de l'acheteur ; ``details`` = ce qu'il
-    écrit dessous, ``sous`` = ses sous-rubriques, ``source["extrait"]`` = le passage à montrer. Rien quand il ne donne pas de liste."""
+    écrit dessous, ``sous`` = ses sous-rubriques, ``source["extrait"]`` = le passage à montrer (celui de la source, si elle en a
+    un). Rien quand il ne donne pas de liste."""
     sortie = []
     for entree in textes:
         t, source = Texte(entree.get("texte") or ""), entree.get("source") or {}

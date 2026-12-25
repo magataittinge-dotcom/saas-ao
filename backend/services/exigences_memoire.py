@@ -28,8 +28,9 @@ from bisect import bisect_left
 from collections import Counter
 from typing import Any, Iterable
 
+from services.limite_pages import fixe_une_longueur
 from services.memoire_criteres import _COURANTES, _est_prix, _racines, _sans_accents
-from services.relecture_memoire import _LIMITE_PAGES, sections_du_memoire
+from services.relecture_memoire import sections_du_memoire
 
 TRAITEE = "traitee"
 A_COUVRIR = "a_couvrir"
@@ -56,8 +57,20 @@ _PIECE_OU_FORME = re.compile(
     r"renseignements?\s+complementaires|questions?\s+ecrites?)\b")
 
 
+# Une exigence qui fixe une longueur est de pure forme, sauf si elle dit aussi quoi écrire.
+_LONGUEUR = _racines(
+    "page feuille recto verso format total volume taille nombre maximum maximal maxi limite limiter depasser depassera exceder excedera "
+    "annexe sommaire garde couverture matieres hors compris comprise inclus incluse"
+)
+_DIT_QUOI = re.compile(r"\b(?:decri|detaill|precis|expliqu|expos|developp|justifi|indiqu|mentionn|presente|compren[da]|contien|contenant)")
+
+
 def _racines_contenu(texte: str) -> frozenset[str]:
-    return frozenset(r for r in _racines(texte) if r not in _COURANTES and r not in _CONSIGNE)
+    """Les mots précis de l'exigence, ce dont le mémoire doit parler. « Le mémoire ne dépassera pas 20 pages, hors annexes » n'en a aucun."""
+    racines = frozenset(r for r in _racines(texte) if r not in _COURANTES and r not in _CONSIGNE)
+    if not fixe_une_longueur(texte):
+        return racines
+    return racines - _LONGUEUR if _DIT_QUOI.search(_sans_accents(texte)) or elements_de_liste(texte) else frozenset()
 
 
 def _meme_racine(a: str, b: str) -> bool:
@@ -81,7 +94,7 @@ def est_contenu_technique(e: dict) -> bool:
     if not texte or e.get("categorie") not in CATEGORIES_CONTENU or not e.get("source"):
         return False
     norm = _sans_accents(texte)
-    if _est_prix(texte) or _PIECE_OU_FORME.search(norm) or _LIMITE_PAGES.search(norm):
+    if _est_prix(texte) or _PIECE_OU_FORME.search(norm):
         return False
     return bool(_racines_contenu(texte))
 

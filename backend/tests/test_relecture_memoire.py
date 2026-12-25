@@ -6,7 +6,7 @@ from models.organization import Organization
 from models.project import Project
 from services.relecture_memoire import (
     A_CITER, A_COMPLETER, A_COUVRIR, A_RESSERRER, HORS_LISTE, MESSAGE_RAS,
-    limite_de_pages, mots_significatifs, relire_memoire, sections_du_memoire,
+    mots_significatifs, relire_memoire, sections_du_memoire,
 )
 
 CRITERES = [
@@ -126,23 +126,15 @@ def test_dtu_hors_liste():
 
 # ── 5. longueur ───────────────────────────────────────────────────────────────
 
-def test_limite_de_pages_lue_dans_les_exigences_ou_absente():
-    ex = [{"texte": "Le mémoire technique ne devra pas dépasser 20 pages.", "source": {"type": "exigence", "id": "e9"}}]
-    assert limite_de_pages(ex) == {"pages": 20, "source": {"type": "exigence", "id": "e9"}}
-    assert limite_de_pages([{"texte": "Les pages sont numérotées.", "source": None}]) is None
-    assert limite_de_pages([{"texte": "Délai maximum de 20 pages de paiement", "source": None}]) is None   # pas le mémoire
-
-
 def test_longueur_trop_grande_seulement_si_limite_relevee():
     long = " ".join(["mot"] * 5200)            # ~10 pages
     c = memoire(methodologie=long)
     sans = relire_memoire(c)
     assert sans.lignes == [] and sans.limite_pages is None
-    ex = [{"texte": "Le mémoire technique est limité à 6 pages maximum.", "source": {"type": "exigence", "id": "e9"}}]
-    r = relire_memoire(c, exigences=ex)
+    r = relire_memoire(c, limite={"pages": 6, "source": {"type": "exigence", "id": "e9"}})
     assert types(r) == [("longueur", A_RESSERRER)]
     assert r.lignes[0]["source"] == {"type": "exigence", "id": "e9"} and r.limite_pages == 6
-    ok = relire_memoire(c, exigences=[{"texte": "Le mémoire ne doit pas dépasser 30 pages.", "source": None}])
+    ok = relire_memoire(c, limite={"pages": 30, "source": None})
     assert ok.lignes == []
 
 

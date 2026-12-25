@@ -8,8 +8,10 @@ lu pour l'utilisateur."""
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from collections.abc import Callable, Collection
 from functools import cache
+from itertools import chain
 from typing import Literal, Optional
 
 from sqlalchemy.orm import Session, defer
@@ -22,10 +24,10 @@ from models.team_member import TeamMember
 from services import additifs, plan_chapitres, plan_fiches, plan_memoire
 from services.document_tagger import est_commune, get_documents_for_lot
 from services.exigences import exigences_pour_memoire
+from services.limite_pages import limite_de_pages
 from services.lots_suivis import nom_du_lot
-from services.parties_annoncees import listes_du_memoire, parties_des_listes
+from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes
 from services.pieces_recues import pieces_recues
-from services.relecture_memoire import limite_de_pages
 
 logger = logging.getLogger(__name__)
 
@@ -43,17 +45,14 @@ def plan_enregistre(db: Session, project, lot: str) -> Optional[PlanMemoire]:
 
 # ── Ce que le dossier dit du mémoire ──────────────────────────────────────────
 
-def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], Optional[dict]]:
-    """(les listes de ce que le mémoire doit contenir, sa limite de pages), avec leur source. Le premier texte qui donne le plan
-    l'emporte : le cadre de mémoire (d'abord celui du lot), le dernier additif, le règlement, ce que l'analyse en a relevé. Une pièce
-    technique ne donne pas le plan, seulement des demandes de plus."""
+def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], list[dict]]:
+    """(les textes qui peuvent donner le plan du mémoire, ceux qui peuvent en fixer la longueur), avec leur source : le premier qui répond
+    l'emporte. Le plan : le cadre de mémoire (d'abord celui du lot), le dernier additif, le règlement, ce que l'analyse en a relevé ; une
+    pièce technique ne donne que des demandes de plus. La longueur : un additif la change, il passe donc avant le cadre ; après le texte
+    de chaque pièce, ce que l'analyse y a relevé."""
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
     docs = (pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
             .filter(ProjectDocument.type.in_((*types_portant("rc", "cctp"), TYPE_ADDITIF, TYPE_CADRE))).all())
-    pour_limite = [{"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id}} for e in additifs.d_abord(exigences, docs)]
-    relevees = [{"texte": e.exigence_text,
-                 "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page}}
-                for e in exigences if e.category in _CATEGORIES_ANNONCE]
     retenus = get_documents_for_lot(docs, lot, ids_lots)
     # D-03 — les textes des pièces retenues en UNE requête (avant : une par pièce).
     par_id = dict(db.query(ProjectDocument.id, ProjectDocument.extracted_text)
@@ -63,15 +62,33 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
         return [{"texte": par_id[d.id], "source": {"type": origine, "document": d.file_name, "page": None}, **plus}
                 for d in pieces if par_id.get(d.id)]
 
+    relevees = [(e, {"texte": e.exigence_text,                  # les mots de l'IA : le passage à montrer est celui qu'elle a cité
+                     "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page,
+                                "extrait": (e.source_excerpt or "")[:MAX_EXTRAIT]}})
+                for e in additifs.d_abord(exigences, docs)]
+    cadres = lus(sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: est_commune(d.related_lots)), "cadre", cadre=True)
+    corrections = lus(reversed(additifs.dans_l_ordre(retenus)))
     autres = [d for d in retenus if d.type not in (TYPE_CADRE, TYPE_ADDITIF)]
-    textes = [
-        *lus(sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: est_commune(d.related_lots)), "cadre", cadre=True),
-        *lus(reversed(additifs.dans_l_ordre(retenus))),
-        *lus(d for d in autres if d.type not in _PIECES_TECHNIQUES),
-        *relevees,
-        *lus((d for d in autres if d.type in _PIECES_TECHNIQUES), plan=False),
-    ]
-    return listes_du_memoire(textes), limite_de_pages(pour_limite)
+    pieces = lus(d for d in autres if d.type not in _PIECES_TECHNIQUES)
+    techniques = lus((d for d in autres if d.type in _PIECES_TECHNIQUES), plan=False)
+
+    par_piece = defaultdict(list)
+    for e, texte in relevees:
+        par_piece[e.source_document].append(texte)
+    longueur = [t for piece in (*corrections, *cadres, *pieces) for t in (piece, *par_piece.pop(piece["source"]["document"], ()))]
+    return ([*cadres, *corrections, *pieces, *(texte for e, texte in relevees if e.category in _CATEGORIES_ANNONCE), *techniques],
+            [*longueur, *chain.from_iterable(par_piece.values()), *techniques])
+
+
+def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], Optional[dict]]:
+    """(les listes de ce que le mémoire doit contenir, sa limite de pages), avec leur source."""
+    pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
+    return listes_du_memoire(pour_le_plan), limite_de_pages(pour_la_longueur, lot)
+
+
+def limite_du_memoire(db: Session, project, lot: str, exigences: list) -> Optional[dict]:
+    """La limite de pages que le dossier fixe au mémoire de ce lot, telle que ``limite_pages`` la rend."""
+    return limite_de_pages(_textes(db, project, lot, exigences)[1], lot)
 
 
 def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:
