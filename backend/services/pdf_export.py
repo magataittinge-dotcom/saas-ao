@@ -24,6 +24,8 @@ from services.marque_ia import marquer_pdf
 
 logger = logging.getLogger(__name__)
 
+REPRISES_MAX = 3              # conversions de plus : une pour le sommaire, les autres pour un titre laissé seul
+
 
 def _convertir(docx_bytes: bytes, timeout: float | None = None) -> bytes:
     """Une conversion DOCX → PDF par LibreOffice headless (une à la fois, isolée)."""
@@ -36,13 +38,19 @@ def docx_to_pdf(docx_bytes: bytes, timeout: float | None = None) -> bytes:
     Sommaire en deux passes : LibreOffice, sans interface, n'actualise pas un
     champ TOC. Si le Word porte un sommaire, la 1re conversion donne la page de
     chaque titre (signets du PDF), ces numéros sont écrits dans le Word, et une
-    2e conversion produit le PDF final. Sans sommaire, ou si les numéros sont
-    introuvables, une seule conversion (le PDF reste valable)."""
-    from services.docx_sommaire import completer_sommaire
+    2e conversion produit le PDF final. Elle est relue : un titre laissé seul en
+    bas de page, ou un numéro qui a bougé, demande une passe de plus. Sans
+    sommaire, ou si les numéros sont introuvables, une seule conversion (le PDF
+    reste valable)."""
+    from services.docx_sommaire import reprendre
 
     pdf = _convertir(docx_bytes, timeout)
-    docx_final = completer_sommaire(docx_bytes, pdf)
-    return marquer_pdf(pdf if docx_final is None else _convertir(docx_final, timeout))
+    for _ in range(REPRISES_MAX):
+        repris = reprendre(docx_bytes, pdf)
+        if repris is None:
+            break
+        docx_bytes, pdf = repris, _convertir(repris, timeout)
+    return marquer_pdf(pdf)
 
 
 # Revue de sécurité (10/11) : un téléchargement de Word ne doit jamais attendre le verrou LibreOffice.
@@ -57,7 +65,7 @@ def docx_numerote(docx_bytes: bytes) -> bytes:
     Jamais d'attente : le verrou LibreOffice est essayé SANS attendre (``attente=0``) et la conversion est
     bornée (``DELAI_NUMEROTATION_S``). LibreOffice occupé, absent, trop lent ou en échec : le Word tel quel
     (non numéroté, comme avant), journalisé sans donnée personnelle. Pas de cache : le coût est déjà borné."""
-    from services.docx_sommaire import completer_sommaire
+    from services.docx_sommaire import reprendre
 
     if not soffice_available():
         return docx_bytes
@@ -69,4 +77,4 @@ def docx_numerote(docx_bytes: bytes) -> bytes:
     except Exception as exc:  # noqa: BLE001 — un téléchargement de Word n'échoue jamais pour le sommaire
         logger.warning("Word : sommaire non numéroté (%s)", type(exc).__name__)
         return docx_bytes
-    return completer_sommaire(docx_bytes, pdf) or docx_bytes
+    return reprendre(docx_bytes, pdf, sauts=False) or docx_bytes

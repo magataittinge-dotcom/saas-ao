@@ -684,6 +684,7 @@ def _add_map_image(doc: Document, map_image: bytes, caption: str):
     run.add_picture(img_stream, width=Cm(LARGEUR_CARTE_CM))
     p_img.paragraph_format.space_before = Pt(8)
     p_img.paragraph_format.space_after = Pt(4)
+    p_img.paragraph_format.keep_with_next = True
 
     p_cap = doc.add_paragraph()
     p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER

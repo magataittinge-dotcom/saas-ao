@@ -11,6 +11,7 @@ import zipfile
 
 import pytest
 from docx import Document
+from PIL import Image
 
 from services.docx_exporter import build_memoire_docx, titre_du_marche
 
@@ -159,6 +160,16 @@ def test_ni_veuve_ni_orpheline_par_defaut():
     assert "<w:widowControl/>" in defauts or '<w:widowControl w:val="1"/>' in defauts
 
 
+def test_la_carte_de_situation_ne_quitte_pas_sa_legende():
+    """Sans quoi la légende ouvrait la page suivante, seule, sous une carte posée en bas de page."""
+    carte = io.BytesIO()
+    Image.new("RGB", (30, 15)).save(carte, "PNG")
+    doc = Document(io.BytesIO(build_memoire_docx({"partie_a": {"implantation": "À dix minutes du chantier."}}, "x", "ENTREPRISE TEST",
+                                                 map_image=carte.getvalue(), map_caption="Situation du chantier")))
+    textes = [p.text for p in doc.paragraphs]
+    assert doc.paragraphs[textes.index("Situation du chantier") - 1].paragraph_format.keep_with_next
+
+
 def test_une_seule_carte_de_moyens_ne_prend_pas_toute_la_largeur():
     """Une carte seule (« 4 ouvriers ») ne s'étire plus sur 17 cm comme une carte de tableau de bord :
     grille fixe de quatre colonnes."""
@@ -197,7 +208,6 @@ ABORDS = " " + "et l’aménagement des abords, du parvis, des réseaux et des c
 
 
 def _logo(largeur: int, hauteur: int) -> bytes:
-    from PIL import Image
     tampon = io.BytesIO()
     Image.new("RGB", (largeur, hauteur), (122, 31, 43)).save(tampon, "PNG")
     return tampon.getvalue()
