@@ -298,7 +298,7 @@ def test_la_fiche_enregistree_revient_telle_quelle(client, db_session, test_org)
     d = next(p for p in r["parties"] if p["cle"] == "partie_b.dechets")
     assert d["fiche"] == {"references": ["r-1"], "personnes": [], "materiel": None, "voulu": "Tri sur site."}
     assert r["resume"]["fiches_remplies"] == 1
-    # une fiche non touchée reste « non touchée » (rien ne part au modèle)
+    # une fiche non touchée le reste : ce que l'écran coche d'avance continue de s'appliquer
     assert next(p for p in r["parties"] if p["cle"] == "partie_a.historique")["fiche"]["references"] is None
 
 

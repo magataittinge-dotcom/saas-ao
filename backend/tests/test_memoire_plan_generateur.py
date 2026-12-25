@@ -27,7 +27,7 @@ def _plan_valide(**modifs):
     plan.append({**pm._partie("partie_c.ajout_1", "Suivi de chantier connecté"), })
     plan = pm.valider(plan)
     rattachement = pm.rattacher_criteres(plan, cap.arguments()["criteres_jugement"])
-    return pf.pour_generation(plan, rattachement, {}, {}, set())
+    return pf.pour_generation(plan, rattachement)
 
 
 def test_sans_plan_les_requetes_sont_identiques_a_la_base_0572366(monkeypatch):
@@ -101,7 +101,7 @@ def test_une_partie_entierement_retiree_n_est_pas_demandee(monkeypatch):
     for p in plan:
         p["retiree"] = p["partie"] == "partie_b"
     plan = pm.valider(plan)
-    res, reqs = cap.capturer(monkeypatch, plan=pf.pour_generation(plan, pm.rattacher_criteres(plan, []), {}, {}, set()))
+    res, reqs = cap.capturer(monkeypatch, plan=pf.pour_generation(plan, pm.rattacher_criteres(plan, [])))
     assert len(reqs) == 3 and res["partie_b"] == {} and res["_generation_meta"]["warnings"] == []
 
 
@@ -175,7 +175,7 @@ def test_surcout_du_bloc_non_cache_ajoute(monkeypatch, capsys):
     plan[5]["fiche"]["voulu"] = "Notre conducteur de travaux a 20 ans d'expérience. " * 15
     plan[12]["fiche"]["voulu"] = "Tri des déchets sur place. " * 30
     plan = pm.valider(plan)
-    gen = pf.pour_generation(plan, pm.rattacher_criteres(plan, cap.arguments()["criteres_jugement"]), {}, {}, set())
+    gen = pf.pour_generation(plan, pm.rattacher_criteres(plan, cap.arguments()["criteres_jugement"]))
     _r, sans = cap.capturer(monkeypatch)
     _r, avec = cap.capturer(monkeypatch, plan=gen)
     ajoutes = sum(len(b["messages"][0]["content"][-1]["text"]) - len(a["messages"][0]["content"][-1]["text"])

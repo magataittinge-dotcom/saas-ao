@@ -194,3 +194,31 @@ test('le formulaire et le repli ne gardent aucun libellé sans accent', () => {
   const fautes = textesAffiches('src/components/project/FormulaireMemoire.tsx').filter((t) => sansAccent.test(t.texte))
   assert.deepEqual(fautes.map((t) => t.texte), [])
 })
+
+// ── Les références cochées d'avance à l'étape « Rédiger » ──
+import MemoirePreflight from '@/components/project/MemoirePreflight'
+import { ecran } from './outils/ecran'
+
+const reference = (id: string, selected: boolean) => ({ id, intitule: `Chantier ${id}`, lot: null, maitre_ouvrage: 'Ville de Lorval', annee: 2024, montant_ht: null, selected })
+const avantRedaction = (references_du_plan: boolean) => ecran(<MemoirePreflight projectId="ao" onChange={() => {}} />, [[['memoire-preflight', 'ao'], {
+  lot: 'lot2', profil: {}, references: [reference('a', true), reference('b', false), reference('c', true)], references_du_plan,
+  quota: { used: 0, limit: 5 }, organigramme_available: true, vault_documents: [],
+}]])
+
+test('les références cochées d’avance sont celles que dit le serveur, et l’écran dit d’où elles viennent', () => {
+  const duPlan = avantRedaction(true)
+  const liste = duPlan.slice(duPlan.indexOf('Références à citer'))
+  assert.match(liste, /^Références à citer \(2 sélectionnées\)/)
+  assert.deepEqual([...liste.matchAll(/role="checkbox" aria-checked="(true|false)"/g)].slice(0, 3).map(([, coche]) => coche), ['true', 'false', 'true'])
+  assert.match(duPlan, /reprises de votre plan, à ajuster librement/)
+  assert.doesNotMatch(duPlan, /pré-sélection selon le lot/)
+  assert.match(avantRedaction(false), /pré-sélection selon le lot, à ajuster librement/)
+})
+
+test('un plan enregistré, validé ou changé fait relire les références cochées d’avance', () => {
+  const plan = sansCommentaires(lire('src/routes/project/StepPlan.tsx'))
+  assert.match(plan, /const relireAvantRedaction = \(\) => \{ void queryClient\.resetQueries\(\{ queryKey: \['memoire-preflight', project\.id\] \}\) \}/)
+  // à la réponse d'un enregistrement ou d'une validation (`lire`), et au changement de plan
+  assert.equal(plan.match(/relireAvantRedaction\(\)/g)?.length, 2)
+  assert.match(plan, /const lire = useCallback\([^)]*\) => \{\s*relireAvantRedaction\(\)/)
+})

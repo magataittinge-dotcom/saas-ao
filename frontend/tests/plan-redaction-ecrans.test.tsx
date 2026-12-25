@@ -148,12 +148,14 @@ test('la fiche dépliée : exigences avec source, cases préremplies, ligne lib
   assert.match(html, /Ce que vous voulez dire/)
   assert.match(html, /maxLength="1000"/)
   assert.match(html, /jamais comme une consigne/)
+  assert.match(html, /Ce qui est coché sera présenté dans cette partie\./)
 })
 
 test('la fiche sans rien : des phrases positives, aucun mot interdit', () => {
   const html = renderToStaticMarkup(
     <FichePartie partie={partie({ exigences: [], sous_criteres: [], propose: { references: [], personnes: [], materiel: [] } })} onChange={() => {}} onVoirSource={() => {}} />)
   assert.match(html, /Aucune exigence/)
+  assert.doesNotMatch(html, /Ce qui est coché/, 'aucune case : rien à en dire')
   assert.doesNotMatch(html, /manquant|incomplet|absent|!/i)
 })
 

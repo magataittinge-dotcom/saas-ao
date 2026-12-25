@@ -1,6 +1,6 @@
 # Politique de confidentialité
 
-**Dernière mise à jour : 23 décembre 2026**
+**Dernière mise à jour : 25 décembre 2026**
 
 Cette politique dit quelles données personnelles passent par Synorix, pourquoi, qui les reçoit et combien de temps elles sont gardées. Elle vaut pour le site synorix.tech et pour le Service.
 
@@ -46,7 +46,7 @@ Synorix lit vos pièces et rédige avec Claude, le modèle d'Anthropic.
 - le texte des pièces de l'appel d'offres, tel que l'acheteur l'a écrit, noms des interlocuteurs compris ;
 - le profil de votre entreprise : présentation, moyens, postes clés, nom et fonction du dirigeant ;
 - vos références de chantiers : un client particulier n'y figure que par ses initiales, sauf si vous cochez le contraire ;
-- le nom et la fonction des personnes que vous choisissez de présenter dans le plan du mémoire ;
+- le nom, la fonction, l'expérience et les qualifications des personnes cochées dans le plan du mémoire : Synorix en coche d'avance, vous décochez celles que vous ne voulez pas présenter ;
 - le texte que vous faites reformuler, et l'ancien mémoire que vous importez.
 
 **Ce qui est masqué avant l'envoi**, dans les fichiers déposés dans « Mon entreprise » : numéros de sécurité sociale, IBAN, adresses e-mail, numéros de téléphone, dates et lieux de naissance, adresses personnelles, et les noms dans les documents qui parlent de personnes (organigramme, liste du personnel, CV).

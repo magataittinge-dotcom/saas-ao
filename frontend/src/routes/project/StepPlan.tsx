@@ -87,7 +87,10 @@ export default function StepPlan({ project }: { project: Project }) {
     if (data && versionEnvoi.current === 0) { setParties(data.parties); setVue(data) }
   }, [data])
 
+  // Les références que l'étape « Rédiger » coche d'avance sont celles du plan : elle les relira.
+  const relireAvantRedaction = () => { void queryClient.resetQueries({ queryKey: ['memoire-preflight', project.id] }) }
   const lire = useCallback((reponse: VuePlan, envoyeesVersion: number) => {
+    relireAvantRedaction()
     setVue(reponse)
     // Les calculs du serveur (sous-critères, propositions…) rejoignent l'état local sans en changer l'ordre ni les titres.
     setParties((locales) => (locales ? avecCalculs(locales, reponse.parties) : locales))
@@ -125,6 +128,7 @@ export default function StepPlan({ project }: { project: Project }) {
     },
     onSuccess: (reponse) => {
       queryClient.setQueryData(cle, reponse)
+      relireAvantRedaction()
       setVue(reponse)
       setParties(reponse.parties)
       setOuvertes(new Set())
@@ -255,7 +259,7 @@ export default function StepPlan({ project }: { project: Project }) {
     carteLongueur(vue.limite_pages, voir),   // B8 : la limite du règlement avec sa source
     {
       libelle: 'Fiches remplies', valeur: fiches > 0 ? String(fiches) : libelleFichesRemplies(fiches), rien: 'Aucune' as const,
-      detail: 'Facultatif : le plan se valide sans ouvrir une fiche.',
+      detail: 'Facultatif\u00a0: ce que Synorix a coché d’avance est gardé.',
     },
   ]
 

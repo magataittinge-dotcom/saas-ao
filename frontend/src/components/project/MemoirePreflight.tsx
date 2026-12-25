@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
@@ -37,6 +37,8 @@ interface PreflightPayload {
   lot: string | null
   profil: PreflightProfil
   references: PreflightReference[]
+  /** Les références cochées d'avance sont celles que le plan présente ; sinon, les plus proches du lot. */
+  references_du_plan: boolean
   quota: { used: number; limit: number }
   organigramme_available: boolean
   vault_documents: { id: string; file_name: string; category: string }[]
@@ -117,18 +119,15 @@ export default function MemoirePreflight({ projectId, onChange }: Props) {
   const { data } = usePreflight(projectId)
 
   const [overrides, setOverrides] = useState<Record<string, string>>({})
-  const [checkedRefs, setCheckedRefs] = useState<Set<string> | null>(null)
+  const [refsChoisies, setRefsChoisies] = useState<Set<string> | null>(null)
   const [updateProfile, setUpdateProfile] = useState(false)
   const [includeOrganigramme, setIncludeOrganigramme] = useState(false)
   const [ganttPhases, setGanttPhases] = useState<GanttPhase[]>([])
   const [checkedAnnexes, setCheckedAnnexes] = useState<Set<string>>(new Set())
 
-  // Initialise la sélection de références depuis la pré-sélection serveur.
-  useEffect(() => {
-    if (data && checkedRefs === null) {
-      setCheckedRefs(new Set(data.references.filter(r => r.selected).map(r => r.id)))
-    }
-  }, [data, checkedRefs])
+  // Tant que rien n'est touché ici, ce que le serveur coche vaut : il suit le plan, même s'il finit de s'enregistrer pendant qu'on arrive.
+  const refsDuServeur = useMemo(() => (data ? new Set(data.references.filter(r => r.selected).map(r => r.id)) : null), [data])
+  const checkedRefs = refsChoisies ?? refsDuServeur
 
   // Remonte la sélection courante au parent (payload de génération).
   useEffect(() => {
@@ -153,15 +152,6 @@ export default function MemoirePreflight({ projectId, onChange }: Props) {
       } else {
         next[key] = value
       }
-      return next
-    })
-  }
-
-  const toggleRef = (id: string) => {
-    setCheckedRefs(prev => {
-      const next = new Set(prev ?? [])
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
       return next
     })
   }
@@ -209,17 +199,20 @@ export default function MemoirePreflight({ projectId, onChange }: Props) {
         </div>
       </section>
 
-      {/* ── Références pré-sélectionnées par pertinence ── */}
+      {/* ── Références du plan, sinon les plus proches du lot ── */}
       {data.references.length > 0 && (
         <section className={SECTION}>
           <div className="flex flex-wrap items-baseline gap-x-2">
             <h3 className={TITRE}>Références à citer ({checkedRefs?.size ?? 0} sélectionnées)</h3>
-            <span className="text-xs text-fg-3">pré-sélection selon le lot, à ajuster librement</span>
+            <span className="text-xs text-fg-3">
+              {data.references_du_plan ? 'reprises de votre plan, à ajuster librement' : 'pré-sélection selon le lot, à ajuster librement'}
+            </span>
           </div>
           <ul className="max-h-56 overflow-y-auto">
             {data.references.map((ref) => (
               <li key={ref.id}>
-                <CaseACocher coche={checkedRefs?.has(ref.id) ?? false} onChange={() => toggleRef(ref.id)}
+                <CaseACocher coche={checkedRefs?.has(ref.id) ?? false}
+                  onChange={() => setRefsChoisies(prev => basculer(ref.id)(prev ?? refsDuServeur ?? new Set()))}
                   libelle={<>
                     <span className="block truncate">{ref.intitule}</span>
                     <span className="block text-xs text-fg-3">{[ref.lot, ref.maitre_ouvrage, ref.annee].filter(Boolean).join(' · ')}</span>

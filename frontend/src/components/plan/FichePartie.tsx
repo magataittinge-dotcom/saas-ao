@@ -54,9 +54,9 @@ function ListeCases({ titre, cases, choix, onChange }: {
 
 /**
  * La fiche d'une partie (tout est facultatif) : ce que le dossier exige pour elle, le critère et son poids, les éléments
- * de « Mon entreprise » proposés (cases préremplies par pertinence), et une ligne libre « Ce que vous voulez dire ».
- * Seul ce que le patron choisit ici est transmis au modèle. Quand « Mon entreprise » n'a rien à proposer, une seule phrase
- * le dit (jamais trois fois la même).
+ * de « Mon entreprise » proposés, et une ligne libre « Ce que vous voulez dire ».
+ * Ce qui est coché ici, d'avance ou par le patron, part à la rédaction ; décoché, rien ne part. Quand « Mon entreprise » n'a
+ * rien à proposer, une seule phrase le dit (jamais trois fois la même).
  */
 export default function FichePartie({ partie, onChange, onVoirSource, proposition, onIgnorerProposition }: {
   partie: PartiePlan
@@ -110,6 +110,7 @@ export default function FichePartie({ partie, onChange, onVoirSource, propositio
           </p>
         ) : (
           <>
+            <p className="text-sm text-fg-2">Ce qui est coché sera présenté dans cette partie.</p>
             <ListeCases titre="Références chantier" cases={propose.references} choix={fiche.references} onChange={(references) => onChange({ references })} />
             <ListeCases titre="Personnes" cases={propose.personnes} choix={fiche.personnes} onChange={(personnes) => onChange({ personnes })} />
             <ListeCases titre="Matériel" cases={propose.materiel} choix={fiche.materiel} onChange={(materiel) => onChange({ materiel })} />

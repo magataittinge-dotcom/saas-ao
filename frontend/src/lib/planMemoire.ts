@@ -31,7 +31,7 @@ export interface DemandePlan { id: string; libelle: string; numero: string; sour
 export interface ChapitrePartie { id: string; titre: string }
 
 export interface FichePlan {
-  /** null = fiche non touchée : la proposition préremplie s'affiche, rien ne part au modèle. */
+  /** null = pas touché : ce que le serveur coche d'avance (`propose`) vaut, à l'écran comme à la rédaction. Une liste, même vide : le choix du patron. */
   references: string[] | null
   personnes: string[] | null
   materiel: string[] | null

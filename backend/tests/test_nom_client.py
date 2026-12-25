@@ -75,12 +75,12 @@ def test_un_particulier_part_au_modele_par_ses_initiales_meme_choisi_dans_le_pla
         plan = plan_memoire.proposer([], [])
         next(p for p in plan if p["cle"] == "partie_a.references")["fiche"]["references"] = ["r1"]
         plan = plan_memoire.valider(plan)
-        lignes = plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, []), {"r1": reference}, {}, set())
+        lignes = plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, []), plan_fiches.Moyens([reference]))
         _, requetes = capture_memoire.capturer(monkeypatch, plan=lignes, references=[reference])
         return _texte_envoye(requetes)
 
     texte = envoye(_reference(id="r1"))
-    assert "Références à mettre en avant : " in texte and "Mme D." in texte and "Dubois" not in texte
+    assert "Références à mettre en avant :\n    - " in texte and "Mme D." in texte and "Dubois" not in texte
     assert "Mme Dubois" in envoye(_reference(id="r1", client_nom_complet=True))
 
 

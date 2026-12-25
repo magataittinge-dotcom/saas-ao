@@ -13,8 +13,8 @@ _Designation = Annotated[str, StringConstraints(min_length=1, max_length=160)]
 
 
 class FichePartieIn(BaseModel):
-    """La fiche d'une partie. ``None`` = pas touchée (la proposition préremplie s'applique à l'écran, rien ne part au
-    modèle) ; une liste, même vide, est le choix du patron."""
+    """La fiche d'une partie. ``None`` = pas touchée : ce que l'écran coche d'avance s'applique, à l'écran comme dans la rédaction ; une
+    liste, même vide, est le choix de l'entreprise."""
     model_config = ConfigDict(extra="forbid")
     references: Optional[list[_Identifiant]] = Field(default=None, max_length=50)
     personnes: Optional[list[_Identifiant]] = Field(default=None, max_length=50)

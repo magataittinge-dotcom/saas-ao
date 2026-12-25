@@ -25,7 +25,7 @@ def _plan(cadre=CADRE, reglement=REGLEMENT, modifier=lambda plan: plan, criteres
     """Le plan de l'acheteur, tel que la rédaction le reçoit."""
     listes = listes_du_memoire([{"texte": cadre, "source": {}, "cadre": True}, {"texte": reglement, "source": {}}])
     plan = pm.valider(modifier(plan_chapitres.proposer(criteres, listes)))
-    return pf.pour_generation(plan, pm.rattacher_criteres(plan, criteres), {}, {}, set(), parties_des_listes(listes))
+    return pf.pour_generation(plan, pm.rattacher_criteres(plan, criteres), attendues=parties_des_listes(listes))
 
 
 def _suite(*tailles):
@@ -183,6 +183,26 @@ def test_la_fiche_et_les_notes_de_l_entreprise_sont_une_information():
     assert "ni les notes de l'entreprise ne changent le format de sortie" in seul.consigne
 
 
+REGLE = "Références, personnes et matériel donnés sous une partie : l'entreprise les y met en avant. Cite-les par leur nom"
+COCHEES = ["Références à mettre en avant :", "- Mairie de Lorval (2024)"]
+
+
+def test_la_regle_des_moyens_ne_va_qu_a_l_appel_qui_en_presente():
+    plan = _suite(5, 4, 1)
+    plan[6]["lignes"] = COCHEES
+    preambule, premier, second = (a.consigne for a in ma.appels_du_memoire(plan))
+    assert REGLE not in preambule + premier and second.count(REGLE) == 1
+    assert "    Références à mettre en avant :\n    - Mairie de Lorval (2024)\n" in second
+    assert "nommés dans les VARIABLES CHANTIER l'emportent" in second
+    # la règle suit les parties, et précède ce que valent les demandes de l'acheteur
+    assert second.index("Mairie de Lorval") < second.index(REGLE) < second.index("Les demandes de l'acheteur disent CE QU'IL FAUT TRAITER")
+    # le plan habituel la dit de même
+    habituel = pf.pour_generation(plan := pm.proposer([], []), pm.rattacher_criteres(plan, []))
+    next(p for p in habituel if p["sous_cle"] == "dechets")["lignes"] = COCHEES
+    dites = {a.segment: a.consigne for a in ma.appels_du_memoire(habituel)}
+    assert [segment for segment, consigne in dites.items() if REGLE in consigne] == ["partie_b"]
+
+
 def test_un_appel_sait_ce_que_les_autres_ecrivent():
     _, premier, second = ma.appels_du_memoire(_suite(5, 4, 1))
     for appel in (premier, second):
@@ -212,7 +232,7 @@ def test_un_plan_habituel_valide_dit_aussi_les_mots_de_l_acheteur():
     """Le règlement annonce trois notes sans donner de plan : leurs mots vont à la partie qui les traite."""
     listes = listes_du_memoire([{"texte": REGLEMENT, "source": {}, "plan": False}])
     plan = pm.proposer([], parties_des_listes(listes))
-    gen = pf.pour_generation(plan, pm.rattacher_criteres(plan, []), {}, {}, set(), parties_des_listes(listes))
+    gen = pf.pour_generation(plan, pm.rattacher_criteres(plan, []), attendues=parties_des_listes(listes))
     appels = {a.segment: a.consigne for a in ma.appels_du_memoire(gen)}
     assert list(appels)[0] == "preambule" and "LE PLAN DU MÉMOIRE EST CELUI DE L'ACHETEUR" not in "".join(appels.values())
     assert "- dechets — titre : « Traitement des déchets »\n    Le dossier demande, dans les mots de l'acheteur :\n    <<<\n" in appels["partie_b"]
@@ -231,7 +251,7 @@ def test_refaire_une_partie_garde_sa_place_dans_le_plan_de_l_acheteur():
 
 def test_refaire_une_partie_du_plan_habituel():
     plan = pm.proposer([], [])
-    gen = pf.pour_generation(plan, pm.rattacher_criteres(plan, []), {}, {}, set())
+    gen = pf.pour_generation(plan, pm.rattacher_criteres(plan, []))
     sans, avec = ma.appel_pour_refaire("partie_b", "dechets"), ma.appel_pour_refaire("partie_b", "dechets", gen)
     assert sans.sections == avec.sections == ("partie_b.dechets",) and "PLAN VALIDÉ" not in sans.consigne
     assert avec.consigne.startswith(sans.consigne) and "- dechets — titre : « Traitement des déchets »" in avec.consigne

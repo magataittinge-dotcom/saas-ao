@@ -8,6 +8,8 @@ lu pour l'utilisateur."""
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Collection
+from functools import cache
 from typing import Literal, Optional
 
 from sqlalchemy.orm import Session, defer
@@ -91,14 +93,16 @@ def _plan_de_l_acheteur(listes: list[dict], plan: list[dict]) -> Optional[dict]:
 
 # ── Ce que « Mon entreprise » peut mettre en avant ────────────────────────────
 
-def _moyens(db: Session, org_id: str) -> tuple[list[Reference], list[TeamMember], list[dict]]:
-    """(références, équipe, matériel) de l'organisation, et d'elle seule."""
+def _moyens(db: Session, project, lot: str) -> plan_fiches.Moyens:
+    """Les références, l'équipe et le matériel de l'organisation, et d'elle seule, pour ce lot."""
+    org_id = project.organization_id
     references = (db.query(Reference)
                   .filter(Reference.organization_id == org_id, Reference.is_reference == True,  # noqa: E712
                           Reference.deleted_at.is_(None)).all())
-    equipe = db.query(TeamMember).filter(TeamMember.organization_id == org_id).order_by(TeamMember.name).all()
+    equipe = db.query(TeamMember).filter(TeamMember.organization_id == org_id).order_by(TeamMember.name, TeamMember.id).all()
     cfg = db.query(MemoireConfig).filter(MemoireConfig.organization_id == org_id).first()
-    return references, equipe, [l for l in (getattr(cfg, "materiel_liste", None) or []) if isinstance(l, dict)]
+    materiel = [l for l in (getattr(cfg, "materiel_liste", None) or []) if isinstance(l, dict)]
+    return plan_fiches.Moyens(references, equipe, materiel, nom_du_lot(project, lot))
 
 
 # ── Pour l'écran ──────────────────────────────────────────────────────────────
@@ -128,7 +132,7 @@ def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire
                              "extrait": e.source_excerpt}}
                  for e in lues]
     par_exigences = plan_fiches.exigences_par_partie(plan, exigences)
-    par_cases = plan_fiches.propositions(plan, *_moyens(db, project.organization_id), nom_du_lot(project, lot))
+    par_cases = plan_fiches.propositions(plan, _moyens(db, project, lot))
     for partie in corps["parties"]:
         partie["exigences"] = par_exigences.get(partie["cle"], [])
         partie["propose"] = par_cases.get(partie["cle"], {"references": [], "personnes": [], "materiel": []})
@@ -152,21 +156,33 @@ def _lisible(project, enregistre: Optional[PlanMemoire]) -> Optional[list[dict]]
         return None
 
 
-def plan_de_la_redaction(db: Session, project, lot: str, exigences: list) -> Optional[list[dict]]:
-    """Le plan que suit la rédaction, tel que le générateur le lit ; None : les 25 sections du modèle, comme avant le plan.
+def _plan_suivi(db: Session, project, lot: str, listes: Callable[[], list[dict]]) -> Optional[list[dict]]:
+    """Le plan que suit la rédaction ; None : les 25 sections du modèle, comme avant le plan.
 
     Un plan validé est toujours suivi. Celui de l'acheteur l'est même sans validation (enregistré par chapitres, ou proposé quand rien
     n'est enregistré) : un mémoire hors du cadre demandé peut faire rejeter l'offre. Un plan habituel que l'entreprise n'a pas validé ne
-    compte pas."""
+    compte pas. ``listes`` : ce que le dossier dit du mémoire, lu seulement si rien n'est enregistré."""
     enregistre = plan_enregistre(db, project, lot)
-    plan = _lisible(project, enregistre)
-    if plan and not enregistre.valide_le and not plan_memoire.chapitres_du_plan(plan):
-        return None
-    listes, _limite = _annonces(db, project, lot, exigences)
-    plan = plan or plan_chapitres.proposer(project.criteres_jugement, listes)
+    if plan := _lisible(project, enregistre):
+        return plan if enregistre.valide_le or plan_memoire.chapitres_du_plan(plan) else None
+    return plan_chapitres.proposer(project.criteres_jugement, listes())
+
+
+def plan_de_la_redaction(db: Session, project, lot: str, exigences: list, retenues: Optional[Collection[str]] = None) -> Optional[list[dict]]:
+    """Le plan que suit la rédaction, tel que le générateur le lit. ``retenues`` : les références gardées à l'étape « Rédiger »."""
+    listes = cache(lambda: _annonces(db, project, lot, exigences)[0])
+    plan = _plan_suivi(db, project, lot, listes)
     if not plan:
         return None
-    references, equipe, materiel = _moyens(db, project.organization_id)
-    return plan_fiches.pour_generation(
-        plan, plan_memoire.rattacher_criteres(plan, project.criteres_jugement), {r.id: r for r in references}, {m.id: m for m in equipe},
-        {str(l.get("designation") or "").strip()[:160] for l in materiel}, parties_des_listes(listes))
+    return plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, project.criteres_jugement), _moyens(db, project, lot),
+                                       parties_des_listes(listes()), retenues)
+
+
+def references_du_plan(db: Session, project, lot: str) -> tuple[Optional[list[str]], bool]:
+    """(les références que présente le plan suivi, il a une partie pour elles) : ce que l'étape « Rédiger » coche d'avance. None quand la
+    rédaction ne suit aucun plan."""
+    plan = _plan_suivi(db, project, lot, lambda: _annonces(db, project, lot, exigences_pour_memoire(db, project, lot))[0])
+    if not plan:
+        return None, False
+    return (plan_fiches.references_cochees(plan, _moyens(db, project, lot)),
+            any(p["cle"] == plan_fiches.REFERENCES and not p.get("retiree") for p in plan))

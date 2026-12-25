@@ -216,6 +216,8 @@ def test_export_prend_les_references_choisies_de_son_organisation(db_session, te
 def test_la_selection_de_references_est_conservee_avec_le_memoire():
     from routers.memoire import _variables_stockees
     v = {"nb_ouvriers": 4}
-    assert _variables_stockees(v, ["r1"]) == {"nb_ouvriers": 4, "reference_ids": ["r1"]}
+    assert _variables_stockees(v, {"reference_ids": ["r1"], "references_du_plan": ["r1", "r2"]}) == {
+        "nb_ouvriers": 4, "reference_ids": ["r1"], "references_du_plan": ["r1", "r2"]}
     assert v == {"nb_ouvriers": 4}                     # l'original (envoyé au générateur) reste intact
-    assert _variables_stockees(v, None) == {"nb_ouvriers": 4}
+    assert _variables_stockees(v, {"reference_ids": [], "references_du_plan": None}) == {"nb_ouvriers": 4, "reference_ids": []}
+    assert _variables_stockees(v, {"reference_ids": None, "references_du_plan": ["r1"]}) == {"nb_ouvriers": 4}
