@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 from services.listes_texte import (
     CLASSE_PUCES, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
-    en_capitales, fond, ligne_de_sommaire, lire_liste, pied_de_page, reperes, suit, titre_d_article,
+    en_capitales, fond, ligne_de_sommaire, lire_liste, pied_de_page, reperes, sans_etiquette, suit, titre_d_article,
 )
 from services.memoire_criteres import _THEMES, _racines, _racines_precises
 
@@ -94,22 +94,30 @@ _HORS_MEMOIRE = re.compile(
     r"acte d'engagement|a\.? ?e\.?$|c?\.?d\.?p\.?g\.?f\b|b\.?p\.?u\b|d\.?q\.?e\b|bordereaux? (?:des? )?prix|detail (?:quantitatif|estimatif)|"
     r"devis|c\.?c\.?[atp]\.?p?\b|c\.?c\.?a\.?g\b|cahier des? clauses|reglement d|r\.?i\.?b\b|releve d'identite|k ?bis|dc ?\d\b|"
     r"d\.?u\.?m\.?e\b|(?:attestation|certificat|declaration)s? (?:d'assurance|fiscale|sociale|sur l'honneur|de vigilance)|"
-    r"memoire (?:technique|justificatif)|cadre de (?:memoire|reponse)|pouvoir|offre (?:de prix|financiere)|lettre de candidature|"
+    r"memoire (?:technique|justificatif)|cadre de (?:memoire|reponse)|offre (?:de prix|financiere)|lettre de candidature|"
     # un prix : le mémoire n'en parle pas
     r"prix\b|cout\b|montant\b|tarif|decomposition (?:du|des) prix|sous[- ]detail|(?:analyse de l')?incidence financiere|"
     # la mise en page, la remise
     r"\d+ pages?\b|police\b|arial\b|times\b|format\b|interligne|pdf\b|word\b|excel\b|recto|"
     # la suite du règlement
-    r"jugement|attribution|negociation|recours\b|(?:sous[- ])?criteres?\b|modalites|conditions? (?:d'envoi|de remise|de participation)|"
+    r"jugement|negociation|voies (?:et delais )?de recours|conditions? (?:d'envoi|de remise|de participation)|"
     r"renseignements complementaires|delai de validite|"
     # l'identité et la signature
-    r"signature|date\b|cachet|fait a\b|nom (?:du|de l|et|commercial)|raison sociale|denomination|adresse|siret|coordonnees|"
-    r"identification (?:du|de l')|identite d|objet (?:du|de la|de l')|intitule (?:du|de l)|lots? (?:n|concerne|vise)|candidat\b|"
-    r"entreprise ?:?$|je soussigne|\d{1,2} (?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre))")
+    r"signature|date\b|cachet|fait a\b|nom commercial|raison sociale|denomination|siret|"
+    r"adresse(?! de l'(?:agence|atelier|antenne|depot))|objet (?:du|de la|de l')|intitule (?:du|de l)|lots? (?:n|concerne|vise)|"
+    r"entreprise ?:?$|je soussigne|"
+    r"\d{1,2} (?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)|"
+    # de même, sauf quand la suite parle du métier : « Modalités de remise », mais « Modalités d'intervention en site occupé »
+    r"(?P<sauf>attribution|recours|(?:sous[- ])?criteres?|modalites|nom (?:du|de l|et)|coordonnees|identification (?:du|de l)|"
+    r"identite (?:du|des?|d)|pouvoir|candidat)\b)")
+# Une consigne, pas un champ à remplir : « Le candidat décrira les dispositions retenues. »
+_CONSIGNE = re.compile(r"\W*(?:chaque |les? |la |l')?(?:candidat|entreprise|entrepreneur|soumissionnaire|concurrent|memoire technique)s? (?!technique)\w{2,}")
 
 
 def _hors_memoire(titre: str) -> bool:
-    return bool(_HORS_MEMOIRE.match(fond(titre[:MAX_LIBELLE])))
+    titre = titre[:MAX_LIBELLE]
+    m = _HORS_MEMOIRE.match(fond(titre))
+    return bool(m) and not (m["sauf"] and _du_metier(titre[m.end():]))
 
 
 def _du_metier(titre: str) -> bool:
@@ -246,7 +254,8 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
     ligne = t.brut[phrase:a].partition("\n")[0].rstrip()
     trouves, reste = reperes(ligne)
     parent = tuple(trouves)
-    avant = " ".join(t.plie[phrase + len(ligne) - len(reste) if parent else phrase:a].split())
+    note = parent and "critere" in parent[0].genre                            # « Critère n° 2 – Mémoire technique (40 points) : » dit comment il est noté
+    avant = " ".join(t.plie[phrase + len(ligne) - len(reste) if parent and not note else phrase:a].split())
     titre = bool(_SEUL.match(avant))
     debut, phrases, essais, i, limite = b, 0, 0, b, min(len(t.brut), b + 900)
 
@@ -324,17 +333,30 @@ _FIN_DE_ZONE = re.compile(rf"[.](?=\s|$)|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[{CLASSE_P
 _REPONSE = re.compile(r"\W*(?:reponses?|commentaires?|observations?)\b.{0,40}$")
 
 
+def _champ(ligne: str) -> bool:
+    """Une ligne à remplir ou à signer, un prix : rien que le mémoire doive traiter."""
+    debut = fond(ligne[:60])
+    return bool(_REPONSE.match(debut)) or _hors_memoire(ligne) and not _CONSIGNE.match(debut)
+
+
+def _element(titre: str, debut: int, fin: int, fin_titre: int, numero: str = "", dessous: Iterable[str] = ()) -> _Element:
+    """Un titre coupé (trop long, ou suivi d'une seconde phrase) garde ses mots entiers en tête de ses lignes."""
+    court, entier = libelle(titre), " ".join(titre.split()).rstrip(" ;,")
+    coupe = court.endswith("…") or len(entier) > len(court) + 20
+    return _Element(court, debut, fin, fin_titre, numero, [*([entier] if coupe else []), *dessous])
+
+
 def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
     """Les éléments du premier niveau, avec leurs sous-rubriques. Ce qui est écrit dessous (consignes, sous-éléments) est rangé
     dans leurs lignes ; de même ce qui suit un deux-points ou une case du tableau (« Moyens humains : organigramme, CV »)."""
     sortie: list[_Element] = []
     for r in rubriques:
-        brut = r.titre.strip("\t ")
+        brut = sans_etiquette(r.titre.strip("\t "))
         titre, signe, suite = brut.partition("\t" if "\t" in brut else ":")
         if signe == ":" and not (4 <= len(titre.strip()) <= 90 and suite.strip()):
             titre, suite = brut, ""
-        dessous = [x for x in (" ".join(suite.split()), *r.texte) if len(x) > 3 and not _REPONSE.match(fond(x[:60])) and not _hors_memoire(x)]
-        lu = _Element(libelle(titre), r.debut, r.fin, r.fin_titre, r.numero, dessous)
+        dessous = [x for x in (" ".join(suite.split()), *r.texte) if len(x) > 3 and not _champ(x)]
+        lu = _element(titre, r.debut, r.fin, r.fin_titre, r.numero, dessous)
         if r.niveau == 0:
             sortie.append(lu)
         elif sortie:
@@ -362,7 +384,7 @@ def _elements_dans_la_phrase(t: Texte, debut: int, fin: int | None) -> list[_Ele
         coupes = [m.span() for m in separateur.finditer(t.plie, debut, fin)]
         if len(coupes) >= combien:
             bornes = [(debut, debut), *coupes, (fin, fin)]
-            return [_Element(libelle(t.brut[x[1]:y[0]]), x[1], y[0], y[0]) for x, y in zip(bornes, bornes[1:])]
+            return [_element(t.brut[x[1]:y[0]], x[1], y[0], y[0]) for x, y in zip(bornes, bornes[1:])]
     return []
 
 

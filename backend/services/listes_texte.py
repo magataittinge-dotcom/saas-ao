@@ -39,8 +39,8 @@ _RE_ROND = re.compile(r"\s*o\s+(?=\S)")
 _RE_NUMERO = re.compile(r"\s*\(?(\d{1,2}(?:\.\d{1,2}){0,3})(?:\s*([.)/°:–—-])[\s.)/°:–—-]*|\s+)(?=([^\W\d_]|[«\"“(\[])|$)")
 _RE_LETTRE = re.compile(r"\s*\(?([A-Za-z])\s?([.)/–—-])(?:\s+|$)")
 _RE_ROMAIN = re.compile(r"\s*([IVX]{1,5})\s*(?:([.)/:–—-])[\s.)/:–—-]*|\s+(?=[A-ZÀ-Ý]{2}))")
-_RE_MOT = re.compile(r"\s*(chapitre|partie|rubrique|thematique|theme|point|volet|section|item|paragraphe)\s+(?:n\s?°\s?)?"
-                     r"(\d{1,2}|[ivx]{1,4}|[a-h])(?![\w'])[\s.:)–—-]*")
+_RE_MOT = re.compile(r"\s*(chapitre|partie|rubrique|thematique|theme|point|volet|section|item|paragraphe|(?:sous[- ]?)?critere)\s+(?:n\s?°\s?)?"
+                     r"(\d{1,2}(?:\.\d{1,2}){0,2}|[ivx]{1,4}|[a-h])(?![\w'])[\s.:)–—-]*")
 
 
 class Repere(NamedTuple):
@@ -73,7 +73,8 @@ def reperes(ligne: str) -> tuple[list[Repere], str]:
         return [Repere(genre, int(dernier), numero)], ligne[m.end():].strip()
     if m := _RE_MOT.match(fond(ligne[:40])):
         mot, ecrit = m.groups()
-        rang = int(ecrit) if ecrit.isdigit() else _romain(ecrit) if set(ecrit) <= set("ivx") else ord(ecrit) - 96
+        dernier = ecrit.rpartition(".")[2]
+        rang = int(dernier) if dernier.isdigit() else _romain(ecrit) if set(ecrit) <= set("ivx") else ord(ecrit) - 96
         return [Repere(mot, rang, ecrit.upper())], ligne[m.end():].strip()
     trouves, reste = [], ligne.strip()
     if m := _RE_ROMAIN.match(ligne):
@@ -84,6 +85,12 @@ def reperes(ligne: str) -> tuple[list[Repere], str]:
         trouves.append(Repere(f"{'a' if lettre.islower() else 'A'}{ponctuation}", ord(lettre.lower()) - 96, lettre))
         reste = ligne[m.end():].strip()
     return trouves, reste
+
+
+def sans_etiquette(titre: str) -> str:
+    """« Sous-critère 2 : Moyens humains » : « Moyens humains »."""
+    m = _RE_MOT.match(fond(titre[:40]))
+    return titre[m.end():].strip() or titre if m else titre
 
 
 _MAX_NIVEAUX = 6

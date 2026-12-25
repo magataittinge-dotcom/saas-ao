@@ -9,7 +9,7 @@ import time
 import pytest
 
 from services import parties_annoncees as pa
-from services.listes_texte import Texte
+from services.listes_texte import Texte, sans_etiquette
 from tests.annonces_memoire import ANNONCES, CADRES, PHRASES_SANS_CONTENU, SILENCES
 
 
@@ -119,6 +119,73 @@ def test_les_consignes_numerotees_en_tete_ne_sont_pas_le_cadre():
 
 
 SARDINE = CADRES[0][1]
+
+
+@pytest.mark.parametrize("rubrique", [
+    "Modalités d'intervention en site occupé", "Recours à la sous-traitance", "Attribution des tâches au sein de l'équipe", "Critères de choix des matériaux",
+    "Nom et CV du conducteur de travaux", "Coordonnées de l'interlocuteur unique", "Identification du responsable de chantier",
+    "Identité des intervenants et qualifications", "Adresse de l'agence qui suivra le chantier", "Le candidat décrira son organisation",
+    "Pouvoir intervenir en urgence sur le chantier"])
+def test_un_mot_de_formulaire_ne_cache_pas_une_rubrique_du_metier(rubrique):
+    assert _lus(f"Le mémoire technique comprendra :\n- {rubrique} ;\n- les moyens matériels ;\n- le planning.\n")[0] == rubrique
+
+
+@pytest.mark.parametrize("cadre, texte", [
+    (True, "CADRE DE MÉMOIRE\nSous-critère 1 : Moyens humains (20 points)\nLe candidat présente l'équipe.\nSous-critère n° 2 – Méthodologie (30 points)\n"
+           "Sous-critère 3 : Planning\n"),
+    (False, "Le mémoire technique suivra le plan suivant :\nCritère 1 : Moyens humains\nCritère 2 : Méthodologie\nCritère 3 : Planning\nArticle 7 - Négociation\n"),
+    (False, "Le mémoire technique comprendra :\n- Sous-critère 1 : moyens humains ;\n- Sous-critère 2 : méthodologie ;\n- Partie C : planning.\n")])
+def test_une_rubrique_numerotee_comme_un_critere_a_le_titre_du_critere(cadre, texte):
+    [liste] = _listes(texte, cadre=cadre)
+    assert [p["libelle"] for p in liste["parties"]] == ["Moyens humains", "Méthodologie", "Planning"]
+    assert [p["numero"] for p in liste["parties"]] == (["", "", ""] if "\n- " in texte else ["1", "2", "3"])
+
+
+@pytest.mark.parametrize("cadre, debut", [(True, "CADRE DE MÉMOIRE"), (False, "Le mémoire technique suivra le plan suivant :")])
+def test_les_sous_criteres_numerotes_a_deux_niveaux_se_suivent(cadre, debut):
+    [liste] = _listes(f"{debut}\nSous-critère 1.1 : Moyens humains (20 points)\nSous-critère 1.2 : Méthodologie\nSous-critère 1.3 : Planning\n", cadre=cadre)
+    assert [(p["numero"], p["libelle"]) for p in liste["parties"]] == [("1.1", "Moyens humains"), ("1.2", "Méthodologie"), ("1.3", "Planning")]
+
+
+@pytest.mark.parametrize("titre, attendu", [
+    ("Sous-critère 2 : Moyens humains", "Moyens humains"), ("Critère n° 1.2 – Planning", "Planning"), ("Chapitre IV. Délais", "Délais"),
+    ("Moyens humains", "Moyens humains"), ("Critère 1", "Critère 1"), ("Partie prenante du chantier", "Partie prenante du chantier")])
+def test_un_titre_sans_son_etiquette(titre, attendu):
+    assert sans_etiquette(titre) == attendu
+
+
+@pytest.mark.parametrize("champ", [
+    "Modalités de remise des plis", "Voies de recours", "Recours contentieux", "Attribution du marché", "Critères de jugement des offres", "Nom du candidat",
+    "Coordonnées du candidat", "Identification du candidat", "Identité du candidat", "Adresse du siège", "Pouvoir du signataire", "Candidat :", "Critère prix"])
+def test_un_champ_a_remplir_ou_la_suite_du_reglement_n_est_pas_une_rubrique(champ):
+    cadre = f"CADRE DE MÉMOIRE\n1. {champ}\n2. Moyens humains\n3. Planning des travaux\n4. Gestion des déchets\n"
+    [liste] = _listes(cadre, cadre=True)
+    assert [p["numero"] for p in liste["parties"]] == ["2", "3", "4"]
+
+
+def test_les_consignes_de_l_acheteur_sont_gardees_pas_les_champs_a_remplir():
+    [liste] = _listes(
+        "CADRE DE MÉMOIRE\n1. Moyens humains\nLe candidat présente l'équipe dédiée.\nCandidat :\nLe candidat détaillera les dispositions retenues.\n"
+        "Le mémoire technique précisera les habilitations.\nRéponse du candidat :\nSignature du candidat\nPrix : 40 %\n1.1 Encadrement\n"
+        "L'entreprise donne le nom du suppléant.\n1.2 Ouvriers\n2. Planning\n", cadre=True)
+    humains = liste["parties"][0]
+    assert humains["details"].splitlines() == [
+        "Le candidat présente l'équipe dédiée.", "Le candidat détaillera les dispositions retenues.", "Le mémoire technique précisera les habilitations.",
+        "- Encadrement", "L'entreprise donne le nom du suppléant.", "- Ouvriers"]
+    assert [s["details"] for s in humains["sous"]] == ["L'entreprise donne le nom du suppléant.", ""]
+
+
+def test_un_titre_trop_long_est_donne_entier_dans_ce_que_l_acheteur_demande():
+    longue = ("La présentation d'une liste de travaux exécutés ou en cours sur des projets similaires, indiquant le montant, la date et le "
+              "destinataire public ou privé")
+    a_peine = "La description des moyens humains et matériels affectés au chantier, de leur organisation, de leur planification et de l'encadrement"
+    [liste] = _listes(f"Le mémoire technique comprendra :\n- {longue} ;\n- {a_peine} ;\n- les délais ;\n"
+                      "- la méthodologie. Elle est propre au chantier et au site.\n")
+    references, humains, delais, methode = liste["parties"]
+    assert references["libelle"].endswith("…") and references["details"] == longue
+    assert humains["libelle"].endswith("de…") and humains["details"] == a_peine
+    assert delais["details"] == ""
+    assert (methode["libelle"], methode["details"]) == ("La méthodologie", "la méthodologie. Elle est propre au chantier et au site.")
 
 
 def test_une_rubrique_garde_ce_que_l_acheteur_ecrit_dessous():

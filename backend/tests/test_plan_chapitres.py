@@ -66,6 +66,10 @@ def test_deux_mots_pour_un_meme_sujet_gardent_le_plus_large():
     ("Un programme d'exécution des ouvrages indiquant de façon sommaire la durée prévisionnelle des différentes phases du…",
      "Programme d'exécution des ouvrages"),
     ("Des plans d'ensemble", "Plans d'ensemble"),
+    ("Le candidat précisera les moyens humains", "Moyens humains"),
+    ("L'entreprise devra obligatoirement joindre un planning détaillé", "Planning détaillé"),
+    ("Le candidat fournit une note sur la gestion des déchets", "Gestion des déchets"),
+    ("L'entreprise et ses moyens", "Entreprise et ses moyens"),
 ])
 def test_une_phrase_du_reglement_devient_un_titre(libelle, titre):
     assert pc.titre_court(libelle) == titre

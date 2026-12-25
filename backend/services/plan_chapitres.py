@@ -36,6 +36,9 @@ _MAX_PROPOSEES = 50                         # sur les 60 parties d'un plan : l'e
 # ── Titres ────────────────────────────────────────────────────────────────────
 
 _ARTICLE = re.compile(r"(?:l'|(?:les?|la|une?|des|ses|son|sa|leurs?|votre|vos|notre|nos)\s)")
+_CANDIDAT = re.compile(
+    r"(?:chaque\s|les?\s|la\s|l')(?:candidat|entreprise|entrepreneur|soumissionnaire)s?\s(?:\w+\s){0,2}?"
+    r"(?:\w+(?:[eid]ra|[eid]ront|er|ire|dre)|presente|precise|indique|detaille|decrit|expose|explique|joint|fournit|remet)\s")
 _ENTREE = re.compile(
     r"(?:(?:une?|des|les|la)\s)?(?:notes?|indications?|precisions?|informations?|renseignements?|explications?|elements?)\s"
     r"(?:\w+\s){0,2}?(?:concernant|indiquant|precisant|decrivant|presentant|detaillant|expliquant|relati(?:f|ve)s?\s(?:a|aux?)|sur|"
@@ -51,7 +54,7 @@ def titre_court(libelle: str, exact: bool = False) -> str:
     « Provenance des principales fournitures ». Un titre trop long s'arrête à la fin d'un groupe de mots."""
     titre = libelle
     if not exact:
-        for motif in (_ENTREE, _ARTICLE):
+        for motif in (_CANDIDAT, _ENTREE, _ARTICLE):
             if m := motif.match(fond(titre)):
                 titre = titre[m.end():]
     if titre.endswith("…") or not exact and len(titre) > _TITRE_LONG:
