@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+from collections.abc import Iterator, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
@@ -21,7 +22,7 @@ from services.docx_sommaire import inserer_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
-from services.structure_memoire import Chapitre, chapitres_du_memoire, texte_de
+from services.structure_memoire import chapitres_du_memoire, texte_de
 from services.texte_libre import abreger, sans_controles
 
 # ─── Passages « À compléter » ──────────────────────────────────────────────────
@@ -266,6 +267,15 @@ def _langue_par_defaut(doc: Document, langue: str = "fr-FR"):
         ppr.insert(0, OxmlElement("w:widowControl"))   # premier enfant de pPr dans l'ordre du schéma
 
 
+# La mise en page : `pages_memoire` compte les pages avec ces mêmes valeurs.
+LARGEUR_UTILE_CM = 17.0              # A4, 21 cm moins 2 × 2 cm de marge
+HAUTEUR_UTILE_CM = 24.7              # 29,7 cm moins 2 × 2,5 cm
+TEXTE_PT = 11
+TEXTE_TABLEAU_PT = 9.5
+LARGEUR_CARTE_CM = 15                # deux fois sa hauteur
+TITRES = {1: (16, 20, 8), 2: (13, 12, 4), 3: (11.5, 10, 3), 4: (11, 8, 2), 5: (11, 6, 2), 6: (11, 6, 2)}   # taille, écart avant, après
+
+
 def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
     doc = Document()
     section = doc.sections[0]
@@ -286,7 +296,7 @@ def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
     hp = header.paragraphs[0]
     hp.alignment = WD_ALIGN_PARAGRAPH.LEFT
     _effacer_tabulations_du_style(hp)
-    hp.paragraph_format.tab_stops.add_tab_stop(Cm(_LARGEUR_UTILE_CM), WD_TAB_ALIGNMENT.RIGHT)
+    hp.paragraph_format.tab_stops.add_tab_stop(Cm(LARGEUR_UTILE_CM), WD_TAB_ALIGNMENT.RIGHT)
     ppr = hp._p.get_or_add_pPr()
     bordure = OxmlElement("w:pBdr")
     bas = OxmlElement("w:bottom")
@@ -332,7 +342,7 @@ def _styles(doc: Document):
     page (modifier « Titre 2 » change tous les titres 2)."""
     st = doc.styles
     normal = st["Normal"]
-    normal.font.size = Pt(11)
+    normal.font.size = Pt(TEXTE_PT)
     normal.font.color.rgb = _GREY_TXT
     normal.paragraph_format.space_after = Pt(4)
     _police_style(normal)
@@ -341,19 +351,13 @@ def _styles(doc: Document):
     normal.element.get_or_add_rPr().append(langue)
     _langue_par_defaut(doc)
 
-    for nom, taille, couleur, avant, apres in (
-        ("Heading 1", 16, _ENCRE, 20, 8),
-        ("Heading 2", 13, _ENCRE_2, 12, 4),
-        ("Heading 3", 11.5, _GREY_TXT, 10, 3),
-        ("Heading 4", 11, _GREY_META, 8, 2),
-        ("Heading 5", 11, _GREY_META, 6, 2),
-        ("Heading 6", 11, _GREY_META, 6, 2),
-    ):
-        h = st[nom]
+    couleurs = {1: _ENCRE, 2: _ENCRE_2, 3: _GREY_TXT}
+    for niveau, (taille, avant, apres) in TITRES.items():
+        h = st[f"Heading {niveau}"]
         h.font.size = Pt(taille)
         h.font.bold = True
-        h.font.italic = nom in ("Heading 5", "Heading 6")
-        h.font.color.rgb = couleur
+        h.font.italic = niveau >= 5
+        h.font.color.rgb = couleurs.get(niveau, _GREY_META)
         _police_style(h)
         h.paragraph_format.space_before = Pt(avant)
         h.paragraph_format.space_after = Pt(apres)
@@ -451,19 +455,8 @@ def _cover_page(
     # démarre sa page par `page_break_before`, sans paragraphe vide en tête.
 
 
-def _h1(doc: Document, text: str):
-    doc.add_heading(text, level=1)
-
-
-def _h2(doc: Document, text: str):
-    _SECTION.set(text)
-    doc.add_heading(text, level=2)
-
-
 # ─── Corps : Markdown de l'IA → styles Word natifs ─────────────────────────────
 
-_LARGEUR_UTILE_CM = 17.0   # A4 21 cm - 2 × 2 cm de marge
-_TEXTE_TABLEAU_PT = 9.5
 _CM_PAR_SIGNE = 0.21          # Calibri/Carlito 9,5 pt, gras compris (« À compléter » est en gras en en-tête)
 _MARGES_CELLULE_CM = 0.35     # 2 × 90 twips de marge de cellule + bordures
 
@@ -565,9 +558,9 @@ def _largeurs_colonnes(tableau: md.Tableau) -> list[float]:
         mot = max((len(m) for t in imprimes for m in t.split()), default=1)
         minimums.append(min(mot, 16) * _CM_PAR_SIGNE + _MARGES_CELLULE_CM)
     total = sum(poids)
-    largeurs = [_LARGEUR_UTILE_CM * w / total for w in poids]
-    if sum(minimums) >= _LARGEUR_UTILE_CM:
-        return [_LARGEUR_UTILE_CM * m / sum(minimums) for m in minimums]
+    largeurs = [LARGEUR_UTILE_CM * w / total for w in poids]
+    if sum(minimums) >= LARGEUR_UTILE_CM:
+        return [LARGEUR_UTILE_CM * m / sum(minimums) for m in minimums]
     for _ in range(n):                    # relever les colonnes sous leur minimum, pris sur les autres
         manque = sum(max(m - w, 0) for w, m in zip(largeurs, minimums))
         if manque < 1e-6:
@@ -637,7 +630,7 @@ def _rendre_tableau(doc: Document, tableau: md.Tableau):
         p = cellule.paragraphs[0]
         p.paragraph_format.space_after = Pt(0)
         _ajouter_segments(
-            p, segments, taille=_TEXTE_TABLEAU_PT, gras=entete,
+            p, segments, taille=TEXTE_TABLEAU_PT, gras=entete,
             couleur=_ENCRE if entete else None,
         )
 
@@ -661,33 +654,13 @@ def _rendre_tableau(doc: Document, tableau: md.Tableau):
     espace.paragraph_format.space_after = Pt(2)
 
 
-def _body(doc: Document, text: str, *titres: str, skip_map_placeholder: bool = False, niveau_base: int = 2):
-    """Convertit le Markdown d'une section en styles Word natifs (titres, listes
-    à puces et numérotées, gras, italique, tableaux). `titres` : ceux qui viennent
-    d'être imprimés au-dessus (un texte qui les redit ne les imprime pas deux fois) ;
-    `niveau_base` : le niveau du dernier, sous lequel descendent ceux du texte."""
-    text = _marquer_passages(text or "", retirer_marqueur_carte=skip_map_placeholder)
-    for bloc in md.sous_titre(md.analyser(text), *titres):
-        if isinstance(bloc, md.Titre):
-            niveau = min(niveau_base + bloc.niveau, 6)
-            p = doc.add_heading("", level=niveau)
-            _ajouter_segments(p, bloc.segments)
-        elif isinstance(bloc, md.Liste):
-            _rendre_liste(doc, bloc)
-        elif isinstance(bloc, md.Tableau):
-            _rendre_tableau(doc, bloc)
-        else:
-            p = doc.add_paragraph()
-            _ajouter_segments(p, bloc.segments)
-
-
 def _add_map_image(doc: Document, map_image: bytes, caption: str):
     """Insert a map PNG image with a caption below it."""
     img_stream = io.BytesIO(map_image)
     p_img = doc.add_paragraph()
     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
     run = p_img.add_run()
-    run.add_picture(img_stream, width=Cm(15))
+    run.add_picture(img_stream, width=Cm(LARGEUR_CARTE_CM))
     p_img.paragraph_format.space_before = Pt(8)
     p_img.paragraph_format.space_after = Pt(4)
 
@@ -739,51 +712,72 @@ def _changer_orientation(doc: Document, *, paysage: bool):
     s.different_first_page_header_footer = False   # pas de « première page » sur ces sections
 
 
-def _add_chapitre(
-    doc: Document,
-    chapitre: Chapitre,
-    content_json: dict[str, Any],
-    *,
-    map_image: bytes | None = None,
-    map_caption: str | None = None,
-    visuels: list | None = None,
-):
+def _poser_visuel(doc: Document, visuel):
+    if visuel.tableau:
+        from services.visuels.word import ajouter_tableau
+        ajouter_tableau(doc, visuel.tableau, visuel.legende)
+        return
+    try:
+        png = visuel.png             # un visuel qui ne se rastérise pas disparaît, l'export continue
+    except Exception:
+        logger.warning("Visuel %s omis : PNG de repli impossible", visuel.section, exc_info=True)
+        return
+    _ajouter_visuel(doc, visuel.svg, png, visuel.largeur_cm, visuel.texte_alt, visuel.legende, visuel.paysage)
+
+
+# ─── Le corps, dans l'ordre où il s'imprime ────────────────────────────────────
+
+CARTE = "carte"                      # dans `derouler` : la place de la carte de situation
+
+
+def _blocs_du_texte(text: str, *titres: str, niveau_base: int, carte: bool = False) -> Iterator[md.Bloc]:
+    """Le Markdown d'une section, en blocs ; ses titres au niveau qu'ils ont dans le Word.
+    `titres` : ceux qui viennent d'être imprimés au-dessus (un texte qui les redit ne les
+    imprime pas deux fois) ; `niveau_base` : le niveau du dernier, sous lequel descendent
+    ceux du texte."""
+    text = _marquer_passages(text, retirer_marqueur_carte=carte)
+    for bloc in md.sous_titre(md.analyser(text), *titres):
+        yield md.Titre(min(niveau_base + bloc.niveau, 6), bloc.segments) if isinstance(bloc, md.Titre) else bloc
+
+
+def derouler(content_json: dict[str, Any], *, carte: bool = False, visuels: Sequence = ()) -> Iterator:
+    """Le corps du mémoire, bloc après bloc : titres, textes, listes, tableaux (`memoire_markdown`),
+    la place de la carte (`CARTE`) et les visuels. Le Word s'écrit d'après lui, et `pages_memoire`
+    en compte les pages : les deux parlent du même document."""
     from services.visuels.modele import retirer_gabarits
 
-    # Les sections qui ont du contenu (texte ou visuel), dans l'ordre. Aucune : le titre du chapitre
-    # ne s'imprime pas non plus (sinon « PARTIE B » sortait seul, suivi de rien).
-    a_ecrire = []
-    for section in chapitre.sections:
-        text = texte_de(content_json, section)
-        ses_visuels = [v for v in (visuels or []) if v.section == (section.partie, section.cle)]
-        if text or ses_visuels:
-            a_ecrire.append((section, text, ses_visuels))
-    if not a_ecrire:
-        return
+    def titre(niveau: int, texte: str) -> md.Titre:
+        return md.Titre(niveau, [md.Segment(texte)])
 
-    _h1(doc, chapitre.titre)
-    for section, text, ses_visuels in a_ecrire:
-        if section.intitule:
-            _h2(doc, section.intitule)
-        else:                                      # le texte vient droit sous le titre du chapitre
-            _SECTION.set(chapitre.titre)
-        niveau_base = 2 if section.intitule or len(chapitre.sections) > 1 else 1
-        avec_carte = section.cle == "implantation" and map_image
-        _body(doc, retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre,
-              skip_map_placeholder=bool(avec_carte), niveau_base=niveau_base)
-        if avec_carte:
-            _add_map_image(doc, map_image, map_caption or "")
-        for v in ses_visuels:
-            if v.tableau:
-                from services.visuels.word import ajouter_tableau
-                ajouter_tableau(doc, v.tableau, v.legende)
-                continue
-            try:
-                png = v.png          # un visuel qui ne se rastérise pas disparaît, l'export continue
-            except Exception:
-                logger.warning("Visuel %s omis : PNG de repli impossible", v.section, exc_info=True)
-                continue
-            _ajouter_visuel(doc, v.svg, png, v.largeur_cm, v.texte_alt, v.legende, v.paysage)
+    chapitres = chapitres_du_memoire(content_json)
+    preambule = content_json.get("preambule", "")
+    if preambule and preambule.strip():
+        _SECTION.set("Préambule")
+        yield titre(1, "PRÉAMBULE" if chapitres[0].habituel else "Préambule")
+        yield from _blocs_du_texte(preambule, "Préambule", "Mémoire technique", niveau_base=1)
+
+    for chapitre in chapitres:
+        # Les sections qui ont du contenu (texte ou visuel), dans l'ordre. Aucune : le titre du chapitre
+        # ne s'imprime pas non plus (sinon « PARTIE B » sortait seul, suivi de rien).
+        a_ecrire = []
+        for section in chapitre.sections:
+            text = texte_de(content_json, section)
+            ses_visuels = [v for v in visuels if v.section == (section.partie, section.cle)]
+            if text or ses_visuels:
+                a_ecrire.append((section, text, ses_visuels))
+        if not a_ecrire:
+            continue
+        yield titre(1, chapitre.titre)
+        for section, text, ses_visuels in a_ecrire:
+            _SECTION.set(section.intitule or chapitre.titre)
+            if section.intitule:                   # sinon le texte vient droit sous le titre du chapitre
+                yield titre(2, section.intitule)
+            avec_carte = carte and section.cle == "implantation"
+            yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
+                                       niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)
+            if avec_carte:
+                yield CARTE
+            yield from ses_visuels
 
 
 # ─── Point d'entrée public ─────────────────────────────────────────────────────
@@ -822,15 +816,19 @@ def build_memoire_docx(
 
     ancre_sommaire = doc.add_paragraph()   # le sommaire prendra cette place, une fois les titres écrits
 
-    chapitres = chapitres_du_memoire(content_json)
-    preambule = content_json.get("preambule", "")
-    if preambule and preambule.strip():
-        _SECTION.set("Préambule")
-        _h1(doc, "PRÉAMBULE" if chapitres[0].habituel else "Préambule")
-        _body(doc, preambule, "Préambule", "Mémoire technique", niveau_base=1)
-
-    for chapitre in chapitres:
-        _add_chapitre(doc, chapitre, content_json, map_image=map_image, map_caption=map_caption, visuels=visuels)
+    for bloc in derouler(content_json, carte=bool(map_image), visuels=visuels or ()):
+        if isinstance(bloc, md.Titre):
+            _ajouter_segments(doc.add_heading("", level=bloc.niveau), bloc.segments)
+        elif isinstance(bloc, md.Liste):
+            _rendre_liste(doc, bloc)
+        elif isinstance(bloc, md.Tableau):
+            _rendre_tableau(doc, bloc)
+        elif isinstance(bloc, md.Paragraphe):
+            _ajouter_segments(doc.add_paragraph(), bloc.segments)
+        elif bloc == CARTE:
+            _add_map_image(doc, map_image, map_caption or "")
+        else:
+            _poser_visuel(doc, bloc)
 
     inserer_sommaire(doc, ancre_sommaire._p)
 
