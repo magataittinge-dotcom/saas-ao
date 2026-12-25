@@ -1,175 +1,235 @@
-"""Date limite des questions à l'acheteur — lue dans le RC, sans IA, 0 € API.
+"""La date limite des questions à l'acheteur, lue dans le règlement sans l'IA.
 
-Le règlement de la consultation fixe, en général, jusqu'à quand les candidats peuvent poser leurs questions :
-  • en date : « les demandes de renseignements complémentaires doivent parvenir au plus tard le 12/03/2027 » ;
-  • par rapport à la remise : « … au plus tard 10 jours avant l'échéance de dépôt des plis ».
+Elle y est écrite en jour (« les questions parviennent au plus tard le 12/03/2027 ») ou comptée depuis la remise (« … 10 jours avant la date
+limite de réception des offres »). Les mêmes mots, dans la même page, disent jusqu'à quand l'acheteur répond, modifie le dossier, fait visiter
+ou reçoit les offres : chaque délai est lu dans sa phrase, et ne compte que s'il est celui des questions. Quand le règlement ne donne que le
+délai de réponse de l'acheteur, il est rendu pour ce qu'il est (`reponse_acheteur`).
 
-Ce module lit ces formules, calcule la date quand elle est relative à la date limite de remise (jours calendaires ou
-semaines) et garde la phrase source. Quand rien n'est lisible, ou quand la formule n'est pas calculable sans deviner
-(jours ouvrés, ouvrables ou francs, heures non multiples de 24, date de remise inconnue), la réponse est « à vérifier dans
-le RC » : jamais de date inventée.
-
-Rappel de droit, cité prudemment : l'acheteur répond en principe aux demandes de renseignements complémentaires faites en
-temps utile six jours au plus tard avant l'échéance du dépôt (article R2132-6 du Code de la commande publique). Le RC
-peut fixer une date plus précoce pour les questions ; c'est elle qui compte. Voir `RAPPEL_REGLE`.
-"""
-from __future__ import annotations
-
+Jamais de date inventée : ce qui ne se compte pas sans deviner (jours ouvrés, ouvrables ou francs, remise inconnue) est « à vérifier », avec
+sa phrase. L'article R2132-6 du Code de la commande publique fait répondre l'acheteur six jours au plus tard avant la remise aux demandes
+reçues en temps utile ; une date plus précoce, écrite au règlement, l'emporte (`RAPPEL_REGLE`)."""
 import re
-import unicodedata
+from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
-from typing import Iterable, Optional
+from itertools import islice
+from typing import NamedTuple, Optional
+
+from models.project import TEXTE_PROVISOIRE
+from services.critical_fields import _HEURE, _MONTHS_FR, _heure_ecrite, _position_d_origine, _strip_accents
+from services.remise import _JOUR, _SEMAINE, _est_le, jour_avant
+from services.visite import fin_de_phrase
 
 RAPPEL_REGLE = (
     "Le Code de la commande publique (article R2132-6) prévoit que l'acheteur répond aux demandes de renseignements "
     "complémentaires faites en temps utile six jours au plus tard avant l'échéance du dépôt des offres. "
     "Si le règlement de la consultation fixe une date plus précoce pour les questions, c'est celle-ci qu'il faut respecter."
 )
-A_VERIFIER = "À vérifier dans le RC"
+_UNITES = ("un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize",
+           "dix-sept", "dix-huit", "dix-neuf", "vingt", "vingt et un", "vingt-deux", "vingt-trois", "vingt-quatre", "vingt-cinq", "vingt-six",
+           "vingt-sept", "vingt-huit", "vingt-neuf", "trente")
+_NOMBRES = {mot: n for n, mot in enumerate(_UNITES, 1)} | {"une": 1, "vingt-et-un": 21}
+_JOUR_DE_SEMAINE = rf"(?:{'|'.join(_SEMAINE)})"
 
-_MOIS = {"janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7, "aout": 8,
-         "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12}
-_MOTS_NOMBRES = {
-    "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9,
-    "dix": 10, "onze": 11, "douze": 12, "treize": 13, "quatorze": 14, "quinze": 15, "seize": 16, "dix-sept": 17,
-    "dix-huit": 18, "dix-neuf": 19, "vingt": 20, "vingt-et-un": 21, "vingt et un": 21, "vingt-deux": 22,
-    "vingt-trois": 23, "vingt-quatre": 24, "vingt-cinq": 25, "vingt-six": 26, "vingt-sept": 27, "vingt-huit": 28,
-    "vingt-neuf": 29, "trente": 30,
-}
-_NOMBRE = r"(?:\d{1,3}|" + "|".join(sorted((re.escape(m) for m in _MOTS_NOMBRES), key=len, reverse=True)) + r")"
-
-_DECLENCHEUR = re.compile(
-    r"\b(?:questions?|demandes?\s+de\s+renseignements?|renseignements?\s+complementaires?|"
-    r"complements?\s+d'information|demandes?\s+d'information|demandes?\s+de\s+precisions?)\b")
+# La remise des offres, d'où un délai se compte ; ni celle d'un chantier, ni celle des questions.
+_OFFRES = r"(?:offres?|plis?|candidatures?|propositions?|soumissions?|reponses?|dossiers?|consultation)"
+_AILLEURS = (r"(?:travaux|chantiers?|visites?|livraisons?|demarrage|commencement|execution|paiements?|factures?|interventions?|garantie|reunions?"
+             r"|questions?|ouverture|validite)")
+_REMISE = (
+    r"(?:(?:la|le|les|ladite|cette)\s+|l.\s?)?(?:meme\s+)?(?:(?:dates?|jour|heures?|terme|fin|limites?|delais?|remises?|receptions?|depots?|echeances?"
+    rf"|clotures?|expiration)\b(?:(?!\b{_AILLEURS}\b)[^.;:,]){{0,120}}?\b{_OFFRES}\b"
+    r"|(?:date(?:\s+et\s+(?:l.\s?)?heure)?\s+limites?(?:\s+(?:de|pour)\s+(?:(?:la|leur)\s+)?(?:remise|reception|depot))?"
+    r"|(?:date\s+(?:de\s+|d.\s?))?(?:echeance|cloture)|(?:(?<=ette )|(?<=dite )|(?<=meme ))date)\b(?!\s+(?:de|d.|du|des|pour|fixee?)\b)|dlro\b)")
 _RELATIVE = re.compile(
-    rf"(?P<n>{_NOMBRE})(?:\s*\(\s*(?P<chiffres>\d{{1,3}})\s*\))?\s+(?P<unite>jours?|semaines?|heures?)"
-    r"(?:\s+(?P<qualif>calendaires?|ouvres?|ouvrables?|francs?|pleins?))?"
-    r"(?:\s+(?:au\s+plus\s+tard|au\s+minimum|minimum))?"
-    r"\s+(?:avant|precedant)\s+(?:l[ae]\s+)?(?:date|remise|reception|depot|limite)")
-_DATE_NUM = r"\d{1,2}[/.]\d{1,2}[/.]\d{4}"
-_DATE_TXT = r"\d{1,2}(?:er)?\s+(?:" + "|".join(_MOIS) + r")\s+\d{4}"
-_ABSOLUE = re.compile(
-    r"(?:au\s+plus\s+tard\s+(?:le|pour\s+le)|avant\s+le|jusqu'(?:a|au)\s+(?:la\s+date\s+du\s+|le\s+)?|jusqu'au|d'ici\s+le|"
-    r"avant\s+la\s+date\s+du|(?:est\s+|sont\s+)?(?:fixee?s?|arretee?s?|limitee?s?)\s+(?:au|le)|:)\s*(?P<date>" + _DATE_NUM + "|" + _DATE_TXT + r")"
-    r"(?:\s*(?:a|avant)?\s*(?P<h>\d{1,2})\s*h\s*(?P<m>\d{2})?)?")
-_REPONSE_ACHETEUR = re.compile(r"communiqu|repond|reponses?\b|renvoy")
-_FIN_DE_PHRASE = re.compile(r"[.!?]\s+[A-ZÀ-Ý]")
-_PORTEE = 320   # caractères lus après le mot déclencheur
+    rf"(?<![\w-])(?P<n>\d{{1,3}}|{'|'.join(sorted(_NOMBRES, key=len, reverse=True))})(?:\s?(?:i?eme|e)\b)?"
+    r"(?:\s*\([\w\s-]{1,20}\))?\s*(?P<unite>jours?|semaines?|heures?|h)\b"
+    r"(?P<precision>(?:[\s,(]+(?:calendaires?|ouvres?|ouvrables?|francs?|pleins?|au\s+plus\s+tard|au\s+moins|au\s+minimum|minimum|maximum)\b[,)]?){0,4})"
+    rf"\s+(?:avant|preced[ae]nt)\s+{_REMISE}")
+
+# Ce que nomme une phrase : une question, la réponse, un renseignement (demandé ou donné, selon le verbe), ou autre chose.
+_COMPLEMENT = r"(?:renseign|inform|precis|eclairc|complement|clarif|explic|detail|document)\w*(?:\s+(?:complementaires?|supplementaires?))?"
+_DES_CANDIDATS = r"(?:candidat|entreprise|soumission|concurrent|operateur)"
+_DE = r"\s+(?:ecrites?\s+)?(?:de|d.|du|des)\s*"
+_SUJET = re.compile(
+    rf"(?P<autre>\bdemandes?{_DE}(?!{_COMPLEMENT}|{_DES_CANDIDATS})\w+|\bmodif\w+|\brectifi\w+|\bse reserve\w*|\bvisit(?:e|es|er)\b|\breunions?\b"
+    r"|\bnegociations?\b|\bechantillons?\b|\bmaquettes?\b|\b(?:offres?|plis?|candidatures?|propositions?)\b)"
+    r"|(?P<reponse>\brepon(?:ses?|d\w*)\b)"
+    rf"|(?P<question>\b(?:questions?|questionnements?|interrogations?|observations?)\b|\bdemandes?{_DE}{_COMPLEMENT}"
+    r"|\b(?:demandes|(?<!\ba )(?:la|une|toute|cette|leur|sa|chaque|aucune|votre)\s+(?:\w+\s+)?demande)\b)"
+    r"|(?P<renseignement>\brenseignements?\b|\b(?:informations?|precisions?|eclaircissements?|complements?)\b)")
+_VERBE = re.compile(
+    r"\b(?:est|sont|ser(?:a|ont)|serai(?:t|ent)|doi(?:t|vent)|devr(?:a|ont)|peu(?:t|vent)|pourr(?:a|ont)|ont|aur(?:a|ont)|aient"
+    r"|(?:pos|adress|envoy|formul|depos|sollicit|demand|communiqu|publi|apport)er(?:a|ont)?|(?:pos|adress|envoi|formul|depos|sollicit|demand)ent"
+    r"|transmett(?:re|ent|ra|ront)|fourni(?:r|ra|ssent)|remett(?:re|ent)|obtenir|parven(?:ir|iennent)|parvien(?:nent|dront|dra)|interven(?:ir|iennent)"
+    r"|intervien(?:t|dra|dront)|fai(?:t|re)|font|feront|visiter|enverra)\b")
+_OBJET = re.compile(r"(?:\W|\b(?:leurs?|toutes?|ses|des|les|une?|la|l|de|d|eventuelles?|aucune|ces|cette|sa|vos|votre|objet)\b)*")
+_COUPE = re.compile(rf"[,:()]|{_VERBE.pattern}")
+_POSEE = re.compile(r"\b(?:posee|recue|parvenue|formulee|transmise|adressee|envoyee|deposee|faite|emise|presentee|arrivee|enregistree|exprimee|soumise)s?\b")
+_DONNE = re.compile(r"(?<!\bs.)\b(?:communiqu|envoy|enverr|fourni|transm|adress|donn|publi|diffus|apport|remis)\w*|\bmis(?:es?)? en ligne\b")
+# Le candidat agit : le renseignement est demandé, il n'est pas donné.
+_AGIT = re.compile(
+    rf"\b(?:{_DES_CANDIDATS}\w*(?:\s+economiques?)?|ils?)\s+(?:\w+\s+){{0,4}}?"
+    r"(?:doi|devr|peu|pourr|adress|transm|envo|fer|fon|sollicit|demand|formul|pos|souhait|desir)"
+    r"|\b(?:adress|envoy|transm)\w*\s+(?:\w+\s+){0,2}?(?:au|a l.|a la)\s*(?:acheteur|pouvoir|maitr|mairie|service|personne)")
+# Devant un jour : ce qui en fait une limite.
+_MOIS = "|".join(_MONTHS_FR)
+_AU_PLUS_TARD = re.compile(
+    rf"\b(?:au plus tard|avant|jusqu.au?|d.ici|soit|apres|au.dela|passe|posterieure?s? au|(?:fixe|arrete|limite|cloture|reporte)e?s? (?:au|le|a)|clos(?:es?)? le"
+    rf"|(?:\d{{4}}|{_MOIS})(?: inclus)? au)\b(?:\W|\b(?:le|la|du|au|a|pour|date|minuit|{_JOUR_DE_SEMAINE})\b)*$")
+_DERNIER_DELAI = re.compile(r"[\s,(]*(?:(?:a\s+)?(?:\d\d?\s?[h:]\s?\d{0,2}|midi)[\s,)]*)?(?:au plus tard|dernier delai|delai de rigueur)\b")
+_INTITULE = re.compile(r"\b(?:limites?|delais?|cloture|fin|derniere?s?|echeance|terme)\b[^.;]*$")
+_DEUX_POINTS = re.compile(rf"[^.;:\t\d]{{0,40}}[:\t]\s*(?:(?:le|{_JOUR_DE_SEMAINE})\s+)*")
+_PUIS_L_HEURE = re.compile(r"[\s,(–—-]*(?:(?:a|avant|jusqu.a|au plus tard)\s+)*")
+# Une phrase qui commence par son délai, ou par « elles », parle de ce que nomme le titre ou la phrase d'avant.
+_SANS_SUJET = re.compile(
+    r"(?:\W*(?:elles?|celles?.ci|ces dernieres)\b.*"
+    r"|(?:\W|\b(?:par|ecrit|et|ou|soit|dans|sous|un|delai|de|au|plus|moins|tard|le|avant|jusqu|a|minimum|la|date|du|limites?|heures?"
+    rf"|{_JOUR_DE_SEMAINE})\b)*)$", re.S)
+_FIN = fin_de_phrase(rf"(?:le )?{_JOUR_DE_SEMAINE}|le \d+|au plus tard|jusqu|avant")
+_AVANT, _APRES, _DELAIS = 600, 320, 2_000          # en signes, de part et d'autre d'un délai ; délais lus dans une pièce, au plus
+_REPONSE_LEGALE, _LOIN = 6, timedelta(days=200)     # la réponse de l'acheteur, en jours ; une question se pose dans les mois d'avant la remise
+_BLANCS = re.compile(r"\s+")
 
 
-def _plie(texte: str) -> str:
-    """Minuscules sans accents ni apostrophe typographique ; même longueur que l'original (positions conservées)."""
-    sans = "".join(c for c in unicodedata.normalize("NFKD", texte.replace("’", "'").replace(" ", " ").lower())
-                   if not unicodedata.combining(c))
-    return sans if len(sans) == len(texte) else texte.lower()
+class _Delai(NamedTuple):
+    """Un délai du texte plié, sa phrase (son début et sa fin, ce qui le précède et le suit) et ce qui est écrit avant elle."""
+    m: re.Match
+    debut: int
+    fin: int
+    avant: str
+    apres: str
+    plus_haut: str
 
 
-def _date(brut: str) -> Optional[date]:
-    brut = brut.strip()
-    m = re.fullmatch(r"(\d{1,2})[/.](\d{1,2})[/.](\d{4})", brut)
-    try:
-        if m:
-            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-        m = re.fullmatch(r"(\d{1,2})(?:er)?\s+(\w+)\s+(\d{4})", brut)
-        if m and m.group(2) in _MOIS:
-            return date(int(m.group(3)), _MOIS[m.group(2)], int(m.group(1)))
-    except ValueError:
-        return None
-    return None
+def _delais(sans: str, plie: str) -> Iterator[_Delai]:
+    # Les offres nommées par « avant la date limite de remise des offres » ne sont pas ce dont parle la phrase.
+    masque = _RELATIVE.sub(lambda m: "§" * len(m[0]), plie)
+
+    def en_ligne(debut: int, fin: int) -> str:
+        return _BLANCS.sub(lambda m: "\t" if "\t" in m[0] else " ", masque[debut:fin])
+
+    trouves = [*islice(_RELATIVE.finditer(plie), _DELAIS), *islice(_JOUR.finditer(plie), _DELAIS)]
+    for m in sorted(trouves, key=lambda m: m.start()):
+        base = max(0, m.start() - _AVANT)
+        debut = base + max((fin.end() for fin in _FIN.finditer(sans[base:m.start()])), default=0)
+        suite = _FIN.search(sans[m.end():m.end() + _APRES])
+        fin = m.end() + suite.end() if suite else min(len(plie), m.end() + _APRES)
+        yield _Delai(m, debut, fin, en_ligne(debut, m.start()), en_ligne(m.end(), fin), en_ligne(base, debut))
 
 
-def _entier(m: re.Match) -> Optional[int]:
-    brut = (m.group("chiffres") or m.group("n")).strip()
-    if brut.isdigit():
-        return int(brut)
-    return _MOTS_NOMBRES.get(brut)
+def _dernier(motif: re.Pattern, texte: str) -> Optional[re.Match]:
+    return max(motif.finditer(texte), key=re.Match.start, default=None)
 
 
-def _extrait(texte: str, debut: int, fin: int, rayon: int = 90) -> str:
-    return " ".join(texte[max(0, debut - rayon): min(len(texte), fin + rayon)].split())
+def _attachee(suite: str) -> bool:
+    """« … aux demandes reçues au plus tard » : le délai est celui de ce participe, pas du verbe de la phrase."""
+    posee = _POSEE.search(suite)
+    return bool(posee and "temps utile" not in suite and not _VERBE.search(suite, posee.end())
+                and (not _VERBE.search(suite, 0, posee.start()) or re.search(r"\bqu[ie]\b", suite[:posee.start()])))
 
 
-def _depuis_relative(trouve: re.Match, base: dict, remise: Optional[date], regle: str) -> Optional[dict]:
-    """Une formule « N jours avant la remise » lue : la date calculée si elle l'est sans deviner, sinon « à vérifier »."""
-    n = _entier(trouve)
-    unite = trouve.group("unite")
-    qualif = (trouve.group("qualif") or "").rstrip("s")
-    if n is None:
-        return None
-    if unite.startswith("semaine"):
-        jours: Optional[int] = n * 7
-    elif unite.startswith("heure"):
-        jours = n // 24 if n % 24 == 0 else None
+def _tete(noms: list[re.Match], avant: str) -> str:
+    """Ce que nomme le groupe qui finit par le dernier de ces noms : « les réponses aux questions des candidats » sont des réponses."""
+    groupe = [noms[-1]]
+    for nom in reversed(noms[:-1]):
+        if _COUPE.search(avant, nom.end(), groupe[0].start()):
+            break
+        groupe.insert(0, nom)
+    return "reponse" if any(nom.lastgroup == "reponse" for nom in groupe) else groupe[0].lastgroup
+
+
+def _sujet(d: _Delai, court: bool) -> Optional[str]:
+    """Ce dont ce délai est la limite. `court` : pas plus long que celui de la réponse de l'acheteur."""
+    noms = list(_SUJET.finditer(d.avant))
+    if not noms:
+        nom = _SUJET.search(d.apres)                                                    # « jusqu'au 12 mars pour poser leurs questions »
+        if nom is None and _SANS_SUJET.match(d.avant):
+            nom = _dernier(_SUJET, d.plus_haut)
+        nature = nom and nom.lastgroup
+    elif _attachee(d.avant[noms[-1].end():]) and not (court and any(nom.lastgroup == "reponse" for nom in noms)):
+        nature = noms[-1].lastgroup
     else:
-        jours = n
-    res = {**base, "regle": regle, "heure": None, "jours": jours, "date": None}
-    if jours is None or qualif in ("ouvre", "ouvrable", "franc"):
-        return {**res, "statut": "a_verifier", "motif": "Délai en jours ouvrés, francs ou en heures : à compter selon le calendrier du marché."}
+        verbe = _dernier(_VERBE, d.avant)
+        suivants = [nom for nom in noms if verbe and nom.start() >= verbe.end()]
+        if suivants and _OBJET.fullmatch(d.avant, verbe.end(), suivants[0].start()):    # « poser leurs questions lors de la visite »
+            noms = suivants[:1]
+        elif len(suivants) < len(noms):                                                 # « les questions sont posées lors de la visite »
+            noms = noms[:len(noms) - len(suivants)]
+        nature = _tete(noms, d.avant)
+    if nature == "renseignement":
+        return "reponse" if _DONNE.search(d.avant + d.apres) and not _AGIT.search(d.avant) else "question"
+    return nature
+
+
+def _compte(m: re.Match) -> Optional[int]:
+    """Les jours d'un délai ; None s'il est en heures qui ne font pas des jours."""
+    n = _NOMBRES.get(m["n"]) or int(m["n"])
+    if m["unite"][0] == "h":
+        return n // 24 if n % 24 == 0 else None
+    return n * 7 if m["unite"][0] == "s" else n
+
+
+def _relatif(m: re.Match, regle: str, remise: Optional[date]) -> dict:
+    jours = _compte(m)
+    lu = {"statut": "a_verifier", "regle": regle, "date": None, "heure": None, "jours": jours}
+    if jours is None or re.search(r"ouvr|franc", m["precision"]):
+        return {**lu, "motif": "Délai en jours ouvrés, francs ou en heures : à compter selon le calendrier du marché."}
     if remise is None:
-        return {**res, "statut": "a_verifier", "motif": "La date de remise des offres n'est pas connue : le calcul n'est pas possible."}
-    return {**res, "statut": "trouvee", "date": (remise - timedelta(days=jours)).isoformat(), "motif": None}
+        return {**lu, "motif": "La date de remise des offres n'est pas connue : le calcul n'est pas possible."}
+    return {**lu, "statut": "trouvee", "date": (remise - timedelta(days=jours)).isoformat(), "motif": None}
 
 
-_REPONSE_MOT = re.compile(r"\breponses?\b")
+def _absolu(d: _Delai, plie: str, remise: Optional[date]) -> Optional[dict]:
+    """Un jour écrit, s'il existe et précède la remise."""
+    jour = jour_avant(plie, d.m, remise)
+    if jour is None or remise and not timedelta(0) < remise - jour < _LOIN:
+        return None
+    heure = _heure_ecrite(_HEURE.match(d.apres, _PUIS_L_HEURE.match(d.apres).end()))
+    return {"statut": "trouvee", "regle": "absolue", "date": jour.isoformat(), "heure": heure, "jours": None, "motif": None}
 
 
-def _chercher_reponse(nom: str, texte: str, remise: Optional[date]) -> Optional[dict]:
-    """« Une réponse sera adressée six jours au plus tard avant la date limite » : le règlement ne donne pas de date propre aux
-    questions, mais la date jusqu'à laquelle l'acheteur répond ; poser ses questions avant cette date en découle."""
-    norm = _plie(texte)
-    for mot in _REPONSE_MOT.finditer(norm):
-        fin = min(len(norm), mot.end() + _PORTEE)
-        coupure = _FIN_DE_PHRASE.search(texte, mot.end(), fin)
-        if coupure:
-            fin = coupure.start() + 1
-        trouve = _RELATIVE.search(norm, mot.end(), fin)
-        if trouve:
-            return _depuis_relative(trouve, {"document": nom, "extrait": _extrait(texte, mot.start(), trouve.end())}, remise, "reponse_acheteur")
-    return None
+def _est_limite(d: _Delai) -> bool:
+    nom = _dernier(_SUJET, d.avant)
+    return bool(_AU_PLUS_TARD.search(d.avant[-80:]) or _DERNIER_DELAI.match(d.apres) or _INTITULE.search(d.avant[-200:])
+                or nom and _DEUX_POINTS.fullmatch(d.avant, nom.end())
+                or not d.avant.strip() and _INTITULE.search(d.plus_haut[-120:].rstrip(" .:")))
 
 
-def _chercher(nom: str, texte: str, remise: Optional[date]) -> Optional[dict]:
-    norm = _plie(texte)
-    for decl in _DECLENCHEUR.finditer(norm):
-        debut = decl.start()
-        fenetre_fin = min(len(norm), decl.end() + _PORTEE)
-        coupure = _FIN_DE_PHRASE.search(texte, decl.end(), fenetre_fin)
-        if coupure:
-            fenetre_fin = coupure.start() + 1
-        candidats = [m for m in (_RELATIVE.search(norm, decl.end(), fenetre_fin), _ABSOLUE.search(norm, decl.end(), fenetre_fin)) if m]
-        if not candidats:
+def _extrait(texte: str, plie: str, d: _Delai) -> str:
+    """La phrase du délai, entre deux mots si elle est longue."""
+    debut, fin = d.debut, d.fin
+    if debut < d.m.start() - 250:
+        debut = plie.find(" ", d.m.start() - 250, d.m.start()) + 1 or d.m.start()
+    if fin > d.m.end() + 150:
+        fin = max(plie.rfind(" ", d.m.end(), d.m.end() + 150), d.m.end())
+    return " ".join(texte[_position_d_origine(texte, debut):_position_d_origine(texte, fin - 1) + 1].split())
+
+
+def _lire(nom: str, texte: str, remise: Optional[date], dite: Optional[date]) -> Iterator[tuple[bool, dict]]:
+    """Les délais des questions et de la réponse de l'acheteur, dans l'ordre de cette pièce ; vrai devant celui que seule l'IA dit être le bon."""
+    sans = _strip_accents(texte)
+    plie = sans.lower()
+    for d in _delais(sans, plie):
+        relatif, confirme = d.m.re is _RELATIVE, dite and d.m.re is _JOUR and _est_le(d.m, dite)
+        if not (relatif or confirme or _est_limite(d)):
             continue
-        trouve = min(candidats, key=lambda m: m.start())
-        # « Les réponses seront communiquées six jours avant… » : c'est le délai de l'acheteur, lu à part (_chercher_reponse)
-        if _REPONSE_ACHETEUR.search(norm[decl.end():trouve.start()]):
-            continue
-        extrait = _extrait(texte, debut, trouve.end())
-        base = {"document": nom, "extrait": extrait}
-        if trouve.re is _ABSOLUE:
-            jour = _date(trouve.group("date"))
-            if jour is None:
-                continue
-            heure = f"{int(trouve.group('h'))}h{trouve.group('m') or '00'}" if trouve.group("h") else None
-            return {**base, "statut": "trouvee", "regle": "absolue", "date": jour.isoformat(), "heure": heure, "jours": None, "motif": None}
-        return _depuis_relative(trouve, base, remise, "relative")
-    return None
+        sujet = _sujet(d, relatif and (_compte(d.m) or 0) <= _REPONSE_LEGALE)
+        if sujet == "question" or sujet == "reponse" and relatif or sujet is None and confirme:
+            lu = _relatif(d.m, "reponse_acheteur" if sujet == "reponse" else "relative", remise) if relatif else _absolu(d, plie, remise)
+            if lu:
+                yield sujet is None, {**lu, "document": nom, "extrait": _extrait(texte, plie, d)}
 
 
-def trouver_date_questions(pieces: Iterable[tuple[str, str]], date_remise: Optional[date]) -> dict:
-    """Date limite des questions lue dans les pièces (RC d'abord : passer le RC en premier).
+def trouver_date_questions(pieces: Iterable[tuple[str, str]], date_remise: Optional[date], dite: Optional[date] = None) -> dict:
+    """La date limite des questions que disent ces pièces (nom, texte), la première d'abord : le règlement, puis le CCAP.
 
-    ``pieces`` : (nom du fichier, texte). ``date_remise`` : la date de remise, si elle est connue.
-    Retourne toujours un dict : ``statut`` « trouvee » (``date`` ISO, ``regle`` « absolue » ou « relative », ``document``,
-    ``extrait``) ou « a_verifier » (``motif`` ; ``extrait`` quand une formule a été lue sans pouvoir la calculer)."""
-    pieces = [(n, t) for n, t in pieces if t and not t.startswith("[document volumineux")]
-    for nom, texte in pieces:
-        res = _chercher(nom, texte, date_remise)
-        if res:
-            return res
-    # Aucune date propre aux questions : la formule « réponse de l'acheteur N jours avant la remise », si le règlement la donne
-    for nom, texte in pieces:
-        res = _chercher_reponse(nom, texte, date_remise)
-        if res:
-            return res
+    `dite` : celle qu'a lue l'IA, retenue si le texte l'écrit. Rend toujours `statut`, « trouvee » (`date`, `regle` : « absolue », « relative » ou
+    « reponse_acheteur ») ou « a_verifier » (`motif` ; `extrait` si une formule est écrite sans pouvoir se compter)."""
+    # Celle des questions avant celle de la réponse ; une date avant une formule, ce que dit la phrase avant ce que dit l'IA, le règlement avant
+    # le CCAP ; puis la plus tôt, et celle qui donne son heure.
+    lus = [((lu["regle"] == "reponse_acheteur", lu["statut"] != "trouvee", de_l_ia, place, lu["date"] or "", lu["heure"] is None), lu)
+           for place, (nom, texte) in enumerate(pieces) if texte and not texte.startswith(TEXTE_PROVISOIRE)
+           for de_l_ia, lu in _lire(nom, texte, date_remise, dite)]
+    if lus:
+        return min(lus, key=lambda lue: lue[0])[1]
     return {"statut": "a_verifier", "regle": None, "date": None, "heure": None, "jours": None, "document": None, "extrait": None,
             "motif": "Aucune date limite des questions n'est lisible dans le règlement."}

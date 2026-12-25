@@ -104,6 +104,14 @@ def jour_en(annee: int, m: re.Match, dit: Optional[str]) -> Optional[date]:
     return jour if dit in (None, _SEMAINE[jour.weekday()]) else None
 
 
+def jour_avant(plie: str, m: re.Match, remise: Optional[date]) -> Optional[date]:
+    """Le jour d'un rendez-vous qui précède la remise ; écrit sans son année (« jeudi 11 juillet »), le dernier avant elle."""
+    annee, *du_mois = _jour(m)
+    if annee is None and remise:
+        return jour_en(remise.year - (du_mois > [remise.month, remise.day]), m, jour_dit(plie, m))
+    return _date(m)
+
+
 def _sans_annee(plie: str, m: re.Match, connu: Optional[date] = None) -> Optional[date]:
     """« Mardi 23 juillet », écrit sans son année : celle où il tombe un mardi, à un an près d'aujourd'hui. Sans ce mardi, la plus proche du jour
     `connu` qu'il remplace ; None s'il n'en remplace aucun."""

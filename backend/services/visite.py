@@ -12,7 +12,7 @@ from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
 from services.critical_fields import _excerpt_around, _strip_accents
-from services.remise import _JOUR, _date, _jour, jour_dit, jour_en
+from services.remise import _JOUR, jour_avant
 
 _VISITE = re.compile(r"\b(?:visite(?:s|\(s\))?|visitée?s?|visiter|se rendre sur (?:place|(?:le )?site|les lieux))(?!\w)", re.I)
 _CANDIDAT = re.compile(r"\b(?:candidats?|soumissionnaires?|concurrents?|consultation|soumission|offres?)\b", re.I)
@@ -24,13 +24,19 @@ _AUTRE_APRES = re.compile(
     r"\s+(?:(?:medical|periodique|annuel|trimestriel|mensuel|hebdomadaire|domiciliaire|inopinee|contradictoire)"
     r"|(?:d.|de )(?:entretien|inspection|controle|maintenance|operation|reception|securite|conformite)"
     r"|(?:du |de l.|des |de la )(?:coordonnateur|coordinateur|controleur|inspect|medecin|organisme|csps|commission))", re.I)
-# La fin d'une phrase : un point (pas celui de « M. Martin »), un paragraphe, une puce, un titre numéroté, ou un titre court suivi d'une majuscule
-# (« Visite du site » puis « Sans objet » : la réponse reste avec lui).
-_FIN = re.compile(
-    r"(?<!\bM)(?<!\bMM)(?<!\bMme)(?<!\btel)(?<!\bart)[.!?;](?=\s)|\n\s{0,20}\n"
-    r"|\n(?=\s{0,20}(?:[-–—•*▪◦➢]\s|\d{1,2}\s?[.)–-]|\d{1,2}(?:\.\d{1,2})+|(?i:article)\s))"
-    r"|(?:(?<=\n)|(?<=\A))[^\n]{1,60}\n(?=\s{0,20}"
-    r"(?!(?i:obligatoire|facultati|optionnel|conseill|recommand|preconis|sans objet|neant|oui|non|aucun|pas de|libre)\b)[A-Z])")
+
+
+def fin_de_phrase(reponse: str) -> re.Pattern:
+    """La fin d'une phrase, dans un texte sans accents : un point (pas celui de « M. Martin »), un paragraphe, une puce, un titre numéroté, ou un
+    titre court suivi d'une majuscule. Ce que ce titre annonce reste avec lui : `reponse` dit comment il commence (« Visite du site » puis
+    « Sans objet »)."""
+    return re.compile(
+        r"(?<!\bM)(?<!\bMM)(?<!\bMme)(?<!\btel)(?<!\bart)[.!?;](?=\s)|\n\s{0,20}\n"
+        r"|\n(?=\s{0,20}(?:[-–—•*▪◦➢]\s|\d{1,2}\s?[.)–-]|\d{1,2}(?:\.\d{1,2})+|(?i:article)\s))"
+        rf"|(?:(?<=\n)|(?<=\A))[^\n]{{1,60}}\n(?=\s{{0,20}}(?!(?i:{reponse})\b)[A-Z])")
+
+
+_FIN = fin_de_phrase("obligatoire|facultati|optionnel|conseill|recommand|preconis|sans objet|neant|oui|non|aucun|pas de|libre")
 _OBLIGE = r"(?:obligatoires?|une obligation|exigee?s?|requises?|imperati(?:f|ve)s?|imposee?s?|indispensables?)"
 _ADJECTIF = re.compile(rf"\b{_OBLIGE}\b", re.I)
 _NIE = re.compile(
@@ -122,10 +128,7 @@ def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int
         suite = suite[:titre.start() if titre else None].lower()
         for m in _JOUR.finditer(suite):
             devant = suite[max((fin.end() for fin in _FIN_DE_PHRASE.finditer(suite, 0, m.start())), default=0):m.start()]
-            annee, *du_mois = _jour(m)
-            jour = _date(m)
-            if annee is None and remise:                      # « jeudi 11 juillet » : le dernier avant la remise
-                jour = jour_en(remise.year - (du_mois > [remise.month, remise.day]), m, jour_dit(suite, m))
+            jour = jour_avant(suite, m, remise)
             if jour and (remise is None or jour < remise) and _SON_JOUR.search(devant) and not _AUTRE_JOUR.search(devant):
                 yield jour, v.debut + m.start(), v.debut + m.end()
 
