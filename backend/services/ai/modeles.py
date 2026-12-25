@@ -123,10 +123,10 @@ def figer() -> Iterator[None]:
 
 
 @contextmanager
-def imposer(modele: str, fiche: dict) -> Iterator[None]:
+def imposer(modele: str, fiche: Optional[dict] = None) -> Iterator[None]:
     """`modele` pour tous les rôles, sans modèle de secours ni variable d'environnement : l'examen note une version, pas
-    celle qui la remplacerait."""
-    jeton = _DU_TRAVAIL.set(_EnService({**_etat().fiches, modele: fiche}, _etat().ecartees, modele))
+    celle qui la remplacerait. `fiche` : celle d'une version qui n'en a pas encore."""
+    jeton = _DU_TRAVAIL.set(_EnService({**_etat().fiches, **({modele: fiche} if fiche else {})}, _etat().ecartees, modele))
     try:
         yield
     finally:
@@ -143,6 +143,11 @@ def versions(famille: str) -> tuple[str, ...]:
     toutes = sorted((m for m, fiche in fiches.items() if fiche["famille"] == famille),
                     key=lambda m: fiches[m]["sorti_le"], reverse=True)
     return tuple(m for m in toutes if m not in _etat().ecartees) or tuple(toutes)
+
+
+def roles_de(famille: str) -> tuple[str, ...]:
+    """Les rôles que la famille sert, dans l'ordre du fichier."""
+    return tuple(role for role, fiche in modeles_ia.ROLES.items() if fiche.get("famille") == famille)
 
 
 def _fiche_role(role: str) -> dict:
