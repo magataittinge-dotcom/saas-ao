@@ -110,7 +110,7 @@ async def _run(gen):
         project_name="Projet Test",
         maitre_ouvrage="MOA Test",
         selected_lot_name="Lot 02 - Étanchéité - Couverture",
-        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", extracted_text="Texte CCTP étanchéité.")],
+        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", related_lots=["all"], extracted_text="Texte CCTP étanchéité.")],
         compliance_items=[],
         references=[],
         variables={},

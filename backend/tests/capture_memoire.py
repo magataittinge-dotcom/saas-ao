@@ -67,8 +67,9 @@ def arguments(**plus):
         maitre_ouvrage="Commune inventee",
         selected_lot_name="Lot 05 - Revetement de facade ITE",
         all_docs=[
-            SimpleNamespace(type="cctp", file_name="cctp.pdf", extracted_text="CCTP invente : isolation thermique par l'exterieur."),
-            SimpleNamespace(type="rc", file_name="rc.pdf", extracted_text="RC invente : jugement des offres."),
+            SimpleNamespace(type="cctp", file_name="cctp.pdf", related_lots=["5"],
+                            extracted_text="CCTP invente : isolation thermique par l'exterieur."),
+            SimpleNamespace(type="rc", file_name="rc.pdf", related_lots=["all"], extracted_text="RC invente : jugement des offres."),
         ],
         compliance_items=[
             SimpleNamespace(category="technique", exigence_text="Echafaudage conforme a la norme inventee.", priority="obligatoire"),

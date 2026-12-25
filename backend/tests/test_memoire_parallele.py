@@ -65,7 +65,7 @@ async def _generer(gen, project_id=None, plan=None):
     return await gen.generate(
         organization=_org(), memoire_config=None, project_name="Projet Test",
         maitre_ouvrage="MOA Test", selected_lot_name="Lot 05 — Façade – ITE",
-        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", extracted_text="Texte CCTP façade.")],
+        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", related_lots=["all"], extracted_text="Texte CCTP façade.")],
         compliance_items=[], references=[], variables={}, criteres_jugement=[],
         reference_template_text=None, project_id=project_id, plan=plan,
     )

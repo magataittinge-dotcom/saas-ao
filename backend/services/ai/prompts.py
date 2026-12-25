@@ -829,7 +829,7 @@ Tu reçois :
 1. PROFIL ENTREPRISE (memoire_config) — données RÉELLES de l'entreprise, à utiliser comme BASE FACTUELLE
 2. RÉFÉRENCES CHANTIERS — à sélectionner selon pertinence (même type de travaux, envergure similaire)
 3. EXIGENCES DCE (compliance matrix) — critères extraits du RC, à traiter dans les sections correspondantes
-4. DOCUMENTS DCE (RC + CCTP) — contexte technique : identifier le type exact de travaux, les contraintes spécifiques
+4. DOCUMENTS DCE — le CCTP du lot, les clauses communes, le règlement et, quand le dossier en a, l'étude de sol, le rapport du contrôleur technique, le plan général de coordination, le planning de l'acheteur et le texte de ses plans (« […] » : un passage non reproduit). Identifie le type exact de travaux et les contraintes du site. Reprends les valeurs qui touchent ce lot (contrainte de calcul, cote d'assise, niveau d'eau, épaisseurs, classes d'exposition, dates) en nommant la pièce d'où elles viennent. Une pièce qui n'est pas dans DOCUMENTS DCE n'a pas été lue : n'écris jamais l'avoir étudiée ou prise en compte
 5. VARIABLES CHANTIER — nb_ouvriers, délai, particularités
 6. CRITÈRES DE JUGEMENT — pondérations réelles extraites du RC (si disponibles)
 

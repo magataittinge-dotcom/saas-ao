@@ -334,8 +334,8 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     org = db.query(Organization).filter(Organization.id == org_id).first()
     memoire_cfg = db.query(MemoireConfig).filter(
         MemoireConfig.organization_id == org_id).first()
-    all_docs = pieces_recues(db, project_id).all()
-    docs = get_documents_for_lot(all_docs, lot, _ids_des_lots(project))
+    all_docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()    # le même préfixe à chaque appel
+    docs = get_documents_for_lot(all_docs, lot, _ids_des_lots(project), avec_info=True)
     refs = db.query(Reference).filter(
         Reference.organization_id == org_id,
         Reference.is_reference == True,

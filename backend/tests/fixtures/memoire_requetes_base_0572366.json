@@ -1,6 +1,5 @@
 {
  "partie_a": {
-  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_a ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_a\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - implantation\n  - historique\n  - engagement_qualitatif\n  - activites\n  - organigramme\n  - roles_missions\n  - moyens_informatiques\n  - vehicules\n  - materiel\n  - references\n  - fournisseurs\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_a\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }.",
   "system": [
    {
     "cache": null,
@@ -27,18 +26,18 @@
     "cache": {
      "type": "ephemeral"
     },
-    "longueur": 1126,
-    "sha256": "342347b5299129afcde24bfaba216de2d78b4f2625c8a1a34e16643ae853fb5c"
+    "longueur": 1152,
+    "sha256": "88d91964cd46de6e828c1459f8d52d288ffe68649fc0669916cf01789ae30df8"
    },
    {
     "cache": null,
     "longueur": 747,
     "sha256": "39ff6c75ba41915318dec81794f2122d0f3e096cfe3f29513ba3b66fc89a4d12"
    }
-  ]
+  ],
+  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_a ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_a\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - implantation\n  - historique\n  - engagement_qualitatif\n  - activites\n  - organigramme\n  - roles_missions\n  - moyens_informatiques\n  - vehicules\n  - materiel\n  - references\n  - fournisseurs\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_a\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }."
  },
  "partie_b": {
-  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_b ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_b\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - demarrage\n  - interlocuteur\n  - qualite_ouvrages\n  - respect_planning\n  - securite\n  - dechets\n  - environnement\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_b\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }.",
   "system": [
    {
     "cache": null,
@@ -65,18 +64,18 @@
     "cache": {
      "type": "ephemeral"
     },
-    "longueur": 1126,
-    "sha256": "342347b5299129afcde24bfaba216de2d78b4f2625c8a1a34e16643ae853fb5c"
+    "longueur": 1152,
+    "sha256": "88d91964cd46de6e828c1459f8d52d288ffe68649fc0669916cf01789ae30df8"
    },
    {
     "cache": null,
     "longueur": 672,
     "sha256": "a27c5790e13a4965d3c777dc188b97c1d29035c34a1dce6afaa906e23e655d35"
    }
-  ]
+  ],
+  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_b ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_b\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - demarrage\n  - interlocuteur\n  - qualite_ouvrages\n  - respect_planning\n  - securite\n  - dechets\n  - environnement\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_b\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }."
  },
  "partie_c": {
-  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_c ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_c\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - methodologie\n  - effectifs\n  - materiels\n  - hygiene_securite\n  - mesures_environnementales\n  - gpa\n  - delai\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_c\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }.",
   "system": [
    {
     "cache": null,
@@ -103,18 +102,18 @@
     "cache": {
      "type": "ephemeral"
     },
-    "longueur": 1126,
-    "sha256": "342347b5299129afcde24bfaba216de2d78b4f2625c8a1a34e16643ae853fb5c"
+    "longueur": 1152,
+    "sha256": "88d91964cd46de6e828c1459f8d52d288ffe68649fc0669916cf01789ae30df8"
    },
    {
     "cache": null,
     "longueur": 669,
     "sha256": "f8bb7a120815b4ee3fb8391dd5a4a76cf3224e11027e014c957ca991b0f26b7d"
    }
-  ]
+  ],
+  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT la partie « partie_c ».\nRéponds avec un objet JSON STRICT contenant EXACTEMENT l'unique clé de premier niveau \"partie_c\", dont la valeur est un objet avec ces sous-sections (TOUTES obligatoires, valeurs en markdown détaillé et spécifique au marché) :\n  - methodologie\n  - effectifs\n  - materiels\n  - hygiene_securite\n  - mesures_environnementales\n  - gpa\n  - delai\nNe génère AUCUNE autre partie (ni preambule, ni les autres partie_*). Format attendu : {\"partie_c\": {\"<sous_section>\": \"markdown...\", ...}}. Ta réponse commence par { et finit par }."
  },
  "preambule": {
-  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT le préambule.\nRéponds avec un objet JSON STRICT contenant EXACTEMENT cette unique clé : {\"preambule\": \"markdown...\"} — et RIEN d'autre. Ne génère aucune autre partie. Ta réponse commence par { et finit par }.",
   "system": [
    {
     "cache": null,
@@ -141,14 +140,15 @@
     "cache": {
      "type": "ephemeral"
     },
-    "longueur": 1126,
-    "sha256": "342347b5299129afcde24bfaba216de2d78b4f2625c8a1a34e16643ae853fb5c"
+    "longueur": 1152,
+    "sha256": "88d91964cd46de6e828c1459f8d52d288ffe68649fc0669916cf01789ae30df8"
    },
    {
     "cache": null,
     "longueur": 330,
     "sha256": "77a91e27f8258e40f5ddfbbac4a430f2708eba1e824819de18b29774700f1815"
    }
-  ]
+  ],
+  "consigne": "\n\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, génère UNIQUEMENT le préambule.\nRéponds avec un objet JSON STRICT contenant EXACTEMENT cette unique clé : {\"preambule\": \"markdown...\"} — et RIEN d'autre. Ne génère aucune autre partie. Ta réponse commence par { et finit par }."
  }
 }

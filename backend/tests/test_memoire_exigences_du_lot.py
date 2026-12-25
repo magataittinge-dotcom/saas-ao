@@ -35,7 +35,7 @@ async def _appels(items):
             organization=_make_org(), memoire_config=None, project_name="Projet Test",
             maitre_ouvrage="MOA Test", selected_lot_name="Lot 02 - Étanchéité",
             all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf",
-                                      extracted_text="Texte CCTP.")],
+                                      related_lots=["all"], extracted_text="Texte CCTP.")],
             compliance_items=items, references=[], variables={},
             criteres_jugement=[], reference_template_text=None, project_id=None,
         )

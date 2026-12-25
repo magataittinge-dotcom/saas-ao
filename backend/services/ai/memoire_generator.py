@@ -17,13 +17,12 @@ from services.ai import appels, modeles
 from services.ai.memoire_appels import PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, consigne_de_longueur
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
-from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_CCP, TYPE_REUNIES, TYPES_GRILLES_DE_PRIX
-from services import additifs, corps_metier
+from services import corps_metier
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
+from services.ai.memoire_dossier import texte_du_dossier
 from services.journaux import motif
 from services.longueur_redaction import Longueur
 from services.nom_client import nom_du_client
-from services.pieces_lues import envoyable
 from services.structure_memoire import MODELE, plan_range
 import logging
 
@@ -164,60 +163,6 @@ def _append_reglementaire(dynamic_block: str, reglementaire_block: str | None) -
     )
 
 
-# ── Extraits du DCE envoyés au mémoire (B2) ──────────────────────────────────
-# Décision de Mohamed (25/10/2026) : jamais le tableur brut à l'IA, jamais une
-# colonne de prix ou de montant ; la DPGF chiffrée par l'entreprise ne part
-# jamais. La DPGF n'entre donc que par la liste de ses ouvrages (lue sans IA,
-# services/dpgf_ouvrages.py), à la place qu'avait son texte brut.
-# Le cadre de l'acheteur en tête (il est court), puis le CCTP : la méthodologie.
-_PRIORITE_DCE = {TYPE_CADRE: -1, "cctp": 0, TYPE_CCP: 0, TYPE_REUNIES: 0, "rc": 1, TYPE_AE: 2, "plan": 4}
-_EN_TETES = {TYPE_CADRE: "CADRE DE MÉMOIRE DE L'ACHETEUR", "autre": "DOCUMENT"}
-_PRIORITE_OUVRAGES = 3
-_MAX_DCE_CHARS = 90_000
-_MAX_PAR_PIECE = {TYPE_CADRE: 8_000, "rc": 8_000, "cctp": 55_000, TYPE_CCP: 60_000, TYPE_REUNIES: 68_000}      # réunies : la somme de leurs parts
-_MAX_AUTRE_PIECE = 5_000
-_MAX_OUVRAGES = 15_000
-_MAX_ADDITIF, _MAX_ADDITIFS = 10_000, 20_000
-
-
-def _additifs_en_tete(docs: list) -> list[str]:
-    """Les additifs, avant les pièces qu'ils corrigent, du plus ancien au plus récent ; s'ils sont trop longs, les plus récents."""
-    gardes, reste = [], _MAX_ADDITIFS
-    for doc in reversed(additifs.dans_l_ordre(d for d in docs if envoyable(d))):
-        extrait = doc.extracted_text[:min(_MAX_ADDITIF, reste)]
-        reste -= len(extrait)
-        gardes += [additifs.entete(doc, docs) + extrait] if extrait else []
-    return gardes[::-1]
-
-
-def texte_dce_pour_memoire(all_docs: list, ouvrages_dpgf: str | None = None) -> str:
-    """Extraits du DCE pour le prompt du mémoire, par priorité et dans un budget.
-
-    Jamais : une grille de prix (DPGF, BPU, DQE), un tableur, une pièce remplie
-    par l'entreprise."""
-    entrees = []   # (priorité, rang, en-tête, texte, plafond)
-    for rang, doc in enumerate(all_docs):
-        type_ = doc.type or "autre"
-        if type_ in TYPES_GRILLES_DE_PRIX or type_ == TYPE_ADDITIF or not envoyable(doc):
-            continue
-        entrees.append((_PRIORITE_DCE.get(type_, 5), rang, f"=== {_EN_TETES.get(type_, type_.upper())} — {doc.file_name} ===\n",
-                        doc.extracted_text, _MAX_PAR_PIECE.get(type_, _MAX_AUTRE_PIECE)))
-    if ouvrages_dpgf:
-        entrees.append((_PRIORITE_OUVRAGES, -1, "", ouvrages_dpgf, _MAX_OUVRAGES))
-    entrees.sort(key=lambda e: (e[0], e[1]))
-
-    parts = _additifs_en_tete(all_docs)
-    total = sum(map(len, parts))
-    for _priorite, _rang, entete, texte, plafond in entrees:
-        reste = _MAX_DCE_CHARS - total
-        if reste <= 0:
-            break
-        extrait = texte[:min(plafond, reste)]
-        parts.append(entete + extrait)
-        total += len(extrait)
-    return "\n\n".join(parts)
-
-
 def modele_du_segment(segment_key: str) -> str:
     """Le modèle d'une partie : celui du rôle de rédaction, le même pour toutes les parties. Source commune à
     « Refaire cette partie » et à son estimation de coût."""
@@ -330,8 +275,9 @@ class MemoireGenerator:
             for r, _du_metier in corps_metier.classer(references, selected_lot_name)[:35]
         ]
 
-        # ── 3. DCE text (priority: CCTP first — critical for méthodologie) ─────
-        dce_text = texte_dce_pour_memoire(all_docs, ouvrages_dpgf)
+        # ── 3. Le dossier de l'acheteur ───────────────────────────────────────
+        dce_text = texte_du_dossier(all_docs, ouvrages_dpgf, lot=selected_lot, nom_du_lot=selected_lot_name,
+                                    lots_detectes=lots_detectes, exigences=compliance_items)
 
         # ── 4. Compliance summary ─────────────────────────────────────────────
         # Toutes les exigences du lot (le routeur fournit communes + propres au

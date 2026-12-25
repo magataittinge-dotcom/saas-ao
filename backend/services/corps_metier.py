@@ -68,6 +68,19 @@ def methodes(nom: Optional[str]) -> list[str]:
     return list(dict.fromkeys(methode for _place, (_n, methode) in sorted(par_place.items()) if methode))
 
 
+# ── L'étude de sol ────────────────────────────────────────────────────────────
+
+_AU_SOL = frozenset({"02-gros-oeuvre-maconnerie.md", "05-vrd.md"})
+_SECOND_OEUVRE = un_de("menuiserie int*", "platrerie", "cloison*", "doublage", "plafond", "carrelage", "faience", "chape", "parquet",
+                       "serrurerie", "metallerie", "ascenseur", "elevateur", "agencement", "mobilier", "signaletique", "nettoyage")
+
+
+def touche_au_sol(nom: Optional[str]) -> bool:
+    """Ce lot creuse ou fonde : l'étude de sol le concerne. Dans le doute (« Démolition », tout le bâtiment en un lot), oui."""
+    siennes = methodes(nom)
+    return not _AU_SOL.isdisjoint(siennes) if siennes else not _SECOND_OEUVRE.search(en_mots(nom))
+
+
 # ── Les références proches du lot ─────────────────────────────────────────────
 
 _MOTS_DE_TOUS_LES_LOTS = frozenset({"lot"})
