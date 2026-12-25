@@ -18,7 +18,7 @@ import { api } from '@/services/api'
 import type { ChecklistItem } from '@/types'
 
 /** Ce que le serveur accepte d'un document rempli (routers/candidature.py). */
-export const FORMATS_REMPLIS = '.pdf,.docx,.xlsx,.xlsm,.xls,.ods'
+export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.xlsx,.xlsm,.xls,.ods'
 
 // Formulaires nationaux qui ne sont jamais dans le dossier de l'acheteur : la page du ministère (adresse stable), à télécharger,
 // compléter puis déposer. Aucun numéro de formulaire : service-public (F32144, F32106) classe DC1, DC2 et DUME en « Modèle de document ».

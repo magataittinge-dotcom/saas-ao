@@ -204,14 +204,11 @@ def effacer_style_entreprise(user: User = Depends(get_auth_user), db: Session = 
 @limiter.limit("3/minute")
 async def lire_style_d_un_memoire(request: Request, file: UploadFile = File(...),
                                   user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
-    """C4 — lit la façon d'écrire d'un ancien mémoire (.docx ou .pdf, mêmes contrôles que l'import d'un mémoire) avec
+    """C4 — lit la façon d'écrire d'un ancien mémoire (mêmes formats et mêmes contrôles que l'import d'un mémoire) avec
     Haiku 4.5, et l'enregistre pour l'organisation (une ligne, remplacée à chaque lecture). Le fichier n'est pas gardé.
     LECTURE SEULE (décision D5) : rien ici n'est lu par le générateur du mémoire."""
     from models.style_entreprise import StyleEntreprise
-    from routers.memoire_config import _IMPORT_EXTENSIONS, _IMPORT_MAX_SIZE, _texte_pdf_importe
-    from services import extraction_processus
-    from services.document_processor import DocumentProcessor
-    from services.upload_validation import RegleDepot, recevoir_fichier
+    from routers.memoire_config import texte_du_memoire
 
     # REVUE-2 P2-1 — place réservée sous verrou AVANT les attentes (réception, lecture du fichier), rendue si la
     # demande échoue avant l'appel au modèle (format refusé, texte trop court…).
@@ -221,14 +218,8 @@ async def lire_style_d_un_memoire(request: Request, file: UploadFile = File(...)
         target_type="organization", target_id=user.organization_id)
     try:
         nom = (file.filename or "memoire")[-255:]
-        with await recevoir_fichier(request, file,
-                                    RegleDepot(_IMPORT_EXTENSIONS, _IMPORT_MAX_SIZE, "DOCX ou PDF")) as recu:
-            contenu = await recu.octets()
-        if nom.lower().endswith(".pdf") and extraction_processus.actif():
-            texte = await asyncio.to_thread(_texte_pdf_importe, contenu, nom)
-        else:
-            texte, _ = await asyncio.to_thread(DocumentProcessor().extract, contenu, nom)
-        if not texte or len(texte.strip()) < fonctions_c.STYLE_MIN_CARACTERES:
+        texte = await texte_du_memoire(request, file)
+        if len(texte.strip()) < fonctions_c.STYLE_MIN_CARACTERES:
             raise HTTPException(status_code=422, detail=(
                 "Ce document ne contient pas assez de texte pour y lire une façon d'écrire. "
                 "Déposez un mémoire rédigé, en Word ou en PDF texte."))

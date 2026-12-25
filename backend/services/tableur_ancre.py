@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Iterator, NamedTuple, Optional, Sequence
 
 from services.garde_archives import controler_tableur
+from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.lecture_ods import texte_cellule
 from services.pdf_ancre import MIN_FLUX_MOT, MIN_FLUX_PASSAGE
 from services.pdf_positions import forme_flux
@@ -148,24 +149,18 @@ def _ouvrir_xls(chemin: Path, formules: bool, seule: Optional[str], bilan: _Bila
     import xlrd
 
     try:
-        classeur = xlrd.open_workbook(str(chemin), on_demand=True)
+        classeur = ouvrir_xls(chemin)
     except xlrd.biffh.XLRDError:
         if zipfile.is_zipfile(chemin):          # un .xlsx renommé en .xls
             yield from _ouvrir_xlsx(chemin, formules, seule, bilan)
             return
         raise
-    try:
-        for i in range(classeur.nsheets):
-            feuille = classeur.sheet_by_index(i)
-            if seule is None or feuille.name == seule:
-                if feuille.nrows > MAX_LIGNES:
-                    bilan.tronque = True
-                brutes = (feuille.row_values(r, 0, _LARGEUR_LUE)
-                          for r in range(min(feuille.nrows, MAX_LIGNES + 1)))
-                yield feuille.name, _lignes_bornees(brutes, bilan)
-            classeur.unload_sheet(i)
-    finally:
-        classeur.release_resources()
+    for feuille in feuilles_xls(classeur):
+        if seule is None or feuille.name == seule:
+            if feuille.nrows > MAX_LIGNES:
+                bilan.tronque = True
+            brutes = (feuille.row_values(r, 0, _LARGEUR_LUE) for r in range(min(feuille.nrows, MAX_LIGNES + 1)))
+            yield feuille.name, _lignes_bornees(brutes, bilan)
 
 
 def _ouvrir_ods(chemin: Path, formules: bool, seule: Optional[str], bilan: _Bilan):

@@ -5,10 +5,10 @@ import { FORMATS_REMPLIS } from '@/components/project/LigneARemplir'
 import { FORMATS_ACCEPTES, FORMATS_DEPOT } from '@/lib/formatsDepot'
 import { lire, sansCommentaires } from './outils/sources'
 
-test('dépôt du DCE : .xlsm et .ods dans le sélecteur et dans le texte des formats acceptés', () => {
+test('dépôt du DCE : .xlsm, .ods et .odt dans le sélecteur et dans le texte des formats acceptés', () => {
   const proposes = Object.values(FORMATS_ACCEPTES).flat()
-  assert.ok(proposes.includes('.xlsm') && proposes.includes('.ods'))
-  // le texte des formats, en mots du métier (une seule phrase pour tous les écrans de dépôt) : Excel couvre .xlsm, OpenDocument .ods
+  assert.ok(proposes.includes('.xlsm') && proposes.includes('.ods') && proposes.includes('.odt'))
+  // le texte des formats, en mots du métier (une seule phrase pour tous les écrans de dépôt) : Excel couvre .xlsm, OpenDocument .ods et .odt
   assert.equal(FORMATS_DEPOT, 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier')
   // FIN-B1 : dit dans la zone de dépôt (rien de déposé) et sous la liste (un dossier est là)
   const src = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))

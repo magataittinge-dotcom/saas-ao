@@ -170,7 +170,7 @@ def test_controles_de_contenu_et_revisions():
 # ── 5. lot_detector lit le même texte ────────────────────────────────────────
 
 def test_lot_detector_lit_le_meme_texte_et_garde_des_intitules_propres(tmp_path):
-    from services.lot_detector import _detect_lots_from_rc_text, _extract_docx_text
+    from services.lot_detector import _detect_lots_from_rc_text, _texte_word
 
     doc = Document()
     doc.add_paragraph("Règlement de la consultation")
@@ -188,7 +188,7 @@ def test_lot_detector_lit_le_meme_texte_et_garde_des_intitules_propres(tmp_path)
     chemin = tmp_path / "RC.docx"
     chemin.write_bytes(_octets(doc))
 
-    texte = _extract_docx_text(chemin)
+    texte = _texte_word(chemin)
     assert texte == _texte(chemin.read_bytes())
 
     lots = {d.id: d.nom for d in _detect_lots_from_rc_text(texte, "rc")}
@@ -203,7 +203,7 @@ def test_titre_de_rubrique_de_formulaire_n_est_pas_un_lot(tmp_path):
     candidat » suit la phrase « pour le lot n°… ». Ce titre de rubrique n'est
     pas un lot D (constaté sur un vrai DC1 : seul un faux « Lot D » sortait,
     à la place des lots cités plus haut)."""
-    from services.lot_detector import _detect_lots_from_rc_text, _extract_docx_text
+    from services.lot_detector import _detect_lots_from_rc_text, _texte_word
 
     doc = Document()
     doc.add_paragraph("Objet de la consultation : réhabilitation d'une école")
@@ -218,7 +218,7 @@ def test_titre_de_rubrique_de_formulaire_n_est_pas_un_lot(tmp_path):
     chemin = tmp_path / "DC1.docx"
     chemin.write_bytes(_octets(doc))
 
-    lots = {d.id: d.nom for d in _detect_lots_from_rc_text(_extract_docx_text(chemin), "autre")}
+    lots = {d.id: d.nom for d in _detect_lots_from_rc_text(_texte_word(chemin), "autre")}
     assert set(lots) == {"lot2", "lot7"}, lots
     assert not any("Présentation" in nom for nom in lots.values()), lots
 

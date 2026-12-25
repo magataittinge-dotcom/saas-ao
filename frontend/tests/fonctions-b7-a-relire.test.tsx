@@ -9,7 +9,7 @@ import { comptesDetailles } from '@/lib/resumePieces'
 import type { ChecklistItem } from '@/types'
 import { ecran } from './outils/ecran'
 
-const MOTIF = 'Ni votre raison sociale ni votre SIRET n’apparaissent dans le texte de ce formulaire : relisez-le avant le dépôt.'
+const MOTIF = 'Synorix n’a trouvé ni votre raison sociale ni votre SIRET dans le texte de ce formulaire : relisez-le avant le dépôt.'
 const formulaire = (over: Partial<ChecklistItem>): ChecklistItem => ({
   id: 'f', project_id: 'p', document_type_required: 'dc1_template', source_kind: 'dce_template',
   status: 'warning', jointe: true, document_group: 'completer', completed_project_doc_id: 'doc-rempli',
@@ -41,7 +41,7 @@ test('la ligne : le mot, le fichier, le motif, la version déposée, « Remplace
   assert.match(html, /À relire/)
   assert.doesNotMatch(html, /Date de validité à confirmer/)
   assert.match(html, />DC1_rempli\.pdf</)
-  assert.match(html, /Ni votre raison sociale ni votre SIRET/)
+  assert.match(html, /ni votre raison sociale ni votre SIRET/)
   assert.match(html, />Voir la version déposée</)
   assert.match(rendre(formulaire({ a_relire: true, depot_nom: 'DC1 signé.docx' })), />Télécharger la version déposée</, 'un Word ne se lit pas dans un onglet')
   assert.match(html, /Remplacer/)

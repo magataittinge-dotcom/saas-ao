@@ -75,7 +75,7 @@ test('rien de déposé : « À remplir », la trame de l’acheteur, un bouton q
   assert.match(html, /Modèle de l’acheteur à compléter/)
   assert.match(html, /aria-label="Télécharger la trame\u00a0: Décomposition du prix \(DPGF\)"/)
   assert.match(html, /aria-label="Déposer le tableau\u00a0: Décomposition du prix \(DPGF\)"[\s\S]*?Déposer</)
-  assert.match(html, /<input [^>]*accept="\.pdf,\.docx,\.xlsx,\.xlsm,\.xls,\.ods"/)
+  assert.match(html, /<input [^>]*accept="\.pdf,\.docx,\.doc,\.odt,\.xlsx,\.xlsm,\.xls,\.ods"/)
   // aucune trame repérée : le geste reste, et l'écran dit quoi faire
   const sansTrame = pieces(ligne({ template_project_doc_id: undefined }))
   assert.match(sansTrame, /demandez-la à l’acheteur, ou déposez votre propre tableau/)

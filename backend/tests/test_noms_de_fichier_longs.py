@@ -77,7 +77,7 @@ def test_un_nom_long_est_accepte_et_garde_son_extension(client, db_session, test
 
 def test_un_nom_long_n_empeche_pas_les_autres_pieces_de_l_archive(client, db_session, test_org, projet):  # noqa: F811
     r = _archive(client, db_session, _nom(240, ".pdf"))
-    assert r.json()["extracted_count"] == 2 and "warnings" not in r.json()
+    assert r.json()["extracted_count"] == 2 and r.json()["ecartes"] == []
 
 
 def test_le_nom_sur_le_disque_tient_avec_son_identifiant():

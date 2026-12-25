@@ -1,15 +1,22 @@
-"""B7 — un PDF importé comme formulaire rempli ne compte plus « prêt » sans contrôle.
+"""B7 — un formulaire rempli, en PDF ou dans un format de traitement de texte, ne compte plus « prêt » sans contrôle.
 
-Règle (fonction pure ``services.controle_formulaire.controle_formulaire_rempli``) : le texte lu dans le PDF déposé
+Règle (fonction pure ``services.controle_formulaire.controle_formulaire_rempli``) : le texte lu dans le fichier déposé
 doit contenir la raison sociale OU le SIRET du profil ; sinon la ligne passe « À relire » (statut ``warning``, et
 pourquoi dans ``motif``). Un scan sans texte : « À relire » aussi. Jamais bloquant : le fichier part dans le ZIP.
 Fichiers et entreprises inventés."""
+import io
+
+import docx
 import pytest
 
 from models.checklist_item import ChecklistItem
 from models.project import Project, ProjectDocument
+from services import extraction_processus
 from services.controle_formulaire import controle_formulaire_rempli
+from services.pdfium_processus import TravailPdfiumEchoue
+from tests import odt_fabrique
 from tests.pdf_fabrique import pdf_texte
+from tests.word97_fabrique import word97
 
 MOTS_INTERDITS = ("manquant", "incomplet", "absent")
 
@@ -43,7 +50,7 @@ def test_un_mot_isole_ne_vaut_pas_la_raison_sociale():
     # « bocage » apparaît, mais pas « Maçonnerie du Bocage » en entier
     texte = "Le chantier est situé dans le bocage normand. SIRET : 987 654 321 00098"
     motif = controle_formulaire_rempli(texte, raison_sociale="Maçonnerie du Bocage", siret="12345678900012")
-    assert "Ni votre raison sociale ni votre SIRET" in _motif_propre(motif)
+    assert "ni votre raison sociale ni votre SIRET" in _motif_propre(motif)
 
 
 def test_le_siret_d_une_autre_entreprise_ne_compte_pas():
@@ -115,8 +122,50 @@ def test_un_scan_sans_texte_est_a_relire_au_depot(client, db_session, test_org, 
     assert r.json()["status"] == "warning" and r.json()["a_relire"] is True
 
 
+def _docx(candidat):
+    document = docx.Document()
+    document.add_paragraph("DC1 : lettre de candidature")
+    document.add_table(1, 2).rows[0].cells[1].text = candidat
+    flux = io.BytesIO()
+    document.save(flux)
+    return flux.getvalue()
+
+
+_WORD = {"DC1.docx": _docx, "DC1.doc": lambda candidat: word97(f"DC1 : lettre de candidature\rD - Candidat\x07{candidat}\x07\x1d"),
+         "DC1.odt": lambda candidat: odt_fabrique.odt(odt_fabrique.paragraphe("DC1 : lettre de candidature")
+                                                      + odt_fabrique.tableau(["D - Candidat", candidat]))}
+
+
+@pytest.mark.parametrize("nom", _WORD)
+def test_un_formulaire_rempli_dans_un_traitement_de_texte_se_controle_aussi(client, db_session, test_org, uploads, nom):
+    """Le DC1 du ministère se remplit en Word : au nom d'une autre entreprise, il passait « prêt »."""
+    url = _ligne(db_session, test_org.id)
+    r = _deposer(client, url, _WORD[nom]("Synorix Test BTP"), nom=nom)
+    assert r.status_code == 200 and (r.json()["status"], r.json()["a_relire"]) == ("present", False), r.text
+    r = _deposer(client, url, _WORD[nom]("Toiture Martin"), nom=nom)
+    assert r.json()["a_relire"] is True and "ni votre raison sociale" in _motif_propre(r.json()["motif"])
+    r = _deposer(client, url, _docx("") if nom.endswith("docx") else word97("") if nom.endswith("doc") else odt_fabrique.odt(""), nom=nom)
+    assert r.json()["a_relire"] is True
+
+
+@pytest.mark.parametrize("nom", ["DC1.pdf", "DC1.docx"])
+@pytest.mark.parametrize("raison", ["delai", "memoire", "attente"])
+def test_un_formulaire_que_le_serveur_n_a_pas_pu_ouvrir_se_depose_quand_meme(client, db_session, test_org, uploads, monkeypatch, nom, raison):
+    demandes = []
+
+    def en_panne(*a, **k):
+        demandes.append(a)
+        raise TravailPdfiumEchoue(raison)
+    monkeypatch.setattr(extraction_processus, "pages_du_fichier", en_panne)
+    r = _deposer(client, _ligne(db_session, test_org.id), _docx("x") if nom.endswith("docx") else pdf_texte(["x"]), nom=nom)
+    assert r.status_code == 200 and r.json()["a_relire"] is True
+    assert _motif_propre(r.json()["motif"]).startswith("Synorix n’a pas pu ouvrir ce fichier")
+    [(chemin, _nom, pages, attente)] = demandes                 # jamais relu
+    assert chemin.is_relative_to(uploads) and (pages, attente) == (30, 30)
+
+
 def test_un_tableur_n_est_pas_concerne(client, db_session, test_org, uploads):
-    """Le contrôle B7 ne vise que les PDF ; la DPGF tableur garde son propre contrôle."""
+    """Le contrôle B7 ne vise pas les tableurs ; la DPGF tableur garde son propre contrôle."""
     import io
     import openpyxl
     url = _ligne(db_session, test_org.id)

@@ -5,6 +5,7 @@ import { FileText } from 'lucide-react'
 import { api } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { detailErreur } from '@/lib/fonctionsIA'
+import { FORMATS_REDIGES, NOMS_REDIGES } from '@/lib/formatsDepot'
 import { Bouton } from '@/components/ui/bouton'
 import { Champ } from '@/components/ui/champ'
 import { Dialogue } from '@/components/ui/dialogue'
@@ -26,11 +27,6 @@ export interface ReponseStyle {
   source_fichier: string | null
   lu_le: string | null
 }
-
-const FORMATS = {
-  'application/pdf': ['.pdf'],
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
-} as const
 
 const LIGNES: { cle: keyof Pick<StyleLu, 'ton' | 'personne' | 'longueur_phrases' | 'structure'>; libelle: string }[] = [
   { cle: 'ton', libelle: 'Ton' },
@@ -120,9 +116,9 @@ export default function StyleEntreprise() {
     onSuccess: (r) => queryClient.setQueryData(['style-entreprise'], r),
   })
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    accept: FORMATS, multiple: false, noClick: true, noKeyboard: true, disabled: lire.isPending,
+    accept: FORMATS_REDIGES, multiple: false, noClick: true, noKeyboard: true, disabled: lire.isPending,
     onDrop: (acceptes) => { if (acceptes[0]) { setFichier(acceptes[0]); setErreur(null) } },
-    onDropRejected: () => setErreur('Ce format n’est pas lu : déposez un fichier Word (.docx) ou PDF.'),
+    onDropRejected: () => setErreur(`Ce format n’est pas lu\u00a0: déposez un fichier ${NOMS_REDIGES}.`),
   })
 
   const donnees = lecture.data
@@ -166,7 +162,7 @@ export default function StyleEntreprise() {
               <span className="truncate">{fichier.name}</span>
             </p>
           ) : (
-            <p className="text-sm text-fg-2">Glissez le fichier dans cette fenêtre, ou choisissez-le. Word (.docx) ou PDF.</p>
+            <p className="text-sm text-fg-2">Glissez le fichier dans cette fenêtre, ou choisissez-le. {NOMS_REDIGES}.</p>
           )}
           <Bouton variante="secondaire" onClick={open} disabled={lire.isPending}>{fichier ? 'Choisir un autre fichier' : 'Choisir un fichier'}</Bouton>
         </div>

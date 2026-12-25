@@ -1,4 +1,4 @@
-"""Dépôt d'un formulaire ou d'une DPGF remplis au format .ods ou .xlsm (décision 5 du 2/11) :
+"""Dépôt d'un formulaire ou d'une DPGF remplis au format .ods ou .xlsm (décision 5 du 2/11), .doc ou .odt :
 le serveur les lit depuis 4152bc1, la route de dépôt les accepte ; le contrôle du contenu réel reste en place."""
 import pytest
 
@@ -7,7 +7,7 @@ from tests.test_candidature_upload import _make_dce_item, _make_project, _make_t
 ZIP = b"PK\x03\x04" + b"\x00" * 60     # entête d'archive : OpenDocument et OOXML sont des ZIP
 
 
-@pytest.mark.parametrize("nom", ["DPGF_remplie.ods", "DPGF_remplie.xlsm"])
+@pytest.mark.parametrize("nom", ["DPGF_remplie.ods", "DPGF_remplie.xlsm", "AE rempli.odt", "AE rempli.doc"])
 def test_upload_completed_accepte_ods_et_xlsm(client, db_session, test_org, tmp_path, monkeypatch, nom):
     import routers.candidature as candidature_mod
     monkeypatch.setattr(candidature_mod, "UPLOADS_ROOT", tmp_path)
@@ -22,7 +22,7 @@ def test_upload_completed_accepte_ods_et_xlsm(client, db_session, test_org, tmp_
     assert r.json()["completed_project_doc_id"]
 
 
-@pytest.mark.parametrize("nom", ["faux.ods", "faux.xlsm"])
+@pytest.mark.parametrize("nom", ["faux.ods", "faux.xlsm", "faux.odt", "faux.doc"])
 def test_upload_completed_refuse_un_ods_ou_xlsm_qui_n_est_pas_une_archive(
         client, db_session, test_org, tmp_path, monkeypatch, nom):
     import routers.candidature as candidature_mod

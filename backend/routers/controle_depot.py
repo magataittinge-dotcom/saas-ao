@@ -29,10 +29,6 @@ router = APIRouter()
 _REMPLI = "complete"
 
 
-def _lecteur(chemin):
-    return lambda: chemin.read_bytes()
-
-
 @router.get("/{project_id}/export/controle-fichiers")
 @limiter.limit("20/minute")
 def controle_des_fichiers(
@@ -77,7 +73,7 @@ def controle_des_fichiers(
             cle = (str(entree.chemin.resolve()), etat.st_size, etat.st_mtime_ns)
         except OSError:
             taille, cle = None, None
-        lire = _lecteur(entree.chemin) if entree.genre == _REMPLI else None
+        lire = (lambda chemin=entree.chemin: chemin) if entree.genre == _REMPLI else None
         fichiers.append(FichierAControler(chemin_zip, taille, lire, cle if lire else None))
 
     lignes = controler_fichiers(fichiers, limite)

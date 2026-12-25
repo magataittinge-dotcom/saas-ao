@@ -12,16 +12,17 @@ from sqlalchemy.orm import Session
 
 from models.checklist_item import ChecklistItem
 from models.project import PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, ProjectDocument
-from services import dpgf_checker
+from services import dpgf_checker, extraction_processus
 from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
 from services.controle_formulaire import controle_formulaire_rempli
-from services.document_processor import DocumentProcessor
+from services.document_processor import EXTENSIONS_TEXTE
 from services.file_storage import FileStorage
 from services.journaux import motif as cause
 
 logger = logging.getLogger(__name__)
 
 _PAGES_LUES = 30
+_ATTENTE_S = 30         # d'un processus de lecture libre : un « À relire » de trop reste sur la ligne, l'attente non
 _REMARQUES = 3          # écrites sur la ligne ; le rapport les garde toutes
 _TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf")
 
@@ -35,12 +36,12 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
     """Ce que la lecture du fichier relève ; None : rien à dire. Le texte lu n'est jamais conservé. Longue (jusqu'à trente
     pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même."""
     releve: dict = {}
-    if chemin.suffix.lower() == ".pdf":
+    if chemin.suffix.lower() in (".pdf", *EXTENSIONS_TEXTE):
         try:
-            texte, _pages, _avertissement = DocumentProcessor().extract_ex(chemin, chemin.name, _PAGES_LUES)
-        except Exception as exc:        # extract_ex ne lève pas ; garde-fou
+            texte = "\n".join(extraction_processus.pages_du_fichier(chemin, chemin.name, _PAGES_LUES, _ATTENTE_S))
+        except Exception as exc:        # délai, mémoire, serveur occupé : jamais relu dans l'API
             logger.warning("Lecture d'un formulaire rempli impossible : %s", cause(exc))
-            texte = ""
+            texte = None
         releve["motif"] = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
         tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin)

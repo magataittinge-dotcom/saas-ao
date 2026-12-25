@@ -4,7 +4,7 @@ export const NOM_AO_PAR_DEFAUT = "Nouvel appel d’offres"
 
 export function nomAODepuisFichier(nomFichier: string): string {
   const nom = nomFichier
-    .replace(/\.(zip|pdf|docx?|xls[xm]?|ods)$/i, '')
+    .replace(/\.(zip|pdf|docx?|odt|xls[xm]?|ods)$/i, '')
     .replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

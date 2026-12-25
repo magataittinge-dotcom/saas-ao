@@ -11,7 +11,7 @@ La garde lit ce que l'archive annonce, avant toute ouverture :
   2. la taille décompressée annoncée de chaque partie XML. zipfile ne lit jamais
      plus que la taille annoncée : un en-tête menteur rend le flux illisible, il
      ne fait pas lire davantage.
-Un .xls (BIFF) n'est pas une archive : xlrd le lit en entier, sa taille est bornée.
+Un .xls (BIFF) n'est pas une archive : il se lit en entier, sa taille est bornée ; son conteneur, lui, se lit par `ole2.py`.
 
 Mesuré sur les fichiers Office de démonstration (12 distincts, dont les 7 tableurs
 et 3 .docx de Gueux) : au plus 20 entrées, 0,01 Mo de chaînes partagées, 0,05 Mo

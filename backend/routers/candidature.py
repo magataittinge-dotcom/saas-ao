@@ -41,7 +41,7 @@ UPLOADS_ROOT = Path(__file__).parent.parent / "uploads"
 
 # .xlsm et .ods : lus par le serveur depuis 4152bc1 (tableur OpenDocument et classeur à macros) ; le contenu réel est
 # contrôlé comme pour .xlsx (archive ZIP, upload_validation).
-_COMPLETED_ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".xlsx", ".xlsm", ".xls", ".ods"})
+_COMPLETED_ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".doc", ".odt", ".xlsx", ".xlsm", ".xls", ".ods"})
 # B8 — ordre de grandeur : une trame remplie et signée (DC1, DC2, AE, DPGF) est
 # souvent un scan PDF de 10 à 20 pages, jusqu'à 20-30 Mo en couleur à 300 dpi :
 # 50 Mo (plafond inchangé, désormais appliqué avant toute lecture).
@@ -193,7 +193,7 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
         raise HTTPException(status_code=400, detail="Ce nom de fichier n’est pas accepté. Renommez le fichier, puis déposez-le de nouveau.")
 
     stockage.verifier_avant_depot(db, user.organization_id, request)
-    regle = RegleDepot(_COMPLETED_ALLOWED_EXTENSIONS, _COMPLETED_MAX_SIZE, "PDF, DOCX, XLSX, XLSM, XLS ou ODS")
+    regle = RegleDepot(_COMPLETED_ALLOWED_EXTENSIONS, _COMPLETED_MAX_SIZE, "PDF, DOCX, DOC, ODT, XLSX, XLSM, XLS ou ODS")
     with await recevoir_fichier(request, file, regle) as recu:
         file_size = recu.taille
         # Store under projects/<id>/completed so file_serve._authorize_path accepts it

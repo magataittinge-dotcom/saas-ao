@@ -19,7 +19,7 @@ import BarreEtape, { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/
 import VaultSavePrompt, { type VaultSuggestion } from '@/components/vault/VaultSavePrompt'
 import { takePendingUpload } from '@/lib/pendingUpload'
 import { preparerEnvois } from '@/lib/dossierGlisse'
-import { fichiersEcartes, nonOuverts, reunirNonEnvoyes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
+import { fichiersEcartes, nonOuverts, restesDehors, reunirNonEnvoyes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
 import { GabaritEtape, SectionEtape, ActionsBarreTel } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
@@ -70,7 +70,6 @@ export default function StepUpload({ project }: Props) {
   const [sublabel, setSublabel] = useState('')
   const [nonEnvoyes, setNonEnvoyes] = useState<NonEnvoyes>(TOUT_EST_PARTI)
   const [ouvertureArretee, setOuvertureArretee] = useState(false)
-  const [uploadWarnings, setUploadWarnings] = useState<string[]>([])
   const [vaultPrompts, setVaultPrompts] = useState<VaultSuggestion[]>([])
   // Un dossier redéposé : ce qui y était déjà à l'identique, et les pièces de même nom au contenu différent (une question chacune).
   const [dejaPresentes, setDejaPresentes] = useState<string[]>([])
@@ -215,7 +214,6 @@ export default function StepUpload({ project }: Props) {
       setNonEnvoyes(laisses)
       if (deposes.length === 0) return
       setOuvertureArretee(false)
-      setUploadWarnings([])
       setDejaPresentes([])
       const poids = deposes.reduce((somme, f) => somme + f.size, 0)
       const MB = 1024 * 1024
@@ -252,7 +250,6 @@ export default function StepUpload({ project }: Props) {
       setLabel('Envoi des fichiers…')
       setSublabel('')
       let echoues = TOUT_EST_PARTI
-      const warnings: string[] = []
       const reponses: ReponseDepot[] = []
       let hasZip = false
 
@@ -282,10 +279,6 @@ export default function StepUpload({ project }: Props) {
             },
           ), (secondes) => setSublabel(secondes > 0 ? `L’envoi reprend dans ${secondes}\u00a0s` : ''))
           reponses.push(result)
-          if (result && typeof result === 'object' && 'warnings' in result) {
-            const w = (result as { warnings?: string[] }).warnings
-            if (w && w.length > 0) warnings.push(...w)
-          }
           // C16 — doc perso reconnu → bandeau coffre-fort (non-bloquant)
           if (result && typeof result === 'object' && 'vault_suggestion' in result) {
             const r = result as { id: string; file_name: string; vault_suggestion?: { type: string; category: string } | null }
@@ -304,7 +297,8 @@ export default function StepUpload({ project }: Props) {
         }
       }
       setDepotsEnCours((n) => n - 1)
-      setNonEnvoyes((prev) => [nonOuverts(illisibles), echoues].reduce(reunirNonEnvoyes, prev))
+      const restes = restesDehors(reponses.flatMap((r) => r.ecartes ?? []))
+      setNonEnvoyes((prev) => [nonOuverts(illisibles), restes, echoues].reduce(reunirNonEnvoyes, prev))
 
       if (echoues.nombre > 0) {
         if (animRef.current) { clearInterval(animRef.current); animRef.current = null }
@@ -323,7 +317,6 @@ export default function StepUpload({ project }: Props) {
       const constat = reunirConstats(reponses)
       setDejaPresentes(constat.dejaPresentes)
       setRemplacements((prev) => [...prev, ...constat.remplacements])
-      if (warnings.length > 0) setUploadWarnings(warnings)
       dossierModifie()
     },
     [project.id, queryClient, startProcessing, dossierModifie],
@@ -541,12 +534,6 @@ export default function StepUpload({ project }: Props) {
                     Vos fichiers sont conservés{'\u00a0'}: déposez-les à nouveau pour reprendre.
                   </Message>
                 )}
-                {uploadWarnings.length > 0 && (
-                  <Message ton="attention" titre="Certains fichiers n’ont pas pu être ouverts" onFermer={() => setUploadWarnings([])}>
-                    <ul className="grid gap-0.5">{uploadWarnings.map((w, i) => <li key={i} className="break-words">{w}</li>)}</ul>
-                  </Message>
-                )}
-
                 {dejaPresentes.length > 0 && <Message ton="info" onFermer={() => setDejaPresentes([])}>{phraseDejaPresentes(dejaPresentes)}</Message>}
 
                 {/* C16 : une pièce de l'entreprise reconnue dans le dépôt, à ranger au coffre-fort */}

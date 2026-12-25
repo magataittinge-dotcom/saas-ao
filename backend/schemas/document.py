@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, model_validator
-from typing import List, Optional
+from typing import List, Literal, Optional
 from datetime import date, datetime
 
 from schemas.project import Remplacement
@@ -66,10 +66,17 @@ class PieceDuDossierResponse(ProjectDocumentResponse):
     en_lecture: bool                    # pas encore lue : son type n'est encore que celui de son nom
 
 
+class FichierEcarte(BaseModel):
+    """Un fichier d'une archive qui n'entre pas au dossier."""
+    nom: str
+    raison: Literal["format", "vide", "illisible"]      # un format qui n'est pas lu, aucun octet, ou l'ouverture a échoué
+
+
 class ConstatDepot(BaseModel):
-    """Ce qu'un dépôt a trouvé déjà au dossier."""
+    """Ce qu'un dépôt a trouvé déjà au dossier, et ce qu'il a laissé dehors."""
     deja_presentes: List[str] = []              # noms reçus à l'identique, non ajoutés une seconde fois
     remplacements: List[Remplacement] = []      # même nom, autre contenu : l'écran demande si la nouvelle remplace l'ancienne
+    ecartes: List[FichierEcarte] = []
 
 
 class PieceDeposeeResponse(ProjectDocumentResponse, ConstatDepot):

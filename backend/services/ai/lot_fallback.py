@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 _ROLE = "MODELE_LECTURE_COURTE"   # modèle résolu à l'appel (services/ai/modeles.py)
 _MAX_EXCERPT_CHARS = 12_000
 _EXCERPT_CONTEXT_LINES = 3
+_LIGNES_D_UNE_LISTE = 40     # sous « N° du lot | Désignation » ou « répartis en 12 lots : » : les noms des lots ne redisent pas « lot »
 _IA_CONFIDENCE = 60  # < barème regex tabulaire (90) — badge distinct côté UI
 
 _GENERIC_LABEL = re.compile(r'^lot\s*n?°?\s*[\dA-Za-z]{1,3}\s*$', re.IGNORECASE)
@@ -68,9 +69,10 @@ def should_trigger(
 
 
 def collect_lot_excerpts(doc_texts: Dict[str, str], max_chars: int = _MAX_EXCERPT_CHARS) -> str:
-    """Extraits pertinents : lignes mentionnant lots/allotissement + contexte.
+    """Extraits pertinents : lignes mentionnant lots/allotissement + contexte, et la liste qui suit un en-tête ou une annonce.
 
     On n'envoie JAMAIS le DCE entier au filet — uniquement ces passages."""
+    from services.lot_detector import debuts_de_liste
     marker = re.compile(r'\blots?\b|allotissement|alloti', re.IGNORECASE)
     chunks: List[str] = []
     budget = max_chars
@@ -87,6 +89,8 @@ def collect_lot_excerpts(doc_texts: Dict[str, str], max_chars: int = _MAX_EXCERP
                     keep.add(j)
         if not keep:
             continue
+        for debut in debuts_de_liste(lines):
+            keep.update(range(debut, min(debut + _LIGNES_D_UNE_LISTE, len(lines))))
         # Regroupe les lignes retenues en blocs contigus lisibles.
         block_lines = [lines[j] for j in sorted(keep)]
         chunk = f"=== {fname} ===\n" + "\n".join(block_lines)

@@ -32,12 +32,8 @@ def faux_import(monkeypatch):
                 raise ValueError("réponse illisible")
             return {"presentation": "x"}
 
-    class FauxProcesseur:
-        def extract(self, content, filename):
-            return ("Mémoire technique inventé pour le test. " * 20, None)
-
     monkeypatch.setattr(mc, "MemoireImporter", FauxImporteur)
-    monkeypatch.setattr(mc, "DocumentProcessor", FauxProcesseur)
+    monkeypatch.setattr(mc.extraction_processus, "pages_du_fichier", lambda *a: ["Mémoire technique inventé pour le test. " * 20])
     return etat
 
 
@@ -68,6 +64,17 @@ def test_le_sixieme_import_du_jour_est_refuse_sans_appel(client, faux_import):
     assert faux_import["n"] == 5
     r = _importer(client)
     assert r.status_code == 429 and r.json()["detail"] == MSG
+
+
+def test_la_lecture_du_fichier_ne_tient_pas_de_connexion(client, faux_import, db_session, test_user, monkeypatch):
+    import routers.memoire_config as mc
+    from database import engine
+    from tests.test_connexion_rendue_avant_envoi import _liberer_la_session_du_test
+    tenues = []
+    monkeypatch.setattr(mc.extraction_processus, "pages_du_fichier", lambda *a: tenues.append(engine.pool.checkedout()) or ["Texte. " * 50])
+    _liberer_la_session_du_test(db_session, test_user)
+    assert _importer(client).status_code == 200
+    assert tenues == [0]
 
 
 def test_un_import_en_echec_compte_quand_meme(client, faux_import, db_session, test_org):
