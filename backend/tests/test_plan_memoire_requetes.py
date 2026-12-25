@@ -18,12 +18,12 @@ def _pas_de_limite(monkeypatch):
     monkeypatch.setattr(m.limiter, "enabled", False, raising=False)
 
 
-def _projet(db, org_id, pid, nb_pieces):
+def _projet(db, org_id, pid, nb_pieces, types=("rc", "cctp")):
     db.add(Project(id=pid, organization_id=org_id, name="AO", current_step=4, status="en_cours", selected_lot="lot1",
                    selected_lot_name="Lot 1",
                    processing_status="ready", criteres_jugement=[{"nom": "Valeur technique", "poids": 60}]))
     for i in range(nb_pieces):
-        db.add(ProjectDocument(project_id=pid, type="cctp" if i % 2 else "rc", file_url="x",
+        db.add(ProjectDocument(project_id=pid, type=types[i % len(types)], file_url="x",
                                file_name=f"piece-{i}.pdf", extracted_text=RC + f" (pièce {i})"))
     db.commit()
 
@@ -44,7 +44,7 @@ def _compter(client, url):
 
 def test_le_nombre_de_requetes_ne_depend_pas_du_nombre_de_pieces(client, db_session, test_org):
     _projet(db_session, test_org.id, "p-2", 2)
-    _projet(db_session, test_org.id, "p-12", 12)
+    _projet(db_session, test_org.id, "p-12", 12, ("rc", "cctp", "additif", "cadre_reponse"))
     _compter(client, "/api/projects/p-2/plan-memoire")                  # premier appel : caches de démarrage
     n2, _ = _compter(client, "/api/projects/p-2/plan-memoire")
     n12, plan = _compter(client, "/api/projects/p-12/plan-memoire")

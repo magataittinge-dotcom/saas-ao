@@ -1,6 +1,7 @@
 """Le plan du mémoire (B1, migration 0034) : une ligne par dossier et par lot.
 
-``parties`` : liste ordonnée de ``{cle, titre, retiree, attendue, fiche}`` (voir services/plan_memoire.py). Le plan
+``parties`` : liste ordonnée de ``{cle, titre, retiree, attendue, fiche}`` (voir services/plan_memoire.py), plus ``chapitre``
+quand le plan suit celui de l'acheteur. Le plan
 n'est utilisé par le générateur que s'il est VALIDÉ (``valide_le`` renseigné) ; toute modification le remet à valider.
 """
 import uuid

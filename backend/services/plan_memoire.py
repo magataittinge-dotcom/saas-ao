@@ -1,31 +1,31 @@
 """Le plan du mémoire (B1) : proposé SANS IA, modifiable par le patron, puis validé.
 
 Une « partie » du plan est une sous-section du mémoire (les 25 du modèle du générateur, ou une partie ajoutée
-« ajout_<n> » rattachée à A, B ou C). Le service est pur : il reçoit les critères du RC et les textes du dossier,
+« ajout_<n> » rattachée à A, B ou C). Le service est pur : il reçoit les critères du RC et ce que le dossier demande,
 il ne lit ni base ni fichier, il n'appelle aucun modèle.
 
-- ``proposer`` : les parties du modèle, plus celles que le RC ou le CCTP annoncent (« le mémoire technique
-  comprendra : … ») quand le dossier en donne la liste ;
+Le plan a deux formes. Habituelle : les parties A, B, C du modèle (``proposer``). Celle de l'acheteur, quand il impose un
+cadre ou annonce les parties du mémoire : chaque partie porte son ``chapitre`` (``{"id", "titre"}``), dans l'ordre de
+l'acheteur (``services/plan_chapitres.py``).
+
 - ``rattacher_criteres`` : pour chaque partie, les sous-critères du RC qu'elle sert (table de thèmes de
   ``memoire_criteres``, AVANT toute rédaction), et ceux qu'aucune partie ne sert : « À couvrir ». Le critère prix
   est écarté avant tout calcul (frontière chiffrage) ;
-- ``extraire_parties_attendues`` : la liste annoncée par le dossier, avec sa source ; rien n'est inventé quand il
-  n'y a pas de liste ;
-- ``valider`` : la forme du plan (clés connues, titres, ordre A/B/C, au moins une partie gardée).
+- ``valider`` : la forme du plan (clés connues, titres, ordre A/B/C ou des chapitres, au moins une partie gardée).
 """
 from __future__ import annotations
 
-import hashlib
 import re
-import unicodedata
-from typing import Any, Iterable
+from typing import Any
 
 from services.docx_exporter import _PART_A, _PART_B, _PART_C
 from services.memoire_criteres import (
     PARTIES, _THEMES, _racines, _racines_precises, _unites,
 )
+from services.sujets_memoire import sujets
 
 MAX_PARTIES = 60
+MAX_CHAPITRES = 30
 MAX_TITRE = 120
 MAX_TEXTE_LIBRE = 1000
 FICHE_VIDE = {"references": None, "personnes": None, "materiel": None, "voulu": ""}
@@ -49,90 +49,10 @@ _TITRES_BASE = {p["cle"]: p["titre"] for p in parties_de_base()}
 _RE_AJOUT = re.compile(r"^(partie_[abc])\.ajout_([1-9]\d{0,3})$")
 
 
-def _partie(cle: str, titre: str, attendue: str | None = None) -> dict:
-    return {"cle": cle, "partie": cle.split(".")[0], "titre": titre, "retiree": False,
-            "attendue": attendue, "fiche": dict(FICHE_VIDE)}
-
-
-# ── Parties attendues par le dossier ──────────────────────────────────────────
-
-def _fond(texte: str) -> str:
-    """Minuscules sans accents, MÊME LONGUEUR que le texte (les positions restent celles de l'original). La table de
-    correspondance est faite sur les caractères DISTINCTS du texte : rapide même sur un règlement de plusieurs centaines de
-    milliers de caractères."""
-    def un(c: str) -> str:
-        bas = c.lower().replace("’", "'")
-        if len(bas) != 1:
-            return c
-        d = unicodedata.normalize("NFKD", bas)
-        return d[0] if d and ord(d[0]) < 128 else bas
-    table = {ord(c): un(c) for c in set(texte or "")}
-    return (texte or "").translate(table)
-
-
-_OBJET = r"(?:memoire(?:\s+(?:technique|justificatif))?|note\s+methodologique|offre\s+technique|note\s+technique)"
-_VERBE = (r"(?:comprendra|comportera|contiendra|comprend|comporte|contient|devra\s+(?:comprendre|comporter|contenir|"
-          r"presenter|traiter)|doit\s+(?:comprendre|comporter|contenir|presenter|traiter)|sera\s+compose|"
-          r"presentera|traitera|developpera)")
-# Puces des listes d'un règlement (lues dans les PDF : tirets, ronds, carrés, flèches, symboles Wingdings en zone privée).
-_PUCES = "-–—•·*▪►◼■□●○◦➢➤✓✔\uf0b7\uf0a7\uf0d8\uf0fc\uf076"
-# L'annonce peut tenir sur plusieurs lignes (« Le mémoire\ncomprend : ») : seuls . : ; coupent la phrase.
-_DECLENCHEUR = re.compile(_OBJET + r"[^.:;]{0,120}?\b" + _VERBE + r"[^:]{0,60}:")
-_COUPE_DE_PHRASE = re.compile(r"\.\s+(?=[A-ZÀ-Ý0-9])")
-_MAX_ZONE = 900
-
-
-def _libelle(brut: str) -> str:
-    t = _COUPE_DE_PHRASE.split(brut, maxsplit=1)[0]       # le dernier élément s'arrête à la fin de sa phrase
-    t = re.sub(r"\s+", " ", t).strip(f" \t\n{_PUCES};,.:")
-    t = re.sub(r"^\(?[A-Za-z]\)\s+", "", t)          # « b) la liste » : la lettre de l'énumération n'est pas le titre
-    t = re.sub(r"^(?:et|ou)\s+", "", t)
-    if not t:
-        return ""
-    t = t[0].upper() + t[1:]
-    if len(t) > MAX_TITRE:                                  # jamais coupé au milieu d'un mot
-        t = t[: MAX_TITRE - 1].rsplit(" ", 1)[0].rstrip(" ,;:-–") + "…"
-    return t
-
-
-def _elements_de_la_liste(zone: str) -> list[str]:
-    """Éléments d'une énumération : puces / numéros en début de ligne (un élément peut tenir sur plusieurs lignes), lettres
-    ou « ; » dans la phrase."""
-    zone = zone.split("\n\n")[0]
-    lignes = re.split(rf"(?:^|\n)[ \t]*(?:[{re.escape(_PUCES)}]|\(?\d{{1,2}}[.)]|\d{{1,2}}°)[ \t]*", zone)
-    morceaux: list[str] = []
-    for ligne in lignes:
-        morceaux.extend(re.split(r"\s*;\s*|\s+\(?[a-z]\)\s+|^\(?[a-z]\)\s+", ligne))
-    return [m for m in (_libelle(x) for x in morceaux) if m]
-
-
-def extraire_parties_attendues(textes: Iterable[dict]) -> list[dict]:
-    """Les parties que le dossier annonce pour le mémoire. ``textes`` : des ``{"texte", "source"}``.
-
-    Seul un déclencheur explicite (« le mémoire technique comprendra : … ») suivi d'une liste de 2 à 15 éléments
-    produit des parties ; sinon rien. Rend ``[{"id", "libelle", "source"}]`` sans doublon."""
-    vus: dict[str, dict] = {}
-    for entree in textes:
-        texte = entree.get("texte") or ""
-        fond = _fond(texte)
-        for m in _DECLENCHEUR.finditer(fond):
-            zone = texte[m.end(): m.end() + _MAX_ZONE]
-            elements = _elements_de_la_liste(zone)
-            # la liste s'arrête au premier élément qui commence un nouvel article / paragraphe numéroté
-            propres = []
-            for e in elements:
-                if re.match(r"(?i)^(article|chapitre|titre)\s+\d", e) or len(e) > 160:
-                    break
-                propres.append(e)
-            if not 2 <= len(propres) <= 15:
-                continue
-            for e in propres:
-                cle = re.sub(r"[^a-z0-9]+", " ", _fond(e)).strip()
-                if len(cle) < 3 or cle in vus:
-                    continue
-                vus[cle] = {"id": "att_" + hashlib.sha1(cle.encode(), usedforsecurity=False).hexdigest()[:10], "libelle": e,
-                            "source": entree.get("source") or {}}
-    return list(vus.values())
+def _partie(cle: str, titre: str, attendue: str | None = None, chapitre: dict | None = None) -> dict:
+    partie = {"cle": cle, "partie": cle.split(".")[0], "titre": titre, "retiree": False,
+              "attendue": attendue, "fiche": dict(FICHE_VIDE)}
+    return {**partie, "chapitre": chapitre} if chapitre else partie
 
 
 # ── Proposition ───────────────────────────────────────────────────────────────
@@ -152,20 +72,9 @@ def _partie_d_une_attendue(racines: frozenset[str]) -> str:
 
 
 def _theme_de(cle: str, titre: str) -> frozenset[str]:
-    return _THEMES.get(cle) or _racines_precises(titre)
-
-
-def attendue_la_plus_proche(libelle: str) -> str | None:
-    """La partie du modèle qui traite déjà de ce que le dossier annonce (plus de mots de thème en commun ; à égalité,
-    la première du document), ou None. Un seul mot de thème en commun ne suffit pas (« suivi connecté » n'est pas
-    « interlocuteur dédié ») : il faut un mot du titre de la partie, ou deux mots de son thème."""
-    racines = _racines_precises(libelle)
-    meilleur, score_max = None, 1
-    for p in parties_de_base():
-        score = len(racines & _THEMES[p["cle"]]) + len(racines & _racines_precises(p["titre"]))
-        if score > score_max:
-            meilleur, score_max = p["cle"], score
-    return meilleur
+    """Les mots d'une partie : ceux de son sujet dans le modèle, et ceux du titre qu'elle porte dans CE plan."""
+    theme = _THEMES.get(cle, frozenset())
+    return theme if titre == _TITRES_BASE.get(cle) else theme | _racines_precises(titre)
 
 
 def proposer(criteres: Any, attendues: list[dict]) -> list[dict]:
@@ -178,11 +87,12 @@ def proposer(criteres: Any, attendues: list[dict]) -> list[dict]:
     trier (ni sous-critère détaillé, ni annonce), le modèle entier est gardé : on ne propose pas un plan vide. Ne sert
     que pour un plan NON enregistré : un plan enregistré par le patron n'est jamais recalculé."""
     plan = [_partie(p["cle"], p["titre"]) for p in parties_de_base()]
-    annoncees = {attendue_la_plus_proche(a["libelle"]) for a in attendues or []} - {None}
+    annoncees: set[str] = set()
     suivant = 1      # numéro d'ajout UNIQUE dans tout le plan : les ancres « sec-ajout_<n> » du mémoire ne se doublent jamais
     for att in attendues or []:
-        if attendue_la_plus_proche(att["libelle"]):
-            continue                      # déjà traitée : le plan l'indique par la source, sans partie en double
+        if traitees := {cle for s in sujets(att["libelle"]) for cle in s.gardees}:
+            annoncees |= traitees         # déjà traitée : le plan l'indique par la source, sans partie en double
+            continue
         partie = _partie_d_une_attendue(_racines_precises(att["libelle"]))
         plan.append(_partie(f"{partie}.ajout_{suivant}", att["libelle"][:MAX_TITRE], att["id"]))
         suivant += 1
@@ -193,6 +103,26 @@ def proposer(criteres: Any, attendues: list[dict]) -> list[dict]:
             if ".ajout_" not in p["cle"] and p["cle"] not in a_garder:
                 p["retiree"] = True
     return valider(plan)
+
+
+def reprendre(propose: list[dict], actuel: list[dict]) -> list[dict]:
+    """Un autre plan proposé, sans perdre ce que l'entreprise a mis dans le sien : ses fiches, et les parties qu'elle a ajoutées."""
+    plan = [dict(p) for p in propose]
+    par_cle = {p["cle"]: p for p in plan if ".ajout_" not in p["cle"]}
+    par_attendue = {p["attendue"]: p for p in plan if p["attendue"]}
+    numero = max((int(p["cle"].split("ajout_")[1]) for p in plan if ".ajout_" in p["cle"]), default=0)
+    chapitres = chapitres_du_plan(plan)
+    for p in actuel:
+        ajout = ".ajout_" in p["cle"]
+        meme = par_attendue.get(p.get("attendue")) or par_cle.get(p["cle"])
+        if meme and fiche_remplie(p.get("fiche")):
+            meme.update(fiche=p["fiche"], retiree=meme["retiree"] and p["retiree"])
+        elif not meme and ajout and not p["retiree"] and (not p.get("attendue") or fiche_remplie(p.get("fiche"))):
+            numero += 1
+            proche = chapitre_proche(plan, _racines_precises(p["titre"]))
+            chapitre = {"id": proche, "titre": chapitres[proche]} if proche else None
+            plan.append({**_partie(f"{p['partie']}.ajout_{numero}", p["titre"], None, chapitre), "fiche": p["fiche"]})
+    return valider(plan[:MAX_PARTIES])
 
 
 # ── Rattachement des sous-critères ────────────────────────────────────────────
@@ -207,10 +137,30 @@ def partie_proche(racines: frozenset[str]) -> str:
     return meilleur if totaux[meilleur] > 0 else "partie_c"
 
 
+def chapitre_proche(plan: list[dict], racines: frozenset[str]) -> str | None:
+    """De même dans un plan par chapitres : celui dont les parties, décochées comprises, recoupent le plus ces mots ; à défaut
+    celui de la méthodologie. None pour un plan sans chapitres."""
+    notes: dict[str, int] = {}
+    for p in plan:
+        if chapitre := p.get("chapitre"):
+            commun = racines & (_theme_de(p["cle"], p["titre"]) | _racines_precises(chapitre["titre"]))
+            notes[chapitre["id"]] = notes.get(chapitre["id"], 0) + len(commun)
+    if not notes:
+        return None
+    meilleur = max(notes, key=notes.__getitem__)
+    methode = next((p["chapitre"]["id"] for p in plan if p["cle"] == "partie_c.methodologie"), meilleur)
+    return meilleur if notes[meilleur] else methode
+
+
 def rattacher_criteres(plan: list[dict], criteres: Any) -> dict:
-    """Pour chaque partie GARDÉE, les sous-critères hors prix qu'elle sert (thème de la partie), et ceux qu'aucune
-    partie gardée ne sert. Un sous-critère général (aucun mot précis) n'est pas compté, comme dans le mémoire rédigé."""
+    """Pour chaque partie GARDÉE, les sous-critères hors prix qu'elle sert (thème de la partie, à défaut titre de son chapitre),
+    et ceux qu'aucune partie gardée ne sert. Un sous-critère général (aucun mot précis) n'est pas compté, comme dans le
+    mémoire rédigé."""
     themes = {p["cle"]: _theme_de(p["cle"], p["titre"]) for p in plan if not p.get("retiree")}
+    tetes: dict[str, tuple[str, frozenset[str]]] = {}          # la première partie gardée de chaque chapitre, et les mots de son titre
+    for p in plan:
+        if p.get("chapitre") and not p.get("retiree"):
+            tetes.setdefault(p["chapitre"]["id"], (p["cle"], _racines_precises(p["chapitre"]["titre"])))
     par_partie: dict[str, list[dict]] = {}
     a_couvrir, total, servis = [], 0, 0
     for critere, nom, poids in _unites(criteres):
@@ -218,14 +168,16 @@ def rattacher_criteres(plan: list[dict], criteres: Any) -> dict:
         if not racines:
             continue
         total += 1
-        parties = [cle for cle, theme in themes.items() if racines & theme]
+        parties = ([cle for cle, theme in themes.items() if racines & theme]
+                   or [cle for cle, mots in tetes.values() if racines & mots])
         fiche = {"critere": critere, "nom": nom, "poids": poids}
         for cle in parties:
             par_partie.setdefault(cle, []).append(fiche)
         if parties:
             servis += 1
         else:
-            a_couvrir.append({**fiche, "partie": partie_proche(racines)})   # où proposer d'ajouter une partie pour lui
+            # où proposer d'ajouter une partie pour lui
+            a_couvrir.append({**fiche, "partie": partie_proche(racines), "chapitre": chapitre_proche(plan, racines)})
     return {"par_partie": par_partie, "a_couvrir": a_couvrir, "total": total, "servis": servis}
 
 
@@ -240,11 +192,32 @@ def cle_valide(cle: str) -> bool:
     return cle in _CLES_BASE or bool(_RE_AJOUT.match(cle or ""))
 
 
+def chapitres_du_plan(plan: list[dict]) -> dict[str, str]:
+    """``{identifiant: titre}`` dans l'ordre du plan ; vide pour un plan sans chapitres."""
+    titres: dict[str, str] = {}
+    for p in plan:
+        if chapitre := p.get("chapitre"):
+            titres.setdefault(chapitre["id"], _titre_propre(chapitre["titre"]))
+    return titres
+
+
+def _chapitres_valides(parties: list[dict]) -> dict[str, str]:
+    titres = chapitres_du_plan(parties)
+    if titres and not all(p.get("chapitre") for p in parties):
+        raise ValueError("Rangez chaque partie dans un chapitre.")
+    if not all(titres.values()):
+        raise ValueError("Chaque chapitre a besoin d'un titre.")
+    if len(titres) > MAX_CHAPITRES:
+        raise ValueError(f"Un plan compte {MAX_CHAPITRES} chapitres au plus.")
+    return titres
+
+
 def valider(parties: list[dict]) -> list[dict]:
     """Le plan normalisé, ou ``ValueError`` (message pour le patron). Titres nettoyés (espaces, caractères de contrôle),
-    parties regroupées A, B, C sans changer l'ordre à l'intérieur d'une partie."""
+    parties regroupées par chapitre, sinon A, B, C, sans changer l'ordre à l'intérieur."""
     if len(parties) > MAX_PARTIES:
         raise ValueError(f"Un plan compte {MAX_PARTIES} parties au plus.")
+    chapitres = _chapitres_valides(parties)
     vues: set[str] = set()
     ajouts: set[str] = set()
     sortie = []
@@ -265,35 +238,52 @@ def valider(parties: list[dict]) -> list[dict]:
             raise ValueError("Chaque partie ajoutée a besoin d'un titre.")
         if len(titre) > MAX_TITRE:
             raise ValueError(f"Un titre compte {MAX_TITRE} caractères au plus.")
-        sortie.append({**p, "cle": cle, "partie": cle.split(".")[0], "titre": titre,
-                       "retiree": bool(p.get("retiree")), "attendue": p.get("attendue"),
-                       "fiche": {**FICHE_VIDE, **(p.get("fiche") or {})}})
+        propre = {**p, "cle": cle, "partie": cle.split(".")[0], "titre": titre,
+                  "retiree": bool(p.get("retiree")), "attendue": p.get("attendue"),
+                  "fiche": {**FICHE_VIDE, **(p.get("fiche") or {})}}
+        propre.pop("chapitre", None)
+        if chapitres:
+            propre["chapitre"] = {"id": p["chapitre"]["id"], "titre": chapitres[p["chapitre"]["id"]]}
+        sortie.append(propre)
     if not any(not p["retiree"] for p in sortie):
         raise ValueError("Gardez au moins une partie dans le plan.")
-    sortie.sort(key=lambda p: PARTIES.index(p["partie"]))      # tri stable : l'ordre dans chaque partie est conservé
+    rang = {identifiant: i for i, identifiant in enumerate(chapitres)}
+    # tri stable : l'ordre dans chaque partie, ou dans chaque chapitre, est conservé
+    sortie.sort(key=lambda p: rang[p["chapitre"]["id"]] if chapitres else PARTIES.index(p["partie"]))
     return sortie
 
 
 # ── Vue pour l'écran ──────────────────────────────────────────────────────────
 
+def _demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], dict[str, list[dict]]]:
+    """Ce que le dossier annonce : par identifiant, et par partie du plan qui le traite (celle qui porte l'annonce, sinon celle du
+    même sujet). Une rubrique devenue chapitre n'est dite que par son chapitre."""
+    lues = [x for a in attendues for x in (a, *a.get("sous", ()))]
+    par_id = {a["id"]: {"id": a["id"], "libelle": a["libelle"], "source": a["source"]} for a in lues}
+    par_partie = {p["cle"]: [par_id[p["attendue"]]] for p in plan if p.get("attendue") in par_id}
+    dites = {p.get("attendue") for p in plan} | set(chapitres_du_plan(plan))
+    retirees = {p["cle"]: p["retiree"] for p in plan}
+    for identifiant, demande in par_id.items():
+        if identifiant in dites:
+            continue
+        for s in sujets(demande["libelle"]):
+            candidates = [cle for cle in (s.principale, *s.jumelles) if cle in retirees]
+            if candidates:
+                par_partie.setdefault(min(candidates, key=retirees.__getitem__), []).append(demande)
+    return par_id, par_partie
+
+
 def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: dict | None) -> dict:
-    """Le plan enrichi pour l'écran : sous-critères servis par partie, parties annoncées par le dossier (avec leur
+    """Le plan enrichi pour l'écran : sous-critères servis par partie, parties et chapitres annoncés par le dossier (avec leur
     source), « À couvrir », résumé. Tout est recalculé ; rien de cela n'est enregistré."""
     rattachement = rattacher_criteres(plan, criteres)
-    par_id = {a["id"]: a for a in attendues}
-    annoncees: dict[str, list[dict]] = {}
-    for a in attendues:
-        cible = attendue_la_plus_proche(a["libelle"])
-        if cible:
-            annoncees.setdefault(cible, []).append({"id": a["id"], "libelle": a["libelle"], "source": a["source"]})
+    par_id, annoncees = _demandes(plan, attendues)
     parties = []
     for p in plan:
         propres = annoncees.get(p["cle"], [])
-        if p.get("attendue") and p["attendue"] in par_id:
-            a = par_id[p["attendue"]]
-            propres = [{"id": a["id"], "libelle": a["libelle"], "source": a["source"]}] + propres
         parties.append({
             **p,
+            "chapitre": p.get("chapitre"),
             "titre_modele": _TITRES_BASE.get(p["cle"]),
             "sous_criteres": rattachement["par_partie"].get(p["cle"], []) if not p["retiree"] else [],
             "attendues": propres,
@@ -303,6 +293,8 @@ def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: di
     fiches = sum(1 for p in gardees if fiche_remplie(p.get("fiche")))
     return {
         "parties": parties,
+        "chapitres": [{"id": identifiant, "titre": titre, "demande": par_id.get(identifiant)}
+                      for identifiant, titre in chapitres_du_plan(plan).items()],
         "a_couvrir": rattachement["a_couvrir"],
         "resume": {
             "parties": len(gardees), "retirees": len(plan) - len(gardees),

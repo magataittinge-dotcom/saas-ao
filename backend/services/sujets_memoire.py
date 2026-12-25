@@ -1,0 +1,89 @@
+"""De quoi parle une rubrique que l'acheteur demande dans le mémoire, et quelle partie du modèle traite ce sujet.
+
+« Les moyens humains affectés au chantier » parle des hommes ; le modèle en a trois parties (organigramme, rôles, effectifs).
+La table sert au plan du mémoire : une rubrique connue garde les parties du modèle, une rubrique inconnue (« Contraintes du site
+occupé ») donne une partie nouvelle. Module pur : des mots, ni base ni modèle.
+"""
+from __future__ import annotations
+
+import re
+from typing import NamedTuple
+
+from services.memoire_criteres import _sans_accents
+
+
+class Sujet(NamedTuple):
+    mots: re.Pattern[str]             # dans le titre d'une rubrique, sans accents ni capitales
+    principale: str                   # la partie du modèle qui le traite
+    gardees: tuple[str, ...]          # celles qu'un chapitre entier sur ce sujet garde, dans l'ordre du mémoire
+    jumelles: tuple[str, ...]         # le même sujet vu autrement : elles remplacent la principale quand elle sert déjà ailleurs
+    proches: tuple[str, ...]          # voisines : rangées dans le même chapitre, décochées
+
+
+def _sujet(mots: str, principale: str, gardees: str = "", jumelles: str = "", proches: str = "") -> Sujet:
+    return Sujet(re.compile(mots), principale, tuple((gardees or principale).split()), tuple(jumelles.split()), tuple(proches.split()))
+
+
+_EQUIPE = "partie_a.organigramme partie_a.roles_missions partie_c.effectifs"
+_MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techniques|logistiques|apportes|prevus? pour))"
+
+_SUJETS = (
+    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", proches="partie_a.roles_missions"),
+    _sujet(r"\bcv\b|\bcurriculum|\bqualifications?\b|\bencadrement\b|\bconducteurs?\b|\bchefs? de\b|\bhabilitations?\b|\broles?\b|"
+           r"\bcompetences?\b", "partie_a.roles_missions", proches="partie_a.organigramme"),
+    _sujet(r"\beffectifs?\b|\bnombre d(?:e |')(?:personnes?|salaries|ouvriers|compagnons|intervenants)", "partie_c.effectifs"),
+    _sujet(rf"\bhumaine?s?\b|\bmain[- ]d'oeuvre|{_MOYENS}", "partie_c.effectifs", _EQUIPE),
+    # « la sécurité des ouvriers » ne demande pas de présenter les ouvriers
+    _sujet(r"^(?!.*\b(?:securite|hygiene|sante|protection|prevention|risques?)\b).*?"
+           r"\b(equipes?|personnels?|salaries|ouvriers|compagnons|intervenants)\b", "partie_c.effectifs", _EQUIPE),
+    _sujet(r"\bmateriels?\b|\bmaterielles\b|\bengins?\b|\boutillages?\b|\bechafaudages?\b|\bequipements?\b(?! de protection)|"
+           rf"\bmoyens (?:techniques|logistiques)\b|{_MOYENS}", "partie_c.materiels", jumelles="partie_a.materiel", proches="partie_a.vehicules"),
+    _sujet(r"\bvehicules?\b|\bflotte\b", "partie_a.vehicules"),
+    _sujet(r"\bmethodolog|\bmethodes?\b|\bmodes? operatoires?\b|\bprocedes?\b|\bphasages?\b|\bmise en oeuvre\b|\bderoulement\b|"
+           r"^(?:l')?execution des (?:travaux|ouvrages|prestations)|^(?:la |notre |votre )?demarche(?= propos| reten| d'exec|$)",
+           "partie_c.methodologie", proches="partie_b.demarrage"),
+    _sujet(r"\borganisation(?: generale)?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
+           r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie",
+           proches="partie_b.interlocuteur"),
+    _sujet(r"\binstallations?(?: de| du)? chantier\b|\bpreparation\b|\bdemarrage\b|\bbase[- ]vie\b", "partie_b.demarrage"),
+    _sujet(r"\bplannings?\b|\bcalendriers?\b|\bdelais?\b|\bdurees?\b|\bprogramme (?:d'execution|des? travaux)|\bjalons?\b",
+           "partie_c.delai", jumelles="partie_b.respect_planning"),
+    _sujet(r"\bsecurite\b|\bpp?sps\b|\bprevention\b|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
+           jumelles="partie_c.hygiene_securite"),
+    _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b|\breemploi\b|\bbsd\b", "partie_b.dechets"),
+    _sujet(r"\bnuisances?\b|\bbruits?\b|\bpoussieres?\b|\briverains?\b", "partie_b.environnement", jumelles="partie_c.mesures_environnementales"),
+    _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-", "partie_c.mesures_environnementales",
+           jumelles="partie_b.environnement", proches="partie_b.dechets"),
+    _sujet(r"\bqualite\b(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
+           "partie_b.qualite_ouvrages", proches="partie_a.engagement_qualitatif"),
+    _sujet(r"\bcertifications?\b|\blabels?\b|\bqualibat\b|\brge\b", "partie_a.engagement_qualitatif"),
+    _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise)))|\bexperiences?\b(?! (?:du|des|de l'))|"
+           r"\bchantiers? (?:similaires?|comparables?|equivalents?)|\brealisations? (?:similaires?|comparables?|recentes?)|"
+           r"\bliste d(?:e|es|') (?:chantiers|travaux|realisations|references)", "partie_a.references"),
+    _sujet(r"\bfournisseurs?\b|\bfabricants?\b|\bfournitures?\b|\bmateriaux\b|\bproduits?\b|\bfiches? techniques?\b|\bprovenances?\b|"
+           r"\bapprovisionnements?\b|\bsous-? ?trait\w+", "partie_a.fournisseurs"),
+    _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
+           r"\bentretien\b", "partie_c.gpa"),
+    _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\brelations? avec\b|\breunions?\b", "partie_b.interlocuteur"),
+    _sujet(r"\binformatiques?\b|\blogiciels?\b|\bbim\b|\bnumeriques?\b", "partie_a.moyens_informatiques"),
+    _sujet(r"\bpresentation (?:generale )?(?:de l'|du |de la |de votre |de notre |de )?(?:entreprise|candidat|societe|groupement|soumissionnaire)|"
+           r"^(?:l'|votre |notre )?entreprise$|\bhistorique\b|\borganisation de l'entreprise\b", "partie_a.historique",
+           "partie_a.historique partie_a.activites partie_a.implantation",
+           proches="partie_a.engagement_qualitatif partie_a.moyens_informatiques partie_a.fournisseurs"),
+    _sujet(r"\bimplantation\b(?! (?:du|des|de la|de l') ?(?:chantier|ouvrages?|base|installations?))|\bproximite\b|\bagences?\b",
+           "partie_a.implantation"),
+    _sujet(r"\bactivites?\b|\bmetiers?\b|\bsavoir[- ]faire\b", "partie_a.activites"),
+)
+
+
+def sujets(titre: str) -> list[Sujet]:
+    """De quoi parle une rubrique, dans l'ordre où son titre le dit ; vide quand aucune partie du modèle n'en traite. « Effectifs et
+    moyens humains » : un seul sujet, le plus large."""
+    plie = " ".join(_sans_accents(titre).split())
+    trouves = sorted((m.start(m.lastindex or 0), i) for i, s in enumerate(_SUJETS) if (m := s.mots.search(plie)))
+    dits: dict[str, Sujet] = {}
+    for _position, i in trouves:
+        s = _SUJETS[i]
+        if len(s.gardees) > len(dits.get(s.principale, s).gardees) or s.principale not in dits:
+            dits[s.principale] = s
+    return list(dits.values())

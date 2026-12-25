@@ -44,6 +44,7 @@ PROJECT_DOC_TYPES = DCE_REFERENCE_TYPES + DCE_TEMPLATE_TYPES
 TYPE_AE = "acte_engagement_template"
 TYPE_DPGF = "dpgf_template"
 TYPE_ADDITIF = "additif"
+TYPE_CADRE = "cadre_reponse"        # le cadre de mémoire que l'acheteur impose de suivre
 TYPE_CCP = "ccp"
 TYPE_REUNIES = "pieces_reunies"
 # Un fichier en réunit parfois plusieurs : chacune y est cherchée, comme dans un fichier à elle.

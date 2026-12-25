@@ -1,0 +1,539 @@
+"""Ce que l'acheteur demande de trouver dans le mémoire technique, lu SANS IA.
+
+Deux lectures, le même résultat (``listes_du_memoire``) :
+
+- **la liste annoncée** par un règlement, un cahier des charges ou un additif : « le mémoire technique comprendra : … ».
+  On part du mot « mémoire technique » (ou « note méthodologique »…), on lit la phrase qui l'entoure, et l'on ne retient la
+  liste qui suit que si cette phrase dit bien que c'est le CONTENU du mémoire : un critère de notation, un barème, la liste
+  des pièces de l'offre, une règle de mise en page ne sont pas des parties du mémoire ;
+- **le cadre de mémoire** joint au dossier : ses rubriques, dans l'ordre de l'acheteur.
+
+Rien n'est inventé : sans liste, rien. Un prix, une pièce de l'offre, une signature ne deviennent jamais une partie du
+mémoire (frontière chiffrage). Module pur : ni base, ni fichier, ni modèle.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from itertools import islice
+from typing import NamedTuple
+
+from services.listes_texte import (
+    CLASSE_PUCES, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
+    en_capitales, fond, ligne_de_sommaire, lire_liste, pied_de_page, reperes, suit, titre_d_article,
+)
+from services.memoire_criteres import _THEMES, _racines, _racines_precises
+
+MAX_LIBELLE = 120
+MAX_PARTIES_LUES = 25
+MAX_DETAILS = 1500           # ce que l'acheteur écrit sous une rubrique, transmis à la rédaction
+MAX_EXTRAIT = 700            # de quoi retrouver et surligner la rubrique dans la pièce
+_MAX_OBJETS = 200            # occurrences de « mémoire technique » examinées dans un même texte
+_MAX_LISTES = 10             # listes gardées dans un même texte
+_MAX_LIGNES = 160            # lignes lues après une annonce
+_MAX_LIGNES_CADRE = 1500
+
+
+# ── Libellés ──────────────────────────────────────────────────────────────────
+
+_NOTE = re.compile(r"[\s(\[:;,/–—-]*(?:notee?s?\s+)?(?:(?:sur|/)\s*)?\d{1,3}(?:[.,]\d{1,2})?\s*(?:%|pts?\b\.?|points?\b)"
+                   r"(?:\s*(?:au\s+)?maxi?(?:mum)?\.?)?\s*[)\]]?[\s.;,]*$|[\s(\[]*(?:sur|/)\s*\d{1,3}\s*[)\]]?[\s.;,]*$", re.I)
+_COUPE_DE_PHRASE = re.compile(r"\.\s+(?=[A-ZÀ-Ý0-9])")
+_VAGUE = re.compile(r"[\s,;(]*(?:\betc\b[\s.…]*|…|\.\.\.)[)\s]*$", re.I)
+_LIEN_DE_LISTE = re.compile(r"^(?:\(?(?:[A-Za-z]|\d{1,2})\)\s+)?(?:(?:et|ou|puis|enfin|ainsi que)\s+)?")
+_SIGLES = frozenset("BIM BSD BTP CV DICT DOE DTU EDF EPI GPA HQE ISO OPR PAC PAE PAQ PGC PPSPS PRE QSE RSE SAV SOGED SOPAQ SOPRE "
+                    "SPS TCE VRD VMC".split())
+# Un titre en capitales perd souvent ses accents : ceux des mots du métier sont rendus.
+_ACCENTS = {fond(m): m for m in (
+    "méthodologie méthode méthodes sécurité qualité déchets déchet exécution délai délais matériel matériels matérielle "
+    "matérielles matériaux référence références hygiène santé équipe équipes présentation opératoire opératoires contrôle "
+    "contrôles autocontrôle autocontrôles démarche développement période phasage prévisionnel planification prévention "
+    "réalisation réception réserves propreté préparation compréhension spécifique spécifiques général générale généraux "
+    "intégration mémoire procédés procédé protégé réemploi réseaux traçabilité société sociétés œuvre désamiantage détaillé "
+    "détaillée énergie énergies étanchéité étude études évacuation expérience expériences compétence compétences affectés "
+    "affectées dédié dédiés dédiée dédiées proposé proposés proposée proposées réservé réservés réservée réservées réponse réponses "
+    "apporté apportés apportée apportées réalisé réalisés réalisée réalisées employé employés employée employées utilisé utilisés "
+    "utilisée utilisées démarrage déroulement démolition dépose échafaudage échafaudages électricité électrique électriques "
+    "élément éléments état bâtiment bâtiments tâche tâches maîtrise maître précaution précautions préalable préalables "
+    "précision précisions spécificité spécificités difficulté difficultés responsabilité responsabilités capacité capacités "
+    "proximité réactivité disponibilité conformité continuité activité activités nécessaire nécessaires modalité modalités "
+    "entité numérique numériques écologique écologiques économie économies efficacité intérêt à après").split()}
+
+
+def _sans_fin(motif: re.Pattern[str], texte: str) -> str:
+    """Retire ``motif`` au bout du texte ; seule la fin est regardée, une ligne de cent mille tirets ne coûte rien."""
+    return texte[:-60] + motif.sub("", texte[-60:])
+
+
+def libelle(brut: str) -> str:
+    """Le titre d'une partie : sans numéro, sans barème (« (10 points) »), en minuscules, coupé entre deux mots."""
+    t = _COUPE_DE_PHRASE.split(" ".join(brut[:MAX_TITRE].split()), maxsplit=1)[0]      # le dernier s'arrête à la fin de sa phrase
+    t = _sans_fin(_VAGUE, _sans_fin(_NOTE, t)).strip(f" {PUCES}{TIRETS};,.:")
+    t = _LIEN_DE_LISTE.sub("", _sans_fin(_NOTE, t))
+    if not t:
+        return ""
+    if en_capitales(t):
+        t = re.sub(r"[^\W\d_]+", lambda m: m[0] if m[0] in _SIGLES else _ACCENTS.get(fond(m[0]), m[0].lower()), t)
+    t = t[0].upper() + t[1:]
+    if len(t) > MAX_LIBELLE:
+        t = t[: MAX_LIBELLE - 1].rsplit(" ", 1)[0].rstrip(" ,;:-–") + "…"
+    return t
+
+
+# ── De quoi parle un élément ──────────────────────────────────────────────────
+
+_METIER = frozenset().union(*_THEMES.values()) | _racines(
+    "organisation comprehension contrainte difficulte analyse phasage occupe notice fiche methode coordination variante plan "
+    "tache rendement innovation insertion social confort acces logistique moyens intervention reconnaissance fourniture provenance "
+    "astreinte maintenance entretien continuite proprete pilotage expertise demolition reemploi carbone")
+_HORS_MEMOIRE = re.compile(
+    r"\W{0,3}(?:l'|la |le |les |un |une |des |du |son |sa |ses |votre |vos )?\W{0,3}(?:"
+    # une pièce de l'offre ou du marché
+    r"acte d'engagement|a\.? ?e\.?$|c?\.?d\.?p\.?g\.?f\b|b\.?p\.?u\b|d\.?q\.?e\b|bordereaux? (?:des? )?prix|detail (?:quantitatif|estimatif)|"
+    r"devis|c\.?c\.?[atp]\.?p?\b|c\.?c\.?a\.?g\b|cahier des? clauses|reglement d|r\.?i\.?b\b|releve d'identite|k ?bis|dc ?\d\b|"
+    r"d\.?u\.?m\.?e\b|(?:attestation|certificat|declaration)s? (?:d'assurance|fiscale|sociale|sur l'honneur|de vigilance)|"
+    r"memoire (?:technique|justificatif)|cadre de (?:memoire|reponse)|pouvoir|offre (?:de prix|financiere)|lettre de candidature|"
+    # un prix : le mémoire n'en parle pas
+    r"prix\b|cout\b|montant\b|tarif|decomposition (?:du|des) prix|sous[- ]detail|(?:analyse de l')?incidence financiere|"
+    # la mise en page, la remise
+    r"\d+ pages?\b|police\b|arial\b|times\b|format\b|interligne|pdf\b|word\b|excel\b|recto|"
+    # la suite du règlement
+    r"jugement|attribution|negociation|recours\b|(?:sous[- ])?criteres?\b|modalites|conditions? (?:d'envoi|de remise|de participation)|"
+    r"renseignements complementaires|delai de validite|"
+    # l'identité et la signature
+    r"signature|date\b|cachet|fait a\b|nom (?:du|de l|et|commercial)|raison sociale|denomination|adresse|siret|coordonnees|"
+    r"identification (?:du|de l')|identite d|objet (?:du|de la|de l')|intitule (?:du|de l)|lots? (?:n|concerne|vise)|candidat\b|"
+    r"entreprise ?:?$|je soussigne|\d{1,2} (?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre))")
+
+
+def _hors_memoire(titre: str) -> bool:
+    return bool(_HORS_MEMOIRE.match(fond(titre[:MAX_LIBELLE])))
+
+
+def _du_metier(titre: str) -> bool:
+    titre = titre[:MAX_LIBELLE]
+    return bool((_racines(titre) if len(titre) < 40 else _racines_precises(titre)) & _METIER)
+
+
+# ── La phrase qui annonce ─────────────────────────────────────────────────────
+# Toutes ces expressions se lisent sur un texte sans accents ni capitales, aux espaces simples.
+
+_SORTE = r"(?:technique|justificati(?:f|ve)|methodologique|explicati(?:f|ve)|descripti(?:f|ve)|environnementale?|technico[- ]\w+)s?"
+_OBJET = re.compile(
+    rf"(?:(?:memoire|note|notice)s?\s+{_SORTE}(?:\s*(?:,|et|ou|/)\s*{_SORTE})?|offre\s+technique|"
+    r"memoire(?!s|\s+(?:en|des?|du|d'|sur)\s+(?:reclam|defen|repl|repon|trava|depens|frais|fin|synth)))\b")
+_CHOSES = (r"(?:elements?|points?|themes?|thematiques?|rubriques?|chapitres?|informations?|items?|(?:sous[- ])?parties|sujets?|aspects?|"
+           r"renseignements?|documents?|justificati(?:fs?|ons?)|paragraphes?|volets?|sections?|indications?|precisions?|dispositions?|"
+           r"pieces?|questions?|donnees)")
+_PLAN = r"(?:plan|sommaire|trame|structure|canevas|cadre|ordre|modele|schema|decoupage|table des matieres|contenu)"
+_ER = (r"(?:comport|precis|detaill|present|indiqu|expos|explicit|expliqu|abord|integr|developp|trait|mentionn|justifi|renseign|illustr|"
+       r"montr|demontr|apport|list|enumer|evoqu|argument|propos|analys)")
+_CONJUGUE = (
+    rf"{_ER}(?:era|eront|ant)|(?:comport|precis|indiqu|expos|expliqu|abord|integr|trait|mentionn|justifi|renseign)e(?:nt)?|"
+    r"presente(?:nt)?(?=\s+(?:l|un|des|notamment|au|son|sa|ses|:)|\s*$)|compren(?:d|nent|dra|dront|ant)|contien(?:t|nent|dra|dront)|"
+    r"contenant|decri(?:t|vent|ra|ront|vant)|inclu(?:t|ent|ra|ront|ant)|repren(?:d|nent|dra|dront|ant)|repond(?:ra|ront|ant)?|"
+    r"fourni(?:t|ra|ront|ssant)|joind(?:ra|ront)|joignant|f(?:era|aisant) (?:apparaitre|figurer|etat)|figure(?:nt|ra|ront)|"
+    r"apparait(?:ra|ront)?|port(?:e|era|ant) sur")
+_FORME = r"(?:structure|organise|compose|constitue|decompose|articule|redige|etabli)"
+_INFINITIF = (rf"(?:{_ER}er|comprendre|contenir|decrire|inclure|reprendre|repondre|fournir|joindre|faire (?:apparaitre|figurer|etat)|"
+              r"figurer|apparaitre|mettre en evidence)")
+_PASSE = (r"(?:precise|detaille|developpe|fourni|joint|indique|presente|decrit|aborde|traite|expose|explicite|justifie|mentionne|"
+          r"renseigne|annexe)e?s?")
+# Un verbe qui dit un contenu : « comprendra », « précisant », « devra obligatoirement comporter », « seront joints ».
+_CONTENU = re.compile(
+    rf"\b(?:{_CONJUGUE}|{_FORME}|(?:devra|devront|doit|doivent|pourra|pourront|faudra|convient|demande|prie|invite|tenue?|a|pour|de|"
+    rf"permettr\w+|permettant)\s+(?:[\w']+\s+){{0,5}}?{_INFINITIF}|"
+    rf"(?:sera|seront|devra|devront|doit|doivent|etre|y)\s+(?:[\w']+\s+){{0,3}}?{_PASSE})\b")
+_SUIVANT = re.compile(
+    rf"\b(?:{_CHOSES}|{_PLAN})\s+(?:[\w']+\s+){{0,4}}?(?:suivante?s?|ci[- ]?(?:apres|dessous)|enonces?|listes?)\b|\bcomme\s+suit\b|"
+    rf"\bde\s+la\s+(?:facon|maniere)\s+suivante|\b(?:contenu|plan|sommaire)\s+(?:\w+\s+)?est\s+le\s+suivant")
+_LIEN = re.compile(r"\b(?:avec|selon|suivant|sur|autour|respect\w*|suiv(?:ra|re|ant)|conform\w*|traitant|base|dont|accompagne|complete|"
+                   r"en \w+ (?:parties|points|chapitres))\b")
+_AMORCE = re.compile(r"\b(?:avec|notamment|entre autres?|en autres?|a savoir|dont|incluant|soit|en particulier|au minimum|au moins)\W*$")
+_DANS = re.compile(r"\b(?:dans|au titre d[eu]|au sein d[eu]|a travers|via|par le biais d[eu])\s*(?:le|la|l'|son|sa|leur|un|une|ce|cette|ledit)?$")
+_CONTENU_DU = re.compile(rf"\b(?:{_CHOSES}|{_PLAN}|composition)\s+(?:[\w']+\s+){{0,6}}?"
+                         r"(?:du|de(?: la)?|de l'|d'un|dans (?:le|son)|au|pour(?: (?:le|un|son))?)(?: \w+)?$")
+_SEUL = re.compile(r"\W*(?:article\s+\d+\W*)?(?:(?:le|la|un|une|du|de|presentation|composition|constitution|volet|sous-dossier|piece)\s*)*$")
+# Le mémoire n'est que cité : « conformément à son mémoire technique, l'entreprise fournira : ». Sauf « … qui devra présenter : ».
+_CITE = re.compile(r"\b(?:conformement a|en conformite avec|selon|suivant|en complement d[eu]|en sus d[eu]|outre|en plus d[eu]|hormis|hors|sauf|"
+                   r"apres (?:[\w']+ )?(?:d[eu]|le)|au vu d[eu]|au regard d[eu]|sur (?:la )?base d[eu]|a partir d[eu]|en application d[eu])\s*"
+                   r"(?:le|la|l'|son|sa|leur|un|une|ce|du)?$")
+_RELATIVE = re.compile(r"\W*(?:qui|(?:dans )?le(?:quel|squels)|(?:dans )?laquelle|ou|devant|\w+ant)\b")
+_AUTRE_SUJET = re.compile(
+    r"(?:^|[,.]|\bet\b)\s*(?:les?\s+(?:offres?|dossiers?|plis?|pieces|candidatures?|marches?|prix|bordereau|titulaire|cctp|ccap|travaux|"
+    r"prestations|ouvrages|lots?)|l'offre|l'acte|la\s+(?:candidature|proposition financiere|dpgf|decomposition))\b")
+_NEGATION = re.compile(r"\bne\s+(?:[\w']+\s+){1,3}?(?:pas|aucune?|jamais)\b|\ben aucun cas\b")
+# Ce n'est pas le contenu du mémoire : la façon de le noter, de le rejeter, de le présenter, de le remettre.
+_JUGEMENT = re.compile(
+    r"\b(?:(?:sera|seront|est|sont|etre|fera l'objet)\s+(?:[\w']+\s+){0,3}?(?:note|juge|evalue|apprecie|analyse|classe|pondere|rejete|"
+    r"elimine|ecarte|calcule|attribue|remis|nomme|signe)e?s?|notation|note|noter|ponderation|bareme|apprecier|juger|evaluer)\b")
+_HORS_SUJET = re.compile(
+    r"\b(?:(?:sous[- ])?criteres?|bareme|notation|ponderation|formats?|regles?|adresses?|dates?|delais? suivant|modalites|conditions?|"
+    r"prix|montants?|logiciels?|extensions?|fichiers?|lots? suivant)\b|\b(?:hors|hormis|sauf)$")
+_EN_PLUS = re.compile(r"\b(?:egalement|aussi|en outre|par ailleurs|en complement|en sus|outre)\b")
+_REPRISE = re.compile(
+    r"\s*\(|\W*(?:(?:(?:dans|a|sur)\s+)?(?:ce|cette|ledit|ladite|le present|la presente)\s+(?:document|memoire|note|notice|dossier|piece)\b|"
+    r"il\b|elle\b|celui[- ]ci|celle[- ]ci|ce dernier|cette derniere|on y\b|y\b|en particulier|notamment)")
+_CANDIDAT = re.compile(rf"\W*(?:(?:chaque|le|la|les|l')\s*(?:candidat|entreprise|soumissionnaire|entrepreneur|concurrent|societe)s?\b|"
+                       rf"(?:les|ces)\s+{_CHOSES}\b|(?:cadre|trame|modele)\b)")
+_SIGNE = re.compile(r"[:;(]|[.!?](?=\s|$)|\n")
+_FIN_DE_PHRASE = re.compile(r"[:;]|[.!?](?=\s|$)")
+_ABREGE = re.compile(r"(?:\b(?:art|cf|ex|p|pp|al|m|mm|st|ste|ref|env|max|min|tel|no|num|inc)|n°?)$")
+
+
+def _dit_le_contenu(avant: str, apres: str) -> bool | None:
+    """La phrase « avant [mémoire technique] apres : » annonce-t-elle le contenu du mémoire ? True : oui ; False : peut-être, la
+    liste doit alors parler du métier ; None : non."""
+    verbes = list(_CONTENU.finditer(apres))
+    verbe = verbes[-1].start() if verbes else 0
+    if (_AUTRE_SUJET.search(apres) or _JUGEMENT.search(apres, verbe) or _HORS_SUJET.search(apres, verbe)
+            or _NEGATION.search(apres, max(0, verbe - 4)) or _CITE.search(avant) and not _RELATIVE.match(apres)):
+        return None
+    avant_note = bool(_JUGEMENT.search(avant) or _HORS_SUJET.search(avant))
+    if verbes:                                                 # « critère … au vu du mémoire technique, décomposé comme suit : »
+        return None if avant_note and re.fullmatch(_FORME, verbes[-1].group(0)) else True
+    if _DANS.search(avant):
+        return True if not avant_note and (_CONTENU.search(avant) or _SUIVANT.search(apres)) else None
+    if _SUIVANT.search(apres):
+        return True if _LIEN.search(apres) else None
+    if _AMORCE.search(apres) or len(apres) <= 60 and (_CONTENU_DU.search(avant) or _SEUL.match(avant)):
+        return False
+    return None
+
+
+class _Annonce(NamedTuple):
+    phrase: int                       # où commence la phrase qui annonce
+    liste: int                        # où commence la liste
+    sure: bool                        # False : la liste doit en plus parler du métier
+    parent: tuple[Repere, ...] = ()   # le repère de la ligne qui annonce
+    fin: int | None = None            # la liste est dans la phrase et s'arrête là
+
+
+_NUMERO_SEUL = re.compile(r"\s*\(?(?:\d{1,2}|[a-z]|[ivx]{1,5})$")
+
+
+def _abrege(t: Texte, point: int) -> bool:
+    return bool(_ABREGE.search(t.plie[max(0, point - 6):point]))
+
+
+def _numero(t: Texte, ligne: int, point: int) -> bool:
+    """Le point du numéro qui ouvre la ligne : « 2. Un mémoire technique »."""
+    return point - ligne < 12 and bool(_NUMERO_SEUL.match(t.plie[ligne:point]))
+
+
+def _debut_de_phrase(t: Texte, a: int) -> int:
+    """Où commence la phrase qui contient la position ``a`` : après une ponctuation forte, une ligne vide, ou au début d'une
+    ligne à puce."""
+    plancher, fin = max(0, a - 500), a
+    while True:
+        debut = max(t.brut.rfind("\n", plancher, fin) + 1, plancher)
+        for m in reversed(list(_FIN_DE_PHRASE.finditer(t.brut, debut, fin))):
+            if not _abrege(t, m.start()) and not _numero(t, debut, m.start()):
+                return m.end()
+        ligne = t.brut[debut:a].partition("\n")[0]
+        if debut == plancher or reperes(ligne)[0] or not t.brut[t.brut.rfind("\n", plancher, debut - 1) + 1:debut - 1].strip():
+            return debut
+        fin = debut - 1
+
+
+def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
+    """Les endroits où peut commencer la liste annoncée par le « mémoire technique » écrit de ``a`` à ``b`` : après le
+    deux-points de sa phrase, dans une parenthèse, dans la phrase même (« doit comporter les moyens humains, le planning… »),
+    ou de même dans l'une des trois suivantes si elle le reprend (« Ce document comprendra : »)."""
+    phrase = _debut_de_phrase(t, a)
+    ligne = t.brut[phrase:a].partition("\n")[0].rstrip()
+    trouves, reste = reperes(ligne)
+    parent = tuple(trouves)
+    avant = " ".join(t.plie[phrase + len(ligne) - len(reste) if parent else phrase:a].split())
+    titre = bool(_SEUL.match(avant))
+    debut, phrases, essais, i, limite = b, 0, 0, b, min(len(t.brut), b + 900)
+
+    def verdict(fin: int) -> bool | None:
+        dite = " ".join(t.plie[debut:fin].split()).rstrip(" :")
+        if phrases == 0:
+            return _dit_le_contenu(avant, dite)
+        return True if not _EN_PLUS.search(dite) and _dit_le_contenu("", dite) else None
+
+    while i < limite and essais < 8:
+        m = _SIGNE.search(t.brut, i, limite)
+        fin, signe = (m.start(), m.group(0)) if m else (limite, ".")
+        i = fin + 1
+        if signe == "\n":
+            suivantes = t.lignes(i, 3)
+            pleine = next((x for x in suivantes if x.brut), None)
+            if pleine and not pleine.reperes and suivantes[0].brut:
+                continue                                                      # la phrase continue à la ligne
+            soeurs = pleine and {r.genre for r in pleine.reperes} & {r.genre for r in parent}
+            if pleine and pleine.reperes and not soeurs and phrases == 0 and verdict(fin) is not None:
+                yield _Annonce(phrase, pleine.debut, False, parent)           # « CONTENU DU MÉMOIRE TECHNIQUE », sans deux-points
+            if not pleine or pleine.reperes:
+                limite = fin
+            signe = "."
+        if signe == "(":
+            essais += 1
+            fermee = t.brut.find(")", i, i + 700)
+            if fermee < 0:
+                return
+            if not (_JUGEMENT.search(avant) or _HORS_SUJET.search(avant) or "valeur" in avant):
+                yield _Annonce(phrase, i, False, fin=fermee)
+            i = fermee + 1
+            continue
+        if signe == ":":
+            essais += 1
+            if (sure := verdict(fin)) is not None:
+                yield _Annonce(phrase if phrases == 0 else debut, i, sure, parent)
+            continue
+        if signe == "." and _abrege(t, fin):
+            continue
+        if verdict(fin):                                                      # « … devra comporter les moyens humains, le planning »
+            verbe = list(_CONTENU.finditer(t.plie, debut, fin))
+            if verbe and _DETERMINE.match(t.plie, verbe[-1].end()):
+                yield _Annonce(phrase if phrases == 0 else debut, verbe[-1].end(), False, fin=fin)
+        phrases, debut = phrases + 1, i
+        suite = t.plie[debut:min(limite, debut + 200)]
+        if signe == ";" or phrases > 3 or not (_REPRISE.match(suite) or titre and _CANDIDAT.match(suite)):
+            return
+
+
+# ── Les éléments de la liste ──────────────────────────────────────────────────
+
+@dataclass
+class _Element:
+    libelle: str
+    debut: int
+    fin: int
+    fin_titre: int = 0                                         # la fin de son titre, sans ce qui est écrit dessous
+    numero: str = ""                                           # « 1.2 » ; vide pour une puce
+    lignes: list[str] = field(default_factory=list)            # ce que l'acheteur écrit dessous
+    sous: list[_Element] = field(default_factory=list)         # ses sous-rubriques
+
+
+_DETERMINANT = r"(?:l'|d'|(?:les?|la|un|une|des|du|ses|son|sa|leurs?|toutes?|tous)\s)"
+_DETERMINE = re.compile(rf"\s+(?:notamment\s+|au\s+moins\s+)?(?={_DETERMINANT})")
+_ET = rf"\s(?:et|ainsi que)\s+(?={_DETERMINANT})"
+# Les façons de séparer les éléments écrits à la suite dans une phrase, de la plus sûre à la moins sûre : (séparateur, combien
+# il en faut).
+_POINT_VIRGULE = (re.compile(r";"), 1)
+_RANG = (re.compile(r"(?<!\S)\(?(?:[a-h]|\d{1,2})\s?[.)]\s"), 2)
+_PUCE = (re.compile(rf"(?<=\s)[{CLASSE_PUCES}]\s"), 2)
+_VIRGULE_ARTICLE = (re.compile(rf",\s*(?:(?:et|ainsi que)\s+)?(?={_DETERMINANT})|{_ET}"), 1)
+_VIRGULE = (re.compile(rf"[,.]\s|{_ET}"), 1)
+_FIN_DE_ZONE = re.compile(rf"[.](?=\s|$)|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[{CLASSE_PUCES}]|\d{{1,2}}[.)]|(?i:article)\s))")
+_REPONSE = re.compile(r"\W*(?:reponses?|commentaires?|observations?)\b.{0,40}$")
+
+
+def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
+    """Les éléments du premier niveau, avec leurs sous-rubriques. Ce qui est écrit dessous (consignes, sous-éléments) est rangé
+    dans leurs lignes ; de même ce qui suit un deux-points ou une case du tableau (« Moyens humains : organigramme, CV »)."""
+    sortie: list[_Element] = []
+    for r in rubriques:
+        brut = r.titre.strip("\t ")
+        titre, signe, suite = brut.partition("\t" if "\t" in brut else ":")
+        if signe == ":" and not (4 <= len(titre.strip()) <= 90 and suite.strip()):
+            titre, suite = brut, ""
+        dessous = [x for x in (" ".join(suite.split()), *r.texte) if len(x) > 3 and not _REPONSE.match(fond(x[:60])) and not _hors_memoire(x)]
+        lu = _Element(libelle(titre), r.debut, r.fin, r.fin_titre, r.numero, dessous)
+        if r.niveau == 0:
+            sortie.append(lu)
+        elif sortie:
+            parent, ligne = sortie[-1], f"- {' '.join(brut.split())}"
+            parent.lignes += [ligne, *dessous]
+            parent.fin = r.fin
+            if r.niveau == 1:
+                parent.sous.append(lu)
+            elif parent.sous:
+                parent.sous[-1].lignes += [ligne, *dessous]
+                parent.sous[-1].fin = r.fin
+    return sortie
+
+
+def _elements_dans_la_phrase(t: Texte, debut: int, fin: int | None) -> list[_Element]:
+    """« … : la méthodologie ; les moyens humains ; le planning. »"""
+    separateurs = (_POINT_VIRGULE, _RANG, _PUCE, _VIRGULE_ARTICLE, _VIRGULE)
+    if fin is None:
+        limite = min(len(t.brut), debut + 1500)
+        fins = (m.start() for m in _FIN_DE_ZONE.finditer(t.brut, debut, limite) if m.group(0) != "." or not _abrege(t, m.start()))
+        fin = next(fins, limite)
+    elif t.brut[debut - 1] != "(":
+        separateurs = (_VIRGULE_ARTICLE,)                      # une phrase sans deux-points
+    for separateur, combien in separateurs:
+        coupes = [m.span() for m in separateur.finditer(t.plie, debut, fin)]
+        if len(coupes) >= combien:
+            bornes = [(debut, debut), *coupes, (fin, fin)]
+            return [_Element(libelle(t.brut[x[1]:y[0]]), x[1], y[0], y[0]) for x, y in zip(bornes, bornes[1:])]
+    return []
+
+
+def _elements_en_lignes(lignes: list[Ligne], largeur: int) -> list[_Element]:
+    """Une liste sans aucun repère : un titre court par ligne, jusqu'à la première phrase."""
+    sortie: list[_Element] = []
+    avant = ""
+    for ligne in lignes:
+        brut = ligne.brut.strip()
+        if not brut and not sortie:
+            continue
+        if not brut or ligne.reperes or titre_d_article(ligne) or pied_de_page(ligne):
+            break
+        if sortie and suit(avant, brut, len(avant) >= 0.8 * largeur):
+            sortie[-1].libelle = libelle(f"{sortie[-1].libelle} {brut}")
+            sortie[-1].fin = sortie[-1].fin_titre = ligne.fin
+        elif brut.endswith((".", ":")) or len(brut) > 100:
+            break
+        else:
+            sortie.append(_Element(libelle(brut), ligne.debut, ligne.fin, ligne.fin))
+        avant = ligne.brut
+    return sortie
+
+
+def _retenir(elements: Iterable[_Element], sure: bool, parent: tuple[Repere, ...] = ()) -> list[_Element]:
+    """La liste si c'est bien celle des parties du mémoire, sans ce qui n'en est pas une ; sinon rien."""
+    gardes, ecartes = [], 0
+    for e in elements:
+        if len(e.libelle) < 3:
+            continue
+        if not _hors_memoire(e.libelle):
+            gardes.append(e)
+        elif parent and gardes:
+            break                              # « - La DPGF » après les éléments : la liste des pièces de l'offre a repris
+        else:
+            ecartes += 1
+    du_metier = sum(_du_metier(e.libelle) for e in gardes)
+    if len(gardes) < 2 or ecartes >= len(gardes) or du_metier < (1 if sure else max(2, -(-len(gardes) // 2))):
+        return []
+    return gardes[:MAX_PARTIES_LUES]
+
+
+def _liste_de(t: Texte, annonce: _Annonce) -> list[_Element]:
+    if annonce.fin is not None:
+        return _retenir(_elements_dans_la_phrase(t, annonce.liste, annonce.fin), annonce.sure)
+    lignes = t.lignes(annonce.liste, _MAX_LIGNES)
+    largeur = max(len(x) for x in t.brut[max(0, annonce.liste - 1200):annonce.liste].split("\n"))
+    return (_retenir(_elements(lire_liste(t, lignes, annonce.parent, largeur)), annonce.sure, annonce.parent)
+            or _retenir(_elements_dans_la_phrase(t, annonce.liste, None), annonce.sure)
+            or _retenir(_elements_en_lignes(lignes, largeur), False))
+
+
+def _listes_annoncees(t: Texte) -> Iterator[tuple[_Annonce, bool, list[_Element]]]:
+    """Les listes du texte : ``(annonce, c'est celle du mémoire lui-même et non d'une note à part, éléments)``."""
+    lu = 0
+    for n, m in enumerate(_OBJET.finditer(t.plie)):
+        if n >= _MAX_OBJETS:
+            return
+        a = m.start()
+        if a < lu or a and t.plie[a - 1].isalnum() or t.plie.endswith("pour ", 0, a):
+            continue
+        for annonce in _annonces_de(t, a, m.end()):
+            if elements := _liste_de(t, annonce):
+                lu = elements[-1].fin
+                yield annonce, m.group(0).startswith(("memoire", "offre")), elements
+                break
+
+
+# ── Le cadre de mémoire de l'acheteur ─────────────────────────────────────────
+
+def _parties_de(rubriques: Iterable[Rubrique]) -> int:
+    """Combien de rubriques du premier niveau parlent du métier."""
+    return len({fond(r.titre) for r in rubriques if r.niveau == 0 and _du_metier(r.titre) and not _hors_memoire(r.titre)})
+
+
+def _titres_en_capitales(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
+    """Un cadre sans numéro ni puce : ses titres sont en capitales, chacun sur sa ligne."""
+    sortie: list[Rubrique] = []
+    for ligne in lignes:
+        brut = ligne.brut.strip()
+        if not brut or ligne_de_sommaire(ligne):
+            continue
+        titre = len(brut) <= 100 and en_capitales(brut) and not _OBJET.search(ligne.plie) and not t.revient(ligne)
+        if titre and (_du_metier(brut) or _hors_memoire(brut)):
+            sortie.append(Rubrique(0, "", brut, ligne.debut, ligne.fin, ligne.fin))
+        elif sortie:
+            sortie[-1].texte.append(brut)
+            sortie[-1].fin = ligne.fin
+    return sortie
+
+
+def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
+    """Les rubriques du cadre de mémoire, sous-rubriques comprises, dans l'ordre de l'acheteur. Une adresse ou une note numérotée
+    en tête du document n'est pas le cadre : parmi les listes possibles, celle qui a le plus de rubriques du métier."""
+    lignes = t.lignes(0, _MAX_LIGNES_CADRE)
+    meilleure: list[Rubrique] = []
+    note, essais, puces = (0, 1), 0, set()                     # des numéros simples, à défaut « 1.1 », à défaut des puces
+    for i, ligne in enumerate(lignes):
+        premier = next((r for r in ligne.reperes if r.rang == 1 or r.rang is None and r.genre not in puces), None)
+        if premier is None or essais >= 15:
+            continue
+        essais += 1
+        if premier.rang is None:
+            puces.add(premier.genre)
+        lues = lire_liste(t, lignes[i:], cadre=True)
+        parties = _parties_de(lues)
+        rang = 0 if premier.rang is None or parties < 2 else 1 if "." in premier.ecrit else 2
+        if (rang, parties) > note:
+            meilleure, note = lues, (rang, parties)
+    if not note[0]:
+        capitales = _titres_en_capitales(t, lignes)
+        if _parties_de(capitales) > max(1, note[1]):
+            meilleure = capitales
+    return meilleure
+
+
+# ── Les parties attendues ─────────────────────────────────────────────────────
+
+def _extrait(t: Texte, e: _Element, precedent: int, annonce: int) -> str:
+    """De quoi retrouver la rubrique dans la pièce : son titre s'il n'y est écrit qu'une fois, sinon avec ce qui le précède."""
+    for debut in (e.debut, precedent, annonce):
+        if e.fin_titre - debut <= MAX_EXTRAIT and t.unique(debut, e.fin_titre):
+            return t.brut[debut:e.fin_titre].strip()
+    return ""
+
+
+def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int, chemin: str = "") -> list[dict]:
+    sortie: dict[str, dict] = {}
+    precedent = annonce
+    for e in elements:
+        cle = re.sub(r"[^a-z0-9]+", " ", fond(e.libelle)).strip()
+        if len(cle) >= 3 and cle not in sortie and not _hors_memoire(e.libelle):
+            sortie[cle] = {
+                "id": "att_" + hashlib.sha1((chemin + cle).encode(), usedforsecurity=False).hexdigest()[:10],
+                "libelle": e.libelle, "numero": e.numero, "details": "\n".join(e.lignes)[:MAX_DETAILS],
+                "source": {**source, "extrait": _extrait(t, e, precedent, annonce)},
+                "sous": [] if chemin else _parties(t, e.sous[:MAX_PARTIES_LUES], source, e.debut, f"{cle} / ")}
+        precedent = e.debut
+    return list(sortie.values())[:MAX_PARTIES_LUES]
+
+
+def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
+    """Ce que le dossier demande dans le mémoire, liste par liste : ``{"cadre", "plan", "memoire", "parties"}``.
+
+    ``textes`` : des ``{"texte", "source"}``, avec ``"cadre": True`` pour le cadre de mémoire joint au dossier et ``"plan": False``
+    pour une pièce technique (elle ajoute des demandes, elle ne donne pas le plan du mémoire). ``memoire`` : la liste est celle du
+    mémoire technique, pas d'une note à part (« note méthodologique », « notice environnementale »).
+    ``parties`` : ``{"id", "libelle", "numero", "details", "source", "sous"}``, dans l'ordre de l'acheteur ; ``details`` = ce qu'il
+    écrit dessous, ``sous`` = ses sous-rubriques, ``source["extrait"]`` = le passage à montrer. Rien quand il ne donne pas de liste."""
+    sortie = []
+    for entree in textes:
+        t, source = Texte(entree.get("texte") or ""), entree.get("source") or {}
+        if entree.get("cadre"):
+            lues = [(0, True, _elements(rubriques_du_cadre(t)))]
+        else:
+            lues = [(annonce.phrase, memoire, elements) for annonce, memoire, elements in islice(_listes_annoncees(t), _MAX_LISTES)]
+        for annonce, memoire, elements in lues:
+            if parties := _parties(t, elements, source, annonce):
+                sortie.append({"cadre": bool(entree.get("cadre")), "plan": entree.get("plan", True), "memoire": memoire,
+                               "parties": parties})
+    return sortie
+
+
+def parties_des_listes(listes: Iterable[dict]) -> list[dict]:
+    """Toutes leurs parties, à la suite et sans doublon."""
+    vues: dict[str, dict] = {}
+    for liste in listes:
+        for p in liste["parties"]:
+            vues.setdefault(p["id"], p)
+    return list(vues.values())
+
+
+def extraire_parties_attendues(textes: Iterable[dict]) -> list[dict]:
+    return parties_des_listes(listes_du_memoire(textes))

@@ -1,0 +1,214 @@
+"""Ce que l'acheteur demande de trouver dans le mémoire (services/parties_annoncees.py) : liste annoncée ou cadre joint.
+
+Le mémoire suit ce plan : une rubrique oubliée peut faire rejeter l'offre, une rubrique inventée la rend hors sujet. Les textes
+(tests/annonces_memoire.py) sont inventés."""
+import itertools
+import re
+import time
+
+import pytest
+
+from services import parties_annoncees as pa
+from services.listes_texte import Texte
+from tests.annonces_memoire import ANNONCES, CADRES, PHRASES_SANS_CONTENU, SILENCES
+
+
+def _lus(texte: str) -> list[str]:
+    return [p["libelle"] for p in pa.extraire_parties_attendues([{"texte": texte, "source": {}}])]
+
+
+def _listes(texte: str, cadre: bool = False, source: dict | None = None) -> list[dict]:
+    return pa.listes_du_memoire([{"texte": texte, "source": source or {"document": "RC.pdf"}, "cadre": cadre}])
+
+
+# ── La liste annoncée ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("texte, attendues", [x[1:] for x in ANNONCES], ids=[x[0] for x in ANNONCES])
+def test_la_liste_annoncee_est_lue_en_entier_et_rien_d_autre(texte, attendues):
+    assert _lus(texte) == (attendues or [])
+
+
+@pytest.mark.parametrize("texte", [x[1] for x in SILENCES], ids=[x[0] for x in SILENCES])
+def test_ce_qui_n_est_pas_le_contenu_du_memoire_ne_donne_rien(texte):
+    assert _lus(texte) == []
+
+
+METIER = ["Les moyens humains affectés au chantier", "Les moyens matériels", "La méthodologie d'exécution", "Le planning détaillé"]
+
+
+@pytest.mark.parametrize("phrase", PHRASES_SANS_CONTENU)
+def test_une_phrase_qui_parle_du_memoire_sans_dire_son_contenu_ne_donne_rien(phrase):
+    """« Le mémoire technique sera noté selon les critères suivants : » : la liste qui suit parle bien du métier, mais ce n'est
+    pas le plan du mémoire."""
+    listes = ("\n- " + " ;\n- ".join(METIER) + ".\n", "\n" + "\n".join(f"{i}. {m}" for i, m in enumerate(METIER, 1)) + "\n",
+              " " + " ; ".join(METIER) + ".\n", "\n" + "\n".join(METIER) + "\n")
+    for avant, liste in itertools.product(("", "ARTICLE 5 – CONTENU DES OFFRES\nLe candidat remet :\n• "), listes):
+        assert _lus(f"{avant}{phrase}{liste}ARTICLE 6 – SUITE\n") == []
+
+
+ANNONCES_SURES = ["Le mémoire technique comprendra :", "Un mémoire technique dans lequel le candidat précisera :",
+                  "5.2 – Mémoire technique\nLe candidat y développera les thèmes suivants :", "Trame à respecter pour le mémoire technique :",
+                  "Le mémoire technique, qui sera noté sur 60 points, comprendra :", "Un mémoire technique.\nA ce document seront joints :"]
+REPERES = {"tiret": "- ", "rond": "• ", "Wingdings": "\uf0d8 ", "o": "o ", "tiret seul sur sa ligne": "-\n ", "1.": "{n}. ", "1 –": "{n} – ",
+           "1°": "{n}° ", "a)": "{a}) ", "I.": "{i}. ", "chapitre": "Chapitre {n} : "}
+SUITES = ["", "ARTICLE 6 – JUGEMENT DES OFFRES\n- Prix : 60 %\n- Valeur technique : 40 %\n", "6. JUGEMENT DES OFFRES\n6.1 Critères\n",
+          "Les documents sont rédigés en français et signés par une personne habilitée à engager l'entreprise.\n- point 1\n- point 2\n",
+          "Pièces de la candidature :\n- DC1 ;\n- DC2 ;\n"]
+
+
+@pytest.mark.parametrize("repere", REPERES.values(), ids=REPERES)
+def test_toutes_les_mises_en_page_et_ce_qui_suit_la_liste(repere):
+    corps = "\n".join(repere.format(n=i, a="abcd"[i - 1], i=("I", "II", "III", "IV")[i - 1]) + m for i, m in enumerate(METIER, 1))
+    for annonce, suite in itertools.product(ANNONCES_SURES, SUITES):
+        assert _lus(f"{annonce}\n{corps}\n{suite}") == METIER, (annonce, suite)
+
+
+@pytest.mark.parametrize("suite", ["5. Délai d'exécution des travaux\nIl est de 4 mois.\n", "3. EXÉCUTION DES TRAVAUX\nLe délai est de 4 mois.\n"],
+                         ids=["numéro qui ne suit pas", "titre en capitales"])
+def test_l_article_suivant_n_est_pas_un_element_de_la_liste(suite):
+    assert _lus(f"Le mémoire technique comprendra :\n1. Les moyens humains\n2. La méthodologie\n{suite}") == ["Les moyens humains", "La méthodologie"]
+
+
+def test_la_liste_des_pieces_de_l_offre_reprend_apres_celle_du_memoire():
+    t = ("Pièces à remettre :\n1. L'acte d'engagement ;\n2. Un mémoire technique comprenant :\n1) les moyens humains ;\n2) la méthodologie ;\n"
+         "3. Un phasage des travaux ;\n4. La DPGF.\n")
+    assert _lus(t) == ["Les moyens humains", "La méthodologie"]
+
+
+def test_une_abreviation_ne_finit_pas_la_phrase():
+    assert _lus("Le mémoire technique, de 10 p. maxi, comprendra :\n- les moyens humains ;\n- le planning.\n") == ["Les moyens humains", "Le planning"]
+
+
+def test_une_piece_de_l_offre_ou_un_prix_ne_devient_jamais_une_partie_du_memoire():
+    """Frontière chiffrage : ni la DPGF, ni un prix, ni une signature."""
+    t = ("Le mémoire technique comprendra :\n- les moyens humains ;\n- la décomposition du prix global ;\n- la méthodologie ;\n- le planning ;\n"
+         "- la gestion des déchets ;\n- date et signature.\nArticle 7")
+    assert _lus(t) == ["Les moyens humains", "La méthodologie", "Le planning", "La gestion des déchets"]
+    # autant de pièces que de parties : c'est la liste des pièces de l'offre
+    assert _lus("Le mémoire technique comprendra :\n- les moyens humains ;\n- la DPGF ;\n- le planning ;\n- l'acte d'engagement.\nArticle 7") == []
+
+
+# ── Le cadre de mémoire ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("texte, attendues", [x[1:] for x in CADRES], ids=[x[0] for x in CADRES])
+def test_les_rubriques_du_cadre_dans_l_ordre_de_l_acheteur(texte, attendues):
+    """Celles du premier niveau, puis leurs sous-rubriques numérotées ; un champ à signer ou une identité n'en est pas une."""
+    premieres = [titre for numero, titre in attendues if not re.search(r"\.", numero)]
+    listes = _listes(texte, cadre=True)
+    if len(premieres) < 2:
+        assert listes == []
+        return
+    assert [liste["cadre"] for liste in listes] == [True]
+    assert [p["libelle"] for p in listes[0]["parties"]] == premieres
+    sous = {p["libelle"]: [(s["numero"], s["libelle"]) for s in p["sous"]] for p in listes[0]["parties"]}
+    for numero, titre in attendues:
+        if numero.count(".") == 1:
+            parent = next(t for n, t in attendues if n == numero.split(".")[0])
+            assert (numero, titre) in sous[parent]
+
+
+def test_un_cadre_dont_l_acheteur_a_retire_des_rubriques():
+    parties = _listes("1. Moyens humains\n3. Méthodologie\n6. Planning\n", cadre=True)[0]["parties"]
+    assert [(p["numero"], p["libelle"]) for p in parties] == [("1", "Moyens humains"), ("3", "Méthodologie"), ("6", "Planning")]
+
+
+def test_les_consignes_numerotees_en_tete_ne_sont_pas_le_cadre():
+    t = ("Consignes de remplissage\n1. Décrire la méthode réellement prévue sur le chantier\n2. Joindre les fiches techniques des matériaux\n\n"
+         "RUBRIQUES\n1. Moyens humains\n2. Moyens matériels\n3. Méthodologie\n4. Planning\n")
+    assert [p["libelle"] for p in _listes(t, cadre=True)[0]["parties"]] == ["Moyens humains", "Moyens matériels", "Méthodologie", "Planning"]
+
+
+SARDINE = CADRES[0][1]
+
+
+def test_une_rubrique_garde_ce_que_l_acheteur_ecrit_dessous():
+    mode, moyens, planning = _listes(SARDINE, cadre=True)[0]["parties"]
+    assert mode["details"].split("\n")[0].startswith("L’entreprise exposera son mode opératoire")
+    assert [s["libelle"] for s in mode["sous"]] == ["Analyse des contraintes et difficultés du site", "Analyse du calendrier prévisionnel",
+                                                    "Analyse des risques pour la sécurité du chantier et réponses apportées"]
+    assert (mode["numero"], {s["numero"] for s in mode["sous"]}) == ("1", {""})             # des tirets, sans numéro
+    assert "- Analyse du calendrier prévisionnel" in mode["details"].split("\n")
+    assert moyens["sous"] == [] and "nombre de compagnons" in moyens["details"]
+    assert "réduire le délai" in planning["details"]
+
+
+def test_le_troisieme_niveau_du_cadre_est_dit_sous_sa_sous_rubrique():
+    moyens = _listes(CADRES[1][1], cadre=True)[0]["parties"][0]
+    assert [s["libelle"] for s in moyens["sous"]] == ["Moyens humains", "Moyens en matériel employés sur le chantier",
+                                                      "Moyens apportés par les sous-traitants (le cas échéant)"]
+    assert "- Organigramme avec le rôle de chacun" in moyens["sous"][0]["details"]
+    assert "Chef de chantier :" in moyens["sous"][0]["details"] and "Liste du matériel" not in moyens["sous"][0]["details"]
+
+
+# ── Ce qui sert à l'écran et au plan ──────────────────────────────────────────
+
+def test_chaque_liste_est_rendue_a_part_celle_du_memoire_reconnue():
+    """Un règlement peut demander une note à part : le plan du mémoire est donné par la liste du mémoire."""
+    t = ("Une note environnementale décrira :\n- le tri des déchets ;\n- la limitation des nuisances.\n\n"
+         "Le mémoire technique comprendra :\n- les moyens humains ;\n- la méthodologie ;\n- le planning.\nArticle 7")
+    note, memoire = _listes(t)
+    assert (note["memoire"], memoire["memoire"]) == (False, True)
+    assert [p["libelle"] for p in memoire["parties"]] == ["Les moyens humains", "La méthodologie", "Le planning"]
+    assert not note["cadre"] and not memoire["cadre"]
+
+
+def test_les_parties_dites_deux_fois_ne_comptent_qu_une_fois_a_la_suite():
+    t = "Le mémoire technique comprendra :\n- les moyens humains ;\n- le planning.\nArticle 7"
+    deux = [{"texte": t, "source": {"document": "RC.pdf"}}, {"texte": t.replace("planning", "phasage"), "source": {"document": "Additif.pdf"}}]
+    parties = pa.extraire_parties_attendues(deux)
+    assert [(p["libelle"], p["source"]["document"]) for p in parties] == [
+        ("Les moyens humains", "RC.pdf"), ("Le planning", "RC.pdf"), ("Le phasage", "Additif.pdf")]
+    assert [len(liste["parties"]) for liste in pa.listes_du_memoire(deux)] == [2, 2]      # chaque liste reste entière
+
+
+def test_identifiants_stables_et_distincts_d_une_sous_rubrique_a_l_autre():
+    cadre = "CADRE DE MEMOIRE\n1. Méthodologie\n1.1 Organisation\n1.2 Phasage\n2. Moyens humains\n2.1 Organisation\n2.2 Encadrement\n"
+    parties = _listes(cadre, cadre=True)[0]["parties"]
+    ids = [x["id"] for p in parties for x in (p, *p["sous"])]
+    assert len(set(ids)) == 6 and all(re.fullmatch(r"att_[0-9a-f]{10}", i) for i in ids)
+    assert ids == [x["id"] for p in _listes(cadre.replace("1. Méthodologie", "1) METHODOLOGIE"), cadre=True)[0]["parties"] for x in (p, *p["sous"])]
+
+
+def test_l_extrait_retrouve_la_rubrique_dans_la_piece():
+    """« Voir dans le dossier » surligne ce passage : il n'est écrit qu'une fois dans la pièce, et il finit par la rubrique."""
+    t = ("ARTICLE 5\nLe mémoire technique comprendra :\n- les moyens humains ;\n- la méthodologie de réalisation des travaux ;\n- le planning.\n"
+         "ARTICLE 6 – Jugement\nLes moyens humains sont notés sur 20, le planning sur 10.\n")
+    humains, methodo, planning = _listes(t)[0]["parties"]
+    assert methodo["source"] == {"document": "RC.pdf", "extrait": "- la méthodologie de réalisation des travaux ;"}
+    assert humains["source"]["extrait"].endswith("- les moyens humains ;")          # écrit deux fois : l'annonce lève le doute
+    assert "Le mémoire technique comprendra" in humains["source"]["extrait"]
+    for p in (humains, methodo, planning):
+        flux = re.sub(r"[\W_]+", "", p["source"]["extrait"].lower())
+        assert re.sub(r"[\W_]+", "", t.lower()).count(flux) == 1 and len(flux) >= 12
+
+
+def test_un_passage_trop_long_ou_introuvable_n_est_pas_donne():
+    t = "Le mémoire technique, " + "établi avec soin, " * 60 + "comprendra : le délai ; le phasage. Le délai et le phasage sont notés."
+    parties = _listes(t)
+    assert all(len(p["source"]["extrait"]) <= pa.MAX_EXTRAIT for liste in parties for p in liste["parties"])
+
+
+def test_un_titre_en_capitales_retrouve_ses_accents_et_garde_ses_sigles():
+    assert pa.libelle("2. MOYENS HUMAINS, QUALITE ET SECURITE DES EQUIPES (20 POINTS)".removeprefix("2. ")) == (
+        "Moyens humains, qualité et sécurité des équipes")
+    assert pa.libelle("PPSPS ET GESTION DES DECHETS") == "PPSPS et gestion des déchets"
+    assert pa.libelle("les moyens humains, etc.") == "Les moyens humains"
+    assert pa.libelle("b) le planning : ") == "Le planning"
+
+
+@pytest.mark.parametrize("cadre", [False, True], ids=["annonce", "cadre"])
+@pytest.mark.parametrize("motif", [
+    "mémoire technique ::::::::: ", "le mémoire technique comprendra ", "Mémoire technique :\n", "mémoire technique (((((((( a, b ",
+    "Le mémoire technique comprendra :\n- la méthodologie ;\n- le planning.\n", "1. moyens humains\n", "1.1 Moyens humains\n1.1.1 Moyens matériels\n",
+    "MOYENS HUMAINS DU CHANTIER\n", "mémoire technique devra a a a a a a a ", "-", " ", "\n", "mémoire" + " " * 2000])
+def test_un_texte_piege_est_lu_vite(motif, cadre):
+    """L'API lit le plan à chaque affichage : un texte de 300 000 caractères fait pour ralentir ne la bloque pas."""
+    texte = "Le mémoire technique comprendra :\n" + (motif * (300_000 // len(motif) + 1))[:300_000]
+    debut = time.perf_counter()
+    _listes(texte, cadre=cadre)
+    assert time.perf_counter() - debut < 5
+
+
+def test_un_texte_vide_ou_absent():
+    assert pa.listes_du_memoire([{"texte": "", "source": {}}, {"texte": None}, {"texte": "", "cadre": True}]) == []
+    assert not Texte("").unique(0, 0)

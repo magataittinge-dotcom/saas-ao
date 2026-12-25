@@ -37,16 +37,18 @@ def test_proposition_sans_enregistrement(client, db_session, test_org):
     c = r.json()
     assert c["enregistre"] is False and c["valide"] is False and c["version"] == 0
     # plan court par défaut : les parties qui servent un sous-critère, celles que le RC annonce, et ses 2 parties nouvelles
-    assert c["resume"]["parties"] + c["resume"]["retirees"] == 27     # 25 + « organisation du chantier » + « zorglub quantique »
-    assert 0 < c["resume"]["parties"] < 27 and c["resume"]["retirees"] > 0
-    gardees = {p["cle"] for p in c["parties"] if not p["retiree"]}
-    assert {"partie_b.dechets", "partie_c.effectifs"} <= gardees
+    assert c["resume"]["parties"] + c["resume"]["retirees"] == 26     # 25 + « zorglub quantique »
+    assert 0 < c["resume"]["parties"] < 26 and c["resume"]["retirees"] > 0
+    gardees = {p["cle"]: p for p in c["parties"] if not p["retiree"]}
+    assert {"partie_b.dechets", "partie_c.effectifs"} <= set(gardees)
+    assert gardees["partie_b.demarrage"]["source"]["document"] == "rc.pdf"      # « l'organisation du chantier » : le modèle l'a
     assert all(p["retiree"] for p in c["parties"] if p["cle"] == "partie_a.historique")
     assert c["resume"]["sous_criteres_total"] == 2 and c["resume"]["sous_criteres_servis"] == 2
     assert c["a_couvrir"] == []
     ajout = [p for p in c["parties"] if ".ajout_" in p["cle"]]
-    assert [p["titre"] for p in ajout] == ["La présentation de l'organisation du chantier", "Un zorglub quantique inventé"]
+    assert [p["titre"] for p in ajout] == ["Un zorglub quantique inventé"]
     assert all(p["source"]["document"] == "rc.pdf" for p in ajout)
+    assert c["chapitres"] == [] and c["plan_acheteur"] is None        # deux éléments ne font pas un plan
     # rien n'est écrit par une simple lecture
     assert db_session.query(PlanMemoire).count() == 0
     # le critère prix n'apparaît dans aucune partie
@@ -85,6 +87,101 @@ def test_valider_sans_rien_enregistrer_valide_la_proposition(client, db_session,
     assert db_session.query(PlanMemoire).count() == 1
 
 
+# ── Le plan de l'acheteur ─────────────────────────────────────────────────────
+
+CADRE = ("CADRE DE RÉPONSE\n1 – Mode opératoire\nDécrivez votre méthode.\n- Analyse des contraintes du site\n- Analyse des risques\n"
+         "2 – Moyens humains et matériels\n3 – Planning\n")
+RC_TROIS = "Le mémoire technique comprendra :\n- la méthodologie ;\n- les références ;\n- le planning.\nArticle 6. Jugement."
+
+
+def _piece(db, type_, nom, texte, tags=None, **plus):
+    db.add(ProjectDocument(project_id=PID, type=type_, file_url="x", file_name=nom, extracted_text=texte, related_lots=tags, **plus))
+    db.commit()
+
+
+def _corps(parties):
+    return {"parties": [{k: p[k] for k in ("cle", "titre", "retiree", "attendue", "chapitre", "fiche")} for p in parties]}
+
+
+def _titres(reponse):
+    return [c["titre"] for c in reponse.json()["chapitres"]]
+
+
+def test_le_cadre_de_l_acheteur_donne_les_chapitres(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    _piece(db_session, "cadre_reponse", "Cadre mémoire.docx", CADRE)
+    r = client.get(URL)
+    assert _titres(r) == ["Mode opératoire", "Moyens humains et matériels", "Planning"]
+    c = r.json()
+    assert c["plan_acheteur"]["chapitres"] == 3
+    assert c["plan_acheteur"]["source"].items() >= {"type": "cadre", "document": "Cadre mémoire.docx"}.items()
+    assert c["chapitres"][0]["demande"]["source"]["extrait"] == "1 – Mode opératoire"
+    # enregistré tel quel, relu tel quel, puis validé
+    assert client.put(URL, json=_corps(c["parties"])).json()["version"] == 1
+    relu = client.get(URL)
+    assert relu.json()["parties"] == c["parties"] and _titres(relu) == _titres(r)
+    v = client.post(URL + "/valider", json=_corps(c["parties"]))
+    assert v.json()["valide"] and v.json()["version"] == 1
+
+
+def test_un_chapitre_se_renomme_et_un_autre_s_ajoute(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    _piece(db_session, "cadre_reponse", "Cadre.docx", CADRE)
+    corps = _corps(client.get(URL).json()["parties"])
+    premier = corps["parties"][0]["chapitre"]["id"]
+    for p in corps["parties"]:
+        if p["chapitre"]["id"] == premier:
+            p["chapitre"]["titre"] = "Notre mode opératoire"
+    corps["parties"].append({"cle": "partie_a.ajout_40", "titre": "Nos labels", "chapitre": {"id": "chap_1", "titre": "Nos engagements"}})
+    r = client.put(URL, json=corps)
+    assert _titres(r) == ["Notre mode opératoire", "Moyens humains et matériels", "Planning", "Nos engagements"]
+    assert r.json()["chapitres"][0]["demande"]["libelle"] == "Mode opératoire"           # toujours celui que l'acheteur demande
+    assert r.json()["chapitres"][3]["demande"] is None
+
+
+def test_le_plan_habituel_reste_a_un_geste(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    _piece(db_session, "cadre_reponse", "Cadre.docx", CADRE)
+    corps = _corps(client.get(URL).json()["parties"])
+    dechets = next(p for p in corps["parties"] if p["cle"] == "partie_b.dechets")
+    dechets.update(retiree=False, fiche={"voulu": "Nos bennes"})
+    client.put(URL, json=corps)
+    habituel = client.get(URL + "?modele=habituel")
+    assert _titres(habituel) == [] and habituel.json()["plan_acheteur"]["chapitres"] == 3
+    assert next(p for p in habituel.json()["parties"] if p["cle"] == "partie_b.dechets")["fiche"]["voulu"] == "Nos bennes"
+    assert _titres(client.get(URL)) == ["Mode opératoire", "Moyens humains et matériels", "Planning"]     # rien n'est écrit par là
+    client.put(URL, json=_corps(habituel.json()["parties"]))
+    assert _titres(client.get(URL)) == []                                                # son choix, jamais recalculé
+    assert len(_titres(client.get(URL + "?modele=acheteur"))) == 3
+    assert client.get(URL + "?modele=autre").status_code == 422
+
+
+def test_quelle_piece_donne_le_plan(client, db_session, test_org):
+    """Le règlement, puis l'additif qui le remplace, puis le cadre commun, puis celui du lot ; jamais une pièce technique."""
+    _projet(db_session, test_org.id)
+    db_session.query(Project).filter(Project.id == PID).update({
+        "lots_detectes": [{"id": "lot1"}, {"id": "lot2"}], "lots_suivis": {"lot2": {"nom": "Lot 2", "etape": 4, "faites": ["3"]}}})
+    _piece(db_session, "cctp", "CCTP.pdf", RC_TROIS.replace("la méthodologie", "les fiches techniques"), ["all"])
+    assert _titres(client.get(URL)) == []
+    _piece(db_session, "rc", "RC 2.pdf", RC_TROIS, ["all"])
+    assert _titres(client.get(URL)) == ["Méthodologie", "Références", "Planning"]
+    _piece(db_session, "additif", "Additif n°1.pdf", RC_TROIS.replace("les références", "les moyens humains"), ["all"])
+    _piece(db_session, "additif", "Additif n°2.pdf", RC_TROIS.replace("les références", "les moyens matériels"), ["all"])
+    assert _titres(client.get(URL)) == ["Méthodologie", "Moyens matériels", "Planning"]
+    _piece(db_session, "cadre_reponse", "Cadre.docx", CADRE, ["all"])
+    _piece(db_session, "cadre_reponse", "Cadre lot 2.docx", CADRE.replace("Planning", "Qualité"), ["2"])
+    assert _titres(client.get(URL)) == ["Mode opératoire", "Moyens humains et matériels", "Planning"]
+    _piece(db_session, "cadre_reponse", "Cadre lot 1.docx", CADRE.replace("Planning", "Délais"), ["1"])
+    assert _titres(client.get(URL)) == ["Mode opératoire", "Moyens humains et matériels", "Délais"]
+    assert _titres(client.get(URL + "?lot=lot2")) == ["Mode opératoire", "Moyens humains et matériels", "Qualité"]
+
+
+def test_le_cadre_rempli_par_l_entreprise_n_est_pas_celui_de_l_acheteur(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    _piece(db_session, "cadre_reponse", "Cadre rempli.docx", CADRE, is_user_completed=True)
+    assert client.get(URL).json()["plan_acheteur"] is None
+
+
 def test_valider_avec_le_plan_envoye(client, db_session, test_org):
     _projet(db_session, test_org.id)
     corps = {"parties": [{"cle": "partie_a.historique", "titre": "Notre histoire"},
@@ -106,6 +203,11 @@ def test_valider_avec_le_plan_envoye(client, db_session, test_org):
     {"parties": [{"cle": "partie_a.historique", "fiche": {"secret": "x"}}]},
     {"parties": [{"cle": "partie_a.historique", "attendue": "n'importe quoi"}]},
     {"parties": [{"cle": "partie_a.historique", "role": "admin"}]},
+    {"parties": [{"cle": "partie_a.historique", "chapitre": {"id": "autre", "titre": "T"}}]},
+    {"parties": [{"cle": "partie_a.historique", "chapitre": {"id": "chap_1", "titre": "x" * 121}}]},
+    {"parties": [{"cle": "partie_a.historique", "chapitre": {"id": "chap_1", "titre": " "}}]},
+    {"parties": [{"cle": "partie_a.historique", "chapitre": {"id": "chap_1", "titre": "T", "role": "admin"}}]},
+    {"parties": [{"cle": "partie_a.historique", "chapitre": {"id": "chap_1", "titre": "T"}}, {"cle": "partie_b.dechets"}]},
     {"parties": [{"cle": "partie_a.ajout_%d" % i, "titre": "T"} for i in range(1, 62)]},
 ])
 def test_plan_invalide_refuse(client, db_session, test_org, corps):

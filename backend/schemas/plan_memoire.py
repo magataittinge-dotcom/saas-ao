@@ -22,12 +22,21 @@ class FichePartieIn(BaseModel):
     voulu: str = Field(default="", max_length=MAX_TEXTE_LIBRE)
 
 
+class ChapitrePlanIn(BaseModel):
+    """Le chapitre d'une partie, dans un plan qui suit celui de l'acheteur : une de ses rubriques (``att_…``), ou un chapitre que
+    l'entreprise a ajouté (``chap_<n>``)."""
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^(?:att_[0-9a-f]{10}|chap_[1-9]\d{0,2})$")
+    titre: str = Field(max_length=MAX_TITRE)
+
+
 class PartiePlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cle: str = Field(min_length=1, max_length=40)
     titre: str = Field(default="", max_length=MAX_TITRE)
     retiree: bool = False
     attendue: Optional[str] = Field(default=None, pattern=r"^att_[0-9a-f]{10}$")
+    chapitre: Optional[ChapitrePlanIn] = None
     fiche: FichePartieIn = Field(default_factory=FichePartieIn)
 
 
