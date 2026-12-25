@@ -269,6 +269,7 @@ def export_zip(
                 # impossible → DOCX (jamais de ZIP sans mémoire).
                 from routers.memoire import build_project_memoire_docx
                 docx_bytes = build_project_memoire_docx(project, memoire, plan.org, db)
+                rendre_connexion(db)           # avant LibreOffice, où l'attente peut durer
                 if entree.nom.endswith(".pdf"):
                     try:
                         zf.writestr(f"{root}/{entree.dossier}/{entree.nom}", docx_to_pdf(docx_bytes))

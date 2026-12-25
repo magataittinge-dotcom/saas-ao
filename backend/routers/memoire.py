@@ -949,15 +949,13 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
     limite = _limites(db, project, memoire)[0] if db else None
     visuels, avec_carte, _de_trop = _dessins_du_memoire(project, memoire, org, db, limite, logo_image)
 
-    # Generate location map (graceful fallback to None)
     # Carte IGN : le siège, et le CHANTIER seulement si l'analyse en a extrait le
     # lieu d'exécution — jamais le nom de l'acheteur (bloc 3, tranche B).
-    company_address = org.address if org else None
-    map_image, map_caption = generate_location_map(
-        company_address or "",
-        lieu_execution(project),
-        source_lieu=lieu_source(project),
-    ) if carte and avec_carte else (None, None)
+    map_image = map_caption = None
+    if carte and avec_carte:
+        if db:
+            rendre_connexion(db)               # tout est lu : l'IGN peut mettre quatorze secondes à répondre
+        map_image, map_caption = generate_location_map((org and org.address) or "", lieu_execution(project), source_lieu=lieu_source(project))
 
     return build_memoire_docx(
         content_json=memoire.content_json,
