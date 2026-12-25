@@ -192,30 +192,61 @@ def test_word_numerote_sans_libreoffice_rend_le_fichier_tel_quel(monkeypatch):
     assert pdf_export.docx_numerote(octets) == octets
 
 
-@pytest.mark.parametrize("suite,lot", [
-    ("", "Lot 03 — Couverture zinc"),
-    (" " + "et l’aménagement des abords, du parvis, des réseaux et des cheminements piétons" * 5,
-     "Lot 03 — Menuiseries extérieures aluminium – Occultations – Serrurerie – Métallerie – Garde-corps et escaliers métalliques extérieurs"),
-], ids=["objet sur trois lignes", "objet de 500 caractères et lot de 130"])
-def test_pdf_page_de_garde_tient_sur_une_page_avec_logo_et_long_objet(suite, lot):
+LONG_LOT = "Lot 03 — Menuiseries extérieures aluminium – Occultations – Serrurerie – Métallerie – Garde-corps et escaliers métalliques extérieurs"
+ABORDS = " " + "et l’aménagement des abords, du parvis, des réseaux et des cheminements piétons" * 5
+
+
+def _logo(largeur: int, hauteur: int) -> bytes:
+    from PIL import Image
+    tampon = io.BytesIO()
+    Image.new("RGB", (largeur, hauteur), (122, 31, 43)).save(tampon, "PNG")
+    return tampon.getvalue()
+
+
+def _garde(**kw) -> tuple[Document, list[float]]:
+    """Le Word, et les grands blancs de sa page de garde (en points)."""
+    doc = Document(io.BytesIO(_octets(**kw)))
+    garde = doc.paragraphs[:next(i for i, p in enumerate(doc.paragraphs) if p.text == "Sommaire")]
+    cotes = [getattr(p.paragraph_format, c) for p in garde for c in ("space_before", "space_after")]
+    return doc, [round(c.pt) for c in cotes if c and c.pt > 16]
+
+
+def test_la_page_de_garde_resserre_ses_blancs_quand_elle_est_pleine_et_seulement_alors():
+    assert _garde()[1] == [150, 170]
+    doc, blancs = _garde(logo_image=_logo(400, 400))
+    assert blancs == [36, 30, 120] and doc.inline_shapes[0].width.cm == pytest.approx(4.5, abs=.01)
+    pleine = dict(objet_marche=(OBJET + ABORDS)[:500], lot_name=LONG_LOT, maitre_ouvrage="Communauté de communes de Villefictive " * 6,
+                  org_address="1 rue Imaginaire, 99000 Villefictive " * 5, org_siret="00000000000000")
+    serres = _garde(logo_image=_logo(400, 400), **pleine)[1]
+    assert len(serres) == 3 and 60 < sum(serres) < 186 and serres[2] == pytest.approx(4 * serres[1], abs=2)      # les mêmes proportions
+
+
+def test_un_logo_en_hauteur_se_borne_par_sa_hauteur():
+    image = _garde(logo_image=_logo(200, 800))[0].inline_shapes[0]
+    assert (round(image.width.cm, 2), round(image.height.cm, 2)) == (1.12, 4.5)
+
+
+@pytest.mark.parametrize("suite,lot,redite,logo", [
+    ("", "Lot 03 — Couverture zinc", 1, (400, 400)),
+    (ABORDS, LONG_LOT, 1, (400, 400)),
+    (ABORDS, LONG_LOT, 6, (200, 800)),
+], ids=["objet sur trois lignes", "objet de 500 caractères et lot de 130", "acheteur et adresse sur plusieurs lignes, logo en hauteur"])
+def test_pdf_page_de_garde_tient_sur_une_page_avec_logo_et_long_objet(suite, lot, redite, logo):
     """Pire cas de la page de garde composée : logo haut, long objet, adresse et SIRET.
     Tout tient en page 1 ; le sommaire ouvre la page 2."""
     import shutil
 
     if not (shutil.which("soffice") or shutil.which("libreoffice")):
         pytest.skip("LibreOffice absent")
-    from PIL import Image
     from pypdf import PdfReader
 
     from services.pdf_export import docx_to_pdf
-    tampon = io.BytesIO()
-    Image.new("RGB", (400, 400), (122, 31, 43)).save(tampon, "PNG")   # logo carré : le plus haut à 4,5 cm
     objet = ("Lot 03 — Couverture zinc — Réhabilitation lourde et extension de la salle des fêtes communale, "
              "du préau et des locaux associatifs de Villefictive-sur-Rivière (99000)")
     pdf = docx_to_pdf(build_memoire_docx(
         CONTENU, "x", "ENTREPRISE TEST", objet_marche=(objet + suite)[:500], lot_name=lot,
-        maitre_ouvrage="Commune de Villefictive", org_address="1 rue Imaginaire, 99000 Villefictive",
-        org_siret="00000000000000", logo_image=tampon.getvalue()))
+        maitre_ouvrage="Commune de Villefictive " * redite, org_address="1 rue Imaginaire, 99000 Villefictive " * redite,
+        org_siret="00000000000000", logo_image=_logo(*logo)))
     pages = PdfReader(io.BytesIO(pdf)).pages
     p1 = pages[0].extract_text()
     for attendu in ("Mémoire technique", "Présenté par", "ENTREPRISE TEST", "SIRET 00000000000000"):

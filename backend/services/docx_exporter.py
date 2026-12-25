@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any
 
 from docx import Document
+from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
@@ -406,7 +407,9 @@ def _cover_page(
             p_logo = doc.add_paragraph()
             p_logo.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p_logo.paragraph_format.space_before = Pt(36)
-            p_logo.add_run().add_picture(io.BytesIO(logo_image), width=Cm(4.5))
+            image = p_logo.add_run().add_picture(io.BytesIO(logo_image), width=Cm(4.5))
+            if image.height > image.width:      # un logo en hauteur : la même borne, sur sa hauteur
+                image.width, image.height = image.width * image.width // image.height, image.width
             p_logo.paragraph_format.space_after = Pt(30)
             logo_pose = True
         except Exception:
@@ -415,7 +418,7 @@ def _cover_page(
 
     surtitre = _centered_line(doc, "Mémoire technique", size=12, color=_GREY_META, space_after=16)
     surtitre.paragraph_format.space_before = Pt(0 if logo_pose else 150)
-    n = len(project_name)      # l'objet d'un avis va jusqu'à 500 caractères : le bloc de l'entreprise reste sur la page
+    n = len(project_name)      # l'objet d'un avis va jusqu'à 500 caractères
     titre = _centered_line(doc, project_name, size=22 if n <= 60 else 19 if n <= 260 else 14,
                            color=_ENCRE, bold=True, space_after=12)
     titre.paragraph_format.keep_with_next = True
@@ -451,9 +454,31 @@ def _cover_page(
 
     date_couv = _centered_line(doc, _date_fr(_aujourdhui()), size=10, color=_GREY_PG)
     date_couv.paragraph_format.space_before = Pt(10)
+    _tenir_sur_une_page(doc)
 
     # Pas de saut de page ici : le sommaire (ou, à défaut, le premier titre)
     # démarre sa page par `page_break_before`, sans paragraphe vide en tête.
+
+
+def _tenir_sur_une_page(doc: Document):
+    """La page de garde ne déborde jamais : ses grands blancs se partagent la place que laissent un objet long, un logo carré ou
+    une adresse sur deux lignes."""
+    from services.visuels.texte import couper
+
+    pris, blancs = sum(image.height.pt for image in doc.inline_shapes), []
+    for p in doc.paragraphs:
+        if p.text:
+            police = p.runs[0].font
+            pris += len(couper(p.text, police.size.pt, LARGEUR_UTILE_CM * 72 / 2.54, bool(police.bold), 99)) * police.size.pt * 1.41
+        for cote in ("space_before", "space_after"):
+            pt = (getattr(p.paragraph_format, cote) or Pt(0)).pt
+            if pt < 30:
+                pris += pt
+            else:
+                blancs.append((p.paragraph_format, cote, pt))
+    reste, voulu = HAUTEUR_UTILE_CM * 72 / 2.54 - pris, sum(pt for *_, pt in blancs)
+    for forme, cote, pt in blancs if reste < voulu else ():
+        setattr(forme, cote, Pt(max(pt * reste / voulu, 0)))
 
 
 # ─── Corps : Markdown de l'IA → styles Word natifs ─────────────────────────────
@@ -673,7 +698,7 @@ def _add_map_image(doc: Document, map_image: bytes, caption: str):
 def _ajouter_visuel(doc: Document, svg: str, png: bytes, largeur_cm: float,
                     texte_alt: str, legende: str | None = None, paysage: bool = False):
     """Pose un visuel (SVG vectoriel + PNG de repli + texte alternatif) et sa légende.
-    `paysage` : le visuel occupe une page A4 paysage, puis le document revient en portrait."""
+    `paysage` : sur une page A4 paysage ; le bloc suivant ramène le portrait (`_en_portrait`)."""
     from services.visuels.word import inserer_svg_png
 
     if paysage:
@@ -693,19 +718,28 @@ def _ajouter_visuel(doc: Document, svg: str, png: bytes, largeur_cm: float,
         r_cap.font.italic = True
         r_cap.font.color.rgb = _GREY_META
         p_cap.paragraph_format.space_after = Pt(12)
-    if paysage:
-        _changer_orientation(doc, paysage=False)
 
 
 def _changer_orientation(doc: Document, *, paysage: bool):
     """Nouvelle section (nouvelle page) en A4 paysage ou portrait."""
-    from docx.enum.section import WD_ORIENT, WD_SECTION
-
     s = doc.add_section(WD_SECTION.NEW_PAGE)
+    # python-docx clôt la section dans un paragraphe vide : au bas d'une page pleine, Word en ferait une page blanche.
+    # Le dernier paragraphe écrit la clôt à sa place.
+    vide = doc.element.body.sectPr.getprevious()
+    dernier = vide.getprevious()
+    if dernier.tag == qn("w:p"):
+        dernier.get_or_add_pPr().append(vide.pPr.find(qn("w:sectPr")))
+        vide.getparent().remove(vide)
     portrait_l, portrait_h = Cm(21.0), Cm(29.7)
     s.orientation = WD_ORIENT.LANDSCAPE if paysage else WD_ORIENT.PORTRAIT
     s.page_width, s.page_height = (portrait_h, portrait_l) if paysage else (portrait_l, portrait_h)
     s.different_first_page_header_footer = False   # pas de « première page » sur ces sections
+
+
+def _en_portrait(doc: Document):
+    """À l'arrivée du bloc suivant, pas dès le dessin posé : un mémoire qui finit sur son planning finirait par une page blanche."""
+    if doc.sections[-1].orientation == WD_ORIENT.LANDSCAPE:
+        _changer_orientation(doc, paysage=False)
 
 
 def _poser_visuel(doc: Document, visuel):
@@ -813,6 +847,8 @@ def build_memoire_docx(
     ancre_sommaire = doc.add_paragraph()   # le sommaire prendra cette place, une fois les titres écrits
 
     for bloc in derouler(content_json, carte=bool(map_image), visuels=visuels or ()):
+        if not getattr(bloc, "paysage", False):
+            _en_portrait(doc)
         if isinstance(bloc, md.Titre):
             _ajouter_segments(doc.add_heading("", level=bloc.niveau), bloc.segments)
         elif isinstance(bloc, md.Liste):

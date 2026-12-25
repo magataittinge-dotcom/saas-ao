@@ -128,6 +128,21 @@ def test_gantt_en_a4_paysage_dans_le_word_puis_retour_au_portrait():
     assert "svgBlip" in xml
 
 
+def test_un_memoire_qui_finit_sur_son_planning_n_a_pas_de_page_blanche():
+    """Le retour au portrait attend un bloc à y poser. Et une fin de section est portée par un paragraphe écrit : vide, elle passerait
+    seule à la page suivante sous une page pleine."""
+    from docx import Document
+    from docx.oxml.ns import qn
+    from services.docx_exporter import build_memoire_docx
+    v = g.construire([{"nom": "Gros oeuvre", "duree_semaines": 20}, {"nom": "Façades", "duree_semaines": 12}], TH)
+    for suite, visuels, orientations, porteurs in (({}, [v], [0, 1], ["Méthode."]),
+                                                   ({"effectifs": "Équipe."}, [v], [0, 1, 0], ["Méthode.", v.legende]),
+                                                   ({}, [v, v], [0, 1, 1], ["Méthode.", v.legende])):
+        doc = Document(io.BytesIO(build_memoire_docx({"partie_c": {"methodologie": "Méthode.", **suite}}, "P", "E", visuels=visuels)))
+        assert [s.orientation for s in doc.sections] == orientations
+        assert [p.text for p in doc.paragraphs if p._p.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None] == porteurs
+
+
 @needs_soffice
 def test_texte_du_gantt_present_dans_le_pdf():
     from services.docx_exporter import build_memoire_docx
