@@ -357,6 +357,39 @@ def test_une_trame_vierge_sans_unite_se_dit_aussi(controle):
     assert remplie["notes"][0].endswith("la forme n'est pas vérifiée")
 
 
+def _tranches(*oubliees, suite=()):
+    """Une trame sans unité ni quantité, que l'entreprise remplit : les mêmes lignes dans chaque tranche."""
+    lignes, prix = [ENTETE], 0
+    for n in range(3):
+        lignes.append([None, f"Tranche optionnelle {n}"])
+        for k, ouvrage in enumerate(("Études", "Installation de chantier", "DOE", "Dépose des faux plafonds"), 1):
+            vide = (n, ouvrage) in oubliees
+            prix += 0 if vide else 100
+            lignes.append([f"{n}.{k}", ouvrage, *([None] * 4 if vide else ["ens", 1, 100, 100])])
+    prix += sum(l[5] for l in suite if len(l) == 6)
+    return [*lignes, *suite, [None, "TOTAL HT", None, None, None, prix]]
+
+
+def test_une_ligne_laissee_vide_se_voit_a_ses_voisines(controle):
+    """Vu sur une vraie DPGF (15 000 € de travaux par tranche, ni unité ni quantité) : la ligne oubliée passait pour un titre, et le
+    tableau pour « rempli et vérifié »."""
+    assert (controle(_tranches())["warnings"], _comptes(controle(_tranches()))) == ([], (12, 12, 0))
+    rapport = controle(_tranches((1, "DOE")))
+    assert rapport["warnings"] == ["1 ligne sans prix : ligne 10 (DOE)"] and _comptes(rapport) == (12, 11, 1)
+    toute = [(2, o) for o in ("Études", "Installation de chantier", "DOE", "Dépose des faux plafonds")]
+    assert controle(_tranches(*toute))["warnings"] == ["4 lignes sans prix : lignes 13 à 16 du tableur"]
+
+
+def test_un_titre_du_meme_nom_qu_un_ouvrage_reste_un_titre(controle):
+    ouvrage = ["ens", 1, 100, 100]
+    chapitre = [[None, "DOE"], ["4.1", "Plans", *ouvrage], [None, "Nettoyage"], ["4.2", "DOE", *ouvrage]]
+    assert controle(_tranches(suite=chapitre))["warnings"] == []                                     # d'autres voisines
+    pieces = [r for n in range(3) for r in ([None, "Peinture"], [f"5.{n}", "Peinture", *ouvrage])]
+    assert controle([ENTETE, *pieces, [None, "TOTAL HT", None, None, None, 300]])["warnings"] == []     # un titre par ouvrage
+    dite = [["6.1", "Installation de chantier"], ["6.2", "DOE", "pour mémoire"]]
+    assert controle(_tranches(suite=dite))["warnings"] == ["1 ligne sans prix : ligne 17 (Installation de chantier)"]
+
+
 def test_un_classeur_jamais_recalcule_ne_dit_que_cela(controle):
     """Ses montants se lisent vides : ni « sans montant », ni « total faux », une seule marche à suivre."""
     rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, "=D2*E2"], ["2", "Solins", "ml", 10, 5, "=D3*E3"], [None, "TOTAL HT", None, None, None, 5050]])
