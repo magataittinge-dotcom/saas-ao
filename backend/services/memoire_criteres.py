@@ -253,10 +253,20 @@ def detailles(criteres: Any) -> bool:
     return not generales
 
 
+def _chapitre_du_critere(nom: str, titres: dict[str, frozenset[str]]) -> str | None:
+    """Le chapitre dont le titre redit le sous-critère : au moins deux mots précis, et les deux tiers de ce qu'il annonce avant « : » ou
+    « ( ». Le détail qui suit peut courir sur plusieurs chapitres (« déchets, provenance des matériaux, nuisances »)."""
+    racines = _racines_precises(re.split(r"[:(]", nom, maxsplit=1)[0])
+    communs = {chapitre: len(racines & mots) for chapitre, mots in titres.items()}
+    proche = max(communs, key=communs.__getitem__, default=None)
+    return proche if proche and communs[proche] >= 2 and 3 * communs[proche] >= 2 * len(racines) else None
+
+
 def qui_servent(gardees: list[dict]) -> Callable[[str, str, frozenset[str]], list[str]]:
-    """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom ; à défaut celles qui traitent son
-    sujet ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu
-    autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est pas là."""
+    """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom, ou dont le titre le redit (un
+    cadre de l'acheteur découpé comme sa grille de notation) ; à défaut celles qui traitent son sujet ; à défaut celles qui emploient ses
+    mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu autrement (« Matériel » de l'entreprise,
+    « Matériels dédiés ») ne compte que si l'autre n'est pas là."""
     cles = {p["cle"] for p in gardees}
     themes = {p["cle"]: theme_de(p["cle"], p["titre"]) for p in gardees}
     titres = {p["cle"]: {s.principale for s in sujets(p["titre"])} for p in gardees if p["titre"] != _TITRES.get(p["cle"])}
@@ -270,6 +280,8 @@ def qui_servent(gardees: list[dict]) -> Callable[[str, str, frozenset[str]], lis
     def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
         if siennes := chapitres.get(id_du_critere(critere, nom)):
             return siennes
+        if redit := _chapitre_du_critere(nom, {chapitre: mots for chapitre, (_cle, mots) in tetes.items()}):
+            return chapitres[redit]
         voulues: set[str] = set()
         for s in sujets(nom):
             directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}

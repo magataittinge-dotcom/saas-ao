@@ -406,6 +406,27 @@ def test_le_titre_du_chapitre_sert_un_sous_critere_que_ses_parties_ne_disent_pas
     assert r["a_couvrir"] == [] and list(r["par_partie"]) == ["partie_a.organigramme"]              # la première partie du chapitre
 
 
+def test_un_cadre_decoupe_comme_la_grille_de_notation_sert_chaque_critere_par_son_chapitre_entier():
+    """« Contraintes du site » ne servait aucun critère, et la méthode du chantier servait aussi celui des essais."""
+    noms = {"methode": "Méthodologie et organisation du chantier : phasage, contraintes du site", "essais": "Méthodologie de mise en service, essais et remise des DOE",
+            "impact": "Mesures de réduction de l'impact environnemental du chantier"}
+    titres = {"methode": "Méthodologie et organisation du chantier", "essais": "Méthodologie de mise en service, essais, contrôles et remise des DOE",
+              "impact": "Mesures mises en œuvre pour réduire l’impact environnemental"}
+    parties = {"methode": ["Phasage général", "Contraintes du site"], "essais": ["Mise en service", "Dossiers des ouvrages exécutés"],
+               "impact": ["Transports et livraisons", "Poussières et propreté"]}
+    plan = [{"cle": f"partie_c.ajout_{i}", "titre": titre, "chapitre": _chap(ch, titres[ch])}
+            for i, (ch, titre) in enumerate((ch, t) for ch, liste in parties.items() for t in liste)]
+    r = pm.rattacher_criteres(plan, _notes(*noms.values()))
+    assert {p["cle"]: [c["nom"] for c in r["par_partie"][p["cle"]]] for p in plan} == {p["cle"]: [noms[p["chapitre"]["id"]]] for p in plan}
+
+
+def test_un_critere_a_plusieurs_sujets_ne_tient_pas_dans_le_chapitre_d_un_seul():
+    plan = [{"cle": f"partie_c.ajout_{i}", "titre": titre, "chapitre": _chap(str(i), titre)} for i, titre in enumerate(
+        ["Gestion et valorisation des déchets", "Fiches des matériaux avec leur provenance", "Maîtrise des nuisances"])]
+    nom = "Critère environnemental (gestion et valorisation des déchets, provenance des matériaux, maîtrise des nuisances)"
+    assert len(pm.rattacher_criteres(plan, _notes(nom))["par_partie"]) == 3
+
+
 def _chap(identifiant, titre="T"):
     return {"id": identifiant, "titre": titre}
 
