@@ -92,7 +92,7 @@ def test_une_limite_large_n_allonge_pas_le_memoire():
 def test_une_limite_intenable_laisse_a_chaque_partie_de_quoi_dire_quelque_chose(plan):
     """L'écran du plan prévient, et celui du mémoire dira de combien il dépasse."""
     longueur = _longueur(2, plan)
-    assert set(n for section, (_moins, n) in longueur.mots.items() if section != "preambule") == {40} and longueur.mots["preambule"] == (70, 80)
+    assert set(n for section, (_moins, n) in longueur.mots.items() if section != "preambule") == {40} and longueur.mots["preambule"] == (20, 30)
 
 
 def test_au_moins_et_au_plus_a_la_dizaine():
@@ -100,6 +100,65 @@ def test_au_moins_et_au_plus_a_la_dizaine():
     assert all(moins < plus <= 1.25 * moins + 10 and moins % 10 == plus % 10 == 0 for moins, plus in longueur.mots.values())
     assert longueur.mots["preambule"] == (180, 200)
     assert longueur.au_plus(["preambule", "partie_c.delai"]) == 200 + _plus(longueur, "partie_c.delai")
+
+
+# ── Une limite par fichier de l'acheteur ─────────────────────────────────────
+
+def _par_fichier(*pages):
+    """Méthodologie et moyens dans le premier fichier, planning dans le second."""
+    fichiers = [{**_limite(n), "nom": f"Annexe {k}", "chapitres": chapitres}
+                for k, (n, chapitres) in enumerate(zip(pages, (["c1", "c2"], ["c3"])), 1)]
+    return {**_limite(sum(n or 0 for n in pages)), "fichiers": fichiers}
+
+
+def _compter_un_fichier(contenu, chapitres=None):
+    ids = {p["chapitre"]["id"] for p in contenu["_plan"]["parties"]}
+    assert chapitres and ids <= set(chapitres), "chaque fichier se compte avec ses seuls chapitres"
+    return pages_du_memoire(contenu)
+
+
+def test_chaque_fichier_se_remplit_jusqu_a_sa_limite():
+    longueur = lr.longueur_a_tenir(_par_fichier(8, 4), _plan(), _compter_un_fichier)
+    seuls = [lr.longueur_a_tenir(_limite(8), _plan()[:5], pages_du_memoire).mots, lr._mots_a_tenir(_limite(4), _plan()[5:], pages_du_memoire, ouvre=False)]
+    assert longueur.mots == seuls[0] | seuls[1] and list(longueur.mots)[0] == "preambule" and longueur.limite["pages"] == 12
+
+
+def test_un_fichier_sans_limite_garde_une_longueur_ordinaire():
+    longueur = lr.longueur_a_tenir(_par_fichier(6, None), _plan(), _compter_un_fichier)
+    assert _plus(longueur, "partie_c.delai") > 450 and _plus(longueur, "partie_c.effectifs") < 200
+    assert lr.longueur_a_tenir(_par_fichier(None, 3), _plan(), _compter_un_fichier).mots.keys() == longueur.mots.keys()
+    assert lr.longueur_a_tenir(_par_fichier(60, None), _plan(), _compter_un_fichier) is None
+
+
+def test_un_chapitre_retire_du_plan_ne_laisse_pas_de_fichier_vide():
+    longueur = lr.longueur_a_tenir(_par_fichier(4, 4), _plan()[5:], _compter_un_fichier)
+    assert set(longueur.mots) == {"preambule", "partie_c.delai"}
+
+
+def test_une_partie_refaite_ne_prend_que_la_place_de_son_fichier():
+    plan, limite = _plan(), _par_fichier(8, 4)
+    longueur = lr.longueur_a_tenir(limite, plan, _compter_un_fichier)
+    vus = []
+
+    def compter(contenu, chapitres=None):
+        vus.append(chapitres)
+        return pages_du_memoire({**contenu, "_plan": plan_range([p for p in plan if p["chapitre"]["id"] in chapitres])})
+
+    refait = lr.pour_refaire(longueur, _ecrit(plan, longueur, 0.7), *CLE.split("."), compter)
+    assert _plus(refait, CLE) == int(_plus(longueur, CLE) * 4 / 3) // 10 * 10 and set(map(tuple, vus)) == {("c1", "c2")}
+    ouvert = lr.longueur_a_tenir(_par_fichier(8, None), plan, _compter_un_fichier)
+    assert lr.pour_refaire(ouvert, _ecrit(plan, ouvert), "partie_c", "delai", None) is ouvert
+
+
+def test_dans_un_cadre_les_dessins_n_ont_que_la_place_que_ses_lignes_laissent():
+    assert set(PLACES) - set(lr.dessins_de_trop(_limite(6), PLACES, 9.5)) == set(PLACES)
+    assert set(PLACES) - set(lr.dessins_de_trop(_limite(6), PLACES, 0.2)) == {"organigramme", "gantt"}
+
+
+def test_au_plus_court_chaque_partie_ecrite_a_encore_de_quoi_dire():
+    court = lr.au_plus_court({"preambule": "Notre engagement.", "partie_a": {"roles_missions": "Un long texte.", "vehicules": ""}, "partie_c": None, "_plan": 1})
+    assert court["preambule"] == "" and court["_plan"] == 1 and list(court["partie_a"]) == ["roles_missions"]
+    assert 40 <= len(court["partie_a"]["roles_missions"].split()) <= 70 and court["partie_b"] == court["partie_c"] == {}
 
 
 # ── Partager entre les parties ────────────────────────────────────────────────

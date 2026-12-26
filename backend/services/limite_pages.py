@@ -10,8 +10,9 @@ document est limité à 20 pages ») se comprend avec ce qui la précède. Modul
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from itertools import islice
+from pathlib import PurePath
 from typing import Literal, NamedTuple
 
 from services.listes_texte import (
@@ -227,6 +228,12 @@ _SANS_SUJET = re.compile(                                                       
     r"(?:seules?|pages?|premieres|maxi|max|limitee?s?|ne|n'|sera|est|devra|doit|etre|faire|pas plus)\b|(?:comport|depass|exced)|"
     r"(?:les|toute)(?: page| premiere|$)|au[- ]dela|(?:en|de|sur|a)$)")
 
+# « Ce plan d'actions environnementales (2 pages maximum) », dans le cadre qui s'intitule ainsi
+_CE_NOM = re.compile(rf"\W*{_ENTREE}(?:cet?|cette|l[ea] presente?) (?=(?P<nom>[a-z][^.;:(]*))")
+_LETTRES_SEULES = re.compile(r"[a-z]+")
+_TITRE = 1_500               # où se lit le titre d'un cadre, depuis son début
+_MOTS_DU_TITRE = 3
+
 _Sujet = Literal["memoire", "autre", "sans", "seul"]
 
 
@@ -263,6 +270,13 @@ def _sujet(devant: str, apres: str, second: bool, cadre: bool = False) -> _Sujet
     if m := _LE_DOCUMENT.match(devant):                         # au règlement, « le présent document » est le règlement
         return "memoire" if cadre else "autre" if m["present"] else "sans"
     return "sans" if _SANS_SUJET.match(devant) else "autre"
+
+
+def _se_nomme(t: Texte, devant: str) -> bool:
+    """La phrase d'un cadre parle de lui par son titre."""
+    m = _CE_NOM.match(devant)
+    mots = _LETTRES_SEULES.findall(m["nom"])[:_MOTS_DU_TITRE] if m else []
+    return len(mots) == _MOTS_DU_TITRE and any(_LETTRES_SEULES.findall(ligne[:120])[:_MOTS_DU_TITRE] == mots for ligne in t.plie[:_TITRE].split("\n"))
 
 
 _MEMOIRE = re.compile(r"(?<![\w-])memoires?\b")
@@ -368,6 +382,8 @@ def _phrase(t: Texte, m: re.Match[str], second: bool, cadre: bool, derniere: _Lu
     if lue.pages not in _BORNES:
         return None
     sujet = _sujet(_NUMERO.sub("", lue.devant, count=1), apres, second, cadre)
+    if cadre and sujet == "autre" and not _CHACUN.match(apres) and not _POUR.match(apres) and _se_nomme(t, lue.devant):
+        sujet = "memoire"
     if sujet != "memoire" and not (sujet != "autre" and lue.ferme and lue.pages >= _PETITE
                                    and _sous_entendu(t, debut, sujet == "seul", lue.pages, second, cadre)):
         return None
@@ -403,10 +419,12 @@ def _precision(sans: Collection[str], avec: Collection[str]) -> str:
 
 
 def depassement(pages: int, limite: dict | None) -> str | None:
-    """« 25 pages pour 20 au plus, hors page de garde » : ce que dit un mémoire de ``pages`` pages comptées, trop long pour sa limite."""
-    if not limite or pages <= limite["pages"]:
+    """« 25 pages pour 20 au plus, hors page de garde » : ce que dit un mémoire de ``pages`` pages comptées, trop long pour sa limite ;
+    « 3 pages pour 2 au plus dans « CRT » » quand c'est celle d'un des fichiers de l'acheteur."""
+    if not limite or not limite["pages"] or pages <= limite["pages"]:
         return None
-    admis = f"{limite['pages']} {'conseillées' if limite.get('conseil') else 'au plus'}{'' if limite['source'] else ' dans votre plan'}"
+    ou = f" dans «\u00a0{limite['nom']}\u00a0»" if limite.get("nom") else "" if limite["source"] else " dans votre plan"
+    admis = f"{limite['pages']} {'conseillées' if limite.get('conseil') else 'au plus'}{ou}"
     return ", ".join(filter(None, (f"{pages} pages pour {admis}", limite.get("precision"))))
 
 
@@ -423,26 +441,55 @@ def limite_retenue(limite: dict | None, choix: dict | None) -> dict | None:
     choix = choix_en_vigueur(limite, choix)
     if not choix:
         return limite
-    du_dossier = limite or {"sans": [], "avec": [], "precision": ""}
+    du_dossier = limite if limite and not limite.get("fichiers") else {"sans": [], "avec": [], "precision": ""}
     return {**du_dossier, "pages": choix["pages"], "conseil": False, "source": None} if choix["pages"] else None
 
 
-def limite_de_pages(textes: Iterable[dict], lot: str | None = None) -> dict | None:
+def sans_fichiers(limite: dict | None) -> dict | None:
+    """La même, pour un mémoire écrit d'un seul tenant et non dans les fichiers de l'acheteur : elle vaut pour le tout."""
+    return limite and {cle: valeur for cle, valeur in limite.items() if cle != "fichiers"}
+
+
+def _par_fichier(chacun: list[dict]) -> dict:
+    """« 2 pages au plus » écrit dans chacun des fichiers à remplir : le total, et ce que chacun admet."""
+    dits = [f for f in chacun if f["pages"]]
+    precisions = [", ".join(filter(None, (f"{f['pages']} dans «\u00a0{f['nom']}\u00a0»", f["precision"]))) for f in dits]
+    return {"pages": sum(f["pages"] for f in dits), "sans": [], "avec": sorted({terme for f in dits for terme in f["avec"]}),
+            "conseil": all(f["conseil"] for f in dits), "precision": ", et ".join(filter(None, (", ".join(precisions[:-1]), precisions[-1]))),
+            "source": dits[0]["source"], "fichiers": chacun}
+
+
+def limite_de_pages(textes: Iterable[dict], lot: str | None = None, fichiers: Sequence[tuple[str, Collection[str]]] = ()) -> dict | None:
     """La limite de pages du mémoire : ``{pages, sans, avec, conseil, precision, source}``, ou None si le dossier n'en dit rien.
 
     ``textes`` : ``[{texte, source, cadre?}]``, le premier qui en donne une l'emporte. ``cadre`` : le cadre de mémoire, dont « ce
     document » est le mémoire lui-même. ``lot`` : le lot ouvert, quand l'acheteur donne une limite par lot. ``sans`` / ``avec`` : ce qui
-    ne compte pas, ou compte (``garde``, ``sommaire``, ``annexes``). La source porte l'``extrait`` qui la dit, sauf si elle a déjà le sien."""
+    ne compte pas, ou compte (``garde``, ``sommaire``, ``annexes``). La source porte l'``extrait`` qui la dit, sauf si elle a déjà le sien.
+
+    ``fichiers`` : (document, chapitres du plan) de chacun des cadres que l'acheteur donne à remplir ensemble. Une limite écrite dans l'un
+    d'eux est la sienne, pas celle des autres : ``fichiers`` dit alors ce que chacun admet, ``{nom, chapitres, pages, …}``, sans ``pages``
+    pour celui qui n'en dit rien ; ``pages`` en fait le total."""
     lus = [(Texte(e.get("texte") or ""), e) for e in textes]
     second = not any(_MEMOIRE.search(t.plie) for t, _ in lus)
     numeros = frozenset(lots_cites(lot or ""))
-    for t, e in lus:
-        if retenue := _retenue(t, _lues(t, second, bool(e.get("cadre"))), numeros):
-            extrait = " ".join(t.brut[retenue.debut:retenue.fin].split())[:MAX_EXTRAIT]
-            return {"pages": retenue.pages, "sans": sorted(retenue.sans), "avec": sorted(retenue.avec), "conseil": retenue.conseil,
-                    "precision": _precision(retenue.sans, retenue.avec),
-                    "source": {**source, "extrait": source.get("extrait") or extrait} if (source := e.get("source")) else None}
-    return None
+
+    def lire(ici: Iterable[tuple[Texte, dict]]) -> dict | None:
+        return next((_dite(t, e, retenue) for t, e in ici if (retenue := _retenue(t, _lues(t, second, bool(e.get("cadre"))), numeros))), None)
+
+    limite = lire(lus)
+    if not limite or len(fichiers) < 2 or (limite["source"] or {}).get("document") not in [document for document, _ in fichiers]:
+        return limite
+    return _par_fichier([
+        {"pages": None, "sans": [], "avec": [], "conseil": False, "precision": "", "source": None,
+         **(lire(x for x in lus if (x[1].get("source") or {}).get("document") == document) or {}),
+         "nom": PurePath(document).stem, "chapitres": list(chapitres)} for document, chapitres in fichiers])
+
+
+def _dite(t: Texte, e: dict, retenue: _Lue) -> dict:
+    extrait = " ".join(t.brut[retenue.debut:retenue.fin].split())[:MAX_EXTRAIT]
+    return {"pages": retenue.pages, "sans": sorted(retenue.sans), "avec": sorted(retenue.avec), "conseil": retenue.conseil,
+            "precision": _precision(retenue.sans, retenue.avec),
+            "source": {**source, "extrait": source.get("extrait") or extrait} if (source := e.get("source")) else None}
 
 
 def fixe_une_longueur(texte: str) -> bool:

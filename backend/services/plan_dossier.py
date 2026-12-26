@@ -110,7 +110,14 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     reglement = (t for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True))
     notes = plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement)
-    return [*_cadres_en_un(listes_du_memoire(pour_le_plan)), notes], limite_de_pages(pour_la_longueur, lot)
+    listes = listes_du_memoire(pour_le_plan)
+    return [*_cadres_en_un(listes), notes], limite_de_pages(pour_la_longueur, lot, _fichiers(listes))
+
+
+def _fichiers(listes: list[dict]) -> list[tuple[str, list[str]]]:
+    """(le document, ses chapitres) de chacun des cadres que l'acheteur donne à remplir ensemble."""
+    return [(l["parties"][0]["source"]["document"], [p["id"] for p in l["parties"]])
+            for l in plan_chapitres.cadres_reunis(l for l in listes if l["cadre"])]
 
 
 def _cadres_en_un(listes: list[dict]) -> list[dict]:
@@ -125,7 +132,9 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
     """(la limite de pages que suit le mémoire de ce lot, celle que dit le dossier), telles que ``limite_pages`` les rend : la même, sauf si
     l'entreprise en a choisi une autre dans son plan."""
     enregistre = plan_enregistre(db, project, lot)
-    du_dossier = limite_de_pages(_textes(db, project, lot, exigences)[1], lot)
+    pour_la_longueur = _textes(db, project, lot, exigences)[1]
+    cadres = [t for t in pour_la_longueur if t.get("cadre")]
+    du_dossier = limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ())
     return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
 
 

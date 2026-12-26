@@ -1,23 +1,29 @@
 """Le cadre Word de l'acheteur, du dossier au fichier remis : l'écran le dit, le Word, le PDF et le ZIP le portent, l'entreprise peut
 préférer la mise en page habituelle. Données inventées."""
+import copy
 import io
 import zipfile
 
 import pytest
 from docx import Document
+from docx.enum.text import WD_BREAK
 
+from database import engine
 from models.checklist_item import ChecklistItem
 from models.document import Document as VaultDocument
 from models.memoire import MemoireTechnique
+from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from services import cadre_acheteur, export_donnees, file_storage
 from services.document_processor import texte_docx
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx, soffice_available
 from services.parties_annoncees import listes_du_memoire, parties_des_listes
+from services.plan_dossier import plan_de_la_redaction
 from tests.cadre_fabrique import (
     EFFECTIF, ENVIRONNEMENT, HUMAINS, METHODE, NOM, TECHNIQUE, cadre, cadre_par_critere, contenu, lu, memoire_pour, tableur,
 )
+from tests.test_connexion_rendue_avant_envoi import _liberer_la_session_du_test
 
 PID, MID = "proj-cadre", "memoire-cadre"
 URL = f"/api/projects/{PID}"
@@ -328,6 +334,112 @@ def test_un_des_cadres_ne_s_ouvre_pas_il_est_nomme(client, deux_cadres, tmp_path
     (tmp_path / "Annexe critère 3.docx").write_bytes(b"pas un Word")
     assert etat(client) == {"documents": ["Annexe critère 3.docx"], "rempli": False, "raison": "ouverture", "a_completer": []}
     assert Document(io.BytesIO(word(client)))                                   # un seul fichier, dans la mise en page habituelle
+
+
+# ── Les pages se comptent dans les fichiers de l'acheteur ──────────────────────
+
+DEUX_PAGES = "Ce mémoire technique est limité à 2 pages, hors annexes.\n"
+
+
+def _limiter(db_session, *noms: str, phrase: str = DEUX_PAGES) -> None:
+    for piece in db_session.query(ProjectDocument).filter(ProjectDocument.file_name.in_(noms)):
+        piece.extracted_text = phrase + piece.extracted_text
+    db_session.commit()
+
+
+def _longueur(client) -> dict:
+    """La même à « Relire » et à l'export."""
+    export, relecture = (client.get(f"{URL}/{route}") for route in ("export/memoire-info", "memoire/relecture"))
+    assert (export.status_code, relecture.status_code) == (200, 200), export.text + relecture.text
+    lues = [{cle: r.json().get(cle) for cle in ("pages", "pages_comptees", "limite_pages", "depassement", "dessins_retires")} for r in (export, relecture)]
+    assert lues[0] == lues[1]
+    return lues[0]
+
+
+def _ecrire(db_session, mots: int, chapitres: slice = slice(None)) -> None:
+    """Chaque partie de ces chapitres à cette longueur."""
+    memoire = db_session.get(MemoireTechnique, MID)
+    neuf = copy.deepcopy(memoire.content_json)
+    ids = list(dict.fromkeys(p["chapitre"]["id"] for p in neuf["_plan"]["parties"]))[chapitres]
+    for p in neuf["_plan"]["parties"]:
+        if p["chapitre"]["id"] in ids:
+            neuf[p["partie"]][p["sous_cle"]] = " ".join(["chantier"] * mots)
+    memoire.content_json = neuf
+    db_session.commit()
+
+
+def test_chaque_fichier_de_l_acheteur_a_sa_limite(client, deux_cadres, db_session):
+    _limiter(db_session, *ANNEXES)
+    longueur = _longueur(client)
+    assert longueur["limite_pages"]["pages"] == 4 and longueur["pages"] == longueur["pages_comptees"] <= 4 and longueur["depassement"] is None
+    assert longueur["limite_pages"]["precision"] == (
+        "2 dans «\u00a0Annexe critère 2\u00a0», hors annexes, et 2 dans «\u00a0Annexe critère 3\u00a0», hors annexes")
+    _ecrire(db_session, 600, slice(2, None))                       # le second déborde, et lui seul : le premier ne lui prête pas sa place
+    longueur = _longueur(client)
+    assert longueur["depassement"].endswith("pages pour 2 au plus dans «\u00a0Annexe critère 3\u00a0», hors annexes")
+    _ecrire(db_session, 600)
+    assert _longueur(client)["depassement"].count("Annexe critère") == 2
+
+
+def test_l_ecran_du_plan_et_la_redaction_lisent_les_memes_limites(client, deux_cadres, db_session):
+    _limiter(db_session, *ANNEXES)
+    ecran = client.get(f"{URL}/plan-memoire").json()["limite_dossier"]
+    assert ecran["precision"] == _longueur(client)["limite_pages"]["precision"]
+    _plan, limite = plan_de_la_redaction(db_session, db_session.get(Project, PID), "", [])
+    assert [(f["nom"], f["pages"], len(f["chapitres"])) for f in limite["fichiers"]] == [("Annexe critère 2", 2, 2), ("Annexe critère 3", 2, 2)]
+
+
+def test_la_page_de_garde_de_l_acheteur_n_est_pas_comptee_et_l_ecran_le_dit(client, ao, db_session):
+    garde = lambda doc: doc.paragraphs[0].add_run().add_break(WD_BREAK.PAGE)      # noqa: E731
+    ao("Cadre.docx", cadre("Ville inventée", *BLOCS, preparer=garde), texte=DEUX_PAGES + TEXTE)
+    longueur = _longueur(client)
+    assert (longueur["pages"], longueur["pages_comptees"]) == (2, 1) and longueur["limite_pages"]["pages"] == 2
+    assert longueur["limite_pages"]["precision"] == "hors annexes, sans la page de garde de l’acheteur"
+
+
+def test_hors_du_cadre_la_mise_en_page_habituelle_se_compte(client, deux_cadres, db_session, monkeypatch):
+    """L'entreprise l'a gardée, ou un cadre ne se remplit pas : la limite vaut alors pour le tout, garde et sommaire compris."""
+    _limiter(db_session, *ANNEXES)
+    _ecrire(db_session, 600)
+    assert _longueur(client)["depassement"].count("au plus") == 2
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 204
+    choisie = _longueur(client)
+    assert choisie["depassement"].startswith(f"{choisie['pages']} pages pour 4 au plus") and choisie["depassement"].count("au plus") == 1
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": True}).status_code == 204
+    (file_storage.UPLOADS_ROOT / "Annexe critère 3.docx").write_bytes(b"abime")
+    assert _longueur(client) == choisie
+
+
+@pytest.mark.parametrize("raison", ["attente", "echec"])
+def test_un_ancien_word_se_compte_connexion_rendue(client, ao, libreoffice, db_session, test_user, monkeypatch, raison):
+    """Trois secondes de LibreOffice la première fois ; occupé, le compte est celui de la mise en page habituelle."""
+    libreoffice(None)
+    ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word", texte=DEUX_PAGES + TEXTE)
+    _liberer_la_session_du_test(db_session, test_user)
+    prises, convertir = [], cadre_acheteur.convertir_en_docx
+    monkeypatch.setattr(cadre_acheteur, "convertir_en_docx", lambda *a: prises.append(engine.pool.checkedout()) or convertir(*a))
+    dans_le_cadre = _longueur(client)
+    assert prises == [0] and dans_le_cadre["pages"] == 1
+    cadre_acheteur._converti.cache_clear()
+    libreoffice(raison)
+    assert _longueur(client)["pages"] > 1
+
+
+def test_le_word_remis_a_les_dessins_que_le_compte_annonce(client, ao, db_session, test_org):
+    """Un cadre presque plein ne garde pas la place des dessins : l'écran les dit retirés, le fichier ne les porte pas."""
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel="2 échafaudages de pied\nNacelle articulée", vehicules="Fourgon atelier"))
+    consigne = "Décrire précisément la méthode, les étapes et les moyens. " * 60
+    blocs = [consigne if b == "Décrire l'équipe." else b for b in BLOCS]
+    ao("Cadre.docx", cadre(*blocs), texte=TEXTE)
+    libre = _longueur(client)
+    assert libre["dessins_retires"] == [] and b"<pic:pic" in _corps(word(client))
+    _limiter(db_session, "Cadre.docx")
+    assert _longueur(client)["dessins_retires"] == ["le dessin des matériels"] and b"<pic:pic" not in _corps(word(client))
+
+
+def _corps(docx: bytes) -> bytes:
+    with zipfile.ZipFile(io.BytesIO(docx)) as archive:
+        return archive.read("word/document.xml")
 
 
 def test_la_mise_en_page_habituelle_vaut_pour_les_deux(client, deux_cadres):

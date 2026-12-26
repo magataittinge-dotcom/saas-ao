@@ -5,7 +5,7 @@ dans `cadre_rempli`. L'entreprise peut garder la mise en page habituelle (`CHOIX
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -14,11 +14,12 @@ from typing import Any, NamedTuple, Optional
 from sqlalchemy.orm import Session
 
 from models.document import Document
-from services import cadre_rempli, file_storage
+from services import cadre_rempli, file_storage, pages_cadre
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.dpgf_ouvrages import est_tableur
 from services.journaux import motif
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx
+from services.longueur_redaction import Compter, au_plus_court
 from services.lots_suivis import cle_du_lot, variables_du_memoire
 from services.parties_annoncees import listes_du_memoire
 from services.plan_chapitres import cadres_reunis
@@ -78,6 +79,28 @@ class Cadre:
         except CadreIllisible:
             return dire("ouverture", [fichier])
         return dire(None, a_completer=a_completer)
+
+    @property
+    def a_convertir(self) -> bool:
+        """Un de ses fichiers passe par LibreOffice : la connexion se rend avant."""
+        return any(f.chemin and f.chemin.suffix.lower() != ".docx" for f in self.fichiers)
+
+    def compteur(self, **parametres: Any) -> Compter:
+        """De quoi compter ses pages une fois rempli, sans l'écrire (`pages_cadre`). Lève les mêmes erreurs que `remplir`, dès l'ouverture ou
+        au premier compte."""
+        des_fichiers = {f.chemin: pages_cadre.compteur(_en_docx(f.chemin), libelles=f.libelles, **parametres) for f in self.fichiers}
+
+        def compter(contenu: dict[str, Any], chapitres: Optional[Collection[str]] = None) -> pages_cadre.PagesDesCadres:
+            return pages_cadre.PagesDesCadres(tuple(des_fichiers[f.chemin](part) for f, part in self._parts(contenu)
+                                                    if chapitres is None or any(c in f.libelles for c in chapitres)))
+
+        return compter
+
+    def place(self, contenu: dict[str, Any], limite: dict, **parametres: Any) -> float:
+        """Les pages que laissent ses propres lignes et le moins que chaque partie ait à dire, dans celui de ses fichiers qui en laisse le
+        moins."""
+        compter, court = self.compteur(**parametres), au_plus_court(contenu)
+        return min(f["pages"] - compter(court, f.get("chapitres")).occupees for f in limite.get("fichiers") or [limite] if f["pages"])
 
     def separes(self, contenu: dict[str, Any]) -> list[str]:
         """Les noms des fichiers remplis, quand il y en a plusieurs ; vide : le mémoire tient en un fichier. Un ancien Word n'est pas ouvert

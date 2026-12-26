@@ -139,10 +139,15 @@ def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str],
 def _lire(cadre: bytes, contenu, libelles, visuels: Sequence):
     """(le document, ses lignes, où il écrit chaque titre du plan)."""
     cible = _ouvrir(cadre)
+    lignes = _toutes_les_lignes(cible)
+    return cible, lignes, _reperer(lignes, contenu, libelles, visuels)
+
+
+def _toutes_les_lignes(cible) -> list[_Ligne]:
     lignes = list(islice(_lignes(cible.element.body), _LIGNES_MAX + 1))
     if len(lignes) > _LIGNES_MAX:
         raise CadreInadapte("cadre trop long")
-    return cible, lignes, _reperer(lignes, contenu, libelles, visuels)
+    return lignes
 
 
 def _ouvrir(cadre: bytes):
@@ -647,35 +652,51 @@ def _laisser_grandir(tr) -> None:
 
 def _resserrer(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> None:
     """La place laissée pour écrire à la main (lignes vides, hauteurs de rangée) n'a plus d'objet sous chaque titre du plan."""
-    debut, dernier = min(i for i, _, _ in reperes), max(i for i, _, _ in reperes)
-    signature = next((i for i in range(dernier + 1, len(lignes)) if any(se_signe(cle) for cle in lignes[i].cles)), len(lignes))
-    lignes = lignes[:signature]
-    for ligne in lignes[debut:]:
+    serrees = _a_resserrer(lignes, reperes)
+    for ligne in serrees:
         if ligne.tableau is not None:
             _laisser_grandir(ligne.el)
-            for tc in _cellules(ligne.el):
-                if id(tc) not in ecrites:
-                    _une_seule_vide([p for p in tc if p.tag == _P], garder_un=True)
-    suite: list = []
-    for ligne in [*lignes[debut:], _Ligne(None, tableau=lignes)]:
+    for p in _vides_de_trop(serrees, ecrites):
+        p.getparent().remove(p)
+    for ligne in _avec_leur_reponse(lignes, reperes, ecrites):
+        _solidaire(ligne.el, True)
+
+
+def _a_resserrer(lignes: list[_Ligne], reperes: list[Repere]) -> list[_Ligne]:
+    """Du premier titre du plan jusqu'à l'endroit où l'on signe."""
+    debut, dernier = min(i for i, _, _ in reperes), max(i for i, _, _ in reperes)
+    signature = next((i for i in range(dernier + 1, len(lignes)) if any(se_signe(cle) for cle in lignes[i].cles)), len(lignes))
+    return lignes[debut:signature]
+
+
+def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> list[_Ligne]:
+    """Chaque titre et ses consignes : ils restent sur la page de la réponse."""
+    return [ligne for i, _, _ in reperes
+            for ligne in takewhile(lambda ligne: ligne.tableau is None and id(ligne.el) not in ecrites, lignes[i:i + _CONSIGNES])]
+
+
+def _vides_de_trop(serrees: list[_Ligne], ecrites: set[int]) -> list:
+    """Les lignes vides à retirer : une au plus entre deux textes ; dans une cellule, aucune au début ni à la fin."""
+    retirees, suite = [], []
+    for ligne in [*serrees, _Ligne(None, tableau=serrees)]:
         if ligne.tableau is None:
             suite.append(ligne.el)
-        else:                                                   # un tableau : la ligne vide qui le suit l'éloigne du titre d'après
-            _une_seule_vide(suite, garder_un=False)
-            suite = []
-    for i, _, _ in reperes:                                     # le titre et ses consignes, sur la page de la réponse
-        for ligne in takewhile(lambda ligne: ligne.tableau is None and id(ligne.el) not in ecrites, lignes[i:i + _CONSIGNES]):
-            _solidaire(ligne.el, True)
+            continue
+        retirees += _en_trop(suite, garder_un=False)            # un tableau : la ligne vide qui le suit l'éloigne du titre d'après
+        suite = []
+        for tc in _cellules(ligne.el) if ligne.el is not None else ():
+            if id(tc) not in ecrites:
+                retirees += _en_trop([p for p in tc if p.tag == _P], garder_un=True)
+    return retirees
 
 
-def _une_seule_vide(paragraphes: list, *, garder_un: bool) -> None:
-    """Une ligne vide au plus entre deux textes ; dans une cellule, aucune au début ni à la fin."""
-    precedent_vide = garder_un
+def _en_trop(paragraphes: list, *, garder_un: bool) -> list:
+    precedent_vide, retires = garder_un, []
     for p in paragraphes:
         vide = _rien(_texte(p)) and not _porte(p)
-        suivant = p.getnext()
-        if vide and (precedent_vide and suivant is not None or garder_un and suivant is None and p.getprevious() is not None
-                     and p.getprevious().tag == _P):
-            p.getparent().remove(p)
+        suivant, avant = p.getnext(), next((x for x in p.itersiblings(preceding=True) if x not in retires), None)
+        if vide and (precedent_vide and suivant is not None or garder_un and suivant is None and avant is not None and avant.tag == _P):
+            retires.append(p)
         else:
             precedent_vide = vide
+    return retires
