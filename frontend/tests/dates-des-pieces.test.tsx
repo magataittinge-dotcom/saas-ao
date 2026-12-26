@@ -21,7 +21,9 @@ const piece = (id: string, type: DocumentType, category: Document['category'] = 
 test('chaque ligne porte le geste qui la fait avancer, et le nomme avec sa pièce', () => {
   const avec = (geste: string) => [[`${geste}\u00a0: Attestation de vigilance`, geste]]
   assert.deepEqual(gestes({ status: 'warning' }), avec('Indiquer la date'))
+  assert.deepEqual(gestes({ status: 'warning', phase: 'attribution' }), avec('Indiquer la date'), 'demandée à l’attribution : sa date se donne aussi')
   assert.deepEqual(gestes({ valable_jusqu_au: '2027-03-01' }), avec('Remplacer'))
+  assert.deepEqual(gestes({ valable_jusqu_au: '2027-03-01', phase: 'attribution' }), avec('Remplacer'))
   assert.deepEqual(gestes({ signature_required: true }), avec('Remplacer'))
   assert.deepEqual(gestes({ status: 'expire', jointe: false, valable_jusqu_au: '2026-09-30' }), avec('Choisir'))
   assert.deepEqual(gestes({ status: 'manquant', jointe: false, linked_document_id: undefined }), avec('Choisir'))
