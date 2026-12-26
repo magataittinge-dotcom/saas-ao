@@ -52,3 +52,13 @@ test('références : retrouvées telles quelles, sans tenir compte des accents, 
   assert.deepEqual(retrouvees.map((r) => r.id), ['1', '2', '4'])
   assert.deepEqual(nonRetrouvees.map((r) => r.id), ['3'])
 })
+
+test('références : la nature des travaux en tête de l’intitulé peut se dire autrement dans la phrase', () => {
+  const c = contenu({ references: 'Le lotissement communal des Genêts, 12 lots, a réuni voirie et eaux pluviales.' })
+  const refs = [
+    { id: '1', intitule: 'Aménagement du lotissement communal des Genêts, 12 lots' },
+    { id: '2', intitule: 'Travaux de réfection de la voirie' },          // trop court sans sa nature : tel quel, ou rien
+    { id: '3', intitule: 'Aménagement du lotissement communal des Lilas' },
+  ]
+  assert.deepEqual(referencesRetrouvees(c, refs).retrouvees.map((r) => r.id), ['1'])
+})
