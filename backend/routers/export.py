@@ -29,7 +29,7 @@ from routers.auth import get_auth_user
 from services.cahiers_acheteur import CAHIER, fichier_joint
 from services.checklist_typology import AJOUTEES
 from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
-from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_de_la_reponse, nom_propre
+from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre
 from services.heure_paris import maintenant
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
@@ -232,15 +232,16 @@ def export_zip(
 ):
     """
     Export a ZIP containing ONLY the deliverables produced by the company.
-    Never includes originals from the DCE (RC, CCAP, CCTP, blank templates).
+    Never includes originals from the DCE (RC, blank templates), except the CCAP and CCTP the règlement asks for with the offer.
 
-    Contents:
+    Contents, numbered in the order of the règlement:
       - 01_Candidature/ : vault documents linked via checklist (jamais une
                           pièce expirée ou supprimée — B1)
                           + ProjectDocuments flagged is_user_completed=True
       - 02_Offre/       : Memoire_technique (PDF, ou Word sans LibreOffice)
                           + user-completed offer documents (AE complété, tableaux de prix remplis)
                           + les pièces que le règlement demande avec l'offre (`_joindre`)
+      - 03_Annexes/     : les pièces du coffre choisies à l'étape « Rédiger »
     """
     project = _get_project_or_404(project_id, user.organization_id, db)
     exiger_lot_ouvert(project, lot)
@@ -346,7 +347,7 @@ def export_zip(
 
 @dataclass
 class EntreeZip:
-    dossier: str                       # 01_Candidature | 02_Offre | 3_ANNEXES
+    dossier: str                       # 01_Candidature | 02_Offre | 03_Annexes
     nom: str                           # nom final dans le dossier
     genre: str                         # coffre | complete | acheteur | memoire | annexe
     chemin: Optional[FilePath] = None  # fichier sur disque ; None : mémoire généré à l'export
@@ -373,8 +374,8 @@ _TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration
 
 def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_docs,
                  memoire, docs_par_id: dict, nommer: bool = True) -> PlanZip:
-    """Ce que le ZIP contient, dans l'ordre : ce que porte la liste des pièces (ordre du RC ; pièce du coffre, jamais
-    expirée, ou formulaire rempli, chacun UNE fois même lié à deux lignes ; rien pour « Non concerné »), mémoire,
+    """Ce que le ZIP contient, dossier par dossier, numéroté dans l'ordre du RC : ce que porte la liste des pièces (pièce du coffre,
+    jamais expirée, ou formulaire rempli, chacun UNE fois même lié à deux lignes ; rien pour « Non concerné »), le mémoire, les
     annexes. Un fichier absent du serveur n'est pas listé : il est signalé « à redéposer »."""
     from models.document import Document
     from models.organization import Organization
@@ -391,30 +392,27 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     # première, s'y mélangerait, et une pièce remplacée repartirait à l'acheteur.
     plan = PlanZip(racine=nom_de_la_reponse("Reponse_AO", project.name, nom_lot, lot, fin=f"{maintenant():%Y%m%d_%Hh%M}",
                                             maximum=ARCHIVE_MAX), org=org)
-    vus: set[str] = set()
     signales: set[str] = set()
+    numeros: Counter[str] = Counter()
 
-    def _piece_arcname(counter: int, original_name: str) -> str:
-        """Numérotation ordre RC + convention du RC si détectée."""
-        stem = FilePath(original_name).stem
-        ext = FilePath(original_name).suffix
+    def _nommer(dossier: str, piece: str, extension: str) -> str:
+        """« 01_Kbis.pdf » : son rang dans le dossier, et la convention du RC s'il en fixe une."""
+        numeros[dossier] += 1
         if convention:
-            named = apply_convention(convention["template"], lot=lot_segment, entreprise=org_name, piece=stem,
-                                     maximum=FICHIER_MAX - 3)      # « 01_ »
-            return f"{counter:02d}_{named}{ext}"
-        return f"{counter:02d}_{original_name}"
+            piece = apply_convention(convention["template"], lot=lot_segment, entreprise=org_name, piece=piece, maximum=FICHIER_MAX - 3)
+        return nom_propre(f"{numeros[dossier]:02d}_{piece}", FICHIER_MAX) + extension
 
     def _signaler(cle: str, texte: str) -> None:
         if cle not in signales:
             signales.add(cle)
             plan.avertissements.append(texte)
 
-    def _ajouter(dossier, nom_voulu, file_url, genre, cle, nom_affiche, **ids):
-        chemin = _chemin_local(file_url)
+    def _ajouter(dossier, nom, fichier, genre, cle, **ids):
+        chemin = _chemin_local(fichier.file_url)
         if chemin is None or not chemin.exists():
-            _signaler(cle, f"{nom_affiche} : fichier introuvable sur le serveur — à redéposer")
+            _signaler(cle, f"{fichier.file_name} : fichier introuvable sur le serveur — à redéposer")
             return None
-        entree = EntreeZip(dossier, _nom_dans_zip(dossier, FilePath(nom_voulu).stem, chemin.suffix, vus), genre, chemin, **ids)
+        entree = EntreeZip(dossier, _nommer(dossier, nom, chemin.suffix), genre, chemin, **ids)
         plan.entrees.append(entree)
         return entree
 
@@ -430,20 +428,29 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
     du_dossier = {d.id: d for d in project_docs}
     demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project.id, ComplianceItem.category == "offre")}
-    compteur = 0
+    a_remettre = [c for c in checklist_items if c.status != "non_applicable"]
+    par_fichier = Counter(i for c in a_remettre for i in (c.linked_document_id, fichier_joint(c)) if i)
+    par_nom = Counter(nom_court(c.document_type_required, c.details) for c in a_remettre)
+    du_memoire = None
 
     def _joindre(ligne, fichier, genre, **ids):
-        nonlocal compteur
-        type_ = ligne.document_type_required
+        type_, nom = ligne.document_type_required, FilePath(fichier.file_name).stem
         offre = type_ in _TYPES_DE_L_OFFRE or (type_ not in _TYPES_DE_LA_CANDIDATURE and ligne.source_exigence_id in demandees_avec_l_offre)
-        entree = _ajouter("02_Offre" if offre else "01_Candidature", fichier.file_name if offre else _piece_arcname(compteur + 1, fichier.file_name),
-                          fichier.file_url, genre, fichier.id, fichier.file_name, **ids)
-        if entree and not offre:
-            compteur += 1
+        # Gardent le leur : le fichier de l'acheteur, celui qui répond à deux lignes, et deux tableaux de prix que « DPGF » confondrait.
+        if genre != "acheteur" and par_fichier[fichier.id] == 1 and par_nom[nom_court(type_, ligne.details)] == 1:
+            nom = nom_de_la_piece(type_, ligne.details, nom)
+        return _ajouter("02_Offre" if offre else "01_Candidature", nom, fichier, genre, fichier.id, **ids)
+
+    def _joindre_le_memoire():
+        """Généré à l'export (PDF ; Word sans LibreOffice)."""
+        entree = EntreeZip("02_Offre", _nommer("02_Offre", "Memoire_technique", ".pdf" if soffice_available() else ".docx"), "memoire")
+        plan.entrees.append(entree)
         return entree
 
     for ci in sorted(checklist_items,
                      key=lambda c: c.rc_position if c.rc_position is not None else 999_999):
+        if memoire and not du_memoire and ci.document_type_required == "memoire_technique":
+            du_memoire = _joindre_le_memoire()
         if ci.status == "non_applicable":
             continue
         doc = docs_par_id.get(ci.linked_document_id)
@@ -455,14 +462,12 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
             if entree := _joindre(ci, joint, "complete" if joint.is_user_completed else "acheteur", document_projet_id=joint.id):
                 plan.projet_joint[joint.id] = entree
 
-    # ── 02_Offre : mémoire technique, généré à l'export (PDF ; Word sans LibreOffice)
-    if memoire:
-        nom = _nom_dans_zip("02_Offre", "Memoire_technique", ".pdf" if soffice_available() else ".docx", vus)
-        plan.entrees.append(EntreeZip("02_Offre", nom, "memoire"))
-    else:
+    if memoire and not du_memoire:
+        _joindre_le_memoire()
+    elif not memoire:
         plan.avertissements.append("Mémoire technique : à rédiger à l’étape Rédiger")
 
-    # ── 3_ANNEXES : pièces du coffre cochées au pré-vol (ownership org) ──────
+    # ── 03_Annexes : pièces du coffre cochées au pré-vol (ownership org) ──────
     annexe_ids = list(((memoire.variables if memoire else None) or {}).get(
         "annexe_document_ids") or [])
     if annexe_ids:
@@ -472,8 +477,9 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
             Document.deleted_at.is_(None),
         ).all():
             if not _hors_dossier(doc):
-                _ajouter("3_ANNEXES", doc.file_name, doc.file_url, "annexe", f"annexe-{doc.id}",
-                         doc.file_name, document_id=doc.id)
+                _ajouter("03_Annexes", FilePath(doc.file_name).stem, doc, "annexe", f"annexe-{doc.id}", document_id=doc.id)
+
+    plan.entrees.sort(key=lambda e: e.dossier)
 
     # ── Ce que l'acheteur demande de remplir, et qui n'est pas déposé
     plan.avertissements += _a_deposer(checklist_items, {d.id: d.file_name for d in project_docs}, project.selected_lot)
@@ -545,18 +551,6 @@ def _chemin_local(file_url: Optional[str]) -> Optional[FilePath]:
     if not file_url or not file_url.startswith("/uploads/"):
         return None
     return UPLOADS_ROOT / file_url.removeprefix("/uploads/")
-
-
-def _nom_dans_zip(dossier: str, nom_voulu: str, extension: str, vus: set[str]) -> str:
-    """Nom nettoyé et court, jamais deux fois le même dans un dossier (_2, _3…) : à l'ouverture de l'archive, l'un effacerait
-    l'autre. Windows et macOS ne distinguent pas « DC1.pdf » de « dc1.pdf »."""
-    base = nom_propre(nom_voulu, FICHIER_MAX)
-    nom, rang = f"{base}{extension}", 1
-    while f"{dossier}/{nom}".lower() in vus:
-        rang += 1
-        nom = f"{base}_{rang}{extension}"
-    vus.add(f"{dossier}/{nom}".lower())
-    return nom
 
 
 # ── Document download ────────────────────────────────────────────────────────

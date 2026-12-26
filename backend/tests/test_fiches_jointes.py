@@ -68,7 +68,7 @@ def test_la_fiche_repond_a_la_piece_et_part_dans_le_dossier(client, db_session, 
     assert (uploads / fiche.file_url.removeprefix("/uploads/")).read_bytes().startswith(b"%PDF")
     lue = _lire(client)["l1"]
     assert lue["jointe"] and lue["piece_nom"] == fiche.file_name and lue["depose_le"]
-    assert any("Fiche_entreprise" in n for n in _noms_du_zip(client))
+    assert len(_noms_du_zip(client)) == 1
     assert db_session.query(AuditLog).filter_by(action="vault.fiche", target_id=fiche.id).count() == 1
 
 

@@ -36,6 +36,9 @@ def renouvelee(db_session, test_org, uploads):
     _piece(db_session, uploads, test_org.id, "ancienne", "urssaf", status="valid", expiry_date=_il_y_a(1))
     _ligne(db_session, "l-urssaf", "urssaf", "ancienne", "present")
     _piece(db_session, uploads, test_org.id, "neuve", "urssaf", status="valid", expiry_date=_dans(170))
+    for piece in db_session.query(Document):
+        piece.file_name = f"URSSAF {piece.id}.pdf"
+    db_session.commit()
 
 
 @pytest.mark.parametrize("chemin", ["checklist", "export/detail"])

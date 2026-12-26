@@ -42,7 +42,7 @@ def test_il_part_tel_quel_avec_l_offre(client, ao, test_org, tmp_path):  # noqa:
     assert _cahiers(client) == [(nom, fichier, "present", True) for nom, fichier in prets]
     assert not any(l["signature_required"] or l["depose_le"] for l in _lignes(client, "cahier"))
     noms, avertissements = _zip(client)
-    assert [n for n in noms if "CC" in n] == ["02_Offre/CCAP.pdf", "02_Offre/CCTP_lot_00.pdf", "02_Offre/CCTP_lot_1.pdf"]
+    assert [n for n in noms if "CC" in n] == ["02_Offre/01_CCAP.pdf", "02_Offre/02_CCTP_lot_00.pdf", "02_Offre/03_CCTP_lot_1.pdf"]
     assert not any("CC" in a for a in avertissements)
     contenu = client.get(f"/api/projects/{AO}/export/detail").json()["pieces_zip"]
     assert {p["genre"] for p in contenu if "CC" in p["nom"]} == {"acheteur"}        # pas une pièce que l'entreprise a jointe
@@ -71,7 +71,7 @@ def test_rendu_signe_il_se_depose(client, ao, test_org, tmp_path):  # noqa: F811
     assert depot.status_code == 200, depot.text
     # un cahier signé puis scanné ne nomme pas l'entreprise : il n'est pas « à relire » pour autant
     assert (depot.json()["status"], depot.json()["a_relire"], depot.json()["motif"]) == ("present", False, None)
-    assert [n for n in _zip(client)[0] if "CCAP" in n] == ["02_Offre/CCAP_signe.pdf"]
+    assert [n for n in _zip(client)[0] if "CCAP" in n] == ["02_Offre/01_CCAP_signe.pdf"]
 
 
 def test_la_version_signee_prend_sa_place_puis_la_rend(client, ao, test_org, tmp_path):  # noqa: F811
@@ -128,7 +128,7 @@ def test_un_seul_cahier_pour_les_deux(client, ao, test_org, tmp_path):  # noqa: 
     _du_dossier(ao, tmp_path, ("CCP.pdf", "ccp", ["all"]))
     _demander(ao, test_org, (CCAP, None), (CCTP, None))
     assert _cahiers(client) == [(CCAP, "CCP.pdf", "present", True), (CCTP, "CCP.pdf", "present", True)]
-    assert [n for n in _zip(client)[0] if "CC" in n] == ["02_Offre/CCP.pdf"]
+    assert [n for n in _zip(client)[0] if "CC" in n] == ["02_Offre/01_CCP.pdf"]
 
 
 def test_le_ccap_retire_du_dossier_quitte_la_liste(client, ao, test_org, tmp_path):  # noqa: F811

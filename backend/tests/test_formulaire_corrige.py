@@ -109,7 +109,7 @@ def test_l_acte_d_engagement_corrige_prend_la_place_du_premier(client, ao, tmp_p
     assert _remplis(ao) == ["AE v2.pdf"]
     assert _sur_disque(tmp_path) == ["AE v2.pdf"]
     noms, _ = _zip(client)
-    assert [n for n in noms if "AE" in n] == ["02_Offre/AE_v2.pdf"]
+    assert [n for n in noms if "AE" in n] == ["02_Offre/01_AE_v2.pdf"]
 
 
 def test_deux_lignes_qui_partagent_un_formulaire_prennent_le_nouveau(client, ao, tmp_path):
@@ -122,7 +122,7 @@ def test_deux_lignes_qui_partagent_un_formulaire_prennent_le_nouveau(client, ao,
     autre = _ligne(ao, "acte_engagement_template", "lot1")
     assert (autre.completed_project_doc_id, autre.status, autre.depose_par_id) == (second, "warning", "user-test-1")
     assert _remplis(ao) == ["AE v2.pdf"]
-    assert [n for n in _zip(client)[0] if "AE" in n] == ["02_Offre/AE_v2.pdf"]
+    assert [n for n in _zip(client)[0] if "AE" in n] == ["02_Offre/01_AE_v2.pdf"]
 
 
 def test_la_ligne_est_relue_au_moment_du_depot(ao, test_user):
@@ -344,17 +344,17 @@ def test_un_formulaire_se_range_d_apres_sa_ligne(client, ao, type_, dossier):
     ao.add(ChecklistItem(id="seule", project_id=AO, document_type_required=type_, source_kind="dce_template", lot="lot9",
                          status="manquant", document_group="completer"))
     ao.commit()
-    _depose(client, ao.get(ChecklistItem, "seule"), "rempli.pdf")
-    noms, _ = _zip(client)
-    assert [n.split("/")[0] for n in noms if n.endswith("rempli.pdf")] == [dossier]
+    depose = _depose(client, ao.get(ChecklistItem, "seule"), "rempli.pdf")
+    contenu = client.get(f"/api/projects/{AO}/export/detail").json()["pieces_zip"]
+    assert [p["dossier"] for p in contenu if p["document_projet_id"] == depose["completed_project_doc_id"]] == [dossier]
 
 
 @pytest.mark.parametrize("type_, categorie, dossier", [
-    ("autre", "offre", "02_Offre/Plans.pdf"), ("moyens_materiels", "offre", "02_Offre/Plans.pdf"), ("dc4_template", "offre", "02_Offre/Plans.pdf"),
+    ("autre", "offre", "02_Offre/01_Plans.pdf"), ("moyens_materiels", "offre", "02_Offre/01_Plans.pdf"), ("dc4_template", "offre", "02_Offre/01_DC4.pdf"),
     ("autre", "candidature", "01_Candidature/01_Plans.pdf"), ("autre", None, "01_Candidature/01_Plans.pdf"),
     # qui est l'entreprise reste la candidature, le prix reste l'offre, quoi qu'en dise le passage
-    ("kbis", "offre", "01_Candidature/01_Plans.pdf"), ("dc1_template", "offre", "01_Candidature/01_Plans.pdf"),
-    ("dqe_template", "candidature", "02_Offre/Plans.pdf"),
+    ("kbis", "offre", "01_Candidature/01_Plans.pdf"), ("dc1_template", "offre", "01_Candidature/01_DC1.pdf"),
+    ("dqe_template", "candidature", "02_Offre/01_DQE.pdf"),
 ])
 def test_une_piece_se_range_ou_le_reglement_la_demande(client, ao, test_org, tmp_path, type_, categorie, dossier):
     """Des plans et une notice de sécurité demandés avec l'offre partaient dans la candidature."""
@@ -376,7 +376,7 @@ def test_les_pieces_sont_numerotees_dans_l_ordre_du_reglement(client, ao, test_o
     for type_, nom in (("dc2_template", "DC2.pdf"), ("dc1_template", "DC1.pdf"), ("acte_engagement_template", "AE.pdf")):
         _depose(client, _ligne(ao, type_), nom)
     noms, _ = _zip(client)
-    assert "02_Offre/AE.pdf" in noms        # entre le Kbis et le DC2 au règlement : sans numéro, il n'en saute pas un
+    assert "02_Offre/01_AE.pdf" in noms        # entre le Kbis et le DC2 au règlement : chaque dossier a ses numéros
     assert [n for n in noms if n.startswith("01_")] == [f"01_Candidature/{n}" for n in ("01_DC1.pdf", "02_Kbis.pdf", "03_DC2.pdf")]
 
 

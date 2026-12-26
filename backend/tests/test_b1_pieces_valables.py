@@ -9,7 +9,7 @@ notes nuit-25-10 B2 §7 n°1).
     (job quotidien tasks/check_expiry).
   • Lier à la main un document supprimé du coffre → 404.
   • Export ZIP : aucune pièce expirée ou supprimée dans le dossier
-    (01_Candidature et 3_ANNEXES), chaque pièce écartée est signalée.
+    (01_Candidature et 03_Annexes), chaque pièce écartée est signalée.
 """
 import io
 import json
@@ -250,7 +250,7 @@ def test_zip_n_embarque_jamais_une_piece_supprimee(client, db_session, test_org,
 
 
 def test_zip_annexes_sans_piece_expiree(client, db_session, test_org, workspace, monkeypatch):
-    """3_ANNEXES (pièces cochées au pré-vol) : même règle que la candidature."""
+    """03_Annexes (pièces cochées au pré-vol) : même règle que la candidature."""
     import routers.memoire as memoire_mod
     import routers.export as export_mod
     from services.pdf_export import PdfConversionError
@@ -275,7 +275,7 @@ def test_zip_annexes_sans_piece_expiree(client, db_session, test_org, workspace,
     db_session.commit()
 
     noms, avertissements = _zip(client, pid)
-    annexes = [n for n in noms if "/3_ANNEXES/" in n]
+    annexes = [n for n in noms if "/03_Annexes/" in n]
     assert any("qualibat_valable" in n for n in annexes), noms
     assert not any("qualibat_expiree" in n for n in noms), noms
     assert any("qualibat_expiree" in a for a in avertissements), avertissements

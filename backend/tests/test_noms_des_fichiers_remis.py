@@ -14,7 +14,7 @@ from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import Project, ProjectDocument
 from services import heure_paris
-from services.export_naming import apply_convention, nom_de_la_reponse, nom_propre
+from services.export_naming import apply_convention, nom_de_la_piece, nom_de_la_reponse, nom_propre
 from tests.test_zip_rc_order import RC_WITH_CONVENTION, workspace  # noqa: F401
 
 AO = "ao-noms"
@@ -82,8 +82,63 @@ def test_deux_pieces_ne_portent_jamais_le_meme_nom(remettre):
     _nom, archive = remettre(offre=["Mémoire technique.docx"], annexes=["Photos.pdf", "photos.pdf", "Photos_2.pdf", "Photos.pdf"])
     chemins = archive.namelist()
     assert len({c.lower() for c in chemins}) == len(chemins) == 6, chemins
-    contenus = sorted(archive.read(c).decode() for c in chemins if "/3_ANNEXES/" in c)
+    contenus = sorted(archive.read(c).decode() for c in chemins if "/03_Annexes/" in c)
     assert contenus == sorted(f"%PDF-1.4 {n}" for n in ("Photos.pdf", "photos.pdf", "Photos_2.pdf", "Photos.pdf"))
+
+
+@pytest.mark.parametrize("type_, libelle, fichier, remis", [
+    # le nom déposé dit la pièce : il reste
+    ("rib", "RIB", "RIB Crédit Agricole", None), ("fiscal", "Attestation de régularité fiscale", "3666-SD 2026", None),
+    ("urssaf", "Attestation de vigilance URSSAF", "attestationURSSAF", None), ("dpgf_template", "Décomposition du prix global et forfaitaire (DPGF)", "CDPGF LOT 01 - VRD", None),
+    ("attestation_travaux", "Références de travaux (5 ans) + attestations", "Nos chantiers 2021-2026", None),
+    ("autre", "Titres d'études et professionnels des cadres et responsables de travaux", "Titres du conducteur", None),
+    ("effectifs", "Déclaration des effectifs", "Effectif moyen 2026", None),
+    # il ne la dit pas : elle prend le sien, court quand elle en a un
+    ("rib", "RIB", "scan_0012", "RIB"), ("dc1_template", "Lettre de candidature (DC1), déclaration sur l’honneur comprise", "document(3)", "DC1"),
+    ("rc_civile", "Attestation d'assurance RC professionnelle", "Attestation d'assurance 2026", "Attestation d'assurance RC professionnelle"),
+    ("decennale", "Attestation d'assurance décennale", "MAAF 2026", "Attestation d'assurance décennale"),
+    ("kbis", "Extrait Kbis", "Attributaire", "Extrait Kbis"), ("rib", "RIB", "Attributaire", "RIB"),
+    ("autre", "Titres d'études et professionnels des cadres et responsables de travaux", "CV", "Titres d'études et professionnels des cadres et responsables de travaux"),
+    # rien ne la nomme mieux que son fichier
+    ("autre", None, "scan_0012", None), ("kbis", None, "scan_0012", None), ("autre", "Certificat", "scan_0012", None),
+])
+def test_un_nom_qui_ne_dit_pas_la_piece_prend_le_sien(type_, libelle, fichier, remis):
+    """« Le nom des fichiers doit permettre d'identifier la pièce dont il s'agit » : « 03_scan_0012.pdf » ne dit rien à l'acheteur."""
+    assert nom_de_la_piece(type_, libelle, fichier) == (remis or fichier)
+
+
+def test_le_dossier_nomme_et_numerote_chaque_piece(client, db_session, remettre):
+    """Le mémoire à sa place du règlement ; deux tableaux de prix, un fichier de l'acheteur et un fichier pour deux lignes gardent leur nom."""
+    remettre(nom="École", lot=None, pieces=["scan 1.pdf", "scan 2.pdf", "scan 3.pdf"], offre=["a.pdf"], annexes=["scan 4.pdf"])
+    lignes = db_session.query(ChecklistItem).order_by(ChecklistItem.rc_position).all()
+    prix, un, deux, trois = sorted(lignes, key=lambda ligne: -1 if ligne.rc_position is None else ligne.rc_position)
+    un.document_type_required, un.details, un.rc_position, prix.rc_position = "rib", "RIB", 8, 9
+    deux.document_type_required, deux.details, trois.linked_document_id, trois.details = "effectifs", "Déclaration des effectifs", deux.linked_document_id, "Matériel"
+    db_session.add_all([
+        ChecklistItem(project_id=AO, document_type_required="memoire_technique", source_kind="vault", status="non_applicable", document_group="synorix", rc_position=5),
+        ProjectDocument(id="cahier", project_id=AO, type="ccap", file_url=prix_url(db_session, prix), file_name="Pièce 4.pdf"),
+        ChecklistItem(project_id=AO, document_type_required="cahier", details="Le CCAP", source_kind="dce_template", status="present",
+                      template_project_doc_id="cahier", rc_position=7)])
+    db_session.commit()
+
+    def noms():
+        archive = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{AO}/export/zip").content))
+        ecran = [f"{p['dossier']}/{p['nom']}" for p in client.get(f"/api/projects/{AO}/export/detail").json()["pieces_zip"]]
+        assert [n.split("/", 1)[1] for n in archive.namelist()] == ecran
+        return ecran
+    assert noms() == ["01_Candidature/01_scan_2.pdf", "01_Candidature/02_RIB.pdf", "02_Offre/01_Memoire_technique.docx", "02_Offre/02_Piece_4.pdf",
+                      "02_Offre/03_DPGF.pdf", "03_Annexes/01_scan_4.pdf"]
+    db_session.add(ChecklistItem(project_id=AO, document_type_required="dpgf_template", source_kind="dce_template", status="manquant", details="DPGF : option"))
+    db_session.commit()
+    assert "02_Offre/03_a.pdf" in noms()
+    coffre = db_session.get(Document, deux.linked_document_id)
+    coffre.file_url = "/uploads/introuvable.pdf"
+    db_session.commit()
+    assert noms()[0] == "01_Candidature/01_RIB.pdf", "un fichier introuvable ne prend pas de numéro"
+
+
+def prix_url(db, ligne):
+    return db.get(ProjectDocument, ligne.completed_project_doc_id).file_url
 
 
 def test_un_formulaire_nomme_comme_le_memoire_ne_l_efface_pas(remettre, monkeypatch):
@@ -95,7 +150,7 @@ def test_un_formulaire_nomme_comme_le_memoire_ne_l_efface_pas(remettre, monkeypa
     monkeypatch.setattr("routers.export.soffice_available", lambda: True)
     monkeypatch.setattr("routers.export.docx_to_pdf", refus)
     _nom, archive = remettre(offre=["Mémoire_technique.pdf"])
-    assert sorted(c.split("/")[-1] for c in archive.namelist()) == ["Memoire_technique.pdf", "Memoire_technique_2.docx"]
+    assert sorted(c.split("/")[-1] for c in archive.namelist()) == ["01_DPGF.pdf", "02_Memoire_technique.docx"]
 
 
 def test_l_archive_refaite_ne_se_melange_pas_avec_la_premiere(client, remettre, monkeypatch):

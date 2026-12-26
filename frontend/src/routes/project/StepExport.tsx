@@ -89,7 +89,7 @@ interface ExportDetail {
 const DOSSIERS_ZIP: Record<string, string> = {
   '01_Candidature': 'Candidature',
   '02_Offre': 'Offre',
-  '3_ANNEXES': 'Annexes',
+  '03_Annexes': 'Annexes',
 }
 
 /** La date de remise, pour la phrase du dépôt (A12) : « 12 novembre », « 14 h » ou « 14 h 30 », et si elle est passée. */

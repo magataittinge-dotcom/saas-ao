@@ -47,7 +47,7 @@ def test_un_fichier_ajoute_part_du_cote_choisi(client, ao):  # noqa: F811
     assert _deposer(client, offre)["status"] == "present"        # il ne nomme pas l'entreprise : ce n'est pas un formulaire à relire
     _deposer(client, candidature, "note.pdf")
     noms, _ = _zip(client)
-    assert "02_Offre/planning.pdf" in noms and any(n.startswith("01_Candidature/") and n.endswith("note.pdf") for n in noms)
+    assert "02_Offre/01_planning.pdf" in noms and any(n.startswith("01_Candidature/") and n.endswith("note.pdf") for n in noms)
 
 
 def test_une_piece_du_coffre_fort_aussi(client, ao, test_org, tmp_path):  # noqa: F811
