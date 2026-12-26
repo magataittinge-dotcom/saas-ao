@@ -54,7 +54,7 @@ _SUJET = re.compile(
     r"|\bnegociations?\b|\bechantillons?\b|\bmaquettes?\b|\b(?:offres?|plis?|candidatures?|propositions?)\b)"
     r"|(?P<reponse>\brepon(?:ses?|d\w*)\b)"
     rf"|(?P<question>\b(?:questions?|questionnements?|interrogations?|observations?)\b|\bdemandes?{_DE}{_COMPLEMENT}"
-    r"|\b(?:demandes|(?<!\ba )(?:la|une|toute|cette|leur|sa|chaque|aucune|votre)\s+(?:\w+\s+)?demande)\b)"
+    rf"|\b(?:demandes|(?<!\ba )(?:la|une|toute|cette|leur|sa|chaque|aucune|votre)\s+(?:\w+\s+)?demande)\b(?!{_DE}(?:(?:la|une)\s+)?(?:visit|rendez)))"
     r"|(?P<renseignement>\brenseignements?\b|\b(?:informations?|precisions?|eclaircissements?|complements?)\b)")
 _VERBE = re.compile(
     r"\b(?:est|sont|ser(?:a|ont)|serai(?:t|ent)|doi(?:t|vent)|devr(?:a|ont)|peu(?:t|vent)|pourr(?:a|ont)|ont|aur(?:a|ont)|aient"
@@ -168,10 +168,15 @@ def _compte(m: re.Match) -> Optional[int]:
     return n * 7 if m["unite"][0] == "s" else n
 
 
+def _calendaires(m: re.Match) -> Optional[int]:
+    """Les jours d'un délai qui se compte sans le calendrier du marché."""
+    return None if re.search(r"ouvr|franc", m["precision"]) else _compte(m)
+
+
 def _relatif(m: re.Match, regle: str, remise: Optional[date]) -> dict:
-    jours = _compte(m)
-    lu = {"statut": "a_verifier", "regle": regle, "date": None, "heure": None, "jours": jours}
-    if jours is None or re.search(r"ouvr|franc", m["precision"]):
+    jours = _calendaires(m)
+    lu = {"statut": "a_verifier", "regle": regle, "date": None, "heure": None, "jours": _compte(m)}
+    if jours is None:
         return {**lu, "motif": "Délai en jours ouvrés, francs ou en heures : à compter selon le calendrier du marché."}
     if remise is None:
         return {**lu, "motif": "La date de remise des offres n'est pas connue : le calcul n'est pas possible."}
@@ -217,6 +222,47 @@ def _lire(nom: str, texte: str, remise: Optional[date], dite: Optional[date]) ->
             lu = _relatif(d.m, "reponse_acheteur" if sujet == "reponse" else "relative", remise) if relatif else _absolu(d, plie, remise)
             if lu:
                 yield sujet is None, {**lu, "document": nom, "extrait": _extrait(texte, plie, d)}
+
+
+_VISITE = re.compile(r"(?:\bdemandes?\s+(?:de\s+|d.)(?:(?:une|la)\s+)?)?\bvisit(?:e|es|er)\b")
+_AU_SUJET_DE_LA_VISITE = re.compile(r"\b(?:attestation|certificat|justificatif|comptes?.rendu|rapport|suite)s?\s+(?:de|d.|a)\s*(?:la\s+)?$")
+_NE_NOMME_RIEN = re.compile(r"modif|rectifi|se reserve")
+_NEGATION = re.compile(r"\b(?:aucune?|pas|ni|plus de)\b")
+_JUSQU_AU = re.compile(rf"\b(?:(?P<apres>apres|au.dela|passe)|au plus tard|jusqu.au|avant|limite)\b(?:\W|\b(?:le|du|au|est|fixee|{_JOUR_DE_SEMAINE})\b)*$")
+_DEMANDEE = re.compile(r"\b(?:demand|rendez.vous|inscri|contact|sollicit|reserv(?!e le droit))")
+_SANS_AU_PLUS_TARD = re.compile(r"[\s,(]*\b(?:au\s+)?(?:plus\s+tard|moins|minimum|maximum)\b[,)]?", re.I)
+
+
+def limites_de_visite(pieces: Iterable[tuple[str, str]], remise: Optional[date]) -> list[dict]:
+    """Jusqu'à quand la visite se demande (`quoi` : « demande »), et jusqu'à quand elle se fait (« visite »), tel que l'écrit la première pièce qui
+    le dit : `delai`, avec ses `jours` s'ils se comptent, avant la remise ; ou `date`. « Toute demande de visite formulée moins de 8 jours
+    calendaires avant la date limite de remise des offres ne sera pas prise en compte. »"""
+    lues: dict[str, dict] = {}
+    for _, texte in pieces:
+        if not texte or texte.startswith(TEXTE_PROVISOIRE):
+            continue
+        sans = _strip_accents(texte)
+        plie = sans.lower()
+        for d in _delais(sans, plie):
+            relatif, borne = d.m.re is _RELATIVE, _JUSQU_AU.search(d.avant)
+            # « Jusqu'au 15 », « aucune visite après le 15 » ; pas « aucune visite avant le 4 », ni « du 4 au 15 ».
+            if not (relatif or borne and bool(borne["apres"]) == bool(_NEGATION.search(d.avant))) or _sujet(d, False) != "autre":
+                continue
+            phrase = d.avant if _SUJET.search(d.avant) else d.plus_haut                    # « Elle devra être effectuée au plus tard… »
+            noms = [nom for nom in _SUJET.finditer(phrase) if not _NE_NOMME_RIEN.match(nom[0])]
+            nom = noms and noms[0 if phrase is d.avant else -1]
+            if not nom or not _VISITE.match(nom[0]) or _AU_SUJET_DE_LA_VISITE.search(phrase[:nom.start()]):
+                continue
+            if relatif:
+                ecrit = " ".join(texte[_position_d_origine(texte, d.m.start()):_position_d_origine(texte, d.m.end("precision") - 1) + 1].split())
+                lue = {"delai": _SANS_AU_PLUS_TARD.sub("", ecrit), "jours": _calendaires(d.m)}
+            else:
+                lue = (absolu := _absolu(d, plie, remise)) and {"date": absolu["date"]}
+            if lue:
+                lues.setdefault("demande" if _DEMANDEE.search(d.avant + d.apres) else "visite", lue)
+        if lues:
+            break
+    return [{"quoi": quoi, **lues[quoi]} for quoi in ("demande", "visite") if quoi in lues]
 
 
 def trouver_date_questions(pieces: Iterable[tuple[str, str]], date_remise: Optional[date], dite: Optional[date] = None) -> dict:

@@ -2,14 +2,14 @@
 Rétro-planning auto (C20) — déterministe, 0 € API.
 
 Construit la timeline du lot à partir des champs critiques (C5) :
-    visite de site (si obligatoire et datée) → date limite des questions
-    → dépôt recommandé (le jour ouvré d'avant) → deadline.
+    dernier jour pour demander la visite → visite de site (si obligatoire et datée, ou à faire avant un jour)
+    → date limite des questions → dépôt recommandé (le jour ouvré d'avant) → deadline.
 
 Aucune date n'est JAMAIS inventée : une étape sans date n'apparaît pas, ni celle que le dossier ne donne qu'en mots
-(« sur rendez-vous », « dix jours avant la remise »).
+(« sur rendez-vous », « dix jours ouvrés avant la remise »).
 Les dates passées sont marquées (passed=True), pas supprimées.
 """
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Optional
 
 from services.echeance import jour_de
@@ -36,15 +36,29 @@ def build_retroplanning(critical_fields: dict, today: Optional[date] = None) -> 
     def _value(key):
         return (cf.get(key) or {}).get("value")
 
+    remise = _value("date_limite_remise") or {}
+    jour_de_remise = jour_de(remise)
+
     # ── Visite de site — uniquement si OBLIGATOIRE et datée ──────────────────
     visite = _value("visite_site") or {}
-    if visite.get("statut") == "obligatoire" and (jour := jour_de(visite)):
+    jour = jour_de(visite) if visite.get("statut") == "obligatoire" else None
+    if jour:
         proposes = [j for d in visite.get("jours") or () if (j := jour_de({"date": d}))]
         # Plusieurs jours au choix : le prochain, et le dernier d'une période. Le premier passé, la visite reste à faire.
         jour = next((j for j in proposes if j >= (today or aujourdhui()) and not visite.get("periode")), max(proposes, default=jour))
         steps.append(_step(
             "visite", "Dernier jour pour la visite obligatoire" if visite.get("periode") else "Visite de site obligatoire", jour, today=today,
             note="Le règlement propose d’autres jours : voir « Visite du site »." if len(proposes) > 1 and not visite.get("periode") else None,
+        ))
+
+    # Jusqu'à quand elle se demande, et se fait : un jour écrit, ou des jours comptés depuis la remise retenue.
+    for limite in visite.get("limites") or ():
+        jour_limite = jour_de(limite) or (jour_de_remise - timedelta(days=limite["jours"]) if jour_de_remise and limite.get("jours") else None)
+        if not jour_limite or limite["quoi"] == "visite" and (visite.get("statut") != "obligatoire" or jour):
+            continue
+        steps.append(_step(
+            limite["quoi"] + "_limite", "Dernier jour pour demander la visite" if limite["quoi"] == "demande" else "Dernier jour pour la visite obligatoire",
+            jour_limite, today=today, note="Le règlement ne l’impose pas." if visite.get("statut") == "facultative" else None,
         ))
 
     # ── Date limite des questions ─────────────────────────────────────────────
@@ -54,8 +68,7 @@ def build_retroplanning(critical_fields: dict, today: Optional[date] = None) -> 
         ))
 
     # ── Dépôt recommandé (une remise un lundi se dépose le vendredi, aide et signataire joignables) puis deadline ──
-    remise = _value("date_limite_remise") or {}
-    if jour := jour_de(remise):
+    if jour := jour_de_remise:
         steps.append(_step(
             "depot_recommande",
             "Dépôt recommandé",

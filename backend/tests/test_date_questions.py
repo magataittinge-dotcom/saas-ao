@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from services.date_questions import trouver_date_questions
+from services.date_questions import limites_de_visite, trouver_date_questions
 
 REMISE = date(2027, 3, 22)
 
@@ -230,3 +230,40 @@ def test_l_extrait_est_la_phrase_entiere():
     assert _lire(f"Le proﬁl d’acheteur est gratuit… Voir ci-après. {phrase} Le reste suit.")["extrait"] == phrase
     longue = _lire(f"Les questions {'portant sur le dossier ' * 20}sont posées au plus tard 10 jours {OFFRES} {'par la plateforme ' * 20}.")["extrait"]
     assert "10 jours avant la date limite" in longue and len(longue) < 500 and {longue.split()[0], longue.split()[-1]} <= {"portant", "sur", "le", "dossier", "par", "la", "plateforme"}
+
+
+# ── Jusqu'à quand la visite se demande, et se fait ───────────────────────────
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("Toute demande de visite formulée moins de 8 jours calendaires avant la date limite de remise des offres ne sera pas prise en compte.",
+     [{"quoi": "demande", "delai": "8 jours calendaires", "jours": 8}]),
+    ("La visite s'effectuera sur rendez-vous. Elle devra être effectuée au plus tard 8 jours avant la date de remise des offres.",
+     [{"quoi": "visite", "delai": "8 jours", "jours": 8}]),
+    ("L'acheteur se réserve le droit de refuser une demande de visite reçue 2 semaines au plus tard avant la remise des offres.",
+     [{"quoi": "demande", "delai": "2 semaines", "jours": 14}]),
+    ("Les visites se font au plus tard dix jours ouvrés avant la date limite de remise des offres.", [{"quoi": "visite", "delai": "dix jours ouvrés", "jours": None}]),
+    ("Pour la visite, prendre rendez-vous au plus tard le 12/03/2027. Aucune visite ne pourra être effectuée après le lundi 15 mars 2027.",
+     [{"quoi": "demande", "date": "2027-03-12"}, {"quoi": "visite", "date": "2027-03-15"}]),
+    # pas une limite de la visite
+    ("Aucune visite ne sera organisée avant le 8 mars 2027. Des visites ont lieu du 8 mars 2027 au 12 mars 2027.", []),
+    ("La visite aura lieu le 12/03/2027.", []),
+    ("Les questions posées lors de la visite sont adressées au plus tard 10 jours avant la date limite de remise des offres.", []),
+    ("Après la visite, les questions sont adressées au plus tard 10 jours avant la date limite de remise des offres.", []),
+    ("Les échantillons vus pendant la visite sont déposés au plus tard 5 jours avant la date limite de remise des offres.", []),
+    ("L'attestation de visite est remise au plus tard 5 jours avant la date limite de remise des offres.", []),
+])
+def test_jusqu_a_quand_la_visite_se_demande_et_se_fait(texte, attendu):
+    assert limites_de_visite([("RC.pdf", texte)], REMISE) == attendu
+
+
+def test_une_demande_de_visite_n_est_pas_une_question():
+    assert _lire("Toute demande de visite se fait au plus tard 15 jours avant la date limite de remise des offres.")["statut"] == "a_verifier"
+    assert _lire("Toute demande se fait au plus tard 15 jours avant la date limite de remise des offres.")["jours"] == 15
+
+
+def test_le_reglement_le_plus_recent_dit_les_limites_de_la_visite():
+    ancien, neuf = (f"Les visites se font au plus tard {n} jours avant la date limite de remise des offres." for n in (12, 9))
+    assert [li["jours"] for li in limites_de_visite([("V2.pdf", neuf), ("V1.pdf", ancien)], REMISE)] == [9]
+    sur_demande = "Toute demande de visite se fait au plus tard 15 jours avant la date limite de remise des offres."
+    assert [li["quoi"] for li in limites_de_visite([("V2.pdf", neuf), ("V1.pdf", sur_demande)], REMISE)] == ["visite"], "la version d'avant ne dit plus rien"
+    assert limites_de_visite([("V1.pdf", ""), ("V2.pdf", None)], REMISE) == []

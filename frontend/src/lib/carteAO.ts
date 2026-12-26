@@ -108,6 +108,13 @@ export function joursDeVisite({ date, jours = [], periode }: Pick<VisiteLue, 'da
   return `jours proposés\u00a0: ${dits.slice(0, -1).join(', ')} ou ${dits[dits.length - 1]}`
 }
 
+/** « À demander au plus tard 8 jours calendaires avant la remise des offres. » : ce que le règlement fixe à la demande, et à la visite. */
+export function limitesDeVisite({ limites = [] }: Pick<VisiteLue, 'limites'>): string | null {
+  const dites = limites.map(({ quoi, delai, date }) =>
+    `${quoi === 'demande' ? 'À demander' : 'À faire'} au plus tard ${date ? `le ${dateLongue(date)}` : `${delai} avant la remise des offres`}.`)
+  return dites.join(' ') || null
+}
+
 /** « Aucune visite du mercredi 23 décembre 2026 au dimanche 3 janvier 2027. » : les jours où le règlement n'en organise pas. */
 export function joursSansVisite({ sans = [] }: Pick<VisiteLue, 'sans'>): string | null {
   const dits = sans.map(([du, au]) => (du === au ? `le ${dateLongue(du)}` : `du ${dateLongue(du)} au ${dateLongue(au)}`))
