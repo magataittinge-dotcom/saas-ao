@@ -264,8 +264,8 @@ def _validite_des_offres(docs: List, jours) -> dict:
 def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None) -> dict:
     """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
     valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs ; `sans` : les
-    périodes où il n'en organise aucune."""
-    from services import additifs, visite
+    périodes où il n'en organise aucune ; `limites` : jusqu'à quand elle se demande, et se fait."""
+    from services import additifs, date_questions, visite
     dite = infos.get("visite_site") or {}
     details, visite_date = dite.get("details") or "", dite.get("date")
     oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
@@ -292,6 +292,9 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
             valeur |= {"date": proposes.dates[0].isoformat(), "jours": [j.isoformat() for j in proposes.dates], "periode": proposes.periode}
     if sans and statut in ("obligatoire", "facultative"):
         valeur["sans"] = [[a.isoformat(), b.isoformat()] for a, b in sans]
+    if statut in ("obligatoire", "facultative") and (limites := date_questions.limites_de_visite(
+            [(d.file_name, d.extracted_text or "") for d in recentes_d_abord(docs) if d.type in types_portant("rc")], jour)):
+        valeur["limites"] = limites
     if statut == "facultative" and notee:                 # personne n'y oblige, mais ne pas la faire coûte des points
         valeur["notee"] = True
     if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent

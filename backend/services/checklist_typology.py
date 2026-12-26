@@ -63,6 +63,8 @@ class Classification:
 
 _REFERENCES = "attestation_travaux"           # la période que le règlement demande s'ajoute à son nom
 _BILANS = "bilans"
+_PLANNING = "planning"
+_NOM_DU_PLANNING = re.compile(r"(?:planning|calendrier)(?! propose)[ a-z'’]{0,40}$")
 
 # Une règle = (action, canonical_type, label_ou_raison, [mots-clés]).
 #   action ∈ {"exclude", "fournir", "completer", "synorix", "workflow"}
@@ -293,6 +295,8 @@ def classer(exigence) -> Classification:
         type_, libelle = _BILANS, PIECES[_BILANS][1] + _periode(texte, getattr(exigence, "source_excerpt", None))
         if moment["si"] == demandees.AUTRE_CONDITION:       # « … dont l'établissement est obligatoire en vertu de la loi » : presque toute société
             libelle, moment["si"] = f"{libelle}, si la loi vous oblige à en établir", None
+    elif type_ == _PLANNING and _NOM_DU_PLANNING.match(_norm(piece.get("nom"))):
+        libelle = piece["nom"][:1].upper() + piece["nom"][1:]       # le fichier remis porte ce nom : celui que l'acheteur cherche
     elif type_ == _REFERENCES:
         libelle += _periode(texte, getattr(exigence, "source_excerpt", None))
     return Classification(groupe, type_, libelle, **moment)
@@ -404,6 +408,7 @@ def plan_checklist(rows) -> ChecklistPlan:
         _ingest(r, None)
     for r in per_lot:
         _ingest(r, _scope(r))
+    _reunir_les_sigles(plan)
     _tenir_compte_des_formulaires(plan)
     return plan
 
@@ -430,6 +435,34 @@ def _nom_seul(nom: str) -> str:
     entier = _norm(nom)
     seul = " ".join(_PETITS_MOTS.sub(" ", _ANNEXE.sub(" ", entier)).split())
     return seul if " " in seul else entier
+
+
+_ENTRE_PARENTHESES = re.compile(r"\s*\(\s*([A-Z]{3,8})\s*\)\s*")
+
+
+def _nom_et_sigle(nom: str) -> tuple[str, Optional[str]]:
+    """« Plan d'action environnemental (PAE) » → le nom et son sigle ; « PAE » → le sigle seul. Celui de « Certificat de fluides (RGE) » n'est
+    pas le sien : ses lettres ne sont pas les initiales du nom."""
+    if re.fullmatch(r"[A-Z]{3,8}", nom.strip()):
+        return "", nom.strip()
+    if not (ecrit := _ENTRE_PARENTHESES.search(nom)):
+        return _nom_seul(nom), None
+    seul = _nom_seul(nom[:ecrit.start()])
+    lettres = iter(ecrit[1].lower())
+    return (seul, ecrit[1]) if seul and all(mot[0] in lettres for mot in seul.split()) else (_nom_seul(nom), None)
+
+
+def _reunir_les_sigles(plan: ChecklistPlan) -> None:
+    """Le règlement demande le « Plan d'action environnemental (PAE) », le CCAP « le PAE » : une seule pièce."""
+    vues: dict[tuple, ChecklistLine] = {}
+    propres = [(ligne, *_nom_et_sigle(ligne.label)) for ligne in plan.lines if ligne.canonical_type == "autre" and ligne.quand]
+    noms = {sigle: nom for _, nom, sigle in propres if nom and sigle}
+    for ligne, nom, sigle in sorted(propres, key=lambda p: not (p[1] and p[2])):        # le nom entier d'abord : il reste
+        cle = (ligne.scope, nom or noms.get(sigle, sigle))
+        deja = vues.setdefault(cle, ligne)
+        if deja is not ligne and (sigle or nom in noms.values()):
+            _absorber(deja, ligne)
+            plan.lines.remove(ligne)
 
 
 def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:

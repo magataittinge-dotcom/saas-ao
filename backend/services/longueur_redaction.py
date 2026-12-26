@@ -9,12 +9,13 @@ Module pur : ni base, ni fichier, ni modèle. L'appelant compte les pages (``pag
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol
 
 from services.memoire_criteres import _racines_precises
-from services.structure_memoire import MODELE, cle_entiere, plan_range
+from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_range
 
 PREAMBULE = "preambule"
 
@@ -29,8 +30,9 @@ _D_ORDINAIRE = {
     "partie_c.mesures_environnementales": 350, "partie_c.gpa": 200, "partie_c.delai": 450,
 }
 _AJOUT = 500                    # une partie propre au dossier
-_PREAMBULE = (80, 200)          # le moins, le plus
+_PREAMBULE = (30, 200)          # le moins, le plus : une phrase quand l'acheteur ne laisse que quelques pages
 _MOINS = 40                     # en dessous, une partie ne dit rien
+_ASSEZ_LONG = 100               # en dessous, une partie n'a ni tableau ni intertitre
 _AU_MOINS = 0.92                # de son nombre de mots
 _ECART = 1.5                    # une partie très bien notée ne se délaie pas pour autant
 _AU_LARGE = 1.2                 # ni un mémoire à qui la limite laisse de la place
@@ -49,7 +51,9 @@ class _Pages(Protocol):
     def comptees(self, sans: Any) -> int: ...
 
 
-Compter = Callable[[dict], _Pages]          # les pages du Word que donnerait ce contenu
+class Compter(Protocol):
+    """Les pages du Word que donnerait ce contenu ; avec des ``chapitres``, celles du fichier de l'acheteur qui les porte."""
+    def __call__(self, contenu: dict, chapitres: Collection[str] | None = None) -> _Pages: ...
 
 
 @dataclass(frozen=True)
@@ -66,14 +70,20 @@ def _plan_habituel() -> list[dict]:
     return [{"partie": partie, "sous_cle": cle, "titre": titre} for partie, sections in MODELE.items() for cle, titre in sections]
 
 
-def _tailles(plan: list[dict]) -> dict[str, float]:
-    """Ce que chaque partie demande de place : pour moitié ce qu'elle prend d'ordinaire, pour moitié les points qu'elle rapporte."""
-    d_ordinaire = {cle: _D_ORDINAIRE.get(cle, _AJOUT) for cle in map(cle_entiere, plan)}
-    points = _points(plan, d_ordinaire)
-    if not points:
-        return d_ordinaire
-    d_un_point = sum(d_ordinaire.values()) / sum(points.values())
-    return {cle: min(_ECART * mots, (mots + d_un_point * points.get(cle, 0)) / 2) for cle, mots in d_ordinaire.items()}
+class _Tailles:
+    """Ce que chaque partie demande de place : pour moitié ce qu'elle prend d'ordinaire, pour moitié les points qu'elle rapporte. Plus la
+    limite est courte, plus les points l'emportent : en deux pages, tout se dit en peu de mots, et l'acheteur note."""
+
+    def __init__(self, plan: list[dict]) -> None:
+        self.d_ordinaire = {cle: _D_ORDINAIRE.get(cle, _AJOUT) for cle in map(cle_entiere, plan)}
+        self.en_tout = sum(self.d_ordinaire.values())
+        points = _points(plan, self.d_ordinaire)
+        self.notees = {cle: self.en_tout / sum(points.values()) * points.get(cle, 0) for cle in self.d_ordinaire} if points else self.d_ordinaire
+
+    def pour(self, total: float) -> dict[str, float]:
+        """Les tailles, l'une par rapport à l'autre, d'un mémoire de ``total`` mots."""
+        court = min(1, max(total, 1) / self.en_tout)
+        return {cle: min(_ECART * mots / court, mots * court / 2 + self.notees[cle] * (1 - court / 2)) for cle, mots in self.d_ordinaire.items()}
 
 
 def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]:
@@ -100,12 +110,15 @@ def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]
     return points
 
 
-def _partager(total: float, tailles: dict[str, float]) -> dict[str, int]:
-    """``total`` mots entre le préambule et les parties, à la dizaine."""
+def _partager(total: float, demandees: _Tailles, ouvre: bool = True) -> dict[str, int]:
+    """``total`` mots entre le préambule et les parties, à la dizaine. ``ouvre`` : faux pour un fichier qui n'est pas le premier du mémoire,
+    il n'a pas de préambule."""
     moins, plus = _PREAMBULE
-    preambule = min(plus, max(moins, total / 20))
+    preambule = min(plus, max(moins, total / 20)) if ouvre else 0
+    tailles = demandees.pour(total)
     pour_un = (total - preambule) / sum(tailles.values())
-    return {PREAMBULE: int(preambule) // 10 * 10, **{cle: max(_MOINS, int(taille * pour_un) // 10 * 10) for cle, taille in tailles.items()}}
+    return {**({PREAMBULE: int(preambule) // 10 * 10} if ouvre else {}),
+            **{cle: max(_MOINS, int(taille * pour_un) // 10 * 10) for cle, taille in tailles.items()}}
 
 
 def _fourchette(au_plus: int) -> tuple[int, int]:
@@ -114,8 +127,9 @@ def _fourchette(au_plus: int) -> tuple[int, int]:
 
 def _remplissage(mots: float) -> str:
     """Un texte qui prend la place de ``mots`` mots de l'IA : ses listes, ses tableaux et ses intertitres en font tenir 375 par page, ce
-    texte plein 511."""
-    pleins = ["chantier"] * int(1.36 * mots + 15)
+    texte plein 511. En quelques phrases, elle n'en met pas."""
+    aere = min(1, mots / _ASSEZ_LONG)
+    pleins = ["chantier"] * int(mots * (1 + 0.36 * aere) + 15 * aere)
     return "\n\n".join(" ".join(pleins[i:i + 60]) for i in range(0, len(pleins), 60))
 
 
@@ -133,11 +147,19 @@ def esquisse(plan: list[dict] | None) -> dict:
     return _contenu(plan, lambda section: etapes if section == "partie_c.methodologie" else "À écrire.")
 
 
-def dessins_de_trop(limite: dict | None, places: dict[str, float]) -> dict[str, str]:
-    """Les dessins qui ne laisseraient pas assez de place au texte, et comment les nommer. ``places`` : la part de page que chacun prend."""
+def au_plus_court(contenu: dict) -> dict:
+    """Ce mémoire, dont chaque partie ne dirait que le minimum."""
+    court = _remplissage(_MOINS)
+    return {**contenu, PREAMBULE: "", **{partie: {cle: court for cle, texte in (contenu.get(partie) or {}).items() if texte} for partie in MODELE}}
+
+
+def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float | None = None) -> dict[str, str]:
+    """Les dessins qui ne laisseraient pas assez de place au texte, et comment les nommer. ``places`` : la part de page que chacun prend ;
+    ``corps`` : ce que laisse le cadre de l'acheteur (`cadre_acheteur.Cadre.place`). Sans lui, notre page de garde et notre sommaire en prennent."""
     if not limite:
         return {}
-    corps = limite["pages"] - ("garde" not in limite["sans"]) - ("sommaire" not in limite["sans"])
+    if corps is None:
+        corps = limite["pages"] - ("garde" not in limite["sans"]) - ("sommaire" not in limite["sans"])
     reste, de_trop = sum(places.values()), {}
     for nom, libelle in _DESSINS.items():
         if reste <= corps * _PART_DES_DESSINS:
@@ -149,10 +171,10 @@ def dessins_de_trop(limite: dict | None, places: dict[str, float]) -> dict[str, 
 
 
 def _le_plus(bas: float, haut: float, tient: Callable[[float], bool]) -> float:
-    """Le plus grand nombre de mots qui tient, à cinquante près, de ``bas`` (admis d'office) à ``haut``."""
+    """Le plus grand nombre de mots qui tient, de ``bas`` (admis d'office) à ``haut`` : à deux centièmes près, dix mots au moins."""
     if tient(haut):
         return haut
-    while haut - bas > 50:
+    while haut - bas > max(10, haut / 50):
         milieu = (bas + haut) / 2
         bas, haut = (milieu, haut) if tient(milieu) else (bas, milieu)
     return bas
@@ -163,28 +185,52 @@ def longueur_a_tenir(limite: dict | None, plan: list[dict] | None, compter: Comp
     le mémoire tienne dans ``limite``. None : pas de limite, ou elle est assez large pour ne rien changer."""
     if not limite:
         return None
-    tailles = _tailles(plan or _plan_habituel())
-    d_ordinaire = sum(tailles.values())
+    if not limite.get("fichiers") or not plan:
+        mots = _mots_a_tenir(limite, plan, compter)
+        return mots and Longueur(limite, mots)
+    mots, serre = {}, False
+    for fichier in limite["fichiers"]:                          # chacun a la sienne : la place de l'un ne sert pas à l'autre
+        siennes = [p for p in plan if (p.get("chapitre") or {}).get("id") in fichier["chapitres"]]
+        tenus = _mots_a_tenir(fichier, siennes, partial(compter, chapitres=fichier["chapitres"]), ouvre=not mots) if siennes and fichier["pages"] else None
+        serre = serre or tenus is not None
+        mots |= tenus or (_mots_au_large(siennes, ouvre=not mots) if siennes else {})
+    return Longueur(limite, mots) if serre else None
+
+
+def _mots_a_tenir(limite: dict, plan: list[dict] | None, compter: Compter, ouvre: bool = True) -> dict[str, tuple[int, int]] | None:
+    tailles = _Tailles(plan or _plan_habituel())
+    d_ordinaire = sum(tailles.pour(tailles.en_tout).values())
 
     def tient(total: float) -> bool:
-        mots = _partager(total, tailles)
-        return compter(_contenu(plan, lambda section: _remplissage(mots[section]))).comptees(limite["sans"]) <= limite["pages"]
+        mots = _partager(total, tailles, ouvre)
+        return compter(_contenu(plan, lambda section: _remplissage(mots.get(section, 0)))).comptees(limite["sans"]) <= limite["pages"]
 
     place = _le_plus(0, _A_L_AISE * d_ordinaire, tient)
     if place >= _A_L_AISE * d_ordinaire:
         return None
-    mots = _partager(min(place * _MARGE, _AU_LARGE * d_ordinaire), tailles)
-    return Longueur(limite, {section: _fourchette(n) for section, n in mots.items()})
+    mots = _partager(min(place * _MARGE, _AU_LARGE * d_ordinaire), tailles, ouvre)
+    return {section: _fourchette(n) for section, n in mots.items()}
+
+
+def _mots_au_large(plan: list[dict], ouvre: bool) -> dict[str, tuple[int, int]]:
+    tailles = _Tailles(plan)
+    return {section: _fourchette(n) for section, n in _partager(_AU_LARGE * sum(tailles.pour(tailles.en_tout).values()), tailles, ouvre).items()}
 
 
 def pour_refaire(longueur: Longueur, contenu: dict, partie: str, cle: str, compter: Compter) -> Longueur:
     """La même, pour une partie refaite dans un mémoire déjà écrit : la place que les autres lui laissent, à un tiers près de la sienne."""
-    section = f"{partie}.{cle}"
+    section, limite = f"{partie}.{cle}", longueur.limite
     prevus = longueur.mots[section][1]
+    if limite.get("fichiers"):
+        chapitre = next((chapitre_de(p) or {} for p in parties_suivies(contenu) or [] if cle_entiere(p) == section), {}).get("id")
+        limite = next(f for f in limite["fichiers"] if chapitre in f["chapitres"])
+        if not limite["pages"]:
+            return longueur
+        compter = partial(compter, chapitres=limite["chapitres"])
 
     def tient(mots: float) -> bool:
         essai = {**contenu, partie: {**(contenu.get(partie) or {}), cle: _remplissage(mots)}}
-        return compter(essai).comptees(longueur.limite["sans"]) <= longueur.limite["pages"]
+        return compter(essai).comptees(limite["sans"]) <= limite["pages"]
 
     mots = _le_plus(prevus * 2 / 3, prevus * 4 / 3, tient)
     return Longueur(longueur.limite, {**longueur.mots, section: _fourchette(int(mots) // 10 * 10)})

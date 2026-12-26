@@ -116,15 +116,16 @@ def contenu(**plus) -> dict:
 
 
 def lu(docx: bytes) -> list:
-    """Le document, dans l'ordre : le texte d'un paragraphe, la liste des cellules d'une rangée (ce qu'elles portent, tableaux compris)."""
+    """Le document, dans l'ordre : le texte d'un paragraphe, la liste des cellules d'une rangée (ce qu'elles portent, tableaux compris). Les espaces insécables s'y lisent
+    comme des espaces."""
     from docx.table import Table
     from docx.text.paragraph import Paragraph
     corps, sortie = Document(io.BytesIO(docx)), []
     for el in corps.element.body:
         if el.tag.endswith("}p"):
-            sortie.append(Paragraph(el, corps).text)
+            sortie.append(Paragraph(el, corps).text.replace("\u00a0", " "))
         elif el.tag.endswith("}tbl"):
             for rangee in Table(el, corps).rows:
-                sortie.append(["\n".join(Paragraph(p, corps).text for p in tc.iter() if p.tag.endswith("}p"))
+                sortie.append(["\n".join(Paragraph(p, corps).text for p in tc.iter() if p.tag.endswith("}p")).replace("\u00a0", " ")
                                for tc in dict.fromkeys(c._tc for c in rangee.cells)])
     return sortie

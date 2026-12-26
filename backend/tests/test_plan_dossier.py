@@ -124,6 +124,15 @@ def test_les_cadres_que_l_acheteur_donne_un_par_critere_font_un_seul_plan(client
     assert _sources(client) == ["Critère 2.docx"] * 2 + ["Critère 3.docx"] * 2
 
 
+def test_un_critere_qui_note_un_cadre_entier_est_dit_a_chacune_de_ses_parties(client, dossier):
+    for nom, texte in zip(("26-032 CRT.docx", "26-032 PAE.docx"), CRITERES.values()):
+        _piece(dossier, "cadre_reponse", nom, texte)
+    dossier.query(Project).one().criteres_jugement = [{"nom": "Zorglub quantique (PAE)", "poids": 10}, {"nom": "Prix", "poids": 90}]
+    dossier.commit()
+    servis = dict.fromkeys(p["chapitre"]["titre"] for p in _suivi(dossier) if p["criteres"])
+    assert list(servis) == CHAPITRES[2:] and _parties(_suivi(dossier)) == _a_l_ecran(client)
+
+
 @pytest.mark.parametrize("nom, tags", [("Critère 3.docx", ["1"]), ("Critère 3.xlsx", None)], ids=["celui du lot", "un tableur, remis à part"])
 def test_deux_cadres_qui_ne_vont_pas_ensemble_ne_font_pas_un_plan(dossier, nom, tags):
     _piece(dossier, "cadre_reponse", "Critère 2.docx", CRITERES["Critère 2.docx"], ["all"])

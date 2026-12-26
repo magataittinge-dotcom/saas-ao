@@ -25,7 +25,8 @@ TRAMES = {
     "attestation_visite": "attestation_visite_template", "dpgf": "dpgf_template", "bpu": "bpu_template", "dqe": "dqe_template",
     "dc4": "dc4_template",
 }
-TYPES_SUIVIS = frozenset({*TRAMES.values(), *TYPES, CADRE})        # une pièce de ces types change la liste
+PROPRE_AU_MARCHE = "autre"      # le type d'un formulaire que rien ne nomme d'avance (`services/formulaires_acheteur.py`)
+TYPES_SUIVIS = frozenset({*TRAMES.values(), *TYPES, CADRE, PROPRE_AU_MARCHE})        # une pièce de ces types change la liste
 _TABLEAUX = ("dpgf", "bpu", "dqe")
 VISITE = "attestation_visite"
 _CADRE_CITE = re.compile(r"\bcadres? de (?:reponses?|memoires?)\b|\bcrt\b")

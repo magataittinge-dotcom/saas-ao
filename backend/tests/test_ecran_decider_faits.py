@@ -375,6 +375,31 @@ def test_qualifelec_est_une_qualification_exigee():
     assert _point("qualifications", _exigence("Certificat Qualifelec exigé."), coffre=("autre x.pdf",), declares={"autre x.pdf": "Qualifelec"})["statut"] == "ok"
 
 
+def test_les_identifications_fntp_d_un_marche_de_voirie_se_disent():
+    """L'écran disait « Aucune qualification spécifique exigée » d'un règlement qui en souhaite treize."""
+    demande = _exigence("Qualifications FNTP : 321, 341, 342, 343, 3431, 511, 5142 ou certificats équivalents.")
+    assert ": FNTP 321/341/342/343 et 3 autres codes. Pas encore" in _point("qualifications", demande)["explication"]
+    deux = _exigence("Joindre la carte FNTP 341 et 5142.")
+    assert _point("qualifications", deux, coffre=("autre carte.pdf",), declares={"autre carte.pdf": "FNTP 341, 5142 Voirie"})["statut"] == "ok"
+    assert _point("qualifications", deux, coffre=("autre carte FNTP 341.pdf",))["statut"] == "warning"
+
+
+@pytest.mark.parametrize("nom, dite", [("Certificat Qualipaysage P120", True), ("Certification ISO 14001", True), ("Label Qualit'EnR", True),
+                                       ("Certificats de qualification professionnelle", False), ("Qualifications de l'entreprise (BTP)", False)])
+def test_un_certificat_que_nomme_une_piece_demandee_se_dit(nom, dite):
+    demande = _exigence("Joindre le justificatif demandé.")
+    demande.piece = {"type": "qualification", "nom": nom, "quand": "depot", "si": None}
+    point = _point("qualifications", demande)
+    assert (point["statut"] == "ko" and f": {nom}." in point["explication"]) if dite else point["statut"] == "ok"
+    assert _point("qualifications", demande, coffre=(f"autre {nom}.pdf",))["statut"] == "ok"
+
+
+def test_le_chiffre_d_affaires_du_sous_traitant_n_est_pas_celui_de_l_entreprise():
+    texte = "Joindre au DC4 le chiffre d'affaires du sous-traitant sur les trois derniers exercices."
+    assert _point("ca", _exigence(texte, "sous_traitance"))["source"] is None
+    assert _point("ca", _exigence(texte))["source"] is not None
+
+
 def test_la_plus_stricte_l_emporte_et_donne_la_source():
     point = _point("qualifications", _exigence("Qualibat 2112 ou équivalent."), _exigence("Conducteurs titulaires du CACES."), _exigence("Qualibat 2112 impérative."))
     assert point["statut"] == "ko" and re.search(r": (Qualibat 2112, CACES|CACES, Qualibat 2112)\.", point["explication"])

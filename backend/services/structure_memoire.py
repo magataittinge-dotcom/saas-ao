@@ -111,12 +111,14 @@ def parties_par_chapitres(contenu: Any) -> list[dict] | None:
 
 def plan_range(plan: list[dict]) -> dict:
     """Le plan suivi, tel qu'il se range avec le mémoire (``_plan``) : l'export, le sommaire et « Refaire » y lisent les titres, l'ordre et
-    les numéros, même si le plan du dossier change ensuite."""
+    les numéros, même si le plan du dossier change ensuite ; le sommaire, les sous-critères que chaque partie devait servir."""
     parties = []
     for p in plan:
         rangee = {k: p[k] for k in ("partie", "sous_cle", "titre")}
         if chapitre := chapitre_de(p):
             rangee.update(numero=p["numero"], chapitre={k: chapitre[k] for k in ("id", "titre", "numero")})
+        if criteres := [c["id"] for c in p.get("criteres") or () if c.get("id")]:
+            rangee["criteres"] = criteres
         parties.append(rangee)
     return {"parties": parties}
 

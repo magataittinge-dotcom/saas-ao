@@ -55,6 +55,15 @@ def _romain(lettres: str) -> int:
     return sum(-a if a < b else a for a, b in zip(v, v[1:]))
 
 
+INTITULE_MAX = 160             # lettres d'une ligne qui sert de titre sans numéro ni capitales
+
+
+def intitule_de_groupe(ligne: str, suivante: Iterable[Repere]) -> bool:
+    """« Thématiques : », au-dessus d'une liste dont les numéros (re)commencent à 1. `suivante` : ce qui ouvre la ligne d'après."""
+    return (ligne.endswith(":") and len(ligne) <= INTITULE_MAX and not reperes(ligne)[0]
+            and any(r.rang == 1 and r.ecrit == "1" for r in suivante))
+
+
 def reperes(ligne: str) -> tuple[list[Repere], str]:
     """Ce qui ouvre la ligne : ``(repères possibles, reste)``. « I. » se lit de deux façons (chiffre romain, lettre) : la
     suite de la liste tranche (``Niveaux``)."""

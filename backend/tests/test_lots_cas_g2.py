@@ -255,6 +255,32 @@ def test_allotissement_positif_et_negatif():
     assert LD.mentions_allotissement("Le marché est passé sans allotissement.") is False
 
 
+@pytest.mark.parametrize("phrase", [
+    "1.4 ALLOTISSEMENT\nCompte tenu de la nature des travaux, il n’est pas\nprévu de décomposition en lots.",
+    "Allotissement\tNON\t1.2", "Allotissement : sans objet", "Structure Lot unique",
+    "La consultation n’est pas décomposée en lots pour les motifs suivants :", "Les travaux ne sont pas divisés en plusieurs lots.",
+    "Les opérateurs économiques souhaitant candidater au lot unique de la consultation",
+])
+def test_un_dossier_qui_dit_n_avoir_pas_de_lots_n_appelle_pas_l_ia(phrase):
+    """La phrase est souvent dans une seule pièce ; les autres parlent de lots par habitude, l'acte d'engagement laisse un blanc à remplir."""
+    autres = {"CCTP.pdf": "Le titulaire du lot concerné fournit ses fiches. L'allotissement des végétaux est homogène.",
+              "AE.docx": "En cas d’allotissement, un formulaire par lot.\nau lot n°……. ou aux lots n°…………… (en cas d’allotissement) ;"}
+    assert LF.filet_necessaire({"CCAP.pdf": phrase, **autres}, [], None) is False
+    assert LF.filet_necessaire({"CCAP.pdf": "Les travaux sont décrits au CCTP.", **autres}, [], None) is True
+
+
+def test_un_marche_alloti_dont_une_piece_parle_de_lot_unique_garde_le_filet():
+    rc = "Le marché est alloti. Chaque lot fait l’objet d’un marché.\nLot Maçonnerie, lot Couverture"
+    assert LF.filet_necessaire({"RC.pdf": rc, "CCAP.pdf": "Marché non alloti."}, [], None) is True
+    assert LF.filet_necessaire({"RC.pdf": "Les prestations sont réparties en deux lots", "CCAP.pdf": "Lot unique"}, [], None) is True
+
+
+def test_un_acte_d_engagement_seul_ne_fait_pas_chercher_des_lots():
+    ae = ("En cas d’allotissement, un formulaire ATTRI1 peut être établi pour chaque lot.\n"
+          "à l’ensemble du marché public (en cas de non-allotissement) ;\nau lot n°……. ou aux lots n°…………… du marché public ;")
+    assert LF.filet_necessaire({"AE.docx": ae}, [], None) is False
+
+
 def test_une_tranche_mentionnee_avec_des_lots_ne_change_pas_les_lots():
     rc = "REGLEMENT DE LA CONSULTATION\nLot 1 : Maçonnerie (tranche ferme)\nLot 2 : Couverture\nTranche 3 : préau\n"
     assert ids(LD._detect_lots_from_rc_text(rc, "rc")) == ["lot1", "lot2"]

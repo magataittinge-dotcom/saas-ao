@@ -155,7 +155,7 @@ def test_une_ligne_qui_annonce_reste_avec_ce_qu_elle_annonce():
              "**Contrôles** :\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nPour finir :")
     doc = Document(io.BytesIO(build_memoire_docx({"partie_c": {"effectifs": texte}}, "AO", "Entreprise")))
     assert [p.text for p in doc.paragraphs if p.paragraph_format.keep_with_next and p.style.name == "Normal"
-            and p.text not in ("AO", "Présenté par")] == ["Nos engagements :", "Déposes (art. 1.1).", "Contrôles :"]
+            and p.text not in ("AO", "Présenté par")] == ["Nos engagements\u00a0:", "Déposes (art. 1.1).", "Contrôles\u00a0:"]
 
 
 def test_numerotation_repart_a_un_pour_chaque_liste():

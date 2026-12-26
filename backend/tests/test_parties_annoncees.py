@@ -11,7 +11,7 @@ import pytest
 
 from services import parties_annoncees as pa
 from services.document_processor import texte_docx
-from services.listes_texte import Texte, places_a_remplir, sans_etiquette, titre_et_consigne
+from services.listes_texte import Texte, intitule_de_groupe, places_a_remplir, reperes, sans_etiquette, titre_et_consigne
 from tests.annonces_memoire import ANNONCES, CADRES, PHRASES_SANS_CONTENU, SILENCES
 from tests.cadre_fabrique import ENVIRONNEMENT, PLACE, TECHNIQUE, cadre, cadre_par_critere
 
@@ -325,6 +325,95 @@ def test_un_texte_piege_est_lu_vite(motif, cadre):
 def test_un_texte_vide_ou_absent():
     assert pa.listes_du_memoire([{"texte": "", "source": {}}, {"texte": None}, {"texte": "", "cadre": True}]) == []
     assert not Texte("").unique(0, 0)
+
+
+# ── Un cadre sans numéro, ou dont les numéros recommencent ─────────────────────────
+
+NOTE_PAR_TITRE = """Cadre de réponse technique
+Les entreprises devront compléter ce mémoire (2 pages maximum sans les annexes)
+Valeur technique de l'offre (40 points) :
+Typologie d'intervention / moyens (5 points)
+• moyens humains affectés au chantier (avec CV)
+• moyens techniques envisagés
+Qualité d'intervention / matériaux (15 points)
+• présentation de la méthodologie envisagée
+• fiches techniques des produits
+Calendrier prévisionnel (20 points)
+planning détaillé envisagé, avec le phasage des travaux et les plans de circulation
+"""
+
+
+def test_un_cadre_dont_les_titres_portent_leurs_points():
+    """Vu : les puces étaient prises pour les chapitres, et le sous-critère le plus noté, sans puce, disparaissait du plan."""
+    [liste] = _listes(NOTE_PAR_TITRE, cadre=True)
+    assert [(p["libelle"], [x["libelle"] for x in p["sous"]]) for p in liste["parties"]] == [
+        ("Typologie d'intervention / moyens", ["Moyens humains affectés au chantier (avec CV)", "Moyens techniques envisagés"]),
+        ("Qualité d'intervention / matériaux", ["Présentation de la méthodologie envisagée", "Fiches techniques des produits"]),
+        ("Calendrier prévisionnel", [])]
+    assert liste["parties"][2]["details"].startswith("planning détaillé envisagé")
+
+
+def test_le_prix_note_parmi_les_titres_n_est_pas_du_memoire():
+    texte = NOTE_PAR_TITRE + "Prix des prestations (60 points)\nVoir la DPGF\n"
+    [liste] = _listes(texte, cadre=True)
+    assert [p["libelle"] for p in liste["parties"]][-1] == "Calendrier prévisionnel" and "DPGF" not in liste["parties"][-1]["details"]
+
+
+def test_un_cadre_numerote_garde_ses_numeros_meme_si_des_lignes_portent_des_points():
+    texte = "1. Moyens humains\nEncadrement (5 points)\nOuvriers (5 points)\n2. Méthodologie\n3. Planning\n"
+    assert [p["libelle"] for p in _listes(texte, cadre=True)[0]["parties"]] == ["Moyens humains", "Méthodologie", "Planning"]
+
+
+SOMMAIRE = """2 généralités :
+1- La propreté du chantier
+2- L'information des riverains
+5 thématiques abordées (une page maximum par thème) :
+1- Limiter les nuisances (acoustiques et visuelles)
+2- Gérer les déchets
+3- Limiter la consommation d'eau
+4- Limiter la pollution des sols
+5- Respect de la faune et la flore
+"""
+CORPS = """Généralités :
+1- La propreté du chantier :
+Par exemple favoriser le covoiturage
+2- L'information des riverains :
+Thématiques :
+1 - Méthodologie de votre entreprise pour limiter les nuisances (acoustiques et visuelles)
+2- Méthodologie de votre entreprise pour gérer les déchets :
+Compléter le schéma d'organisation et de gestion des déchets
+3- Méthodologie de votre entreprise pour limiter la consommation d'eau :
+4- Méthodologie de votre entreprise pour limiter la pollution des sols :
+5- Méthodologie mise en place pour protéger la faune et la flore :
+"""
+RUBRIQUES = ["La propreté du chantier", "L'information des riverains", "Méthodologie de votre entreprise pour limiter les nuisances (acoustiques et visuelles)",
+             "Méthodologie de votre entreprise pour gérer les déchets", "Méthodologie de votre entreprise pour limiter la consommation d'eau",
+             "Méthodologie de votre entreprise pour limiter la pollution des sols", "Méthodologie mise en place pour protéger la faune et la flore"]
+
+
+@pytest.mark.parametrize("ligne, suivante, dit", [
+    ("Thématiques :", "1 - Nuisances", True), ("Thématiques :", "1. Nuisances", True),
+    ("Thématiques :", "3 - Eau", False), ("Thématiques :", "- Eau", False), ("Thématiques :", "Eau", False), ("Thématiques", "1 - Nuisances", False),
+    ("2- L'information des riverains :", "1 - Nuisances", False), ("Décrire ci-après " + "toutes les mesures prises, " * 6 + "à savoir :", "1 - Eau", False),
+])
+def test_un_intitule_de_groupe(ligne, suivante, dit):
+    assert intitule_de_groupe(ligne, reperes(suivante)[0]) is dit
+
+
+@pytest.mark.parametrize("texte", [CORPS, SOMMAIRE + CORPS], ids=["sans sommaire", "avec sommaire"])
+def test_un_cadre_dont_les_numeros_recommencent_sous_chaque_intitule(texte):
+    """Vu : « La propreté du chantier » rangée sous « Respect de la faune et la flore », et les titres du sommaire pris pour ceux à remplir."""
+    [liste] = _listes(texte, cadre=True)
+    assert [p["libelle"] for p in liste["parties"]] == RUBRIQUES
+    assert not any(p["sous"] for p in liste["parties"])
+    assert [p["details"] for p in liste["parties"]][:2] == ["Par exemple favoriser le covoiturage", ""]
+
+
+def test_des_listes_numerotees_sous_les_rubriques_en_restent_les_sous_listes():
+    texte = ("1. Moyens humains\nL'entreprise précisera :\n1) l'encadrement du chantier\n2) les ouvriers et leurs qualifications\n"
+             "2. Méthodologie\nElle décrira :\n1) le phasage\n2) la sécurité des travaux\n3. Planning\nIl dira :\n1) les délais\n2) l'organisation\n")
+    parties = _listes(texte, cadre=True)[0]["parties"]
+    assert [p["libelle"] for p in parties] == ["Moyens humains", "Méthodologie", "Planning"]
 
 
 # ── Un cadre à deux colonnes : la question, et la case de la réponse ──────────────

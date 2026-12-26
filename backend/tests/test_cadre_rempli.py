@@ -39,7 +39,7 @@ def test_l_encadre_vide_sous_chaque_titre_recoit_le_chapitre():
     assert EFFECTIF in humains and MATERIEL in humains and "Nous suivons trois phases." not in humains
     assert "Nous suivons trois phases." in methode and "Piquetage" in methode
     assert [ligne for ligne in lignes if isinstance(ligne, str) and ligne] == [
-        "CADRE DE MÉMOIRE", CARTE, "Préambule", "Notre engagement.", "1. Moyens humains et matériels", "Décrire l'équipe.",
+        "CADRE DE MÉMOIRE", CARTE, "Notre engagement.", "1. Moyens humains et matériels", "Décrire l'équipe.",
         "2. Méthodologie d'exécution :", "Page à dater."]
 
 
@@ -101,8 +101,33 @@ def test_un_renvoi_garde_son_numero_quand_le_cadre_l_imprime_sinon_il_dit_le_tit
         "Voir partie 1, partie 1.1, partie 1.2 et partie 2.")
     dits = ("Voir partie « Moyens humains et matériels », partie « Équipe dédiée », partie « Matériel du chantier » et partie « Méthodologie d'exécution ».")
     assert _renvois("2.1 Moyens humains et matériels", "Équipe dédiée", vide, "Matériel du chantier", vide, "II.2 Méthodologie d'exécution", vide) == dits
-    # une partie que le cadre n'a pas s'écrit sous son titre et son numéro
-    assert "partie 1.2 et" in _renvois("Moyens humains et matériels", "Équipe dédiée", vide, "Méthodologie d'exécution", vide)
+    # une partie que le cadre n'a pas s'écrit sous son titre, avec son numéro quand le chapitre a le sien
+    assert "partie 1.2 et" in _renvois("1. Moyens humains et matériels", "Équipe dédiée", vide, "Méthodologie d'exécution", vide)
+    assert "partie « Matériel du chantier » et" in _renvois("Moyens humains et matériels", "Équipe dédiée", vide, "Méthodologie d'exécution", vide)
+
+
+@pytest.mark.parametrize("titres, sous_titres", [
+    (("1. Moyens humains et matériels", "2. Méthodologie d'exécution"), ["1.1 Équipe dédiée", "1.2 Matériel du chantier"]),
+    (("Moyens humains et matériels (5 points)", "Méthodologie d'exécution (15 points)"), ["Équipe dédiée", "Matériel du chantier"]),
+    (("2.1 Moyens humains et matériels", "2.2 Méthodologie d'exécution"), ["Équipe dédiée", "Matériel du chantier"]),     # ses numéros, pas les nôtres
+])
+def test_nos_sous_titres_n_ont_de_numero_que_sous_un_chapitre_qui_a_le_sien(titres, sous_titres):
+    lignes = lu(remplir(cadre(titres[0], "", titres[1], "")))
+    assert [l for l in lignes if isinstance(l, str) and l.endswith(("Équipe dédiée", "Matériel du chantier"))] == sous_titres
+
+
+@pytest.mark.parametrize("mots, titre", [(3, False), (60, False), (61, True)])
+def test_un_preambule_bref_vient_sans_titre_a_nous(mots, titre):
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", "", "2. Méthodologie d'exécution", ""), contenu(preambule=" ".join(["Engagement"] * mots))))
+    assert ("Préambule" in lignes) is titre and rang(lignes, "Engagement Engagement") < rang(lignes, "1. Moyens")
+
+
+@pytest.mark.parametrize("suivant, avant_l_intitule", [("1 - Méthodologie d'exécution", True), ("2 - Méthodologie d'exécution", False)])
+def test_la_reponse_ne_s_ecrit_pas_sous_l_intitule_du_groupe_suivant(suivant, avant_l_intitule):
+    """Vu sur un vrai cadre : « Généralités : » 1 et 2, « Thématiques : » 1 à 5, et la réponse du 2 sous « Thématiques : »."""
+    lignes = lu(remplir(cadre("Généralités :", "1 - Moyens humains et matériels", "", "Thématiques :", "", suivant, "")))
+    assert (rang(lignes, MATERIEL) < rang(lignes, "Thématiques")) is avant_l_intitule
+    assert rang(lignes, "Thématiques") < rang(lignes, suivant) < rang(lignes, "Nous suivons trois phases.")
 
 
 @pytest.mark.parametrize("blocs", [

@@ -7,7 +7,7 @@ public de l'IPTC, celui que lisent déjà les outils de contrôle. Elle ne nomme
 Des propriétés de fichier ne suivent pas un texte recopié : le filigrane que le fournisseur du modèle met dans les mots, à la
 rédaction, est la seconde couche. Pas de signature C2PA : elle nommerait le signataire et casserait à la première retouche.
 
-Le mémoire est marqué, et le cadre Excel qui en cite les titres. Dans les fiches de « Mon entreprise », l'IA n'a fait que relire les mots du client (exception de
+Le mémoire est marqué, le planning qui en est tiré, et le cadre Excel qui en cite les titres. Dans les fiches de « Mon entreprise », l'IA n'a fait que relire les mots du client (exception de
 l'article 50 : assistance à la mise en forme) ; l'analyse reste à l'écran.
 """
 import io

@@ -92,7 +92,7 @@ def test_une_limite_large_n_allonge_pas_le_memoire():
 def test_une_limite_intenable_laisse_a_chaque_partie_de_quoi_dire_quelque_chose(plan):
     """L'écran du plan prévient, et celui du mémoire dira de combien il dépasse."""
     longueur = _longueur(2, plan)
-    assert set(n for section, (_moins, n) in longueur.mots.items() if section != "preambule") == {40} and longueur.mots["preambule"] == (70, 80)
+    assert set(n for section, (_moins, n) in longueur.mots.items() if section != "preambule") == {40} and longueur.mots["preambule"] == (20, 30)
 
 
 def test_au_moins_et_au_plus_a_la_dizaine():
@@ -100,6 +100,65 @@ def test_au_moins_et_au_plus_a_la_dizaine():
     assert all(moins < plus <= 1.25 * moins + 10 and moins % 10 == plus % 10 == 0 for moins, plus in longueur.mots.values())
     assert longueur.mots["preambule"] == (180, 200)
     assert longueur.au_plus(["preambule", "partie_c.delai"]) == 200 + _plus(longueur, "partie_c.delai")
+
+
+# ── Une limite par fichier de l'acheteur ─────────────────────────────────────
+
+def _par_fichier(*pages):
+    """Méthodologie et moyens dans le premier fichier, planning dans le second."""
+    fichiers = [{**_limite(n), "nom": f"Annexe {k}", "chapitres": chapitres}
+                for k, (n, chapitres) in enumerate(zip(pages, (["c1", "c2"], ["c3"])), 1)]
+    return {**_limite(sum(n or 0 for n in pages)), "fichiers": fichiers}
+
+
+def _compter_un_fichier(contenu, chapitres=None):
+    ids = {p["chapitre"]["id"] for p in contenu["_plan"]["parties"]}
+    assert chapitres and ids <= set(chapitres), "chaque fichier se compte avec ses seuls chapitres"
+    return pages_du_memoire(contenu)
+
+
+def test_chaque_fichier_se_remplit_jusqu_a_sa_limite():
+    longueur = lr.longueur_a_tenir(_par_fichier(8, 4), _plan(), _compter_un_fichier)
+    seuls = [lr.longueur_a_tenir(_limite(8), _plan()[:5], pages_du_memoire).mots, lr._mots_a_tenir(_limite(4), _plan()[5:], pages_du_memoire, ouvre=False)]
+    assert longueur.mots == seuls[0] | seuls[1] and list(longueur.mots)[0] == "preambule" and longueur.limite["pages"] == 12
+
+
+def test_un_fichier_sans_limite_garde_une_longueur_ordinaire():
+    longueur = lr.longueur_a_tenir(_par_fichier(6, None), _plan(), _compter_un_fichier)
+    assert _plus(longueur, "partie_c.delai") > 450 and _plus(longueur, "partie_c.effectifs") < 200
+    assert lr.longueur_a_tenir(_par_fichier(None, 3), _plan(), _compter_un_fichier).mots.keys() == longueur.mots.keys()
+    assert lr.longueur_a_tenir(_par_fichier(60, None), _plan(), _compter_un_fichier) is None
+
+
+def test_un_chapitre_retire_du_plan_ne_laisse_pas_de_fichier_vide():
+    longueur = lr.longueur_a_tenir(_par_fichier(4, 4), _plan()[5:], _compter_un_fichier)
+    assert set(longueur.mots) == {"preambule", "partie_c.delai"}
+
+
+def test_une_partie_refaite_ne_prend_que_la_place_de_son_fichier():
+    plan, limite = _plan(), _par_fichier(8, 4)
+    longueur = lr.longueur_a_tenir(limite, plan, _compter_un_fichier)
+    vus = []
+
+    def compter(contenu, chapitres=None):
+        vus.append(chapitres)
+        return pages_du_memoire({**contenu, "_plan": plan_range([p for p in plan if p["chapitre"]["id"] in chapitres])})
+
+    refait = lr.pour_refaire(longueur, _ecrit(plan, longueur, 0.7), *CLE.split("."), compter)
+    assert _plus(refait, CLE) == int(_plus(longueur, CLE) * 4 / 3) // 10 * 10 and set(map(tuple, vus)) == {("c1", "c2")}
+    ouvert = lr.longueur_a_tenir(_par_fichier(8, None), plan, _compter_un_fichier)
+    assert lr.pour_refaire(ouvert, _ecrit(plan, ouvert), "partie_c", "delai", None) is ouvert
+
+
+def test_dans_un_cadre_les_dessins_n_ont_que_la_place_que_ses_lignes_laissent():
+    assert set(PLACES) - set(lr.dessins_de_trop(_limite(6), PLACES, 9.5)) == set(PLACES)
+    assert set(PLACES) - set(lr.dessins_de_trop(_limite(6), PLACES, 0.2)) == {"organigramme", "gantt"}
+
+
+def test_au_plus_court_chaque_partie_ecrite_a_encore_de_quoi_dire():
+    court = lr.au_plus_court({"preambule": "Notre engagement.", "partie_a": {"roles_missions": "Un long texte.", "vehicules": ""}, "partie_c": None, "_plan": 1})
+    assert court["preambule"] == "" and court["_plan"] == 1 and list(court["partie_a"]) == ["roles_missions"]
+    assert 40 <= len(court["partie_a"]["roles_missions"].split()) <= 70 and court["partie_b"] == court["partie_c"] == {}
 
 
 # ── Partager entre les parties ────────────────────────────────────────────────
@@ -119,21 +178,43 @@ def test_sans_ponderation_chaque_critere_compte_autant():
     assert _longueur(12, _plan(60, None, 10)).mots == _longueur(12, _plan()).mots
 
 
+def _d_ordinaire(plan):
+    tailles = lr._Tailles(plan)
+    return tailles.pour(tailles.en_tout)
+
+
+def test_en_deux_pages_les_points_decident_presque_seuls():
+    """Un planning noté 20 sur 40 n'y a pas la moitié des mots de la méthodologie parce qu'il en prend quatre fois moins dans vingt pages."""
+    plan = _plan(15, 5, 20)
+    large, court = _longueur(16, plan), _longueur(4, plan)
+    assert _plus(large, "partie_c.methodologie") > 2 * _plus(large, "partie_c.delai")
+    assert _plus(court, "partie_c.delai") > 1.5 * _plus(court, "partie_c.methodologie") and _plus(court, "partie_c.effectifs") == 40
+
+
+@pytest.mark.parametrize("plan", [_plan(15, 5, 20), _plan(1, 1, 98), _plan(None, None, None)])
+def test_plus_de_place_ne_retire_de_mots_a_aucune_partie(plan):
+    tailles = lr._Tailles(plan)
+    suivis = [lr._partager(total, tailles) for total in range(0, 3 * tailles.en_tout, 50)]
+    assert all(plus[cle] >= moins[cle] - 10 for moins, plus in zip(suivis, suivis[1:]) for cle in moins)
+
+
 def test_une_partie_tres_bien_notee_ne_se_delaie_pas():
-    tailles = lr._tailles(_plan(1, 1, 98))
+    tailles = _d_ordinaire(_plan(1, 1, 98))
     assert tailles["partie_c.delai"] == 1.5 * lr._D_ORDINAIRE["partie_c.delai"]
     assert all(lr._D_ORDINAIRE.get(cle, 500) / 2 <= taille for cle, taille in tailles.items())
 
 
 def test_sans_critere_les_tailles_d_un_memoire_ordinaire():
-    assert lr._tailles([_partie("partie_b.dechets"), _partie("partie_c.ajout_3")]) == {"partie_b.dechets": 300, "partie_c.ajout_3": 500}
+    plan = [_partie("partie_b.dechets"), _partie("partie_c.ajout_3")]
+    assert _d_ordinaire(plan) == {"partie_b.dechets": 300, "partie_c.ajout_3": 500}
+    assert lr._Tailles(plan).pour(80) == pytest.approx({"partie_b.dechets": 300, "partie_c.ajout_3": 500})
 
 
 def test_au_plan_habituel_les_points_vont_aux_parties_qui_servent_le_critere():
     """Y compris quand la méthodologie, qui touche à tout, sert le même : elle n'y prend pas plus qu'une partie ordinaire."""
     dechets = ("Gestion des déchets", 30)
-    tailles = lr._tailles([_partie("partie_b.dechets", None, "", dechets), _partie("partie_c.methodologie", None, "", dechets),
-                           _partie("partie_a.historique")])
+    tailles = _d_ordinaire([_partie("partie_b.dechets", None, "", dechets), _partie("partie_c.methodologie", None, "", dechets),
+                            _partie("partie_a.historique")])
     assert tailles["partie_b.dechets"] == 1.5 * 300 and tailles["partie_c.methodologie"] < 1800 and tailles["partie_a.historique"] == 60
 
 
@@ -233,3 +314,9 @@ def test_la_longueur_ne_garde_que_la_limite_et_les_mots():
     """Passée au fil qui rédige, base fermée : rien d'autre ne s'y accroche."""
     longueur = lr.longueur_a_tenir(_limite(12), _plan(), lambda contenu: SimpleNamespace(comptees=pages_du_memoire(contenu).comptees))
     assert vars(longueur).keys() == {"limite", "mots"}
+
+
+@pytest.mark.parametrize("place", [333, 640, 1_990, 7_777])
+def test_la_place_se_trouve_a_deux_centiemes_pres(place):
+    trouvee = lr._le_plus(0, 2.5 * place, lambda mots: mots <= place)
+    assert 0 <= place - trouvee <= max(10, 0.022 * place)

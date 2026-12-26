@@ -16,7 +16,7 @@ from services.structure_memoire import MODELE, numeroter
 from services.visuels.assemblage import construire_visuels
 
 # Les pages de mémoires tirés au sort (``_memoire``), relevées dans leurs PDF. Un rang impair porte des dessins.
-COMPTES = {16: 24, 17: 18, 37: 16, 75: 24, 87: 14, 94: 15, 102: 12}
+COMPTES = {16: 24, 17: 18, 37: 16, 75: 24, 87: 14, 94: 15, 102: 13}
 AVEC_LA_CARTE = {55: 22}
 LEGENDE = ("Situation de l'entreprise (siège : 12 rue des Tilleuls, 49000 Angers) et du chantier (4 place de la Mairie, 49120 Clairval). "
            "Distance à vol d'oiseau : 38 km. Source : IGN – Plan IGN v2 (Géoplateforme), extrait du 25/12/2026")

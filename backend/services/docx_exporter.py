@@ -26,7 +26,7 @@ from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
 from services.structure_memoire import Chapitre, Section, chapitres_du_memoire, texte_de
-from services.texte_libre import sans_controles
+from services.texte_libre import espaces_fr, sans_controles
 from services.visuels.texte import couper
 from services.visuels.texte import largeur as largeur_ecrite
 from services.visuels.word import inserer_svg_png, poser_image
@@ -230,19 +230,19 @@ def titre_du_marche(objet: str | None, lot_name: str | None, project_name: str) 
     return objet
 
 
-def poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str):
+def poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str, piece: str = "Mémoire technique"):
     """Propriétés du fichier (Fichier > Propriétés, titre du PDF) : au nom de l'entreprise, en français.
     Jamais « python-docx » ni la date du modèle (2013)."""
     from datetime import datetime, timezone
 
     cp = doc.core_properties
-    cp.title = " — ".join(x for x in ("Mémoire technique", titre, lot_name or "") if x)[:250]
+    cp.title = " — ".join(x for x in (piece, titre, lot_name or "") if x)[:250]
     cp.subject = (lot_name or "")[:250]
     cp.author = org_name
     cp.last_modified_by = org_name
     cp.comments = ""
     cp.keywords = ""
-    cp.category = "Mémoire technique"
+    cp.category = piece[:250]
     cp.language = "fr-FR"
     maintenant = datetime.now(timezone.utc).replace(microsecond=0)
     cp.created = maintenant
@@ -502,23 +502,23 @@ _CM_PAR_SIGNE = 0.21          # Calibri/Carlito 9,5 pt, gras compris (« À comp
 _MARGES_CELLULE_CM = 0.35     # 2 × 90 twips de marge de cellule + bordures
 
 
+def _imprimes(texte: str) -> list[tuple[str, bool]]:
+    """Ce qui s'imprime d'un texte, dans l'ordre : ses morceaux, et si l'entreprise a quelque chose à y compléter."""
+    position = 0
+    morceaux: list[tuple[str, bool]] = []
+    for m in _PASSAGE_RE.finditer(texte):
+        morceaux.append((texte[position:m.start()], False))
+        morceaux.append((f"À compléter : {m.group(1)}" if m.group(1) else "À compléter", True))
+        position = m.end()
+    morceaux.append((texte[position:], False))
+    propres = ((t.replace(_DEBUT_PASSAGE, "").replace(_FIN_PASSAGE, ""), a_completer) for t, a_completer in morceaux)
+    return [(espaces_fr(t), a_completer) for t, a_completer in propres if t]
+
+
 def _ajouter_segments(p, segments: list[md.Segment], *, taille: float | None = None,
                       couleur: RGBColor | None = None, gras: bool = False):
     for seg in segments:
-        position = 0
-        morceaux: list[tuple[str, bool]] = []
-        for m in _PASSAGE_RE.finditer(seg.texte):
-            if m.start() > position:
-                morceaux.append((seg.texte[position:m.start()], False))
-            libelle = m.group(1)
-            morceaux.append((f"À compléter : {libelle}" if libelle else "À compléter", True))
-            position = m.end()
-        if position < len(seg.texte):
-            morceaux.append((seg.texte[position:], False))
-        for texte, a_completer in morceaux:
-            texte = texte.replace(_DEBUT_PASSAGE, "").replace(_FIN_PASSAGE, "")
-            if not texte:
-                continue
+        for texte, a_completer in _imprimes(seg.texte):
             r = p.add_run(texte)
             if seg.gras or gras:
                 r.bold = True
@@ -578,7 +578,7 @@ def _rendre_liste(doc: Document, liste: md.Liste):
 
 
 def _texte_imprime(texte: str) -> str:
-    return _PASSAGE_RE.sub(lambda m: f"À compléter : {m.group(1)}" if m.group(1) else "À compléter", texte)
+    return "".join(morceau for morceau, _ in _imprimes(texte))
 
 
 def largeur_utile(doc: Document) -> float:
@@ -602,7 +602,7 @@ def _largeurs_colonnes(tableau: md.Tableau, utile: float = LARGEUR_UTILE_CM) -> 
         # Mission finale : jamais un mot coupé en deux (« À complé/ter », « Directio/n ») — la colonne est
         # au moins aussi large que son mot le plus long (borné : une adresse ou une référence très longue
         # peut, elle, passer à la ligne).
-        mot = max((len(m) for t in imprimes for m in t.split()), default=1)
+        mot = max((len(m) for t in imprimes for m in re.split(r"[ \t\n]+", t)), default=1)
         minimums.append(min(mot, 16) * _CM_PAR_SIGNE + _MARGES_CELLULE_CM)
     total = sum(poids)
     largeurs = [utile * w / total for w in poids]
@@ -764,8 +764,9 @@ def _changer_orientation(doc: Document, *, paysage: bool):
 
 
 def _en_portrait(doc: Document):
-    """À l'arrivée du bloc suivant, pas dès le dessin posé : un mémoire qui finit sur son planning finirait par une page blanche."""
-    if doc.sections[-1].orientation == WD_ORIENT.LANDSCAPE:
+    """À l'arrivée du bloc suivant, pas dès le dessin posé : un mémoire qui finit sur son planning finirait par une page blanche. Un document
+    couché dès sa première page le reste."""
+    if doc.sections[-1].orientation == WD_ORIENT.LANDSCAPE != doc.sections[0].orientation:
         _changer_orientation(doc, paysage=False)
 
 
@@ -810,11 +811,12 @@ def titre_imprime(niveau: int, texte: str) -> md.Titre:
     return md.Titre(niveau, [md.Segment(texte)])
 
 
-def derouler_preambule(content_json: dict[str, Any]) -> Iterator:
+def derouler_preambule(content_json: dict[str, Any], avec_titre: bool = True) -> Iterator:
     preambule = content_json.get("preambule", "")
     if preambule and preambule.strip():
         _SECTION.set("Préambule")
-        yield titre_imprime(1, "Préambule")
+        if avec_titre:
+            yield titre_imprime(1, "Préambule")
         yield from _blocs_du_texte(preambule, "Préambule", "Mémoire technique", niveau_base=1)
 
 
@@ -823,7 +825,7 @@ def a_un_contenu(content_json: dict[str, Any], section: Section, visuels: Sequen
 
 
 def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: Section, *, carte: bool, visuels: Sequence,
-                     avec_titre: bool = True) -> Iterator:
+                     avec_titre: bool = True, avec_numero: bool = True) -> Iterator:
     """Le titre d'une section, son texte, ses visuels. Rien si elle n'a ni texte ni visuel."""
     from services.visuels.modele import retirer_gabarits
 
@@ -833,7 +835,7 @@ def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: 
     ses_visuels = [v for v in visuels if v.section == (section.partie, section.cle)]
     _SECTION.set(section.intitule or chapitre.titre)
     if section.intitule and avec_titre:            # sinon le texte vient droit sous le titre du chapitre
-        yield titre_imprime(2, section.intitule)
+        yield titre_imprime(2, section.intitule if avec_numero else section.intitule.partition(" ")[2])
     avec_carte = carte and section.cle == _PARTIE_DE_LA_CARTE
     yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
                                niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)

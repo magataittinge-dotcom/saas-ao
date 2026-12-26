@@ -25,9 +25,9 @@ from services.docx_exporter import (
 from services.docx_sommaire import NIVEAU_MAX
 from services.visuels.texte import largeur
 
-_CM = 72 / 2.54
-_BAS = HAUTEUR_UTILE_CM * _CM + 0.05     # le bas et la droite de la page, à l'arrondi près
-_LARGEUR = LARGEUR_UTILE_CM * _CM + 0.03
+CM = 72 / 2.54
+_BAS = HAUTEUR_UTILE_CM * CM + 0.05     # le bas et la droite de la page, à l'arrondi près
+_LARGEUR = LARGEUR_UTILE_CM * CM + 0.03
 _RETRAIT = 18.0                 # d'un élément de liste, par niveau
 _FILET = 0.5                    # épaisseur des bordures d'un tableau
 _SOUS_L_IMAGE = 2.1             # une image est posée sur la ligne de base : le bas des lettres reste dessous
@@ -49,10 +49,11 @@ _MORCEAUX = re.compile(r"[ \t\n]+|[^ \t\n-]*-+(?!\d)|[^ \t\n-]+-*")        # une
 # Deux lettres que LibreOffice dessine d'un seul signe, plus étroit : ce qu'il gagne, en 2 048es de corps. C'est peu, mais une ligne sur
 # quatre cents se coupe un mot plus loin.
 _LIGATURES = {"tt": 73, "tf": 57, "ff": 55, "ft": 50, "ti": 15, "fi": 11, "fl": 11}
+_INSECABLE = 0.005      # une espace insécable se dessine à part, avec ce qu'elle arrondit : un vingtième de point pour un corps de 11
 
 
 def _mesurer(mot: str, gras: bool) -> float:
-    return largeur(mot, 1, gras) - sum(_LIGATURES.get(a + b, 0) for a, b in pairwise(mot)) / 2048
+    return largeur(mot, 1, gras) - sum(_LIGATURES.get(a + b, 0) for a, b in pairwise(mot)) / 2048 + _INSECABLE * mot.count("\u00a0")
 
 
 _mesurer_et_retenir = lru_cache(maxsize=20_000)(_mesurer)
@@ -63,7 +64,7 @@ def _mot(mot: str, gras: bool) -> float:
     return (_mesurer_et_retenir if len(mot) < 40 else _mesurer)(mot, gras)
 
 
-def _lignes(segments: Iterable[md.Segment], taille: float, place: float, gras: bool = False) -> int:
+def lignes_du_texte(segments: Iterable[md.Segment], taille: float, place: float, gras: bool = False) -> int:
     """Le nombre de lignes que prend ce texte, coupé entre les mots."""
     place /= taille
     lignes, x = 1, 0.0
@@ -81,7 +82,7 @@ def _lignes(segments: Iterable[md.Segment], taille: float, place: float, gras: b
 
 
 @dataclass
-class _Pave:
+class Pave:
     """Ce qui se pose d'un bloc : ses rangées, qu'une page ne coupe pas, et l'écart qu'il demande avant et après lui."""
     rangees: list[float]
     avant: float = 0.0
@@ -91,6 +92,7 @@ class _Pave:
     entete: bool = False        # la première rangée se répète en haut de chaque page (tableau)
     colle: bool = False         # ne quitte pas ce qui le suit (titre, « Nos engagements : »)
     a_part: bool = False        # seul sur une page en paysage ; la suite reprend sur une page neuve
+    rappel: float = 0.0         # ce que chaque page où il se poursuit remet d'abord en haut : l'en-tête d'un tableau posé rangée par rangée
 
     @property
     def debut(self) -> float:
@@ -104,36 +106,37 @@ class _Pave:
         return 0.0 if self.entete and k == 1 < len(self.rangees) - 1 else self.filet
 
 
-def _texte(lignes: int, apres: float, avant: float = 0.0) -> _Pave:
-    return _Pave([_ligne(TEXTE_PT)] * lignes, avant, apres, solidaires=2, filet=_dessous(TEXTE_PT))
+def _texte(lignes: int, apres: float, avant: float = 0.0) -> Pave:
+    return Pave([_ligne(TEXTE_PT)] * lignes, avant, apres, solidaires=2, filet=_dessous(TEXTE_PT))
 
 
-def _paves(blocs: Iterable[Any]) -> Iterator[_Pave]:
+def paves(blocs: Iterable[Any], place: float = _LARGEUR) -> Iterator[Pave]:
+    """Chaque bloc de l'export, tel qu'il se pose sur `place` points de large."""
     for bloc, la_suite in md.deux_a_deux(blocs):
         if isinstance(bloc, md.Titre):
             taille, avant, apres = TITRES[bloc.niveau]
-            lignes = _lignes(bloc.segments, taille, _LARGEUR, gras=True)
-            yield _Pave([_ligne(taille)] * lignes, avant, apres, filet=_dessous(taille), colle=True)
+            lignes = lignes_du_texte(bloc.segments, taille, place, gras=True)
+            yield Pave([_ligne(taille)] * lignes, avant, apres, filet=_dessous(taille), colle=True)
         elif isinstance(bloc, md.Paragraphe):
-            yield replace(_texte(_lignes(bloc.segments, TEXTE_PT, _LARGEUR), 4), colle=md.annonce(bloc, la_suite))
+            yield replace(_texte(lignes_du_texte(bloc.segments, TEXTE_PT, place), 4), colle=md.annonce(bloc, la_suite))
         elif isinstance(bloc, md.Liste):
             for element, suivant in zip_longest(bloc.elements, bloc.elements[1:]):
-                n = _lignes(element.segments, TEXTE_PT, _LARGEUR - _RETRAIT * (element.profondeur + 1))
+                n = lignes_du_texte(element.segments, TEXTE_PT, place - _RETRAIT * (element.profondeur + 1))
                 serre = suivant is not None and suivant.profondeur == element.profondeur
                 yield _texte(n, 0 if serre else 2)
         elif isinstance(bloc, md.Tableau):
-            yield from _tableau(bloc)
+            yield from _tableau(bloc, place)
         elif bloc == CARTE:
-            yield _dessin(LARGEUR_CARTE_CM * _CM / 2, 2)
+            yield _dessin(LARGEUR_CARTE_CM * CM / 2, 2)
         elif bloc.tableau:
-            yield from _tableau_natif(bloc.tableau, bloc.legende)
+            yield from _tableau_natif(bloc.tableau, bloc.legende, place)
         else:
-            yield _dessin(bloc.largeur_cm * _CM * _hauteur_sur_largeur(bloc.svg), _lignes([md.Segment(bloc.legende)], 9, _LARGEUR), bloc.paysage)
+            yield _dessin(bloc.largeur_cm * CM * _hauteur_sur_largeur(bloc.svg), lignes_du_texte([md.Segment(bloc.legende)], 9, place), bloc.paysage)
 
 
-def _dessin(hauteur: float, legende: int, paysage: bool = False) -> _Pave:
+def _dessin(hauteur: float, legende: int, paysage: bool = False) -> Pave:
     """Une image et sa légende, que Word garde sur la même page."""
-    return _Pave([hauteur + _SOUS_L_IMAGE + 4 + legende * _ligne(9)], 8, 12, filet=_dessous(9), a_part=paysage)
+    return Pave([hauteur + _SOUS_L_IMAGE + 4 + legende * _ligne(9)], 8, 12, filet=_dessous(9), a_part=paysage)
 
 
 def _hauteur_sur_largeur(svg: str) -> float:
@@ -141,49 +144,54 @@ def _hauteur_sur_largeur(svg: str) -> float:
     return float(boite[2]) / float(boite[1])
 
 
-def _tableau_natif(tableau: dict, legende: str) -> Iterator[_Pave]:
+def _tableau_natif(tableau: dict, legende: str, place: float) -> Iterator[Pave]:
     """Le tableau des références : 9 points, la seconde ligne d'une cellule (le lot) en 8,5."""
-    places = [cm * _CM - 10 for cm in tableau["largeurs_cm"]]
+    places = [cm * CM - 10 for cm in tableau["largeurs_cm"]]
     rangees = []
     for k, cellules in enumerate([tableau["entetes"], *tableau["lignes"]]):
-        hauteurs = [sum(_lignes([md.Segment(t)], corps, place, gras=not k) * _ligne(corps)
+        hauteurs = [sum(lignes_du_texte([md.Segment(t)], corps, place, gras=not k) * _ligne(corps)
                         for t, corps in zip(str(cellule).split("\n"), (9, 8.5, 8.5))) for cellule, place in zip(cellules, places)]
         rangees.append(max(hauteurs) + 5.2 + _FILET)
     rangees[min(1, len(rangees) - 1)] += 1                          # le trait sous l'en-tête est plus épais
-    yield _Pave(rangees, entete=True, filet=_FILET)
-    yield _Pave([_ligne(9)] * _lignes([md.Segment(legende)], 9, _LARGEUR), 4 + _FILET, 12, filet=_dessous(9))
+    yield Pave(rangees, entete=True, filet=_FILET)
+    yield Pave([_ligne(9)] * lignes_du_texte([md.Segment(legende)], 9, place), 4 + _FILET, 12, filet=_dessous(9))
 
 
-def _tableau(tableau: md.Tableau) -> Iterator[_Pave]:
-    places = [cm * _CM - 9 for cm in _largeurs_colonnes(tableau)]
+def _tableau(tableau: md.Tableau, place: float) -> Iterator[Pave]:
+    places = [cm * CM - 9 for cm in _largeurs_colonnes(tableau, place / CM)]
     rangees = []
     for k, cellules in enumerate([tableau.entetes, *tableau.lignes]):
-        n = max((_lignes(c, TEXTE_TABLEAU_PT, place, gras=not k) for c, place in zip(cellules, places)), default=1)
+        n = max((lignes_du_texte(c, TEXTE_TABLEAU_PT, place, gras=not k) for c, place in zip(cellules, places)), default=1)
         rangees.append(n * _ligne(TEXTE_TABLEAU_PT, 100) + 5 + _FILET)
     rangees[min(1, len(rangees) - 1)] += _FILET
-    yield _Pave(rangees, entete=True, filet=_FILET)
+    yield Pave(rangees, entete=True, filet=_FILET)
     yield _texte(1, 2, avant=_FILET)                                # la ligne vide que l'export pose sous un tableau
 
 
-def _lignes_du_sommaire(titres: Iterable[md.Titre]) -> Iterator[_Pave]:
+def _lignes_du_sommaire(titres: Iterable[md.Titre]) -> Iterator[Pave]:
     """« Sommaire », puis un titre par ligne, son numéro de page au bout (``docx_sommaire``)."""
-    yield _Pave([_ligne(18)], 0, 12)
+    yield Pave([_ligne(18)], 0, 12)
     for titre in titres:
         partie = titre.niveau == 1
-        n = _lignes([*titre.segments, md.Segment("00")], TEXTE_PT, _LARGEUR - (0 if partie else 0.6 * _CM), gras=partie)
+        n = lignes_du_texte([*titre.segments, md.Segment("00")], TEXTE_PT, _LARGEUR - (0 if partie else 0.6 * CM), gras=partie)
         yield _texte(n, 2, avant=6 if partie else 0)
 
 
-class _Document:
+class Document:
     """Les pages qui se remplissent."""
 
-    def __init__(self) -> None:
+    def __init__(self, bas: float = _BAS) -> None:
+        self.bas = bas
         self.page, self.y = 1, 0.0
         self.ecart = 0.0        # celui que demande le dernier bloc posé
         self.neuve = True       # rien n'est encore posé : le premier bloc suit un saut de page, son écart compte
         self.tournee = False    # la page en cours est en paysage : ce qui suit en ouvre une autre
 
-    def poser(self, pave: _Pave) -> None:
+    def tourner(self) -> None:
+        """Un saut de page."""
+        self.page, self.y, self.ecart, self.neuve = self.page + 1, 0.0, 0.0, True
+
+    def poser(self, pave: Pave) -> None:
         self.page += pave.a_part or self.tournee
         self.tournee = pave.a_part
         if pave.a_part:
@@ -192,10 +200,10 @@ class _Document:
         if self.y or self.neuve:
             self.y += max(self.ecart, pave.avant)
         self.neuve = False
-        rangees, entete = pave.rangees, pave.rangees[0] if pave.entete else 0.0
+        rangees, entete = pave.rangees, pave.rangees[0] if pave.entete else pave.rappel
         while rangees:
             tiennent, bas, deja = 0, self.y, len(pave.rangees) - len(rangees)
-            while tiennent < len(rangees) and bas + rangees[tiennent] + pave.sous(deja + tiennent) <= _BAS:
+            while tiennent < len(rangees) and bas + rangees[tiennent] + pave.sous(deja + tiennent) <= self.bas:
                 bas += rangees[tiennent]
                 tiennent += 1
             if 0 < len(rangees) - tiennent < pave.solidaires:
@@ -208,9 +216,9 @@ class _Document:
                 self.page, self.y = self.page + 1, entete
         self.ecart = pave.apres
 
-    def ajouter(self, paves: Iterable[_Pave]) -> None:
-        groupe: list[_Pave] = []
-        for pave in paves:
+    def ajouter(self, poses: Iterable[Pave]) -> None:
+        groupe: list[Pave] = []
+        for pave in poses:
             groupe.append(pave)
             if pave.colle:
                 continue
@@ -218,8 +226,8 @@ class _Document:
             for p in groupe:
                 besoin += max(ecart, p.avant) + p.debut
                 ecart = p.apres
-            if self.y and not pave.a_part and self.y + besoin + pave.sous(1) > _BAS:
-                self.page, self.y, self.ecart = self.page + 1, 0.0, 0.0
+            if self.y and not pave.a_part and self.y + besoin + pave.sous(1) > self.bas:
+                self.page, self.y, self.ecart = self.page + 1, groupe[0].rappel, 0.0
             for p in groupe:
                 self.poser(p)
             groupe = []
@@ -229,8 +237,8 @@ class _Document:
 
 def part_de_page(dessin: Any) -> float:
     """La place que prend un dessin : un ``Visuel``, ou ``CARTE``. En paysage, une page entière."""
-    paves = list(_paves([dessin]))
-    return 1.0 if any(p.a_part for p in paves) else sum(p.avant + sum(p.rangees) + p.apres for p in paves) / _BAS
+    poses = list(paves([dessin]))
+    return 1.0 if any(p.a_part for p in poses) else sum(p.avant + sum(p.rangees) + p.apres for p in poses) / _BAS
 
 
 class Pages(NamedTuple):
@@ -252,7 +260,7 @@ def pages_du_memoire(contenu: dict[str, Any], *, carte: bool = False, visuels: I
     blocs = list(derouler(contenu, carte=carte, visuels=tuple(visuels)))
     if not blocs:
         return Pages(0, 0)
-    sommaire, corps = _Document(), _Document()
+    sommaire, corps = Document(), Document()
     sommaire.ajouter(_lignes_du_sommaire(b for b in blocs if isinstance(b, md.Titre) and b.niveau <= NIVEAU_MAX))
-    corps.ajouter(_paves(blocs))
+    corps.ajouter(paves(blocs))
     return Pages(sommaire.page, corps.page)

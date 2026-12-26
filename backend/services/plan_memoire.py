@@ -16,6 +16,7 @@ l'acheteur (``services/plan_chapitres.py``).
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from services.memoire_criteres import (
@@ -145,10 +146,10 @@ def chapitre_proche(plan: list[dict], racines: frozenset[str]) -> str | None:
     return meilleur if notes[meilleur] else methode
 
 
-def rattacher_criteres(plan: list[dict], criteres: Any) -> dict:
+def rattacher_criteres(plan: list[dict], criteres: Any, attendues: Iterable[dict] = ()) -> dict:
     """Pour chaque partie GARDÉE, les sous-critères hors prix qu'elle sert, et ceux qu'aucune partie gardée ne sert. Un sous-critère général
-    (aucun mot précis) n'est pas compté, comme dans le mémoire rédigé."""
-    servent = qui_servent([p for p in plan if not p.get("retiree")])
+    (aucun mot précis) n'est pas compté, comme dans le mémoire rédigé. ``attendues`` : ce que le dossier demande (`parties_annoncees`)."""
+    servent = qui_servent([p for p in plan if not p.get("retiree")], attendues)
     par_partie: dict[str, list[dict]] = {}
     a_couvrir, total, servis = [], 0, 0
     for critere, nom, poids in unites_precises(criteres):
@@ -277,7 +278,7 @@ def _dite(demande: dict | None) -> dict | None:
 def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: dict | None) -> dict:
     """Le plan enrichi pour l'écran : sous-critères servis par partie, parties et chapitres annoncés par le dossier (avec leur
     source), « À couvrir », résumé. Tout est recalculé ; rien de cela n'est enregistré."""
-    rattachement = rattacher_criteres(plan, criteres)
+    rattachement = rattacher_criteres(plan, criteres, attendues)
     par_id, annoncees = demandes(plan, attendues)
     parties = []
     for p in plan:

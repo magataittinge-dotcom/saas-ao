@@ -327,12 +327,15 @@ _NOM_D_ASSURANCE = re.compile(r"\b(?:assurances?|attestations?|garanties?|police
 
 
 def _assurances(demandees: list[str]) -> list[str]:
-    """Sans doublon : le nom seul (« Décennale ») cède à la même assurance dite avec ses montants, ou par son nom entier, dans une autre pièce."""
+    """Sans doublon : le nom seul (« Décennale ») cède à la même assurance dite avec ses montants, ou par son nom entier, dans une autre pièce,
+    et une phrase à celle qui la contient (« Dommages corporels sans limite »)."""
     uniques = {" ".join(a.lower().split()): a for a in demandees}
     genres = {cle: {g for g, motif in _ASSURANCES.items() if motif.search(cle)} for cle in uniques}
     gardees: set[str] = set()
     for cle in sorted(uniques, key=lambda c: (not _NOM_D_ASSURANCE.sub("", c), -len(c))):       # les plus précises d'abord
         deja = set().union(*(genres[g] for g in gardees))
+        if not genres[cle] and any(cle in g for g in gardees):
+            continue
         if _NOM_D_ASSURANCE.sub("", cle) or not genres[cle] or genres[cle] - deja:
             gardees.add(cle)
     return [a for cle, a in uniques.items() if cle in gardees]

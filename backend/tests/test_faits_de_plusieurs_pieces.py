@@ -63,6 +63,9 @@ def _fait(nom, *valeurs) -> list[dict]:
      {"assurances_specifiques": ["Responsabilité civile", "Responsabilité civile décennale"]}),
     (_fait("assurances_specifiques", ["RC de 5 M€"], ["Assurances RC et décennale", "Tous risques chantier"]),
      {"assurances_specifiques": ["RC de 5 M€", "Assurances RC et décennale", "Tous risques chantier"]}),
+    # une phrase cède à celle qui la contient
+    (_fait("assurances_specifiques", ["Dommages corporels sans limite"], ["Couverture de toutes les prestations, dommages corporels sans limite", "Couverture de toutes les prestations"]),
+     {"assurances_specifiques": ["Couverture de toutes les prestations, dommages corporels sans limite"]}),
     ([{"objet": "École"}, {}, None], {"objet": "École"}), ([], {}),
 ])
 def test_une_piece_qui_ne_dit_rien_d_un_fait_n_en_cache_aucune_autre(lus, attendu):

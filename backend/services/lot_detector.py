@@ -1039,18 +1039,28 @@ def extract_announced_from_docs(documents) -> Optional[int]:
     return None
 
 
-# « n'est pas alloti », « marché non alloti », « sans allotissement » : le marché
-# n'est PAS alloti. Un seul mot (au plus) sépare la négation du verbe.
-_ALLOTISSEMENT_NIE = re.compile(r"\b(?:non|pas|sans|aucun)\s+(?:\w+\s+)?allot\w+")
+# « En cas d'allotissement », « en cas de non-allotissement » : les formulaires du ministère prévoient les deux, ils ne disent rien du marché.
+_ALLOTISSEMENT_EN_CAS = re.compile(r"\ben\s+cas\s+d(?:'|e\s+)(?:non[\s-]+)?allot\w+")
+# « n'est pas alloti », « il n'est pas prévu de décomposition en lots », « Allotissement : NON », « lot unique » : le marché n'a pas de lots.
+_ALLOTISSEMENT_NIE = re.compile(
+    r"\b(?:non|pas|sans|aucun)[\s-]+(?:\w+\s+)?allot\w+"
+    r"|\b(?:pas|sans|aucune?)\s+(?:\w+\s+){0,3}(?:decompo|divis|decoup|repart|scind|separ|fractionn)\w*\s+en\s+(?:\w+\s+)?lots?\b"
+    r"|\ballotissement\s*[:\-]?\s*(?:non|neant|sans\s+objet)\b"
+    r"|(?<!pas passe en )(?<!pas en )(?<!pas un )\blot\s+unique\b")
+_ALLOTISSEMENT_AFFIRME = re.compile(rf"\b(?:est|sont)\s+(?:\w+\s+)?allot\w+|\blots?\s+suivants\b|\ben\s+{_COMBIEN}\s+lots?\b")
+# « au lot n°…… » : un blanc à remplir, pas un lot.
+_LOT_CITE = re.compile(r"\ballot\w+|\blots?\s+(?:\d|n\s*°(?!\s*[.…_]))")
 
 
 def mentions_allotissement(text: str) -> bool:
     """Le texte parle-t-il d'un marché alloti ? (déclencheur du filet si 0 lot)
-    Un marché « non alloti » ou « lot unique » n'en parle pas : pas d'appel IA."""
+    Un dossier qui dit n'avoir pas de lots n'en parle pas, même sous un titre « Allotissement » : pas d'appel IA. Se demande au dossier
+    entier : la phrase qui le dit est souvent dans une seule de ses pièces."""
     if not text:
         return False
-    norm = _ALLOTISSEMENT_NIE.sub(" ", _normalize(text.replace("’", "'")))
-    return bool(re.search(rf'\ballot\w+|\blots?\s+(?:n\s*°|\d|suivants)\b|\ben\s+{_COMBIEN}\s+lots?\b', norm))
+    norm = _ALLOTISSEMENT_EN_CAS.sub(" ", _normalize(text.replace("’", "'")))
+    reste, nie = _ALLOTISSEMENT_NIE.subn(" ", norm)
+    return bool(_ALLOTISSEMENT_AFFIRME.search(reste) or (not nie and _LOT_CITE.search(reste)))
 
 
 # ─── Class interface ──────────────────────────────────────────────────────────

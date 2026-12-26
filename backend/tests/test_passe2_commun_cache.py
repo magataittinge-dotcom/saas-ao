@@ -44,6 +44,7 @@ def test_specification_separe_le_commun_du_propre_au_lot():
             _Piece("CCTP lot 05.pdf", ["5"], "CCTP-LOT-5 " * 10)]
     lot5 = _build_lot_spec(docs, "lot5", {"lot5": "Lot 05"})
     lot9 = _build_lot_spec(docs, "lot9", {"lot9": "Lot 09"})
+    assert lot5["etape"] == "Analyse des pièces techniques — Lot 05" and _build_lot_spec(docs, None, {})["etape"] == "Analyse des pièces techniques"
     assert "PRESCRIPTIONS-COMMUNES" in lot5["pass2_commun"]
     assert lot5["pass2_commun"] == lot9["pass2_commun"]          # identique pour tous les lots
     assert "PRESCRIPTIONS-COMMUNES" not in (lot5["pass2_text"] or "")

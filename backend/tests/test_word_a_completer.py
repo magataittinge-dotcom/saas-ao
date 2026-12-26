@@ -60,7 +60,7 @@ def _runs_surlignes(doc: Document) -> list[str]:
         for ligne in t.rows:
             for c in ligne.cells:
                 runs.extend(r for p in c.paragraphs for r in p.runs)
-    return [r.text for r in runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW]
+    return [r.text.replace("\u00a0", " ") for r in runs if r.font.highlight_color == WD_COLOR_INDEX.YELLOW]
 
 
 def test_le_prompt_ne_demande_plus_les_deux_textes_d_instruction():

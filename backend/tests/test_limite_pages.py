@@ -4,7 +4,7 @@ import time
 import pytest
 
 from services.exigences_memoire import est_contenu_technique, relier_exigences
-from services.limite_pages import MAX_EXTRAIT, depassement, limite_de_pages
+from services.limite_pages import MAX_EXTRAIT, depassement, limite_de_pages, limite_retenue, sans_fichiers
 
 GARDE, SOMMAIRE, ANNEXES = "garde", "sommaire", "annexes"
 
@@ -213,6 +213,59 @@ def test_le_premier_texte_qui_en_donne_une_l_emporte_et_se_cite():
     ])
     assert lue["pages"] == 20
     assert lue["source"] == {"document": "RC.pdf", "page": None, "extrait": "Le mémoire technique est limité à 20 pages."}
+
+
+# ── Une limite par fichier à remplir ──────────────────────────────────────────
+
+CADRE_2, CADRE_3, RC = "Annexe 2.docx", "Annexe 3.odt", "RC.pdf"
+FICHIERS = [(CADRE_2, ["c1", "c2"]), (CADRE_3, ["c3"])]
+
+
+def _texte(document, texte, **plus):
+    return {"texte": texte, "source": {"type": "champ", "document": document, "page": None}, "cadre": document != RC, **plus}
+
+
+def test_chaque_cadre_a_remplir_garde_sa_limite():
+    textes = [_texte(CADRE_2, "Ce mémoire technique est limité à 2 pages, hors annexes."), _texte(CADRE_3, "Ce document est limité à 12 pages."),
+              _texte(RC, "Le mémoire technique est limité à 40 pages.")]
+    limite = limite_de_pages(textes, None, FICHIERS)
+    assert limite["pages"] == 14 and limite["precision"] == "2 dans «\u00a0Annexe 2\u00a0», hors annexes, et 12 dans «\u00a0Annexe 3\u00a0»"
+    assert limite["source"]["document"] == CADRE_2 and [(f["nom"], f["chapitres"], f["pages"], f["sans"]) for f in limite["fichiers"]] == [
+        ("Annexe 2", ["c1", "c2"], 2, [ANNEXES]), ("Annexe 3", ["c3"], 12, [])]
+    assert depassement(3, limite["fichiers"][0]) == "3 pages pour 2 au plus dans «\u00a0Annexe 2\u00a0», hors annexes"
+    assert "fichiers" not in limite_de_pages(textes) and "fichiers" not in limite_de_pages(textes, None, FICHIERS[:1])
+
+
+def test_un_cadre_qui_ne_dit_rien_n_en_a_pas():
+    limite = limite_de_pages([_texte(CADRE_3, "1. Déchets"), _texte(CADRE_2, "Le mémoire technique est limité à 5 pages.")], None, FICHIERS)
+    assert limite["pages"] == 5 and limite["precision"] == "5 dans «\u00a0Annexe 2\u00a0»" and [f["pages"] for f in limite["fichiers"]] == [5, None]
+    assert depassement(90, limite["fichiers"][1]) is None
+
+
+def test_un_additif_ou_le_reglement_limite_le_tout():
+    for document, *suite in ((RC, _texte(CADRE_2, "Le mémoire technique est limité à 2 pages.")), (RC, _texte(CADRE_3, "1. Déchets"))):
+        limite = limite_de_pages([_texte(document, "Le mémoire technique est limité à 40 pages."), *suite], None, FICHIERS)
+        assert limite["pages"] == 40 and "fichiers" not in limite
+
+
+def test_la_longueur_que_l_entreprise_choisit_vaut_pour_le_tout():
+    limite = limite_de_pages([_texte(CADRE_2, "Le mémoire technique est limité à 2 pages, hors annexes.")], None, FICHIERS)
+    choisie = limite_retenue(limite, {"pages": 6, "dossier": 2})
+    assert choisie == {"pages": 6, "sans": [], "avec": [], "precision": "", "conseil": False, "source": None}
+    assert sans_fichiers(limite) == {cle: valeur for cle, valeur in limite.items() if cle != "fichiers"} and sans_fichiers(None) is None
+
+
+@pytest.mark.parametrize("phrase, pages", [
+    ("Ce plan d’actions environnementales (PAE) sera rédigé par l’entreprise (2 pages maximum) et annexé à son dossier.", 2),
+    ("Le présent plan d'actions environnementales ne dépassera pas 8 pages.", 8),
+    ("Un plan d'actions environnementales de 2 pages maximum est attendu.", None),              # un autre, peut-être
+    ("Ce planning d'exécution ne dépassera pas 2 pages.", None),
+    ("Ce plan d'actions environnementales : 2 pages maximum par thème.", None),
+    ("Ce plan de prévention des risques est limité à 3 pages.", None),
+])
+def test_un_cadre_se_nomme_par_son_titre(phrase, pages):
+    texte = f"Ville inventée\nPlan d’actions environnementales\nMarché de travaux\n{phrase}\n1. Déchets"
+    assert _pages(texte, cadre=True) == pages and _pages(texte) is None
 
 
 def test_le_passage_deja_cite_par_l_analyse_est_garde():

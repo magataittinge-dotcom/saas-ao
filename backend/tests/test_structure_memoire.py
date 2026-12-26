@@ -80,6 +80,10 @@ def test_le_plan_se_range_sans_les_mots_de_l_acheteur_ni_les_fiches():
     assert {k for p in range_["parties"] for k in p} == {"partie", "sous_cle", "titre", "numero", "chapitre"}
     ecrit = json.loads(json.dumps(range_))
     assert _titres_word(_contenu(_plan=ecrit)) == _titres_word(_contenu())
+    # les sous-critères que chaque partie devait servir, par leur seul identifiant
+    note = {"id": "crit_1", "nom": "Moyens humains", "poids": 10}
+    assert [p.get("criteres") for p in sm.plan_range([{**p, "criteres": [note] if i else []} for i, p in enumerate(_du_dossier(_parties())[:3])])[
+        "parties"]] == [None, ["crit_1"], ["crit_1"]]
     # au plan habituel : ni chapitre ni numéro
     assert sm.plan_range([{"partie": "partie_c", "sous_cle": "delai", "titre": "Délais", "ajout": False, "lignes": ["Quatre mois."]}]) == {
         "parties": [{"partie": "partie_c", "sous_cle": "delai", "titre": "Délais"}]}

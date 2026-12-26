@@ -23,7 +23,8 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from pathlib import PurePath
 from typing import Any
 
 from services.structure_memoire import MODELE, chapitre_de, parties_suivies, texte_utile
@@ -45,6 +46,9 @@ _MOTS_COURANTS = frozenset(
 
 # Deux mots de l'acheteur pour une même chose : « note établie suite à la reconnaissance du chantier », « visite sur site ».
 _MEMES = {"reconnaissance": "visite"}
+
+# « (PAE) » : le sigle que l'acheteur donne à la pièce qu'il note
+_SIGLE = re.compile(r"\(\s*([A-Z]{3,6})\s*\)")
 
 _PRIX = ("prix", "cout", "tarif", "financ", "chiffr", "montant", "budget", "redevance")
 
@@ -107,6 +111,8 @@ _THEMES: dict[str, frozenset[str]] = {k: _racines(v) for k, v in {
     "partie_c.delai": "delai calendrier planning duree semaine jalon livraison",
 }.items()}
 
+
+_ECRITE = 10                   # mots (utiles) d'une partie qui répond : « Bonjour. » n'est pas un calendrier
 
 _TITRES = {f"{partie}.{cle}": titre for partie, sections in MODELE.items() for cle, titre in sections}
 
@@ -188,6 +194,18 @@ def _parties_des_chapitres(contenu: Any) -> dict[str, list[str]]:
     return chapitres
 
 
+def _parties_prevues(contenu: Any, comptes: dict[str, Counter]) -> dict[str, list[str]]:
+    """Les parties que le plan suivi destinait à chaque sous-critère (`plan_range`), par identifiant : celles que quelques lignes au moins
+    remplissent. Un calendrier en tableau répond à « Calendrier prévisionnel » sans en redire les mots."""
+    prevues: dict[str, list[str]] = {}
+    for p in parties_suivies(contenu) or ():
+        cle, criteres = f"{p['partie']}.{p['sous_cle']}", p.get("criteres")
+        if isinstance(criteres, list) and sum(comptes.get(cle, Counter()).values()) >= _ECRITE:
+            for critere in filter(lambda c: isinstance(c, str), criteres):
+                prevues.setdefault(critere, []).append(cle)
+    return prevues
+
+
 def _sections_du_sous_critere(racines: frozenset[str], comptes: dict[str, Counter],
                               themes: dict = _THEMES) -> list[str]:
     trouvees = []
@@ -262,11 +280,21 @@ def _chapitre_du_critere(nom: str, titres: dict[str, frozenset[str]]) -> str | N
     return proche if proche and communs[proche] >= 2 and 3 * communs[proche] >= 2 * len(racines) else None
 
 
-def qui_servent(gardees: list[dict]) -> Callable[[str, str, frozenset[str]], list[str]]:
+def _cadre_du_critere(nom: str, documents: Iterable[str]) -> str | None:
+    """Des cadres que l'acheteur donne à remplir, celui que ce critère note en entier : son nom de fichier en a le sigle (« Valeur
+    environnementale (PAE) », « 26-032 PAE.odt »), ou en redit les mots."""
+    noms = {document: _plat(PurePath(document).stem) for document in documents}
+    sigles = {s.lower() for s in _SIGLE.findall(nom)}
+    portes = [document for document, plat in noms.items() if sigles & set(re.findall(r"[a-z]+", plat))]
+    return portes[0] if len(portes) == 1 else _chapitre_du_critere(nom, {document: _racines_precises(plat) for document, plat in noms.items()})
+
+
+def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable[[str, str, frozenset[str]], list[str]]:
     """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom, ou dont le titre le redit (un
-    cadre de l'acheteur découpé comme sa grille de notation) ; à défaut celles qui traitent son sujet ; à défaut celles qui emploient ses
-    mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu autrement (« Matériel » de l'entreprise,
-    « Matériels dédiés ») ne compte que si l'autre n'est pas là."""
+    cadre de l'acheteur découpé comme sa grille de notation) ; à défaut toutes celles du cadre qu'il note, quand l'acheteur en donne
+    plusieurs ; à défaut celles qui traitent son sujet ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les
+    emploie. Une partie sur le même sujet vu autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est
+    pas là. ``attendues`` : ce que le dossier demande (`parties_annoncees`), dont les chapitres des cadres et leur document."""
     cles = {p["cle"] for p in gardees}
     themes = {p["cle"]: theme_de(p["cle"], p["titre"]) for p in gardees}
     titres = {p["cle"]: {s.principale for s in sujets(p["titre"])} for p in gardees if p["titre"] != _TITRES.get(p["cle"])}
@@ -276,12 +304,18 @@ def qui_servent(gardees: list[dict]) -> Callable[[str, str, frozenset[str]], lis
         if chapitre := p.get("chapitre"):
             chapitres.setdefault(chapitre["id"], []).append(p["cle"])
             tetes.setdefault(chapitre["id"], (p["cle"], _racines_precises(chapitre["titre"])))
+    cadres: dict[str, list[str]] = {}
+    for a in attendues:
+        if a["source"].get("type") == "cadre" and a["id"] in chapitres:
+            cadres.setdefault(a["source"]["document"], []).extend(chapitres[a["id"]])
 
     def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
         if siennes := chapitres.get(id_du_critere(critere, nom)):
             return siennes
         if redit := _chapitre_du_critere(nom, {chapitre: mots for chapitre, (_cle, mots) in tetes.items()}):
             return chapitres[redit]
+        if len(cadres) > 1 and (note := _cadre_du_critere(nom, cadres)):
+            return cadres[note]
         voulues: set[str] = set()
         for s in sujets(nom):
             directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}
@@ -296,17 +330,19 @@ def rattacher(contenu: Any, criteres_jugement: Any) -> dict:
 
     Retourne ``{"sous_criteres": [{critere, nom, poids, sections: ["partie_b.dechets", …], traite}],
     "a_couvrir": [{critere, nom, poids}]}``. Un sous-critère général (aucun mot précis) n'est pas listé. Un mémoire écrit sur un plan garde
-    les rattachements montrés avec ce plan, tant que la partie est écrite et parle bien du sujet."""
+    les rattachements montrés avec ce plan, tant que la partie est écrite (et, s'il est d'avant leur rangement, parle bien du sujet)."""
     comptes = _comptes_par_section(contenu)
     themes = _themes_du_memoire(contenu)
     du_chapitre = _parties_des_chapitres(contenu)
+    du_plan = _parties_prevues(contenu, comptes)
     prevues = qui_servent([{"cle": f"{p['partie']}.{p['sous_cle']}", "titre": p["titre"], "chapitre": chapitre_de(p)}
                            for p in parties_suivies(contenu) or ()])
     resultat, a_couvrir = [], []
     for critere, nom, poids in unites_precises(criteres_jugement):
         # le chapitre qui répond à ce sous-critère ; à défaut les parties que le plan lui destinait ; à défaut celles qui ont ses mots,
         # ou son sujet s'il n'a que des mots courants
-        siennes = du_chapitre.get(id_du_critere(critere, nom), ())
+        identifiant = id_du_critere(critere, nom)
+        siennes = du_chapitre.get(identifiant) or du_plan.get(identifiant)
         racines = _racines_precises(nom)
         if not siennes:
             siennes = [cle for cle in prevues(critere, nom, racines) if (c := comptes.get(cle))

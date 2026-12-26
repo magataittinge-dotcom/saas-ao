@@ -26,7 +26,7 @@ class _AnalyseurSimule:
 
 
 def _spec(lot_id):
-    return {"lot_id": lot_id, "lot_label": f"Lot {lot_id[-1]}", "lot_header": "", "pass2_commun": "",
+    return {"lot_id": lot_id, "lot_label": f"Lot {lot_id[-1]}", "lot_header": "", "pass2_commun": "", "etape": "Analyse des pièces techniques",
             "pass2_text": f"CCTP inventé du {lot_id}. " * 5}
 
 

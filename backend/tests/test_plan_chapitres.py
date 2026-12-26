@@ -51,6 +51,12 @@ def _gardees(plan):
     ("Gestion des déchets", ["partie_b.dechets"]),
     ("Coordination inter-entreprises", ["partie_b.interlocuteur"]),
     ("Bonne tenue et propreté du chantier", ["partie_b.dechets"]),
+    # ce que l'acheteur veut savoir est après « pour »
+    ("Méthodologie de votre entreprise pour gérer les déchets", ["partie_b.dechets"]),
+    ("Dispositions mises en place pour limiter la pollution des sols", ["partie_c.mesures_environnementales"]),
+    ("Mesures prises pour protéger la faune", ["partie_c.mesures_environnementales"]),
+    ("Méthodologie retenue pour atteindre les objectifs", ["partie_c.methodologie"]),                 # rien de plus précis après
+    ("Méthodologie d'exécution des travaux pour tenir les délais", ["partie_c.methodologie", "partie_c.delai"]),
     ("Un dispositif de suivi connecté du chantier", []),
     ("Analyse des contraintes et difficultés du site occupé", []),
     ("Variantes", []),
@@ -62,6 +68,24 @@ def test_de_quoi_parle_une_rubrique(titre, cles):
 def test_deux_mots_pour_un_meme_sujet_gardent_le_plus_large():
     for titre in ("Effectifs et moyens humains", "Moyens humains et effectifs"):
         assert [s.gardees for s in sujets(titre)] == [("partie_a.organigramme", "partie_a.roles_missions", "partie_c.effectifs")]
+
+
+def test_de_deux_chapitres_sur_un_sujet_celui_qui_en_parle_le_mieux_le_prend():
+    """Vu : la partie « Traitement des déchets » allait à « La propreté du chantier », qui vient d'abord, et « Gérer les déchets » n'avait
+    ni ses consignes ni ses fiches."""
+    texte = ("1- La propreté du chantier et les accès\n2- L'information des riverains\n3- Méthodologie de votre entreprise pour limiter les nuisances\n"
+             "4- Méthodologie de votre entreprise pour gérer les déchets\n5- Planning\n")
+    gardees = dict(_gardees(pc.proposer([], _listes(texte, cadre=True))))
+    assert [cle for cle, _titre in gardees["Méthodologie de votre entreprise pour gérer les déchets"]] == ["partie_b.dechets"]
+    assert [cle for cle, _titre in gardees["Méthodologie de votre entreprise pour limiter les nuisances"]] == ["partie_b.environnement"]
+    [(cle, _titre)] = gardees["La propreté du chantier et les accès"]
+    assert ".ajout_" in cle
+
+
+def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
+    texte = "1. Moyens humains\n2. Encadrement et personnel\n3. Planning\n"
+    gardees = dict(_gardees(pc.proposer([], _listes(texte, cadre=True))))
+    assert "partie_c.effectifs" in [cle for cle, _titre in gardees["Moyens humains"]]
 
 
 # ── Titres ────────────────────────────────────────────────────────────────────
@@ -221,6 +245,40 @@ def test_un_sous_critere_que_la_liste_du_reglement_ne_dit_pas_a_son_chapitre():
     # deux sous-critères que la même partie sert n'en gardent qu'une
     deux = _gardees(pc.proposer(_notes("Gestion des déchets", "Recyclage des déchets"), _listes(REGLEMENT)))
     assert deux[:3] == avant and [t for t, _p in deux[3:]] == ["Gestion des déchets"]
+
+
+@pytest.mark.parametrize("fichiers, critere, servis", [
+    (("26-032 CRT.odt", "26-032 PAE.odt"), "Valeur environnementale de l'offre (PAE)", 3),
+    (("Annexe 1.docx", "Cadre performance environnementale.docx"), "Performance environnementale", 3),
+    (("26-032 CRT.odt", "Annexe 2.odt"), "Valeur environnementale de l'offre (PAE)", 1),                 # rien ne dit que c'est ce cadre
+    (("CRT et PAE.odt", "PAE bis.odt"), "Valeur environnementale de l'offre (PAE)", 1),                  # ni lequel
+    (("26-032 CRT.odt", "26-032 PAE.odt"), "Gestion des déchets (PAE)", 1),                              # un chapitre porte son nom
+    (("26-032 CRT.odt", "26-032 PAE.odt"), "Zorglub quantique (PAE)", 3),                                # et aucune partie de plus
+])
+def test_un_critere_qui_note_tout_un_cadre_va_a_tous_ses_chapitres(fichiers, critere, servis):
+    technique = "1. Moyens humains\n2. Méthodologie\n3. Planning\n"
+    environnement = "1. L'information des riverains\n2. Gestion des déchets\n3. Protection de l'environnement\n"
+    listes = listes_du_memoire([{"texte": texte, "source": {"type": "cadre", "id": nom, "document": nom, "page": None}, "cadre": True, "groupe": 1}
+                                for nom, texte in zip(fichiers, (technique, environnement))])
+    suivie = {**listes[0], "parties": parties_des_listes(listes)}
+    criteres = [{"nom": critere, "poids": 10}, {"nom": "Prix", "poids": 90}]
+    plan = pc.proposer(criteres, [suivie])
+    assert not any("ajout" in p["cle"] and p["attendue"] is None for p in plan)
+    par_partie = pm.rattacher_criteres(plan, criteres, suivie["parties"])["par_partie"]
+    assert len({p["chapitre"]["titre"] for p in plan if p["cle"] in par_partie}) == servis
+    assert {p["cle"] for p in pm.vue(plan, criteres, suivie["parties"], None)["parties"] if p["sous_criteres"]} == set(par_partie)
+
+
+def test_un_critere_ne_va_pas_a_tout_le_plan_quand_l_acheteur_ne_donne_qu_un_cadre():
+    """Ni la liste du règlement, ni un cadre seul ne sont « le cadre » d'un critère."""
+    criteres = [{"nom": "Valeur environnementale de l'offre (PAE)", "poids": 10}, {"nom": "Prix", "poids": 90}]
+    [suivie] = _listes("1. Moyens humains\n2. Gestion des déchets\n3. Protection de l'environnement\n", cadre=True)
+    suivie["parties"] = [{**p, "source": {"type": "cadre", "document": "PAE.odt"}} for p in suivie["parties"]]
+    plan = pc.proposer(criteres, [suivie])
+    d_un_cadre = pm.rattacher_criteres(plan, criteres, suivie["parties"])["par_partie"]
+    ailleurs = [{**p, "source": {"type": type_, "document": "PAE.pdf"}} for p in suivie["parties"][:1] for type_ in ("rc", "cadre")]
+    ailleurs[1]["source"]["document"] = "CRT.odt"
+    assert len(d_un_cadre) == 1 and pm.rattacher_criteres(plan, criteres, ailleurs)["par_partie"] == d_un_cadre
 
 
 def test_un_sous_critere_du_sujet_d_un_chapitre_y_garde_sa_partie():

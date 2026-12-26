@@ -15,7 +15,8 @@ patron confirme. Les définitions affichées (CACES, SST, AIPR…) passent par l
 Détection (texte sans accents ni casse) :
   • CACES (et ses recommandations R3xx/R4xx), SST ou « sauveteur secouriste », AIPR ou « autorisation d'intervention à
     proximité des réseaux », « habilitation électrique », Qualibat (et ses codes à 4 chiffres écrits juste après), Qualifelec
-    (et son domaine en capitales : « MGTI ET »), RGE ;
+    (et son domaine en capitales : « MGTI ET »), identifications professionnelles FNTP (et leurs codes de deux à quatre
+    chiffres), RGE ;
   • amiante : seulement avec la sous-section (3 ou 4) ou un mot de formation, de certification ou de compétence
     (« le diagnostic amiante est joint » ne cite aucune habilitation) ;
   • travail en hauteur : seulement avec un mot de formation ou d'habilitation (« la hauteur sous plafond » non plus).
@@ -34,6 +35,7 @@ _ETATS = {DANS_PROFIL: "Dans votre profil", A_CONFIRMER: "À confirmer"}
 LIEN_MOYENS = "/company?rubrique=moyens"
 LIEN_CERTIFICATIONS = "/company?rubrique=certifications"
 _EXTRAIT = 200
+_CODES_MONTRES = 4          # un règlement de voirie en souhaite treize
 
 # clé → (libellé, sigle du lexique de l'écran ou None, rubrique de « Mon entreprise »)
 HABILITATIONS: dict[str, tuple[str, Optional[str], str]] = {
@@ -47,8 +49,10 @@ HABILITATIONS: dict[str, tuple[str, Optional[str], str]] = {
     "travail_hauteur": ("Travail en hauteur", None, LIEN_MOYENS),
     "qualibat": ("Qualification Qualibat", None, LIEN_CERTIFICATIONS),
     "qualifelec": ("Qualification Qualifelec", None, LIEN_CERTIFICATIONS),
+    "fntp": ("Identification professionnelle FNTP", None, LIEN_CERTIFICATIONS),
     "rge": ("Label RGE", "RGE", LIEN_CERTIFICATIONS),
 }
+CERTIFICATS_A_CODES = ("qualibat", "qualifelec", "fntp")     # leurs codes disent laquelle de leurs qualifications est demandée
 _COURT = {"sst": "SST", "caces": "CACES", "habilitation_electrique": "habilitation électrique",
           "amiante_ss3": "amiante SS3", "amiante_ss4": "amiante SS4", "travail_hauteur": "travail en hauteur"}
 
@@ -61,10 +65,13 @@ _SS3 = re.compile(r"sous[\s-]*sections?\s*3\b|\bss\s?3\b")
 _SS4 = re.compile(r"sous[\s-]*sections?\s*4\b|\bss\s?4\b")
 _FORMATION = re.compile(r"\bforme[es]?\b|formation|certifi|qualifi|habilit|competence|attestation")
 _HAUTEUR = re.compile(r"trava(?:il|ux)\s+(?:en|a)\s+hauteur")
-_QUALIBAT = re.compile(r"qualibat([^.;:\n]{0,60})")
+_QUALIBAT = re.compile(r"qualibat\s*:?([^.;:\n]{0,60})")
 _CODE_QUALIBAT = re.compile(r"\b(\d{4})\b")
 _QUALIFELEC = re.compile(r"\bqualifelec\b")
 _DOMAINE_QUALIFELEC = re.compile(r"(?i:\bqualifelec)\s+((?:[A-Z][A-Z0-9]{1,5}\b(?: (?=[A-Z][A-Z0-9]))?)+)")     # tel qu'écrit : les capitales le disent
+# Travaux publics : « FNTP 341 et 5142 », « Références FNTP du groupe 3 (33, 34, 362) ». Un seul chiffre est un groupe, « 2026 » une année.
+_FNTP = re.compile(r"\bfntp\b\s*:?([^.;:\n]{0,120})")
+_CODE_FNTP = re.compile(r"\b(?!20[123]\d\b)(\d{2,4})\b")
 _RGE = re.compile(r"\brge\b")
 
 
@@ -99,6 +106,8 @@ def habilitations_citees(texte: str) -> dict[str, set[str]]:
         trouve["qualibat"] = set(_CODE_QUALIBAT.findall(q.group(1)))
     if _QUALIFELEC.search(t):
         trouve["qualifelec"] = set(_DOMAINE_QUALIFELEC.findall(str(texte or "")))
+    if f := _FNTP.search(t):
+        trouve["fntp"] = set(_CODE_FNTP.findall(f.group(1)))
     if _RGE.search(t):
         trouve["rge"] = set()
     return trouve
@@ -167,11 +176,11 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
             nom = _COURT.get(type_) or libelle or HABILITATIONS[cle][0]
             r.profil = f"{n} personne{'s' if n > 1 else ''} déclarée{'s' if n > 1 else ''} ({nom})"
             break
-    if cle in ("qualibat", "qualifelec", "rge", "amiante_ss3", "amiante_ss4", "amiante"):
+    if cle in (*CERTIFICATS_A_CODES, "rge", "amiante_ss3", "amiante_ss4", "amiante"):
         for q in profil.qualifications:
             texte = " ".join(str(q.get(k) or "") for k in ("intitule", "organisme", "perimetre", "numero"))
             n = _norm(texte)
-            if cle in ("qualibat", "qualifelec") and cle not in n:
+            if cle in CERTIFICATS_A_CODES and cle not in n:
                 continue
             if cle == "rge" and q.get("famille") != "rge" and not _RGE.search(n):
                 continue
@@ -187,7 +196,7 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
             r.valable = True
             r.profil = r.profil or str(q.get("intitule") or HABILITATIONS[cle][0])
     motifs = {"sst": _SST, "caces": _CACES, "aipr": _AIPR, "habilitation_electrique": _ELEC, "travail_hauteur": re.compile("hauteur"),
-              "rge": _RGE, "qualibat": re.compile("qualibat"), "qualifelec": _QUALIFELEC}
+              "rge": _RGE, "qualibat": re.compile("qualibat"), "qualifelec": _QUALIFELEC, "fntp": _FNTP}
     motif = motifs.get(cle)
     if cle.startswith("amiante"):
         sous = {"amiante_ss3": _SS3, "amiante_ss4": _SS4}.get(cle)
@@ -211,7 +220,9 @@ def codes_non_ecrits(codes: set[str], texte: str) -> set[str]:
 
 def nom_du_certificat(nom: str, codes: Iterable[str]) -> str:
     """« Qualibat 1312 », « Qualibat 5212/5431 » : le code dit laquelle des centaines de qualifications est demandée."""
-    return " ".join(filter(None, (nom, "/".join(sorted(codes)))))
+    codes = sorted(codes)
+    suite = f" et {len(codes) - _CODES_MONTRES} autres codes" if len(codes) > _CODES_MONTRES + 1 else ""
+    return " ".join(filter(None, (nom, "/".join(codes[:_CODES_MONTRES] if suite else codes)))) + suite
 
 
 def _fr(d: date) -> str:
@@ -237,7 +248,7 @@ def equipe_face_au_dossier(exigences: Iterable[dict], profil: Profil, aujourdhui
     for cle, bloc in citees.items():
         libelle, sigle, lien = HABILITATIONS[cle]
         trouve = _dans_le_profil(cle, profil, aujourdhui)
-        if cle in ("qualibat", "qualifelec"):
+        if cle in CERTIFICATS_A_CODES:
             libelle = nom_du_certificat(libelle, bloc["codes"])
         manque = codes_non_ecrits(bloc["codes"], trouve.texte) if trouve.valable else set()
         detail = None

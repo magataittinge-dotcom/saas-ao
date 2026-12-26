@@ -62,6 +62,16 @@ class CadreDeReponse(BaseModel):
     restantes: list[str] = []       # celles auxquelles l'entreprise répond elle-même
 
 
+class FormatDemande(BaseModel):
+    """Le format que l'acheteur demande pour un tableau de prix (`services/format_des_prix.py`), et ce qui reste à joindre."""
+    formats: list[Literal["tableur", "pdf"]] = []               # demandés, tous
+    souhaite: Optional[Literal["tableur", "pdf"]] = None        # apprécié en plus
+    exclu: Optional[Literal["tableur", "pdf"]] = None           # refusé en toutes lettres
+    document: Optional[str] = None
+    page: Optional[int] = None
+    reste: Optional[Literal["tableur", "pdf"]] = None           # l'autre version, une fois la première déposée
+
+
 class ChecklistItemResponse(BaseModel):
     id: str
     project_id: str
@@ -105,6 +115,7 @@ class ChecklistItemResponse(BaseModel):
     cadre: Optional[CadreDeReponse] = None      # le cadre de réponse de l'acheteur, rempli de renvois au mémoire
     cadres: list[str] = []                      # les fichiers Word de l'acheteur où s'écrit le mémoire, sur sa ligne (GET /checklist)
     tableau: Optional[TableauDePrix] = None     # le tableau de prix déposé : ses lignes, son total, ce qui est à relire
+    format_demande: Optional[FormatDemande] = None              # celui du tableau de prix (GET /checklist, GET /export/detail)
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.
     depose_le: Optional[datetime] = None
     depose_par: Optional[str] = None

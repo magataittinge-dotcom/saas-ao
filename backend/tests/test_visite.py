@@ -483,3 +483,11 @@ def test_avant_toute_analyse_la_carte_et_le_retro_planning_la_disent(client, db_
     assert champ["value"] == {"statut": "obligatoire", "date": "2027-02-12"} and champ["source"]["document"] == "RC.pdf"
     etapes = client.get("/api/projects/ao-visite/retroplanning").json()["steps"]
     assert [(e["id"], e["date"]) for e in etapes if e["id"] == "visite"] == [("visite", "2027-02-12")]
+
+
+def test_la_visite_dit_jusqu_a_quand_la_demander():
+    texte = "Une visite du site est conseillée. Toute demande de visite reçue moins de 8 jours avant la date limite de remise des offres est refusée."
+    infos = {"date_limite_reponse": "2027-01-20"}
+    lue = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", texte)])["visite_site"]["value"]
+    assert (lue["statut"], lue["limites"]) == ("facultative", [{"quoi": "demande", "delai": "8 jours", "jours": 8}])
+    assert "limites" not in build_critical_fields(infos, [], [_piece("CCTP.pdf", "cctp", texte)])["visite_site"]["value"], "le règlement seul le fixe"

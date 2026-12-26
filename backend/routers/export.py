@@ -20,12 +20,12 @@ from models.user import User
 from models.project import TYPE_AE, TYPE_CADRE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
 from services.chrono import chronometre, lot_du_projet
-from services.docx_exporter import compter_passages_a_completer
+from services.docx_exporter import compter_passages_a_completer, titre_du_marche
 from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
-from services import cadre_acheteur, cadre_tableur
+from services import cadre_acheteur, cadre_tableur, format_des_prix, planning_remis
 from services.cadre_excel import parties_du_memoire
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.cahiers_acheteur import CADRE, CAHIER, fichier_joint
@@ -37,6 +37,7 @@ from services.heure_paris import maintenant
 from services.journaux import motif
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
+from services.pieces_demandees import ATTRIBUTION
 from services.plan_dossier import en_word
 
 logger = logging.getLogger(__name__)
@@ -103,7 +104,7 @@ def get_export_detail(
         .all()
     )
     project_docs, checklist_items, docs_lies, memoire, plan = lire_le_dossier(db, project)
-    checklist_export = lignes_lues(checklist_items, docs_lies, project_docs, plan)
+    checklist_export = format_des_prix.dire(db, project, lignes_lues(checklist_items, docs_lies, project_docs, plan))
 
     # Mémoire info
     memoire_info = _memoire_info(db, project, memoire)
@@ -225,6 +226,7 @@ def export_zip(
                           + ProjectDocuments flagged is_user_completed=True
       - 02_Offre/       : Memoire_technique (PDF, ou Word sans LibreOffice), ou les cadres de l'acheteur, un par critère
                           + user-completed offer documents (AE complété, tableaux de prix remplis)
+                          + le planning tiré du mémoire, quand le règlement le demande à part
                           + les pièces que le règlement demande avec l'offre (`_joindre`)
       - 03_Annexes/     : les pièces du coffre choisies à l'étape « Rédiger »
     """
@@ -235,6 +237,7 @@ def export_zip(
     warnings: list[str] = list(plan.avertissements)
     cadres = {e.document_projet_id: _CadreARemplir(db, project, memoire, plan.org, e.document_projet_id)
               for e in plan.entrees if e.genre == "cadre"}
+    planning = _planning_en_word(project, memoire, plan)
 
     # T5 — l'archive est assemblée sur DISQUE (fichier temp), pas en RAM :
     # plusieurs livrables volumineux × exports concurrents saturaient la mémoire.
@@ -253,6 +256,9 @@ def export_zip(
                     warnings += avertis
                     for nom, octets in remis:
                         zf.writestr(chemin + nom, octets)
+                elif entree.genre == "planning":
+                    rendre_connexion(db)        # avant LibreOffice, où l'attente peut durer
+                    zf.writestr(*_en_pdf_ou_word(chemin + entree.nom, planning))
                 elif entree.genre == "cadre":
                     try:
                         zf.writestr(chemin + entree.nom, cadres[entree.document_projet_id].rempli(remis))
@@ -340,6 +346,28 @@ def _memoire_remis(db: Session, project, memoire, plan: "PlanZip") -> tuple[list
     return [(f"{FilePath(nom).stem}.docx", word) for nom, (_ecrit, word) in zip(noms, words)], avertissements
 
 
+def _planning_en_word(project, memoire, plan: "PlanZip") -> bytes:
+    """Le planning demandé à part, écrit avant que LibreOffice ne serve ; vide quand le dossier n'en remet pas."""
+    from routers.memoire import logo_de
+    if not (plan.planning and any(e.genre == "planning" for e in plan.entrees)):
+        return b""
+    infos = project.infos_marche if isinstance(project.infos_marche, dict) else {}
+    lot = nom_du_lot(project, memoire.lot)
+    return planning_remis.en_word(
+        planning_remis.du_memoire(memoire.content_json, memoire.variables), nom=plan.planning.details, lot=lot,
+        marche=titre_du_marche(infos.get("objet"), lot, project.name), org_name=plan.nom_entreprise, logo_image=logo_de(plan.org))
+
+
+def _en_pdf_ou_word(chemin: str, word: bytes) -> tuple[str, bytes]:
+    """Son PDF, sous ce nom ; conversion impossible, le Word."""
+    if chemin.endswith(".pdf"):
+        try:
+            return chemin, docx_to_pdf(word)
+        except PdfConversionError as exc:
+            logger.warning("PDF du planning indisponible pour le dossier : %s", motif(exc))
+    return f"{chemin.rpartition('.')[0]}.docx", word
+
+
 class _CadreARemplir:
     """Le cadre de réponse en tableur d'une ligne, lu en base avant que LibreOffice ne serve ; `rempli` se fait sans elle."""
 
@@ -398,8 +426,8 @@ def export_cadre(
 class EntreeZip:
     dossier: str                       # 01_Candidature | 02_Offre | 03_Annexes
     nom: str                           # nom final dans le dossier
-    genre: str                         # coffre | complete | acheteur | cadre | memoire | annexe
-    chemin: Optional[FilePath] = None  # fichier sur disque ; None : mémoire généré à l'export. D'un cadre : la trame, remplie à l'export
+    genre: str                         # coffre | complete | acheteur | cadre | memoire | planning | annexe
+    chemin: Optional[FilePath] = None  # fichier sur disque ; None : mémoire et planning, écrits à l'export. D'un cadre : la trame, remplie à l'export
     document_id: Optional[str] = None          # Document.id (coffre, annexe)
     document_projet_id: Optional[str] = None   # ProjectDocument.id (formulaire rempli, cahier de l'acheteur, trame du cadre)
 
@@ -408,11 +436,17 @@ class EntreeZip:
 class PlanZip:
     racine: str
     org: object = None
+    nom_entreprise: str = ""
     entrees: list = field(default_factory=list)
     avertissements: list = field(default_factory=list)
     coffre_joint: dict = field(default_factory=dict)   # Document.id → EntreeZip
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
     demandees_avec_l_offre: set = field(default_factory=set)   # ComplianceItem.id
+    planning: object = None            # la ligne de la liste qui le demande à part, quand il revient au mémoire de le donner
+
+    def planning_attendu(self) -> bool:
+        """Le mémoire est écrit, et rien n'y permet de dresser le planning demandé."""
+        return bool(self.planning) and not self.planning.condition and all(e.genre != "planning" for e in self.entrees)
 
     def noms_du_memoire(self) -> list[str]:
         return [e.nom for e in self.entrees if e.genre == "memoire"]
@@ -459,7 +493,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     from services.vault_classifier import effective_expiry_date, is_document_expired
 
     org = db.query(Organization).filter(Organization.id == org_id).first()
-    org_name = (nom_entreprise_effectif(org, db) if org else "") or "Entreprise"
+    nom_entreprise = nom_entreprise_effectif(org, db) if org else ""
+    org_name = nom_entreprise or "Entreprise"
     # C13b — convention de nommage du RC ; inutile quand seul le CONTENU du
     # plan compte (écran Vérification : nommer=False, le texte du RC n'est pas lu).
     convention = convention_du_reglement(project_docs) if nommer else None
@@ -468,7 +503,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     # L'heure y est : l'archive refaite après une correction, ou celle d'un marché au nom voisin, ouverte au même endroit que la
     # première, s'y mélangerait, et une pièce remplacée repartirait à l'acheteur.
     plan = PlanZip(racine=nom_de_la_reponse("Reponse_AO", project.name, nom_lot, lot, fin=f"{maintenant():%Y%m%d_%Hh%M}",
-                                            maximum=ARCHIVE_MAX), org=org)
+                                            maximum=ARCHIVE_MAX), org=org, nom_entreprise=nom_entreprise or "")
     signales: set[str] = set()
     numeros: Counter[str] = Counter()
 
@@ -531,11 +566,22 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         cadre = cadre_acheteur.du_memoire(db, project, memoire)
         return [FilePath(nom).stem for nom in cadre.separes(memoire.content_json or {})] if cadre else []
 
+    def _joindre_le_planning(ligne):
+        """Écrit à l'export d'après le mémoire. Celui que le client a ajouté à la liste prend sa place."""
+        if any(c.document_type_required in AJOUTEES.values() and planning_remis.nomme_un_planning(c.details)
+               and (fichier_joint(c) or c.linked_document_id) for c in checklist_items):
+            return
+        plan.planning = ligne
+        if planning_remis.du_memoire(memoire.content_json, memoire.variables):
+            plan.entrees.append(EntreeZip("02_Offre", _nommer("02_Offre", ligne.details, ".pdf" if soffice_available() else ".docx"), "planning"))
+
     for ci in sorted(checklist_items,
                      key=lambda c: c.rc_position if c.rc_position is not None else 999_999):
         if memoire and not memoire_joint and ci.document_type_required == "memoire_technique":
             memoire_joint = True
             _joindre_le_memoire()
+        if memoire and not plan.planning and ci.document_type_required == "planning" and ci.quand != ATTRIBUTION:
+            _joindre_le_planning(ci)
         if ci.status == "non_applicable":
             continue
         doc = docs_par_id.get(ci.linked_document_id)
@@ -552,6 +598,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         _joindre_le_memoire()
     elif not memoire:
         plan.avertissements.append("Mémoire technique : à rédiger à l’étape Rédiger")
+    if plan.planning_attendu():
+        plan.avertissements.append(f"{plan.planning.details} : donnez vos phases à l’étape Rédiger, ou ajoutez le vôtre à l’étape Pièces")
 
     # ── 03_Annexes : pièces du coffre cochées au pré-vol (ownership org) ──────
     annexe_ids = list(((memoire.variables if memoire else None) or {}).get(

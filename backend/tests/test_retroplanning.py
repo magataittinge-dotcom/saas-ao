@@ -92,6 +92,23 @@ def test_plusieurs_jours_de_visite_au_choix(ecarts, periode, attendu):
     assert (etape["label"].startswith("Dernier jour"), etape["note"] is None) == (periode, periode)
 
 
+def test_les_limites_de_la_visite_suivent_la_remise_retenue():
+    from services.retroplanning import build_retroplanning
+
+    def etapes(statut, *limites, visite_date=None):
+        champs = _cf(remise="2027-01-20", visite_statut=statut, visite_date=visite_date)
+        champs["visite_site"]["value"]["limites"] = list(limites)
+        return [(s["id"], s["label"], s["date"], s["note"]) for s in build_retroplanning(champs, date(2027, 1, 1)) if "visite" in s["label"].lower()]
+
+    demande, faire = {"quoi": "demande", "delai": "8 jours", "jours": 8}, {"quoi": "visite", "date": "2027-01-15"}
+    assert etapes("obligatoire", demande, faire) == [
+        ("demande_limite", "Dernier jour pour demander la visite", "2027-01-12", None),
+        ("visite_limite", "Dernier jour pour la visite obligatoire", "2027-01-15", None)]
+    assert etapes("facultative", demande, faire) == [("demande_limite", "Dernier jour pour demander la visite", "2027-01-12", "Le règlement ne l’impose pas.")]
+    assert [e[0] for e in etapes("obligatoire", faire, visite_date="2027-01-08")] == ["visite"]            # son jour est écrit
+    assert etapes("obligatoire", {"quoi": "visite", "delai": "dix jours ouvrés", "jours": None}) == []      # rien ne s'invente
+
+
 def test_visite_facultative_not_included():
     from services.retroplanning import build_retroplanning
 

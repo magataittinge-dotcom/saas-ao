@@ -59,9 +59,12 @@ const estCadre = (piece: { document_type_required: string }): boolean => piece.d
 /** Une pièce que l'entreprise a ajoutée elle-même à la liste (services/pieces_ajoutees.py). */
 export const estAjoutee = (piece: { document_type_required: string }): boolean => piece.document_type_required.startsWith('ajout_')
 
-/** Une pièce à remplir porte son nom usuel ; un tableau de prix, un cahier, un cadre de réponse ou une pièce ajoutée, celui que le serveur lui donne : il peut y en avoir plusieurs. */
+/** Un formulaire que l'acheteur a fait pour ce marché : plan d'action environnemental, engagement d'insertion (services/formulaires_acheteur.py). */
+const estPropreAuMarche = (piece: { document_type_required: string }): boolean => piece.document_type_required === 'autre'
+
+/** Une pièce à remplir porte son nom usuel ; un tableau de prix, un cahier, un cadre de réponse, un formulaire propre au marché ou une pièce ajoutée, celui que le serveur lui donne : il peut y en avoir plusieurs. */
 export function nomARemplir(piece: { document_type_required: string; document_group?: string; details?: string | null }): string {
-  return nomPiece(piece.document_type_required, piece.document_group === 'workflow' || estCahier(piece) || estCadre(piece) || estAjoutee(piece) ? piece.details : null)
+  return nomPiece(piece.document_type_required, piece.document_group === 'workflow' || estCahier(piece) || estCadre(piece) || estPropreAuMarche(piece) || estAjoutee(piece) ? piece.details : null)
 }
 
 /** `details` : le libellé métier posé par le serveur quand il existe ; sinon le nom connu du type ; sinon le type, mis en forme. */

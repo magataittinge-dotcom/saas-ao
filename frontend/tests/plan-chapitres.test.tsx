@@ -10,7 +10,7 @@ import { demandePar } from '@/components/plan/demandePar'
 import { ChampTitre } from '@/components/ui/champ'
 import { numerosDeLAcheteur, numerosDuPlan } from '@/lib/numerosPlan'
 import {
-  MAX_CHAPITRES, MAX_PARTIES, MAX_TITRE, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, carteParties, corpsPlan, demandesEcartees, deplacer,
+  MAX_CHAPITRES, MAX_PARTIES, MAX_TITRE, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, carteParties, corpsPlan, demandesEcartees, partiesDemandees, deplacer,
   parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout, type PartiePlan, type SourcePlan, type VuePlan,
 } from '@/lib/planMemoire'
 import { cartesPreparation } from '@/routes/project/StepMemoire'
@@ -168,6 +168,13 @@ test('une demande laissée de côté : la partie retirée qui y répond, avec sa
   for (const { cle } of [SECURITE, METHODOLOGIE]) {
     assert.deepEqual(demandesEcartees(basculerRetrait(PLAN, cle), CHAPITRES), [], 'une partie que personne ne demande se retire sans remarque')
   }
+})
+
+test('combien de parties le dossier demande : en retirer une écarterait une demande', () => {
+  assert.equal(partiesDemandees(PLAN, CHAPITRES), 1)                                                   // la seule de son chapitre
+  assert.equal(partiesDemandees(basculerRetrait(PLAN, SECURITE.cle), CHAPITRES), 2)                    // Méthodologie devient seule
+  assert.equal(partiesDemandees(PLAN.map((q) => ({ ...q, attendues: [demande(`att_${q.cle}`, q.titre)] })), CHAPITRES), 5)
+  assert.equal(partiesDemandees(PLAN, CHAPITRES.map((c) => ({ ...c, demande: null }))), 0)
 })
 
 test('un chapitre de l’acheteur vidé est dit une fois, sous son titre ; un chapitre ajouté ne l’est pas', () => {
@@ -349,6 +356,11 @@ test('la longueur du mémoire : ce que le dossier dit, sa source, et le nombre q
   const TROP = '5 parties pour 3 pages : moins de 100 mots chacune. Retirez celles qui comptent le moins.'
   assert.deepEqual(choisie(3), [`Vous demandez 3 pages au plus ; le dossier en admet 20, hors page de garde. ${TROP} ${SOURCE}`, '3'])
   assert.match(section({ limite_dossier: { ...dossier, pages: 3 } })[0] ?? '', /^Le dossier limite le mémoire à 3 pages, hors page de garde\. 5 parties pour 3 pages/)
+  // l'acheteur en demande déjà trop pour ces pages : rien à retirer, donc rien d'ambre
+  const attendu = PLAN.map((q) => (q.cle === SECURITE.cle ? q : { ...q, attendues: [demande(`att_${q.cle}`, q.titre)] }))
+  const exigeant = { limite_dossier: { ...dossier, pages: 3 }, parties: attendu }
+  assert.match(section(exigeant)[0] ?? '', /5 parties pour 3 pages : moins de 100 mots chacune\. L’acheteur en demande 4 : Synorix ira à l’essentiel/)
+  assert.doesNotMatch(ouvrir(exigeant), /data-etat="a-verifier"/)
   // celles que l'entreprise a retirées ne comptent pas
   const retirees = [...PLAN.map((q) => ({ ...q, retiree: q.cle === DELAI.cle })), p('partie_a.historique', 'Historique', MOYENS, { retiree: true })]
   assert.match(section({ limite_dossier: { ...dossier, pages: 3 }, parties: retirees })[0] ?? '', / 4 parties pour 3 pages/)

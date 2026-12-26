@@ -272,7 +272,7 @@ export default function StepVerification({ project }: Props) {
   )
 }
 
-// ── Rédigé avec Synorix (le mémoire technique) : rien à joindre ici ─
+// ── Rédigé avec Synorix (le mémoire technique, le planning demandé à part) : rien à joindre ici ─
 function SynorixJalonSection({ items, onOpenSource }: { items: ChecklistItem[]; onOpenSource: (item: ChecklistItem) => void }) {
   if (items.length === 0) return null
   return (
@@ -283,6 +283,9 @@ function SynorixJalonSection({ items, onOpenSource }: { items: ChecklistItem[]; 
             <div className="min-w-0 flex-1 basis-56 break-words">
               <span className="font-semibold text-fg">{i.details ?? ''}</span>
               {phraseCadresAVenir(i.cadres) && <p className="text-sm text-fg-2">{phraseCadresAVenir(i.cadres)}</p>}
+              {i.document_type_required === 'planning' && i.phase !== 'attribution' && (
+                <p className="text-sm text-fg-2">Dans son propre fichier, d’après le calendrier de votre mémoire. Le vôtre prend sa place si vous l’ajoutez avec «&nbsp;Ajouter une pièce&nbsp;».</p>
+              )}
               <SignatureLigne item={i} onOpenSource={onOpenSource} />
             </div>
             {nomLot(i.lot) && <span className="text-sm text-fg-2">{nomLot(i.lot)}</span>}

@@ -64,7 +64,7 @@ def test_dix_ans_au_plus_chevauchement_compris(phases, accepte):
 def test_l_ecran_le_place_ou_le_word_le_dessine():
     source = (Path(__file__).parents[2] / "frontend/src/lib/planningTravaux.ts").read_text(encoding="utf-8")
     hotes = re.search(r"HOTES_PLANNING = \[(.*?)\]", source).group(1)
-    assert tuple(re.findall(r"'([a-z_.]+)'", hotes)) == assemblage._HOTES["gantt"]
+    assert tuple(re.findall(r"'([a-z_.]+)'", hotes)) == assemblage.HOTES["gantt"]
     assert [int(re.search(rf"{nom} = (\d+)", source).group(1)) for nom in ("PHASES_MAX", "DUREE_MAX", "TOTAL_MAX")] == [
         limites.GANTT_MAX_PHASES, limites.GANTT_DUREE_MAX, limites.GANTT_TOTAL_MAX]
 
