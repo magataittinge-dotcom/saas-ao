@@ -19,7 +19,9 @@ from models.team_member import TeamMember
 from services import plan_memoire as pm
 from services.docx_exporter import build_memoire_docx, compter_passages_a_completer
 from services.memoire_criteres import rattacher
+from services.plan_fiches import pour_generation
 from services.relecture_memoire import relire_memoire, sections_du_memoire
+from services.structure_memoire import plan_range
 
 PID = "proj-suivi"
 PLAN_SUIVI = {"parties": [
@@ -102,6 +104,24 @@ def test_un_memoire_ecrit_sur_un_plan_garde_les_rattachements_du_plan():
     # la partie prévue, réécrite par l'entreprise, ne parle plus du sujet : il redevient « À couvrir »
     contenu["partie_c"]["effectifs"] = "Bonjour."
     assert [c["nom"] for c in rattacher(contenu, criteres)["a_couvrir"]] == [moyens]
+
+
+CALENDRIER = ("| Semaines | Tâches | Ouvriers |\n|---|---|---|\n| S1 à S3 | Agréments, réseaux, signalisation | 2 |\n"
+              "| S4 à S6 | Rabotage, bordures, enrobés | 5 |\n| S7 | Repli, récolement | 3 |")
+
+
+@pytest.mark.parametrize("texte, traite", [(CALENDRIER, True), ("Bonjour.", False), ("", False)])
+def test_une_partie_que_le_plan_destinait_a_un_sous_critere_y_repond_sans_en_redire_les_mots(texte, traite):
+    """Vu : un calendrier de vingt semaines, en tableau, et « À couvrir · Calendrier prévisionnel · 20 % »."""
+    criteres = [{"nom": "Calendrier prévisionnel", "poids": 20}, {"nom": "Prix", "poids": 80}]
+    parties = [{"cle": "partie_c.delai", "titre": "Phases et effectifs", "partie": "partie_c", "retiree": False}]
+    fiche = {"nom": "Calendrier prévisionnel", "poids": 20, "critere": "Calendrier prévisionnel"}
+    suivi = pour_generation(parties, {"par_partie": {"partie_c.delai": [fiche]}})
+    [dit] = rattacher({"partie_c": {"delai": texte}, "_plan": plan_range(suivi)}, criteres)["sous_criteres"]
+    assert (dit["traite"], dit["sections"]) == (traite, ["partie_c.delai"] if traite else [])
+    # un mémoire d'avant : le plan ne dit pas ce que la partie devait servir
+    assert not rattacher({"partie_c": {"delai": texte}, "_plan": {"parties": [{**p, "criteres": None} for p in plan_range(suivi)["parties"]]}},
+                         criteres)["sous_criteres"][0]["traite"]
 
 
 # ── Lecture du plan au moment de rédiger ─────────────────────────────────────

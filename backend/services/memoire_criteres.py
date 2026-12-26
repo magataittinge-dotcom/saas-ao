@@ -112,6 +112,8 @@ _THEMES: dict[str, frozenset[str]] = {k: _racines(v) for k, v in {
 }.items()}
 
 
+_ECRITE = 10                   # mots (utiles) d'une partie qui répond : « Bonjour. » n'est pas un calendrier
+
 _TITRES = {f"{partie}.{cle}": titre for partie, sections in MODELE.items() for cle, titre in sections}
 
 
@@ -190,6 +192,18 @@ def _parties_des_chapitres(contenu: Any) -> dict[str, list[str]]:
         if chapitre := chapitre_de(p):
             chapitres.setdefault(chapitre["id"], []).append(f"{p['partie']}.{p['sous_cle']}")
     return chapitres
+
+
+def _parties_prevues(contenu: Any, comptes: dict[str, Counter]) -> dict[str, list[str]]:
+    """Les parties que le plan suivi destinait à chaque sous-critère (`plan_range`), par identifiant : celles que quelques lignes au moins
+    remplissent. Un calendrier en tableau répond à « Calendrier prévisionnel » sans en redire les mots."""
+    prevues: dict[str, list[str]] = {}
+    for p in parties_suivies(contenu) or ():
+        cle, criteres = f"{p['partie']}.{p['sous_cle']}", p.get("criteres")
+        if isinstance(criteres, list) and sum(comptes.get(cle, Counter()).values()) >= _ECRITE:
+            for critere in filter(lambda c: isinstance(c, str), criteres):
+                prevues.setdefault(critere, []).append(cle)
+    return prevues
 
 
 def _sections_du_sous_critere(racines: frozenset[str], comptes: dict[str, Counter],
@@ -316,17 +330,19 @@ def rattacher(contenu: Any, criteres_jugement: Any) -> dict:
 
     Retourne ``{"sous_criteres": [{critere, nom, poids, sections: ["partie_b.dechets", …], traite}],
     "a_couvrir": [{critere, nom, poids}]}``. Un sous-critère général (aucun mot précis) n'est pas listé. Un mémoire écrit sur un plan garde
-    les rattachements montrés avec ce plan, tant que la partie est écrite et parle bien du sujet."""
+    les rattachements montrés avec ce plan, tant que la partie est écrite (et, s'il est d'avant leur rangement, parle bien du sujet)."""
     comptes = _comptes_par_section(contenu)
     themes = _themes_du_memoire(contenu)
     du_chapitre = _parties_des_chapitres(contenu)
+    du_plan = _parties_prevues(contenu, comptes)
     prevues = qui_servent([{"cle": f"{p['partie']}.{p['sous_cle']}", "titre": p["titre"], "chapitre": chapitre_de(p)}
                            for p in parties_suivies(contenu) or ()])
     resultat, a_couvrir = [], []
     for critere, nom, poids in unites_precises(criteres_jugement):
         # le chapitre qui répond à ce sous-critère ; à défaut les parties que le plan lui destinait ; à défaut celles qui ont ses mots,
         # ou son sujet s'il n'a que des mots courants
-        siennes = du_chapitre.get(id_du_critere(critere, nom), ())
+        identifiant = id_du_critere(critere, nom)
+        siennes = du_chapitre.get(identifiant) or du_plan.get(identifiant)
         racines = _racines_precises(nom)
         if not siennes:
             siennes = [cle for cle in prevues(critere, nom, racines) if (c := comptes.get(cle))
