@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import PurePath
 
+from services.accords import enumerer
 from services.cahiers_acheteur import CADRE, CAHIER, TYPES, a_signer, types_demandes
 from services.checklist_typology import PIECES, ChecklistLine
 from services.document_tagger import _normalize_lot_num, est_commune, get_documents_for_lot, mots_du_nom, rattache_au_lot
@@ -53,7 +54,7 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
     for type_ in _PAR_LOT:
         if type_ not in faites:
             rendues += _par_lot(type_, [], trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
-    return rendues
+    return _un_fichier_plusieurs_tableaux(rendues, {t.id: _tableaux_nommes(t) for type_ in _TABLEAUX for t in trames.get(type_, [])})
 
 
 def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, *, lots: Iterable[str], lot_ouvert: str | None,
@@ -132,6 +133,28 @@ def _lignes_du_lot(type_, lot, demande, trames) -> list[ChecklistLine]:
     if len(a_remplir) < 2:
         return [replace(ligne, trame_id=t.id) for t in a_remplir] or [ligne]
     return [replace(ligne, trame_id=t.id, label=f"{libelle} : {PurePath(t.file_name).stem}") for t in a_remplir]
+
+
+def _tableaux_nommes(trame) -> list[str]:
+    """« MSQ DPGF BPU DQE - Lot 6.xlsx » : les trois."""
+    return [t for t in _TABLEAUX if t in _mots(trame)]
+
+
+def _un_fichier_plusieurs_tableaux(lignes: list[ChecklistLine], nommes: dict[str, list[str]]) -> list[ChecklistLine]:
+    """La DPGF, le BPU et le DQE dans un même fichier : une seule ligne, qui les nomme, et un seul fichier à rendre. Un tableau que
+    l'acheteur donne aussi à part garde la sienne."""
+    portes = {(l.scope, tableau) for l in lignes for tableau in nommes.get(l.trame_id, ()) if tableau != l.canonical_type}
+    ailleurs = [l for l in lignes if l.trame_id is None and (l.scope, l.canonical_type) in portes]
+    rendues = []
+    for ligne in lignes:
+        autres = [t for t in nommes.get(ligne.trame_id, ()) if t != ligne.canonical_type]
+        if autres and ligne.label == PIECES[ligne.canonical_type][1]:
+            libelle = enumerer([ligne.label, *(PIECES[t][1][0].lower() + PIECES[t][1][1:] for t in autres)])
+            demande = next((l for l in ailleurs if l.scope == ligne.scope and l.canonical_type in autres), ligne)
+            ligne = replace(ligne if ligne.text else replace(demande, canonical_type=ligne.canonical_type, trame_id=ligne.trame_id), label=libelle)
+        if ligne not in ailleurs:
+            rendues.append(ligne)
+    return rendues
 
 
 def _trames_du_lot(trames: list, lot: str | None, lots_du_rc) -> list:
