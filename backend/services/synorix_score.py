@@ -22,7 +22,7 @@ from datetime import date
 from typing import List, Optional
 
 from services.accords import mot
-from services.equipe_dossier import codes_non_ecrits, habilitations_citees, nom_du_certificat
+from services.equipe_dossier import CERTIFICATS_A_CODES, codes_non_ecrits, habilitations_citees, nom_du_certificat
 from services.heure_paris import aujourdhui
 from services.mots_cles import motif
 from services.pieces_demandees import AU_CHOIX, CAPACITES_TIERS, GROUPEMENT, SOUS_TRAITANCE
@@ -35,6 +35,7 @@ _STATUS_POINTS = {"ok": 1.0, "warning": 0.5, "ko": 0.0}
 _QUAL_KEYWORDS = {
     "qualibat": motif(["qualibat"]),
     "qualifelec": motif(["qualifelec"]),
+    "fntp": motif(["fntp"]),
     "rge": motif(["rge", "reconnu garant de l'environnement"]),
     "caces": motif(["caces"]),
     # « Diagnostic amiante », « lot 1 désamiantage » : le mot seul ne demande aucune qualification.
@@ -45,7 +46,13 @@ _QUAL_KEYWORDS = {
 _POUR_UN_AUTRE = frozenset({SOUS_TRAITANCE, GROUPEMENT, CAPACITES_TIERS})
 # « Qualibat 2112 ou trois références analogues » : sans le certificat, l'offre se défend autrement.
 _AUTREMENT = re.compile(r"\bequivalen|\btout (?:autre )?moyen|\bou (?:\w+ |d.){0,4}(?:references?|certificats?|attestations?|justificatifs?)\b")
-_QUAL_LABELS = {"qualibat": "Qualibat", "qualifelec": "Qualifelec", "rge": "RGE", "caces": "CACES", "amiante_ss4": "Amiante SS4"}
+_QUAL_LABELS = {"qualibat": "Qualibat", "qualifelec": "Qualifelec", "fntp": "FNTP", "rge": "RGE", "caces": "CACES", "amiante_ss4": "Amiante SS4"}
+
+# Le coffre-fort n'a pas de type pour celles-ci : le nom du fichier, ou la qualification déclarée avec lui, le dit.
+_SANS_TYPE = ("qualifelec", "fntp")
+# Les autres que nomme une pièce demandée : « Qualification OPQIBI 1901 », « Certificat Qualipaysage ». « Certificats de qualification
+# professionnelle » n'en nomme aucune.
+_NOM_PROPRE = re.compile(r"\b(?!BTP\b|DCE\b|CCTP\b|CCAP\b|DC\d)[A-Z][A-Z0-9]{2,}\b|\bQuali(?!fi|t|dad)\w{3,}|\bQualit['’]\w+")
 
 _CA_REQ_RE = re.compile(r"\bchiffres?\s+d\W{0,2}affaires")
 _CA_MINIMUM_RE = re.compile(r"\bminim(?:um|al)|\bau moins egal|\bsuperieur|\bseuil\b|\bplancher\b|\bfois le (?:montant|marche)")
@@ -91,9 +98,14 @@ def _comp(cid: str, label: str, statut: str, explication: str,
 
 # ─── Composantes ──────────────────────────────────────────────────────────────
 
+def _condition(req) -> Optional[str]:
+    """La condition de la pièce que demande l'exigence (`services/pieces_demandees`) ; None : toujours, ou aucune pièce."""
+    return (getattr(req, "piece", None) or {}).get("si")
+
+
 def _eval_ca(compliance_items, memoire_config, infos_marche) -> dict:
     label = "Chiffre d'affaires exigé"
-    ca_reqs = [r for r in compliance_items if _CA_REQ_RE.search(_norm(getattr(r, "exigence_text", "")))]
+    ca_reqs = [r for r in compliance_items if _CA_REQ_RE.search(_norm(getattr(r, "exigence_text", ""))) and _condition(r) not in _POUR_UN_AUTRE]
     if not ca_reqs:
         return _comp("ca", label, "ok", "Le RC n'exige pas de chiffre d'affaires minimum.")
 
@@ -156,14 +168,17 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
     required: dict = {}                 # la qualification → la première exigence qui l'impose, sinon la première qui la cite
     fermes: set = set()
     codes: dict[str, set] = {}          # « 1312 », « MGTI ET » : ceux qu'impose le dossier, sinon ceux qu'il cite
+    a_lire = {qual: [qual] for qual in _SANS_TYPE}
     for req in compliance_items:
-        text, condition = _norm(getattr(req, "exigence_text", "")), (getattr(req, "piece", None) or {}).get("si")
+        text, piece = _norm(getattr(req, "exigence_text", "")), getattr(req, "piece", None) or {}
+        condition, nom = _condition(req), str(piece.get("nom") or "")
         if condition in _POUR_UN_AUTRE:
             continue
-        for qual, mots in _QUAL_KEYWORDS.items():
-            if not mots.search(text):
-                continue
-            cites = habilitations_citees(req.exigence_text).get(qual, set()) if qual in ("qualibat", "qualifelec") else set()
+        quals = [qual for qual, mots in _QUAL_KEYWORDS.items() if mots.search(text)]
+        if not quals and piece.get("type") == "qualification" and (propres := _NOM_PROPRE.findall(nom)):
+            quals, a_lire[nom] = [nom], list(map(_norm, propres))
+        for qual in quals:
+            cites = habilitations_citees(req.exigence_text).get(qual, set()) if qual in CERTIFICATS_A_CODES else set()
             impose = condition != AU_CHOIX and not _AUTREMENT.search(text)
             if impose and qual not in fermes:
                 fermes.add(qual)
@@ -175,7 +190,7 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
         return _comp("qualifications", label, "ok",
                      "Aucune qualification spécifique exigée dans le DCE.")
 
-    noms = {q: nom_du_certificat(_QUAL_LABELS[q], codes[q]) for q in required}
+    noms = {q: nom_du_certificat(_QUAL_LABELS.get(q, q), codes[q]) for q in required}
     if not vault_docs:
         quals = ", ".join(noms.values())
         return _comp(
@@ -193,8 +208,7 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
 
     missing, replaceable, warning_quals, code_a_voir, ok_quals = [], [], [], [], []
     for qual, nom in noms.items():
-        # Le coffre-fort n'a pas de type Qualifelec : le nom du fichier, ou la qualification déclarée avec lui, le dit.
-        docs = [d for d in vault_docs if d.type == qual or qual == "qualifelec" and qual in _norm(_ecrit(d))]
+        docs = [d for d in vault_docs if d.type == qual or qual in a_lire and all(ecrit in _norm(_ecrit(d)) for ecrit in a_lire[qual])]
         # statut jugé à la date du jour (current_document_status), pas le statut stocké rafraîchi une fois par jour ; un document sans type
         # reconnu n'a pas de date suivie : il compte pour présent
         en_cours = [d for d in docs if d.type != qual or current_document_status(d) in ("valid", "expiring_soon")]

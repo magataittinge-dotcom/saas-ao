@@ -475,6 +475,7 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     return {
         "lot_id": lot_id or "all",
         "lot_label": lot_label,
+        "etape": f"Analyse des pièces techniques — {lot_label}" if lot_label else "Analyse des pièces techniques",      # sans lots : « all »
         "pass2_text": "\n\n".join(parts) if parts else None,
         # Identique pour tous les lots : envoyé en premier, en cache (décision du 26/10).
         "pass2_commun": "\n\n".join(communs) if communs else None,
@@ -752,7 +753,7 @@ def _run_analysis_job_corps(
                 return analyzer._run_pass_chunked(
                     spec["pass2_commun"], DCE_PASS2_SYSTEM, f"passe2-{spec['lot_id']}-commun",
                     skills_communs, project_id, spec["lot_header"],
-                    f"Analyse des pièces techniques — {spec['lot_label'] or spec['lot_id']}",
+                    spec["etape"],
                     entete_apres=True,
                     role=ROLE_PASSE_2,
                 )
@@ -780,7 +781,7 @@ def _run_analysis_job_corps(
                 r2 = analyzer._run_pass_chunked(
                     spec["pass2_text"], DCE_PASS2_SYSTEM, f"passe2-{spec['lot_id']}",
                     skills_lot, project_id, spec["lot_header"],
-                    f"Analyse des pièces techniques — {spec['lot_label'] or spec['lot_id']}",
+                    spec["etape"],
                     role=ROLE_PASSE_2,
                 )
                 exigences.extend(r2.get("requirements", []))

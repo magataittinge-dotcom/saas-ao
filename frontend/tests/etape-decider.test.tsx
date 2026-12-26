@@ -80,6 +80,8 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.ok(!/3000|10 %/.test(par.penalites.valeur), 'le détail des pénalités vit dans le bloc trésorerie')
   assert.equal(par.penalites.versTresorerie, true)
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
+  const [assurances] = pointsAVerifier(null, { assurances_specifiques: ['Décennale', 'Responsabilité civile, dommages corporels compris'] }, [])
+  assert.equal(assurances.valeur, 'Décennale\u00a0; Responsabilité civile, dommages corporels compris', 'une assurance peut porter une virgule')
   const proposee = (v: Record<string, unknown>) => pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, []).find((p) => p.id === 'visite')?.valeur
   const deux = ['2024-07-11', '2024-07-18']
   assert.equal(proposee({ date: deux[0], jours: deux }), 'Obligatoire, jours proposés\u00a0: jeudi 11 juillet ou jeudi 18 juillet 2024')

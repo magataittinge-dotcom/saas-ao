@@ -39,10 +39,14 @@ def test_les_habilitations_citees_sont_reconnues_sans_accents_ni_casse():
     assert habilitations_citees("Travaux en sous-section 4 : personnel formé au risque amiante.") == {"amiante_ss4": set()}
     assert habilitations_citees("Entreprise certifiée amiante sous-section 3.") == {"amiante_ss3": set()}
     assert habilitations_citees("Qualification Qualibat 2112 ou équivalent exigée.") == {"qualibat": {"2112"}}
+    assert habilitations_citees("Qualibat : 2112 et 5212.") == {"qualibat": {"2112", "5212"}}
     assert habilitations_citees("Entreprise titulaire du label RGE.") == {"rge": set()}
     assert habilitations_citees("Qualification QUALIFELEC MGTI ET ou références analogues.") == {"qualifelec": {"MGTI ET"}}
     assert habilitations_citees("Entreprise Qualifelec, installateur agréé.") == {"qualifelec": set()}
     assert habilitations_citees("Formation au travail en hauteur du personnel.") == {"travail_hauteur": set()}
+    assert habilitations_citees("Identifications professionnelles FNTP 341 et 5142.") == {"fntp": {"341", "5142"}}
+    # un chiffre seul est un groupe, « 2026 » une année
+    assert habilitations_citees("Références FNTP du groupe 3 (33, 34) à jour en 2026.") == {"fntp": {"33", "34"}}
 
 
 def test_un_mot_voisin_ne_suffit_pas():

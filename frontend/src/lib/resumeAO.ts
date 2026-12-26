@@ -164,7 +164,7 @@ export function pointsAVerifier(
   if (typeof i.validite_offres_jours === 'number') {
     points.push({ id: 'validite', libelle: 'Validité de l’offre', valeur: validite?.value ?? `${i.validite_offres_jours} jours`, source: validite?.source ?? source('validite_offres_jours', /validit[ée] des offres|d[ée]lai de validit/i) })
   }
-  if (i.assurances_specifiques?.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: i.assurances_specifiques.join(', '), source: sourceParMots(exigences, /assurance/i) })
+  if (i.assurances_specifiques?.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: i.assurances_specifiques.join('\u00a0; '), source: sourceParMots(exigences, /assurance/i) })
   return points
 }
 
