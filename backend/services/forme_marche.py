@@ -10,6 +10,7 @@ from itertools import islice
 from typing import Optional
 
 from models.project import types_portant
+from services.accords import accord
 from services.listes_texte import Texte, en_capitales, ligne_de_sommaire
 from services.rc_article import phrase_entiere
 
@@ -150,6 +151,37 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
             if lu:
                 return lu, {"document": piece.file_name, "page": None, "excerpt": phrase_entiere(t, ou.start(), ou.end())[0]}
     return None, None
+
+
+_CADRE_REDACTION = (
+    "{un_par_un} : ni chantier unique, ni quantités ni dates d'ensemble. Décris une commande courante, de la demande de l'acheteur à la facture "
+    "(relevé sur place, devis, planification, exécution, contrôle, réception), les interventions urgentes, plusieurs commandes à la fois, et la "
+    "continuité de l'équipe pendant toute la durée du contrat. Jamais de calendrier en semaines, de phasage ni de « durée du chantier » qui "
+    "couvriraient le contrat entier : dans la fiche commune, CALENDRIER donne les étapes d'une commande courante, avec les délais que le dossier "
+    "ou l'entreprise fixe. Le « délai » des VARIABLES CHANTIER, s'il y est, est celui d'une commande courante.")
+_REDACTION = {
+    BONS: ("accord-cadre à bons de commande", _CADRE_REDACTION.format(un_par_un="Les travaux se commandent un par un, au fil du contrat")),
+    SUBSEQUENTS: ("accord-cadre à marchés subséquents", _CADRE_REDACTION.format(un_par_un="Chaque besoin donne lieu à un marché de plus, au fil du contrat")),
+}
+
+
+def pour_la_redaction(pieces: Iterable) -> str:
+    """Ce que la rédaction doit savoir de la forme du marché : sans elle, un accord-cadre de quatre ans se raconte comme un seul chantier,
+    avec un planning en semaines. Vide pour un marché ordinaire. Les montants n'y sont pas : le mémoire n'en parle jamais."""
+    lu = du_dossier(pieces)[0]
+    if not lu:
+        return ""
+    if lu["forme"] == TRANCHES:
+        n = lu["optionnelles"]
+        return (f"FORME DU MARCHÉ : une tranche ferme et {accord(n, 'tranche optionnelle', 'tranches optionnelles') if n else 'des tranches optionnelles'}. "
+                "Seule la tranche ferme est certaine, l'acheteur lance ou non les autres : dis ce que le lot fait dans chacune, et comment l'équipe "
+                "reprend après une attente. Ne promets rien qui suppose que toutes soient lancées.")
+    nom, consigne = _REDACTION[lu["forme"]]
+    duree = lu.get("duree")
+    if duree and lu["reconductible"]:
+        duree += " reconductible" + (f" {lu['reconductions']} fois" if lu["reconductions"] else "") + (
+            f" ({lu['duree_totale']} au plus)" if lu["duree_totale"] else "")
+    return f"FORME DU MARCHÉ : {nom}{f', {duree}' if duree else ''}. {consigne}"
 
 
 def du_lot(champ: Optional[dict], lot: Optional[str]) -> Optional[dict]:

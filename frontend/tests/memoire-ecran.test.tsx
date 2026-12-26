@@ -129,7 +129,22 @@ test('les 2 champs obligatoires et le bouton viennent avant les options, qui son
   }
 })
 
-test('un seul bouton principal, pas d\'« Étape suivante » grisé, pas d\'« Export .docx » sur cet écran', () => {
+test('un accord-cadre à bons de commande : le délai est celui d’une commande, facultatif, et il n’y a pas de planning d’ensemble', () => {
+  const bouton = (h: string) => h.match(/<button[^>]*data-variante="principal"[^>]*>/)?.[0] ?? ''
+  const vide = formulaire({ parCommandes: true })
+  assert.ok(vide.includes('Délai d’une commande courante (facultatif)') && !vide.includes('Délai estimé'))
+  assert.ok(vide.includes('Indiquez le nombre d’ouvriers dédiés\u00a0: la rédaction') && !vide.includes('Planning des travaux'))
+  assert.match(bouton(vide), /disabled=""/)
+  const quatre = { ...VARIABLES_VIDES, nb_ouvriers: '4' }
+  assert.doesNotMatch(bouton(formulaire({ parCommandes: true, variables: quatre })), /disabled=""/)
+  assert.match(bouton(formulaire({ variables: quatre })), /disabled=""/)
+  // des phases déjà données restent à l'écran
+  const phases = [{ nom: 'Préparation', debut: 1, duree: 1 }] as typeof VARIABLES_VIDES.gantt_phases
+  assert.ok(formulaire({ parCommandes: true, variables: { ...quatre, gantt_phases: phases } }).includes('Planning des travaux'))
+  assert.ok(formulaire().includes('Planning des travaux'))
+})
+
+test('un seul bouton principal, pas d\'« Étape suivante » grisé, pas d\'« Export .docx » sur cet écran', () => {
   const html = formulaire()
   assert.equal((html.match(/data-variante="principal"/g) ?? []).length, 1, 'un seul bouton principal')
   assert.ok(html.indexOf('data-variante="principal"') < html.indexOf('<details'), 'au-dessus des options')

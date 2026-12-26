@@ -33,6 +33,8 @@ interface Props {
   onVoirSource: (source: SourceFait) => void
   /** Le délai du lot que l'analyse a lu : rappelé sous le champ à remplir. */
   delaiDuDossier?: string | null
+  /** Un accord-cadre à bons de commande : le délai est celui d'une commande, facultatif, et il n'y a pas de planning d'ensemble. */
+  parCommandes?: boolean
   /** Ce que le dossier dit de la visite du site : demandée ou possible, sa date se donne avec l'essentiel ; sinon, dans les options. */
   visite?: VisiteLue | null
 }
@@ -53,18 +55,20 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
  * S5 — préparation du mémoire. En haut : les 2 champs demandés et le bouton, le profil en une ligne.
  * En dessous, repliés : annexes, références, équipe et matériel. Le repli est un <details> :
  * son contenu reste monté, donc la sélection du pré-contrôle part au serveur même repliée.
- * Champs, bouton, carte et message sont ceux du système ; les deux champs du haut sont les seuls demandés (la date de la
+ * Champs, bouton, carte et message sont ceux du système ; les deux champs du haut sont les seuls demandés, le premier seul pour un
+ * accord-cadre, où chaque commande a son délai (la date de la
  * visite les suit quand le dossier en parle ; vide, le mémoire ne dit rien), tout ce qui
  * est dans le repli est facultatif (le titre du repli le dit une fois).
  */
 export default function FormulaireMemoire({
-  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier, visite,
+  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier, parCommandes = false, visite,
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
   const donnees = useDonneesEntreprise()
   const { phases: phasesAcheteur } = usePhasesAcheteur(projectId)
   const maj = (cle: Exclude<keyof VariablesMemoire, 'gantt_phases'>) => (e: { target: { value: string } }) =>
     onVariables({ ...variables, [cle]: e.target.value })
+  const manque = !variables.nb_ouvriers || (!parCommandes && !variables.delai)
   const ouvriers = variables.nb_ouvriers === '' ? null : Number(variables.nb_ouvriers)
   const visitePrevue = visite?.statut === 'obligatoire' || visite?.statut === 'facultative'
   const champVisite = (
@@ -87,26 +91,29 @@ export default function FormulaireMemoire({
               onChange={(n) => onVariables({ ...variables, nb_ouvriers: n == null ? '' : String(Math.round(n)) })}
             />
           </GroupeChamp>
-          <GroupeChamp libelle="Délai estimé" aide={delaiDuDossier ? `Dans le dossier\u00a0: ${espacesFr(delaiDuDossier)}` : 'Exemple\u00a0: 3 mois'}>
+          <GroupeChamp libelle={parCommandes ? 'Délai d’une commande courante (facultatif)' : 'Délai estimé'}
+            aide={delaiDuDossier ? `Dans le dossier\u00a0: ${espacesFr(delaiDuDossier)}` : parCommandes ? 'Exemple\u00a0: travaux commencés 10 jours après la commande' : 'Exemple\u00a0: 3 mois'}>
             <Champ value={variables.delai} onChange={maj('delai')} />
           </GroupeChamp>
           {visitePrevue && champVisite}
         </div>
         <PlanningAcheteur projectId={projectId} delai={variables.delai} onDelai={(delai) => onVariables({ ...variables, delai })} onVoirSource={onVoirSource} />
-        <PlanningTravaux phases={variables.gantt_phases} acheteur={phasesAcheteur} ou="dans le mémoire"
-          onEnregistrer={(gantt_phases) => onVariables({ ...variables, gantt_phases })} />
+        {(!parCommandes || variables.gantt_phases.length > 0) && (
+          <PlanningTravaux phases={variables.gantt_phases} acheteur={phasesAcheteur} ou="dans le mémoire"
+            onEnregistrer={(gantt_phases) => onVariables({ ...variables, gantt_phases })} />
+        )}
 
         {erreur && <Message ton="erreur">{erreur}</Message>}
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <Bouton variante="principal" onClick={onGenerer} disabled={enCours || attente !== null || !variables.nb_ouvriers || !variables.delai}>
+          <Bouton variante="principal" onClick={onGenerer} disabled={enCours || attente !== null || manque}>
             {echec ? 'Relancer la rédaction' : hasMemoire ? 'Régénérer le mémoire' : 'Rédiger le mémoire'}
           </Bouton>
           <QuotaMemoire projectId={projectId} />
-          {/* le bouton attend les deux champs : l'écran dit lesquels (jury, tour 3 : un aplat grisé sans explication) */}
-          {!enCours && (attente || !variables.nb_ouvriers || !variables.delai) && (
+          {/* le bouton attend ces champs : l'écran dit lesquels (jury, tour 3 : un aplat grisé sans explication) */}
+          {!enCours && (attente || manque) && (
             <p className="basis-full text-sm text-fg-2">
-              {attente ?? 'Indiquez le nombre d’ouvriers dédiés et le délai estimé\u00a0: la rédaction se lance ensuite.'}
+              {attente ?? `Indiquez le nombre d’ouvriers dédiés${parCommandes ? '' : ' et le délai estimé'}\u00a0: la rédaction se lance ensuite.`}
             </p>
           )}
         </div>

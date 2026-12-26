@@ -42,6 +42,7 @@ import type { RattachementCriteres } from '@/lib/memoireCriteres'
 import { pourcent } from '@/lib/utils'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import { avertirAvantRedaction } from '@/lib/usageIA'
+import { parCommandes } from '@/lib/formeMarche'
 
 export { DocumentView }
 
@@ -470,6 +471,7 @@ export default function StepMemoire({ project }: Props) {
             <FormulaireMemoire
               projectId={project.id}
               delaiDuDossier={champsCritiques?.fields.delai_execution?.value}
+              parCommandes={parCommandes(champsCritiques?.fields.forme_marche)}
               visite={champsCritiques?.fields.visite_site?.value}
               variables={variables}
               onVariables={setSaisie}

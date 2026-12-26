@@ -17,6 +17,11 @@ export interface FormeMarche {
 }
 export interface ChampFormeMarche { value: FormeMarche | null; source: SourceFait | null }
 
+/** Un accord-cadre : chaque commande a son délai, le contrat n'a ni chantier unique ni planning d'ensemble. */
+export function parCommandes(champ: ChampFormeMarche | null | undefined): boolean {
+  return champ?.value?.forme === 'bons_de_commande' || champ?.value?.forme === 'marches_subsequents'
+}
+
 const NOMS = { bons_de_commande: 'Accord-cadre à bons de commande', marches_subsequents: 'Accord-cadre à marchés subséquents' }
 
 /** « 1 an, reconductible 3 fois (4 ans au plus) » */

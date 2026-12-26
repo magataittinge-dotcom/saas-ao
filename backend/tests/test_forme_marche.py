@@ -89,6 +89,18 @@ def test_l_ecran_recoit_le_maximum_du_lot_ouvert():
     assert vide == {"value": None, "source": None} == forme_marche.du_lot(vide, "lot1")
 
 
+def test_la_redaction_sait_que_les_travaux_se_commandent_un_par_un():
+    dite = forme_marche.pour_la_redaction([_piece(ENTRETIEN)])
+    assert dite.startswith("FORME DU MARCHÉ : accord-cadre à bons de commande, 1 an reconductible 3 fois (4 ans au plus). Les travaux se commandent un par un")
+    assert "Jamais de calendrier en semaines" in dite and "€" not in dite                       # jamais un montant dans le mémoire
+    sans_duree = forme_marche.pour_la_redaction([_piece("Le présent accord-cadre donne lieu à des marchés subséquents.")])
+    assert sans_duree.startswith("FORME DU MARCHÉ : accord-cadre à marchés subséquents. Chaque besoin donne lieu à un marché de plus")
+    tranches = "L'opération comprend une tranche ferme et {} :\n- Tranche ferme : salle 101"
+    assert "une tranche ferme et 3 tranches optionnelles. Seule" in forme_marche.pour_la_redaction([_piece(tranches.format("3 tranches optionnelles"))])
+    assert "une tranche ferme et 1 tranche optionnelle. Seule" in forme_marche.pour_la_redaction([_piece(tranches.format("une tranche optionnelle"))])
+    assert forme_marche.pour_la_redaction([_piece("Marché de travaux en six lots.")]) == ""
+
+
 @pytest.mark.parametrize("motif", ["accord-cadre ", "accord-cadre à bons de commande sans objet ", "marché reconductible durée de ", "maximum pour chaque lot ",
                                    "lot 1 100 000 ", "conclu pour une durée ", "tranche ferme et 3 tranches "])
 def test_un_texte_enorme_se_lit_vite(motif):
