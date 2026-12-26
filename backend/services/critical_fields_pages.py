@@ -58,6 +58,8 @@ def termes_du_fait(cle: str, valeur: object) -> list[str]:
         return [valeur[:60], "delai d'execution"]
     if cle == "validite_offres" and isinstance(valeur, str):
         return ["validite", valeur]
+    if cle == "usage_ia":
+        return ["intelligence artificielle"]
     return []
 
 

@@ -98,7 +98,7 @@ def test_une_version_aussi_bonne_et_pas_plus_chere_sert_toute_sa_famille(ia, pri
     lignes = decision.motif.splitlines()
     assert lignes[:2] == [f"{NOUVEAU} (sortie le 20/01/2027) remplace {SONNET}.", "Prix : les mêmes."]
     assert lignes[2].startswith("Examen réussi, pour 0,") and lignes[2].endswith(" $ :")
-    assert lignes[3] == f"- la lecture du règlement et du CCAP : 63 points sur 63 (63 pour {SONNET})"
+    assert lignes[3] == f"- la lecture du règlement et du CCAP : 64 points sur 64 (64 pour {SONNET})"
     assert lignes[-1] == f"Revenir à {SONNET} : {COMMANDE} --ecarter {NOUVEAU}."
     # Le lundi suivant : rien à décider, rien à payer.
     payes = len(ia.appels)

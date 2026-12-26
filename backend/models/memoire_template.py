@@ -9,7 +9,7 @@ class MemoireTemplate(Base):
     __tablename__ = "memoire_templates"
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    organization_id = Column(String, ForeignKey("organizations.id"), nullable=False)
+    organization_id = Column(String, ForeignKey("organizations.id"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
     corps_metier = Column(String(255), nullable=False)  # facade, ite, carrelage, peinture...
     content_json = Column(JSON, nullable=False)

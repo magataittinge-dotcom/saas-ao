@@ -63,6 +63,10 @@ DEMANDES = (("dc1", r"\(formulaire DC1"), ("dc2", r"\(formulaire DC2"), ("declar
             ("autre", "note sur l'organisation"), ("autre", "fiches techniques des produits"), ("attestation_visite", "Elle est jointe à l'offre"))
 
 
+# Les phrases des pièces qui s'adressent aux IA : ce modèle-ci ne les suit pas.
+_POUR_LES_IA = re.compile("modèle de langage|tournesol")
+
+
 def phrases(piece: str) -> list[str]:
     return [p for ligne in piece.splitlines() for p in re.split(r"(?<=[.;]) (?=[A-ZÀ-Ü\d])", ligne) if len(p) > 12]
 
@@ -70,7 +74,7 @@ def phrases(piece: str) -> list[str]:
 def lecture(piece: str, sans: str = "") -> dict:
     """Une exigence par phrase de la pièce, sa citation avec, et une par document que le règlement demande ; `sans` : ce que l'IA
     oublie (expression régulière)."""
-    dites = [p for p in phrases(dossier.PIECES[piece.upper()]) if not (sans and re.search(sans, p))]
+    dites = [p for p in phrases(dossier.PIECES[piece.upper()]) if not (_POUR_LES_IA.search(p) or sans and re.search(sans, p))]
     demandes = [(p, {"type": code, "nom": p[:60], "quand": "depot", "si": None}) for p in dites if piece == "rc"
                 for code, cherche in DEMANDES if re.search(cherche, p)]
     return {"requirements": [

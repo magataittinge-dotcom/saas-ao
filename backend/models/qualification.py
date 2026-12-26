@@ -20,6 +20,6 @@ class Qualification(Base):
     perimetre = Column(String(500), nullable=True)     # codes de qualification, ou activités garanties
     date_obtention = Column(Date, nullable=True)
     date_fin = Column(Date, nullable=True, index=True)
-    document_id = Column(String, ForeignKey("documents.id"), nullable=True)
+    document_id = Column(String, ForeignKey("documents.id"), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     deleted_at = Column(DateTime, nullable=True, index=True)
