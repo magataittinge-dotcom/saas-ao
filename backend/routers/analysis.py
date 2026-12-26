@@ -45,6 +45,7 @@ from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
+from services.nom_ao import nom_apres_lecture
 from services.notifications import emettre, nom_court, prevenir_arret
 from services.pieces_lues import COMMUN, Lecture, envoyable, ouvrages_decrits, pour_tous_les_lots, pour_un_lot, prevoir
 from services.piece_scannee import marque
@@ -992,6 +993,9 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
     if analyses:
         project.critical_fields = dict.fromkeys(analyses, _champs_critiques(db, project_id, infos, criteres, docs))
     project.criteres_jugement = criteres or None
+    nom = nom_apres_lecture(project.name, project.infos_marche, infos)
+    if nom:
+        project.name = nom
     project.infos_marche = conserver_source_avis(project.infos_marche, infos) or None
     date_effacee = suivre_la_remise(project, jusque_la)
     # Auto-fill maitre_ouvrage from infos_marche if not already set
@@ -1001,6 +1005,8 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
         project.lectures = {**(project.lectures or {}), COMMUN: lecture.pieces[COMMUN]}
     # Les lignes legacy lot IS NULL sont remplacées ici ; valide le tout.
     ecrites = _persist_scope(db, project_id, exigences, COMMUN, also_null=True, completer=completer)
+    if nom:
+        log_action(db, None, "project.name", organization_id=org_id, target_type="project", target_id=project_id)
     if date_effacee:                   # une date saisie ne s'efface jamais sans trace
         log_action(db, None, "project.deadline", organization_id=org_id, target_type="project", target_id=project_id,
                    extra={"de": remise, "vers": echeance_de(project)})
