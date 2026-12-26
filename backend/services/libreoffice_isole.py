@@ -53,7 +53,6 @@ import logging
 import os
 import re
 import shutil
-import signal
 import socket
 import stat
 import subprocess
@@ -64,7 +63,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from services import landlock
+from services import isolement, landlock
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +85,6 @@ DELAI_S_DEFAUT = 120
 ATTENTE_S_DEFAUT = 90
 ATTENTE_DEPOT_S_DEFAUT = 900
 DELAI_MAX_S = 600
-_VIEUX_DOSSIER_S = 3600
 
 __all__ = ["PdfConversionError", "convertir_en_pdf", "soffice_available", "ecrire_profil",
            "ecrire_fontconfig", "delai_s", "attente_s", "attente_depot_s", "delai_depot_s",
@@ -330,136 +328,22 @@ def environnement(base: Path, fontconfig: Path) -> dict:
     }
 
 
-# ─── Verrou : une conversion à la fois, entre threads ET entre processus ─────
+# ─── Une conversion à la fois, entre threads ET entre processus ──────────────
 
 _VERROU_THREAD = threading.Lock()
 
 
-class _UneConversionALaFois:
-    """Verrou à attente bornée. ``flock`` (entre processus) ; à défaut (plate-forme sans ``fcntl``,
-    dossier non inscriptible), le seul verrou de thread du processus."""
-
-    def __init__(self, dossier: Path, attente: float) -> None:
-        self.dossier, self.attente = dossier, attente
-        self._fichier = None
-        self._thread = False
-
-    def __enter__(self):
-        fin = time.monotonic() + self.attente
-        if not _VERROU_THREAD.acquire(timeout=max(0.0, self.attente)):
-            raise _erreur("attente")
-        self._thread = True
-        try:
-            import fcntl
-            self.dossier.mkdir(parents=True, exist_ok=True)
-            self._fichier = open(self.dossier / "soffice.lock", "a")
-            while True:
-                try:
-                    fcntl.flock(self._fichier, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    return self
-                except BlockingIOError:
-                    if time.monotonic() >= fin:
-                        raise _erreur("attente") from None
-                    time.sleep(0.2)
-        except (ImportError, OSError) as e:
-            if self._fichier is not None:
-                self._fichier.close()
-                self._fichier = None
-            logger.warning("Verrou entre processus indisponible (%s) : verrou de ce processus seul", type(e).__name__)
-            return self
-        except BaseException:
-            self.__exit__()
-            raise
-
-    def __exit__(self, *exc):
-        try:
-            if self._fichier is not None:
-                self._fichier.close()      # ferme et libère le verrou de fichier
-                self._fichier = None
-        finally:
-            if self._thread:
-                self._thread = False
-                _VERROU_THREAD.release()
-
-
-def _balayer_anciens(dossier: Path) -> None:
-    """Restes d'un arrêt brutal : dossiers ``conv-…`` de plus d'une heure (sous le verrou)."""
-    try:
-        limite = time.time() - _VIEUX_DOSSIER_S
-        for d in dossier.glob("conv-*"):
-            if d.is_dir() and d.stat().st_mtime < limite:
-                shutil.rmtree(d, ignore_errors=True)
-    except OSError:
-        pass
-
-
 # ─── Exécution ───────────────────────────────────────────────────────────────
 
-def _tuer_groupe(pid: int) -> None:
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
 def _executer(cmd: list, env: dict, base: Path, delai: float) -> int:
-    """Lance ``cmd`` dans son propre groupe de processus ; au délai, TOUT le groupe est tué.
-    Renvoie le code de sortie. Lève ``PdfConversionError("delai")``."""
-    with open(base / "stderr.txt", "wb") as err:
-        p = subprocess.Popen(cmd, env=env, cwd=str(base), stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=err, start_new_session=True,
-                             close_fds=True)
-        try:
-            code = p.wait(timeout=delai)
-        except subprocess.TimeoutExpired:
-            _tuer_groupe(p.pid)
-            p.wait()
-            raise _erreur("delai") from None
-        finally:
-            _tuer_groupe(p.pid)        # soffice.bin resté en vie après la fin de soffice
-    return code
+    """``isolement.executer`` ; au délai, ``PdfConversionError("delai")``."""
+    try:
+        return isolement.executer(cmd, env, base, delai)
+    except subprocess.TimeoutExpired:
+        raise _erreur("delai") from None
 
 
 _DOSSIERS_TMP = ("/tmp", "/var/tmp")
-
-
-def _ouvrir_regulier(chemin: Path) -> Optional[int]:
-    """Descripteur d'un fichier ORDINAIRE du dossier jetable, ou None. Tout ce que soffice laisse dans ce dossier est
-    hostile (il y écrit, supposé compromis) : un lien symbolique ``entree.pdf -> backend/.env`` ferait lire ce fichier
-    par l'API et le rendrait à l'utilisateur comme « PDF » ; un FIFO ferait attendre l'ouverture sans fin. Pas de lien
-    suivi (``O_NOFOLLOW``), pas de blocage (``O_NONBLOCK``), type vérifié sur le descripteur (pas de course)."""
-    try:
-        fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    except OSError:
-        return None
-    try:
-        if stat.S_ISREG(os.fstat(fd).st_mode):
-            return fd
-    except OSError:
-        pass
-    os.close(fd)
-    return None
-
-
-def _lire_sobre(chemin: Path, max_octets: int = 300) -> Optional[str]:
-    """Début d'un petit fichier texte du dossier jetable (état du lanceur, stderr), sans suivre de lien."""
-    fd = _ouvrir_regulier(chemin)
-    if fd is None:
-        return None
-    with os.fdopen(fd, "rb") as f:
-        return f.read(max_octets).decode("utf-8", errors="replace")
-
-
-_ETAT_VALIDE = re.compile(r"^[a-z+\-]+( \([^\n\r]{0,250}\))?$")
-
-
-def _etat_reseau(base: Path) -> str:
-    """Niveau d'isolation écrit par le lanceur, vérifié : soffice peut réécrire ce fichier (il est dans son dossier), le
-    journal n'en reçoit donc que le format attendu (jeton d'isolation, refus éventuels), jamais un contenu quelconque."""
-    texte = _lire_sobre(base / "reseau.txt")
-    if texte is not None and _ETAT_VALIDE.match(texte):
-        return texte
-    return "inconnu"
 
 
 def _sockets_osl_pipe(dossiers=_DOSSIERS_TMP) -> set:
@@ -513,8 +397,8 @@ def convertir_en_pdf(entree, extension: str = ".docx", destination: Optional[Pat
     racine = dossier_travail()
     extension = extension if extension.startswith(".") else "." + extension
 
-    with _UneConversionALaFois(racine, attente):
-        _balayer_anciens(racine)
+    with isolement.UneALaFois(_VERROU_THREAD, racine / "soffice.lock", attente, lambda: _erreur("attente")):
+        isolement.balayer_anciens(racine, "conv-")
         base = racine / f"conv-{uuid.uuid4().hex}"
         sockets_avant = _sockets_osl_pipe()
         try:
@@ -552,7 +436,7 @@ def convertir_en_pdf(entree, extension: str = ".docx", destination: Optional[Pat
                 logger.error("LibreOffice non lançable : %s", type(e).__name__)
                 raise _erreur("indisponible") from e
             duree = time.monotonic() - debut
-            etat_reseau = _etat_reseau(base)
+            etat_reseau = isolement.etat_reseau(base)
             pdf = base / "entree.pdf"
             if code == 97:
                 logger.error("Conversion PDF refusée : isolation exigée, impossible (%s)", etat_reseau)
@@ -563,23 +447,17 @@ def convertir_en_pdf(entree, extension: str = ".docx", destination: Optional[Pat
             if "seccomp" not in etat_reseau.split(" ")[0]:
                 logger.warning("Conversion PDF SANS isolation réseau complète (%s) : sockets Unix du système de "
                                "fichiers joignables ; seuls les réglages du profil protègent", etat_reseau)
-            fd_pdf = _ouvrir_regulier(pdf) if code == 0 else None
+            fd_pdf = isolement.ouvrir_regulier(pdf) if code == 0 else None
             if fd_pdf is None:
-                detail = (_lire_sobre(base / "stderr.txt", 200) or "").replace("\n", " ")
+                detail = (isolement.lire_sobre(base / "stderr.txt", 200) or "").replace("\n", " ")
                 logger.error("LibreOffice sans PDF (code %s, %.1f s, réseau %s) : %s", code, duree, etat_reseau, detail)
                 raise _erreur("echec")
+            logger.info("PDF converti en %.1f s (%d Ko, réseau : %s, %s)", duree, os.fstat(fd_pdf).st_size // 1024,
+                        etat_reseau, "tmp privé" if "tmp-prive" in etat_reseau.split(" ")[0].split("+") else "tmp partagé")
+            if destination is not None:
+                return isolement.ranger(fd_pdf, Path(destination), uuid.uuid4().hex[:8])
             with os.fdopen(fd_pdf, "rb") as source:
-                logger.info("PDF converti en %.1f s (%d Ko, réseau : %s, %s)", duree, os.fstat(source.fileno()).st_size // 1024,
-                            etat_reseau, "tmp privé" if "tmp-prive" in etat_reseau.split(" ")[0].split("+") else "tmp partagé")
-                if destination is None:
-                    return source.read()
-                destination = Path(destination)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                partiel = destination.with_name(destination.name + f".{uuid.uuid4().hex[:8]}.part")
-                with open(partiel, "wb") as sortie:
-                    shutil.copyfileobj(source, sortie)
-                os.replace(partiel, destination)
-                return destination
+                return source.read()
         finally:
             _balayer_sockets_osl_pipe(_DOSSIERS_TMP, sockets_avant)
             shutil.rmtree(base, ignore_errors=True)
