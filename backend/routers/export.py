@@ -204,9 +204,9 @@ def export_docx(
     # Point 7 — SOURCE UNIQUE : même builder complet que /memoire/export-docx
     # (page de garde, organigramme, carte, logo). Le builder nu laissait le
     # bouton de l'étape Export produire un docx sans page de garde ni images.
-    from routers.memoire import build_project_memoire_docx, nom_du_memoire
+    from routers.memoire import nom_du_memoire, word_du_memoire
     from services.pdf_export import docx_numerote
-    docx_bytes = build_project_memoire_docx(project, memoire, org, db)
+    docx_bytes = word_du_memoire(project, memoire, org, db)
 
     filename = nom_du_memoire(project, memoire, "docx")
     ascii_name = filename.encode("ascii", errors="replace").decode("ascii")
@@ -272,7 +272,12 @@ def export_zip(
                 # C13a — le PDF est la version dépôt par défaut ; conversion
                 # impossible → DOCX (jamais de ZIP sans mémoire).
                 from routers.memoire import build_project_memoire_docx
-                docx_bytes = build_project_memoire_docx(project, memoire, plan.org, db)
+                try:
+                    docx_bytes = build_project_memoire_docx(project, memoire, plan.org, db)
+                except PdfConversionError:     # le cadre de l'acheteur, un ancien Word, attend LibreOffice : jamais de ZIP sans mémoire
+                    docx_bytes = build_project_memoire_docx(project, memoire, plan.org, db, cadre=False)
+                    warnings.append("Mémoire fourni dans la mise en page habituelle : le cadre de l'acheteur n'a pas pu être rempli "
+                                    "cette fois. Téléchargez de nouveau le dossier dans une minute")
                 rendre_connexion(db)           # avant LibreOffice, où l'attente peut durer
                 if entree.nom.endswith(".pdf"):
                     try:

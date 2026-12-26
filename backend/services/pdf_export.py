@@ -40,12 +40,12 @@ def docx_to_pdf(docx_bytes: bytes, timeout: float | None = None) -> bytes:
     chaque titre (signets du PDF), ces numéros sont écrits dans le Word, et une
     2e conversion produit le PDF final. Elle est relue : un titre laissé seul en
     bas de page, ou un numéro qui a bougé, demande une passe de plus. Sans
-    sommaire, ou si les numéros sont introuvables, une seule conversion (le PDF
-    reste valable)."""
-    from services.docx_sommaire import reprendre
+    sommaire (le cadre de l'acheteur garde ses pages), ou si les numéros sont
+    introuvables, une seule conversion (le PDF reste valable)."""
+    from services.docx_sommaire import a_un_sommaire, reprendre
 
     pdf = _convertir(docx_bytes, timeout)
-    for _ in range(REPRISES_MAX):
+    for _ in range(REPRISES_MAX if a_un_sommaire(docx_bytes) else 0):
         repris = reprendre(docx_bytes, pdf)
         if repris is None:
             break
@@ -65,9 +65,9 @@ def docx_numerote(docx_bytes: bytes) -> bytes:
     Jamais d'attente : le verrou LibreOffice est essayé SANS attendre (``attente=0``) et la conversion est
     bornée (``DELAI_NUMEROTATION_S``). LibreOffice occupé, absent, trop lent ou en échec : le Word tel quel
     (non numéroté, comme avant), journalisé sans donnée personnelle. Pas de cache : le coût est déjà borné."""
-    from services.docx_sommaire import reprendre
+    from services.docx_sommaire import a_un_sommaire, reprendre
 
-    if not soffice_available():
+    if not soffice_available() or not a_un_sommaire(docx_bytes):
         return docx_bytes
     try:
         pdf = convertir_en_pdf(docx_bytes, ".docx", delai=DELAI_NUMEROTATION_S, attente=0)

@@ -1,0 +1,269 @@
+"""Le cadre Word de l'acheteur, du dossier au fichier remis : l'écran le dit, le Word, le PDF et le ZIP le portent, l'entreprise peut
+préférer la mise en page habituelle. Données inventées."""
+import io
+import zipfile
+
+import pytest
+from docx import Document
+
+from models.memoire import MemoireTechnique
+from models.organization import Organization
+from models.project import Project, ProjectDocument
+from services import cadre_acheteur, export_donnees, file_storage
+from services.libreoffice_isole import PdfConversionError, convertir_en_docx, soffice_available
+from services.parties_annoncees import listes_du_memoire, parties_des_listes
+from tests.cadre_fabrique import EFFECTIF, HUMAINS, METHODE, cadre, contenu, lu
+
+PID, MID = "proj-cadre", "memoire-cadre"
+URL = f"/api/projects/{PID}"
+BLOCS = ("1. Moyens humains et matériels", "Décrire l'équipe.", [("",)], "2. Méthodologie d'exécution", [("",)],
+         "3. Démarche environnementale", [("",)])
+TEXTE = "\n".join(b for b in BLOCS if isinstance(b, str))
+reel = pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+
+
+@pytest.fixture
+def ao(db_session, test_org, tmp_path, monkeypatch):
+    """Un AO, son mémoire rédigé, et `piece(nom, octets)` pour y poser un cadre."""
+    monkeypatch.setattr(file_storage, "UPLOADS_ROOT", tmp_path)
+    monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: (None, None))
+    db_session.add(Project(id=PID, organization_id=test_org.id, name="Groupe scolaire inventé", status="en_cours", current_step=7,
+                           processing_status="ready"))
+    db_session.add(MemoireTechnique(id=MID, project_id=PID, lot="", content_json=contenu(), version=1))
+    db_session.commit()
+
+    def piece(nom: str, octets: bytes, *, texte: str = TEXTE, fichier: str | None = None, **plus) -> None:
+        (tmp_path / nom).write_bytes(octets)
+        db_session.add(ProjectDocument(project_id=PID, type="cadre_reponse", file_url=fichier or f"/uploads/{nom}", file_name=nom,
+                                       extracted_text=texte, **plus))
+        db_session.commit()
+    return piece
+
+
+def etat(client) -> dict | None:
+    r = client.get(f"{URL}/memoire/cadre")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def word(client) -> bytes:
+    r = client.get(f"{URL}/memoire/export-docx")
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def dans_le_cadre(docx: bytes) -> bool:
+    lignes = lu(docx)
+    ecrit = [ligne for ligne in lignes if isinstance(ligne, list) and any(EFFECTIF in c for c in ligne)]
+    return bool(ecrit) and "Décrire l'équipe." in lignes
+
+
+# ── L'écran et le Word disent la même chose ───────────────────────────────────────
+
+def test_sans_cadre_dans_le_dossier_rien_ne_change(client, ao):
+    assert etat(client) is None and not dans_le_cadre(word(client))
+
+
+def test_le_word_est_le_fichier_de_l_acheteur_rempli(client, ao):
+    ao("Cadre de mémoire.docx", cadre(*BLOCS))
+    assert etat(client) == {"document": "Cadre de mémoire.docx", "rempli": True, "raison": None}
+    assert dans_le_cadre(word(client))
+    r = client.get(f"{URL}/export/docx")
+    assert r.status_code == 200 and dans_le_cadre(r.content)
+
+
+@pytest.mark.parametrize("nom, octets, raison", [
+    ("Cadre.pdf", b"%PDF-1.4", "format"), ("Cadre.xlsx", b"PK", "format"), ("Cadre.docx", b"abime", "ouverture"),
+    ("Cadre.docx", cadre("Moyens humains et matériels", [("",)]), "titres"),
+], ids=["pdf", "xlsx", "abîmé", "autres titres"])
+def test_un_cadre_que_synorix_ne_remplit_pas_se_dit_et_le_memoire_part_quand_meme(client, ao, nom, octets, raison):
+    ao(nom, octets)
+    assert etat(client) == {"document": nom, "rempli": False, "raison": raison}
+    assert EFFECTIF in "\n".join(p.text for p in Document(io.BytesIO(word(client))).paragraphs)
+
+
+def test_entre_un_word_et_un_pdf_le_word(client, ao):
+    ao("Cadre.pdf", b"%PDF-1.4")
+    ao("Cadre.docx", cadre(*BLOCS))
+    assert etat(client)["document"] == "Cadre.docx" and etat(client)["rempli"]
+
+
+def test_un_chapitre_renomme_dans_le_plan_retrouve_sa_place(client, ao, db_session):
+    """L'entreprise a changé les titres du plan : le cadre garde les siens, l'identifiant du chapitre fait le lien."""
+    ids = [p["id"] for p in parties_des_listes(listes_du_memoire([{"texte": TEXTE, "source": {}, "cadre": True}]))]
+    memoire = contenu()
+    for p in memoire["_plan"]["parties"]:
+        rang = [HUMAINS, METHODE].index(p["chapitre"]["id"])
+        p["chapitre"] = {**p["chapitre"], "id": ids[rang], "titre": ("Notre équipe", "Notre façon de faire")[rang]}
+    db_session.get(MemoireTechnique, MID).content_json = memoire
+    db_session.commit()
+    ao("Cadre.docx", cadre(*BLOCS))
+    assert etat(client)["rempli"] and dans_le_cadre(word(client))
+
+
+def test_le_chemin_d_une_piece_ne_sort_pas_des_depots(client, ao, tmp_path):
+    dehors = tmp_path.parent / f"{tmp_path.name}-dehors.docx"
+    dehors.write_bytes(cadre(*BLOCS))
+    ao("Cadre.docx", b"", fichier=f"/uploads/../{dehors.name}")
+    assert etat(client)["raison"] == "format" and not dans_le_cadre(word(client))
+
+
+# ── Le choix de l'entreprise ──────────────────────────────────────────────────────
+
+def test_la_mise_en_page_habituelle_puis_le_cadre_de_nouveau(client, ao, db_session):
+    ao("Cadre.docx", cadre(*BLOCS))
+    memoire = db_session.get(MemoireTechnique, MID)
+    memoire.variables = {"gantt_phases": []}
+    db_session.commit()
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 204
+    assert etat(client) == {"document": "Cadre.docx", "rempli": False, "raison": "choix"} and not dans_le_cadre(word(client))
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": True}).status_code == 204
+    assert dans_le_cadre(word(client))
+    db_session.expire_all()
+    assert db_session.get(MemoireTechnique, MID).variables == {"gantt_phases": []}
+
+
+def test_le_choix_tient_apres_une_nouvelle_redaction():
+    ancien = MemoireTechnique(variables={cadre_acheteur.CHOIX: False, "delai": "4 mois"})
+    assert cadre_acheteur.garder_le_choix({"delai": "5 mois"}, ancien) == {"delai": "5 mois", cadre_acheteur.CHOIX: False}
+    assert cadre_acheteur.garder_le_choix({cadre_acheteur.CHOIX: False}, MemoireTechnique(variables=None)) == {}
+
+
+@pytest.mark.parametrize("corps", [{}, {"cadre": "non merci"}, {"cadre": True, "lot": "lot1"}])
+def test_un_corps_inattendu_est_refuse(client, ao, corps):
+    assert client.put(f"{URL}/memoire/mise-en-page", json=corps).status_code == 422
+
+
+def test_le_cadre_d_une_autre_organisation_reste_inconnu(client, ao, db_session):
+    db_session.add(Organization(id="org-voisine", name="Voisine"))
+    db_session.get(Project, PID).organization_id = "org-voisine"
+    db_session.commit()
+    ao("Cadre.docx", cadre(*BLOCS))
+    assert client.get(f"{URL}/memoire/cadre").status_code == 404
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 404
+    db_session.expire_all()
+    assert not db_session.get(MemoireTechnique, MID).variables
+
+
+def test_sans_memoire_ni_etat_ni_choix(client, ao, db_session):
+    db_session.delete(db_session.get(MemoireTechnique, MID))
+    db_session.commit()
+    ao("Cadre.docx", cadre(*BLOCS))
+    assert etat(client) is None
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 404
+
+
+# ── Un ancien Word passe par LibreOffice ──────────────────────────────────────────
+
+@pytest.fixture
+def libreoffice(monkeypatch):
+    """`libreoffice(raison)` : la conversion échoue pour cette raison ; None : elle rend un cadre."""
+    appels = []
+
+    def regler(raison: str | None):
+        def convertir(chemin, extension):
+            appels.append(extension)
+            if raison:
+                raise PdfConversionError("LibreOffice est occupé.", raison)
+            return cadre(*BLOCS)
+        monkeypatch.setattr(cadre_acheteur, "convertir_en_docx", convertir)
+        return appels
+    cadre_acheteur._converti.cache_clear()
+    yield regler
+    cadre_acheteur._converti.cache_clear()
+
+
+def test_un_ancien_word_ne_se_convertit_qu_une_fois(client, ao, libreoffice):
+    appels = libreoffice(None)
+    ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word")
+    assert etat(client)["rempli"] and dans_le_cadre(word(client)) and etat(client)["rempli"]
+    assert appels == [".doc"]
+
+
+@pytest.mark.parametrize("raison", ["attente", "delai"])
+def test_libreoffice_occupe_se_dit_et_se_reessaie(client, ao, libreoffice, raison):
+    libreoffice(raison)
+    ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word")
+    for chemin in ("memoire/cadre", "memoire/export-docx", "export/docx", "memoire/export-pdf"):
+        r = client.get(f"{URL}/{chemin}")
+        assert r.status_code == 503 and int(r.headers["Retry-After"]) > 0 and "PDF" not in r.json()["detail"], chemin
+    libreoffice(None)
+    assert etat(client)["rempli"]
+
+
+def test_un_ancien_word_que_libreoffice_ne_lit_pas(client, ao, libreoffice):
+    libreoffice("echec")
+    ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word")
+    assert etat(client) == {"document": "Cadre.doc", "rempli": False, "raison": "ouverture"} and not dans_le_cadre(word(client))
+
+
+def _memoire_du_zip(client) -> tuple[bytes, str]:
+    r = client.get(f"{URL}/export/zip")
+    assert r.status_code == 200, r.text
+    with zipfile.ZipFile(io.BytesIO(r.content)) as archive:
+        nom = next(n for n in archive.namelist() if "emoire_technique" in n)
+        return archive.read(nom), r.headers.get("X-Export-Warnings", "")
+
+
+def test_le_dossier_porte_le_cadre_rempli_et_part_meme_si_libreoffice_est_occupe(client, ao, libreoffice, monkeypatch):
+    def pas_de_pdf(*_a, **_k):
+        raise PdfConversionError("Conversion indisponible.", "indisponible")
+    monkeypatch.setattr("routers.export.docx_to_pdf", pas_de_pdf)        # le ZIP porte alors le Word
+    ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word")
+    libreoffice(None)
+    memoire, avertis = _memoire_du_zip(client)
+    assert dans_le_cadre(memoire) and "habituelle" not in avertis
+    cadre_acheteur._converti.cache_clear()
+    libreoffice("attente")
+    memoire, avertis = _memoire_du_zip(client)
+    assert not dans_le_cadre(memoire) and EFFECTIF in "\n".join(p.text for p in Document(io.BytesIO(memoire)).paragraphs)
+    assert "habituelle" in avertis
+
+
+def test_le_pdf_d_un_cadre_rempli_se_fait_en_une_fois(client, ao, monkeypatch):
+    """Ses titres et ses sauts de page sont ceux de l'acheteur : la reprise du sommaire et des titres laissés seuls ne le touche pas."""
+    from services import pdf_export
+    from tests.test_word_sommaire import _pdf
+    recus = []
+
+    def convertir(docx, *_a):
+        recus.append(docx)
+        return _pdf(["Un texte.", "2. Méthodologie d'exécution"], ["La suite."], signets=[("2. Méthodologie d'exécution", 1)])
+    monkeypatch.setattr(pdf_export, "_convertir", convertir)
+
+    def en_titres(doc):
+        for p in doc.paragraphs:
+            if p.text[:2] in ("1.", "2.", "3."):
+                p.style = "Heading 1"
+    ao("Cadre.docx", cadre(*BLOCS, preparer=en_titres))
+    docx = word(client)
+    recus.clear()
+    assert pdf_export.docx_to_pdf(docx) and recus == [docx]
+
+
+def test_l_export_de_toutes_les_donnees_ne_depend_pas_de_libreoffice(client, ao, libreoffice, db_session, test_org):
+    appels = libreoffice("attente")
+    ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word")
+    projet, memoire = db_session.get(Project, PID), db_session.get(MemoireTechnique, MID)
+    from routers.memoire import build_project_memoire_docx
+    assert build_project_memoire_docx(projet, memoire, test_org, db_session, carte=False, cadre=False) and appels == []
+    assert "cadre=False" in open(export_donnees.__file__, encoding="utf-8").read()
+
+
+@reel
+def test_un_vrai_ancien_word_rempli_puis_en_pdf(client, ao, tmp_path):
+    """LibreOffice écrit le cadre en .odt, le relit, et le mémoire rempli passe en PDF : tous les textes y sont."""
+    source = tmp_path / "source.docx"
+    source.write_bytes(cadre(*BLOCS))
+    import subprocess
+    subprocess.run(["soffice", f"-env:UserInstallation=file://{tmp_path}/profil", "--headless", "--convert-to", "odt", "--outdir", str(tmp_path),
+                    str(source)], check=True, capture_output=True, timeout=90)
+    assert lu(convertir_en_docx(tmp_path / "source.odt", ".odt"))
+    ao("Cadre.odt", (tmp_path / "source.odt").read_bytes())
+    assert etat(client)["rempli"] and dans_le_cadre(word(client))
+    r = client.get(f"{URL}/memoire/export-pdf")
+    assert r.status_code == 200, r.text
+    from pypdf import PdfReader
+    texte = " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages).split())
+    for mots in ("Décrire l'équipe.", EFFECTIF, "Nous suivons trois phases.", "3. Démarche environnementale", "Notre engagement."):
+        assert mots in texte, mots

@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 NIVEAU_MAX = 2                       # le sommaire reprend les titres 1 et 2
 INSTRUCTION_TOC = f'TOC \\o "1-{NIVEAU_MAX}" \\h \\z \\u'
 _LARGEUR_UTILE_CM = 17.0
+_SIGNET = "_Toc_syn_"           # au début du nom des signets que le sommaire vise
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _W = f"{{{W_NS}}}"
 
@@ -134,7 +135,7 @@ def inserer_sommaire(doc: _Document, ancre) -> bool:
 
     entrees = []
     for k, (niveau, texte, para_titre) in enumerate(titres):
-        signet = f"_Toc_syn_{k + 1:03d}"
+        signet = f"{_SIGNET}{k + 1:03d}"
         _poser_signet(para_titre, signet, k + 1)
         par = doc.add_paragraph(style=f"TOC {niveau}")
         if k == 0:
@@ -177,6 +178,12 @@ def inserer_sommaire(doc: _Document, ancre) -> bool:
 
 
 # ─── Entre deux conversions ────────────────────────────────────────────────────
+
+def a_un_sommaire(docx_bytes: bytes) -> bool:
+    """Celui que `inserer_sommaire` écrit ; pas celui d'un cadre de l'acheteur."""
+    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
+        return _SIGNET.encode() in z.read("word/document.xml")
+
 
 class _Titre(NamedTuple):
     p: etree._Element
