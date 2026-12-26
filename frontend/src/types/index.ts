@@ -431,6 +431,8 @@ export interface ChecklistItem {
   source_exigence_id?: string | null
   /** Lecture du RC (serveur) : pièce demandée à tous, « si concerné » ou facultative. */
   obligation?: 'obligatoire' | 'si_concerne' | 'facultatif'
+  /** Le règlement impose le modèle de l'acheteur, pas le formulaire national (serveur). */
+  modele_acheteur?: boolean
   /** Lecture du RC (serveur) : remise au dépôt ou par l'attributaire. */
   phase?: 'depot' | 'attribution'
   lot?: string | null

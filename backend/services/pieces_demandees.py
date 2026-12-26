@@ -52,6 +52,21 @@ def dessin(nom: str) -> bool:
     return bool(_DESSIN.match(fond(nom[:NOM_MAX])))
 
 
+_ACHETEUR = (r"(?:region|departement|commune|ville|mairie|metropole|agglomeration|communaute|collectivite|syndicat|conseil|office|etablissement|"
+             r"maitre d'ouvrage|maitrise d'ouvrage|acheteur|pouvoir adjudicateur|entite adjudicatrice)")
+_CONSULTATION = r"(?:present\w? )?(?:dce|rc|reglement|dossier de (?:la )?consultation)"
+_SON_MODELE = re.compile(
+    rf"\b(?:modele|imprime|formulaire|cadre|trame)s? (?:type )?(?:(?:de la |du |de l'){_ACHETEUR}|(?:ci-)?(?:joint|annexe)|fourni|remis\b|mis a disposition|transmis|en annexe"
+    rf"|figurant )|\b(?:jointe?|annexee?|fournie?)s? (?:au|dans le|avec le|en annexe d[ue]) {_CONSULTATION}\b")
+_FORMULAIRE_NATIONAL = re.compile(r"\bdc ?\d|\bdume\b|ministere|economie\.gouv|commission europeenne")
+
+
+def modele_de_l_acheteur(extrait: Optional[str]) -> bool:
+    """« Déclaration sur l'honneur, modèle de la Région » : le règlement impose son propre modèle, pas le formulaire national."""
+    plie = " ".join(fond(extrait or "").split())
+    return bool(_SON_MODELE.search(plie)) and not _FORMULAIRE_NATIONAL.search(plie)
+
+
 def demandee(exigence: dict) -> Optional[str]:
     """Le code de la pièce que demande une exigence relevée ; None si elle n'en demande pas, ou n'en dit rien."""
     piece = exigence.get("piece")

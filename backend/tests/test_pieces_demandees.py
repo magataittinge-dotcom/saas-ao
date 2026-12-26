@@ -22,7 +22,7 @@ from services.cahiers_acheteur import a_signer, types_demandes
 from services.checklist_builder import generate_checklist_from_db
 from services.checklist_typology import PIECES, classer, plan_checklist
 from services.mots_cles import motif
-from services.pieces_demandees import AUCUNE, CODES, CONDITIONS, NOM_MAX, piece_lue
+from services.pieces_demandees import AUCUNE, CODES, CONDITIONS, NOM_MAX, modele_de_l_acheteur, piece_lue
 from services.vault_classifier import detect_vault_type
 from tests import test_couts_ia_c03_client_simule as client_du_sdk
 from tests.test_dossier_modifie import AO, _analyser, ao, ia  # noqa: F401 — l'appel d'offres à deux lots
@@ -75,6 +75,19 @@ def test_la_piece_se_lit_quelle_que_soit_sa_forme(rendu, attendu):
 def test_un_dessin_a_joindre_au_memoire_est_une_piece_a_fournir(nom, code):
     assert piece_lue({"type": "memoire_technique", "nom": nom})["type"] == code
     assert piece_lue({"type": "planning", "nom": nom})["type"] == "planning"
+
+
+@pytest.mark.parametrize("extrait,impose", [
+    ("L’attestation et déclaration sur l’honneur, modèle de la Région, complété par le candidat", True),
+    ("Déclaration sur l'honneur selon le modèle joint au DCE", True), ("Cadre fourni par le lycée", True),
+    ("La déclaration (imprimé ci-joint) complétée et datée", True), ("Une déclaration sur l'honneur jointe au présent règlement", True),
+    ("Modèle du maître\nd'ouvrage à compléter", True), ("Attestation sur l'honneur, modèle figurant en annexe 2", True),
+    ("Une déclaration sur l'honneur pour justifier que le candidat n'entre dans aucun cas d'interdiction", False),
+    ("Lettre de candidature (modèle DC1 fourni par le ministère)", False), ("Le DC1, formulaire joint au dossier de consultation, ou un DUME", False),
+    ("Une déclaration sur l'honneur jointe au dossier de candidature", False), ("Le modèle de la déclaration est libre", False), ("", False), (None, False),
+])
+def test_le_modele_que_l_acheteur_impose(extrait, impose):
+    assert modele_de_l_acheteur(extrait) is impose
 
 
 def test_un_nom_trop_long_est_abrege():

@@ -47,6 +47,7 @@ function provenance(item: ChecklistItem): string {
   if (estCahier(item)) return item.jointe ? 'Fichier de l’acheteur, joint tel quel' : item.signature_required ? 'Fichier de l’acheteur, à signer puis à déposer' : 'Fichier de l’acheteur'
   if (estAjoutee(item)) return 'Ajoutée par vous'
   if (item.template_project_doc_id) return 'Modèle de l’acheteur à compléter'
+  if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return 'Modèle officiel (ministère de l’Économie)'
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
 }
@@ -125,7 +126,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
                 <Download aria-hidden size={14} strokeWidth={1.5} />
                 Télécharger {trameDite}
               </Bouton>
-            ) : FORMULAIRES_OFFICIELS.has(item.document_type_required) ? (
+            ) : !item.modele_acheteur && FORMULAIRES_OFFICIELS.has(item.document_type_required) ? (
               <Bouton asChild variante="lien"><a href={PAGE_OFFICIELLE} target="_blank" rel="noreferrer" aria-label="Formulaire officiel, sur economie.gouv.fr (nouvel onglet)"><ExternalLink size={14} strokeWidth={1.5} aria-hidden />Formulaire officiel</a></Bouton>
             ) : null}
             {depot && !ecartee && (seLitDansUnOnglet(item.depot_nom) ? (

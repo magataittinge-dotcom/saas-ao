@@ -21,6 +21,17 @@ test("formulaire standard absent du DCE : « Modèle officiel », jamais « Cerf
   assert.ok(!/cerfa/i.test(html), html)
 })
 
+test('le règlement impose son propre modèle : à demander à l’acheteur, jamais le formulaire national à sa place', () => {
+  const item: ChecklistItem = {
+    id: 'l', project_id: 'p', document_type_required: 'declaration_honneur', source_kind: 'dce_template',
+    status: 'manquant', document_group: 'completer', signature_required: false, modele_acheteur: true,
+  }
+  const html = ecran(<CandidatureSectionTemplates items={[item]} />)
+  assert.match(html, /Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier/)
+  assert.doesNotMatch(html, /Modèle officiel|Formulaire officiel/)
+  assert.match(ecran(<CandidatureSectionTemplates items={[{ ...item, template_project_doc_id: 't' }]} />), /Modèle de l’acheteur à compléter[\s\S]*Télécharger la trame/)
+})
+
 test('aucun fichier du front ne parle plus de Cerfa', () => {
   const fautes = fichiersSource().filter((f) => /cerfa/i.test(lire(f)))
   assert.deepEqual(fautes, [])
