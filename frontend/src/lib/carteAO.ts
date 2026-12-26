@@ -108,6 +108,12 @@ export function joursDeVisite({ date, jours = [], periode }: Pick<VisiteLue, 'da
   return `jours proposés\u00a0: ${dits.slice(0, -1).join(', ')} ou ${dits[dits.length - 1]}`
 }
 
+/** « Aucune visite du mercredi 23 décembre 2026 au dimanche 3 janvier 2027. » : les jours où le règlement n'en organise pas. */
+export function joursSansVisite({ sans = [] }: Pick<VisiteLue, 'sans'>): string | null {
+  const dits = sans.map(([du, au]) => (du === au ? `le ${dateLongue(du)}` : `du ${dateLongue(du)} au ${dateLongue(au)}`))
+  return dits.length ? `Aucune visite ${dits.join(', ni ')}.` : null
+}
+
 /** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre ; un additif qui l'a changée est nommé. */
 export function rappelReglement(r: EcheanceSource, infos: ProjetCarte['infos_marche']): string {
   const additif = (infos?.additifs?.date_limite_reponse ?? infos?.additifs?.heure_limite_reponse)?.source.document

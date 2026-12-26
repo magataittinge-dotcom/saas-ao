@@ -69,12 +69,20 @@ _SAUF = re.compile(r"\b(?:autre|nouvelle|supplementaire|dehors|hors|apres|avant|
 _AUTRE_JOUR = re.compile(r"\b(?:offres?|plis?|candidatures?|remises?|receptions?|depots?|questions?|renseignements?|publi\w+|demarrage|travaux"
                          r"|reglement|page|version|edition|decrets?|lois?|arretes?)\b")
 _SON_JOUR = re.compile(r"\bvisit(?:e|es|er)\b|\b(?:aur(?:a|ont) lieu|fixee?s?|organis\w+|prevue?s?|programm\w+|rendez.vous|deroul\w+|dates?|creneaux?|possibles?)\b")
+# « Il ne sera pas effectué de visites du 23/12 au 3/01 », « tous les jours sauf le 5 » : un jour sans visite. « Aucune visite sauf le 5 » : le seul.
+_PAS_DE_VISITE = re.compile(
+    r"\b(?:aucune\s+(?:\w+\s+){0,2}|pas\s+(?:(?!visit)\w+\s+){0,3}(?:de\s+|d.\s?))visites?\b"
+    r"|\bvisites?\b[^.;:,]{0,40}\b(?:(?:ne\s|n.)\w+\s(?:pas|plus)\s(?:lieu|etre|assur|organis|effectu|realis|possib|programm)|suspendu|interrompu|impossible)")
+_SAUF_CE_JOUR = re.compile(r"\b(?:sauf|exception|hormis|fermeture|fermee?s?|conges?)\b")
+_SEULS_JOURS = re.compile(r"\b(?:sauf|exception|hormis|hors|dehors|autres?|que)\b")
 _FIN_DE_PHRASE = re.compile(r"(?<!\bm)(?<!\bmme)[.!?;](?=\s)")
 _TITRE = re.compile(r"\n\s{0,20}(?:(?i:article)\s+\d|\d{1,2}(?:\.\d{1,2})+(?!\d)|\d{1,2}\s?[.)–-]\s{0,3}[A-Z])")
 # « Du lundi 1er au vendredi 12 février », « les 9 et 11 février » : ce qui précède le dernier jour écrit, quand il porte seul le mois.
-_JOUR_SEUL = rf"(?:\w+di\s+)?(\d\d?)(?:\s?er)?(?!\d)(?:\s+({'|'.join(_MONTHS_FR)})(?:\s+\d{{4}})?)?"
-_DEPUIS = re.compile(rf"\b(?:du|entre\s+le|a\s+partir\s+du|depuis\s+le)\s+{_JOUR_SEUL}\s+(?:au|et\s+le|jusqu.au)\s+(?:\w+di\s+)?$")
-_ET_LES = re.compile(r"(?<![\d./])((?:(?:\w+di\s+)?\d\d?(?:\s?er)?\s*(?:,|/|\bet\b|\bou\b)\s*(?:(?:et|ou)\s+)?(?:les?\s+)?)+)(?:\w+di\s+)?$")
+_SEMAINE = r"(?:(?:\w+di|dimanche)\s+)?"
+_JOUR_SEUL = (rf"{_SEMAINE}(\d\d?)(?:\s?er)?(?!\d)(?:\s+({'|'.join(_MONTHS_FR)})(?:\s+\d{{4}})?|\s?[/.-]\s?(\d\d?)(?:\s?[/.-]\s?\d{{2,4}})?)?"
+              r"(?:\s+\(?inclus\)?)?")
+_DEPUIS = re.compile(rf"\b(?:du|entre\s+le|a\s+partir\s+du|depuis\s+le)\s+{_JOUR_SEUL}\s+(?:au|et\s+le|jusqu.au)\s+{_SEMAINE}$")
+_ET_LES = re.compile(rf"(?<![\d./])((?:{_SEMAINE}\d\d?(?:\s?er)?\s*(?:,|/|\bet\b|\bou\b)\s*(?:(?:et|ou)\s+)?(?:les?\s+)?)+){_SEMAINE}$")
 _AU_PLUS_TARD = re.compile(r"\b(?:avant|plus\s+tard|jusqu.au|limite|a\s+partir\s+du|a\s+compter\s+du)\b[^.;:]{0,20}$")     # une limite n'est pas un rendez-vous
 _CONSEILLEE = re.compile(r"\b(?:conseill|recommand|preconis|souhait)", re.I)
 _PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
@@ -82,12 +90,14 @@ FERME, _AFFIRME = 5, 2                             # « obligatoire » ; la phra
 
 
 class Visite(NamedTuple):
-    """Ce que dit une phrase : son statut, de 0 (un sommaire) à 5 (« obligatoire ») s'il est net, sa place dans le texte, et ses mots, sans accents."""
+    """Ce que dit une phrase : son statut, de 0 (un sommaire) à 5 (« obligatoire ») s'il est net, sa place dans le texte, ses mots, sans accents, et
+    ceux d'avant « visite »."""
     statut: str
     net: int
     debut: int
     fin: int
     phrase: str
+    avant: str
 
 
 def _statut(mot: str, avant: str, apres: str) -> Optional[tuple[str, int]]:
@@ -121,7 +131,7 @@ def _phrases(texte: str, reglement: bool = True) -> Iterator[Visite]:
                 or not (reglement and m[0][0] in "vV" or _CANDIDAT.search(avant + apres))):
             continue
         if lu := _statut(m[0], avant, apres):
-            yield Visite(*lu, m.start(), m.end() + min(len(apres), 120), avant + m[0] + apres)
+            yield Visite(*lu, m.start(), m.end() + min(len(apres), 120), avant + m[0] + apres, avant)
 
 
 def lire(texte: str, reglement: bool = True) -> Optional[Visite]:
@@ -139,7 +149,23 @@ class Jours(NamedTuple):
 
 def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int, int]]:
     """Les jours où ce règlement dit la visite du site, avant la remise des offres, et leur place dans le texte."""
-    return ((jour, debut, fin) for jour, debut, fin, _ in _jours_ecrits(texte, remise))
+    return ((jour, debut, fin) for jour, debut, fin, _, sans in _jours_ecrits(texte, remise) if not sans)
+
+
+def sans_visite(texte: str, remise: Optional[date] = None) -> tuple[tuple[date, date], ...]:
+    """Les jours où ce texte dit qu'aucune visite n'aura lieu, chacun par son premier et son dernier : « du 23/12 inclus au 3/01 inclus »."""
+    lus: set[tuple[date, date]] = set()
+    for jour, _, _, devant, sans in _jours_ecrits(texte, remise):
+        if sans:
+            debut = _depuis(devant, jour)
+            lus |= {(debut, jour)} if debut else {(j, j) for j in _ecrits_ensemble(devant, jour)}
+    return tuple(sorted((a, b) for a, b in lus if not any(c <= a and b <= d and (a, b) != (c, d) for c, d in lus)))
+
+
+def sans_visite_au_reglement(pieces: Collection, remise: Optional[date] = None) -> tuple[tuple[date, date], ...]:
+    """Ceux du règlement ; de deux, le plus récent parle seul."""
+    return next((lus for p in recentes_d_abord(pieces) if p.type in types_portant("rc") and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE)
+                 and (lus := sans_visite(p.extracted_text or "", remise))), ())
 
 
 def proposes_au_reglement(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> Jours:
@@ -156,16 +182,28 @@ def proposes(texte: str, remise: Optional[date] = None) -> Jours:
     """Tous les jours proposés : « jeudi 11 juillet ou jeudi 18 juillet », « les 9 et 11 février », « du lundi 1er au vendredi 12 février ». N'en
     montrer qu'un ferait croire la visite manquée le lendemain. Une date limite pour la faire n'en est pas un."""
     dates: set[date] = set()
-    for jour, _, _, devant in _jours_ecrits(texte, remise):
-        if depuis := _DEPUIS.search(devant):
-            debut = _meme_mois(jour, depuis[1], _MONTHS_FR.get(depuis[2]))
-            if debut and debut < jour:
-                return Jours((debut, jour), periode=True)
+    for jour, _, _, devant, sans in _jours_ecrits(texte, remise):
+        if sans:
+            continue
+        if debut := _depuis(devant, jour):
+            return Jours((debut, jour), periode=True)
         if _AU_PLUS_TARD.search(devant):
             continue
-        avant = _ET_LES.search(devant)
-        dates |= {jour, *(d for n in re.findall(r"\d+", avant[1] if avant else "") if (d := _meme_mois(jour, n)) and d < jour)}
+        dates |= _ecrits_ensemble(devant, jour)
     return Jours(tuple(sorted(dates)))
+
+
+def _ecrits_ensemble(devant: str, jour: date) -> set[date]:
+    """« Les 9, 11 et 18 février » : le 18, et ceux qui le précèdent."""
+    avant = _ET_LES.search(devant)
+    return {jour, *(d for n in re.findall(r"\d+", avant[1] if avant else "") if (d := _meme_mois(jour, n)) and d < jour)}
+
+
+def _depuis(devant: str, jour: date) -> Optional[date]:
+    """Le premier jour de la période que `jour` termine."""
+    m = _DEPUIS.search(devant)
+    debut = m and _meme_mois(jour, m[1], _MONTHS_FR.get(m[2]) or int(m[3] or 0))
+    return debut if debut and debut < jour else None
 
 
 def _meme_mois(jour: date, numero: str, mois: Optional[int] = None) -> Optional[date]:
@@ -177,16 +215,22 @@ def _meme_mois(jour: date, numero: str, mois: Optional[int] = None) -> Optional[
         return None
 
 
-def _jours_ecrits(texte: str, remise: Optional[date]) -> Iterator[tuple[date, int, int, str]]:
+def _jours_ecrits(texte: str, remise: Optional[date]) -> Iterator[tuple[date, int, int, str, bool]]:
+    """Chaque jour écrit près de « visite », sa place, ce qui le précède dans sa phrase, et si c'est un jour sans visite."""
     for v in _phrases(texte):
         suite = _strip_accents(texte[v.debut:v.debut + _SUITE])
         titre = _TITRE.search(suite)
         suite = suite[:titre.start() if titre else None].lower()
         for m in _JOUR.finditer(suite):
-            devant = suite[max((fin.end() for fin in _FIN_DE_PHRASE.finditer(suite, 0, m.start())), default=0):m.start()]
+            phrase = max((fin.end() for fin in _FIN_DE_PHRASE.finditer(suite, 0, m.start())), default=0)
+            devant = suite[phrase:m.start()]
             jour = jour_avant(suite, m, remise)
             if jour and (remise is None or jour < remise) and _SON_JOUR.search(devant) and not _AUTRE_JOUR.search(devant):
-                yield jour, v.debut + m.start(), v.debut + m.end(), devant
+                yield jour, v.debut + m.start(), v.debut + m.end(), devant, _sans(devant if phrase else v.avant.lower() + devant)
+
+
+def _sans(dite: str) -> bool:
+    return not _SEULS_JOURS.search(dite) if _PAS_DE_VISITE.search(dite) else bool(_SAUF_CE_JOUR.search(dite))
 
 
 class Reglement(NamedTuple):

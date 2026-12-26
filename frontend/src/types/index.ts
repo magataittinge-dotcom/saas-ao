@@ -184,7 +184,7 @@ export interface VisiteSite {
 export type StatutVisite = 'obligatoire' | 'facultative' | 'aucune' | 'non_mentionnee'
 
 /** `reglement` : ce que le règlement écrit d'une visite qu'une autre pièce, celle de la source, exige avant l'offre. */
-export interface VisiteLue { statut: StatutVisite; date: string | null; /** Le règlement en propose plusieurs ; `periode` : le premier et le dernier. */ jours?: string[]; periode?: boolean; /** Un critère de jugement porte sur elle. */ notee?: boolean; reglement?: 'conseillée' | 'facultative' | 'aucune' }
+export interface VisiteLue { statut: StatutVisite; date: string | null; /** Le règlement en propose plusieurs ; `periode` : le premier et le dernier. */ jours?: string[]; periode?: boolean; /** Les périodes sans visite, premier et dernier jour. */ sans?: [string, string][]; /** Un critère de jugement porte sur elle. */ notee?: boolean; reglement?: 'conseillée' | 'facultative' | 'aucune' }
 
 export interface InfosMarche {
   objet?: string

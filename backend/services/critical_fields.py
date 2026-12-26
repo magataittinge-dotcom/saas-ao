@@ -262,16 +262,20 @@ def _validite_des_offres(docs: List, jours) -> dict:
 
 def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None) -> dict:
     """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
-    valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs."""
+    valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs ; `sans` : les
+    périodes où il n'en organise aucune."""
     from services import additifs, visite
     dite = infos.get("visite_site") or {}
     details, visite_date = dite.get("details") or "", dite.get("date")
     oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
-    jour_dit = parse_french_date(visite_date or "") or parse_french_date(details)
+    deplacee = additifs.source(infos, "visite_site.date")
+    sans = () if deplacee else visite.sans_visite_au_reglement(docs, jour)
+    dits = (parse_french_date(visite_date or ""), next((j for j, *_ in visite.jours(details, jour)), None), parse_french_date(details))
+    jour_dit = next((j for j in dits if j and not any(a <= j <= b for a, b in (*sans, *visite.sans_visite(details, jour)))), None)
     lue, jour_lu, source, au_reglement = visite.du_dossier(docs, jour, jour_dit)
     lue = lue or visite.lire(details)
     jour_dit = jour_lu or jour_dit
-    visite_date = jour_dit.isoformat() if jour_dit else visite_date
+    visite_date = jour_dit.isoformat() if jour_dit else None if dits[0] else visite_date
     notee = _visite_notee(criteres)
     if oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
         statut = "obligatoire"
@@ -281,16 +285,18 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
         statut = "facultative" if lue or details or visite_date or notee else "non_mentionnee"
     confirmee = additifs.source(infos, "visite_site.obligatoire")
     valeur = {"statut": statut, "date": visite_date}
-    if visite_date and not additifs.source(infos, "visite_site.date"):      # un additif qui la déplace n'en laisse qu'un
+    if visite_date and not deplacee:                      # un additif qui la déplace n'en laisse qu'un
         proposes = visite.proposes_au_reglement(docs, jour, jour_dit)
         if proposes.dates:
             valeur |= {"date": proposes.dates[0].isoformat(), "jours": [j.isoformat() for j in proposes.dates], "periode": proposes.periode}
+    if sans and statut in ("obligatoire", "facultative"):
+        valeur["sans"] = [[a.isoformat(), b.isoformat()] for a, b in sans]
     if statut == "facultative" and notee:                 # personne n'y oblige, mais ne pas la faire coûte des points
         valeur["notee"] = True
     if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent
         valeur["reglement"] = au_reglement.dit
     else:
-        source = additifs.source(infos, "visite_site.date") or confirmee or source
+        source = deplacee or confirmee or source
     return {"value": valeur, "source": source}
 
 

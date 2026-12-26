@@ -233,6 +233,12 @@ def test_le_jour_de_la_visite(texte, attendu):
     ("Les visites sont possibles jusqu'au vendredi 12 février 2027.", "", False),
     ("Visite obligatoire en 2 groupes de 10 et 12 personnes le 16 février 2027.", "16/02", False),
     ("Les visites auront lieu les 28 et 12 février 2027.", "12/02", False),
+    ("Les visites auront lieu du 08/02/2027 (inclus) au dimanche 21/02/2027 (inclus).", "08/02 21/02", True),
+    ("Les visites auront lieu le samedi 13 ou le dimanche 14 février 2027.", "13/02 14/02", False),
+    # un jour sans visite n'en est pas un
+    ("Il ne sera pas effectué de visites des lieux du mercredi 10/02/2027 inclus au dimanche / 14/02/2027 inclus. / La visite est obligatoire.", "", False),
+    ("Aucune visite ne sera organisée en dehors des 9 et 11 février 2027.", "09/02 11/02", False),
+    ("Une visite est organisée le 9 février 2027, aucune autre visite ne sera organisée.", "09/02", False),
 ])
 def test_tous_les_jours_proposes(texte, dates, periode):
     lus = visite.proposes(texte.replace(" / ", "\n"), REMISE)
@@ -240,8 +246,21 @@ def test_tous_les_jours_proposes(texte, dates, periode):
 
 
 def test_une_periode_a_cheval_sur_deux_annees():
-    lus = visite.proposes("Les visites sont possibles du 28 décembre au 8 janvier 2027.", REMISE)
-    assert lus == ((date(2026, 12, 28), date(2027, 1, 8)), True)
+    for dite in ("du 28 décembre au 8 janvier 2027", "du 28/12/2026 au 08/01/2027"):
+        assert visite.proposes(f"Les visites sont possibles {dite}.", REMISE) == ((date(2026, 12, 28), date(2027, 1, 8)), True)
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("ATTENTION : / Les candidats sont informés qu'il ne sera pas effectué de visites des lieux du mercredi 10/02/2027 inclus au dimanche / 14/02/2027 inclus.",
+     "10/02-14/02"),
+    ("Les visites sont suspendues du 28 décembre 2026 au 3 janvier 2027.", "28/12-03/01"),
+    ("Il n'y aura pas de visite le dimanche 14 février 2027.", "14/02-14/02"),
+    ("Les visites n'auront pas lieu les 9 et 11 février 2027.", "09/02-09/02 11/02-11/02"),
+    ("Visites possibles tous les jours, sauf le vendredi 12 février 2027.", "12/02-12/02"),
+    ("Aucune visite ne sera organisée en dehors des 9 et 11 février 2027.", ""), ("Les visites auront lieu le 9 février 2027.", ""),
+])
+def test_les_jours_sans_visite(texte, attendu):
+    assert " ".join(f"{a:%d/%m}-{b:%d/%m}" for a, b in visite.sans_visite(texte.replace(" / ", "\n"), REMISE)) == attendu
 
 
 def test_sans_la_remise_un_jour_sans_annee_n_est_pas_devine():
@@ -377,6 +396,33 @@ def test_tous_les_jours_du_reglement_se_montrent(dite, jours):
     infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, **dite}}
     valeur = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", DEUX_JOURS)])["visite_site"]["value"]
     assert (valeur["date"], valeur.get("jours")) == (jours[0] if jours else dite["date"], jours)
+
+
+FERMETURE = _piece("RC.pdf", "rc", "Il ne sera pas effectué de visites des lieux du mercredi 10/02/2027 inclus au dimanche\n14/02/2027 inclus.\n"
+                                  "La visite sur site est obligatoire. L'attestation de visite signée est à joindre à l'offre.")
+SANS = [["2027-02-10", "2027-02-14"]]
+
+
+@pytest.mark.parametrize("dite, jour", [
+    (None, None), ({"details": "Visite obligatoire ; aucune visite du 10/02/2027 au 14/02/2027 inclus."}, None), ({"date": "2027-02-10"}, None),
+    ({"details": "Le 14/02/2027"}, None),
+    ({"date": "2027-02-10", "details": "Aucune visite du 10/02/2027 au 14/02/2027. Visite le 17/02/2027."}, "2027-02-17"), ({"date": "2027-02-17"}, "2027-02-17"),
+])
+def test_un_jour_sans_visite_n_est_jamais_montre_comme_le_sien(dite, jour):
+    """Vu sur un vrai règlement : la période de fermeture de l'université sortait comme « jours proposés », et la visite obligatoire tombait dedans."""
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": dite and {"obligatoire": True, **dite}}
+    assert build_critical_fields(infos, [], [FERMETURE])["visite_site"]["value"] == {"statut": "obligatoire", "date": jour, "sans": SANS}
+
+
+def test_ce_que_l_ia_dit_des_jours_sans_visite_se_comprend_aussi_sans_le_reglement():
+    dite = {"obligatoire": True, "details": "Visite obligatoire ; aucune visite du 10/02/2027 au 14/02/2027 inclus."}
+    assert build_critical_fields({"visite_site": dite}, [], [])["visite_site"]["value"] == {"statut": "obligatoire", "date": None}
+
+
+def test_un_additif_qui_ouvre_la_visite_un_jour_ferme_a_raison():
+    source = {"document": "Additif.pdf", "page": 1, "excerpt": "Une visite aura lieu le 12 février."}
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, "date": "2027-02-12"}, "additifs": {"visite_site.date": {"avant": None, "source": source}}}
+    assert build_critical_fields(infos, [], [FERMETURE])["visite_site"] == {"value": {"statut": "obligatoire", "date": "2027-02-12"}, "source": source}
 
 
 def test_un_additif_qui_deplace_la_visite_n_en_laisse_qu_un_jour():
