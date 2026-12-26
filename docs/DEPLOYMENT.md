@@ -117,7 +117,7 @@ Prouvé sur une base jetable (27/10/2026, Postgres 16, pgvector 0.6.0, rôle san
 sans cette ligne, `alembic upgrade head` échoue à la migration 0003 (« permission denied to create
 extension vector ») ; avec elle, les 34 migrations passent (0034 head, 25 tables dont `alembic_version`,
 schéma identique aux modèles hors `rag_chunks`, créée en SQL), puis l'API démarre (`/api/health` :
-`db: up`). La head est aujourd'hui **`0053_types_du_depot`** : **0035** ajoute la colonne `suppression_prevue_le` sur
+`db: up`). La head est aujourd'hui **`0054_index_des_cles_etrangeres`** : **0035** ajoute la colonne `suppression_prevue_le` sur
 `organizations` (D23 ; sans elle, toute lecture d'une organisation rend 500), **0036** la table `styles_entreprise`
 (fonction C4, éteinte ; 26 tables dont `alembic_version`), **0037** des index, **0038** la table `essais_consommes`
 (registre des AO offerts déjà utilisés), **0039** la table `depenses_ia_anonymes` (dépense d'IA du jour des comptes
@@ -135,7 +135,8 @@ l'analyse a lues, pour voir celles que l'acheteur a changées (même 500 que 004
 servent ; 29 tables dont `alembic_version`), **0051** la longueur choisie pour un mémoire, sur `plans_memoire` (sans elle, toute
 lecture d'un plan de mémoire rend 500), **0052** la pièce que demande chaque exigence, sur `compliance_items` et
 `checklist_items` (sans elle, l'analyse, les exigences et la liste des pièces rendent 500), **0053** trois types de pièces (avis de
-publicité, déclaration de sous-traitance, pour information ; sans elle, leur dépôt échoue). Une base déjà à `0034` joue les dix-neuf.
+publicité, déclaration de sous-traitance, pour information ; sans elle, leur dépôt échoue), **0054** sept index (sans elle, tout marche,
+mais chaque analyse ralentit avec le nombre de clients). Une base déjà à `0034` joue les vingt.
 La migration **0037** (index de lecture à l'échelle) crée l'extension `pg_trgm` : extension « de confiance »
 (Postgres ≥ 13), le rôle synorix, propriétaire de la base, la crée sans superutilisateur. `alembic check` passe sur une
 base neuve (R-02, 12/11/2026) : il peut servir de garde avant une mise en ligne.
@@ -819,7 +820,7 @@ deux mémoires, elle en effacerait un ; 0046 : l'avancée des lots qui ne sont p
 0048 et 0049 : les additifs, puis les cahiers uniques et les dossiers en un seul fichier, redeviennent « Autre pièce », que l'analyse
 ne lit pas ; 0050 : les versions d'IA adoptées ou écartées, celles du fichier reprennent et le lundi suivant les examine de nouveau ;
 0051 : les longueurs choisies, chaque mémoire suit de nouveau la limite de son dossier ; 0052 : rien du client, la liste des
-pièces se refait aux mots-clés ; 0053 : ces trois sortes de pièces redeviennent « Autre pièce »).
+pièces se refait aux mots-clés ; 0053 : ces trois sortes de pièces redeviennent « Autre pièce » ; 0054 ne retire que des index).
 `alembic downgrade base` passe depuis R-01 (`eb4b2fc`, `tests/test_migrations_aller_retour_r01.py`) ; pour repartir de
 zéro, `dropdb` puis A11 (VPS.md C4) reste le plus sûr.
 
@@ -849,7 +850,7 @@ La liste suivie le jour de la mise en ligne, case par case, avec la commande et 
 - [ ] `ALERTES_EMAIL` et `SMTP_*` posés, et un message d'essai reçu : `S /srv/synorix/backend/venv/bin/python -c "from services import alertes_exploitant as a; print(a.envoyer('Synorix : essai', 'Message d’essai'))"` → `True` (`S` : `BACKUP_RECOVERY.md` § 3.0). Sans eux, un compte supprimé depuis la dernière sauvegarde reviendrait sans que personne le sache si le serveur était perdu
 - [ ] Health check `https://synorix.tech/api/health` → 200 et `{"status":"ok","db":"up","redis":"up","celery":"up"}` (`"celery":"starting"` au plus 15 minutes après le démarrage ; ensuite `"up"`, sinon le worker ou le beat ne tourne pas)
 - [ ] Surveillance externe sur `https://synorix.tech/api/health` (alerte quand le code n'est pas 200), essayée une fois en arrêtant Redis deux minutes (§ 12.1)
-- [ ] `alembic current` → `0053 (head)` (les révisions s'appellent `0001` … `0053`) ; `alembic check` → aucune différence (§3)
+- [ ] `alembic current` → `0054 (head)` (les révisions s'appellent `0001` … `0054`) ; `alembic check` → aucune différence (§3)
 - [ ] Modèles d'IA : l'examen des deux versions en service joué une fois sur la vraie clé (`docs/changer-de-modele.md` § 2, `--examiner` de chacune, environ 0,50 $ en tout) : tous les points retrouvés ou presque, aucune faute
 - [ ] Effacements : une simulation relue au journal (« Purge AO (SIMULATION… », « Purge de la corbeille (SIMULATION… », « Comptes sans visite (SIMULATION) ») et une sauvegarde faite, puis `SYNORIX_PURGE_AO_ACTIVE=1` (sinon la suppression annoncée « définitive » au client n'efface rien)
 - [ ] Fonctions C1 à C4 éteintes (`RELECTURE_PROPOSER`, `REECRIRE_TROIS`, `FICHE_PROPOSEE`, `STYLE_ENTREPRISE` à 0 ou absentes)

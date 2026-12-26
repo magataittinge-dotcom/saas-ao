@@ -57,7 +57,7 @@ class ChecklistItem(Base):
     # « Déposé le … par … » (bloc 9) : instant (UTC) et auteur du geste qui a posé
     # la pièce (choix au coffre ou formulaire rempli déposé) ; effacés au retrait.
     depose_le = Column(DateTime, nullable=True)
-    depose_par_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    depose_par_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     # Ce que l'analyse a lu dans le dossier (services/pieces_demandees.py) : « depot » | « attribution », et la condition qui rend la
     # pièce nécessaire. NULL : elle n'en a rien dit, l'extrait source_in_rc en décide (checklist_matcher.lire_phase, lire_obligation).
     quand = Column(String(12), nullable=True)
@@ -68,7 +68,7 @@ class ChecklistItem(Base):
     source_document = Column(Text, nullable=True)
     source_page = Column(Integer, nullable=True)
     source_article = Column(String(200), nullable=True)
-    source_exigence_id = Column(String, ForeignKey("compliance_items.id", ondelete="SET NULL"), nullable=True)
+    source_exigence_id = Column(String, ForeignKey("compliance_items.id", ondelete="SET NULL"), nullable=True, index=True)
 
     # Relationships
     project = relationship("Project", back_populates="checklist_items")

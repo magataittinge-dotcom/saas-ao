@@ -41,7 +41,7 @@ class PropositionProfil(Base):
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     organization_id = Column(String, ForeignKey("organizations.id"), nullable=False, index=True)
     lecture_id = Column(String, ForeignKey("lectures_depot.id"), nullable=False, index=True)
-    document_id = Column(String, ForeignKey("documents.id"), nullable=False)
+    document_id = Column(String, ForeignKey("documents.id"), nullable=False, index=True)
     case_depot = Column(String(24), nullable=False)
     rubrique = Column(String(16), nullable=False, index=True)
     champ = Column(String(48), nullable=False)          # ex. organisation.forme_juridique, profil.materiel_liste, qualification
