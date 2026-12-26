@@ -7,6 +7,7 @@ from typing import Iterator, List
 
 _BUREAU, _TEXTE, _TABLE, _DESSIN = (f"{{urn:oasis:names:tc:opendocument:xmlns:{nom}:1.0}}" for nom in ("office", "text", "table", "drawing"))
 _TABLEAU, _RANGEE, _CELLULE, _ELEMENT = _TABLE + "table", _TABLE + "table-row", _TABLE + "table-cell", _TEXTE + "list-item"
+_CELLULE_COUVERTE = _TABLE + "covered-table-cell"               # par une fusion
 _BLOCS = frozenset({_TEXTE + "p", _TEXTE + "h", _TABLEAU})
 # Ce qui ne s'affiche pas dans le corps : notes, commentaires, et ce que le suivi des modifications a supprimé, rangé en tête du fichier
 _HORS_DU_CORPS = frozenset({_TEXTE + "note", _BUREAU + "annotation", _TEXTE + "tracked-changes", _BUREAU + "forms", _TEXTE + "script"})
@@ -17,13 +18,19 @@ _BLANCS = re.compile(r"[ \t\r\n]+")
 
 def lignes_odt(flux) -> Iterator[str]:
     """Les lignes de ce content.xml ; lève s'il n'en est pas un (abîmé, protégé par un mot de passe)."""
+    for bloc in blocs_odt(flux):
+        yield from _lignes(bloc)
+
+
+def blocs_odt(flux) -> Iterator:
+    """Chaque paragraphe et chaque tableau du corps, à lire avant de demander le suivant : il est libéré ensuite."""
     from lxml import etree
 
     for _evenement, bloc in etree.iterparse(flux, events=("end",), tag=(*_BLOCS, _ELEMENT), resolve_entities=False, no_network=True, load_dtd=False):
         if any(porteur.tag in _BLOCS or porteur.tag in _HORS_DU_CORPS for porteur in bloc.iterancestors()):
             continue                        # lu avec ce qui le porte, ou jamais affiché
         if bloc.tag in _BLOCS:
-            yield from _lignes(bloc)
+            yield bloc
         bloc.clear()                        # lu : libéré, avec ce qui le précède
         while bloc.getprevious() is not None:
             del bloc.getparent()[0]
@@ -61,14 +68,18 @@ def _blocs(conteneur) -> Iterator:
             yield from _blocs(enfant)
 
 
-def _lignes_tableau(tableau) -> Iterator[str]:
+def rangees_odt(tableau) -> Iterator:
     for enfant in tableau:
-        if enfant.tag != _RANGEE:
-            if isinstance(enfant.tag, str):
-                yield from _lignes_tableau(enfant)              # les rangées d'en-tête, ou un groupe
-            continue
+        if enfant.tag == _RANGEE:
+            yield enfant
+        elif isinstance(enfant.tag, str):
+            yield from rangees_odt(enfant)                      # les rangées d'en-tête, ou un groupe
+
+
+def _lignes_tableau(tableau) -> Iterator[str]:
+    for ligne in rangees_odt(tableau):
         cellules, a_la_suite = [], []
-        for cellule in enfant.iterchildren(_CELLULE):           # pas celles qu'une fusion recouvre
+        for cellule in ligne.iterchildren(_CELLULE):            # pas celles qu'une fusion recouvre
             paragraphes = []
             for bloc in _blocs(cellule):
                 texte, portes = ("", [bloc]) if bloc.tag == _TABLEAU else _paragraphe(bloc)

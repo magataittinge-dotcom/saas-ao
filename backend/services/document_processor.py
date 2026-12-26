@@ -381,6 +381,12 @@ def texte_docx(source) -> str:
     `source` : octets, chemin ou fichier binaire. Lève une exception si le
     fichier n'est pas un .docx lisible : l'appelant la transforme en
     avertissement (`extract_ex`) ou en texte vide (`lot_detector`)."""
+    return "\n".join(ligne for bloc, numeros in corps_docx(source) for ligne in _lignes_bloc(bloc, numeros))
+
+
+def corps_docx(source) -> Iterator[tuple]:
+    """(bloc, numéros du document) de chaque paragraphe, tableau ou contrôle du corps, à lire avant de demander le suivant :
+    il est libéré ensuite."""
     if isinstance(source, (bytes, bytearray)):
         source = io.BytesIO(source)
     controler_archive_office(source)   # répertoire et parties XML jaugés avant ouverture
@@ -395,7 +401,9 @@ def texte_docx(source) -> str:
         # zipfile s'arrête à la taille annoncée : un en-tête falsifié ne fait
         # pas lire davantage, il rend le flux illisible.
         with archive.open(info) as flux:
-            return "\n".join(_lignes_corps(flux, Numeros.lire(archive, principale, _parseur())))
+            numeros = Numeros.lire(archive, principale, _parseur())
+            for bloc in _blocs_du_corps(flux):
+                yield bloc, numeros
 
 
 def _parseur():
@@ -421,7 +429,7 @@ def _partie_principale(archive: zipfile.ZipFile) -> str:
     return "word/document.xml"
 
 
-def _lignes_corps(flux, numeros: Numeros) -> Iterator[str]:
+def _blocs_du_corps(flux) -> Iterator:
     from lxml import etree
 
     blocs = etree.iterparse(
@@ -432,7 +440,7 @@ def _lignes_corps(flux, numeros: Numeros) -> Iterator[str]:
         parent = bloc.getparent()
         if parent is None or parent.tag != _CORPS:
             continue  # bloc imbriqué : lu avec le bloc du corps qui le contient
-        yield from _lignes_bloc(bloc, numeros)
+        yield bloc
         # Bloc lu : libéré, avec tout ce qui le précède dans le corps.
         bloc.clear()
         while bloc.getprevious() is not None:

@@ -1,6 +1,6 @@
-"""Contrôle de forme d'un tableau de prix rempli par l'entreprise (DPGF, BPU, DQE) : sans IA, et sans avis sur un prix.
+"""Contrôle de forme d'un tableau de prix rempli par l'entreprise (DPGF, BPU, DQE), tableur ou Word : sans IA, et sans avis sur un prix.
 
-Des faits, à leur ligne du tableur : une ligne sans prix ou à 0 €, une cellule en erreur de calcul, un total affiché qui n'est pas la
+Des faits, à leur ligne du tableur, ou sous leur désignation dans un Word : une ligne sans prix ou à 0 €, une cellule en erreur de calcul, un total affiché qui n'est pas la
 somme de ses lignes. Une ligne est à chiffrer quand elle porte une unité ou une quantité : un titre de chapitre, une note, un sous-total
 n'en ont pas. Les colonnes se repèrent par l'en-tête ; sans colonne d'unité ou de quantité et de prix reconnues, rien n'est vérifié
 (`nb_lignes` à 0, dit dans `notes`) : jamais de devinette. Lecture bloquante : à appeler hors de la boucle d'événements."""
@@ -13,11 +13,13 @@ from itertools import islice, zip_longest
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
+from services import extraction_processus
 from services.accords import enumerer
 from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets, texte_des_cellules, zone_des_intitules
 from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_ods import onglets_ods
+from services.lots_cites import lots_cites
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 from services.texte_libre import abreger
 
@@ -25,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 _MAX_LIGNES = 20_000        # lues par onglet
 _NOMMEES = 3                # lignes citées avec leur désignation ; au-delà, leurs numéros
+_NOMMEES_WORD = 8           # un tableau Word n'a pas de numéros de ligne
+_TITRE_DE_LOT = 150         # caractères, au plus, du paragraphe qui l'annonce
+_WORD = (".docx", ".doc", ".odt")
 _PLAGES = 20                # numéros ou plages de numéros écrits dans une remarque
 _REMARQUES = 20
 _TOTAUX = 300               # totaux vérifiés par onglet, chacun contre autant de blocs au plus (un fichier hostile en aurait des milliers)
@@ -61,6 +66,7 @@ class _Colonnes(NamedTuple):
     designation: int
     intitules: range                # la désignation, et les colonnes sans titre qu'elle couvre
     mesures: Tuple[int, ...]        # unités et quantités
+    quantites: bool                 # l'en-tête a une colonne de quantités
     unitaires: Tuple[int, ...]      # celles en chiffres à la fin : sans colonne de montants, un total s'écrit sous la dernière
     lettres: Tuple[int, ...]        # parmi les unitaires, celles où le prix se répète en toutes lettres
     montants: Tuple[int, ...]       # hors taxes
@@ -78,6 +84,7 @@ class _Total(NamedTuple):
 @dataclass
 class _Onglet:
     nom: str
+    word: bool = False
     lignes: int = 0
     prix: int = 0                                           # lignes dont un prix ou un montant est un nombre non nul
     sans_prix: List[Tuple[int, str]] = field(default_factory=list)
@@ -97,6 +104,8 @@ def check_dpgf(file_path: Path) -> dict:
     suffixe = file_path.suffix.lower()
     if suffixe == ".pdf":
         return _rapport(notes=["PDF : les prix ne s'y lisent pas cellule par cellule, la forme n'est pas vérifiée"])
+    if suffixe in _WORD:
+        return _check_word(file_path)
     if suffixe not in (".xlsx", ".xlsm", ".xls", ".ods"):
         return _rapport([f"Format non supporté : {suffixe}"])
     try:
@@ -115,6 +124,36 @@ def check_dpgf(file_path: Path) -> dict:
             "ouvrez-le dans votre tableur, enregistrez-le au format .xlsx, puis redéposez-le")
         return _rapport([f"Tableur non lisible en l’état : {suite}"])
     return _assembler(releves, sans_valeur)
+
+
+def _check_word(chemin: Path) -> dict:
+    try:
+        parties = _parties_du_word(extraction_processus.tableaux_du_fichier(chemin))
+    except Exception as e:              # abîmé, protégé, délai, mémoire : jamais relu dans l'API
+        logger.warning("Contrôle d'un tableau de prix Word impossible (%s) : %s", fichier_sans_nom(chemin), motif(e))
+        return _rapport(["Tableaux non lisibles en l’état : ouvrez le fichier dans Word, enregistrez-le au format .docx, puis redéposez-le"])
+    return _assembler([o for nom, lignes in parties.items() if (o := _lire_onglet(nom, lignes, word=True)) is not None], 0)
+
+
+def _parties_du_word(blocs: Iterable) -> Dict[str, List[list]]:
+    """Les tableaux de prix de chaque lot, bout à bout, sous le titre qui l'annonce (« Lot n° 8 – Maçonnerie ») : un bordereau Word réunit
+    souvent tous les lots. Un tableau sans en-tête continue le précédent s'il a le même nombre de colonnes ; un autre (signature, rabais
+    sur catalogue) n'est pas un tableau de prix."""
+    parties: Dict[str, List[list]] = {}
+    noms: Dict[Tuple[str, ...], str] = {}
+    nom, largeur = "", 0
+    for bloc in blocs:
+        if not isinstance(bloc, str) and len(remplies := [c for rangee in bloc for c in rangee if c]) == 1:
+            bloc = remplies[0]          # un titre encadré
+        if isinstance(bloc, str):
+            if len(bloc) <= _TITRE_DE_LOT and re.match(r"lots? ", norm(bloc)) and (lots := tuple(lots_cites(bloc))):
+                nom, largeur = noms.setdefault(lots, abreger(bloc, 60)), 0
+            continue
+        colonnes = max(map(len, bloc), default=0)
+        if any(_colonnes(bloc, i, stricte=largeur > 0) for i in range(min(len(bloc), ZONE_ENTETE))) or colonnes == largeur > 0:
+            largeur = colonnes
+            parties.setdefault(nom, []).extend([*bloc, []])
+    return parties
 
 
 # ─── En-tête et colonnes ──────────────────────────────────────────────────────────
@@ -168,7 +207,8 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
     unitaires, montants = de("lettres") + de("unitaire"), de("montant")
     if not unitaires and not montants:
         return None
-    return _Colonnes(designation, zone_des_intitules(titres, designation), tuple(mesures), unitaires, de("lettres"), montants,
+    quantites = any(nature(titres[j]) == "quantite" for j in mesures)
+    return _Colonnes(designation, zone_des_intitules(titres, designation), tuple(mesures), quantites, unitaires, de("lettres"), montants,
                      tuple(norm(t) for t in titres), hauteur)
 
 
@@ -220,14 +260,14 @@ def _a_une_mesure(cellules: list) -> bool:
 
 # ─── Un onglet ────────────────────────────────────────────────────────────────────
 
-def _lire_onglet(nom: str, brutes: Iterable[Sequence]) -> Optional[_Onglet]:
+def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Optional[_Onglet]:
     """Ce qu'un onglet contient, ou None s'il n'est pas un tableau de prix (page de garde, récapitulatif, planning)."""
     lignes = [list(l)[:MAX_COLONNES] for l in islice(brutes, _MAX_LIGNES)]
     debut = next(((i, c) for i in range(min(len(lignes), ZONE_ENTETE)) if (c := _colonnes(lignes, i, stricte=False))), None)
     if debut is None:
         return None
     i, colonnes = debut
-    onglet = _Onglet(nom)
+    onglet = _Onglet(nom, word)
     sommes: Dict[int, _Sommes] = defaultdict(_Sommes)       # une par colonne de montants (bâtiments, tranches)
     sans_quantite: List[Tuple[int, str]] = []               # un prix unitaire, ni quantité ni montant
     intitule, essais = "", 0
@@ -299,7 +339,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence]) -> Optional[_Onglet]:
 
     if colonnes.montants and len(sans_quantite) * 2 <= onglet.prix:     # ailleurs, les montants sont remplis : ceux-là restent à calculer
         onglet.sans_montant = sorted(onglet.sans_montant + sans_quantite)
-    verdicts = [sommes[j].verdict(lisible=j in colonnes.montants) for j in sorted(sommes)]
+    verdicts = [sommes[j].verdict(lisible=j in colonnes.montants and colonnes.quantites, word=word) for j in sorted(sommes)]
     if colonnes.montants:       # une seule colonne de prix : rien ne dit qu'elle porte des montants plutôt que des prix unitaires
         onglet.a_un_total = True
         onglet.totaux_faux = [f for faux, _ in verdicts for f in faux]
@@ -389,8 +429,9 @@ class _Sommes:
             self._totaux.append(_Total(numero, affiche, len(self._bornes) - 1, option))
         self._precedente = genre
 
-    def verdict(self, lisible: bool) -> Tuple[List[str], Optional[float]]:
-        """(totaux qui ne sont pas la somme de leurs lignes, total hors taxes du tableau). `lisible` : il y a une colonne de montants."""
+    def verdict(self, lisible: bool, word: bool) -> Tuple[List[str], Optional[float]]:
+        """(totaux qui ne sont pas la somme de leurs lignes, total hors taxes du tableau). `lisible` : il y a une colonne de montants, et
+        des quantités : sans elles, additionner des prix « au m² » ou « à l'heure » ne donne le total de rien."""
         self._borner()
         marge = max(1.0, 0.01 * self._lignes)                   # les arrondis, ligne à ligne
         faux: List[str] = []
@@ -403,7 +444,7 @@ class _Sommes:
             justes = any(abs(t.montant - s) <= marge for s in (*avant, *apres, *deja)) or (t.option and not t.montant)
             if not justes:
                 proche = min(avant, key=lambda s: abs(t.montant - s)) if t.montant else ici[0]
-                faux.append(f"Ligne {t.numero} : le total affiché ({_euros(t.montant)}) n'est pas la somme de ses lignes ({_euros(proche)})")
+                faux.append(f"{'Le' if word else f'Ligne {t.numero} : le'} total affiché ({_euros(t.montant)}) n'est pas la somme de ses lignes ({_euros(proche)})")
             deja.append(t.montant)
             if ici[2] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in (0, 1)):
                 total = t.montant                               # il additionne tout le tableau
@@ -438,15 +479,19 @@ def _plages(numeros: List[int]) -> str:
     return enumerer(dites)
 
 
-def _remarque(sujet: str, lignes: List[Tuple[int, str]]) -> str:
-    """Trois lignes se nomment ; au-delà, leurs numéros, pour les retrouver dans le tableur."""
+def _remarque(sujet: str, lignes: List[Tuple[int, str]], word: bool) -> str:
+    """Trois lignes se nomment ; au-delà, leurs numéros, pour les retrouver dans le tableur. Dans un Word, toujours leur désignation."""
+    if word:
+        noms = [f"« {libelle} »" for _, libelle in lignes[:_NOMMEES_WORD] if libelle]
+        reste = len(lignes) - len(noms)
+        return sujet + (f" : {', '.join(noms)}" if noms else "") + (f" et {_pluriel(reste, 'autre', 'autres')}" if noms and reste else "")
     if len(lignes) <= _NOMMEES:
         return f"{sujet} : " + ", ".join(f"ligne {n}" + (f" ({libelle})" if libelle else "") for n, libelle in lignes)
     return f"{sujet} : lignes {_plages([n for n, _ in lignes])} du tableur"
 
 
 def _remarques(o: _Onglet) -> List[str]:
-    dites = [_remarque(_pluriel(len(lignes), un, plusieurs), lignes) for lignes, un, plusieurs in (
+    dites = [_remarque(_pluriel(len(lignes), un, plusieurs), lignes, o.word) for lignes, un, plusieurs in (
         (o.sans_prix, "ligne sans prix", "lignes sans prix"),
         (o.a_zero, "ligne à 0 €", "lignes à 0 €"),
         (o.sans_montant, "ligne avec un prix unitaire et sans montant", "lignes avec un prix unitaire et sans montant"),
@@ -455,7 +500,8 @@ def _remarques(o: _Onglet) -> List[str]:
 
 
 def _assembler(releves: List[_Onglet], sans_valeur: int) -> dict:
-    """Un classeur de tous les lots n'est rempli que dans les onglets de l'entreprise : les autres ne comptent pas, et le rapport le dit."""
+    """Un classeur ou un bordereau de tous les lots n'est rempli que dans les onglets, ou les parties, de l'entreprise : les autres ne
+    comptent pas, et le rapport le dit."""
     remplis = [o for o in releves if o.prix or o.forfaits]
     comptes = remplis or releves
     lignes = sum(o.lignes for o in comptes)
@@ -468,12 +514,15 @@ def _assembler(releves: List[_Onglet], sans_valeur: int) -> dict:
     if releves and not remplis:
         alertes.append("Aucun prix dans ce tableau : ce fichier est peut-être la trame de l'acheteur, pas votre version remplie")
     else:
-        alertes += [f"Onglet « {o.nom} » : {r}" if len(comptes) > 1 else r for o in comptes for r in _remarques(o)]
+        alertes += [f"{'' if o.word else 'Onglet '}« {o.nom or 'Autres tableaux'} » : {r}" if len(comptes) > 1 else r for o in comptes for r in _remarques(o)]
         if not lignes:
             notes.append("Synorix ne reconnaît pas les lignes à chiffrer de ce tableau (une unité ou une quantité, et un prix) : la forme n'est pas vérifiée")
-    vides = [f"« {o.nom} »" for o in releves if remplis and o.lignes and o not in remplis]
+    non_remplis = [o for o in releves if remplis and o.lignes and o not in remplis]
+    vides = [f"« {o.nom or 'Autres tableaux'} »" for o in non_remplis]
     if vides:
-        notes.append(("Onglet sans aucun prix, non compté" if len(vides) == 1 else "Onglets sans aucun prix, non comptés")
+        mots = ("Partie sans aucun prix, non comptée", "Parties sans aucun prix, non comptées") if non_remplis[0].word else (
+            "Onglet sans aucun prix, non compté", "Onglets sans aucun prix, non comptés")
+        notes.append(mots[len(vides) > 1]
                      + " : " + ", ".join(vides[:_NOMMEES]) + ("…" if len(vides) > _NOMMEES else ""))
     totaux = [o.total for o in remplis if o.a_un_total or o.total is not None]
     return _rapport(alertes[:_REMARQUES], notes, total_ht=round(sum(totaux), 2) if totaux and None not in totaux else None,

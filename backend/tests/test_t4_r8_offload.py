@@ -138,7 +138,7 @@ def test_upload_completed_template_check_runs_off_loop(db_session, test_org, tes
                                  template_project_doc_id="pd-dpgf", status="manquant"))
     db_session.commit()
 
-    valid = {"valid": True, "warnings": [], "nb_lignes_vides": 0}
+    valid = {"valid": True, "warnings": [], "nb_lignes_remplies": 0, "nb_lignes_vides": 0}
     record = []
     # le handler fait `from services.dpgf_checker import check_dpgf` → patcher la source
     monkeypatch.setattr(dpgf_checker, "check_dpgf", _loop_probe(record, valid))
