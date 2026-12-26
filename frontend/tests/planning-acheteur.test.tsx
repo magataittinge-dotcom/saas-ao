@@ -7,13 +7,13 @@ import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
 import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
 
-const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', semaines: 6, du_lot: true, phases: [], taches: [], source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
-const rediger = (planning_acheteur: PlanningLu | null, delai = '') => {
+const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', numeros: null, semaines: 6, du_lot: true, phases: [], taches: [], source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
+const rediger = (planning_acheteur: PlanningLu | null, delai = '', lot: string | null = 'lot2') => {
   const html = ecran(
     <FormulaireMemoire projectId="ao" variables={{ ...VARIABLES_VIDES, delai }} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
       enCours={false} erreur={null} onGenerer={() => {}} onVoirSource={() => {}} />,
     [[['memoire-preflight', 'ao'], {
-      lot: 'lot2', planning_acheteur, profil: { effectifs: [] }, references: [], references_du_plan: false, quota: { used: 0, limit: 5 },
+      lot, planning_acheteur, profil: { effectifs: [] }, references: [], references_du_plan: false, quota: { used: 0, limit: 5 },
       organigramme_available: true, vault_documents: [],
     }]])
   return html.slice(html.indexOf('Délai estimé'), html.indexOf('Rédiger le mémoire')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
@@ -44,8 +44,22 @@ test('les lignes qui nomment un ouvrage du lot se disent avec leurs dates', () =
   assert.doesNotMatch(rediger({ ...LU, du_lot: false }), /Il y place/)
 })
 
-test('un planning dessiné est nommé, à ouvrir avant d’indiquer le délai', () => {
-  const texte = rediger({ debut: null, fin: null, semaines: null, du_lot: false, phases: [], taches: [], source: { ...LU.source, excerpt: null } })
+test('un planning dessiné dans un tableur, sans l’année, se dit en semaines, et son délai se reprend', () => {
+  const dessine = { ...LU, debut: null, fin: null, numeros: [9, 26] as [number, number], semaines: 18 }
+  assert.match(rediger(dessine), /Planning de l’acheteur : les travaux de votre lot occupent les semaines 9 à 26, soit 18 semaines\./)
+  assert.match(rediger(dessine), /Voir dans le dossier[\s\S]*Indiquer 18 semaines/)
+  assert.match(rediger({ ...dessine, numeros: [9, 9], semaines: 1 }), /occupent la semaine 9, soit 1 semaine\./)
+  const ensemble = rediger({ ...dessine, du_lot: false })
+  assert.match(ensemble, /l’ensemble des travaux occupe les semaines 9 à 26/)
+  assert.doesNotMatch(ensemble, /Indiquer \d/)
+})
+
+test('sans lots au marché, ce sont vos travaux', () => {
+  assert.match(rediger(LU, '', null), /Planning de l’acheteur : vos travaux vont du lundi 10 mai 2027[\s\S]*Indiquer 6 semaines/)
+})
+
+test('un planning où rien ne se lit est nommé, à ouvrir avant d’indiquer le délai', () => {
+  const texte = rediger({ debut: null, fin: null, numeros: null, semaines: null, du_lot: false, phases: [], taches: [], source: { ...LU.source, excerpt: null } })
   assert.match(texte, /Aucune date relevée dans «\sPlanning\.pdf\s»\s: ouvrez-le avant d’indiquer votre délai\./)
   assert.match(texte, /Voir dans le dossier/)
 })

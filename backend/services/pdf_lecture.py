@@ -52,6 +52,10 @@ __all__ = [
     "PdfLu",
     "SEUIL_OBJETS",
     "VERROU_PDFIUM",
+    "Case",
+    "Dessin",
+    "Mot",
+    "dessins",
     "lire_document",
     "page_aplatie",
     "lire_pages",
@@ -252,6 +256,105 @@ def _porte_une_image(objet, profondeur: int = 0) -> bool:
         return any(_porte_une_image(pdfium_c.FPDFFormObj_GetObject(objet, k), profondeur + 1)
                    for k in range(min(pdfium_c.FPDFFormObj_CountObjects(objet), SEUIL_OBJETS)))
     return genre == pdfium_c.FPDF_PAGEOBJ_IMAGE
+
+
+# ─── Le dessin d'une page (services/planning_dessine.py) ─────────────────────
+
+_BLANC = 250                     # une case plus claire n'est pas coloriée
+
+
+class Mot(NamedTuple):
+    """Sa place sur la page affichée, en points, origine en haut à gauche ; `haut` est au-dessus de `bas`."""
+    gauche: float
+    haut: float
+    droite: float
+    bas: float
+    texte: str
+
+    @property
+    def milieu(self) -> float:
+        return (self.haut + self.bas) / 2
+
+    @property
+    def centre(self) -> float:
+        return (self.gauche + self.droite) / 2
+
+
+class Case(NamedTuple):
+    gauche: float
+    haut: float
+    droite: float
+    bas: float
+    couleur: tuple = ()
+
+
+class Dessin(NamedTuple):
+    mots: list[Mot]
+    cases: list[Case]            # coloriées, sans les blanches
+    traits: list[Case]           # bordures
+
+
+def dessins(source: Source, pages_max: int, trait: float) -> list[Dessin]:
+    """Les mots, les cases coloriées et les traits (plus fins que ``trait``, en points) de chaque page telle qu'elle s'affiche. Aucune pour un
+    document de plus de ``pages_max`` pages ou illisible ; une page aux trop nombreux objets est passée."""
+    chemin, octets = _source(source)
+    lus = []
+    with VERROU_PDFIUM:
+        try:
+            pdf, total = _ouvrir(chemin, octets)
+        except PdfIllisible:
+            return []
+        try:
+            for index in range(total if total <= pages_max else 0):
+                try:
+                    dessin, _lourde = _avec_page(pdf, index, lambda page, textpage, masques: _dessin(page, textpage, masques, trait))
+                except PdfIllisible:
+                    continue
+                lus += [dessin] if dessin else []
+        finally:
+            pdf.close()      # `octets` reste référencé jusqu'ici
+    return lus
+
+
+def _dessin(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: frozenset, trait: float) -> Optional[Dessin]:
+    if textpage.count_chars() > SEUIL_CARACTERES or pdfium_c.FPDFPage_CountObjects(page) > SEUIL_OBJETS:
+        return None
+    rotation, (gauche, bas, droite, haut) = page.get_rotation(), page.get_cropbox()
+    largeur, hauteur = droite - gauche, haut - bas
+
+    def affichee(g: float, b: float, d: float, h: float) -> tuple[float, float, float, float]:
+        x0, y0, x1, y1 = g - gauche, haut - h, d - gauche, haut - b
+        return {90: (hauteur - y1, x0, hauteur - y0, x1), 180: (largeur - x1, hauteur - y1, largeur - x0, hauteur - y0),
+                270: (y0, largeur - x1, y1, largeur - x0)}.get(rotation, (x0, y0, x1, y1))
+
+    mots: list[Mot] = []
+    suite = False
+    for i in range(textpage.count_chars()):
+        code = pdfium_c.FPDFText_GetUnicode(textpage, i)
+        if code in _BLANCS or i in masques:
+            suite = False
+            continue
+        lettre = Mot(*affichee(*textpage.get_charbox(i, loose=True)), chr(code))
+        taille, dernier = lettre.bas - lettre.haut, mots[-1] if suite else None
+        if dernier and dernier.gauche - 1 <= lettre.gauche < dernier.droite + 0.35 * taille and abs(lettre.haut - dernier.haut) < 0.5 * taille:
+            mots[-1] = Mot(dernier.gauche, min(dernier.haut, lettre.haut), max(dernier.droite, lettre.droite), max(dernier.bas, lettre.bas),
+                           dernier.texte + lettre.texte)
+        else:
+            mots.append(lettre)
+        suite = True
+
+    cases, traits = [], []
+    rempli, trace, teinte = ctypes.c_int(), ctypes.c_int(), [ctypes.c_uint() for _ in range(4)]
+    for objet in page.get_objects(max_depth=1):
+        if objet.type != pdfium_c.FPDF_PAGEOBJ_PATH:
+            continue
+        case = Case(*affichee(*objet.get_bounds()))
+        pdfium_c.FPDFPath_GetDrawMode(objet, rempli, trace)
+        if min(case.droite - case.gauche, case.bas - case.haut) < trait:
+            traits.append(case)
+        elif rempli.value and pdfium_c.FPDFPageObj_GetFillColor(objet, *teinte) and min(t.value for t in teinte[:3]) <= _BLANC:
+            cases.append(case._replace(couleur=tuple(t.value for t in teinte[:3])))
+    return Dessin(mots, cases, traits)
 
 
 @contextlib.contextmanager

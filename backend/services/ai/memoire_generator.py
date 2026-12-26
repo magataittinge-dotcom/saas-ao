@@ -203,6 +203,7 @@ class MemoireGenerator:
         longueur: Longueur | None = None,   # ce que la limite de pages laisse à chaque partie ; None : pas de limite qui compte
         qualifications: Iterable = (),      # models.qualification, celles de l'organisation
         materiel_ecarte: Collection[str] = (),  # le matériel que le plan montre et ne coche nulle part
+        plannings: dict | None = None,      # les semaines lues sur les plannings dessinés de l'acheteur, par pièce
     ) -> "_PromptMemoire":
         """Le préfixe de tous les appels du mémoire (système + référentiels, profil, bloc du marché).
 
@@ -216,7 +217,7 @@ class MemoireGenerator:
 
         # ── 2. Le dossier de l'acheteur ───────────────────────────────────────
         dce_text = texte_du_dossier(all_docs, ouvrages_dpgf, lot=selected_lot, nom_du_lot=selected_lot_name,
-                                    lots_detectes=lots_detectes, exigences=compliance_items)
+                                    lots_detectes=lots_detectes, exigences=compliance_items, plannings=plannings)
 
         # ── 3. Compliance summary ─────────────────────────────────────────────
         # Toutes les exigences du lot (le routeur fournit communes + propres au
@@ -339,9 +340,10 @@ class MemoireGenerator:
         lots_detectes: list | None = None,  # lots du projet [{id, nom}] (désignations des autres lots)
         raison_sociale: str | None = None,  # règle de lecture unique (services/raison_sociale) ; jamais organization.name
         plan: list[dict] | None = None,  # B3 — le plan suivi (services/plan_dossier.plan_de_la_redaction) ; None = modèle d'origine
-        longueur: Longueur | None = None,   # ces trois-là : comme pour `_construire_prompt`
+        longueur: Longueur | None = None,   # ces quatre-là : comme pour `_construire_prompt`
         qualifications: Iterable = (),
         materiel_ecarte: Collection[str] = (),
+        plannings: dict | None = None,
     ) -> dict:
         """Generate a complete mémoire technique (modèle du rôle de rédaction).
 
@@ -361,7 +363,7 @@ class MemoireGenerator:
             organization, memoire_config, project_name, maitre_ouvrage, selected_lot_name, all_docs,
             compliance_items, references, variables, criteres_jugement, reference_template_text,
             profile_overrides, reglementaire_block, ouvrages_dpgf, selected_lot, lots_detectes,
-            raison_sociale, longueur, qualifications, materiel_ecarte)
+            raison_sociale, longueur, qualifications, materiel_ecarte, plannings)
 
         # ── 7. Génération : le premier appel SEUL, puis les autres EN PARALLÈLE ──
         # Évite la troncature du monobloc. Le premier (préambule et fiche commune) écrit le
