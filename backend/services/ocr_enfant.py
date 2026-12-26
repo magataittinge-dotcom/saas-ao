@@ -2,7 +2,7 @@
 qu'il y reconnaît, invisible et à sa place. Les autres pages sont recopiées telles quelles : mêmes pages, mêmes numéros.
 
 Lancé seul et isolé par ``services/ocr_local.py`` (dossier jetable, ni réseau, ni ``.env``, ni ``uploads/``) ; jamais importé par
-l'API. Entrée : ``entree.pdf``. Sorties : ``avance.txt`` (pages faites), ``bilan.json`` (numéros des pages reconnues, et des pages
+l'API. Entrée : ``entree.pdf``, ou ``entree.image`` (la photo d'une page). Sorties : ``avance.txt`` (pages faites), ``bilan.json`` (numéros des pages reconnues, et des pages
 blanches), ``copie.pdf`` si une page au moins est reconnue."""
 import json
 import math
@@ -15,10 +15,12 @@ from typing import NamedTuple
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from PIL import Image
+from PIL import Image, ImageOps
 
 DPI_MIN, DPI_MAX = 200, 300     # la résolution de la numérisation, entre ces bornes : l'agrandir n'apprend rien
 PIXELS_MAX = 9_000_000          # un A4 à 300 points par pouce, un A3 à 200
+COTE_MAX = 3508                 # la hauteur d'un A4 à 300 points par pouce
+PHOTO_MAX = 75_000_000          # octets d'une photo une fois ouverte ; un JPEG s'ouvre déjà réduit, et en gris
 QUALITE_JPEG = 70
 DELAI_PAGE_S = 90
 ENCRE_MIN = 0.0005              # part des points sombres : en dessous, le verso blanc d'une feuille
@@ -68,9 +70,10 @@ def _redresser(angle: int, dpi: int, nom: str) -> None:
 
 
 def _reconnaitre(dpi: int, nom: str, programme: str) -> int:
-    """Écrit ``<nom>.pdf`` depuis ``<nom>.jpg`` et compte ses mots sûrs. ``--psm 4`` : une colonne de lignes de toutes tailles, la seule lecture qui
-    garde ensemble les cases d'une même ligne de tableau (« Effectif | 5 personnes minimum »)."""
-    _tesseract(programme, f"{nom}.jpg", nom, "-l", "fra", "--psm", "4", "--dpi", str(dpi), "pdf", "tsv")
+    """Écrit ``<nom>.pdf`` depuis ``<nom>.jpg`` et compte ses mots sûrs. ``--psm 4`` : une colonne de lignes de toutes tailles, la
+    seule lecture qui garde ensemble les cases d'une même ligne de tableau (« Effectif | 5 personnes minimum »).
+    ``thresholding_method=2`` : le noir se juge d'après ses voisins, et l'ombre d'une photo n'efface plus le texte."""
+    _tesseract(programme, f"{nom}.jpg", nom, "-l", "fra", "--psm", "4", "--dpi", str(dpi), "-c", "thresholding_method=2", "pdf", "tsv")
     mots = (ligne.split("\t") for ligne in Path(f"{nom}.tsv").read_text(encoding="utf-8", errors="replace").splitlines()[1:])
     return sum(len(mot) == 12 and mot[0] == "5" and float(mot[10]) >= SUR and bool(_MOT.search(mot[11])) for mot in mots)
 
@@ -97,6 +100,17 @@ def lire_page(pdf: pdfium.PdfDocument, numero: int, programme: str) -> Bilan:
     return Bilan(surs >= max(SURS_MIN, 1.5 * deja))
 
 
+def feuille(photo: str) -> None:
+    """La photo d'une page, à l'endroit, devient la page d'un ``entree.pdf``."""
+    with Image.open(photo, formats=("JPEG", "PNG")) as image:
+        image.draft("L", tuple(cote * COTE_MAX // max(image.size) for cote in image.size))
+        if image.width * image.height * len(image.getbands()) > PHOTO_MAX:
+            raise ValueError("image trop grande")
+        droite = ImageOps.exif_transpose(image.convert("L"))
+    droite.thumbnail((COTE_MAX, COTE_MAX))
+    droite.save("entree.pdf", resolution=max(droite.size) * DPI_MAX / COTE_MAX, quality=QUALITE_JPEG)
+
+
 def composer(pdf: pdfium.PdfDocument, lues: list[int]) -> None:
     copie = pdfium.PdfDocument.new()
     attente: list[int] = []         # pages voisines recopiées d'un coup : leurs polices ne sont pas répétées
@@ -121,6 +135,8 @@ def composer(pdf: pdfium.PdfDocument, lues: list[int]) -> None:
 def main() -> None:
     demande = json.loads(sys.argv[1])
     os.nice(10)
+    if os.path.exists("entree.image"):
+        feuille("entree.image")
     pdf = pdfium.PdfDocument("entree.pdf")
     lues, blanches = [], []
     for faites, numero in enumerate(demande["pages"], start=1):

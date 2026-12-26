@@ -17,15 +17,22 @@ Et, pour les cases qui parlent de PERSONNES (organigramme, liste du personnel, C
 NE sont PAS masqués : le SIRET/SIREN, le numéro de TVA, le numéro de police d'assurance et le numéro de certificat
 Qualibat. Ce sont ceux de l'entreprise : ils font partie du profil.
 
+Un texte RECONNU sur l'image d'un scan ou d'une photo (`reconnu=True`) écorche les libellés (« naissance » lu « Hour ») :
+- toute date de plus de seize ans, quel que soit son libellé -> [DATE_NAISSANCE]
+- un Kbis ne garde que ce qu'il dit de l'entreprise (`sans_etat_civil`), le nom et la fonction du dirigeant
+
 Aucune valeur masquée n'est écrite dans un journal : `comptes` ne donne que des nombres par type.
 `noms` (cases « personnes » seulement) garde les mots masqués comme noms, pour écarter après coup toute réponse
 du modèle qui les reprendrait.
 """
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
 from dataclasses import dataclass, field
+
+from services.heure_paris import aujourdhui
 
 _MOIS = (r"janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre")
 _DATE = (r"(?:\d{1,2}(?:er)?\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*(?:\d{4}|\d{2})"
@@ -126,8 +133,48 @@ class TexteMasque:
     noms: frozenset = frozenset()                      # mots masqués comme noms (cases « personnes »)
 
 
-def masquer(texte: str, personnes: bool = False) -> TexteMasque:
-    """`texte` -> texte masqué + comptes. `personnes=True` : cases qui parlent de salariés (masquage renforcé)."""
+# Dans un Kbis, l'état civil et le domicile du dirigeant suivent toujours un de ces mots (pas « gestion » : « N° de gestion » est en tête).
+# Le second groupe est l'état civil lui-même.
+_LE_DIRIGEANT = ("direction", "administration", "associes", "administrateur", "president", "presidente", "gerant", "gerante", "gerance",
+                 "directeur", "directrice", "prenom", "prenoms")
+_SON_ETAT_CIVIL = ("naissance", "nationalite", "domicile", "demeurant")
+_MOT_RECONNU = re.compile(r"[a-z]{5,}")
+
+
+def _dit(ligne: str, mots: tuple[str, ...]) -> bool:
+    """Un de ces mots, même écorché (« Presldent »)."""
+    return any(difflib.get_close_matches(mot, mots, 1, 0.8) for mot in _MOT_RECONNU.findall(_sans_accents(ligne)))
+
+
+def sans_etat_civil(pages: list[str]) -> list[str]:
+    """Les pages d'un Kbis reconnu sur une image, sans rien de la personne qui dirige l'entreprise que son nom et sa fonction : le début,
+    jusqu'à ce qu'il parle d'elle, puis les seules lignes sans chiffre qui le disent. Rien du tout si cet endroit ne se trouve pas."""
+    gardees, dirigeant = [], False
+    for page in pages:
+        lignes = []
+        for ligne in page.splitlines():
+            la = _dit(ligne, _LE_DIRIGEANT)
+            if not la and not dirigeant and _dit(ligne, _SON_ETAT_CIVIL):
+                return [""] * len(pages)
+            dirigeant = dirigeant or la
+            if not dirigeant or la and not re.search(r"\d", ligne):
+                lignes.append(ligne)
+        gardees.append("\n".join(lignes))
+    return gardees if dirigeant else [""] * len(pages)
+
+
+_DATE_COMPLETE = re.compile(_DATE, re.IGNORECASE)
+_AGE_MIN = 16
+
+
+def _d_une_naissance(date: str) -> bool:
+    annee = int(re.search(r"\d+$", date).group())
+    return (annee if annee > 99 else 1900 + annee if annee > aujourdhui().year % 100 else 2000 + annee) <= aujourdhui().year - _AGE_MIN
+
+
+def masquer(texte: str, personnes: bool = False, reconnu: bool = False) -> TexteMasque:
+    """`texte` -> texte masqué + comptes. `personnes=True` : cases qui parlent de salariés (masquage renforcé). `reconnu=True` : texte
+    reconnu sur une image."""
     comptes: dict = {}
     noms: set = set()
 
@@ -151,6 +198,8 @@ def masquer(texte: str, personnes: bool = False) -> TexteMasque:
     t = remplacer(_EMAIL, "EMAIL", t)
     t = remplacer(_NAISSANCE, "DATE_NAISSANCE", t)          # d'abord la date seule (« né le …, 12 ans d'expérience »)
     t = remplacer(_LIEU_NAISSANCE, "DATE_NAISSANCE", t)     # puis ce qui reste d'un libellé (lieu seul, valeur à la ligne)
+    if reconnu:
+        t = remplacer(_DATE_COMPLETE, "DATE_NAISSANCE", t, accepte=_d_une_naissance)
     t = _DOMICILE.sub(lambda m: _compter(comptes, "ADRESSE", f"{m.group(1)} [ADRESSE]"), t)
     t = remplacer(_NIR, "NIR", t)
     t = remplacer(_TEL, "TELEPHONE", t)

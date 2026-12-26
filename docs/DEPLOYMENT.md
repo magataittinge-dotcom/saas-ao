@@ -380,10 +380,10 @@ SYNORIX_PDFIUM_LANDLOCK=auto           # auto | aucun
 SYNORIX_PDFIUM_LECTURE_DIRS=           # dossiers de pièces en plus de backend/uploads, séparés par « : »
 ```
 
-### Tesseract : pièces scannées lues sur le serveur
+### Tesseract : pièces scannées et photos lues sur le serveur
 
 Un règlement, un CCAP, un CCTP, un acte d'engagement ou un cadre de mémoire scanné est reconnu au dépôt (`services/pieces_numerisees.py`,
-`services/ocr_local.py`) : rien ne part vers un service extérieur. Même bac à sable que LibreOffice (`services/isolement.py`) : ni
+`services/ocr_local.py`), comme la photo ou le scan d'un Kbis, d'une attestation ou d'un certificat dans « Mon entreprise » : rien ne part vers un service extérieur. Même bac à sable que LibreOffice (`services/isolement.py`) : ni
 réseau, ni secret, ni `uploads/`, une pièce à la fois sur la machine, un seul cœur, en basse priorité. Mesuré : 1,5 à 2,5 s par page,
 100 Mo au pic. Un tableau de prix n'est jamais reconnu, et une pièce s'arrête à 150 pages scannées. Réglages facultatifs du `.env` :
 

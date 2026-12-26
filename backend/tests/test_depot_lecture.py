@@ -4,9 +4,10 @@ pour mot », propositions avec leur source (fichier, page), registre des coûts,
 Aucun appel payant : le modèle est la fixture `modele` (tests/depot_fabrique.py). Fichiers et personnes inventés."""
 import logging
 import re
+from types import SimpleNamespace
 
 import pytest
-from services import couts_ia
+from services import couts_ia, depot_extraction, depot_lecture, ocr_local
 from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot, PropositionProfil
@@ -16,6 +17,7 @@ from models.organization import Organization
 from tests import depot_fabrique as fab
 from tests.depot_fabrique import (BASE, DECENNALE_COMPLETE, KBIS_COMPLET, attendre_les_lectures, coffre, deposer, deposer_et_lire, deux_orgs,  # noqa: F401
                                   etat_de, modele)
+from tests.pdf_fabrique import photographie
 
 def _propositions(db, **filtres):
     db.expire_all()
@@ -95,17 +97,36 @@ def test_le_cout_porte_le_nom_du_modele_de_secours_quand_c_est_lui_qui_a_lu(clie
     assert [c.modele for c in db_session.query(CoutIA)] == [secours] != [modeles.modele_pour("MODELE_PETIT")]
 
 
-def test_valeur_deja_identique_non_proposee_valeur_differente_a_confirmer(client, coffre, db_session, modele):
+@pytest.mark.parametrize("forme", ["Société par actions simplifiée", "SAS"])
+def test_valeur_deja_identique_non_proposee_valeur_differente_a_confirmer(client, coffre, db_session, modele, forme):
     modele({"kbis": KBIS_COMPLET})
     org = db_session.get(Organization, "org-test-1")
-    org.forme_juridique = "Société par actions simplifiée"     # identique
-    org.greffe_rcs = "CHALONS"                                  # différente
+    org.forme_juridique = forme                                 # identique
+    org.greffe_rcs, org.capital_social = "CHALONS", 60_000      # différentes
     db_session.commit()
     deposer_et_lire(client, "kbis", ("kbis.pdf", fab.pdf(fab.TEXTE_KBIS)))
     props = {p.champ: p for p in _propositions(db_session)}
     assert "organisation.forme_juridique" not in props
     assert props["organisation.greffe_rcs"].remplace == "CHALONS"
-    assert props["organisation.capital_social"].remplace is None
+    assert props["organisation.capital_social"].remplace == "60\u00a0000\u00a0€" and props["organisation.address"].remplace is None
+
+
+@pytest.mark.parametrize("dite,courante", [
+    ("Société par actions simplifiée", "SAS"), ("SOCIÉTÉ PAR ACTIONS SIMPLIFIÉE (Société à associé unique)", "SASU"),
+    ("Société à responsabilité limitée", "SARL"), ("Société à responsabilité limitée à associé unique", "EURL"),
+    ("Entreprise unipersonnelle à responsabilité limitée", "EURL"), ("Société anonyme", "SA"), ("Entrepreneur individuel", "Entreprise individuelle"),
+    ("Société coopérative de production à responsabilité limitée", "SCOP"), ("Société en nom collectif", "Société en nom collectif"),
+    ("Société anonyme à directoire", "Société anonyme à directoire"),
+    ("Exploitation agricole à responsabilité limitée", "Exploitation agricole à responsabilité limitée")])
+def test_la_forme_juridique_du_kbis_prend_le_nom_de_la_liste_du_profil(dite, courante):
+    assert depot_extraction._forme_courante(dite) == courante
+
+
+def test_la_forme_proposee_cite_le_kbis(client, coffre, db_session, modele):
+    modele({"kbis": KBIS_COMPLET})
+    deposer_et_lire(client, "kbis", ("kbis.pdf", fab.pdf(fab.TEXTE_KBIS)))
+    [forme] = _propositions(db_session, champ="organisation.forme_juridique")
+    assert (forme.valeur, forme.affichage, forme.extrait) == ('"SAS"', "SAS", "Forme juridique : Société par actions simplifiée")
 
 
 def test_redepot_du_meme_fichier_aucun_nouvel_appel_ni_cout(client, coffre, db_session, modele):
@@ -339,17 +360,102 @@ def test_fiche_des_moyens_propose_les_textes_ancres(client, coffre, db_session, 
     assert sorted(p.champ for p in _propositions(db_session)) == ["profil.materiel", "profil.moyens_informatiques"]
 
 
-# ── états : OCR, ancien format, rien à extraire, échec ──────────────────────
+# ── photos et scans : texte reconnu sur le serveur ──────────────────────────
 
-def test_image_et_pdf_scanne_lisibles_seulement_avec_un_ocr_sans_appel_au_modele(client, coffre, db_session, modele):
+@pytest.fixture
+def image(monkeypatch):
+    """Le moteur de reconnaissance simulé : `image(texte de la page 1, …)` ; une `panne` à la place, s'il échoue."""
+    etat = SimpleNamespace(pages=[], panne=None, demandes=[])
+
+    def copie_jetable(entree, pages, *, attente_s):
+        etat.demandes.append((entree.suffix, list(pages), attente_s))
+        if etat.panne:
+            raise ocr_local.OcrEchoue(etat.panne)
+        return fab.pdf(*etat.pages) if etat.pages else b""
+    monkeypatch.setattr(ocr_local, "disponible", lambda: True)
+    monkeypatch.setattr(ocr_local, "copie_jetable", copie_jetable)
+
+    def dire(*pages, panne=None):
+        etat.pages, etat.panne = pages, panne
+        return etat
+    return dire
+
+
+@pytest.mark.parametrize("nom,pages", [("photo.jpg", 1), ("photo.png", 1), ("scan.pdf", 2)])
+def test_une_decennale_photographiee_ou_scannee_est_proposee_et_dit_que_son_texte_est_reconnu(client, coffre, db_session, modele, image, nom, pages):
+    octets = {"photo.jpg": lambda: photographie(fab.TEXTE_DECENNALE), "photo.png": fab.png_valide, "scan.pdf": lambda: fab.pdf("", "")}[nom]()
+    m, moteur = modele({"assurance": DECENNALE_COMPLETE}), image(*[fab.TEXTE_DECENNALE, ""][:pages])
+    deposer_et_lire(client, "decennale", (nom, octets))
+    assert moteur.demandes == [("." + nom.split(".")[1], list(range(1, pages + 1)), depot_lecture.ATTENTE_RECONNAISSANCE_S)]
+    props = _propositions(db_session)
+    assert "document.expiry_date" in {p.champ for p in props} and {p.source_lieu for p in props} == {"page 1, texte reconnu sur l'image"}
+    assert {p.source_page for p in props} == {1} and "Mutuelle du Bâtiment Champagne" in m.textes_envoyes
+    case = etat_de(client, "decennale")
+    assert case["etat"] == "lu" and case["note"] is None and case["plafond"] is None
+    assert sorted(f.name for f in coffre.rglob("*") if f.is_file()) == [db_session.query(Document).one().file_url.rsplit("/", 1)[1]]
+
+
+def test_une_date_de_naissance_au_libelle_ecorche_ne_part_pas_au_modele(client, coffre, db_session, modele, image):
+    image(fab.TEXTE_DECENNALE + "Pour : Camille MODELE, n£ le 12/09/1978\n")
+    m = modele({"assurance": DECENNALE_COMPLETE})
+    deposer_et_lire(client, "decennale", ("scan.pdf", fab.pdf("")))
+    assert "31/12/2026" in m.textes_envoyes and "1978" not in m.textes_envoyes
+
+
+def test_du_dirigeant_d_un_kbis_photographie_seuls_le_nom_et_la_fonction_partent_au_modele(client, coffre, db_session, modele, image):
+    image(fab.TEXTE_KBIS.replace("Président : Camille MARTIN\n", "Président : Camille MARTIN\nHour Le 12/09/1978 à Riom (63)\n8 allée des Tilleuls 63200\njcile personnel Riom\n"))
+    m = modele({"kbis": KBIS_COMPLET})
+    deposer_et_lire(client, "kbis", ("scan.pdf", fab.pdf("")))
+    assert "40 000,00 Euros" in m.textes_envoyes and "Camille MARTIN" in m.textes_envoyes
+    assert not any(dit in m.textes_envoyes for dit in ("1978", "Tilleuls", "Riom"))
+    assert {"organisation.capital_social", "profil.gerant_nom"} <= {p.champ for p in _propositions(db_session)}
+
+
+def test_un_kbis_reconnu_ou_l_on_ne_trouve_pas_le_dirigeant_ne_part_pas_au_modele(client, coffre, db_session, modele, image):
+    image("Capital social : 40 000,00 Euros\nLe 12/09/1978 à Riom (63)")
+    m = modele({"kbis": KBIS_COMPLET})
+    deposer_et_lire(client, "kbis", ("scan.pdf", fab.pdf("")))
+    case = etat_de(client, "kbis")
+    assert m.appels == [] and (case["etat"], case["libelle_etat"], case["note"]) == ("coffre_seul", "Déposé dans le coffre-fort", depot_lecture.MESSAGE_IMAGE)
+
+
+def test_une_liste_du_personnel_en_image_reste_au_coffre_sans_lecture(client, coffre, db_session, modele, image):
+    m, moteur = modele({}), image("Camille MARTIN, chef de chantier")
+    deposer_et_lire(client, "personnel", ("photo.png", fab.png_valide()), ("scan.pdf", fab.pdf("", "")))
+    case = etat_de(client, "personnel")
+    assert (case["etat"], case["note"]) == ("ocr_requis", depot_lecture.MESSAGE_IMAGE_PERSONNES)
+    assert m.appels == [] and moteur.demandes == [] and db_session.query(CoutIA).count() == 0 and db_session.query(Document).count() == 2
+
+
+@pytest.mark.parametrize("panne,etat,note", [
+    (None, "ocr_requis", "MESSAGE_IMAGE"), ("echec", "ocr_requis", "MESSAGE_IMAGE"), ("attente", "echec", "MESSAGE_INTERROMPUE"),
+    ("delai", "echec", "MESSAGE_INTERROMPUE")])
+def test_une_image_que_rien_ne_lit_reste_au_coffre_et_le_dit(client, coffre, db_session, modele, image, panne, etat, note):
+    image(panne=panne)
+    m = modele({"assurance": DECENNALE_COMPLETE})
+    deposer_et_lire(client, "decennale", ("scan.pdf", fab.pdf("", "")))
+    case = etat_de(client, "decennale")
+    assert (case["etat"], case["libelle_etat"], case["note"]) == (etat, "Déposé dans le coffre-fort", getattr(depot_lecture, note))
+    assert m.appels == [] and db_session.query(Document).count() == 1
+
+
+def test_sans_moteur_une_image_reste_au_coffre(client, coffre, db_session, modele):
     m = modele({"kbis": KBIS_COMPLET})
     deposer_et_lire(client, "kbis", ("photo.png", fab.png_valide()), ("scan.pdf", fab.pdf("", "")))
-    case = etat_de(client, "kbis")
-    assert case["etat"] == "ocr_requis"
-    assert case["libelle_etat"] == "Déposé dans le coffre-fort · lisible seulement avec un OCR"
-    assert [f["etat"] for f in case["fichiers"]] == ["ocr_requis", "ocr_requis"]
-    assert m.appels == [] and db_session.query(CoutIA).count() == 0
-    assert db_session.query(Document).count() == 2        # les deux sont au coffre-fort
+    assert [f["etat"] for f in etat_de(client, "kbis")["fichiers"]] == ["ocr_requis", "ocr_requis"] and m.appels == []
+
+
+def test_un_gros_scan_dit_jusqu_ou_il_est_lu(client, coffre, db_session, modele, image):
+    moteur = image(*["Chantier : Résidence Alpha, 2024"] * 40)
+    modele({"references": {"references": []}})
+    deposer_et_lire(client, "references", ("gros.pdf", fab.pdf(*[""] * 45)))
+    assert moteur.demandes[0][1] == list(range(1, 41)) and etat_de(client, "references")["plafond"] == "Lu jusqu'à la page 40"
+    image()
+    deposer_et_lire(client, "materiel", ("gros.pdf", fab.pdf(*[""] * 46)))
+    assert etat_de(client, "materiel")["plafond"] is None
+
+
+# ── états : ancien format, rien à extraire, échec ───────────────────────────
 
 
 def test_ancien_format_word_refuse_sans_rien_lire(client, coffre, db_session, modele):

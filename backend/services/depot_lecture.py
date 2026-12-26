@@ -7,7 +7,8 @@
 - Excel : une feuille = un lieu ; lecture bornée (lignes, colonnes, cellules) par la garde existante. Pour les cases
   « personnes », les colonnes de noms, d'adresses, de dates de naissance, de téléphones et de numéros personnels sont
   retirées DÈS LA LECTURE : leur contenu ne quitte même pas ce module.
-- Image, PDF sans texte (scan) : le fichier reste au coffre-fort, « lisible seulement avec un OCR ».
+- Photo, PDF sans texte (scan) : texte reconnu sur le serveur (`ocr_local`), et dit reconnu dans le lieu de chaque proposition.
+  Sauf pour les cases « personnes » : un nom mal reconnu échapperait au masquage, leur fichier reste au coffre-fort sans lecture.
 Ne lève jamais : un échec devient `Lecture.echec` (message sans contenu du fichier).
 """
 from __future__ import annotations
@@ -15,7 +16,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Optional
 
@@ -29,7 +30,14 @@ MAX_FEUILLES = 20
 MAX_LIGNES_PAR_FEUILLE = 5000
 MAX_CARACTERES_DOCX = 400_000
 
-MESSAGE_OCR = "Image ou scan : lisible seulement avec un OCR."
+MESSAGE_IMAGE = ("Synorix n'a pas pu reconnaître le texte de ce document. Reprenez la photo à plat et bien éclairée, ou saisissez ces "
+                 "informations à la main.")
+MESSAGE_IMAGE_PERSONNES = ("Pas de lecture automatique d'une photo ou d'un scan ici, pour protéger les données de vos équipes. Un tableur, un "
+                           "Word ou un PDF non scanné se lit.")
+MESSAGE_INTERROMPUE = ("La lecture de ce document a été interrompue (fichier lourd, abîmé, ou serveur occupé). Redéposez-le dans quelques "
+                       "minutes.")
+# La place d'un autre client : moins que le délai au bout duquel une lecture est dite abandonnée (`depot_etat`).
+ATTENTE_RECONNAISSANCE_S = 600
 MESSAGE_ECHEC = "Ce fichier n'a pas pu être lu."
 MESSAGE_ECARTEE = "Ce fichier a été retiré du coffre-fort : sa lecture est annulée."
 
@@ -56,6 +64,7 @@ class Lecture:
     echec: bool = False
     message: Optional[str] = None
     colonnes_retirees: int = 0
+    reconnu: bool = False       # texte reconnu sur une image
 
     @property
     def lisible(self) -> bool:
@@ -74,27 +83,26 @@ def lire_fichier(chemin: Path, extension: str, personnes: bool = False,
                  plafond_pages: int = PLAFOND_PAGES_LUES) -> Lecture:
     try:
         if extension == ".pdf":
-            return _lire_pdf(chemin, plafond_pages)
+            return _lire_pdf(chemin, plafond_pages, personnes)
         if extension == ".docx":
             return _lire_docx(chemin)
         if extension == ".xlsx":
             return _lire_tableur(chemin, personnes)
         if extension in (".png", ".jpg", ".jpeg"):
-            return Lecture(ocr_requis=True, message=MESSAGE_OCR)
+            return _lire_sur_l_image(chemin, [1], personnes)
     except Exception as exc:   # jamais le contenu dans le journal : seulement le type de l'erreur
         logger.warning("depot : lecture impossible (%s)", type(exc).__name__)
         return Lecture(echec=True, message=MESSAGE_ECHEC)
     return Lecture(message=MESSAGE_ECHEC, echec=True)
 
 
-def _lire_pdf(chemin: Path, plafond_pages: int) -> Lecture:
+def _lire_pdf(chemin: Path, plafond_pages: int, personnes: bool) -> Lecture:
     from services import extraction_processus, pdfium_processus
     try:
         pages = extraction_processus.pages_pdf(str(chemin), max_pages=plafond_pages + 1)
     except pdfium_processus.TravailPdfiumEchoue as echec:
         logger.warning("depot : lecture PDF interrompue (%s)", echec.raison)
-        return Lecture(echec=True, message="La lecture de ce PDF a été interrompue (fichier lourd, abîmé, ou serveur "
-                                           "occupé). Redéposez-le dans quelques minutes.")
+        return Lecture(echec=True, message=MESSAGE_INTERROMPUE)
     plafond_atteint = len(pages) > plafond_pages
     lues = list(pages[:plafond_pages])
     if not lues:
@@ -106,8 +114,27 @@ def _lire_pdf(chemin: Path, plafond_pages: int) -> Lecture:
         message=f"Lu jusqu'à la page {plafond_pages}." if plafond_atteint else None)
     caracteres = sum(len(t.strip()) for t in lues)
     if caracteres < SEUIL_CARACTERES_PAR_PAGE * len(lues):
-        return Lecture(ocr_requis=True, message=MESSAGE_OCR, pages_lues=len(lues), pages_total=lecture.pages_total)
+        image = _lire_sur_l_image(chemin, [u.page for u in unites], personnes)
+        return replace(image, pages_lues=len(lues), pages_total=lecture.pages_total, plafond_atteint=plafond_atteint and image.reconnu)
     return lecture
+
+
+def _lire_sur_l_image(chemin: Path, pages: list[int], personnes: bool) -> Lecture:
+    from services import extraction_processus, ocr_local, pdfium_processus
+    if personnes or not ocr_local.disponible():
+        return Lecture(ocr_requis=True, message=MESSAGE_IMAGE_PERSONNES if personnes else MESSAGE_IMAGE)
+    try:
+        copie = ocr_local.copie_jetable(chemin, pages, attente_s=ATTENTE_RECONNAISSANCE_S)
+        textes = extraction_processus.pages_du_fichier(copie, "copie.pdf", max_pages=len(pages)) if copie else []
+    except (ocr_local.OcrEchoue, pdfium_processus.TravailPdfiumEchoue) as echec:
+        logger.warning("depot : texte de l'image non reconnu (%s)", echec.raison)
+        if echec.raison == "echec":
+            return Lecture(ocr_requis=True, message=MESSAGE_IMAGE)
+        return Lecture(echec=True, message=MESSAGE_INTERROMPUE)
+    unites = [Unite(f"page {i}, texte reconnu sur l'image", i, texte) for i, texte in enumerate(textes, 1) if texte.strip()]
+    if not unites:
+        return Lecture(ocr_requis=True, message=MESSAGE_IMAGE)
+    return Lecture(unites=unites, reconnu=True)
 
 
 def _lire_docx(chemin: Path) -> Lecture:

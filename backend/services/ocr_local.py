@@ -2,7 +2,8 @@
 
 Un règlement imprimé, signé puis numérisé ne porte aucun texte : sans cela, ni critère, ni date de remise, ni pièce à fournir.
 ``copie_lisible`` en fait une copie où chaque page numérisée garde son image et reçoit son texte, invisible, à sa place : cette
-copie se lit, se cite et se surligne ensuite comme n'importe quel PDF. Le fichier déposé n'est jamais modifié.
+copie se lit, se cite et se surligne ensuite comme n'importe quel PDF. Le fichier déposé n'est jamais modifié. Une photo (JPEG ou
+PNG) se lit comme un document d'une page.
 
 Tesseract 5 (Apache-2.0), paquets Ubuntu ``tesseract-ocr`` et ``tesseract-ocr-fra`` (docs/DEPLOYMENT.md § 2). Mesuré sur trois
 pièces réelles imprimées puis numérisées à 200 points par pouce : 96 à 99 % des mots, 1 à 2 s par page, 62 Mo.
@@ -18,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -30,7 +32,7 @@ from services import isolement, landlock
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["OcrEchoue", "PAGES_MAX", "Reconnues", "copie_lisible", "disponible"]
+__all__ = ["OcrEchoue", "PAGES_MAX", "Reconnues", "copie_jetable", "copie_lisible", "disponible"]
 
 PAGES_MAX = 150                 # par pièce : au-delà, plus de cinq minutes de calcul
 _ATTENTE_S = 1800               # la place, prise par la pièce d'un autre client
@@ -93,19 +95,19 @@ def _regles_landlock(base: Path) -> list:
 
 
 def copie_lisible(entree: Path, destination: Path, pages: Sequence[int], *,
-                  on_page: Optional[Callable[[int, int], None]] = None) -> Reconnues:
+                  on_page: Optional[Callable[[int, int], None]] = None, attente_s: float = _ATTENTE_S) -> Reconnues:
     """Écrit dans ``destination`` la copie de ce PDF où le texte de ces pages (1 = première) est reconnu ; rien, si aucune n'a pu
     l'être. Bloquant. ``on_page(faites, à faire)`` : l'avancement. Lève ``OcrEchoue``."""
     if not disponible():
         raise OcrEchoue("indisponible")
     pages = list(pages)[:PAGES_MAX]
     racine = _dossier()
-    with isolement.UneALaFois(_VERROU, racine / "ocr.lock", _ATTENTE_S, lambda: OcrEchoue("attente")):
+    with isolement.UneALaFois(_VERROU, racine / "ocr.lock", attente_s, lambda: OcrEchoue("attente")):
         isolement.balayer_anciens(racine, "ocr-")
         base = racine / f"ocr-{uuid.uuid4().hex}"
         try:
             base.mkdir(parents=True)
-            shutil.copyfile(entree, base / "entree.pdf")
+            shutil.copyfile(entree, base / ("entree.pdf" if entree.suffix.lower() == ".pdf" else "entree.image"))
             code, duree = _lancer(base, pages, on_page)
             bilan = _bilan(base, pages) if code == 0 else None
             if bilan is None:
@@ -122,6 +124,14 @@ def copie_lisible(entree: Path, destination: Path, pages: Sequence[int], *,
             return bilan
         finally:
             shutil.rmtree(base, ignore_errors=True)
+
+
+def copie_jetable(entree: Path, pages: Sequence[int], *, attente_s: float) -> bytes:
+    """Les octets de ``copie_lisible``, dont rien ne reste sur le disque ; b"" si aucune de ces pages n'a pu être reconnue."""
+    _dossier().mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ocr-", dir=_dossier()) as jetable:
+        copie = Path(jetable) / "copie.pdf"
+        return copie.read_bytes() if copie_lisible(entree, copie, pages, attente_s=attente_s).lues else b""
 
 
 def _lancer(base: Path, pages: list[int], on_page: Optional[Callable[[int, int], None]]) -> tuple[int, float]:

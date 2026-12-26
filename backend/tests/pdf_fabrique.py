@@ -287,3 +287,24 @@ def pdf_numerise(pages: list[str], natives: tuple[int, ...] = (), couchees: tupl
         finally:
             copie.close()
             source.close()
+
+
+def photographie(page: str, format_: str = "JPEG", couchee: bool = True, resolution: int = 220) -> bytes:
+    """``page`` imprimée puis prise au téléphone : posée sur une table sombre, un peu de biais, une ombre sur le haut ; l'appareil était tenu
+    de côté (``couchee``), et ne le dit que dans l'EXIF."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    with VERROU_PDFIUM:
+        source = pdfium.PdfDocument(pdf_texte([page]))
+        feuille = source[0].render(scale=resolution / 72, grayscale=True).to_pil().convert("L")
+        source.close()
+    image = feuille.rotate(1.5, Image.Resampling.BICUBIC, expand=True, fillcolor=70)
+    ombre = Image.new("L", image.size, 245)
+    ImageDraw.Draw(ombre).polygon([(0, 0), (image.width, 0), (image.width, image.height // 2), (0, image.height * 2 // 3)], fill=80)
+    image = ImageChops.multiply(image, ombre.filter(ImageFilter.GaussianBlur(25)))
+    exif = Image.Exif()
+    if couchee:
+        image, exif[0x0112] = image.transpose(Image.Transpose.ROTATE_90), 6
+    tampon = io.BytesIO()
+    image.save(tampon, format_, exif=exif)
+    return tampon.getvalue()

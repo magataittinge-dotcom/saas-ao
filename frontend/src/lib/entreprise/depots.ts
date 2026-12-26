@@ -114,9 +114,10 @@ export const lectureEnCours = (cases: Pick<CaseEtat, 'etat'>[]): boolean => case
 export const ligneFormats = (c: Pick<CaseDefinition, 'plafond_mo' | 'plusieurs_fichiers'>): string =>
   `PDF, Word, Excel, JPEG, PNG · ${c.plafond_mo} Mo${c.plusieurs_fichiers ? ' · plusieurs fichiers' : ''}`
 
-/** Source d'une proposition : « kbis.pdf · page 2 », « inventaire.xlsx · feuille « Matériel » », « fiche.docx ». */
+/** Source d'une proposition : « kbis.pdf · page 2 », « inventaire.xlsx · feuille « Matériel » », « fiche.docx »,
+ *  « photo.jpg · page 1, texte reconnu sur l'image ». */
 export function sourceLisible(s: PropositionSource): string {
-  if (s.page != null) return `${s.fichier} · page ${s.page}`
+  if (s.page != null) return `${s.fichier} · ${s.lieu ?? `page ${s.page}`}`
   if (s.lieu && !/^document/i.test(s.lieu)) return `${s.fichier} · ${s.lieu}`
   return s.fichier
 }
