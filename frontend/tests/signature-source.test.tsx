@@ -4,6 +4,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import SignatureLigne, { libelleSourceRc, phraseSourceSignature, regleSignature } from '@/components/project/SignatureLigne'
+import LigneARemplir from '@/components/project/LigneARemplir'
+import { LigneDuCoffre } from '@/components/project/CandidatureSectionVault'
+import { ecran } from './outils/ecran'
 import { lire } from './outils/sources'
 import type { ChecklistItem } from '@/types'
 
@@ -33,6 +36,17 @@ test('signature demandée par le RC : case, source citée, lien « Voir dans l
   // la case du système (Radix : un bouton role=checkbox) ; plus de case native écrite dans le composant
   assert.ok(html.includes('role="checkbox"'), 'la case du système')
   assert.ok(!/<input\b/.test(lire('src/components/project/SignatureLigne.tsx')), 'plus de case native')
+})
+
+test('la source se dit une fois : dans la phrase de la signature, sinon sur la ligne', () => {
+  const source = { source_document: 'RC.pdf', source_page: 7 }
+  const fois = (html: string) => html.split('RC.pdf').length - 1
+  for (const signature_demandee of [true, false]) {
+    const formulaire = ligne({ ...source, signature_required: signature_demandee })
+    assert.equal(fois(ecran(<LigneARemplir item={formulaire} />)), 1, `formulaire, ${signature_demandee}`)
+    const pouvoir = ligne({ ...source, document_type_required: 'pouvoir', source_kind: 'vault', document_group: 'fournir', details: 'Pouvoir', signature_demandee })
+    assert.equal(fois(ecran(<LigneDuCoffre item={pouvoir} onPick={() => {}} />)), 1, `coffre, ${signature_demandee}`)
+  }
 })
 
 test('sans exigence d’origine retrouvable, la source est citée mais sans lien', () => {

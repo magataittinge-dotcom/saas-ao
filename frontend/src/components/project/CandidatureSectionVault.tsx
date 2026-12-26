@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ChecklistItem, Document } from '@/types'
 import ClassifyDocumentModal from '@/components/vault/ClassifyDocumentModal'
-import SignatureLigne from '@/components/project/SignatureLigne'
+import SignatureLigne, { phraseSourceSignature } from '@/components/project/SignatureLigne'
 import NonConcerneBouton, { estNonConcernee } from '@/components/project/NonConcerne'
+import RetirerPiece from '@/components/project/RetirerPiece'
 import { noteDepot, noteValidite, statutPiece } from '@/lib/statutPiece'
 import { SectionEtape } from '@/components/etape'
 import { EtatDePiece, LignePiece, ListePieces } from '@/components/project/LignePiece'
@@ -11,7 +12,8 @@ import { MenuElement } from '@/components/ui/menu'
 import { Bouton } from '@/components/ui/bouton'
 import { lectureCoffre } from '@/hooks/useDocuments'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
-import { nomLot, nomPiece } from '@/lib/nomsPieces'
+import { espacesFr } from '@/lib/espacesFr'
+import { estAjoutee, nomLot, nomPiece } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 
 type VaultCategory = 'administratif' | 'assurances' | 'financier' | 'technique'
@@ -66,7 +68,7 @@ export default function CandidatureSectionVault({
         <SectionEtape key={cat} titre={CATEGORY_LABELS[cat]}>
           <ListePieces>
           {grouped[cat].map((item) => (
-            <VaultRow
+            <LigneDuCoffre
               key={item.id}
               item={item}
               onPick={() => onPickFromVault(item)}
@@ -81,7 +83,8 @@ export default function CandidatureSectionVault({
   )
 }
 
-function VaultRow({
+/** Une pièce que le coffre-fort fournit : demandée par le dossier, ou ajoutée par l'entreprise. */
+export function LigneDuCoffre({
   item, onPick, onOpenSource, echeance,
 }: {
   item: ChecklistItem
@@ -91,6 +94,7 @@ function VaultRow({
 }) {
   const client = useQueryClient()
   const { concerner, signer, faire, relire, refuser, enCours, pied } = useGestesPiece(item)
+  const [aRetirer, setARetirer] = useState(false)
   const [aDater, setADater] = useState<Document | null>(null)
   const nom = nomPiece(item.document_type_required, item.details)
   const statut = statutPiece(item, echeance)
@@ -100,7 +104,8 @@ function VaultRow({
   // Rien de prêt dans le dossier : « Choisir » ; une pièce prête ou à signer : « Remplacer » ; une date à confirmer : la donner
   const aConfirmer = statut.code === 'a-confirmer' && isLinked
   const geste = aConfirmer ? 'Indiquer la date' : ['pret', 'a-confirmer', 'a-signer'].includes(statut.code) ? 'Remplacer' : 'Choisir'
-  const source = item.source_document ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
+  // la phrase de la signature cite déjà le document, l'article et la page
+  const source = item.source_document && !phraseSourceSignature(item) ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
 
   const voirSource = item.source_exigence_id && onOpenSource ? () => onOpenSource(item) : undefined
   // Les dates de la pièce liée se donnent d'ici, sans quitter la liste. Le coffre-fort est relu : la pièce y a pu changer.
@@ -131,7 +136,7 @@ function VaultRow({
         {note && statut.action && <p className="piece-note">{note}</p>}
         {depot && <p className="piece-note">{depot}</p>}
         {item.source_in_rc && ['si-concerne', 'facultatif', 'attribution'].includes(statut.code) && (
-          <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{item.source_in_rc}&nbsp;»</p>
+          <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{espacesFr(item.source_in_rc)}&nbsp;»</p>
         )}
         <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
       </>}
@@ -140,7 +145,7 @@ function VaultRow({
         <Bouton variante="secondaire" onClick={aConfirmer ? dater : onPick} enCours={enCours === 'date'} aria-label={`${geste}\u00a0: ${nom}`}>{geste}</Bouton>
       )}
       menu={(
-        <NonConcerneBouton item={item} piece={nom} onNonConcerne={concerner}>
+        <NonConcerneBouton item={item} piece={nom} onNonConcerne={concerner} onRetirer={estAjoutee(item) ? () => setARetirer(true) : undefined}>
           {aConfirmer && <MenuElement onSelect={onPick}>Remplacer la pièce</MenuElement>}
           {isLinked && !aConfirmer && item.valable_jusqu_au && <MenuElement onSelect={dater}>Corriger la date</MenuElement>}
           {voirSource && <MenuElement onSelect={voirSource}>Voir dans le dossier</MenuElement>}
@@ -148,6 +153,7 @@ function VaultRow({
       )}
       pied={pied}
     />
+    <RetirerPiece item={item} nom={nom} ouvert={aRetirer} onFermer={() => setARetirer(false)} relire={relire} />
     {aDater && <ClassifyDocumentModal document={aDater} typeDemande={item.document_type_required} onClose={() => setADater(null)} />}
   </>)
 }

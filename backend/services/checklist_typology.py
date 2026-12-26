@@ -44,6 +44,9 @@ from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
 
+# Le type des pièces que le client ajoute lui-même (`services/pieces_ajoutees.py`), selon le côté de l'archive où elles partent.
+AJOUTEES = {"candidature": "ajout_candidature", "offre": "ajout_offre"}
+
 DOCUMENT_GROUPS = ("fournir", "completer", "synorix", "workflow")
 
 

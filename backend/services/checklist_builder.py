@@ -44,7 +44,7 @@ from services.ai.checklist_matcher import (
     signature_requise,
 )
 from services.cahiers_acheteur import CAHIER, TYPES
-from services.checklist_typology import PIECES, ChecklistLine, plan_checklist
+from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.exigences_du_lot import du_lot
 from services.journaux import motif
 from services.lots_cites import en_tete
@@ -175,6 +175,12 @@ def lignes_du_dossier(db: Session, project_id: str) -> Query:
             .order_by(ChecklistItem.rc_position.asc().nulls_last(), ChecklistItem.id))
 
 
+def lot_du_dossier_ouvert(db: Session, project_id: str) -> Optional[str]:
+    """Le lot d'une ligne ajoutée au dossier ouvert ; None : tout le dossier."""
+    lot = db.query(Project.selected_lot).filter(Project.id == project_id).scalar()
+    return None if lot in _DOSSIER_ENTIER else lot
+
+
 def ligne_pour_un_tableau(db: Session, project_id: str) -> Optional[ChecklistItem]:
     """Où déposer un tableau de prix quand le dossier ouvert n'en demande pas (marché sans tableau de l'acheteur, devis libre) : sa
     ligne DPGF, ajoutée à la liste si elle n'y est pas. None : elle porte déjà un fichier. SANS valider."""
@@ -182,8 +188,7 @@ def ligne_pour_un_tableau(db: Session, project_id: str) -> Optional[ChecklistIte
     if lignes:
         return next((l for l in lignes if not l.completed_project_doc_id), None)
     groupe, libelle = PIECES["dpgf"]
-    lot = db.query(Project.selected_lot).filter(Project.id == project_id).scalar()
-    ligne = _line_to_item(ChecklistLine(None if lot in _DOSSIER_ENTIER else lot, groupe, "dpgf", libelle, "", None), project_id, None)
+    ligne = _line_to_item(ChecklistLine(lot_du_dossier_ouvert(db, project_id), groupe, "dpgf", libelle, "", None), project_id, None)
     db.add(ligne)
     db.flush()
     return ligne
@@ -312,7 +317,9 @@ def _reprendre_la_liste(nouvelles: list, anciennes: list, remplis: dict, lot_ouv
 
     Un formulaire déposé ne perd jamais sa ligne. La pièce est demandée pour un autre périmètre (commune, devenue propre à un
     lot, ou l'inverse) : il la suit, d'abord vers la même trame, puis vers le lot ouvert. Elle n'est plus demandée : l'ancienne
-    ligne reste, jusqu'à ce qu'on le retire. Rend les lignes ainsi gardées."""
+    ligne reste, jusqu'à ce qu'on le retire. Une pièce ajoutée par le client reste toujours. Rend les lignes ainsi gardées."""
+    ajoutees = [a for a in anciennes if a.document_type_required in AJOUTEES.values()]
+    anciennes = [a for a in anciennes if a not in ajoutees]
     # à pièce et lot égaux, celle qui porte un dépôt passe devant (listes écrites deux fois, avant le verrou)
     choix = {_cle_ligne(a): a for a in sorted(anciennes, key=lambda a: bool(a.completed_project_doc_id))}
     restantes = dict(choix)
@@ -338,6 +345,7 @@ def _reprendre_la_liste(nouvelles: list, anciennes: list, remplis: dict, lot_ouv
                 _reprendre_les_choix(suivante, ancienne, remplis)
                 suivante.id = suivante.id or ancienne.id
                 gardees.remove(ancienne)
+    gardees += ajoutees
     for ancienne in gardees:
         make_transient(ancienne)        # elle vient d'être effacée : réécrite telle quelle
     return gardees

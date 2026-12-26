@@ -27,6 +27,7 @@ from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
 from services.cahiers_acheteur import CAHIER, fichier_joint
+from services.checklist_typology import AJOUTEES
 from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_de_la_reponse, nom_propre
 from services.heure_paris import maintenant
@@ -365,8 +366,8 @@ class PlanZip:
 
 # Une pièce se range d'après sa ligne. Le prix, l'engagement et le cadre de réponse font l'offre ; qui est l'entreprise et ce qu'elle a le
 # droit de signer, la candidature. Le reste suit le passage qui le demande : une notice de sécurité, des plans ou un planning demandés
-# avec l'offre vont dans l'offre.
-_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse", CAHIER}
+# avec l'offre vont dans l'offre. Ajoutée par le client, elle va du côté qu'il a choisi (aucun passage ne la demande : la candidature).
+_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse", CAHIER, AJOUTEES["offre"]}
 _TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration_honneur", "pouvoir", "kbis", "urssaf", "fiscal", "pro_btp", "cibtp"}
 
 

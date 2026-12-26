@@ -4,14 +4,15 @@ import ControleTableau, { formeVerifiee } from '@/components/project/ControleTab
 import { EtatDePiece, LignePiece } from '@/components/project/LignePiece'
 import NonConcerneBouton, { estNonConcernee } from '@/components/project/NonConcerne'
 import RetirerDepot from '@/components/project/RetirerDepot'
-import SignatureLigne from '@/components/project/SignatureLigne'
+import RetirerPiece from '@/components/project/RetirerPiece'
+import SignatureLigne, { phraseSourceSignature } from '@/components/project/SignatureLigne'
 import EntreeFichier from '@/components/depot/EntreeFichier'
 import { Bouton } from '@/components/ui/bouton'
 import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { espacesFr } from '@/lib/espacesFr'
 import { ouvrirPiece, seLitDansUnOnglet, telechargerPiece } from '@/lib/fichierPiece'
-import { estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
+import { estAjoutee, estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 import { noteDepot, statutPiece, type StatutPiece } from '@/lib/statutPiece'
 import { api } from '@/services/api'
@@ -44,6 +45,7 @@ function etatTableau(item: ChecklistItem, statut: StatutPiece): string {
 /** D'où vient le document à remplir, quand rien n'est encore déposé. */
 function provenance(item: ChecklistItem): string {
   if (estCahier(item)) return item.jointe ? 'Fichier de l’acheteur, joint tel quel' : item.signature_required ? 'Fichier de l’acheteur, à signer puis à déposer' : 'Fichier de l’acheteur'
+  if (estAjoutee(item)) return 'Ajoutée par vous'
   if (item.template_project_doc_id) return 'Modèle de l’acheteur à compléter'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return 'Modèle officiel (ministère de l’Économie)'
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
@@ -64,7 +66,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
 }) {
   const { enCours, faire, changer, relire, refuser, concerner, signer, pied } = useGestesPiece(item)
   const entree = useRef<HTMLInputElement>(null)
-  const [aRetirer, setARetirer] = useState(false)
+  const [aRetirer, setARetirer] = useState<'fichier' | 'piece' | null>(null)
 
   const prix = estTableauDePrix(item)
   const ecartee = estNonConcernee(item)
@@ -75,11 +77,13 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
   // Un formulaire porte son nom usuel, puis la précision du serveur si elle ajoute quelque chose.
   const nom = espacesFr(nomARemplir(item))
   const cahier = estCahier(item)
+  const ajoutee = estAjoutee(item)
   const remplace = depot || (cahier && item.jointe)
   const trameDite = cahier ? 'le fichier' : 'la trame'
   const lot = nomLot(item.lot)
   const piece = lot ? `${nom}, ${lot}` : nom
-  const source = item.source_document ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
+  // la phrase de la signature cite déjà le document, l'article et la page
+  const source = item.source_document && !phraseSourceSignature(item) ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
 
   const envoyer = (fichier: File) => {
     const formulaire = new FormData()
@@ -145,6 +149,10 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
                 onClick={() => marquerRelu(true)}>Je l’ai relu</Bouton>
             </p>
           )}
+          {/* Le règlement demande un format (« sous format xls et pdf ») : sa phrase le dit, un seul fichier se dépose ici */}
+          {prix && item.source_in_rc && /\b(pdf|xlsx?|excel|tableur)\b/i.test(item.source_in_rc) && (
+            <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{espacesFr(item.source_in_rc)}&nbsp;»</p>
+          )}
           {/* Signature : case seulement si elle est demandée, sinon la mention */}
           <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
           {noteDepot(item) && <p className="piece-note">{noteDepot(item)}</p>}
@@ -160,21 +168,22 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
           // « Déposer » : un verbe, comme « Choisir » sur les autres lignes ; le nom de la pièce est le titre de la ligne
           // (jury, tour 3 : « Déposer le formulaire » poussait la carte hors de la gouttière à 390 px).
           <Bouton variante="secondaire" disabled={enCours !== null} enCours={enCours === 'depot'} libelleEnCours="Dépôt…"
-            aria-label={`${remplace ? 'Remplacer' : cahier ? 'Déposer le fichier signé' : prix ? 'Déposer le tableau' : 'Déposer le formulaire'}\u00a0: ${piece}`} onClick={() => entree.current?.click()}>
+            aria-label={`${remplace ? 'Remplacer' : cahier ? 'Déposer le fichier signé' : prix ? 'Déposer le tableau' : ajoutee ? 'Déposer le fichier' : 'Déposer le formulaire'}\u00a0: ${piece}`} onClick={() => entree.current?.click()}>
             <Upload aria-hidden size={16} strokeWidth={1.5} />
             {remplace ? 'Remplacer' : 'Déposer'}
           </Bouton>
         )}
         menu={(
-          <NonConcerneBouton item={item} piece={piece} onNonConcerne={concerner}>
+          <NonConcerneBouton item={item} piece={piece} onNonConcerne={concerner} onRetirer={ajoutee ? () => setARetirer('piece') : undefined}>
             {item.source_exigence_id && onOpenSource && <MenuElement onSelect={() => onOpenSource(item)}>Voir dans le dossier</MenuElement>}
             {depot && item.motif && !item.a_relire && <MenuElement onSelect={() => marquerRelu(false)}>Remettre «&nbsp;À relire&nbsp;»</MenuElement>}
-            {depot && <MenuElement onSelect={() => setARetirer(true)}>Retirer le fichier déposé</MenuElement>}
+            {depot && <MenuElement onSelect={() => setARetirer('fichier')}>Retirer le fichier déposé</MenuElement>}
           </NonConcerneBouton>
         )}
         pied={pied}
       />
-      <RetirerDepot item={item} ouvert={aRetirer} onFermer={() => setARetirer(false)} relire={relire} />
+      <RetirerDepot item={item} ouvert={aRetirer === 'fichier'} onFermer={() => setARetirer(null)} relire={relire} />
+      <RetirerPiece item={item} nom={nom} ouvert={aRetirer === 'piece'} onFermer={() => setARetirer(null)} relire={relire} />
     </>
   )
 }

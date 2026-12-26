@@ -52,9 +52,12 @@ export function nomLot(lot: string | null | undefined): string | null {
 /** Le CCAP ou le CCTP que le règlement demande avec l'offre : un fichier de l'acheteur, joint tel quel (services/cahiers_acheteur.py). */
 export const estCahier = (piece: { document_type_required: string }): boolean => piece.document_type_required === 'cahier'
 
-/** Une pièce à remplir porte son nom usuel ; un tableau de prix ou un cahier, celui que le serveur lui donne : il peut y en avoir plusieurs. */
+/** Une pièce que l'entreprise a ajoutée elle-même à la liste (services/pieces_ajoutees.py). */
+export const estAjoutee = (piece: { document_type_required: string }): boolean => piece.document_type_required.startsWith('ajout_')
+
+/** Une pièce à remplir porte son nom usuel ; un tableau de prix, un cahier ou une pièce ajoutée, celui que le serveur lui donne : il peut y en avoir plusieurs. */
 export function nomARemplir(piece: { document_type_required: string; document_group?: string; details?: string | null }): string {
-  return nomPiece(piece.document_type_required, piece.document_group === 'workflow' || estCahier(piece) ? piece.details : null)
+  return nomPiece(piece.document_type_required, piece.document_group === 'workflow' || estCahier(piece) || estAjoutee(piece) ? piece.details : null)
 }
 
 /** `details` : le libellé métier posé par le serveur quand il existe ; sinon le nom connu du type ; sinon le type, mis en forme. */

@@ -6,6 +6,7 @@ import { ficheDuDossier } from '@/lib/fichesDuDossier'
 import { DOC_TYPE_LABELS, piecesProposees, vaultValidityPill, type VaultPillTone } from '@/lib/vault'
 import { nomPiece } from '@/lib/nomsPieces'
 import { messageErreur } from '@/lib/erreurs'
+import { espacesFr } from '@/lib/espacesFr'
 import { Bouton } from '@/components/ui/bouton'
 import { ChampRecherche } from '@/components/ui/champ'
 import { Dialogue } from '@/components/ui/dialogue'
@@ -118,7 +119,7 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew, o
       />
       {error && <Message ton="erreur" onFermer={() => setError(null)}>{error}</Message>}
 
-      {item.source_in_rc && <p className="text-sm text-fg-2">Lu dans le dossier&nbsp;: «&nbsp;{item.source_in_rc}&nbsp;»</p>}
+      {item.source_in_rc && <p className="text-sm text-fg-2">Lu dans le dossier&nbsp;: «&nbsp;{espacesFr(item.source_in_rc)}&nbsp;»</p>}
 
       {fiche && (
         <FicheAJoindre fiche={fiche} principal={rienDuType} disabled={occupe} enCours={fabrication} onJoindre={() => { void joindreFiche() }} />

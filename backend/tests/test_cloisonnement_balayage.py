@@ -173,6 +173,7 @@ _CORPS: dict[tuple[str, str], dict] = {
     ("POST", "/api/projects/{project_id}/compliance/confirmer-groupe"): {"groupe": "candidature"},
     ("PUT", "/api/projects/{project_id}/checklist/{item_id}/link"): {"document_id": "vdoc-A"},
     ("PATCH", "/api/projects/{project_id}/checklist/{item_id}"): {"status": "non_applicable"},
+    ("POST", "/api/projects/{project_id}/checklist"): {"nom": "Pièce de B", "dossier": "offre", "origine": "fichier"},
     ("POST", "/api/projects/{project_id}/checklist/{item_id}/non-concerne"): {"non_concerne": True},
     ("POST", "/api/projects/{project_id}/documents/{doc_id}/relu"): {"relu": True},
     ("PUT", "/api/projects/{project_id}/memoire/sections/{part}/{cle}/etat"): {"etat": "a_refaire"},
