@@ -49,7 +49,7 @@ from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_ch
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
 from services.exigences_du_lot import du_lot
-from services.formulaires_acheteur import avec_les_formulaires
+from services.formulaires_acheteur import avec_les_formulaires, donne_sa_declaration
 from services.journaux import motif
 from services.lots_cites import en_tete
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
@@ -421,12 +421,13 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
         Project.selected_lot, Project.lots_detectes, Project.critical_fields, Project.status).filter(Project.id == project_id).one()
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
     lots = {lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"}
-    plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes))
+    propres = _pieces_du_type(db, project_id, PROPRE_AU_MARCHE)
+    plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes), declaration_a_remplir=donne_sa_declaration(propres))
     perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
     lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre)
     cadres = _pieces_du_type(db, project_id, CADRE)
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
-    lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *_pieces_du_type(db, project_id, PROPRE_AU_MARCHE)],
+    lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
