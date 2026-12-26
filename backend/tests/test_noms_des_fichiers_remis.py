@@ -90,7 +90,7 @@ def test_deux_pieces_ne_portent_jamais_le_meme_nom(remettre):
     # le nom déposé dit la pièce : il reste
     ("rib", "RIB", "RIB Crédit Agricole", None), ("fiscal", "Attestation de régularité fiscale", "3666-SD 2026", None),
     ("urssaf", "Attestation de vigilance URSSAF", "attestationURSSAF", None), ("dpgf_template", "Décomposition du prix global et forfaitaire (DPGF)", "CDPGF LOT 01 - VRD", None),
-    ("attestation_travaux", "Références de travaux (5 ans) + attestations", "Nos chantiers 2021-2026", None),
+    ("attestation_travaux", "Références de travaux (5 dernières années)", "Nos chantiers 2021-2026", None),
     ("autre", "Titres d'études et professionnels des cadres et responsables de travaux", "Titres du conducteur", None),
     ("effectifs", "Déclaration des effectifs", "Effectif moyen 2026", None),
     # il ne la dit pas : elle prend le sien, court quand elle en a un
