@@ -11,6 +11,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { espacesFr } from '@/lib/espacesFr'
+import { passageLu } from '@/lib/passageLu'
 import { ouvrirPiece, seLitDansUnOnglet, telechargerPiece } from '@/lib/fichierPiece'
 import { estAjoutee, estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
@@ -151,8 +152,8 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
             </p>
           )}
           {/* Le règlement demande un format (« sous format xls et pdf ») : sa phrase le dit, un seul fichier se dépose ici */}
-          {prix && item.source_in_rc && /\b(pdf|xlsx?|excel|tableur)\b/i.test(item.source_in_rc) && (
-            <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{espacesFr(item.source_in_rc)}&nbsp;»</p>
+          {prix && /\b(pdf|xlsx?|excel|tableur)\b/i.test(passageLu(item.source_in_rc)) && (
+            <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{passageLu(item.source_in_rc)}&nbsp;»</p>
           )}
           {/* Signature : case seulement si elle est demandée, sinon la mention */}
           <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />

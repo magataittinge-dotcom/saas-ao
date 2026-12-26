@@ -1,6 +1,7 @@
 import type { ChecklistItem } from '@/types'
 import { Bouton } from '@/components/ui/bouton'
 import { CaseACocher } from '@/components/ui/case'
+import { demandeDeSignature } from '@/lib/passageLu'
 
 // Signature d'une pièce de la checklist. La règle vient du serveur
 // (signature_required, services/ai/checklist_matcher.signature_requise) :
@@ -65,14 +66,15 @@ function sourceEstLeRc(document: string | null | undefined): boolean {
 
 /** La phrase qui cite d'où vient la signature demandée (ou null quand rien n'est lu dans le RC). */
 export function phraseSourceSignature(
-  item: Pick<ChecklistItem, 'document_type_required' | 'signature_required' | 'signature_demandee' | 'source_document' | 'source_page' | 'source_article'>,
+  item: Pick<ChecklistItem, 'document_type_required' | 'signature_required' | 'signature_demandee' | 'source_document' | 'source_page' | 'source_article' | 'source_in_rc'>,
 ): string | null {
   if (!(item.signature_required || item.signature_demandee) || item.document_type_required === 'declaration_honneur') return null
   const source = libelleSourceRc(item)
   if (!source) return null
   // R19 : « le règlement de la consultation » seulement si le passage lu est dans le RC ; sinon le dossier (acte d'engagement, CCAP…).
   const demandeur = sourceEstLeRc(item.source_document) ? 'Le règlement de la consultation' : 'Le dossier de consultation'
-  return `${demandeur} demande une signature. Source : ${source}`
+  const demande = demandeDeSignature(item.source_in_rc)      // toute une liste à signer : ses mots, la ligne de la pièce n'en dit rien
+  return `${demandeur} demande une signature${demande ? `\u00a0: «\u00a0${demande}\u00a0»` : ''}. Source\u00a0: ${source}`
 }
 
 export default function SignatureLigne({
