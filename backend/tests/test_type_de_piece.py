@@ -68,12 +68,12 @@ NOMS = {
 DOSSIERS = {
     "plan": """Plans|05 - Plans|5_Plans_ARCHI|PLANS DWG|DWG|Pièces graphiques|Documents graphiques|Dossier graphique|Pièces dessinées|Carnet de plans|Plan
         Plan de masse|3-Plans et coupes|Plans façades|LOT 3 - PLANS|PlansPDF|Plans - Ecole Pasteur""",
-    "diagnostic": "Diagnostics|Diagnostics amiante plomb|06 - DIAGNOSTICS TECHNIQUES|Diag|Etudes de sol|Etude de sol G2 PRO|Géotechnique|DTA|RAAT|RICT",
+    "diagnostic": "Diagnostics|Diagnostics amiante plomb|06 - DIAGNOSTICS TECHNIQUES|Diag|Etudes de sol|Etude de sol G2 PRO|Géotechnique|DTA|RAAT|RICT|ETUDES PREALABLES|2 - Pollution|Analyses de sols",
     "pgc_sps": "PGC|PGC SPS|SPS|CSPS|Plan Général de Coordination",
     "dt": "DT-DICT|DICT",
     "planning": "Planning|Calendrier prévisionnel",
     "notice": "Notices|Notice de sécurité",
-    "information": "Chartes|01-Chartes|Charte BIM",
+    "information": "Chartes|01-Chartes|Charte BIM|Fiches techniques|FT RESINEO|05 - FT",
     "additif": "Additif n°1|Modificatif n°2|Questions réponses|Q-R",
     "cctp": "CCTP|03-CCTP|3 - C.C.T.P.|CCTP par lots|CCTP LOT 3|Cahier des clauses techniques particulières|Prescriptions techniques particulières",
     "acte_engagement_template": "AE|2 - AE|Actes d'engagement|Acte d’engagement|02_ACTE_ENGAGEMENT|ATTRI1",
@@ -88,7 +88,7 @@ DOSSIERS = {
         PLANS ET NOTICES|CCP|RC AE CCAP""",
     # Un lot, un ouvrage, un lieu : rien sur les pièces
     "": """DCE|Lot 3|LOT 03 - FACADES|Lot 1 Amiante|Amiante|Façades|Bâtiment A|Ecole Pasteur|PDF|Word|Pièces techniques|Dossier technique|DT|1|Plan d'eau de Valfleury
-        Entretien des plans d'eau|Plan de relance 2026|Plan local d'urbanisme|Centre de contrôle technique|Construction d'un étage|Fiches techniques
+        Entretien des plans d'eau|Plan de relance 2026|Plan local d'urbanisme|Centre de contrôle technique|Construction d'un étage
         Notices descriptives|Généralités|Candidature|Offre|Mémoire|Prix|Tome 1|phase AE|Détails|Cahier des charges|Travaux d'implantation|Charte de chantier""",
 }
 
@@ -114,10 +114,11 @@ def test_le_type_que_dit_un_dossier(type_):
     # Le nom l'emporte sur son dossier ; son dossier, sur un mot de dessin (« façades », « RDC » disent aussi un lot, un lieu)
     ("Plans/CCTP.pdf", "cctp"), ("CCTP/Plans/P2.pdf", "plan"), ("Façades.pdf", "plan"), ("CCTP/Façades.pdf", "cctp"), ("DPGF/Façades.xlsx", "dpgf_template"),
     # Des clauses, seulement juste dessous : ni une annexe, ni une fiche, ni un classeur
-    ("CCTP/Annexes/Etude.pdf", "autre"), ("CCTP/Annexe 2 - Etude.pdf", "autre"), ("CCTP/Fiches techniques/Pompe.pdf", "autre"), ("CCTP/Ouvrages.xlsx", "autre"),
+    ("CCTP/Annexes/Etude.pdf", "autre"), ("CCTP/Annexe 2 - Etude.pdf", "autre"), ("CCTP/Fiches techniques/Pompe.pdf", "information"), ("Fiches techniques/Luminaire à compléter.docx", "autre"), ("CCTP/Ouvrages.xlsx", "autre"),
     # Tout ce que range un additif en est un, sauf ce que son nom ou un dossier plus proche dit
     ("Additif 1/Courrier.pdf", "additif"), ("Additif 1/Divers/Courrier.pdf", "additif"), ("Additif 1/Plans/P2.pdf", "plan"), ("Additif 1/RC.pdf", "rc"),
     ("Chartes/02-Annexes/Équipements/Fenêtres.xlsx", "information"), ("Chartes/Charte chantier propre.pdf", "autre"),
+    ("ETUDES PREALABLES/Bulletins 2026/SOL_P05_H1.pdf", "diagnostic"), ("ETUDES PREALABLES/Plans/P2.pdf", "plan"), ("FT Résinéo/CCTP.pdf", "cctp"),
     ("LOT 03 - FACADES/Document1.pdf", "autre"), ("Plan d'eau de Valfleury/Document1.pdf", "autre")])
 def test_le_type_d_une_piece_rangee(chemin, type_):
     *dossiers, nom = chemin.split("/")

@@ -259,13 +259,15 @@ _DOSSIER_DE_CLAUSES = _regles(
     (TYPE_AE, r" actes? (?:d )?engagement | attri ?1 |^ (?:\d+ )*ae $")) + _CANDIDATURE + _PRIX + _CADRE + _VISITE
 _DOSSIER_D_INFORMATIONS = _regles(
     ("pgc_sps", r" pgc | plan general (?:simplifie )?de coordination | c?sps "),
-    ("diagnostic", r" (?:diag(?:nostics?|nostiques?)?|geotechniques?|reperages?|dta|raat|rict|crep) | (?:etudes?|rapports?) (?:de |des |du |d )?sols? "),
+    ("diagnostic", r" (?:diag(?:nostics?|nostiques?)?|geotechniques?|reperages?|dta|raat|rict|crep) | (?:etudes?|rapports?|analyses?) (?:de |des |du |d )?sols? "
+                   r"| (?:etudes?|dossiers?) prealables? | pollutions? "),
     ("dt", r" dict "),
     ("planning", r" (?:plannings?|calendriers?) "),
     ("notice", r" notices? (?!descriptives? |techniques? )"),
-    ("information", r" chartes? (?!(?:de |du )?chantier )"),
+    ("information", r" chartes? (?!(?:de |du )?chantier )|^ (?:\d+ )*(?:ft|fiches? techniques?) "),          # « FT Résinéo/Brochure.pdf » : des produits
     ("plan", r" plans (?!d eau )|^ (?:\d+ )*(?:(?:carnets?|dossiers?) (?:de |des )?)?plan (?!d eau |de (?:relance|prevention|retrait|sauvegarde) |general |local |velo )"
              r"| (?:pieces?|documents?|dossiers?) (?:graphiques?|dessinees?) | dw[gf] "))
+_OBLIGE = re.compile(r" chantier | (?:a|pour) (?:completer|remplir|renseigner|signer) ")
 _DE_PLUSIEURS_SORTES = re.compile(r" pieces? ecrites? | (?:rc|reglement|ccap|ccp|administrati\w+) ")
 
 
@@ -273,9 +275,10 @@ def _d_apres_ses_dossiers(nom: str, dossiers: Sequence[str]) -> str:
     """Le type que dit le plus proche qui en dit un. Des clauses et des prix, seulement juste dessous, ou dans le dossier d'un lot :
     « CCTP/Fiches techniques/Pompe.pdf » n'est pas un CCTP."""
     mots = en_mots(nom)
-    # Une charte graphique, BIM ou DOE range ses gabarits et ses nomenclatures dans « Annexes » ; celle d'un chantier propre oblige l'entreprise.
+    # Une charte graphique, BIM ou DOE range ses gabarits et ses nomenclatures dans « Annexes » ; celle d'un chantier propre oblige l'entreprise,
+    # comme une fiche qu'elle remplit.
     if "information" in map(d_apres_un_dossier, dossiers):
-        return "autre" if " chantier " in mots else "information"
+        return "autre" if _OBLIGE.search(mots) else "information"
     dessous = not cite_une_annexe(mots)
     for dossier in reversed(dossiers):
         if type_ := d_apres_un_dossier(dossier):

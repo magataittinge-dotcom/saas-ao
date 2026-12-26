@@ -229,7 +229,11 @@ def test_des_articles_de_deux_pieces_ne_disent_rien():
     ("Dossier complet gymnase.docx", "REGLEMENT DE LA CONSULTATION" + "|suite" * 60 + "|CAHIER DES CLAUSES TECHNIQUES PARTICULIERES", "pieces_reunies"),
     # un classeur : ses colonnes le disent, jamais un titre
     ("Lot 3.xlsx", "Désignation\tU\tQuantité\tP.U.\tMontant|Terrassement\tm3\t120\t\t", "dpgf_template"),
-    ("Lot 3.xlsx", "REGLEMENT DE LA CONSULTATION|Contact\tTéléphone", "autre"),
+    ("Lot 3.xlsx", "REGLEMENT DE LA CONSULTATION|Contact\tTéléphone", "autre"), ("Lot 3.xlsx", "Ouvrage\tUnité\tQuantité|Enduit\tm2\t12", "dpgf_template"),
+    # Une nomenclature, des analyses de sol, un calcul RE2020 ne se chiffrent pas
+    ("Monte-charge.xlsx", "Repère\tDésignation\tFabricant\tQuantité|A1\tTreuil\tX\t1", "autre"),
+    ("Résultats.xlsx", "Désignation d'échantillon\tUnité\tP01\tP05|Arsenic\tmg/kg\t12\t9", "autre"),
+    ("Composants.xlsx", "Nom\tLot\tQuantité\tImpact CO2 total\tDurée de vie|Dalle\t2\t12\t340\t50", "autre"),
     ("Scan.pdf", "", "autre"),
 ])
 def test_ce_que_le_nom_dit_deja(nom, page, type_):

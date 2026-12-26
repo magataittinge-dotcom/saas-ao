@@ -57,6 +57,7 @@ _UNITE = re.compile(r"^(?:u|un|ut|ute|unt|unit|u m|unites?(?: (?:de|d) \w+)?)$")
 _PRIX = re.compile(
     r"€|\b(?:prix|pu|pt|p u|p t|montant|montants|total|totaux|tva|ht|ttc|cout|couts"
     r"|valeur|somme|euro|euros|eur|mt)\b")
+_CARBONE = re.compile(r"\b(?:co2|carbone|impact)\b")       # « Impact CO2 dyn. total » : les composants d'un calcul RE2020
 _DESIGNATION = re.compile(
     r"\b(?:designation|designations|descriptif|description|libelle|libelles|intitule"
     r"|ouvrage|ouvrages|prestation|prestations|nature)\b")
@@ -164,7 +165,7 @@ def nature(valeur) -> Optional[str]:
         return "quantite"
     if _UNITE.match(t):
         return "unite"
-    if _PRIX.search(t):
+    if _PRIX.search(t) and not _CARBONE.search(t):
         return "prix"
     if _DESIGNATION.search(t):
         return "designation"
@@ -177,12 +178,21 @@ def porte_des_prix(texte: str) -> bool:
     """Le texte d'un tableur (une ligne par rangée, des tabulations) a-t-il, dans un de ses onglets, l'en-tête d'un tableau de prix :
     deux de ses colonnes au moins, côte à côte ? Dans le doute, oui. Une ligne qui pose une question n'est pas un en-tête, ni celle
     d'un relevé (« Batterie SDI, quantité, Batterie CMSI, quantité »)."""
+    return any(_entetes_de_prix(texte))
+
+
+def est_un_tableau_de_prix(texte: str) -> bool:
+    """Un classeur dont le nom ne dit rien est-il un tableau de prix ? Il lui faut une colonne de prix, ou des quantités et leur unité : une
+    nomenclature (« Désignation, Quantité ») ou des analyses de sol (« Désignation, Unité ») se donnaient à remplir."""
+    return any("prix" in colonnes or {"unite", "quantite"} <= colonnes for colonnes in _entetes_de_prix(texte))
+
+
+def _entetes_de_prix(texte: str) -> Iterator[set[str]]:
     for ligne in texte.split("\n"):
         roles = [nature(cellule) for cellule in ligne.split("\t") if len(cellule) <= 40]
         colonnes = {role for role in roles if role in ("designation", "unite", "quantite", "prix")}
         if (len(colonnes) > 1 or roles.count("prix") > 1) and "?" not in ligne:
-            return True
-    return False
+            yield colonnes
 
 
 def zone_des_intitules(titres: Sequence, designation: int) -> range:
