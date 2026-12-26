@@ -10,7 +10,7 @@ import CandidatureSectionVault from '@/components/project/CandidatureSectionVaul
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
 import PiecesAjoutees from '@/components/project/PiecesAjoutees'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
-import SignatureLigne from '@/components/project/SignatureLigne'
+import SignatureLigne, { DemandeDejaDite, SignatureCommune } from '@/components/project/SignatureLigne'
 import EquipeDossier from '@/components/project/EquipeDossier'
 import { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/project/BarreEtape'
 import { ListePieces } from '@/components/project/LignePiece'
@@ -22,6 +22,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import { demandeDe } from '@/lib/statutPiece'
+import { demandeCommune } from '@/lib/passageLu'
 import { comptesDuDossier, phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
 import VaultPickerModal from '@/components/project/VaultPickerModal'
 import PanneauSource, { type SelectionSource } from '@/components/project/source/PanneauSource'
@@ -191,6 +192,7 @@ export default function StepVerification({ project }: Props) {
   // ── Render ──────────────────────────────────────────────────────
 
   return (
+    <DemandeDejaDite.Provider value={demandeCommune(items)}>
     <div className={selection ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : undefined}>
       <div className="min-w-0">
         <GabaritEtape
@@ -226,6 +228,7 @@ export default function StepVerification({ project }: Props) {
                 <Bouton asChild variante="lien"><Link to={`/projects/${project.id}/analysis`}>Revenir à Décider</Link></Bouton>
               </p>
             )}
+            <SignatureCommune items={items} />
           </div>
 
           <CandidatureSectionVault
@@ -264,6 +267,7 @@ export default function StepVerification({ project }: Props) {
         <PanneauSource selection={selection} onFermer={fermerSelection} />
       )}
     </div>
+    </DemandeDejaDite.Provider>
   )
 }
 

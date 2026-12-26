@@ -1,7 +1,7 @@
 // Étapes Pièces et Export dans le gabarit : cartes de résumé tirées des statuts existants, un seul bouton en dégradé par écran. Données inventées.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cartesPieces, comptesDetailles, phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
+import { cartesPieces, comptesDetailles, phraseComptesUtiles, phraseResumePieces, quatreAuPlus } from '@/lib/resumePieces'
 import { nomPiece } from '@/lib/nomsPieces'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import { ecran } from './outils/ecran'
@@ -93,4 +93,12 @@ test('un seul bouton en dégradé par écran : l’action de l’en-tête, jamai
   // FIN-B1 : l'action de l'étape a la même place sur toutes les étapes : en tête à l'ordinateur, dans la barre au téléphone
   assert.match(verification, /actionPrincipale=\{suite\(\)\}/)
   assert.match(verification, /<ActionsBarreTel>\{suite\(\)\}<\/ActionsBarreTel>/)
+})
+
+test('la bande de l’Export garde quatre cases : au-delà, celles que la phrase du dessus dit déjà s’en vont', () => {
+  const bande = (...libelles: string[]) => quatreAuPlus(libelles.map((libelle) => ({ libelle, valeur: '1' }))).map((c) => c.libelle)
+  const pleine = ['Prêtes', 'À joindre', 'Mémoire technique', 'Tableaux de prix']
+  assert.deepEqual(bande('Prêtes', 'À joindre', 'À confirmer', 'Mémoire technique', 'Tableaux de prix'), pleine)
+  assert.deepEqual(bande('Prêtes', 'À joindre', 'À renouveler', 'À confirmer', 'À relire', 'Mémoire technique', 'Tableaux de prix'), pleine)
+  assert.deepEqual(bande('Prêtes', 'À confirmer', 'Mémoire technique', 'Tableaux de prix'), ['Prêtes', 'À confirmer', 'Mémoire technique', 'Tableaux de prix'])
 })

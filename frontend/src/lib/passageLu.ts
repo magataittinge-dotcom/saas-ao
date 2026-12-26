@@ -12,3 +12,9 @@ export function demandeDeSignature(passage: string | null | undefined): string |
   const phrase = passage?.match(DEMANDE)?.[1]
   return phrase ? espacesFr(phrase) : null
 }
+
+/** Celle que plusieurs pièces de l'écran portent : elle se dit une fois, au-dessus d'elles. */
+export function demandeCommune(pieces: readonly { source_in_rc?: string | null }[]): string | null {
+  const dites = pieces.map((p) => demandeDeSignature(p.source_in_rc)).filter(Boolean)
+  return dites.find((d, i) => dites.indexOf(d) !== i) ?? null
+}

@@ -9,13 +9,14 @@ import type { ChecklistItem, Project } from '@/types'
 import DocumentViewer, { type ViewableDocument } from '@/components/project/DocumentViewer'
 import EchecAction from '@/components/common/EchecAction'
 import { MettreAJourStatut } from '@/components/common/MettreAJourStatut'
-import { phraseSourceSignature } from '@/components/project/SignatureLigne'
+import { DemandeDejaDite, SignatureCommune, phraseSourceSignature } from '@/components/project/SignatureLigne'
+import { demandeCommune } from '@/lib/passageLu'
 import { GabaritEtape, BandeResume, BarreEtape, BilanBarre, ActionsBarreTel, SectionEtape, EtatElement, AnalyseNonFaite, SqueletteBandeEtape, SqueletteSectionEtape } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
-import { cartePrix, cartesPieces, comptesDuDossier, rangerParEtat } from '@/lib/resumePieces'
+import { cartePrix, cartesPieces, comptesDuDossier, quatreAuPlus, rangerParEtat } from '@/lib/resumePieces'
 import ExigencesDuDossier, { type ExigenceExport } from '@/components/project/ExigencesDuDossier'
 import {
   ligneEtatDossier, lignesDuScore, lireAvertissementsExport, phraseAVerifier, phraseDepot, phraseHorsDossier, resumeExigences, type GroupeExigences,
@@ -300,7 +301,8 @@ export default function StepExport({ project }: Props) {
   const { pieces: comptes, tableaux } = comptesDuDossier(detail.checklist_items, echeance)
 
   const mem = detail.memoire_info
-  const memoireASigner = detail.checklist_items.map((i) => (i.document_type_required === 'memoire_technique' ? phraseSourceSignature(i) : null)).find(Boolean)
+  const signature = demandeCommune(detail.checklist_items)          // dite une fois, au-dessus des pièces
+  const memoireASigner = detail.checklist_items.map((i) => (i.document_type_required === 'memoire_technique' ? phraseSourceSignature(i, signature) : null)).find(Boolean)
   // UNE phrase pour le mémoire, la même que sur Rédiger (lib/passagesACompleter.ts, compte du serveur)
   const passages = mem ? libellePassagesACompleter(mem.passages_a_completer) : null
   const depot = phraseDepot(remiseDe(sourceEcheance))
@@ -378,7 +380,7 @@ export default function StepExport({ project }: Props) {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <>
+    <DemandeDejaDite.Provider value={signature}>
       <GabaritEtape
         titre={TITRE}
         utilite={UTILITE}
@@ -389,7 +391,7 @@ export default function StepExport({ project }: Props) {
           </div>
         )}
         message={messageEnTete ?? undefined}
-        resume={<BandeResume libelle="L’état du dossier" cartes={[
+        resume={<BandeResume libelle="L’état du dossier" cartes={quatreAuPlus([
           // Chaque fait une fois (jury, tour 3) : seules les cases qui comptent quelque chose (plus de « Prêtes : aucune ·
           // À renouveler : aucune » sous la bande) ; le nombre de pièces à joindre se dit sans pastille (le message du dessus
           // et la liste le disent) ; les passages à compléter se lisent dans la section du mémoire, à côté de ses boutons.
@@ -398,12 +400,13 @@ export default function StepExport({ project }: Props) {
           { libelle: 'Mémoire technique', valeur: mem ? nbPages(mem.pages) : 'À rédiger', etat: resteDuMemoire ? 'a-verifier' as const : 'pret' as const,
             detail: mem ? `Version ${mem.version}, rédigée le ${jourCourtParis(mem.generated_at)}` : undefined },
           ...cartePrix(tableaux),
-        ]} />}
+        ])} />}
         barre={bottomBar}
       >
         {/* ── Pièces demandées : mêmes lignes et même règle que le résumé ── */}
         <SectionEtape titre="Pièces demandées"
           description={piecesVisibles.length === 0 ? undefined : 'Toute pièce déposée part dans le dossier, sauf celle dont la validité est passée.'}>
+          {piecesVisibles.length > 0 && <SignatureCommune items={detail.checklist_items} />}
           {piecesVisibles.length === 0 ? (
             <p className="text-sm text-fg-2">La liste des pièces apparaît après l’analyse du <Sigle code="RC" />.</p>
           ) : (
@@ -427,7 +430,7 @@ export default function StepExport({ project }: Props) {
                           <p className="break-words text-sm font-medium text-fg">{[titrePiece(item), nomLot(item.lot)].filter(Boolean).join(' · ')}</p>
                           {notePiece(item) && <p className="max-w-prose text-xs text-fg-2">{notePiece(item)}</p>}
                           {faitsPiece(item, validite) && <p className="break-words text-xs text-fg-3">{faitsPiece(item, validite)}</p>}
-                          {phraseSourceSignature(item) && <p className="text-xs text-fg-3">{phraseSourceSignature(item)}</p>}
+                          {phraseSourceSignature(item, signature) && <p className="text-xs text-fg-3">{phraseSourceSignature(item, signature)}</p>}
                         </li>
                       ))}
                     </ul>
@@ -532,6 +535,6 @@ export default function StepExport({ project }: Props) {
           onClose={() => setViewerIndex(null)}
         />
       )}
-    </>
+    </DemandeDejaDite.Provider>
   )
 }

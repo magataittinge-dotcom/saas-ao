@@ -3,8 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { demandeDeSignature, passageLu } from '@/lib/passageLu'
-import SignatureLigne, { libelleSourceRc, phraseSourceSignature, regleSignature } from '@/components/project/SignatureLigne'
+import { demandeCommune, demandeDeSignature, passageLu } from '@/lib/passageLu'
+import SignatureLigne, { DemandeDejaDite, SignatureCommune, libelleSourceRc, phraseSourceSignature, regleSignature } from '@/components/project/SignatureLigne'
 import LigneARemplir from '@/components/project/LigneARemplir'
 import { LigneDuCoffre } from '@/components/project/CandidatureSectionVault'
 import { ecran } from './outils/ecran'
@@ -48,6 +48,25 @@ test('la source se dit une fois : dans la phrase de la signature, sinon sur la l
     const pouvoir = ligne({ ...source, document_type_required: 'pouvoir', source_kind: 'vault', document_group: 'fournir', details: 'Pouvoir', signature_demandee })
     assert.equal(fois(ecran(<LigneDuCoffre item={pouvoir} onPick={() => {}} />)), 1, `coffre, ${signature_demandee}`)
   }
+})
+
+test('une phrase qui veut signées plusieurs pièces se dit une fois, au-dessus d’elles', () => {
+  const passage = (piece: string) => `${piece} (« les pièces énumérées aux articles 5.1 et 5.2, datées et signées », signature : oui)`
+  const pieces = ['DC1', 'DC2'].map((details) => ligne({
+    id: details, details, signature_required: true, source_document: 'RC.pdf', source_page: 8, source_in_rc: passage(details) }))
+  const commune = demandeCommune(pieces)
+  assert.equal(commune, 'les pièces énumérées aux articles 5.1 et 5.2, datées et signées')
+  const html = renderToStaticMarkup(
+    <DemandeDejaDite.Provider value={commune}>
+      <SignatureCommune items={pieces} />
+      {pieces.map((p) => <SignatureLigne key={p.id} item={p} onToggleSignature={async () => {}} />)}
+    </DemandeDejaDite.Provider>)
+  assert.equal(html.split('datées et signées').length - 1, 1)
+  assert.match(html, /Le règlement de la consultation demande une signature\s: «\sles pièces énumérées/)
+  assert.equal((html.match(/Signature demandée\. Source\s: RC\.pdf, page 8/g) ?? []).length, 2)
+  // une pièce seule garde la phrase sur sa ligne
+  assert.equal(demandeCommune(pieces.slice(0, 1)), null)
+  assert.ok(phraseSourceSignature(pieces[0])!.includes('datées et signées') && renderToStaticMarkup(<SignatureCommune items={pieces} />) === '')
 })
 
 test('sans exigence d’origine retrouvable, la source est citée mais sans lien', () => {
@@ -101,7 +120,7 @@ test('l’écran Export cite la même phrase de source et le même « Déposé 
   assert.equal(phraseSourceSignature({ ...item, signature_required: false }), null)
   assert.equal(phraseSourceSignature({ ...item, document_type_required: 'declaration_honneur' }), null)
   const code = lire('src/routes/project/StepExport.tsx')
-  assert.ok(code.includes('noteDepot(item)') && code.includes('phraseSourceSignature(item)'))
+  assert.ok(code.includes('noteDepot(item)') && code.includes('phraseSourceSignature(item, signature)'))
 })
 
 // Le règlement veut signées toutes les pièces d'une liste : la ligne de la pièce n'en dit rien, ce sont ses mots à lui qui se citent.

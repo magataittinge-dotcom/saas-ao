@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react'
 import type { ChecklistItem } from '@/types'
 import { Bouton } from '@/components/ui/bouton'
 import { CaseACocher } from '@/components/ui/case'
@@ -64,17 +65,31 @@ function sourceEstLeRc(document: string | null | undefined): boolean {
   return nom === '' || /(^|[^a-z])(rc|rdc|reglement)([^a-z]|$)/.test(nom)
 }
 
+/** La phrase du règlement que l'écran a déjà dite pour toute la liste (`SignatureCommune`) : chaque pièce ne la répète pas. */
+export const DemandeDejaDite = createContext<string | null>(null)
+
+/** « Le règlement demande une signature : « … » », une fois pour toutes les pièces qu'elle vise. */
+export function SignatureCommune({ items }: { items: readonly Pick<ChecklistItem, 'source_in_rc' | 'source_document'>[] }) {
+  const demande = useContext(DemandeDejaDite)
+  if (!demande) return null
+  const document = items.find((i) => demandeDeSignature(i.source_in_rc) === demande)?.source_document
+  return <p data-signature-commune="" className="basis-full text-sm text-fg-2">{demandeur(document)} demande une signature{`\u00a0: «\u00a0${demande}\u00a0».`}</p>
+}
+
+const demandeur = (document: string | null | undefined) => (sourceEstLeRc(document) ? 'Le règlement de la consultation' : 'Le dossier de consultation')
+
 /** La phrase qui cite d'où vient la signature demandée (ou null quand rien n'est lu dans le RC). */
 export function phraseSourceSignature(
   item: Pick<ChecklistItem, 'document_type_required' | 'signature_required' | 'signature_demandee' | 'source_document' | 'source_page' | 'source_article' | 'source_in_rc'>,
+  dejaDite: string | null = null,
 ): string | null {
   if (!(item.signature_required || item.signature_demandee) || item.document_type_required === 'declaration_honneur') return null
   const source = libelleSourceRc(item)
   if (!source) return null
-  // R19 : « le règlement de la consultation » seulement si le passage lu est dans le RC ; sinon le dossier (acte d'engagement, CCAP…).
-  const demandeur = sourceEstLeRc(item.source_document) ? 'Le règlement de la consultation' : 'Le dossier de consultation'
   const demande = demandeDeSignature(item.source_in_rc)      // toute une liste à signer : ses mots, la ligne de la pièce n'en dit rien
-  return `${demandeur} demande une signature${demande ? `\u00a0: «\u00a0${demande}\u00a0»` : ''}. Source\u00a0: ${source}`
+  if (demande && demande === dejaDite) return `Signature demandée. Source\u00a0: ${source}`
+  // R19 : « le règlement de la consultation » seulement si le passage lu est dans le RC ; sinon le dossier (acte d'engagement, CCAP…).
+  return `${demandeur(item.source_document)} demande une signature${demande ? `\u00a0: «\u00a0${demande}\u00a0»` : ''}. Source\u00a0: ${source}`
 }
 
 export default function SignatureLigne({
@@ -85,6 +100,7 @@ export default function SignatureLigne({
   /** Ouvre le passage du RC lu (panneau « Voir dans le DCE »). */
   onOpenSource?: (item: ChecklistItem) => void
 }) {
+  const dejaDite = useContext(DemandeDejaDite)
   const mention = mentionSignature(item)
   const regle = regleSignature(item)
   if (mention.kind === 'texte') {
@@ -95,7 +111,7 @@ export default function SignatureLigne({
       </div>
     )
   }
-  const phrase = phraseSourceSignature(item)
+  const phrase = phraseSourceSignature(item, dejaDite)
   if (mention.kind === 'case' ? !onToggleSignature : !phrase) return null
   // « case » : le RC (ou la déclaration sur l'honneur) demande une signature ; la phrase seule, pour un tableau de prix, un pouvoir
   return (
