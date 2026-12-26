@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BandeResume } from '@/components/etape'
-import { avisSansReglement, cartesDepot, estAClasser, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import { avisSansReglement, cartesDepot, estAClasser, questionsEnAttente, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
 import StepUpload from '@/routes/project/StepUpload'
 import type { ProjectDocument } from '@/types'
 import { ecran } from './outils/ecran'
@@ -79,6 +79,19 @@ const piece = (file_name: string, type: ProjectDocument['type'], en_lecture = fa
   id: file_name, project_id: 'ao1', type, en_lecture, file_name, file_url: '', uploaded_at: '2026-12-01T09:00:00',
 })
 const depot = (...documents: ProjectDocument[]) => ecran(<ClerkProvider publishableKey={CLE}><StepUpload project={projet('ao1')} /></ClerkProvider>, [[['project-documents', 'ao1'], documents]])
+
+test('« Remplacer l’ancienne pièce ? », quittée sans réponse, attend le retour sur l’écran', () => {
+  const pieces = [piece('RC.pdf', 'rc'), piece('RC modifié.pdf', 'rc')]
+  const question = /Remplacer l’ancienne pièce\s\?/
+  assert.doesNotMatch(depot(...pieces), question)
+  questionsEnAttente.set('ao1', [{ ancienne: 'RC.pdf', nouvelle: 'RC modifié.pdf' }])
+  try {
+    assert.match(depot(...pieces), question)
+    assert.doesNotMatch(depot(pieces[1]), question)     // l'ancienne a été supprimée entre-temps
+  } finally {
+    questionsEnAttente.delete('ao1')
+  }
+})
 
 test('une pièce que Synorix ouvre encore n’est pas à classer, sauf si le client veut dire lui-même ce qu’elle est', () => {
   assert.deepEqual([piece('a', 'autre', true), piece('b', 'autre'), piece('c', 'cctp', true)].map((d) => [estAClasser(d), reconnueComme(d)]),

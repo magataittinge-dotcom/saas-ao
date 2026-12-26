@@ -29,7 +29,7 @@ import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
-import { avisSansReglement, estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
+import { avisSansReglement, estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, questionsEnAttente, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
 import { ZoneDepot, SUITE_DEPOT, TitreDepot } from '@/components/depot/ZoneDepot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import CarteLotUnique from '@/components/depot/CarteLotUnique'
@@ -75,7 +75,8 @@ export default function StepUpload({ project }: Props) {
   const [vaultPrompts, setVaultPrompts] = useState<VaultSuggestion[]>([])
   // Un dossier redéposé : ce qui y était déjà à l'identique, et les pièces de même nom au contenu différent (une question chacune).
   const [dejaPresentes, setDejaPresentes] = useState<string[]>([])
-  const [remplacements, setRemplacements] = useState<Remplacement[]>([])
+  const [remplacements, setRemplacements] = useState<readonly Remplacement[]>(() => questionsEnAttente.get(project.id) ?? [])
+  useEffect(() => { questionsEnAttente.set(project.id, remplacements) }, [project.id, remplacements])
   // 1.13 — aucune perte en un clic : chaque suppression est confirmée, nommée
   const [aSupprimer, setASupprimer] = useState<{ tous: true } | { doc: ProjectDocument } | null>(null)
   const [suppression, setSuppression] = useState(false)

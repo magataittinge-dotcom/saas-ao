@@ -101,6 +101,9 @@ export const phraseDejaPresentes = (noms: readonly string[]): string => (noms.le
 
 export interface PaireDePieces { ancienne: ProjectDocument; nouvelle: ProjectDocument }
 
+/** Les questions sans réponse de chaque AO, le temps de la visite : passer à l'étape suivante, puis revenir, les effaçait. */
+export const questionsEnAttente = new Map<string, readonly Remplacement[]>()
+
 /** Les questions encore à poser, avec les noms du moment : une pièce supprimée ou remplacée depuis n'en pose plus. */
 export function pairesAPoser(remplacements: readonly Remplacement[], documents: readonly ProjectDocument[]): PaireDePieces[] {
   const pieces = new Map(documents.map((d) => [d.id, d]))
