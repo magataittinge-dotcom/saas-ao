@@ -308,6 +308,8 @@ export interface Project {
   /** Ce que l'acheteur a changé depuis l'analyse de chaque lot (« all » : le dossier entier) ; un lot à jour n'y est pas. `en_lecture` :
    *  Synorix lit encore une pièce, la réponse suivra. Null dans la liste des appels d'offres. */
   depuis_l_analyse?: { en_lecture: boolean; lots: Record<string, PieceChangee[]> } | null
+  /** Le plan du mémoire de ce lot est validé. Null dans la liste des appels d'offres. */
+  plan_valide?: boolean | null
   processing_status?: string
   processing_progress?: number
   processing_detail?: string
@@ -490,6 +492,8 @@ export interface MemoireTechnique {
   }
   is_reference_template: boolean
   docx_export_url?: string
+  /** Le titre du marché, celui de la page de garde du Word. */
+  titre?: string | null
 }
 
 // ─── Memoire Template ─────────────────────────────────────────────────────────

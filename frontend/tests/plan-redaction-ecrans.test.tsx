@@ -12,9 +12,9 @@ import { demandePar } from '@/components/plan/demandePar'
 import type { PartiePlan, VuePlan } from '@/lib/planMemoire'
 import { lire } from './outils/sources'
 
-const fil = (chemin: string, courant: number, onStepClick = () => {}) =>
+const fil = (chemin: string, courant: number, onStepClick = () => {}, planValide = false) =>
   renderToStaticMarkup(
-    <MemoryRouter initialEntries={[chemin]}><StepProgress currentStep={courant} completedSteps={{ '4': true }} onStepClick={onStepClick} /></MemoryRouter>)
+    <MemoryRouter initialEntries={[chemin]}><StepProgress currentStep={courant} completedSteps={{ '4': true }} restePieces={null} planValide={planValide} onStepClick={onStepClick} /></MemoryRouter>)
 
 test('le fil compte sept étapes : Dépôt, Lots, Décider, Pièces, Plan, Rédiger, Export', () => {
   assert.deepEqual(STEPS.map((s) => s.label), ['Dépôt du dossier', 'Lots', 'Décider', 'Pièces', 'Plan', 'Rédiger', 'Export'])
@@ -36,7 +36,16 @@ test('serveur à l’étape 5 : Plan et Rédiger sont accessibles, Export non',
   assert.match(html, /aria-current="step"[^>]*aria-label="Plan"|aria-label="Plan"[^>]*aria-current="step"/)
 })
 
-test('serveur à l’étape 6 : Export est accessible, et Plan et Rédiger sont faits', () => {
+test('un plan validé est coché avant même que le mémoire soit rédigé ; « Rédiger » attend le sien', () => {
+  const etats = (html: string) => [...html.matchAll(/data-etat="([\w-]+)"/g)].map((m) => m[1])
+  assert.deepEqual(etats(fil('/projects/p1/memoire', 5, undefined, true)), ['faite', 'faite', 'faite', 'faite', 'faite', 'active', 'a-venir'])
+  assert.equal(etats(fil('/projects/p1/memoire', 5))[4], 'a-venir')
+  assert.equal(etats(fil('/projects/p1/verification', 5, undefined, true))[5], 'a-venir')
+  // validé ou changé, l'écran Plan le dit au fil sans attendre une nouvelle lecture de l'AO
+  assert.match(lire('src/routes/project/StepPlan.tsx'), /setQueryData<Project>\(\['projects', project\.id\], \(p\) => p && \{ \.\.\.p, plan_valide: reponse\.valide \}\)/)
+})
+
+test('serveur à l’étape 6 : Export est accessible, et Plan et Rédiger sont faits', () => {
   const html = fil('/projects/p1/export', 6)
   assert.doesNotMatch(html, /disabled=""/)
 })
@@ -127,6 +136,11 @@ test('la section des parties habituelles : décochées, regroupées, un geste n
   assert.match(html, /aria-label="Ajouter au plan : Délai de travaux"/)
   assert.match(html, /Partie A/)
   assert.match(html, /Partie C/)
+  // « ne servent aucun sous-critère » à côté du nom d'un critère se contredisait : le chapitre est l'endroit où la partie ira
+  assert.doesNotMatch(html, /sous-critère/)
+  const range = renderToStaticMarkup(<PartiesHabituelles onAjouter={() => {}}
+    parties={[partie({ cle: 'partie_a.historique', partie: 'partie_a', titre: 'Historique', retiree: true, chapitre: { id: 'chap_1', titre: 'Valeur technique', numero: 1 } })]} />)
+  assert.match(range, /Historique<\/span><span[^>]*> · dans «\u00a0Valeur technique\u00a0»/)
   assert.doesNotMatch(html, /manquant|incomplet|absent|!/i)
 })
 

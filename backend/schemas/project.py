@@ -106,6 +106,7 @@ class ProjectResponse(BaseModel):
     avancement: Optional[AvancementAO] = None
     # Rempli par les routes qui rendent UN appel d'offres ; null dans la liste.
     depuis_l_analyse: Optional[DepuisLAnalyse] = None
+    plan_valide: Optional[bool] = None           # celui du lot ouvert
     # Lu sur le modèle pour calculer l'échéance, jamais renvoyé tel quel.
     critical_fields: Optional[Any] = Field(default=None, exclude=True)
 

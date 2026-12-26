@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertCircle, ArrowLeft, Check, CircleHelp, ListChecks } from 'lucide-react'
 import { api } from '@/services/api'
 import { Bouton, classesBouton } from '@/components/ui/bouton'
@@ -13,9 +13,11 @@ import PanneauSource, { type SelectionSource } from '@/components/project/source
 import { voirLeFait } from '@/components/project/source/voirLeFait'
 import EngagementsMemoire from '@/components/memoire/EngagementsMemoire'
 import ExigencesMemoire from '@/components/memoire/ExigencesMemoire'
+import InformationsACompleter, { type SaisieInformations } from '@/components/memoire/InformationsACompleter'
 import PropositionParagraphe, { type EtatProposition } from '@/components/memoire/PropositionParagraphe'
 import { annoncer } from '@/components/ui/toast'
 import { detailErreur, useFonctionsIA } from '@/lib/fonctionsIA'
+import { estDemandee, phraseReport, reponsesDonnees, type Reponses } from '@/lib/informationsMemoire'
 import { nbPages, phraseLongueur } from '@/lib/longueurMemoire'
 import { PASSAGE_INTROUVABLE } from '@/lib/pieceCitee'
 import { allerALAncre, pointsAReprendre, resumeRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
@@ -54,9 +56,10 @@ export function groupesRelecture(lignes: readonly LigneRelecture[]): { libelle: 
  * tour 1 : trente pastilles rouges identiques ne triaient rien) ; ou « Rien à reprendre » et une phrase sobre. Jamais
  * « Conforme » : le contrôle se fait sur les mots, l'entreprise reste juge.
  */
-export function ListeRelecture({ donnees, onAller, onSource, onProposer }: {
+export function ListeRelecture({ donnees, saisie, onAller, onSource, onProposer }: {
   donnees: ReponseRelecture
-  onAller: (ligne: LigneRelecture) => void
+  saisie: SaisieInformations
+  onAller: (ligne: Pick<LigneRelecture, 'ancre'>) => void
   onSource: (source: SourceLigne) => void
   /** C1 (RELECTURE_PROPOSER) : donné seulement quand le serveur dit la fonction allumée ; sinon, aucun bouton. */
   onProposer?: (ligne: LigneRelecture) => void
@@ -77,14 +80,17 @@ export function ListeRelecture({ donnees, onAller, onSource, onProposer }: {
             <PastilleEtat sens={g.bloquant ? 'rouge' : 'ambre'} icone={g.bloquant ? AlertCircle : CircleHelp}>{g.libelle}</PastilleEtat>
             <span className="font-medium text-fg-3">{g.lignes.length} {g.lignes.length > 1 ? 'points' : 'point'}</span>
           </h3>
+          {g.lignes.some(estDemandee) && (
+            <InformationsACompleter informations={g.lignes.filter(estDemandee)} saisie={saisie} onAller={(ancre) => onAller({ ancre })} />
+          )}
           <ul className="mt-2">
-            {g.lignes.map((l, i) => (
+            {g.lignes.filter((l) => !estDemandee(l)).map((l, i) => (
               <li key={`${l.type}-${i}`} className="border-t border-bord py-3" data-ligne={l.type} data-poids={g.bloquant ? 'bloquant' : 'a-verifier'}>
                 <p className="min-w-0 break-words text-sm font-medium text-fg">{detailLisible(l.texte)}</p>
                 {l.detail && <p className="mt-0.5 break-words text-xs text-fg-3">{detailLisible(l.detail)}</p>}
                 <p className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
                   {l.ancre && l.section && (
-                    <Bouton variante="lien" onClick={() => onAller(l)} className="h-auto min-h-9 whitespace-normal text-left">Aller à : {l.section}</Bouton>
+                    <Bouton variante="lien" onClick={() => onAller(l)} className="h-auto min-h-9 min-w-0 shrink whitespace-normal text-left">Aller à : {l.section}</Bouton>
                   )}
                   {l.lien && <Link to={l.lien} className={classesBouton('lien', 'min-h-9')}>Renseigner dans Mon entreprise</Link>}
                   {l.source && <Bouton variante="lien" onClick={() => onSource(l.source as SourceLigne)} className="min-h-9">Voir dans le dossier</Bouton>}
@@ -104,11 +110,17 @@ export function ListeRelecture({ donnees, onAller, onSource, onProposer }: {
  * Le contrôle est fait par le serveur, sans IA ni coût : sous-critères du règlement, pièces de l'offre technique, passages
  * à compléter, DTU hors liste, longueur.
  */
-export default function RelectureMemoire({ projectId, lot }: { projectId: string; lot: string }) {
+export default function RelectureMemoire({ projectId, lot, onRempli }: {
+  projectId: string
+  lot: string
+  /** Le serveur vient d'écrire dans le mémoire : l'écran relit son texte. */
+  onRempli: () => void
+}) {
   const [ouvert, setOuvert] = useState(false)
   const [selection, setSelection] = useState<SelectionSource | null>(null)
   const [avis, setAvis] = useState<string | null>(null)
   const [proposition, setProposition] = useState<(EtatProposition & { ligne: LigneRelecture }) | null>(null)
+  const [reponses, setReponses] = useState<Reponses>({})      // gardées quand le tiroir se ferme : « Aller à » ne les perd pas
   const fonctions = useFonctionsIA()
   const changer = (o: boolean) => { setOuvert(o); if (!o) { setSelection(null); setAvis(null); setProposition(null) } }
 
@@ -123,6 +135,19 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
     queryKey: ['project-documents', projectId],
     queryFn: async () => (await api.get<ProjectDocument[]>(`/projects/${projectId}/documents`)).data,
     enabled: ouvert,
+  })
+
+  const report = useMutation({
+    scope: { id: `memoire-${projectId}` },      // jamais pendant un enregistrement de l'éditeur
+    mutationFn: async () => (await api.post<{ informations: number; passages: number }>(`/projects/${projectId}/memoire/informations`, {
+      reponses: reponsesDonnees((data?.lignes ?? []).filter(estDemandee), reponses),
+    }, { params: { lot } })).data,
+    onSuccess: (fait) => {
+      setReponses({})
+      annoncer(phraseReport(fait), fait.passages ? 'succes' : 'attention')
+      onRempli()
+      void refetch()
+    },
   })
 
   const aller = (l: Pick<LigneRelecture, 'ancre'>) => {
@@ -210,7 +235,14 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
                 {pointsAReprendre(data) > 0 && (
                   <p className="text-sm text-fg-2"><span className="font-semibold text-fg">{resumeRelecture(data)}</span> avant le dépôt, rangés par nature. Chaque point mène à son passage.</p>
                 )}
-                <ListeRelecture donnees={data} onAller={aller} onSource={ouvrirSource} onProposer={fonctions.relecture_proposer ? (l) => { void proposer(l) } : undefined} />
+                <ListeRelecture
+                  donnees={data} saisie={{
+                    reponses, onChange: setReponses, onReporter: () => report.mutate(), enCours: report.isPending,
+                    erreur: report.isError ? detailErreur(report.error, 'Vos réponses n’ont pas pu être reportées. Elles sont gardées ici\u00a0: réessayez dans un instant.') : null,
+                  }}
+                  onAller={aller} onSource={ouvrirSource}
+                  onProposer={fonctions.relecture_proposer ? (l) => { void proposer(l) } : undefined}
+                />
                 <EngagementsMemoire engagements={data.engagements} onAller={(ancre) => aller({ ancre })} />
                 <ExigencesMemoire exigences={data.exigences} onAller={(ancre) => aller({ ancre })} onSource={ouvrirSource} />
                 {/* trop long : la liste le dit déjà, avec sa source */}

@@ -14,8 +14,6 @@ import { corpsGeneration, variablesDuMemoire, type VariablesMemoire } from '@/li
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import SubscriptionWall from '@/components/common/SubscriptionWall'
-import { Sigle } from '@/components/common/Sigle'
-import PoidsMemoire from '@/components/project/PoidsMemoire'
 import RelectureMemoire from '@/components/memoire/RelectureMemoire'
 import {
   ActionsBarreTel, BandeResume, BilanBarre, GabaritEtape, SectionEtape, type CarteResume,
@@ -310,11 +308,15 @@ export default function StepMemoire({ project }: Props) {
   const isRunning = isGenerating || running || project.processing_status === 'generating'
   const refaitUnePartie = envoiRefaire || (project.processing_detail ?? '').startsWith('refaire:')
 
-  const finRedaction = () => {
-    setRunning(false)
+  /** Le serveur a écrit dans le mémoire : son texte remplace celui que l'écran gardait. */
+  const relireLeMemoire = () => {
     setEditedContent(null)
     queryClient.invalidateQueries({ queryKey: ['memoire', project.id] })
     queryClient.invalidateQueries({ queryKey: ['export-detail', project.id] })
+  }
+  const finRedaction = () => {
+    setRunning(false)
+    relireLeMemoire()
     queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
   }
   const memoireSse = useProgressStream(project.id, {
@@ -444,16 +446,15 @@ export default function StepMemoire({ project }: Props) {
           resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct, versLeDossier(source.ouvrir))} />}
           panneau={source.panneau}
         >
-          <SectionEtape titre="Ce que le règlement note" description={techPct > 0 && <>La pondération relevée dans le <Sigle code="RC" />, hors prix.</>}>
-            <PoidsMemoire techPct={techPct} />
-            {criteres.length > 0 && (
+          {criteres.length > 0 && (
+            <SectionEtape titre="Ce que le règlement note">
               <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-fg-2" aria-label="Critères relevés dans le règlement">
                 {criteres.map((c) => (
                   <li key={c.nom}>{c.nom}{c.poids != null && <> · <span className="chiffres font-medium text-fg">{pourcent(c.poids)}</span></>}</li>
                 ))}
               </ul>
-            )}
-          </SectionEtape>
+            </SectionEtape>
+          )}
           <SectionEtape titre="Vos informations pour ce mémoire">
             <FormulaireMemoire
               projectId={project.id}
@@ -528,7 +529,7 @@ export default function StepMemoire({ project }: Props) {
         )}
         actionsSecondaires={
           <>
-            <RelectureMemoire projectId={project.id} lot={params.lot} />
+            <RelectureMemoire projectId={project.id} lot={params.lot} onRempli={relireLeMemoire} />
             <Bouton variante="secondaire" onClick={() => setShowEditor(true)}>
               <Pencil aria-hidden /> Modifier le texte
             </Bouton>
@@ -571,7 +572,7 @@ export default function StepMemoire({ project }: Props) {
               <div className="xl:hidden">
                 <SommaireMemoire repliable {...sommaireProps} />
               </div>
-              <DocumentView content={displayContent} project={project} docRef={docRef} onRefaire={setARefaire} refaireDesactive={isRunning} etats={etats} onEtat={(c, e) => definirEtat({ ...c, etat: e })} />
+              <DocumentView content={displayContent} project={project} titre={memoire?.titre} docRef={docRef} onRefaire={setARefaire} refaireDesactive={isRunning} etats={etats} onEtat={(c, e) => definirEtat({ ...c, etat: e })} />
               {/* A14 — sous 1 024 px, les contrôles du texte passent sous le document, repliés */}
               <ControlesTexte repliable className="lg:hidden" {...controlesProps} />
             </div>

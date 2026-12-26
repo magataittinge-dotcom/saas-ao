@@ -27,6 +27,7 @@ from services.document_processor import SANS_TEXTE, DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
 from services.pieces_lues import depuis_l_analyse
+from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
 from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pipeline_tracker, titre_de_piece, type_de_piece
@@ -35,7 +36,7 @@ from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
-from services.lots_suivis import DECIDER, LotAffiche, avancer, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
+from services.lots_suivis import DECIDER, LotAffiche, avancer, cle_du_lot, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
 from services.lots_cites import lots_cites
 from services.pieces_par_lot import TRAMES
 from services.rangement_archive import Dossiers, lots_de, nommer
@@ -378,6 +379,8 @@ def _reponse(db: Session, project: Project) -> ProjectResponse:
     reponse = ProjectResponse.model_validate(project)
     en_lecture, lots = depuis_l_analyse(db, project)
     reponse.depuis_l_analyse = DepuisLAnalyse(en_lecture=en_lecture, lots=lots)
+    plan = plan_enregistre(db, project, cle_du_lot(project.selected_lot))
+    reponse.plan_valide = plan is not None and plan.valide_le is not None
     return reponse
 
 

@@ -102,7 +102,7 @@ def test_un_passage_a_completer_n_aborde_rien():
 
 def test_un_titre_qui_dit_le_sujet_mene_a_son_premier_paragraphe():
     ligne = _dit("Dispositions en site occupé")
-    assert (ligne["paragraphe"], ligne["extrait"]) == (0, "### Nos interventions en site occupé")
+    assert (ligne["paragraphe"], ligne["extrait"]) == (0, "Nos interventions en site occupé")
     chapitre = {"id": "c1", "numero": "2", "titre": "Moyens humains et matériels"}
     acheteur = {"_plan": {"parties": [{"partie": "partie_a", "sous_cle": "organigramme", "titre": "Équipe", "numero": "2.1", "chapitre": chapitre},
                                       {"partie": "partie_c", "sous_cle": "delai", "titre": "Délai", "numero": "2.2", "chapitre": chapitre}]},

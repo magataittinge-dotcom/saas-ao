@@ -20,19 +20,18 @@ from models.fiche_entreprise import FicheEntreprise
 from models.organization import Organization
 from models.user import User
 from routers.auth import get_auth_user
-from schemas.fiches_entreprise import (
-    COULEUR_PAR_DEFAUT, RUBRIQUES, SECTIONS, BordereauIn,
-)
+from schemas.fiches_entreprise import RUBRIQUES, SECTIONS, BordereauIn
 from services import fiches_donnees as donnees_fiche
 from services import fiches_entreprise as generation
 from services import fiches_excel  # noqa: F401
 from services import fiches_rendu
 from services import fiches_logo
 from services import stockage
-from services.export_naming import nom_propre
+from services.fiches_bordereau import (
+    bordereau_effectif, fiche_enregistree, logo_de_la_fiche, nom_de_fichier, preparer, valeurs_par_defaut,
+)
 from services.file_storage import FileStorage, sign_file_path
 from services.rate_limit import limiter
-from services.sans_accents import sans_accents
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 router = APIRouter()
@@ -54,43 +53,6 @@ def _org_ou_404(db: Session, user: User) -> Organization:
     return org
 
 
-def _fiche(db: Session, org_id: str, rubrique: str) -> Optional[FicheEntreprise]:
-    return db.query(FicheEntreprise).filter(
-        FicheEntreprise.organization_id == org_id, FicheEntreprise.rubrique == rubrique,
-    ).first()
-
-
-def valeurs_par_defaut(org: Organization, rubrique: str) -> dict:
-    return {
-        "titre": donnees_fiche.TITRES[rubrique],
-        "sous_titre": f"Dossier entreprise · {donnees_fiche.mois_annee(donnees_fiche.aujourdhui())}",
-        "contact": donnees_fiche.contact_par_defaut(org),
-        "couleur": COULEUR_PAR_DEFAUT,
-    }
-
-
-def bordereau_effectif(org: Organization, fiche: Optional[FicheEntreprise], rubrique: str) -> dict:
-    """Le bordereau tel qu'il s'imprime : valeur enregistrée, sinon valeur par défaut de la rubrique."""
-    defauts = valeurs_par_defaut(org, rubrique)
-    lignes = (fiche.lignes_libres if fiche is not None else None) or []
-    return {
-        "titre": (fiche.titre if fiche else None) or defauts["titre"],
-        "sous_titre": (fiche.sous_titre if fiche else None) or defauts["sous_titre"],
-        "contact": (fiche.contact if fiche else None) or defauts["contact"],
-        "couleur": (fiche.couleur if fiche else None) or defauts["couleur"],
-        "lignes_libres": [l for l in lignes if isinstance(l, dict) and l.get("section") in SECTIONS[rubrique]],
-    }
-
-
-def logo_de_la_fiche(org: Organization, fiche: Optional[FicheEntreprise]) -> tuple[Optional[str], Optional[str]]:
-    """(url « /uploads/… », origine) du logo imprimé : celui de la fiche, sinon le logo de l'entreprise."""
-    if fiche is not None and fiches_logo.existe(fiche.logo_path):
-        return fiche.logo_path, "fiche"
-    if fiches_logo.existe(org.logo_url):
-        return org.logo_url, "entreprise"
-    return None, None
-
-
 def _url_signee(org_id: str, url: Optional[str]) -> Optional[str]:
     """URL signée à durée limitée (15 min), liée à l'entreprise : jamais le chemin disque."""
     rel = fiches_logo.chemin_relatif(url)
@@ -98,7 +60,7 @@ def _url_signee(org_id: str, url: Optional[str]) -> Optional[str]:
 
 
 def _reponse(db: Session, org: Organization, rubrique: str) -> dict:
-    fiche = _fiche(db, org.id, rubrique)
+    fiche = fiche_enregistree(db, org.id, rubrique)
     bordereau = bordereau_effectif(org, fiche, rubrique)
     logo, origine = logo_de_la_fiche(org, fiche)
     return {
@@ -141,7 +103,7 @@ def enregistrer_bordereau(
                 status_code=422,
                 detail=f"Section « {ligne.section} » inconnue pour cette fiche (sections : {', '.join(autorisees)}).",
             )
-    fiche = _fiche(db, org.id, rubrique)
+    fiche = fiche_enregistree(db, org.id, rubrique)
     if fiche is None:
         fiche = FicheEntreprise(organization_id=org.id, rubrique=rubrique)
         db.add(fiche)
@@ -177,7 +139,7 @@ async def deposer_logo(
     url = await FileStorage().upload_stream(
         io.BytesIO(webp), "logo.webp", f"organizations/{org.id}/fiches", "image/webp",
     )
-    fiche = _fiche(db, org.id, rubrique)
+    fiche = fiche_enregistree(db, org.id, rubrique)
     ancien = fiche.logo_path if fiche is not None else None
     if fiche is None:
         fiche = FicheEntreprise(organization_id=org.id, rubrique=rubrique)
@@ -198,31 +160,13 @@ def retirer_logo(
     """Retire le logo propre à la fiche : l'aperçu reprend le logo de l'entreprise, s'il y en a un."""
     _rubrique_ou_404(rubrique)
     org = _org_ou_404(db, user)
-    fiche = _fiche(db, org.id, rubrique)
+    fiche = fiche_enregistree(db, org.id, rubrique)
     if fiche is not None and fiche.logo_path:
         ancien, fiche.logo_path = fiche.logo_path, None
         db.commit()
         fiches_logo.supprimer_local(ancien)
     logo, origine = logo_de_la_fiche(org, fiche)
     return {"logo_url": _url_signee(org.id, logo), "logo_origine": origine}
-
-
-def _nom_de_fichier(rubrique: str, societe: str, extension: str) -> str:
-    nu = re.sub(r"[^A-Za-z0-9]+", "_", sans_accents(societe)).strip("_")
-    return f"{donnees_fiche.NOMS_FICHIER[rubrique]}{'_' + nom_propre(nu, 40) if nu else ''}.{extension}"
-
-
-def _preparer(db: Session, org: Organization, rubrique: str):
-    """Tout ce qu'il faut pour fabriquer la fiche, relu dans la base (état ENREGISTRÉ) : données assemblées,
-    bordereau effectif, palette et logo en PNG. Rend la connexion avant de revenir : plus de base ensuite, une
-    conversion peut durer."""
-    fiche = _fiche(db, org.id, rubrique)
-    bordereau = bordereau_effectif(org, fiche, rubrique)
-    donnees = donnees_fiche.assembler(db, org.id, rubrique)
-    logo, _origine = logo_de_la_fiche(org, fiche)
-    logo_png = fiches_logo.en_png(fiches_logo.lire_local(logo)) if logo else None
-    rendre_connexion(db)
-    return donnees, bordereau, donnees_fiche.palette(bordereau["couleur"]), logo_png
 
 
 @router.post("/{rubrique}/generer")
@@ -244,12 +188,12 @@ def generer_fiche(
             status_code=503,
             detail="Le PDF est indisponible sur ce serveur pour le moment — téléchargez la version Word.",
         )
-    donnees, bordereau, pal, logo_png = _preparer(db, org, rubrique)
+    donnees, bordereau, pal, logo_png = preparer(db, org, rubrique)
     try:
         contenu, type_ = fiches_rendu.fabriquer(format_, donnees, bordereau, pal, logo_png)
     except generation.PdfConversionError as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": str(exc.retry_apres_s)})
-    nom = _nom_de_fichier(rubrique, donnees["societe"]["nom"], format_)
+    nom = nom_de_fichier(rubrique, donnees["societe"]["nom"], format_)
     return Response(
         content=contenu, media_type=type_,
         headers={"Content-Disposition": f"attachment; filename=\"{nom}\"; filename*=UTF-8''{quote(nom, safe='')}",
@@ -284,7 +228,7 @@ def demander_apercu(
     rendu exact ne peut pas être fait (le front montre alors l'aperçu simplifié)."""
     _rubrique_ou_404(rubrique)
     org = _org_ou_404(db, user)
-    donnees, bordereau, pal, logo_png = _preparer(db, org, rubrique)
+    donnees, bordereau, pal, logo_png = preparer(db, org, rubrique)
     reponse = fiches_rendu.demander_apercu(org.id, rubrique, format_, donnees, bordereau, pal, logo_png)
     return JSONResponse(reponse, status_code=202 if reponse["etat"] == "en_cours" else 200)
 

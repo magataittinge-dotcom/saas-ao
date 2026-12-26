@@ -15,7 +15,7 @@ function Traitement({ de, onAller }: { de: LienExigence; onAller: (ancre: string
       <div className="flex flex-wrap items-center gap-x-3">
         <EtatElement etat={ETAT[de.statut]} texte={de.libelle} />
         {ancre && de.section && (
-          <Bouton variante="lien" onClick={() => onAller(ancre)} className="h-auto min-h-9 whitespace-normal text-left">Aller à&nbsp;: {de.section}</Bouton>
+          <Bouton variante="lien" onClick={() => onAller(ancre)} className="h-auto min-h-9 min-w-0 shrink whitespace-normal text-left">Aller à&nbsp;: {de.section}</Bouton>
         )}
       </div>
       {de.extrait && <p className="break-words text-xs text-fg-3">«&nbsp;{de.extrait}&nbsp;»</p>}

@@ -121,7 +121,7 @@ def _exigences_reliees(contenu, lues, docs) -> dict:
     noms_rc |= {d.file_name for d in docs if noms_rc and d.type == TYPE_ADDITIF}
     du_rc = [e for e in lues if e.source_document and (not noms_rc or e.source_document in noms_rc)]
     du_rc.sort(key=lambda e: e.source_page if e.source_page is not None else 10_000)
-    exigences = [{"id": e.id, "texte": e.exigence_text, "categorie": e.category,
+    exigences = [{"id": e.id, "texte": e.exigence_text, "categorie": e.category, "piece": e.piece,
                   "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page}}
                  for e in du_rc]
     return resume(relier_exigences(contenu, exigences))

@@ -113,7 +113,7 @@ function formulaire(props: Partial<Parameters<typeof FormulaireMemoire>[0]> = {}
 test('les 2 champs obligatoires et le bouton viennent avant les options, qui sont repliées', () => {
   const html = formulaire()
   const iOuvriers = html.indexOf('Nombre d’ouvriers dédiés')
-  assert.ok(html.includes('Chefs d’équipe compris.'), 'le nombre se compte comme dans le mémoire et son dessin')
+  assert.ok(html.includes('Chefs d’équipe compris, chef de chantier et conducteur de travaux en plus.'), 'le nombre se compte comme dans le mémoire et son dessin')
   const iDelai = html.indexOf('Délai estimé')
   const iBouton = html.indexOf('Rédiger le mémoire')
   const iOptions = html.indexOf('Options (facultatif)')
@@ -236,8 +236,17 @@ test('les références cochées d’avance sont celles que dit le serveur, et l�
 
 test('un plan enregistré, validé ou changé fait relire les références cochées d’avance, et la limite de pages', () => {
   const plan = sansCommentaires(lire('src/routes/project/StepPlan.tsx'))
-  assert.match(plan, /const relireAilleurs = \(\) => \{\s*void queryClient\.resetQueries\(\{ queryKey: \['memoire-preflight', project\.id\] \}\)\s*void queryClient\.invalidateQueries\(\{ queryKey: \['export-detail', project\.id\], refetchType: 'none' \}\)\s*\}/)
+  assert.match(plan, /const relireAilleurs = \(reponse: VuePlan\) => \{\s*queryClient\.setQueryData<Project>[^\n]*\s*void queryClient\.resetQueries\(\{ queryKey: \['memoire-preflight', project\.id\] \}\)\s*void queryClient\.invalidateQueries\(\{ queryKey: \['export-detail', project\.id\], refetchType: 'none' \}\)\s*\}/)
   // à la réponse d'un enregistrement ou d'une validation (`lire`), et au changement de plan
-  assert.equal(plan.match(/relireAilleurs\(\)/g)?.length, 2)
-  assert.match(plan, /const lire = useCallback\([^)]*\) => \{\s*relireAilleurs\(\)/)
+  assert.equal(plan.match(/relireAilleurs\(reponse\)/g)?.length, 2)
+  assert.match(plan, /const lire = useCallback\([^)]*\) => \{\s*relireAilleurs\(reponse\)/)
+})
+
+test('la feuille porte le titre de la page de garde ; à défaut, le nom de l’AO', () => {
+  const feuille = (titre?: string | null) => renderToStaticMarkup(
+    <DocumentView content={CONTENU} project={{ name: 'DCE test' } as Project} titre={titre} docRef={{ current: null }} />)
+  const avec = feuille('Réfection de la voirie du bourg')
+  assert.match(avec, /Mémoire technique<\/p><p[^>]*>Réfection de la voirie du bourg<\/p>/)
+  assert.doesNotMatch(avec, /DCE test/)
+  assert.match(feuille(null), /Mémoire technique<\/p><p[^>]*>DCE test<\/p>/)
 })

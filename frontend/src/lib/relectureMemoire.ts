@@ -23,6 +23,9 @@ export interface LigneRelecture {
   source: SourceLigne | null
   detail: string | null
   nombre?: number
+  /** Pour « À compléter » : l'information que la rédaction a nommée, et chaque partie qui l'attend (lib/informationsMemoire.ts). */
+  information?: string
+  places?: { ancre: string; section: string | null }[]
   /** Route de l'application (ex. « Mon entreprise ») pour une ligne qui ne se corrige pas dans le mémoire. */
   lien?: string
 }

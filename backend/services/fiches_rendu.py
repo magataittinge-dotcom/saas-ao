@@ -13,7 +13,7 @@ Une génération à la fois par ENTREPRISE, en tâche de fond (un fil, pas de Ce
 sérialisée sur la machine, l'aperçu est interactif et jetable). Une demande qui arrive pendant qu'une autre tourne
 REMPLACE la demande en attente : la dernière gagne, il n'y a pas de file qui grossit.
 
-Données et logo sont lus par la route AVANT de lancer le fil (``_preparer`` du routeur) : le fil ne touche pas à la
+Données et logo sont lus par la route AVANT de lancer le fil (``services/fiches_bordereau.preparer``) : le fil ne touche pas à la
 base. Rien de l'entreprise ne se lit dans le disque du cache : clés en hachage, identifiant d'entreprise haché.
 """
 from __future__ import annotations

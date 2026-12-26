@@ -96,6 +96,18 @@ def _memoires(db) -> dict:
 
 # ─── Rédiger ─────────────────────────────────────────────────────────────────
 
+def test_l_ecran_et_la_redaction_disent_le_marche_comme_la_page_de_garde(client, lot1_redige, ia):  # noqa: F811
+    """« DCE_Neuvic » est le nom du ZIP déposé ; l'acheteur connaît son marché par son objet."""
+    projet = lot1_redige.get(Project, AO)
+    chemin = f"/api/projects/{AO}/memoire"
+    assert client.get(chemin).json()["titre"] == projet.name
+    projet.infos_marche = {**(projet.infos_marche or {}), "objet": f"{projet.selected_lot_name} — Réfection de la voirie du bourg"}
+    lot1_redige.commit()
+    assert client.get(chemin).json()["titre"] == "Réfection de la voirie du bourg"
+    _rediger(client)
+    assert ia.demandes[-1]["project_name"] == "Réfection de la voirie du bourg"
+
+
 def test_chaque_lot_garde_son_memoire(client, ao, ia):  # noqa: F811
     _rediger(client)
     _ouvrir(client, "lot2")

@@ -388,6 +388,9 @@ def _moyens(db: Session, org: Organization, cfg: Optional[MemoireConfig], jour: 
     # Postes de direction saisis (un poste, un nom) : une ligne de texte, sans libellé, pour garder la colonne
     # des nombres étroite.
     cles = [_ligne("", f"{_t(p.get('poste')) or _t(p.get('role'))} — {_t(p.get('nom'))}".lstrip(" —")) for p in postes[:6]]
+    # Un règlement demande les « effectifs moyens annuels des trois dernières années » : ceux de l'onglet Identité.
+    moyennes = [_ligne(str(_entier(e["effectif"])), f"Effectif moyen {e['annee']}".strip())
+                for e in _exercices(cfg)[:3] if _entier(e["effectif"])]
     if not cles:
         cles = [_ligne("", f"{_t(m.role)} — {_t(m.name)}" + (f" ({_t(m.specialite)})" if _t(m.specialite) else ""))
                 for m in equipe[:6]]
@@ -426,7 +429,7 @@ def _moyens(db: Session, org: Organization, cfg: Optional[MemoireConfig], jour: 
         sur_demande = [_ligne("Pièces administratives", "Kbis, attestations URSSAF et fiscale, assurances")]
 
     sections = [
-        _section("01", "Moyens humains", humains + cles),
+        _section("01", "Moyens humains", humains + moyennes + cles),
         _section("02", "Moyens informatiques", [], informatique),
         _section("03", "Matériel", lignes_materiel),
         _section("04", "Véhicules", lignes_vehicules),

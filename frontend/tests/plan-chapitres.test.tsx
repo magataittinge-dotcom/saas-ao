@@ -361,7 +361,7 @@ test('ce que le plan laisse de côté se remet d’un geste, hors des parties ha
   assert.match(texte(html), /Ce que l’acheteur demande Le dossier demande ces parties et votre plan ne les retient pas\. Délais et qualité À couvrir/)
   assert.match(html, /aria-label="Remettre dans le plan\u00a0: Délais et qualité"/)
   assert.deepEqual([...html.matchAll(/data-partie="([^"]+)" data-habituelle/g)].map((m) => m[1]), ['partie_a.historique'])
-  assert.match(texte(html), /Historique · Moyens humains et matériels/)
+  assert.match(texte(html), /Historique · dans «\s*Moyens humains et matériels\s*»/)
 })
 
 test('un chapitre ajouté le dit ; une rubrique que le dossier n’a plus se tait', () => {
@@ -411,7 +411,7 @@ test('avant de changer de plan : ce que l’offre risque, et ce qui est gardé',
 
 test('les parties habituelles disent où elles iront : leur chapitre, sinon leur lettre', () => {
   const rendre = (partie: PartiePlan) => texte(renderToStaticMarkup(<PartiesHabituelles parties={[partie]} onAjouter={() => {}} />))
-  assert.match(rendre(p('partie_a.historique', 'Historique', MOYENS)), /Historique · Moyens humains et matériels/)
+  assert.match(rendre(p('partie_a.historique', 'Historique', MOYENS)), /Historique · dans «\s*Moyens humains et matériels\s*»/)
   assert.match(rendre(p('partie_a.historique', 'Historique', null)), /Historique · Partie A/)
 })
 

@@ -8,6 +8,7 @@ import {
 } from '@/lib/intelligence/action'
 import ProchaineAction from '@/components/intelligence/ProchaineAction'
 import { MAINTENANT, projet, remise, textesFiche } from './outils/projetsFactices'
+import { lire } from './outils/sources'
 
 const ids = (l: { id: string }[]) => l.map((p) => p.id)
 
@@ -97,6 +98,9 @@ test('la fiche dit l’état de la remise : jours, aujourd’hui, date à préc
 test('la date de remise s’écrit « Mercredi 28 octobre, 12 h »', () => {
   assert.equal(quandRemise(projet('x', remise('2026-10-28'))), 'Mercredi 28 octobre, 12 h')
   assert.equal(quandRemise(projet('x', { echeance: { date: '2026-10-28', heure: '14h30' } })), 'Mercredi 28 octobre, 14 h 30')
+  // une remise passée peut dater d'une autre année : le bandeau la dit
+  assert.equal(quandRemise(projet('x', { echeance: { date: '2021-12-03', heure: '17h00' } }), { annee: true }), 'Vendredi 3 décembre 2021, 17 h')
+  assert.match(lire('src/routes/Project.tsx'), /jourRemise = quandRemise\(project, \{ annee: true \}\)/)
   assert.equal(quandRemise(projet('x', {})), null)
 })
 

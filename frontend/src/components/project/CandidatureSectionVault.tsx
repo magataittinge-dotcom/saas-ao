@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Sigle } from '@/components/common/Sigle'
 import type { ChecklistItem, Document } from '@/types'
 import ClassifyDocumentModal from '@/components/vault/ClassifyDocumentModal'
 import SignatureLigne from '@/components/project/SignatureLigne'
@@ -132,7 +131,7 @@ function VaultRow({
         {note && statut.action && <p className="piece-note">{note}</p>}
         {depot && <p className="piece-note">{depot}</p>}
         {item.source_in_rc && ['si-concerne', 'facultatif', 'attribution'].includes(statut.code) && (
-          <p className="piece-note">Lu dans le <Sigle code="RC" />&nbsp;: «&nbsp;{item.source_in_rc}&nbsp;»</p>
+          <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{item.source_in_rc}&nbsp;»</p>
         )}
         <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
       </>}

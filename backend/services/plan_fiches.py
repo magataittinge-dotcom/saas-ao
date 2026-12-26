@@ -89,8 +89,8 @@ _EXEMPLES_COCHES = 3                        # ailleurs : des exemples, à l'appu
 _AILLEURS = 8
 
 # Des mots du thème d'une partie qui, dans le nom d'un chantier ou d'un matériel, ne la concernent pas : « équipement public », « mise en
-# œuvre », « outils ».
-_TROP_COURANTS = _racines("mise en œuvre, équipement, outils, réalisation, gestion")
+# œuvre », « outils », « eaux pluviales » (un réseau, pas l'environnement), « couche de base » (pas la base vie).
+_TROP_COURANTS = _racines("mise en œuvre, équipement, outils, réalisation, gestion, eaux, base")
 
 _RANG = {categorie: rang for rang, categorie in enumerate((DIRECTION, ENCADREMENT, CHANTIER, SUPPORT, TERRAIN))}
 

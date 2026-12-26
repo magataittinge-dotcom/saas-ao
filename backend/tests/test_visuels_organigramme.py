@@ -37,6 +37,11 @@ EQUIPE = [
     ("Responsable QSE", org.SUPPORT), ("Assistante administrative", org.SUPPORT),
     ("Chargée d'affaires", org.ENCADREMENT), ("Directrice travaux", org.ENCADREMENT),
     ("Compagnon", org.TERRAIN), ("Ouvrière façadière", org.TERRAIN), ("", org.TERRAIN),
+    # la fonction au lieu du métier, et ceux qui conduisent autre chose que des travaux
+    ("Conduite de travaux", org.ENCADREMENT), ("Conduite des chantiers", org.ENCADREMENT), ("Direction de travaux", org.ENCADREMENT),
+    ("Conducteur", org.ENCADREMENT), ("Conducteur principal", org.ENCADREMENT), ("Conductrice d’opérations", org.ENCADREMENT),
+    ("Conducteur d’engins", org.TERRAIN), ("Conductrice de pelle", org.TERRAIN), ("Conducteur poids lourds", org.TERRAIN),
+    ("Conducteur de grue à tour", org.TERRAIN), ("Conducteur routier", org.TERRAIN), ("Conduite d'engins", org.TERRAIN),
 ])
 def test_metiers_au_masculin_et_au_feminin(poste, attendu):
     assert org.classer_poste(poste) == attendu

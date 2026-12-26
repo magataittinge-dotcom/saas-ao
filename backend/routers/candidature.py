@@ -7,6 +7,7 @@ Candidature checklist endpoints.
 * POST   /{project_id}/dpgf-upload                            — add a price table the dossier does not ask for
 * PUT    /{project_id}/checklist/{item_id}/link               — link an existing vault doc
                                                                 (source_kind='vault')
+* POST   /{project_id}/checklist/{item_id}/fiche              — make the « Mon entreprise » sheet that answers it, and link it
 """
 import asyncio
 import logging
@@ -23,15 +24,19 @@ from sqlalchemy.orm import Session
 from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
+from models.organization import Organization
 from models.project import STATUTS_REMIS, TYPE_DPGF, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
-from services import formulaires_remplis, stockage
+from services import fiches_jointes, fiches_rendu, formulaires_remplis, stockage
+from services.audit_logger import log_action
 from services.checklist_builder import (
     garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
 )
+from services.fiches_bordereau import preparer
 from services.file_storage import _safe_filename, nom_depose
+from services.libreoffice_isole import PdfConversionError
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot
 from services.upload_validation import RegleDepot, recevoir_fichier
 
@@ -185,7 +190,6 @@ async def upload_filled_dpgf(
 async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, type_: str, ligne_id: Optional[str],
                            user: User, db: Session) -> Optional[ChecklistItemResponse]:
     """Reçoit, contrôle et range un formulaire rempli (`formulaires_remplis.deposer`). None : aucune ligne ne l'a pris."""
-    from models.organization import Organization
     from services.raison_sociale import raison_sociale_de
 
     safe_name = nom_depose(Path(file.filename or "").name)  # strip any path components → defeats traversal
@@ -286,6 +290,46 @@ def link_vault_document(
     item.marquer_depose(user)
     item.status = _vault_doc_status(doc, item.document_type_required)
     db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.post("/{project_id}/checklist/{item_id}/fiche", response_model=ChecklistItemResponse)
+@limiter.limit("10/minute")
+def joindre_une_fiche(
+    request: Request,
+    project_id: str,
+    item_id: str,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Joint à cette ligne la fiche PDF de « Mon entreprise » qui y répond (effectifs, matériel, chiffre d'affaires, chantiers).
+    Elle est rangée au coffre-fort ; déjà fabriquée et le profil inchangé, la même ressert. 409 : le profil ne dit rien du sujet."""
+    org_id = user.organization_id
+    _get_project_or_404(project_id, org_id, db)
+    item = _get_checklist_item_or_404(item_id, project_id, db)
+    fiche = fiches_jointes.FICHES.get(item.document_type_required) if item.source_kind == "vault" else None
+    if fiche is None:
+        raise HTTPException(status_code=400, detail="Aucune fiche de Mon entreprise ne répond à cette pièce : joignez votre fichier.")
+    matiere = preparer(db, db.get(Organization, org_id), fiche.rubrique)
+    if not fiche.repond(matiere.donnees):
+        raise HTTPException(status_code=409, detail=fiche.a_completer)
+    document = fiches_jointes.fiche_a_jour(db, org_id, fiche, matiere)
+    if document is None:
+        rendre_connexion(db)
+        try:
+            pdf, _ = fiches_rendu.fabriquer("pdf", *matiere)
+        except PdfConversionError as exc:
+            raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": str(exc.retry_apres_s)})
+        stockage.verifier_avant_depot(db, org_id, octets=len(pdf))
+        rendre_connexion(db)
+        document = fiches_jointes.ranger(org_id, fiche, matiere, pdf)
+        db.add(document)
+        db.flush()
+    item = _get_checklist_item_or_404(item_id, project_id, db)      # la liste a pu être refaite pendant la conversion
+    fiches_jointes.joindre(db, project_id, item, document, matiere.donnees, user)
+    db.commit()
+    log_action(db, user, "vault.fiche", target_type="document", target_id=document.id, extra={"rubrique": fiche.rubrique})
     db.refresh(item)
     return item
 

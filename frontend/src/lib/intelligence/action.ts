@@ -2,7 +2,7 @@
 // Règle : parmi les AO en cours, celui dont la date de remise est la plus proche (et pas encore passée)
 // et dont une étape reste à faire ; sans date, après les AO datés ; date passée, en dernier.
 import { avancementAO, echeanceAO, etatEcheance, type Echeance } from '@/lib/echeance'
-import { heureCourteParis, jourSemaineParis } from '@/lib/remiseParis'
+import { heureCourteParis, jourSemaineParis, momentParis } from '@/lib/remiseParis'
 import { etatAO } from '@/lib/etatAO'
 import { lotUniqueDuDossier } from '@/lib/lotUnique'
 import { nomDesLots } from '@/lib/lotsSuivis'
@@ -112,10 +112,10 @@ export function libelleRemise(e: Echeance): string {
   }
 }
 
-/** « Mercredi 28 octobre, 12 h » ; null sans date. */
-export function quandRemise(p: Project, e: Echeance = etatEcheance(echeanceAO(p))): string | null {
+/** « Mercredi 28 octobre, 12 h » ; avec l'année pour une remise passée, qui peut dater ; null sans date. */
+export function quandRemise(p: Project, { annee = false, echeance: e = etatEcheance(echeanceAO(p)) }: { annee?: boolean; echeance?: Echeance } = {}): string | null {
   if (!e.limite) return null
-  const base = jourLong(e.limite).replace(/^\w/, (c) => c.toUpperCase())
+  const base = (jourLong(e.limite) + (annee ? ` ${momentParis(e.limite).an}` : '')).replace(/^\w/, (c) => c.toUpperCase())
   return echeanceAO(p)?.heure ? `${base}, ${heureCourte(e.limite)}` : base
 }
 
@@ -131,7 +131,7 @@ export function ficheDepuisProjet(p: Project, maintenant: Date = new Date(), eti
     titre: p.name,
     meta: complement(p),
     statut: { ton: proche ? 'attention' : 'calme', texte: libelleRemise(e) },
-    quand: quandRemise(p, e),
+    quand: quandRemise(p, { echeance: e }),
     texte: texteEtape(p),
     cta: { libelle: verbeEtape(p), vers: lienEtape(p) },
     second: { libelle: 'Ouvrir l’AO', vers: `/projects/${p.id}` },

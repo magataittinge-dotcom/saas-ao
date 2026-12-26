@@ -82,6 +82,26 @@ def test_enregistrer_puis_valider(client, db_session, test_org):
     assert r.json()["parties"][0]["titre_modele"] == "Implantation géographique"
 
 
+def test_l_ao_dit_si_le_plan_du_lot_ouvert_est_valide(client, db_session, test_org):
+    """Le fil des étapes coche « Plan » dès la validation : le serveur range le plan et le mémoire derrière la même étape."""
+    _projet(db_session, test_org.id)
+    lu = lambda: client.get(f"/api/projects/{PID}").json()["plan_valide"]  # noqa: E731
+    assert lu() is False
+    corps = {"parties": [{"cle": p["cle"], "titre": p["titre"]} for p in client.get(URL).json()["parties"]]}
+    assert client.put(URL, json=corps).status_code == 200
+    assert lu() is False
+    assert client.post(f"{URL}/valider").status_code == 200
+    assert lu() is True
+    corps["parties"][0]["titre"] = "Notre implantation"     # changé : à valider de nouveau
+    assert client.put(URL, json=corps).status_code == 200
+    assert lu() is False
+    client.post(f"{URL}/valider")
+    db_session.get(Project, PID).selected_lot = "lot2"                            # un autre lot a son propre plan
+    db_session.commit()
+    assert lu() is False
+    assert [p["plan_valide"] for p in client.get("/api/projects").json()] == [None]
+
+
 def test_valider_sans_rien_enregistrer_valide_la_proposition(client, db_session, test_org):
     _projet(db_session, test_org.id)
     v = client.post(URL + "/valider")

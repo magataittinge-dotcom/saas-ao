@@ -176,7 +176,7 @@ def reference_dite(r: Any) -> dict[str, Any]:
 # ── Ce chantier ───────────────────────────────────────────────────────────────
 
 _CHANTIER = {
-    "nb_ouvriers": "ouvriers sur le chantier, chefs d'équipe compris",
+    "nb_ouvriers": "ouvriers sur le chantier, chefs d'équipe compris, chef de chantier et conducteur de travaux en plus",
     "delai": "délai",
     "chef_chantier_nom": "chef de chantier",
     "chef_chantier_qualification": "qualification du chef de chantier",
@@ -187,11 +187,16 @@ _CHANTIER = {
 }
 
 
+INFORMATIONS = "informations"      # clé, dans les variables du mémoire, des réponses données depuis la relecture (services/informations_memoire.py)
+
+
 def chantier_dit(variables: dict[str, Any]) -> dict[str, Any]:
     """Les réponses données à l'étape « Rédiger », et les semaines de chaque phase, celles du planning que le mémoire porte en dessin."""
     dit = {nom: variables[cle] for cle, nom in _CHANTIER.items() if variables.get(cle)}
     if visite := _jour(variables.get("visite_le")):
         dit["visite du site, avant l'offre"] = f"faite le {jour_en_lettres(visite)}"
+    if reponses := variables.get(INFORMATIONS):
+        dit["informations données pour ce mémoire"] = reponses
     if phases := phases_valides(variables.get("gantt_phases")):
         dit["phases du chantier"] = [f"{semaines(p)} : {p['nom']} ({accord(p['duree'], 'semaine', 'semaines')})" for p in phases]
     return dit

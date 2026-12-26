@@ -158,7 +158,7 @@ test('le rendu pose les classes sémantiques, sans mot négatif', () => {
   assert.ok(!html.includes('data-etat="a-couvrir"'), '« À joindre » n’est plus écrit en bleu d’action')
   for (const mot of ['À joindre', 'Prêt — valable jusqu’au 01/03/2027', 'Si concerné']) assert.ok(html.includes(mot), mot)
   assert.ok(html.includes('Attestation URSSAF : valable 6 mois (Code du travail, art. D8222-5)'))
-  assert.match(html.replace(/<[^>]+>/g, ''), /Lu dans le règlement de la consultation \(RC\) : « Le cas échéant/)
+  assert.match(html.replace(/<[^>]+>/g, ''), /Lu dans le dossier\s: «\sLe cas échéant/)
   assert.ok(!/À fournir|Expiré|manquant|incomplet|absent/i.test(html.replace(/class="[^"]*"/g, '')))
 })
 

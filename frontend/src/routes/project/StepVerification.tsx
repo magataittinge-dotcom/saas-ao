@@ -105,6 +105,14 @@ export default function StepVerification({ project }: Props) {
     await refresh()
   }
 
+  // « Choisir » → la fiche de « Mon entreprise » qui répond à cette pièce : le serveur la fabrique, la range au coffre-fort et la joint.
+  const handleJoindreFiche = async () => {
+    if (!pickerItem) return
+    await api.post(`/projects/${project.id}/checklist/${pickerItem.id}/fiche`)
+    void relireCoffre(queryClient)
+    await refresh()
+  }
+
   // « Choisir » → un NOUVEAU fichier pour cette pièce : il entre au coffre-fort (avec le type de la pièce), puis se rattache à
   // la ligne. Si le rattachement échoue, il est déjà dans la liste du dialogue : il se choisit, sans second dépôt.
   const handleUploadNewVaultDoc = async (file: File) => {
@@ -235,6 +243,7 @@ export default function StepVerification({ project }: Props) {
               onClose={() => setPickerItem(null)}
               onLink={handleLinkVaultDoc}
               onUploadNew={handleUploadNewVaultDoc}
+              onJoindreFiche={handleJoindreFiche}
             />
           )}
         </GabaritEtape>

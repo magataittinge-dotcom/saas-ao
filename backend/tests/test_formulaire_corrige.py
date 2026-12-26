@@ -349,6 +349,26 @@ def test_un_formulaire_se_range_d_apres_sa_ligne(client, ao, type_, dossier):
     assert [n.split("/")[0] for n in noms if n.endswith("rempli.pdf")] == [dossier]
 
 
+@pytest.mark.parametrize("type_, categorie, dossier", [
+    ("autre", "offre", "02_Offre/Plans.pdf"), ("moyens_materiels", "offre", "02_Offre/Plans.pdf"), ("dc4_template", "offre", "02_Offre/Plans.pdf"),
+    ("autre", "candidature", "01_Candidature/01_Plans.pdf"), ("autre", None, "01_Candidature/01_Plans.pdf"),
+    # qui est l'entreprise reste la candidature, le prix reste l'offre, quoi qu'en dise le passage
+    ("kbis", "offre", "01_Candidature/01_Plans.pdf"), ("dc1_template", "offre", "01_Candidature/01_Plans.pdf"),
+    ("dqe_template", "candidature", "02_Offre/Plans.pdf"),
+])
+def test_une_piece_se_range_ou_le_reglement_la_demande(client, ao, test_org, tmp_path, type_, categorie, dossier):
+    """Des plans et une notice de sécurité demandés avec l'offre partaient dans la candidature."""
+    ao.query(ChecklistItem).delete()
+    (tmp_path / "plans.pdf").write_bytes(b"%PDF-1.4")
+    ao.add(Document(id="plans", organization_id=test_org.id, type="autre", category="autres", status="valid", file_name="Plans.pdf", file_url="/uploads/plans.pdf"))
+    if categorie:
+        _demander(ao, "exigence", "Des plans d'ensemble et de détail explicitant les offres.", categorie)
+    ao.add(ChecklistItem(id="seule", project_id=AO, document_type_required=type_, source_kind="vault", status="present", document_group="fournir",
+                         linked_document_id="plans", source_exigence_id=categorie and "exigence"))
+    ao.commit()
+    assert _zip(client)[0] == [dossier]
+
+
 def test_les_pieces_sont_numerotees_dans_l_ordre_du_reglement(client, ao, test_org):
     """Les formulaires remplis suivaient toutes les pièces du coffre, dans un ordre que rien ne fixait."""
     _demander(ao, "dc2", "Compléter le formulaire DC2", "candidature", rang=8)
