@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Iterator, List, Optional, Tuple, Union
 
 from services.journaux import motif
+from services.mots_coupes import recoller
 from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_document
 
 from services.garde_archives import controler_archive_office, controler_tableur
@@ -183,7 +184,7 @@ class DocumentProcessor:
                 on_pages(lu.pages)   # une entrée par page, vides comprises (numéros exacts)
             except Exception:
                 pass  # le cache de l'ancrage ne casse jamais l'extraction
-        return "\n\n".join(t for t in lu.pages if t), lu.total, lu.illisibles
+        return recoller("\n\n".join(t for t in lu.pages if t)), lu.total, lu.illisibles
 
     def _extract_xls_biff(self, content: Source) -> Tuple[str, Optional[str]]:
         """Vieux format Excel (BIFF, avant 2007) — xlrd (audit risque #1 :

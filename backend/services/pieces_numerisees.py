@@ -4,6 +4,7 @@ copie où il se lit, et ce que le client en apprend.
 La copie lisible se range à côté du fichier déposé et tient lieu d'aperçu (`project_documents.pdf_preview_url`) : c'est elle que
 l'analyse lit, cite et surligne. Le fichier déposé, lui, part tel quel dans le dossier de réponse."""
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -71,7 +72,7 @@ def lire(chemin: Path, nom: str, type_: str, deja: Lue, numerisees: list[int], e
         texte, pages, dit = extraire(copie) if reconnues.lues else ("", None, None)
         if not texte.strip():
             return sinon
-        return Lue(texte, pages, _avertissement(deja.pages or 1, numerisees, reconnues, type_) or dit, copie)
+        return Lue(puces_reconnues(texte), pages, _avertissement(deja.pages or 1, numerisees, reconnues, type_) or dit, copie)
 
     sans_elles = deja._replace(avertissement=deja.avertissement or _avertissement(deja.pages or 1, numerisees, None, type_))
     gardes = _de_garde(numerisees)
@@ -84,6 +85,16 @@ def lire(chemin: Path, nom: str, type_: str, deja: Lue, numerisees: list[int], e
     if lue.copie is None:
         copie.unlink(missing_ok=True)
     return lue
+
+
+_PUCE_MAL_LUE = re.compile(r"^(?:[°+][<>]?|e(?=[ \t]))[ \t_]*(?=[^\W\d_])", re.MULTILINE)
+_TIRET_MAL_LU = re.compile(r"^-[ \t]*_[ \t_]*(?=\w)", re.MULTILINE)
+
+
+def puces_reconnues(texte: str) -> str:
+    """La reconnaissance lit une puce ronde « e », « ° » ou « + » : « e Un acte de sous-traitance », « + _ Attestation de visite » prolongeaient
+    la ligne d'avant, et le plan du mémoire avec elle."""
+    return _TIRET_MAL_LU.sub("- ", _PUCE_MAL_LUE.sub("• ", texte))
 
 
 def detail(avertissement: str) -> Optional[str]:

@@ -97,10 +97,12 @@ def test_un_plan_plus_grand_qu_un_a3_ne_se_reconnait_pas():
 
 def test_un_reglement_scanne_se_lit_dans_sa_copie_et_garde_son_fichier(client, db_session, test_org, disque, tesseract):
     _ao(db_session, test_org.id)
+    tesseract.textes[2] = f"{REGLEMENT}\n+ _ Attestation de visite"
     scan = pdf_numerise([LONGUE, LONGUE])
     _deposer(client, "RC.pdf", scan)
     piece = _lue(db_session)
     assert piece.extracted_text.count("REGLEMENT DE LA CONSULTATION") == 2 and piece.page_count == 2
+    assert "\n• Attestation de visite" in piece.extracted_text
     assert (disque / piece.file_url.removeprefix("/uploads/")).read_bytes() == scan
     assert piece.pdf_preview_url == piece.file_url.replace(".pdf", ".lu.pdf") and (disque / piece.pdf_preview_url.removeprefix("/uploads/")).exists()
     assert _dit(client) == ([], [{"file_name": "RC.pdf", "detail": None}])
