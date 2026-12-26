@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, BeforeValidator, Field, computed_field, field_serializer, field_validator
 
 from schemas.marche import Texte, texte
-from services.pieces_demandees import piece_lue
+from services.pieces_demandees import modele_de_l_acheteur, piece_lue
 
 # Anciennes notes du logiciel dans le nom d'une pièce : « Pouvoir (2 exigences du RC regroupées) », « Mémoire technique —
 # généré par Synorix à l'étape Mémoire » (puis « — rédigé par Synorix à l'étape Rédiger »). Le serveur ne les écrit plus
@@ -119,6 +119,12 @@ class ChecklistItemResponse(BaseModel):
         checklist_matcher.lire_obligation)."""
         from services.ai.checklist_matcher import lire_obligation
         return lire_obligation(self)
+
+    @computed_field
+    @property
+    def modele_acheteur(self) -> bool:
+        """Le règlement impose le modèle de l'acheteur : le formulaire national ne se propose pas à sa place."""
+        return self.source_kind == "dce_template" and modele_de_l_acheteur(self.source_in_rc)
 
     @computed_field
     @property

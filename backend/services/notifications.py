@@ -35,6 +35,7 @@ _RELANCE_DAYS = 30
 RELANCE_30J = "relance_30j"      # une seule par AO : sa dedup_key, « relance_30j:<id de l'AO> », le retient
 _TITRE_MAX = 255                 # notifications.titre
 _NOM_MAX = 120
+_ECRANS = {"analysis_ready": "/analysis", "analysis_stopped": "/analysis", "memoire_ready": "/memoire", "memoire_stopped": "/memoire"}
 
 
 # ─── Email ────────────────────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ def _send_email(to: List[str], subject: str, body: str) -> None:
 def lien_de(type: str, project_id: Optional[str]) -> Optional[str]:
     """La page de l'appli où mène une notification, dans la cloche et dans l'e-mail ; None : elle ne mène nulle part."""
     if project_id:
-        return f"/projects/{project_id}" + {"analysis_ready": "/analysis", "memoire_ready": "/memoire"}.get(type, "")
+        return f"/projects/{project_id}" + _ECRANS.get(type, "")
     return {"doc_expiring": "/vault", "export_donnees": "/settings"}.get(type)
 
 
@@ -136,6 +137,17 @@ def emettre(db: Session, organization_id: str, type: str, **contenu) -> bool:
     except Exception as exc:
         logger.error("ALERTE notifications : « %s » non émise (org=%s, %s)", type, organization_id, motif(exc))
         return False
+
+
+def prevenir_arret(db: Session, project: Project, *, redaction: bool, pourquoi: str) -> None:
+    """L'analyse ou la rédaction s'est arrêtée avant la fin. L'écran disait « Vous pouvez quitter cette page » : le client parti l'apprend
+    comme il aurait appris qu'elle était finie."""
+    if project.deleted_at is not None:
+        return
+    quoi, type_ = ("La rédaction du mémoire", "memoire_stopped") if redaction else ("L'analyse du dossier", "analysis_stopped")
+    emettre(db, project.organization_id, type_, project_id=project.id,
+            titre=f"{'Rédaction' if redaction else 'Analyse'} à relancer — {nom_court(project.name)}",
+            corps=f"{quoi} de l'appel d'offres « {project.name} » s'est arrêtée avant la fin. {pourquoi}")
 
 
 # ─── Scan quotidien ───────────────────────────────────────────────────────────

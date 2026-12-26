@@ -20,6 +20,7 @@ export interface CriticalFieldsPayload {
     criteres: Field<CritereJugement[]>
     penalites: Field<{ retard: string | null; plafond: string | null }>
     delai_execution: Field<string>
+    validite_offres?: Field<string>
   }
 }
 

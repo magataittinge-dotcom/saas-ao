@@ -30,3 +30,16 @@ def test_dossier_sans_lots_ou_jamais_lu_aucun_lot_analyse():
     assert ProjectResponse.model_validate(_projet(None)).model_dump()["lots_analyses"] == []
     assert ProjectResponse.model_validate(_projet({"_all": {}})).model_dump()["lots_analyses"] == [], \
         "le dossier entier (« _all ») n'est pas un lot à rouvrir"
+
+
+def test_le_dossier_est_lu_des_que_le_lot_ouvert_est_analyse():
+    """Rédiger sans avoir répondu à « Décider » (statut « En cours », étape 3 non cochée) affichait « Le dossier n’a pas encore été
+    analysé » pendant toute la rédaction : l'écran le devinait à l'étape et au statut."""
+    def lu(champs, **etat):
+        return ProjectResponse.model_validate(SimpleNamespace(**{**vars(_projet(champs)), **etat})).model_dump()["dossier_lu"]
+    en_redaction = {"status": "en_cours", "current_step": 3, "completed_steps": {"1": True, "2": True}}
+    assert lu({"lot01": {}}, **en_redaction) is True
+    assert lu({"lot02": {}}, **en_redaction) is False, "un autre lot a été analysé, pas celui qui est ouvert"
+    assert lu(None, current_step=6) is False, "aller plus loin dans le parcours n'est pas avoir analysé"
+    for rangement in ({"_all": {}}, {"all": {}}):
+        assert lu(rangement, selected_lot=None, **en_redaction) is True, "le dossier entier"

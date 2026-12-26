@@ -26,6 +26,7 @@ from functools import lru_cache
 from typing import List, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
+from services.version_de_piece import recentes_d_abord
 
 _MONTHS_FR = {
     "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
@@ -154,9 +155,9 @@ def _position_d_origine(text: str, k: int) -> int:
 
 def textes_normalises(docs: Iterable, doc_types: Iterable[str]) -> Iterator[tuple]:
     """(pièce, son texte, le même en minuscules sans accents) pour chaque pièce lue, seule ou réunie à d'autres, dans l'ordre de `doc_types` :
-    le CCAP fixe les pénalités, le règlement les critères, quel que soit celui qu'on a déposé en premier."""
+    le CCAP fixe les pénalités, le règlement les critères, quel que soit celui qu'on a déposé en premier ; de deux règlements, le plus récent."""
     ordre = list(dict.fromkeys(type_ for piece in doc_types for type_ in types_portant(piece)))
-    for doc in sorted((d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
+    for doc in sorted(recentes_d_abord(d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
         text = getattr(doc, "extracted_text", None) or ""
         if text and not text.startswith(TEXTE_PROVISOIRE):
             yield doc, text, _strip_accents(text.lower())
@@ -246,6 +247,19 @@ def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
             or _find_in_docs(docs, re.compile(r"delai\s+d\W{0,2}execution[^.]{0,120}?\b(?:mois|semaines?|jours?)\b"), _PIECES_DU_DELAI)[1])
 
 
+def _validite_des_offres(docs: List, jours) -> dict:
+    """La durée de validité telle que le règlement l'écrit (« 6 mois », « 120 (cent vingt) jours ») : l'IA la rend en jours, un nombre
+    que le candidat ne retrouve pas dans la pièce. Non retrouvée : la durée de l'IA, sans source."""
+    if not isinstance(jours, int) or isinstance(jours, bool) or jours <= 0:
+        return _field(None)
+    durees = rf"\b0?{jours}\b\s*(?:\([^)\n]{{1,30}}\)\s*)?jours?\b"
+    if jours % 30 == 0:
+        durees += rf"|\b0?{jours // 30}\b\s*(?:\([^)\n]{{1,30}}\)\s*)?mois\b"
+    m, source = _find_in_docs(docs, re.compile(rf"(?:\bvalidite\b[^.]{{0,40}}\boffres?\b|\boffres?\b[^.]{{0,60}}\bvalid(?:ite|es?)\b)[^.]{{0,120}}?({durees})"),
+                              ("rc", "AE", "ccap"))
+    return _field(m and re.sub(r"\s*\([^)]*\)\s*|\s+", " ", m[1]).lstrip("0") or f"{jours} jours", source)
+
+
 def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None) -> dict:
     """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
     valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs."""
@@ -319,7 +333,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     lu = additifs.date_des_questions(infos)
     if lu is None:
         pieces = [(d.file_name, getattr(d, "extracted_text", None) or "")
-                  for d in sorted(docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc") else 1)
+                  for d in sorted(recentes_d_abord(docs), key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc") else 1)
                   if (getattr(d, "type", "") or "") in types_portant("rc", "ccap")]
         lu = date_questions.trouver_date_questions(pieces, parse_french_date((remise_value or {}).get("date") or ""), dite)
     if lu["statut"] == "trouvee" and lu["regle"] != "reponse_acheteur":       # la date de réponse de l'acheteur n'est pas celle des questions
@@ -347,6 +361,11 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     delai_value = infos.get("duree_marche") or None
     delai_source = additifs.source(infos, "duree_marche") or (_source_du_delai(docs, delai_value) if delai_value else None)
 
+    # ── Validité des offres : dans l'unité du règlement ──────────────────────
+    validite = _validite_des_offres(docs, infos.get("validite_offres_jours"))
+    if validite["value"] and (d_un_additif := additifs.source(infos, "validite_offres_jours")):
+        validite = _field(f"{infos['validite_offres_jours']} jours", d_un_additif)
+
     return {
         "date_limite_remise": _field(remise_value, remise_source),
         "date_limite_questions": _field(questions_value, questions_source),
@@ -354,4 +373,5 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "criteres": _field(criteres_value, criteres_source),
         "penalites": _field(penalites_value, penalites_source),
         "delai_execution": _field(delai_value, delai_source),
+        "validite_offres": validite,
     }

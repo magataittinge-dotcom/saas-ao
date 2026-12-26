@@ -508,7 +508,7 @@ def test_une_piece_remplacee_le_passage_se_retrouve_dans_la_nouvelle(client, db_
     db_session.commit()
     assert client.post("/api/projects/p-src/documents/remplacer", json={"remplacements": [{"ancienne": "d-src", "nouvelle": "d-new"}]}).status_code == 204
     lu = client.get("/api/sources/e1").json()
-    assert (lu["doc_id"], lu["niveau"], lu["page"], lu["document"]["nom"]) == ("d-new", "passage", 3, "cctp.pdf")
+    assert (lu["doc_id"], lu["niveau"], lu["page"], lu["document"]["nom"]) == ("d-new", "passage", 3, "cctp corrigé.pdf")
     assert client.get("/api/sources/e2").json()["niveau"] == "page", "sa phrase n'y est plus : seule la page citée reste"
     assert client.delete("/api/projects/p-src/documents/d-new").status_code == 204
     lu = client.get("/api/sources/e1").json()

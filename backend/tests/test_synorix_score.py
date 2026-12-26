@@ -19,9 +19,11 @@ class _Req:
 
 
 class _VaultDoc:
-    def __init__(self, doc_type, status="valid"):
+    def __init__(self, doc_type, status="valid", file_name=None):
         self.type = doc_type
         self.status = status
+        self.id = f"doc-{doc_type}"
+        self.file_name = file_name or f"{doc_type} 2112.pdf"
 
 
 class _Cfg:

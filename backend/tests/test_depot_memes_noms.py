@@ -340,7 +340,7 @@ def test_la_liste_des_pieces_suit_la_nouvelle(monde):  # noqa: F811
     projets.replace_project_documents.__wrapped__(
         None, AO, projets.PiecesARemplacer(remplacements=[{"ancienne": "p-dc1", "nouvelle": "p-dc1-v2"}]), user=utilisateur, db=db)
     assert _ligne(db).template_project_doc_id == "p-dc1-v2"
-    assert [d.file_name for d in db.query(ProjectDocument).filter_by(project_id=AO)] == ["p-dc1.docx"]
+    assert [d.file_name for d in db.query(ProjectDocument).filter_by(project_id=AO)] == ["p-dc1-v2.docx"]       # son nom dit sa version
     assert sorted(p.name for p in racine.rglob("*") if p.is_file()) == ["p-dc1-v2.docx", "p-dc1-v2.pdf"]
 
 

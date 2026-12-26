@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { dateFr, noteValidite, signatureAConfirmer, statutDocument, statutPiece } from '@/lib/statutPiece'
-import { comptesDetailles, comptesDuDossier, phraseComptesUtiles, premierReste } from '@/lib/resumePieces'
+import { comptesDetailles, comptesDuDossier, etatDeStatut, phraseComptesUtiles, phrasePiecesAutres, phraseResumePieces, premierReste } from '@/lib/resumePieces'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import { FileCard } from '@/components/common/FileCard'
 import type { ChecklistItem, Document } from '@/types'
@@ -81,6 +81,28 @@ test('les comptes d’un dossier : sa liste entière, les tableaux de prix à pa
   assert.equal(premierReste(rien, { aRemplir: 0, aRelire: 0 }), null)
 })
 
+test('prête sans être demandée au dépôt : elle le dit, et ne compte pas parmi les pièces du dépôt', () => {
+  // Sur un vrai règlement qui ne demande qu'une déclaration, l'écran disait « 6 pièces prêtes sur 7 pièces demandées au dépôt ».
+  const prete = { status: 'present', jointe: true, valable_jusqu_au: '2027-01-31' }
+  assert.equal(statutPiece({ ...prete, phase: 'attribution' }).texte, 'Prêt pour l’attribution — valable jusqu’au 31/01/2027')
+  assert.equal(statutPiece({ ...prete, obligation: 'facultatif' }).texte, 'Prêt — valable jusqu’au 31/01/2027')
+  assert.equal(etatDeStatut(statutPiece({ ...prete, phase: 'attribution' })).etat, 'pret', 'le même signe que les autres pièces prêtes')
+  const pieces = [{ status: 'manquant' }, { ...prete, phase: 'attribution' }, { ...prete, phase: 'attribution' }, { ...prete, obligation: 'facultatif' }, { status: 'manquant', phase: 'attribution' }]
+  const c = comptesDetailles(pieces, null)
+  assert.deepEqual([c.total, c.pretes, c.aJoindre, c.autres, c.autresPretes], [1, 0, 1, 4, 3])
+  assert.equal(phraseResumePieces(c), '1 pièce demandée au dépôt, à joindre · 4 facultatives ou pour l’attribution, dont 3 déjà prêtes.')
+  assert.equal(phrasePiecesAutres({ autres: 1, autresPretes: 1 }), '1 facultative ou pour l’attribution, déjà prête')
+  assert.equal(phrasePiecesAutres({ autres: 2, autresPretes: 1 }), '2 facultatives ou pour l’attribution, dont 1 déjà prête')
+})
+
+test('une pièce trouvée au coffre-fort pour l’attribution dit pourquoi elle n’est pas prête, et sa date se donne d’ici', () => {
+  const p = { phase: 'attribution', jointe: true }
+  assert.deepEqual((({ code, texte, action }) => ({ code, texte, action }))(statutPiece({ ...p, status: 'warning' })),
+    { code: 'attribution', texte: 'Pour l’attribution — date de validité à confirmer', action: false })
+  assert.equal(statutPiece({ ...p, status: 'expire', jointe: false }).texte, 'Pour l’attribution — à renouveler')
+  assert.equal(statutPiece({ ...p, status: 'present', valable_jusqu_au: '2026-11-10' }, '2026-11-20').texte, 'Pour l’attribution — à renouveler avant le dépôt')
+})
+
 test('une signature demandée se confirme : la pièce est dans le dossier, elle n’est pas « Prête » pour autant', () => {
   const p = { status: 'present', jointe: true, signature_required: true, signature_confirmed: false }
   assert.deepEqual((({ code, texte, action }) => ({ code, texte, action }))(statutPiece(p)), { code: 'a-signer', texte: 'Signature à confirmer', action: true })
@@ -115,7 +137,7 @@ test('le compte : chaque pièce demandée dans une seule case, ce qui se compte 
     { status: 'non_applicable' },
   ]
   const c = comptesDetailles(pieces, null)
-  assert.deepEqual(c, { pretes: 2, aJoindre: 1, aRenouveler: 1, perimees: 1, aConfirmer: 2, aRelire: 0, total: 6, autres: 3 })
+  assert.deepEqual(c, { pretes: 2, aJoindre: 1, aRenouveler: 1, perimees: 1, aConfirmer: 2, aRelire: 0, total: 6, autres: 3, autresPretes: 0 })
   assert.equal(phraseComptesUtiles(c), '2 prêtes · 1 à joindre · 1 à renouveler · 2 à confirmer')
 })
 

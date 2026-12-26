@@ -334,6 +334,21 @@ def test_la_lecture_filtre_les_points_deja_enregistres_sans_reecrire_la_base(cli
     assert len(next(x for x in liste if x["id"] == PID)["infos_marche"]["points_a_eclaircir"]) == 1
 
 
+def test_la_question_d_un_autre_lot_attend_qu_on_l_ouvre(client, db_session, test_org):
+    lot2 = {**Q1, "question": "Pourriez-vous préciser, pour le lot 2, le niveau de la qualification demandée ?"}
+    _projet(db_session, test_org.id, infos={"points_a_eclaircir": [lot2, Q1]})
+    p = db_session.get(Project, PID)
+    p.lots_detectes = [{"id": "lot1", "nom": "Lot 1 — Gros œuvre"}, {"id": "lot2", "nom": "Lot 2 — Façades"}]
+    db_session.commit()
+
+    def posees():
+        return [x["question"] for x in client.get(f"/api/projects/{PID}").json()["infos_marche"]["points_a_eclaircir"]]
+    assert posees() == [Q1["question"]]
+    p.selected_lot = "lot2"
+    db_session.commit()
+    assert posees() == [lot2["question"], Q1["question"]]
+
+
 def test_la_lecture_d_une_analyse_ancienne_sans_points_ne_change_rien(client, db_session, test_org):
     _projet(db_session, test_org.id, infos={"objet": "AO inventé"})
     assert client.get(f"/api/projects/{PID}").json()["infos_marche"] == {"objet": "AO inventé"}

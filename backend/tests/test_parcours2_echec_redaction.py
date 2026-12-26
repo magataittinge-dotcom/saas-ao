@@ -7,6 +7,7 @@ from datetime import date
 
 def test_l_echec_de_la_redaction_dit_que_rien_n_est_decompte(client, db_session, test_org, test_user, monkeypatch, caplog):
     import routers.memoire as mm
+    from models.notification import Notification
     from models.project import Project
     from models.quota_consumption import QuotaConsumption
 
@@ -27,4 +28,6 @@ def test_l_echec_de_la_redaction_dit_que_rien_n_est_decompte(client, db_session,
     assert "Rien n’a été décompté" in mm.MSG_ECHEC_REDACTION
     assert "génération" not in mm.MSG_ECHEC_REDACTION and "Connection" not in p.processing_detail
     assert p.current_step == 5, "jamais de recul d'étape"
+    prevenu = db_session.query(Notification).filter_by(type="memoire_stopped", project_id=p.id).one()      # le client avait pu quitter la page
+    assert prevenu.titre == "Rédaction à relancer — AO inventé" and "Rien n'a été décompté" in prevenu.corps and "Connection" not in prevenu.corps
     assert db_session.query(QuotaConsumption).filter(QuotaConsumption.kind == "memoire").count() == 0

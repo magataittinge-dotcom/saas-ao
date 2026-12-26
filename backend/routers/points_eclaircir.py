@@ -1,6 +1,8 @@
 """Étape « Décider » : date limite des questions et « Points à éclaircir » (questions à poser à l'acheteur).
 
 - GET  /{project_id}/date-limite-questions : lecture du RC sans IA (0 €), calculée quand elle est relative à la remise.
+- GET  /{project_id}/pieces-annoncees      : les pièces que le règlement annonce et que le dépôt n'a pas, sans IA (services/pieces_annoncees.py),
+  avec la question à poser ; relu à chaque visite, la pièce déposée ensuite l'efface.
 - POST /{project_id}/points-a-eclaircir    : « Préparer les questions » pour un AO déjà analysé — le modèle de la passe 1 sur les seuls
   passages utiles (RC, CCAP, CCTP du lot), résultat ENREGISTRÉ dans `infos_marche` (clé `points_a_eclaircir`, pas de migration).
   Ne décompte AUCUNE unité ; plafonné par minute et par organisation sur 24 h ; un seul appel à la fois par projet.
@@ -14,12 +16,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, rendre_connexion
 from models.project import Project, ProjectDocument, types_portant
 from models.user import User
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services import activite_ao, additifs, couts_ia, jetons, plafonds_ia, points_eclaircir as pe
+from services import activite_ao, additifs, couts_ia, jetons, pieces_annoncees, plafonds_ia, points_eclaircir as pe
 from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
@@ -97,6 +99,19 @@ def date_limite_questions(project_id: str, user: User = Depends(get_auth_user), 
     """Date limite des questions lue dans le RC (sans IA), avec sa source ; « À vérifier dans le RC » sinon."""
     project = _get_project_or_404(project_id, user.organization_id, db)
     return {**lire_date_questions(db, project), "rappel": RAPPEL_REGLE}
+
+
+@router.get("/{project_id}/pieces-annoncees")
+@limiter.limit("60/minute")
+def lire_pieces_annoncees(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Ce que le règlement annonce dans le dossier de consultation et que Synorix ne reconnaît pas parmi les fichiers déposés."""
+    _get_project_or_404(project_id, user.organization_id, db)
+    pieces = pieces_recues(db, project_id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.uploaded_at, ProjectDocument.extracted_text).all()
+    rendre_connexion(db)         # le texte est lu : la recherche n'attend plus la base
+    lues = pieces_annoncees.absentes(pieces)
+    if lues is None:
+        return {"document": None, "page": None, "pieces": [], "question": None}
+    return {"document": lues.document, "page": lues.page, "pieces": [p.nom for p in lues.pieces], "question": pieces_annoncees.question(lues)}
 
 
 @router.post("/{project_id}/points-a-eclaircir", dependencies=[Depends(exiger_budget_ia)])

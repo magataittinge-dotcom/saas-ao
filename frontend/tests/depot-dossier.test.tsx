@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BandeResume } from '@/components/etape'
-import { avisSansReglement, cartesDepot, estAClasser, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import { avisSansReglement, cartesDepot, estAClasser, questionsEnAttente, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
 import StepUpload from '@/routes/project/StepUpload'
 import type { ProjectDocument } from '@/types'
 import { ecran } from './outils/ecran'
@@ -80,6 +80,19 @@ const piece = (file_name: string, type: ProjectDocument['type'], en_lecture = fa
 })
 const depot = (...documents: ProjectDocument[]) => ecran(<ClerkProvider publishableKey={CLE}><StepUpload project={projet('ao1')} /></ClerkProvider>, [[['project-documents', 'ao1'], documents]])
 
+test('« Remplacer l’ancienne pièce ? », quittée sans réponse, attend le retour sur l’écran', () => {
+  const pieces = [piece('RC.pdf', 'rc'), piece('RC modifié.pdf', 'rc')]
+  const question = /Remplacer l’ancienne pièce\s\?/
+  assert.doesNotMatch(depot(...pieces), question)
+  questionsEnAttente.set('ao1', [{ ancienne: 'RC.pdf', nouvelle: 'RC modifié.pdf' }])
+  try {
+    assert.match(depot(...pieces), question)
+    assert.doesNotMatch(depot(pieces[1]), question)     // l'ancienne a été supprimée entre-temps
+  } finally {
+    questionsEnAttente.delete('ao1')
+  }
+})
+
 test('une pièce que Synorix ouvre encore n’est pas à classer, sauf si le client veut dire lui-même ce qu’elle est', () => {
   assert.deepEqual([piece('a', 'autre', true), piece('b', 'autre'), piece('c', 'cctp', true)].map((d) => [estAClasser(d), reconnueComme(d)]),
     [[false, 'Synorix ouvre ce fichier…'], [true, 'Autre'], [false, 'Clauses techniques (CCTP)']])
@@ -102,6 +115,17 @@ test('un avis de publicité sans règlement : l’écran propose de le prendre p
   assert.doesNotMatch(html, /à classer/)
   assert.doesNotMatch(depot(cctp, avis, piece('RC.pdf', 'rc')), /n’a pas de règlement/)
   assert.match(sansCommentaires(lire('src/routes/project/StepUpload.tsx')), /changerType\(avis, 'rc'\)/)
+})
+
+test('les pièces que le règlement annonce et que Synorix ne reconnaît pas se disent dès le dépôt, une fois tout ouvert', () => {
+  const ouvrir = (pieces: string[], ...documents: ProjectDocument[]) => ecran(<ClerkProvider publishableKey={CLE}><StepUpload project={projet('ao1')} /></ClerkProvider>,
+    [[['project-documents', 'ao1'], documents], [['pieces-annoncees', 'ao1'], { document: 'RC.pdf', page: 6, pieces, question: null }]])
+  const rc = piece('RC.pdf', 'rc'), deux = ['le plan général de coordination (PGC)', 'le diagnostic plomb']
+  const html = ouvrir(deux, rc)
+  assert.match(html, /2 pièces annoncées par le règlement à retrouver/)
+  assert.match(html, /le plan général de coordination \(PGC\) et le diagnostic plomb \(liste du règlement, page\s6\)\. Cherchez-les sur/)
+  assert.match(ouvrir(deux.slice(1), rc), /1 pièce annoncée par le règlement à retrouver[\s\S]*Cherchez-la sur/)
+  for (const muet of [ouvrir([], rc), ouvrir(deux, rc, piece('Document1.pdf', 'autre', true))]) assert.doesNotMatch(muet, /à retrouver/)
 })
 
 test('ouverte et toujours inconnue, elle est à classer : l’écran dit ce qu’il en coûte de la laisser', () => {

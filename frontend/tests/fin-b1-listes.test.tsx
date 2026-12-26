@@ -68,7 +68,7 @@ test('Dépôt : des faits en une phrase, les fichiers à classer en tête, le ty
 })
 
 test('Pièces : une phrase de faits sans zéro, le nom sans la note du logiciel, « À joindre » en texte neutre', () => {
-  assert.equal(phraseResumePieces({ pretes: 0, aJoindre: 14, aRenouveler: 0, total: 14, autres: 1 }), '14 pièces demandées au dépôt, à joindre · 1 facultative ou pour l’attribution.')
+  assert.equal(phraseResumePieces({ pretes: 0, aJoindre: 14, aRenouveler: 0, total: 14, autres: 1, autresPretes: 0 }), '14 pièces demandées au dépôt, à joindre · 1 facultative ou pour l’attribution.')
   assert.equal(phraseResumePieces({ pretes: 3, aJoindre: 9, aRenouveler: 2, total: 14, autres: 0 }), '3 pièces prêtes sur 14 pièces demandées au dépôt · 2 à renouveler avant la remise.')
   assert.equal(phraseResumePieces({ pretes: 0, aJoindre: 2, aRenouveler: 0, aConfirmer: 1, total: 3, autres: 0 }), '3 pièces demandées au dépôt · 2 à joindre · 1 à confirmer.')
   assert.equal(phraseResumePieces({ pretes: 2, aJoindre: 0, aRenouveler: 0, total: 2, autres: 0 }), '2 pièces demandées au dépôt : toutes sont prêtes.')

@@ -54,7 +54,8 @@
 .statut-piece--a-confirmer,
 .statut-piece--a-signer,
 .statut-piece--a-relire { color: var(--piece-action); }
-.statut-piece--pret { color: var(--piece-pret); }
+.statut-piece--pret,
+.statut-piece--pret-en-plus { color: var(--piece-pret); }
 /* Une pièce dont la validité est déjà dépassée (statut « expire ») : rouge, avec le mot « À renouveler » et la date de fin. */
 .statut-piece--perimee { color: var(--piece-perimee); }
 .statut-piece--si-concerne,

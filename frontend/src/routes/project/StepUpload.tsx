@@ -29,16 +29,18 @@ import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
-import { avisSansReglement, estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
+import { avisSansReglement, estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, questionsEnAttente, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
 import { ZoneDepot, SUITE_DEPOT, TitreDepot } from '@/components/depot/ZoneDepot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import CarteLotUnique from '@/components/depot/CarteLotUnique'
 import EntreeFichier from '@/components/depot/EntreeFichier'
 import FichiersNonEnvoyes from '@/components/depot/FichiersNonEnvoyes'
+import PiecesARetrouver from '@/components/depot/PiecesARetrouver'
 import PiecesDeMemeNom from '@/components/depot/PiecesDeMemeNom'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
 import { useLotsDuDepot } from '@/hooks/useLotsDuDepot'
+import { usePiecesAnnoncees } from '@/hooks/usePiecesAnnoncees'
 
 const UPLOAD_STEPS: StepDescriptor[] = [
   { key: 'uploading',       label: 'Transfert du dossier',   estimated_s: 30 },
@@ -73,7 +75,8 @@ export default function StepUpload({ project }: Props) {
   const [vaultPrompts, setVaultPrompts] = useState<VaultSuggestion[]>([])
   // Un dossier redéposé : ce qui y était déjà à l'identique, et les pièces de même nom au contenu différent (une question chacune).
   const [dejaPresentes, setDejaPresentes] = useState<string[]>([])
-  const [remplacements, setRemplacements] = useState<Remplacement[]>([])
+  const [remplacements, setRemplacements] = useState<readonly Remplacement[]>(() => questionsEnAttente.get(project.id) ?? [])
+  useEffect(() => { questionsEnAttente.set(project.id, remplacements) }, [project.id, remplacements])
   // 1.13 — aucune perte en un clic : chaque suppression est confirmée, nommée
   const [aSupprimer, setASupprimer] = useState<{ tous: true } | { doc: ProjectDocument } | null>(null)
   const [suppression, setSuppression] = useState(false)
@@ -108,6 +111,7 @@ export default function StepUpload({ project }: Props) {
     refetchInterval: (q) => (phase === 'processing' || lectureServeur || q.state.data?.some((d) => d.en_lecture) ? 3000 : false),
   })
   const documents = useMemo(() => requeteDocuments.data ?? [], [requeteDocuments.data])
+  const annoncees = usePiecesAnnoncees(project.id, documents.length > 0)
 
   // Une pièce ajoutée, retirée ou retypée : le serveur oublie les lots trouvés et les cherchera de nouveau. Ce que les écrans
   // gardent de cet AO est périmé, et la liste de l'écran des lots, qui en part, ne doit pas s'y afficher avant la nouvelle.
@@ -609,6 +613,7 @@ export default function StepUpload({ project }: Props) {
                       Ajoutez-le si l’acheteur en a publié un. Sinon, «&nbsp;{avis.file_name}&nbsp;» peut en tenir lieu, s’il donne la date de remise, les critères et les pièces à fournir.
                     </Message>
                   )}
+                  {!lectureServeur && !aOuvrir && annoncees.isSuccess && <PiecesARetrouver annoncees={annoncees.data} />}
                   {erreurType && <Message ton="erreur" titre="Le type de ce fichier n’a pas changé" onFermer={() => setErreurType(null)}>{erreurType}</Message>}
                   <div {...getRootProps()} data-zone-depot="liste" className={cn('rounded-carte transition-shadow duration-survol ease-survol', isDragActive && 'ring-2 ring-accent-ring')}>
                     <EntreeFichier {...getInputProps()} />

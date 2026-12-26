@@ -80,7 +80,41 @@ def test_la_phrase_entiere_et_la_colonne_signature(extrait, phrase, signature):
 
 def test_une_phrase_trop_longue_part_de_l_extrait_et_se_coupe_a_un_mot():
     lue, _ = LecteurRc(RC).phrase("devra indiquer tous les sous-", 60)
-    assert lue.startswith("devra indiquer tous les sous-traitants") and lue.endswith("…") and len(lue) <= 60
+    assert lue.startswith("… devra indiquer tous les sous-traitants") and lue.endswith("…") and len(lue) <= 60
+
+
+LONG = """Preuve d'assurance
+couvrant la
+Responsabilité civile professionnelle
+
+En cas d'appui d'une filiale ou d'une maison mère, les capacités d'entreprises du même groupe ne pourront être prises en considération que si le candidat
+apporte la preuve qu'il en disposera pour l'exécution du marché (attestation
+sur l'honneur fournie par la société qui met les moyens à disposition).
+Une attestation d'assurance, en cours de validité,
+couvrant la responsabilité civile professionnelle
+
+Pour les personnes soumises à l'obligation d'assurance de responsabilité décennale prévue
+à l'article L241-1 du code des assurances, l'attestation d'assurance obligatoire, prévue à l'article L243-2 du même code, couvrant les
+activités correspondant à l'objet du marché."""
+
+
+def test_une_phrase_trop_longue_ne_commence_pas_en_son_milieu():
+    """« Lu dans le dossier : « à l'article L241-1 du code des assurances… » » : le début de la phrase manquait dès qu'elle était longue."""
+    def lue(extrait: str) -> str:
+        return LecteurRc(LONG).phrase(extrait, 250)[0]
+    decennale = lue("à l'article L241-1 du code des assurances, l'attestation")
+    assert decennale.startswith("Pour les personnes soumises à l'obligation") and "L241-1" in decennale and decennale.endswith("…") and len(decennale) <= 250
+    assert lue("prévue à l'article L243-2 du même code").startswith("… prévue à l'article L243-2 du même code, couvrant les activités")
+    assert lue("sur l'honneur fournie par la société qui met") == "attestation sur l'honneur fournie par la société qui met les moyens à disposition"
+    listes = ("Article 2.3 - Contenu du dossier\nLa décomposition du prix global et\nforfaitaire (DPGF)\n\nArticle 3.1 - Pièces de l'offre\n"
+              "La Décomposition du Prix Global et\nForfaitaire, datée")
+    lecteur = LecteurRc(listes)
+    assert lecteur.phrase("La Décomposition du Prix Global et", 180)[0] == "La Décomposition du Prix Global et Forfaitaire, datée"
+    assert lecteur.article_avant("La Décomposition du Prix Global et") == "Article 3.1 — Pièces de l'offre"
+    assert lecteur.article_avant("La décomposition du prix global et") == "Article 2.3 — Contenu du dossier"
+    # le même passage, écrit deux fois : celui aux mêmes capitales
+    assert lue("couvrant la responsabilité civile professionnelle") == ("Une attestation d'assurance, en cours de validité, couvrant la "
+                                                                        "responsabilité civile professionnelle")
 
 
 def test_un_tableau_lointain_ou_sans_colonne_signature_ne_dit_rien():

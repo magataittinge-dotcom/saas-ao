@@ -17,6 +17,11 @@ def mot(n: int, singulier: str, pluriel: str) -> str:
     return pluriel if abs(n) > 1 else singulier
 
 
+def enumerer(mots: list[str]) -> str:
+    """« le PGC, les plans et le planning »."""
+    return " et ".join([", ".join(mots[:-1]), mots[-1]]) if len(mots) > 1 else "".join(mots)
+
+
 def accord(n: int, singulier: str, pluriel: str) -> str:
     """Le nombre suivi de son nom accordé : « 1 personne », « 3 personnes », « 0 personne »."""
     return f"{n} {mot(n, singulier, pluriel)}"

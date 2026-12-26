@@ -24,6 +24,7 @@ from typing import Iterable, Iterator, Optional
 from sqlalchemy import null
 from sqlalchemy.orm import Session, load_only
 
+from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.project import PIECES_REUNIES, TYPE_ADDITIF, ProjectDocument
 from services import file_storage
@@ -180,6 +181,13 @@ def oublier(db: Session, project_id: str, ids: set[str]) -> None:
             ComplianceItem.project_id == project_id, ComplianceItem.ancre.is_not(None)):
         if (exigence.ancre or {}).get("doc_id") in ids:
             exigence.ancre = null()
+
+
+def citer(db: Session, project_id: str, ancienne: str, nouvelle: str) -> None:
+    """Ce qui citait la pièce de ce nom cite celle qui la remplace. SANS valider."""
+    for modele in (ComplianceItem, ChecklistItem):
+        db.query(modele).filter(modele.project_id == project_id, modele.source_document == ancienne).update(
+            {modele.source_document: nouvelle}, synchronize_session=False)
 
 
 def ancre_aucune(doc_id: str) -> dict:

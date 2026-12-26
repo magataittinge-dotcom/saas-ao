@@ -7,6 +7,8 @@ from database import Base
 NOTIFICATION_TYPES = [
     "analysis_ready",
     "memoire_ready",
+    "analysis_stopped",
+    "memoire_stopped",
     "deadline_j3",
     "deadline_j1",
     "doc_expiring",

@@ -237,6 +237,14 @@ export interface PointAEclaircir {
   extrait: string | null
 }
 
+/** Les pièces que le règlement annonce et que Synorix ne reconnaît pas parmi les fichiers déposés. `question` : null s'il n'y en a pas. */
+export interface PiecesAnnoncees {
+  document: string | null
+  page: number | null
+  pieces: string[]
+  question: PointAEclaircir | null
+}
+
 export interface LotOption {
   id: string             // "lot1", "lot1a", "lot_nom_maconnerie", etc.
   nom: string            // "Lot 1 — Gros œuvre" (auto-detected)
@@ -301,6 +309,8 @@ export interface Project {
   lots_detectes?: LotOption[]
   selected_lot?: string
   selected_lot_name?: string
+  /** Le lot ouvert (ou le dossier entier) a été analysé. Tant que non, Plan, Rédiger et Déposer n’ont rien de réel à montrer (G9). */
+  dossier_lu?: boolean
   /** Les lots déjà analysés, sans le dossier entier. */
   lots_analyses?: string[]
   /** Les lots auxquels on répond, dans l'ordre de leur numéro. `selected_lot` est celui que montrent tous les écrans. */
@@ -421,6 +431,8 @@ export interface ChecklistItem {
   source_exigence_id?: string | null
   /** Lecture du RC (serveur) : pièce demandée à tous, « si concerné » ou facultative. */
   obligation?: 'obligatoire' | 'si_concerne' | 'facultatif'
+  /** Le règlement impose le modèle de l'acheteur, pas le formulaire national (serveur). */
+  modele_acheteur?: boolean
   /** Lecture du RC (serveur) : remise au dépôt ou par l'attributaire. */
   phase?: 'depot' | 'attribution'
   lot?: string | null

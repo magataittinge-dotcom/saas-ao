@@ -102,6 +102,7 @@ export interface PointAVerifier {
 
 interface ChampsAVerifier extends ChampsCritiquesCarte {
   penalites?: { value: { retard: string | null; plafond: string | null } | null; source: SourceFait | null }
+  validite_offres?: { value: string | null; source: SourceFait | null }
 }
 
 export interface ExigenceCitee { exigence_text: string; source_document?: string | null; source_page?: number | null; source_excerpt?: string | null }
@@ -141,9 +142,13 @@ export function pointsAVerifier(
   }
   const garanties: string[] = []
   if (typeof i.retenue_garantie_pct === 'number') garanties.push(`retenue de garantie de ${pourcent(i.retenue_garantie_pct)}`)
-  if (i.caution_remplacante === true) garanties.push('remplaçable par une caution')
+  if (i.caution_remplacante === true) garanties.push('remplaçable par une garantie bancaire')
   if (garanties.length) points.push({ id: 'garanties', libelle: 'Garanties', valeur: garanties[0].charAt(0).toUpperCase() + garanties.join(', ').slice(1) + '.', source: source('retenue_garantie_pct', /garantie|caution/i) })
-  if (typeof i.validite_offres_jours === 'number') points.push({ id: 'validite', libelle: 'Validité de l’offre', valeur: `${i.validite_offres_jours} jours`, source: source('validite_offres_jours', /validit[ée] des offres|d[ée]lai de validit/i) })
+  // La durée telle que le règlement l'écrit (« 6 mois ») ; une analyse d'avant ce champ n'en a que le nombre de jours.
+  const validite = champs?.validite_offres
+  if (typeof i.validite_offres_jours === 'number') {
+    points.push({ id: 'validite', libelle: 'Validité de l’offre', valeur: validite?.value ?? `${i.validite_offres_jours} jours`, source: validite?.source ?? source('validite_offres_jours', /validit[ée] des offres|d[ée]lai de validit/i) })
+  }
   if (i.assurances_specifiques?.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: i.assurances_specifiques.join(', '), source: sourceParMots(exigences, /assurance/i) })
   return points
 }

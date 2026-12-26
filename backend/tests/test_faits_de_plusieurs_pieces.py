@@ -55,6 +55,14 @@ def _fait(nom, *valeurs) -> list[dict]:
     # les assurances s'ajoutent, sans doublon
     (_fait("assurances_specifiques", ["Décennale", "RC de 5 M€"], ["décennale ", "Dommages aux existants"]),
      {"assurances_specifiques": ["décennale ", "RC de 5 M€", "Dommages aux existants"]}),
+    # le nom seul cède à la même assurance, plus précise ou nommée en entier
+    (_fait("assurances_specifiques", ["RC professionnelle (corporels 1 500 000 €)", "Responsabilité civile décennale"],
+           ["Responsabilité civile professionnelle", "Décennale"]),
+     {"assurances_specifiques": ["RC professionnelle (corporels 1 500 000 €)", "Responsabilité civile décennale"]}),
+    (_fait("assurances_specifiques", ["Responsabilité civile"], ["Responsabilité civile décennale"]),
+     {"assurances_specifiques": ["Responsabilité civile", "Responsabilité civile décennale"]}),
+    (_fait("assurances_specifiques", ["RC de 5 M€"], ["Assurances RC et décennale", "Tous risques chantier"]),
+     {"assurances_specifiques": ["RC de 5 M€", "Assurances RC et décennale", "Tous risques chantier"]}),
     ([{"objet": "École"}, {}, None], {"objet": "École"}), ([], {}),
 ])
 def test_une_piece_qui_ne_dit_rien_d_un_fait_n_en_cache_aucune_autre(lus, attendu):

@@ -20,7 +20,7 @@ const PIECES = [
 
 test('Pièces : un seul calcul — chaque pièce demandée dans une case, et une seule ; les autres statuts sortent du total', () => {
   const c = comptesDetailles(PIECES, '2027-03-01')
-  assert.deepEqual(c, { pretes: 2, aJoindre: 1, aRenouveler: 2, perimees: 1, aConfirmer: 1, aRelire: 0, total: 6, autres: 1 })
+  assert.deepEqual(c, { pretes: 2, aJoindre: 1, aRenouveler: 2, perimees: 1, aConfirmer: 1, aRelire: 0, total: 6, autres: 1, autresPretes: 0 })
   assert.equal(phraseComptesUtiles(c), '2 prêtes · 1 à joindre · 2 à renouveler · 1 à confirmer')
   assert.equal(phraseResumePieces(c), '2 pièces prêtes sur 6 pièces demandées au dépôt · 2 à renouveler avant la remise · 1 à confirmer · 1 facultative ou pour l’attribution.')
   // la même fonction nourrit le résumé : mêmes nombres, jamais deux calculs

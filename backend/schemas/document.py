@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field, model_validator
 from typing import List, Literal, Optional
 from datetime import date, datetime
 
-from schemas.project import Remplacement
+from schemas.project import RemplacementPropose
 
 
 class DocumentResponse(BaseModel):
@@ -75,7 +75,7 @@ class FichierEcarte(BaseModel):
 class ConstatDepot(BaseModel):
     """Ce qu'un dépôt a trouvé déjà au dossier, et ce qu'il a laissé dehors."""
     deja_presentes: List[str] = []              # noms reçus à l'identique, non ajoutés une seconde fois
-    remplacements: List[Remplacement] = []      # même nom, autre contenu : l'écran demande si la nouvelle remplace l'ancienne
+    remplacements: List[RemplacementPropose] = []       # même nom et autre contenu, ou un nom qui se dit nouvelle version : l'écran demande
     ecartes: List[FichierEcarte] = []
 
 

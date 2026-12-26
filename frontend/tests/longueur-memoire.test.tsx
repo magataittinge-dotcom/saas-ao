@@ -128,7 +128,7 @@ test('Export : un mémoire trop long n’est pas « Prêt », et sa section dit 
     memoire_info: { version: 2, generated_at: '2026-12-20T10:00:00', sections_count: 20, passages_a_completer: passages, ...longueur(plus) },
   })
   const exporter = (plus: Partial<LongueurMemoire>, passages = 0) => texte(
-    ecran(<StepExport project={projet('a', { current_step: 7, completed_steps: { 3: true } })} />, [[['export-detail', 'a'], detail(plus, passages)]]))
+    ecran(<StepExport project={projet('a', { current_step: 7, dossier_lu: true })} />, [[['export-detail', 'a'], detail(plus, passages)]]))
   assert.match(exporter({}), /Mémoire technique Prêt 18 pages .* 18 pages, 20 sections · rédigé le 20 déc\. Prêt Mémoire en Word .* Dossier prêt pour le dépôt/)
   assert.match(exporter(TROP), /Mémoire technique À vérifier 26 pages .* rédigé le 20 déc\. 25 pages pour 20 au plus, hors page de garde Mémoire en Word .* Avant le dépôt : mémoire technique à resserrer/)
   assert.match(exporter(TROP, 3), /rédigé le 20 déc\. 3 passages à compléter avant le dépôt 25 pages pour 20 au plus, hors page de garde Mémoire en Word .* : mémoire technique à compléter et à resserrer/)

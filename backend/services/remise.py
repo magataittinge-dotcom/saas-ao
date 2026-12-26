@@ -20,6 +20,7 @@ from services.critical_fields import (
     parse_french_date,
 )
 from services.heure_paris import aujourdhui
+from services.version_de_piece import recentes_d_abord
 
 _PLIS = r"(?:plis?|offres?|candidatures?|enveloppes?|propositions?)"
 _JOUR = re.compile(
@@ -285,10 +286,10 @@ def dater(infos: Optional[dict], pieces: Iterable) -> dict:
 
 def du_dossier(pieces: Collection, jour: Optional[date] = None) -> tuple[Optional[Remise], Optional[dict]]:
     """La remise que fixe le règlement, ou le CCAP s'il n'en dit pas l'heure ; et sa source, écrite comme celle d'un champ critique. Sans
-    `jour`, seul le règlement le dit."""
+    `jour`, seul le règlement le dit, le plus récent s'il y en a deux."""
     lues = []
     for porteuse in ("rc", "ccap") if jour else ("rc",):
-        for piece in pieces:
+        for piece in recentes_d_abord(pieces):
             texte = piece.extracted_text or ""
             if piece.type in types_portant(porteuse) and not texte.startswith(TEXTE_PROVISOIRE):
                 lue = lire(_strip_accents(texte.lower()), jour, sans_sujet=porteuse == "rc")
@@ -297,6 +298,6 @@ def du_dossier(pieces: Collection, jour: Optional[date] = None) -> tuple[Optiona
             break
     if not lues:
         return None, None
-    retenue = _plus_tot(lue for lue, *_ in lues) or lues[0][0]
+    retenue = _plus_tot(lue for lue, *_ in lues if lue.jour == lues[0][0].jour) or lues[0][0]
     nom, texte = next((nom, texte) for lue, nom, texte in lues if lue is retenue)
     return retenue, {"document": nom, "page": None, "excerpt": extrait(texte, retenue)}

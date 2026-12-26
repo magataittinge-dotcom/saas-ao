@@ -248,8 +248,9 @@ def _exigence(texte: str, si: str | None = None):
                            piece={"type": "qualification", "si": si})
 
 
-def _point(id_: str, *exigences, coffre=("kbis",), ca=None) -> dict:
-    score = build_score(memoire_config=SimpleNamespace(chiffre_affaires=ca), vault_docs=[SimpleNamespace(type=t, status="valid", expiry_date=None) for t in coffre],
+def _point(id_: str, *exigences, coffre=("kbis",), ca=None, declares=None) -> dict:
+    score = build_score(memoire_config=SimpleNamespace(chiffre_affaires=ca), declares=declares,
+                        vault_docs=[SimpleNamespace(id=t, type=t.split()[0], file_name=t, status="valid", expiry_date=None) for t in coffre],
                         compliance_items=list(exigences), criteres_jugement=None, critical_fields={}, infos_marche={})
     return next(c for c in score["composantes"] if c["id"] == id_)
 
@@ -291,23 +292,54 @@ def test_une_qualification_exigee_et_pas_encore_au_coffre(texte, nom):
     assert (point["statut"], point["profil"]) == ("ko", True) and nom in point["explication"]
 
 
-@pytest.mark.parametrize("texte,si", [
-    ("Justifier de la qualification Qualibat 2112 ou d'au moins trois références analogues.", None),
-    ("Justifier de la qualification Qualibat 2112 ou équivalente.", None),
-    ("Prouver la capacité par tout moyen, dont Qualibat.", None),
-    ("Certificat Qualibat 2112.", "au_choix"),
+@pytest.mark.parametrize("texte,si,nom", [
+    ("Justifier de la qualification Qualibat 2112 ou d'au moins trois références analogues.", None, "Qualibat 2112"),
+    ("Justifier de la qualification Qualibat 2112 ou équivalente.", None, "Qualibat 2112"),
+    ("Prouver la capacité par tout moyen, dont Qualibat.", None, "Qualibat"),
+    ("Certificat Qualibat 2112.", "au_choix", "Qualibat 2112"),
+    ("Justifier de la qualification Qualibat 5212-5431 ou de références analogues.", None, "Qualibat 5212/5431"),
 ])
-def test_une_qualification_remplacable_n_est_pas_exigee(texte, si):
+def test_une_qualification_remplacable_n_est_pas_exigee(texte, si, nom):
     point = _point("qualifications", _exigence(texte, si))
     assert point["statut"] == "warning"
-    assert point["explication"] == "Qualification demandée, ou un équivalent (références, autre justificatif) : Qualibat. Pas encore dans votre coffre-fort."
-    assert _point("qualifications", _exigence(texte, si), coffre=("qualibat",))["statut"] == "ok"
+    assert point["explication"] == f"Qualification demandée, ou un équivalent (références, autre justificatif) : {nom}. Pas encore dans votre coffre-fort."
+    assert _point("qualifications", _exigence(texte, si), coffre=("qualibat 2112 5212 5431.pdf",))["statut"] == "ok"
+
+
+def test_le_certificat_du_coffre_doit_porter_le_code_demande():
+    """Qualibat compte des centaines de qualifications : « Qualibat » au coffre ne dit pas que c'est la 1312."""
+    demande = _exigence("Justifier de la qualification Qualibat 1312.")
+    point = _point("qualifications", demande, coffre=("qualibat certificat 2026.pdf",))
+    assert point["statut"] == "warning" and point["explication"].startswith("Qualification demandée : Qualibat 1312. Vérifiez que le certificat")
+    assert _point("qualifications", demande, coffre=("qualibat attestation.pdf",), declares={"qualibat attestation.pdf": "Qualibat 1312 Terrassement"})["statut"] == "ok"
+
+
+def test_qualifelec_est_une_qualification_exigee():
+    """Lot Électricité : l'écran disait « Aucune qualification spécifique exigée »."""
+    demande = _exigence("Justifier de la qualification Qualifelec MGTI ET ou de références analogues de moins de 5 ans.")
+    assert ": Qualifelec MGTI ET. Pas encore" in _point("qualifications", demande)["explication"]
+    assert _point("qualifications", demande, coffre=("autre Qualifelec MGTI-ET.pdf",))["statut"] == "warning"
+    assert _point("qualifications", demande, coffre=("autre Qualifelec MGTI ET 2027.pdf",))["statut"] == "ok"
+    assert _point("qualifications", _exigence("Certificat Qualifelec exigé."), coffre=("autre x.pdf",), declares={"autre x.pdf": "Qualifelec"})["statut"] == "ok"
 
 
 def test_la_plus_stricte_l_emporte_et_donne_la_source():
     point = _point("qualifications", _exigence("Qualibat 2112 ou équivalent."), _exigence("Conducteurs titulaires du CACES."), _exigence("Qualibat 2112 impérative."))
-    assert point["statut"] == "ko" and re.search(r": (Qualibat, CACES|CACES, Qualibat)\.", point["explication"])
+    assert point["statut"] == "ko" and re.search(r": (Qualibat 2112, CACES|CACES, Qualibat 2112)\.", point["explication"])
     assert _point("qualifications", _exigence("Qualibat ou équivalent."), _exigence("Qualibat 2112 impérative."))["source"]["excerpt"].endswith("impérative.")
+    melees = _point("qualifications", _exigence("Qualibat 1111 ou équivalent."), _exigence("Qualibat 2112 impérative."), _exigence("Qualibat 3333 ou équivalent."))
+    assert melees["explication"] == "Qualification exigée, pas encore dans votre coffre-fort : Qualibat 2112."
+
+
+def test_une_qualification_imposee_ne_cache_pas_celle_qui_se_remplace():
+    """Lot Électricité d'un vrai dossier : l'amiante du CCTP faisait taire la Qualifelec du règlement."""
+    amiante, qualifelec = _exigence("Intervenir selon les procédures de la sous-section 4."), _exigence("Justifier de la qualification Qualifelec MGTI ET ou de références.")
+    point = _point("qualifications", qualifelec, amiante)
+    assert point["statut"] == "ko" and point["source"]["excerpt"].endswith("sous-section 4.")
+    assert point["explication"] == ("Qualification exigée, pas encore dans votre coffre-fort : Amiante SS4. Qualification demandée, ou un équivalent (références, "
+                                    "autre justificatif) : Qualifelec MGTI ET. Pas encore dans votre coffre-fort.")
+    reste = _point("qualifications", qualifelec, amiante, coffre=("amiante_ss4 attestation.pdf",))
+    assert reste["statut"] == "warning" and reste["explication"].startswith("Qualification demandée, ou un équivalent")
 
 
 def test_ce_qu_un_sous_traitant_remettrait_n_est_pas_exige_de_l_entreprise():

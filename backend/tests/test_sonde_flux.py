@@ -104,3 +104,11 @@ def test_extrait_absent_page_inchangee(tmp_path):
     reqs = _exigence("Les variantes sont autorisées pour le lot 05", page=2)
     assert ea.resolve_pages(reqs, chemins) == 0
     assert reqs[0]["source_page"] == 2
+
+
+def test_la_page_la_plus_proche_de_celle_que_l_ia_indique():
+    """« La décomposition du prix global et » : page 5 dans la liste du dossier remis, page 6 dans celle de l'offre, l'IA dit 8."""
+    from services.ai.excerpt_anchor import _page_contenant
+    pages = ["sommaire : le prix", "rien", "le prix de l'offre", "rien", "rien"]
+    assert [_page_contenant("le prix", pages, n) for n in (None, 0, 1, 3, 5, 40)] == [1, 1, 1, 3, 3, 3]
+    assert _page_contenant("introuvable", pages, 3) is None

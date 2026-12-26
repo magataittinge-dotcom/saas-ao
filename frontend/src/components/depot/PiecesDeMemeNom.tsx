@@ -13,7 +13,7 @@ const faits = (depose: string, piece: ProjectDocument) =>
   [`${depose} le ${jourLongParis(piece.uploaded_at)} à ${heureParis(piece.uploaded_at)}`, tailleFichier(piece.file_size)].filter(Boolean).join(' · ')
 
 /**
- * Un dossier redéposé apporte une pièce qui porte le nom d'une autre, avec un contenu différent. Elle est déjà ajoutée : l'écran
+ * Une pièce porte le nom d'une autre avec un contenu différent, ou se dit sa nouvelle version (« RC modifié.pdf »). Elle est déjà ajoutée : l'écran
  * demande si elle remplace l'ancienne (l'acheteur a modifié son dossier) ou si les deux comptent (le cahier d'un autre lot).
  * Sans réponse, les deux restent.
  */
@@ -44,8 +44,8 @@ export default function PiecesDeMemeNom({ paires, onRemplacer, onGarder }: {
     <SectionEtape
       titre={plusieurs ? 'Remplacer les anciennes pièces\u00a0?' : 'Remplacer l’ancienne pièce\u00a0?'}
       description={plusieurs
-        ? 'Ces pièces portent le nom d’une pièce du dossier, avec un autre contenu. Si l’acheteur les a modifiées, remplacez les anciennes\u00a0: elles seront supprimées. Si les deux comptent (un cahier par lot, par exemple), gardez-les.'
-        : 'Cette pièce porte le nom d’une pièce du dossier, avec un autre contenu. Si l’acheteur l’a modifiée, remplacez l’ancienne\u00a0: elle sera supprimée. Si les deux comptent (un cahier par lot, par exemple), gardez-les.'}
+        ? 'Ces pièces portent le nom d’une autre pièce du dossier, ou se disent sa nouvelle version. Si l’acheteur les a modifiées, remplacez les anciennes\u00a0: elles seront supprimées. Si les deux comptent (un cahier par lot, par exemple), gardez-les.'
+        : 'Cette pièce porte le nom d’une autre pièce du dossier, ou se dit sa nouvelle version. Si l’acheteur l’a modifiée, remplacez l’ancienne\u00a0: elle sera supprimée. Si les deux comptent (un cahier par lot, par exemple), gardez-les.'}
       action={plusieurs && (
         <div className="flex flex-wrap items-center gap-2">
           {toutRemplacable && (

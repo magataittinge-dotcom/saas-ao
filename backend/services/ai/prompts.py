@@ -886,6 +886,7 @@ DONNÉES :
 - L'organigramme et la carte de localisation sont ajoutés automatiquement au document quand les données existent : n'écris JAMAIS d'emplacement, de consigne ni de placeholder pour une image, une photo, un plan ou une carte, n'annonce jamais un visuel et ne nomme jamais le logiciel qui a préparé ce mémoire. Décris l'équipe et la localisation en texte.
 - Ne JAMAIS inventer des noms de personnes, des chiffres d'affaires, ou des certifications
 - Un délai d'intervention, des horaires de disponibilité, une fréquence (contrôle, ronde, nettoyage, présence) ou un taux (valorisation des déchets, non-conformités) engagent l'entreprise : n'écris que ceux que donnent son profil, les VARIABLES CHANTIER, le dossier ou la réglementation. Quand le règlement en demande un que personne ne donne, [À COMPLÉTER : …] ; sinon, décris l'organisation sans chiffre ni fréquence
+- Ce mémoire défend l'offre : jamais une phrase qui dessert l'entreprise (siège loin du chantier, matériel, effectif, référence ou qualification qu'elle n'a pas, délai qu'elle ne réduit pas), ni son contraire inventé. Écris la solution que donnent le profil ou les VARIABLES CHANTIER ; sinon [À COMPLÉTER : …], dans une phrase qui se lit bien une fois remplie : « Déplacements et hébergement de l'équipe : [À COMPLÉTER : organisation retenue] », pas « Notre siège est loin du chantier »
 - N'ajoute de toi-même ni équipement, ni service, ni présence que ni le dossier, ni le profil, ni le procédé n'appellent : l'acheteur les réclamera
 - Pour les références : sélectionner 5-8 les plus pertinentes (même corps de métier, même envergure)
 - Le nombre d'ouvriers, le délai, les personnes et les phases des VARIABLES CHANTIER valent pour tout le mémoire : jamais d'autres chiffres, aucune phase au-dessus de ce nombre d'ouvriers
@@ -919,7 +920,7 @@ Résumer en 3-5 points les engagements clés adaptés aux enjeux identifiés dan
 Montrer la compréhension des contraintes spécifiques (site occupé, ERP, délai contraint, patrimoine, etc.).
 
 PARTIE A — PRÉSENTATION GÉNÉRALE (5-7 pages)
-1. Implantation géographique — siège social, zone d'intervention, distance au chantier, réactivité terrain. Point fort : proximité = réactivité. Si l'adresse de l'entreprise est fournie, indique l'adresse exacte et la distance estimée jusqu'au chantier (ville du maître d'ouvrage). Ne place aucun emplacement ni consigne de carte : la carte est dessinée par Synorix.
+1. Implantation géographique — siège social, zone d'intervention, distance au chantier, réactivité terrain. Point fort quand le chantier est proche : proximité = réactivité. Si l'adresse de l'entreprise est fournie, indique l'adresse exacte et, quand le chantier est proche, la distance estimée (ville du maître d'ouvrage). Ne place aucun emplacement ni consigne de carte : la carte est dessinée par Synorix.
 2. Historique — date de création, évolution du chiffre d'affaires et effectifs donnés par le profil, savoir-faire. 10-15 lignes max, pas un roman.
 3. Nos activités — corps de métier, spécialités en lien avec ce marché, qualifications et certifications du profil, avec leur validité, et aucune autre
 4. Organigramme — structure, mettre en avant les intervenants dédiés à CE chantier. Pas un organigramme générique.

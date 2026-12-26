@@ -1,10 +1,10 @@
 // UN SEUL calcul des comptes, partagé par « Décider », « Pièces » (résumé, barre du bas, liste) et « Déposer » : prêtes + à joindre +
 // à renouveler + à confirmer + à relire = les pièces demandées au dépôt. Les statuts viennent de lib/statutPiece.ts ; aucune règle
 // nouvelle.
-// Les pièces « si concerné », « facultatif », « pour l'attribution » et « non concerné » ne sont pas demandées maintenant :
-// elles sortent du total (comme dans le score du serveur) et sont comptées à part.
+// Les pièces « si concerné », « facultatif », « pour l'attribution » et « non concerné » ne sont pas demandées maintenant, même
+// prêtes : elles sortent du total et sont comptées à part.
 import type { CarteResume } from '@/components/etape'
-import { statutPiece, type EntreeStatutPiece, type StatutPiece } from '@/lib/statutPiece'
+import { statutPiece, type CodeStatutPiece, type EntreeStatutPiece, type StatutPiece } from '@/lib/statutPiece'
 
 export interface ComptesPieces {
   pretes: number
@@ -22,13 +22,15 @@ export interface ComptesPieces {
   total: number
   /** Facultatives, « si concerné » ou pour l'attribution : non demandées maintenant. */
   autres: number
+  /** Parmi elles, celles qui sont prêtes : elles partent dans le dossier. */
+  autresPretes: number
 }
 
 /** Ce qu'il faut savoir des pièces pour dire ce qui reste : aussi ce que le serveur compte pour Mes AO. */
 export type EtatDesPieces = Pick<ComptesPieces, 'pretes' | 'aJoindre' | 'aRenouveler' | 'aConfirmer' | 'aRelire'>
 
 export function comptesDetailles(pieces: readonly EntreeStatutPiece[], echeance: string | null): ComptesPieces {
-  const c = { pretes: 0, aJoindre: 0, aRenouveler: 0, perimees: 0, aConfirmer: 0, aRelire: 0, autres: 0 }
+  const c = { pretes: 0, aJoindre: 0, aRenouveler: 0, perimees: 0, aConfirmer: 0, aRelire: 0, autres: 0, autresPretes: 0 }
   for (const p of pieces) {
     const { code, perimee } = statutPiece(p, echeance)
     if (code === 'pret') c.pretes += 1
@@ -38,17 +40,22 @@ export function comptesDetailles(pieces: readonly EntreeStatutPiece[], echeance:
     else if (code === 'a-renouveler') {
       c.aRenouveler += 1
       if (perimee) c.perimees += 1
-    } else if (code !== 'non-concerne') c.autres += 1
+    } else if (code !== 'non-concerne') {
+      c.autres += 1
+      if (code === 'pret-en-plus') c.autresPretes += 1
+    }
   }
   return { ...c, total: c.pretes + c.aJoindre + c.aRenouveler + c.aConfirmer + c.aRelire }
 }
 
 /**
  * Les pièces hors du total (facultatives, « si concerné », pour l'attribution) : elles se nomment, elles ne se cachent pas.
- * « 1 facultative ou pour l’attribution » ; rien quand il n'y en a pas. Le total demandé au dépôt est le même qu'à l'Export.
+ * « 9 facultatives ou pour l’attribution, dont 6 déjà prêtes » ; rien quand il n'y en a pas. Le total demandé au dépôt est le même qu'à l'Export.
  */
-export function phrasePiecesAutres(c: Pick<ComptesPieces, 'autres'>): string | null {
-  return c.autres > 0 ? `${c.autres} facultative${c.autres > 1 ? 's' : ''} ou pour l’attribution` : null
+export function phrasePiecesAutres({ autres, autresPretes }: Pick<ComptesPieces, 'autres' | 'autresPretes'>): string | null {
+  if (autres === 0) return null
+  const pretes = autresPretes === 0 ? '' : `, ${autresPretes < autres ? `dont ${autresPretes} ` : ''}déjà ${autresPretes > 1 ? 'prêtes' : 'prête'}`
+  return `${autres} facultative${autres > 1 ? 's' : ''} ou pour l’attribution${pretes}`
 }
 
 /** Pourquoi ces pièces sont à renouveler : leur validité est passée, ou s'arrête avant la remise. */
@@ -60,7 +67,23 @@ function causeRenouvellement({ aRenouveler, perimees }: ComptesPieces): string {
 
 /** Le mot et l'état d'une pièce, pour EtatElement : « Prêt », « À renouveler… », « À joindre »… */
 export function etatDeStatut({ code, texte, perimee }: StatutPiece): { etat: 'pret' | 'a-verifier' | 'a-couvrir'; texte: string; perimee: boolean } {
-  return { etat: code === 'pret' ? 'pret' : code === 'a-joindre' ? 'a-couvrir' : 'a-verifier', texte, perimee }
+  return { etat: code === 'pret' || code === 'pret-en-plus' ? 'pret' : code === 'a-joindre' ? 'a-couvrir' : 'a-verifier', texte, perimee }
+}
+
+const RANGS: readonly CodeStatutPiece[] = ['a-joindre', 'a-renouveler', 'a-confirmer', 'a-signer', 'a-relire', 'pret', 'si-concerne', 'facultatif', 'attribution']
+
+/** Les pièces rangées sous leur état : ce que le dépôt attend encore, ce qui est prêt, les cas particuliers, puis l'attribution. L'état est dit une fois. */
+export function rangerParEtat<P extends EntreeStatutPiece>(pieces: readonly P[], echeance: string | null): { statut: StatutPiece; pieces: { item: P; validite: string | null }[] }[] {
+  const groupes: { statut: StatutPiece; pieces: { item: P; validite: string | null }[] }[] = []
+  for (const item of pieces) {
+    const lu = statutPiece(item, echeance)
+    const statut = lu.code === 'attribution' ? { ...lu, mot: 'Pour l’attribution — à préparer' } : lu
+    const groupe = groupes.find((g) => g.statut.mot === statut.mot && g.statut.perimee === statut.perimee)
+    if (groupe) groupe.pieces.push({ item, validite: lu.validite })
+    else groupes.push({ statut, pieces: [{ item, validite: lu.validite }] })
+  }
+  const rang = ({ code, mot }: StatutPiece) => (code !== 'pret-en-plus' ? RANGS.indexOf(code) : mot === 'Prêt' ? RANGS.indexOf('pret') : RANGS.length)
+  return groupes.sort((a, b) => rang(a.statut) - rang(b.statut))
 }
 
 /** Les cases du résumé de l'étape Déposer. */

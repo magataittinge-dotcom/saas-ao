@@ -650,6 +650,7 @@ DOCS = [_doc("RC.pdf", type_="rc", texte="Remise des offres le 12/03/2027 à 12h
     ("criteres", "Critères de jugement : prix 50 %, valeur technique 50 %.", {"grille": MOITIE}, None),
     ("penalites", "Pénalités de retard : 1/500 du montant HT par jour.", {"penalites_retard": "1/500 du montant HT par jour"}, None),
     ("delai_execution", "Le délai global est porté à 16 mois.", {"duree_marche": "16 mois"}, None),
+    ("validite_offres", "Le délai de validité des offres est porté à 150 jours.", {"validite_offres_jours": 150}, "150 jours"),
 ])
 def test_un_champ_change_par_un_additif_a_l_additif_pour_source(champ, texte, faits, valeur):
     avant, apres = build_critical_fields(DOSSIER, GRILLE, DOCS)[champ], build_critical_fields(*_corrige(texte, **faits), DOCS)[champ]

@@ -45,11 +45,13 @@ from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
+from services.notifications import emettre, nom_court, prevenir_arret
 from services.pieces_lues import COMMUN, Lecture, envoyable, ouvrages_decrits, pour_tous_les_lots, pour_un_lot, prevoir
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.remise import dater
 from services.texte_libre import abreger
+from services.version_de_piece import recentes_d_abord
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +258,7 @@ def trigger_analysis(
     par lot. body optionnel : {"lots": ["lot1", "lot2"]} (AnalyzeRequest).
     Le premier s'ouvre au lancement (sauf si le lot ouvert en est) : un lancement refusé laisse chacun sur son lot."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    ensure_relaunchable(project)  # R12 — pas de relance sur projet clôturé
+    ensure_relaunchable(project)  # le client l'a déclaré clos : lui seul le rouvre
     # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés et remboursés compris.
     from services import plafonds_ia
     plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_ANALYSE)
@@ -432,7 +434,7 @@ def _sections(docs, all_docs, truncated: list) -> list:
 
 
 # De deux pièces qui disent un même fait, la première lue l'emporte (`fusionner_infos_marche`) : le règlement, puis le CCAP. Déposées dans
-# l'ordre de leurs noms, l'acte d'engagement passerait devant.
+# l'ordre de leurs noms, l'acte d'engagement passerait devant. De deux règlements, le plus récent (services/version_de_piece.py).
 _RANG_PASSE_1 = {type_: rang for rang, type_ in enumerate(("rc", TYPE_REUNIES, "ccap", TYPE_CCP, TYPE_AE))}
 
 
@@ -440,7 +442,7 @@ def _build_pass1_text(all_docs, seules=None) -> tuple:
     """Texte du tronc commun (RC, CCAP, AE commun, additifs) — identique pour tous les lots.
     Un AE propre à un lot part avec ce lot (passe 2). `seules` : les seules pièces à lire, s'il n'y en a pas d'autres."""
     truncated: list = []
-    docs = sorted((d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)),
+    docs = sorted(recentes_d_abord(d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)),
                   key=lambda d: _RANG_PASSE_1.get(d.type, len(_RANG_PASSE_1)))
     return "\n\n".join(texte for _, texte in _sections(docs, all_docs, truncated)), truncated
 
@@ -480,15 +482,18 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
 
 
 # B9 — même formule que la garde pré-vol (503) : le service ne peut pas servir.
-_MSG_IA_INDISPONIBLE = "Service IA momentanément indisponible. Relancez l'analyse dans quelques minutes."
+_MSG_IA_INDISPONIBLE = "Synorix est momentanément indisponible. Relancez l'analyse dans quelques minutes."
 # 1c — le coût réel du run a dépassé son plafond (`ANALYSE_COUT_MAX_EUR` × unités décomptées au lancement).
 MSG_ARRET_COUT = ("L'analyse a été arrêtée, ce dossier dépasse ce qu'une analyse peut lire. "
                   "Elle ne vous est pas décomptée.")
 
 
+_MSG_IA_SATUREE = "Synorix est très sollicité en ce moment. Relancez l'analyse dans une minute."
+
+
 def _message_echec(motifs: list) -> str:
     if "rate_limit" in motifs:
-        return "Limite Anthropic atteinte. Relancez dans une minute."
+        return _MSG_IA_SATUREE
     return _MSG_IA_INDISPONIBLE if "auth" in motifs else "Erreur lors de l'analyse IA. Relancez l'analyse."
 
 
@@ -505,6 +510,7 @@ def _fail_analysis(project_id: str, user_message: str, tracker_reason: str) -> N
             project.processing_status = "error"
             project.processing_detail = user_message
             project.active_run_consumptions = None  # R5 — run terminé (échec)
+            prevenir_arret(db, project, redaction=False, pourquoi=user_message)
             db.commit()
     finally:
         db.close()
@@ -713,7 +719,7 @@ def _run_analysis_job_corps(
         except ClaudeRateLimitError as e:
             logger.warning("Rate limit Anthropic projet %s : %s", project_id, motif(e))
             _rendre_unites(db, registre, [])   # tronc commun en échec : aucun lot livré
-            _fail_analysis(project_id, "Limite Anthropic atteinte. Relancez dans une minute.", "rate_limit")
+            _fail_analysis(project_id, _MSG_IA_SATUREE, "rate_limit")
             return "echec"
         except ClaudeAuthenticationError as e:
             # B9 — clé refusée : échec propre, unités rendues (plus jamais de
@@ -1081,7 +1087,6 @@ def _finalize_analysis(
     # Audit #12 — notification sobre « analyse terminée » (in-app + email),
     # même canal que memoire_ready. Best-effort : n'échoue jamais le run.
     try:
-        from services.notifications import emettre, nom_court
         seul_lot = nom_du_lot(project, lots_ranges[0]) if len(lots_ranges) == 1 else None
         juges = [du_lot(lot, project.lots_detectes) for lot in lots_ranges] or [du_lot(None, None)]
         relevees = sum(any(vaut(e.get("exigence"), e.get("source_excerpt")) for vaut in juges) for e in requirements)
@@ -1291,6 +1296,7 @@ def get_synorix_score(
 
     Déterministe, aucun LLM, aucun commentaire de prix."""
     from models.memoire_config import MemoireConfig
+    from models.qualification import Qualification
     from services.synorix_score import build_score
 
     project = _get_project_or_404(project_id, user.organization_id, db)
@@ -1303,6 +1309,8 @@ def get_synorix_score(
         Document.organization_id == user.organization_id,
         Document.deleted_at.is_(None),
     ).all()
+    declares = {q.document_id: f"{q.intitule} {q.organisme or ''} {q.perimetre or ''} {q.numero or ''}" for q in db.query(Qualification).filter(
+        Qualification.organization_id == user.organization_id, Qualification.deleted_at.is_(None), Qualification.document_id.isnot(None))}
     compliance_items = requete_exigences_du_dossier(db, project).order_by(ComplianceItem.created_at, ComplianceItem.id).all()
 
     result = build_score(
@@ -1312,6 +1320,7 @@ def get_synorix_score(
         criteres_jugement=project.criteres_jugement,
         critical_fields=champs_critiques,
         infos_marche=project.infos_marche,
+        declares=declares,
     )
     result["lot"] = project.selected_lot
     from services.extrait import extraits_lisibles

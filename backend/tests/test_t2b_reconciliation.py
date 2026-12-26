@@ -6,8 +6,9 @@ rouvert ; (mémoire) simplement rouvert (rien n'est consommé au lancement).
 Et une génération déjà en cours → 409 atomique.
 """
 import json
-from datetime import date
+from datetime import date, datetime
 
+from models.notification import Notification
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
 from services import quota
@@ -33,6 +34,17 @@ def test_reconcile_analysis_orphan_refunds_and_reopens(db_session, test_org):
     assert "relancez" in (p.processing_detail or "").lower()
     # l'unité consommée par le run mort a été recréditée (ligne supprimée)
     assert db_session.query(QuotaConsumption).filter_by(id=cid).first() is None
+
+
+def test_le_client_parti_apprend_que_le_redemarrage_a_tout_arrete(db_session, test_org):
+    for pid, etat, supprime in (("p-a", "analyzing", None), ("p-m", "generating", None), ("p-s", "analyzing", datetime.utcnow()), ("p-ok", "ready", None)):
+        db_session.add(Project(id=pid, organization_id=test_org.id, name=f"AO {pid}", processing_status=etat, deleted_at=supprime))
+    db_session.commit()
+    reconcile_orphan_runs(db_session)
+    reconcile_orphan_runs(db_session)
+    dites = {n.project_id: (n.type, n.titre) for n in db_session.query(Notification)}
+    assert dites == {"p-a": ("analysis_stopped", "Analyse à relancer — AO p-a"), "p-m": ("memoire_stopped", "Rédaction à relancer — AO p-m")}
+    assert db_session.query(Notification).count() == 2
 
 
 def test_reconcile_memoire_orphan_reopens_without_refund(db_session, test_org):

@@ -199,6 +199,13 @@ def test_les_consignes_ne_promettent_rien_a_la_place_de_l_entreprise():
     assert "engagent l'entreprise : n'écris que ceux que donnent son profil" in avant_la_sortie
 
 
+def test_les_consignes_ne_font_pas_plaider_contre_l_entreprise():
+    """Vu sur un vrai dossier : un titre « L'éloignement de notre siège », « loin de Bourg-en-Bresse », « nous ne proposons pas de réduction du délai »."""
+    assert "jamais une phrase qui dessert l'entreprise (siège loin du chantier" in MEMOIRE_GENERATION_SYSTEM
+    assert "ni son contraire inventé" in MEMOIRE_GENERATION_SYSTEM
+    assert "Point fort quand le chantier est proche" in MEMOIRE_GENERATION_SYSTEM
+
+
 def test_les_consignes_ne_citent_aucun_nom_de_champ():
     """« postes_cles », « memoire_config » : ce que le modèle lit, il peut l'écrire."""
     avant_la_sortie = MEMOIRE_GENERATION_SYSTEM.partition("━━━ SORTIE OBLIGATOIRE ━━━")[0]

@@ -27,6 +27,7 @@ from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_rete
 from services.lots_suivis import nom_du_lot
 from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes
 from services.pieces_recues import pieces_recues
+from services.version_de_piece import recentes_d_abord
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +51,9 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
     pièce technique ne donne que des demandes de plus. La longueur : un additif la change, il passe donc avant le cadre ; après le texte
     de chaque pièce, ce que l'analyse y a relevé."""
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
-    docs = (pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
-            .filter(ProjectDocument.type.in_((*types_portant("rc", "cctp"), TYPE_ADDITIF, TYPE_CADRE))).all())
+    docs = recentes_d_abord(pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
+                            .filter(ProjectDocument.type.in_((*types_portant("rc", "cctp"), TYPE_ADDITIF, TYPE_CADRE)))
+                            .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
     retenus = get_documents_for_lot(docs, lot, ids_lots)
     # D-03 — les textes des pièces retenues en UNE requête (avant : une par pièce).
     par_id = dict(db.query(ProjectDocument.id, ProjectDocument.extracted_text)

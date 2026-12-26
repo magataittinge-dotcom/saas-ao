@@ -51,7 +51,10 @@ export function texteComplet(content: MemoireContent): string {
   return [content.preambule ?? '', ...parties].join('\n')
 }
 
-/** Références dont l'intitulé apparaît tel quel dans le texte (casse, accents et ponctuation ignorés). */
+// « Aménagement du lotissement communal des Genêts » s'écrit « Le lotissement communal des Genêts » au fil d'une phrase.
+const NATURE_DES_TRAVAUX = /^(?:(?:travaux|amenagements?|realisation|construction|refection|rehabilitation|renovation|creation|extension|restructuration|requalification|reprise|remplacement|mise|en|securite|aux|normes|et|de|du|des|d|l|la|le|les) )+/
+
+/** Références dont l'intitulé apparaît dans le texte, avec ou sans la nature des travaux qui l'ouvre (casse, accents et ponctuation ignorés). */
 export function referencesRetrouvees<R extends { intitule: string }>(
   content: MemoireContent,
   references: readonly R[],
@@ -61,7 +64,9 @@ export function referencesRetrouvees<R extends { intitule: string }>(
   const nonRetrouvees: R[] = []
   for (const r of references) {
     const intitule = normaliser(r.intitule)
-    if (intitule && texte.includes(` ${intitule} `)) retrouvees.push(r)
+    const lieu = intitule.replace(NATURE_DES_TRAVAUX, '')
+    const cherche = lieu.split(' ').length > 2 ? lieu : intitule     // « Réfection de la voirie » ne se cherche pas à « voirie »
+    if (intitule && texte.includes(` ${cherche} `)) retrouvees.push(r)
     else nonRetrouvees.push(r)
   }
   return { retrouvees, nonRetrouvees }

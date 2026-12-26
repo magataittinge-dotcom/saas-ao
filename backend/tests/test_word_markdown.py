@@ -148,6 +148,16 @@ def test_listes_puces_et_numerotees():
     assert par_texte["Première étape"].style.name == "List Number"
 
 
+def test_une_ligne_qui_annonce_reste_avec_ce_qu_elle_annonce():
+    """« Déposes (art. 1.1 et 1.4). » finissait une page, sa liste commençait la suivante."""
+    long = "Le chantier se déroule contre un bâtiment occupé, et chacune des équipes présentes doit savoir ce que font les autres, " * 2
+    texte = (f"Nos engagements :\n\n- un\n\n**Déposes (art. 1.1).**\n\nUn texte.\n\n{long} :\n\n- deux\n\nUn **mot** en gras.\n\n- trois\n\n"
+             "**Contrôles** :\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nPour finir :")
+    doc = Document(io.BytesIO(build_memoire_docx({"partie_c": {"effectifs": texte}}, "AO", "Entreprise")))
+    assert [p.text for p in doc.paragraphs if p.paragraph_format.keep_with_next and p.style.name == "Normal"
+            and p.text not in ("AO", "Présenté par")] == ["Nos engagements :", "Déposes (art. 1.1).", "Contrôles :"]
+
+
 def test_numerotation_repart_a_un_pour_chaque_liste():
     doc = _doc()
     par_texte = {p.text: p for p in doc.paragraphs}

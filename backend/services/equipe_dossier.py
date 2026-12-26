@@ -14,7 +14,8 @@ patron confirme. Les définitions affichées (CACES, SST, AIPR…) passent par l
 
 Détection (texte sans accents ni casse) :
   • CACES (et ses recommandations R3xx/R4xx), SST ou « sauveteur secouriste », AIPR ou « autorisation d'intervention à
-    proximité des réseaux », « habilitation électrique », Qualibat (et ses codes à 4 chiffres écrits juste après), RGE ;
+    proximité des réseaux », « habilitation électrique », Qualibat (et ses codes à 4 chiffres écrits juste après), Qualifelec
+    (et son domaine en capitales : « MGTI ET »), RGE ;
   • amiante : seulement avec la sous-section (3 ou 4) ou un mot de formation, de certification ou de compétence
     (« le diagnostic amiante est joint » ne cite aucune habilitation) ;
   • travail en hauteur : seulement avec un mot de formation ou d'habilitation (« la hauteur sous plafond » non plus).
@@ -45,6 +46,7 @@ HABILITATIONS: dict[str, tuple[str, Optional[str], str]] = {
     "amiante": ("Amiante (formation ou certification)", None, LIEN_MOYENS),
     "travail_hauteur": ("Travail en hauteur", None, LIEN_MOYENS),
     "qualibat": ("Qualification Qualibat", None, LIEN_CERTIFICATIONS),
+    "qualifelec": ("Qualification Qualifelec", None, LIEN_CERTIFICATIONS),
     "rge": ("Label RGE", "RGE", LIEN_CERTIFICATIONS),
 }
 _COURT = {"sst": "SST", "caces": "CACES", "habilitation_electrique": "habilitation électrique",
@@ -61,6 +63,8 @@ _FORMATION = re.compile(r"\bforme[es]?\b|formation|certifi|qualifi|habilit|compe
 _HAUTEUR = re.compile(r"trava(?:il|ux)\s+(?:en|a)\s+hauteur")
 _QUALIBAT = re.compile(r"qualibat([^.;:\n]{0,60})")
 _CODE_QUALIBAT = re.compile(r"\b(\d{4})\b")
+_QUALIFELEC = re.compile(r"\bqualifelec\b")
+_DOMAINE_QUALIFELEC = re.compile(r"(?i:\bqualifelec)\s+((?:[A-Z][A-Z0-9]{1,5}\b(?: (?=[A-Z][A-Z0-9]))?)+)")     # tel qu'écrit : les capitales le disent
 _RGE = re.compile(r"\brge\b")
 
 
@@ -93,6 +97,8 @@ def habilitations_citees(texte: str) -> dict[str, set[str]]:
     q = _QUALIBAT.search(t)
     if q:
         trouve["qualibat"] = set(_CODE_QUALIBAT.findall(q.group(1)))
+    if _QUALIFELEC.search(t):
+        trouve["qualifelec"] = set(_DOMAINE_QUALIFELEC.findall(str(texte or "")))
     if _RGE.search(t):
         trouve["rge"] = set()
     return trouve
@@ -161,11 +167,11 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
             nom = _COURT.get(type_) or libelle or HABILITATIONS[cle][0]
             r.profil = f"{n} personne{'s' if n > 1 else ''} déclarée{'s' if n > 1 else ''} ({nom})"
             break
-    if cle in ("qualibat", "rge", "amiante_ss3", "amiante_ss4", "amiante"):
+    if cle in ("qualibat", "qualifelec", "rge", "amiante_ss3", "amiante_ss4", "amiante"):
         for q in profil.qualifications:
             texte = " ".join(str(q.get(k) or "") for k in ("intitule", "organisme", "perimetre", "numero"))
             n = _norm(texte)
-            if cle == "qualibat" and "qualibat" not in n:
+            if cle in ("qualibat", "qualifelec") and cle not in n:
                 continue
             if cle == "rge" and q.get("famille") != "rge" and not _RGE.search(n):
                 continue
@@ -181,7 +187,7 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
             r.valable = True
             r.profil = r.profil or str(q.get("intitule") or HABILITATIONS[cle][0])
     motifs = {"sst": _SST, "caces": _CACES, "aipr": _AIPR, "habilitation_electrique": _ELEC, "travail_hauteur": re.compile("hauteur"),
-              "rge": _RGE, "qualibat": re.compile("qualibat")}
+              "rge": _RGE, "qualibat": re.compile("qualibat"), "qualifelec": _QUALIFELEC}
     motif = motifs.get(cle)
     if cle.startswith("amiante"):
         sous = {"amiante_ss3": _SS3, "amiante_ss4": _SS4}.get(cle)
@@ -197,10 +203,15 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
     return r
 
 
-def _codes_du_profil(codes: set[str], texte: str) -> set[str]:
-    """Les codes cités par le dossier que le profil n'écrit pas (« R490 », « 2112 »)."""
+def codes_non_ecrits(codes: set[str], texte: str) -> set[str]:
+    """Les codes cités par le dossier que ce texte n'écrit pas (« R490 », « 2112 », « MGTI ET »)."""
     t = _norm(texte).replace(" ", "")
-    return {c for c in codes if c.lower() not in t}
+    return {c for c in codes if c.lower().replace(" ", "") not in t}
+
+
+def nom_du_certificat(nom: str, codes: Iterable[str]) -> str:
+    """« Qualibat 1312 », « Qualibat 5212/5431 » : le code dit laquelle des centaines de qualifications est demandée."""
+    return " ".join(filter(None, (nom, "/".join(sorted(codes)))))
 
 
 def _fr(d: date) -> str:
@@ -226,7 +237,9 @@ def equipe_face_au_dossier(exigences: Iterable[dict], profil: Profil, aujourdhui
     for cle, bloc in citees.items():
         libelle, sigle, lien = HABILITATIONS[cle]
         trouve = _dans_le_profil(cle, profil, aujourdhui)
-        manque = _codes_du_profil(bloc["codes"], trouve.texte) if trouve.valable else set()
+        if cle in ("qualibat", "qualifelec"):
+            libelle = nom_du_certificat(libelle, bloc["codes"])
+        manque = codes_non_ecrits(bloc["codes"], trouve.texte) if trouve.valable else set()
         detail = None
         if trouve.valable and not manque:
             statut = DANS_PROFIL

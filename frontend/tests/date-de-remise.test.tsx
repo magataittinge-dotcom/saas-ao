@@ -52,9 +52,9 @@ test('la ligne de l\'AO : la pastille et son crayon ; un dossier lu sans date de
   const depose = rendre(<RemiseAO projet={ao({ status: 'soumis', echeance: { date: '2090-03-20', heure: null } })} />)
   assert.ok(depose.includes('20') && !depose.includes(CRAYON), 'déposé : la date se lit, elle ne se change plus')
   assert.equal(rendre(<RemiseAO projet={ao({ echeance: { date: '2020-03-20', heure: '12h00' } })} />), '')
-  assert.equal(texte(rendre(<RemiseAO projet={ao({ echeance: null })} />)), 'Indiquer la date de remise')
+  assert.equal(texte(rendre(<RemiseAO projet={ao({ dossier_lu: true, echeance: null })} />)), 'Indiquer la date de remise')
   assert.equal(rendre(<RemiseAO projet={ao({ status: 'brouillon', current_step: 1, echeance: null })} />), '', 'pas encore lu : l\'analyse la donnera')
-  assert.equal(rendre(<RemiseAO projet={ao({ status: 'sans_suite', current_step: 5, echeance: null })} />), '')
+  assert.equal(rendre(<RemiseAO projet={ao({ status: 'sans_suite', current_step: 5, dossier_lu: true, echeance: null })} />), '')
 })
 
 test('le formulaire : la date suivie, et celle du règlement quand c\'en est une autre', () => {

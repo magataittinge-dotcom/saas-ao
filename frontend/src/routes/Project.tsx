@@ -16,7 +16,6 @@ import { echeanceAO } from '@/lib/echeance'
 import { phaseRequete } from '@/lib/requete'
 import { comptesDuDossier, premierReste } from '@/lib/resumePieces'
 import { acheteurCourt } from '@/lib/mesAO'
-import { dossierLu } from '@/lib/dossierLu'
 import { AIDE_ETAPES, AideEtapeContexte, LectureNonFaite, SqueletteEtape, SqueletteFil } from '@/components/etape'
 import { MettreAJourStatut } from '@/components/common/MettreAJourStatut'
 import { AplatCede, Bouton } from '@/components/ui/bouton'
@@ -162,11 +161,11 @@ function PageAO({ project }: { project: ProjetAO }) {
             <Route path="verification" element={<StepVerification key={lot} project={project} />} />
             {/* B9 — ancien nom d'étape conservé en redirect */}
             <Route path="candidature"  element={<Navigate to={`/projects/${project.id}/verification`} replace />} />
-            <Route path="plan"         element={dossierLu(project)
+            <Route path="plan"         element={project.dossier_lu
               ? <StepPlan key={lot} project={project} />
               : <LectureNonFaite project={project} titre="Plan du mémoire" utilite="Les parties de votre mémoire, avant sa rédaction."
                   libelles={['Les parties', 'Les critères du règlement', 'La longueur demandée', 'Les fiches']} />} />
-            <Route path="memoire"      element={dossierLu(project)
+            <Route path="memoire"      element={project.dossier_lu
               ? <StepMemoire key={lot} project={project} />
               : <LectureNonFaite project={project} titre="Rédiger le mémoire" utilite="Synorix rédige chaque partie du plan, à partir de votre dossier et de Mon entreprise."
                   libelles={['Le plan', 'Le poids de chaque partie dans la note']} />} />

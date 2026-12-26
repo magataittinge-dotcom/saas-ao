@@ -7,7 +7,7 @@ import StepVerification from '@/routes/project/StepVerification'
 import type { ChecklistItem, Project, TableauDePrix } from '@/types'
 import { ecran } from './outils/ecran'
 
-const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step: 4, completed_steps: { 3: true } } as unknown as Project
+const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step: 4, completed_steps: { 3: true }, dossier_lu: true } as unknown as Project
 const JUSTE: TableauDePrix = { valid: true, warnings: [], notes: [], total_ht: 128450.5, nb_lignes: 42, nb_lignes_remplies: 42, nb_lignes_vides: 0 }
 const OUBLI: TableauDePrix = {
   ...JUSTE, valid: false, nb_lignes_remplies: 41, nb_lignes_vides: 1,

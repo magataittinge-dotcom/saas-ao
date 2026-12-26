@@ -7,6 +7,7 @@ import { sansJargonIA } from '@/lib/analyseLibelles'
 import EchecAction from '@/components/common/EchecAction'
 import { Bouton } from '@/components/ui/bouton'
 import { messageErreur } from '@/lib/erreurs'
+import { usePiecesAnnoncees } from '@/hooks/usePiecesAnnoncees'
 import { copierTexte } from '@/lib/copier'
 import { espacesFr } from '@/lib/espacesFr'
 import { etatEcheance } from '@/lib/echeance'
@@ -73,9 +74,9 @@ export function CartePoint({ point, numero, onVoir, onCopier, copie }: {
         {/* Ce qui se copie : la question, en clair. Dessous, en plus petit, pourquoi Synorix la propose et d'où elle vient. */}
         <p className="flex max-w-[75ch] items-baseline gap-3 break-words text-fg">
           <span aria-hidden="true" className="chiffres shrink-0 text-sm text-fg-3">{numero}</span>
-          <span className="min-w-0 font-semibold">{point.question}</span>
+          <span className="min-w-0 font-semibold">{espacesFr(point.question)}</span>
         </p>
-        {point.pourquoi && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">{point.pourquoi}</p>}
+        {point.pourquoi && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">{espacesFr(point.pourquoi)}</p>}
         {source && <div className="pl-6"><SourceDuPoint libelle={libelleSource(source) ?? source.document} onVoir={onVoir ? () => onVoir(source) : undefined} /></div>}
       </div>
       <Bouton variante="secondaire" className="shrink-0 max-sm:ml-6" onClick={onCopier}>
@@ -112,15 +113,18 @@ export function InvitationPreparer({ onPreparer, enCours, erreur, onFermerErreur
   )
 }
 
-/** Présentation seule (testable sans réseau). `points` : undefined = pas encore préparés ; [] = rien à poser. */
-export function PointsAEclaircirVue({ points, date, onVoir, preparation, copies, onCopier }: {
+/** Présentation seule (testable sans réseau). `points` : undefined = pas encore préparés ; [] = rien à poser. `annoncees` : la question
+ *  sur les pièces que le règlement annonce et que le dépôt n’a pas, relue à chaque visite ; elle passe en tête. */
+export function PointsAEclaircirVue({ points, annoncees, date, onVoir, preparation, copies, onCopier }: {
   points: PointAEclaircir[] | undefined
+  annoncees?: PointAEclaircir | null
   date: DateQuestions | null | undefined
   onVoir?: (s: SourceFait) => void
   preparation: { onPreparer: () => void; enCours: boolean; erreur: string | null; onFermerErreur?: () => void }
-  copies?: ReadonlySet<number>
-  onCopier?: (i: number) => void
+  copies?: ReadonlySet<string>
+  onCopier?: (p: PointAEclaircir) => void
 }) {
+  const questions = [...(annoncees ? [annoncees] : []), ...(points ?? [])]
   return (
     <SectionEtape
       titre="Points à éclaircir avec l’acheteur"
@@ -130,16 +134,15 @@ export function PointsAEclaircirVue({ points, date, onVoir, preparation, copies,
           forcées, plus de carte orpheline). */}
       <div data-liste-points="" className="divide-y divide-bord rounded-carte border border-bord bg-surface-0">
         <DateLimiteQuestions date={date} onVoir={onVoir} />
+        {questions.map((p, i) => (
+          <CartePoint key={`${i}-${p.question.slice(0, 24)}`} point={p} numero={i + 1} onVoir={onVoir} copie={copies?.has(p.question)} onCopier={() => onCopier?.(p)} />
+        ))}
         {points === undefined ? (
           <InvitationPreparer {...preparation} />
-        ) : points.length === 0 ? (
+        ) : questions.length === 0 && (
           <p className="px-5 py-4 text-sm text-fg-2 max-sm:px-4">
-            Le dossier ne laisse aucune question ouverte : rien à poser à l’acheteur.
+            Le dossier ne laisse aucune question ouverte&nbsp;: rien à poser à l’acheteur.
           </p>
-        ) : (
-          points.map((p, i) => (
-            <CartePoint key={`${i}-${p.question.slice(0, 24)}`} point={p} numero={i + 1} onVoir={onVoir} copie={copies?.has(i)} onCopier={() => onCopier?.(i)} />
-          ))
         )}
       </div>
     </SectionEtape>
@@ -150,8 +153,8 @@ export function PointsAEclaircirVue({ points, date, onVoir, preparation, copies,
 export default function PointsAEclaircir({ project, onOpenSource }: { project: Project; onOpenSource: (s: SourceFait) => void }) {
   const queryClient = useQueryClient()
   const [erreur, setErreur] = useState<string | null>(null)
-  const [copies, setCopies] = useState<ReadonlySet<number>>(new Set())
-  const points = project.infos_marche?.points_a_eclaircir
+  const [copies, setCopies] = useState<ReadonlySet<string>>(new Set())
+  const annoncees = usePiecesAnnoncees(project.id)
 
   const { data: date } = useQuery<DateQuestions>({
     queryKey: ['date-questions', project.id],
@@ -169,21 +172,21 @@ export default function PointsAEclaircir({ project, onOpenSource }: { project: P
     onError: async (err) => setErreur(await messageErreur(err, MESSAGE_PREPARATION)),
   })
 
-  const copier = async (i: number) => {
-    const p = points?.[i]
-    if (!p || !(await copierTexte(texteACopier(p)))) return
-    setCopies((c) => new Set(c).add(i))
-    window.setTimeout(() => setCopies((c) => { const s = new Set(c); s.delete(i); return s }), 2500)
+  const copier = async (p: PointAEclaircir) => {
+    if (!(await copierTexte(texteACopier(p)))) return
+    setCopies((c) => new Set(c).add(p.question))
+    window.setTimeout(() => setCopies((c) => { const s = new Set(c); s.delete(p.question); return s }), 2500)
   }
 
   return (
     <PointsAEclaircirVue
-      points={points}
+      points={project.infos_marche?.points_a_eclaircir}
+      annoncees={annoncees.isSuccess ? annoncees.data.question : null}
       date={date}
       onVoir={onOpenSource}
       preparation={{ onPreparer: () => { setErreur(null); preparer.mutate() }, enCours: preparer.isPending, erreur, onFermerErreur: () => setErreur(null) }}
       copies={copies}
-      onCopier={(i) => { void copier(i) }}
+      onCopier={(p) => { void copier(p) }}
     />
   )
 }

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, defer
 
 from database import SessionLocal, get_db, rendre_connexion
 from models.user import User
-from models.project import Project, ProjectDocument
+from models.project import STATUTS_OUVERTS, Project, ProjectDocument
 from models.memoire import MemoireTechnique
 from services.ai.api_preflight import exiger_service_ia
 from services.ai.dtu_autorises import regle_dtu
@@ -41,6 +41,7 @@ from services.informations_memoire import cle as cle_information
 from services.limite_pages import depassement
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
+from services.notifications import emettre, nom_court, prevenir_arret
 from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, repartir
 from services.document_tagger import get_documents_for_lot
 from services.pages_memoire import pages_du_memoire, part_de_page
@@ -232,7 +233,7 @@ def generate_memoire(
     /processing-status + SSE ; notification memoire_ready à la fin ; échec →
     statut error + relance, jamais de régression d'étape."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    ensure_relaunchable(project)  # R12 — pas de relance sur projet clôturé
+    ensure_relaunchable(project)  # le client l'a déclaré clos : lui seul le rouvre
     # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés compris.
     from services import plafonds_ia
     plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_MEMOIRE)
@@ -548,7 +549,6 @@ def _run_memoire_job_corps(
 
         # C23 — notification sobre « mémoire prêt » (in-app + e-mail en file). Même transaction que le mémoire : `emettre`
         # ne lève jamais, un refus de la base y perdait le texte rédigé.
-        from services.notifications import emettre, nom_court
         nom_lot = nom_du_lot(project, lot)
         emettre(
             db, org_id, "memoire_ready", project_id=project_id,
@@ -558,7 +558,8 @@ def _run_memoire_job_corps(
                   + " est rédigé. Relisez-le avant l’export.",
         )
 
-        if avancer(project, lot, (4, 5), 6):         # ses pièces vues, son mémoire écrit : il reste à déposer
+        # Rédiger, c'est avoir décidé d'y aller (3) ; ses pièces vues, son mémoire écrit, il reste à déposer. Déclaré « Déposé » ou « Sans suite » pendant la rédaction, il le reste.
+        if avancer(project, lot, (3, 4, 5), 6) and project.status in STATUTS_OUVERTS:
             project.status = "en_cours"
         project.processing_status = "ready"
         project.processing_detail = ""
@@ -585,6 +586,7 @@ def _run_memoire_job_corps(
                 # écran mémoire avec un statut d'erreur et un bouton relancer.
                 p.processing_status = "error"
                 p.processing_detail = echec
+                prevenir_arret(db, p, redaction=True, pourquoi="Rien n'a été décompté de votre abonnement. Relancez-la depuis l'étape « Rédiger ».")
                 db.commit()
         except Exception:
             logger.exception("Impossible d'enregistrer l'échec mémoire %s", project_id)

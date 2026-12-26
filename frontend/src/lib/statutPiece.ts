@@ -2,7 +2,8 @@
 //
 // Une pièce n'est jamais « manquante » ou « expirée » à l'écran : elle est
 // « À joindre », « Prêt — valable jusqu'au … », « À renouveler », « Si concerné »,
-// « Facultatif » ou « Pour l'attribution ». L'ambre est réservé à ce qui demande
+// « Facultatif » ou « Pour l'attribution ». Prête sans être demandée au dépôt, elle ne
+// compte pas parmi les pièces du dépôt (« pret-en-plus »). L'ambre est réservé à ce qui demande
 // une action (À joindre, À renouveler, une date ou une signature à confirmer).
 //
 // Les faits viennent du serveur (GET /checklist) :
@@ -23,7 +24,7 @@
 //     chaque année.
 
 export type CodeStatutPiece =
-  | 'a-joindre' | 'pret' | 'a-renouveler' | 'a-confirmer' | 'a-signer' | 'a-relire'
+  | 'a-joindre' | 'pret' | 'pret-en-plus' | 'a-renouveler' | 'a-confirmer' | 'a-signer' | 'a-relire'
   | 'si-concerne' | 'facultatif' | 'attribution' | 'non-concerne' | 'remplacee'
 
 export interface EntreeStatutPiece {
@@ -86,8 +87,14 @@ export function statutPiece(p: EntreeStatutPiece, echeance?: string | null): Sta
   if (p.status === 'non_applicable') return fait('non-concerne', 'Non concerné', false)
   const demande = statutDeLaDemande(p)
   const fichier = statutDuFichier(p, echeance)
-  // Synorix a mis cette pièce du coffre-fort sur une ligne que le dépôt n'exige pas : sa date ne retarde pas le dépôt.
-  if (demande.code !== 'a-joindre' && !p.depose_le && (fichier?.code === 'a-renouveler' || fichier?.code === 'a-confirmer')) return demande
+  // Synorix a mis cette pièce du coffre-fort sur une ligne que le dépôt n'exige pas : sa date ne retarde pas le dépôt, elle se dit.
+  if (demande.code !== 'a-joindre' && !p.depose_le && (fichier?.code === 'a-renouveler' || fichier?.code === 'a-confirmer')) {
+    return fait(demande.code, demande.code === 'attribution' ? 'Pour l’attribution' : demande.mot, false, fichier.mot[0].toLowerCase() + fichier.mot.slice(1))
+  }
+  // Prête, mais que le dépôt n'exige pas : elle part dans le dossier, sans compter parmi les pièces demandées au dépôt.
+  if (fichier?.code === 'pret' && demande.code !== 'a-joindre') {
+    return fait('pret-en-plus', demande.code === 'attribution' ? 'Prêt pour l’attribution' : 'Prêt', false, fichier.validite)
+  }
   return fichier ?? demande
 }
 
@@ -103,7 +110,10 @@ function statutDuFichier(p: EntreeStatutPiece, echeance?: string | null): Statut
   return fait('pret', 'Prêt', false, valable(fin))
 }
 
-function statutDeLaDemande(p: EntreeStatutPiece): StatutPiece {
+/** Ce que l'acheteur demande de cette pièce, qu'elle soit prête ou non : « a-joindre » au dépôt, sinon à l'attribution ou selon le cas. */
+export const demandeDe = (p: Pick<EntreeStatutPiece, 'phase' | 'obligation'>): CodeStatutPiece => statutDeLaDemande(p).code
+
+function statutDeLaDemande(p: Pick<EntreeStatutPiece, 'phase' | 'obligation'>): StatutPiece {
   if (p.phase === 'attribution') return fait('attribution', 'Pour l’attribution — à préparer', false)
   if (p.obligation === 'facultatif') return fait('facultatif', 'Facultatif', false)
   if (p.obligation === 'si_concerne') return fait('si-concerne', 'Si concerné', false)

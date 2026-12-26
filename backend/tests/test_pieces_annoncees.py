@@ -1,0 +1,136 @@
+"""Les pièces que le règlement annonce et que le dépôt n'a pas (services/pieces_annoncees.py). Textes INVENTÉS, sans IA."""
+import time
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from models.organization import Organization
+from models.project import Project, ProjectDocument
+from services import pieces_annoncees as pa
+from services.titre_de_piece import PAGE
+
+PID = "proj-annonces"
+SOMMAIRE = "Règlement de la consultation (texte inventé)\n2.3. Contenu du dossier de consultation .................... 6\n3. Remise des offres .................... 7\n"
+# Une pièce par ligne, un nom coupé en deux, une colonne « Texte d'accompagnement »
+TABLEAU = SOMMAIRE + PAGE + """2.3. Contenu du dossier de consultation
+Désignation Texte d'accompagnement
+Règlement de la consultation
+Le Cahier des Clauses Administratives
+Particulières (CCAP)
+L'annexe au CCAP Les modalités de coopération avec
+le coordonnateur
+Le Cahier de Clauses Techniques Particulières (CCTP)
+La décomposition du prix global et forfaitaire (DPGF)
+Le Plan Général de Coordination (PGC)
+Les plans
+Le diagnostic amiante
+Le Rapport Initial de Contrôle Technique
+L'attestation candidature simplifiée
+Un exemplaire du DC2, à remettre par l'attributaire pressenti
+2.4. Modification du dossier de consultation
+Le planning prévisionnel pourra être modifié.
+3.1. Contenu de l'enveloppe à remettre par le candidat
+L'acte d'engagement
+"""
+PHRASE = ("ARTICLE 4 - DOSSIER\nLe dossier de consultation des entreprises (DCE) contient les pièces suivantes : le règlement, l'acte d'engagement, "
+          "le CCAP, le CCTP,\nle bordereau des prix unitaires, les plans et l'étude géotechnique ; le planning sera remis ultérieurement.\n"
+          "Il est remis gratuitement à chaque candidat.\nLe diagnostic plomb se demande au maître d'ouvrage.\n")
+
+
+def piece(type_, nom, texte="", jour=1):
+    return SimpleNamespace(type=type_, file_name=nom, extracted_text=texte, uploaded_at=datetime(2027, 1, jour))
+
+
+def absentes(*pieces):
+    lues = pa.absentes(pieces)
+    return [p.code for p in lues.pieces] if lues else []
+
+
+CLES = (piece("ccap", "CCAP.pdf"), piece("cctp", "CCTP.pdf"), piece("dpgf_template", "DPGF.xlsx"), piece("plan", "Plan masse.pdf"))
+
+
+def test_ce_que_le_tableau_du_reglement_annonce_et_que_le_depot_n_a_pas():
+    reglement = piece("rc", "RC.pdf", TABLEAU)
+    lues = pa.absentes((reglement, *CLES))
+    assert [p.code for p in lues.pieces] == ["pgc", "amiante", "rict", "declaration"]       # ni le planning ni l'acte : après la liste
+    assert (lues.document, lues.page) == ("RC.pdf", 2)
+    assert lues.pieces[0].extrait == "Le Plan Général de Coordination (PGC)"
+    assert pa.absentes((piece("rc", "RC.docx", TABLEAU), *CLES)).page is None
+
+
+def test_une_liste_ecrite_en_une_phrase_sans_ce_qui_viendra_plus_tard():
+    assert absentes(piece("rc", "RC.pdf", PHRASE), *CLES) == ["ae"]
+    assert absentes(piece("rc", "RC.pdf", PHRASE.replace(" ; le planning sera remis ultérieurement", "")), *CLES) == ["ae", "sol"]
+
+
+@pytest.mark.parametrize("depose", [
+    piece("diagnostic", "Repérage amiante avant travaux.pdf"),                                                  # à son nom
+    piece("autre", "Annexe 3.pdf", "Page de garde\n" + PAGE + "RAPPORT DE MISSION\nRepérage des matériaux contenant de l'amiante\n"),   # en tête d'une page
+    piece("cctp", "CCTP commun.pdf", "Clauses\n" + PAGE + "Annexe 2 - Diagnostic amiante\nBureau de contrôle\n"),
+])
+def test_une_piece_reunie_a_d_autres_ou_mal_nommee_n_est_pas_dite_absente(depose):
+    assert absentes(piece("rc", "RC.pdf", TABLEAU), *CLES, depose) == ["pgc", "rict", "declaration"]
+
+
+def test_des_clauses_qui_citent_la_piece_ne_la_donnent_pas():
+    cctp = piece("cctp", "CCTP lot 1.pdf", "Lot 1\n" + PAGE + "L'entreprise prend connaissance du diagnostic amiante joint au dossier.\n")
+    assert "amiante" in absentes(piece("rc", "RC.pdf", TABLEAU), *CLES, cctp)
+
+
+def test_rien_a_dire():
+    reglement = piece("rc", "RC.pdf", TABLEAU)
+    assert absentes(reglement, *CLES, piece("autre", "Scan.pdf", None)) == []                                   # un fichier reste à lire
+    assert absentes(*CLES) == []
+    assert absentes(piece("rc", "RC.pdf", "Le dossier de consultation comprend les plans et le PGC.\n"), piece("ccap", "CCAP.pdf")) == []   # pas une liste
+    assert absentes(piece("rc", "RC.pdf", SOMMAIRE), *CLES) == []
+
+
+def test_le_reglement_modifie_fait_foi():
+    ancien, recent = piece("rc", "RC.pdf", TABLEAU), piece("rc", "RC modifié.pdf", TABLEAU.replace("Le diagnostic amiante\n", ""), jour=9)
+    lues = pa.absentes((ancien, recent, *CLES))
+    assert lues.document == "RC modifié.pdf" and "amiante" not in [p.code for p in lues.pieces]
+
+
+def test_la_question_nomme_les_pieces_et_leur_source():
+    a = pa.Absentes("RC.pdf", 2, [pa.Annonce("pgc", "le PGC", "Le PGC"), pa.Annonce("plans", "les plans", "Les plans")])
+    dite = pa.question(a)
+    assert "le PGC et les plans, que nous ne trouvons pas" in dite["question"] and "nous les transmettre" in dite["question"]
+    assert (dite["source_document"], dite["source_page"], dite["extrait"]) == ("RC.pdf", 2, "Le PGC")
+    assert "nous la transmettre" in pa.question(a._replace(pieces=a.pieces[:1]))["question"]
+
+
+@pytest.mark.parametrize("motif", ["dossier de consultation des entreprises ", "le plan de ", "diagnostic de reperage ", "contenu du dossier de consultation\n", "piece n° 1 "])
+def test_un_reglement_demesure_se_lit_vite(motif):
+    texte = TABLEAU + motif * (400_000 // len(motif))
+    t0 = time.perf_counter()
+    pa.absentes((piece("rc", "RC.pdf", texte), piece("autre", "x.pdf", texte)))
+    assert time.perf_counter() - t0 < 5
+
+
+# ── La route ─────────────────────────────────────────────────────────────────
+
+def _projet(db, org_id, pid=PID):
+    db.add(Project(id=pid, organization_id=org_id, name="AO inventé"))
+    db.add(ProjectDocument(project_id=pid, type="rc", file_url="x", file_name="RC.pdf", extracted_text=TABLEAU))
+    db.add(ProjectDocument(project_id=pid, type="plan", file_url="x", file_name="Plans.pdf", extracted_text=""))
+    db.commit()
+
+
+def test_la_route_dit_les_pieces_puis_se_tait_quand_elles_arrivent(client, db_session, test_org):
+    _projet(db_session, test_org.id)
+    corps = client.get(f"/api/projects/{PID}/pieces-annoncees").json()
+    assert (corps["document"], corps["page"], len(corps["pieces"])) == ("RC.pdf", 2, 7)
+    assert "le plan général de coordination (PGC)" in corps["pieces"] and corps["question"]["source_page"] == 2
+    for i, type_ in enumerate(("ccap", "cctp", "dpgf_template", "pgc_sps", "autre", "autre", "autre")):
+        nom = ("a", "b", "c", "d", "Diagnostic amiante", "RICT", "Attestation de candidature")[i]
+        db_session.add(ProjectDocument(project_id=PID, type=type_, file_url="x", file_name=f"{nom}.pdf", extracted_text=""))
+    db_session.commit()
+    assert client.get(f"/api/projects/{PID}/pieces-annoncees").json() == {"document": None, "page": None, "pieces": [], "question": None}
+
+
+def test_le_dossier_d_une_autre_organisation_reste_introuvable(client, db_session, test_org):
+    db_session.add(Organization(id="org-autre", name="Autre entreprise (inventée)"))
+    db_session.commit()
+    _projet(db_session, "org-autre", "proj-autre")
+    assert client.get("/api/projects/proj-autre/pieces-annoncees").status_code == 404

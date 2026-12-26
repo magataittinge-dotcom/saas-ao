@@ -52,6 +52,12 @@ export function etatDuLot(lot: LotSuivi, modifie = false): EtatDuLot {
 export const lotsOuvrables = (p: ProjetALots): string[] => (p.mes_lots ?? [])
   .filter((l) => l.activite !== 'error' || l.etape > 3 || p.lots_analyses?.includes(l.id)).map((l) => l.id)
 
+/** Ceux dont la première analyse s'est arrêtée : l'écran des lots les coche d'avance ensemble, comme ils avaient été lancés. */
+export const lotsARelancer = (p: ProjetALots): string[] => {
+  const ouvrables = lotsOuvrables(p)
+  return (p.mes_lots ?? []).filter((l) => l.activite === 'error' && !ouvrables.includes(l.id)).map((l) => l.id)
+}
+
 /** Les lots du dossier, puis ceux qu'on suit sans qu'il les cite : ajoutés à la main, ils ne vivent sinon que dans l'écran. */
 export const avecLotsSuivis = <L extends LotOption>(lots: readonly L[], p: ProjetALots): (L | LotOption)[] => [
   ...lots,

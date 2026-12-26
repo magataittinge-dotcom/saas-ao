@@ -19,6 +19,7 @@ import httpx
 import pytest
 
 from models.compliance_item import ComplianceItem
+from models.notification import Notification
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
 
@@ -83,6 +84,8 @@ def test_cle_refusee_echec_propre_et_unite_rendue(client, db_session, test_org, 
     assert p.processing_status == "error"
     assert "indisponible" in (p.processing_detail or "").lower(), p.processing_detail
     assert p.status != "analyzed"
+    prevenu = db_session.query(Notification).filter_by(project_id=p.id).one()
+    assert (prevenu.type, prevenu.titre) == ("analysis_stopped", "Analyse à relancer — AO B9") and "momentanément indisponible" in prevenu.corps
     assert "Commune Test" not in str(p.infos_marche or {})
     assert db_session.query(ComplianceItem).filter(ComplianceItem.project_id == "proj-b9").count() == 0
     # l'unité décomptée au lancement est rendue

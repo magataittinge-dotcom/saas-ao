@@ -101,9 +101,9 @@ export function LigneDuCoffre({
   const note = noteValidite(item.document_type_required)
   const depot = noteDepot(item)
   const isLinked = !!item.linked_document_id
-  // Rien de prêt dans le dossier : « Choisir » ; une pièce prête ou à signer : « Remplacer » ; une date à confirmer : la donner
-  const aConfirmer = statut.code === 'a-confirmer' && isLinked
-  const geste = aConfirmer ? 'Indiquer la date' : ['pret', 'a-confirmer', 'a-signer'].includes(statut.code) ? 'Remplacer' : 'Choisir'
+  // Rien ne part dans le dossier : « Choisir » ; une pièce y part : « Remplacer », ou donner sa date si elle reste à confirmer
+  const aConfirmer = isLinked && !!item.jointe && item.status === 'warning'
+  const geste = aConfirmer ? 'Indiquer la date' : item.jointe ? 'Remplacer' : 'Choisir'
   // la phrase de la signature cite déjà le document, l'article et la page
   const source = item.source_document && !phraseSourceSignature(item) ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
 

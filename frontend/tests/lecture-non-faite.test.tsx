@@ -4,22 +4,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MemoryRouter } from 'react-router-dom'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { dossierLu } from '@/lib/dossierLu'
 import { AnalyseNonFaite, LectureNonFaite } from '@/components/etape'
 import { enumerer } from '@/components/etape/LectureNonFaite'
 import type { Project } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
-
-test('le dossier est lu quand l\'étape 3 est faite ou que le projet a passé l\'étape 3', () => {
-  assert.equal(dossierLu({ current_step: 2, completed_steps: {} }), false)
-  assert.equal(dossierLu({ current_step: 3, completed_steps: { '1': true, '2': true } }), false)
-  assert.equal(dossierLu({ current_step: 3, completed_steps: { '3': true } }), true)
-  assert.equal(dossierLu({ current_step: 5, completed_steps: undefined }), true)
-  // Parcours E2E (12/11) : l'analyse finie laisse l'AO à Décider (étape 3 non cochée tant que « On y va » n'est pas dit) ;
-  // le dossier est lu pour autant : Plan, Rédiger et Export ne disent pas « pas encore analysé ».
-  assert.equal(dossierLu({ current_step: 3, completed_steps: { '2': true }, status: 'analyzed' }), true)
-  assert.equal(dossierLu({ current_step: 3, completed_steps: { '2': true }, status: 'en_cours' }), false)
-})
 
 test('« analyse non faite » : dessiné une fois (Synorix le dit, une action), ni case, ni bouton grisé, aucun faux constat', () => {
   const projet = { id: 'p1', name: 'AO', current_step: 3, completed_steps: { '1': true, '2': true }, status: 'en_cours' } as unknown as Project
@@ -48,8 +36,13 @@ test('« analyse non faite » se pose dans n\'importe quelle étape : le même �
   assert.equal(enumerer(['Le plan', 'Le poids de chaque partie']), 'Le plan et le poids de chaque partie')
 })
 
-test('les routes Plan et Rédiger passent par « Lecture non faite » tant que le dossier n\'est pas lu', () => {
+// Le serveur dit si le lot ouvert a été analysé (`dossier_lu`). L'écran le devinait à l'étape et au statut : rédiger sans avoir
+// répondu à « Décider » passait le statut « En cours », et l'écran disait « pas encore analysé » pendant toute la rédaction.
+test('les routes Plan, Rédiger et Déposer passent par « Lecture non faite » tant que le serveur ne dit pas le dossier lu', () => {
   const code = sansCommentaires(lire('src/routes/Project.tsx'))
-  assert.equal((code.match(/dossierLu\(project\)/g) ?? []).length, 2)
+  assert.equal((code.match(/element=\{project\.dossier_lu\s/g) ?? []).length, 2)
   assert.equal((code.match(/<LectureNonFaite\b/g) ?? []).length, 2)
+  assert.match(sansCommentaires(lire('src/routes/project/StepExport.tsx')), /if \(!project\.dossier_lu\) \{\s*return \(\s*<GabaritEtape/)
+  const etapes = /(completed_steps|current_step|status)[^\n]{0,40}(LectureNonFaite|AnalyseNonFaite)/
+  assert.doesNotMatch(code, etapes)
 })

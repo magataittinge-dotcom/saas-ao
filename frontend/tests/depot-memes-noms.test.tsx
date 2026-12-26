@@ -34,6 +34,16 @@ test('un dépôt de plusieurs fichiers rend un seul constat, et une pièce reçu
   assert.deepEqual(constat, { dejaPresentes: ['RC.pdf', 'k.pdf'], remplacements: [{ ancienne: 'vieille', nouvelle: 'a' }] })
 })
 
+test('« RC modifié.pdf » arrivé avec « RC.pdf » pose la question ; de trois versions, la dernière remplace les deux autres', () => {
+  const nom = (ancienne: string, nouvelle: string) => ({ ancienne, nouvelle, dit_par_le_nom: true })
+  const { remplacements } = reunirConstats([
+    seule('rc'), seule('modifie', { remplacements: [nom('rc', 'modifie')] }), archive(['v1', 'plan']),
+    seule('v2', { remplacements: [nom('v1', 'v2')] }), seule('v3', { remplacements: [nom('v1', 'v3'), nom('v2', 'v3')] }),
+    seule('plan2', { remplacements: [{ ancienne: 'plan', nouvelle: 'plan2', dit_par_le_nom: false }] }),
+  ])
+  assert.deepEqual(remplacements, [['rc', 'modifie'], ['v1', 'v3'], ['v2', 'v3']].map(([ancienne, nouvelle]) => ({ ancienne, nouvelle })))
+})
+
 test('ce qui était déjà là se dit en une phrase : le nom d’un seul fichier, le nombre de plusieurs', () => {
   assert.equal(phraseDejaPresentes(['RC.pdf']), '«\u00a0RC.pdf\u00a0» n’a pas été ajouté\u00a0: il est déjà au dossier, à l’identique.')
   assert.equal(phraseDejaPresentes(['RC.pdf', 'CCTP.pdf']), '2 fichiers n’ont pas été ajoutés\u00a0: ils sont déjà au dossier, à l’identique.')

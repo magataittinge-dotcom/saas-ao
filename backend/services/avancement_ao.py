@@ -33,7 +33,8 @@ _COLONNES = (ChecklistItem.project_id, ChecklistItem.document_type_required, Che
              ChecklistItem.linked_document_id, ChecklistItem.completed_project_doc_id, ChecklistItem.template_project_doc_id,
              ChecklistItem.status, ChecklistItem.details, ChecklistItem.source_in_rc,
              ChecklistItem.signature_confirmed, ChecklistItem.depose_le, ChecklistItem.quand, ChecklistItem.condition)
-# Où chaque état se compte ; les autres (facultative, si concerné, non concernée, à l'attribution) ne sont pas demandés au dépôt.
+# Où chaque état se compte ; les autres (facultative, si concerné, non concernée, à l'attribution, même prêtes) ne sont pas demandés
+# au dépôt.
 _COMPTES = {"pret": "pretes", "a-joindre": "a_joindre", "a-renouveler": "a_renouveler", "a-confirmer": "a_confirmer",
             "a-signer": "a_confirmer", "a-relire": "a_relire"}
 _COMPTES_DES_TABLEAUX = {"a-joindre": "tableaux_a_remplir", "a-relire": "tableaux_a_relire"}
@@ -50,7 +51,7 @@ def etat_de_la_piece(ligne, fin: Optional[date], remise: Optional[date]) -> str:
     # Synorix a mis cette pièce du coffre-fort sur une ligne que le dépôt n'exige pas : sa date ne retarde pas le dépôt.
     if fichier in ("a-renouveler", "a-confirmer") and demande != "a-joindre" and not ligne.depose_le:
         return demande
-    return fichier or demande
+    return "pret-en-plus" if fichier == "pret" and demande != "a-joindre" else fichier or demande
 
 
 def _etat_du_fichier(ligne, fin: Optional[date], remise: Optional[date]) -> Optional[str]:

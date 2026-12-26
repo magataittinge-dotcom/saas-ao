@@ -5,7 +5,7 @@ import StepExport from '@/routes/project/StepExport'
 import type { Project } from '@/types'
 import { ecran as dessiner } from './outils/ecran'
 
-const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step: 7, completed_steps: { 3: true } } as unknown as Project
+const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step: 7, completed_steps: { 3: true }, dossier_lu: true } as unknown as Project
 const DC1 = {
   id: 'dc1', document_type_required: 'dc1_template', status: 'warning', details: 'DC1 — Lettre de candidature', linked_document_name: null,
   linked_document_id: null, source_kind: 'dce_template', signature_confirmed: false, signature_required: false,

@@ -90,10 +90,10 @@ class ProjectResponse(BaseModel):
     current_step: int
     completed_steps: Optional[dict] = None
     criteres_jugement: Optional[List[Any]] = None
-    infos_marche: Optional[Any] = None
     lots_detectes: Optional[List[Any]] = None
     selected_lot: Optional[str] = None
     selected_lot_name: Optional[str] = None
+    infos_marche: Optional[Any] = None                                  # après le lot ouvert, que lit son filtre
     lots_suivis: Optional[Any] = Field(default=None, exclude=True)       # rendus par `mes_lots`
     activite_lots: Optional[List[str]] = Field(default=None, exclude=True)
     processing_status: Optional[str] = None
@@ -117,8 +117,10 @@ class ProjectResponse(BaseModel):
     def _infos_a_la_lecture(cls, infos, info: ValidationInfo):
         """Ce que les additifs ont changé : leurs passages se lisent en entier, sans mot coupé (services/extrait.py).
         « Points à éclaircir » enregistrés : les filtres déterministes (extrait tronqué, fait déjà lu, prix) s'appliquent aussi à la
-        LECTURE, pour les questions enregistrées avant eux. La base n'est jamais réécrite."""
+        LECTURE, pour les questions enregistrées avant eux ; celle qui ne vise qu'un autre lot attend qu'on l'ouvre. La base n'est jamais
+        réécrite."""
         from services import additifs, points_eclaircir as pe
+        from services.exigences_du_lot import question_du_lot
         from services.extrait import extraits_lisibles
         if not isinstance(infos, dict):
             return infos
@@ -127,7 +129,8 @@ class ProjectResponse(BaseModel):
         if not isinstance(infos.get(pe.CLE_INFOS), list):
             return infos
         faits = pe.faits_connus(info.data.get("criteres_jugement"), infos)
-        return {**infos, pe.CLE_INFOS: pe.normaliser(infos[pe.CLE_INFOS], faits=faits)}
+        regarde = question_du_lot(info.data.get("selected_lot"), info.data.get("lots_detectes"))
+        return {**infos, pe.CLE_INFOS: [p for p in pe.normaliser(infos[pe.CLE_INFOS], faits=faits) if regarde(p["question"])]}
 
     @computed_field
     @property
@@ -136,6 +139,14 @@ class ProjectResponse(BaseModel):
         les relire (« Ouvrir ce lot », aucune unité). Le dossier entier (« _all ») n'en est pas un."""
         cache = self.critical_fields if isinstance(self.critical_fields, dict) else {}
         return sorted(k for k in cache if k not in ("_all", "all"))   # « all » : ancienne clé du dossier entier
+
+    @computed_field
+    @property
+    def dossier_lu(self) -> bool:
+        """Le lot ouvert (ou le dossier entier) a été analysé : Plan, Rédiger et Déposer ont quelque chose à montrer. Un fait, pas
+        une étape : rédiger sans avoir répondu à « Décider » ne le fait pas oublier."""
+        from services.lots_suivis import analyse
+        return analyse(self, self.selected_lot)
 
     @computed_field
     @property
@@ -181,6 +192,10 @@ class PiecesASupprimer(BaseModel):
 class Remplacement(BaseModel):
     ancienne: IdPiece
     nouvelle: IdPiece
+
+
+class RemplacementPropose(Remplacement):
+    dit_par_le_nom: bool = False        # « RC modifié.pdf » et « RC.pdf » : se propose même quand les deux arrivent ensemble
 
 
 class PiecesARemplacer(BaseModel):

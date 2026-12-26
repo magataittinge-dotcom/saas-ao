@@ -3,10 +3,12 @@
 - R11 : un projet SOFT-SUPPRIMÉ est inaccessible partout (analyse, mémoire,
         compliance…) — fini les 5 routers qui l'ignoraient et laissaient
         consommer quota + API sur un projet supprimé.
-- R12 : pas de relance (analyse/mémoire) sur un projet CLÔTURÉ (gagné/perdu)
-        — la machine à états n'est plus contournée par les écritures directes.
+- R12 : pas de relance (analyse/mémoire) sur un appel d'offres que le client
+        a déclaré clos (déposé, sans suite, gagné, perdu).
 """
 from datetime import date, datetime
+
+import pytest
 
 from models.project import Project, ProjectDocument
 
@@ -36,20 +38,15 @@ def test_soft_deleted_project_blocks_compliance(client, db_session, test_org):
     assert client.get("/api/projects/p-del3/compliance").status_code == 404
 
 
-# ── R12 : pas de relance sur projet clôturé ───────────────────────────────
-def test_analyze_blocked_on_won_project(client, db_session, test_org):
+# ── Ce que le client a déclaré clos, aucun travail de l'IA ne le rouvre ─────
+@pytest.mark.parametrize("statut, geste", [("soumis", "« Indiquer le résultat »"), ("sans_suite", "« Décider »"), ("gagné", "« Corriger le résultat »"),
+                                           ("perdu", "« Corriger le résultat »")])
+@pytest.mark.parametrize("chemin", ["analyze", "memoire/generate"])
+def test_un_appel_d_offres_declare_clos_ne_se_rouvre_pas_tout_seul(client, db_session, test_org, statut, geste, chemin):
+    """Une analyse relancée remettait un dossier déposé « En cours », sans le dire."""
     db_session.get(type(test_org), test_org.id).plan = "pro"
-    _project(db_session, test_org.id, "p-won", status="gagné")
-    resp = client.post("/api/projects/p-won/analyze")
-    assert resp.status_code == 409, resp.text
-    # le statut terminal n'a PAS été réécrit en 'en_cours'
+    _project(db_session, test_org.id, "p-clos", status=statut, selected_lot="all")
+    refus = client.post(f"/api/projects/p-clos/{chemin}", json={})
+    assert refus.status_code == 409 and geste in refus.json()["detail"], refus.text
     db_session.expire_all()
-    assert db_session.get(Project, "p-won").status == "gagné"
-
-
-def test_memoire_blocked_on_lost_project(client, db_session, test_org):
-    _project(db_session, test_org.id, "p-lost", status="perdu", selected_lot="all")
-    resp = client.post("/api/projects/p-lost/memoire/generate", json={})
-    assert resp.status_code == 409, resp.text
-    db_session.expire_all()
-    assert db_session.get(Project, "p-lost").status == "perdu"
+    assert db_session.get(Project, "p-clos").status == statut

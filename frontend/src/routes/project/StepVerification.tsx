@@ -5,6 +5,7 @@ import { Lock, RefreshCw } from 'lucide-react'
 import { api } from '@/services/api'
 import { useChecklist } from '@/hooks/useChecklist'
 import { useCompleteStep } from '@/hooks/useProject'
+import AutresPieces from '@/components/project/AutresPieces'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
 import PiecesAjoutees from '@/components/project/PiecesAjoutees'
@@ -20,6 +21,7 @@ import { actionEtape } from '@/lib/intelligence/action'
 import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
+import { demandeDe } from '@/lib/statutPiece'
 import { comptesDuDossier, phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
 import VaultPickerModal from '@/components/project/VaultPickerModal'
 import PanneauSource, { type SelectionSource } from '@/components/project/source/PanneauSource'
@@ -71,8 +73,11 @@ export default function StepVerification({ project }: Props) {
     return g
   }, [items])
 
-  const vaultItems = groups.fournir
-  const templateItems = groups.completer
+  // Ce que le dépôt exige d'abord, rangé par famille ; le reste (à l'attribution, selon le cas) à la fin de l'étape
+  const auDepot = (i: ChecklistItem) => demandeDe(i) === 'a-joindre'
+  const vaultItems = groups.fournir.filter(auDepot)
+  const templateItems = groups.completer.filter(auDepot)
+  const autres = [...groups.completer, ...groups.fournir].filter((i) => !auDepot(i))
   const ajoutees = items.filter(estAjoutee)
 
   // « Prêt » : fait vérifié par le serveur (plan du ZIP), comme à l'Export. Les pièces
@@ -241,6 +246,8 @@ export default function StepVerification({ project }: Props) {
           <PiecesAjoutees projectId={project.id} lot={project.selected_lot ?? ''} items={ajoutees} echeance={echeance} onPickFromVault={setPickerItem} />
 
           <SynorixJalonSection items={groups.synorix} onOpenSource={ouvrirSource} />
+
+          <AutresPieces items={autres} onPickFromVault={setPickerItem} onOpenSource={ouvrirSource} echeance={echeance} />
 
           {pickerItem && (
             <VaultPickerModal

@@ -137,6 +137,16 @@ test('l’écran Lots : le lot ouvert est coché et se rouvre, même pendant l�
   assert.deepEqual(principal(lots(ao({ selected_lot: null, selected_lot_name: null, mes_lots: [lot(1)] }))), { texte: 'Analyser les lots choisis', grise: true })
 })
 
+test('deux analyses arrêtées ensemble se relancent ensemble : les deux lots sont cochés d’avance', () => {
+  const arretes = (n: number[]) => [1, 2, 3].map((i) => lot(i, n.includes(i) ? { etape: 3, activite: 'error' } : {}))
+  const cochees = (html: string) => [...html.matchAll(/data-lot="(\w+)"(?:(?!data-lot=)[\s\S])*?aria-pressed="(\w+)"/g)].filter((m) => m[2] === 'true').map((m) => m[1])
+  const deux = lots(ao({ lots_analyses: ['lot1'], mes_lots: arretes([2, 3]) }))
+  assert.deepEqual(cochees(deux), ['lot2', 'lot3'])
+  assert.deepEqual(principal(deux), { texte: 'Analyser 2 lots', grise: false })
+  assert.deepEqual(cochees(lots(ao())), ['lot1'], 'rien d’arrêté : le lot ouvert')
+  assert.deepEqual(cochees(lots(ao({ mes_lots: [lot(1), lot(2, { activite: 'error' })] }))), ['lot1'], 'déjà analysé : sa relance se demande')
+})
+
 test('un lot ajouté à la main et analysé reste dans la liste après un rechargement', () => {
   const html = lots(ao({ mes_lots: [lot(1), { id: 'lot9', nom: 'Lot 9 — Désamiantage', etape: 4, activite: null }] }))
   assert.match(html, /data-lot="lot9"[\s\S]*Désamiantage[\s\S]*Analysé/)

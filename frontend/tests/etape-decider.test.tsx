@@ -92,8 +92,12 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(par.visite.precision, undefined)
   assert.equal(par.variantes.valeur, 'Les variantes ne sont pas autorisées.')
   assert.equal(par.variantes.source?.page, 7)
-  assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une caution.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
+  assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une garantie bancaire.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
   assert.equal(par.garanties.source?.document, 'CCAP-demo.pdf')
+  // la validité se dit comme le règlement l'écrit ; une analyse d'avant ce champ n'en a que le nombre de jours
+  assert.equal(par.validite.valeur, '120 jours')
+  const [six] = pointsAVerifier({ validite_offres: { value: '6 mois', source: { document: 'RC-demo.pdf', page: 4, excerpt: null } } }, { validite_offres_jours: 180 }, exigences)
+  assert.deepEqual([six.valeur, six.source?.page], ['6 mois', 4])
   // une pièce exige la visite, le règlement non : la valeur est la plus stricte, sa source est cette pièce, et le désaccord se lit dessous
   const [exigee] = pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', date: null, reglement: 'conseillée' }, source: { document: 'Clauses-demo.pdf', page: 6, excerpt: null } } }, {}, [])
   assert.equal(exigee.valeur, 'Obligatoire, date à planifier')
@@ -148,6 +152,16 @@ test('points à éclaircir : invitation sans unité décomptée, puis questions
 
   const vide = renderToStaticMarkup(<PointsAEclaircirVue points={[]} date={null} preparation={PREP} />)
   assert.match(vide, /rien à poser à l’acheteur/)
+})
+
+test('la question sur les pièces annoncées et non trouvées passe en tête, même avant toute préparation', () => {
+  const annoncees = { ...POINT, question: 'Le règlement annonce le diagnostic plomb : pourriez-vous nous le transmettre ?', source_page: 6 }
+  const avant = renderToStaticMarkup(<PointsAEclaircirVue points={undefined} annoncees={annoncees} date={null} preparation={PREP} />)
+  assert.ok(avant.indexOf('diagnostic plomb') > 0 && avant.indexOf('diagnostic plomb') < avant.indexOf('Préparer les questions'))
+  const apres = renderToStaticMarkup(<PointsAEclaircirVue points={[POINT]} annoncees={annoncees} date={null} preparation={PREP} copies={new Set([annoncees.question])} />)
+  assert.ok(apres.indexOf('diagnostic plomb') < apres.indexOf('phasage retenu'))
+  assert.match(apres, /diagnostic plomb[\s\S]*Copié[\s\S]*phasage retenu[\s\S]*Copier la question/)
+  assert.doesNotMatch(renderToStaticMarkup(<PointsAEclaircirVue points={[]} annoncees={annoncees} date={null} preparation={PREP} />), /rien à poser/)
 })
 
 test('préparer les questions : l’écran attend plus longtemps que le serveur, qui essaie deux fois', () => {
