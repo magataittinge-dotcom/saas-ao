@@ -541,3 +541,102 @@ def test_une_cellule_en_erreur_dans_un_xls_n_est_pas_un_prix(tmp_path):
 def test_aucun_mot_interdit_dans_les_messages(controle):
     textes = " ".join([*controle(_modifie(FACADE, 6, None, None))["warnings"], *controle([["Prix"]])["notes"]]).lower()
     assert not any(mot in textes for mot in ("manquant", "incomplet", "absent", "!"))
+
+
+# ─── Ce que de vrais tableaux d'acheteurs, remplis en décembre, ont montré ────
+
+LOGICIEL = [ENTETE, ["1", "DÉPOSE"], ["1.1", "Dépose des luminaires", "ENS", 1, 900, 900], ["1.2", "Repose", "U", 4, 25, 100],
+            ["2", "PSE 1 - GARAGE"], ["2.1", "Câblage", "ENS", 1, 300, 300],
+            [None, "Total H.T. :", 1000], [None, "Total T.V.A. (20 %) :", 200], [None, "Total T.T.C. :", 1200],
+            [None, "RÉCAPITULATIF DES CHAPITRES"], [None, "1 - DÉPOSE", 1000], [None, "2 - PSE 1 - GARAGE", "[Non totalisé] 300.00 €"],
+            [None, "H.T.", 300], [None, "Bon pour accord, signature", "Signature et cachet de l'entreprise"]]
+
+
+def test_des_montants_ecrits_dans_des_cellules_fusionnees(controle):
+    """L'unité, la quantité et les prix ne font qu'une cellule sous les totaux : douze lignes de récapitulatif passaient pour « sans prix »."""
+    rapport = controle(LOGICIEL)
+    assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (3, 3, 0), 1000)
+    assert rapport["notes"] == ["Le total lu est celui de la base, sans les options ni les prestations supplémentaires"]
+    assert controle(_modifie(LOGICIEL, 4, None, None))["warnings"] == [
+        "1 ligne sans prix : ligne 4 (Repose)", *controle(_modifie(LOGICIEL, 4, 0, 0))["warnings"][1:]]
+
+
+def test_un_nombre_sous_l_unite_est_un_montant(controle):
+    """Un récapitulatif dont le total vient après ses chapitres : rien n'a encore dit où il s'écrit."""
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], [None, "Chapitre 1", 5000], [None, "TOTAL HT", 5000]])
+    assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (1, 1, 0), 5000)
+
+
+def test_un_montant_sous_la_quantite_demande_un_total(controle):
+    """« Total HT » sous la quantité : lu, et les lignes du même récapitulatif avec lui ; ailleurs, ce nombre reste une quantité sans prix."""
+    tableau = [ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], [None, "TOTAL HT", None, 5000], [None, "Dont bardage", None, 5000]]
+    rapport = controle(tableau)
+    assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (1, 1, 0), 5000)
+    sans_prix = controle([*tableau[:2], ["2", "Couvertines", None, 40], *tableau[2:]])
+    assert sans_prix["warnings"][0] == "1 ligne sans prix : ligne 3 (Couvertines)"
+
+
+def test_ce_qui_n_est_pas_une_unite(controle):
+    """« TVA 20 % » et « Récapitulatif », écrits dans la colonne des quantités."""
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], [None, None, None, "Total HT", None, 5000], [None, None, None, "TVA 20 %", None, 1000],
+                        [None, None, None, "Récapitulatif"], [None, "Bardage", None, None, None, 5000]])
+    assert (rapport["warnings"], _comptes(rapport), rapport["total_ht"]) == ([], (1, 1, 0), 5000)
+
+
+def test_pu_puis_prix_le_second_est_le_montant(controle):
+    entete = ["N°", "Désignation", "U", "Qté", "PU", "Prix"]
+    rapport = controle([entete, ["1", "Câble", "ml", 100, 3, 300], ["2", "Boîte", "u", 10, 8, None], [None, "TOTAL HT", None, None, None, 300]])
+    assert rapport["warnings"] == ["1 ligne avec un prix unitaire et sans montant : ligne 3 (Boîte)"]
+    depenses = controle([[*entete[:5], "DÉPENSES"], ["1", "Câble", "ml", 100, 3, 300], [None, "TOTAL HT", None, None, None, 300]])
+    assert (depenses["warnings"], depenses["total_ht"]) == ([], 300)
+
+
+def test_une_ligne_a_ne_pas_chiffrer_vaut_pour_ses_sous_lignes(controle):
+    tableau = [ENTETE, ["1", "Détail du besoin en terre", None, 45, "NE PAS CHIFFRER"], ["1.1", "Fosses", "m³", 30], ["1.2", "Massifs", "m³", 15],
+               ["2", "Paillage", "m³", 30]]
+    assert controle([*tableau, ["3", "Plantation", "u", 5, 40, 200]])["warnings"] == ["1 ligne sans prix : ligne 5 (Paillage)"]
+
+
+@pytest.mark.parametrize("vide, suivante", [
+    (["3.2.1", "Peinture sur maçonnerie"], [None, "Murs des chambres", "m²", 100, 8, 800]),
+    (["5", "Réf. :"], ["6", "Vanne", "u", 1, 90, 90]),
+], ids=["titre-de-lignes-sans-numero", "reference-a-completer"])
+def test_un_titre_qui_ressemble_a_une_ligne_chiffree(controle, vide, suivante):
+    chiffree = [vide[0], vide[1], "u", 2, 50, 100]
+    autre = ["9", "Autre", "u", 1, 10, 10]
+    rapport = controle([ENTETE, vide, suivante, autre, chiffree, suivante, autre, chiffree, suivante])
+    assert (rapport["warnings"], rapport["nb_lignes"]) == ([], 7)
+
+
+def test_une_formule_de_la_trame_qui_oublie_des_lignes(controle):
+    """Le sous-total est juste, le récapitulatif en reprend un autre montant ; une option chiffrée dont le total reste à 0."""
+    recap = controle([ENTETE, ["3", "RÉSEAUX"], ["3.1", "Regard", "u", 1, 100, 100], ["3.2", "Caniveau", "ml", 10, 30, 300],
+                      [None, "Sous-total RÉSEAUX H.T.", None, None, None, 400], [None, "RÉSEAUX", None, None, None, 300], [None, "TOTAL H.T.", None, None, None, 300]])
+    assert recap["warnings"] == ["Ligne 6 : au récapitulatif, « RÉSEAUX » (300,00\u00a0€) n'est pas son sous-total (400,00\u00a0€)"]
+    assert recap["notes"] == ["Un total qui ne tombe pas juste vient souvent d'une formule de la trame, qui oublie une ligne : vérifiez les cellules qu'elle additionne"]
+    option = [ENTETE, ["1", "Peinture", "m²", 100, 8, 800], [None, "TOTAL HT", None, None, None, 800], ["2", "PRESTATIONS SUPPLÉMENTAIRES"],
+              ["2.1", "Escaliers"], ["2.1.1", "Peinture des escaliers", "m²", 50, 8, 400], [None, "Sous-total PSE", None, None, None, 0]]
+    assert controle(option)["warnings"] == ["Ligne 7 : le total affiché (0,00\u00a0€) n'est pas la somme de ses lignes (400,00\u00a0€)"]
+    assert controle(_modifie(option, 6, 0, 0))["warnings"] == ["1 ligne à 0 € : ligne 6 (Peinture des escaliers)"]
+
+
+def test_les_lignes_sous_un_titre_d_options(controle):
+    """Rien ne dit « option » sur ses lignes : leur titre suffit, jusqu'au chapitre suivant."""
+    options = [["2", "TRANCHE OPTIONNELLE - SALLE 2"], ["2.1", "Peinture des murs", "m²", 50, 8, 400], [None, "TOTAL HT", None, None, None, 400]]
+    base = [ENTETE, ["1", "Peinture", "m²", 100, 8, 800], [None, "TOTAL HT", None, None, None, 800]]
+    apres, avant = controle([*base, *options]), controle([ENTETE, *options, ["3", "Sols"], ["3.1", "Sol souple", "m²", 10, 30, 300], [None, "TOTAL HT", None, None, None, 300]])
+    assert (apres["warnings"], apres["total_ht"]) == ([], 800)
+    assert (avant["warnings"], avant["total_ht"]) == ([], 300)
+
+
+def test_un_total_compte_plusieurs_fois(controle):
+    """« Total chambre × 12 » : les lignes ne s'additionnent pas une à une. Rien n'est dit faux, et la note dit que rien n'est vérifié."""
+    rapport = controle([ENTETE, ["1", "Prise", "u", 4, 25, 100], ["2", "Luminaire", "u", 2, 50, 100], [None, "Total chambre", "ens", 12, 200, 2400],
+                        [None, "TOTAL HT", None, None, None, 2400]])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], None)
+    assert rapport["notes"] == ["« Total chambre » est un total compté plusieurs fois : Synorix n'additionne pas ce tableau, ses totaux ne sont pas vérifiés"]
+
+
+def test_un_tableau_apres_une_page_de_garde_dans_la_meme_feuille(controle):
+    rapport = controle([["COMMUNE DE TEST"], *[[] for _ in range(60)], *FACADE])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 20770)

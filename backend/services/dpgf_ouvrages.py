@@ -42,8 +42,8 @@ logger = logging.getLogger(__name__)
 MAX_LIGNES = 300         # d'ouvrages, gardées en tout
 EXTENSIONS_TABLEUR = (".xlsx", ".xlsm", ".xls", ".ods", ".csv")
 
-ZONE_ENTETE = 40         # l'en-tête est cherché dans les 40 premières lignes
-_ZONE_LUE = 80           # lignes gardées pour deviner la colonne des désignations
+ZONE_ENTETE = 120        # l'en-tête est cherché dans les 120 premières lignes : une page de garde le précède parfois dans la feuille
+_ZONE_LUE = 160          # lignes gardées pour deviner la colonne des désignations
 MAX_COLONNES = 64        # colonnes lues par ligne
 _MAX_DESIGNATION = 200   # caractères gardés par désignation
 _MAX_CSV = 20 * 1024 * 1024

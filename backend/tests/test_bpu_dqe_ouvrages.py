@@ -62,6 +62,14 @@ def test_les_en_tetes_d_unite_et_de_quantite_ecrits_en_long(racine, unite, quant
     assert "Pose de mitigeurs\tU\t12" in texte and "84" not in texte
 
 
+def test_une_page_de_garde_dans_la_meme_feuille(racine):
+    """L'en-tête du tableau à la 63e ligne, sans titre au-dessus des désignations : la colonne la plus fournie en texte."""
+    garde = [["COMMUNE DE TEST"], *[[] for _ in range(60)], ["DÉTAIL ESTIMATIF"]]
+    (racine / "dce" / "DQE lot 07.xlsx").write_bytes(_xlsx([*garde, ["N°", None, "Unité", "Quantité", "PU HT"], *DQE[1:]]))
+    texte = dpgf.texte_ouvrages_du_lot([_Piece("DQE lot 07.xlsx", "dqe_template")], "lot7", racine, "Lot 07 — Chape")
+    assert "Chape ciment\tm2\t310" in texte and "COMMUNE" not in texte and "21" not in texte
+
+
 def test_l_analyse_du_lot_recoit_la_liste_du_dqe(racine, monkeypatch):
     import routers.analysis as analysis
     monkeypatch.setattr(analysis, "UPLOADS_ROOT", racine)
