@@ -8,6 +8,7 @@ import { useCompleteStep } from '@/hooks/useProject'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
+import SignatureLigne from '@/components/project/SignatureLigne'
 import EquipeDossier from '@/components/project/EquipeDossier'
 import { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/project/BarreEtape'
 import { ListePieces } from '@/components/project/LignePiece'
@@ -235,7 +236,7 @@ export default function StepVerification({ project }: Props) {
 
           <TableauxDePrix projectId={project.id} lignes={groups.workflow} echeance={echeance} onOpenSource={ouvrirSource} />
 
-          <SynorixJalonSection items={groups.synorix} />
+          <SynorixJalonSection items={groups.synorix} onOpenSource={ouvrirSource} />
 
           {pickerItem && (
             <VaultPickerModal
@@ -256,14 +257,17 @@ export default function StepVerification({ project }: Props) {
 }
 
 // ── Rédigé avec Synorix (le mémoire technique) : rien à joindre ici ─
-function SynorixJalonSection({ items }: { items: ChecklistItem[] }) {
+function SynorixJalonSection({ items, onOpenSource }: { items: ChecklistItem[]; onOpenSource: (item: ChecklistItem) => void }) {
   if (items.length === 0) return null
   return (
     <SectionEtape titre="Rédigé avec Synorix" description="Ces pièces se préparent à l’étape Rédiger : rien à joindre ici.">
       <ListePieces>
         {items.map((i) => (
           <div key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 max-sm:px-4">
-            <span className="min-w-0 flex-1 basis-56 break-words font-semibold text-fg">{i.details ?? ''}</span>
+            <div className="min-w-0 flex-1 basis-56 break-words">
+              <span className="font-semibold text-fg">{i.details ?? ''}</span>
+              <SignatureLigne item={i} onOpenSource={onOpenSource} />
+            </div>
             {nomLot(i.lot) && <span className="text-sm text-fg-2">{nomLot(i.lot)}</span>}
             <span className="shrink-0 text-sm text-fg-2">À l’étape Rédiger</span>
           </div>

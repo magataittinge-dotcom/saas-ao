@@ -39,6 +39,7 @@ from typing import Optional
 from services import mots_cles
 from services import pieces_demandees as demandees
 from services.cahiers_acheteur import CAHIER, a_signer, types_demandes
+from services.signature_demandee import extrait_exige_signature
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -423,5 +424,10 @@ def _tenir_compte_des_formulaires(plan: ChecklistPlan) -> None:
         plan.lines.remove(honneur)
         porteuse.label = f"{PIECES[porteuse.canonical_type][1]}, déclaration sur l’honneur comprise"
         porteuse.merged_count += honneur.merged_count
-        if honneur.rang < porteuse.rang:
+        demande_plus = honneur.rang < porteuse.rang
+        if demande_plus:
             porteuse.quand, porteuse.si = honneur.quand, honneur.si
+        if demande_plus or extrait_exige_signature(honneur.source_excerpt) and not extrait_exige_signature(porteuse.source_excerpt):
+            # Le passage cité est celui qui la demande : c'est lui qui dit si elle se rend signée.
+            for champ in ("source_excerpt", "source_document", "source_page", "source_exigence_id"):
+                setattr(porteuse, champ, getattr(honneur, champ))

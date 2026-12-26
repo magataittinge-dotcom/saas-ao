@@ -250,16 +250,35 @@ def _lecteurs_rc(db: Session, project_id: str, lignes) -> dict:
     return {"pieces": [p for p, _ in lecteurs.values()], "lecteurs": {i: l for i, (_, l) in lecteurs.items()}}
 
 
-def _article_de(line, lecteurs: dict) -> Optional[str]:
-    """Article qui précède l'extrait dans le document cité ; None si rien n'est lu (jamais deviné)."""
+def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
+    """L'article qui précède l'extrait dans le document cité, et sa phrase entière ; rien si le document n'est pas lu (jamais deviné).
+
+    La phrase est là pour être lue par le client. Ce que l'extrait demande (signature, condition, moment) reste ce qu'il en dit :
+    si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seule la colonne « Signature »
+    du règlement y ajoute, parce qu'elle répond pour cette pièce."""
     if not lecteurs or not line.source_excerpt or not line.source_document:
-        return None
+        return
     from services.ancres_projet import trouver_piece
     piece = trouver_piece(line.source_document, lecteurs["pieces"])
     lecteur = lecteurs["lecteurs"].get(piece.id) if piece is not None else None
-    return lecteur.article_avant(line.source_excerpt) if lecteur else None
+    if lecteur is None:
+        return
+    item.source_article = lecteur.article_avant(line.source_excerpt)
+    extrait, demande = item.source_in_rc, _demande(item)
+    item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX)
+    if signature:
+        item.source_in_rc += f" (signature : {signature})"
+    elif _demande(item) != demande:
+        item.source_in_rc = extrait
+    if item.document_type_required == CAHIER:
+        item.status = statut_sans_depot(item)
 
 
+def _demande(item: ChecklistItem) -> tuple:
+    return signature_requise(item), lire_obligation(item), lire_phase(item)
+
+
+_PHRASE_MAX = 300      # une phrase citée au client, plus longue, se coupe à un mot
 _DISTINGUEES_PAR_LEUR_NOM = {"autre", CAHIER, *TYPES_GRILLES_DE_PRIX}
 
 
@@ -396,7 +415,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     nouvelles = []
     for position, line in enumerate(lignes):
         item = _line_to_item(line, project_id, position)
-        item.source_article = _article_de(line, lecteurs)
+        _situer(item, line, lecteurs)
         nouvelles.append(item)
     gardees = _reprendre_la_liste(nouvelles, anciennes, remplis, lot_ouvert)
     recaler_lignes_coffre(nouvelles, lire_le_coffre(db, org_id), remis=statut in STATUTS_REMIS)

@@ -310,6 +310,7 @@ export default function StepExport({ project }: Props) {
     else groupesPieces.push({ lu, pieces: [piece] })
   }
   const mem = detail.memoire_info
+  const memoireASigner = detail.checklist_items.map((i) => (i.document_type_required === 'memoire_technique' ? phraseSourceSignature(i) : null)).find(Boolean)
   // UNE phrase pour le mémoire, la même que sur Rédiger (lib/passagesACompleter.ts, compte du serveur)
   const passages = mem ? libellePassagesACompleter(mem.passages_a_completer) : null
   const depot = phraseDepot(remiseDe(sourceEcheance))
@@ -460,6 +461,7 @@ export default function StepExport({ project }: Props) {
                   {passages && <EtatElement etat="a-verifier" texte={passages} className="mt-1.5" />}
                   {mem.depassement && <EtatElement etat="a-verifier" texte={mem.depassement} className="mt-1.5" />}
                   {!resteDuMemoire && <EtatElement etat="pret" className="mt-1.5" />}
+                  {memoireASigner && <p className="mt-1.5 text-sm text-fg-2">{memoireASigner}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {formatsMemoire()}

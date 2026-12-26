@@ -97,3 +97,15 @@ test('phraseSourceSignature : le document cité n’est pas toujours le RC', ()
   const rc = ligne({ document_type_required: 'dume', signature_required: true, source_document: 'Règlement de consultation.pdf', source_page: 4 })
   assert.match(phraseSourceSignature(rc) ?? '', /^Le règlement de la consultation demande une signature\./)
 })
+
+test('tableau de prix, mémoire ou pouvoir à rendre signé : la phrase et son lien, sans case à cocher', () => {
+  const demande = { signature_required: false, signature_demandee: true, source_document: 'RC.pdf', source_page: 8, source_exigence_id: 'ex-2' }
+  for (const type of ['dpgf_template', 'memoire_technique', 'pouvoir']) {
+    const html = rendre(ligne({ document_type_required: type, ...demande }))
+    assert.match(html, /Le règlement de la consultation demande une signature\. Source\s: RC\.pdf, page 8/)
+    assert.ok(html.includes('Voir dans le dossier') && !html.includes('role="checkbox"'), type)
+    assert.equal(rendre(ligne({ document_type_required: type, ...demande, signature_demandee: false })), '', type)
+  }
+  // une case sans geste possible ne se montre pas : l'écran Déposer cite la source ailleurs
+  assert.equal(renderToStaticMarkup(<SignatureLigne item={ligne({ ...demande, signature_required: true })} />), '')
+})

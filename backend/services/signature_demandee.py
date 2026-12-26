@@ -15,9 +15,16 @@ _NEGATION_AVANT = re.compile(
 # « l'attributaire devra signer », « requise qu'au stade de l'attribution »).
 _ATTRIBUTION_AVANT = re.compile(r"\b(?:attributaire|titulaire|attribution)\b[^.;:!?]{0,40}$")
 _ATTRIBUTION_OU_NEGATION_APRES = re.compile(
-    r"^[^.;:!?]{0,100}?(?:\battributaire\b|\btitulaire\b|\battribution\b|n'est pas|n'est plus"
+    r"^ : non\b|^[^.;:!?]{0,100}?(?:\battributaire\b|\btitulaire\b|\battribution\b|n'est pas|n'est plus"
     r"|ne sont pas|ne sera pas|ne seront pas"
     r"|\b(?:pas|non) (?:requise?s?|exigee?s?|obligatoires?|demandee?s?|necessaires?|imposee?s?)\b)")
+
+
+# Sans case à cocher (le mémoire se rédige ici, un tableau de prix se dépose en Excel) : la demande se lit seulement pour la pièce que
+# l'extrait nomme en premier, « L'acte d'engagement signé, la DPGF » ne fait pas signer la DPGF.
+_NOMS = {"memoire_technique": r"memoire|note", "pouvoir": r"pouvoir|delegation|habilitation", "dpgf_template": r"c?dpgf|decomposition",
+         "bpu_template": r"bpu|bordereau", "dqe_template": r"dqe|detail"}
+_PREMIERE_PIECE = re.compile(r"[^,;.]*(?:,(?! (?:l[ae]s? |l'|une? |des ))[^,;.]*)*")
 
 
 def normaliser(texte: str) -> str:
@@ -40,3 +47,13 @@ def extrait_exige_signature(extrait: Optional[str], mots: re.Pattern = SIGNER) -
             continue
         return True
     return False
+
+
+def a_rendre_signee(type_: str, extrait: Optional[str]) -> bool:
+    """Le règlement veut-il signé ce tableau de prix, ce mémoire, ce pouvoir ? Par sa colonne « Signature »
+    (`rc_article.LecteurRc.phrase`), ou par la phrase qui le demande."""
+    norme = normaliser(extrait or "")
+    if type_ not in _NOMS or not norme:
+        return False
+    premiere = _PREMIERE_PIECE.match(norme)[0]
+    return norme.endswith("(signature : oui)") or bool(re.search(rf"\b(?:{_NOMS[type_]})\b", premiere)) and extrait_exige_signature(premiere)
