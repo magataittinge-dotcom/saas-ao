@@ -288,9 +288,9 @@ def _simple(ctx: _Contexte, champ: str, valeur: Any) -> tuple[bool, Optional[str
     actuel = getattr(objet, nom, None) if objet is not None else None
     if actuel in (None, ""):
         return True, None
-    if _identique(actuel, valeur):
+    if _identique(_forme_courante(actuel) if nom == "forme_juridique" else actuel, valeur):
         return False, None
-    return True, str(actuel)
+    return True, _montant(actuel) if nom == "capital_social" else str(actuel)
 
 
 def _trouver_ligne(lignes: Any, cle) -> Optional[dict]:
@@ -302,16 +302,29 @@ def _trouver_ligne(lignes: Any, cle) -> Optional[dict]:
 
 # ─── Construction des propositions, case par case ────────────────────────────
 
+def _forme_courante(forme: str) -> str:
+    """« Société par actions simplifiée » s'écrit « SAS » dans la liste du profil : la même forme n'est pas dite à remplacer."""
+    dite = _norm(forme).strip()
+    seul = "unipersonnelle" in dite or "associe unique" in dite
+    if dite.startswith("societe cooperative") and "production" in dite:
+        return "SCOP"
+    if dite.startswith("societe par actions simplifiee"):
+        return "SASU" if seul else "SAS"
+    if dite.startswith(("societe a responsabilite limitee", "entreprise unipersonnelle a responsabilite limitee")):
+        return "EURL" if seul else "SARL"
+    return {"societe anonyme": "SA", "entrepreneur individuel": "Entreprise individuelle"}.get(dite, forme)
+
+
 def _propositions_kbis(case: CaseDepot, v: dict, norm: str, ctx: _Contexte) -> list[_Brouillon]:
     sortie: list[_Brouillon] = []
 
-    def simple(champ: str, libelle: str, valeur: Any, affichage: str):
+    def simple(champ: str, libelle: str, valeur: Any, affichage: str, ancre: Optional[str] = None):
         garder, remplace = _simple(ctx, champ, valeur)
         if garder:
-            sortie.append(_Brouillon(champ, libelle, valeur, affichage, str(valeur), remplace))
+            sortie.append(_Brouillon(champ, libelle, valeur, affichage, ancre or str(valeur), remplace))
 
     if (t := _texte(v.get("forme_juridique"), norm, 80)):
-        simple("organisation.forme_juridique", "Forme juridique", t, t)
+        simple("organisation.forme_juridique", "Forme juridique", _forme_courante(t), _forme_courante(t), t)
     capital = v.get("capital_social")
     if isinstance(capital, int) and not isinstance(capital, bool) and _nombre_ancre(capital, norm):
         simple("organisation.capital_social", "Capital social", capital, _montant(capital))

@@ -7,7 +7,7 @@ import re
 from types import SimpleNamespace
 
 import pytest
-from services import couts_ia, depot_lecture, ocr_local
+from services import couts_ia, depot_extraction, depot_lecture, ocr_local
 from services.ai import modeles
 
 from models.depot_entreprise import CoutIA, LectureDepot, PropositionProfil
@@ -97,17 +97,36 @@ def test_le_cout_porte_le_nom_du_modele_de_secours_quand_c_est_lui_qui_a_lu(clie
     assert [c.modele for c in db_session.query(CoutIA)] == [secours] != [modeles.modele_pour("MODELE_PETIT")]
 
 
-def test_valeur_deja_identique_non_proposee_valeur_differente_a_confirmer(client, coffre, db_session, modele):
+@pytest.mark.parametrize("forme", ["Société par actions simplifiée", "SAS"])
+def test_valeur_deja_identique_non_proposee_valeur_differente_a_confirmer(client, coffre, db_session, modele, forme):
     modele({"kbis": KBIS_COMPLET})
     org = db_session.get(Organization, "org-test-1")
-    org.forme_juridique = "Société par actions simplifiée"     # identique
-    org.greffe_rcs = "CHALONS"                                  # différente
+    org.forme_juridique = forme                                 # identique
+    org.greffe_rcs, org.capital_social = "CHALONS", 60_000      # différentes
     db_session.commit()
     deposer_et_lire(client, "kbis", ("kbis.pdf", fab.pdf(fab.TEXTE_KBIS)))
     props = {p.champ: p for p in _propositions(db_session)}
     assert "organisation.forme_juridique" not in props
     assert props["organisation.greffe_rcs"].remplace == "CHALONS"
-    assert props["organisation.capital_social"].remplace is None
+    assert props["organisation.capital_social"].remplace == "60\u00a0000\u00a0€" and props["organisation.address"].remplace is None
+
+
+@pytest.mark.parametrize("dite,courante", [
+    ("Société par actions simplifiée", "SAS"), ("SOCIÉTÉ PAR ACTIONS SIMPLIFIÉE (Société à associé unique)", "SASU"),
+    ("Société à responsabilité limitée", "SARL"), ("Société à responsabilité limitée à associé unique", "EURL"),
+    ("Entreprise unipersonnelle à responsabilité limitée", "EURL"), ("Société anonyme", "SA"), ("Entrepreneur individuel", "Entreprise individuelle"),
+    ("Société coopérative de production à responsabilité limitée", "SCOP"), ("Société en nom collectif", "Société en nom collectif"),
+    ("Société anonyme à directoire", "Société anonyme à directoire"),
+    ("Exploitation agricole à responsabilité limitée", "Exploitation agricole à responsabilité limitée")])
+def test_la_forme_juridique_du_kbis_prend_le_nom_de_la_liste_du_profil(dite, courante):
+    assert depot_extraction._forme_courante(dite) == courante
+
+
+def test_la_forme_proposee_cite_le_kbis(client, coffre, db_session, modele):
+    modele({"kbis": KBIS_COMPLET})
+    deposer_et_lire(client, "kbis", ("kbis.pdf", fab.pdf(fab.TEXTE_KBIS)))
+    [forme] = _propositions(db_session, champ="organisation.forme_juridique")
+    assert (forme.valeur, forme.affichage, forme.extrait) == ('"SAS"', "SAS", "Forme juridique : Société par actions simplifiée")
 
 
 def test_redepot_du_meme_fichier_aucun_nouvel_appel_ni_cout(client, coffre, db_session, modele):

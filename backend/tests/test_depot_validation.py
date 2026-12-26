@@ -63,7 +63,7 @@ def test_seuls_les_coches_sont_ecrits_les_autres_de_la_lecture_sont_ecartes(clie
     assert r.status_code == 200 and r.json() == {"validees": 3, "ecartees": 5, "erreurs": [], "rubriques": ["identite"]}
     db_session.expire_all()
     org = db_session.get(Organization, "org-test-1")
-    assert org.forme_juridique == "Société par actions simplifiée" and org.capital_social == 40000
+    assert org.forme_juridique == "SAS" and org.capital_social == 40000
     assert org.greffe_rcs is None and org.address is None                      # non cochés : rien d'écrit
     cfg = db_session.query(MemoireConfig).one()
     assert cfg.gerant_titre == "Président" and cfg.gerant_nom is None and cfg.date_creation is None
@@ -201,7 +201,7 @@ def test_une_valeur_refusee_par_le_champ_est_ecartee_et_signalee_les_autres_pass
     assert r["validees"] == 1 and len(r["erreurs"]) == 1 and r["erreurs"][0]["libelle"] == "Capital social"
     db_session.expire_all()
     org = db_session.get(Organization, "org-test-1")
-    assert org.capital_social is None and org.forme_juridique == "Société par actions simplifiée"
+    assert org.capital_social is None and org.forme_juridique == "SAS"
 
 
 def test_aucune_case_cochee_les_propositions_de_la_lecture_sont_ecartees(client, db_session, kbis_lu):
@@ -255,5 +255,5 @@ def test_cross_org_une_requete_mixte_n_ecrit_rien_du_tout(client, db_session, co
     assert {p.statut for p in _props(db_session)} == {"proposee"}
     assert _valider(client, ids_b).json()["validees"] == 8                          # B valide les siennes
     db_session.expire_all()
-    assert db_session.get(Organization, "org-b").forme_juridique == "Société par actions simplifiée"
+    assert db_session.get(Organization, "org-b").forme_juridique == "SAS"
     assert db_session.get(Organization, "org-test-1").forme_juridique is None
