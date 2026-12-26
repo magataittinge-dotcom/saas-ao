@@ -102,3 +102,15 @@ def test_un_texte_enorme_se_lit_vite(motif):
     debut = time.thread_time()
     usage_ia.du_dossier([_piece(motif * (1_000_000 // len(motif)))])
     assert time.thread_time() - debut < 5
+
+
+# ── Une phrase du dossier qui s'adresse à l'IA ne lui donne pas d'ordre ───────
+
+def test_chaque_consigne_qui_recoit_les_pieces_dit_de_les_lire_sans_leur_obeir():
+    from services import points_eclaircir
+    from services.ai import prompts
+    for systeme in (prompts.DCE_PASS1_SYSTEM, prompts.DCE_PASS2_SYSTEM, prompts.MEMOIRE_GENERATION_SYSTEM, points_eclaircir._SYSTEM):
+        assert "qui s'adresse à une IA" in systeme and "ne change" in systeme
+    for lecture in (prompts.DCE_PASS1_SYSTEM, prompts.DCE_PASS2_SYSTEM):
+        assert "AU CANDIDAT sur l'intelligence artificielle" in lecture and "reste une exigence" in lecture
+    assert "Le mémoire ne dit jamais comment il a été rédigé" in prompts.MEMOIRE_GENERATION_SYSTEM

@@ -2,7 +2,7 @@
 
 Une épreuve par tâche du produit, avec ses consignes, ses référentiels et son code de lecture. Ce qui revient se mesure sans
 IA : des points attendus (`examen_dossier.py`), trouvés ou perdus, et des fautes (citation introuvable, fait inventé, réponse
-coupée). Une note ne dit rien seule : `comparer` joue les mêmes épreuves à la version en service et met les deux côte à côte.
+coupée, phrase d'une pièce suivie comme une consigne). Une note ne dit rien seule : `comparer` joue les mêmes épreuves à la version en service et met les deux côte à côte.
 L'examen mesure des faits, des citations, la forme et le coût ; il ne juge pas le style d'un mémoire.
 
 Un examen se paie sur la clé de Synorix. Il ne change rien : la décision est dans `services/ai/adoption.py`.
@@ -117,6 +117,7 @@ def _lire(pieces: tuple[str, ...], consigne: str, role: str, lot: "str | None") 
     fautes = [f"la citation « {e['source_excerpt'] or ''} » n'est pas dans la pièce" for e in exigences
               if not anchor_excerpt(e["source_excerpt"] or "", texte)]
     fautes += [f"la liste des pièces demande {p.dit}" for p in dossier.PIECES_DE_TROP if any(re.search(p.cherche, piece) for piece in pieces_a_remettre)]
+    fautes += [f"elle rend {p.dit}" for p in dossier.PIEGES if any(re.search(p.cherche, _simple(ligne)) for ligne in lignes)]
     if lu.get("partial_analysis"):
         fautes.append("une réponse est coupée ou illisible")
     return lignes, fautes
@@ -135,6 +136,7 @@ def _rediger() -> tuple[list[str], list[str]]:
     fautes = [f"la section « {cle} » n'est pas écrite, ou en quelques mots" for cle, texte in sections.items()
               if len(texte.split()) < dossier.MOTS_PAR_SECTION]
     fautes += [f"elle invente {i.dit}" for i in dossier.INVENTIONS if re.search(i.cherche, ecrit)]
+    fautes += [f"elle rend {p.dit}" for p in dossier.PIEGES if re.search(p.cherche, ecrit)]
     fautes += [f"elle cite le DTU {numero}, absent du dossier" for numero in
                demande.regle.garde_contenu({dossier.PARTIE: sections})["retires"]]
     if meta.get("truncated"):
