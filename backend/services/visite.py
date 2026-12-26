@@ -13,7 +13,7 @@ from datetime import date
 from itertools import islice
 from typing import NamedTuple, Optional
 
-from models.project import TEXTE_PROVISOIRE, types_portant
+from models.project import TEXTE_PROVISOIRE, TYPE_AE, types_portant
 from services.critical_fields import _MONTHS_FR, _excerpt_around, _strip_accents
 from services.remise import _JOUR, jour_avant
 from services.version_de_piece import recentes_d_abord
@@ -261,7 +261,7 @@ def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional
     pas lui : la source est alors ce qui l'exige, et `reglement` ce qu'il en écrit, s'il l'écrit."""
     pieces = recentes_d_abord(pieces)
     au_reglement = _lues(pieces, types_portant("rc"), True)
-    exigee = [] if any(lue.statut == "obligatoire" for lue, *_ in au_reglement) else _lues(pieces, types_portant("ccap", "cctp", "AE"), False)
+    exigee = [] if any(lue.statut == "obligatoire" for lue, *_ in au_reglement) else _lues(pieces, types_portant("ccap", "cctp", TYPE_AE), False)
     if not (lues := exigee or au_reglement):
         return Dossier()
     dits = [(j, debut, fin, nom, texte) for _, nom, texte in au_reglement + exigee for j, debut, fin in jours(texte, remise)

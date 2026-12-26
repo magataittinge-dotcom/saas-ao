@@ -25,7 +25,8 @@ from datetime import date
 from functools import lru_cache
 from typing import List, Optional
 
-from models.project import TEXTE_PROVISOIRE, types_portant
+from models.project import TEXTE_PROVISOIRE, TYPE_AE, types_portant
+from services import validite_offres
 from services.version_de_piece import recentes_d_abord
 
 _MONTHS_FR = {
@@ -227,7 +228,7 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
     return _heure_ecrite(m) if m and m.start() - anchor_end < 30 else None
 
 
-_PIECES_DU_DELAI = ("ccap", "rc", "AE")
+_PIECES_DU_DELAI = ("ccap", "rc", TYPE_AE)
 _DUREE = re.compile(r"(\d{1,3})\s*(?:(?:a|et|ou|-|–)\s*(\d{1,3})\s*)?(mois|semaine|jour)")
 _DU_DELAI, _D_UN_AUTRE = re.compile(r"\b(?:delais?|durees?)\b"), re.compile(r"\b(?:validite|paiement|garantie|parfait|preparation|questions?|remise|offres?)\b")
 
@@ -252,12 +253,10 @@ def _validite_des_offres(docs: List, jours) -> dict:
     que le candidat ne retrouve pas dans la pièce. Non retrouvée : la durée de l'IA, sans source."""
     if not isinstance(jours, int) or isinstance(jours, bool) or jours <= 0:
         return _field(None)
-    durees = rf"\b0?{jours}\b\s*(?:\([^)\n]{{1,30}}\)\s*)?jours?\b"
-    if jours % 30 == 0:
-        durees += rf"|\b0?{jours // 30}\b\s*(?:\([^)\n]{{1,30}}\)\s*)?mois\b"
-    m, source = _find_in_docs(docs, re.compile(rf"(?:\bvalidite\b[^.]{{0,40}}\boffres?\b|\boffres?\b[^.]{{0,60}}\bvalid(?:ite|es?)\b)[^.]{{0,120}}?({durees})"),
-                              ("rc", "AE", "ccap"))
-    return _field(m and re.sub(r"\s*\([^)]*\)\s*|\s+", " ", m[1]).lstrip("0") or f"{jours} jours", source)
+    for doc, text, norm in textes_normalises(docs, validite_offres.PORTEUSES):
+        if dite := next((d for d in validite_offres.durees(norm) if d.jours == jours), None):
+            return _field(dite.ecrite, source_du_passage(doc, text, dite.debut, dite.fin))
+    return _field(f"{jours} jours")
 
 
 def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None) -> dict:

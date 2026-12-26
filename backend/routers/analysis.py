@@ -906,9 +906,9 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
     if not isinstance(infos, dict) or pe.CLE_INFOS not in infos:
         return
     try:
-        communes = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc", "ccap", "cctp"))).all()
+        pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_((*types_portant("rc", "ccap", "cctp"), TYPE_AE, TYPE_ADDITIF))).all()
         points = pe.precedes(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)),
-                             pe.du_texte([d for d in communes if est_commune(d.related_lots)]))
+                             pe.du_texte([d for d in pieces if d.type in (TYPE_AE, TYPE_ADDITIF) or est_commune(d.related_lots)]))
         if points:
             texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN)
             db.rollback()

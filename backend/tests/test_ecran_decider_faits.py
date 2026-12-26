@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from models.compliance_item import ComplianceItem
-from models.project import Project, ProjectDocument
+from models.project import TYPE_AE, Project, ProjectDocument
 from services import penalites, prix_du_marche
 from services.critical_fields import accorder_visite, build_critical_fields
 from services.exigences_du_lot import part_du_lot
@@ -217,7 +217,7 @@ def test_un_delai_que_la_clause_ecrit_en_lettres():
     assert source["excerpt"].endswith("quatorze mois.")
     assert "Délai d'exécution des travaux 14" in _source_du_delai("14 mois", _piece(sommaire))["excerpt"]      # rien d'autre à montrer
     assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement.")) is None
-    ae = _piece("Je m'engage à exécuter les travaux dans un délai de 14 mois.", "AE")
+    ae = _piece("Je m'engage à exécuter les travaux dans un délai de 14 mois.", TYPE_AE, "AE.pdf")
     assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement."), ae)["document"] == "AE.pdf"
 
 

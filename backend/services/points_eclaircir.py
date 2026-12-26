@@ -5,7 +5,8 @@ délai flou. Chacune garde sa source (pièce, page, extrait copié du dossier) e
 d'acheteur. JAMAIS une question sur le prix ou le montant (règle produit : Synorix ne commente pas le chiffrage).
 
 Trois origines, un seul format (``question``, ``pourquoi``, ``source_document``, ``source_page``, ``extrait``) :
-  • sans l'IA, le désaccord que le texte dit à lui seul : une pièce exige la visite que le règlement conseille (``du_texte``) ;
+  • sans l'IA, le désaccord que le texte dit à lui seul (``du_texte``) : une pièce exige la visite que le règlement conseille, l'acte
+    d'engagement n'écrit pas la durée de validité des offres du règlement ;
   • nouveaux AO : l'analyse (passe 1) renvoie ``points_a_eclaircir`` dans ``infos_marche`` ;
   • AO déjà analysés : « Préparer les questions » — un appel au modèle de la passe 1 sur les seuls passages utiles du RC, du CCAP et du
     CCTP du lot (autour des mots signaux), plafonnés à ``BUDGET_CARACTERES``. Les additifs et les réponses déjà publiées par
@@ -21,8 +22,8 @@ import unicodedata
 from pathlib import PurePath
 from typing import Collection, Iterable, Optional
 
-from models.project import TYPE_CCP, TYPE_REUNIES
-from services import visite
+from models.project import TYPE_AE, TYPE_CCP, TYPE_REUNIES
+from services import validite_offres, visite
 from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
 
@@ -94,6 +95,7 @@ _SUR_NOS_PASSAGES = re.compile(
 _SUR_CRITERES = re.compile(r"criteres? (de|d')\s*(jugement|attribution|notation|selection)|ponderation|notation des offres|bareme")
 _SUR_VALIDITE = re.compile(r"(duree|delai|periode) de validite|validite des offres|valable \d+")
 _SUR_VARIANTES = re.compile(r"\bvariantes?\b")
+_DUREE = re.compile(r"\b(\d+) (?:jours?|mois)\b")
 
 
 def parle_de_prix(*textes: str) -> bool:
@@ -143,7 +145,7 @@ def _sur_fait_connu(texte: str, faits: Optional[dict]) -> bool:
     t = _plie(texte)
     return bool(
         (faits.get("criteres") and _SUR_CRITERES.search(t))
-        or ("validite_offres_jours" in faits and _SUR_VALIDITE.search(t))
+        or ("validite_offres_jours" in faits and _SUR_VALIDITE.search(t) and len(set(_DUREE.findall(t))) < 2)      # deux durées : un désaccord
         or ("variantes_autorisees" in faits and _SUR_VARIANTES.search(t))
     )
 
@@ -223,8 +225,29 @@ _VISITE_AU_REGLEMENT = {
 }
 
 
+_PIECES = {"rc": "le règlement", TYPE_AE: "l'acte d'engagement", "ccap": "le CCAP"}
+
+
 def du_texte(pieces: Collection) -> list[dict]:
-    """Ce que le texte des pièces dit à lui seul : l'une exige la visite avant l'offre, le règlement non, et l'acheteur seul peut trancher."""
+    """Ce que le texte des pièces dit à lui seul, et que l'acheteur seul peut trancher : elles ne s'accordent pas."""
+    return _de_la_visite(pieces) + _de_la_validite(pieces)
+
+
+def _de_la_validite(pieces: Collection) -> list[dict]:
+    """L'acte d'engagement n'écrit pas la durée du règlement : l'entreprise signe l'un, l'acheteur juge sur l'autre."""
+    if not (dites := validite_offres.desaccord(pieces)):
+        return []
+    noms = [_PIECES.get(d.type) or f"la pièce « {abreger(PurePath(d.nom).stem, 120)} »" for d in dites]
+    return [{
+        "question": f"{noms[0][0].upper()}{noms[0][1:]} fixe la durée de validité des offres à {dites[0].ecrite}, alors que {noms[1]} indique {dites[1].ecrite} : "
+                    "pourriez-vous préciser la durée à retenir ?",
+        "pourquoi": "C'est la durée pendant laquelle l'entreprise reste tenue par son offre.",
+        "source_document": dites[0].source["document"], "source_page": None, "extrait": dites[0].source["excerpt"],
+    }]
+
+
+def _de_la_visite(pieces: Collection) -> list[dict]:
+    """Une pièce exige la visite avant l'offre, le règlement non."""
     _, _, exigence, reglement = visite.du_dossier(pieces)
     if reglement is None:
         return []
@@ -238,8 +261,9 @@ def du_texte(pieces: Collection) -> list[dict]:
 
 
 def precedes(points: list[dict], par_le_texte: list[dict]) -> list[dict]:
-    """Les points du modèle, après ceux de `du_texte` ; le sien sur la visite s'efface."""
-    return fusionner(par_le_texte, [p for p in points if not _SUR_VISITE.search(_plie(p["question"]))]) if par_le_texte else points
+    """Les points du modèle, après ceux de `du_texte` ; le sien sur le même sujet s'efface."""
+    dits = [sujet for sujet in (_SUR_VISITE, _SUR_VALIDITE) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
+    return fusionner(par_le_texte, [p for p in points if not any(sujet.search(_plie(p["question"])) for sujet in dits)]) if par_le_texte else points
 
 
 # ── Extraits utiles ─────────────────────────────────────────────────────────────────────────────────────────────

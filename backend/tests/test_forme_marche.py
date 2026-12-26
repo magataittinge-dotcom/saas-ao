@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from models.project import TYPE_AE
 from services import forme_marche
 from services.critical_fields import build_critical_fields
 
@@ -73,7 +74,7 @@ def test_les_tranches():
 
 def test_le_reglement_d_abord_et_jamais_le_formulaire_national():
     ccap = _piece("Le marché à bons de commande est conclu pour une durée de 2 ans.", "ccap", "CCAP.pdf")
-    ae = _piece("Acte d'engagement : pour conclure un marché ou un accord-cadre à bons de commande.", "AE", "ATTRI1.pdf")
+    ae = _piece("Acte d'engagement : pour conclure un marché ou un accord-cadre à bons de commande.", TYPE_AE, "ATTRI1.pdf")
     assert forme_marche.du_dossier([ae]) == (None, None)
     assert forme_marche.du_dossier([ccap, ae, _piece("Travaux en lots.")])[1]["document"] == "CCAP.pdf"
     assert forme_marche.du_dossier([ccap, _piece(ENTRETIEN)])[1]["document"] == "RC.pdf"
