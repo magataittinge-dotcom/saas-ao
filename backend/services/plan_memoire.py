@@ -16,11 +16,10 @@ l'acheteur (``services/plan_chapitres.py``).
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from typing import Any
 
 from services.memoire_criteres import (
-    PARTIES, _THEMES, _racines, _racines_precises, detailles, id_du_critere, unites_precises,
+    PARTIES, _THEMES, _racines, _racines_precises, detailles, id_du_critere, qui_servent, theme_de, unites_precises,
 )
 from services.structure_memoire import MODELE
 from services.sujets_memoire import sujets
@@ -64,12 +63,6 @@ def _partie_d_une_attendue(racines: frozenset[str]) -> str:
     if racines & _POUR_A:
         return "partie_a"
     return "partie_c"
-
-
-def _theme_de(cle: str, titre: str) -> frozenset[str]:
-    """Les mots d'une partie : ceux de son sujet dans le modèle, et ceux du titre qu'elle porte dans CE plan."""
-    theme = _THEMES.get(cle, frozenset())
-    return theme if titre == _TITRES_BASE.get(cle) else theme | _racines_precises(titre)
 
 
 def proposer(criteres: Any, attendues: list[dict]) -> list[dict]:
@@ -143,7 +136,7 @@ def chapitre_proche(plan: list[dict], racines: frozenset[str]) -> str | None:
     notes: dict[str, int] = {}
     for p in plan:
         if chapitre := p.get("chapitre"):
-            commun = racines & (_theme_de(p["cle"], p["titre"]) | _racines_precises(chapitre["titre"]))
+            commun = racines & (theme_de(p["cle"], p["titre"]) | _racines_precises(chapitre["titre"]))
             notes[chapitre["id"]] = notes.get(chapitre["id"], 0) + len(commun)
     if not notes:
         return None
@@ -152,36 +145,10 @@ def chapitre_proche(plan: list[dict], racines: frozenset[str]) -> str | None:
     return meilleur if notes[meilleur] else methode
 
 
-def _qui_servent(gardees: list[dict]) -> Callable[[str, str, frozenset[str]], list[str]]:
-    """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom ; à défaut celles qui traitent son
-    sujet ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu
-    autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est pas là."""
-    cles = {p["cle"] for p in gardees}
-    themes = {p["cle"]: _theme_de(p["cle"], p["titre"]) for p in gardees}
-    titres = {p["cle"]: {s.principale for s in sujets(p["titre"])} for p in gardees if p["titre"] != _TITRES_BASE.get(p["cle"])}
-    chapitres: dict[str, list[str]] = {}
-    tetes: dict[str, tuple[str, frozenset[str]]] = {}
-    for p in gardees:
-        if chapitre := p.get("chapitre"):
-            chapitres.setdefault(chapitre["id"], []).append(p["cle"])
-            tetes.setdefault(chapitre["id"], (p["cle"], _racines_precises(chapitre["titre"])))
-
-    def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
-        if siennes := chapitres.get(id_du_critere(critere, nom)):
-            return siennes
-        voulues: set[str] = set()
-        for s in sujets(nom):
-            directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}
-            voulues |= directes or cles & set(s.jumelles)
-        return ([cle for cle in themes if cle in voulues] or [cle for cle, theme in themes.items() if racines & theme]
-                or [cle for cle, mots in tetes.values() if racines & mots])
-    return servent
-
-
 def rattacher_criteres(plan: list[dict], criteres: Any) -> dict:
     """Pour chaque partie GARDÉE, les sous-critères hors prix qu'elle sert, et ceux qu'aucune partie gardée ne sert. Un sous-critère général
     (aucun mot précis) n'est pas compté, comme dans le mémoire rédigé."""
-    servent = _qui_servent([p for p in plan if not p.get("retiree")])
+    servent = qui_servent([p for p in plan if not p.get("retiree")])
     par_partie: dict[str, list[dict]] = {}
     a_couvrir, total, servis = [], 0, 0
     for critere, nom, poids in unites_precises(criteres):

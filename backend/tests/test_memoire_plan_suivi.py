@@ -81,6 +81,29 @@ def test_rattachement_compte_les_parties_ajoutees_par_leur_titre():
     assert r["sous_criteres"][0]["sections"] == ["partie_c.ajout_1"] and r["a_couvrir"] == []
 
 
+def test_un_memoire_ecrit_sur_un_plan_garde_les_rattachements_du_plan():
+    """Vu sur un accord-cadre réel : les deux sous-critères montrés sous la partie 2.1, aucun sous la 2.2, l'inverse du plan validé."""
+    chapitre = {"id": "att_0123456789", "titre": "Valeur technique", "numero": "2"}
+    moyens = "Moyens humains, techniques et matériels affectés au marché"
+    contenu = {"partie_c": {
+        "effectifs": "Nos moyens humains : une équipe de 4 ouvriers, son encadrement, son organisation lors des interventions et des urgences.",
+        "methodologie": "Organisation des interventions : la méthode, les moyens humains, techniques et matériels mobilisés, la gestion des urgences."},
+        "_plan": {"parties": [
+            {"partie": "partie_c", "sous_cle": "effectifs", "titre": moyens, "numero": "2.1", "chapitre": chapitre},
+            {"partie": "partie_c", "sous_cle": "methodologie", "titre": "Organisation et gestion des interventions y compris les urgences",
+             "numero": "2.2", "chapitre": chapitre}]}}
+    criteres = [{"nom": "Valeur technique", "poids": 40, "sous_criteres": [
+        {"nom": moyens, "poids": 15}, {"nom": "Organisation et gestion des interventions et urgences", "poids": 25}]}]
+    plan = [{"cle": f"partie_c.{p['sous_cle']}", "titre": p["titre"], "chapitre": chapitre} for p in contenu["_plan"]["parties"]]
+    prevu = {cle: [s["nom"] for s in sous] for cle, sous in pm.rattacher_criteres(plan, criteres)["par_partie"].items()}
+    r = rattacher(contenu, criteres)
+    assert {s["sections"][0]: [s["nom"]] for s in r["sous_criteres"] if len(s["sections"]) == 1} == prevu
+    assert list(prevu) == ["partie_c.effectifs", "partie_c.methodologie"]
+    # la partie prévue, réécrite par l'entreprise, ne parle plus du sujet : il redevient « À couvrir »
+    contenu["partie_c"]["effectifs"] = "Bonjour."
+    assert [c["nom"] for c in rattacher(contenu, criteres)["a_couvrir"]] == [moyens]
+
+
 # ── Lecture du plan au moment de rédiger ─────────────────────────────────────
 
 @pytest.fixture(autouse=True)

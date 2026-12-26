@@ -20,9 +20,9 @@ from typing import Any, NamedTuple, Optional
 
 from services.accords import accord
 from services.corps_metier import classer
-from services.memoire_criteres import _COURANTES, _est_prix, _racines, _racines_precises, id_du_critere
+from services.memoire_criteres import _COURANTES, _est_prix, _racines, _racines_precises, id_du_critere, theme_de
 from services.nom_client import nom_du_client
-from services.plan_memoire import _theme_de, chapitres_du_plan, demandes
+from services.plan_memoire import chapitres_du_plan, demandes
 from services.structure_memoire import numeroter
 from services.texte_libre import abreger, texte_libre_propre
 from services.visuels.organigramme import CHANTIER, DIRECTION, ENCADREMENT, SUPPORT, TERRAIN, classer_poste
@@ -48,7 +48,7 @@ def exigences_par_partie(plan: list[dict], exigences: list[dict]) -> dict[str, l
     for p in plan:
         if p.get("retiree"):
             continue
-        theme = _theme_de(p["cle"], p["titre"]) - _COURANTES
+        theme = theme_de(p["cle"], p["titre"]) - _COURANTES
         titre = _racines_precises(p["titre"])
         notes = []
         for rang, (e, racines) in enumerate(candidates):
@@ -158,7 +158,7 @@ def _cases(plan: list[dict], moyens: Moyens) -> dict[str, dict[str, list[Case]]]
     for p in plan:
         if p.get("retiree"):
             continue
-        theme = _theme_de(p["cle"], p["titre"]) - _COURANTES
+        theme = theme_de(p["cle"], p["titre"]) - _COURANTES
         fiche = p.get("fiche") or {}
         sortie[p["cle"]] = cases = {}
         for sorte, (proposer, connus, par_id) in sortes.items():
