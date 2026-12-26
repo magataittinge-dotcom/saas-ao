@@ -213,6 +213,12 @@ _POURSUIT = re.compile(r'[-–—,/&+(]|(?!page\b)[a-zà-öø-ÿœ]')
 _LIGNE_PLEINE = 40
 
 
+_TIRET_AU_BOUT = re.compile(r'\w\s?[-–—]\s*$')
+_TITRE_DE_PIECE = re.compile(
+    r"(?:r[eè]glement|cahier|acte|bordereau|d[eé]composition|d[eé]tail|march[eé]|consultation|dossier|ma[iî]tre|plans?|notice|avis"
+    r"|(?:rc|ccap|cctp|ccp|ae|dce|dpgf|bpu|dqe)\b)", re.IGNORECASE)
+
+
 def _suivant(lignes: List[str], i: int, ouvre_un_lot) -> Optional[int]:
     """La ligne du lot suivant, si elle vient dans les trois après celle du lot, `i`."""
     return next((k for k in range(i + 1, min(i + 4, len(lignes))) if ouvre_un_lot(lignes[k])), None)
@@ -223,9 +229,13 @@ def _avec_la_suite(label: str, lignes: List[str], debut: int, suivant: Optional[
     numéro parmi elles, c'est un saut de page.
 
     Le dernier lot n'a pas de suivant. La ligne d'après n'y finit l'intitulé que si celle du lot est pleine et qu'elle s'ouvre sur une
-    minuscule ou une parenthèse ; un tiret ouvre une autre liste."""
+    minuscule ou une parenthèse ; un tiret ouvre une autre liste. Ou si celle du lot finit sur un tiret (« Lot 6 – Maçonnerie – », puis
+    « Pierre de taille » : le titre d'une page de garde), sauf devant une phrase ou le nom de la pièce."""
     if suivant is None:
         ligne = lignes[debut].strip() if debut < len(lignes) else ""
+        if (_TIRET_AU_BOUT.search(label) and ligne[:1].isupper() and len(ligne) <= _LIGNE_PLEINE and ligne[-1] not in ".:;"
+                and not _TITRE_DE_PIECE.match(ligne)):
+            return f"{label} {ligne}"
         return f"{label} {ligne}" if len(label) >= _LIGNE_PLEINE and _POURSUIT.match(ligne) and ligne[0] not in "-–—,/&+" else label
     entre = [l.strip() for l in lignes[debut:suivant] if l.strip()]
     if len(entre) > 2 or any(l[0].isdigit() for l in entre):
@@ -484,7 +494,7 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
                 bool(_OUVRE_UN_NOM.match(reste)) or (nom[:1].isupper() and bool(_OUVRE_LA_LIGNE.match(ligne))))
             phrases = _FIN_DE_PHRASE.split(nom or dessous.get(i, ""))
             label = _sans_colonnes(phrases[0])
-            if len(phrases) == 1 and len(label) >= _LIGNE_PLEINE:
+            if len(phrases) == 1 and (len(label) >= _LIGNE_PLEINE or _TIRET_AU_BOUT.search(label)):
                 label = _avec_la_suite(label, lignes, i + 1, _suivant(lignes, i, _LOT_LINE.search))
             label = _intitule(label)
             # « Critères de jugement, lot n° 1 : ........ 11 », au sommaire ; « CCTC - Lot 0, version A du 11/12/2026 »

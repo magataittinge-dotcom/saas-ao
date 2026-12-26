@@ -179,6 +179,16 @@ def test_no_ai_call_when_rc_parsing_complete(monkeypatch):
     assert len(out) == 13
 
 
+def test_un_nom_de_lot_coupe_a_son_tiret():
+    """La page de garde coupe « Maçonnerie – Pierre de taille » au tiret ; le titre du document, lui, n'est pas la suite d'un nom."""
+    def nom(suite):
+        [lot] = _detect_lots_from_rc_text(f"SITE DU MONT-ESSAI\nLot 6 – Maçonnerie –\n{suite}\nDate limite de remise des offres : 6 janvier", "rc")
+        return lot.nom
+    assert nom("Pierre de taille").endswith("Maçonnerie – Pierre de taille")
+    for suite in ("Règlement de la consultation (RC)", "CCTP commun", "", "1. Objet", "pour mémoire", "Les variantes sont interdites."):
+        assert nom(suite).endswith("Maçonnerie"), suite
+
+
 def test_generic_label_never_displayed(caplog):
     lots = [
         {"id": "lot6", "nom": "Lot 06 — Plaquisterie", "sources": ["rc_text"]},
