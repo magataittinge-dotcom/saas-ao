@@ -13,6 +13,7 @@ from itertools import islice, zip_longest
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
+from services.accords import enumerer
 from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets, texte_des_cellules, zone_des_intitules
 from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
@@ -434,7 +435,7 @@ def _plages(numeros: List[int]) -> str:
     dites = [d for s in suites for d in ([f"{s[0]} à {s[-1]}"] if len(s) > 2 else map(str, s))]
     if len(dites) > _PLAGES:
         return ", ".join(dites[:_PLAGES]) + "…"
-    return " et ".join([", ".join(dites[:-1]), dites[-1]]) if len(dites) > 1 else dites[0]
+    return enumerer(dites)
 
 
 def _remarque(sujet: str, lignes: List[Tuple[int, str]]) -> str:

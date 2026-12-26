@@ -237,6 +237,14 @@ export interface PointAEclaircir {
   extrait: string | null
 }
 
+/** Les pièces que le règlement annonce et que Synorix ne reconnaît pas parmi les fichiers déposés. `question` : null s'il n'y en a pas. */
+export interface PiecesAnnoncees {
+  document: string | null
+  page: number | null
+  pieces: string[]
+  question: PointAEclaircir | null
+}
+
 export interface LotOption {
   id: string             // "lot1", "lot1a", "lot_nom_maconnerie", etc.
   nom: string            // "Lot 1 — Gros œuvre" (auto-detected)

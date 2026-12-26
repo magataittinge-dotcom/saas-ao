@@ -150,6 +150,16 @@ test('points à éclaircir : invitation sans unité décomptée, puis questions
   assert.match(vide, /rien à poser à l’acheteur/)
 })
 
+test('la question sur les pièces annoncées et non trouvées passe en tête, même avant toute préparation', () => {
+  const annoncees = { ...POINT, question: 'Le règlement annonce le diagnostic plomb : pourriez-vous nous le transmettre ?', source_page: 6 }
+  const avant = renderToStaticMarkup(<PointsAEclaircirVue points={undefined} annoncees={annoncees} date={null} preparation={PREP} />)
+  assert.ok(avant.indexOf('diagnostic plomb') > 0 && avant.indexOf('diagnostic plomb') < avant.indexOf('Préparer les questions'))
+  const apres = renderToStaticMarkup(<PointsAEclaircirVue points={[POINT]} annoncees={annoncees} date={null} preparation={PREP} copies={new Set([annoncees.question])} />)
+  assert.ok(apres.indexOf('diagnostic plomb') < apres.indexOf('phasage retenu'))
+  assert.match(apres, /diagnostic plomb[\s\S]*Copié[\s\S]*phasage retenu[\s\S]*Copier la question/)
+  assert.doesNotMatch(renderToStaticMarkup(<PointsAEclaircirVue points={[]} annoncees={annoncees} date={null} preparation={PREP} />), /rien à poser/)
+})
+
 test('préparer les questions : l’écran attend plus longtemps que le serveur, qui essaie deux fois', () => {
   const [, ecran] = lire('src/components/project/PointsAEclaircir.tsx').match(/points-a-eclaircir`, \{\}, \{ timeout: ([\d_]+) \}/) ?? []
   const [, serveur] = lire('../backend/services/points_eclaircir.py').match(/^DELAI_S = ([\d.]+)/m) ?? []

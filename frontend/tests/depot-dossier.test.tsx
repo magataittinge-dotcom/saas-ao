@@ -104,6 +104,17 @@ test('un avis de publicité sans règlement : l’écran propose de le prendre p
   assert.match(sansCommentaires(lire('src/routes/project/StepUpload.tsx')), /changerType\(avis, 'rc'\)/)
 })
 
+test('les pièces que le règlement annonce et que Synorix ne reconnaît pas se disent dès le dépôt, une fois tout ouvert', () => {
+  const ouvrir = (pieces: string[], ...documents: ProjectDocument[]) => ecran(<ClerkProvider publishableKey={CLE}><StepUpload project={projet('ao1')} /></ClerkProvider>,
+    [[['project-documents', 'ao1'], documents], [['pieces-annoncees', 'ao1'], { document: 'RC.pdf', page: 6, pieces, question: null }]])
+  const rc = piece('RC.pdf', 'rc'), deux = ['le plan général de coordination (PGC)', 'le diagnostic plomb']
+  const html = ouvrir(deux, rc)
+  assert.match(html, /2 pièces annoncées par le règlement à retrouver/)
+  assert.match(html, /le plan général de coordination \(PGC\) et le diagnostic plomb \(liste du règlement, page\s6\)\. Cherchez-les sur/)
+  assert.match(ouvrir(deux.slice(1), rc), /1 pièce annoncée par le règlement à retrouver[\s\S]*Cherchez-la sur/)
+  for (const muet of [ouvrir([], rc), ouvrir(deux, rc, piece('Document1.pdf', 'autre', true))]) assert.doesNotMatch(muet, /à retrouver/)
+})
+
 test('ouverte et toujours inconnue, elle est à classer : l’écran dit ce qu’il en coûte de la laisser', () => {
   const html = depot(piece('Document1.pdf', 'autre'), piece('Document2.pdf', 'autre', true))
   assert.match(html, /1 fichier à classer/)
