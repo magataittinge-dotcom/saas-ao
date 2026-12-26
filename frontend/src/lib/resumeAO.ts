@@ -8,6 +8,7 @@ import type { CarteResume } from '@/components/etape'
 import { sourceAdditif } from '@/lib/additifs'
 import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { usageIA, type ChampUsageIA } from '@/lib/usageIA'
+import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
 import { dateLongue, joursDeVisite, statutVisite } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
@@ -91,7 +92,7 @@ export function cartesResumeAO(
 // ── À vérifier avant de vous engager ─────────────────────────────────────────
 
 export interface PointAVerifier {
-  id: 'ia' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
+  id: 'ia' | 'forme' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
   libelle: string
   valeur: string
   /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
@@ -105,6 +106,7 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   penalites?: { value: { retard: string | null; plafond: string | null } | null; source: SourceFait | null }
   validite_offres?: { value: string | null; source: SourceFait | null }
   usage_ia?: ChampUsageIA
+  forme_marche?: ChampFormeMarche
 }
 
 export interface ExigenceCitee { exigence_text: string; source_document?: string | null; source_page?: number | null; source_excerpt?: string | null }
@@ -125,6 +127,9 @@ export function pointsAVerifier(
 
   const ia = usageIA(champs?.usage_ia)
   if (ia) points.push({ id: 'ia', libelle: 'Intelligence artificielle', ...ia })
+
+  const forme = formeMarche(champs?.forme_marche)
+  if (forme) points.push({ id: 'forme', libelle: 'Forme du marché', ...forme })
 
   const pen = champs?.penalites?.value
   if (pen?.retard || pen?.plafond || i.penalites_retard) {

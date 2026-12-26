@@ -79,6 +79,14 @@ def _sans_coupes(passage: str) -> str:
     return re.sub(r"^[^\w«([]+", "", " ".join(re.sub(r"(?<=\w)-\n\s*(?=[a-zà-ÿ])", "-", passage).split())).rstrip(" ;,")
 
 
+def phrase_entiere(texte: Texte, debut: int, fin: int) -> tuple[str, int]:
+    """(la phrase qui porte ce passage, sans l'intitulé d'article écrit au-dessus d'elle, où elle finit)."""
+    fin = fin_de_phrase(texte, fin)
+    lignes = texte.brut[debut_de_phrase(texte, debut, FIN_FORTE):fin].split("\n")
+    dernier_titre = max((i for i, ligne in enumerate(lignes[:-1]) if _intitule(ligne)), default=-1)
+    return _sans_coupes("\n".join(lignes[dernier_titre + 1:])), fin
+
+
 class LecteurRc:
     """Un document lu une fois (texte plié ligne à ligne), interrogé pour chaque extrait."""
 
@@ -154,10 +162,7 @@ class LecteurRc:
         if self._ensembles is None:
             texte, self._ensembles = self._texte, []
             for m in _SIGNEES.finditer(texte.plie) if not _NON_EXIGEE.search(texte.plie) else ():
-                fin = fin_de_phrase(texte, m.end() - 1)
-                lignes = texte.brut[debut_de_phrase(texte, m.start(), FIN_FORTE):fin].split("\n")
-                dernier_titre = max((i for i, ligne in enumerate(lignes[:-1]) if _intitule(ligne)), default=-1)
-                phrase = _sans_coupes("\n".join(lignes[dernier_titre + 1:]))
+                phrase, fin = phrase_entiere(texte, m.start(), m.end() - 1)
                 lue = fond(phrase)
                 cites = [n.rstrip(".") for liste in _ARTICLES_CITES.findall(lue) for n in re.findall(r"\d[\d.]*", liste)]
                 if (cites or _LISTE_ANNONCEE.search(lue + texte.plie[fin:fin + 2].strip()[:1])) and extrait_exige_signature(phrase):

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { formeMarche, type FormeMarche } from '@/lib/formeMarche'
+import { pointsAVerifier } from '@/lib/resumeAO'
+
+const source = { document: 'RC.pdf', page: 5, excerpt: 'Un accord-cadre conclu pour une période d’un an' }
+const dite = (value: FormeMarche) => formeMarche({ value, source })
+
+test('un accord-cadre dit sa durée, ses reconductions, le maximum du lot et ce qui n’est pas garanti', () => {
+  assert.deepEqual(dite({
+    forme: 'bons_de_commande', duree: '1 an', reconductible: true, reconductions: 3, duree_totale: '4 ans', sans_minimum: true, minimum: null,
+    maximum: '200 000 € HT', maximum_du_lot: true,
+  }), {
+    valeur: 'Accord-cadre à bons de commande\u00a0: 1 an, reconductible 3 fois (4 ans au plus), maximum de 200 000\u00a0€ HT pour ce lot',
+    precision: 'Les travaux se commandent un par un\u00a0: aucun montant n’est garanti.', source,
+  })
+})
+
+test('ce que le dossier ne dit pas ne s’affiche pas', () => {
+  assert.equal(dite({ forme: 'bons_de_commande' })?.valeur, 'Accord-cadre à bons de commande')
+  assert.equal(dite({ forme: 'bons_de_commande' })?.precision, 'Les travaux se commandent un par un.')
+  assert.equal(dite({ forme: 'bons_de_commande', duree: '12 mois', reconductible: true, reconductions: null })?.valeur,
+    'Accord-cadre à bons de commande\u00a0: 12 mois, reconductible')
+  assert.equal(dite({ forme: 'bons_de_commande', duree: '48 mois', reconductible: false, duree_totale: null, minimum: '20 000 € HT' })?.valeur,
+    'Accord-cadre à bons de commande\u00a0: 48 mois, minimum de 20 000\u00a0€ HT')
+  assert.equal(dite({ forme: 'tranches', optionnelles: 3 })?.valeur, 'Une tranche ferme et 3 tranches optionnelles')
+  assert.equal(dite({ forme: 'tranches', optionnelles: 1 })?.valeur, 'Une tranche ferme et 1 tranche optionnelle')
+  assert.equal(formeMarche({ value: null, source: null }), null)
+  assert.equal(formeMarche(undefined), null)
+  assert.equal(formeMarche({ value: { forme: 'inconnue' } as unknown as FormeMarche, source }), null)
+})
+
+test('la forme du marché est dans « À vérifier avant de vous engager », avec son passage', () => {
+  const points = pointsAVerifier({ forme_marche: { value: { forme: 'tranches', optionnelles: 2 }, source } } as Parameters<typeof pointsAVerifier>[0], null, [])
+  assert.deepEqual(points.map((p) => [p.id, p.libelle, p.source]), [['forme', 'Forme du marché', source]])
+})

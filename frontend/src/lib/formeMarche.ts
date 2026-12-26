@@ -1,0 +1,50 @@
+import { espacesFr } from '@/lib/espacesFr'
+import type { SourceFait } from '@/types'
+
+/** La forme du marché lue dans le règlement ou le CCAP (`services/forme_marche.py`), au maximum du lot ouvert. */
+export interface FormeMarche {
+  forme: 'bons_de_commande' | 'marches_subsequents' | 'tranches'
+  duree?: string | null
+  reconductible?: boolean
+  reconductions?: number | null
+  duree_totale?: string | null
+  sans_minimum?: boolean
+  minimum?: string | null
+  maximum?: string | null
+  maximum_du_lot?: boolean
+  /** Combien de tranches optionnelles. */
+  optionnelles?: number | null
+}
+export interface ChampFormeMarche { value: FormeMarche | null; source: SourceFait | null }
+
+const NOMS = { bons_de_commande: 'Accord-cadre à bons de commande', marches_subsequents: 'Accord-cadre à marchés subséquents' }
+
+/** « 1 an, reconductible 3 fois (4 ans au plus) » */
+function duree(f: FormeMarche): string {
+  if (!f.duree) return ''
+  const fois = f.reconductible ? `, reconductible${f.reconductions ? ` ${f.reconductions} fois` : ''}` : ''
+  return `${f.duree}${fois}${f.reconductible && f.duree_totale ? ` (${f.duree_totale} au plus)` : ''}`
+}
+
+/** Ce que l'écran en dit ; rien pour un marché ordinaire. Des faits du contrat, aucun avis sur eux. */
+export function formeMarche(champ: ChampFormeMarche | null | undefined): { valeur: string; precision: string; source: SourceFait | null } | null {
+  const f = champ?.value
+  if (!f) return null
+  if (f.forme === 'tranches') {
+    const n = f.optionnelles
+    return {
+      valeur: n ? `Une tranche ferme et ${n} ${n > 1 ? 'tranches optionnelles' : 'tranche optionnelle'}` : 'Une tranche ferme et des tranches optionnelles',
+      precision: 'L’acheteur commande la tranche ferme, puis décide de lancer ou non les autres.', source: champ.source,
+    }
+  }
+  if (!NOMS[f.forme]) return null
+  const montants = [
+    f.minimum ? `minimum de ${f.minimum}` : null,
+    f.maximum ? `maximum de ${f.maximum}${f.maximum_du_lot ? ' pour ce lot' : ''}` : null,
+  ].filter(Boolean).join(', ')
+  const commandes = f.forme === 'bons_de_commande' ? 'Les travaux se commandent un par un' : 'Chaque besoin donne lieu à un contrat de plus, parfois après une nouvelle mise en concurrence'
+  return {
+    valeur: espacesFr([NOMS[f.forme], duree(f)].filter(Boolean).join(' : ') + (montants ? `, ${montants}` : '')),
+    precision: f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`, source: champ.source,
+  }
+}
