@@ -34,7 +34,9 @@ from services import docx_exporter as exporteur
 from services import memoire_markdown as md
 from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
-from services.listes_texte import a_remplir, est_une_note, fond, places_a_remplir, reperes as reperes_de, titre_et_consigne
+from services.listes_texte import (
+    a_remplir, est_une_note, fond, intitule_de_groupe, places_a_remplir, reperes as reperes_de, titre_et_consigne,
+)
 from services.marque_ia import marquer_word
 from services.renvois_memoire import dans_le_memoire, numeros_de
 from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies
@@ -53,6 +55,7 @@ _VIDES_POUR_ECRIRE = 2      # lignes vides de suite qui font une place
 _DECOMPRESSE_MAX = 60 * MO  # ses images comprises ; un cadre fait quelques pages
 _LIGNES_MAX = 5000          # paragraphes et rangées
 _RESTE_MAX = 90             # lettres d'un champ que l'entreprise complétera elle-même, tel que l'écran le nomme
+_BREF = 60                  # mots d'un préambule qui se passe de titre
 _CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
@@ -111,7 +114,7 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
     nommes = _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
     _dire_les_annexes(lignes, annexes)
     en_tete = _Place("avant", premiere.tableau if premiere.tableau is not None else premiere.el, _largeur_page(cible, premiere.el),
-                     [[] if nommes else _carte_de_visite(candidat, lot), exporteur.derouler_preambule(contenu)])
+                     [[] if nommes else _carte_de_visite(candidat, lot), _preambule(contenu)])
 
     greffe = Greffe(exporteur.nouveau_document(), cible)
     for place in (en_tete, *places):
@@ -257,15 +260,20 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
 
 def _sans_numero(lignes: list[_Ligne], reperes: list[Repere]) -> dict[str, str | None]:
     """Chaque numéro du plan, et ce qu'un renvoi dit à sa place : le titre ; None quand le cadre l'imprime devant ce titre, ou que nous
-    l'écrivons avec lui."""
+    l'écrivons avec lui, sous un chapitre qui a le sien."""
     sortie: dict[str, str | None] = {}
     for chapitre in {id(c): c for _, c, _ in reperes}.values():
         lieux = {s: lignes[i] for i, c, s in reperes if c is chapitre}
         for section, (numero, titre) in zip((None, *(s for s in chapitre.sections if s.intitule)), numeros_de(chapitre)):
             ligne = lieux.get(section)
-            imprime = ligne is None or any(_porte_ce_numero(numero, titre, texte) for texte in ligne.cles)
+            imprime = (any(_porte_ce_numero(numero, titre, texte) for texte in ligne.cles) if ligne else
+                       section is None or sortie[_numero(chapitre)] is None)
             sortie[numero] = None if imprime else f"« {titre} »"
     return sortie
+
+
+def _numero(chapitre: Chapitre) -> str:
+    return next(numeros_de(chapitre))[0]
 
 
 def _porte_ce_numero(numero: str, titre: str, texte: str) -> bool:
@@ -292,15 +300,18 @@ def _est_le_titre(cle: str, texte: str) -> bool:
 
 def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: bool, visuels: Sequence) -> list[_Place]:
     """Une place par section quand le cadre en laisse une à chacune ; sinon une pour le chapitre, ses sections l'une après l'autre."""
+    numeros = _sans_numero(lignes, reperes)
+
     def blocs(chapitre, section, avec_titre=True):
-        return exporteur.derouler_section(contenu, chapitre, section, carte=carte, visuels=visuels, avec_titre=avec_titre)
+        return exporteur.derouler_section(contenu, chapitre, section, carte=carte, visuels=visuels, avec_titre=avec_titre,
+                                          avec_numero=not numeros[_numero(chapitre)])
 
     places = []
     debuts = [i for i, _, section in reperes if section is None]
     for n, (i, chapitre, section) in enumerate(reperes):
         if section is not None:
             continue
-        fin = next((d for d in debuts if d > i), len(lignes))
+        fin = _fin(lignes, i, next((d for d in debuts if d > i), len(lignes)))
         siens = [(j, s) for j, c, s in reperes[n + 1:] if s is not None and c is chapitre]
         bornes = [j for j, _ in siens[1:]] + [fin]
         propres = [_place(cible, lignes, j, k, stricte=True) for (j, _), k in zip(siens, bornes)]
@@ -318,6 +329,15 @@ def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: 
         place.blocs += [blocs(chapitre, s) for s in chapitre.sections]
         places.append(place)
     return places
+
+
+def _fin(lignes: list[_Ligne], debut: int, suivant: int) -> int:
+    """Où finit la place d'un chapitre : au titre du suivant, ou à l'intitulé de groupe qui le précède (« Thématiques : », puis « 1. »)."""
+    if suivant == len(lignes):
+        return suivant
+    dernier = next((k for k in range(suivant - 1, debut, -1) if not lignes[k].vide), debut)
+    intitule = dernier > debut and intitule_de_groupe(_texte(lignes[dernier].el).strip(), reperes_de(_texte(lignes[suivant].el))[0])
+    return dernier if intitule else suivant
 
 
 def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) -> _Place | None:
@@ -534,6 +554,11 @@ def _carte_de_visite(candidat: Sequence[tuple[str, str]], lot: str | None) -> li
 
 
 # ─── Écrire ───────────────────────────────────────────────────────────────────────
+
+def _preambule(contenu: dict[str, Any]) -> Iterator:
+    """Le cadre n'a pas de rubrique pour lui : en quelques lignes, il vient sous le nom du candidat, sans titre à nous."""
+    return exporteur.derouler_preambule(contenu, avec_titre=len(str(contenu.get("preambule") or "").split()) > _BREF)
+
 
 def _a_la_largeur(blocs: Iterable, largeur: float) -> Iterator:
     """Un dessin prévu pour une page couchée, ou plus large que la place, s'écrit à la largeur de celle-ci."""

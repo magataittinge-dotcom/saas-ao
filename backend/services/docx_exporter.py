@@ -810,11 +810,12 @@ def titre_imprime(niveau: int, texte: str) -> md.Titre:
     return md.Titre(niveau, [md.Segment(texte)])
 
 
-def derouler_preambule(content_json: dict[str, Any]) -> Iterator:
+def derouler_preambule(content_json: dict[str, Any], avec_titre: bool = True) -> Iterator:
     preambule = content_json.get("preambule", "")
     if preambule and preambule.strip():
         _SECTION.set("Préambule")
-        yield titre_imprime(1, "Préambule")
+        if avec_titre:
+            yield titre_imprime(1, "Préambule")
         yield from _blocs_du_texte(preambule, "Préambule", "Mémoire technique", niveau_base=1)
 
 
@@ -823,7 +824,7 @@ def a_un_contenu(content_json: dict[str, Any], section: Section, visuels: Sequen
 
 
 def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: Section, *, carte: bool, visuels: Sequence,
-                     avec_titre: bool = True) -> Iterator:
+                     avec_titre: bool = True, avec_numero: bool = True) -> Iterator:
     """Le titre d'une section, son texte, ses visuels. Rien si elle n'a ni texte ni visuel."""
     from services.visuels.modele import retirer_gabarits
 
@@ -833,7 +834,7 @@ def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: 
     ses_visuels = [v for v in visuels if v.section == (section.partie, section.cle)]
     _SECTION.set(section.intitule or chapitre.titre)
     if section.intitule and avec_titre:            # sinon le texte vient droit sous le titre du chapitre
-        yield titre_imprime(2, section.intitule)
+        yield titre_imprime(2, section.intitule if avec_numero else section.intitule.partition(" ")[2])
     avec_carte = carte and section.cle == _PARTIE_DE_LA_CARTE
     yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
                                niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)

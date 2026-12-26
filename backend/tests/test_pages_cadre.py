@@ -99,6 +99,11 @@ def test_ses_consignes_prennent_leur_place_et_ses_lignes_vides_une_seule():
     assert vides[0] < vides[1] == vides[2] == vides[3]
 
 
+def test_un_preambule_bref_n_a_pas_de_titre_a_compter():
+    soixante, un_de_plus = (_place(*TITRES, contenu=contenu(preambule=" ".join(["un"] * mots))) for mots in (60, 61))
+    assert soixante + 0.05 < un_de_plus            # un titre et ses blancs, plus une ligne
+
+
 def test_la_taille_dite_par_le_texte_son_style_ou_le_document():
     def en_grand(doc):
         doc.paragraphs[1].runs[0].font.size = Pt(24)

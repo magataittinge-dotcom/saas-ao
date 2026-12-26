@@ -22,9 +22,9 @@ from itertools import accumulate, islice
 from typing import NamedTuple
 
 from services.listes_texte import (
-    CLASSE_PUCES, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
-    a_remplir, abrege, debut_de_phrase, en_capitales, est_une_consigne, fond, ligne_de_sommaire, lire_liste, pied_de_page, places_a_remplir, reperes,
-    sans_etiquette, suit, titre_d_article, titre_et_consigne,
+    CLASSE_PUCES, INTITULE_MAX, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
+    a_remplir, abrege, debut_de_phrase, en_capitales, est_une_consigne, fond, intitule_de_groupe, ligne_de_sommaire, lire_liste, pied_de_page,
+    places_a_remplir, reperes, sans_etiquette, suit, titre_d_article, titre_et_consigne,
 )
 from services.memoire_criteres import _THEMES, _racines, _racines_precises
 from services.pieces_demandees import dessin
@@ -512,7 +512,6 @@ def _titres_en_capitales(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     return sortie
 
 
-_INTITULE_MAX = 160            # lettres d'une ligne qui sert de titre sans numéro ni capitales
 _AVEC_SES_POINTS = re.compile(r"\(\s*(?:notee?\s+)?(?:sur\s+)?(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|pts?\b\.?|points?\b)[^()]{0,20}\)[\s:.;]*$")
 
 
@@ -520,7 +519,7 @@ def _titres_avec_leurs_points(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     """Un cadre sans numéro dont les titres sont les sous-critères, chacun avec ses points : « Calendrier prévisionnel (20 points) ».
     Ce que l'acheteur met en puces dessous en fait les sous-rubriques."""
     titres = [(i, float(m[1].replace(",", "."))) for i, x in enumerate(lignes)
-              if x.brut and not x.reperes and "\t" not in x.brut and len(x.brut) <= _INTITULE_MAX and (m := _AVEC_SES_POINTS.search(x.plie[-60:]))]
+              if x.brut and not x.reperes and "\t" not in x.brut and len(x.brut) <= INTITULE_MAX and (m := _AVEC_SES_POINTS.search(x.plie[-60:]))]
     points = [p for _, p in titres]
     # « Valeur technique (40 points) » porte le total de ceux qui suivent : c'est l'intitulé du groupe
     totaux = {i for n, (i, p) in enumerate(titres) if p in list(accumulate(points[n + 1:]))[1:]}
@@ -542,8 +541,7 @@ def _listes_qui_recommencent(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     Une liste que le cadre reprend plus bas en était le sommaire. Vide si les numéros ne recommencent pas."""
     ecrites = [x for x in lignes if x.brut]
     intitules = [i for i, (x, suivante) in enumerate(zip(ecrites, ecrites[1:]))
-                 if not x.reperes and x.brut.endswith(":") and len(x.brut) <= _INTITULE_MAX
-                 and any(r.rang == 1 and r.ecrit == "1" for r in suivante.reperes)]
+                 if intitule_de_groupe(x.brut, suivante.reperes)]
     groupes = [lire_liste(t, ecrites[i + 1:fin], cadre=True) for i, fin in zip(intitules, [*intitules[1:], len(ecrites)])]
     if len(groupes) < 2 or any(r.rang for x in ecrites[:intitules[0]] for r in x.reperes):        # « 1. Moyens humains », sa liste : des sous-listes
         return []

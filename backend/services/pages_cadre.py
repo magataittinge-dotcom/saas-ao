@@ -15,7 +15,6 @@ from typing import Any, NamedTuple
 from docx.oxml.ns import qn
 
 from services import cadre_rempli as cr
-from services.docx_exporter import derouler_preambule
 from services.memoire_markdown import Segment
 from services.pages_memoire import CM, Document, Pave, lignes_du_texte, paves
 
@@ -79,7 +78,7 @@ def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple
         reperes = cr._reperer(lignes, contenu, libelles, visuels)
         places = cr._places(cible, lignes, reperes, contenu, carte, visuels)
         debut = cr._debut(lignes, reperes)
-        tete = [*([] if cr._se_nommer(lignes, debut, candidat, lot) else cr._carte_de_visite(candidat, lot)), *derouler_preambule(contenu)]
+        tete = [*([] if cr._se_nommer(lignes, debut, candidat, lot) else cr._carte_de_visite(candidat, lot)), *cr._preambule(contenu)]
         return mise.poser(lignes, reperes, debut, tete, places)
 
     return compter

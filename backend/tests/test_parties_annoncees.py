@@ -11,7 +11,7 @@ import pytest
 
 from services import parties_annoncees as pa
 from services.document_processor import texte_docx
-from services.listes_texte import Texte, places_a_remplir, sans_etiquette, titre_et_consigne
+from services.listes_texte import Texte, intitule_de_groupe, places_a_remplir, reperes, sans_etiquette, titre_et_consigne
 from tests.annonces_memoire import ANNONCES, CADRES, PHRASES_SANS_CONTENU, SILENCES
 from tests.cadre_fabrique import ENVIRONNEMENT, PLACE, TECHNIQUE, cadre, cadre_par_critere
 
@@ -389,6 +389,15 @@ Compléter le schéma d'organisation et de gestion des déchets
 RUBRIQUES = ["La propreté du chantier", "L'information des riverains", "Méthodologie de votre entreprise pour limiter les nuisances (acoustiques et visuelles)",
              "Méthodologie de votre entreprise pour gérer les déchets", "Méthodologie de votre entreprise pour limiter la consommation d'eau",
              "Méthodologie de votre entreprise pour limiter la pollution des sols", "Méthodologie mise en place pour protéger la faune et la flore"]
+
+
+@pytest.mark.parametrize("ligne, suivante, dit", [
+    ("Thématiques :", "1 - Nuisances", True), ("Thématiques :", "1. Nuisances", True),
+    ("Thématiques :", "3 - Eau", False), ("Thématiques :", "- Eau", False), ("Thématiques :", "Eau", False), ("Thématiques", "1 - Nuisances", False),
+    ("2- L'information des riverains :", "1 - Nuisances", False), ("Décrire ci-après " + "toutes les mesures prises, " * 6 + "à savoir :", "1 - Eau", False),
+])
+def test_un_intitule_de_groupe(ligne, suivante, dit):
+    assert intitule_de_groupe(ligne, reperes(suivante)[0]) is dit
 
 
 @pytest.mark.parametrize("texte", [CORPS, SOMMAIRE + CORPS], ids=["sans sommaire", "avec sommaire"])
