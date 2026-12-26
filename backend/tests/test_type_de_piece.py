@@ -17,7 +17,7 @@ NOMS = {
         Cahier des prescriptions techniques.pdf|Cahier des charges techniques.pdf|Spécifications techniques détaillées.pdf|Lot 00 - Généralités.pdf
         Descriptif des travaux.pdf|Devis descriptif lot 3.pdf|Descriptif quantitatif lot 4.pdf|Notice descriptive des travaux.pdf
         CCTP Lot 1 Retrait amiante.pdf|CCTP lot 8 Façades ITE.pdf|CCTP - Notice acoustique.pdf|CCTP–DPGF lot 3.pdf|CCTP - Annexe 2 - Plans.pdf
-        Lot 03_charpente_DCE.pdf|DCE lot 3.pdf""",
+        Lot 03_charpente_DCE.pdf|DCE lot 3.pdf|Cahier des charges fonctionnel SSI - V1 - Lot 7.pdf|Lot 12 - Cahier de charges du SSI.docx""",
     "ccp": """CCP.pdf|C.C.P. valant A.E..pdf|CCATP.pdf|C.C.A.T.P.pdf|CCAPTP.pdf|CCAP-CCTP.pdf|CCAP et CCTP communs.pdf|AE-CCAP-CCTP.pdf|2024-15 CDC.pdf
         Cahier des charges - Réfection toiture.pdf|Cahier des clauses particulières.pdf|Cahier des clauses administratives et techniques.pdf""",
     "pieces_reunies": """DCE.pdf|D.C.E..pdf|2024-12 DCE complet.pdf|DCE final.pdf|Dossier_de_consultation_entreprises_ecole.pdf
@@ -119,6 +119,10 @@ def test_le_type_que_dit_un_dossier(type_):
     ("Additif 1/Courrier.pdf", "additif"), ("Additif 1/Divers/Courrier.pdf", "additif"), ("Additif 1/Plans/P2.pdf", "plan"), ("Additif 1/RC.pdf", "rc"),
     ("Chartes/02-Annexes/Équipements/Fenêtres.xlsx", "information"), ("Chartes/Charte chantier propre.pdf", "autre"),
     ("ETUDES PREALABLES/Bulletins 2026/SOL_P05_H1.pdf", "diagnostic"), ("ETUDES PREALABLES/Plans/P2.pdf", "plan"), ("FT Résinéo/CCTP.pdf", "cctp"),
+    # Les prescriptions d'un ouvrage du lot : sans lui, rien ne dit à qui elles s'adressent
+    ("LOT 07/Cahier des charges fonctionnel SSI.pdf", "cctp"), ("LOT 07/Annexes/Cahier des charges du SSI.pdf", "cctp"), ("Cahier des charges fonctionnel SSI.pdf", "autre"),
+    ("LOT 07/Cahier des charges du DOE.pdf", "autre"), ("LOT 07/Cahier des charges BIM.pdf", "information"), ("LOT 07/Cahier des charges de cession.pdf", "autre"),
+    ("LOT 07/Cahier des charges SSI.xlsx", "autre"), ("LOT 07/Plans/Cahier des charges SSI.pdf", "plan"),
     ("LOT 03 - FACADES/Document1.pdf", "autre"), ("Plan d'eau de Valfleury/Document1.pdf", "autre")])
 def test_le_type_d_une_piece_rangee(chemin, type_):
     *dossiers, nom = chemin.split("/")
