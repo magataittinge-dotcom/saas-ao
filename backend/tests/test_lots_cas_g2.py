@@ -319,6 +319,19 @@ def test_tranche_citee_dans_un_classeur_reste_detectee(tmp_path):
     assert lots[0]["tranches"] == ["Tranche ferme : école", "Tranche optionnelle 1 : préau"]
 
 
+def test_les_tranches_se_lisent_jusqu_en_bas_du_tableau(tmp_path):
+    """Chaque tranche ouvre sa section : l'écran n'en disait qu'une, la première."""
+    classeur = openpyxl.Workbook()
+    feuille = classeur.active
+    feuille.title = "Lot 1"
+    for ligne in ["LOT 1 - VENTILATION", "Tranche ferme : salle 101", *["Gaine"] * 40, "TOTAL TF", "Tranche optionnelle 1", *["Gaine"] * 40,
+                  "TOTAL TO 1", "Tranche optionnelle n° 2", "Pose en deux tranches", "Tranche ferme, rappel"]:
+        feuille.append([None, ligne])
+    chemin = tmp_path / "dpgf.xlsx"
+    classeur.save(chemin)
+    assert LD.detect_lots_from_excel(str(chemin))[0]["tranches"] == ["Tranche ferme : salle 101", "Tranche optionnelle 1", "Tranche optionnelle n° 2"]
+
+
 def test_rc_vertical_un_numero_peut_manquer():
     """Liste de visite obligatoire : 11 puis 13 (le lot 12 n'y figure pas)."""
     rc = ("REGLEMENT DE LA CONSULTATION\nLOT\nINTITULE\n10\nPlomberie\n11\nChauffage\n13\nPanneaux photovoltaïques\n"

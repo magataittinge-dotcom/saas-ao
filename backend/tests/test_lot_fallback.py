@@ -40,6 +40,8 @@ def test_extract_announced_count_divise_en():
     assert extract_announced_lot_count("décomposé en 7 lots séparés") == 7
     assert extract_announced_lot_count("La consultation comporte 8 lots.") == 8
     assert extract_announced_lot_count("réparti en 2 lots distincts") == 2
+    assert extract_announced_lot_count("La prestation fait l'objet de 4 lots, traités par marchés séparés et définis comme suit :") == 4
+    assert extract_announced_lot_count("Elle fait l’objet de quatre lots") == 4
 
 
 def test_extract_announced_count_none_when_absent():

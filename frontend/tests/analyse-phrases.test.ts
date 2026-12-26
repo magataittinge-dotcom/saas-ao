@@ -14,6 +14,12 @@ test('la répartition suit la règle du serveur : communs (all, 0, sans étiquet
   assert.deepEqual(r.autresLots.map((d) => d.id), ['f'])
 })
 
+test('une pièce rangée pour information ou restée à classer n’est lue pour aucun lot', () => {
+  const docs = ['rc', 'cctp', 'dpgf_template', 'planning', 'information', 'autre', 'plan'].map((type) => ({ type, related_lots: ['all'] }))
+  assert.deepEqual(repartirDocuments(docs, 'lot1').analyses.map((d) => d.type), ['rc', 'cctp', 'dpgf_template', 'planning'])
+  assert.deepEqual(piecesDuDossierEntier(docs).map((d) => d.type), ['rc', 'cctp', 'dpgf_template', 'planning'])
+})
+
 test('tout le dossier : les pièces de chaque lot sont lues, jamais les plans, et l’écran des lots compte ainsi', () => {
   const docs = [doc('rc', ['all']), doc('ae', null), doc('cctp1', ['1']), doc('plan', ['info']), doc('cctp2', ['2'])]
   assert.deepEqual(piecesDuDossierEntier(docs).map((d) => d.id), ['rc', 'ae', 'cctp1', 'cctp2'])

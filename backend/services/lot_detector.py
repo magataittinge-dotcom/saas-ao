@@ -105,6 +105,9 @@ _AUTRE_COLONNE = re.compile(
 # « Lot 1 : 507110000-2 Services d'entretien… /4330000-9 Travaux de… » : la nomenclature du lot (huit chiffres, souvent mal recopiés),
 # pas son nom. Elle ne le nomme que si le dossier ne le fait nulle part.
 _CODE_CPV = re.compile(r'\b\d{7,9}\s?-\s?\d[\s:–—-]{0,4}')
+# Sous le nom du lot, une ligne par code : « 01 Ventilation ⏎ 45331210-1 : Travaux d'installation de ventilation ». Elle coupait le
+# tableau après son premier lot.
+_LIGNE_CPV = re.compile(r'\s?\d{8}-\d\s?[:–—-]?\s?[^\W\d_]')
 # Formule de signature « A Paris, le 12 mars 2026 », « À Lyon le … » : jamais une ligne de lot.
 _LIEU_DATE = re.compile(r'^\s*[AÀà]\s+\S.{0,40}?,?\s+le\s+\d', re.IGNORECASE)
 _RC_MARKER = re.compile(
@@ -324,6 +327,7 @@ def _get_ods_sheet_names(file_path: str) -> List[str]:
 
 
 _LIGNES_DE_TITRE = 15
+_LIGNES_MAX = 2000           # d'un onglet : le reste ne nomme plus de tranche
 _COLONNE = re.compile(r'\s*(?:d[eé]signation|libell[eé]|unit[eé]|u\.?\s*$|q(?:t|uantit)|p\.?\s?u\b|prix|montant)', re.IGNORECASE)      # deux : l'en-tête
 
 
@@ -348,75 +352,33 @@ def _lots_des_cellules(lignes: Iterable[Sequence]) -> Iterator[Tuple[LotDetectio
                                    sources=["excel"]), en_tete and haut
 
 
-# ─── Tranche detection in Excel (AMÉLIORATION 7) ──────────────────────────────
+# ─── Les tranches d'un tableau de prix ────────────────────────────────────────
 
-def _detect_tranches_in_excel(file_path: str, wb=None) -> List[str]:
-    """
-    Scan first 10 rows of an Excel/ODS for tranche-related column headers.
-    Returns list like ["Tranche ferme: Existant école", "Tranche optionnelle: Salle polyvalente"].
-    `wb` : classeur déjà ouvert par l'appelant (.xlsx/.xls) — évite de le rouvrir.
-    """
-    path = Path(file_path)
-    suffix = path.suffix.lower()
-    if suffix == ".xlsm":     # classeur avec macros : même format qu'un .xlsx
-        suffix = ".xlsx"
-    tranches: List[str] = []
+_TRANCHES_MAX = 8
+_TRANCHE = re.compile(r"tranche\s+(ferme|optionnelle|conditionnelle)(?:\s+n?\W?\s?(\d{1,2}))?\b", re.IGNORECASE)
 
+
+def _detect_tranches_in_excel(file_path: str, sheet_names: List[str], wb=None) -> List[str]:
+    """Les tranches que nomme le tableau, dans son en-tête ou en titre de section jusqu'en bas (« Tranche optionnelle 1 ») :
+    ["Tranche ferme : école", "Tranche optionnelle 1"]. Le premier onglet qui en porte les dit toutes."""
+    tranches: Dict[object, str] = {}
     try:
-        if suffix == ".xlsx":
-            import openpyxl
-            ouvert_ici = wb is None
-            if ouvert_ici:
-                wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
-            for ws in wb.worksheets:
-                for i, row in enumerate(ws.iter_rows(max_row=10, values_only=True)):
-                    if i >= 10:
-                        break
-                    for cell_val in row:
-                        if not cell_val:
-                            continue
-                        cell_str = str(cell_val).strip()
-                        if _TRANCHE_HEADER.search(cell_str) and 3 < len(cell_str) < 80:
-                            label = ' '.join(cell_str.split())
-                            if label not in tranches:
-                                tranches.append(label)
-                if tranches:
-                    break
-            if ouvert_ici:
-                wb.close()
-
-        elif suffix == ".xls":
-            for ws in feuilles_xls(wb or ouvrir_xls(path)):
-                for row_idx in range(min(10, ws.nrows)):
-                    for cell_val in ws.row_values(row_idx):
-                        if not cell_val:
-                            continue
-                        cell_str = str(cell_val).strip()
-                        if _TRANCHE_HEADER.search(cell_str) and 3 < len(cell_str) < 80:
-                            label = ' '.join(cell_str.split())
-                            if label not in tranches:
-                                tranches.append(label)
-                if tranches:
-                    break
-
-        elif suffix == ".ods":
-            # Lu sans odfpy (bloc 2). Les cellules de LA ligne : avant, chaque ligne
-            # reparcourait toutes les cellules de l'onglet.
-            from services.lecture_ods import onglets_ods
-            for _nom, lignes in onglets_ods(file_path):
-                for row in islice(lignes, 10):
-                    for valeur in row:
-                        cell_text = valeur.strip() if isinstance(valeur, str) else ""
-                        if _TRANCHE_HEADER.search(cell_text) and 3 < len(cell_text) < 80:
-                            label = ' '.join(cell_text.split())
-                            if label not in tranches:
-                                tranches.append(label)
-                if tranches:
-                    break
+        for lignes in _onglets_utiles(file_path, sheet_names, wb):
+            for i, ligne in enumerate(islice(lignes, _LIGNES_MAX)):
+                for valeur in ligne:
+                    texte = " ".join(valeur.split()) if isinstance(valeur, str) else ""
+                    if not 3 < len(texte) < 80:
+                        continue
+                    nommee = _TRANCHE.match(texte)
+                    if nommee or (i < 10 and _TRANCHE_HEADER.search(texte)):
+                        sorte = nommee.group(1).lower() if nommee else ""
+                        cle = (sorte, nommee.group(2)) if sorte == "ferme" or (nommee and nommee.group(2)) else texte.lower()
+                        tranches.setdefault(cle, texte)
+            if tranches:
+                break
     except Exception as e:
         logger.debug("Tranche detection failed (%s): %s", fichier_sans_nom(file_path), motif(e))
-
-    return tranches[:8]  # Cap at 8 tranches
+    return list(tranches.values())[:_TRANCHES_MAX]
 
 
 # ─── Excel single-sheet cell content scan ─────────────────────────────────────
@@ -434,9 +396,11 @@ def _onglets_utiles(file_path: str, sheet_names: List[str], wb=None) -> Iterator
         import openpyxl
         ouvert_ici = wb is None
         wb = wb or openpyxl.load_workbook(str(path), read_only=True, data_only=True)
-        yield from (ws.iter_rows(values_only=True) for ws in wb.worksheets if ws.title in noms)
-        if ouvert_ici:
-            wb.close()
+        try:
+            yield from (ws.iter_rows(values_only=True) for ws in wb.worksheets if ws.title in noms)
+        finally:
+            if ouvert_ici:
+                wb.close()
 
 
 def _scan_excel_cell_content_for_lots(file_path: str, sheet_names: List[str], wb=None) -> Dict[str, Tuple[LotDetection, bool]]:
@@ -607,7 +571,7 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
                 lots.setdefault(det.id, det)
 
         # ── AMÉLIORATION 7: detect tranches ───────────────────────────────────
-        tranches = _detect_tranches_in_excel(file_path, wb=wb)
+        tranches = _detect_tranches_in_excel(file_path, sheet_names, wb)
         if tranches:
             logger.info("Tableur %s : %d tranche(s) détectée(s)", fichier_sans_nom(path), len(tranches))
             # Attach tranches to all detected lots from this file
@@ -876,6 +840,7 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     # Des lignes bornées, sans suite de blancs : les motifs relisent une suite autant de fois qu'elle a de signes, et tout le serveur
     # attend pendant ce temps. « Lot » suivi de 20 000 espaces l'arrêtait dix secondes ; le double, quatre fois plus.
     scan_lines = [re.sub(r'[^\S\t]+', ' ', ligne[:2000]) for ligne in text.splitlines()[:nombre]]
+    scan_lines = [ligne for ligne in scan_lines if not _LIGNE_CPV.match(ligne)]
 
     return (_lots_des_tableaux(scan_lines) or _lots_sous_l_annonce(scan_lines) or _lots_cites(scan_lines, reglement)
             or _lots_sans_numero(scan_lines))
@@ -1415,7 +1380,7 @@ _ANNOUNCED_PATTERNS = [
     ),
     # « comprend 2 tranches et 4 lots » : le nombre de lots est celui qui suit « et ».
     re.compile(
-        r'(?:comporte|comprend|constitue\s+de)\s+(?:[\w-]+\s+tranches?\s+(?:\w+\s+)?et\s+)?'
+        r'(?:comporte|comprend|constitue\s+de|fait\s+l.objet\s+de)\s+(?:[\w-]+\s+tranches?\s+(?:\w+\s+)?et\s+)?'
         rf'{_COMBIEN}\s+lots?\b'
     ),
     re.compile(rf'\b{_COMBIEN}\s+lots?\s+(?:suivants|designes|definis|separes|distincts|ci-(?:dessous|apres))\b'),

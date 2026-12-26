@@ -1,9 +1,12 @@
 // Phrases de l'écran d'analyse (R16) : ce que sont les exigences, et pourquoi tous les documents du DCE ne sont pas analysés.
 // La répartition des documents reprend la règle du serveur (services/document_tagger.py, get_documents_for_lot) :
 // pièces communes (« all », lot 0, sans étiquette) et pièces du lot choisi analysées ; pièces « info » (plans,
-// diagnostics…) et pièces d'autres lots écartées.
+// diagnostics…) et pièces d'autres lots écartées. Une pièce que son type range pour information, ou qui reste à classer, n'est lue
+// pour aucun lot : 45 annexes d'une charte graphique faisaient dire « 49 pièces lues ».
 
-interface PieceEtiquetee { related_lots?: string[] | null }
+interface PieceEtiquetee { related_lots?: string[] | null; type?: string | null }
+
+const JAMAIS_LUES: ReadonlySet<string> = new Set(['plan', 'notice', 'diagnostic', 'dt', 'pgc_sps', 'avis', 'information', 'autre'])
 
 const normaliser = (s: string) => {
   let t = s.trim().toLowerCase()
@@ -27,7 +30,8 @@ export function repartirDocuments<T extends PieceEtiquetee>(documents: readonly 
   const autresLots: T[] = []
   for (const d of documents) {
     const tags = d.related_lots
-    if (!tags || tags.length === 0 || tags.includes('all') || tags.some((t) => normaliser(t) === '0')) analyses.push(d)
+    if (d.type && JAMAIS_LUES.has(d.type)) informations.push(d)
+    else if (!tags || tags.length === 0 || tags.includes('all') || tags.some((t) => normaliser(t) === '0')) analyses.push(d)
     else if (tags.every((t) => t === 'info')) informations.push(d)
     else if (tags.some((t) => t !== 'info' && rattache(t, cible, lotsDuRc))) analyses.push(d)
     else autresLots.push(d)

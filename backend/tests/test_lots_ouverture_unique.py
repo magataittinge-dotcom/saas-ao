@@ -46,15 +46,16 @@ def test_un_classeur_dpgf_est_ouvert_une_seule_fois(tmp_path, monkeypatch):
 def test_classeur_ouvert_par_l_appelant_meme_resultat(tmp_path):
     chemin = tmp_path / "DPGF.xlsx"
     _classeur(chemin)
-    seul = ld._detect_tranches_in_excel(str(chemin))
+    noms = ["Lot 05 — Façade ITE", "Page de garde"]
+    seul = ld._detect_tranches_in_excel(str(chemin), noms)
     wb = openpyxl.load_workbook(str(chemin), read_only=True, data_only=True)
     try:
-        partage = ld._detect_tranches_in_excel(str(chemin), wb=wb)
+        partage = ld._detect_tranches_in_excel(str(chemin), wb.sheetnames, wb=wb)
         cellules = ld._scan_excel_cell_content_for_lots(str(chemin), wb.sheetnames, wb=wb)
     finally:
         wb.close()
     assert partage == seul
-    assert list(cellules) == list(ld._scan_excel_cell_content_for_lots(str(chemin), ["Lot 05 — Façade ITE", "Page de garde"]))
+    assert list(cellules) == list(ld._scan_excel_cell_content_for_lots(str(chemin), noms))
 
 
 def test_progression_signalee_seulement_quand_elle_change():

@@ -299,7 +299,7 @@ export default function StepLotSelection({ project }: Props) {
   // Les pièces du dossier : le nombre de pièces lues pour chaque lot (communes + propres au lot) et leur liste. Elles disent
   // aussi si un dossier est déposé : sans dépôt, le serveur refuse la lecture des lots (400 « Aucun document déposé »,
   // backend/routers/projects.py), donc on ne la demande pas et l'écran invite à déposer.
-  const requeteDocuments = useQuery<{ file_name: string; related_lots?: string[] | null }[]>({
+  const requeteDocuments = useQuery<{ file_name: string; type?: string; related_lots?: string[] | null }[]>({
     queryKey: ['project-documents', project.id],
     queryFn: async () => (await api.get(`/projects/${project.id}/documents`)).data,
     staleTime: 30_000,

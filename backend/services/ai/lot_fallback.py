@@ -261,7 +261,8 @@ def finaliser_lots(
     """La suite de nettoyage de la détection, dans l'ordre : fantômes écartés, filet IA si besoin, lots sans libellé écartés.
 
     Retourne (lots proposés, filet IA utilisé, écartés). `écartés` ne contient que des COMPTES (R9), jamais de nom :
-      • hors_liste    : lots cités dans le dossier mais qui ne figurent pas dans la liste des lots du règlement ;
+      • hors_liste    : lots cités dans le dossier mais qui ne figurent pas dans la liste des lots du règlement, sauf les numéros nus
+        qu'aucun nom de pièce ne porte (une trame de l'acheteur, « LOT 01 » à « LOT 16 » sans un intitulé) ;
       • sans_intitule : lots cités sans intitulé exploitable (« Lot 6 » nu), même après le filet IA.
     Un lot écarté puis retrouvé par le filet IA (même id) n'est pas compté : il est proposé.
     `ia_permise=False` : le filet n'est jamais appelé (écran de dépôt, plafond du jour atteint)."""
@@ -274,7 +275,8 @@ def finaliser_lots(
     finaux = drop_unlabeled(apres_filet)
     proposes = _ids(finaux)
     ecartes = {
-        "hors_liste": len(_ids(bruts) - _ids(sans_fantomes) - proposes),
+        "hors_liste": len(_ids(l for l in bruts if "filename" in (l.get("sources") or []) or not is_generic_label(l.get("nom") or ""))
+                          - _ids(sans_fantomes) - proposes),
         "sans_intitule": len(_ids(apres_filet) - proposes),
     }
     return finaux, ia_used, ecartes
