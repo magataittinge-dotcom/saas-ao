@@ -102,6 +102,9 @@ _AUTRE_COLONNE = re.compile(
     r'(?<![\s\-–—:(|])[\s\-–—:(|]*(?:\b\d{1,3}(?:[\s.]?\d{3})*(?:,\d{1,2})?\s*(?:€|euros?\b)|(?:\bCPV\b\W*)?\b\d{8}(?:-\d)?\b).*$',
     re.IGNORECASE,
 )
+# « Lot 1 : 507110000-2 Services d'entretien… /4330000-9 Travaux de… » : la nomenclature du lot (huit chiffres, souvent mal recopiés),
+# pas son nom. Elle ne le nomme que si le dossier ne le fait nulle part.
+_CODE_CPV = re.compile(r'\b\d{7,9}\s?-\s?\d[\s:–—-]{0,4}')
 # Formule de signature « A Paris, le 12 mars 2026 », « À Lyon le … » : jamais une ligne de lot.
 _LIEU_DATE = re.compile(r'^\s*[AÀà]\s+\S.{0,40}?,?\s+le\s+\d', re.IGNORECASE)
 _RC_MARKER = re.compile(
@@ -242,7 +245,7 @@ def _sans_colonnes(texte: str) -> str:
 def _intitule(texte: str) -> str:
     """La désignation d'un lot telle qu'elle s'affiche, jusque sur la page de garde du mémoire : entière et seule ; au-delà de
     120 caractères, coupée au dernier mot et finie par « … »."""
-    libelle = _sans_colonnes(texte).strip(' :—–-')
+    libelle = _sans_colonnes(texte).strip(' ,;:—–-')
     entre_guillemets = re.fullmatch(r'[«“"(]\s*([^«»“”"()]+?)\s*[»”")]', libelle)
     libelle = entre_guillemets.group(1) if entre_guillemets else libelle
     return abreger(libelle[:1].upper() + libelle[1:], _INTITULE_MAX)
@@ -902,24 +905,37 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
                 reste = reste[suite.end():]
 
             nom = reste.lstrip(' \t.:—-–')
-            titre = bool(_OUVRE_UN_NOM.match(reste)) or (nom[:1].isupper() and bool(_OUVRE_LA_LIGNE.match(ligne)))
+            nomenclature = bool(_CODE_CPV.match(nom))
+            if nomenclature:
+                nom = next(filter(None, (morceau.strip(' /') for morceau in _CODE_CPV.split(nom))), "")
+            titre = not nomenclature and (
+                bool(_OUVRE_UN_NOM.match(reste)) or (nom[:1].isupper() and bool(_OUVRE_LA_LIGNE.match(ligne))))
             phrases = _FIN_DE_PHRASE.split(nom or dessous.get(i, ""))
             label = _sans_colonnes(phrases[0])
             if len(phrases) == 1 and len(label) >= _LIGNE_PLEINE:
                 label = _avec_la_suite(label, lignes, i + 1, _suivant(lignes, i, _LOT_LINE.search))
             label = _intitule(label)
+            if len(re.findall(r'[^\W\d_]', label)) < 2:      # « Critères de jugement, lot n° 1 : ........ 11 », au sommaire
+                label = ""
             if _piece_generale(lot_id, label):
                 continue
             rang = 0 if not label else 2 if nom and titre else 1 if not nom else 0
             for numero, lid in ids_lot:
-                if rang > rangs.get(lid, -1):
+                if rang > rangs.get(lid, -1) or (rang == rangs[lid] == 2 and _OUVRE_LA_LIGNE.match(ligne)
+                                                 and _mieux_ecrit(label, _designation(lots[lid].nom))):
                     rangs[lid] = rang
                     lots[lid] = LotDetection(
                         id=lid, nom=f"Lot {numero} — {label}" if label else f"Lot {numero}", confidence=80, sources=["rc_text"],
                         description_long=_extract_description_excerpt(i, lignes),
-                        avec=[autre for _, autre in ids_lot] if len(ids_lot) > 1 else [],
+                        avec=[autre for _, autre in ids_lot] if len(ids_lot) > 1 and not nomenclature else [],
                     )
     return list(lots.values())
+
+
+def _mieux_ecrit(nom: str, connu: str) -> bool:
+    """« Maçonnerie » dit « MACONNERIE » avec sa cédille ; un autre nom ne prend pas la place du premier."""
+    mots, connus = (set(re.findall(r'[a-z]{4,}', _normalize(texte))) for texte in (nom, connu))
+    return connu.isupper() and not nom.isupper() and bool(mots & connus)
 
 
 # Un point finit la phrase, sauf dans un nombre ou un sigle (« V.R.D. Les travaux comprennent… »).
