@@ -41,6 +41,7 @@ from services.informations_memoire import cle as cle_information
 from services.limite_pages import depassement
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
+from services.notifications import emettre, nom_court, prevenir_arret
 from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, repartir
 from services.document_tagger import get_documents_for_lot
 from services.pages_memoire import pages_du_memoire, part_de_page
@@ -548,7 +549,6 @@ def _run_memoire_job_corps(
 
         # C23 — notification sobre « mémoire prêt » (in-app + e-mail en file). Même transaction que le mémoire : `emettre`
         # ne lève jamais, un refus de la base y perdait le texte rédigé.
-        from services.notifications import emettre, nom_court
         nom_lot = nom_du_lot(project, lot)
         emettre(
             db, org_id, "memoire_ready", project_id=project_id,
@@ -586,6 +586,7 @@ def _run_memoire_job_corps(
                 # écran mémoire avec un statut d'erreur et un bouton relancer.
                 p.processing_status = "error"
                 p.processing_detail = echec
+                prevenir_arret(db, p, redaction=True, pourquoi="Rien n'a été décompté de votre abonnement. Relancez-la depuis l'étape « Rédiger ».")
                 db.commit()
         except Exception:
             logger.exception("Impossible d'enregistrer l'échec mémoire %s", project_id)

@@ -71,8 +71,7 @@ def test_rate_limit_sets_error_status_without_step_regression(client, db_session
     db_session.expire_all()
     fresh = db_session.query(Project).filter(Project.id == "proj-rl").first()
     assert fresh.processing_status == "error"
-    assert "anthropic" in (fresh.processing_detail or "").lower() \
-        or "limite" in (fresh.processing_detail or "").lower()
+    assert fresh.processing_detail == "Synorix est très sollicité en ce moment. Relancez l'analyse dans une minute."
     assert fresh.current_step == 3   # JAMAIS de régression d'étape
 
 

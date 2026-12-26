@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from models.project import Project, ProjectDocument
 from services import quota
+from services.notifications import prevenir_arret
 from services.pieces_recues import pieces_recues
 
 logger = logging.getLogger(__name__)
@@ -173,6 +174,8 @@ def reconcile_orphan_runs(db: Session, relancer_extraction: Callable | None = No
             if was == "analyzing" else
             "Génération interrompue par un redémarrage du serveur — relancez."
         )
+        prevenir_arret(db, p, redaction=was == "generating", pourquoi="Synorix a été mis à jour pendant ce temps. Relancez-la : rien ne vous "
+                                                                      "a été décompté.")
 
     db.commit()
     # Les reprises partent APRÈS le commit : le fil relit un état déjà posé.
