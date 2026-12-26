@@ -34,7 +34,7 @@ from services.document_tagger import (
     concerne_tous_les_lots, est_commune, get_documents_for_lot, _normalize_lot_num,
 )
 from services.critical_fields import cle_lot
-from services.dpgf_ouvrages import texte_ouvrages_du_lot
+from services.ouvrages_du_lot import texte_ouvrages_du_lot
 from services.echeance import du_dossier, echeance_de, en_clair, meme_remise, suivre_la_remise
 from services import activite_ao, additifs, ancres_projet, borne_analyse, pipeline_tracker, quota
 from services.audit_logger import log_action

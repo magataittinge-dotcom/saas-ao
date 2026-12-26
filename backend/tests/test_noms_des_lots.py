@@ -12,6 +12,7 @@ import pytest
 import xlwt
 
 from services import lot_detector as LD
+from services import lots_tableur
 from services.ai import lot_fallback
 from tests.test_ods_sans_odfpy import _ods
 
@@ -63,8 +64,8 @@ def test_la_cellule_d_un_tableau_de_prix_donne_l_intitule_entier(tmp_path, exten
 
 
 def test_le_nom_d_un_onglet_reste_entier():
-    assert LD._sheet_to_detection(f"Lot 07 {LONG}").nom == f"Lot 07 — {LONG}"
-    assert LD._sheet_to_detection(LONG).nom == LONG
+    assert lots_tableur._sheet_to_detection(f"Lot 07 {LONG}").nom == f"Lot 07 — {LONG}"
+    assert lots_tableur._sheet_to_detection(LONG).nom == LONG
 
 
 @pytest.mark.parametrize("texte,attendu", [
@@ -141,7 +142,7 @@ def test_un_onglet_rejoint_le_lot_dont_il_porte_le_premier_metier():
     """Le nom entier d'un lot cite plus de métiers : c'est le premier qui le désigne, pas celui qui vient en tête de notre liste."""
     rc = LD.LotDetection(id="lot9", nom="Lot 09 — Électricité – Courants faibles – Tranchées et réfection de la voirie", confidence=90,
                          sources=["rc_table", "rc_text"])
-    onglet = LD._sheet_to_detection("Electricité")
+    onglet = lots_tableur._sheet_to_detection("Electricité")
     assert [d.id for d in LD._rapprocher_onglets(LD._merge_detections([onglet], [rc]))] == ["lot9"]
 
 

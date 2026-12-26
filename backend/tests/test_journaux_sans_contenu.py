@@ -254,7 +254,7 @@ def test_une_piece_illisible_ne_donne_pas_son_nom(journal, extension):
 
 def test_un_tableur_se_dit_par_son_identifiant_et_ses_nombres(journal, depot, tmp_path):
     import openpyxl
-    from services.lot_detector import detect_lots_from_excel
+    from services.lots_tableur import detect_lots_from_excel
     classeur = openpyxl.Workbook()
     classeur.active.title = f"Lot 1 {SECRET}"
     classeur.active.append([f"Tranche ferme {SECRET}", "Désignation"])
@@ -269,7 +269,7 @@ def test_un_tableur_se_dit_par_son_identifiant_et_ses_nombres(journal, depot, tm
 @pytest.mark.parametrize("extension", [".xlsx", ".xls", ".ods"])
 def test_un_tableur_casse_ne_donne_pas_son_nom(journal, depot, extension):
     from services.dpgf_checker import check_dpgf
-    from services.lot_detector import detect_lots_from_excel
+    from services.lots_tableur import detect_lots_from_excel
     chemin = depot(b"PK\x03\x04 ceci n'est pas un classeur", extension)
     assert detect_lots_from_excel(str(chemin)) == [] and check_dpgf(chemin)["valid"] is False
     journal(f"projects/{AO}/dce/{PIECE}-*")
@@ -277,7 +277,7 @@ def test_un_tableur_casse_ne_donne_pas_son_nom(journal, depot, extension):
 
 def test_un_tableur_protege_ou_disparu_ne_donne_pas_son_nom(journal, depot, monkeypatch):
     import openpyxl
-    from services.lot_detector import detect_lots_from_excel
+    from services.lots_tableur import detect_lots_from_excel
     chemin = depot(b"", ".xlsx")
     with zipfile.ZipFile(chemin, "w") as archive:
         archive.writestr("[Content_Types].xml", "<Types/>")
@@ -292,12 +292,12 @@ def test_un_tableur_protege_ou_disparu_ne_donne_pas_son_nom(journal, depot, monk
 
 
 def test_les_ouvrages_illisibles_disent_l_identifiant_de_la_piece(journal, depot, tmp_path, monkeypatch):
-    from services import dpgf_ouvrages
+    from services import ouvrages_du_lot
     chemin = depot(b"PK\x03\x04 casse", ".xlsx")
     piece = SimpleNamespace(id=PIECE, file_name=f"DPGF {SECRET}.xlsx", type="dpgf_template", related_lots=None,
                             file_url="/uploads/" + str(chemin.relative_to(tmp_path / "uploads")), is_user_completed=False)
-    monkeypatch.setattr(dpgf_ouvrages, "_candidats", lambda documents, lot, lots_du_rc=None: documents)
-    assert dpgf_ouvrages.texte_ouvrages_du_lot([piece], None, tmp_path / "uploads") == ""
+    monkeypatch.setattr(ouvrages_du_lot, "_candidats", lambda documents, lot, lots_du_rc=None: documents)
+    assert ouvrages_du_lot.texte_ouvrages_du_lot([piece], None, tmp_path / "uploads") == ""
     journal(f"Ouvrages DPGF illisibles (pièce {PIECE})")
 
 

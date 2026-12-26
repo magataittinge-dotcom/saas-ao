@@ -422,7 +422,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
 
 def _ouvrages_du_contexte(ctx: dict) -> str | None:
     """Les ouvrages du lot, lus sans IA dans la DPGF (à appeler hors session, dans le thread du job)."""
-    from services.dpgf_ouvrages import texte_ouvrages_du_lot
+    from services.ouvrages_du_lot import texte_ouvrages_du_lot
     from services.file_storage import UPLOADS_ROOT as _uploads_root
     snap = ctx["snap"]
     return texte_ouvrages_du_lot(

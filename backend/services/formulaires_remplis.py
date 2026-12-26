@@ -46,7 +46,7 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
             texte = None
         releve["motif"] = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
-        tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin)
+        tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin, _ATTENTE_S)
         if tableau["nb_lignes_remplies"]:       # des prix y sont écrits ; un bordereau Word n'a souvent aucune case où se nommer
             releve.pop("motif", None)
         if not tableau["valid"]:

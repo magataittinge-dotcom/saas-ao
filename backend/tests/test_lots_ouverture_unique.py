@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import openpyxl
 
 import services.lot_detector as ld
+import services.lots_tableur as lt
 
 
 def _classeur(chemin):
@@ -34,7 +35,7 @@ def test_un_classeur_dpgf_est_ouvert_une_seule_fois(tmp_path, monkeypatch):
         return vrai(*a, **k)
 
     monkeypatch.setattr(openpyxl, "load_workbook", compter)
-    lots = ld.detect_lots_from_excel(str(chemin))
+    lots = lt.detect_lots_from_excel(str(chemin))
 
     assert len(ouvertures) == 1
     # les onglets sans lot donnent des lots « lot_sheet_* », écartés ensuite par la fusion
@@ -47,15 +48,15 @@ def test_classeur_ouvert_par_l_appelant_meme_resultat(tmp_path):
     chemin = tmp_path / "DPGF.xlsx"
     _classeur(chemin)
     noms = ["Lot 05 — Façade ITE", "Page de garde"]
-    seul = ld._detect_tranches_in_excel(str(chemin), noms)
+    seul = lt._detect_tranches_in_excel(str(chemin), noms)
     wb = openpyxl.load_workbook(str(chemin), read_only=True, data_only=True)
     try:
-        partage = ld._detect_tranches_in_excel(str(chemin), wb.sheetnames, wb=wb)
-        cellules = ld._scan_excel_cell_content_for_lots(str(chemin), wb.sheetnames, wb=wb)
+        partage = lt._detect_tranches_in_excel(str(chemin), wb.sheetnames, wb=wb)
+        cellules = lt._scan_excel_cell_content_for_lots(str(chemin), wb.sheetnames, wb=wb)
     finally:
         wb.close()
     assert partage == seul
-    assert list(cellules) == list(ld._scan_excel_cell_content_for_lots(str(chemin), noms))
+    assert list(cellules) == list(lt._scan_excel_cell_content_for_lots(str(chemin), noms))
 
 
 def test_progression_signalee_seulement_quand_elle_change():

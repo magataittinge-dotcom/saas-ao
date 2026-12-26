@@ -127,7 +127,7 @@ def test_depot_direct_d_un_ods_ou_xlsm_accepte():
 
 
 def test_detection_des_lots_lit_un_xlsm(tmp_path):
-    from services.lot_detector import detect_lots_from_excel
+    from services.lots_tableur import detect_lots_from_excel
     chemin = tmp_path / "DPGF lot 05.xlsm"
     chemin.write_bytes(_xlsx(BORDEREAU))
     assert "lot5" in {d["id"] for d in detect_lots_from_excel(str(chemin))}

@@ -16,7 +16,7 @@ import xlwt
 from services.document_processor import _WARN_TABLEUR_ILLISIBLE, DocumentProcessor
 from services.dpgf_checker import check_dpgf
 from services.lecture_xls import feuilles_xls, ouvrir_xls
-from services.lot_detector import detect_lots_from_excel
+from services.lots_tableur import detect_lots_from_excel
 from services.ole2 import Ole2, Ole2Illisible
 from tests.ole2_fabrique import LIBRE, ole2
 

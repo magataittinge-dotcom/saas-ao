@@ -66,7 +66,7 @@ def test_liste_des_lots_inconnue_rien_n_est_rattache():
 
 
 def test_la_liste_des_ouvrages_du_lot_01_lit_ses_sous_lots(tmp_path):
-    from services.dpgf_ouvrages import texte_ouvrages_du_lot
+    from services.ouvrages_du_lot import texte_ouvrages_du_lot
     classeur = openpyxl.Workbook()
     classeur.active.append(["Désignation", "Unité", "Quantité", "Prix unitaire"])
     classeur.active.append(["Béton de fondation", "m3", 18, 120.0])

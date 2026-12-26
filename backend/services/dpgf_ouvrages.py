@@ -1,4 +1,4 @@
-"""Ouvrages du lot, lus sans IA dans la DPGF de l'acheteur (B2).
+"""Ouvrages d'un tableau de prix de l'acheteur (DPGF, BPU, DQE), lus sans IA (B2). Quels tableaux pour quel lot : `ouvrages_du_lot`.
 
 Décision de Mohamed (25/10/2026) : « AE oui. DPGF : jamais le tableur brut à
 l'IA, et jamais une colonne de prix ou de montant. Synorix extrait sans IA la
@@ -18,7 +18,8 @@ en-tête reconnu, rien n'est extrait (jamais de devinette). Formats : xlsx,
 xlsm, xls, ods, csv. Le PDF n'est pas lu : sans repérage fiable des colonnes,
 une valeur de prix pourrait passer.
 
-Lecture bloquante (tableurs) : à appeler hors de la boucle d'événements.
+`ouvrages_du_classeur` s'exécute dans le processus d'extraction, qui n'a le droit de lire que `backend/services` et les pièces : ce
+module et ce qu'il importe ne connaissent ni la base ni les modèles.
 """
 from __future__ import annotations
 
@@ -32,17 +33,13 @@ from itertools import chain, islice
 from pathlib import Path
 from typing import Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX
 from services.garde_archives import controler_tableur
 from services.lecture_xls import feuilles_xls, ouvrir_xls
-from services.journaux import motif
 from services.lecture_ods import onglets_ods
-from services.document_tagger import est_commune, get_documents_for_lot, rattache_au_lot
 
 logger = logging.getLogger(__name__)
 
-TITRE = "Ouvrages du lot — DPGF de l'acheteur"
-MAX_LIGNES = 300
+MAX_LIGNES = 300         # d'ouvrages, gardées en tout
 EXTENSIONS_TABLEUR = (".xlsx", ".xlsm", ".xls", ".ods", ".csv")
 
 ZONE_ENTETE = 40         # l'en-tête est cherché dans les 40 premières lignes
@@ -408,84 +405,17 @@ def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str], cite: 
             or {rang for rang, _, numeros in fiches if cite and (not numeros or cible in numeros)})
 
 
-# ─── Liste du lot ───────────────────────────────────────────────────────────────
+def ouvrages_du_classeur(chemin: str, cible: Optional[str], libelle_lot: Optional[str], cite: bool) -> List[Tuple[str, List[str], int]]:
+    """Par onglet de DPGF : son nom, ses ouvrages (`MAX_LIGNES` au plus) et combien il en a de plus.
 
-_TYPES_SOURCES = TYPES_GRILLES_DE_PRIX | {"autre", TYPE_ADDITIF}
-
-
-def _candidats(documents, lot_id: Optional[str], lots_du_rc=None) -> list:
-    """Tableurs de l'acheteur pour ce lot : DPGF, BPU, DQE (même traitement,
-    décision du 25/10), tableur sans type reconnu (une DPGF mal nommée), ou
-    additif (une DPGF corrigée). Jamais une pièce remplie par l'entreprise."""
-    retenus = []
-    for doc in get_documents_for_lot(documents, lot_id, lots_du_rc):
-        if getattr(doc, "is_user_completed", False):
-            continue   # DPGF chiffrée par l'entreprise : jamais à l'IA
-        if (doc.type or "autre") not in _TYPES_SOURCES:
-            continue
-        if est_tableur(doc.file_name) and (doc.file_url or "").startswith("/uploads/"):
-            retenus.append(doc)
-    return sorted(retenus, key=lambda d: d.file_name)
-
-
-def _specifique(doc, cible: Optional[str], lots_du_rc=None) -> bool:
-    """La pièce ne concerne que ce lot, ou ses sous-lots (pas « all »)."""
-    etiquettes = [t for t in (doc.related_lots or []) if t not in ("all", "info")]
-    return cible is not None and bool(etiquettes) and all(rattache_au_lot(t, cible, lots_du_rc) for t in etiquettes)
-
-
-def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path,
-                          libelle_lot: Optional[str] = None, lots_du_rc=None) -> str:
-    """Liste des ouvrages du lot, prête à partir à l'IA, ou "" s'il n'y en a pas.
-
-    `documents` : pièces du projet (ProjectDocument). `lot_id` : « lot5 », ou
-    None / « all » (marché sans lot : toutes les DPGF). `libelle_lot` : intitulé
-    du lot (« Lot 05 — Revêtement de façade – ITE »), pour trouver son onglet dans
-    un classeur de plusieurs lots. `lots_du_rc` : ids des lots du projet, pour
-    rattacher les sous-lots (« 01a ») au lot 01. Bloquant : hors de la boucle."""
-    cible = cle_lot(lot_id)
-    blocs: List[Tuple[str, str, List[str]]] = []
-    gardees, en_plus = 0, 0
-    for doc in _candidats(documents, lot_id, lots_du_rc):
-        chemin = racine_uploads / doc.file_url.removeprefix("/uploads/")
-        if not chemin.is_file():
-            continue
-        try:
-            # Pièce propre au lot (ou marché sans lot) : tous ses onglets de DPGF.
-            # Classeur de plusieurs lots : seulement les onglets de ce lot.
-            choisis = (None if cible is None or _specifique(doc, cible, lots_du_rc)
-                       else _onglets_du_lot(chemin, cible, libelle_lot, cite=not est_commune(doc.related_lots)))
-            if choisis is not None and not choisis:
-                continue
-            for rang, (nom_onglet, lignes) in enumerate(onglets(chemin)):
-                if choisis is not None and rang not in choisis:
-                    continue
-                ouvrages = _ouvrages_onglet(lignes)
-                if ouvrages is None:
-                    continue
-                retenues = []
-                for texte in ouvrages:
-                    if gardees < MAX_LIGNES:
-                        retenues.append(texte)
-                        gardees += 1
-                    else:
-                        en_plus += 1
-                if retenues:
-                    blocs.append((doc.file_name, nom_onglet, retenues))
-        except Exception as e:
-            logger.warning("Ouvrages DPGF illisibles (pièce %s) : %s", doc.id, motif(e))
-    if not blocs:
-        return ""
-    sortie = [
-        f"=== {TITRE} ===",
-        "Liste lue sans IA dans les bordereaux de l'acheteur (DPGF, BPU ou DQE) : "
-        "désignation, unité, et quantité quand l'acheteur la donne. Aucun prix ni montant.",
-        "Désignation\tUnité\tQuantité",
-    ]
-    for nom_fichier, nom_onglet, lignes in blocs:
-        sortie.append(f"[{nom_fichier} — onglet « {nom_onglet} »]")
-        sortie.extend(lignes)
-    if en_plus:
-        sortie.append(f"(… {en_plus} lignes de plus, non reprises : "
-                      f"liste plafonnée à {MAX_LIGNES} lignes.)")
-    return "\n".join(sortie)
+    `cible` None : tous ses onglets (pièce propre au lot, ou marché sans lot). Sinon, dans un classeur de plusieurs lots, ceux du lot."""
+    choisis = _onglets_du_lot(Path(chemin), cible, libelle_lot, cite) if cible is not None else None
+    if choisis is not None and not choisis:
+        return []
+    lus = []
+    for rang, (nom, lignes) in enumerate(onglets(Path(chemin))):
+        ouvrages = _ouvrages_onglet(lignes) if choisis is None or rang in choisis else None
+        if ouvrages is not None:
+            gardes = list(islice(ouvrages, MAX_LIGNES))
+            lus.append((nom, gardes, sum(1 for _ in ouvrages)))
+    return lus
