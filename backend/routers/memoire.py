@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import threading
+from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -24,10 +25,11 @@ from models.memoire_template import MemoireTemplate
 from models.qualification import Qualification
 from schemas.memoire import (
     MemoireGenerateRequest, MemoireUpdateRequest, MemoireResponse,
-    PassageRewriteRequest, EtatSectionRequest, InformationsRequest, PlanningRequest, MEMOIRE_MAX,
+    PassageRewriteRequest, EtatSectionRequest, InformationsRequest, MiseEnPageRequest, PlanningRequest, MEMOIRE_MAX,
 )
+from schemas.export import CadreAcheteur
 from routers.auth import get_auth_user
-from services import budget_ia, corps_metier, planning_acheteur
+from services import budget_ia, cadre_acheteur, corps_metier, planning_acheteur
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.memoire_entreprise import effectifs_dits
 from services.ai.memoire_generator import MemoireGenerator
@@ -40,6 +42,7 @@ from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.informations_memoire import INFORMATIONS, avec_les_reponses, reporter
 from services.informations_memoire import cle as cle_information
 from services.limite_pages import depassement
+from services.libreoffice_isole import PdfConversionError
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.notifications import emettre, nom_court, prevenir_arret
@@ -528,7 +531,7 @@ def _run_memoire_job_corps(
         if existing:
             existing.content_json = content
             existing.version += 1
-            existing.variables = _variables_stockees(variables, ctx)
+            existing.variables = cadre_acheteur.garder_le_choix(_variables_stockees(variables, ctx), existing)
             existing.profile_overrides = profile_overrides
             existing.generated_at = datetime.utcnow()
             memoire = existing
@@ -655,6 +658,41 @@ def definir_planning(
     memoire.variables = avec_le_planning(memoire.variables or {}, [p.model_dump(exclude_none=True) for p in payload.phases])
     db.commit()
     return {"phases": len(payload.phases)}
+
+
+@router.get("/{project_id}/memoire/cadre", response_model=CadreAcheteur | None)
+def lire_le_cadre(
+    project_id: str,
+    lot: LotAffiche = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Le cadre de mémoire de l'acheteur, et si le mémoire remis y est écrit ; `null` : ni cadre, ou pas encore de mémoire. À part du
+    détail de l'export : la première lecture d'un ancien Word passe par LibreOffice."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    memoire = memoire_du_lot(db, project, lot)
+    cadre = cadre_acheteur.du_memoire(db, project, memoire) if memoire else None
+    rendre_connexion(db)
+    with _cadre_a_reessayer():
+        return cadre and cadre.etat(memoire.content_json or {})
+
+
+@router.put("/{project_id}/memoire/mise-en-page", status_code=204)
+def choisir_la_mise_en_page(
+    project_id: str,
+    payload: MiseEnPageRequest,
+    lot: LotAffiche = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Le Word, le PDF et le dossier : dans le cadre que l'acheteur donne à remplir (le réglage de départ), ou dans la mise en page
+    habituelle. Le choix suit le mémoire, une nouvelle rédaction le garde."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    memoire = memoire_du_lot(db, project, lot, verrouille=True)
+    if not memoire:
+        raise HTTPException(status_code=404, detail="Mémoire introuvable")
+    memoire.variables = cadre_acheteur.avec_le_choix(memoire.variables, payload.cadre)
+    db.commit()
 
 
 @router.put("/{project_id}/memoire/sections/{part}/{cle}/etat")
@@ -843,7 +881,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
             contenu.pop(CLE_ETATS, None)
         stockees = avec_le_planning(avec_les_reponses(stockees, memoire), (memoire.variables or {}).get("gantt_phases"))    # changé entre-temps
         memoire.content_json, _ = reporter(contenu, stockees.get(INFORMATIONS) or {})
-        memoire.variables = _variables_stockees(stockees, ctx)      # le tableau des références du Word suit ce qui vient d'être écrit
+        memoire.variables = cadre_acheteur.garder_le_choix(_variables_stockees(stockees, ctx), memoire)      # le tableau des références du Word suit ce qui vient d'être écrit
         project.processing_status = "ready"
         project.processing_detail = ""
         db.commit()
@@ -1013,10 +1051,12 @@ def _dessins_du_memoire(project, memoire, org, db, limite: dict | None, logo_ima
     return [v for v in visuels if v.nom not in de_trop], carte and CARTE not in de_trop, de_trop
 
 
-def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True) -> bytes:
+def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True, cadre: bool = True) -> bytes:
     """Construit le DOCX complet du mémoire (page de garde, carte,
     organigramme, logo) — source unique pour export-docx, export-pdf et ZIP.
-    `carte=False` : sans la carte, donc sans appel au service de l'IGN (export de toutes les données)."""
+    Quand l'acheteur donne un cadre Word à remplir, c'est ce fichier, rempli (`cadre_acheteur`) ; `cadre=False` : jamais.
+    `carte=False` : sans la carte, donc sans appel au service de l'IGN (export de toutes les données).
+    Lève `PdfConversionError` quand un ancien Word attend LibreOffice, occupé."""
     org_name = nom_entreprise_effectif(org, db) if org else ""   # vide : la page de garde dit « À compléter »
 
     # C8b — logo pour la page de garde (fallback texte propre si absent/illisible)
@@ -1032,6 +1072,10 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
 
     limite = _limites(db, project, memoire)[0] if db else None
     visuels, avec_carte, _de_trop = _dessins_du_memoire(project, memoire, org, db, limite, logo_image)
+    lot_name = nom_du_lot(project, memoire.lot)
+    objet = (project.infos_marche or {}).get("objet") if isinstance(project.infos_marche, dict) else None
+    adresse, siret = (org.address, org.siret) if org else (None, None)
+    a_remplir = cadre_acheteur.du_memoire(db, project, memoire) if cadre and db else None
 
     # Carte IGN : le siège, et le CHANTIER seulement si l'analyse en a extrait le
     # lieu d'exécution — jamais le nom de l'acheteur (bloc 3, tranche B).
@@ -1041,6 +1085,15 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
             rendre_connexion(db)               # tout est lu : l'IGN peut mettre quatorze secondes à répondre
         map_image, map_caption = generate_location_map((org and org.address) or "", lieu_execution(project), source_lieu=lieu_source(project))
 
+    if a_remplir and a_remplir.a_remplir:
+        rendre_connexion(db)                   # un ancien Word passe par LibreOffice
+        try:
+            return a_remplir.remplir(
+                memoire.content_json, candidat=[("nom", org_name), ("adresse", adresse or ""), ("siret", siret or "")], lot=lot_name,
+                titre=titre_du_marche(objet, lot_name, project.name), org_name=org_name, visuels=visuels, map_image=map_image, map_caption=map_caption)
+        except (cadre_acheteur.CadreInadapte, cadre_acheteur.CadreIllisible) as exc:      # l'écran le dit aussi (`cadre_acheteur.etat`)
+            logging.getLogger(__name__).info("Mémoire hors du cadre de l'acheteur : %s", type(exc).__name__)
+
     return build_memoire_docx(
         content_json=memoire.content_json,
         project_name=project.name,
@@ -1049,12 +1102,28 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
         map_caption=map_caption,
         visuels=visuels,
         logo_image=logo_image,
-        lot_name=nom_du_lot(project, memoire.lot),
+        lot_name=lot_name,
         maitre_ouvrage=project.maitre_ouvrage,
-        org_address=org.address if org else None,
-        org_siret=org.siret if org else None,
-        objet_marche=(project.infos_marche or {}).get("objet") if isinstance(project.infos_marche, dict) else None,
+        org_address=adresse,
+        org_siret=siret,
+        objet_marche=objet,
     )
+
+
+@contextmanager
+def _cadre_a_reessayer():
+    """Un ancien Word de l'acheteur attend LibreOffice, occupé ailleurs : cela se dit, et se réessaie."""
+    try:
+        yield
+    except PdfConversionError as exc:
+        raise HTTPException(status_code=503, headers={"Retry-After": str(exc.retry_apres_s)},
+                            detail="Le cadre de l'acheteur n'a pas pu être ouvert pour l'instant. Réessayez dans une minute.") from None
+
+
+def word_du_memoire(project, memoire, org, db) -> bytes:
+    """`build_project_memoire_docx`, pour un téléchargement."""
+    with _cadre_a_reessayer():
+        return build_project_memoire_docx(project, memoire, org, db)
 
 
 def _limites(db, project, memoire, exigences: list | None = None) -> tuple[dict | None, dict | None]:
@@ -1131,7 +1200,7 @@ def export_memoire_docx(
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
 
     from services.pdf_export import docx_numerote
-    docx_bytes = build_project_memoire_docx(project, memoire, org, db)
+    docx_bytes = word_du_memoire(project, memoire, org, db)
     nom = nom_du_memoire(project, memoire, "docx")
     rendre_connexion(db)                       # avant LibreOffice : jamais une connexion prise pendant la conversion
     return _attachment_response(
@@ -1152,7 +1221,7 @@ def export_memoire_pdf(
     db: Session = Depends(get_db),
 ):
     """C13a — PDF fidèle du mémoire : la version dépôt par défaut."""
-    from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
+    from services.pdf_export import docx_to_pdf, soffice_available
 
     project = _get_project_or_404(project_id, user.organization_id, db)
     exiger_lot_ouvert(project, lot)
@@ -1167,7 +1236,7 @@ def export_memoire_pdf(
         )
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
 
-    docx_bytes = build_project_memoire_docx(project, memoire, org, db)
+    docx_bytes = word_du_memoire(project, memoire, org, db)
     nom = nom_du_memoire(project, memoire, "pdf")
     rendre_connexion(db)                       # avant LibreOffice : jamais une connexion prise pendant la conversion
     try:

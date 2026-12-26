@@ -1,0 +1,535 @@
+"""Le mémoire écrit dans le Word de l'acheteur : son cadre de mémoire, rempli.
+
+Un règlement peut écarter une offre dont le cadre n'est pas rempli, ou qui renvoie à un mémoire à part (vu : « le renvoi des paragraphes à
+un mémoire technique en annexe sera considéré comme non rempli »). Le plan du mémoire vient de ce cadre (`parties_annoncees`) : chaque
+partie se retrouve donc dans le fichier par son titre, et son texte s'écrit à la place que l'acheteur lui laisse :
+
+- la cellule vide d'un tableau, ou l'encadré vide qui suit le titre ;
+- sinon une rangée de plus, sur toute la largeur du tableau, après ses consignes ;
+- sinon à la suite des consignes, avant le titre suivant.
+
+Rien de ce que l'acheteur a écrit n'est retiré ni changé ; seules les lignes vides laissées pour écrire s'en vont. Un chapitre du plan
+que le cadre n'a pas (`CadreInadapte`) : le mémoire garde sa mise en page habituelle, et l'écran le dit. Pur : ni base, ni réseau."""
+from __future__ import annotations
+
+import io
+import re
+from collections.abc import Iterable, Iterator, Sequence
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
+from itertools import chain, takewhile
+from typing import Any
+from zipfile import BadZipFile
+
+from docx import Document
+from docx.exceptions import PythonDocxError
+from docx.opc.exceptions import OpcError
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Cm, Twips
+from lxml.etree import XMLSyntaxError
+
+from services import docx_exporter as exporteur
+from services import memoire_markdown as md
+from services.docx_greffe import Greffe
+from services.garde_archives import MO, ArchiveDemesuree, annonce_archive, controler_archive_office
+from services.listes_texte import fond
+from services.marque_ia import marquer_word
+from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies
+from services.texte_libre import sans_controles
+from services.word_conforme import enregistrer
+
+_P, _TBL, _TR, _TC, _SECT = (qn(f"w:{nom}") for nom in ("p", "tbl", "tr", "tc", "sectPr"))
+# Ce qu'un paragraphe sans texte peut montrer : un dessin, une zone de texte, un champ, une case à cocher
+_MONTRE = tuple(qn(f"w:{nom}") for nom in ("drawing", "pict", "object", "sdt", "fldChar", "sym")) + (
+    "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent",)
+_LARGE = 0.35               # part de la largeur du tableau à partir de laquelle une cellule vide attend un texte, pas un numéro
+_AUTOUR = 45                # lettres de plus, au plus, sur la ligne d'un titre : son numéro, ses points
+_AVANT = 20                 # dont celles qui le précèdent
+_VIDES_POUR_ECRIRE = 2      # lignes vides de suite qui font une place
+_DECOMPRESSE_MAX = 60 * MO  # ses images comprises ; un cadre fait quelques pages
+_CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
+_MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
+# Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
+_SIGNER = frozenset("date signature cachet tampon approuve signataire".split())
+_AUTOUR_DE_SIGNER = _SIGNER | frozenset("lieu le la l du de et a lu nom prenom qualite fonction candidat entreprise societe representant legal "
+                                        "habilite soumissionnaire titulaire mention manuscrite".split())
+
+
+class CadreInadapte(Exception):
+    """Ce fichier n'a pas de place pour chaque chapitre du mémoire."""
+
+
+class CadreIllisible(Exception):
+    """Ce fichier ne s'ouvre pas."""
+
+
+@dataclass
+class _Ligne:
+    """Un paragraphe du corps, ou une rangée d'un de ses tableaux, dans l'ordre du document."""
+    el: Any
+    tableau: Any = None
+    cles: tuple[str, ...] = ()          # le texte de chaque paragraphe, sans accents ni ponctuation
+    vierge: bool = False                # rien d'écrit
+
+    @property
+    def vide(self) -> bool:
+        return self.vierge and not _porte(self.el)
+
+    @property
+    def muette(self) -> bool:
+        """Rien à y lire ; un saut de page, peut-être, avant lequel la réponse s'écrit."""
+        return self.vierge and next(self.el.iter(*_MONTRE), None) is None
+
+
+@dataclass
+class _Place:
+    genre: str                          # « cellule », « rangee » (une de plus, après `el`), « apres » ou « avant » `el`
+    el: Any
+    largeur_cm: float
+    blocs: list[Iterable] = field(default_factory=list)
+
+
+def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]], lot: str | None,
+            titre: str, org_name: str, visuels: Sequence = (), map_image: bytes | None = None, map_caption: str | None = None) -> bytes:
+    """Le .docx de l'acheteur, rempli. `libelles` : le titre entier de chaque chapitre du cadre, par son identifiant dans le plan ;
+    `candidat` : ce que l'entreprise écrit là où le cadre la fait se nommer, ou en tête s'il ne le fait nulle part."""
+    contenu, lot, titre, org_name, map_caption = sans_controles(contenu), *(sans_controles(t, " ") for t in (lot, titre, org_name, map_caption))
+    cible, lignes, reperes, places = _preparer(cadre, contenu, libelles, bool(map_image), visuels)
+    premiere = lignes[min(i for i, _, _ in reperes)]
+    nommes = _se_nommer(lignes[:min(i for i, _, _ in reperes)], candidat, lot)
+    en_tete = _Place("avant", premiere.tableau if premiere.tableau is not None else premiere.el, _largeur_page(cible, premiere.el),
+                     [[] if nommes else _carte_de_visite(candidat, lot), exporteur.derouler_preambule(contenu)])
+
+    greffe = Greffe(exporteur.nouveau_document(), cible)
+    for place in (en_tete, *places):
+        _ecrire(greffe, place, map_image, map_caption)
+    _resserrer(lignes, reperes, {id(p.el) for p in places})
+    _oublier_les_proprietes(cible)
+    exporteur.poser_proprietes(cible, titre, lot, org_name)
+    marquer_word(cible)
+    return enregistrer(cible)
+
+
+def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], visuels: Sequence = ()) -> None:
+    """`remplir` y arriverait-il ? Rien n'est écrit ; lève la même erreur que lui."""
+    _preparer(cadre, contenu, libelles, False, visuels)
+
+
+# ─── Lire le cadre ────────────────────────────────────────────────────────────────
+
+def _preparer(cadre: bytes, contenu, libelles, carte: bool, visuels: Sequence):
+    """(le document, ses lignes, où il écrit chaque titre du plan, les places de chaque texte)."""
+    cible = _ouvrir(cadre)
+    lignes = list(_lignes(cible.element.body))
+    reperes = _reperer(lignes, contenu, libelles, visuels)
+    return cible, lignes, reperes, _places(cible, lignes, reperes, contenu, carte, visuels)
+
+
+def _ouvrir(cadre: bytes):
+    try:
+        controler_archive_office(cadre)
+        if annonce_archive(cadre)[1] > _DECOMPRESSE_MAX:
+            raise ArchiveDemesuree("cadre démesuré")
+        document = Document(io.BytesIO(cadre))
+        if document.element.body is None or document.element.body.sectPr is None:
+            raise ValueError("ni corps ni page")
+        return document
+    except (ValueError, KeyError, OSError, BadZipFile, OpcError, PythonDocxError, XMLSyntaxError) as exc:
+        raise CadreIllisible(type(exc).__name__) from exc
+
+
+def _cle(texte: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", fond(texte)).strip()
+
+
+def _texte(el) -> str:
+    return "".join(t.text or "" for t in el.iter(qn("w:t")))
+
+
+def _vierge(el) -> bool:
+    """Rien d'écrit : des blancs, ou les points et les tirets d'une ligne à remplir."""
+    return not re.sub(r"[\s._…-]+", "", _texte(el))
+
+
+def _porte(el) -> bool:
+    """Un paragraphe sans texte qu'il faut garder : ce qu'il montre, un saut, une fin de section."""
+    return next(el.iter(*_MONTRE, _SECT), None) is not None or any(b.get(qn("w:type")) in ("page", "column") for b in el.iter(qn("w:br")))
+
+
+def _corps(conteneur) -> Iterator:
+    """Ses paragraphes et ses tableaux, enveloppes ouvertes."""
+    for el in conteneur:
+        if el.tag in (_P, _TBL):
+            yield el
+        elif el.tag in (qn("w:sdt"), qn("w:sdtContent"), qn("w:customXml")):
+            yield from _corps(el)
+
+
+def _lignes(corps) -> Iterator[_Ligne]:
+    for el in _corps(corps):
+        if el.tag == _P:
+            yield _Ligne(el, None, (_cle(_texte(el)),), _vierge(el))
+        else:
+            for tr in el.iter(_TR):
+                if tr.getparent() is el:
+                    yield _Ligne(tr, el, tuple(_cle(_texte(p)) for p in tr.iter(_P)), _vierge(tr))
+
+
+Repere = tuple[int, Chapitre, "Section | None"]         # (sa ligne, le chapitre, sa section ; None : le chapitre lui-même)
+
+
+def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: Sequence) -> list[Repere]:
+    """Où le cadre écrit chaque titre du plan, dans l'ordre. Cherchés de la fin vers le début : un sommaire, ou la grille des critères, redit
+    souvent les titres avant les parties à remplir. Une section que le cadre n'a pas suit celle d'avant ; un chapitre doit y être."""
+    titres = {c["id"]: c["titre"] for c in (chapitre_de(p) for p in parties_suivies(contenu) or ()) if c} | libelles
+    voulus = []
+    for chapitre in chapitres_du_memoire(contenu):
+        ecrites = [s for s in chapitre.sections if exporteur.a_un_contenu(contenu, s, visuels)]
+        if ecrites:
+            voulus.append((chapitre, None, _cle(titres.get(chapitre.id, ""))))
+            voulus += [(chapitre, s, _cle(re.sub(r"^\S+ ", "", s.intitule))) for s in ecrites if s.intitule]
+    trouves: list[Repere] = []
+    fin = len(lignes)
+    for chapitre, section, cle in reversed(voulus):
+        i = next((i for i in range(fin - 1, -1, -1) if any(_est_le_titre(cle, texte) for texte in lignes[i].cles)), None)
+        if i is None and section is None:
+            raise CadreInadapte(chapitre.titre)
+        if i is not None:
+            trouves.append((i, chapitre, section))
+            fin = i
+    if not trouves:
+        raise CadreInadapte("aucun chapitre")
+    return trouves[::-1]
+
+
+def _est_le_titre(cle: str, texte: str) -> bool:
+    place = f" {texte} ".find(f" {cle} ") if cle else -1
+    return 0 <= place <= _AVANT and len(texte) - len(cle) <= _AUTOUR
+
+
+# ─── Trouver les places ───────────────────────────────────────────────────────────
+
+def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: bool, visuels: Sequence) -> list[_Place]:
+    """Une place par section quand le cadre en laisse une à chacune ; sinon une pour le chapitre, ses sections l'une après l'autre."""
+    def blocs(chapitre, section, avec_titre=True):
+        return exporteur.derouler_section(contenu, chapitre, section, carte=carte, visuels=visuels, avec_titre=avec_titre)
+
+    places = []
+    debuts = [i for i, _, section in reperes if section is None]
+    for n, (i, chapitre, section) in enumerate(reperes):
+        if section is not None:
+            continue
+        fin = next((d for d in debuts if d > i), len(lignes))
+        siens = [(j, s) for j, c, s in reperes[n + 1:] if s is not None and c is chapitre]
+        bornes = [j for j, _ in siens[1:]] + [fin]
+        propres = [_place(cible, lignes, j, k, stricte=True) for (j, _), k in zip(siens, bornes)]
+        if siens and all(propres):
+            rang = {s: p for (_, s), p in zip(siens, propres)}
+            place = propres[0]
+            for s in chapitre.sections:
+                place = rang.get(s, place)
+                place.blocs.append(blocs(chapitre, s, avec_titre=s not in rang))
+            places += propres
+            continue
+        place = _place(cible, lignes, i, fin, stricte=False)
+        if place is None:
+            raise CadreInadapte(chapitre.titre)
+        place.blocs += [blocs(chapitre, s) for s in chapitre.sections]
+        places.append(place)
+    return places
+
+
+def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) -> _Place | None:
+    """La place entre le titre et le suivant. `stricte` : seulement si le cadre en a laissé une visible."""
+    titre, dessous = lignes[debut], lignes[debut + 1:fin]
+    if titre.tableau is not None:
+        rangees = [titre, *(l for l in dessous if l.tableau is titre.tableau)]
+        for rangee in rangees:
+            if (cellule := _cellule_vide(rangee)) is not None:
+                return cellule
+        if len(rangees) > 1:
+            return _Place("rangee", rangees[-1].el, _largeur_tableau(titre.tableau))
+        if not dessous or dessous[0].tableau is not None:       # une liste de titres, sans rien dessous
+            return None
+        dessous = [l for l in dessous if l.tableau is not titre.tableau]
+    for ligne in dessous:
+        if ligne.tableau is not None and all(l.vide for l in lignes if l.tableau is ligne.tableau):
+            return _cellule_vide(ligne)
+    corps = []
+    for ligne in dessous:
+        if ligne.tableau is None and fin == len(lignes) and any(_se_signe(cle) for cle in ligne.cles):
+            break                                               # « Fait à…, le… », sous la dernière partie
+        corps.append(ligne)
+    pleines = [k for k, ligne in enumerate(corps) if not ligne.muette]
+    dernier = pleines[-1] + 1 if pleines else 0
+    if stricte and len(corps) - dernier < _VIDES_POUR_ECRIRE:
+        return None
+    apres = corps[dernier - 1] if dernier else titre
+    return _Place("apres", apres.tableau if apres.tableau is not None else apres.el, _largeur_page(cible, apres.el))
+
+
+def _se_signe(cle: str) -> bool:
+    mots = set(cle.split())
+    return cle.startswith("fait a ") or cle in ("fait a", "a le", "le candidat", "l entreprise") or bool(mots & _SIGNER) and mots <= _AUTOUR_DE_SIGNER
+
+
+def _cellules(tr) -> list:
+    return [tc for tc in tr.iter(_TC) if next(a for a in tc.iterancestors() if a.tag == _TR) is tr]
+
+
+def _entier(el, attribut: str = "w:w") -> int:
+    valeur = "" if el is None else el.get(qn(attribut), "")
+    return int(valeur) if valeur.isdecimal() and len(valeur) < 7 else 0
+
+
+def _colonnes(tableau) -> list[int]:
+    return [_entier(col) for col in tableau.findall(f"{qn('w:tblGrid')}/{qn('w:gridCol')}")]
+
+
+def _largeur_tableau(tableau) -> float:
+    return _en_cm(sum(_colonnes(tableau)) or _entier(tableau.find(f"{qn('w:tblPr')}/{qn('w:tblW')}")))
+
+
+def _en_cm(twips: int) -> float:
+    return min(max((twips - _MARGES_CELLULE) * Twips(1) / Cm(1), 4.0), exporteur.LARGEUR_UTILE_CM) if twips else 12.0
+
+
+def _cellule_vide(ligne: _Ligne) -> _Place | None:
+    """La cellule vide de cette rangée où un texte tient, la plus large. Vide à gauche du texte, elle attend un numéro."""
+    colonnes, vues, rang, cellules = _colonnes(ligne.tableau), [], 0, _cellules(ligne.el)
+    premier_texte = next((n for n, tc in enumerate(cellules) if not _vierge(tc)), 0)
+    for n, tc in enumerate(cellules):
+        etendue = _entier(tc.find(f"{qn('w:tcPr')}/{qn('w:gridSpan')}"), "w:val") or 1
+        largeur = sum(colonnes[rang:rang + etendue]) or _entier(tc.find(f"{qn('w:tcPr')}/{qn('w:tcW')}"))
+        rang += etendue
+        fusion = tc.find(f"{qn('w:tcPr')}/{qn('w:vMerge')}")
+        if n >= premier_texte and _vierge(tc) and not _porte(tc) and (fusion is None or fusion.get(qn("w:val")) == "restart"):
+            vues.append((largeur, tc))
+    if not vues:
+        return None
+    largeur, tc = max(vues, key=lambda v: v[0])
+    return _Place("cellule", tc, _en_cm(largeur)) if largeur >= _LARGE * (sum(colonnes) or largeur) else None
+
+
+def _largeur_page(cible, el) -> float:
+    """La largeur du texte sur la page où se trouve cet élément du corps."""
+    corps = cible.element.body
+    while el.getparent() is not corps:
+        el = el.getparent()
+    suivants = chain([el], el.itersiblings())
+    sect = next(s for e in suivants for s in ([e] if e.tag == _SECT else e.iter(_SECT)))
+    page, marges = sect.find(qn("w:pgSz")), sect.find(qn("w:pgMar"))
+    largeur = _entier(page) - _entier(marges, "w:left") - _entier(marges, "w:right")
+    return min(largeur * Twips(1) / Cm(1), exporteur.LARGEUR_UTILE_CM) if largeur > 2000 else exporteur.LARGEUR_UTILE_CM
+
+
+# ─── Se nommer ────────────────────────────────────────────────────────────────────
+
+_CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?(?:et adresse )?(?:sociale )?(?:du |de l |de la )?"
+                              r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
+           ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
+           ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
+           ("lot", re.compile(r"(?:n |no |numero )?(?:de |du )?lot(?: n| no| numero)?$")),
+           ("intitule", re.compile(r"(?:intitule|designation|nom|libelle|objet) du lot$")))
+
+
+def _se_nommer(lignes: list[_Ligne], candidat: Sequence[tuple[str, str]], lot: str | None) -> bool:
+    """Remplit « Nom du candidat », « Lot n° »… en tête du cadre ; faux si l'entreprise n'y est nommée nulle part."""
+    numero, _, intitule = (lot or "").partition(" — ")
+    valeurs = {**dict(candidat), "lot": re.sub(r"(?i)^lot\s*", "", numero), "intitule": intitule or numero}
+    nomme = False
+    for ligne in lignes:
+        for champ, motif in _CHAMPS:
+            valeur = valeurs.get(champ)
+            if not valeur or not any(motif.match(cle) for cle in ligne.cles):
+                continue
+            if _remplir_le_champ(ligne, motif, valeur):
+                nomme = nomme or champ == "nom"
+    return nomme
+
+
+def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> bool:
+    if ligne.tableau is None:
+        ecrit = ligne.el
+        if ":" not in _texte(ecrit):
+            return False
+        _ajouter_au_paragraphe(ecrit, f" {valeur}")
+        return True
+    cellules = _cellules(ligne.el)
+    for tc, suivante in zip(cellules, cellules[1:]):
+        if motif.match(_cle(_texte(tc))) and _vierge(suivante) and not _porte(suivante):
+            _ajouter_au_paragraphe(next(suivante.iter(_P)), valeur)
+            return True
+    return False
+
+
+def _ajouter_au_paragraphe(p, texte: str) -> None:
+    """À la suite, dans la police de ce paragraphe ; les points ou les tirets à remplacer s'en vont."""
+    for t in p.iter(qn("w:t")):
+        t.text = re.sub(r"[\s._…]{3,}$|[…_]+$", "", t.text or "")
+    run = OxmlElement("w:r")
+    ecrits = [r for r in p.iter(qn("w:r")) if r.find(qn("w:rPr")) is not None]
+    marque = p.find(f"{qn('w:pPr')}/{qn('w:rPr')}")
+    if ecrits or marque is not None:
+        proprietes = deepcopy(ecrits[-1].find(qn("w:rPr")) if ecrits else marque)
+        run.append(proprietes)
+    t = OxmlElement("w:t")
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    t.text = texte
+    run.append(t)
+    p.append(run)
+
+
+def _carte_de_visite(candidat: Sequence[tuple[str, str]], lot: str | None) -> list:
+    """Le cadre n'a pas de case pour se nommer : une ligne le dit, avant le préambule."""
+    valeurs = dict(candidat)
+    suite = ", ".join(v for v in (valeurs.get("adresse"), f"SIRET {valeurs['siret']}" if valeurs.get("siret") else "", lot) if v)
+    nom = valeurs.get("nom") or exporteur.passage_a_completer("raison sociale", "En-tête du cadre")
+    return [md.Paragraphe([md.Segment("Candidat : ", gras=True), md.Segment(nom, gras=True), md.Segment(f", {suite}" if suite else "")])]
+
+
+# ─── Écrire ───────────────────────────────────────────────────────────────────────
+
+def _a_la_largeur(blocs: Iterable, largeur: float) -> Iterator:
+    """Un dessin prévu pour une page couchée, ou plus large que la place, s'écrit à la largeur de celle-ci."""
+    for bloc in blocs:
+        if hasattr(bloc, "largeur_cm"):
+            tableau = bloc.tableau
+            if tableau and sum(tableau["largeurs_cm"]) > largeur:
+                part = largeur / sum(tableau["largeurs_cm"])
+                tableau = {**tableau, "largeurs_cm": [l * part for l in tableau["largeurs_cm"]]}
+            bloc = replace(bloc, largeur_cm=largeur if bloc.paysage else min(bloc.largeur_cm, largeur), paysage=False, tableau=tableau)
+        yield bloc
+
+
+def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption: str | None) -> None:
+    def rendre(doc) -> None:
+        exporteur.poser(doc, _a_la_largeur(chain.from_iterable(place.blocs), place.largeur_cm), map_image=map_image, map_caption=map_caption)
+
+    ecrits = greffe.ecrire(rendre, place.largeur_cm)
+    if not ecrits:
+        return
+    if place.genre == "avant":
+        place.el.addprevious(ecrits[0])
+        for avant, el in zip(ecrits, ecrits[1:]):
+            avant.addnext(el)
+        return
+    if place.genre == "apres":
+        apres = place.el
+        for el in ecrits:
+            apres.addnext(el)
+            apres = el
+        if apres.tag == _TBL and (suivant := apres.getnext()) is not None and suivant.tag == _TBL:
+            apres.addnext(OxmlElement("w:p"))                   # Word réunirait les deux tableaux
+        return
+    cellule = place.el
+    if place.genre == "rangee":
+        cellule = _nouvelle_rangee(place.el)
+    for p in [p for p in cellule if p.tag == _P]:
+        cellule.remove(p)
+    cellule.extend(ecrits)
+    if ecrits[-1].tag != _P:
+        cellule.append(OxmlElement("w:p"))                      # une cellule finit par un paragraphe
+    if ecrits[0].tag == _P:
+        # LibreOffice tient d'un bloc un tableau dont la première ligne se dit « solidaire de la suivante » : une page restait blanche
+        _solidaire(ecrits[0], False)
+    _aerer(cellule)
+    _laisser_grandir(cellule.getparent())
+
+
+def _solidaire(p, oui: bool) -> None:
+    """« Paragraphes solidaires » : celui-ci reste sur la page du suivant."""
+    pr = p.get_or_add_pPr()
+    for deja in pr.findall(qn("w:keepNext")):
+        pr.remove(deja)
+    solidaire = OxmlElement("w:keepNext")
+    solidaire.set(qn("w:val"), "1" if oui else "0")
+    pr.append(solidaire)                                        # `enregistrer` range les propriétés dans leur ordre
+
+
+def _aerer(cellule) -> None:
+    """Un peu d'air entre le texte et les filets du haut et du bas, si le cadre n'en a pas prévu."""
+    pr = cellule.find(qn("w:tcPr"))
+    if pr is None:
+        pr = OxmlElement("w:tcPr")
+        cellule.insert(0, pr)
+    if pr.find(qn("w:tcMar")) is None:
+        marges = OxmlElement("w:tcMar")
+        for cote in ("w:top", "w:bottom"):
+            marge = OxmlElement(cote)
+            marge.set(qn("w:w"), "80")
+            marge.set(qn("w:type"), "dxa")
+            marges.append(marge)
+        pr.append(marges)
+
+
+def _oublier_les_proprietes(doc) -> None:
+    """Le titre, l'auteur et les dates du modèle de l'acheteur. LibreOffice en range la partie sous un autre type de lien, que
+    python-docx ne reconnaît pas : le fichier en portait deux du même nom."""
+    liens = doc.part.package.rels
+    for ident in [i for i, lien in liens.items() if not lien.is_external and lien.target_part.partname == "/docProps/core.xml"]:
+        del liens[ident]
+
+
+def _nouvelle_rangee(modele):
+    """Une rangée d'une seule cellule, sur toute la largeur, après `modele`, avec ses filets."""
+    tableau = next(a for a in modele.iterancestors() if a.tag == _TBL)
+    colonnes = _colonnes(tableau)
+    etendues = sum(_entier(tc.find(f"{qn('w:tcPr')}/{qn('w:gridSpan')}"), "w:val") or 1 for tc in _cellules(modele))
+    tr, tc, pr = OxmlElement("w:tr"), OxmlElement("w:tc"), OxmlElement("w:tcPr")
+    largeur, etendue = OxmlElement("w:tcW"), OxmlElement("w:gridSpan")
+    largeur.set(qn("w:w"), str(sum(colonnes)))
+    largeur.set(qn("w:type"), "dxa" if any(colonnes) else "auto")
+    etendue.set(qn("w:val"), str(max(len(colonnes), etendues, 1)))
+    pr.extend((largeur, etendue))
+    if (filets := _cellules(modele)[-1].find(f"{qn('w:tcPr')}/{qn('w:tcBorders')}")) is not None:
+        pr.append(deepcopy(filets))
+    tc.append(pr)
+    tr.append(tc)
+    modele.addnext(tr)
+    return tc
+
+
+def _laisser_grandir(tr) -> None:
+    """La rangée prend la hauteur de son texte, et passe d'une page à l'autre."""
+    pr = tr.find(qn("w:trPr"))
+    for nom in ("w:trHeight", "w:cantSplit"):
+        for el in pr.findall(qn(nom)) if pr is not None else ():
+            pr.remove(el)
+
+
+def _resserrer(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> None:
+    """La place laissée pour écrire à la main (lignes vides, hauteurs de rangée) n'a plus d'objet sous chaque titre du plan."""
+    debut, dernier = min(i for i, _, _ in reperes), max(i for i, _, _ in reperes)
+    signature = next((i for i in range(dernier + 1, len(lignes)) if any(_se_signe(cle) for cle in lignes[i].cles)), len(lignes))
+    lignes = lignes[:signature]
+    for ligne in lignes[debut:]:
+        if ligne.tableau is not None:
+            _laisser_grandir(ligne.el)
+            for tc in _cellules(ligne.el):
+                if id(tc) not in ecrites:
+                    _une_seule_vide([p for p in tc if p.tag == _P], garder_un=True)
+    suite: list = []
+    for ligne in [*lignes[debut:], _Ligne(None, tableau=lignes)]:
+        if ligne.tableau is None:
+            suite.append(ligne.el)
+        else:                                                   # un tableau : la ligne vide qui le suit l'éloigne du titre d'après
+            _une_seule_vide(suite, garder_un=False)
+            suite = []
+    for i, _, _ in reperes:                                     # le titre et ses consignes, sur la page de la réponse
+        for ligne in takewhile(lambda ligne: ligne.tableau is None and id(ligne.el) not in ecrites, lignes[i:i + _CONSIGNES]):
+            _solidaire(ligne.el, True)
+
+
+def _une_seule_vide(paragraphes: list, *, garder_un: bool) -> None:
+    """Une ligne vide au plus entre deux textes ; dans une cellule, aucune au début ni à la fin."""
+    precedent_vide = garder_un
+    for p in paragraphes:
+        vide = _vierge(p) and not _porte(p)
+        suivant = p.getnext()
+        if vide and (precedent_vide and suivant is not None or garder_un and suivant is None and p.getprevious() is not None
+                     and p.getprevious().tag == _P):
+            p.getparent().remove(p)
+        else:
+            precedent_vide = vide

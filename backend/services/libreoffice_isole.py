@@ -389,6 +389,15 @@ def convertir_en_pdf(entree, extension: str = ".docx", destination: Optional[Pat
     """Convertit ``entree`` (octets ou chemin) en PDF. Renvoie les octets du PDF, ou, avec
     ``destination``, écrit le PDF à cet endroit (d'un coup) et renvoie son chemin.
     Lève ``PdfConversionError`` (message pour l'utilisateur, ``raison`` pour le code)."""
+    return _convertir(entree, extension, "pdf", "pdf", destination, delai, attente)
+
+
+def convertir_en_docx(entree, extension: str, *, delai: Optional[float] = None, attente: Optional[float] = None) -> bytes:
+    """Un ancien Word ou un texte LibreOffice (``entree`` : octets ou chemin), en .docx : pour y écrire. Mêmes gardes, même erreur."""
+    return _convertir(entree, extension, "docx", "docx:MS Word 2007 XML", None, delai, attente)
+
+
+def _convertir(entree, extension: str, vers: str, filtre: str, destination: Optional[Path], delai: Optional[float], attente: Optional[float]):
     binaire = _soffice_binary()
     if binaire is None:
         raise _erreur("indisponible")
@@ -415,7 +424,7 @@ def convertir_en_pdf(entree, extension: str = ".docx", destination: Optional[Pat
             cfg = {
                 "cmd": [binaire, "--headless", "--norestore", "--nologo", "--nodefault", "--nolockcheck",
                         f"-env:UserInstallation={profil.as_uri()}",
-                        "--convert-to", "pdf", "--outdir", str(base), str(fichier)],
+                        "--convert-to", filtre, "--outdir", str(base), str(fichier)],
                 "as_octets": _entier("SYNORIX_LIBREOFFICE_AS_MO", AS_MO_DEFAUT) * 1024 * 1024,
                 "fichier_octets": _entier("SYNORIX_LIBREOFFICE_FICHIER_MO", FICHIER_MO_DEFAUT) * 1024 * 1024,
                 "reseau": reglage_reseau,
@@ -437,9 +446,9 @@ def convertir_en_pdf(entree, extension: str = ".docx", destination: Optional[Pat
                 raise _erreur("indisponible") from e
             duree = time.monotonic() - debut
             etat_reseau = isolement.etat_reseau(base)
-            pdf = base / "entree.pdf"
+            sortie = base / f"entree.{vers}"
             if code == 97:
-                logger.error("Conversion PDF refusée : isolation exigée, impossible (%s)", etat_reseau)
+                logger.error("Conversion refusée : isolation exigée, impossible (%s)", etat_reseau)
                 raise _erreur("reseau")
             if _mode_landlock() == "auto" and "landlock" not in etat_reseau.split(" ")[0]:
                 logger.warning("Conversion PDF SANS Landlock (%s) : les fichiers du serveur lisibles par l'utilisateur "
@@ -447,16 +456,16 @@ def convertir_en_pdf(entree, extension: str = ".docx", destination: Optional[Pat
             if "seccomp" not in etat_reseau.split(" ")[0]:
                 logger.warning("Conversion PDF SANS isolation réseau complète (%s) : sockets Unix du système de "
                                "fichiers joignables ; seuls les réglages du profil protègent", etat_reseau)
-            fd_pdf = isolement.ouvrir_regulier(pdf) if code == 0 else None
-            if fd_pdf is None:
+            descripteur = isolement.ouvrir_regulier(sortie) if code == 0 else None
+            if descripteur is None:
                 detail = (isolement.lire_sobre(base / "stderr.txt", 200) or "").replace("\n", " ")
-                logger.error("LibreOffice sans PDF (code %s, %.1f s, réseau %s) : %s", code, duree, etat_reseau, detail)
+                logger.error("LibreOffice sans fichier de sortie (code %s, %.1f s, réseau %s) : %s", code, duree, etat_reseau, detail)
                 raise _erreur("echec")
-            logger.info("PDF converti en %.1f s (%d Ko, réseau : %s, %s)", duree, os.fstat(fd_pdf).st_size // 1024,
+            logger.info("%s converti en %.1f s (%d Ko, réseau : %s, %s)", vers.upper(), duree, os.fstat(descripteur).st_size // 1024,
                         etat_reseau, "tmp privé" if "tmp-prive" in etat_reseau.split(" ")[0].split("+") else "tmp partagé")
             if destination is not None:
-                return isolement.ranger(fd_pdf, Path(destination), uuid.uuid4().hex[:8])
-            with os.fdopen(fd_pdf, "rb") as source:
+                return isolement.ranger(descripteur, Path(destination), uuid.uuid4().hex[:8])
+            with os.fdopen(descripteur, "rb") as source:
                 return source.read()
         finally:
             _balayer_sockets_osl_pipe(_DOSSIERS_TMP, sockets_avant)

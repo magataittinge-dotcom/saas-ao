@@ -46,6 +46,8 @@ xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/">
 def marquer_word(doc) -> None:
     """Une propriété personnalisée : dans Word, Fichier > Informations > Propriétés > Propriétés avancées, dernier onglet."""
     paquet = doc.part.package
+    for ident in [i for i, lien in paquet.rels.items() if lien.reltype == RELATIONSHIP_TYPE.CUSTOM_PROPERTIES]:
+        del paquet.rels[ident]          # celles du fichier de l'acheteur : une seule partie peut porter ce nom
     partie = Part(PackURI("/docProps/custom.xml"), CONTENT_TYPE.OFC_CUSTOM_PROPERTIES, _WORD.encode(), paquet)
     paquet.relate_to(partie, RELATIONSHIP_TYPE.CUSTOM_PROPERTIES)
 

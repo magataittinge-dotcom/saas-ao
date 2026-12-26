@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import chain
 from typing import Any
 
 from docx import Document
@@ -24,7 +25,7 @@ from services.docx_sommaire import inserer_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
-from services.structure_memoire import chapitres_du_memoire, texte_de
+from services.structure_memoire import Chapitre, Section, chapitres_du_memoire, texte_de
 from services.texte_libre import sans_controles
 from services.visuels.texte import couper
 from services.visuels.texte import largeur as largeur_ecrite
@@ -108,6 +109,12 @@ def _marquer_passages(texte: str, *, retirer_marqueur_carte: bool = False) -> st
 
     marque = re.sub(f"{_PIN_RE.pattern}|{_A_COMPLETER_RE.pattern}", remplacer, texte, flags=re.IGNORECASE)
     return retirer_mentions_outil(_retirer_consignes(marque))
+
+
+def passage_a_completer(libelle: str, section: str) -> str:
+    """Un passage « À compléter » de plus que ceux du texte : surligné et compté comme eux."""
+    _SECTION.set(section)
+    return _marquer_passages(f"[À COMPLÉTER : {libelle}]")
 
 
 def _retirer_consignes(texte: str) -> str:
@@ -223,7 +230,7 @@ def titre_du_marche(objet: str | None, lot_name: str | None, project_name: str) 
     return objet
 
 
-def _poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str):
+def poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str):
     """Propriétés du fichier (Fichier > Propriétés, titre du PDF) : au nom de l'entreprise, en français.
     Jamais « python-docx » ni la date du modèle (2013)."""
     from datetime import datetime, timezone
@@ -280,8 +287,16 @@ LARGEUR_CARTE_CM = 15                # deux fois sa hauteur
 TITRES = {1: (16, 20, 8), 2: (13, 12, 4), 3: (11.5, 10, 3), 4: (11, 8, 2), 5: (11, 6, 2), 6: (11, 6, 2)}   # taille, écart avant, après
 
 
-def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
+def nouveau_document() -> Document:
+    """Un Word vide, aux styles du mémoire. Pas de police embarquée : il déclare Calibri (présente dans tout Word). Le PDF sort en
+    Carlito grâce à `pdf_export`, qui la montre à LibreOffice."""
     doc = Document()
+    _styles(doc)
+    return doc
+
+
+def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
+    doc = nouveau_document()
     section = doc.sections[0]
     section.page_width, section.page_height = Cm(21.0), Cm(29.7)   # A4 (le modèle python-docx est en Letter)
     section.top_margin    = Cm(2.5)
@@ -321,10 +336,6 @@ def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
         hr.font.color.rgb = _GREY_META
 
     _add_footer_page_numbers(section)
-
-    _styles(doc)
-    # Pas de police embarquée : le Word déclare Calibri (présente dans tout Word). Le PDF
-    # sort en Carlito grâce à `pdf_export`, qui la montre à LibreOffice.
     return doc
 
 
@@ -446,8 +457,7 @@ def _cover_page(
     else:
         # Raison sociale inconnue (SIRET non validé) : un passage « À compléter » surligné et compté, comme
         # ceux du corps (jamais le nom du compte, jamais un blanc silencieux).
-        _SECTION.set("Page de garde")
-        marque = _marquer_passages("[À COMPLÉTER : raison sociale]")
+        marque = passage_a_completer("raison sociale", "Page de garde")
         p_nom = doc.add_paragraph()
         p_nom.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p_nom.paragraph_format.space_after = Pt(6)
@@ -571,7 +581,13 @@ def _texte_imprime(texte: str) -> str:
     return _PASSAGE_RE.sub(lambda m: f"À compléter : {m.group(1)}" if m.group(1) else "À compléter", texte)
 
 
-def _largeurs_colonnes(tableau: md.Tableau) -> list[float]:
+def largeur_utile(doc: Document) -> float:
+    """Largeur du texte (cm) sur la page en cours."""
+    s = doc.sections[-1]
+    return round((s.page_width - s.left_margin - s.right_margin) / Cm(1), 2)
+
+
+def _largeurs_colonnes(tableau: md.Tableau, utile: float = LARGEUR_UTILE_CM) -> list[float]:
     """Largeurs (cm) proportionnelles au contenu, bornées : ni colonne
     écrasée, ni colonne qui mange la page."""
     n = len(tableau.entetes)
@@ -589,9 +605,9 @@ def _largeurs_colonnes(tableau: md.Tableau) -> list[float]:
         mot = max((len(m) for t in imprimes for m in t.split()), default=1)
         minimums.append(min(mot, 16) * _CM_PAR_SIGNE + _MARGES_CELLULE_CM)
     total = sum(poids)
-    largeurs = [LARGEUR_UTILE_CM * w / total for w in poids]
-    if sum(minimums) >= LARGEUR_UTILE_CM:
-        return [LARGEUR_UTILE_CM * m / sum(minimums) for m in minimums]
+    largeurs = [utile * w / total for w in poids]
+    if sum(minimums) >= utile:
+        return [utile * m / sum(minimums) for m in minimums]
     for _ in range(n):                    # relever les colonnes sous leur minimum, pris sur les autres
         manque = sum(max(m - w, 0) for w, m in zip(largeurs, minimums))
         if manque < 1e-6:
@@ -628,7 +644,7 @@ def _rendre_tableau(doc: Document, tableau: md.Tableau):
     n = len(tableau.entetes)
     if n == 0:
         return
-    largeurs = _largeurs_colonnes(tableau)
+    largeurs = _largeurs_colonnes(tableau, largeur_utile(doc))
     t = doc.add_table(rows=1, cols=n)
     t.style = doc.styles["Table Grid"]
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -684,7 +700,7 @@ def _add_map_image(doc: Document, map_image: bytes, caption: str):
     """Insert a map PNG image with a caption below it."""
     p_img = doc.add_paragraph()
     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    poser_image(p_img.add_run(), map_image, width=Cm(LARGEUR_CARTE_CM))
+    poser_image(p_img.add_run(), map_image, width=Cm(min(LARGEUR_CARTE_CM, largeur_utile(doc))))
     p_img.paragraph_format.space_before = Pt(8)
     p_img.paragraph_format.space_after = Pt(4)
     p_img.paragraph_format.keep_with_next = True
@@ -790,44 +806,76 @@ def _blocs_du_texte(text: str, *titres: str, niveau_base: int, carte: bool = Fal
         yield md.Titre(min(niveau_base + bloc.niveau, 6), bloc.segments) if isinstance(bloc, md.Titre) else bloc
 
 
+def titre_imprime(niveau: int, texte: str) -> md.Titre:
+    return md.Titre(niveau, [md.Segment(texte)])
+
+
+def derouler_preambule(content_json: dict[str, Any]) -> Iterator:
+    preambule = content_json.get("preambule", "")
+    if preambule and preambule.strip():
+        _SECTION.set("Préambule")
+        yield titre_imprime(1, "Préambule")
+        yield from _blocs_du_texte(preambule, "Préambule", "Mémoire technique", niveau_base=1)
+
+
+def a_un_contenu(content_json: dict[str, Any], section: Section, visuels: Sequence) -> bool:
+    return bool(texte_de(content_json, section)) or any(v.section == (section.partie, section.cle) for v in visuels)
+
+
+def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: Section, *, carte: bool, visuels: Sequence,
+                     avec_titre: bool = True) -> Iterator:
+    """Le titre d'une section, son texte, ses visuels. Rien si elle n'a ni texte ni visuel."""
+    from services.visuels.modele import retirer_gabarits
+
+    if not a_un_contenu(content_json, section, visuels):
+        return
+    text = texte_de(content_json, section)
+    ses_visuels = [v for v in visuels if v.section == (section.partie, section.cle)]
+    _SECTION.set(section.intitule or chapitre.titre)
+    if section.intitule and avec_titre:            # sinon le texte vient droit sous le titre du chapitre
+        yield titre_imprime(2, section.intitule)
+    avec_carte = carte and section.cle == _PARTIE_DE_LA_CARTE
+    yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
+                               niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)
+    if avec_carte:
+        yield CARTE
+    yield from ses_visuels
+
+
 def derouler(content_json: dict[str, Any], *, carte: bool = False, visuels: Sequence = ()) -> Iterator:
     """Le corps du mémoire, bloc après bloc : titres, textes, listes, tableaux (`memoire_markdown`),
     la place de la carte (`CARTE`) et les visuels. Le Word s'écrit d'après lui, et `pages_memoire`
     en compte les pages : les deux parlent du même document."""
-    from services.visuels.modele import retirer_gabarits
+    yield from derouler_preambule(content_json)
+    for chapitre in chapitres_du_memoire(content_json):
+        # Aucune section écrite : le titre du chapitre ne s'imprime pas non plus (sinon « PARTIE B » sortait seul, suivi de rien).
+        blocs = chain.from_iterable(derouler_section(content_json, chapitre, section, carte=carte, visuels=visuels) for section in chapitre.sections)
+        if (premier := next(blocs, None)) is not None:
+            yield titre_imprime(1, chapitre.imprime)
+            yield premier
+            yield from blocs
 
-    def titre(niveau: int, texte: str) -> md.Titre:
-        return md.Titre(niveau, [md.Segment(texte)])
 
-    chapitres = chapitres_du_memoire(content_json)
-    preambule = content_json.get("preambule", "")
-    if preambule and preambule.strip():
-        _SECTION.set("Préambule")
-        yield titre(1, "Préambule")
-        yield from _blocs_du_texte(preambule, "Préambule", "Mémoire technique", niveau_base=1)
-
-    for chapitre in chapitres:
-        # Les sections qui ont du contenu (texte ou visuel), dans l'ordre. Aucune : le titre du chapitre
-        # ne s'imprime pas non plus (sinon « PARTIE B » sortait seul, suivi de rien).
-        a_ecrire = []
-        for section in chapitre.sections:
-            text = texte_de(content_json, section)
-            ses_visuels = [v for v in visuels if v.section == (section.partie, section.cle)]
-            if text or ses_visuels:
-                a_ecrire.append((section, text, ses_visuels))
-        if not a_ecrire:
-            continue
-        yield titre(1, chapitre.imprime)
-        for section, text, ses_visuels in a_ecrire:
-            _SECTION.set(section.intitule or chapitre.titre)
-            if section.intitule:                   # sinon le texte vient droit sous le titre du chapitre
-                yield titre(2, section.intitule)
-            avec_carte = carte and section.cle == _PARTIE_DE_LA_CARTE
-            yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
-                                       niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)
-            if avec_carte:
-                yield CARTE
-            yield from ses_visuels
+def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map_caption: str | None = None) -> None:
+    """Écrit ces blocs à la fin du Word."""
+    for bloc, suivant in md.deux_a_deux(blocs):
+        if not getattr(bloc, "paysage", False):
+            _en_portrait(doc)
+        if isinstance(bloc, md.Titre):
+            _ajouter_segments(doc.add_heading("", level=bloc.niveau), bloc.segments)
+        elif isinstance(bloc, md.Liste):
+            _rendre_liste(doc, bloc)
+        elif isinstance(bloc, md.Tableau):
+            _rendre_tableau(doc, bloc)
+        elif isinstance(bloc, md.Paragraphe):
+            p = doc.add_paragraph()
+            if md.annonce(bloc, suivant):
+                p.paragraph_format.keep_with_next = True
+            _ajouter_segments(p, bloc.segments)
+        elif bloc == CARTE:
+            _add_map_image(doc, map_image, map_caption or "")
+        else:
+            _poser_visuel(doc, bloc)
 
 
 # ─── Point d'entrée public ─────────────────────────────────────────────────────
@@ -856,7 +904,7 @@ def build_memoire_docx(
         sans_controles(t, " ") for t in (project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche))
     titre = titre_du_marche(objet_marche, lot_name, project_name)
     doc = _setup_doc(org_name, titre)
-    _poser_proprietes(doc, titre, lot_name, org_name)
+    poser_proprietes(doc, titre, lot_name, org_name)
     marquer_word(doc)
     _cover_page(
         doc, titre, org_name,
@@ -866,25 +914,7 @@ def build_memoire_docx(
 
     ancre_sommaire = doc.add_paragraph()   # le sommaire prendra cette place, une fois les titres écrits
 
-    for bloc, suivant in md.deux_a_deux(derouler(content_json, carte=bool(map_image), visuels=visuels or ())):
-        if not getattr(bloc, "paysage", False):
-            _en_portrait(doc)
-        if isinstance(bloc, md.Titre):
-            _ajouter_segments(doc.add_heading("", level=bloc.niveau), bloc.segments)
-        elif isinstance(bloc, md.Liste):
-            _rendre_liste(doc, bloc)
-        elif isinstance(bloc, md.Tableau):
-            _rendre_tableau(doc, bloc)
-        elif isinstance(bloc, md.Paragraphe):
-            p = doc.add_paragraph()
-            if md.annonce(bloc, suivant):
-                p.paragraph_format.keep_with_next = True
-            _ajouter_segments(p, bloc.segments)
-        elif bloc == CARTE:
-            _add_map_image(doc, map_image, map_caption or "")
-        else:
-            _poser_visuel(doc, bloc)
-
+    poser(doc, derouler(content_json, carte=bool(map_image), visuels=visuels or ()), map_image=map_image, map_caption=map_caption)
     inserer_sommaire(doc, ancre_sommaire._p)
     return enregistrer(doc)
 

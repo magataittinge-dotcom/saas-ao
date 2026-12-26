@@ -1,0 +1,59 @@
+"""Un cadre de mémoire d'acheteur, inventé, et le mémoire à y écrire. Un texte : un paragraphe ; une liste de tuples : un tableau."""
+import io
+
+from docx import Document
+
+from services import structure_memoire as sm
+
+HUMAINS, METHODE = "att_0000000001", "att_0000000002"
+EFFECTIF = "Un conducteur de travaux et quatre compagnons."
+MATERIEL = "Une mini-pelle et deux échafaudages."
+PHASES = "Nous suivons trois phases.\n\n- Préparation\n- Gros œuvre\n\n1. Visite\n2. Piquetage"
+NOM, ADRESSE, SIRET = "Entreprise inventée", "1 rue de l'Essai, 44000 Ville", "123 456 789 00012"
+CANDIDAT = [("nom", NOM), ("adresse", ADRESSE), ("siret", SIRET)]
+LOT = "Lot 2 — Maçonnerie"
+
+
+def cadre(*blocs, preparer=None) -> bytes:
+    doc = Document()
+    for bloc in blocs:
+        if isinstance(bloc, str):
+            doc.add_paragraph(bloc)
+            continue
+        tableau = doc.add_table(rows=0, cols=max(len(r) for r in bloc), style="Table Grid")
+        for rangee in bloc:
+            for cellule, texte in zip(tableau.add_row().cells, rangee):
+                cellule.text = texte
+    if preparer:
+        preparer(doc)
+    sortie = io.BytesIO()
+    doc.save(sortie)
+    return sortie.getvalue()
+
+
+def contenu(**plus) -> dict:
+    """Deux chapitres : « Moyens humains et matériels » (deux parties) et « Méthodologie d'exécution » (une)."""
+    def partie(cle, titre, chapitre, titre_du_chapitre):
+        a, b = cle.split(".")
+        return {"partie": a, "sous_cle": b, "titre": titre, "attendue": None, "chapitre": {"id": chapitre, "titre": titre_du_chapitre}}
+    parties = [partie("partie_a.organigramme", "Équipe dédiée", HUMAINS, "Moyens humains et matériels"),
+               partie("partie_c.materiels", "Matériel du chantier", HUMAINS, "Moyens humains et matériels"),
+               partie("partie_c.methodologie", "Méthodologie d'exécution", METHODE, "Méthodologie d'exécution")]
+    return {"preambule": "Notre engagement.", "partie_a": {"organigramme": EFFECTIF}, "partie_b": {},
+            "partie_c": {"materiels": MATERIEL, "methodologie": PHASES},
+            "_plan": {"parties": sm.numeroter(parties, {HUMAINS: "1", METHODE: "2"})}, **plus}
+
+
+def lu(docx: bytes) -> list:
+    """Le document, dans l'ordre : le texte d'un paragraphe, la liste des cellules d'une rangée (ce qu'elles portent, tableaux compris)."""
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+    corps, sortie = Document(io.BytesIO(docx)), []
+    for el in corps.element.body:
+        if el.tag.endswith("}p"):
+            sortie.append(Paragraph(el, corps).text)
+        elif el.tag.endswith("}tbl"):
+            for rangee in Table(el, corps).rows:
+                sortie.append(["\n".join(Paragraph(p, corps).text for p in tc.iter() if p.tag.endswith("}p"))
+                               for tc in dict.fromkeys(c._tc for c in rangee.cells)])
+    return sortie

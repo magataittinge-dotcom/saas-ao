@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Literal, Optional
 from datetime import datetime
 
 from schemas.compliance import ChecklistItemResponse
@@ -69,6 +69,15 @@ class LongueurMemoire(BaseModel):
     limite_dossier: Optional[LimitePages] = None
     depassement: Optional[str] = None        # « 25 pages pour 20 au plus » ; None : le mémoire tient dans la limite
     dessins_retires: list[str] = []          # « la carte » : ce que le Word laisse de côté quand la limite est très courte
+
+
+class CadreAcheteur(BaseModel):
+    """Le cadre de mémoire que l'acheteur donne à remplir, et si le mémoire remis y est écrit."""
+    document: str
+    rempli: bool
+    # « choix » : l'entreprise garde la mise en page habituelle ; « format » : ni Word ni texte LibreOffice ; « titres » : le cadre n'a pas
+    # tous les chapitres du mémoire ; « ouverture » : le fichier ne s'ouvre pas
+    raison: Optional[Literal["choix", "format", "titres", "ouverture"]] = None
 
 
 class MemoireExportInfo(LongueurMemoire):

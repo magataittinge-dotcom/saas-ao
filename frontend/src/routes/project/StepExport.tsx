@@ -32,6 +32,8 @@ import { estTableauDePrix } from '@/components/project/LigneARemplir'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
 import { enregistrerFichier, seLitDansUnOnglet } from '@/lib/fichierPiece'
 import { nbPages, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { lectureCadre, type CadreAcheteur } from '@/lib/cadreAcheteur'
+import { LigneCadre } from '@/components/memoire/LigneCadre'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { useMedia } from '@/hooks/useMedia'
@@ -225,6 +227,18 @@ export default function StepExport({ project }: Props) {
     }),
   })
 
+  // Le mémoire s'écrit dans le Word que l'acheteur donne à remplir ; l'entreprise peut garder la mise en page habituelle.
+  const requeteCadre = useQuery<CadreAcheteur | null>({ ...lectureCadre(project.id, params), enabled: Boolean(detail?.has_memoire) })
+  const { mutate: choisirMiseEnPage, isPending: miseEnPageEnCours } = useMutation({
+    mutationFn: (cadre: boolean) => api.put(`/projects/${project.id}/memoire/mise-en-page`, { cadre }, { params }),
+    onMutate: () => setEchec(null),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['export-detail', project.id] }),
+    onError: async (err, cadre) => setEchec({
+      lieu: 'formats', message: await messageErreur(err, 'La mise en page n’a pas été enregistrée.'),
+      relancer: () => choisirMiseEnPage(cadre),
+    }),
+  })
+
   const { mutate: exportZip, isPending: isExportingZip } = useMutation({
     mutationFn: async () => {
       const response = await api.get<Blob>(`/projects/${project.id}/export/zip`, { params, responseType: 'blob' })
@@ -301,6 +315,10 @@ export default function StepExport({ project }: Props) {
   const { pieces: comptes, tableaux } = comptesDuDossier(detail.checklist_items, echeance)
 
   const mem = detail.memoire_info
+  const cadre = requeteCadre.data
+  // le cadre a sa page de garde, ses marges et ses consignes : le compte de pages est celui de la mise en page habituelle
+  const pages = mem && (cadre?.rempli ? `Environ ${nbPages(mem.pages)}` : nbPages(mem.pages))
+  const cadreAVerifier = Boolean(cadre && !cadre.rempli && cadre.raison !== 'choix')
   const signature = demandeCommune(detail.checklist_items)          // dite une fois, au-dessus des pièces
   const memoireASigner = detail.checklist_items.map((i) => (i.document_type_required === 'memoire_technique' ? phraseSourceSignature(i, signature) : null)).find(Boolean)
   // UNE phrase pour le mémoire, la même que sur Rédiger (lib/passagesACompleter.ts, compte du serveur)
@@ -397,7 +415,7 @@ export default function StepExport({ project }: Props) {
           // et la liste le disent) ; les passages à compléter se lisent dans la section du mémoire, à côté de ses boutons.
           ...cartesPieces(piecesVisibles, echeance).filter((c) => c.valeur !== '0')
             .map((c) => ({ ...c, rien: 'Aucune' as const, etat: c.libelle === 'À joindre' ? 'neutre' as const : c.etat })),
-          { libelle: 'Mémoire technique', valeur: mem ? nbPages(mem.pages) : 'À rédiger', etat: resteDuMemoire ? 'a-verifier' as const : 'pret' as const,
+          { libelle: 'Mémoire technique', valeur: pages ?? 'À rédiger', etat: resteDuMemoire || cadreAVerifier ? 'a-verifier' as const : 'pret' as const,
             detail: mem ? `Version ${mem.version}, rédigée le ${jourCourtParis(mem.generated_at)}` : undefined },
           ...cartePrix(tableaux),
         ])} />}
@@ -449,11 +467,12 @@ export default function StepExport({ project }: Props) {
                 <div className="min-w-0 flex-1 basis-64">
                   <p className="text-sm font-medium text-fg">Mémoire technique, version {mem.version}</p>
                   <p className="mt-0.5 text-sm text-fg-2">
-                    {nbPages(mem.pages)}, {mem.sections_count} sections · rédigé le {jourCourtParis(mem.generated_at)}
+                    {pages}, {mem.sections_count} sections · rédigé le {jourCourtParis(mem.generated_at)}
                   </p>
                   {passages && <EtatElement etat="a-verifier" texte={passages} className="mt-1.5" />}
                   {mem.depassement && <EtatElement etat="a-verifier" texte={mem.depassement} className="mt-1.5" />}
-                  {!resteDuMemoire && <EtatElement etat="pret" className="mt-1.5" />}
+                  {!resteDuMemoire && !cadreAVerifier && <EtatElement etat="pret" className="mt-1.5" />}
+                  <LigneCadre requete={requeteCadre} onChoisir={choisirMiseEnPage} enCours={miseEnPageEnCours} />
                   {memoireASigner && <p className="mt-1.5 text-sm text-fg-2">{memoireASigner}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

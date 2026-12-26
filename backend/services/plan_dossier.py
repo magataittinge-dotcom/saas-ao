@@ -46,6 +46,18 @@ def plan_enregistre(db: Session, project, lot: str) -> Optional[PlanMemoire]:
 
 # ── Ce que le dossier dit du mémoire ──────────────────────────────────────────
 
+def _cadres(retenus: list[ProjectDocument]) -> list[ProjectDocument]:
+    """Les cadres de mémoire parmi les pièces d'un lot : le sien avant celui de tous les lots."""
+    return sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: est_commune(d.related_lots))
+
+
+def cadres_du_lot(db: Session, project, lot: str) -> list[ProjectDocument]:
+    """Les cadres de mémoire que l'acheteur donne à remplir pour ce lot, dans l'ordre où le plan les lit."""
+    docs = recentes_d_abord(pieces_recues(db, project.id).filter(ProjectDocument.type == TYPE_CADRE)
+                            .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
+    return _cadres(get_documents_for_lot(docs, lot, [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]))
+
+
 def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], list[dict]]:
     """(les textes qui peuvent donner le plan du mémoire, ceux qui peuvent en fixer la longueur), avec leur source : le premier qui répond
     l'emporte. Le plan : le cadre de mémoire (d'abord celui du lot), le dernier additif, le règlement, ce que l'analyse en a relevé ; une
@@ -68,7 +80,7 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
                      "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page,
                                 "extrait": (e.source_excerpt or "")[:MAX_EXTRAIT]}})
                 for e in additifs.d_abord(exigences, docs)]
-    cadres = lus(sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: est_commune(d.related_lots)), "cadre", cadre=True)
+    cadres = lus(_cadres(retenus), "cadre", cadre=True)
     corrections = lus(reversed(additifs.dans_l_ordre(retenus)))
     autres = [d for d in retenus if d.type not in (TYPE_CADRE, TYPE_ADDITIF)]
     pieces = lus(d for d in autres if d.type not in _PIECES_TECHNIQUES)

@@ -132,6 +132,12 @@ class PlanningRequest(BaseModel):
     phases: PhasesGantt
 
 
+class MiseEnPageRequest(BaseModel):
+    """Le mémoire dans le cadre de l'acheteur, ou dans la mise en page habituelle."""
+    model_config = {"extra": "forbid"}
+    cadre: bool
+
+
 class EtatSectionRequest(BaseModel):
     """E3 — l'état d'une partie, choisi par le patron : « Rédigée » ou « À refaire ». Rien d'autre."""
     model_config = {"extra": "forbid"}
