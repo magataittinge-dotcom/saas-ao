@@ -20,6 +20,7 @@ from models.project import DCE_TEMPLATE_TYPES, TYPE_ADDITIF, TYPE_AE, TYPE_CADRE
 from services import additifs, corps_metier
 from services.ai.dtu_autorises import LotCible, decouper_articles, lot_cible, rattache_article
 from services.document_tagger import d_un_seul_lot, mots_du_nom
+from services.piece_scannee import avis, marque
 from services.pieces_lues import envoyable
 
 
@@ -181,8 +182,9 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
             extrait = _a_sa_place(texte, citations, min(par_piece, reste))
             reste -= len(extrait)
             titre = "ÉTUDE DE SOL" if famille == _SOL else _TITRES.get(piece.type or "autre", (piece.type or "").upper())
-            parts.append(f"=== {titre} — {piece.file_name} ===\n{extrait}")
+            parts.append(f"=== {titre}{marque(piece)} — {piece.file_name} ===\n{extrait}")
     if non_lues:
         noms = [*non_lues[:_NOMS_MAX], *([f"et {n} autres"] if (n := len(non_lues) - _NOMS_MAX) > 0 else [])]
         parts.append(_NON_LUES.format("\n".join(f"- {nom}" for nom in noms)))
-    return "\n\n".join(parts)
+    texte = "\n\n".join(parts)
+    return avis(texte) + texte

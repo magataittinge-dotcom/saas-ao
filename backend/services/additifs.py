@@ -19,6 +19,7 @@ from services.critical_fields import (
 )
 from services.document_tagger import mots_du_nom
 from services.dpgf_ouvrages import est_tableur
+from services.piece_scannee import MARQUE, marque
 
 # ─── Le nom d'un fichier ──────────────────────────────────────────────────────
 
@@ -106,7 +107,7 @@ def entete(additif, pieces: Iterable) -> str:
     """L'en-tête de l'additif dans le texte d'une passe. Un RC ou un CCAP déposé un autre jour, après lui, ne se corrige pas par lui."""
     apres = {p.type for p in pieces if _jour(p) > _jour(additif)}
     notes = (note for type_, note in _PLUS_RECENTES.items() if not apres.isdisjoint(types_portant(type_)))
-    return _DEBUT + additif.file_name + "".join(notes) + _FIN + "\n"
+    return _DEBUT + additif.file_name + "".join(notes) + marque(additif) + _FIN + "\n"
 
 
 def lire_entete(texte: str) -> Optional[tuple[str, frozenset]]:
@@ -114,7 +115,7 @@ def lire_entete(texte: str) -> Optional[tuple[str, frozenset]]:
     ligne = texte.partition("\n")[0]
     if not (ligne.startswith(_DEBUT) and ligne.endswith(_FIN)):
         return None
-    nom, recentes = ligne[len(_DEBUT):-len(_FIN)], set()
+    nom, recentes = ligne[len(_DEBUT):-len(_FIN)].removesuffix(MARQUE), set()
     for type_, note in reversed(_PLUS_RECENTES.items()):
         if nom.endswith(note):
             nom, recentes = nom.removesuffix(note), recentes | {type_}

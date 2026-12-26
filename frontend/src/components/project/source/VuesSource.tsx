@@ -24,6 +24,7 @@ export function Citation({ reponse, surligner, sansLegende = false }: { reponse:
   if (!reponse.citation) return null
   const c = citationAffichee(reponse.citation)
   const nom = reponse.document?.nom
+  const lu = reponse.document?.scannee ? 'Texte reconnu automatiquement sur la page' : 'Texte exact de la page'
   return (
     <figure className="source-citation" aria-label="Passage cité">
       <blockquote>
@@ -43,7 +44,7 @@ export function Citation({ reponse, surligner, sansLegende = false }: { reponse:
       {!sansLegende && (
         <figcaption>
           {surligner
-            ? `Texte exact de la page ${reponse.page}${nom ? ` · ${nom}` : ''}`
+            ? `${lu} ${reponse.page}${nom ? ` · ${nom}` : ''}`
             : 'Extrait cité par Synorix, non retrouvé mot pour mot dans la pièce'}
         </figcaption>
       )}

@@ -45,6 +45,8 @@ export interface DocumentSource {
   url: string | null
   /** URL signée de la pièce déposée (lien « Ouvrir la pièce »). */
   origine: string | null
+  /** Pièce scannée : son texte est reconnu automatiquement, l'image fait foi. */
+  scannee?: boolean
   expire_dans: number
 }
 
@@ -140,8 +142,9 @@ export function vuesDisponibles(
   return vues
 }
 
-/** La vue ouverte par défaut : « Passage » (ou la première possible). */
-export function vueParDefaut(vues: readonly VueSource[]): VueSource | null {
+/** La vue ouverte par défaut : « Passage » (ou la première possible). D'une pièce scannée, celle où se voit la page. */
+export function vueParDefaut(vues: readonly VueSource[], scannee = false): VueSource | null {
+  if (scannee && !vues.includes('page') && vues.includes('document')) return 'document'
   return vues.includes('passage') ? 'passage' : (vues[0] ?? null)
 }
 

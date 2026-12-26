@@ -28,6 +28,7 @@ from services.heure_paris import aujourdhui
 from services.document_processor import SANS_TEXTE, DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
+from services.piece_scannee import numerisee
 from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
@@ -1715,11 +1716,11 @@ def get_extraction_status(
         "ready": a_lire == 0,
         "warnings": [
             {"file_name": d.file_name, "warning": d.extraction_warning, "detail": pieces_numerisees.detail(d.extraction_warning)}
-            for d in warned if not pieces_numerisees.numerise(d.extraction_warning)
+            for d in warned if not numerisee(d.extraction_warning)
         ],
         "numerisees": [
             {"file_name": d.file_name, "detail": pieces_numerisees.detail(d.extraction_warning)}
-            for d in warned if pieces_numerisees.numerise(d.extraction_warning)
+            for d in warned if numerisee(d.extraction_warning)
         ],
     }
 

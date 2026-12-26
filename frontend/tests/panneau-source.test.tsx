@@ -55,6 +55,12 @@ test('la citation se lit aux lecteurs d\'écran : début et fin du passage annon
   assert.ok(html.includes('Texte exact de la page 7 · cctp.pdf'))
 })
 
+test('pièce scannée : son texte est dit reconnu, jamais exact', () => {
+  const reponse = base()
+  const html = rendre({ ...reponse, document: { ...reponse.document!, scannee: true } })
+  assert.ok(html.includes('Texte reconnu automatiquement sur la page 7 · cctp.pdf') && !html.includes('Texte exact'), html)
+})
+
 test('niveau « page » : pas de surlignage, « Page citée par Synorix »', () => {
   const html = rendre(base({ niveau: 'page', rects: [], citation: null, cadrage: null }))
   assert.ok(html.includes('Page citée par Synorix'), html)

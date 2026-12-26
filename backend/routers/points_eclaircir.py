@@ -28,6 +28,7 @@ from services.date_questions import RAPPEL_REGLE, trouver_date_questions
 from services.document_tagger import get_documents_for_lot
 from services.echeance import echeance_de, jour_de
 from services.journaux import motif
+from services.piece_scannee import numerisee
 from services.pieces_lues import envoyable
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project as _get_project_or_404
@@ -139,6 +140,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         par_le_texte = pe.du_texte(publies)
         publie = pe.deja_publie([(d.file_name, d.extracted_text) for d in additifs.dans_l_ordre(publies)])
         extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie))
+        scannees = {d.file_name for d in docs if numerisee(d.extraction_warning)}
         org_id = user.organization_id
         faits = pe.faits_connus(project.criteres_jugement, project.infos_marche)
         texts: dict[str, str] = {}
@@ -152,7 +154,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         if extraits:
             with jetons.collecter() as payes:
                 try:
-                    bruts = await asyncio.to_thread(pe.interroger, pe.construire_message(extraits, faits, publie))
+                    bruts = await asyncio.to_thread(pe.interroger, pe.construire_message(extraits, faits, publie, scannees))
                 except Exception as e:
                     logger.error("points à éclaircir projet %s : appel au modèle en échec : %s", project_id, motif(e))
                     raise HTTPException(status_code=503, detail=MSG_IA)

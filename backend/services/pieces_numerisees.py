@@ -14,6 +14,7 @@ from services.accords import enumerer
 from services.document_processor import SANS_TEXTE
 from services.pdf_lecture import PEU_DE_TEXTE
 from services.pdfium_processus import TravailPdfiumEchoue
+from services.piece_scannee import NUMERISE
 
 logger = logging.getLogger(__name__)
 
@@ -21,10 +22,9 @@ logger = logging.getLogger(__name__)
 TYPES_RECONNUS = (TYPES_PIECES_CLES - TYPES_GRILLES_DE_PRIX) | {TYPE_CADRE}
 INCONNU = "autre"
 
-_NUMERISE = "Document numérisé : "
 _ILLISIBLE_EN_PARTIE = "Document numérisé en partie : pas de texte à lire "
-_RECONNU = f"{_NUMERISE}son texte est reconnu automatiquement, vérifiez-y les dates et les chiffres"
-_EN_PARTIE = f"{_NUMERISE}Synorix n'a lu que ses premières pages, qui ne disent pas de quelle pièce il s'agit"
+_RECONNU = f"{NUMERISE}son texte est reconnu automatiquement, vérifiez-y les dates et les chiffres"
+_EN_PARTIE = f"{NUMERISE}Synorix n'a lu que ses premières pages, qui ne disent pas de quelle pièce il s'agit"
 _PLAGES_CITEES = 6
 
 
@@ -85,16 +85,11 @@ def lire(chemin: Path, nom: str, type_: str, deja: Lue, numerisees: list[int], e
     return lue
 
 
-def numerise(avertissement: Optional[str]) -> bool:
-    """La pièce est lue, dans sa copie : ce qu'elle dit ne demande pas d'en déposer une autre version."""
-    return (avertissement or "").startswith(_NUMERISE)
-
-
 def detail(avertissement: str) -> Optional[str]:
     """Ce qui n'a pas été lu de cette pièce, lue par ailleurs ; None : tout l'a été, ou rien."""
     if reconnue(avertissement):
         return avertissement.removeprefix(_RECONNU).strip(" ()") or None
-    return avertissement.partition(" : ")[2] if avertissement.startswith((_NUMERISE, _ILLISIBLE_EN_PARTIE)) else None
+    return avertissement.partition(" : ")[2] if avertissement.startswith((NUMERISE, _ILLISIBLE_EN_PARTIE)) else None
 
 
 def reconnue(avertissement: Optional[str]) -> bool:

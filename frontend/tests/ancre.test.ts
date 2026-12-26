@@ -109,6 +109,10 @@ test('vues : trois pour un PDF avec document, deux sans PDF (Word sans aperçu :
   assert.equal(vueParDefaut(['passage', 'page', 'document']), 'passage')
   assert.equal(vueParDefaut(['document']), 'document')
   assert.equal(vueParDefaut([]), null)
+  // un fait lu sur un scan : la page elle-même, où se voit ce que la reconnaissance a pu mal lire
+  assert.equal(vueParDefaut(['passage', 'document'], true), 'document')
+  assert.equal(vueParDefaut(['passage'], true), 'passage')
+  assert.equal(vueParDefaut(['passage', 'page', 'document'], true), 'passage')
 })
 
 test("source d'un champ du bandeau (sans images serveur) : Passage et Document seulement", () => {

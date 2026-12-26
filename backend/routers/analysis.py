@@ -47,6 +47,7 @@ from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
 from services.notifications import emettre, nom_court, prevenir_arret
 from services.pieces_lues import COMMUN, Lecture, envoyable, ouvrages_decrits, pour_tous_les_lots, pour_un_lot, prevoir
+from services.piece_scannee import marque
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.remise import dater
@@ -381,7 +382,7 @@ _LIBELLES = {TYPE_AE: "AE", TYPE_CCP: "CCAP ET CCTP RÉUNIS", TYPE_REUNIES: "RC,
 
 def _entete(doc) -> str:
     type_ = doc.type or "autre"
-    return f"=== {_LIBELLES.get(type_, type_.upper())} — {doc.file_name} ===\n"
+    return f"=== {_LIBELLES.get(type_, type_.upper())}{marque(doc)} — {doc.file_name} ===\n"
 
 
 def _build_texts(all_docs, lot_ids, lot_names, noms, lecture: Lecture) -> tuple:
