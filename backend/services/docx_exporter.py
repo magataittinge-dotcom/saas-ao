@@ -230,19 +230,19 @@ def titre_du_marche(objet: str | None, lot_name: str | None, project_name: str) 
     return objet
 
 
-def poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str):
+def poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str, piece: str = "Mémoire technique"):
     """Propriétés du fichier (Fichier > Propriétés, titre du PDF) : au nom de l'entreprise, en français.
     Jamais « python-docx » ni la date du modèle (2013)."""
     from datetime import datetime, timezone
 
     cp = doc.core_properties
-    cp.title = " — ".join(x for x in ("Mémoire technique", titre, lot_name or "") if x)[:250]
+    cp.title = " — ".join(x for x in (piece, titre, lot_name or "") if x)[:250]
     cp.subject = (lot_name or "")[:250]
     cp.author = org_name
     cp.last_modified_by = org_name
     cp.comments = ""
     cp.keywords = ""
-    cp.category = "Mémoire technique"
+    cp.category = piece[:250]
     cp.language = "fr-FR"
     maintenant = datetime.now(timezone.utc).replace(microsecond=0)
     cp.created = maintenant
@@ -764,8 +764,9 @@ def _changer_orientation(doc: Document, *, paysage: bool):
 
 
 def _en_portrait(doc: Document):
-    """À l'arrivée du bloc suivant, pas dès le dessin posé : un mémoire qui finit sur son planning finirait par une page blanche."""
-    if doc.sections[-1].orientation == WD_ORIENT.LANDSCAPE:
+    """À l'arrivée du bloc suivant, pas dès le dessin posé : un mémoire qui finit sur son planning finirait par une page blanche. Un document
+    couché dès sa première page le reste."""
+    if doc.sections[-1].orientation == WD_ORIENT.LANDSCAPE != doc.sections[0].orientation:
         _changer_orientation(doc, paysage=False)
 
 

@@ -1077,6 +1077,17 @@ def build_project_memoire_docx(project, memoire, org, db, *, carte: bool = True)
     return octets
 
 
+def logo_de(org) -> bytes | None:
+    """Le logo de l'entreprise ; None : pas de logo, ou son fichier ne se lit pas."""
+    if not (org and org.logo_url and org.logo_url.startswith("/uploads/")):
+        return None
+    from services.file_storage import UPLOADS_ROOT
+    try:
+        return (UPLOADS_ROOT / org.logo_url.removeprefix("/uploads/")).read_bytes()
+    except OSError:
+        return None
+
+
 def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre: bool = True) -> list[tuple[str, bytes]]:
     """Construit le DOCX complet du mémoire (page de garde, carte,
     organigramme, logo) — source unique pour export-docx, export-pdf et ZIP.
@@ -1085,17 +1096,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
     Lève `PdfConversionError` quand un ancien Word attend LibreOffice, occupé."""
     org_name = nom_entreprise_effectif(org, db) if org else ""   # vide : la page de garde dit « À compléter »
 
-    # C8b — logo pour la page de garde (fallback texte propre si absent/illisible)
-    logo_image = None
-    if org and org.logo_url and org.logo_url.startswith("/uploads/"):
-        from services.file_storage import UPLOADS_ROOT as _uploads_root
-        logo_path = _uploads_root / org.logo_url.removeprefix("/uploads/")
-        if logo_path.exists():
-            try:
-                logo_image = logo_path.read_bytes()
-            except Exception:
-                logo_image = None
-
+    logo_image = logo_de(org)
     limite = _limites(db, project, memoire)[0] if db else None
     poses = _dessins_du_memoire(project, memoire, org, db, logo_image)
     lot_name = nom_du_lot(project, memoire.lot)

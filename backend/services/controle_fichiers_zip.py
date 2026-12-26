@@ -277,3 +277,10 @@ def ligne_memoire(chemin: str, passages: int) -> Optional[dict]:
              f"{'reste' if passages == 1 else 'restent'} dans le mémoire : complétez-les à l’étape Rédiger "
              "avant le dépôt.")
     return _ligne("a_completer", chemin, texte, {"type": "memoire", "fichier": chemin}, nombre=passages, pages=[])
+
+
+def ligne_planning(piece) -> dict:
+    """Le règlement demande un planning à part, et le mémoire ne dit pas ses semaines (``planning_remis``)."""
+    source = {"type": "exigence", "id": piece.source_exigence_id, "document": piece.source_document, "page": piece.source_page}
+    return _ligne("a_joindre", piece.details, "Demandé dans son propre fichier : donnez vos phases à l’étape Rédiger, ou ajoutez le vôtre à "
+                                              "l’étape Pièces.", source if piece.source_document else None)

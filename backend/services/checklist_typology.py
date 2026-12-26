@@ -63,6 +63,8 @@ class Classification:
 
 _REFERENCES = "attestation_travaux"           # la période que le règlement demande s'ajoute à son nom
 _BILANS = "bilans"
+_PLANNING = "planning"
+_NOM_DU_PLANNING = re.compile(r"(?:planning|calendrier)(?! propose)[ a-z'’]{0,40}$")
 
 # Une règle = (action, canonical_type, label_ou_raison, [mots-clés]).
 #   action ∈ {"exclude", "fournir", "completer", "synorix", "workflow"}
@@ -293,6 +295,8 @@ def classer(exigence) -> Classification:
         type_, libelle = _BILANS, PIECES[_BILANS][1] + _periode(texte, getattr(exigence, "source_excerpt", None))
         if moment["si"] == demandees.AUTRE_CONDITION:       # « … dont l'établissement est obligatoire en vertu de la loi » : presque toute société
             libelle, moment["si"] = f"{libelle}, si la loi vous oblige à en établir", None
+    elif type_ == _PLANNING and _NOM_DU_PLANNING.match(_norm(piece.get("nom"))):
+        libelle = piece["nom"][:1].upper() + piece["nom"][1:]       # le fichier remis porte ce nom : celui que l'acheteur cherche
     elif type_ == _REFERENCES:
         libelle += _periode(texte, getattr(exigence, "source_excerpt", None))
     return Classification(groupe, type_, libelle, **moment)

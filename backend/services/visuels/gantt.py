@@ -72,13 +72,13 @@ def _pas_etiquettes(largeur_semaine: float) -> int:
     return 104
 
 
-def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
-    """(svg, texte alternatif, paysage, largeur_cm) ou None s'il n'y a rien à montrer."""
+def gantt_svg(phases, th: Theme, *, paysage: bool = False) -> tuple[str, str, bool, float] | None:
+    """(svg, texte alternatif, paysage, largeur_cm) ou None s'il n'y a rien à montrer. ``paysage`` : à la largeur d'une page couchée, même court."""
     propres = phases_valides(phases)
     if not propres:
         return None
     duree = total(propres)
-    paysage = duree > SEUIL_PAYSAGE
+    paysage = paysage or duree > SEUIL_PAYSAGE
     W = LARGEUR_PAYSAGE if paysage else LARGEUR_PORTRAIT
     col_lib = 200.0 if paysage else 158.0
     x0 = col_lib + 8

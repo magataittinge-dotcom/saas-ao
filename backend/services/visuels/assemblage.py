@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 # Le plan du mémoire ne garde pas toujours la section d'un visuel : la première de celles-ci qu'il garde le porte, là où le texte en parle.
 # Aucune : rien de tel n'est demandé, le visuel ne sort pas.
-_HOTES = {
+HOTES = {
     "organigramme": ("partie_a.organigramme", "partie_a.roles_missions", "partie_c.effectifs"),
     "moyens humains": ("partie_c.effectifs", "partie_a.roles_missions", "partie_a.organigramme"),
     "moyens matériels": ("partie_c.materiels", "partie_a.materiel", "partie_a.vehicules"),
@@ -28,7 +28,7 @@ _HOTES = {
 
 def _hote(nom: str, gardees: set[str], sinon: tuple[str, ...] = ()) -> str | None:
     """La section qui porte ce visuel. ``gardees`` : celles du mémoire."""
-    return next((h for h in _HOTES.get(nom, sinon) if h in gardees), None)
+    return next((h for h in HOTES.get(nom, sinon) if h in gardees), None)
 
 
 def _texte(contenu: dict | None, hote: str) -> str:

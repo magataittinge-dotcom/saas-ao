@@ -13,7 +13,7 @@ from database import get_db
 from models.user import User
 from routers.auth import get_auth_user
 from services.controle_fichiers_zip import (
-    FichierAControler, controler_fichiers, ligne_memoire, limite_de_taille,
+    FichierAControler, controler_fichiers, ligne_memoire, ligne_planning, limite_de_taille,
 )
 from services.exigences import exigences_pour_memoire
 from services.project_access import get_owned_project
@@ -56,6 +56,7 @@ def controle_des_fichiers(
             passages_memoire = compter_passages_a_completer(
                 memoire.content_json if memoire else None,
                 raison_sociale_vide=not nom_entreprise_effectif(plan.org, db))
+        if entree.chemin is None:
             fichiers.append(FichierAControler(chemin_zip))       # taille connue seulement à l'export
             continue
         try:
@@ -73,6 +74,8 @@ def controle_des_fichiers(
         ligne = ligne_memoire(chemin_memoire, passages_memoire)
         if ligne:
             lignes.insert(0, ligne)
+    if plan.planning_attendu():
+        lignes.insert(0, ligne_planning(plan.planning))
     return {
         "lignes": lignes,
         "nombre": len(lignes),
