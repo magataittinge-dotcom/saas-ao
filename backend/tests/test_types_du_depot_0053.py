@@ -43,8 +43,8 @@ def test_seules_les_pieces_dont_le_texte_compte_sont_a_redeposer(client, ao):
                 _piece("Plan abîmé.pdf", "plan", avis=abime), _piece("Annexe.pdf", "autre", avis=SANS_TEXTE), _piece("RC.pdf", "rc", "Règlement")])
     ao.commit()
     etat = client.get(f"/api/projects/{PID}/extraction-status").json()
-    assert [(w["file_name"], w["warning"]) for w in etat["warnings"]] == [
-        ("AE scanné.pdf", SANS_TEXTE), ("Annexe.pdf", SANS_TEXTE), ("CCTP scanné.pdf", SANS_TEXTE), ("Plan abîmé.pdf", abime)]
+    assert [(w["file_name"], w["warning"], w["analysee"]) for w in etat["warnings"]] == [      # d'un plan, l'analyse ne tire aucune exigence
+        ("AE scanné.pdf", SANS_TEXTE, True), ("Annexe.pdf", SANS_TEXTE, True), ("CCTP scanné.pdf", SANS_TEXTE, True), ("Plan abîmé.pdf", abime, False)]
     assert (etat["ready"], etat["total"]) == (True, len(TYPES_SANS_TEXTE) + 5)
 
 

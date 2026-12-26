@@ -277,6 +277,11 @@ def test_fenetre_entete_et_ligne_citee(fichier):
     assert [r["n"] for r in f["lignes"]] == [1, 3, 4, 5]     # l'en-tête n'est pas répété
 
 
+def test_fenetre_entete_apres_une_page_de_garde(fichier):
+    chemin = fichier(_classeur({"Lot 05": [(1, 1, "Commune")] + [(ligne + 59, colonne, valeur) for ligne, colonne, valeur in DPGF]}))
+    assert fenetre(str(chemin), "Lot 05", 63)["entete"] == {"n": 61, "cellules": ["N°", "Désignation", "Unité", "Quantité"]}
+
+
 def test_fenetre_bornee_autour_de_la_ligne(fichier):
     cellules = [(1, 1, "Désignation"), (1, 2, "Unité")] + [(i, 1, f"Ouvrage {i}") for i in range(2, 200)]
     chemin = fichier(_classeur({"F": cellules}))

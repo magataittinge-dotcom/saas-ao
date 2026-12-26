@@ -173,6 +173,9 @@ _DESSINS = _regles(
 # Rien d'autre que le dossier : « 2024-12 DCE complet.pdf ». Suivi d'autres mots, le nom ne dit pas ce que le fichier contient.
 _DOSSIER = re.compile(
     r"^ (?:\d+ )*(?:dce(?: (?:complet|entier|global|unique|final|definitif|signe|mapa|vdef|vf|v\d+|\d+))*|(?:dce )?dossier (?:de )?consultation(?: \w+)*) $")
+# Les prescriptions d'un ouvrage du lot, que son titulaire doit suivre comme son CCTP : « Cahier des charges fonctionnel SSI - Lot 7.pdf ». Sans
+# lot, rien ne dit à qui il s'adresse.
+_CAHIER_D_UN_LOT = re.compile(r" cahiers? (?:des? )?charges? (?!(?:\w+ ){0,2}(?:cession|lotissement|bim|doe|dao|cao|dwg) )")
 _CDC = re.compile(r"^ (?:\d+ )*cdc(?: (?:lots? ?)?\d+| v\d+)* $")
 
 
@@ -193,6 +196,8 @@ def d_apres_le_nom(nom: str, dossiers: Sequence[str] = ()) -> str:
     trouve, mots = _d_apres_ses_mots(nom), en_mots(nom)
     if trouve == "autre" and dossiers:
         trouve = _d_apres_ses_dossiers(nom, dossiers)
+    if trouve == "autre" and not est_tableur(nom) and _CAHIER_D_UN_LOT.search(mots) and any(map(lots_cites, (nom, *dossiers))):
+        trouve = "cctp"
     if trouve == "autre" and not est_tableur(nom) and not _DES_TRAVAUX.search(mots):
         trouve = _premier(mots, _DESSINS) or "autre"
     return trouve

@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import StepExport from '@/routes/project/StepExport'
+import StepVerification from '@/routes/project/StepVerification'
 import { LigneCadre } from '@/components/memoire/LigneCadre'
 import type { CadreAcheteur } from '@/lib/cadreAcheteur'
 import type { Project } from '@/types'
@@ -70,6 +71,14 @@ for (const [raison, dit] of [['format', /qui n’est pas un fichier Word\. Le m�
     assert.doesNotMatch(html, /L’écrire dans ce cadre|Reprendre la mise en page habituelle/)
   })
 }
+
+test('dès « Pièces », la ligne du mémoire nomme les cadres où il s’écrit', () => {
+  const pieces = (cadres?: string[]) => ecran(<StepVerification project={ao} />, [[['checklist', 'ao'], [
+    { id: 'm', project_id: 'ao', document_type_required: 'memoire_technique', status: 'non_applicable', document_group: 'synorix', details: 'Mémoire technique', cadres }]]])
+  assert.match(pieces(DEUX.documents), /Synorix l’écrit dans les 2 cadres de l’acheteur\s: «\sAnnexe critère 2\.docx\s» et «\sAnnexe critère 3\.docx\s»\./)
+  assert.match(pieces(CADRE.documents), /Synorix l’écrit dans le cadre de l’acheteur, «\sCadre de réponse\.docx\s»\./)
+  for (const html of [pieces([]), pieces()]) { assert.match(html, /Mémoire technique/); assert.doesNotMatch(html, /cadre/i) }
+})
 
 test('lecture impossible : dite, avec « Réessayer »', () => {
   const html = ecran(<LigneCadre requete={{ data: undefined, isError: true, isFetching: false, refetch: (() => undefined) as never }} onChoisir={() => undefined} enCours={false} />)

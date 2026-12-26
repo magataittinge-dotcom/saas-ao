@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import PROJECT_DOC_TYPES, STATUTS_OUVERTS, TEXTE_PROVISOIRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, Project, ProjectDocument
+from models.project import PROJECT_DOC_TYPES, STATUTS_OUVERTS, TEXTE_PROVISOIRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, TYPES_SANS_TEXTE, Project, ProjectDocument
 from schemas.project import (
     DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate, ProjetDeLaListe,
 )
@@ -1717,7 +1717,8 @@ def get_extraction_status(
         "extracted": total - a_lire,
         "ready": a_lire == 0,
         "warnings": [
-            {"file_name": d.file_name, "warning": d.extraction_warning, "detail": pieces_numerisees.detail(d.extraction_warning)}
+            {"file_name": d.file_name, "warning": d.extraction_warning, "detail": pieces_numerisees.detail(d.extraction_warning),
+             "analysee": d.type not in TYPES_SANS_TEXTE}
             for d in warned if not numerisee(d.extraction_warning)
         ],
         "numerisees": [

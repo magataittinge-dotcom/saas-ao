@@ -87,6 +87,24 @@ def test_une_partie_que_le_cadre_n_a_pas_suit_la_precedente_avec_son_titre():
     assert equipe.index(EFFECTIF) < equipe.index("Matériel du chantier") < equipe.index(MATERIEL)
 
 
+def _renvois(*blocs) -> list[str]:
+    """Ce que devient « voir 1, 1.1, 1.2 et 2 » dans ce cadre."""
+    memoire = contenu()
+    memoire["partie_a"]["organigramme"] = "Voir partie 1, partie 1.1, partie 1.2 et partie 2."
+    return next(l for l in "\n".join(l if isinstance(l, str) else "\n".join(l) for l in lu(remplir(cadre(*blocs), memoire))).split("\n") if "Voir partie" in l)
+
+
+def test_un_renvoi_garde_son_numero_quand_le_cadre_l_imprime_sinon_il_dit_le_titre():
+    """Vu sur un vrai dossier : « la suppléance est détaillée en 2.1 », et le 2.1 de l'acheteur est la méthode."""
+    vide = [("",)]
+    assert _renvois("1. Moyens humains et matériels", "1.1 Équipe dédiée", vide, "1.2) Matériel du chantier", vide, "2 - Méthodologie d'exécution", vide) == (
+        "Voir partie 1, partie 1.1, partie 1.2 et partie 2.")
+    dits = ("Voir partie « Moyens humains et matériels », partie « Équipe dédiée », partie « Matériel du chantier » et partie « Méthodologie d'exécution ».")
+    assert _renvois("2.1 Moyens humains et matériels", "Équipe dédiée", vide, "Matériel du chantier", vide, "II.2 Méthodologie d'exécution", vide) == dits
+    # une partie que le cadre n'a pas s'écrit sous son titre et son numéro
+    assert "partie 1.2 et" in _renvois("Moyens humains et matériels", "Équipe dédiée", vide, "Méthodologie d'exécution", vide)
+
+
 @pytest.mark.parametrize("blocs", [
     ("1. Moyens humains et matériels", [("",)]),                                                        # la méthode n'y est pas
     ("Le candidat décrit, à sa convenance et sans plan imposé, les moyens humains et matériels qu'il affecte à ce chantier pour toute sa durée.",

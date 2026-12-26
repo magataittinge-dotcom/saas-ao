@@ -6,6 +6,7 @@ import zipfile
 import pytest
 from docx import Document
 
+from models.checklist_item import ChecklistItem
 from models.document import Document as VaultDocument
 from models.memoire import MemoireTechnique
 from models.organization import Organization
@@ -252,6 +253,19 @@ def test_chaque_critere_a_son_fichier_et_ses_chapitres(client, deux_cadres):
         assert list(fichiers) == ["01_Annexe_critere_2.docx", "02_Annexe_critere_3.docx"] and _chacun_les_siennes(fichiers)
 
 
+def test_un_renvoi_d_un_cadre_a_l_autre_nomme_le_fichier(client, deux_cadres, db_session):
+    memoire = db_session.get(MemoireTechnique, MID)
+    numeros = {p["titre"]: (p["partie"], p["sous_cle"], p["numero"]) for p in memoire.content_json["_plan"]["parties"]}
+    (partie, cle, ici), (*_, tri) = numeros["Phasage et installation"], numeros["Identification et tri"]
+    assert (ici, tri) == ("1.1", "3.1")
+    memoire.content_json = {**memoire.content_json, partie: {**memoire.content_json[partie], cle: "Le phasage : 1.1. Le tri se lit au 3.1, la méthode au 1.2."}}
+    db_session.commit()
+    technique, _ = _fichiers(client.get(f"{URL}/export/docx").content).values()
+    [dit] = [l[1] for l in lu(technique) if isinstance(l, list) and "Le tri se lit" in l[1]]
+    assert dit == ("Le phasage : 1.1. Le tri se lit dans « Identification et tri » du fichier « Annexe critère 3 », "
+                   "la méthode dans « Modes opératoires ».")
+
+
 @pytest.mark.parametrize("pdf", [True, False], ids=["en PDF", "sans LibreOffice"])
 def test_le_dossier_porte_les_deux_fichiers_et_l_ecran_les_annonce(client, deux_cadres, monkeypatch, pdf):
     recus = []
@@ -268,6 +282,24 @@ def test_le_dossier_porte_les_deux_fichiers_et_l_ecran_les_annonce(client, deux_
     remis = {n.split("/", 2)[2]: o for n, o in _fichiers(client.get(f"{URL}/export/zip").content).items() if "02_Offre" in n}
     assert list(remis) == [p["nom"] if pdf else p["nom"].replace(".pdf", ".docx") for p in annonces]
     assert _chacun_les_siennes(dict(enumerate(recus)) if pdf else remis)
+
+
+def test_la_liste_des_pieces_nomme_les_cadres_ou_le_memoire_s_ecrit(client, deux_cadres, db_session, tmp_path):
+    """Vu sur un vrai dossier : deux annexes « à remplir obligatoirement », et l'étape « Pièces » n'en disait rien."""
+    db_session.add_all(ChecklistItem(project_id=PID, document_type_required=t, details=t, status="non_applicable", document_group=g, source_kind="vault")
+                       for t, g in (("memoire_technique", "synorix"), ("kbis", "fournir")))
+    db_session.commit()
+
+    def cadres() -> dict[str, list[str]]:
+        return {l["document_type_required"]: l["cadres"] for l in client.get(f"{URL}/checklist").json()}
+    assert cadres() == {"memoire_technique": list(ANNEXES), "kbis": []}
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 204
+    assert cadres()["memoire_technique"] == []                  # l'entreprise garde la mise en page habituelle
+    db_session.query(MemoireTechnique).delete()                 # pas encore rédigé
+    db_session.commit()
+    assert cadres()["memoire_technique"] == list(ANNEXES)
+    (tmp_path / list(ANNEXES)[1]).unlink()
+    assert cadres()["memoire_technique"] == []                  # l'un des deux ne se remplit pas : rien n'est promis
 
 
 def test_les_passages_a_completer_se_disent_sur_le_premier_fichier_du_memoire(client, deux_cadres, db_session):

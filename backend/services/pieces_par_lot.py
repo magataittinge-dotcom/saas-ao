@@ -1,5 +1,6 @@
 """L'acte d'engagement et les tableaux de prix (DPGF, BPU, DQE) se remplissent lot par lot ; le CCAP et le CCTP que le règlement demande
-avec l'offre sont ceux du dossier ; un cadre de réponse en tableur se remet à côté du mémoire.
+avec l'offre sont ceux du dossier ; un cadre de réponse en tableur se remet à côté du mémoire ; l'attestation de visite de l'acheteur se
+remplit, même quand son règlement n'en parle pas.
 
 Le règlement les demande une fois pour tous les lots. Ici, chaque lot en a sa ligne, avec la trame que l'acheteur a remise pour ce
 lot ; un lot à plusieurs tableaux (deux bâtiments, deux sous-lots) a une ligne par tableau. Une trame que le règlement ne cite pas
@@ -15,7 +16,7 @@ from pathlib import PurePath
 from services.cahiers_acheteur import CADRE, CAHIER, TYPES, a_signer, types_demandes
 from services.checklist_typology import PIECES, ChecklistLine
 from services.document_tagger import _normalize_lot_num, est_commune, get_documents_for_lot, mots_du_nom, rattache_au_lot
-from services.pieces_demandees import AU_CHOIX
+from services.pieces_demandees import AU_CHOIX, DEPOT
 from services.sans_accents import sans_accents
 
 # Formulaire de la liste → type de la trame remise par l'acheteur (ProjectDocument.type).
@@ -26,6 +27,7 @@ TRAMES = {
 }
 TYPES_SUIVIS = frozenset({*TRAMES.values(), *TYPES, CADRE})        # une pièce de ces types change la liste
 _TABLEAUX = ("dpgf", "bpu", "dqe")
+VISITE = "attestation_visite"
 _CADRE_CITE = re.compile(r"\bcadres? de (?:reponses?|memoires?)\b|\bcrt\b")
 _PAR_LOT = ("acte_engagement", *_TABLEAUX)
 _FORMATS = {".xlsx": 0, ".xlsm": 0, ".xls": 0, ".ods": 0, ".docx": 1, ".doc": 1, ".odt": 1, ".rtf": 1}     # du plus au moins facile à remplir
@@ -73,10 +75,29 @@ def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, 
     return [*lignes[:apres], *nouvelles, *lignes[apres:]]
 
 
+def avec_l_attestation_de_visite(lignes: list[ChecklistLine], trames: list, visites: list[dict], *, lot_ouvert: str | None,
+                                 lots_du_rc: list[str]) -> list[ChecklistLine]:
+    """Les lignes, et celle de l'attestation que l'acheteur donne à remplir sans que rien ne la demande : à joindre quand la visite est
+    obligatoire, au choix sinon. `visites` : ce que l'analyse dit de la visite, pour le lot ouvert ou pour chacun."""
+    trame = _la_trame(_trames_du_lot(trames, lot_ouvert, lots_du_rc))
+    if trame is None or any(l.canonical_type == VISITE for l in lignes):
+        return lignes
+    statuts = {(v.get("value") or {}).get("statut"): v for v in visites}
+    if statuts and set(statuts) == {"aucune"}:
+        return lignes
+    groupe, libelle = PIECES[VISITE]
+    source = (statuts["obligatoire"].get("source") or {}) if "obligatoire" in statuts else {}
+    return [*lignes, ChecklistLine(None, groupe, VISITE, libelle, "", source.get("excerpt"), source_document=source.get("document"),
+                                   source_page=source.get("page"), trame_id=trame.id, quand=DEPOT, si=None if "obligatoire" in statuts else AU_CHOIX)]
+
+
 def _cahiers(ligne: ChecklistLine, du_lot: list) -> list[ChecklistLine]:
     """Une ligne par fichier de l'acheteur : le CCTP commun et celui du lot. Le même en Word et en PDF : le PDF. Le dossier ne l'a pas à
-    part : l'acte d'engagement vaut acceptation, la pièce est au choix, sauf s'il doit être rendu signé."""
+    part : l'acte d'engagement vaut acceptation, la pièce est au choix, sauf s'il doit être rendu signé. Un cahier qui se demande lui-même
+    (« le présent CCTP, accepté et signé ») ne demande que lui."""
     pieces = sorted((p for p in du_lot if p.type in types_demandes(ligne.label)), key=lambda p: (_format(p) == 2, p.file_name))
+    if ligne.demandee_par and ligne.demandee_par <= {p.file_name for p in pieces}:
+        pieces = [p for p in pieces if p.file_name in ligne.demandee_par]
     fichiers = sorted({_mots(p): p for p in pieces}.values(), key=lambda p: _naturel(p.file_name))
     if not fichiers:
         si = ligne.si or (None if a_signer(ligne.label, ligne.source_excerpt) else AU_CHOIX)

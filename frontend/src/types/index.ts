@@ -410,6 +410,8 @@ export interface ChecklistItem {
   tableau?: TableauDePrix | null
   /** Le cadre de réponse en tableur que Synorix remplit de renvois au mémoire : combien de questions, et celles qui restent. */
   cadre?: { remplies: number; restantes: string[] } | null
+  /** Sur la ligne du mémoire : les fichiers Word de l'acheteur où Synorix l'écrit. */
+  cadres?: string[]
   details?: string
   source_in_rc?: string
   signature_confirmed?: boolean

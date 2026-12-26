@@ -57,6 +57,9 @@ _SUPPORT = re.compile(
     r"(?:\b(?:le|la|un|une|son|du)\s+|\bl.\s?)?\b(?:cadre|trame|modele|canevas|document)s?\s+(?:de\s+(?:memoire|reponse)|joint|fourni|type|impose|transmis|"
     r"remis|propose|annexe|prevu|ci-joint|du\s+dce|du\s+dossier)[^:;,.()]*")
 
+# « Remplir obligatoirement l'annexe du critère 2 » : le cadre de l'acheteur, que la liste des pièces et l'export suivent déjà
+_REMPLIR = re.compile(r"^\W*(?:remplir|completer|renseigner)\b[^:;]{0,40}\b(?:annexe|cadre|trame|grille|fiche)s?\b[^:;]*$")
+
 # Une consigne qui ne demande aucune pièce ne regarde le mémoire que si elle le nomme : « signaler toute erreur relevée dans le dossier »,
 # « utiliser le même mode de transmission ».
 _DU_MEMOIRE = re.compile(r"\b(?:memoires?|notes?|notices?|offre\s+technique|valeur\s+technique)\b")
@@ -87,7 +90,7 @@ def est_contenu_technique(e: dict) -> bool:
     piece = (e.get("piece") or {}).get("type")
     if piece not in (None, AUCUNE, "memoire_technique") or (piece == AUCUNE and e["categorie"] == "offre" and not _DU_MEMOIRE.search(norm)):
         return False
-    if _est_prix(texte) or _PIECE_OU_FORME.search(norm) or _REGLE.search(norm):
+    if _est_prix(texte) or _PIECE_OU_FORME.search(norm) or _REGLE.search(norm) or (_REMPLIR.search(norm) and not _DIT_QUOI.search(norm)):
         return False
     return bool(_racines_contenu(texte))
 

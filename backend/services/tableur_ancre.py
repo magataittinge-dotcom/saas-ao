@@ -58,7 +58,7 @@ MAX_COLONNES = 64            # colonnes lues par ligne
 MAX_CELLULES = 300_000       # cellules non vides lues par classeur
 _LARGEUR_LUE = 256           # colonnes regardées pour savoir si la borne de colonnes coupe des données (limite du .xls)
 
-_ZONE_ENTETE = 40            # l'en-tête du tableau est cherché dans les 40 premières lignes
+_ZONE_ENTETE = 120           # l'en-tête du tableau est cherché dans les 120 premières lignes (page de garde comprise)
 _TAILLE_CELLULE = 300        # caractères d'une cellule renvoyée à l'écran
 
 

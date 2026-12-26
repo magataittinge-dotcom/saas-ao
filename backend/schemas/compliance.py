@@ -103,6 +103,7 @@ class ChecklistItemResponse(BaseModel):
     # Pourquoi il est « À relire » (`ChecklistItem.motif`) ; `details` est le nom de la pièce, que le dépôt ne change pas.
     motif: Optional[str] = None
     cadre: Optional[CadreDeReponse] = None      # le cadre de réponse de l'acheteur, rempli de renvois au mémoire
+    cadres: list[str] = []                      # les fichiers Word de l'acheteur où s'écrit le mémoire, sur sa ligne (GET /checklist)
     tableau: Optional[TableauDePrix] = None     # le tableau de prix déposé : ses lignes, son total, ce qui est à relire
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.
     depose_le: Optional[datetime] = None

@@ -174,6 +174,13 @@ def test_une_exigence_oubliee_ne_se_rattrape_pas_dans_les_faits_du_marche(ia):
     assert "les attestations d'assurance de responsabilité civile et décennale" not in _passer().copies[ADMINISTRATIF].trouves
 
 
+def test_un_document_que_le_cctp_demande_avec_l_offre_compte(ia):
+    ia.reponses = {HAIKU: {"cctp": lecture("cctp", sans="joint à sa proposition")}}
+    epreuve = next(e for e in examen.EPREUVES if e.nom == CCTP)
+    perdus = {p.dit for p in epreuve.points} - examen.passer(HAIKU, None, (epreuve,)).copies[CCTP].trouves
+    assert perdus == {p.dit for p in dossier.PIECES_DU_CCTP} and all(p.grave for p in dossier.PIECES_DU_CCTP)
+
+
 def test_une_lecture_coupee_est_une_faute(ia):
     ia.arrets[(HAIKU, "cctp")] = "max_tokens"
     ia.reponses[HAIKU] = {"cctp": json.dumps(lecture("cctp"), ensure_ascii=False)[:9_000]}

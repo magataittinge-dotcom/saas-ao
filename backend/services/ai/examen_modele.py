@@ -191,7 +191,7 @@ def _exigences(points: tuple[Point, ...]) -> tuple[Point, ...]:
 EPREUVES: tuple[Epreuve, ...] = (
     Epreuve("la lecture du règlement et du CCAP", ROLE_PASSE_1, _exigences(dossier.A_FOURNIR) + dossier.PIECES_A_REMETTRE + dossier.FAITS_DU_MARCHE,
             lambda: _lire(("RC", "CCAP"), DCE_PASS1_SYSTEM, ROLE_PASSE_1, None)),
-    Epreuve("la lecture du CCTP", ROLE_PASSE_2, _exigences(dossier.A_RESPECTER),
+    Epreuve("la lecture du CCTP", ROLE_PASSE_2, _exigences(dossier.A_RESPECTER) + dossier.PIECES_DU_CCTP,
             lambda: _lire(("CCTP",), DCE_PASS2_SYSTEM, ROLE_PASSE_2, dossier.LOT)),
     Epreuve("la rédaction du mémoire", modeles.ROLE_REDACTION, dossier.FAITS_DU_MEMOIRE, _rediger),
     Epreuve("la réécriture d'un passage", modeles.ROLE_REDACTION, dossier.FAITS_DU_PASSAGE, _reecrire),

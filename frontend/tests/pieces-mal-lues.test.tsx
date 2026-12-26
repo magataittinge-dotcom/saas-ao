@@ -23,6 +23,14 @@ test('un document illisible se nomme, avec le geste ; le motif du serveur n’es
     /^\|2 documents n’ont pas pu être lus\|Synorix n’a pas pu en lire le texte : leurs exigences ne sont pas relevées\.\|RC\.pdf\|CCTP\.doc\|/)
 })
 
+test('un plan qui ne s’est pas ouvert n’a pas d’exigences à perdre : il est à ouvrir, rien n’est à redéposer', () => {
+  const plan = { file_name: 'Plan RDC.pdf', warning: '« Plan RDC.pdf » : lecture interrompue (fichier trop lourd ou abîmé)', detail: null, analysee: false }
+  assert.equal(dit({ warnings: [plan] }),
+    '|Un document à ouvrir de votre côté|L’analyse n’en a pas besoin. Synorix n’a pas réussi à le lire : vérifiez qu’il s’ouvre chez vous.|Plan RDC.pdf|')
+  assert.match(dit({ warnings: [{ ...scanne('RC.pdf'), analysee: true }, plan, { ...plan, file_name: 'Coupe.pdf' }] }),
+    /^\|Un document n’a pas pu être lu\|.*\|RC\.pdf\|Déposer une version lisible\|2 documents à ouvrir de votre côté\|[^|]*qu’ils s’ouvrent chez vous\.\|Plan RDC\.pdf\|Coupe\.pdf\|$/)
+})
+
 test('un cahier dont seules quelques pages sont restées en image n’est pas dit illisible', () => {
   assert.match(dit({ warnings: [{ file_name: 'CCTP.pdf', warning: 'Document numérisé en partie : pas de texte à lire pages 3 à 4', detail: 'pas de texte à lire pages 3 à 4' }] }),
     /^\|Un document n’a pas pu être lu en entier\|Ce qui n’a pas été lu ne donne aucune exigence\.\|CCTP\.pdf\| : pas de texte à lire pages 3 à 4\|/)

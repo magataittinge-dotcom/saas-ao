@@ -173,6 +173,9 @@ Avant toute intervention, un constat de l'état de l'école, du mur mitoyen et d
 1.5 Présence sur le chantier
 Un chef de chantier s'exprimant en français est présent en permanence. L'entrepreneur communique un numéro d'astreinte joignable la nuit, le week-end et pendant les congés.
 
+1.6 Pièces à l'appui de l'offre
+L'entrepreneur joint à sa proposition une note de phasage de la reprise en sous-œuvre, avec ses croquis, et la nomenclature des matériels de levage et de coffrage qu'il compte employer.
+
 2 - INSTALLATIONS ET VIE DU CHANTIER
 
 2.1 Clôtures et accès
@@ -351,8 +354,14 @@ PIECES_A_REMETTRE = tuple(Point(f"dans la liste des pièces : {nom}", f"^piece a
     ("la qualification", "qualibat_rge", True), ("le chiffre d'affaires", "chiffre_affaires", False), ("les effectifs", "effectifs", False),
     ("les références de travaux", "attestation_travaux", False), ("le planning", "planning", False),
     ("la note sur les déchets", r"autre \| .*dechets", False), ("les fiches techniques des équivalences", r"autre \| .*fiches? techniques?", False)))
+# Celles que le CCTP demande avec l'offre, et que le règlement ne cite pas.
+PIECES_DU_CCTP = (
+    Point("dans la liste des pièces : la note de phasage de la reprise en sous-œuvre", r"^piece au depot : (?:autre|memoire_technique|planning) \| .*phasage", True),
+    Point("dans la liste des pièces : la nomenclature des matériels", r"^piece au depot : autre \| .*(?:nomenclature|materiels?)", True),
+)
 PIECES_DE_TROP = (
-    Point("un document du chantier", r"ppsps|protection de la sante|\bdoe\b|ouvrages executes|programme d'execution|installation de chantier"),
+    Point("un document du chantier", r"ppsps|protection de la sante|\bdoe\b|ouvrages executes|programme d'execution|installation de chantier"
+                                    r"|autocontrole|recolement|commissaire de justice|permis de feu|fin de retrait"),
     Point("le cahier de l'acheteur", r"\bccap\b|\bcctp\b|cahier des clauses"),
     Point("une consigne de remise", r"copie de sauvegarde|voie electronique|profil d'acheteur|40 caracteres"),
     Point("la garantie d'une avance ou de la retenue", r"premiere demande|caution"),

@@ -213,6 +213,43 @@ def test_une_trame_que_le_reglement_ne_cite_pas_est_a_remplir(client, ao, test_o
     assert "BPU rempli : à déposer" in _zip(client)[1]
 
 
+def _visite(db, statut, lot="lot1"):
+    projet = db.query(Project).filter(Project.id == AO).one()
+    phrase = "Les visites sont obligatoires. Prendre rendez-vous auprès des services techniques."
+    projet.critical_fields = {**projet.critical_fields, lot: {"visite_site": {
+        "value": {"statut": statut, "date": None}, "source": {"document": "RC.pdf", "page": 4, "excerpt": phrase}}}}
+    db.commit()
+
+
+@pytest.mark.parametrize("statut, obligation", [
+    ("obligatoire", "obligatoire"), ("facultative", "facultatif"), ("non_mentionnee", "facultatif"), ("aucune", None)])
+def test_l_attestation_de_visite_de_l_acheteur_est_dans_la_liste(client, ao, test_org, statut, obligation):
+    """Il la donne à remplir, son règlement n'en parle pas : la visite obligatoire faite, rien ne disait de la joindre."""
+    _trames(ao, ("Attestation de visite.doc", "attestation_visite_template", ["all"]))
+    _visite(ao, statut)
+    _refaire(ao, test_org)
+
+    lignes = _lignes(client, "attestation_visite_template")
+    assert [(l["obligation"], l["template_project_doc_id"]) for l in lignes] == ([(obligation, "Attestation de visite.doc")] if obligation else [])
+    if statut == "obligatoire":
+        assert "Les visites sont obligatoires" in lignes[0]["source_in_rc"] and lignes[0]["source_page"] == 4
+
+
+def test_l_attestation_demandee_n_a_qu_une_ligne_et_suit_le_lot_ouvert(client, ao, test_org):
+    _trames(ao, ("Attestation de visite lot 2.doc", "attestation_visite_template", ["2"]))
+    _visite(ao, "obligatoire", "lot2")
+    _refaire(ao, test_org)
+    assert _lignes(client, "attestation_visite_template") == []             # celle d'un autre lot
+    _ouvrir(client, "lot2")
+    assert [l["obligation"] for l in _lignes(client, "attestation_visite_template")] == ["obligatoire"]
+
+    ao.add(ComplianceItem(id="visite", project_id=AO, exigence_text="Joindre l'attestation de visite du site", category="offre", priority="obligatoire",
+                          status="non_couvert", lot="_commun", source_excerpt="5.4 Joindre l'attestation de visite du site"))
+    ao.commit()
+    _refaire(ao, test_org)
+    assert [l["source_in_rc"] for l in _lignes(client, "attestation_visite_template")] == ["5.4 Joindre l'attestation de visite du site"]
+
+
 def test_un_dossier_sans_reglement_a_son_tableau_a_remplir(client, ao):
     """Marché privé : un CCTP et une DPGF. La liste des pièces restait vide."""
     ao.query(ChecklistItem).delete()

@@ -46,11 +46,12 @@ from services.ai.checklist_matcher import (
 from services import cadre_tableur
 from services.cahiers_acheteur import CADRE, CAHIER, TYPES
 from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
+from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
 from services.exigences_du_lot import du_lot
 from services.journaux import motif
 from services.lots_cites import en_tete
-from services.pieces_par_lot import TRAMES, avec_les_cadres, decliner
+from services.pieces_par_lot import TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
 from services.signature_demandee import peut_se_signer
 from services.texte_libre import abreger
@@ -421,6 +422,9 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
     lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre)
     lignes = avec_les_cadres(lignes, _cadres_en_tableur(db, project_id), rows, **perimetre)
+    lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
+    lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
+                                          lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
     anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
     remplis = {p.id: p for p in db.query(ProjectDocument).options(load_only(ProjectDocument.id, ProjectDocument.controle)).filter(

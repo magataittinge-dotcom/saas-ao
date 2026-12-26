@@ -115,7 +115,7 @@ def test_une_reconnaissance_en_panne_laisse_le_message_d_avant(client, db_sessio
     _deposer(client, "RC.pdf", pdf_numerise([LONGUE]))
     piece = _lue(db_session)
     assert (piece.extracted_text, piece.pdf_preview_url) == ("", None)
-    assert _dit(client) == ([{"file_name": "RC.pdf", "warning": SANS_TEXTE, "detail": None}], [])
+    assert _dit(client) == ([{"file_name": "RC.pdf", "warning": SANS_TEXTE, "detail": None, "analysee": True}], [])
     assert [f.name for f in disque.rglob("*.lu.pdf")] == []
 
 
