@@ -55,12 +55,24 @@ def test_la_meme_phrase_ne_fait_pas_deux_fois_la_meme_question():
     """Vu sur un vrai règlement : une phrase au bord de deux morceaux y est lue deux fois."""
     phrase = "Chaque démarche sera notée d’un point jusqu’à 5 points maxi."
     un = {"question": "Pourriez-vous préciser comment sont attribués les points des démarches environnementales selon le nombre d’actions ?", "extrait": phrase}
-    deux = {"question": "Pourriez-vous préciser comment sont notés les volets environnemental et social : un point par démarche, ou selon le nombre d'actions ?",
-            "extrait": phrase.replace("’", "'")}
-    ailleurs = {**deux, "extrait": "Les actions sont notées selon la grille."}
+    deux = {"question": "Pourriez-vous préciser si le volet social, les achats responsables et la gestion des déchets rapportent chacun un point par démarche "
+                        "environnementale, ou un seul ?", "extrait": phrase.replace("’", "'")}
     autre = {"question": "Pourriez-vous préciser si une entreprise nouvelle peut présenter celles de son dirigeant ?", "extrait": phrase}
     assert [p["question"] for p in pe.fusionner([un, autre], [deux])] == [un["question"], autre["question"]]
-    assert len(pe.fusionner([un], [ailleurs])) == 2 and len(pe.fusionner([{**un, "extrait": None}], [{**deux, "extrait": ""}])) == 2
+    assert len(pe.fusionner([un], [{**deux, "extrait": "Les actions sont notées selon la grille."}])) == 2
+    assert len(pe.fusionner([{**un, "extrait": None}], [{**deux, "extrait": ""}])) == 2
+
+
+def test_la_meme_question_en_d_autres_mots_ne_se_pose_qu_une_fois_meme_tiree_d_une_autre_phrase():
+    """Vu sur un vrai dossier : les points d'une démarche, demandés sur le règlement puis sur son annexe."""
+    un = {"question": "Pourriez-vous préciser comment sont attribués les points des démarches environnementales selon le nombre d’actions ?",
+          "extrait": "Chaque démarche sera notée d’un point."}
+    deux = {"question": "Pourriez-vous préciser si le point d’une démarche environnementale dépend du nombre des actions menées dans l’année ou de leur suivi ?",
+            "extrait": "Les actions sont notées selon la grille."}
+    references = {"question": "Pourriez-vous préciser si les références attendues portent sur des travaux d’entretien réalisés par l’entreprise ?"}
+    qualifs = {"question": "Pourriez-vous préciser si les qualifications attendues portent sur les travaux d’entretien de l’année ou sur leur suivi ?"}
+    assert [p["question"] for p in pe.fusionner([un], [deux])] == [un["question"]]
+    assert len(pe.fusionner([references], [qualifs])) == 2      # quatre mots communs ne font pas la même question
 
 
 def test_une_analyse_ancienne_sans_le_champ_se_lit_sans_erreur():

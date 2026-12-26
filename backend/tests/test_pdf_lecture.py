@@ -44,6 +44,17 @@ def test_normalisation_vers_la_forme_pymupdf(brut, attendu):
 
 # ─── n° 2 : lecteur ──────────────────────────────────────────────────────────
 
+@pytest.mark.parametrize("brut, attendu", [
+    ("Les prestaƟons, l’entreƟen et ceƩe oƯre", "Les prestations, l’entretien et cette offre\n"),
+    ("Ɵtre du marché, chiƯrage, insuƯisants, soŌware, aƫré, réŇexion", "titre du marché, chiffrage, insuffisants, software, attiré, réflexion\n"),
+    ("Ʃ = 12 m², ƟƟ, Ō 40, ZONE ƟA", "Ʃ = 12 m², ƟƟ, Ō 40, ZONE ƟA\n"),
+])
+def test_lettres_liees_mal_codees_par_word(brut, attendu):
+    """Certains PDF de Word disent « Ɵ » pour les lettres liées « ti » : une recherche de « prestations » n'y trouvait rien.
+    Le même signe seul (une somme, un diamètre) reste ce qu'il est."""
+    assert pdf_lecture.normaliser_texte_pdfium(brut) == attendu
+
+
 def test_pages_vides_a_leur_place_et_accents_aller_retour():
     pages = [
         "Article 1 — Objet du marché",

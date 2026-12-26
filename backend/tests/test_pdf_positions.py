@@ -34,6 +34,13 @@ def test_flux_ligature_deux_lettres_meme_origine():
     assert list(origine) == [0, 2, 2, 3, 5, 5]
 
 
+def test_flux_lettres_liees_mal_codees_retrouvent_le_texte_repare():
+    """L'extrait cité vient du texte réparé (« prestations ») ; la page, elle, garde « prestaƟons »."""
+    flux, origine = pp.forme_flux("prestaƟons, oƯre")
+    assert flux == pp.forme_flux("prestations, offre")[0]
+    assert list(origine)[6:9] == [6, 6, 7]
+
+
 def test_flux_ignore_cesure_et_masque():
     flux, _ = pp.forme_flux("celui\x02ci\x00 sera")
     assert flux == "celuicisera"

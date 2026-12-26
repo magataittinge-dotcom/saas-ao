@@ -34,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import os
+import re
 import threading
 from itertools import groupby
 from typing import Callable, NamedTuple, Optional, TypeVar, Union
@@ -108,6 +109,11 @@ class PdfIllisible(Exception):
 
 _CESURES = ("\x02", "￾")
 
+# Lettres liées d'un PDF fait avec Word dont la table des caractères est fausse : « prestaƟons », « oƯre », « ceƩe ».
+# Aucun mot français n'emploie ces lettres ; un nom étranger ne les porte pas collées à une minuscule.
+LETTRES_LIEES = {"Ɵ": "ti", "Ʃ": "tt", "ƫ": "tti", "Ư": "ff", "Ō": "ft", "Ň": "fl"}
+_LIEE = re.compile("(?<=[a-zà-öø-ÿœ])[{0}]|[{0}](?=[a-zà-öø-ÿœ])".format("".join(LETTRES_LIEES)))
+
 
 def normaliser_texte_pdfium(texte: str) -> str:
     """Texte d'une page PDFium → même forme que ``page.get_text()`` de PyMuPDF.
@@ -117,6 +123,7 @@ def normaliser_texte_pdfium(texte: str) -> str:
       ``get_text_range``) ET supprime le saut de ligne ; on rend « -\\n », exactement comme
       PyMuPDF (« celui-\\nci »), pour que les extraits déjà en base restent retrouvables.
       Suivi d'une fin de ligne : un seul « \\n » ;
+    - lettres liées mal codées par le PDF (« prestaƟons ») → « prestations » ;
     - « \\n » final sur toute page non vide, comme PyMuPDF ; page vide → chaîne vide.
     Les ligatures, que PDFium déplie déjà, ne sont pas recréées."""
     if not texte:
@@ -125,6 +132,7 @@ def normaliser_texte_pdfium(texte: str) -> str:
     for cesure in _CESURES:
         if cesure in t:
             t = t.replace(cesure + "\n", "-\n").replace(cesure, "-\n")
+    t = _LIEE.sub(lambda m: LETTRES_LIEES[m.group()], t)
     if not t.endswith("\n"):
         t += "\n"
     return t

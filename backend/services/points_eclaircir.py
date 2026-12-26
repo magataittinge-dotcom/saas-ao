@@ -159,8 +159,16 @@ def _mots(question: str) -> set[str]:
 
 
 def _deja_posee(question: str, extrait: Optional[str], propres: list[dict]) -> bool:
-    """La même phrase du dossier, lue dans deux morceaux du règlement, y fait naître deux fois la même question, en d'autres mots."""
-    return bool(extrait) and any(p["extrait"] and _plie(p["extrait"]) == _plie(extrait) and len(_mots(p["question"]) & _mots(question)) >= 3 for p in propres)
+    """Deux pièces, ou deux morceaux de la même, font naître deux fois la même question en d'autres mots : elle cite la même phrase, ou
+    la moitié de ses mots sont ceux d'une autre."""
+    mots = _mots(question)
+    for p in propres:
+        autres = _mots(p["question"])
+        communs = len(mots & autres)
+        meme_phrase = bool(extrait and p["extrait"]) and _plie(p["extrait"]) == _plie(extrait)
+        if communs >= 3 and meme_phrase or communs >= 5 and 2 * communs >= min(len(mots), len(autres)):
+            return True
+    return False
 
 
 def normaliser(bruts: object, *, maximum: int = MAX_POINTS, faits: Optional[dict] = None) -> list[dict]:
