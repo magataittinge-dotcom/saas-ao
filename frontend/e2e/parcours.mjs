@@ -372,7 +372,9 @@ async function planDeLAcheteur(ctx) {
   }
   const confirmer = async (verbe, { vite = false } = {}) => {
     const question = page.getByRole('dialog')
-    await bouton(question, verbe, true).click({ force: vite })
+    // la fenêtre monte encore : un clic visé à l'endroit mesuré tomberait à côté du bouton (vu sur GitHub, au téléphone)
+    if (vite) await bouton(question, verbe, true).dispatchEvent('click')
+    else await bouton(question, verbe, true).click()
     await question.waitFor({ state: 'hidden', timeout: 15_000 })
   }
   const [methode, moyens, planning] = PLAN.chapitres.map((c) => `\\[${c}\\]`)

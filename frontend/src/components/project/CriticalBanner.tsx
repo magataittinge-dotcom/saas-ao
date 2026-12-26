@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, HelpCircle } from 'lucide-react'
 import { premierDuMois } from '@/lib/dateParis'
 import type { ChampFormeMarche } from '@/lib/formeMarche'
+import type { ChampPrestations } from '@/lib/prestationsSupplementaires'
 import type { ChampUsageIA } from '@/lib/usageIA'
 import { api } from '@/services/api'
 import type { CritereJugement, SourceFait, VisiteLue } from '@/types'
@@ -25,6 +26,7 @@ export interface CriticalFieldsPayload {
     validite_offres?: Field<string>
     usage_ia?: ChampUsageIA
     forme_marche?: ChampFormeMarche
+    prestations_supplementaires?: ChampPrestations
   }
 }
 

@@ -244,3 +244,18 @@ def test_la_phrase_ne_change_pas_ce_que_l_extrait_demande(client, ao, test_org):
     _refaire(ao, test_org)
     ae = ao.query(ChecklistItem).filter_by(project_id=AO, document_type_required="acte_engagement_template").all()
     assert ae and {l.source_in_rc for l in ae} == {"l'acte d'engagement du candidat puis"}
+
+
+@pytest.mark.parametrize("phrase", [
+    "La déclaration sur l'honneur attestant que l'attributaire ne se trouve pas dans un cas d'exclusion des articles L. 2141-1 et R. 2143-6 du code.",
+    "L'attestation de fourniture des déclarations sociales prévue à l'article L.\n243-15 du code de la sécurité sociale (articles D. 8222-5 à 8).",
+])
+def test_un_article_de_loi_ne_coupe_pas_la_phrase(phrase):
+    """« … mentionné aux articles L. » : le passage s'arrêtait au point de « L. 2141-1 »."""
+    lue, _ = LecteurRc(f"5-5. Attribution\n{phrase} Autre phrase.").phrase(phrase.split(" L.")[0], 400)
+    assert lue == " ".join(phrase.split())
+
+
+def test_un_lot_nomme_par_une_lettre_finit_sa_phrase():
+    lue, _ = LecteurRc("Le candidat répond au lot L. 12 jours suffisent.").phrase("Le candidat répond au lot", 400)
+    assert lue == "Le candidat répond au lot L."

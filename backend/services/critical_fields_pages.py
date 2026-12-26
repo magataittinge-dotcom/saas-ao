@@ -62,6 +62,8 @@ def termes_du_fait(cle: str, valeur: object) -> list[str]:
         return ["intelligence artificielle"]
     if cle == "forme_marche":
         return ["accord-cadre", "bons de commande", "reconduct", "tranche ferme"]
+    if cle == "prestations_supplementaires":
+        return ["prestations supplementaires", "pse"]
     return []
 
 
@@ -74,6 +76,7 @@ _REQUIS = {
     "penalites": ["penalit"],
     "delai_execution": ["delai"],
     "validite_offres": ["valid"],
+    "prestations_supplementaires": ["supplementaire", "pse"],
 }
 
 

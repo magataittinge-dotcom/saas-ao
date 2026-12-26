@@ -186,6 +186,14 @@ _JUGEMENT = re.compile(
 _HORS_SUJET = re.compile(
     r"\b(?:(?:sous[- ])?criteres?|bareme|notation|ponderation|formats?|regles?|adresses?|dates?|delais? suivant|modalites|conditions?|"
     r"prix|montants?|logiciels?|extensions?|fichiers?|lots? suivant)\b|\b(?:hors|hormis|sauf)$")
+# Un document du chantier, pas de l'offre : « L'entrepreneur soumet au visa du maître d'œuvre, avant le démarrage des travaux, des notes
+# méthodologiques décrivant : », « Établissement des plans d'exécution, fiches techniques, notes méthodologiques ». Sauf si la phrase
+# parle du candidat ou de son offre.
+_AU_CHANTIER = re.compile(
+    r"\bvisas?\b|\b(?:plans|etudes) d'execution\b|"
+    r"\b(?:avant|des|pendant|durant|lors|cours|en|apres)\s+(?:[\w']+\s+){0,2}?"
+    r"(?:demarrage|commencement|debut|periode de preparation|phase (?:de )?(?:preparation|d'execution|execution)|notification)\b")
+_DE_L_OFFRE = re.compile(r"\b(?:candidat|soumissionnaire|concurrent|offre)s?\b")
 _EN_PLUS = re.compile(r"\b(?:egalement|aussi|en outre|par ailleurs|en complement|en sus|outre)\b")
 _REPRISE = re.compile(
     r"\s*\(|\W*(?:(?:(?:dans|a|sur)\s+)?(?:ce|cette|ledit|ladite|le present|la presente)\s+(?:document|memoire|note|notice|dossier|piece)\b|"
@@ -195,12 +203,20 @@ _CANDIDAT = re.compile(rf"\W*(?:(?:chaque|le|la|les|l')\s*(?:candidat|entreprise
 _SIGNE = re.compile(r"[:;(]|[.!?](?=\s|$)|\n")
 
 
+def _du_chantier(avant: str, apres: str) -> bool:
+    """La phrase parle d'un document du chantier. Lue jusqu'au verbe qui dit le contenu : « … décrivant les moyens en phase d'exécution »
+    est bien le mémoire de l'offre."""
+    verbe = _CONTENU.search(apres)
+    phrase = f"{avant} {apres[:verbe.start()] if verbe else apres}"
+    return bool(_AU_CHANTIER.search(phrase)) and not _DE_L_OFFRE.search(phrase)
+
+
 def _dit_le_contenu(avant: str, apres: str) -> bool | None:
     """La phrase « avant [mémoire technique] apres : » annonce-t-elle le contenu du mémoire ? True : oui ; False : peut-être, la
     liste doit alors parler du métier ; None : non."""
     verbes = list(_CONTENU.finditer(apres))
     verbe = verbes[-1].start() if verbes else 0
-    if (_AUTRE_SUJET.search(apres) or _JUGEMENT.search(apres, verbe) or _HORS_SUJET.search(apres, verbe)
+    if (_du_chantier(avant, apres) or _AUTRE_SUJET.search(apres) or _JUGEMENT.search(apres, verbe) or _HORS_SUJET.search(apres, verbe)
             or _NEGATION.search(apres, max(0, verbe - 4)) or _CITE.search(avant) and not _RELATIVE.match(apres)):
         return None
     avant_note = bool(_JUGEMENT.search(avant) or _HORS_SUJET.search(avant))
@@ -253,8 +269,11 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
     titre = bool(_SEUL.match(avant))
     debut, phrases, essais, i, limite = b, 0, 0, b, min(len(t.brut), b + 900)
 
+    def dite_jusqu_a(fin: int) -> str:
+        return " ".join(t.plie[debut:fin].split()).rstrip(" :")
+
     def verdict(fin: int) -> bool | None:
-        dite = " ".join(t.plie[debut:fin].split()).rstrip(" :")
+        dite = dite_jusqu_a(fin)
         if phrases == 0:
             return _dit_le_contenu(avant, dite)
         return True if not _EN_PLUS.search(dite) and _dit_le_contenu("", dite) else None
@@ -279,7 +298,7 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
             fermee = t.brut.find(")", i, i + 700)
             if fermee < 0:
                 return
-            if not (_JUGEMENT.search(avant) or _HORS_SUJET.search(avant) or "valeur" in avant):
+            if not (_JUGEMENT.search(avant) or _HORS_SUJET.search(avant) or "valeur" in avant or phrases == 0 and _du_chantier(avant, dite_jusqu_a(fin))):
                 yield _Annonce(phrase, i, False, fin=fermee)
             i = fermee + 1
             continue
@@ -295,6 +314,8 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
             if verbe and _DETERMINE.match(t.plie, verbe[-1].end()):
                 yield _Annonce(phrase if phrases == 0 else debut, verbe[-1].end(), False, fin=fin,
                                jointes=_a_joindre(avant, t.plie[debut:verbe[-1].end()], phrases > 0))
+        if phrases == 0 and _du_chantier(avant, dite_jusqu_a(fin)):
+            return                                                            # « … des notes méthodologiques. Elles décriront : »
         phrases, debut = phrases + 1, i
         suite = t.plie[debut:min(limite, debut + 200)]
         if signe == ";" or phrases > 3 or not (_REPRISE.match(suite) or titre and _CANDIDAT.match(suite)):

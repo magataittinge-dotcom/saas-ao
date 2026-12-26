@@ -236,6 +236,16 @@ def test_les_sous_totaux_en_tete_de_chapitre_et_les_forfaits_sans_unite(controle
         assert (rapport["warnings"], rapport["total_ht"]) == ([], total)
 
 
+def test_des_prestations_supplementaires_au_total_ecrit_dans_leur_titre(controle):
+    """Chaque titre porte le total de ses lignes, dont une « moins-value » : le sous-total des deux est juste."""
+    tableau = [ENTETE, ["6", "PSE", None, None, None, None], ["6.1", "PSE 1 - Étanchéité", None, None, None, 1500],
+               ["6.1.1", "Membrane", "m²", 100, 20, 2000], ["6.1.2", "Moins-value : drain supprimé", "m³", -10, 50, -500],
+               ["6.2", "PSE 2 - Éclairage", None, None, None, 300], ["6.2.1", "Repose des mâts", "u", 3, 100, 300], [None, "Sous-total PSE HT", None, None, None, 1800]]
+    assert controle(tableau)["warnings"] == []
+    assert controle(_modifie(tableau, 8, 1900))["warnings"] == [
+        "Ligne 8 : le total affiché (1\u00a0900,00\u00a0€) n'est pas la somme de ses lignes (1\u00a0800,00\u00a0€)"]
+
+
 def test_un_batiment_ou_une_tranche_par_colonne(controle):
     """Chaque colonne de montants a ses totaux ; la dernière donne celui du tableau quand elle additionne les autres."""
     entete = ["N°", "Désignation", "U", "Qté bât. A", "Montant HT bât. A", "Qté bât. B", "Montant HT bât. B", "Montant total HT"]

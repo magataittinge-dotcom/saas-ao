@@ -198,6 +198,15 @@ def test_synoptiques_texte_dans_leurs_cartes_et_conformes():
     assert "Échafaudage" in alt_m
 
 
+@pytest.mark.parametrize("combien, dessines, reste", [(1, 1, None), (6, 6, None), (8, 8, None), (9, 7, "+2"), (120, 7, "+113")])
+def test_les_silhouettes_disent_le_nombre(combien, dessines, reste):
+    """« 5 silhouettes +1 » pour six ouvriers : la sixième tenait."""
+    svg, _ = moyens.synoptique_humains(moyens.cartes_humaines([], combien), TH)
+    textes = ["".join(e.itertext()) for e in ET.fromstring(svg).iter("{http://www.w3.org/2000/svg}text")]
+    assert svg.count("<circle") == dessines and str(combien) in textes
+    assert [t for t in textes if t.startswith("+")] == ([reste] if reste else [])
+
+
 def test_visuels_placés_en_C2_et_C3_et_absents_sans_donnee():
     from services.visuels.assemblage import construire_visuels
     cfg = _cfg(materiel="Échafaudage de pied\nNacelle", postes=POSTES)

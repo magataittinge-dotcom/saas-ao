@@ -215,12 +215,13 @@ class Texte:
 FIN_DE_PHRASE = re.compile(r"[:;]|[.!?](?=\s|$)")
 FIN_FORTE = re.compile(r"[.!?;](?=\s|$)")                       # « Mémoire technique : 20 pages » est une seule phrase
 _ABREGE = re.compile(r"(?:\b(?:art|cf|ex|p|pp|al|m|mm|st|ste|ref|env|max|min|tel|no|num|inc)|n°?)$")
+_ARTICLE_DE_CODE = re.compile(r"\b[lrd]\.\s*\d{3}")                    # « L. 2141-1 », « R. 2143-6 », « D. 8222-5 »
 _NUMERO_SEUL = re.compile(r"\s*\(?(?:\d{1,2}|[a-z]|[ivx]{1,5})$")
 
 
 def abrege(t: Texte, point: int) -> bool:
-    """Le point d'une abréviation : « 20 pages max. hors annexes »."""
-    return bool(_ABREGE.search(t.plie[max(0, point - 6):point]))
+    """Le point d'une abréviation : « 20 pages max. hors annexes », « l'article L. 2141-1 »."""
+    return bool(_ABREGE.search(t.plie[max(0, point - 6):point]) or _ARTICLE_DE_CODE.match(t.plie, max(0, point - 1)))
 
 
 def _numero(t: Texte, ligne: int, point: int) -> bool:
@@ -273,6 +274,8 @@ def suit(avant: str, ligne: str, pleine: bool, souple: bool = True) -> bool:
     """``ligne`` est la fin de la phrase commencée par ``avant`` (une ligne pliée), et non un nouveau paragraphe. ``pleine`` :
     ``avant`` va jusqu'au bord de la page. ``souple`` : une minuscule suffit."""
     fin = fond(avant[-40:]).rstrip()
+    if _ARTICLE_DE_CODE.search(f"{fin[-3:]} {ligne[:3]}"):       # « … l'article L.⏎243-15 du code »
+        return True
     if fin.endswith((";", ".", ":", "!", "?")) or _FIN_NOTEE.search(fin):
         return False
     if _LIAISON.search(fin):

@@ -113,6 +113,9 @@ def encadrement(personnes: list[dict]) -> list[str]:
     return [f"{p['nom']} ({p['poste']})" if p["poste"] else p["nom"] for p in rang]
 
 
+_SILHOUETTES = 8                                  # dans la largeur d'une carte ; au-delà, « +N » prend la place de la dernière
+
+
 def synoptique_humains(cartes: list[dict], th: Theme, encadrement: list[str] | None = None) -> tuple[str, str] | None:
     if not cartes:
         return None
@@ -140,13 +143,14 @@ def synoptique_humains(cartes: list[dict], th: Theme, encadrement: list[str] | N
         for col, c in enumerate(rang):
             x = col * (cw + gap)
             corps.append(r(x, y, cw, h, fill=th.accent_pale, stroke=th.filet_clair, rx=4))
-            for j in range(min(c["nombre"], 5)):
+            dessines = c["nombre"] if c["nombre"] <= _SILHOUETTES else _SILHOUETTES - 1
+            for j in range(dessines):
                 cx = x + 12 + j * 11
                 corps.append(cercle(cx, y + 13, 3.3, fill=th.accent, stroke=th.accent, sw=1))
                 corps.append(chemin(f"M{cx - 5:.1f},{y + 27:.1f} Q{cx:.1f},{y + 15:.1f} {cx + 5:.1f},{y + 27:.1f} Z",
                                     th.accent, 1, fill=th.accent))
-            if c["nombre"] > 5:
-                corps.append(t(x + 12 + 5 * 11, y + 25, f"+{c['nombre'] - 5}", 8, True, th.accent_fonce))
+            if c["nombre"] > dessines:
+                corps.append(t(x + 7 + dessines * 11, y + 25, f"+{c['nombre'] - dessines}", 8, True, th.accent_fonce))
             corps.append(t(x + 8, y + 54, str(c["nombre"]), 20, True, th.accent_fonce))
             yy = y + 67
             for ln in couper(c["role"], 8.5, cw - 14, True, 3):
