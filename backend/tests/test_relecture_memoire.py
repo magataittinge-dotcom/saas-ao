@@ -1,5 +1,7 @@
 """« Relire mon mémoire » (phase F) : contrôle déterministe, sans IA. Chaînes inventées (jamais de texte de DCE)."""
 
+import pytest
+
 from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from models.memoire_config import MemoireConfig
@@ -72,6 +74,18 @@ def test_sous_critere_des_mots_disperses_sont_a_verifier():
     r = relire_memoire(memoire(dechets="Moyens humains.\n### Bennes\nMoyens matériels."), criteres=criteres)
     assert types(r) == [("sous_critere", A_VERIFIER)] and r.lignes[0]["ancre"] == "sec-dechets"
     assert relire_memoire(memoire(dechets="Moyens humains.\nMoyens matériels."), criteres=criteres).lignes == []
+
+
+@pytest.mark.parametrize("nom", [
+    "Adéquation et qualité des moyens humains et matériels", "Pertinence de la méthodologie d'exécution", "La cohérence, la clarté du planning",
+    "Qualité"])
+def test_le_mot_qui_dit_comment_on_juge_n_est_pas_un_sujet(nom):
+    """« Adéquation » n'est écrit nulle part dans un mémoire : il pesait plus que « moyens humains »."""
+    c = memoire(implantation="Nos moyens humains et matériels sont dédiés au chantier.", methodologie="La méthodologie suit trois phases.",
+                dechets="Le planning tient en dix semaines.\nLe planning est suivi.\nNotre démarche qualité est écrite.\nLa qualité se contrôle.")
+    assert relire_memoire(c, criteres=[{"nom": "Valeur technique", "sous_criteres": [{"nom": nom}]}]).lignes == []
+    sans = memoire(dechets="Les bennes sont changées chaque semaine.", methodologie=None)
+    assert types(relire_memoire(sans, criteres=[{"nom": "V", "sous_criteres": [{"nom": nom}]}])) == [("sous_critere", A_COUVRIR)]
 
 
 def test_criteres_sans_sous_criteres_ou_vides():

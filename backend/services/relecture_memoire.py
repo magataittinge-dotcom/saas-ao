@@ -99,12 +99,17 @@ def sous_criteres_du_rc(criteres: Any) -> list[tuple[str, str]]:
     return out
 
 
+# « Adéquation et qualité des moyens humains » : comment l'acheteur jugera, puis de quoi le mémoire parle.
+_JUGE = r"(?:ad[ée]quation|pertinence|coh[ée]rence|qualit[ée]|clart[ée]|pr[ée]cision|cr[ée]dibilit[ée]|compl[ée]tude|suffisance)s?"
+_JUGEMENT = re.compile(rf"\A\s*(?:(?:la|l['’])\s*)?{_JUGE}(?:\s*(?:,|et|/)\s*(?:(?:la|l['’])\s*)?{_JUGE})*\s+(?:du|des|de\s+la|de\s+l['’]|de|d['’]|entre)\b\s*", re.I)
+
+
 def _controle_sous_criteres(contenu: Any, criteres: Any, source: Optional[dict]) -> list[dict]:
     memoire = Memoire(contenu)
     lignes: list[dict] = []
     deja: set[frozenset[str]] = set()
     for critere, nom in sous_criteres_du_rc(criteres):
-        mots = mots_du_sujet(nom)
+        mots = mots_du_sujet(_JUGEMENT.sub("", nom)) or mots_du_sujet(nom)
         if not mots or mots in deja:
             continue
         deja.add(mots)
