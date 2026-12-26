@@ -110,7 +110,10 @@ function statutDuFichier(p: EntreeStatutPiece, echeance?: string | null): Statut
   return fait('pret', 'Prêt', false, valable(fin))
 }
 
-function statutDeLaDemande(p: EntreeStatutPiece): StatutPiece {
+/** Ce que l'acheteur demande de cette pièce, qu'elle soit prête ou non : « a-joindre » au dépôt, sinon à l'attribution ou selon le cas. */
+export const demandeDe = (p: Pick<EntreeStatutPiece, 'phase' | 'obligation'>): CodeStatutPiece => statutDeLaDemande(p).code
+
+function statutDeLaDemande(p: Pick<EntreeStatutPiece, 'phase' | 'obligation'>): StatutPiece {
   if (p.phase === 'attribution') return fait('attribution', 'Pour l’attribution — à préparer', false)
   if (p.obligation === 'facultatif') return fait('facultatif', 'Facultatif', false)
   if (p.obligation === 'si_concerne') return fait('si-concerne', 'Si concerné', false)
