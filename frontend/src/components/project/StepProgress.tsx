@@ -27,6 +27,8 @@ interface Props {
   /** Ce qui reste à l'étape « Pièces » (« 14 à joindre », lib/resumePieces.ts, premierReste) : tant qu'il en reste, elle n'est
    *  pas dite faite, elle le dit. `null` : rien ne reste ; `undefined` : pas encore lu, l'étape n'est dite ni faite, ni à finir. */
   restePieces: string | null | undefined
+  /** « Plan » est fait dès sa validation, sans attendre le mémoire : le serveur range les deux derrière la même étape. */
+  planValide: boolean
 }
 
 const ROND = 'grid size-8 place-items-center rounded-pilule border text-sm font-semibold transition-colors duration-fast ease-survol'
@@ -38,7 +40,7 @@ const ROND = 'grid size-8 place-items-center rounded-pilule border text-sm font-
  * Sous 640 px, seuls les ronds et le nom de l'étape active sont montrés : la ligne ne déborde jamais.
  * Aucun visage ici : il ne vit qu'à côté d'une phrase de Synorix.
  */
-export function StepProgress({ currentStep, completedSteps = {}, onStepClick, lotUnique = null, restePieces }: Props) {
+export function StepProgress({ currentStep, completedSteps = {}, onStepClick, lotUnique = null, restePieces, planValide }: Props) {
   const { pathname } = useLocation()
   // Sans segment reconnu dans l'URL : l'étape la plus avancée du serveur (« Plan » quand le serveur est à l'étape 5).
   const activeStep = STEPS.find((s) => pathname.endsWith(`/${s.segment}`))?.number
@@ -51,6 +53,7 @@ export function StepProgress({ currentStep, completedSteps = {}, onStepClick, lo
           const lotFait = !!lotUnique && step.segment === 'lots'
           const reste = step.segment === 'verification' ? restePieces : null
           const atteinte = completedSteps[String(step.serveur)] === true || step.serveur < currentStep || lotFait
+            || (planValide && step.segment === 'plan')
           const isCompleted = atteinte && reste === null
           const precision = lotFait ? '1 lot' : step.serveur <= currentStep ? reste : null
           const isActive = step.number === activeStep

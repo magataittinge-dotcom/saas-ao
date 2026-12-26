@@ -2,9 +2,9 @@ import { Plus } from 'lucide-react'
 import { Bouton } from '@/components/ui/bouton'
 import { TITRES_PARTIES_PLAN, type PartiePlan } from '@/lib/planMemoire'
 
-/** Où la partie ira : son chapitre, ou « Partie B » (« PARTIE B — PRÉSENTATION… », en peu de place). */
+/** Où la partie ira : « dans « Valeur technique » », ou « Partie B » (« PARTIE B — PRÉSENTATION… », en peu de place). */
 function etiquette(partie: PartiePlan): string {
-  return partie.chapitre?.titre ?? `Partie ${TITRES_PARTIES_PLAN[partie.partie].charAt(7)}`
+  return partie.chapitre ? `dans «\u00a0${partie.chapitre.titre}\u00a0»` : `Partie ${TITRES_PARTIES_PLAN[partie.partie].charAt(7)}`
 }
 
 /**

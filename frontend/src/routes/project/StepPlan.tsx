@@ -91,12 +91,14 @@ export default function StepPlan({ project }: { project: Project }) {
   }, [data])
 
   // Les références que l'étape « Rédiger » coche d'avance, et la limite que Rédiger et l'export rappellent, sont celles du plan : ils les relisent.
-  const relireAilleurs = () => {
+  // Le fil des étapes coche « Plan » dès qu'il est validé, et le décoche quand il change.
+  const relireAilleurs = (reponse: VuePlan) => {
+    queryClient.setQueryData<Project>(['projects', project.id], (p) => p && { ...p, plan_valide: reponse.valide })
     void queryClient.resetQueries({ queryKey: ['memoire-preflight', project.id] })
     void queryClient.invalidateQueries({ queryKey: ['export-detail', project.id], refetchType: 'none' })
   }
   const lire = useCallback((reponse: VuePlan, envoyeesVersion: number) => {
-    relireAilleurs()
+    relireAilleurs(reponse)
     setVue(reponse)
     // Les calculs du serveur (sous-critères, propositions…) rejoignent l'état local sans en changer l'ordre ni les titres.
     setParties((locales) => (locales ? avecCalculs(locales, reponse.parties) : locales))
@@ -134,7 +136,7 @@ export default function StepPlan({ project }: { project: Project }) {
     },
     onSuccess: (reponse) => {
       queryClient.setQueryData(cle, reponse)
-      relireAilleurs()
+      relireAilleurs(reponse)
       setVue(reponse)
       setParties(reponse.parties)
       setLongueur(reponse.longueur)

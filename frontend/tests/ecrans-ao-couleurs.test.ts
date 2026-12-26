@@ -49,7 +49,6 @@ const TRANCHES: Record<string, string[]> = {
     'src/routes/project/StepMemoire.tsx',
     'src/components/project/MemoirePreflight.tsx',
     'src/components/project/RewritePassageBar.tsx',
-    'src/components/project/PoidsMemoire.tsx',
   ],
   'export (ZIP, Word, PDF, visionneuse de pièce)': [
     'src/routes/project/StepExport.tsx',

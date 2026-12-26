@@ -102,7 +102,7 @@ function PageAO({ project }: { project: ProjetAO }) {
   const remisePassee = lecture.etat === 'a_mettre_a_jour'
   // Le dialogue de statut, depuis la page : remise passée, AO déposé, ou AO gagné ou perdu (« Corriger le résultat », D16).
   const actionStatut = lecture.action.statut ? lecture.action.verbe : lecture.correction
-  const jourRemise = quandRemise(project)
+  const jourRemise = quandRemise(project, { annee: true })
   const acheteur = acheteurCourt(project.maitre_ouvrage)
   const plusieursLots = autresLots(project).length > 0
   const aUnLot = !!project.selected_lot_name || plusieursLots
@@ -129,6 +129,7 @@ function PageAO({ project }: { project: ProjetAO }) {
         completedSteps={project.completed_steps}
         lotUnique={lotUniqueDuDossier(project)}
         restePieces={restePieces}
+        planValide={project.plan_valide === true}
         onStepClick={(step) => navigate(`/projects/${project.id}/${segmentDeEtape(step)}`)}
       />
 

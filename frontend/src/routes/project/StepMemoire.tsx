@@ -14,8 +14,6 @@ import { corpsGeneration, variablesDuMemoire, type VariablesMemoire } from '@/li
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import SubscriptionWall from '@/components/common/SubscriptionWall'
-import { Sigle } from '@/components/common/Sigle'
-import PoidsMemoire from '@/components/project/PoidsMemoire'
 import RelectureMemoire from '@/components/memoire/RelectureMemoire'
 import {
   ActionsBarreTel, BandeResume, BilanBarre, GabaritEtape, SectionEtape, type CarteResume,
@@ -448,16 +446,15 @@ export default function StepMemoire({ project }: Props) {
           resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct, versLeDossier(source.ouvrir))} />}
           panneau={source.panneau}
         >
-          <SectionEtape titre="Ce que le règlement note" description={techPct > 0 && <>La pondération relevée dans le <Sigle code="RC" />, hors prix.</>}>
-            <PoidsMemoire techPct={techPct} />
-            {criteres.length > 0 && (
+          {criteres.length > 0 && (
+            <SectionEtape titre="Ce que le règlement note">
               <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-fg-2" aria-label="Critères relevés dans le règlement">
                 {criteres.map((c) => (
                   <li key={c.nom}>{c.nom}{c.poids != null && <> · <span className="chiffres font-medium text-fg">{pourcent(c.poids)}</span></>}</li>
                 ))}
               </ul>
-            )}
-          </SectionEtape>
+            </SectionEtape>
+          )}
           <SectionEtape titre="Vos informations pour ce mémoire">
             <FormulaireMemoire
               projectId={project.id}
