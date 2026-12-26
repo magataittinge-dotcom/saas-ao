@@ -1,6 +1,7 @@
 """Le texte d'une page numérisée, reconnu sur le serveur par le vrai Tesseract, dans son bac à sable (services/ocr_local.py).
 
 Sautés là où Tesseract n'est pas installé avec le français ; GitHub l'installe (.github/actions/serveur-de-test)."""
+import io
 import logging
 import os
 import subprocess
@@ -10,7 +11,7 @@ import pytest
 
 from services import isolement, landlock, ocr_local
 from services.pdf_lecture import lire_pages, pages_numerisees
-from tests.pdf_fabrique import ecrire_pdf, pdf_numerise, pdf_texte
+from tests.pdf_fabrique import ecrire_pdf, pdf_numerise, pdf_texte, photographie
 
 PAGE = ("REGLEMENT DE LA CONSULTATION\n\nCommune de Valfleury. Réfection de la toiture du gymnase.\n"
         "Date limite de remise des offres : mardi 16 mars 2027 à 12 h 00.\n\nLe prix compte pour 40 points, la valeur technique pour 60 points.\n"
@@ -60,13 +61,58 @@ def test_le_texte_reconnu_se_retrouve_a_sa_place_sur_la_page(ocr):
 
 @avec_tesseract
 def test_une_page_sans_lettre_reste_une_image(ocr):
-    from io import BytesIO
-
     from PIL import Image
-    tampon = BytesIO()
+    tampon = io.BytesIO()
     Image.effect_noise((1240, 1754), 90).save(tampon, "PDF", resolution=150)
     reconnues, copie = ocr(tampon.getvalue(), [1])
     assert reconnues == ocr_local.Reconnues((), ()) and not copie.exists()
+
+
+@avec_tesseract
+@pytest.mark.parametrize("nom,format_,couchee", [("photo.jpg", "JPEG", True), ("photo.JPEG", "JPEG", False), ("photo.png", "PNG", True)])
+def test_la_photo_d_une_page_se_lit_malgre_l_ombre_et_l_appareil_tenu_de_cote(ocr, tmp_path, nom, format_, couchee):
+    (tmp_path / nom).write_bytes(photographie(PAGE, format_, couchee))
+    copie = ocr_local.copie_jetable(tmp_path / nom, [1], attente_s=1)
+    [lue] = lire_pages(copie)
+    for dit in ("REGLEMENT DE LA CONSULTATION", "toiture du gymnase", "16 mars 2027 à 12", "60 points", "signature électronique"):
+        assert dit in lue.replace("\n", " "), lue
+    assert [d.name for d in (tmp_path / "ocr").iterdir()] == ["ocr.lock"]
+
+
+def test_la_photo_se_remet_a_l_endroit_que_dit_l_appareil(monkeypatch, tmp_path):
+    from services import ocr_enfant
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "entree.image").write_bytes(photographie(PAGE, couchee=True))
+    ocr_enfant.feuille("entree.image")
+    with ocr_enfant.pdfium.PdfDocument("entree.pdf") as pdf:
+        largeur, hauteur = pdf[0].get_size()
+    assert largeur < hauteur == pytest.approx(842, abs=2)
+
+
+@avec_tesseract
+def test_une_photo_de_cinquante_millions_de_points_se_lit(ocr, tmp_path):
+    from PIL import Image
+    with Image.open(io.BytesIO(photographie(PAGE))) as petite:
+        petite.resize((8160, 6120)).convert("RGB").save(tmp_path / "photo.jpg", exif=petite.getexif())
+    assert "toiture du gymnase" in lire_pages(ocr_local.copie_jetable(tmp_path / "photo.jpg", [1], attente_s=1))[0]
+
+
+@avec_tesseract
+@pytest.mark.parametrize("octets", [b"\x89PNG\r\n\x1a\n" + b"\x00" * 64, b"GIF89a" + b"\x00" * 64, b""])
+def test_une_image_abimee_est_un_echec_et_ne_laisse_rien(ocr, tmp_path, octets):
+    (tmp_path / "photo.png").write_bytes(octets)
+    with pytest.raises(ocr_local.OcrEchoue, match="echec"):
+        ocr_local.copie_jetable(tmp_path / "photo.png", [1], attente_s=1)
+    assert [d.name for d in (tmp_path / "ocr").iterdir()] == ["ocr.lock"]
+
+
+@avec_tesseract
+def test_une_image_qui_se_deplie_en_centaines_de_mega_octets_est_refusee_avant_de_l_ouvrir(ocr, tmp_path):
+    from PIL import Image
+    Image.new("1", (12_000, 12_000), 1).save(tmp_path / "bombe.png")
+    assert (tmp_path / "bombe.png").stat().st_size < 50_000
+    with pytest.raises(ocr_local.OcrEchoue, match="echec"):
+        ocr_local.copie_jetable(tmp_path / "bombe.png", [1], attente_s=1)
 
 
 # ─── Le bac à sable ───────────────────────────────────────────────────────────
@@ -163,9 +209,8 @@ def test_une_panne_dit_sa_raison_sans_rien_laisser(ocr, monkeypatch, tmp_path, c
 
 def test_une_seule_piece_a_la_fois_et_une_attente_bornee(ocr, monkeypatch):
     monkeypatch.setattr(ocr_local, "_programme", lambda: "/bin/true")
-    monkeypatch.setattr(ocr_local, "_ATTENTE_S", 0.1)
     with ocr_local._VERROU, pytest.raises(ocr_local.OcrEchoue, match="attente"):
-        ocr(pdf_numerise([PAGE]), [1])
+        ocr(pdf_numerise([PAGE]), [1], attente_s=0.1)
 
 
 def test_un_fichier_abime_est_un_echec(ocr, monkeypatch):

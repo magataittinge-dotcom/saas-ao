@@ -23,6 +23,11 @@ test('lecture indisponible : la phrase est en texte courant lisible, pas en peti
 })
 
 test('les autres notes restent discrètes', () => {
-  const html = rendre({ etat: 'ocr_requis', libelle_etat: 'Déposé dans le coffre-fort', note: 'Image ou scan : lisible seulement avec un OCR.' })
-  assert.match(html, /text-xs text-fg-3">Image ou scan/)
+  const html = rendre({ etat: 'coffre_seul', libelle_etat: 'Déposé dans le coffre-fort', note: 'Ce tableur ne contient pas de texte.' })
+  assert.match(html, /text-xs text-fg-3">Ce tableur/)
+})
+
+test('une photo dont le texte ne se reconnaît pas dit quoi faire, lisiblement', () => {
+  const html = rendre({ etat: 'ocr_requis', libelle_etat: 'Déposé dans le coffre-fort', note: 'Reprenez la photo à plat et bien éclairée.' })
+  assert.match(html, /<p class="text-sm text-fg-2">Reprenez la photo/)
 })

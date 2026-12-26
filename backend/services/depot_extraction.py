@@ -1,7 +1,7 @@
 """Lecture d'un fichier déposé dans une case et PROPOSITIONS d'informations pour la rubrique.
 
 Parcours d'une lecture (tâche détachée, une seule à la fois par organisation) :
-  1. texte sans IA, page par page (`depot_lecture`) ; scan ou image : « lisible seulement avec un OCR » ;
+  1. texte sans IA, page par page (`depot_lecture`) ; scan ou photo : texte reconnu sur le serveur ;
   2. masquage RGPD avant tout envoi (`masquage_rgpd`) : seul le texte masqué part chez le modèle ;
   3. découpe en morceaux de taille raisonnable (jamais de troncature silencieuse), un appel au modèle par morceau
      (`ai.depot_extracteur`), le coût de chaque appel est enregistré (`couts_ia`) ;
@@ -699,8 +699,11 @@ def traiter_lecture(lecture_id: str) -> None:
         if lu.ocr_requis:
             _terminer(db, lecture, "ocr_requis", lu.message, lu=lu)
             return
+        if lu.reconnu and case.extracteur == "kbis":
+            for unite, texte in zip(lu.unites, masquage_rgpd.sans_etat_civil([u.texte for u in lu.unites]), strict=True):
+                unite.texte = texte
         if not lu.lisible:
-            _terminer(db, lecture, "coffre_seul", lu.message, lu=lu)
+            _terminer(db, lecture, "coffre_seul", depot_lecture.MESSAGE_IMAGE if lu.reconnu else lu.message, lu=lu)
             return
         nb, arret, appels = _extraire(db, lecture, case, doc, lu)
         if arret is not None and appels == 0:
@@ -733,7 +736,7 @@ def _extraire(db, lecture: LectureDepot, case: CaseDepot, doc: Document, lu: Lec
     masquees: list[Unite] = []
     noms: set = set()
     for u in lu.unites:
-        m = masquage_rgpd.masquer(u.texte, personnes=case.personnes)
+        m = masquage_rgpd.masquer(u.texte, personnes=case.personnes, reconnu=lu.reconnu)
         masquees.append(Unite(u.lieu, u.page, m.texte))
         noms |= set(m.noms)
     morceaux = decouper(masquees)[:MAX_MORCEAUX]

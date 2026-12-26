@@ -1,8 +1,11 @@
 """Masquage RGPD avant envoi au modèle : chaque motif est testé un par un, et ce qui NE doit PAS être masqué aussi
 (SIRET, TVA, numéro de police, numéro de certificat). Toutes les valeurs sont inventées."""
+import datetime
+
 import pytest
 
-from services.masquage_rgpd import masquer
+from services import masquage_rgpd
+from services.masquage_rgpd import masquer, sans_etat_civil
 
 
 def _m(texte, personnes=False):
@@ -211,3 +214,56 @@ def test_etat_civil_unicode_et_separateurs_meles(texte):
 
 def test_les_unites_et_exposants_ne_sont_pas_touches():
     assert "700 m² d'échafaudage" in _m("700 m² d'échafaudage").texte
+
+
+# ── texte reconnu sur une image (scan, photo) ───────────────────────────────
+
+KBIS_ECORCHE = """Greffe du Tribunal de Commerce de Riom
+N° de gestion 2015B00321
+Extrait Kbis à jour au 3 novembre 2026
+Date d'immatriculation 14/04/2015
+Forme juridique Société par actions simplifiée
+Adresse du siège 4 rue des Essais 63200 Riom
+ADMlNISTRATION, CONTROLE, ASSOCIES OÙ MEMBRES
+Présldent
+Nom, prénoms MODELE Camille Dominique
+Date et lieu de
+Hour Le 12/09/1978 à Riom (63)
+Nationalité Française
+8 allée des Tilleuls 63200
+jcile personnel Riom
+RENSEIGNEMENTS RELATIFS A L'ACTIVITE
+Date de commencement d'activité 01/04/2015"""
+
+
+def test_un_kbis_reconnu_garde_l_entreprise_et_perd_l_etat_civil_du_dirigeant_meme_quand_ses_libelles_sont_ecorches():
+    assert "1978" in masquer(KBIS_ECORCHE).texte                       # les libellés n'y suffisent pas
+    [garde] = sans_etat_civil([KBIS_ECORCHE])
+    assert garde.splitlines() == KBIS_ECORCHE.splitlines()[:9]
+
+
+def test_un_kbis_reconnu_sur_deux_pages_s_arrete_au_dirigeant_ou_qu_il_soit():
+    lignes = KBIS_ECORCHE.splitlines()
+    assert sans_etat_civil(["\n".join(lignes[:6]), "\n".join(lignes[6:])]) == ["\n".join(lignes[:6]), "\n".join(lignes[6:9])]
+    assert sans_etat_civil(["\n".join(lignes[:9]), "\n".join(lignes[9:])]) == ["\n".join(lignes[:9]), ""]
+
+
+@pytest.mark.parametrize("texte", [
+    "Forme juridique SAS\nDate et lieu de naissance\nLe 12/09/1978 à Riom", "Forme juridique SAS\nDomicile personnel 8 allée des Tilleuls\nPrésident",
+    "Forme juridique SAS\nCapital social 50 000 Euros", ""])
+def test_un_kbis_reconnu_dont_on_ne_sait_pas_ou_commence_le_dirigeant_ne_donne_rien(texte):
+    assert sans_etat_civil([texte, "Greffe de Riom"]) == ["", ""]
+
+
+@pytest.mark.parametrize("ligne", ["Président née le 12/09/1978 à Riom", "Gérant 8 allée des Tilleuls 63200 Riom"])
+def test_une_ligne_du_dirigeant_qui_porte_un_chiffre_ne_passe_pas(ligne):
+    assert sans_etat_civil([f"Forme juridique SAS\n{ligne}"]) == ["Forme juridique SAS"]
+
+
+@pytest.mark.parametrize("date,masquee", [("12/09/1978", True), ("12.09.78", True), ("3 avril 2009", True), ("31/12/2026", False), ("14/04/2015", False),
+                                          ("05/01/26", False)])
+def test_une_date_ancienne_ne_part_pas_d_un_texte_reconnu(monkeypatch, date, masquee):
+    monkeypatch.setattr(masquage_rgpd, "aujourdhui", lambda: datetime.date(2026, 12, 26))
+    ligne = f"n£ le {date}, certificat n° 4871"
+    assert (masquer(ligne, reconnu=True).texte == "n£ le [DATE_NAISSANCE], certificat n° 4871") is masquee
+    assert masquer(ligne).texte == ligne                               # un texte lu tel quel garde ses dates

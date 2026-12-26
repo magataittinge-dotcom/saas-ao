@@ -37,6 +37,7 @@ function Etat({ vue, onVerifier }: { vue: VueCase; onVerifier: () => void }) {
   const libelle = vue.envoi ? 'Envoi en cours…' : e?.libelle_etat ?? null
   const enCours = vue.envoi || e?.etat === 'en_lecture'
   const lu = !vue.envoi && e?.etat === 'lu'
+  const aFaire = !!e?.note && (e.etat === 'echec' || e.etat === 'ocr_requis')
   return (
     <div className="grid gap-1 empty:hidden" role="status" aria-live="polite">
       {libelle && (
@@ -47,9 +48,9 @@ function Etat({ vue, onVerifier }: { vue: VueCase; onVerifier: () => void }) {
           {e?.vers_verifier && !vue.envoi && <Bouton variante="lien" className="text-sm" onClick={onVerifier}>Vérifier</Bouton>}
         </p>
       )}
-      {/* G6 — « Lecture indisponible » : la phrase qui dit quoi faire se lit, elle n'est pas en petit gris */}
-      {!vue.envoi && e?.etat === 'echec' && e.note && <p className="text-sm text-fg-2">{e.note}</p>}
-      {!vue.envoi && (e?.plafond || (e?.note && e.etat !== 'echec')) && <p className="text-xs text-fg-3">{[e?.plafond, e?.etat === 'echec' ? null : e?.note].filter(Boolean).join(' · ')}</p>}
+      {/* G6 — « Lecture indisponible », photo illisible : la phrase qui dit quoi faire se lit, elle n'est pas en petit gris */}
+      {!vue.envoi && aFaire && <p className="text-sm text-fg-2">{e?.note}</p>}
+      {!vue.envoi && (e?.plafond || (e?.note && !aFaire)) && <p className="text-xs text-fg-3">{[e?.plafond, aFaire ? null : e?.note].filter(Boolean).join(' · ')}</p>}
       {vue.erreur && <p role="alert" className="text-sm text-ambre-ink">{vue.erreur}</p>}
     </div>
   )

@@ -1,8 +1,7 @@
 """État de chaque case de dépôt : ce que le patron lit sous la case après un dépôt.
 
 « Lu · 6 informations proposées » (puis « Vérifier »), « Déposé dans le coffre-fort » quand il n'y a rien à
-extraire, « Déposé dans le coffre-fort · lisible seulement avec un OCR », « En lecture… ». Les libellés sont
-écrits ici, une fois : le front les affiche tels quels."""
+extraire, « En lecture… ». Les libellés sont écrits ici, une fois : le front les affiche tels quels."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -20,7 +19,6 @@ DELAI_LECTURE_ABANDONNEE = timedelta(minutes=20)
 MESSAGE_LECTURE_INTERROMPUE = "La lecture a été interrompue. Redéposez le fichier pour la relancer."
 
 LIBELLE_COFFRE = "Déposé dans le coffre-fort"
-LIBELLE_OCR = "Déposé dans le coffre-fort · lisible seulement avec un OCR"
 LIBELLE_EN_LECTURE = "En lecture…"
 
 
@@ -88,7 +86,7 @@ def etat_case(db: Session, org_id: str, case: CaseDepot) -> dict:
     elif "lu" in etats:
         etat, libelle, vers_verifier = "traite", "Lu · informations traitées", False
     elif "ocr_requis" in etats:
-        etat, libelle, vers_verifier = "ocr_requis", LIBELLE_OCR, False
+        etat, libelle, vers_verifier = "ocr_requis", LIBELLE_COFFRE, False
     elif "echec" in etats and "coffre_seul" not in etats:
         etat, libelle, vers_verifier = "echec", LIBELLE_COFFRE, False
     else:

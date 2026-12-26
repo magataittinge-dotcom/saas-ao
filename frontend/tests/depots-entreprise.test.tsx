@@ -67,15 +67,15 @@ test('chaque case a son bouton « Déposer un fichier » du système, qui nomm
   for (const [champ] of champs) assert.ok(/tabindex="-1"/.test(champ) && /aria-hidden="true"/.test(champ) && / hidden=""/.test(champ) && !/class=/.test(champ), champ)
 })
 
-test('états sous la case : lu et à vérifier, déposé, OCR, en lecture, envoi, refus lisible', () => {
+test('états sous la case : lu et à vérifier, déposé, en lecture, envoi, refus lisible', () => {
   const kbis = CASES[0], decennale = CASES[1], rc = CASES[2]
   const html = rendre('identite', [
     etat(kbis, { etat: 'lu', libelle_etat: 'Lu · 6 informations proposées', vers_verifier: true, propositions: 6 }),
-    etat(decennale, { etat: 'ocr_requis', libelle_etat: 'Déposé dans le coffre-fort · lisible seulement avec un OCR' }),
+    etat(decennale, { etat: 'ocr_requis', libelle_etat: 'Déposé dans le coffre-fort' }),
     etat(rc, { etat: 'en_lecture', libelle_etat: 'En lecture…' }),
   ])
   assert.ok(html.includes('Lu · 6 informations proposées') && html.includes('Vérifier'))
-  assert.ok(html.includes('Déposé dans le coffre-fort · lisible seulement avec un OCR'))
+  assert.ok(html.includes('<span class="text-fg-2">Déposé dans le coffre-fort</span>'))
   assert.ok(html.includes('En lecture…') && !html.includes('animate-spin'), 'la lecture en cours se dit en mots (pastille bleue), sans roue')
   assert.match(html, /bg-bleu-soft text-bleu-ink[^>]*>(?:<svg[\s\S]*?<\/svg>)?En lecture…/)
   assert.match(html, /bg-vert-soft text-vert-ink[^>]*>(?:<svg[\s\S]*?<\/svg>)?Lu · 6 informations proposées/)
@@ -193,6 +193,8 @@ test('messageRefus, sourceLisible, libellés', () => {
   assert.equal(messageRefus(413, 'Fichier trop volumineux (max 20 Mo).'), 'Fichier trop volumineux (max 20 Mo).')
   assert.equal(messageRefus(429, undefined), 'Trop de dépôts à la suite : réessayez dans une minute.')
   assert.equal(sourceLisible({ fichier: 'k.pdf', page: 3, lieu: 'page 3' }), 'k.pdf · page 3')
+  assert.equal(sourceLisible({ fichier: 'k.pdf', page: 3, lieu: null }), 'k.pdf · page 3')
+  assert.equal(sourceLisible({ fichier: 'k.jpg', page: 1, lieu: 'page 1, texte reconnu sur l\'image' }), 'k.jpg · page 1, texte reconnu sur l\'image')
   assert.equal(sourceLisible({ fichier: 'i.xlsx', page: null, lieu: 'feuille « Matériel »' }), 'i.xlsx · feuille « Matériel »')
   assert.equal(sourceLisible({ fichier: 'f.docx', page: null, lieu: 'document Word' }), 'f.docx')
   assert.equal(libelleAConfirmer({ a_confirmer: false, remplace: null }), null)
