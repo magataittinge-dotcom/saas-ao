@@ -4,7 +4,7 @@
 // Les pièces « si concerné », « facultatif », « pour l'attribution » et « non concerné » ne sont pas demandées maintenant, même
 // prêtes : elles sortent du total et sont comptées à part.
 import type { CarteResume } from '@/components/etape'
-import { statutPiece, type EntreeStatutPiece, type StatutPiece } from '@/lib/statutPiece'
+import { statutPiece, type CodeStatutPiece, type EntreeStatutPiece, type StatutPiece } from '@/lib/statutPiece'
 
 export interface ComptesPieces {
   pretes: number
@@ -68,6 +68,22 @@ function causeRenouvellement({ aRenouveler, perimees }: ComptesPieces): string {
 /** Le mot et l'état d'une pièce, pour EtatElement : « Prêt », « À renouveler… », « À joindre »… */
 export function etatDeStatut({ code, texte, perimee }: StatutPiece): { etat: 'pret' | 'a-verifier' | 'a-couvrir'; texte: string; perimee: boolean } {
   return { etat: code === 'pret' || code === 'pret-en-plus' ? 'pret' : code === 'a-joindre' ? 'a-couvrir' : 'a-verifier', texte, perimee }
+}
+
+const RANGS: readonly CodeStatutPiece[] = ['a-joindre', 'a-renouveler', 'a-confirmer', 'a-signer', 'a-relire', 'pret', 'si-concerne', 'facultatif', 'attribution']
+
+/** Les pièces rangées sous leur état : ce que le dépôt attend encore, ce qui est prêt, les cas particuliers, puis l'attribution. L'état est dit une fois. */
+export function rangerParEtat<P extends EntreeStatutPiece>(pieces: readonly P[], echeance: string | null): { statut: StatutPiece; pieces: { item: P; validite: string | null }[] }[] {
+  const groupes: { statut: StatutPiece; pieces: { item: P; validite: string | null }[] }[] = []
+  for (const item of pieces) {
+    const lu = statutPiece(item, echeance)
+    const statut = lu.code === 'attribution' ? { ...lu, mot: 'Pour l’attribution — à préparer' } : lu
+    const groupe = groupes.find((g) => g.statut.mot === statut.mot && g.statut.perimee === statut.perimee)
+    if (groupe) groupe.pieces.push({ item, validite: lu.validite })
+    else groupes.push({ statut, pieces: [{ item, validite: lu.validite }] })
+  }
+  const rang = ({ code, mot }: StatutPiece) => (code !== 'pret-en-plus' ? RANGS.indexOf(code) : mot === 'Prêt' ? RANGS.indexOf('pret') : RANGS.length)
+  return groupes.sort((a, b) => rang(a.statut) - rang(b.statut))
 }
 
 /** Les cases du résumé de l'étape Déposer. */

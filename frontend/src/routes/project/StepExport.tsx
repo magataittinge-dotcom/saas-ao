@@ -15,14 +15,15 @@ import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
-import { cartePrix, cartesPieces, comptesDuDossier, etatDeStatut } from '@/lib/resumePieces'
+import { cartePrix, cartesPieces, comptesDuDossier, rangerParEtat } from '@/lib/resumePieces'
 import ExigencesDuDossier, { type ExigenceExport } from '@/components/project/ExigencesDuDossier'
 import {
   ligneEtatDossier, lignesDuScore, lireAvertissementsExport, phraseAVerifier, phraseDepot, phraseHorsDossier, resumeExigences, type GroupeExigences,
 } from '@/lib/exportDossier'
 import { messageErreur } from '@/lib/erreurs'
 import { Sigle } from '@/components/common/Sigle'
-import { noteDepot, statutPiece } from '@/lib/statutPiece'
+import { noteDepot } from '@/lib/statutPiece'
+import { EtatDePiece } from '@/components/project/LignePiece'
 import { nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { espacesFr } from '@/lib/espacesFr'
 import ControleFichiers from '@/components/project/ControleFichiers'
@@ -298,16 +299,6 @@ export default function StepExport({ project }: Props) {
   const lignesPrix = detail.checklist_items.filter(estTableauDePrix)
   const { pieces: comptes, tableaux } = comptesDuDossier(detail.checklist_items, echeance)
 
-  // Les pièces, rangées sous leur état (dans l'ordre où les états apparaissent) ; la date de chacune se lit sur sa ligne.
-  const groupesPieces: { lu: ReturnType<typeof etatDeStatut>; pieces: { item: ChecklistItem; validite: string | null }[] }[] = []
-  for (const item of piecesVisibles) {
-    const statut = statutPiece(item, echeance)
-    const lu = etatDeStatut({ ...statut, texte: statut.mot })
-    const piece = { item, validite: statut.validite }
-    const groupe = groupesPieces.find((g) => g.lu.texte === lu.texte && g.lu.perimee === lu.perimee)
-    if (groupe) groupe.pieces.push(piece)
-    else groupesPieces.push({ lu, pieces: [piece] })
-  }
   const mem = detail.memoire_info
   const memoireASigner = detail.checklist_items.map((i) => (i.document_type_required === 'memoire_technique' ? phraseSourceSignature(i) : null)).find(Boolean)
   // UNE phrase pour le mémoire, la même que sur Rédiger (lib/passagesACompleter.ts, compte du serveur)
@@ -420,13 +411,13 @@ export default function StepExport({ project }: Props) {
               {/* Un état, dit une fois, puis ses pièces (jury, tour 1 : quatorze fois « À joindre » ne triait rien). La carte
                   coupe ce qui dépasse de ses coins (tour 3 : la bande du premier état sortait à angles droits). */}
               <ul aria-label="Pièces demandées">
-                {groupesPieces.map((g) => (
-                  <li key={`${g.lu.texte}-${g.lu.perimee}`} className="border-t border-bord first:border-t-0">
+                {rangerParEtat(piecesVisibles, echeance).map((g) => (
+                  <li key={`${g.statut.mot}-${g.statut.perimee}`} className="border-t border-bord first:border-t-0">
                     <div className="flex min-h-11 items-center gap-2 bg-surface-1 px-4 sm:px-5">
-                      <EtatElement etat={g.lu.etat} texte={g.lu.texte} perimee={g.lu.perimee} />
+                      <EtatDePiece statut={g.statut} texte={g.statut.mot} />
                       <span className="text-xs text-fg-3">· {g.pieces.length}</span>
                       {/* le geste de la liste, une fois par état : ces pièces se traitent à l'étape Pièces */}
-                      {g.lu.etat !== 'pret' && boutons.reunirPieces && (
+                      {!g.statut.code.startsWith('pret') && boutons.reunirPieces && (
                         <Bouton variante="lien" className="ml-auto" onClick={allerAuxPieces}>Les réunir à l’étape Pièces</Bouton>
                       )}
                     </div>
