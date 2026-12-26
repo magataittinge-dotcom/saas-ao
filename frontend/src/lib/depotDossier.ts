@@ -82,13 +82,16 @@ export function faitsDepot(documents: readonly Pick<ProjectDocument, 'type' | 'f
 
 /**
  * Ce que tous les envois d'un même dépôt ont trouvé déjà au dossier. Une pièce reçue dans ce dépôt n'est pas une « ancienne » :
- * un dossier glissé fichier par fichier, ou une archive par lot, apportent chacun leur « CCTP.pdf ».
+ * un dossier glissé fichier par fichier, ou une archive par lot, apportent chacun leur « CCTP.pdf ». Sauf quand son nom le dit
+ * (« RC.pdf » à côté de « RC modifié.pdf »). De trois versions, seule la dernière remplace les autres.
  */
 export function reunirConstats(envois: readonly ReponseDepot[]): { dejaPresentes: string[]; remplacements: Remplacement[] } {
   const recues = new Set(envois.flatMap((e) => ('documents' in e ? e.documents.map((d) => d.id) : [e.id])))
+  const proposes = envois.flatMap((e) => e.remplacements ?? []).filter((r) => r.dit_par_le_nom || !recues.has(r.ancienne))
+  const depassees = new Set(proposes.map((r) => r.ancienne))
   return {
     dejaPresentes: envois.flatMap((e) => e.deja_presentes ?? []),
-    remplacements: envois.flatMap((e) => e.remplacements ?? []).filter((r) => !recues.has(r.ancienne)),
+    remplacements: proposes.filter((r) => !depassees.has(r.nouvelle)).map(({ ancienne, nouvelle }) => ({ ancienne, nouvelle })),
   }
 }
 

@@ -183,5 +183,9 @@ class Remplacement(BaseModel):
     nouvelle: IdPiece
 
 
+class RemplacementPropose(Remplacement):
+    dit_par_le_nom: bool = False        # « RC modifié.pdf » et « RC.pdf » : se propose même quand les deux arrivent ensemble
+
+
 class PiecesARemplacer(BaseModel):
     remplacements: List[Remplacement] = Field(min_length=1, max_length=5000)

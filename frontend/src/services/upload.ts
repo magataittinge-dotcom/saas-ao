@@ -2,10 +2,12 @@ import { api } from './api'
 import type { Document, ProjectDocument } from '@/types'
 
 export interface Remplacement { ancienne: string; nouvelle: string }
+/** `dit_par_le_nom` : « RC modifié.pdf » et « RC.pdf », même arrivés ensemble (services/version_de_piece.py). */
+export interface RemplacementPropose extends Remplacement { dit_par_le_nom?: boolean }
 export interface FichierEcarte { nom: string; raison: 'format' | 'vide' | 'illisible' }
 
 /** Les pièces ajoutées, ce que le dépôt a trouvé déjà au dossier, et ce qu'il a laissé dehors (schemas/document.py, `ConstatDepot`). */
-export type ReponseDepot = { deja_presentes?: string[]; remplacements?: Remplacement[]; ecartes?: FichierEcarte[] }
+export type ReponseDepot = { deja_presentes?: string[]; remplacements?: RemplacementPropose[]; ecartes?: FichierEcarte[] }
   & (ProjectDocument | { documents: ProjectDocument[]; extracted_count: number })
 
 export const uploadService = {

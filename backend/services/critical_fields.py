@@ -26,6 +26,7 @@ from functools import lru_cache
 from typing import List, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
+from services.version_de_piece import recentes_d_abord
 
 _MONTHS_FR = {
     "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
@@ -154,9 +155,9 @@ def _position_d_origine(text: str, k: int) -> int:
 
 def textes_normalises(docs: Iterable, doc_types: Iterable[str]) -> Iterator[tuple]:
     """(pièce, son texte, le même en minuscules sans accents) pour chaque pièce lue, seule ou réunie à d'autres, dans l'ordre de `doc_types` :
-    le CCAP fixe les pénalités, le règlement les critères, quel que soit celui qu'on a déposé en premier."""
+    le CCAP fixe les pénalités, le règlement les critères, quel que soit celui qu'on a déposé en premier ; de deux règlements, le plus récent."""
     ordre = list(dict.fromkeys(type_ for piece in doc_types for type_ in types_portant(piece)))
-    for doc in sorted((d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
+    for doc in sorted(recentes_d_abord(d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
         text = getattr(doc, "extracted_text", None) or ""
         if text and not text.startswith(TEXTE_PROVISOIRE):
             yield doc, text, _strip_accents(text.lower())
@@ -319,7 +320,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     lu = additifs.date_des_questions(infos)
     if lu is None:
         pieces = [(d.file_name, getattr(d, "extracted_text", None) or "")
-                  for d in sorted(docs, key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc") else 1)
+                  for d in sorted(recentes_d_abord(docs), key=lambda d: 0 if (getattr(d, "type", "") or "") in types_portant("rc") else 1)
                   if (getattr(d, "type", "") or "") in types_portant("rc", "ccap")]
         lu = date_questions.trouver_date_questions(pieces, parse_french_date((remise_value or {}).get("date") or ""), dite)
     if lu["statut"] == "trouvee" and lu["regle"] != "reponse_acheteur":       # la date de réponse de l'acheteur n'est pas celle des questions

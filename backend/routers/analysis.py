@@ -50,6 +50,7 @@ from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.remise import dater
 from services.texte_libre import abreger
+from services.version_de_piece import recentes_d_abord
 
 logger = logging.getLogger(__name__)
 
@@ -432,7 +433,7 @@ def _sections(docs, all_docs, truncated: list) -> list:
 
 
 # De deux pièces qui disent un même fait, la première lue l'emporte (`fusionner_infos_marche`) : le règlement, puis le CCAP. Déposées dans
-# l'ordre de leurs noms, l'acte d'engagement passerait devant.
+# l'ordre de leurs noms, l'acte d'engagement passerait devant. De deux règlements, le plus récent (services/version_de_piece.py).
 _RANG_PASSE_1 = {type_: rang for rang, type_ in enumerate(("rc", TYPE_REUNIES, "ccap", TYPE_CCP, TYPE_AE))}
 
 
@@ -440,7 +441,7 @@ def _build_pass1_text(all_docs, seules=None) -> tuple:
     """Texte du tronc commun (RC, CCAP, AE commun, additifs) — identique pour tous les lots.
     Un AE propre à un lot part avec ce lot (passe 2). `seules` : les seules pièces à lire, s'il n'y en a pas d'autres."""
     truncated: list = []
-    docs = sorted((d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)),
+    docs = sorted(recentes_d_abord(d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)),
                   key=lambda d: _RANG_PASSE_1.get(d.type, len(_RANG_PASSE_1)))
     return "\n\n".join(texte for _, texte in _sections(docs, all_docs, truncated)), truncated
 

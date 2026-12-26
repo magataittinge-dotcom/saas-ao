@@ -16,6 +16,7 @@ from typing import NamedTuple, Optional
 from models.project import TEXTE_PROVISOIRE, types_portant
 from services.critical_fields import _MONTHS_FR, _excerpt_around, _strip_accents
 from services.remise import _JOUR, jour_avant
+from services.version_de_piece import recentes_d_abord
 
 _VISITE = re.compile(r"\b(?:visite(?:s|\(s\))?|visitée?s?|visiter|se rendre sur (?:place|(?:le )?site|les lieux))(?!\w)", re.I)
 _CANDIDAT = re.compile(r"\b(?:candidats?|soumissionnaires?|concurrents?|consultation|soumission|offres?)\b", re.I)
@@ -212,8 +213,9 @@ def _source(nom: str, texte: str, debut: int, fin: int) -> dict:
 
 def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> Dossier:
     """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
-    comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement parle d'abord, sauf si une autre pièce exige la visite et
+    comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement parle d'abord (de deux, le plus récent), sauf si une autre pièce exige la visite et
     pas lui : la source est alors ce qui l'exige, et `reglement` ce qu'il en écrit, s'il l'écrit."""
+    pieces = recentes_d_abord(pieces)
     au_reglement = _lues(pieces, types_portant("rc"), True)
     exigee = [] if any(lue.statut == "obligatoire" for lue, *_ in au_reglement) else _lues(pieces, types_portant("ccap", "cctp", "AE"), False)
     if not (lues := exigee or au_reglement):

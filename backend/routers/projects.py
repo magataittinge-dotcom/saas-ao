@@ -41,6 +41,7 @@ from services.lots_cites import lots_cites
 from services.pieces_par_lot import TYPES_SUIVIS
 from services.rangement_archive import Dossiers, lots_de, nommer
 from services.texte_libre import sans_controles
+from services.version_de_piece import plus_recente
 from services.versions_pieces import Dossier, Piece
 from pathlib import Path as FilePath
 
@@ -1553,7 +1554,8 @@ def replace_project_documents(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    """« Remplacer l'ancienne » : la pièce ajoutée prend le nom et le type de celle qu'elle remplace, qui quitte le dossier.
+    """« Remplacer l'ancienne » : la pièce ajoutée prend le nom et le type de celle qu'elle remplace, qui quitte le dossier. « RC modifié.pdf »
+    garde son nom : l'acheteur l'appelle ainsi, et la liste montre laquelle est restée. Ce qui citait l'ancienne la cite.
     Une ancienne qui n'y est déjà plus est ignorée (demande rejouée) ; une nouvelle disparue refuse tout : l'ancienne serait
     supprimée pour rien."""
     _get_project_or_404(project_id, user.organization_id, db)
@@ -1576,7 +1578,9 @@ def replace_project_documents(
             continue
         deja_nommees.add(id_nouvelle)
         # « CCTP - Lot 2.pdf », venu d'une archive, qui remplace « CCTP.pdf » : son nom en dit plus, il le garde.
-        if lots_cites(ancienne.file_name) or not lots_cites(nouvelle.file_name):
+        if plus_recente(nouvelle.file_name, ancienne.file_name):
+            ancres_projet.citer(db, project_id, ancienne.file_name, nouvelle.file_name)
+        elif lots_cites(ancienne.file_name) or not lots_cites(nouvelle.file_name):
             nouvelle.file_name = ancienne.file_name
         nouvelle.type = ancienne.type
         nouvelle.related_lots = assign_document_lots(nouvelle.file_name, nouvelle.type)

@@ -6,6 +6,8 @@ et le prix de leur analyse. C'est le contenu qui décide :
 - les mêmes octets : la pièce est déjà là, elle n'entre pas une seconde fois ;
 - un autre contenu : elle entre toujours, sous un nom distinct (« CCTP (2).pdf »), et l'écran demande si elle remplace
   l'ancienne (`POST /api/projects/{id}/documents/remplacer`) ou si les deux comptent.
+Même question quand c'est le nom qui dit la nouvelle version (« RC modifié.pdf », « CCTP V2.pdf » : `services/version_de_piece.py`), même si
+les deux arrivent ensemble : l'acheteur republie parfois tout son dossier, l'ancienne pièce comprise.
 
 Le numéro s'écrit entre parenthèses, comme le fait un navigateur : « CCTP_lot_2.pdf » se lirait « lot 2 »
 (`services/document_tagger.py`).
@@ -22,6 +24,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Set
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import IO
 
@@ -29,9 +32,10 @@ from sqlalchemy.orm import Session
 
 from models.project import ProjectDocument
 from schemas.document import ConstatDepot, FichierEcarte
-from schemas.project import Remplacement
+from schemas.project import RemplacementPropose
 from services.document_tagger import est_commune
 from services.file_storage import NOM_MAX
+from services.version_de_piece import plus_recente, version
 
 _BLOC = 256 * 1024
 _NUMERO = re.compile(r"(.+) \(\d+\)((?:\.[^.]+)?)")     # « rc (2).pdf »
@@ -175,8 +179,21 @@ class Dossier:
         couples += [(ancienne, doc) for ancienne, doc in au_lot_pres if fois[ancienne] == 1]
         return ConstatDepot(
             deja_presentes=[nom for nom, _ in self.deja_la],
-            remplacements=[Remplacement(ancienne=ancienne, nouvelle=doc.id) for ancienne, doc in couples],
+            remplacements=[RemplacementPropose(ancienne=ancienne, nouvelle=doc.id) for ancienne, doc in couples]
+            + [RemplacementPropose(ancienne=ancienne, nouvelle=nouvelle, dit_par_le_nom=True) for ancienne, nouvelle in self._versions()],
             ecartes=self.ecartes)
+
+    def _versions(self) -> Iterator[tuple[str, str]]:
+        """(ancienne, nouvelle) quand les noms disent laquelle est la plus récente, de ce dépôt ou d'avant : chacune des anciennes avec la
+        dernière. Deux pièces déjà là avant ce dépôt ne se comparent plus : la question a été posée."""
+        versions: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        for nom, ident in chain(((p.nom, p.id) for pieces in self._anciennes.values() for p in pieces),
+                                ((nom, doc.id) for nom, doc in self._ajoutees)):
+            versions[version(nom).piece].append((nom, ident))
+        ajoutees = {doc.id for _, doc in self._ajoutees}
+        for pieces in versions.values():
+            nom, derniere = max(reversed(pieces), key=lambda p: version(p[0]).rang)     # à rang égal, celle de ce dépôt
+            yield from ((ident, derniere) for autre, ident in pieces if plus_recente(nom, autre) and ajoutees & {ident, derniere})
 
     def anciennes(self, nom: str) -> list[Piece]:
         """Les pièces d'avant ce dépôt que ce nom peut remplacer : le même nom, ou l'un des deux avec un numéro de plus.
