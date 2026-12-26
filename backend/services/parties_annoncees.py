@@ -18,7 +18,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
-from itertools import islice
+from itertools import accumulate, islice
 from typing import NamedTuple
 
 from services.listes_texte import (
@@ -512,6 +512,47 @@ def _titres_en_capitales(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     return sortie
 
 
+_INTITULE_MAX = 160            # lettres d'une ligne qui sert de titre sans numéro ni capitales
+_AVEC_SES_POINTS = re.compile(r"\(\s*(?:notee?\s+)?(?:sur\s+)?(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|pts?\b\.?|points?\b)[^()]{0,20}\)[\s:.;]*$")
+
+
+def _titres_avec_leurs_points(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
+    """Un cadre sans numéro dont les titres sont les sous-critères, chacun avec ses points : « Calendrier prévisionnel (20 points) ».
+    Ce que l'acheteur met en puces dessous en fait les sous-rubriques."""
+    titres = [(i, float(m[1].replace(",", "."))) for i, x in enumerate(lignes)
+              if x.brut and not x.reperes and "\t" not in x.brut and len(x.brut) <= _INTITULE_MAX and (m := _AVEC_SES_POINTS.search(x.plie[-60:]))]
+    points = [p for _, p in titres]
+    # « Valeur technique (40 points) » porte le total de ceux qui suivent : c'est l'intitulé du groupe
+    totaux = {i for n, (i, p) in enumerate(titres) if p in list(accumulate(points[n + 1:]))[1:]}
+    sortie: list[Rubrique] = []
+    for (i, _), fin in zip(titres, [i for i, _ in titres[1:]] + [len(lignes)]):
+        if i in totaux:
+            continue
+        ligne, dessous = lignes[i], lignes[i + 1:fin]
+        puces = lire_liste(t, dessous, cadre=True)
+        texte = [x for x in dessous if x.brut and (not puces or x.debut < puces[0].debut)]
+        sortie.append(Rubrique(0, "", ligne.brut.strip(), ligne.debut, max([ligne.fin, *(x.fin for x in texte)]), ligne.fin,
+                               [x.brut.strip() for x in texte]))
+        sortie += [replace(r, niveau=r.niveau + 1) for r in puces]
+    return sortie
+
+
+def _listes_qui_recommencent(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
+    """« Généralités : » 1 et 2, puis « Thématiques : » 1 à 5 : les numéros recommencent sous chaque intitulé, et chacun est une rubrique.
+    Une liste que le cadre reprend plus bas en était le sommaire. Vide si les numéros ne recommencent pas."""
+    ecrites = [x for x in lignes if x.brut]
+    intitules = [i for i, (x, suivante) in enumerate(zip(ecrites, ecrites[1:]))
+                 if not x.reperes and x.brut.endswith(":") and len(x.brut) <= _INTITULE_MAX
+                 and any(r.rang == 1 and r.ecrit == "1" for r in suivante.reperes)]
+    groupes = [lire_liste(t, ecrites[i + 1:fin], cadre=True) for i, fin in zip(intitules, [*intitules[1:], len(ecrites)])]
+    if len(groupes) < 2 or any(r.rang for x in ecrites[:intitules[0]] for r in x.reperes):        # « 1. Moyens humains », sa liste : des sous-listes
+        return []
+    cles = [[_cle(libelle(r.titre)) for r in g if r.niveau == 0] for g in groupes]
+    gardes = [g for n, g in enumerate(groupes)
+              if not any(2 * sum(any(c and c in x for x in autres) for c in cles[n]) > len(cles[n]) for autres in cles[n + 1:])]
+    return [r for g in gardes for r in g]
+
+
 def _rangees_a_remplir(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     """« Modes opératoires Décrire les méthodes… | [À compléter par l'entreprise] » : chaque rangée d'un tableau à deux colonnes, l'une dite
     par l'acheteur, l'autre laissée à l'entreprise. Vide, la seconde ne laisse rien dans le texte : c'est l'en-tête (« | Réponse du
@@ -585,6 +626,13 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
         capitales = _titres_en_capitales(t, lignes)
         if _parties_de(capitales) > max(1, note[1]):
             meilleure = capitales
+        notees = _titres_avec_leurs_points(t, lignes)
+        if _parties_de(notees) > 1:                            # les sous-critères du règlement l'emportent sur les puces écrites dessous
+            meilleure = notees
+    elif note[0] == 2:
+        recommencees = _listes_qui_recommencent(t, lignes)
+        if _parties_de(recommencees) > note[1]:
+            meilleure = recommencees
     rangees = _rangees_a_remplir(t, lignes)
     return _avec_leurs_rangees(t, meilleure, rangees) if meilleure else rangees
 
