@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import PROJECT_DOC_TYPES, TEXTE_PROVISOIRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, Project, ProjectDocument
+from models.project import PROJECT_DOC_TYPES, TEXTE_PROVISOIRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, TYPES_SANS_TEXTE, Project, ProjectDocument
 from schemas.project import (
     DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate,
 )
@@ -23,7 +23,7 @@ from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
 from services.file_storage import FileStorage, _safe_filename, nom_depose
 from services.heure_paris import aujourdhui
-from services.document_processor import DocumentProcessor
+from services.document_processor import SANS_TEXTE, DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
 from services.pieces_lues import depuis_l_analyse
@@ -1641,9 +1641,11 @@ def get_extraction_status(
     project = _get_project_or_404(project_id, user.organization_id, db)
     a_lire, total = _pieces_a_lire(db, project)
     # Audit écart #3 — les échecs de la phase différée remontent à l'UI,
-    # par fichier (document scanné, corrompu, .doc ancien…).
+    # par fichier (document scanné, corrompu, .doc ancien…). Un plan dessiné n'a pas de texte : il n'y a rien à redéposer.
     warned = pieces_recues(db, project_id).filter(
-        ProjectDocument.extraction_warning.isnot(None)).order_by(ProjectDocument.file_name).all()
+        ProjectDocument.extraction_warning.isnot(None),
+        ~(ProjectDocument.type.in_(TYPES_SANS_TEXTE) & (ProjectDocument.extraction_warning == SANS_TEXTE)),
+    ).order_by(ProjectDocument.file_name).all()
     return {
         "total": total,
         "extracted": total - a_lire,

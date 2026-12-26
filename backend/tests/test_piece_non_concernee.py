@@ -30,7 +30,7 @@ def _seed(db, org_id, pid=PID):
     db.add(ProjectDocument(id=f"{pid}-dc1", project_id=pid, type="dc1_template", is_user_completed=True,
                            file_url="/uploads/x/dc1.pdf", file_name="DC1_rempli.pdf"))
     lignes = [
-        ("dc4", "dc4", "dce_template", "completer", None, None, "manquant"),
+        ("dc4", "dc4_template", "dce_template", "completer", None, None, "manquant"),
         ("urssaf", "urssaf", "vault", "fournir", f"{pid}-urssaf", None, "present"),
         ("dc1", "dc1_template", "dce_template", "completer", None, f"{pid}-dc1", "present"),
         ("memoire", "memoire_technique", "vault", "synorix", None, None, "non_applicable"),

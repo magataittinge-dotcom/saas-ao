@@ -63,7 +63,7 @@ _ACTE = re.compile(
     r"(?:completer|remplir|signer) )")
 _ACTE_CITE = re.compile(r"(?<! phase)(?<! batiment)(?<! bat)(?<! zone)(?<! axe) ae ")
 _PAS_L_ACTE = re.compile(r" annexes? (?:n )?(?:\d+ )?(?:a|au|de) (?:l )?(?:acte|ae) | sous ?traitan")
-_AVEC_SES_ANNEXES = re.compile(r" (?:et|avec|plus)(?: les| ses)? annexes? ")
+_AVEC_SES_ANNEXES = re.compile(r" (?:et|avec|plus)(?: les| ses| son)? annexes?(?: (?:de )?(?:la )?sous ?traitance)? ")
 _ANNEXE = re.compile(r" annexes? ")
 # « RC Pro 2026.pdf », « RC SMABTP.pdf » : l'assurance de l'entreprise.
 _PAS_LE_REGLEMENT = re.compile(r"annexe|nommage|liste|modele| (?:attestations?|assurances?|decennale|responsabilite|police) "
@@ -105,7 +105,7 @@ def reunion(pieces: list[str]) -> str:
 # ─── Le reste du dossier ──────────────────────────────────────────────────────
 
 # Rangées pour information : l'analyse ne les lit pas.
-D_INFORMATION = frozenset({"plan", "notice", "diagnostic", "planning", "dt", "pgc_sps"})
+D_INFORMATION = frozenset({"plan", "notice", "diagnostic", "planning", "dt", "pgc_sps", "avis", "information"})
 
 def _regles(*regles: tuple[str, str]) -> tuple[tuple[str, re.Pattern], ...]:
     return tuple((type_, re.compile(motif)) for type_, motif in regles)
@@ -114,6 +114,12 @@ def _regles(*regles: tuple[str, str]) -> tuple[tuple[str, re.Pattern], ...]:
 _CANDIDATURE = _regles(
     ("dc1_template", r" d ?c ?1 | lettre.{0,8}candidature"),
     ("dc2_template", r" d ?c ?2 | declaration.{0,8}candidat"))
+_AVIS = _regles(("avis", r" aapc | (?:avis|annonces?) (?:\w+ ){0,2}?(?:appel|marches?|publicite|publication|consultation|concurrence|(?:pre ?)?information"
+                          r"|attribution|boamp|joue|mapa|aapc?) |^ (?:\d+ )*(?:avis|boamp) $"))
+_SOUS_TRAITANCE = _regles(("dc4_template", r" d ?c ?4 | acte special | (?:annexes?|declaration|demande|formulaire|acceptation|agrement|imprime|modele)"
+                                           r" (?:\w+ ){0,6}sous ?traitan(?:ce|t) "))
+_LISTES = _regles(("information", r" nomenclature (?:des |du |de )?(?:pieces|documents|dce|dossier) | (?:liste|sommaire|bordereau) (?:des |du |de |d )?"
+                                  r"(?:pieces|documents|plans|lots|annexes|fichiers|dce) (?!(?:a|pour|justificati\w+|exigee?s|demandee?s|requis\w*) )"))
 _PRIX = _regles(
     (TYPE_DPGF, r"dpgf|decomposition.{0,12}prix|prix.{0,6}global|prix.{0,6}forfaitaire"),
     ("bpu_template", r"bpu|bordereau.{0,6}prix|prix.{0,6}unitaire| series? de prix "),
@@ -153,7 +159,8 @@ _CCTP_D_UN_LOT = _regles(("cctp", r" lots? ?(?:n )?\d.* dce $|carnet.{0,4}(?:de.
                                   r"|^ dce (?:lot|go|st|pic|plb|cvc|men|elec?|pei|rev|vrd|ite|fac|cha|cou|eta|pla|car|ser|ter|dem|met|asc|esp) ?\d{0,3} $"))
 _PLANS = _regles(("plan", r" plans? | arch ?\d| el\d| r \d |zoom| rez.{0,4}de.{0,4}chaussee | profils? "))
 _DESSINS = _regles(
-    ("plan", r" (?:coupes?(?! feu )|facades?|niveaux?|etages?|elevations?|implantations?) "),
+    ("plan", r" (?:coupes?(?! feu )|facades?|niveaux?|etages?|elevations?|implantations?) "
+             r"| details? (?!(?:financier|(?:de l |des |du |de |d )?(?:prix|couts?|quantites?|calculs?|offres?|notes?|notation)))"),
     ("rc", r" rdc "))                                                     # « RDC.pdf » ; un rez-de-chaussée porte un mot de plan
 # Rien d'autre que le dossier : « 2024-12 DCE complet.pdf ». Suivi d'autres mots, le nom ne dit pas ce que le fichier contient.
 _DOSSIER = re.compile(
@@ -196,7 +203,7 @@ def _d_apres_ses_mots(nom: str) -> str:
     if pieces and not une_annexe:
         return reunion(pieces)
     des_travaux = _DES_TRAVAUX.search(mots)
-    if trouve := _premier(mots, _PRIX, _DESCRIPTIF, _QUANTITES, _MEMOIRE if word else (), _VISITE, _INFORMATIONS, _CALENDRIER,
+    if trouve := _premier(mots, _SOUS_TRAITANCE, _LISTES, _AVIS, _PRIX, _DESCRIPTIF, _QUANTITES, _MEMOIRE if word else (), _VISITE, _INFORMATIONS, _CALENDRIER,
                           () if des_travaux else _AMIANTE):
         return trouve
     if cahiers := [piece for piece in pieces if piece != "rc"]:                      # l'annexe d'un cahier se lit avec lui
@@ -256,4 +263,4 @@ def _d_un_tableur(nom: str, mots: str) -> str:
     if prix := _premier(mots, _PRIX, _QUANTITES, _PRIX_D_UN_TABLEUR):
         return prix
     return TYPE_AE if _ACTE.search(mots) else _premier(
-        mots, _CADRE, _MEMOIRE, _VISITE, _INFORMATIONS, _CALENDRIER, _PLANS) or "autre"
+        mots, _SOUS_TRAITANCE, _LISTES, _CADRE, _MEMOIRE, _VISITE, _INFORMATIONS, _CALENDRIER, _PLANS) or "autre"

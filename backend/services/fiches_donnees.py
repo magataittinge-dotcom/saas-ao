@@ -82,6 +82,7 @@ _HABILITATIONS = {
     "amiante_ss3": "Amiante sous-section 3",
     "amiante_ss4": "Amiante sous-section 4",
     "travail_hauteur": "Travail en hauteur",
+    "aipr": "Intervention à proximité des réseaux (AIPR)",
 }
 _CATEGORIES_EFFECTIF = {
     "encadrement": "Encadrement",

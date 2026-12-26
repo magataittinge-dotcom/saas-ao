@@ -23,7 +23,7 @@ export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.xlsx,.xlsm,.xls,.ods'
 // Formulaires nationaux qui ne sont jamais dans le dossier de l'acheteur : la page du ministère (adresse stable), à télécharger,
 // compléter puis déposer. Aucun numéro de formulaire : service-public (F32144, F32106) classe DC1, DC2 et DUME en « Modèle de document ».
 const PAGE_OFFICIELLE = 'https://www.economie.gouv.fr/daj/formulaires-declaration-du-candidat'
-const FORMULAIRES_OFFICIELS = new Set(['dc1_template', 'dc2_template', 'dc4', 'declaration_honneur'])
+const FORMULAIRES_OFFICIELS = new Set(['dc1_template', 'dc2_template', 'dc4_template', 'declaration_honneur'])
 
 /** La précision du serveur redit-elle le nom de la pièce (« DC1 — Lettre de candidature » sous « Lettre de candidature (DC1) ») ? */
 export function redit(precision: string, nom: string): boolean {

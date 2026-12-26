@@ -28,6 +28,8 @@ test('un type inconnu s\'affiche « Autre », jamais RC', () => {
 test('la liste déroulante contient le type courant et envoie des valeurs acceptées par le serveur', () => {
   const valeurs = optionsType('notice').map((o) => o.value)
   assert.ok(valeurs.includes('notice') && valeurs.includes('additif'))
+  // un fichier sans rapport avec la réponse doit pouvoir quitter « à classer »
+  assert.ok(valeurs.includes('avis') && valeurs.includes('information'))
   // anciennes chaînes « dpgf » / « acte_engagement » : refusées par la base (contrainte de type)
   assert.ok(!(valeurs as string[]).includes('dpgf'))
   assert.ok(!(valeurs as string[]).includes('acte_engagement'))

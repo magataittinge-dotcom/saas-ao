@@ -20,6 +20,7 @@ DCE_TEMPLATE_TYPES = [
     "dqe_template",
     "cadre_reponse",
     "attestation_visite_template",
+    "dc4_template",             # la déclaration de sous-traitance, souvent en annexe de l'acte d'engagement
 ]
 
 # Documents de référence du DCE — fournis par l'acheteur, jamais re-exportés.
@@ -33,7 +34,9 @@ DCE_REFERENCE_TYPES = [
     "pgc_sps",      # Plan Général de Coordination SPS
     "planning",     # planning prévisionnel / travaux / DCE / chantier
     "additif",      # additif, rectificatif, réponses aux questions : publié pendant la consultation (services/additifs.py)
-    "autre",
+    "avis",         # l'avis de publicité (AAPC) : ce qu'en dit le règlement, en plus court
+    "information",  # le reste, connu : liste des pièces, liste des lots
+    "autre",        # à classer par le client
 ]
 
 PROJECT_DOC_TYPES = DCE_REFERENCE_TYPES + DCE_TEMPLATE_TYPES
@@ -54,6 +57,8 @@ PIECES_REUNIES = {TYPE_CCP: ("ccap", "cctp"), TYPE_REUNIES: ("rc", "ccap", "cctp
 TYPES_GRILLES_DE_PRIX = frozenset({TYPE_DPGF, "bpu_template", "dqe_template"})
 # Pièces lues dès la première phase d'extraction, quelle que soit leur taille.
 TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF, *PIECES_REUNIES})
+# Dessinées, à remplir à la main ou pour information : l'analyse ne les lit pas, une image sans texte y suffit.
+TYPES_SANS_TEXTE = frozenset({"plan", "planning", "avis", "information", "dc1_template", "dc2_template", "dc4_template", "attestation_visite_template"})
 
 
 def types_portant(*pieces: str) -> tuple[str, ...]:

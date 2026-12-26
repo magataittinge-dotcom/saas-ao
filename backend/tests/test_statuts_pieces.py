@@ -42,7 +42,7 @@ def test_pieces_demandees_si_concerne(extrait):
 
 def test_dc4_est_si_concerne_par_nature():
     from services.ai.checklist_matcher import lire_obligation
-    assert lire_obligation(_Item("dc4", "Un DC4 par sous-traitant.")) == "si_concerne"
+    assert lire_obligation(_Item("dc4_template", "Un DC4 par sous-traitant.")) == "si_concerne"
 
 
 @pytest.mark.parametrize("extrait", [
@@ -101,7 +101,7 @@ def test_la_checklist_expose_obligation_phase_et_fin_de_validite(client, db_sess
                             file_name="urssaf.pdf", file_url="/uploads/o/urssaf.pdf"))
     for id_, type_, extrait, lie, statut in (
         ("l-urssaf", "urssaf", None, "d-urssaf", "expire"),
-        ("l-dc4", "dc4", "Un DC4 par sous-traitant.", None, "manquant"),
+        ("l-dc4", "dc4_template", "Un DC4 par sous-traitant.", None, "manquant"),
         ("l-kbis", "kbis", "L'attributaire produit l'extrait Kbis avant la notification.", None, "manquant"),
     ):
         db_session.add(ChecklistItem(
@@ -126,7 +126,7 @@ def test_l_export_porte_aussi_obligation_phase_et_fin_de_validite(client, db_ses
     db_session.add(ChecklistItem(id="e-urssaf", project_id="proj-statuts-exp", document_type_required="urssaf",
                                  source_kind="vault", document_group="fournir", status="expire",
                                  linked_document_id="d-urssaf2"))
-    db_session.add(ChecklistItem(id="e-dc4", project_id="proj-statuts-exp", document_type_required="dc4",
+    db_session.add(ChecklistItem(id="e-dc4", project_id="proj-statuts-exp", document_type_required="dc4_template",
                                  source_kind="dce_template", document_group="completer", status="manquant"))
     db_session.commit()
     detail = client.get("/api/projects/proj-statuts-exp/export/detail").json()

@@ -57,7 +57,7 @@ def _choix_de_l_utilisateur(client, db):
     l = _lignes(db)
     assert l["urssaf"].linked_document_id == "urssaf_retiree"     # choix automatique : la plus lointaine
     client.put(f"/api/projects/{PID}/checklist/{l['urssaf'].id}/link", json={"document_id": "urssaf_choisie"})
-    client.patch(f"/api/projects/{PID}/checklist/{l['dc4'].id}", json={"status": "non_applicable"})
+    client.patch(f"/api/projects/{PID}/checklist/{l['dc4_template'].id}", json={"status": "non_applicable"})
     client.patch(f"/api/projects/{PID}/checklist/{l['acte_engagement_template'].id}",
                  json={"signature_confirmed": True})
     # trame déposée et contrôlée : la DPGF remplie a des lignes sans prix
@@ -76,7 +76,7 @@ def test_actualiser_garde_tous_les_choix_et_le_score(client, db_session, test_or
     _generer(client)
     l = _lignes(db_session)
     assert l["urssaf"].linked_document_id == "urssaf_choisie"
-    assert l["dc4"].status == "non_applicable"
+    assert l["dc4_template"].status == "non_applicable"
     assert l["acte_engagement_template"].signature_confirmed is True
     assert l["dpgf_template"].completed_project_doc_id == "dpgf-remplie"
     assert l["dpgf_template"].status == "warning"

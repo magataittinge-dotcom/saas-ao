@@ -69,7 +69,7 @@ def dossier(db_session, test_org, uploads):
         _ligne(db, f"l-{type_}", type_)
     _formulaire(db, "l-dc1", "dc1_template", "present", rc="Le DC1 daté et signé.")
     _formulaire(db, "l-dc2", "dc2_template", "warning")
-    _formulaire(db, "l-dc4", "dc4", "manquant", depose=False)
+    _formulaire(db, "l-dc4", "dc4_template", "manquant", depose=False)
     _formulaire(db, "l-dpgf", "dpgf_template", "manquant", groupe="workflow", depose=False)
     db.add(ChecklistItem(id="l-memoire", project_id=PID, document_type_required="memoire", source_kind="vault", document_group="synorix",
                          status="non_applicable", details="Mémoire technique"))

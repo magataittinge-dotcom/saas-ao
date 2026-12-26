@@ -86,6 +86,12 @@ def test_dans_votre_profil_ou_a_confirmer():
     assert par["sst"]["lien"] == "/company?rubrique=moyens"
 
 
+def test_l_aipr_declaree_dans_les_habilitations_est_dans_le_profil():
+    profil = Profil(habilitations=[{"type": "aipr", "nombre": 2, "libelle": None, "valide_jusqu": "2028-01-31"}], qualifications=[], certifications_equipe=[])
+    [ligne] = equipe_face_au_dossier([_e("e3", "Le personnel est titulaire de l'AIPR.")], profil, AUJOURDHUI)
+    assert (ligne["statut"], ligne["profil"]) == (DANS_PROFIL, "2 personnes déclarées (AIPR)")
+
+
 def test_une_recommandation_caces_non_declaree_est_a_confirmer():
     lignes = equipe_face_au_dossier([_e("e7", "Grutier titulaire du CACES R490.")], PROFIL, AUJOURDHUI)
     assert lignes[0]["statut"] == A_CONFIRMER and "R490" in lignes[0]["detail"]

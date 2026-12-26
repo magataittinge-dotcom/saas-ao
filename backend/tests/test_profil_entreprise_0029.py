@@ -173,6 +173,7 @@ PROFIL_OK = {
     "effectifs_par_categorie": [{"categorie": "encadrement", "specialite": None, "effectif": 2},
                                 {"categorie": "ouvrier", "specialite": "maçons", "effectif": 6}],
     "habilitations": [{"type": "sst", "libelle": None, "nombre": 3, "valide_jusqu": "2027-06-30"},
+                      {"type": "aipr", "libelle": None, "nombre": 2, "valide_jusqu": "2028-01-31"},
                       {"type": "autre", "libelle": "Nacelle", "nombre": 2, "valide_jusqu": None}],
     "materiel_liste": [{"quantite": 4, "designation": "Échafaudage de façade", "unite": None, "famille": "Accès"}],
     "vehicules_liste": [{"quantite": 3, "designation": "Fourgon", "unite": None, "famille": None}],

@@ -44,7 +44,8 @@ _CORRIGEABLES = {**{champ: nom for champ, nom, _ in _TEXTES}, **_MOYENS, "nom": 
 _CATEGORIES = {"encadrement": "encadrement", "chef_equipe": "chefs d'équipe", "ouvrier": "ouvriers et compagnons",
                "administratif": "administratif", "apprenti": "apprentis"}
 _HABILITATIONS = {"sst": "sauveteurs secouristes du travail (SST)", "caces": "CACES", "habilitation_electrique": "habilitation électrique",
-                  "amiante_ss3": "amiante sous-section 3", "amiante_ss4": "amiante sous-section 4", "travail_hauteur": "travail en hauteur"}
+                  "amiante_ss3": "amiante sous-section 3", "amiante_ss4": "amiante sous-section 4", "travail_hauteur": "travail en hauteur",
+                  "aipr": "intervention à proximité des réseaux (AIPR)"}
 _ROLES = {"sous_traitance": "en sous-traitance", "cotraitance": "en groupement"}
 
 

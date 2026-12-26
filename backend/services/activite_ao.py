@@ -19,10 +19,14 @@ LOTS = "detecting_lots"
 ANALYSE, REDACTION = "analyzing", "generating"
 EN_COURS = (*DEPOT, LOTS, ANALYSE, REDACTION)
 _TRAVAUX = {ANALYSE: ("Une analyse", "lancer l’analyse"), REDACTION: ("Une rédaction", "lancer la rédaction")}
+_EN_PREPARATION = {**dict.fromkeys(DEPOT, ("ouvre encore les pièces", "elles seront lues")), LOTS: ("cherche encore les lots", "ils seront trouvés")}
 
 
 def msg_occupe(en_cours: str, suite: str) -> str:
     """« Une analyse est en cours pour cet appel d’offres. Vous pourrez lancer la rédaction dès qu’elle sera finie. »"""
+    if en_cours in _EN_PREPARATION:
+        fait, fini = _EN_PREPARATION[en_cours]
+        return f"Synorix {fait} de cet appel d’offres. Vous pourrez {suite} dès qu’{fini}."
     return f"{_TRAVAUX[en_cours][0]} est en cours pour cet appel d’offres. Vous pourrez {suite} dès qu’elle sera finie."
 
 
@@ -38,13 +42,14 @@ def prendre(db: Session, project_id: str, activite: str, **valeurs) -> bool:
 
 def reserver(db: Session, project: Project, travail: str, lots: list | None = None, detail: str = "") -> None:
     """Le créneau d'une analyse ou d'une rédaction de ces lots, à défaut du lot ouvert : un seul travail à la fois par appel
-    d'offres, 409 sinon. Sans commit : l'appelant range ou décompte le reste dans la même transaction, sans appel réseau entre
+    d'offres, jamais sur un dossier dont les pièces s'ouvrent ou dont les lots se cherchent encore (le lot y serait lu sans son nom),
+    409 sinon. Sans commit : l'appelant range ou décompte le reste dans la même transaction, sans appel réseau entre
     les deux. Le projet est relu sous le verrou de sa ligne : un autre lot a pu s'ouvrir, ou l'appel d'offres se clore, depuis le
     début de la demande."""
     pris = db.execute(
         update(Project)
         .where(Project.id == project.id,
-               or_(Project.processing_status.is_(None), Project.processing_status.not_in((ANALYSE, REDACTION))))
+               or_(Project.processing_status.is_(None), Project.processing_status.not_in(EN_COURS)))
         .values(processing_status=travail, processing_detail=detail)).rowcount
     if not pris:
         db.rollback()
@@ -52,7 +57,7 @@ def reserver(db: Session, project: Project, travail: str, lots: list | None = No
     if not pris:
         en_cours, (nom, suite) = project.processing_status, _TRAVAUX[travail]
         raise HTTPException(status_code=409, detail=(
-            msg_occupe(en_cours, suite) if en_cours in _TRAVAUX and en_cours != travail else
+            msg_occupe(en_cours, suite) if en_cours in EN_COURS and en_cours != travail else
             f"{nom} est déjà en cours pour cet appel d’offres."))
     try:
         ensure_relaunchable(project)

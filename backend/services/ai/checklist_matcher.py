@@ -172,7 +172,7 @@ def signature_requise(item) -> bool:
 # ancré mot pour mot), jamais de la phrase reformulée. Sources : DC4 « un par sous-traitant » (service-public F32144) → pièce
 # « si concerné » par nature. Prudence : un doute reste « obligatoire » et « au
 # dépôt » (mieux vaut une pièce de trop à joindre qu'une pièce oubliée).
-SI_CONCERNE_TYPES = {"dc4"}
+SI_CONCERNE_TYPES = {"dc4_template"}
 _SI_CONCERNE = re.compile(
     r"\ble cas echeant\b|\bsi applicable\b|\bs'il y a lieu\b|\bsi necessaire\b"
     r"|\ben cas de (?:groupement|sous-traitance|cotraitance|co-traitance)\b"

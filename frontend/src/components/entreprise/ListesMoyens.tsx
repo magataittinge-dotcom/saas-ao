@@ -83,7 +83,7 @@ type Habilitations = LigneHabilitation[]
 const AUTRES: { type: TypeHabilitation; libelle: string }[] = [
   { type: 'caces', libelle: 'CACES' }, { type: 'habilitation_electrique', libelle: 'Habilitation électrique' },
   { type: 'amiante_ss3', libelle: 'Amiante sous-section 3' }, { type: 'amiante_ss4', libelle: 'Amiante sous-section 4' },
-  { type: 'travail_hauteur', libelle: 'Travail en hauteur' }, { type: 'autre', libelle: 'Autre' },
+  { type: 'travail_hauteur', libelle: 'Travail en hauteur' }, { type: 'aipr', libelle: 'Travaux près des réseaux (AIPR)' }, { type: 'autre', libelle: 'Autre' },
 ]
 
 export function HabilitationSst({ valeur, onChange }: { valeur: Habilitations; onChange: (h: Habilitations) => void }) {

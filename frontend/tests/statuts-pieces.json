@@ -4,7 +4,7 @@
   { "cas": "rien n'est joint, pièce facultative", "code": "facultatif",
     "ligne": { "source_in_rc": "Une attestation de visite, facultative, peut être jointe." }, "lue": { "obligation": "facultatif" } },
   { "cas": "rien n'est joint, un formulaire par sous-traitant", "code": "si-concerne",
-    "ligne": { "document_type_required": "dc4", "source_kind": "dce_template", "document_group": "completer" }, "lue": { "obligation": "si_concerne" } },
+    "ligne": { "document_type_required": "dc4_template", "source_kind": "dce_template", "document_group": "completer" }, "lue": { "obligation": "si_concerne" } },
   { "cas": "rien n'est joint, pièce de l'attributaire", "code": "attribution",
     "ligne": { "source_in_rc": "L'attributaire fournit son attestation de vigilance avant la notification." }, "lue": { "phase": "attribution" } },
   { "cas": "non concerné, même avec sa pièce", "code": "non-concerne",

@@ -40,7 +40,10 @@ _SIGLES = (("rc", r"lettre (?:de )?consultation"), (TYPE_CCP, rf"ccp|ccatp|{CAHI
                     r"|notice (?:descriptive|technique) (?:des |du )(?:travaux|ouvrages|lots?)"), (TYPE_AE, r"attri ?1|ae valant"))
 # « autre » : une pièce qu'aucun type ne nomme, et qui parle des autres
 _AUTRES = (
-    ("autre", r"(?:avis de?|aapc)(?!.* valant )|dc ?4|declaration de sous traitance|rapport (?:d analyse|de presentation)|proces verbal"
+    ("avis", r"(?:avis de?|aapc)(?!.* valant )"),
+    ("dc4_template", r"dc ?4|declaration de sous traitance"),
+    ("information", r"(?:bordereau|liste|nomenclature|sommaire) (?:des |du |de )(?:pieces|documents|plans|lots|dossier)(?! (?:a|pour|justificatives|exigees|demandees) )"),
+    ("autre", r"rapport (?:d analyse|de presentation)|proces verbal"
               r"|(?:bordereau|liste|nomenclature|sommaire) (?:des |du |de )(?!prix |questions )\w+"
               # L'entreprise, ses fournisseurs
               r"|devis(?! (?:descriptif|quantitatif|estimatif))|facture|contrat de sous traitance|conditions generales|avis technique"
@@ -237,7 +240,7 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
         return reunion([piece for piece in _clauses(pages, type_) if piece != TYPE_AE])
 
     annonce = _annonce(pages[0][:_TETE_DE_GARDE], est_un_word(nom))
-    if annonce in ("autre", TYPE_ADDITIF):
+    if annonce in ("autre", "avis", "dc4_template", "information", TYPE_ADDITIF):
         return annonce if type_ == "autre" else type_
     vues = _clauses(pages)
     sures = [piece for piece, rang in vues.items() if rang == 2]

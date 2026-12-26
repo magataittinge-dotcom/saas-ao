@@ -147,7 +147,7 @@ test('le rendu pose les classes sémantiques, sans mot négatif', () => {
       items={[
         ligne({ id: 'a' }),
         ligne({ id: 'b', details: 'Extrait Kbis', document_type_required: 'kbis', jointe: true, piece_nom: 'kbis.pdf', valable_jusqu_au: '2027-03-01', status: 'present' }),
-        ligne({ id: 'c', details: 'Attestation du sous-traitant', document_type_required: 'dc4', obligation: 'si_concerne', source_in_rc: 'Le cas échéant, une attestation par sous-traitant.' }),
+        ligne({ id: 'c', details: 'Attestation du sous-traitant', document_type_required: 'dc4_template', obligation: 'si_concerne', source_in_rc: 'Le cas échéant, une attestation par sous-traitant.' }),
       ]}
       onPickFromVault={() => {}} onOpenVault={() => {}}
     />,

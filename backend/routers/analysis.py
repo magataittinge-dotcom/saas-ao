@@ -130,6 +130,11 @@ def _preparer_textes(project, project_id: str, payload, db: Session) -> tuple:
 
     if not all_docs:
         raise HTTPException(status_code=400, detail="Aucun document déposé pour ce projet")
+    en_cours = project.processing_status
+    if en_cours in activite_ao.DEPOT or any(d.extracted_text is None for d in all_docs):
+        en_cours = activite_ao.DEPOT[0]         # une pièce lue après le départ de l'analyse n'y serait pas
+    if en_cours in (*activite_ao.DEPOT, activite_ao.LOTS):
+        raise HTTPException(status_code=409, detail=activite_ao.msg_occupe(en_cours, "lancer l’analyse"))
 
     lot_ids = (payload.lots if payload and payload.lots else None) or [project.selected_lot or "all"]
     inconnus = _lots_inconnus(project, lot_ids) if payload and payload.lots else []

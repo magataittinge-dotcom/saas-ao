@@ -96,7 +96,7 @@ def base(monkeypatch, tmp_path):
                                    extracted_text="Règlement de la consultation inventé. " * 60) for pid in (PID, AUTRE)])
         s.add(MemoireTechnique(project_id=PID, content_json={
             "preambule": "P", "partie_a": {"implantation": "Texte"}, "partie_b": {}, "partie_c": {}}))
-        s.add(ProjectDocument(id="dc1", project_id=PID, type="dc1_template", file_url="/uploads/dc1.pdf", file_name="DC1.pdf"))
+        s.add(ProjectDocument(id="dc1", project_id=PID, type="dc1_template", file_url="/uploads/dc1.pdf", file_name="DC1.pdf", extracted_text=""))
         s.flush()
         s.add(ChecklistItem(id="ligne-dc1", project_id=PID, document_type_required="dc1", source_kind="dce_template",
                             template_project_doc_id="dc1", status="manquant"))

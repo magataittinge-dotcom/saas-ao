@@ -69,7 +69,7 @@ _LIBELLES_CATEGORIE = {
 }
 _LIBELLES_HABILITATION = {
     "sst": "SST", "caces": "CACES", "habilitation_electrique": "Habilitation électrique",
-    "amiante_ss3": "Amiante SS3", "amiante_ss4": "Amiante SS4", "travail_hauteur": "Travail en hauteur",
+    "amiante_ss3": "Amiante SS3", "amiante_ss4": "Amiante SS4", "travail_hauteur": "Travail en hauteur", "aipr": "AIPR",
 }
 _MOIS = ("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre",
          "novembre", "decembre")

@@ -321,9 +321,10 @@ export interface Project {
 
 /** Les types que le serveur sait poser (PROJECT_DOC_TYPES, backend/models/project.py ; tests/types-pieces.test.ts compare). */
 export type ProjectDocumentType =
-  | 'rc' | 'cctp' | 'ccap' | 'ccp' | 'pieces_reunies' | 'additif' | 'plan' | 'diagnostic' | 'notice' | 'dt' | 'pgc_sps' | 'planning' | 'autre'
+  | 'rc' | 'cctp' | 'ccap' | 'ccp' | 'pieces_reunies' | 'additif' | 'plan' | 'diagnostic' | 'notice' | 'dt' | 'pgc_sps' | 'planning'
+  | 'avis' | 'information' | 'autre'
   | 'dc1_template' | 'dc2_template' | 'acte_engagement_template' | 'dpgf_template' | 'bpu_template' | 'dqe_template'
-  | 'cadre_reponse' | 'attestation_visite_template'
+  | 'cadre_reponse' | 'attestation_visite_template' | 'dc4_template'
 
 export interface ProjectDocument {
   id: string
@@ -531,7 +532,7 @@ export interface CAEntry {
 export type CategorieEffectif = 'encadrement' | 'chef_equipe' | 'ouvrier' | 'administratif' | 'apprenti'
 export interface LigneEffectif { categorie: CategorieEffectif; specialite?: string | null; effectif: number }
 
-export type TypeHabilitation = 'sst' | 'caces' | 'habilitation_electrique' | 'amiante_ss3' | 'amiante_ss4' | 'travail_hauteur' | 'autre'
+export type TypeHabilitation = 'sst' | 'caces' | 'habilitation_electrique' | 'amiante_ss3' | 'amiante_ss4' | 'travail_hauteur' | 'aipr' | 'autre'
 export interface LigneHabilitation { type: TypeHabilitation; libelle?: string | null; nombre: number; valide_jusqu?: string | null }
 
 /** Une ligne de matériel ou de véhicules. */

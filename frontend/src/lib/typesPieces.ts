@@ -19,12 +19,15 @@ const LIBELLES: Record<ProjectDocumentType, string> = {
   dt: 'Réseaux (concessionnaires)',
   pgc_sps: 'Coordination sécurité (PGC SPS)',
   planning: 'Planning',
+  avis: 'Avis de publicité',
+  information: 'Pour information',
   autre: 'Autre',
   // posés par Synorix, jamais choisis à la main
   dc1_template: 'Lettre de candidature (DC1)',
   dc2_template: 'Déclaration du candidat (DC2)',
   cadre_reponse: 'Cadre de réponse',
   attestation_visite_template: 'Attestation de visite',
+  dc4_template: 'Déclaration de sous-traitance (DC4)',
 }
 
 /** Les fichiers qui en réunissent plusieurs, et lesquelles (PIECES_REUNIES, backend/models/project.py). */
@@ -42,7 +45,7 @@ const ALIAS: Record<string, ProjectDocumentType> = {
 // Types proposés dans la liste déroulante (ordre d'affichage).
 const CHOISISSABLES: readonly ProjectDocumentType[] = [
   'rc', 'cctp', 'ccap', 'ccp', 'pieces_reunies', 'additif', 'acte_engagement_template', 'dpgf_template', 'bpu_template', 'dqe_template',
-  'plan', 'notice', 'diagnostic', 'dt', 'pgc_sps', 'planning', 'autre',
+  'plan', 'notice', 'diagnostic', 'dt', 'pgc_sps', 'planning', 'avis', 'information', 'autre',
 ]
 
 /** Le type tel que la base le connaît ; null : Synorix ne le connaît pas. */
