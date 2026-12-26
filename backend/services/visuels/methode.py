@@ -24,7 +24,7 @@ _SUJET = re.compile(
     r"^(?:(?:notre|nos|les?|la|un|deux|trois|quatre|cinq)\s|l['’])?(?:lecture|compréhension|analyse|enjeux?|contexte|contraintes?|présentation|principes?"
     r"|objectifs?|organisation|moyens|matériels?|matériaux|normes?|références?|(?:auto)?-?contrôles?|points? (?:d['’]arrêt|singuliers?|de vigilance|d['’]attention)"
     r"|synthèse|qualité|sécurité|déchets|environnement|nuisances|hygiène|interfaces?|coordination|coactivité|engagements?|garanties?|délais?|planning"
-    r"|calendrier|effectifs?|conclusion|gestion)\b", re.IGNORECASE)
+    r"|calendrier|effectifs?|conclusion|gestion|remarques?|observations?)\b", re.IGNORECASE)
 _EN_GRAS, _NUMEROTEE = 7, 8            # après les six rangs de titres Markdown
 
 

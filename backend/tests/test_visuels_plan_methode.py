@@ -53,6 +53,7 @@ def test_etapes_tirees_des_sous_titres_dans_l_ordre():
     # le mémoire de l'essai du 25/12 : « Implantation, terrassements… » puis « Implantation » faisaient deux étapes, et « Contrôles » une onzième
     ("### Notre lecture de l'opération\n### Implantation et fondations\n**Implantation**\n**Fouilles**\n### Dallages\n### Élévations\n### Planchers\n### Contrôles et points d'arrêt",
      ["Implantation et fondations", "Dallages", "Élévations", "Planchers"]),
+    ("### Dépose\n### Pose\n### Finitions\n### Nos remarques sur le marché\n", ["Dépose", "Pose", "Finitions"]),
     # celles qui se disent des étapes suffisent, quel que soit leur rang
     ("### 0. Trois enjeux du chantier\n### Étape 1. Préparation\n**Phase 2 : Contrôles des supports**\n### Étape 3 : Pose\n### Synthèse", ["Préparation", "Contrôles des supports", "Pose"]),
     ("Étape 1 : Dépose\nÉtape 2 : Pose\n### Dépose\n### Pose\n### Finitions", ["Dépose", "Pose", "Finitions"]),
