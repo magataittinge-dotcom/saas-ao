@@ -46,13 +46,13 @@ def test_chaque_piece_vient_a_sa_place_le_cctp_du_lot_d_abord_et_en_entier():
         _piece("RC.pdf", "rc", "r" * 30_000), _piece("CCTP commun.pdf", "cctp", "Prescriptions communes à tous les lots."),
         _piece("CCTP lot 02.pdf", "cctp", "c" * 120_000), _piece("CCTP lot 03.pdf", "cctp", "Enduit de façade."),
         _piece("Cadre de mémoire.docx", "cadre_reponse", "1. Moyens humains"), _piece("AE.pdf", "acte_engagement_template", "Délai : 9 mois."),
-        _piece("Charte chantier propre.pdf", "autre", "Bennes de tri."), _piece("Additif n°1.pdf", "additif", "Le béton est bas carbone."),
+        _piece("Charte chantier propre.pdf", "autre", "Bennes de tri."), _piece("Visuels du projet.pdf", "information", "Bardage bois."), _piece("Additif n°1.pdf", "additif", "Le béton est bas carbone."),
     ]
     texte = _lire(pieces, ouvrages="Ouvrages du tableau de prix")
     assert _titres(texte)[1:] == [
         "CADRE DE MÉMOIRE DE L'ACHETEUR — Cadre de mémoire.docx", "CCTP — CCTP lot 02.pdf", "CCTP — CCTP commun.pdf",
         "RÈGLEMENT DE LA CONSULTATION — RC.pdf", "PLANNING DE L'ACHETEUR — Planning.pdf", "ÉTUDE DE SOL — Etude G2 AVP.pdf", "RAPPORT — RICT.pdf",
-        "ACTE D'ENGAGEMENT — AE.pdf", "CCAP — CCAP.pdf", "DOCUMENT — Charte chantier propre.pdf",
+        "ACTE D'ENGAGEMENT — AE.pdf", "CCAP — CCAP.pdf", "DOCUMENT — Charte chantier propre.pdf", "DOCUMENT — Visuels du projet.pdf",
         "TEXTE RELEVÉ SUR UN PLAN, SANS LE DESSIN — Plan structure.pdf"]
     assert _titres(texte)[0].startswith("ADDITIF DE L'ACHETEUR — Additif n°1.pdf")
     assert "c" * 120_000 in texte and "r" * 30_000 in texte and "Enduit de façade" not in texte and "N'AS PAS" not in texte
@@ -81,7 +81,8 @@ def test_une_piece_que_la_redaction_n_a_pas_est_nommee():
 
 
 @pytest.mark.parametrize("nom,type_", [
-    ("Liste des lots + Estimation.pdf", "autre"), ("Budget prévisionnel.pdf", "autre"), ("DC1.docx", "dc1_template"), ("DPGF.pdf", "dpgf_template"),
+    ("Liste des lots + Estimation.pdf", "autre"), ("Liste des lots + Estimation.pdf", "information"), ("AAPC.pdf", "avis"), ("DC4.pdf", "dc4_template"),
+    ("Budget prévisionnel.pdf", "autre"), ("DC1.docx", "dc1_template"), ("DPGF.pdf", "dpgf_template"),
     ("BPU.pdf", "bpu_template"), ("Attestation de visite.docx", "attestation_visite_template")])
 def test_ni_prix_ni_formulaire_et_rien_n_en_est_dit(nom, type_):
     assert _lire([_piece(nom, type_, "Lot 02 Gros œuvre 73 000,00 € " * 20)]) == ""

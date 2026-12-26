@@ -73,12 +73,12 @@ def test_les_dessins_choisis_a_l_etape_rediger_prennent_leur_place(client, db_se
     db_session.commit()
     sans = _lancer_la_generation(client, monkeypatch)["longueur"]
     test_org.address = "12 rue des Tilleuls, 49000 Clairval"                            # la carte de situation
-    db_session.add(MemoireConfig(organization_id=test_org.id, materiel="Échafaudages de pied\nNacelle\nPonceuses", vehicules="Fourgon"))
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel=MATERIEL, vehicules="Fourgon"))
     db_session.commit()
     phases = [{"nom": "Installation", "duree_semaines": 1}, {"nom": "Ravalement", "duree_semaines": 9}]
     avec = _lancer_la_generation(client, monkeypatch, gantt_phases=phases, include_organigramme=True)["longueur"]
     assert avec.au_plus(avec.mots) < sans.au_plus(sans.mots) - 300
-    # sans matériel dans le profil de ce mémoire-là, ni son dessin ni le plan d'installation
+    # sans matériel dans le profil de ce mémoire-là, son dessin n'y est pas
     local = _lancer_la_generation(client, monkeypatch, gantt_phases=phases, include_organigramme=True,
                                   profile_overrides={"materiel": "", "vehicules": ""})["longueur"]
     assert local.au_plus(local.mots) > avec.au_plus(avec.mots) + 100
@@ -154,16 +154,17 @@ def test_aucune_connexion_n_est_tenue_pendant_que_l_ia_ecrit(client, db_session,
 
 # ── Les dessins laissés de côté ───────────────────────────────────────────────
 
+MATERIEL = "\n".join(f"{nom} n° {n}" for n in range(1, 7) for nom in ("Échafaudage de pied", "Nacelle", "Ponceuse"))
 ECRIT = {"preambule": "Préambule.", "partie_a": {"implantation": "Notre siège."}, "partie_b": {},
          "partie_c": {"materiels": "Nos matériels.", "effectifs": "Nos équipes."}}
 
 
 @pytest.fixture
 def memoire_illustre(db_session, test_org):
-    """Un mémoire qui porte la carte, le dessin des matériels et le plan d'installation ; rend de quoi en changer la limite."""
+    """Un mémoire qui porte la carte et le dessin des matériels ; rend de quoi en changer la limite."""
     _dossier(db_session, test_org.id, "Règlement.", contenu=ECRIT)
     test_org.address = "12 rue des Tilleuls, 49000 Clairval"
-    db_session.add(MemoireConfig(organization_id=test_org.id, materiel="Échafaudages de pied\nNacelle", vehicules="Fourgon"))
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel=MATERIEL, vehicules="Fourgon"))
     db_session.commit()
 
     def limiter_a(pages):
@@ -189,11 +190,11 @@ def test_le_word_ne_porte_pas_ce_que_l_ecran_dit_laisser_de_cote(client, db_sess
     cartes = []
     monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: cartes.append(a) or (None, None))
     vus = []
-    for pages in (30, 5, 3):
+    for pages in (30, 4, 3):
         memoire_illustre(pages)
         vus.append((_retires(client), _word(client).count("<w:drawing>"), len(cartes)))
-    # à cinq pages, la carte n'est même plus demandée à l'IGN
-    assert vus == [([], 2, 1), (["la carte"], 2, 1), (["la carte", "le dessin des matériels", "le plan d'installation"], 0, 1)]
+    # à quatre pages, la carte n'est même plus demandée à l'IGN
+    assert vus == [([], 1, 1), (["la carte"], 1, 1), (["la carte", "le dessin des matériels"], 0, 1)]
 
 
 def test_ce_que_le_memoire_n_aurait_pas_porte_ne_se_dit_pas_laisse_de_cote(client, db_session, memoire_illustre):

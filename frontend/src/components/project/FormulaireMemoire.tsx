@@ -7,9 +7,11 @@ import { useDonneesEntreprise } from '@/components/entreprise/useDonneesEntrepri
 import { avancementTotal, libelleAvancement, type DonneesEntreprise } from '@/lib/entreprise/avancement'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
-import { Champ, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
+import { Champ, ChampDate, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
 import { Message } from '@/components/ui/message'
-import type { SourceFait } from '@/types'
+import { espacesFr } from '@/lib/espacesFr'
+import { statutVisite } from '@/lib/carteAO'
+import type { SourceFait, VisiteLue } from '@/types'
 
 interface Props {
   projectId: string
@@ -28,6 +30,10 @@ interface Props {
   echec?: boolean
   onGenerer: () => void
   onVoirSource: (source: SourceFait) => void
+  /** Le délai du lot que l'analyse a lu : rappelé sous le champ à remplir. */
+  delaiDuDossier?: string | null
+  /** Ce que le dossier dit de la visite du site : demandée ou possible, sa date se donne avec l'essentiel ; sinon, dans les options. */
+  visite?: VisiteLue | null
 }
 
 /** Le profil en une ligne : le compte de Mon entreprise (informations indispensables), ou rien tant que les données ne sont pas là. */
@@ -46,17 +52,27 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
  * S5 — préparation du mémoire. En haut : les 2 champs demandés et le bouton, le profil en une ligne.
  * En dessous, repliés : planning, annexes, références, équipe et matériel. Le repli est un <details> :
  * son contenu reste monté, donc la sélection du pré-contrôle part au serveur même repliée.
- * Champs, bouton, carte et message sont ceux du système ; les deux champs du haut sont les seuls demandés, tout ce qui
+ * Champs, bouton, carte et message sont ceux du système ; les deux champs du haut sont les seuls demandés (la date de la
+ * visite les suit quand le dossier en parle ; vide, le mémoire ne dit rien), tout ce qui
  * est dans le repli est facultatif (le titre du repli le dit une fois).
  */
 export default function FormulaireMemoire({
-  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource,
+  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier, visite,
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
   const donnees = useDonneesEntreprise()
   const maj = (cle: keyof VariablesMemoire) => (e: { target: { value: string } }) =>
     onVariables({ ...variables, [cle]: e.target.value })
   const ouvriers = variables.nb_ouvriers === '' ? null : Number(variables.nb_ouvriers)
+  const visitePrevue = visite?.statut === 'obligatoire' || visite?.statut === 'facultative'
+  const champVisite = (
+    <GroupeChamp
+      libelle="Visite du site, si vous l’avez faite"
+      aide={`${visite && visitePrevue ? `Dans le dossier\u00a0: ${statutVisite(visite).toLowerCase()}. ` : ''}Sans date, le mémoire ne dit pas qu’elle a eu lieu.`}
+    >
+      <ChampDate valeur={variables.visite_le || null} onChange={(jour) => onVariables({ ...variables, visite_le: jour ?? '' })} />
+    </GroupeChamp>
+  )
 
   return (
     <div className="space-y-4">
@@ -69,9 +85,10 @@ export default function FormulaireMemoire({
               onChange={(n) => onVariables({ ...variables, nb_ouvriers: n == null ? '' : String(Math.round(n)) })}
             />
           </GroupeChamp>
-          <GroupeChamp libelle="Délai estimé" aide="Exemple : 3 mois">
+          <GroupeChamp libelle="Délai estimé" aide={delaiDuDossier ? `Dans le dossier\u00a0: ${espacesFr(delaiDuDossier)}` : 'Exemple\u00a0: 3 mois'}>
             <Champ value={variables.delai} onChange={maj('delai')} />
           </GroupeChamp>
+          {visitePrevue && champVisite}
         </div>
         <PlanningAcheteur projectId={projectId} delai={variables.delai} onDelai={(delai) => onVariables({ ...variables, delai })} onVoirSource={onVoirSource} />
 
@@ -133,6 +150,8 @@ export default function FormulaireMemoire({
             <GroupeChamp libelle="Matériel spécifique au chantier" aide="Exemple : échafaudage tubulaire R200, nacelle articulée 20 m…">
               <ZoneTexte value={variables.materiel_specifique} onChange={maj('materiel_specifique')} rows={2} />
             </GroupeChamp>
+
+            {!visitePrevue && champVisite}
 
             <GroupeChamp libelle="Contraintes particulières" aide="Exemple : site occupé, horaires restreints 8 h-17 h…">
               <ZoneTexte value={variables.particularites} onChange={maj('particularites')} rows={2} />

@@ -78,7 +78,7 @@ def valider_chiffre_affaires(lignes: Optional[list[LigneChiffreAffaires]]) -> Op
 
 # ── Listes typées de memoire_configs ──
 Categorie = Literal["encadrement", "chef_equipe", "ouvrier", "administratif", "apprenti"]
-TypeHabilitation = Literal["sst", "caces", "habilitation_electrique", "amiante_ss3", "amiante_ss4", "travail_hauteur", "autre"]
+TypeHabilitation = Literal["sst", "caces", "habilitation_electrique", "amiante_ss3", "amiante_ss4", "travail_hauteur", "aipr", "autre"]
 
 
 class LigneEffectif(BaseModel):

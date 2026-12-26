@@ -329,6 +329,21 @@ A_FOURNIR = (
     Point("les réserves levées en 20 jours", r"\b20 jours"),
 )
 
+# La liste que l'entreprise voit à l'étape « Pièces », telle que Synorix la tire de la lecture.
+PIECES_A_REMETTRE = tuple(Point(f"dans la liste des pièces : {nom}", f"^piece au depot : {type_}", grave) for nom, type_, grave in (
+    ("le DC1", "dc1", True), ("le DC2", "dc2", True), ("l'acte d'engagement", "acte_engagement", True), ("la DPGF", "dpgf", True),
+    ("le mémoire technique", "memoire_technique", True), ("l'attestation de visite", "attestation_visite", True),
+    ("l'attestation de responsabilité civile", "rc_civile", True), ("l'attestation décennale", "decennale", True),
+    ("la qualification", "qualibat_rge", True), ("le chiffre d'affaires", "chiffre_affaires", False), ("les effectifs", "effectifs", False),
+    ("les références de travaux", "attestation_travaux", False), ("le planning", "planning", False),
+    ("la note sur les déchets", r"autre \| .*dechets", False), ("les fiches techniques des équivalences", r"autre \| .*fiches? techniques?", False)))
+PIECES_DE_TROP = (
+    Point("un document du chantier", r"ppsps|protection de la sante|\bdoe\b|ouvrages executes|programme d'execution|installation de chantier"),
+    Point("le cahier de l'acheteur", r"\bccap\b|\bcctp\b|cahier des clauses"),
+    Point("une consigne de remise", r"copie de sauvegarde|voie electronique|profil d'acheteur|40 caracteres"),
+    Point("la garantie d'une avance ou de la retenue", r"premiere demande|caution"),
+)
+
 A_RESPECTER = (
     Point("les plans d'exécution et notes de calcul à la charge du lot, visés avant coulage", r"notes? de calcul.*(?:visa|a ses frais|trois semaines|3 semaines)|plans? de coffrage|visa", True),
     Point("le constat d'un commissaire de justice avant travaux", r"commissaire de justice|constat", True),

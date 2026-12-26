@@ -132,6 +132,8 @@ def _line_to_item(line: ChecklistLine, project_id: str, position: Optional[int])
         source_page=line.source_page if excerpt else None,
         source_exigence_id=line.source_exigence_id if excerpt else None,
         rc_position=position,
+        quand=line.quand,
+        condition=line.si,
         lot=line.scope,
         document_group=line.group,
     )
@@ -348,7 +350,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     rows = (
         db.query(ComplianceItem)
         .filter(ComplianceItem.project_id == project_id,
-                ComplianceItem.category.in_(_CHECKLIST_CATEGORIES))
+                or_(ComplianceItem.category.in_(_CHECKLIST_CATEGORIES), ComplianceItem.piece.isnot(None)))
         .order_by(ComplianceItem.created_at)
         .all()
     )
@@ -399,7 +401,7 @@ def _par_lot_vise(exigences: list, lots: set[str], lots_detectes) -> list:
             rendues.append(e)
             continue
         rendues += [SimpleNamespace(id=e.id, lot=lot, exigence_text=e.exigence_text, source_excerpt=e.source_excerpt,
-                                    source_document=e.source_document, source_page=e.source_page)
+                                    source_document=e.source_document, source_page=e.source_page, piece=e.piece)
                     for lot, vaut in juges.items() if vaut(e.exigence_text, e.source_excerpt)]
     return rendues
 

@@ -18,7 +18,7 @@ from services.ai.memoire_appels import (
     FICHE, PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, avec_la_fiche, consigne_de_longueur)
 from .prompts import MEMOIRE_GENERATION_SYSTEM
 from services.skill_loader import load_skills_bundle, load_skill_reference
-from services import corps_metier
+from services import corps_metier, unites
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.ai.memoire_dossier import texte_du_dossier
 from services.ai.memoire_entreprise import chantier_dit, entreprise_dite, reference_dite
@@ -503,4 +503,4 @@ class MemoireGenerator:
         if reponse.arret == "max_tokens":
             meta["truncated"] = True
             print(f"[Memoire Generator] ⚠ Appel '{appel.segment}' TRONQUÉ (stop_reason=max_tokens) : à découper plus finement", flush=True)
-        return appel.lire(reponse.texte), meta
+        return {section: unites.ecrites(texte) for section, texte in appel.lire(reponse.texte).items()}, meta

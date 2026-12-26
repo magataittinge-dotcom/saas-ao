@@ -109,14 +109,19 @@ PREMIERES_PAGES = {
         Diagnostic amiante avant travaux""",
     "notice": "NOTICE DE SECURITE INCENDIE",
     "pgc_sps": "PLAN GENERAL DE COORDINATION|EN MATIERE DE SECURITE",
-    # Une liste, une phrase, une annexe, l'avis de publicité, une pièce de l'entreprise : rien de sûr
-    "autre": """BORDEREAU DES PIECES|1 Règlement de la consultation|2 Acte d'engagement|3 C.C.A.P.|4 C.C.T.P.
+    "avis": """Avis de marché|Identification de l'acheteur|Règlement de la consultation : sur le profil d'acheteur
+        AVIS D'APPEL PUBLIC A LA CONCURRENCE|Maître d'ouvrage|REGLEMENT DE LA CONSULTATION
+        Commune de Valfleury|AVIS d’ATTRIBUTION""",
+    "dc4_template": """Déclaration de sous-traitance|DC4|ACTE D'ENGAGEMENT
+        DC4 – Déclaration de sous-traitance Réfection du parvis Page : 1 / 6""",
+    "information": """BORDEREAU DES PIECES|1 Règlement de la consultation|2 Acte d'engagement|3 C.C.A.P.|4 C.C.T.P.
+        Extension de l'école|LISTE DES LOTS|1 Gros œuvre|2 Peinture""",
+    # Une liste, une phrase, une annexe, une pièce de l'entreprise : rien de sûr
+    "autre": """LISTE DES PIECES A FOURNIR|1 Règlement de la consultation signé|2 Acte d'engagement
         Dossier de consultation des entreprises|Règlement de la consultation|Acte d'engagement|CCAP|CCTP
         Pièces du dossier|- Règlement de la consultation|- plan de masse
         Liste des candidats|REGLEMENT DE LA CONSULTATION
         Sommaire|REGLEMENT DE LA CONSULTATION........3|ACTE D'ENGAGEMENT........12
-        Avis de marché|Identification de l'acheteur|Règlement de la consultation : sur le profil d'acheteur
-        AVIS D'APPEL PUBLIC A LA CONCURRENCE|Maître d'ouvrage|REGLEMENT DE LA CONSULTATION
         Objet : règlement de la consultation|Madame, Monsieur,
         Madame, Monsieur,|Veuillez trouver ci-joint le|règlement de la consultation de l'opération citée en objet.
         Le cahier des clauses administratives particulières est joint.
@@ -128,7 +133,6 @@ PREMIERES_PAGES = {
         CAHIER DES CHARGES BIM
         CAHIER DES CHARGES FONCTIONNEL DU SSI
         ANNEXE 3 AU CCTP|ETUDE THERMIQUE
-        Déclaration de sous-traitance|DC4|ACTE D'ENGAGEMENT
         REGLEMENT DE VOIRIE
         REGLEMENT INTERIEUR DU CHANTIER
         DELIBERATION DU CONSEIL MUNICIPAL

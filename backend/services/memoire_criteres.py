@@ -20,12 +20,13 @@ Un critère général sans détail (« Valeur technique ») se lit sur l'ensembl
 """
 from __future__ import annotations
 
+import hashlib
 import re
-import unicodedata
 from collections import Counter
 from typing import Any
 
 from services.structure_memoire import MODELE, chapitre_de, parties_suivies, texte_utile
+from services.sujets_memoire import _sans_accents, sujets
 
 PARTIES = tuple(MODELE)
 
@@ -37,15 +38,13 @@ _MOTS_VIDES = frozenset(
 # Mots d'usage courant : ils ne désignent aucune partie à eux seuls.
 _MOTS_COURANTS = frozenset(
     "mesure moyen valeur critere offre note technique ouvrage travaux chantier entreprise prestation "
-    "propose proposee global generale general".split()
+    "propose proposee global generale general execution principal principale".split()
 )
 
+# Deux mots de l'acheteur pour une même chose : « note établie suite à la reconnaissance du chantier », « visite sur site ».
+_MEMES = {"reconnaissance": "visite"}
+
 _PRIX = ("prix", "cout", "tarif", "financ", "chiffr", "montant", "budget", "redevance")
-
-
-def _sans_accents(texte: str) -> str:
-    t = (texte or "").lower().replace("œ", "oe").replace("æ", "ae").replace("’", "'")
-    return "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
 
 
 def _racine(mot: str) -> str:
@@ -62,7 +61,7 @@ def _mots(texte: str) -> list[str]:
     for brut in re.findall(r"[a-z0-9]+", _sans_accents(texte)):
         if len(brut) < 3 or brut in _MOTS_VIDES:
             continue
-        sortie.append(_racine(brut))
+        sortie.append(_racine(_MEMES.get(brut, brut)))
     return sortie
 
 
@@ -71,6 +70,11 @@ def _racines(*mots: str) -> frozenset[str]:
 
 
 _COURANTES = _racines(*_MOTS_COURANTS)
+
+# « Valeur technique appréciée au vu du mémoire justificatif » : ce que l'on juge et sur quelle pièce, pas de quoi parle le mémoire.
+_DE_JUGEMENT = _COURANTES | _racines("memoire reponse pertinence dossier document justificatif contenu candidat soumissionnaire marche appreciation")
+_DE_L_OFFRE = _racines("offre technique memoire reponse prestation dossier")
+_APPUI = re.compile(r"(?<=\w)\W+(?:au vu|au regard|sur (?:la )?base|a partir|d'apres|(?:appreci|jug|evalu)ee?s?|notees?)\b")
 
 # De quoi parle chaque sous-section du mémoire (clé = « partie.sous_section »).
 _THEMES: dict[str, frozenset[str]] = {k: _racines(v) for k, v in {
@@ -149,6 +153,15 @@ def _racines_precises(nom: str) -> frozenset[str]:
     return frozenset(r for r in _racines(nom) if r not in _COURANTES)
 
 
+def est_general(nom: str) -> bool:
+    """« Valeur technique », « Qualité de l'offre, jugée sur la base du mémoire » : noté sur tout le mémoire, aucune partie n'y répond seule."""
+    dit = _APPUI.split(_sans_accents(nom), maxsplit=1)[0]
+    mots, dits = _racines(dit), {s.principale for s in sujets(dit)}
+    if mots & _DE_L_OFFRE and dits <= {"partie_b.qualite_ouvrages"}:
+        mots, dits = mots - _racines("qualite"), set()
+    return not dits and mots <= _DE_JUGEMENT
+
+
 def _themes_du_memoire(contenu: Any) -> dict[str, frozenset[str]]:
     """La table de thèmes du modèle, complétée par les titres du plan suivi : une partie ajoutée ou renommée parle aussi de ce que dit
     son titre, la première d'un chapitre de l'acheteur, de ce que dit celui du chapitre. Dans l'ordre du document."""
@@ -164,6 +177,15 @@ def _themes_du_memoire(contenu: Any) -> dict[str, frozenset[str]]:
     return themes | {cle: theme for cle, theme in _THEMES.items() if cle not in themes}
 
 
+def _parties_des_chapitres(contenu: Any) -> dict[str, list[str]]:
+    """Les parties de chaque chapitre du plan suivi, par identifiant de chapitre."""
+    chapitres: dict[str, list[str]] = {}
+    for p in parties_suivies(contenu) or ():
+        if chapitre := chapitre_de(p):
+            chapitres.setdefault(chapitre["id"], []).append(f"{p['partie']}.{p['sous_cle']}")
+    return chapitres
+
+
 def _sections_du_sous_critere(racines: frozenset[str], comptes: dict[str, Counter],
                               themes: dict = _THEMES) -> list[str]:
     trouvees = []
@@ -177,6 +199,15 @@ def _sections_du_sous_critere(racines: frozenset[str], comptes: dict[str, Counte
         elif not communs and _couvre_par_le_texte(racines, c):
             trouvees.append(cle)
     return trouvees
+
+
+def id_du_critere(critere: str, nom: str) -> str:
+    """L'identifiant d'un sous-critère noté : le chapitre du mémoire qui lui répond porte le même."""
+    return "att_" + hashlib.sha1(f"note / {_plat(critere)} / {_plat(nom)}".encode(), usedforsecurity=False).hexdigest()[:10]
+
+
+def _plat(texte: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", _sans_accents(texte)))
 
 
 def _unites(criteres: Any) -> list[tuple[str, str, float | int | None]]:
@@ -199,6 +230,21 @@ def _unites(criteres: Any) -> list[tuple[str, str, float | int | None]]:
     return unites
 
 
+def unites_precises(criteres: Any) -> list[tuple[str, str, float | int | None]]:
+    """Celles auxquelles une partie du mémoire peut répondre."""
+    return [u for u in _unites(criteres) if not est_general(u[1])]
+
+
+def detailles(criteres: Any) -> bool:
+    """Les unités précises font l'essentiel de la note hors prix : elles suffisent à choisir les parties du mémoire. Pas devant « Valeur
+    technique 40 %, délai 10 % », où tout le mémoire compte."""
+    unites = _unites(criteres)
+    generales = [poids for _critere, nom, poids in unites if est_general(nom)]
+    if all(poids is not None for _critere, _nom, poids in unites):
+        return 3 * sum(generales) <= sum(poids for _critere, _nom, poids in unites)
+    return not generales
+
+
 def rattacher(contenu: Any, criteres_jugement: Any) -> dict:
     """Pour chaque sous-critère hors prix : les sous-sections du mémoire qui le traitent.
 
@@ -206,12 +252,15 @@ def rattacher(contenu: Any, criteres_jugement: Any) -> dict:
     "a_couvrir": [{critere, nom, poids}]}``. Un sous-critère général (aucun mot précis) n'est pas listé."""
     comptes = _comptes_par_section(contenu)
     themes = _themes_du_memoire(contenu)
+    du_chapitre = _parties_des_chapitres(contenu)
     resultat, a_couvrir = [], []
-    for critere, nom, poids in _unites(criteres_jugement):
+    for critere, nom, poids in unites_precises(criteres_jugement):
+        # le chapitre qui répond à ce sous-critère ; à défaut les parties qui ont ses mots, ou son sujet s'il n'a que des mots courants
+        siennes = du_chapitre.get(id_du_critere(critere, nom), ())
         racines = _racines_precises(nom)
-        if not racines:
-            continue
-        sections = _sections_du_sous_critere(racines, comptes, themes)
+        if not siennes and not racines:
+            siennes = [cle for s in sujets(nom) for cle in (*s.gardees, *s.jumelles)]
+        sections = [cle for cle in themes if cle in siennes and cle in comptes] or _sections_du_sous_critere(racines, comptes, themes)
         resultat.append({"critere": critere, "nom": nom, "poids": poids, "sections": sections,
                          "traite": bool(sections)})
         if not sections:

@@ -40,6 +40,10 @@ def _gardees(plan):
     ("Les références des fournisseurs correspondants", ["partie_a.fournisseurs"]),
     ("Références similaires", ["partie_a.references"]),
     ("Réception et levée des réserves", ["partie_c.gpa"]),
+    ("Procédés et moyens d'exécution envisagés", ["partie_c.methodologie", "partie_c.materiels"]),
+    ("Phasage des interventions", ["partie_c.methodologie"]),
+    ("Coordination inter-entreprises", ["partie_b.interlocuteur"]),
+    ("Bonne tenue et propreté du chantier", ["partie_b.dechets"]),
     ("Un dispositif de suivi connecté du chantier", []),
     ("Analyse des contraintes et difficultés du site occupé", []),
     ("Variantes", []),
@@ -193,20 +197,139 @@ def test_une_partie_se_range_dans_le_chapitre_du_meme_sujet_sinon_des_memes_mots
     assert [t for _c, t in chapitres["Contraintes du site occupé"]] == ["Contraintes du site occupé", "Plan de circulation des usagers du site"]
 
 
-def test_un_sous_critere_que_rien_ne_sert_garde_sa_partie_dans_le_chapitre_le_plus_proche():
-    criteres = [{"nom": "Valeur technique", "poids": 60, "sous_criteres": [
-        {"nom": "Gestion des déchets", "poids": 20}, {"nom": "Planning", "poids": 20}, {"nom": "Références", "poids": 20}]},
-        {"nom": "Prix des prestations", "poids": 40}]
-    avant = {cle for _t, parties in _gardees(pc.proposer([], _listes(REGLEMENT))) for cle, _titre in parties}
+def _notes(*sous, critere="Valeur technique"):
+    return [{"nom": critere, "poids": 60, "sous_criteres": [{"nom": nom, "poids": 10} for nom in sous]}, {"nom": "Prix des prestations", "poids": 40}]
+
+
+def test_un_sous_critere_que_la_liste_du_reglement_ne_dit_pas_a_son_chapitre():
+    criteres = _notes("Gestion des déchets", "Planning", "Références", "Un zorglub quantique")
+    avant = _gardees(pc.proposer([], _listes(REGLEMENT)))
     plan = pc.proposer(criteres, _listes(REGLEMENT))
-    chapitres = dict(_gardees(plan))
-    gardees = {cle for parties in chapitres.values() for cle, _titre in parties}
-    assert gardees - avant == {"partie_b.dechets", "partie_a.references"}               # « Planning » a déjà son chapitre
-    assert ("partie_a.references", "Références chantiers") in chapitres["Moyens humains affectés au chantier"]
+    chapitres = _gardees(plan)
+    assert chapitres[:3] == avant                                                        # « Planning » a déjà son chapitre
+    assert chapitres[3:] == [("Gestion des déchets", [("partie_b.dechets", "Gestion des déchets")]),
+                             ("Références", [("partie_a.references", "Références")]),
+                             ("Zorglub quantique", [("partie_c.ajout_1", "Zorglub quantique")])]
     assert pm.rattacher_criteres(plan, criteres)["a_couvrir"] == []
     # deux sous-critères que la même partie sert n'en gardent qu'une
-    deux = [{"nom": "Valeur", "sous_criteres": [{"nom": "Gestion des déchets"}, {"nom": "Recyclage des déchets"}]}]
-    assert {p["cle"] for p in pc.proposer(deux, _listes(REGLEMENT)) if not p["retiree"]} - avant == {"partie_b.dechets"}
+    deux = _gardees(pc.proposer(_notes("Gestion des déchets", "Recyclage des déchets"), _listes(REGLEMENT)))
+    assert deux[:3] == avant and [t for t, _p in deux[3:]] == ["Gestion des déchets"]
+
+
+def test_un_sous_critere_du_sujet_d_un_chapitre_y_garde_sa_partie():
+    """Les fournitures vont avec le chapitre du matériel : pas de chapitre de plus, et une seule partie pour les deux sous-critères."""
+    plan = _gardees(pc.proposer(_notes("Présentation des fournisseurs", "Rôle des sous-traitants"), _listes(
+        "Le mémoire technique comprendra :\n- les matériels et engins ;\n- la sécurité ;\n- le planning.\nArticle 7")))
+    assert [t for t, _p in plan] == ["Matériels et engins", "Sécurité", "Planning"]
+    assert [cle for cle, _t in plan[0][1]] == ["partie_c.materiels", "partie_a.fournisseurs"]
+
+
+def test_un_cadre_impose_ne_recoit_pas_de_chapitre_de_plus():
+    criteres = _notes("Gestion des déchets", "Un zorglub quantique", "Références")
+    cadre = "1. Moyens humains\n2. Méthodologie\n3. Planning\n"
+    plan = pc.proposer(criteres, _listes(cadre, cadre=True))
+    chapitres = dict(_gardees(plan))
+    assert list(chapitres) == ["Moyens humains", "Méthodologie", "Planning"]
+    assert ("partie_a.references", "Références chantiers") in chapitres["Moyens humains"]
+    assert ("partie_c.ajout_1", "Zorglub quantique") in chapitres["Méthodologie"]
+    assert pm.rattacher_criteres(plan, criteres)["a_couvrir"] == []
+    assert all(p["attendue"] is None for p in plan)                                      # aucune rubrique du cadre ne les demande
+
+
+# ── Sans cadre ni liste : un chapitre par sous-critère que le règlement note ──
+
+NOTES = ("Expériences et qualifications sur des opérations similaires", "Procédés et moyens d'exécution envisagés", "Constitution de l'équipe",
+         "Visite sur site", "Organisation du chantier - Phasage des interventions - Coordination inter-entreprises",
+         "Bonne tenue et propreté du chantier", "Hygiène, sécurité et environnement")
+A_JOINDRE = ("Au mémoire technique seront joints :\n- un programme d'exécution des ouvrages ;\n"
+             "- une note établie suite à la reconnaissance préalable du chantier ;\n- une note sur les mesures de sécurité.\nArticle 7")
+
+
+def test_un_chapitre_par_sous_critere_note_dans_l_ordre_du_reglement():
+    criteres = [*_notes(*NOTES), {"nom": "Délai d'exécution", "poids": 10}]
+    listes = [*_listes(A_JOINDRE), pc.liste_des_notes(criteres)]
+    assert pc.liste_du_plan(listes) is listes[-1]                                        # des documents à joindre ne font pas un plan
+    plan = pc.proposer(criteres, listes)
+    chapitres = _gardees(plan)
+    assert [t for t, _p in chapitres] == [*NOTES, "Délai d'exécution"]
+    cles = [[cle.split(".")[1] for cle, _t in parties] for _t, parties in chapitres]
+    assert cles == [["references", "roles_missions"], ["methodologie", "materiels"], ["organigramme", "effectifs"], ["ajout_1"],
+                    ["demarrage", "respect_planning", "interlocuteur"], ["dechets"], ["securite", "mesures_environnementales"], ["delai"]]
+    vue = pm.vue(plan, criteres, parties_des_listes(listes), None)
+    assert vue["a_couvrir"] == [] and vue["resume"]["sous_criteres_servis"] == 8
+    # chaque partie sert le sous-critère de son chapitre, que l'écran reconnaît à son identifiant
+    for p in vue["parties"]:
+        assert p["retiree"] or p["chapitre"]["id"] in {s["id"] for s in p["sous_criteres"]}, p["cle"]
+    # ce que le dossier joint au mémoire ne s'ajoute pas : ses sujets y sont
+    assert [p["titre"] for p in plan if ".ajout_" in p["cle"]] == ["Visite sur site"]
+    demandes = [c["demande"] for c in vue["chapitres"]]
+    assert [(d["libelle"], d["poids"], d["source"]["type"]) for d in demandes[:1]] == [(NOTES[0], 10, "critere")]
+    ailleurs = [a for p in vue["parties"] for a in p["attendues"] if a["id"] != p["chapitre"]["id"]]
+    assert ailleurs and all(a["source"].get("type") != "critere" for a in ailleurs)          # un sous-critère n'est dit que de son chapitre
+
+
+def test_ce_qui_donne_le_plan_du_plus_imperatif_au_moins():
+    notes, joints, annonce, cadre = (pc.liste_des_notes(_notes("Gestion des déchets", "Références", "Planning")), *_listes(A_JOINDRE),
+                                     *_listes(REGLEMENT), *_listes(CADRE, cadre=True))
+    autre_note = _listes("La note méthodologique précisera :\n- les moyens humains ;\n- la méthodologie ;\n- le planning.\nArticle 7")[0]
+    assert joints["jointes"] and not annonce["jointes"] and not autre_note["memoire"]
+    ordre = [cadre, annonce, autre_note, notes, joints]
+    for i, liste in enumerate(ordre):
+        assert pc.liste_du_plan(ordre[i:][::-1]) is liste
+
+
+@pytest.mark.parametrize("criteres, plan", [
+    (_notes("Gestion des déchets", "Références", "Planning"), True),
+    (_notes("Gestion des déchets", "Références"), False),                                 # deux chapitres ne font pas un plan
+    ([{"nom": n, "poids": 20} for n in ("Moyens humains", "Méthodologie", "Délai", "Prix")], False),       # rien n'est détaillé
+    ([*_notes("Gestion des déchets", "Références"), {"nom": "Délai d'exécution", "poids": 10}], True),
+    (_notes("Valeur de l'offre", "Note technique", "Qualité", "Références"), False),    # des mots trop généraux pour un chapitre
+    (_notes("Prix unitaires", "Coût global", "Références", "Planning"), False),
+    ([{"nom": "Valeur technique", "poids": 40}, *_notes("Déchets", "Nuisances", "Énergie", critere="Environnement")], False),     # le mémoire entier est noté
+    ([{"nom": "Valeur technique", "poids": 14}, *_notes("Déchets", "Nuisances", "Énergie", critere="Environnement")], True),
+    ([{"nom": "Valeur technique"}, *_notes("Déchets", "Nuisances", "Énergie", critere="Environnement")], False),
+    (None, False),
+])
+def test_quand_les_criteres_notes_font_le_plan(criteres, plan):
+    liste = pc.liste_des_notes(criteres)
+    assert liste["plan"] is plan and (pc.liste_du_plan([liste]) is liste) is plan
+
+
+def test_les_memes_mots_sous_deux_criteres_font_deux_chapitres():
+    criteres = _notes("Moyens humains", "Planning", critere="Valeur technique") + _notes("Moyens humains", "Déchets", critere="Environnement")
+    ids = [p["id"] for p in pc.liste_des_notes(criteres)["parties"]]
+    assert len(ids) == len(set(ids)) == 4 and ids == [p["id"] for p in pc.liste_des_notes(criteres)["parties"]]
+
+
+JUGEMENT = ("ARTICLE 4 – DELAI D'EXECUTION ........ 6\nLe délai d'exécution proposé est de 3 mois.\nLa visite sur site est conseillée.\n"
+            "Valeur technique : sur 45\n-\n Sous-critère n° 1 : Visite sur site (4 points)\n"
+            " Sous-critère n° 2 : Organisation du chantier - Cohérence et pertinence du phasage des \ninterventions – Coordination (6 points)\n"
+            " Sous-critère n° 3 : Note sur l'hygiène, la sécurité et l’environnement (5 points)\n1.4-Fiches techniques des matériaux 5\n"
+            "Délai d’exécution: sur 10 (note de 0 à 10)\nLe délai le plus court obtient 10 points.\nVisite sur site")
+
+
+@pytest.mark.parametrize("nom, extrait", [
+    ("Visite sur site", "Sous-critère n° 1 : Visite sur site (4 points)"),
+    ("Organisation du chantier - Phasage des interventions - Coordination",                     # abrégé, sur deux lignes
+     "Sous-critère n° 2 : Organisation du chantier - Cohérence et pertinence du phasage des\ninterventions – Coordination (6 points)"),
+    ("Hygiène, sécurité et environnement", "Sous-critère n° 3 : Note sur l'hygiène, la sécurité et l’environnement (5 points)"),
+    ("Fiches techniques des matériaux", "1.4-Fiches techniques des matériaux 5"),
+    ("Délai d'exécution", "Délai d’exécution: sur 10 (note de 0 à 10)"),                        # ni le sommaire, ni l'article
+    ("Fiches techniques des matériaux biosourcés", "1.4-Fiches techniques des matériaux 5"),   # trois mots sur quatre
+    ("Fiches techniques des enduits", ""),                                                     # deux sur trois : un autre critère
+    ("Gestion des déchets", ""),
+])
+def test_ou_le_reglement_note_un_sous_critere(nom, extrait):
+    textes = [{"texte": "Rien ici.\nVisite\n", "source": {"type": "champ", "document": "Additif.pdf", "page": None}},
+              {"texte": JUGEMENT, "source": {"type": "champ", "document": "RC.pdf", "page": None}}]
+    source = pc.liste_des_notes(_notes(nom), textes)["parties"][0]["source"]
+    assert source == {"type": "critere", "document": "RC.pdf" if extrait else None, "page": None, "extrait": extrait}
+
+
+def test_les_points_d_un_sous_critere_ne_passent_pas_a_la_ligne_suivante():
+    textes = [{"texte": "- Références (20 points)\n- Planning\n", "source": {"type": "champ", "document": "RC.pdf", "page": None}}]
+    parties = pc.liste_des_notes(_notes("Références", "Planning"), textes)["parties"]
+    assert [p["source"]["extrait"] for p in parties] == ["- Références (20 points)", "- Planning"]
 
 
 def test_ce_que_demande_une_autre_piece_se_range_sans_doublon():

@@ -56,7 +56,9 @@ export default function PartiePlanCarte({
   const ajout = ajoutDeLEntreprise(partie)
   const nom = partie.titre || partie.titre_modele || 'cette partie'
   const chapitre = partie.chapitre
-  const annoncee = partie.attendues.find((a) => a.id !== chapitre?.id)      // ce que demande le chapitre se lit sous son titre
+  // Ce que le chapitre demande, ou le sous-critère auquel il répond, se lit sous son titre.
+  const annoncee = partie.attendues.find((a) => a.id !== chapitre?.id)
+  const servis = partie.sous_criteres.filter((s) => !s.id || s.id !== chapitre?.id)
 
   // Ordinateur : « Fiche » à droite du titre. Téléphone : sous la justification, pour laisser sa largeur au titre.
   const boutonFiche = (classe: string) => (
@@ -101,9 +103,9 @@ export default function PartiePlanCarte({
 
       <div className={cn('space-y-1 pb-1', chapitre ? 'pl-12' : 'pl-8')} data-justification="">
         {chapitreOuvert && <p className="text-sm text-fg-2">Il vient juste sous son titre.</p>}
-        {partie.sous_criteres.length > 0 && (
+        {servis.length > 0 && (
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-2" aria-label="Sous-critères servis">
-            {partie.sous_criteres.map((s) => (
+            {servis.map((s) => (
               <li key={s.nom} className="inline-flex min-w-0 items-center gap-1.5">
                 <Check size={14} strokeWidth={2} aria-hidden className="shrink-0 text-vert-ink" />
                 <span className="min-w-0 break-words">{libellePoids(s.nom, s.poids)}</span>
@@ -112,9 +114,9 @@ export default function PartiePlanCarte({
           </ul>
         )}
         {annoncee ? (
-          <EtatElement etat="pret" {...ligneDemande(annoncee.source, onVoirSource, citee)} />
+          <EtatElement etat="pret" {...ligneDemande(annoncee, onVoirSource, citee)} />
         ) : (
-          !chapitre && partie.sous_criteres.length === 0 && !ajout && <p className="text-sm text-fg-2">Partie habituelle du mémoire.</p>
+          !chapitre && servis.length === 0 && !ajout && <p className="text-sm text-fg-2">Partie habituelle du mémoire.</p>
         )}
         {recoupe && <MentionRecoupe titre={recoupe.titre} onRetirer={ajout ? onSupprimer : onRetirer} />}
         {boutonFiche('px-3 sm:hidden')}

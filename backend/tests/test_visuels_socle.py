@@ -31,7 +31,6 @@ def _svg_exemple() -> str:
         + S.ligne(10, 130, 300, 130, th.accent, 1, ' stroke-dasharray="3 2"')
         + S.chemin("M10,150 Q60,120 110,150 Z", th.accent, 1, fill=th.accent_clair)
         + S.cercle(250, 80, 12, fill=th.ambre)
-        + S.hachures_rect(220, 10, 80, 40, 5, 45, "#6B7686", 0.8, fond="#E6E9EE")
     )
     return S.document_svg(320, 170, corps, "Exemple")
 

@@ -73,6 +73,18 @@ test('plus aucun libellé sans accent sur l’écran du mémoire', () => {
   assert.deepEqual(fautes, [])
 })
 
+test('le jour de la visite se demande avec l’essentiel quand le dossier en parle, sinon dans les options', () => {
+  const place = (visite?: Parameters<typeof FormulaireMemoire>[0]['visite']) => {
+    const html = formulaire({ visite })
+    assert.equal(html.split('Visite du site, si vous l’avez faite').length - 1, 1)
+    return [html.indexOf('Visite du site, si vous') < html.indexOf('<details') ? 'en haut' : 'options', /Dans le dossier\s: ([^.]*)\./.exec(html)?.[1]]
+  }
+  assert.deepEqual(place({ statut: 'obligatoire', date: null }), ['en haut', 'obligatoire'])
+  assert.deepEqual(place({ statut: 'facultative', date: null }), ['en haut', 'facultative'])
+  for (const autre of [undefined, null, { statut: 'aucune' as const, date: null }]) assert.deepEqual(place(autre), ['options', undefined])
+  assert.match(sansCommentaires(lire('src/routes/project/StepMemoire.tsx')), /visite=\{champsCritiques\?\.fields\.visite_site\?\.value\}/)
+})
+
 test("l’éditeur du mémoire corrige l’orthographe en français", () => {
   const code = sansCommentaires(lire('src/components/memoire/BlocsMemoire.tsx'))
   assert.match(code, /spellCheck\s*\n\s*lang="fr"/)
@@ -160,6 +172,7 @@ const ancienCorps = (variables: typeof VARIABLES_VIDES, pre: PreflightSelection)
   conducteur_travaux_qualification: variables.conducteur_travaux_qualification || undefined,
   materiel_specifique: variables.materiel_specifique || undefined,
   particularites: variables.particularites || undefined,
+  visite_le: variables.visite_le || undefined,
   profile_overrides: pre.profile_overrides || undefined,
   reference_ids: pre.reference_ids || undefined,
   update_profile: pre.update_profile || undefined,
@@ -175,7 +188,7 @@ test('la charge utile envoyée au serveur est identique à celle d’avant (mêm
     include_organigramme: true, gantt_phases: [{ nom: 'Gros œuvre', duree_semaines: 6 }], annexe_document_ids: ['d1'] }
   const complet = { nb_ouvriers: '4', delai: '3 mois', chef_chantier_nom: 'A. Test', chef_chantier_qualification: 'CACES',
     conducteur_travaux_nom: 'B. Test', conducteur_travaux_qualification: 'Ingénieur', materiel_specifique: 'Nacelle',
-    particularites: 'Site occupé' }
+    particularites: 'Site occupé', visite_le: '2026-12-01' }
   const cas = [
     [VARIABLES_VIDES, vide], [{ ...VARIABLES_VIDES, nb_ouvriers: '4', delai: '3 mois' }, vide],
     [complet, plein], [{ ...complet, nb_ouvriers: '12' }, vide],

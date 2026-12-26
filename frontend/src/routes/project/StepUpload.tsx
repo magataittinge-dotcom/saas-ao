@@ -29,7 +29,7 @@ import { ListeDeroulante } from '@/components/ui/liste-deroulante'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
 import { Tableau, type ColonneTableau } from '@/components/ui/tableau'
-import { estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
+import { avisSansReglement, estAClasser, faitsDepot, pairesAPoser, phraseDejaPresentes, reconnueComme, reunirConstats, ETATS_LECTURE_SERVEUR, type PaireDePieces } from '@/lib/depotDossier'
 import { ZoneDepot, SUITE_DEPOT, TitreDepot } from '@/components/depot/ZoneDepot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import CarteLotUnique from '@/components/depot/CarteLotUnique'
@@ -442,6 +442,7 @@ export default function StepUpload({ project }: Props) {
     },
   ]
   const nbAClasser = documents.filter(estAClasser).length
+  const avis = avisSansReglement(documents)
   const lignesVisibles = toutAfficher ? lignes : lignes.slice(0, LIGNES_TEL)
 
   const suiteBloquee =!hasDocuments || anyUploading || isProcessing || isNavigating
@@ -601,6 +602,12 @@ export default function StepUpload({ project }: Props) {
                         {' L’analyse ne lit pas ce qui reste sous « Autre ».'}
                       </span>
                     </p>
+                  )}
+                  {avis && (
+                    <Message ton="info" titre="Ce dossier n’a pas de règlement"
+                      action={<Bouton variante="secondaire" onClick={() => { void changerType(avis, 'rc') }}>Prendre l’avis comme règlement</Bouton>}>
+                      Ajoutez-le si l’acheteur en a publié un. Sinon, «&nbsp;{avis.file_name}&nbsp;» peut en tenir lieu, s’il donne la date de remise, les critères et les pièces à fournir.
+                    </Message>
                   )}
                   {erreurType && <Message ton="erreur" titre="Le type de ce fichier n’a pas changé" onFermer={() => setErreurType(null)}>{erreurType}</Message>}
                   <div {...getRootProps()} data-zone-depot="liste" className={cn('rounded-carte transition-shadow duration-survol ease-survol', isDragActive && 'ring-2 ring-accent-ring')}>

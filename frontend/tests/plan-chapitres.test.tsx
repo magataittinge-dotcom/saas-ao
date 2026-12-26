@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import AjouterPartie from '@/components/plan/AjouterPartie'
-import { ConfirmerPlan } from '@/components/plan/ChangerDePlan'
+import { AutrePlan, ConfirmerPlan } from '@/components/plan/ChangerDePlan'
 import PartiesHabituelles from '@/components/plan/PartiesHabituelles'
 import { demandePar } from '@/components/plan/demandePar'
 import { ChampTitre } from '@/components/ui/champ'
@@ -182,7 +182,7 @@ test('un chapitre de l’acheteur vidé est dit une fois, sous son titre ; un ch
 
 // ── La bande de résumé ───────────────────────────────────────────────────────
 
-const ACHETEUR = { source: DU_CADRE, chapitres: 3, suivi: true }
+const ACHETEUR = { origine: 'dossier' as const, source: DU_CADRE, chapitres: 3, suivi: true }
 
 test('la case « Parties » dit d’où vient l’ordre, avec sa source', () => {
   const vus: unknown[] = []
@@ -261,6 +261,69 @@ test('un plan qui ne suit pas celui de l’acheteur : l’écran le dit, et offr
   // sans plan de l'acheteur, rien n'en parle
   const seul = texte(ouvrir({ parties: habituel, chapitres: [], plan_acheteur: null }))
   assert.doesNotMatch(seul, /acheteur|Un autre plan/)
+})
+
+// ── Sans plan demandé : un chapitre par critère que le règlement note ────────
+
+const DU_REGLEMENT: SourcePlan = { type: 'critere', document: 'RC.pdf', page: null, extrait: 'Moyens humains et matériels (20 points)' }
+const DES_CRITERES = { origine: 'criteres' as const, source: DU_REGLEMENT, chapitres: 3, suivi: true }
+const NOTES = CHAPITRES.map((c, i) => ({ ...c, demande: { ...demande(c.id, c.titre, '', DU_REGLEMENT), poids: [20, 12.5, null][i] } }))
+
+test('l’écran des critères notés : ce que chacun pèse, où le règlement le dit, sans parler d’un plan demandé', () => {
+  const servi = (id: string, nom: string) => ({ id, critere: 'Valeur technique', nom, poids: 20 })
+  const parties = PLAN.map((q) => (q.chapitre?.id === MOYENS.id ? { ...q, sous_criteres: [servi(MOYENS.id, MOYENS.titre), servi(DELAIS.id, 'Respect des délais')] } : q))
+  const lu = texte(ouvrir({ parties, chapitres: NOTES, plan_acheteur: DES_CRITERES }))
+  assert.match(lu, /Ces chapitres sont les critères que note le règlement de la consultation \( RC \), hors prix, dans son ordre\. Le plan y range les parties qui y répondent/)
+  assert.match(lu, /3 chapitres, un par critère noté Source : RC\.pdf/)
+  assert.deepEqual(lu.match(/(Pèse [\d,]+ % de la note|Noté par le règlement) Voir dans le dossier/g),
+    ['Pèse 20 % de la note Voir dans le dossier', 'Pèse 12,5 % de la note Voir dans le dossier', 'Noté par le règlement Voir dans le dossier'])
+  // le critère du chapitre se lit sous son titre ; la partie ne dit que les autres qu'elle sert
+  assert.equal(lu.match(/Moyens humains et matériels · 20 %/g), null)
+  assert.equal(lu.match(/Respect des délais · 20 %/g)?.length, 2)
+  assert.match(lu, /Un autre plan Aucun plan imposé n’a été relevé dans le dossier\. .* Prendre le plan habituel/)
+  assert.doesNotMatch(lu, /acheteur|écartée/)
+})
+
+test('un plan habituel devant des critères détaillés : rien n’alarme, l’autre plan est proposé en bas', () => {
+  const habituel = [p('partie_a.organigramme', 'Organigramme', null), p('partie_c.methodologie', 'Méthodologie', null)]
+  const plus = { parties: habituel, chapitres: [], plan_acheteur: { ...DES_CRITERES, suivi: false }, valide: true }
+  const lu = texte(ouvrir(plus))
+  assert.match(lu, /Un autre plan Le règlement note 3 critères en détail\. Avec un chapitre pour chacun, celui qui note trouve chaque réponse à sa place\. Prendre un chapitre par critère/)
+  assert.match(lu, /Le plan est validé/)
+  assert.doesNotMatch(lu, /acheteur|perdre des points|Prendre le plan habituel/)
+  const case_ = cartesPreparation(vuePlan(plus), 60)[0]
+  assert.equal(case_.etat, 'pret')
+  assert.match(case_.detail ?? '', /Plan validé/)
+})
+
+test('un critère dont toutes les parties sont retirées se lit dans « À couvrir », pas deux fois', () => {
+  const vide = basculerRetrait(PLAN, DELAI.cle)
+  assert.deepEqual(demandesEcartees(vide, NOTES), [])
+  assert.deepEqual(demandesEcartees(vide, CHAPITRES).map((d) => d.cle), [DELAI.cle])
+  const avec = carteParties([...PLAN, p('partie_c.ajout_1', 'Nos engagements', { id: 'chap_1', titre: 'Nos engagements' })], DES_CRITERES, 0)
+  assert.equal(avec.detail, '4 chapitres, dont 3 critères notés')
+})
+
+test('la question avant de changer de plan dit d’où vient l’autre', () => {
+  const propositions = (vers: 'acheteur' | 'habituel', plan: Omit<typeof DES_CRITERES, 'origine'> & { origine: 'dossier' | 'criteres' }) => {
+    const props = { vers, plan, enCours: false, erreur: false, onFermer: () => {}, onConfirmer: () => {} }
+    const { titre, description, libelleConfirmer } = ConfirmerPlan(props).props as Record<string, string>
+    return [titre, description, libelleConfirmer].map((t) => t.replace(/\u00a0/g, ' '))
+  }
+  const demande_ = { ...DES_CRITERES, origine: 'dossier' as const }
+  assert.deepEqual(propositions('habituel', DES_CRITERES), ['Prendre le plan habituel ?',
+    'Le mémoire sera rangé en parties A, B et C, et non en 3 chapitres, un par critère que le règlement note.', 'Prendre le plan habituel'])
+  assert.deepEqual(propositions('acheteur', DES_CRITERES), ['Prendre un chapitre par critère ?',
+    'Votre mémoire sera rangé en 3 chapitres, un par critère que le règlement note, dans son ordre.', 'Prendre un chapitre par critère'])
+  assert.match(propositions('habituel', demande_)[1], /dans les 3 chapitres que le dossier donne : l’offre peut perdre des points, ou être écartée\.$/)
+  assert.deepEqual(propositions('acheteur', demande_), ['Suivre le plan de l’acheteur ?',
+    'Votre mémoire sera rangé dans ses 3 chapitres, sous ses titres et dans son ordre.', 'Suivre le plan de l’acheteur'])
+  for (const [suivi, vers] of [[true, 'habituel'], [false, 'acheteur']] as const) {
+    const pris: string[] = []
+    const bouton = (AutrePlan({ plan: { ...DES_CRITERES, suivi }, onPrendre: (m) => pris.push(m) }).props.children as JSX.Element).props.children as JSX.Element
+    bouton.props.onClick()
+    assert.deepEqual(pris, [vers])
+  }
 })
 
 test('la longueur du mémoire : ce que le dossier dit, sa source, et le nombre que l’entreprise lui préfère', () => {

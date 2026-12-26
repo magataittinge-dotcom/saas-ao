@@ -82,6 +82,10 @@ const VISITE: Record<StatutVisite, string> = {
   obligatoire: 'Obligatoire', facultative: 'Facultative', aucune: 'Aucune visite prévue', non_mentionnee: 'Non mentionnée dans le dossier',
 }
 
+/** « Facultative, mais notée » : personne n'y oblige, et ne pas la faire coûte des points. */
+export const statutVisite = (v: Pick<VisiteLue, 'statut' | 'notee'>): string =>
+  v.statut === 'facultative' && v.notee ? 'Facultative, mais notée' : VISITE[v.statut]
+
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
   'septembre', 'octobre', 'novembre', 'décembre']
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
@@ -167,7 +171,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
     const obligatoire = visite.statut === 'obligatoire'
     faits.push({
       id: 'visite', libelle: 'Visite du site',
-      valeur: VISITE[visite.statut],
+      valeur: statutVisite(visite),
       reste: visite.date ? `le ${dateLongue(visite.date)}` : obligatoire ? 'date à planifier' : undefined,
       action: obligatoire && !visite.date,
       source: champs?.visite_site?.source ?? null,

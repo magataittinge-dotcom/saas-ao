@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BandeResume } from '@/components/etape'
-import { cartesDepot, estAClasser, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import { avisSansReglement, cartesDepot, estAClasser, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
 import StepUpload from '@/routes/project/StepUpload'
 import type { ProjectDocument } from '@/types'
 import { ecran } from './outils/ecran'
@@ -87,6 +87,21 @@ test('une pièce que Synorix ouvre encore n’est pas à classer, sauf si le cli
   assert.match(html, /Synorix ouvre ce fichier…/)
   assert.match(html, /Clauses techniques \(CCTP\)/)
   assert.doesNotMatch(html, /à classer|Type de Document1\.pdf/)
+})
+
+test('un avis de publicité sans règlement : l’écran propose de le prendre pour tel, une fois toutes les pièces ouvertes', () => {
+  const avis = piece('AAPC.pdf', 'avis'), cctp = piece('CCTP.pdf', 'cctp')
+  assert.equal(avisSansReglement([cctp, avis]), avis)
+  assert.equal(avisSansReglement([cctp]), null)
+  assert.equal(avisSansReglement([avis, piece('Document1.pdf', 'autre', true)]), null, 'le règlement est peut-être celle qui s’ouvre')
+  for (const type of ['rc', 'pieces_reunies'] as const) assert.equal(avisSansReglement([avis, piece('Dossier.pdf', type)]), null)
+  const html = depot(cctp, avis)
+  assert.match(html, /Ce dossier n’a pas de règlement/)
+  assert.match(html, /«\sAAPC\.pdf\s» peut en tenir lieu/)
+  assert.match(html, /<button[^>]*>(?:<[^>]+>)*Prendre l’avis comme règlement/)
+  assert.doesNotMatch(html, /à classer/)
+  assert.doesNotMatch(depot(cctp, avis, piece('RC.pdf', 'rc')), /n’a pas de règlement/)
+  assert.match(sansCommentaires(lire('src/routes/project/StepUpload.tsx')), /changerType\(avis, 'rc'\)/)
 })
 
 test('ouverte et toujours inconnue, elle est à classer : l’écran dit ce qu’il en coûte de la laisser', () => {

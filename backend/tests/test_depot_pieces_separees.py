@@ -11,11 +11,13 @@ from datetime import datetime, timedelta
 
 import anyio
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.orm import sessionmaker
 
 import routers.projects as projects_mod
 from models.organization import Organization
 from models.project import Project, ProjectDocument
+from models.quota_consumption import QuotaConsumption
 from services import activite_ao, lecture_pieces, pipeline_tracker
 from services.document_tagger import get_documents_for_lot
 from tests.pdf_fabrique import pdf_texte
@@ -210,6 +212,38 @@ def test_une_seule_prise_et_jamais_par_dessus_une_activite(moteur):  # noqa: F81
             assert activite_ao.prendre(db, PID, "analyzing") is libre, etat
         assert not activite_ao.rendre(db, PID, activite_ao.LOTS) and activite_ao.rendre(db, PID, "analyzing")
         assert _etat(db)[0] == "ready"
+
+
+@pytest.mark.parametrize("etat, raison", [
+    ("extracting_zip", "Synorix ouvre encore les pièces de cet appel d’offres. Vous pourrez {} dès qu’elles seront lues."),
+    ("extracting_text", "Synorix ouvre encore les pièces de cet appel d’offres. Vous pourrez {} dès qu’elles seront lues."),
+    ("detecting_lots", "Synorix cherche encore les lots de cet appel d’offres. Vous pourrez {} dès qu’ils seront trouvés."),
+])
+def test_ni_analyse_ni_redaction_d_un_dossier_encore_en_preparation(client, db_session, test_org, etat, raison):
+    """Lancée pendant la recherche des lots, l'analyse lisait « Lot 2 » sans son nom et laissait de côté « l'entreprise de gros œuvre »."""
+    _ao(db_session, test_org.id, etat)
+    ao = db_session.get(Project, PID)
+    _piece(db_session, "rc", REGLEMENT)
+    for travail, suite in ((activite_ao.ANALYSE, "lancer l’analyse"), (activite_ao.REDACTION, "lancer la rédaction")):
+        with pytest.raises(HTTPException) as refus:
+            activite_ao.reserver(db_session, ao, travail)
+        assert (refus.value.status_code, refus.value.detail) == (409, raison.format(suite))
+    for route in ("analyze/estimation", "analyze"):
+        reponse = client.post(f"/api/projects/{PID}/{route}", json={"lots": ["lot2"]})
+        assert (reponse.status_code, reponse.json()["detail"]) == (409, raison.format("lancer l’analyse"))
+    assert db_session.query(QuotaConsumption).count() == 0 and _etat(db_session) == (etat, None)
+
+
+def test_une_analyse_attend_la_piece_qui_se_lit(client, db_session, test_org):
+    _ao(db_session, test_org.id, lots_detectes=TROUVES)
+    _piece(db_session, "rc", REGLEMENT)
+    _piece(db_session, "cctp", None, "cctp", "CCTP.pdf")
+    reponse = client.post(f"/api/projects/{PID}/analyze/estimation", json={"lots": ["lot2"]})
+    assert (reponse.status_code, reponse.json()["detail"]) == (
+        409, "Synorix ouvre encore les pièces de cet appel d’offres. Vous pourrez lancer l’analyse dès qu’elles seront lues.")
+    db_session.query(ProjectDocument).filter_by(id="cctp").update({"extracted_text": ""})          # lue, sans texte : elle ne bloque rien
+    db_session.commit()
+    assert client.post(f"/api/projects/{PID}/analyze/estimation", json={"lots": ["lot2"]}).status_code == 200
 
 
 # ─── Le dossier change pendant la recherche ───────────────────────────────────

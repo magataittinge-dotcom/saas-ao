@@ -406,3 +406,11 @@ test('Identité : forme juridique, e-mail et téléphone en tête, le reste rep
   for (const t of ['Forme juridique', 'E-mail de l’entreprise', 'Téléphone']) assert.ok(html.includes(t), t)
   for (const t of ['Capital social', 'Métiers exercés', 'Ville du greffe']) assert.ok(!html.includes(t), `${t} replié`)
 })
+
+test('les habilitations que le serveur accepte se choisissent toutes, l’AIPR comprise', () => {
+  const serveur = lire('../backend/schemas/profil_entreprise.py').match(/^TypeHabilitation = Literal\[(.*)\]$/m)?.[1] ?? ''
+  const acceptees = [...serveur.matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1])
+  const proposees = [...lire('src/components/entreprise/ListesMoyens.tsx').matchAll(/\{ type: '([a-z0-9_]+)', libelle: '/g)].map((m) => m[1])
+  assert.ok(acceptees.includes('aipr') && acceptees.length >= 8)
+  assert.deepEqual(proposees, acceptees.filter((t) => t !== 'sst'), 'les secouristes ont leur propre champ')
+})

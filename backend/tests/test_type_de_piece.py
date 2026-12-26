@@ -24,7 +24,8 @@ NOMS = {
         DCE - Dossier de consultation des entreprises.pdf|RC-CCAP-CCTP.pdf|RC–CCAP–CCTP.pdf|RC-AE-CCAP-CCTP-DPGF.pdf|RC valant CCP.pdf|RC-CCAP.pdf
         Lettre de consultation valant cahier des charges.pdf""",
     "acte_engagement_template": """A.E.pdf|3-AE lot 1.docx|01 AE LOT 02.docx|Mairie_AE_Lot_02.pdf|Commune_AE_2024.docx|AE1.docx|ATTRI 1.doc|DC3.doc|ActeEngagement.docx
-        AE valant CCP.pdf|Acte d'engagement valant CCAP.pdf|Acte d'engagement - DPGF.docx|Annexe 2 - Acte d'engagement.docx""",
+        AE valant CCP.pdf|Acte d'engagement valant CCAP.pdf|Acte d'engagement - DPGF.docx|Annexe 2 - Acte d'engagement.docx
+        Acte d'engagement et son annexe de sous-traitance.pdf""",
     "dpgf_template": """D.P.G.F.xls|Cadre de DPGF.xls|Décomposition du prix.xls|Devis.xlsx|Annexe financière à l'AE.xlsx|CCTP-DPGF lot 3.xlsx|AE - DPGF.xlsx
         DPGF rectificative.pdf""",
     "bpu_template": "B.P.U.xlsx|Bordereau des prix.pdf|Bordereau.xls|Bordereau de prix.ods|Série de prix.xls|BPF.xlsx",
@@ -39,16 +40,23 @@ NOMS = {
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
     "dt": "DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf",
     "plan": """Elévations.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
-        CCTP.dwg|Plan R+1.pdf""",
+        CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf""",
     "notice": "Notice descriptive.pdf|Notice paysagère.pdf",
     "additif": """Réponses aux questions DPGF.pdf|Réponses aux questions amiante.pdf|Questions réponses DPGF.xlsx|Additif n°2 - nouveau calendrier.pdf
         Additif n°3 - CCTP et DPGF lot 2.pdf""",
+    "avis": """AAPC.pdf|01 - Avis.pdf|vrd_01_-_aapc.pdf|Avis d'appel public à la concurrence.pdf|Avis de marché.pdf|annonce-AAP-janvier-2025.pdf|BOAMP.pdf
+        Avis_dattribution_marche_tx.pdf|Avis d'attribution.pdf|Annonce légale marché école.pdf|Avis appel public marché à prix global.pdf""",
+    "dc4_template": """DC4 sous-traitance.doc|D.C.4.pdf|Annexe AE - sous-traitance.docx|vrd_05_-_annexe_AE_-_sous-traitance.pdf|DC4.xlsx
+        Annexe 1 à l'AE - Demande d'acceptation d'un sous-traitant.pdf|Déclaration de sous-traitance.pdf|Acte spécial.doc""",
+    "information": """Liste des pièces du DCE.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
+        00 - Bordereau des pièces - RC CCAP CCTP.pdf|Sommaire DCE.pdf""",
     # Rien de sûr : l'écran le demande au client
     "autre": """Lot 3 Façades.pdf|Lot n°1 - Amiante.pdf|Ravalement façades.pdf|Réhabilitation RDC école.pdf|Portes coupe-feu.pdf|01 Terrassement.pdf|DCE_MAIRIE_2024.pdf
-        Annexe 1 à l'acte d'engagement.docx|Annexe AE - sous-traitance.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|DC4 sous-traitance.doc
+        Annexe 1 à l'acte d'engagement.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|Contrat de sous-traitance.pdf|Avis technique 14-15.pdf
+        Liste des pièces à fournir.pdf|Avis favorable commission.pdf|Nomenclature des sols.pdf|Détail des prix.pdf|Détail financier.pdf|Détail de l'offre.pdf|Détail notation.pdf|Sous-traitants.pdf
         Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Cahier des charges BIM.pdf|Etat descriptif de division.pdf
-        CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|Liste des pièces du DCE.pdf|Sommaire DCE.pdf|Bordereau de pièces.xls|CCTP lot 3.xlsx
-        Liste des CCTP.pdf|00 - Bordereau des pièces - RC CCAP CCTP.pdf|NF DTU 20.1 CCT.pdf
+        CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|CCTP lot 3.xlsx
+        Liste des CCTP.pdf|NF DTU 20.1 CCT.pdf
         RC Pro 2026.pdf|RC SMABTP.pdf|RC exploitation.pdf|Notes CCTP.docx|Synthèse du RC.docx|Descriptif de l'entreprise.pdf|Mémoire technique.pdf""",
 }
 

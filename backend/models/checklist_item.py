@@ -58,6 +58,10 @@ class ChecklistItem(Base):
     # la pièce (choix au coffre ou formulaire rempli déposé) ; effacés au retrait.
     depose_le = Column(DateTime, nullable=True)
     depose_par_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # Ce que l'analyse a lu dans le dossier (services/pieces_demandees.py) : « depot » | « attribution », et la condition qui rend la
+    # pièce nécessaire. NULL : elle n'en a rien dit, l'extrait source_in_rc en décide (checklist_matcher.lire_phase, lire_obligation).
+    quand = Column(String(12), nullable=True)
+    condition = Column(String(20), nullable=True)
     # D'où l'extrait source_in_rc a été lu (bloc 9, tranche 4) : document cité, page, article
     # qui porte le passage (lu dans le texte du document, jamais deviné) et exigence d'origine
     # (le panneau « Voir dans le DCE » s'y ancre).

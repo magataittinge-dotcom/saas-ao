@@ -1,0 +1,76 @@
+"""Le prix du marché, lu dans le CCAP ou le règlement : ferme, ferme et actualisable, ou révisable.
+
+Un prix ferme ne bouge plus pendant les travaux. Actualisable, il est mis à jour une fois, si le chantier commence plus de trois mois après la
+date où il a été fixé (articles R2112-9 à R2112-11 du code de la commande publique). Révisable, il suit un index du début à la fin. Un titre
+(« Révision des prix »), le calendrier « prévisionnel » ou le prix d'un sous-traitant n'en disent rien. Synorix rapporte ce que le contrat
+écrit, jamais un avis sur le prix."""
+import re
+from collections.abc import Collection
+from typing import NamedTuple, Optional
+
+from services.critical_fields import source_du_passage, textes_normalises
+
+FERME, ACTUALISABLE, REVISABLE = "ferme", "actualisable", "revisable"
+_REGIME = {"f": FERME, "a": ACTUALISABLE, "r": REVISABLE}
+
+_MENTION = re.compile(r"\b(?:fermes?|(?:actualis|revis)(?:ables?|ee?s?))\b")
+_FIN_DE_PHRASE = re.compile(r"[.;](?=\s)|\n\s*\n")
+_PORTEE = 160                                   # en signes : de quoi remonter au mot « prix »
+_SON_PRIX = re.compile(r"\bprix\b(?!.*\b(?:tranche|offre|commande|engagement|candidat|sous.?trait\w*)\b)", re.S)
+_NIE = re.compile(r"\b(?:non|ni|pas|nullement|jamais)\s+(?:(?!fermes?\b|mais\b)\w+\s+){0,2}$"
+                  r"|\bne\s+(?:peu(?:t|vent)|pourr\w+|ser\w+)\s+(?:(?:en aucun cas|pas|etre)\s+){0,3}$")
+_SI = re.compile(r"\b(?:si|lorsqu\w*|quand|en cas de|dans le cas (?:de|ou))\s+(?:\w+\s+){0,3}prix\b")
+_CASE_VIDE = re.compile(r"[☐□❏❑◻]\s*(?:(?:a|les?|prix|sont)\s+){0,3}$")
+# « L'actualisation est effectuée par application d'un coefficient » : la clause elle-même, pas son titre.
+_CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|sont|sera|seront|s.effectue|s.applique|s.opere|se fait)\b"
+                     r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
+_FORMULE = re.compile(r"\b(?:P|C[nm]?)\s*=\s*[^\n]{0,120}")
+_CALCUL = re.compile(r"[/×(]")
+
+
+class Prix(NamedTuple):
+    regimes: frozenset[str]                     # ce que le contrat écrit ; ferme et révisable à la fois : selon le lot, la durée ou l'année
+    exclus: frozenset[str]                      # « non révisables ni actualisables »
+    source: dict
+    formule: Optional[str]
+
+
+def du_dossier(pieces: Collection) -> Optional[Prix]:
+    """Le CCAP parle d'abord, puis le règlement ; None si aucun des deux n'en dit rien."""
+    for piece, texte, norme in textes_normalises(pieces, ("ccap", "rc")):
+        dits, exclus = _lire(norme)
+        if dits:
+            regime = next(r for r in (REVISABLE, ACTUALISABLE, FERME) if r in dits)
+            return Prix(frozenset(dits), frozenset(exclus - dits.keys()), source_du_passage(piece, texte, *dits.get(FERME, dits[regime])),
+                        None if regime == FERME else _formule(texte))
+    return None
+
+
+def _lire(norme: str) -> tuple[dict[str, tuple[int, int]], set[str]]:
+    """Chaque régime écrit, avec la place de sa première mention, et ceux que le texte exclut."""
+    dits: dict[str, tuple[int, int]] = {}
+    exclus: set[str] = set()
+    for m in _MENTION.finditer(norme):
+        avant = _debut_de_phrase(norme, m.start())
+        prix = _SON_PRIX.search(avant)
+        if prix is None or "sous-trait" in avant or _SI.search(avant) or _CASE_VIDE.search(avant):
+            continue
+        regime = _REGIME[m[0][0]]
+        if _NIE.search(avant):
+            exclus.add(regime)
+        else:
+            dits.setdefault(regime, (m.start() - len(avant) + prix.start(), m.end()))
+    for m in _CLAUSE.finditer(norme):
+        if "sous-trait" not in _debut_de_phrase(norme, m.start()) + m[0] + _FIN_DE_PHRASE.split(norme[m.end():m.end() + _PORTEE], maxsplit=1)[0]:
+            dits.setdefault(_REGIME[m["mot"][0]], m.span())
+    return dits, exclus
+
+
+def _debut_de_phrase(norme: str, fin: int) -> str:
+    avant = norme[max(0, fin - _PORTEE):fin]
+    return avant[max((f.end() for f in _FIN_DE_PHRASE.finditer(avant)), default=0):]
+
+
+def _formule(texte: str) -> Optional[str]:
+    """La formule telle que le contrat l'écrit : les index (BT01, TP01) y gardent leurs majuscules."""
+    return next((" ".join(m[0].split()) for m in _FORMULE.finditer(texte) if _CALCUL.search(m[0])), None)

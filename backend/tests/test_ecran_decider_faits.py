@@ -1,0 +1,337 @@
+"""« Décider » dit vrai : la pénalité du chantier et non celle d'une carte oubliée, le prix tel que le contrat le fixe, le délai du lot ouvert, une
+visite notée, une qualification remplaçable, un chiffre d'affaires à déclarer. Textes inventés, de la forme de trois vrais CCAP."""
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from models.compliance_item import ComplianceItem
+from models.project import Project, ProjectDocument
+from services import penalites, prix_du_marche
+from services.critical_fields import accorder_visite, build_critical_fields
+from services.exigences_du_lot import part_du_lot
+from services.synorix_score import build_score
+from services.tresorerie import build_tresorerie
+from tests.test_dossier_modifie import _IA as ia_simulee
+from tests.test_dossier_modifie import _analyser, _lire, ao, ia  # noqa: F401
+
+
+def _piece(texte: str, type_: str = "ccap", nom: str | None = None):
+    return SimpleNamespace(type=type_, file_name=nom or f"{type_}.pdf", extracted_text=texte)
+
+
+def _ligne(texte: str, id_: str, infos: dict | None = None, type_: str = "ccap") -> dict | None:
+    return next((l for l in build_tresorerie(infos, [_piece(texte, type_)]) if l["id"] == id_), None)
+
+
+# ── Les pénalités de retard ───────────────────────────────────────────────────────────────────────────────────
+
+AILLEURS = "Les réunions se tiennent sur le site, chaque semaine, en présence de l'encadrement.\n\n" * 4      # l'extrait montré ne va pas jusque-là
+DIX_PENALITES = """2.4 Carte professionnelle
+En cas d'oubli, le titulaire pourra encourir une pénalité égale à 100 € par jour calendaire et par personne en infraction.
+
+8.2 Assurances
+Faute d'attestation d'assurance dans le délai imparti, il encourt une pénalité égale à 1/3 000 du montant hors taxes du marché par jour de retard.
+
+9.1 Pénalités pour retard
+Par dérogation à l'article 19.2 du CCAG Travaux, en cas de non-respect d'un délai contractuel global ou partiel, il est appliqué une pénalité
+provisoire égale à 1/1 000 du montant initial du marché, par jour de calendrier de retard.
+
+9.2 Documents après exécution
+En cas de retard dans la remise des plans et autres documents, une pénalité égale à 300,00 € par jour de retard est appliquée.
+
+9.3 Réunions
+Toute absence à une réunion de chantier entraîne une pénalité de 250 euros par jour de retard constaté.
+"""
+
+
+def test_la_penalite_du_chantier_et_non_la_premiere_venue():
+    lues = penalites.du_dossier([_piece(DIX_PENALITES)])
+    assert lues.retard == "1/1 000 du montant du marché par jour"
+    assert "non-respect d'un délai contractuel" in lues.source["excerpt"] or "1/1 000 du montant initial" in lues.source["excerpt"]
+    ligne = _ligne(DIX_PENALITES, "penalites")
+    assert ligne["valeur"] == "1/1 000 du montant du marché par jour" and "1/1 000" in ligne["source"]["excerpt"]
+
+
+def test_un_montant_provisoire_par_tache_cede_a_celui_de_l_ouvrage():
+    texte = """En cas de retard dans l'exécution de partie d'ouvrage ou de tâches suivant le calendrier détaillé, le titulaire subira, par jour
+de retard, une pénalité journalière provisoire de 300€.
+En cas de retard dans l'exécution et livraison de l'ouvrage suivant le calendrier détaillé, le titulaire subira, par jour de retard, une
+pénalité journalière 1000€ (mille euros)."""
+    assert penalites.du_dossier([_piece(texte)]).retard == "1 000 € par jour"
+
+
+@pytest.mark.parametrize("phrase,lue", [
+    ("Pénalité de 500 € HT par jour calendaire de retard.", "500 € HT par jour"),
+    ("En cas de retard, il est appliqué une pénalité de 1.500,00 euros par jour.", "1 500 € par jour"),
+    ("Les pénalités pour retard dans l'exécution des travaux sont de 1/3000e du montant du marché par jour.", "1/3 000 du montant du marché par jour"),
+    ("Pénalité journalière de 0,10 % du montant du marché en cas de dépassement du délai d'exécution.", "0,1 % du montant du marché par jour"),
+    ("Le retard dans la remise du dossier des ouvrages exécutés (DOE) est puni d'une pénalité de 300 € par jour.", None),
+    ("Pénalité de 250 euros par jour de retard pour le repliement des installations.", None),
+    ("Une pénalité de 50 € par jour de retard est due.\n\nTout retard dans l'exécution des travaux vaut 400 € de pénalité par jour.", "400 € par jour"),
+    ("Tout retard dans l'exécution des travaux entraîne une pénalité forfaitaire de 500 €.", None),
+    ("Pénalité de 150 € par jour pour un véhicule garé sur la voie des pompiers.", None),
+    ("L'acheteur verse une avance de 5 000 € dans un délai de 30 jours.", None),
+    ("Les pénalités de retard sont celles du CCAG Travaux.", None),
+])
+def test_la_penalite_comme_les_ccap_l_ecrivent(phrase, lue):
+    assert penalites.du_dossier([_piece(phrase)]).retard == lue
+
+
+def test_la_source_est_celle_de_la_penalite_que_l_analyse_a_lue():
+    dite = "1/1000 du montant initial du marché par jour calendaire (pénalité provisoire)"
+    ligne = _ligne(DIX_PENALITES, "penalites", {"penalites_retard": dite})
+    assert ligne["valeur"] == dite and "1/1 000 du montant initial" in ligne["source"]["excerpt"]
+    champ = build_critical_fields({"penalites_retard": dite}, [], [_piece(DIX_PENALITES)])["penalites"]
+    assert champ["value"]["retard"] == dite and "1/1 000 du montant initial" in champ["source"]["excerpt"]
+    autre = f"Retard dans l'exécution des travaux : pénalité de 200 € par jour.\n\n{AILLEURS}Travaux de nuit, retard d'exécution : pénalité de 450 € par jour."
+    lu = penalites.du_dossier([_piece(autre)], "450 €/jour").source["excerpt"]
+    assert "450" in lu and "200" not in lu
+
+
+@pytest.mark.parametrize("phrase,plafond", [
+    ("Le montant total des pénalités de retard est plafonné à 10 % du montant du marché.", "10 %"),
+    ("Les pénalités ne peuvent excéder 5,00 % du montant du marché.", "5 %"),
+    ("Pénalité de 500 € par jour de retard, plafonnée à 7,5 % du montant.", "7,5 %"),
+    ("L'avance est plafonnée à 60 % du montant du marché.", None),
+    ("La part confiée à d'autres entreprises est limitée à 30 % du montant du marché.", None),
+    ("Pénalités de retard : voir le CCAG.\n\nL'avance est limitée à 30 % du montant.", None),
+    ("La retenue de garantie, comme les pénalités, est prélevée sur chaque acompte et plafonnée à 5 %.", None),
+])
+def test_le_plafond_est_celui_des_penalites(phrase, plafond):
+    assert penalites.du_dossier([_piece(phrase)]).plafond == plafond
+
+
+@pytest.mark.parametrize("ecrit,lu", [(5.0, "5"), ("2.50", "2,5"), (10, "10"), ("5 à 10", "5 à 10")])
+def test_un_pourcentage_s_ecrit_sans_zero_inutile(ecrit, lu):
+    assert penalites.pourcentage(ecrit) == lu
+    assert _ligne("CCAP", "retenue_garantie", {"retenue_garantie_pct": ecrit})["valeur"] == f"{lu} % de chaque situation"
+
+
+# ── Le prix ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("clause,valeur", [
+    ("Les prix sont Fermes et actualisables, selon le Code de la commande publique.", "Prix fermes et actualisables"),
+    ("Type de prix\nForfaitaire\nForme de prix\nPrix actualisable\n\n3.5.2 Révision du prix\nSans objet", "Prix actualisables"),
+    ("Les prix sont fermes non révisable ni actualisables.", "Prix fermes"),
+    ("Le présent marché est à prix fermes forfaitaires.", "Prix fermes"),
+    ("Les prix du marché sont révisables par application de la formule P = P0 (0,15 + 0,85 BT01/BT01o).", "Prix révisables"),
+    ("La révision des prix est effectuée par application au prix du marché d'un coefficient Cn.", "Prix révisables"),
+    ("Les prix ne sont pas fermes mais révisables.", "Prix révisables"),
+    ("Les prix sont fermes la première année, puis révisables.", "Prix fermes ou révisables selon le cas"),
+    ("Les prix sont : ☐ fermes ☒ révisables.", "Prix révisables"),
+])
+def test_le_prix_tel_que_le_contrat_le_fixe(clause, valeur):
+    assert _ligne(clause, "revision_prix")["valeur"] == valeur
+
+
+@pytest.mark.parametrize("texte", [
+    "Le calendrier prévisionnel d'exécution visé au CCAP est fourni en annexe.",
+    "3.4 Révision des prix\nSans objet.",
+    "Cette somme tient compte d'une éventuelle révision ou actualisation des prix prévue dans le contrat de sous-traitance.",
+    "Cette somme tient compte de la révision, qui est calculée selon l'index du contrat de sous-traitance.",
+    "Le contrat de sous-traitance est conclu à prix révisables.",
+    "Le prix de la tranche ferme comprend la préparation du chantier.",
+    "En cas de prix révisables, l'index retenu est celui du mois.",
+    "Les prix ne peuvent en aucun cas être révisés.",
+])
+def test_ce_qui_ne_dit_rien_du_prix(texte):
+    assert _ligne(texte, "revision_prix") is None
+
+
+def test_actualisable_se_dit_une_fois_et_jamais_ne_bouge_pas():
+    """L'écran disait « aucun ajustement » à un marché que l'acheteur doit actualiser."""
+    actualisable = _ligne("Les prix sont fermes et actualisables.\nCn = I (d - 3)/Io", "revision_prix")
+    assert "plus de trois mois" in actualisable["explication"] and "aucun ajustement" not in actualisable["explication"]
+    assert actualisable["formule"] == "Cn = I (d - 3)/Io"
+    assert "aucun ajustement" in _ligne("Les prix sont fermes, non actualisables.", "revision_prix")["explication"]
+    ferme = _ligne("Les prix sont fermes.\nP = P0 (1 + x)", "revision_prix")
+    assert "aucun ajustement" not in ferme["explication"] and ferme["formule"] is None
+
+
+def test_le_ccap_parle_avant_le_reglement():
+    pieces = [_piece("Marché à prix fermes forfaitaires.", "rc"), _piece("Les prix sont fermes et actualisables.")]
+    prix = prix_du_marche.du_dossier(pieces)
+    assert prix.source["document"] == "ccap.pdf" and prix.regimes == {prix_du_marche.FERME, prix_du_marche.ACTUALISABLE}
+
+
+# ── Le délai d'exécution ──────────────────────────────────────────────────────────────────────────────────────
+
+LOTS = [{"id": "lot1", "nom": "Voirie"}, {"id": "lot2", "nom": "Eaux usées"}]
+
+
+@pytest.mark.parametrize("lot,part", [
+    ("lot1", "8 à 12 semaines"), ("lot2", "3 à 5 semaines, à proposer par le candidat"),
+    ("lot3", "lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines, à proposer par le candidat"),
+    (None, "lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines, à proposer par le candidat"),
+])
+def test_le_delai_du_lot_ouvert(lot, part):
+    assert part_du_lot("lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines, à proposer par le candidat", lot, LOTS) == part
+
+
+def test_un_delai_commun_reste_entier():
+    for valeur in ("10 mois, dont 1 mois de préparation", "4 mois pour le lot 1, 2 mois pour le lot 2"):
+        assert part_du_lot(valeur, "lot1", LOTS) == valeur
+    assert part_du_lot("Délai global : 10 mois ; lot 1 : 2 mois ; lot 2 : 3 mois", "lot1", LOTS) == "Délai global : 10 mois ; lot 1 : 2 mois"
+    assert part_du_lot("Lot 1 : 4 mois, lot 2 : 2 mois", "lot2", LOTS) == part_du_lot("Lot 2 : 2 mois.", "lot2", LOTS) == "2 mois"
+
+
+def _source_du_delai(valeur: str, *pieces) -> str:
+    return build_critical_fields({"duree_marche": valeur}, [], list(pieces))["delai_execution"]["source"]
+
+
+def test_la_source_du_delai_est_la_clause_pas_le_sommaire():
+    rc = _piece("""5. ARTICLE 4 – DELAI D'EXECUTION : .......................... 6
+ARTICLE 4 – DELAI D'EXECUTION :
+Le délai proposé doit tenir entre les bornes du tableau.
+N° DU LOT DESIGNATION DELAI PLANCHER DELAI PLAFOND
+1 Voirie 8 semaines 12 semaines
+2 Eaux usées 3 semaines 5 semaines""", "rc")
+    lus = "lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines"
+    assert "8 semaines 12 semaines" in _source_du_delai(lus, rc)["excerpt"]
+    assert "entre 8 et 12 semaines" in _source_du_delai(lus, _piece("Le délai proposé tient entre 8 et 12 semaines.", "rc"))["excerpt"]
+
+
+def test_douze_mois_de_garantie_ne_sont_pas_le_delai():
+    ccap = _piece(f"Le délai de garantie de parfait achèvement est de 12 mois.\n\n{AILLEURS}Le délai d'exécution des travaux est de 12 mois.")
+    assert "délai d'exécution des travaux est de 12 mois" in _source_du_delai("12 mois", ccap)["excerpt"]
+
+
+def test_un_delai_que_la_clause_ecrit_en_lettres():
+    sommaire = "Délai d'exécution des travaux 14\nPénalités dues par mois de retard 15\n\n"
+    source = _source_du_delai("14 mois", _piece(f"{sommaire}{AILLEURS}Le délai d'exécution est de quatorze mois."))
+    assert source["excerpt"].endswith("quatorze mois.")
+    assert "Délai d'exécution des travaux 14" in _source_du_delai("14 mois", _piece(sommaire))["excerpt"]      # rien d'autre à montrer
+    assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement.")) is None
+    ae = _piece("Je m'engage à exécuter les travaux dans un délai de 14 mois.", "AE")
+    assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement."), ae)["document"] == "AE.pdf"
+
+
+# ── La visite ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+NOTEE = [{"nom": "Prix", "poids": 45}, {"nom": "Valeur technique", "poids": 45, "sous_criteres": [{"nom": "Visite sur site", "poids": 4}]}]
+
+
+@pytest.mark.parametrize("texte,criteres,attendue", [
+    ("La visite du site est conseillée.", NOTEE, {"statut": "facultative", "date": None, "notee": True}),
+    ("La visite du site est conseillée.", [{"nom": "Prix", "poids": 100}], {"statut": "facultative", "date": None}),
+    ("Remise des offres par voie électronique.", NOTEE, {"statut": "facultative", "date": None, "notee": True}),
+    ("La visite du site est obligatoire.", NOTEE, {"statut": "obligatoire", "date": None}),
+])
+def test_une_visite_notee_se_dit_notee(texte, criteres, attendue):
+    assert build_critical_fields({}, criteres, [_piece(texte, "rc")])["visite_site"]["value"] == attendue
+
+
+def test_une_seule_verite_sur_la_visite():
+    """L'IA l'a lue facultative, le règlement l'écrit obligatoire : les faits gardés du marché suivent le règlement."""
+    rc = [_piece("Une visite du site est obligatoire avant la remise des offres.", "rc")]
+    infos = accorder_visite({"visite_site": {"obligatoire": False, "details": "Visite possible", "date": None}, "objet": "Voirie"}, rc)
+    assert infos == {"visite_site": {"obligatoire": True, "details": "Visite possible", "date": None}, "objet": "Voirie"}
+    assert accorder_visite({}, rc)["visite_site"]["obligatoire"] is True
+    for infos, pieces in (({"visite_site": {"obligatoire": False, "details": "conseillée", "date": None}}, [_piece("La visite est conseillée.", "rc")]), ({}, [])):
+        assert accorder_visite(infos, pieces) is infos
+
+
+def test_l_analyse_garde_la_visite_que_le_reglement_ecrit(client, ao, monkeypatch):  # noqa: F811
+    lire, vue = ia_simulee._run_pass_chunked, {"visite_site": {"obligatoire": False, "details": "Visite possible", "date": None}}
+    monkeypatch.setattr(ia_simulee, "_run_pass_chunked", lambda *a, **k: lire(*a, **k) | {"infos_marche": vue})
+    ao.query(ProjectDocument).filter_by(file_name="RC.pdf").one().extracted_text += "\nUne visite du site est obligatoire avant la remise des offres."
+    ao.commit()
+    _analyser(client, "lot1")
+    assert _lire(client)["infos_marche"]["visite_site"]["obligatoire"] is True
+
+
+# ── Le chiffre d'affaires et les qualifications ───────────────────────────────────────────────────────────────
+
+def _exigence(texte: str, si: str | None = None):
+    return SimpleNamespace(exigence_text=texte, source_document="RC.pdf", source_page=4, source_excerpt=f"passage de : {texte}",
+                           piece={"type": "qualification", "si": si})
+
+
+def _point(id_: str, *exigences, coffre=("kbis",), ca=None) -> dict:
+    score = build_score(memoire_config=SimpleNamespace(chiffre_affaires=ca), vault_docs=[SimpleNamespace(type=t, status="valid", expiry_date=None) for t in coffre],
+                        compliance_items=list(exigences), criteres_jugement=None, critical_fields={}, infos_marche={})
+    return next(c for c in score["composantes"] if c["id"] == id_)
+
+
+@pytest.mark.parametrize("texte", [
+    "Déclarer le chiffre d’affaires global des trois derniers exercices.",
+    "Indiquer les chiffres d'affaires sur au moins trois exercices.",
+])
+def test_un_chiffre_d_affaires_a_declarer_n_est_pas_un_minimum(texte):
+    point = _point("ca", _exigence(texte))
+    assert (point["statut"], point["profil"]) == ("ok", False)
+    assert "sans fixer de minimum" in point["explication"] and point["source"]["excerpt"].startswith("passage de")
+
+
+@pytest.mark.parametrize("texte", [
+    "Le chiffre d’affaires annuel minimum est de 600 000 €.", "Justifier d'un chiffre d'affaires supérieur à celui du lot.",
+    "Chiffre d'affaires de 600 000 euros sur l'exercice.",
+])
+def test_un_minimum_se_compare_meme_apres_une_declaration(texte):
+    point = _point("ca", _exigence("Déclarer le chiffre d'affaires des trois derniers exercices."), _exigence(texte), ca=[{"annee": "2025", "montant": "700 000"}])
+    assert point["statut"] == ("non_evaluable" if "celui du lot" in texte else "ok") and point["profil"] is ("celui du lot" not in texte)
+
+
+@pytest.mark.parametrize("texte", [
+    "Prendre en charges les frais de voirie et les décharges.", "Lot 1 (Désamiantage) : effectuer la visite.",
+    "Prendre connaissance du diagnostic amiante avant travaux.", "Fournir les certificats de qualification professionnelle.",
+])
+def test_un_mot_qui_ressemble_ne_demande_pas_de_qualification(texte):
+    point = _point("qualifications", _exigence(texte))
+    assert (point["statut"], point["source"]) == ("ok", None) and "Aucune qualification" in point["explication"]
+
+
+@pytest.mark.parametrize("texte,nom", [
+    ("Être titulaire du label RGE.", "RGE"), ("Personnel formé amiante SS4.", "Amiante SS4"), ("Attestation de compétence amiante des opérateurs.", "Amiante SS4"),
+    ("Conducteurs d'engins titulaires du CACES R482.", "CACES"), ("Justifier de la qualification Qualibat 2112.", "Qualibat"),
+])
+def test_une_qualification_exigee_et_pas_encore_au_coffre(texte, nom):
+    point = _point("qualifications", _exigence(texte))
+    assert (point["statut"], point["profil"]) == ("ko", True) and nom in point["explication"]
+
+
+@pytest.mark.parametrize("texte,si", [
+    ("Justifier de la qualification Qualibat 2112 ou d'au moins trois références analogues.", None),
+    ("Justifier de la qualification Qualibat 2112 ou équivalente.", None),
+    ("Prouver la capacité par tout moyen, dont Qualibat.", None),
+    ("Certificat Qualibat 2112.", "au_choix"),
+])
+def test_une_qualification_remplacable_n_est_pas_exigee(texte, si):
+    point = _point("qualifications", _exigence(texte, si))
+    assert point["statut"] == "warning"
+    assert point["explication"] == "Qualification demandée, ou un équivalent (références, autre justificatif) : Qualibat. Pas encore dans votre coffre-fort."
+    assert _point("qualifications", _exigence(texte, si), coffre=("qualibat",))["statut"] == "ok"
+
+
+def test_la_plus_stricte_l_emporte_et_donne_la_source():
+    point = _point("qualifications", _exigence("Qualibat 2112 ou équivalent."), _exigence("Conducteurs titulaires du CACES."), _exigence("Qualibat 2112 impérative."))
+    assert point["statut"] == "ko" and re.search(r": (Qualibat, CACES|CACES, Qualibat)\.", point["explication"])
+    assert _point("qualifications", _exigence("Qualibat ou équivalent."), _exigence("Qualibat 2112 impérative."))["source"]["excerpt"].endswith("impérative.")
+
+
+def test_ce_qu_un_sous_traitant_remettrait_n_est_pas_exige_de_l_entreprise():
+    for si in ("sous_traitance", "groupement", "capacites_tiers"):
+        assert _point("qualifications", _exigence("Certificat Qualibat du sous-traitant.", si))["statut"] == "ok"
+    assert _point("qualifications", _exigence("Certificat Qualibat.", "autre"))["statut"] == "ko"
+
+
+def test_sans_montant_de_penalite_l_ecran_ne_rassure_pas():
+    point = _point("penalites")
+    assert (point["statut"], point["source"]) == ("non_evaluable", None) and "CCAG Travaux" in point["explication"]
+
+
+# ── À travers l'API ───────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_travers_l_api_le_delai_du_lot_et_la_premiere_exigence(client, db_session, test_org):
+    projet = Project(id="p-decider", organization_id=test_org.id, name="Lotissement", selected_lot="lot2", lots_detectes=LOTS,
+                     infos_marche={"duree_marche": "lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines"})
+    db_session.add_all([projet, ProjectDocument(project_id=projet.id, type="rc", file_url="/uploads/rc.pdf", file_name="RC.pdf",
+                                                extracted_text="Le délai d'exécution du lot 2 va de 3 semaines à 5 semaines.")])
+    db_session.flush()
+    db_session.add(ComplianceItem(project_id=projet.id, lot="_commun", exigence_text="Lot 1 : justifier de la qualification Qualibat 1312."))
+    db_session.commit()
+    champs = client.get(f"/api/projects/{projet.id}/critical-fields").json()["fields"]
+    assert champs["delai_execution"]["value"] == "3 à 5 semaines" and champs["delai_execution"]["source"]["document"] == "RC.pdf"
+    points = {c["id"]: c for c in client.get(f"/api/projects/{projet.id}/synorix-score").json()["composantes"]}
+    assert points["qualifications"]["statut"] == "ok", "ce que l'acheteur demande au lot 1 ne regarde pas le lot 2"

@@ -25,6 +25,7 @@ from services.skill_loader import load_skill, load_skill_section
 from services.ai import appels
 from services.ai.redites import sans_redites
 from services.journaux import mot_cle, motif
+from services.pieces_demandees import demandee
 import logging
 
 logger = logging.getLogger(__name__)
@@ -250,18 +251,25 @@ def _split_segments(text: str) -> list[tuple[str, str]]:
 def _dedup_requirements(reqs: list[dict]) -> list[dict]:
     """Déduplique par texte d'exigence normalisé (casse/espaces), en gardant la
     première occurrence (ordre stable). Élimine les doublons nés du recouvrement
-    entre tranches. Pur → testé unitairement.
+    entre tranches. La même phrase qui demande deux pièces reste deux exigences ;
+    de deux copies, celle qui dit la pièce l'emporte. Pur → testé unitairement.
     """
-    seen: set[str] = set()
+    rangs: dict[str, dict] = {}         # texte → {pièce demandée, None sans elle : rang dans `out`}
     out: list[dict] = []
     for r in reqs:
         if not isinstance(r, dict):
             continue
         key = re.sub(r"\s+", " ", (r.get("exigence") or "").strip().lower())
-        if not key or key in seen:
+        piece = demandee(r)
+        deja = rangs.setdefault(key, {})
+        if not key or piece in deja or (piece is None and deja):
             continue
-        seen.add(key)
-        out.append(r)
+        if None in deja:
+            deja[piece] = deja.pop(None)
+            out[deja[piece]] = r
+        else:
+            deja[piece] = len(out)
+            out.append(r)
     return out
 
 

@@ -130,7 +130,7 @@ def test_reference_attestation_link(db_session, test_org):
 
 
 def test_dce_template_types_enum_complete():
-    """The DCE_TEMPLATE_TYPES list must contain the 8 validated types, exactly."""
+    """The DCE_TEMPLATE_TYPES list must contain the 9 validated types, exactly."""
     expected = {
         "dc1_template",
         "dc2_template",
@@ -140,9 +140,10 @@ def test_dce_template_types_enum_complete():
         "dqe_template",
         "cadre_reponse",
         "attestation_visite_template",
+        "dc4_template",
     }
     assert set(DCE_TEMPLATE_TYPES) == expected
-    assert len(DCE_TEMPLATE_TYPES) == 8
+    assert len(DCE_TEMPLATE_TYPES) == 9
 
     # All DCE_TEMPLATE_TYPES are valid PROJECT_DOC_TYPES
     assert expected.issubset(set(PROJECT_DOC_TYPES))

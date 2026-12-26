@@ -26,6 +26,8 @@ export interface EntreeLexique {
   sigle: CodeSigle
   /** Le groupe nominal qui remplace le sigle à sa première apparition (sans article : « le dossier de l'acheteur (DCE) »). */
   developpe: string
+  /** Quand ce groupe est au pluriel et le sigle au singulier : ce qui suit « le » dans une phrase (« le cahier des clauses administratives (CCAP) »). */
+  dansUnePhrase?: string
   /** L'explication d'une ligne, affichée dans l'infobulle. */
   explication: string
   /** Où la définition a été vérifiée (article du Code de la commande publique ou fiche service-public). */
@@ -51,6 +53,7 @@ export const LEXIQUE: Record<CodeSigle, EntreeLexique> = {
   CCAP: {
     sigle: 'CCAP',
     developpe: 'clauses administratives',
+    dansUnePhrase: 'cahier des clauses administratives',
     explication: 'Le contrat : délais, avances, paiements, pénalités et garanties.',
     source: 'service-public F32130',
   },
@@ -58,6 +61,7 @@ export const LEXIQUE: Record<CodeSigle, EntreeLexique> = {
   CCTP: {
     sigle: 'CCTP',
     developpe: 'clauses techniques',
+    dansUnePhrase: 'cahier des clauses techniques',
     explication: 'Ce qu’il faut réaliser, et comment : spécifications techniques, normes, plans.',
     source: 'service-public F32130',
   },
@@ -65,6 +69,7 @@ export const LEXIQUE: Record<CodeSigle, EntreeLexique> = {
   CCAG: {
     sigle: 'CCAG',
     developpe: 'clauses administratives générales',
+    dansUnePhrase: 'cahier des clauses administratives générales',
     explication: 'Le texte standard auquel le contrat peut renvoyer ; il n’est pas joint au dossier.',
     source: 'service-public F32130',
   },

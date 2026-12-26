@@ -29,7 +29,7 @@ Source = Union[bytes, str, "os.PathLike[str]"]
 # = pas de couche texte exploitable (PDF image). Déterministe, testé.
 _SCANNED_AVG_CHARS_PER_PAGE = 15
 
-_WARN_SCANNED = (
+SANS_TEXTE = (
     "Document scanné (aucune couche texte lisible) — "
     "exigences non extraites de ce fichier"
 )
@@ -128,7 +128,7 @@ class DocumentProcessor:
 
         # Un Word qui ne porte que des pages numérisées, collées en images
         if lower.endswith(EXTENSIONS_TEXTE) and not text.strip():
-            return "", None, _WARN_SCANNED
+            return "", None, SANS_TEXTE
 
         if lower.endswith(".pdf"):
             # Un PDF sans aucune page n'a rien livré : non lisible (plan H §6, n° 1 —
@@ -138,7 +138,7 @@ class DocumentProcessor:
             # PDF « scanné » : des pages mais quasi aucun texte → warning explicite.
             pages_read = min(max_pages, pages) if max_pages else pages
             if len(text.strip()) < _SCANNED_AVG_CHARS_PER_PAGE * max(pages_read, 1):
-                return text, pages, _WARN_SCANNED
+                return text, pages, SANS_TEXTE
             if illisibles:
                 return text, pages, _warn_pages_illisibles(illisibles)
 

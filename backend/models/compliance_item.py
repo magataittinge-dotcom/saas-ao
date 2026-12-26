@@ -53,6 +53,9 @@ class ComplianceItem(Base):
         nullable=False,
         default="obligatoire",
     )
+    # La pièce que l'exigence demande, lue par l'analyse : {"type", "nom", "quand", "si"} (services/pieces_demandees.py), ou
+    # {"type": "aucune"} pour une consigne. NULL : l'analyse n'en a rien dit, les mots-clés de checklist_typology décident.
+    piece = Column(JSON, nullable=True)
     suggestion_ia = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 

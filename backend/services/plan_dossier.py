@@ -80,9 +80,11 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
 
 
 def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], Optional[dict]]:
-    """(les listes de ce que le mémoire doit contenir, sa limite de pages), avec leur source."""
+    """(les listes de ce que le mémoire doit contenir et, en dernier, les sous-critères notés ; sa limite de pages), avec leur source."""
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
-    return listes_du_memoire(pour_le_plan), limite_de_pages(pour_la_longueur, lot)
+    reglement = (t for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True))
+    notes = plan_chapitres.liste_des_notes(project.criteres_jugement, reglement)
+    return [*listes_du_memoire(pour_le_plan), notes], limite_de_pages(pour_la_longueur, lot)
 
 
 def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple[Optional[dict], Optional[dict]]:
@@ -96,17 +98,17 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
 def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:
     """Le plan de l'acheteur quand le dossier le donne, sinon (ou si l'entreprise le demande) le plan habituel."""
     plan = plan_chapitres.proposer(project.criteres_jugement, listes) if modele != "habituel" else None
-    return plan or plan_memoire.proposer(project.criteres_jugement, parties_des_listes(listes))
+    return plan or plan_memoire.proposer(project.criteres_jugement, parties_des_listes(l for l in listes if not l.get("notes")))
 
 
 def _plan_de_l_acheteur(listes: list[dict], plan: list[dict]) -> Optional[dict]:
     """D'où vient le plan que l'acheteur donne, et si ``plan`` en a tous les chapitres (``suivi``), pour le dire à l'écran ; None s'il n'en
-    donne pas."""
+    donne pas. ``origine`` : « criteres » quand ce sont les sous-critères qu'il note, un conseil ; « dossier » quand il demande ce plan."""
     liste = plan_chapitres.liste_du_plan(listes)
     if not liste:
         return None
     demandes = [p["id"] for p in liste["parties"]]
-    return {"source": liste["parties"][0]["source"], "chapitres": len(demandes),
+    return {"origine": "criteres" if liste.get("notes") else "dossier", "source": liste["parties"][0]["source"], "chapitres": len(demandes),
             "suivi": set(demandes) <= set(plan_memoire.chapitres_du_plan(plan))}
 
 

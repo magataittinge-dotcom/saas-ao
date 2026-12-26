@@ -2,6 +2,14 @@
 
 Jamais de pluriel entre parenthèses (« 605 exigence(s) extraite(s) ») : l'accord se fait au moment d'écrire.
 « 0 » et « 1 » s'écrivent au singulier, comme en français (« 0 exigence extraite », « 1 exigence extraite »)."""
+from datetime import date
+
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+
+def jour_en_lettres(jour: date) -> str:
+    """« 1er mars 2027 », sans dépendre de la langue du serveur."""
+    return f"{'1er' if jour.day == 1 else jour.day} {MOIS[jour.month - 1]} {jour.year}"
 
 
 def mot(n: int, singulier: str, pluriel: str) -> str:

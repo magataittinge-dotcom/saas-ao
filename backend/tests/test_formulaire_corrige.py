@@ -257,15 +257,15 @@ def test_seul_un_formulaire_rempli_se_relit_et_une_piece_ecartee_le_reste(client
 
 def test_une_piece_qui_n_est_plus_demandee_garde_sa_ligne_tant_qu_un_fichier_y_est(client, ao, test_org):
     """Une nouvelle analyse ne relève plus le DC4 : le fichier déposé n'était plus nulle part à l'écran, et partait quand même."""
-    ligne = _ligne(ao, "dc4")
+    ligne = _ligne(ao, "dc4_template")
     depose = _depose(client, ligne, "DC4.pdf")["completed_project_doc_id"]
     ao.query(ComplianceItem).filter_by(id="dc4").delete()
     ao.commit()
     _refaire(ao, test_org)
-    gardee = _ligne(ao, "dc4")
+    gardee = _ligne(ao, "dc4_template")
     assert (gardee.id, gardee.completed_project_doc_id, gardee.status) == (ligne.id, depose, "present")
     assert client.delete(f"/api/projects/{AO}/documents/{depose}").status_code == 204
-    assert ao.query(ChecklistItem).filter_by(project_id=AO, document_type_required="dc4").count() == 0
+    assert ao.query(ChecklistItem).filter_by(project_id=AO, document_type_required="dc4_template").count() == 0
 
 
 def test_le_depot_suit_une_piece_qui_change_de_perimetre(client, ao, test_org):
@@ -337,7 +337,7 @@ def test_un_depot_refuse_par_la_base_ne_laisse_pas_son_fichier(client, ao, tmp_p
 
 @pytest.mark.parametrize("type_, dossier", [
     *((t, "02_Offre") for t in ("acte_engagement_template", "dpgf_template", "bpu_template", "dqe_template", "cadre_reponse")),
-    *((t, "01_Candidature") for t in ("dc1_template", "dc2_template", "dc4", "declaration_honneur", "attestation_visite_template")),
+    *((t, "01_Candidature") for t in ("dc1_template", "dc2_template", "dc4_template", "declaration_honneur", "attestation_visite_template")),
 ])
 def test_un_formulaire_se_range_d_apres_sa_ligne(client, ao, type_, dossier):
     """Sans trame dans le dossier de l'acheteur, un acte d'engagement partait avec la candidature."""

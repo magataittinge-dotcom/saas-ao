@@ -219,6 +219,26 @@ def test_chaque_liste_est_rendue_a_part_celle_du_memoire_reconnue():
     assert not note["cadre"] and not memoire["cadre"]
 
 
+@pytest.mark.parametrize("annonce, jointes", [
+    ("Un mémoire technique sur les dispositions prises.\nÀ ce document seront joints :", True),
+    ("Un mémoire technique, auquel l'entreprise joindra :", True),
+    ("Au mémoire technique seront joints :", True),
+    ("Les documents suivants seront joints au mémoire technique :", True),
+    ("Un mémoire technique, joint à l'offre, qui comprendra :", False),
+    ("Un mémoire technique sera joint à l'offre. Il précisera :", False),
+    ("Le candidat joindra un mémoire technique comprenant :", False),
+    ("Un mémoire technique qui comprendra, selon le cadre joint :", False),
+    ("Un mémoire technique sera remis. Il comprendra, joint à l'offre :", False),
+    ("Un mémoire technique sera remis. Il comprendra, joints :", True),
+])
+def test_des_documents_a_joindre_ne_sont_pas_les_parties_du_memoire(annonce, jointes):
+    """Ils se disent à part. Un dessin est une pièce que l'entreprise fournit : le mémoire ne le rédige pas."""
+    liste, = _listes(f"{annonce}\n- des plans d'ensemble ;\n- un plan de circulation ;\n- une note de sécurité ;\n- le planning.\nArticle 7")
+    assert liste["jointes"] is jointes
+    libelles = ["Des plans d'ensemble", "Un plan de circulation", "Une note de sécurité", "Le planning"]
+    assert [p["libelle"] for p in liste["parties"]] == libelles[jointes:]
+
+
 def test_les_parties_dites_deux_fois_ne_comptent_qu_une_fois_a_la_suite():
     t = "Le mémoire technique comprendra :\n- les moyens humains ;\n- le planning.\nArticle 7"
     deux = [{"texte": t, "source": {"document": "RC.pdf"}}, {"texte": t.replace("planning", "phasage"), "source": {"document": "Additif.pdf"}}]

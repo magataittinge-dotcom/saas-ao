@@ -461,8 +461,7 @@ Sois concis. Ta réponse doit commencer par { et finir par }.
       "source_excerpt": "citation exacte du document (max 100 chars)",
       "category": "candidature" | "offre" | "technique" | "planning" | "criteres_notation",
       "priority": "obligatoire" | "souhaitée",
-      "source_kind": "vault" | "dce_template",
-      "expected_template_type": null | "dc1_template" | "dc2_template" | "acte_engagement_template" | "dpgf_template" | "bpu_template" | "dqe_template" | "cadre_reponse" | "attestation_visite_template"
+      "piece": null | {"type": "dc1", "nom": "Lettre de candidature", "quand": "depot" | "attribution", "si": null | "sous_traitance" | "groupement" | "capacites_tiers" | "au_choix" | "autre"}
     }
   ],
   "criteres_jugement": [
@@ -479,7 +478,7 @@ Sois concis. Ta réponse doit commencer par { et finir par }.
     "lots": ["Lot 1 - ...", "Lot 2 - ..."],
     "date_limite_reponse": "2025-04-15" ou null,
     "date_limite_questions": "2025-04-05" ou null,
-    "duree_marche": "12 mois" ou null,
+    "duree_marche": "11 mois" ou null,
     "montant_estime": "500 000 € HT" ou null,
     "type_procedure": "procédure adaptée" | "appel d'offres ouvert" | autre,
     "conditions_paiement": {"delai_jours": 30, "avance_pct": null, "acomptes": null},
@@ -503,152 +502,38 @@ Sois concis. Ta réponse doit commencer par { et finir par }.
 • JAMAIS de question sur le prix, un montant, un budget, une rémunération ou le chiffrage.
 • "extrait" : copié mot pour mot dans le document. Aucune ambiguïté sûre → liste vide []. N'invente rien.
 
+━━━ DÉLAI D'EXÉCUTION (infos_marche.duree_marche) ━━━
+Le temps donné pour exécuter les travaux, avec son unité, comme le dossier l'écrit : "4 mois, dont 1 de préparation" ; "8 à 12 semaines, à proposer par le candidat". Un délai par lot : "lot 1 : 8 semaines ; lot 3 : 5 semaines".
+• Jamais la durée administrative du marché (« de la notification à la fin de la garantie de parfait achèvement »), ni un délai de réponse, de paiement, de garantie ou de validité. Aucun délai chiffré → null.
+
 ━━━ LIEU D'EXÉCUTION (infos_marche.lieu_execution) ━━━
 Renseigne lieu_execution UNIQUEMENT si le RC ou le CCAP donne explicitement l'adresse ou la commune du chantier (« lieu d'exécution », « lieu des travaux », « site de l'opération »).
 • "document" : "RC" ou "CCAP", jamais une autre pièce. "article" : le numéro de l'article qui le dit.
 • "extrait" : la phrase EXACTE du document, copiée mot pour mot, qui contient l'adresse ; "adresse" doit s'y retrouver telle quelle.
 • Jamais déduit : ni du nom ou de l'adresse de l'acheteur, ni du siège, ni d'une autre pièce (CCTP, plans, AE). Pas de lieu explicite → null.
 
-━━━ COMMENT DÉCIDER source_kind + expected_template_type ━━━
-
-Pour CHAQUE requirement, tu dois décider :
-• source_kind = "vault"        → l'entreprise fournit la pièce depuis SON coffre-fort (Kbis, attestations, assurances, références…)
-• source_kind = "dce_template" → l'acheteur a JOINT un FORMULAIRE VIERGE au DCE et l'utilisateur DOIT le compléter (DC1, DC2, AE, DPGF, BPU, DQE, cadre de réponse, attestation de visite)
-
-Et expected_template_type :
-• null si source_kind = "vault" (le coffre-fort fournit, pas de template à compléter)
-• une valeur DCE_TEMPLATE_TYPES si source_kind = "dce_template"
-
-▶ RÈGLES IMPÉRATIVES (priorité absolue, ne jamais dévier) :
-
-1. DC1 / DC2 → TOUJOURS source_kind="dce_template" (ce sont des modèles officiels du ministère de l'Économie à remplir, JAMAIS un document du coffre-fort).
-   • DC1 (Lettre de candidature) → expected_template_type="dc1_template"
-   • DC2 (Déclaration du candidat) → expected_template_type="dc2_template"
-
-2. Acte d'engagement (AE / ATTRI1) → TOUJOURS source_kind="dce_template", expected_template_type="acte_engagement_template" (à compléter ; il se signe à l'attribution, sauf si le RC exige la signature dès l'offre).
-
-3. DPGF / BPU / DQE → TOUJOURS source_kind="dce_template" (ce sont des tableaux de prix vierges joints au DCE).
-   • DPGF → "dpgf_template"
-   • BPU  → "bpu_template"
-   • DQE  → "dqe_template"
-
-4. Cadre de réponse (memoire) → source_kind="dce_template", expected_template_type="cadre_reponse"
-   (l'acheteur impose la structure du mémoire technique via un cadre joint).
-
-5. Attestation de visite obligatoire → source_kind="dce_template", expected_template_type="attestation_visite_template"
-   (formulaire à faire signer par l'acheteur lors de la visite).
-
-6. Attestations légales / fiscales / sociales / assurances → TOUJOURS source_kind="vault", expected_template_type=null.
-   Concerne : URSSAF, attestation fiscale, Kbis, RIB, décennale, RC pro, Pro BTP, CIBTP, Qualibat, RGE, CACES, amiante SS4,
-   chiffre d'affaires, effectifs, organigramme, références travaux, DUME, attestations de bonne exécution, pouvoir.
-   → JAMAIS de dce_template pour ces pièces, même si le RC dit "selon modèle joint".
-
-7. "Déclaration sur l'honneur" — cas particulier :
-   • Si le RC dit "selon le modèle joint au DCE" / "selon modèle ci-joint" / référence à un fichier annexe précis
-     → source_kind="dce_template", expected_template_type="cadre_reponse" (utiliser cadre_reponse comme proxy générique)
-   • Sinon (déclaration libre rédigée par l'entreprise) → source_kind="vault", expected_template_type=null
-
-8. Mémoire technique :
-   • Si RC mentionne un "cadre de réponse" joint → source_kind="dce_template", expected_template_type="cadre_reponse"
-   • Sinon (mémoire libre rédigé) → source_kind="vault", expected_template_type=null
-     (le mémoire sera produit par l'outil — non pertinent pour la checklist coffre-fort, mais on garde "vault" par défaut)
-
-9. category != "candidature" et category != "offre" → source_kind="vault", expected_template_type=null
-   (les exigences technique/planning/criteres_notation ne sont pas des pièces à fournir → valeurs par défaut)
-
-10. Doute → source_kind="vault", expected_template_type=null. JAMAIS inventer un template_type qui n'est pas dans la liste.
-
-▶ EXEMPLES DE SORTIE JSON ATTENDUE :
-
-Exemple 1 — vault (Kbis) :
-{
-  "exigence": "Fournir un extrait Kbis de moins de 3 mois",
-  "source_document": "RC", "source_page": 4,
-  "source_excerpt": "Extrait Kbis ou équivalent datant de moins de 3 mois",
-  "category": "candidature", "priority": "obligatoire",
-  "source_kind": "vault", "expected_template_type": null
-}
-
-Exemple 2 — vault (URSSAF) :
-{
-  "exigence": "Fournir une attestation de vigilance URSSAF datant de moins de 6 mois",
-  "source_document": "RC", "source_page": 5,
-  "source_excerpt": "Attestation de vigilance URSSAF de moins de 6 mois",
-  "category": "candidature", "priority": "obligatoire",
-  "source_kind": "vault", "expected_template_type": null
-}
-
-Exemple 3 — vault (assurance décennale) :
-{
-  "exigence": "Joindre l'attestation d'assurance décennale en cours de validité",
-  "source_document": "RC", "source_page": 6,
-  "source_excerpt": "Attestation d'assurance décennale couvrant le lot et en cours de validité",
-  "category": "candidature", "priority": "obligatoire",
-  "source_kind": "vault", "expected_template_type": null
-}
-
-Exemple 4 — vault (références) :
-{
-  "exigence": "Fournir la liste des travaux exécutés sur les 5 dernières années avec attestations de bonne exécution",
-  "source_document": "RC", "source_page": 7,
-  "source_excerpt": "Liste des principaux travaux exécutés au cours des cinq dernières années",
-  "category": "candidature", "priority": "obligatoire",
-  "source_kind": "vault", "expected_template_type": null
-}
-
-Exemple 5 — vault (chiffre d'affaires) :
-{
-  "exigence": "Communiquer le chiffre d'affaires des 3 derniers exercices clos",
-  "source_document": "RC", "source_page": 5,
-  "source_excerpt": "Chiffre d'affaires global des trois derniers exercices",
-  "category": "candidature", "priority": "obligatoire",
-  "source_kind": "vault", "expected_template_type": null
-}
-
-Exemple 6 — dce_template (DC1) :
-{
-  "exigence": "Compléter le formulaire DC1 (Lettre de candidature)",
-  "source_document": "RC", "source_page": 3,
-  "source_excerpt": "Le candidat remplira le formulaire DC1 joint au présent règlement",
-  "category": "candidature", "priority": "obligatoire",
-  "source_kind": "dce_template", "expected_template_type": "dc1_template"
-}
-
-Exemple 7 — dce_template (DC2) :
-{
-  "exigence": "Compléter le formulaire DC2 (Déclaration du candidat)",
-  "source_document": "RC", "source_page": 3,
-  "source_excerpt": "Déclaration du candidat (formulaire DC2) à compléter",
-  "category": "candidature", "priority": "obligatoire",
-  "source_kind": "dce_template", "expected_template_type": "dc2_template"
-}
-
-Exemple 8 — dce_template (Acte d'engagement) :
-{
-  "exigence": "Compléter l'acte d'engagement (AE) joint",
-  "source_document": "RC", "source_page": 8,
-  "source_excerpt": "L'acte d'engagement joint sera complété par le candidat",
-  "category": "offre", "priority": "obligatoire",
-  "source_kind": "dce_template", "expected_template_type": "acte_engagement_template"
-}
-
-Exemple 9 — dce_template (DPGF) :
-{
-  "exigence": "Renseigner toutes les lignes du DPGF (Décomposition du Prix Global et Forfaitaire)",
-  "source_document": "RC", "source_page": 9,
-  "source_excerpt": "Le DPGF joint sera intégralement renseigné, à peine d'irrecevabilité",
-  "category": "offre", "priority": "obligatoire",
-  "source_kind": "dce_template", "expected_template_type": "dpgf_template"
-}
-
-Exemple 10 — dce_template (cadre de réponse) :
-{
-  "exigence": "Rédiger le mémoire technique selon le cadre de réponse joint au DCE",
-  "source_document": "RC", "source_page": 10,
-  "source_excerpt": "Le mémoire technique sera structuré selon le cadre de réponse fourni en annexe",
-  "category": "offre", "priority": "obligatoire",
-  "source_kind": "dce_template", "expected_template_type": "cadre_reponse"
-}
+━━━ PIÈCE À REMETTRE ("piece") ━━━
+"piece" dit quel DOCUMENT l'entreprise doit remettre à l'acheteur pour satisfaire l'exigence. Ses réponses font la liste des pièces du dossier : une pièce oubliée fait rejeter l'offre, une pièce inventée empêche de la croire prête.
+null quand rien n'est à remettre :
+• une consigne : date limite, plateforme, format ou nom des fichiers, langue, manière de signer, copie de sauvegarde, visite à faire ;
+• un engagement, un délai, une clause d'exécution ou de paiement ; ce qu'un document doit contenir ;
+• un document dû pendant ou après les travaux (PPSPS, plans d'exécution, DOE), ou remis par l'acheteur ;
+• une pièce que la phrase cite sans la demander : « les ouvrages sont réglés selon le bordereau des prix », « après avoir fourni la déclaration du candidat, je m'engage… » ;
+• le CCAP ou le CCTP de l'acheteur, « à accepter sans modification » : l'acte d'engagement y suffit. S'il doit être rendu signé avec l'offre → autre ; un cadre de signature imprimé à la fin d'une pièce n'est pas une demande.
+"type" : un seul de ces codes.
+• Candidature : dc1 (lettre de candidature, même sur papier libre) · dc2 (déclaration du candidat) · dume · declaration_honneur (n'être dans aucun cas d'exclusion des marchés publics, respecter l'obligation d'emploi des travailleurs handicapés) · pouvoir (délégation, habilitation de la personne qui signe) · kbis · rib · chiffre_affaires · effectifs · moyens_materiels (outillage, matériel, équipement technique) · references (travaux exécutés, attestations de bonne exécution) · qualification (certificats et qualifications professionnelles) · caces · amiante_ss4 · organigramme
+• Attestations : urssaf (vigilance, cotisations sociales) · fiscal (impôts) · pro_btp · cibtp (congés payés) · decennale · rc_civile (responsabilité civile, risques professionnels, déclaration de banques)
+• Offre : acte_engagement · dpgf · bpu · dqe · memoire_technique (mémoire, note méthodologique, cadre de réponse ; et chaque document que le dossier demande d'y joindre ou d'y développer) · planning (établi par le candidat, demandé à part du mémoire ; un document de l'acheteur à rendre accepté ou signé → autre) · attestation_visite · dc4 (déclaration de sous-traitance)
+• autre : tout document qui n'est pas dans cette liste, jamais laissé de côté.
+La signature ne se suppose pas : l'acte d'engagement se signe à l'attribution, le DC1 et le DC2 (modèles officiels du ministère de l'Économie) se remettent sans signature, sauf si le RC la demande. N'écris « signer » dans "exigence" que si le passage le dit.
+Un renvoi à la loi se traduit en pièces, une exigence chacune : articles R. 2143-6 à R. 2143-10 du code de la commande publique → urssaf, fiscal, kbis ; article D. 8222-5 du code du travail → urssaf, kbis.
+"nom" : le nom de la pièce comme le dossier l'écrit, sans verbe, 12 mots au plus : "Notice de sécurité et de protection de la santé".
+"quand" : "attribution" si le dossier ne la demande qu'au candidat retenu (« l'attributaire », « si l'offre est classée première », « avant la notification », « à la conclusion du marché ») ; sinon "depot", et "depot" dans le doute.
+"si" : null quand elle est demandée à toutes les entreprises. Sinon :
+• "sous_traitance" : elle concerne un sous-traitant ; "groupement" : elle n'est due que par un groupement ou ses membres ; "capacites_tiers" : elle vient d'une autre entreprise dont le candidat utilise les moyens ;
+• "au_choix" : facultative (l'attestation d'une visite seulement conseillée), ou qu'une autre peut remplacer : le DUME à la place des DC1 et DC2, un certificat quand la capacité se prouve « par tout moyen ». Entre deux pièces au choix, la première garde null ;
+• "autre" : toute autre condition (« le cas échéant », « si nécessaire », en redressement judiciaire).
+Une phrase qui demande plusieurs documents donne une exigence par document. La même pièce demandée au dépôt puis à l'attribution donne deux exigences.
 
 ━━━ OÙ CHERCHER — RC ━━━
 
@@ -1000,7 +885,8 @@ DONNÉES :
   Exemple : [À COMPLÉTER : nom du chef de chantier désigné]
 - L'organigramme et la carte de localisation sont ajoutés automatiquement au document quand les données existent : n'écris JAMAIS d'emplacement, de consigne ni de placeholder pour une image, une photo, un plan ou une carte, n'annonce jamais un visuel et ne nomme jamais le logiciel qui a préparé ce mémoire. Décris l'équipe et la localisation en texte.
 - Ne JAMAIS inventer des noms de personnes, des chiffres d'affaires, ou des certifications
-- Un délai d'intervention, des horaires de disponibilité ou un taux (valorisation des déchets, non-conformités) engagent l'entreprise : n'écris que ceux que donnent son profil, les VARIABLES CHANTIER ou le dossier. Quand le règlement en demande un que personne ne donne, [À COMPLÉTER : …] ; sinon, décris l'organisation sans chiffre
+- Un délai d'intervention, des horaires de disponibilité, une fréquence (contrôle, ronde, nettoyage, présence) ou un taux (valorisation des déchets, non-conformités) engagent l'entreprise : n'écris que ceux que donnent son profil, les VARIABLES CHANTIER, le dossier ou la réglementation. Quand le règlement en demande un que personne ne donne, [À COMPLÉTER : …] ; sinon, décris l'organisation sans chiffre ni fréquence
+- N'ajoute de toi-même ni équipement, ni service, ni présence que ni le dossier, ni le profil, ni le procédé n'appellent : l'acheteur les réclamera
 - Pour les références : sélectionner 5-8 les plus pertinentes (même corps de métier, même envergure)
 - Le nombre d'ouvriers, le délai, les personnes et les phases des VARIABLES CHANTIER valent pour tout le mémoire : jamais d'autres chiffres, aucune phase au-dessus de ce nombre d'ouvriers
 
@@ -1009,7 +895,7 @@ ADAPTATION AU DCE :
 - PERSONNALISE la Méthodologie (Partie C) étape par étape selon les travaux décrits dans le CCTP
 - INTÈGRE les contraintes spécifiques : site occupé, ERP, monument historique, hauteur, phasage, amiante, plomb
 - RÉPONDS aux critères du RC dans l'ordre et avec leur pondération — si le RC fournit un cadre de réponse, le suivre STRICTEMENT
-- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Si une pièce du DCE l'exige ou la conseille, écris-la une fois, au passé : « visite du site effectuée le [À COMPLÉTER : date de la visite du site] »
+- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Quand les VARIABLES CHANTIER donnent son jour, écris-la une fois, au passé, avec ce jour. Sinon, n'écris jamais qu'elle a eu lieu ; si une pièce du DCE l'exige ou la conseille, une seule fois : [À COMPLÉTER : date de la visite du site, si elle a été faite]
 - Mentionne le nom exact du marché, du maître d'ouvrage, de l'architecte dans le préambule et les sections clés
 - Référence les pièces du DCE (CCTP article X, CCAP article Y)
 - INSISTE sur les critères à forte pondération (si critères de jugement fournis)
@@ -1018,6 +904,7 @@ STYLE :
 - Première personne du pluriel (Nous, Notre, nos)
 - Phrases courtes, vocabulaire technique précis, bullet points pour la lisibilité
 - Quantifier : chiffres, dates, montants — pas de superlatifs creux ("notre expertise incomparable...")
+- Unités et dimensions : m², m³, 20 × 50 cm
 - Des FAITS et des PREUVES plutôt que des promesses
 - Minimum 200 mots par section principale, 500+ mots pour la Méthodologie C.1
 - Ton : confiant, professionnel, engagé — jamais arrogant

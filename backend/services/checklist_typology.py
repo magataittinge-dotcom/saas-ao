@@ -1,9 +1,12 @@
 """
 Typologie déterministe des pièces d'un dossier de candidature BTP (0 € API).
 
-Chaque exigence documentaire (catégorie candidature/offre) est classée par
-règles de mots-clés — mapping issu de la skill *conformite-candidature* — dans
-l'un de 4 groupes métier :
+Chaque exigence documentaire (catégorie candidature/offre) dit elle-même la pièce
+qu'elle demande, quand et à quelle condition : l'analyse l'a lu dans le dossier
+(``services/pieces_demandees.py``). Une exigence qui n'en dit rien (analyse
+d'avant la migration 0052, oubli de l'IA) est classée par règles de mots-clés —
+mapping issu de la skill *conformite-candidature*. Dans les deux cas, la pièce
+est de l'un de 4 groupes métier :
 
   • ``fournir``   — pièce à uploader / lier au coffre-fort (attestations,
     assurances, KBIS, qualifications, références…) → matching coffre, ✓/⚠️/✗ ;
@@ -19,7 +22,7 @@ signature, chiffrage, contenu du mémoire (moyens/environnement/méthodo),
 renvois réglementaires — sont EXCLUES et loggées : elles vivent à l'analyse et
 nourrissent la génération, mais n'encombrent pas la checklist d'upload.
 
-Priorité d'évaluation : la première règle qui matche gagne. L'ordre encode le
+Priorité d'évaluation des règles : la première règle qui matche gagne. L'ordre encode le
 métier — les non-pièces « fortes » d'abord, puis les formulaires, le workflow,
 le mémoire, les pièces du coffre, enfin les exclusions « faibles » de contenu
 (atteintes seulement si aucune pièce concrète n'a matché), et par défaut le
@@ -30,9 +33,11 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
+from services import mots_cles
+from services import pieces_demandees as demandees
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -47,6 +52,8 @@ class Classification:
     label: str                    # libellé métier lisible
     excluded: bool = False
     exclude_reason: str = ""
+    quand: Optional[str] = None   # ce que l'analyse a lu : 'depot'|'attribution', None si elle n'en dit rien
+    si: Optional[str] = None      # sa condition (pieces_demandees.CONDITIONS)
 
 
 # Une règle = (action, canonical_type, label_ou_raison, [mots-clés]).
@@ -128,7 +135,7 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
         ["urssaf", "attestation de vigilance"]),
     ("fournir", "fiscal", "Attestation de régularité fiscale",
         ["fiscale", "regularite fiscale", "régularité fiscale", "attestation fiscale",
-         "dgfip", "impots", "impôts"]),
+         "certificats fiscaux", "dgfip", "impots", "impôts"]),
     ("fournir", "decennale", "Attestation d'assurance décennale",
         ["decennale", "décennale"]),
     ("fournir", "rc_civile", "Attestation d'assurance RC professionnelle",
@@ -137,7 +144,7 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
          "déclaration appropriée de banques", "preuve d'une assurance"]),
     ("fournir", "pro_btp", "Attestation Pro BTP", ["pro btp", "pro-btp"]),
     ("fournir", "cibtp", "Attestation CIBTP", ["cibtp", "ci-btp", "conges payes btp", "congés payés btp"]),
-    ("fournir", "qualibat_rge", "Qualification Qualibat / RGE",
+    ("fournir", "qualibat_rge", "Certificats de qualification professionnelle",
         ["qualibat", "rge", "reconnu garant", "certificats de qualification",
          "certificat de qualification", "qualifications professionnelles",
          "certificats de qualifications"]),
@@ -154,11 +161,14 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
          "liste des travaux", "attestations de bonne execution", "attestations de bonne exécution",
          "attestation de bonne execution", "attestation de bonne exécution", "travaux executes",
          "travaux exécutés"]),
+    # lue par l'analyse ; sans elle, une exigence de moyens nourrit le mémoire (règles 6)
+    ("fournir", "moyens_materiels", "Déclaration de l’outillage, du matériel et de l’équipement technique", []),
     ("fournir", "kbis", "Extrait Kbis", ["kbis", "registre du commerce"]),
     ("fournir", "organigramme_doc", "Organigramme de l'entreprise", ["organigramme"]),
     ("fournir", "dume", "DUME", ["dume"]),
     ("fournir", "pouvoir", "Pouvoir / habilitation à signer",
-        ["pouvoir", "habilitation a signer", "habilitation à signer", "habilite a signer",
+        ["le pouvoir", "un pouvoir", "du pouvoir", "les pouvoirs", "des pouvoirs", "pouvoir de", "pouvoirs de", "pouvoir du",
+         "delegation de pouvoir", "délégation de pouvoir", "habilitation a signer", "habilitation à signer", "habilite a signer",
          "habilité à signer", "acte d'habilitation", "habilitation du mandataire"]),
     ("fournir", "rib", "RIB", ["rib", "releve d'identite bancaire", "relevé d'identité bancaire"]),
 
@@ -177,7 +187,7 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
         "sous-traitants de rang 2", "detachant des salaries", "declaration de detachement",
     ]),
     ("exclude", "execution_doc", "Document d'exécution (PAQ / PPSPS / SOGED)", [
-        "plan d'assurance qualite", "plan d'assurance qualité", "(paq)", " paq ",
+        "plan d'assurance qualite", "plan d'assurance qualité", "paq",
         "ppsps", "soged", "plan de retrait",
     ]),
 ]
@@ -191,13 +201,15 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", s)
 
 
+_QUALIFICATION = "qualibat_rge"        # plusieurs certificats tiennent sur cette ligne : elle porte leurs noms
+
 # Type de pièce → (groupe, libellé) : la même ligne pour une pièce que le règlement cite et pour une trame qu'il ne cite pas.
 PIECES = {ctype: (action, label) for action, ctype, label, _mots in _RULES if action != "exclude"}
 
 # Les mots-clés des règles sont eux-mêmes normalisés une fois au chargement.
 _NORM_RULES = [
-    (action, ctype, label, [_norm(k) for k in keywords])
-    for (action, ctype, label, keywords) in _RULES
+    (action, ctype, label, mots_cles.motif(map(_norm, keywords)))
+    for (action, ctype, label, keywords) in _RULES if keywords
 ]
 
 
@@ -212,8 +224,8 @@ _VERBE_REMISE = re.compile(
 def classify_requirement(text: str) -> Classification:
     """Classe une exigence documentaire. Jamais d'exception, jamais None inattendu."""
     norm = _norm(text)
-    for action, ctype, label, keywords in _NORM_RULES:
-        if any(kw in norm for kw in keywords):
+    for action, ctype, label, mots in _NORM_RULES:
+        if mots.search(norm):
             if action == "exclude":
                 return Classification(group=None, canonical_type=ctype, label=label,
                                       excluded=True, exclude_reason=label)
@@ -227,6 +239,37 @@ def classify_requirement(text: str) -> Classification:
                               excluded=True, exclude_reason=_RAISON_ENGAGEMENT)
     # Pièce demandée, mais inconnue de la typologie : à fournir, libellé brut — jamais perdu.
     return Classification(group="fournir", canonical_type="autre", label=abreger(text, 120))
+
+
+# Les pièces d'une autre entreprise tiennent en une ligne : elles ne sont pas au coffre-fort, et ne comptent que si le cas se présente.
+_POUR_UN_TIERS = {
+    demandees.SOUS_TRAITANCE: Classification("completer", "dc4", "Déclaration de sous-traitance (DC4) et pièces du sous-traitant"),
+    demandees.GROUPEMENT: Classification("fournir", "autre", "Groupement : pouvoirs et pièces de chaque membre"),
+    demandees.CAPACITES_TIERS: Classification("fournir", "autre", "Engagement et pièces de l’entreprise dont vous utilisez les moyens"),
+}
+# Un cahier de l'acheteur que le règlement range dans l'offre : l'acte d'engagement vaut acceptation, sauf s'il doit être rendu signé.
+_CAHIER = re.compile(r"\b(?:ccap|cctp|ccp|cahier des clauses)\b(?!.*\b(?:sign|paraph|approuv))")
+_RAISON_CONSIGNE = "Consigne ou engagement (pas une pièce à remettre)"
+
+
+def classer(exigence) -> Classification:
+    """La pièce que demande une exigence : celle que l'analyse y a lue, à défaut celle que trouvent les mots-clés."""
+    texte, piece = getattr(exigence, "exigence_text", None) or "", getattr(exigence, "piece", None)
+    if not isinstance(piece, dict) or not piece.get("type"):
+        return classify_requirement(texte)
+    if piece["type"] == demandees.AUCUNE:
+        return Classification(None, demandees.AUCUNE, _RAISON_CONSIGNE, excluded=True, exclude_reason=_RAISON_CONSIGNE)
+    type_, moment = demandees.CODES.get(piece["type"], "autre"), {"quand": piece.get("quand") or demandees.DEPOT, "si": piece.get("si")}
+    tiers = _POUR_UN_TIERS.get(moment["si"])
+    if tiers and type_ != "dc4":
+        return replace(tiers, **moment)
+    groupe, libelle = PIECES.get(type_, ("fournir", ""))
+    if not libelle or type_ == _QUALIFICATION:
+        nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
+        libelle = nom[:1].upper() + nom[1:]
+        if type_ == "autre" and _CAHIER.search(_norm(nom)):
+            moment["si"] = moment["si"] or demandees.AU_CHOIX
+    return Classification(groupe, type_, libelle, **moment)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -247,6 +290,13 @@ class ChecklistLine:
     source_document: Optional[str] = None
     source_page: Optional[int] = None
     trame_id: Optional[str] = None      # le formulaire remis par l'acheteur (services/pieces_par_lot.py)
+    quand: Optional[str] = None         # comme dans `Classification`
+    si: Optional[str] = None
+
+    @property
+    def rang(self) -> tuple[bool, bool]:
+        """La demande la plus forte en premier : au dépôt, sans condition."""
+        return self.quand == demandees.ATTRIBUTION, self.si is not None
 
 
 @dataclass
@@ -278,6 +328,7 @@ class ChecklistPlan:
 def plan_checklist(rows) -> ChecklistPlan:
     """Classe puis consolide une liste d'exigences (ComplianceItem) en lignes de
     checklist. Consolidation par (scope, type de pièce) ; non-pièces exclues.
+    Une pièce demandée plusieurs fois garde sa demande la plus forte.
 
     Deux passes pour respecter le tronc commun mutualisé : les pièces communes
     ('_commun' / legacy NULL) sont établies d'abord ; une pièce spécifique d'un
@@ -285,7 +336,7 @@ def plan_checklist(rows) -> ChecklistPlan:
     dupliquée par lot), conformément à la règle multi-lots.
 
     ``rows`` : itérable d'objets portant ``exigence_text``, ``lot``,
-    ``source_excerpt``. Fonction PURE (aucune DB) — testable directement.
+    ``source_excerpt``, ``piece``. Fonction PURE (aucune DB) — testable directement.
     """
     def _scope(r):
         return None if getattr(r, "lot", None) in (None, "_commun") else r.lot
@@ -294,52 +345,81 @@ def plan_checklist(rows) -> ChecklistPlan:
     per_lot = [r for r in rows if _scope(r) is not None]
 
     plan = ChecklistPlan()
-    index: dict[tuple, int] = {}          # (scope, canonical_type) → index dans plan.lines
-    commun_index: dict[str, int] = {}     # canonical_type commun → index (pour absorption)
+    lignes: dict[tuple, ChecklistLine] = {}
 
     def _ingest(r, scope):
-        text = getattr(r, "exigence_text", "") or ""
+        lue = classer(r)
+        if lue.excluded:
+            plan.excluded.append(ExcludedItem(text=getattr(r, "exigence_text", "") or "", reason=lue.exclude_reason))
+            return
         excerpt = getattr(r, "source_excerpt", None)
-        cls = classify_requirement(text)
-
-        if cls.excluded:
-            plan.excluded.append(ExcludedItem(text=text, reason=cls.exclude_reason))
-            return
-
-        ctype = cls.canonical_type
-        # Une pièce par lot identique à une commune est absorbée (pas de doublon).
-        if scope is not None and ctype != "autre" and ctype in commun_index:
-            plan.lines[commun_index[ctype]].merged_count += 1
-            return
-
-        key = (scope, ctype)
-        # 'autre' n'est jamais fusionné (chaque pièce inconnue garde sa ligne).
-        if ctype != "autre" and key in index:
-            line = plan.lines[index[key]]
-            line.merged_count += 1
-            if not line.source_excerpt and excerpt:
-                line.source_excerpt = excerpt
-                line.source_exigence_id = getattr(r, "id", None)
-                line.source_document = getattr(r, "source_document", None)
-                line.source_page = getattr(r, "source_page", None)
-            return
-
-        line = ChecklistLine(
-            scope=scope, group=cls.group, canonical_type=ctype,
-            label=cls.label, text=text, source_excerpt=excerpt,
+        ligne = ChecklistLine(
+            scope=scope, group=lue.group, canonical_type=lue.canonical_type, label=lue.label,
+            text=getattr(r, "exigence_text", "") or "", source_excerpt=excerpt, quand=lue.quand, si=lue.si,
             source_exigence_id=getattr(r, "id", None) if excerpt else None,
             source_document=getattr(r, "source_document", None) if excerpt else None,
             source_page=getattr(r, "source_page", None) if excerpt else None,
         )
-        if ctype != "autre":
-            index[key] = len(plan.lines)
-            if scope is None:
-                commun_index[ctype] = len(plan.lines)
-        plan.lines.append(line)
+        cle = _cle(lue)
+        # Une pièce par lot identique à une commune est absorbée (pas de doublon).
+        deja = lignes.get((None, cle)) or lignes.get((scope, cle)) if cle else None
+        if deja is None:
+            plan.lines.append(ligne)
+            if cle:
+                lignes[(scope, cle)] = ligne
+        else:
+            _absorber(deja, ligne)
 
     for r in commun:
         _ingest(r, None)
     for r in per_lot:
         _ingest(r, _scope(r))
-
+    _tenir_compte_des_formulaires(plan)
     return plan
+
+
+def _cle(lue: Classification) -> Optional[str]:
+    """Deux demandes de même clé sont la même pièce. Une pièce que seuls les mots-clés ont trouvée, sans la reconnaître, garde sa ligne."""
+    if lue.canonical_type != "autre":
+        return lue.canonical_type
+    return f"autre:{_norm(lue.label)}" if lue.quand else None
+
+
+def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
+    """La même pièce, demandée encore : la ligne garde la demande la plus forte et le passage qui la porte."""
+    ligne.merged_count += autre.merged_count
+    if ligne.canonical_type == _QUALIFICATION:
+        ligne.label = _noms_des_certificats(ligne.label, autre.label)
+    if autre.rang < ligne.rang:
+        ligne.quand, ligne.si, ligne.text = autre.quand, autre.si, autre.text
+    elif ligne.source_excerpt:
+        return
+    if autre.source_excerpt:
+        ligne.source_excerpt, ligne.source_exigence_id = autre.source_excerpt, autre.source_exigence_id
+        ligne.source_document, ligne.source_page = autre.source_document, autre.source_page
+
+
+def _noms_des_certificats(deja: str, autre: str) -> str:
+    """« Qualibat 2112 », puis « Qualifelec » : les deux ; un nom précis prend la place du nom général."""
+    general = PIECES[_QUALIFICATION][1]
+    if _norm(autre) in _norm(deja) or autre == general:
+        return deja
+    return autre if deja == general or _norm(deja) in _norm(autre) else abreger(f"{deja}, {autre}", demandees.NOM_MAX)
+
+
+def _tenir_compte_des_formulaires(plan: ChecklistPlan) -> None:
+    """Le DC1 et le DUME sont eux-mêmes des déclarations sur l'honneur : celle que le règlement demande à côté est la même, et le modèle
+    qu'il laisse au choix devient la pièce à remettre. Le DUME remplace le DC1 et le DC2, et l'acheteur ne peut pas le refuser :
+    demandé avec eux, il est au choix."""
+    au_depot = {l.canonical_type: l for l in plan.lines
+                if l.scope is None and l.quand != demandees.ATTRIBUTION and l.si in (None, demandees.AU_CHOIX)}
+    dume, honneur = au_depot.get("dume"), au_depot.get("declaration_honneur")
+    if dume and ("dc1" in au_depot or "dc2" in au_depot):
+        dume.label, dume.quand, dume.si = "DUME, à la place des formulaires DC1 et DC2", demandees.DEPOT, demandees.AU_CHOIX
+    porteuse = au_depot.get("dc1") or dume
+    if honneur and honneur.quand and porteuse:
+        plan.lines.remove(honneur)
+        porteuse.label = f"{PIECES[porteuse.canonical_type][1]}, déclaration sur l’honneur comprise"
+        porteuse.merged_count += honneur.merged_count
+        if honneur.rang < porteuse.rang:
+            porteuse.quand, porteuse.si = honneur.quand, honneur.si

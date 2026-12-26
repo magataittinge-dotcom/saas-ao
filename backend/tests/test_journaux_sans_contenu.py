@@ -349,16 +349,14 @@ def test_l_analyse_ne_recopie_ni_exigence_ni_nom_de_piece(journal, monkeypatch):
     from services.ai.dce_analyzer import DCEAnalyzer
     base = {"exigence": f"Attestation de {SECRET}", "category": "candidature"}
     gardees = DCEAnalyzer._validate_requirements([
-        {**base, "source_kind": f"pièce de {SECRET}"}, {**base, "source_kind": "coffre"},
-        {**base, "source_kind": "dce_template", "expected_template_type": f"modèle {SECRET}"},
-        {**base, "source_kind": "vault", "expected_template_type": "dc1_template"},
+        {**base, "piece": {"type": f"pièce de {SECRET}"}}, {**base, "priority": f"selon {SECRET}"}, {**base, "priority": "haute"},
         {**base, "category": f"catégorie de {SECRET}"}], "passe1-admin")
-    assert len(gardees) == 5
+    assert len(gardees) == 4
     monkeypatch.setattr(analysis, "_SAFETY_MAX_CHARS", 10)
     coupes = []
     analysis._safety(SimpleNamespace(id=PIECE, extracted_text="x" * 11, file_name=f"{SECRET}.pdf"), coupes)
     assert coupes == [f"{SECRET}.pdf"]                # l'écran nomme la pièce coupée
-    journal("source_kind=[texte]", "source_kind=coffre", "expected_template_type=[texte]", "category=[texte]", f"pièce {PIECE} : 11 chars")
+    journal("priority=[texte]", "priority=haute", "category=[texte]", f"pièce {PIECE} : 11 chars")
 
 
 def test_les_lots_ecartes_se_disent_par_leur_numero(journal, monkeypatch):

@@ -1,0 +1,62 @@
+"""La pièce qu'une exigence demande, telle que l'analyse la lit dans le dossier : laquelle, à quel moment, à quelle condition.
+
+L'IA rend un code d'une liste fermée (`CODES`) ou rien : « remettre l'offre avant midi » est une consigne, pas une pièce. Une forme
+imprévue ne se devine pas : un code inconnu devient « autre », un moment inconnu « au dépôt », une condition inconnue disparaît (mieux
+vaut une pièce de trop à joindre qu'une pièce oubliée)."""
+from __future__ import annotations
+
+import re
+from typing import Any, Optional
+
+from schemas.marche import texte
+from services.listes_texte import fond
+from services.texte_libre import abreger
+
+# Ce que l'IA écrit → la pièce de la liste (`services/checklist_typology.PIECES`).
+CODES = {
+    **{code: code for code in (
+        "dc1", "dc2", "dume", "dc4", "declaration_honneur", "pouvoir", "kbis", "rib", "urssaf", "fiscal", "pro_btp", "cibtp", "decennale",
+        "rc_civile", "caces", "amiante_ss4", "chiffre_affaires", "effectifs", "moyens_materiels", "acte_engagement", "dpgf", "bpu", "dqe",
+        "memoire_technique", "planning", "attestation_visite", "autre")},
+    "references": "attestation_travaux", "organigramme": "organigramme_doc", "qualification": "qualibat_rge",
+}
+AUCUNE = "aucune"
+DEPOT, ATTRIBUTION = "depot", "attribution"
+SOUS_TRAITANCE, GROUPEMENT, CAPACITES_TIERS, AU_CHOIX, AUTRE_CONDITION = "sous_traitance", "groupement", "capacites_tiers", "au_choix", "autre"
+CONDITIONS = (SOUS_TRAITANCE, GROUPEMENT, CAPACITES_TIERS, AU_CHOIX, AUTRE_CONDITION)
+NOM_MAX = 120
+
+
+def piece_lue(valeur: Any) -> dict:
+    """La réponse de l'IA, à la forme de `ComplianceItem.piece` : `{"type": "aucune"}`, ou le code, le nom, le moment et la condition."""
+    if isinstance(valeur, str):
+        valeur = {"type": valeur}
+    code = _mot(valeur.get("type")) if isinstance(valeur, dict) else ""
+    nom = abreger(texte(valeur.get("nom")) or "", NOM_MAX) if isinstance(valeur, dict) else ""
+    if code in ("", "null", "none", AUCUNE) and not nom:
+        return {"type": AUCUNE}
+    condition = _mot(valeur.get("si"))
+    if code == "memoire_technique" and dessin(nom):
+        code = "autre"                              # joint au mémoire, à fournir par l'entreprise : Synorix écrit, il ne dessine pas ses plans
+    return {"type": code if code in CODES else "autre", "nom": nom or None,
+            "quand": ATTRIBUTION if _mot(valeur.get("quand")) == ATTRIBUTION else DEPOT,
+            "si": condition if condition in CONDITIONS else None}
+
+
+_DESSIN = re.compile(r"\W*(?:(?:des|les)\s+)?(?:plans|schemas|croquis|dessins|coupes|photos|photographies)\b(?!\s+(?:d.)?organisa)")
+
+
+def dessin(nom: str) -> bool:
+    """« Des plans d'ensemble et de détail » : des dessins que l'entreprise joint. « Plan d'installation de chantier », « plan de circulation » se
+    traitent dans le texte du mémoire."""
+    return bool(_DESSIN.match(fond(nom[:NOM_MAX])))
+
+
+def demandee(exigence: dict) -> Optional[str]:
+    """Le code de la pièce que demande une exigence relevée ; None si elle n'en demande pas, ou n'en dit rien."""
+    piece = exigence.get("piece")
+    return piece.get("type") if isinstance(piece, dict) and piece.get("type") != AUCUNE else None
+
+
+def _mot(valeur: Any) -> str:
+    return valeur.strip().lower() if isinstance(valeur, str) else ""

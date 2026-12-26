@@ -11,7 +11,7 @@ import pytest
 
 from models.project import ProjectDocument
 from services import document_processor, lot_detector
-from services.document_processor import _WARN_SCANNED, _WARN_TEXTE_ILLISIBLE, DocumentProcessor, texte_docx
+from services.document_processor import SANS_TEXTE, _WARN_TEXTE_ILLISIBLE, DocumentProcessor, texte_docx
 from services.lecture_doc import DocIllisible, _efface_le_supprime, texte_doc
 from services.ole2 import Ole2, Ole2Illisible
 from tests.ole2_fabrique import ole2
@@ -168,8 +168,8 @@ def test_un_ancien_word_demesure_n_est_pas_charge(monkeypatch, tmp_path):
 
 
 def test_un_word_qui_ne_porte_que_des_images_est_dit_numerise():
-    assert _lire(word97("\x01\r\x08\r")) == ("", None, _WARN_SCANNED)
-    assert _lire(_docx(""), "CCTP.docx") == ("", None, _WARN_SCANNED)
+    assert _lire(word97("\x01\r\x08\r")) == ("", None, SANS_TEXTE)
+    assert _lire(_docx(""), "CCTP.docx") == ("", None, SANS_TEXTE)
 
 
 # ─── Des fichiers piégés ──────────────────────────────────────────────────────

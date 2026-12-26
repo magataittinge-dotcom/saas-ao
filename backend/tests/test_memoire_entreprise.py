@@ -17,7 +17,7 @@ PHASES = [{"nom": "Installation", "duree_semaines": 2}, {"nom": "Façade nord", 
 CE_QUI_SE_DIT = {
     "nb_ouvriers": 4, "delai": "6 semaines", "chef_chantier_nom": "Camille Roy", "chef_chantier_qualification": "Chef d'équipe façadier",
     "conducteur_travaux_nom": "Dominique Petit", "conducteur_travaux_qualification": "15 ans d'expérience", "materiel_specifique": "Nacelle 16 m",
-    "particularites": "École occupée le matin", "gantt_phases": PHASES}
+    "particularites": "École occupée le matin", "visite_le": "2026-12-01", "gantt_phases": PHASES}
 # à l'écran, à l'export ou au dossier : rien que le mémoire ait à dire
 CE_QUI_NE_SE_DIT_PAS = {
     "interlocuteur_id": "membre-1", "include_organigramme": True, "annexe_document_ids": ["doc-1"], "profile_overrides": {"nom": "Entreprise inventée"},
@@ -29,7 +29,7 @@ def test_les_reponses_de_l_etape_rediger_sont_dites_avec_les_mots_de_l_ecran():
         "ouvriers sur le chantier, chefs d'équipe compris": 4, "délai": "6 semaines", "chef de chantier": "Camille Roy",
         "qualification du chef de chantier": "Chef d'équipe façadier", "conducteur de travaux": "Dominique Petit",
         "qualification du conducteur de travaux": "15 ans d'expérience", "matériel propre à ce chantier": "Nacelle 16 m",
-        "contraintes particulières": "École occupée le matin",
+        "contraintes particulières": "École occupée le matin", "visite du site, avant l'offre": "faite le 1er décembre 2026",
         "phases du chantier": ["S1 à S2 : Installation (2 semaines)", "S3 à S5 : Façade nord (3 semaines)", "S6 : Repli (1 semaine)"]}
 
 

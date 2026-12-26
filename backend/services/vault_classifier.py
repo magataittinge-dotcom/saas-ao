@@ -10,6 +10,7 @@ from datetime import date, datetime
 from typing import Optional
 
 from services.heure_paris import aujourdhui
+from services.mots_cles import motif
 
 EXPIRING_SOON_DAYS = 30
 
@@ -97,6 +98,9 @@ _KEYWORD_RULES: list = [
 ]
 
 
+_REGLES = [(doc_type, motif(mots)) for doc_type, mots in _KEYWORD_RULES]
+
+
 def _normalize(text: str) -> str:
     """minuscules + accents retirés — la détection tolère « décennale »/« decennale »."""
     nfkd = unicodedata.normalize("NFKD", text.lower())
@@ -109,8 +113,8 @@ def detect_vault_type(filename: str) -> str:
     Retourne "autre" si rien n'est reconnu — l'appelant traduit alors en
     catégorie/statut "unclassified", JAMAIS en « valide »."""
     name = _normalize(filename or "")
-    for doc_type, keywords in _KEYWORD_RULES:
-        if any(kw in name for kw in keywords):
+    for doc_type, mots in _REGLES:
+        if mots.search(name):
             return doc_type
     return "autre"
 

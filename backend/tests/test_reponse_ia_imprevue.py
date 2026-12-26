@@ -83,10 +83,11 @@ def test_les_criteres_gardent_leur_ordre_et_disent_quand_ils_ne_sont_pas_pondere
 def test_une_exigence_au_champ_imprevu_est_gardee():
     base = {"exigence": "Fournir l'attestation de vigilance", "source_document": "RC", "source_excerpt": "attestation de vigilance"}
     lues = DCEAnalyzer._validate_requirements([
-        {**base, "category": "administrative", "priority": "éliminatoire", "source_page": "12-13", "source_kind": None}, base, {**base, "category": "Candidature"},
+        {**base, "category": "administrative", "priority": "éliminatoire", "source_page": "12-13", "piece": "DC4"}, base, {**base, "category": "Candidature"},
         {**base, "source_document": ["RC", "CCAP"], "source_page": "7"}, {**base, "exigence": "  "}, {"category": "offre"}, "Fournir le DC1", None], "passe1")
-    assert [(e["exigence"], e["category"], e["priority"], e["source_page"], e["source_kind"]) for e in lues] == [
-        (base["exigence"], categorie, "obligatoire", page, "vault") for categorie, page in (("offre", None), ("offre", None), ("candidature", None), ("offre", 7))]
+    assert [(e["exigence"], e["category"], e["priority"], e["source_page"], e["piece"] and e["piece"]["type"]) for e in lues] == [
+        (base["exigence"], categorie, "obligatoire", page, piece) for categorie, page, piece in (
+            ("offre", None, "dc4"), ("offre", None, None), ("candidature", None, None), ("offre", 7, None))]
     assert lues[3]["source_document"] == "RC ; CCAP"
     assert [DCEAnalyzer._demande({"requirements": autre}, "passe1")["requirements"] for autre in (None, 12, "Fournir le DC1", {"1": base})] == [[]] * 4
 

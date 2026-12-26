@@ -6,12 +6,11 @@ LARGEUR_PAYSAGE = 25,7 cm).
 
 Seulement des attributs SVG de base, ce que Word et LibreOffice savent lire :
 jamais de <pattern> (LibreOffice le transforme en milliers de petites images),
-de <foreignObject>, de filtre ni de <style>. Les hachures sont dessinées en traits.
+de <foreignObject>, de filtre ni de <style>.
 """
 from __future__ import annotations
 
 import html
-import math
 
 from .couleurs import Theme
 from .texte import largeur, nettoyer
@@ -72,39 +71,6 @@ def initiales(nom: str) -> str:
     if not parties:
         return "?"
     return (parties[0][0] + (parties[-1][0] if len(parties) > 1 else "")).upper()
-
-
-def hachures_rect(x, y, w, h, pas, angle, couleur, sw=0.8, fond=None):
-    """Hachures dessinées en traits (et non en <pattern>), découpées dans le rectangle."""
-    out = r(x, y, w, h, fill=fond) if fond else ""
-    a = math.radians(angle)
-    dx, dy = math.cos(a), math.sin(a)
-    nx, ny = -dy, dx
-    coins = [(x, y), (x + w, y), (x, y + h), (x + w, y + h)]
-    proj = [cx * nx + cy * ny for cx, cy in coins]
-    segments = []
-    k = math.floor(min(proj) / pas) * pas
-    while k <= max(proj):
-        px, py = nx * k, ny * k
-        t0, t1 = -1e9, 1e9
-        ok = True
-        for p_, q_ in ((-dx, px - x), (dx, x + w - px), (-dy, py - y), (dy, y + h - py)):
-            if abs(p_) < 1e-12:
-                if q_ < 0:
-                    ok = False
-                    break
-            else:
-                tt = q_ / p_
-                if p_ < 0:
-                    t0 = max(t0, tt)
-                else:
-                    t1 = min(t1, tt)
-        if ok and t0 < t1:
-            segments.append(f"M{px + dx * t0:.1f},{py + dy * t0:.1f} L{px + dx * t1:.1f},{py + dy * t1:.1f}")
-        k += pas
-    if segments:
-        out += f'<path d="{" ".join(segments)}" stroke="{couleur}" stroke-width="{sw}" fill="none"/>'
-    return out
 
 
 def svg_conforme(svg: str) -> list[str]:

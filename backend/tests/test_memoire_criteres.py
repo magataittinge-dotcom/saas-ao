@@ -1,9 +1,14 @@
 """E1 — rattachement des sous-critères du RC aux parties du mémoire (déterministe, 0 appel IA).
 
 Les critères et les textes ci-dessous sont inventés : aucun texte de DCE."""
+import re
+
+import pytest
+
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project
+from services import memoire_criteres as mc
 from services.memoire_criteres import rattacher
 
 TEXTE_VIDE = {"preambule": "", "partie_a": {}, "partie_b": {}, "partie_c": {}}
@@ -93,6 +98,43 @@ def test_un_placeholder_ne_couvre_rien():
     contenu = _memoire(**{"partie_b.dechets": "[SECTION À RÉGÉNÉRER : partie_b.dechets] déchets"})
     res = rattacher(contenu, _criteres(("Gestion des déchets", 5)))
     assert _par_nom(res)["Gestion des déchets"]["traite"] is False
+
+
+def test_deux_mots_de_l_acheteur_pour_une_meme_chose():
+    assert mc._racines_precises("Reconnaissance du chantier") == mc._racines_precises("Visite sur site") - mc._racines("site") != frozenset()
+    assert mc._racines_precises("Moyens d'exécution") == frozenset()
+    noms = [("Valeur technique", "Visite sur site"), ("VALEUR  TECHNIQUE", "visite, sur site"), ("Environnement", "Visite sur site")]
+    ids = [mc.id_du_critere(*n) for n in noms]
+    assert ids[0] == ids[1] != ids[2] and all(re.fullmatch(r"att_[0-9a-f]{10}", i) for i in ids)
+
+
+@pytest.mark.parametrize("nom, general", [
+    ("Valeur technique", True), ("Mémoire technique", True), ("Qualité technique de l'offre", True), ("Pertinence de la réponse", True),
+    ("Valeur technique appréciée au vu de la méthodologie et du planning", True),       # la pièce sur laquelle on juge n'est pas le sujet
+    ("Valeur technique au regard du mémoire justificatif", True), ("Qualité des prestations, jugée sur la base du mémoire", True),
+    ("Note méthodologique", False), ("Qualité des ouvrages", False), ("Qualité", False), ("Moyens", False), ("Références", False),
+    ("Compréhension du besoin", False), ("Moyens humains appréciés au vu des CV", False), ("Insertion sociale", False),
+])
+def test_un_critere_general_porte_sur_tout_le_memoire(nom, general):
+    assert mc.est_general(nom) is general
+    assert mc.unites_precises([{"nom": nom, "poids": 10}]) == ([] if general else [(nom, nom, 10)])
+    assert mc.detailles([{"nom": nom, "poids": 10}]) is not general
+
+
+def test_un_sous_critere_en_mots_courants_se_lit_par_son_sujet():
+    contenu = _memoire(**{"partie_c.effectifs": "Huit compagnons.", "partie_a.historique": "Depuis 1990."})
+    assert rattacher(contenu, _criteres(("Moyens", 20)))["sous_criteres"][0]["sections"] == ["partie_c.effectifs"]
+    assert rattacher(_memoire(**{"partie_a.historique": "Depuis 1990."}), _criteres(("Moyens", 20)))["a_couvrir"][0]["nom"] == "Moyens"
+
+
+def test_le_chapitre_d_un_sous_critere_lui_repond():
+    """Même quand ses parties n'en reprennent pas les mots ; les autres parties, qui les emploient, ne sont pas citées."""
+    nom = "Compréhension du besoin"
+    chapitre = {"id": mc.id_du_critere("Qualité de l'offre technique", nom), "titre": nom, "numero": "1"}
+    contenu = _memoire(**{"partie_c.ajout_1": "Trois classes à livrer.", "partie_c.delai": "Compréhension du besoin et du planning, au besoin."})
+    contenu["_plan"] = {"parties": [{"partie": "partie_c", "sous_cle": "ajout_1", "titre": "Enjeux", "chapitre": chapitre, "numero": "1.1"},
+                                    {"partie": "partie_c", "sous_cle": "delai", "titre": "Délai", "chapitre": {**chapitre, "id": "chap_2"}, "numero": "2"}]}
+    assert rattacher(contenu, _criteres((nom, 20)))["sous_criteres"][0]["sections"] == ["partie_c.ajout_1"]
 
 
 def test_un_critere_general_sans_detail_n_est_pas_a_couvrir():

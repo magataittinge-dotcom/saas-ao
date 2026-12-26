@@ -121,6 +121,20 @@ async def test_four_calls_no_temperature_full_assembly(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_les_unites_s_ecrivent_pareil_dans_toutes_les_parties(monkeypatch):
+    """Écrites en même temps, sans se lire, l'une disait « 120 m2 » et l'autre « 120 m² »."""
+    gen = MemoireGenerator()
+
+    def cote(**kwargs):
+        corps = json.loads(corps_reponse(kwargs["messages"][0]["content"][-1]["text"]))
+        return _FakeStream(json.dumps({cle: "Dalle de 120 m2, briques 20x50." for cle in corps}))
+    monkeypatch.setattr(gen.client.messages, "stream", cote)
+    redige = await _run(gen)
+    textes = [redige["preambule"], *(t for partie in "abc" for t in redige[f"partie_{partie}"].values())]
+    assert len(textes) == 26 and set(textes) == {"Dalle de 120 m², briques 20 × 50."}
+
+
+@pytest.mark.asyncio
 async def test_caching_preserved_dynamic_block_cached(monkeypatch):
     gen = MemoireGenerator()
     side_effect, calls = _build_side_effect()

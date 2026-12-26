@@ -108,7 +108,7 @@ def test_qualification_held():
 
 
 def test_qualification_missing():
-    result = _build(reqs=[QUALIBAT_REQ], vault=[_VaultDoc("urssaf", "valid")])
+    result = _build(reqs=[_Req("Le candidat devra justifier de la qualification QUALIBAT 2112.")], vault=[_VaultDoc("urssaf", "valid")])
     comp = _comp(result, "qualifications")
     assert comp["statut"] == "ko"
     assert "qualibat" in comp["explication"].lower()
@@ -193,10 +193,10 @@ def test_non_evaluable_components_excluded_from_score():
         criteres=[{"nom": "Prix", "poids": 40}, {"nom": "Technique", "poids": 60}],
         cf=_cf(FUTURE_30),
     )
-    # ca + qualifications non évaluables ; delai/penalites ok
+    # ca + qualifications non évaluables, pénalités sans montant relevé ; delai ok
     assert result["score"] == 100
     assert result["verdict"] == "go"
-    assert sum(1 for c in result["composantes"] if c["statut"] == "non_evaluable") == 2
+    assert sum(1 for c in result["composantes"] if c["statut"] == "non_evaluable") == 3
 
 
 def test_mixed_gives_vigilance_or_nogo():

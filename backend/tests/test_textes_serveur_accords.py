@@ -33,8 +33,8 @@ def test_aucun_pluriel_entre_parentheses_dans_le_score(monkeypatch):
     monkeypatch.setattr(score, "current_document_status", lambda d: "expired")
     une = _eval_qualifications([_exigence("Qualibat exigée")], [_doc("qualibat")])["explication"]
     deux = _eval_qualifications([_exigence("Qualibat et RGE exigés")], [_doc("qualibat"), _doc("rge")])["explication"]
-    assert une.startswith("Qualification détenue mais expirée ou à vérifier : Qualibat")
-    assert deux.startswith("Qualifications détenues mais expirées ou à vérifier : Qualibat, RGE")
+    assert une.startswith("Qualification à renouveler ou à vérifier : Qualibat")
+    assert deux.startswith("Qualifications à renouveler ou à vérifier : Qualibat, RGE")
     for texte in (une, deux):
         assert "(s)" not in texte and "(es)" not in texte
 

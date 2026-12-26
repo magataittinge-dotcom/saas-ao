@@ -367,7 +367,18 @@ def test_le_memoire_ne_met_pas_la_visite_apres_la_remise():
     """Dans les onze mémoires d'essai, la visite du site ouvrait la période de préparation, après la notification."""
     [consigne] = [ligne for ligne in MEMOIRE_GENERATION_SYSTEM.splitlines() if "visite" in ligne.lower()]
     assert "AVANT la remise de l'offre" in consigne and "jamais une étape de la préparation ni du calendrier" in consigne
-    assert "[À COMPLÉTER : date de la visite du site]" in consigne
+    assert "n'écris jamais qu'elle a eu lieu" in consigne and "[À COMPLÉTER : date de la visite du site, si elle a été faite]" in consigne
+
+
+def test_le_memoire_ne_dit_la_visite_que_si_l_entreprise_l_a_faite(client, db_session, test_org):
+    """« Visite du site effectuée le [À COMPLÉTER] » affirmait une visite que personne n'avait confirmée."""
+    from schemas.memoire import MemoireGenerateRequest
+    from services.ai.memoire_entreprise import chantier_dit
+    variables = MemoireGenerateRequest(nb_ouvriers=4, delai="10 semaines", visite_le="2027-03-01").model_dump(exclude_none=True)
+    assert variables["visite_le"] == "2027-03-01" and chantier_dit(variables)["visite du site, avant l'offre"] == "faite le 1er mars 2027"
+    assert MemoireGenerateRequest(visite_le="").visite_le == "" and not any("visite" in nom for nom in chantier_dit({"nb_ouvriers": 4, "visite_le": ""}))
+    for faux in ("01/03/2027", "2027-02-30", "2027-03-01T08:00:00"):
+        assert client.post("/api/projects/x/memoire/generate", json={"visite_le": faux}).status_code == 422
 
 
 def test_avant_toute_analyse_la_carte_et_le_retro_planning_la_disent(client, db_session, test_org):

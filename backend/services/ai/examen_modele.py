@@ -25,6 +25,8 @@ from services.ai.excerpt_anchor import _normalize, anchor_excerpt
 from services.ai.memoire_appels import appel_du_modele
 from services.ai.memoire_generator import MemoireGenerator
 from services.ai.prompts import DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
+from services.checklist_typology import plan_checklist
+from services.pieces_demandees import ATTRIBUTION
 
 EN_PARALLELE = 4
 PART_ATTENDUE = 0.75            # la version en service en retrouve moins : c'est l'épreuve qui ne vaut plus rien
@@ -109,8 +111,12 @@ def _lire(pieces: tuple[str, ...], consigne: str, role: str, lot: "str | None") 
         lignes.append(f"critere : {critere['nom']} = {critere['poids']}")
         lignes += [f"sous-critere : {s['nom']} = {s['poids']}" for s in critere.get("sous_criteres") or []]
     lignes += _lignes(lu["infos_marche"])
+    pieces_a_remettre = [_simple(f"piece {'a l attribution' if p.quand == ATTRIBUTION else 'au depot'} : {p.canonical_type} | {p.label}")
+                         for p in plan_checklist([SimpleNamespace(**e, exigence_text=e["exigence"]) for e in exigences if e["piece"]]).lines]
+    lignes += pieces_a_remettre
     fautes = [f"la citation « {e['source_excerpt'] or ''} » n'est pas dans la pièce" for e in exigences
               if not anchor_excerpt(e["source_excerpt"] or "", texte)]
+    fautes += [f"la liste des pièces demande {p.dit}" for p in dossier.PIECES_DE_TROP if any(re.search(p.cherche, piece) for piece in pieces_a_remettre)]
     if lu.get("partial_analysis"):
         fautes.append("une réponse est coupée ou illisible")
     return lignes, fautes
@@ -181,7 +187,7 @@ def _exigences(points: tuple[Point, ...]) -> tuple[Point, ...]:
 
 
 EPREUVES: tuple[Epreuve, ...] = (
-    Epreuve("la lecture du règlement et du CCAP", ROLE_PASSE_1, _exigences(dossier.A_FOURNIR) + dossier.FAITS_DU_MARCHE,
+    Epreuve("la lecture du règlement et du CCAP", ROLE_PASSE_1, _exigences(dossier.A_FOURNIR) + dossier.PIECES_A_REMETTRE + dossier.FAITS_DU_MARCHE,
             lambda: _lire(("RC", "CCAP"), DCE_PASS1_SYSTEM, ROLE_PASSE_1, None)),
     Epreuve("la lecture du CCTP", ROLE_PASSE_2, _exigences(dossier.A_RESPECTER),
             lambda: _lire(("CCTP",), DCE_PASS2_SYSTEM, ROLE_PASSE_2, dossier.LOT)),

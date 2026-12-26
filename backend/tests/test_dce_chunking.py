@@ -109,6 +109,16 @@ def test_dedup_removes_boundary_duplicates_stable_order():
     assert [r["exigence"] for r in out] == ["Fournir attestation URSSAF", "Assurance décennale"]
 
 
+def test_deux_pieces_dans_la_meme_phrase_restent_deux_exigences():
+    """« les attestations de responsabilité civile et décennale », relevées deux fois ; et la copie d'une tranche voisine qui n'a pas
+    vu la pièce n'efface pas celle qui l'a vue."""
+    def lue(texte, piece=None):
+        return {"exigence": texte, "piece": piece and {"type": piece}}
+    out = _dedup_requirements([lue("Assurances", "aucune"), lue("Chantier"), lue("Assurances", "rc_civile"), lue("Assurances", "decennale"),
+                               lue("Assurances", "rc_civile"), lue("Assurances")])
+    assert out == [lue("Assurances", "rc_civile"), lue("Chantier"), lue("Assurances", "decennale")]
+
+
 def test_dedup_drops_empty_and_non_dict():
     assert _dedup_requirements([{"exigence": ""}, "x", {"foo": 1}]) == []
 

@@ -34,7 +34,7 @@ test('pièce du coffre : bouton « Non concerné », puis « Je suis concerné �
 test('formulaire non concerné : plus d’import proposé, reprise possible', () => {
   const html = ecran(
     <CandidatureSectionTemplates
-      items={[ligne({ id: 'd', document_type_required: 'dc4', source_kind: 'dce_template', document_group: 'completer', status: 'non_applicable' })]}
+      items={[ligne({ id: 'd', document_type_required: 'dc4_template', source_kind: 'dce_template', document_group: 'completer', status: 'non_applicable' })]}
     />,
   )
   assert.ok(html.includes('Je suis concerné'), html)

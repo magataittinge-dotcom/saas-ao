@@ -1244,7 +1244,7 @@ def _noms_sans_doublon(merged: List[LotDetection]) -> None:
 
 # ─── Main entry point ─────────────────────────────────────────────────────────
 
-TYPES_QUI_DISENT_LES_LOTS = frozenset({*types_portant("rc", "ccap"), "autre"})
+TYPES_QUI_DISENT_LES_LOTS = frozenset({*types_portant("rc", "ccap"), "avis", "information", "autre"})
 
 
 def _dit_les_lots(doc) -> bool:

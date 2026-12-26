@@ -47,7 +47,7 @@ Tu COMPTES les personnes : tu ne cites AUCUN nom, AUCUN prénom, aucune adresse,
 Champs possibles :
 effectifs : liste de {categorie (encadrement | chef_equipe | ouvrier | administratif | apprenti), specialite (facultatif :
 métier en minuscules, ex. maçon), effectif (entier, le nombre de personnes)} ;
-habilitations : liste de {type (sst | caces | habilitation_electrique | amiante_ss3 | amiante_ss4 | travail_hauteur | autre),
+habilitations : liste de {type (sst | caces | habilitation_electrique | amiante_ss3 | amiante_ss4 | travail_hauteur | aipr | autre),
 libelle (facultatif, obligatoire pour « autre »), nombre (entier, le nombre de personnes qui la détiennent),
 valide_jusqu (facultatif)}.""",
     "fiche_moyens": """Tu lis une fiche déjà rédigée sur les moyens d'une entreprise du bâtiment.

@@ -110,14 +110,15 @@ def reponse_passe1(piece: str) -> dict:
     remise = re.search(r"remises\s+au\s+plus\s+tard\s+le\s+(\d\d)/(\d\d)/(\d{4})", piece)
     return {
         "requirements": [
-            _exigence("dc1", "RC", 2, "candidature", "Fournir le formulaire DC1 complété et signé"),
-            _exigence("dc2", "RC", 2, "candidature", "Fournir le formulaire DC2"),
-            _exigence("assurance", "RC", 2, "candidature", "Joindre l'attestation d'assurance décennale"),
-            _exigence("memoire", "RC", 2, "offre", "Remettre un mémoire technique (méthodologie, moyens, planning)"),
+            _exigence("dc1", "RC", 2, "candidature", "Fournir le formulaire DC1", piece={"type": "dc1", "nom": "Lettre de candidature", "quand": "depot", "si": None}),
+            _exigence("dc2", "RC", 2, "candidature", "Fournir le formulaire DC2", piece={"type": "dc2", "nom": "Déclaration du candidat", "quand": "depot", "si": None}),
+            _exigence("assurance", "RC", 2, "candidature", "Joindre l'attestation d'assurance décennale", piece={"type": "decennale", "quand": "depot"}),
+            _exigence("memoire", "RC", 2, "offre", "Remettre un mémoire technique (méthodologie, moyens, planning)",
+                      piece={"type": "memoire_technique", "quand": "depot"}),
             _exigence("criteres", "RC", 2, "criteres_notation", "Valeur technique 60 %, prix 40 %"),
             _exigence("delai", "CCAP", 1, "planning", "Délai global d'exécution de six mois"),
-            _exigence("penalites", "CCAP", 1, "offre", "Pénalités de retard de 1/3000 par jour calendaire"),
-            _exigence("retenue", "CCAP", 1, "offre", "Retenue de garantie de 5 %"),
+            _exigence("penalites", "CCAP", 1, "offre", "Pénalités de retard de 1/3000 par jour calendaire", piece=None),
+            _exigence("retenue", "CCAP", 1, "offre", "Retenue de garantie de 5 %", piece=None),
         ],
         "criteres_jugement": [
             {"nom": "Valeur technique", "poids": 60, "sous_criteres": []},

@@ -102,13 +102,17 @@ def _elements(suite: str) -> list[str]:
     return elements if len(elements) >= 2 else []
 
 
+_ANNONCE = re.compile(r"\b(?:comprenant|détaillant|précisant|décrivant|indiquant|présentant|développant|exposant|expliquant|contenant)\s", re.I)
+
+
 def elements_de_liste(texte: str) -> list[str]:
-    """Une exigence qui énumère (« un mémoire comprenant : A, B, C », « sur le cadre fourni (A, B, C) ») : ses éléments, chacun relié à part.
-    Sinon []."""
+    """Une exigence qui énumère (« un mémoire comprenant : A, B, C », « sur le cadre fourni (A, B, C) », « en détaillant A, B et le C ») : ses
+    éléments, chacun relié à part. Sinon []."""
     if ":" in texte:
         return _elements(texte.split(":", 1)[1])
-    entre_parentheses = re.search(r"\(([^()]*,[^()]*)\)", texte)
-    return _elements(entre_parentheses.group(1)) if entre_parentheses else []
+    if entre_parentheses := re.search(r"\(([^()]*,[^()]*)\)", texte):
+        return _elements(entre_parentheses.group(1))
+    return _elements(texte[annonce.end():]) if (annonce := _ANNONCE.search(texte)) else []
 
 
 def _relier(memoire: Memoire, texte: str) -> dict:

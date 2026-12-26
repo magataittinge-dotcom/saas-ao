@@ -146,12 +146,16 @@ def test_un_critere_que_sert_un_autre_chapitre_que_celui_de_son_nom():
     plan[4]["criteres"] = [{"nom": "Gestion des déchets", "poids": 40}]
     points = lr._points(plan, {f"{p['partie']}.{p['sous_cle']}": 100 for p in plan})
     assert points["partie_c.delai"] == 20 and points["partie_c.ajout_1"] == pytest.approx(20)
+    # un plan tiré des critères : le chapitre qui répond à celui-là, pas un autre où son nom revient
+    plan[4]["criteres"] = [{"id": "c2", "nom": "Planning des équipes", "poids": 40}]
+    points = lr._points(plan, {f"{p['partie']}.{p['sous_cle']}": 100 for p in plan})
+    assert points["partie_c.delai"] == 20 and points["partie_c.ajout_1"] == pytest.approx(20)
 
 
 # ── Les dessins ───────────────────────────────────────────────────────────────
 
-PLACES = {"organigramme": 0.3, "schéma de méthodologie": 0.25, "gantt": 0.2, "moyens humains": 0.25, "moyens matériels": 0.5,
-          "plan d'installation": 0.45, CARTE: 0.4}
+PLACES = {"organigramme": 0.3, "schéma de méthodologie": 0.5, "gantt": 0.2, "moyens humains": 0.45, "moyens matériels": 0.5,
+          CARTE: 0.4}
 
 
 @pytest.mark.parametrize("pages, sans, gardes", [
@@ -159,7 +163,7 @@ PLACES = {"organigramme": 0.3, "schéma de méthodologie": 0.25, "gantt": 0.2, "
     (8, (), {*PLACES} - {CARTE, "moyens matériels"}),
     (7, ("garde",), {*PLACES} - {CARTE, "moyens matériels"}),                                   # le même corps de six pages
     (6, ("garde", "sommaire"), {*PLACES} - {CARTE, "moyens matériels"}),
-    (6, (), {"organigramme", "gantt", "plan d'installation"}),
+    (6, (), {"organigramme", "gantt", "moyens humains"}),
     (3, (), {"organigramme", "gantt"}),                                                         # l'acheteur les attend : jamais retirés
 ])
 def test_un_memoire_tres_court_laisse_de_cote_les_dessins_les_moins_utiles(pages, sans, gardes):

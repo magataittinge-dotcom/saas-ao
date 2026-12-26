@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, elements
+from services.moyens_declares import MATERIEL, VEHICULES, du_profil, elements
 from services.structure_memoire import chapitres_du_memoire
 
 from .couleurs import ACCENT_PAR_DEFAUT, Theme, couleur_dominante_logo
@@ -23,14 +23,22 @@ _HOTES = {
     "moyens humains": ("partie_c.effectifs", "partie_a.roles_missions", "partie_a.organigramme"),
     "moyens matériels": ("partie_c.materiels", "partie_a.materiel", "partie_a.vehicules"),
     "gantt": ("partie_c.delai", "partie_b.respect_planning", "partie_c.methodologie"),
-    "plan d'installation": ("partie_b.demarrage", "partie_c.methodologie"),
 }
 
 
+def _hote(nom: str, gardees: set[str], sinon: tuple[str, ...] = ()) -> str | None:
+    """La section qui porte ce visuel. ``gardees`` : celles du mémoire."""
+    return next((h for h in _HOTES.get(nom, sinon) if h in gardees), None)
+
+
+def _texte(contenu: dict | None, hote: str) -> str:
+    partie, _, section = hote.partition(".")
+    return ((contenu or {}).get(partie) or {}).get(section) or ""
+
+
 def _placer(visuel: Visuel | None, nom: str, visuels: list[Visuel], gardees: set[str]) -> None:
-    """Ajoute le visuel à la liste, dans la section qui le porte. ``gardees`` : les sections du mémoire."""
-    hote = visuel and next((h for h in _HOTES.get(nom, (".".join(visuel.section),)) if h in gardees), None)
-    if hote:
+    """Ajoute le visuel à la liste, dans la section qui le porte."""
+    if visuel and (hote := _hote(nom, gardees, (".".join(visuel.section),))):
         visuel.section, visuel.nom = tuple(hote.split(".")), nom
         visuels.append(visuel)
 
@@ -63,8 +71,7 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     # Schéma de la méthodologie : intertitres du texte rédigé (aucun appel IA)
     try:
         from . import methode
-        texte = ((content_json or {}).get("partie_c") or {}).get("methodologie") or ""
-        _placer(methode.construire(texte, th), "schéma de méthodologie", visuels, gardees)
+        _placer(methode.construire(_texte(content_json, "partie_c.methodologie"), th), "schéma de méthodologie", visuels, gardees)
     except Exception as exc:
         logger.warning("Schéma de méthodologie omis : %s", type(exc).__name__)
 
@@ -82,13 +89,9 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
         corriges, ecartes = profile_overrides or {}, {MATERIEL: variables.get("materiel_ecarte") or ()}
         declares = [e for champ in (MATERIEL, VEHICULES)
                     for e in (elements(None, corriges[champ]) if champ in corriges else du_profil(champ, cfg, ecartes=ecartes.get(champ, ())))]
-        _placer(moyens.construire_materiels(declares, variables.get("materiel_specifique"), th),
-                "moyens matériels", visuels, gardees)
-        # Plan d'installation de principe : seulement les installations écrites par l'entreprise
-        from . import installation
-        ecrit = [*dits(declares), *(str(variables.get(k) or "") for k in ("materiel_specifique", "particularites"))]
-        _placer(installation.construire(ecrit, th),
-                "plan d'installation", visuels, gardees)
+        items = moyens.lignes_materiel(*declares, variables.get("materiel_specifique"))
+        if (hote := _hote("moyens matériels", gardees)) and not moyens.en_tableau(items, _texte(content_json, hote)):
+            _placer(moyens.construire_materiels(items, th), "moyens matériels", visuels, gardees)
     except Exception as exc:
         logger.warning("Moyens omis : %s", type(exc).__name__)
 

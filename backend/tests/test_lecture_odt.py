@@ -9,7 +9,7 @@ import pytest
 
 from models.project import ProjectDocument
 from services import controle_fichiers_zip, document_processor, lot_detector
-from services.document_processor import _WARN_SCANNED, _WARN_TEXTE_ILLISIBLE, DocumentProcessor
+from services.document_processor import SANS_TEXTE, _WARN_TEXTE_ILLISIBLE, DocumentProcessor
 from tests.odt_fabrique import odt, paragraphe, tableau
 from tests.test_depot_pieces_separees import PID, _ao, _attendre, disque, recherches  # noqa: F401
 from tests.test_lecture_doc import LU, REGLEMENT, _docx, _Piece
@@ -91,7 +91,7 @@ def test_un_odt_enregistre_en_docx_et_l_inverse():
 
 @pytest.mark.parametrize("corps, avertissement", [
     ("<text:p>Article 1", _WARN_TEXTE_ILLISIBLE), ("<text:span>" * 5000 + "</text:span>" * 5000, _WARN_TEXTE_ILLISIBLE),
-    ("", _WARN_SCANNED), ("<text:p><draw:frame><draw:image/></draw:frame></text:p>", _WARN_SCANNED)])
+    ("", SANS_TEXTE), ("<text:p><draw:frame><draw:image/></draw:frame></text:p>", SANS_TEXTE)])
 def test_ce_qui_ne_se_lit_pas_dit_quoi_faire(corps, avertissement):
     assert DocumentProcessor().extract_ex(odt(corps), "CCAP.odt") == ("", None, avertissement)
 

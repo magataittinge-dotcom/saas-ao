@@ -9,7 +9,7 @@ from collections.abc import Collection, Iterable
 from datetime import date
 from typing import Any, Optional
 
-from services.accords import accord
+from services.accords import accord, jour_en_lettres
 from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, elements
 from services.nom_client import nom_du_client
 from services.veille.metiers import LIBELLES
@@ -44,7 +44,8 @@ _CORRIGEABLES = {**{champ: nom for champ, nom, _ in _TEXTES}, **_MOYENS, "nom": 
 _CATEGORIES = {"encadrement": "encadrement", "chef_equipe": "chefs d'équipe", "ouvrier": "ouvriers et compagnons",
                "administratif": "administratif", "apprenti": "apprentis"}
 _HABILITATIONS = {"sst": "sauveteurs secouristes du travail (SST)", "caces": "CACES", "habilitation_electrique": "habilitation électrique",
-                  "amiante_ss3": "amiante sous-section 3", "amiante_ss4": "amiante sous-section 4", "travail_hauteur": "travail en hauteur"}
+                  "amiante_ss3": "amiante sous-section 3", "amiante_ss4": "amiante sous-section 4", "travail_hauteur": "travail en hauteur",
+                  "aipr": "intervention à proximité des réseaux (AIPR)"}
 _ROLES = {"sous_traitance": "en sous-traitance", "cotraitance": "en groupement"}
 
 
@@ -189,6 +190,8 @@ _CHANTIER = {
 def chantier_dit(variables: dict[str, Any]) -> dict[str, Any]:
     """Les réponses données à l'étape « Rédiger », et les semaines de chaque phase, celles du planning que le mémoire porte en dessin."""
     dit = {nom: variables[cle] for cle, nom in _CHANTIER.items() if variables.get(cle)}
+    if visite := _jour(variables.get("visite_le")):
+        dit["visite du site, avant l'offre"] = f"faite le {jour_en_lettres(visite)}"
     if phases := phases_valides(variables.get("gantt_phases")):
         dit["phases du chantier"] = [f"{semaines(p)} : {p['nom']} ({accord(p['duree'], 'semaine', 'semaines')})" for p in phases]
     return dit

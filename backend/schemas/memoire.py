@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator, model
 from schemas.organization import MAX_TEXTE_PROFIL
 from services.visuels.limites import GANTT_DUREE_MAX, GANTT_MAX_PHASES, GANTT_TOTAL_MAX
 from typing import Annotated, List, Optional, Any, Literal
-from datetime import datetime
+from datetime import date, datetime
 
 # Champs de profil éditables au pre-flight (C9a), avec leur longueur maximale — alignés sur les clés du
 # company_block du générateur. Toute autre clé est rejetée (422). Les quatre premiers ont une colonne à leur taille,
@@ -36,6 +36,7 @@ class MemoireGenerateRequest(BaseModel):
     conducteur_travaux_nom: _Nom = None
     conducteur_travaux_qualification: _Nom = None
     materiel_specifique: _Texte = None
+    visite_le: Optional[str] = Field(default=None, max_length=10)       # AAAA-MM-JJ : la visite du site, si l'entreprise l'a faite
     # C9a — pre-flight : overrides locaux + sélection de références + propagation
     profile_overrides: Optional[dict] = None
     reference_ids: Optional[List[_Identifiant]] = Field(default=None, max_length=1000)
@@ -47,6 +48,14 @@ class MemoireGenerateRequest(BaseModel):
     # et annexes du coffre à joindre au ZIP (les deux rangés dans variables)
     gantt_phases: Optional[List[GanttPhase]] = Field(default=None, max_length=GANTT_MAX_PHASES)
     annexe_document_ids: Optional[List[_Identifiant]] = Field(default=None, max_length=1000)
+
+    @field_validator("visite_le")
+    @classmethod
+    def _un_jour(cls, v):
+        try:
+            return v and date.fromisoformat(v).isoformat()
+        except ValueError:
+            raise ValueError("La date de la visite du site s'écrit AAAA-MM-JJ.") from None
 
     @field_validator("gantt_phases")
     @classmethod

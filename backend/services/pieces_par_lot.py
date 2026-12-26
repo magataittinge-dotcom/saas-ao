@@ -17,6 +17,7 @@ from services.document_tagger import _normalize_lot_num, est_commune, get_docume
 TRAMES = {
     "dc1": "dc1_template", "dc2": "dc2_template", "acte_engagement": "acte_engagement_template",
     "attestation_visite": "attestation_visite_template", "dpgf": "dpgf_template", "bpu": "bpu_template", "dqe": "dqe_template",
+    "dc4": "dc4_template",
 }
 _TABLEAUX = ("dpgf", "bpu", "dqe")
 _PAR_LOT = ("acte_engagement", *_TABLEAUX)

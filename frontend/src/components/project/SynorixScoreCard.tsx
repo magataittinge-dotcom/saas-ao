@@ -17,6 +17,8 @@ interface Composante {
   explication: string
   source: SourceFait | null
   action: 'completer_profil' | null
+  /** Comparée à ce que l'entreprise a rempli. */
+  profil?: boolean
 }
 
 interface ScorePayload {
@@ -25,15 +27,13 @@ interface ScorePayload {
 
 const PENALITES = 'penalites'
 
-/** Conditions lues dans le profil de l'entreprise (les autres viennent du DCE). */
-const CONDITIONS_DE_PROFIL = new Set(['ca', 'qualifications'])
-
 /** Libellés calmes (1.7) : jamais de verdict alarmant, la décision reste au patron. Un délai sans source se compte depuis une
  *  date que le dossier ne donne pas (reportée par l'acheteur, venue de l'avis). */
-export function libelleStatut(c: Pick<Composante, 'id' | 'statut'> & Partial<Pick<Composante, 'source'>>): string {
+export function libelleStatut(c: Pick<Composante, 'id' | 'statut'> & Partial<Pick<Composante, 'source' | 'profil'>>): string {
   if (c.statut !== 'ok') return 'À confirmer par vous'
-  if (c.id === 'delai' && c.source === null) return 'Calculé depuis la date de remise'
-  return CONDITIONS_DE_PROFIL.has(c.id) ? 'Correspond à votre profil' : 'Relevé dans le dossier'
+  if (c.profil) return 'Correspond à votre profil'
+  if (c.source) return 'Relevé dans le dossier'
+  return c.id === 'delai' ? 'Calculé depuis la date de remise' : 'Rien de demandé dans le dossier'
 }
 
 interface Props {
@@ -95,11 +95,9 @@ export default function SynorixScoreCard({ project, onOpenSource, onYAller, enCo
           return (
             <li key={comp.id} className="grid gap-1 border-b border-bord px-5 py-3 sm:px-6">
               <p className="text-sm font-semibold text-fg">{comp.label}</p>
-              {comp.id === PENALITES ? (
+              {comp.id === PENALITES && comp.statut !== 'non_evaluable' ? (
                 // V3 — le détail des pénalités n'est dit qu'une fois, dans « Trésorerie du marché » : ici, un lien seulement.
-                (comp.source || comp.statut !== 'ok') && (
-                  <p><Bouton variante="lien" onClick={voirTresorerie}>Voir les pénalités</Bouton></p>
-                )
+                <p><Bouton variante="lien" onClick={voirTresorerie}>Voir les pénalités</Bouton></p>
               ) : (
                 <p className="break-words text-sm text-fg-2">
                   {comp.explication}

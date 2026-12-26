@@ -31,7 +31,7 @@ import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import type { Project } from '@/types'
 import {
   ETAT_A_VERIFIER, ETAT_PRET, MAX_CHAPITRES, MAX_PARTIES, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteParties,
-  demandesEcartees, enChapitres, groupeDe, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout, versLeDossier,
+  demandesEcartees, enChapitres, groupeDe, horsDuPlanDemande, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout, versLeDossier,
   type CorpsPlan, type GroupePlan, type PartiePlan, type VuePlan,
 } from '@/lib/planMemoire'
 import type { ChoixLongueur } from '@/lib/longueurMemoire'
@@ -339,7 +339,7 @@ export default function StepPlan({ project }: { project: Project }) {
               {erreur}
             </Message>
           )
-          : acheteur && !acheteur.suivi ? <PlanNonSuivi plan={acheteur} onSuivre={() => setAutrePlan('acheteur')} />
+          : acheteur && horsDuPlanDemande(vue) ? <PlanNonSuivi plan={acheteur} onSuivre={() => setAutrePlan('acheteur')} />
           : valideEtAJour ? <Message ton="succes">Le plan est validé : la rédaction le suivra, partie par partie.</Message> : undefined}
         resume={<BandeResume cartes={cartes} libelle="Résumé du plan" />}
         barre={<BarrePlan etat={etat} onValider={() => valider.mutate(corps)} onRediger={versRedaction} />}
@@ -395,9 +395,10 @@ export default function StepPlan({ project }: { project: Project }) {
           <ChapitrePlan
             key={g.id} numero={numeros.chapitres.get(g.id) ?? ''} titre={g.titre} nombre={g.parties.length}
             demande={vue.chapitres.find((c) => c.id === g.id)?.demande ?? null} citee={citee} ajoute={g.id.startsWith('chap_')}
-            description={i === 0 && acheteur?.suivi
-              ? <>Ces chapitres sont ceux que l’acheteur demande, dans son ordre. Le plan y range les parties qui servent un sous-critère du <Sigle code="RC" /> et celles que le dossier demande.</>
-              : undefined}
+            description={i !== 0 || !acheteur?.suivi ? undefined
+              : acheteur.origine === 'criteres'
+                ? <>Ces chapitres sont les critères que note le <Sigle code="RC" />, hors prix, dans son ordre. Le plan y range les parties qui y répondent et celles que le dossier demande.</>
+                : <>Ces chapitres sont ceux que l’acheteur demande, dans son ordre. Le plan y range les parties qui servent un sous-critère du <Sigle code="RC" /> et celles que le dossier demande.</>}
             onEntree={() => { ouvrante.current = partieQuiOuvre(parties, g.id) }}
             onRenommer={(t) => changer(renommerChapitre(parties, g.id, t, ouvrante.current))}
             onVoirSource={voir}
@@ -423,7 +424,7 @@ export default function StepPlan({ project }: { project: Project }) {
             : tousLesGroupes.map((g) => ({ valeur: g.id, libelle: g.titre.split(' — ')[0] }))}
         />
 
-        {acheteur?.suivi && <AutrePlan onPrendre={() => setAutrePlan('habituel')} />}
+        {acheteur && !horsDuPlanDemande(vue) && <AutrePlan plan={acheteur} onPrendre={setAutrePlan} />}
       </GabaritEtape>
       {acheteur && autrePlan && (
         <ConfirmerPlan

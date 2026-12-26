@@ -27,12 +27,20 @@ export interface LigneRelecture {
   lien?: string
 }
 
+/** Un délai, une fréquence ou un taux que le mémoire promet, et que ni le dossier ni l'entreprise ne donnent. */
+export interface Engagement {
+  texte: string
+  ancre: string
+  section: string | null
+}
+
 export interface ReponseRelecture extends LongueurMemoire {
   lignes: LigneRelecture[]
   nombre: number
   message: string | null
   /** B4 — les exigences de contenu du règlement et le paragraphe qui en parle (lib/exigencesMemoire.ts). */
   exigences?: BlocExigences | null
+  engagements?: Engagement[]
 }
 
 /** Les points de la liste, et les demandes du règlement dont le mémoire ne parle pas encore. */

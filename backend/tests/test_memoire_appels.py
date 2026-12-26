@@ -87,7 +87,7 @@ def test_le_premier_appel_fixe_ce_que_toutes_les_parties_doivent_dire_pareil():
         premier = ma.appels_du_memoire(plan)[0].consigne
         assert premier.index(titre) < premier.index("écris la fiche commune, puis le préambule, et RIEN d'autre")
         assert re.findall(r"^(\d)\. ([A-Z À-Ü]+) :", premier, re.M) == [
-            ("1", "CALENDRIER"), ("2", "ÉQUIPE"), ("3", "CHOIX TECHNIQUES"), ("4", "INTERFACES"), ("5", "ENGAGEMENTS"), ("6", "À COMPLÉTER"),
+            ("1", "CALENDRIER"), ("2", "NOMS ET ÉQUIPE"), ("3", "CHOIX TECHNIQUES"), ("4", "INTERFACES"), ("5", "ENGAGEMENTS"), ("6", "À COMPLÉTER"),
             ("7", "QUI DÉTAILLE QUOI")]
         assert "compte les chefs d'équipe : aucune phase ne le dépasse" in premier and "Aucune date que ni le dossier ni l'entreprise ne donnent." in premier
         assert premier.endswith('{"fiche_commune": "texte...", "preambule": "markdown..."}. Ta réponse commence par { et finit par }.')

@@ -9,13 +9,15 @@ import { lire, sansCommentaires } from './outils/sources'
 
 test('les valeurs rangées avec le mémoire sont relues, et repartent telles quelles au serveur', () => {
   const v = variablesDuMemoire({
-    nb_ouvriers: 6, delai: '4 mois', chef_chantier_nom: 'Paul Exemple', particularites: 'Site occupé',
+    nb_ouvriers: 6, delai: '4 mois', chef_chantier_nom: 'Paul Exemple', particularites: 'Site occupé', visite_le: '2026-12-01',
     reference_ids: ['r1'], include_organigramme: true, gantt_phases: [{ nom: 'Phase inventée' }],
   })
-  assert.deepEqual(v, { ...VARIABLES_VIDES, nb_ouvriers: '6', delai: '4 mois', chef_chantier_nom: 'Paul Exemple', particularites: 'Site occupé' })
+  assert.deepEqual(v, { ...VARIABLES_VIDES, nb_ouvriers: '6', delai: '4 mois', chef_chantier_nom: 'Paul Exemple', particularites: 'Site occupé', visite_le: '2026-12-01' })
   const corps = corpsGeneration(v, {})
   assert.equal(corps.nb_ouvriers, 6)
   assert.equal(corps.delai, '4 mois')
+  assert.equal(corps.visite_le, '2026-12-01')
+  assert.equal(corpsGeneration(VARIABLES_VIDES, {}).visite_le, undefined, 'sans date, rien ne part : le mémoire ne dira pas que la visite a eu lieu')
 })
 
 test('rien d’enregistré (aucun mémoire, ou un mémoire sans variables) : champs vides, rien d’inventé', () => {

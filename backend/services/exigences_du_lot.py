@@ -12,7 +12,19 @@ from services.document_tagger import rattache_au_lot
 from services.lots_cites import en_tete
 
 # « lot 1 : Maçonnerie / Gros œuvre », « Lot 1 (Maçonnerie) » : le nom écrit après le numéro.
+_ENTRE_LOTS = re.compile(r"\s*(?:;|\n|,(?=\s*lots?\b))\s*", re.IGNORECASE)
 _NOM_DU_LOT = re.compile(r"\blots? ?(?:n ?[°o]? ?)?\d{1,2}[a-z]? ?[:(–—-] ?(?P<nom>[^.;:()\n]{3,80})", re.IGNORECASE)
+
+
+def part_du_lot(valeur: str, lot: Optional[str], lots_detectes: Optional[Iterable]) -> str:
+    """« lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines » → « 8 à 12 semaines » quand on répond au lot 1. Un fait qui ne se partage pas entre
+    lots, ou dont aucune part n'est pour celui-ci, reste entier."""
+    vaut = du_lot(lot, lots_detectes)
+    parts = [p.strip(" .") for p in _ENTRE_LOTS.split(valeur)]
+    siennes = [p for p in parts if p and vaut(p)]
+    if not siennes:
+        return valeur
+    return siennes[0].split(":", 1)[1].strip() if len(siennes) == 1 and en_tete(siennes[0]) and ":" in siennes[0] else " ; ".join(siennes)
 
 
 def du_lot(lot: Optional[str], lots_detectes: Optional[Iterable]) -> Callable[[Optional[str], Optional[str]], bool]:

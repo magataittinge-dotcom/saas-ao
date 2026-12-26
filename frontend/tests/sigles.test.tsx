@@ -74,7 +74,7 @@ test('le composant : développé une fois par écran, abrégé ensuite, toujour
   assert.equal(deux.split('>DCE<').length - 1, 2, 'le sigle reste un bouton les deux fois')
   assert.ok(deux.includes('Règlement de la consultation ('), 'majuscule en début de phrase')
   const seul = renderToStaticMarkup(<p><Sigle code="CCAP" /> et <Sigle code="CCAP" /></p>)
-  assert.equal(seul.split('clauses administratives (').length - 1, 2, 'sans écran, toujours développé')
+  assert.equal(seul.split('cahier des clauses administratives (').length - 1, 2, 'sans écran, toujours développé ; « le » s’accorde avec « cahier »')
 })
 
 test('le sigle est un bouton au clavier, nommé, avec une cible de 44 px au toucher', () => {

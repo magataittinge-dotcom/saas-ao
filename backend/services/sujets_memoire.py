@@ -7,9 +7,13 @@ occupé ») donne une partie nouvelle. Module pur : des mots, ni base ni modèle
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import NamedTuple
 
-from services.memoire_criteres import _sans_accents
+
+def _sans_accents(texte: str) -> str:
+    t = (texte or "").lower().replace("œ", "oe").replace("æ", "ae").replace("’", "'")
+    return "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
 
 
 class Sujet(NamedTuple):
@@ -37,12 +41,14 @@ _SUJETS = (
     _sujet(r"^(?!.*\b(?:securite|hygiene|sante|protection|prevention|risques?)\b).*?"
            r"\b(equipes?|personnels?|salaries|ouvriers|compagnons|intervenants)\b", "partie_c.effectifs", _EQUIPE),
     _sujet(r"\bmateriels?\b|\bmaterielles\b|\bengins?\b|\boutillages?\b|\bechafaudages?\b|\bequipements?\b(?! de protection)|"
-           rf"\bmoyens (?:techniques|logistiques)\b|{_MOYENS}", "partie_c.materiels", jumelles="partie_a.materiel", proches="partie_a.vehicules"),
+           rf"\bmoyens (?:techniques|logistiques|d'execution)\b|{_MOYENS}", "partie_c.materiels", jumelles="partie_a.materiel",
+           proches="partie_a.vehicules partie_a.fournisseurs"),
     _sujet(r"\bvehicules?\b|\bflotte\b", "partie_a.vehicules"),
-    _sujet(r"\bmethodolog|\bmethodes?\b|\bmodes? operatoires?\b|\bprocedes?\b|\bphasages?\b|\bmise en oeuvre\b|\bderoulement\b|"
+    _sujet(r"\bmethodolog|\bmethodes?\b|\bmodes? operatoires?\b|\bprocedes?\b|\bmise en oeuvre\b|\bderoulement\b|"
            r"^(?:l')?execution des (?:travaux|ouvrages|prestations)|^(?:la |notre |votre )?demarche(?= propos| reten| d'exec|$)",
            "partie_c.methodologie", proches="partie_b.demarrage"),
-    _sujet(r"\borganisation(?: generale)?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
+    _sujet(r"\bphasages?\b", "partie_c.methodologie", jumelles="partie_b.respect_planning", proches="partie_b.demarrage"),
+    _sujet(r"\borganisation(?: (?:generale|proposee|envisagee|retenue|mise en place))?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
            r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie",
            proches="partie_b.interlocuteur"),
     _sujet(r"\binstallations?(?: de| du)? chantier\b|\bpreparation\b|\bdemarrage\b|\bbase[- ]vie\b", "partie_b.demarrage"),
@@ -50,7 +56,8 @@ _SUJETS = (
            "partie_c.delai", jumelles="partie_b.respect_planning"),
     _sujet(r"\bsecurite\b|\bpp?sps\b|\bprevention\b|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
            jumelles="partie_c.hygiene_securite"),
-    _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b|\breemploi\b|\bbsd\b", "partie_b.dechets"),
+    _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b|\breemploi\b|\bbsd\b|\bproprete\b|\bbonne tenue\b|\bnettoyages?\b",
+           "partie_b.dechets"),
     _sujet(r"\bnuisances?\b|\bbruits?\b|\bpoussieres?\b|\briverains?\b", "partie_b.environnement", jumelles="partie_c.mesures_environnementales"),
     _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-", "partie_c.mesures_environnementales",
            jumelles="partie_b.environnement", proches="partie_b.dechets"),
@@ -64,7 +71,7 @@ _SUJETS = (
            r"\bapprovisionnements?\b|\bsous-? ?trait\w+", "partie_a.fournisseurs"),
     _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
            r"\bentretien\b", "partie_c.gpa"),
-    _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\brelations? avec\b|\breunions?\b", "partie_b.interlocuteur"),
+    _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\brelations? avec\b|\breunions?\b|\bcoordination\b|\bcoactivite\b", "partie_b.interlocuteur"),
     _sujet(r"\binformatiques?\b|\blogiciels?\b|\bbim\b|\bnumeriques?\b", "partie_a.moyens_informatiques"),
     _sujet(r"\bpresentation (?:generale )?(?:de l'|du |de la |de votre |de notre |de )?(?:entreprise|candidat|societe|groupement|soumissionnaire)|"
            r"^(?:l'|votre |notre )?entreprise$|\bhistorique\b|\borganisation de l'entreprise\b", "partie_a.historique",

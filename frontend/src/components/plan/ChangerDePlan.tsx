@@ -19,19 +19,36 @@ export function PlanNonSuivi({ plan, onSuivre }: { plan: PlanAcheteur; onSuivre:
   )
 }
 
-/** Tout en bas de l'écran, pour un plan de l'acheteur mal lu : revenir aux parties A, B et C. */
-export function AutrePlan({ onPrendre }: { onPrendre: () => void }) {
+const UN_PAR_CRITERE = 'Prendre un chapitre par critère'
+
+/** Tout en bas de l'écran : revenir aux parties A, B et C, ou prendre un chapitre par critère que le règlement note. */
+export function AutrePlan({ plan, onPrendre }: { plan: PlanAcheteur; onPrendre: (modele: ModeleDePlan) => void }) {
+  const [description, libelle] = !plan.suivi
+    ? [`Le règlement note ${plan.chapitres} critères en détail. Avec un chapitre pour chacun, celui qui note trouve chaque réponse à sa place.`, UN_PAR_CRITERE]
+    : plan.origine === 'criteres'
+      ? ['Aucun plan imposé n’a été relevé dans le dossier. Le plan habituel range le mémoire en parties A, B et C.', 'Prendre le plan habituel']
+      : ['Ces chapitres sont ceux que le dossier donne. S’ils ont été mal lus, le plan habituel range le mémoire en parties A, B et C.', 'Prendre le plan habituel']
   return (
-    <SectionEtape
-      titre="Un autre plan"
-      description="Ces chapitres sont ceux que le dossier donne. S’ils ont été mal lus, le plan habituel range le mémoire en parties A, B et C."
-    >
-      <div><Bouton variante="secondaire" onClick={onPrendre}>Prendre le plan habituel</Bouton></div>
+    <SectionEtape titre="Un autre plan" description={description}>
+      <div><Bouton variante="secondaire" onClick={() => onPrendre(plan.suivi ? 'habituel' : 'acheteur')}>{libelle}</Bouton></div>
     </SectionEtape>
   )
 }
 
-/** La question avant de changer de plan : ce qui change, ce qui est gardé, et ce que l'offre risque hors du plan de l'acheteur. */
+/** Le titre, l'explication et le bouton de la question : ce qui change, et ce que l'offre risque hors du plan que l'acheteur demande. */
+function question(vers: ModeleDePlan, { origine, chapitres }: PlanAcheteur): [titre: string, description: string, bouton: string] {
+  if (vers === 'habituel') {
+    return ['Prendre le plan habituel\u00a0?', origine === 'criteres'
+      ? `Le mémoire sera rangé en parties A, B et C, et non en ${chapitres} chapitres, un par critère que le règlement note.`
+      : `Le mémoire sera rangé en parties A, B et C, et non dans les ${chapitres} chapitres que le dossier donne\u00a0: l’offre peut perdre des points, ou être écartée.`,
+    'Prendre le plan habituel']
+  }
+  return origine === 'criteres'
+    ? [`${UN_PAR_CRITERE}\u00a0?`, `Votre mémoire sera rangé en ${chapitres} chapitres, un par critère que le règlement note, dans son ordre.`, UN_PAR_CRITERE]
+    : ['Suivre le plan de l’acheteur\u00a0?', `Votre mémoire sera rangé dans ses ${chapitres} chapitres, sous ses titres et dans son ordre.`, 'Suivre le plan de l’acheteur']
+}
+
+/** La question avant de changer de plan. */
 export function ConfirmerPlan({ vers, plan, enCours, erreur, onFermer, onConfirmer }: {
   /** Le plan à prendre. */
   vers: ModeleDePlan
@@ -41,17 +58,14 @@ export function ConfirmerPlan({ vers, plan, enCours, erreur, onFermer, onConfirm
   onFermer: () => void
   onConfirmer: () => void
 }) {
-  const habituel = vers === 'habituel'
-  const chapitres = `${plan.chapitres} chapitres`
+  const [titre, description, bouton] = question(vers, plan)
   return (
     <DialogueConfirmation
       ouvert
       onOuvert={(o) => { if (!o) onFermer() }}
-      titre={habituel ? 'Prendre le plan habituel\u00a0?' : 'Suivre le plan de l’acheteur\u00a0?'}
-      description={habituel
-        ? `Le mémoire sera rangé en parties A, B et C, et non dans les ${chapitres} que le dossier donne\u00a0: l’offre peut perdre des points, ou être écartée.`
-        : `Votre mémoire sera rangé dans ses ${chapitres}, sous ses titres et dans son ordre.`}
-      libelleConfirmer={habituel ? 'Prendre le plan habituel' : 'Suivre le plan de l’acheteur'}
+      titre={titre}
+      description={description}
+      libelleConfirmer={bouton}
       libelleAnnuler="Garder ce plan"
       libelleEnCours="Un instant…"
       onConfirmer={onConfirmer}

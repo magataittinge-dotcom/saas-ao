@@ -58,9 +58,9 @@ _FAMILLES = {
 _TITRES = {
     TYPE_CADRE: "CADRE DE MÉMOIRE DE L'ACHETEUR", TYPE_REUNIES: "PIÈCES RÉUNIES EN UN FICHIER", "rc": "RÈGLEMENT DE LA CONSULTATION",
     TYPE_AE: "ACTE D'ENGAGEMENT", "planning": "PLANNING DE L'ACHETEUR", "diagnostic": "RAPPORT", "notice": "NOTICE",
-    "pgc_sps": "PLAN GÉNÉRAL DE COORDINATION (SÉCURITÉ)", "plan": "TEXTE RELEVÉ SUR UN PLAN, SANS LE DESSIN", "autre": "DOCUMENT",
+    "pgc_sps": "PLAN GÉNÉRAL DE COORDINATION (SÉCURITÉ)", "plan": "TEXTE RELEVÉ SUR UN PLAN, SANS LE DESSIN", "autre": "DOCUMENT", "information": "DOCUMENT",
 }
-_FORMULAIRES = frozenset(DCE_TEMPLATE_TYPES) - {TYPE_CADRE, TYPE_AE}      # à remplir, ou des prix
+_ECARTEES = frozenset(DCE_TEMPLATE_TYPES) - {TYPE_CADRE, TYPE_AE} | {"avis"}      # à remplir, des prix, ou déjà dit par le règlement
 _ESTIMATION = re.compile(r" (?:estimati(?:on|f|ve)s?|prix|chiffrages?|budgets?) ")
 _ETUDE_DE_SOL = re.compile(r" (?:geotechni(?:que|e)s?|sondages?|g[1-5](?:avp|pro|exe|pgc)?|(?:etudes?|rapports?|missions?) (?:de |du |des )?sols?) ")
 _EXECUTION = frozenset({"technique", "planning"})
@@ -72,11 +72,11 @@ _NON_LUES = ("=== PIÈCES DU DOSSIER QUE TU N'AS PAS ===\n{}\n"
 def _famille(piece) -> Optional[int]:
     """None : la rédaction n'a pas à la connaître."""
     type_, nom = piece.type or "autre", mots_du_nom(piece.file_name)
-    if type_ in _FORMULAIRES or type_ == TYPE_ADDITIF or getattr(piece, "is_user_completed", False):
+    if type_ in _ECARTEES or type_ == TYPE_ADDITIF or getattr(piece, "is_user_completed", False):
         return None
     if type_ == "diagnostic" and _ETUDE_DE_SOL.search(nom):
         return _SOL
-    if type_ == "autre" and _ESTIMATION.search(nom):
+    if type_ in ("autre", "information") and _ESTIMATION.search(nom):
         return None
     return _FAMILLES.get(type_, _AUTRES)
 

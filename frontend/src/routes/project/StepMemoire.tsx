@@ -25,7 +25,7 @@ import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import { Squelette, SqueletteLignes } from '@/components/ui/squelette'
 import { carteLimite, carteLongueur, resteDeLaPlace, type LongueurMemoire } from '@/lib/longueurMemoire'
-import { ETAT_A_VERIFIER, ETAT_PRET, versLeDossier, type SourcePlan, type VuePlan } from '@/lib/planMemoire'
+import { ETAT_A_VERIFIER, ETAT_PRET, horsDuPlanDemande, versLeDossier, type SourcePlan, type VuePlan } from '@/lib/planMemoire'
 import type { Project, MemoireTechnique, MemoireContent, Reference } from '@/types'
 import { referencesRetrouvees, sectionsBreves } from '@/lib/memoireControles'
 import { sectionsDuContenu, sommaireMemoire } from '@/lib/memoireSections'
@@ -58,7 +58,7 @@ function cartePlan(plan: VuePlan | null): CarteResume {
   if (!plan) return { libelle: 'Plan', valeur: 'Plan du modèle', detail: 'Le plan du modèle sera suivi.' }
   const n = plan.resume.parties
   const carte = { libelle: 'Plan', valeur: `${n} partie${n > 1 ? 's' : ''}`, etat: ETAT_A_VERIFIER }
-  if (plan.plan_acheteur && !plan.plan_acheteur.suivi) return { ...carte, detail: 'Votre plan ne suit pas celui que l’acheteur demande.' }
+  if (horsDuPlanDemande(plan)) return { ...carte, detail: 'Votre plan ne suit pas celui que l’acheteur demande.' }
   if (plan.valide) return { ...carte, etat: ETAT_PRET, detail: 'Plan validé\u00a0: la rédaction le suit.' }
   const suite = plan.chapitres.length > 0 ? 'la rédaction suivra quand même ses chapitres'
     : plan.limite_pages ? 'la rédaction suivra quand même ses parties' : 'le plan du modèle sera suivi'
@@ -457,6 +457,8 @@ export default function StepMemoire({ project }: Props) {
           <SectionEtape titre="Vos informations pour ce mémoire">
             <FormulaireMemoire
               projectId={project.id}
+              delaiDuDossier={champsCritiques?.fields.delai_execution?.value}
+              visite={champsCritiques?.fields.visite_site?.value}
               variables={variables}
               onVariables={setSaisie}
               onPreflight={handlePreflightChange}
