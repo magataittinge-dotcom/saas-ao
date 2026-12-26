@@ -27,7 +27,7 @@ _TITRE = re.compile(
     rf"(?<!\S)(?:ARTICLE\s+)?\d{{1,2}}(?:\.\d{{1,2}}){{0,3}}\.?\s*(?:[-–—:]\s*)?"
     rf"[{_MAJ}]{{3,}}[{_MAJ}'’]*(?![a-zà-ÿ])(?:\s+{_MOT_MAJ})+"
 )
-_POINTILLES = re.compile(r"(?:\s*[.…·]){4,}")          # points de conduite d'un sommaire
+_POINTILLES = re.compile(r"(?: ?[.…·]){4,}")          # points de conduite d'un sommaire
 _FIN_DE_PHRASE = re.compile(rf"[.!?](?=\s+[{_MAJ}0-9«\"“(])")
 _FINIT_PHRASE = re.compile(r"[.!?…»\"”)]$")
 # Un nombre en tête d'une fenêtre a pu être coupé (« 16/02/2027 » se lirait « 6/02/2027 ») : seul le numéro d'un article se garde.
@@ -66,7 +66,7 @@ def extrait_lisible(texte: Optional[str], limite: int = LIMITE) -> Optional[str]
     """L'extrait tel qu'il se lit à l'écran (voir la règle en tête du module). Un texte court et propre passe tel quel."""
     if texte is None:
         return None
-    t = " ".join(_POINTILLES.sub(" ", str(texte)).split())
+    t = " ".join(_POINTILLES.sub(" ", " ".join(str(texte).split())).split())
     if not t:
         return t
     fenetre = len(t) >= _FENETRE_MIN

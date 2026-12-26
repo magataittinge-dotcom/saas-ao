@@ -20,6 +20,7 @@ from services.garde_archives import ArchiveDemesuree, controler_tableur
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_ods import onglets_ods
 from services.lots_cites import lots_cites
+from services.pdfium_processus import TravailPdfiumEchoue
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 from services.texte_libre import abreger
 
@@ -106,17 +107,34 @@ class _Rangee:
     muette: bool = False        # rien d'écrit après sa désignation
 
 
-def check_dpgf(file_path: Path) -> dict:
+def check_dpgf(file_path: Path, attente_s: Optional[float] = None) -> dict:
     """Le rapport : `valid` (rien à relever), `warnings` (ce qui est à relire), `notes` (ce qui n'a pas été vérifié ou compté), `total_ht`
     (le total hors taxes du tableau, None s'il ne se lit pas sans doute possible), `nb_lignes` à chiffrer, dont `nb_lignes_remplies` et
-    `nb_lignes_vides`."""
+    `nb_lignes_vides`. `attente_s` : le temps laissé à un processus de lecture pour se libérer."""
     suffixe = file_path.suffix.lower()
     if suffixe == ".pdf":
         return _rapport(notes=["PDF : les prix ne s'y lisent pas cellule par cellule, la forme n'est pas vérifiée"])
     if suffixe in _WORD:
-        return _check_word(file_path)
+        return _check_word(file_path, attente_s)
     if suffixe not in (".xlsx", ".xlsm", ".xls", ".ods"):
         return _rapport([f"Format non supporté : {suffixe}"])
+    try:
+        return extraction_processus.lire_hors_api(controler_classeur, file_path, attente_s=attente_s)
+    except TravailPdfiumEchoue as e:        # délai, mémoire, serveur occupé : jamais relu dans l'API
+        return _non_lu(file_path, e, "Tableur non lisible en l’état : ouvrez-le dans votre tableur, enregistrez-le au format .xlsx, puis redéposez-le")
+
+
+def _non_lu(chemin: Path, echec: TravailPdfiumEchoue, conseil: str) -> dict:
+    logger.warning("Contrôle d'un tableau de prix interrompu (%s) : %s", fichier_sans_nom(chemin), echec.raison)
+    if echec.raison == "attente":           # le fichier n'y est pour rien
+        return _rapport(notes=["Forme non vérifiée : beaucoup de fichiers se lisaient au même moment. Redéposez ce tableau pour la vérifier"])
+    return _rapport([conseil])
+
+
+def controler_classeur(chemin: str) -> dict:
+    """Le rapport d'un tableur, lu dans le processus d'extraction."""
+    file_path = Path(chemin)
+    suffixe = file_path.suffix.lower()
     try:
         controler_tableur(file_path)    # bombe de décompression : jamais ouverte
         lus: list = []
@@ -135,12 +153,15 @@ def check_dpgf(file_path: Path) -> dict:
     return _assembler(releves, sans_valeur)
 
 
-def _check_word(chemin: Path) -> dict:
+def _check_word(chemin: Path, attente_s: Optional[float]) -> dict:
+    conseil = "Tableaux non lisibles en l’état : ouvrez le fichier dans Word, enregistrez-le au format .docx, puis redéposez-le"
     try:
-        parties = _parties_du_word(extraction_processus.tableaux_du_fichier(chemin))
-    except Exception as e:              # abîmé, protégé, délai, mémoire : jamais relu dans l'API
+        parties = _parties_du_word(extraction_processus.tableaux_du_fichier(chemin, attente_s))
+    except TravailPdfiumEchoue as e:
+        return _non_lu(chemin, e, conseil)
+    except Exception as e:              # abîmé, protégé
         logger.warning("Contrôle d'un tableau de prix Word impossible (%s) : %s", fichier_sans_nom(chemin), motif(e))
-        return _rapport(["Tableaux non lisibles en l’état : ouvrez le fichier dans Word, enregistrez-le au format .docx, puis redéposez-le"])
+        return _rapport([conseil])
     return _assembler([o for nom, lignes in parties.items() if (o := _lire_onglet(nom, lignes, word=True)) is not None], 0)
 
 

@@ -180,7 +180,7 @@ def test_controle_de_dpgf_refuse_la_bombe(bombe, openpyxl_interdit, tmp_path):
 
 
 def test_detection_des_lots_refuse_la_bombe(bombe, openpyxl_interdit, tmp_path):
-    from services.lot_detector import detect_lots_from_excel
+    from services.lots_tableur import detect_lots_from_excel
     chemin = tmp_path / "DPGF lot 05.xlsx"
     chemin.write_bytes(bombe)
     assert detect_lots_from_excel(str(chemin)) == []
@@ -189,7 +189,7 @@ def test_detection_des_lots_refuse_la_bombe(bombe, openpyxl_interdit, tmp_path):
 
 def test_liste_des_ouvrages_refuse_la_bombe(bombe, openpyxl_interdit, tmp_path):
     from models.project import TYPE_DPGF
-    from services.dpgf_ouvrages import texte_ouvrages_du_lot
+    from services.ouvrages_du_lot import texte_ouvrages_du_lot
 
     class _Piece:
         id, file_name, type, file_url = "piece-05", "DPGF lot 05.xlsx", TYPE_DPGF, "/uploads/dce/DPGF lot 05.xlsx"

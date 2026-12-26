@@ -275,7 +275,7 @@ def test_les_lots_d_un_reglement_en_doc(tmp_path, texte):
 def test_une_piece_deja_lue_n_est_pas_relue_dans_l_api(tmp_path, monkeypatch):
     """Son texte est en base, ou la lecture isolée n'a rien pu en tirer : le fichier d'un client ne s'ouvre pas une seconde fois ici."""
     (tmp_path / "RC.doc").write_bytes(word97(REGLEMENT))
-    monkeypatch.setattr(lot_detector, "texte_word", lambda _chemin: pytest.fail("fichier relu"))
+    monkeypatch.setattr(lot_detector, "_texte_word", lambda _chemin: pytest.fail("fichier relu"))
     assert len(lot_detector.detect_all_lots([_Piece("RC.doc", LU)], tmp_path)) == 2
     assert lot_detector.detect_all_lots([_Piece("RC.doc", "")], tmp_path) == []
 

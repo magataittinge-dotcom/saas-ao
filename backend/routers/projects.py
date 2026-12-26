@@ -16,9 +16,9 @@ from pydantic import BaseModel, Field
 
 from database import get_db
 from models.user import User
-from models.project import PROJECT_DOC_TYPES, TEXTE_PROVISOIRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, Project, ProjectDocument
+from models.project import PROJECT_DOC_TYPES, STATUTS_OUVERTS, TEXTE_PROVISOIRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, Project, ProjectDocument
 from schemas.project import (
-    DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate,
+    DepuisLAnalyse, PiecesARemplacer, PiecesASupprimer, ProjectCreate, ProjectDocumentUpdate, ProjectResponse, ProjectUpdate, ProjetDeLaListe,
 )
 from schemas.document import PieceDeposeeResponse, PieceDuDossierResponse, ProjectDocumentResponse
 from routers.auth import get_auth_user
@@ -33,7 +33,7 @@ from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots, lots_de_la_piece
-from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pipeline_tracker, titre_de_piece, type_de_piece
+from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -332,7 +332,7 @@ def _prendre_recherche_lots(db: Session, project: Project) -> bool:
 
 # ─── Project CRUD ─────────────────────────────────────────────────────────────
 
-@router.get("", response_model=List[ProjectResponse])
+@router.get("", response_model=List[ProjetDeLaListe])
 def list_projects(
     include_deleted: bool = False,
     user: User = Depends(get_auth_user),
@@ -345,9 +345,12 @@ def list_projects(
     # Mes AO : unités, pièces, plan, mémoire de chaque AO, en requêtes groupées (pas de N+1), filtrées par organisation.
     from services.avancement_ao import avancements_par_projet
     avancements = avancements_par_projet(db, user.organization_id, projets)
-    lignes = [ProjectResponse.model_validate(p) for p in projets]
+    lignes = [ProjetDeLaListe.model_validate(p) for p in projets]
     for ligne in lignes:
         ligne.avancement = avancements.get(ligne.id)
+        questions = (ligne.infos_marche or {}).get(points_eclaircir.CLE_INFOS)
+        if ligne.avancement and isinstance(questions, list) and ligne.status in STATUTS_OUVERTS:
+            ligne.avancement.questions = len(questions)
     return lignes
 
 

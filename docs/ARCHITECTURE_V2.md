@@ -206,7 +206,7 @@ Aucun modèle Opus n'est appelé ni prévu en repli.
 | Step | Model | Estimated cost |
 |---|---|---|
 | 1 — Upload | aucun (classement et étiquetage déterministes) | €0 |
-| 2 — Lots | déterministe (`services/lot_detector.py` : tableaux du règlement, une rangée ou une cellule par ligne, liste sous la phrase qui l'annonce, « Lot 1 : … », tableaux de prix, noms des pièces) ; Sonnet seulement en filet sur échec objectif (`services/ai/lot_fallback.py`) | €0 (filet : quelques centimes) |
+| 2 — Lots | déterministe (`services/lot_detector.py` : tableaux du règlement, une rangée ou une cellule par ligne, liste sous la phrase qui l'annonce, « Lot 1 : … », tableaux de prix (`services/lots_tableur.py`, lus dans le processus d'extraction), noms des pièces) ; Sonnet seulement en filet sur échec objectif (`services/ai/lot_fallback.py`) | €0 (filet : quelques centimes) |
 | 3 — AI Analysis | Sonnet | €0.40 |
 | 4 — Memo | Sonnet | ~€0.50† |
 | 5 — Verification | Déterministe 0 € (score conformité, dates, DPGF, signatures, rapprochement exigences ↔ pièces : `services/ai/checklist_matcher.py`, « pure Python, no AI call ») | €0 |

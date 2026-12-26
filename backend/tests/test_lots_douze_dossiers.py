@@ -8,6 +8,7 @@ import openpyxl
 import pytest
 
 from services import lot_detector as LD
+from services import lots_tableur
 from tests.test_tableaux_de_lots import LOTS, NOMS, noms
 
 
@@ -37,7 +38,7 @@ def test_des_onglets_nommes_par_leur_metier_restent_des_lots(tmp_path):
 def test_un_nom_d_onglet_demesure_se_juge_vite():
     debut = time.perf_counter()
     for motif in ("page de garde ", "1 ", "general", "detail_", "9"):
-        assert LD._ONGLET_GENERAL.match(motif * 5000 + "!x") is None
+        assert lots_tableur._ONGLET_GENERAL.match(motif * 5000 + "!x") is None
     assert time.perf_counter() - debut < 1
 
 

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Callable, Optional, Tuple, Union
+from typing import Any, Callable, Optional, Tuple, Union
 
 from services import pdfium_processus
 
@@ -108,28 +108,30 @@ def lire_pages_pdf(chemin: str, max_pages: Optional[int]) -> list:
         return pages
 
 
-def pages_pdf(chemin, max_pages: Optional[int] = None) -> list:
-    """Textes des pages d'un PDF DÉPOSÉ, lus hors de l'API (``lire_pages_pdf`` dans le processus
-    pdfium : plafond de mémoire, délai). Lève ``pdfium_processus.TravailPdfiumEchoue`` (délai,
-    mémoire, plantage, attente) : l'appelant ne relit JAMAIS le fichier dans l'API.
-    ``SYNORIX_EXTRACTION_PROCESSUS=0`` : lecture directe (diagnostic, tests)."""
+def lire_hors_api(fonction: Callable, chemin, *args, lot: bool = False, attente_s: Optional[float] = None) -> Any:
+    """``fonction(chemin, *args)`` sur un fichier DÉPOSÉ, hors de l'API : plafond de mémoire, délai selon sa taille. Lève
+    ``pdfium_processus.TravailPdfiumEchoue`` (délai, mémoire, plantage, attente) : l'appelant ne relit JAMAIS le fichier dans l'API.
+
+    ``fonction`` vit dans un module qui n'importe ni ``models`` ni la base : le processus n'a pas le droit de les lire. ``chemin`` : sous
+    ``uploads``, le seul dossier de pièces qui lui soit ouvert, ou les octets du fichier. ``lot`` : un travail de fond, qui laisse passer
+    devant lui ce qu'un client attend. ``SYNORIX_EXTRACTION_PROCESSUS=0`` : lecture directe (diagnostic, tests)."""
+    chemin = chemin if isinstance(chemin, bytes) else str(chemin)
     if not actif():
-        return lire_pages_pdf(str(chemin), max_pages)
-    return pdfium_processus.executer(
-        lire_pages_pdf, str(chemin), max_pages,
-        delai_s=delai_extraction_s(str(chemin)),
-        attente_s=pdfium_processus.attente_extraction_s(), lot=True)
+        return fonction(chemin, *args)
+    if attente_s is None:
+        attente_s = pdfium_processus.attente_extraction_s() if lot else pdfium_processus.attente_interactive_s()
+    return pdfium_processus.executer(fonction, chemin, *args, delai_s=delai_extraction_s(chemin), attente_s=attente_s, lot=lot)
+
+
+def pages_pdf(chemin, max_pages: Optional[int] = None) -> list:
+    """Textes des pages d'un PDF déposé (``lire_pages_pdf``)."""
+    return lire_hors_api(lire_pages_pdf, chemin, max_pages, lot=True)
 
 
 def pages_numerisees(chemin) -> list:
-    """``pdf_lecture.pages_numerisees`` d'une pièce déposée, hors de l'API. Lève ``pdfium_processus.TravailPdfiumEchoue``."""
+    """``pdf_lecture.pages_numerisees`` d'une pièce déposée."""
     from services import pdf_lecture
-    if not actif():
-        return pdf_lecture.pages_numerisees(str(chemin))
-    return pdfium_processus.executer(
-        pdf_lecture.pages_numerisees, str(chemin),
-        delai_s=delai_extraction_s(str(chemin)),
-        attente_s=pdfium_processus.attente_extraction_s(), lot=True)
+    return lire_hors_api(pdf_lecture.pages_numerisees, chemin, lot=True)
 
 
 def lire_un_fichier(source: Union[str, bytes], nom: str, max_pages: Optional[int]) -> list:
@@ -147,25 +149,15 @@ def lire_un_fichier(source: Union[str, bytes], nom: str, max_pages: Optional[int
 
 
 def pages_du_fichier(source, nom: str, max_pages: Optional[int] = None, attente_s: Optional[float] = None) -> list:
-    """``lire_un_fichier`` pour un fichier dont le client attend la lecture (mémoire importé, formulaire rempli), hors de l'API quel
-    que soit son format. ``source`` : ses octets, ou son chemin SOUS ``uploads``, le seul dossier de pièces que le processus ait le
-    droit de lire. Lève ``pdfium_processus.TravailPdfiumEchoue`` : l'appelant ne relit JAMAIS le fichier dans l'API."""
-    source = source if isinstance(source, bytes) else str(source)
-    if not actif():
-        return lire_un_fichier(source, nom, max_pages)
-    return pdfium_processus.executer(
-        lire_un_fichier, source, nom, max_pages, delai_s=delai_extraction_s(source),
-        attente_s=pdfium_processus.attente_interactive_s() if attente_s is None else attente_s)
+    """``lire_un_fichier`` pour un fichier dont le client attend la lecture (mémoire importé, formulaire rempli), quel que soit son
+    format. ``source`` : ses octets, ou son chemin."""
+    return lire_hors_api(lire_un_fichier, source, nom, max_pages, attente_s=attente_s)
 
 
-def tableaux_du_fichier(chemin) -> list:
-    """``tableaux_word.blocs`` d'un Word déposé, hors de l'API, pendant que le client attend. Lève
-    ``pdfium_processus.TravailPdfiumEchoue`` : l'appelant ne relit JAMAIS le fichier dans l'API."""
+def tableaux_du_fichier(chemin, attente_s: Optional[float] = None) -> list:
+    """``tableaux_word.blocs`` d'un Word déposé, pendant que le client attend."""
     from services import tableaux_word
-    if not actif():
-        return tableaux_word.blocs(str(chemin))
-    return pdfium_processus.executer(tableaux_word.blocs, str(chemin), delai_s=delai_extraction_s(str(chemin)),
-                                     attente_s=pdfium_processus.attente_interactive_s())
+    return lire_hors_api(tableaux_word.blocs, chemin, attente_s=attente_s)
 
 
 def avertissement_travail(nom: str, echec: "pdfium_processus.TravailPdfiumEchoue") -> str:

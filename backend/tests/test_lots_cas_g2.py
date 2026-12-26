@@ -13,6 +13,7 @@ import pytest
 
 from services import document_tagger as DT
 from services import lot_detector as LD
+from services import lots_tableur
 from services.ai import lot_fallback as LF
 
 A_CORRIGER = pytest.mark.xfail(strict=True)
@@ -293,7 +294,7 @@ def test_famille_en_mots_entiers():
 def test_onglet_de_metier_rejoint_le_lot_du_rc_qui_porte_le_meme_metier():
     rc = LD.LotDetection(id="lot9", nom="Lot 09 — Électricité courants forts", confidence=90,
                          sources=["rc_table", "rc_text"])
-    onglet = LD._sheet_to_detection("Electricité")
+    onglet = lots_tableur._sheet_to_detection("Electricité")
     assert onglet.id.startswith("lot_sheet_")
     fusion = LD._rapprocher_onglets(LD._merge_detections([onglet], [rc]))
     assert ids(fusion) == ["lot9"] and "excel" in fusion[0].sources
@@ -303,7 +304,7 @@ def test_onglet_de_metier_ambigu_reste_a_part():
     a = LD.LotDetection(id="lot9", nom="Lot 9 — Électricité", confidence=90, sources=["rc_table", "rc_text"])
     b = LD.LotDetection(id="lot10", nom="Lot 10 — Électricité courants faibles et éclairage", confidence=90,
                         sources=["rc_table", "rc_text"])
-    onglet = LD._sheet_to_detection("Electricité")
+    onglet = lots_tableur._sheet_to_detection("Electricité")
     assert any(d.id.startswith("lot_sheet_") for d in LD._rapprocher_onglets(LD._merge_detections([onglet], [a, b])))
 
 
@@ -410,7 +411,7 @@ def test_un_lot_en_lettre_dans_un_nom_de_fichier(nom, attendu):
 def test_le_lot_00_des_clauses_communes_n_est_pas_un_lot(intitule, est_un_lot):
     d = LD._detect_lots_from_rc_text(f"DCE\nLot 00 : {intitule}\nLot 01 : Maçonnerie\n", "autre")
     assert ids(d) == (["lot0", "lot1"] if est_un_lot else ["lot1"])
-    assert (LD._sheet_to_detection(f"Lot 00 - {intitule}") is not None) is est_un_lot
+    assert (lots_tableur._sheet_to_detection(f"Lot 00 - {intitule}") is not None) is est_un_lot
 
 
 def test_un_marche_tous_corps_d_etat_reste_un_lot():

@@ -82,7 +82,7 @@ def test_controle_de_dpgf_sans_odfpy(sans_odfpy, ods):
 
 
 def test_detection_des_lots_sans_odfpy(sans_odfpy, ods):
-    from services.lot_detector import detect_lots_from_excel
+    from services.lots_tableur import detect_lots_from_excel
     lots = {d["id"]: d for d in detect_lots_from_excel(str(ods))}
     assert {"lot5", "lot3"} <= set(lots)                       # nom d'onglet, cellule
     assert "Tranche ferme" in lots["lot5"].get("tranches", [])
@@ -90,7 +90,7 @@ def test_detection_des_lots_sans_odfpy(sans_odfpy, ods):
 
 def test_liste_des_ouvrages_sans_odfpy(sans_odfpy, ods):
     from models.project import TYPE_DPGF
-    from services.dpgf_ouvrages import texte_ouvrages_du_lot
+    from services.ouvrages_du_lot import texte_ouvrages_du_lot
 
     class _Piece:
         file_name, type, file_url = ods.name, TYPE_DPGF, f"/uploads/{ods.name}"

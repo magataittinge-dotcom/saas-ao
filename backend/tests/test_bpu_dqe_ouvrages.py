@@ -9,7 +9,7 @@ import io
 import openpyxl
 import pytest
 
-from services import dpgf_ouvrages as dpgf
+from services import ouvrages_du_lot as dpgf
 
 BPU = [["N° prix", "Désignation", "Unité", "Prix unitaire HT en chiffres", "Prix en lettres"],
        ["101", "Fourniture et pose de carrelage grès cérame", "m2", 48.37, "quarante-huit euros"],

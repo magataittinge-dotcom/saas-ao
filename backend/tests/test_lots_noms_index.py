@@ -12,6 +12,7 @@ import re
 from types import SimpleNamespace
 
 import services.lot_detector as ld
+import services.lots_tableur as lt
 
 # Tableau du CCAP tel que pdfium le rend : une rangée par ligne, index au bout.
 CCAP_TABLEAU = """CAHIER DES CLAUSES ADMINISTRATIVES PARTICULIÈRES
@@ -59,13 +60,13 @@ _INDEX = re.compile(r"\b(?:BT|TP)\s*\d|%")
 
 
 def test_colonne_index_retiree_du_libelle():
-    assert ld._sans_colonne_index("Etanchéité - Couverture BT 49") == "Etanchéité - Couverture"
-    assert ld._sans_colonne_index("Peinture – Sol souple 50% BT 46 + 50% BT10") == "Peinture – Sol souple"
-    assert ld._sans_colonne_index("Charpente bois 70% BT01 + 30% BT16b") == "Charpente bois"
-    assert ld._sans_colonne_index("Voirie – Réseaux divers TP 02") == "Voirie – Réseaux divers"
-    assert ld._sans_colonne_index("Espaces verts TP10a") == "Espaces verts"
-    assert ld._sans_colonne_index("Plomberie (BT 38)") == "Plomberie"
-    assert ld._sans_colonne_index("Couverture – index BT 49") == "Couverture"
+    assert lt._sans_colonne_index("Etanchéité - Couverture BT 49") == "Etanchéité - Couverture"
+    assert lt._sans_colonne_index("Peinture – Sol souple 50% BT 46 + 50% BT10") == "Peinture – Sol souple"
+    assert lt._sans_colonne_index("Charpente bois 70% BT01 + 30% BT16b") == "Charpente bois"
+    assert lt._sans_colonne_index("Voirie – Réseaux divers TP 02") == "Voirie – Réseaux divers"
+    assert lt._sans_colonne_index("Espaces verts TP10a") == "Espaces verts"
+    assert lt._sans_colonne_index("Plomberie (BT 38)") == "Plomberie"
+    assert lt._sans_colonne_index("Couverture – index BT 49") == "Couverture"
 
 
 def test_libelles_sans_index_inchanges():
@@ -74,7 +75,7 @@ def test_libelles_sans_index_inchanges():
                     "Bâtiment B – niveau 2",
                     "Logements T2 et T3",
                     "Démolition – GO – Charpente bois - Ossature bois"):
-        assert ld._sans_colonne_index(libelle) == libelle
+        assert lt._sans_colonne_index(libelle) == libelle
 
 
 def test_lot_02_etancheite_couverture_bt_49():

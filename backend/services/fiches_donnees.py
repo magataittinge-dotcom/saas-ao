@@ -150,7 +150,7 @@ MARQUE_ABREGE = " …"          # toute coupure se voit ; l'aperçu y accroche l
 def _court(texte: str, limite: int = MAX_TEXTE_SECTION) -> str:
     """Un texte long est repris jusqu'à ``limite`` caractères, coupé à la fin d'une phrase si possible.
     Une coupure se termine toujours par « … » (décision du 1er/11) : le texte entier reste dans Mon entreprise."""
-    texte = re.sub(r"\s*\n\s*", " ", texte).strip()
+    texte = " ".join(ligne.strip() for ligne in texte.split("\n") if ligne.strip())
     if len(texte) <= limite:
         return texte
     coupe = texte[:limite]

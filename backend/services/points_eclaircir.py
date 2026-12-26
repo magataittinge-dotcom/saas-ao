@@ -71,10 +71,11 @@ Réponds UNIQUEMENT avec un objet JSON : {"points":[{"question":"…","pourquoi"
 
 
 _SEPARATEUR = " [...] "
+_ACCENTS = re.compile("[\u0300-\u036f]+")
 
 
 def _plie(texte: str) -> str:
-    sans = "".join(c for c in unicodedata.normalize("NFKD", texte.replace("’", "'").lower()) if not unicodedata.combining(c))
+    sans = _ACCENTS.sub("", unicodedata.normalize("NFKD", texte.replace("’", "'").lower()))
     return sans if len(sans) == len(texte) else texte.lower()
 
 

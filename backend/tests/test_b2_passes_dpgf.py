@@ -37,7 +37,7 @@ from models.project import (
     PROJECT_DOC_TYPES, TYPE_AE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES,
     Project, ProjectDocument,
 )
-from services import dpgf_ouvrages as dpgf
+from services import ouvrages_du_lot as dpgf
 
 PRIX = [4321.87, 864.37, 38.91, 9552.41, 1910.48, 2500.0, 16374.28, 3274.86, 7777.77,
         12.75, 1530.0]

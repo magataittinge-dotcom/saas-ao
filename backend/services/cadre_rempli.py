@@ -17,7 +17,7 @@ import re
 from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from itertools import chain, takewhile
+from itertools import chain, islice, takewhile
 from typing import Any
 from zipfile import BadZipFile
 
@@ -32,7 +32,7 @@ from lxml.etree import XMLSyntaxError
 from services import docx_exporter as exporteur
 from services import memoire_markdown as md
 from services.docx_greffe import Greffe
-from services.garde_archives import MO, ArchiveDemesuree, annonce_archive, controler_archive_office
+from services.garde_archives import MO, controler_cadre
 from services.listes_texte import fond
 from services.marque_ia import marquer_word
 from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies
@@ -48,6 +48,7 @@ _AUTOUR = 45                # lettres de plus, au plus, sur la ligne d'un titre 
 _AVANT = 20                 # dont celles qui le précèdent
 _VIDES_POUR_ECRIRE = 2      # lignes vides de suite qui font une place
 _DECOMPRESSE_MAX = 60 * MO  # ses images comprises ; un cadre fait quelques pages
+_LIGNES_MAX = 5000          # paragraphes et rangées
 _CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
@@ -121,16 +122,16 @@ def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str],
 def _preparer(cadre: bytes, contenu, libelles, carte: bool, visuels: Sequence):
     """(le document, ses lignes, où il écrit chaque titre du plan, les places de chaque texte)."""
     cible = _ouvrir(cadre)
-    lignes = list(_lignes(cible.element.body))
+    lignes = list(islice(_lignes(cible.element.body), _LIGNES_MAX + 1))
+    if len(lignes) > _LIGNES_MAX:
+        raise CadreInadapte("cadre trop long")
     reperes = _reperer(lignes, contenu, libelles, visuels)
     return cible, lignes, reperes, _places(cible, lignes, reperes, contenu, carte, visuels)
 
 
 def _ouvrir(cadre: bytes):
     try:
-        controler_archive_office(cadre)
-        if annonce_archive(cadre)[1] > _DECOMPRESSE_MAX:
-            raise ArchiveDemesuree("cadre démesuré")
+        controler_cadre(cadre, _DECOMPRESSE_MAX)
         document = Document(io.BytesIO(cadre))
         if document.element.body is None or document.element.body.sectPr is None:
             raise ValueError("ni corps ni page")

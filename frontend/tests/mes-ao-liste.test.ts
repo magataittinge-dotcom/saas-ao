@@ -113,8 +113,7 @@ test('les faits de « À la une » : seulement ceux que le serveur connaît, rie
   const sans = faitsALaUne(projet({ id: 'x' }), le(3, 11))
   assert.deepEqual(sans, [])
   const p = projet({
-    infos_marche: { points_a_eclaircir: [] },
-    avancement: { unites: { analyses: 1, memoires: 1 }, pieces: comptesPieces({ pretes: 9 }), plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: '2026-11-02T15:00:00' },
+    avancement: { unites: { analyses: 1, memoires: 1 }, pieces: comptesPieces({ pretes: 9 }), plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: '2026-11-02T15:00:00', questions: 0 },
   })
   const f = faitsALaUne(p, le(3, 11))
   assert.deepEqual(f.map((x) => [x.libelle, x.valeur, x.ton]), [
@@ -123,7 +122,7 @@ test('les faits de « À la une » : seulement ceux que le serveur connaît, rie
     ['Questions à l’acheteur', 'Aucune à poser', 'vert'],
     ['Unités utilisées', '1 analyse · 1 mémoire', 'neutre'],
   ])
-  const partiel = faitsALaUne(projet({ infos_marche: { points_a_eclaircir: [{ question: 'q', pourquoi: null, source_document: null }, { question: 'r', pourquoi: null, source_document: null }] }, avancement: { unites: { analyses: 1, memoires: 0 }, pieces: comptesPieces({ pretes: 7, a_joindre: 2 }), plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: null } }), le(3, 11))
+  const partiel = faitsALaUne(projet({ avancement: { unites: { analyses: 1, memoires: 0 }, pieces: comptesPieces({ pretes: 7, a_joindre: 2 }), plan_valide_le: '2026-11-02T09:00:00', memoire_ecrit_le: null, questions: 2 } }), le(3, 11))
   assert.deepEqual(partiel.map((x) => [x.valeur, x.ton]), [['7 sur 9 prêtes', 'ambre'], ['plan validé le 2 nov.', 'vert'], ['2 à poser', 'ambre'], ['1 analyse · 0 mémoire', 'neutre']])
 })
 

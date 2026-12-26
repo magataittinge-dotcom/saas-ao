@@ -289,6 +289,8 @@ export interface AvancementAO {
   pieces: PiecesAO | null
   plan_valide_le: string | null
   memoire_ecrit_le: string | null
+  /** Les questions à poser à l'acheteur pour le lot ouvert ; null tant que rien n'est lu. */
+  questions: number | null
 }
 
 export interface Project {
