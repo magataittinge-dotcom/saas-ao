@@ -239,6 +239,15 @@ def _titre(ligne: str) -> tuple[int, str] | None:
     return niveau, brut[niveau:].strip().rstrip("#").strip()
 
 
+def en_clair(ligne: str) -> str:
+    """Une ligne du mémoire telle qu'elle se lit dans le Word : sans ses signes de titre, de liste, de tableau ni d'emphase."""
+    titre, liste = _titre(ligne), _PUCE.match(ligne) or _NUM.match(ligne)
+    texte = titre[1] if titre else liste[2] if liste else ligne
+    if texte.lstrip().startswith("|"):
+        texte = " · ".join(c for c in _cellules(texte) if c)
+    return " ".join("".join(s.texte for s in analyser_inline(texte)).split())
+
+
 def _ligne_de_tableau_en_paragraphe(cellules: list[str]) -> Paragraphe | None:
     segments = analyser_inline(" | ".join(c for c in cellules if c))
     return Paragraphe(segments) if segments else None

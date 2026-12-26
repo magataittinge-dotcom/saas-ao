@@ -49,6 +49,15 @@ def test_ce_qui_n_engage_pas(phrase):
     ("Au moins 82.5 % des déchets sont valorisés.", "Un taux de valorisation des déchets de 82,5 % est exigé."),
     ("Un responsable d'astreinte est joignable 24h/24.", "Responsable d'astreinte joignable 24 h sur 24"),
     ("Un compte rendu mensuel est remis au maître d'œuvre.", "Chaque mois, un compte rendu est remis au maître d'œuvre."),
+    # un acte qui se reconnaît seul
+    ("Il représente l'entreprise aux réunions de chantier hebdomadaires.", "Les réunions pourront être des réunions de chantier hebdomadaires."),
+    ("Présent tous les jours, il dirige une équipe de 5 personnes.", '"postes clés": ["Chef de chantier — Présent tous les jours sur le chantier"]'),
+    ("Chef de chantier : présence quotidienne, implantation courante.", "Le chef de chantier est présent tous les jours."),
+    ("Il organise le passage sous 48 heures et suit la levée des désordres.", "Interlocuteur unique, passage sous 48 heures."),
+    # un PDF coupe ses lignes n'importe où
+    ("Les plans de récolement sont remis au plus tard 8 jours avant la réception.", "fournir les plans de récolement, au plus tard 8 \n jours avant la\nréception"),
+    ("Essais d'identification deux fois par semaine.", "deux fois par  \nsemaine, par nature de matériaux, les essais d'identification des sols"),
+    ("Essais de teneur en eau deux fois par jour.", "- Deux mesures de teneur en eau par jour."),
 ])
 def test_ce_que_le_dossier_ou_l_entreprise_donne_n_est_pas_a_confirmer(phrase, source):
     assert _promis(phrase, "Autre pièce.", source) == []
@@ -58,6 +67,21 @@ def test_la_meme_valeur_dite_d_autre_chose_ne_la_donne_pas():
     source = "Le titulaire dispose de 48 heures pour accuser réception d'un ordre de service. Le compteur est relevé chaque soir."
     assert _promis("Passage sous 48 heures pour lever les réserves.\nContrôle de la clôture chaque soir.", source) == [
         "Passage sous 48 heures pour lever les réserves.", "Contrôle de la clôture chaque soir."]
+
+
+@pytest.mark.parametrize("phrase, source", [
+    ("Contrôle de la clôture chaque soir.", "Contrôle journalier du béton."),            # on contrôle bien des choses
+    ("Le conducteur présente un rapport chaque jour.", "Le chef de chantier est présent tous les jours."),
+    ("Une réunion se tient chaque semaine.", "Les réunions sont convoquées par le maître d'œuvre. " + "Le compteur est lu, puis " * 8 + "relevé chaque semaine."),
+])
+def test_un_mot_commun_ne_suffit_pas(phrase, source):
+    assert _promis(phrase, source) == [phrase]
+
+
+def test_une_phrase_qui_promet_deux_valeurs_ne_se_lit_qu_une_fois():
+    phrase = "La clôture est contrôlée chaque soir et les abords sont nettoyés chaque semaine."
+    assert _promis(phrase) == [phrase]
+    assert _promis(phrase, "La clôture est contrôlée chaque soir.") == [phrase], "l'autre valeur reste à confirmer"
 
 
 def test_chaque_semaine_ne_donne_pas_chaque_jour():

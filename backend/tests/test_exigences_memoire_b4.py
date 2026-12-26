@@ -1,11 +1,13 @@
 """B4 (PLAN § 7.3, reste) — chaque exigence de contenu technique du règlement pointe vers le paragraphe du mémoire qui
 en parle, sinon « À couvrir ». Fonction pure ``services.exigences_memoire.relier_exigences`` (même normalisation que
 ``memoire_criteres`` : accents, casse, pluriels, racines, mots d'usage courant), sans IA. Exigences et mémoire inventés."""
+import pytest
+
 from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
-from services.exigences_memoire import A_COUVRIR, ABORDEE, elements_de_liste, relier_exigences
+from services.exigences_memoire import A_COUVRIR, ABORDEE, elements_de_liste, est_contenu_technique, relier_exigences
 
 MOTS_INTERDITS = ("manquant", "incomplet", "absent")
 
@@ -123,6 +125,13 @@ def test_la_relecture_rend_les_exigences_reliees(client, db_session, test_org):
     assert "lignes" in r.json() and "nombre" in r.json()
 
 
+def test_une_piece_a_joindre_a_part_n_est_pas_demandee_au_memoire(client, db_session, test_org):
+    chemin = _projet(db_session, test_org.id, "p-b4")
+    db_session.get(ComplianceItem, "p-b4-2").piece = {"type": "planning", "nom": "Planning des travaux"}
+    db_session.commit()
+    assert [ligne["id"] for ligne in client.get(chemin).json()["exigences"]["lignes"]] == ["p-b4-1"]
+
+
 def test_la_relecture_d_une_autre_organisation_reste_invisible(client, db_session):
     db_session.add(Organization(id="org-b4-autre", name="Autre"))
     db_session.commit()
@@ -145,3 +154,42 @@ def test_une_exigence_qui_enumere_est_reliee_element_par_element():
     assert l["statut"] == A_COUVRIR and l["libelle"] == "À couvrir"   # un élément à couvrir suffit
     assert l["elements"][0]["ancre"] == "sec-organigramme" and l["elements"][1]["ancre"] == "sec-dechets"
     assert l["elements"][2]["texte"].startswith("les protections contre le bruit")
+
+
+# ─── La pièce que l'analyse a lue passe avant les mots ────────────────────────
+
+@pytest.mark.parametrize("texte, categorie, type_, garde", [
+    # des consignes, sans pièce : elles s'appliquent à l'offre, aucun paragraphe n'a à en parler
+    ("Signaler au maître d'ouvrage toute erreur, omission ou contradiction relevée dans le dossier.", "offre", "aucune", False),
+    ("Utiliser le même mode de transmission pour l'ensemble des documents.", "offre", "aucune", False),
+    ("En cas d'offre irrégulière, la régulariser dans le délai de 5 jours ouvert par l'acheteur.", "offre", "aucune", False),
+    ("Assurer la fiabilité du personnel accédant aux données personnelles.", "offre", "aucune", False),
+    # sans pièce à part, mais c'est du mémoire que le règlement parle
+    ("Décrire dans le mémoire technique les dispositions prises en site occupé.", "offre", "aucune", True),
+    ("Présenter une note sur la propreté du chantier.", "offre", "aucune", True),
+    ("Présenter le planning des tâches en concordance avec celui du dossier.", "criteres_notation", "aucune", True),
+    # la pièce est le mémoire
+    ("Indiquer la provenance des principales fournitures.", "offre", "memoire_technique", True),
+    # une pièce remise à part : elle est dans la liste des pièces
+    ("Remettre dans l'offre une notice de sécurité et de protection de la santé.", "offre", "autre", False),
+    ("Remettre le détail quantitatif et estimatif.", "offre", "dqe", False),
+    ("Présenter l'organigramme du chantier.", "criteres_notation", "organigramme_doc", False),
+    # une analyse d'avant la lecture des pièces : les mots décident, comme avant
+    ("Utiliser le même mode de transmission pour l'ensemble des documents.", "offre", None, True),
+])
+def test_la_piece_lue_dit_si_le_memoire_est_concerne(texte, categorie, type_, garde):
+    exigence = {**_e("p1", texte, categorie), "piece": type_ and {"type": type_}}
+    assert est_contenu_technique(exigence) is garde
+    assert bool(relier_exigences(MEMOIRE, [exigence])) is garde
+
+
+@pytest.mark.parametrize("ligne, lue", [
+    ("### Équipements de protection", "Équipements de protection"),
+    ("- **Tri** à la source, *chaque benne* étiquetée", "Tri à la source, chaque benne étiquetée"),
+    ("2. Repli du chantier", "Repli du chantier"),
+    ("| Risque | **Mesure** |  |", "Risque · Mesure"),
+    ("Texte simple, 2 * 3 et nom_de_variable", "Texte simple, 2 * 3 et nom_de_variable"),
+])
+def test_le_passage_montre_se_lit_sans_ses_signes(ligne, lue):
+    from services.memoire_markdown import en_clair
+    assert en_clair(ligne) == lue

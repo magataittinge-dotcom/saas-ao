@@ -236,9 +236,13 @@ class MemoireGenerator:
                 for sc in c.get("sous_criteres") or []:
                     lines.append(f"    • {_ligne(sc)}")
             tech = next((c for c in criteres_jugement if _poids(c) >= 40 and c.get("sous_criteres")), None)
-            top_sc = max(tech["sous_criteres"], key=_poids) if tech else None
-            if top_sc and _poids(top_sc):
-                lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur '{top_sc['nom']}' ({top_sc['poids']}%) — c'est le sous-critère le mieux pondéré.")
+            sous = tech["sous_criteres"] if tech else []
+            meilleurs = [sc for sc in sous if _poids(sc) and _poids(sc) == max(map(_poids, sous))]
+            if len(meilleurs) == 1:
+                lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur '{meilleurs[0]['nom']}' ({meilleurs[0]['poids']}%) — c'est le sous-critère le mieux pondéré.")
+            elif meilleurs and len(meilleurs) < len(sous):
+                noms = ", ".join(f"'{sc['nom']}'" for sc in meilleurs)
+                lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur {noms} ({meilleurs[0]['poids']}% chacun) — ce sont les sous-critères les mieux pondérés, à égalité.")
             criteres_block = "\n".join(lines)
 
         # ── 5. Build STABLE blocks (cached) — same across all calls of an org ─

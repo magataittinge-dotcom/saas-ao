@@ -19,7 +19,7 @@ export default function EngagementsMemoire({ engagements, onAller }: { engagemen
           <li key={i} className="border-t border-bord py-3">
             <p className="break-words text-sm font-medium text-fg">{espacesFr(e.texte)}</p>
             {e.section && (
-              <Bouton variante="lien" onClick={() => onAller(e.ancre)} className="h-auto min-h-9 whitespace-normal text-left">Aller à&nbsp;: {e.section}</Bouton>
+              <Bouton variante="lien" onClick={() => onAller(e.ancre)} className="h-auto min-h-9 min-w-0 shrink whitespace-normal text-left">Aller à&nbsp;: {e.section}</Bouton>
             )}
           </li>
         ))}

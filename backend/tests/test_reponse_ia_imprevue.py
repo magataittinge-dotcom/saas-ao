@@ -133,3 +133,18 @@ async def test_le_memoire_se_redige_sans_ponderation(monkeypatch):
     demande = json.dumps((await _appels([]))[0]["messages"], ensure_ascii=False)
     assert "(dans l'ordre du RC, qui ne donne aucune pondération) :\\n- Prix\\n- Valeur technique\\n    • Méthodologie\\n    • Moyens" in demande
     assert "INSISTE PARTICULIÈREMENT" not in demande and "None%" not in demande and "0%" not in demande
+
+
+@pytest.mark.parametrize("poids, consigne", [
+    ((10, 20, 5), "INSISTE PARTICULIÈREMENT sur 'Moyens' (20%) — c'est le sous-critère le mieux pondéré."),
+    ((10, 10, 5), "INSISTE PARTICULIÈREMENT sur 'Méthodologie', 'Moyens' (10% chacun) — ce sont les sous-critères les mieux pondérés, à égalité."),
+    ((10, 10, 10), None),          # trois à égalité : aucun ne mérite plus que les autres
+])
+@pytest.mark.asyncio
+async def test_la_redaction_insiste_sur_le_sous_critere_qui_compte_le_plus(monkeypatch, poids, consigne):
+    vrai = MemoireGenerator.generate
+    criteres = [{"nom": "Valeur technique", "poids": 60, "sous_criteres": [
+        {"nom": nom, "poids": p} for nom, p in zip(("Méthodologie", "Moyens", "Déchets"), poids)]}]
+    monkeypatch.setattr(MemoireGenerator, "generate", lambda self, **kw: vrai(self, **{**kw, "criteres_jugement": criteres}))
+    demande = json.dumps((await _appels([]))[0]["messages"], ensure_ascii=False)
+    assert consigne in demande if consigne else "INSISTE" not in demande

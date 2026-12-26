@@ -6,7 +6,8 @@ notation », lues dans le RÈGLEMENT (le routeur garde celles dont le document s
 écartées avant tout calcul celles qui ne demandent rien à écrire : les pièces et formulaires (DC1, DUME, acte
 d'engagement, DPGF, attestations…), la forme (nombre de pages, police, langue, cadre à utiliser), les règles de la
 consultation (validité des offres, variantes, lots, visite, dépôt, sous-traitants à déclarer), et tout ce qui parle de
-prix (frontière chiffrage : ``memoire_criteres._est_prix``). Une exigence générale (« la valeur technique de l'offre »),
+prix (frontière chiffrage : ``memoire_criteres._est_prix``). Quand l'analyse a dit quelle pièce l'exigence demande
+(``ComplianceItem.piece``), sa réponse passe avant ces mots : une pièce remise à part est dans la liste des pièces. Une exigence générale (« la valeur technique de l'offre »),
 sans mot précis, se lit sur l'ensemble du mémoire : elle n'est pas listée (même règle que les sous-critères).
 
 Le rapprochement est celui de ``passages_memoire`` : des mots, pas un sens. Il dit donc « Abordée », avec le passage à
@@ -21,8 +22,10 @@ import re
 from typing import Any, Iterable
 
 from services.limite_pages import fixe_une_longueur
+from services.memoire_markdown import en_clair
 from services.memoire_criteres import _est_prix, _racines, _sans_accents
 from services.passages_memoire import Memoire, mots_du_sujet
+from services.pieces_demandees import AUCUNE
 
 ABORDEE = "abordee"
 A_VERIFIER = "a_verifier"
@@ -54,6 +57,10 @@ _SUPPORT = re.compile(
     r"(?:\b(?:le|la|un|une|son|du)\s+|\bl.\s?)?\b(?:cadre|trame|modele|canevas|document)s?\s+(?:de\s+(?:memoire|reponse)|joint|fourni|type|impose|transmis|"
     r"remis|propose|annexe|prevu|ci-joint|du\s+dce|du\s+dossier)[^:;,.()]*")
 
+# Une consigne qui ne demande aucune pièce ne regarde le mémoire que si elle le nomme : « signaler toute erreur relevée dans le dossier »,
+# « utiliser le même mode de transmission ».
+_DU_MEMOIRE = re.compile(r"\b(?:memoires?|notes?|notices?|offre\s+technique|valeur\s+technique)\b")
+
 # Une exigence qui fixe une longueur est de pure forme, sauf si elle dit aussi quoi écrire.
 _LONGUEUR = _racines(
     "page feuille recto verso format total volume taille nombre maximum maximal maxi limite limiter depasser depassera exceder excedera "
@@ -72,17 +79,21 @@ def _racines_contenu(texte: str) -> frozenset[str]:
 
 
 def est_contenu_technique(e: dict) -> bool:
-    """Exigence de contenu de l'offre technique (catégorie, pas de pièce, de forme ni de prix), avec une source."""
+    """Exigence de contenu de l'offre technique (catégorie, pas de pièce à part, de forme ni de prix), avec une source."""
     texte = str(e.get("texte") or "").strip()
     if not texte or e.get("categorie") not in CATEGORIES_CONTENU or not e.get("source"):
         return False
     norm = _sans_accents(texte)
+    piece = (e.get("piece") or {}).get("type")
+    if piece not in (None, AUCUNE, "memoire_technique") or (piece == AUCUNE and e["categorie"] == "offre" and not _DU_MEMOIRE.search(norm)):
+        return False
     if _est_prix(texte) or _PIECE_OU_FORME.search(norm) or _REGLE.search(norm):
         return False
     return bool(_racines_contenu(texte))
 
 
 def _extrait(texte: str) -> str:
+    texte = en_clair(texte)
     return texte if len(texte) <= _EXTRAIT else texte[:_EXTRAIT].rsplit(" ", 1)[0] + " …"
 
 
@@ -126,7 +137,7 @@ def _relier(memoire: Memoire, texte: str) -> dict:
 
 
 def relier_exigences(contenu: Any, exigences: Iterable[dict]) -> list[dict]:
-    """``exigences`` : ``[{id, texte, categorie, source}]`` dans l'ordre du règlement. Rend une ligne par exigence de
+    """``exigences`` : ``[{id, texte, categorie, source, piece}]`` dans l'ordre du règlement. Rend une ligne par exigence de
     contenu technique : ``{id, texte, source, statut, libelle, ancre, section, paragraphe, extrait, elements}``.
 
     Une exigence qui énumère (« comprenant : A, B, C ») vaut son élément le moins couvert ; ses ``elements`` disent lesquels
