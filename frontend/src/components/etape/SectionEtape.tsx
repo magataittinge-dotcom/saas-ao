@@ -24,7 +24,8 @@ export function SectionEtape({ titre, colonnes = 1, description, action, childre
         {action}
       </div>
       {description && <p className="text-sm text-fg-2">{description}</p>}
-      <div className={cn('grid min-w-0 gap-3.5', colonnes === 2 && 'md:grid-cols-2', classeContenu)}>{children}</div>
+      {/* une colonne qui rétrécit : sans elle, un nom de fichier d'un seul tenant pousse la liste hors du téléphone */}
+      <div className={cn('grid min-w-0 grid-cols-1 gap-3.5', colonnes === 2 && 'md:grid-cols-2', classeContenu)}>{children}</div>
     </section>
   )
 }

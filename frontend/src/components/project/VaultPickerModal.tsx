@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import { useDocuments } from '@/hooks/useDocuments'
 import { EXTENSIONS_COFFRE } from '@/lib/coffreFormats'
+import { ficheDuDossier } from '@/lib/fichesDuDossier'
 import { DOC_TYPE_LABELS, piecesProposees, vaultValidityPill, type VaultPillTone } from '@/lib/vault'
 import { nomPiece } from '@/lib/nomsPieces'
 import { messageErreur } from '@/lib/erreurs'
@@ -13,6 +14,7 @@ import { Message } from '@/components/ui/message'
 import { PastilleEtat, type Sens } from '@/components/ui/pastille'
 import { Squelette } from '@/components/ui/squelette'
 import EntreeFichier from '@/components/depot/EntreeFichier'
+import FicheAJoindre from '@/components/project/FicheAJoindre'
 import type { ChecklistItem, Document } from '@/types'
 
 interface Props {
@@ -21,6 +23,8 @@ interface Props {
   onLink: (doc: Document) => Promise<void>
   /** Déposer un NOUVEAU fichier pour cette pièce (ajout au coffre-fort, puis rattachement). */
   onUploadNew: (file: File) => Promise<void>
+  /** Fabriquer la fiche de « Mon entreprise » qui répond à cette pièce, et la joindre. */
+  onJoindreFiche: () => Promise<void>
 }
 
 // Le mot vient de la règle commune (lib/vault), la couleur d'ici.
@@ -28,20 +32,22 @@ const SENS: Record<VaultPillTone, Sens> = { ok: 'vert', attention: 'ambre', aler
 
 /**
  * « Choisir une pièce du coffre-fort » : le dialogue du système (piège de focus, Échap, retour du focus). Les pièces du type
- * demandé d'abord, puis les autres ; un fichier qui n'est pas encore au coffre-fort se dépose d'ici. Aucun aplat : le geste
- * principal de l'écran reste celui de l'étape.
+ * demandé d'abord, puis les autres ; un fichier qui n'est pas encore au coffre-fort se dépose d'ici. Quand le profil a de quoi
+ * répondre (effectifs, matériel, chiffre d'affaires, chantiers), sa fiche vient en tête : rien à fabriquer.
  */
-export default function VaultPickerModal({ item, onClose, onLink, onUploadNew }: Props) {
+export default function VaultPickerModal({ item, onClose, onLink, onUploadNew, onJoindreFiche }: Props) {
   const requete = useDocuments()
   const documents = useMemo(() => requete.data ?? [], [requete.data])
   const [query, setQuery] = useState('')
   const [linking, setLinking] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [fabrication, setFabrication] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const required = item.document_type_required
   const nom = nomPiece(required, item.details)
+  const fiche = ficheDuDossier(required)
 
   const { duType: candidates, autres: others } = useMemo(() => piecesProposees(documents, required, query), [documents, required, query])
 
@@ -71,7 +77,21 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew }:
     }
   }
 
-  const occupe = linking !== null || uploading
+  const joindreFiche = async () => {
+    setError(null)
+    setFabrication(true)
+    try {
+      await onJoindreFiche()
+      onClose()
+    } catch (err: unknown) {
+      setError(await messageErreur(err, 'La fiche n’a pas pu être jointe. Réessayez dans un instant.'))
+    } finally {
+      setFabrication(false)
+    }
+  }
+
+  const occupe = linking !== null || uploading || fabrication
+  const rienDuType = candidates.length === 0 && !requete.isLoading
 
   return (
     <Dialogue
@@ -79,9 +99,9 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew }:
       onOuvert={(ouvert) => { if (!ouvert) onClose() }}
       titre="Choisir une pièce du coffre-fort"
       description={<>Pour : {nom}</>}
-      // Une seule fermeture (la croix) et un seul bouton : déposer. Il est LE geste quand aucune pièce du type demandé n'est au coffre.
+      // Une seule fermeture (la croix). Rien du type demandé au coffre-fort : LE geste est de joindre la fiche, sinon de déposer.
       actions={<>
-        <Bouton variante={candidates.length === 0 && !requete.isLoading ? 'principal' : 'secondaire'} disabled={occupe} enCours={uploading} libelleEnCours="Dépôt en cours…" onClick={() => fileInputRef.current?.click()}>
+        <Bouton variante={rienDuType && !fiche ? 'principal' : 'secondaire'} disabled={occupe} enCours={uploading} libelleEnCours="Dépôt en cours…" onClick={() => fileInputRef.current?.click()}>
           <Upload aria-hidden size={16} strokeWidth={1.5} />
           Déposer un nouveau fichier
         </Bouton>
@@ -97,6 +117,12 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew }:
         }}
       />
       {error && <Message ton="erreur" onFermer={() => setError(null)}>{error}</Message>}
+
+      {item.source_in_rc && <p className="text-sm text-fg-2">Lu dans le dossier&nbsp;: «&nbsp;{item.source_in_rc}&nbsp;»</p>}
+
+      {fiche && (
+        <FicheAJoindre fiche={fiche} principal={rienDuType} disabled={occupe} enCours={fabrication} onJoindre={() => { void joindreFiche() }} />
+      )}
 
       {requete.isLoading ? (
         <div aria-busy="true" className="grid gap-2">
@@ -122,7 +148,7 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew }:
               onChange={(e) => setQuery(e.target.value)}
             />
           )}
-          <div className="-mx-2 grid max-h-80 content-start gap-4 overflow-y-auto px-2">
+          <div className="-mx-2 grid max-h-80 grid-cols-1 content-start gap-4 overflow-y-auto px-2">
             <Group
               title="Du type demandé"
               docs={candidates}
@@ -152,17 +178,17 @@ function Group({
   emptyText?: string
 }) {
   return (
-    <section className="grid gap-1.5">
+    <section className="grid grid-cols-1 gap-1.5">
       <h3 className="text-sm font-medium text-fg-2">{title}</h3>
       {docs.length === 0 ? (
         emptyText ? <p className="text-sm text-fg-2">{emptyText}</p> : null
       ) : (
-        <ul className="grid">
+        <ul className="grid grid-cols-1">
           {docs.map((doc) => {
             const { label, tone } = vaultValidityPill(doc)
             return (
               <li key={doc.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-bord py-2.5 last:border-b-0">
-                <div className="grid min-w-0 flex-1 basis-48 gap-1">
+                <div className="grid min-w-0 flex-1 basis-48 grid-cols-1 gap-1">
                   <p className="break-words text-sm font-medium text-fg">{doc.file_name}</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs text-fg-3">{DOC_TYPE_LABELS[doc.type] ?? 'Autre pièce'}</span>

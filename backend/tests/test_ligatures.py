@@ -14,10 +14,10 @@ def test_aucune_lettre_perdue(texte, attendu):
 
 
 def test_les_noms_de_fichiers_gardent_le_mot():
-    from routers.fiches_entreprise import _nom_de_fichier
+    from services.fiches_bordereau import nom_de_fichier
     from services.export_naming import apply_convention, nom_propre
     assert nom_propre("Lot 01 — Gros œuvre") == "Lot_01_Gros_oeuvre"
-    assert _nom_de_fichier("identite", "Cœur de Bâti", "pdf").endswith("_Coeur_de_Bati.pdf")
+    assert nom_de_fichier("identite", "Cœur de Bâti", "pdf").endswith("_Coeur_de_Bati.pdf")
     assert apply_convention("{lot}_{piece}", lot="Gros œuvre", entreprise="", piece="Mémoire") == "Gros_oeuvre_Memoire"
 
 
