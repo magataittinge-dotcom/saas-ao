@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from math import ceil
 from typing import Any, NamedTuple
@@ -21,7 +21,7 @@ from lxml import etree
 
 from services import memoire_markdown as md
 from services.cadre_rempli import CHAMPS, CadreIllisible, CadreInadapte, cle_de, se_signe
-from services.garde_archives import MO, ArchiveDemesuree, annonce_archive, controler_archive_office
+from services.garde_archives import MO, controler_cadre
 from services.listes_texte import fond
 from services.marque_ia import marquer_classeur
 from services.structure_memoire import Section, chapitres_du_memoire, texte_de, texte_utile
@@ -31,6 +31,7 @@ EXTENSIONS = (".xlsx", ".xlsm")
 Pages = tuple[int, int]             # la première et la dernière d'une partie du mémoire
 
 _DECOMPRESSE_MAX = 40 * MO
+_CASES_MAX = 400_000                           # lues dans un classeur, ses plages comprises
 _RANGEES_MAX, _COLONNES_MAX = 3000, 60          # un cadre fait une ou deux pages ; au-delà, ce n'en est pas un
 _AVANT, _AUTOUR = 20, 45                        # lettres autour d'un titre dans sa case : son numéro, ses points
 _LARGEUR_MIN = 12                               # d'une case vide où une réponse tient, en caractères
@@ -156,13 +157,12 @@ _LOT = re.compile(r"\blots? ?(?:n|no|numero)? ?0*(\d+)\b")
 class _Classeur:
     def __init__(self, octets: bytes):
         try:
-            controler_archive_office(octets)
-            if annonce_archive(octets)[1] > _DECOMPRESSE_MAX:
-                raise ArchiveDemesuree("cadre démesuré")
+            controler_cadre(octets, _DECOMPRESSE_MAX)
             with ZipFile(io.BytesIO(octets)) as z:
                 self._noms = [i.filename for i in z.infolist()]
                 self._parties = {nom: z.read(nom) for nom in self._noms}
             self._textes = self._lire_les_textes()
+            self._vues = 0
             self.feuilles = [(nom, self._feuille(chemin)) for nom, chemin in self._visibles()]
             self._styles = _xml(self._parties["xl/styles.xml"])
         except (ValueError, KeyError, OSError, BadZipFile, etree.XMLSyntaxError, StopIteration) as exc:
@@ -185,6 +185,18 @@ class _Classeur:
         partages = self._parties.get("xl/sharedStrings.xml")
         return [_texte(si) for si in _xml(partages).findall("{*}si")] if partages else []
 
+    def _compter(self, cases: int) -> None:
+        self._vues += cases
+        if self._vues > _CASES_MAX:
+            raise CadreInadapte("classeur trop long")
+
+    def _cases(self, etendue: tuple[int, int, int, int]) -> Iterator[tuple[int, int]]:
+        """(rangée, colonne) de chaque case d'une plage, jusqu'au bord de ce qui se lit."""
+        c1, r1, c2, r2 = etendue
+        rangees, colonnes = range(r1, min(r2, _RANGEES_MAX) + 1), range(c1, min(c2, _COLONNES_MAX) + 1)
+        self._compter(1 + len(rangees) * len(colonnes))
+        return ((r, c) for r in rangees for c in colonnes)
+
     def _feuille(self, chemin: str) -> _Feuille:
         racine = _xml(self._parties[chemin])
         fusions, couvertes = {}, set()
@@ -192,8 +204,9 @@ class _Classeur:
             c1, r1, c2, r2 = _etendue(f.get("ref"))
             if (c2 - c1 + 1) * (r2 - r1 + 1) <= _RANGEES_MAX:
                 fusions[r1, c1] = c2
-                couvertes |= {(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)} - {(r1, c1)}
-        choix = [_etendue(plage) for v in racine.iter("{*}dataValidation") if v.get("type") == "list" for plage in (v.get("sqref") or "").split()]
+                couvertes.update(set(self._cases((c1, r1, c2, r2))) - {(r1, c1)})
+        choix = {case for v in racine.iter("{*}dataValidation") if v.get("type") == "list" for plage in (v.get("sqref") or "").split()
+                 for case in self._cases(_etendue(plage))}
         rangees: dict[int, list[_Case]] = {}
         r = 0
         for ligne in racine.find("{*}sheetData").findall("{*}row"):
@@ -202,11 +215,11 @@ class _Classeur:
                 raise CadreInadapte("classeur trop long")
             c, cases = 0, []
             for el in ligne.findall("{*}c"):
+                self._compter(1)
                 c = _position(el.get("r"))[0] if el.get("r") else c + 1
                 if c > _COLONNES_MAX or (r, c) in couvertes:
                     continue
-                a_choisir = any(c1 <= c <= c2 and r1 <= r <= r2 for c1, r1, c2, r2 in choix)
-                cases.append(_Case(r, c, self._valeur(el), fusions.get((r, c), c), el, el.find("{*}f") is not None, a_choisir))
+                cases.append(_Case(r, c, self._valeur(el), fusions.get((r, c), c), el, el.find("{*}f") is not None, (r, c) in choix))
             if cases and ligne.get("hidden") not in ("1", "true"):
                 rangees[r] = cases
         largeurs = {}

@@ -34,6 +34,7 @@ _MAX_REPERTOIRE = 4 * MO           # répertoire de l'archive, chargé par zipfi
 _MAX_CHAINES_PARTAGEES = 16 * MO   # xl/sharedStrings.xml, chargé en entier par openpyxl
 _MAX_STYLES = 8 * MO               # styles.xml, chargé en entier
 _MAX_XML = 128 * MO                # toutes les parties XML : le temps de lecture
+_MAX_CADRE = 8 * MO                # le texte d'un cadre de réponse ; les 341 Word et Excel d'acheteurs relus : 2 Mo au plus
 _MAX_XLS = 64 * MO                 # .xls (BIFF) : lu en entier par xlrd
 
 _FIN = b"PK\x05\x06"
@@ -175,6 +176,17 @@ def controler_archive_office(source) -> None:
     .xlsm ou .ods démesuré. `source` : chemin, octets ou fichier binaire."""
     with _flux(source) as f:
         _controler_archive(f)
+
+
+def controler_cadre(source, decompresse_max: int) -> None:
+    """Un cadre de réponse s'ouvre en entier, en mémoire, pendant que le client attend : quelques pages, jamais un cahier. Lève
+    ArchiveDemesuree au-delà de `decompresse_max`, images comprises, ou de `_MAX_CADRE` de texte (ses dessins restent tels quels)."""
+    controler_archive_office(source)
+    with _flux(source) as f, zipfile.ZipFile(f) as z:
+        parties = z.infolist()
+    texte = sum(p.file_size for p in parties if p.filename.lower().endswith((".xml", ".rels")) and "/drawings/" not in p.filename)
+    if texte > _MAX_CADRE or sum(p.file_size for p in parties) > decompresse_max:
+        raise ArchiveDemesuree(f"cadre démesuré ({_mo(texte)} de texte ; au plus {_mo(_MAX_CADRE)})")
 
 
 def controler_tableur(source) -> None:
