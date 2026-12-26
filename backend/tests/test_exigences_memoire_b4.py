@@ -174,6 +174,9 @@ def test_une_exigence_qui_enumere_est_reliee_element_par_element():
     ("Remettre dans l'offre une notice de sécurité et de protection de la santé.", "offre", "autre", False),
     ("Remettre le détail quantitatif et estimatif.", "offre", "dqe", False),
     ("Présenter l'organigramme du chantier.", "criteres_notation", "organigramme_doc", False),
+    # le cadre de l'acheteur : le remplir se suit à la liste des pièces et à l'export, pas dans le texte
+    ("Remplir obligatoirement l'annexe du critère 2 relative à la valeur technique.", "criteres_notation", "memoire_technique", False),
+    ("Compléter l'annexe 2 en décrivant les échafaudages du chantier.", "offre", "memoire_technique", True),
     # une analyse d'avant la lecture des pièces : les mots décident, comme avant
     ("Utiliser le même mode de transmission pour l'ensemble des documents.", "offre", None, True),
 ])

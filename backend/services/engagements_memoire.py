@@ -25,7 +25,7 @@ _NOMBRE = r"(?:\d{1,3}|" + "|".join(sorted(_EN_CHIFFRES, key=len, reverse=True))
 _UNITE = r"(?:heures?|h|jours?|semaines?|mois|minutes?)"
 _JOURS = r"(?:lundi|mardi|mercredi|jeudi|vendredi|samedi)s?"
 
-_DUREE = re.compile(rf"\b({_NOMBRE})\s?({_UNITE})\b", re.I)
+_DUREE = re.compile(rf"\b({_NOMBRE})\s?(?:\(\s?\w{{1,14}}[.\s]?\)\s?)?({_UNITE})\b", re.I)       # « 8 (huit) jours », « QUINZE ( 15.) JOURS »
 _DELAI = re.compile(rf"\b(?:sous|dans (?:les|un délai de|un délai maximal de)|en moins de|au plus tard|délai (?:maximal |maximum )?de)\s(?:{_NOMBRE})\s?{_UNITE}\b", re.I)
 _FREQUENCE = re.compile(
     rf"\b(?:chaque|tous les|toutes les)\s(?:(?:soir|matin|midi|jour)s?|(?P<semaine>semaines?|{_JOURS})|(?P<mois>mois))\b"
@@ -42,6 +42,8 @@ _ACTE = re.compile(
 # dit pas ce qui se contrôle.
 _ACTE_PRECIS = re.compile(r"\b(?:présen(?=ts?\b|ce)|réuni|quart d.heure|causerie|passage|astreinte)", re.I)
 _AUTOUR = 60
+# « … par lettre recommandée sous 15 jours (CCAP) » : la phrase dit d'où vient la valeur, un mot commun suffit à la retrouver
+_DU_DOSSIER = re.compile(r"\b(?:CCAP|CCTP|CCAG|CCP|RC|PGC|DPGF|règlement de (?:la )?consultation)\b")
 _DE_TAUX = re.compile(r"\b(?:valoris|recycl|réemploi|réutilis|tri\b|triés?|taux|satisfaction|conform|disponib|insertion)", re.I)
 
 _PHRASE = re.compile(r"(?<=[.;!?])\s+(?=[A-ZÀ-Ý*])")
@@ -99,6 +101,7 @@ class _Promesse(NamedTuple):
     texte: str
     valeur: str
     dit: _Dit
+    citee: bool                 # du dossier, dit la phrase
 
 
 def _phrases(section: Section) -> Iterable[tuple[str, str]]:
@@ -143,8 +146,8 @@ def _dit(texte: str, passage: str, valeur: Valeur) -> _Dit:
     return _Dit(_sujet(passage), frozenset(m[0].lower() for m in _ACTE_PRECIS.finditer(pres)))
 
 
-def _de_la_meme_chose(promise: _Dit, dite: _Dit) -> bool:
-    return bool(promise.actes & dite.actes) or len(promise.mots & dite.mots) >= min(2, len(promise.mots), len(dite.mots))
+def _de_la_meme_chose(promise: _Dit, dite: _Dit, communs: int = 2) -> bool:
+    return bool(promise.actes & dite.actes) or len(promise.mots & dite.mots) >= min(communs, len(promise.mots), len(dite.mots))
 
 
 def _du_memoire(contenu: Any) -> list[_Promesse]:
@@ -155,7 +158,7 @@ def _du_memoire(contenu: Any) -> list[_Promesse]:
             for valeur in _promises(phrase):
                 dit = _dit(phrase, f"{sujet} {phrase}", valeur)
                 if not any(p.valeur == valeur.dite and _de_la_meme_chose(dit, p.dit) for p in promesses):
-                    promesses.append(_Promesse(section, _extrait(phrase, sujet, valeur), valeur.dite, dit))
+                    promesses.append(_Promesse(section, _extrait(phrase, sujet, valeur), valeur.dite, dit, bool(_DU_DOSSIER.search(phrase))))
     return promesses
 
 
@@ -171,5 +174,6 @@ def a_confirmer(contenu: Any, sources: Iterable[str]) -> list[dict]:
                 dites[valeur.dite].append(_dit(source, source[max(0, valeur.debut - _FENETRE):valeur.fin + _FENETRE], valeur))
     noms = noms_des_sections(contenu)
     # une phrase qui promet deux valeurs ne se lit qu'une fois
-    restent = {(p.section.ancre, p.texte): None for p in promesses if not any(_de_la_meme_chose(p.dit, dit) for dit in dites[p.valeur])}
+    restent = {(p.section.ancre, p.texte): None for p in promesses
+               if not any(_de_la_meme_chose(p.dit, dit, 1 if p.citee else 2) for dit in dites[p.valeur])}
     return [{"texte": texte, "ancre": ancre, "section": noms.get(ancre)} for ancre, texte in restent][:AU_PLUS]

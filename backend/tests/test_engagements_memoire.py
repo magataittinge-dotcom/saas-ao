@@ -58,6 +58,9 @@ def test_ce_qui_n_engage_pas(phrase):
     ("Les plans de récolement sont remis au plus tard 8 jours avant la réception.", "fournir les plans de récolement, au plus tard 8 \n jours avant la\nréception"),
     ("Essais d'identification deux fois par semaine.", "deux fois par  \nsemaine, par nature de matériaux, les essais d'identification des sols"),
     ("Essais de teneur en eau deux fois par jour.", "- Deux mesures de teneur en eau par jour."),
+    # un marché écrit le nombre deux fois
+    ("Les plans de réservation sont remis sous 8 jours au gros œuvre.", "remettront dans un délai de 8 (huit) jours au Gros-œuvre les plans des réservations"),
+    ("Tout événement est signalé par lettre recommandée sous 15 jours.", "signaler, par lettre recommandée, dans un délai de : QUINZE ( 15.) JOURS, tout événement"),
 ])
 def test_ce_que_le_dossier_ou_l_entreprise_donne_n_est_pas_a_confirmer(phrase, source):
     assert _promis(phrase, "Autre pièce.", source) == []
@@ -76,6 +79,13 @@ def test_la_meme_valeur_dite_d_autre_chose_ne_la_donne_pas():
 ])
 def test_un_mot_commun_ne_suffit_pas(phrase, source):
     assert _promis(phrase, source) == [phrase]
+
+
+def test_la_phrase_qui_cite_le_dossier_se_retrouve_sur_un_seul_mot():
+    source = "Propreté, déchets : chaque entreprise dispose de 24 heures pour exécuter la prestation, sans quoi une pénalité est due."
+    cite, dite = "Déchets évacués au plus tard sous 24 heures après demande (CCAP).", "Déchets évacués au plus tard sous 24 heures après demande."
+    assert _promis(cite, source) == [] and _promis(dite, source) == [dite]
+    assert _promis(cite, "Le compteur est relevé toutes les 24 heures.") == [cite]          # citer ne suffit pas
 
 
 def test_une_phrase_qui_promet_deux_valeurs_ne_se_lit_qu_une_fois():
