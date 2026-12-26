@@ -72,6 +72,13 @@ class LecteurRc:
             self._debuts.append(len(self._flux))
             self._flux += _plie(ligne) + " "
 
+    def _trouver(self, extrait: str) -> Optional[re.Match]:
+        """Le passage. S'il revient, celui qui l'écrit avec les mêmes capitales (« La décomposition du prix… » dans la liste des pièces du
+        dossier, « La Décomposition du Prix… » dans celle de l'offre), sinon le premier."""
+        mots = fond(extrait).split()
+        lus = list(re.finditer(r"\s+".join(map(re.escape, mots)), self._texte.plie)) if mots else []
+        return next((m for m in lus if self._texte.brut[m.start():m.end()].split() == extrait.split()), lus[0] if lus else None)
+
     def article_avant(self, extrait: Optional[str]) -> Optional[str]:
         """« Article 5.2 — Présentation des candidatures », ou None."""
         if not self._lignes or not extrait:
@@ -79,10 +86,12 @@ class LecteurRc:
         sonde = _plie(extrait)[:_SONDE].strip()
         if len(sonde) < 15:
             return None
-        pos = self._flux.find(sonde)
-        if pos < 0:
+        if lu := self._trouver(extrait):
+            k = len((self._texte.brut[:lu.start()] + "x").splitlines()) - 1
+        elif (pos := self._flux.find(sonde)) >= 0:
+            k = bisect_right(self._debuts, pos) - 1
+        else:
             return None
-        k = bisect_right(self._debuts, pos) - 1
         for i in range(k, -1, -1):
             trouve = _intitule(self._lignes[i])
             if trouve:
@@ -93,9 +102,8 @@ class LecteurRc:
         """L'extrait jusqu'aux bouts de sa phrase, et ce que la colonne « Signature » du règlement en dit (« oui », « non », None).
 
         L'analyse le copie court, et s'arrête où la ligne du PDF s'arrête (« elles doivent être accompagnées d'une »). Tel quel s'il
-        n'est pas retrouvé. Trop longue, la phrase commence à l'extrait, puis se coupe à un mot."""
-        mots = fond(extrait).split()
-        lu = re.search(r"\s+".join(map(re.escape, mots)), self._texte.plie) if mots else None
+        n'est pas retrouvé. Trop longue, la phrase garde son début s'il laisse lire l'extrait et sa suite, sinon elle commence à lui, et se coupe à un mot."""
+        lu = self._trouver(extrait)
         if lu is None:
             return extrait, None
         texte, debut, fin = self._texte, lu.start(), self._fin(lu.end())
@@ -104,7 +112,13 @@ class LecteurRc:
         if texte.brut[debut].islower():
             debut = debut_de_phrase(texte, debut, FIN_FORTE)
         entiere = _sans_coupes(texte.brut[debut:fin])
-        return entiere if len(entiere) <= maximum else abreger(_sans_coupes(texte.brut[lu.start():fin]), maximum), signature
+        if len(entiere) <= maximum or len(_sans_coupes(texte.brut[debut:lu.end()])) < maximum * .6:
+            return abreger(entiere, maximum), signature
+        parenthese = texte.brut.rfind("(", debut, lu.start())
+        if parenthese >= 0 and ")" not in texte.brut[parenthese:lu.start()]:       # « (attestation⏎sur l'honneur fournie par la société…) »
+            return abreger(_sans_coupes(texte.brut[parenthese + 1:fin]).rstrip(".").removesuffix(")"), maximum), signature
+        suite = "… " if debut < lu.start() else ""
+        return suite + abreger(_sans_coupes(texte.brut[lu.start():fin]), maximum - len(suite)), signature
 
     def _signature(self, debut: int, fin: int) -> tuple[Optional[str], int]:
         """La réponse de la colonne « Signature » à la ligne du tableau qui porte ce passage, et où elle est écrite."""

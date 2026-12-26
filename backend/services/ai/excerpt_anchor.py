@@ -755,11 +755,10 @@ _SONDE_FLUX_MIN = 12         # lettres et chiffres
 
 
 def _page_contenant(sonde: str, pages: List[str], page_indiquee) -> Optional[int]:
-    """La page indiquée si elle contient la sonde, sinon la première page qui la
-    contient (numérotée à partir de 1), sinon None."""
-    if page_indiquee and 1 <= page_indiquee <= len(pages) and sonde in pages[page_indiquee - 1]:
-        return page_indiquee
-    return next((n for n, texte in enumerate(pages, start=1) if sonde in texte), None)
+    """De celles qui contiennent la sonde (numérotées à partir de 1), la plus proche de la page indiquée : l'IA se trompe de peu, et la
+    première est souvent un sommaire, ou la liste des pièces remises. Sans page indiquée, la première."""
+    return min((n for n, texte in enumerate(pages, start=1) if sonde in texte), key=lambda n: abs(n - page_indiquee) if page_indiquee else n,
+               default=None)
 
 
 def resolve_pages(requirements: List[dict], doc_paths: Dict[str, str]) -> int:
