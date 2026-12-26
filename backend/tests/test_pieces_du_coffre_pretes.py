@@ -135,14 +135,15 @@ def test_une_piece_que_synorix_ne_connait_pas_est_prete_une_fois_choisie(client,
     _piece(db_session, uploads, test_org.id, "certificat", "autre", category="unclassified", status="unclassified")
     _ligne(db_session, "l-certificat", "autre")
     _ligne(db_session, "l-pouvoir", "pouvoir")
+    _ligne(db_session, "l-materiel", "moyens_materiels")        # une déclaration de matériel n'a pas de date de fin
     _ligne(db_session, "l-urssaf", "urssaf")
 
-    for ligne, attendu in (("l-certificat", "present"), ("l-pouvoir", "present"), ("l-urssaf", "warning")):
+    for ligne, attendu in (("l-certificat", "present"), ("l-pouvoir", "present"), ("l-materiel", "present"), ("l-urssaf", "warning")):
         r = client.put(f"/api/projects/{PID}/checklist/{ligne}/link", json={"document_id": "certificat"})
         assert r.status_code == 200 and r.json()["status"] == attendu, (ligne, r.text)
     # relue, refusée puis reprise : la réponse est la même
     assert {i: l["status"] for i, l in _lire(client).items()} == {
-        "l-certificat": "present", "l-pouvoir": "present", "l-urssaf": "warning"}
+        "l-certificat": "present", "l-pouvoir": "present", "l-materiel": "present", "l-urssaf": "warning"}
     for non in (True, False):
         r = client.post(f"/api/projects/{PID}/checklist/l-certificat/non-concerne", json={"non_concerne": non})
     assert r.json()["status"] == "present"

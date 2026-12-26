@@ -72,7 +72,7 @@ def _detect_vault_type(exigence: str) -> Optional[str]:
 
 
 # Les lignes où aucune date n'est à confirmer : la pièce n'en a pas par nature, ou la typologie ne la connaît pas (« autre »).
-_LIGNES_SANS_DATE = TYPES_SANS_DATE_DE_FIN | {"autre"}
+_LIGNES_SANS_DATE = TYPES_SANS_DATE_DE_FIN | {"autre", "moyens_materiels"}
 
 
 def _vault_doc_status(vault_doc: Document, type_demande: Optional[str] = None, *, today: Optional[date] = None) -> str:

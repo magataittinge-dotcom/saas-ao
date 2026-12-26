@@ -9,7 +9,8 @@ l'écran ne cite que le document et la page.
 
 Intitulés reconnus (une ligne, 120 caractères au plus) :
   • « Article 5 — … », « ARTICLE 5.2 : … », « Art. 5.2 … » ;
-  • « 5.2 Présentation des candidatures » (numéro à points, sans ponctuation finale).
+  • « 5.2 Présentation des candidatures », « 8-5.3 – Sécurité des travailleurs » (numéro à points ou à tirets, sans
+    ponctuation finale).
 Un simple élément de liste (« 1. Un extrait Kbis ») n'est pas un article.
 """
 import re
@@ -18,7 +19,7 @@ from bisect import bisect_right
 from typing import Optional
 
 _ARTICLE = re.compile(r"^(?:article|art\.?)\s+(\d+(?:[.\-]\d+)*)\b\s*[-–—:.)]*\s*(.*)$", re.IGNORECASE)
-_NUMERO_A_POINTS = re.compile(r"^(\d+(?:\.\d+)+)\s*[-–—:.)]?\s+([A-ZÀ-ÖØ-Þ][^\n]*)$")
+_NUMERO_COMPOSE = re.compile(r"^(\d{1,2}(?:[.\-]\d{1,2}){1,3})(?:\s*[-–—:.)]\s*|\s+)([A-ZÀ-ÖØ-Þ][^\n]*)$")
 _LONGUEUR_MAX = 120
 _SONDE = 90   # caractères de l'extrait cherchés dans le texte
 
@@ -40,9 +41,9 @@ def _intitule(ligne: str) -> Optional[str]:
     if m:
         titre = m.group(2).strip(" -–—:.")
         return f"Article {m.group(1)}" + (f" — {titre}" if titre else "")
-    m = _NUMERO_A_POINTS.match(ligne)
+    m = _NUMERO_COMPOSE.match(ligne)
     if m and not ligne.endswith((";", ",", ".")):
-        return f"Article {m.group(1)} — {m.group(2).strip()}"
+        return f"Article {m.group(1)} — {m.group(2).rstrip(' :')}"
     return None
 
 

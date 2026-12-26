@@ -236,8 +236,9 @@ def export_zip(
       - 01_Candidature/ : vault documents linked via checklist (jamais une
                           pièce expirée ou supprimée — B1)
                           + ProjectDocuments flagged is_user_completed=True
-      - 02_Offre/       : Memoire_technique.docx
+      - 02_Offre/       : Memoire_technique (PDF, ou Word sans LibreOffice)
                           + user-completed offer documents (AE complété, tableaux de prix remplis)
+                          + les pièces que le règlement demande avec l'offre (`_joindre`)
     """
     project = _get_project_or_404(project_id, user.organization_id, db)
     exiger_lot_ouvert(project, lot)
@@ -361,8 +362,11 @@ class PlanZip:
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
 
 
-# Un formulaire rempli se range d'après sa ligne : l'offre (prix, engagement, cadre de réponse), sinon la candidature.
+# Une pièce se range d'après sa ligne. Le prix, l'engagement et le cadre de réponse font l'offre ; qui est l'entreprise et ce qu'elle a le
+# droit de signer, la candidature. Le reste suit le passage qui le demande : une notice de sécurité, des plans ou un planning demandés
+# avec l'offre vont dans l'offre.
 _TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse"}
+_TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration_honneur", "pouvoir", "kbis", "urssaf", "fiscal", "pro_btp", "cibtp"}
 
 
 def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_docs,
@@ -423,7 +427,19 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
     # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
     formulaires = {d.id: d for d in project_docs if d.is_user_completed}
+    demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project.id, ComplianceItem.category == "offre")}
     compteur = 0
+
+    def _joindre(ligne, fichier, genre, **ids):
+        nonlocal compteur
+        type_ = ligne.document_type_required
+        offre = type_ in _TYPES_DE_L_OFFRE or (type_ not in _TYPES_DE_LA_CANDIDATURE and ligne.source_exigence_id in demandees_avec_l_offre)
+        entree = _ajouter("02_Offre" if offre else "01_Candidature", fichier.file_name if offre else _piece_arcname(compteur + 1, fichier.file_name),
+                          fichier.file_url, genre, fichier.id, fichier.file_name, **ids)
+        if entree and not offre:
+            compteur += 1
+        return entree
+
     for ci in sorted(checklist_items,
                      key=lambda c: c.rc_position if c.rc_position is not None else 999_999):
         if ci.status == "non_applicable":
@@ -431,18 +447,10 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         doc = docs_par_id.get(ci.linked_document_id)
         rempli = formulaires.get(ci.completed_project_doc_id)
         if doc and doc.id not in plan.coffre_joint and doc.id not in signales and not _hors_dossier(doc):
-            entree = _ajouter("01_Candidature", _piece_arcname(compteur + 1, doc.file_name),
-                              doc.file_url, "coffre", doc.id, doc.file_name, document_id=doc.id)
-            if entree:
-                compteur += 1
+            if entree := _joindre(ci, doc, "coffre", document_id=doc.id):
                 plan.coffre_joint[doc.id] = entree
         if rempli and rempli.id not in plan.projet_joint:
-            offre = ci.document_type_required in _TYPES_DE_L_OFFRE
-            entree = _ajouter("02_Offre" if offre else "01_Candidature",
-                              rempli.file_name if offre else _piece_arcname(compteur + 1, rempli.file_name),
-                              rempli.file_url, "complete", rempli.id, rempli.file_name, document_projet_id=rempli.id)
-            if entree:
-                compteur += not offre
+            if entree := _joindre(ci, rempli, "complete", document_projet_id=rempli.id):
                 plan.projet_joint[rempli.id] = entree
 
     # ── 02_Offre : mémoire technique, généré à l'export (PDF ; Word sans LibreOffice)
