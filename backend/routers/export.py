@@ -25,7 +25,7 @@ from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
-from services import cadre_acheteur, cadre_tableur, planning_remis
+from services import cadre_acheteur, cadre_tableur, format_des_prix, planning_remis
 from services.cadre_excel import parties_du_memoire
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.cahiers_acheteur import CADRE, CAHIER, fichier_joint
@@ -104,7 +104,7 @@ def get_export_detail(
         .all()
     )
     project_docs, checklist_items, docs_lies, memoire, plan = lire_le_dossier(db, project)
-    checklist_export = lignes_lues(checklist_items, docs_lies, project_docs, plan)
+    checklist_export = format_des_prix.dire(db, project, lignes_lues(checklist_items, docs_lies, project_docs, plan))
 
     # Mémoire info
     memoire_info = _memoire_info(db, project, memoire)

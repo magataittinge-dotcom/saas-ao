@@ -222,7 +222,8 @@ def test_celui_du_client_prend_sa_place(client, ao, test_org, pdf):  # noqa: F81
     assert "02_Offre/01_Planning_detaille.pdf" in _zip(client)[0]       # la ligne attend encore son fichier
     _deposer(client, ligne, "planning.pdf")
     noms, avertis = _zip(client)
-    assert [n for n in noms if "lanning" in n] == ["02_Offre/02_planning.pdf"] and noms == _a_l_ecran(client)
+    [sien] = [n for n in noms if "lanning" in n]
+    assert sien in ("02_Offre/01_planning.pdf", "02_Offre/02_planning.pdf") and noms == _a_l_ecran(client)   # deux ajouts : l'un ou l'autre d'abord
     assert not any("lanning" in a for a in avertis) and _controle(client) == []
 
 

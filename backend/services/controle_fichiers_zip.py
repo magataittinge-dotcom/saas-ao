@@ -284,3 +284,11 @@ def ligne_planning(piece) -> dict:
     source = {"type": "exigence", "id": piece.source_exigence_id, "document": piece.source_document, "page": piece.source_page}
     return _ligne("a_joindre", piece.details, "Demandé dans son propre fichier : donnez vos phases à l’étape Rédiger, ou ajoutez le vôtre à "
                                               "l’étape Pièces.", source if piece.source_document else None)
+
+
+def ligne_format(piece, demande: dict) -> dict:
+    """Le tableau de prix est déposé dans un format, l'acheteur le demande aussi dans l'autre (``format_des_prix``)."""
+    voulu = "Excel" if demande["reste"] == "tableur" else "PDF"
+    source = {"type": "exigence", "document": demande["document"], "page": demande["page"]}
+    return _ligne("a_joindre", f"{piece.details}, version {voulu}", f"Demandé aussi au format {voulu} : ajoutez cette version sous le tableau de prix.",
+                  source if demande["document"] else None)

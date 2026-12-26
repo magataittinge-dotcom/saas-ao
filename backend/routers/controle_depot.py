@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.user import User
 from routers.auth import get_auth_user
+from services import format_des_prix
 from services.controle_fichiers_zip import (
-    FichierAControler, controler_fichiers, ligne_memoire, ligne_planning, limite_de_taille,
+    FichierAControler, controler_fichiers, ligne_format, ligne_memoire, ligne_planning, limite_de_taille,
 )
 from services.exigences import exigences_pour_memoire
 from services.project_access import get_owned_project
@@ -39,7 +40,7 @@ def controle_des_fichiers(
     from services.raison_sociale import nom_entreprise_effectif
 
     project = get_owned_project(project_id, user.organization_id, db)
-    _, _, _, memoire, plan = lire_le_dossier(db, project)
+    _, liste, _, memoire, plan = lire_le_dossier(db, project)
 
     exigences = [{"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id,
                                                        "document": e.source_document, "page": e.source_page}}
@@ -74,6 +75,9 @@ def controle_des_fichiers(
         ligne = ligne_memoire(chemin_memoire, passages_memoire)
         if ligne:
             lignes.insert(0, ligne)
+    formats = format_des_prix.etats(db, project, liste)
+    lignes[:0] = [ligne_format(piece, formats[piece.id]) for piece in liste
+                  if piece.id in formats and formats[piece.id]["reste"] in formats[piece.id]["formats"]]
     if plan.planning_attendu():
         lignes.insert(0, ligne_planning(plan.planning))
     return {

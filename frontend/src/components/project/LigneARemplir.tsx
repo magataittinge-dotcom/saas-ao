@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Download, ExternalLink, Upload } from 'lucide-react'
+import FormatDuTableau from '@/components/project/FormatDuTableau'
 import ControleTableau, { formeVerifiee } from '@/components/project/ControleTableau'
 import { EtatDePiece, LignePiece } from '@/components/project/LignePiece'
 import NonConcerneBouton, { estNonConcernee } from '@/components/project/NonConcerne'
@@ -163,8 +164,11 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
                 onClick={() => marquerRelu(true)}>Je l’ai relu</Bouton>
             </p>
           )}
-          {/* Le règlement demande un format (« sous format xls et pdf ») : sa phrase le dit, un seul fichier se dépose ici */}
-          {prix && /\b(pdf|xlsx?|excel|tableur)\b/i.test(passageLu(item.source_in_rc)) && (
+          {prix && item.format_demande && !ecartee && (
+            <FormatDuTableau item={{ ...item, format_demande: item.format_demande }} source={source} piece={piece} gestes={{ enCours, changer, relire }} />
+          )}
+          {/* Un format que Synorix ne tranche pas (« xls ou pdf ») : la phrase du règlement le dit */}
+          {prix && !item.format_demande && /\b(pdf|xlsx?|excel|tableur)\b/i.test(passageLu(item.source_in_rc)) && (
             <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{passageLu(item.source_in_rc)}&nbsp;»</p>
           )}
           {/* Signature : case seulement si elle est demandée, sinon la mention */}

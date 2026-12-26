@@ -27,11 +27,11 @@ from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
 from models.organization import Organization
-from models.project import STATUTS_REMIS, TYPE_DPGF, Project
+from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
-from services import cadre_acheteur, fiches_jointes, fiches_rendu, formulaires_remplis, pieces_ajoutees, stockage
+from services import cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_remplis, pieces_ajoutees, stockage
 from services.audit_logger import log_action
 from services.checklist_builder import (
     garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot, statut_sans_depot,
@@ -137,7 +137,7 @@ def _avec_le_fait_jointe(db: Session, project) -> list:
     for ligne in lignes:
         if ligne.document_type_required == "memoire_technique":
             ligne.cadres = cadre_acheteur.noms_a_remplir(db, project)
-    return lignes
+    return format_des_prix.dire(db, project, lignes)
 
 
 @router.post(
@@ -259,8 +259,11 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
     raison_sociale, siret = raison_sociale_de(org, db), getattr(org, "siret", None)
 
     def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
+        autre_format = _autre_format(db, project_id, ligne_id, safe_name)
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
         controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret)
+        if autre_format:
+            controle = {**(controle or {}), "motif": autre_format}      # le bon fichier d'abord : le reste se relira sur lui
         ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=f"/uploads/{rel_path.as_posix()}",
                                             nom=safe_name, taille=file_size, controle=controle)
         return ChecklistItemResponse.model_validate(ligne) if ligne is not None else None
@@ -272,6 +275,16 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
         if reponse is None:     # rien n'est rangé : le fichier ne reste pas seul sur le disque
             abs_path.unlink(missing_ok=True)
     return reponse
+
+
+def _autre_format(db: Session, project_id: str, ligne_id: Optional[str], nom: str) -> Optional[str]:
+    """Un tableau de prix déposé en PDF quand l'acheteur veut l'Excel : pourquoi il est à relire."""
+    ligne = db.query(ChecklistItem).filter(ChecklistItem.id == ligne_id, ChecklistItem.project_id == project_id).first() if ligne_id else None
+    if ligne is None or ligne.document_type_required not in TYPES_GRILLES_DE_PRIX:
+        return None
+    lignes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id, ChecklistItem.lot.is_not_distinct_from(ligne.lot),
+                                            ChecklistItem.document_type_required.in_(TYPES_GRILLES_DE_PRIX)).all()
+    return format_des_prix.a_remplacer(format_des_prix.demandes(db, db.get(Project, project_id), lignes).get(ligne.id), nom)
 
 
 class ReluBody(BaseModel):

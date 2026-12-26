@@ -380,6 +380,21 @@ export type ChecklistStatus = 'present' | 'manquant' | 'expire' | 'expiration_pr
 // C12 — confirmation de signature portée par ChecklistItem (voir plus bas)
 export type ChecklistSourceKind = 'vault' | 'dce_template'
 
+/** Le format demandé pour un tableau de prix (serveur : services/format_des_prix.py). */
+export type FormatDePrix = 'tableur' | 'pdf'
+export interface FormatDemande {
+  /** Demandés, tous. */
+  formats: FormatDePrix[]
+  /** Apprécié en plus. */
+  souhaite?: FormatDePrix | null
+  /** Refusé en toutes lettres. */
+  exclu?: FormatDePrix | null
+  document?: string | null
+  page?: number | null
+  /** L'autre version, une fois la première déposée. */
+  reste?: FormatDePrix | null
+}
+
 /** Contrôle de forme d'un tableau de prix rempli (`services/dpgf_checker.py`) : des faits, jamais un avis sur un prix. */
 export interface TableauDePrix {
   valid: boolean
@@ -408,6 +423,8 @@ export interface ChecklistItem {
   motif?: string | null
   /** Le tableau de prix déposé sur la ligne : ses lignes, son total, ce qui est à relire. */
   tableau?: TableauDePrix | null
+  /** Sur la ligne d'un tableau de prix : le format que l'acheteur demande, d'où il se lit, et ce qui reste à joindre. */
+  format_demande?: FormatDemande | null
   /** Le cadre de réponse en tableur que Synorix remplit de renvois au mémoire : combien de questions, et celles qui restent. */
   cadre?: { remplies: number; restantes: string[] } | null
   /** Sur la ligne du mémoire : les fichiers Word de l'acheteur où Synorix l'écrit. */
