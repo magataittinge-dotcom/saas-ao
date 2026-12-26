@@ -22,6 +22,7 @@ TYPES_RECONNUS = (TYPES_PIECES_CLES - TYPES_GRILLES_DE_PRIX) | {TYPE_CADRE}
 INCONNU = "autre"
 
 _NUMERISE = "Document numérisé : "
+_ILLISIBLE_EN_PARTIE = "Document numérisé en partie : pas de texte à lire "
 _RECONNU = f"{_NUMERISE}son texte est reconnu automatiquement, vérifiez-y les dates et les chiffres"
 _EN_PARTIE = f"{_NUMERISE}Synorix n'a lu que ses premières pages, qui ne disent pas de quelle pièce il s'agit"
 _PLAGES_CITEES = 6
@@ -90,9 +91,10 @@ def numerise(avertissement: Optional[str]) -> bool:
 
 
 def detail(avertissement: str) -> Optional[str]:
-    """Ce qui, dans cette pièce numérisée, n'a pas été lu ; None : tout l'a été."""
-    reste = avertissement.removeprefix(_RECONNU)
-    return None if not reste else reste.strip(" ()") if reconnue(avertissement) else avertissement.removeprefix(_NUMERISE)
+    """Ce qui n'a pas été lu de cette pièce, lue par ailleurs ; None : tout l'a été, ou rien."""
+    if reconnue(avertissement):
+        return avertissement.removeprefix(_RECONNU).strip(" ()") or None
+    return avertissement.partition(" : ")[2] if avertissement.startswith((_NUMERISE, _ILLISIBLE_EN_PARTIE)) else None
 
 
 def reconnue(avertissement: Optional[str]) -> bool:
@@ -118,7 +120,7 @@ def _avertissement(pages: int, numerisees: list[int], reconnues: Optional[ocr_lo
     if 4 * len(numerisees) < pages:
         return None
     if reconnues is None:
-        return SANS_TEXTE if len(numerisees) == pages else f"Document numérisé en partie : pas de texte à lire {_plages(numerisees)}"
+        return SANS_TEXTE if len(numerisees) == pages else _ILLISIBLE_EN_PARTIE + _plages(numerisees)
     muettes = sorted({*numerisees} - {*reconnues.lues} - {*reconnues.blanches})
     if type_ == INCONNU and any(numero > titre_de_piece.PAGES_DE_GARDE for numero in muettes):
         return _EN_PARTIE

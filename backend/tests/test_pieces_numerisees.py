@@ -113,8 +113,16 @@ def test_une_reconnaissance_en_panne_laisse_le_message_d_avant(client, db_sessio
     _deposer(client, "RC.pdf", pdf_numerise([LONGUE]))
     piece = _lue(db_session)
     assert (piece.extracted_text, piece.pdf_preview_url) == ("", None)
-    assert _dit(client) == ([{"file_name": "RC.pdf", "warning": SANS_TEXTE}], [])
+    assert _dit(client) == ([{"file_name": "RC.pdf", "warning": SANS_TEXTE, "detail": None}], [])
     assert [f.name for f in disque.rglob("*.lu.pdf")] == []
+
+
+def test_en_panne_les_pages_scannees_d_un_cahier_qui_se_lit_sont_dites(client, db_session, test_org, disque, tesseract):
+    _ao(db_session, test_org.id)
+    tesseract.panne = "echec"
+    _deposer(client, "CCTP.pdf", pdf_numerise([LONGUE] * 4, natives=(1, 2)))
+    ((piece,), numerisees), texte = _dit(client), _lue(db_session, "CCTP.pdf").extracted_text
+    assert (piece["detail"], numerisees) == ("pas de texte à lire pages 3 à 4", []) and "conditions dans lesquelles" in texte
 
 
 def test_les_pages_restees_muettes_sont_dites_les_blanches_non(client, db_session, test_org, disque, tesseract):

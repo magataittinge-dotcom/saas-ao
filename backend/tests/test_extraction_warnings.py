@@ -225,7 +225,7 @@ def test_single_upload_scanned_pdf_warning_surfaces(
 
     st = client.get("/api/projects/proj-warn1/extraction-status").json()
     assert st["warnings"] == [
-        {"file_name": "CCTP_scanne.pdf", "warning": doc.extraction_warning},
+        {"file_name": "CCTP_scanne.pdf", "warning": doc.extraction_warning, "detail": None},
     ]
     docs = client.get("/api/projects/proj-warn1/documents").json()
     assert docs[0]["extraction_warning"] == doc.extraction_warning

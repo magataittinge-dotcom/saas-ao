@@ -33,6 +33,7 @@ import { avisSansReglement, estAClasser, faitsDepot, pairesAPoser, phraseDejaPre
 import { ZoneDepot, SUITE_DEPOT, TitreDepot } from '@/components/depot/ZoneDepot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import CarteLotUnique from '@/components/depot/CarteLotUnique'
+import { PiecesMalLues } from '@/components/depot/PiecesMalLues'
 import EntreeFichier from '@/components/depot/EntreeFichier'
 import FichiersNonEnvoyes from '@/components/depot/FichiersNonEnvoyes'
 import PiecesARetrouver from '@/components/depot/PiecesARetrouver'
@@ -94,7 +95,6 @@ export default function StepUpload({ project }: Props) {
   // Interval refs for cleanup
   const animRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const safetyRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const doneRef = useRef(false)
   const lastProgressUpdateRef = useRef(0)
 
@@ -133,7 +133,6 @@ export default function StepUpload({ project }: Props) {
     return () => {
       if (animRef.current) clearInterval(animRef.current)
       if (pollRef.current) clearInterval(pollRef.current)
-      if (safetyRef.current) clearTimeout(safetyRef.current)
     }
   }, [])
 
@@ -162,14 +161,12 @@ export default function StepUpload({ project }: Props) {
       setPhase('done')
       void relireAO(queryClient, project.id)
       setLargeFileNotice(null)
-      if (safetyRef.current) { clearTimeout(safetyRef.current); safetyRef.current = null }
       setTimeout(() => { setPhase('idle'); setDisplayPct(0) }, 1000)
     },
     onError: () => {
       doneRef.current = true
       setOuvertureArretee(true)
       setPhase('idle')
-      if (safetyRef.current) { clearTimeout(safetyRef.current); safetyRef.current = null }
     },
   })
 
@@ -190,6 +187,18 @@ export default function StepUpload({ project }: Props) {
     if (sse.step) setLabel(sse.step)
   }, [sse.progress, sse.detail, sse.step, phase])
 
+  // Dix minutes sans aucune nouvelle (coupure que ni le flux ni son repli ne voient) : l'écran revient à ce que dit le serveur. Un gros
+  // dossier scanné prend plus longtemps, mais avance page après page.
+  useEffect(() => {
+    if (phase !== 'processing') return
+    const t = setTimeout(() => {
+      setPhase('idle')
+      setDisplayPct(0)
+      void relireAO(queryClient, project.id)
+    }, 600_000)
+    return () => clearTimeout(t)
+  }, [sse.progress, sse.detail, sse.step, phase, project.id, queryClient])
+
   const startProcessing = useCallback(() => {
     if (processingStartedRef.current || doneRef.current) return
     processingStartedRef.current = true
@@ -198,19 +207,7 @@ export default function StepUpload({ project }: Props) {
     setDisplayPct(prev => Math.max(prev, 25))
     setLabel('Ouverture du dossier…')
     setSublabel('')
-
-    // Hard timeout safety net (10 minutes) in case neither SSE nor fallback
-    // ever delivers a complete event (network split-brain).
-    safetyRef.current = setTimeout(() => {
-      if (doneRef.current) return
-      doneRef.current = true
-      setDisplayPct(100)
-      setLabel('Traitement terminé')
-      setPhase('done')
-      queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] })
-      setTimeout(() => { setPhase('idle'); setDisplayPct(0) }, 1000)
-    }, 600_000)
-  }, [project.id, queryClient])
+  }, [])
 
   // ─── File drop handler ─────────────────────────────────────────────────────
   const onDrop = useCallback(
@@ -307,7 +304,6 @@ export default function StepUpload({ project }: Props) {
       if (echoues.nombre > 0) {
         if (animRef.current) { clearInterval(animRef.current); animRef.current = null }
         if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
-        if (safetyRef.current) { clearTimeout(safetyRef.current); safetyRef.current = null }
         processingStartedRef.current = false
         setPhase('idle')
         setDisplayPct(0)
@@ -553,6 +549,8 @@ export default function StepUpload({ project }: Props) {
 
               {paires.length > 0 && <PiecesDeMemeNom paires={paires} onRemplacer={remplacerPieces} onGarder={repondre} />}
 
+              {/* L'écran des lots, sauté, le dirait. */}
+              {lotUnique && <PiecesMalLues projectId={project.id} tousOuverts={depotFini && !aOuvrir} />}
               {lotUnique && (
                 <CarteLotUnique lot={lotUnique} ecartes={ecartes} onOuvrirLots={() => navigate(`/projects/${project.id}/lots`)} />
               )}

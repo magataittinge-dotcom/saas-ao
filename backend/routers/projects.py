@@ -1714,7 +1714,7 @@ def get_extraction_status(
         "extracted": total - a_lire,
         "ready": a_lire == 0,
         "warnings": [
-            {"file_name": d.file_name, "warning": d.extraction_warning}
+            {"file_name": d.file_name, "warning": d.extraction_warning, "detail": pieces_numerisees.detail(d.extraction_warning)}
             for d in warned if not pieces_numerisees.numerise(d.extraction_warning)
         ],
         "numerisees": [
