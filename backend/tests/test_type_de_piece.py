@@ -42,7 +42,7 @@ NOMS = {
         2026050312345A07_Tableau_recapitulatif partie 1.pdf|Investigations complémentaires réseaux.pdf|19-991_Détection_Réseaux.pdf""",
     "plan": """Elévations.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
         CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
-        Schéma électrique.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf""",
+        Schéma électrique.pdf|Forum - RDC - localisation BSO.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf""",
     "notice": "Notice descriptive.pdf|Notice paysagère.pdf",
     "additif": """Réponses aux questions DPGF.pdf|Réponses aux questions amiante.pdf|Questions réponses DPGF.xlsx|Additif n°2 - nouveau calendrier.pdf
         Additif n°3 - CCTP et DPGF lot 2.pdf""",

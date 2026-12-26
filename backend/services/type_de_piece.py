@@ -166,7 +166,7 @@ _CCTP_D_UN_LOT = _regles(("cctp", r" lots? ?(?:n )?\d.* dce $|carnet.{0,4}(?:de.
 _PLANS = _regles(("plan", r" plans? | (?:pieces?|documents?|dossiers?|carnets?) (?:graphiques?|dessinees?) "
                           r"| arch ?\d| el\d| r \d |zoom| rez.{0,4}de.{0,4}chaussee | profils? "))
 _DESSINS = _regles(
-    ("plan", r" (?:coupes?(?! feu )|facades?|niveaux?|etages?|elevations?|implantations?) "
+    ("plan", r" (?:coupes?(?! feu )|facades?|niveaux?|etages?|elevations?|implantations?|localisations?) "
              r"| synoptiques? | schemas? (?!directeurs? |(?:d )?organisation )"
              r"| details? (?!(?:financier|(?:de l |des |du |de |d )?(?:prix|couts?|quantites?|calculs?|offres?|notes?|notation)))"),
     ("rc", r" rdc "))                                                     # « RDC.pdf » ; un rez-de-chaussée porte un mot de plan

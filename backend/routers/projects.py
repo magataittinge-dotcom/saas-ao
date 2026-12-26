@@ -32,7 +32,7 @@ from services.piece_scannee import numerisee
 from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
-from services.document_tagger import assign_document_lots
+from services.document_tagger import assign_document_lots, lots_de_la_piece
 from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pipeline_tracker, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
@@ -1215,16 +1215,17 @@ def _relu(flux: IO[bytes]):
 
 
 def _ranger_sous(db: Session, doc: ProjectDocument, type_: str) -> None:
-    """Enregistre la pièce sous ce type, avec ce que l'appelant y a déjà écrit, puis ce que ce type change au dossier : ses lots à
-    chercher, sa ligne dans la liste des pièces."""
-    types = {doc.type, type_}
-    project_id, org_id = doc.project_id, doc.project.organization_id if len(types) > 1 else None
+    """Enregistre la pièce sous ce type, avec ce que l'appelant y a déjà écrit, puis ce que ce type et ce texte changent au dossier : ses
+    lots à chercher, sa ligne dans la liste des pièces."""
+    types, lots = {doc.type, type_}, doc.related_lots
     doc.type = type_
     # Le type décide des lots de la pièce : un cahier des charges nommé « … plans » restait « pour information » une fois
     # corrigé, et n'était jamais analysé.
-    doc.related_lots = assign_document_lots(doc.file_name, type_)
+    doc.related_lots = lots_de_la_piece(doc)
+    retypee = len(types) > 1
+    project_id, org_id = doc.project_id, doc.project.organization_id if retypee or lots != doc.related_lots else None
     db.commit()
-    if org_id and types & TYPES_QUI_DISENT_LES_LOTS:
+    if retypee and types & TYPES_QUI_DISENT_LES_LOTS:
         _invalidate_lots_cache(project_id, db)
     if org_id and types & TYPES_SUIVIS:
         suivre_le_dossier(db, project_id, org_id)
@@ -1640,7 +1641,7 @@ def replace_project_documents(
         elif lots_cites(ancienne.file_name) or not lots_cites(nouvelle.file_name):
             nouvelle.file_name = ancienne.file_name
         nouvelle.type = ancienne.type
-        nouvelle.related_lots = assign_document_lots(nouvelle.file_name, nouvelle.type)
+        nouvelle.related_lots = lots_de_la_piece(nouvelle)
     if retirees:
         _retirer_pieces(db, project_id, user.organization_id, retirees)
 
