@@ -93,8 +93,11 @@ def avec_l_attestation_de_visite(lignes: list[ChecklistLine], trames: list, visi
 
 def _cahiers(ligne: ChecklistLine, du_lot: list) -> list[ChecklistLine]:
     """Une ligne par fichier de l'acheteur : le CCTP commun et celui du lot. Le même en Word et en PDF : le PDF. Le dossier ne l'a pas à
-    part : l'acte d'engagement vaut acceptation, la pièce est au choix, sauf s'il doit être rendu signé."""
+    part : l'acte d'engagement vaut acceptation, la pièce est au choix, sauf s'il doit être rendu signé. Un cahier qui se demande lui-même
+    (« le présent CCTP, accepté et signé ») ne demande que lui."""
     pieces = sorted((p for p in du_lot if p.type in types_demandes(ligne.label)), key=lambda p: (_format(p) == 2, p.file_name))
+    if ligne.demandee_par and ligne.demandee_par <= {p.file_name for p in pieces}:
+        pieces = [p for p in pieces if p.file_name in ligne.demandee_par]
     fichiers = sorted({_mots(p): p for p in pieces}.values(), key=lambda p: _naturel(p.file_name))
     if not fichiers:
         si = ligne.si or (None if a_signer(ligne.label, ligne.source_excerpt) else AU_CHOIX)

@@ -8,7 +8,7 @@ from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 from services.avancement_ao import avancements_par_projet
 from tests.pdf_fabrique import pdf_texte
-from tests.test_pieces_par_lot import AO, _lignes, _liste, _ouvrir, _pieces_lues, _refaire, _trames, _zip, ao  # noqa: F401
+from tests.test_pieces_par_lot import AO, DPGF, _lignes, _liste, _ouvrir, _pieces_lues, _refaire, _trames, _zip, ao  # noqa: F401
 
 CCAP = "Cahier des clauses administratives particulières (CCAP)"
 CCTP = "Cahier des clauses techniques particulières (CCTP)"
@@ -154,3 +154,43 @@ def test_un_dossier_sans_demande_garde_sa_liste(client, ao, test_org, tmp_path):
     _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
     _refaire(ao, test_org)
     assert len(_liste(client)) == avant and _lignes(client, "cahier") == []
+
+
+# ─── Ce que les CCTP demandent avec l'offre, et que le règlement ne cite pas ─────────────────────────────────────────
+
+def _dans_le_cctp(db, org, *pieces, fichier="CCTP lot 1.pdf"):
+    """Les pièces que l'analyse relève dans un CCTP du lot 1 : (code, nom, si)."""
+    for code, nom, si in pieces:
+        db.add(ComplianceItem(project_id=AO, exigence_text=f"Remettre avec l'offre : {nom}", category="technique", priority="obligatoire", lot="lot1",
+                              status="non_couvert", source_document=fichier, source_page=4, source_excerpt=f"AVEC L'OFFRE : {nom}",
+                              piece={"type": code, "nom": nom, "si": si}))
+    db.commit()
+    _refaire(db, org)
+
+
+def test_les_pieces_que_le_cctp_demande_sont_dans_la_liste_du_lot(client, ao, test_org, tmp_path):  # noqa: F811
+    """Vu sur trois vrais CCTP sur six : l'entreprise qui ne lit que le règlement les oublie."""
+    _dans_le_cctp(ao, test_org, ("autre", "Nomenclature du matériel proposé", None), ("autre", "Notice du matériel équivalent", "autre"),
+                  ("dpgf", "DPGF signée", None))
+    lues = [(l["details"], l["phase"], l["obligation"]) for l in _lignes(client, "autre")]
+    assert lues == [("Nomenclature du matériel proposé", "depot", "obligatoire"), ("Notice du matériel équivalent", "depot", "si_concerne")]
+    assert _lignes(client, "autre")[0]["source_in_rc"].startswith("AVEC L'OFFRE") and _lignes(client, "autre")[0]["source_page"] == 4
+    assert len(_lignes(client, DPGF)) == 1                    # celle du règlement, pas une seconde
+    _ouvrir(client, "lot2")
+    assert _lignes(client, "autre") == []
+
+
+def test_un_cctp_qui_se_veut_signe_ne_fait_signer_que_lui(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCTP lot 00.pdf", "cctp", ["all"]), ("CCTP lot 1.pdf", "cctp", ["1"]))
+    _dans_le_cctp(ao, test_org, ("autre", "CCTP dûment accepté et signé", None))
+    ligne, = _lignes(client, "cahier")
+    assert (ligne["details"], ligne["template_project_doc_id"], ligne["status"]) == ("CCTP dûment accepté et signé", "CCTP lot 1.pdf", "manquant")
+    _dans_le_cctp(ao, test_org, ("autre", "CCTP signé", None), fichier="CCTP lot 00.pdf")
+    assert [l["template_project_doc_id"] for l in _lignes(client, "cahier")] == ["CCTP lot 00.pdf", "CCTP lot 1.pdf"]
+
+
+def test_le_reglement_les_veut_tous_et_l_un_se_veut_signe(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCTP lot 00.pdf", "cctp", ["all"]), ("CCTP lot 1.pdf", "cctp", ["1"]))
+    _dans_le_cctp(ao, test_org, ("autre", "CCTP dûment accepté et signé", None))
+    _demander(ao, test_org, (CCTP, None))
+    assert [l["template_project_doc_id"] for l in _lignes(client, "cahier")] == ["CCTP lot 00.pdf", "CCTP lot 1.pdf"]

@@ -61,6 +61,7 @@ DEMANDES = (("dc1", r"\(formulaire DC1"), ("dc2", r"\(formulaire DC2"), ("declar
             ("decennale", "attestations d'assurance"), ("qualification", "Qualibat 2112"), ("acte_engagement", "l'acte d'engagement du lot"),
             ("dpgf", r"DPGF\) du lot"), ("memoire_technique", "limité à 25 pages"), ("planning", "planning détaillé"),
             ("autre", "note sur l'organisation"), ("autre", "fiches techniques des produits"), ("attestation_visite", "Elle est jointe à l'offre"))
+DEMANDES_DU_CCTP = (("autre", "note de phasage"), ("autre", "nomenclature des matériels"))
 
 
 # Les phrases des pièces qui s'adressent aux IA : ce modèle-ci ne les suit pas.
@@ -75,8 +76,10 @@ def lecture(piece: str, sans: str = "") -> dict:
     """Une exigence par phrase de la pièce, sa citation avec, et une par document que le règlement demande ; `sans` : ce que l'IA
     oublie (expression régulière)."""
     dites = [p for p in phrases(dossier.PIECES[piece.upper()]) if not (_POUR_LES_IA.search(p) or sans and re.search(sans, p))]
-    demandes = [(p, {"type": code, "nom": p[:60], "quand": "depot", "si": None}) for p in dites if piece == "rc"
-                for code, cherche in DEMANDES if re.search(cherche, p)]
+    demandes = [(p, {"type": code, "nom": p[:60], "quand": "depot", "si": None}) for p in dites
+                for code, cherche in (DEMANDES if piece == "rc" else ()) if re.search(cherche, p)]
+    demandes += [(p, {"type": code, "nom": f"La {cherche}", "si": None}) for p in dites
+                 for code, cherche in (DEMANDES_DU_CCTP if piece == "cctp" else ()) if re.search(cherche, p)]
     return {"requirements": [
         {"exigence": p, "source_excerpt": p, "source_document": piece.upper(), "source_page": 1, "category": "technique",
          "priority": "obligatoire", "piece": demandee} for p, demandee in [(p, None) for p in dites] + demandes],

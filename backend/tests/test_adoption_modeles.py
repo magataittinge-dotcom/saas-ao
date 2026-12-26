@@ -466,7 +466,7 @@ def test_sans_confirmation_aucun_appel_payant(commande, reponse):
 def test_examiner_la_version_en_service_la_note_seule(commande):
     code, texte = commande("--examiner", HAIKU, "--oui")
     assert code == 0 and commande.ia.joues(HAIKU) == EPREUVES_HAIKU and "les repasse à côté" not in texte
-    assert "- la lecture du CCTP : 86 points sur 86\n" in texte and len(commande.ia.appels) == len(EPREUVES_HAIKU)
+    assert "- la lecture du CCTP : 88 points sur 88\n" in texte and len(commande.ia.appels) == len(EPREUVES_HAIKU)
 
 
 def test_examiner_un_modele_d_une_autre_famille_sur_les_etapes_d_une_famille(commande, prix):

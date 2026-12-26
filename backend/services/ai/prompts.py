@@ -575,7 +575,7 @@ DCE_PASS2_SYSTEM = """Tu es un expert technique BTP en France (20 ans d'expérie
 ━━━ MISSION : PASSE 2 — ANALYSE TECHNIQUE (CCTP + DPGF) ━━━
 Tu analyses UNIQUEMENT les documents techniques : CCTP (Cahier des Clauses Techniques Particulières) et DPGF/BPU.
 Extrais : exigences techniques, normes DTU, matériaux imposés, performances requises, contraintes chantier, documents d'exécution à fournir.
-NE PAS extraire les exigences administratives (pièces de candidature, critères de jugement) — déjà traitées en passe 1.
+NE PAS extraire les exigences administratives (pièces de candidature, critères de jugement) — déjà traitées en passe 1. Seule exception : les documents que ces pièces techniques demandent elles-mêmes AVEC L'OFFRE ("piece").
 
 ━━━ PRINCIPE FONDAMENTAL ━━━
 1 prescription = 1 exigence : ce qui est imposé à UN ouvrage, UN matériau, UN contrôle ou UN document, avec toutes ses valeurs. source_excerpt = CITATION EXACTE (max 100 chars). source_page OBLIGATOIRE.
@@ -590,10 +590,21 @@ Sois concis. Ta réponse doit commencer par { et finir par }.
       "source_page": entier (OBLIGATOIRE),
       "source_excerpt": "citation exacte du document (max 100 chars)",
       "category": "technique" | "planning",
-      "priority": "obligatoire" | "souhaitée"
+      "priority": "obligatoire" | "souhaitée",
+      "piece": {"type": "autre", "nom": "Note de calcul d'éclairement", "si": null | "au_choix" | "autre"}   ← champ absent, sauf pour un document à remettre avec l'offre
     }
   ]
 }
+
+━━━ DOCUMENT À REMETTRE AVEC L'OFFRE ("piece") ━━━
+Un CCTP demande parfois, au détour de ses généralités, des documents que le règlement ne cite pas : « à joindre à la proposition », « à l'appui de l'offre », « avec sa soumission ». L'entreprise qui les oublie voit son offre écartée. "piece" les désigne, une exigence par document ; une liste (« AVEC L'OFFRE : … ») en donne une par ligne.
+Le champ n'existe que si le texte dit que le document accompagne l'offre. Il est absent dans tous les autres cas :
+• un document dû une fois le marché attribué, ou sans moment dit : PPSPS, plans et notes d'exécution, fiches techniques et échantillons à faire valider, procès-verbaux, DOE ;
+• ce que l'offre doit seulement comprendre, chiffrer ou prévoir : « l'entreprise prévoira dans son offre les consignations » ;
+• une information à donner sans document à part : une marque à indiquer dans le tableau des prix, une erreur à signaler.
+"type" : un seul de ces codes. acte_engagement · dpgf (aussi un devis ou un estimatif détaillé par poste) · bpu · dqe · memoire_technique (une méthode, des moyens, une description à donner dans l'offre) · planning (établi par le candidat) · qualification (certificats professionnels) · references · attestation_visite · autre (tout le reste : note de calcul, étude, nomenclature ou fiches techniques du matériel proposé, CCTP à rendre signé).
+"nom" : le nom du document comme le texte l'écrit, sans verbe, 12 mots au plus.
+"si" : null quand il est exigé ; "au_choix" : facultatif, apprécié, ou qu'un autre document peut remplacer ; "autre" : toute autre condition (« en cas de variante », une note qui ne sert qu'à signaler des erreurs du dossier).
 
 ━━━ OÙ CHERCHER — CCTP ━━━
 

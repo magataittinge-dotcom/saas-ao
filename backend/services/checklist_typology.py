@@ -318,6 +318,7 @@ class ChecklistLine:
     trame_id: Optional[str] = None      # le formulaire remis par l'acheteur (services/pieces_par_lot.py)
     quand: Optional[str] = None         # comme dans `Classification`
     si: Optional[str] = None
+    demandee_par: frozenset[str] = frozenset()      # toutes les pièces qui la demandent
 
     @property
     def rang(self) -> tuple[bool, bool, bool]:
@@ -385,6 +386,7 @@ def plan_checklist(rows) -> ChecklistPlan:
             source_exigence_id=getattr(r, "id", None) if excerpt else None,
             source_document=getattr(r, "source_document", None) if excerpt else None,
             source_page=getattr(r, "source_page", None) if excerpt else None,
+            demandee_par=frozenset({getattr(r, "source_document", None) or ""}),
         )
         cle = _cle(lue)
         # Une pièce par lot identique à une commune est absorbée (pas de doublon).
@@ -433,6 +435,7 @@ def _nom_seul(nom: str) -> str:
 def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     """La même pièce, demandée encore : la ligne garde la demande la plus forte et le passage qui la porte."""
     ligne.merged_count += autre.merged_count
+    ligne.demandee_par |= autre.demandee_par
     if ligne.canonical_type == _QUALIFICATION:
         ligne.label = _noms_des_certificats(ligne.label, autre.label)
     elif ligne.canonical_type == _REFERENCES and ligne.label == PIECES[_REFERENCES][1]:

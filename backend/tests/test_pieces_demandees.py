@@ -113,6 +113,17 @@ def test_la_consigne_et_le_code_ont_les_memes_listes():
     assert all(f'"{condition}"' in partie for condition in CONDITIONS)
 
 
+def test_la_lecture_des_cctp_ne_releve_que_les_documents_de_l_offre():
+    """Un PPSPS ou des plans d'exécution se remettent sur le chantier : le champ n'existe que pour ce qui accompagne l'offre."""
+    partie = prompts.DCE_PASS2_SYSTEM.partition("━━━ DOCUMENT À REMETTRE AVEC L'OFFRE (\"piece\") ━━━")[2].partition("━━━")[0]
+    codes = re.findall(r"[a-z][a-z0-9_]+", re.sub(r"\(.*?\)", "", re.search(r'^"type" : un seul de ces codes\.(.*)$', partie, re.M)[1]))
+    assert set(codes) == {"acte_engagement", "dpgf", "bpu", "dqe", "memoire_technique", "planning", "qualification", "references",
+                          "attestation_visite", "autre"} <= set(CODES)
+    assert set(re.findall(r'"(\w+)" ?:', partie.partition('"si"')[2])) <= {"au_choix", "autre"} <= set(CONDITIONS)
+    assert "Il est absent dans tous les autres cas" in partie and "attribution" not in prompts.DCE_PASS2_SYSTEM
+    assert piece_lue({"type": "autre", "nom": "Note de calcul d'éclairement"})["quand"] == "depot"       # sans moment dit : avec l'offre
+
+
 def test_chaque_code_a_sa_ligne():
     assert set(CODES.values()) - {"autre"} <= set(PIECES)
 
