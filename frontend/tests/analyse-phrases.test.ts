@@ -33,13 +33,13 @@ test('sous-lots : une pièce « 01a » est lue pour le lot 01, une pièce « 01 
 test('la phrase des documents explique les 58 autres : pièces d’information et autres lots, sans abréviation', () => {
   const p = phraseDocumentsAnalyses({ analyses: 35, informations: 42, autresLots: 16 })
   assert.equal(p.principale, '35 documents analysés sur\u00a093')
-  assert.equal(p.detail, 'Les 58 autres documents ne servent pas à ce lot : 42 sont des pièces d’information (plans, diagnostics…) et 16 concernent d’autres lots.')
+  assert.equal(p.detail, 'Les 58 autres documents n’ont pas été analysés pour ce lot : 42 sont des pièces d’information (plans, diagnostics…) et 16 concernent d’autres lots.')
   assert.ok(!/\bdocs?\b/.test(p.principale + p.detail))
 })
 
 test('accords et cas simples', () => {
-  assert.equal(phraseDocumentsAnalyses({ analyses: 1, informations: 1, autresLots: 0 }).detail, 'L’autre document ne sert pas à ce lot : c’est une pièce d’information (plan, diagnostic…).')
-  assert.equal(phraseDocumentsAnalyses({ analyses: 4, informations: 0, autresLots: 2 }).detail, 'Les 2 autres documents ne servent pas à ce lot : 2 concernent d’autres lots.')
+  assert.equal(phraseDocumentsAnalyses({ analyses: 1, informations: 1, autresLots: 0 }).detail, 'L’autre document n’a pas été analysé pour ce lot : c’est une pièce d’information (plan, diagnostic…).')
+  assert.equal(phraseDocumentsAnalyses({ analyses: 4, informations: 0, autresLots: 2 }).detail, 'Les 2 autres documents n’ont pas été analysés pour ce lot : 2 concernent d’autres lots.')
   assert.equal(phraseDocumentsAnalyses({ analyses: 1, informations: 0, autresLots: 1 }).principale, '1 document analysé sur\u00a02')
   assert.equal(phraseDocumentsAnalyses({ analyses: 5, informations: 0, autresLots: 0 }).detail, '')
 })
