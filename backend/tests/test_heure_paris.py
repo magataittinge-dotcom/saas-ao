@@ -55,6 +55,14 @@ def test_le_jour_et_le_debut_du_mois(a):
     assert heure_paris.jour_a_paris(datetime(2026, 12, 23, 22, 30)) == date(2026, 12, 23)
 
 
+def test_les_jours_feries():
+    """Les mêmes que l'écran (`lib/joursOuvres.ts`)."""
+    assert [heure_paris._paques(an) for an in (2024, 2026, 2027, 2038, 2100)] == [
+        date(2024, 3, 31), date(2026, 4, 5), date(2027, 3, 28), date(2038, 4, 25), date(2100, 3, 28)]
+    fermes = {j for i in range(365) if (j := date(2026, 1, 1) + timedelta(days=i)).weekday() < 5 and not heure_paris.ouvre(j)}
+    assert fermes == {date(2026, m, j) for m, j in ((1, 1), (4, 6), (5, 1), (5, 8), (5, 14), (5, 25), (7, 14), (11, 11), (12, 25))}
+
+
 def test_les_jours_qui_restent(a):
     from services.retroplanning import build_retroplanning
     from services.synorix_score import build_score

@@ -48,16 +48,23 @@ def test_full_timeline_ordered():
     assert dates == sorted(dates)
 
 
-def test_depot_recommande_is_deadline_minus_24h():
+@pytest.mark.parametrize("remise, depot_le", [
+    ("2027-01-14", "2027-01-13"),        # un jeudi : la veille
+    ("2027-01-11", "2027-01-08"),        # un lundi (vu sur un vrai marché : « dimanche 10 janvier ») : le vendredi
+    ("2027-01-04", "2026-12-31"),        # après le jour de l'an
+    ("2027-03-30", "2027-03-26"),        # le mardi qui suit Pâques
+    ("2027-05-07", "2027-05-05"),        # le lendemain de l'Ascension
+])
+def test_depot_recommande_le_jour_ouvre_d_avant(remise, depot_le):
     from services.retroplanning import build_retroplanning
 
-    steps = build_retroplanning(_cf(remise=FUTURE, heure="12h00"))
+    steps = build_retroplanning(_cf(remise=remise, heure="12h00"))
     depot = next(s for s in steps if s["id"] == "depot_recommande")
     deadline = next(s for s in steps if s["id"] == "deadline")
-    assert depot["date"] == (date.fromisoformat(FUTURE) - timedelta(days=1)).isoformat()
+    assert depot["date"] == depot_le
     assert "recommand" in depot["label"].lower()
     assert "saturent" in (depot["note"] or "")
-    assert deadline["date"] == FUTURE
+    assert deadline["date"] == remise
     assert deadline["heure"] == "12h00"
 
 
