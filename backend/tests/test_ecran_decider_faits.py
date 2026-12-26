@@ -331,6 +331,17 @@ def test_la_plus_stricte_l_emporte_et_donne_la_source():
     assert melees["explication"] == "Qualification exigée, pas encore dans votre coffre-fort : Qualibat 2112."
 
 
+def test_une_qualification_imposee_ne_cache_pas_celle_qui_se_remplace():
+    """Lot Électricité d'un vrai dossier : l'amiante du CCTP faisait taire la Qualifelec du règlement."""
+    amiante, qualifelec = _exigence("Intervenir selon les procédures de la sous-section 4."), _exigence("Justifier de la qualification Qualifelec MGTI ET ou de références.")
+    point = _point("qualifications", qualifelec, amiante)
+    assert point["statut"] == "ko" and point["source"]["excerpt"].endswith("sous-section 4.")
+    assert point["explication"] == ("Qualification exigée, pas encore dans votre coffre-fort : Amiante SS4. Qualification demandée, ou un équivalent (références, "
+                                    "autre justificatif) : Qualifelec MGTI ET. Pas encore dans votre coffre-fort.")
+    reste = _point("qualifications", qualifelec, amiante, coffre=("amiante_ss4 attestation.pdf",))
+    assert reste["statut"] == "warning" and reste["explication"].startswith("Qualification demandée, ou un équivalent")
+
+
 def test_ce_qu_un_sous_traitant_remettrait_n_est_pas_exige_de_l_entreprise():
     for si in ("sous_traitance", "groupement", "capacites_tiers"):
         assert _point("qualifications", _exigence("Certificat Qualibat du sous-traitant.", si))["statut"] == "ok"

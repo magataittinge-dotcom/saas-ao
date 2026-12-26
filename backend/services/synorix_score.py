@@ -21,6 +21,7 @@ import unicodedata
 from datetime import date
 from typing import List, Optional
 
+from services.accords import mot
 from services.equipe_dossier import codes_non_ecrits, habilitations_citees, nom_du_certificat
 from services.heure_paris import aujourdhui
 from services.mots_cles import motif
@@ -206,42 +207,19 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
         else:
             ok_quals.append(nom)
 
-    def _source(cites: list) -> Optional[dict]:
-        return _source_of(next(req for qual, req in required.items() if noms[qual] == cites[0]))
-
-    if missing:
-        return _comp(
-            "qualifications", label, "ko",
-            f"{'Qualifications exigées' if len(missing) > 1 else 'Qualification exigée'}, pas encore dans votre "
-            f"coffre-fort : {', '.join(missing)}.",
-            _source(missing), profil=True,
-        )
-    if replaceable:
-        return _comp(
-            "qualifications", label, "warning",
-            f"{'Qualifications demandées' if len(replaceable) > 1 else 'Qualification demandée'}, ou un équivalent (références, autre "
-            f"justificatif) : {', '.join(replaceable)}. Pas encore dans votre coffre-fort.",
-            _source(replaceable), profil=True,
-        )
-    if warning_quals:
-        return _comp(
-            "qualifications", label, "warning",
-            f"{'Qualifications' if len(warning_quals) > 1 else 'Qualification'} à renouveler ou à vérifier : {', '.join(warning_quals)} — "
-            "mettez le justificatif à jour avant le dépôt.",
-            _source(warning_quals), profil=True,
-        )
-    if code_a_voir:
-        return _comp(
-            "qualifications", label, "warning",
-            f"{'Qualifications demandées' if len(code_a_voir) > 1 else 'Qualification demandée'} : {', '.join(code_a_voir)}. Vérifiez que le certificat "
-            "de votre coffre-fort porte bien ce code.",
-            _source(code_a_voir), profil=True,
-        )
-    return _comp(
-        "qualifications", label, "ok",
-        f"Toutes les qualifications demandées sont dans votre coffre-fort : {', '.join(ok_quals)}.",
-        _source(ok_quals), profil=True,
-    )
+    # Tout ce qui reste à regarder, le plus grave d'abord : une qualification imposée ne cache pas celle que l'acheteur accepte de remplacer.
+    dits = [(cites, phrase) for cites, phrase in (
+        (missing, f"{mot(len(missing), 'Qualification exigée', 'Qualifications exigées')}, pas encore dans votre coffre-fort : {', '.join(missing)}."),
+        (replaceable, f"{mot(len(replaceable), 'Qualification demandée', 'Qualifications demandées')}, ou un équivalent (références, autre "
+                      f"justificatif) : {', '.join(replaceable)}. Pas encore dans votre coffre-fort."),
+        (warning_quals, f"{mot(len(warning_quals), 'Qualification', 'Qualifications')} à renouveler ou à vérifier : {', '.join(warning_quals)} — "
+                        "mettez le justificatif à jour avant le dépôt."),
+        (code_a_voir, f"{mot(len(code_a_voir), 'Qualification demandée', 'Qualifications demandées')} : {', '.join(code_a_voir)}. Vérifiez que le "
+                      "certificat de votre coffre-fort porte bien ce code."),
+    ) if cites] or [(ok_quals, f"Toutes les qualifications demandées sont dans votre coffre-fort : {', '.join(ok_quals)}.")]
+    premiere = next(req for qual, req in required.items() if noms[qual] == dits[0][0][0])
+    return _comp("qualifications", label, "ko" if missing else "ok" if dits[0][0] is ok_quals else "warning",
+                 " ".join(phrase for _, phrase in dits), _source_of(premiere), profil=True)
 
 
 def _eval_delai(critical_fields, today: Optional[date]) -> dict:
