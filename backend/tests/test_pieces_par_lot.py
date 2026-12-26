@@ -161,6 +161,8 @@ def _plan(*trames, type_="dpgf", demande=True, lot="lot1", lots=("lot1",), lots_
     (["DPGF lot 1.pdf", "DPGF lot 1.xlsx"], ["DPGF lot 1.xlsx"]),                   # le même, en Excel et en PDF
     (["DPGF Lot 1.xls", "2026-12 DPGF Lot 01.pdf"], ["DPGF Lot 1.xls"]),
     (["DPGF.pdf", "DPGF lot 1 Gros œuvre.xlsx"], ["DPGF lot 1 Gros œuvre.xlsx"]),
+    (["CDPGF LOT 01 - VRD.xls", "DPGF LOT 01 - VRD.pdf"], ["CDPGF LOT 01 - VRD.xls"]),       # « CDPGF » : le cadre de la DPGF
+    (["Cadre DPGF lot 1.pdf", "CDPGF lot 1.xlsx"], ["CDPGF lot 1.xlsx"]),
     (["DPGF lot 1 bâtiment B.xlsx", "DPGF lot 1 bâtiment A.pdf", "DPGF lot 1 bâtiment B.pdf"],
      ["DPGF lot 1 bâtiment A.pdf", "DPGF lot 1 bâtiment B.xlsx"]),                  # deux bâtiments, deux tableaux
     (["DPGF lot 1 tranche 10.xlsx", "DPGF lot 1 tranche 2.xlsx"], ["DPGF lot 1 tranche 2.xlsx", "DPGF lot 1 tranche 10.xlsx"]),

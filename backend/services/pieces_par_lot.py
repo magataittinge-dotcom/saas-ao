@@ -106,7 +106,8 @@ def _format(trame) -> int:
 
 
 def _mots(trame) -> frozenset[str]:
-    mots = re.findall(r"[a-z]+|\d+", mots_du_nom(PurePath(trame.file_name).stem))
+    """« CDPGF » est le cadre de la DPGF : « CDPGF lot 1.xls » et « DPGF lot 1.pdf » sont le même tableau."""
+    mots = re.findall(r"[a-z]+|\d+", re.sub(r"\bc(?=(?:dpgf|bpu|dqe)\b)", "cadre ", mots_du_nom(PurePath(trame.file_name).stem)))
     return frozenset(m.lstrip("0") or "0" for m in mots) or frozenset([trame.file_name])
 
 
