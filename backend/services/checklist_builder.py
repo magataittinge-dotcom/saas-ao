@@ -269,7 +269,7 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
 
     La phrase est là pour être lue par le client. Ce que l'extrait demande (signature, condition, moment) reste ce qu'il en dit :
     si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seuls y ajoutent la colonne
-    « Signature » du règlement, parce qu'elle répond pour cette pièce, et la phrase qui veut signée toute sa liste."""
+    « Signature » du règlement, parce qu'elle répond pour cette pièce, et la phrase qui veut signés toute sa liste ou tout le pli."""
     if not lecteurs or not line.source_excerpt or not line.source_document:
         return
     from services.ancres_projet import trouver_piece
@@ -284,7 +284,9 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
         item.source_in_rc += f" (signature : {signature})"
     elif _demande(item) != demande:
         item.source_in_rc = extrait
-    if not signature and (voulue := lecteur.signature_d_ensemble(line.source_excerpt)) and peut_se_signer(item.document_type_required):
+    voulue = not signature and peut_se_signer(item.document_type_required) and (
+        lecteur.signature_d_ensemble(line.source_excerpt) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
+    if voulue:
         item.source_in_rc = f"{item.source_in_rc} (« {abreger(voulue.rstrip(' .:'), _DEMANDE_MAX)} », signature : oui)"
     if item.document_type_required == CAHIER:
         item.status = statut_sans_depot(item)
