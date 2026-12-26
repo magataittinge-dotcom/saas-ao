@@ -310,11 +310,15 @@ export default function StepMemoire({ project }: Props) {
   const isRunning = isGenerating || running || project.processing_status === 'generating'
   const refaitUnePartie = envoiRefaire || (project.processing_detail ?? '').startsWith('refaire:')
 
-  const finRedaction = () => {
-    setRunning(false)
+  /** Le serveur a écrit dans le mémoire : son texte remplace celui que l'écran gardait. */
+  const relireLeMemoire = () => {
     setEditedContent(null)
     queryClient.invalidateQueries({ queryKey: ['memoire', project.id] })
     queryClient.invalidateQueries({ queryKey: ['export-detail', project.id] })
+  }
+  const finRedaction = () => {
+    setRunning(false)
+    relireLeMemoire()
     queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
   }
   const memoireSse = useProgressStream(project.id, {
@@ -528,7 +532,7 @@ export default function StepMemoire({ project }: Props) {
         )}
         actionsSecondaires={
           <>
-            <RelectureMemoire projectId={project.id} lot={params.lot} />
+            <RelectureMemoire projectId={project.id} lot={params.lot} onRempli={relireLeMemoire} />
             <Bouton variante="secondaire" onClick={() => setShowEditor(true)}>
               <Pencil aria-hidden /> Modifier le texte
             </Bouton>
@@ -571,7 +575,7 @@ export default function StepMemoire({ project }: Props) {
               <div className="xl:hidden">
                 <SommaireMemoire repliable {...sommaireProps} />
               </div>
-              <DocumentView content={displayContent} project={project} docRef={docRef} onRefaire={setARefaire} refaireDesactive={isRunning} etats={etats} onEtat={(c, e) => definirEtat({ ...c, etat: e })} />
+              <DocumentView content={displayContent} project={project} titre={memoire?.titre} docRef={docRef} onRefaire={setARefaire} refaireDesactive={isRunning} etats={etats} onEtat={(c, e) => definirEtat({ ...c, etat: e })} />
               {/* A14 — sous 1 024 px, les contrôles du texte passent sous le document, repliés */}
               <ControlesTexte repliable className="lg:hidden" {...controlesProps} />
             </div>

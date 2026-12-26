@@ -25,10 +25,12 @@ function TitrePartie({ children, gestes }: { children: ReactNode; gestes?: React
  * et « Refaire cette partie ».
  */
 export function DocumentView({
-  content, project, docRef, onRefaire, refaireDesactive = false, etats, onEtat,
+  content, project, titre, docRef, onRefaire, refaireDesactive = false, etats, onEtat,
 }: {
   content: MemoireContent
   project: Project
+  /** Le titre du marché (MemoireTechnique.titre) ; à défaut, le nom de l'AO. */
+  titre?: string | null
   docRef: MutableRefObject<HTMLDivElement | null>
   /** E2 — « Refaire cette partie » : absent, aucun bouton (aperçus, tests). */
   onRefaire?: (cible: CibleRefaire) => void
@@ -84,8 +86,8 @@ export function DocumentView({
       {/* 38rem moins les marges : 528 px de texte, soit 72 caractères environ en Newsreader 17 px (mesuré : 87 à 44rem) */}
       <div className="mx-auto w-full max-w-[38rem] space-y-12 px-5 py-8 sm:px-10 sm:py-12">
         <header className="border-b border-bord-2 pb-6">
-          <p className="font-memoire text-xl font-semibold text-fg">Mémoire justificatif</p>
-          <p className="mt-1 text-sm text-fg-2">{project.name}</p>
+          <p className="font-memoire text-xl font-semibold text-fg">Mémoire technique</p>
+          <p className="mt-1 text-sm text-fg-2">{titre || project.name}</p>
         </header>
 
         <section id="preambule">

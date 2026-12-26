@@ -97,16 +97,16 @@ def test_pieces_techniques_citees_ou_a_citer():
 
 # ── 3. À compléter ────────────────────────────────────────────────────────────
 
-def test_a_completer_compte_par_section_comme_l_export():
+def test_a_completer_compte_comme_l_export():
     from services.docx_exporter import compter_passages_a_completer
 
     c = memoire(historique="Fondée en [À COMPLÉTER : année de création]. Gérant : [À COMPLÉTER : nom].",
                 securite="RAS [A COMPLETER]")
     c["preambule"] = "Texte sans trou."
     r = relire_memoire(c)
-    assert [(l["ancre"], l["nombre"]) for l in r.lignes] == [("sec-historique", 2), ("sec-securite", 1)]
+    assert [(l["texte"], l["ancre"], l["nombre"]) for l in r.lignes] == [
+        ("Année de création", "sec-historique", 1), ("Nom", "sec-historique", 1), ("1 passage", "sec-securite", 1)]
     assert all(l["libelle"] == A_COMPLETER for l in r.lignes)
-    assert "année de création" in r.lignes[0]["texte"]
     assert sum(l["nombre"] for l in r.lignes) == compter_passages_a_completer(c)
 
 

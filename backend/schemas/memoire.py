@@ -108,6 +108,18 @@ class MemoireUpdateRequest(BaseModel):
         return v
 
 
+class Information(BaseModel):
+    """Une réponse à ce que le mémoire demande : « suppléant du chef de chantier » → « Paul Durand »."""
+    model_config = {"extra": "forbid"}
+    information: str = Field(min_length=1, max_length=300)
+    texte: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class InformationsRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    reponses: List[Information] = Field(min_length=1, max_length=100)
+
+
 class EtatSectionRequest(BaseModel):
     """E3 — l'état d'une partie, choisi par le patron : « Rédigée » ou « À refaire ». Rien d'autre."""
     model_config = {"extra": "forbid"}
@@ -158,5 +170,6 @@ class MemoireResponse(BaseModel):
     variables: Optional[Any]
     is_reference_template: bool
     docx_export_url: Optional[str]
+    titre: Optional[str] = None    # celui de la page de garde ; GET seulement
 
     model_config = {"from_attributes": True}

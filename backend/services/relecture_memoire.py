@@ -10,8 +10,9 @@ sous-critères du règlement de consultation, pièces de la checklist, liste des
      de la checklist dont le type est un contenu de l'offre technique (planning, organigramme, références de
      travaux, effectifs) doivent apparaître par leur mot dans le mémoire. Les attestations et formulaires
      administratifs (Kbis, URSSAF, DC1…) n'ont pas à y être cités.
-  3. « À compléter » : les passages « [À COMPLÉTER : …] » restants, comptés par section, avec la MÊME règle que
-     l'export Word (``docx_exporter``), plus la raison sociale de la page de garde quand elle est inconnue.
+  3. « À compléter » : les informations que les passages « [À COMPLÉTER : …] » restants attendent, chacune une fois avec le nombre
+     de ses passages (MÊME règle que l'export Word, ``docx_exporter``), plus la raison sociale de la page de garde quand elle est
+     inconnue. Une information nommée se donne depuis la relecture (``informations_memoire``).
   4. « Hors liste autorisée » : les DTU cités qui ne sont pas dans la liste du lot (``dtu_autorises.regle_dtu``).
   5. « À resserrer » : la longueur dépasse la limite de pages du dossier (``limite_pages``). Sans limite lue, la
      ligne n'apparaît pas : rien n'est inventé.
@@ -25,8 +26,9 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
+from services.accords import accord
 from services.ai.dtu_autorises import trouver_dtu
-from services.docx_exporter import _A_COMPLETER_RE
+from services.informations_memoire import attendues
 from services.passages_memoire import Memoire, Section, mots_du_sujet, noms_des_sections, sections_du_memoire
 
 A_COUVRIR = "À couvrir"
@@ -135,16 +137,13 @@ def _controle_pieces(sections: list[Section], pieces: Iterable[dict], ancres: It
 
 def _controle_a_completer(sections: list[Section], raison_sociale_vide: bool) -> list[dict]:
     lignes: list[dict] = []
-    for s in sections:
-        trouves = [" ".join((m.group(1) or "").split()) for m in _A_COMPLETER_RE.finditer(s.texte)]
-        if not trouves:
-            continue
-        libelles = [t for t in trouves if t]
-        texte = f"{len(trouves)} passage{'s' if len(trouves) > 1 else ''}"
-        if libelles:
-            texte += " : " + " ; ".join(libelles[:3]) + (" …" if len(libelles) > 3 else "")
-        ligne = _ligne("a_completer", A_COMPLETER, texte, s.ancre, None)
-        ligne["nombre"] = len(trouves)
+    for info in attendues(sections):
+        texte = info.libelle[:1].upper() + info.libelle[1:] or accord(info.nombre, "passage", "passages")
+        ligne = _ligne("a_completer", A_COMPLETER, texte, info.ancres[0], None)
+        ligne["nombre"] = info.nombre
+        if info.libelle:
+            ligne["information"] = info.libelle
+            ligne["places"] = [{"ancre": a} for a in info.ancres]      # nommées par `relire_memoire`
         lignes.append(ligne)
     if raison_sociale_vide:
         # Même règle que l'export : la page de garde porte un passage de plus, compté.
@@ -223,5 +222,6 @@ def relire_memoire(
         + _controle_longueur(depassement, source_limite)
     )
     for ligne in lignes:
-        ligne["section"] = noms.get(ligne["ancre"])
+        for place in (ligne, *ligne.get("places", ())):
+            place["section"] = noms.get(place["ancre"])
     return Relecture(lignes)

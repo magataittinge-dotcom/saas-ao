@@ -11,6 +11,7 @@ import type { ReponseRelecture } from '@/lib/relectureMemoire'
 import { lire, sansCommentaires } from './outils/sources'
 
 const RIEN = () => {}
+const SAISIE = { reponses: {}, onChange: RIEN, onReporter: RIEN, enCours: false, erreur: null }
 const DONNEES: ReponseRelecture = {
   nombre: 2, message: null, pages: 12, pages_comptees: 12, limite_pages: null, depassement: null,
   lignes: [
@@ -19,13 +20,13 @@ const DONNEES: ReponseRelecture = {
   ],
 }
 const rendre = (onProposer?: () => void) => renderToStaticMarkup(
-  <MemoryRouter><ListeRelecture donnees={DONNEES} onAller={RIEN} onSource={RIEN} onProposer={onProposer} /></MemoryRouter>,
+  <MemoryRouter><ListeRelecture donnees={DONNEES} saisie={SAISIE} onAller={RIEN} onSource={RIEN} onProposer={onProposer} /></MemoryRouter>,
 )
 
 test('éteinte : aucun bouton, la liste est celle d’aujourd’hui au caractère près', () => {
   const sans = rendre()
   assert.doesNotMatch(sans, /Proposer un paragraphe/)
-  assert.equal(sans, renderToStaticMarkup(<MemoryRouter><ListeRelecture donnees={DONNEES} onAller={RIEN} onSource={RIEN} /></MemoryRouter>))
+  assert.equal(sans, renderToStaticMarkup(<MemoryRouter><ListeRelecture donnees={DONNEES} saisie={SAISIE} onAller={RIEN} onSource={RIEN} /></MemoryRouter>))
 })
 
 test('allumée : « Proposer un paragraphe » sur les seules lignes « À couvrir »', () => {

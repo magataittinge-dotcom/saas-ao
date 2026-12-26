@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import threading
 from datetime import datetime
@@ -23,7 +24,7 @@ from models.memoire_template import MemoireTemplate
 from models.qualification import Qualification
 from schemas.memoire import (
     MemoireGenerateRequest, MemoireUpdateRequest, MemoireResponse,
-    PassageRewriteRequest, EtatSectionRequest,
+    PassageRewriteRequest, EtatSectionRequest, InformationsRequest, MEMOIRE_MAX,
 )
 from routers.auth import get_auth_user
 from services import budget_ia, corps_metier, planning_acheteur
@@ -31,10 +32,12 @@ from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA
 from services.ai.memoire_entreprise import effectifs_dits
 from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
-from services.docx_exporter import CARTE, build_memoire_docx, dessins_poses
+from services.docx_exporter import CARTE, build_memoire_docx, dessins_poses, titre_du_marche
 from services.exigences import exigences_pour_memoire
 from services.export_naming import nom_de_la_reponse
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
+from services.informations_memoire import INFORMATIONS, avec_les_reponses, reporter
+from services.informations_memoire import cle as cle_information
 from services.limite_pages import depassement
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
@@ -76,7 +79,16 @@ def get_memoire(
     if not memoire:
         # R31 : « pas encore de mémoire » est un état normal, pas une erreur : 204, la console du navigateur reste muette.
         return Response(status_code=204)
-    return memoire
+    reponse = MemoireResponse.model_validate(memoire)
+    reponse.titre = _titre(project, memoire.lot)
+    return reponse
+
+
+def _titre(project: Project, lot: str | None) -> str:
+    """Le titre que l'acheteur reconnaît : le même à l'écran, sur la page de garde du Word et pour la rédaction. « DCE_Neuvic » est le
+    nom du ZIP déposé, pas celui du marché."""
+    objet = project.infos_marche.get("objet") if isinstance(project.infos_marche, dict) else None
+    return titre_du_marche(objet, nom_du_lot(project, lot), project.name)
 
 
 @router.get("/{project_id}/memoire/criteres")
@@ -390,7 +402,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         "references": refs, "qualifications": qualifications, "compliance_items": compliance_items,
         "reference_template_text": ref_template_text, "reglementaire_block": reglementaire_block,
         "snap": {
-            "name": project.name,
+            "titre": _titre(project, lot),
             "maitre_ouvrage": project.maitre_ouvrage or "",
             "selected_lot": lot or None,
             "selected_lot_name": nom_du_lot(project, lot) or "",
@@ -422,7 +434,7 @@ def _arguments_generateur(ctx: dict, ouvrages_dpgf: str | None) -> dict:
         memoire_config=ctx["memoire_config"],
         qualifications=ctx["qualifications"],
         materiel_ecarte=ctx["materiel_ecarte"],
-        project_name=snap["name"],
+        project_name=snap["titre"],
         maitre_ouvrage=snap["maitre_ouvrage"],
         selected_lot_name=snap["selected_lot_name"],
         all_docs=ctx["docs"],
@@ -472,6 +484,7 @@ def _run_memoire_job_corps(
     db = SessionLocal()
     try:
         ctx = _lire_contexte_generation(db, project_id, org_id, reference_ids, lot)
+        variables = avec_les_reponses(variables, memoire_du_lot(db, db.get(Project, project_id), lot))
         longueur = _longueur_de_la_redaction(db, project_id, ctx, variables, profile_overrides)
         # B5 — tout est lu : on RENDS la connexion au pool avant le travail long (lecture du
         # tableur DPGF, puis génération, plusieurs minutes). Les objets chargés restent
@@ -508,6 +521,8 @@ def _run_memoire_job_corps(
 
         # Upsert mémoire
         existing = memoire_du_lot(db, project, lot)
+        variables = avec_les_reponses(variables, existing)
+        content, _ = reporter(content, variables.get(INFORMATIONS) or {})
         if existing:
             existing.content_json = content
             existing.version += 1
@@ -593,6 +608,32 @@ def _memoire_de_la_partie(db, project, lot: str | None, part: str, cle: str, *, 
 
 
 CLE_ETATS = "_etat_sections"   # {"partie_b.dechets": "a_refaire"} : seules les parties « À refaire » y figurent
+
+
+@router.post("/{project_id}/memoire/informations")
+def donner_des_informations(
+    project_id: str,
+    payload: InformationsRequest,
+    lot: LotAffiche = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Ce que le mémoire attendait de l'entreprise, donné une fois : chaque réponse prend la place de tous les passages
+    « [À COMPLÉTER : …] » qui la demandaient, sans IA. Gardée avec le mémoire : une partie refaite la reprend."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    memoire = memoire_du_lot(db, project, lot, verrouille=True)
+    if not memoire or not isinstance(memoire.content_json, dict):
+        raise HTTPException(status_code=404, detail="Mémoire introuvable")
+    reponses = {r.information: r.texte for r in payload.reponses}
+    contenu, passages = reporter(memoire.content_json, reponses)
+    attendues = {information: texte for information, texte in reponses.items() if cle_information(information) in passages}
+    if len(json.dumps(contenu, ensure_ascii=False)) > MEMOIRE_MAX:
+        raise HTTPException(status_code=422, detail="Avec ces réponses, le mémoire dépasse un million de caractères.")
+    memoire.content_json = contenu
+    memoire.variables = {**(memoire.variables or {}),
+                         INFORMATIONS: {**((memoire.variables or {}).get(INFORMATIONS) or {}), **attendues}}
+    db.commit()
+    return {"informations": len(passages), "passages": passages.total()}
 
 
 @router.put("/{project_id}/memoire/sections/{part}/{cle}/etat")
@@ -779,7 +820,8 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
             contenu[CLE_ETATS] = etats
         else:
             contenu.pop(CLE_ETATS, None)
-        memoire.content_json = contenu
+        stockees = avec_les_reponses(stockees, memoire)
+        memoire.content_json, _ = reporter(contenu, stockees.get(INFORMATIONS) or {})
         memoire.variables = _variables_stockees(stockees, ctx)      # le tableau des références du Word suit ce qui vient d'être écrit
         project.processing_status = "ready"
         project.processing_detail = ""

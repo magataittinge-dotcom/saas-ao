@@ -11,7 +11,8 @@ import type { MemoireContent, Project } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
 
 const RIEN = () => {}
-const rendre = (d: ReponseRelecture) => renderToStaticMarkup(<MemoryRouter><ListeRelecture donnees={d} onAller={RIEN} onSource={RIEN} /></MemoryRouter>)
+const SAISIE = { reponses: {}, onChange: RIEN, onReporter: RIEN, enCours: false, erreur: null }
+const rendre = (d: ReponseRelecture) => renderToStaticMarkup(<MemoryRouter><ListeRelecture donnees={d} saisie={SAISIE} onAller={RIEN} onSource={RIEN} /></MemoryRouter>)
 
 const DONNEES: ReponseRelecture = {
   nombre: 3, message: null, pages: 12, pages_comptees: 12, limite_pages: null, depassement: null,
@@ -80,7 +81,7 @@ test('les ancres du serveur sont celles de l’écran du mémoire (sec-<clé> et
 test('l’écran du mémoire n’ajoute que le bouton', () => {
   const ecran = sansCommentaires(lire('src/routes/project/StepMemoire.tsx'))
   assert.match(ecran, /import RelectureMemoire from '@\/components\/memoire\/RelectureMemoire'/)
-  assert.match(ecran, /<RelectureMemoire projectId=\{project\.id\} lot=\{params\.lot\} \/>/)
+  assert.match(ecran, /<RelectureMemoire projectId=\{project\.id\} lot=\{params\.lot\} onRempli=\{relireLeMemoire\} \/>/)
 })
 
 // ── Jury, tour 1 : une pastille par groupe, pas par ligne ; une précision répétée ne se dit qu'une fois ──

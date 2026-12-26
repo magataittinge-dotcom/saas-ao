@@ -241,3 +241,12 @@ test('un plan enregistré, validé ou changé fait relire les références coch�
   assert.equal(plan.match(/relireAilleurs\(\)/g)?.length, 2)
   assert.match(plan, /const lire = useCallback\([^)]*\) => \{\s*relireAilleurs\(\)/)
 })
+
+test('la feuille porte le titre de la page de garde ; à défaut, le nom de l’AO', () => {
+  const feuille = (titre?: string | null) => renderToStaticMarkup(
+    <DocumentView content={CONTENU} project={{ name: 'DCE test' } as Project} titre={titre} docRef={{ current: null }} />)
+  const avec = feuille('Réfection de la voirie du bourg')
+  assert.match(avec, /Mémoire technique<\/p><p[^>]*>Réfection de la voirie du bourg<\/p>/)
+  assert.doesNotMatch(avec, /DCE test/)
+  assert.match(feuille(null), /Mémoire technique<\/p><p[^>]*>DCE test<\/p>/)
+})

@@ -490,6 +490,8 @@ export interface MemoireTechnique {
   }
   is_reference_template: boolean
   docx_export_url?: string
+  /** Le titre du marché, celui de la page de garde du Word. */
+  titre?: string | null
 }
 
 // ─── Memoire Template ─────────────────────────────────────────────────────────
