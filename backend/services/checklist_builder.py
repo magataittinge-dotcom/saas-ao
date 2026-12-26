@@ -467,7 +467,7 @@ def _par_lot_vise(exigences: list, lots: set[str], lots_detectes) -> list:
             rendues.append(e)
             continue
         rendues += [SimpleNamespace(id=e.id, lot=lot, exigence_text=e.exigence_text, source_excerpt=e.source_excerpt,
-                                    source_document=e.source_document, source_page=e.source_page, piece=e.piece)
+                                    source_document=e.source_document, source_page=e.source_page, piece=e.piece, priority=e.priority)
                     for lot, vaut in juges.items() if vaut(e.exigence_text, e.source_excerpt)]
     return rendues
 

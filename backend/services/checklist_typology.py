@@ -289,6 +289,9 @@ def classer(exigence) -> Classification:
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
         libelle = nom[:1].upper() + nom[1:]
+        if type_ == _QUALIFICATION and moment["si"] == demandees.AU_CHOIX and getattr(exigence, "priority", None) == "obligatoire":
+            moment["si"] = None                         # « Qualibat 2181 ou équivalent, par tout moyen » : le certificat est au choix, pas la preuve
+            libelle += "" if "equivalen" in _norm(libelle) else ", ou équivalent"
         if type_ == "autre" and types_demandes(nom) is not None:
             groupe, type_ = "completer", CAHIER         # son fichier est dans le dossier (services/pieces_par_lot.py)
     elif type_ == "chiffre_affaires" and _DES_BILANS.search(_norm(piece.get("nom"))):

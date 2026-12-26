@@ -282,6 +282,16 @@ def test_le_dume_remplace_les_formulaires():
     assert _lignes(_demande("Lettre", _piece("dc1")), dume, honneur)[0][1].endswith("déclaration sur l’honneur comprise")
 
 
+def test_la_preuve_d_une_qualification_exigee_n_est_pas_facultative():
+    """« Justifier de la qualification Qualibat 2181 ou équivalent, par tout moyen », sous « minima exigés » : l'écran la disait facultative."""
+    def ligne(nom, priorite):
+        demande = _demande(f"Justifier : {nom}", _piece("qualification", nom, si="au_choix"))
+        return _lignes(SimpleNamespace(**vars(demande), priority=priorite))[0][1:]
+    assert ligne("Certificat QUALIBAT 2181 ou équivalent", "obligatoire") == ("Certificat QUALIBAT 2181 ou équivalent", "depot", None)
+    assert ligne("Qualibat 2181", "obligatoire") == ("Qualibat 2181, ou équivalent", "depot", None)
+    assert ligne("Certificats de qualification", "souhaitée") == ("Certificats de qualification", "depot", "au_choix")
+
+
 @pytest.mark.parametrize("nom, types, signe", [
     ("Cahier des clauses administratives particulières (CCAP)", ("ccap", "ccp"), False), ("Le CCTP et ses annexes", ("cctp", "ccp"), False),
     ("C.C.A.P. daté et signé", ("ccap", "ccp"), True), ("CCAP avec la mention « Lu et approuvé »", ("ccap", "ccp"), True),
