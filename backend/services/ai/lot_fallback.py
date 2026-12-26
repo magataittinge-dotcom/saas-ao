@@ -178,7 +178,7 @@ def filet_necessaire(doc_texts: Dict[str, str], lots: List[dict], announced: Opt
     strict, extraits disponibles), sans aucun appel : sert à l'écran de dépôt, qui n'appelle jamais l'IA."""
     from services.lot_detector import mentions_allotissement as _mentions
     sans_fantomes = drop_ghosts(list(lots or []), announced)
-    mentions = any(_mentions(t) for t in doc_texts.values())
+    mentions = _mentions("\n".join(doc_texts.values()))
     declenche, _ = should_trigger(sans_fantomes, announced, mentions)
     return bool(declenche and collect_lot_excerpts(doc_texts))
 
@@ -195,7 +195,7 @@ def run_fallback_if_needed(
     les lots déterministes."""
     from services.lot_detector import mentions_allotissement as _mentions
 
-    mentions = any(_mentions(t) for t in doc_texts.values())
+    mentions = _mentions("\n".join(doc_texts.values()))
     triggered, reason = should_trigger(detected, announced, mentions)
     if not triggered:
         return detected, False
