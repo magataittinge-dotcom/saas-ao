@@ -112,6 +112,25 @@ def test_un_cadre_dont_l_acheteur_a_retire_des_rubriques():
     assert [(p["numero"], p["libelle"]) for p in parties] == [("1", "Moyens humains"), ("3", "Méthodologie"), ("6", "Planning")]
 
 
+EN_TABLEAU = (
+    "CADRE DU MEMOIRE TECHNIQUE\nSon absence rend l'offre irrégulière.\nRéférence\tCritères\n2\tValeur technique (40 Points)\n"
+    "2\t1\tMoyens humains et matériels affectés au marché (15 points)\nOrganigramme de l'équipe\nNombre de personnes affectées au marché\n"
+    "2\t2\tOrganisation et gestion des interventions y compris les urgences (25 points)\nPrise en charge des commandes, devis et factures\n"
+    "Référence\tCritères\n3\tDEVELOPPEMENT DURABLE\n3\t1\tVolet environnemental (5 points)\nSeules les actions du marché sont notées\n"
+    "3\t2\tPerformance sociale (5 points)\nSeules les actions du marché sont notées\n")
+
+
+def test_un_cadre_en_tableau_qui_reprend_les_numeros_du_reglement():
+    """Un numéro par case (« 2 | 1 | Moyens humains » est le 2.1), et la première rubrique est la 2 : la 1 du règlement est le prix."""
+    valeur, durable = _listes(EN_TABLEAU, cadre=True)[0]["parties"]
+    assert [(p["numero"], p["libelle"]) for p in (valeur, durable)] == [("2", "Valeur technique"), ("3", "Développement durable")]
+    assert [(s["numero"], s["libelle"]) for s in valeur["sous"]] == [
+        ("2.1", "Moyens humains et matériels affectés au marché"), ("2.2", "Organisation et gestion des interventions y compris les urgences")]
+    assert [(s["numero"], s["libelle"]) for s in durable["sous"]] == [("3.1", "Volet environnemental"), ("3.2", "Performance sociale")]
+    assert valeur["sous"][0]["details"] == "Organigramme de l'équipe\nNombre de personnes affectées au marché"
+    assert valeur["sous"][1]["details"] == "Prise en charge des commandes, devis et factures"          # sans l'en-tête du tableau suivant
+
+
 def test_les_consignes_numerotees_en_tete_ne_sont_pas_le_cadre():
     t = ("Consignes de remplissage\n1. Décrire la méthode réellement prévue sur le chantier\n2. Joindre les fiches techniques des matériaux\n\n"
          "RUBRIQUES\n1. Moyens humains\n2. Moyens matériels\n3. Méthodologie\n4. Planning\n")

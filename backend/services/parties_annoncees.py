@@ -326,12 +326,13 @@ _VIRGULE_ARTICLE = (re.compile(rf",\s*(?:(?:et|ainsi que)\s+)?(?={_DETERMINANT})
 _VIRGULE = (re.compile(rf"[,.]\s|{_ET}"), 1)
 _FIN_DE_ZONE = re.compile(rf"[.](?=\s|$)|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[{CLASSE_PUCES}]|\d{{1,2}}[.)]|(?i:article)\s))")
 _REPONSE = re.compile(r"\W*(?:reponses?|commentaires?|observations?)\b.{0,40}$")
+_ENTETE = re.compile(r"(?:(?:n[°o]?|numeros?|references?|(?:sous[- ])?criteres?|rubriques?|themes?|points|notes?|bareme|ponderation|pages?)(?:\t|$)){2,}")
 
 
 def _champ(ligne: str) -> bool:
-    """Une ligne à remplir ou à signer, un prix : rien que le mémoire doive traiter."""
+    """Une ligne à remplir ou à signer, un en-tête de tableau, un prix : rien que le mémoire doive traiter."""
     debut = fond(ligne[:60])
-    return bool(_REPONSE.match(debut)) or _hors_memoire(ligne) and not _CONSIGNE.match(debut)
+    return bool(_REPONSE.match(debut) or _ENTETE.match(debut)) or _hors_memoire(ligne) and not _CONSIGNE.match(debut)
 
 
 def _element(titre: str, debut: int, fin: int, fin_titre: int, numero: str = "", dessous: Iterable[str] = ()) -> _Element:
@@ -451,8 +452,21 @@ def _listes_annoncees(t: Texte) -> Iterator[tuple[_Annonce, bool, list[_Element]
 # ── Le cadre de mémoire de l'acheteur ─────────────────────────────────────────
 
 def _parties_de(rubriques: Iterable[Rubrique]) -> int:
-    """Combien de rubriques du premier niveau parlent du métier."""
-    return len({fond(r.titre) for r in rubriques if r.niveau == 0 and _du_metier(r.titre) and not _hors_memoire(r.titre)})
+    """Combien de rubriques du premier niveau parlent du métier, par leur titre ou par celui d'une sous-rubrique numérotée : « Valeur
+    technique », puis « 2.1 Moyens humains »."""
+    dites, titre = set(), ""
+    for r in rubriques:
+        titre = r.titre if r.niveau == 0 else titre
+        if (r.niveau == 0 or r.niveau == 1 and r.numero) and not _hors_memoire(titre) and _du_metier(r.titre):
+            dites.add(fond(titre))
+    return len(dites)
+
+
+def _ouvre_un_groupe(lignes: list[Ligne], i: int) -> bool:
+    """« 2 Valeur technique » suivi de « 2.1 Moyens humains » : le cadre reprend les numéros du règlement et ne commence pas à 1."""
+    ouvre = next((r.ecrit for r in lignes[i].reperes if r.rang), "")
+    suivante = next((x for x in lignes[i + 1:i + 6] if x.reperes), None)
+    return ouvre.isdigit() and suivante is not None and suivante.reperes[0].ecrit == f"{ouvre}.1"
 
 
 def _titres_en_capitales(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
@@ -479,6 +493,8 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
     note, essais, puces = (0, 1), 0, set()                     # des numéros simples, à défaut « 1.1 », à défaut des puces
     for i, ligne in enumerate(lignes):
         premier = next((r for r in ligne.reperes if r.rang == 1 or r.rang is None and r.genre not in puces), None)
+        if premier is None and _ouvre_un_groupe(lignes, i):
+            premier = ligne.reperes[0]
         if premier is None or essais >= 15:
             continue
         essais += 1
