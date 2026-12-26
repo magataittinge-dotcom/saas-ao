@@ -84,6 +84,7 @@ class ChecklistItemResponse(BaseModel):
         return sans_note_regroupement(v)
 
     document_group: str = "fournir"  # fournir | completer | synorix | workflow
+    avec_l_offre: bool = False       # rangée dans 02_Offre, et non avec la candidature (routers/export.PlanZip)
     # « Jointe » : FAIT vérifié sur le plan du ZIP (routers/export._etat_piece),
     # renseigné par GET /checklist — le fichier part dans le dossier, avec son nom
     # et sa date de fin. « Prêt » demande aussi un statut conforme (rien à

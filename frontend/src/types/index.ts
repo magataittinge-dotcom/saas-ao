@@ -416,6 +416,8 @@ export interface ChecklistItem {
   signature_demandee?: boolean
   /** « Jointe » : fait vérifié par le serveur sur le plan du ZIP (nom, date de fin). */
   jointe?: boolean
+  /** Rangée avec l'offre dans le dossier à télécharger, et non avec la candidature. */
+  avec_l_offre?: boolean
   piece_nom?: string | null
   valable_jusqu_au?: string | null
   /** Le formulaire ou le tableau de prix rempli déposé sur la ligne, « À relire » compris : son nom de fichier. */

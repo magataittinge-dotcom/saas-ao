@@ -29,6 +29,7 @@ const NOMS: Record<string, string> = {
   rib: 'Relevé d’identité bancaire',
   references: 'Références de chantiers',
   chiffre_affaires: 'Chiffre d’affaires',
+  bilans: 'Bilans',
   organigramme: 'Organigramme',
   cahier: 'Cahier des clauses de l’acheteur',
 }

@@ -62,6 +62,7 @@ class Classification:
 
 
 _REFERENCES = "attestation_travaux"           # la période que le règlement demande s'ajoute à son nom
+_BILANS = "bilans"
 
 # Une règle = (action, canonical_type, label_ou_raison, [mots-clés]).
 #   action ∈ {"exclude", "fournir", "completer", "synorix", "workflow"}
@@ -168,6 +169,7 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
          "liste des travaux", "attestations de bonne execution", "attestations de bonne exécution",
          "attestation de bonne execution", "attestation de bonne exécution", "travaux executes",
          "travaux exécutés"]),
+    ("fournir", _BILANS, "Bilans ou extraits de bilans", ["bilans", "extrait de bilan"]),
     # lue par l'analyse ; sans elle, une exigence de moyens nourrit le mémoire (règles 6)
     ("fournir", "moyens_materiels", "Déclaration de l’outillage, du matériel et de l’équipement technique", []),
     ("fournir", "kbis", "Extrait Kbis", ["kbis", "registre du commerce"]),
@@ -208,6 +210,7 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", s)
 
 
+_DES_BILANS = re.compile(r"^(?!.*\bchiffres? d.affaires\b).*\bbilans?\b")
 _QUALIFICATION = "qualibat_rge"        # plusieurs certificats tiennent sur cette ligne : elle porte leurs noms
 
 # Type de pièce → (groupe, libellé) : la même ligne pour une pièce que le règlement cite et pour une trame qu'il ne cite pas.
@@ -286,6 +289,10 @@ def classer(exigence) -> Classification:
         libelle = nom[:1].upper() + nom[1:]
         if type_ == "autre" and types_demandes(nom) is not None:
             groupe, type_ = "completer", CAHIER         # son fichier est dans le dossier (services/pieces_par_lot.py)
+    elif type_ == "chiffre_affaires" and _DES_BILANS.search(_norm(piece.get("nom"))):
+        type_, libelle = _BILANS, PIECES[_BILANS][1] + _periode(texte, getattr(exigence, "source_excerpt", None))
+        if moment["si"] == demandees.AUTRE_CONDITION:       # « … dont l'établissement est obligatoire en vertu de la loi » : presque toute société
+            libelle, moment["si"] = f"{libelle}, si la loi vous oblige à en établir", None
     elif type_ == _REFERENCES:
         libelle += _periode(texte, getattr(exigence, "source_excerpt", None))
     return Classification(groupe, type_, libelle, **moment)

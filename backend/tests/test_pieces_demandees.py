@@ -211,6 +211,20 @@ def test_les_references_disent_la_periode_demandee(texte, nom):
     assert _lignes(_demande("Des références", _piece("references")), _demande(texte, _piece("references")))[0][1] == nom
 
 
+@pytest.mark.parametrize("nom, si, attendu", [
+    # l'écriture de l'arrêté du 22 mars 2019, reprise par beaucoup de règlements : presque toute société est concernée
+    ("Bilans ou extraits de bilans des 3 dernières années", "autre", ("bilans", "Bilans ou extraits de bilans (3 dernières années), si la loi vous oblige à en établir", "depot", None)),
+    ("Bilans", None, ("bilans", "Bilans ou extraits de bilans (3 dernières années)", "depot", None)),
+    ("Bilans du membre", "groupement", ("autre", "Groupement : pouvoirs et pièces de chaque membre", "depot", "groupement")),
+    ("Déclaration du chiffre d'affaires et bilans", None, ("chiffre_affaires", "Chiffre d'affaires (3 derniers exercices)", "depot", None)),
+    ("Déclaration du chiffre d'affaires", "autre", ("chiffre_affaires", "Chiffre d'affaires (3 derniers exercices)", "depot", "autre")),
+])
+def test_des_bilans_ne_sont_pas_un_chiffre_d_affaires(nom, si, attendu):
+    """Rangés sous « Chiffre d'affaires », la fiche de l'entreprise y répondait à leur place, et la ligne attendait parmi les facultatives."""
+    demande = _demande("Fournir les bilans", _piece("chiffre_affaires", nom, si=si), extrait="Bilans ou extraits de bilans, concernant les trois dernières années")
+    assert _lignes(demande) == [attendu]
+
+
 def test_les_certificats_portent_leurs_noms():
     general = PIECES["qualibat_rge"][1]
 

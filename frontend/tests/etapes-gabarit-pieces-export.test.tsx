@@ -68,6 +68,10 @@ test('Pièces : l’état de chaque pièce est dit par un mot positif, « Non co
   assert.equal((html.match(/>Non concerné</g) ?? []).length, 1, 'seul le statut de la pièce écartée, jamais un bouton répété sur chaque ligne')
   assert.equal((html.match(/>Je suis concerné</g) ?? []).length, 1)
   assert.match(html, /<h2(?![^>]*uppercase)[^>]*>Pièces administratives<\/h2>/)
+  // demandée avec l'offre, elle part dans l'offre : l'écran ne la range pas avec les papiers de l'entreprise
+  const devis = ecran(<CandidatureSectionVault items={[item({ document_type_required: 'autre', details: 'Devis détaillé', avec_l_offre: true })]} onPickFromVault={() => {}} />)
+  assert.match(devis, />Avec votre offre<\/h2>/)
+  assert.doesNotMatch(devis, /Pièces administratives/)
   // FIN-B1 : une liste par famille de pièces (une surface, des filets), plus de grille de cartes sur deux colonnes
   assert.match(html, /data-liste-pieces=""/)
   assert.doesNotMatch(html, /md:grid-cols-2/)

@@ -368,6 +368,11 @@ class PlanZip:
     avertissements: list = field(default_factory=list)
     coffre_joint: dict = field(default_factory=dict)   # Document.id → EntreeZip
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
+    demandees_avec_l_offre: set = field(default_factory=set)   # ComplianceItem.id
+
+    def avec_l_offre(self, ligne) -> bool:
+        type_ = ligne.document_type_required
+        return type_ in _TYPES_DE_L_OFFRE or (type_ not in _TYPES_DE_LA_CANDIDATURE and ligne.source_exigence_id in self.demandees_avec_l_offre)
 
 
 # Une pièce se range d'après sa ligne. Le prix, l'engagement et le cadre de réponse font l'offre ; qui est l'entreprise et ce qu'elle a le
@@ -432,7 +437,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
     # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
     du_dossier = {d.id: d for d in project_docs}
-    demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project.id, ComplianceItem.category == "offre")}
+    plan.demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project.id, ComplianceItem.category == "offre")}
     a_remettre = [c for c in checklist_items if c.status != "non_applicable"]
     par_fichier = Counter(i for c in a_remettre for i in (c.linked_document_id, fichier_joint(c)) if i)
     par_nom = Counter(nom_court(c.document_type_required, c.details) for c in a_remettre)
@@ -440,11 +445,10 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
     def _joindre(ligne, fichier, genre, **ids):
         type_, nom = ligne.document_type_required, FilePath(fichier.file_name).stem
-        offre = type_ in _TYPES_DE_L_OFFRE or (type_ not in _TYPES_DE_LA_CANDIDATURE and ligne.source_exigence_id in demandees_avec_l_offre)
         # Gardent le leur : le fichier de l'acheteur, celui qui répond à deux lignes, et deux tableaux de prix que « DPGF » confondrait.
         if genre != "acheteur" and par_fichier[fichier.id] == 1 and par_nom[nom_court(type_, ligne.details)] == 1:
             nom = nom_de_la_piece(type_, ligne.details, nom)
-        return _ajouter("02_Offre" if offre else "01_Candidature", nom, fichier, genre, fichier.id, **ids)
+        return _ajouter("02_Offre" if plan.avec_l_offre(ligne) else "01_Candidature", nom, fichier, genre, fichier.id, **ids)
 
     def _joindre_le_memoire():
         """Généré à l'export (PDF ; Word sans LibreOffice)."""
@@ -546,6 +550,7 @@ def lignes_lues(checklist_items, docs_par_id: dict, project_docs, plan: PlanZip)
     for item in checklist_items:
         ligne = ChecklistItemResponse.model_validate(item)
         ligne.jointe, ligne.piece_nom, ligne.valable_jusqu_au = _etat_piece(item, docs_par_id, docs_projet, plan)
+        ligne.avec_l_offre = plan.avec_l_offre(item)
         ligne.valable_jusqu_au = ligne.valable_jusqu_au or _fin_validite_liee(item, docs_par_id)
         lignes.append(ligne)
     return lignes
