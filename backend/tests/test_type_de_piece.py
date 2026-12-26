@@ -40,7 +40,8 @@ NOMS = {
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
     "dt": "DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf",
     "plan": """Elévations.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
-        CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf""",
+        CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
+        Schéma électrique.pdf""",
     "notice": "Notice descriptive.pdf|Notice paysagère.pdf",
     "additif": """Réponses aux questions DPGF.pdf|Réponses aux questions amiante.pdf|Questions réponses DPGF.xlsx|Additif n°2 - nouveau calendrier.pdf
         Additif n°3 - CCTP et DPGF lot 2.pdf""",
@@ -49,12 +50,13 @@ NOMS = {
     "dc4_template": """DC4 sous-traitance.doc|D.C.4.pdf|Annexe AE - sous-traitance.docx|vrd_05_-_annexe_AE_-_sous-traitance.pdf|DC4.xlsx
         Annexe 1 à l'AE - Demande d'acceptation d'un sous-traitant.pdf|Déclaration de sous-traitance.pdf|Acte spécial.doc""",
     "information": """Liste des pièces du DCE.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
-        00 - Bordereau des pièces - RC CCAP CCTP.pdf|Sommaire DCE.pdf""",
+        00 - Bordereau des pièces - RC CCAP CCTP.pdf|Sommaire DCE.pdf|Charte BIM.pdf|2026-01-13-Charte Graphique DWG.pdf|Convention BIM.pdf
+        Cahier des charges BIM.pdf""",
     # Rien de sûr : l'écran le demande au client
     "autre": """Lot 3 Façades.pdf|Lot n°1 - Amiante.pdf|Ravalement façades.pdf|Réhabilitation RDC école.pdf|Portes coupe-feu.pdf|01 Terrassement.pdf|DCE_MAIRIE_2024.pdf
         Annexe 1 à l'acte d'engagement.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|Contrat de sous-traitance.pdf|Avis technique 14-15.pdf
         Liste des pièces à fournir.pdf|Avis favorable commission.pdf|Nomenclature des sols.pdf|Détail des prix.pdf|Détail financier.pdf|Détail de l'offre.pdf|Détail notation.pdf|Sous-traitants.pdf
-        Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Cahier des charges BIM.pdf|Etat descriptif de division.pdf
+        Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
         CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|CCTP lot 3.xlsx
         Liste des CCTP.pdf|NF DTU 20.1 CCT.pdf
         RC Pro 2026.pdf|RC SMABTP.pdf|RC exploitation.pdf|Notes CCTP.docx|Synthèse du RC.docx|Descriptif de l'entreprise.pdf|Mémoire technique.pdf""",
@@ -70,6 +72,7 @@ DOSSIERS = {
     "dt": "DT-DICT|DICT",
     "planning": "Planning|Calendrier prévisionnel",
     "notice": "Notices|Notice de sécurité",
+    "information": "Chartes|01-Chartes|Charte BIM",
     "additif": "Additif n°1|Modificatif n°2|Questions réponses|Q-R",
     "cctp": "CCTP|03-CCTP|3 - C.C.T.P.|CCTP par lots|CCTP LOT 3|Cahier des clauses techniques particulières|Prescriptions techniques particulières",
     "acte_engagement_template": "AE|2 - AE|Actes d'engagement|Acte d’engagement|02_ACTE_ENGAGEMENT|ATTRI1",
@@ -85,7 +88,7 @@ DOSSIERS = {
     # Un lot, un ouvrage, un lieu : rien sur les pièces
     "": """DCE|Lot 3|LOT 03 - FACADES|Lot 1 Amiante|Amiante|Façades|Bâtiment A|Ecole Pasteur|PDF|Word|Pièces techniques|Dossier technique|DT|1|Plan d'eau de Valfleury
         Entretien des plans d'eau|Plan de relance 2026|Plan local d'urbanisme|Centre de contrôle technique|Construction d'un étage|Fiches techniques
-        Notices descriptives|Généralités|Candidature|Offre|Mémoire|Prix|Tome 1|phase AE|Détails|Cahier des charges|Travaux d'implantation""",
+        Notices descriptives|Généralités|Candidature|Offre|Mémoire|Prix|Tome 1|phase AE|Détails|Cahier des charges|Travaux d'implantation|Charte de chantier""",
 }
 
 
@@ -113,6 +116,7 @@ def test_le_type_que_dit_un_dossier(type_):
     ("CCTP/Annexes/Etude.pdf", "autre"), ("CCTP/Annexe 2 - Etude.pdf", "autre"), ("CCTP/Fiches techniques/Pompe.pdf", "autre"), ("CCTP/Ouvrages.xlsx", "autre"),
     # Tout ce que range un additif en est un, sauf ce que son nom ou un dossier plus proche dit
     ("Additif 1/Courrier.pdf", "additif"), ("Additif 1/Divers/Courrier.pdf", "additif"), ("Additif 1/Plans/P2.pdf", "plan"), ("Additif 1/RC.pdf", "rc"),
+    ("Chartes/02-Annexes/Équipements/Fenêtres.xlsx", "information"), ("Chartes/Charte chantier propre.pdf", "autre"),
     ("LOT 03 - FACADES/Document1.pdf", "autre"), ("Plan d'eau de Valfleury/Document1.pdf", "autre")])
 def test_le_type_d_une_piece_rangee(chemin, type_):
     *dossiers, nom = chemin.split("/")

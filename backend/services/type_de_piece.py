@@ -119,7 +119,8 @@ _AVIS = _regles(("avis", r" aapc | (?:avis|annonces?) (?:\w+ ){0,2}?(?:appel|mar
 _SOUS_TRAITANCE = _regles(("dc4_template", r" d ?c ?4 | acte special | (?:annexes?|declaration|demande|formulaire|acceptation|agrement|imprime|modele)"
                                            r" (?:\w+ ){0,6}sous ?traitan(?:ce|t) "))
 _LISTES = _regles(("information", r" nomenclature (?:des |du |de )?(?:pieces|documents|dce|dossier) | (?:liste|sommaire|bordereau) (?:des |du |de |d )?"
-                                  r"(?:pieces|documents|plans|lots|annexes|fichiers|dce) (?!(?:a|pour|justificati\w+|exigee?s|demandee?s|requis\w*) )"))
+                                  r"(?:pieces|documents|plans|lots|annexes|fichiers|dce) (?!(?:a|pour|justificati\w+|exigee?s|demandee?s|requis\w*) )"
+                                  r"| (?:chartes?|conventions?|protocoles?|cahiers? (?:des? )?charges?) (?:graphiques?|numeriques?|bim|doe|dao|cao|dwg) "))
 _PRIX = _regles(
     (TYPE_DPGF, r"dpgf|decomposition.{0,12}prix|prix.{0,6}global|prix.{0,6}forfaitaire"),
     ("bpu_template", r"bpu|bordereau.{0,6}prix|prix.{0,6}unitaire| series? de prix "),
@@ -160,6 +161,7 @@ _CCTP_D_UN_LOT = _regles(("cctp", r" lots? ?(?:n )?\d.* dce $|carnet.{0,4}(?:de.
 _PLANS = _regles(("plan", r" plans? | arch ?\d| el\d| r \d |zoom| rez.{0,4}de.{0,4}chaussee | profils? "))
 _DESSINS = _regles(
     ("plan", r" (?:coupes?(?! feu )|facades?|niveaux?|etages?|elevations?|implantations?) "
+             r"| synoptiques? | schemas? (?!directeurs? |(?:d )?organisation )"
              r"| details? (?!(?:financier|(?:de l |des |du |de |d )?(?:prix|couts?|quantites?|calculs?|offres?|notes?|notation)))"),
     ("rc", r" rdc "))                                                     # « RDC.pdf » ; un rez-de-chaussée porte un mot de plan
 # Rien d'autre que le dossier : « 2024-12 DCE complet.pdf ». Suivi d'autres mots, le nom ne dit pas ce que le fichier contient.
@@ -227,6 +229,7 @@ _DOSSIER_D_INFORMATIONS = _regles(
     ("dt", r" dict "),
     ("planning", r" (?:plannings?|calendriers?) "),
     ("notice", r" notices? (?!descriptives? |techniques? )"),
+    ("information", r" chartes? (?!(?:de |du )?chantier )"),
     ("plan", r" plans (?!d eau )|^ (?:\d+ )*(?:(?:carnets?|dossiers?) (?:de |des )?)?plan (?!d eau |de (?:relance|prevention|retrait|sauvegarde) |general |local |velo )"
              r"| (?:pieces?|documents?|dossiers?) (?:graphiques?|dessinees?) | dw[gf] "))
 _DE_PLUSIEURS_SORTES = re.compile(r" pieces? ecrites? | (?:rc|reglement|ccap|ccp|administrati\w+) ")
@@ -235,7 +238,11 @@ _DE_PLUSIEURS_SORTES = re.compile(r" pieces? ecrites? | (?:rc|reglement|ccap|ccp
 def _d_apres_ses_dossiers(nom: str, dossiers: Sequence[str]) -> str:
     """Le type que dit le plus proche qui en dit un. Des clauses et des prix, seulement juste dessous, ou dans le dossier d'un lot :
     « CCTP/Fiches techniques/Pompe.pdf » n'est pas un CCTP."""
-    dessous = not cite_une_annexe(en_mots(nom))
+    mots = en_mots(nom)
+    # Une charte graphique, BIM ou DOE range ses gabarits et ses nomenclatures dans « Annexes » ; celle d'un chantier propre oblige l'entreprise.
+    if "information" in map(d_apres_un_dossier, dossiers):
+        return "autre" if " chantier " in mots else "information"
+    dessous = not cite_une_annexe(mots)
     for dossier in reversed(dossiers):
         if type_ := d_apres_un_dossier(dossier):
             garde = type_ in D_INFORMATION or type_ == TYPE_ADDITIF or (dessous and not (type_ == "cctp" and est_tableur(nom)))

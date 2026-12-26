@@ -175,11 +175,12 @@ def nature(valeur) -> Optional[str]:
 
 def porte_des_prix(texte: str) -> bool:
     """Le texte d'un tableur (une ligne par rangée, des tabulations) a-t-il, dans un de ses onglets, l'en-tête d'un tableau de prix :
-    deux de ses colonnes au moins, côte à côte ? Dans le doute, oui. Une ligne qui pose une question n'est pas un en-tête."""
+    deux de ses colonnes au moins, côte à côte ? Dans le doute, oui. Une ligne qui pose une question n'est pas un en-tête, ni celle
+    d'un relevé (« Batterie SDI, quantité, Batterie CMSI, quantité »)."""
     for ligne in texte.split("\n"):
         roles = [nature(cellule) for cellule in ligne.split("\t") if len(cellule) <= 40]
-        colonnes = [role for role in roles if role in ("designation", "unite", "quantite", "prix")]
-        if len(colonnes) > 1 and set(colonnes) != {"designation"} and "?" not in ligne:
+        colonnes = {role for role in roles if role in ("designation", "unite", "quantite", "prix")}
+        if (len(colonnes) > 1 or roles.count("prix") > 1) and "?" not in ligne:
             return True
     return False
 
