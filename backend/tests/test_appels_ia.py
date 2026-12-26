@@ -483,11 +483,14 @@ def test_le_client_sait_quelle_piece_relire(client, db_session, test_org, servic
     db_session.add(ProjectDocument(project_id="p-relire", type="cctp", file_url="x", file_name="généralités.pdf",
                                    extracted_text="CCTP inventé, commun à tous les lots. " * 40, related_lots=["00"]))
     db_session.commit()
-    service.selon = lambda demande: dit(LU, "max_tokens" if coupee and coupee in str(demande["messages"]) else "end_turn")
+    service.selon = lambda demande: dit(LU, "max_tokens" if coupee and f"— {coupee} ===" in str(demande["messages"]) else "end_turn")
     assert client.post("/api/projects/p-relire/analyze", json={"lots": ["lot1", "lot2"]}).status_code in (200, 202)
     _attendre()
     corps = db_session.query(Notification).filter(Notification.type == "analysis_ready").one().corps
     assert corps.partition("La checklist de candidature est prête.")[2] == phrase
+    # Le règlement part avec les noms de tous les fichiers du dossier : ce qui s'y trouve ne se demande pas à l'acheteur.
+    reglement, = [str(d["messages"]) for d in service.demandes if "— rc.pdf ===" in str(d["messages"])]
+    assert reglement.index("FICHIERS DU DOSSIER") < reglement.index("- généralités.pdf") < reglement.index("=== RC — rc.pdf")
 
 
 @pytest.mark.parametrize("texte,nom", [

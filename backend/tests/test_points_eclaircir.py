@@ -10,6 +10,7 @@ from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
 from services import jetons, points_eclaircir as pe
 from services.ai import modeles
+from services.ai.prompts import DCE_PASS1_SYSTEM
 
 PID = "proj-points"
 RC = ("Règlement de la consultation (texte inventé). Article 3 : le délai d'exécution est à préciser selon le phasage retenu avec le "
@@ -73,6 +74,31 @@ def test_la_meme_question_en_d_autres_mots_ne_se_pose_qu_une_fois_meme_tiree_d_u
     qualifs = {"question": "Pourriez-vous préciser si les qualifications attendues portent sur les travaux d’entretien de l’année ou sur leur suivi ?"}
     assert [p["question"] for p in pe.fusionner([un], [deux])] == [un["question"]]
     assert len(pe.fusionner([references], [qualifs])) == 2      # quatre mots communs ne font pas la même question
+
+
+@pytest.mark.parametrize("un, deux, combien", [
+    ("Pourriez-vous préciser le délai d'exécution des travaux pour chaque lot et la date prévisionnelle de démarrage ?",
+     "Pourriez-vous préciser le délai global d'exécution et les délais propres à chaque lot, et communiquer le calendrier prévisionnel ?", 1),
+    ("Pourriez-vous préciser si le délai global de 4 mois vaut pour chacun des lots ou pour l'ensemble de l'opération ?",
+     "Pourriez-vous préciser si les délais de 4 mois des lots 1 et 2 courent en parallèle ou l'un après l'autre ?", 1),
+    ("Pourriez-vous préciser si le délai de 4 mois vaut pour chacun des lots ?", "Pourriez-vous préciser si le délai de 5 mois du lot 2 est ferme ?", 2),
+    ("Pourriez-vous préciser si le délai de 2 mois pour lever les réserves est ferme ?",
+     "Pourriez-vous préciser si le délai de 2 mois pour remettre les plans court dès la réception ?", 2),
+    ("Pourriez-vous préciser si un délai d'exécution plus court que 8 mois peut être proposé ?",
+     "Pourriez-vous préciser si la durée de 21 mois s'ajoute au délai d'exécution des travaux ?", 2)])
+def test_deux_questions_sur_le_meme_delai_n_en_font_qu_une(un, deux, combien):
+    """Vu sur deux vrais dossiers : le délai demandé sur le règlement, puis sur le CCAP."""
+    assert len(pe.fusionner([{"question": un}], [{"question": deux}])) == combien
+
+
+def test_les_fichiers_deja_recus_sont_nommes_a_l_ia():
+    """Vu sur un vrai dossier : « les annexes des critères 2 et 3 sont-elles jointes ? », alors qu'elles y étaient."""
+    noms = ["RC.pdf", "Annexe critère 2.docx", "RC.pdf", "Planning\nprévisionnel.pdf"]
+    assert pe.fichiers_recus(noms).splitlines()[1:] == ["- RC.pdf", "- Annexe critère 2.docx", "- Planning prévisionnel.pdf"]
+    assert pe.fichiers_recus([]) == ""
+    longue = pe.fichiers_recus(f"Plan d'exécution numéro {n}.pdf" for n in range(2_000))
+    assert pe.MAX_FICHIERS - 100 < len(longue) < pe.MAX_FICHIERS + 100 and longue.endswith(".pdf")
+    assert "FICHIERS DU DOSSIER" in pe._SYSTEM and "FICHIERS DU DOSSIER" in DCE_PASS1_SYSTEM
 
 
 def test_une_analyse_ancienne_sans_le_champ_se_lit_sans_erreur():
@@ -181,7 +207,8 @@ def test_seuls_les_extraits_utiles_partent_au_modele_jamais_la_grille_de_prix(cl
     assert client.post(f"/api/projects/{PID}/points-a-eclaircir").status_code == 200
     message = modele["appels"][0]
     assert "=== PIÈCE : RC-demo.pdf ===" in message and "=== PIÈCE : CCAP-demo.pdf ===" in message
-    assert "DPGF-demo" not in message and "prix unitaire" not in message
+    assert "=== PIÈCE : DPGF-demo" not in message and "prix unitaire" not in message
+    assert message.startswith("FICHIERS DU DOSSIER") and "\n- DPGF-demo.xlsx\n" in message        # son nom, jamais son contenu
     assert len(message) <= pe.BUDGET_CARACTERES + 2_000
 
 

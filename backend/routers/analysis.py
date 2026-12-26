@@ -47,6 +47,7 @@ from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
 from services.nom_ao import nom_apres_lecture
 from services.notifications import emettre, nom_court, prevenir_arret
+from services.points_eclaircir import fichiers_recus
 from services.pieces_lues import COMMUN, Lecture, envoyable, ouvrages_decrits, pour_tous_les_lots, pour_un_lot, prevoir
 from services.piece_scannee import marque
 from services.pieces_recues import pieces_recues
@@ -687,6 +688,7 @@ def _run_analysis_job_corps(
         projet = db.query(Project).filter(Project.id == project_id).one()
         faits_ranges, remise = (projet.infos_marche, projet.criteres_jugement), echeance_de(projet)
         lots_detectes = projet.lots_detectes
+        recus = fichiers_recus(nom for nom, in pieces_recues(db, project_id, ProjectDocument.file_name).order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
         # B5 — lecture finie : valeurs copiées, connexion rendue au pool AVANT la passe 1
         # (plusieurs minutes d'appels IA). La session se rouvre d'elle-même à l'écriture.
         db.rollback()
@@ -701,7 +703,7 @@ def _run_analysis_job_corps(
                 skills1, _ = _build_dce_skills(None)
                 r1 = analyzer._run_pass_chunked(
                     pass1_text, DCE_PASS1_SYSTEM, "passe1-admin",
-                    skills1, project_id, "", "Analyse des pièces administratives",
+                    skills1, project_id, f"{recus}\n\n", "Analyse des pièces administratives",
                 )
                 relevees = r1.get("requirements", [])
                 a_verifier.update(r1.get("a_verifier", ()))

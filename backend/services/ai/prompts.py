@@ -507,6 +507,7 @@ Sois concis. Ta réponse doit commencer par { et finir par }.
 8 au plus, les plus utiles d'abord : les questions à poser à l'acheteur pour lever une ambiguïté RÉELLE du RC ou du CCAP — contradiction entre deux articles ou deux pièces, information que le dossier ne donne pas, quantité ou délai flou.
 • "question" : une phrase polie et autonome, qui se pose telle quelle sur le profil d'acheteur (« Pourriez-vous préciser… »). "pourquoi" : une phrase, ce qui est flou ou contradictoire.
 • JAMAIS de question sur le prix, un montant, un budget, une rémunération ou le chiffrage.
+• Les « FICHIERS DU DOSSIER » nommés en tête sont déjà reçus : jamais de question pour savoir si l'un d'eux est joint, ni pour le recevoir.
 • "extrait" : copié mot pour mot dans le document. Aucune ambiguïté sûre → liste vide []. N'invente rien.
 
 ━━━ DÉLAI D'EXÉCUTION (infos_marche.duree_marche) ━━━

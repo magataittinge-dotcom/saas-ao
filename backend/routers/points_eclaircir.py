@@ -139,7 +139,8 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         publies = [d for d in get_documents_for_lot(docs, project.selected_lot) if envoyable(d)]
         par_le_texte = pe.du_texte(publies)
         publie = pe.deja_publie([(d.file_name, d.extracted_text) for d in additifs.dans_l_ordre(publies)])
-        extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie))
+        recus = pe.fichiers_recus(d.file_name for d in docs)
+        extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie) - len(recus))
         scannees = {d.file_name for d in docs if numerisee(d.extraction_warning)}
         org_id = user.organization_id
         faits = pe.faits_connus(project.criteres_jugement, project.infos_marche)
@@ -154,7 +155,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         if extraits:
             with jetons.collecter() as payes:
                 try:
-                    bruts = await asyncio.to_thread(pe.interroger, pe.construire_message(extraits, faits, publie, scannees))
+                    bruts = await asyncio.to_thread(pe.interroger, pe.construire_message(extraits, faits, publie, scannees, recus))
                 except Exception as e:
                     logger.error("points à éclaircir projet %s : appel au modèle en échec : %s", project_id, motif(e))
                     raise HTTPException(status_code=503, detail=MSG_IA)
