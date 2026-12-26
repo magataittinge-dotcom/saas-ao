@@ -8,7 +8,7 @@ NUMERISE = "Document numérisé : "           # le début de `project_documents.
 MARQUE = " SCANNÉ"
 _MARQUEE = re.compile(rf"^=== [^\n]*{MARQUE} (?:—|:) ", re.MULTILINE)
 _AVIS = ("Un document marqué SCANNÉ a été lu automatiquement sur l'image de ses pages : un caractère a pu y être mal lu "
-         "(« 1 ½ mois » devenu « 1 2 mois »). N'y vois pas une erreur de l'acheteur et n'en tire aucune question ; un chiffre ou une "
+         "(« ½ » lu « 2 », « l » lu « 1 »). N'y vois pas une erreur de l'acheteur et n'en tire aucune question ; un chiffre ou une "
          "date qui n'a pas de sens ne se reprend pas et ne se devine pas. Nomme ce document sans le mot SCANNÉ.\n\n")
 
 
