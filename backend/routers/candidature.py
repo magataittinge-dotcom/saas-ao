@@ -31,7 +31,7 @@ from models.project import STATUTS_REMIS, TYPE_DPGF, Project
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
-from services import fiches_jointes, fiches_rendu, formulaires_remplis, pieces_ajoutees, stockage
+from services import cadre_acheteur, fiches_jointes, fiches_rendu, formulaires_remplis, pieces_ajoutees, stockage
 from services.audit_logger import log_action
 from services.checklist_builder import (
     garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot, statut_sans_depot,
@@ -133,7 +133,11 @@ def _avec_le_fait_jointe(db: Session, project) -> list:
     plan du ZIP dit ce qui part (routers/export.lire_le_dossier, lignes_lues)."""
     from routers.export import lignes_lues, lire_le_dossier
     dossier = lire_le_dossier(db, project, nommer=False)
-    return lignes_lues(dossier.lignes, dossier.coffre, dossier.pieces, dossier.plan)
+    lignes = lignes_lues(dossier.lignes, dossier.coffre, dossier.pieces, dossier.plan)
+    for ligne in lignes:
+        if ligne.document_type_required == "memoire_technique":
+            ligne.cadres = cadre_acheteur.noms_a_remplir(db, project)
+    return lignes
 
 
 @router.post(

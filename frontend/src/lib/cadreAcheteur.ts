@@ -22,9 +22,11 @@ const SUITE = 'Le mémoire en suit le plan, sans y être écrit\u00a0: vérifiez
 
 const cites = (noms: string[]) => noms.map((nom) => `«\u00a0${nom}\u00a0»`)
 
+const enumeres = (noms: string[]) => cites(noms).join(' et ')
+
 /** Où est écrit le mémoire, le fichier de l'acheteur toujours nommé. */
 export function phraseCadre({ documents, rempli, raison }: CadreAcheteur): string {
-  const noms = cites(documents).join(' et ')
+  const noms = enumeres(documents)
   const plusieurs = documents.length > 1
   if (rempli) return plusieurs ? `Écrit dans les ${documents.length} cadres de l’acheteur, chacun avec ses chapitres\u00a0: ${noms}.` : `Écrit dans le cadre de l’acheteur, ${noms}.`
   switch (raison) {
@@ -33,6 +35,12 @@ export function phraseCadre({ documents, rempli, raison }: CadreAcheteur): strin
     case 'titres': return `Synorix n’a pas retrouvé la place de chaque partie dans le cadre de l’acheteur, ${noms}. ${SUITE}`
     default: return `Le cadre de l’acheteur, ${noms}, ne s’ouvre pas. ${SUITE}`
   }
+}
+
+/** Avant la rédaction, sur la ligne du mémoire : les fichiers de l'acheteur qui le recevront ; null : aucun. */
+export function phraseCadresAVenir(noms: string[] | undefined): string | null {
+  if (!noms?.length) return null
+  return noms.length > 1 ? `Synorix l’écrit dans les ${noms.length} cadres de l’acheteur\u00a0: ${enumeres(noms)}.` : `Synorix l’écrit dans le cadre de l’acheteur, ${cites(noms)[0]}.`
 }
 
 const RESTES_CITES = 3

@@ -22,6 +22,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import { demandeDe } from '@/lib/statutPiece'
+import { phraseCadresAVenir } from '@/lib/cadreAcheteur'
 import { demandeCommune } from '@/lib/passageLu'
 import { comptesDuDossier, phraseComptesUtiles, phraseResumePieces } from '@/lib/resumePieces'
 import VaultPickerModal from '@/components/project/VaultPickerModal'
@@ -281,6 +282,7 @@ function SynorixJalonSection({ items, onOpenSource }: { items: ChecklistItem[]; 
           <div key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 max-sm:px-4">
             <div className="min-w-0 flex-1 basis-56 break-words">
               <span className="font-semibold text-fg">{i.details ?? ''}</span>
+              {phraseCadresAVenir(i.cadres) && <p className="text-sm text-fg-2">{phraseCadresAVenir(i.cadres)}</p>}
               <SignatureLigne item={i} onOpenSource={onOpenSource} />
             </div>
             {nomLot(i.lot) && <span className="text-sm text-fg-2">{nomLot(i.lot)}</span>}

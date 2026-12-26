@@ -14,11 +14,13 @@ from typing import Any, NamedTuple, Optional
 from sqlalchemy.orm import Session
 
 from models.document import Document
+from models.memoire import MemoireTechnique
 from services import cadre_rempli, file_storage
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.dpgf_ouvrages import est_tableur
 from services.journaux import motif
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx
+from services.lots_suivis import cle_du_lot
 from services.parties_annoncees import listes_du_memoire
 from services.plan_chapitres import cadres_reunis
 from services.plan_dossier import cadres_du_lot, en_word, groupe_du_cadre
@@ -96,7 +98,20 @@ class Cadre:
 
 def du_memoire(db: Session, project, memoire) -> Optional[Cadre]:
     """Le cadre que l'acheteur donne pour ce lot ; entre deux formats, le Word plutôt que le PDF. None : il n'en donne pas."""
-    pieces = [p for p in cadres_du_lot(db, project, memoire.lot or "") if not est_tableur(p.file_name)]     # en tableur : `cadre_tableur`
+    return _du_lot(db, project, memoire.lot or "", memoire.variables)
+
+
+def noms_a_remplir(db: Session, project) -> list[str]:
+    """Les fichiers où le mémoire du lot ouvert s'écrira, dits dès la liste des pièces : l'acheteur les demande, il n'y a rien à y joindre.
+    Aucun n'est ouvert ici ; l'étape « Déposer » dit celui qui ne se remplit pas."""
+    lot = cle_du_lot(project.selected_lot)
+    variables = db.query(MemoireTechnique.variables).filter(MemoireTechnique.project_id == project.id, MemoireTechnique.lot == lot).scalar()
+    cadre = _du_lot(db, project, lot, variables)
+    return [f.nom for f in cadre.fichiers] if cadre and cadre.a_remplir else []
+
+
+def _du_lot(db: Session, project, lot: str, variables: Optional[dict]) -> Optional[Cadre]:
+    pieces = [p for p in cadres_du_lot(db, project, lot) if not est_tableur(p.file_name)]     # en tableur : `cadre_tableur`
     if not pieces:
         return None
     listes = [(p, *listes_du_memoire([{"texte": p.extracted_text, "source": {}, "cadre": True, "groupe": groupe_du_cadre(p)}])) for p in pieces]
@@ -104,7 +119,7 @@ def du_memoire(db: Session, project, memoire) -> Optional[Cadre]:
     suivis = cadres_reunis(l[1] for l in listes if len(l) > 1)
     fichiers = [(lues[id(liste)], liste["parties"]) for liste in suivis] or [(pieces[0], [])]
     return Cadre(tuple(Fichier(p.file_name, chemin_du_fichier(p) if en_word(p.file_name) else None, _libelles(parties)) for p, parties in fichiers),
-                 (memoire.variables or {}).get(CHOIX) is False)
+                 (variables or {}).get(CHOIX) is False)
 
 
 def libelles_du_cadre(piece) -> dict[str, str]:

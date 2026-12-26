@@ -6,6 +6,7 @@ import zipfile
 import pytest
 from docx import Document
 
+from models.checklist_item import ChecklistItem
 from models.document import Document as VaultDocument
 from models.memoire import MemoireTechnique
 from models.organization import Organization
@@ -268,6 +269,24 @@ def test_le_dossier_porte_les_deux_fichiers_et_l_ecran_les_annonce(client, deux_
     remis = {n.split("/", 2)[2]: o for n, o in _fichiers(client.get(f"{URL}/export/zip").content).items() if "02_Offre" in n}
     assert list(remis) == [p["nom"] if pdf else p["nom"].replace(".pdf", ".docx") for p in annonces]
     assert _chacun_les_siennes(dict(enumerate(recus)) if pdf else remis)
+
+
+def test_la_liste_des_pieces_nomme_les_cadres_ou_le_memoire_s_ecrit(client, deux_cadres, db_session, tmp_path):
+    """Vu sur un vrai dossier : deux annexes « à remplir obligatoirement », et l'étape « Pièces » n'en disait rien."""
+    db_session.add_all(ChecklistItem(project_id=PID, document_type_required=t, details=t, status="non_applicable", document_group=g, source_kind="vault")
+                       for t, g in (("memoire_technique", "synorix"), ("kbis", "fournir")))
+    db_session.commit()
+
+    def cadres() -> dict[str, list[str]]:
+        return {l["document_type_required"]: l["cadres"] for l in client.get(f"{URL}/checklist").json()}
+    assert cadres() == {"memoire_technique": list(ANNEXES), "kbis": []}
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 204
+    assert cadres()["memoire_technique"] == []                  # l'entreprise garde la mise en page habituelle
+    db_session.query(MemoireTechnique).delete()                 # pas encore rédigé
+    db_session.commit()
+    assert cadres()["memoire_technique"] == list(ANNEXES)
+    (tmp_path / list(ANNEXES)[1]).unlink()
+    assert cadres()["memoire_technique"] == []                  # l'un des deux ne se remplit pas : rien n'est promis
 
 
 def test_les_passages_a_completer_se_disent_sur_le_premier_fichier_du_memoire(client, deux_cadres, db_session):
