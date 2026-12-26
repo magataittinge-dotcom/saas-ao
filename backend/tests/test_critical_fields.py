@@ -116,6 +116,29 @@ def test_l_ordre_de_depot_ne_change_pas_la_source(docs):
     assert {ligne["id"]: ligne["valeur"] for ligne in build_tresorerie({}, docs)}["avance"].startswith("20 %")
 
 
+# Textes inventés, aux formes de quatre règlements réels.
+_NOTES = [{"nom": "Prix", "poids": 40}, {"nom": "Valeur technique", "poids": 60, "sous_criteres": [
+    {"nom": "Lot 1 uniquement : atelier", "poids": 35}, {"nom": "Méthodologie", "poids": 35}, {"nom": "Moyens humains", "poids": 25}]}]
+_TABLEAU = "\nPrix 40\nValeur technique 60\nMéthodologie 35\nMoyens humains 25\n"
+
+
+@pytest.mark.parametrize("texte, passage", [
+    ("ARTICLE 5 - JUGEMENT DES OFFRES sscrnssensresesscsrnnn\nARTICLE 6 - RECOURS sscnn\n" + "Texte du règlement. " * 90
+     + "ARTICLE 5 - JUGEMENT DES OFFRES\nCritères d’attribution : Pondération" + _TABLEAU, "Critères d’attribution : Pondération"),
+    ("L'offre finale est classée selon les critères de jugement des offres exposés plus loin.\n" + "Négociation. " * 130
+     + "6.2 Critères de jugement des offres" + _TABLEAU, "6.2 Critères de jugement"),
+    ("6.2 Critères de jugement des offres des lots 2, 3 et 4 :" + _TABLEAU + "Méthode. " * 180
+     + "6.3 Critères de jugement des offres lot n°1 :" + _TABLEAU + "Atelier 35\n", "6.2 Critères de jugement"),
+    ("5 - Jugement des offres\n" + "Classement et régularisation. " * 20 + "\nCritères d’attribution : Pondération" + _TABLEAU
+     + "Négociation. " * 130 + "Les critères de jugement des offres restent le prix, la valeur technique, la méthodologie, les moyens humains.",
+     "Critères d’attribution : Pondération"),
+    ("4.2 Jugement des offres\nNégociation possible.\n4.3 Critères d'analyse des offres : libre", "4.2 Jugement des offres")],
+    ids=["sommaire numérisé", "négociation", "un lot à part", "titre le plus proche", "aucun poids retrouvé"])
+def test_la_source_des_criteres_est_leur_tableau(texte, passage):
+    from services.critical_fields import build_critical_fields
+    assert passage in build_critical_fields({}, _NOTES, [_Doc("RC.pdf", "rc", texte)])["criteres"]["source"]["excerpt"]
+
+
 @pytest.mark.parametrize("types,cherchees,document", [
     (("pieces_reunies", "ccap", "rc"), ("rc", "ccap"), "rc"), (("ccap", "ccp", "pieces_reunies"), ("rc", "ccap"), "pieces_reunies"),
     (("rc", "pieces_reunies", "ccp"), ("ccap", "rc"), "ccp"), (("rc", "pieces_reunies"), ("ccap", "rc"), "pieces_reunies"),

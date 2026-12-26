@@ -23,10 +23,12 @@ from bisect import bisect_right
 from collections.abc import Iterable, Iterator
 from datetime import date
 from functools import lru_cache
+from itertools import islice
 from typing import List, Optional
 
 from models.project import TEXTE_PROVISOIRE, TYPE_AE, types_portant
 from services import validite_offres
+from services.lots_cites import en_tete, lots_cites
 from services.version_de_piece import recentes_d_abord
 
 _MONTHS_FR = {
@@ -299,6 +301,33 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     return {"value": valeur, "source": source}
 
 
+_CRITERES = re.compile(r"jugement\s+des\s+offres|criteres?\s+(?:de\s+|d\s*['’]\s*)(?:attribution|jugement|selection\s+des\s+offres|analyse)")
+_NOMBRE = re.compile(r"(?<![\d.,])\d{1,3}(?:[.,]\d{1,2})?(?![\d.,]*\d)")
+_MOT_DU_NOM = re.compile(r"[a-z]{4,}")
+_SOUS_LE_TITRE = 1500                             # caractères : le tableau des critères tient dessous
+
+
+def _source_des_criteres(docs: List, criteres: list) -> Optional[dict]:
+    """Le titre sous lequel le règlement écrit les critères et leurs poids. Le même titre est aussi au sommaire, dont la numérisation brouille
+    les points de conduite, et dans le passage sur la négociation. Aucun critère retrouvé dessous : le premier titre hors sommaire. Les champs
+    critiques valent pour chaque lot : le tableau d'un seul ne passe pas devant celui des autres."""
+    notes = [n for c in criteres if isinstance(c, dict) for n in (c, *(c.get("sous_criteres") or [])) if isinstance(n, dict)]
+    attendus = [(set(_MOT_DU_NOM.findall(_strip_accents(str(n.get("nom") or "").lower()))), float(n["poids"]))
+                for n in notes if isinstance(n.get("poids"), (int, float)) and not en_tete(str(n.get("nom") or ""))]
+    for doc, text, norm in textes_normalises(docs, ("rc", "ccap")) if attendus else ():
+        mieux, titre = (1, False), None
+        for m in islice(_CRITERES.finditer(norm), 60):
+            dessous = norm[m.end():m.end() + _SOUS_LE_TITRE]
+            mots, nombres = set(_MOT_DU_NOM.findall(dessous)), {float(n.replace(",", ".")) for n in _NOMBRE.findall(dessous)}
+            trouves = sum(poids in nombres and bool(nom & mots) for nom, poids in attendus)
+            ligne = norm[max(0, m.start() - 200):m.start()].rpartition("\n")[2] + norm[m.start():m.end() + 200].partition("\n")[0]
+            if (note := (trouves, len(lots_cites(ligne)) != 1)) >= mieux:       # à égalité, le titre le plus proche du tableau
+                mieux, titre = note, m
+        if titre:
+            return source_du_passage(doc, text, *titre.span())
+    return _find_in_docs(docs, _CRITERES)[1]
+
+
 def _visite_notee(criteres: Optional[list]) -> bool:
     """Un critère ou un sous-critère porte sur la visite : « Visite sur site (4 points) »."""
     notes = [n for c in criteres or [] if isinstance(c, dict) for n in (c, *(c.get("sous_criteres") or [])) if isinstance(n, dict)]
@@ -350,9 +379,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     criteres_value = criteres_jugement or None
     criteres_source = additifs.source(infos, additifs.CRITERES)
     if criteres_value and not criteres_source:
-        m, criteres_source = _find_in_docs(
-            docs, re.compile(r'jugement\s+des\s+offres|criteres?\s+d[e\']\s*(?:attribution|jugement)'),
-        )
+        criteres_source = _source_des_criteres(docs, criteres_value)
 
     # ── Pénalités : montant/jour + plafond ───────────────────────────────────
     penalites_value = penalites_source = None
