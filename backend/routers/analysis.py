@@ -257,7 +257,7 @@ def trigger_analysis(
     par lot. body optionnel : {"lots": ["lot1", "lot2"]} (AnalyzeRequest).
     Le premier s'ouvre au lancement (sauf si le lot ouvert en est) : un lancement refusé laisse chacun sur son lot."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    ensure_relaunchable(project)  # R12 — pas de relance sur projet clôturé
+    ensure_relaunchable(project)  # le client l'a déclaré clos : lui seul le rouvre
     # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés et remboursés compris.
     from services import plafonds_ia
     plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_ANALYSE)

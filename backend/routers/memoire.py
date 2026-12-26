@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, defer
 
 from database import SessionLocal, get_db, rendre_connexion
 from models.user import User
-from models.project import Project, ProjectDocument
+from models.project import STATUTS_OUVERTS, Project, ProjectDocument
 from models.memoire import MemoireTechnique
 from services.ai.api_preflight import exiger_service_ia
 from services.ai.dtu_autorises import regle_dtu
@@ -232,7 +232,7 @@ def generate_memoire(
     /processing-status + SSE ; notification memoire_ready à la fin ; échec →
     statut error + relance, jamais de régression d'étape."""
     project = _get_project_or_404(project_id, user.organization_id, db)
-    ensure_relaunchable(project)  # R12 — pas de relance sur projet clôturé
+    ensure_relaunchable(project)  # le client l'a déclaré clos : lui seul le rouvre
     # S-04 — plafond de lancements par jour (toutes offres) : compté ici, refusés compris.
     from services import plafonds_ia
     plafonds_ia.compter_lancement(db, user, plafonds_ia.ACTION_LANCER_MEMOIRE)
@@ -558,7 +558,8 @@ def _run_memoire_job_corps(
                   + " est rédigé. Relisez-le avant l’export.",
         )
 
-        if avancer(project, lot, (4, 5), 6):         # ses pièces vues, son mémoire écrit : il reste à déposer
+        # Ses pièces vues, son mémoire écrit : il reste à déposer. Déclaré « Déposé » ou « Sans suite » pendant la rédaction, il le reste.
+        if avancer(project, lot, (4, 5), 6) and project.status in STATUTS_OUVERTS:
             project.status = "en_cours"
         project.processing_status = "ready"
         project.processing_detail = ""

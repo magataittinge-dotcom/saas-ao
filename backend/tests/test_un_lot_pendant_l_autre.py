@@ -215,6 +215,17 @@ def test_un_lot_s_ouvre_pendant_la_redaction_d_un_autre(client, ao, redaction): 
     assert _ou(client) == ("lot1", 6, TOUT, "en_cours")
 
 
+@pytest.mark.parametrize("statut", ["soumis", "sans_suite"])
+@pytest.mark.parametrize("chemin", ["analyze", "memoire/generate"])
+def test_declare_clos_pendant_le_travail_il_le_reste(client, ao, ia, redaction, chemin, statut):  # noqa: F811
+    """La rédaction finie remettait « En cours » le dossier que le client venait de déclarer déposé."""
+    ia.attente.clear(), redaction.attente.clear()
+    assert client.post(f"/api/projects/{AO}/{chemin}", json={}).status_code == 200
+    assert client.patch(f"/api/projects/{AO}", json={"status": statut}).status_code == 200
+    ia.attente.set(), redaction.attente.set(), _joindre(), _joindre_la_redaction()
+    assert (_lire(client)["status"], _lire(client)["processing_status"]) == (statut, "ready")
+
+
 @pytest.mark.parametrize("en_cours,chemin,phrase", [
     ("analyzing", "analyze", "Une analyse est déjà en cours pour cet appel d’offres."),
     ("analyzing", "points-a-eclaircir", "Une analyse est en cours pour cet appel d’offres. Vous pourrez préparer les questions dès qu’elle sera finie."),
@@ -242,7 +253,7 @@ def test_un_appel_d_offres_clos_pendant_la_demande_ne_se_rouvre_pas(client, ia, 
     monkeypatch.setattr(api_preflight, "_ping", gagner)
     api_preflight._cache.update(ts=0.0, ok=False)
     refus = client.post(f"/api/projects/{AO}/{chemin}", json={})
-    assert refus.status_code == 409 and refus.json()["detail"].startswith("Projet clôturé"), refus.text
+    assert refus.status_code == 409 and refus.json()["detail"].startswith("Cet appel d’offres est terminé"), refus.text
     lot1_fini.expire_all()
     ligne = lot1_fini.get(Project, AO)
     assert (ligne.status, ligne.processing_status, ligne.activite_lots) == ("gagné", "ready", None)
