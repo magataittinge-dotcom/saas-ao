@@ -66,9 +66,25 @@ def _ligne(lid: str, label: str, valeur: str, explication: str,
     return out
 
 
-def _dire_le_prix(prix: prix_du_marche.Prix) -> tuple[str, str]:
+# « demeurent fermes pendant la première année d'exécution », « fermes les douze premiers mois »
+_FERMES_UN_AN = re.compile(r"\bfermes?\b[^.;]{0,60}?\b(?:premiere (?:annee|periode)|(?:12|douze) premiers mois|periode initiale)\b")
+_A_DEMANDER = re.compile(
+    r"\brevis(?:ion|ee?s?|er)\b[^.;]{0,80}?\b(?:a l['’]initiative|(?:sur|a la) (?:simple )?demande (?:ecrite |expresse )*) ?(?:du|par le) (?:titulaire|prestataire|cocontractant)"
+    r"|\ble (?:titulaire|prestataire|cocontractant) (?:\w+ ){0,4}?(?:demande|proposition) (?:\w+ ){0,2}?de revision")
+
+
+def _dire_le_prix(prix: prix_du_marche.Prix, contrat: list[str]) -> tuple[str, str]:
     """(ce qui est écrit, ce que cela veut dire)."""
+    valeur, explication = _regime_du_prix(prix, any(map(_FERMES_UN_AN.search, contrat)))
+    if prix_du_marche.REVISABLE in prix.regimes and any(map(_A_DEMANDER.search, contrat)):
+        explication += " La révision ne se fait pas seule : c'est à vous de la demander."
+    return valeur, explication
+
+
+def _regime_du_prix(prix: prix_du_marche.Prix, un_an: bool) -> tuple[str, str]:
     ferme, actualisable, revisable = (r in prix.regimes for r in (prix_du_marche.FERME, prix_du_marche.ACTUALISABLE, prix_du_marche.REVISABLE))
+    if ferme and revisable and un_an:
+        return "Prix fermes la première année, puis révisables", "Ensuite, ils suivent l'évolution des index BTP selon la formule du contrat."
     if ferme and revisable:
         return "Prix fermes ou révisables selon le cas", "Le contrat prévoit les deux : la clause dit lequel s'applique."
     if revisable:
@@ -157,6 +173,6 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
     # ── Révision de prix ──────────────────────────────────────────────────────
     prix = prix_du_marche.du_dossier(docs)
     if prix:
-        lignes.append(_ligne("revision_prix", "Révision de prix", *_dire_le_prix(prix), prix.source, formule=prix.formule))
+        lignes.append(_ligne("revision_prix", "Révision de prix", *_dire_le_prix(prix, contrat), prix.source, formule=prix.formule))
 
     return lignes

@@ -118,11 +118,25 @@ def test_un_pourcentage_s_ecrit_sans_zero_inutile(ecrit, lu):
     ("Les prix du marché sont révisables par application de la formule P = P0 (0,15 + 0,85 BT01/BT01o).", "Prix révisables"),
     ("La révision des prix est effectuée par application au prix du marché d'un coefficient Cn.", "Prix révisables"),
     ("Les prix ne sont pas fermes mais révisables.", "Prix révisables"),
-    ("Les prix sont fermes la première année, puis révisables.", "Prix fermes ou révisables selon le cas"),
+    ("Les prix sont fermes la première année, puis révisables.", "Prix fermes la première année, puis révisables"),
+    ("Les prix demeurent fermes pendant les\ndouze premiers mois. Les prix sont ensuite révisables.", "Prix fermes la première année, puis révisables"),
+    ("Les prix du lot 1 sont fermes. Les prix du lot 2 sont révisables. La première année, un bilan est dressé.", "Prix fermes ou révisables selon le cas"),
     ("Les prix sont : ☐ fermes ☒ révisables.", "Prix révisables"),
 ])
 def test_le_prix_tel_que_le_contrat_le_fixe(clause, valeur):
     assert _ligne(clause, "revision_prix")["valeur"] == valeur
+
+
+@pytest.mark.parametrize("clause,a_demander", [
+    ("La mise en œuvre de la révision des prix est à l’initiative du titulaire. Les prix sont révisables.", True),
+    ("Les prix sont révisés à la demande écrite du titulaire. Les prix sont révisables.", True),
+    ("Les prix sont révisables. Le titulaire adresse sa demande de révision deux mois avant la date anniversaire.", True),
+    ("Les prix sont révisables à chaque situation. Le titulaire demande le paiement de ses situations.", False),
+    ("Les prix sont fermes. Aucune révision, même à la demande du titulaire.", False),
+])
+def test_une_revision_a_demander_se_dit(clause, a_demander):
+    """Vu sur un vrai accord-cadre de quatre ans : une révision que personne ne demande n'est pas versée."""
+    assert ("à vous de la demander" in _ligne(clause, "revision_prix")["explication"]) is a_demander
 
 
 @pytest.mark.parametrize("texte", [
