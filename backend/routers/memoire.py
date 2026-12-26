@@ -191,10 +191,8 @@ def get_memoire_preflight(
         pieces_recues(db, project_id).filter(ProjectDocument.type == "planning")
         .order_by(ProjectDocument.uploaded_at.desc(), ProjectDocument.file_name).all(), project.selected_lot, lots, avec_info=True)
 
-    return {
+    dit = {
         "lot": project.selected_lot,
-        # Ce que l'acheteur prévoit pour ce lot, à côté du délai que l'entreprise annonce.
-        "planning_acheteur": planning_acheteur.pour_le_lot(plannings, project.selected_lot, lots, project.selected_lot_name),
         "profil": profil,
         "references": references,
         "references_du_plan": choix.partie_des_references,
@@ -204,6 +202,12 @@ def get_memoire_preflight(
         "organigramme_available": organigramme_available(cfg, _membres_equipe(db, user.organization_id)),
         "vault_documents": vault_documents,
     }
+    rendre_connexion(db)               # la lecture d'un planning dessiné peut attendre son tour
+    # Ce que l'acheteur prévoit pour ce lot, à côté du délai que l'entreprise annonce.
+    dit["planning_acheteur"] = planning_acheteur.pour_le_lot(plannings, project.selected_lot, lots, project.selected_lot_name,
+                                                             planning_acheteur.cases_coloriees,
+                                                             sans_lots=project.lots_detectes is not None and len(lots) < 2)
+    return dit
 
 
 def _prendre_le_creneau(db: Session, project: Project, lot: str | None, detail: str = "") -> None:
@@ -431,7 +435,7 @@ def _ouvrages_du_contexte(ctx: dict) -> str | None:
 
 
 def _arguments_generateur(ctx: dict, ouvrages_dpgf: str | None) -> dict:
-    """Les arguments du préfixe du mémoire, communs à `generate` et `refaire_section`."""
+    """Les arguments du préfixe du mémoire, communs à `generate` et `refaire_section` (hors session : un planning dessiné s'y lit)."""
     snap = ctx["snap"]
     return dict(
         organization=ctx["organization"],
@@ -449,6 +453,7 @@ def _arguments_generateur(ctx: dict, ouvrages_dpgf: str | None) -> dict:
         reference_template_text=ctx["reference_template_text"],
         reglementaire_block=ctx["reglementaire_block"],
         ouvrages_dpgf=ouvrages_dpgf,
+        plannings={piece.id: lu for piece in ctx["docs"] if (lu := planning_acheteur.texte_dessine(piece))},
         selected_lot=snap["selected_lot"],
         lots_detectes=snap["lots_detectes"],
     )

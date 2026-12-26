@@ -1,0 +1,336 @@
+"""Le planning de l'acheteur dessiné dans un tableur, enregistré en PDF ou laissé tel quel : ses cases coloriées disent quand travaille chaque lot, ou rien ne s'affiche.
+
+Trois formes vues dans de vrais dossiers, réécrites ici : les lots dans une colonne à gauche, un lot par ligne, le numéro du lot en tête de
+chaque tâche sur des lignes grisées une fois sur deux."""
+import time
+from datetime import datetime
+from types import SimpleNamespace
+
+import openpyxl
+import pytest
+from openpyxl.styles import Color, PatternFill
+
+from services import extraction_processus, planning_acheteur, planning_dessine, planning_tableur
+from services.pdfium_processus import TravailPdfiumEchoue
+from services.planning_acheteur import pour_le_lot
+from tests.pdf_fabrique import pdf_dessin, pdf_texte
+from tests.test_connexion_rendue_avant_envoi import _liberer_la_session_du_test
+from tests.test_planning_acheteur import _ao, _lu
+
+BLEU, ROUGE, GRIS, NOIR, BLANC = (180, 198, 231), (192, 0, 0), (213, 213, 213), (90, 90, 90), (255, 255, 255)
+GAUCHE, HAUT, COLONNE, LIGNE = 300, 120, 20, 16          # le tableau : la première semaine, la première ligne
+MOIS = [("févr-27", 0), ("mars-27", 4), ("avr-27", 8)]
+
+
+def _x(colonne):
+    return GAUCHE + colonne * COLONNE
+
+
+def tableau(lignes, semaines=range(5, 17), prefixe="S", mois=MOIS, groupes=(), entete=(), bandes=(), fond=None):
+    """(textes, cases, traits) : `lignes` = (nom, premières et dernières colonnes de ses barres…), `groupes` = (texte, première ligne,
+    dernière ligne), `bandes` = (colonne, couleur) sur toute la hauteur, `fond` = la couleur d'une ligne sur deux jusqu'à sa barre."""
+    bas = HAUT + LIGNE * len(lignes)
+    textes = [(f"{prefixe}{n}", _x(k) + 4, HAUT - 5) for k, n in enumerate(semaines)] + [(nom, _x(k) + 22, HAUT - 21) for nom, k in mois] + list(entete)
+    cases = [(_x(k), HAUT, _x(k + 1), bas, couleur) for k, couleur in bandes]
+    traits = [(200, HAUT - 0.5, _x(len(semaines)), HAUT + 0.5)]
+    for i, (nom, *barres) in enumerate(lignes):
+        y = HAUT + i * LIGNE
+        textes.append((nom, 122, y + 11))
+        traits.append((120, y + LIGNE - 0.5, _x(len(semaines)), y + LIGNE + 0.5))
+        if fond and i % 2 and barres and barres[0][0]:
+            cases.append((_x(0), y, _x(barres[0][0]), y + LIGNE, fond))
+        cases += [(_x(debut), y, _x(fin + 1), y + LIGNE, couleur) for debut, fin, couleur in barres]
+    for texte, premiere, derniere in groupes:
+        textes.append((texte, 32, HAUT + (premiere + derniere + 1) / 2 * LIGNE + 3))
+        traits += [(30, HAUT + k * LIGNE - 0.5, 120, HAUT + k * LIGNE + 0.5) for k in (premiere, derniere + 1)]
+        traits.append((119.5, HAUT + premiere * LIGNE, 120.5, HAUT + (derniere + 1) * LIGNE))
+    return textes, cases, traits
+
+
+PAR_GROUPE = tableau(
+    [("Notification des entreprises", (0, 0, ROUGE)), ("Installation de chantier", (2, 2, BLEU)), ("Terrassements", (3, 5, BLEU)), ("Réseaux", (5, 6, BLEU)),
+     ("Substrat et nivellement", (6, 6, BLEU)), ("Plantations", (7, 9, BLEU))],
+    groupes=[("Lot 1 VRD", 1, 3), ("Lot 2 Paysage", 4, 5)])
+
+
+@pytest.fixture
+def lire(tmp_path):
+    def _lire(*dessin, **options):
+        chemin = tmp_path / "planning.pdf"
+        chemin.write_bytes(pdf_dessin(*dessin, **options))
+        return planning_dessine.lire_fichier(str(chemin))
+    return _lire
+
+
+def _phases(grille, lot, lots=("lot1", "lot2"), nom=None):
+    lu = pour_le_lot([SimpleNamespace(file_name="Planning.pdf", extracted_text="", related_lots=["all"])], lot, lots, nom, lambda _piece: grille)
+    return lu, [(p["nom"], p["debut_semaine"], p["duree_semaines"]) for p in lu["phases"]]
+
+
+@pytest.mark.parametrize("rotation", [0, 90], ids=["droite", "tournée"])
+def test_les_lots_dans_une_colonne_a_gauche_et_les_dates_du_calendrier(lire, rotation):
+    grille = lire(*PAR_GROUPE, rotation=rotation)
+    assert (grille["semaines"], grille["lundi"]) == (list(range(5, 17)), "2027-02-01")
+    lu, phases = _phases(grille, "lot1")
+    assert (lu["debut"], lu["fin"], lu["semaines"], lu["du_lot"], lu["numeros"]) == ("2027-02-15", "2027-03-19", 5, True, None)
+    assert phases == [("Installation de chantier", 1, 1), ("Terrassements", 2, 3), ("Réseaux", 4, 2)]
+    assert lu["source"] == {"document": "Planning.pdf", "page": None, "excerpt": "Installation de chantier"}
+    assert _phases(grille, "lot2")[1] == [("Substrat et nivellement", 1, 1), ("Plantations", 2, 3)]
+    tous = _phases(grille, None)[0]
+    assert (tous["debut"], tous["fin"], tous["du_lot"], tous["phases"]) == ("2027-02-01", "2027-04-09", False, [])
+
+
+def test_un_lot_par_ligne_sans_l_annee_se_dit_en_semaines(lire):
+    grille = lire(*tableau([("Période de préparation", (1, 2, NOIR)), ("Travaux du lot 6", (3, 11, NOIR)), ("Travaux du lot 7", (7, 11, NOIR))],
+                           mois=[("FEVRIER", 0), ("MARS", 4)]))
+    lu, phases = _phases(grille, "lot7", ("lot6", "lot7"))
+    assert (lu["debut"], lu["fin"], lu["numeros"], lu["semaines"], lu["taches"]) == (None, None, [12, 16], 5, [])
+    assert phases == [("Travaux du lot 7", 1, 5)]
+    assert _phases(grille, None)[0]["numeros"] == [6, 16]
+
+
+def test_le_numero_du_lot_en_tete_des_taches_et_une_ligne_sur_deux_grisee(lire):
+    noms = ["PORTE C1", "05 PEINTURE : porte C1", "04 PORTE AUTO : dépose", "02 ELEC : alimentation", "04 PORTE AUTO : pose", "05 PEINTURE : retouches",
+            "02 ELEC : essais", "01 MACONNERIE : seuil"]
+    grille = lire(*tableau([(nom, (k + 1, k + 2, NOIR)) for k, nom in enumerate(noms)], semaines=range(1, 13), prefixe="", mois=[],
+                           entete=[("Mois 1", _x(1), HAUT - 21), ("Mois 2", _x(5), HAUT - 21)], bandes=[(0, ROUGE), (11, ROUGE)], fond=GRIS))
+    lots = [f"lot{n}" for n in range(1, 6)]
+    assert _phases(grille, "lot4", lots)[1] == [("PORTE AUTO : dépose", 1, 2), ("PORTE AUTO : pose", 3, 2)]
+    assert _phases(grille, "lot4", lots)[0]["numeros"] == [4, 7]
+    assert _phases(grille, "lot5", lots)[1] == [("PEINTURE : porte C1", 1, 2), ("PEINTURE : retouches", 5, 2)]       # ses lignes sont les grisées
+    assert _phases(grille, "lot3", lots)[0]["du_lot"] is False                # aucune tâche à son numéro : l'ensemble des travaux
+    assert _phases(grille, "lot4", ["lot1", "lot4"])[0]["du_lot"] is False    # le lot 5 n'existe pas : ces numéros disent autre chose
+
+
+def test_des_lignes_simplement_numerotees_ne_sont_pas_des_lots(lire):
+    grille = lire(*tableau([(f"0{k} Tâche {'abcdef'[k]}", (k, k + 1, NOIR)) for k in range(1, 6)]))
+    assert _phases(grille, "lot4", [f"lot{n}" for n in range(1, 6)])[0]["du_lot"] is False
+
+
+def test_un_lot_en_titre_range_les_lignes_qui_le_suivent(lire):
+    grille = lire(*tableau([("LOT 1 - VOIRIE",), ("Décapage", (1, 2, NOIR)), ("Enrobés", (3, 4, NOIR)), ("LOT 2 - PAYSAGE",), ("Semis", (5, 5, NOIR)), ("Clôtures", (6, 7, NOIR))]))
+    assert _phases(grille, "lot2")[1] == [("Semis", 1, 1), ("Clôtures", 2, 2)]
+
+
+def test_les_semaines_passent_la_nouvelle_annee(lire):
+    grille = lire(*tableau([("Travaux du lot 1", (1, 9, NOIR)), ("Travaux du lot 2", (2, 3, NOIR))], semaines=[*range(47, 54), *range(1, 6)],
+                           mois=[("nov-26", 0), ("déc-26", 3), ("janv-27", 8)]))
+    assert grille["lundi"] == "2026-11-16"
+    assert _phases(grille, "lot1")[0]["fin"] == "2027-01-22"
+
+
+@pytest.mark.parametrize("mois", [[("févr-27", 0)], [("févr-27", 0), ("mai-27", 4)], [("févr-27", 0), ("mars-28", 4)], [("févr", 0), ("mars", 4)]],
+                         ids=["un seul", "décalés", "deux années", "sans l'année"])
+def test_des_mois_qui_ne_tombent_pas_sur_ces_semaines_ne_donnent_pas_de_dates(lire, mois):
+    grille = lire(*tableau([("Travaux du lot 1", (1, 5, NOIR)), ("Travaux du lot 2", (2, 3, NOIR))], mois=mois))
+    assert grille["lundi"] is None and len(grille["taches"]) == 2
+
+
+DEUX_LOTS = [("Travaux du lot 1", (1, 5, NOIR)), ("Travaux du lot 2", (2, 3, NOIR))]
+
+
+@pytest.mark.parametrize("dessin", [
+    tableau(DEUX_LOTS, prefixe="", mois=[("Mars 2027", 3)]),                                                 # les jours d'un mois
+    tableau(DEUX_LOTS, prefixe="", mois=[], entete=[("Mois", 250, HAUT - 5)]),                                 # des mois numérotés
+    tableau(DEUX_LOTS, semaines=range(5, 9)),                                                                 # trop court pour être sûr
+    tableau([(nom, (a + 0.5, b, c)) for nom, (a, b, c) in DEUX_LOTS]),                                         # des barres entre deux colonnes
+    tableau([(nom, (a, b, BLANC)) for nom, (a, b, _) in DEUX_LOTS]),                                           # rien de colorié
+    tableau([(f"Tâche {'abcdefgh'[k]}", *([(1, 2, NOIR)] if k < 3 else [])) for k in range(8)]),               # le reste est tracé autrement
+    tableau([("", (1, 5, NOIR)), ("", (2, 3, NOIR))]),                                                        # des barres sans nom
+    ([("Lot 1 Gros œuvre", 50, 100), ("Lot 2 Façades", 50, 120), ("sept. oct. nov. déc.", 200, 80)], [(200, 95, 400, 105, NOIR)], []),
+], ids=["jours", "mois", "quatre semaines", "entre deux", "blanc", "à moitié", "sans nom", "à main levée"])
+def test_au_moindre_doute_rien_ne_se_lit(lire, dessin):
+    assert lire(*dessin) is None
+
+
+def test_des_conges_sur_toute_la_hauteur_ne_sont_les_travaux_de_personne(lire):
+    lignes = [(f"Lot {n} travaux", (n, n + 1, NOIR)) for n in range(1, 7)]
+    seules, avec = lire(*tableau(lignes)), lire(*tableau(lignes, bandes=[(9, ROUGE)]))
+    assert avec["taches"] == seules["taches"]
+    morceaux = [(_x(9), HAUT + k * LIGNE, _x(10), HAUT + (k + 1) * LIGNE, ROUGE) for k in range(6)]     # la même bande, une case par ligne
+    textes, cases, traits = tableau(lignes)
+    assert lire(textes, cases + morceaux, traits)["taches"] == seules["taches"]
+    partielle = (_x(9), HAUT, _x(10), HAUT + 4 * LIGNE, ROUGE)                                          # fusionnée sur quatre lignes : pas une tâche
+    noms = [(f"Lot {n} travaux", (n % 6, n % 6 + 1, NOIR)) for n in range(1, 11)]
+    textes, cases, traits = tableau(noms)
+    assert lire(textes, [*cases, partielle], traits)["taches"] == lire(textes, cases, traits)["taches"]
+
+
+def test_une_ligne_sans_lot_n_est_pas_donnee_au_lot_d_au_dessus(lire):
+    lignes = [("Constat", (0, 0, NOIR)), ("Bordures", (2, 3, NOIR)), ("Voirie", (1, 8, NOIR)), ("Contrôle de l'acheteur", (4, 5, NOIR))]
+    grille = lire(*tableau(lignes, groupes=[("Lot 1", 1, 2)]))
+    assert _phases(grille, "lot1")[1] == [("Bordures", 2, 2), ("Voirie", 1, 8)]
+
+
+def test_deux_grilles_ou_un_fichier_illisible_ne_se_lisent_pas(lire, tmp_path):
+    assert lire(*PAR_GROUPE, pages=2) is None
+    (abime := tmp_path / "abime.pdf").write_bytes(b"%PDF-1.4 rien")
+    assert planning_dessine.lire_fichier(str(abime)) is None
+
+
+def test_un_dessin_demesure_se_refuse_vite(lire):
+    textes, cases, traits = PAR_GROUPE
+    depart = time.perf_counter()
+    assert lire(textes, cases * 600, traits) is None
+    assert lire(textes, cases, traits * 500) is None
+    assert lire([(str(k % 60), 20 + k % 40 * 20, 20 + k // 40 * 9) for k in range(2_000)], cases * 100, traits * 100) is None
+    assert time.perf_counter() - depart < 10
+
+
+# ─── Laissé dans son tableur ─────────────────────────────────────────────────
+
+BLEU_XL, BLANC_XL, FOND_DU_THEME = "FF9BC2E6", "FFFFFFFF", Color(theme=0)
+
+
+@pytest.fixture
+def classeur(tmp_path):
+    def _classeur(lignes, coloriees, fusions=(), onglets=1, cache=False):
+        """`coloriees` : {(ligne, première colonne, dernière colonne): couleur}, numérotées depuis 1 comme dans un tableur."""
+        wb = openpyxl.Workbook()
+        wb.remove(wb.active)
+        for n in range(onglets):
+            feuille = wb.create_sheet(f"Feuil{n}")
+            for ligne in lignes:
+                feuille.append(ligne)
+            for (ligne, de, a), couleur in coloriees.items():
+                for colonne in range(de, a + 1):
+                    feuille.cell(ligne, colonne).fill = PatternFill("solid", fgColor=couleur)
+            for zone in fusions:
+                feuille.merge_cells(zone)
+            if cache:
+                feuille.sheet_state = "hidden"
+        if cache:
+            wb.create_sheet("Vide")
+        wb.save(chemin := tmp_path / "planning.xlsx")
+        return planning_tableur.lire_fichier(str(chemin))
+    return _classeur
+
+
+ENTETE = [None, None, *(f"S{n}" for n in range(9, 19))]
+
+
+def test_le_meme_planning_dans_son_tableur(classeur):
+    mois = [None, None, datetime(2027, 3, 1), None, None, None, "avr-27"]
+    grille = classeur([mois, ENTETE, ["Lot 1 VRD", "Terrassements"], [None, "Réseaux"], [None, "Enrobés"], ["Lot 2 Paysage", "Semis"], [None, "Clôtures"]],
+                      {(3, 3, 5): BLEU_XL, (4, 5, 6): BLEU_XL, (5, 7, 7): BLEU_XL, (6, 8, 8): BLEU_XL, (6, 9, 12): BLANC_XL, (7, 8, 12): BLEU_XL,
+                       (4, 7, 12): FOND_DU_THEME}, fusions=["A3:A5", "A6:A7", "C1:F1", "G1:L1"])
+    assert (grille["semaines"], grille["lundi"]) == (list(range(9, 19)), "2027-03-01")
+    lu, phases = _phases(grille, "lot1")
+    assert (lu["debut"], lu["fin"], phases) == ("2027-03-01", "2027-04-02", [("Terrassements", 1, 3), ("Réseaux", 3, 2), ("Enrobés", 5, 1)])
+    assert _phases(grille, "lot2")[1] == [("Semis", 1, 1), ("Clôtures", 1, 5)]
+
+
+def test_un_repere_de_la_couleur_de_sa_barre_devant_chaque_tache(classeur):
+    """Vu sur un vrai dossier : « P1 | Dalle » a la couleur de sa barre, et la dernière colonne de noms touche la grille."""
+    lignes = [ENTETE, *([f"P{n}", f"Tronçon {n}"] for n in range(1, 5))]
+    coloriees = {(n + 1, de, a): f"FF00{n}{n}00" for n in range(1, 5) for de, a in ((1, 2), (n + 3, n + 4))}
+    assert [(t["nom"], t["groupe"], t["debut"], t["fin"]) for t in classeur(lignes, coloriees)["taches"]] == [
+        (f"P{n} Tronçon {n}", "", n, n + 1) for n in range(1, 5)]
+
+
+def test_semaine_en_toutes_lettres_un_onglet_cache_et_deux_onglets(classeur):
+    entete, lignes = [None, *(f"Semaine {n:02}" for n in range(1, 9))], [["Pose"], ["Dépose"]]
+    coloriees = {(2, 3, 4): BLEU_XL, (3, 5, 6): BLEU_XL}
+    assert [t["nom"] for t in classeur([entete, *lignes], coloriees)["taches"]] == ["Pose", "Dépose"]
+    assert classeur([entete, *lignes], coloriees, cache=True) is None
+    assert classeur([entete, *lignes], coloriees, onglets=2) is None
+
+
+def test_un_tableur_abime_ou_demesure_ne_se_lit_pas(classeur, tmp_path):
+    (abime := tmp_path / "abime.xlsx").write_bytes(b"PK rien")
+    assert planning_tableur.lire_fichier(str(abime)) is None
+    depart = time.perf_counter()
+    assert classeur([["x"] * 250] * 900, {(1, 1, 250): BLEU_XL}) is None
+    assert time.perf_counter() - depart < 10
+
+
+# ─── L'écran « Rédiger » ─────────────────────────────────────────────────────
+
+@pytest.fixture
+def deposes(tmp_path, monkeypatch):
+    from services import file_storage
+    monkeypatch.setattr(file_storage, "UPLOADS_ROOT", tmp_path)
+    planning_acheteur._grille.cache_clear()
+
+    def _deposer(pid, nom, octets):
+        chemin = tmp_path / "projects" / pid / nom
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_bytes(octets)
+    yield _deposer
+    planning_acheteur._grille.cache_clear()
+
+
+def test_l_ecran_recoit_les_travaux_du_lot_ouvert(client, db_session, test_org, deposes, monkeypatch):
+    pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Lot 1 VRD\nLot 2 Paysage", ["all"], False))
+    deposes(pid, "Planning.pdf", pdf_dessin(*PAR_GROUPE))
+    lu = _lu(client, pid)
+    assert (lu["debut"], lu["fin"], [p["nom"] for p in lu["phases"]]) == ("2027-03-15", "2027-04-09", ["Substrat et nivellement", "Plantations"])
+    def relu(_chemin):
+        pytest.fail("lu une seconde fois")
+    monkeypatch.setattr(planning_dessine, "lire_fichier", relu)
+    assert _lu(client, pid) == lu
+
+
+def test_l_ecran_lit_aussi_le_tableur(client, db_session, test_org, deposes, tmp_path, classeur):
+    assert classeur([ENTETE, ["Lot 1", "Réseaux"], ["Lot 2", "Clôtures"]], {(2, 3, 5): BLEU_XL, (3, 6, 8): BLEU_XL})
+    pid = _ao(db_session, test_org.id, ("Planning.xlsx", "planning", "Lot 1\tRéseaux\nLot 2\tClôtures", ["all"], False))
+    deposes(pid, "Planning.xlsx", (tmp_path / "planning.xlsx").read_bytes())
+    lu = _lu(client, pid)
+    assert (lu["numeros"], lu["semaines"], lu["du_lot"]) == ([12, 14], 3, True)
+
+
+def test_un_planning_qui_ecrit_ses_dates_ne_se_regarde_pas(client, db_session, test_org, deposes, monkeypatch):
+    monkeypatch.setattr(planning_dessine, "lire_fichier", lambda _chemin: pytest.fail("cases lues pour rien"))
+    pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Lot 2 01/03/27 30/04/27", ["all"], False))
+    deposes(pid, "Planning.pdf", pdf_dessin(*PAR_GROUPE))
+    assert _lu(client, pid)["debut"] == "2027-03-01"
+
+
+def test_une_lecture_qui_n_aboutit_pas_laisse_le_planning_a_ouvrir_et_se_retente(client, db_session, test_org, deposes, monkeypatch):
+    def echoue(*_a, **_k):
+        raise TravailPdfiumEchoue("attente")
+    pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Lot 1\nLot 2", ["all"], False))
+    deposes(pid, "Planning.pdf", pdf_dessin(*PAR_GROUPE))
+    with monkeypatch.context() as m:
+        m.setattr(extraction_processus, "lire_hors_api", echoue)
+        assert _lu(client, pid)["semaines"] is None
+    assert _lu(client, pid)["semaines"] == 4
+
+
+def test_aucune_connexion_n_est_tenue_pendant_la_lecture(client, db_session, test_org, test_user, deposes, monkeypatch):
+    from database import engine
+    pid, tenues, lire_vraiment = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Lot 1\nLot 2", ["all"], False)), [], planning_dessine.lire_fichier
+    deposes(pid, "Planning.pdf", pdf_dessin(*PAR_GROUPE))
+    _liberer_la_session_du_test(db_session, test_user)
+    monkeypatch.setattr(planning_dessine, "lire_fichier", lambda chemin: tenues.append(engine.pool.checkedout()) or lire_vraiment(chemin))
+    assert _lu(client, pid)["semaines"] == 4 and tenues == [0]
+
+
+def test_la_redaction_recoit_les_semaines_et_non_les_etiquettes(tmp_path, deposes):
+    from services.ai.memoire_dossier import texte_du_dossier
+
+    def piece(nom, octets, texte="S5 S6 Terrassements Réseaux", type_="planning"):
+        deposes("p", nom, octets)
+        return SimpleNamespace(id=nom, type=type_, file_name=nom, file_url=f"/uploads/projects/p/{nom}", pdf_preview_url=None, extracted_text=texte,
+                               is_user_completed=False, related_lots=["all"])
+
+    def dit(*pieces):
+        return texte_du_dossier(list(pieces), plannings={p.id: lu for p in pieces if (lu := planning_acheteur.texte_dessine(p))})
+
+    dessin = pdf_dessin(*PAR_GROUPE)
+    assert dit(piece("Planning.pdf", dessin)) == (
+        "=== PLANNING DE L'ACHETEUR — Planning.pdf ===\nRelevé sur les cases coloriées de son tableau, en semaines (S5 commence le lundi 01/02/2027) :\n"
+        "- Notification des entreprises : S5\n- Lot 1 VRD, Installation de chantier : S7\n- Lot 1 VRD, Terrassements : S8 à S10\n- Lot 1 VRD, Réseaux : S10 à S11\n"
+        "- Lot 2 Paysage, Substrat et nivellement : S11\n- Lot 2 Paysage, Plantations : S12 à S14")
+    assert "(numérotées par l'acheteur, sans date)" in dit(piece("Sans année.pdf", pdf_dessin(*tableau(DEUX_LOTS, mois=[]))))
+    assert "Terrassements 01/03/27 12/03/27" in dit(piece("Daté.pdf", dessin, "Terrassements 01/03/27 12/03/27 " * 9))        # il les écrit lui-même
+    assert "S5 S6" in dit(piece("Plan.pdf", dessin, "S5 S6 " * 90, "plan"))
+    assert "PIÈCES DU DOSSIER QUE TU N'AS PAS" in dit(piece("Image.pdf", pdf_texte(["Lot 1"])))
+
+
+def test_un_planning_sans_fichier_ou_sans_grille_se_dit_a_ouvrir(client, db_session, test_org, deposes):
+    pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Lot 1\nLot 2", ["all"], False))
+    assert _lu(client, pid)["semaines"] is None                 # plus sur le disque
+    deposes(pid, "Planning.pdf", pdf_texte(["Lot 1\nLot 2"]))
+    lu = _lu(client, pid)
+    assert (lu["semaines"], lu["phases"], lu["source"]["document"]) == (None, [], "Planning.pdf")

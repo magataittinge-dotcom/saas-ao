@@ -140,9 +140,10 @@ def _additifs_en_tete(pieces: list) -> list[str]:
 
 
 def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optional[str] = None, nom_du_lot: Optional[str] = None,
-                     lots_detectes: Optional[list] = None, exigences: Iterable = ()) -> str:
+                     lots_detectes: Optional[list] = None, exigences: Iterable = (), plannings: Optional[dict] = None) -> str:
     """``pieces`` : celles de ce lot, études et plans compris (``get_documents_for_lot(…, avec_info=True)``). ``ouvrages`` : la liste lue
-    dans le tableau de prix (``services/dpgf_ouvrages.py``). ``exigences`` : celles que l'analyse a relevées pour ce lot."""
+    dans le tableau de prix (``services/dpgf_ouvrages.py``). ``exigences`` : celles que l'analyse a relevées pour ce lot. ``plannings`` :
+    par identifiant de pièce, les tâches et les semaines d'un planning dessiné, à la place de ses étiquettes."""
     cible = lot_cible(lot, nom_du_lot, lots_detectes)
     citees: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for exigence in exigences:
@@ -150,13 +151,15 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
             citees[exigence.source_document or ""].append((exigence.category, citation))
 
     familles: dict[int, list] = defaultdict(list)
-    non_lues, textes = [], set()
+    non_lues, textes, dessines = [], set(), plannings or {}
     for piece in pieces:
         famille = _famille(piece)
         if famille is None:
             continue
         texte = (piece.extracted_text or "").strip()
-        if (not envoyable(piece) or famille in (_PLANNING, _PLANS) and len(texte) < _DESSIN_MIN
+        if getattr(piece, "id", None) in dessines:
+            familles[_PLANNING].append(piece)
+        elif (not envoyable(piece) or famille in (_PLANNING, _PLANS) and len(texte) < _DESSIN_MIN
                 or famille == _SOL and not corps_metier.touche_au_sol(nom_du_lot)):
             non_lues.append(piece.file_name)
         elif texte not in textes:               # le même plan, déposé sous deux noms
@@ -174,7 +177,7 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
             if reste < _PLACE_MIN:
                 non_lues.append(piece.file_name)
                 continue
-            texte = piece.extracted_text
+            texte = dessines.get(getattr(piece, "id", None)) or piece.extracted_text
             relevees = citees[piece.file_name]
             citations = [c for categorie, c in relevees if famille != _CCAP or categorie in _EXECUTION] or [c for _categorie, c in relevees]
             if famille == _TECHNIQUE and not d_un_seul_lot(piece.related_lots):

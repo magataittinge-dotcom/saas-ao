@@ -92,6 +92,39 @@ def pdf_lignes(*lignes: tuple[str, float, float]) -> bytes:
             pdf.close()
 
 
+def pdf_dessin(textes: list[tuple], cases: list[tuple] = (), traits: list[tuple] = (), rotation: int = 0, pages: int = 1) -> bytes:
+    """Des pages en paysage (842 × 595) qui montrent ce dessin, origine en haut à gauche : ``(texte, x, y de la ligne)``, cases coloriées
+    ``(gauche, haut, droite, bas, (r, v, b))`` et traits noirs ``(gauche, haut, droite, bas)``. ``rotation`` 90 : la page est en portrait
+    dans le fichier, tournée à l'affichage, comme en sortent des tableurs."""
+    def rectangle(page, gauche, haut, droite, bas, couleur):
+        x, y, l, h = (haut, gauche, bas - haut, droite - gauche) if rotation else (gauche, 595 - bas, droite - gauche, bas - haut)
+        objet = pdfium_c.FPDFPageObj_CreateNewRect(x, y, l, h)
+        pdfium_c.FPDFPageObj_SetFillColor(objet, *couleur, 255)
+        pdfium_c.FPDFPath_SetDrawMode(objet, pdfium_c.FPDF_FILLMODE_WINDING, False)
+        pdfium_c.FPDFPage_InsertObject(page, objet)
+
+    with VERROU_PDFIUM:
+        pdf = pdfium.PdfDocument.new()
+        try:
+            police = pdfium_c.FPDFText_LoadStandardFont(pdf, b"Helvetica")
+            for _ in range(pages):
+                page = pdf.new_page(*((595, 842) if rotation else (842, 595)))
+                for case in cases:
+                    rectangle(page, *case)
+                for trait in traits:
+                    rectangle(page, *trait, (0, 0, 0))
+                for texte, x, y in textes:
+                    objet = _objet_texte(pdf, police, texte, 0, 0, 8.0)
+                    pdfium_c.FPDFPageObj_Transform(objet, *((0, 1, -1, 0, y, x) if rotation else (1, 0, 0, 1, x, 595 - y)))
+                    pdfium_c.FPDFPage_InsertObject(page, objet)
+                page.set_rotation(rotation)
+                page.gen_content()
+                page.close()
+            return _enregistrer(pdf)
+        finally:
+            pdf.close()
+
+
 def ecrire_pdf(chemin: Path, pages: list[str], **options) -> Path:
     """Écrit le PDF de ``pdf_texte(pages, **options)`` dans ``chemin`` et le rend."""
     chemin = Path(chemin)

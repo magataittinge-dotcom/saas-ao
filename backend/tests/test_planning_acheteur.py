@@ -74,7 +74,7 @@ def test_ce_qui_n_est_pas_une_tache_ne_donne_pas_de_dates(ligne):
 
 def test_les_dates_du_lot_avec_la_ligne_qui_les_dit():
     lu = pour_le_lot([_piece(LOGICIEL)], "lot2", ["lot1", "lot2"])
-    assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "semaines": 6, "du_lot": True,
+    assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "numeros": None, "semaines": 6, "du_lot": True,
                   "phases": [{"nom": "LOT 02 - SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "taches": [], "source": {
         "document": "Planning.pdf", "page": None, "excerpt": "LOT 02 - SERRURERIE 30 jours Lun 10/05/27 Ven 18/06/27"}}
 
@@ -128,6 +128,14 @@ def test_le_planning_d_un_seul_lot_est_celui_de_ses_travaux():
     assert pour_le_lot([_piece(texte, lots=["info"])], "lot2", ["lot1", "lot2"])["du_lot"] is False
 
 
+def test_sans_lots_au_marche_le_planning_est_celui_de_ses_travaux():
+    texte = "Préparation 01/03/27 12/03/27\nPose 15/03/27 30/04/27"
+    lu = pour_le_lot([_piece(texte)], None, [], sans_lots=True)
+    assert (lu["du_lot"], [p["nom"] for p in lu["phases"]]) == (True, ["Préparation", "Pose"])
+    assert pour_le_lot([_piece(texte)], None, [])["du_lot"] is False                                     # lots pas encore cherchés
+    assert pour_le_lot([_piece(texte + "\nLot 4 Métallerie 03/05/27 07/05/27")], "lot6", ["lot6"], sans_lots=True)["du_lot"] is False    # d'autres entreprises y sont
+
+
 def _phases(texte, lot="lot1", lots=("all",)):
     lu = pour_le_lot([_piece(texte, lots=lots)], lot, ["lot1", "lot2"])
     return [(p["nom"], p["debut_semaine"], p["duree_semaines"]) for p in lu["phases"]]
@@ -159,7 +167,8 @@ def test_des_phases_que_le_planning_du_memoire_accepte():
 
 def test_un_planning_dessine_est_dit_sans_date():
     assert pour_le_lot([_piece(DESSINE), _piece("", nom="Scan.pdf")], "lot2") == {
-        "debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [], "taches": [], "source": {"document": "Planning.pdf", "page": None, "excerpt": None}}
+        "debut": None, "fin": None, "numeros": None, "semaines": None, "du_lot": False, "phases": [], "taches": [],
+        "source": {"document": "Planning.pdf", "page": None, "excerpt": None}}
 
 
 def test_celui_qui_nomme_le_lot_passe_avant_ceux_qui_ne_disent_que_l_ensemble():
@@ -207,6 +216,16 @@ def test_l_ecran_recoit_les_dates_du_lot_ouvert(client, db_session, test_org):
     assert (_lu(client, pid)["debut"], _lu(client, pid)["fin"]) == ("2027-05-10", "2027-06-18")
     pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Pose de la serrurerie 01/03/27 12/03/27", ["all"], False), pid="proj-ouvrages")
     assert _lu(client, pid)["taches"] == [{"nom": "Pose de la serrurerie", "debut": "2027-03-01", "fin": "2027-03-12"}]
+
+
+def test_un_marche_sans_lots_recoit_les_phases_et_des_lots_pas_encore_cherches_non(client, db_session, test_org):
+    pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Pose 01/03/27 12/03/27", ["all"], False))
+    projet = db_session.get(Project, pid)
+    projet.selected_lot = projet.selected_lot_name = None
+    for lots, siens in (([], True), ([{"id": "lot1", "nom": "Voirie"}], True), (None, False), ([{"id": "lot1", "nom": "A"}, {"id": "lot2", "nom": "B"}], False)):
+        projet.lots_detectes = lots
+        db_session.commit()
+        assert (_lu(client, pid)["du_lot"], bool(_lu(client, pid)["phases"])) == (siens, siens)
 
 
 def test_seuls_les_plannings_de_l_acheteur_pour_ce_lot_comptent(client, db_session, test_org):

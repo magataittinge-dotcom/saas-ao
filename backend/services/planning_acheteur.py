@@ -1,17 +1,23 @@
 """Le planning que l'acheteur joint au dossier, lu sans l'IA : quand les travaux du lot commencent et finissent.
 
-Exporté d'un logiciel, il écrit ses tâches et leurs dates. Dessiné ou scanné, il n'en rend que des étiquettes : l'entreprise qui saisit son
-délai doit savoir que Synorix n'y a rien lu, et l'ouvrir."""
+Exporté d'un logiciel, il écrit ses tâches et leurs dates. Dessiné dans un tableur, ce sont ses cases coloriées qui les disent
+(`services/planning_dessine.py`). Dessiné autrement ou scanné, il n'en rend que des étiquettes : l'entreprise qui saisit son délai doit savoir
+que Synorix n'y a rien lu, et l'ouvrir."""
 import re
-from collections.abc import Collection, Iterator
+from collections import Counter
+from collections.abc import Callable, Collection, Iterator
 from datetime import date, timedelta
+from functools import lru_cache
 from itertools import islice
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE
+from services import extraction_processus, planning_dessine, planning_tableur
+from services.ancres_projet import chemin_pdf, chemin_tableur
 from services.corps_metier import nomme_un_ouvrage
 from services.document_tagger import _normalize_lot_num, d_un_seul_lot, rattache_au_lot
 from services.lots_cites import lots_cites
+from services.pdfium_processus import TravailPdfiumEchoue
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 from services.visuels.limites import GANTT_DUREE_MAX, GANTT_MAX_PHASES
@@ -36,6 +42,9 @@ _AVANT_MARCHE = re.compile(r"\bconsultation(?! des (?:concession|riverain|usager
                            r"|\b(?:remise|réception|ouverture) des offres|\bappel d.offres", re.I)
 _SIENNES_MAX = 6                                  # lignes des ouvrages du lot dites à l'écran ; au-delà, c'est tout le chantier
 _NOM_MAX = 400                                    # caractères, jusqu'aux dates
+_SANS_DATE = date(2001, 1, 1)                     # un lundi : les semaines d'un planning dessiné sans l'année se comptent à partir de lui
+# « 05 PEINTURE : mise en peinture » : le lot en tête de chaque tâche, s'il revient d'une ligne à l'autre. Un numéro de ligne ne revient pas.
+_LOT_EN_TETE = re.compile(r"0?(\d{1,2})[ .:-]+(?=[^\W\d]{2})")
 _LIGNES, _DUREE_MAX, _DATES_DE_SUITE = 1_000, 3_650, 2      # tâches lues dans une pièce ; jours entre le début et la fin d'une seule ; au-delà : une frise
 
 
@@ -44,6 +53,13 @@ class Tache(NamedTuple):
     debut: date
     fin: date
     texte: str
+    titre: str = ""                               # « Lot 1 VRD », la case qui la range avec d'autres
+
+
+class Lues(NamedTuple):
+    """Les tâches d'un planning. `semaines` : ses numéros de semaine quand il n'écrit aucune date."""
+    taches: list[Tache]
+    semaines: Optional[list[int]] = None
 
 
 def _date(aaaa: Optional[str], mm: Optional[str], jj: Optional[str], jour: Optional[str], mois: Optional[str], nom: Optional[str],
@@ -88,6 +104,46 @@ def taches(texte: str) -> Iterator[Tache]:
             yield Tache(nom, debut, fin, " ".join(texte[place + ligne:m.end()].split()))
 
 
+@lru_cache(maxsize=128)
+def _grille(chemin: str) -> Optional[dict]:
+    return extraction_processus.lire_hors_api((planning_dessine if chemin.lower().endswith(".pdf") else planning_tableur).lire_fichier, chemin)
+
+
+def cases_coloriees(piece) -> Optional[dict]:
+    """La grille d'un planning déposé, lue une seule fois : un fichier ne change jamais sous son nom. None : rien de sûr, ou pas lue à temps."""
+    try:
+        return _grille(str(chemin)) if (chemin := chemin_pdf(piece) or chemin_tableur(piece)) else None
+    except TravailPdfiumEchoue:
+        return None
+
+
+def texte_dessine(piece) -> Optional[str]:
+    """Pour la rédaction : les tâches d'un planning dessiné et leurs semaines. None s'il écrit ses dates lui-même, ou si rien ne s'y lit."""
+    if piece.type != "planning" or next(taches(piece.extracted_text or ""), None) or not (grille := cases_coloriees(piece)):
+        return None
+    numeros = grille["semaines"]
+    repere = f"S{numeros[0]} commence le lundi {date.fromisoformat(grille['lundi']):%d/%m/%Y}" if grille["lundi"] else "numérotées par l'acheteur, sans date"
+    return "\n".join((f"Relevé sur les cases coloriées de son tableau, en semaines ({repere}) :", *(
+        f"- {t['groupe'] + ', ' if t['groupe'] else ''}{t['nom']} : S{numeros[t['debut']]}{f' à S{numeros[t['fin']]}' if t['fin'] > t['debut'] else ''}"
+        for t in grille["taches"])))
+
+
+def _des_cases(grille: dict, lots_du_rc: Collection[str]) -> Lues:
+    """Les tâches d'une grille coloriée, du lundi au vendredi de leurs semaines."""
+    lundi, lues = date.fromisoformat(grille["lundi"]) if grille["lundi"] else _SANS_DATE, []
+    en_tete = [_LOT_EN_TETE.match(t["nom"]) for t in grille["taches"]]
+    fois = Counter(m[1] for m in en_tete if m)
+    par_lot = sum(n > 1 for n in fois.values()) > 1 and fois.keys() <= {_normalize_lot_num(lot) for lot in lots_du_rc}
+    for t, m in zip(grille["taches"], en_tete):
+        nom, titre = (t["nom"][m.end():], f"Lot {m[1]}") if m and par_lot else (t["nom"], t["groupe"])
+        lues.append(Tache(nom, lundi + timedelta(weeks=t["debut"]), lundi + timedelta(weeks=t["fin"], days=4), t["nom"], titre))
+    return Lues(lues, None if grille["lundi"] else grille["semaines"])
+
+
+def _lots(tache: Tache) -> list[str]:
+    return lots_cites(tache.nom) or lots_cites(tache.titre)
+
+
 def _du_chantier(lues: list[Tache]) -> list[Tache]:
     """Sans les études, la consultation et l'analyse des offres, que l'acheteur met en tête de son planning : ses travaux commencent après."""
     marche = max((t.fin for t in lues if _AVANT_MARCHE.search(t.nom)), default=None)
@@ -97,20 +153,20 @@ def _du_chantier(lues: list[Tache]) -> list[Tache]:
 def _du_lot(lues: list[Tache], lot: Optional[str], lots_du_rc: Collection[str]) -> list[Tache]:
     """Les lignes qui ne nomment que ce lot : une réception des lots 1 à 9 n'est pas ses travaux."""
     cible = _normalize_lot_num(lot) if lot and lot != "all" else ""
-    return [t for t in lues if cible and (cites := lots_cites(t.nom)) and all(rattache_au_lot(n, cible, lots_du_rc) for n in cites)]
+    return [t for t in lues if cible and (cites := _lots(t)) and all(rattache_au_lot(n, cible, lots_du_rc) for n in cites)]
 
 
 def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
     """Les travaux du lot en semaines, S1 étant la première : ses lignes, chacune remplacée par les tâches écrites sous elle et tenues dans
     ses dates. Le mémoire peut les reprendre dans son planning."""
     gardees: list[Tache] = []
-    titre = None
+    titre, ranges = None, any(t.titre for t in lues)      # rangées sous leur lot : aucune n'est à deviner
     for t in lues:
         if t in du_lot:
             gardees.append(titre := t)
-        elif lots_cites(t.nom):
+        elif _lots(t):
             titre = None
-        elif titre and titre.debut <= t.debut and t.fin <= titre.fin:
+        elif titre and not ranges and titre.debut <= t.debut and t.fin <= titre.fin:
             if gardees[-1] is titre:
                 gardees.pop()
             gardees.append(t)
@@ -130,23 +186,32 @@ def _de_ses_ouvrages(lues: list[Tache], nom_du_lot: Optional[str]) -> list[dict]
     return [{"nom": abreger(t.nom, 200), "debut": t.debut.isoformat(), "fin": t.fin.isoformat()} for t in siennes]
 
 
-def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collection[str] = (), nom_du_lot: Optional[str] = None) -> Optional[dict]:
+def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collection[str] = (), nom_du_lot: Optional[str] = None,
+                grille: Callable[[object], Optional[dict]] = lambda _piece: None, sans_lots: bool = False) -> Optional[dict]:
     """Les dates du lot dans ces plannings (ceux qui le concernent), à défaut celles de tous les travaux, et les phases de ses travaux.
-    `debut` est nul quand aucune ne s'y lit, et le résultat None sans planning lu."""
-    muet = None
+    `grille` lit les cases coloriées de celui dont le texte ne dit aucune date ; sans l'année, `debut` et `fin` sont nuls et `numeros` dit de
+    quelle semaine à quelle semaine. `sans_lots` : le marché n'en a pas, ou un seul ; un planning qui n'en nomme aucun est celui de ses
+    travaux. `semaines` est nul quand rien ne s'y lit, et le résultat None sans planning lu."""
+    lus: list[tuple[object, Lues]] = []
+    for piece in plannings:
+        if piece.extracted_text is not None and not piece.extracted_text.startswith(TEXTE_PROVISOIRE):
+            lues = Lues(list(taches(piece.extracted_text)))
+            if not lues.taches and (cases := grille(piece)):
+                lues = _des_cases(cases, lots_du_rc)
+            lus.append((piece, Lues(_du_chantier(lues.taches), lues.semaines)))
     for exact in (True, False):
-        for piece in plannings:
-            texte = piece.extracted_text
-            if texte is None or texte.startswith(TEXTE_PROVISOIRE):
-                continue
-            lues = _du_chantier(list(taches(texte)))
+        for piece, (lues, numeros) in lus:
             if retenues := _du_lot(lues, lot, lots_du_rc) if exact else lues:
                 debut, fin = min(t.debut for t in retenues), max(t.fin for t in retenues)
-                du_lot = exact or bool(lot) and d_un_seul_lot(piece.related_lots) and piece.related_lots != ["info"]
-                return {"debut": debut.isoformat(), "fin": fin.isoformat(), "semaines": -(-((fin - debut).days + 1) // 7),
-                        "du_lot": du_lot, "phases": _phases(lues, retenues) if du_lot else [],
-                        "taches": [] if du_lot else _de_ses_ouvrages(lues, nom_du_lot),
-                        "source": {"document": piece.file_name, "page": None, "excerpt": retenues[0].texte}}
-            muet = muet or {"debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [], "taches": [],
-                            "source": {"document": piece.file_name, "page": None, "excerpt": None}}
-    return muet
+                du_lot = (exact or sans_lots and not any(map(_lots, lues))
+                          or bool(lot) and d_un_seul_lot(piece.related_lots) and piece.related_lots != ["info"])
+                return _dit(piece, retenues[0].texte, semaines=-(-((fin - debut).days + 1) // 7), du_lot=du_lot,
+                            phases=_phases(lues, retenues) if du_lot else [],
+                            **({"numeros": [numeros[(jour - _SANS_DATE).days // 7] for jour in (debut, fin)]} if numeros else
+                               {"debut": debut.isoformat(), "fin": fin.isoformat(), "taches": [] if du_lot else _de_ses_ouvrages(lues, nom_du_lot)}))
+    return _dit(lus[0][0], None) if lus else None
+
+
+def _dit(piece, passage: Optional[str], **lu) -> dict:
+    return {"debut": None, "fin": None, "numeros": None, "semaines": None, "du_lot": False, "phases": [], "taches": [], **lu,
+            "source": {"document": piece.file_name, "page": None, "excerpt": passage}}
