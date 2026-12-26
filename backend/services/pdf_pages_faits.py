@@ -16,8 +16,8 @@ from typing import Iterable, Optional
 from services import pdf_positions as pp
 from services.pdf_ancre import construire_ancre
 
-_POINTS_DE_CONDUITE = re.compile(r"\.{5,}\s*\d{1,3}\b|(?:\. ){5,}\s*\d{1,3}\b|…{3,}\s*\d{1,3}\b")
-_LIGNE_A_NUMERO = re.compile(r"(?m)\S[^\n]{6,}\s\d{1,3}[ \t]*$")
+_POINTS_DE_CONDUITE = re.compile(r"(?<!\.)\.{5,}+\s*+\d{1,3}\b|(?<!\. )(?:\. ){5,}+\s*+\d{1,3}\b|(?<!…)…{3,}+\s*+\d{1,3}\b")
+_LIGNE_A_NUMERO = re.compile(r"(?m)^[^\S\n]*+\S[^\n]{6,}\s\d{1,3}[ \t]*$")
 _TITRE_SOMMAIRE = re.compile(r"sommaire|table des mati[eè]res", re.IGNORECASE)
 
 
