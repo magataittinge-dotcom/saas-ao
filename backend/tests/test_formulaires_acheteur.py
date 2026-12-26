@@ -1,0 +1,154 @@
+"""Un formulaire que l'acheteur a fait pour ce marché devient la trame de la pièce que son règlement demande ; un cadre à rédiger, le mémoire.
+
+Vu sur un vrai marché de voirie : le « Plan d'action environnemental (PAE) », noté sur dix et éliminatoire s'il manque, était demandé deux
+fois (« PAE » au CCAP), sans que rien ne dise que son modèle était dans le dossier. Textes inventés."""
+import io
+
+import pytest
+
+from models.compliance_item import ComplianceItem
+from models.project import Project, ProjectDocument
+from services.checklist_builder import generate_checklist_from_db
+from services.checklist_typology import ChecklistLine, plan_checklist
+from services.formulaires_acheteur import avec_les_formulaires
+from services.titre_de_piece import apres_lecture
+
+AO = "ao-formulaires"
+INSERTION, PAE = "Formulaire d'engagement d'insertion par l'activité économique", "Plan d'action environnemental (PAE)"
+
+
+def _ligne(nom, group="fournir", type_="autre", scope=None, trame=None):
+    return ChecklistLine(scope, group, type_, nom, "", None, quand="depot", trame_id=trame)
+
+
+def _piece(nom, type_="autre", lots=("all",)):
+    return ProjectDocument(id=nom, type=type_, file_name=nom, related_lots=list(lots))
+
+
+def _trames(lignes, *pieces, lot=None, lots=()):
+    return [(l.group, l.trame_id) for l in avec_les_formulaires(lignes, list(pieces), lot_ouvert=lot, lots_du_rc=list(lots))]
+
+
+@pytest.mark.parametrize("demande, fichier", [
+    (INSERTION, "26-032 Engagement d'insertion.odt"), (PAE, "26-032 PAE.odt"), ("Plan d'actions environnementales", "Annexe 3 - PAE.docx"),
+    ("PAE", "Trame PAE entreprise.xlsx"), ("Attestation Sanctions Russie", "Attestation Sanctions Russie_contrats.docx"),
+    ("Fiche contacts de l'entreprise", "02. Fiche contacts ENTREPRISE.docx"), ("Charte de chantier vert signée", "Charte chantier vert à compléter.pdf"),
+])
+def test_le_nom_du_fichier_dit_la_piece(demande, fichier):
+    assert _trames([_ligne(demande)], _piece(fichier)) == [("completer", fichier)]
+
+
+@pytest.mark.parametrize("demande, fichier", [
+    (INSERTION, "Engagement de confidentialité.docx"), (INSERTION, "Engagement.docx"), ("Notice de sécurité", "Notice acoustique.docx"),
+    ("Certificat de capacité", "Certificat.docx"), (PAE, "Plan.docx"), ("Planning détaillé", "Plan de masse.docx"),
+    ("Charte de chantier vert signée", "Charte chantier vert.pdf"),             # un PDF qui ne se dit pas à remplir se lit
+    ("Formulaire à compléter", "Modèle.docx"), ("Attestation de formation incendie", "Attestation formation secourisme.docx"),
+])
+def test_un_doute_ne_rapproche_rien(demande, fichier):
+    assert _trames([_ligne(demande)], _piece(fichier)) == [("fournir", None)]
+
+
+def test_chaque_formulaire_va_a_une_ligne_la_plus_proche():
+    lignes = [_ligne("Engagement d'insertion et de formation"), _ligne("Engagement d'insertion")]
+    assert _trames(lignes, _piece("Engagement insertion.docx")) == [("fournir", None), ("completer", "Engagement insertion.docx")]
+
+
+def test_ce_qui_a_deja_sa_piece_ou_vient_du_coffre_ne_change_pas():
+    lignes = [_ligne("DC1", "completer", "dc1", trame="t"), _ligne("Extrait Kbis société", type_="kbis"), _ligne("Mémoire technique", "synorix", "memoire_technique")]
+    pieces = [_piece("DC1.docx"), _piece("Extrait Kbis société.docx"), _piece("Mémoire technique.docx")]
+    assert _trames(lignes, *pieces) == [("completer", "t"), ("fournir", None), ("synorix", None)]
+    honneur = _ligne("Déclaration sur l'honneur", "completer", "declaration_honneur")
+    assert _trames([honneur], _piece("Déclaration sur l'honneur.docx")) == [("completer", "Déclaration sur l'honneur.docx")]
+    assert _trames([honneur], _piece("Déclaration sur l'honneur.docx", "cadre_reponse")) == [("completer", None)]
+
+
+def test_le_formulaire_d_un_autre_lot_ne_sert_pas():
+    ligne, du_lot_2 = _ligne("Engagement d'insertion"), _piece("Engagement insertion.docx", lots=["2"])
+    assert _trames([ligne], du_lot_2, lot="lot1", lots=["lot1", "lot2"]) == [("fournir", None)]
+    assert _trames([ligne], du_lot_2, lot="lot2", lots=["lot1", "lot2"]) == [("completer", "Engagement insertion.docx")]
+
+
+# ── Le même nom, et son sigle ────────────────────────────────────────────────
+
+def _demandes(*noms):
+    return [ComplianceItem(id=str(n), exigence_text=nom, source_excerpt=nom, source_document=f"{n}.pdf", lot="_commun",
+                           piece={"type": "autre", "nom": nom, "quand": "depot", "si": None}) for n, nom in enumerate(noms)]
+
+
+@pytest.mark.parametrize("noms, attendus", [
+    (["PAE", PAE], [PAE]), ([PAE, "PAE"], [PAE]), ([PAE, "Plan d'action environnemental"], [PAE]),
+    (["Schéma d'organisation et de gestion des déchets (SOGED)", "SOGED"], ["Schéma d'organisation et de gestion des déchets (SOGED)"]),
+    (["Certificat fluides (RGE)", "Certificat isolation (RGE)", "RGE"], None), (["PAE", "PIC"], None), (["Note de calcul", "Note acoustique"], None),
+])
+def test_un_sigle_et_son_nom_sont_une_piece(noms, attendus):
+    assert sorted(l.label for l in plan_checklist(_demandes(*noms)).lines) == sorted(attendus or noms)
+
+
+# ── Un Word à rédiger, qui sera noté ─────────────────────────────────────────
+
+_CONSIGNE = "Plan d'actions environnementales\nLes entreprises, dans leur dossier d’appel d’offre, devront produire ce plan d’actions complété.\n"
+
+
+@pytest.mark.parametrize("nom, texte, attendu", [
+    ("PAE.odt", _CONSIGNE + "Il constituera un critère d’analyse des offres.\n1- La propreté du chantier :", "cadre_reponse"),
+    ("Annexe 4.docx", "Volet social\nCe volet est rédigé par le candidat (2 pages). Il sert au jugement des offres.", "cadre_reponse"),
+    ("PAE.odt", _CONSIGNE, "autre"),                                                          # rien ne dit qu'il est noté
+    ("Charte.docx", "Charte de chantier\nLe respect de la charte est un critère de jugement.", "autre"),       # rien n'est à écrire
+    ("PAE.pdf", _CONSIGNE + "Il constituera un critère d’analyse des offres.", "autre"),       # en PDF, ce peut être celui d'une entreprise
+])
+def test_un_word_a_rediger_et_note_est_un_cadre_du_memoire(nom, texte, attendu):
+    assert apres_lecture(nom, "autre", texte) == attendu
+
+
+# ── À travers l'API ──────────────────────────────────────────────────────────
+
+@pytest.fixture
+def ao(client, db_session, test_org, tmp_path, monkeypatch):
+    import routers.candidature
+    import routers.export
+    import routers.projects
+    import services.file_storage
+    for module in (routers.candidature, routers.export, routers.projects, services.file_storage):
+        monkeypatch.setattr(module, "UPLOADS_ROOT", tmp_path)
+    db_session.add(Project(id=AO, organization_id=test_org.id, name="AO", processing_status="ready", lots_detectes=[], critical_fields={"_all": {}}))
+    db_session.flush()
+    for n, (nom, categorie) in enumerate([(INSERTION, "candidature"), (PAE, "offre"), ("Note acoustique", "offre")]):
+        db_session.add(ComplianceItem(id=f"e{n}", project_id=AO, exigence_text=f"Joindre : {nom}", source_excerpt=nom, category=categorie, priority="obligatoire",
+                                      status="non_couvert", lot="_commun", piece={"type": "autre", "nom": nom, "quand": "depot", "si": None}))
+    for nom in ("Engagement d'insertion.odt", "PAE.odt"):
+        db_session.add(ProjectDocument(id=nom, project_id=AO, type="autre", file_name=nom, file_url=f"/uploads/{nom}", related_lots=["all"], extracted_text=""))
+    db_session.commit()
+    generate_checklist_from_db(db_session, AO, test_org.id)
+    return db_session
+
+
+def _liste(client) -> dict:
+    return {l["details"]: l for l in client.get(f"/api/projects/{AO}/checklist").json()}
+
+
+def test_la_ligne_se_remplit_dans_l_ao_et_part_du_bon_cote(client, ao, test_org):
+    lignes = _liste(client)
+    assert {nom: (l["document_group"], l.get("template_project_doc_id"), l["avec_l_offre"]) for nom, l in lignes.items()} == {
+        INSERTION: ("completer", "Engagement d'insertion.odt", False), PAE: ("completer", "PAE.odt", True), "Note acoustique": ("fournir", None, True)}
+    rendu = client.post(f"/api/projects/{AO}/checklist/{lignes[PAE]['id']}/upload-completed",
+                        files={"file": ("pae rempli.docx", io.BytesIO(b"PK\x03\x04" + b"0" * 60), "application/octet-stream")})
+    assert rendu.status_code == 200, rendu.text
+    generate_checklist_from_db(ao, AO, test_org.id)                     # « Actualiser » garde le dépôt
+    deposee = _liste(client)[PAE]
+    assert deposee["completed_project_doc_id"] and deposee["template_project_doc_id"] == "PAE.odt" and deposee["status"] in ("present", "warning")
+
+
+def test_un_formulaire_range_apres_coup_prend_sa_ligne(client, ao):
+    ao.add(ProjectDocument(id="note", project_id=AO, type="plan", file_name="Note acoustique.docx", file_url="/uploads/n", related_lots=["all"], extracted_text=""))
+    ao.commit()
+    assert _liste(client)["Note acoustique"]["document_group"] == "fournir"
+    assert client.patch(f"/api/projects/{AO}/documents/note", json={"type": "autre"}).status_code == 200
+    assert _liste(client)["Note acoustique"]["template_project_doc_id"] == "note"
+
+
+def test_reconnu_comme_un_cadre_le_formulaire_est_ecrit_avec_le_memoire(client, ao):
+    reponse = client.patch(f"/api/projects/{AO}/documents/PAE.odt", json={"type": "cadre_reponse"})
+    assert reponse.status_code == 200, reponse.text
+    lignes = _liste(client)
+    assert (lignes[PAE]["document_group"], lignes[PAE]["status"]) == ("synorix", "non_applicable")
+    assert lignes[INSERTION]["document_group"] == "completer"

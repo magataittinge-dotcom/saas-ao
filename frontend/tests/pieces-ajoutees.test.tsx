@@ -34,6 +34,7 @@ test('un fichier et une pièce du coffre-fort : la ligne de chacun, sous le nom 
 
 test('le nom est celui que l’entreprise donne, même d’un seul mot ; un formulaire garde son nom usuel', () => {
   assert.equal(nomARemplir(piece({ details: 'DC1' })), 'DC1')
+  assert.equal(nomARemplir(piece({ document_type_required: 'autre', details: 'Plan d’action environnemental (PAE)' })), 'Plan d’action environnemental (PAE)')
   assert.equal(nomARemplir(piece({ document_type_required: 'dc1_template', details: 'Le DC1 du dossier' })), 'Lettre de candidature (DC1)')
   assert.deepEqual([estAjoutee(piece({})), estAjoutee(piece({ document_type_required: 'autre' }))], [true, false])
 })

@@ -22,5 +22,5 @@ export function phraseCoutLots(nbLotsDetectes: number): string {
   if (nbLotsDetectes === 1) {
     return 'Un seul lot a été détecté. Confirmez-le ou ajoutez des lots à la main.'
   }
-  return 'Cet appel d’offres semble être mono-lot\u00a0: lancez l’analyse du dossier, ou ajoutez les lots à la main.'
+  return 'Rien à choisir ici\u00a0: lancez l’analyse du dossier.'
 }

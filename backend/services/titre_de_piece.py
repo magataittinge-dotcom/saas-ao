@@ -12,6 +12,7 @@ from typing import NamedTuple, Optional
 from models.project import PIECES_REUNIES, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPES_GRILLES_DE_PRIX
 from services import additifs
 from services.dpgf_ouvrages import est_tableur, est_un_tableau_de_prix
+from services.sans_accents import sans_accents
 from services.type_de_piece import (
     CAHIER_DES_CHARGES, D_INFORMATION, cite_une_annexe, clauses_citees, d_apres_le_nom, de_l_existant, en_mots, est_un_word, reunion,
 )
@@ -222,6 +223,19 @@ _CLAUSES_LUES = frozenset({"rc", "ccap", "cctp", TYPE_CCP})
 _CONSULTE = re.compile(r"consultation|appel\s+d.offres|candidat", re.IGNORECASE)
 _TEXTE_LU = 500             # caractères : moins, la pièce est un scan, son texte ne dit rien
 
+# Un Word de l'acheteur que l'entreprise rédige et qui sera noté est un cadre de réponse, quel que soit son titre : « Les entreprises devront
+# produire ce plan d'actions complété […], il constituera un critère d'analyse des offres. »
+_ECRIT_PAR_LE_CANDIDAT = re.compile(
+    r"\b(?:candidats?|entreprises?|soumissionnaires?)\b[^.]{0,160}?\b(?:devr(?:a|ont)|doi(?:t|vent)) (?:\w+ ){0,2}(?:produire|completer|renseigner|remplir|rediger)\b"
+    r"|\b(?:redig|complet|renseign|rempl)\w* par (?:l.entreprise|le candidat|le soumissionnaire)\b")
+_NOTE = re.compile(r"\bcriteres? (?:d.analyse|d.attribution|de (?:jugement|notation|selection)|d.evaluation)\b|\bjugement des offres\b")
+_TETE_DU_CADRE = 6_000      # caractères : ses consignes sont en tête
+
+
+def _cadre_a_rediger(texte: str) -> bool:
+    tete = " ".join(sans_accents(texte[:_TETE_DU_CADRE]).lower().split())
+    return bool(_NOTE.search(tete) and _ECRIT_PAR_LE_CANDIDAT.search(tete))
+
 
 def apres_lecture(nom: str, type_: str, texte: str) -> str:
     """Le type de cette pièce une fois son texte lu. Celui que le client a choisi reste, comme celui de son dossier dans une archive.
@@ -248,4 +262,4 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
         return reunion(sures) if sures else type_
     if annonce:
         return reunion(sures) if set(sures) - {TYPE_AE} else annonce
-    return reunion(list(vues)) if vues else type_
+    return reunion(list(vues)) if vues else "cadre_reponse" if est_un_word(nom) and _cadre_a_rediger(texte) else type_
