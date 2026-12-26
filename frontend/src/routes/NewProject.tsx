@@ -17,7 +17,7 @@ export default function NewProject() {
         suite
         titre={<TitreDepot />}
         className="md:min-h-80"
-        precision={<>Le <Sigle code="DCE" /> entier, en ZIP ou décompressé, ou plusieurs fichiers à la fois. L’AO en prend le nom, ou celui du marché si le dossier s’appelle «&nbsp;<Sigle code="DCE" />&nbsp;»&nbsp;; vous pourrez le modifier ensuite.</>}
+        precision={<>Le <Sigle code="DCE" /> entier, en ZIP ou décompressé, ou plusieurs fichiers à la fois. L’AO en prend le nom, ou celui du marché si ce nom ne dit rien&nbsp;; vous pourrez le modifier ensuite.</>}
       />
     </Page>
   )
