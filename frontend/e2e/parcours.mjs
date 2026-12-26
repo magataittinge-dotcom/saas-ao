@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from '
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
+import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer, motifEchec, pageFigee } from './outils.mjs'
 import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, PIECE_JOINTE, CHAMPS_MEMOIRE, EXTRAIT, LONGUEUR, PARTIE_OUVERTE, PLAN, SUITE, CLOCHE, REMISE } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -164,6 +164,7 @@ async function controler(ctx, cle, { fil, principal = true }) {
     if (!nomActif.startsWith(fil)) throw new Echec(`${cle} : étape active du fil « ${nomActif} », attendu « ${fil} »`)
   }
   await page.waitForTimeout(400)
+  if (await pageFigee(page)) throw new Echec(`${cle} : la page est figée, plus rien ne s’y clique`)
   const principaux = page.locator('[data-variante="principal"]:visible')
   const nb = await principaux.count()
   if (principal && nb !== 1 && PRINCIPAL_CONNUS[`${largeur.nom}:${cle}:${nb}`]) constat(ctx, PRINCIPAL_CONNUS[`${largeur.nom}:${cle}:${nb}`])
@@ -369,9 +370,9 @@ async function planDeLAcheteur(ctx) {
     await page.getByRole('button', { name: nomCommence(PLAN.actions + AJOUT) }).click()
     await page.getByRole('menuitem', { name: verbe, exact: true }).click()
   }
-  const confirmer = async (verbe) => {
+  const confirmer = async (verbe, { vite = false } = {}) => {
     const question = page.getByRole('dialog')
-    await bouton(question, verbe, true).click()
+    await bouton(question, verbe, true).click({ force: vite })
     await question.waitFor({ state: 'hidden', timeout: 15_000 })
   }
   const [methode, moyens, planning] = PLAN.chapitres.map((c) => `\\[${c}\\]`)
@@ -403,8 +404,10 @@ async function planDeLAcheteur(ctx) {
   await verifier(new RegExp(`^${methode} .*${moyens} .*${planning} `), 'de retour')
   await verifier(new RegExp(` ${AJOUT}( |$)`), 'de retour, la partie ajoutée')
 
+  // le geste d'une personne pressée : confirmé pendant que le menu se ferme encore
   await geste(PLAN.supprimer)
-  await confirmer(PLAN.supprimer)
+  await confirmer(PLAN.supprimer, { vite: true })
+  if (await pageFigee(page)) throw new Echec('plan : la page est figée après une suppression confirmée aussitôt')
   await verifier(lesSiens, 'la partie supprimée')
   ctx.pannes.push('plan de l’acheteur : ses chapitres, une partie ajoutée suivie d’un chapitre à l’autre, gardée en changeant de plan, supprimée après confirmation')
 }
@@ -631,7 +634,7 @@ async function passage(nav, largeur, dossier) {
   } catch (e) {
     const f = await capturer(page, largeur, 99, 'echec')
     const ou = e instanceof Echec ? '' : '\n' + String(e.stack || '').split('\n').filter((l) => l.includes('parcours.mjs')).slice(0, 2).join('\n')
-    throw new Echec(`[${largeur.nom}] ${e.message.split('\nCall log')[0]}${ou}\nURL ${page.url()}\ncapture ${f}\n${await inventaire(page).catch(() => '')}`)
+    throw new Echec(`[${largeur.nom}] ${motifEchec(e)}${ou}\nURL ${page.url()}\ncapture ${f}\n${await inventaire(page).catch(() => '')}`)
   } finally {
     ctx.appels = appelsDepuis(debut)
     await bctx.close()
@@ -688,7 +691,7 @@ async function panneLecture(nav, dossier) {
   } catch (e) {
     const f = await capturer(page, largeur, 99, 'panne-echec')
     const ou = e instanceof Echec ? '' : '\n' + String(e.stack || '').split('\n').filter((l) => l.includes('parcours.mjs')).slice(0, 2).join('\n')
-    throw new Echec(`[panne IA] ${e.message.split('\nCall log')[0]}${ou}\nURL ${page.url()}\ncapture ${f}\n${await inventaire(page).catch(() => '')}`)
+    throw new Echec(`[panne IA] ${motifEchec(e)}${ou}\nURL ${page.url()}\ncapture ${f}\n${await inventaire(page).catch(() => '')}`)
   } finally {
     if (existsSync(PANNE)) unlinkSync(PANNE)
     ctx.appels = appelsDepuis(debut)

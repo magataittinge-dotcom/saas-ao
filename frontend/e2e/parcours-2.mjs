@@ -21,7 +21,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer } from './outils.mjs'
+import { EMAIL, ouvrirNavigateur, seConnecter, garderRequetes, masquer, motifEchec, pageFigee } from './outils.mjs'
 import { FIL, NOM_FIL, TITRES, VERBES, DEPOSE, CHAMPS_MEMOIRE, SUITE, PARCOURS_2 as M, REMISE, TITRES_2 } from './contrat.mjs'
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -219,6 +219,7 @@ async function controler(ctx, nom, { titre, fil, principal = true, attendues = n
     if (!nomActif.startsWith(fil)) throw new Echec(`${nom} : étape active du fil « ${nomActif} », attendu « ${fil} »`)
   }
   await page.waitForTimeout(400)
+  if (await pageFigee(page)) throw new Echec(`${nom} : la page est figée, plus rien ne s’y clique`)
   const principaux = page.locator('[data-variante="principal"]:visible')
   const nb = await principaux.count()
   if (principal && nb !== 1) throw new Echec(`${nom} : ${nb} bouton(s) principal(aux) visible(s), attendu 1\n${await inventaire(page)}`)
@@ -1230,7 +1231,7 @@ async function menuAuTelephone(nav, ctx, lot1, lot2) {
 async function echec(ctx, nom, e) {
   const f = await capturer(ctx, 'echec')
   const ou = e instanceof Echec ? '' : '\n' + String(e.stack || '').split('\n').filter((l) => l.includes('parcours-2.mjs')).slice(0, 2).join('\n')
-  return new Echec(`[${nom} · ${ctx.largeur.nom}] ${e.message.split('\nCall log')[0]}${ou}\nURL ${ctx.page.url()}\ncapture ${f}\n${await inventaire(ctx.page).catch(() => '')}`)
+  return new Echec(`[${nom} · ${ctx.largeur.nom}] ${motifEchec(e)}${ou}\nURL ${ctx.page.url()}\ncapture ${f}\n${await inventaire(ctx.page).catch(() => '')}`)
 }
 
 // ── Programme ───────────────────────────────────────────────────────────────
