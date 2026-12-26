@@ -57,6 +57,6 @@ def test_synorix_score_qualification_echue_aujourd_hui(db_session, test_org):
     echue = Document(id="q", organization_id=test_org.id, type="qualibat", status="valid",
                      expiry_date=TODAY - timedelta(days=1), file_url="/x", file_name="q.pdf")
     valable = Document(id="q2", organization_id=test_org.id, type="qualibat", status="valid",
-                       expiry_date=TODAY + timedelta(days=60), file_url="/x", file_name="q2.pdf")
+                       expiry_date=TODAY + timedelta(days=60), file_url="/x", file_name="Qualibat 2112.pdf")
     assert _qualifications([echue])["statut"] != "ok"
     assert _qualifications([valable])["statut"] == "ok"

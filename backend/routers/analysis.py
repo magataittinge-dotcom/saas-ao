@@ -1296,6 +1296,7 @@ def get_synorix_score(
 
     Déterministe, aucun LLM, aucun commentaire de prix."""
     from models.memoire_config import MemoireConfig
+    from models.qualification import Qualification
     from services.synorix_score import build_score
 
     project = _get_project_or_404(project_id, user.organization_id, db)
@@ -1308,6 +1309,8 @@ def get_synorix_score(
         Document.organization_id == user.organization_id,
         Document.deleted_at.is_(None),
     ).all()
+    declares = {q.document_id: f"{q.intitule} {q.organisme or ''} {q.perimetre or ''} {q.numero or ''}" for q in db.query(Qualification).filter(
+        Qualification.organization_id == user.organization_id, Qualification.deleted_at.is_(None), Qualification.document_id.isnot(None))}
     compliance_items = requete_exigences_du_dossier(db, project).order_by(ComplianceItem.created_at, ComplianceItem.id).all()
 
     result = build_score(
@@ -1317,6 +1320,7 @@ def get_synorix_score(
         criteres_jugement=project.criteres_jugement,
         critical_fields=champs_critiques,
         infos_marche=project.infos_marche,
+        declares=declares,
     )
     result["lot"] = project.selected_lot
     from services.extrait import extraits_lisibles

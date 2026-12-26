@@ -40,6 +40,8 @@ def test_les_habilitations_citees_sont_reconnues_sans_accents_ni_casse():
     assert habilitations_citees("Entreprise certifiée amiante sous-section 3.") == {"amiante_ss3": set()}
     assert habilitations_citees("Qualification Qualibat 2112 ou équivalent exigée.") == {"qualibat": {"2112"}}
     assert habilitations_citees("Entreprise titulaire du label RGE.") == {"rge": set()}
+    assert habilitations_citees("Qualification QUALIFELEC MGTI ET ou références analogues.") == {"qualifelec": {"MGTI ET"}}
+    assert habilitations_citees("Entreprise Qualifelec, installateur agréé.") == {"qualifelec": set()}
     assert habilitations_citees("Formation au travail en hauteur du personnel.") == {"travail_hauteur": set()}
 
 
@@ -79,7 +81,7 @@ def test_dans_votre_profil_ou_a_confirmer():
     par = {l["cle"]: l for l in lignes}
     assert par["sst"]["profil"] == "3 personnes déclarées (SST)"
     assert "31/01/2025" in par["habilitation_electrique"]["detail"]          # date de validité passée
-    assert "2112" in par["qualibat"]["detail"] and "2111" in par["qualibat"]["detail"]
+    assert "2112" in par["qualibat"]["detail"] and "2111" in par["qualibat"]["detail"] and par["qualibat"]["libelle"] == "Qualification Qualibat 2112"
     assert par["travail_hauteur"]["profil"] is None
     assert par["caces"]["sources"][0] == {"type": "exigence", "id": "e2", "document": "CCTP.pdf", "page": 3,
                                           "extrait": "Conducteurs d'engins titulaires du CACES R482."}

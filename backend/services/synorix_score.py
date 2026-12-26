@@ -21,6 +21,7 @@ import unicodedata
 from datetime import date
 from typing import List, Optional
 
+from services.equipe_dossier import codes_non_ecrits, habilitations_citees, nom_du_certificat
 from services.heure_paris import aujourdhui
 from services.mots_cles import motif
 from services.pieces_demandees import AU_CHOIX, CAPACITES_TIERS, GROUPEMENT, SOUS_TRAITANCE
@@ -32,6 +33,7 @@ _STATUS_POINTS = {"ok": 1.0, "warning": 0.5, "ko": 0.0}
 
 _QUAL_KEYWORDS = {
     "qualibat": motif(["qualibat"]),
+    "qualifelec": motif(["qualifelec"]),
     "rge": motif(["rge", "reconnu garant de l'environnement"]),
     "caces": motif(["caces"]),
     # « Diagnostic amiante », « lot 1 désamiantage » : le mot seul ne demande aucune qualification.
@@ -42,7 +44,7 @@ _QUAL_KEYWORDS = {
 _POUR_UN_AUTRE = frozenset({SOUS_TRAITANCE, GROUPEMENT, CAPACITES_TIERS})
 # « Qualibat 2112 ou trois références analogues » : sans le certificat, l'offre se défend autrement.
 _AUTREMENT = re.compile(r"\bequivalen|\btout (?:autre )?moyen|\bou (?:\w+ |d.){0,4}(?:references?|certificats?|attestations?|justificatifs?)\b")
-_QUAL_LABELS = {"qualibat": "Qualibat", "rge": "RGE", "caces": "CACES", "amiante_ss4": "Amiante SS4"}
+_QUAL_LABELS = {"qualibat": "Qualibat", "qualifelec": "Qualifelec", "rge": "RGE", "caces": "CACES", "amiante_ss4": "Amiante SS4"}
 
 _CA_REQ_RE = re.compile(r"\bchiffres?\s+d\W{0,2}affaires")
 _CA_MINIMUM_RE = re.compile(r"\bminim(?:um|al)|\bau moins egal|\bsuperieur|\bseuil\b|\bplancher\b|\bfois le (?:montant|marche)")
@@ -147,27 +149,34 @@ def _eval_ca(compliance_items, memoire_config, infos_marche) -> dict:
     )
 
 
-def _eval_qualifications(compliance_items, vault_docs) -> dict:
+def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] = None) -> dict:
+    """`declares` : identifiant du document du coffre-fort → ce que « Mon entreprise » dit de cette qualification (intitulé, codes)."""
     label = "Qualifications exigées"
     required: dict = {}                 # la qualification → la première exigence qui l'impose, sinon la première qui la cite
     fermes: set = set()
+    codes: dict[str, set] = {}          # « 1312 », « MGTI ET » : ceux qu'impose le dossier, sinon ceux qu'il cite
     for req in compliance_items:
         text, condition = _norm(getattr(req, "exigence_text", "")), (getattr(req, "piece", None) or {}).get("si")
         if condition in _POUR_UN_AUTRE:
             continue
         for qual, mots in _QUAL_KEYWORDS.items():
-            if qual in fermes or not mots.search(text):
+            if not mots.search(text):
                 continue
-            if condition != AU_CHOIX and not _AUTREMENT.search(text):
+            cites = habilitations_citees(req.exigence_text).get(qual, set()) if qual in ("qualibat", "qualifelec") else set()
+            impose = condition != AU_CHOIX and not _AUTREMENT.search(text)
+            if impose and qual not in fermes:
                 fermes.add(qual)
-                required[qual] = req
+                required[qual], codes[qual] = req, set()
             required.setdefault(qual, req)
+            if impose or qual not in fermes:
+                codes.setdefault(qual, set()).update(cites)
     if not required:
         return _comp("qualifications", label, "ok",
                      "Aucune qualification spécifique exigée dans le DCE.")
 
+    noms = {q: nom_du_certificat(_QUAL_LABELS[q], codes[q]) for q in required}
     if not vault_docs:
-        quals = ", ".join(_QUAL_LABELS[q] for q in required)
+        quals = ", ".join(noms.values())
         return _comp(
             "qualifications", label, "non_evaluable",
             f"Le DCE {'exige' if fermes else 'demande'} : {quals}. Votre coffre-fort est vide — ajoutez vos "
@@ -175,24 +184,30 @@ def _eval_qualifications(compliance_items, vault_docs) -> dict:
             _source_of(next(iter(required.values()))), action="completer_profil",
         )
 
-    held = {}
-    for doc in vault_docs:
-        held.setdefault(doc.type, []).append(doc)
+    declares = declares or {}
 
-    missing, replaceable, warning_quals, ok_quals = [], [], [], []
-    for qual in required:
-        docs = held.get(qual, [])
+    def _ecrit(doc) -> str:
+        """Le nom du fichier et ce que Mon entreprise dit de ce justificatif."""
+        return f"{getattr(doc, 'file_name', '') or ''} {declares.get(getattr(doc, 'id', None), '')}"
+
+    missing, replaceable, warning_quals, code_a_voir, ok_quals = [], [], [], [], []
+    for qual, nom in noms.items():
+        # Le coffre-fort n'a pas de type Qualifelec : le nom du fichier, ou la qualification déclarée avec lui, le dit.
+        docs = [d for d in vault_docs if d.type == qual or qual == "qualifelec" and qual in _norm(_ecrit(d))]
+        # statut jugé à la date du jour (current_document_status), pas le statut stocké rafraîchi une fois par jour ; un document sans type
+        # reconnu n'a pas de date suivie : il compte pour présent
+        en_cours = [d for d in docs if d.type != qual or current_document_status(d) in ("valid", "expiring_soon")]
         if not docs:
-            (missing if qual in fermes else replaceable).append(_QUAL_LABELS[qual])
-        # statut jugé à la date du jour (current_document_status), pas le
-        # statut stocké rafraîchi une fois par jour
-        elif any(current_document_status(d) in ("valid", "expiring_soon") for d in docs):
-            ok_quals.append(_QUAL_LABELS[qual])
+            (missing if qual in fermes else replaceable).append(nom)
+        elif not en_cours:
+            warning_quals.append(nom)
+        elif codes_non_ecrits(codes[qual], " ".join(map(_ecrit, en_cours))):
+            code_a_voir.append(nom)
         else:
-            warning_quals.append(_QUAL_LABELS[qual])
+            ok_quals.append(nom)
 
-    def _source(noms: list) -> Optional[dict]:
-        return _source_of(next(req for qual, req in required.items() if _QUAL_LABELS[qual] == noms[0]))
+    def _source(cites: list) -> Optional[dict]:
+        return _source_of(next(req for qual, req in required.items() if noms[qual] == cites[0]))
 
     if missing:
         return _comp(
@@ -214,6 +229,13 @@ def _eval_qualifications(compliance_items, vault_docs) -> dict:
             f"{'Qualifications' if len(warning_quals) > 1 else 'Qualification'} à renouveler ou à vérifier : {', '.join(warning_quals)} — "
             "mettez le justificatif à jour avant le dépôt.",
             _source(warning_quals), profil=True,
+        )
+    if code_a_voir:
+        return _comp(
+            "qualifications", label, "warning",
+            f"{'Qualifications demandées' if len(code_a_voir) > 1 else 'Qualification demandée'} : {', '.join(code_a_voir)}. Vérifiez que le certificat "
+            "de votre coffre-fort porte bien ce code.",
+            _source(code_a_voir), profil=True,
         )
     return _comp(
         "qualifications", label, "ok",
@@ -280,10 +302,11 @@ def build_score(
     critical_fields: Optional[dict],
     infos_marche: Optional[dict],
     today: Optional[date] = None,
+    declares: Optional[dict] = None,
 ) -> dict:
     composantes = [
         _eval_ca(compliance_items, memoire_config, infos_marche),
-        _eval_qualifications(compliance_items, vault_docs),
+        _eval_qualifications(compliance_items, vault_docs, declares),
         _eval_delai(critical_fields, today),
         _eval_penalites(critical_fields),
     ]
