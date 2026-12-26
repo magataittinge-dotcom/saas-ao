@@ -175,6 +175,7 @@ def test_les_pieces_que_le_cctp_demande_sont_dans_la_liste_du_lot(client, ao, te
     lues = [(l["details"], l["phase"], l["obligation"]) for l in _lignes(client, "autre")]
     assert lues == [("Nomenclature du matériel proposé", "depot", "obligatoire"), ("Notice du matériel équivalent", "depot", "si_concerne")]
     assert _lignes(client, "autre")[0]["source_in_rc"].startswith("AVEC L'OFFRE") and _lignes(client, "autre")[0]["source_page"] == 4
+    assert _lignes(client, "autre")[0]["avec_l_offre"]          # rangée dans 02_Offre, pas avec la candidature
     assert len(_lignes(client, DPGF)) == 1                    # celle du règlement, pas une seconde
     _ouvrir(client, "lot2")
     assert _lignes(client, "autre") == []

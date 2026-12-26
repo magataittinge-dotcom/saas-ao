@@ -30,7 +30,7 @@ export default function AutresPieces({ items, onPickFromVault, onOpenSource, ech
   )
   return (
     <>
-      {section('Selon votre cas', 'Facultatives, ou demandées seulement dans le cas que le règlement décrit.', selonLeCas)}
+      {section('Selon votre cas', 'Facultatives, ou demandées seulement dans le cas que le dossier décrit.', selonLeCas)}
       {section('Pour l’attribution', 'L’acheteur les demande à l’entreprise retenue\u00a0: elles ne sont pas exigées au dépôt.', attribution)}
     </>
   )

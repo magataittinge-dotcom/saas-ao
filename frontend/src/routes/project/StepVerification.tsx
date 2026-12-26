@@ -133,7 +133,7 @@ export default function StepVerification({ project }: Props) {
   }
 
   const TITRE = 'Réunir les pièces'
-  const UTILITE = 'Ce que le règlement demande : les pièces de votre coffre-fort et les formulaires de l’acheteur à compléter. Synorix les range dans le dossier de candidature.'
+  const UTILITE = 'Ce que le dossier demande : les pièces de votre coffre-fort et les formulaires de l’acheteur à compléter. Synorix les range dans le dossier de candidature.'
 
   // ── Chargement → erreur → rien à montrer → contenu (une erreur n'est jamais « le dossier n'est pas lu ») ──
   if (isLoading) return (

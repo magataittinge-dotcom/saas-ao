@@ -351,6 +351,7 @@ def test_un_formulaire_se_range_d_apres_sa_ligne(client, ao, type_, dossier):
 
 @pytest.mark.parametrize("type_, categorie, dossier", [
     ("autre", "offre", "02_Offre/01_Plans.pdf"), ("moyens_materiels", "offre", "02_Offre/01_Plans.pdf"), ("dc4_template", "offre", "02_Offre/01_DC4.pdf"),
+    ("autre", "technique", "02_Offre/01_Plans.pdf"),          # demandé par un CCTP
     ("autre", "candidature", "01_Candidature/01_Plans.pdf"), ("autre", None, "01_Candidature/01_Plans.pdf"),
     # qui est l'entreprise reste la candidature, le prix reste l'offre, quoi qu'en dise le passage
     ("kbis", "offre", "01_Candidature/01_Plans.pdf"), ("dc1_template", "offre", "01_Candidature/01_DC1.pdf"),

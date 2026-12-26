@@ -504,7 +504,10 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
     # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
     du_dossier = {d.id: d for d in project_docs}
-    plan.demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project.id, ComplianceItem.category == "offre")}
+    # Un passage qui demande une pièce la demande avec l'offre, sauf dans les règles de la candidature : celui d'un CCTP aussi.
+    passages = {c.source_exigence_id for c in checklist_items if c.source_exigence_id}
+    plan.demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(
+        ComplianceItem.project_id == project.id, ComplianceItem.id.in_(passages), ComplianceItem.category != "candidature")} if passages else set()
     a_remettre = [c for c in checklist_items if c.status != "non_applicable"]
     par_fichier = Counter(i for c in a_remettre for i in (c.linked_document_id, fichier_joint(c)) if i)
     par_nom = Counter(nom_court(c.document_type_required, c.details) for c in a_remettre)
