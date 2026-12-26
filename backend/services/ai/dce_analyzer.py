@@ -320,6 +320,23 @@ def _build_call_texts(pass_text: str) -> list[str]:
     return call_texts
 
 
+_ASSURANCES = {"décennale": re.compile(r"\bd[ée]cennale?s?\b"), "rc": re.compile(r"\bresponsabilit[ée]s? civiles?\b(?! d[ée]cennale)|\brc\b(?! d[ée]cennale)")}
+_NOM_D_ASSURANCE = re.compile(r"\b(?:assurances?|attestations?|garanties?|polices?|responsabilit[ée]s?|civiles?|professionnelles?|pro|rc|d[ée]cennales?|"
+                              r"d|de|des|du|l|la|le|les|et|en|une?|au|titre)\b|\W")
+
+
+def _assurances(demandees: list[str]) -> list[str]:
+    """Sans doublon : le nom seul (« Décennale ») cède à la même assurance dite avec ses montants, ou par son nom entier, dans une autre pièce."""
+    uniques = {" ".join(a.lower().split()): a for a in demandees}
+    genres = {cle: {g for g, motif in _ASSURANCES.items() if motif.search(cle)} for cle in uniques}
+    gardees: set[str] = set()
+    for cle in sorted(uniques, key=lambda c: (not _NOM_D_ASSURANCE.sub("", c), -len(c))):       # les plus précises d'abord
+        deja = set().union(*(genres[g] for g in gardees))
+        if _NOM_D_ASSURANCE.sub("", cle) or not genres[cle] or genres[cle] - deja:
+            gardees.add(cle)
+    return [a for cle, a in uniques.items() if cle in gardees]
+
+
 ENTETE_CCAP = "=== CCAP"         # le début de l'en-tête d'un CCAP, seul ou réuni au CCTP, dans le texte d'une passe (`_entete`, routers/analysis.py)
 # Ce que fixe le contrat : le CCAP l'emporte sur le règlement, qui le rappelle parfois.
 _DU_CONTRAT = frozenset({"conditions_paiement", "penalites_retard", "retenue_garantie_pct", "caution_remplacante", "conditions_sous_traitance",
@@ -373,7 +390,7 @@ def fusionner_infos_marche(infos_par_tranche: list, du_ccap: Collection[int] = (
     if "conditions_paiement" in dits:
         infos["conditions_paiement"] = _completer(dits["conditions_paiement"])
     if "assurances_specifiques" in dits:
-        infos["assurances_specifiques"] = list({" ".join(a.lower().split()): a for liste in dits["assurances_specifiques"] for a in liste}.values())
+        infos["assurances_specifiques"] = _assurances([a for liste in dits["assurances_specifiques"] for a in liste])
     if len(dits.get("lieu_execution", [])) > 1:
         infos["lieu_execution_candidats"] = dits["lieu_execution"]
     questions = [partie["points_a_eclaircir"] for partie in parties if isinstance(partie.get("points_a_eclaircir"), list)]

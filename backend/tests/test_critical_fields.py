@@ -176,6 +176,23 @@ def test_delai_execution(fields):
     assert fields["delai_execution"]["value"] == "14 mois"
 
 
+# ─── Validité des offres, dans l'unité du règlement ──────────────────────────
+
+@pytest.mark.parametrize("rc, jours, valeur, sourcee", [
+    ("Les offres ont une durée de validité de 6 mois à compter de la date limite de remise des offres.", 180, "6 mois", True),
+    ("ARTICLE 6 – DELAI DE VALIDITE DES OFFRES :\nLe délai de validité des offres est fixé à 120 (cent vingt) jours.", 120, "120 jours", True),
+    ("Validité des offres : 90 jours.", 90, "90 jours", True),
+    ("Le candidat reste engagé jusqu'à la notification. Extrait Kbis de moins de 6 mois.", 180, "180 jours", False),
+    ("Une attestation en cours de validité, datant de moins de 6 mois.", 180, "180 jours", False),
+    ("Validité des offres : 120 jours.", None, None, False),
+])
+def test_la_validite_se_dit_comme_le_reglement_l_ecrit(rc, jours, valeur, sourcee):
+    from services.critical_fields import build_critical_fields
+    champ = build_critical_fields({"validite_offres_jours": jours}, [], [_Doc("RC.pdf", "rc", rc)])["validite_offres"]
+    assert champ["value"] == valeur and (champ["source"] is not None) is sourcee
+    assert not sourcee or valeur.split()[0] in champ["source"]["excerpt"]
+
+
 # ─── Null explicite — jamais inventé ─────────────────────────────────────────
 
 def test_absent_fields_are_explicit_null():

@@ -56,6 +56,8 @@ def termes_du_fait(cle: str, valeur: object) -> list[str]:
         return ["penalite", "retard"] + [str(v) for v in (valeur.get("retard"),) if v]
     if cle == "delai_execution" and isinstance(valeur, str):
         return [valeur[:60], "delai d'execution"]
+    if cle == "validite_offres" and isinstance(valeur, str):
+        return ["validite", valeur]
     return []
 
 
@@ -67,6 +69,7 @@ _REQUIS = {
     "visite_site": ["visite"],
     "penalites": ["penalit"],
     "delai_execution": ["delai"],
+    "validite_offres": ["valid"],
 }
 
 

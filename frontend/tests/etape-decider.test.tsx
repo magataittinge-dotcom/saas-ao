@@ -94,6 +94,10 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(par.variantes.source?.page, 7)
   assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une caution.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
   assert.equal(par.garanties.source?.document, 'CCAP-demo.pdf')
+  // la validité se dit comme le règlement l'écrit ; une analyse d'avant ce champ n'en a que le nombre de jours
+  assert.equal(par.validite.valeur, '120 jours')
+  const [six] = pointsAVerifier({ validite_offres: { value: '6 mois', source: { document: 'RC-demo.pdf', page: 4, excerpt: null } } }, { validite_offres_jours: 180 }, exigences)
+  assert.deepEqual([six.valeur, six.source?.page], ['6 mois', 4])
   // une pièce exige la visite, le règlement non : la valeur est la plus stricte, sa source est cette pièce, et le désaccord se lit dessous
   const [exigee] = pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', date: null, reglement: 'conseillée' }, source: { document: 'Clauses-demo.pdf', page: 6, excerpt: null } } }, {}, [])
   assert.equal(exigee.valeur, 'Obligatoire, date à planifier')

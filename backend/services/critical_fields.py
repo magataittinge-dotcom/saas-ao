@@ -247,6 +247,19 @@ def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
             or _find_in_docs(docs, re.compile(r"delai\s+d\W{0,2}execution[^.]{0,120}?\b(?:mois|semaines?|jours?)\b"), _PIECES_DU_DELAI)[1])
 
 
+def _validite_des_offres(docs: List, jours) -> dict:
+    """La durée de validité telle que le règlement l'écrit (« 6 mois », « 120 (cent vingt) jours ») : l'IA la rend en jours, un nombre
+    que le candidat ne retrouve pas dans la pièce. Non retrouvée : la durée de l'IA, sans source."""
+    if not isinstance(jours, int) or isinstance(jours, bool) or jours <= 0:
+        return _field(None)
+    durees = rf"\b0?{jours}\b\s*(?:\([^)\n]{{1,30}}\)\s*)?jours?\b"
+    if jours % 30 == 0:
+        durees += rf"|\b0?{jours // 30}\b\s*(?:\([^)\n]{{1,30}}\)\s*)?mois\b"
+    m, source = _find_in_docs(docs, re.compile(rf"(?:\bvalidite\b[^.]{{0,40}}\boffres?\b|\boffres?\b[^.]{{0,60}}\bvalid(?:ite|es?)\b)[^.]{{0,120}}?({durees})"),
+                              ("rc", "AE", "ccap"))
+    return _field(m and re.sub(r"\s*\([^)]*\)\s*|\s+", " ", m[1]).lstrip("0") or f"{jours} jours", source)
+
+
 def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None) -> dict:
     """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
     valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs."""
@@ -348,6 +361,11 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     delai_value = infos.get("duree_marche") or None
     delai_source = additifs.source(infos, "duree_marche") or (_source_du_delai(docs, delai_value) if delai_value else None)
 
+    # ── Validité des offres : dans l'unité du règlement ──────────────────────
+    validite = _validite_des_offres(docs, infos.get("validite_offres_jours"))
+    if validite["value"] and (d_un_additif := additifs.source(infos, "validite_offres_jours")):
+        validite = _field(f"{infos['validite_offres_jours']} jours", d_un_additif)
+
     return {
         "date_limite_remise": _field(remise_value, remise_source),
         "date_limite_questions": _field(questions_value, questions_source),
@@ -355,4 +373,5 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "criteres": _field(criteres_value, criteres_source),
         "penalites": _field(penalites_value, penalites_source),
         "delai_execution": _field(delai_value, delai_source),
+        "validite_offres": validite,
     }
