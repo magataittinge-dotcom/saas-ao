@@ -10,13 +10,15 @@ import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { usageIA, type ChampUsageIA } from '@/lib/usageIA'
 import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
 import { prestationsImposees, type ChampPrestations } from '@/lib/prestationsSupplementaires'
-import { dateLongue, joursDeVisite, joursSansVisite, limitesDeVisite, statutVisite } from '@/lib/carteAO'
+import { dateLongue, joursDeVisite, joursSansVisite, limitesDeVisite, statutVisite, visitePassee } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
 import { pourcent } from '@/lib/utils'
 import type { InfosMarche, PointAEclaircir, VisiteLue } from '@/types'
 
 const AVERIFIER_RC = 'À vérifier dans le règlement'
+
+const VISITE_PASSEE = 'Cette date est passée. Si vous avez fait la visite, joignez son attestation à l’étape Pièces. Sinon, demandez à l’acheteur si elle peut encore se faire avant de vous engager.'
 
 /** Le règlement ne demande pas la visite, une autre pièce si : la source du fait est cette pièce. */
 const VISITE_AU_REGLEMENT: Record<NonNullable<VisiteLue['reglement']>, string> = {
@@ -93,7 +95,7 @@ export function cartesResumeAO(
 // ── À vérifier avant de vous engager ─────────────────────────────────────────
 
 export interface PointAVerifier {
-  id: 'ia' | 'forme' | 'prestations' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
+  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
   libelle: string
   valeur: string
   /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
@@ -107,6 +109,7 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   penalites?: { value: { retard: string | null; plafond: string | null } | null; source: SourceFait | null }
   validite_offres?: { value: string | null; source: SourceFait | null }
   usage_ia?: ChampUsageIA
+  signature_offre?: { value: 'electronique' | 'signee' | null; source: SourceFait | null }
   forme_marche?: ChampFormeMarche
   prestations_supplementaires?: ChampPrestations
 }
@@ -121,6 +124,7 @@ export function sourceParMots(exigences: readonly ExigenceCitee[], mots: RegExp)
 
 export function pointsAVerifier(
   champs: ChampsAVerifier | null | undefined, infos: InfosMarche | null | undefined, exigences: readonly ExigenceCitee[],
+  maintenant: Date = new Date(),
 ): PointAVerifier[] {
   const points: PointAVerifier[] = []
   const i = infos ?? {}
@@ -129,6 +133,17 @@ export function pointsAVerifier(
 
   const ia = usageIA(champs?.usage_ia)
   if (ia) points.push({ id: 'ia', libelle: 'Intelligence artificielle', ...ia })
+
+  const signature = champs?.signature_offre
+  if (signature?.value) {
+    const electronique = signature.value === 'electronique'
+    points.push({
+      id: 'signature', libelle: 'Signature de l’offre',
+      valeur: `L’offre se remet signée${electronique ? ' électroniquement' : ''}, dès le dépôt.`,
+      precision: electronique ? 'Le certificat de signature se commande souvent une à deux semaines à l’avance.' : undefined,
+      source: signature.source,
+    })
+  }
 
   const forme = formeMarche(champs?.forme_marche)
   if (forme) points.push({ id: 'forme', libelle: 'Forme du marché', ...forme })
@@ -145,10 +160,11 @@ export function pointsAVerifier(
 
   const v = champs?.visite_site?.value
   if (v?.statut === 'obligatoire' || v?.statut === 'facultative') {
-    points.push({
+    const passee = visitePassee(v, maintenant)
+    points[passee ? 'unshift' : 'push']({
       id: 'visite', libelle: 'Visite du site',
       valeur: [statutVisite(v), joursDeVisite(v) ?? (v.statut === 'obligatoire' ? 'date à planifier' : null)].filter(Boolean).join(', '),
-      precision: [v.reglement && VISITE_AU_REGLEMENT[v.reglement], limitesDeVisite(v), joursSansVisite(v)].filter(Boolean).join(' ') || undefined,
+      precision: [passee && VISITE_PASSEE, v.reglement && VISITE_AU_REGLEMENT[v.reglement], limitesDeVisite(v), joursSansVisite(v)].filter(Boolean).join(' ') || undefined,
       source: champs?.visite_site?.source ?? null,
     })
   }

@@ -158,14 +158,14 @@ class LecteurRc:
                 return phrase
         return None
 
-    def signature_du_pli(self, type_: Optional[str]) -> Optional[str]:
-        """La phrase qui veut signé tout ce que le candidat remet, quand elle vise ce type de pièce."""
+    def signature_du_pli(self, type_: Optional[str] = None) -> Optional[str]:
+        """La phrase qui veut signé tout ce que le candidat remet ; pour un type de pièce, quand elle le vise."""
         if self._pli is None:
             texte = self._texte
             self._pli = [(_sans_coupes(texte.brut[debut:fin_de_phrase(texte, fin - 1)]) if texte.brut[debut].isupper()
                           else phrase_entiere(texte, debut, fin - 1)[0], vises)
                          for debut, fin, vises in (demandes_du_pli(texte.plie) if not _NON_EXIGEE.search(texte.plie) else ())]
-        return next((phrase for phrase, vises in self._pli if type_ in vises), None)
+        return next((phrase for phrase, vises in self._pli if type_ is None or type_ in vises), None)
 
     def _demandes_d_ensemble(self) -> list[tuple[str, int, str, list[str]]]:
         """[(la phrase, où elle finit, son article, les articles qu'elle cite)]"""

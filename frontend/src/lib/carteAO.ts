@@ -8,7 +8,7 @@
 // sont rapportés tels que le RC les pondère.
 
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
-import { premierDuMois } from '@/lib/dateParis'
+import { jourIsoParis, premierDuMois } from '@/lib/dateParis'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
 import { pourcent } from '@/lib/utils'
@@ -108,6 +108,12 @@ export function joursDeVisite({ date, jours = [], periode }: Pick<VisiteLue, 'da
   return `jours proposés\u00a0: ${dits.slice(0, -1).join(', ')} ou ${dits[dits.length - 1]}`
 }
 
+/** Une visite obligatoire dont le dernier jour est derrière nous : faite, son attestation se joint ; manquée, l'offre peut être écartée. */
+export function visitePassee({ statut, date, jours = [], limites = [] }: VisiteLue, maintenant: Date = new Date()): boolean {
+  const dernier = jours[jours.length - 1] ?? date ?? limites.find((l) => l.quoi === 'visite')?.date
+  return statut === 'obligatoire' && !!dernier && dernier < jourIsoParis(maintenant)
+}
+
 /** « À demander au plus tard 8 jours calendaires avant la remise des offres. » : ce que le règlement fixe à la demande, et à la visite. */
 export function limitesDeVisite({ limites = [] }: Pick<VisiteLue, 'limites'>): string | null {
   const dites = limites.map(({ quoi, delai, date }) =>
@@ -195,7 +201,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
     faits.push({
       id: 'visite', libelle: 'Visite du site',
       valeur: statutVisite(visite),
-      reste: joursDeVisite(visite) ?? (obligatoire ? 'date à planifier' : undefined),
+      reste: `${joursDeVisite(visite) ?? (obligatoire ? 'date à planifier' : '')}${visitePassee(visite, maintenant) ? ', date passée' : ''}` || undefined,
       action: obligatoire && !visite.date,
       source: champs?.visite_site?.source ?? null,
     })

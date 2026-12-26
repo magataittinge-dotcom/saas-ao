@@ -1,9 +1,13 @@
 """« Les propositions doivent être signées de manière électronique lors de la remise des offres » : le règlement ne nomme aucune pièce, il les
 veut toutes signées au dépôt. L'écran disait l'acte d'engagement « à signer à l'attribution ». Textes inventés."""
+from types import SimpleNamespace
+
 import pytest
 
 from models.compliance_item import ComplianceItem
 from models.project import ProjectDocument
+from services.critical_fields import build_critical_fields
+from services.critical_fields_pages import termes_du_fait
 from services.rc_article import LecteurRc
 from services.signature_demandee import peut_se_signer
 from tests.test_signature_source_rc import EXTRAIT_SIGNE, PID, RC_TEXTE, _lignes, _seed
@@ -74,3 +78,16 @@ def test_la_liste_des_pieces_le_dit_sur_chaque_piece_a_signer(client, db_session
     phrase = "(« Les propositions doivent être signées de manière électronique par les candidats lors de la remise des offres », signature : oui)"
     for type_ in (AE, DC1, "dc2_template"):
         assert lignes[type_]["signature_required"] is True and lignes[type_]["source_in_rc"].endswith(phrase), type_
+
+
+def test_le_fait_se_lit_dans_le_reglement_seul_avec_sa_phrase():
+    """Il s'apprend en décidant (« À vérifier avant de vous engager ») : un certificat de signature se commande à l'avance."""
+    def champ(*pieces):
+        lues = [SimpleNamespace(file_name=f"{type_}.pdf", type=type_, extracted_text=texte, uploaded_at=None) for type_, texte in pieces]
+        return build_critical_fields({}, [], lues)["signature_offre"]
+    exigee = "Les propositions doivent être signées de manière électronique lors de la remise des offres."
+    assert champ(("cctp", None), ("rc", f"Le pli est déposé sur le profil. {exigee}")) == {
+        "value": "electronique", "source": {"document": "rc.pdf", "page": None, "excerpt": exigee}}
+    assert champ(("rc", "L'offre doit être signée au moment de son dépôt."))["value"] == "signee"
+    assert champ(("ccap", exigee), ("rc", "Rien à en dire.")) == {"value": None, "source": None}
+    assert termes_du_fait("signature_offre", "electronique")
