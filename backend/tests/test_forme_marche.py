@@ -53,6 +53,8 @@ def test_les_facons_de_l_ecrire(texte, attendu):
     "4.3 Montants (accord-cadre à bons de\ncommande)\nSans objet.",
     "4.3 INDICATION DES QUANTITES ACCORD-CADRE A BONS DE COMMANDE 16",
     "Le marché n'est pas un accord-cadre à bons de commande.",
+    "Le montant des pénalités ne peut excéder 10 % du montant total hors taxes du marché, de la tranche considérée ou du bon de commande.",
+    "La plateforme suit la facturation des travaux, des honoraires, des services ou des marchés à bons de commande.",
     "Le présent marché de travaux est conclu pour une durée de 6 mois.",
     "3-2 Tranches conditionnelles\nSans objet.", "Les travaux ne comportent qu'une tranche.", "",
 ])
