@@ -177,6 +177,40 @@ def test_deux_pieces_inconnues_de_meme_nom_sont_la_meme():
     assert len(_lignes(_demande("Fournir un agrément spécial"), _demande("Fournir un agrément spécial"))) == 2     # trouvées par les seuls mots-clés
 
 
+@pytest.mark.parametrize("un, autre, combien", [
+    # vu sur un vrai marché : la même annexe, citée par le règlement puis par le CCAP
+    ("Désignation d'un interlocuteur unique (annexe 1 du CCAP)", "Annexe 1 : Désignation d'un interlocuteur unique", 1),
+    ("Copie du ou des jugements de redressement", "Copie des jugements de redressement", 1),
+    ("Désignation d'un interlocuteur (annexe n°2)", "Désignation d’un interlocuteur", 1),
+    ("Annexe 1 : attestation sur l'honneur", "Annexe 2 : attestation sur l'honneur", 2),
+    ("Annexe 1", "Annexe 2", 2), ("Annexe A du règlement", "Annexe B du règlement", 2), ("Note 1", "Note 2", 2),
+    ("Liste des salariés étrangers", "Liste des salariés", 2)])
+def test_une_annexe_citee_par_deux_pieces_est_une_seule_piece(un, autre, combien):
+    lignes = _lignes(_demande("a", _piece("autre", un)), _demande("b", _piece("autre", autre)))
+    assert len(lignes) == combien and lignes[0][1] == un
+
+
+def test_un_renseignement_s_ecrit_dans_le_formulaire():
+    """Le numéro SIREN, demandé « dans le dossier de candidature » : une ligne du DC1, aucun fichier ne se joint."""
+    siren = _demande("Le SIREN", _piece("autre", "Numéro unique d'identification (SIREN de l'entreprise)"))
+    contact = _demande("Le contact", _piece("autre", "Nom et coordonnées professionnelles du représentant du titulaire"))
+    dc1 = _demande("Lettre", _piece("dc1"))
+    plan = plan_checklist([siren, dc1, contact])
+    assert [(l.canonical_type, l.merged_count) for l in plan.lines] == [("dc1", 3)]
+    assert len(_lignes(siren, contact)) == 2                                                    # aucun formulaire à remplir : rien ne se perd
+    assert len(_lignes(dc1, _demande("x", _piece("autre", "Coordonnées bancaires")), _demande("y", _piece("autre", "Nomenclature du matériel")))) == 3
+
+
+@pytest.mark.parametrize("texte, nom", [
+    ("Liste des travaux des trois dernières années", "Références de travaux (3 dernières années)"),
+    ("Travaux exécutés au cours des cinq (5) dernières années", "Références de travaux (5 dernières années)"),
+    ("Références de moins de 5 ans", "Références de travaux (5 dernières années)"),
+    ("3 références similaires", "Références de travaux"), ("Références de la dernière année", "Références de travaux")])
+def test_les_references_disent_la_periode_demandee(texte, nom):
+    assert _lignes(_demande(texte, _piece("references")))[0][1] == nom
+    assert _lignes(_demande("Des références", _piece("references")), _demande(texte, _piece("references")))[0][1] == nom
+
+
 def test_les_certificats_portent_leurs_noms():
     general = PIECES["qualibat_rge"][1]
 

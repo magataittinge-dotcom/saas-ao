@@ -61,6 +61,8 @@ class Classification:
     si: Optional[str] = None      # sa condition (pieces_demandees.CONDITIONS)
 
 
+_REFERENCES = "attestation_travaux"           # la période que le règlement demande s'ajoute à son nom
+
 # Une règle = (action, canonical_type, label_ou_raison, [mots-clés]).
 #   action ∈ {"exclude", "fournir", "completer", "synorix", "workflow"}
 # ÉVALUÉES DANS L'ORDRE — la première qui matche gagne.
@@ -161,7 +163,7 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
     ("fournir", "effectifs", "Déclaration des effectifs",
         ["effectifs", "declaration d'effectif", "déclaration d'effectif",
          "declaration des effectifs", "déclaration des effectifs", "personnel d'encadrement"]),
-    ("fournir", "attestation_travaux", "Références de travaux (5 ans) + attestations",
+    ("fournir", _REFERENCES, "Références de travaux",
         ["references chantiers", "références chantiers", "references travaux", "références travaux",
          "liste des travaux", "attestations de bonne execution", "attestations de bonne exécution",
          "attestation de bonne execution", "attestation de bonne exécution", "travaux executes",
@@ -254,6 +256,18 @@ _POUR_UN_TIERS = {
 }
 _RAISON_CONSIGNE = "Consigne ou engagement (pas une pièce à remettre)"
 
+_NOMBRES = {"deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "dix": 10}
+_PERIODE = re.compile(rf"\b(\d{{1,2}}|{'|'.join(_NOMBRES)}) ?(?:\( ?\d{{1,2}} ?\) )?derni\w+ (?:annees|ans|exercices)\b"
+                      rf"|\bmoins de (\d{{1,2}}|{'|'.join(_NOMBRES)}) (?:\( ?\d{{1,2}} ?\) )?ans\b")
+
+
+def _periode(*textes: Optional[str]) -> str:
+    """« au cours des trois dernières années » → « (3 dernières années) » ; rien quand le règlement ne le dit pas."""
+    trouve = _PERIODE.search(_norm(" ".join(t for t in textes if t)))
+    dit = (trouve.group(1) or trouve.group(2)) if trouve else ""
+    combien = _NOMBRES.get(dit) or int(dit or 0)
+    return f" ({combien} dernières années)" if combien > 1 else ""
+
 
 def classer(exigence) -> Classification:
     """La pièce que demande une exigence : celle que l'analyse y a lue, à défaut celle que trouvent les mots-clés."""
@@ -272,6 +286,8 @@ def classer(exigence) -> Classification:
         libelle = nom[:1].upper() + nom[1:]
         if type_ == "autre" and types_demandes(nom) is not None:
             groupe, type_ = "completer", CAHIER         # son fichier est dans le dossier (services/pieces_par_lot.py)
+    elif type_ == _REFERENCES:
+        libelle += _periode(texte, getattr(exigence, "source_excerpt", None))
     return Classification(groupe, type_, libelle, **moment)
 
 
@@ -366,6 +382,8 @@ def plan_checklist(rows) -> ChecklistPlan:
         cle = _cle(lue)
         # Une pièce par lot identique à une commune est absorbée (pas de doublon).
         deja = lignes.get((None, cle)) or lignes.get((scope, cle)) if cle else None
+        if deja and lue.canonical_type == "autre" and len(_annexes(deja.label) | _annexes(lue.label)) > 1:
+            cle, deja = None, None                      # « Annexe 1 : attestation » et « Annexe 2 : attestation » : deux pièces
         if deja is None:
             plan.lines.append(ligne)
             if cle:
@@ -387,7 +405,22 @@ def _cle(lue: Classification) -> Optional[str]:
         return f"{CAHIER}:{'+'.join(types_demandes(lue.label)) or _norm(lue.label)}"
     if lue.canonical_type != "autre":
         return lue.canonical_type
-    return f"autre:{_norm(lue.label)}" if lue.quand else None
+    return f"autre:{_nom_seul(lue.label)}" if lue.quand else None
+
+
+_ANNEXE = re.compile(r"\(?\s*\bannexes?\s+(?:n\s?[°o]\s?)?(\d{1,2}|[a-z])\b(?:\s+(?:du|de la|de l'|au|a la|a l')\s*(?:rc|ccap|cctp|ccp|ae|dce|reglement|acte d'engagement)\b)?\s*\)?")
+_PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur)\b|[^a-z0-9]+")
+
+
+def _annexes(nom: str) -> set[str]:
+    return set(_ANNEXE.findall(_norm(nom)))
+
+
+def _nom_seul(nom: str) -> str:
+    """« Désignation d'un interlocuteur (annexe 1 du CCAP) » et « Annexe 1 : désignation d'un interlocuteur » : le même nom, d'une pièce à l'autre."""
+    entier = _norm(nom)
+    seul = " ".join(_PETITS_MOTS.sub(" ", _ANNEXE.sub(" ", entier)).split())
+    return seul if " " in seul else entier
 
 
 def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
@@ -395,6 +428,8 @@ def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     ligne.merged_count += autre.merged_count
     if ligne.canonical_type == _QUALIFICATION:
         ligne.label = _noms_des_certificats(ligne.label, autre.label)
+    elif ligne.canonical_type == _REFERENCES and ligne.label == PIECES[_REFERENCES][1]:
+        ligne.label = autre.label
     if autre.rang < ligne.rang:
         ligne.quand, ligne.si, ligne.text = autre.quand, autre.si, autre.text
         ligne.label = autre.label if ligne.canonical_type == CAHIER else ligne.label
@@ -413,12 +448,26 @@ def _noms_des_certificats(deja: str, autre: str) -> str:
     return autre if deja == general or _norm(deja) in _norm(autre) else abreger(f"{deja}, {autre}", demandees.NOM_MAX)
 
 
+# « Le numéro unique d'identification (SIREN) », « nom et coordonnées du représentant » : une ligne à remplir, aucun fichier ne la porte.
+_RENSEIGNEMENT = re.compile(r"(?:l[ea]s? |l')?(?:nom\b|prenom\b|coordonnees\b(?! banc)|adresses?\b|numero (?:unique )?(?:d'identification|(?:de )?sire[nt])\b|sire[nt]\b)")
+_FORMULAIRES = ("dc1", "dume", "dc2", "acte_engagement")
+
+
+def _ranger_les_renseignements(plan: ChecklistPlan, formulaire: Optional[ChecklistLine]) -> None:
+    """Un renseignement demandé s'écrit dans un formulaire de la liste ; sans formulaire, il garde sa ligne."""
+    for ligne in list(plan.lines) if formulaire else ():
+        if ligne.canonical_type == "autre" and ligne.quand and _RENSEIGNEMENT.match(_norm(ligne.label)):
+            plan.lines.remove(ligne)
+            formulaire.merged_count += ligne.merged_count
+
+
 def _tenir_compte_des_formulaires(plan: ChecklistPlan) -> None:
     """Le DC1 et le DUME sont eux-mêmes des déclarations sur l'honneur : celle que le règlement demande à côté est la même, et le modèle
     qu'il laisse au choix devient la pièce à remettre. Le DUME remplace le DC1 et le DC2, et l'acheteur ne peut pas le refuser :
     demandé avec eux, il est au choix."""
     au_depot = {l.canonical_type: l for l in plan.lines
                 if l.scope is None and l.quand != demandees.ATTRIBUTION and l.si in (None, demandees.AU_CHOIX)}
+    _ranger_les_renseignements(plan, next((au_depot[t] for t in _FORMULAIRES if t in au_depot), None))
     dume, honneur = au_depot.get("dume"), au_depot.get("declaration_honneur")
     if dume and ("dc1" in au_depot or "dc2" in au_depot):
         dume.label, dume.quand, dume.si = "DUME, à la place des formulaires DC1 et DC2", demandees.DEPOT, demandees.AU_CHOIX

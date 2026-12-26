@@ -40,11 +40,12 @@ from services import activite_ao, additifs, ancres_projet, borne_analyse, pipeli
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
-from services.exigences_du_lot import du_lot, part_du_lot
+from services.exigences_du_lot import criteres_du_lot, du_lot, part_du_lot
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, analyse, avancer, cle_du_lot, nom_du_lot, ouvrir
+from services.nom_ao import nom_apres_lecture
 from services.notifications import emettre, nom_court, prevenir_arret
 from services.pieces_lues import COMMUN, Lecture, envoyable, ouvrages_decrits, pour_tous_les_lots, pour_un_lot, prevoir
 from services.piece_scannee import marque
@@ -992,6 +993,9 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
     if analyses:
         project.critical_fields = dict.fromkeys(analyses, _champs_critiques(db, project_id, infos, criteres, docs))
     project.criteres_jugement = criteres or None
+    nom = nom_apres_lecture(project.name, project.infos_marche, infos)
+    if nom:
+        project.name = nom
     project.infos_marche = conserver_source_avis(project.infos_marche, infos) or None
     date_effacee = suivre_la_remise(project, jusque_la)
     # Auto-fill maitre_ouvrage from infos_marche if not already set
@@ -1001,6 +1005,8 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
         project.lectures = {**(project.lectures or {}), COMMUN: lecture.pieces[COMMUN]}
     # Les lignes legacy lot IS NULL sont remplacées ici ; valide le tout.
     ecrites = _persist_scope(db, project_id, exigences, COMMUN, also_null=True, completer=completer)
+    if nom:
+        log_action(db, None, "project.name", organization_id=org_id, target_type="project", target_id=project_id)
     if date_effacee:                   # une date saisie ne s'efface jamais sans trace
         log_action(db, None, "project.deadline", organization_id=org_id, target_type="project", target_id=project_id,
                    extra={"de": remise, "vers": echeance_de(project)})
@@ -1182,8 +1188,14 @@ def _empreinte_des_pieces(db: Session, project_id: str) -> list:
 
 
 def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = False) -> dict:
-    """Les champs critiques du dossier, le délai réduit à celui du lot ouvert : « lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines »."""
+    """Les champs critiques du dossier, le délai et le maximum réduits à ceux du lot ouvert : « lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines »,
+    comme les critères qui le notent."""
+    from services import forme_marche
     champs = _champs_du_dossier(db, project, avec_pages)
+    if forme := champs.get("forme_marche"):
+        champs = {**champs, "forme_marche": forme_marche.du_lot(forme, project.selected_lot)}
+    if (criteres := champs.get("criteres") or {}).get("value"):
+        champs = {**champs, "criteres": {**criteres, "value": criteres_du_lot(criteres["value"], project.selected_lot, project.lots_detectes)}}
     delai = champs.get("delai_execution") or {}
     if not delai.get("value"):
         return champs

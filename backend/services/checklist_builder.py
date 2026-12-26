@@ -50,6 +50,8 @@ from services.journaux import motif
 from services.lots_cites import en_tete
 from services.pieces_par_lot import TRAMES, decliner
 from services.pieces_recues import pieces_recues
+from services.signature_demandee import peut_se_signer
+from services.texte_libre import abreger
 from services.vault_classifier import remplacees
 
 logger = logging.getLogger(__name__)
@@ -259,8 +261,8 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
     """L'article qui précède l'extrait dans le document cité, et sa phrase entière ; rien si le document n'est pas lu (jamais deviné).
 
     La phrase est là pour être lue par le client. Ce que l'extrait demande (signature, condition, moment) reste ce qu'il en dit :
-    si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seule la colonne « Signature »
-    du règlement y ajoute, parce qu'elle répond pour cette pièce."""
+    si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seuls y ajoutent la colonne
+    « Signature » du règlement, parce qu'elle répond pour cette pièce, et la phrase qui veut signée toute sa liste."""
     if not lecteurs or not line.source_excerpt or not line.source_document:
         return
     from services.ancres_projet import trouver_piece
@@ -275,6 +277,8 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
         item.source_in_rc += f" (signature : {signature})"
     elif _demande(item) != demande:
         item.source_in_rc = extrait
+    if not signature and (voulue := lecteur.signature_d_ensemble(line.source_excerpt)) and peut_se_signer(item.document_type_required):
+        item.source_in_rc = f"{item.source_in_rc} (« {abreger(voulue.rstrip(' .:'), _DEMANDE_MAX)} », signature : oui)"
     if item.document_type_required == CAHIER:
         item.status = statut_sans_depot(item)
 
@@ -284,6 +288,7 @@ def _demande(item: ChecklistItem) -> tuple:
 
 
 _PHRASE_MAX = 300      # une phrase citée au client, plus longue, se coupe à un mot
+_DEMANDE_MAX = 170     # de même, celle qui veut signées toutes les pièces d'une liste
 _DISTINGUEES_PAR_LEUR_NOM = {"autre", CAHIER, *TYPES_GRILLES_DE_PRIX}
 
 

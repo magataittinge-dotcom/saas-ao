@@ -127,6 +127,29 @@ def test_un_tableau_lointain_ou_sans_colonne_signature_ne_dit_rien():
     assert LecteurRc("Documents Signé\nLe planning Oui").phrase("Le planning", 300) == ("Le planning", "oui")
 
 
+ENSEMBLE = ("Article 5 - Contenu des plis\nChaque candidat aura à produire un dossier complet comprenant les pièces énumérées aux articles\n"
+            "5.1 et 5.2, datées et signées.\n5.1 - Pièces de la candidature\n- Imprimé DC1 : la lettre de candidature\n"
+            "5.2 - Pièces de l'offre\n- L'acte d'engagement, modèle joint au dossier\n5.3 - Visite\nUne attestation de visite, facultative\n")
+SUIVANTES = ("Article 4 - Dossier à remettre\nLes candidats remettent les pièces suivantes, complétées, datées et signées par eux :\n"
+             "4.1 Candidature\n- La lettre de candidature DC1\n4.2 Offre\n- Le bordereau des prix unitaires\n"
+             "Article 5 - Jugement\nLe mémoire technique sert à noter la valeur technique\n")
+
+
+@pytest.mark.parametrize("texte, extrait, voulu", [
+    (ENSEMBLE, "Imprimé DC1 : la lettre", True), (ENSEMBLE, "L'acte d'engagement, modèle joint", True),
+    (ENSEMBLE, "Une attestation de visite, facultative", False),                        # l'article 5.3 n'est pas cité
+    (SUIVANTES, "La lettre de candidature DC1", True), (SUIVANTES, "Le bordereau des prix unitaires", True),
+    (SUIVANTES, "Le mémoire technique sert à noter", False),                            # après la liste
+    (ENSEMBLE + "La signature électronique des documents n'est pas exigée au dépôt.\n", "Imprimé DC1 : la lettre", False),
+    (SUIVANTES.replace("et signées par eux", "et signées par l'attributaire"), "La lettre de candidature DC1", False),
+    ("Article 6 - Envoi\nLes documents signés doivent l'être au format PAdES.\n- La lettre de candidature DC1\n", "La lettre de candidature DC1", False),
+    (ENSEMBLE, "Un passage que le règlement n'a pas", False),
+])
+def test_la_phrase_qui_veut_signees_toutes_les_pieces_d_une_liste(texte, extrait, voulu):
+    demande = LecteurRc(texte).signature_d_ensemble(extrait)
+    assert (demande is not None) is voulu and (not voulu or "datées et signées" in demande)
+
+
 def test_la_reponse_de_la_colonne_se_lit_comme_une_demande():
     assert extrait_exige_signature("L'acte d'engagement (signature : oui)")
     assert not extrait_exige_signature("L'acte d'engagement (signature : non)")
@@ -191,6 +214,23 @@ def test_la_liste_des_pieces_le_dit(client, ao, test_org, tmp_path):  # noqa: F8
     [memoire] = _lignes(client, "memoire_technique")
     assert memoire["signature_demandee"]
     assert lues["Traduction"]["source_in_rc"].startswith("Si les offres sont rédigées dans une autre langue")
+
+
+def test_la_liste_a_signer_en_entier_le_dit_sur_chaque_piece_que_l_entreprise_remplit(client, ao, test_org):  # noqa: F811
+    ao.query(ComplianceItem).delete()
+    ao.add(ProjectDocument(project_id=AO, type="rc", file_name="RC3.pdf", file_url="rc3.pdf", extracted_text=ENSEMBLE + "5.2 - Suite\n- L'extrait Kbis\n"))
+    for piece, extrait in ((_piece("dc1"), "Imprimé DC1 : la lettre"), (_piece("acte_engagement"), "L'acte d'engagement, modèle joint"),
+                           (_piece("kbis"), "L'extrait Kbis")):
+        ao.add(ComplianceItem(project_id=AO, exigence_text=f"Fournir : {piece['type']}", category="offre", priority="obligatoire", lot="_commun",
+                              status="non_couvert", source_document="RC3.pdf", source_excerpt=extrait, piece=piece))
+    ao.commit()
+    _refaire(ao, test_org)
+    signees = {l["document_type_required"]: (l["signature_required"], l["source_in_rc"]) for l in client.get(f"/api/projects/{AO}/checklist").json()}
+    demande = ("(« Chaque candidat aura à produire un dossier complet comprenant les pièces énumérées aux articles 5.1 et 5.2, datées et signées », "
+               "signature : oui)")
+    assert signees["dc1_template"] == (True, f"Imprimé DC1 : la lettre de candidature {demande}")
+    assert signees["acte_engagement_template"] == (True, f"L'acte d'engagement, modèle joint au dossier {demande}")
+    assert signees["kbis"] == (False, "L'extrait Kbis")
 
 
 def test_la_phrase_ne_change_pas_ce_que_l_extrait_demande(client, ao, test_org):  # noqa: F811

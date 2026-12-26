@@ -47,8 +47,11 @@ _SUJETS = (
     _sujet(r"\bmethodolog|\bmethodes?\b|\bmodes? operatoires?\b|\bprocedes?\b|\bmise en oeuvre\b|\bderoulement\b|"
            r"^(?:l')?execution des (?:travaux|ouvrages|prestations)|^(?:la |notre |votre )?demarche(?= propos| reten| d'exec|$)",
            "partie_c.methodologie", proches="partie_b.demarrage"),
+    # un marché d'entretien : ses travaux se commandent un par un
+    _sujet(r"\b(?:gestion|prise en charge|traitement) (?:des? |de l'|d')(?:interventions?|commandes?|bons? de commande|demandes?|urgences?)\b|"
+           r"\burgences?\b|\bastreintes?\b", "partie_c.methodologie", proches="partie_b.interlocuteur"),
     _sujet(r"\bphasages?\b", "partie_c.methodologie", jumelles="partie_b.respect_planning", proches="partie_b.demarrage"),
-    _sujet(r"\borganisation(?: (?:generale|proposee|envisagee|retenue|mise en place))?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
+    _sujet(r"\borganisation(?! et (?:la )?gestion des (?:interventions|commandes|urgences))(?: (?:generale|proposee|envisagee|retenue|mise en place))?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
            r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie",
            proches="partie_b.interlocuteur"),
     _sujet(r"\binstallations?(?: de| du)? chantier\b|\bpreparation\b|\bdemarrage\b|\bbase[- ]vie\b", "partie_b.demarrage"),

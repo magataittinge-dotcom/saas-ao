@@ -75,14 +75,14 @@ def _build_side_effect(*, drop_delai: bool = False):
     return side_effect, calls
 
 
-async def _run(gen):
+async def _run(gen, *pieces):
     return await gen.generate(
         organization=_make_org(),
         memoire_config=None,
         project_name="Projet Test",
         maitre_ouvrage="MOA Test",
         selected_lot_name="Lot 02 - Étanchéité - Couverture",
-        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", related_lots=["all"], extracted_text="Texte CCTP étanchéité.")],
+        all_docs=[SimpleNamespace(type="cctp", file_name="cctp.pdf", related_lots=["all"], extracted_text="Texte CCTP étanchéité."), *pieces],
         compliance_items=[],
         references=[],
         variables={},
@@ -148,6 +148,20 @@ async def test_caching_preserved_dynamic_block_cached(monkeypatch):
         assert content[0].get("cache_control") == {"type": "ephemeral"}  # org
         assert content[1].get("cache_control") == {"type": "ephemeral"}  # dynamic DCE
         assert "cache_control" not in content[-1]                         # consigne segment
+
+
+@pytest.mark.asyncio
+async def test_un_accord_cadre_ne_se_raconte_pas_comme_un_chantier(monkeypatch):
+    """La forme du marché est dans le bloc commun à tous les appels ; un marché ordinaire n'en dit rien."""
+    rc = SimpleNamespace(type="rc", file_name="RC.pdf", related_lots=["all"], extracted_text="L'accord-cadre à bons de commande est conclu pour une durée de 2 ans.")
+    for pieces, dite in (([rc], True), ([], False)):
+        gen = MemoireGenerator()
+        side_effect, calls = _build_side_effect()
+        monkeypatch.setattr(gen.client.messages, "stream", side_effect)
+        await _run(gen, *pieces)
+        communs = {kw["messages"][0]["content"][1]["text"] for kw in calls["kwargs"]}
+        assert len(communs) == 1 and ("TYPE DE LOT : Lot 02 - Étanchéité - Couverture\n\nFORME DU MARCHÉ : accord-cadre à bons de commande, 2 ans. "
+                                      in communs.pop()) is dite
 
 
 @pytest.mark.asyncio

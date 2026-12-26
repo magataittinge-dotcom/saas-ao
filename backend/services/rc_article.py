@@ -1,5 +1,5 @@
 """Où et comment se lit un passage cité du RC (bloc 9, tranche 4) — lecture déterministe : son article, sa phrase entière, et la
-signature qu'une colonne du règlement lui demande.
+signature qu'une colonne du règlement, ou la phrase qui annonce ses pièces, lui demande.
 
 La signature (ou la phase, la condition) d'une pièce est lue dans un extrait du
 règlement de la consultation (source_in_rc). Pour que l'utilisateur retrouve le
@@ -20,6 +20,7 @@ from bisect import bisect_right
 from typing import Optional
 
 from services.listes_texte import FIN_FORTE, Texte, debut_de_phrase, fin_de_phrase, fond, suit
+from services.signature_demandee import extrait_exige_signature
 from services.texte_libre import abreger
 
 _ARTICLE = re.compile(r"^(?:article|art\.?)\s+(\d+(?:[.\-]\d+)*)\b\s*[-–—:.)]*\s*(.*)$", re.IGNORECASE)
@@ -31,6 +32,13 @@ _COLONNE_SIGNATURE = re.compile(r"(?:libelles?|pieces?|documents?|designations?|
                                 r"(?: (?:obligatoire|requise|exigee|demandee))?(?: ?\(?oui ?/ ?non\)?)?")
 _REPONSE = re.compile(r"(?:^|(?<=\s))(?<!\bou )(oui|non)$")      # « qu'ils soient ou non⏎intégrés » n'en est pas une
 _LIGNES_DU_TABLEAU, _LIGNES_D_UNE_PIECE = 80, 8
+# « Un dossier complet comprenant les pièces énumérées aux articles 5.1 et 5.2, datées et signées », « les pièces suivantes, signées : ».
+_SIGNEES = re.compile(r"\b(?:pieces|documents|formulaires|imprimes)\b(?:[^.;:]|(?<=\d)\.(?=\d)){0,200}?\bsigne?es\b")
+_ARTICLES_CITES = re.compile(r"\b(?:articles?|paragraphes?|points?|rubriques?)\s+(\d[\d.]*(?:\s*(?:,|et|a)\s*\d[\d.]*)*)")
+_LISTE_ANNONCEE = re.compile(r"\bsuivante?s\b|\bci-(?:dessous|apres)\b|:$")
+# Le même règlement dit ailleurs qu'elle ne l'est pas au dépôt : les deux se contredisent, rien n'est demandé.
+_NON_EXIGEE = re.compile(r"\bsign(?:es?|ees?|atures?)\b[^.;:]{0,80}?\b(?:n'est|ne sont|ne sera|n'a|pas|non)\b[^.;:]{0,30}?"
+                         r"\b(?:exigee?s?|obligatoires?|requise?s?|demandee?s?|necessaires?|imposee?s?|etre)\b")
 
 
 def _blancs(s: str) -> str:
@@ -56,9 +64,27 @@ def _intitule(ligne: str) -> Optional[str]:
     return None
 
 
+def _numero(intitule: Optional[str]) -> str:
+    """« 5.2 » pour « Article 5.2 — Présentation des candidatures »."""
+    m = re.match(r"Article (\d+(?:[.\-]\d+)*)", intitule or "")
+    return m[1].replace("-", ".") if m else ""
+
+
+def _dans(article: str, parent: str) -> bool:
+    return bool(parent) and (article == parent or article.startswith(parent + "."))
+
+
 def _sans_coupes(passage: str) -> str:
     """D'un seul tenant, sans la puce qui l'ouvre ni la virgule qui la suit : « les sous-⏎traitants », « - une assurance ; »."""
     return re.sub(r"^[^\w«([]+", "", " ".join(re.sub(r"(?<=\w)-\n\s*(?=[a-zà-ÿ])", "-", passage).split())).rstrip(" ;,")
+
+
+def phrase_entiere(texte: Texte, debut: int, fin: int) -> tuple[str, int]:
+    """(la phrase qui porte ce passage, sans l'intitulé d'article écrit au-dessus d'elle, où elle finit)."""
+    fin = fin_de_phrase(texte, fin)
+    lignes = texte.brut[debut_de_phrase(texte, debut, FIN_FORTE):fin].split("\n")
+    dernier_titre = max((i for i, ligne in enumerate(lignes[:-1]) if _intitule(ligne)), default=-1)
+    return _sans_coupes("\n".join(lignes[dernier_titre + 1:])), fin
 
 
 class LecteurRc:
@@ -68,6 +94,7 @@ class LecteurRc:
         self._texte = Texte(texte or "")
         self._lignes = (texte or "").splitlines()
         self._flux, self._debuts = "", []
+        self._ensembles: Optional[list[tuple[str, int, str, list[str]]]] = None
         for ligne in self._lignes:
             self._debuts.append(len(self._flux))
             self._flux += _plie(ligne) + " "
@@ -92,11 +119,10 @@ class LecteurRc:
             k = bisect_right(self._debuts, pos) - 1
         else:
             return None
-        for i in range(k, -1, -1):
-            trouve = _intitule(self._lignes[i])
-            if trouve:
-                return trouve
-        return None
+        return self._article_de(k)
+
+    def _article_de(self, k: int) -> Optional[str]:
+        return next((trouve for i in range(k, -1, -1) if (trouve := _intitule(self._lignes[i]))), None)
 
     def phrase(self, extrait: str, maximum: int) -> tuple[str, Optional[str]]:
         """L'extrait jusqu'aux bouts de sa phrase, et ce que la colonne « Signature » du règlement en dit (« oui », « non », None).
@@ -119,6 +145,30 @@ class LecteurRc:
             return abreger(_sans_coupes(texte.brut[parenthese + 1:fin]).rstrip(".").removesuffix(")"), maximum), signature
         suite = "… " if debut < lu.start() else ""
         return suite + abreger(_sans_coupes(texte.brut[lu.start():fin]), maximum - len(suite)), signature
+
+    def signature_d_ensemble(self, extrait: str) -> Optional[str]:
+        """La phrase qui veut signées toutes les pièces d'une liste ou d'un article, quand ce passage en fait partie."""
+        lu = self._trouver(extrait)
+        if lu is None:
+            return None
+        article = _numero(self.article_avant(extrait))
+        for phrase, fin, sien, cites in self._demandes_d_ensemble():
+            if any(_dans(article, cite) for cite in cites) or not cites and fin <= lu.start() and (article == sien or _dans(article, sien)):
+                return phrase
+        return None
+
+    def _demandes_d_ensemble(self) -> list[tuple[str, int, str, list[str]]]:
+        """[(la phrase, où elle finit, son article, les articles qu'elle cite)]"""
+        if self._ensembles is None:
+            texte, self._ensembles = self._texte, []
+            for m in _SIGNEES.finditer(texte.plie) if not _NON_EXIGEE.search(texte.plie) else ():
+                phrase, fin = phrase_entiere(texte, m.start(), m.end() - 1)
+                lue = fond(phrase)
+                cites = [n.rstrip(".") for liste in _ARTICLES_CITES.findall(lue) for n in re.findall(r"\d[\d.]*", liste)]
+                if (cites or _LISTE_ANNONCEE.search(lue + texte.plie[fin:fin + 2].strip()[:1])) and extrait_exige_signature(phrase):
+                    ligne = texte.brut.count("\n", 0, m.start())
+                    self._ensembles.append((phrase, fin, _numero(self._article_de(ligne)), cites))
+        return self._ensembles
 
     def _signature(self, debut: int, fin: int) -> tuple[Optional[str], int]:
         """La réponse de la colonne « Signature » à la ligne du tableau qui porte ce passage, et où elle est écrite."""

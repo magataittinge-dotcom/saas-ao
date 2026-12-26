@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 _PAGES_LUES = 30
 _ATTENTE_S = 30         # d'un processus de lecture libre : un « À relire » de trop reste sur la ligne, l'attente non
 _REMARQUES = 3          # écrites sur la ligne ; le rapport les garde toutes
-_TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf")
+_TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf", ".docx", ".doc", ".odt")
 
 
 def type_de(ligne: ChecklistItem) -> str:
@@ -47,6 +47,8 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
         releve["motif"] = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
         tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin)
+        if tableau["nb_lignes_remplies"]:       # des prix y sont écrits ; un bordereau Word n'a souvent aucune case où se nommer
+            releve.pop("motif", None)
         if not tableau["valid"]:
             releve["motif"] = " · ".join(tableau["warnings"][:_REMARQUES])
     return {cle: valeur for cle, valeur in releve.items() if valeur} or None

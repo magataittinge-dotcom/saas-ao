@@ -5,7 +5,7 @@ dans l'ordre ([MS-DOC] § 2.4.1). Même forme que le texte d'un .docx (`document
 de tableau par ligne, ses cellules séparées par une tabulation, un tableau imbriqué ou une zone de texte après la ligne qui les porte."""
 import re
 from struct import pack, unpack_from
-from typing import Iterator, List, Tuple
+from typing import Iterator, List, Tuple, Union
 
 from services.lecture_odt import rangee
 from services.ole2 import Ole2
@@ -29,6 +29,7 @@ _SIGNES = str.maketrans({"\x1e": "-", **dict.fromkeys(map(chr, (*range(1, 7), 8,
 _PARAGRAPHE, _RANGEE, _SOUS_PARAGRAPHE, _SOUS_CELLULE, _SOUS_RANGEE = "\x1c\x1d\x18\x1a\x19"
 _CELLULE = "\x07"
 _FIN_DE_LIGNE = re.compile("[\r\x1d]")
+_LIGNES = "[\r\x0c\x0e\x1d]"
 
 
 class DocIllisible(ValueError):
@@ -37,6 +38,21 @@ class DocIllisible(ValueError):
 
 def texte_doc(octets: bytes) -> str:
     """Le texte de ce .doc ; lève si le fichier n'en est pas un."""
+    corps, zones, ancres, places = _parties(octets)
+    return _en_lignes(_avec_ses_zones(_en_texte(corps), _en_texte(zones), ancres, places))
+
+
+def rangees_doc(octets: bytes) -> Iterator[Union[str, List[str]]]:
+    """Dans l'ordre : un paragraphe, ou une rangée de tableau, chaque cellule à sa place, vide comprise. Un tableau s'arrête au paragraphe
+    qui le suit, vide aussi. Sans les mises en forme (abîmées), une cellule vide ressemble à une fin de rangée : aucune rangée n'est donnée."""
+    corps = _parties(octets)[0].decode("utf-16-le", "replace")
+    for ligne in re.split(_LIGNES, _sans_champs(corps).translate(_SIGNES)):
+        *cellules, reste = re.sub(f"[\x0b{_SOUS_PARAGRAPHE}{_SOUS_CELLULE}{_SOUS_RANGEE}{_PARAGRAPHE}]", " ", ligne).split(_CELLULE)
+        yield [cellule.strip() for cellule in cellules] if cellules and _RANGEE in corps else reste.strip()
+
+
+def _parties(octets: bytes) -> Tuple[bytes, bytes, bytes, bytes]:
+    """(corps, zones de texte, leurs ancres, leurs places)."""
     conteneur = Ole2(octets)
     texte = conteneur.flux("WordDocument") or b""
     if len(texte) < _ZONES + 8 or unpack_from("<H", texte)[0] != _WORD_97:
@@ -52,8 +68,7 @@ def texte_doc(octets: bytes) -> str:
     lettres = _recolle(bytes(lu), _table(texte, tables, _MORCEAUX))
     corps, notes, en_tetes, macros, commentaires, notes_de_fin, zones = unpack_from("<7I", texte, _LONGUEURS)
     avant = corps + notes + en_tetes + macros + commentaires + notes_de_fin
-    return _en_lignes(_avec_ses_zones(
-        _en_texte(lettres[:2 * corps]), _en_texte(lettres[2 * avant:2 * (avant + zones)]), _table(texte, tables, _ANCRES), _table(texte, tables, _ZONES)))
+    return lettres[:2 * corps], lettres[2 * avant:2 * (avant + zones)], _table(texte, tables, _ANCRES), _table(texte, tables, _ZONES)
 
 
 def _table(texte: bytes, tables: bytes, place: int) -> bytes:
@@ -173,13 +188,17 @@ def _avec_ses_zones(corps: str, zones: str, ancres: bytes, places: bytes) -> str
     return "".join([*morceaux, corps[vu:], *(f"\r{contenu}" for contenu in contenus.values())])
 
 
-def _en_lignes(texte: str) -> str:
+def _sans_champs(texte: str) -> str:
     for _ in range(_CHAMPS_IMBRIQUES):
         if "\x13" not in texte:
             break
         texte = _CHAMP.sub(lambda m: m[1] or "", texte)
+    return texte
+
+
+def _en_lignes(texte: str) -> str:
     lignes: List[str] = []
-    for ligne in re.split("[\r\x0c\x0e\x1d]", texte.translate(_SIGNES)):
+    for ligne in re.split(_LIGNES, _sans_champs(texte).translate(_SIGNES)):
         *avec, reste = ligne.split(_SOUS_RANGEE)
         dehors, dedans = [], []
         for partie in avec:                                 # la cellule jusqu'au tableau imbriqué, puis la rangée de celui-ci

@@ -27,6 +27,14 @@ _NOMS = {"memoire_technique": r"memoire|note", "pouvoir": r"pouvoir|delegation|h
 _PREMIERE_PIECE = re.compile(r"[^,;.]*(?:,(?! (?:l[ae]s? |l'|une? |des ))[^,;.]*)*")
 
 
+_A_SIGNER = {"dc1_template", "dc2_template", "dume", "acte_engagement_template", "cahier", *_NOMS}
+
+
+def peut_se_signer(type_: Optional[str]) -> bool:
+    """Une pièce que l'entreprise remplit ou accepte : quand le règlement veut toute la liste signée, son Kbis ne l'est pas pour autant."""
+    return type_ in _A_SIGNER
+
+
 def normaliser(texte: str) -> str:
     s = unicodedata.normalize("NFKD", texte.lower().replace("’", "'"))
     s = "".join(c for c in s if not unicodedata.combining(c))
@@ -56,4 +64,4 @@ def a_rendre_signee(type_: str, extrait: Optional[str]) -> bool:
     if type_ not in _NOMS or not norme:
         return False
     premiere = _PREMIERE_PIECE.match(norme)[0]
-    return norme.endswith("(signature : oui)") or bool(re.search(rf"\b(?:{_NOMS[type_]})\b", premiere)) and extrait_exige_signature(premiere)
+    return norme.endswith("signature : oui)") or bool(re.search(rf"\b(?:{_NOMS[type_]})\b", premiere)) and extrait_exige_signature(premiere)

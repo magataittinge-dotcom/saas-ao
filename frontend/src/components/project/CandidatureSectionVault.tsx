@@ -12,7 +12,7 @@ import { MenuElement } from '@/components/ui/menu'
 import { Bouton } from '@/components/ui/bouton'
 import { lectureCoffre } from '@/hooks/useDocuments'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
-import { espacesFr } from '@/lib/espacesFr'
+import { passageLu } from '@/lib/passageLu'
 import { estAjoutee, nomLot, nomPiece } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 
@@ -136,7 +136,7 @@ export function LigneDuCoffre({
         {note && statut.action && <p className="piece-note">{note}</p>}
         {depot && <p className="piece-note">{depot}</p>}
         {item.source_in_rc && ['si-concerne', 'facultatif', 'attribution'].includes(statut.code) && (
-          <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{espacesFr(item.source_in_rc)}&nbsp;»</p>
+          <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{passageLu(item.source_in_rc)}&nbsp;»</p>
         )}
         <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
       </>}

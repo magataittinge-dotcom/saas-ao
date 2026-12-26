@@ -1,0 +1,109 @@
+"""La forme du marché (`services/forme_marche.py`) : accord-cadre à bons de commande, tranches. Textes inventés."""
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from services import forme_marche
+from services.critical_fields import build_critical_fields
+
+ENTRETIEN = (
+    "SOMMAIRE\n1.2 Forme : accord-cadre à bons de commande .......... 4\n\n"
+    "1.2 - Forme du marché\nLe maître d'ouvrage a décidé de recourir à un accord-cadre exécuté par l'émission de bons de commande.\n"
+    "Les présents accords–cadres ne font l'objet d'aucun minimum mais d'un maximum pour chaque lot à\nsavoir :\nPage : 4 / 15\n"
+    "LOT 1: COURANT FORT 400 000 € HT\nLOT 2: PLOMBERIE 85 000,50 € HT\n"
+    "2.1 - Durée du marché\nChaque lot donnera lieu à un accord-cadre conclu pour une période d'un an à compter de sa date de prise d'effet\n"
+    "et reconductible annuellement trois (3) fois sans que sa durée totale n'excède quatre (4) ans. Une avance est accordée au-dessus de 50 000 euros HT.\n")
+
+
+def _piece(texte, type_="rc", nom="RC.pdf"):
+    return SimpleNamespace(type=type_, file_name=nom, extracted_text=texte, uploaded_at=None, id=nom)
+
+
+def _lu(texte):
+    return forme_marche.du_dossier([_piece(texte)])[0]
+
+
+def test_un_accord_cadre_dit_sa_duree_ses_reconductions_et_le_maximum_de_chaque_lot():
+    lu, source = forme_marche.du_dossier([_piece(ENTRETIEN)])
+    assert lu == {"forme": "bons_de_commande", "duree": "1 an", "reconductible": True, "reconductions": 3, "duree_totale": "4 ans",
+                  "maximums": {"lot1": "400 000 € HT", "lot2": "85 000,50 € HT"}, "sans_minimum": True, "minimum": None}
+    assert source["document"] == "RC.pdf"
+    assert source["excerpt"].startswith("Chaque lot donnera lieu à un accord-cadre conclu pour une période d'un an") and "quatre (4) ans" in source["excerpt"]
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("L'accord-cadre à bons de commande est conclu pour une durée de 48 mois. Montant maximum annuel : 1 200 000,00 € HT.",
+     {"duree": "48 mois", "reconductible": False, "maximum": "1 200 000 € HT par an", "sans_minimum": False}),
+    ("Marché à bons de commande, minimum de 20 000 € HT et maximum de 90 000 € HT.", {"minimum": "20 000 € HT", "maximum": "90 000 € HT"}),
+    # « durée maximale de reconduction » n'est pas la durée totale, et rien ne dit combien de fois
+    ("L'accord-cadre s'exécute par bons de commande. Il est conclu pour une période initiale de 12 mois et reconduit tacitement par périodes "
+     "successives d'un an, pour une durée maximale de reconduction de 3 ans.",
+     {"duree": "12 mois", "reconductible": True, "reconductions": None, "duree_totale": None}),
+    ("Accord-cadre à bons de commande. Durée : 1 an. Nombre de reconductions : 2. Durée totale : 3 ans.", {"duree": "1 an", "reconductions": 2}),
+    ("L'accord-cadre donne lieu à la conclusion de marchés subséquents.", {"forme": "marches_subsequents"}),
+])
+def test_les_facons_de_l_ecrire(texte, attendu):
+    lu = _lu(texte)
+    assert {k: lu.get(k) for k in attendu} == attendu
+
+
+@pytest.mark.parametrize("texte", [
+    "4.3 Montants (accord-cadre à bons de\ncommande)\nSans objet.",
+    "4.3 INDICATION DES QUANTITES ACCORD-CADRE A BONS DE COMMANDE 16",
+    "Le marché n'est pas un accord-cadre à bons de commande.",
+    "Le présent marché de travaux est conclu pour une durée de 6 mois.",
+    "3-2 Tranches conditionnelles\nSans objet.", "Les travaux ne comportent qu'une tranche.", "",
+])
+def test_un_marche_ordinaire_ne_dit_rien(texte):
+    assert forme_marche.du_dossier([_piece(texte)]) == (None, None)
+
+
+def test_deux_montants_sur_la_ligne_d_un_lot_ne_donnent_pas_son_maximum():
+    """Un minimum et un maximum, dans un ordre qu'aucun mot ne dit."""
+    lu = _lu("Accord-cadre à bons de commande, avec un minimum et un maximum par lot :\nLot 1 Peinture 10 000 € HT 90 000 € HT\nLot 2 Sols 5 000 € HT 40 000 € HT\n")
+    assert "maximums" not in lu and "maximum" not in lu
+
+
+def test_les_tranches():
+    lu, source = forme_marche.du_dossier([_piece("2-4-2-Tranches\nL'opération se décompose en une tranche ferme et 3 tranches optionnelles :\n- Tranche ferme : salle 101")])
+    assert lu == {"forme": "tranches", "optionnelles": 3}
+    assert source["excerpt"] == "L'opération se décompose en une tranche ferme et 3 tranches optionnelles :"
+
+
+def test_le_reglement_d_abord_et_jamais_le_formulaire_national():
+    ccap = _piece("Le marché à bons de commande est conclu pour une durée de 2 ans.", "ccap", "CCAP.pdf")
+    ae = _piece("Acte d'engagement : pour conclure un marché ou un accord-cadre à bons de commande.", "AE", "ATTRI1.pdf")
+    assert forme_marche.du_dossier([ae]) == (None, None)
+    assert forme_marche.du_dossier([ccap, ae, _piece("Travaux en lots.")])[1]["document"] == "CCAP.pdf"
+    assert forme_marche.du_dossier([ccap, _piece(ENTRETIEN)])[1]["document"] == "RC.pdf"
+
+
+def test_l_ecran_recoit_le_maximum_du_lot_ouvert():
+    champ = build_critical_fields({}, [], [_piece(ENTRETIEN)])["forme_marche"]
+    du_lot = forme_marche.du_lot(champ, "lot2")
+    assert du_lot["value"]["maximum"] == "85 000,50 € HT" and du_lot["value"]["maximum_du_lot"] and "maximums" not in du_lot["value"]
+    assert "maximum" not in forme_marche.du_lot(champ, "lot7")["value"] and du_lot["source"] == champ["source"]
+    assert "maximums" in champ["value"]                                                       # ce qui est rangé garde tous les lots
+    vide = build_critical_fields({}, [], [_piece("Rien.")])["forme_marche"]
+    assert vide == {"value": None, "source": None} == forme_marche.du_lot(vide, "lot1")
+
+
+def test_la_redaction_sait_que_les_travaux_se_commandent_un_par_un():
+    dite = forme_marche.pour_la_redaction([_piece(ENTRETIEN)])
+    assert dite.startswith("FORME DU MARCHÉ : accord-cadre à bons de commande, 1 an reconductible 3 fois (4 ans au plus). Les travaux se commandent un par un")
+    assert "Jamais de calendrier en semaines" in dite and "€" not in dite                       # jamais un montant dans le mémoire
+    sans_duree = forme_marche.pour_la_redaction([_piece("Le présent accord-cadre donne lieu à des marchés subséquents.")])
+    assert sans_duree.startswith("FORME DU MARCHÉ : accord-cadre à marchés subséquents. Chaque besoin donne lieu à un marché de plus")
+    tranches = "L'opération comprend une tranche ferme et {} :\n- Tranche ferme : salle 101"
+    assert "une tranche ferme et 3 tranches optionnelles. Seule" in forme_marche.pour_la_redaction([_piece(tranches.format("3 tranches optionnelles"))])
+    assert "une tranche ferme et 1 tranche optionnelle. Seule" in forme_marche.pour_la_redaction([_piece(tranches.format("une tranche optionnelle"))])
+    assert forme_marche.pour_la_redaction([_piece("Marché de travaux en six lots.")]) == ""
+
+
+@pytest.mark.parametrize("motif", ["accord-cadre ", "accord-cadre à bons de commande sans objet ", "marché reconductible durée de ", "maximum pour chaque lot ",
+                                   "lot 1 100 000 ", "conclu pour une durée ", "tranche ferme et 3 tranches "])
+def test_un_texte_enorme_se_lit_vite(motif):
+    debut = time.thread_time()
+    _lu("accord-cadre à bons de commande. " + motif * (1_000_000 // len(motif)))
+    assert time.thread_time() - debut < 5

@@ -109,6 +109,11 @@ export function cartesPieces(pieces: readonly EntreeStatutPiece[], echeance: str
   ]
 }
 
+/** Une bande de quatre cases au plus : au-delà, celles que la phrase du dessus et la liste du dessous disent déjà. */
+export function quatreAuPlus(cartes: CarteResume[]): CarteResume[] {
+  return ['À relire', 'À confirmer', 'À renouveler'].reduce((c, libelle) => (c.length > 4 ? c.filter((x) => x.libelle !== libelle) : c), cartes)
+}
+
 export interface ComptesTableaux {
   /** Tableaux de prix demandés au dépôt = déposés + à relire + à remplir. */
   total: number

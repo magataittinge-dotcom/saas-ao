@@ -121,6 +121,12 @@ def test_un_critere_general_porte_sur_tout_le_memoire(nom, general):
     assert mc.detailles([{"nom": nom, "poids": 10}]) is not general
 
 
+def test_deux_volets_ne_se_repondent_pas():
+    """Vu sur un vrai cadre : « Volet environnemental » passait pour servir aussi le « Volet social »."""
+    assert mc._racines("Volet environnemental") == mc._racines("environnementale") and not mc._racines("Volet")
+    assert mc._racines("Volets roulants") == mc._racines("roulant")
+
+
 def test_un_sous_critere_en_mots_courants_se_lit_par_son_sujet():
     contenu = _memoire(**{"partie_c.effectifs": "Huit compagnons.", "partie_a.historique": "Depuis 1990."})
     assert rattacher(contenu, _criteres(("Moyens", 20)))["sous_criteres"][0]["sections"] == ["partie_c.effectifs"]

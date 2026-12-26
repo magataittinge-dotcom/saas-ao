@@ -3,17 +3,17 @@ Rétro-planning auto (C20) — déterministe, 0 € API.
 
 Construit la timeline du lot à partir des champs critiques (C5) :
     visite de site (si obligatoire et datée) → date limite des questions
-    → dépôt recommandé (deadline − 24 h) → deadline.
+    → dépôt recommandé (le jour ouvré d'avant) → deadline.
 
 Aucune date n'est JAMAIS inventée : une étape sans date n'apparaît pas, ni celle que le dossier ne donne qu'en mots
 (« sur rendez-vous », « dix jours avant la remise »).
 Les dates passées sont marquées (passed=True), pas supprimées.
 """
-from datetime import date, timedelta
+from datetime import date
 from typing import List, Optional
 
 from services.echeance import jour_de
-from services.heure_paris import aujourdhui
+from services.heure_paris import aujourdhui, jour_ouvre_d_avant
 
 
 def _step(sid: str, label: str, jour: date, heure: Optional[str] = None,
@@ -53,14 +53,14 @@ def build_retroplanning(critical_fields: dict, today: Optional[date] = None) -> 
             "questions", "Dernier jour pour poser vos questions", jour, today=today,
         ))
 
-    # ── Dépôt recommandé (J−1) puis deadline ──────────────────────────────────
+    # ── Dépôt recommandé (une remise un lundi se dépose le vendredi, aide et signataire joignables) puis deadline ──
     remise = _value("date_limite_remise") or {}
     if jour := jour_de(remise):
         steps.append(_step(
             "depot_recommande",
             "Dépôt recommandé",
-            jour - timedelta(days=1),
-            note="Les plateformes de dépôt saturent le dernier jour — visez la veille.",
+            jour_ouvre_d_avant(jour),
+            note="Les plateformes de dépôt saturent le dernier jour : visez le jour ouvré d’avant.",
             today=today,
         ))
         steps.append(_step(

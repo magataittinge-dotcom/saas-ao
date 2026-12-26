@@ -158,6 +158,16 @@ def pages_du_fichier(source, nom: str, max_pages: Optional[int] = None, attente_
         attente_s=pdfium_processus.attente_interactive_s() if attente_s is None else attente_s)
 
 
+def tableaux_du_fichier(chemin) -> list:
+    """``tableaux_word.blocs`` d'un Word déposé, hors de l'API, pendant que le client attend. Lève
+    ``pdfium_processus.TravailPdfiumEchoue`` : l'appelant ne relit JAMAIS le fichier dans l'API."""
+    from services import tableaux_word
+    if not actif():
+        return tableaux_word.blocs(str(chemin))
+    return pdfium_processus.executer(tableaux_word.blocs, str(chemin), delai_s=delai_extraction_s(str(chemin)),
+                                     attente_s=pdfium_processus.attente_interactive_s())
+
+
 def avertissement_travail(nom: str, echec: "pdfium_processus.TravailPdfiumEchoue") -> str:
     """Avertissement de la pièce quand sa lecture a été interrompue (affiché à côté du fichier)."""
     if echec.raison == "attente":

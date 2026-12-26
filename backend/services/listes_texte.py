@@ -37,6 +37,7 @@ _MEME_PUCE = {**dict.fromkeys(TIRETS, "-"), **dict.fromkeys("•·●\uf0b7", "�
 _RE_PUCE = re.compile(rf"\s*([{CLASSE_PUCES}])\s*")
 _RE_ROND = re.compile(r"\s*o\s+(?=\S)")
 _RE_NUMERO = re.compile(r"\s*\(?(\d{1,2}(?:\.\d{1,2}){0,3})(?:\s*([.)/°:–—-])[\s.)/°:–—-]*|\s+)(?=([^\W\d_]|[«\"“(\[])|$)")
+_RE_NUMERO_EN_CASES = re.compile(r"\s*(\d{1,2})\t(\d{1,2})\t\s*(?=[^\W\d_a-z]|[«\"“(\[])")
 _RE_LETTRE = re.compile(r"\s*\(?([A-Za-z])\s?([.)/–—-])(?:\s+|$)")
 _RE_ROMAIN = re.compile(r"\s*([IVX]{1,5})\s*(?:([.)/:–—-])[\s.)/:–—-]*|\s+(?=[A-ZÀ-Ý]{2}))")
 _RE_MOT = re.compile(r"\s*(chapitre|partie|rubrique|thematique|theme|point|volet|section|item|paragraphe|(?:sous[- ]?)?critere)\s+(?:n\s?°\s?)?"
@@ -64,6 +65,9 @@ def reperes(ligne: str) -> tuple[list[Repere], str]:
         return [Repere(_MEME_PUCE.get(puce, puce), None)], reste
     if m := _RE_ROND.match(ligne):
         return [Repere("o", None)], ligne[m.end():].strip()
+    if m := _RE_NUMERO_EN_CASES.match(ligne):                               # un tableau : « 2 | 1 | Moyens humains » est le 2.1
+        chemin, dernier = m.groups()
+        return [Repere(f"{chemin}.", int(dernier), f"{chemin}.{dernier}")], ligne[m.end():].strip()
     if m := _RE_NUMERO.match(ligne):
         numero, ponctuation, suite = m.groups()
         if not (ponctuation or "\t" in m.group(0) or suite and not suite.islower()):
@@ -138,7 +142,8 @@ class Niveaux:
         return 0 if self.trous and self.ouverts[0].ecrit.count(".") == repere.ecrit.count(".") else None
 
     def _premier(self, repere: Repere) -> int | None:
-        return len(self.ouverts) if repere.rang in (None, 1) and "." not in repere.ecrit and len(self.ouverts) < _MAX_NIVEAUX else None
+        ouvre = repere.rang in (None, 1) or self.trous and not self.ouverts        # un cadre peut commencer par sa rubrique 2
+        return len(self.ouverts) if ouvre and "." not in repere.ecrit and len(self.ouverts) < _MAX_NIVEAUX else None
 
     def _autre_ponctuation(self, repere: Repere) -> int | None:
         """« 1 – », puis « 2. » : le même niveau, écrit autrement."""

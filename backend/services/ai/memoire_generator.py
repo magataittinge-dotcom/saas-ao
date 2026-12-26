@@ -22,10 +22,12 @@ from services import corps_metier, unites
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.ai.memoire_dossier import texte_du_dossier
 from services.ai.memoire_entreprise import chantier_dit, entreprise_dite, reference_dite
+from services.forme_marche import pour_la_redaction
 from services.heure_paris import aujourdhui
 from services.journaux import motif
 from services.longueur_redaction import Longueur
 from services.structure_memoire import A_REGENERER, MODELE, plan_range
+from services.version_de_piece import recentes_d_abord
 import logging
 
 logger = logging.getLogger(__name__)
@@ -286,11 +288,13 @@ class MemoireGenerator:
         regle = regle_dtu(all_docs, selected_lot, selected_lot_name,
                           lots_detectes=lots_detectes, deja_filtre=True)
         liste_dtu = regle.consigne()
+        forme = pour_la_redaction(recentes_d_abord(all_docs))
         dynamic_block = (
             f"MARCHÉ : {project_name}\n"
             f"MAÎTRE D'OUVRAGE : {maitre_ouvrage or 'Non renseigné'}\n"
             f"TYPE DE LOT : {selected_lot_name or 'Non renseigné'}\n\n"
-            f"CONSIGNE LONGUEUR : {consigne_de_longueur(longueur) if longueur else _DETAIL_INSTRUCTION}\n\n"
+            + (f"{forme}\n\n" if forme else "")
+            + f"CONSIGNE LONGUEUR : {consigne_de_longueur(longueur) if longueur else _DETAIL_INSTRUCTION}\n\n"
             f"━━━ VARIABLES CHANTIER ━━━\n"
             f"{json.dumps(chantier_dit(variables), ensure_ascii=False, indent=2)}\n\n"
             + (f"━━━ CRITÈRES DE JUGEMENT ━━━\n{criteres_block}\n\n" if criteres_block else "")

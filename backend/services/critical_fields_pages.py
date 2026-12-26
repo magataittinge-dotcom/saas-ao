@@ -60,6 +60,8 @@ def termes_du_fait(cle: str, valeur: object) -> list[str]:
         return ["validite", valeur]
     if cle == "usage_ia":
         return ["intelligence artificielle"]
+    if cle == "forme_marche":
+        return ["accord-cadre", "bons de commande", "reconduct", "tranche ferme"]
     return []
 
 

@@ -23,6 +23,7 @@ from models.team_member import TeamMember
 from services import additifs, plan_chapitres, plan_fiches, plan_memoire
 from services.document_tagger import est_commune, get_documents_for_lot
 from services.exigences import exigences_pour_memoire
+from services.exigences_du_lot import criteres_du_projet
 from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_retenue
 from services.lots_suivis import nom_du_lot
 from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes
@@ -85,7 +86,7 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     """(les listes de ce que le mémoire doit contenir et, en dernier, les sous-critères notés ; sa limite de pages), avec leur source."""
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     reglement = (t for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True))
-    notes = plan_chapitres.liste_des_notes(project.criteres_jugement, reglement)
+    notes = plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement)
     return [*listes_du_memoire(pour_le_plan), notes], limite_de_pages(pour_la_longueur, lot)
 
 
@@ -99,8 +100,8 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
 
 def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:
     """Le plan de l'acheteur quand le dossier le donne, sinon (ou si l'entreprise le demande) le plan habituel."""
-    plan = plan_chapitres.proposer(project.criteres_jugement, listes) if modele != "habituel" else None
-    return plan or plan_memoire.proposer(project.criteres_jugement, parties_des_listes(l for l in listes if not l.get("notes")))
+    plan = plan_chapitres.proposer(criteres_du_projet(project), listes) if modele != "habituel" else None
+    return plan or plan_memoire.proposer(criteres_du_projet(project), parties_des_listes(l for l in listes if not l.get("notes")))
 
 
 def _plan_de_l_acheteur(listes: list[dict], plan: list[dict]) -> Optional[dict]:
@@ -148,7 +149,7 @@ def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire
         plan = _proposer(project, listes, modele)
         plan = plan_memoire.reprendre(plan, enregistre.parties) if enregistre else plan
     choix = enregistre.longueur if enregistre else None
-    corps = plan_memoire.vue(plan, project.criteres_jugement, parties_des_listes(listes), limite_retenue(limite, choix))
+    corps = plan_memoire.vue(plan, criteres_du_projet(project), parties_des_listes(listes), limite_retenue(limite, choix))
 
     # B2 — la fiche de chaque partie : exigences du dossier rattachées (sans IA) et cases proposées de « Mon entreprise »
     exigences = [{"id": e.id, "texte": e.exigence_text, "categorie": e.category,
@@ -195,7 +196,7 @@ def _plan_suivi(project, enregistre: Optional[PlanMemoire], annonces: Callable[[
     listes, limite = annonces()
     if limite_retenue(limite, enregistre.longueur if enregistre else None):
         return plan or _proposer(project, listes)
-    return None if plan else plan_chapitres.proposer(project.criteres_jugement, listes)
+    return None if plan else plan_chapitres.proposer(criteres_du_projet(project), listes)
 
 
 def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
@@ -208,7 +209,7 @@ def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
     plan = _plan_suivi(project, enregistre, lambda: (listes, du_dossier))
     if not plan:
         return None, limite
-    return plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, project.criteres_jugement), _moyens(db, project, lot),
+    return plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, criteres_du_projet(project)), _moyens(db, project, lot),
                                        parties_des_listes(listes), retenues), limite
 
 

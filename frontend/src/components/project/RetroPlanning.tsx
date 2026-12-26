@@ -28,7 +28,7 @@ function formatFr(iso: string): string {
 
 /**
  * C20 — rétro-planning auto : timeline verticale sobre dérivée des dates
- * du DCE (visite obligatoire → questions → dépôt recommandé J−1 → deadline),
+ * du DCE (visite obligatoire → questions → dépôt recommandé le jour ouvré d'avant → deadline),
  * et de la date de remise corrigée par l'utilisateur quand il y en a une.
  * Aucune date inventée : une étape sans date n'apparaît pas.
  */

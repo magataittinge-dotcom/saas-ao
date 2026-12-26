@@ -1,0 +1,194 @@
+"""La forme du marché, lue sans IA : un accord-cadre à bons de commande (sa durée, ses reconductions, son maximum) ou des tranches.
+
+Le délai d'exécution n'en dit rien : dans un accord-cadre, chaque commande a le sien. Or c'est ce qui engage l'entreprise pour quatre
+ans, souvent sans aucun montant garanti. Synorix lit ces faits et leur passage ; il n'en tire aucun avis."""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Iterator
+from itertools import islice
+from typing import Optional
+
+from models.project import types_portant
+from services.accords import accord
+from services.listes_texte import Texte, en_capitales, ligne_de_sommaire
+from services.rc_article import phrase_entiere
+
+BONS, SUBSEQUENTS, TRANCHES = "bons_de_commande", "marches_subsequents", "tranches"
+
+# Toutes ces expressions se lisent sur un texte sans accents ni capitales, aux positions de l'original.
+_ACCORD = r"(?:accords?[\s–—-]{1,3}cadres?|marches?(?: publics?)?(?: de travaux)?)"
+_FORMES = (
+    (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b)[^.;:]){{0,120}}?\bbons?\s+de\s+commandes?\b")),
+    (SUBSEQUENTS, re.compile(r"\baccords?[\s–—-]{1,3}cadres?\b[^.;:]{0,120}?\bmarches?\s+subsequents?\b")),
+)
+_SANS_OBJET = re.compile(r"\b(?:sans\s+objet|neant|non\s+concerne|non\s+applicable)\b")
+_NIE = re.compile(r"\b(?:pas|aucune?|ni|sans)\b[^.;]{0,40}$")
+
+_EN_LETTRES = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10,
+               "douze": 12, "vingt-quatre": 24, "trente-six": 36, "quarante-huit": 48}
+_LETTRES = "|".join(sorted((m.replace("-", r"[\s-]") for m in _EN_LETTRES), key=len, reverse=True))
+
+
+def _nombre(nom: str) -> str:
+    """« 3 », « trois », « trois (3) » : le chiffre entre parenthèses l'emporte."""
+    return rf"(?P<{nom}>\d{{1,2}}|{_LETTRES})(?:\s*\(\s*(?P<{nom}_ch>\d{{1,2}})\s*\))?"
+
+
+_RECONDUIRE = re.compile(r"\b(?:reconduct\w+|reconduits?|renouvel\w+)\b")
+_FOIS = tuple(re.compile(motif) for motif in (
+    rf"\b{_nombre('n')}\s+fois\b", rf"\breconductions?\s*:\s*{_nombre('n')}\b",
+    rf"\b{_nombre('n')}\s+(?:reconductions?|renouvellements?|periodes?\s+(?:de\s+reconduction|supplementaires?|successives?))\b"))
+_INITIALE = re.compile(rf"\b(?:periode|duree)\b[^.;,(]{{0,60}}?(?:\bde|\ba|\bd'|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
+_CONCLU = re.compile(r"\b(?:conclus?e?s?|passee?s?|etablie?s?)\b[^.;]{0,60}?\b(?=(?:periode|duree)\b)")
+# « Une durée maximale de reconduction de 3 ans » n'est pas la durée totale.
+_TOTALE = re.compile(rf"\b(?:total\w*|maxim\w+|globale|exced\w+|depass\w+|comprises?|soit)\b(?:(?!\breconduct)[^.;]){{0,60}}?\b{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
+_LIGNE_MAX = 300
+_PASSAGES = 40                                # un règlement parle une dizaine de fois de sa durée
+_AUTOUR = 320                                 # la durée et ses reconductions tiennent en deux phrases
+
+_MONTANT = r"(?P<montant>\d{1,3}(?:[ .\u00a0\u202f]\d{3})+(?:,\d{2})?|\d{4,9}(?:,\d{2})?)\s*(?:€|euros?)(?:\s*(?P<taxe>h\.?t|ttc|t\.t\.c))?"
+_UN_MONTANT = re.compile(_MONTANT)
+_SANS_MINIMUM = re.compile(r"\b(?:sans|aucun|pas\s+de)\s+(?:montant\s+)?(?:minimum|mini)\b")
+_MINIMUM = re.compile(rf"\b(?:montant\s+minim\w+|minimum)\b[^.;€]{{0,80}}?{_MONTANT}")
+_MAXIMUM = re.compile(rf"\b(?:montants?\s+maxim\w+|maximum)\b[^.;€]{{0,120}}?{_MONTANT}")
+_PAR_AN = re.compile(r"\b(?:annuels?|par\s+an|par\s+periode)\b")
+_MAXIMUM_PAR_LOT = re.compile(r"\bmaxim\w+\b[^.;€]{0,80}?\blots?\b")
+_LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}lot\s*(?:n\s?°?\s*)?(?P<lot>\d{{1,3}})\b(?P<nom>[^\n€]{{0,120}}?){_MONTANT}", re.M)
+_LISTE_DES_LOTS = 2500                        # caractères après « un maximum pour chaque lot à savoir : »
+
+_TRANCHES = re.compile(rf"\btranche\s+ferme\b[^.;:]{{0,60}}?\b{_nombre('n')}\s+tranches?\s+(?:optionnelle|conditionnelle)s?\b")
+
+
+def _chiffre(m: re.Match, nom: str = "n") -> Optional[int]:
+    ecrit = m[f"{nom}_ch"] or m[nom]
+    if not ecrit:
+        return None
+    return int(ecrit) if ecrit.isdigit() else _EN_LETTRES.get(re.sub(r"\s", "-", ecrit))
+
+
+def _duree(m: Optional[re.Match]) -> Optional[str]:
+    """« 1 an », « 48 mois », comme le dossier l'écrit."""
+    n = m and _chiffre(m)
+    if not n:
+        return None
+    unite = "mois" if m["unite"] == "mois" else "ans" if n > 1 else "an"
+    return f"{n} {unite}"
+
+
+def _montant(m: re.Match) -> str:
+    chiffres, _, centimes = re.sub(r"[ .\u00a0\u202f]", "", m["montant"]).partition(",")
+    taxe = {"h": " HT", "t": " TTC"}.get((m["taxe"] or " ")[0], "")
+    return f"{int(chiffres):,}".replace(",", " ") + (f",{centimes}" if centimes.strip("0") else "") + f" €{taxe}"
+
+
+def _titre(t: Texte, position: int) -> bool:
+    """Un titre du sommaire (« ACCORD-CADRE A BONS DE COMMANDE 16 ») ou une parenthèse de titre."""
+    debut = t.brut.rfind("\n", max(0, position - _LIGNE_MAX), position) + 1
+    if t.plie.endswith("(", 0, position):
+        return True
+    if not debut and position > _LIGNE_MAX or len(t.brut[debut:debut + _LIGNE_MAX].partition("\n")[0]) == _LIGNE_MAX:
+        return False                          # une phrase, pas un titre
+    ligne = t.lignes(debut, 1)[0]
+    return ligne_de_sommaire(ligne) or en_capitales(ligne.brut) and ligne.brut[-1:].isdigit()
+
+
+def _dites(t: Texte, motif: re.Pattern[str]) -> Iterator[re.Match]:
+    """Les passages qui le disent vraiment : ni un titre du sommaire, ni « Quantités (accord-cadre à bons de commande) : sans objet »."""
+    for m in motif.finditer(t.plie):
+        if not (_titre(t, m.start()) or _SANS_OBJET.search(t.plie, m.end(), m.end() + 60) or _NIE.search(t.plie[max(0, m.start() - 60):m.start()])):
+            yield m
+
+
+def _duree_et_reconductions(t: Texte) -> tuple[dict, Optional[re.Match]]:
+    """(la durée ferme, si elle se reconduit, combien de fois, la durée totale, où c'est écrit)"""
+    for m in islice(_dites(t, _RECONDUIRE), _PASSAGES):
+        zone = t.plie[max(0, m.start() - _AUTOUR):m.end() + _AUTOUR]
+        if initiale := _INITIALE.search(zone):
+            fois = next((f for motif in _FOIS if (f := motif.search(zone))), None)
+            return {"duree": _duree(initiale), "reconductible": True, "reconductions": fois and _chiffre(fois),
+                    "duree_totale": _duree(_TOTALE.search(zone, initiale.end()))}, m
+    for m in islice(_CONCLU.finditer(t.plie), _PASSAGES):
+        if initiale := _INITIALE.match(t.plie, m.end()):
+            return {"duree": _duree(initiale), "reconductible": False}, initiale
+    return {}, None
+
+
+def _maximums(t: Texte) -> dict:
+    """Le maximum de chaque lot, ou celui du marché."""
+    for m in islice(_MAXIMUM_PAR_LOT.finditer(t.plie), _PASSAGES):
+        lignes = list(_LIGNE_DE_LOT.finditer(t.plie, m.end(), m.end() + _LISTE_DES_LOTS))
+        if lignes:                                    # deux montants sur la ligne d'un lot : un minimum, un maximum, dans un ordre qu'on ignore
+            seul = not any(_UN_MONTANT.search(t.plie, x.end(), max(x.end(), t.plie.find("\n", x.end()))) for x in lignes)
+            return {"maximums": {f"lot{int(x['lot'])}": _montant(x) for x in lignes}} if seul else {}
+    if m := _MAXIMUM.search(t.plie):
+        return {"maximum": _montant(m) + (" par an" if _PAR_AN.search(t.plie, m.start(), m.end() + 30) else "")}
+    return {}
+
+
+def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
+    for forme, motif in _FORMES:
+        if m := next(_dites(t, motif), None):
+            duree, ou = _duree_et_reconductions(t)
+            sans, minimum = _SANS_MINIMUM.search(t.plie), _MINIMUM.search(t.plie)
+            return {"forme": forme, **duree, **_maximums(t), "sans_minimum": bool(sans), "minimum": _montant(minimum) if minimum and not sans else None}, ou or m
+    return None, None
+
+
+def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
+    """(ce que le règlement, à défaut le CCAP, dit de la forme du marché, où il le dit) ; (None, None) pour un marché ordinaire.
+
+    Un formulaire national écrit « marché ou accord-cadre » pour tout le monde : l'acte d'engagement n'est pas lu."""
+    for type_ in ("rc", "ccap"):
+        for piece in pieces:
+            texte = getattr(piece, "extracted_text", None)
+            if (getattr(piece, "type", "") or "") not in types_portant(type_) or not texte:
+                continue
+            t = Texte(texte)
+            lu, ou = _accord_cadre(t)
+            if lu is None and (ou := next(_dites(t, _TRANCHES), None)):
+                lu = {"forme": TRANCHES, "optionnelles": _chiffre(ou)}
+            if lu:
+                return lu, {"document": piece.file_name, "page": None, "excerpt": phrase_entiere(t, ou.start(), ou.end())[0]}
+    return None, None
+
+
+_CADRE_REDACTION = (
+    "{un_par_un} : ni chantier unique, ni quantités ni dates d'ensemble. Décris une commande courante, de la demande de l'acheteur à la facture "
+    "(relevé sur place, devis, planification, exécution, contrôle, réception), les interventions urgentes, plusieurs commandes à la fois, et la "
+    "continuité de l'équipe pendant toute la durée du contrat. Jamais de calendrier en semaines, de phasage ni de « durée du chantier » qui "
+    "couvriraient le contrat entier : dans la fiche commune, CALENDRIER donne les étapes d'une commande courante, avec les délais que le dossier "
+    "ou l'entreprise fixe. Le « délai » des VARIABLES CHANTIER, s'il y est, est celui d'une commande courante.")
+_REDACTION = {
+    BONS: ("accord-cadre à bons de commande", _CADRE_REDACTION.format(un_par_un="Les travaux se commandent un par un, au fil du contrat")),
+    SUBSEQUENTS: ("accord-cadre à marchés subséquents", _CADRE_REDACTION.format(un_par_un="Chaque besoin donne lieu à un marché de plus, au fil du contrat")),
+}
+
+
+def pour_la_redaction(pieces: Iterable) -> str:
+    """Ce que la rédaction doit savoir de la forme du marché : sans elle, un accord-cadre de quatre ans se raconte comme un seul chantier,
+    avec un planning en semaines. Vide pour un marché ordinaire. Les montants n'y sont pas : le mémoire n'en parle jamais."""
+    lu = du_dossier(pieces)[0]
+    if not lu:
+        return ""
+    if lu["forme"] == TRANCHES:
+        n = lu["optionnelles"]
+        return (f"FORME DU MARCHÉ : une tranche ferme et {accord(n, 'tranche optionnelle', 'tranches optionnelles') if n else 'des tranches optionnelles'}. "
+                "Seule la tranche ferme est certaine, l'acheteur lance ou non les autres : dis ce que le lot fait dans chacune, et comment l'équipe "
+                "reprend après une attente. Ne promets rien qui suppose que toutes soient lancées.")
+    nom, consigne = _REDACTION[lu["forme"]]
+    duree = lu.get("duree")
+    if duree and lu["reconductible"]:
+        duree += " reconductible" + (f" {lu['reconductions']} fois" if lu["reconductions"] else "") + (
+            f" ({lu['duree_totale']} au plus)" if lu["duree_totale"] else "")
+    return f"FORME DU MARCHÉ : {nom}{f', {duree}' if duree else ''}. {consigne}"
+
+
+def du_lot(champ: Optional[dict], lot: Optional[str]) -> Optional[dict]:
+    """Le même fait, avec le seul maximum du lot ouvert."""
+    valeur = (champ or {}).get("value")
+    if not valeur or "maximums" not in valeur:
+        return champ
+    reste = {k: v for k, v in valeur.items() if k != "maximums"}
+    maximum = valeur["maximums"].get(lot or "")
+    return {**champ, "value": {**reste, **({"maximum": maximum, "maximum_du_lot": True} if maximum else {})}}

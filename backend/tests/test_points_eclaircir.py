@@ -51,6 +51,18 @@ def test_fusionner_les_tranches_garde_huit_au_plus():
     assert len(pe.fusionner(a, b)) == 8 and pe.fusionner(None, []) == []
 
 
+def test_la_meme_phrase_ne_fait_pas_deux_fois_la_meme_question():
+    """Vu sur un vrai règlement : une phrase au bord de deux morceaux y est lue deux fois."""
+    phrase = "Chaque démarche sera notée d’un point jusqu’à 5 points maxi."
+    un = {"question": "Pourriez-vous préciser comment sont attribués les points des démarches environnementales selon le nombre d’actions ?", "extrait": phrase}
+    deux = {"question": "Pourriez-vous préciser comment sont notés les volets environnemental et social : un point par démarche, ou selon le nombre d'actions ?",
+            "extrait": phrase.replace("’", "'")}
+    ailleurs = {**deux, "extrait": "Les actions sont notées selon la grille."}
+    autre = {"question": "Pourriez-vous préciser si une entreprise nouvelle peut présenter celles de son dirigeant ?", "extrait": phrase}
+    assert [p["question"] for p in pe.fusionner([un, autre], [deux])] == [un["question"], autre["question"]]
+    assert len(pe.fusionner([un], [ailleurs])) == 2 and len(pe.fusionner([{**un, "extrait": None}], [{**deux, "extrait": ""}])) == 2
+
+
 def test_une_analyse_ancienne_sans_le_champ_se_lit_sans_erreur():
     assert pe.lire_points(None) == [] and pe.lire_points({}) == [] and pe.lire_points({"objet": "x"}) == []
     assert pe.lire_points({pe.CLE_INFOS: "abîmé"}) == []

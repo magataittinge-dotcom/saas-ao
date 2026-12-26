@@ -42,6 +42,9 @@ def _gardees(plan):
     ("Réception et levée des réserves", ["partie_c.gpa"]),
     ("Procédés et moyens d'exécution envisagés", ["partie_c.methodologie", "partie_c.materiels"]),
     ("Phasage des interventions", ["partie_c.methodologie"]),
+    ("Organisation et gestion des interventions y compris les urgences", ["partie_c.methodologie"]),    # un marché d'entretien
+    ("Prise en charge des bons de commande", ["partie_c.methodologie"]),
+    ("Gestion des déchets", ["partie_b.dechets"]),
     ("Coordination inter-entreprises", ["partie_b.interlocuteur"]),
     ("Bonne tenue et propreté du chantier", ["partie_b.dechets"]),
     ("Un dispositif de suivi connecté du chantier", []),

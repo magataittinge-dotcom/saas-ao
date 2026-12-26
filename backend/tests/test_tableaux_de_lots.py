@@ -142,6 +142,25 @@ def test_un_titre_l_emporte_sur_une_phrase():
     assert noms("Lot 3 : Portes\nLot 3 et 4 : Menuiseries") == ["Lot 3 — Portes", "Lot 4 — Menuiseries"]
 
 
+def test_la_nomenclature_n_est_pas_le_nom_du_lot():
+    """Vu sur un marché d'entretien : « 507110000-2 Services de réparation… » s'affichait à la place de « Courant fort », et le code
+    mal recopié d'un autre (sept chiffres) à la place de « Faux plafonds »."""
+    codes = ("Lot 1 : 507110000-2 Services d'entretien d'installations électriques\nLot 2 : 44115200-1 – Matériel de plomberie/4330000-9 "
+             "Travaux\nLot 3 et 4 : 5421152-4 – Installation de cloisons /44112310-4 – Cloisons\n")
+    vrais = "LOT 1: COURANT FORT 400 000 € HT\nLOT 2: PLOMBERIE 500 000 € HT\nLOT 3: FAUX PLAFONDS\nLOT 4: MACONNERIE\n"
+    assert noms(codes + vrais) == ["Lot 1 — COURANT FORT", "Lot 2 — PLOMBERIE", "Lot 3 — FAUX PLAFONDS", "Lot 4 — MACONNERIE"]
+    # le même titre, écrit plus loin avec ses accents
+    assert noms(codes + vrais + "- Lot 4 : Maçonnerie\n- Lot 3 : Portes")[2:] == ["Lot 3 — FAUX PLAFONDS", "Lot 4 — Maçonnerie"]
+    # le dossier ne les nomme nulle part ailleurs : le libellé de la nomenclature, sans son code
+    assert noms(codes) == ["Lot 1 — Services d'entretien d'installations électriques", "Lot 2 — Matériel de plomberie",
+                           "Lot 3 — Installation de cloisons", "Lot 4 — Installation de cloisons"]
+
+
+def test_un_numero_de_page_n_est_pas_un_nom():
+    assert noms("Critères de jugement, lot n°1 : ............ 11\nCritères, lot n°2 : ............ 12\nLot 1 Peinture\nLot 2 Sols") == [
+        "Lot 1 — Peinture", "Lot 2 — Sols"]
+
+
 def test_un_titre_qui_finit_par_le_mot_lot_ne_numerote_pas():
     assert noms("N° Capacité économique et financière du candidat Lot\n1 Déclarations de banques\n2 Preuve d'une assurance") == []
 

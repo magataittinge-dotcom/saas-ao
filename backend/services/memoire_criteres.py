@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 from services.structure_memoire import MODELE, chapitre_de, parties_suivies, texte_utile
@@ -32,7 +33,8 @@ PARTIES = tuple(MODELE)
 
 _MOTS_VIDES = frozenset(
     "des les aux par pour sur avec dans une qui que ses son sans leur leurs ainsi afin vis visant "
-    "prise prises pris cette ces est sont ete etre mis".split()
+    "prise prises pris cette ces est sont ete etre mis "
+    "volet volets aspect aspects".split()                  # « volet environnemental », « volet social » : le mot commun ne les rapproche pas
 )
 
 # Mots d'usage courant : ils ne désignent aucune partie à eux seuls.
@@ -201,6 +203,12 @@ def _sections_du_sous_critere(racines: frozenset[str], comptes: dict[str, Counte
     return trouvees
 
 
+def theme_de(cle: str, titre: str) -> frozenset[str]:
+    """Les mots d'une partie : ceux de son sujet dans le modèle, et ceux du titre qu'elle porte dans CE plan."""
+    theme = _THEMES.get(cle, frozenset())
+    return theme if titre == _TITRES.get(cle) else theme | _racines_precises(titre)
+
+
 def id_du_critere(critere: str, nom: str) -> str:
     """L'identifiant d'un sous-critère noté : le chapitre du mémoire qui lui répond porte le même."""
     return "att_" + hashlib.sha1(f"note / {_plat(critere)} / {_plat(nom)}".encode(), usedforsecurity=False).hexdigest()[:10]
@@ -245,19 +253,52 @@ def detailles(criteres: Any) -> bool:
     return not generales
 
 
+def qui_servent(gardees: list[dict]) -> Callable[[str, str, frozenset[str]], list[str]]:
+    """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom ; à défaut celles qui traitent son
+    sujet ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu
+    autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est pas là."""
+    cles = {p["cle"] for p in gardees}
+    themes = {p["cle"]: theme_de(p["cle"], p["titre"]) for p in gardees}
+    titres = {p["cle"]: {s.principale for s in sujets(p["titre"])} for p in gardees if p["titre"] != _TITRES.get(p["cle"])}
+    chapitres: dict[str, list[str]] = {}
+    tetes: dict[str, tuple[str, frozenset[str]]] = {}
+    for p in gardees:
+        if chapitre := p.get("chapitre"):
+            chapitres.setdefault(chapitre["id"], []).append(p["cle"])
+            tetes.setdefault(chapitre["id"], (p["cle"], _racines_precises(chapitre["titre"])))
+
+    def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
+        if siennes := chapitres.get(id_du_critere(critere, nom)):
+            return siennes
+        voulues: set[str] = set()
+        for s in sujets(nom):
+            directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}
+            voulues |= directes or cles & set(s.jumelles)
+        return ([cle for cle in themes if cle in voulues] or [cle for cle, theme in themes.items() if racines & theme]
+                or [cle for cle, mots in tetes.values() if racines & mots])
+    return servent
+
+
 def rattacher(contenu: Any, criteres_jugement: Any) -> dict:
     """Pour chaque sous-critère hors prix : les sous-sections du mémoire qui le traitent.
 
     Retourne ``{"sous_criteres": [{critere, nom, poids, sections: ["partie_b.dechets", …], traite}],
-    "a_couvrir": [{critere, nom, poids}]}``. Un sous-critère général (aucun mot précis) n'est pas listé."""
+    "a_couvrir": [{critere, nom, poids}]}``. Un sous-critère général (aucun mot précis) n'est pas listé. Un mémoire écrit sur un plan garde
+    les rattachements montrés avec ce plan, tant que la partie est écrite et parle bien du sujet."""
     comptes = _comptes_par_section(contenu)
     themes = _themes_du_memoire(contenu)
     du_chapitre = _parties_des_chapitres(contenu)
+    prevues = qui_servent([{"cle": f"{p['partie']}.{p['sous_cle']}", "titre": p["titre"], "chapitre": chapitre_de(p)}
+                           for p in parties_suivies(contenu) or ()])
     resultat, a_couvrir = [], []
     for critere, nom, poids in unites_precises(criteres_jugement):
-        # le chapitre qui répond à ce sous-critère ; à défaut les parties qui ont ses mots, ou son sujet s'il n'a que des mots courants
+        # le chapitre qui répond à ce sous-critère ; à défaut les parties que le plan lui destinait ; à défaut celles qui ont ses mots,
+        # ou son sujet s'il n'a que des mots courants
         siennes = du_chapitre.get(id_du_critere(critere, nom), ())
         racines = _racines_precises(nom)
+        if not siennes:
+            siennes = [cle for cle in prevues(critere, nom, racines) if (c := comptes.get(cle))
+                       and (any(r in c for r in racines) or _parle_de_son_theme(cle, c, themes))]
         if not siennes and not racines:
             siennes = [cle for s in sujets(nom) for cle in (*s.gardees, *s.jumelles)]
         sections = [cle for cle in themes if cle in siennes and cle in comptes] or _sections_du_sous_critere(racines, comptes, themes)
