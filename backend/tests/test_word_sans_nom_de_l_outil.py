@@ -36,7 +36,7 @@ def _texte(octets: bytes) -> str:
     for t in doc.tables:
         for ligne in t.rows:
             morceaux.extend(c.text for c in ligne.cells)
-    return "\n".join(morceaux)
+    return "\n".join(morceaux).replace("\u00a0", " ")
 
 
 def test_le_word_ne_nomme_jamais_l_outil():

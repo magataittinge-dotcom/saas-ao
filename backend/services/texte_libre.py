@@ -24,6 +24,22 @@ def sans_controles(valeur, saut: str = "\n"):
     return [sans_controles(v, saut) for v in valeur] if isinstance(valeur, list) else valeur
 
 
+_ESPACES_FR = (
+    (re.compile(r"(?:^| )(?=[;?!»])|(?:^| )(?=:(?:\s|$))"), "\u00a0"),                # « moteurs : », même quand « moteurs » finit un passage en gras
+    (re.compile(r"(?<=«) ?(?!\s)"), "\u00a0"),
+    (re.compile(r"(?<=[\w)])(?=[:;?!](?:\s|$))"), "\u00a0"),                       # « DICT: 30 h »
+    (re.compile(r"(?<=\d) ?(?=[%€])"), "\u00a0"),
+    (re.compile(r"(?<=\d) (?=\d{3}(?!\d)|(?:m[²³l]?|[ckm]m|k?N|[kM]?Pa|kg|t|°C|k?W|kVA)(?![\w²³]))"), "\u00a0"),
+)
+
+
+def espaces_fr(texte: str) -> str:
+    """Les espaces insécables d'un texte français : une ligne ne commence ni par « : » ni par « % », et ne sépare pas « 1 076 t »."""
+    for motif, espace in _ESPACES_FR:
+        texte = motif.sub(espace, texte)
+    return texte
+
+
 def texte_libre_propre(texte, maximum: int = MAX) -> str:
     t = _MARQUES.sub(" ", str(texte or ""))
     t = "\n".join(re.sub(r"[ \t]+", " ", ligne).strip() for ligne in t.splitlines())

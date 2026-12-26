@@ -26,7 +26,7 @@ from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
 from services.structure_memoire import Chapitre, Section, chapitres_du_memoire, texte_de
-from services.texte_libre import sans_controles
+from services.texte_libre import espaces_fr, sans_controles
 from services.visuels.texte import couper
 from services.visuels.texte import largeur as largeur_ecrite
 from services.visuels.word import inserer_svg_png, poser_image
@@ -502,23 +502,23 @@ _CM_PAR_SIGNE = 0.21          # Calibri/Carlito 9,5 pt, gras compris (« À comp
 _MARGES_CELLULE_CM = 0.35     # 2 × 90 twips de marge de cellule + bordures
 
 
+def _imprimes(texte: str) -> list[tuple[str, bool]]:
+    """Ce qui s'imprime d'un texte, dans l'ordre : ses morceaux, et si l'entreprise a quelque chose à y compléter."""
+    position = 0
+    morceaux: list[tuple[str, bool]] = []
+    for m in _PASSAGE_RE.finditer(texte):
+        morceaux.append((texte[position:m.start()], False))
+        morceaux.append((f"À compléter : {m.group(1)}" if m.group(1) else "À compléter", True))
+        position = m.end()
+    morceaux.append((texte[position:], False))
+    propres = ((t.replace(_DEBUT_PASSAGE, "").replace(_FIN_PASSAGE, ""), a_completer) for t, a_completer in morceaux)
+    return [(espaces_fr(t), a_completer) for t, a_completer in propres if t]
+
+
 def _ajouter_segments(p, segments: list[md.Segment], *, taille: float | None = None,
                       couleur: RGBColor | None = None, gras: bool = False):
     for seg in segments:
-        position = 0
-        morceaux: list[tuple[str, bool]] = []
-        for m in _PASSAGE_RE.finditer(seg.texte):
-            if m.start() > position:
-                morceaux.append((seg.texte[position:m.start()], False))
-            libelle = m.group(1)
-            morceaux.append((f"À compléter : {libelle}" if libelle else "À compléter", True))
-            position = m.end()
-        if position < len(seg.texte):
-            morceaux.append((seg.texte[position:], False))
-        for texte, a_completer in morceaux:
-            texte = texte.replace(_DEBUT_PASSAGE, "").replace(_FIN_PASSAGE, "")
-            if not texte:
-                continue
+        for texte, a_completer in _imprimes(seg.texte):
             r = p.add_run(texte)
             if seg.gras or gras:
                 r.bold = True
@@ -578,7 +578,7 @@ def _rendre_liste(doc: Document, liste: md.Liste):
 
 
 def _texte_imprime(texte: str) -> str:
-    return _PASSAGE_RE.sub(lambda m: f"À compléter : {m.group(1)}" if m.group(1) else "À compléter", texte)
+    return "".join(morceau for morceau, _ in _imprimes(texte))
 
 
 def largeur_utile(doc: Document) -> float:
@@ -602,7 +602,7 @@ def _largeurs_colonnes(tableau: md.Tableau, utile: float = LARGEUR_UTILE_CM) -> 
         # Mission finale : jamais un mot coupé en deux (« À complé/ter », « Directio/n ») — la colonne est
         # au moins aussi large que son mot le plus long (borné : une adresse ou une référence très longue
         # peut, elle, passer à la ligne).
-        mot = max((len(m) for t in imprimes for m in t.split()), default=1)
+        mot = max((len(m) for t in imprimes for m in re.split(r"[ \t\n]+", t)), default=1)
         minimums.append(min(mot, 16) * _CM_PAR_SIGNE + _MARGES_CELLULE_CM)
     total = sum(poids)
     largeurs = [utile * w / total for w in poids]

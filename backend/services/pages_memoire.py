@@ -49,10 +49,11 @@ _MORCEAUX = re.compile(r"[ \t\n]+|[^ \t\n-]*-+(?!\d)|[^ \t\n-]+-*")        # une
 # Deux lettres que LibreOffice dessine d'un seul signe, plus étroit : ce qu'il gagne, en 2 048es de corps. C'est peu, mais une ligne sur
 # quatre cents se coupe un mot plus loin.
 _LIGATURES = {"tt": 73, "tf": 57, "ff": 55, "ft": 50, "ti": 15, "fi": 11, "fl": 11}
+_INSECABLE = 0.005      # une espace insécable se dessine à part, avec ce qu'elle arrondit : un vingtième de point pour un corps de 11
 
 
 def _mesurer(mot: str, gras: bool) -> float:
-    return largeur(mot, 1, gras) - sum(_LIGATURES.get(a + b, 0) for a, b in pairwise(mot)) / 2048
+    return largeur(mot, 1, gras) - sum(_LIGATURES.get(a + b, 0) for a, b in pairwise(mot)) / 2048 + _INSECABLE * mot.count("\u00a0")
 
 
 _mesurer_et_retenir = lru_cache(maxsize=20_000)(_mesurer)

@@ -6,7 +6,8 @@ import io
 from docx import Document
 from docx.shared import Cm
 
-from services.docx_exporter import build_memoire_docx_ex
+from services import memoire_markdown as md
+from services.docx_exporter import _largeurs_colonnes, build_memoire_docx_ex
 
 LONG = "Mission fictive détaillée : pilotage, coordination, comptes rendus, réception et levée des réserves"
 CONTENU = {
@@ -29,3 +30,9 @@ def test_la_colonne_a_completer_garde_la_place_du_texte_affiche():
     largeur_nom = tableau.columns[1].width
     # « À compléter : nom » tient sur deux lignes au plus, sans couper « compléter » : au moins 3 cm
     assert largeur_nom >= Cm(3), largeur_nom / 360000
+
+
+def test_une_quantite_et_son_unite_tiennent_sur_une_ligne():
+    long = "Une phrase assez longue pour prendre toute la place qu'on lui laisse"
+    tableau = md.Tableau([[md.Segment(t)] for t in ("Q", *"ABCDE")], [[[md.Segment(t)] for t in ("1 076 593 t", *[long] * 5)]])
+    assert _largeurs_colonnes(tableau)[0] >= 2.6

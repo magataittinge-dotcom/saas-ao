@@ -143,7 +143,7 @@ def test_page_de_garde_sans_raison_sociale_a_completer_et_compte():
     from services.docx_exporter import build_memoire_docx_ex, compter_passages_a_completer
 
     sans = build_memoire_docx_ex(CONTENU, "Groupe scolaire", "")
-    assert "À compléter : raison sociale" in _xml(sans.octets)
+    assert "À compléter\u00a0: raison sociale" in _xml(sans.octets)
     assert sans.nombre == 1
     assert [p.libelle for p in sans.a_completer] == ["raison sociale"]
 
