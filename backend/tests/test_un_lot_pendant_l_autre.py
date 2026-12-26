@@ -201,8 +201,9 @@ def test_une_archive_illisible_se_dit_sur_tous_les_lots(client, ia):
 # ─── Pendant une rédaction, et un seul travail à la fois ─────────────────────
 
 def test_un_lot_s_ouvre_pendant_la_redaction_d_un_autre(client, ao, redaction):  # noqa: F811
-    """L'écran « Rédiger » du lot 2 montrait la rédaction du lot 1, puis aucun mémoire."""
-    ao.query(Project).update({"current_step": 5, "completed_steps": {**CHOISI, "3": True, "4": True}, "status": "analyzed"})
+    """L'écran « Rédiger » du lot 2 montrait la rédaction du lot 1, puis aucun mémoire. Le lot 1 se rédige sans que « On y va » ait été
+    cliqué : son mémoire écrit, la décision est prise (Pièces disait encore « La décision n'est pas encore prise »)."""
+    ao.query(Project).update({"current_step": 5, "completed_steps": {**CHOISI, "4": True}, "status": "analyzed"})
     ao.commit()
     redaction.attente.clear()
     assert client.post(f"/api/projects/{AO}/memoire/generate", json={}).status_code == 200

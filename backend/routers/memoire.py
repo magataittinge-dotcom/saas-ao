@@ -558,8 +558,8 @@ def _run_memoire_job_corps(
                   + " est rédigé. Relisez-le avant l’export.",
         )
 
-        # Ses pièces vues, son mémoire écrit : il reste à déposer. Déclaré « Déposé » ou « Sans suite » pendant la rédaction, il le reste.
-        if avancer(project, lot, (4, 5), 6) and project.status in STATUTS_OUVERTS:
+        # Rédiger, c'est avoir décidé d'y aller (3) ; ses pièces vues, son mémoire écrit, il reste à déposer. Déclaré « Déposé » ou « Sans suite » pendant la rédaction, il le reste.
+        if avancer(project, lot, (3, 4, 5), 6) and project.status in STATUTS_OUVERTS:
             project.status = "en_cours"
         project.processing_status = "ready"
         project.processing_detail = ""
