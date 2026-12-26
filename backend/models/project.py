@@ -58,7 +58,7 @@ TYPES_GRILLES_DE_PRIX = frozenset({TYPE_DPGF, "bpu_template", "dqe_template"})
 # Pièces lues dès la première phase d'extraction, quelle que soit leur taille.
 TYPES_PIECES_CLES = frozenset({"rc", "ccap", "cctp", TYPE_AE, TYPE_DPGF, TYPE_ADDITIF, *PIECES_REUNIES})
 # Dessinées, à remplir à la main ou pour information : l'analyse ne les lit pas, une image sans texte y suffit.
-TYPES_SANS_TEXTE = frozenset({"plan", "planning", "avis", "information", "dc1_template", "dc2_template", "dc4_template", "attestation_visite_template"})
+TYPES_SANS_TEXTE = frozenset({"plan", "planning", "avis", "information", "dt", "dc1_template", "dc2_template", "dc4_template", "attestation_visite_template"})
 
 
 def types_portant(*pieces: str) -> tuple[str, ...]:

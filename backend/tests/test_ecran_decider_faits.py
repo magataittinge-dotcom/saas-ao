@@ -73,9 +73,47 @@ pénalité journalière 1000€ (mille euros)."""
     ("Pénalité de 150 € par jour pour un véhicule garé sur la voie des pompiers.", None),
     ("L'acheteur verse une avance de 5 000 € dans un délai de 30 jours.", None),
     ("Les pénalités de retard sont celles du CCAG Travaux.", None),
+    ("Pour retard dans les travaux, une pénalité de quatre cents (400) euros par jour est due.", "400 € par jour"),
+    ("Tout dépassement du délai contractuel d'exécution vaut une pénalité journalière égale à 1/3 \n000 du montant du marché.",
+     "1/3 000 du montant du marché par jour"),
+    ("Le délai contractuel d'exécution dépassé, le titulaire encourt, par jour de retard, une pénalité fixée à 1,00/500 du montant HT du marché.",
+     "1/500 du montant du marché par jour"),
+    ("En cas de retard dans l'exécution des travaux, pénalité prévue à l'article 19.2.3 : 1/3 000 du montant de l'ensemble du marché.",
+     "1/3 000 du montant du marché par jour"),
 ])
 def test_la_penalite_comme_les_ccap_l_ecrivent(phrase, lue):
     assert penalites.du_dossier([_piece(phrase)]).retard == lue
+
+
+# Un tableau de pénalités n'a pas de phrases : le montant d'une ligne voisine le motif de la suivante.
+TABLEAU = """ARTICLE 9 - PÉNALITÉS
+Manquement constaté Montant
+Devis remis après la date demandée 40 € HT / heure de retard
+Devis qui ne correspond pas aux ouvrages réalisés 210 € HT par constat de manquement
+Retard dans l'exécution des travaux commandés, article 4.1 du CCAP {travaux}
+Rapport d'entretien remis après sa date 35 € HT /jour ouvré de retard
+Absence à une réunion de chantier 90 € par absence
+Retard dans la levée des avis du contrôleur technique 160 € par avis et par jour de retard"""
+
+
+@pytest.mark.parametrize("travaux,lue", [
+    ("10% HT du montant de l'OS / jour ouvré de retard", "10 % du montant de la commande par jour"),
+    ("320 € par jour calendaire de retard", "320 € par jour"),
+    ("par jour calendaire, 1/3 000 du montant de la commande", "1/3 000 du montant de la commande par jour"),
+])
+def test_dans_un_tableau_chaque_montant_garde_sa_ligne(travaux, lue):
+    lues = penalites.du_dossier([_piece(TABLEAU.format(travaux=travaux))])
+    assert lues.retard == lue and "l'exécution des travaux commandés" in lues.source["excerpt"]
+
+
+def test_le_titre_de_l_article_dit_de_quoi_est_la_penalite():
+    """« Pénalités pour retard dans l'exécution », puis trois alinéas plus bas le montant ; ailleurs, le même pour le repliement."""
+    texte = ("4.1 Pénalités pour retard dans l'exécution\nUne retenue provisoire est opérée quand une entreprise ne suit pas le calendrier.\n\n"
+             "Le taux de cette retenue sera de 270 euros par jour calendaire de retard.\n"
+             "4.2 Pénalités pour le repliement du chantier\nEn cas de retard, ces opérations sont faites aux frais du titulaire, sans préjudice d'une "
+             "pénalité journalière de 180 €.")
+    lues = penalites.du_dossier([_piece(texte)])
+    assert lues.retard == "270 € par jour" and "cette retenue sera de 270" in lues.source["excerpt"]
 
 
 def test_la_source_est_celle_de_la_penalite_que_l_analyse_a_lue():

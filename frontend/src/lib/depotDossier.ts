@@ -50,11 +50,13 @@ const sansType = (d: PieceTypee): boolean => !d.type || d.type === 'autre'
 /** Les fichiers que Synorix n'a pas su ranger, une fois ouverts : le seul geste que l'écran de dépôt demande. */
 export const estAClasser = (d: PieceTypee): boolean => sansType(d) && !d.en_lecture
 
-/** L'avis de publicité d'un dossier sans règlement, une fois toutes ses pièces ouvertes : souvent le seul à dire la remise et les critères. */
-export function avisSansReglement<D extends PieceTypee>(documents: readonly D[]): D | null {
-  const reglement = documents.some((d) => d.type === 'rc' || reunit(d.type, 'rc'))
-  return reglement || documents.some((d) => d.en_lecture) ? null : documents.find((d) => d.type === 'avis') ?? null
-}
+/** Aucun règlement parmi les fichiers, une fois tous ouverts : son texte peut le révéler. */
+export const sansReglement = (documents: readonly PieceTypee[]): boolean =>
+  documents.length > 0 && !documents.some((d) => d.en_lecture || d.type === 'rc' || reunit(d.type, 'rc'))
+
+/** L'avis de publicité d'un dossier sans règlement : souvent le seul à dire la remise et les critères. */
+export const avisSansReglement = <D extends PieceTypee>(documents: readonly D[]): D | null =>
+  (sansReglement(documents) ? documents.find((d) => d.type === 'avis') : undefined) ?? null
 
 /** Ce que Synorix a reconnu. Un nom qui ne dit rien (« Document1.pdf ») attend le texte de la pièce. */
 export const reconnueComme = (d: PieceTypee): string => (sansType(d) && d.en_lecture ? 'Synorix ouvre ce fichier…' : libelleType(valeurListe(d.type)))

@@ -12,6 +12,7 @@ from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.lots_cites import lots_cites
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
+from services.type_de_piece import de_l_existant
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,11 @@ _IGNORE_SHEETS = re.compile(
     r'^(sommaire|recap|recapitulatif|total|couverture|garde|notice|'
     r'dpgf|bpu|dqe|bordereau|feuil\d*|sheet\d*|onglet\d*)$',
     re.IGNORECASE,
+)
+# Un onglet nommé par ces seuls mots, « Page de garde », « Marché », « DPGF chiffrage », range le tableau : ce n'est pas un lot.
+_ONGLET_GENERAL = re.compile(
+    r'^\W*(?:(?:sommaire|recap\w*+|totaux|total|couverture|page|garde|de|du|des|la|le|et|notice|marche|descriptif|chiffrage|detail\w*+|estimatif'
+    r'|quantitatif|synthese|general\w*+|prix|offre|legende|c?dpgf|bpu|dqe|bordereau|feuille|\d++)[\W_]*+)+$',
 )
 _LOT_TABLE_HEADER = re.compile(
     r'(?:n[°o]?\s*\.?\s*lot|lot\s*n[°o]?|num[eé]ro\s*lot|liste\s+des\s+lots|'
@@ -108,6 +114,8 @@ _CODE_CPV = re.compile(r'\b\d{7,9}\s?-\s?\d[\s:–—-]{0,4}')
 # Sous le nom du lot, une ligne par code : « 01 Ventilation ⏎ 45331210-1 : Travaux d'installation de ventilation ». Elle coupait le
 # tableau après son premier lot.
 _LIGNE_CPV = re.compile(r'\s?\d{8}-\d\s?[:–—-]?\s?[^\W\d_]')
+# « Lot 01 — 913 26 96 Peinture » : le numéro que l'acheteur donne au marché du lot, six chiffres au moins.
+_NUMERO_DE_MARCHE = re.compile(r'[\s:–—-]*(?=(?:[\s./-]?\d){6})\d[\d\s./:–—-]+(?=[^\W\d_]{2})')
 # Formule de signature « A Paris, le 12 mars 2026 », « À Lyon le … » : jamais une ligne de lot.
 _LIEU_DATE = re.compile(r'^\s*[AÀà]\s+\S.{0,40}?,?\s+le\s+\d', re.IGNORECASE)
 _RC_MARKER = re.compile(
@@ -242,7 +250,9 @@ def _sans_colonnes(texte: str) -> str:
     """La seule colonne de l'intitulé : la première cellule d'une rangée (les autres suivent une tabulation), sans l'index, l'estimation
     ni le code CPV lus sur la même ligne."""
     cellule = next((c for c in texte.split('\t') if c.strip(' :—–-')), '')
-    return _sans_colonne_index(_AUTRE_COLONNE.sub('', re.sub(r'\s+', ' ', cellule[:4 * _INTITULE_MAX])))
+    libelle = _sans_colonne_index(_AUTRE_COLONNE.sub('', re.sub(r'\s+', ' ', cellule[:4 * _INTITULE_MAX])))
+    numero = _NUMERO_DE_MARCHE.match(libelle)
+    return libelle[numero.end():] if numero else libelle
 
 
 def _intitule(texte: str) -> str:
@@ -450,6 +460,9 @@ def _rapprocher_onglets(merged: List["LotDetection"]) -> List["LotDetection"]:
     return restants
 
 
+_ONGLET_D_UN_METIER, _ONGLET_SANS_METIER = 70, 40        # la confiance dit d'où vient le lot
+
+
 def _sheet_to_detection(sheet_name: str) -> Optional[LotDetection]:
     """Map a single sheet name to a LotDetection, or None if irrelevant."""
     name = sheet_name.strip()
@@ -467,18 +480,21 @@ def _sheet_to_detection(sheet_name: str) -> Optional[LotDetection]:
         nom = f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}"
         return LotDetection(id=lot_id, nom=nom, confidence=85, sources=["excel"])
 
+    if _ONGLET_GENERAL.match(_normalize(name)):
+        return None
+
     # Onglet nommé par un métier (« Electricité », « Plomberie ») : le RANG de la famille
     # BTP n'est pas un numéro de lot (avant : Electricité devenait le lot 5 « Façades »).
     # Lot désigné par son nom ; _rapprocher_onglets le relie au lot du RC qui porte le
     # même métier.
     if _famille(name) is not None:
         safe_key = re.sub(r'[^a-z0-9]', '_', _normalize(name))[:20]
-        return LotDetection(id=f"lot_sheet_{safe_key}", nom=_intitule(name), confidence=70, sources=["excel"])
+        return LotDetection(id=f"lot_sheet_{safe_key}", nom=_intitule(name), confidence=_ONGLET_D_UN_METIER, sources=["excel"])
 
     # Synthetic fallback
     if len(name) >= 4 and not name.isdigit():
         safe_key = re.sub(r'[^a-z0-9]', '_', _normalize(name))[:20]
-        return LotDetection(id=f"lot_sheet_{safe_key}", nom=_intitule(name), confidence=40, sources=["excel"])
+        return LotDetection(id=f"lot_sheet_{safe_key}", nom=_intitule(name), confidence=_ONGLET_SANS_METIER, sources=["excel"])
 
     return None
 
@@ -555,9 +571,11 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
     try:
         # ── Strategy A: sheet names ────────────────────────────────────────────
         lots: Dict[str, LotDetection] = {}
-        for sheet in sheet_names:
-            det = _sheet_to_detection(sheet)
-            if det:
+        onglets = [det for det in map(_sheet_to_detection, sheet_names) if det]
+        # Un onglet sans numéro ni métier (« Variante bois ») n'est un lot que parmi d'autres nommés par le leur
+        metiers = sum(det.confidence == _ONGLET_D_UN_METIER for det in onglets) >= 2
+        for det in onglets:
+            if metiers or det.confidence != _ONGLET_SANS_METIER:
                 lots.setdefault(det.id, det)
 
         # ── Strategy B: cell content scan (≤2 non-ignored sheets) ─────────────
@@ -741,6 +759,10 @@ _COLONNE_DEVANT = re.compile(
 _NOMBRE = re.compile(r'\d+(?![^\W\d_])')      # « 45 | 000 € », « 1 | .1 Objet » ; « 1er étage » est un intitulé
 
 
+# « … les articles R. 2122- ⏎ 7 du Code de la commande publique » : une phrase coupée par la marge, pas la rangée du lot 7
+_PROSE = re.compile(r"(?:du|des?|d['’]|l['’]|les?|la|et|ou|aux?|à|en|par|pour|sur|dans)(?:\b|(?<=['’]))")
+
+
 def _lot_du_tableau(raw_id: str, label: str, lignes: List[str], i: int) -> Optional[LotDetection]:
     lot_id, label = _lot_id_from_raw(raw_id), _intitule(label)
     if not lot_id or _piece_generale(lot_id, label):
@@ -758,7 +780,7 @@ def _lots_en_rangees(lignes: List[str], debut: int, motif: re.Pattern) -> List[L
         rangee = motif if motif.match(lignes[i]) else _LOT_TABLE_ROW_ALPHA
         m = rangee.match(lignes[i])
         texte = _COLONNE_DEVANT.sub('', m.group(2)) if m else ""
-        if not m or _NOMBRE.match(texte):
+        if not m or (_NOMBRE.match(texte) and not _NUMERO_DE_MARCHE.match(texte)) or _PROSE.match(texte):
             if lignes[i].strip():
                 manquees += 1
                 if manquees >= 3:
@@ -833,6 +855,21 @@ def debuts_de_liste(lignes: List[str]) -> List[int]:
     return sorted({*_apres_les_entetes(lignes), *(debut for debut, _ in _annonces(lignes))})
 
 
+def _sans_nomenclature(lignes: List[str]) -> List[str]:
+    """Sans les lignes de code CPV, ni la fin de leur libellé : « 45262522-6 Travaux de ⏎ maçonnerie. »"""
+    gardees: List[str] = []
+    coupee = False
+    for ligne in lignes:
+        if _LIGNE_CPV.match(ligne):
+            coupee = not ligne.rstrip().endswith(".")
+        elif coupee and ligne.strip()[:1].islower():
+            coupee = False
+        else:
+            gardees.append(ligne)
+            coupee = False
+    return gardees
+
+
 def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     """Extract lots from document text (RC, CCAP, or any doc with RC markers)."""
     reglement = doc_type in (*types_portant("rc"), "ccap") or bool(_RC_MARKER.search(text[:5000]))
@@ -840,7 +877,7 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     # Des lignes bornées, sans suite de blancs : les motifs relisent une suite autant de fois qu'elle a de signes, et tout le serveur
     # attend pendant ce temps. « Lot » suivi de 20 000 espaces l'arrêtait dix secondes ; le double, quatre fois plus.
     scan_lines = [re.sub(r'[^\S\t]+', ' ', ligne[:2000]) for ligne in text.splitlines()[:nombre]]
-    scan_lines = [ligne for ligne in scan_lines if not _LIGNE_CPV.match(ligne)]
+    scan_lines = _sans_nomenclature(scan_lines)
 
     return (_lots_des_tableaux(scan_lines) or _lots_sous_l_annonce(scan_lines) or _lots_cites(scan_lines, reglement)
             or _lots_sans_numero(scan_lines))
@@ -880,7 +917,8 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
             if len(phrases) == 1 and len(label) >= _LIGNE_PLEINE:
                 label = _avec_la_suite(label, lignes, i + 1, _suivant(lignes, i, _LOT_LINE.search))
             label = _intitule(label)
-            if len(re.findall(r'[^\W\d_]', label)) < 2:      # « Critères de jugement, lot n° 1 : ........ 11 », au sommaire
+            # « Critères de jugement, lot n° 1 : ........ 11 », au sommaire ; « CCTC - Lot 0, version A du 11/12/2026 »
+            if len(re.findall(r'[^\W\d_]', label)) < 2 or _VERSION.match(label):
                 label = ""
             if _piece_generale(lot_id, label):
                 continue
@@ -895,6 +933,9 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
                         avec=[autre for _, autre in ids_lot] if len(ids_lot) > 1 and not nomenclature else [],
                     )
     return list(lots.values())
+
+
+_VERSION = re.compile(r'(?:version|indice|ind|r[eé]v(?:ision)?)\b\W*(?:\w{1,3}(?:$|\W+(?:du|en|au)\b)|$)', re.IGNORECASE)
 
 
 def _mieux_ecrit(nom: str, connu: str) -> bool:
@@ -1244,6 +1285,7 @@ def detect_all_lots(
 
     on_progress(pct, detail) is called at each step to report progress.
     """
+    documents = [d for d in documents if not de_l_existant(d.file_name)]      # un DOE a les lots de son chantier, pas ceux du marché
     dernier: list = [None]
 
     def _report(pct: int, detail: str) -> None:

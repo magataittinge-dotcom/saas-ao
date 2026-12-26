@@ -9,17 +9,22 @@ from typing import NamedTuple, Optional
 
 from services.critical_fields import source_du_passage, textes_normalises
 
-_MONTANT = re.compile(r"(?<![\d/.,])(?:(?P<euros>\d[\d .\u00a0]{0,14}(?:,\d{1,2})?)\s?(?:€|euros?\b)(?P<ht>\s?(?:ht\b|h\.\s?t))?"
-                      r"|1\s?/\s?(?P<part>\d[\d .\u00a0]{1,6}\d)|(?P<pour>\d(?:[.,]\d{1,3})?)\s?%)")
+_MONTANT = re.compile(r"(?<![\d/.,])(?:(?P<euros>\d[\d .\u00a0]{0,14}(?:,\d{1,2})?)\s?\)?\s?(?:€|euros?\b)(?P<ht>\s?(?:ht\b|h\.\s?t))?"
+                      r"|1(?:,0{1,2})?\s?/\s?(?P<part>\d{1,3}(?:\.|\s{1,3})\d{3}(?!\d)|\d{3,6}(?!\d))|(?P<pour>\d(?:[.,]\d{1,3})?|\d\d(?=\s?%[^.;\d]{0,60}(?:/\s*|\bpar\s+)jour))\s?%)")
 _FIN_DE_PHRASE = re.compile(r"(?<!\bart)(?<!\bc\.c\.a\.g)[.;](?=\s)|\n\s*\n")
 _AVANT, _APRES = 420, 200                       # en signes : la phrase autour du montant
-_JOUR = re.compile(r"\bjour(?:s|nalieres?)?\b")
+_TITRE = 2500                                   # et de là au titre d'un article ou d'un tableau de pénalités
+_UN_TITRE = re.compile(r"^(?:article\s)?[\W\d]{0,20}penalites?\b[^\n.]{0,90}$", re.M)
+_JOUR = re.compile(r"(?:\b(?:par|chaque|le)\s+|/\s*)jour\b|\bjours?\b[^.;\d]{0,20}\bde\s+(?:retard|depassement)\b|\bjournali|\bquotidien")
+_PAR_FAIT = re.compile(r"\s*(?:ttc\s+)?(?:forfaitaires?\s+)?par\s+(?:constat|absence|infraction|manquement|personne|salarie|evenement|reunion|document|avis|oubli)\b")
+_DE_LA_COMMANDE = re.compile(r"[^.;\d]{0,20}\bmontant\b[^.;\d]{0,20}\b(?:os|ordres? de service|commande|devis)\b")
 _RETARD = re.compile(r"\b(?:retards?|delais?|depassement)\b")
 _DES_TRAVAUX = re.compile(r"\bretards?\b[^.;]{0,30}\b(?:execution|achevement|livraison|travaux)\b|\bdelais?\s+(?:contractuels?|globa\w+|d.\s?execution)\b"
                           r"|\bdate\s+(?:limite\s+)?(?:d.achevement|de livraison)\b|\bdepassement\b[^.;]{0,25}\bdelais?\b|\bcalendrier detaille\b")
 _D_AUTRE_CHOSE = re.compile(r"\b(?:documents?|plans?|doe|reunions?|absences?|cartes?|securite|proprete|nettoyage|repliement|paracheve\w+|attestations?"
                             r"|interpret\w+|dissimul\w+|information|infractions?|sous.?trait\w*|levee|insertion)\b|(?<!sous )\breserves\b")
 _D_UNE_ETAPE = re.compile(r"\bpartie d.ouvrage|\btaches?\b|\bintermediaires?\b")
+_MONTANTS_D_UNE_PHRASE = 4
 _PLAFOND = re.compile(r"\b(?:plafon\w*|limite(?:e?s?)\s+a|exceder?|depasser)\b[^.;%]{0,80}?(\d{1,2}(?:[.,]\d{1,2})?)\s?%")
 
 
@@ -38,23 +43,36 @@ def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
         lues = sorted(_lues(norme), key=lambda l: (_valeur(l[1]) != cherchee, -l[0]))
         if lues and source is None:
             m = lues[0][1]
-            retard, source = _dire(m), source_du_passage(piece, texte, *m.span())
+            retard, source = _dire(m, norme), source_du_passage(piece, texte, *m.span())
         if plafond is None and (m := _plafond(norme)):
             plafond, source_du_plafond = f"{pourcentage(m[1])} %", source_du_passage(piece, texte, *m.span())
     return Penalites(retard, source, plafond, source_du_plafond)
 
 
 def _lues(norme: str) -> list[tuple[int, re.Match]]:
-    """Chaque montant par jour de retard, et combien sa phrase parle du délai des travaux."""
-    lues = []
-    for m in _MONTANT.finditer(norme):
+    """Chaque montant par jour de retard, et combien on y parle du délai des travaux : dans ses propres mots, d'un montant à l'autre (un
+    tableau n'a pas de phrases, et le nettoyage y voisine le retard du chantier), à défaut dans sa phrase, si ce n'est pas un tableau."""
+    montants = list(_MONTANT.finditer(norme))
+    bornes = [0, *(m.end() for m in montants)], [*(m.start() for m in montants), len(norme)]
+    propres, lues = [], []
+    for i, m in enumerate(montants):
+        if _PAR_FAIT.match(norme, m.end()):
+            continue
         avant, apres = _phrase(norme, m.start(), m.end())
+        siens = norme[max(bornes[0][i], m.start() - len(avant)):m.start()] + m[0] + norme[m.end():min(bornes[1][i + 1], m.end() + len(apres))]
+        titres = _UN_TITRE.findall(norme, max(bornes[0][i], m.start() - _TITRE), m.start())
+        if _net(m, " ".join([*titres[-1:], siens])) >= 2 and "penalit" in norme[max(0, m.start() - _TITRE):m.end() + _APRES]:
+            propres.append((2, m))
         phrase = avant + m[0] + apres
-        if "penalit" in phrase and _JOUR.search(phrase) and _RETARD.search(phrase):
-            net = 2 * bool(_DES_TRAVAUX.search(phrase)) - 3 * bool(_D_AUTRE_CHOSE.search(phrase)) - bool(_D_UNE_ETAPE.search(phrase))
-            if net >= -1:
-                lues.append((net, m))
-    return lues
+        if "penalit" in phrase and len(_MONTANT.findall(phrase)) <= _MONTANTS_D_UNE_PHRASE and _net(m, phrase) >= -1:
+            lues.append((_net(m, phrase), m))
+    return propres or lues
+
+
+def _net(m: re.Match, mots: str) -> int:
+    if not (_RETARD.search(mots) and (m["part"] or _JOUR.search(mots))):       # « 1/3 000 du montant du marché » se compte toujours par jour
+        return -9
+    return 2 * bool(_DES_TRAVAUX.search(mots)) - 3 * bool(_D_AUTRE_CHOSE.search(mots)) - bool(_D_UNE_ETAPE.search(mots))
 
 
 def _plafond(norme: str) -> Optional[re.Match]:
@@ -83,12 +101,13 @@ def _entier(ecrit: str) -> str:
     return re.sub(r"\D", "", re.sub(r"[,.]\d{1,2}\s*$", "", ecrit)).lstrip("0")
 
 
-def _dire(m: re.Match) -> str:
+def _dire(m: re.Match, norme: str) -> str:
     sorte, valeur = _valeur(m)
+    montant = "du montant de la commande" if _DE_LA_COMMANDE.match(norme, m.end()) else "du montant du marché"
     if sorte == "pour":
-        return f"{valeur} % du montant du marché par jour"
+        return f"{valeur} % {montant} par jour"
     nombre = f"{int(valeur or 0):,}".replace(",", " ")
-    return f"1/{nombre} du montant du marché par jour" if sorte == "part" else f"{nombre} €{' HT' if m['ht'] else ''} par jour"
+    return f"1/{nombre} {montant} par jour" if sorte == "part" else f"{nombre} €{' HT' if m['ht'] else ''} par jour"
 
 
 def pourcentage(valeur: object) -> str:

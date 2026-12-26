@@ -98,4 +98,17 @@ export function garderRequetes(page, journal) {
   })
 }
 
+/**
+ * Le message d'un échec : celui de Playwright, puis les dernières lignes de son attente. Un clic qui n'aboutit pas y dit ce
+ * qui le reçoit à sa place (« <html> intercepts pointer events »), ce que « Timeout 30000ms exceeded » ne dit pas.
+ */
+export function motifEchec(e) {
+  const [message, attente = ''] = e.message.split('\nCall log')
+  const lignes = [...new Set(attente.replace(/\x1b\[\d+m/g, '').split('\n').slice(1).map((l) => l.replace(/^[\s-]+|\s+$/g, '').replace(/^\d+ × /, '')))]
+  return [message, ...lignes.filter(Boolean).slice(-6).map((l) => `  · ${l.slice(0, 240)}`)].join('\n')
+}
+
+/** Vrai quand plus rien de la page ne se clique alors qu'aucun menu ni aucune fenêtre n'est ouvert (constaté le 26/12 : `<body>` gardait `pointer-events: none`). */
+export const pageFigee = (page) => page.evaluate(() => getComputedStyle(document.body).pointerEvents === 'none' && !document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))
+
 export function dossier(d) { mkdirSync(d, { recursive: true }); return d }

@@ -57,10 +57,10 @@ _FORMES: dict[str, str] = {}
 
 
 def _forme(car: str) -> str:
-    """Lettres et chiffres d'un caractère, sans accents, en minuscules (« ﬁ » → « fi »)."""
+    """Lettres et chiffres d'un caractère, sans accents, en minuscules (« ﬁ » → « fi », « Ɵ » d'un PDF mal codé → « ti »)."""
     forme = _FORMES.get(car)
     if forme is None:
-        decompose = unicodedata.normalize("NFKD", car)
+        decompose = pdf_lecture.LETTRES_LIEES.get(car) or unicodedata.normalize("NFKD", car)
         sans_accent = "".join(c for c in decompose if not unicodedata.combining(c)).lower()
         forme = "".join(c for c in sans_accent if c.isalnum())
         _FORMES[car] = forme

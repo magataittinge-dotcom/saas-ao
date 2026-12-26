@@ -37,6 +37,7 @@ import { PiecesMalLues } from '@/components/depot/PiecesMalLues'
 import EntreeFichier from '@/components/depot/EntreeFichier'
 import FichiersNonEnvoyes from '@/components/depot/FichiersNonEnvoyes'
 import PiecesARetrouver from '@/components/depot/PiecesARetrouver'
+import ReglementAAjouter from '@/components/depot/ReglementAAjouter'
 import PiecesDeMemeNom from '@/components/depot/PiecesDeMemeNom'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
@@ -605,12 +606,12 @@ export default function StepUpload({ project }: Props) {
                       </span>
                     </p>
                   )}
-                  {avis && (
+                  {avis ? (
                     <Message ton="info" titre="Ce dossier n’a pas de règlement"
                       action={<Bouton variante="secondaire" onClick={() => { void changerType(avis, 'rc') }}>Prendre l’avis comme règlement</Bouton>}>
                       Ajoutez-le si l’acheteur en a publié un. Sinon, «&nbsp;{avis.file_name}&nbsp;» peut en tenir lieu, s’il donne la date de remise, les critères et les pièces à fournir.
                     </Message>
-                  )}
+                  ) : depotFini && <ReglementAAjouter documents={documents} />}
                   {!lectureServeur && !aOuvrir && annoncees.isSuccess && <PiecesARetrouver annoncees={annoncees.data} />}
                   {erreurType && <Message ton="erreur" titre="Le type de ce fichier n’a pas changé" onFermer={() => setErreurType(null)}>{erreurType}</Message>}
                   <div {...getRootProps()} data-zone-depot="liste" className={cn('rounded-carte transition-shadow duration-survol ease-survol', isDragActive && 'ring-2 ring-accent-ring')}>

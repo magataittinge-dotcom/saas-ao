@@ -17,9 +17,11 @@ from services.rc_article import phrase_entiere
 BONS, SUBSEQUENTS, TRANCHES = "bons_de_commande", "marches_subsequents", "tranches"
 
 # Toutes ces expressions se lisent sur un texte sans accents ni capitales, aux positions de l'original.
-_ACCORD = r"(?:accords?[\s–—-]{1,3}cadres?|marches?(?: publics?)?(?: de travaux)?)"
+# « Les marchés à bons de commande » (un logiciel de facturation les cite tous) et « du marché, de la tranche considérée ou du bon de commande »
+# (les pénalités du CCAG) ne disent rien de celui-ci.
+_ACCORD = r"(?:accords?[\s–—-]{1,3}cadres?|(?:marche|presents marches)(?: publics?)?(?: de travaux)?)"
 _FORMES = (
-    (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b)[^.;:]){{0,120}}?\bbons?\s+de\s+commandes?\b")),
+    (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b)[^.;:]){{0,120}}?\bbons\s+de\s+commandes?\b")),
     (SUBSEQUENTS, re.compile(r"\baccords?[\s–—-]{1,3}cadres?\b[^.;:]{0,120}?\bmarches?\s+subsequents?\b")),
 )
 _SANS_OBJET = re.compile(r"\b(?:sans\s+objet|neant|non\s+concerne|non\s+applicable)\b")

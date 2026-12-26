@@ -24,6 +24,7 @@ import { repartirLotsParMetiers } from '@/lib/lotsMetiers'
 import type { MemoireConfig } from '@/types'
 import { api } from '@/services/api'
 import { PiecesMalLues } from '@/components/depot/PiecesMalLues'
+import ReglementAAjouter from '@/components/depot/ReglementAAjouter'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
 import { useOuvrirLot } from '@/hooks/useOuvrirLot'
@@ -37,7 +38,7 @@ import { EtatErreur } from '@/components/ui/etats'
 import { Infobulle } from '@/components/ui/infobulle'
 import { MenuElement, MenuPoints } from '@/components/ui/menu'
 import { Message } from '@/components/ui/message'
-import type { LotOption, LotSuivi, Project } from '@/types'
+import type { LotOption, LotSuivi, Project, ProjectDocument } from '@/types'
 import { cn } from '@/lib/utils'
 
 const UTILITE = 'Choisissez le ou les lots sur lesquels votre entreprise répond : Synorix n’analyse que ceux-là.'
@@ -299,7 +300,7 @@ export default function StepLotSelection({ project }: Props) {
   // Les pièces du dossier : le nombre de pièces lues pour chaque lot (communes + propres au lot) et leur liste. Elles disent
   // aussi si un dossier est déposé : sans dépôt, le serveur refuse la lecture des lots (400 « Aucun document déposé »,
   // backend/routers/projects.py), donc on ne la demande pas et l'écran invite à déposer.
-  const requeteDocuments = useQuery<{ file_name: string; type?: string; related_lots?: string[] | null }[]>({
+  const requeteDocuments = useQuery<(Pick<ProjectDocument, 'file_name' | 'type' | 'en_lecture'> & { related_lots?: string[] | null })[]>({
     queryKey: ['project-documents', project.id],
     queryFn: async () => (await api.get(`/projects/${project.id}/documents`)).data,
     staleTime: 30_000,
@@ -530,6 +531,11 @@ export default function StepLotSelection({ project }: Props) {
       >
         <PiecesMalLues projectId={project.id} tousOuverts={etatLots !== undefined && etatLots.etat !== 'en-cours'}
           action={<Bouton asChild variante="secondaire"><Link to={`/projects/${project.id}/upload`}>Déposer une version lisible</Link></Bouton>} />
+
+        {peutLire && (
+          <ReglementAAjouter documents={documents}
+            action={<Bouton asChild variante="secondaire"><Link to={`/projects/${project.id}/upload`}>Ajouter le règlement</Link></Bouton>} />
+        )}
 
         {/* R9 — les lots cités dans le dossier mais non proposés : le nombre et la raison, sans nom de lot. */}
         {ecartes && <p data-lots-ecartes className="text-sm text-fg-2">{ecartes}</p>}

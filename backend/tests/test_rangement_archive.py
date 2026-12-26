@@ -52,6 +52,12 @@ ARCHIVES = {
         "CCTP Lot 1.pdf": "CCTP Lot 1.pdf", "AE.docx": "AE.docx", "Lot 2/AE.docx": "AE - Lot 2.docx"}),
     "des lots en lettres, des sous-lots": ("DCE", {
         "Lot A/CCTP.pdf": "CCTP - Lot A.pdf", "Lot B/CCTP.pdf": "CCTP - Lot B.pdf", "Lot 7.1/CCTP.pdf": "CCTP - Lot 7.1.pdf"}),
+    # Le dossier des ouvrages exécutés d'un chantier fini : ses lots et ses cahiers techniques ne sont pas ceux du marché
+    "des ouvrages existants": ("DCE Ecole", {
+        "RC.pdf": "RC.pdf", "Lot 1/CCTP.pdf": "CCTP - Lot 1.pdf", "Lot 2/CCTP.pdf": "CCTP - Lot 2.pdf", "DOE Bat 3/Lot 6/CCTP.pdf": "CCTP - DOE.pdf",
+        "DOE Bat 3/Lot 6/762.pdf": "762 - DOE.pdf", "Dossier des ouvrages exécutés/DPGF Lot 4.xls": "DPGF Lot 4 - DOE.xls",
+        "Lot 1/A-101.pdf = DOE Bat 3/A-101.pdf": "A-101.pdf"}),
+    "une archive qui parle d'ouvrages exécutés, et porte un règlement": ("Refonte des DOE", {"RC.pdf": "RC.pdf", "CCTP Lot 1.pdf": "CCTP Lot 1.pdf"}),
     "des dossiers sans lettre": ("DCE", {"1/CCTP.pdf": "CCTP - 1.pdf", "2/CCTP.pdf": "CCTP - 2.pdf"}),
 }
 

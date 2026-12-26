@@ -109,6 +109,39 @@ def test_une_avance_sans_taux_se_dit():
     assert ligne["valeur"] == "Prévue au contrat, sans taux écrit" and ligne["source"]["document"] == "CCAP.pdf"
 
 
+@pytest.mark.parametrize("clause, valeur", [
+    ("Une avance égale à cinq (5) % du montant initial du marché est versée. Le taux de l'avance est porté à trente (30) % lorsque le titulaire est une petite et "
+     "moyenne entreprise. Le remboursement de l'avance s'impute quand le montant exécuté atteint 60 % du marché.", "5 % du montant du marché, 30 % pour une PME"),
+    ("Le montant de l'avance est fixé à 5,00 % du montant initial. Ce taux est fixé à 10,00 % lorsque le titulaire est une petite et moyenne entreprise.",
+     "5 % du montant du marché, 10 % pour une PME"),
+    ("Une avance est versée selon l'article 10.1 du CCAG : taux de 20% pour les PME et taux de 5% hors PME.", "5 % du montant du marché, 20 % pour une PME"),
+    ("Une avance est versée, au taux de 5 % hors PME et de 20 % pour les PME.", "5 % du montant du marché, 20 % pour une PME"),
+    ("Le remboursement de l'avance s'impute quand le montant exécuté atteint 60 % du marché.", None),
+    ("Une avance de 5 % est versée. Les règlements sont diminués d'une retenue de garantie de 5 %, ramenée à 3 % si le titulaire est une PME.",
+     "5 % du montant du marché"),
+    ("Une avance de 30 % est versée, y compris si le titulaire est une PME.", "30 % du montant du marché"),
+])
+def test_l_avance_dit_le_taux_du_marche_et_celui_d_une_pme(clause, valeur):
+    ligne = _dite(clause, "avance")
+    assert (ligne and ligne["valeur"]) == valeur
+
+
+@pytest.mark.parametrize("clause, valeur", [
+    ("Chaque acompte fait l'objet d'une retenue de garantie de 5 %. Pour les marchés conclus avec une petite et moyenne entreprise, ce taux est de 3 %.",
+     "5 % de chaque situation, 3 % pour une PME"),
+    ("Retenue de garantie : elle correspond à 3% du marché pour les PME.", "3 % de chaque situation pour une PME"),
+    ("Une retenue de garantie de cinq (5) % est appliquée. Une avance est versée, au taux de 30 % pour une PME.", "5 % de chaque situation"),
+])
+def test_la_retenue_dit_le_taux_du_marche_et_celui_d_une_pme(clause, valeur):
+    assert _dite(clause, "retenue_garantie")["valeur"] == valeur
+
+
+def test_le_taux_d_une_pme_lu_par_l_analyse_ne_prend_pas_la_place_du_taux_du_marche():
+    clause = "Une retenue de garantie de 5 % est appliquée, de 3 % si le titulaire est une PME."
+    assert _dite(clause, "retenue_garantie", retenue_garantie_pct=3)["valeur"] == "5 % de chaque situation, 3 % pour une PME"
+    assert _dite(clause, "retenue_garantie", retenue_garantie_pct=5)["valeur"] == "5 % de chaque situation, 3 % pour une PME"
+
+
 def test_la_retenue_de_garantie_dit_ce_que_le_contrat_accepte():
     seule = "Cette retenue de garantie ne peut être remplacée que par une garantie à première demande."
     for texte in (f"Une retenue de garantie de 5 % est appliquée. {seule}",

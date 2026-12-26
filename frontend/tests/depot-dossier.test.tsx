@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BandeResume } from '@/components/etape'
-import { avisSansReglement, cartesDepot, estAClasser, questionsEnAttente, reconnueComme, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import { avisSansReglement, cartesDepot, estAClasser, questionsEnAttente, reconnueComme, sansReglement, ETATS_LECTURE_SERVEUR } from '@/lib/depotDossier'
+import StepLotSelection from '@/routes/project/StepLotSelection'
 import StepUpload from '@/routes/project/StepUpload'
 import type { ProjectDocument } from '@/types'
 import { ecran } from './outils/ecran'
@@ -115,6 +116,19 @@ test('un avis de publicité sans règlement : l’écran propose de le prendre p
   assert.doesNotMatch(html, /à classer/)
   assert.doesNotMatch(depot(cctp, avis, piece('RC.pdf', 'rc')), /n’a pas de règlement/)
   assert.match(sansCommentaires(lire('src/routes/project/StepUpload.tsx')), /changerType\(avis, 'rc'\)/)
+})
+
+test('sans règlement ni avis : l’écran le demande avant l’analyse, au dépôt puis aux lots, une fois toutes les pièces ouvertes', () => {
+  const cctp = piece('CCTP.pdf', 'cctp'), demande = /Ajoutez le règlement de la consultation/
+  assert.match(depot(cctp), demande)
+  assert.match(depot(cctp), /il se télécharge souvent à part du dossier/)
+  assert.doesNotMatch(depot(cctp, piece('AAPC.pdf', 'avis')), demande, 'l’avis peut en tenir lieu : une seule question')
+  for (const autre of [piece('RC.pdf', 'rc'), piece('DCE.pdf', 'pieces_reunies'), piece('Document1.pdf', 'autre', true)]) assert.doesNotMatch(depot(cctp, autre), demande)
+  assert.equal(sansReglement([]), false, 'l’écran des lots attend encore la liste des pièces')
+  const lots = (...documents: ProjectDocument[]) => ecran(<ClerkProvider publishableKey={CLE}><StepLotSelection project={projet('ao1')} /></ClerkProvider>, [
+    [['project-documents', 'ao1'], documents], [['projects', 'ao1', 'lots'], { etat: 'trouves', lots: [{ id: 'lot1', nom: 'Lot 1 — Voirie' }, { id: 'lot2', nom: 'Lot 2 — Peinture' }], ecartes: null }]])
+  assert.match(lots(cctp), /Ajoutez le règlement de la consultation[\s\S]*<a[^>]*href="\/projects\/ao1\/upload"[^>]*>(?:<[^>]+>)*Ajouter le règlement/)
+  assert.doesNotMatch(lots(cctp, piece('RC.pdf', 'rc')), demande)
 })
 
 test('les pièces que le règlement annonce et que Synorix ne reconnaît pas se disent dès le dépôt, une fois tout ouvert', () => {

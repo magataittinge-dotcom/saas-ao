@@ -4,17 +4,19 @@ copie où il se lit, et ce que le client en apprend.
 La copie lisible se range à côté du fichier déposé et tient lieu d'aperçu (`project_documents.pdf_preview_url`) : c'est elle que
 l'analyse lit, cite et surligne. Le fichier déposé, lui, part tel quel dans le dossier de réponse."""
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from models.project import TYPE_CADRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
+from models.project import TYPE_CADRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, TYPES_SANS_TEXTE
 from services import extraction_processus, ocr_local, titre_de_piece
 from services.accords import enumerer
 from services.document_processor import SANS_TEXTE
 from services.pdf_lecture import PEU_DE_TEXTE
 from services.pdfium_processus import TravailPdfiumEchoue
 from services.piece_scannee import NUMERISE
+from services.tableur_formules import que_des_formules
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +72,7 @@ def lire(chemin: Path, nom: str, type_: str, deja: Lue, numerisees: list[int], e
         texte, pages, dit = extraire(copie) if reconnues.lues else ("", None, None)
         if not texte.strip():
             return sinon
-        return Lue(texte, pages, _avertissement(deja.pages or 1, numerisees, reconnues, type_) or dit, copie)
+        return Lue(puces_reconnues(texte), pages, _avertissement(deja.pages or 1, numerisees, reconnues, type_) or dit, copie)
 
     sans_elles = deja._replace(avertissement=deja.avertissement or _avertissement(deja.pages or 1, numerisees, None, type_))
     gardes = _de_garde(numerisees)
@@ -83,6 +85,16 @@ def lire(chemin: Path, nom: str, type_: str, deja: Lue, numerisees: list[int], e
     if lue.copie is None:
         copie.unlink(missing_ok=True)
     return lue
+
+
+_PUCE_MAL_LUE = re.compile(r"^(?:[°+][<>]?|e(?=[ \t]))[ \t_]*(?=[^\W\d_])", re.MULTILINE)
+_TIRET_MAL_LU = re.compile(r"^-[ \t]*_[ \t_]*(?=\w)", re.MULTILINE)
+
+
+def puces_reconnues(texte: str) -> str:
+    """La reconnaissance lit une puce ronde « e », « ° » ou « + » : « e Un acte de sous-traitance », « + _ Attestation de visite » prolongeaient
+    la ligne d'avant, et le plan du mémoire avec elle."""
+    return _TIRET_MAL_LU.sub("- ", _PUCE_MAL_LUE.sub("• ", texte))
 
 
 def detail(avertissement: str) -> Optional[str]:
@@ -100,6 +112,13 @@ def reconnue(avertissement: Optional[str]) -> bool:
 def a_relire(type_: str, avertissement: Optional[str]) -> bool:
     """Le client vient de dire ce qu'est cette pièce : son texte, pas ou pas entièrement lu, peut l'être maintenant."""
     return type_ in TYPES_RECONNUS and avertissement is not None
+
+
+def a_dire(type_: str, avertissement: str) -> bool:
+    """Le client y perd quelque chose. Ni un plan sans texte, ni les calculs d'un tableau de prix vierge : ils attendent ses prix."""
+    if type_ in TYPES_SANS_TEXTE:
+        return avertissement != SANS_TEXTE and not avertissement.startswith(_ILLISIBLE_EN_PARTIE)
+    return type_ not in TYPES_GRILLES_DE_PRIX or not que_des_formules(avertissement)
 
 
 def _presque_vide(page: str) -> bool:

@@ -8,8 +8,8 @@ import logging
 import unicodedata
 from typing import List, Optional
 
-from models.project import DCE_TEMPLATE_TYPES, PIECES_REUNIES, TYPE_ADDITIF
-from services.lots_cites import lots_cites
+from models.project import DCE_TEMPLATE_TYPES, PIECES_REUNIES, TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPES_GRILLES_DE_PRIX
+from services.lots_cites import dit_tous_les_lots, lot_du_titre, lots_cites
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,19 @@ def assign_document_lots(file_name: str, doc_type: str) -> List[str]:
 
     # ── Generic lot detection (sinon : commun à tous les lots) ────────────────
     return _lot_ou_commun(file_name)
+
+
+_TITREES_DE_LEUR_LOT = frozenset({"cctp", TYPE_AE, TYPE_CADRE, *TYPES_GRILLES_DE_PRIX})
+
+
+def lots_de_la_piece(piece) -> List[str]:
+    """Les lots d'une pièce du dossier : ceux que dit son nom, à défaut celui qu'elle porte en titre. « AE_02.docx » est l'acte d'engagement
+    du lot 2 : donné à tous, il se remplissait aussi pour les autres."""
+    lots = assign_document_lots(piece.file_name, piece.type)
+    if lots != ["all"] or piece.type not in _TITREES_DE_LEUR_LOT or lots_cites(piece.file_name) or dit_tous_les_lots(piece.file_name):
+        return lots
+    lot = lot_du_titre(piece.extracted_text or "")
+    return [lot] if lot else lots
 
 
 def _lot_ou_commun(file_name: str) -> List[str]:

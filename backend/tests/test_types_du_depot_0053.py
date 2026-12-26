@@ -14,6 +14,7 @@ from models.project import DCE_TEMPLATE_TYPES, TYPES_SANS_TEXTE, Project, Projec
 from services.checklist_builder import generate_checklist_from_db
 from services.document_processor import SANS_TEXTE
 from services.lot_detector import detect_all_lots
+from services.tableur_formules import avertissement_formules
 from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 (la fixture)
 
 SERVEUR = Path(__file__).resolve().parents[1]
@@ -45,6 +46,19 @@ def test_seules_les_pieces_dont_le_texte_compte_sont_a_redeposer(client, ao):
     assert [(w["file_name"], w["warning"]) for w in etat["warnings"]] == [
         ("AE scanné.pdf", SANS_TEXTE), ("Annexe.pdf", SANS_TEXTE), ("CCTP scanné.pdf", SANS_TEXTE), ("Plan abîmé.pdf", abime)]
     assert (etat["ready"], etat["total"]) == (True, len(TYPES_SANS_TEXTE) + 5)
+
+
+def test_le_tableau_de_prix_vierge_de_l_acheteur_n_est_pas_dit_illisible(client, ao):
+    """Ses calculs attendent les prix : « Synorix n'a pas pu en lire le texte » faisait redéposer un fichier entièrement lu."""
+    formules, long = avertissement_formules(14), "Tableur très long : les 50 000 premières lignes de chaque feuille sont lues"
+    partie = "Document numérisé en partie : pas de texte à lire page 4"
+    ao.add_all([_piece("DPGF.xlsx", "dpgf_template", "Lot", formules), _piece("DQE.ods", "dqe_template", "Lot", avertissement_formules(1)),
+                _piece("BPU.ods", "bpu_template", "Lot", f"{formules} — {long}"), _piece("Débits.xlsx", "autre", "Débits", formules),
+                _piece("Bordereau.pdf", "bpu_template", avis=SANS_TEXTE),
+                _piece("Réponse du concessionnaire.pdf", "dt", "Réseaux", partie), _piece("CCTP.pdf", "cctp", "Clauses", partie)])
+    ao.commit()
+    etat = client.get(f"/api/projects/{PID}/extraction-status").json()
+    assert [w["file_name"] for w in etat["warnings"]] == ["BPU.ods", "Bordereau.pdf", "CCTP.pdf", "Débits.xlsx"]
 
 
 # ─── La déclaration de sous-traitance de l'acheteur ──────────────────────────

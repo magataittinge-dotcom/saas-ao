@@ -78,9 +78,15 @@ def compter_formules_sans_valeur(source: Union[str, bytes, os.PathLike[str], Bin
     return total
 
 
+_SUITE = (" pas de valeur enregistrée dans ce classeur (jamais recalculé) — les montants correspondants ne sont pas lus : ouvrez-le dans "
+          "votre tableur, enregistrez-le puis redéposez-le")
+
+
 def avertissement_formules(nombre: int) -> str:
     """Le message du dépôt : ce qui n'est pas lu, et quoi faire (jamais « manquant »)."""
-    cellules = "1 cellule de calcul n'a" if nombre == 1 else f"{nombre} cellules de calcul n'ont"
-    return (f"{cellules} pas de valeur enregistrée dans ce classeur (jamais recalculé) — "
-            "les montants correspondants ne sont pas lus : ouvrez-le dans votre tableur, "
-            "enregistrez-le puis redéposez-le")
+    return ("1 cellule de calcul n'a" if nombre == 1 else f"{nombre} cellules de calcul n'ont") + _SUITE
+
+
+def que_des_formules(avertissement: str) -> bool:
+    """Tout le reste de ce classeur est lu. Dans le tableau de prix vierge de l'acheteur, ces calculs attendent les prix du client."""
+    return re.fullmatch(r"\d+ cellules? de calcul n(?:'a|'ont)" + re.escape(_SUITE), avertissement) is not None
