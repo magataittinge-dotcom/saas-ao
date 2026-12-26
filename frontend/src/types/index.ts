@@ -301,6 +301,8 @@ export interface Project {
   lots_detectes?: LotOption[]
   selected_lot?: string
   selected_lot_name?: string
+  /** Le lot ouvert (ou le dossier entier) a été analysé. Tant que non, Plan, Rédiger et Déposer n’ont rien de réel à montrer (G9). */
+  dossier_lu?: boolean
   /** Les lots déjà analysés, sans le dossier entier. */
   lots_analyses?: string[]
   /** Les lots auxquels on répond, dans l'ordre de leur numéro. `selected_lot` est celui que montrent tous les écrans. */

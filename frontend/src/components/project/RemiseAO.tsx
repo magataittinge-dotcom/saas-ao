@@ -4,7 +4,6 @@ import { ModifierDateRemise } from '@/components/common/DateDeRemise'
 import { Bouton, BoutonIcone } from '@/components/ui/bouton'
 import { Infobulle } from '@/components/ui/infobulle'
 import { PastilleEtat } from '@/components/ui/pastille'
-import { dossierLu } from '@/lib/dossierLu'
 import { lectureAO } from '@/lib/etatAO'
 import { libelleRemise } from '@/lib/intelligence/action'
 import { niveauRemise, quandCourt } from '@/lib/mesAO'
@@ -39,7 +38,7 @@ export function RemiseAO({ projet }: { projet: Project }) {
             </Infobulle>
           )}
         </div>
-      ) : enCours && dossierLu(projet) && <Bouton variante="lien" onClick={() => setOuvert(true)}>Indiquer la date de remise</Bouton>}
+      ) : enCours && projet.dossier_lu && <Bouton variante="lien" onClick={() => setOuvert(true)}>Indiquer la date de remise</Bouton>}
       {enCours && <ModifierDateRemise projet={projet} ouvert={ouvert} onOuvert={setOuvert} />}
     </>
   )

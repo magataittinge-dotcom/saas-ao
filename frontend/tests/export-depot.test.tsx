@@ -15,7 +15,7 @@ import { lire, sansCommentaires } from './outils/sources'
 
 const PROJET = {
   id: 'ao-1', organization_id: 'org-test', name: 'Groupe scolaire', status: 'en_cours', current_step: 6,
-  created_at: '2026-10-01T09:00:00', updated_at: '2026-10-02T09:00:00', echeance: { date: '2099-11-12', heure: '14h30' },
+  created_at: '2026-10-01T09:00:00', updated_at: '2026-10-02T09:00:00', echeance: { date: '2099-11-12', heure: '14h30' }, dossier_lu: true,
 } as unknown as Project
 
 const DETAIL = {

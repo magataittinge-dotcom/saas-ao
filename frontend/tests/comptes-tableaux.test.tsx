@@ -39,7 +39,7 @@ test('la case du résumé de Déposer : ce qui reste, sinon « Déposé » ; auc
   assert.deepEqual(dire(DEPOSE, DEPOSE), ['Tableaux de prix : 2 déposés (pret)'])
 })
 
-const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step: 7, completed_steps: { 3: true } } as unknown as Project
+const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step: 7, completed_steps: { 3: true }, dossier_lu: true } as unknown as Project
 const kbis = { id: 'k', project_id: 'ao', document_type_required: 'kbis', source_kind: 'vault', document_group: 'fournir', details: 'Extrait Kbis', status: 'present', jointe: true, piece_nom: 'kbis.pdf' } as ChecklistItem
 const prix = (over: object) => ({ id: 't', project_id: 'ao', document_type_required: 'dpgf_template', source_kind: 'dce_template', document_group: 'workflow', details: 'Tableau des prix (DPGF)', ...over }) as ChecklistItem
 const MEMOIRE = { version: 1, generated_at: '2026-12-20T10:00:00', sections_count: 20, pages: 30, pages_comptees: 30, limite_pages: null, depassement: null, passages_a_completer: 0 }

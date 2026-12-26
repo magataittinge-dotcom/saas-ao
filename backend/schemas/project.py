@@ -139,6 +139,14 @@ class ProjectResponse(BaseModel):
 
     @computed_field
     @property
+    def dossier_lu(self) -> bool:
+        """Le lot ouvert (ou le dossier entier) a été analysé : Plan, Rédiger et Déposer ont quelque chose à montrer. Un fait, pas
+        une étape : rédiger sans avoir répondu à « Décider » ne le fait pas oublier."""
+        from services.lots_suivis import analyse
+        return analyse(self, self.selected_lot)
+
+    @computed_field
+    @property
     def mes_lots(self) -> List[dict]:
         """Les lots commencés et où chacun en est : [{"id": "lot1", "nom": "Lot 1 — Gros œuvre", "etape": 6, "activite": null}]."""
         from services.lots_suivis import mes_lots

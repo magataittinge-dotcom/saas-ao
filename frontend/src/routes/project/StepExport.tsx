@@ -33,7 +33,6 @@ import { nbPages, type LongueurMemoire } from '@/lib/longueurMemoire'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { useMedia } from '@/hooks/useMedia'
-import { dossierLu } from '@/lib/dossierLu'
 import { lotOuvert, pourLeLot } from '@/lib/lotsSuivis'
 import { boutonsExport, etatAO } from '@/lib/etatAO'
 import { lectureDetailExport } from '@/lib/prechargementAO'
@@ -257,7 +256,7 @@ export default function StepExport({ project }: Props) {
   // ── Chargement, puis erreur : le titre de l'étape reste ; une panne n'est jamais un squelette sans fin ──
   // Dossier non analysé (AO neuf) : rien n'est su. Synorix le dit une fois, avec l'action qui fait avancer ; ni case, ni
   // pastille, ni section vide (jury, tour 1 : « À joindre : Aucune » et « Prêt » sur un dossier que personne n'a lu).
-  if (!dossierLu(project)) {
+  if (!project.dossier_lu) {
     return (
       <GabaritEtape titre={TITRE} utilite={UTILITE}>
         <AnalyseNonFaite project={project} viendra={['Les pièces demandées', 'Le mémoire technique', 'Les tableaux de prix']} />
