@@ -1,8 +1,8 @@
 """Lecture du texte des PDF avec pypdfium2 (PDFium) — plan H : passage de PyMuPDF (AGPL)
 à pypdfium2 (Apache-2.0 ou BSD-3-Clause).
 
-SEUL module de l'appli qui importe ``pypdfium2`` (garde : tests/test_pdf_lecture.py ; la
-fabrique de PDF des tests l'importe aussi, sous le même verrou). Lecteur de l'extraction
+SEUL module de l'appli qui importe ``pypdfium2`` (garde : tests/test_pdf_lecture.py ; l'enfant
+isolé de ``ocr_local`` et la fabrique de PDF des tests l'importent aussi). Lecteur de l'extraction
 au dépôt (``document_processor``) ; l'ancrage, les lots et le CCP lisent encore avec
 PyMuPDF (bascule : tranche T7 du plan H).
 
@@ -53,6 +53,7 @@ __all__ = [
     "lire_document",
     "page_aplatie",
     "lire_pages",
+    "pages_numerisees",
     "lignes_en_ordre",
     "normaliser_texte_pdfium",
 ]
@@ -188,6 +189,60 @@ def lire_pages(source: Source, max_pages: Optional[int] = None) -> list[str]:
     """Le texte de chaque page (``lire_document(...).pages``) : une entrée par page, pages
     vides et pages illisibles comprises (chaîne vide)."""
     return lire_document(source, max_pages).pages
+
+
+# ─── Pages numérisées ─────────────────────────────────────────────────────────
+
+PEU_DE_TEXTE = 200                  # lettres et chiffres d'une page : un en-tête, un numéro, un tampon posés sur une image
+_SURFACE_MAX = 1.05 * 842 * 1191    # points PDF au carré : un A3. Au-delà, un plan
+_IMAGE_MIN = 0.5                    # part de la page
+
+
+def pages_numerisees(source: Source) -> list[int]:
+    """Numéros (1 = première) des pages dont le texte n'est que sur l'image : presque aucune lettre à lire, et des images sur la
+    moitié de la page au moins. Quand aucune page du document ne se lit, toute page dessinée en est (une nomenclature aux
+    polices sans correspondance se voit et ne se lit pas)."""
+    def regarder(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, _masques: frozenset) -> tuple[int, float, bool]:
+        gauche, bas, droite, haut = page.get_bbox()
+        surface = max((droite - gauche) * (haut - bas), 1.0)
+        lettres = sum(c.isalnum() for c in textpage.get_text_bounded())
+        nombre = pdfium_c.FPDFPage_CountObjects(page)
+        if lettres >= PEU_DE_TEXTE or surface > _SURFACE_MAX or not 0 < nombre <= SEUIL_OBJETS:
+            return lettres, 0.0, False
+        couvert = 0.0
+        for objet in page.get_objects(max_depth=1):
+            if _porte_une_image(objet.raw):
+                g, b, d, h = objet.get_bounds()
+                couvert += max(0.0, min(d, droite) - max(g, gauche)) * max(0.0, min(h, haut) - max(b, bas))
+        return lettres, couvert / surface, True
+
+    chemin, octets = _source(source)
+    with VERROU_PDFIUM:
+        pdf, total = _ouvrir(chemin, octets)
+    en_image, muettes, se_lit = [], [], False
+    try:
+        for numero in range(1, total + 1):
+            try:
+                (lettres, part, dessinee), _lourde = _avec_page(pdf, numero - 1, regarder)
+            except PdfIllisible:
+                continue
+            se_lit = se_lit or lettres >= PEU_DE_TEXTE
+            if part >= _IMAGE_MIN:
+                en_image.append(numero)
+            if dessinee:
+                muettes.append(numero)
+    finally:
+        with VERROU_PDFIUM:
+            pdf.close()      # `octets` reste référencé jusqu'ici
+    return en_image if se_lit else muettes
+
+
+def _porte_une_image(objet, profondeur: int = 0) -> bool:
+    genre = pdfium_c.FPDFPageObj_GetType(objet)
+    if genre == pdfium_c.FPDF_PAGEOBJ_FORM and profondeur < _PROFONDEUR_MAX:
+        return any(_porte_une_image(pdfium_c.FPDFFormObj_GetObject(objet, k), profondeur + 1)
+                   for k in range(min(pdfium_c.FPDFFormObj_CountObjects(objet), SEUIL_OBJETS)))
+    return genre == pdfium_c.FPDF_PAGEOBJ_IMAGE
 
 
 @contextlib.contextmanager

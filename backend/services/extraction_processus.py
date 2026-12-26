@@ -121,6 +121,17 @@ def pages_pdf(chemin, max_pages: Optional[int] = None) -> list:
         attente_s=pdfium_processus.attente_extraction_s(), lot=True)
 
 
+def pages_numerisees(chemin) -> list:
+    """``pdf_lecture.pages_numerisees`` d'une pièce déposée, hors de l'API. Lève ``pdfium_processus.TravailPdfiumEchoue``."""
+    from services import pdf_lecture
+    if not actif():
+        return pdf_lecture.pages_numerisees(str(chemin))
+    return pdfium_processus.executer(
+        pdf_lecture.pages_numerisees, str(chemin),
+        delai_s=delai_extraction_s(str(chemin)),
+        attente_s=pdfium_processus.attente_extraction_s(), lot=True)
+
+
 def lire_un_fichier(source: Union[str, bytes], nom: str, max_pages: Optional[int]) -> list:
     """Exécuté dans le processus pdfium : le texte de chaque page d'un PDF, celui d'un Word ou d'un tableur d'un seul tenant.
     [] : ce fichier ne se lit pas (abîmé, protégé)."""

@@ -56,6 +56,7 @@ os.environ.setdefault("DEBUG", "true")
 # L'extraction des pièces est en processus par défaut (T9) ; la suite reste en threads (rapide, et
 # les tests qui simulent l'extracteur) : tests/test_extraction_processus.py active le processus.
 os.environ.setdefault("SYNORIX_EXTRACTION_PROCESSUS", "0")
+os.environ.setdefault("SYNORIX_OCR", "0")       # Tesseract n'est pas partout ; ses tests l'allument, ou le simulent
 # AO offert réservé à un SIRET vérifié : allumé par défaut en production (audit 2a). L'organisation de test est en offre
 # gratuite sans SIRET vérifié, donc la suite l'éteint ; les tests de l'essai (test_essai_siret_s05.py,
 # test_essai_gratuit.py, les cas gratuits de test_lancement_cout_1a2.py) retirent ce réglage et tournent sur le vrai défaut.

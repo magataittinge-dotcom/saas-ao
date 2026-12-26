@@ -248,11 +248,15 @@ _IMPORT_PDFIUM = re.compile(r"^\s*(?:import|from)\s+pypdfium2\b", re.MULTILINE)
 def test_pypdfium2_importe_seulement_par_pdf_lecture():
     racine = Path(__file__).resolve().parents[1]
     module = racine / "services" / "pdf_lecture.py"
+    # Lancé seul, dans un processus à lui (services/ocr_local.py) : son PDFium n'est pas celui de l'API
+    enfant = racine / "services" / "ocr_enfant.py"
     fautifs = [
         str(p.relative_to(racine))
         for dossier in ("services", "routers", "tasks")
         for p in (racine / dossier).rglob("*.py")
-        if p != module and _IMPORT_PDFIUM.search(p.read_text(encoding="utf-8"))
+        if p not in (module, enfant) and _IMPORT_PDFIUM.search(p.read_text(encoding="utf-8"))
     ]
     assert fautifs == [], f"pypdfium2 importé hors de services/pdf_lecture.py : {fautifs}"
     assert _IMPORT_PDFIUM.search(module.read_text(encoding="utf-8"))
+    assert [p.name for dossier in ("services", "routers", "tasks") for p in (racine / dossier).rglob("*.py")
+            if re.search(r"^\s*(?:from|import)\b.*\bocr_enfant\b", p.read_text(encoding="utf-8"), re.M)] == []
