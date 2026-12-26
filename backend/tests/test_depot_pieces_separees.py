@@ -417,7 +417,7 @@ def test_une_piece_illisible_ne_bloque_pas_le_dossier(client, db_session, test_o
     assert etat == {"total": 1, "extracted": 1, "ready": True, "numerisees": [], "warnings": [{
         "file_name": "RC.pdf",
         "warning": "La lecture de « RC.pdf » n'a pas abouti — redéposez la pièce ou joignez-en une version lisible.",
-        "detail": None}]}
+        "detail": None, "analysee": True}]}
 
 
 def test_une_piece_supprimee_en_attendant_son_tour_ne_laisse_aucune_alerte(db_session, disque, caplog):
