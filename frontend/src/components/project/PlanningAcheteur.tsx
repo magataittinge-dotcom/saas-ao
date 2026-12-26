@@ -2,6 +2,7 @@ import EtatElement from '@/components/etape/EtatElement'
 import { usePreflight } from '@/components/project/MemoirePreflight'
 import { Bouton } from '@/components/ui/bouton'
 import { dateLongue } from '@/lib/carteAO'
+import type { PhaseTravaux } from '@/lib/planningTravaux'
 import type { SourceFait } from '@/types'
 
 /** Ce que le serveur a lu dans le planning joint au dossier ; `debut` est nul quand aucune date ne s'y relève (dessiné, scanné). */
@@ -11,6 +12,8 @@ export interface PlanningLu {
   semaines: number | null
   /** Les dates de ce lot ; sinon celles de tous les travaux. */
   du_lot: boolean
+  /** Les travaux du lot, prêts à reprendre dans le planning du mémoire. */
+  phases: PhaseTravaux[]
   source: SourceFait
 }
 

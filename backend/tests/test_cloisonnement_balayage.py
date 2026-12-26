@@ -179,6 +179,7 @@ _CORPS: dict[tuple[str, str], dict] = {
     ("PUT", "/api/projects/{project_id}/memoire/sections/{part}/{cle}/etat"): {"etat": "a_refaire"},
     ("POST", "/api/projects/{project_id}/memoire/rewrite-passage"): {"passage": "Un passage de A.",
                                                                      "action": "reformuler"},
+    ("PUT", "/api/projects/{project_id}/memoire/planning"): {"phases": [{"nom": "Phase de B", "duree_semaines": 1}]},
     ("POST", "/api/projects/{project_id}/memoire/informations"): {"reponses": [{"information": "laboratoire", "texte": "Réponse de B"}]},
     ("PATCH", "/api/projects/{project_id}/lots/{lot_id}/rename"): {"user_label": "Lot renommé par B"},
     ("POST", "/api/projects/{project_id}/lots/select"): {"lot_id": "lot-1", "lot_name": "Lot 1"},

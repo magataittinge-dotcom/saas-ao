@@ -177,22 +177,22 @@ const ancienCorps = (variables: typeof VARIABLES_VIDES, pre: PreflightSelection)
   reference_ids: pre.reference_ids || undefined,
   update_profile: pre.update_profile || undefined,
   include_organigramme: pre.include_organigramme || undefined,
-  gantt_phases: pre.gantt_phases || undefined,
+  gantt_phases: variables.gantt_phases.length > 0 ? variables.gantt_phases : undefined,      // saisi avec les informations du chantier depuis le 26/12
   annexe_document_ids: pre.annexe_document_ids || undefined,
 })
 
 test('la charge utile envoyée au serveur est identique à celle d’avant (même objet, mêmes clés)', () => {
   const vide: PreflightSelection = { profile_overrides: null, reference_ids: null, update_profile: false,
-    include_organigramme: false, gantt_phases: null, annexe_document_ids: null }
+    include_organigramme: false, annexe_document_ids: null }
   const plein: PreflightSelection = { profile_overrides: { materiel: 'Grue' }, reference_ids: ['a', 'b'], update_profile: true,
-    include_organigramme: true, gantt_phases: [{ nom: 'Gros œuvre', duree_semaines: 6 }], annexe_document_ids: ['d1'] }
+    include_organigramme: true, annexe_document_ids: ['d1'] }
   const complet = { nb_ouvriers: '4', delai: '3 mois', chef_chantier_nom: 'A. Test', chef_chantier_qualification: 'CACES',
     conducteur_travaux_nom: 'B. Test', conducteur_travaux_qualification: 'Ingénieur', materiel_specifique: 'Nacelle',
-    particularites: 'Site occupé', visite_le: '2026-12-01' }
+    particularites: 'Site occupé', visite_le: '2026-12-01', gantt_phases: [{ nom: 'Gros œuvre', duree_semaines: 6 }] }
   const cas = [
     [VARIABLES_VIDES, vide], [{ ...VARIABLES_VIDES, nb_ouvriers: '4', delai: '3 mois' }, vide],
     [complet, plein], [{ ...complet, nb_ouvriers: '12' }, vide],
-  ] as const
+  ] satisfies [typeof VARIABLES_VIDES, PreflightSelection][]
   for (const [v, p] of cas) {
     assert.deepEqual(corpsGeneration(v, p), ancienCorps(v, p))
     assert.deepEqual(Object.keys(corpsGeneration(v, p)), Object.keys(ancienCorps(v, p)), 'même ordre de clés')

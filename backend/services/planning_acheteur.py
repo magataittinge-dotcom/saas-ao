@@ -4,7 +4,7 @@ Exporté d'un logiciel, il écrit ses tâches et leurs dates. Dessiné ou scann�
 délai doit savoir que Synorix n'y a rien lu, et l'ouvrir."""
 import re
 from collections.abc import Collection, Iterator
-from datetime import date
+from datetime import date, timedelta
 from itertools import islice
 from typing import NamedTuple, Optional
 
@@ -12,6 +12,8 @@ from models.project import TEXTE_PROVISOIRE
 from services.document_tagger import _normalize_lot_num, d_un_seul_lot, rattache_au_lot
 from services.lots_cites import lots_cites
 from services.sans_accents import sans_accents
+from services.texte_libre import abreger
+from services.visuels.limites import GANTT_DUREE_MAX, GANTT_MAX_PHASES
 
 _MOIS = {debut: i for i, debut in enumerate(("jan", "fev", "mar", "avr", "mai", "juin", "jul", "aou", "sep", "oct", "nov", "dec"), 1)}
 _MOIS["juil"] = 7
@@ -70,9 +72,30 @@ def _du_lot(lues: list[Tache], lot: Optional[str], lots_du_rc: Collection[str]) 
     return [t for t in lues if cible and (cites := lots_cites(t.nom)) and all(rattache_au_lot(n, cible, lots_du_rc) for n in cites)]
 
 
+def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
+    """Les travaux du lot en semaines, S1 étant la première : ses lignes, chacune remplacée par les tâches écrites sous elle et tenues dans
+    ses dates. Le mémoire peut les reprendre dans son planning."""
+    gardees: list[Tache] = []
+    titre = None
+    for t in lues:
+        if t in du_lot:
+            gardees.append(titre := t)
+        elif lots_cites(t.nom):
+            titre = None
+        elif titre and titre.debut <= t.debut and t.fin <= titre.fin:
+            if gardees[-1] is titre:
+                gardees.pop()
+            gardees.append(t)
+    lundi = min(t.debut for t in gardees)
+    lundi -= timedelta(days=lundi.weekday())
+    phases = [{"nom": abreger(t.nom, 200), "debut_semaine": (t.debut - lundi).days // 7 + 1,
+               "duree_semaines": (t.fin - lundi).days // 7 - (t.debut - lundi).days // 7 + 1} for t in gardees[:GANTT_MAX_PHASES]]
+    return phases if all(p["debut_semaine"] + p["duree_semaines"] <= GANTT_DUREE_MAX for p in phases) else []
+
+
 def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collection[str] = ()) -> Optional[dict]:
-    """Les dates du lot dans ces plannings (ceux qui le concernent), à défaut celles de tous les travaux. `debut` est nul quand aucune ne s'y
-    lit, et le résultat None sans planning lu."""
+    """Les dates du lot dans ces plannings (ceux qui le concernent), à défaut celles de tous les travaux, et les phases de ses travaux.
+    `debut` est nul quand aucune ne s'y lit, et le résultat None sans planning lu."""
     muet = None
     for exact in (True, False):
         for piece in plannings:
@@ -82,9 +105,10 @@ def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collectio
             lues = list(taches(texte))
             if retenues := _du_lot(lues, lot, lots_du_rc) if exact else lues:
                 debut, fin = min(t.debut for t in retenues), max(t.fin for t in retenues)
+                du_lot = exact or bool(lot) and d_un_seul_lot(piece.related_lots) and piece.related_lots != ["info"]
                 return {"debut": debut.isoformat(), "fin": fin.isoformat(), "semaines": -(-((fin - debut).days + 1) // 7),
-                        "du_lot": exact or bool(lot) and d_un_seul_lot(piece.related_lots) and piece.related_lots != ["info"],
+                        "du_lot": du_lot, "phases": _phases(lues, retenues) if du_lot else [],
                         "source": {"document": piece.file_name, "page": None, "excerpt": retenues[0].texte}}
-            muet = muet or {"debut": None, "fin": None, "semaines": None, "du_lot": False,
+            muet = muet or {"debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [],
                             "source": {"document": piece.file_name, "page": None, "excerpt": None}}
     return muet

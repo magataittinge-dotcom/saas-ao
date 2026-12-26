@@ -17,7 +17,7 @@ from schemas.memoire import MemoireGenerateRequest
 
 def test_phases_du_gantt_validees_au_schema():
     ok = [{"nom": "Installation", "duree_semaines": 2}, {"nom": "Pose", "duree_semaines": 5}]
-    assert MemoireGenerateRequest(gantt_phases=ok).model_dump()["gantt_phases"] == ok
+    assert MemoireGenerateRequest(gantt_phases=ok).model_dump(exclude_none=True)["gantt_phases"] == ok
     for mauvais in (
         [{"nom": f"P{i}", "duree_semaines": 1} for i in range(10_000)],      # trop de phases
         [{"nom": f"P{i}", "duree_semaines": 1} for i in range(51)],

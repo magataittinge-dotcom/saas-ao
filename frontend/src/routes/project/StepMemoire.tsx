@@ -14,6 +14,7 @@ import { corpsGeneration, variablesDuMemoire, type VariablesMemoire } from '@/li
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import SubscriptionWall from '@/components/common/SubscriptionWall'
+import PlanningDuMemoire from '@/components/memoire/PlanningDuMemoire'
 import RelectureMemoire from '@/components/memoire/RelectureMemoire'
 import {
   ActionsBarreTel, BandeResume, BilanBarre, GabaritEtape, SectionEtape, type CarteResume,
@@ -26,6 +27,7 @@ import { carteLimite, carteLongueur, resteDeLaPlace, type LongueurMemoire } from
 import { ETAT_A_VERIFIER, ETAT_PRET, horsDuPlanDemande, versLeDossier, type SourcePlan, type VuePlan } from '@/lib/planMemoire'
 import type { Project, MemoireTechnique, MemoireContent, Reference } from '@/types'
 import { referencesRetrouvees, sectionsBreves } from '@/lib/memoireControles'
+import { partieDuPlanning, phasesRangees } from '@/lib/planningTravaux'
 import { sectionsDuContenu, sommaireMemoire } from '@/lib/memoireSections'
 import SommaireMemoire from '@/components/memoire/SommaireMemoire'
 import ControlesTexte from '@/components/memoire/ControlesTexte'
@@ -244,7 +246,7 @@ export default function StepMemoire({ project }: Props) {
   // C9a — dernière sélection du pre-flight (overrides locaux, refs, propagation)
   const preflightRef = useRef<PreflightSelection>({
     profile_overrides: null, reference_ids: null, update_profile: false,
-    include_organigramme: false, gantt_phases: null, annexe_document_ids: null,
+    include_organigramme: false, annexe_document_ids: null,
   })
   const handlePreflightChange = useCallback((sel: PreflightSelection) => {
     preflightRef.current = sel
@@ -490,6 +492,7 @@ export default function StepMemoire({ project }: Props) {
     entrees: sommaire, activeSection, onNavigate: handleTocNavigate,
     criteres: rattachement, sourceCriteres, onOpenSource: source.ouvrir, etats,
   }
+  const hotePlanning = partieDuPlanning(displayContent)
   const controlesProps = { references: controleRefs, breves, onAller: handleTocNavigate }
 
   return (
@@ -572,7 +575,8 @@ export default function StepMemoire({ project }: Props) {
               <div className="xl:hidden">
                 <SommaireMemoire repliable {...sommaireProps} />
               </div>
-              <DocumentView content={displayContent} project={project} titre={memoire?.titre} docRef={docRef} onRefaire={setARefaire} refaireDesactive={isRunning} etats={etats} onEtat={(c, e) => definirEtat({ ...c, etat: e })} />
+              <DocumentView content={displayContent} project={project} titre={memoire?.titre} docRef={docRef} onRefaire={setARefaire} refaireDesactive={isRunning} etats={etats} onEtat={(c, e) => definirEtat({ ...c, etat: e })}
+                apres={hotePlanning ? { [hotePlanning]: <PlanningDuMemoire projectId={project.id} params={params} phases={phasesRangees(memoire?.variables?.gantt_phases)} desactive={isRunning} onRange={relireLeMemoire} /> } : undefined} />
               {/* A14 — sous 1 024 px, les contrôles du texte passent sous le document, repliés */}
               <ControlesTexte repliable className="lg:hidden" {...controlesProps} />
             </div>

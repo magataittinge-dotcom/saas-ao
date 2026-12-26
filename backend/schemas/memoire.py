@@ -1,6 +1,6 @@
 import json
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator, model_validator
 from schemas.organization import MAX_TEXTE_PROFIL
 from services.visuels.limites import GANTT_DUREE_MAX, GANTT_MAX_PHASES, GANTT_TOTAL_MAX
 from typing import Annotated, List, Optional, Any, Literal
@@ -21,9 +21,22 @@ _Texte = Annotated[Optional[str], Field(max_length=MAX_TEXTE_PROFIL)]
 
 
 class GanttPhase(BaseModel):
-    """Phase du planning saisie au pre-flight, bornée (voir services.visuels.limites)."""
+    """Phase du planning des travaux, bornée (voir services.visuels.limites). Sans semaine de début, elle suit la précédente."""
     nom: str = Field(min_length=1, max_length=200)
     duree_semaines: int = Field(ge=1, le=GANTT_DUREE_MAX)
+    debut_semaine: Optional[int] = Field(default=None, ge=1, le=GANTT_TOTAL_MAX)
+
+
+def _total_gantt_borne(phases: Optional[List[GanttPhase]]) -> Optional[List[GanttPhase]]:
+    fin = 0
+    for p in phases or ():
+        fin = (p.debut_semaine or fin + 1) + p.duree_semaines - 1
+        if fin > GANTT_TOTAL_MAX:
+            raise ValueError(f"Le planning ne peut pas dépasser {GANTT_TOTAL_MAX} semaines au total.")
+    return phases
+
+
+PhasesGantt = Annotated[List[GanttPhase], Field(max_length=GANTT_MAX_PHASES), AfterValidator(_total_gantt_borne)]
 
 
 class MemoireGenerateRequest(BaseModel):
@@ -44,9 +57,9 @@ class MemoireGenerateRequest(BaseModel):
     # C8a — option « inclure un organigramme du chantier » (rangée dans
     # variables → relue par l'export DOCX)
     include_organigramme: bool = False
-    # BONUS — phases du Gantt saisies au pre-flight [{nom, duree_semaines}]
+    # BONUS — phases du Gantt [{nom, duree_semaines, debut_semaine}]
     # et annexes du coffre à joindre au ZIP (les deux rangés dans variables)
-    gantt_phases: Optional[List[GanttPhase]] = Field(default=None, max_length=GANTT_MAX_PHASES)
+    gantt_phases: Optional[PhasesGantt] = None
     annexe_document_ids: Optional[List[_Identifiant]] = Field(default=None, max_length=1000)
 
     @field_validator("visite_le")
@@ -56,13 +69,6 @@ class MemoireGenerateRequest(BaseModel):
             return v and date.fromisoformat(v).isoformat()
         except ValueError:
             raise ValueError("La date de la visite du site s'écrit AAAA-MM-JJ.") from None
-
-    @field_validator("gantt_phases")
-    @classmethod
-    def _total_gantt_borne(cls, v):
-        if v and sum(p.duree_semaines for p in v) > GANTT_TOTAL_MAX:
-            raise ValueError(f"Le planning ne peut pas dépasser {GANTT_TOTAL_MAX} semaines au total.")
-        return v
 
     @field_validator("profile_overrides")
     @classmethod
@@ -118,6 +124,12 @@ class Information(BaseModel):
 class InformationsRequest(BaseModel):
     model_config = {"extra": "forbid"}
     reponses: List[Information] = Field(min_length=1, max_length=100)
+
+
+class PlanningRequest(BaseModel):
+    """Le planning des travaux d'un mémoire déjà rédigé ; aucune phase : il n'en porte plus."""
+    model_config = {"extra": "forbid"}
+    phases: PhasesGantt
 
 
 class EtatSectionRequest(BaseModel):

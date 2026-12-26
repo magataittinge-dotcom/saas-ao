@@ -491,6 +491,8 @@ export interface MemoireTechnique {
     delai?: string
     interlocuteur_id?: string
     particularites?: string
+    /** Relu par `phasesRangees` (lib/planningTravaux.ts). */
+    gantt_phases?: unknown
   }
   is_reference_template: boolean
   docx_export_url?: string

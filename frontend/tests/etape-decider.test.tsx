@@ -9,6 +9,7 @@ import AVerifierAvantEngagement from '@/components/project/AVerifierAvantEngagem
 import { BandeResume } from '@/components/etape'
 import SynorixScoreCard from '@/components/project/SynorixScoreCard'
 import FormulaireMemoire from '@/components/project/FormulaireMemoire'
+import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
 import type { Project } from '@/types'
 import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
@@ -228,7 +229,7 @@ test('Les pénalités : relevées, un lien vers leur seul détail ; sans montant
 
 test('Rédiger : sous « Délai estimé », celui que le dossier donne à ce lot', () => {
   const formulaire = (delaiDuDossier?: string | null) => ecran(<FormulaireMemoire
-    projectId="p1" variables={{ nb_ouvriers: '', delai: '' } as never} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
+    projectId="p1" variables={VARIABLES_VIDES} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
     enCours={false} erreur={null} onGenerer={() => {}} onVoirSource={() => {}} delaiDuDossier={delaiDuDossier} />)
   assert.match(formulaire('8 à 12 semaines'), /Dans le dossier\s: 8 à 12 semaines/)
   assert.match(formulaire(null), /Exemple\s: 3 mois/)

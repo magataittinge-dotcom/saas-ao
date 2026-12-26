@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
-import MemoirePreflight, { QuotaMemoire, type PreflightSelection } from '@/components/project/MemoirePreflight'
+import MemoirePreflight, { QuotaMemoire, usePhasesAcheteur, type PreflightSelection } from '@/components/project/MemoirePreflight'
 import PlanningAcheteur from '@/components/project/PlanningAcheteur'
+import PlanningTravaux from '@/components/memoire/PlanningTravaux'
 import type { VariablesMemoire } from '@/lib/memoireGeneration'
 import { useDonneesEntreprise } from '@/components/entreprise/useDonneesEntreprise'
 import { avancementTotal, libelleAvancement, type DonneesEntreprise } from '@/lib/entreprise/avancement'
@@ -50,7 +51,7 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
 
 /**
  * S5 — préparation du mémoire. En haut : les 2 champs demandés et le bouton, le profil en une ligne.
- * En dessous, repliés : planning, annexes, références, équipe et matériel. Le repli est un <details> :
+ * En dessous, repliés : annexes, références, équipe et matériel. Le repli est un <details> :
  * son contenu reste monté, donc la sélection du pré-contrôle part au serveur même repliée.
  * Champs, bouton, carte et message sont ceux du système ; les deux champs du haut sont les seuls demandés (la date de la
  * visite les suit quand le dossier en parle ; vide, le mémoire ne dit rien), tout ce qui
@@ -61,7 +62,8 @@ export default function FormulaireMemoire({
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
   const donnees = useDonneesEntreprise()
-  const maj = (cle: keyof VariablesMemoire) => (e: { target: { value: string } }) =>
+  const { phases: phasesAcheteur } = usePhasesAcheteur(projectId)
+  const maj = (cle: Exclude<keyof VariablesMemoire, 'gantt_phases'>) => (e: { target: { value: string } }) =>
     onVariables({ ...variables, [cle]: e.target.value })
   const ouvriers = variables.nb_ouvriers === '' ? null : Number(variables.nb_ouvriers)
   const visitePrevue = visite?.statut === 'obligatoire' || visite?.statut === 'facultative'
@@ -91,6 +93,8 @@ export default function FormulaireMemoire({
           {visitePrevue && champVisite}
         </div>
         <PlanningAcheteur projectId={projectId} delai={variables.delai} onDelai={(delai) => onVariables({ ...variables, delai })} onVoirSource={onVoirSource} />
+        <PlanningTravaux phases={variables.gantt_phases} acheteur={phasesAcheteur} ou="dans le mémoire"
+          onEnregistrer={(gantt_phases) => onVariables({ ...variables, gantt_phases })} />
 
         {erreur && <Message ton="erreur">{erreur}</Message>}
 
@@ -116,7 +120,7 @@ export default function FormulaireMemoire({
         <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm font-semibold text-fg [&::-webkit-details-marker]:hidden">
           Options (facultatif)
           <span className="flex items-center gap-2 text-xs font-normal text-fg-3">
-            profil local, références, planning, annexes, équipe, matériel
+            profil local, références, annexes, équipe, matériel
             <ChevronDown aria-hidden size={18} strokeWidth={1.5} className="shrink-0 transition-transform duration-survol ease-survol group-open:rotate-180 motion-reduce:transition-none" />
           </span>
         </summary>

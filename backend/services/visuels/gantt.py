@@ -1,6 +1,7 @@
 """Planning prévisionnel (Gantt v2) : SVG lisible une fois imprimé, 0 € d'API.
 
-Données : les phases saisies au pre-flight, [{nom, duree_semaines}], mises bout à bout.
+Données : les phases saisies à l'étape « Rédiger », [{nom, duree_semaines, debut_semaine}] ; sans semaine de début, une phase suit la
+précédente. Elles se chevauchent comme sur un vrai chantier.
 Aucune date n'est inventée : l'axe est en semaines (S1 = première semaine du planning) et
 en « mois » relatifs (1 mois = 4,3 semaines) ; aucun jour de calendrier.
 
@@ -14,6 +15,8 @@ from __future__ import annotations
 
 import math
 
+from services.accords import accord
+
 from .couleurs import Theme
 from .limites import GANTT_DUREE_MAX, GANTT_MAX_PHASES, GANTT_TOTAL_MAX
 from .modele import Visuel
@@ -26,24 +29,33 @@ HAUTEUR_MAX_PORTRAIT = 600.0
 SEMAINES_PAR_MOIS = 52 / 12
 
 
+def _entier(phase: dict, cle: str) -> int:
+    try:
+        return int(phase.get(cle) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def total(propres: list[dict]) -> int:
+    """La dernière semaine du planning."""
+    return max(p["fin"] for p in propres)
+
+
 def phases_valides(phases) -> list[dict] | None:
-    """[{nom, duree, debut, fin}] nettoyées et bornées, ou None si rien d'exploitable ou hors bornes. Elles se suivent : ``debut`` et
-    ``fin`` sont les numéros de leurs semaines, la première étant S1."""
+    """[{nom, duree, debut, fin}] nettoyées et bornées, ou None si rien d'exploitable ou hors bornes. ``debut`` et ``fin`` sont les
+    numéros de leurs semaines, la première étant S1."""
     propres, fin = [], 0
     for p in phases or []:
         if not isinstance(p, dict):
             continue
-        nom = " ".join(nettoyer(p.get("nom") or "").split())
-        try:
-            duree = int(p.get("duree_semaines") or 0)
-        except (TypeError, ValueError):
-            duree = 0
+        nom, duree, debut = " ".join(nettoyer(p.get("nom") or "").split()), _entier(p, "duree_semaines"), _entier(p, "debut_semaine")
         if nom and duree > 0:
-            propres.append({"nom": nom, "duree": duree, "debut": fin + 1, "fin": (fin := fin + duree)})
+            debut = debut if debut > 0 else fin + 1
+            propres.append({"nom": nom, "duree": duree, "debut": debut, "fin": (fin := debut + duree - 1)})
     if not propres:
         return None
     if (len(propres) > GANTT_MAX_PHASES or any(p["duree"] > GANTT_DUREE_MAX for p in propres)
-            or fin > GANTT_TOTAL_MAX):
+            or total(propres) > GANTT_TOTAL_MAX):
         return None
     return propres
 
@@ -65,12 +77,12 @@ def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
     propres = phases_valides(phases)
     if not propres:
         return None
-    total = propres[-1]["fin"]
-    paysage = total > SEUIL_PAYSAGE
+    duree = total(propres)
+    paysage = duree > SEUIL_PAYSAGE
     W = LARGEUR_PAYSAGE if paysage else LARGEUR_PORTRAIT
     col_lib = 200.0 if paysage else 158.0
     x0 = col_lib + 8
-    sw_ = (W - x0 - 6) / total          # largeur d'une semaine
+    sw_ = (W - x0 - 6) / duree          # largeur d'une semaine
     taille_lib, taille_axe = 8.5, 8.0
 
     haut_entete = 36.0
@@ -81,10 +93,10 @@ def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
     corps: list[str] = []
 
     # En-tête : mois relatifs puis numéros de semaine
-    n_mois = math.ceil(total / SEMAINES_PAR_MOIS) if total >= 8 else 0
+    n_mois = math.ceil(duree / SEMAINES_PAR_MOIS) if duree >= 8 else 0
     for m in range(n_mois):
         xa = x0 + m * SEMAINES_PAR_MOIS * sw_
-        xb = x0 + min((m + 1) * SEMAINES_PAR_MOIS, total) * sw_
+        xb = x0 + min((m + 1) * SEMAINES_PAR_MOIS, duree) * sw_
         corps.append(r(xa + 0.5, 2, xb - xa - 1, 15, fill=th.accent_pale))
         lib = f"Mois {m + 1}"
         if largeur(lib, taille_axe, True) > xb - xa - 4:
@@ -92,14 +104,14 @@ def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
         if largeur(lib, taille_axe, True) <= xb - xa - 2:
             corps.append(t((xa + xb) / 2, 13.2, lib, taille_axe, True, th.accent_fonce, "middle"))
     k = _pas_etiquettes(sw_)
-    for s in range(total):
+    for s in range(duree):
         if s % k == 0:
             corps.append(t(x0 + (s + 0.5) * sw_, 29.5, f"S{s + 1}", taille_axe, False, th.discret, "middle"))
     corps.append(ligne(0, haut_entete - 3, W, haut_entete - 3, th.filet, 0.75))
 
     # Grille hebdomadaire (traits fins) et rangées
-    for s in range(total + 1):
-        if s % k == 0 or s == total:
+    for s in range(duree + 1):
+        if s % k == 0 or s == duree:
             corps.append(ligne(x0 + s * sw_, haut_entete - 3, x0 + s * sw_, y_fin, th.filet_clair, 0.5))
     y = y_debut
     for i, (p, lg, h) in enumerate(zip(propres, lignes_phase, hauteurs)):
@@ -122,12 +134,12 @@ def gantt_svg(phases, th: Theme) -> tuple[str, str, bool, float] | None:
         y += h
     corps.append(ligne(0, y_fin, W, y_fin, th.filet, 0.75))
 
-    pied = f"Durée totale du planning : {total} semaines. S1 = première semaine ; 1 mois = 4,3 semaines."
+    pied = f"Durée totale du planning : {accord(duree, 'semaine', 'semaines')}. S1 = première semaine ; 1 mois = 4,3 semaines."
     corps.append(t(0, y_fin + 14, pied, taille_axe, False, th.discret))
     hauteur = y_fin + 22
     svg = document_svg(W, hauteur, "".join(corps), "Planning prévisionnel des travaux")
     alt = "Planning prévisionnel des travaux, en semaines : " + " ; ".join(
-        f"{p['nom']} ({p['duree']} sem.)" for p in propres) + f". Durée totale : {total} semaines."
+        f"{p['nom']} ({semaines(p)}, {p['duree']} sem.)" for p in propres) + f". Durée totale : {accord(duree, 'semaine', 'semaines')}."
     largeur_cm = 25.7 if paysage else 17.0
     maxi = HAUTEUR_MAX_PAYSAGE if paysage else HAUTEUR_MAX_PORTRAIT
     if hauteur > maxi:      # beaucoup de phases : on réduit pour tenir sur la page
