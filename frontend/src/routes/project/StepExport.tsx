@@ -32,7 +32,7 @@ import { estTableauDePrix } from '@/components/project/LigneARemplir'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
 import { enregistrerFichier, seLitDansUnOnglet } from '@/lib/fichierPiece'
 import { nbPages, type LongueurMemoire } from '@/lib/longueurMemoire'
-import { lectureCadre, type CadreAcheteur } from '@/lib/cadreAcheteur'
+import { cadreAVerifier, lectureCadre, type CadreAcheteur } from '@/lib/cadreAcheteur'
 import { LigneCadre } from '@/components/memoire/LigneCadre'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
@@ -319,7 +319,6 @@ export default function StepExport({ project }: Props) {
   const cadre = requeteCadre.data
   // le cadre a sa page de garde, ses marges et ses consignes : le compte de pages est celui de la mise en page habituelle
   const pages = mem && (cadre?.rempli ? `Environ ${nbPages(mem.pages)}` : nbPages(mem.pages))
-  const cadreAVerifier = Boolean(cadre && !cadre.rempli && cadre.raison !== 'choix')
   const signature = demandeCommune(detail.checklist_items)          // dite une fois, au-dessus des pièces
   const memoireASigner = detail.checklist_items.map((i) => (i.document_type_required === 'memoire_technique' ? phraseSourceSignature(i, signature) : null)).find(Boolean)
   // UNE phrase pour le mémoire, la même que sur Rédiger (lib/passagesACompleter.ts, compte du serveur)
@@ -417,7 +416,7 @@ export default function StepExport({ project }: Props) {
           // et la liste le disent) ; les passages à compléter se lisent dans la section du mémoire, à côté de ses boutons.
           ...cartesPieces(piecesVisibles, echeance).filter((c) => c.valeur !== '0')
             .map((c) => ({ ...c, rien: 'Aucune' as const, etat: c.libelle === 'À joindre' ? 'neutre' as const : c.etat })),
-          { libelle: 'Mémoire technique', valeur: pages ?? 'À rédiger', etat: resteDuMemoire || cadreAVerifier ? 'a-verifier' as const : 'pret' as const,
+          { libelle: 'Mémoire technique', valeur: pages ?? 'À rédiger', etat: resteDuMemoire || cadreAVerifier(cadre) ? 'a-verifier' as const : 'pret' as const,
             detail: mem ? `Version ${mem.version}, rédigée le ${jourCourtParis(mem.generated_at)}` : undefined },
           ...cartePrix(tableaux),
         ])} />}
@@ -473,7 +472,7 @@ export default function StepExport({ project }: Props) {
                   </p>
                   {passages && <EtatElement etat="a-verifier" texte={passages} className="mt-1.5" />}
                   {mem.depassement && <EtatElement etat="a-verifier" texte={mem.depassement} className="mt-1.5" />}
-                  {!resteDuMemoire && !cadreAVerifier && <EtatElement etat="pret" className="mt-1.5" />}
+                  {!resteDuMemoire && !cadreAVerifier(cadre) && <EtatElement etat="pret" className="mt-1.5" />}
                   <LigneCadre requete={requeteCadre} onChoisir={choisirMiseEnPage} enCours={miseEnPageEnCours} />
                   {memoireASigner && <p className="mt-1.5 text-sm text-fg-2">{memoireASigner}</p>}
                 </div>

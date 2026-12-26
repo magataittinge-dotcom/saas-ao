@@ -6,13 +6,17 @@ import zipfile
 import pytest
 from docx import Document
 
+from models.document import Document as VaultDocument
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
 from services import cadre_acheteur, export_donnees, file_storage
+from services.document_processor import texte_docx
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx, soffice_available
 from services.parties_annoncees import listes_du_memoire, parties_des_listes
-from tests.cadre_fabrique import EFFECTIF, HUMAINS, METHODE, cadre, contenu, lu, tableur
+from tests.cadre_fabrique import (
+    EFFECTIF, ENVIRONNEMENT, HUMAINS, METHODE, NOM, TECHNIQUE, cadre, cadre_par_critere, contenu, lu, memoire_pour, tableur,
+)
 
 PID, MID = "proj-cadre", "memoire-cadre"
 URL = f"/api/projects/{PID}"
@@ -66,7 +70,7 @@ def test_sans_cadre_dans_le_dossier_rien_ne_change(client, ao):
 
 def test_le_word_est_le_fichier_de_l_acheteur_rempli(client, ao):
     ao("Cadre de mémoire.docx", cadre(*BLOCS))
-    assert etat(client) == {"document": "Cadre de mémoire.docx", "rempli": True, "raison": None}
+    assert etat(client) == {"documents": ["Cadre de mémoire.docx"], "rempli": True, "raison": None, "a_completer": []}
     assert dans_le_cadre(word(client))
     r = client.get(f"{URL}/export/docx")
     assert r.status_code == 200 and dans_le_cadre(r.content)
@@ -78,7 +82,7 @@ def test_le_word_est_le_fichier_de_l_acheteur_rempli(client, ao):
 ], ids=["pdf", "abîmé", "autres titres"])
 def test_un_cadre_que_synorix_ne_remplit_pas_se_dit_et_le_memoire_part_quand_meme(client, ao, nom, octets, raison):
     ao(nom, octets)
-    assert etat(client) == {"document": nom, "rempli": False, "raison": raison}
+    assert etat(client) == {"documents": [nom], "rempli": False, "raison": raison, "a_completer": []}
     assert EFFECTIF in "\n".join(p.text for p in Document(io.BytesIO(word(client))).paragraphs)
 
 
@@ -91,7 +95,7 @@ def test_un_cadre_en_tableur_se_remet_a_cote_du_memoire(client, ao):
 def test_entre_un_word_et_un_pdf_le_word(client, ao):
     ao("Cadre.pdf", b"%PDF-1.4")
     ao("Cadre.docx", cadre(*BLOCS))
-    assert etat(client)["document"] == "Cadre.docx" and etat(client)["rempli"]
+    assert etat(client)["documents"] == ["Cadre.docx"] and etat(client)["rempli"]
 
 
 def test_un_chapitre_renomme_dans_le_plan_retrouve_sa_place(client, ao, db_session):
@@ -122,7 +126,7 @@ def test_la_mise_en_page_habituelle_puis_le_cadre_de_nouveau(client, ao, db_sess
     memoire.variables = {"gantt_phases": []}
     db_session.commit()
     assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 204
-    assert etat(client) == {"document": "Cadre.docx", "rempli": False, "raison": "choix"} and not dans_le_cadre(word(client))
+    assert etat(client) == {"documents": ["Cadre.docx"], "rempli": False, "raison": "choix", "a_completer": []} and not dans_le_cadre(word(client))
     assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": True}).status_code == 204
     assert dans_le_cadre(word(client))
     db_session.expire_all()
@@ -200,7 +204,128 @@ def test_libreoffice_occupe_se_dit_et_se_reessaie(client, ao, libreoffice, raiso
 def test_un_ancien_word_que_libreoffice_ne_lit_pas(client, ao, libreoffice):
     libreoffice("echec")
     ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word")
-    assert etat(client) == {"document": "Cadre.doc", "rempli": False, "raison": "ouverture"} and not dans_le_cadre(word(client))
+    assert etat(client) == {"documents": ["Cadre.doc"], "rempli": False, "raison": "ouverture", "a_completer": []} and not dans_le_cadre(word(client))
+
+
+# ── Un cadre par critère ──────────────────────────────────────────────────────────
+
+ANNEXES = {"Annexe critère 2.docx": TECHNIQUE, "Annexe critère 3.docx": ENVIRONNEMENT}
+
+
+@pytest.fixture
+def deux_cadres(ao, db_session, test_org):
+    """Les deux annexes de l'acheteur, déposées dans le désordre, et le mémoire qui suit leur plan."""
+    test_org.name = NOM
+    textes = {}
+    for nom in reversed(ANNEXES):
+        octets = cadre_par_critere(*ANNEXES[nom])
+        textes[nom] = texte_docx(io.BytesIO(octets))
+        ao(nom, octets, texte=textes[nom])
+    listes = [listes_du_memoire([{"texte": textes[nom], "source": {}, "cadre": True}])[0] for nom in ANNEXES]
+    db_session.get(MemoireTechnique, MID).content_json = memoire_pour(*listes)
+    db_session.commit()
+    return ao
+
+
+def _fichiers(octets: bytes) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(octets)) as archive:
+        return {n: archive.read(n) for n in archive.namelist()}
+
+
+def _reponses(docx: bytes) -> list[str]:
+    return [ligne[1] for ligne in lu(docx) if isinstance(ligne, list) and ligne[1].startswith("Réponse à")]
+
+
+def _chacun_les_siennes(fichiers: dict[str, bytes]) -> bool:
+    technique, environnement = fichiers.values()
+    questions = [[f"Réponse à {q}." for _points, _titre, *rangees in sous for q, *_ in rangees] for _n, _t, *sous in ANNEXES.values()]
+    return [_reponses(technique), _reponses(environnement)] == questions and "Notre engagement." in lu(technique) and "Notre engagement." not in lu(
+        environnement) and all(f"ENTREPRISE : {NOM}" in lu(octets) for octets in fichiers.values())
+
+
+def test_chaque_critere_a_son_fichier_et_ses_chapitres(client, deux_cadres):
+    assert etat(client) == {"documents": list(ANNEXES), "rempli": True, "raison": None, "a_completer": ["LOT"]}       # l'AO n'a pas de lots
+    for route in ("memoire/export-docx", "export/docx"):
+        r = client.get(f"{URL}/{route}")
+        assert r.status_code == 200 and r.headers["Content-Type"] == "application/zip" and ".zip" in r.headers["Content-Disposition"]
+        fichiers = _fichiers(r.content)
+        assert list(fichiers) == ["01_Annexe_critere_2.docx", "02_Annexe_critere_3.docx"] and _chacun_les_siennes(fichiers)
+
+
+@pytest.mark.parametrize("pdf", [True, False], ids=["en PDF", "sans LibreOffice"])
+def test_le_dossier_porte_les_deux_fichiers_et_l_ecran_les_annonce(client, deux_cadres, monkeypatch, pdf):
+    recus = []
+
+    def convertir(docx):
+        if not pdf:
+            raise PdfConversionError("Conversion indisponible.", "indisponible")
+        recus.append(docx)
+        return b"%PDF" + docx
+    monkeypatch.setattr("routers.export.docx_to_pdf", convertir)
+    monkeypatch.setattr("routers.export.soffice_available", lambda: True)
+    annonces = [p for p in client.get(f"{URL}/export/detail").json()["pieces_zip"] if p["genre"] == "memoire"]
+    assert [p["nom"] for p in annonces] == ["01_Annexe_critere_2.pdf", "02_Annexe_critere_3.pdf"]
+    remis = {n.split("/", 2)[2]: o for n, o in _fichiers(client.get(f"{URL}/export/zip").content).items() if "02_Offre" in n}
+    assert list(remis) == [p["nom"] if pdf else p["nom"].replace(".pdf", ".docx") for p in annonces]
+    assert _chacun_les_siennes(dict(enumerate(recus)) if pdf else remis)
+
+
+def test_les_passages_a_completer_se_disent_sur_le_premier_fichier_du_memoire(client, deux_cadres, db_session):
+    memoire = db_session.get(MemoireTechnique, MID)
+    memoire.content_json = {**memoire.content_json, "preambule": "[À COMPLÉTER : effectif]"}
+    db_session.commit()
+    [ligne] = [l for l in client.get(f"{URL}/export/controle-fichiers").json()["lignes"] if l["source"]["type"] == "memoire"]
+    assert ligne["fichier"].split("/")[-1].startswith("01_Annexe_critere_2.") and ligne["nombre"] == 1
+
+
+def test_un_chapitre_hors_des_cadres_garde_le_memoire_en_un_seul_fichier(client, deux_cadres, db_session):
+    memoire = db_session.get(MemoireTechnique, MID)
+    parties = memoire.content_json["_plan"]["parties"]
+    ajoutee = {"partie": "partie_a", "sous_cle": "historique", "titre": "Histoire", "numero": "", "chapitre": {"id": "perso_1", "titre": "Notre histoire", "numero": "5"}}
+    memoire.content_json = {**memoire.content_json, "partie_a": {**memoire.content_json["partie_a"], "historique": "Créée en 1998."},
+                            "_plan": {"parties": [*parties, ajoutee]}}
+    db_session.commit()
+    lu_a_l_ecran = etat(client)
+    assert (lu_a_l_ecran["rempli"], lu_a_l_ecran["raison"]) == (False, "titres")
+    assert "Créée en 1998." in "\n".join(p.text for p in Document(io.BytesIO(word(client))).paragraphs)
+    [annonce] = [p["nom"] for p in client.get(f"{URL}/export/detail").json()["pieces_zip"] if p["genre"] == "memoire"]
+    assert "Memoire_technique" in annonce
+
+
+def test_un_des_cadres_ne_s_ouvre_pas_il_est_nomme(client, deux_cadres, tmp_path):
+    (tmp_path / "Annexe critère 3.docx").write_bytes(b"pas un Word")
+    assert etat(client) == {"documents": ["Annexe critère 3.docx"], "rempli": False, "raison": "ouverture", "a_completer": []}
+    assert Document(io.BytesIO(word(client)))                                   # un seul fichier, dans la mise en page habituelle
+
+
+def test_la_mise_en_page_habituelle_vaut_pour_les_deux(client, deux_cadres):
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": False}).status_code == 204
+    assert etat(client) == {"documents": list(ANNEXES), "rempli": False, "raison": "choix", "a_completer": []}
+    assert Document(io.BytesIO(word(client)))
+    assert len([p for p in client.get(f"{URL}/export/detail").json()["pieces_zip"] if p["genre"] == "memoire"]) == 1
+
+
+def test_un_ancien_word_parmi_eux_que_libreoffice_ne_lit_pas_le_dossier_part_en_un_fichier(client, deux_cadres, libreoffice, db_session, tmp_path):
+    """Le plan du dossier ne l'ouvre pas : il annonce les deux, l'archive porte le mémoire sous son nom."""
+    piece = db_session.query(ProjectDocument).filter_by(file_name="Annexe critère 3.docx").one()
+    piece.file_name, piece.file_url = "Annexe critère 3.doc", "/uploads/Annexe critère 3.doc"
+    (tmp_path / "Annexe critère 3.doc").write_bytes(b"\xd0\xcf\x11\xe0 un ancien Word")
+    db_session.commit()
+    libreoffice("abandon")
+    fichiers = [n.split("/", 2)[2] for n in _fichiers(client.get(f"{URL}/export/zip").content) if "02_Offre" in n]
+    assert [n.rpartition(".")[0] for n in fichiers] == ["01_Memoire_technique"]
+
+
+def test_les_annexes_choisies_sont_nommees_celles_d_un_autre_jamais(client, deux_cadres, db_session, test_org):
+    db_session.add(Organization(id="autre-org", name="Une autre"))
+    for ident, org, nom in (("fiche", test_org.id, "Fiche produit.pdf"), ("ailleurs", "autre-org", "Secret.pdf")):
+        db_session.add(VaultDocument(id=ident, organization_id=org, type="autre", file_name=nom, file_url=f"/uploads/{nom}"))
+    memoire = db_session.get(MemoireTechnique, MID)
+    memoire.variables = {"annexe_document_ids": ["ailleurs", "fiche", "inconnue"]}
+    db_session.commit()
+    fichiers = _fichiers(client.get(f"{URL}/memoire/export-docx").content)
+    lignes = [l for octets in fichiers.values() for l in lu(octets) if isinstance(l, str) and "Annexes associées" in l]
+    assert len(lignes) == 4 and all(l.endswith("pages : Fiche produit.pdf") for l in lignes)
 
 
 def _memoire_du_zip(client) -> tuple[bytes, str]:
@@ -252,8 +377,8 @@ def test_l_export_de_toutes_les_donnees_ne_depend_pas_de_libreoffice(client, ao,
     ao("Cadre.doc", b"\xd0\xcf\x11\xe0 un ancien Word")
     projet, memoire = db_session.get(Project, PID), db_session.get(MemoireTechnique, MID)
     from routers.memoire import build_project_memoire_docx
-    assert build_project_memoire_docx(projet, memoire, test_org, db_session, carte=False, cadre=False) and appels == []
-    assert "cadre=False" in open(export_donnees.__file__, encoding="utf-8").read()
+    assert build_project_memoire_docx(projet, memoire, test_org, db_session, carte=False) and appels == []
+    assert "build_project_memoire_docx(" in open(export_donnees.__file__, encoding="utf-8").read()
 
 
 @reel

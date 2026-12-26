@@ -1,73 +1,135 @@
-"""Le mémoire d'un lot, dans le cadre Word que l'acheteur donne à remplir : la pièce, son ouverture, et ce que l'écran en dit.
+"""Le mémoire d'un lot, dans le cadre Word que l'acheteur donne à remplir : ses fichiers, leur ouverture, et ce que l'écran en dit.
 
 Le Word, le PDF et le dossier à télécharger passent par `remplir` ; `etat` dit la même chose à l'écran. Le remplissage, sans base, est
 dans `cadre_rempli`. L'entreprise peut garder la mise en page habituelle (`CHOIX`, rangé avec le mémoire)."""
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from sqlalchemy.orm import Session
 
+from models.document import Document
 from services import cadre_rempli, file_storage
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.dpgf_ouvrages import est_tableur
 from services.journaux import motif
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx
-from services.parties_annoncees import listes_du_memoire, parties_des_listes
-from services.plan_dossier import cadres_du_lot
+from services.parties_annoncees import listes_du_memoire
+from services.plan_chapitres import cadres_reunis
+from services.plan_dossier import cadres_du_lot, en_word, groupe_du_cadre
+from services.raison_sociale import nom_entreprise_effectif
+from services.structure_memoire import chapitre_de, parties_suivies
 
 logger = logging.getLogger(__name__)
 
 CHOIX = "cadre_acheteur"            # dans les variables du mémoire : False quand l'entreprise garde la mise en page habituelle
-_WORD = (".docx", ".doc", ".odt")
 _PASSAGER = ("attente", "delai")    # LibreOffice est occupé : à refaire dans un instant
+
+
+class Fichier(NamedTuple):
+    """Un fichier que l'acheteur donne à remplir."""
+    nom: str
+    chemin: Optional[Path]          # None : ni Word ni texte LibreOffice, ou plus sur le disque
+    libelles: dict[str, str]        # le titre de chaque chapitre dans ce fichier, par son identifiant dans le plan
 
 
 @dataclass(frozen=True)
 class Cadre:
-    """Le cadre d'un mémoire, lu en base : le reste se fait sans elle."""
-    document: str
-    chemin: Optional[Path]          # None : ni Word ni texte LibreOffice, ou plus sur le disque
-    libelles: dict[str, str]        # le titre de chaque chapitre dans ce fichier, par son identifiant dans le plan
+    """Le cadre d'un mémoire, lu en base : le reste se fait sans elle. Un fichier ; plusieurs quand l'acheteur en donne un par critère, chacun
+    reçoit alors ses chapitres."""
+    fichiers: tuple[Fichier, ...]
     ecarte: bool                    # l'entreprise garde la mise en page habituelle
 
     @property
     def a_remplir(self) -> bool:
-        return self.chemin is not None and not self.ecarte
+        return not self.ecarte and all(f.chemin for f in self.fichiers)
 
-    def remplir(self, contenu: dict[str, Any], **parametres: Any) -> bytes:
-        return cadre_rempli.remplir(_en_docx(self.chemin), contenu, libelles=self.libelles, **parametres)
+    def remplir(self, contenu: dict[str, Any], **parametres: Any) -> list[tuple[str, bytes]]:
+        """(son nom chez l'acheteur, le .docx rempli) de chaque fichier."""
+        return [(f.nom, cadre_rempli.remplir(_en_docx(f.chemin), part, libelles=f.libelles, **parametres)) for f, part in self._parts(contenu)]
 
-    def etat(self, contenu: dict[str, Any]) -> dict:
-        """Ce que l'écran en dit (`schemas.export.CadreAcheteur`). Lève `PdfConversionError` quand LibreOffice est occupé."""
-        raison = "format" if self.chemin is None else "choix" if self.ecarte else None
-        if raison is None:
-            try:
-                cadre_rempli.verifier(_en_docx(self.chemin), contenu, libelles=self.libelles)
-            except CadreInadapte:
-                raison = "titres"
-            except CadreIllisible:
-                raison = "ouverture"
-        return {"document": self.document, "rempli": raison is None, "raison": raison}
+    def etat(self, contenu: dict[str, Any], **parametres: Any) -> dict:
+        """Ce que l'écran en dit (`schemas.export.CadreAcheteur`) : ses fichiers, ou celui qui ne se remplit pas. Lève `PdfConversionError`
+        quand LibreOffice est occupé."""
+        def dire(raison: Optional[str], fichiers: Sequence[Fichier] = self.fichiers, a_completer: Sequence[str] = ()) -> dict:
+            return {"documents": [f.nom for f in fichiers], "rempli": raison is None, "raison": raison, "a_completer": list(a_completer)}
+
+        if manque := next((f for f in self.fichiers if f.chemin is None), None):
+            return dire("format", [manque])
+        if self.ecarte:
+            return dire("choix")
+        a_completer: dict[str, None] = {}
+        fichier = self.fichiers[0]
+        try:
+            for fichier, part in self._parts(contenu):
+                a_completer |= dict.fromkeys(cadre_rempli.verifier(_en_docx(fichier.chemin), part, libelles=fichier.libelles, **parametres))
+        except CadreInadapte:
+            return dire("titres", [fichier])
+        except CadreIllisible:
+            return dire("ouverture", [fichier])
+        return dire(None, a_completer=a_completer)
+
+    def separes(self, contenu: dict[str, Any]) -> list[str]:
+        """Les noms des fichiers remplis, quand il y en a plusieurs ; vide : le mémoire tient en un fichier. Un ancien Word n'est pas ouvert
+        pour si peu : LibreOffice y met trois secondes."""
+        if len(self.fichiers) < 2 or not self.a_remplir:
+            return []
+        ouvrables = all(f.chemin.suffix.lower() == ".docx" for f in self.fichiers)
+        return [] if ouvrables and not self.etat(contenu)["rempli"] else [f.nom for f in self.fichiers]
+
+    def _parts(self, contenu: dict[str, Any]) -> list[tuple[Fichier, dict[str, Any]]]:
+        """Chaque fichier et ce qu'il reçoit ; le préambule ouvre le premier."""
+        if len(self.fichiers) == 1:
+            return [(self.fichiers[0], contenu)]
+        parties = parties_suivies(contenu) or []
+        chapitres = {id(p): (chapitre_de(p) or {}).get("id") for p in parties}
+        if any(all(i not in f.libelles for f in self.fichiers) for i in chapitres.values()):
+            raise CadreInadapte("un chapitre hors des cadres")
+        return [(f, {**contenu, **({"preambule": ""} if rang else {}), "_plan": {"parties": [p for p in parties if chapitres[id(p)] in f.libelles]}})
+                for rang, f in enumerate(self.fichiers)]
 
 
 def du_memoire(db: Session, project, memoire) -> Optional[Cadre]:
-    """Le cadre que l'acheteur donne pour ce lot ; entre deux, le Word plutôt que le PDF. None : il n'en donne pas."""
+    """Le cadre que l'acheteur donne pour ce lot ; entre deux formats, le Word plutôt que le PDF. None : il n'en donne pas."""
     pieces = [p for p in cadres_du_lot(db, project, memoire.lot or "") if not est_tableur(p.file_name)]     # en tableur : `cadre_tableur`
     if not pieces:
         return None
-    piece = next((p for p in pieces if _se_remplit(p)), pieces[0])
-    return Cadre(piece.file_name, chemin_du_fichier(piece) if _se_remplit(piece) else None, libelles_du_cadre(piece),
+    listes = [(p, *listes_du_memoire([{"texte": p.extracted_text, "source": {}, "cadre": True, "groupe": groupe_du_cadre(p)}])) for p in pieces]
+    lues = {id(l[1]): l[0] for l in listes if len(l) > 1}
+    suivis = cadres_reunis(l[1] for l in listes if len(l) > 1)
+    fichiers = [(lues[id(liste)], liste["parties"]) for liste in suivis] or [(pieces[0], [])]
+    return Cadre(tuple(Fichier(p.file_name, chemin_du_fichier(p) if en_word(p.file_name) else None, _libelles(parties)) for p, parties in fichiers),
                  (memoire.variables or {}).get(CHOIX) is False)
 
 
 def libelles_du_cadre(piece) -> dict[str, str]:
     """Le titre entier de chaque chapitre dans ce fichier, par son identifiant dans le plan."""
-    return {p["id"]: p["libelle"] for p in parties_des_listes(listes_du_memoire([{"texte": piece.extracted_text, "source": {}, "cadre": True}]))}
+    return _libelles(p for l in listes_du_memoire([{"texte": piece.extracted_text, "source": {}, "cadre": True}]) for p in l["parties"])
+
+
+def _libelles(parties) -> dict[str, str]:
+    """Coupé, il est entier en tête de ce que l'acheteur écrit dessous (`parties_annoncees._element`)."""
+    return {p["id"]: p["details"].partition("\n")[0] if p["libelle"].endswith("…") else p["libelle"] for p in parties}
+
+
+def candidat(org, db: Session) -> list[tuple[str, str]]:
+    """Ce que l'entreprise écrit là où un cadre la fait se nommer."""
+    return [("nom", nom_entreprise_effectif(org, db)), ("adresse", org.address or ""), ("siret", org.siret or "")] if org else []
+
+
+def annexes(db: Session, project, memoire) -> list[str]:
+    """Les fichiers que l'entreprise joint au mémoire, choisis à l'étape « Rédiger »."""
+    choisies = (memoire.variables or {}).get("annexe_document_ids") or []
+    if not choisies:
+        return []
+    noms = dict(db.query(Document.id, Document.file_name).filter(Document.id.in_(choisies), Document.organization_id == project.organization_id,
+                                                                 Document.deleted_at.is_(None)).all())
+    return [noms[i] for i in choisies if i in noms]
 
 
 def avec_le_choix(variables: Optional[dict], cadre: bool) -> dict:
@@ -85,10 +147,6 @@ def chemin_du_fichier(piece) -> Optional[Path]:
     racine = file_storage.UPLOADS_ROOT.resolve()
     chemin = (racine / (piece.file_url or "").removeprefix("/uploads/").lstrip("/")).resolve()
     return chemin if racine in chemin.parents and chemin.is_file() else None
-
-
-def _se_remplit(piece) -> bool:
-    return (piece.file_name or "").lower().endswith(_WORD)
 
 
 def _en_docx(chemin: Path) -> bytes:

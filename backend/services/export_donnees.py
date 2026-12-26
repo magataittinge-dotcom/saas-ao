@@ -294,7 +294,7 @@ def _memoire_word(sessions, memoire_id: str) -> bytes:
         memoire = db.get_one(MemoireTechnique, memoire_id)
         ao = memoire.project
         # Sans la carte : elle interroge le service de l'IGN, une fois par mémoire. Ni le cadre de l'acheteur : il passe par LibreOffice.
-        return build_project_memoire_docx(ao, memoire, db.get(Organization, ao.organization_id), db, carte=False, cadre=False)
+        return build_project_memoire_docx(ao, memoire, db.get(Organization, ao.organization_id), db, carte=False)
 
 
 def archive(contenu: Contenu, sessions=None) -> Iterator[bytes]:

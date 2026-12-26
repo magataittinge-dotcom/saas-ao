@@ -73,8 +73,9 @@ class LongueurMemoire(BaseModel):
 
 class CadreAcheteur(BaseModel):
     """Le cadre de mémoire que l'acheteur donne à remplir, et si le mémoire remis y est écrit."""
-    document: str
+    documents: list[str]                     # un, ou un par critère ; `rempli` faux : ceux qui n'ont pas pu l'être
     rempli: bool
+    a_completer: list[str] = []              # ce que l'entreprise y écrira elle-même : les mots de l'acheteur devant la place laissée
     # « choix » : l'entreprise garde la mise en page habituelle ; « format » : ni Word ni texte LibreOffice ; « titres » : le cadre n'a pas
     # tous les chapitres du mémoire ; « ouverture » : le fichier ne s'ouvre pas
     raison: Optional[Literal["choix", "format", "titres", "ouverture"]] = None

@@ -22,6 +22,7 @@ from models.reference import Reference
 from models.team_member import TeamMember
 from services import additifs, plan_chapitres, plan_fiches, plan_memoire
 from services.document_tagger import est_commune, get_documents_for_lot
+from services.dpgf_ouvrages import est_tableur
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_projet
 from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_retenue
@@ -46,9 +47,19 @@ def plan_enregistre(db: Session, project, lot: str) -> Optional[PlanMemoire]:
 
 # ── Ce que le dossier dit du mémoire ──────────────────────────────────────────
 
+def en_word(nom: Optional[str]) -> bool:
+    """Le mémoire peut s'écrire dans ce fichier (``services/cadre_acheteur.py``)."""
+    return (nom or "").lower().endswith((".docx", ".doc", ".odt"))
+
+
 def _cadres(retenus: list[ProjectDocument]) -> list[ProjectDocument]:
-    """Les cadres de mémoire parmi les pièces d'un lot : le sien avant celui de tous les lots."""
-    return sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: est_commune(d.related_lots))
+    """Les cadres de mémoire parmi les pièces d'un lot : le sien avant celui de tous les lots ; de chacun, le Word avant son PDF."""
+    return sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: (est_commune(d.related_lots), not en_word(d.file_name)))
+
+
+def groupe_du_cadre(piece: ProjectDocument) -> tuple[bool, bool]:
+    """Les cadres d'un même groupe se complètent : ceux du lot, ou de tous les lots ; un tableur se remet à côté du mémoire."""
+    return est_commune(piece.related_lots), est_tableur(piece.file_name)
 
 
 def cadres_du_lot(db: Session, project, lot: str) -> list[ProjectDocument]:
@@ -73,7 +84,7 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
                   .filter(ProjectDocument.id.in_([d.id for d in retenus])).all()) if retenus else {}
 
     def lus(pieces, origine: str = "champ", **plus) -> list[dict]:
-        return [{"texte": par_id[d.id], "source": {"type": origine, "document": d.file_name, "page": None}, **plus}
+        return [{"texte": par_id[d.id], "source": {"type": origine, "document": d.file_name, "page": None}, "groupe": groupe_du_cadre(d), **plus}
                 for d in pieces if par_id.get(d.id)]
 
     relevees = [(e, {"texte": e.exigence_text,                  # les mots de l'IA : le passage à montrer est celui qu'elle a cité
@@ -99,7 +110,15 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     reglement = (t for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True))
     notes = plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement)
-    return [*listes_du_memoire(pour_le_plan), notes], limite_de_pages(pour_la_longueur, lot)
+    return [*_cadres_en_un(listes_du_memoire(pour_le_plan)), notes], limite_de_pages(pour_la_longueur, lot)
+
+
+def _cadres_en_un(listes: list[dict]) -> list[dict]:
+    """Les cadres que l'acheteur donne à remplir ensemble, un par critère, font une seule liste."""
+    suivis = plan_chapitres.cadres_reunis(l for l in listes if l["cadre"])
+    if len(suivis) < 2:
+        return listes
+    return [{**suivis[0], "parties": [p for l in suivis for p in l["parties"]]}, *(l for l in listes if not any(l is x for x in suivis))]
 
 
 def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple[Optional[dict], Optional[dict]]:

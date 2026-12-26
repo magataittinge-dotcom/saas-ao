@@ -6,11 +6,14 @@ import pytest
 from docx import Document
 from docx.enum.text import WD_BREAK
 from docx.oxml.ns import qn
-from docx.shared import Pt
+from docx.shared import Pt, RGBColor
 
+from services import cadre_acheteur
 from services import cadre_rempli as cr
+from services.document_processor import texte_docx
+from services.parties_annoncees import listes_du_memoire
 from tests.cadre_fabrique import (
-    ADRESSE, CANDIDAT, EFFECTIF, HUMAINS, LOT, MATERIEL, METHODE, NOM, SIRET, cadre, contenu, lu,
+    ADRESSE, CANDIDAT, EFFECTIF, HUMAINS, LOT, MATERIEL, METHODE, NOM, PLACE, SIRET, TECHNIQUE, cadre, cadre_par_critere, contenu, lu, memoire_pour,
 )
 
 LIBELLES = {HUMAINS: "Moyens humains et matériels", METHODE: "Méthodologie d'exécution"}
@@ -130,6 +133,88 @@ def test_un_nom_deja_ecrit_reste():
 def test_sans_raison_sociale_le_mot_a_completer_le_dit():
     lignes = lu(remplir(cadre("Moyens humains et matériels", [("",)], "Méthodologie d'exécution", [("",)]), candidat=[("nom", "")], lot=None))
     assert lignes[0].startswith("Candidat : ") and "raison sociale" in lignes[0]
+
+
+# ── Un cadre à deux colonnes, « [À compléter par l'entreprise] » ──────────────────
+
+def _a_remplir(octets: bytes) -> tuple[dict, dict]:
+    """Son mémoire, et le titre entier de chacun de ses chapitres."""
+    [liste] = listes_du_memoire([{"texte": texte_docx(io.BytesIO(octets)), "source": {}, "cadre": True}])
+    return memoire_pour(liste), cadre_acheteur._libelles(liste["parties"])
+
+
+def _rempli(octets: bytes, **plus) -> list:
+    memoire, libelles = _a_remplir(octets)
+    return lu(remplir(octets, memoire, libelles=libelles, **plus))
+
+
+@pytest.mark.parametrize("saut", ["¶", "\n", " "], ids=["deux paragraphes", "un saut de ligne", "à la suite"])
+def test_chaque_question_recoit_sa_reponse_dans_sa_case(saut):
+    fiche = (2, "Valeur technique", *((points, sujet, *((saut.join(q),) for q in questions)) for points, sujet, *questions in TECHNIQUE[2:]))
+    rangees = [l for l in _rempli(cadre_par_critere(*fiche)) if isinstance(l, list) and l[1] != "À RENSEIGNER PAR L’ENTREPRISE"]
+    assert [r[1] for r in rangees] == [f"Réponse à {t}." for t in ("Phasage et installation", "Modes opératoires", "Encadrement et interlocuteurs",
+                                                                   "Matériels mobilisés")]
+    assert all("Décrire" in r[0] or "Indiquer" in r[0] or "Lister" in r[0] for r in rangees)
+
+
+def test_l_en_tete_se_remplit_a_chaque_page_et_le_preambule_ouvre_le_premier_chapitre():
+    lignes = _rempli(cadre_par_critere(*TECHNIQUE), annexes=["Planning.pdf", "Certificats.pdf"])
+    assert lignes.count(f"ENTREPRISE : {NOM}") == 2 and lignes.count("LOT : 2 — Maçonnerie") == 2
+    assert rang(lignes, "Notre engagement.") == rang(lignes, "Sous critère 2.1") - 1                   # au-dessus du numéro, pas entre lui et son titre
+    assert [l.rpartition(" : ")[2] for l in lignes if "Annexes associées" in l] == ["Planning.pdf, Certificats.pdf"] * 2
+    assert "Annexes associées à ce sous-critère — nom du fichier et pages : Sans objet" in _rempli(cadre_par_critere(*TECHNIQUE))
+    assert not any("À compléter" in "".join(l) for l in lignes)
+
+
+def test_la_place_ecrite_en_plusieurs_morceaux_cede_la_sienne_sans_son_gris_ni_son_italique():
+    def en_morceaux(doc):
+        p = next(p for p in doc.paragraphs if p.text.startswith("ENTREPRISE"))
+        p.runs[0].text = "ENTREPRISE : "
+        for bout in ("[À compl", "éter par ", "l'entreprise]", " (en capitales)"):
+            morceau = p.add_run(bout)
+            morceau.italic, morceau.bold, morceau.font.color.rgb = True, True, RGBColor(0x99, 0x99, 0x99)
+    fichier = cadre_par_critere(*TECHNIQUE, preparer=en_morceaux)
+    memoire, libelles = _a_remplir(fichier)
+    rempli = Document(io.BytesIO(remplir(fichier, memoire, libelles=libelles)))
+    ligne = next(p for p in rempli.paragraphs if p.text.startswith("ENTREPRISE"))
+    assert ligne.text == f"ENTREPRISE : {NOM} (en capitales)"
+    ecrit, suite = next(r for r in ligne.runs if r.text == NOM), ligne.runs[-1]
+    assert (ecrit.italic, ecrit.bold, ecrit.font.color.rgb) == (None, True, None) and suite.italic and suite.font.color.rgb
+
+
+def test_ce_que_le_memoire_ne_remplit_pas_se_dit_avec_les_mots_de_l_acheteur():
+    def deux_champs(doc):
+        premier = doc.paragraphs[2]
+        premier.insert_paragraph_before(f"Effectif moyen annuel : {PLACE}")
+        premier.insert_paragraph_before("Le cadre est à compléter par le candidat.")
+    fichier = cadre_par_critere(*TECHNIQUE, preparer=deux_champs)
+    memoire, libelles = _a_remplir(fichier)
+    verifier = lambda memoire, **plus: cr.verifier(fichier, memoire, libelles=libelles, **plus)          # noqa: E731
+    assert verifier(memoire, candidat=CANDIDAT, lot=LOT) == ["Effectif moyen annuel"]
+    assert verifier(memoire) == ["Effectif moyen annuel", "ENTREPRISE", "LOT"]
+    cle = next(p for p in memoire["_plan"]["parties"] if p["titre"] == "Modes opératoires")
+    memoire[cle["partie"]][cle["sous_cle"]] = ""
+    assert verifier(memoire, candidat=CANDIDAT, lot=LOT) == ["Effectif moyen annuel", "Modes opératoires"]
+    lignes = lu(remplir(fichier, memoire, libelles=libelles))
+    assert lignes[rang(lignes, "Modes opératoires")][1] == PLACE and f"Effectif moyen annuel : {PLACE}" in lignes      # rien d'effacé sans réponse
+
+
+def test_une_place_seule_se_dit_par_la_ligne_du_dessus():
+    fichier = cadre("Votre assurance", "", PLACE, "1. Moyens humains et matériels", [("",)], "2. Méthodologie d'exécution", [("",)])
+    assert cr.verifier(fichier, contenu(), libelles=LIBELLES) == ["Votre assurance"]
+
+
+def test_la_place_seule_sous_un_titre_s_en_va_avec_la_reponse():
+    fichier = cadre("Moyens humains et matériels", "Décrire l'équipe.", PLACE, "Méthodologie d'exécution", PLACE)
+    lignes = lu(remplir(fichier))
+    assert cr.verifier(fichier, contenu(), libelles=LIBELLES) == []
+    assert PLACE not in lignes and rang(lignes, "Décrire l'équipe.") < rang(lignes, EFFECTIF) < rang(lignes, "Méthodologie") < rang(lignes, "trois phases")
+
+
+def test_un_titre_suivi_d_un_deux_points_et_de_son_detail_se_retrouve():
+    titre = "2. Méthodologie d'exécution : installation du chantier, phasage, modes opératoires, contrôles et réception des ouvrages"
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", [("",)], titre, [("",)])))
+    assert rang(lignes, titre) < rang(lignes, "Nous suivons trois phases.")
 
 
 # ── Le fichier de l'acheteur reste le sien ────────────────────────────────────────

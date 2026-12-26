@@ -52,7 +52,7 @@ def controle_des_fichiers(
     for entree in plan.entrees:
         chemin_zip = f"{plan.racine}/{entree.dossier}/{entree.nom}"
         if entree.genre == "memoire":
-            chemin_memoire = chemin_zip
+            chemin_memoire = chemin_memoire or chemin_zip            # écrit dans un cadre par critère, il se nomme par le premier
             passages_memoire = compter_passages_a_completer(
                 memoire.content_json if memoire else None,
                 raison_sociale_vide=not nom_entreprise_effectif(plan.org, db))

@@ -1,12 +1,16 @@
 """Le plan que suit la rédaction (services/plan_dossier.py) : celui que l'écran du plan montre, tant qu'il compte. Sans IA ; données inventées.
 Ce que l'écran montre, et quelle pièce donne le plan : test_plan_memoire_routes.py."""
+import io
+
 import pytest
 
 from models.organization import Organization
 from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
+from services.document_processor import texte_docx
 from services.exigences import exigences_pour_memoire
 from services.plan_dossier import ChoixDuPlan, choix_du_plan, plan_de_la_redaction
+from tests.cadre_fabrique import ENVIRONNEMENT, TECHNIQUE, cadre_par_critere
 from tests.test_plan_memoire_routes import (  # noqa: F401 — un dossier dont le règlement ne donne pas de plan, et des pièces qui en donnent un
     CADRE, NOTES, PID, RC_TROIS, URL, _corps, _exigence, _pas_de_limite, _piece, _projet,
 )
@@ -99,6 +103,39 @@ def test_chaque_lot_suit_le_cadre_du_sien(client, avec_cadre):
     avec_cadre.query(Project).filter(Project.id == PID).update({"lots_detectes": [{"id": "lot1"}, {"id": "lot2"}]})
     _piece(avec_cadre, "cadre_reponse", "Cadre lot 2.docx", CADRE.replace("Planning", "Qualité"), ["2"])
     assert _suivi(avec_cadre)[-1]["chapitre"]["titre"] == "Planning" and _suivi(avec_cadre, "lot2")[-1]["chapitre"]["titre"] == "Qualité"
+
+
+CRITERES = {nom: texte_docx(io.BytesIO(cadre_par_critere(*critere))) for nom, critere in (("Critère 2.docx", TECHNIQUE), ("Critère 3.docx", ENVIRONNEMENT))}
+CHAPITRES = [s[1].split(" : ")[0] for critere in (TECHNIQUE, ENVIRONNEMENT) for s in critere[2:]]
+
+
+def _chapitres(db, lot="lot1"):
+    return [t.split(" : ")[0] for t in dict.fromkeys(p["chapitre"]["titre"] for p in _suivi(db, lot))]
+
+
+def _sources(client):
+    return [c["demande"]["source"]["document"] for c in client.get(URL).json()["chapitres"]]
+
+
+def test_les_cadres_que_l_acheteur_donne_un_par_critere_font_un_seul_plan(client, dossier):
+    for nom in sorted(CRITERES, reverse=True):                                  # déposés dans le désordre
+        _piece(dossier, "cadre_reponse", nom, CRITERES[nom])
+    assert _chapitres(dossier) == CHAPITRES and _parties(_suivi(dossier)) == _a_l_ecran(client)
+    assert _sources(client) == ["Critère 2.docx"] * 2 + ["Critère 3.docx"] * 2
+
+
+@pytest.mark.parametrize("nom, tags", [("Critère 3.docx", ["1"]), ("Critère 3.xlsx", None)], ids=["celui du lot", "un tableur, remis à part"])
+def test_deux_cadres_qui_ne_vont_pas_ensemble_ne_font_pas_un_plan(dossier, nom, tags):
+    _piece(dossier, "cadre_reponse", "Critère 2.docx", CRITERES["Critère 2.docx"], ["all"])
+    _piece(dossier, "cadre_reponse", nom, CRITERES["Critère 3.docx"], tags or ["all"])
+    assert _chapitres(dossier) == (CHAPITRES[2:] if tags else CHAPITRES[:2])
+
+
+def test_le_cadre_en_word_passe_avant_son_pdf(client, dossier):
+    """Le mémoire s'écrit dans le premier."""
+    _piece(dossier, "cadre_reponse", "Critère 2.pdf", CRITERES["Critère 2.docx"])
+    _piece(dossier, "cadre_reponse", "Critère 2.docx", CRITERES["Critère 2.docx"])
+    assert _sources(client) == ["Critère 2.docx"] * 2 and _chapitres(dossier) == CHAPITRES[:2]
 
 
 def test_ce_qu_une_autre_piece_demande_va_a_la_partie_qui_le_traite(avec_cadre):

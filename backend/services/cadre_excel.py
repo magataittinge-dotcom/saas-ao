@@ -20,7 +20,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from lxml import etree
 
 from services import memoire_markdown as md
-from services.cadre_rempli import CHAMPS, CadreIllisible, CadreInadapte, cle_de, se_signe
+from services.cadre_rempli import CHAMPS, CadreIllisible, CadreInadapte, champs_du_lot, cle_de, se_signe
 from services.garde_archives import MO, controler_cadre
 from services.listes_texte import fond
 from services.marque_ia import marquer_classeur
@@ -542,8 +542,7 @@ def _sous_titres(texte: str) -> list[str]:
 
 def _se_nommer(classeur: _Classeur, feuille: _Feuille, debut: int, candidat: dict[str, str], lot: str | None) -> None:
     """« Candidat : », « Lot n° »… au-dessus des questions, dans la case d'à côté, à défaut dans la même."""
-    numero, _, intitule = (lot or "").partition(" — ")
-    valeurs = {**candidat, "lot": re.sub(r"(?i)^lot\s*", "", numero), "intitule": intitule or numero}
+    valeurs = {**candidat, **champs_du_lot(lot)}
     for r in sorted(r for r in feuille.rangees if r < debut):
         cases = feuille.rangees[r]
         for case, suivante in zip(cases, [*cases[1:], None]):

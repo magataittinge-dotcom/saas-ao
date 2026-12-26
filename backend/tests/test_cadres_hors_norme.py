@@ -1,6 +1,7 @@
 """Un cadre de réponse s'ouvre dans l'API, pendant que le client attend son mémoire : ce qu'il coûte à lire est borné, quoi qu'il contienne.
 
 Un Word de 150 ko peut porter six millions de paragraphes vides, un Excel deux cent mille plages qui se recouvrent : plus d'une minute de lecture."""
+import contextlib
 import io
 import time
 import zipfile
@@ -11,7 +12,7 @@ from openpyxl import Workbook
 
 from services import cadre_excel, cadre_rempli, garde_archives
 from services.garde_archives import MO, ArchiveDemesuree, controler_cadre
-from tests.cadre_fabrique import contenu
+from tests.cadre_fabrique import cadre, contenu
 
 PARAGRAPHE, RANGEE = "<w:p/>", "<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"
 
@@ -56,6 +57,20 @@ def test_un_cadre_demesure_se_refuse_vite(fabrique):
     debut = time.process_time()
     with pytest.raises((cadre_rempli.CadreInadapte, cadre_rempli.CadreIllisible)):
         lire(cadre, contenu(), libelles={})
+    assert time.process_time() - debut < 6
+
+
+@pytest.mark.parametrize("motif", [
+    "[À compléter ", "[À compléter] ", "[", "[…] [", "à compléter ", "______ ", "ENTREPRISE : [ ", "Annexes : ", "\t", "\n",
+])
+def test_un_cadre_plein_de_places_a_remplir_se_lit_vite(motif):
+    """200 000 signes dans une cellule, autant sous le tableau : remplis ou refusés, jamais relus sans fin."""
+    octets, long = cadre("1. Moyens humains et matériels", [("",)], "2. Méthodologie d'exécution", [("",)]), motif * (200_000 // len(motif))
+    corps = "".join(f"<w:p><w:r><w:t xml:space='preserve'>{long}</w:t></w:r></w:p>" for _ in range(2))
+    octets = _remplacer(octets, "word/document.xml", lambda x: x.replace("<w:sectPr", corps + "<w:sectPr", 1).replace("</w:tc>", corps + "</w:tc>", 1))
+    debut = time.process_time()
+    with contextlib.suppress(cadre_rempli.CadreInadapte):
+        cadre_rempli.verifier(octets, contenu(), libelles={}, candidat=[("ENTREPRISE", "Synorix Test BTP")], lot="2 — Maçonnerie")
     assert time.process_time() - debut < 6
 
 

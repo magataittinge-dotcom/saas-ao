@@ -110,6 +110,32 @@ def liste_des_notes(criteres: Any, textes: Iterable[dict] = ()) -> dict:
             "parties": list(parties.values())}
 
 
+_MOTS_REDITS = 0.6                          # deux titres qui partagent plus que cette part de leurs mots disent la même chose
+
+
+def _redite(rubrique: dict, autres: Iterable[dict]) -> bool:
+    mots = _racines(rubrique["libelle"])
+    return any(rubrique["id"] == a["id"] or len(mots & (siens := _racines(a["libelle"]))) > _MOTS_REDITS * min(len(mots), len(siens)) for a in autres)
+
+
+def cadres_reunis(cadres: Iterable[dict]) -> list[dict]:
+    """Les cadres joints au dossier qui font ensemble le plan, dans l'ordre de leurs numéros. Un acheteur en donne parfois un par critère
+    (« Annexe critère 2 », « Annexe critère 3 »), tous à remplir ; le même cadre en deux formats, ou celui d'un autre lot, n'en est pas un
+    de plus. ``cadres`` : leurs listes, celle qu'on suit d'abord en premier ; ``groupe`` dit celles qui vont ensemble."""
+    donnes = [l for l in cadres if l["plan"]]
+    premier = next((l for l in donnes if len(l["parties"]) >= 2), donnes[0] if donnes else None)
+    suivis = [premier] if premier else []
+    for liste in donnes:
+        if premier and liste["groupe"] == premier["groupe"] and not any(_redite(p, x["parties"]) for x in suivis for p in liste["parties"]):
+            suivis.append(liste)
+    if sum(len(l["parties"]) for l in suivis) < 2:
+        return []
+    numeros = [[int(n) for n in p["numero"].split(".") if n.isdecimal()] for l in suivis for p in l["parties"][:1]]
+    if all(numeros) and len(suivis) > 1:
+        suivis = [l for _, l in sorted(zip(numeros, suivis), key=lambda x: x[0])]
+    return suivis
+
+
 def liste_du_plan(listes: list[dict]) -> dict | None:
     """Le cadre de mémoire joint au dossier, sinon la première liste des parties du mémoire, sinon les sous-critères notés, sinon les documents
     à joindre au mémoire. Celle d'une pièce technique (``plan`` faux) ne donne pas le plan : ses demandes se rangent dans les chapitres."""
@@ -191,7 +217,7 @@ class _Rangement:
                     self._ajouter(c, titre, r["id"])
         for c in self.chapitres:
             if c.sous:                      # ce que son titre demande et qu'aucune sous-rubrique ne traite : d'abord en introduction
-                for s in c.sujets:
+                for s in () if all(r["case"] for r in c.sous) else c.sujets:        # un tableau à remplir n'a pas de case pour elle
                     intro = not any(p["titre"] == c.titre for p in c.parties)
                     self._prendre(c, (s.principale,), c.titre if intro else None, debut=intro)
             else:
