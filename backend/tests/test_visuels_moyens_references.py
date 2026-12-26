@@ -31,13 +31,13 @@ def test_lignes_de_materiel_lues_sans_rien_ajouter():
         "2 camions benne 3,5 t; Échafaudage de pied (location)\n- Nacelle articulée 16 m, malaxeur électrique",
         "Fourgon atelier\n3 × Nettoyeur haute pression en propre\nfourgon atelier")
     par_nom = {i["nom"]: i for i in items}
-    assert par_nom["camions benne 3,5 t"]["quantite"] == "2"
-    assert par_nom["camions benne 3,5 t"]["statut"] == ""                  # pas de statut écrit : rien d'affiché
+    assert par_nom["Camions benne 3,5 t"]["quantite"] == "2"
+    assert par_nom["Camions benne 3,5 t"]["statut"] == ""                  # pas de statut écrit : rien d'affiché
     assert par_nom["Échafaudage de pied"]["statut"] == "Location"
     assert par_nom["Nettoyeur haute pression en propre"]["quantite"] == "3"
     assert par_nom["Nettoyeur haute pression en propre"]["statut"] == "En propre"
     assert sum(1 for i in items if i["nom"].lower() == "fourgon atelier") == 1      # doublon retiré
-    assert all(i["quantite"] == "" for i in items if i["nom"] in ("Fourgon atelier", "malaxeur électrique"))
+    assert all(i["quantite"] == "" for i in items if i["nom"] in ("Fourgon atelier", "Malaxeur électrique"))
 
 
 def test_une_ligne_de_la_liste_se_dessine_entiere():
@@ -46,6 +46,10 @@ def test_une_ligne_de_la_liste_se_dessine_entiere():
                                    {"quantite": 1200, "designation": "Banches (location)", "unite": "m²"}, "3 échafaudages de pieds console comprise")
     assert items == [{"nom": "Échafaudage de pied, console comprise", "quantite": "3", "statut": ""},
                      {"nom": "Banches", "quantite": "1200 m²", "statut": "Location"}]
+
+
+def _dessin(declares, precisions=None):
+    return moyens.construire_materiels(moyens.lignes_materiel(*declares, precisions), TH)
 
 
 def _ecrits(visuel) -> dict[str, tuple[float, float, float, float]]:
@@ -61,14 +65,14 @@ def _ecrits(visuel) -> dict[str, tuple[float, float, float, float]]:
 
 @pytest.mark.parametrize("quantite, unite, taille", [(4, None, 10.0), (1200, "m²", 10.0), (9999, "m² posés", 10.0), (9999, "ml par jour", 8.5), (9999, "ml / semaine", 7.5)])
 def test_une_quantite_tient_a_cote_du_nom(quantite, unite, taille):
-    lus = _ecrits(moyens.construire_materiels([{"quantite": quantite, "designation": "Banches", "unite": unite}], None, TH))
+    lus = _ecrits(_dessin([{"quantite": quantite, "designation": "Banches", "unite": unite}]))
     ecrit = " ".join(str(x) for x in (quantite, unite) if x)
     assert lus[ecrit][3] == taille and lus[ecrit][0] >= -0.05
     assert lus["Banches"][0] >= lus[ecrit][1] + 9 and lus["Banches"][2] == lus[ecrit][2]
 
 
 def test_une_quantite_trop_longue_se_coupe_avant_le_nom():
-    lus = _ecrits(moyens.construire_materiels([{"quantite": 9999, "designation": "Banches", "unite": "ml posés par jour"}], None, TH))
+    lus = _ecrits(_dessin([{"quantite": 9999, "designation": "Banches", "unite": "ml posés par jour"}]))
     [coupee] = [q for q in lus if q.endswith("…")]
     assert coupee.startswith("9999 ml posés") and lus[coupee][0] >= -0.05 and lus["Banches"][0] >= lus[coupee][1] + 9
 
@@ -76,7 +80,7 @@ def test_une_quantite_trop_longue_se_coupe_avant_le_nom():
 def test_le_materiel_se_lit_en_deux_colonnes_sans_pictogramme():
     """Seize cartes avec la même caisse à outils tenaient une demi-page : la quantité et le nom, l'un sous l'autre, en disent autant."""
     noms = ["Mini-pelle", "Étais", "Carotteuse", "Laser rotatif", "Fourgon"]
-    dessin = moyens.construire_materiels([{"quantite": n, "designation": nom} for n, nom in zip((1, 60, 2, None, 3), noms)], "Nacelle (location)", TH)
+    dessin = _dessin([{"quantite": n, "designation": nom} for n, nom in zip((1, 60, 2, None, 3), noms)], "Nacelle (location)")
     lus = _ecrits(dessin)
     assert "<path" not in dessin.svg and "Moyens matériels" not in lus                                     # la légende le dit déjà
     gauche, droite = noms[:3], [*noms[3:], "Nacelle"]                                                    # la première colonne jusqu'en bas
@@ -89,30 +93,51 @@ def test_le_materiel_se_lit_en_deux_colonnes_sans_pictogramme():
 
 def test_un_nom_long_ne_passe_ni_sur_le_statut_ni_sur_la_colonne_voisine():
     nom = "Échafaudage de pied multidirectionnel avec consoles, planchers, garde-corps et filets de protection"
-    lus = _ecrits(moyens.construire_materiels([], f"{nom.replace(',', '')} (location)\nÉtais\nGrue", TH))
+    lus = _ecrits(_dessin([], f"{nom.replace(',', '')} (location)\nÉtais\nGrue"))
     [_, *suite] = morceaux = [n for n in lus if n not in ("Étais", "Grue", "Location")]
     assert suite and " ".join(morceaux) == nom.replace(",", "") and max(lus[n][1] for n in morceaux) < lus["Location"][0]
     assert lus["Étais"][2] > max(lus[n][2] for n in morceaux) and lus["Grue"][0] > lus["Location"][1]
     assert lus["Étais"][0] == 0, "aucune quantité écrite : les noms partent du bord"
 
 
-def test_le_schema_d_installation_lit_aussi_les_listes():
+def test_les_dessins_lisent_aussi_les_listes():
     from services.visuels.assemblage import construire_visuels
     cfg = _cfg(materiel="Base vie 2 modules")
     cfg.materiel_liste = [{"quantite": 1, "designation": "Échafaudage de pied"}, {"quantite": 1, "designation": "Malaxeur"}]
     cfg.vehicules_liste = [{"quantite": 2, "designation": "Camion benne"}]
     contenu = {"partie_b": {"demarrage": "Texte."}, "partie_c": {"materiels": "Texte."}}
     dessins = {v.nom: v.svg for v in construire_visuels({"materiel_ecarte": ["Malaxeur"]}, cfg, content_json=contenu, images=False)}
-    assert all(mot in dessins["plan d'installation"] for mot in ("Base vie", "Échafaudage", "Bennes de tri")) and "gâchage" not in dessins["plan d'installation"]
+    assert set(dessins) == {"moyens matériels"}, "aucun plan d'installation : des cadres posés au hasard desservaient le mémoire"
     assert all(mot in dessins["moyens matériels"] for mot in ("Base vie", "Échafaudage de pied", "Camion benne")) and "Malaxeur" not in dessins["moyens matériels"]
     # corrigé à l'étape « Rédiger » : ce texte-là, et lui seul
     [seul] = construire_visuels({}, cfg, profile_overrides={"materiel": "2 × Grue", "vehicules": ""}, content_json=contenu, images=False)
     assert seul.nom == "moyens matériels" and "Grue" in seul.svg and "Échafaudage" not in seul.svg and "Camion" not in seul.svg
 
 
+def test_un_materiel_dit_dans_la_liste_puis_dans_les_precisions_ne_compte_qu_une_fois():
+    declares = [{"quantite": 1, "designation": "Carotteuse"}, {"quantite": 2, "designation": "Laser"}]
+    assert [m["nom"] for m in moyens.lignes_materiel(*declares, "scie à sol et carotteuse\ncarotteuse et laser\nbétonnière et brouettes")] == [
+        "Carotteuse", "Laser", "Scie à sol", "Bétonnière et brouettes"]
+
+
+@pytest.mark.parametrize("texte, dessine", [
+    ("Nos matériels sur ce chantier.", True),
+    ("| Matériel | Quantité |\n|---|---|\n| Échafaudages de pied | 120 m² |\n| Bétonnières | 1 |", False),
+    ("| Matériel | Usage |\n|---|---|\n| Échafaudage de pied et bétonnière | Élévations |", False),
+    ("| Matériel | Quantité |\n|---|---|\n| Mini-pelle louée | 1 |", True),
+    ("| Matériel | Quantité |\n|---|---|\n| Bétonnière | 1 |", True),                     # un sur trois : le dessin apprend encore
+    ("Échafaudage de pied et bétonnière, puis le fourgon.", True),                      # une phrase n'est pas un tableau
+])
+def test_le_materiel_n_est_pas_dessine_a_cote_du_tableau_qui_le_donne(texte, dessine):
+    from services.visuels.assemblage import construire_visuels
+    cfg = _cfg(materiel="Échafaudage de pied\nBétonnière", vehicules="Fourgon")
+    visuels = construire_visuels({}, cfg, content_json={"partie_c": {"materiels": texte}}, images=False)
+    assert ("moyens matériels" in [v.nom for v in visuels]) == dessine
+
+
 def test_aucun_materiel_aucun_visuel():
     assert moyens.lignes_materiel("", None, "  \n ;") == []
-    assert moyens.construire_materiels([], None, TH) is None
+    assert _dessin([]) is None
 
 
 # ── Humains ──────────────────────────────────────────────────────────────────
@@ -177,8 +202,7 @@ def test_visuels_placés_en_C2_et_C3_et_absents_sans_donnee():
     from services.visuels.assemblage import construire_visuels
     cfg = _cfg(materiel="Échafaudage de pied\nNacelle", postes=POSTES)
     vis = construire_visuels({"nb_ouvriers": 4}, cfg)
-    assert {v.section for v in vis} == {("partie_c", "effectifs"), ("partie_c", "materiels"),
-                                        ("partie_b", "demarrage")}     # l'échafaudage et la nacelle écrits font un plan
+    assert {v.section for v in vis} == {("partie_c", "effectifs"), ("partie_c", "materiels")}
     assert construire_visuels({}, _cfg(gerant="")) == []        # aucune donnée : aucun bloc
 
 

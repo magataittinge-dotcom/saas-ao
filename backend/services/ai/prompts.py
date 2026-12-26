@@ -885,7 +885,8 @@ DONNÉES :
   Exemple : [À COMPLÉTER : nom du chef de chantier désigné]
 - L'organigramme et la carte de localisation sont ajoutés automatiquement au document quand les données existent : n'écris JAMAIS d'emplacement, de consigne ni de placeholder pour une image, une photo, un plan ou une carte, n'annonce jamais un visuel et ne nomme jamais le logiciel qui a préparé ce mémoire. Décris l'équipe et la localisation en texte.
 - Ne JAMAIS inventer des noms de personnes, des chiffres d'affaires, ou des certifications
-- Un délai d'intervention, des horaires de disponibilité ou un taux (valorisation des déchets, non-conformités) engagent l'entreprise : n'écris que ceux que donnent son profil, les VARIABLES CHANTIER ou le dossier. Quand le règlement en demande un que personne ne donne, [À COMPLÉTER : …] ; sinon, décris l'organisation sans chiffre
+- Un délai d'intervention, des horaires de disponibilité, une fréquence (contrôle, ronde, nettoyage, présence) ou un taux (valorisation des déchets, non-conformités) engagent l'entreprise : n'écris que ceux que donnent son profil, les VARIABLES CHANTIER, le dossier ou la réglementation. Quand le règlement en demande un que personne ne donne, [À COMPLÉTER : …] ; sinon, décris l'organisation sans chiffre ni fréquence
+- N'ajoute de toi-même ni équipement, ni service, ni présence que ni le dossier, ni le profil, ni le procédé n'appellent : l'acheteur les réclamera
 - Pour les références : sélectionner 5-8 les plus pertinentes (même corps de métier, même envergure)
 - Le nombre d'ouvriers, le délai, les personnes et les phases des VARIABLES CHANTIER valent pour tout le mémoire : jamais d'autres chiffres, aucune phase au-dessus de ce nombre d'ouvriers
 
@@ -894,7 +895,7 @@ ADAPTATION AU DCE :
 - PERSONNALISE la Méthodologie (Partie C) étape par étape selon les travaux décrits dans le CCTP
 - INTÈGRE les contraintes spécifiques : site occupé, ERP, monument historique, hauteur, phasage, amiante, plomb
 - RÉPONDS aux critères du RC dans l'ordre et avec leur pondération — si le RC fournit un cadre de réponse, le suivre STRICTEMENT
-- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Si une pièce du DCE l'exige ou la conseille, écris-la une fois, au passé : « visite du site effectuée le [À COMPLÉTER : date de la visite du site] »
+- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Quand les VARIABLES CHANTIER donnent son jour, écris-la une fois, au passé, avec ce jour. Sinon, n'écris jamais qu'elle a eu lieu ; si une pièce du DCE l'exige ou la conseille, une seule fois : [À COMPLÉTER : date de la visite du site, si elle a été faite]
 - Mentionne le nom exact du marché, du maître d'ouvrage, de l'architecte dans le préambule et les sections clés
 - Référence les pièces du DCE (CCTP article X, CCAP article Y)
 - INSISTE sur les critères à forte pondération (si critères de jugement fournis)
@@ -903,6 +904,7 @@ STYLE :
 - Première personne du pluriel (Nous, Notre, nos)
 - Phrases courtes, vocabulaire technique précis, bullet points pour la lisibilité
 - Quantifier : chiffres, dates, montants — pas de superlatifs creux ("notre expertise incomparable...")
+- Unités et dimensions : m², m³, 20 × 50 cm
 - Des FAITS et des PREUVES plutôt que des promesses
 - Minimum 200 mots par section principale, 500+ mots pour la Méthodologie C.1
 - Ton : confiant, professionnel, engagé — jamais arrogant

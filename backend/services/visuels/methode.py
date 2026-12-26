@@ -1,8 +1,9 @@
 """Schéma de méthodologie : les étapes sont les sous-titres du texte de la méthodologie.
 
-Aucun appel IA et aucune étape inventée : seuls les intertitres du texte (titres Markdown,
-lignes entièrement en gras, « Étape 2 : … », « 3. … ») deviennent des cartes, dans l'ordre
-du texte. Moins de trois ou plus de douze intertitres : pas de schéma (le texte seul vaut mieux).
+Aucun appel IA et aucune étape inventée : seuls les intertitres du texte deviennent des cartes, dans son ordre. Ceux qui se disent des étapes
+(« Étape 2 : … ») suffisent ; sinon ceux d'un seul rang (titres Markdown, puis lignes en gras, puis « 3. … ») : un titre et ses sous-titres côte
+à côte disaient deux fois la même étape. « Notre lecture de l'opération » ou « Points d'arrêt » n'en est pas une ; un rang qui en compte trop
+range des sujets, pas un déroulement. Moins de trois ou plus de douze étapes : pas de schéma (le texte seul vaut mieux).
 """
 from __future__ import annotations
 
@@ -15,9 +16,16 @@ from .texte import couper, nettoyer
 
 MIN_ETAPES, MAX_ETAPES = 3, 12
 
-_TITRE_MD = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+_TITRE_MD = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 _GRAS = re.compile(r"^\s*(?:\*\*|__)(.+?)(?:\*\*|__)\s*[:：]?\s*$")
 _NUMEROTE = re.compile(r"^\s*(?:(?:étape|phase)\s+)?(\d{1,2})\s*[.):–—-]\s*(?:[:–—-]\s*)?(\S.*)$", re.IGNORECASE)
+_SE_DIT_ETAPE = re.compile(r"^[\s#*_]*(?:étape|phase)\s+\d{1,2}\b", re.IGNORECASE)
+_SUJET = re.compile(
+    r"^(?:(?:notre|nos|les?|la|un|deux|trois|quatre|cinq)\s|l['’])?(?:lecture|compréhension|analyse|enjeux?|contexte|contraintes?|présentation|principes?"
+    r"|objectifs?|organisation|moyens|matériels?|matériaux|normes?|références?|(?:auto)?-?contrôles?|points? (?:d['’]arrêt|singuliers?|de vigilance|d['’]attention)"
+    r"|synthèse|qualité|sécurité|déchets|environnement|nuisances|hygiène|interfaces?|coordination|coactivité|engagements?|garanties?|délais?|planning"
+    r"|calendrier|effectifs?|conclusion|gestion)\b", re.IGNORECASE)
+_EN_GRAS, _NUMEROTEE = 7, 8            # après les six rangs de titres Markdown
 
 
 def _propre(titre: str) -> str:
@@ -28,23 +36,36 @@ def _propre(titre: str) -> str:
 
 def etapes_depuis_texte(texte: str) -> list[str]:
     """Intertitres du texte, dans l'ordre ; vide si le nombre d'étapes n'est pas exploitable."""
-    etapes: list[str] = []
+    rangs: dict[int, list[str]] = {}
+    dites: list[str] = []
     for brut in nettoyer(texte or "").split("\n"):
         ligne_ = brut.rstrip()
         if not ligne_.strip() or "[" in ligne_ or "|" in ligne_:
             continue
-        titre = None
         if (m := _TITRE_MD.match(ligne_)):
-            titre = m.group(1)
+            rang, titre = len(m.group(1)), m.group(2)
         elif (m := _GRAS.match(ligne_)):
-            titre = m.group(1)
+            rang, titre = _EN_GRAS, m.group(1)
         elif (m := _NUMEROTE.match(ligne_)) and len(ligne_) <= 90 and not ligne_.rstrip().endswith((".", ";", ",")):
-            titre = m.group(2)
-        if titre:
-            t_ = _propre(titre)
-            if 3 <= len(t_) <= 100 and t_.lower() not in {e.lower() for e in etapes}:
-                etapes.append(t_)
+            rang, titre = _NUMEROTEE, m.group(2)
+        else:
+            continue
+        titre = _propre(titre)
+        if 3 <= len(titre) <= 100:
+            for liste in (rangs.setdefault(rang, []), *([dites] if _SE_DIT_ETAPE.match(ligne_) else [])):
+                if titre.lower() not in {t_.lower() for t_ in liste}:
+                    liste.append(titre)
+    etapes = dites if len(dites) >= MIN_ETAPES else _d_un_rang(rangs)
     return etapes if MIN_ETAPES <= len(etapes) <= MAX_ETAPES else []
+
+
+def _d_un_rang(rangs: dict[int, list[str]]) -> list[str]:
+    """Les étapes du premier rang qui en a assez ; aucune s'il range surtout des sujets."""
+    for rang in sorted(rangs):
+        etapes = [titre for titre in rangs[rang] if not _SUJET.match(titre)]
+        if len(etapes) >= MIN_ETAPES:
+            return etapes if 2 * (len(rangs[rang]) - len(etapes)) <= len(etapes) else []
+    return []
 
 
 def schema_svg(etapes: list[str], th: Theme) -> tuple[str, str] | None:

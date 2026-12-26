@@ -8,7 +8,8 @@
   libres et de `materiel_specifique` (`services/moyens_declares.py`). Dans un texte libre, la
   quantité (« 2 camions benne ») et le statut (« location », « en propre ») ne sont lus que
   s'ils sont écrits dans la ligne ; sinon rien n'est affiché.
-Sans donnée, le générateur renvoie None et le bloc disparaît.
+Sans donnée, le générateur renvoie None et le bloc disparaît ; de même quand la section porte déjà
+le tableau de ces matériels (`en_tableau`).
 """
 from __future__ import annotations
 
@@ -48,6 +49,12 @@ def _lus(champ: dict | str | None) -> list[tuple[str, str]]:
     return lus
 
 
+def _sans_les_deja_dits(nom: str, vus: set[str]) -> str:
+    """« Scie à sol et carotteuse » après « Carotteuse » : « Scie à sol »."""
+    parts = re.split(r"\s+et\s+", nom)
+    return " et ".join(p for p in parts if cle(p) not in vus)
+
+
 def lignes_materiel(*champs: dict | str | None) -> list[dict]:
     """[{nom, quantite, statut}] de ce que l'entreprise a écrit, sans doublon, sans rien ajouter."""
     vus: set[str] = set()
@@ -58,11 +65,19 @@ def lignes_materiel(*champs: dict | str | None) -> list[dict]:
         norme = _norme(ligne)
         statut = "Location" if _LOCATION.search(norme) else "En propre" if _PROPRE.search(norme) else ""
         nom = re.sub(r"\s*\((?:location|en propre)[^)]*\)\s*$", "", ligne, flags=re.IGNORECASE).strip() or ligne
-        if cle(nom) in vus:
+        nom = _sans_les_deja_dits(nom, vus)
+        if not nom:
             continue
         vus.add(cle(nom))
-        items.append({"nom": nom, "quantite": quantite, "statut": statut})
+        items.append({"nom": nom[0].upper() + nom[1:], "quantite": quantite, "statut": statut})
     return items
+
+
+def en_tableau(items: list[dict], texte: str) -> bool:
+    """Un tableau de ``texte`` nomme déjà la moitié au moins de ces matériels : les dessiner à côté ne ferait que les répéter."""
+    dits = set(cle("\n".join(ligne for ligne in texte.split("\n") if ligne.lstrip().startswith("|"))).split())
+    nommes = [mots for m in items if (mots := {mot for mot in cle(m["nom"]).split() if len(mot) > 3})]
+    return bool(nommes) and 2 * sum(mots <= dits for mots in nommes) >= len(nommes)
 
 
 # ── Humains ──────────────────────────────────────────────────────────────────
@@ -206,9 +221,9 @@ def construire_humains(cfg, team_members, nb_ouvriers, th: Theme) -> Visuel | No
                   "Moyens humains — d'après le profil de l'entreprise", 17.0)
 
 
-def construire_materiels(declares: list, materiel_specifique, th: Theme) -> Visuel | None:
-    """``declares`` : `moyens_declares.elements`, le matériel puis les véhicules."""
-    res = synoptique_materiels(lignes_materiel(*declares, materiel_specifique), th)
+def construire_materiels(items: list[dict], th: Theme) -> Visuel | None:
+    """``items`` : `lignes_materiel`, le matériel puis les véhicules du profil (`moyens_declares.elements`), puis les précisions de ce mémoire."""
+    res = synoptique_materiels(items, th)
     if not res:
         return None
     svg, alt = res

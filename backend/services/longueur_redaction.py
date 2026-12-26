@@ -40,7 +40,7 @@ _MARGE = 0.97                   # l'IA compte les mots à peu près, et plutôt 
 # Ce qu'un mémoire très court laisse de côté, dans cet ordre. L'organigramme, le planning et les références n'y sont pas : l'acheteur les attend.
 _DESSINS = {
     "carte": "la carte", "moyens matériels": "le dessin des matériels", "schéma de méthodologie": "le schéma de la méthodologie",
-    "moyens humains": "le dessin des effectifs", "plan d'installation": "le plan d'installation",
+    "moyens humains": "le dessin des effectifs",
 }
 _PART_DES_DESSINS = 1 / 4
 

@@ -25,14 +25,11 @@ from models.organization import Organization
 from models.reference import Reference
 from models.team_member import TeamMember
 from schemas.fiches_entreprise import COULEUR_PAR_DEFAUT, nettoyer
+from services.accords import MOIS
 from services.heure_paris import aujourdhui
 from services.nom_client import nom_client_affiche
 from services.raison_sociale import raison_sociale_de
 
-MOIS_FR = (
-    "janvier", "février", "mars", "avril", "mai", "juin",
-    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
-)
 NBSP = " "
 VIDE_SECTION = "Précisions sur demande"
 MAX_REFERENCES = 60          # une fiche de 2 à 4 pages ; au-delà, l'entreprise choisit ses meilleures
@@ -100,7 +97,7 @@ def date_fr(jour: Optional[date]) -> str:
 
 
 def mois_annee(jour: date) -> str:
-    return f"{MOIS_FR[jour.month - 1]} {jour.year}"
+    return f"{MOIS[jour.month - 1]} {jour.year}"
 
 
 def groupe_milliers(n: float) -> str:

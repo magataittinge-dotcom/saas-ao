@@ -19,6 +19,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor, Twips
 
 from services import memoire_markdown as md
+from services.accords import MOIS
 from services.docx_sommaire import inserer_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
@@ -138,15 +139,11 @@ _TRAIT_ENTETE        = "4B5563"
 
 # ─── Date en français, sans dépendre de la locale du système ───────────────────
 
-_MOIS_FR = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet",
-            "août", "septembre", "octobre", "novembre", "décembre")
-
-
 def _date_fr(jour: date) -> str:
     """« Octobre 2026 » : majuscule, car le mot ouvre la ligne de la couverture.
     `strftime("%B")` suit la locale du processus (anglais sur un serveur sans
     locale française) : on n'y touche pas."""
-    mois = _MOIS_FR[jour.month - 1]
+    mois = MOIS[jour.month - 1]
     return f"{mois[0].upper()}{mois[1:]} {jour.year}"
 
 

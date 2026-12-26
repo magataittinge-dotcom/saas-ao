@@ -2,8 +2,9 @@
 
 from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
+from models.memoire_config import MemoireConfig
 from models.organization import Organization
-from models.project import Project
+from models.project import Project, ProjectDocument
 from services.relecture_memoire import (
     A_CITER, A_COMPLETER, A_COUVRIR, A_RESSERRER, A_VERIFIER, HORS_LISTE, MESSAGE_RAS,
     mots_significatifs, relire_memoire, sections_du_memoire,
@@ -180,6 +181,25 @@ def test_route_relecture_sans_aucun_appel_au_modele(client, db_session, test_org
     # la raison sociale de l'organisation de test est renseignée : seul le passage du texte est compté
     assert sum(l["nombre"] for l in d["lignes"] if l["type"] == "a_completer") == 1
     assert d["message"] is None
+
+
+def test_route_relecture_rend_les_engagements_que_rien_ne_donne(client, db_session, test_org):
+    """Le dossier, « Mon entreprise » et « Rédiger » donnent chacun une promesse ; la quatrième ne se lit que chez une autre entreprise."""
+    db_session.add(Organization(id="org-autre-eng", name="Autre"))
+    db_session.commit()
+    db_session.add(MemoireConfig(organization_id="org-autre-eng", gestion_securite="La clôture est contrôlée tous les matins."))
+    db_session.commit()
+    _projet(db_session, test_org.id, "p-eng", None, memoire(
+        securite="La voie est balayée chaque soir.\n\nLa clôture est contrôlée chaque matin.\n\n"
+                 "Passage sous 48 heures pendant le parfait achèvement.\n\nLes accès des élèves sont fermés chaque jour."))
+    redige = db_session.query(MemoireTechnique).filter_by(project_id="p-eng").one()
+    redige.variables = {"particularites": "Accès des élèves fermés tous les jours"}
+    db_session.add(ProjectDocument(project_id="p-eng", type="cctp", file_name="CCTP.pdf", file_url="cctp.pdf",
+                                   extracted_text="La voie publique est balayée tous les soirs."))
+    db_session.add(MemoireConfig(organization_id=test_org.id, sav_garantie="Passage sous 48 h pendant le parfait achèvement."))
+    db_session.commit()
+    engagements = client.get("/api/projects/p-eng/memoire/relecture").json()["engagements"]
+    assert [(e["texte"], e["ancre"]) for e in engagements] == [("La clôture est contrôlée chaque matin.", "sec-securite")]
 
 
 def test_route_relecture_404_sans_memoire(client, db_session, test_org):

@@ -2,19 +2,26 @@
 
 Lecture seule : la route ne modifie rien et n'appelle jamais le modèle (le service ``relecture_memoire`` est pur).
 Isolement multi-tenant : le projet est lu avec ``org_id`` (404 sinon), toutes les lectures filtrent sur ce projet."""
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from database import get_db
+from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.project import TYPE_ADDITIF, types_portant
+from models.qualification import Qualification
 from models.user import User
 from routers.auth import get_auth_user
 from routers.memoire import longueur_du_memoire
 from schemas.export import LongueurMemoire
 from services.ai.dtu_autorises import regle_dtu
+from services.ai.memoire_entreprise import chantier_dit, entreprise_dite
 from services.checklist_builder import lignes_du_dossier
+from services.engagements_memoire import a_confirmer
 from services.exigences import exigences_pour_memoire
+from services.heure_paris import aujourdhui
 from services.lots_suivis import memoire_du_lot
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
@@ -93,7 +100,16 @@ def relire_mon_memoire(
     )
     corps = {**relecture.en_dict(), **LongueurMemoire(**longueur).model_dump()}
     corps["exigences"] = _exigences_reliees(memoire.content_json, lues, docs)   # B4
+    corps["engagements"] = a_confirmer(memoire.content_json, [*(d.extracted_text or "" for d in docs), _dit_par_l_entreprise(db, org, memoire)])
     return corps
+
+
+def _dit_par_l_entreprise(db: Session, org: Organization, memoire) -> str:
+    """Ce que la rédaction a reçu de l'entreprise : son profil, ce qu'elle y a corrigé pour ce mémoire, et ses réponses de « Rédiger »."""
+    cfg = db.query(MemoireConfig).filter(MemoireConfig.organization_id == org.id).first()
+    qualifications = db.query(Qualification).filter(Qualification.organization_id == org.id, Qualification.deleted_at.is_(None))
+    dit = entreprise_dite(org, cfg, None, qualifications=qualifications, corrections=memoire.profile_overrides, jour=aujourdhui())
+    return json.dumps([dit, chantier_dit(memoire.variables or {})], ensure_ascii=False, indent=1)
 
 
 def _exigences_reliees(contenu, lues, docs) -> dict:

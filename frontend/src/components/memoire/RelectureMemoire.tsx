@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { SqueletteLignes } from '@/components/ui/squelette'
 import PanneauSource, { type SelectionSource } from '@/components/project/source/PanneauSource'
 import { voirLeFait } from '@/components/project/source/voirLeFait'
+import EngagementsMemoire from '@/components/memoire/EngagementsMemoire'
 import ExigencesMemoire from '@/components/memoire/ExigencesMemoire'
 import PropositionParagraphe, { type EtatProposition } from '@/components/memoire/PropositionParagraphe'
 import { annoncer } from '@/components/ui/toast'
@@ -210,6 +211,7 @@ export default function RelectureMemoire({ projectId, lot }: { projectId: string
                   <p className="text-sm text-fg-2"><span className="font-semibold text-fg">{resumeRelecture(data)}</span> avant le dépôt, rangés par nature. Chaque point mène à son passage.</p>
                 )}
                 <ListeRelecture donnees={data} onAller={aller} onSource={ouvrirSource} onProposer={fonctions.relecture_proposer ? (l) => { void proposer(l) } : undefined} />
+                <EngagementsMemoire engagements={data.engagements} onAller={(ancre) => aller({ ancre })} />
                 <ExigencesMemoire exigences={data.exigences} onAller={(ancre) => aller({ ancre })} onSource={ouvrirSource} />
                 {/* trop long : la liste le dit déjà, avec sa source */}
                 {!data.depassement && <p className="border-t border-bord pt-3 text-xs text-fg-3">Longueur&nbsp;: {nbPages(data.pages)}. {phraseLongueur(data)}</p>}

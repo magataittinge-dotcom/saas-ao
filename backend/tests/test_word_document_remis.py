@@ -122,8 +122,8 @@ def test_rien_ne_sort_des_marges_du_pdf():
 
     from services.pdf_export import docx_to_pdf
     from services.visuels.couleurs import Theme
-    from services.visuels.moyens import construire_materiels
-    liste = construire_materiels([{"quantite": 60, "designation": "Étais"}, {"quantite": 1, "designation": "Carotteuse"}], None, Theme())
+    from services.visuels.moyens import construire_materiels, lignes_materiel
+    liste = construire_materiels(lignes_materiel({"quantite": 60, "designation": "Étais"}, {"quantite": 1, "designation": "Carotteuse"}), Theme())
     liste.section = ("partie_c", "methodologie")
     pdf = pypdfium2.PdfDocument(docx_to_pdf(build_memoire_docx(CONTENU, "ao", "Maçonnerie Exemple", objet_marche=LONG, visuels=[_en_paysage(40), liste])))
     dessins, bords, hauts = [], set(), set()

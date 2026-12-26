@@ -11,6 +11,8 @@ export interface VariablesMemoire {
   conducteur_travaux_qualification: string
   materiel_specifique: string
   particularites: string
+  /** AAAA-MM-JJ : le jour où l'entreprise a visité le site ; vide, le mémoire ne dit pas qu'elle y est allée. */
+  visite_le: string
 }
 
 export const VARIABLES_VIDES: VariablesMemoire = {
@@ -22,6 +24,7 @@ export const VARIABLES_VIDES: VariablesMemoire = {
   conducteur_travaux_qualification: '',
   materiel_specifique: '',
   particularites: '',
+  visite_le: '',
 }
 
 /** Les valeurs déjà données, relues du mémoire (le serveur les range avec lui à chaque rédaction réussie) : après un
@@ -47,6 +50,7 @@ export function corpsGeneration(variables: VariablesMemoire, preflight: Prefligh
     conducteur_travaux_qualification: variables.conducteur_travaux_qualification || undefined,
     materiel_specifique: variables.materiel_specifique || undefined,
     particularites: variables.particularites || undefined,
+    visite_le: variables.visite_le || undefined,
     profile_overrides: preflight.profile_overrides || undefined,
     reference_ids: preflight.reference_ids || undefined,
     update_profile: preflight.update_profile || undefined,

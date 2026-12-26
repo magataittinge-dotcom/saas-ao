@@ -5,7 +5,7 @@ from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
 from models.organization import Organization
 from models.project import Project, ProjectDocument
-from services.exigences_memoire import A_COUVRIR, ABORDEE, relier_exigences
+from services.exigences_memoire import A_COUVRIR, ABORDEE, elements_de_liste, relier_exigences
 
 MOTS_INTERDITS = ("manquant", "incomplet", "absent")
 
@@ -128,6 +128,12 @@ def test_la_relecture_d_une_autre_organisation_reste_invisible(client, db_sessio
     db_session.commit()
     r = client.get(_projet(db_session, "org-b4-autre", "p-b4-autre"))
     assert r.status_code == 404 and "riverains" not in r.text
+
+
+def test_ce_qui_se_detaille_s_enumere_aussi():
+    enumeree = "Présenter l'organisation du chantier, en détaillant l'encadrement par un chef d'équipe, le tri des gravats et la protection des riverains."
+    assert elements_de_liste(enumeree) == ["l'encadrement par un chef d'équipe", "le tri des gravats", "la protection des riverains"]
+    assert elements_de_liste("Un planning détaillant la durée de chaque tâche.") == []
 
 
 def test_une_exigence_qui_enumere_est_reliee_element_par_element():
