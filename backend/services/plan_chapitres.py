@@ -175,7 +175,7 @@ class _Chapitre:
 class _Rangement:
     def __init__(self, liste: dict):
         sous = _sous_rubriques(liste["parties"])
-        self.exact = liste["cadre"]
+        self.exact, self.demandees = liste["cadre"], liste["parties"]
         self.libres = {p["cle"]: p["titre"] for p in parties_de_base()}
         self.ajouts = 0
         self.chapitres: list[_Chapitre] = []
@@ -265,7 +265,7 @@ class _Rangement:
         """Les sous-critères du règlement que rien ne sert encore : dans le chapitre qui parle du même sujet, sinon dans le leur. Un cadre imposé
         ne reçoit pas de chapitre de plus : le plus proche les prend."""
         def a_couvrir() -> list[tuple[str, str]]:
-            return [(c["critere"], c["nom"]) for c in rattacher_criteres(self.plan(), criteres)["a_couvrir"]]
+            return [(c["critere"], c["nom"]) for c in rattacher_criteres(self.plan(), criteres, self.demandees)["a_couvrir"]]
 
         for critere, nom in a_couvrir():
             avant = len(self.plan())

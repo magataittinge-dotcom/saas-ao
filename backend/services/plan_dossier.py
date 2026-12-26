@@ -249,8 +249,9 @@ def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
     plan = _plan_suivi(project, enregistre, lambda: (listes, du_dossier))
     if not plan:
         return None, limite
-    return plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, criteres_du_projet(project)), _moyens(db, project, lot),
-                                       parties_des_listes(listes), retenues), limite
+    attendues = parties_des_listes(listes)
+    return plan_fiches.pour_generation(plan, plan_memoire.rattacher_criteres(plan, criteres_du_projet(project), attendues),
+                                       _moyens(db, project, lot), attendues, retenues), limite
 
 
 class ChoixDuPlan(NamedTuple):

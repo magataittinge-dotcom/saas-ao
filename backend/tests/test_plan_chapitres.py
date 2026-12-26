@@ -247,6 +247,40 @@ def test_un_sous_critere_que_la_liste_du_reglement_ne_dit_pas_a_son_chapitre():
     assert deux[:3] == avant and [t for t, _p in deux[3:]] == ["Gestion des déchets"]
 
 
+@pytest.mark.parametrize("fichiers, critere, servis", [
+    (("26-032 CRT.odt", "26-032 PAE.odt"), "Valeur environnementale de l'offre (PAE)", 3),
+    (("Annexe 1.docx", "Cadre performance environnementale.docx"), "Performance environnementale", 3),
+    (("26-032 CRT.odt", "Annexe 2.odt"), "Valeur environnementale de l'offre (PAE)", 1),                 # rien ne dit que c'est ce cadre
+    (("CRT et PAE.odt", "PAE bis.odt"), "Valeur environnementale de l'offre (PAE)", 1),                  # ni lequel
+    (("26-032 CRT.odt", "26-032 PAE.odt"), "Gestion des déchets (PAE)", 1),                              # un chapitre porte son nom
+    (("26-032 CRT.odt", "26-032 PAE.odt"), "Zorglub quantique (PAE)", 3),                                # et aucune partie de plus
+])
+def test_un_critere_qui_note_tout_un_cadre_va_a_tous_ses_chapitres(fichiers, critere, servis):
+    technique = "1. Moyens humains\n2. Méthodologie\n3. Planning\n"
+    environnement = "1. L'information des riverains\n2. Gestion des déchets\n3. Protection de l'environnement\n"
+    listes = listes_du_memoire([{"texte": texte, "source": {"type": "cadre", "id": nom, "document": nom, "page": None}, "cadre": True, "groupe": 1}
+                                for nom, texte in zip(fichiers, (technique, environnement))])
+    suivie = {**listes[0], "parties": parties_des_listes(listes)}
+    criteres = [{"nom": critere, "poids": 10}, {"nom": "Prix", "poids": 90}]
+    plan = pc.proposer(criteres, [suivie])
+    assert not any("ajout" in p["cle"] and p["attendue"] is None for p in plan)
+    par_partie = pm.rattacher_criteres(plan, criteres, suivie["parties"])["par_partie"]
+    assert len({p["chapitre"]["titre"] for p in plan if p["cle"] in par_partie}) == servis
+    assert {p["cle"] for p in pm.vue(plan, criteres, suivie["parties"], None)["parties"] if p["sous_criteres"]} == set(par_partie)
+
+
+def test_un_critere_ne_va_pas_a_tout_le_plan_quand_l_acheteur_ne_donne_qu_un_cadre():
+    """Ni la liste du règlement, ni un cadre seul ne sont « le cadre » d'un critère."""
+    criteres = [{"nom": "Valeur environnementale de l'offre (PAE)", "poids": 10}, {"nom": "Prix", "poids": 90}]
+    [suivie] = _listes("1. Moyens humains\n2. Gestion des déchets\n3. Protection de l'environnement\n", cadre=True)
+    suivie["parties"] = [{**p, "source": {"type": "cadre", "document": "PAE.odt"}} for p in suivie["parties"]]
+    plan = pc.proposer(criteres, [suivie])
+    d_un_cadre = pm.rattacher_criteres(plan, criteres, suivie["parties"])["par_partie"]
+    ailleurs = [{**p, "source": {"type": type_, "document": "PAE.pdf"}} for p in suivie["parties"][:1] for type_ in ("rc", "cadre")]
+    ailleurs[1]["source"]["document"] = "CRT.odt"
+    assert len(d_un_cadre) == 1 and pm.rattacher_criteres(plan, criteres, ailleurs)["par_partie"] == d_un_cadre
+
+
 def test_un_sous_critere_du_sujet_d_un_chapitre_y_garde_sa_partie():
     """Les fournitures vont avec le chapitre du matériel : pas de chapitre de plus, et une seule partie pour les deux sous-critères."""
     plan = _gardees(pc.proposer(_notes("Présentation des fournisseurs", "Rôle des sous-traitants"), _listes(
