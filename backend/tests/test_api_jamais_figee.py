@@ -243,7 +243,7 @@ def test_deux_formulaires_deposes_ensemble_ne_figent_pas_l_api(base, monkeypatch
         time.sleep(ATTENTE_IA)
         return "Entreprise d'essai", 1, None
     monkeypatch.setattr(DocumentProcessor, "extract_ex", lire)
-    monkeypatch.setattr(dpgf_checker, "check_dpgf", lambda chemin: {"valid": True, "warnings": []})
+    monkeypatch.setattr(dpgf_checker, "check_dpgf", lambda chemin: {"valid": True, "warnings": [], "nb_lignes_remplies": 0})
     pdf = b"%PDF-1.4\n%%EOF\n"
     codes, silence = _ensemble(
         ("POST", f"/api/projects/{PID}/checklist/ligne-dc1/upload-completed",
