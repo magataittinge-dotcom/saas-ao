@@ -159,6 +159,14 @@ ANNONCES = [
          'Le mémoire technique suivra le plan suivant :\n1. Moyens\n1.1 Moyens humains\n1.2 Moyens matériels\n2. Méthodologie\n'
          '2.1 Phasage\n2.2 Contrôles\n3. Planning\nArticle 8'),
      ['Moyens', 'Méthodologie', 'Planning']),
+    ('moyens en phase d’exécution', (
+         "Un mémoire technique décrivant les moyens mis en œuvre en phase d'exécution et comprenant :\n- les moyens humains ;\n"
+         '- le planning.\n'),
+     ['Les moyens humains', 'Le planning']),
+    ('le candidat parle du démarrage', (
+         "Le candidat dira ce qu'il fait avant le démarrage des travaux dans un mémoire technique comprenant :\n- les moyens humains ;\n"
+         '- le planning.\n'),
+     ['Les moyens humains', 'Le planning']),
     ('exigence sans deux-points', 'Le mémoire technique doit comporter les moyens humains, les moyens matériels, le planning et la gestion des déchets.',
      ['Les moyens humains', 'Les moyens matériels', 'Le planning', 'La gestion des déchets']),
 ]
@@ -190,6 +198,18 @@ SILENCES = [
          '- le PPSPS ;\n')),
     ('dossier de consultation', 'Le dossier de consultation comprend le cadre de mémoire technique et les pièces suivantes :\n- le CCTP ;\n- le CCAP ;\n'),
     ('mémoire en réclamation', 'Le mémoire en réclamation comporte :\n- les motifs du différend ;\n- le montant réclamé ;\n'),
+    ('plans d’exécution, titre du CCTP', (
+         "1.2.3. Etablissement des plans d'exécution, fiches techniques, notes méthodologiques et présentation des échantillons \n"
+         "Les plans d'exécution comprennent notamment :\n- le ferraillage des ouvrages en béton ;\n- le phasage des travaux ;\n")),
+    ('notes au visa, avant le démarrage', (
+         '1.2.3.4. Notes méthodologiques \nL’Entrepreneur établit et soumet au visa de la MOE, avant le démarrage des travaux \n'
+         'concernés, des notes méthodologiques décrivant notamment : \n• Le mode opératoire et les moyens humains ; \n'
+         '• Le phasage des interventions ; \n• La gestion des déchets. \n')),
+    ('notes de la période de préparation, phrase suivante', (
+         "Pendant la période de préparation, l'entreprise remet une note méthodologique. Cette note comprendra :\n- les moyens humains ;\n"
+         '- le phasage des travaux.\n')),
+    ('notes au visa, entre parenthèses', (
+         "L'entreprise remet pour visa une note méthodologique (moyens humains, phasage des travaux, gestion des déchets).\n")),
     ('sommaire', 'ARTICLE 5. MEMOIRE TECHNIQUE .......... 7\nARTICLE 6. JUGEMENT .......... 8\nARTICLE 7. NEGOCIATION .......... 9\n'),
 ]
 

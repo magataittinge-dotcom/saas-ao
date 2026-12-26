@@ -70,6 +70,25 @@ test('recoupements : l’ordre est celui de l’écran (A, B, C puis l’ordre 
   assert.equal(r.has('partie_b.x'), false)
 })
 
+test('recoupements : ce que l’acheteur demande n’est jamais proposé à retirer', () => {
+  const moyens = { sous_criteres: [SC('Moyens')] }
+  const ch = (id: string, titre: string) => ({ chapitre: { id, titre } })
+  const demande = { libelle: 'Les moyens matériels' } as PartiePlan['attendues'][number]
+  const premiere = p('partie_c.a', 'Effectifs du chantier', { ...moyens, ...ch('att_1', 'Méthodologie') })
+  const signalees = (...suite: PartiePlan[]) => [...recoupements([premiere, ...suite]).keys()]
+  // la seule partie d'un chapitre de l'acheteur, même sous un autre titre que lui : le chapitre disparaîtrait
+  assert.deepEqual(signalees(p('partie_c.b', 'Matériels du chantier', { ...moyens, ...ch('att_4', 'Moyens matériels') })), [])
+  // celle qui ouvre son chapitre (même titre) reste ; une autre partie du même chapitre se signale
+  assert.deepEqual(signalees(
+    p('partie_c.b', 'Matériels du chantier', { ...moyens, ...ch('att_4', 'Matériels du chantier') }),
+    p('partie_c.c', 'Engins de chantier', { ...moyens, ...ch('att_4', 'Matériels du chantier') })), ['partie_c.c'])
+  // une demande de l'acheteur, qu'elle ait créé la partie ou qu'elle s'y range
+  assert.deepEqual(signalees(p('partie_b.b', 'Matériels du chantier', { ...moyens, attendue: 'att_9' })), [])
+  assert.deepEqual(signalees(p('partie_b.b', 'Matériels du chantier', { ...moyens, attendues: [demande] })), [])
+  // un chapitre que l'entreprise a ajouté reste à sa main
+  assert.deepEqual(signalees(p('partie_c.b', 'Matériels du chantier', { ...moyens, ...ch('ajout_1', 'Matériels') })), ['partie_c.b'])
+})
+
 const cherche = (el: unknown, quand: (e: ReactElement<{ onClick?: () => void }>) => boolean): ReactElement<{ onClick?: () => void }> | null => {
   if (!isValidElement(el)) return null
   const e = el as ReactElement<{ onClick?: () => void; children?: unknown }>
