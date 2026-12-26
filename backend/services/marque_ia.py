@@ -7,7 +7,7 @@ public de l'IPTC, celui que lisent déjà les outils de contrôle. Elle ne nomme
 Des propriétés de fichier ne suivent pas un texte recopié : le filigrane que le fournisseur du modèle met dans les mots, à la
 rédaction, est la seconde couche. Pas de signature C2PA : elle nommerait le signataire et casserait à la première retouche.
 
-Le mémoire seul est marqué. Dans les fiches de « Mon entreprise », l'IA n'a fait que relire les mots du client (exception de
+Le mémoire est marqué, et le cadre Excel qui en cite les titres. Dans les fiches de « Mon entreprise », l'IA n'a fait que relire les mots du client (exception de
 l'article 50 : assistance à la mise en forme) ; l'analyse reste à l'écran.
 """
 import io
@@ -17,6 +17,7 @@ from xml.sax.saxutils import escape
 from docx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
+from lxml import etree
 
 from services.journaux import motif
 
@@ -50,6 +51,21 @@ def marquer_word(doc) -> None:
         del paquet.rels[ident]          # celles du fichier de l'acheteur : une seule partie peut porter ce nom
     partie = Part(PackURI("/docProps/custom.xml"), CONTENT_TYPE.OFC_CUSTOM_PROPERTIES, _WORD.encode(), paquet)
     paquet.relate_to(partie, RELATIONSHIP_TYPE.CUSTOM_PROPERTIES)
+
+
+def marquer_classeur(parties: dict[str, bytes]) -> dict[str, bytes]:
+    """De même dans un classeur, donné partie par partie : la propriété, son type et son lien. Celles du fichier de l'acheteur s'en vont."""
+    types, liens = etree.fromstring(parties["[Content_Types].xml"]), etree.fromstring(parties["_rels/.rels"])
+    for el in [*types, *liens]:
+        if el.get("PartName") == "/docProps/custom.xml" or el.get("Type") == RELATIONSHIP_TYPE.CUSTOM_PROPERTIES:
+            el.getparent().remove(el)
+    etree.SubElement(types, f"{{{types.nsmap[None]}}}Override", PartName="/docProps/custom.xml", ContentType=CONTENT_TYPE.OFC_CUSTOM_PROPERTIES)
+    pris = {el.get("Id") for el in liens}
+    ident = next(i for i in (f"rId{n}" for n in range(1, len(pris) + 2)) if i not in pris)
+    etree.SubElement(liens, f"{{{liens.nsmap[None]}}}Relationship", Id=ident, Type=RELATIONSHIP_TYPE.CUSTOM_PROPERTIES, Target="docProps/custom.xml")
+    return {**parties, "docProps/custom.xml": _WORD.encode(),
+            **{nom: etree.tostring(racine, xml_declaration=True, encoding="UTF-8", standalone=True)
+               for nom, racine in (("[Content_Types].xml", types), ("_rels/.rels", liens))}}
 
 
 def marquer_pdf(pdf: bytes) -> bytes:

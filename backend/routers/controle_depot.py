@@ -7,18 +7,15 @@ noms et chemins qui cassent sur certaines plateformes, taille comparée à la li
 relevée. Jamais bloquant. Isolement multi-tenant : projet lu avec ``org_id`` (404 sinon), pièces du coffre filtrées
 par organisation, comme le ZIP."""
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session
 
 from database import get_db
-from models.project import ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
-from services.checklist_builder import lire_les_lignes
 from services.controle_fichiers_zip import (
     FichierAControler, controler_fichiers, ligne_memoire, limite_de_taille,
 )
 from services.exigences import exigences_pour_memoire
-from services.lots_suivis import memoire_du_lot
 from services.project_access import get_owned_project
 from services.rate_limit import limiter
 
@@ -37,17 +34,12 @@ def controle_des_fichiers(
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
-    from routers.export import _plan_du_zip
+    from routers.export import lire_le_dossier
     from services.docx_exporter import compter_passages_a_completer
     from services.raison_sociale import nom_entreprise_effectif
 
     project = get_owned_project(project_id, user.organization_id, db)
-    memoire = memoire_du_lot(db, project)
-    project_docs = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))
-                    .filter(ProjectDocument.project_id == project.id).all())
-    checklist_items, docs_par_id = lire_les_lignes(db, project)
-    plan = _plan_du_zip(db, project, user.organization_id, checklist_items=checklist_items,
-                        project_docs=project_docs, memoire=memoire, docs_par_id=docs_par_id)
+    _, _, _, memoire, plan = lire_le_dossier(db, project)
 
     exigences = [{"texte": e.exigence_text, "source": {"type": "exigence", "id": e.id,
                                                        "document": e.source_document, "page": e.source_page}}

@@ -219,10 +219,7 @@ def test_l_export_rend_la_trame_de_l_acheteur_pas_le_tableau_rempli(client, ao, 
 RACINE = Path(projets.__file__).resolve().parents[1]
 _AVEC_LES_REMPLIS = {
     ("main.py", "_backfill_filename_encoding"): "reprise unique des anciens noms",
-    ("routers/candidature.py", "_avec_le_fait_jointe"): "plan du ZIP : les formulaires remplis y partent",
-    ("routers/controle_depot.py", "controle_des_fichiers"): "contrôle des fichiers qui partent",
-    ("routers/export.py", "get_export_detail"): "plan du ZIP",
-    ("routers/export.py", "export_zip"): "plan du ZIP",
+    ("routers/export.py", "lire_le_dossier"): "plan du ZIP : les formulaires remplis y partent",
     ("services/stockage.py", "occupation"): "place prise sur le disque, formulaires compris",
 }
 

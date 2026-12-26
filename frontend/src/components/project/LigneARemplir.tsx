@@ -12,7 +12,7 @@ import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { espacesFr } from '@/lib/espacesFr'
 import { passageLu } from '@/lib/passageLu'
-import { ouvrirPiece, seLitDansUnOnglet, telechargerPiece } from '@/lib/fichierPiece'
+import { ouvrirPiece, seLitDansUnOnglet, telechargerCadre, telechargerPiece } from '@/lib/fichierPiece'
 import { estAjoutee, estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 import { noteDepot, statutPiece, type StatutPiece } from '@/lib/statutPiece'
@@ -46,11 +46,21 @@ function etatTableau(item: ChecklistItem, statut: StatutPiece): string {
 /** D'où vient le document à remplir, quand rien n'est encore déposé. */
 function provenance(item: ChecklistItem): string {
   if (estCahier(item)) return item.jointe ? 'Fichier de l’acheteur, joint tel quel' : item.signature_required ? 'Fichier de l’acheteur, à signer puis à déposer' : 'Fichier de l’acheteur'
+  if (item.cadre) return `${item.cadre.restantes.length ? 'Prérempli' : 'Rempli'} avec les renvois à votre mémoire`
   if (estAjoutee(item)) return 'Ajoutée par vous'
   if (item.template_project_doc_id) return 'Modèle de l’acheteur à compléter'
   if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return 'Modèle officiel (ministère de l’Économie)'
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
+}
+
+const QUESTIONS_DITES = 5
+
+/** Les questions du cadre auxquelles l'entreprise répond elle-même. */
+function resteDuCadre(restantes: string[]): string {
+  const dites = restantes.slice(0, QUESTIONS_DITES).map((q) => `«\u00a0${espacesFr(q)}\u00a0»`).join(', ')
+  const autres = restantes.length - QUESTIONS_DITES
+  return `Téléchargez-le, complétez ${dites}${autres > 0 ? ` et ${autres} autre${autres > 1 ? 's' : ''}` : ''}, puis déposez-le ici.`
 }
 
 /**
@@ -80,8 +90,9 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
   const nom = espacesFr(nomARemplir(item))
   const cahier = estCahier(item)
   const ajoutee = estAjoutee(item)
-  const remplace = depot || (cahier && item.jointe)
-  const trameDite = cahier ? 'le fichier' : 'la trame'
+  const cadre = item.cadre
+  const remplace = depot || item.jointe
+  const trameDite = cahier ? 'le fichier' : cadre ? `le cadre ${cadre.restantes.length ? 'prérempli' : 'rempli'}` : 'la trame'
   const lot = nomLot(item.lot)
   const piece = lot ? `${nom}, ${lot}` : nom
   // la phrase de la signature cite déjà le document, l'article et la page
@@ -123,7 +134,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
             {/* La trame se télécharge par un lien, à côté de ce qu'elle est : le seul bouton de la ligne est le dépôt. */}
             {ecartee ? null : trame ? (
               <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger ${trameDite}\u00a0: ${piece}`}
-                onClick={() => { void faire('trame', () => telechargerPiece(item.project_id, trame, nom), `Le téléchargement ${cahier ? 'du fichier' : 'de la trame'} n’a pas abouti.`) }}>
+                onClick={() => { void faire('trame', () => cadre ? telechargerCadre(item.project_id, item.id, nom) : telechargerPiece(item.project_id, trame, nom), 'Le téléchargement n’a pas abouti.') }}>
                 <Download aria-hidden size={14} strokeWidth={1.5} />
                 Télécharger {trameDite}
               </Bouton>
@@ -142,6 +153,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
               </Bouton>
             ))}
           </p>
+          {cadre && cadre.restantes.length > 0 && !ecartee && <p className="mt-0.5 break-words text-sm text-fg-2">{resteDuCadre(cadre.restantes)}</p>}
           {item.tableau && !ecartee && <ControleTableau tableau={item.tableau} />}
           {item.a_relire && (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">

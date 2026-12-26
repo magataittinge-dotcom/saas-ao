@@ -27,7 +27,7 @@ from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
 from models.organization import Organization
-from models.project import STATUTS_REMIS, TYPE_DPGF, Project, ProjectDocument
+from models.project import STATUTS_REMIS, TYPE_DPGF, Project
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
@@ -39,7 +39,7 @@ from services.checklist_builder import (
 from services.fiches_bordereau import preparer
 from services.file_storage import _safe_filename, nom_depose
 from services.libreoffice_isole import PdfConversionError
-from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot
+from services.lots_suivis import LotAffiche, exiger_lot_ouvert
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -123,23 +123,17 @@ def get_checklist(
                 db.rollback()
 
     # La liste suit le coffre-fort : pièce renouvelée, arrivée, expirée ou retirée depuis (B1).
-    lignes, pieces = lire_les_lignes(db, project)
-    reponse = _avec_le_fait_jointe(db, project, lignes, pieces)
+    reponse = _avec_le_fait_jointe(db, project)
     garder_le_recalage(db, project_id)
     return reponse
 
 
-def _avec_le_fait_jointe(db: Session, project, items, docs_par_id: dict) -> list:
+def _avec_le_fait_jointe(db: Session, project) -> list:
     """« Jointe » à l'écran Vérification, avec la même règle que l'Export : le
-    plan du ZIP dit ce qui part (routers/export._plan_du_zip, lignes_lues)."""
-    from sqlalchemy.orm import defer
-    from routers.export import _plan_du_zip, lignes_lues
-    project_docs = (db.query(ProjectDocument)
-                    .options(defer(ProjectDocument.extracted_text))
-                    .filter(ProjectDocument.project_id == project.id).all())
-    plan = _plan_du_zip(db, project, project.organization_id, checklist_items=items, project_docs=project_docs,
-                        memoire=memoire_du_lot(db, project), docs_par_id=docs_par_id, nommer=False)
-    return lignes_lues(items, docs_par_id, project_docs, plan)
+    plan du ZIP dit ce qui part (routers/export.lire_le_dossier, lignes_lues)."""
+    from routers.export import lignes_lues, lire_le_dossier
+    dossier = lire_le_dossier(db, project, nommer=False)
+    return lignes_lues(dossier.lignes, dossier.coffre, dossier.pieces, dossier.plan)
 
 
 @router.post(

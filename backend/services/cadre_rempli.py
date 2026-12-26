@@ -139,7 +139,7 @@ def _ouvrir(cadre: bytes):
         raise CadreIllisible(type(exc).__name__) from exc
 
 
-def _cle(texte: str) -> str:
+def cle_de(texte: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", fond(texte)).strip()
 
 
@@ -169,11 +169,11 @@ def _corps(conteneur) -> Iterator:
 def _lignes(corps) -> Iterator[_Ligne]:
     for el in _corps(corps):
         if el.tag == _P:
-            yield _Ligne(el, None, (_cle(_texte(el)),), _vierge(el))
+            yield _Ligne(el, None, (cle_de(_texte(el)),), _vierge(el))
         else:
             for tr in el.iter(_TR):
                 if tr.getparent() is el:
-                    yield _Ligne(tr, el, tuple(_cle(_texte(p)) for p in tr.iter(_P)), _vierge(tr))
+                    yield _Ligne(tr, el, tuple(cle_de(_texte(p)) for p in tr.iter(_P)), _vierge(tr))
 
 
 Repere = tuple[int, Chapitre, "Section | None"]         # (sa ligne, le chapitre, sa section ; None : le chapitre lui-même)
@@ -187,8 +187,8 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
     for chapitre in chapitres_du_memoire(contenu):
         ecrites = [s for s in chapitre.sections if exporteur.a_un_contenu(contenu, s, visuels)]
         if ecrites:
-            voulus.append((chapitre, None, _cle(titres.get(chapitre.id, ""))))
-            voulus += [(chapitre, s, _cle(re.sub(r"^\S+ ", "", s.intitule))) for s in ecrites if s.intitule]
+            voulus.append((chapitre, None, cle_de(titres.get(chapitre.id, ""))))
+            voulus += [(chapitre, s, cle_de(re.sub(r"^\S+ ", "", s.intitule))) for s in ecrites if s.intitule]
     trouves: list[Repere] = []
     fin = len(lignes)
     for chapitre, section, cle in reversed(voulus):
@@ -258,7 +258,7 @@ def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) 
             return _cellule_vide(ligne)
     corps = []
     for ligne in dessous:
-        if ligne.tableau is None and fin == len(lignes) and any(_se_signe(cle) for cle in ligne.cles):
+        if ligne.tableau is None and fin == len(lignes) and any(se_signe(cle) for cle in ligne.cles):
             break                                               # « Fait à…, le… », sous la dernière partie
         corps.append(ligne)
     pleines = [k for k, ligne in enumerate(corps) if not ligne.muette]
@@ -269,7 +269,7 @@ def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) 
     return _Place("apres", apres.tableau if apres.tableau is not None else apres.el, _largeur_page(cible, apres.el))
 
 
-def _se_signe(cle: str) -> bool:
+def se_signe(cle: str) -> bool:
     mots = set(cle.split())
     return cle.startswith("fait a ") or cle in ("fait a", "a le", "le candidat", "l entreprise") or bool(mots & _SIGNER) and mots <= _AUTOUR_DE_SIGNER
 
@@ -326,7 +326,7 @@ def _largeur_page(cible, el) -> float:
 
 # ─── Se nommer ────────────────────────────────────────────────────────────────────
 
-_CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?(?:et adresse )?(?:sociale )?(?:du |de l |de la )?"
+CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?(?:et adresse )?(?:sociale )?(?:du |de l |de la )?"
                               r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
@@ -340,7 +340,7 @@ def _se_nommer(lignes: list[_Ligne], candidat: Sequence[tuple[str, str]], lot: s
     valeurs = {**dict(candidat), "lot": re.sub(r"(?i)^lot\s*", "", numero), "intitule": intitule or numero}
     nomme = False
     for ligne in lignes:
-        for champ, motif in _CHAMPS:
+        for champ, motif in CHAMPS:
             valeur = valeurs.get(champ)
             if not valeur or not any(motif.match(cle) for cle in ligne.cles):
                 continue
@@ -358,7 +358,7 @@ def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> boo
         return True
     cellules = _cellules(ligne.el)
     for tc, suivante in zip(cellules, cellules[1:]):
-        if motif.match(_cle(_texte(tc))) and _vierge(suivante) and not _porte(suivante):
+        if motif.match(cle_de(_texte(tc))) and _vierge(suivante) and not _porte(suivante):
             _ajouter_au_paragraphe(next(suivante.iter(_P)), valeur)
             return True
     return False
@@ -502,7 +502,7 @@ def _laisser_grandir(tr) -> None:
 def _resserrer(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> None:
     """La place laissée pour écrire à la main (lignes vides, hauteurs de rangée) n'a plus d'objet sous chaque titre du plan."""
     debut, dernier = min(i for i, _, _ in reperes), max(i for i, _, _ in reperes)
-    signature = next((i for i in range(dernier + 1, len(lignes)) if any(_se_signe(cle) for cle in lignes[i].cles)), len(lignes))
+    signature = next((i for i in range(dernier + 1, len(lignes)) if any(se_signe(cle) for cle in lignes[i].cles)), len(lignes))
     lignes = lignes[:signature]
     for ligne in lignes[debut:]:
         if ligne.tableau is not None:

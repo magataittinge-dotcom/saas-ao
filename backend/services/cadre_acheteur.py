@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from services import cadre_rempli, file_storage
 from services.cadre_rempli import CadreIllisible, CadreInadapte
+from services.dpgf_ouvrages import est_tableur
 from services.journaux import motif
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx
 from services.parties_annoncees import listes_du_memoire, parties_des_listes
@@ -56,13 +57,17 @@ class Cadre:
 
 def du_memoire(db: Session, project, memoire) -> Optional[Cadre]:
     """Le cadre que l'acheteur donne pour ce lot ; entre deux, le Word plutôt que le PDF. None : il n'en donne pas."""
-    pieces = cadres_du_lot(db, project, memoire.lot or "")
+    pieces = [p for p in cadres_du_lot(db, project, memoire.lot or "") if not est_tableur(p.file_name)]     # en tableur : `cadre_tableur`
     if not pieces:
         return None
     piece = next((p for p in pieces if _se_remplit(p)), pieces[0])
-    parties = parties_des_listes(listes_du_memoire([{"texte": piece.extracted_text, "source": {}, "cadre": True}]))
-    return Cadre(piece.file_name, _chemin(piece) if _se_remplit(piece) else None, {p["id"]: p["libelle"] for p in parties},
+    return Cadre(piece.file_name, chemin_du_fichier(piece) if _se_remplit(piece) else None, libelles_du_cadre(piece),
                  (memoire.variables or {}).get(CHOIX) is False)
+
+
+def libelles_du_cadre(piece) -> dict[str, str]:
+    """Le titre entier de chaque chapitre dans ce fichier, par son identifiant dans le plan."""
+    return {p["id"]: p["libelle"] for p in parties_des_listes(listes_du_memoire([{"texte": piece.extracted_text, "source": {}, "cadre": True}]))}
 
 
 def avec_le_choix(variables: Optional[dict], cadre: bool) -> dict:
@@ -76,7 +81,7 @@ def garder_le_choix(variables: dict, memoire) -> dict:
     return avec_le_choix(variables, (memoire.variables or {}).get(CHOIX) is not False)
 
 
-def _chemin(piece) -> Optional[Path]:
+def chemin_du_fichier(piece) -> Optional[Path]:
     racine = file_storage.UPLOADS_ROOT.resolve()
     chemin = (racine / (piece.file_url or "").removeprefix("/uploads/").lstrip("/")).resolve()
     return chemin if racine in chemin.parents and chemin.is_file() else None

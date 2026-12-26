@@ -406,6 +406,8 @@ export interface ChecklistItem {
   motif?: string | null
   /** Le tableau de prix déposé sur la ligne : ses lignes, son total, ce qui est à relire. */
   tableau?: TableauDePrix | null
+  /** Le cadre de réponse en tableur que Synorix remplit de renvois au mémoire : combien de questions, et celles qui restent. */
+  cadre?: { remplies: number; restantes: string[] } | null
   details?: string
   source_in_rc?: string
   signature_confirmed?: boolean

@@ -7,12 +7,12 @@ import tempfile
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import NamedTuple, Optional
 from pathlib import Path as FilePath
 from urllib.parse import quote
 import mimetypes
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from services.rate_limit import limiter
 from sqlalchemy.orm import Session, defer
 
@@ -26,11 +26,16 @@ from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
-from services.cahiers_acheteur import CAHIER, fichier_joint
+from services import cadre_tableur
+from services.cadre_excel import parties_du_memoire
+from services.cadre_rempli import CadreIllisible, CadreInadapte
+from services.cahiers_acheteur import CADRE, CAHIER, fichier_joint
 from services.checklist_typology import AJOUTEES
 from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
+from services.docx_sommaire import pages_des_parties
 from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre
 from services.heure_paris import maintenant
+from services.journaux import motif
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 
@@ -95,18 +100,7 @@ def get_export_detail(
         .order_by(ComplianceItem.category, ComplianceItem.created_at)
         .all()
     )
-    # B1 — pièces du coffre jugées à la date du jour, comme dans le ZIP ; gardé une fois la réponse bâtie.
-    # Celles de l'organisation seules (S2.3) : jamais le nom du document d'une autre via un lien périmé ou forgé.
-    checklist_items, docs_lies = lire_les_lignes(db, project)
-    memoire = memoire_du_lot(db, project)
-    # Textes extraits non lus (seul celui du RC sert, chargé à la demande plus bas).
-    project_docs = (db.query(ProjectDocument)
-                    .options(defer(ProjectDocument.extracted_text))
-                    .filter(ProjectDocument.project_id == project_id).all())
-
-    # Même plan que le ZIP : « Jointe » et la liste des pièces disent ce qui part.
-    plan = _plan_du_zip(db, project, user.organization_id, checklist_items=checklist_items,
-                        project_docs=project_docs, memoire=memoire, docs_par_id=docs_lies)
+    project_docs, checklist_items, docs_lies, memoire, plan = lire_le_dossier(db, project)
     checklist_export = lignes_lues(checklist_items, docs_lies, project_docs, plan)
 
     # Mémoire info
@@ -245,18 +239,11 @@ def export_zip(
     """
     project = _get_project_or_404(project_id, user.organization_id, db)
     exiger_lot_ouvert(project, lot)
-    memoire = memoire_du_lot(db, project)
-    project_docs = (db.query(ProjectDocument)
-                    .options(defer(ProjectDocument.extracted_text))
-                    .filter(ProjectDocument.project_id == project_id).all())
-    # Filtre org (S2.3) : seuls les documents de l'organisation entrent dans le ZIP, même si un lien pointe ailleurs.
-    checklist_items, docs_par_id = lire_les_lignes(db, project)
-
-    # Même plan que l'écran Export (pieces_zip) : ce qui est listé est ce qui part.
-    plan = _plan_du_zip(db, project, user.organization_id, checklist_items=checklist_items,
-                        project_docs=project_docs, memoire=memoire, docs_par_id=docs_par_id)
+    memoire, plan = lire_le_dossier(db, project)[3:]
     root = plan.racine
     warnings: list[str] = list(plan.avertissements)
+    cadres = {e.document_projet_id: _CadreARemplir(db, project, memoire, plan.org, e.document_projet_id)
+              for e in plan.entrees if e.genre == "cadre"}
 
     # T5 — l'archive est assemblée sur DISQUE (fichier temp), pas en RAM :
     # plusieurs livrables volumineux × exports concurrents saturaient la mémoire.
@@ -265,30 +252,21 @@ def export_zip(
 
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
-            for entree in plan.entrees:
-                if entree.genre != "memoire":
-                    zf.write(entree.chemin, f"{root}/{entree.dossier}/{entree.nom}")
-                    continue
-                # C13a — le PDF est la version dépôt par défaut ; conversion
-                # impossible → DOCX (jamais de ZIP sans mémoire).
-                from routers.memoire import build_project_memoire_docx
-                try:
-                    docx_bytes = build_project_memoire_docx(project, memoire, plan.org, db)
-                except PdfConversionError:     # le cadre de l'acheteur, un ancien Word, attend LibreOffice : jamais de ZIP sans mémoire
-                    docx_bytes = build_project_memoire_docx(project, memoire, plan.org, db, cadre=False)
-                    warnings.append("Mémoire fourni dans la mise en page habituelle : le cadre de l'acheteur n'a pas pu être rempli "
-                                    "cette fois. Téléchargez de nouveau le dossier dans une minute")
-                rendre_connexion(db)           # avant LibreOffice, où l'attente peut durer
-                if entree.nom.endswith(".pdf"):
+            remis: tuple[str, bytes] = ("", b"")
+            for entree in sorted(plan.entrees, key=lambda e: e.genre == "cadre"):       # un cadre renvoie aux pages du mémoire : après lui
+                chemin = f"{root}/{entree.dossier}/"
+                if entree.genre == "memoire":
+                    *remis, avertis = _memoire_remis(db, project, memoire, plan.org, entree.nom)
+                    warnings += avertis
+                    zf.writestr(chemin + remis[0], remis[1])
+                elif entree.genre == "cadre":
                     try:
-                        zf.writestr(f"{root}/{entree.dossier}/{entree.nom}", docx_to_pdf(docx_bytes))
-                        continue
-                    except PdfConversionError as exc:
-                        logger.warning("PDF mémoire indisponible pour le ZIP : %s", exc)
-                warnings.append(
-                    "Mémoire fourni en Word (conversion PDF indisponible sur ce serveur)"
-                )
-                zf.writestr(f"{root}/{entree.dossier}/{FilePath(entree.nom).stem}.docx", docx_bytes)
+                        zf.writestr(chemin + entree.nom, cadres[entree.document_projet_id].rempli(*remis))
+                    except (CadreInadapte, CadreIllisible) as exc:      # vide, il ferait croire à une réponse
+                        logger.warning("Cadre de réponse non rempli dans le dossier : %s", motif(exc))
+                        warnings.append("Cadre de réponse de l'acheteur à remplir et à joindre vous-même")
+                else:
+                    zf.write(entree.chemin, chemin + entree.nom)
 
             # R28 (recette du 2/11) : plus de dossier vide créé d'office ; un dossier n'existe que s'il contient
             # un fichier (l'écran dit déjà quelles pièces ne sont pas dans le dossier).
@@ -345,6 +323,76 @@ def export_zip(
     return StreamingResponse(_stream_and_cleanup(), media_type="application/zip", headers=headers)
 
 
+def _memoire_remis(db: Session, project, memoire, org, nom: str) -> tuple[str, bytes, list[str]]:
+    """(nom, contenu, avertissements) du mémoire tel qu'il part : le PDF est la version du dépôt (C13a) ; conversion impossible, le
+    Word (jamais de dossier sans mémoire)."""
+    from routers.memoire import build_project_memoire_docx
+    avertissements = []
+    try:
+        docx = build_project_memoire_docx(project, memoire, org, db)
+    except PdfConversionError:     # le cadre de l'acheteur, un ancien Word, attend LibreOffice
+        docx = build_project_memoire_docx(project, memoire, org, db, cadre=False)
+        avertissements.append("Mémoire fourni dans la mise en page habituelle : le cadre de l'acheteur n'a pas pu être rempli "
+                              "cette fois. Téléchargez de nouveau le dossier dans une minute")
+    rendre_connexion(db)           # avant LibreOffice, où l'attente peut durer
+    if nom.endswith(".pdf"):
+        try:
+            return nom, docx_to_pdf(docx), avertissements
+        except PdfConversionError as exc:
+            logger.warning("PDF du mémoire indisponible pour le dossier : %s", motif(exc))
+    avertissements.append("Mémoire fourni en Word (conversion PDF indisponible sur ce serveur)")
+    return f"{FilePath(nom).stem}.docx", docx, avertissements
+
+
+class _CadreARemplir:
+    """Le cadre de réponse en tableur d'une ligne, lu en base avant que LibreOffice ne serve ; `rempli` se fait sans elle."""
+
+    def __init__(self, db: Session, project, memoire, org, piece_id: Optional[str]):
+        self._cadre = cadre_tableur.du_dossier(db, project, piece_id) if memoire else None
+        self._contenu = memoire.content_json if memoire else None
+        self._candidat = [("nom", nom_entreprise_effectif(org, db)), ("adresse", org.address or ""), ("siret", org.siret or "")] if org else []
+
+    def rempli(self, nom_du_memoire: str, memoire: bytes) -> bytes:
+        if self._cadre is None:
+            raise CadreInadapte("ne se remplit pas d'ici")
+        pages = pages_des_parties(memoire, parties_du_memoire(self._contenu)) if nom_du_memoire.endswith(".pdf") else {}
+        return self._cadre.remplir(self._contenu, candidat=self._candidat, memoire=nom_du_memoire, pages=pages)
+
+
+@router.get("/{project_id}/export/cadre/{item_id}")
+@limiter.limit("10/minute")
+@chronometre("export", lot=lot_du_projet)
+def export_cadre(
+    request: Request,
+    project_id: str,
+    item_id: str,
+    lot: LotAffiche = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Le cadre de réponse de l'acheteur, avec les renvois au mémoire : le même fichier que dans l'archive."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    exiger_lot_ouvert(project, lot)
+    _, lignes, _, memoire, plan = lire_le_dossier(db, project)
+    ligne = next((l for l in lignes if l.id == item_id and l.document_type_required == CADRE), None)
+    if ligne is None:
+        raise HTTPException(status_code=404, detail="Cette pièce n’est plus dans la liste : elle a changé. Rechargez la page.")
+    du_memoire = next((e.nom for e in plan.entrees if e.genre == "memoire"), None)
+    if du_memoire is None:
+        raise HTTPException(status_code=409, detail="Ce cadre renvoie à votre mémoire : rédigez-le d'abord.")
+    cadre, nom = _CadreARemplir(db, project, memoire, plan.org, ligne.template_project_doc_id), ligne.template_project_doc.file_name
+    remis, contenu, _ = _memoire_remis(db, project, memoire, plan.org, du_memoire)
+    if remis != du_memoire:         # sans son PDF, ni les pages ni le nom du fichier ne seraient ceux du dossier téléchargé
+        raise HTTPException(status_code=503, headers={"Retry-After": "60"}, detail="Les pages de votre mémoire n'ont pas pu être comptées. "
+                                                                                    "Réessayez dans une minute.")
+    try:
+        octets = cadre.rempli(remis, contenu)
+    except (CadreInadapte, CadreIllisible):
+        raise HTTPException(status_code=409, detail="Ce cadre se remplit à la main : téléchargez la trame, puis déposez-la remplie.") from None
+    return Response(octets, media_type=mimetypes.guess_type(nom)[0] or "application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename=\"{nom.encode('ascii', errors='replace').decode('ascii')}\"; filename*=UTF-8''{quote(nom, safe='')}"})
+
+
 # ── Plan du ZIP : une seule source pour l'archive ET pour l'écran Export ─────
 # Décision du 25/10 (point 3) : « Jointe » est un fait vérifiable — le fichier
 # part dans le ZIP. Le plan dit exactement ce qui part : l'écran le liste
@@ -354,10 +402,10 @@ def export_zip(
 class EntreeZip:
     dossier: str                       # 01_Candidature | 02_Offre | 03_Annexes
     nom: str                           # nom final dans le dossier
-    genre: str                         # coffre | complete | acheteur | memoire | annexe
-    chemin: Optional[FilePath] = None  # fichier sur disque ; None : mémoire généré à l'export
+    genre: str                         # coffre | complete | acheteur | cadre | memoire | annexe
+    chemin: Optional[FilePath] = None  # fichier sur disque ; None : mémoire généré à l'export. D'un cadre : la trame, remplie à l'export
     document_id: Optional[str] = None          # Document.id (coffre, annexe)
-    document_projet_id: Optional[str] = None   # ProjectDocument.id (formulaire rempli, cahier de l'acheteur)
+    document_projet_id: Optional[str] = None   # ProjectDocument.id (formulaire rempli, cahier de l'acheteur, trame du cadre)
 
 
 @dataclass
@@ -375,10 +423,30 @@ class PlanZip:
         return type_ in _TYPES_DE_L_OFFRE or (type_ not in _TYPES_DE_LA_CANDIDATURE and ligne.source_exigence_id in self.demandees_avec_l_offre)
 
 
+class Dossier(NamedTuple):
+    pieces: list                # celles de l'AO, sans leur texte
+    lignes: list
+    coffre: dict                # les pièces du coffre-fort, par identifiant
+    memoire: object
+    plan: PlanZip
+
+
+def lire_le_dossier(db: Session, project, *, nommer: bool = True) -> "Dossier":
+    """Le dossier ouvert : sa liste, le mémoire de son lot, et ce qui partira dans l'archive. Une seule lecture pour l'écran, l'archive et
+    un cadre rempli : ce qui est listé est ce qui part. Filtre org (S2.3) : seuls les documents de l'organisation y entrent."""
+    pieces = (db.query(ProjectDocument).options(defer(ProjectDocument.extracted_text))      # seul le texte du RC sert, lu à la demande
+              .filter(ProjectDocument.project_id == project.id).all())
+    lignes, coffre = lire_les_lignes(db, project)       # B1 : pièces du coffre jugées à la date du jour
+    memoire = memoire_du_lot(db, project)
+    plan = _plan_du_zip(db, project, project.organization_id, checklist_items=lignes, project_docs=pieces, memoire=memoire,
+                        docs_par_id=coffre, nommer=nommer)
+    return Dossier(pieces, lignes, coffre, memoire, plan)
+
+
 # Une pièce se range d'après sa ligne. Le prix, l'engagement et le cadre de réponse font l'offre ; qui est l'entreprise et ce qu'elle a le
 # droit de signer, la candidature. Le reste suit le passage qui le demande : une notice de sécurité, des plans ou un planning demandés
 # avec l'offre vont dans l'offre. Ajoutée par le client, elle va du côté qu'il a choisi (aucun passage ne la demande : la candidature).
-_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse", CAHIER, AJOUTEES["offre"]}
+_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, CADRE, CAHIER, AJOUTEES["offre"]}
 _TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration_honneur", "pouvoir", "kbis", "urssaf", "fiscal", "pro_btp", "cibtp"}
 
 
@@ -446,7 +514,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     def _joindre(ligne, fichier, genre, **ids):
         type_, nom = ligne.document_type_required, FilePath(fichier.file_name).stem
         # Gardent le leur : le fichier de l'acheteur, celui qui répond à deux lignes, et deux tableaux de prix que « DPGF » confondrait.
-        if genre != "acheteur" and par_fichier[fichier.id] == 1 and par_nom[nom_court(type_, ligne.details)] == 1:
+        if genre not in ("acheteur", "cadre") and par_fichier[fichier.id] == 1 and par_nom[nom_court(type_, ligne.details)] == 1:
             nom = nom_de_la_piece(type_, ligne.details, nom)
         return _ajouter("02_Offre" if plan.avec_l_offre(ligne) else "01_Candidature", nom, fichier, genre, fichier.id, **ids)
 
@@ -468,7 +536,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
             if entree := _joindre(ci, doc, "coffre", document_id=doc.id):
                 plan.coffre_joint[doc.id] = entree
         if joint and joint.id not in plan.projet_joint:
-            if entree := _joindre(ci, joint, "complete" if joint.is_user_completed else "acheteur", document_projet_id=joint.id):
+            genre = "complete" if joint.is_user_completed else "cadre" if ci.document_type_required == CADRE else "acheteur"
+            if entree := _joindre(ci, joint, genre, document_projet_id=joint.id):
                 plan.projet_joint[joint.id] = entree
 
     if memoire and not du_memoire:
@@ -497,7 +566,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
 # L'acte d'engagement se dépose complété ; sa signature vient à l'attribution (ATTRI1 ; service-public R17445, F23784).
 _A_DEPOSER = {TYPE_AE: ("Acte d'engagement complété", "à joindre"), TYPE_DPGF: ("DPGF remplie", "à déposer"),
-              "bpu_template": ("BPU rempli", "à déposer"), "dqe_template": ("DQE rempli", "à déposer")}
+              "bpu_template": ("BPU rempli", "à déposer"), "dqe_template": ("DQE rempli", "à déposer"),
+              CADRE: ("Cadre de réponse rempli", "à déposer")}
 
 
 def _a_deposer(checklist_items, noms: dict, lot_ouvert: Optional[str]) -> list[str]:
@@ -506,7 +576,7 @@ def _a_deposer(checklist_items, noms: dict, lot_ouvert: Optional[str]) -> list[s
     nombre = Counter((c.document_type_required, c.lot) for c in lignes)
     textes = []
     for c in lignes:
-        if c.completed_project_doc_id:
+        if fichier_joint(c):
             continue
         quoi, geste = _A_DEPOSER[c.document_type_required]
         lot = c.lot.replace("lot", "lot ") if c.lot not in (None, "all", lot_ouvert) else None

@@ -1,4 +1,4 @@
-"""Un cadre de mémoire d'acheteur, inventé, et le mémoire à y écrire. Un texte : un paragraphe ; une liste de tuples : un tableau."""
+"""Un cadre de mémoire d'acheteur, inventé, en Word ou dans un tableur, et le mémoire à y écrire."""
 import io
 
 from docx import Document
@@ -15,6 +15,7 @@ LOT = "Lot 2 — Maçonnerie"
 
 
 def cadre(*blocs, preparer=None) -> bytes:
+    """En Word. Un texte : un paragraphe ; une liste de tuples : un tableau."""
     doc = Document()
     for bloc in blocs:
         if isinstance(bloc, str):
@@ -28,6 +29,33 @@ def cadre(*blocs, preparer=None) -> bytes:
         preparer(doc)
     sortie = io.BytesIO()
     doc.save(sortie)
+    return sortie.getvalue()
+
+
+A_COMPLETER = "A COMPLETER PAR LE CANDIDAT"
+CRT = [("Cadre de réponse technique",), ("Candidat :", ""), ("N°", "Question", "Renvoi au mémoire et numéros de pages", "Note"),
+       ("1", "Moyens humains et matériels", "", ""), ("1.1", "Équipe dédiée : décrire l'encadrement", A_COMPLETER, ""),
+       ("1.2", "Matériel du chantier", A_COMPLETER, ""), ("2", "Méthodologie d'exécution", A_COMPLETER, "")]
+
+
+def tableur(rangees=CRT, *, preparer=None, titre="CRT", **onglets) -> bytes:
+    """En Excel : une rangée par tuple ; `preparer(classeur)` y ajoute fusions, formats, onglets masqués."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    classeur = Workbook()
+    classeur.remove(classeur.active)
+    for nom, lignes in {titre: rangees, **onglets}.items():
+        feuille = classeur.create_sheet(nom)
+        for colonne, largeur in zip("ABCD", (12, 45, 60, 10)):
+            feuille.column_dimensions[colonne].width = largeur
+        for r, rangee in enumerate(lignes, 1):
+            for c, texte in enumerate(rangee, 1):
+                case = feuille.cell(r, c, texte or None)
+                case.font = Font(name="Arial", size=10, bold=texte == A_COMPLETER, color="FFFF0000" if texte == A_COMPLETER else None)
+    if preparer:
+        preparer(classeur)
+    sortie = io.BytesIO()
+    classeur.save(sortie)
     return sortie.getvalue()
 
 
