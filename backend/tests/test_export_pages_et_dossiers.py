@@ -44,5 +44,5 @@ def test_zip_sans_dossier_vide(client, db_session, test_org):
     dossiers = [n for n in noms if n.endswith("/")]
     for d in dossiers:
         assert any(n.startswith(d) and n != d for n in noms), f"dossier vide dans le ZIP : {d}"
-    assert any("/02_Offre/Memoire_technique." in n for n in noms)
+    assert any("/02_Offre/01_Memoire_technique." in n for n in noms)
     assert not any("01_Candidature" in n or "03_Technique" in n for n in noms)

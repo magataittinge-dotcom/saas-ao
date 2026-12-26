@@ -34,7 +34,7 @@ test('un tableau à relire garde le nom de la pièce ; pourquoi il l’est est d
 })
 
 test('« Retirer » : dans le menu de la ligne, seulement quand un fichier y est déposé ; le bon fichier, et la liste relue même après un échec', () => {
-  assert.match(sansCommentaires(lire('src/components/project/LigneARemplir.tsx')), /\{depot && <MenuElement onSelect=\{\(\) => setARetirer\(true\)\}>Retirer le fichier déposé</)
+  assert.match(sansCommentaires(lire('src/components/project/LigneARemplir.tsx')), /\{depot && <MenuElement onSelect=\{\(\) => setARetirer\('fichier'\)\}>Retirer le fichier déposé</)
   const code = sansCommentaires(lire('src/components/project/RetirerDepot.tsx'))
   assert.match(code, /api\.delete\(`\/projects\/\$\{item\.project_id\}\/documents\/\$\{item\.completed_project_doc_id\}`\)/)
   assert.match(code, /finally \{\s*setEnCours\(false\)\s*await relire\(\)/)

@@ -184,7 +184,7 @@ export interface VisiteSite {
 export type StatutVisite = 'obligatoire' | 'facultative' | 'aucune' | 'non_mentionnee'
 
 /** `reglement` : ce que le règlement écrit d'une visite qu'une autre pièce, celle de la source, exige avant l'offre. */
-export interface VisiteLue { statut: StatutVisite; date: string | null; /** Un critère de jugement porte sur elle. */ notee?: boolean; reglement?: 'conseillée' | 'facultative' | 'aucune' }
+export interface VisiteLue { statut: StatutVisite; date: string | null; /** Le règlement en propose plusieurs ; `periode` : le premier et le dernier. */ jours?: string[]; periode?: boolean; /** Un critère de jugement porte sur elle. */ notee?: boolean; reglement?: 'conseillée' | 'facultative' | 'aucune' }
 
 export interface InfosMarche {
   objet?: string
@@ -402,6 +402,8 @@ export interface ChecklistItem {
   /** « Je confirme avoir signé » demandé pour cette pièce (règle serveur :
    *  DC1, DC2, DUME, AE seulement si le RC l'exige ; déclaration sur l'honneur). */
   signature_required?: boolean
+  /** Le règlement veut signé ce tableau de prix, ce mémoire ou ce pouvoir : dit sur sa ligne, sans case à cocher. */
+  signature_demandee?: boolean
   /** « Jointe » : fait vérifié par le serveur sur le plan du ZIP (nom, date de fin). */
   jointe?: boolean
   piece_nom?: string | null
@@ -489,6 +491,8 @@ export interface MemoireTechnique {
     delai?: string
     interlocuteur_id?: string
     particularites?: string
+    /** Relu par `phasesRangees` (lib/planningTravaux.ts). */
+    gantt_phases?: unknown
   }
   is_reference_template: boolean
   docx_export_url?: string

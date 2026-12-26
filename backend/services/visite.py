@@ -14,7 +14,7 @@ from itertools import islice
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
-from services.critical_fields import _excerpt_around, _strip_accents
+from services.critical_fields import _MONTHS_FR, _excerpt_around, _strip_accents
 from services.remise import _JOUR, jour_avant
 
 _VISITE = re.compile(r"\b(?:visite(?:s|\(s\))?|visitée?s?|visiter|se rendre sur (?:place|(?:le )?site|les lieux))(?!\w)", re.I)
@@ -70,6 +70,11 @@ _AUTRE_JOUR = re.compile(r"\b(?:offres?|plis?|candidatures?|remises?|receptions?
 _SON_JOUR = re.compile(r"\bvisit(?:e|es|er)\b|\b(?:aur(?:a|ont) lieu|fixee?s?|organis\w+|prevue?s?|programm\w+|rendez.vous|deroul\w+|dates?|creneaux?|possibles?)\b")
 _FIN_DE_PHRASE = re.compile(r"(?<!\bm)(?<!\bmme)[.!?;](?=\s)")
 _TITRE = re.compile(r"\n\s{0,20}(?:(?i:article)\s+\d|\d{1,2}(?:\.\d{1,2})+(?!\d)|\d{1,2}\s?[.)–-]\s{0,3}[A-Z])")
+# « Du lundi 1er au vendredi 12 février », « les 9 et 11 février » : ce qui précède le dernier jour écrit, quand il porte seul le mois.
+_JOUR_SEUL = rf"(?:\w+di\s+)?(\d\d?)(?:\s?er)?(?!\d)(?:\s+({'|'.join(_MONTHS_FR)})(?:\s+\d{{4}})?)?"
+_DEPUIS = re.compile(rf"\b(?:du|entre\s+le|a\s+partir\s+du|depuis\s+le)\s+{_JOUR_SEUL}\s+(?:au|et\s+le|jusqu.au)\s+(?:\w+di\s+)?$")
+_ET_LES = re.compile(r"(?<![\d./])((?:(?:\w+di\s+)?\d\d?(?:\s?er)?\s*(?:,|/|\bet\b|\bou\b)\s*(?:(?:et|ou)\s+)?(?:les?\s+)?)+)(?:\w+di\s+)?$")
+_AU_PLUS_TARD = re.compile(r"\b(?:avant|plus\s+tard|jusqu.au|limite|a\s+partir\s+du|a\s+compter\s+du)\b[^.;:]{0,20}$")     # une limite n'est pas un rendez-vous
 _CONSEILLEE = re.compile(r"\b(?:conseill|recommand|preconis|souhait)", re.I)
 _PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
 FERME, _AFFIRME = 5, 2                             # « obligatoire » ; la phrase dit un statut, pas seulement qu'il y a une visite
@@ -125,8 +130,53 @@ def lire(texte: str, reglement: bool = True) -> Optional[Visite]:
     return lue if reglement or lue and lue.net == FERME else None
 
 
+class Jours(NamedTuple):
+    """Les jours où le règlement propose la visite : chacun, ou le premier et le dernier d'une `periode`."""
+    dates: tuple[date, ...] = ()
+    periode: bool = False
+
+
 def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int, int]]:
     """Les jours où ce règlement dit la visite du site, avant la remise des offres, et leur place dans le texte."""
+    return ((jour, debut, fin) for jour, debut, fin, _ in _jours_ecrits(texte, remise))
+
+
+def proposes_au_reglement(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> Jours:
+    """Les jours proposés par le règlement ; aucun s'il ne donne pas celui qu'on connaît déjà (`jour`)."""
+    for p in pieces:
+        if p.type in types_portant("rc") and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE):
+            lus = proposes(p.extracted_text or "", remise)
+            if len(lus.dates) > 1 and (jour is None or (lus.dates[0] <= jour <= lus.dates[1] if lus.periode else jour in lus.dates)):
+                return lus
+    return Jours()
+
+
+def proposes(texte: str, remise: Optional[date] = None) -> Jours:
+    """Tous les jours proposés : « jeudi 11 juillet ou jeudi 18 juillet », « les 9 et 11 février », « du lundi 1er au vendredi 12 février ». N'en
+    montrer qu'un ferait croire la visite manquée le lendemain. Une date limite pour la faire n'en est pas un."""
+    dates: set[date] = set()
+    for jour, _, _, devant in _jours_ecrits(texte, remise):
+        if depuis := _DEPUIS.search(devant):
+            debut = _meme_mois(jour, depuis[1], _MONTHS_FR.get(depuis[2]))
+            if debut and debut < jour:
+                return Jours((debut, jour), periode=True)
+        if _AU_PLUS_TARD.search(devant):
+            continue
+        avant = _ET_LES.search(devant)
+        dates |= {jour, *(d for n in re.findall(r"\d+", avant[1] if avant else "") if (d := _meme_mois(jour, n)) and d < jour)}
+    return Jours(tuple(sorted(dates)))
+
+
+def _meme_mois(jour: date, numero: str, mois: Optional[int] = None) -> Optional[date]:
+    """Le « 11 » de « les 11 et 18 juillet » ; le « 28 décembre » de « du 28 décembre au 8 janvier » est de l'année d'avant."""
+    mois = mois or jour.month
+    try:
+        return jour.replace(jour.year - (mois > jour.month), mois, int(numero))
+    except ValueError:
+        return None
+
+
+def _jours_ecrits(texte: str, remise: Optional[date]) -> Iterator[tuple[date, int, int, str]]:
     for v in _phrases(texte):
         suite = _strip_accents(texte[v.debut:v.debut + _SUITE])
         titre = _TITRE.search(suite)
@@ -135,7 +185,7 @@ def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int
             devant = suite[max((fin.end() for fin in _FIN_DE_PHRASE.finditer(suite, 0, m.start())), default=0):m.start()]
             jour = jour_avant(suite, m, remise)
             if jour and (remise is None or jour < remise) and _SON_JOUR.search(devant) and not _AUTRE_JOUR.search(devant):
-                yield jour, v.debut + m.start(), v.debut + m.end()
+                yield jour, v.debut + m.start(), v.debut + m.end(), devant
 
 
 class Reglement(NamedTuple):

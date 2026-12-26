@@ -48,5 +48,14 @@
     "ligne": { "document_type_required": "dpgf_template", "source_kind": "dce_template", "document_group": "workflow" }, "lue": {} },
   { "cas": "tableau de prix déposé, une ligne à relire", "code": "a-relire",
     "ligne": { "document_type_required": "dpgf_template", "source_kind": "dce_template", "document_group": "workflow", "status": "warning", "completed_project_doc_id": "f" },
-    "lue": { "jointe": true, "a_relire": true } }
+    "lue": { "jointe": true, "a_relire": true } },
+  { "cas": "cahier de l'acheteur, joint tel quel", "code": "pret",
+    "ligne": { "document_type_required": "cahier", "source_kind": "dce_template", "document_group": "completer", "status": "present", "template_project_doc_id": "t", "details": "CCAP" },
+    "lue": { "jointe": true } },
+  { "cas": "cahier de l'acheteur à rendre signé", "code": "a-joindre",
+    "ligne": { "document_type_required": "cahier", "source_kind": "dce_template", "document_group": "completer", "template_project_doc_id": "t", "details": "CCAP daté et signé" },
+    "lue": { "signature_required": true } },
+  { "cas": "cahier de l'acheteur déposé signé, signature à confirmer", "code": "a-signer",
+    "ligne": { "document_type_required": "cahier", "source_kind": "dce_template", "document_group": "completer", "status": "present", "template_project_doc_id": "t", "completed_project_doc_id": "f", "details": "CCAP daté et signé" },
+    "lue": { "jointe": true, "signature_required": true } }
 ]

@@ -13,7 +13,6 @@ The matcher returns dicts ready for ChecklistItem creation. Its caller persists
 them to the DB.
 """
 import re
-import unicodedata
 from datetime import date, datetime
 from typing import Optional
 
@@ -22,7 +21,9 @@ from sqlalchemy.orm import Session
 from models.document import Document
 from models.project import Project, ProjectDocument
 from services.heure_paris import aujourdhui
+from services.cahiers_acheteur import CAHIER, a_signer
 from services.pieces_demandees import AU_CHOIX
+from services.signature_demandee import extrait_exige_signature, normaliser
 from services.vault_classifier import (
     TYPES_SANS_DATE_DE_FIN,
     current_document_status,
@@ -118,42 +119,6 @@ SIGNATURE_SI_EXIGEE_TYPES = {
 # demandée — inchangé, aucune source vérifiée pour une pièce isolée.
 SIGNATURE_TOUJOURS_TYPES = {"declaration_honneur"}
 
-_MOT_SIGNATURE = re.compile(r"\bsign(?:e|ee|es|ees|er|ature|atures|era|eront)\b")
-# Négation dans la même proposition, juste avant le mot (« n'a pas à être
-# signée », « non signé », « sans signature », « ne sont pas tenus de signer »).
-_NEGATION_AVANT = re.compile(
-    r"\b(?:pas|non|sans|aucune?|jamais|nullement|dispensee?s?)\b[^.;:!?]{0,40}$")
-# Signature renvoyée à l'attribution (« sera signé par l'attributaire »,
-# « l'attributaire devra signer », « requise qu'au stade de l'attribution »).
-_ATTRIBUTION_AVANT = re.compile(r"\b(?:attributaire|titulaire|attribution)\b[^.;:!?]{0,40}$")
-_ATTRIBUTION_OU_NEGATION_APRES = re.compile(
-    r"^[^.;:!?]{0,100}?(?:\battributaire\b|\btitulaire\b|\battribution\b|n'est pas|n'est plus"
-    r"|ne sont pas|ne sera pas|ne seront pas"
-    r"|\bpas (?:requise?s?|exigee?s?|obligatoires?|demandee?s?|necessaires?|imposee?s?)\b)")
-
-
-def _normaliser(texte: str) -> str:
-    s = unicodedata.normalize("NFKD", texte.lower().replace("’", "'"))
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    return re.sub(r"\s+", " ", s)
-
-
-def extrait_exige_signature(extrait: Optional[str]) -> bool:
-    """Vrai si l'extrait du document de la consultation EXIGE une signature au
-    dépôt : un mot de la famille « signer » ni nié ni renvoyé à l'attribution."""
-    if not extrait:
-        return False
-    texte = _normaliser(extrait)
-    for m in _MOT_SIGNATURE.finditer(texte):
-        avant, apres = texte[max(0, m.start() - 60):m.start()], texte[m.end():m.end() + 120]
-        if _NEGATION_AVANT.search(avant) or _ATTRIBUTION_AVANT.search(avant):
-            continue
-        if _ATTRIBUTION_OU_NEGATION_APRES.search(apres):
-            continue
-        return True
-    return False
-
-
 def signature_requise(item) -> bool:
     """La confirmation « Je confirme avoir signé » est-elle demandée pour cette
     ligne ? Source unique pour le score, l'API et l'écran."""
@@ -162,7 +127,7 @@ def signature_requise(item) -> bool:
         return getattr(item, "source_kind", "") == "dce_template"
     if type_ in SIGNATURE_SI_EXIGEE_TYPES:
         return extrait_exige_signature(getattr(item, "source_in_rc", None))
-    return False
+    return type_ == CAHIER and a_signer(getattr(item, "details", None), getattr(item, "source_in_rc", None))
 
 
 # ── Obligation et phase des pièces (bloc 9, statuts positifs) ───────────────
@@ -199,7 +164,7 @@ def lire_obligation(item) -> str:
     extrait = getattr(item, "source_in_rc", None)
     if not extrait:
         return "obligatoire"
-    texte = _normaliser(extrait)
+    texte = normaliser(extrait)
     for m in _FACULTATIF.finditer(texte):
         if not _NIE_AVANT_FACULTATIF.search(texte[max(0, m.start() - 12):m.start()]):
             return "facultatif"
@@ -217,7 +182,7 @@ def lire_phase(item) -> str:
     extrait = getattr(item, "source_in_rc", None)
     if not extrait:
         return "depot"
-    texte = _normaliser(extrait)
+    texte = normaliser(extrait)
     if _DEPOT_EXPLICITE.search(texte) or not _ATTRIBUTION_PIECE.search(texte):
         return "depot"
     for phrase in re.split(r"[.;!?]", texte):

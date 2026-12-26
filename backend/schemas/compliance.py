@@ -138,6 +138,13 @@ class ChecklistItemResponse(BaseModel):
 
     @computed_field
     @property
+    def signature_demandee(self) -> bool:
+        """Le règlement veut signé ce tableau de prix, ce mémoire ou ce pouvoir : dit sur sa ligne, sans case à cocher."""
+        from services.signature_demandee import a_rendre_signee
+        return a_rendre_signee(self.document_type_required, self.source_in_rc)
+
+    @computed_field
+    @property
     def a_relire(self) -> bool:
         """B7 — formulaire rempli déposé mais à relire avant le dépôt (PDF sans la raison sociale ni le SIRET du
         profil, scan sans texte, tableau de prix à relire) : pourquoi, dans ``motif``. Jamais bloquant."""

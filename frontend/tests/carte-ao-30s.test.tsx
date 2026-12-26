@@ -104,7 +104,7 @@ test('les critères de l’AO servent de repli quand le RC n’a pas été lu', 
 
 test('date longue en français', () => {
   assert.equal(dateLongue('2026-11-20'), 'vendredi 20 novembre 2026')
-  assert.equal(dateLongue('2027-01-01'), 'vendredi 1 janvier 2027')
+  assert.equal(dateLongue('2027-01-01'), 'vendredi 1er janvier 2027')
 })
 
 test('le rendu : titre, source cliquable, classes sémantiques, aucune couleur en dur', () => {

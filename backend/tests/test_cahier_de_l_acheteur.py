@@ -1,0 +1,156 @@
+"""Le CCAP et le CCTP que le règlement range dans les pièces de l'offre : ce sont les fichiers de l'acheteur, déjà dans le dossier.
+
+Vu sur trois vrais règlements : la liste les disait facultatifs, à choisir au coffre-fort, et ils ne partaient pas dans l'archive."""
+import pytest
+
+from models.checklist_item import ChecklistItem
+from models.compliance_item import ComplianceItem
+from models.project import Project, ProjectDocument
+from services.avancement_ao import avancements_par_projet
+from tests.pdf_fabrique import pdf_texte
+from tests.test_pieces_par_lot import AO, _lignes, _liste, _ouvrir, _pieces_lues, _refaire, _trames, _zip, ao  # noqa: F401
+
+CCAP = "Cahier des clauses administratives particulières (CCAP)"
+CCTP = "Cahier des clauses techniques particulières (CCTP)"
+
+
+def _demander(db, org, *pieces, quand="depot", si=None, lot="_commun"):
+    """Les pièces que l'analyse relève dans le règlement : (nom, extrait)."""
+    for nom, extrait in pieces:
+        db.add(ComplianceItem(project_id=AO, exigence_text=f"Joindre : {nom}", category="offre", priority="obligatoire", lot=lot,
+                              status="non_couvert", source_excerpt=extrait, piece={"type": "autre", "nom": nom, "quand": quand, "si": si}))
+    db.commit()
+    _refaire(db, org)
+
+
+def _du_dossier(db, tmp_path, *pieces):
+    """Les fichiers de l'acheteur, sur le disque : (nom, type, lots)."""
+    for nom, _, _ in pieces:
+        (tmp_path / nom).write_bytes(f"%PDF-1.4 {nom}".encode())
+    _trames(db, *pieces)
+
+
+def _cahiers(client):
+    return [(l["details"], l["piece_nom"], l["status"], l["jointe"]) for l in _lignes(client, "cahier")]
+
+
+def test_il_part_tel_quel_avec_l_offre(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]), ("CCAP.docx", "ccap", ["all"]), ("CCTP lot 1.pdf", "cctp", ["1"]),
+                ("CCTP lot 00.pdf", "cctp", ["all"]), ("CCTP lot 2.pdf", "cctp", ["2"]))
+    _demander(ao, test_org, (CCAP, "Le CCAP, cahier ci-joint, à accepter sans modification"), (CCTP, "Le CCTP et ses annexes"))
+    prets = [(CCAP, "CCAP.pdf"), (f"{CCTP} : CCTP lot 00", "CCTP lot 00.pdf"), (f"{CCTP} : CCTP lot 1", "CCTP lot 1.pdf")]
+    assert _cahiers(client) == [(nom, fichier, "present", True) for nom, fichier in prets]
+    assert not any(l["signature_required"] or l["depose_le"] for l in _lignes(client, "cahier"))
+    noms, avertissements = _zip(client)
+    assert [n for n in noms if "CC" in n] == ["02_Offre/01_CCAP.pdf", "02_Offre/02_CCTP_lot_00.pdf", "02_Offre/03_CCTP_lot_1.pdf"]
+    assert not any("CC" in a for a in avertissements)
+    contenu = client.get(f"/api/projects/{AO}/export/detail").json()["pieces_zip"]
+    assert {p["genre"] for p in contenu if "CC" in p["nom"]} == {"acheteur"}        # pas une pièce que l'entreprise a jointe
+    _ouvrir(client, "lot2")
+    assert [fichier for _, fichier, _, _ in _cahiers(client)] == ["CCAP.pdf", "CCTP lot 00.pdf", "CCTP lot 2.pdf"]
+
+
+def test_mes_ao_le_compte_pret(client, ao, test_org, tmp_path):  # noqa: F811
+    projet = ao.query(Project).filter_by(id=AO).one()
+    avant = avancements_par_projet(ao, test_org.id, [projet])[AO].pieces
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _demander(ao, test_org, (CCAP, None))
+    projet = ao.query(Project).filter_by(id=AO).one()
+    apres = avancements_par_projet(ao, test_org.id, [projet])[AO].pieces
+    assert (apres.pretes, apres.a_joindre) == (avant.pretes + 1, avant.a_joindre)
+
+
+def test_rendu_signe_il_se_depose(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _demander(ao, test_org, ("CCAP daté et signé, avec la mention « Lu et approuvé »", "le CCAP daté et signé"))
+    ligne, = _lignes(client, "cahier")
+    assert (ligne["status"], ligne["jointe"], ligne["signature_required"]) == ("manquant", False, True)
+    assert ligne["template_project_doc_id"] == "CCAP.pdf" and not any("CCAP" in n for n in _zip(client)[0])
+    depot = client.post(f"/api/projects/{AO}/checklist/{ligne['id']}/upload-completed",
+                        files={"file": ("CCAP signé.pdf", b"%PDF-1.4 scan", "application/pdf")})
+    assert depot.status_code == 200, depot.text
+    # un cahier signé puis scanné ne nomme pas l'entreprise : il n'est pas « à relire » pour autant
+    assert (depot.json()["status"], depot.json()["a_relire"], depot.json()["motif"]) == ("present", False, None)
+    assert [n for n in _zip(client)[0] if "CCAP" in n] == ["02_Offre/01_CCAP_signe.pdf"]
+
+
+def test_la_version_signee_prend_sa_place_puis_la_rend(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _demander(ao, test_org, (CCAP, None))
+    ligne, = _lignes(client, "cahier")
+    depot = client.post(f"/api/projects/{AO}/checklist/{ligne['id']}/upload-completed",
+                        files={"file": ("CCAP signé.pdf", b"%PDF-1.4 scan", "application/pdf")}).json()
+    _refaire(ao, test_org)
+    assert _cahiers(client) == [(CCAP, "CCAP signé.pdf", "present", True)]
+    assert client.delete(f"/api/projects/{AO}/documents/{depot['completed_project_doc_id']}").status_code == 204
+    assert _cahiers(client) == [(CCAP, "CCAP.pdf", "present", True)]
+    assert ao.query(ProjectDocument).filter_by(id="CCAP.pdf").count() == 1 and (tmp_path / "CCAP.pdf").exists()
+
+
+def test_non_concerne_il_reste_hors_du_dossier_et_y_revient(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _demander(ao, test_org, (CCAP, None))
+    ligne, = _lignes(client, "cahier")
+    for ecarte, jointe in ((True, False), (False, True)):
+        assert client.post(f"/api/projects/{AO}/checklist/{ligne['id']}/non-concerne", json={"non_concerne": ecarte}).status_code == 200
+        assert _lignes(client, "cahier")[0]["jointe"] is jointe
+        assert any("CCAP" in n for n in _zip(client)[0]) is jointe
+
+
+def test_chaque_cahier_garde_son_choix(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]), ("CCTP.pdf", "cctp", ["all"]))
+    _demander(ao, test_org, (CCAP, None), (CCTP, None))
+    assert client.post(f"/api/projects/{AO}/checklist/{_lignes(client, 'cahier')[1]['id']}/non-concerne", json={"non_concerne": True}).status_code == 200
+    _refaire(ao, test_org)
+    assert [(nom, jointe) for nom, _, _, jointe in _cahiers(client)] == [(CCAP, True), (CCTP, False)]
+
+
+@pytest.mark.parametrize("quand, si, etat", [("attribution", None, ("attribution", "obligatoire")), ("depot", "au_choix", ("depot", "facultatif"))])
+def test_demande_plus_tard_ou_au_choix_il_ne_part_pas(client, ao, test_org, tmp_path, quand, si, etat):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _demander(ao, test_org, (CCAP, None), quand=quand, si=si)
+    ligne, = _lignes(client, "cahier")
+    assert (ligne["phase"], ligne["obligation"], ligne["jointe"]) == (*etat, False)
+
+
+def test_le_dossier_ne_l_a_pas_a_part(client, ao, test_org, tmp_path):  # noqa: F811
+    """Réuni avec le règlement dans un seul fichier, ou général : l'acte d'engagement vaut acceptation, sauf s'il doit être signé."""
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _demander(ao, test_org, (CCTP, None), ("CCAG Travaux", None))
+    assert _lignes(client, "cahier") == []
+    assert [(l["details"], l["source_kind"], l["obligation"]) for l in _lignes(client, "autre")] == [
+        (CCTP, "vault", "facultatif"), ("CCAG Travaux", "vault", "facultatif")]
+    _demander(ao, test_org, ("CCTP du lot, paraphé", None))         # la même pièce, demandée plus fort
+    assert [(l["details"], l["obligation"]) for l in _lignes(client, "autre")] == [("CCTP du lot, paraphé", "obligatoire"), ("CCAG Travaux", "facultatif")]
+
+
+def test_un_seul_cahier_pour_les_deux(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCP.pdf", "ccp", ["all"]))
+    _demander(ao, test_org, (CCAP, None), (CCTP, None))
+    assert _cahiers(client) == [(CCAP, "CCP.pdf", "present", True), (CCTP, "CCP.pdf", "present", True)]
+    assert [n for n in _zip(client)[0] if "CC" in n] == ["02_Offre/01_CCP.pdf"]
+
+
+def test_le_ccap_retire_du_dossier_quitte_la_liste(client, ao, test_org, tmp_path):  # noqa: F811
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _demander(ao, test_org, (CCAP, None))
+    assert client.delete(f"/api/projects/{AO}/documents/CCAP.pdf").status_code == 204
+    _pieces_lues()
+    ao.expire_all()
+    assert _lignes(client, "cahier") == [] and [l["obligation"] for l in _lignes(client, "autre")] == ["facultatif"]
+    assert ao.query(ChecklistItem).filter_by(project_id=AO, template_project_doc_id="CCAP.pdf").count() == 0
+    # déposé de nouveau, puis rangé ailleurs par la personne : la liste suit
+    depot = client.post(f"/api/projects/{AO}/documents", files={"file": ("CCAP.pdf", pdf_texte(["CCAP du marché"]), "application/pdf")})
+    assert depot.status_code == 200, depot.text
+    _pieces_lues()
+    assert [(fichier, jointe) for _, fichier, _, jointe in _cahiers(client)] == [("CCAP.pdf", True)]
+    assert client.patch(f"/api/projects/{AO}/documents/{_lignes(client, 'cahier')[0]['template_project_doc_id']}", json={"type": "autre"}).status_code == 200
+    assert _lignes(client, "cahier") == []
+
+
+def test_un_dossier_sans_demande_garde_sa_liste(client, ao, test_org, tmp_path):  # noqa: F811
+    """Un CCAP que personne ne demande n'ajoute aucune ligne."""
+    avant = len(_liste(client))
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]))
+    _refaire(ao, test_org)
+    assert len(_liste(client)) == avant and _lignes(client, "cahier") == []

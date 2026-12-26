@@ -1,4 +1,5 @@
-"""Article du RC qui porte un passage cité (bloc 9, tranche 4) — lecture déterministe.
+"""Où et comment se lit un passage cité du RC (bloc 9, tranche 4) — lecture déterministe : son article, sa phrase entière, et la
+signature qu'une colonne du règlement lui demande.
 
 La signature (ou la phase, la condition) d'une pièce est lue dans un extrait du
 règlement de la consultation (source_in_rc). Pour que l'utilisateur retrouve le
@@ -18,10 +19,18 @@ import unicodedata
 from bisect import bisect_right
 from typing import Optional
 
+from services.listes_texte import FIN_FORTE, Texte, debut_de_phrase, fin_de_phrase, fond, suit
+from services.texte_libre import abreger
+
 _ARTICLE = re.compile(r"^(?:article|art\.?)\s+(\d+(?:[.\-]\d+)*)\b\s*[-–—:.)]*\s*(.*)$", re.IGNORECASE)
 _NUMERO_COMPOSE = re.compile(r"^(\d{1,2}(?:[.\-]\d{1,2}){1,3})(?:\s*[-–—:.)]\s*|\s+)([A-ZÀ-ÖØ-Þ][^\n]*)$")
 _LONGUEUR_MAX = 120
 _SONDE = 90   # caractères de l'extrait cherchés dans le texte
+# Le tableau des pièces d'un règlement : « Libellés | Signature », puis une ligne par pièce, qui finit par « Oui » ou « Non ».
+_COLONNE_SIGNATURE = re.compile(r"(?:libelles?|pieces?|documents?|designations?|intitules?|formulaires?)\b.{0,60}\bsign(?:atures?|es?)"
+                                r"(?: (?:obligatoire|requise|exigee|demandee))?(?: ?\(?oui ?/ ?non\)?)?")
+_REPONSE = re.compile(r"(?:^|(?<=\s))(?<!\bou )(oui|non)$")      # « qu'ils soient ou non⏎intégrés » n'en est pas une
+_LIGNES_DU_TABLEAU, _LIGNES_D_UNE_PIECE = 80, 8
 
 
 def _blancs(s: str) -> str:
@@ -47,10 +56,16 @@ def _intitule(ligne: str) -> Optional[str]:
     return None
 
 
+def _sans_coupes(passage: str) -> str:
+    """D'un seul tenant, sans la puce qui l'ouvre ni la virgule qui la suit : « les sous-⏎traitants », « - une assurance ; »."""
+    return re.sub(r"^[^\w«([]+", "", " ".join(re.sub(r"(?<=\w)-\n\s*(?=[a-zà-ÿ])", "-", passage).split())).rstrip(" ;,")
+
+
 class LecteurRc:
     """Un document lu une fois (texte plié ligne à ligne), interrogé pour chaque extrait."""
 
     def __init__(self, texte: Optional[str]):
+        self._texte = Texte(texte or "")
         self._lignes = (texte or "").splitlines()
         self._flux, self._debuts = "", []
         for ligne in self._lignes:
@@ -73,6 +88,54 @@ class LecteurRc:
             if trouve:
                 return trouve
         return None
+
+    def phrase(self, extrait: str, maximum: int) -> tuple[str, Optional[str]]:
+        """L'extrait jusqu'aux bouts de sa phrase, et ce que la colonne « Signature » du règlement en dit (« oui », « non », None).
+
+        L'analyse le copie court, et s'arrête où la ligne du PDF s'arrête (« elles doivent être accompagnées d'une »). Tel quel s'il
+        n'est pas retrouvé. Trop longue, la phrase commence à l'extrait, puis se coupe à un mot."""
+        mots = fond(extrait).split()
+        lu = re.search(r"\s+".join(map(re.escape, mots)), self._texte.plie) if mots else None
+        if lu is None:
+            return extrait, None
+        texte, debut, fin = self._texte, lu.start(), self._fin(lu.end())
+        signature, reponse = self._signature(lu.start(), lu.end())
+        fin = min(fin, reponse)
+        if texte.brut[debut].islower():
+            debut = debut_de_phrase(texte, debut, FIN_FORTE)
+        entiere = _sans_coupes(texte.brut[debut:fin])
+        return entiere if len(entiere) <= maximum else abreger(_sans_coupes(texte.brut[lu.start():fin]), maximum), signature
+
+    def _signature(self, debut: int, fin: int) -> tuple[Optional[str], int]:
+        """La réponse de la colonne « Signature » à la ligne du tableau qui porte ce passage, et où elle est écrite."""
+        rien = None, len(self._texte.brut)
+        au_dessus = self._texte.plie[:debut].split("\n")[:-1][-_LIGNES_DU_TABLEAU:]
+        for ligne in reversed(au_dessus):
+            if _intitule(ligne):
+                return rien
+            if _COLONNE_SIGNATURE.fullmatch(_blancs(ligne)):
+                break
+        else:
+            return rien
+        for ligne in self._texte.lignes(self._texte.brut.rfind("\n", 0, fin) + 1, _LIGNES_D_UNE_PIECE):
+            reponse = _REPONSE.search(ligne.plie)
+            if reponse:
+                return reponse[1], ligne.debut + reponse.start()
+            if not ligne.brut.strip() or _intitule(ligne.brut):
+                break
+        return rien
+
+    def _fin(self, apres: int) -> int:
+        """La fin de la phrase, sans passer à la ligne suivante d'un tableau ou d'une liste sans puces."""
+        texte = self._texte
+        fin = fin_de_phrase(texte, apres - 1)
+        for ligne in texte.lignes(texte.brut.rfind("\n", 0, apres) + 1, 8):
+            if ligne.fin >= fin:
+                return fin
+            suivante = texte.lignes(ligne.fin + 1, 1)[0].brut.lstrip()
+            if ligne.fin >= apres and not suit(ligne.brut, suivante, pleine=False):
+                return ligne.fin
+        return fin
 
 
 def article_avant(texte: Optional[str], extrait: Optional[str]) -> Optional[str]:

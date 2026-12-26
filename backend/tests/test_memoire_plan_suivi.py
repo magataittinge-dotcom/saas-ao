@@ -508,6 +508,23 @@ def test_un_materiel_decoche_partout_ne_part_ni_a_la_redaction_ni_au_dessin(clie
     assert "materiel_ecarte" not in variables and "materiel_ecarte" not in memoire.variables
 
 
+def test_une_personne_decochee_partout_n_est_pas_dessinee(client, db_session, test_org, monkeypatch):
+    from routers.memoire import _visuels_du_memoire
+    plan = pm.valider([{**p, "fiche": {**p["fiche"], "personnes": ["t1"]}} for p in pm.proposer([], [])])
+    _projet(db_session, test_org.id, plan=plan, avec_refs=False)
+    db_session.add_all([TeamMember(id=i, organization_id=test_org.id, name=nom, role="Maçon") for i, nom in (("t1", "Camille Martin"), ("t2", "Alix Petit"))])
+    db_session.commit()
+    assert "personnes_ecartees" not in _lancer_la_generation(client, monkeypatch, include_organigramme=True, chef_chantier_nom="Lou Bernard")["variables"]
+    db_session.expire_all()
+    memoire = db_session.query(MemoireTechnique).filter_by(lot="lot1").one()
+    assert memoire.variables["personnes_ecartees"] == ["t2"]
+    memoire.content_json = {"partie_a": {"organigramme": "Voici l'équipe."}, "partie_c": {"effectifs": "Nos ouvriers."}}
+    dessins = _visuels_du_memoire(db_session.get(Project, PID), memoire, db_session, None, images=False)
+    assert [d.nom for d in dessins] == ["organigramme", "moyens humains"]
+    for dessin in dessins:
+        assert "Camille Martin" in dessin.svg and "Lou Bernard" in dessin.svg and "Alix Petit" not in dessin.svg
+
+
 def test_le_job_passe_les_qualifications_de_l_organisation_et_d_elle_seule(client, db_session, test_org, monkeypatch):
     _projet(db_session, test_org.id)
     db_session.add_all([

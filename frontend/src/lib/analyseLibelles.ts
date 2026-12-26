@@ -51,7 +51,7 @@ export function phraseDocumentsAnalyses({ analyses, informations, autresLots }: 
   const parts: string[] = []
   if (informations > 0) parts.push(un ? 'c’est une pièce d’information (plan, diagnostic…)' : informations === 1 ? '1 est une pièce d’information (plan, diagnostic…)' : `${informations} sont des pièces d’information (plans, diagnostics…)`)
   if (autresLots > 0) parts.push(un ? 'il concerne un autre lot' : autresLots === 1 ? '1 concerne un autre lot' : `${autresLots} concernent d’autres lots`)
-  const debut = un ? 'L’autre document ne sert pas à ce lot' : `Les ${ecartes} autres documents ne servent pas à ce lot`
+  const debut = un ? 'L’autre document n’a pas été analysé pour ce lot' : `Les ${ecartes} autres documents n’ont pas été analysés pour ce lot`
   return { principale, detail: `${debut} : ${parts.join(' et ')}.` }
 }
 

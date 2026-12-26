@@ -61,10 +61,11 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
 
     th = Theme(couleur_dominante_logo(logo_image) if logo_image else ACCENT_PAR_DEFAUT)
 
+    from .organigramme import construire, personnes_du_chantier
+    equipe = personnes_du_chantier(cfg, team_members, variables)
     if variables.get("include_organigramme"):
         try:
-            from .organigramme import construire
-            _placer(construire(cfg, team_members, th), "organigramme", visuels, gardees)
+            _placer(construire(equipe, th), "organigramme", visuels, gardees)
         except Exception as exc:
             logger.warning("Organigramme omis : %s", type(exc).__name__)
 
@@ -85,7 +86,7 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     # Moyens humains (C.2) et matériels (C.3) : toujours, dès qu'il y a une donnée saisie
     try:
         from . import moyens
-        _placer(moyens.construire_humains(cfg, team_members, variables.get("nb_ouvriers"), th), "moyens humains", visuels, gardees)
+        _placer(moyens.construire_humains(equipe, variables.get("nb_ouvriers"), th), "moyens humains", visuels, gardees)
         corriges, ecartes = profile_overrides or {}, {MATERIEL: variables.get("materiel_ecarte") or ()}
         declares = [e for champ in (MATERIEL, VEHICULES)
                     for e in (elements(None, corriges[champ]) if champ in corriges else du_profil(champ, cfg, ecartes=ecartes.get(champ, ())))]

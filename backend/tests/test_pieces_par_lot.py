@@ -137,7 +137,7 @@ def test_chaque_lot_a_son_acte_d_engagement_et_son_tableau(client, ao):
         _deposer(client, dpgf, f"Prix {lot}.xlsx")
     for lot in ("lot1", "lot2"):
         _ouvrir(client, lot)
-        assert _zip(client)[0] == [f"02_Offre/AE_{lot}.xlsx", f"02_Offre/Prix_{lot}.xlsx"]
+        assert _zip(client)[0] == [f"02_Offre/01_AE_{lot}.xlsx", f"02_Offre/02_Prix_{lot}.xlsx"]
 
 
 def test_le_nom_du_fichier_dit_le_tableau(client):
@@ -161,6 +161,8 @@ def _plan(*trames, type_="dpgf", demande=True, lot="lot1", lots=("lot1",), lots_
     (["DPGF lot 1.pdf", "DPGF lot 1.xlsx"], ["DPGF lot 1.xlsx"]),                   # le même, en Excel et en PDF
     (["DPGF Lot 1.xls", "2026-12 DPGF Lot 01.pdf"], ["DPGF Lot 1.xls"]),
     (["DPGF.pdf", "DPGF lot 1 Gros œuvre.xlsx"], ["DPGF lot 1 Gros œuvre.xlsx"]),
+    (["CDPGF LOT 01 - VRD.xls", "DPGF LOT 01 - VRD.pdf"], ["CDPGF LOT 01 - VRD.xls"]),       # « CDPGF » : le cadre de la DPGF
+    (["Cadre DPGF lot 1.pdf", "CDPGF lot 1.xlsx"], ["CDPGF lot 1.xlsx"]),
     (["DPGF lot 1 bâtiment B.xlsx", "DPGF lot 1 bâtiment A.pdf", "DPGF lot 1 bâtiment B.pdf"],
      ["DPGF lot 1 bâtiment A.pdf", "DPGF lot 1 bâtiment B.xlsx"]),                  # deux bâtiments, deux tableaux
     (["DPGF lot 1 tranche 10.xlsx", "DPGF lot 1 tranche 2.xlsx"], ["DPGF lot 1 tranche 2.xlsx", "DPGF lot 1 tranche 10.xlsx"]),
@@ -358,7 +360,7 @@ def test_deux_tableaux_d_un_lot_gardent_chacun_leur_fichier(client, ao, test_org
     for _ in range(2):
         assert depots() == {"DPGF lot 1.xlsx": "Base.xlsx", "DPGF lot 1 option.xlsx": "Option.xlsx"}
         _refaire(ao, test_org)
-    assert _zip(client)[0] == ["02_Offre/Base.xlsx", "02_Offre/Option.xlsx"]
+    assert _zip(client)[0] == ["02_Offre/01_Base.xlsx", "02_Offre/02_Option.xlsx"]
 
 
 # ─── Un tableau de prix que le dossier ne demande pas ────────────────────────
@@ -381,7 +383,7 @@ def test_un_devis_libre_prend_sa_ligne_puis_s_en_va(client, ao, test_org, tmp_pa
     assert [p.name.split("_", 1)[1] for p in tmp_path.rglob("*.xlsx")] == ["Devis.xlsx"]
     _refaire(ao, test_org)
     assert [l["id"] for l in _lignes(client, DPGF)] == [ligne["id"]]
-    assert "02_Offre/Devis.xlsx" in _zip(client)[0]
+    assert "02_Offre/01_Devis.xlsx" in _zip(client)[0]
 
     assert client.delete(f"/api/projects/{AO}/documents/{ligne['completed_project_doc_id']}").status_code == 204
     assert _lignes(client, DPGF) == [] and not any("DPGF" in a for a in _zip(client)[1])

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { SOUS_TITRE_FICHE, SOUS_TITRE_FICHE_EXACT, sousTitreFiche } from '@/lib/fiche'
 import { siretASoumettre } from '@/components/entreprise/ChampSiret'
 import { libellePieces, piecesCherchees } from '@/routes/Vault'
-import { lectureCompteur, premierDuMois } from '@/routes/Billing'
+import { lectureCompteur } from '@/routes/Billing'
+import { premierDuMois } from '@/lib/dateParis'
 import { tauxBceDecimal } from '@/routes/Tools'
 import { POSTES_PAR_DEFAUT, intitulePoste } from '@/lib/entreprise/charges'
 import { INFORMATIONS } from '@/lib/entreprise/avancement'
@@ -87,6 +88,8 @@ test('Abonnement, unités utilisées : dit une fois, avec un bouton ; « unités
   assert.equal(lectureCompteur({ used: 3, limit: 30 }).mot, 'Disponible')
   assert.equal(premierDuMois('1 décembre'), '1er décembre')
   assert.equal(premierDuMois('11 décembre'), '11 décembre')
+  assert.equal(premierDuMois('du jeudi 1 juillet 2027 au 1 août 2027'), 'du jeudi 1er juillet 2027 au 1er août 2027')
+  assert.equal(premierDuMois('lot 1 maçonnerie, 1 marché'), 'lot 1 maçonnerie, 1 marché')
   const textes = textesAffiches('src/routes/Billing.tsx').map((x) => x.texte).join(' | ')
   assert.doesNotMatch(textes, /[Qq]uota/)
   const page = sansCommentaires(lire('src/routes/Billing.tsx'))

@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Plus } from 'lucide-react'
 import { api } from '@/services/api'
 import { espacesFr } from '@/lib/espacesFr'
 import { useAuthStore } from '@/stores/authStore'
-import { Bouton } from '@/components/ui/bouton'
 import { CaseACocher } from '@/components/ui/case'
-import { Champ, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
+import { Champ, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
 import type { PlanningLu } from '@/components/project/PlanningAcheteur'
 
 // ── Types (miroir de GET /memoire/preflight) ─────────────────────────────────
@@ -49,17 +47,11 @@ interface PreflightPayload {
   vault_documents: { id: string; file_name: string; category: string }[]
 }
 
-export interface GanttPhase {
-  nom: string
-  duree_semaines: number
-}
-
 export interface PreflightSelection {
   profile_overrides: Record<string, string> | null
   reference_ids: string[] | null
   update_profile: boolean
   include_organigramme: boolean
-  gantt_phases: GanttPhase[] | null
   annexe_document_ids: string[] | null
 }
 
@@ -91,6 +83,12 @@ export function usePreflight(projectId: string) {
     },
     staleTime: 30_000,
   })
+}
+
+/** Les travaux du lot lus dans le planning de l'acheteur ; `echec` : la demande n'a pas abouti, `relire` la relance. */
+export function usePhasesAcheteur(projectId: string) {
+  const { data, isError, refetch } = usePreflight(projectId)
+  return { phases: data?.planning_acheteur?.phases ?? [], echec: isError && !data, relire: refetch }
 }
 
 /** Durée annoncée de la rédaction : sans chiffre, elle dépend du modèle du jour et de la taille du dossier. */
@@ -127,7 +125,6 @@ export default function MemoirePreflight({ projectId, onChange }: Props) {
   const [refsChoisies, setRefsChoisies] = useState<Set<string> | null>(null)
   const [updateProfile, setUpdateProfile] = useState(false)
   const [includeOrganigramme, setIncludeOrganigramme] = useState(false)
-  const [ganttPhases, setGanttPhases] = useState<GanttPhase[]>([])
   const [checkedAnnexes, setCheckedAnnexes] = useState<Set<string>>(new Set())
 
   // Tant que rien n'est touché ici, ce que le serveur coche vaut : il suit le plan, même s'il finit de s'enregistrer pendant qu'on arrive.
@@ -136,16 +133,14 @@ export default function MemoirePreflight({ projectId, onChange }: Props) {
 
   // Remonte la sélection courante au parent (payload de génération).
   useEffect(() => {
-    const validPhases = ganttPhases.filter(p => p.nom.trim() && p.duree_semaines > 0)
     onChange({
       profile_overrides: Object.keys(overrides).length > 0 ? overrides : null,
       reference_ids: checkedRefs !== null ? Array.from(checkedRefs) : null,
       update_profile: updateProfile,
       include_organigramme: includeOrganigramme,
-      gantt_phases: validPhases.length > 0 ? validPhases : null,
       annexe_document_ids: checkedAnnexes.size > 0 ? Array.from(checkedAnnexes) : null,
     })
-  }, [overrides, checkedRefs, updateProfile, includeOrganigramme, ganttPhases, checkedAnnexes, onChange])
+  }, [overrides, checkedRefs, updateProfile, includeOrganigramme, checkedAnnexes, onChange])
 
   if (!data) return null
 
@@ -230,35 +225,6 @@ export default function MemoirePreflight({ projectId, onChange }: Props) {
           </ul>
         </section>
       )}
-
-      {/* ── Gantt du phasage (facultatif : phases saisies, jamais inventées) ── */}
-      <section className={SECTION}>
-        <div>
-          <h3 className={TITRE}>Planning prévisionnel (facultatif)</h3>
-          <p className="mt-1 text-xs text-fg-3">
-            Saisissez vos phases : un planning de Gantt sera inséré dans le mémoire. Sans phase, le mémoire n’en contient pas.
-          </p>
-        </div>
-        {ganttPhases.length > 0 && (
-          <ul className="space-y-2">
-            {ganttPhases.map((phase, i) => (
-              <li key={i} className="flex flex-wrap items-center gap-2">
-                <Champ className="min-w-0 flex-1 basis-48" aria-label={`Nom de la phase ${i + 1}`} placeholder="Nom de la phase"
-                  value={phase.nom}
-                  onChange={(e) => setGanttPhases(prev => prev.map((p, j) => j === i ? { ...p, nom: e.target.value } : p))} />
-                <ChampNombre className="w-32 shrink-0" aria-label={`Durée de la phase ${i + 1}, en semaines`} unite="sem." min={1}
-                  valeur={phase.duree_semaines || null}
-                  onChange={(n) => setGanttPhases(prev => prev.map((p, j) => j === i ? { ...p, duree_semaines: n == null ? 0 : Math.round(n) } : p))} />
-                <Bouton variante="discret" aria-label={`Retirer la phase ${i + 1}`}
-                  onClick={() => setGanttPhases(prev => prev.filter((_, j) => j !== i))}>Retirer</Bouton>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Bouton onClick={() => setGanttPhases(prev => [...prev, { nom: '', duree_semaines: 0 }])}>
-          <Plus aria-hidden /> Ajouter une phase
-        </Bouton>
-      </section>
 
       {/* ── Annexes du coffre-fort (jointes au dossier téléchargé) ── */}
       {data.vault_documents.length > 0 && (

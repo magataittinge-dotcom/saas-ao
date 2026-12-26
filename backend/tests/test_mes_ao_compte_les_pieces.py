@@ -50,7 +50,7 @@ def _formulaire(db, id_, type_, status, groupe="completer", rc=None, depose=True
 @pytest.mark.parametrize("cas", CAS, ids=lambda c: c["cas"])
 def test_la_regle_est_celle_de_l_ecran(cas):
     """Les mêmes cas sont lus par `frontend/tests/statuts-pieces.test.tsx`, qui y applique `statutPiece`."""
-    ligne = ChecklistItemResponse(id="l", project_id="p", details="Pièce", **{**LIGNE, **cas["ligne"]})
+    ligne = ChecklistItemResponse(id="l", project_id="p", **{"details": "Pièce", **LIGNE, **cas["ligne"]})
     assert {cle: getattr(ligne, cle) for cle in LUE} == {**LUE, **{c: v for c, v in cas["lue"].items() if c != "jointe"}}
     assert etat_de_la_piece(ligne, _jour(cas.get("fin")), _jour(cas.get("remise"))) == cas["code"]
 

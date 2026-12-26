@@ -7,18 +7,20 @@ Candidature checklist endpoints.
 * POST   /{project_id}/dpgf-upload                            — add a price table the dossier does not ask for
 * PUT    /{project_id}/checklist/{item_id}/link               — link an existing vault doc
                                                                 (source_kind='vault')
+* POST   /{project_id}/checklist                              — add a piece the dossier does not ask for
+* DELETE /{project_id}/checklist/{item_id}                    — remove such a piece
 * POST   /{project_id}/checklist/{item_id}/fiche              — make the « Mon entreprise » sheet that answers it, and link it
 """
 import asyncio
 import logging
 import uuid
 from pathlib import Path
-from typing import List, Optional
+from typing import Annotated, List, Literal, Optional
 
 from fastapi import (
     APIRouter, Depends, File, HTTPException, Request, UploadFile,
 )
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from database import get_db, rendre_connexion
@@ -29,10 +31,10 @@ from models.project import STATUTS_REMIS, TYPE_DPGF, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
-from services import fiches_jointes, fiches_rendu, formulaires_remplis, stockage
+from services import fiches_jointes, fiches_rendu, formulaires_remplis, pieces_ajoutees, stockage
 from services.audit_logger import log_action
 from services.checklist_builder import (
-    garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
+    garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot, statut_sans_depot,
 )
 from services.fiches_bordereau import preparer
 from services.file_storage import _safe_filename, nom_depose
@@ -163,7 +165,7 @@ async def upload_completed_template(
             detail="Cette pièce ne se remplit pas à partir d’un modèle du dossier : joignez-la depuis le coffre-fort.",
         )
 
-    reponse = await _recevoir_rempli(request, project_id, file, formulaires_remplis.type_de(item), item_id, user, db)
+    reponse = await _recevoir_rempli(request, project_id, file, item.document_type_required, item_id, user, db)
     if reponse is None:
         raise HTTPException(status_code=404, detail=_LIGNE_DISPARUE)
     return reponse
@@ -185,6 +187,54 @@ async def upload_filled_dpgf(
     if reponse is None:
         raise HTTPException(status_code=409, detail="Un tableau de prix est déjà déposé dans ce dossier. Rechargez la page pour le voir.")
     return reponse
+
+
+class PieceAjoutee(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    nom: Annotated[str, Field(min_length=1, max_length=pieces_ajoutees.NOM_MAX), AfterValidator(lambda v: " ".join(v.split()))]
+    dossier: Literal["candidature", "offre"]
+    origine: Literal["fichier", "coffre"]
+
+
+@router.post("/{project_id}/checklist", response_model=ChecklistItemResponse, status_code=201)
+@limiter.limit("30/minute")
+def ajouter_piece(
+    request: Request,
+    project_id: str,
+    body: PieceAjoutee,
+    lot: LotAffiche = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Une pièce que la liste ne demande pas : sa ligne reçoit ensuite son fichier, ou une pièce du coffre-fort, comme les autres."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    exiger_lot_ouvert(project, lot)
+    try:
+        ligne = pieces_ajoutees.ajouter(db, project, nom=body.nom, dossier=body.dossier, du_coffre=body.origine == "coffre")
+    except pieces_ajoutees.AjoutRefuse as refus:
+        raise HTTPException(status_code=409, detail=str(refus)) from None
+    log_action(db, user, "checklist.piece_ajoutee", target_type="checklist_item", target_id=ligne.id, extra={"project_id": project_id})
+    db.refresh(ligne)
+    return ligne
+
+
+@router.delete("/{project_id}/checklist/{item_id}", status_code=204)
+@limiter.limit("60/minute")
+def retirer_piece(
+    request: Request,
+    project_id: str,
+    item_id: str,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Retire de la liste une pièce que le client y a ajoutée, avec le fichier déposé pour elle."""
+    _get_project_or_404(project_id, user.organization_id, db)
+    retiree = pieces_ajoutees.retirer(db, project_id, item_id)
+    if retiree is None:
+        raise HTTPException(status_code=404, detail=_LIGNE_DISPARUE)
+    if not retiree:
+        raise HTTPException(status_code=409, detail="Le dossier demande cette pièce : si elle ne vous concerne pas, choisissez « Non concerné ».")
+    log_action(db, user, "checklist.piece_retiree", target_type="checklist_item", target_id=item_id, extra={"project_id": project_id})
 
 
 async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, type_: str, ligne_id: Optional[str],
@@ -432,7 +482,7 @@ def _revenir_aux_faits(item: ChecklistItem, project: Project, db: Session) -> No
     """La pièce est de nouveau concernée : elle reprend ce qui existe vraiment,
     pièce du coffre-fort (de l'org, non supprimée, jugée à la date du jour) ou trame déposée."""
     depose = item.completed_project_doc
-    item.status = statut_du_depot(depose) if depose is not None else "manquant"
+    item.status = statut_du_depot(depose) if depose is not None else statut_sans_depot(item)
     recaler_lignes_coffre([item], lire_le_coffre(db, project.organization_id), remis=project.status in STATUTS_REMIS)
 
 

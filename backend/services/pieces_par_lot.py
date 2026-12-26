@@ -1,4 +1,5 @@
-"""L'acte d'engagement et les tableaux de prix (DPGF, BPU, DQE) se remplissent lot par lot.
+"""L'acte d'engagement et les tableaux de prix (DPGF, BPU, DQE) se remplissent lot par lot ; le CCAP et le CCTP que le règlement demande
+avec l'offre sont ceux du dossier.
 
 Le règlement les demande une fois pour tous les lots. Ici, chaque lot en a sa ligne, avec la trame que l'acheteur a remise pour ce
 lot ; un lot à plusieurs tableaux (deux bâtiments, deux sous-lots) a une ligne par tableau. Une trame que le règlement ne cite pas
@@ -10,8 +11,10 @@ from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import PurePath
 
+from services.cahiers_acheteur import CAHIER, TYPES, a_signer, types_demandes
 from services.checklist_typology import PIECES, ChecklistLine
 from services.document_tagger import _normalize_lot_num, est_commune, get_documents_for_lot, mots_du_nom, rattache_au_lot
+from services.pieces_demandees import AU_CHOIX
 
 # Formulaire de la liste → type de la trame remise par l'acheteur (ProjectDocument.type).
 TRAMES = {
@@ -19,6 +22,7 @@ TRAMES = {
     "attestation_visite": "attestation_visite_template", "dpgf": "dpgf_template", "bpu": "bpu_template", "dqe": "dqe_template",
     "dc4": "dc4_template",
 }
+TYPES_SUIVIS = frozenset({*TRAMES.values(), *TYPES})        # une pièce de ces types change la liste
 _TABLEAUX = ("dpgf", "bpu", "dqe")
 _PAR_LOT = ("acte_engagement", *_TABLEAUX)
 _FORMATS = {".xlsx": 0, ".xlsm": 0, ".xls": 0, ".ods": 0, ".docx": 1, ".doc": 1, ".odt": 1, ".rtf": 1}     # du plus au moins facile à remplir
@@ -32,7 +36,9 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
     faites: set[str] = set()
     for ligne in lignes:
         type_ = ligne.canonical_type
-        if type_ not in _PAR_LOT:
+        if type_ == CAHIER:
+            rendues += _cahiers(ligne, get_documents_for_lot(trames.get(CAHIER, []), ligne.scope or lot_ouvert, lots_du_rc))
+        elif type_ not in _PAR_LOT:
             trame = _la_trame(_trames_du_lot(trames.get(type_, []), ligne.scope or lot_ouvert, lots_du_rc))
             rendues.append(replace(ligne, trame_id=trame.id if trame else None))
         elif type_ not in faites:
@@ -42,6 +48,18 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
         if type_ not in faites:
             rendues += _par_lot(type_, [], trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
     return rendues
+
+
+def _cahiers(ligne: ChecklistLine, du_lot: list) -> list[ChecklistLine]:
+    """Une ligne par fichier de l'acheteur : le CCTP commun et celui du lot. Le même en Word et en PDF : le PDF. Le dossier ne l'a pas à
+    part : l'acte d'engagement vaut acceptation, la pièce est au choix, sauf s'il doit être rendu signé."""
+    pieces = sorted((p for p in du_lot if p.type in types_demandes(ligne.label)), key=lambda p: (_format(p) == 2, p.file_name))
+    fichiers = sorted({_mots(p): p for p in pieces}.values(), key=lambda p: _naturel(p.file_name))
+    if not fichiers:
+        si = ligne.si or (None if a_signer(ligne.label, ligne.source_excerpt) else AU_CHOIX)
+        return [replace(ligne, group="fournir", canonical_type="autre", si=si)]
+    seul = len(fichiers) == 1
+    return [replace(ligne, trame_id=p.id, label=ligne.label if seul else f"{ligne.label} : {PurePath(p.file_name).stem}") for p in fichiers]
 
 
 def _par_lot(type_, lignes, trames, lots, lot_ouvert, lots_du_rc) -> list[ChecklistLine]:
@@ -106,7 +124,8 @@ def _format(trame) -> int:
 
 
 def _mots(trame) -> frozenset[str]:
-    mots = re.findall(r"[a-z]+|\d+", mots_du_nom(PurePath(trame.file_name).stem))
+    """« CDPGF » est le cadre de la DPGF : « CDPGF lot 1.xls » et « DPGF lot 1.pdf » sont le même tableau."""
+    mots = re.findall(r"[a-z]+|\d+", re.sub(r"\bc(?=(?:dpgf|bpu|dqe)\b)", "cadre ", mots_du_nom(PurePath(trame.file_name).stem)))
     return frozenset(m.lstrip("0") or "0" for m in mots) or frozenset([trame.file_name])
 
 

@@ -3,6 +3,7 @@
 // pures (Intl, aucune dépendance) ; `maintenant` est un instant, les jours se comptent sur le calendrier de Paris.
 // `lib/echeance.ts` (momentLimite, etatEcheance) s'appuie dessus ; les écrans affichent `limite` par jourSemaineParis,
 // heureCourteParis ou momentParis, jamais par les accesseurs locaux de Date (getHours, getDate…).
+import { premierDuMois } from './dateParis'
 import type { EcheanceSource } from './echeance'
 
 const FUSEAU = 'Europe/Paris'
@@ -77,5 +78,5 @@ const JOUR_SEMAINE = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, weekda
 
 /** « vendredi 10 avril » : le jour à Paris, avec son nom. */
 export function jourSemaineParis(instant: Date): string {
-  return JOUR_SEMAINE.format(instant)
+  return premierDuMois(JOUR_SEMAINE.format(instant))
 }

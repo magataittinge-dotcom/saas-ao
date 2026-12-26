@@ -65,9 +65,9 @@ function sourceEstLeRc(document: string | null | undefined): boolean {
 
 /** La phrase qui cite d'où vient la signature demandée (ou null quand rien n'est lu dans le RC). */
 export function phraseSourceSignature(
-  item: Pick<ChecklistItem, 'document_type_required' | 'signature_required' | 'source_document' | 'source_page' | 'source_article'>,
+  item: Pick<ChecklistItem, 'document_type_required' | 'signature_required' | 'signature_demandee' | 'source_document' | 'source_page' | 'source_article'>,
 ): string | null {
-  if (!item.signature_required || item.document_type_required === 'declaration_honneur') return null
+  if (!(item.signature_required || item.signature_demandee) || item.document_type_required === 'declaration_honneur') return null
   const source = libelleSourceRc(item)
   if (!source) return null
   // R19 : « le règlement de la consultation » seulement si le passage lu est dans le RC ; sinon le dossier (acte d'engagement, CCAP…).
@@ -93,20 +93,20 @@ export default function SignatureLigne({
       </div>
     )
   }
-  if (mention.kind === 'rien' || !onToggleSignature) return null
-  // « case » : le RC (ou la déclaration sur l'honneur) demande une signature
   const phrase = phraseSourceSignature(item)
+  if (mention.kind === 'case' ? !onToggleSignature : !phrase) return null
+  // « case » : le RC (ou la déclaration sur l'honneur) demande une signature ; la phrase seule, pour un tableau de prix, un pouvoir
   return (
     <div className="piece-signature">
       {/* La case du système (plus de case native) : toute la rangée est la cible, 44 px */}
-      <CaseACocher
+      {mention.kind === 'case' && onToggleSignature && <CaseACocher
         coche={item.signature_confirmed ?? false}
         onChange={onToggleSignature}
         libelle={<>
           Je confirme avoir signé ce document
           {!item.signature_confirmed && <span className="piece-note"> (demandé pour que la pièce soit prête)</span>}
         </>}
-      />
+      />}
       {phrase && (
         <p className="piece-note">
           {phrase}{' '}

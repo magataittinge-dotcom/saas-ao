@@ -178,9 +178,9 @@ def test_la_route_controle_les_fichiers_du_dossier(client, db_session, test_org,
     lignes = _propres(corps["lignes"])
     assert corps["nombre"] == len(lignes) and corps["limite_taille"]["octets"] == 1_000_000
     types = {(l["type"], (l["fichier"] or "").rsplit("/", 1)[-1]) for l in lignes}
-    assert ("a_completer", "Memoire_technique.pdf") in types or ("a_completer", "Memoire_technique.docx") in types
+    assert types & {("a_completer", "02_Memoire_technique.pdf"), ("a_completer", "02_Memoire_technique.docx")}
     assert ("a_completer", "01_DC2_rempli.docx") in types           # le nom du ZIP, nettoyé par l'export
-    assert ("taille", "AE.pdf") in types
+    assert ("taille", "01_AE.pdf") in types
     assert not any(l["type"] == "nom" for l in lignes)              # l'export nettoie déjà les noms
     taille = next(l for l in lignes if l["type"] == "taille")
     assert taille["source"]["type"] == "exigence" and taille["source"]["id"] == "p-b9-ex"

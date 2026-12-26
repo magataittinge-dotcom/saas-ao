@@ -47,6 +47,42 @@ def test_metiers_au_masculin_et_au_feminin(poste, attendu):
     assert org.classer_poste(poste) == attendu
 
 
+def _du_chantier(conducteur="", chef="", postes=EQUIPE, membres=None, **autres):
+    variables = {"conducteur_travaux_nom": conducteur, "chef_chantier_nom": chef, **autres}
+    return [(p["nom"], p["poste"], p["categorie"]) for p in org.personnes_du_chantier(_cfg(postes), membres, variables)]
+
+
+def test_ceux_que_le_memoire_nomme_prennent_la_place_du_profil():
+    """Le texte présentait Anna Morel en conduite de travaux ; le dessin, sous lui, Sophie Lemaire."""
+    dessines = _du_chantier("Anna  Morel", "Paul Durand")
+    assert dessines[:2] == [("Anna Morel", "Conduite de travaux", org.ENCADREMENT), ("Paul Durand", "Chef de chantier", org.CHANTIER)]
+    assert [nom for nom, *_ in dessines[2:]] == ["Julien Marchal", "Louis Perrin", "Marc Haddad", "Inès Carvalho"]
+    assert _du_chantier() == [(p["nom"], p["poste"], p["categorie"]) for p in org.personnes_depuis(_cfg(EQUIPE))]
+    # un seul des deux est nommé : l'autre fonction reste celle du profil
+    assert ("Sophie Lemaire", "Conductrice de travaux", org.ENCADREMENT) in _du_chantier(chef="Paul Durand")
+
+
+def test_deja_dans_l_equipe_chacun_y_garde_son_intitule_ou_prend_sa_fonction():
+    assert _du_chantier("sophie lemaire")[0] == ("Sophie Lemaire", "Conductrice de travaux", org.ENCADREMENT)
+    assert len(_du_chantier("sophie lemaire")) == len(EQUIPE) + 1
+    # celui qui mène d'ordinaire les chantiers conduit celui-ci : il n'en est plus le chef
+    assert _du_chantier("Karim Benali", "Louis Perrin")[:2] == [
+        ("Karim Benali", "Conduite de travaux", org.ENCADREMENT), ("Louis Perrin", "Chef de chantier", org.CHANTIER)]
+    assert _du_chantier("Paul Durand", "Paul Durand")[0] == ("Paul Durand", "Conduite de travaux, chef de chantier", org.CHANTIER)
+
+
+def test_le_dirigeant_qui_conduit_le_chantier_reste_en_tete():
+    dessines = _du_chantier("Julien Marchal")
+    assert dessines[0] == ("Julien Marchal", "Gérant, conduite de travaux", org.DIRECTION)
+    assert [nom for nom, *_ in dessines[1:]] == ["Karim Benali", "Louis Perrin", "Marc Haddad", "Inès Carvalho"]
+
+
+def test_la_qualification_donnee_pour_ce_chantier_l_accompagne():
+    variables = {"conducteur_travaux_nom": "Sophie Lemaire", "chef_chantier_nom": "Paul Durand", "chef_chantier_qualification": "12 ans d'expérience"}
+    par_nom = {p["nom"]: p["infos"] for p in org.personnes_du_chantier(_cfg(EQUIPE), None, variables)}
+    assert par_nom["Paul Durand"] == ["12 ans d'expérience"] and par_nom["Sophie Lemaire"] == ["Interlocutrice de la maîtrise d'œuvre"]
+
+
 def test_une_seule_source_pour_l_equipe_sans_doublon():
     membres = [
         SimpleNamespace(name="sophie lemaire", role="Conductrice de travaux", specialite=None,
@@ -184,7 +220,7 @@ def test_organigramme_en_A5_et_gabarit_retire():
                      "roles_missions": "Rôles de l'équipe."},
         "partie_c": {"effectifs": "Une équipe de six personnes."},
     }
-    visuel = org.construire(_cfg(EQUIPE), None, TH)
+    visuel = org.construire(org.personnes_depuis(_cfg(EQUIPE)), TH)
     assert visuel.section == ("partie_a", "organigramme")
     out = build_memoire_docx(contenu, "Projet X", "Entreprise Y", visuels=[visuel])
     paras = _paragraphes(out)
@@ -200,7 +236,7 @@ def test_organigramme_en_A5_et_gabarit_retire():
 
 def test_section_vide_avec_visuel_garde_son_titre_sans_instruction():
     from services.docx_exporter import build_memoire_docx
-    visuel = org.construire(_cfg(EQUIPE), None, TH)
+    visuel = org.construire(org.personnes_depuis(_cfg(EQUIPE)), TH)
     out = build_memoire_docx({"partie_a": {}}, "P", "E", visuels=[visuel])
     texte = " ".join(re.sub(r"<[^>]+>", "", p) for p in _paragraphes(out))
     assert "5. Organigramme" in texte and "svgBlip" in "".join(_paragraphes(out))
@@ -254,7 +290,7 @@ def test_texte_de_l_organigramme_present_dans_le_pdf():
     from services.pdf_export import docx_to_pdf
     from services.pdf_lecture import lire_pages
 
-    visuel = org.construire(_cfg(EQUIPE), None, TH)
+    visuel = org.construire(org.personnes_depuis(_cfg(EQUIPE)), TH)
     pdf = docx_to_pdf(build_memoire_docx({"partie_a": {"organigramme": "Texte."}}, "Projet X", "Entreprise Y",
                                          visuels=[visuel]))
     texte = " ".join(lire_pages(pdf))

@@ -17,12 +17,14 @@ export function estNonConcernee(item: Pick<ChecklistItem, 'status'>): boolean {
  * sur une ligne écartée, « Je suis concerné » reste visible pour reprendre la pièce.
  */
 export default function NonConcerneBouton({
-  item, piece, onNonConcerne, children,
+  item, piece, onNonConcerne, onRetirer, children,
 }: {
   item: Pick<ChecklistItem, 'status'>
   /** Le nom de la pièce, pour la lecture d'écran : plusieurs menus « … » se suivent. */
   piece: string
   onNonConcerne: (nonConcerne: boolean) => void
+  /** Une pièce que l'entreprise a ajoutée : elle se retire de la liste, elle ne s'écarte pas. */
+  onRetirer?: () => void
   /** Les autres gestes rares de la ligne (« Voir dans le dossier »…) : un menu à une seule entrée est un bouton caché. */
   children?: ReactNode
 }) {
@@ -32,7 +34,9 @@ export default function NonConcerneBouton({
   return (
     <MenuPoints libelle={`Autres actions pour ${piece}`}>
       {children}
-      <MenuElement onSelect={() => onNonConcerne(true)}>Non concerné pour cette pièce</MenuElement>
+      {onRetirer
+        ? <MenuElement onSelect={onRetirer}>Retirer de la liste</MenuElement>
+        : <MenuElement onSelect={() => onNonConcerne(true)}>Non concerné pour cette pièce</MenuElement>}
     </MenuPoints>
   )
 }

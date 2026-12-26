@@ -7,7 +7,7 @@ import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
 import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
 
-const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', semaines: 6, du_lot: true, source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
+const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', semaines: 6, du_lot: true, phases: [], source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
 const rediger = (planning_acheteur: PlanningLu | null, delai = '') => {
   const html = ecran(
     <FormulaireMemoire projectId="ao" variables={{ ...VARIABLES_VIDES, delai }} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
@@ -36,13 +36,13 @@ test('un planning qui ne nomme pas le lot ne propose pas son délai', () => {
 })
 
 test('un planning dessiné est nommé, à ouvrir avant d’indiquer le délai', () => {
-  const texte = rediger({ debut: null, fin: null, semaines: null, du_lot: false, source: { ...LU.source, excerpt: null } })
+  const texte = rediger({ debut: null, fin: null, semaines: null, du_lot: false, phases: [], source: { ...LU.source, excerpt: null } })
   assert.match(texte, /Aucune date relevée dans «\sPlanning\.pdf\s»\s: ouvrez-le avant d’indiquer votre délai\./)
   assert.match(texte, /Voir dans le dossier/)
 })
 
 test('sans planning au dossier, rien ne s’affiche', () => {
-  assert.doesNotMatch(rediger(null), /[Pp]lanning|Voir dans le dossier/)
+  assert.doesNotMatch(rediger(null), /[Pp]lanning de l’acheteur|Voir dans le dossier/)
 })
 
 test('une réponse du serveur en échec se dit, avec « Réessayer » : ce n’est pas « pas de planning »', () => {

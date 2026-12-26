@@ -10,7 +10,7 @@ import { DEPARTEMENTS } from './donnees/departements'
 import { EtatErreur } from '@/components/ui/etats'
 import { TitreSection } from '@/components/ui/page'
 import { useVeille } from '@/hooks/useVeille'
-import { heureParis, lireDate } from '@/lib/dateParis'
+import { heureParis, lireDate, premierDuMois } from '@/lib/dateParis'
 import { etapeElargir } from '@/lib/veille'
 
 const NOMS: Readonly<Record<string, string>> = Object.fromEntries(DEPARTEMENTS.map((d) => [d.code, d.nom]))
@@ -30,7 +30,7 @@ export function releveAncien(iso: string | null, maintenant: Date = new Date()):
   if (!iso) return null
   const d = new Date(iso)
   if (Number.isNaN(d.getTime()) || maintenant.getTime() - d.getTime() < 36 * 3600_000) return null
-  return JOUR_RELEVE.format(d).replace(/^1 /, '1er ')
+  return premierDuMois(JOUR_RELEVE.format(d))
 }
 
 export default function VeilleAccueil() {

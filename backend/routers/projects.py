@@ -38,7 +38,7 @@ from services.chrono import chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, LotAffiche, avancer, cle_du_lot, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
 from services.lots_cites import lots_cites
-from services.pieces_par_lot import TRAMES
+from services.pieces_par_lot import TYPES_SUIVIS
 from services.rangement_archive import Dossiers, lots_de, nommer
 from services.texte_libre import sans_controles
 from services.versions_pieces import Dossier, Piece
@@ -782,8 +782,8 @@ async def upload_project_document(
 
 
 async def _suivre_les_trames(db: Session, project_id: str, org_id: str, types: set[str]) -> None:
-    """Un tableau de prix ou un formulaire ajouté après l'analyse prend sa ligne dans la liste des pièces. `types` : ceux des ajoutées."""
-    if types & set(TRAMES.values()):
+    """Un tableau de prix, un formulaire ou un cahier ajouté après l'analyse prend sa ligne dans la liste des pièces. `types` : ceux des ajoutées."""
+    if types & TYPES_SUIVIS:
         await asyncio.to_thread(suivre_le_dossier, db, project_id, org_id)      # hors de la boucle : verrou de la liste
 
 
@@ -1200,7 +1200,7 @@ def _ranger_sous(db: Session, doc: ProjectDocument, type_: str) -> None:
     db.commit()
     if org_id and types & TYPES_QUI_DISENT_LES_LOTS:
         _invalidate_lots_cache(project_id, db)
-    if org_id and types & set(TRAMES.values()):
+    if org_id and types & TYPES_SUIVIS:
         suivre_le_dossier(db, project_id, org_id)
 
 

@@ -35,3 +35,11 @@ test('dossier entier : un acte d’engagement par lot, chacun dit le sien ; une 
   assert.match(html, />Lettre de candidature \(DC1\)</)
   assert.match(html, />Déclaration du candidat \(DC2\)</)
 })
+
+test('mémoire que le règlement veut signé : dit sous le mémoire, avec sa source', () => {
+  const ligne = { ...DC1, id: 'm', document_type_required: 'memoire_technique', status: 'non_applicable', document_group: 'synorix', source_document: 'RC.pdf', source_page: 8 }
+  const memoire = { memoire_info: { version: 1, pages: 12, sections_count: 9, generated_at: '2026-12-24T08:00:00Z' }, has_memoire: true }
+  const phrase = /Mémoire technique, version 1<[\s\S]*Le règlement de la consultation demande une signature\. Source\s: RC\.pdf, page 8</
+  assert.match(ecran([{ ...ligne, signature_demandee: true }], memoire), phrase)
+  assert.doesNotMatch(ecran([{ ...ligne, signature_demandee: false }], memoire), /demande une signature/)
+})

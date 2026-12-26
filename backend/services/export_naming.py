@@ -21,6 +21,7 @@ import unicodedata
 from typing import Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
+from services import mots_cles
 from services.lot_detector import lot_abrege
 from services.sans_accents import sans_accents
 
@@ -71,6 +72,41 @@ def nom_de_la_reponse(debut: str, marche: str, lot: Optional[str], lot_id: Optio
         return entier
     lot = nom_propre(lot_abrege(lot, lot_id or ""), 25) if lot else ""
     return assembler(nom_propre(marche, maximum - len(assembler("", lot)) - 1), lot)
+
+
+# Le nom court des pièces au libellé long, et les mots par lesquels un nom de fichier les dit sans reprendre leur libellé.
+_NOMS_COURTS = {
+    "dc1_template": "DC1", "dc2_template": "DC2", "dc4_template": "DC4", "dume": "DUME", "acte_engagement_template": "Acte d'engagement",
+    "dpgf_template": "DPGF", "bpu_template": "BPU", "dqe_template": "DQE", "attestation_travaux": "Références de travaux",
+    "chiffre_affaires": "Chiffre d'affaires", "pouvoir": "Pouvoir", "qualibat_rge": "Certificats de qualification",
+}
+_AUTREMENT_DITS = {
+    "dc1_template": ("dc1", "candidature"), "acte_engagement_template": ("ae", "attri1"), "dpgf_template": ("cdpgf", "prix", "devis"),
+    "bpu_template": ("bordereau", "prix", "devis"), "dqe_template": ("quantitatif", "prix", "devis"), "kbis": ("k bis", "registre"),
+    "fiscal": ("dgfip", "impot", "3666"), "rc_civile": ("rc", "civile"), "rib": ("iban", "bancaire"), "pouvoir": ("delegation", "habilitation"),
+    "attestation_travaux": ("chantier", "bonne execution"), "chiffre_affaires": ("ca", "bilan", "liasse"), "effectifs": ("personnel",),
+    "moyens_materiels": ("moyens",), "qualibat_rge": ("rge", "qualibat", "qualif"), "cibtp": ("conges",),
+    "cahier": ("cctp", "ccap", "ccp", "ccag"),
+}
+# Des mots que portent trop de pièces pour en désigner une.
+_VAGUES = frozenset("annexes assurance attestation attestations avec certificat certificats copie dans declaration derniers document documents entreprise "
+                    "exercices formulaire indication liste pieces pour professionnelle professionnels technique techniques travaux vous votre dont lot des les "
+                    "ses sur aux par une the ans".split())
+
+
+def nom_court(type_: Optional[str], libelle: Optional[str]) -> str:
+    """« DC1 », « RIB » ; sans nom court, le libellé de la ligne."""
+    return _NOMS_COURTS.get(type_ or "") or libelle or ""
+
+
+def nom_de_la_piece(type_: Optional[str], libelle: Optional[str], fichier: str) -> str:
+    """Le nom de ce fichier s'il dit quelle pièce c'est ; sinon celui de la pièce : « scan_0012 », joint pour le RIB, se remet « RIB ».
+    Un acheteur ouvre des dizaines de dossiers, et beaucoup de règlements demandent un nom qui identifie la pièce."""
+    piece = nom_court(type_, libelle)
+    # Sans mot qui la désigne (« Certificat »), le motif est vide et trouve toujours : le nom déposé reste.
+    mots = [m[:7] for m in re.findall(r"[a-z0-9]{3,}", _norm(f"{piece} {libelle or ''}")) if m not in _VAGUES]
+    dits = [*mots, *_AUTREMENT_DITS.get(type_ or "", ())]
+    return fichier if not piece or mots_cles.motif(dits).search(re.sub(r"[^a-z0-9]+", " ", _norm(fichier))) else piece
 
 
 def _sanitize_segment(value: str) -> str:

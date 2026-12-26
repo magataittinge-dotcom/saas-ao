@@ -1,6 +1,7 @@
 // Charge utile du POST /projects/:id/memoire/generate : une seule fonction, pour que l'écran de préparation
 // puisse changer d'ordre sans jamais changer ce qui part au serveur (couvert par memoire-ecran.test.tsx).
 import type { PreflightSelection } from '@/components/project/MemoirePreflight'
+import { phasesRangees, type PhaseTravaux } from '@/lib/planningTravaux'
 
 export interface VariablesMemoire {
   nb_ouvriers: string
@@ -13,6 +14,8 @@ export interface VariablesMemoire {
   particularites: string
   /** AAAA-MM-JJ : le jour où l'entreprise a visité le site ; vide, le mémoire ne dit pas qu'elle y est allée. */
   visite_le: string
+  /** Le planning des travaux ; vide, le mémoire n'en porte pas. */
+  gantt_phases: PhaseTravaux[]
 }
 
 export const VARIABLES_VIDES: VariablesMemoire = {
@@ -25,6 +28,7 @@ export const VARIABLES_VIDES: VariablesMemoire = {
   materiel_specifique: '',
   particularites: '',
   visite_le: '',
+  gantt_phases: [],
 }
 
 /** Les valeurs déjà données, relues du mémoire (le serveur les range avec lui à chaque rédaction réussie) : après un
@@ -32,8 +36,10 @@ export const VARIABLES_VIDES: VariablesMemoire = {
 export function variablesDuMemoire(rangees: Record<string, unknown> | null | undefined): VariablesMemoire {
   const v = { ...VARIABLES_VIDES }
   if (!rangees) return v
+  v.gantt_phases = phasesRangees(rangees.gantt_phases)
   for (const cle of Object.keys(v) as (keyof VariablesMemoire)[]) {
     const valeur = rangees[cle]
+    if (cle === 'gantt_phases') continue
     if (cle === 'nb_ouvriers' && typeof valeur === 'number' && Number.isFinite(valeur)) v[cle] = String(valeur)
     else if (cle !== 'nb_ouvriers' && typeof valeur === 'string') v[cle] = valeur
   }
@@ -55,7 +61,7 @@ export function corpsGeneration(variables: VariablesMemoire, preflight: Prefligh
     reference_ids: preflight.reference_ids || undefined,
     update_profile: preflight.update_profile || undefined,
     include_organigramme: preflight.include_organigramme || undefined,
-    gantt_phases: preflight.gantt_phases || undefined,
+    gantt_phases: variables.gantt_phases.length > 0 ? variables.gantt_phases : undefined,
     annexe_document_ids: preflight.annexe_document_ids || undefined,
   }
 }

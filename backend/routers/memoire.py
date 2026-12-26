@@ -24,7 +24,7 @@ from models.memoire_template import MemoireTemplate
 from models.qualification import Qualification
 from schemas.memoire import (
     MemoireGenerateRequest, MemoireUpdateRequest, MemoireResponse,
-    PassageRewriteRequest, EtatSectionRequest, InformationsRequest, MEMOIRE_MAX,
+    PassageRewriteRequest, EtatSectionRequest, InformationsRequest, PlanningRequest, MEMOIRE_MAX,
 )
 from routers.auth import get_auth_user
 from services import budget_ia, corps_metier, planning_acheteur
@@ -397,7 +397,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         "plan": plan, "limite": limite,
         "reference_ids": reference_ids,
         "references_du_plan": references_du_plan_alors if choix.references is None else choix.references,
-        "materiel_ecarte": choix.materiel_ecarte,
+        "materiel_ecarte": choix.materiel_ecarte, "personnes_ecartees": choix.personnes_ecartees,
         "organization": org, "memoire_config": memoire_cfg, "tous_les_docs": all_docs, "docs": docs,
         "references": refs, "qualifications": qualifications, "compliance_items": compliance_items,
         "reference_template_text": ref_template_text, "reglementaire_block": reglementaire_block,
@@ -636,6 +636,24 @@ def donner_des_informations(
     return {"informations": len(passages), "passages": passages.total()}
 
 
+@router.put("/{project_id}/memoire/planning")
+def definir_planning(
+    project_id: str,
+    payload: PlanningRequest,
+    lot: LotAffiche = None,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """Le planning des travaux d'un mémoire rédigé, posé, changé ou retiré sans IA : le Word et le PDF le dessinent."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    memoire = memoire_du_lot(db, project, lot, verrouille=True)
+    if not memoire:
+        raise HTTPException(status_code=404, detail="Mémoire introuvable")
+    memoire.variables = avec_le_planning(memoire.variables or {}, [p.model_dump(exclude_none=True) for p in payload.phases])
+    db.commit()
+    return {"phases": len(payload.phases)}
+
+
 @router.put("/{project_id}/memoire/sections/{part}/{cle}/etat")
 def definir_etat_section(
     project_id: str,
@@ -788,7 +806,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
     try:
         memoire = memoire_du_lot(db, db.get(Project, project_id), lot)
         stockees = dict(memoire.variables or {})
-        choisies, du_plan, _ecarte = (stockees.pop(cle_stockee, None) for cle_stockee in _STOCKEES)
+        choisies, du_plan, *_ecartes = (stockees.pop(cle_stockee, None) for cle_stockee in _STOCKEES)
         profile_overrides = memoire.profile_overrides or None
         ctx = _lire_contexte_generation(db, project_id, org_id, choisies, lot, du_plan)
         plan = plan_redige(memoire.content_json, ctx["plan"])        # celui qu'il a suivi, même si le dossier en a un autre depuis
@@ -820,7 +838,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
             contenu[CLE_ETATS] = etats
         else:
             contenu.pop(CLE_ETATS, None)
-        stockees = avec_les_reponses(stockees, memoire)
+        stockees = avec_le_planning(avec_les_reponses(stockees, memoire), (memoire.variables or {}).get("gantt_phases"))    # changé entre-temps
         memoire.content_json, _ = reporter(contenu, stockees.get(INFORMATIONS) or {})
         memoire.variables = _variables_stockees(stockees, ctx)      # le tableau des références du Word suit ce qui vient d'être écrit
         project.processing_status = "ready"
@@ -940,8 +958,14 @@ def _references_du_memoire(db, org_id, variables: dict):
 
 
 # Rangés avec le mémoire, jamais envoyés au générateur : les références choisies (le tableau du Word les reprend), celles que le plan
-# présentait alors (« Refaire » y lit ce qui a changé depuis), et le matériel décoché (le dessin des moyens ne le montre pas non plus).
-_STOCKEES = ("reference_ids", "references_du_plan", "materiel_ecarte")
+# présentait alors (« Refaire » y lit ce qui a changé depuis), le matériel et les personnes décochés (les dessins ne les montrent pas non plus).
+_STOCKEES = ("reference_ids", "references_du_plan", "materiel_ecarte", "personnes_ecartees")
+
+
+def avec_le_planning(variables: dict, phases: list | None) -> dict:
+    """Les variables d'un mémoire, avec ces phases de travaux ; sans clé quand il n'a pas de planning."""
+    reste = {cle: valeur for cle, valeur in variables.items() if cle != "gantt_phases"}
+    return {**reste, "gantt_phases": phases} if phases else reste
 
 
 def _variables_stockees(variables: dict, ctx: dict) -> dict:
@@ -949,7 +973,8 @@ def _variables_stockees(variables: dict, ctx: dict) -> dict:
     choisi = {cle: ctx[cle] for cle in _STOCKEES}
     if choisi["reference_ids"] is None:
         choisi["references_du_plan"] = None
-    choisi["materiel_ecarte"] = choisi["materiel_ecarte"] or None
+    for cle in ("materiel_ecarte", "personnes_ecartees"):
+        choisi[cle] = choisi[cle] or None
     return {**variables, **{cle: list(valeur) for cle, valeur in choisi.items() if valeur is not None}}
 
 

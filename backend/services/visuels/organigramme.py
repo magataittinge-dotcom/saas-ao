@@ -99,6 +99,34 @@ def personnes_depuis(cfg, team_members=None) -> list[dict]:
     return personnes
 
 
+_CONDUITE = re.compile(r"\b(?:conduct(?:eur|rice)|conduite) (?:de |des )?(?:travaux|chantiers?|operations?)\b")
+_CHEF = re.compile(r"\bchef(?:fe)? (?:de |des )?chantiers?\b")
+_MENENT = (("conducteur_travaux", "conduite de travaux", _CONDUITE), ("chef_chantier", "chef de chantier", _CHEF))
+
+
+def personnes_du_chantier(cfg, team_members, variables: dict) -> list[dict]:
+    """L'équipe que ce mémoire dessine : celle du profil, où ceux que l'étape « Rédiger » nomme pour conduire ce chantier prennent la place
+    des autres à la même fonction : le mémoire ne parle que d'eux. Sans les personnes que le plan montre et ne coche nulle part."""
+    ecartees = set(variables.get("personnes_ecartees") or ())
+    personnes = personnes_depuis(cfg, [m for m in team_members or [] if m.id not in ecartees])
+    menent: dict[str, dict] = {}
+    for cle, fonction, motif in _MENENT:
+        if nom := " ".join(str(variables.get(f"{cle}_nom") or "").split()):
+            qui = menent.setdefault(_norme(nom), {"nom": nom, "fonctions": [], "infos": []})
+            qui["fonctions"].append((fonction, motif))
+            qui["infos"] += [q for q in (str(variables.get(f"{cle}_qualification") or "").strip(),) if q]
+    pris = [motif for qui in menent.values() for _fonction, motif in qui["fonctions"]]
+    connus = {_norme(p["nom"]): p for p in personnes}
+    en_tete = []
+    for nom, qui in menent.items():
+        p = connus.get(nom) or {"nom": qui["nom"], "poste": "", "infos": [], "badges": [], "rattache_a": "", "categorie": ""}
+        dirige = p["categorie"] == DIRECTION
+        deja = [p["poste"]] if p["poste"] and (dirige or any(motif.search(_norme(p["poste"])) for _f, motif in qui["fonctions"])) else []
+        poste = ", ".join([*deja, *(f for f, motif in qui["fonctions"] if not any(motif.search(_norme(d)) for d in deja))])
+        en_tete.append({**p, "poste": poste[0].upper() + poste[1:], "infos": qui["infos"] or p["infos"], "categorie": DIRECTION if dirige else classer_poste(poste)})
+    return [*en_tete, *(p for p in personnes if _norme(p["nom"]) not in menent and not any(m.search(_norme(p["poste"])) for m in pris))]
+
+
 def organigramme_possible(cfg, team_members=None) -> bool:
     return len(personnes_depuis(cfg, team_members)) >= 2
 
@@ -270,8 +298,8 @@ def organigramme_svg(personnes: list[dict], th: Theme) -> tuple[str, str] | None
     return svg, alt
 
 
-def construire(cfg, team_members, th: Theme) -> Visuel | None:
-    res = organigramme_svg(personnes_depuis(cfg, team_members), th)
+def construire(personnes: list[dict], th: Theme) -> Visuel | None:
+    res = organigramme_svg(personnes, th)
     if not res:
         return None
     svg, alt = res

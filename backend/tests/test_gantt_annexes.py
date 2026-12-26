@@ -4,7 +4,7 @@ Tests BONUS Lot 5 — Gantt visuel + annexes du coffre-fort.
   • Gantt : phases+durées SAISIES au pre-flight → rendu SVG déterministe
     (aucune donnée inventée : 0 phase → pas de Gantt) inséré au DOCX.
   • Annexes : pièces du coffre sélectionnées au pre-flight → jointes au ZIP
-    d'export en section 3_ANNEXES (ownership org respecté).
+    d'export en section 03_Annexes (ownership org respecté).
 """
 import io
 import zipfile
@@ -130,7 +130,7 @@ def test_generate_stores_gantt_and_annexes(client, db_session, test_org, monkeyp
     assert memoire.variables["annexe_document_ids"] == ["doc-a", "doc-b"]
 
 
-# ─── ZIP : section 3_ANNEXES ─────────────────────────────────────────────────
+# ─── ZIP : section 03_Annexes ─────────────────────────────────────────────────
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
@@ -175,7 +175,7 @@ def test_zip_includes_selected_annexes(client, db_session, test_org, workspace):
     assert resp.status_code == 200, resp.text
     with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
         names = z.namelist()
-        assert any("/3_ANNEXES/" in n and "Qualibat_2026.pdf" in n for n in names)
+        assert any("/03_Annexes/" in n and "Qualibat_2026.pdf" in n for n in names)
         assert not any("Secret.pdf" in n for n in names)
 
 
@@ -188,4 +188,4 @@ def test_zip_no_annexes_section_when_none_selected(client, db_session, test_org,
 
     resp = client.get("/api/projects/proj-bonus4/export/zip")
     with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
-        assert not any("/3_ANNEXES/" in n for n in z.namelist())
+        assert not any("/03_Annexes/" in n for n in z.namelist())

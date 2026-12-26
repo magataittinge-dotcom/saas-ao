@@ -25,7 +25,7 @@ function TitrePartie({ children, gestes }: { children: ReactNode; gestes?: React
  * et « Refaire cette partie ».
  */
 export function DocumentView({
-  content, project, titre, docRef, onRefaire, refaireDesactive = false, etats, onEtat,
+  content, project, titre, docRef, onRefaire, refaireDesactive = false, etats, onEtat, apres,
 }: {
   content: MemoireContent
   project: Project
@@ -38,6 +38,8 @@ export function DocumentView({
   /** E3 — états « À refaire » choisis par le patron (absent = tout « Rédigée ») et le moyen de les changer. */
   etats?: EtatsSections
   onEtat?: (cible: { part: string; cle: string }, etat: EtatPartie) => void
+  /** Ce qui suit le texte d'une section (« partie_c.delai » → son planning). */
+  apres?: Partial<Record<string, ReactNode>>
 }) {
   // passée sous un titre long, la rangée part du bord de la colonne (elle en sortait de 12 px à gauche)
   const gestes = ({ part, cle, titre }: SectionMemoire) => (onEtat || onRefaire) && (
@@ -63,6 +65,7 @@ export function DocumentView({
             return (
               <div key={s.cle} id={`sec-${s.cle}`} className="mt-6 scroll-mt-24">
                 <LecteurMarkdown text={sansTitreRedit(texteDe(s) ?? '', c.lisible)} />
+                {apres?.[`${s.part}.${s.cle}`]}
               </div>
             )
           }
@@ -74,6 +77,7 @@ export function DocumentView({
                 {gestes(s)}
               </div>
               <LecteurMarkdown text={sansTitreRedit(texteDe(s) ?? '', s.titre, c.lisible)} />
+              {apres?.[`${s.part}.${s.cle}`]}
             </div>
           )
         })}

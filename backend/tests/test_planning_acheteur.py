@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from models.project import TEXTE_PROVISOIRE, Project, ProjectDocument
+from schemas.memoire import PlanningRequest
 from services.planning_acheteur import pour_le_lot, taches
 
 LOGICIEL = (
@@ -63,7 +64,8 @@ def test_ce_qui_n_est_pas_une_tache_ne_donne_pas_de_dates(ligne):
 
 def test_les_dates_du_lot_avec_la_ligne_qui_les_dit():
     lu = pour_le_lot([_piece(LOGICIEL)], "lot2", ["lot1", "lot2"])
-    assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "semaines": 6, "du_lot": True, "source": {
+    assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "semaines": 6, "du_lot": True,
+                  "phases": [{"nom": "LOT 02 - SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "source": {
         "document": "Planning.pdf", "page": None, "excerpt": "LOT 02 - SERRURERIE 30 jours Lun 10/05/27 Ven 18/06/27"}}
 
 
@@ -85,9 +87,38 @@ def test_le_planning_d_un_seul_lot_est_celui_de_ses_travaux():
     assert pour_le_lot([_piece(texte, lots=["info"])], "lot2", ["lot1", "lot2"])["du_lot"] is False
 
 
+def _phases(texte, lot="lot1", lots=("all",)):
+    lu = pour_le_lot([_piece(texte, lots=lots)], lot, ["lot1", "lot2"])
+    return [(p["nom"], p["debut_semaine"], p["duree_semaines"]) for p in lu["phases"]]
+
+
+def test_les_phases_du_lot_sont_les_taches_ecrites_sous_sa_ligne():
+    """Vu sur un vrai dossier : l'enchaînement des phases, qui se chevauchent, vaut 20 points et se ressaisissait à la main."""
+    assert _phases(LOGICIEL) == [("Phase 1 (base)", 1, 4), ("Enrobés", 8, 2)]
+    assert _phases(LOGICIEL, "lot2") == [("LOT 02 - SERRURERIE", 1, 6)]            # la réception, après ses dates, n'est pas à lui
+
+
+def test_un_lot_en_plusieurs_lignes_donne_chacune_et_une_semaine_commence_le_lundi():
+    texte = ("Lot 1 préparation 04/03/27 12/03/27\nLots 1 et 2 constat 04/03/27 05/03/27\nPiquetage 04/03/27 05/03/27\n"
+             "Lot 1 pose 08/03/27 26/03/27\nTerrassements 08/03/27 12/03/27\nRevêtements 15/03/27 26/03/27")
+    assert _phases(texte) == [("Lot 1 préparation", 1, 2), ("Terrassements", 2, 1), ("Revêtements", 3, 2)]
+
+
+def test_le_planning_d_un_seul_lot_donne_toutes_ses_taches():
+    assert _phases("Préparation 01/03/27 12/03/27\nPose 08/03/27 30/04/27", lots=["1"]) == [("Préparation", 1, 2), ("Pose", 2, 8)]
+    assert _phases("Préparation 01/03/27 12/03/27\nPose 08/03/27 30/04/27") == []       # l'ensemble des travaux n'est pas ceux du lot
+
+
+def test_des_phases_que_le_planning_du_memoire_accepte():
+    beaucoup = "Lot 1 travaux 01/03/27 31/12/27\n" + "\n".join(f"{'Tâche ' * 50}{i} 01/03/27 12/03/27" for i in range(60))
+    phases = pour_le_lot([_piece(beaucoup)], "lot1", ["lot1"])["phases"]
+    assert len(phases) == len(PlanningRequest(phases=phases).phases) == 50
+    assert _phases("Lot 1 travaux 01/03/27 28/02/33") == []                        # plus de cinq ans : aucun planning ne le dessine
+
+
 def test_un_planning_dessine_est_dit_sans_date():
     assert pour_le_lot([_piece(DESSINE), _piece("", nom="Scan.pdf")], "lot2") == {
-        "debut": None, "fin": None, "semaines": None, "du_lot": False, "source": {"document": "Planning.pdf", "page": None, "excerpt": None}}
+        "debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [], "source": {"document": "Planning.pdf", "page": None, "excerpt": None}}
 
 
 def test_celui_qui_nomme_le_lot_passe_avant_ceux_qui_ne_disent_que_l_ensemble():

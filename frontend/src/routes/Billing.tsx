@@ -64,9 +64,6 @@ function JaugeUnite({ libelle, compteur }: { libelle: string; compteur: Compteur
   )
 }
 
-/** « 1 décembre » → « 1er décembre » : le premier du mois s'écrit en ordinal. */
-export const premierDuMois = (jour: string): string => jour.replace(/^1 /, '1er ')
-
 /** Le jour, à l'écran : « 1er » avec son exposant (« 1ᵉʳ décembre »), les autres jours tels quels. */
 function Jour({ jour }: { jour: string }) {
   return jour.startsWith('1er ') ? <>1<sup>er</sup>{jour.slice(3)}</> : <>{jour}</>
@@ -254,7 +251,7 @@ export default function Billing() {
           const atteint = [q.analyses, q.memoires].some((c) => c.used >= c.limit)
           // Business est l'offre la plus haute (11/11/2026) : pas d'offre plus large à proposer, le quota se relève sur demande.
           const business = q.plan === 'business'
-          const retour = premierDuMois(jourLongParis(q.period_end))
+          const retour = jourLongParis(q.period_end)
           // Tout est utilisé : dit UNE fois (un mot, une icône, une phrase), avec le geste pour continuer.
           const plein = atteint && (
             <RangeeCarte className="flex-wrap justify-between gap-x-6 gap-y-3 py-4" data-unites-utilisees="">

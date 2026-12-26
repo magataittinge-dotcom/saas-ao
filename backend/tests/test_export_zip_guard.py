@@ -38,10 +38,10 @@ FORBIDDEN_FILENAME_MARKERS = ("_vierge", "_template", "_original")
 # C13a — le mémoire est en PDF (version dépôt) par défaut ; le DOCX ne
 # reste possible que si la conversion LibreOffice est indisponible.
 OFFRE_ALLOWED_PATTERNS = (
-    re.compile(r"^Memoire_technique\.(pdf|docx)$"),
-    re.compile(r"^DPGF_remplie.*\.(xlsx|xlsm|xls|ods|pdf)$", re.IGNORECASE),
-    re.compile(r"^AE_sign[eé].*\.(pdf|docx)$", re.IGNORECASE),
-    re.compile(r"^DC[12]_rempli.*\.(pdf|docx)$", re.IGNORECASE),
+    re.compile(r"^\d\d_Memoire_technique\.(pdf|docx)$"),
+    re.compile(r"^\d\d_DPGF_remplie.*\.(xlsx|xlsm|xls|ods|pdf)$", re.IGNORECASE),
+    re.compile(r"^\d\d_AE_sign[eé].*\.(pdf|docx)$", re.IGNORECASE),
+    re.compile(r"^\d\d_DC[12]_rempli.*\.(pdf|docx)$", re.IGNORECASE),
 )
 
 

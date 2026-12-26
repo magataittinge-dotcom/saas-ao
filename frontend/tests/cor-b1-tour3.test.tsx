@@ -49,7 +49,7 @@ test('Pièces à 390 px : la case du système garde son dessin, « Déposer » t
   assert.match(css, /\.page-ao button:not\(\.cible-libre, \[role='checkbox'\], \[role='radio'\], \[role='switch'\]\) \{ min-width: 44px; \}/)
   assert.match(css, /\):not\(\.cible-libre, \[role='checkbox'\], \[role='radio'\], \[role='switch'\]\) \{\s*min-height: 44px;/)
   const ligne = sansCommentaires(lire('src/components/project/LigneARemplir.tsx'))
-  assert.match(ligne, /\{depot \? 'Remplacer' : 'Déposer'\}/, 'un verbe ; le nom de la pièce est celui de la ligne')
+  assert.match(ligne, /\{remplace \? 'Remplacer' : 'Déposer'\}/, 'un verbe ; le nom de la pièce est celui de la ligne')
 })
 
 test('zone de dépôt : « Choisissez » au téléphone, « Glissez ici » à l’ordinateur ; les deux têtes de colonne partent de la même ligne', () => {

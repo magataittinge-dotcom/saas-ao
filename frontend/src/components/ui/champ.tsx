@@ -133,13 +133,15 @@ export const separerMilliers = (saisie: string): string => {
 }
 
 /**
- * Nombre : une saisie numérique alignée à droite, chiffres tabulaires, sans les flèches du navigateur ; `unite` à droite du champ.
+ * Nombre : une saisie numérique alignée à droite, chiffres tabulaires, sans les flèches du navigateur ; `unite` à droite du champ, `avant` à sa gauche.
  * `valeur` et `onChange` parlent en nombre (null = vide) ; la virgule française est admise.
  */
-export function ChampNombre({ valeur, onChange, unite, className, min, max, milliers, onFocus, onBlur, ...props }: Omit<React.ComponentProps<'input'>, 'value' | 'onChange' | 'type' | 'min' | 'max'> & {
+export function ChampNombre({ valeur, onChange, unite, avant, className, min, max, milliers, onFocus, onBlur, ...props }: Omit<React.ComponentProps<'input'>, 'value' | 'onChange' | 'type' | 'min' | 'max'> & {
   valeur: number | null | undefined
   onChange: (n: number | null) => void
   unite?: string
+  /** Un mot ou deux dans le champ, devant le nombre : « Début S ». */
+  avant?: string
   min?: number
   max?: number
   /** Un montant : hors saisie, les milliers sont séparés (« 250 000 ») ; pendant la saisie, le nombre reste tel qu'il est tapé. */
@@ -163,9 +165,10 @@ export function ChampNombre({ valeur, onChange, unite, className, min, max, mill
           if (Number.isFinite(n)) onChange(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n)))
           return undefined
         }}
-        className={cn(classeChamp, 'chiffres h-11 text-right', unite && 'pr-12')}
+        className={cn(classeChamp, 'chiffres h-11 text-right', unite && 'pr-12', avant && 'pl-16')}
         {...props}
       />
+      {avant && <span aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-fg-3">{avant}</span>}
       {unite && <span aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-fg-3">{unite}</span>}
     </span>
   )

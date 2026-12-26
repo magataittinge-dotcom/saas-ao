@@ -215,6 +215,7 @@ class ChoixDuPlan(NamedTuple):
     references: Optional[list[str]] = None      # celles qu'il présente ; None : la rédaction ne suit aucun plan
     partie_des_references: bool = False
     materiel_ecarte: Sequence[str] = ()         # montré par des fiches, coché par aucune
+    personnes_ecartees: Sequence[str] = ()      # de même
 
 
 def choix_du_plan(db: Session, project, lot: str) -> ChoixDuPlan:
@@ -226,4 +227,4 @@ def choix_du_plan(db: Session, project, lot: str) -> ChoixDuPlan:
     moyens = _moyens(db, project, lot)
     return ChoixDuPlan(plan_fiches.references_cochees(plan, moyens),
                        any(p["cle"] == plan_fiches.REFERENCES and not p.get("retiree") for p in plan),
-                       plan_fiches.materiel_ecarte(plan, moyens))
+                       plan_fiches.ecartes(plan, moyens, "materiel"), plan_fiches.ecartes(plan, moyens, "personnes"))

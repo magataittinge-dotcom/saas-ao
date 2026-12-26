@@ -7,7 +7,9 @@ import { useChecklist } from '@/hooks/useChecklist'
 import { useCompleteStep } from '@/hooks/useProject'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
 import CandidatureSectionTemplates from '@/components/project/CandidatureSectionTemplates'
+import PiecesAjoutees from '@/components/project/PiecesAjoutees'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
+import SignatureLigne from '@/components/project/SignatureLigne'
 import EquipeDossier from '@/components/project/EquipeDossier'
 import { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/project/BarreEtape'
 import { ListePieces } from '@/components/project/LignePiece'
@@ -24,7 +26,7 @@ import PanneauSource, { type SelectionSource } from '@/components/project/source
 import { echeanceAO } from '@/lib/echeance'
 import type { Project, ChecklistItem, Document } from '@/types'
 import { messageActualisation, type EtatActualisation } from '@/lib/actualisation'
-import { nomLot } from '@/lib/nomsPieces'
+import { estAjoutee, nomLot } from '@/lib/nomsPieces'
 import { relireAO, relireCoffre } from '@/lib/relireAO'
 import { uploadService } from '@/services/upload'
 
@@ -62,7 +64,7 @@ export default function StepVerification({ project }: Props) {
     const g: Record<'fournir' | 'completer' | 'synorix' | 'workflow', ChecklistItem[]> = {
       fournir: [], completer: [], synorix: [], workflow: [],
     }
-    for (const item of items) {
+    for (const item of items.filter((i) => !estAjoutee(i))) {
       const key = (item.document_group as keyof typeof g) in g ? (item.document_group as keyof typeof g) : 'fournir'
       g[key].push(item)
     }
@@ -71,6 +73,7 @@ export default function StepVerification({ project }: Props) {
 
   const vaultItems = groups.fournir
   const templateItems = groups.completer
+  const ajoutees = items.filter(estAjoutee)
 
   // « Prêt » : fait vérifié par le serveur (plan du ZIP), comme à l'Export. Les pièces
   // « Si concerné », « Facultatif » et « Pour l'attribution » ne sont pas à joindre maintenant.
@@ -117,7 +120,7 @@ export default function StepVerification({ project }: Props) {
   // la ligne. Si le rattachement échoue, il est déjà dans la liste du dialogue : il se choisit, sans second dépôt.
   const handleUploadNewVaultDoc = async (file: File) => {
     if (!pickerItem) return
-    const doc = await uploadService.uploadVaultDocument(file, pickerItem.document_type_required || 'autre')
+    const doc = await uploadService.uploadVaultDocument(file, estAjoutee(pickerItem) ? 'autre' : pickerItem.document_type_required || 'autre')
     void relireCoffre(queryClient)
     await handleLinkVaultDoc(doc)
   }
@@ -235,7 +238,9 @@ export default function StepVerification({ project }: Props) {
 
           <TableauxDePrix projectId={project.id} lignes={groups.workflow} echeance={echeance} onOpenSource={ouvrirSource} />
 
-          <SynorixJalonSection items={groups.synorix} />
+          <PiecesAjoutees projectId={project.id} lot={project.selected_lot ?? ''} items={ajoutees} echeance={echeance} onPickFromVault={setPickerItem} />
+
+          <SynorixJalonSection items={groups.synorix} onOpenSource={ouvrirSource} />
 
           {pickerItem && (
             <VaultPickerModal
@@ -256,14 +261,17 @@ export default function StepVerification({ project }: Props) {
 }
 
 // ── Rédigé avec Synorix (le mémoire technique) : rien à joindre ici ─
-function SynorixJalonSection({ items }: { items: ChecklistItem[] }) {
+function SynorixJalonSection({ items, onOpenSource }: { items: ChecklistItem[]; onOpenSource: (item: ChecklistItem) => void }) {
   if (items.length === 0) return null
   return (
     <SectionEtape titre="Rédigé avec Synorix" description="Ces pièces se préparent à l’étape Rédiger : rien à joindre ici.">
       <ListePieces>
         {items.map((i) => (
           <div key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 max-sm:px-4">
-            <span className="min-w-0 flex-1 basis-56 break-words font-semibold text-fg">{i.details ?? ''}</span>
+            <div className="min-w-0 flex-1 basis-56 break-words">
+              <span className="font-semibold text-fg">{i.details ?? ''}</span>
+              <SignatureLigne item={i} onOpenSource={onOpenSource} />
+            </div>
             {nomLot(i.lot) && <span className="text-sm text-fg-2">{nomLot(i.lot)}</span>}
             <span className="shrink-0 text-sm text-fg-2">À l’étape Rédiger</span>
           </div>
