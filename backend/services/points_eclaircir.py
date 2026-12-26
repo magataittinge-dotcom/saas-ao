@@ -148,6 +148,19 @@ def _sur_fait_connu(texte: str, faits: Optional[dict]) -> bool:
     )
 
 
+_POLITESSE = frozenset({"pourrie", "precise", "confirm", "dossier", "indique", "marche", "lorsque", "notamme"})
+
+
+def _mots(question: str) -> set[str]:
+    """Ce dont une question parle : ses mots de cinq lettres et plus, à leurs sept premières."""
+    return {mot[:7].rstrip("sx") for mot in re.findall(r"[a-z]{5,}", _plie(question))} - _POLITESSE
+
+
+def _deja_posee(question: str, extrait: Optional[str], propres: list[dict]) -> bool:
+    """La même phrase du dossier, lue dans deux morceaux du règlement, y fait naître deux fois la même question, en d'autres mots."""
+    return bool(extrait) and any(p["extrait"] and _plie(p["extrait"]) == _plie(extrait) and len(_mots(p["question"]) & _mots(question)) >= 3 for p in propres)
+
+
 def normaliser(bruts: object, *, maximum: int = MAX_POINTS, faits: Optional[dict] = None) -> list[dict]:
     """Liste propre, bornée et sans doublon ; une entrée invalide est écartée, jamais réparée à l'aveugle.
 
@@ -176,12 +189,12 @@ def normaliser(bruts: object, *, maximum: int = MAX_POINTS, faits: Optional[dict
             logger.info("points à éclaircir : une question sur un fait déjà lu a été écartée")
             continue
         cle = re.sub(r"\W+", " ", _plie(question)).strip()
-        if cle in vues:
+        extrait = _blancs(p.get("extrait"))[:MAX_EXTRAIT] or None
+        if cle in vues or _deja_posee(question, extrait, propres):
             continue
         vues.add(cle)
         page = p.get("source_page")
         document = _blancs(p.get("source_document"))[:160] or None
-        extrait = _blancs(p.get("extrait"))[:MAX_EXTRAIT] or None
         propres.append({
             "question": question[:MAX_QUESTION],
             "pourquoi": pourquoi[:MAX_POURQUOI] or None,
