@@ -397,7 +397,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
         "plan": plan, "limite": limite,
         "reference_ids": reference_ids,
         "references_du_plan": references_du_plan_alors if choix.references is None else choix.references,
-        "materiel_ecarte": choix.materiel_ecarte,
+        "materiel_ecarte": choix.materiel_ecarte, "personnes_ecartees": choix.personnes_ecartees,
         "organization": org, "memoire_config": memoire_cfg, "tous_les_docs": all_docs, "docs": docs,
         "references": refs, "qualifications": qualifications, "compliance_items": compliance_items,
         "reference_template_text": ref_template_text, "reglementaire_block": reglementaire_block,
@@ -806,7 +806,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
     try:
         memoire = memoire_du_lot(db, db.get(Project, project_id), lot)
         stockees = dict(memoire.variables or {})
-        choisies, du_plan, _ecarte = (stockees.pop(cle_stockee, None) for cle_stockee in _STOCKEES)
+        choisies, du_plan, *_ecartes = (stockees.pop(cle_stockee, None) for cle_stockee in _STOCKEES)
         profile_overrides = memoire.profile_overrides or None
         ctx = _lire_contexte_generation(db, project_id, org_id, choisies, lot, du_plan)
         plan = plan_redige(memoire.content_json, ctx["plan"])        # celui qu'il a suivi, même si le dossier en a un autre depuis
@@ -958,8 +958,8 @@ def _references_du_memoire(db, org_id, variables: dict):
 
 
 # Rangés avec le mémoire, jamais envoyés au générateur : les références choisies (le tableau du Word les reprend), celles que le plan
-# présentait alors (« Refaire » y lit ce qui a changé depuis), et le matériel décoché (le dessin des moyens ne le montre pas non plus).
-_STOCKEES = ("reference_ids", "references_du_plan", "materiel_ecarte")
+# présentait alors (« Refaire » y lit ce qui a changé depuis), le matériel et les personnes décochés (les dessins ne les montrent pas non plus).
+_STOCKEES = ("reference_ids", "references_du_plan", "materiel_ecarte", "personnes_ecartees")
 
 
 def avec_le_planning(variables: dict, phases: list | None) -> dict:
@@ -973,7 +973,8 @@ def _variables_stockees(variables: dict, ctx: dict) -> dict:
     choisi = {cle: ctx[cle] for cle in _STOCKEES}
     if choisi["reference_ids"] is None:
         choisi["references_du_plan"] = None
-    choisi["materiel_ecarte"] = choisi["materiel_ecarte"] or None
+    for cle in ("materiel_ecarte", "personnes_ecartees"):
+        choisi[cle] = choisi[cle] or None
     return {**variables, **{cle: list(valeur) for cle, valeur in choisi.items() if valeur is not None}}
 
 

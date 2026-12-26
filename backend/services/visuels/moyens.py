@@ -1,6 +1,6 @@
 """Moyens humains et matériels : synoptiques SVG, à partir des seules données saisies.
 
-- humains : les personnes du profil (postes clés + équipe), regroupées par poste, et le
+- humains : l'équipe du chantier (`organigramme.personnes_du_chantier`), regroupée par poste, et le
   nombre d'ouvriers dédiés saisi pour ce mémoire (`nb_ouvriers`, chefs d'équipe compris) ;
   le dirigeant n'entre jamais dans l'effectif, mais il figure sur la ligne « Encadrement »
   du synoptique ;
@@ -20,7 +20,7 @@ from ..moyens_declares import cle, nom_de, quantite_de
 
 from .couleurs import Theme
 from .modele import Visuel
-from .organigramme import DIRECTION, ENCADREMENT, _norme, personnes_depuis
+from .organigramme import DIRECTION, ENCADREMENT, _norme
 from .svg import LARGEUR_PORTRAIT, cercle, chemin, document_svg, pastille, r, t
 from .svg import ligne as filet
 from .texte import couper, largeur, nettoyer, tenir_sur_une_ligne
@@ -85,10 +85,10 @@ def en_tableau(items: list[dict], texte: str) -> bool:
 _CHEF_D_EQUIPE = re.compile(r"\bchef(?:fe)?s? d'equipe\b")
 
 
-def cartes_humaines(cfg, team_members, nb_ouvriers) -> list[dict]:
-    """[{role, nombre, noms}] : personnes du profil par poste + ouvriers dédiés saisis."""
+def cartes_humaines(personnes: list[dict], nb_ouvriers) -> list[dict]:
+    """[{role, nombre, noms}] : l'équipe par poste + ouvriers dédiés saisis."""
     par_poste: dict[str, dict] = {}
-    for p in personnes_depuis(cfg, team_members):
+    for p in personnes:
         if p["categorie"] == DIRECTION:
             continue
         cle = _norme(p["poste"]) or "?"
@@ -106,10 +106,9 @@ def cartes_humaines(cfg, team_members, nb_ouvriers) -> list[dict]:
     return cartes[:MAX_CARTES_HUMAINS]
 
 
-def encadrement(cfg, team_members) -> list[str]:
+def encadrement(personnes: list[dict]) -> list[str]:
     """« Nom (poste) » du dirigeant puis de l'encadrement : ligne d'affichage, jamais comptée
     dans l'effectif (les cartes de `cartes_humaines` ne contiennent pas le dirigeant)."""
-    personnes = personnes_depuis(cfg, team_members)
     rang = [p for cat in (DIRECTION, ENCADREMENT) for p in personnes if p["categorie"] == cat]
     return [f"{p['nom']} ({p['poste']})" if p["poste"] else p["nom"] for p in rang]
 
@@ -212,13 +211,12 @@ def synoptique_materiels(items: list[dict], th: Theme) -> tuple[str, str] | None
 
 # ── Visuels ─────────────────────────────────────────────────────────────────
 
-def construire_humains(cfg, team_members, nb_ouvriers, th: Theme) -> Visuel | None:
-    res = synoptique_humains(cartes_humaines(cfg, team_members, nb_ouvriers), th, encadrement(cfg, team_members))
+def construire_humains(personnes: list[dict], nb_ouvriers, th: Theme) -> Visuel | None:
+    res = synoptique_humains(cartes_humaines(personnes, nb_ouvriers), th, encadrement(personnes))
     if not res:
         return None
     svg, alt = res
-    return Visuel(("partie_c", "effectifs"), svg, alt,
-                  "Moyens humains — d'après le profil de l'entreprise", 17.0)
+    return Visuel(("partie_c", "effectifs"), svg, alt, "Moyens humains", 17.0)
 
 
 def construire_materiels(items: list[dict], th: Theme) -> Visuel | None:
@@ -227,5 +225,4 @@ def construire_materiels(items: list[dict], th: Theme) -> Visuel | None:
     if not res:
         return None
     svg, alt = res
-    return Visuel(("partie_c", "materiels"), svg, alt,
-                  "Moyens matériels — d'après le profil de l'entreprise et les précisions de ce mémoire", 17.0)
+    return Visuel(("partie_c", "materiels"), svg, alt, "Moyens matériels", 17.0)

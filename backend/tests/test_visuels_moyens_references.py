@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from docx import Document
 
-from services.visuels import largeur, moyens, references
+from services.visuels import largeur, moyens, organigramme as org, references
 from services.visuels.couleurs import Theme
 
 TH = Theme("#1E40AF")
@@ -150,20 +150,20 @@ POSTES = [
 
 
 def test_humains_par_poste_sans_le_dirigeant_et_ouvriers_saisis():
-    cartes = moyens.cartes_humaines(_cfg(postes=POSTES), None, 4)
+    cartes = moyens.cartes_humaines(org.personnes_depuis(_cfg(postes=POSTES)), 4)
     assert [(c["role"], c["nombre"]) for c in cartes] == [
         ("Conductrice de travaux", 1), ("Compagnon façadier", 2), ("Ouvriers dédiés au chantier", 4)]
     assert all("Julien Marchal" not in c["noms"] for c in cartes)
-    assert [c["role"] for c in moyens.cartes_humaines(_cfg(postes=POSTES), None, None)][-1] == "Compagnon façadier"
-    assert moyens.cartes_humaines(_cfg(), None, 0) == []
-    assert moyens.construire_humains(_cfg(), None, None, TH) is None
+    assert [c["role"] for c in moyens.cartes_humaines(org.personnes_depuis(_cfg(postes=POSTES)), None)][-1] == "Compagnon façadier"
+    assert moyens.cartes_humaines(org.personnes_depuis(_cfg()), 0) == []
+    assert moyens.construire_humains(org.personnes_depuis(_cfg()), None, TH) is None
 
 
 @pytest.mark.parametrize("poste, dit", [
     ("Chef d'équipe", True), ("Cheffe d’équipe façadière", True), ("Chefs d'equipe", True), ("Chef de chantier", False), ("Compagnon", False)])
 def test_un_chef_d_equipe_montre_a_part_est_dit_compris_dans_les_ouvriers(poste, dit):
     """« 1 chef d'équipe » à côté de « 4 ouvriers » se lisait cinq personnes ; le texte du mémoire en disait quatre."""
-    *_, ouvriers = moyens.cartes_humaines(_cfg(postes=[{"poste": poste, "nom": "Dominique Petit", "role": ""}]), None, 4)
+    *_, ouvriers = moyens.cartes_humaines(org.personnes_depuis(_cfg(postes=[{"poste": poste, "nom": "Dominique Petit", "role": ""}])), 4)
     assert (ouvriers["role"], ouvriers["nombre"]) == (f"Ouvriers dédiés au chantier{', chefs d' + chr(39) + 'équipe compris' if dit else ''}", 4)
 
 
@@ -185,7 +185,7 @@ def _verifier_texte_dans_cartes(svg):
 def test_synoptiques_texte_dans_leurs_cartes_et_conformes():
     from services.visuels import svg_conforme
     longue = [{"poste": "Chef d'équipe façadier spécialisé en isolation thermique par l'extérieur", "nom": "Marie-Hélène Dubois-Castellane", "role": ""}]
-    svg_h, alt_h = moyens.synoptique_humains(moyens.cartes_humaines(_cfg(postes=longue + POSTES), None, 12), TH)
+    svg_h, alt_h = moyens.synoptique_humains(moyens.cartes_humaines(org.personnes_depuis(_cfg(postes=longue + POSTES)), 12), TH)
     items = moyens.lignes_materiel("Échafaudage de pied multidirectionnel de 1 400 m² (location)\nNacelle\nCamion benne\n"
                                    "Base vie\nMalaxeur\nAspirateur classe M\nNettoyeur haute pression\nOutil quelconque")
     svg_m, alt_m = moyens.synoptique_materiels(items, TH)
@@ -317,8 +317,8 @@ def test_export_prend_les_references_choisies_de_son_organisation(db_session, te
 def test_la_selection_de_references_est_conservee_avec_le_memoire():
     from routers.memoire import _variables_stockees
     v = {"nb_ouvriers": 4}
-    assert _variables_stockees(v, {"reference_ids": ["r1"], "references_du_plan": ["r1", "r2"], "materiel_ecarte": ["Nacelle"]}) == {
-        "nb_ouvriers": 4, "reference_ids": ["r1"], "references_du_plan": ["r1", "r2"], "materiel_ecarte": ["Nacelle"]}
+    assert _variables_stockees(v, {"reference_ids": ["r1"], "references_du_plan": ["r1", "r2"], "materiel_ecarte": ["Nacelle"], "personnes_ecartees": ["m1"]}) == {
+        "nb_ouvriers": 4, "reference_ids": ["r1"], "references_du_plan": ["r1", "r2"], "materiel_ecarte": ["Nacelle"], "personnes_ecartees": ["m1"]}
     assert v == {"nb_ouvriers": 4}                     # l'original (envoyé au générateur) reste intact
-    assert _variables_stockees(v, {"reference_ids": [], "references_du_plan": None, "materiel_ecarte": ()}) == {"nb_ouvriers": 4, "reference_ids": []}
-    assert _variables_stockees(v, {"reference_ids": None, "references_du_plan": ["r1"], "materiel_ecarte": []}) == {"nb_ouvriers": 4}
+    assert _variables_stockees(v, {"reference_ids": [], "references_du_plan": None, "materiel_ecarte": (), "personnes_ecartees": ()}) == {"nb_ouvriers": 4, "reference_ids": []}
+    assert _variables_stockees(v, {"reference_ids": None, "references_du_plan": ["r1"], "materiel_ecarte": [], "personnes_ecartees": []}) == {"nb_ouvriers": 4}
