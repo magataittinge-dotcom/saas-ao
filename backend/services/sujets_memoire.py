@@ -62,7 +62,8 @@ _SUJETS = (
     _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b|\breemploi\b|\bbsd\b|\bproprete\b|\bbonne tenue\b|\bnettoyages?\b",
            "partie_b.dechets"),
     _sujet(r"\bnuisances?\b|\bbruits?\b|\bpoussieres?\b|\briverains?\b", "partie_b.environnement", jumelles="partie_c.mesures_environnementales"),
-    _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-", "partie_c.mesures_environnementales",
+    _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|"
+           r"\bflore\b|\bbiodiversite\b", "partie_c.mesures_environnementales",
            jumelles="partie_b.environnement", proches="partie_b.dechets"),
     _sujet(r"\bqualite\b(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
            "partie_b.qualite_ouvrages", proches="partie_a.engagement_qualitatif"),
@@ -86,10 +87,22 @@ _SUJETS = (
 )
 
 
+# « Méthodologie de votre entreprise pour gérer les déchets » parle des déchets : ce qui précède dit seulement la forme de la réponse.
+_POUR = re.compile(r"^(?:l'|la |les |une |des |notre |votre |vos )?(?:methodologies?|methodes?|demarches?|dispositions?|mesures?)"
+                   r"(?: (?:de|du|votre|notre|la|l'entreprise|entreprise|candidat|titulaire|soumissionnaire|mises?|en|place|oeuvre|retenues?|proposees?|"
+                   r"prevues?|envisagees?|employees?|prises?|adoptees?|suivies?|par|le|specifiques?|particulieres?|concretes?))*"
+                   r" (?:pour|afin de|visant a) (?=\w+(?:er|ir|re)\b)")
+
+
 def sujets(titre: str) -> list[Sujet]:
     """De quoi parle une rubrique, dans l'ordre où son titre le dit ; vide quand aucune partie du modèle n'en traite. « Effectifs et
     moyens humains » : un seul sujet, le plus large."""
     plie = " ".join(_sans_accents(titre).split())
+    pour = _POUR.match(plie)
+    return pour and _dits(plie[pour.end():]) or _dits(plie)
+
+
+def _dits(plie: str) -> list[Sujet]:
     trouves = sorted((m.start(m.lastindex or 0), i) for i, s in enumerate(_SUJETS) if (m := s.mots.search(plie)))
     dits: dict[str, Sujet] = {}
     for _position, i in trouves:

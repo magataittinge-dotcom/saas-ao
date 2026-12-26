@@ -51,6 +51,12 @@ def _gardees(plan):
     ("Gestion des déchets", ["partie_b.dechets"]),
     ("Coordination inter-entreprises", ["partie_b.interlocuteur"]),
     ("Bonne tenue et propreté du chantier", ["partie_b.dechets"]),
+    # ce que l'acheteur veut savoir est après « pour »
+    ("Méthodologie de votre entreprise pour gérer les déchets", ["partie_b.dechets"]),
+    ("Dispositions mises en place pour limiter la pollution des sols", ["partie_c.mesures_environnementales"]),
+    ("Mesures prises pour protéger la faune", ["partie_c.mesures_environnementales"]),
+    ("Méthodologie retenue pour atteindre les objectifs", ["partie_c.methodologie"]),                 # rien de plus précis après
+    ("Méthodologie d'exécution des travaux pour tenir les délais", ["partie_c.methodologie", "partie_c.delai"]),
     ("Un dispositif de suivi connecté du chantier", []),
     ("Analyse des contraintes et difficultés du site occupé", []),
     ("Variantes", []),
@@ -62,6 +68,24 @@ def test_de_quoi_parle_une_rubrique(titre, cles):
 def test_deux_mots_pour_un_meme_sujet_gardent_le_plus_large():
     for titre in ("Effectifs et moyens humains", "Moyens humains et effectifs"):
         assert [s.gardees for s in sujets(titre)] == [("partie_a.organigramme", "partie_a.roles_missions", "partie_c.effectifs")]
+
+
+def test_de_deux_chapitres_sur_un_sujet_celui_qui_en_parle_le_mieux_le_prend():
+    """Vu : la partie « Traitement des déchets » allait à « La propreté du chantier », qui vient d'abord, et « Gérer les déchets » n'avait
+    ni ses consignes ni ses fiches."""
+    texte = ("1- La propreté du chantier et les accès\n2- L'information des riverains\n3- Méthodologie de votre entreprise pour limiter les nuisances\n"
+             "4- Méthodologie de votre entreprise pour gérer les déchets\n5- Planning\n")
+    gardees = dict(_gardees(pc.proposer([], _listes(texte, cadre=True))))
+    assert [cle for cle, _titre in gardees["Méthodologie de votre entreprise pour gérer les déchets"]] == ["partie_b.dechets"]
+    assert [cle for cle, _titre in gardees["Méthodologie de votre entreprise pour limiter les nuisances"]] == ["partie_b.environnement"]
+    [(cle, _titre)] = gardees["La propreté du chantier et les accès"]
+    assert ".ajout_" in cle
+
+
+def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
+    texte = "1. Moyens humains\n2. Encadrement et personnel\n3. Planning\n"
+    gardees = dict(_gardees(pc.proposer([], _listes(texte, cadre=True))))
+    assert "partie_c.effectifs" in [cle for cle, _titre in gardees["Moyens humains"]]
 
 
 # ── Titres ────────────────────────────────────────────────────────────────────

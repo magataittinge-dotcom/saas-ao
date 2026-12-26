@@ -184,11 +184,12 @@ class _Rangement:
             if any(c.titre == titre for c in self.chapitres):
                 titre = p["libelle"]
             self.chapitres.append(_Chapitre(p["id"], titre, sujets(p["libelle"]), sous.get(p["id"], [])))
-        # Le sujet d'un chapitre lui revient : la sous-rubrique « Analyse du planning » d'un autre ne le prend pas.
+        # Le sujet d'un chapitre lui revient : la sous-rubrique « Analyse du planning » d'un autre ne le prend pas. De deux chapitres, à celui
+        # qui en parle le mieux : les déchets à « Gérer les déchets », pas à « La propreté du chantier » qui le précède.
         self.reservees: dict[str, _Chapitre] = {}
-        for c in self.chapitres:
-            for s in c.sujets:
-                self.reservees.setdefault(s.principale, c)
+        for cle in {s.principale for c in self.chapitres for s in c.sujets}:
+            self.reservees[cle] = max((c for c in self.chapitres if any(s.principale == cle for s in c.sujets)), key=lambda c: (
+                len((mots := _racines(c.titre)) & _racines(self.libres[cle])), bool(mots & _THEMES[cle])))
 
     def _prendre(self, c: _Chapitre, cles: tuple[str, ...], titre: str | None = None, attendue: str | None = None,
                  debut: bool = False) -> bool:
