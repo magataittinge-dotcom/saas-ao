@@ -12,7 +12,7 @@ import { SqueletteListe } from '@/components/project/SqueletteListe'
 import { METIERS } from '@/lib/entreprise/metiers'
 import { metiersDuLot } from '@/lib/lotsMetiers'
 import { piecesDuDossierEntier, repartirDocuments } from '@/lib/analyseLibelles'
-import { avecLotsSuivis, lotRetenu, lotsOuvrables, phraseOccupe } from '@/lib/lotsSuivis'
+import { avecLotsSuivis, lotRetenu, lotsARelancer, lotsOuvrables, phraseOccupe } from '@/lib/lotsSuivis'
 import { libelleBoutonLire, phraseCoutLots } from '@/lib/coutLecture'
 import ConfirmationLecture from '@/components/project/LectureLots'
 import LigneCoutLots from '@/components/project/LigneCoutLots'
@@ -357,7 +357,8 @@ export default function StepLotSelection({ project }: Props) {
   }
   const lots: (LotOption & { _manual?: boolean })[] =
     lotsInitialized || etatLots?.etat === 'trouves' ? avecLotsSuivis(lotsDeLaListe, project) : lotsDeLaListe
-  const selectedIds = choix ?? choixParDefaut(lotRetenu(project), lots.length)
+  const arretes = lotsARelancer(project)
+  const selectedIds = choix ?? (arretes.length > 0 ? new Set(arretes) : choixParDefaut(lotRetenu(project), lots.length))
   // Un seul choix, déjà commencé : il se rouvre sans être relu ni décompter d'unité (rapport E2E-2 : l'Export d'un second lot lu
   // n'était atteignable qu'en le relisant). Le relire reste possible.
   const ouverture = useOuvrirLot(project)
