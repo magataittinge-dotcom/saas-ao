@@ -8,6 +8,7 @@
 // sont rapportés tels que le RC les pondère.
 
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
+import { premierDuMois } from '@/lib/dateParis'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
 import { pourcent } from '@/lib/utils'
@@ -95,7 +96,7 @@ export function dateLongue(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!m) return iso
   const jour = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  return `${JOURS[jour.getDay()]} ${Number(m[3])} ${MOIS[Number(m[2]) - 1]} ${m[1]}`
+  return premierDuMois(`${JOURS[jour.getDay()]} ${Number(m[3])} ${MOIS[Number(m[2]) - 1]} ${m[1]}`)
 }
 
 /** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre ; un additif qui l'a changée est nommé. */

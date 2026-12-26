@@ -5,7 +5,7 @@
  * les routes dans backend/routers/users.py.
  */
 import axios from 'axios'
-import { lireDate } from './dateParis'
+import { lireDate, premierDuMois } from './dateParis'
 
 /** Réponse de GET /users/me/suppression : ce que le dialogue annonce avant de confirmer. */
 export interface ApercuSuppression {
@@ -25,8 +25,7 @@ export interface ApercuSuppression {
 export function dateSuppression(valeur: string | null | undefined): string {
   const d = lireDate(valeur)
   if (!d) return ''
-  return new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' })
-    .format(d)
+  return premierDuMois(new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' }).format(d))
     .replace(/\s/g, ' ')
 }
 

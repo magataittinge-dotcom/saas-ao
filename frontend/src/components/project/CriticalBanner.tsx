@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, HelpCircle } from 'lucide-react'
+import { premierDuMois } from '@/lib/dateParis'
 import { api } from '@/services/api'
 import type { CritereJugement, SourceFait, VisiteLue } from '@/types'
 
@@ -32,7 +33,7 @@ interface Props {
 function formatFr(iso: string): string {
   const d = new Date(iso)
   if (isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+  return premierDuMois(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))
 }
 
 function SourceLink({ source, onOpen }: { source: SourceFait | null; onOpen: (s: SourceFait) => void }) {

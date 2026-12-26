@@ -15,7 +15,7 @@ const refus = (status: number, detail: unknown) => new AxiosError('Request faile
 
 test('date du serveur (UTC sans fuseau) lue en heure de Paris, avec l’année', () => {
   assert.equal(dateSuppression('2030-03-14T10:00:00'), '14\u00a0mars\u00a02030')
-  assert.equal(dateSuppression('2030-03-31T23:30:00'), '1\u00a0avril\u00a02030')       // déjà le 1er à Paris
+  assert.equal(dateSuppression('2030-03-31T23:30:00'), '1er\u00a0avril\u00a02030')       // déjà le 1er à Paris
   assert.equal(dateSuppression(null), '')
 })
 

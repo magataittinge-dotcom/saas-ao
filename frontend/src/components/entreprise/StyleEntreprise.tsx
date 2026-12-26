@@ -10,6 +10,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { Champ } from '@/components/ui/champ'
 import { Dialogue } from '@/components/ui/dialogue'
 import { Message } from '@/components/ui/message'
+import { premierDuMois } from '@/lib/dateParis'
 import { SqueletteLignes } from '@/components/ui/squelette'
 
 /** Le style lu dans un ancien mémoire (backend/services/ai/fonctions_c.valider_style). */
@@ -38,7 +39,7 @@ const LIGNES: { cle: keyof Pick<StyleLu, 'ton' | 'personne' | 'longueur_phrases'
 function dateFr(iso: string | null): string | null {
   if (!iso) return null
   const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`)
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' })
+  return Number.isNaN(d.getTime()) ? null : premierDuMois(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' }))
 }
 
 /** Ce que la carte montre (rendu seul dans les tests) : le style lu, ou la phrase qui dit ce que la lecture fera. */

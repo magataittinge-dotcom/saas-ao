@@ -17,6 +17,10 @@ export function lireDate(valeur: string | Date | null | undefined): Date | null 
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** « 1 juillet » s'écrit « 1er juillet » : le premier du mois est un ordinal, et la mise en forme du navigateur ne le sait pas. */
+export const premierDuMois = (jour: string): string =>
+  jour.replace(/(^|\s)1(\s)(?=(?:janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc))/g, '$11er$2')
+
 const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
 
 function partiesParis(d: Date, options: Intl.DateTimeFormatOptions): Record<string, string> {
@@ -29,14 +33,14 @@ export function jourCourtParis(valeur: string | Date | null | undefined): string
   const d = lireDate(valeur)
   if (!d) return ''
   const p = partiesParis(d, { day: 'numeric', month: 'numeric' })
-  return `${Number(p.day)} ${MOIS_COURTS[Number(p.month) - 1]}`
+  return premierDuMois(`${Number(p.day)} ${MOIS_COURTS[Number(p.month) - 1]}`)
 }
 
 /** « 4 novembre » (à l'heure de Paris) ; chaîne vide si la date est illisible. */
 export function jourLongParis(valeur: string | Date | null | undefined): string {
   const d = lireDate(valeur)
   if (!d) return ''
-  return new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, day: 'numeric', month: 'long' }).format(d)
+  return premierDuMois(new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, day: 'numeric', month: 'long' }).format(d))
 }
 
 /** « 14:05 » (à l'heure de Paris) ; chaîne vide si la date est illisible. */
@@ -50,6 +54,6 @@ export function heureParis(valeur: string | Date | null | undefined): string {
 export function dateDuJourParis(valeur: string | Date = new Date()): string {
   const d = lireDate(valeur)
   if (!d) return ''
-  const t = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d)
+  const t = premierDuMois(new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d))
   return t.charAt(0).toLocaleUpperCase('fr-FR') + t.slice(1)
 }
