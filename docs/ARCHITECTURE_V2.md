@@ -1066,7 +1066,7 @@ Every Anthropic SDK call wraps in `asyncio.to_thread` — even though the SDK ex
 
 Lancements d'une même entreprise : verrou de l'organisation (`quota.advisory_org_lock`), puis ligne de l'AO, toujours dans cet ordre.
 
-**Exécuteur nommé et borné (R-04).** Par défaut, asyncio prend `min(32, cpu + 4)` fils (6 sur les 2 vCPU du KVM 2, 5 sur 1 vCPU), partagés par tous les `to_thread` (appels courts à l'IA, copies vers le coffre, aperçus PDF). `services/executeur.py` pose au démarrage de l'API (`lifespan=cycle_de_vie`, `main.py`) un `ThreadPoolExecutor` de `SYNORIX_FILS_TO_THREAD` fils (16 par défaut, borné à 64). Les longs travaux (analyse, mémoire, « Refaire ») tournent, eux, dans un fil démon détaché de la requête (`threading.Thread`, `routers/analysis.py`, `routers/memoire.py`).
+**Exécuteur nommé et borné (R-04).** Par défaut, asyncio prend `min(32, cpu + 4)` fils (6 sur les 2 vCPU du KVM 2, 5 sur 1 vCPU), partagés par tous les `to_thread` (appels courts à l'IA, copies vers le coffre, aperçus PDF). `services/executeur.py` pose au démarrage de l'API (`lifespan=cycle_de_vie`, `main.py`) un `ThreadPoolExecutor` de `SYNORIX_FILS_TO_THREAD` fils (16 par défaut, borné à 64). Il y monte aussi les routes et sort le code chargé du ramasse-miettes : chacun des deux figeait l'API 0,2 à 0,6 s, à la première demande et de temps en temps ensuite. Les longs travaux (analyse, mémoire, « Refaire ») tournent, eux, dans un fil démon détaché de la requête (`threading.Thread`, `routers/analysis.py`, `routers/memoire.py`).
 
 ### 8.7 Bundle size (frontend)
 

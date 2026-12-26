@@ -8,6 +8,7 @@ le réseau ou un processus PDFium, pas le CPU : `SYNORIX_FILS_TO_THREAD` (16 par
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -40,8 +41,24 @@ def installer(loop: asyncio.AbstractEventLoop | None = None) -> ThreadPoolExecut
     return pool
 
 
+def preparer_les_routes(app) -> None:
+    """FastAPI ne monte ses routes qu'à la première recherche : 0,5 s de silence pour les premiers clients d'un redémarrage."""
+    for route in app.routes:
+        route.matches({"type": "http", "method": "GET", "path": "/", "root_path": "", "headers": []})
+
+
+def figer_le_code_charge() -> None:
+    """Le ramasse-miettes de Python repassait de temps en temps sur les 390 000 objets du code chargé au démarrage : 0,2 s
+    à chaque fois (0,6 s sur un serveur occupé) pendant lesquelles l'API entière ne répond à personne. Ils vivent autant que
+    l'API : il ne les regarde plus (`gc.freeze`, https://docs.python.org/3/library/gc.html#gc.freeze)."""
+    gc.collect()
+    gc.freeze()
+
+
 @asynccontextmanager
-async def cycle_de_vie(_app):
-    """`lifespan` de l'application : l'exécuteur est posé avant la première requête."""
+async def cycle_de_vie(app):
+    """`lifespan` de l'application : l'exécuteur est posé, les routes montées et le code chargé figé avant la première requête."""
     installer()
+    preparer_les_routes(app)
+    figer_le_code_charge()
     yield

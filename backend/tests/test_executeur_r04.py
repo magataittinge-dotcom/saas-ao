@@ -3,6 +3,7 @@
 aperçus PDF. Au démarrage, l'API pose un exécuteur nommé et borné (`SYNORIX_FILS_TO_THREAD`, 16 par défaut : ces fils
 attendent le réseau ou un processus PDFium, pas le CPU). Aucun appel réel."""
 import asyncio
+import gc
 import os
 import time
 
@@ -63,6 +64,19 @@ def test_l_executeur_pose_est_nomme_et_de_la_bonne_taille(monkeypatch):
     assert nom.startswith("synorix-to-thread")
 
 
+def test_le_ramasse_miettes_ne_repasse_plus_sur_le_code_charge():
+    """0,2 s de silence de toute l'API à chaque passage complet, mesuré sur les 390 000 objets de l'application."""
+    from fastapi.testclient import TestClient
+    from main import app
+    gc.unfreeze()
+    try:
+        with TestClient(app):
+            figes, regardes = gc.get_freeze_count(), len(gc.get_objects())
+        assert figes > 100_000 and regardes < figes / 10
+    finally:
+        gc.unfreeze()
+
+
 def test_l_api_le_pose_au_demarrage():
     """Le cycle de vie de l'application (uvicorn, TestClient en contexte) installe l'exécuteur."""
     from fastapi.testclient import TestClient
@@ -81,3 +95,18 @@ def test_l_api_le_pose_au_demarrage():
     finally:
         executeur.installer = reel
     assert vus == [executeur.taille()]
+
+
+def test_les_routes_sont_montees_avant_la_premiere_demande():
+    """Dans un interpréteur neuf : ici, un autre test a déjà pu les monter."""
+    import subprocess
+    import sys
+    code = ("import conftest, time\nfrom fastapi.testclient import TestClient\nfrom main import app\nfrom fastapi import routing\n"
+            "vues = []\nreel = routing._populate_api_route_state\n"
+            "routing._populate_api_route_state = lambda *a, **k: (vues.append(1), reel(*a, **k))[1]\n"
+            "with TestClient(app) as client:\n    avant = len(vues)\n    assert client.get('/api/projects').status_code == 401\n"
+            "    print('montees', avant, len(vues) - avant)\n")
+    sortie = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=90)
+    assert sortie.returncode == 0, sortie.stderr[-1500:]
+    avant, apres = map(int, sortie.stdout.strip().splitlines()[-1].split()[1:])
+    assert avant > 90 and apres == 0

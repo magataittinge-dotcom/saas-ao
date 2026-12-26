@@ -38,6 +38,7 @@ from routers.auth import get_auth_user, get_auth_user_short
 from services import base_occupee, dpgf_checker
 from services.ai import api_preflight
 from services.document_processor import DocumentProcessor
+from services.executeur import figer_le_code_charge, preparer_les_routes
 
 PID, AUTRE = "ao-deux-fois", "ao-voisin"
 ATTENTE_IA = 0.5          # durée de la vérification du service d'IA simulée (en vrai : un appel réseau, 15 s au plus)
@@ -50,6 +51,14 @@ def _moteur(url):
     reglages = build_engine_kwargs(url)
     reglages["connect_args"] = {"options": reglages["connect_args"]["options"] + " -c statement_timeout=6000"}
     return create_engine(url, **reglages)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def comme_au_demarrage():
+    """L'application est appelée ici sans son cycle de vie : sans ces gestes, le montage des routes et un passage du
+    ramasse-miettes comptent comme un silence."""
+    preparer_les_routes(app)
+    figer_le_code_charge()
 
 
 @pytest.fixture
