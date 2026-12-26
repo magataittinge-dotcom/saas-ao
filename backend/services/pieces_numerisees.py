@@ -8,13 +8,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from models.project import TYPE_CADRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES
+from models.project import TYPE_CADRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, TYPES_SANS_TEXTE
 from services import extraction_processus, ocr_local, titre_de_piece
 from services.accords import enumerer
 from services.document_processor import SANS_TEXTE
 from services.pdf_lecture import PEU_DE_TEXTE
 from services.pdfium_processus import TravailPdfiumEchoue
 from services.piece_scannee import NUMERISE
+from services.tableur_formules import que_des_formules
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,13 @@ def reconnue(avertissement: Optional[str]) -> bool:
 def a_relire(type_: str, avertissement: Optional[str]) -> bool:
     """Le client vient de dire ce qu'est cette pièce : son texte, pas ou pas entièrement lu, peut l'être maintenant."""
     return type_ in TYPES_RECONNUS and avertissement is not None
+
+
+def a_dire(type_: str, avertissement: str) -> bool:
+    """Le client y perd quelque chose. Ni un plan sans texte, ni les calculs d'un tableau de prix vierge : ils attendent ses prix."""
+    if type_ in TYPES_SANS_TEXTE:
+        return avertissement != SANS_TEXTE and not avertissement.startswith(_ILLISIBLE_EN_PARTIE)
+    return type_ not in TYPES_GRILLES_DE_PRIX or not que_des_formules(avertissement)
 
 
 def _presque_vide(page: str) -> bool:
