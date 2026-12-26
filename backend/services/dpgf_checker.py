@@ -412,26 +412,34 @@ def _genre(textes: List[str], a_une_unite: bool) -> Optional[str]:
     return None
 
 
+_ADDITIONS = range(3)
+
+
 class _Sommes:
     """Les montants, additionnés de bloc en bloc : un total affiché est juste s'il est la somme de blocs qui finissent, ou commencent, à sa
-    ligne, ou s'il reprend un total déjà affiché (récapitulatif). Deux additions : les lignes seules, et tout ce qui porte un montant (un
-    forfait sans unité, une option), parce que rien ne dit si l'acheteur le compte."""
+    ligne, ou s'il reprend un total déjà affiché (récapitulatif). Trois additions, parce que rien ne dit ce que l'acheteur compte : les
+    lignes sans les options, toutes les lignes, et tout ce qui porte un montant. Un titre en porte un aussi : un forfait sans unité, ou le
+    total des lignes écrites sous lui."""
 
     def __init__(self) -> None:
         self._lignes = 0
-        self._seules = self._tout = 0.0
-        self._bornes: List[Tuple[float, float, int]] = [(0.0, 0.0, 0)]
+        self._seules = self._comprises = self._tout = 0.0
+        self._bornes: List[Tuple[float, float, float, int]] = [self._ici()]
         self._precedente = ""
         self._totaux: List[_Total] = []
         self._taxes = self._remise = self._libre = self._muet = False
         self._apres_remise: Optional[float] = None
 
+    def _ici(self) -> Tuple[float, float, float, int]:
+        return self._seules, self._comprises, self._tout, self._lignes
+
     def _borner(self) -> None:
-        self._bornes.append((self._seules, self._tout, self._lignes))
+        self._bornes.append(self._ici())
 
     def ligne(self, montant: float, option: bool) -> None:
         self._lignes += 1
         self._tout += montant
+        self._comprises += montant
         self._seules += 0.0 if option else montant
         self._taxes, self._precedente = False, "ligne"
 
@@ -454,7 +462,7 @@ class _Sommes:
         elif self._remise:
             self._apres_remise = affiche
         else:
-            if self._bornes[-1] != (self._seules, self._tout, self._lignes):
+            if self._bornes[-1] != self._ici():
                 self._borner()
             self._totaux.append(_Total(numero, affiche, len(self._bornes) - 1, option))
         self._precedente = genre
@@ -469,14 +477,14 @@ class _Sommes:
         deja: List[float] = []
         for t in self._totaux[:_TOTAUX]:
             ici = self._bornes[t.borne]
-            avant = [ici[k] - b[k] for b in self._bornes[max(0, t.borne - _TOTAUX):t.borne] + self._bornes[:1] for k in (0, 1)]
-            apres = [b[k] - ici[k] for b in self._bornes[t.borne + 1:t.borne + 1 + _TOTAUX] if b[2] > ici[2] for k in (0, 1)]
+            avant = [ici[k] - b[k] for b in self._bornes[max(0, t.borne - _TOTAUX):t.borne] + self._bornes[:1] for k in _ADDITIONS]
+            apres = [b[k] - ici[k] for b in self._bornes[t.borne + 1:t.borne + 1 + _TOTAUX] if b[-1] > ici[-1] for k in _ADDITIONS]
             justes = any(abs(t.montant - s) <= marge for s in (*avant, *apres, *deja)) or (t.option and not t.montant)
             if not justes:
                 proche = min(avant, key=lambda s: abs(t.montant - s)) if t.montant else ici[0]
                 faux.append(f"{'Le' if word else f'Ligne {t.numero} : le'} total affiché ({_euros(t.montant)}) n'est pas la somme de ses lignes ({_euros(proche)})")
             deja.append(t.montant)
-            if ici[2] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in (0, 1)):
+            if ici[-1] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in _ADDITIONS):
                 total = t.montant                               # il additionne tout le tableau
         if self._remise:
             total = self._apres_remise
