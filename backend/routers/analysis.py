@@ -36,7 +36,7 @@ from services.document_tagger import (
 from services.critical_fields import cle_lot
 from services.dpgf_ouvrages import texte_ouvrages_du_lot
 from services.echeance import du_dossier, echeance_de, en_clair, meme_remise, suivre_la_remise
-from services import activite_ao, additifs, borne_analyse, pipeline_tracker, quota
+from services import activite_ao, additifs, ancres_projet, borne_analyse, pipeline_tracker, quota
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
@@ -548,10 +548,8 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
         propre = cible is not None and any(
             _normalize_lot_num(str(t)) == cible for t in (d.related_lots or []) if t not in ("all", "info"))
         rangs[d.file_name] = 0 if propre else 1
-        if d.file_url and d.file_name.lower().endswith(".pdf"):
-            p = UPLOADS_ROOT / d.file_url.removeprefix("/uploads/")
-            if p.exists():
-                paths[d.file_name] = str(p)
+        if d.file_name.lower().endswith(".pdf") and (chemin := ancres_projet.chemin_pdf(d)):
+            paths[d.file_name] = str(chemin)
     return texts, paths, rangs
 
 
@@ -1120,8 +1118,7 @@ def _finalize_analysis(
     try:
         pipeline_tracker.update_step_progress(
             project_id, 0.95, detail="Positionnement des sources dans le DCE…")
-        from services.ancres_projet import calculer_et_stocker
-        calculer_et_stocker(db, project_id)
+        ancres_projet.calculer_et_stocker(db, project_id)
     except Exception:
         logger.warning("Ancres des sources non calculées (non bloquant)", exc_info=True)
         db.rollback()
