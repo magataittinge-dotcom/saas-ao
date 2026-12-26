@@ -32,7 +32,8 @@ PARTIES = tuple(MODELE)
 
 _MOTS_VIDES = frozenset(
     "des les aux par pour sur avec dans une qui que ses son sans leur leurs ainsi afin vis visant "
-    "prise prises pris cette ces est sont ete etre mis".split()
+    "prise prises pris cette ces est sont ete etre mis "
+    "volet volets aspect aspects".split()                  # « volet environnemental », « volet social » : le mot commun ne les rapproche pas
 )
 
 # Mots d'usage courant : ils ne désignent aucune partie à eux seuls.
