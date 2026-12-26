@@ -9,9 +9,10 @@ from typing import Optional
 
 from services.ai.dtu_autorises import lot_cible, rattache_article
 from services.document_tagger import rattache_au_lot
-from services.lots_cites import en_tete
+from services.lots_cites import en_tete, lots_cites
 
 # « lot 1 : Maçonnerie / Gros œuvre », « Lot 1 (Maçonnerie) » : le nom écrit après le numéro.
+_LOT = re.compile(r"\blots?\b", re.IGNORECASE)
 _ENTRE_LOTS = re.compile(r"\s*(?:;|\n|,(?=\s*lots?\b))\s*", re.IGNORECASE)
 _NOM_DU_LOT = re.compile(r"\blots? ?(?:n ?[°o]? ?)?\d{1,2}[a-z]? ?[:(–—-] ?(?P<nom>[^.;:()\n]{3,80})", re.IGNORECASE)
 
@@ -25,6 +26,19 @@ def part_du_lot(valeur: str, lot: Optional[str], lots_detectes: Optional[Iterabl
     if not siennes:
         return valeur
     return siennes[0].split(":", 1)[1].strip() if len(siennes) == 1 and en_tete(siennes[0]) and ":" in siennes[0] else " ; ".join(siennes)
+
+
+def question_du_lot(lot: Optional[str], lots_detectes: Optional[Iterable]) -> Callable[[str], bool]:
+    """Une question à l'acheteur qui ne nomme qu'un autre lot (« pour le lot 8, les deux qualifications… ») ne regarde pas celui-ci. Celle
+    qui en nomme plusieurs séparément (« au lot 1 ou au lot 2 ? ») cherche une limite de prestations : elle reste."""
+    cible = lot_cible(lot, None, lots_detectes) if lot and lot != "all" else None
+    lots_du_rc = [l.get("id") for l in lots_detectes or [] if isinstance(l, dict)]
+
+    def regarde(question: str) -> bool:
+        cites = lots_cites(question) if cible is not None and len(_LOT.findall(question)) == 1 else []
+        return not cites or any(rattache_au_lot(cite, cible.numero, lots_du_rc) for cite in cites)
+
+    return regarde
 
 
 def du_lot(lot: Optional[str], lots_detectes: Optional[Iterable]) -> Callable[[Optional[str], Optional[str]], bool]:

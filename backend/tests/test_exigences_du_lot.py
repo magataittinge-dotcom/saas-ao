@@ -12,7 +12,7 @@ from models.compliance_item import ComplianceItem
 from models.notification import Notification
 from models.project import Project
 from services.exigences import exigences_pour_memoire
-from services.exigences_du_lot import du_lot
+from services.exigences_du_lot import du_lot, question_du_lot
 from services.lots_cites import EnTete, en_tete
 from tests.test_dossier_modifie import AO, REGLEMENT, _analyser, _exigences, _remplacer, ao, ia  # noqa: F401
 
@@ -33,6 +33,17 @@ Article 14 : Tous les lots : fournir l'attestation d'assurance décennale"""
     ("Hors lot 2 : x", ["2"], True)])
 def test_les_lots_qu_une_exigence_nomme_d_abord(phrase, lots, sauf):
     assert en_tete(phrase) == EnTete(lots, sauf)
+
+
+@pytest.mark.parametrize("question,lot,reste", [
+    ("Pourriez-vous préciser, pour le lot 4, si les deux qualifications sont exigées ?", "lot1", False),
+    ("Pourriez-vous préciser, pour le lot 4, si les deux qualifications sont exigées ?", "lot4", True),
+    ("Pourriez-vous préciser, pour le lot 4, si les deux qualifications sont exigées ?", None, True),
+    ("Pour les lots 2 et 3, le délai est-il le même ?", "lot1", False), ("Pour les lots 2 et 3, le délai est-il le même ?", "lot3", True),
+    ("Le piquetage est-il au lot 1 ou au lot 2 ?", "lot5", True), ("Le lot 3 alimente-t-il les autres lots ?", "lot1", True),
+    ("Le délai vaut-il pour tous les lots ?", "lot1", True), ("Quel est le délai d'exécution ?", "lot1", True)])
+def test_une_question_qui_ne_vise_qu_un_autre_lot(question, lot, reste):
+    assert question_du_lot(lot, NEUF)(question) is reste
 
 
 @pytest.mark.parametrize("phrase", [
