@@ -492,11 +492,15 @@ def test_une_lecture_d_archive_qui_tombe_libere_l_ao_et_ses_pieces(db_session, t
 @pytest.mark.parametrize("en_fond, a_la_fois", [(lecture_pieces.lire_en_fond, ["a0", "b0"]), (lecture_pieces.convertir_en_fond, ["a0"])])
 def test_attendre_son_tour_ne_tient_aucun_fil_commun(en_fond, a_la_fois):
     """Quarante pièces en attente occupaient les quarante fils qui servent aussi toutes les routes synchrones."""
-    dedans, fini, finir = [], [], threading.Event()
+    dedans, fini, finir, c_est_passee = [], [], threading.Event(), threading.Event()
 
     def travail(piece_id, *_):
         dedans.append(piece_id)
         assert finir.wait(20)
+        # une pièce par entreprise à la fois : celle de « c » n'attend pas les quarante-cinq de « a »
+        if piece_id == "c0":
+            c_est_passee.set()
+        assert piece_id != "a4" or c_est_passee.wait(20)
         fini.append(piece_id)
 
     async def scenario():
@@ -514,8 +518,7 @@ def test_attendre_son_tour_ne_tient_aucun_fil_commun(en_fond, a_la_fois):
             finir.set()
     asyncio.run(scenario())
     assert len(fini) == len(set(fini)) == 48
-    # une pièce par entreprise à la fois : celle de « c » n'attend pas les quarante-cinq de « a »
-    assert fini.index("c0") < 6 and not lecture_pieces._prises and not list(lecture_pieces._tours)
+    assert not lecture_pieces._prises and not list(lecture_pieces._tours)
 
 
 def test_le_depot_passe_par_ces_places(client, db_session, test_org, disque, monkeypatch):

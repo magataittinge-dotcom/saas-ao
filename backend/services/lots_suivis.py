@@ -55,6 +55,12 @@ def memoire_du_lot(db: Session, project, lot: Optional[str] = None, *, verrouill
     return (requete.with_for_update() if verrouille else requete).first()
 
 
+def variables_du_memoire(db: Session, project) -> Optional[dict]:
+    """Les choix rangés avec le mémoire du lot ouvert, sans charger ses parties. None : pas encore de mémoire."""
+    return db.query(MemoireTechnique.variables).filter(
+        MemoireTechnique.project_id == project.id, MemoireTechnique.lot == cle_du_lot(project.selected_lot)).scalar()
+
+
 def exiger_lot_ouvert(project, lot: Optional[str]) -> None:
     """409 si l'écran d'où part la demande montrait un autre lot : il allait rédiger, ou emporter, le dossier de celui-ci."""
     if lot is not None and cle_du_lot(lot) != cle_du_lot(project.selected_lot):

@@ -14,13 +14,12 @@ from typing import Any, NamedTuple, Optional
 from sqlalchemy.orm import Session
 
 from models.document import Document
-from models.memoire import MemoireTechnique
 from services import cadre_rempli, file_storage
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.dpgf_ouvrages import est_tableur
 from services.journaux import motif
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx
-from services.lots_suivis import cle_du_lot
+from services.lots_suivis import cle_du_lot, variables_du_memoire
 from services.parties_annoncees import listes_du_memoire
 from services.plan_chapitres import cadres_reunis
 from services.plan_dossier import cadres_du_lot, en_word, groupe_du_cadre
@@ -108,9 +107,7 @@ def du_memoire(db: Session, project, memoire) -> Optional[Cadre]:
 def noms_a_remplir(db: Session, project) -> list[str]:
     """Les fichiers où le mémoire du lot ouvert s'écrira, dits dès la liste des pièces : l'acheteur les demande, il n'y a rien à y joindre.
     Aucun n'est ouvert ici ; l'étape « Déposer » dit celui qui ne se remplit pas."""
-    lot = cle_du_lot(project.selected_lot)
-    variables = db.query(MemoireTechnique.variables).filter(MemoireTechnique.project_id == project.id, MemoireTechnique.lot == lot).scalar()
-    cadre = _du_lot(db, project, lot, variables)
+    cadre = _du_lot(db, project, cle_du_lot(project.selected_lot), variables_du_memoire(db, project))
     return [f.nom for f in cadre.fichiers] if cadre and cadre.a_remplir else []
 
 
