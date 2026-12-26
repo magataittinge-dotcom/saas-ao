@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from models.checklist_item import ChecklistItem
 from models.project import PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from services import dpgf_checker, extraction_processus
+from services.cahiers_acheteur import CAHIER
 from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
 from services.controle_formulaire import controle_formulaire_rempli
 from services.document_processor import EXTENSIONS_TEXTE
@@ -36,7 +37,7 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
     """Ce que la lecture du fichier relève ; None : rien à dire. Le texte lu n'est jamais conservé. Longue (jusqu'à trente
     pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même."""
     releve: dict = {}
-    if chemin.suffix.lower() in (".pdf", *EXTENSIONS_TEXTE):
+    if type_ != CAHIER and chemin.suffix.lower() in (".pdf", *EXTENSIONS_TEXTE):      # signé, il ne nomme toujours que l'acheteur
         try:
             texte = "\n".join(extraction_processus.pages_du_fichier(chemin, chemin.name, _PAGES_LUES, _ATTENTE_S))
         except Exception as exc:        # délai, mémoire, serveur occupé : jamais relu dans l'API

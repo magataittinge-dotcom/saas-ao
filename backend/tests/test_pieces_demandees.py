@@ -18,6 +18,7 @@ from schemas.compliance import RequirementFromAI
 from services.ai import dce_analyzer, prompts
 from services.ai.checklist_matcher import lire_obligation, lire_phase
 from services.ai.dce_analyzer import DCEAnalyzer
+from services.cahiers_acheteur import a_signer, types_demandes
 from services.checklist_builder import generate_checklist_from_db
 from services.checklist_typology import PIECES, classer, plan_checklist
 from services.mots_cles import motif
@@ -209,12 +210,25 @@ def test_le_dume_remplace_les_formulaires():
     assert _lignes(_demande("Lettre", _piece("dc1")), dume, honneur)[0][1].endswith("déclaration sur l’honneur comprise")
 
 
-@pytest.mark.parametrize("nom, si", [
-    ("Cahier des clauses administratives particulières (CCAP)", "au_choix"), ("Le CCTP et ses annexes", "au_choix"),
-    ("CCAP daté et signé", None), ("Cahier des clauses techniques particulières, paraphé à chaque page", None), ("Note d'accès au chantier", None)])
-def test_le_cahier_de_l_acheteur_n_est_pas_a_remettre_sauf_signe(nom, si):
-    """L'acte d'engagement vaut acceptation du CCAP et du CCTP : un règlement qui les range dans l'offre ne les fait pas obligatoires."""
-    assert classer(_demande("x", _piece("autre", nom))).si == si
+@pytest.mark.parametrize("nom, types, signe", [
+    ("Cahier des clauses administratives particulières (CCAP)", ("ccap", "ccp"), False), ("Le CCTP et ses annexes", ("cctp", "ccp"), False),
+    ("C.C.A.P. daté et signé", ("ccap", "ccp"), True), ("CCAP avec la mention « Lu et approuvé »", ("ccap", "ccp"), True),
+    ("Cahier des clauses techniques particulières, paraphé à chaque page", ("cctp", "ccp"), True),
+    ("CCAP (signature non demandée)", ("ccap", "ccp"), False),
+    ("CCP", ("ccap", "cctp", "ccp"), False), ("Cahiers des charges", ("ccap", "cctp", "ccp"), False),
+    ("CCAG Travaux", (), False), ("Cahier des clauses administratives générales", (), False),
+    ("Attestations d'assurance reprises dans le CCAP", None, False), ("Note d'accès au chantier", None, False)])
+def test_le_cahier_de_l_acheteur_se_reconnait_a_son_nom(nom, types, signe):
+    """« Attestations d'assurance reprises dans le CCAP », demandées à un vrai marché, passaient pour le CCAP et devenaient facultatives."""
+    assert (types_demandes(nom), a_signer(nom)) == (types, signe)
+    assert classer(_demande("x", _piece("autre", nom))).canonical_type == ("autre" if types is None else "cahier")
+
+
+@pytest.mark.parametrize("extrait, signe", [
+    ("L'acte d'engagement daté et signé, le CCAP, le CCTP", False), ("Le CCAP daté et signé ; le CCTP", True), ("Lu et approuvé", True),
+    ("Le CCAP sera signé par l'attributaire", False), ("Le CCTP ; le mémoire technique signé", False), (None, False)])
+def test_l_extrait_dit_si_le_cahier_se_rend_signe(extrait, signe):
+    assert a_signer("CCAP", extrait) is signe
 
 
 def test_rien_ne_se_perd():

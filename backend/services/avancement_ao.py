@@ -23,13 +23,15 @@ from models.quota_consumption import QuotaConsumption
 from schemas.compliance import formulaire_a_relire
 from schemas.project import AvancementAO, PiecesAO, UnitesAO
 from services.ai.checklist_matcher import lire_obligation, lire_phase, signature_requise
+from services.cahiers_acheteur import fichier_joint
 from services.checklist_builder import DU_DOSSIER_OUVERT, lire_le_coffre, recaler_lignes_coffre
 from services.echeance import echeance_de, jour_de
 from services.lots_suivis import CLE_DU_LOT_OUVERT
 from services.vault_classifier import effective_expiry_date
 
 _COLONNES = (ChecklistItem.project_id, ChecklistItem.document_type_required, ChecklistItem.source_kind, ChecklistItem.document_group,
-             ChecklistItem.linked_document_id, ChecklistItem.completed_project_doc_id, ChecklistItem.status, ChecklistItem.source_in_rc,
+             ChecklistItem.linked_document_id, ChecklistItem.completed_project_doc_id, ChecklistItem.template_project_doc_id,
+             ChecklistItem.status, ChecklistItem.details, ChecklistItem.source_in_rc,
              ChecklistItem.signature_confirmed, ChecklistItem.depose_le, ChecklistItem.quand, ChecklistItem.condition)
 # Où chaque état se compte ; les autres (facultative, si concerné, non concernée, à l'attribution) ne sont pas demandés au dépôt.
 _COMPTES = {"pret": "pretes", "a-joindre": "a_joindre", "a-renouveler": "a_renouveler", "a-confirmer": "a_confirmer",
@@ -54,7 +56,7 @@ def etat_de_la_piece(ligne, fin: Optional[date], remise: Optional[date]) -> str:
 def _etat_du_fichier(ligne, fin: Optional[date], remise: Optional[date]) -> Optional[str]:
     if ligne.status == "expire":
         return "a-renouveler"
-    if not (ligne.linked_document_id or ligne.completed_project_doc_id):
+    if not (ligne.linked_document_id or fichier_joint(ligne)):
         return None
     if formulaire_a_relire(ligne):
         return "a-relire"

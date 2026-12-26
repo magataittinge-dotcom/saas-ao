@@ -39,7 +39,11 @@ from services.ai.checklist_matcher import (
     _index_vault_by_type,
     _pick_best_vault_doc,
     _vault_doc_status,
+    lire_obligation,
+    lire_phase,
+    signature_requise,
 )
+from services.cahiers_acheteur import CAHIER, TYPES
 from services.checklist_typology import PIECES, ChecklistLine, plan_checklist
 from services.exigences_du_lot import du_lot
 from services.journaux import motif
@@ -114,6 +118,14 @@ def lire_le_coffre(db: Session, org_id: str) -> Coffre:
     return Coffre(db.query(Document).filter(Document.organization_id == org_id, Document.deleted_at.is_(None)).all())
 
 
+def statut_sans_depot(ligne: ChecklistItem) -> str:
+    """L'état d'une ligne à remplir où rien n'est déposé. Le CCAP ou le CCTP de l'acheteur, demandé au dépôt sans signature, est déjà
+    prêt : son fichier part tel quel (`cahiers_acheteur.fichier_joint`)."""
+    tel_quel = (ligne.document_type_required == CAHIER and ligne.template_project_doc_id and not signature_requise(ligne)
+                and (lire_phase(ligne), lire_obligation(ligne)) == ("depot", "obligatoire"))
+    return "present" if tel_quel else "manquant"
+
+
 def statut_du_depot(piece: ProjectDocument) -> str:
     """L'état de la ligne où ce formulaire rempli est déposé : « À relire » si son contrôle a relevé quelque chose, et tant que
     personne ne l'a relu."""
@@ -148,9 +160,11 @@ def _line_to_item(line: ChecklistLine, project_id: str, position: Optional[int])
         return ChecklistItem(**base)
 
     # completer / workflow : à remplir. Le formulaire déposé, lui, vient de la ligne remplacée (_reprendre_les_choix).
-    base.update(source_kind="dce_template", status="manquant", template_project_doc_id=line.trame_id,
+    base.update(source_kind="dce_template", template_project_doc_id=line.trame_id,
                 document_type_required=TRAMES.get(line.canonical_type, line.canonical_type))
-    return ChecklistItem(**base)
+    ligne = ChecklistItem(**base)
+    ligne.status = statut_sans_depot(ligne)
+    return ligne
 
 
 def lignes_du_dossier(db: Session, project_id: str) -> Query:
@@ -246,12 +260,15 @@ def _article_de(line, lecteurs: dict) -> Optional[str]:
     return lecteur.article_avant(line.source_excerpt) if lecteur else None
 
 
+_DISTINGUEES_PAR_LEUR_NOM = {"autre", CAHIER, *TYPES_GRILLES_DE_PRIX}
+
+
 def _cle_ligne(item) -> tuple:
-    """Même pièce, même lot. Les pièces inconnues (« autre ») ne sont jamais fusionnées, ni les tableaux de prix d'un même
-    lot : leur libellé les distingue."""
+    """Même pièce, même lot. Les pièces inconnues (« autre ») ne sont jamais fusionnées, ni les tableaux de prix ou les cahiers d'un
+    même lot : leur libellé les distingue."""
     type_ = item.document_type_required
     # une pièce enregistrée avant le 12/11/2026 porte encore la note de regroupement : même pièce que sans elle
-    return (type_, item.lot, sans_note_regroupement(item.details) if type_ == "autre" or type_ in TYPES_GRILLES_DE_PRIX else None)
+    return (type_, item.lot, sans_note_regroupement(item.details) if type_ in _DISTINGUEES_PAR_LEUR_NOM else None)
 
 
 def _reprendre_les_choix(item, ancienne: ChecklistItem, remplis: dict) -> None:
@@ -364,7 +381,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
     lots = {lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"}
     plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes))
-    lignes = decliner(plan.lines, trames, lot_ouvert=lot_ouvert, lots_du_rc=[l["id"] for l in lots_detectes or [] if l.get("id")],
+    lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, lot_ouvert=lot_ouvert, lots_du_rc=[l["id"] for l in lots_detectes or [] if l.get("id")],
                       lots=lots)
     # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
     anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
@@ -413,6 +430,12 @@ def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:
                   .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots))):
         par_type.setdefault(trame.type, []).append(trame)
     return {piece: par_type[type_] for piece, type_ in TRAMES.items() if type_ in par_type}
+
+
+def _cahiers_de_l_acheteur(db: Session, project_id: str) -> list:
+    """Le CCAP, les CCTP et le CCP du dossier : ceux que le règlement demande avec l'offre partent tels quels."""
+    return (pieces_recues(db, project_id).filter(ProjectDocument.type.in_(TYPES)).order_by(ProjectDocument.id)
+            .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots)).all())
 
 
 def suivre_le_dossier(db: Session, project_id: str, org_id: str) -> None:

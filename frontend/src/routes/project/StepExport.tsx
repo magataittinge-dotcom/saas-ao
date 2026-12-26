@@ -23,7 +23,7 @@ import {
 import { messageErreur } from '@/lib/erreurs'
 import { Sigle } from '@/components/common/Sigle'
 import { noteDepot, statutPiece } from '@/lib/statutPiece'
-import { nomLot, nomPiece } from '@/lib/nomsPieces'
+import { nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { espacesFr } from '@/lib/espacesFr'
 import ControleFichiers from '@/components/project/ControleFichiers'
 import { estTableauDePrix } from '@/components/project/LigneARemplir'
@@ -126,9 +126,12 @@ export function SuiteDepot({ telecharge, phrase, avertissements, onDepose }: {
 
 type LignePiece = { details?: string | null; document_type_required: string; source_kind?: string; a_relire?: boolean; motif?: string | null }
 
+/** Ce que le dossier contient sans que l'entreprise ait rien joint : le mémoire, et le cahier de l'acheteur que le règlement demande. */
+const SANS_ELLE = new Set(['memoire', 'acheteur'])
+
 /** Le nom d'une pièce. Un formulaire de l'acheteur : son nom, comme sur Pièces ; une pièce du coffre : son libellé, sinon son type. */
 export const titrePiece = (item: LignePiece): string =>
-  item.source_kind === 'dce_template' ? nomPiece(item.document_type_required, null)
+  item.source_kind === 'dce_template' ? nomARemplir(item)
     : (item.details || item.document_type_required).trim()
 
 /** Le fichier de la pièce, sa date de validité, puis qui l'a déposé et quand ; rien encore, `null`. */
@@ -313,10 +316,10 @@ export default function StepExport({ project }: Props) {
   // Rien à télécharger encore (AO neuf) : le bouton attend, il ne propose pas un dossier vide.
   const dossierVide = detail.pieces_zip.length === 0 && !detail.has_memoire
 
-  // Aucune pièce n'est encore jointe : le dossier ne contiendrait que le mémoire. L'écran le dit, et son action devient
+  // Aucune pièce de l'entreprise n'est encore jointe : le dossier ne contiendrait que le mémoire. L'écran le dit, et son action devient
   // « Réunir les pièces » ; le téléchargement reste possible, au trait (jury, tour 1 : un aplat « Télécharger » sur un
   // dossier que l'écran déclarait lui-même sans pièce).
-  const aucunePieceJointe = comptes.total + tableaux.total > 0 && detail.pieces_zip.every((p) => p.genre === 'memoire')
+  const aucunePieceJointe = comptes.total + tableaux.total > 0 && detail.pieces_zip.every((p) => SANS_ELLE.has(p.genre))
   const allerAuxPieces = () => navigate(`/projects/${project.id}/verification`)
   // Un AO terminé (gagné, perdu…) : aucune action de préparation en bouton principal (lib/etatAO.ts).
   const boutons = boutonsExport(project, aucunePieceJointe)

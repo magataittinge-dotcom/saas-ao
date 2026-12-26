@@ -32,7 +32,7 @@ from schemas.compliance import ChecklistItemResponse
 from services import fiches_jointes, fiches_rendu, formulaires_remplis, stockage
 from services.audit_logger import log_action
 from services.checklist_builder import (
-    garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
+    garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot, statut_sans_depot,
 )
 from services.fiches_bordereau import preparer
 from services.file_storage import _safe_filename, nom_depose
@@ -163,7 +163,7 @@ async def upload_completed_template(
             detail="Cette pièce ne se remplit pas à partir d’un modèle du dossier : joignez-la depuis le coffre-fort.",
         )
 
-    reponse = await _recevoir_rempli(request, project_id, file, formulaires_remplis.type_de(item), item_id, user, db)
+    reponse = await _recevoir_rempli(request, project_id, file, item.document_type_required, item_id, user, db)
     if reponse is None:
         raise HTTPException(status_code=404, detail=_LIGNE_DISPARUE)
     return reponse
@@ -432,7 +432,7 @@ def _revenir_aux_faits(item: ChecklistItem, project: Project, db: Session) -> No
     """La pièce est de nouveau concernée : elle reprend ce qui existe vraiment,
     pièce du coffre-fort (de l'org, non supprimée, jugée à la date du jour) ou trame déposée."""
     depose = item.completed_project_doc
-    item.status = statut_du_depot(depose) if depose is not None else "manquant"
+    item.status = statut_du_depot(depose) if depose is not None else statut_sans_depot(item)
     recaler_lignes_coffre([item], lire_le_coffre(db, project.organization_id), remis=project.status in STATUTS_REMIS)
 
 

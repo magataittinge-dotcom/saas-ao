@@ -30,6 +30,7 @@ const NOMS: Record<string, string> = {
   references: 'Références de chantiers',
   chiffre_affaires: 'Chiffre d’affaires',
   organigramme: 'Organigramme',
+  cahier: 'Cahier des clauses de l’acheteur',
 }
 
 // Les formes développées viennent du lexique : un seul endroit où elles s'écrivent.
@@ -46,6 +47,14 @@ function capitaliser(s: string): string {
 /** Le lot d'une pièce demandée lot par lot : « lot2 » → « Lot 2 ». Rien pour une pièce commune ou demandée pour tout le dossier. */
 export function nomLot(lot: string | null | undefined): string | null {
   return lot && lot !== 'all' ? lot.replace(/^lot\s*/i, 'Lot\u00a0') : null
+}
+
+/** Le CCAP ou le CCTP que le règlement demande avec l'offre : un fichier de l'acheteur, joint tel quel (services/cahiers_acheteur.py). */
+export const estCahier = (piece: { document_type_required: string }): boolean => piece.document_type_required === 'cahier'
+
+/** Une pièce à remplir porte son nom usuel ; un tableau de prix ou un cahier, celui que le serveur lui donne : il peut y en avoir plusieurs. */
+export function nomARemplir(piece: { document_type_required: string; document_group?: string; details?: string | null }): string {
+  return nomPiece(piece.document_type_required, piece.document_group === 'workflow' || estCahier(piece) ? piece.details : null)
 }
 
 /** `details` : le libellé métier posé par le serveur quand il existe ; sinon le nom connu du type ; sinon le type, mis en forme. */

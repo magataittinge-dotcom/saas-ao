@@ -38,6 +38,7 @@ from typing import Optional
 
 from services import mots_cles
 from services import pieces_demandees as demandees
+from services.cahiers_acheteur import CAHIER, a_signer, types_demandes
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -247,8 +248,6 @@ _POUR_UN_TIERS = {
     demandees.GROUPEMENT: Classification("fournir", "autre", "Groupement : pouvoirs et pièces de chaque membre"),
     demandees.CAPACITES_TIERS: Classification("fournir", "autre", "Engagement et pièces de l’entreprise dont vous utilisez les moyens"),
 }
-# Un cahier de l'acheteur que le règlement range dans l'offre : l'acte d'engagement vaut acceptation, sauf s'il doit être rendu signé.
-_CAHIER = re.compile(r"\b(?:ccap|cctp|ccp|cahier des clauses)\b(?!.*\b(?:sign|paraph|approuv))")
 _RAISON_CONSIGNE = "Consigne ou engagement (pas une pièce à remettre)"
 
 
@@ -267,8 +266,8 @@ def classer(exigence) -> Classification:
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
         libelle = nom[:1].upper() + nom[1:]
-        if type_ == "autre" and _CAHIER.search(_norm(nom)):
-            moment["si"] = moment["si"] or demandees.AU_CHOIX
+        if type_ == "autre" and types_demandes(nom) is not None:
+            groupe, type_ = "completer", CAHIER         # son fichier est dans le dossier (services/pieces_par_lot.py)
     return Classification(groupe, type_, libelle, **moment)
 
 
@@ -294,9 +293,9 @@ class ChecklistLine:
     si: Optional[str] = None
 
     @property
-    def rang(self) -> tuple[bool, bool]:
-        """La demande la plus forte en premier : au dépôt, sans condition."""
-        return self.quand == demandees.ATTRIBUTION, self.si is not None
+    def rang(self) -> tuple[bool, bool, bool]:
+        """La demande la plus forte en premier : au dépôt, sans condition ; un cahier de l'acheteur, rendu signé."""
+        return self.quand == demandees.ATTRIBUTION, self.si is not None, self.canonical_type == CAHIER and not a_signer(self.label, self.source_excerpt)
 
 
 @dataclass
@@ -380,6 +379,8 @@ def plan_checklist(rows) -> ChecklistPlan:
 
 def _cle(lue: Classification) -> Optional[str]:
     """Deux demandes de même clé sont la même pièce. Une pièce que seuls les mots-clés ont trouvée, sans la reconnaître, garde sa ligne."""
+    if lue.canonical_type == CAHIER:
+        return f"{CAHIER}:{'+'.join(types_demandes(lue.label)) or _norm(lue.label)}"
     if lue.canonical_type != "autre":
         return lue.canonical_type
     return f"autre:{_norm(lue.label)}" if lue.quand else None
@@ -392,6 +393,7 @@ def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
         ligne.label = _noms_des_certificats(ligne.label, autre.label)
     if autre.rang < ligne.rang:
         ligne.quand, ligne.si, ligne.text = autre.quand, autre.si, autre.text
+        ligne.label = autre.label if ligne.canonical_type == CAHIER else ligne.label
     elif ligne.source_excerpt:
         return
     if autre.source_excerpt:

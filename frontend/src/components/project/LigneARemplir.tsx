@@ -11,7 +11,7 @@ import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { espacesFr } from '@/lib/espacesFr'
 import { ouvrirPiece, seLitDansUnOnglet, telechargerPiece } from '@/lib/fichierPiece'
-import { nomLot, nomPiece } from '@/lib/nomsPieces'
+import { estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 import { noteDepot, statutPiece, type StatutPiece } from '@/lib/statutPiece'
 import { api } from '@/services/api'
@@ -43,16 +43,17 @@ function etatTableau(item: ChecklistItem, statut: StatutPiece): string {
 
 /** D'où vient le document à remplir, quand rien n'est encore déposé. */
 function provenance(item: ChecklistItem): string {
+  if (estCahier(item)) return item.jointe ? 'Fichier de l’acheteur, joint tel quel' : item.signature_required ? 'Fichier de l’acheteur, à signer puis à déposer' : 'Fichier de l’acheteur'
   if (item.template_project_doc_id) return 'Modèle de l’acheteur à compléter'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return 'Modèle officiel (ministère de l’Économie)'
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
 }
 
 /**
- * Un document que l'acheteur demande de remplir : formulaire (DC1, acte d'engagement…) ou tableau de prix. LA même ligne aux
- * étapes Pièces et Déposer, avec tous ses gestes : télécharger la trame, déposer le document rempli (bouton, ou fichier glissé
- * sur la ligne), le relire, le retirer, l'écarter. D'un tableau de prix, Synorix ne vérifie que la forme (lignes remplies,
- * total lu), jamais les prix.
+ * Un document que l'acheteur demande de remplir : formulaire (DC1, acte d'engagement…) ou tableau de prix ; ou l'un de ses cahiers
+ * (CCAP, CCTP), déjà joint, à déposer seulement s'il se rend signé. LA même ligne aux étapes Pièces et Déposer, avec tous ses
+ * gestes : télécharger la trame, déposer le document rempli (bouton, ou fichier glissé sur la ligne), le relire, le retirer,
+ * l'écarter. D'un tableau de prix, Synorix ne vérifie que la forme (lignes remplies, total lu), jamais les prix.
  */
 export default function LigneARemplir({ item, echeance, onOpenSource }: {
   item: ChecklistItem
@@ -71,9 +72,11 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
   const trame = item.template_project_doc_id
   const statut = statutPiece(item, echeance)
   const precision = espacesFr((item.details ?? '').trim())
-  // Un tableau porte le nom que le serveur lui donne (deux bâtiments : deux tableaux) ; un formulaire, son nom usuel, puis la
-  // précision du serveur si elle ajoute quelque chose.
-  const nom = espacesFr(nomPiece(item.document_type_required, prix ? item.details : null))
+  // Un formulaire porte son nom usuel, puis la précision du serveur si elle ajoute quelque chose.
+  const nom = espacesFr(nomARemplir(item))
+  const cahier = estCahier(item)
+  const remplace = depot || (cahier && item.jointe)
+  const trameDite = cahier ? 'le fichier' : 'la trame'
   const lot = nomLot(item.lot)
   const piece = lot ? `${nom}, ${lot}` : nom
   const source = item.source_document ? libelleSource({ document: item.source_document, page: item.source_page ?? null }) : null
@@ -113,10 +116,10 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
             {(item.depot_nom || !ecartee) && <span>{item.depot_nom || provenance(item)}</span>}
             {/* La trame se télécharge par un lien, à côté de ce qu'elle est : le seul bouton de la ligne est le dépôt. */}
             {ecartee ? null : trame ? (
-              <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger la trame\u00a0: ${piece}`}
-                onClick={() => { void faire('trame', () => telechargerPiece(item.project_id, trame, nom), 'Le téléchargement de la trame n’a pas abouti.') }}>
+              <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger ${trameDite}\u00a0: ${piece}`}
+                onClick={() => { void faire('trame', () => telechargerPiece(item.project_id, trame, nom), `Le téléchargement ${cahier ? 'du fichier' : 'de la trame'} n’a pas abouti.`) }}>
                 <Download aria-hidden size={14} strokeWidth={1.5} />
-                Télécharger la trame
+                Télécharger {trameDite}
               </Bouton>
             ) : FORMULAIRES_OFFICIELS.has(item.document_type_required) ? (
               <Bouton asChild variante="lien"><a href={PAGE_OFFICIELLE} target="_blank" rel="noreferrer" aria-label="Formulaire officiel, sur economie.gouv.fr (nouvel onglet)"><ExternalLink size={14} strokeWidth={1.5} aria-hidden />Formulaire officiel</a></Bouton>
@@ -157,9 +160,9 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
           // « Déposer » : un verbe, comme « Choisir » sur les autres lignes ; le nom de la pièce est le titre de la ligne
           // (jury, tour 3 : « Déposer le formulaire » poussait la carte hors de la gouttière à 390 px).
           <Bouton variante="secondaire" disabled={enCours !== null} enCours={enCours === 'depot'} libelleEnCours="Dépôt…"
-            aria-label={`${depot ? 'Remplacer' : prix ? 'Déposer le tableau' : 'Déposer le formulaire'}\u00a0: ${piece}`} onClick={() => entree.current?.click()}>
+            aria-label={`${remplace ? 'Remplacer' : cahier ? 'Déposer le fichier signé' : prix ? 'Déposer le tableau' : 'Déposer le formulaire'}\u00a0: ${piece}`} onClick={() => entree.current?.click()}>
             <Upload aria-hidden size={16} strokeWidth={1.5} />
-            {depot ? 'Remplacer' : 'Déposer'}
+            {remplace ? 'Remplacer' : 'Déposer'}
           </Bouton>
         )}
         menu={(

@@ -2,13 +2,14 @@ import type { ChecklistItem } from '@/types'
 import { SectionEtape } from '@/components/etape'
 import LigneARemplir from '@/components/project/LigneARemplir'
 import { ListePieces } from '@/components/project/LignePiece'
+import { estCahier } from '@/lib/nomsPieces'
 
-// Ordre d'affichage : acte d'engagement en tête, puis les formulaires de candidature, puis le reste. Lot par lot quand il y en a
+// Ordre d'affichage : acte d'engagement en tête, puis les formulaires de candidature, puis le reste ; ce qui est joint tel quel à la fin. Lot par lot quand il y en a
 // plusieurs : c'est l'ordre du serveur, gardé.
 const ORDRE_FORMULAIRES = ['acte_engagement_template', 'dc1_template', 'dc2_template', 'declaration_honneur']
 const rang = (i: ChecklistItem) => {
   const idx = ORDRE_FORMULAIRES.indexOf(i.document_type_required)
-  return idx === -1 ? ORDRE_FORMULAIRES.length : idx
+  return idx !== -1 ? idx : ORDRE_FORMULAIRES.length + (estCahier(i) ? 1 : 0)
 }
 
 export default function CandidatureSectionTemplates({ items, onOpenSource, echeance }: {

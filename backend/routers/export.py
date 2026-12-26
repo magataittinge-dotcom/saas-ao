@@ -26,6 +26,7 @@ from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
+from services.cahiers_acheteur import CAHIER, fichier_joint
 from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_de_la_reponse, nom_propre
 from services.heure_paris import maintenant
@@ -340,16 +341,16 @@ def export_zip(
 # ── Plan du ZIP : une seule source pour l'archive ET pour l'écran Export ─────
 # Décision du 25/10 (point 3) : « Jointe » est un fait vérifiable — le fichier
 # part dans le ZIP. Le plan dit exactement ce qui part : l'écran le liste
-# (pieces_zip), export_zip l'écrit. Jamais un original du DCE.
+# (pieces_zip), export_zip l'écrit. Un original du DCE n'y part que si le règlement le demande avec l'offre (CCAP, CCTP).
 
 @dataclass
 class EntreeZip:
     dossier: str                       # 01_Candidature | 02_Offre | 3_ANNEXES
     nom: str                           # nom final dans le dossier
-    genre: str                         # coffre | complete | memoire | annexe
+    genre: str                         # coffre | complete | acheteur | memoire | annexe
     chemin: Optional[FilePath] = None  # fichier sur disque ; None : mémoire généré à l'export
     document_id: Optional[str] = None          # Document.id (coffre, annexe)
-    document_projet_id: Optional[str] = None   # ProjectDocument.id (formulaire rempli)
+    document_projet_id: Optional[str] = None   # ProjectDocument.id (formulaire rempli, cahier de l'acheteur)
 
 
 @dataclass
@@ -365,7 +366,7 @@ class PlanZip:
 # Une pièce se range d'après sa ligne. Le prix, l'engagement et le cadre de réponse font l'offre ; qui est l'entreprise et ce qu'elle a le
 # droit de signer, la candidature. Le reste suit le passage qui le demande : une notice de sécurité, des plans ou un planning demandés
 # avec l'offre vont dans l'offre.
-_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse"}
+_TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, "cadre_reponse", CAHIER}
 _TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration_honneur", "pouvoir", "kbis", "urssaf", "fiscal", "pro_btp", "cibtp"}
 
 
@@ -426,7 +427,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         return True
 
     # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
-    formulaires = {d.id: d for d in project_docs if d.is_user_completed}
+    du_dossier = {d.id: d for d in project_docs}
     demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(ComplianceItem.project_id == project.id, ComplianceItem.category == "offre")}
     compteur = 0
 
@@ -445,13 +446,13 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         if ci.status == "non_applicable":
             continue
         doc = docs_par_id.get(ci.linked_document_id)
-        rempli = formulaires.get(ci.completed_project_doc_id)
+        joint = du_dossier.get(fichier_joint(ci))
         if doc and doc.id not in plan.coffre_joint and doc.id not in signales and not _hors_dossier(doc):
             if entree := _joindre(ci, doc, "coffre", document_id=doc.id):
                 plan.coffre_joint[doc.id] = entree
-        if rempli and rempli.id not in plan.projet_joint:
-            if entree := _joindre(ci, rempli, "complete", document_projet_id=rempli.id):
-                plan.projet_joint[rempli.id] = entree
+        if joint and joint.id not in plan.projet_joint:
+            if entree := _joindre(ci, joint, "complete" if joint.is_user_completed else "acheteur", document_projet_id=joint.id):
+                plan.projet_joint[joint.id] = entree
 
     # ── 02_Offre : mémoire technique, généré à l'export (PDF ; Word sans LibreOffice)
     if memoire:
@@ -508,9 +509,9 @@ def _etat_piece(item, docs_par_id: dict, docs_projet: dict, plan: PlanZip):
         if doc and doc.id in plan.coffre_joint:
             return True, doc.file_name, effective_expiry_date(doc.type, doc.expiry_date, doc.issued_date)
         return False, None, None
-    complet = docs_projet.get(item.completed_project_doc_id) if item.completed_project_doc_id else None
-    if complet and complet.id in plan.projet_joint:
-        return True, complet.file_name, None
+    joint = docs_projet.get(fichier_joint(item))
+    if joint and joint.id in plan.projet_joint:
+        return True, joint.file_name, None
     return False, None, None
 
 
