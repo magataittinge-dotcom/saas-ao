@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from itertools import chain, islice, takewhile
@@ -36,6 +36,7 @@ from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
 from services.listes_texte import a_remplir, est_une_note, fond, places_a_remplir, reperes as reperes_de, titre_et_consigne
 from services.marque_ia import marquer_word
+from services.renvois_memoire import dans_le_memoire, numeros_de
 from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies
 from services.texte_libre import sans_controles
 from services.word_conforme import enregistrer
@@ -97,12 +98,15 @@ class _Place:
 
 def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]], lot: str | None,
             titre: str, org_name: str, visuels: Sequence = (), map_image: bytes | None = None, map_caption: str | None = None,
-            annexes: Sequence[str] = ()) -> bytes:
+            annexes: Sequence[str] = (), ailleurs: Mapping[str, str] | None = None) -> bytes:
     """Le .docx de l'acheteur, rempli. `libelles` : le titre entier de chaque chapitre du cadre, par son identifiant dans le plan ;
     `candidat` : ce que l'entreprise écrit là où le cadre la fait se nommer, ou en tête s'il ne le fait nulle part ; `annexes` : les
-    fichiers qu'elle joint à son mémoire, là où le cadre les demande."""
+    fichiers qu'elle joint à son mémoire, là où le cadre les demande ; `ailleurs` : les parties écrites dans un autre fichier de l'acheteur,
+    par leur numéro."""
     contenu, lot, titre, org_name, map_caption = sans_controles(contenu), *(sans_controles(t, " ") for t in (lot, titre, org_name, map_caption))
-    cible, lignes, reperes, places = _preparer(cadre, contenu, libelles, bool(map_image), visuels)
+    cible, lignes, reperes = _lire(cadre, contenu, libelles, visuels)
+    contenu = dans_le_memoire(contenu, {**(ailleurs or {}), **_sans_numero(lignes, reperes)})
+    places = _places(cible, lignes, reperes, contenu, bool(map_image), visuels)
     premiere = lignes[_debut(lignes, reperes)]
     nommes = _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
     _dire_les_annexes(lignes, annexes)
@@ -123,7 +127,8 @@ def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str],
              visuels: Sequence = ()) -> list[str]:
     """`remplir` y arriverait-il ? Rien n'est enregistré ; lève la même erreur que lui. Rend ce que l'entreprise y complétera elle-même :
     les mots de l'acheteur devant chaque « [À compléter] » que le mémoire ne remplit pas."""
-    _, lignes, reperes, places = _preparer(cadre, contenu, libelles, False, visuels)
+    cible, lignes, reperes = _lire(cadre, contenu, libelles, visuels)
+    places = _places(cible, lignes, reperes, contenu, False, visuels)
     _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
     _dire_les_annexes(lignes, ())
     return _restes(lignes, [el for p in places for el in (p.el, *(_places_dessous(p.el) if p.genre == "apres" else ()))])
@@ -131,14 +136,13 @@ def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str],
 
 # ─── Lire le cadre ────────────────────────────────────────────────────────────────
 
-def _preparer(cadre: bytes, contenu, libelles, carte: bool, visuels: Sequence):
-    """(le document, ses lignes, où il écrit chaque titre du plan, les places de chaque texte)."""
+def _lire(cadre: bytes, contenu, libelles, visuels: Sequence):
+    """(le document, ses lignes, où il écrit chaque titre du plan)."""
     cible = _ouvrir(cadre)
     lignes = list(islice(_lignes(cible.element.body), _LIGNES_MAX + 1))
     if len(lignes) > _LIGNES_MAX:
         raise CadreInadapte("cadre trop long")
-    reperes = _reperer(lignes, contenu, libelles, visuels)
-    return cible, lignes, reperes, _places(cible, lignes, reperes, contenu, carte, visuels)
+    return cible, lignes, _reperer(lignes, contenu, libelles, visuels)
 
 
 def _ouvrir(cadre: bytes):
@@ -244,6 +248,25 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
     if not trouves:
         raise CadreInadapte("aucun chapitre")
     return trouves[::-1]
+
+
+def _sans_numero(lignes: list[_Ligne], reperes: list[Repere]) -> dict[str, str | None]:
+    """Chaque numéro du plan, et ce qu'un renvoi dit à sa place : le titre ; None quand le cadre l'imprime devant ce titre, ou que nous
+    l'écrivons avec lui."""
+    sortie: dict[str, str | None] = {}
+    for chapitre in {id(c): c for _, c, _ in reperes}.values():
+        lieux = {s: lignes[i] for i, c, s in reperes if c is chapitre}
+        for section, (numero, titre) in zip((None, *(s for s in chapitre.sections if s.intitule)), numeros_de(chapitre)):
+            ligne = lieux.get(section)
+            imprime = ligne is None or any(_porte_ce_numero(numero, titre, texte) for texte in ligne.cles)
+            sortie[numero] = None if imprime else f"« {titre} »"
+    return sortie
+
+
+def _porte_ce_numero(numero: str, titre: str, texte: str) -> bool:
+    """« 1. Méthodologie » ; pas « 2.1 Méthodologie », ni « II.1 »."""
+    avant, trouve, _ = f" {texte}".partition(f" {cle_de(numero)} {cle_de(titre)}"[:_AVANT])
+    return bool(trouve) and not re.search(r"(?:\d|\b[a-z]|\b[ivx]+)$", avant)
 
 
 def _debut(lignes: list[_Ligne], reperes: list[Repere]) -> int:

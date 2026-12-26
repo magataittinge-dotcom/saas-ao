@@ -25,7 +25,8 @@ from services.parties_annoncees import listes_du_memoire
 from services.plan_chapitres import cadres_reunis
 from services.plan_dossier import cadres_du_lot, en_word, groupe_du_cadre
 from services.raison_sociale import nom_entreprise_effectif
-from services.structure_memoire import chapitre_de, parties_suivies
+from services.renvois_memoire import numeros_de
+from services.structure_memoire import chapitre_de, chapitres_du_memoire, parties_suivies
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,10 @@ class Cadre:
 
     def remplir(self, contenu: dict[str, Any], **parametres: Any) -> list[tuple[str, bytes]]:
         """(son nom chez l'acheteur, le .docx rempli) de chaque fichier."""
-        return [(f.nom, cadre_rempli.remplir(_en_docx(f.chemin), part, libelles=f.libelles, **parametres)) for f, part in self._parts(contenu)]
+        parts = self._parts(contenu)
+        ou = {numero: (f, f"« {titre} » du fichier « {Path(f.nom).stem} »") for f, part in parts for c in chapitres_du_memoire(part) for numero, titre in numeros_de(c)}
+        return [(f.nom, cadre_rempli.remplir(_en_docx(f.chemin), part, libelles=f.libelles, ailleurs={n: dit for n, (g, dit) in ou.items() if g is not f},
+                                             **parametres)) for f, part in parts]
 
     def etat(self, contenu: dict[str, Any], **parametres: Any) -> dict:
         """Ce que l'écran en dit (`schemas.export.CadreAcheteur`) : ses fichiers, ou celui qui ne se remplit pas. Lève `PdfConversionError`
