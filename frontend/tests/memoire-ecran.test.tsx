@@ -113,7 +113,7 @@ function formulaire(props: Partial<Parameters<typeof FormulaireMemoire>[0]> = {}
 test('les 2 champs obligatoires et le bouton viennent avant les options, qui sont repliées', () => {
   const html = formulaire()
   const iOuvriers = html.indexOf('Nombre d’ouvriers dédiés')
-  assert.ok(html.includes('Chefs d’équipe compris.'), 'le nombre se compte comme dans le mémoire et son dessin')
+  assert.ok(html.includes('Chefs d’équipe compris, chef de chantier et conducteur de travaux en plus.'), 'le nombre se compte comme dans le mémoire et son dessin')
   const iDelai = html.indexOf('Délai estimé')
   const iBouton = html.indexOf('Rédiger le mémoire')
   const iOptions = html.indexOf('Options (facultatif)')

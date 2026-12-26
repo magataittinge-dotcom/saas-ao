@@ -26,7 +26,8 @@ CE_QUI_NE_SE_DIT_PAS = {
 
 def test_les_reponses_de_l_etape_rediger_sont_dites_avec_les_mots_de_l_ecran():
     assert chantier_dit(CE_QUI_SE_DIT) == {
-        "ouvriers sur le chantier, chefs d'équipe compris": 4, "délai": "6 semaines", "chef de chantier": "Camille Roy",
+        "ouvriers sur le chantier, chefs d'équipe compris, chef de chantier et conducteur de travaux en plus": 4,
+        "délai": "6 semaines", "chef de chantier": "Camille Roy",
         "qualification du chef de chantier": "Chef d'équipe façadier", "conducteur de travaux": "Dominique Petit",
         "qualification du conducteur de travaux": "15 ans d'expérience", "matériel propre à ce chantier": "Nacelle 16 m",
         "contraintes particulières": "École occupée le matin", "visite du site, avant l'offre": "faite le 1er décembre 2026",

@@ -35,7 +35,10 @@ _SUPPORT = re.compile(r"\b(qse|qhse|hse|securite|qualite|environnement|assistant
                       r"acheteuse|logisticien|logisticienne|magasinier|magasiniere|bureau d'etudes?)\b")
 _DIRECTION = re.compile(r"\b(gerant|gerante|co-?gerant|co-?gerante|dirigeant|dirigeante|president|presidente|patron|"
                         r"patronne|pdg|chef d'entreprise|cheffe d'entreprise|directeur general|directrice generale)\b")
-_ENCADREMENT = re.compile(r"\b(conducteur|conductrice|charge d'affaires|chargee d'affaires|directeur|directrice|"
+# Un conducteur mène des travaux ; celui d'un engin, d'un camion ou d'une grue est à la production.
+_ENCADREMENT = re.compile(r"\b(conduct(?:eur|rice)(?! (?:d'|de |des )?(?:engins?|pelles?|grues?|camions?|poids|pl|spl|machines?|centrale|"
+                          r"finisseurs?|compacteurs?|nacelles?|routi|receveur))|conduite (?:de |des )?(?:travaux|chantiers?|operations?)|"
+                          r"direction (?:de |des )?(?:travaux|chantiers?)|charge d'affaires|chargee d'affaires|directeur|directrice|"
                           r"ingenieur|ingenieure|chef de projet|cheffe de projet|responsable)\b")
 _CHANTIER = re.compile(r"\b(chef de chantier|cheffe de chantier|chef d'equipe|cheffe d'equipe|contremaitre|"
                        r"contremaitresse|chef de groupe|cheffe de groupe|chef de poste|cheffe de poste)\b")

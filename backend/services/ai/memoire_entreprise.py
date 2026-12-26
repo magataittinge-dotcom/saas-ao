@@ -176,7 +176,7 @@ def reference_dite(r: Any) -> dict[str, Any]:
 # ── Ce chantier ───────────────────────────────────────────────────────────────
 
 _CHANTIER = {
-    "nb_ouvriers": "ouvriers sur le chantier, chefs d'équipe compris",
+    "nb_ouvriers": "ouvriers sur le chantier, chefs d'équipe compris, chef de chantier et conducteur de travaux en plus",
     "delai": "délai",
     "chef_chantier_nom": "chef de chantier",
     "chef_chantier_qualification": "qualification du chef de chantier",

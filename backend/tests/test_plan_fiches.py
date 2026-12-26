@@ -105,13 +105,16 @@ def test_la_methodologie_coche_trois_chantiers_du_meme_metier():
 def test_ailleurs_une_reference_se_coche_quand_sa_description_parle_du_sujet():
     refs = [_ref("tri", "École A", description="Tri des déchets en trois bennes, évacuation chaque semaine."),
             _ref("peinture", "École B", lot="Peinture", description="Tri des déchets."), _ref("titre", "Construction d'une déchetterie et de ses bennes"),
-            _ref("banale", "Mise en œuvre d'un équipement sportif", description="Réalisation d'un équipement public, gestion du chantier.")]
+            _ref("banale", "Mise en œuvre d'un équipement sportif", description="Réalisation d'un équipement public, gestion du chantier."),
+            _ref("reseaux", "Réseau d'eaux pluviales", description="Eaux usées et eau potable, couche de base en grave.")]
     moyens = pf.Moyens(references=refs, lot=LOT)
     assert _montres(PLAN, moyens, "partie_b.dechets", "references") == ["titre", "tri", "peinture"]     # proposées : le mot y est
     assert _coches(PLAN, moyens, "partie_b.dechets", "references") == ["tri"]                           # le métier du lot, et le chantier le raconte
-    # « Équipement », « mise en œuvre », « réalisation » sont partout : ils ne rapprochent d'aucune partie.
+    # « Équipement », « mise en œuvre », « réalisation » sont partout, un réseau d'eaux n'est pas l'environnement, une couche de base n'est
+    # pas la base vie : ils ne rapprochent d'aucune partie.
     propositions = pf.propositions(PLAN, moyens)
-    assert [cle for cle, p in propositions.items() if any(c["id"] == "banale" for c in p["references"])] == ["partie_a.references", "partie_c.methodologie"]
+    for i in ("banale", "reseaux"):
+        assert [cle for cle, p in propositions.items() if any(c["id"] == i for c in p["references"])] == ["partie_a.references", "partie_c.methodologie"]
 
 
 def test_ailleurs_trois_references_au_plus_et_jamais_dans_la_presentation_de_l_entreprise():
