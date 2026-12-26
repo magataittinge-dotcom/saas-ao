@@ -11,7 +11,7 @@ import { EtatDuLot } from '@/components/project/EtatDuLot'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import { METIERS } from '@/lib/entreprise/metiers'
 import { metiersDuLot } from '@/lib/lotsMetiers'
-import { repartirDocuments } from '@/lib/analyseLibelles'
+import { piecesDuDossierEntier, repartirDocuments } from '@/lib/analyseLibelles'
 import { avecLotsSuivis, lotRetenu, lotsOuvrables, phraseOccupe } from '@/lib/lotsSuivis'
 import { libelleBoutonLire, phraseCoutLots } from '@/lib/coutLecture'
 import ConfirmationLecture from '@/components/project/LectureLots'
@@ -606,7 +606,7 @@ export default function StepLotSelection({ project }: Props) {
                   onSelect={() => toggleLot('all')}
                   suivi={etatDansLaListe('all')}
                   modifie={modifie('all')}
-                  pieces={documents}
+                  pieces={piecesDuDossierEntier(documents)}
                 />
               </ListeLots>
             </SectionEtape>

@@ -1,7 +1,7 @@
 // R16 — l'analyse parle en phrases de patron : ce que sont les exigences, et pourquoi tous les documents ne sont pas analysés.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { repartirDocuments, phraseDocumentsAnalyses, phraseExigences } from '@/lib/analyseLibelles'
+import { piecesDuDossierEntier, repartirDocuments, phraseDocumentsAnalyses, phraseExigences } from '@/lib/analyseLibelles'
 import { lire, sansCommentaires } from './outils/sources'
 
 const doc = (id: string, related_lots: string[] | null) => ({ id, related_lots })
@@ -12,6 +12,14 @@ test('la répartition suit la règle du serveur : communs (all, 0, sans étiquet
   assert.deepEqual(r.analyses.map((d) => d.id), ['a', 'b', 'c', 'd', 'g'])
   assert.deepEqual(r.informations.map((d) => d.id), ['e'])
   assert.deepEqual(r.autresLots.map((d) => d.id), ['f'])
+})
+
+test('tout le dossier : les pièces de chaque lot sont lues, jamais les plans, et l’écran des lots compte ainsi', () => {
+  const docs = [doc('rc', ['all']), doc('ae', null), doc('cctp1', ['1']), doc('plan', ['info']), doc('cctp2', ['2'])]
+  assert.deepEqual(piecesDuDossierEntier(docs).map((d) => d.id), ['rc', 'ae', 'cctp1', 'cctp2'])
+  const ecran = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
+  assert.match(ecran, /pieces=\{piecesDuDossierEntier\(documents\)\}/)
+  assert.doesNotMatch(ecran, /pieces=\{documents\}/)
 })
 
 test('sous-lots : une pièce « 01a » est lue pour le lot 01, une pièce « 01 » pour les lots 01a et 01b, si le règlement ne connaît pas son numéro', () => {

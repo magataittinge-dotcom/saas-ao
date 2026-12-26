@@ -35,6 +35,12 @@ export function repartirDocuments<T extends PieceEtiquetee>(documents: readonly 
   return { analyses, informations, autresLots }
 }
 
+/** Les pièces lues quand tous les lots se préparent ensemble : tout le dossier, moins les pièces d'information (plans, diagnostics…). */
+export function piecesDuDossierEntier<T extends PieceEtiquetee>(documents: readonly T[]): T[] {
+  const { informations } = repartirDocuments(documents, 'all')
+  return documents.filter((d) => !informations.includes(d))
+}
+
 const pluriel = (n: number, mot: string, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`
 
 export function phraseDocumentsAnalyses({ analyses, informations, autresLots }: { analyses: number; informations: number; autresLots: number }) {
