@@ -13,7 +13,7 @@ NOMS = {
         RC exploitation du chauffage.pdf""",
     "ccap": """C.C.A.P..pdf|C_C_A_P.pdf|02 - C.C.A.P. commun.pdf|CCAPv2.pdf|CCAP01.pdf|CCAP - Retenue de garantie.pdf|Annexe 1 au CCAP.pdf
         Cahier des clauses administratives particulières.pdf|CCAP travaux de retrait plomb.pdf|CCAP valant acte d'engagement.pdf""",
-    "cctp": """C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
+    "cctp": """ANNEXE AU CCTP (DETAIL DES POSTES DE LA DPGF).pdf|C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
         Cahier des prescriptions techniques.pdf|Cahier des charges techniques.pdf|Spécifications techniques détaillées.pdf|Lot 00 - Généralités.pdf
         Descriptif des travaux.pdf|Devis descriptif lot 3.pdf|Descriptif quantitatif lot 4.pdf|Notice descriptive des travaux.pdf
         CCTP Lot 1 Retrait amiante.pdf|CCTP lot 8 Façades ITE.pdf|CCTP - Notice acoustique.pdf|CCTP–DPGF lot 3.pdf|CCTP - Annexe 2 - Plans.pdf
@@ -38,25 +38,26 @@ NOMS = {
     "diagnostic": """RICT.pdf|Etude de sols.pdf|Rapport géotechnique.pdf|G2-PRO.pdf|DTA.pdf|Sondages.pdf|Repérage amiante avant travaux.pdf
         Annexe CCTP - Diagnostic amiante.pdf|Dossier amiante travaux.pdf|Amiante.pdf|Additif 1 - Etude de sol.pdf""",
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
-    "dt": "DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf",
+    "dt": """DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf|2026050312345A07_DT_Regie-des-Eaux--Val-Sud_412345678.pdf|2026050312345A07_Reponse_Regie-des-Eaux_412345679.pdf
+        2026050312345A07_Tableau_recapitulatif partie 1.pdf|Investigations complémentaires réseaux.pdf|19-991_Détection_Réseaux.pdf""",
     "plan": """Elévations.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
         CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
-        Schéma électrique.pdf""",
+        Schéma électrique.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf""",
     "notice": "Notice descriptive.pdf|Notice paysagère.pdf",
     "additif": """Réponses aux questions DPGF.pdf|Réponses aux questions amiante.pdf|Questions réponses DPGF.xlsx|Additif n°2 - nouveau calendrier.pdf
         Additif n°3 - CCTP et DPGF lot 2.pdf""",
     "avis": """AAPC.pdf|01 - Avis.pdf|vrd_01_-_aapc.pdf|Avis d'appel public à la concurrence.pdf|Avis de marché.pdf|annonce-AAP-janvier-2025.pdf|BOAMP.pdf
         Avis_dattribution_marche_tx.pdf|Avis d'attribution.pdf|Annonce légale marché école.pdf|Avis appel public marché à prix global.pdf""",
     "dc4_template": """DC4 sous-traitance.doc|D.C.4.pdf|Annexe AE - sous-traitance.docx|vrd_05_-_annexe_AE_-_sous-traitance.pdf|DC4.xlsx
-        Annexe 1 à l'AE - Demande d'acceptation d'un sous-traitant.pdf|Déclaration de sous-traitance.pdf|Acte spécial.doc""",
+        12. Annexe AE DC4 Ecole.docx|Annexe 1 à l'AE - Demande d'acceptation d'un sous-traitant.pdf|Déclaration de sous-traitance.pdf|Acte spécial.doc""",
     "information": """Liste des pièces du DCE.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
         00 - Bordereau des pièces - RC CCAP CCTP.pdf|Sommaire DCE.pdf|Charte BIM.pdf|2026-01-13-Charte Graphique DWG.pdf|Convention BIM.pdf
-        Cahier des charges BIM.pdf""",
+        Cahier des charges BIM.pdf|Note explicative DC1.pdf|Notice d'utilisation DC2.pdf|762 - DOE.pdf|CCTP lot 2 - DOE (3).pdf""",
     # Rien de sûr : l'écran le demande au client
     "autre": """Lot 3 Façades.pdf|Lot n°1 - Amiante.pdf|Ravalement façades.pdf|Réhabilitation RDC école.pdf|Portes coupe-feu.pdf|01 Terrassement.pdf|DCE_MAIRIE_2024.pdf
         Annexe 1 à l'acte d'engagement.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|Contrat de sous-traitance.pdf|Avis technique 14-15.pdf
         Liste des pièces à fournir.pdf|Avis favorable commission.pdf|Nomenclature des sols.pdf|Détail des prix.pdf|Détail financier.pdf|Détail de l'offre.pdf|Détail notation.pdf|Sous-traitants.pdf
-        Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
+        2026050312345_Reponse.pdf|Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
         CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|CCTP lot 3.xlsx
         Liste des CCTP.pdf|NF DTU 20.1 CCT.pdf
         RC Pro 2026.pdf|RC SMABTP.pdf|RC exploitation.pdf|Notes CCTP.docx|Synthèse du RC.docx|Descriptif de l'entreprise.pdf|Mémoire technique.pdf""",

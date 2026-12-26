@@ -13,7 +13,7 @@ from models.project import PIECES_REUNIES, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE
 from services import additifs
 from services.dpgf_ouvrages import est_tableur, porte_des_prix
 from services.type_de_piece import (
-    CAHIER_DES_CHARGES, D_INFORMATION, cite_une_annexe, clauses_citees, d_apres_le_nom, en_mots, est_un_word, reunion,
+    CAHIER_DES_CHARGES, D_INFORMATION, cite_une_annexe, clauses_citees, d_apres_le_nom, de_l_existant, en_mots, est_un_word, reunion,
 )
 
 PAGE = "\n\n\n"            # entre deux pages d'un PDF (`document_processor`) ; un Word n'en a pas
@@ -227,7 +227,7 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     """Le type de cette pièce une fois son texte lu. Celui que le client a choisi reste, comme celui de son dossier dans une archive.
     Un nom qui dit déjà des clauses est cru, et complété : « CCAP.pdf » qui porte aussi le CCTP réunit les deux. Un nom de plan ou de
     notice cède à un titre sans équivoque."""
-    if type_ != d_apres_le_nom(nom) or type_ not in {"autre", *_CLAUSES_LUES, *D_INFORMATION}:
+    if de_l_existant(nom) or type_ != d_apres_le_nom(nom) or type_ not in {"autre", *_CLAUSES_LUES, *D_INFORMATION}:
         return type_
     if est_tableur(nom):
         return TYPE_DPGF if type_ == "autre" and porte_des_prix(texte) else type_

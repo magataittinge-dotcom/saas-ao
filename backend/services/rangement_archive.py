@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from services.document_tagger import assign_document_lots
 from services.file_storage import NOM_MAX
 from services.lots_cites import intitule, lots_cites
-from services.type_de_piece import d_apres_le_nom, en_mots
+from services.type_de_piece import EXISTANT, d_apres_le_nom, de_l_existant, en_mots, range_l_existant
 
 Dossiers = tuple[str, ...]          # du plus large, l'archive elle-même, au plus proche
 
@@ -65,7 +65,16 @@ def _etiquette(dossiers: Sequence[str]) -> str:
 
 
 def nommer(pieces: Sequence[tuple[str, Sequence[Dossiers]]]) -> list[tuple[str, str]]:
-    """Le nom et le type de chaque pièce, d'après le nom qu'elle porte et tous les endroits où l'archive la range."""
+    """Le nom et le type de chaque pièce, d'après le nom qu'elle porte et tous les endroits où l'archive la range. Celles qui décrivent des
+    ouvrages existants, « DOE.zip/Lot 6/Cahier technique.pdf », ne sont pas de ce marché : ni leur type ni leur lot ne se lisent."""
+    debut = int(any(d_apres_le_nom(nom) in ("rc", "ccap") for nom, _ in pieces))       # « Refonte des DOE.zip » qui porte un règlement
+    existantes = [all(any(map(range_l_existant, place[debut:])) for place in rangee) for _, rangee in pieces]
+    du_marche = iter(_nommer([piece for piece, existante in zip(pieces, existantes) if not existante]))
+    return [(nom if de_l_existant(nom) else _avec(nom, EXISTANT), "information") if existante else next(du_marche)
+            for (nom, _), existante in zip(pieces, existantes)]
+
+
+def _nommer(pieces: Sequence[tuple[str, Sequence[Dossiers]]]) -> list[tuple[str, str]]:
     if not pieces:
         return []
     recus, places = [nom for nom, _ in pieces], [rangee for _, rangee in pieces]

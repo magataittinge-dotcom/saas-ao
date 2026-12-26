@@ -215,6 +215,8 @@ def test_des_articles_de_deux_pieces_ne_disent_rien():
     ("Acte d'engagement.pdf", "CAHIER DES CLAUSES ADMINISTRATIVES PARTICULIERES", "acte_engagement_template"),
     ("Additif n°1.pdf", "REGLEMENT DE LA CONSULTATION", "additif"),
     ("DCE.pdf", "CAHIER DES CLAUSES TECHNIQUES PARTICULIERES", "pieces_reunies"),
+    # le cahier d'un chantier fini, que l'acheteur joint à titre d'information
+    ("762 - DOE.pdf", "CAHIER DES CLAUSES TECHNIQUES PARTICULIERES", "information"),
     # un Word n'a pas de pages : ses titres y sont cherchés partout, et sa trame de mémoire est à remplir
     ("Pièce 1.docx", "Commune de Valfleury||||REGLEMENT DE LA CONSULTATION||Article 1 – Objet", "rc"),
     ("Annexe.docx", "ANNEXE 1 AU|REGLEMENT DE LA CONSULTATION|CADRE DE MEMOIRE TECHNIQUE", "cadre_reponse"),

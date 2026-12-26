@@ -111,18 +111,21 @@ def _regles(*regles: tuple[str, str]) -> tuple[tuple[str, re.Pattern], ...]:
     return tuple((type_, re.compile(motif)) for type_, motif in regles)
 
 
+# « Note explicative DC1.pdf » accompagne le formulaire : ce n'est pas celui que l'entreprise remplit.
+_EXPLIQUE = re.compile(r" (?:notes?|notices?|guides?|modes?) (?:explicati\w+|d emploi|d aide|d utilisation|de remplissage) ")
 _CANDIDATURE = _regles(
     ("dc1_template", r" d ?c ?1 | lettre.{0,8}candidature"),
     ("dc2_template", r" d ?c ?2 | declaration.{0,8}candidat"))
 _AVIS = _regles(("avis", r" aapc | (?:avis|annonces?) (?:\w+ ){0,2}?(?:appel|marches?|publicite|publication|consultation|concurrence|(?:pre ?)?information"
                           r"|attribution|boamp|joue|mapa|aapc?) |^ (?:\d+ )*(?:avis|boamp) $"))
+_DC4 = re.compile(r" d ?c ?4 ")
 _SOUS_TRAITANCE = _regles(("dc4_template", r" d ?c ?4 | acte special | (?:annexes?|declaration|demande|formulaire|acceptation|agrement|imprime|modele)"
                                            r" (?:\w+ ){0,6}sous ?traitan(?:ce|t) "))
 _LISTES = _regles(("information", r" nomenclature (?:des |du |de )?(?:pieces|documents|dce|dossier) | (?:liste|sommaire|bordereau) (?:des |du |de |d )?"
                                   r"(?:pieces|documents|plans|lots|annexes|fichiers|dce) (?!(?:a|pour|justificati\w+|exigee?s|demandee?s|requis\w*) )"
                                   r"| (?:chartes?|conventions?|protocoles?|cahiers? (?:des? )?charges?) (?:graphiques?|numeriques?|bim|doe|dao|cao|dwg) "))
 _PRIX = _regles(
-    (TYPE_DPGF, r"dpgf|decomposition.{0,12}prix|prix.{0,6}global|prix.{0,6}forfaitaire"),
+    (TYPE_DPGF, r"(?<! postes de la )(?<! postes du )dpgf|decomposition.{0,12}prix|prix.{0,6}global|prix.{0,6}forfaitaire"),
     ("bpu_template", r"bpu|bordereau.{0,6}prix|prix.{0,6}unitaire| series? de prix "),
     ("dqe_template", r"dqe"))
 _DESCRIPTIF = _regles(("cctp", r"(?<! etat) descriptifs? (?!(?:de (?:l |la )?)?(?:entreprise|societe|activites?|produits?) )"))
@@ -152,13 +155,16 @@ _INFORMATIONS = _regles(
     ("notice", r" notices? "),
     ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)"),
     ("planning", r" plannings? "))
-_CALENDRIER = _regles(("dt", r" dict "), ("planning", r" (?:calendriers?|phasages?|gantt|chronogrammes?) "))
+_CALENDRIER = _regles(
+    ("dt", r" dict | investigations? complementaires? | (?:detection|recherche|geolocalisation) (?:de |des |d )?reseaux "),
+    ("planning", r" (?:calendriers?|phasages?|gantt|chronogrammes?) "))
 _AMIANTE = _regles(("diagnostic", r" (?:amiante|plomb) "))
 
 # Le CCTP d'un lot, « lot 01 Demolition_DCE.pdf » ou « DCE-GO01.pdf », et les carnets de détails ou de menuiseries.
 _CCTP_D_UN_LOT = _regles(("cctp", r" lots? ?(?:n )?\d.* dce $|carnet.{0,4}(?:de.{0,4})?(?:detail|menuiserie|plan)"
                                   r"|^ dce (?:lot|go|st|pic|plb|cvc|men|elec?|pei|rev|vrd|ite|fac|cha|cou|eta|pla|car|ser|ter|dem|met|asc|esp) ?\d{0,3} $"))
-_PLANS = _regles(("plan", r" plans? | arch ?\d| el\d| r \d |zoom| rez.{0,4}de.{0,4}chaussee | profils? "))
+_PLANS = _regles(("plan", r" plans? | (?:pieces?|documents?|dossiers?|carnets?) (?:graphiques?|dessinees?) "
+                          r"| arch ?\d| el\d| r \d |zoom| rez.{0,4}de.{0,4}chaussee | profils? "))
 _DESSINS = _regles(
     ("plan", r" (?:coupes?(?! feu )|facades?|niveaux?|etages?|elevations?|implantations?) "
              r"| synoptiques? | schemas? (?!directeurs? |(?:d )?organisation )"
@@ -170,6 +176,11 @@ _DOSSIER = re.compile(
 _CDC = re.compile(r"^ (?:\d+ )*cdc(?: (?:lots? ?)?\d+| v\d+)* $")
 
 
+# Le numéro de consultation du téléservice « Construire sans détruire » ouvre le nom de ce qu'il délivre : demandes, réponses des
+# concessionnaires, plans de réseaux joints, tableau récapitulatif.
+_TELESERVICE_RESEAUX = re.compile(r"^\s*20\d{6}\d{5}[A-Z]\d{2}(?![A-Za-z0-9])")
+
+
 def _premier(mots: str, *familles) -> Optional[str]:
     return next((type_ for regles in familles for type_, motif in regles if motif.search(mots)), None)
 
@@ -177,6 +188,8 @@ def _premier(mots: str, *familles) -> Optional[str]:
 def d_apres_le_nom(nom: str, dossiers: Sequence[str] = ()) -> str:
     """Le type que dit ce nom de fichier, à défaut les dossiers qui le rangent (du plus large au plus proche) ; « autre » s'ils n'en disent
     aucun. « Façades.pdf », « RDC.pdf » sont des dessins, sauf dans « CCTP/ »."""
+    if de_l_existant(nom):
+        return "information"
     trouve, mots = _d_apres_ses_mots(nom), en_mots(nom)
     if trouve == "autre" and dossiers:
         trouve = _d_apres_ses_dossiers(nom, dossiers)
@@ -187,17 +200,19 @@ def d_apres_le_nom(nom: str, dossiers: Sequence[str] = ()) -> str:
 
 def _d_apres_ses_mots(nom: str) -> str:
     mots = en_mots(nom)
+    if _TELESERVICE_RESEAUX.match(nom):
+        return "dt"
     if _DESSIN.search(nom):
         return "plan"
     if trouve := _premier(mots, _CANDIDATURE):
-        return trouve
+        return "information" if _EXPLIQUE.search(mots) else trouve
     if est_tableur(nom):
         return _d_un_tableur(nom, mots)
 
     word, additif = est_un_word(nom), additifs.en_est_un(nom)
     pieces, une_annexe = clauses_citees(mots, word), cite_une_annexe(mots)
     if TYPE_AE in pieces and (additif or une_annexe):
-        return TYPE_AE
+        return "dc4_template" if _DC4.search(mots) else TYPE_AE
     if trouve := _premier(mots, _CADRE):
         return trouve
     if additif:
@@ -215,6 +230,25 @@ def _d_apres_ses_mots(nom: str) -> str:
     if _CDC.search(mots):
         return TYPE_CCP
     return _premier(mots, _CCTP_D_UN_LOT, _PLANS) or "autre"
+
+
+# ─── Les ouvrages existants ───────────────────────────────────────────────────
+
+# Le dossier des ouvrages exécutés (DOE) que joint l'acheteur : quatre-vingts fiches, plans et cahiers techniques d'un chantier fini, avec
+# ses propres lots. Leur nom le garde (`services/rangement_archive.py`) : ni l'analyse ni la recherche des lots ne les lisent.
+EXISTANT = "DOE"
+_NOM_DE_L_EXISTANT = re.compile(rf" - {EXISTANT}(?: \(\d+\))*\.\w+$")
+_DOSSIER_DE_L_EXISTANT = re.compile(r" doe | dossiers? (?:des )?ouvrages executes ")
+
+
+def de_l_existant(nom: str) -> bool:
+    """« 762 - DOE.pdf »"""
+    return bool(_NOM_DE_L_EXISTANT.search(nom))
+
+
+def range_l_existant(dossier: str) -> bool:
+    """« DOE Bat 16.zip », « Dossier des ouvrages exécutés »"""
+    return bool(_DOSSIER_DE_L_EXISTANT.search(en_mots(dossier)))
 
 
 # ─── Les dossiers d'une archive ───────────────────────────────────────────────
