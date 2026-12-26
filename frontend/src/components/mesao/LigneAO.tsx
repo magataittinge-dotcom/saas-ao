@@ -28,7 +28,7 @@ const libelleLecture = (p: Project): string =>
 /** L'AO : son nom (deux lignes au plus), l'acheteur en court et le lot, puis ce qui le distingue (questions, avis d'origine). */
 export function CelluleAO({ projet, detail = true, large = false, sansLien = false }: { projet: Project; detail?: boolean; /** Tableau à trois colonnes : la colonne de l'AO est plus large. */ large?: boolean; /** La rangée entière est déjà le geste : le nom n'est pas un lien. */ sansLien?: boolean }) {
   const origine = detail ? versAvisOrigine(projet) : null
-  const questions = detail ? projet.infos_marche?.points_a_eclaircir?.length ?? 0 : 0
+  const questions = detail ? projet.avancement?.questions ?? 0 : 0
   const acheteur = acheteurCourt(projet.maitre_ouvrage)
   const lots = nomDesLots(projet)
   const plusieursLots = autresLots(projet).length > 0

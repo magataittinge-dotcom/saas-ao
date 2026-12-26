@@ -355,7 +355,7 @@ def test_la_lecture_filtre_les_points_deja_enregistres_sans_reecrire_la_base(cli
     assert corps["infos_marche"]["objet"] == "AO inventé"
     assert len(_infos(db_session)["points_a_eclaircir"]) == 4                     # la base garde tout : filtrage à la lecture seulement
     liste = client.get("/api/projects").json()
-    assert len(next(x for x in liste if x["id"] == PID)["infos_marche"]["points_a_eclaircir"]) == 1
+    assert next(x for x in liste if x["id"] == PID)["avancement"]["questions"] == 1
 
 
 def test_la_question_d_un_autre_lot_attend_qu_on_l_ouvre(client, db_session, test_org):

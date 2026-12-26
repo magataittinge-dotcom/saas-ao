@@ -3,6 +3,7 @@ import { api } from '@/services/api'
 import { pourLeLot, travaux } from '@/lib/lotsSuivis'
 import type { Project } from '@/types'
 
+/** Tous les AO, relus sur chaque page : sans les textes du dossier (backend/schemas/project.py, `ProjetDeLaListe`), que `useProject` donne. */
 export function useProjects() {
   return useQuery({
     queryKey: ['projects'],

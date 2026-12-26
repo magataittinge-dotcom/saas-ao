@@ -159,8 +159,7 @@ export function faitsALaUne(p: Project, _maintenant: Date = new Date()): FaitUne
   if (pieces) faits.push({ libelle: pieces.libelle, valeur: pieces.valeur, ton: pieces.sens === 'vert' ? 'vert' : 'ambre' })
   if (a?.memoire_ecrit_le) faits.push({ libelle: 'Mémoire technique', valeur: `écrit le ${jourMois(a.memoire_ecrit_le)}`, ton: 'vert' })
   else if (a?.plan_valide_le) faits.push({ libelle: 'Mémoire technique', valeur: `plan validé le ${jourMois(a.plan_valide_le)}`, ton: 'vert' })
-  const points = p.infos_marche?.points_a_eclaircir
-  if (Array.isArray(points)) faits.push({ libelle: 'Questions à l’acheteur', valeur: points.length === 0 ? 'Aucune à poser' : `${points.length} à poser`, ton: points.length === 0 ? 'vert' : 'ambre' })
+  if (a?.questions != null) faits.push({ libelle: 'Questions à l’acheteur', valeur: a.questions === 0 ? 'Aucune à poser' : `${a.questions} à poser`, ton: a.questions === 0 ? 'vert' : 'ambre' })
   const unites = texteUnites(a)
   if (unites) faits.push({ libelle: 'Unités utilisées', valeur: unites, ton: 'neutre' })
   return faits

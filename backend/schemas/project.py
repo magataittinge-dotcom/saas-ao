@@ -4,6 +4,8 @@ from pydantic import (
 from typing import Annotated, Dict, Literal, Optional, List, Any
 from datetime import date, datetime
 
+from models.project import STATUTS_OUVERTS
+
 DateDeRemise = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2099, 12, 31))]
 
 
@@ -66,6 +68,7 @@ class AvancementAO(BaseModel):
     pieces: Optional[PiecesAO] = None
     plan_valide_le: Optional[datetime] = None
     memoire_ecrit_le: Optional[datetime] = None
+    questions: Optional[int] = None         # à poser à l'acheteur pour le lot ouvert ; null tant que rien n'est lu, et une fois déposé
 
 
 class PieceChangee(BaseModel):
@@ -182,6 +185,33 @@ class ProjectResponse(BaseModel):
         """La date que donne le dossier, quand l'échéance en est une autre : l'écran la rappelle et propose de la reprendre."""
         from services.echeance import date_du_dossier
         return date_du_dossier(self)
+
+
+class ProjetDeLaListe(ProjectResponse):
+    """Un AO tel que la liste le rend, relue sur chaque page : ce que montrent Mes AO, l'accueil et la recherche, sans les textes du
+    dossier (sept huitièmes du poids d'un AO analysé)."""
+    criteres_jugement: Optional[List[Any]] = Field(default=None, exclude=True)
+
+    @field_validator("infos_marche", mode="after")
+    @classmethod
+    def _infos_a_la_lecture(cls, infos, info: ValidationInfo):
+        """Les questions d'un AO déposé ne se posent plus : inutile de les relire."""
+        return super()._infos_a_la_lecture(infos, info) if info.data.get("status") in STATUTS_OUVERTS else infos
+
+    @field_serializer("lots_detectes")
+    def _le_nom_des_lots(self, lots: Optional[List[Any]]):
+        return lots and [{"id": lot.get("id"), "nom": lot.get("nom")} for lot in lots if isinstance(lot, dict)]
+
+    @field_serializer("infos_marche")
+    def _la_remise_et_l_avis(self, infos: Optional[Any]):
+        """La remise et l'additif qui l'a changée, l'avis d'origine."""
+        from services import additifs
+        if not isinstance(infos, dict):
+            return None
+        changes = {champ: {"source": {"document": (fait.get("source") or {}).get("document")}}
+                   for champ, fait in (infos.get(additifs.CLE_INFOS) or {}).items() if champ in ("date_limite_reponse", "heure_limite_reponse")}
+        return {**{cle: infos[cle] for cle in ("date_limite_reponse", "source_avis") if infos.get(cle)},
+                **({additifs.CLE_INFOS: changes} if changes else {})}
 
 
 class ProjectDocumentUpdate(BaseModel):
