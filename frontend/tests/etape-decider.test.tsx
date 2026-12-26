@@ -92,7 +92,7 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(par.visite.precision, undefined)
   assert.equal(par.variantes.valeur, 'Les variantes ne sont pas autorisées.')
   assert.equal(par.variantes.source?.page, 7)
-  assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une caution.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
+  assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une garantie bancaire.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
   assert.equal(par.garanties.source?.document, 'CCAP-demo.pdf')
   // la validité se dit comme le règlement l'écrit ; une analyse d'avant ce champ n'en a que le nombre de jours
   assert.equal(par.validite.valeur, '120 jours')

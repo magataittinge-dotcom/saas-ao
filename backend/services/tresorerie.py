@@ -16,6 +16,7 @@ from typing import List, Optional
 
 from services import additifs, penalites, prix_du_marche
 from services.critical_fields import _find_in_docs  # helper de sourcing partagé
+from services.critical_fields import textes_normalises
 from services.penalites import pourcentage
 
 _AVANCE_CTX = re.compile(r'avance[^.]{0,150}?(\d{1,2}(?:[.,]\d)?)\s*%', re.DOTALL)
@@ -26,6 +27,32 @@ _RG_CTX = re.compile(r'retenue\s+de\s+garantie[^.]{0,120}?(\d{1,2}(?:[.,]\d)?)\s
 _CAUTION_CTX = re.compile(
     r'(?:remplac\w+[^.]{0,80}?)?(?:garantie\s+a\s+premiere\s+demande|caution)', re.DOTALL,
 )
+# Ci-dessous, lus dans `_phrases` : d'un seul tenant, sans autre point que celui des phrases.
+# Le contrat retient une garantie sans en écrire le taux (« Le titulaire est débiteur de la retenue de garantie objet des articles… »).
+_RG_SANS_TAUX = re.compile(r"\b(?:debiteur|redevable) de la retenue de garantie|"
+                           r"\bune retenue de garantie (?:est|sera) (?:prelevee|constituee|appliquee|operee|pratiquee|effectuee)")
+# L'acheteur peut refuser la caution, jamais la garantie à première demande (code de la commande publique, R2191-36).
+_CAUTION_REFUSEE = re.compile(r"retenue de garantie[^.]{0,80}\bne (?:peut|pourra)[^.]{0,40}\bque par une garantie a premiere demande|"
+                              r"\bpas accepte de caution|\bretenue de garantie[^.]{0,200}\bcaution[^.]{0,40}\b(?:n.est|ne sera) pas (?:autorise|accepte|admis)")
+_AU_DESSUS = re.compile(r"\bavance\b[^.]{0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)([^.]{0,120}?\bsuperieure? a (?:deux|0?2) mois)?")
+_GARANTIE_AVANCE = re.compile(r"\bavance\b[^.]{0,240}?\bgarantie a premiere demande|\bgarantie a premiere demande[^.]{0,90}?\bavance\b")
+_AUTRE_GARANTIE = re.compile(r"\b(?:aucune|sans|pas|dispens\w+|retenue)\b")
+SANS_TAUX = "Prévue au contrat, sans taux écrit"
+_POINT_D_UN_CHIFFRE = re.compile(r"(?<=\d)\.(?=\d{3}\b)|(?<=\b[rldx])\. ?(?=\d)")          # « 50.000 € », « R. 2191-4 »
+
+
+def _phrases(docs: List, *pieces: str) -> list[str]:
+    return [_POINT_D_UN_CHIFFRE.sub("", " ".join(norm.split())) for _, _, norm in textes_normalises(docs, pieces)]
+
+
+def _conditions_de_l_avance(textes: list[str]) -> str:
+    """Ce que le contrat demande pour la verser : un montant et une durée au-dessus desquels elle est due, une garantie de la banque."""
+    dit = ""
+    if m := next(filter(None, map(_AU_DESSUS.search, textes)), None):
+        dit += f" Prévue au-dessus de {m[1]}\u00a0000\u00a0€ HT" + (" et de deux mois de travaux." if m[2] else ".")
+    if any(not _AUTRE_GARANTIE.search(m[0]) for t in textes for m in _GARANTIE_AVANCE.finditer(t)):
+        dit += " Pour la recevoir, il faut d'abord une garantie à première demande de votre banque."
+    return dit
 
 
 def _ligne(lid: str, label: str, valeur: str, explication: str,
@@ -59,6 +86,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
     """Tableau « Trésorerie du marché » — uniquement les faits présents."""
     infos = infos_marche or {}
     paiement = infos.get("conditions_paiement") or {}
+    contrat = _phrases(docs, "ccap", "rc", "AE")
     lignes: List[dict] = []
 
     # ── Avance ────────────────────────────────────────────────────────────────
@@ -66,13 +94,13 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
     m, source = _find_in_docs(docs, _AVANCE_CTX, ("ccap", "rc"))
     if avance_pct is None and m:
         avance_pct = m.group(1).replace(",", ".")
-    if avance_pct is not None:
+    if avance_pct is not None or any(map(_AU_DESSUS.search, contrat)):
         lignes.append(_ligne(
             "avance", "Avance",
-            f"{pourcentage(avance_pct)} % du montant du marché",
+            f"{pourcentage(avance_pct)} % du montant du marché" if avance_pct is not None else SANS_TAUX,
             "Somme versée au démarrage, avant tout travail facturé — elle se "
-            "rembourse ensuite sur vos situations.",
-            additifs.source(infos, "conditions_paiement.avance_pct") or source,
+            "rembourse ensuite sur vos situations." + _conditions_de_l_avance(contrat),
+            additifs.source(infos, "conditions_paiement.avance_pct") or source or _find_in_docs(docs, re.compile(r"\bavance\b[^.]{0,200}?\bsuperieure?\s+a"), ("ccap", "rc", "AE"))[1],
         ))
 
     # ── Délai de paiement ─────────────────────────────────────────────────────
@@ -94,28 +122,24 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
     m, source = _find_in_docs(docs, _RG_CTX, ("ccap", "rc"))
     if rg_pct is None and m:
         rg_pct = m.group(1).replace(",", ".")
-    if rg_pct is not None:
+    if rg_pct is not None or any(map(_RG_SANS_TAUX.search, contrat)):
         caution = infos.get("caution_remplacante")
         if caution is None:
             m_caution, _ = _find_in_docs(docs, _CAUTION_CTX, ("ccap",))
             caution = bool(m_caution)
-        if caution:
-            explication = (
-                "Part de chaque paiement bloquée jusqu'à la fin de la garantie "
-                "de parfait achèvement — remplaçable par une caution bancaire "
-                "pour garder la trésorerie."
-            )
-        else:
-            explication = (
-                "Part de chaque paiement bloquée jusqu'à la fin de la garantie "
-                "de parfait achèvement. Le CCAP ne prévoit pas de caution de "
-                "remplacement."
-            )
+        explication = "Part de chaque paiement bloquée jusqu'à la fin de la garantie de parfait achèvement"
+        if any(map(_CAUTION_REFUSEE.search, contrat)):
+            explication += (", remplaçable par une garantie à première demande de votre banque pour garder la trésorerie. "
+                            "Le contrat n'accepte pas la caution.")
+        elif caution:
+            explication += " — remplaçable par une caution bancaire pour garder la trésorerie."
+        else:                                                     # un droit du titulaire, même quand le contrat n'en dit rien (R2191-36)
+            explication += ". Le code de la commande publique permet de la remplacer par une garantie à première demande."
         lignes.append(_ligne(
             "retenue_garantie", "Retenue de garantie",
-            f"{pourcentage(rg_pct)} % de chaque situation",
+            f"{pourcentage(rg_pct)} % de chaque situation" if rg_pct is not None else SANS_TAUX,
             explication,
-            additifs.source(infos, "retenue_garantie_pct") or source,
+            additifs.source(infos, "retenue_garantie_pct") or source or _find_in_docs(docs, re.compile(r"retenue\s+de\s+garantie"), ("ccap",))[1],
         ))
 
     # ── Pénalités de retard ───────────────────────────────────────────────────

@@ -83,6 +83,44 @@ def test_retenue_garantie_with_caution(lignes):
     assert "caution" in ligne["explication"].lower() or "garantie" in ligne["explication"].lower()
 
 
+def _dite(texte: str, id_: str, **infos) -> dict:
+    from services.tresorerie import build_tresorerie
+    return _by_id(build_tresorerie(infos, [_Doc("CCAP.pdf", "ccap", texte)]), id_)
+
+
+@pytest.mark.parametrize("clause, dit, tu", [
+    ("Une avance d'un montant égal à 25% du montant du lot est accordée dans les conditions des articles R. 2191-4 à R. 2191-19 du code pour les lots "
+     "dont le montant est supérieur à 50 000 € HT et dont le délai d'exécution est supérieur à deux mois. Le titulaire qui souhaite le versement de "
+     "l'avance doit constituer une garantie à première demande d'un montant égal à l'avance consentie.",
+     ["50\u00a0000\u00a0€ HT et de deux mois", "garantie à première demande"], []),
+    ("Une avance de 5 % est accordée lorsque le montant initial est supérieur à 50.000 € HT.", ["au-dessus de 50\u00a0000\u00a0€ HT."], ["deux mois", "garantie"]),
+    ("Une avance de 5 % est versée. Le titulaire justifie d'une garantie à première demande à concurrence de 100,00 % du montant de l'avance.",
+     ["garantie à première demande"], ["au-dessus"]),
+    ("Une avance de 5 % est versée, sans garantie à première demande.", [], ["garantie", "au-dessus"]),
+    ("Une avance de 5 % est versée. La retenue de garantie est remplacée par une garantie à première demande.", [], ["garantie", "au-dessus"]),
+])
+def test_l_avance_dit_ses_conditions(clause, dit, tu):
+    explication = _dite(clause, "avance")["explication"]
+    assert all(d in explication for d in dit) and not any(t in explication for t in tu)
+
+
+def test_une_avance_sans_taux_se_dit():
+    ligne = _dite("Une avance est accordée lorsque le montant initial du marché est supérieur à 50.000 € HT.", "avance")
+    assert ligne["valeur"] == "Prévue au contrat, sans taux écrit" and ligne["source"]["document"] == "CCAP.pdf"
+
+
+def test_la_retenue_de_garantie_dit_ce_que_le_contrat_accepte():
+    seule = "Cette retenue de garantie ne peut être remplacée que par une garantie à première demande."
+    for texte in (f"Une retenue de garantie de 5 % est appliquée. {seule}",
+                  "Une retenue de garantie de 5 % est appliquée. Il ne sera pas accepté de caution personnelle et solidaire."):
+        assert "n'accepte pas la caution" in _dite(texte, "retenue_garantie", caution_remplacante=True)["explication"]
+    assert "code de la commande publique" in _dite("Une retenue de garantie de 5 % est appliquée.", "retenue_garantie")["explication"]
+    assert "caution bancaire" in _dite("Une retenue de garantie de 5 % est appliquée.", "retenue_garantie", caution_remplacante=True)["explication"]
+    sans_taux = _dite(f"Le titulaire est débiteur de la retenue de garantie objet des articles R. 2191-32 à R. 2191-34. {seule}", "retenue_garantie")
+    assert sans_taux["valeur"] == "Prévue au contrat, sans taux écrit" and sans_taux["source"]["document"] == "CCAP.pdf"
+    assert _dite("Il n'est pas appliqué de retenue de garantie.", "retenue_garantie") is None
+
+
 def test_penalites(lignes):
     ligne = _by_id(lignes, "penalites")
     assert ligne is not None
