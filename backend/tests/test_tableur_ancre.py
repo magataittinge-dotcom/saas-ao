@@ -278,7 +278,7 @@ def test_fenetre_entete_et_ligne_citee(fichier):
 
 
 def test_fenetre_entete_apres_une_page_de_garde(fichier):
-    chemin = fichier(_classeur({"Lot 05": [["Commune"], *[[""] for _ in range(59)], *DPGF[1:]]}))
+    chemin = fichier(_classeur({"Lot 05": [(1, 1, "Commune")] + [(ligne + 59, colonne, valeur) for ligne, colonne, valeur in DPGF]}))
     assert fenetre(str(chemin), "Lot 05", 63)["entete"] == {"n": 61, "cellules": ["N°", "Désignation", "Unité", "Quantité"]}
 
 
