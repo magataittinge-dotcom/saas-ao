@@ -40,7 +40,7 @@ from services import activite_ao, additifs, ancres_projet, borne_analyse, pipeli
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
-from services.exigences_du_lot import du_lot, part_du_lot
+from services.exigences_du_lot import criteres_du_lot, du_lot, part_du_lot
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
@@ -1188,11 +1188,14 @@ def _empreinte_des_pieces(db: Session, project_id: str) -> list:
 
 
 def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = False) -> dict:
-    """Les champs critiques du dossier, le délai et le maximum réduits à ceux du lot ouvert : « lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines »."""
+    """Les champs critiques du dossier, le délai et le maximum réduits à ceux du lot ouvert : « lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines »,
+    comme les critères qui le notent."""
     from services import forme_marche
     champs = _champs_du_dossier(db, project, avec_pages)
     if forme := champs.get("forme_marche"):
         champs = {**champs, "forme_marche": forme_marche.du_lot(forme, project.selected_lot)}
+    if (criteres := champs.get("criteres") or {}).get("value"):
+        champs = {**champs, "criteres": {**criteres, "value": criteres_du_lot(criteres["value"], project.selected_lot, project.lots_detectes)}}
     delai = champs.get("delai_execution") or {}
     if not delai.get("value"):
         return champs

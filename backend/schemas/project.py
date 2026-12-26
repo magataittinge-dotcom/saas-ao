@@ -89,11 +89,11 @@ class ProjectResponse(BaseModel):
     maitre_ouvrage: Optional[str]
     current_step: int
     completed_steps: Optional[dict] = None
-    criteres_jugement: Optional[List[Any]] = None
     lots_detectes: Optional[List[Any]] = None
     selected_lot: Optional[str] = None
     selected_lot_name: Optional[str] = None
-    infos_marche: Optional[Any] = None                                  # après le lot ouvert, que lit son filtre
+    criteres_jugement: Optional[List[Any]] = None                       # après le lot ouvert, que lit leur filtre
+    infos_marche: Optional[Any] = None
     lots_suivis: Optional[Any] = Field(default=None, exclude=True)       # rendus par `mes_lots`
     activite_lots: Optional[List[str]] = Field(default=None, exclude=True)
     processing_status: Optional[str] = None
@@ -111,6 +111,12 @@ class ProjectResponse(BaseModel):
     critical_fields: Optional[Any] = Field(default=None, exclude=True)
 
     model_config = {"from_attributes": True}
+
+    @field_validator("criteres_jugement", mode="after")
+    @classmethod
+    def _criteres_du_lot_ouvert(cls, criteres, info: ValidationInfo):
+        from services.exigences_du_lot import criteres_du_lot
+        return criteres_du_lot(criteres, info.data.get("selected_lot"), info.data.get("lots_detectes"))
 
     @field_validator("infos_marche", mode="after")
     @classmethod

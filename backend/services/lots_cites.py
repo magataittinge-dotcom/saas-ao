@@ -74,7 +74,7 @@ _ARTICLE = r"(?:(?:les?|du|des) )?"
 _EN_TETE = re.compile(
     rf"[ *•-]*(?P<pour>pour |concernant )?(?:{_ARTICLE}(?P<vises>lots?(?:\(s\))? ?{_LISTE})"
     rf"|(?:(?:tous )?{_ARTICLE}(?:autres )?lots,? )?(?:sauf|hors|excepte|(?:autres )?que|> l['’]exception) {_ARTICLE}(?P<exclus>lots? ?{_LISTE}))"
-    r"(?: ?[(-][^:]{0,160})? ?(?P<fin>[:,])", re.IGNORECASE)
+    r"(?: (?:uniquement|seulement|exclusivement))?(?: ?[(-][^:]{0,160})? ?(?P<fin>[:,])", re.IGNORECASE)
 
 
 def en_tete(phrase: Optional[str]) -> Optional[EnTete]:

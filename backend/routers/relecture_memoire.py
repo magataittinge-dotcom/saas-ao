@@ -21,6 +21,7 @@ from services.ai.memoire_entreprise import chantier_dit, entreprise_dite
 from services.checklist_builder import lignes_du_dossier
 from services.engagements_memoire import a_confirmer
 from services.exigences import exigences_pour_memoire
+from services.exigences_du_lot import criteres_du_projet
 from services.heure_paris import aujourdhui
 from services.lots_suivis import memoire_du_lot
 from services.pieces_recues import pieces_recues
@@ -90,7 +91,7 @@ def relire_mon_memoire(
     longueur = longueur_du_memoire(project, memoire, org, db, lues)
     relecture = relire_memoire(
         memoire.content_json,
-        criteres=project.criteres_jugement,
+        criteres=criteres_du_projet(project),
         source_criteres=_source_criteres(db, project),
         pieces=pieces,
         dtu_autorises=regle.numeros(),

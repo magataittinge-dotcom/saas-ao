@@ -9,11 +9,13 @@ import pytest
 
 from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
+from models.memoire import MemoireTechnique
 from models.notification import Notification
 from models.project import Project
 from services.exigences import exigences_pour_memoire
-from services.exigences_du_lot import du_lot, question_du_lot
+from services.exigences_du_lot import criteres_du_lot, du_lot, question_du_lot
 from services.lots_cites import EnTete, en_tete
+from services.relecture_memoire import sous_criteres_du_rc
 from tests.test_dossier_modifie import AO, REGLEMENT, _analyser, _exigences, _remplacer, ao, ia  # noqa: F401
 
 NEUF = [{"id": f"lot{n}", "nom": f"Lot {n} — {nom}"} for n, nom in enumerate(
@@ -30,7 +32,7 @@ Article 14 : Tous les lots : fournir l'attestation d'assurance décennale"""
     ("Lots 1 à 4 : x", ["1", "2", "3", "4"], False), ("Lots 1, 2 ou 3 : x", ["1", "2", "3"], False), ("LOT N° 03 — Étanchéité : x", ["3"], False),
     ("Pour le lot n°3 (étanchéité), fournir", ["3"], False), ("Lot 1a : x", ["1a"], False), ("Lot B : x", ["2"], False), ("• Lot(s) 4 : x", ["4"], False),
     ("Lots autres que le lot 2 : x", ["2"], True), ("Tous les lots sauf le lot 2 : x", ["2"], True), ("À l'exception des lots 2 et 3 : x", ["2", "3"], True),
-    ("Hors lot 2 : x", ["2"], True)])
+    ("Hors lot 2 : x", ["2"], True), ("Lot 1 uniquement : DPGF", ["1"], False), ("Lots 1 et 3 seulement (façades) : x", ["1", "3"], False)])
 def test_les_lots_qu_une_exigence_nomme_d_abord(phrase, lots, sauf):
     assert en_tete(phrase) == EnTete(lots, sauf)
 
@@ -44,6 +46,43 @@ def test_les_lots_qu_une_exigence_nomme_d_abord(phrase, lots, sauf):
     ("Le délai vaut-il pour tous les lots ?", "lot1", True), ("Quel est le délai d'exécution ?", "lot1", True)])
 def test_une_question_qui_ne_vise_qu_un_autre_lot(question, lot, reste):
     assert question_du_lot(lot, NEUF)(question) is reste
+
+
+GRILLE = [{"nom": "Prix", "poids": 50, "sous_criteres": [{"nom": "Lot 1 uniquement : BPU (apprécié sur le DQE)", "poids": 45},
+                                                         {"nom": "Lot 1 uniquement : DPGF", "poids": 5}]},
+          {"nom": "Valeur technique", "poids": 40, "sous_criteres": [{"nom": "Moyens humains", "poids": 15}, {"nom": "Lots 2 et 3 : échantillons", "poids": 25}]},
+          {"nom": "Lot 4 : délai", "poids": 10}, "illisible"]
+
+
+def test_un_critere_reserve_a_un_autre_lot_ne_note_pas_celui_ci():
+    def noms(lot):
+        return [(c["nom"], [s["nom"] for s in c.get("sous_criteres", ())]) for c in criteres_du_lot(GRILLE, lot, NEUF) if isinstance(c, dict)]
+    assert noms("lot5") == [("Prix", []), ("Valeur technique", ["Moyens humains"])]
+    assert noms("lot4") == [("Prix", []), ("Valeur technique", ["Moyens humains"]), ("Lot 4 : délai", [])]
+    assert noms("lot1")[0] == ("Prix", ["Lot 1 uniquement : BPU (apprécié sur le DQE)", "Lot 1 uniquement : DPGF"])
+    assert criteres_du_lot(GRILLE, None, NEUF) == GRILLE and criteres_du_lot(None, "lot1", NEUF) is None       # dossier entier : tout
+
+
+def test_les_ecrans_et_la_relecture_lisent_les_criteres_du_lot_ouvert(client, db_session, test_org):
+    db_session.add(Project(id="p-crit", organization_id=test_org.id, name="AO", lots_detectes=NEUF, selected_lot="lot5", selected_lot_name=NEUF[4]["nom"],
+                           criteres_jugement=GRILLE, critical_fields={"lot5": {"criteres": {"value": GRILLE, "source": None}}}, current_step=6))
+    db_session.add(MemoireTechnique(project_id="p-crit", lot="lot5", version=1, content_json={"preambule": "Bonjour."}, variables={}))
+    db_session.commit()
+
+    def noms(criteres):
+        return [(c["nom"], len(c.get("sous_criteres", ()))) for c in criteres if isinstance(c, dict)]
+    attendu = [("Prix", 0), ("Valeur technique", 1)]
+    assert noms(client.get("/api/projects/p-crit").json()["criteres_jugement"]) == attendu
+    assert noms(client.get("/api/projects/p-crit/critical-fields").json()["fields"]["criteres"]["value"]) == attendu
+    notes = client.get("/api/projects/p-crit/memoire/criteres").json()["sous_criteres"]
+    assert [s["nom"] for s in notes] == ["Moyens humains"]
+    lignes = client.get("/api/projects/p-crit/memoire/relecture").json()["lignes"]
+    assert [l["texte"] for l in lignes if l["type"] == "sous_critere"] == ["Moyens humains"]
+
+
+def test_la_relecture_ne_cherche_jamais_un_sous_critere_de_prix():
+    grille = [{"nom": "Prix", "sous_criteres": [{"nom": "BPU"}, {"nom": "DPGF"}]}, {"nom": "Offre", "sous_criteres": [{"nom": "Coût global"}, {"nom": "Phasage"}]}]
+    assert sous_criteres_du_rc(grille) == [("Offre", "Phasage")]
 
 
 @pytest.mark.parametrize("phrase", [

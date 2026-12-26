@@ -34,6 +34,7 @@ from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import CARTE, build_memoire_docx, dessins_poses, titre_du_marche
 from services.exigences import exigences_pour_memoire
+from services.exigences_du_lot import criteres_du_projet
 from services.export_naming import nom_de_la_reponse
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.informations_memoire import INFORMATIONS, avec_les_reponses, reporter
@@ -107,7 +108,7 @@ def get_memoire_criteres(
     if not memoire:
         # Pas encore de mémoire : un état normal (comme le GET du mémoire, R31), rien à rattacher ni « À couvrir ».
         return {"sous_criteres": [], "a_couvrir": []}
-    return rattacher(memoire.content_json, project.criteres_jugement)
+    return rattacher(memoire.content_json, criteres_du_projet(project))
 
 
 @router.get("/{project_id}/memoire/preflight")
@@ -407,7 +408,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
             "maitre_ouvrage": project.maitre_ouvrage or "",
             "selected_lot": lot or None,
             "selected_lot_name": nom_du_lot(project, lot) or "",
-            "criteres_jugement": project.criteres_jugement or [],
+            "criteres_jugement": criteres_du_projet(project) or [],
             "lots_detectes": project.lots_detectes or [],
             "ids_des_lots": _ids_des_lots(project),
             # lue avant la fermeture de la session : le générateur ne reçoit jamais le nom du compte

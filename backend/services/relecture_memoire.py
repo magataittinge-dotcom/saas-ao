@@ -29,6 +29,7 @@ from typing import Any, Iterable, Optional
 from services.accords import accord
 from services.ai.dtu_autorises import trouver_dtu
 from services.informations_memoire import attendues
+from services.memoire_criteres import _est_prix
 from services.passages_memoire import Memoire, Section, mots_du_sujet, noms_des_sections, sections_du_memoire
 
 A_COUVRIR = "À couvrir"
@@ -85,14 +86,15 @@ def mots_significatifs(texte: str) -> list[str]:
 # ── 1. Sous-critères ───────────────────────────────────────────────────────────
 
 def sous_criteres_du_rc(criteres: Any) -> list[tuple[str, str]]:
-    """(critère, sous-critère) de ``projects.criteres_jugement``. Un critère sans sous-critère ne produit rien."""
+    """(critère, sous-critère) de ``projects.criteres_jugement``, hors prix (« Prix : DPGF, 5 % » ne se cherche pas dans un mémoire). Un critère
+    sans sous-critère ne produit rien."""
     out: list[tuple[str, str]] = []
     for c in criteres if isinstance(criteres, list) else []:
-        if not isinstance(c, dict):
+        if not isinstance(c, dict) or _est_prix(str(c.get("nom") or "")):
             continue
         for sc in c.get("sous_criteres") or []:
             nom = sc.get("nom") if isinstance(sc, dict) else None
-            if isinstance(nom, str) and nom.strip():
+            if isinstance(nom, str) and nom.strip() and not _est_prix(nom):
                 out.append((str(c.get("nom") or ""), nom.strip()))
     return out
 

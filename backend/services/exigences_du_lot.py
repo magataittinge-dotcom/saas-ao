@@ -28,6 +28,23 @@ def part_du_lot(valeur: str, lot: Optional[str], lots_detectes: Optional[Iterabl
     return siennes[0].split(":", 1)[1].strip() if len(siennes) == 1 and en_tete(siennes[0]) and ":" in siennes[0] else " ; ".join(siennes)
 
 
+def criteres_du_lot(criteres: Optional[list], lot: Optional[str], lots_detectes: Optional[Iterable]) -> Optional[list]:
+    """Les critères de notation sans ceux d'un autre lot : « Lot 1 uniquement : DPGF, 5 % » ne note pas le lot 8."""
+    vaut = du_lot(lot, lots_detectes)
+
+    def garde(c) -> bool:
+        return not isinstance(c, dict) or not isinstance(c.get("nom"), str) or vaut(c["nom"])
+    if not isinstance(criteres, list):
+        return criteres
+    return [{**c, "sous_criteres": [s for s in c["sous_criteres"] if garde(s)]} if isinstance(c, dict) and isinstance(c.get("sous_criteres"), list)
+            else c for c in criteres if garde(c)]
+
+
+def criteres_du_projet(project) -> Optional[list]:
+    """Ceux qui notent le lot ouvert."""
+    return criteres_du_lot(project.criteres_jugement, project.selected_lot, project.lots_detectes)
+
+
 def question_du_lot(lot: Optional[str], lots_detectes: Optional[Iterable]) -> Callable[[str], bool]:
     """Une question à l'acheteur qui ne nomme qu'un autre lot (« pour le lot 8, les deux qualifications… ») ne regarde pas celui-ci. Celle
     qui en nomme plusieurs séparément (« au lot 1 ou au lot 2 ? ») cherche une limite de prestations : elle reste."""
