@@ -23,6 +23,7 @@ import type { Estimation } from '@/lib/coutAnalyse'
 import { repartirLotsParMetiers } from '@/lib/lotsMetiers'
 import type { MemoireConfig } from '@/types'
 import { api } from '@/services/api'
+import { PiecesMalLues } from '@/components/depot/PiecesMalLues'
 import EcransLecture from '@/components/project/EcransLecture'
 import { useLancerLecture } from '@/hooks/useLancerLecture'
 import { useOuvrirLot } from '@/hooks/useOuvrirLot'
@@ -325,14 +326,6 @@ export default function StepLotSelection({ project }: Props) {
   const { data: etatLots, isLoading: lotsLoading } = requeteLots
   const chercherDeNouveau = () => { essaiDemande.current = true; void requeteLots.refetch() }
 
-  // Audit écart #3 — les documents illisibles (scanné, corrompu, .doc ancien) sont signalés PAR FICHIER, une fois tout lu.
-  const { data: extractionInfo } = useQuery({
-    enabled: etatLots !== undefined && etatLots.etat !== 'en-cours',
-    queryKey: ['projects', project.id, 'pieces-illisibles'],
-    queryFn: async () => (await api.get<{ warnings?: { file_name: string; warning: string }[] }>(`/projects/${project.id}/extraction-status`)).data,
-  })
-  const extractionWarnings = extractionInfo?.warnings ?? []
-
   const allDetected = lotsAAfficher(etatLots, project.lots_detectes)
   const errorLots = allDetected.filter(l => l.sources?.includes('error'))
   const [lotsDeLaListe, setLots] = useState<(LotOption & { _manual?: boolean })[]>([])
@@ -535,28 +528,8 @@ export default function StepLotSelection({ project }: Props) {
           </BarreEtape>
         )}
       >
-        {/* Documents illisibles : signalés par fichier, jamais silencieux */}
-        {extractionWarnings.length > 0 && (
-          // Une phrase, les noms, un geste (jury, tour 1 : cinq lignes répétaient « aucune couche texte lisible — exigences non
-          // extraites », sans rien proposer). Le motif du serveur n'est pas recopié : il est dit en mots du métier.
-          <Message ton="info"
-            titre={extractionWarnings.length > 1
-              ? `${extractionWarnings.length} documents n’ont pas pu être lus`
-              : 'Un document n’a pas pu être lu'}
-            action={<Bouton asChild variante="secondaire"><Link to={`/projects/${project.id}/upload`}>Déposer une version lisible</Link></Bouton>}>
-            <p>{extractionWarnings.every((w) => /scann/i.test(w.warning))
-              ? (extractionWarnings.length > 1 ? 'Ce sont des documents scannés, sans texte à lire' : 'C’est un document scanné, sans texte à lire')
-              : 'Synorix n’a pas pu en lire le texte'}
-              {extractionWarnings.length > 1 ? ' : leurs exigences ne sont pas relevées.' : ' : ses exigences ne sont pas relevées.'}</p>
-            <ul className="mt-1 space-y-0.5">
-              {extractionWarnings.map((w) => (
-                <li key={w.file_name} className="break-words text-xs">
-                  <span className="font-medium text-fg">{w.file_name}</span>
-                </li>
-              ))}
-            </ul>
-          </Message>
-        )}
+        <PiecesMalLues projectId={project.id} tousOuverts={etatLots !== undefined && etatLots.etat !== 'en-cours'}
+          action={<Bouton asChild variante="secondaire"><Link to={`/projects/${project.id}/upload`}>Déposer une version lisible</Link></Bouton>} />
 
         {/* R9 — les lots cités dans le dossier mais non proposés : le nombre et la raison, sans nom de lot. */}
         {ecartes && <p data-lots-ecartes className="text-sm text-fg-2">{ecartes}</p>}

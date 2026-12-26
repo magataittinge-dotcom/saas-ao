@@ -92,10 +92,8 @@ test('états restants : la décision à prendre se dit sur Pièces, une analyse 
   assert.match(pieces, /Revenir à Décider/)
   // Décider après une analyse arrêtée : « Au moins N exigences », et la réserve à côté du chiffre
   assert.match(decider, /\{analysisFailed \? 'Au moins ' : ''\}\{items\.length\} exigences identifiées/)
-  // Lots : les documents illisibles en une phrase, avec un geste ; le motif du serveur n'est pas recopié cinq fois
-  assert.match(lots, /<Message ton="info"\s+titre=\{extractionWarnings\.length > 1/)
-  assert.match(lots, /Déposer une version lisible/)
-  assert.doesNotMatch(lots, /\{w\.warning\}/)
+  // Lots : les documents illisibles en une phrase, avec un geste (tests/pieces-mal-lues.test.tsx)
+  assert.match(lots, /<PiecesMalLues [\s\S]{0,200}Déposer une version lisible/)
   // l'écran d'attente : « Démarrage » tant que rien n'a avancé, la première étape en cours, le bouton dit où il mène
   const { default: ProgressDisplay } = await import('@/components/common/ProgressDisplay')
   const etapes = [{ key: 'a', label: 'Analyse des documents', estimated_s: 60 }, { key: 'b', label: 'Mise en ordre', estimated_s: 5 }]

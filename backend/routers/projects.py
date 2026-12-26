@@ -5,7 +5,9 @@ import re
 import tempfile
 import threading
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
+from functools import partial
 from typing import IO, Annotated, List, NamedTuple, Optional, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, UploadFile, File, Form
 from sqlalchemy import or_
@@ -26,11 +28,12 @@ from services.heure_paris import aujourdhui
 from services.document_processor import SANS_TEXTE, DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
+from services.piece_scannee import numerisee
 from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots
-from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pipeline_tracker, titre_de_piece, type_de_piece
+from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pipeline_tracker, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -850,7 +853,7 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
 
     # B2 : types uniques (models/project.py) — « dpgf » / « acte_engagement »
     # ne correspondaient à aucune pièce : AE et DPGF en PDF passaient pour non-clés.
-    _KEY_TYPES = TYPES_PIECES_CLES
+    _KEY_TYPES = TYPES_PIECES_CLES | pieces_numerisees.TYPES_RECONNUS
     _500KB = 500 * 1024  # Aggressive threshold: only tiny PDFs in pool
 
     # ── Pre-pass: classify and immediately handle big files ───────────────
@@ -858,6 +861,7 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     fast_docs = []     # (doc_id, file_url, filename) — submitted to thread pool
     a_regarder = []    # (doc_id, file_url, filename) — gros PDF que son nom ne dit pas : ses premières pages d'abord
     phase2_docs = []   # (doc_id, filename) — deferred full extraction
+    suites = []        # (doc_id, filename, suite) — pages numérisées à reconnaître, une fois tout le reste lu
 
     skipped = 0
     total_all = len(docs_info)
@@ -958,14 +962,26 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
         def _on_page(done_pages: int, total_pages: int) -> None:
             # Pas de lock ici : écriture d'une clé propre au thread,
             # et _publish_partial prend count_lock lui-même.
-            page_fractions[doc_id] = done_pages / max(total_pages, 1)
+            # La moitié de la pièce : reconnaître ses pages numérisées, s'il y en a, fait l'autre.
+            page_fractions[doc_id] = 0.5 * done_pages / max(total_pages, 1)
             # Le libellé porte la page : un gros PDF seul en fin de
             # pool ne fait plus bouger le % — le libellé, si.
             _publish_partial(
                 detail=f"Indexation : {filename[:50]} — page {done_pages}/{total_pages}")
 
-        _extract_text_from_url_background(doc_id, file_url, filename, on_page=_on_page, retenir=True)
+        suite = _extract_text_from_url_background(doc_id, file_url, filename, on_page=_on_page, retenir=True)
+        if suite is None:
+            _compter(doc_id)
+        else:
+            suites.append((doc_id, filename, suite))
 
+    def _reconnaitre(doc_id: str, filename: str, suite: Callable) -> None:
+        def _on_page(done_pages: int, total_pages: int) -> None:
+            page_fractions[doc_id] = 0.5 + 0.5 * done_pages / max(total_pages, 1)
+            _publish_partial(detail=f"Texte numérisé : {filename[:50]} — page {done_pages}/{total_pages}")
+
+        _publish_partial(detail=f"Texte numérisé : {filename[:50]}")
+        suite(on_page=_on_page)
         _compter(doc_id)
 
     def _compter(doc_id: str) -> None:
@@ -976,7 +992,7 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
         _update_progress(done)
 
     def _regarder(doc_id: str, file_url: str, filename: str) -> None:
-        if _au_premier_regard(file_url, filename) in _KEY_TYPES:
+        if _a_lire_d_abord(file_url, filename):
             _extract_fast(doc_id, file_url, filename)
             return
         db_r = SessionLocal()
@@ -1006,6 +1022,12 @@ def _extraire_phase_1(project_id: str, docs_info: list) -> list:
     except Exception as e:
         _log.error("Phase 1 failed for %s: %s", project_id, motif(e))
 
+    for reste in suites:
+        try:
+            _reconnaitre(*reste)
+        except Exception as e:
+            _log.error("Pages numérisées non reconnues (pièce %s) : %s", reste[0], motif(e))
+
     elapsed = _time.monotonic() - t0
     print(f"[TIMING] Phase 1 pool done: {total_fast} files in {elapsed:.1f}s", flush=True)
     return phase2_docs
@@ -1020,13 +1042,14 @@ def _reporter_en_phase_2(db: Session, doc_id: str, filename: str) -> bool:
     return True
 
 
-def _au_premier_regard(file_url: str, filename: str) -> str:
-    """Le type que disent les premières pages d'un gros PDF que son nom ne dit pas."""
+def _a_lire_d_abord(file_url: str, filename: str) -> bool:
+    """Un gros PDF que son nom ne dit pas : ses premières pages montrent une pièce que l'analyse lit, ou leur texte est à reconnaître."""
     try:
         pages = extraction_processus.pages_pdf(UPLOADS_ROOT / file_url.removeprefix("/uploads/"), titre_de_piece.PAGES_DE_GARDE)
-        return titre_de_piece.apres_lecture(filename, "autre", titre_de_piece.PAGE.join(pages))
+        return (pieces_numerisees.sans_texte(pages)
+                or titre_de_piece.apres_lecture(filename, "autre", titre_de_piece.PAGE.join(pages)) in TYPES_PIECES_CLES)
     except Exception:       # sa lecture entière, en phase 2, dira pourquoi il ne se lit pas
-        return "autre"
+        return False
 
 
 def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
@@ -1169,12 +1192,14 @@ def _planifier_lecture(background_tasks: BackgroundTasks, org_id: str, doc: Proj
 
 def _remettre_a_lire(db: Session, ids: List[str]) -> List[tuple[str, str, str, int, str]]:
     """Celles de ces pièces dont la lecture n'a pas abouti, telles que `_extract_all_parallel` les attend : leur message demande de
-    les redéposer, un nouveau dépôt du même fichier les fait donc relire."""
-    a_relire = [(ident, nom, type_, taille or 0, url or "") for ident, nom, type_, taille, url in db.query(
-        ProjectDocument.id, ProjectDocument.file_name, ProjectDocument.type, ProjectDocument.file_size, ProjectDocument.file_url).filter(
+    les redéposer, un nouveau dépôt du même fichier les fait donc relire. Le texte d'une pièce numérisée, lui, est déjà reconnu."""
+    a_relire = [(ident, nom, type_, taille or 0, url or "") for ident, nom, type_, taille, url, dit in db.query(
+        ProjectDocument.id, ProjectDocument.file_name, ProjectDocument.type, ProjectDocument.file_size, ProjectDocument.file_url,
+        ProjectDocument.extraction_warning).filter(
             ProjectDocument.id.in_(ids),
             or_(ProjectDocument.extracted_text.is_(None), ProjectDocument.extraction_warning.isnot(None),
-                ProjectDocument.extracted_text.startswith(TEXTE_PROVISOIRE)))] if ids else []
+                ProjectDocument.extracted_text.startswith(TEXTE_PROVISOIRE)))
+                if not pieces_numerisees.reconnue(dit)] if ids else []
     if a_relire:
         (db.query(ProjectDocument).filter(ProjectDocument.id.in_([ident for ident, *_ in a_relire]))
          .update({"extracted_text": None, "empreinte_texte": None, "extraction_warning": None}, synchronize_session=False))
@@ -1205,9 +1230,10 @@ def _ranger_sous(db: Session, doc: ProjectDocument, type_: str) -> None:
         suivre_le_dossier(db, project_id, org_id)
 
 
-def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str, on_page=None, retenir: bool = False) -> None:
+def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str, on_page=None, retenir: bool = False) -> Callable | None:
     """Lit une pièce sur le disque (par son chemin, au fil de l'eau) et écrit son texte. Toute fin écrit quelque chose : un
-    texte NULL veut dire « à lire », et l'écran des lots comme le lancement de l'analyse l'attendraient sans fin."""
+    texte NULL veut dire « à lire », et l'écran des lots comme le lancement de l'analyse l'attendraient sans fin.
+    Des pages y sont numérisées : rien n'est encore écrit, et l'appelant reçoit ce qui reste à jouer (`on_page` facultatif)."""
     import logging as _logging
     from database import SessionLocal
     _log = _logging.getLogger(__name__)
@@ -1218,13 +1244,12 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
     finally:
         db.close()          # B5 : aucune session tenue pendant la lecture
     if a_lire is None:
-        return              # supprimée pendant qu'elle attendait son tour, ou déjà lue
+        return None         # supprimée pendant qu'elle attendait son tour, ou déjà lue
 
-    extracted_text, page_count, type_lu = "", None, a_lire.type
     # Jamais un texte vide enregistré en silence : la pièce porte un message visible.
-    extraction_warning = (
+    lue = pieces_numerisees.Lue("", None, (
         f"La lecture de « {filename[:80]} » n'a pas abouti — "
-        "redéposez la pièce ou joignez-en une version lisible.")[:300]
+        "redéposez la pièce ou joignez-en une version lisible.")[:300])
     try:
         path = UPLOADS_ROOT / file_url.removeprefix("/uploads/")
         if not file_url.startswith("/uploads/"):
@@ -1233,26 +1258,55 @@ def _extract_text_from_url_background(doc_id: str, file_url: str, filename: str,
         elif not path.exists():
             _log.error("Fichier introuvable pour extraction (pièce %s)", doc_id)
         else:
-            texte, page_count, extraction_warning = _extraire_piece(path, filename, doc_id, on_page=on_page, retenir=retenir)
-            extracted_text = sans_controles(texte or "")
-            type_lu = titre_de_piece.apres_lecture(*a_lire, extracted_text)
+            lue = pieces_numerisees.Lue(*_extraire_piece(path, filename, doc_id, on_page=on_page, retenir=retenir))
+            if numerisees := pieces_numerisees.pages_a_reconnaitre(path, filename, a_lire.type, lue):
+                return partial(_reconnaitre_et_ecrire, doc_id, path, a_lire, lue, numerisees, retenir)
     except Exception as e:
         _log.error("Extraction texte (disque) échouée (pièce %s) : %s", doc_id, motif(e))
+    _ecrire_la_lecture(doc_id, a_lire, lue)
+    return None
 
+
+def _reconnaitre_et_ecrire(doc_id: str, path: FilePath, avant, lue: pieces_numerisees.Lue, numerisees: list[int], retenir: bool,
+                           on_page=None) -> None:
+    try:
+        lue = pieces_numerisees.lire(path, *avant, lue, numerisees,
+                                     lambda copie: _extraire_piece(copie, avant.file_name, doc_id, retenir=retenir), on_page)
+    finally:
+        _ecrire_la_lecture(doc_id, avant, lue)
+
+
+def _ecrire_la_lecture(doc_id: str, avant, lue: pieces_numerisees.Lue) -> None:
+    """`avant` : le nom et le type de la pièce quand sa lecture a commencé."""
+    import logging as _logging
+    from database import SessionLocal
+    _log = _logging.getLogger(__name__)
+    ecrite, texte, type_lu = False, sans_controles(lue.texte or ""), avant.type
+    try:
+        type_lu = titre_de_piece.apres_lecture(*avant, texte)
+    except Exception as e:
+        _log.error("Type d'une pièce non cherché dans son texte (pièce %s) : %s", doc_id, motif(e))
     try:
         db = SessionLocal()
         try:
             doc = db.query(ProjectDocument).filter(ProjectDocument.id == doc_id).first()
             if doc and doc.extracted_text is None:
-                doc.extracted_text = extracted_text
-                doc.extraction_warning = extraction_warning
-                if page_count is not None:
-                    doc.page_count = page_count
-                _ranger_sous(db, doc, type_lu if doc.type == a_lire.type else doc.type)     # changé entre-temps : c'est le client
+                doc.extracted_text = texte
+                doc.extraction_warning = lue.avertissement
+                if lue.pages is not None:
+                    doc.page_count = lue.pages
+                if lue.copie is not None:
+                    doc.pdf_preview_url = f"/uploads/{lue.copie.relative_to(UPLOADS_ROOT)}"
+                elif doc.file_name.lower().endswith(".pdf"):
+                    doc.pdf_preview_url = None          # une copie lisible d'une lecture passée
+                _ranger_sous(db, doc, type_lu if doc.type == avant.type else doc.type)      # changé entre-temps : c'est le client
+                ecrite = True
         finally:
             db.close()
     except Exception as e:
         _log.error("Mise à jour DB échouée (pièce %s) : %s", doc_id, motif(e))
+    if lue.copie is not None and not ecrite:        # la pièce a quitté le dossier entre-temps
+        lue.copie.unlink(missing_ok=True)
 
 
 _ZIP_ALLOWED = {".pdf", ".docx", ".doc", ".odt", ".xlsx", ".xlsm", ".xls", ".ods"}
@@ -1471,6 +1525,7 @@ def update_project_document(
     project_id: str,
     doc_id: str,
     payload: ProjectDocumentUpdate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_auth_user),
     db: Session = Depends(get_db),
 ):
@@ -1481,6 +1536,8 @@ def update_project_document(
     if payload.type not in PROJECT_DOC_TYPES:
         raise HTTPException(status_code=422, detail="Type de pièce inconnu")
     _ranger_sous(db, doc, payload.type)
+    if pieces_numerisees.a_relire(payload.type, doc.extraction_warning) and _remettre_a_lire(db, [doc.id]):
+        _planifier_lecture(background_tasks, user.organization_id, doc)
     db.refresh(doc)
     return doc
 
@@ -1658,8 +1715,12 @@ def get_extraction_status(
         "extracted": total - a_lire,
         "ready": a_lire == 0,
         "warnings": [
-            {"file_name": d.file_name, "warning": d.extraction_warning}
-            for d in warned
+            {"file_name": d.file_name, "warning": d.extraction_warning, "detail": pieces_numerisees.detail(d.extraction_warning)}
+            for d in warned if not numerisee(d.extraction_warning)
+        ],
+        "numerisees": [
+            {"file_name": d.file_name, "detail": pieces_numerisees.detail(d.extraction_warning)}
+            for d in warned if numerisee(d.extraction_warning)
         ],
     }
 

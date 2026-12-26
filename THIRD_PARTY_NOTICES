@@ -43,6 +43,12 @@ Pillow 13.0.0
   libpng, libtiff, libwebp, OpenJPEG, libXau, libxcb, zstd).
   Source : https://github.com/python-pillow/Pillow
 
+Tesseract 5 et ses données françaises (paquets Ubuntu tesseract-ocr et tesseract-ocr-fra, lancés comme un programme à part)
+  Licence : Apache-2.0 (Copyright 1988-1995 Hewlett Packard Company et contributeurs). Bibliothèque Leptonica : BSD 2 clauses.
+  La police invisible des pages reconnues (« GlyphLessFont ») vient de Tesseract, même licence.
+  Fichiers : /usr/share/doc/tesseract-ocr*/copyright, /usr/share/doc/liblept*/copyright
+  Source : https://github.com/tesseract-ocr/tesseract
+
 
 2. Frontend (npm)
 -----------------

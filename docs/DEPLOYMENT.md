@@ -84,7 +84,7 @@ apt install -y \
   redis-server \
   nginx libnginx-mod-http-brotli-static certbot python3-certbot-nginx \
   libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui fonts-crosextra-carlito \
-  poppler-utils restic fail2ban rsync git curl jq
+  tesseract-ocr tesseract-ocr-fra poppler-utils restic fail2ban rsync git curl jq
 ```
 - `postgresql-16-pgvector` : **requis**, la migration 0003 crée l'extension `vector` (corpus RAG).
 - LibreOffice sans interface graphique (Writer pour les Word, Calc pour les tableurs) : export PDF du
@@ -92,6 +92,8 @@ apt install -y \
 - Carlito (métriques de Calibri) : le code montre à LibreOffice la copie du dépôt
   (`backend/assets/fonts/carlito`, OFL) par un `fonts.conf` ; le paquet sert de secours.
   Vérifier : `pdffonts` d'un PDF exporté ne montre ni DejaVu ni Liberation.
+- Tesseract et ses données françaises : le texte des pièces scannées. Vérifier : `tesseract --list-langs` cite `fra`. Sans
+  eux, un scan reste annoncé « sans texte à lire ».
 - `poppler-utils` : `pdffonts` et `pdfinfo`, pour les vérifications (le code n'en dépend pas).
 - `restic` : sauvegardes chiffrées hors du VPS (§11). `libnginx-mod-http-brotli-static` : fichiers `.br`
   du build (§8).
@@ -378,6 +380,18 @@ SYNORIX_PDFIUM_LANDLOCK=auto           # auto | aucun
 SYNORIX_PDFIUM_LECTURE_DIRS=           # dossiers de pièces en plus de backend/uploads, séparés par « : »
 ```
 
+### Tesseract : pièces scannées lues sur le serveur
+
+Un règlement, un CCAP, un CCTP, un acte d'engagement ou un cadre de mémoire scanné est reconnu au dépôt (`services/pieces_numerisees.py`,
+`services/ocr_local.py`) : rien ne part vers un service extérieur. Même bac à sable que LibreOffice (`services/isolement.py`) : ni
+réseau, ni secret, ni `uploads/`, une pièce à la fois sur la machine, un seul cœur, en basse priorité. Mesuré : 1,5 à 2,5 s par page,
+100 Mo au pic. Un tableau de prix n'est jamais reconnu, et une pièce s'arrête à 150 pages scannées. Réglages facultatifs du `.env` :
+
+```
+SYNORIX_OCR=1                                       # 0 : aucune reconnaissance
+SYNORIX_OCR_DIR=/srv/synorix/backend/cache/ocr      # verrou + dossiers jetables (ReadWritePaths)
+```
+
 ---
 
 ## 7. systemd — service uvicorn
@@ -395,8 +409,8 @@ Les raisons de chaque réglage sont en commentaire dans le fichier. L'essentiel 
   `--timeout-graceful-shutdown 20` : sans lui, un flux SSE ouvert bloque l'arrêt jusqu'au SIGKILL.
   Les travaux coupés sont repris par la réconciliation au démarrage suivant (`extracting_text`,
   `extracting_zip`, `analyzing`, `generating` ; `detecting_lots` revient à `ready`).
-- `MemoryHigh=2800M`, `MemoryMax=3200M`, `OOMPolicy=continue`, `CPUQuota=150%`, `TasksMax=512` : le groupe compte l'API,
-  les deux enfants PDFium et LibreOffice ; au plafond, le noyau tue un enfant, l'API reste debout.
+- `MemoryHigh=2800M`, `MemoryMax=3240M`, `OOMPolicy=continue`, `CPUQuota=150%`, `TasksMax=512` : le groupe compte l'API,
+  les deux enfants PDFium, LibreOffice et Tesseract ; au plafond, le noyau tue un enfant, l'API reste debout.
 - Durcissement : `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true` ;
   `ReadWritePaths` = `uploads`, `cache` (aperçus de « Voir dans le DCE »), `/var/log/synorix`.
 

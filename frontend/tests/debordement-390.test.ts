@@ -7,7 +7,7 @@ import { lire, sansCommentaires } from './outils/sources'
 const code = (f: string) => sansCommentaires(lire(f))
 
 test('lots : les noms de fichiers des documents illisibles passent à la ligne', () => {
-  assert.match(code('src/routes/project/StepLotSelection.tsx'), /<li key=\{w\.file_name\} className="break-words text-xs"/)
+  assert.match(code('src/components/depot/PiecesMalLues.tsx'), /<li key=\{p\.file_name\} className="break-words text-xs"/)
 })
 
 test('analyse : les puces de catégories se replient au lieu de défiler hors de l’écran', () => {

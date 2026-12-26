@@ -414,9 +414,10 @@ def test_une_piece_illisible_ne_bloque_pas_le_dossier(client, db_session, test_o
     else:
         projects_mod._extract_all_parallel(PID, [("rc", "RC.pdf", "rc", 10, adresse)])
     etat = client.get(f"/api/projects/{PID}/extraction-status").json()
-    assert etat == {"total": 1, "extracted": 1, "ready": True, "warnings": [{
+    assert etat == {"total": 1, "extracted": 1, "ready": True, "numerisees": [], "warnings": [{
         "file_name": "RC.pdf",
-        "warning": "La lecture de « RC.pdf » n'a pas abouti — redéposez la pièce ou joignez-en une version lisible."}]}
+        "warning": "La lecture de « RC.pdf » n'a pas abouti — redéposez la pièce ou joignez-en une version lisible.",
+        "detail": None}]}
 
 
 def test_une_piece_supprimee_en_attendant_son_tour_ne_laisse_aucune_alerte(db_session, disque, caplog):

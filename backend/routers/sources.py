@@ -49,6 +49,7 @@ from services.pdf_ancre import calculer_ancres
 from services.pdf_lecture import PdfIllisible
 from services.pdf_rendu import RenduRefuse, rendre_page_webp
 from services.pdfium_processus import TravailPdfiumEchoue
+from services.piece_scannee import numerisee
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
 from services.rate_limit import limiter
@@ -153,7 +154,7 @@ def _document_de(db: Session, item: ComplianceItem, ancre: dict, org_id: str) ->
 def _document(piece: ProjectDocument, org_id: str) -> dict:
     """Le document à montrer à l'écran : ``url`` = le PDF (celui de la pièce, ou son PDF converti
     pour un Word ; None s'il n'y en a pas), ``origine`` = la pièce déposée (lien « Ouvrir la
-    pièce »)."""
+    pièce »), ``scannee`` = son texte est reconnu automatiquement."""
     origine = None
     if piece.file_url and not piece.file_url.lower().startswith("http"):
         origine = _url_signee(file_storage.UPLOADS_ROOT / piece.file_url.removeprefix("/uploads/").lstrip("/"),
@@ -161,6 +162,7 @@ def _document(piece: ProjectDocument, org_id: str) -> dict:
     return {"nom": piece.file_name,
             "url": _url_signee(ancres_projet.chemin_pdf(piece), org_id),
             "origine": origine,
+            "scannee": numerisee(piece.extraction_warning),
             "expire_dans": file_storage.SIGNED_URL_TTL}
 
 

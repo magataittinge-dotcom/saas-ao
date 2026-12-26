@@ -45,20 +45,21 @@ TimeoutStopSec=30
 #   système + nginx + sshd + fail2ban .... 700   (Ubuntu 24.04 au repos ~400, marge de pic ; à relever avec `free -m`)
 #   Postgres ............................ 1900   (shared_buffers 1024 + ~45 connexions x 6 + 12 tris x 2 x 16 + autovacuum 3 x 64)
 #   Redis ................................ 300   (maxmemory 256 + tampons clients)
-#   API (ce groupe) ..................... 3200   (MemoryMax)
+#   API (ce groupe) ..................... 3240   (MemoryMax)
 #   worker Celery ........................ 800
 #   beat ................................. 200
 #   ------------------------------------------------
-#   total des plafonds ................. 7100 Mo, soit 1092 Mo (13 %) de marge : cache de pages du noyau,
+#   total des plafonds ................. 7140 Mo, soit 1052 Mo (13 %) de marge : cache de pages du noyau,
 #   sauvegarde de nuit (<= 1 Go, minuteur à 03 h, quand l'API est calme) et fichier d'échange de 2 Go en dernier recours.
 # Ce groupe compte l'API (~150 Mo au repos, jusqu'à ~400 Mo avec des mémoires en cours : estimation, à relever
 # avec `systemctl show synorix-api -p MemoryPeak`), au plus 2 enfants PDFium
-# (603 Mo au pic mesuré chacun, recyclés au-delà de 350 Mo) et UNE conversion LibreOffice (992 Mo au pic mesuré) :
-# pire cas simultané 400 + 2 x 603 + 992 = 2598 Mo. MemoryHigh 2800 = juste au-dessus du pire cas : en dessous,
-# aucun ralentissement ; au-delà, le noyau ralentit et récupère. MemoryMax 3200 = pire cas + 23 % : à ce seuil,
+# (603 Mo au pic mesuré chacun, recyclés au-delà de 350 Mo), UNE conversion LibreOffice (992 Mo au pic mesuré) et UNE
+# reconnaissance de pages numérisées (100 Mo au pic mesuré, A4 à 300 points par pouce ; 184 Mo un instant à 600 points en couleur) :
+# pire cas simultané 400 + 2 x 603 + 992 + 100 = 2698 Mo. MemoryHigh 2800 = juste au-dessus du pire cas : en dessous,
+# aucun ralentissement ; au-delà, le noyau ralentit et récupère. MemoryMax 3240 = pire cas + 20 % : à ce seuil,
 # le noyau tue le plus gros processus du groupe (en pratique un enfant), et OOMPolicy=continue garde l'API debout.
 MemoryHigh=2800M
-MemoryMax=3200M
+MemoryMax=3240M
 OOMPolicy=continue
 # CPU : 2 vCPU = 200 %. L'API et ses enfants ne dépassent pas 150 % : il reste au moins un demi-cœur pour Postgres,
 # nginx et Redis, même pendant deux lectures de PDF et une conversion Word.
@@ -73,8 +74,8 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-# cache/ : aperçus de « Voir dans le DCE » et LibreOffice (verrou partagé avec le worker, profils
-# jetables). Obligatoire : sans lui, le service refuse de démarrer (VPS.md, étape 2.3).
+# cache/ : aperçus de « Voir dans le DCE », LibreOffice (verrou partagé avec le worker, profils
+# jetables) et Tesseract (de même). Obligatoire : sans lui, le service refuse de démarrer (VPS.md, étape 2.3).
 # Le « - » tolère un dossier absent.
 ReadWritePaths=/srv/synorix/backend/uploads /srv/synorix/backend/cache -/var/log/synorix
 ProtectKernelTunables=true

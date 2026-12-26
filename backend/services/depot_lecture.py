@@ -7,8 +7,7 @@
 - Excel : une feuille = un lieu ; lecture bornée (lignes, colonnes, cellules) par la garde existante. Pour les cases
   « personnes », les colonnes de noms, d'adresses, de dates de naissance, de téléphones et de numéros personnels sont
   retirées DÈS LA LECTURE : leur contenu ne quitte même pas ce module.
-- Image, PDF sans texte (scan) : OCR local (`ocr_local`), indisponible tant qu'aucun moteur n'est installé : le
-  fichier reste au coffre-fort, « lisible seulement avec un OCR ».
+- Image, PDF sans texte (scan) : le fichier reste au coffre-fort, « lisible seulement avec un OCR ».
 Ne lève jamais : un échec devient `Lecture.echec` (message sans contenu du fichier).
 """
 from __future__ import annotations
@@ -20,7 +19,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from services import ocr_local
 from services.depot_cases import PLAFOND_PAGES_LUES
 
 logger = logging.getLogger(__name__)
@@ -82,18 +80,11 @@ def lire_fichier(chemin: Path, extension: str, personnes: bool = False,
         if extension == ".xlsx":
             return _lire_tableur(chemin, personnes)
         if extension in (".png", ".jpg", ".jpeg"):
-            return _lire_image(chemin)
+            return Lecture(ocr_requis=True, message=MESSAGE_OCR)
     except Exception as exc:   # jamais le contenu dans le journal : seulement le type de l'erreur
         logger.warning("depot : lecture impossible (%s)", type(exc).__name__)
         return Lecture(echec=True, message=MESSAGE_ECHEC)
     return Lecture(message=MESSAGE_ECHEC, echec=True)
-
-
-def _lire_image(chemin: Path) -> Lecture:
-    if not ocr_local.disponible():
-        return Lecture(ocr_requis=True, message=MESSAGE_OCR)
-    texte = ocr_local.lire(Path(chemin).read_bytes())
-    return Lecture(unites=[Unite("image", None, texte)]) if texte.strip() else Lecture(ocr_requis=True, message=MESSAGE_OCR)
 
 
 def _lire_pdf(chemin: Path, plafond_pages: int) -> Lecture:
@@ -115,8 +106,6 @@ def _lire_pdf(chemin: Path, plafond_pages: int) -> Lecture:
         message=f"Lu jusqu'à la page {plafond_pages}." if plafond_atteint else None)
     caracteres = sum(len(t.strip()) for t in lues)
     if caracteres < SEUIL_CARACTERES_PAR_PAGE * len(lues):
-        if ocr_local.disponible():
-            return lecture   # le futur moteur complétera les pages sans texte
         return Lecture(ocr_requis=True, message=MESSAGE_OCR, pages_lues=len(lues), pages_total=lecture.pages_total)
     return lecture
 

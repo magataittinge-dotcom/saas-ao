@@ -92,10 +92,10 @@ def trouver_piece(source_document: Optional[str], pieces: Iterable[ProjectDocume
 
 
 def chemin_pdf(piece: ProjectDocument) -> Optional[Path]:
-    """Le PDF à lire pour cette pièce : elle-même si c'est un PDF, sinon son PDF converti
-    (Word) ; None si aucun fichier PDF n'existe sur le disque. Toujours sous uploads/."""
+    """Le PDF à lire pour cette pièce : la copie lisible d'une pièce numérisée, le PDF converti
+    d'un Word, sinon elle-même ; None si aucun fichier PDF n'existe sur le disque. Toujours sous uploads/."""
     racine = file_storage.UPLOADS_ROOT.resolve()
-    for url in (piece.file_url, piece.pdf_preview_url):
+    for url in (piece.pdf_preview_url, piece.file_url):
         if not url or not url.lower().endswith(".pdf"):
             continue
         chemin = (file_storage.UPLOADS_ROOT / url.removeprefix("/uploads/").lstrip("/")).resolve()

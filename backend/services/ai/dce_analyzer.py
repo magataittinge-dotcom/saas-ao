@@ -25,6 +25,7 @@ from services.skill_loader import load_skill, load_skill_section
 from services.ai import appels
 from services.ai.redites import sans_redites
 from services.journaux import mot_cle, motif
+from services.piece_scannee import avis
 from services.pieces_demandees import demandee
 import logging
 
@@ -288,7 +289,7 @@ def _contenu_utilisateur(dce_text: str, suffixe: str = "") -> list[dict]:
     pour le cache, et l'en-tête du lot ensuite. Le préfixe système + document est
     alors identique pour tous les lots : le premier lot écrit le cache, les
     suivants le lisent au dixième du prix."""
-    texte = f"Voici les documents DCE à analyser :\n\n{dce_text}"
+    texte = f"{avis(dce_text)}Voici les documents DCE à analyser :\n\n{dce_text}"
     if not suffixe:
         return [{"type": "text", "text": texte}]
     return [{"type": "text", "text": texte, "cache_control": {"type": "ephemeral"}},

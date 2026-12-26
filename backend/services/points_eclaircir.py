@@ -23,6 +23,7 @@ from typing import Collection, Iterable, Optional
 
 from models.project import TYPE_CCP, TYPE_REUNIES
 from services import visite
+from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -281,9 +282,11 @@ def deja_publie(additifs: list[tuple[str, str]], maximum: int = MAX_PUBLIE) -> s
     return "\n\n".join(reversed(blocs))
 
 
-def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = None, publie: str = "") -> str:
-    blocs = [f"=== PIÈCE : {nom} ===\n{texte}" for nom, texte in extraits]
-    return "\n\n".join(bloc for bloc in (texte_faits(faits), publie, *blocs) if bloc)
+def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = None, publie: str = "", scannees: Collection[str] = ()) -> str:
+    """`scannees` : les noms des pièces dont le texte est reconnu automatiquement."""
+    blocs = [f"=== PIÈCE{MARQUE if nom in scannees else ''} : {nom} ===\n{texte}" for nom, texte in extraits]
+    message = "\n\n".join(bloc for bloc in (texte_faits(faits), publie, *blocs) if bloc)
+    return avis(message) + message
 
 
 # ── L'appel au modèle (isolé pour les tests) ─────────────────────────────────────────────────────────────────────

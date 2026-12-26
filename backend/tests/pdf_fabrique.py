@@ -258,3 +258,32 @@ def pdf_texte_vertical(horizontal: str, vertical: str) -> bytes:
             return _enregistrer(pdf)
         finally:
             pdf.close()
+
+
+def pdf_numerise(pages: list[str], natives: tuple[int, ...] = (), couchees: tuple[int, ...] = (), resolution: int = 200,
+                 taille: float = 11.0) -> bytes:
+    """``pdf_texte(pages)`` imprimé puis numérisé : chaque page n'est plus que son image, sauf celles de ``natives`` (1 = première) ;
+    celles de ``couchees`` sont passées de travers, un quart de tour à gauche."""
+    from PIL import Image
+
+    with VERROU_PDFIUM:
+        source, copie = pdfium.PdfDocument(pdf_texte(pages, taille=taille)), pdfium.PdfDocument.new()
+        try:
+            for index in range(len(pages)):
+                if index + 1 in natives:
+                    copie.import_pages(source, pages=[index])
+                    continue
+                page = source[index]
+                image = page.render(scale=resolution / 72, grayscale=True).to_pil().convert("L")
+                page.close()
+                if index + 1 in couchees:
+                    image = image.transpose(Image.Transpose.ROTATE_90)
+                tampon = io.BytesIO()
+                image.save(tampon, "PDF", resolution=resolution)
+                scan = pdfium.PdfDocument(tampon.getvalue())
+                copie.import_pages(scan)
+                scan.close()
+            return _enregistrer(copie)
+        finally:
+            copie.close()
+            source.close()
