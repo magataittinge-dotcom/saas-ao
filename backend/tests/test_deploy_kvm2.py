@@ -18,6 +18,7 @@ SYSTEME_MO = 700            # Ubuntu 24.04 + nginx + sshd + fail2ban + journald 
 API_REPOS_PIC_MO = 400      # l'API seule, avec des mémoires en cours (estimation)
 PIC_PDFIUM_MO = 603         # mesuré (bloc 6)
 PIC_LIBREOFFICE_MO = 992    # mesuré (bloc 6) ; UNE conversion à la fois (verrou de fichier dans le code)
+PIC_OCR_MO = 100            # mesuré le 26/12/2026, A4 à 300 points par pouce ; UNE reconnaissance à la fois (de même)
 CONNEXION_MO = 6            # connexion Postgres inactive
 TRIS_SIMULTANES = 12        # requêtes qui trient en même temps, 2 nœuds chacune
 AUTOVACUUM_OUVRIERS = 3     # défaut Postgres
@@ -25,7 +26,7 @@ TAMPONS_REDIS_MO = 44
 POOL_PAR_PROCESSUS = 15     # backend/database.py : pool_size 10 + max_overflow 5
 CONNEXIONS_ADMIN = 10       # psql, sauvegarde, migrations
 MARGE_ANNONCEE_MO = 1024    # cache de pages du noyau + sauvegarde de nuit (<= 1 Go) ; swap en dernier recours
-TOTAL_ANNONCE_MO = 7100
+TOTAL_ANNONCE_MO = 7140
 
 
 def _lire(chemin: str) -> str:
@@ -95,10 +96,17 @@ def test_la_sauvegarde_de_nuit_tient_dans_la_marge():
 
 
 def test_les_plafonds_de_l_api_couvrent_le_pire_cas_simultane():
-    pire = API_REPOS_PIC_MO + _pdfium() * PIC_PDFIUM_MO + PIC_LIBREOFFICE_MO
+    pire = API_REPOS_PIC_MO + _pdfium() * PIC_PDFIUM_MO + PIC_LIBREOFFICE_MO + PIC_OCR_MO
     haut, max_ = _plafond("api", "MemoryHigh"), _plafond("api")
     assert pire <= haut <= max_, f"pire cas {pire} Mo, MemoryHigh {haut} Mo, MemoryMax {max_} Mo"
     assert max_ >= pire * 1.2, "MemoryMax doit garder au moins 20 % au-dessus du pire cas"
+
+
+def test_le_serveur_et_les_tests_installent_tesseract_et_le_francais():
+    """Sans eux, un règlement scanné n'est pas lu, et rien ne le signale à l'exploitant."""
+    racine = DEPLOY.parent
+    for fichier in ("docs/DEPLOYMENT.md", "docs/SETUP.md", ".github/actions/serveur-de-test/action.yml"):
+        assert "tesseract-ocr tesseract-ocr-fra" in (racine / fichier).read_text(encoding="utf-8"), fichier
 
 
 def test_le_worker_couvre_ses_enfants():
