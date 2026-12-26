@@ -74,11 +74,11 @@ def lire(chemin: Path, nom: str, type_: str, deja: Lue, numerisees: list[int], e
 
     sans_elles = deja._replace(avertissement=deja.avertissement or _avertissement(deja.pages or 1, numerisees, None, type_))
     gardes = _de_garde(numerisees)
-    if type_ != INCONNU:
+    if type_ != INCONNU or len(numerisees) <= 2 * titre_de_piece.PAGES_DE_GARDE:        # courte : la relire coûterait plus
         lue = tenter(numerisees, type_, sans_elles)
     else:
         lue = tenter(gardes, type_, sans_elles)
-        if gardes != numerisees and (trouve := titre_de_piece.apres_lecture(nom, type_, lue.texte)) in TYPES_RECONNUS:
+        if (trouve := titre_de_piece.apres_lecture(nom, type_, lue.texte)) in TYPES_RECONNUS:
             lue = tenter(numerisees, trouve, lue)
     if lue.copie is None:
         copie.unlink(missing_ok=True)

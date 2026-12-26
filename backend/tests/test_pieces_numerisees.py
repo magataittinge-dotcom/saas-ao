@@ -178,15 +178,15 @@ def test_une_archive_scannee_se_lit_apres_le_reste_et_avance_page_a_page(client,
 # ─── Une pièce que rien ne nomme ──────────────────────────────────────────────
 
 @pytest.mark.parametrize("garde, type_, demandes, detail", [
-    (REGLEMENT, "rc", [[1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6, 7]], "pas de texte reconnu page 7"),
+    (REGLEMENT, "rc", [[1, 2, 3, 4, 5], [*range(1, 12)]], "pas de texte reconnu page 7"),
     (f"FACTURE\n{SUITE}", "autre", [[1, 2, 3, 4, 5]], "Synorix n'a lu que ses premières pages, qui ne disent pas de quelle pièce il s'agit"),
 ])
 @pytest.mark.parametrize("archive", [False, True])
 def test_ses_pages_de_garde_disent_s_il_faut_lire_le_reste(client, db_session, test_org, disque, recherches, tesseract, monkeypatch, archive,
                                                            garde, type_, demandes, detail):
     _ao(db_session, test_org.id)
-    tesseract.textes, tesseract.muettes = {1: garde, **dict.fromkeys(range(2, 8), SUITE)}, (7,)
-    contenu = pdf_numerise([LONGUE] * 7)
+    tesseract.textes, tesseract.muettes = {1: garde, **dict.fromkeys(range(2, 12), SUITE)}, (7,)
+    contenu = pdf_numerise([LONGUE] * 11)
     if archive:
         paquet = io.BytesIO()
         with zipfile.ZipFile(paquet, "w", zipfile.ZIP_STORED) as z:
@@ -196,6 +196,12 @@ def test_ses_pages_de_garde_disent_s_il_faut_lire_le_reste(client, db_session, t
         _deposer(client, "SKM_C25826.pdf", contenu)
     assert (_lue(db_session, "SKM_C25826.pdf").type, [pages for _, pages in tesseract.demandes]) == (type_, demandes)
     assert _dit(client) == ([], [{"file_name": "SKM_C25826.pdf", "detail": detail}])
+
+
+def test_courte_elle_se_lit_d_une_traite(client, db_session, test_org, disque, tesseract):
+    _ao(db_session, test_org.id)
+    _deposer(client, "SKM_C25826.pdf", pdf_numerise([LONGUE] * 10))
+    assert (_lue(db_session, "SKM_C25826.pdf").type, [pages for _, pages in tesseract.demandes]) == ("rc", [[*range(1, 11)]])
 
 
 @pytest.mark.parametrize("avant, type_, relue", [

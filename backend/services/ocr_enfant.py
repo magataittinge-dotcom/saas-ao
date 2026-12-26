@@ -15,6 +15,7 @@ from typing import NamedTuple
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
+from PIL import Image
 
 DPI_MIN, DPI_MAX = 200, 300     # la résolution de la numérisation, entre ces bornes : l'agrandir n'apprend rien
 PIXELS_MAX = 9_000_000          # un A4 à 300 points par pouce, un A3 à 200
@@ -48,10 +49,27 @@ def _resolution(page: pdfium.PdfPage) -> int:
     return min(dpi, int(math.sqrt(PIXELS_MAX / (largeur * hauteur))))
 
 
-def _reconnaitre(image, dpi: int, nom: str, programme: str) -> int:
-    """Écrit ``<nom>.pdf`` et compte ses mots sûrs. ``--psm 4`` : une colonne de lignes de toutes tailles, la seule lecture qui
-    garde ensemble les cases d'une même ligne de tableau (« Effectif | 5 personnes minimum »)."""
+def _imprimer(page: pdfium.PdfPage, dpi: int, nom: str) -> list[int]:
+    """Écrit ``<nom>.jpg`` et rend l'histogramme de ses gris. L'image quitte la mémoire avant que Tesseract n'y charge la sienne :
+    le serveur est petit (budget dans deploy/systemd/synorix-api.service)."""
+    rendu = page.render(scale=dpi / 72, grayscale=True)
+    image = rendu.to_pil()
     image.save(f"{nom}.jpg", quality=QUALITE_JPEG, dpi=(dpi, dpi))
+    points = image.histogram()
+    image.close()
+    rendu.close()
+    return points
+
+
+def _redresser(angle: int, dpi: int, nom: str) -> None:
+    with Image.open(f"{nom}.jpg") as image:
+        droite = image.rotate(-angle, expand=True)
+    droite.save(f"{nom}.jpg", quality=QUALITE_JPEG, dpi=(dpi, dpi))
+
+
+def _reconnaitre(dpi: int, nom: str, programme: str) -> int:
+    """Écrit ``<nom>.pdf`` depuis ``<nom>.jpg`` et compte ses mots sûrs. ``--psm 4`` : une colonne de lignes de toutes tailles, la seule lecture qui
+    garde ensemble les cases d'une même ligne de tableau (« Effectif | 5 personnes minimum »)."""
     _tesseract(programme, f"{nom}.jpg", nom, "-l", "fra", "--psm", "4", "--dpi", str(dpi), "pdf", "tsv")
     mots = (ligne.split("\t") for ligne in Path(f"{nom}.tsv").read_text(encoding="utf-8", errors="replace").splitlines()[1:])
     return sum(len(mot) == 12 and mot[0] == "5" and float(mot[10]) >= SUR and bool(_MOT.search(mot[11])) for mot in mots)
@@ -65,18 +83,17 @@ def _de_travers(nom: str, programme: str) -> int:
 
 def lire_page(pdf: pdfium.PdfDocument, numero: int, programme: str) -> Bilan:
     """Reconnue : ``p<numero>.pdf`` remplace cette page. Une page qui portait déjà l'essentiel de son texte garde le sien."""
-    page = pdf[numero - 1]
+    page, nom = pdf[numero - 1], f"p{numero}"
     dpi = _resolution(page)
-    image = page.render(scale=dpi / 72, grayscale=True).to_pil().convert("L")
+    points = _imprimer(page, dpi, nom)
     deja = len(_MOT.findall(page.get_textpage().get_text_bounded()))
     page.close()
-    points = image.histogram()
     if sum(points[:128]) < ENCRE_MIN * sum(points):
         return Bilan(False, blanche=True)
-    nom = f"p{numero}"
-    surs = _reconnaitre(image, dpi, nom, programme)
+    surs = _reconnaitre(dpi, nom, programme)
     if surs < DE_TRAVERS and (angle := _de_travers(nom, programme)):
-        surs = _reconnaitre(image.rotate(-angle, expand=True), dpi, nom, programme)
+        _redresser(angle, dpi, nom)
+        surs = _reconnaitre(dpi, nom, programme)
     return Bilan(surs >= max(SURS_MIN, 1.5 * deja))
 
 
