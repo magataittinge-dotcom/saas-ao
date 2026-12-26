@@ -22,6 +22,7 @@ from tests.pdf_fabrique import (
     pdf_avec_annotation,
     pdf_avec_page_illisible,
     pdf_texte,
+    pdf_case_etroite,
     pdf_texte_masque,
 )
 
@@ -161,6 +162,16 @@ def test_chemin_qui_ne_designe_pas_un_fichier(tmp_path):
 def test_texte_masque_par_un_detourage_non_lu():
     assert lire_pages(pdf_texte_masque("Article 1 — texte visible.", "Texte caché par le détourage.")) \
         == ["Article 1 — texte visible.\n"]
+
+
+def test_un_mot_coupe_par_le_bord_de_sa_case_se_lit_en_entier():
+    """Un planning de Microsoft Project détoure ses cases au plus juste : « 23/03/27 » se lisait « 23/03/2 », et la date était perdue."""
+    assert lire_pages(pdf_case_etroite("Consignation Mar 23/03/27", 6)) == ["Consignation Mar 23/03/27\n"]
+
+
+def test_les_mots_tout_a_fait_hors_de_la_case_restent_caches():
+    assert lire_pages(pdf_case_etroite("Consignation Mar 23/03/27", 80)) == ["Consignation\n"]
+    assert lire_pages(pdf_case_etroite("Consignation", 5, suite="Ligne cachée"))[0].split() == ["Consignation"]
 
 
 def test_annotation_lue_apres_aplatissement_mais_page_de_liens_seuls_non_aplatie(monkeypatch):

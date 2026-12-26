@@ -7,7 +7,7 @@ import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
 import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
 
-const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', semaines: 6, du_lot: true, phases: [], source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
+const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', semaines: 6, du_lot: true, phases: [], taches: [], source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
 const rediger = (planning_acheteur: PlanningLu | null, delai = '') => {
   const html = ecran(
     <FormulaireMemoire projectId="ao" variables={{ ...VARIABLES_VIDES, delai }} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
@@ -35,8 +35,17 @@ test('un planning qui ne nomme pas le lot ne propose pas son délai', () => {
   assert.doesNotMatch(texte, /votre lot|Indiquer \d/)
 })
 
+test('les lignes qui nomment un ouvrage du lot se disent avec leurs dates', () => {
+  const texte = rediger({ ...LU, du_lot: false, taches: [
+    { nom: 'Dépose faux plafond', debut: '2027-04-01', fin: '2027-04-07' }, { nom: 'Pose des faux plafonds', debut: '2027-12-20', fin: '2028-01-07' },
+    { nom: 'Réception', debut: '2028-01-10', fin: '2028-01-10' }] })
+  assert.match(texte, new RegExp('Il y place «\\sDépose faux plafond\\s» du 1er avril au 7 avril 2027, «\\sPose des faux plafonds\\s» du 20 décembre 2027 au '
+    + '7 janvier 2028 et «\\sRéception\\s» le 10 janvier 2028\\.'))
+  assert.doesNotMatch(rediger({ ...LU, du_lot: false }), /Il y place/)
+})
+
 test('un planning dessiné est nommé, à ouvrir avant d’indiquer le délai', () => {
-  const texte = rediger({ debut: null, fin: null, semaines: null, du_lot: false, phases: [], source: { ...LU.source, excerpt: null } })
+  const texte = rediger({ debut: null, fin: null, semaines: null, du_lot: false, phases: [], taches: [], source: { ...LU.source, excerpt: null } })
   assert.match(texte, /Aucune date relevée dans «\sPlanning\.pdf\s»\s: ouvrez-le avant d’indiquer votre délai\./)
   assert.match(texte, /Voir dans le dossier/)
 })

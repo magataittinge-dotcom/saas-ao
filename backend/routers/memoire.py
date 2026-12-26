@@ -194,7 +194,7 @@ def get_memoire_preflight(
     return {
         "lot": project.selected_lot,
         # Ce que l'acheteur prévoit pour ce lot, à côté du délai que l'entreprise annonce.
-        "planning_acheteur": planning_acheteur.pour_le_lot(plannings, project.selected_lot, lots),
+        "planning_acheteur": planning_acheteur.pour_le_lot(plannings, project.selected_lot, lots, project.selected_lot_name),
         "profil": profil,
         "references": references,
         "references_du_plan": choix.partie_des_references,
