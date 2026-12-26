@@ -227,6 +227,15 @@ def test_un_tableau_donne_aussi_a_part_garde_sa_ligne():
         ("lot1", "dpgf", "x"), ("lot2", "dpgf", None), ("lot1", "bpu", "b"), ("lot2", "bpu", None), ("lot2", "dqe", None)]     # le lot 2 n'a rien reçu
 
 
+def test_dans_le_dossier_entier_la_ligne_reste_tant_qu_un_lot_n_a_pas_son_fichier():
+    remise = SimpleNamespace(id="x", file_name=TROIS[0], related_lots=["1"])
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre le {t}", None) for t in ("dpgf", "bpu", "dqe")]
+    def types(lots_du_rc):
+        return [(l.scope, l.canonical_type) for l in decliner(lues, {"dpgf": [remise]}, lots=[], lot_ouvert=None, lots_du_rc=lots_du_rc)]
+    assert types(["lot1"]) == [("lot1", "dpgf")]
+    assert types(["lot1", "lot2"]) == [("lot1", "dpgf"), (None, "bpu"), (None, "dqe")]
+
+
 def test_le_fichier_des_trois_tableaux_part_une_fois(client, ao, test_org):
     ao.query(ProjectDocument).filter_by(id="DPGF lot 1.xlsx").delete()
     _trames(ao, TROIS)

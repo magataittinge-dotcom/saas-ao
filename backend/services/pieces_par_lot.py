@@ -54,7 +54,7 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
     for type_ in _PAR_LOT:
         if type_ not in faites:
             rendues += _par_lot(type_, [], trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
-    return _un_fichier_plusieurs_tableaux(rendues, {t.id: _tableaux_nommes(t) for type_ in _TABLEAUX for t in trames.get(type_, [])})
+    return _un_fichier_plusieurs_tableaux(rendues, {t.id: _tableaux_nommes(t) for type_ in _TABLEAUX for t in trames.get(type_, [])}, lots_du_rc)
 
 
 def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, *, lots: Iterable[str], lot_ouvert: str | None,
@@ -140,17 +140,18 @@ def _tableaux_nommes(trame) -> list[str]:
     return [t for t in _TABLEAUX if t in _mots(trame)]
 
 
-def _un_fichier_plusieurs_tableaux(lignes: list[ChecklistLine], nommes: dict[str, list[str]]) -> list[ChecklistLine]:
+def _un_fichier_plusieurs_tableaux(lignes: list[ChecklistLine], nommes: dict[str, list[str]], lots_du_rc: list[str]) -> list[ChecklistLine]:
     """La DPGF, le BPU et le DQE dans un même fichier : une seule ligne, qui les nomme, et un seul fichier à rendre. Un tableau que
-    l'acheteur donne aussi à part garde la sienne."""
+    l'acheteur donne aussi à part garde la sienne. Dans le dossier entier, celle d'un tableau reste tant qu'un lot n'a pas son fichier."""
     portes = {(l.scope, tableau) for l in lignes for tableau in nommes.get(l.trame_id, ()) if tableau != l.canonical_type}
+    portes |= {(None, t) for t in _TABLEAUX if lots_du_rc and all((lot, t) in portes for lot in lots_du_rc)}
     ailleurs = [l for l in lignes if l.trame_id is None and (l.scope, l.canonical_type) in portes]
     rendues = []
     for ligne in lignes:
         autres = [t for t in nommes.get(ligne.trame_id, ()) if t != ligne.canonical_type]
         if autres and ligne.label == PIECES[ligne.canonical_type][1]:
             libelle = enumerer([ligne.label, *(PIECES[t][1][0].lower() + PIECES[t][1][1:] for t in autres)])
-            demande = next((l for l in ailleurs if l.scope == ligne.scope and l.canonical_type in autres), ligne)
+            demande = next((l for l in ailleurs if l.scope in (ligne.scope, None) and l.canonical_type in autres), ligne)
             ligne = replace(ligne if ligne.text else replace(demande, canonical_type=ligne.canonical_type, trame_id=ligne.trame_id), label=libelle)
         if ligne not in ailleurs:
             rendues.append(ligne)
