@@ -1,0 +1,131 @@
+"""Les prestations supplémentaires (PSE) que le règlement impose de chiffrer, lues sans IA.
+
+L'acheteur les retient ou non, mais l'offre qui n'y répond pas est écartée : quatre règlements sur douze lus en décembre 2026 le
+disent, au milieu d'une page, et le tableau de prix ne les montre pas toujours. Seul un passage qui l'impose compte : « sans objet »,
+une prestation laissée à l'initiative du candidat ou les travaux « supplémentaires ou modificatifs » du chantier n'en sont pas.
+Synorix dit lesquelles et où c'est écrit ; il n'en dit jamais le prix."""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from itertools import islice
+from typing import Optional
+
+from models.project import types_portant
+from services.listes_texte import Texte, fond, ligne_de_sommaire, suit
+from services.rc_article import phrase_entiere
+from services.texte_libre import abreger
+
+# Toutes ces expressions se lisent sur un texte sans accents ni capitales, aux positions de l'original.
+_CITEES = re.compile(r"\bprestations?\s+supplementaires?\b(?!\s+(?:ou|et)\s+modificati)|\bp\.?s\.?e\b")
+_OBLIGE = r"(?:obligat\w+|imperati\w+|doi(?:t|vent)|devr(?:a|ont)|tenue?s?\s+de|exige\w*|impose\w*)"
+_IMPOSE = re.compile(rf"\b{_OBLIGE}\b")
+_REPONDRE = re.compile(r"\b(?:obligatoires?|candidats?|soumissionnaires?|entreprises?|concurrents?|offres?|propos\w+|repon\w+|chiffr\w+)\b")
+_NIE = re.compile(rf"\b(?:pas|aucune?|ni|nullement|non|sans)\b[^,;]{{0,80}}?\b{_OBLIGE}\b|\b{_OBLIGE}\s+(?:pas|en\s+aucun)\b|\ba l.\s?initiative\b|\bfacultati|\blibre")
+_ECARTE = re.compile(r"\b(?:elimin|irregul|irrecev|rejet|ecarte|non conforme)")
+# Le titre de l'article suivant : « 1-8. Visites », « 2.5 - Développement durable », « ARTICLE 6. ». Une ligne du tableau des lots
+# (« 04 - 913 26 99 PSE 1 », « 04 PSE 6 Serrurerie ») n'en est pas un.
+_TITRE = re.compile(r"^[ \t]{0,8}(?:article\s+[\divx]+\b|\d{1,2}(?:[.-]\d{1,2})+\.?\s*[-–—:]?\s*[a-z]|\d{1,2}\s?[.)]\s?[-–]?\s*[a-z])(?![^\n]*\bpse\b)", re.M)
+_CODE = re.compile(r"\bp\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?0?(\d{1,2})\b")
+_LOT = re.compile(r"\blots?\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
+_LOT_EN_TETE = re.compile(r"^\W{0,4}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{1,2})\b\s*(?:[-–—:]|p\.?s\.?e\b)")
+_LOT_ANNONCE = re.compile(r"\W{0,4}lot\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
+_LOT_SEUL = re.compile(r"\s*(0\d|[1-9]\d)\s*")
+_AVANT_LE_NOM = re.compile(r"^\W*(?:lot\s*(?:n\s?[°o]\s?)?\d{1,2}\b\W*)?(?:p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?\d{1,2}\b\W*)?", re.I)
+_APRES_LE_NOM = re.compile(r"\s+[-–—(]?\s*(?:lot\s*(?:n\s?[°o]\s?)?\d|voir\b|cf\b).*$|[\s:;,.–—-]+$", re.I | re.S)
+_SECTION = 6000
+_A_COTE = 100
+_NOM = 110
+_TROP = 20
+_REGARDEES = 200         # au-delà, le texte n'est plus un règlement
+
+
+def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
+    """({"prestations": [{code, nom, lot}], "ecartee": bool}, où le règlement les impose) ; (None, None) s'il n'en impose aucune."""
+    for piece in pieces:
+        texte = getattr(piece, "extracted_text", None)
+        if (getattr(piece, "type", "") or "") not in types_portant("rc") or not texte:
+            continue
+        t = Texte(texte)
+        for m in islice(_CITEES.finditer(t.plie), _REGARDEES):
+            if ligne_de_sommaire(t.lignes(t.brut.rfind("\n", 0, m.start()) + 1, 1)[0]):
+                continue
+            if not _IMPOSE.search(t.plie, max(0, m.start() - 3 * _A_COTE), m.end() + 3 * _A_COTE):      # sans reconstituer sa phrase
+                continue
+            phrase = phrase_entiere(t, m.start(), m.end())[0]
+            if not _imposee(phrase):
+                continue
+            titre = _TITRE.search(t.plie, m.end(), m.end() + _SECTION)
+            debut, fin = t.plie.rfind("\n", 0, m.start()) + 1, titre.start() if titre else m.end() + _SECTION
+            return ({"prestations": _prestations(t, debut, fin), "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
+                    {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase)})
+    return None, None
+
+
+def _imposee(phrase: str) -> bool:
+    """L'obligation est écrite à côté d'elles ; un tableau de garde (« PSE : définies par lot… Visite : obligatoire ») ne la dit pas."""
+    dite = fond(phrase)
+    if not _REPONDRE.search(dite) or _NIE.search(dite):
+        return False
+    obligations = [m.span() for m in _IMPOSE.finditer(dite)]
+    return any(max(a - m.end(), m.start() - b) <= _A_COTE for m in _CITEES.finditer(dite) for a, b in obligations)
+
+
+def _sans_la_liste(phrase: str) -> str:
+    """« …pour chacune des prestations supplémentaires suivantes : », sans la liste qui suit."""
+    citee = _CITEES.search(fond(phrase))
+    deux_points = phrase.find(":", citee.end() if citee else 0)
+    return phrase[:deux_points + 1] if deux_points >= 0 else phrase
+
+
+def _prestations(t: Texte, debut: int, fin: int) -> list[dict]:
+    """Chacune avec son lot : celui de sa ligne, sinon celui du titre au-dessus d'elle ; None quand rien ne le dit."""
+    trouvees: dict[tuple, dict] = {}
+    lot = None
+    lignes = [ligne for ligne in t.lignes(debut, _SECTION) if ligne.debut < fin]
+    for i, ligne in enumerate(lignes):
+        code = _CODE.search(ligne.plie)
+        if not code:
+            if annonce := _LOT_ANNONCE.match(ligne.plie) or _numero_seul(lignes, i):
+                lot = annonce[1]
+            continue
+        if en_tete := _LOT_EN_TETE.match(ligne.plie):
+            lot = en_tete[1]
+        sien = _LOT.search(ligne.plie)
+        numero = sien[1] if sien else lot
+        cle = (int(code[1]), numero and int(numero))
+        if cle not in trouvees and len(trouvees) < _TROP:
+            nom = _nom(ligne.brut[code.end():], [suivante.brut.strip() for suivante in lignes[i + 1:i + 3]])
+            trouvees[cle] = {"code": f"PSE {cle[0]}", "nom": nom, "lot": f"lot{cle[1]}" if numero else None}
+    return list(trouvees.values())
+
+
+def _numero_seul(lignes: list, i: int) -> Optional[re.Match]:
+    """« 03 », seul dans la colonne des lots ; au bord d'une page, c'est le numéro de la page."""
+    seul = _LOT_SEUL.fullmatch(lignes[i].plie)
+    return seul if seul and all(0 <= k < len(lignes) and lignes[k].plie.strip() for k in (i - 1, i + 1)) else None
+
+
+def _nom(reste: str, dessous: list[str]) -> Optional[str]:
+    """« Étanchéité de l'ouvrage n° 2 » ; None quand la ligne ne fait que citer la prestation (« la PSE 3 du lot 3 »)."""
+    nom = reste[_AVANT_LE_NOM.match(reste).end():].strip()
+    if not nom[:1].isalpha() or reste.lstrip()[:1].islower() and not re.match(r"\s*lot\b", reste, re.I) and ":" not in reste[:4]:
+        return None
+    for ligne in dessous:
+        if not ligne[:1].isalnum() or _LOT_SEUL.fullmatch(ligne) or _CODE.search(fond(ligne)) or re.search(r"\b[A-Z]$", nom) or not suit(nom, ligne, pleine=False):
+            break
+        nom = f"{nom} {ligne}"
+    nom = _APRES_LE_NOM.sub("", _APRES_LE_NOM.sub("", " ".join(nom.split())))
+    return abreger(nom[:1].upper() + nom[1:], _NOM) or None
+
+
+def du_lot(champ: Optional[dict], lot: Optional[str]) -> Optional[dict]:
+    """Celles du lot ouvert, et celles dont le lot n'est pas dit ; aucune : le règlement n'impose rien à ce lot."""
+    valeur = (champ or {}).get("value")
+    if not valeur or not lot:
+        return champ
+    toutes = valeur.get("prestations") or []
+    siennes = [p for p in toutes if p.get("lot") in (None, lot)]
+    if toutes and not siennes:
+        return {"value": None, "source": None}
+    return {**champ, "value": {**valeur, "prestations": siennes}}

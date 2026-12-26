@@ -1,0 +1,119 @@
+"""Les prestations supplémentaires que le règlement impose de chiffrer (`services/prestations_supplementaires.py`). Textes inventés."""
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from models.project import Project, ProjectDocument
+from services import prestations_supplementaires as pse
+from services.critical_fields import build_critical_fields
+from services.critical_fields_pages import _REQUIS, termes_du_fait
+
+# Une liste par lot, après une phrase qui oblige : la forme la plus courante.
+PAR_LOT = (
+    "SOMMAIRE\n1-7. Variantes et prestations supplémentaires obligatoires ........ 4\n\n\n"
+    "1-7. Variantes et prestations supplémentaires\nLes variantes ne sont pas autorisées.\nPour chaque lot des prestations supplémentaires sont prévues.\n"
+    "Chaque candidat doit obligatoirement chiffrer les prestations\nsupplémentaires suivantes :\nLot 1 : Terrassements\n"
+    "-PSE n°1 : Etanchéité du bassin Nord en cas de\nvenue d'eau\n-PSE n°2 : Reprise des bordures\nLot n°2 : Plantations\n"
+    "-PSE N°1 : arrosage pendant une année\n-PSE N°2 : clôture provisoire\n"
+    "A défaut de réponse, le candidat est éliminé.\n1-8. Visite du site\nLe candidat voit la PSE 9 : Portail sur place.\n")
+# Un tableau : le lot en tête de ligne, puis seul dans sa colonne.
+EN_TABLEAU = (
+    "3.4 Prestations supplémentaires éventuelles\nLes candidats ont l'obligation de faire une proposition pour chacune des prestations supplémentaires "
+    "éventuelles suivantes :\nLot PSE Désignation\n03 PSE 1 Tablettes en bois – voir CCTP\nPSE 2 Rideaux de séparation\n04\nPSE 6 Mise en conformité du garde-corps\n"
+    "05 PSE 2 Rideaux de séparation\n\nToute offre incomplète est irrégulière.\n3.5 Durée de validité\n120 jours.\n")
+
+
+def _piece(texte, type_="rc", nom="RC.pdf"):
+    return SimpleNamespace(type=type_, file_name=nom, extracted_text=texte, uploaded_at=None, id=nom)
+
+
+def _lues(texte):
+    champ = pse.du_dossier([_piece(texte)])[0]
+    return champ and [(p["lot"], p["code"], p["nom"]) for p in champ["prestations"]]
+
+
+def test_chaque_prestation_garde_son_lot_et_son_nom_entier():
+    champ, source = pse.du_dossier([_piece(PAR_LOT)])
+    assert [(p["lot"], p["code"], p["nom"]) for p in champ["prestations"]] == [
+        ("lot1", "PSE 1", "Etanchéité du bassin Nord en cas de venue d'eau"), ("lot1", "PSE 2", "Reprise des bordures"),
+        ("lot2", "PSE 1", "Arrosage pendant une année"), ("lot2", "PSE 2", "Clôture provisoire")]
+    assert champ["ecartee"] is True
+    assert source == {"document": "RC.pdf", "page": None,
+                      "excerpt": "Chaque candidat doit obligatoirement chiffrer les prestations supplémentaires suivantes :"}
+
+
+def test_un_tableau_dit_le_lot_en_tete_de_ligne_ou_seul_dans_sa_colonne():
+    assert _lues(EN_TABLEAU) == [("lot3", "PSE 1", "Tablettes en bois"), ("lot3", "PSE 2", "Rideaux de séparation"),
+                                 ("lot4", "PSE 6", "Mise en conformité du garde-corps"), ("lot5", "PSE 2", "Rideaux de séparation")]
+
+
+def test_le_lot_ecrit_apres_le_code_est_le_sien():
+    assert _lues("5. PRESTATIONS SUPPLEMENTAIRES\nLa consultation comporte une prestation supplémentaire éventuelle obligatoire (PSE) ci-dessous :\n"
+                 "PSE 1 : Lot n° 2 : Faux-plafonds et isolation\n6. DELAIS\n") == [("lot2", "PSE 1", "Faux-plafonds et isolation")]
+
+
+def test_sans_lots_ni_liste_l_obligation_reste_dite():
+    assert _lues("Les candidats doivent obligatoirement répondre à la PSE 1 : pose d'un portail.") == [(None, "PSE 1", "Pose d'un portail")]
+    champ, _ = pse.du_dossier([_piece("Le candidat est tenu de répondre aux prestations supplémentaires éventuelles décrites au CCTP.")])
+    assert champ == {"prestations": [], "ecartee": False}
+
+
+@pytest.mark.parametrize("texte", [
+    "Prestations supplémentaires éventuelles : sans objet. Les candidats doivent remettre une offre.",
+    "La consultation ne comporte pas de prestations supplémentaires éventuelles obligatoires pour les candidats.",
+    "Les prestations supplémentaires sont laissées à l'initiative du candidat, qui doit alors les chiffrer à part.",
+    "Les candidats peuvent librement proposer des prestations supplémentaires, chiffrées obligatoirement à part.",
+    "Le titulaire doit exécuter les prestations supplémentaires ou modificatives ordonnées par le maître d'œuvre à l'entreprise.",
+    "Les candidats ne sont pas tenus de répondre aux prestations supplémentaires.",
+    "La prestation supplémentaire commandée doit être achevée sous dix jours.",
+    # la page de garde : l'obligation est celle de la visite
+    "Synthèse\nPSE : définies par lot dans les pièces financières, à la lecture de chaque candidat et selon les plans joints au dossier de la "
+    "consultation en ligne | Visite : obligatoire",
+])
+def test_ce_que_le_reglement_n_impose_pas_ne_se_dit_pas(texte):
+    assert pse.du_dossier([_piece(texte)]) == (None, None)
+
+
+def test_seul_le_reglement_compte_et_le_sommaire_n_est_pas_une_regle():
+    assert pse.du_dossier([_piece(PAR_LOT, type_="cctp"), _piece(None), _piece("")]) == (None, None)
+    assert pse.du_dossier([_piece("SOMMAIRE\n1-7. Prestations supplémentaires obligatoires pour le candidat ........ 4\n")]) == (None, None)
+    assert pse.du_dossier([_piece(PAR_LOT, type_="pieces_reunies", nom="DCE.pdf")])[1]["document"] == "DCE.pdf"
+
+
+def test_au_lot_ouvert_ses_prestations_et_celles_qui_ne_disent_pas_leur_lot():
+    champ, source = pse.du_dossier([_piece(PAR_LOT)])
+    dites = {"value": champ, "source": source}
+    assert [p["nom"] for p in pse.du_lot(dites, "lot2")["value"]["prestations"]] == ["Arrosage pendant une année", "Clôture provisoire"]
+    assert pse.du_lot(dites, "lot2")["value"]["ecartee"] is True and pse.du_lot(dites, "lot2")["source"] == source
+    assert pse.du_lot(dites, None) == dites
+    assert pse.du_lot(dites, "lot7") == {"value": None, "source": None}
+    communes = {"value": {"prestations": [{"code": "PSE 1", "nom": None, "lot": None}], "ecartee": False}, "source": source}
+    assert pse.du_lot(communes, "lot7") == communes
+    sans_liste = {"value": {"prestations": [], "ecartee": True}, "source": source}
+    assert pse.du_lot(sans_liste, "lot7") == sans_liste
+    assert pse.du_lot(None, "lot1") is None and pse.du_lot({"value": None, "source": None}, "lot1") == {"value": None, "source": None}
+
+
+def test_dans_les_champs_critiques_et_sa_page_se_cherche():
+    champs = build_critical_fields({}, [], [_piece(PAR_LOT)])
+    assert len(champs["prestations_supplementaires"]["value"]["prestations"]) == 4
+    assert build_critical_fields({}, [], [_piece("Article 1 : objet.")])["prestations_supplementaires"] == {"value": None, "source": None}
+    assert termes_du_fait("prestations_supplementaires", {}) and _REQUIS["prestations_supplementaires"]
+
+
+def test_l_ecran_recoit_celles_du_lot_ouvert(client, db_session, test_user, test_org):
+    db_session.add(Project(id="ao-pse", name="AO", organization_id=test_org.id, status="analyzed", selected_lot="lot1"))
+    db_session.add(ProjectDocument(id="rc-pse", project_id="ao-pse", type="rc", file_name="RC.pdf", file_url="/x", extracted_text=PAR_LOT))
+    db_session.commit()
+    rep = client.get("/api/projects/ao-pse/critical-fields")
+    assert rep.status_code == 200
+    champ = rep.json()["fields"]["prestations_supplementaires"]
+    assert [p["nom"] for p in champ["value"]["prestations"]] == ["Etanchéité du bassin Nord en cas de venue d'eau", "Reprise des bordures"]
+
+
+def test_un_tres_long_reglement_se_lit_vite():
+    for motif in ("prestations supplémentaires ", "le candidat doit la PSE 1 ", "PSE 1 : a\n", "il doit la PSE 1\n", "PSE " * 30 + "\n"):
+        debut = time.perf_counter()
+        pse.du_dossier([_piece(motif * (400_000 // len(motif)))])
+        assert time.perf_counter() - debut < 5, motif
