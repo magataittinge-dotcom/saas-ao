@@ -38,14 +38,14 @@ from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA
 from services.ai.memoire_entreprise import effectifs_dits
 from services.ai.memoire_generator import MemoireGenerator
 from services.chrono import chronometre, lot_du_projet
-from services.docx_exporter import CARTE, build_memoire_docx, dessins_poses, titre_du_marche
+from services.docx_exporter import CARTE, bandeau, build_memoire_docx, dessins_poses, titre_du_marche
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_projet
 from services.export_naming import FICHIER_MAX, nom_de_la_reponse, nom_propre
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.informations_memoire import INFORMATIONS, avec_les_reponses, reporter
 from services.informations_memoire import cle as cle_information
-from services.limite_pages import depassement, sans_fichiers
+from services.limite_pages import depassement, presentation, sans_fichiers
 from services.libreoffice_isole import PdfConversionError
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
@@ -1088,20 +1088,26 @@ def logo_de(org) -> bytes | None:
         return None
 
 
+def _identite(project, memoire, org, db) -> dict[str, str | None]:
+    """Le marché et l'entreprise, comme les nomme la page de garde, ou le bandeau d'un mémoire très court."""
+    infos = project.infos_marche if isinstance(project.infos_marche, dict) else {}
+    return {"project_name": project.name, "org_name": nom_entreprise_effectif(org, db) if org else "",       # vide : « À compléter »
+            "lot_name": nom_du_lot(project, memoire.lot), "maitre_ouvrage": project.maitre_ouvrage,
+            "org_address": org.address if org else None, "org_siret": org.siret if org else None, "objet_marche": infos.get("objet")}
+
+
 def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre: bool = True) -> list[tuple[str, bytes]]:
     """Construit le DOCX complet du mémoire (page de garde, carte,
     organigramme, logo) — source unique pour export-docx, export-pdf et ZIP.
     Quand l'acheteur donne un cadre Word à remplir, c'est ce fichier, rempli (`cadre_acheteur`) ; `cadre=False` : jamais.
     Un par critère, chacun est rendu avec son nom ; un fichier seul prend celui du mémoire.
     Lève `PdfConversionError` quand un ancien Word attend LibreOffice, occupé."""
-    org_name = nom_entreprise_effectif(org, db) if org else ""   # vide : la page de garde dit « À compléter »
+    identite = _identite(project, memoire, org, db)
+    org_name, lot_name = identite["org_name"], identite["lot_name"]
 
     logo_image = logo_de(org)
     limite = _limites(db, project, memoire)[0] if db else None
     poses = _dessins_du_memoire(project, memoire, org, db, logo_image)
-    lot_name = nom_du_lot(project, memoire.lot)
-    objet = (project.infos_marche or {}).get("objet") if isinstance(project.infos_marche, dict) else None
-    adresse, siret = (org.address, org.siret) if org else (None, None)
     a_remplir = cadre_acheteur.du_memoire(db, project, memoire) if cadre and db else None
     ecrits = a_remplir and a_remplir.a_remplir and {"candidat": cadre_acheteur.candidat(org, db), "lot": lot_name}
     annexes = cadre_acheteur.annexes(db, project, memoire) if ecrits else []
@@ -1124,7 +1130,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
     if ecrits:
         try:
             return a_remplir.remplir(
-                memoire.content_json, **ecrits, annexes=annexes, titre=titre_du_marche(objet, lot_name, project.name), org_name=org_name,
+                memoire.content_json, **ecrits, annexes=annexes, titre=titre_du_marche(identite["objet_marche"], lot_name, project.name), org_name=org_name,
                 visuels=_qui_tiennent(*poses, limite, place)[0], map_image=map_image, map_caption=map_caption)
         except _CADRE_NON_REMPLI as exc:
             _hors_du_cadre(exc)
@@ -1132,17 +1138,12 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
     visuels, avec_carte, _de_trop = _qui_tiennent(*poses, limite)
     return [("", build_memoire_docx(
         content_json=memoire.content_json,
-        project_name=project.name,
-        org_name=org_name,
+        **identite,
+        **presentation(sans_fichiers(limite))._asdict(),
         map_image=map_image if avec_carte else None,
         map_caption=map_caption,
         visuels=visuels,
         logo_image=logo_image,
-        lot_name=lot_name,
-        maitre_ouvrage=project.maitre_ouvrage,
-        org_address=adresse,
-        org_siret=siret,
-        objet_marche=objet,
     ))]
 
 
@@ -1184,6 +1185,9 @@ def _limites(db, project, memoire, exigences: list | None = None) -> tuple[dict 
     return limites_du_memoire(db, project, lot, exigences_pour_memoire(db, project, lot) if exigences is None else exigences)
 
 
+_DEVANT_LE_TEXTE = {"garde": "la page de garde", "sommaire": "le sommaire"}
+
+
 def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, dict | None, dict[str, str]]:
     """(de quoi compter les pages de ce que `fichiers_du_memoire` écrirait pour un contenu, la limite à y tenir, les dessins laissés de côté).
     Dans le cadre de l'acheteur quand il se remplit ; sinon dans la mise en page habituelle, où sa limite vaut pour le tout."""
@@ -1201,8 +1205,13 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
             return compter, limite, de_trop
         except (*_CADRE_NON_REMPLI, PdfConversionError) as exc:
             _hors_du_cadre(exc)
+    limite = sans_fichiers(limite)
     visuels, carte, de_trop = _qui_tiennent(*poses, limite)
-    return lambda contenu, chapitres=None: pages_du_memoire(contenu, visuels=visuels, carte=carte), sans_fichiers(limite), de_trop
+    devant = presentation(limite)
+    compte = {"visuels": visuels, "carte": carte, "sommaire": devant.sommaire,
+              "bandeau": () if devant.garde else bandeau(**_identite(project, memoire, org, db))}
+    retires = {nom: libelle for nom, libelle in _DEVANT_LE_TEXTE.items() if not getattr(devant, nom)}
+    return lambda contenu, chapitres=None: pages_du_memoire(contenu, **compte), limite, {**retires, **de_trop}
 
 
 def _longueur_de_la_redaction(db, project, ctx: dict, a_ecrire) -> Longueur | None:

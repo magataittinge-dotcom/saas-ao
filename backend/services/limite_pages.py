@@ -450,6 +450,23 @@ def sans_fichiers(limite: dict | None) -> dict | None:
     return limite and {cle: valeur for cle, valeur in limite.items() if cle != "fichiers"}
 
 
+# Six pages au plus : la page de garde et le sommaire en prendraient le tiers, et le mémoire de trois pages n'en aurait qu'une à dire.
+PRESENTATION_COURTE = 6
+
+
+class Presentation(NamedTuple):
+    """Ce que la mise en page habituelle met devant le texte. Sans page de garde, un bandeau nomme le marché et l'entreprise."""
+    garde: bool = True
+    sommaire: bool = True
+
+
+def presentation(limite: dict | None) -> Presentation:
+    """Quand les pages sont si peu nombreuses, il ne reste devant le texte que ce que l'acheteur ne compte pas."""
+    if not limite or limite["pages"] > PRESENTATION_COURTE:
+        return Presentation()
+    return Presentation("garde" in limite["sans"], "sommaire" in limite["sans"])
+
+
 def _par_fichier(chacun: list[dict]) -> dict:
     """« 2 pages au plus » écrit dans chacun des fichiers à remplir : le total, et ce que chacun admet."""
     dits = [f for f in chacun if f["pages"]]

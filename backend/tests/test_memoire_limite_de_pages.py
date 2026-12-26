@@ -157,6 +157,7 @@ def test_aucune_connexion_n_est_tenue_pendant_que_l_ia_ecrit(client, db_session,
 MATERIEL = "\n".join(f"{nom} n° {n}" for n in range(1, 7) for nom in ("Échafaudage de pied", "Nacelle", "Ponceuse"))
 ECRIT = {"preambule": "Préambule.", "partie_a": {"implantation": "Notre siège."}, "partie_b": {},
          "partie_c": {"materiels": "Nos matériels.", "effectifs": "Nos équipes."}}
+SANS_GARDE = ["la page de garde", "le sommaire"]
 
 
 @pytest.fixture
@@ -190,11 +191,11 @@ def test_le_word_ne_porte_pas_ce_que_l_ecran_dit_laisser_de_cote(client, db_sess
     cartes = []
     monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: cartes.append(a) or (None, None))
     vus = []
-    for pages in (30, 4, 3):
+    for pages in (30, 7, 6, 2):
         memoire_illustre(pages)
         vus.append((_retires(client), _word(client).count("<w:drawing>"), len(cartes)))
-    # à quatre pages, la carte n'est même plus demandée à l'IGN
-    assert vus == [([], 1, 1), (["la carte"], 1, 1), (["la carte", "le dessin des matériels"], 0, 1)]
+    # à deux pages, la carte n'est même plus demandée à l'IGN
+    assert vus == [([], 1, 1), ([], 1, 2), (SANS_GARDE, 1, 3), ([*SANS_GARDE, "la carte"], 1, 3)]
 
 
 def test_ce_que_le_memoire_n_aurait_pas_porte_ne_se_dit_pas_laisse_de_cote(client, db_session, memoire_illustre):
@@ -203,7 +204,7 @@ def test_ce_que_le_memoire_n_aurait_pas_porte_ne_se_dit_pas_laisse_de_cote(clien
     parties = [{"partie": "partie_c", "sous_cle": "effectifs", "titre": "Effectifs"}]
     db_session.query(MemoireTechnique).one().content_json = {"preambule": "Préambule.", "partie_c": {"effectifs": "Nos équipes."}, "_plan": plan_range(parties)}
     db_session.commit()
-    assert _retires(client) == []
+    assert _retires(client) == SANS_GARDE
 
 
 def test_les_dessins_poses_sont_ceux_des_parties_du_memoire():

@@ -39,13 +39,13 @@ def docx_to_pdf(docx_bytes: bytes, timeout: float | None = None) -> bytes:
     champ TOC. Si le Word porte un sommaire, la 1re conversion donne la page de
     chaque titre (signets du PDF), ces numéros sont écrits dans le Word, et une
     2e conversion produit le PDF final. Elle est relue : un titre laissé seul en
-    bas de page, ou un numéro qui a bougé, demande une passe de plus. Sans
-    sommaire (le cadre de l'acheteur garde ses pages), ou si les numéros sont
-    introuvables, une seule conversion (le PDF reste valable)."""
-    from services.docx_sommaire import a_un_sommaire, reprendre
+    bas de page, ou un numéro qui a bougé, demande une passe de plus. Le cadre
+    de l'acheteur garde ses pages : une seule conversion, comme quand les
+    numéros sont introuvables (le PDF reste valable)."""
+    from services.docx_sommaire import a_nos_titres, reprendre
 
     pdf = _convertir(docx_bytes, timeout)
-    for _ in range(REPRISES_MAX if a_un_sommaire(docx_bytes) else 0):
+    for _ in range(REPRISES_MAX if a_nos_titres(docx_bytes) else 0):
         repris = reprendre(docx_bytes, pdf)
         if repris is None:
             break

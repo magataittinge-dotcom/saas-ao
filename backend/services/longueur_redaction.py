@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Protocol
 
+from services.limite_pages import presentation
 from services.memoire_criteres import _racines_precises
 from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_range
 
@@ -159,7 +160,8 @@ def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float 
     if not limite:
         return {}
     if corps is None:
-        corps = limite["pages"] - ("garde" not in limite["sans"]) - ("sommaire" not in limite["sans"])
+        devant = presentation(limite)
+        corps = limite["pages"] - (devant.garde and "garde" not in limite["sans"]) - (devant.sommaire and "sommaire" not in limite["sans"])
     reste, de_trop = sum(places.values()), {}
     for nom, libelle in _DESSINS.items():
         if reste <= corps * _PART_DES_DESSINS:

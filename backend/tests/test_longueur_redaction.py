@@ -243,9 +243,10 @@ PLACES = {"organigramme": 0.3, "schéma de méthodologie": 0.5, "gantt": 0.2, "m
     (12, (), {*PLACES}),                                                                        # 2,35 pages de dessins pour 10 de corps
     (8, (), {*PLACES} - {CARTE, "moyens matériels"}),
     (7, ("garde",), {*PLACES} - {CARTE, "moyens matériels"}),                                   # le même corps de six pages
+    (7, (), {"organigramme", "gantt", "moyens humains"}),
+    (6, (), {*PLACES} - {CARTE, "moyens matériels"}),                                           # sans page de garde ni sommaire : six pages de corps
     (6, ("garde", "sommaire"), {*PLACES} - {CARTE, "moyens matériels"}),
-    (6, (), {"organigramme", "gantt", "moyens humains"}),
-    (3, (), {"organigramme", "gantt"}),                                                         # l'acheteur les attend : jamais retirés
+    (2, (), {"organigramme", "gantt"}),                                                         # l'acheteur les attend : jamais retirés
 ])
 def test_un_memoire_tres_court_laisse_de_cote_les_dessins_les_moins_utiles(pages, sans, gardes):
     assert set(PLACES) - set(lr.dessins_de_trop(_limite(pages, *sans), PLACES)) == gardes
@@ -254,7 +255,7 @@ def test_un_memoire_tres_court_laisse_de_cote_les_dessins_les_moins_utiles(pages
 def test_les_dessins_laisses_de_cote_se_nomment():
     assert lr.dessins_de_trop(_limite(8), PLACES) == {CARTE: "la carte", "moyens matériels": "le dessin des matériels"}
     # celui que le mémoire n'a pas ne se dit pas retiré
-    assert lr.dessins_de_trop(_limite(5), {"organigramme": 0.3, "moyens humains": 0.9}) == {"moyens humains": "le dessin des effectifs"}
+    assert lr.dessins_de_trop(_limite(4), {"organigramme": 0.3, "moyens humains": 0.9}) == {"moyens humains": "le dessin des effectifs"}
     assert lr.dessins_de_trop(None, PLACES) == lr.dessins_de_trop(_limite(8), {}) == {}
 
 

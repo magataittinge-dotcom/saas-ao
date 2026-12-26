@@ -419,10 +419,10 @@ def test_un_ancien_word_se_compte_connexion_rendue(client, ao, libreoffice, db_s
     prises, convertir = [], cadre_acheteur.convertir_en_docx
     monkeypatch.setattr(cadre_acheteur, "convertir_en_docx", lambda *a: prises.append(engine.pool.checkedout()) or convertir(*a))
     dans_le_cadre = _longueur(client)
-    assert prises == [0] and dans_le_cadre["pages"] == 1
+    assert prises == [0] and dans_le_cadre["dessins_retires"] == []
     cadre_acheteur._converti.cache_clear()
     libreoffice(raison)
-    assert _longueur(client)["pages"] > 1
+    assert _longueur(client)["dessins_retires"] == ["la page de garde", "le sommaire"]     # deux pages : un bandeau suffit
 
 
 def test_le_word_remis_a_les_dessins_que_le_compte_annonce(client, ao, db_session, test_org):
