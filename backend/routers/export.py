@@ -1,4 +1,3 @@
-import io
 import json
 import logging
 import os
@@ -18,7 +17,7 @@ from sqlalchemy.orm import Session, defer
 
 from database import get_db, rendre_connexion
 from models.user import User
-from models.project import TYPE_AE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, ProjectDocument
+from models.project import TYPE_AE, TYPE_CADRE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, ProjectDocument
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import compter_passages_a_completer
@@ -26,7 +25,7 @@ from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
 from routers.auth import get_auth_user
-from services import cadre_tableur
+from services import cadre_acheteur, cadre_tableur
 from services.cadre_excel import parties_du_memoire
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.cahiers_acheteur import CADRE, CAHIER, fichier_joint
@@ -38,8 +37,11 @@ from services.heure_paris import maintenant
 from services.journaux import motif
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
+from services.plan_dossier import en_word
 
 logger = logging.getLogger(__name__)
+
+MEMOIRE = "Memoire_technique"
 
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
 
@@ -198,20 +200,9 @@ def export_docx(
     # Point 7 — SOURCE UNIQUE : même builder complet que /memoire/export-docx
     # (page de garde, organigramme, carte, logo). Le builder nu laissait le
     # bouton de l'étape Export produire un docx sans page de garde ni images.
-    from routers.memoire import nom_du_memoire, word_du_memoire
+    from routers.memoire import telecharger_le_memoire
     from services.pdf_export import docx_numerote
-    docx_bytes = word_du_memoire(project, memoire, org, db)
-
-    filename = nom_du_memoire(project, memoire, "docx")
-    ascii_name = filename.encode("ascii", errors="replace").decode("ascii")
-    utf8_name = quote(filename, safe="")
-    rendre_connexion(db)  # avant l'envoi (FastAPI ≥ 0.118, cf. database.py) et avant LibreOffice
-    docx_bytes = docx_numerote(docx_bytes)   # sommaire numéroté ; LibreOffice occupé ou absent : tel quel
-    return StreamingResponse(
-        io.BytesIO(docx_bytes),
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"},
-    )
+    return telecharger_le_memoire(project, memoire, org, db, "docx", docx_numerote)   # sommaire numéroté ; LibreOffice occupé ou absent : tel quel
 
 
 @router.get("/{project_id}/export/zip")
@@ -232,7 +223,7 @@ def export_zip(
       - 01_Candidature/ : vault documents linked via checklist (jamais une
                           pièce expirée ou supprimée — B1)
                           + ProjectDocuments flagged is_user_completed=True
-      - 02_Offre/       : Memoire_technique (PDF, ou Word sans LibreOffice)
+      - 02_Offre/       : Memoire_technique (PDF, ou Word sans LibreOffice), ou les cadres de l'acheteur, un par critère
                           + user-completed offer documents (AE complété, tableaux de prix remplis)
                           + les pièces que le règlement demande avec l'offre (`_joindre`)
       - 03_Annexes/     : les pièces du coffre choisies à l'étape « Rédiger »
@@ -252,16 +243,19 @@ def export_zip(
 
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
-            remis: tuple[str, bytes] = ("", b"")
+            remis: list[tuple[str, bytes]] = []
             for entree in sorted(plan.entrees, key=lambda e: e.genre == "cadre"):       # un cadre renvoie aux pages du mémoire : après lui
                 chemin = f"{root}/{entree.dossier}/"
                 if entree.genre == "memoire":
-                    *remis, avertis = _memoire_remis(db, project, memoire, plan.org, entree.nom)
+                    if remis:                   # un par critère, tous écrits avec le premier
+                        continue
+                    remis, avertis = _memoire_remis(db, project, memoire, plan)
                     warnings += avertis
-                    zf.writestr(chemin + remis[0], remis[1])
+                    for nom, octets in remis:
+                        zf.writestr(chemin + nom, octets)
                 elif entree.genre == "cadre":
                     try:
-                        zf.writestr(chemin + entree.nom, cadres[entree.document_projet_id].rempli(*remis))
+                        zf.writestr(chemin + entree.nom, cadres[entree.document_projet_id].rempli(remis))
                     except (CadreInadapte, CadreIllisible) as exc:      # vide, il ferait croire à une réponse
                         logger.warning("Cadre de réponse non rempli dans le dossier : %s", motif(exc))
                         warnings.append("Cadre de réponse de l'acheteur à remplir et à joindre vous-même")
@@ -323,25 +317,27 @@ def export_zip(
     return StreamingResponse(_stream_and_cleanup(), media_type="application/zip", headers=headers)
 
 
-def _memoire_remis(db: Session, project, memoire, org, nom: str) -> tuple[str, bytes, list[str]]:
-    """(nom, contenu, avertissements) du mémoire tel qu'il part : le PDF est la version du dépôt (C13a) ; conversion impossible, le
+def _memoire_remis(db: Session, project, memoire, plan: "PlanZip") -> tuple[list[tuple[str, bytes]], list[str]]:
+    """([(nom, contenu)], avertissements) du mémoire tel qu'il part : le PDF est la version du dépôt (C13a) ; conversion impossible, le
     Word (jamais de dossier sans mémoire)."""
-    from routers.memoire import build_project_memoire_docx
-    avertissements = []
+    from routers.memoire import build_project_memoire_docx, fichiers_du_memoire
+    noms, avertissements = plan.noms_du_memoire(), []
     try:
-        docx = build_project_memoire_docx(project, memoire, org, db)
+        words = fichiers_du_memoire(project, memoire, plan.org, db)
     except PdfConversionError:     # le cadre de l'acheteur, un ancien Word, attend LibreOffice
-        docx = build_project_memoire_docx(project, memoire, org, db, cadre=False)
+        words = [("", build_project_memoire_docx(project, memoire, plan.org, db))]
         avertissements.append("Mémoire fourni dans la mise en page habituelle : le cadre de l'acheteur n'a pas pu être rempli "
                               "cette fois. Téléchargez de nouveau le dossier dans une minute")
     rendre_connexion(db)           # avant LibreOffice, où l'attente peut durer
-    if nom.endswith(".pdf"):
+    if len(words) != len(noms):    # un ancien Word, que le plan n'ouvre pas, ne se remplit pas : le mémoire part en un fichier, sous son nom
+        noms = [f"{noms[0][:3]}{nom_propre(FilePath(nom).stem or MEMOIRE, FICHIER_MAX - 3)}{FilePath(noms[0]).suffix}" for nom, _word in words]
+    if noms[0].endswith(".pdf"):
         try:
-            return nom, docx_to_pdf(docx), avertissements
+            return [(nom, docx_to_pdf(word)) for nom, (_ecrit, word) in zip(noms, words)], avertissements
         except PdfConversionError as exc:
             logger.warning("PDF du mémoire indisponible pour le dossier : %s", motif(exc))
     avertissements.append("Mémoire fourni en Word (conversion PDF indisponible sur ce serveur)")
-    return f"{FilePath(nom).stem}.docx", docx, avertissements
+    return [(f"{FilePath(nom).stem}.docx", word) for nom, (_ecrit, word) in zip(noms, words)], avertissements
 
 
 class _CadreARemplir:
@@ -350,13 +346,14 @@ class _CadreARemplir:
     def __init__(self, db: Session, project, memoire, org, piece_id: Optional[str]):
         self._cadre = cadre_tableur.du_dossier(db, project, piece_id) if memoire else None
         self._contenu = memoire.content_json if memoire else None
-        self._candidat = [("nom", nom_entreprise_effectif(org, db)), ("adresse", org.address or ""), ("siret", org.siret or "")] if org else []
+        self._candidat = cadre_acheteur.candidat(org, db)
 
-    def rempli(self, nom_du_memoire: str, memoire: bytes) -> bytes:
+    def rempli(self, memoire: list[tuple[str, bytes]]) -> bytes:
         if self._cadre is None:
             raise CadreInadapte("ne se remplit pas d'ici")
-        pages = pages_des_parties(memoire, parties_du_memoire(self._contenu)) if nom_du_memoire.endswith(".pdf") else {}
-        return self._cadre.remplir(self._contenu, candidat=self._candidat, memoire=nom_du_memoire, pages=pages)
+        nom, octets = memoire[0]
+        pages = pages_des_parties(octets, parties_du_memoire(self._contenu)) if nom.endswith(".pdf") and len(memoire) == 1 else {}
+        return self._cadre.remplir(self._contenu, candidat=self._candidat, memoire=" et ".join(nom for nom, _octets in memoire), pages=pages)
 
 
 @router.get("/{project_id}/export/cadre/{item_id}")
@@ -377,16 +374,15 @@ def export_cadre(
     ligne = next((l for l in lignes if l.id == item_id and l.document_type_required == CADRE), None)
     if ligne is None:
         raise HTTPException(status_code=404, detail="Cette pièce n’est plus dans la liste : elle a changé. Rechargez la page.")
-    du_memoire = next((e.nom for e in plan.entrees if e.genre == "memoire"), None)
-    if du_memoire is None:
+    if not plan.noms_du_memoire():
         raise HTTPException(status_code=409, detail="Ce cadre renvoie à votre mémoire : rédigez-le d'abord.")
     cadre, nom = _CadreARemplir(db, project, memoire, plan.org, ligne.template_project_doc_id), ligne.template_project_doc.file_name
-    remis, contenu, _ = _memoire_remis(db, project, memoire, plan.org, du_memoire)
-    if remis != du_memoire:         # sans son PDF, ni les pages ni le nom du fichier ne seraient ceux du dossier téléchargé
+    remis, _ = _memoire_remis(db, project, memoire, plan)
+    if [nom for nom, _octets in remis] != plan.noms_du_memoire():         # sans son PDF, ni les pages ni le nom du fichier ne seraient ceux du dossier téléchargé
         raise HTTPException(status_code=503, headers={"Retry-After": "60"}, detail="Les pages de votre mémoire n'ont pas pu être comptées. "
                                                                                     "Réessayez dans une minute.")
     try:
-        octets = cadre.rempli(remis, contenu)
+        octets = cadre.rempli(remis)
     except (CadreInadapte, CadreIllisible):
         raise HTTPException(status_code=409, detail="Ce cadre se remplit à la main : téléchargez la trame, puis déposez-la remplie.") from None
     return Response(octets, media_type=mimetypes.guess_type(nom)[0] or "application/octet-stream", headers={
@@ -417,6 +413,9 @@ class PlanZip:
     coffre_joint: dict = field(default_factory=dict)   # Document.id → EntreeZip
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
     demandees_avec_l_offre: set = field(default_factory=set)   # ComplianceItem.id
+
+    def noms_du_memoire(self) -> list[str]:
+        return [e.nom for e in self.entrees if e.genre == "memoire"]
 
     def avec_l_offre(self, ligne) -> bool:
         type_ = ligne.document_type_required
@@ -509,7 +508,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     a_remettre = [c for c in checklist_items if c.status != "non_applicable"]
     par_fichier = Counter(i for c in a_remettre for i in (c.linked_document_id, fichier_joint(c)) if i)
     par_nom = Counter(nom_court(c.document_type_required, c.details) for c in a_remettre)
-    du_memoire = None
+    memoire_joint = False
 
     def _joindre(ligne, fichier, genre, **ids):
         type_, nom = ligne.document_type_required, FilePath(fichier.file_name).stem
@@ -519,15 +518,21 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         return _ajouter("02_Offre" if plan.avec_l_offre(ligne) else "01_Candidature", nom, fichier, genre, fichier.id, **ids)
 
     def _joindre_le_memoire():
-        """Généré à l'export (PDF ; Word sans LibreOffice)."""
-        entree = EntreeZip("02_Offre", _nommer("02_Offre", "Memoire_technique", ".pdf" if soffice_available() else ".docx"), "memoire")
-        plan.entrees.append(entree)
-        return entree
+        """Généré à l'export (PDF ; Word sans LibreOffice) ; sous le nom de ses cadres quand l'acheteur en donne un par critère."""
+        extension = ".pdf" if soffice_available() else ".docx"
+        plan.entrees += [EntreeZip("02_Offre", _nommer("02_Offre", nom, extension), "memoire") for nom in _cadres_du_memoire() or [MEMOIRE]]
+
+    def _cadres_du_memoire() -> list[str]:
+        if not nommer or sum(d.type == TYPE_CADRE and en_word(d.file_name) for d in project_docs) < 2:
+            return []
+        cadre = cadre_acheteur.du_memoire(db, project, memoire)
+        return [FilePath(nom).stem for nom in cadre.separes(memoire.content_json or {})] if cadre else []
 
     for ci in sorted(checklist_items,
                      key=lambda c: c.rc_position if c.rc_position is not None else 999_999):
-        if memoire and not du_memoire and ci.document_type_required == "memoire_technique":
-            du_memoire = _joindre_le_memoire()
+        if memoire and not memoire_joint and ci.document_type_required == "memoire_technique":
+            memoire_joint = True
+            _joindre_le_memoire()
         if ci.status == "non_applicable":
             continue
         doc = docs_par_id.get(ci.linked_document_id)
@@ -540,7 +545,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
             if entree := _joindre(ci, joint, genre, document_projet_id=joint.id):
                 plan.projet_joint[joint.id] = entree
 
-    if memoire and not du_memoire:
+    if memoire and not memoire_joint:
         _joindre_le_memoire()
     elif not memoire:
         plan.avertissements.append("Mémoire technique : à rédiger à l’étape Rédiger")

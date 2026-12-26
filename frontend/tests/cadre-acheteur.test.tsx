@@ -16,7 +16,8 @@ const DETAIL = {
 }
 const deposer = (cadre?: CadreAcheteur | null) => ecran(<StepExport project={ao} />, [
   [['export-detail', 'ao'], DETAIL], ...(cadre === undefined ? [] : [[['export-detail', 'ao', 'cadre', ''], cadre] as [unknown[], unknown]])])
-const CADRE: CadreAcheteur = { document: 'Cadre de réponse.docx', rempli: true, raison: null }
+const CADRE: CadreAcheteur = { documents: ['Cadre de réponse.docx'], rempli: true, raison: null, a_completer: [] }
+const DEUX = { ...CADRE, documents: ['Annexe critère 2.docx', 'Annexe critère 3.docx'] }
 
 test('sans cadre dans le dossier, l’écran ne change pas', () => {
   for (const html of [deposer(null), deposer()]) {
@@ -32,6 +33,22 @@ test('mémoire écrit dans le cadre : le fichier est nommé, les pages sont une 
   assert.match(html, />Environ 12 pages, 9 sections/)
   assert.match(html, />Reprendre la mise en page habituelle</)
   assert.doesNotMatch(html, /Cadre de l’acheteur à vérifier/)
+})
+
+test('un cadre par critère : les deux fichiers sont nommés, le geste vaut pour les deux', () => {
+  assert.match(deposer(DEUX), />Écrit dans les 2 cadres de l’acheteur, chacun avec ses chapitres\u00a0: «\u00a0Annexe critère 2\.docx\u00a0» et «\u00a0Annexe critère 3\.docx\u00a0»\.</)
+  const html = deposer({ ...DEUX, rempli: false, raison: 'choix' })
+  assert.match(html, /L’acheteur donne 2 cadres à remplir, «\u00a0Annexe critère 2\.docx\u00a0» et/)
+  assert.match(html, />L’écrire dans ces cadres</)
+})
+
+test('ce que Synorix laisse à remplir dans le cadre est dit, et le mémoire n’est pas « Prêt »', () => {
+  const html = deposer({ ...CADRE, a_completer: ['Effectif moyen annuel', 'Assurance'] })
+  assert.match(html, />À compléter dans Word\u00a0: «\u00a0Effectif moyen annuel\u00a0», «\u00a0Assurance\u00a0»</)
+  assert.match(html, />Reprendre la mise en page habituelle</)
+  assert.doesNotMatch(html, /Cadre de l’acheteur à vérifier/)
+  assert.doesNotMatch(html.match(/Mémoire technique, version 1<[\s\S]*?Mémoire en Word/)![0], /data-etat="pret"/)
+  assert.match(deposer({ ...CADRE, a_completer: ['a', 'b', 'c', 'd', 'e'] }), /«\u00a0c\u00a0» et 2 autres</)
 })
 
 test('mise en page habituelle choisie : dite comme un choix, avec le geste inverse', () => {

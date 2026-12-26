@@ -2,6 +2,7 @@
 
 Le mémoire suit ce plan : une rubrique oubliée peut faire rejeter l'offre, une rubrique inventée la rend hors sujet. Les textes
 (tests/annonces_memoire.py) sont inventés."""
+import io
 import itertools
 import re
 import time
@@ -9,8 +10,10 @@ import time
 import pytest
 
 from services import parties_annoncees as pa
-from services.listes_texte import Texte, sans_etiquette
+from services.document_processor import texte_docx
+from services.listes_texte import Texte, places_a_remplir, sans_etiquette, titre_et_consigne
 from tests.annonces_memoire import ANNONCES, CADRES, PHRASES_SANS_CONTENU, SILENCES
+from tests.cadre_fabrique import ENVIRONNEMENT, PLACE, TECHNIQUE, cadre, cadre_par_critere
 
 
 def _lus(texte: str) -> list[str]:
@@ -322,3 +325,69 @@ def test_un_texte_piege_est_lu_vite(motif, cadre):
 def test_un_texte_vide_ou_absent():
     assert pa.listes_du_memoire([{"texte": "", "source": {}}, {"texte": None}, {"texte": "", "cadre": True}]) == []
     assert not Texte("").unique(0, 0)
+
+
+# ── Un cadre à deux colonnes : la question, et la case de la réponse ──────────────
+
+def _parties_du_word(octets: bytes) -> list[dict]:
+    [liste] = pa.listes_du_memoire([{"texte": texte_docx(io.BytesIO(octets)), "source": {}, "cadre": True}])
+    return liste["parties"]
+
+
+@pytest.mark.parametrize("place", [PLACE, "", "A COMPLETER PAR LE CANDIDAT", "<à renseigner>", "(partie à compléter)"])
+def test_chaque_sous_critere_est_un_chapitre_et_chaque_rangee_une_question(place):
+    parties = _parties_du_word(cadre_par_critere(*TECHNIQUE, place=place))
+    assert [(p["numero"], p["libelle"]) for p in parties] == [
+        ("2.1", "Méthodologie et organisation du chantier"), ("2.2", "Moyens humains et matériels affectés au chantier")]
+    assert [[(s["libelle"], s["details"], s["case"]) for s in p["sous"]] for p in parties] == [
+        [("Phasage et installation", "Décrire l'ordre des interventions et les zones de stockage.", True),
+         ("Modes opératoires", "Décrire les méthodes retenues pour chaque ouvrage.", True)],
+        [("Encadrement et interlocuteurs", "Indiquer les fonctions et la présence de l'encadrement.", True),
+         ("Matériels mobilisés", "Lister les matériels et leur usage.", True)]]
+    dites = "\n".join(p["details"] for p in parties)
+    for redite in ("ENTREPRISE", "Cadre de réponse", "CRITÈRE", "Opération", "Annexes associées", "À compléter", "RENSEIGNER"):
+        assert redite not in dites, redite                      # l'en-tête de chaque page, les champs et les places
+
+
+def test_une_rangee_sans_consigne_est_une_question():
+    parties = _parties_du_word(cadre_par_critere(*ENVIRONNEMENT))
+    assert [(s["libelle"], s["details"]) for s in parties[0]["sous"]] == [("Identification et tri", ""), ("Filières de valorisation", "")]
+
+
+def test_un_tableau_seul_donne_ses_rangees():
+    parties = _parties_du_word(cadre("Note méthodologique", [("Rubriques", "Réponse du candidat"), ("Moyens humains", PLACE), ("Planning du chantier", PLACE)]))
+    assert [(p["libelle"], p["case"]) for p in parties] == [("Moyens humains", True), ("Planning du chantier", True)]
+
+
+def test_les_champs_de_l_entreprise_ne_sont_pas_des_questions():
+    en_tete = [("Nom du candidat", PLACE), ("Adresse", PLACE), ("N° SIRET", PLACE)]
+    parties = _parties_du_word(cadre(en_tete, "1. Moyens humains", "Décrire l'équipe.", "2. Méthodologie", "Décrire les phases."))
+    assert [p["libelle"] for p in parties] == ["Moyens humains", "Méthodologie"] and not any(p["sous"] for p in parties)
+
+
+@pytest.mark.parametrize("texte, places", [
+    ("LOT : [À compléter par l'entreprise]", ["[À compléter par l'entreprise]"]),
+    ("Nom : <à renseigner> Prénom : (à préciser)", ["<à renseigner>", "(à préciser)"]),
+    ("Fichier : [À compléter ou indiquer « Sans objet »]", ["[À compléter ou indiquer « Sans objet »]"]),
+    ("Le cadre est à compléter par le candidat.", []), ("[Voir l'annexe à compléter]", []), ("Une réponse (à compléter si besoin [1", []),
+])
+def test_les_places_que_l_acheteur_laisse(texte, places):
+    assert [texte[a:b] for a, b in places_a_remplir(texte)] == places
+
+
+@pytest.mark.parametrize("case, titre, consigne", [
+    ("Modes opératoires Décrire les méthodes", "Modes opératoires", "Décrire les méthodes"),
+    ("Planning détaillé Présentez les tâches", "Planning détaillé", "Présentez les tâches"),
+    ("Moyens à décrire dans le mémoire", "Moyens à décrire dans le mémoire", ""), ("Décrire les moyens", "Décrire les moyens", ""),
+    ("Note de l'entreprise. Décrire les moyens", "Note de l'entreprise. Décrire les moyens", ""),
+])
+def test_la_consigne_collee_au_titre(case, titre, consigne):
+    assert titre_et_consigne(case) == (titre, consigne)
+
+
+@pytest.mark.parametrize("motif", ["[à compléter ", "(a remplir", "Moyens\t[À compléter]\n", "Sous critère 2.1    10 points\nMoyens\t[À compléter]\n",
+                                   "Thèmes\tRéponse du candidat\nMoyens humains\n", "Moyens Décrire "])
+def test_un_tableau_piege_est_lu_vite(motif):
+    debut = time.process_time()
+    pa.listes_du_memoire([{"texte": "Thèmes\tRéponse du candidat\n" + motif * (400_000 // len(motif)), "source": {}, "cadre": True}])
+    assert time.process_time() - debut < 3

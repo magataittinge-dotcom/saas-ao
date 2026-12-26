@@ -1,11 +1,15 @@
 """Le plan du mémoire suit celui de l'acheteur : ses rubriques en chapitres, dans son ordre et sous ses titres. Textes inventés."""
+import io
+
 import pytest
 
 from services import plan_chapitres as pc
 from services import plan_memoire as pm
+from services.document_processor import texte_docx
 from services.parties_annoncees import listes_du_memoire, parties_des_listes
 from services.sujets_memoire import sujets
 from tests.annonces_memoire import ANNONCES, CADRES
+from tests.cadre_fabrique import ENVIRONNEMENT, TECHNIQUE, cadre, cadre_par_critere
 
 CADRE = CADRES[0][1]                  # trois rubriques, la première avec trois analyses en tirets
 CANEVAS = CADRES[1][1]                # cinq rubriques, sous-rubriques numérotées
@@ -446,3 +450,46 @@ def test_changer_de_plan_garde_les_fiches_et_les_parties_de_l_entreprise():
     assert next(p for p in retour if p["cle"] == "partie_b.dechets")["fiche"]["voulu"] == "Nos bennes"
     assert {p["titre"] for p in retour if ".ajout_" in p["cle"]} == {"Suivi connecté", "Drone sur le site occupé"}
     assert all("chapitre" not in p for p in retour)
+
+
+# ── Un cadre par critère ──────────────────────────────────────────────────────────
+
+def _cadre_lu(octets: bytes, nom: str, groupe=(True, False)) -> dict:
+    [liste] = listes_du_memoire([{"texte": texte_docx(io.BytesIO(octets)), "source": {"document": nom}, "cadre": True, "groupe": groupe}])
+    return liste
+
+
+def _noms(suivis: list[dict]) -> list[str]:
+    return [l["parties"][0]["source"]["document"] for l in suivis]
+
+
+def test_les_cadres_de_chaque_critere_font_un_seul_plan_dans_l_ordre_de_leurs_numeros():
+    technique, environnement = _cadre_lu(cadre_par_critere(*TECHNIQUE), "Annexe 2"), _cadre_lu(cadre_par_critere(*ENVIRONNEMENT), "Annexe 3")
+    for ordre in ([technique, environnement], [environnement, technique]):
+        assert _noms(pc.cadres_reunis(ordre)) == ["Annexe 2", "Annexe 3"]
+
+
+def test_un_cadre_par_critere_avec_un_seul_chapitre_chacun():
+    listes = [_cadre_lu(cadre([("Question", "Réponse du candidat"), (question, "")]), nom) for question, nom in (("Moyens humains", "A"), ("Planning", "B"))]
+    assert _noms(pc.cadres_reunis(listes)) == ["A", "B"]
+    assert pc.cadres_reunis(listes[:1]) == [] and pc.cadres_reunis([]) == []
+
+
+@pytest.mark.parametrize("second", [
+    lambda: _cadre_lu(cadre_par_critere(*TECHNIQUE), "Le même en PDF"),
+    lambda: _cadre_lu(cadre("1. Organisation et méthodologie", "Phases.", "2. Démarche environnementale", "Déchets."), "Une autre version"),
+    lambda: _cadre_lu(cadre_par_critere(*ENVIRONNEMENT), "Celui d'un autre lot", (False, False)),
+    lambda: _cadre_lu(cadre_par_critere(*ENVIRONNEMENT), "Un tableur", (True, True)),
+    lambda: {**_cadre_lu(cadre_par_critere(*ENVIRONNEMENT), "Une pièce technique"), "plan": False},
+], ids=["deux formats", "deux versions", "autre lot", "tableur", "hors plan"])
+def test_un_cadre_qui_redit_le_premier_ou_n_est_pas_du_meme_groupe_ne_s_ajoute_pas(second):
+    assert _noms(pc.cadres_reunis([_cadre_lu(cadre_par_critere(*TECHNIQUE), "Annexe 2"), second()])) == ["Annexe 2"]
+
+
+def test_un_tableau_a_remplir_donne_ses_questions_et_rien_de_plus():
+    """Une introduction n'aurait pas de case."""
+    plan = pc.proposer([], [_cadre_lu(cadre_par_critere(*TECHNIQUE), "Annexe 2")])
+    gardees = [(p["chapitre"]["titre"], p["titre"]) for p in plan if not p["retiree"]]
+    methode, moyens = "Méthodologie et organisation du chantier", "Moyens humains et matériels affectés au chantier"
+    assert gardees == [(methode, "Phasage et installation"), (methode, "Modes opératoires"),
+                       (moyens, "Encadrement et interlocuteurs"), (moyens, "Matériels mobilisés")]

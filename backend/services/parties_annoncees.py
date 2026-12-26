@@ -15,14 +15,16 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import NamedTuple
 
 from services.listes_texte import (
     CLASSE_PUCES, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
-    abrege, debut_de_phrase, en_capitales, fond, ligne_de_sommaire, lire_liste, pied_de_page, reperes, sans_etiquette, suit, titre_d_article,
+    a_remplir, abrege, debut_de_phrase, en_capitales, est_une_consigne, fond, ligne_de_sommaire, lire_liste, pied_de_page, places_a_remplir, reperes,
+    sans_etiquette, suit, titre_d_article, titre_et_consigne,
 )
 from services.memoire_criteres import _THEMES, _racines, _racines_precises
 from services.pieces_demandees import dessin
@@ -333,6 +335,7 @@ class _Element:
     numero: str = ""                                           # « 1.2 » ; vide pour une puce
     lignes: list[str] = field(default_factory=list)            # ce que l'acheteur écrit dessous
     sous: list[_Element] = field(default_factory=list)         # ses sous-rubriques
+    case: bool = False                                         # l'acheteur laisse une case à sa réponse
 
 
 _DETERMINANT = r"(?:l'|d'|(?:les?|la|un|une|des|du|ses|son|sa|leurs?|toutes?|tous)\s)"
@@ -347,6 +350,8 @@ _VIRGULE_ARTICLE = (re.compile(rf",\s*(?:(?:et|ainsi que)\s+)?(?={_DETERMINANT})
 _VIRGULE = (re.compile(rf"[,.]\s|{_ET}"), 1)
 _FIN_DE_ZONE = re.compile(rf"[.](?=\s|$)|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[{CLASSE_PUCES}]|\d{{1,2}}[.)]|(?i:article)\s))")
 _REPONSE = re.compile(r"\W*(?:reponses?|commentaires?|observations?)\b.{0,40}$")
+_EN_TETE = re.compile(r"\W*(?:n[°o]|numeros?|themes?|thematiques?|rubriques?|elements?|(?:sous[- ])?criteres?|questions?|points?|items?|sujets?|attentes?|"
+                      r"attendus?|demandes?|exigences?|informations?|intitules?|libelles?|designations?|descriptions?)\b.{0,60}$")
 _ENTETE = re.compile(r"(?:(?:n[°o]?|numeros?|references?|(?:sous[- ])?criteres?|rubriques?|themes?|points|notes?|bareme|ponderation|pages?)(?:\t|$)){2,}")
 
 
@@ -374,6 +379,7 @@ def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
             titre, suite = brut, ""
         dessous = [x for x in (" ".join(suite.split()), *r.texte) if len(x) > 3 and not _champ(x)]
         lu = _element(titre, r.debut, r.fin, r.fin_titre, r.numero, dessous)
+        lu.case = r.case
         if r.niveau == 0:
             sortie.append(lu)
         elif sortie:
@@ -506,6 +512,55 @@ def _titres_en_capitales(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     return sortie
 
 
+def _rangees_a_remplir(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
+    """« Modes opératoires Décrire les méthodes… | [À compléter par l'entreprise] » : chaque rangée d'un tableau à deux colonnes, l'une dite
+    par l'acheteur, l'autre laissée à l'entreprise. Vide, la seconde ne laisse rien dans le texte : c'est l'en-tête (« | Réponse du
+    candidat ») qui le dit, pour les rangées qui le suivent ; la question et sa consigne ont alors chacune leur ligne."""
+    sortie: list[Rubrique] = []
+    laissee = False
+    for ligne in lignes:
+        dite, *autres = ligne.brut.split("\t")
+        a_remplir_ici = bool(autres) and a_remplir(autres[-1])
+        if a_remplir_ici and _EN_TETE.match(fond(dite)):
+            laissee = True
+            continue
+        if not ligne.brut or ligne.reperes or autres and not a_remplir_ici:
+            laissee = False
+            continue
+        if laissee and not autres and est_une_consigne(dite) and sortie and sortie[-1].fin + 1 == ligne.debut and not est_une_consigne(sortie[-1].titre):
+            sortie[-1].texte.append(dite)
+            sortie[-1].fin = ligne.fin
+            continue
+        titre, consigne = titre_et_consigne(dite)
+        dite_a_part = laissee and not places_a_remplir(dite) and (consigne or not titre.endswith((".", ":")))
+        if (a_remplir_ici or dite_a_part) and 3 < len(titre) <= MAX_TITRE and not _champ(titre):
+            fin_titre = ligne.debut + ligne.brut.find(titre) + len(titre)
+            sortie.append(Rubrique(0, "", titre, ligne.debut, ligne.fin, fin_titre, [consigne] if consigne else [], case=True))
+    return sortie
+
+
+def _cle(texte: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", fond(texte)).strip()
+
+
+def _avec_leurs_rangees(t: Texte, rubriques: list[Rubrique], rangees: list[Rubrique]) -> list[Rubrique]:
+    """Les rangées à remplir sous la rubrique qui les porte ; elles en sont les sous-rubriques. Quand ce sont des sous-critères qui les
+    portent (« Critère 2 » n'est que le titre du cadre), chacun est un chapitre."""
+    portees = [[x for x in rangees if r.fin_titre <= x.debut <= r.fin] for r in rubriques]
+    porteuses = {r.niveau for r, siennes in zip(rubriques, portees) if len(siennes) >= 2}
+    if len(porteuses) != 1 or (niveau := porteuses.pop()) > 1:
+        return rubriques
+    cles = Counter(_cle(x) for x in t.brut.split("\n"))         # l'en-tête du cadre revient à chaque page
+    sortie: list[Rubrique] = []
+    for r, siennes in zip(rubriques, portees):
+        if r.niveau < niveau:
+            continue
+        dites = {_cle(l) for x in siennes for l in t.brut[x.debut:x.fin].split("\n")}
+        texte = [x for x in r.texte if cles[_cle(x)] < 2 and _cle(x) not in dites and not places_a_remplir(x) and not a_remplir(x.rpartition("\t")[2])]
+        sortie += [replace(r, niveau=r.niveau - niveau, texte=texte), *(replace(x, niveau=1) for x in siennes)]
+    return sortie
+
+
 def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
     """Les rubriques du cadre de mémoire, sous-rubriques comprises, dans l'ordre de l'acheteur. Une adresse ou une note numérotée
     en tête du document n'est pas le cadre : parmi les listes possibles, celle qui a le plus de rubriques du métier."""
@@ -530,7 +585,8 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
         capitales = _titres_en_capitales(t, lignes)
         if _parties_de(capitales) > max(1, note[1]):
             meilleure = capitales
-    return meilleure
+    rangees = _rangees_a_remplir(t, lignes)
+    return _avec_leurs_rangees(t, meilleure, rangees) if meilleure else rangees
 
 
 # ── Les parties attendues ─────────────────────────────────────────────────────
@@ -547,13 +603,13 @@ def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int,
     sortie: dict[str, dict] = {}
     precedent = annonce
     for e in elements:
-        cle = re.sub(r"[^a-z0-9]+", " ", fond(e.libelle)).strip()
+        cle = _cle(e.libelle)
         if len(cle) >= 3 and cle not in sortie and not _hors_memoire(e.libelle):
             sortie[cle] = {
                 "id": "att_" + hashlib.sha1((chemin + cle).encode(), usedforsecurity=False).hexdigest()[:10],
                 "libelle": e.libelle, "numero": e.numero, "details": "\n".join(e.lignes)[:MAX_DETAILS],
                 "source": {**source, "extrait": source.get("extrait") or _extrait(t, e, precedent, annonce)},
-                "sous": [] if chemin else _parties(t, e.sous[:MAX_PARTIES_LUES], source, e.debut, f"{cle} / ")}
+                "case": e.case, "sous": [] if chemin else _parties(t, e.sous[:MAX_PARTIES_LUES], source, e.debut, f"{cle} / ")}
         precedent = e.debut
     return list(sortie.values())[:MAX_PARTIES_LUES]
 
@@ -565,9 +621,10 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     pour une pièce technique (elle ajoute des demandes, elle ne donne pas le plan du mémoire). ``memoire`` : la liste est celle du
     mémoire technique, pas d'une note à part (« note méthodologique », « notice environnementale »). ``jointes`` : ce sont des documents
     à joindre au mémoire (programme, notes) ; les dessins n'y sont pas, la liste des pièces les demande à l'entreprise.
-    ``parties`` : ``{"id", "libelle", "numero", "details", "source", "sous"}``, dans l'ordre de l'acheteur ; ``details`` = ce qu'il
-    écrit dessous, ``sous`` = ses sous-rubriques, ``source["extrait"]`` = le passage à montrer (celui de la source, si elle en a
-    un). Rien quand il ne donne pas de liste."""
+    ``parties`` : ``{"id", "libelle", "numero", "details", "source", "case", "sous"}``, dans l'ordre de l'acheteur ; ``details`` = ce
+    qu'il écrit dessous, ``case`` : il laisse une case à la réponse, ``sous`` = ses sous-rubriques, ``source["extrait"]`` = le passage à
+    montrer (celui de la source, si elle en a un). ``groupe`` : celui du texte d'un cadre (``plan_chapitres.cadres_reunis``). Rien quand
+    il ne donne pas de liste."""
     sortie = []
     for entree in textes:
         t, source = Texte(entree.get("texte") or ""), entree.get("source") or {}
@@ -579,7 +636,7 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
         for annonce, memoire, jointes, elements in lues:
             if parties := _parties(t, elements, source, annonce):
                 sortie.append({"cadre": bool(entree.get("cadre")), "plan": entree.get("plan", True), "memoire": memoire, "jointes": jointes,
-                               "parties": parties})
+                               "groupe": entree.get("groupe"), "parties": parties})
     return sortie
 
 

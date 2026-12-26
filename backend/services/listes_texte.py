@@ -97,6 +97,49 @@ def sans_etiquette(titre: str) -> str:
     return titre[m.end():].strip() or titre if m else titre
 
 
+# « 2.1    10 points » : le repère d'un sous-critère et ses points, son titre vient à la ligne
+_NOTE_SEULE = re.compile(r"\W*(?:total\W+|notee?\W+(?:sur\W+)?)?\d{1,3}(?:[.,]\d{1,2})?\s*(?:%|pts?\b|points?\b)(?:\s*(?:au )?maxi?(?:mum)?)?\W*$")
+
+
+# ── Les places d'un cadre à remplir ───────────────────────────────────────────
+
+_A_REMPLIR = r"(?:partie |zone |case )?a (?:completer|remplir|renseigner|preciser)\b"
+_PLACE = re.compile("|".join(rf"{a}\s*{_A_REMPLIR}[^{a}{b}]{{0,80}}{b}" for a, b in ((r"\[", r"\]"), (r"\(", r"\)"), ("<", ">"), ("«", "»"))))
+_PLACE_NUE = re.compile(rf"\W*(?:{_A_REMPLIR}.{{0,60}}|(?:votre |vos )?reponses?(?: (?:du |de l'|de la |des )?(?:candidat|soumissionnaire|entreprise|entrepreneur)s?)?\W*)$")
+_CONSIGNE = re.compile(
+    r"(?:D[ée]cri(?:re|vez)|D[ée]fini(?:r|ssez)|Fourni(?:r|ssez)|Joi(?:ndre|gnez)|(?:Pr[ée]cis|Indiqu|Pr[ée]sent|List|Identifi|"
+    r"D[ée]taill|Expliqu|Justifi|Expos|Mentionn|Renseign|Donn|D[ée]montr|Compl[ée]t|Argument|D[ée]velopp|Cit|Explicit|Illustr|Propos|[ÉE]num[ée]r)"
+    r"e[rz])\s")
+_CONSIGNE_COLLEE = re.compile(rf"(?<=[^\W\d_)»]) (?={_CONSIGNE.pattern})")
+
+
+def est_une_note(texte: str) -> bool:
+    """« 10 points », « TOTAL 25 POINTS », « 40 % » : rien d'autre."""
+    return bool(_NOTE_SEULE.match(fond(texte[:60])))
+
+
+def places_a_remplir(texte: str) -> list[tuple[int, int]]:
+    """Où l'acheteur écrit « [À compléter par l'entreprise] » : ses mots s'en vont quand la réponse arrive."""
+    return [m.span() for m in _PLACE.finditer(fond(texte))]
+
+
+def a_remplir(case: str) -> bool:
+    """La case ne dit que cela, entre crochets ou non (« A COMPLETER PAR LE CANDIDAT », « Réponse du candidat : »)."""
+    plie = fond(case).strip()
+    return bool(_PLACE.fullmatch(plie) or _PLACE_NUE.match(plie))
+
+
+def est_une_consigne(texte: str) -> bool:
+    """« Décrire les méthodes retenues… »"""
+    return bool(_CONSIGNE.match(texte))
+
+
+def titre_et_consigne(case: str) -> tuple[str, str]:
+    """« Modes opératoires Décrire les méthodes retenues… » : une case de cadre où la consigne suit le titre, sans ponctuation."""
+    m = _CONSIGNE_COLLEE.search(case, 0, 200)
+    return (case[:m.start()].strip(), case[m.end():].strip()) if m else (case.strip(), "")
+
+
 _MAX_NIVEAUX = 6
 
 
@@ -316,6 +359,7 @@ class Rubrique:
     fin: int
     fin_titre: int = 0
     texte: list[str] = field(default_factory=list)
+    case: bool = False                      # une rangée du cadre de l'acheteur, dont l'autre colonne attend la réponse
 
 
 def _apres_la_page(t: Texte, lignes: list[Ligne], i: int, niveaux: Niveaux) -> int | None:
@@ -376,7 +420,8 @@ def lire_liste(t: Texte, lignes: list[Ligne], parent: Iterable[Repere] = (), lar
             ecrit = niveaux.ouverts[profondeur].ecrit
             del numeros[profondeur:]
             numeros.append(f"{numeros[-1]}.{ecrit}" if ecrit and "." not in ecrit and numeros and numeros[-1] else ecrit)
-            rubriques.append(Rubrique(profondeur, numeros[-1], ligne.reste, ligne.debut, ligne.fin, ligne.fin))
+            titre = "" if cadre and est_une_note(ligne.reste) else ligne.reste
+            rubriques.append(Rubrique(profondeur, numeros[-1], titre, ligne.debut, ligne.fin, ligne.fin))
             avant, coupure, dessous = ligne.brut, False, 0
             continue
         if not rubriques:
@@ -390,7 +435,8 @@ def lire_liste(t: Texte, lignes: list[Ligne], parent: Iterable[Repere] = (), lar
             continue
         if ligne.reperes and not cadre:
             break                                              # le titre suivant du règlement
-        if (not dessous and not coupure and not article and len(derniere.titre) < MAX_TITRE
+        rangee = "\t" in ligne.brut and "\t" not in avant       # le tableau sous le titre, pas sa suite
+        if (not dessous and not coupure and not article and not rangee and len(derniere.titre) < MAX_TITRE
                 and suit(avant, ligne.brut.strip(), len(avant) >= 0.8 * largeur, souple=not cadre)):
             derniere.titre, avant = f"{derniere.titre} {ligne.brut.strip()}", ligne.brut
             derniere.fin = derniere.fin_titre = ligne.fin

@@ -4,7 +4,7 @@ Un règlement peut écarter une offre dont le cadre n'est pas rempli, ou qui ren
 un mémoire technique en annexe sera considéré comme non rempli »). Le plan du mémoire vient de ce cadre (`parties_annoncees`) : chaque
 partie se retrouve donc dans le fichier par son titre, et son texte s'écrit à la place que l'acheteur lui laisse :
 
-- la cellule vide d'un tableau, ou l'encadré vide qui suit le titre ;
+- la cellule vide d'un tableau (« [À compléter par l'entreprise] » compte comme vide), ou l'encadré vide qui suit le titre ;
 - sinon une rangée de plus, sur toute la largeur du tableau, après ses consignes ;
 - sinon à la suite des consignes, avant le titre suivant.
 
@@ -18,6 +18,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from itertools import chain, islice, takewhile
+from operator import attrgetter
 from typing import Any
 from zipfile import BadZipFile
 
@@ -33,22 +34,24 @@ from services import docx_exporter as exporteur
 from services import memoire_markdown as md
 from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
-from services.listes_texte import fond
+from services.listes_texte import a_remplir, est_une_note, fond, places_a_remplir, reperes as reperes_de, titre_et_consigne
 from services.marque_ia import marquer_word
 from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies
 from services.texte_libre import sans_controles
 from services.word_conforme import enregistrer
 
-_P, _TBL, _TR, _TC, _SECT = (qn(f"w:{nom}") for nom in ("p", "tbl", "tr", "tc", "sectPr"))
+_P, _TBL, _TR, _TC, _T, _SECT = (qn(f"w:{nom}") for nom in ("p", "tbl", "tr", "tc", "t", "sectPr"))
 # Ce qu'un paragraphe sans texte peut montrer : un dessin, une zone de texte, un champ, une case à cocher
 _MONTRE = tuple(qn(f"w:{nom}") for nom in ("drawing", "pict", "object", "sdt", "fldChar", "sym")) + (
     "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent",)
+_MARQUES = frozenset(qn(f"w:{nom}") for nom in ("rStyle", "i", "iCs", "color", "highlight", "shd"))
 _LARGE = 0.35               # part de la largeur du tableau à partir de laquelle une cellule vide attend un texte, pas un numéro
 _AUTOUR = 45                # lettres de plus, au plus, sur la ligne d'un titre : son numéro, ses points
 _AVANT = 20                 # dont celles qui le précèdent
 _VIDES_POUR_ECRIRE = 2      # lignes vides de suite qui font une place
 _DECOMPRESSE_MAX = 60 * MO  # ses images comprises ; un cadre fait quelques pages
 _LIGNES_MAX = 5000          # paragraphes et rangées
+_RESTE_MAX = 90             # lettres d'un champ que l'entreprise complétera elle-même, tel que l'écran le nomme
 _CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
@@ -70,8 +73,9 @@ class _Ligne:
     """Un paragraphe du corps, ou une rangée d'un de ses tableaux, dans l'ordre du document."""
     el: Any
     tableau: Any = None
-    cles: tuple[str, ...] = ()          # le texte de chaque paragraphe, sans accents ni ponctuation
+    cles: tuple[str, ...] = ()          # le texte de chaque paragraphe, sans accents, ni ponctuation, ni « [À compléter] »
     vierge: bool = False                # rien d'écrit
+    debuts: tuple[str, ...] = ()        # de même, jusqu'au deux-points : « 2.1 Méthodologie : phasage, modes opératoires, contraintes du site… »
 
     @property
     def vide(self) -> bool:
@@ -92,13 +96,16 @@ class _Place:
 
 
 def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]], lot: str | None,
-            titre: str, org_name: str, visuels: Sequence = (), map_image: bytes | None = None, map_caption: str | None = None) -> bytes:
+            titre: str, org_name: str, visuels: Sequence = (), map_image: bytes | None = None, map_caption: str | None = None,
+            annexes: Sequence[str] = ()) -> bytes:
     """Le .docx de l'acheteur, rempli. `libelles` : le titre entier de chaque chapitre du cadre, par son identifiant dans le plan ;
-    `candidat` : ce que l'entreprise écrit là où le cadre la fait se nommer, ou en tête s'il ne le fait nulle part."""
+    `candidat` : ce que l'entreprise écrit là où le cadre la fait se nommer, ou en tête s'il ne le fait nulle part ; `annexes` : les
+    fichiers qu'elle joint à son mémoire, là où le cadre les demande."""
     contenu, lot, titre, org_name, map_caption = sans_controles(contenu), *(sans_controles(t, " ") for t in (lot, titre, org_name, map_caption))
     cible, lignes, reperes, places = _preparer(cadre, contenu, libelles, bool(map_image), visuels)
-    premiere = lignes[min(i for i, _, _ in reperes)]
-    nommes = _se_nommer(lignes[:min(i for i, _, _ in reperes)], candidat, lot)
+    premiere = lignes[_debut(lignes, reperes)]
+    nommes = _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
+    _dire_les_annexes(lignes, annexes)
     en_tete = _Place("avant", premiere.tableau if premiere.tableau is not None else premiere.el, _largeur_page(cible, premiere.el),
                      [[] if nommes else _carte_de_visite(candidat, lot), exporteur.derouler_preambule(contenu)])
 
@@ -112,9 +119,14 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
     return enregistrer(cible)
 
 
-def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], visuels: Sequence = ()) -> None:
-    """`remplir` y arriverait-il ? Rien n'est écrit ; lève la même erreur que lui."""
-    _preparer(cadre, contenu, libelles, False, visuels)
+def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]] = (), lot: str | None = None,
+             visuels: Sequence = ()) -> list[str]:
+    """`remplir` y arriverait-il ? Rien n'est enregistré ; lève la même erreur que lui. Rend ce que l'entreprise y complétera elle-même :
+    les mots de l'acheteur devant chaque « [À compléter] » que le mémoire ne remplit pas."""
+    _, lignes, reperes, places = _preparer(cadre, contenu, libelles, False, visuels)
+    _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
+    _dire_les_annexes(lignes, ())
+    return _restes(lignes, [el for p in places for el in (p.el, *(_places_dessous(p.el) if p.genre == "apres" else ()))])
 
 
 # ─── Lire le cadre ────────────────────────────────────────────────────────────────
@@ -145,12 +157,22 @@ def cle_de(texte: str) -> str:
 
 
 def _texte(el) -> str:
-    return "".join(t.text or "" for t in el.iter(qn("w:t")))
+    return "".join(t.text or "" for t in el.iter(_T))
+
+
+def _rien(texte: str) -> bool:
+    return not re.sub(r"[\s._…-]+", "", texte)
+
+
+def _sans_places(texte: str) -> str:
+    for debut, fin in reversed(places_a_remplir(texte)):
+        texte = texte[:debut] + texte[fin:]
+    return texte
 
 
 def _vierge(el) -> bool:
-    """Rien d'écrit : des blancs, ou les points et les tirets d'une ligne à remplir."""
-    return not re.sub(r"[\s._…-]+", "", _texte(el))
+    """Rien d'écrit : des blancs, les points et les tirets d'une ligne à remplir, ou « [À compléter par l'entreprise] »."""
+    return _rien(_sans_places(_texte(el)))
 
 
 def _porte(el) -> bool:
@@ -167,14 +189,33 @@ def _corps(conteneur) -> Iterator:
             yield from _corps(el)
 
 
+def _en_lignes(p) -> str:
+    """Le texte d'un paragraphe, à la ligne où il y va."""
+    return "".join("\n" if el.tag != _T else el.text or "" for el in p.iter(_T, qn("w:br"), qn("w:cr")))
+
+
+def _cles(p) -> list[str]:
+    """Le texte d'un paragraphe, et chacune de ses lignes ; et son titre seul, quand la consigne le suit sur la même."""
+    texte = _sans_places(_en_lignes(p))
+    lignes = texte.split("\n")
+    titre, consigne = titre_et_consigne(lignes[0])
+    return [cle_de(x) for x in (texte, *(lignes if len(lignes) > 1 else ()), *([titre] if consigne else ()))]
+
+
+def _debuts(p) -> list[str]:
+    avant, _, apres = _texte(p).partition(":")
+    return [cle_de(avant)] if apres.strip() else []
+
+
 def _lignes(corps) -> Iterator[_Ligne]:
     for el in _corps(corps):
         if el.tag == _P:
-            yield _Ligne(el, None, (cle_de(_texte(el)),), _vierge(el))
+            yield _Ligne(el, None, tuple(_cles(el)), _vierge(el), tuple(_debuts(el)))
         else:
             for tr in el.iter(_TR):
                 if tr.getparent() is el:
-                    yield _Ligne(tr, el, tuple(cle_de(_texte(p)) for p in tr.iter(_P)), _vierge(tr))
+                    yield _Ligne(tr, el, tuple(chain.from_iterable(_cles(p) for p in tr.iter(_P))), _vierge(tr),
+                                 tuple(chain.from_iterable(_debuts(p) for p in tr.iter(_P))))
 
 
 Repere = tuple[int, Chapitre, "Section | None"]         # (sa ligne, le chapitre, sa section ; None : le chapitre lui-même)
@@ -193,7 +234,8 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
     trouves: list[Repere] = []
     fin = len(lignes)
     for chapitre, section, cle in reversed(voulus):
-        i = next((i for i in range(fin - 1, -1, -1) if any(_est_le_titre(cle, texte) for texte in lignes[i].cles)), None)
+        i = next((i for cles in (attrgetter("cles"), attrgetter("debuts")) for i in range(fin - 1, -1, -1)
+                  if any(_est_le_titre(cle, texte) for texte in cles(lignes[i]))), None)
         if i is None and section is None:
             raise CadreInadapte(chapitre.titre)
         if i is not None:
@@ -202,6 +244,15 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
     if not trouves:
         raise CadreInadapte("aucun chapitre")
     return trouves[::-1]
+
+
+def _debut(lignes: list[_Ligne], reperes: list[Repere]) -> int:
+    """La ligne du premier titre ; celle d'avant quand elle n'en porte que le numéro et les points (« Sous-critère 2.1 (10 points) »)."""
+    debut = min(i for i, _, _ in reperes)
+    if not debut or lignes[debut - 1].tableau is not None:
+        return debut
+    numeros, reste = reperes_de(_texte(lignes[debut - 1].el))
+    return debut - 1 if any(r.rang for r in numeros) and (not reste or est_une_note(reste)) else debut
 
 
 def _est_le_titre(cle: str, texte: str) -> bool:
@@ -305,12 +356,18 @@ def _cellule_vide(ligne: _Ligne) -> _Place | None:
         largeur = sum(colonnes[rang:rang + etendue]) or _entier(tc.find(f"{qn('w:tcPr')}/{qn('w:tcW')}"))
         rang += etendue
         fusion = tc.find(f"{qn('w:tcPr')}/{qn('w:vMerge')}")
-        if n >= premier_texte and _vierge(tc) and not _porte(tc) and (fusion is None or fusion.get(qn("w:val")) == "restart"):
+        if n >= premier_texte and (_vierge(tc) or _attend(tc)) and not _porte(tc) and (fusion is None or fusion.get(qn("w:val")) == "restart"):
             vues.append((largeur, tc))
     if not vues:
         return None
     largeur, tc = max(vues, key=lambda v: v[0])
     return _Place("cellule", tc, _en_cm(largeur)) if largeur >= _LARGE * (sum(colonnes) or largeur) else None
+
+
+def _attend(tc) -> bool:
+    """« A COMPLETER PAR LE CANDIDAT », sans crochets : sur la première rangée du tableau, c'est le nom de la colonne."""
+    rangee = next(a for a in tc.iterancestors() if a.tag == _TR)
+    return a_remplir(_texte(tc)) and next(rangee.itersiblings(_TR, preceding=True), None) is not None
 
 
 def _largeur_page(cible, el) -> float:
@@ -331,23 +388,62 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
                               r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
-           ("lot", re.compile(r"(?:n |no |numero )?(?:de |du )?lot(?: n| no| numero)?$")),
+           ("lot", re.compile(r"lot$")), ("numero", re.compile(r"(?:n |no |numero )(?:de |du )?lot$|lot (?:n|no|numero)$")),
            ("intitule", re.compile(r"(?:intitule|designation|nom|libelle|objet) du lot$")))
 
 
-def _se_nommer(lignes: list[_Ligne], candidat: Sequence[tuple[str, str]], lot: str | None) -> bool:
-    """Remplit « Nom du candidat », « Lot n° »… en tête du cadre ; faux si l'entreprise n'y est nommée nulle part."""
-    numero, _, intitule = (lot or "").partition(" — ")
-    valeurs = {**dict(candidat), "lot": re.sub(r"(?i)^lot\s*", "", numero), "intitule": intitule or numero}
-    nomme = False
-    for ligne in lignes:
+def champs_du_lot(lot: str | None) -> dict[str, str]:
+    """« Lot 2 — Maçonnerie », tel que l'attendent « Lot : », « Lot n° » et « Intitulé du lot »."""
+    entier = re.sub(r"(?i)^lot\s*(?=\S)", "", lot or "")
+    numero, _, intitule = entier.partition(" — ")
+    return {"lot": entier, "numero": numero, "intitule": intitule or numero}
+
+
+def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, str]], lot: str | None) -> bool:
+    """Remplit « Nom du candidat », « Lot n° »… en tête du cadre (avant la ligne `debut`), et chaque fois que cet en-tête revient, d'une page
+    à l'autre ; faux si l'entreprise n'y est nommée nulle part."""
+    valeurs = {**dict(candidat), **champs_du_lot(lot)}
+    nomme, en_tete = False, set()
+    for i, ligne in enumerate(lignes):
+        ecrit = _texte(ligne.el)
+        if i >= debut and ecrit not in en_tete:
+            continue
+        cles = (*ligne.cles, *(ligne.debuts if places_a_remplir(ecrit) else ()))        # « Entreprise : [À compléter] (en capitales) »
         for champ, motif in CHAMPS:
             valeur = valeurs.get(champ)
-            if not valeur or not any(motif.match(cle) for cle in ligne.cles):
+            if not valeur or not any(motif.match(cle) for cle in cles):
                 continue
             if _remplir_le_champ(ligne, motif, valeur):
+                en_tete.add(ecrit)
                 nomme = nomme or champ == "nom"
     return nomme
+
+
+def _dire_les_annexes(lignes: list[_Ligne], annexes: Sequence[str]) -> None:
+    """« Annexes associées : [À compléter ou indiquer « Sans objet »] » : la réponse est dans le cadre, seules les annexes choisies par
+    l'entreprise s'y ajoutent."""
+    for p in (p for ligne in lignes for p in ligne.el.iter(_P)):
+        for debut, fin in places_a_remplir(texte := _texte(p)):
+            if "sans objet" in fond(texte[debut:fin]) and "annexe" in fond(texte):
+                _remplacer(p, debut, fin, ", ".join(annexes) or "Sans objet")
+                break
+
+
+def _restes(lignes: list[_Ligne], ecrites: list) -> list[str]:
+    """Les « [À compléter] » que rien ne remplit, chacun par ce que l'acheteur écrit devant : sur la ligne, dans la première case de la
+    rangée, à défaut au-dessus."""
+    restes: dict[str, None] = {}
+    dessus = ""
+    for ligne in lignes:
+        dit = ""
+        for el in _cellules(ligne.el) if ligne.tableau is not None else [ligne.el]:
+            texte = " ".join(chain.from_iterable(_en_lignes(p).split() for p in el.iter(_P)))
+            place = next((d for d, _ in places_a_remplir(texte) if texte[d] == "["), None)
+            if place is not None and not any(el is ecrite for ecrite in ecrites):
+                restes[titre_et_consigne(texte[:place].strip() or dit or dessus)[0].strip(" :–—-")[:_RESTE_MAX]] = None
+            dit = dit or texte
+        dessus = dit or dessus
+    return [r for r in restes if r]
 
 
 def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> bool:
@@ -365,9 +461,28 @@ def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> boo
     return False
 
 
+def _remplacer(p, debut: int, fin: int, texte: str) -> None:
+    """Les lettres de `debut` à `fin` du paragraphe, dans la police de la première ; sans le gris ou l'italique dont l'acheteur marque ce
+    qui est à remplir."""
+    place = 0
+    for t in list(p.iter(_T)):
+        ecrit = t.text or ""
+        a, b = max(debut - place, 0), min(fin - place, len(ecrit))
+        place += len(ecrit)
+        if a < b:
+            if b - a == len(ecrit) and (proprietes := t.getparent().find(qn("w:rPr"))) is not None:
+                for marque in [el for el in proprietes if el.tag in _MARQUES]:
+                    proprietes.remove(marque)
+            t.text, texte = ecrit[:a] + texte + ecrit[b:], ""
+            t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+
+
 def _ajouter_au_paragraphe(p, texte: str) -> None:
-    """À la suite, dans la police de ce paragraphe ; les points ou les tirets à remplacer s'en vont."""
-    for t in p.iter(qn("w:t")):
+    """À la suite, dans la police de ce paragraphe ; les points ou les tirets à remplacer s'en vont, « [À compléter] » cède sa place."""
+    if places := places_a_remplir(_texte(p)):
+        _remplacer(p, *places[0], texte.strip())
+        return
+    for t in p.iter(_T):
         t.text = re.sub(r"[\s._…]{3,}$|[…_]+$", "", t.text or "")
     run = OxmlElement("w:r")
     ecrits = [r for r in p.iter(qn("w:r")) if r.find(qn("w:rPr")) is not None]
@@ -404,6 +519,11 @@ def _a_la_largeur(blocs: Iterable, largeur: float) -> Iterator:
         yield bloc
 
 
+def _places_dessous(el) -> list:
+    """« [À compléter par l'entreprise] », seul sous le titre ou la consigne : la réponse le remplace."""
+    return [p for p in takewhile(lambda suivant: suivant.tag == _P and _vierge(suivant), el.itersiblings()) if not _rien(_texte(p))]
+
+
 def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption: str | None) -> None:
     def rendre(doc) -> None:
         exporteur.poser(doc, _a_la_largeur(chain.from_iterable(place.blocs), place.largeur_cm), map_image=map_image, map_caption=map_caption)
@@ -418,6 +538,8 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         return
     if place.genre == "apres":
         apres = place.el
+        for p in _places_dessous(apres):
+            p.getparent().remove(p)
         for el in ecrits:
             apres.addnext(el)
             apres = el
@@ -527,7 +649,7 @@ def _une_seule_vide(paragraphes: list, *, garder_un: bool) -> None:
     """Une ligne vide au plus entre deux textes ; dans une cellule, aucune au début ni à la fin."""
     precedent_vide = garder_un
     for p in paragraphes:
-        vide = _vierge(p) and not _porte(p)
+        vide = _rien(_texte(p)) and not _porte(p)
         suivant = p.getnext()
         if vide and (precedent_vide and suivant is not None or garder_un and suivant is None and p.getprevious() is not None
                      and p.getprevious().tag == _P):

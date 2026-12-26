@@ -3,6 +3,7 @@ import io
 
 from docx import Document
 
+from services import plan_chapitres, plan_fiches, plan_memoire
 from services import structure_memoire as sm
 
 HUMAINS, METHODE = "att_0000000001", "att_0000000002"
@@ -15,7 +16,7 @@ LOT = "Lot 2 — Maçonnerie"
 
 
 def cadre(*blocs, preparer=None) -> bytes:
-    """En Word. Un texte : un paragraphe ; une liste de tuples : un tableau."""
+    """En Word. Un texte : un paragraphe ; une liste de tuples : un tableau, « ¶ » y sépare les paragraphes d'une case."""
     doc = Document()
     for bloc in blocs:
         if isinstance(bloc, str):
@@ -24,12 +25,54 @@ def cadre(*blocs, preparer=None) -> bytes:
         tableau = doc.add_table(rows=0, cols=max(len(r) for r in bloc), style="Table Grid")
         for rangee in bloc:
             for cellule, texte in zip(tableau.add_row().cells, rangee):
-                cellule.text = texte
+                cellule.text, *suite = texte.split("¶")
+                for ligne in suite:
+                    cellule.add_paragraph(ligne)
     if preparer:
         preparer(doc)
     sortie = io.BytesIO()
     doc.save(sortie)
     return sortie.getvalue()
+
+
+PLACE = "[À compléter par l'entreprise]"
+LIGNE_ANNEXES = "Annexes associées à ce sous-critère — nom du fichier et pages : [À compléter ou indiquer « Sans objet »]"
+
+
+def cadre_par_critere(critere: int, titre: str, *sous_criteres, place: str = PLACE, **plus) -> bytes:
+    """Un cadre à deux colonnes, comme un acheteur en donne un par critère : l'en-tête revient à chaque page. Un sous-critère : (ses points,
+    son titre, (la question, la consigne)…)."""
+    en_tete = ("Cadre de réponse", f"CRITÈRE {critere} — {titre.upper()} — TOTAL 25 POINTS",
+               "Opération : RÉNOVATION DE LA HALLE  •  Référence de la consultation : MAPA-03", f"ENTREPRISE : {PLACE}", f"LOT : {PLACE}")
+    blocs = []
+    for n, (points, sujet, *questions) in enumerate(sous_criteres, 1):
+        blocs += [*en_tete, f"Sous critère {critere}.{n}    {points} points", sujet,
+                  [("Thématiques et éléments attendus", "À RENSEIGNER PAR L’ENTREPRISE"), *(("¶".join(q), place) for q in questions)], LIGNE_ANNEXES]
+    return cadre(*blocs, **plus)
+
+
+TECHNIQUE = (2, "Valeur technique",
+             (10, "Méthodologie et organisation du chantier : phasage, modes opératoires et contraintes d'un site qui reste ouvert au public",
+              ("Phasage et installation", "Décrire l'ordre des interventions et les zones de stockage."),
+              ("Modes opératoires", "Décrire les méthodes retenues pour chaque ouvrage.")),
+             (5, "Moyens humains et matériels affectés au chantier",
+              ("Encadrement et interlocuteurs", "Indiquer les fonctions et la présence de l'encadrement."),
+              ("Matériels mobilisés", "Lister les matériels et leur usage.")))
+ENVIRONNEMENT = (3, "Performance environnementale",
+                 (3, "Gestion, tri et valorisation des déchets du chantier", ("Identification et tri",), ("Filières de valorisation",)),
+                 (2, "Mesures prises contre les nuisances du chantier", ("Bruit et poussières", "Décrire les protections."),
+                  ("Propreté du site", "Préciser la fréquence des nettoyages.")))
+
+
+def memoire_pour(*listes: dict) -> dict:
+    """Le mémoire qui suit le plan de ces cadres (`listes_du_memoire`) : « Réponse à Phasage et installation. »"""
+    liste = {**listes[0], "parties": [p for l in listes for p in l["parties"]]}
+    propose = plan_chapitres.proposer([], [liste])
+    plan = plan_fiches.pour_generation(propose, plan_memoire.rattacher_criteres(propose, []), plan_fiches.Moyens([], [], [], None), liste["parties"])
+    textes: dict = {"preambule": "Notre engagement.", "partie_a": {}, "partie_b": {}, "partie_c": {}, "_plan": sm.plan_range(plan)}
+    for p in plan:
+        textes[p["partie"]][p["sous_cle"]] = f"Réponse à {p['titre']}."
+    return textes
 
 
 A_COMPLETER = "A COMPLETER PAR LE CANDIDAT"

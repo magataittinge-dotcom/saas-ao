@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { EtatElement } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
-import { phraseCadre, type CadreAcheteur } from '@/lib/cadreAcheteur'
+import { cadreAVerifier, phraseCadre, resteDuCadre, type CadreAcheteur } from '@/lib/cadreAcheteur'
 
 /**
  * Sous le mémoire à télécharger : est-il écrit dans le fichier que l'acheteur donne à remplir, et le geste pour changer.
@@ -22,14 +22,14 @@ export function LigneCadre({ requete, onChoisir, enCours }: {
     )
   }
   if (!cadre) return null
-  const aVerifier = !cadre.rempli && cadre.raison !== 'choix'
+  const echec = !cadre.rempli && cadre.raison !== 'choix'
   return (
     <div className="mt-1.5 max-w-prose">
-      {aVerifier && <EtatElement etat="a-verifier" texte="Cadre de l’acheteur à vérifier" />}
+      {cadreAVerifier(cadre) && <EtatElement etat="a-verifier" texte={resteDuCadre(cadre) ?? 'Cadre de l’acheteur à vérifier'} />}
       <p className="break-words text-sm text-fg-2">{phraseCadre(cadre)}</p>
-      {!aVerifier && (
+      {!echec && (
         <Bouton variante="lien" className="px-0" onClick={() => onChoisir(!cadre.rempli)} enCours={enCours} libelleEnCours="Enregistrement…">
-          {cadre.rempli ? 'Reprendre la mise en page habituelle' : 'L’écrire dans ce cadre'}
+          {cadre.rempli ? 'Reprendre la mise en page habituelle' : cadre.documents.length > 1 ? 'L’écrire dans ces cadres' : 'L’écrire dans ce cadre'}
         </Bouton>
       )}
     </div>

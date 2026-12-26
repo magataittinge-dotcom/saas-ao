@@ -255,7 +255,7 @@ def test_zip_annexes_sans_piece_expiree(client, db_session, test_org, workspace,
     import routers.export as export_mod
     from services.pdf_export import PdfConversionError
 
-    monkeypatch.setattr(memoire_mod, "build_project_memoire_docx", lambda *a, **k: b"docx")
+    monkeypatch.setattr(memoire_mod, "fichiers_du_memoire", lambda *a, **k: [("", b"docx")])
 
     def _pas_de_pdf(_):
         raise PdfConversionError("indisponible en test")
