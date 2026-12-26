@@ -16,7 +16,9 @@ Module pur : pas de python-docx ici. Le rendu Word est dans `docx_exporter`.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from itertools import tee, zip_longest
 
 from services.sans_accents import sans_accents
 
@@ -58,6 +60,26 @@ class Tableau:
 
 
 Bloc = Titre | Paragraphe | Liste | Tableau
+
+_ANNONCE_MAX = 160           # deux lignes au plus
+
+
+def deux_a_deux(blocs: Iterable) -> Iterator[tuple]:
+    """Chaque bloc avec celui qui le suit ; le dernier avec None."""
+    un, autre = tee(blocs)
+    next(autre, None)
+    return zip_longest(un, autre)
+
+
+def annonce(bloc: object, suivant: object) -> bool:
+    """« Nos engagements : » ou « **Déposes** » : une ligne qui n'a de sens qu'avec ce qui la suit, liste, tableau ou texte. Elle ne reste
+    pas seule en bas d'une page (Word et `pages_memoire` lisent la même règle)."""
+    if not isinstance(bloc, Paragraphe) or not isinstance(suivant, (Paragraphe, Liste, Tableau)):
+        return False
+    texte = "".join(s.texte for s in bloc.segments).rstrip()
+    if not texte or len(texte) > _ANNONCE_MAX:
+        return False
+    return texte.endswith(":") or all(s.gras or not s.texte.strip(" .:") for s in bloc.segments)
 
 
 # ─── Inline ────────────────────────────────────────────────────────────────

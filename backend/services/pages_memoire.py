@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import pairwise, zip_longest
 from typing import Any, NamedTuple
@@ -89,7 +89,7 @@ class _Pave:
     solidaires: int = 1         # rangées gardées ensemble, en tête comme en queue : deux lignes d'un même texte
     filet: float = 0.0          # la place qu'il faut encore sous une rangée ; négative : l'interligne d'un texte, qui peut sortir de la page
     entete: bool = False        # la première rangée se répète en haut de chaque page (tableau)
-    colle: bool = False         # ne quitte pas ce qui le suit (titre)
+    colle: bool = False         # ne quitte pas ce qui le suit (titre, « Nos engagements : »)
     a_part: bool = False        # seul sur une page en paysage ; la suite reprend sur une page neuve
 
     @property
@@ -109,13 +109,13 @@ def _texte(lignes: int, apres: float, avant: float = 0.0) -> _Pave:
 
 
 def _paves(blocs: Iterable[Any]) -> Iterator[_Pave]:
-    for bloc in blocs:
+    for bloc, la_suite in md.deux_a_deux(blocs):
         if isinstance(bloc, md.Titre):
             taille, avant, apres = TITRES[bloc.niveau]
             lignes = _lignes(bloc.segments, taille, _LARGEUR, gras=True)
             yield _Pave([_ligne(taille)] * lignes, avant, apres, filet=_dessous(taille), colle=True)
         elif isinstance(bloc, md.Paragraphe):
-            yield _texte(_lignes(bloc.segments, TEXTE_PT, _LARGEUR), 4)
+            yield replace(_texte(_lignes(bloc.segments, TEXTE_PT, _LARGEUR), 4), colle=md.annonce(bloc, la_suite))
         elif isinstance(bloc, md.Liste):
             for element, suivant in zip_longest(bloc.elements, bloc.elements[1:]):
                 n = _lignes(element.segments, TEXTE_PT, _LARGEUR - _RETRAIT * (element.profondeur + 1))

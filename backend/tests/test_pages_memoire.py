@@ -114,7 +114,11 @@ LONG_TITRE = "### Contrôles, réception et levée des réserves sur chaque faç
     ("references", "Un mot.\n\n" * 5 + "- un\n" * 11 + UN_TITRE, 1),         # de même pour le tableau des références
     ("references", "Un mot.\n\n" * 9 + "- un\n" * 9, 2),
     ("effectifs", LONG_TITRE * 12, 2),                                       # en gras, ce titre passe à la ligne
-], ids=["carte-au-bord", "carte-trop-basse", "references-au-bord", "references-trop-basses", "titres-en-gras"])
+    ("effectifs", "Un mot.\n\n" * 32 + "- un\n" * 45, 2),                    # la dernière ligne de la première page y reste…
+    ("effectifs", "Un mot.\n\n" * 31 + "Nos engagements :\n\n" + "- un\n" * 45, 3),     # … sauf si elle annonce la liste
+    ("effectifs", "Un mot.\n\n" * 31 + "**Déposes (art. 1.1).**\n\n" + "- un\n" * 45, 3),
+], ids=["carte-au-bord", "carte-trop-basse", "references-au-bord", "references-trop-basses", "titres-en-gras", "texte-et-liste",
+        "annonce-et-liste", "ligne-en-gras-et-liste"])
 def test_au_bord_d_une_page(cle, texte, pages):
     """Un point de plus ou de moins change le compte : relevé dans les PDF."""
     contenu = {"partie_c" if cle == "effectifs" else "partie_a": {cle: texte}}

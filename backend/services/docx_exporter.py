@@ -866,7 +866,7 @@ def build_memoire_docx(
 
     ancre_sommaire = doc.add_paragraph()   # le sommaire prendra cette place, une fois les titres écrits
 
-    for bloc in derouler(content_json, carte=bool(map_image), visuels=visuels or ()):
+    for bloc, suivant in md.deux_a_deux(derouler(content_json, carte=bool(map_image), visuels=visuels or ())):
         if not getattr(bloc, "paysage", False):
             _en_portrait(doc)
         if isinstance(bloc, md.Titre):
@@ -876,7 +876,10 @@ def build_memoire_docx(
         elif isinstance(bloc, md.Tableau):
             _rendre_tableau(doc, bloc)
         elif isinstance(bloc, md.Paragraphe):
-            _ajouter_segments(doc.add_paragraph(), bloc.segments)
+            p = doc.add_paragraph()
+            if md.annonce(bloc, suivant):
+                p.paragraph_format.keep_with_next = True
+            _ajouter_segments(p, bloc.segments)
         elif bloc == CARTE:
             _add_map_image(doc, map_image, map_caption or "")
         else:
