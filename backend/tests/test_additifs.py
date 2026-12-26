@@ -579,6 +579,7 @@ def test_un_tableur_de_prix_ne_part_jamais_a_l_ia(nom, type_, texte, part):
 
 @pytest.mark.parametrize("ligne,prix", [
     ("Désignation|Montant HT", True), ("Poste|U|Qté|PU HT|Total HT", True), ("Ouvrage|Unité|Quantité", True), ("Lot|Montant HT|TVA|Montant TTC", True),
+    ("Prix unitaire|Montant HT", True), ("Marque|Quantité|Référence|Quantité", False),
     ("N°|Thème|Question|Réponse", False), ("Question|Réponse|Nature|Description", False), ("3|Prix|Faut-il chiffrer l'option ?|Oui, prix unitaire", False),
     ("5|Quantités|Les quantités de la DPGF sont-elles contractuelles et vérifiables par le candidat|Non", False), ("Lot 3|Quantités|Oui", False)])
 def test_un_tableau_de_prix_se_reconnait_a_son_en_tete(ligne, prix):

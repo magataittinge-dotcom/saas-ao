@@ -129,8 +129,9 @@ export function SuiteDepot({ telecharge, phrase, avertissements, onDepose }: {
 
 type LignePiece = { details?: string | null; document_type_required: string; source_kind?: string; a_relire?: boolean; motif?: string | null }
 
-/** Ce que le dossier contient sans que l'entreprise ait rien joint : le mémoire, et le cahier de l'acheteur que le règlement demande. */
-const SANS_ELLE = new Set(['memoire', 'acheteur'])
+/** Ce que le dossier contient sans que l'entreprise ait rien joint : le mémoire, le cadre de réponse qui y renvoie, et le cahier de
+ *  l'acheteur que le règlement demande. */
+const SANS_ELLE = new Set(['memoire', 'cadre', 'acheteur'])
 
 /** Le nom d'une pièce. Un formulaire de l'acheteur : son nom, comme sur Pièces ; une pièce du coffre : son libellé, sinon son type. */
 export const titrePiece = (item: LignePiece): string =>
@@ -331,6 +332,7 @@ export default function StepExport({ project }: Props) {
   // « Réunir les pièces » ; le téléchargement reste possible, au trait (jury, tour 1 : un aplat « Télécharger » sur un
   // dossier que l'écran déclarait lui-même sans pièce).
   const aucunePieceJointe = comptes.total + tableaux.total > 0 && detail.pieces_zip.every((p) => SANS_ELLE.has(p.genre))
+  const sansElle = [detail.has_memoire && 'le mémoire technique', detail.pieces_zip.some((p) => p.genre !== 'memoire') && 'les documents de l’acheteur'].filter(Boolean)
   const allerAuxPieces = () => navigate(`/projects/${project.id}/verification`)
   // Un AO terminé (gagné, perdu…) : aucune action de préparation en bouton principal (lib/etatAO.ts).
   const boutons = boutonsExport(project, aucunePieceJointe)
@@ -388,7 +390,7 @@ export default function StepExport({ project }: Props) {
     <SuiteDepot telecharge={telecharge && etatAO(project) !== 'termine'} phrase={depot} avertissements={avertissementsZip ?? []} onDepose={() => setStatutOuvert(true)} />
   ) : aucunePieceJointe ? (
     <Message ton="attention">
-      Aucune pièce n’est encore jointe : pour l’instant, le dossier ne contient que {detail.has_memoire ? 'le mémoire technique' : 'ce que vous y déposerez'}. {phrasePieces}
+      Aucune pièce n’est encore jointe : pour l’instant, le dossier ne contient que {sansElle.join(' et ') || 'ce que vous y déposerez'}. {phrasePieces}
     </Message>
   ) : phrasePieces ? (
     <Message ton="attention" action={<Bouton variante="secondaire" onClick={allerAuxPieces}>Réunir les pièces</Bouton>}>

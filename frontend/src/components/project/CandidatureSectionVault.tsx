@@ -16,18 +16,20 @@ import { passageLu } from '@/lib/passageLu'
 import { estAjoutee, nomLot, nomPiece } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 
-type VaultCategory = 'administratif' | 'assurances' | 'financier' | 'technique'
+type VaultCategory = 'administratif' | 'assurances' | 'financier' | 'technique' | 'offre'
 
-const CATEGORY_ORDER: VaultCategory[] = ['administratif', 'assurances', 'financier', 'technique']
+const CATEGORY_ORDER: VaultCategory[] = ['administratif', 'assurances', 'financier', 'technique', 'offre']
 
 const CATEGORY_LABELS: Record<VaultCategory, string> = {
   administratif: 'Pièces administratives',
   assurances:    'Assurances',
   financier:     'Capacités financières',
   technique:     'Capacités techniques',
+  offre:         'Avec votre offre',
 }
 
 function categorize(item: ChecklistItem): VaultCategory {
+  if (item.avec_l_offre) return 'offre'       // un devis, une notice : rangés dans l'offre du dossier à télécharger
   const text = `${item.document_type_required} ${item.details || ''}`.toLowerCase()
   if (/assurance|décennale|decennale|rc[_ ]?(civile|professionnelle)|trc|dommages/.test(text))
     return 'assurances'
@@ -53,7 +55,7 @@ export default function CandidatureSectionVault({
 }: Props) {
   const grouped = useMemo(() => {
     const map: Record<VaultCategory, ChecklistItem[]> = {
-      administratif: [], assurances: [], financier: [], technique: [],
+      administratif: [], assurances: [], financier: [], technique: [], offre: [],
     }
     for (const item of items) map[categorize(item)].push(item)
     return map

@@ -81,6 +81,9 @@ class ChecklistItem(Base):
     )
     deposant = relationship("User", foreign_keys=[depose_par_id])
 
+    # Ce que le mémoire répond au cadre de réponse de l'acheteur (`services/cadre_tableur.recaler`) : lu, jamais gardé.
+    cadre = None
+
     @property
     def depose_par(self):
         """Nom de l'auteur du dépôt (lu par le schéma de réponse) ; il se dit avec sa date."""

@@ -94,6 +94,16 @@ def _parle_du_metier(nom_du_lot: Optional[str]) -> Callable[[Optional[str]], boo
     return lambda texte: not mots.isdisjoint(_racines(texte or ""))
 
 
+_COUPE = re.compile(r"\s[-–/]\s|[,;/&+()]|\set\s", re.I)
+
+
+def nomme_un_ouvrage(nom_du_lot: Optional[str]) -> Callable[[str], bool]:
+    """Un texte dit-il en entier l'un des ouvrages que nomme le lot ? « Pose des faux plafonds » pour « Menuiserie - Faux plafond ». Le métier
+    ne suffit pas : la plomberie et la ventilation ont la même méthode, pas les mêmes tâches."""
+    ouvrages = [mots for part in _COUPE.split(nom_du_lot or "") if (mots := _racines_precises(part) - _MOTS_DE_TOUS_LES_LOTS)]
+    return lambda texte: any(mots <= _racines(texte) for mots in ouvrages)
+
+
 def classer(references: Iterable[Any], nom_du_lot: Optional[str]) -> list[tuple[Any, bool]]:
     """(référence, du métier du lot ?), de la plus proche à la moins proche : son lot le dit, puis son intitulé ; à égalité, la plus
     récente, puis la plus importante."""

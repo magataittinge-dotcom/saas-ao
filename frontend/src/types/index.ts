@@ -184,7 +184,7 @@ export interface VisiteSite {
 export type StatutVisite = 'obligatoire' | 'facultative' | 'aucune' | 'non_mentionnee'
 
 /** `reglement` : ce que le règlement écrit d'une visite qu'une autre pièce, celle de la source, exige avant l'offre. */
-export interface VisiteLue { statut: StatutVisite; date: string | null; /** Le règlement en propose plusieurs ; `periode` : le premier et le dernier. */ jours?: string[]; periode?: boolean; /** Un critère de jugement porte sur elle. */ notee?: boolean; reglement?: 'conseillée' | 'facultative' | 'aucune' }
+export interface VisiteLue { statut: StatutVisite; date: string | null; /** Le règlement en propose plusieurs ; `periode` : le premier et le dernier. */ jours?: string[]; periode?: boolean; /** Les périodes sans visite, premier et dernier jour. */ sans?: [string, string][]; /** Un critère de jugement porte sur elle. */ notee?: boolean; reglement?: 'conseillée' | 'facultative' | 'aucune' }
 
 export interface InfosMarche {
   objet?: string
@@ -406,6 +406,8 @@ export interface ChecklistItem {
   motif?: string | null
   /** Le tableau de prix déposé sur la ligne : ses lignes, son total, ce qui est à relire. */
   tableau?: TableauDePrix | null
+  /** Le cadre de réponse en tableur que Synorix remplit de renvois au mémoire : combien de questions, et celles qui restent. */
+  cadre?: { remplies: number; restantes: string[] } | null
   details?: string
   source_in_rc?: string
   signature_confirmed?: boolean
@@ -416,6 +418,8 @@ export interface ChecklistItem {
   signature_demandee?: boolean
   /** « Jointe » : fait vérifié par le serveur sur le plan du ZIP (nom, date de fin). */
   jointe?: boolean
+  /** Rangée avec l'offre dans le dossier à télécharger, et non avec la candidature. */
+  avec_l_offre?: boolean
   piece_nom?: string | null
   valable_jusqu_au?: string | null
   /** Le formulaire ou le tableau de prix rempli déposé sur la ligne, « À relire » compris : son nom de fichier. */

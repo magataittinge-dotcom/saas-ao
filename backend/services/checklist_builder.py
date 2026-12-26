@@ -43,12 +43,14 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services.cahiers_acheteur import CAHIER, TYPES
+from services import cadre_tableur
+from services.cahiers_acheteur import CADRE, CAHIER, TYPES
 from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
+from services.dpgf_ouvrages import est_tableur
 from services.exigences_du_lot import du_lot
 from services.journaux import motif
 from services.lots_cites import en_tete
-from services.pieces_par_lot import TRAMES, decliner
+from services.pieces_par_lot import TRAMES, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
 from services.signature_demandee import peut_se_signer
 from services.texte_libre import abreger
@@ -222,11 +224,14 @@ def recaler_lignes_coffre(lignes, coffre: Coffre, *, remis: bool = False) -> int
 
 
 def lire_les_lignes(db: Session, project: Project) -> tuple[list[ChecklistItem], dict[str, Document]]:
-    """Les lignes du dossier ouvert, recalées sur le coffre-fort d'aujourd'hui, et ses pièces par identifiant. SANS valider : un
+    """Les lignes du dossier ouvert, recalées sur le coffre-fort et le mémoire d'aujourd'hui, et ses pièces par identifiant. SANS valider : un
     commit avant la réponse bâtie rechargerait chaque ligne une par une (`garder_le_recalage`)."""
     lignes = lignes_du_dossier(db, project.id).options(joinedload(ChecklistItem.deposant)).all()     # sans requête par ligne
     coffre = lire_le_coffre(db, project.organization_id)
-    recaler_lignes_coffre(lignes, coffre, remis=project.status in STATUTS_REMIS)
+    remis = project.status in STATUTS_REMIS
+    recaler_lignes_coffre(lignes, coffre, remis=remis)
+    if not remis:
+        cadre_tableur.recaler(db, project, lignes)
     return lignes, coffre.par_id
 
 
@@ -289,7 +294,7 @@ def _demande(item: ChecklistItem) -> tuple:
 
 _PHRASE_MAX = 300      # une phrase citée au client, plus longue, se coupe à un mot
 _DEMANDE_MAX = 170     # de même, celle qui veut signées toutes les pièces d'une liste
-_DISTINGUEES_PAR_LEUR_NOM = {"autre", CAHIER, *TYPES_GRILLES_DE_PRIX}
+_DISTINGUEES_PAR_LEUR_NOM = {"autre", CADRE, CAHIER, *TYPES_GRILLES_DE_PRIX}
 
 
 def _cle_ligne(item) -> tuple:
@@ -312,7 +317,7 @@ def _reprendre_les_choix(item, ancienne: ChecklistItem, remplis: dict) -> None:
     elif item.source_kind == "dce_template" and depose is not None:
         item.completed_project_doc_id, item.status = depose.id, statut_du_depot(depose)
         item.depose_le, item.depose_par_id = ancienne.depose_le, ancienne.depose_par_id
-    if ancienne.status == "non_applicable":
+    if ancienne.status == "non_applicable" and ancienne.document_group != "synorix":       # d'un jalon, ce n'est pas un choix
         item.status = "non_applicable"
 
 
@@ -413,8 +418,9 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
     lots = {lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"}
     plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes))
-    lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, lot_ouvert=lot_ouvert, lots_du_rc=[l["id"] for l in lots_detectes or [] if l.get("id")],
-                      lots=lots)
+    perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
+    lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre)
+    lignes = avec_les_cadres(lignes, _cadres_en_tableur(db, project_id), rows, **perimetre)
     # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
     anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
     remplis = {p.id: p for p in db.query(ProjectDocument).options(load_only(ProjectDocument.id, ProjectDocument.controle)).filter(
@@ -468,6 +474,12 @@ def _cahiers_de_l_acheteur(db: Session, project_id: str) -> list:
     """Le CCAP, les CCTP et le CCP du dossier : ceux que le règlement demande avec l'offre partent tels quels."""
     return (pieces_recues(db, project_id).filter(ProjectDocument.type.in_(TYPES)).order_by(ProjectDocument.id)
             .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots)).all())
+
+
+def _cadres_en_tableur(db: Session, project_id: str) -> list:
+    pieces = (pieces_recues(db, project_id).filter(ProjectDocument.type == CADRE).order_by(ProjectDocument.id)
+              .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots)))
+    return [p for p in pieces if est_tableur(p.file_name)]
 
 
 def suivre_le_dossier(db: Session, project_id: str, org_id: str) -> None:

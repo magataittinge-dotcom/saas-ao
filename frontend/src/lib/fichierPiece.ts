@@ -26,6 +26,12 @@ export async function telechargerPiece(projet: string, piece: string, secours: s
   enregistrerFichier(await api.get<Blob>(`/projects/${projet}/documents/${piece}/download`, { responseType: 'blob' }), secours)
 }
 
+/** Le cadre de réponse de l'acheteur, rempli des renvois au mémoire : le fichier du dossier téléchargé. Le mémoire se met en page pour
+ *  que ses pages soient justes : il faut quelques secondes. */
+export async function telechargerCadre(projet: string, ligne: string, secours: string): Promise<void> {
+  enregistrerFichier(await api.get<Blob>(`/projects/${projet}/export/cadre/${ligne}`, { responseType: 'blob', timeout: 180_000 }), secours)
+}
+
 /**
  * Montre une pièce dans un onglet. Les routes /api exigent le jeton (Bearer) : un lien nu ouvrait un onglet « 401 » (recette
  * finale). La pièce est lue avec le jeton, puis montrée dans l'onglet ouvert pendant le clic. Un navigateur qui refuse l'onglet

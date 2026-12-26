@@ -56,6 +56,12 @@ class TableauDePrix(BaseModel):
     nb_lignes_vides: int = 0
 
 
+class CadreDeReponse(BaseModel):
+    """Le cadre de réponse en tableur, une fois le mémoire écrit (`services/cadre_tableur.py`)."""
+    remplies: int                   # les questions qui renvoient au mémoire
+    restantes: list[str] = []       # celles auxquelles l'entreprise répond elle-même
+
+
 class ChecklistItemResponse(BaseModel):
     id: str
     project_id: str
@@ -84,6 +90,7 @@ class ChecklistItemResponse(BaseModel):
         return sans_note_regroupement(v)
 
     document_group: str = "fournir"  # fournir | completer | synorix | workflow
+    avec_l_offre: bool = False       # rangée dans 02_Offre, et non avec la candidature (routers/export.PlanZip)
     # « Jointe » : FAIT vérifié sur le plan du ZIP (routers/export._etat_piece),
     # renseigné par GET /checklist — le fichier part dans le dossier, avec son nom
     # et sa date de fin. « Prêt » demande aussi un statut conforme (rien à
@@ -95,6 +102,7 @@ class ChecklistItemResponse(BaseModel):
     depot_nom: Optional[str] = None
     # Pourquoi il est « À relire » (`ChecklistItem.motif`) ; `details` est le nom de la pièce, que le dépôt ne change pas.
     motif: Optional[str] = None
+    cadre: Optional[CadreDeReponse] = None      # le cadre de réponse de l'acheteur, rempli de renvois au mémoire
     tableau: Optional[TableauDePrix] = None     # le tableau de prix déposé : ses lignes, son total, ce qui est à relire
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.
     depose_le: Optional[datetime] = None

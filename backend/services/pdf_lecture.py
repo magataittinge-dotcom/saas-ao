@@ -35,6 +35,7 @@ import contextlib
 import ctypes
 import os
 import threading
+from itertools import groupby
 from typing import Callable, NamedTuple, Optional, TypeVar, Union
 
 import pypdfium2 as pdfium
@@ -423,11 +424,12 @@ def _annotations_hors_liens(page: pdfium.PdfPage) -> bool:
 # invisible, PyMuPDF non (CCTP lot 02 de Gueux p. 9 : 508 mots chez PyMuPDF, 721 chez
 # PDFium, 508 après le filtre). Un caractère dont le centre sort de la boîte de détourage
 # EFFECTIVE de son objet texte (en coordonnées de page, formulaires imbriqués compris,
-# matrices cumulées) est écarté.
+# matrices cumulées) est caché ; un mot ne s'écarte que caché en entier.
 
 _TOLERANCE = 1.0              # point PDF autour de la boîte de détourage
 _MARGE_PAGE = 2.0             # un détourage qui couvre toute la page ne masque rien
 _PROFONDEUR_MAX = 15          # formulaires imbriqués
+_BLANCS = frozenset({0, 9, 10, 13, 32, 160})
 _IDENTITE = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 Boite = tuple[float, float, float, float]   # gauche, bas, droite, haut
@@ -520,28 +522,33 @@ def _detourages(page: pdfium.PdfPage) -> Optional[dict[int, Boite]]:
 
 def _caracteres_masques(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage,
                         detourages: dict[int, Boite]) -> frozenset:
-    """Indices des caractères dont le centre sort de la boîte de détourage de leur objet."""
+    """Indices des mots dont chaque caractère a son centre hors de la boîte de détourage de son objet.
+
+    Un mot à moitié caché reste entier : un tableau de Microsoft Project détoure chaque case au plus juste, et « 23/03/27 » y perdait
+    son dernier chiffre, donc sa date (vu sur le planning d'un vrai dossier)."""
     g0, b0, d0, h0 = page.get_bbox()
     serrees = {cle: bb for cle, bb in detourages.items()
                if not (bb[0] <= g0 + _MARGE_PAGE and bb[1] <= b0 + _MARGE_PAGE
                        and bb[2] >= d0 - _MARGE_PAGE and bb[3] >= h0 - _MARGE_PAGE)}
     if not serrees:
         return frozenset()
-    masques = set()
     g, d, b, h = ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
-    for i in range(textpage.count_chars()):
-        if pdfium_c.FPDFText_IsGenerated(textpage, i) == 1:
-            continue
-        objet = pdfium_c.FPDFText_GetTextObject(textpage, i)
-        if not objet:
-            continue
-        bb = serrees.get(_adresse(objet))
-        if bb is None or not pdfium_c.FPDFText_GetCharBox(textpage, i, g, d, b, h):
-            continue
+
+    def boite(i: int) -> tuple[Optional[Boite], bool]:
+        objet = None if pdfium_c.FPDFText_IsGenerated(textpage, i) == 1 else pdfium_c.FPDFText_GetTextObject(textpage, i)
+        return (serrees.get(_adresse(objet)) if objet else None), pdfium_c.FPDFText_GetUnicode(textpage, i) in _BLANCS
+
+    def dehors(i: int, bb: Boite) -> bool:
+        if not pdfium_c.FPDFText_GetCharBox(textpage, i, g, d, b, h):
+            return False
         cx, cy = (g.value + d.value) / 2, (b.value + h.value) / 2
-        if not (bb[0] - _TOLERANCE <= cx <= bb[2] + _TOLERANCE
-                and bb[1] - _TOLERANCE <= cy <= bb[3] + _TOLERANCE):
-            masques.add(i)
+        return not (bb[0] - _TOLERANCE <= cx <= bb[2] + _TOLERANCE and bb[1] - _TOLERANCE <= cy <= bb[3] + _TOLERANCE)
+
+    masques: set[int] = set()
+    for (bb, _blanc), suite in groupby(range(textpage.count_chars()), key=boite):
+        mot = list(suite)
+        if bb is not None and all(dehors(i, bb) for i in mot):
+            masques.update(mot)
     return frozenset(masques)
 
 

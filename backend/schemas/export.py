@@ -34,7 +34,7 @@ class PieceZipExport(BaseModel):
     """Une pièce du ZIP, telle qu'elle y part (même plan que l'archive)."""
     dossier: str          # 01_Candidature | 02_Offre | 03_Annexes
     nom: str
-    genre: str            # coffre | complete | acheteur | memoire | annexe
+    genre: str            # coffre | complete | acheteur | cadre | memoire | annexe
     document_projet_id: Optional[str] = None   # formulaire rempli, cahier de l'acheteur : aperçu possible
 
 

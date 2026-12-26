@@ -12,7 +12,7 @@ from models.project import Project, ProjectDocument
 from services import cadre_acheteur, export_donnees, file_storage
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx, soffice_available
 from services.parties_annoncees import listes_du_memoire, parties_des_listes
-from tests.cadre_fabrique import EFFECTIF, HUMAINS, METHODE, cadre, contenu, lu
+from tests.cadre_fabrique import EFFECTIF, HUMAINS, METHODE, cadre, contenu, lu, tableur
 
 PID, MID = "proj-cadre", "memoire-cadre"
 URL = f"/api/projects/{PID}"
@@ -73,13 +73,19 @@ def test_le_word_est_le_fichier_de_l_acheteur_rempli(client, ao):
 
 
 @pytest.mark.parametrize("nom, octets, raison", [
-    ("Cadre.pdf", b"%PDF-1.4", "format"), ("Cadre.xlsx", b"PK", "format"), ("Cadre.docx", b"abime", "ouverture"),
+    ("Cadre.pdf", b"%PDF-1.4", "format"), ("Cadre.docx", b"abime", "ouverture"),
     ("Cadre.docx", cadre("Moyens humains et matériels", [("",)]), "titres"),
-], ids=["pdf", "xlsx", "abîmé", "autres titres"])
+], ids=["pdf", "abîmé", "autres titres"])
 def test_un_cadre_que_synorix_ne_remplit_pas_se_dit_et_le_memoire_part_quand_meme(client, ao, nom, octets, raison):
     ao(nom, octets)
     assert etat(client) == {"document": nom, "rempli": False, "raison": raison}
     assert EFFECTIF in "\n".join(p.text for p in Document(io.BytesIO(word(client))).paragraphs)
+
+
+def test_un_cadre_en_tableur_se_remet_a_cote_du_memoire(client, ao):
+    """Sa ligne est dans la liste des pièces (`tests/test_cadre_tableur.py`) : le mémoire, lui, garde sa mise en page."""
+    ao("Cadre.xlsx", tableur())
+    assert etat(client) is None and not dans_le_cadre(word(client))
 
 
 def test_entre_un_word_et_un_pdf_le_word(client, ao):

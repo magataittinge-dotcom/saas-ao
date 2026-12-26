@@ -9,6 +9,7 @@ from itertools import islice
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE
+from services.corps_metier import nomme_un_ouvrage
 from services.document_tagger import _normalize_lot_num, d_un_seul_lot, rattache_au_lot
 from services.lots_cites import lots_cites
 from services.sans_accents import sans_accents
@@ -20,10 +21,20 @@ _MOIS["juil"] = 7
 _JOUR = (r"(?:(20\d{2})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|"          # un tableur : « 2027-03-01 00:00:00 »
          r"(?:(?:lun|mar|mer|jeu|ven|sam|dim)[a-zé]{0,5}\.?\s+)?"
          r"(\d{1,2})(?:er)?(?:[/.-](\d{1,2})[/.-]|\s+(jan|f[ée]v|mar|avr|mai|juin|juil|jul|ao[uû]|sep|oct|nov|d[ée]c)[a-zé]{0,7}\.?\s+)(20\d{2}|\d{2})(?!\d))")
-_DEBUT_FIN = re.compile(rf"(?<![\d/.-]){_JOUR}(?:\s+(?:au\s+|-\s*)?|\s*-\s*){_JOUR}", re.I)
+# Deux cases qui se touchent : « Mar 23/03/27Mar 30/03/27 ».
+_DEBUT_FIN = re.compile(rf"(?<![\d/.-]){_JOUR}(?:\s+(?:au\s+|-\s*)?|\s*-\s*|(?=(?:lun|mar|mer|jeu|ven|sam|dim)[a-zé.]*\s+\d)){_JOUR}", re.I)
 _APRES = re.compile(r"\s*(?:\d+(?:[.,]\d+)?\s?(?:jours?|jrs?|j|semaines?|sem\.?|s|mois|m)(?:\s?\?)?)?(?:\s+du)?$", re.I)         # la durée, « du »
 # Devant le nom : l'en-tête du tableau, les tâches dont dépend la précédente (« 3FD+2 jours »), le numéro de la ligne (« 4 », « 1.2.3 »).
 _DEVANT = re.compile(r"\s*(?:.*\bd[ée]but\s+fin\b(?:\s+pr[ée]d\w*)?\s+)?(?:\d{1,3}(?:\.\d{1,3}){0,4}(?:\s?(?:FD|DD|FF|DF)(?:\s?[+-]\s?\d{1,3}\s?(?:jours?|j|semaines?|sem))?)?[.;,]?\s+)*", re.I)
+_NUMERO = re.compile(r"\s*\d{1,3}(?:\.\d{1,3}){0,4}[.;,]?\s+(?!(?:jours?|jrs?|j|semaines?|sem|s|mois|m)\b)[^\W\d]", re.I)    # « 6 Préparation de chantier »
+_REPLI = 3                                        # lignes d'une case trop étroite pour son nom
+_MOT = re.compile(r"[^\W\d_]{2,}")
+# « Jan 27 Fév 27 Mar 27 » n'est pas une tâche.
+_FRISE = re.compile(r"janv?(?:ier)?|f[ée]vr?(?:ier)?|mars?|avr(?:il)?|mai|juin?|jui?l(?:let)?|ao[uû]t?|sept?(?:embre)?|oct(?:obre)?|nov(?:embre)?|d[ée]c(?:embre)?", re.I)
+# Ce qui vient avant le chantier : ses travaux ne commencent pas à l'étude de l'acheteur.
+_AVANT_MARCHE = re.compile(r"\bconsultation(?! des (?:concession|riverain|usager))|\banalyse (?:des offres|et notif)|\bnotification d(?:u|es) march|\battribution"
+                           r"|\b(?:remise|réception|ouverture) des offres|\bappel d.offres", re.I)
+_SIENNES_MAX = 6                                  # lignes des ouvrages du lot dites à l'écran ; au-delà, c'est tout le chantier
 _NOM_MAX = 400                                    # caractères, jusqu'aux dates
 _LIGNES, _DUREE_MAX, _DATES_DE_SUITE = 1_000, 3_650, 2      # tâches lues dans une pièce ; jours entre le début et la fin d'une seule ; au-delà : une frise
 
@@ -45,6 +56,18 @@ def _date(aaaa: Optional[str], mm: Optional[str], jj: Optional[str], jour: Optio
         return None
 
 
+def _debut_du_nom(devant: str) -> int:
+    """Où commence le nom écrit avant les dates : sa dernière ligne, ou celle qui porte le numéro de la tâche quand la case l'a replié."""
+    debut = fin = max(devant.rfind("\n"), devant.rfind("\r")) + 1
+    for _ in range(_REPLI):
+        if _NUMERO.match(devant, debut):
+            return debut
+        if not debut:
+            break
+        debut = max(devant.rfind("\n", 0, debut - 1), devant.rfind("\r", 0, debut - 1)) + 1
+    return fin
+
+
 def taches(texte: str) -> Iterator[Tache]:
     """Chaque ligne « nom, durée, début, fin » du tableau, dans son ordre. Des dates qui se suivent sans rien entre elles sont la frise du haut."""
     suites: list[list[re.Match]] = []
@@ -59,11 +82,16 @@ def taches(texte: str) -> Iterator[Tache]:
         fin_precedente = suite[-1].end()
         devant = texte[place:m.start()].rstrip()
         devant = devant[:_APRES.search(devant, max(0, len(devant) - 24)).start()]
-        ligne = max(devant.rfind("\n"), devant.rfind("\r")) + 1
-        ligne = _DEVANT.match(devant + " ", ligne).end()
+        ligne = _DEVANT.match(devant + " ", _debut_du_nom(devant)).end()
         nom, debut, fin = " ".join(devant[ligne:].split()), _date(*m.groups()[:7]), _date(*m.groups()[7:])
-        if nom and debut and fin and len(suite) <= _DATES_DE_SUITE and 0 <= (fin - debut).days <= _DUREE_MAX:
+        if any(not _FRISE.fullmatch(mot) for mot in _MOT.findall(nom)) and debut and fin and len(suite) <= _DATES_DE_SUITE and 0 <= (fin - debut).days <= _DUREE_MAX:
             yield Tache(nom, debut, fin, " ".join(texte[place + ligne:m.end()].split()))
+
+
+def _du_chantier(lues: list[Tache]) -> list[Tache]:
+    """Sans les études, la consultation et l'analyse des offres, que l'acheteur met en tête de son planning : ses travaux commencent après."""
+    marche = max((t.fin for t in lues if _AVANT_MARCHE.search(t.nom)), default=None)
+    return [t for t in lues if marche is None or t.debut >= marche] or lues
 
 
 def _du_lot(lues: list[Tache], lot: Optional[str], lots_du_rc: Collection[str]) -> list[Tache]:
@@ -93,7 +121,16 @@ def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
     return phases if all(p["debut_semaine"] + p["duree_semaines"] <= GANTT_DUREE_MAX for p in phases) else []
 
 
-def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collection[str] = ()) -> Optional[dict]:
+def _de_ses_ouvrages(lues: list[Tache], nom_du_lot: Optional[str]) -> list[dict]:
+    """Quand aucune ligne ne nomme le lot : celles qui nomment un de ses ouvrages."""
+    est_a_lui = nomme_un_ouvrage(nom_du_lot)
+    siennes = [t for t in lues if est_a_lui(t.nom)]
+    if len(siennes) > _SIENNES_MAX:
+        return []
+    return [{"nom": abreger(t.nom, 200), "debut": t.debut.isoformat(), "fin": t.fin.isoformat()} for t in siennes]
+
+
+def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collection[str] = (), nom_du_lot: Optional[str] = None) -> Optional[dict]:
     """Les dates du lot dans ces plannings (ceux qui le concernent), à défaut celles de tous les travaux, et les phases de ses travaux.
     `debut` est nul quand aucune ne s'y lit, et le résultat None sans planning lu."""
     muet = None
@@ -102,13 +139,14 @@ def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collectio
             texte = piece.extracted_text
             if texte is None or texte.startswith(TEXTE_PROVISOIRE):
                 continue
-            lues = list(taches(texte))
+            lues = _du_chantier(list(taches(texte)))
             if retenues := _du_lot(lues, lot, lots_du_rc) if exact else lues:
                 debut, fin = min(t.debut for t in retenues), max(t.fin for t in retenues)
                 du_lot = exact or bool(lot) and d_un_seul_lot(piece.related_lots) and piece.related_lots != ["info"]
                 return {"debut": debut.isoformat(), "fin": fin.isoformat(), "semaines": -(-((fin - debut).days + 1) // 7),
                         "du_lot": du_lot, "phases": _phases(lues, retenues) if du_lot else [],
+                        "taches": [] if du_lot else _de_ses_ouvrages(lues, nom_du_lot),
                         "source": {"document": piece.file_name, "page": None, "excerpt": retenues[0].texte}}
-            muet = muet or {"debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [],
+            muet = muet or {"debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [], "taches": [],
                             "source": {"document": piece.file_name, "page": None, "excerpt": None}}
     return muet

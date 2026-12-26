@@ -181,3 +181,13 @@ def test_un_reglement_piege_n_arrete_pas_le_serveur(ligne):
     noms((ligne + "\n") * 499)
     collect_lot_excerpts({"RC.pdf": (ligne + "\n") * 499})
     assert time.perf_counter() - depart < 5
+
+
+def test_les_codes_cpv_ranges_sous_chaque_lot_ne_coupent_pas_le_tableau():
+    """Une ligne par code sous le nom du lot : seul le premier lot restait."""
+    tableau = ("Lot Désignation Code CPV\n01 Ventilation\n45331000-6 : Travaux d'installation de chauffage\n45331210-1 : Travaux de ventilation\n"
+               "02 Mobilier de laboratoire\n39180000-7 : Mobilier de laboratoire\n03 Courants forts et faibles\n45311000-0 : Travaux de câblage\n")
+    assert noms(tableau) == ["Lot 01 — Ventilation", "Lot 02 — Mobilier de laboratoire", "Lot 03 — Courants forts et faibles"]
+    # le code entre le numéro et le nom
+    assert noms("Lot 1\n45331210-1 : Travaux de ventilation\nCHAUFFAGE\nLot 2\n45261000-4 : Travaux de couverture\nTOITURE\n") == [
+        "Lot 1 — CHAUFFAGE", "Lot 2 — TOITURE"]

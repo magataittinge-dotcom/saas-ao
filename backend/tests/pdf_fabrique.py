@@ -151,6 +151,29 @@ def pdf_texte_masque(visible: str, masque: str) -> bytes:
             pdf.close()
 
 
+def pdf_case_etroite(texte: str, rogne: float, suite: str = "") -> bytes:
+    """Une page : la case d'un tableau, détourée ``rogne`` points avant la fin de son ``texte``, et une ``suite`` tout à fait dehors."""
+    with VERROU_PDFIUM:
+        pdf = pdfium.PdfDocument.new()
+        try:
+            police = pdfium_c.FPDFText_LoadStandardFont(pdf, b"Helvetica")
+            page = pdf.new_page(*A4)
+            objet = _objet_texte(pdf, police, texte, 72, 742)
+            bords = [ctypes.c_float() for _ in range(4)]
+            pdfium_c.FPDFPageObj_GetBounds(objet, *bords)
+            pdfium_c.FPDFPage_InsertObject(page, objet)
+            if suite:
+                pdfium_c.FPDFPage_InsertObject(page, _objet_texte(pdf, police, suite, bords[2].value + 60, 742))
+            page.gen_content()
+            detourage = pdfium_c.FPDF_CreateClipPath(0, A4[1] / 2, bords[2].value - rogne, A4[1])
+            pdfium_c.FPDFPage_InsertClipPath(page, detourage)
+            pdfium_c.FPDF_DestroyClipPath(detourage)
+            page.close()
+            return _enregistrer(pdf)
+        finally:
+            pdf.close()
+
+
 def pdf_avec_annotation(texte_page: str, texte_annotation: Optional[str] = None,
                         lien: bool = False) -> bytes:
     """Une page de texte, avec un lien et/ou une annotation (tampon) qui porte

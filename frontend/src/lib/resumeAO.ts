@@ -9,7 +9,7 @@ import { sourceAdditif } from '@/lib/additifs'
 import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { usageIA, type ChampUsageIA } from '@/lib/usageIA'
 import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
-import { dateLongue, joursDeVisite, statutVisite } from '@/lib/carteAO'
+import { dateLongue, joursDeVisite, joursSansVisite, statutVisite } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
 import { pourcent } from '@/lib/utils'
@@ -143,7 +143,7 @@ export function pointsAVerifier(
     points.push({
       id: 'visite', libelle: 'Visite du site',
       valeur: [statutVisite(v), joursDeVisite(v) ?? (v.statut === 'obligatoire' ? 'date à planifier' : null)].filter(Boolean).join(', '),
-      precision: v.reglement && VISITE_AU_REGLEMENT[v.reglement],
+      precision: [v.reglement && VISITE_AU_REGLEMENT[v.reglement], joursSansVisite(v)].filter(Boolean).join(' ') || undefined,
       source: champs?.visite_site?.source ?? null,
     })
   }

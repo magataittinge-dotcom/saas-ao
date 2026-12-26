@@ -11,6 +11,7 @@ from services.signature_demandee import extrait_exige_signature, normaliser
 
 CAHIER = "cahier"       # le type de ces lignes dans la liste des pièces : leur nom et leur fichier disent lequel
 TYPES = ("ccap", "cctp", "ccp")
+CADRE = "cadre_reponse"
 
 _CAHIER = r"c ?c ?[at]? ?[pg]\b|cahiers? des (?:clauses|charges)\b"
 _EN_TETE = re.compile(rf"\W*(?:l[ea]s? |un |une )?(?:{_CAHIER})")
@@ -42,10 +43,10 @@ def a_signer(nom: Optional[str], extrait: Optional[str] = None) -> bool:
 
 
 def fichier_joint(ligne) -> Optional[str]:
-    """Le fichier du dossier qui part pour cette ligne de la liste : le document rempli, à défaut le cahier de l'acheteur, tel quel
-    (`services/checklist_builder.statut_sans_depot`)."""
-    tel_quel = ligne.document_type_required == CAHIER and ligne.status == "present"
-    return ligne.completed_project_doc_id or (ligne.template_project_doc_id if tel_quel else None)
+    """Le fichier du dossier qui part pour cette ligne de la liste : le document déposé ; à défaut le cahier de l'acheteur, tel quel
+    (`services/checklist_builder.statut_sans_depot`), ou son cadre de réponse, rempli à l'export (`services/cadre_tableur.py`)."""
+    sans_depot = ligne.document_type_required in (CAHIER, CADRE) and ligne.status == "present"
+    return ligne.completed_project_doc_id or (ligne.template_project_doc_id if sans_depot else None)
 
 
 def _normer(texte: Optional[str]) -> str:

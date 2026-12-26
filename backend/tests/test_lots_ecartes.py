@@ -25,6 +25,12 @@ def test_trois_fantomes_sont_comptes_avec_leur_raison_sans_appel_ia(monkeypatch)
     assert {l["id"] for l in lots} == {f"lot{i}" for i in range(1, 14)}
 
 
+def test_les_numeros_nus_d_une_trame_ne_sont_pas_comptes():
+    """Une liste de lots vierge, jointe pour le dossier des ouvrages exécutés, faisait dire « 12 autres lots cités »."""
+    lots = [_lot("lot1", "Lot 1 — Ventilation inventée", ["rc_table"]), _lot("lot2", "Lot 02", ["excel", "rc_text"]), _lot("lot3", "Lot 3", ["filename"])]
+    assert lf.finaliser_lots({"RC.pdf": "x"}, lots, 1)[2] == {"hors_liste": 1, "sans_intitule": 0}
+
+
 def test_un_lot_sans_intitule_est_compte_a_part(monkeypatch):
     monkeypatch.setattr(lf, "_call_claude", lambda *a, **k: [])   # le filet ne trouve rien
     lots_in = [_lot("lot1", "Lot 1 — Maçonnerie inventée", ["rc_table"]), _lot("lot2", "Lot 2", ["rc_table"]),

@@ -21,6 +21,15 @@ LOGICIEL = (
 DESSINE = "PLANNING PREVISIONNEL\nPréparation\nLot 1 Gros œuvre\nLot 2 Façades\nLot 3 Menuiseries\nsept. oct. nov. déc. janv.\nOPR\nRéception"
 
 
+# Des cases qui se touchent, un nom replié sur deux lignes, les études de l'acheteur en tête, aucun lot nommé.
+OUVRAGES = (
+    "N° Nom de la tâche Durée Début Fin\n1 Etudes 95 jours Lun 29/06/26Ven 06/11/26\n"
+    "2 Validation 5 jours Lun 09/11/26Ven 13/11/26 3 Consultation 26 jours Lun 16/11/26Lun 04/01/27\n4 Analyse et notification 35 jours Mar 05/01/27Lun 22/02/27\n"
+    "5 Préparation de chantier et \nvalidation\n20 jours Mar \n23/02/27\nLun \n22/03/27 6 Dépose faux plafond 5 jours Jeu 01/04/27Mer 07/04/27\n"
+    "7 Décapage des anciennes conduites5 jours Mar 23/03/27Mar 30/03/27\n8 Pose des faux plafonds 10 jours Mar 15/06/27Lun 28/06/27\n9\nEtudes\nConsultation\n"
+    "26 02 09 16 23 30\nNov 26 Déc 26 Jan 27 Fév 27 Mar 27 Avr 27 Mai 27 Jui 27 Jul 27\n")
+
+
 def _piece(texte, nom="Planning.pdf", lots=("all",)):
     return SimpleNamespace(file_name=nom, extracted_text=texte, related_lots=list(lots))
 
@@ -55,6 +64,7 @@ def test_une_date_s_ecrit_de_plusieurs_facons(ligne, attendue):
     "Lot 2 Façades 30/04/2027 01/03/2027",                                 # une fin avant le début
     "Lot 2 Façades 01/03/2027 30/04/2087",                                 # soixante ans de travaux : une faute de frappe
     "01/03/2027 30/04/2027",                                               # rien qui dise de quoi
+    "Déc 26 Jan 27 Fév 27 Mar 27 Avr 27 Mai 27",                             # celle des mois
     "Semaines 01/03/27 08/03/27 15/03/27 22/03/27 29/03/27 05/04/27",      # la frise du haut
     "Lot 2 Façades 2027-03-01-12 2027-04-30-12",                           # des références
 ])
@@ -65,8 +75,39 @@ def test_ce_qui_n_est_pas_une_tache_ne_donne_pas_de_dates(ligne):
 def test_les_dates_du_lot_avec_la_ligne_qui_les_dit():
     lu = pour_le_lot([_piece(LOGICIEL)], "lot2", ["lot1", "lot2"])
     assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "semaines": 6, "du_lot": True,
-                  "phases": [{"nom": "LOT 02 - SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "source": {
+                  "phases": [{"nom": "LOT 02 - SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "taches": [], "source": {
         "document": "Planning.pdf", "page": None, "excerpt": "LOT 02 - SERRURERIE 30 jours Lun 10/05/27 Ven 18/06/27"}}
+
+
+def test_des_cases_qui_se_touchent_et_un_nom_replie_se_lisent():
+    """Vu sur un vrai dossier : trois tâches lues sur trente, et la fin des travaux annoncée deux mois trop tôt."""
+    assert [(t.nom, t.debut, t.fin) for t in taches(OUVRAGES)] == [
+        ("Etudes", date(2026, 6, 29), date(2026, 11, 6)),
+        ("Validation", date(2026, 11, 9), date(2026, 11, 13)),
+        ("Consultation", date(2026, 11, 16), date(2027, 1, 4)),
+        ("Analyse et notification", date(2027, 1, 5), date(2027, 2, 22)),
+        ("Préparation de chantier et validation", date(2027, 2, 23), date(2027, 3, 22)),
+        ("Dépose faux plafond", date(2027, 4, 1), date(2027, 4, 7)),
+        ("Décapage des anciennes conduites", date(2027, 3, 23), date(2027, 3, 30)),
+        ("Pose des faux plafonds", date(2027, 6, 15), date(2027, 6, 28)),
+    ]
+
+
+def test_le_chantier_commence_apres_la_consultation():
+    lu = pour_le_lot([_piece(OUVRAGES)], "lot4", ["lot1", "lot4"])
+    assert (lu["debut"], lu["fin"], lu["semaines"]) == ("2027-02-23", "2027-06-28", 18)
+    seule = pour_le_lot([_piece("Consultation 16/11/26 04/01/27\nAnalyse des offres 05/01/27 22/01/27")], "lot4")
+    assert (seule["debut"], seule["fin"]) == ("2026-11-16", "2027-01-22")                    # rien d'autre au planning : il se dit tel quel
+    assert pour_le_lot([_piece("Travaux 01/03/27 30/04/27\nConsultation des concessionnaires 01/03/27 12/03/27\nPose 15/03/27 30/04/27")], "lot4")["debut"] == "2027-03-01"
+
+
+def test_les_lignes_qui_nomment_un_ouvrage_du_lot():
+    def lignes(nom, texte=OUVRAGES, lot="lot4"):
+        return [t["nom"] for t in pour_le_lot([_piece(texte)], lot, ["lot1", "lot4"], nom)["taches"]]
+    assert lignes("Menuiserie - Faux plafond") == ["Dépose faux plafond", "Pose des faux plafonds"]
+    assert lignes("Ventilation") == lignes("Plafond tendu") == lignes(None) == lignes("Lot 4") == []
+    assert lignes("Voirie", LOGICIEL, "lot1") == []                                            # une ligne nomme le lot : ses dates suffisent
+    assert lignes("Pose", "\n".join(f"Pose {i} 01/03/27 12/03/27" for i in range(7))) == []     # tout le chantier
 
 
 def test_un_lot_sur_plusieurs_lignes_va_de_la_premiere_a_la_derniere():
@@ -118,7 +159,7 @@ def test_des_phases_que_le_planning_du_memoire_accepte():
 
 def test_un_planning_dessine_est_dit_sans_date():
     assert pour_le_lot([_piece(DESSINE), _piece("", nom="Scan.pdf")], "lot2") == {
-        "debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [], "source": {"document": "Planning.pdf", "page": None, "excerpt": None}}
+        "debut": None, "fin": None, "semaines": None, "du_lot": False, "phases": [], "taches": [], "source": {"document": "Planning.pdf", "page": None, "excerpt": None}}
 
 
 def test_celui_qui_nomme_le_lot_passe_avant_ceux_qui_ne_disent_que_l_ensemble():
@@ -135,7 +176,8 @@ def test_sans_planning_ou_pas_encore_lu_rien_n_est_dit():
 @pytest.mark.parametrize("hostile", [
     "1 " * 200_000, "02/09/24" + " " * 400_000 + "x", ("02/09/24" + " " * 50) * 8_000, "Lun " * 100_000, "Lot 2 01/03/27 30/04/27 " * 20_000,
     "début fin " * 40_000 + "01/03/27 30/04/27", "1.2.3.4 " * 50_000 + "01/03/27 30/04/27", "2027-03-01 00:00 " * 25_000,
-], ids=["chiffres", "blancs", "dates seules", "jours", "tâches", "en-têtes", "numéros", "tableur"])
+    "Lun 01/03/27Ven 02/04/27" * 20_000, "1 a\n" * 100_000 + "01/03/27 30/04/27",
+], ids=["chiffres", "blancs", "dates seules", "jours", "tâches", "en-têtes", "numéros", "tableur", "collées", "lignes"])
 def test_un_texte_pieges_ne_fige_rien(hostile):
     depart = time.perf_counter()
     pour_le_lot([_piece(hostile)], "lot2")
@@ -163,6 +205,8 @@ def _lu(client, pid):
 def test_l_ecran_recoit_les_dates_du_lot_ouvert(client, db_session, test_org):
     pid = _ao(db_session, test_org.id, ("RC.pdf", "rc", "Lot 2 du 01/01/27 au 31/12/27", ["all"], False), ("Planning.pdf", "planning", LOGICIEL, ["all"], False))
     assert (_lu(client, pid)["debut"], _lu(client, pid)["fin"]) == ("2027-05-10", "2027-06-18")
+    pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", "Pose de la serrurerie 01/03/27 12/03/27", ["all"], False), pid="proj-ouvrages")
+    assert _lu(client, pid)["taches"] == [{"nom": "Pose de la serrurerie", "debut": "2027-03-01", "fin": "2027-03-12"}]
 
 
 def test_seuls_les_plannings_de_l_acheteur_pour_ce_lot_comptent(client, db_session, test_org):

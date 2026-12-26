@@ -87,6 +87,10 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(proposee({ date: deux[0], jours: deux, periode: true }), 'Obligatoire, du jeudi 11 juillet au jeudi 18 juillet 2024')
   assert.equal(proposee({ date: '2024-07-01', jours: [1, 2, 3, 4, 5].map((j) => `2024-07-0${j}`) }), 'Obligatoire, 5 jours proposés, du lundi 1er juillet au vendredi 5 juillet 2024')
   assert.equal(proposee({ date: null }), 'Obligatoire, date à planifier')
+  // les jours sans visite que le règlement annonce ne sont pas ceux de la visite, et aident à la planifier
+  const [ferme] = pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', date: null, sans: [['2026-12-23', '2027-01-03'], ['2027-01-08', '2027-01-08']] }, source: null } }, {}, [])
+  assert.deepEqual([ferme.valeur, ferme.precision],
+    ['Obligatoire, date à planifier', 'Aucune visite du mercredi 23 décembre 2026 au dimanche 3 janvier 2027, ni le vendredi 8 janvier 2027.'])
   const visites = (['facultative', 'aucune', 'non_mentionnee'] as const).map((statut) => pointsAVerifier({ visite_site: { value: { statut, date: null }, source: null } }, {}, []))
   assert.deepEqual(visites.map((v) => v.map((p) => p.valeur)), [['Facultative'], [], []], 'une visite qui n’a pas lieu n’est pas à vérifier')
   assert.equal(par.visite.precision, undefined)

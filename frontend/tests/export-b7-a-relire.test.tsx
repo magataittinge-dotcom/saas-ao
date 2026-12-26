@@ -73,6 +73,6 @@ test('l’écran Export prend les comptes de l’étape Pièces, et « Aucune pi
   assert.match(src, /\{ pieces: comptes, tableaux \} = comptesDuDossier\(detail\.checklist_items, echeance\)/)
   assert.match(src, /phraseHorsDossier\(comptes, tableaux\), phraseAVerifier\(comptes, tableaux\)/)
   assert.match(src, /detail\.pieces_zip\.every\(\(p\) => SANS_ELLE\.has\(p\.genre\)\)/)
-  assert.match(src, /SANS_ELLE = new Set\(\['memoire', 'acheteur'\]\)/)
+  assert.match(src, /SANS_ELLE = new Set\(\['memoire', 'cadre', 'acheteur'\]\)/)
   assert.match(src, /notePiece\(item\)/)
 })

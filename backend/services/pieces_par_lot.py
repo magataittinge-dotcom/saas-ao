@@ -1,5 +1,5 @@
 """L'acte d'engagement et les tableaux de prix (DPGF, BPU, DQE) se remplissent lot par lot ; le CCAP et le CCTP que le règlement demande
-avec l'offre sont ceux du dossier.
+avec l'offre sont ceux du dossier ; un cadre de réponse en tableur se remet à côté du mémoire.
 
 Le règlement les demande une fois pour tous les lots. Ici, chaque lot en a sa ligne, avec la trame que l'acheteur a remise pour ce
 lot ; un lot à plusieurs tableaux (deux bâtiments, deux sous-lots) a une ligne par tableau. Une trame que le règlement ne cite pas
@@ -7,14 +7,16 @@ est à remplir aussi. Fonctions pures, sans base : `services/checklist_builder.p
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import PurePath
 
-from services.cahiers_acheteur import CAHIER, TYPES, a_signer, types_demandes
+from services.cahiers_acheteur import CADRE, CAHIER, TYPES, a_signer, types_demandes
 from services.checklist_typology import PIECES, ChecklistLine
 from services.document_tagger import _normalize_lot_num, est_commune, get_documents_for_lot, mots_du_nom, rattache_au_lot
 from services.pieces_demandees import AU_CHOIX
+from services.sans_accents import sans_accents
 
 # Formulaire de la liste → type de la trame remise par l'acheteur (ProjectDocument.type).
 TRAMES = {
@@ -22,8 +24,9 @@ TRAMES = {
     "attestation_visite": "attestation_visite_template", "dpgf": "dpgf_template", "bpu": "bpu_template", "dqe": "dqe_template",
     "dc4": "dc4_template",
 }
-TYPES_SUIVIS = frozenset({*TRAMES.values(), *TYPES})        # une pièce de ces types change la liste
+TYPES_SUIVIS = frozenset({*TRAMES.values(), *TYPES, CADRE})        # une pièce de ces types change la liste
 _TABLEAUX = ("dpgf", "bpu", "dqe")
+_CADRE_CITE = re.compile(r"\bcadres? de (?:reponses?|memoires?)\b|\bcrt\b")
 _PAR_LOT = ("acte_engagement", *_TABLEAUX)
 _FORMATS = {".xlsx": 0, ".xlsm": 0, ".xls": 0, ".ods": 0, ".docx": 1, ".doc": 1, ".odt": 1, ".rtf": 1}     # du plus au moins facile à remplir
 
@@ -48,6 +51,26 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
         if type_ not in faites:
             rendues += _par_lot(type_, [], trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
     return rendues
+
+
+def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, *, lots: Iterable[str], lot_ouvert: str | None,
+                    lots_du_rc: list[str]) -> list[ChecklistLine]:
+    """Les lignes, et celle de chaque cadre de réponse en tableur, juste après le mémoire (`services/cadre_tableur.py`) ; son passage est
+    celui du règlement qui le cite. Un cadre en Word est le mémoire lui-même : il n'a pas de ligne."""
+    propres = [c for c in cadres if not est_commune(c.related_lots)]
+    demandes = [(None, c) for c in cadres if est_commune(c.related_lots)]
+    for lot in sorted(set(lots) | (set() if lot_ouvert else _lots_nommes(cadres, lots_du_rc)), key=_naturel):
+        demandes += [(lot, c) for c in get_documents_for_lot(propres, lot, lots_du_rc)]
+    if not demandes:
+        return lignes
+    cite = next((e for e in exigences if _CADRE_CITE.search(sans_accents(f"{(e.piece or {}).get('nom') or ''} {e.exigence_text or ''}").lower())), None)
+    source = {"source_exigence_id": cite.id, "source_document": cite.source_document, "source_page": cite.source_page} if cite else {}
+    nombre = Counter(lot for lot, _ in demandes)
+    nouvelles = [ChecklistLine(lot, "completer", CADRE, "Cadre de réponse" if nombre[lot] == 1 else f"Cadre de réponse : {PurePath(c.file_name).stem}",
+                               cite.exigence_text if cite else "", cite.source_excerpt if cite else None, trame_id=c.id, **source)
+                 for lot, c in demandes]
+    apres = next((n for n, l in enumerate(lignes, 1) if l.canonical_type == "memoire_technique"), len(lignes))
+    return [*lignes[:apres], *nouvelles, *lignes[apres:]]
 
 
 def _cahiers(ligne: ChecklistLine, du_lot: list) -> list[ChecklistLine]:

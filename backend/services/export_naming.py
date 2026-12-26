@@ -78,13 +78,13 @@ def nom_de_la_reponse(debut: str, marche: str, lot: Optional[str], lot_id: Optio
 _NOMS_COURTS = {
     "dc1_template": "DC1", "dc2_template": "DC2", "dc4_template": "DC4", "dume": "DUME", "acte_engagement_template": "Acte d'engagement",
     "dpgf_template": "DPGF", "bpu_template": "BPU", "dqe_template": "DQE", "attestation_travaux": "Références de travaux",
-    "chiffre_affaires": "Chiffre d'affaires", "pouvoir": "Pouvoir", "qualibat_rge": "Certificats de qualification",
+    "chiffre_affaires": "Chiffre d'affaires", "bilans": "Bilans", "pouvoir": "Pouvoir", "qualibat_rge": "Certificats de qualification",
 }
 _AUTREMENT_DITS = {
     "dc1_template": ("dc1", "candidature"), "acte_engagement_template": ("ae", "attri1"), "dpgf_template": ("cdpgf", "prix", "devis"),
     "bpu_template": ("bordereau", "prix", "devis"), "dqe_template": ("quantitatif", "prix", "devis"), "kbis": ("k bis", "registre"),
     "fiscal": ("dgfip", "impot", "3666"), "rc_civile": ("rc", "civile"), "rib": ("iban", "bancaire"), "pouvoir": ("delegation", "habilitation"),
-    "attestation_travaux": ("chantier", "bonne execution"), "chiffre_affaires": ("ca", "bilan", "liasse"), "effectifs": ("personnel",),
+    "attestation_travaux": ("chantier", "bonne execution"), "chiffre_affaires": ("ca", "bilan", "liasse"), "bilans": ("liasse", "comptes"), "effectifs": ("personnel",),
     "moyens_materiels": ("moyens",), "qualibat_rge": ("rge", "qualibat", "qualif"), "cibtp": ("conges",),
     "cahier": ("cctp", "ccap", "ccp", "ccag"),
 }

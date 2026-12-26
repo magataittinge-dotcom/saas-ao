@@ -109,7 +109,7 @@ def test_un_chapitre_sans_texte_n_a_pas_besoin_de_place():
     ("Le candidat décrit ses phases.", False), ("Date de démarrage envisagée", False), ("Nom du candidat", False), ("", False),
 ])
 def test_ce_qui_se_signe_reste_a_la_fin(ligne, se_signe):
-    assert cr._se_signe(cr._cle(ligne)) is se_signe
+    assert cr.se_signe(cr.cle_de(ligne)) is se_signe
 
 
 # ── Se nommer ─────────────────────────────────────────────────────────────────────

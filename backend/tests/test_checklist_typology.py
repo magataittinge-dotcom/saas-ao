@@ -36,6 +36,7 @@ from models.project import Project
     ("Fournir l'attestation d'assurance RC professionnelle en cours de validité", "fournir", "rc_civile"),
     ("Fournir la liste des travaux exécutés sur les 5 dernières années avec attestations de bonne exécution", "fournir", "attestation_travaux"),
     ("Communiquer le chiffre d'affaires global des 3 derniers exercices clos", "fournir", "chiffre_affaires"),
+    ("Fournir les bilans des 3 dernières années", "fournir", "bilans"),
     ("Fournir une déclaration des effectifs moyens annuels et encadrement", "fournir", "effectifs"),
     ("Fournir le certificat de qualification Qualibat RGE ITE en cours de validité", "fournir", "qualibat_rge"),
     ("Fournir le pouvoir de la personne habilitée à signer les documents", "fournir", "pouvoir"),

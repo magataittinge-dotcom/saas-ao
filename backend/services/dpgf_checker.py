@@ -2,12 +2,12 @@
 
 Des faits, à leur ligne du tableur, ou sous leur désignation dans un Word : une ligne sans prix ou à 0 €, une cellule en erreur de calcul, un total affiché qui n'est pas la
 somme de ses lignes. Une ligne est à chiffrer quand elle porte une unité ou une quantité : un titre de chapitre, une note, un sous-total
-n'en ont pas. Les colonnes se repèrent par l'en-tête ; sans colonne d'unité ou de quantité et de prix reconnues, rien n'est vérifié
+n'en ont pas ; ou quand la même est chiffrée dans une autre tranche. Les colonnes se repèrent par l'en-tête ; sans colonne d'unité ou de quantité et de prix reconnues, rien n'est vérifié
 (`nb_lignes` à 0, dit dans `notes`) : jamais de devinette. Lecture bloquante : à appeler hors de la boucle d'événements."""
 import logging
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from itertools import islice, zip_longest
 from pathlib import Path
@@ -95,6 +95,15 @@ class _Onglet:
     total: Optional[float] = None
     a_un_total: bool = False                                # une colonne de montants : un total y est attendu (un bordereau n'en a pas)
     forfaits: bool = False                                  # des montants sans unité ni quantité : lus, jamais comptés
+
+
+@dataclass
+class _Rangee:
+    numero: int
+    libelle: str
+    cle: str                    # le libellé, sans accents ni numéro
+    a_chiffrer: bool = False
+    muette: bool = False        # rien d'écrit après sa désignation
 
 
 def check_dpgf(file_path: Path) -> dict:
@@ -270,6 +279,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     onglet = _Onglet(nom, word)
     sommes: Dict[int, _Sommes] = defaultdict(_Sommes)       # une par colonne de montants (bâtiments, tranches)
     sans_quantite: List[Tuple[int, str]] = []               # un prix unitaire, ni quantité ni montant
+    suite: List[_Rangee] = []
     intitule, essais = "", 0
     i += colonnes.hauteur
     if i < len(lignes) and _numerote_les_colonnes(lignes[i]):
@@ -294,7 +304,10 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
         chiffres = [u for u in unitaires if isinstance(u, float)]
         nombres = [m for m in montants if isinstance(m, float)]
         libelle = texte_des_cellules(ligne[colonnes.intitules.start:colonnes.intitules.stop])
-        libelle = abreger(libelle or next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), ""), 60)
+        libelle = libelle or next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), "")
+        rangee = _Rangee(numero, abreger(libelle, 60), re.sub(r"^(?:\d+ )+", "", norm(libelle)))
+        suite.append(rangee)
+        libelle = rangee.libelle
         a_une_unite = any(isinstance(v, str) and _nombre(v) is None and re.search(r"[^\W\d_]", v) for v in mesures)
         genre = _genre([re.sub(r"^(?:\d+ )+", "", t) for _, t in textes], a_une_unite)
         option = any(_OPTION.search(t) for _, t in textes)
@@ -315,8 +328,10 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
                 sommes[j].titre(montant or 0.0)
             onglet.forfaits = onglet.forfaits or any(chiffres + nombres)
             intitule = libelle or intitule
+            rangee.muette = all(v in (None, "") for j, v in enumerate(ligne) if j > colonnes.designation and j not in colonnes.intitules)
             continue
 
+        rangee.a_chiffrer = True
         onglet.lignes += 1
         for j, montant in additionnes.items():
             sommes[j].ligne(montant or 0.0, option)
@@ -337,6 +352,9 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
         else:
             onglet.sans_prix.append(citee)
 
+    oubliees = _oubliees(suite)
+    onglet.lignes += len(oubliees)
+    onglet.sans_prix = sorted(onglet.sans_prix + oubliees)
     if colonnes.montants and len(sans_quantite) * 2 <= onglet.prix:     # ailleurs, les montants sont remplis : ceux-là restent à calculer
         onglet.sans_montant = sorted(onglet.sans_montant + sans_quantite)
     verdicts = [sommes[j].verdict(lisible=j in colonnes.montants and colonnes.quantites, word=word) for j in sorted(sommes)]
@@ -347,6 +365,18 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     if totaux and None not in totaux and (len(totaux) == 1 or abs(totaux[-1] - sum(totaux[:-1])) <= 1.0):
         onglet.total = totaux[-1]                               # plusieurs colonnes : la dernière, si elle additionne les autres
     return onglet
+
+
+def _oubliees(suite: List[_Rangee]) -> List[Tuple[int, str]]:
+    """Les lignes laissées vides d'une trame sans unité ni quantité : même libellé et même voisine qu'une ligne chiffrée (« DOE », après
+    « Installation de chantier », dans quatre tranches sur cinq). Un titre, lui, revient aussi souvent que les lignes qu'il annonce."""
+    def voisines(k: int) -> set:
+        proches = ((rang, suite[k + rang].cle) for rang in (-1, 1) if 0 <= k + rang < len(suite))
+        return {(suite[k].cle, rang, cle) for rang, cle in proches if cle}
+    chiffrees = [k for k, r in enumerate(suite) if r.a_chiffrer and r.cle]
+    connues = {v for k in chiffrees for v in voisines(k)}
+    fois, vides = Counter(suite[k].cle for k in chiffrees), Counter(r.cle for r in suite if r.muette)
+    return [(r.numero, r.libelle) for k, r in enumerate(suite) if r.muette and vides[r.cle] < fois[r.cle] and voisines(k) & connues]
 
 
 def _numerote_les_colonnes(ligne: list) -> bool:

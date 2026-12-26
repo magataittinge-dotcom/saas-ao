@@ -251,6 +251,44 @@ def _pages_des_titres(lecteur, titres: list[_Titre]) -> list[int | None]:
     return pages
 
 
+_HAUT_DE_PAGE = 95                   # points sous le bord : un titre placé là ouvre sa page
+
+
+def pages_des_parties(pdf_bytes: bytes, titres: list[str]) -> dict[str, tuple[int, int]]:
+    """(première, dernière page) de chaque partie du mémoire, par son titre, d'après les signets de son PDF. Un titre qu'il n'a pas n'y
+    est pas ; un PDF illisible n'en a aucun."""
+    from pypdf import PdfReader
+
+    try:
+        lecteur = PdfReader(io.BytesIO(pdf_bytes))
+        signets: list[tuple[str, int, int, bool]] = []      # titre, niveau, page, il ouvre cette page
+
+        def parcourir(noeuds, niveau: int) -> None:
+            for n in noeuds:
+                if isinstance(n, list):
+                    parcourir(n, niveau + 1)
+                    continue
+                page = lecteur.get_destination_page_number(n)
+                haut = float(n.top) if n.top is not None else 0.0
+                signets.append((_normaliser(str(n.title)), niveau, page + 1, haut >= float(lecteur.pages[page].mediabox.top) - _HAUT_DE_PAGE))
+
+        parcourir(lecteur.outline, 1)
+    except Exception as exc:  # noqa: BLE001 — sans les pages, le renvoi nomme encore la partie
+        logger.warning("Pages du mémoire non lues dans son PDF (%s)", type(exc).__name__)
+        return {}
+    pages: dict[str, tuple[int, int]] = {}
+    curseur = 0
+    for titre in titres:
+        k = next((k for k in range(curseur, len(signets)) if signets[k][0] == _normaliser(titre)), None)
+        if k is None:
+            continue
+        curseur = k + 1
+        _, niveau, debut, _ = signets[k]
+        _, _, suivante, ouvre = next((s for s in signets[k + 1:] if s[1] <= niveau), ("", 0, len(lecteur.pages), False))
+        pages[titre] = (debut, max(suivante - ouvre, debut))
+    return pages
+
+
 def _finit_la_page(texte_de_la_page: str, titre: str) -> bool:
     """Le titre occupe-t-il, à lui seul, les dernières lignes de la page (au-dessus de « Page 5 / 8 ») ?"""
     lignes = [ligne for ligne in map(_serre, texte_de_la_page.splitlines()) if ligne]

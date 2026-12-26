@@ -14,6 +14,7 @@ Champ absent du CCAP → ligne omise (jamais de « non trouvé » anxiogène).
 import re
 from typing import List, Optional
 
+from models.project import TYPE_AE
 from services import additifs, penalites, prix_du_marche
 from services.critical_fields import _find_in_docs  # helper de sourcing partagé
 from services.critical_fields import textes_normalises
@@ -102,7 +103,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
     """Tableau « Trésorerie du marché » — uniquement les faits présents."""
     infos = infos_marche or {}
     paiement = infos.get("conditions_paiement") or {}
-    contrat = _phrases(docs, "ccap", "rc", "AE")
+    contrat = _phrases(docs, "ccap", "rc", TYPE_AE)
     lignes: List[dict] = []
 
     # ── Avance ────────────────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
             f"{pourcentage(avance_pct)} % du montant du marché" if avance_pct is not None else SANS_TAUX,
             "Somme versée au démarrage, avant tout travail facturé — elle se "
             "rembourse ensuite sur vos situations." + _conditions_de_l_avance(contrat),
-            additifs.source(infos, "conditions_paiement.avance_pct") or source or _find_in_docs(docs, re.compile(r"\bavance\b[^.]{0,200}?\bsuperieure?\s+a"), ("ccap", "rc", "AE"))[1],
+            additifs.source(infos, "conditions_paiement.avance_pct") or source or _find_in_docs(docs, re.compile(r"\bavance\b[^.]{0,200}?\bsuperieure?\s+a"), ("ccap", "rc", TYPE_AE))[1],
         ))
 
     # ── Délai de paiement ─────────────────────────────────────────────────────

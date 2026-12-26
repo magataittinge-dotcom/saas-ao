@@ -367,6 +367,8 @@ def test_une_piece_se_range_ou_le_reglement_la_demande(client, ao, test_org, tmp
                          linked_document_id="plans", source_exigence_id=categorie and "exigence"))
     ao.commit()
     assert _zip(client)[0] == [dossier]
+    [ligne] = client.get(f"/api/projects/{AO}/checklist").json()
+    assert ligne["avec_l_offre"] is dossier.startswith("02_Offre")      # l'écran la range du même côté
 
 
 def test_les_pieces_sont_numerotees_dans_l_ordre_du_reglement(client, ao, test_org):
