@@ -178,21 +178,43 @@ def test_sans_ponderation_chaque_critere_compte_autant():
     assert _longueur(12, _plan(60, None, 10)).mots == _longueur(12, _plan()).mots
 
 
+def _d_ordinaire(plan):
+    tailles = lr._Tailles(plan)
+    return tailles.pour(tailles.en_tout)
+
+
+def test_en_deux_pages_les_points_decident_presque_seuls():
+    """Un planning noté 20 sur 40 n'y a pas la moitié des mots de la méthodologie parce qu'il en prend quatre fois moins dans vingt pages."""
+    plan = _plan(15, 5, 20)
+    large, court = _longueur(16, plan), _longueur(4, plan)
+    assert _plus(large, "partie_c.methodologie") > 2 * _plus(large, "partie_c.delai")
+    assert _plus(court, "partie_c.delai") > 1.5 * _plus(court, "partie_c.methodologie") and _plus(court, "partie_c.effectifs") == 40
+
+
+@pytest.mark.parametrize("plan", [_plan(15, 5, 20), _plan(1, 1, 98), _plan(None, None, None)])
+def test_plus_de_place_ne_retire_de_mots_a_aucune_partie(plan):
+    tailles = lr._Tailles(plan)
+    suivis = [lr._partager(total, tailles) for total in range(0, 3 * tailles.en_tout, 50)]
+    assert all(plus[cle] >= moins[cle] - 10 for moins, plus in zip(suivis, suivis[1:]) for cle in moins)
+
+
 def test_une_partie_tres_bien_notee_ne_se_delaie_pas():
-    tailles = lr._tailles(_plan(1, 1, 98))
+    tailles = _d_ordinaire(_plan(1, 1, 98))
     assert tailles["partie_c.delai"] == 1.5 * lr._D_ORDINAIRE["partie_c.delai"]
     assert all(lr._D_ORDINAIRE.get(cle, 500) / 2 <= taille for cle, taille in tailles.items())
 
 
 def test_sans_critere_les_tailles_d_un_memoire_ordinaire():
-    assert lr._tailles([_partie("partie_b.dechets"), _partie("partie_c.ajout_3")]) == {"partie_b.dechets": 300, "partie_c.ajout_3": 500}
+    plan = [_partie("partie_b.dechets"), _partie("partie_c.ajout_3")]
+    assert _d_ordinaire(plan) == {"partie_b.dechets": 300, "partie_c.ajout_3": 500}
+    assert lr._Tailles(plan).pour(80) == pytest.approx({"partie_b.dechets": 300, "partie_c.ajout_3": 500})
 
 
 def test_au_plan_habituel_les_points_vont_aux_parties_qui_servent_le_critere():
     """Y compris quand la méthodologie, qui touche à tout, sert le même : elle n'y prend pas plus qu'une partie ordinaire."""
     dechets = ("Gestion des déchets", 30)
-    tailles = lr._tailles([_partie("partie_b.dechets", None, "", dechets), _partie("partie_c.methodologie", None, "", dechets),
-                           _partie("partie_a.historique")])
+    tailles = _d_ordinaire([_partie("partie_b.dechets", None, "", dechets), _partie("partie_c.methodologie", None, "", dechets),
+                            _partie("partie_a.historique")])
     assert tailles["partie_b.dechets"] == 1.5 * 300 and tailles["partie_c.methodologie"] < 1800 and tailles["partie_a.historique"] == 60
 
 
@@ -292,3 +314,9 @@ def test_la_longueur_ne_garde_que_la_limite_et_les_mots():
     """Passée au fil qui rédige, base fermée : rien d'autre ne s'y accroche."""
     longueur = lr.longueur_a_tenir(_limite(12), _plan(), lambda contenu: SimpleNamespace(comptees=pages_du_memoire(contenu).comptees))
     assert vars(longueur).keys() == {"limite", "mots"}
+
+
+@pytest.mark.parametrize("place", [333, 640, 1_990, 7_777])
+def test_la_place_se_trouve_a_deux_centiemes_pres(place):
+    trouvee = lr._le_plus(0, 2.5 * place, lambda mots: mots <= place)
+    assert 0 <= place - trouvee <= max(10, 0.022 * place)

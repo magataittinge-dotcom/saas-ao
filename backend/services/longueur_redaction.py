@@ -70,14 +70,20 @@ def _plan_habituel() -> list[dict]:
     return [{"partie": partie, "sous_cle": cle, "titre": titre} for partie, sections in MODELE.items() for cle, titre in sections]
 
 
-def _tailles(plan: list[dict]) -> dict[str, float]:
-    """Ce que chaque partie demande de place : pour moitié ce qu'elle prend d'ordinaire, pour moitié les points qu'elle rapporte."""
-    d_ordinaire = {cle: _D_ORDINAIRE.get(cle, _AJOUT) for cle in map(cle_entiere, plan)}
-    points = _points(plan, d_ordinaire)
-    if not points:
-        return d_ordinaire
-    d_un_point = sum(d_ordinaire.values()) / sum(points.values())
-    return {cle: min(_ECART * mots, (mots + d_un_point * points.get(cle, 0)) / 2) for cle, mots in d_ordinaire.items()}
+class _Tailles:
+    """Ce que chaque partie demande de place : pour moitié ce qu'elle prend d'ordinaire, pour moitié les points qu'elle rapporte. Plus la
+    limite est courte, plus les points l'emportent : en deux pages, tout se dit en peu de mots, et l'acheteur note."""
+
+    def __init__(self, plan: list[dict]) -> None:
+        self.d_ordinaire = {cle: _D_ORDINAIRE.get(cle, _AJOUT) for cle in map(cle_entiere, plan)}
+        self.en_tout = sum(self.d_ordinaire.values())
+        points = _points(plan, self.d_ordinaire)
+        self.notees = {cle: self.en_tout / sum(points.values()) * points.get(cle, 0) for cle in self.d_ordinaire} if points else self.d_ordinaire
+
+    def pour(self, total: float) -> dict[str, float]:
+        """Les tailles, l'une par rapport à l'autre, d'un mémoire de ``total`` mots."""
+        court = min(1, max(total, 1) / self.en_tout)
+        return {cle: min(_ECART * mots / court, mots * court / 2 + self.notees[cle] * (1 - court / 2)) for cle, mots in self.d_ordinaire.items()}
 
 
 def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]:
@@ -104,11 +110,12 @@ def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]
     return points
 
 
-def _partager(total: float, tailles: dict[str, float], ouvre: bool = True) -> dict[str, int]:
+def _partager(total: float, demandees: _Tailles, ouvre: bool = True) -> dict[str, int]:
     """``total`` mots entre le préambule et les parties, à la dizaine. ``ouvre`` : faux pour un fichier qui n'est pas le premier du mémoire,
     il n'a pas de préambule."""
     moins, plus = _PREAMBULE
     preambule = min(plus, max(moins, total / 20)) if ouvre else 0
+    tailles = demandees.pour(total)
     pour_un = (total - preambule) / sum(tailles.values())
     return {**({PREAMBULE: int(preambule) // 10 * 10} if ouvre else {}),
             **{cle: max(_MOINS, int(taille * pour_un) // 10 * 10) for cle, taille in tailles.items()}}
@@ -164,10 +171,10 @@ def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float 
 
 
 def _le_plus(bas: float, haut: float, tient: Callable[[float], bool]) -> float:
-    """Le plus grand nombre de mots qui tient, à cinquante près, de ``bas`` (admis d'office) à ``haut``."""
+    """Le plus grand nombre de mots qui tient, de ``bas`` (admis d'office) à ``haut`` : à deux centièmes près, dix mots au moins."""
     if tient(haut):
         return haut
-    while haut - bas > 50:
+    while haut - bas > max(10, haut / 50):
         milieu = (bas + haut) / 2
         bas, haut = (milieu, haut) if tient(milieu) else (bas, milieu)
     return bas
@@ -191,8 +198,8 @@ def longueur_a_tenir(limite: dict | None, plan: list[dict] | None, compter: Comp
 
 
 def _mots_a_tenir(limite: dict, plan: list[dict] | None, compter: Compter, ouvre: bool = True) -> dict[str, tuple[int, int]] | None:
-    tailles = _tailles(plan or _plan_habituel())
-    d_ordinaire = sum(tailles.values())
+    tailles = _Tailles(plan or _plan_habituel())
+    d_ordinaire = sum(tailles.pour(tailles.en_tout).values())
 
     def tient(total: float) -> bool:
         mots = _partager(total, tailles, ouvre)
@@ -206,8 +213,8 @@ def _mots_a_tenir(limite: dict, plan: list[dict] | None, compter: Compter, ouvre
 
 
 def _mots_au_large(plan: list[dict], ouvre: bool) -> dict[str, tuple[int, int]]:
-    tailles = _tailles(plan)
-    return {section: _fourchette(n) for section, n in _partager(_AU_LARGE * sum(tailles.values()), tailles, ouvre).items()}
+    tailles = _Tailles(plan)
+    return {section: _fourchette(n) for section, n in _partager(_AU_LARGE * sum(tailles.pour(tailles.en_tout).values()), tailles, ouvre).items()}
 
 
 def pour_refaire(longueur: Longueur, contenu: dict, partie: str, cle: str, compter: Compter) -> Longueur:
