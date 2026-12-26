@@ -311,7 +311,7 @@ def accorder_visite(infos: dict, docs: List) -> dict:
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs, date_questions, penalites, remise
+    from services import additifs, date_questions, penalites, remise, usage_ia
     infos = infos_marche or {}
 
     # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
@@ -374,4 +374,5 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "penalites": _field(penalites_value, penalites_source),
         "delai_execution": _field(delai_value, delai_source),
         "validite_offres": validite,
+        "usage_ia": _field(*usage_ia.du_dossier(docs)),
     }

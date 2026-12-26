@@ -41,6 +41,7 @@ import { autresLots, phraseOccupe, pourLeLot } from '@/lib/lotsSuivis'
 import type { RattachementCriteres } from '@/lib/memoireCriteres'
 import { pourcent } from '@/lib/utils'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
+import { avertirAvantRedaction } from '@/lib/usageIA'
 
 export { DocumentView }
 
@@ -190,6 +191,7 @@ export default function StepMemoire({ project }: Props) {
     retry: false,
   })
   const sourceCriteres = champsCritiques?.fields.criteres?.source ?? null
+  const usage = avertirAvantRedaction(champsCritiques?.fields.usage_ia)
   const source = useSourceChamp(project.id)
 
   const displayContent: MemoireContent | null = editedContent ?? memoire?.content_json ?? null
@@ -445,6 +447,13 @@ export default function StepMemoire({ project }: Props) {
           actionsSecondaires={
             <Bouton variante="secondaire" onClick={() => navigate(`/projects/${project.id}/plan`)}>Voir le plan</Bouton>
           }
+          message={usage && (
+            <Message ton="attention" titre={usage.valeur} action={usage.source && (
+              <Bouton variante="lien" onClick={() => source.ouvrir(usage.source!)}>Voir dans le dossier</Bouton>
+            )}>
+              {usage.precision}
+            </Message>
+          )}
           resume={<BandeResume libelle="Résumé de la rédaction" cartes={cartesPreparation(plan ?? null, techPct, versLeDossier(source.ouvrir))} />}
           panneau={source.panneau}
         >
