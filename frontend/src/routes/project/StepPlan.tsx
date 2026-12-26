@@ -31,7 +31,7 @@ import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import type { Project } from '@/types'
 import {
   ETAT_A_VERIFIER, ETAT_PRET, MAX_CHAPITRES, MAX_PARTIES, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteParties,
-  demandesEcartees, enChapitres, groupeDe, horsDuPlanDemande, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout, versLeDossier,
+  demandesEcartees, enChapitres, groupeDe, horsDuPlanDemande, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, partiesDemandees, supprimerAjout, versLeDossier,
   type CorpsPlan, type GroupePlan, type PartiePlan, type VuePlan,
 } from '@/lib/planMemoire'
 import type { ChoixLongueur } from '@/lib/longueurMemoire'
@@ -380,7 +380,10 @@ export default function StepPlan({ project }: { project: Project }) {
 
         <DemandesEcartees demandes={ecartees} onRemettre={(c) => changer(basculerRetrait(parties, c))} onVoirSource={voir} />
 
-        <LongueurPlan dossier={vue.limite_dossier} choix={longueur} parties={gardees.length} onChoisir={changerLongueur} onVoirSource={voir} />
+        <LongueurPlan
+          dossier={vue.limite_dossier} choix={longueur} parties={gardees.length} demandees={partiesDemandees(parties, vue.chapitres)}
+          onChoisir={changerLongueur} onVoirSource={voir}
+        />
 
         {fichesProposees && (
           <SectionEtape titre="Ce que vous voulez dire, partie par partie">

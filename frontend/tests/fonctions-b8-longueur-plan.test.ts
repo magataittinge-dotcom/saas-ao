@@ -84,12 +84,21 @@ test('passer outre une limite du dossier se signale ; viser moins, ou dépasser 
 })
 
 test('trop de parties pour si peu de pages : l’écran le dit avant la rédaction, avec le remède', () => {
-  assert.equal(lu(tropDeParties(25, 8) ?? ''), '25 parties pour 8 pages : moins de 100 mots chacune. Retirez celles qui comptent le moins.')
-  assert.equal(tropDeParties(25, 10)?.slice(0, 26), '25 parties pour 10 pages\u00a0:')
-  assert.equal(tropDeParties(4, 2)?.slice(0, 24), '4 parties pour 2 pages\u00a0:')
+  assert.equal(lu(tropDeParties(25, 8)?.texte ?? ''), '25 parties pour 8 pages : moins de 100 mots chacune. Retirez celles qui comptent le moins.')
+  assert.equal(tropDeParties(25, 10)?.texte.slice(0, 26), '25 parties pour 10 pages\u00a0:')
+  assert.equal(tropDeParties(4, 2)?.texte.slice(0, 24), '4 parties pour 2 pages\u00a0:')
   // assez de place, pas de limite, ou une limite que l'entreprise ne retient pas
   assert.deepEqual([tropDeParties(25, 11), tropDeParties(10, 8), tropDeParties(3, 2), tropDeParties(25, undefined), tropDeParties(25, 0)],
     [null, null, null, null, null])
+})
+
+test('l’acheteur en demande déjà trop pour ces pages : rien à retirer', () => {
+  const dit = (parties: number, demandees: number) => { const t = tropDeParties(parties, 4, demandees); return t && [lu(t.texte).split('chacune. ')[1], t.aFaire] }
+  assert.deepEqual(dit(13, 13), ['L’acheteur les demande toutes : Synorix ira à l’essentiel dans chacune.', false])
+  assert.deepEqual(dit(13, 12), ['L’acheteur en demande 12 : Synorix ira à l’essentiel dans chacune.', false])
+  // sans les autres, celles qu'il demande tiendraient
+  assert.deepEqual(dit(13, 6), ['Retirez celles qui comptent le moins.', true])
+  assert.equal(dit(6, 6), null)
 })
 
 test('le nombre tapé : celui du dossier, ou rien, le suit ; un autre est gardé avec ce que le dossier disait', () => {

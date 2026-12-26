@@ -317,6 +317,13 @@ export function demandesEcartees(parties: readonly PartiePlan[], chapitres: VueP
   return ecartees
 }
 
+/** Combien de parties gardées répondent chacune à une demande du dossier : la retirer l'écarterait (`demandesEcartees`). */
+export function partiesDemandees(parties: readonly PartiePlan[], chapitres: VuePlan['chapitres']): number {
+  const ecartees = (sans?: PartiePlan) => demandesEcartees(parties.map((p) => (p === sans ? { ...p, retiree: true } : p)), chapitres).length
+  const deja = ecartees()
+  return parties.filter((p) => !p.retiree && ecartees(p) > deja).length
+}
+
 /** Les états de la bande de résumé (voir components/etape/BandeResume) : constantes, pour ne pas répéter l'identifiant technique. */
 export const ETAT_PRET = 'pret' as const
 export const ETAT_A_VERIFIER = 'a-verifier' as const

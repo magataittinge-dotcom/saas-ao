@@ -95,10 +95,16 @@ export function direLongueur(dossier: LimitePages | null, choix: ChoixLongueur |
 /** Ce que tient une page du Word, titres et dessins compris ; la page de garde et le sommaire en prennent deux. */
 const MOTS_PAR_PAGE = 300
 
-/** Trop de parties pour si peu de pages : à savoir avant de rédiger. */
-export function tropDeParties(parties: number, pages: number | undefined): string | null {
-  if (!pages || Math.max(1, pages - 2) * MOTS_PAR_PAGE >= parties * SEUIL_SECTION_BREVE) return null
-  return `${parties} parties pour ${nbPages(pages)}\u00a0: moins de ${SEUIL_SECTION_BREVE} mots chacune. Retirez celles qui comptent le moins.`
+const tropCourt = (parties: number, pages: number): boolean => Math.max(1, pages - 2) * MOTS_PAR_PAGE < parties * SEUIL_SECTION_BREVE
+
+/** Trop de parties pour si peu de pages : à savoir avant de rédiger. `demandees` : combien l'acheteur en demande ; s'il en demande déjà trop
+ *  pour ces pages, il n'y a rien à retirer (`aFaire`). */
+export function tropDeParties(parties: number, pages: number | undefined, demandees = 0): { texte: string; aFaire: boolean } | null {
+  if (!pages || !tropCourt(parties, pages)) return null
+  const aFaire = !tropCourt(demandees, pages)
+  const suite = aFaire ? 'Retirez celles qui comptent le moins.'
+    : `L’acheteur ${demandees < parties ? `en demande ${demandees}` : 'les demande toutes'}\u00a0: Synorix ira à l’essentiel dans chacune.`
+  return { texte: `${parties} parties pour ${nbPages(pages)}\u00a0: moins de ${SEUIL_SECTION_BREVE} mots chacune. ${suite}`, aFaire }
 }
 
 /** Une partie brève ne s'étoffe que s'il reste de la place : sans limite de pages, ou avec un quart de ce qu'elle admet. */
