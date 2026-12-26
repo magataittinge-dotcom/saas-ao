@@ -20,11 +20,16 @@ from services.critical_fields import _find_in_docs  # helper de sourcing partag�
 from services.critical_fields import textes_normalises
 from services.penalites import pourcentage
 
-_AVANCE_CTX = re.compile(r'avance[^.]{0,150}?(\d{1,2}(?:[.,]\d)?)\s*%', re.DOTALL)
+# Un taux, « 5 % », « cinq (5) % », « 5,00 % » ; celui d'une PME se dit à part (`_taux_d_une_pme`).
+_PME = r"\b(?:pme|petites?\s+(?:et|ou)\s+moyennes?)\b"
+_TAUX = r"(?<![\d.,])(\d{1,2}(?:[.,]\d{1,2})?)\s*\)?\s*%"
+_PAS_D_UNE_PME = rf"(?!(?:\s+du\s+(?:marche|montant))?\s*(?:pour|si|lorsque)\b[^.;%]{{0,120}}?{_PME})"
+# Ni « le remboursement de l'avance s'impute quand le montant atteint 60 % », ni « l'avance est portée à 30 % » d'une PME.
+_AVANCE_CTX = re.compile(r"avance\b(?:(?!rembours|atteint|impute|precompt|\bportee? a|\bplafon)(?:[^.]|(?<=\d)\.(?=\d))){0,150}?" + _TAUX + _PAS_D_UNE_PME)
 _DELAI_PAIEMENT_CTX = re.compile(
     r'delai\s+(?:global\s+)?de\s+paiement[^.]{0,80}?(\d{1,3})\s*jours', re.DOTALL,
 )
-_RG_CTX = re.compile(r'retenue\s+de\s+garantie[^.]{0,120}?(\d{1,2}(?:[.,]\d)?)\s*%', re.DOTALL)
+_RG_CTX = re.compile(r"retenue\s+de\s+garantie[^.]{0,120}?" + _TAUX + _PAS_D_UNE_PME)
 _CAUTION_CTX = re.compile(
     r'(?:remplac\w+[^.]{0,80}?)?(?:garantie\s+a\s+premiere\s+demande|caution)', re.DOTALL,
 )
@@ -32,6 +37,10 @@ _CAUTION_CTX = re.compile(
 # Le contrat retient une garantie sans en écrire le taux (« Le titulaire est débiteur de la retenue de garantie objet des articles… »).
 _RG_SANS_TAUX = re.compile(r"\b(?:debiteur|redevable) de la retenue de garantie|"
                            r"\bune retenue de garantie (?:est|sera) (?:prelevee|constituee|appliquee|operee|pratiquee|effectuee)")
+# « Il est porté à 30 % lorsque le titulaire est une PME », « pour une petite et moyenne entreprise, ce taux est de 3 % »
+_TAUX_PME = re.compile(rf"{_PME}[^.%]{{0,60}}?\b(?:taux|avance|retenue) (?:est |sera )?(?:de |fixee? a |portee? a |ramenee? a |reduite? a ){_TAUX}"
+                       rf"|{_TAUX}(?:(?!\bhors\b|\bautres\b|\bsauf\b)[^.;%]){{0,170}}?{_PME}")
+_AVANCE_OU_RETENUE = re.compile(r"\bavances?\b|\bretenues? de garantie\b")
 # L'acheteur peut refuser la caution, jamais la garantie à première demande (code de la commande publique, R2191-36).
 _CAUTION_REFUSEE = re.compile(r"retenue de garantie[^.]{0,80}\bne (?:peut|pourra)[^.]{0,40}\bque par une garantie a premiere demande|"
                               r"\bpas accepte de caution|\bretenue de garantie[^.]{0,200}\bcaution[^.]{0,40}\b(?:n.est|ne sera) pas (?:autorise|accepte|admis)")
@@ -44,6 +53,24 @@ _POINT_D_UN_CHIFFRE = re.compile(r"(?<=\d)\.(?=\d{3}\b)|(?<=\b[rldx])\. ?(?=\d)"
 
 def _phrases(docs: List, *pieces: str) -> list[str]:
     return [_POINT_D_UN_CHIFFRE.sub("", " ".join(norm.split())) for _, _, norm in textes_normalises(docs, pieces)]
+
+
+def _taux_d_une_pme(textes: list[str], sujet: str) -> Optional[str]:
+    """Le taux que le contrat réserve aux petites et moyennes entreprises, pour l'« avance » ou la « retenue » : la dernière nommée avant lui."""
+    for texte in textes:
+        for m in _TAUX_PME.finditer(texte):
+            nommees = _AVANCE_OU_RETENUE.findall(texte, max(0, m.start() - 900), m.end())
+            if nommees and nommees[-1].startswith(sujet):
+                return m[1] or m[2]
+    return None
+
+
+def _dire_le_taux(taux: object, de_quoi: str, pme: Optional[str]) -> str:
+    """« 5 % du montant du marché, 30 % pour une PME »."""
+    if taux is None:
+        return f"{pourcentage(pme)} % {de_quoi} pour une PME" if pme else SANS_TAUX
+    dit = f"{pourcentage(taux)} % {de_quoi}"
+    return dit if pme is None or pourcentage(pme) == pourcentage(taux) else f"{dit}, {pourcentage(pme)} % pour une PME"
 
 
 def _conditions_de_l_avance(textes: list[str]) -> str:
@@ -108,13 +135,14 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
 
     # ── Avance ────────────────────────────────────────────────────────────────
     avance_pct = paiement.get("avance_pct")
+    pme = _taux_d_une_pme(contrat, "avance")
     m, source = _find_in_docs(docs, _AVANCE_CTX, ("ccap", "rc"))
-    if avance_pct is None and m:
-        avance_pct = m.group(1).replace(",", ".")
-    if avance_pct is not None or any(map(_AU_DESSUS.search, contrat)):
+    if m and (avance_pct is None or pme and pourcentage(avance_pct) == pourcentage(pme)):
+        avance_pct = m.group(1)
+    if avance_pct is not None or pme or any(map(_AU_DESSUS.search, contrat)):
         lignes.append(_ligne(
             "avance", "Avance",
-            f"{pourcentage(avance_pct)} % du montant du marché" if avance_pct is not None else SANS_TAUX,
+            _dire_le_taux(avance_pct, "du montant du marché", pme),
             "Somme versée au démarrage, avant tout travail facturé — elle se "
             "rembourse ensuite sur vos situations." + _conditions_de_l_avance(contrat),
             additifs.source(infos, "conditions_paiement.avance_pct") or source or _find_in_docs(docs, re.compile(r"\bavance\b[^.]{0,200}?\bsuperieure?\s+a"), ("ccap", "rc", TYPE_AE))[1],
@@ -136,10 +164,11 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
 
     # ── Retenue de garantie ───────────────────────────────────────────────────
     rg_pct = infos.get("retenue_garantie_pct")
+    pme = _taux_d_une_pme(contrat, "retenue")
     m, source = _find_in_docs(docs, _RG_CTX, ("ccap", "rc"))
-    if rg_pct is None and m:
-        rg_pct = m.group(1).replace(",", ".")
-    if rg_pct is not None or any(map(_RG_SANS_TAUX.search, contrat)):
+    if m and (rg_pct is None or pme and pourcentage(rg_pct) == pourcentage(pme)):
+        rg_pct = m.group(1)
+    if rg_pct is not None or pme or any(map(_RG_SANS_TAUX.search, contrat)):
         caution = infos.get("caution_remplacante")
         if caution is None:
             m_caution, _ = _find_in_docs(docs, _CAUTION_CTX, ("ccap",))
@@ -154,7 +183,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
             explication += ". Le code de la commande publique permet de la remplacer par une garantie à première demande."
         lignes.append(_ligne(
             "retenue_garantie", "Retenue de garantie",
-            f"{pourcentage(rg_pct)} % de chaque situation" if rg_pct is not None else SANS_TAUX,
+            _dire_le_taux(rg_pct, "de chaque situation", pme),
             explication,
             additifs.source(infos, "retenue_garantie_pct") or source or _find_in_docs(docs, re.compile(r"retenue\s+de\s+garantie"), ("ccap",))[1],
         ))
