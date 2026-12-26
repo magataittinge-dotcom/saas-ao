@@ -99,6 +99,15 @@ export function dateLongue(iso: string): string {
   return premierDuMois(`${JOURS[jour.getDay()]} ${Number(m[3])} ${MOIS[Number(m[2]) - 1]} ${m[1]}`)
 }
 
+/** « le jeudi 11 juillet 2024 » ; tous ceux que le règlement propose, l'année une fois ; « du … au … » pour une période ou plus de quatre. */
+export function joursDeVisite({ date, jours = [], periode }: Pick<VisiteLue, 'date' | 'jours' | 'periode'>): string | null {
+  if (jours.length < 2) return date ? `le ${dateLongue(date)}` : null
+  const dernier = jours[jours.length - 1]
+  const dits = jours.map((j) => (j === dernier || j.slice(0, 4) !== dernier.slice(0, 4) ? dateLongue(j) : dateLongue(j).slice(0, -5)))
+  if (periode || jours.length > 4) return `${periode ? '' : `${jours.length} jours proposés, `}du ${dits[0]} au ${dits[dits.length - 1]}`
+  return `jours proposés\u00a0: ${dits.slice(0, -1).join(', ')} ou ${dits[dits.length - 1]}`
+}
+
 /** « Le règlement indique le vendredi 20 mars 2026, 12h00. » : dit quand la date suivie en est une autre ; un additif qui l'a changée est nommé. */
 export function rappelReglement(r: EcheanceSource, infos: ProjetCarte['infos_marche']): string {
   const additif = (infos?.additifs?.date_limite_reponse ?? infos?.additifs?.heure_limite_reponse)?.source.document
@@ -173,7 +182,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
     faits.push({
       id: 'visite', libelle: 'Visite du site',
       valeur: statutVisite(visite),
-      reste: visite.date ? `le ${dateLongue(visite.date)}` : obligatoire ? 'date à planifier' : undefined,
+      reste: joursDeVisite(visite) ?? (obligatoire ? 'date à planifier' : undefined),
       action: obligatoire && !visite.date,
       source: champs?.visite_site?.source ?? null,
     })

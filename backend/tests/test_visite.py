@@ -218,6 +218,32 @@ def test_le_jour_de_la_visite(texte, attendu):
         assert "12" in texte[lu[1]:lu[2]] or "18" in texte[lu[1]:lu[2]]
 
 
+@pytest.mark.parametrize("texte, dates, periode", [
+    ("Les dates retenues pour les visites OBLIGATOIRES sont : / - Vendredi 12 février 10h30 / - Mardi 16 février 14h00", "12/02 16/02", False),
+    ("La visite est obligatoire. Elle a lieu sur rendez-vous, le mercredi 17 février ou le mercredi 24 février 2027 à 14 h.", "17/02 24/02", False),
+    ("Visite obligatoire, fixée comme suit : Mercredi 10/02/2027 et Mercredi 17/02/2027 9h00 Lot 1, 9h45 Lot 2.", "10/02 17/02", False),
+    ("Les visites auront lieu les 9, 11 et 18 février 2027 à 9h.", "09/02 11/02 18/02", False),
+    ("Les visites auront lieu le mardi 9 ou le jeudi 11 février 2027.", "09/02 11/02", False),
+    ("Les visites sont possibles du lundi 8 au vendredi 19 février 2027.", "08/02 19/02", True),
+    ("Les visites auront lieu du lundi 25 janvier 2027 au vendredi 5 février 2027.", "25/01 05/02", True),
+    ("Les visites auront lieu entre le 1er février et le 12 février.", "01/02 12/02", True),
+    ("La visite aura lieu le 12 février 2027 à 9h.", "12/02", False),
+    # une limite, un nombre, un jour qui n'existe pas
+    ("Les visites auront lieu le mardi 9 février 2027. La visite devra être faite au plus tard le 12 février 2027.", "09/02", False),
+    ("Les visites sont possibles jusqu'au vendredi 12 février 2027.", "", False),
+    ("Visite obligatoire en 2 groupes de 10 et 12 personnes le 16 février 2027.", "16/02", False),
+    ("Les visites auront lieu les 28 et 12 février 2027.", "12/02", False),
+])
+def test_tous_les_jours_proposes(texte, dates, periode):
+    lus = visite.proposes(texte.replace(" / ", "\n"), REMISE)
+    assert (" ".join(f"{j:%d/%m}" for j in lus.dates), lus.periode) == (dates, periode)
+
+
+def test_une_periode_a_cheval_sur_deux_annees():
+    lus = visite.proposes("Les visites sont possibles du 28 décembre au 8 janvier 2027.", REMISE)
+    assert lus == ((date(2026, 12, 28), date(2027, 1, 8)), True)
+
+
 def test_sans_la_remise_un_jour_sans_annee_n_est_pas_devine():
     assert [j for j, *_ in visite.jours("La visite aura lieu le vendredi 12 février.")] == []
 
@@ -297,11 +323,12 @@ def test_un_texte_pas_encore_lu_ne_dit_rien():
 
 
 @pytest.mark.parametrize("motif", ["visite ", "visite obligatoire pas ", "aucune a a visite", "visite" + " " * 200, "obligat de d du des a la l ", "\n\n visite", "1.1.1.1 visite\n",
-                                   "visite le 12 ", "visite du site .......... "])
+                                   "visite le 12 ", "visite lundi 1, 2 et 3 ", "visite du site .......... "])
 def test_un_texte_hostile_ne_fige_pas_le_serveur(motif):
     texte = motif * (300_000 // len(motif))
     debut = time.process_time()
     visite.du_dossier([_piece("RC.pdf", "rc", texte)], REMISE)
+    visite.proposes_au_reglement([_piece("RC.pdf", "rc", texte + " 12 février 2027")], REMISE)
     assert time.process_time() - debut < 5
 
 
@@ -337,6 +364,25 @@ def test_le_statut_montre(dite, rc, statut):
 ])
 def test_le_jour_montre(dite, jour):
     assert build_critical_fields({"visite_site": dite}, None, [RC])["visite_site"]["value"] == {"statut": "obligatoire", "date": jour}
+
+
+DEUX_JOURS = "Date limite de remise des offres : le 15/03/2027 à 12h00.\nLa visite est obligatoire. Elle aura lieu le vendredi 12 février ou le vendredi 19 février."
+
+
+@pytest.mark.parametrize("dite, jours", [
+    ({"date": "2027-02-12"}, ["2027-02-12", "2027-02-19"]), ({"date": "2027-02-19"}, ["2027-02-12", "2027-02-19"]), ({}, ["2027-02-12", "2027-02-19"]),
+    ({"date": "2027-02-24"}, None),                               # le règlement ne donne pas ce jour-là : le sien ne s'y ajoute pas
+])
+def test_tous_les_jours_du_reglement_se_montrent(dite, jours):
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, **dite}}
+    valeur = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", DEUX_JOURS)])["visite_site"]["value"]
+    assert (valeur["date"], valeur.get("jours")) == (jours[0] if jours else dite["date"], jours)
+
+
+def test_un_additif_qui_deplace_la_visite_n_en_laisse_qu_un_jour():
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, "date": "2027-02-19"},
+             "additifs": {"visite_site.date": {"avant": "2027-02-12", "source": {"document": "Additif.pdf", "page": 1, "excerpt": "La visite est reportée au 19 février."}}}}
+    assert build_critical_fields(infos, [], [_piece("RC.pdf", "rc", DEUX_JOURS)])["visite_site"]["value"] == {"statut": "obligatoire", "date": "2027-02-19"}
 
 
 def test_l_exigence_d_un_cahier_se_montre_avec_ce_que_dit_le_reglement():

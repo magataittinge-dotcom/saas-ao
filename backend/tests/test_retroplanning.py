@@ -7,6 +7,8 @@ Aucune date inventée : étape sans date → absente. Dates passées marquées.
 """
 from datetime import date, timedelta
 
+import pytest
+
 
 
 def _cf(remise=None, heure=None, questions=None, visite_statut=None, visite_date=None):
@@ -66,6 +68,21 @@ def test_steps_without_date_are_omitted():
     steps = build_retroplanning(_cf(remise=FUTURE))
     ids = [s["id"] for s in steps]
     assert ids == ["depot_recommande", "deadline"]
+
+
+@pytest.mark.parametrize("ecarts, periode, attendu", [
+    ([-3, 4, 9], False, 4), ([-9, -3], False, -3), ([2, 9], False, 2),          # le prochain jour ; tous passés : le dernier
+    ([-3, 9], True, 9), ([2, 9], True, 9),                                       # une période : jusqu'à son dernier jour
+])
+def test_plusieurs_jours_de_visite_au_choix(ecarts, periode, attendu):
+    from services.retroplanning import build_retroplanning
+
+    dates = [(date.today() + timedelta(days=e)).isoformat() for e in ecarts]
+    champs = _cf(remise=FUTURE, visite_statut="obligatoire", visite_date=dates[0])
+    champs["visite_site"]["value"] |= {"jours": dates, "periode": periode}
+    etape = next(s for s in build_retroplanning(champs) if s["id"] == "visite")
+    assert (etape["date"], etape["passed"]) == ((date.today() + timedelta(days=attendu)).isoformat(), attendu < 0)
+    assert (etape["label"].startswith("Dernier jour"), etape["note"] is None) == (periode, periode)
 
 
 def test_visite_facultative_not_included():

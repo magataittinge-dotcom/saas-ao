@@ -7,7 +7,7 @@
 import type { CarteResume } from '@/components/etape'
 import { sourceAdditif } from '@/lib/additifs'
 import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
-import { dateLongue, statutVisite } from '@/lib/carteAO'
+import { dateLongue, joursDeVisite, statutVisite } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
 import { pourcent } from '@/lib/utils'
@@ -131,7 +131,7 @@ export function pointsAVerifier(
   if (v?.statut === 'obligatoire' || v?.statut === 'facultative') {
     points.push({
       id: 'visite', libelle: 'Visite du site',
-      valeur: v.statut === 'obligatoire' ? (v.date ? `Obligatoire, le ${dateLongue(v.date)}` : 'Obligatoire, date à planifier') : statutVisite(v),
+      valeur: [statutVisite(v), joursDeVisite(v) ?? (v.statut === 'obligatoire' ? 'date à planifier' : null)].filter(Boolean).join(', '),
       precision: v.reglement && VISITE_AU_REGLEMENT[v.reglement],
       source: champs?.visite_site?.source ?? null,
     })

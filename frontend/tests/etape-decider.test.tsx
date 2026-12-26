@@ -79,6 +79,13 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.ok(!/3000|10 %/.test(par.penalites.valeur), 'le détail des pénalités vit dans le bloc trésorerie')
   assert.equal(par.penalites.versTresorerie, true)
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
+  const proposee = (v: Record<string, unknown>) => pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, []).find((p) => p.id === 'visite')?.valeur
+  const deux = ['2024-07-11', '2024-07-18']
+  assert.equal(proposee({ date: deux[0], jours: deux }), 'Obligatoire, jours proposés\u00a0: jeudi 11 juillet ou jeudi 18 juillet 2024')
+  assert.equal(proposee({ date: '2026-12-29', jours: ['2026-12-29', '2027-01-05', '2027-01-07'] }), 'Obligatoire, jours proposés\u00a0: mardi 29 décembre 2026, mardi 5 janvier ou jeudi 7 janvier 2027')
+  assert.equal(proposee({ date: deux[0], jours: deux, periode: true }), 'Obligatoire, du jeudi 11 juillet au jeudi 18 juillet 2024')
+  assert.equal(proposee({ date: '2024-07-01', jours: [1, 2, 3, 4, 5].map((j) => `2024-07-0${j}`) }), 'Obligatoire, 5 jours proposés, du lundi 1er juillet au vendredi 5 juillet 2024')
+  assert.equal(proposee({ date: null }), 'Obligatoire, date à planifier')
   const visites = (['facultative', 'aucune', 'non_mentionnee'] as const).map((statut) => pointsAVerifier({ visite_site: { value: { statut, date: null }, source: null } }, {}, []))
   assert.deepEqual(visites.map((v) => v.map((p) => p.valeur)), [['Facultative'], [], []], 'une visite qui n’a pas lieu n’est pas à vérifier')
   assert.equal(par.visite.precision, undefined)

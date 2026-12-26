@@ -39,8 +39,12 @@ def build_retroplanning(critical_fields: dict, today: Optional[date] = None) -> 
     # ── Visite de site — uniquement si OBLIGATOIRE et datée ──────────────────
     visite = _value("visite_site") or {}
     if visite.get("statut") == "obligatoire" and (jour := jour_de(visite)):
+        proposes = [j for d in visite.get("jours") or () if (j := jour_de({"date": d}))]
+        # Plusieurs jours au choix : le prochain, et le dernier d'une période. Le premier passé, la visite reste à faire.
+        jour = next((j for j in proposes if j >= (today or aujourdhui()) and not visite.get("periode")), max(proposes, default=jour))
         steps.append(_step(
-            "visite", "Visite de site obligatoire", jour, today=today,
+            "visite", "Dernier jour pour la visite obligatoire" if visite.get("periode") else "Visite de site obligatoire", jour, today=today,
+            note="Le règlement propose d’autres jours : voir « Visite du site »." if len(proposes) > 1 and not visite.get("periode") else None,
         ))
 
     # ── Date limite des questions ─────────────────────────────────────────────
