@@ -26,6 +26,7 @@ test('l’écran des pièces affiche ce retour sous « Actualiser »', () => {
 // ── Mission finale (10/11) : l'écran Pièces refait ──
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BandeResume } from '@/components/etape'
+import { SynorixJalonSection } from '@/routes/project/StepVerification'
 import { cartesPieces, phrasePiecesAutres } from '@/lib/resumePieces'
 
 test('Pièces : « Réunir les pièces », l’erreur de chargement dit son erreur avant l’état « pas encore lu », rien de natif', () => {
@@ -35,6 +36,12 @@ test('Pièces : « Réunir les pièces », l’erreur de chargement dit son e
   assert.ok(src.indexOf('<EtatErreur') < src.indexOf('Les pièces à réunir apparaîtront ici'), 'chargement → erreur → vide → contenu')
   assert.doesNotMatch(src, /<button\b|<input\b|<select\b|style=\{\{ (?!width)|Loader2|glass-card|Étape Mémoire|✓|⚠️/)
   assert.match(src, /À l’étape Rédiger/)
+})
+
+test('Pièces : le mémoire écrit se dit « Rédigé », la note tirée de lui renvoie toujours à l’étape Rédiger', () => {
+  const items = [{ id: 'm', document_type_required: 'memoire_technique', details: 'Mémoire technique' }, { id: 'p', document_type_required: 'planning', details: 'Planning' }] as never
+  const dit = (ecrit: boolean) => renderToStaticMarkup(<SynorixJalonSection items={items} ecrit={ecrit} onOpenSource={() => {}} />)
+  assert.deepEqual([false, true].map((e) => [dit(e).match(/À l’étape Rédiger/g)?.length, />Rédigé</.test(dit(e))]), [[2, false], [1, true]])
 })
 
 test('Pièces : « Prêtes : Aucune » (jamais « Aucun ») ; la pièce facultative se nomme, le total est celui des pièces demandées au dépôt', () => {
