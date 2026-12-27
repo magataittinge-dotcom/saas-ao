@@ -57,6 +57,13 @@ def _gardees(plan):
     ("Mesures prises pour protéger la faune", ["partie_c.mesures_environnementales"]),
     ("Méthodologie retenue pour atteindre les objectifs", ["partie_c.methodologie"]),                 # rien de plus précis après
     ("Méthodologie d'exécution des travaux pour tenir les délais", ["partie_c.methodologie", "partie_c.delai"]),
+    ("Références de chantiers de complexité équivalente", ["partie_a.references"]),
+    ("Références de complexité équivalente", ["partie_a.references"]),
+    # « qualité » de la réponse : la note, pas le contrôle des ouvrages
+    ("Qualité et pertinence de la méthodologie", ["partie_c.methodologie"]),
+    ("Qualité des moyens matériels", ["partie_c.materiels"]),
+    ("Qualité des ouvrages", ["partie_b.qualite_ouvrages"]),
+    ("Qualité et sécurité", ["partie_b.qualite_ouvrages", "partie_b.securite"]),
     ("Un dispositif de suivi connecté du chantier", []),
     ("Analyse des contraintes et difficultés du site occupé", []),
     ("Variantes", []),
@@ -287,6 +294,36 @@ def test_un_sous_critere_du_sujet_d_un_chapitre_y_garde_sa_partie():
         "Le mémoire technique comprendra :\n- les matériels et engins ;\n- la sécurité ;\n- le planning.\nArticle 7")))
     assert [t for t, _p in plan] == ["Matériels et engins", "Sécurité", "Planning"]
     assert [cle for cle, _t in plan[0][1]] == ["partie_c.materiels", "partie_a.fournisseurs"]
+
+
+def test_chaque_sujet_d_un_sous_critere_a_sa_partie():
+    """« Servi » par l'équipe, le sous-critère note aussi le matériel et les références ; « qualité » y dit la note, pas les ouvrages."""
+    criteres = _notes("Qualité et adéquation des moyens humains et matériels dédiés, références de complexité équivalente",
+                      "Qualité et pertinence de la méthodologie", "Méthodologie pour respecter le planning prévisionnel")
+    demande = "Le mémoire technique comprendra :\n- l'organisation de l'équipe ;\n- la méthodologie ;\n- l'environnement.\nArticle 7"
+    cles = [cle for _t, parties in _gardees(pc.proposer(criteres, _listes(demande))) for cle, _titre in parties]
+    assert {"partie_c.effectifs", "partie_c.materiels", "partie_a.references", "partie_c.delai"} <= set(cles)
+    assert "partie_b.qualite_ouvrages" not in cles
+
+
+def test_deux_sujets_jumeaux_d_un_sous_critere_n_ont_qu_une_partie():
+    demande = "Le mémoire technique comprendra :\n- l'organisation de l'équipe ;\n- la méthodologie ;\n- le planning.\nArticle 7"
+    cles = [cle for _t, parties in _gardees(pc.proposer(_notes("Méthodologie, nuisances et environnement"), _listes(demande)))
+            for cle, _titre in parties]
+    assert "partie_b.environnement" in cles and "partie_c.mesures_environnementales" not in cles
+
+
+def test_un_sujet_que_dit_deja_le_titre_d_une_partie_n_en_recoit_pas_une_autre():
+    canevas = "1. Dispositif retenu\n1.1 Moyens humains et matériels\n1.2 Références\n2. La méthodologie\n3. L'environnement\n"
+    liste = [{**l, "cadre": False, "memoire": True} for l in _listes(canevas, cadre=True)]
+    cles = [cle for _t, parties in _gardees(pc.proposer(_notes("Moyens humains et matériels, références"), liste)) for cle, _titre in parties]
+    assert "partie_c.effectifs" in cles and "partie_c.materiels" not in cles
+
+
+def test_un_cadre_impose_garde_ses_seules_cases():
+    criteres = _notes("Moyens humains et matériels, références équivalentes")
+    cadre = _listes("1. Moyens humains\n2. Méthodologie\n3. Planning\n", cadre=True)
+    assert "partie_a.references" not in [cle for _t, parties in _gardees(pc.proposer(criteres, cadre)) for cle, _titre in parties]
 
 
 def test_un_cadre_impose_ne_recoit_pas_de_chapitre_de_plus():

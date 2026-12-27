@@ -31,8 +31,11 @@ def _sujet(mots: str, principale: str, gardees: str = "", jumelles: str = "", pr
 _EQUIPE = "partie_a.organigramme partie_a.roles_missions partie_c.effectifs"
 _MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techniques|logistiques|apportes|prevus? pour))"
 
-_SUJETS = (
-    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", proches="partie_a.roles_missions"),
+# « Qualité et pertinence de la méthodologie », « Qualité des moyens humains » : l'acheteur dit comment il note, pas le contrôle des ouvrages.
+_NOTEE = (r"(?:(?:,? et |, )(?:de )?(?:la |l')?(?:adequation|pertinence|coherence|clarte|precision|completude|justesse|exhaustivite)|"
+          r" d(?:es|e|u) (?:la |l'|votre |notre )?(?:methodolog|moyens|equipe|organisation|reponse|offre|memoire|planning|references|presentation|note))")
+
+_SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", proches="partie_a.roles_missions"),
     _sujet(r"\bcv\b|\bcurriculum|\bqualifications?\b|\bencadrement\b|\bconducteurs?\b|\bchefs? de\b|\bhabilitations?\b|\broles?\b|"
            r"\bcompetences?\b", "partie_a.roles_missions", proches="partie_a.organigramme"),
     _sujet(r"\beffectifs?\b|\bnombre d(?:e |')(?:personnes?|salaries|ouvriers|compagnons|intervenants)", "partie_c.effectifs"),
@@ -65,10 +68,10 @@ _SUJETS = (
     _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|"
            r"\bflore\b|\bbiodiversite\b", "partie_c.mesures_environnementales",
            jumelles="partie_b.environnement", proches="partie_b.dechets"),
-    _sujet(r"\bqualite\b(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
+    _sujet(rf"\bqualite\b(?!{_NOTEE})(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
            "partie_b.qualite_ouvrages", proches="partie_a.engagement_qualitatif"),
     _sujet(r"\bcertifications?\b|\blabels?\b|\bqualibat\b|\brge\b", "partie_a.engagement_qualitatif"),
-    _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise)))|\bexperiences?\b(?! (?:du|des|de l'))|"
+    _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise|complexite|nature|taille|meme|importance)))|\bexperiences?\b(?! (?:du|des|de l'))|"
            r"\bchantiers? (?:similaires?|comparables?|equivalents?)|\brealisations? (?:similaires?|comparables?|recentes?)|"
            r"\bliste d(?:e|es|') (?:chantiers|travaux|realisations|references)", "partie_a.references"),
     _sujet(r"\bfournisseurs?\b|\bfabricants?\b|\bfournitures?\b|\bmateriaux\b|\bproduits?\b|\bfiches? techniques?\b|\bprovenances?\b|"

@@ -156,6 +156,9 @@ def _sous_rubriques(parties: list[dict]) -> dict[str, list[dict]]:
     return gardees
 
 
+_ENUMERE = re.compile(r"[,;/+]|\bet\b")
+
+
 # ── Le rangement ──────────────────────────────────────────────────────────────
 
 @dataclass(eq=False)
@@ -284,6 +287,24 @@ class _Rangement:
                 self._remplir(chapitre)
                 if not chapitre.parties:
                     self._ajouter(chapitre, chapitre.titre, chapitre.id)
+        if not self.exact:
+            self._tous_les_sujets(criteres)
+
+    def _tous_les_sujets(self, criteres: Any) -> None:
+        """« Moyens humains et matériels, références équivalentes » : servi par l'équipe, le sous-critère note aussi le reste. « Méthodologie
+        pour respecter le planning » : servi par les mots de la méthodologie, son sujet est le délai."""
+        def traite(s: Sujet) -> bool:
+            return any(p["cle"] in (s.principale, *s.gardees, *s.jumelles) or s.principale in {d.principale for d in sujets(p["titre"])}
+                       for p in self.plan())
+
+        for _critere, nom, _poids in unites_precises(criteres):
+            dits = sujets(nom)
+            absents = [s for s in dits if not traite(s)]
+            if not _ENUMERE.search(nom):                    # « Rôle des sous-traitants » : un seul sujet, vu sous deux mots
+                absents = absents[:1] if len(absents) == len(dits) else []
+            for s in absents:
+                if not traite(s):
+                    self._garder((s.principale, *s.jumelles), _racines_precises(nom))
 
     def reste(self) -> None:
         """Les autres parties du modèle, décochées, dans le chapitre le plus proche."""
