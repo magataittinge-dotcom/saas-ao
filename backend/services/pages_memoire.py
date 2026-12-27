@@ -99,6 +99,7 @@ class Pave:
     filet: float = 0.0          # la place qu'il faut encore sous une rangée ; négative : l'interligne d'un texte, qui peut sortir de la page
     entete: bool = False        # la première rangée se répète en haut de chaque page (tableau)
     colle: bool = False         # ne quitte pas ce qui le suit (titre, « Nos engagements : »)
+    en_haut: bool = False       # commence une page
     a_part: bool = False        # seul sur une page en paysage ; la suite reprend sur une page neuve
     rappel: float = 0.0         # ce que chaque page où il se poursuit remet d'abord en haut : l'en-tête d'un tableau posé rangée par rangée
 
@@ -127,7 +128,7 @@ def paves(blocs: Iterable[Any], place: float = _LARGEUR, c: Caracteres = HABITUE
         if isinstance(bloc, md.Titre):
             taille, avant, apres = TITRES[bloc.niveau]
             lignes = lignes_du_texte(bloc.segments, taille, place, gras=True, c=c)
-            yield Pave([_ligne(taille, c=c)] * lignes, avant, apres, filet=_dessous(taille, c), colle=True)
+            yield Pave([_ligne(taille, c=c)] * lignes, avant, apres, filet=_dessous(taille, c), colle=True, en_haut=bloc.en_haut)
         elif isinstance(bloc, md.Paragraphe):
             yield replace(_texte(lignes_du_texte(bloc.segments, TEXTE_PT, place, c=c), 4, c), colle=md.annonce(bloc, la_suite))
         elif isinstance(bloc, md.Liste):
@@ -234,6 +235,8 @@ class Document:
     def ajouter(self, poses: Iterable[Pave]) -> None:
         groupe: list[Pave] = []
         for pave in poses:
+            if pave.en_haut and not (self.neuve or self.tournee):
+                self.tourner()
             groupe.append(pave)
             if pave.colle:
                 continue
@@ -251,11 +254,13 @@ class Document:
 
 
 def pages_des_chapitres(contenu: dict[str, Any], chapitres: Collection[str], **mise_en_page: Any) -> Pages:
-    """Les pages que prennent ces chapitres du plan, sans la page de garde, le sommaire ni le préambule."""
-    siens = [p for p in parties_suivies(contenu) or [] if (chapitre_de(p) or {}).get("id") in chapitres]
+    """Les pages que prennent ces chapitres du plan, sans la page de garde ni le sommaire ; avec le préambule, pour celui qui le suit."""
+    parties = [(p, (chapitre_de(p) or {}).get("id")) for p in parties_suivies(contenu) or []]
+    siens = [p for p, ident in parties if ident in chapitres]
     if not siens:
         return Pages(0, 0, 0)
-    return Pages(0, pages_du_memoire({**contenu, "preambule": "", "_plan": {"parties": siens}}, **mise_en_page, sommaire=False).corps, 0)
+    ouvre = contenu.get("preambule", "") if siens[0] is parties[0][0] else ""
+    return Pages(0, pages_du_memoire({**contenu, "preambule": ouvre, "_plan": {"parties": siens}}, **mise_en_page, sommaire=False).corps, 0)
 
 
 def part_de_page(dessin: Any, caracteres: Caracteres = HABITUELS) -> float:
@@ -299,10 +304,10 @@ def sommaire_serre(blocs: Sequence[Any], caracteres: Caracteres = HABITUELS) -> 
 
 
 def pages_du_memoire(contenu: dict[str, Any], *, carte: bool = False, visuels: Iterable[Any] = (), sommaire: bool = True,
-                     bandeau: Sequence[LigneBandeau] = (), caracteres: Caracteres = HABITUELS) -> Pages:
-    """``carte``, ``visuels``, ``sommaire``, ``caracteres`` : comme pour ``docx_exporter.build_memoire_docx``. ``bandeau`` : celui qui y tient lieu de page
+                     bandeau: Sequence[LigneBandeau] = (), caracteres: Caracteres = HABITUELS, en_haut: Collection[str] = ()) -> Pages:
+    """``carte``, ``visuels``, ``sommaire``, ``caracteres``, ``en_haut`` : comme pour ``docx_exporter.build_memoire_docx``. ``bandeau`` : celui qui y tient lieu de page
     de garde."""
-    blocs = list(derouler(contenu, carte=carte, visuels=tuple(visuels)))
+    blocs = list(derouler(contenu, carte=carte, visuels=tuple(visuels), en_haut=en_haut))
     couverture = 0 if bandeau else 1
     if not blocs:
         return Pages(0, 0, couverture)

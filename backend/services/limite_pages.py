@@ -588,6 +588,11 @@ def pour_ces_chapitres(limite: dict | None, presents: Collection[str]) -> dict |
     return _des_chapitres(siens) if siens else None
 
 
+def chapitres_limites(limite: dict | None) -> list[str]:
+    """Ceux qui ont chacun leur limite : l'export les commence en haut d'une page, pour qu'elle se vérifie d'un coup d'œil."""
+    return [c["id"] for c in (limite or {}).get("chapitres") or []]
+
+
 _FIN_DE_LIGNE = re.compile(r"[^\n]{0,60}(?!\S)")
 
 

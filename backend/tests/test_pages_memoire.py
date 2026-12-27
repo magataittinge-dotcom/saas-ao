@@ -10,11 +10,12 @@ import pytest
 from PIL import Image
 
 from services.docx_exporter import CARTE, build_memoire_docx
-from services.pages_memoire import Pages, pages_du_memoire, part_de_page
+from services.pages_memoire import Pages, pages_des_chapitres, pages_du_memoire, part_de_page
 from services.pdf_export import convertir_en_pdf, docx_to_pdf, soffice_available
 from services.pdf_lecture import lire_pages
 from services.structure_memoire import MODELE, numeroter
 from services.visuels.assemblage import construire_visuels
+from tests.cadre_fabrique import HUMAINS, METHODE, contenu
 
 # Les pages de mémoires tirés au sort (``_memoire``), relevées dans leurs PDF. Un rang impair porte des dessins.
 COMPTES = {16: 24, 17: 18, 37: 16, 75: 24, 87: 14, 94: 15, 102: 13}
@@ -151,6 +152,28 @@ def test_un_sommaire_qui_deborde_de_quelques_lignes_se_resserre():
 
     with ThreadPoolExecutor(3) as fils:
         assert list(fils.map(premiere_page_du_corps, (29, 34, 35))) == [(2, False), (2, True), (3, False)]
+
+
+@pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+def test_un_chapitre_dont_l_acheteur_compte_les_pages_ouvre_la_sienne():
+    texte = "\n\n".join(" ".join(["chantier"] * 60) for _ in range(2))
+    memoire = contenu(partie_a={"organigramme": texte}, partie_c={"materiels": texte, "methodologie": texte})
+
+    def lues(en_haut) -> tuple:
+        word = build_memoire_docx(memoire, "Marché inventé", "Entreprise inventée", en_haut=en_haut)
+        assert [p.paragraph_format.page_break_before for p in docx.Document(io.BytesIO(word)).paragraphs if "exécution" in p.text and p.style.name == "Heading 1"] \
+            == [True if METHODE in en_haut else None]
+        textes = lire_pages(convertir_en_pdf(word))
+        assert len(textes) == pages_du_memoire(memoire, en_haut=en_haut).total and all(t.strip() for t in textes)
+        return len(textes), next(n for n, t in enumerate(textes) if n > 1 and "Méthodologie d'exécution" in t)
+
+    with ThreadPoolExecutor(3) as fils:
+        assert list(fils.map(lues, ((), (HUMAINS,), (HUMAINS, METHODE)))) == [(4, 2), (4, 2), (4, 3)]
+
+
+def test_les_pages_d_un_chapitre_limite_comptent_le_preambule_qui_l_ouvre():
+    memoire = {**contenu(), "preambule": " ".join(["chantier"] * 700)}
+    assert [pages_des_chapitres(memoire, ids).corps for ids in ((HUMAINS,), (METHODE,), ("inconnu",))] == [2, 1, 0]
 
 
 def test_les_pages_que_l_acheteur_compte():

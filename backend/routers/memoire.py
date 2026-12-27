@@ -46,7 +46,7 @@ from services.export_naming import FICHIER_MAX, nom_de_la_reponse, nom_propre
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.informations_memoire import INFORMATIONS, avec_les_reponses, reporter
 from services.informations_memoire import cle as cle_information
-from services.limite_pages import PRESENTATION_COURTE, depassement, pour_ces_chapitres, presentation, sans_fichiers
+from services.limite_pages import PRESENTATION_COURTE, chapitres_limites, depassement, pour_ces_chapitres, presentation, sans_fichiers
 from services.libreoffice_isole import PdfConversionError
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
@@ -1132,7 +1132,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
     a_remplir = cadre_acheteur.du_memoire(db, project, memoire) if cadre and db else None
     poses = _dessins_du_memoire(project, memoire, org, db, logo_image, debout=_debout(limite, a_remplir))
     a_part = bool(limite) and planning_remis.demande(db, project.id, memoire.lot)
-    ecrits = a_remplir and a_remplir.a_remplir and {"candidat": cadre_acheteur.candidat(org, db), "lot": lot_name}
+    ecrits = a_remplir and a_remplir.a_remplir and {"candidat": cadre_acheteur.candidat(org, db), "lot": lot_name, "en_haut": chapitres_limites(limite)}
     annexes = cadre_acheteur.annexes(db, project, memoire) if ecrits else []
     contenu, places = memoire.content_json or {}, []
     if ecrits:
@@ -1168,6 +1168,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
         visuels=visuels,
         logo_image=logo_image,
         caracteres=caracteres,
+        en_haut=chapitres_limites(limite),
     ))]
 
 
@@ -1229,7 +1230,7 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
     poses = _dessins_du_memoire(project, memoire, org, db, images=False, debout=_debout(limite, cadre))
     a_part = bool(limite) and planning_remis.demande(db, project.id, memoire.lot)
     if cadre and cadre.a_remplir:
-        ecrits = {"candidat": cadre_acheteur.candidat(org, db), "lot": nom_du_lot(project, memoire.lot)}
+        ecrits = {"candidat": cadre_acheteur.candidat(org, db), "lot": nom_du_lot(project, memoire.lot), "en_haut": chapitres_limites(limite)}
         if cadre.a_convertir:
             rendre_connexion(db)
         try:
@@ -1247,7 +1248,7 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
     retires = {nom: libelle for nom, libelle in _DEVANT_LE_TEXTE.items() if not getattr(devant, nom)}
 
     def compter(contenu: dict, chapitres: Collection[str] | None = None) -> Pages:
-        return pages_du_memoire(contenu, **ouverture, **dessines) if chapitres is None else pages_des_chapitres(contenu, chapitres, **dessines)
+        return pages_du_memoire(contenu, **ouverture, **dessines, en_haut=chapitres_limites(limite)) if chapitres is None else pages_des_chapitres(contenu, chapitres, **dessines)
 
     return compter, limite, {**retires, **de_trop}, caracteres
 

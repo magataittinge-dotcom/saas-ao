@@ -422,6 +422,19 @@ def test_un_chapitre_a_sa_limite_et_lui_seul(client, chapitre_limite, db_session
     assert limite["chapitres"] == ecran["limite_dossier"]["chapitres"]
 
 
+@pytest.mark.parametrize("dans_son_cadre", [True, False])
+def test_le_word_commence_un_chapitre_limite_en_haut_d_une_page(client, ao, db_session, dans_son_cadre):
+    limite = f"{BLOCS[3]} : 1 page maximum"
+    texte = TEXTE.replace(BLOCS[3], limite)
+    ao("Cadre.docx", cadre(*BLOCS[:3], limite, *BLOCS[4:]), texte=texte)
+    db_session.get(MemoireTechnique, MID).content_json = memoire_pour(*listes_du_memoire([{"texte": texte, "source": {}, "cadre": True}]))
+    db_session.commit()
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": dans_son_cadre}).status_code == 204
+    word = Document(io.BytesIO(client.get(f"{URL}/memoire/export-docx").content))
+    tournent = [p.text for p in word.paragraphs if p.paragraph_format.page_break_before]
+    assert "Méthodologie d'exécution" in tournent[-1] and len(tournent) == (1 if dans_son_cadre else 3)      # chez nous, le sommaire et le préambule aussi
+
+
 def test_l_entreprise_passe_outre_la_limite_d_un_chapitre(client, chapitre_limite, db_session):
     _ecrire(db_session, 600)
     assert _longueur(client)["depassement"]

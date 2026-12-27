@@ -206,15 +206,17 @@ def longueur_a_tenir(limite: dict | None, plan: list[dict] | None, compter: Comp
 
 
 def _chapitre_par_chapitre(limite: dict, plan: list[dict], compter: Compter) -> Longueur | None:
-    """De même quand l'acheteur ne limite que certains chapitres : les autres parties, et le préambule, gardent leur place ordinaire."""
+    """De même quand l'acheteur ne limite que certains chapitres : les autres parties gardent leur place ordinaire. Le préambule prend la
+    sienne sur les pages du premier chapitre, qu'il ouvre."""
     mots: dict[str, tuple[int, int]] = {}
     for f in limite["fichiers"]:
         siennes = [p for p in plan if (p.get("chapitre") or {}).get("id") in f["chapitres"]]
-        mots |= siennes and _mots_a_tenir(f, siennes, partial(compter, chapitres=f["chapitres"]), ouvre=False, entier=plan) or {}
+        mots |= siennes and _mots_a_tenir(f, siennes, partial(compter, chapitres=f["chapitres"]), ouvre=siennes[0] is plan[0], entier=plan) or {}
     if not mots:
         return None
     libres = [p for p in plan if cle_entiere(p) not in mots]
-    return Longueur(limite, mots | (_mots_au_large(libres, ouvre=True) if libres else {PREAMBULE: _fourchette(_PREAMBULE[1])}))
+    au_large = _mots_au_large(libres, ouvre=True) if libres else {PREAMBULE: _fourchette(_PREAMBULE[1])}
+    return Longueur(limite, au_large | mots)
 
 
 def _mots_a_tenir(limite: dict, plan: list[dict] | None, compter: Compter, ouvre: bool = True,

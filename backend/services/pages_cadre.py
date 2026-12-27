@@ -68,9 +68,9 @@ class PagesDesCadres(NamedTuple):
 
 
 def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]] = (), lot: str | None = None,
-             visuels: Sequence = (), carte: bool = False) -> Callable[..., PagesDuCadre]:
+             visuels: Sequence = (), carte: bool = False, en_haut: Collection[str] = ()) -> Callable[..., PagesDuCadre]:
     """De quoi compter les pages de ce cadre rempli d'un contenu ou d'un autre ; avec des ``chapitres``, les leurs seules, chacun commencé
-    en haut d'une page. Lève les mêmes erreurs que `cadre_rempli.remplir`."""
+    en haut d'une page ; le premier du cadre, avec le préambule qui l'ouvre. Lève les mêmes erreurs que `cadre_rempli.remplir`."""
     cible = cr._ouvrir(cadre)
     lignes = cr._toutes_les_lignes(cible)
     mise = _MiseEnPage(cible)
@@ -78,13 +78,15 @@ def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple
     def compter(contenu: dict[str, Any], chapitres: Collection[str] | None = None) -> PagesDuCadre:
         reperes = cr._reperer(lignes, contenu, libelles, visuels)
         places = cr._places(cible, lignes, reperes, contenu, carte, visuels)
+        cr.commencer_une_page(lignes, reperes, en_haut)
+        debut = cr._debut(lignes, reperes)
+        tete = [*([] if cr._se_nommer(lignes, debut, candidat, lot) else cr._carte_de_visite(candidat, lot)), *cr._preambule(contenu)]
         if chapitres is not None:
             titres = [(i, chapitre.id) for i, chapitre, section in reperes if section is None]
             fins = [*(cr._fin(lignes, i, suivant) for (i, _), (suivant, _) in pairwise(titres)), titres[0][0] + len(cr._a_resserrer(lignes, reperes))]
-            siens = [mise.poser(lignes, reperes, i, [], places, jusqu_a=fin) for (i, ident), fin in zip(titres, fins) if ident in chapitres]
+            siens = [mise.poser(lignes, reperes, i if k else debut, [] if k else tete, places, jusqu_a=fin)
+                     for k, ((i, ident), fin) in enumerate(zip(titres, fins)) if ident in chapitres]
             return PagesDuCadre(0, sum(p.corps for p in siens), sum(p.occupees for p in siens))
-        debut = cr._debut(lignes, reperes)
-        tete = [*([] if cr._se_nommer(lignes, debut, candidat, lot) else cr._carte_de_visite(candidat, lot)), *cr._preambule(contenu)]
         return mise.poser(lignes, reperes, debut, tete, places)
 
     return compter
@@ -122,7 +124,7 @@ class _MiseEnPage:
         otees = {id(p) for p in cr._vides_de_trop(serrees, ecrites)}
         grandissent = {id(l.el) for l in serrees}
         solidaires = {id(l.el) for l in cr._avec_leur_reponse(lignes, reperes, ecrites)}
-        tournes = [t for i, l in enumerate(lignes[:debut + 1]) if (sens := _saut(l.el)) and (t := i + (sens == "apres")) <= debut]
+        tournes = [t for i, l in enumerate(lignes[:debut + 1]) if (sens := cr.saut_de_page(l.el)) and (t := i + (sens == "apres")) <= debut]
         premiere, document = max(tournes, default=0), Document(self.hauteur)
         if jusqu_a is not None:
             premiere, tournes = debut, []
@@ -133,7 +135,7 @@ class _MiseEnPage:
         for k, ligne in enumerate(lignes[premiere:], premiere):
             if k == debut:
                 document.ajouter(paves(tete, self.largeur))
-            if _saut(ligne.el) == "avant" and k != premiere:
+            if cr.saut_de_page(ligne.el) == "avant" and k != premiere:
                 document.tourner()
             if id(ligne.el) not in otees:
                 pave = self._paragraphe(ligne.el, self.largeur) if ligne.tableau is None else self._rangee(ligne, dans, otees, id(ligne.el) in grandissent)
@@ -146,7 +148,9 @@ class _MiseEnPage:
             for el in (ligne.el, *([ligne.tableau] if finie else ())):
                 if place := apres.get(id(el)):
                     document.ajouter(self._reponse(place))
-            if _saut(ligne.el) == "apres" and (jusqu_a is None or k + 1 < len(lignes)):
+                    if place.genre == "apres" and cr.touche_la_suite(place.el):
+                        document.ecart = max(document.ecart, cr.AIR)
+            if cr.saut_de_page(ligne.el) == "apres" and (jusqu_a is None or k + 1 < len(lignes)):
                 document.tourner()
         return PagesDuCadre(len(set(tournes)), document.page, document.page - 1 + document.y / document.bas)
 
@@ -217,24 +221,6 @@ def _dit(proprietes: Iterable, balise: str, attribut: str, sans: str | None = No
 def _cote(proprietes: Iterable, balise: str, attribut: str, defaut: float) -> float:
     valeur = _dit(proprietes, balise, attribut) or ""
     return float(valeur) if re.fullmatch(r"\d{1,6}(?:\.\d{1,3})?", valeur) else defaut
-
-
-def _saut(el) -> str:
-    """La page tourne « avant » cette ligne, « apres » elle, ou pas (vide)."""
-    texte = ""
-    for x in el.iter(qn("w:t"), qn("w:br")):
-        if x.get(qn("w:type")) == "page":
-            reste = "".join(t.text or "" for t in x.getparent().itersiblings() for t in t.iter(qn("w:t")))
-            return "apres" if texte.strip() or not reste.strip() else "avant"
-        texte += x.text or ""
-    pr = el.find(qn("w:pPr"))
-    if pr is None:
-        return ""
-    section = pr.find(qn("w:sectPr"))
-    genre = section.find(qn("w:type")) if section is not None else None
-    if section is not None and (genre is None or genre.get(qn("w:val")) != "continuous"):
-        return "apres"
-    return "avant" if _dit([pr], "w:pageBreakBefore", "w:val", sans="1") in _VRAI else ""
 
 
 def _empiler(siens: Iterable[Pave]) -> list[float]:

@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from itertools import chain, islice, takewhile
+from itertools import chain, islice, pairwise, takewhile
 from operator import attrgetter
 from typing import Any
 from zipfile import BadZipFile
@@ -28,7 +28,7 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.exceptions import OpcError
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Twips
+from docx.shared import Cm, Pt, Twips
 from lxml.etree import XMLSyntaxError
 
 from services import docx_exporter as exporteur
@@ -58,6 +58,7 @@ _LIGNES_MAX = 5000          # paragraphes et rangées
 _RESTE_MAX = 90             # lettres d'un champ que l'entreprise complétera elle-même, tel que l'écran le nomme
 _BREF = 60                  # mots d'un préambule qui se passe de titre
 _CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
+AIR = 12                   # points entre une réponse et le titre suivant, quand l'acheteur n'a pas laissé de ligne vide
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
 _SIGNER = frozenset("date signature cachet tampon approuve signataire".split())
@@ -102,15 +103,16 @@ class _Place:
 
 def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]], lot: str | None,
             titre: str, org_name: str, visuels: Sequence = (), map_image: bytes | None = None, map_caption: str | None = None,
-            annexes: Sequence[str] = (), ailleurs: Mapping[str, str] | None = None) -> bytes:
+            annexes: Sequence[str] = (), ailleurs: Mapping[str, str] | None = None, en_haut: Collection[str] = ()) -> bytes:
     """Le .docx de l'acheteur, rempli. `libelles` : le titre entier de chaque chapitre du cadre, par son identifiant dans le plan ;
     `candidat` : ce que l'entreprise écrit là où le cadre la fait se nommer, ou en tête s'il ne le fait nulle part ; `annexes` : les
     fichiers qu'elle joint à son mémoire, là où le cadre les demande ; `ailleurs` : les parties écrites dans un autre fichier de l'acheteur,
-    par leur numéro."""
+    par leur numéro ; `en_haut` : les chapitres dont l'acheteur compte les pages, chacun commence la sienne."""
     contenu, lot, titre, org_name, map_caption = sans_controles(contenu), *(sans_controles(t, " ") for t in (lot, titre, org_name, map_caption))
     cible, lignes, reperes = _lire(cadre, contenu, libelles, visuels)
     contenu = dans_le_memoire(contenu, {**(ailleurs or {}), **_sans_numero(lignes, reperes)})
     places = _places(cible, lignes, reperes, contenu, bool(map_image), visuels)
+    commencer_une_page(lignes, reperes, en_haut)
     premiere = lignes[_debut(lignes, reperes)]
     nommes = _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
     for marge in _marges(cible):
@@ -292,6 +294,46 @@ def _debut(lignes: list[_Ligne], reperes: list[Repere]) -> int:
         return debut
     numeros, reste = reperes_de(_texte(lignes[debut - 1].el))
     return debut - 1 if any(r.rang for r in numeros) and (not reste or est_une_note(reste)) else debut
+
+
+def commencer_une_page(lignes: list[_Ligne], reperes: list[Repere], chapitres: Collection[str]) -> None:
+    """Une page de texte à cheval sur deux feuilles en compte deux pour qui les tourne : ces chapitres commencent en haut de la leur. Un
+    titre dans un tableau reste où l'acheteur l'a mis."""
+    premier = min(i for i, _, _ in reperes)
+    for i, chapitre, section in reperes:
+        rang = _debut(lignes, reperes) if i == premier else i
+        if section is None and chapitre.id in chapitres and lignes[rang].tableau is None and not _en_haut(lignes, rang):
+            lignes[rang].el.get_or_add_pPr().pageBreakBefore_val = True
+
+
+def _en_haut(lignes: list[_Ligne], rang: int) -> bool:
+    """Le cadre y tourne déjà la page."""
+    if saut_de_page(lignes[rang].el) == "avant":
+        return True
+    for ligne in reversed(lignes[:rang]):
+        if saut := saut_de_page(ligne.el):
+            return saut == "apres" or ligne.muette
+        if not ligne.vide:
+            return False
+    return True
+
+
+def saut_de_page(el) -> str:
+    """La page tourne « avant » cette ligne, « apres » elle, ou pas (vide)."""
+    texte = ""
+    for x in el.iter(qn("w:t"), qn("w:br")):
+        if x.get(qn("w:type")) == "page":
+            reste = "".join(t.text or "" for t in x.getparent().itersiblings() for t in t.iter(qn("w:t")))
+            return "apres" if texte.strip() or not reste.strip() else "avant"
+        texte += x.text or ""
+    pr = el.find(qn("w:pPr"))
+    if pr is None:
+        return ""
+    section = pr.find(qn("w:sectPr"))
+    genre = section.find(qn("w:type")) if section is not None else None
+    if section is not None and (genre is None or genre.get(qn("w:val")) != "continuous"):
+        return "apres"
+    return "avant" if el.tag == _P and pr.pageBreakBefore_val else ""
 
 
 def _est_le_titre(cle: str, texte: str) -> bool:
@@ -625,6 +667,11 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
     if not ecrits:
         return
     if place.genre == "avant":
+        if place.el.tag == _P and (pr := place.el.pPr) is not None and pr.pageBreakBefore_val:      # la page tourne avant eux, pas après
+            pr.pageBreakBefore_val = None
+            if ecrits[0].tag != _P:
+                ecrits.insert(0, OxmlElement("w:p"))
+            ecrits[0].get_or_add_pPr().pageBreakBefore_val = True
         place.el.addprevious(ecrits[0])
         for avant, el in zip(ecrits, ecrits[1:]):
             avant.addnext(el)
@@ -632,6 +679,8 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         return
     if place.genre == "apres":
         apres = place.el
+        if touche_la_suite(apres):
+            _eloigner(ecrits[-1])
         for p in _places_dessous(apres):
             p.getparent().remove(p)
         for el in ecrits:
@@ -653,6 +702,17 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         _solidaire(ecrits[0], False)
     _aerer(cellule)
     _laisser_grandir(cellule.getparent())
+
+
+def touche_la_suite(el) -> bool:
+    """Le titre suivant de l'acheteur vient sans une ligne vide après l'endroit où l'on écrit."""
+    suivant = [el, *_places_dessous(el)][-1].getnext()
+    return suivant is not None and suivant.tag == _P and not _rien(_texte(suivant)) and not saut_de_page(suivant)
+
+
+def _eloigner(dernier) -> None:
+    if dernier.tag == _P:
+        dernier.get_or_add_pPr().spacing_after = Pt(AIR)
 
 
 def _solidaire(p, oui: bool) -> None:
@@ -736,9 +796,14 @@ def _a_resserrer(lignes: list[_Ligne], reperes: list[Repere]) -> list[_Ligne]:
 
 
 def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> list[_Ligne]:
-    """Chaque titre et ses consignes : ils restent sur la page de la réponse."""
-    return [ligne for i, _, _ in reperes
-            for ligne in takewhile(lambda ligne: ligne.tableau is None and id(ligne.el) not in ecrites, lignes[i:i + _CONSIGNES])]
+    """Chaque titre et ses consignes, jusqu'à celle qui précède la réponse : ils restent sur la page de celle-ci."""
+    solidaires = []
+    for i, _, _ in reperes:
+        for ligne in takewhile(lambda ligne: ligne.tableau is None, lignes[i:i + _CONSIGNES]):
+            solidaires.append(ligne)
+            if id(ligne.el) in ecrites:
+                break
+    return solidaires
 
 
 def _vides_de_trop(serrees: list[_Ligne], ecrites: set[int]) -> list:
@@ -753,7 +818,9 @@ def _vides_de_trop(serrees: list[_Ligne], ecrites: set[int]) -> list:
         for tc in _cellules(ligne.el) if ligne.el is not None else ():
             if id(tc) not in ecrites:
                 retirees += _en_trop([p for p in tc if p.tag == _P], garder_un=True)
-    return retirees
+    # poussée seule sur la page suivante, une ligne vide y laisserait une feuille blanche avant celle qui tourne
+    seules = [avant.el for avant, ligne in pairwise(serrees) if ligne.tableau is avant.tableau is None and saut_de_page(ligne.el) == "avant"]
+    return retirees + [p for p in seules if _rien(_texte(p)) and not _porte(p) and not any(p is deja for deja in retirees)]
 
 
 def _en_trop(paragraphes: list, *, garder_un: bool) -> list:

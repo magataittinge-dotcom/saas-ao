@@ -174,9 +174,11 @@ def test_un_chapitre_limite_se_remplit_et_les_autres_gardent_leur_place():
     assert set(longueur.mots) == {"preambule", *(f"{p['partie']}.{p['sous_cle']}" for p in plan)}
 
 
-def test_tous_les_chapitres_limites_le_preambule_reste_court():
+def test_le_preambule_tient_sur_les_pages_du_premier_chapitre_quand_il_est_limite():
     longueur = lr.longueur_a_tenir(_des_chapitres(c1=2, c2=2, c3=1), _plan(), _compter_un_chapitre)
-    assert longueur.mots["preambule"] == (180, 200)
+    assert _plus(longueur, "preambule") <= 40
+    ailleurs = lr.longueur_a_tenir(_des_chapitres(c2=2), _plan(), _compter_un_chapitre)
+    assert _plus(ailleurs, "preambule") > 100
 
 
 def test_des_chapitres_au_large_ou_absents_du_plan_ne_changent_rien():
