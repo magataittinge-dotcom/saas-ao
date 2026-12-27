@@ -18,12 +18,16 @@ BONS, SUBSEQUENTS, TRANCHES = "bons_de_commande", "marches_subsequents", "tranch
 
 # Toutes ces expressions se lisent sur un texte sans accents ni capitales, aux positions de l'original.
 # « Les marchés à bons de commande » (un logiciel de facturation les cite tous) et « du marché, de la tranche considérée ou du bon de commande »
-# (les pénalités du CCAG) ne disent rien de celui-ci.
+# (les pénalités du CCAG), ou « les montants fermes du marché (tranches fermes, bons de commande notifiés) », ne disent rien de celui-ci.
 _ACCORD = r"(?:accords?[\s–—-]{1,3}cadres?|(?:marche|presents marches)(?: publics?)?(?: de travaux)?)"
 _FORMES = (
-    (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b)[^.;:]){{0,120}}?\bbons\s+de\s+commandes?\b")),
+    (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b|\btranches?\b)[^.;:]){{0,120}}?\bbons\s+de\s+commandes?\b")),
     (SUBSEQUENTS, re.compile(r"\baccords?[\s–—-]{1,3}cadres?\b[^.;:]{0,120}?\bmarches?\s+subsequents?\b")),
 )
+# « Le présent marché constitue un marché ordinaire », « Forme du contrat : marché ordinaire » : dit, le reste du dossier ne le contredit plus.
+# Une case à cocher (« ☐ Marché ordinaire ☒ Accord-cadre ») ou un choix (« un marché ordinaire ou un accord-cadre ») ne le dit pas.
+_ORDINAIRE = re.compile(r"\b(?:constitue|est|agit|objet|concerne|(?:forme|type|nature)s? (?:de |du |d.)?(?:marche|contrat)s?)\b"
+                        r"(?:(?!\b(?:pas|ni|accords?)\b)[^.;☐□☒☑]){0,40}?\bmarches?(?:\s+publics?)?\s+(?:ordinaire|simple)s?\b(?!\s*(?:/|,|ou\b))")
 _SANS_OBJET = re.compile(r"\b(?:sans\s+objet|neant|non\s+concerne|non\s+applicable)\b")
 _NIE = re.compile(r"\b(?:pas|aucune?|ni|sans)\b[^.;]{0,40}$")
 
@@ -141,13 +145,15 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
     """(ce que le règlement, à défaut le CCAP, dit de la forme du marché, où il le dit) ; (None, None) pour un marché ordinaire.
 
     Un formulaire national écrit « marché ou accord-cadre » pour tout le monde : l'acte d'engagement n'est pas lu."""
+    ordinaire = False
     for type_ in ("rc", "ccap"):
         for piece in pieces:
             texte = getattr(piece, "extracted_text", None)
             if (getattr(piece, "type", "") or "") not in types_portant(type_) or not texte:
                 continue
             t = Texte(texte)
-            lu, ou = _accord_cadre(t)
+            ordinaire = ordinaire or any(_dites(t, _ORDINAIRE))
+            lu, ou = (None, None) if ordinaire else _accord_cadre(t)
             if lu is None and (ou := next(_dites(t, _TRANCHES), None)):
                 lu = {"forme": TRANCHES, "optionnelles": _chiffre(ou)}
             if lu:
