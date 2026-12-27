@@ -1,5 +1,5 @@
 """Le planning de l'acheteur dessiné dans un tableur, enregistré en PDF ou non (`services/planning_tableur.py`) : une colonne par semaine,
-des cases coloriées, aucune date écrite.
+ou par jour, des cases coloriées, aucune date écrite.
 
 Le texte n'en rend que des étiquettes ; les cases, elles, sont des rectangles posés sur les colonnes. Seule une grille sans équivoque se lit :
 des semaines numérotées à la suite, des barres dont les deux bouts tombent sur des colonnes, un nom devant chacune. Au moindre doute, rien :
@@ -28,6 +28,11 @@ _SEMAINE = re.compile(r"sem(?:aines?|\.)?|sm", re.I)
 _MOIS_DU_CHANTIER = re.compile(r"mois m?\d{1,2}", re.I)
 MOIS = ("janv", "fevr", "mars", "avr", "mai", "juin", "juil", "aout", "sept", "oct", "nov", "dec")
 _MOIS_DATE = re.compile(rf"({'|'.join(MOIS)})[a-z]*\.?[ /-]?(?:20)?(\d{{2}})")
+# Une colonne par jour : « L M M J V » sous « Semaine 26 », au-dessus du quantième.
+_JOURS = {"l": 0, "lu": 0, "lun": 0, "lundi": 0, "ma": 1, "mar": 1, "mardi": 1, "me": 2, "mer": 2, "mercredi": 2, "j": 3, "je": 3, "jeu": 3, "jeudi": 3,
+          "v": 4, "ve": 4, "ven": 4, "vendredi": 4, "s": 5, "sa": 5, "sam": 5, "samedi": 5, "d": 6, "di": 6, "dim": 6, "dimanche": 6}
+_JOURS_MIN = 15
+_SEMAINE_NUMEROTEE = re.compile(r"(?:s|sm|sem(?:aine)?\.?)\s?(\d{1,2})(?!\d)")
 
 
 class _Frise(NamedTuple):
@@ -46,8 +51,13 @@ def lire_fichier(chemin: str) -> Optional[dict]:
 
 def lire(dessin: Dessin) -> Optional[dict]:
     """{"semaines": les numéros en tête des colonnes, "lundi": celui de la première quand les mois et l'année sont écrits, "taches":
-    [{"nom", "groupe", "debut", "fin"}]}, début et fin comptés en colonnes depuis 0. None : rien de sûr."""
-    if len(dessin.mots) > _MOTS_MAX or len(dessin.cases) > _CASES_MAX or len(dessin.traits) > _TRAITS_MAX or not (frise := _frise(dessin.mots)):
+    [{"nom", "groupe", "debut", "fin"}]}, début et fin comptés en colonnes depuis 0. Une colonne par jour : "jours" donne leurs dates.
+    None : rien de sûr."""
+    if len(dessin.mots) > _MOTS_MAX or len(dessin.cases) > _CASES_MAX or len(dessin.traits) > _TRAITS_MAX:
+        return None
+    if par_jour := _frise_de_jours(dessin.mots):
+        return _lire_les_jours(dessin, *par_jour)
+    if not (frise := _frise(dessin.mots)):
         return None
     a_gauche = [m for m in dessin.mots if m.droite <= frise.bords[0] + 2 and m.milieu > frise.bas]
     barres = _barres(dessin.cases, frise)
@@ -138,6 +148,106 @@ def _lundi(mots: list[Mot], frise: _Frise) -> Optional[str]:
         lundis.add(jeudi - timedelta(days=3, weeks=min(colonne, len(frise.numeros) - 1)))
     return lundis.pop().isoformat() if len(vus) > 1 and len(lundis) == 1 else None
 
+
+# ── Une colonne par jour ──────────────────────────────────────────────────────
+
+def _frise_de_jours(mots: list[Mot]) -> Optional[tuple[_Frise, list[Optional[date]]]]:
+    """Les colonnes d'un calendrier par jour et leurs dates : le numéro de semaine et l'année écrits en tête, que les quantièmes confirment.
+    Une colonne vide entre deux mois en est une, sans date ; de même les jours d'une semaine mal numérotée."""
+    suite: list[tuple[int, Mot]] = []
+    for rangee in _rangees(mots):
+        lue: list[tuple[int, Mot]] = []
+        for mot in rangee:
+            jour = (0 if not lue else {0: 1, 1: 2}.get(lue[-1][0])) if (dit := mot.texte.lower().rstrip(".")) == "m" else _JOURS.get(dit)
+            if jour is not None and (lue or jour == 0):
+                lue.append((jour, mot))
+        if len(lue) > len(suite):
+            suite = lue
+    if len(suite) < _JOURS_MIN or (pas := median(b.centre - a.centre for (_, a), (_, b) in zip(suite, suite[1:]))) <= 0:
+        return None
+    haut, bas = min(m.haut for _, m in suite), max(m.bas for _, m in suite)
+    lettre = bas - haut
+    colonnes: list[tuple[float, Optional[int], int]] = []                       # (son centre, son jour, sa semaine : la énième écrite)
+    semaine = -1
+    for jour, mot in suite:
+        if colonnes:
+            colonnes += [(colonnes[-1][0] + pas * k, None, -1) for k in range(1, round((mot.centre - colonnes[-1][0]) / pas))][:_JOURS_MIN]
+        semaine += jour == 0
+        colonnes.append((mot.centre, jour, semaine))
+    bords = [colonnes[0][0] - pas / 2, *((a[0] + b[0]) / 2 for a, b in zip(colonnes, colonnes[1:])), colonnes[-1][0] + pas / 2]
+    entete = [m for m in mots if haut - 5 * lettre <= m.milieu < haut]
+    annees = sorted({2000 + int(lu[2]) for rangee in _rangees(entete) for lu in re.finditer(rf"\b{_MOIS_DATE.pattern}\b", sans_accents(_phrase(rangee).lower()))})
+    dessous = [m for m in mots if bas <= m.milieu <= bas + 1.5 * lettre and m.texte.isdecimal()]
+    dates = _dates(colonnes, bords, entete, dessous, annees)
+    if not dates:
+        return None
+    return _Frise([], bords, haut, max([bas, *(m.bas for m in dessous)]), pas), dates
+
+
+def _dates(colonnes, bords: list[float], entete: list[Mot], dessous: list[Mot], annees: list[int]) -> Optional[list[Optional[date]]]:
+    def rang(x: float) -> int:
+        return sum(b <= x for b in bords) - 1
+
+    numeros: dict[int, int] = {}
+    for rangee in _rangees(entete):
+        for k, mot in enumerate(rangee):
+            suivant = rangee[k + 1] if k + 1 < len(rangee) else None
+            for texte, centre in ((mot.texte, mot.centre), *([(f"{mot.texte} {suivant.texte}", (mot.gauche + suivant.droite) / 2)] if suivant else [])):
+                if (lu := _SEMAINE_NUMEROTEE.fullmatch(sans_accents(texte.lower()))) and 0 <= (k_ := rang(centre)) < len(colonnes) and colonnes[k_][2] >= 0:
+                    numeros.setdefault(colonnes[k_][2], int(lu[1]))
+    quantiemes = {k: int(m.texte) for m in dessous if 0 <= (k := rang(m.centre)) < len(colonnes)}
+    lundis: dict[int, tuple[date, bool]] = {}                                   # semaine écrite : (son lundi, confirmé par ses quantièmes)
+    for semaine, numero in numeros.items():
+        siens = [(jour, quantiemes[k]) for k, (_, jour, s) in enumerate(colonnes) if s == semaine and k in quantiemes]
+        for annee in annees:
+            try:
+                lundi = date.fromisocalendar(annee, numero, 1)
+            except ValueError:
+                continue
+            justes = sum((lundi + timedelta(days=jour)).day == ecrit for jour, ecrit in siens)
+            if 2 * justes > len(siens) or not siens and semaine not in lundis:
+                lundis[semaine] = (lundi, bool(siens))
+    surs = {s: lundi for s, (lundi, confirme) in lundis.items() if confirme}
+    dementies = sum(any(s == c[2] and k in quantiemes for k, c in enumerate(colonnes)) for s in numeros if s not in surs)
+    if len(surs) < 3 or dementies > len(surs) / 5 or [surs[s] for s in sorted(surs)] != sorted(set(surs.values())):
+        return None
+    retenus = dict(surs)
+    for s, (lundi, confirme) in lundis.items():                                 # sans quantième : entre ses voisines ou, au bord, à leur suite
+        avant, apres = max((x for x in surs if x < s), default=None), min((x for x in surs if x > s), default=None)
+        if not confirme and (surs[avant] < lundi < surs[apres] if avant is not None and apres is not None else
+                             lundi == surs[bord := apres if avant is None else avant] + timedelta(weeks=s - bord)):
+            retenus[s] = lundi
+    return [retenus[s] + timedelta(days=jour) if s in retenus else None for _, jour, s in colonnes]
+
+
+def _lire_les_jours(dessin: Dessin, frise: _Frise, dates: list[Optional[date]]) -> Optional[dict]:
+    """Une tâche par ligne nommée. Sa barre a la couleur de son nom quand il est colorié ; sinon, une couleur qui n'est pas celle d'une
+    bande (« pas d'intervention possible », une réception)."""
+    a_gauche = [m for m in dessin.mots if m.droite <= frise.bords[0] + 2 and m.milieu > frise.bas]
+    barres = _barres(dessin.cases, frise)
+    lignes = _lignes(barres, dessin.traits, frise)
+    par_ligne = [[(debut, fin, case.couleur) for case, debut, fin in barres if case.haut <= (haut + bas) / 2 <= case.bas] for haut, bas in lignes]
+    fois = Counter((k, couleur) for siennes in par_ligne for debut, fin, couleur in siennes for k in range(debut, fin))
+    bandes = {couleur for (_, couleur), n in fois.items() if n >= max(_LIGNES_DE_BANDE, 0.6 * len(lignes))}
+    taches, nommees, titre = [], 0, ""
+    for (haut, bas), siennes in zip(lignes, par_ligne):
+        milieu = (haut + bas) / 2
+        nom = _phrase(m for m in a_gauche if haut <= m.milieu <= bas)
+        if not any(c.isalpha() for c in nom):
+            continue
+        nommees += 1
+        sienne = {c.couleur for c in dessin.cases if c.droite <= frise.bords[0] + _TRAIT and c.haut <= milieu <= c.bas} & {c for *_, c in siennes}
+        jours = [k for debut, fin, couleur in siennes if (couleur in sienne if sienne else couleur not in bandes) for k in range(debut, fin) if dates[k]]
+        if jours:
+            taches.append({"nom": nom, "groupe": "" if lots_cites(nom) else titre, "debut": min(jours), "fin": max(jours)})
+        if lots_cites(nom):
+            titre = nom
+    if not taches or len(taches) < _PART_LUE * nommees:
+        return None
+    return {"semaines": [], "lundi": None, "jours": [d and d.isoformat() for d in dates], "taches": taches}
+
+
+# ── Les barres ────────────────────────────────────────────────────────────────
 
 def _barres(cases: list[Case], frise: _Frise) -> list[tuple[Case, int, int]]:
     """Les cases coloriées dont les deux bouts tombent sur des colonnes : (case, colonne de début, colonne de fin exclue)."""

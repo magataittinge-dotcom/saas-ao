@@ -121,9 +121,14 @@ def cases_coloriees(piece) -> Optional[dict]:
 
 
 def texte_dessine(piece) -> Optional[str]:
-    """Pour la rédaction : les tâches d'un planning dessiné et leurs semaines. None s'il écrit ses dates lui-même, ou si rien ne s'y lit."""
+    """Pour la rédaction : les tâches d'un planning dessiné et leurs semaines, ou leurs jours. None s'il écrit ses dates lui-même, ou si rien ne
+    s'y lit."""
     if piece.type != "planning" or next(taches(piece.extracted_text or ""), None) or not (grille := cases_coloriees(piece)):
         return None
+    if jours := grille.get("jours"):
+        return "\n".join(("Relevé sur les cases coloriées de son tableau, une colonne par jour :", *(
+            f"- {t['groupe'] + ', ' if t['groupe'] else ''}{t['nom']} : du {date.fromisoformat(jours[t['debut']]):%d/%m/%Y} "
+            f"au {date.fromisoformat(jours[t['fin']]):%d/%m/%Y}" for t in grille["taches"])))
     numeros = grille["semaines"]
     repere = f"S{numeros[0]} commence le lundi {date.fromisoformat(grille['lundi']):%d/%m/%Y}" if grille["lundi"] else "numérotées par l'acheteur, sans date"
     return "\n".join((f"Relevé sur les cases coloriées de son tableau, en semaines ({repere}) :", *(
@@ -156,7 +161,10 @@ def _sous_leur_ouvrage(lues: list[Tache]) -> list[Tache]:
 
 
 def _des_cases(grille: dict, lots_du_rc: Collection[str]) -> Lues:
-    """Les tâches d'une grille coloriée, du lundi au vendredi de leurs semaines."""
+    """Les tâches d'une grille coloriée, du lundi au vendredi de leurs semaines ; aux jours mêmes quand elle a une colonne par jour."""
+    if jours := grille.get("jours"):
+        return Lues([Tache(t["nom"], date.fromisoformat(jours[t["debut"]]), date.fromisoformat(jours[t["fin"]]), t["nom"], t["groupe"])
+                     for t in grille["taches"]])
     lundi, lues = date.fromisoformat(grille["lundi"]) if grille["lundi"] else _SANS_DATE, []
     en_tete = [_LOT_EN_TETE.match(t["nom"]) for t in grille["taches"]]
     fois = Counter(m[1] for m in en_tete if m)
