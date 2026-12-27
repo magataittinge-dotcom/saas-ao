@@ -346,7 +346,7 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
 # « A - Identification de l'acheteur », « B - Objet de la consultation » : les deux premières rubriques des DC1 et DC2 du ministère. Leur
 # contenu se recopie de l'avis ; l'acheteur qui les a remplies n'y revoit que son texte.
 _RUBRIQUE = re.compile(r"^\s*[A-Z]\d?\s*[-–—.]\s*\S")
-_RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du pouvoir adjudicateur)\b")), ("objet", re.compile(r"^b objet de la consultation\b")))
+_RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du pouvoir adjudicateur)\b")), ("objet", re.compile(r"^b objet (?:de la consultation|du marche)\b")))
 # Du DC1, puis de l'acte d'engagement (« au(x) lot(s) n° : », « concerne le lot n°…… », « uniquement au lot(s) suivant(s) : »). Où l'acheteur dit quelle offre il accepte, rien.
 _LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)|\b(?:concerne le|au|aux|au\(x\)) lots?(?:\(s\))? (?:n[°o]s?\s*:?|suivants?(?:\(s\))?\s*:)\s*(?=[.…_]{2}|$)")
 # « applicable au lot n° …… – ……… » : la seconde place est celle de l'intitulé.
@@ -368,11 +368,16 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
                 dessous = list(takewhile(lambda vu: not _RUBRIQUE.match(vu[1]), paragraphes[i + 1:i + 12]))
                 consignes = [p for p, t in dessous if re.fullmatch(r"\s*[(\[].*[)\]]\.?\s*", t, re.S)]
                 if consignes and all(cr._rien(t) or p in consignes for p, t in dessous):
-                    _dessous(consignes[-1], [marche[quoi]])
+                    du_lot = quoi == "objet" and any("lot concerne" in cr.cle_de(t) for _, t in dessous)       # « (préciser l'objet du marché et du lot concerné…) »
+                    _dessous(consignes[-1], [marche[quoi], *([_nom_entier(marche)] if du_lot and marche.get("lot") else [])])
                     ecrits.add(quoi)
         if marche.get("lot") and not _REPONSE_DE_L_ACHETEUR.search(texte):
             ecrits |= _le_lot(p, texte, marche, ecrits, paragraphes[max(0, i - 8):i], paragraphes[i + 1:i + 9])
     return ecrits
+
+
+def _nom_entier(marche: Mapping[str, str]) -> str:
+    return f"Lot {marche['lot']}" + (f" – {marche['nom_du_lot']}" if marche.get("nom_du_lot") else "")
 
 
 def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: list, dessous: list) -> set[str]:
@@ -392,7 +397,7 @@ def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: 
         return {"lot", "nom_du_lot"} if place else {"lot"}
     vide_dessous = not dessous or cr._rien(dessous[0][1])
     if nom and "lot" in ecrits and vide_dessous and _INTITULE_DU_LOT.match(cr.cle_de(texte)):
-        _dessous(p, [f"Lot {numero} – {nom}"])
+        _dessous(p, [_nom_entier(marche)])
         return {"nom_du_lot"}
     if "lot" not in ecrits and (m := _LIGNE_DU_LOT.match(texte)) and next(p.iterancestors(qn("w:tc")), None) is None:
         points = _POINTS.match(texte, m.end())
