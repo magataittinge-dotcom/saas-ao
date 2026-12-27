@@ -533,6 +533,19 @@ def test_une_puce_qui_commence_par_le_cas_echeant():
     assert [p["libelle"] for p in liste["parties"]] == ["La méthodologie", "Le planning", "Le rôle des sous-traitants"] and not liste["partielle"]
 
 
+@pytest.mark.parametrize("texte, elements", [
+    ("*Le mémoire technique, en plus d’une présentation de la société, indiquera :\n1 - Les moyens humains : ceux du chantier.\n"
+     "2 - La méthodologie : par tâche.\n3 - Le planning.\n", ["Les moyens humains", "La méthodologie", "Le planning", "Présentation de la société"]),
+    ("Le mémoire technique, outre la présentation générale de l'entreprise, comportera :\n- les moyens humains ;\n- la méthodologie.\n",
+     ["Présentation générale de l'entreprise", "Les moyens humains", "La méthodologie"]),
+    ("Le mémoire technique, en plus de l'acte d'engagement, comportera :\n- les moyens humains ;\n- la méthodologie.\n",
+     ["Les moyens humains", "La méthodologie"]),
+])
+def test_la_presentation_de_la_societe_dite_avant_la_liste(texte, elements):
+    """Une liste numérotée garde les numéros de l'acheteur : la présentation vient après."""
+    assert _lus(texte) == elements
+
+
 # ── Le mémoire environnemental demandé par le cahier des clauses ──────────────
 
 A_PART = ("11 - Développement durable\nL'entreprise détaillera dans un mémoire environnemental, sa démarche en termes de développement \n"

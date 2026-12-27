@@ -516,6 +516,20 @@ def _liste_de(t: Texte, annonce: _Annonce) -> list[_Element]:
             or _retenir(_elements_en_lignes(lignes, largeur), False))
 
 
+# « Le mémoire technique, en plus d'une présentation de la société, indiquera : » : une partie dite avant la liste. En tête, sauf
+# d'une liste numérotée : les chapitres gardent les numéros de l'acheteur.
+_EN_PLUS_DE = re.compile(r"\b(?:en plus|en sus|en complement|outre)\s+(?:d'|de\s+)?(?:une\s+|la\s+)?(?:courte\s+|breve\s+)?"
+                         r"(presentation\s+(?:generale\s+)?(?:de\s+(?:l'|la\s+|son\s+|sa\s+|votre\s+)?|du\s+)(?:entreprise|societe|candidat|soumissionnaire|groupement))\b")
+
+
+def _avec_celle_dite_avant(t: Texte, annonce: _Annonce, elements: list[_Element]) -> list[_Element]:
+    if not (dite := _EN_PLUS_DE.search(t.plie, annonce.phrase, annonce.liste)):
+        return elements
+    debut, fin = dite.span(1)
+    presentation = _element(t.brut[debut:fin], debut, fin, fin)
+    return [*elements, presentation] if any(e.numero for e in elements) else [presentation, *elements]
+
+
 def _listes_annoncees(t: Texte) -> Iterator[tuple[_Annonce, str, list[_Element]]]:
     """Les listes du texte : ``(annonce, l'objet dont elle dit le contenu, éléments)``."""
     lu = 0
@@ -530,7 +544,7 @@ def _listes_annoncees(t: Texte) -> Iterator[tuple[_Annonce, str, list[_Element]]
                 if annonce.fin is not None and t.brut[annonce.liste - 1] != "(":
                     elements += [e for e in _dite_ensuite(t, annonce.fin) if _du_metier(e.libelle) and not _hors_memoire(e.libelle)]
                 lu = elements[-1].fin
-                yield annonce, m.group(0), elements
+                yield annonce, m.group(0), _avec_celle_dite_avant(t, annonce, elements)
                 break
 
 

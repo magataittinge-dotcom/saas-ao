@@ -83,7 +83,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(r"\bpresentation (?:generale )?(?:de l'|du |de la |de votre |de notre |de )?(?:entreprise|candidat|societe|groupement|soumissionnaire)|"
            r"^(?:l'|votre |notre )?entreprise$|(?<!monument )(?<!batiment )(?<!edifice )(?<!site )(?<!centre )\bhistorique\b|\borganisation de l'entreprise\b", "partie_a.historique",
            "partie_a.historique partie_a.activites partie_a.implantation",
-           proches="partie_a.engagement_qualitatif partie_a.moyens_informatiques partie_a.fournisseurs"),
+           proches="partie_a.engagement_qualitatif partie_a.moyens_informatiques"),
     _sujet(r"\bimplantation\b(?! (?:du|des|de la|de l') ?(?:chantier|ouvrages?|base|installations?))|\bproximite\b|\bagences?\b",
            "partie_a.implantation"),
     _sujet(r"\bactivites?\b|\bmetiers?\b|\bsavoir[- ]faire\b", "partie_a.activites"),
