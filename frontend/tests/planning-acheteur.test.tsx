@@ -7,7 +7,7 @@ import { VARIABLES_VIDES } from '@/lib/memoireGeneration'
 import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
 
-const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', numeros: null, semaines: 6, du_lot: true, phases: [], taches: [], source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
+const LU: PlanningLu = { debut: '2027-05-10', fin: '2027-06-18', numeros: null, mois: null, semaines: 6, du_lot: true, phases: [], taches: [], source: { document: 'Planning.pdf', page: null, excerpt: 'LOT 02' } }
 const rediger = (planning_acheteur: PlanningLu | null, delai = '', lot: string | null = 'lot2') => {
   const html = ecran(
     <FormulaireMemoire projectId="ao" variables={{ ...VARIABLES_VIDES, delai }} onVariables={() => {}} onPreflight={() => {}} hasMemoire={false}
@@ -52,6 +52,13 @@ test('un planning dessiné dans un tableur, sans l’année, se dit en semaines,
   const ensemble = rediger({ ...dessine, du_lot: false })
   assert.match(ensemble, /l’ensemble des travaux occupe les semaines 9 à 26/)
   assert.doesNotMatch(ensemble, /Indiquer \d/)
+})
+
+test('un planning en mois du chantier se dit en mois, et son délai se reprend en semaines', () => {
+  const dessine = { ...LU, debut: null, fin: null, mois: [2, 13] as [number, number], semaines: 50 }
+  assert.match(rediger(dessine), /Planning de l’acheteur : les travaux de votre lot occupent les mois 2 à 13, soit 50 semaines\.[\s\S]*Indiquer 50 semaines/)
+  assert.match(rediger({ ...dessine, mois: [4, 4], semaines: 3 }), /occupent le mois 4, soit 3 semaines\./)
+  assert.match(rediger({ ...dessine, du_lot: false }), /l’ensemble des travaux occupe les mois 2 à 13/)
 })
 
 test('sans lots au marché, ce sont vos travaux', () => {

@@ -1,8 +1,8 @@
 """Le planning de l'acheteur dessiné dans un tableur, enregistré en PDF ou non (`services/planning_tableur.py`) : une colonne par semaine,
-ou par jour, des cases coloriées, aucune date écrite.
+par jour ou par mois du chantier (« M0 M1 M2 »), des cases coloriées, aucune date écrite.
 
 Le texte n'en rend que des étiquettes ; les cases, elles, sont des rectangles posés sur les colonnes. Seule une grille sans équivoque se lit :
-des semaines numérotées à la suite, des barres dont les deux bouts tombent sur des colonnes, un nom devant chacune. Au moindre doute, rien :
+des semaines ou des mois numérotés à la suite, des barres dont les deux bouts tombent sur des colonnes, un nom devant chacune. Au moindre doute, rien :
 l'écran dit d'ouvrir la pièce.
 
 Lancé dans le processus qui lit les pièces (`extraction_processus.lire_hors_api`) : ni base, ni modèles."""
@@ -20,12 +20,18 @@ _PAGES_MAX = 10                  # au-delà, ce n'est plus un planning d'une pag
 _SEMAINES_MIN = 6                # numéros qui se suivent, en tête des colonnes
 _MOTS_MAX, _CASES_MAX, _TRAITS_MAX = 3_000, 3_000, 5_000
 _TRAIT = 2.5                     # points : plus fin, c'est une bordure
+_BORDURE_MIN = 30                # points : la bordure d'une ligne court sous toute la colonne des noms
 _LIGNES_DE_BANDE = 4             # une couleur sur autant de lignes, aux mêmes colonnes : des congés, une réception
 _PART_LUE = 0.5                  # des lignes nommées qui portent une barre ; en dessous, le dessin est fait autrement
 
 _NUMERO = re.compile(r"(s(?:em(?:aine|\.)?)? ?)?(\d{1,2})", re.I)
 _SEMAINE = re.compile(r"sem(?:aines?|\.)?|sm", re.I)
 _MOIS_DU_CHANTIER = re.compile(r"mois m?\d{1,2}", re.I)
+_MOIS_NUMEROTE = re.compile(r"(?:mois ?m?|m)(\d{1,2})", re.I)
+_PARTS_DE_MOIS = (1, 2, 4)       # une case par mois, par quinzaine ou par semaine
+_POSEES = 0.9                    # des cases coloriées dont les deux bouts tombent sur ces parts
+# « TCE », « Travaux communs », sous les lignes du dernier lot : ce qui suit n'est pas à lui.
+_A_TOUS = re.compile(r"\bt\.?c\.?e\b|\btous (?:les )?(?:lots|corps)|\bcommuns?\b", re.I)
 MOIS = ("janv", "fevr", "mars", "avr", "mai", "juin", "juil", "aout", "sept", "oct", "nov", "dec")
 _MOIS_DATE = re.compile(rf"({'|'.join(MOIS)})[a-z]*\.?[ /-]?(?:20)?(\d{{2}})")
 # Une colonne par jour : « L M M J V » sous « Semaine 26 », au-dessus du quantième.
@@ -51,13 +57,15 @@ def lire_fichier(chemin: str) -> Optional[dict]:
 
 def lire(dessin: Dessin) -> Optional[dict]:
     """{"semaines": les numéros en tête des colonnes, "lundi": celui de la première quand les mois et l'année sont écrits, "taches":
-    [{"nom", "groupe", "debut", "fin"}]}, début et fin comptés en colonnes depuis 0. Une colonne par jour : "jours" donne leurs dates.
-    None : rien de sûr."""
+    [{"nom", "groupe", "debut", "fin"}]}, début et fin comptés en colonnes depuis 0. Une colonne par jour : "jours" donne leurs dates. Par mois
+    du chantier : "mois" dit où commence chaque colonne (2,5 : au milieu du mois 2), et la fin de la dernière. None : rien de sûr."""
     if len(dessin.mots) > _MOTS_MAX or len(dessin.cases) > _CASES_MAX or len(dessin.traits) > _TRAITS_MAX:
         return None
     if par_jour := _frise_de_jours(dessin.mots):
         return _lire_les_jours(dessin, *par_jour)
-    if not (frise := _frise(dessin.mots)):
+    frise = _frise(dessin.mots)
+    par_mois = None if frise else _frise_de_mois(dessin)
+    if not (frise := frise or par_mois and par_mois[0]):
         return None
     a_gauche = [m for m in dessin.mots if m.droite <= frise.bords[0] + 2 and m.milieu > frise.bas]
     barres = _barres(dessin.cases, frise)
@@ -69,20 +77,36 @@ def lire(dessin: Dessin) -> Optional[dict]:
     taches, nommees, titre = [], 0, ""
     for (haut, bas), siennes in zip(lignes, portees):
         milieu = (haut + bas) / 2
-        coupure = max((t.gauche for t in verticaux if t.haut <= milieu <= t.bas), default=None)
+        coupure = max((t.gauche for t in verticaux if t.haut <= haut + _TRAIT and t.bas >= bas - _TRAIT), default=None)
         nom = _phrase(m for m in a_gauche if haut <= m.milieu <= bas and (coupure is None or m.gauche >= coupure - 1))
         if not any(c.isalpha() for c in nom):
             continue
         nommees += 1
         if siennes:
             groupe = _phrase(mot for mot, (dessus, dessous) in tenues if coupure is not None and mot.droite <= coupure + 1 and dessus <= milieu <= dessous)
-            taches.append({"nom": nom, "groupe": groupe or titre,
-                           "debut": min(a for a, _ in siennes), "fin": max(b for _, b in siennes) - 1})
+            taches += [{"nom": nom, "groupe": groupe or titre, "debut": debut, "fin": fin - 1} for debut, fin in _venues(siennes, par_mois)]
         elif lots_cites(nom):
             titre = nom
+        elif _A_TOUS.search(nom):
+            titre = ""
     if not taches or len(taches) < _PART_LUE * nommees:
         return None
+    if par_mois:
+        return {"mois": par_mois[1], "taches": taches}
     return {"semaines": frise.numeros, "lundi": _lundi(dessin.mots, frise), "taches": taches}
+
+
+def _venues(barres: list[tuple[int, int]], par_mois) -> list[tuple[int, int]]:
+    """D'un bout à l'autre des barres d'une ligne. Par mois, un mois vide ou plus les sépare : les clôtures en M3, les plantations en M13."""
+    if not par_mois:
+        return [(min(a for a, _ in barres), max(b for _, b in barres))]
+    debuts, venues = par_mois[1], []
+    for debut, fin in sorted(barres):
+        if venues and debuts[debut] - debuts[venues[-1][1]] < 1:
+            venues[-1] = (venues[-1][0], max(venues[-1][1], fin))
+        else:
+            venues.append((debut, fin))
+    return venues
 
 
 def _phrase(mots) -> str:
@@ -127,6 +151,48 @@ def _frise(mots: list[Mot]) -> Optional[_Frise]:
             return None
     bords = [centres[0] - pas[0] / 2, *((a + b) / 2 for a, b in zip(centres, centres[1:])), centres[-1] + pas[-1] / 2]
     return _Frise([n for n, *_ in suite], bords, haut, bas, median(pas))
+
+
+def _frise_de_mois(dessin: Dessin) -> Optional[tuple[_Frise, list[float]]]:
+    """« M0 M1 M2 », « Mois 1 Mois 2 » : la plus longue suite sur une ligne, chaque mois coupé en autant de parts que ses cases coloriées en
+    demandent. La frise, et où commence chaque colonne, en mois ; la fin de la dernière à la suite."""
+    suites: list[list[tuple[int, Mot]]] = [[]]
+    for rangee in _rangees(dessin.mots):
+        suites.append([])
+        for mot in rangee:
+            if suites[-1] and suites[-1][-1][1].texte.lower() == "mois" and suites[-1][-1][0] < 0:
+                mot = mot._replace(gauche=suites[-1].pop()[1].gauche, texte=f"mois {mot.texte}")
+            if mot.texte.lower() == "mois":
+                suites[-1].append((-1, mot))
+            elif lu := _MOIS_NUMEROTE.fullmatch(mot.texte):
+                if suites[-1] and int(lu[1]) != suites[-1][-1][0] + 1:
+                    suites.append([])
+                suites[-1].append((int(lu[1]), mot))
+            else:
+                suites.append([])
+    suite = max(([(n, m) for n, m in s if n >= 0] for s in suites), key=len)
+    if len(suite) < _SEMAINES_MIN:
+        return None
+    centres, haut, bas = [m.centre for _, m in suite], min(m.haut for _, m in suite), max(m.bas for _, m in suite)
+    pas = [b - a for a, b in zip(centres, centres[1:])]
+    if max(pas) > 1.7 * min(pas):
+        return None
+    bords = [centres[0] - pas[0] / 2, *((a + b) / 2 for a, b in zip(centres, centres[1:])), centres[-1] + pas[-1] / 2]
+    dedans = [c for c in dessin.cases if c.haut >= bas - _TRAIT and c.gauche >= bords[0] - pas[0] / 2 and c.droite <= bords[-1] + pas[-1] / 2
+              and c.droite - c.gauche > 0.6 * min(pas) / _PARTS_DE_MOIS[-1]]
+    assez = _assez_haute(dedans)
+    dedans = [c for c in dedans if c.bas - c.haut > assez]
+    bouts = {x for c in dedans for x in (c.gauche, c.droite)}
+    if bouts:                               # « M0 » n'a qu'une demi-colonne : ses bords sont ceux des cases, non le milieu des numéros
+        bords = [proche if abs((proche := min(bouts, key=lambda x: abs(x - b))) - b) < 0.2 * median(pas) else b for b in bords]
+    for parts in _PARTS_DE_MOIS:
+        coupes = [a + (b - a) * k / parts for a, b in zip(bords, bords[1:]) for k in range(parts)]
+        frise = _Frise([n for n, _ in suite for _ in range(parts)], [*coupes, bords[-1]], haut, bas, median(pas) / parts)
+        # Des barres au jour près, tracées par un logiciel, tomberaient entre ces parts : arrondies, elles diraient autre chose que l'acheteur.
+        posees = sum(all(min(abs(b - x) for b in frise.bords) < 0.2 * frise.pas for x in (c.gauche, c.droite)) for c in dedans)
+        if dedans and posees >= _POSEES * len(dedans):
+            return frise, [*(n + k / parts for n, _ in suite for k in range(parts)), suite[-1][0] + 1.0]
+    return None
 
 
 def _lundi(mots: list[Mot], frise: _Frise) -> Optional[str]:
@@ -262,14 +328,21 @@ def _barres(cases: list[Case], frise: _Frise) -> list[tuple[Case, int, int]]:
         debut, fin = colonne(case.gauche), colonne(case.droite)
         if debut is not None and fin is not None and debut < fin:
             lues.append((case, debut, fin))
-    return lues
+    assez = _assez_haute(case for case, *_ in lues)
+    return [lue for lue in lues if lue[0].bas - lue[0].haut > assez]
+
+
+def _assez_haute(cases) -> float:
+    """La moitié d'une case ordinaire : plus basse, c'est l'éclat d'un tampon ou d'un logo posé sur la grille."""
+    return median([c.bas - c.haut for c in cases] or [0]) / 2
 
 
 def _lignes(barres, traits: list[Case], frise: _Frise) -> list[tuple[float, float]]:
     """Le haut et le bas de chaque ligne du tableau : ses bordures devant la grille, et les bords des cases coloriées."""
     x = frise.bords[0] - 4
     hauteurs = sorted([*(y for case, *_ in barres for y in (case.haut, case.bas)),
-                       *(t.haut for t in traits if t.bas - t.haut < _TRAIT and t.gauche <= x <= t.droite and t.haut > frise.bas - 2)])
+                       *(t.haut for t in traits if t.bas - t.haut < _TRAIT and t.gauche <= x <= t.droite and t.droite - t.gauche > _BORDURE_MIN
+                                                    and t.haut > frise.bas - 2)])
     bornes: list[float] = []
     for y in hauteurs:
         if not bornes or y - bornes[-1] > _TRAIT:

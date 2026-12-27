@@ -174,6 +174,29 @@ def test_un_reglement_qui_annonce_les_parties_donne_aussi_le_plan(dossier):
         "Méthodologie", "Références", "Planning", *NOTES]
 
 
+def test_le_memoire_demande_a_un_autre_lot_ne_donne_pas_de_partie(dossier):
+    dossier.query(Project).filter(Project.id == PID).update({"lots_detectes": [{"id": "lot1", "nom": "Lot 1 — Voirie"}, {"id": "lot2", "nom": "Lot 2 — Gros œuvre"}]})
+    _piece(dossier, "rc", "RC 2.pdf", "7.3 Mémoire spécifique au lot 02 : Gros œuvre\nCe mémoire technique comprend notamment :\n- le nettoyage des sanitaires ;\n"
+                                      "- le compte prorata ;\n- la base de vie.\n7.4 Durée de validité\nCent vingt jours.")
+    assert "sanitaires" not in str(_suivi(dossier)) and "sanitaires" in str(_suivi(dossier, "lot2"))
+
+
+def test_les_prestations_supplementaires_du_lot_ont_leur_partie_quand_le_reglement_le_demande(client, avec_cadre):
+    """Vu sur un vrai règlement : « le mémoire précise également les dispositions relatives aux PSE », et le plan n'en disait rien."""
+    _piece(avec_cadre, "rc", "RC 2.pdf", "7.2 Mémoire\nLe mémoire technique précise également les dispositions relatives aux PSE applicables au lot concerné.")
+    avec_cadre.query(Project).filter(Project.id == PID).update({
+        "lots_detectes": [{"id": "lot1", "nom": "Lot 1 — Voirie"}, {"id": "lot2", "nom": "Lot 2 — Gros œuvre"}],
+        "critical_fields": {lot: {"prestations_supplementaires": {"value": {"prestations": [
+            {"code": "PSE 1-1", "nom": "Enrobés drainants", "lot": "lot1"}], "ecartee": True}, "source": {}}} for lot in ("lot1", "lot2")}})
+    avec_cadre.commit()
+    pse = "Prestations supplémentaires"
+    partie = next(p for p in client.get(URL).json()["parties"] if p["titre"] == pse)
+    assert not partie["retiree"] and "dispositions relatives aux PSE" in partie["source"]["extrait"]
+    ecrite = next(p for p in _suivi(avec_cadre) if p["titre"] == pse)
+    assert "PSE 1-1 : Enrobés drainants" in str(ecrite), "la rédaction reçoit leur nom"
+    assert pse not in str(_suivi(avec_cadre, "lot2")), "le lot 2 n'en a aucune"
+
+
 def _notes(db, *noms):
     db.query(Project).filter(Project.id == PID).update({"criteres_jugement": [
         {"nom": "Valeur technique", "poids": 60, "sous_criteres": [{"nom": n, "poids": 20} for n in noms]}, {"nom": "Prix", "poids": 40}]})

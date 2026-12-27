@@ -27,9 +27,11 @@ from routers.auth import get_auth_user
 from services import budget_ia, registre_essais
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.api_preflight import exiger_service_ia
+from services.ai.cahier_des_lots import separer
 from services.ai.dce_analyzer import (
     DCEAnalyzer, ClaudeAuthenticationError, ClaudeRateLimitError, ROLE_PASSE_2, entete_du_lot,
 )
+from services.ai.dtu_autorises import lot_cible
 from services.document_tagger import (
     concerne_tous_les_lots, est_commune, get_documents_for_lot, _normalize_lot_num,
 )
@@ -399,10 +401,10 @@ def _build_texts(all_docs, lot_ids, lot_names, noms, lecture: Lecture) -> tuple:
     return pass1_text, lot_specs, truncated_files
 
 
-# Garde-fou anti-pathologique PAR DOCUMENT (~125 tranches). Le chunking
-# anti-troncature couvre 100 % en deçà. Tout dépassement est REMONTÉ à
-# l'utilisateur (processing_detail), jamais silencieux.
-_SAFETY_MAX_CHARS = 500_000
+# Garde-fou anti-pathologique PAR DOCUMENT (~500 pages, ~40 tranches, comptées en unités avant le lancement). Le chunking
+# anti-troncature couvre 100 % en deçà. Tout dépassement est REMONTÉ à l'utilisateur (processing_detail), jamais silencieux.
+# À 500 000, un CCTP de 242 pages pour dix lots s'arrêtait avant le dernier.
+_SAFETY_MAX_CHARS = 1_500_000
 
 
 def _dedup_by_content(docs) -> list:
@@ -451,7 +453,8 @@ def _build_pass1_text(all_docs, seules=None) -> tuple:
 
 
 def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
-    """pass2_text + en-tête de contexte pour UN lot : CCTP, AE propre au lot, additifs et, si aucun cahier ne décrit
+    """pass2_text + en-tête de contexte pour UN lot : CCTP (d'un cahier de tous les lots, ses pages et les communes :
+    services/ai/cahier_des_lots.py), AE propre au lot, additifs et, si aucun cahier ne décrit
     ses ouvrages, leur liste lue dans la DPGF (jamais le tableur brut) ; celle d'un additif, toujours. Bloquant (DPGF lue).
     `lot_names` : les lots que le dossier nomme ; `nom` : celui d'un lot qu'il ne nomme pas ;
     `seules` : les seules pièces à lire, quand le reste l'est déjà (services/pieces_lues.py)."""
@@ -460,6 +463,9 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
     docs = get_documents_for_lot(all_docs, lot_id, lots_du_rc)
     lot_num_norm = _normalize_lot_num(lot_id) if lot_id and lot_id != "all" else None
     lot_label = lot_names.get(lot_id) or nom or (f"Lot {lot_num_norm}" if lot_num_norm else None)
+    pieces = len(docs)
+    if lot_num_norm:
+        docs = separer(docs, lot_cible(lot_id, lot_label, [{"id": id_, "nom": nom_} for id_, nom_ in lot_names.items()]))
 
     parts: list = []
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
@@ -480,7 +486,7 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
         # Identique pour tous les lots : envoyé en premier, en cache (décision du 26/10).
         "pass2_commun": "\n\n".join(communs) if communs else None,
         "lot_header": entete_du_lot(lot_label),
-        "docs_sent": len(docs),
+        "docs_sent": pieces,
         "truncated": truncated,
     }
 

@@ -437,7 +437,8 @@ def dtu_autorises(docs: Iterable, selected_lot: Optional[str] = None,
     if selected_lot and not deja_filtre:
         docs = get_documents_for_lot(docs, selected_lot, lots_du_rc)
     lot = lot_cible(selected_lot, lot_nom, lots_detectes, cctp)
-    for d in _pieces_sources(docs):
+    from services.ai.cahier_des_lots import separer      # ce module lit les mots des lots avec celui-ci
+    for d in separer(_pieces_sources(docs), lot):
         texte = d.extracted_text
         mentions = trouver_dtu(texte)
         if not mentions:

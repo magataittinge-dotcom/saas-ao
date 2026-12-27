@@ -11,7 +11,7 @@ from docx.oxml.ns import nsdecls, qn
 from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.project import Project
-from services import formulaire_prerempli as fp
+from services import formulaire_prerempli as fp, formulaires_preremplis
 from services.formulaires_preremplis import OFFICIELS
 
 EXERCICES = [("2025", "2 240 000 €"), ("2022", "1 100 000 €"), ("2024", "2 120 000 €"), ("2023", "1 950 000 €")]
@@ -100,6 +100,38 @@ def test_le_lot_de_l_acte_d_engagement(ligne, attendue):
     assert ("numéro du lot" in r.remplis) is (attendue is not None)
 
 
+NOMME = {**MARCHE, "nom_du_lot": "Voirie et réseaux"}
+INDIQUER = "(Indiquer l’intitulé du ou des lots tel qu’il figure dans l’avis d'appel à la concurrence.)"
+
+
+def test_l_intitule_du_lot_s_ecrit_partout_ou_sa_place_l_attend():
+    octets = _word("☐ au lot n°……. ou aux lots n°…………… du marché public ;", INDIQUER, "", "CCTP : Cahier des clauses applicable au lot n° …………. – …………………………",
+                   "Attribué au lot n° ……… – ………… par l'acheteur")
+    r = fp.preremplir(octets, {}, marche=NOMME)
+    assert _lire(r.octets) == ["☐ au lot n°3 ou aux lots n°…………… du marché public ;", INDIQUER, "Lot 3 – Voirie et réseaux",
+                               "CCTP : Cahier des clauses applicable au lot n° 3 – Voirie et réseaux", "Attribué au lot n° ……… – ………… par l'acheteur"]
+    assert r.remplis == ["numéro du lot", "intitulé du lot"]
+    sans_nom = _lire(fp.preremplir(octets, {}, marche=MARCHE).octets)
+    assert sans_nom[2] == "CCTP : Cahier des clauses applicable au lot n° …………. – …………………………"           # écrit une fois : la seconde place attend aussi son intitulé
+    deja = [INDIQUER, "Lot 3 : Voirie"]                                                                   # l'acheteur l'a écrit
+    assert _lire(fp.preremplir(_word("au lot n°…… du marché", *deja), {}, marche=NOMME).octets)[1:] == deja
+
+
+@pytest.mark.parametrize("ligne, attendue", [
+    ("Lot concerné : ……………………………………", "Lot concerné : 3 – Voirie et réseaux"), ("LOT : ", "LOT : 3 – Voirie et réseaux"),
+    ("Lot : ………… Montant : …………", None), ("Lot : tous corps d'état", None), ("Le lot : ", None)])
+def test_la_ligne_du_lot_d_une_attestation(ligne, attendue):
+    r = fp.preremplir(_word("ATTESTATION DE VISITE", ligne, "", "Je soussigné,"), SOCIETE, attestation=True, marche=NOMME)
+    assert _lire(r.octets)[1].strip() == (attendue or ligne).strip()
+    assert ("intitulé du lot" in r.remplis) is (attendue is not None)
+
+
+def test_un_titre_lot_suivi_de_sa_liste_ou_dans_un_tableau_reste_a_l_acheteur():
+    octets = _word("LOT :", "Voirie et espaces verts", (("Lot :", "Montant"), ("", "")))
+    assert _lire(fp.preremplir(octets, {}, marche=NOMME).octets) == ["LOT :", "Voirie et espaces verts", "Lot :", "Montant"]
+    assert _lire(fp.preremplir(_word("Offre", (("Lot : ………", "Montant : ………"),)), {}, marche=NOMME).octets) == ["Offre", "Lot : ………", "Montant : ………"]
+
+
 @pytest.mark.parametrize("cases, attendu", [
     (3, ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"]), (4, ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"])])
 def test_les_trois_derniers_exercices_du_plus_ancien_au_plus_recent(cases, attendu):
@@ -135,6 +167,15 @@ def test_le_dc1_et_le_dc2_du_ministere_se_telechargent_pour_cet_appel_d_offres(c
     lignes = _lire(r.content)
     assert "Commune de Belleville" in lignes and any("pour le lot n°04 ou les lots" in ligne for ligne in lignes)
     assert "2\u00a0240\u00a0000\u00a0€ (2025)" in _lire(client.get(f"{ao}/dc2_template").content)      # « à venir » n'est pas un montant
+
+
+def test_le_lot_ouvert_donne_son_numero_et_son_intitule():
+    def lot(nom):
+        marche = formulaires_preremplis._marche(Project(selected_lot_name=nom))
+        return marche["lot"], marche["nom_du_lot"]
+    assert lot("Lot 04 — Menuiserie - Serrurerie") == ("04", "Menuiserie - Serrurerie")
+    assert lot("Lot n° 2a : Fluides") == ("2a", "Fluides")
+    assert lot("Lot 7") == ("7", "") and lot(None) == lot("Lot unique") == ("", "")
 
 
 def test_les_autres_modeles_du_ministere_ne_sont_pas_proposes(client, ao, db_session):

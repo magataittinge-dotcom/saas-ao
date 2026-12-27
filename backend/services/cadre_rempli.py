@@ -24,6 +24,7 @@ from zipfile import BadZipFile
 
 from docx import Document
 from docx.exceptions import PythonDocxError
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.exceptions import OpcError
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -43,7 +44,7 @@ from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres
 from services.texte_libre import sans_controles
 from services.word_conforme import enregistrer
 
-_P, _TBL, _TR, _TC, _T, _SECT = (qn(f"w:{nom}") for nom in ("p", "tbl", "tr", "tc", "t", "sectPr"))
+_P, _TBL, _TR, _TC, _T, _SECT, _TAB = (qn(f"w:{nom}") for nom in ("p", "tbl", "tr", "tc", "t", "sectPr", "tab"))
 # Ce qu'un paragraphe sans texte peut montrer : un dessin, une zone de texte, un champ, une case à cocher
 _MONTRE = tuple(qn(f"w:{nom}") for nom in ("drawing", "pict", "object", "sdt", "fldChar", "sym")) + (
     "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent",)
@@ -112,6 +113,8 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
     places = _places(cible, lignes, reperes, contenu, bool(map_image), visuels)
     premiere = lignes[_debut(lignes, reperes)]
     nommes = _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
+    for marge in _marges(cible):
+        _se_nommer(marge, len(marge), candidat, lot)
     _dire_les_annexes(lignes, annexes)
     en_tete = _Place("avant", premiere.tableau if premiere.tableau is not None else premiere.el, _largeur_page(cible, premiere.el),
                      [[] if nommes else _carte_de_visite(candidat, lot), _preambule(contenu)])
@@ -436,7 +439,8 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
                               r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
-           ("lot", re.compile(r"lot$")), ("numero", re.compile(r"(?:n |no |numero )(?:de |du )?lot$|lot (?:n|no|numero)$")),
+           ("lot", re.compile(r"(?:offre )?(?:pour )?(?:le )?lot$")),
+           ("numero", re.compile(r"(?:n |no |numero )(?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot (?:n|no|numero)$")),
            ("intitule", re.compile(r"(?:intitule|designation|nom|libelle|objet) du lot$")))
 
 
@@ -445,6 +449,11 @@ def champs_du_lot(lot: str | None) -> dict[str, str]:
     entier = re.sub(r"(?i)^lot\s*(?=\S)", "", lot or "")
     numero, _, intitule = entier.partition(" — ")
     return {"lot": entier, "numero": numero, "intitule": intitule or numero}
+
+
+def _marges(cible) -> Iterator[list[_Ligne]]:
+    """Les en-têtes et les pieds que l'acheteur répète à chaque page : « Offre pour le lot : », « Entreprise : » s'y remplissent aussi."""
+    return (list(islice(_lignes(rel.target_part.element), _LIGNES_MAX)) for rel in cible.part.rels.values() if rel.reltype in (RT.HEADER, RT.FOOTER))
 
 
 def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, str]], lot: str | None) -> bool:
@@ -464,7 +473,19 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
             if _remplir_le_champ(ligne, motif, valeur):
                 en_tete.add(ecrit)
                 nomme = nomme or champ == "nom"
+                if champ == "nom" and ligne.tableau is None:
+                    _dire_ou(lignes[i + 1:debut], valeurs)
     return nomme
+
+
+def _dire_ou(suivantes: list[_Ligne], valeurs: Mapping[str, str]) -> None:
+    """« Entreprise : …… », puis des lignes de points seuls : l'adresse y continue, la rue puis la ville. Une ligne de trop garde ses points."""
+    if any(motif.match(cle) for ligne in suivantes for cle in ligne.cles for champ, motif in CHAMPS if champ == "adresse"):
+        return
+    dites = [*re.split(r"\s*,\s*(?=\d{5}\b)", valeurs.get("adresse") or ""), f"SIRET {valeurs['siret']}" if valeurs.get("siret") else ""]
+    pointillees = takewhile(lambda ligne: ligne.tableau is None and _rien(ecrit := _texte(ligne.el)) and re.search(r"…|[._]{3}", ecrit), suivantes)
+    for ligne, valeur in zip(pointillees, filter(None, dites)):
+        _ajouter_au_paragraphe(ligne.el, valeur)
 
 
 def _dire_les_annexes(lignes: list[_Ligne], annexes: Sequence[str]) -> None:
@@ -499,7 +520,10 @@ def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> boo
         ecrit = ligne.el
         if ":" not in _texte(ecrit):
             return False
-        _ajouter_au_paragraphe(ecrit, f" {valeur}")
+        if next(ecrit.iter(qn("w:fldChar"), qn("w:fldSimple")), None) is not None:
+            _ecrire_apres_le_libelle(ecrit, valeur)
+        else:
+            _ajouter_au_paragraphe(ecrit, f" {valeur}")
         return True
     cellules = _cellules(ligne.el)
     for tc, suivante in zip(cellules, cellules[1:]):
@@ -507,6 +531,20 @@ def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> boo
             _ajouter_au_paragraphe(next(suivante.iter(_P)), valeur)
             return True
     return False
+
+
+def _ecrire_apres_le_libelle(p, valeur: str) -> None:
+    """« Entreprise :⇥⇥⇥⇥ 3/12 » au bas d'une page : la valeur suit les deux points, et prend la place des tabulations qu'elle couvre, sinon
+    le numéro de la page passerait à la ligne."""
+    libelle = next(t for t in p.iter(_T) if ":" in (t.text or ""))
+    avant, _, apres = libelle.text.partition(":")
+    libelle.text = f"{avant}: {valeur}{apres.rstrip()}"
+    taille = p.find(f".//{qn('w:sz')}")
+    lettre = (int(taille.get(qn("w:val"))) if taille is not None else 22) * 5                 # une lettre : la moitié de sa hauteur, en twips
+    arrets = [_entier(tab, "w:pos") for tab in p.iterfind(f"{qn('w:pPr')}/{qn('w:tabs')}/{_TAB}")] or range(708, 11000, 708)
+    couverts = sum(lettre * len(avant) < arret <= lettre * len(libelle.text) for arret in arrets)
+    for tab in list(islice((el for el in libelle.itersiblings() if el.tag == _TAB), couverts)):
+        tab.getparent().remove(tab)
 
 
 def _remplacer(p, debut: int, fin: int, texte: str) -> None:
@@ -532,6 +570,8 @@ def _ajouter_au_paragraphe(p, texte: str) -> None:
         return
     for t in p.iter(_T):
         t.text = re.sub(r"[\s._…]{3,}$|[…_]+$", "", t.text or "")
+    if (restent := [el for el in p.iter(_T, _TAB) if el.tag == _TAB or el.text]) and (restent[-1].tag == _TAB or restent[-1].text[-1].isspace()):
+        texte = texte.lstrip()
     run = OxmlElement("w:r")
     ecrits = [r for r in p.iter(qn("w:r")) if r.find(qn("w:rPr")) is not None]
     marque = p.find(f"{qn('w:pPr')}/{qn('w:rPr')}")
@@ -588,6 +628,7 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         place.el.addprevious(ecrits[0])
         for avant, el in zip(ecrits, ecrits[1:]):
             avant.addnext(el)
+        ecrits[-1].addnext(OxmlElement("w:p"))                  # sans elle, le premier titre de l'acheteur touchait le préambule
         return
     if place.genre == "apres":
         apres = place.el

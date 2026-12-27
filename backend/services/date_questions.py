@@ -28,7 +28,7 @@ RAPPEL_REGLE = (
 _UNITES = ("un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize",
            "dix-sept", "dix-huit", "dix-neuf", "vingt", "vingt et un", "vingt-deux", "vingt-trois", "vingt-quatre", "vingt-cinq", "vingt-six",
            "vingt-sept", "vingt-huit", "vingt-neuf", "trente")
-_NOMBRES = {mot: n for n, mot in enumerate(_UNITES, 1)} | {"une": 1, "vingt-et-un": 21}
+NOMBRES = {mot: n for n, mot in enumerate(_UNITES, 1)} | {"une": 1, "vingt-et-un": 21}
 _JOUR_DE_SEMAINE = rf"(?:{'|'.join(_SEMAINE)})"
 
 # La remise des offres, d'où un délai se compte ; ni celle d'un chantier, ni celle des questions.
@@ -41,7 +41,7 @@ _REMISE = (
     r"|(?:date(?:\s+et\s+(?:l.\s?)?heure)?\s+limites?(?:\s+(?:de|pour)\s+(?:(?:la|leur)\s+)?(?:remise|reception|depot))?"
     r"|(?:date\s+(?:de\s+|d.\s?))?(?:echeance|cloture)|(?:(?<=ette )|(?<=dite )|(?<=meme ))date)\b(?!\s+(?:de|d.|du|des|pour|fixee?)\b)|dlro\b)")
 _RELATIVE = re.compile(
-    rf"(?<![\w-])(?P<n>\d{{1,3}}|{'|'.join(sorted(_NOMBRES, key=len, reverse=True))})(?:\s?(?:i?eme|e)\b)?"
+    rf"(?<![\w-])(?P<n>\d{{1,3}}|{'|'.join(sorted(NOMBRES, key=len, reverse=True))})(?:\s?(?:i?eme|e)\b)?"
     r"(?:\s*\([\w\s-]{1,20}\))?\s*(?P<unite>jours?|semaines?|heures?|h)\b"
     r"(?P<precision>(?:[\s,(]+(?:calendaires?|ouvres?|ouvrables?|francs?|pleins?|au\s+plus\s+tard|au\s+moins|au\s+minimum|minimum|maximum)\b[,)]?){0,4})"
     rf"\s+(?:avant|preced[ae]nt)\s+{_REMISE}")
@@ -163,7 +163,7 @@ def _sujet(d: _Delai, court: bool) -> Optional[str]:
 
 def _compte(m: re.Match) -> Optional[int]:
     """Les jours d'un délai ; None s'il est en heures qui ne font pas des jours."""
-    n = _NOMBRES.get(m["n"]) or int(m["n"])
+    n = NOMBRES.get(m["n"]) or int(m["n"])
     if m["unite"][0] == "h":
         return n // 24 if n % 24 == 0 else None
     return n * 7 if m["unite"][0] == "s" else n

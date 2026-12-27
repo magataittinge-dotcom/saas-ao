@@ -26,13 +26,19 @@ _ECARTE = re.compile(r"\b(?:elimin|irregul|irrecev|rejet|ecarte|non conforme)")
 # Le titre de l'article suivant : « 1-8. Visites », « 2.5 - Développement durable », « ARTICLE 6. ». Une ligne du tableau des lots
 # (« 04 - 913 26 99 PSE 1 », « 04 PSE 6 Serrurerie ») n'en est pas un.
 _TITRE = re.compile(r"^[ \t]{0,8}(?:article\s+[\divx]+\b|\d{1,2}(?:[.-]\d{1,2})+\.?\s*[-–—:]?\s*[a-z]|\d{1,2}\s?[.)]\s?[-–]?\s*[a-z])(?![^\n]*\bpse\b)", re.M)
-_CODE = re.compile(r"\bp\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?0?(\d{1,2})\b")
+_NUMERO = r"\d{1,2}(?:[-.]\d{1,2})?\b(?![-.]\d)"                                      # « 2 », « 10-1 » : la première du lot 10
+_CODE = re.compile(rf"\bp\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?({_NUMERO})")
 _LOT = re.compile(r"\blots?\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
 _LOT_EN_TETE = re.compile(r"^\W{0,4}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{1,2})\b\s*(?:[-–—:]|p\.?s\.?e\b)")
 _LOT_ANNONCE = re.compile(r"\W{0,4}lot\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
 _LOT_SEUL = re.compile(r"\s*(0\d|[1-9]\d)\s*")
-_AVANT_LE_NOM = re.compile(r"^\W*(?:lot\s*(?:n\s?[°o]\s?)?\d{1,2}\b\W*)?(?:p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?\d{1,2}\b\W*)?", re.I)
+_AVANT_LE_NOM = re.compile(rf"^\W*(?:lot\s*(?:n\s?[°o]\s?)?\d{{1,2}}\b\W*)?(?:p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?{_NUMERO}\W*)?", re.I)
 _APRES_LE_NOM = re.compile(r"\s+[-–—(]?\s*(?:lot\s*(?:n\s?[°o]\s?)?\d|voir\b|cf\b).*$|[\s:;,.–—-]+$", re.I | re.S)
+# « Le mémoire technique précise également les dispositions relatives aux PSE », « les modalités d'exécution des PSE sont précisées dans le mémoire »
+_DIT = r"\b(?:precise|decri[tr]|detaille|presente|indique|expose|developpe|traite|comporte|comprend)\w*\b"
+_PSE = r"(?:\bprestations?\s+supplementaires?\b|\bp\.?s\.?e\b)"
+_DITES_AU_MEMOIRE = re.compile(rf"\bmemoire\b[^;:•,]{{0,80}}?{_DIT}[^;:•]{{0,160}}?{_PSE}|{_PSE}[^;:•]{{0,200}}?{_DIT}[^;:•]{{0,60}}?\bmemoire\b")
+_PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
 _SECTION = 6000
 _A_COTE = 100
 _NOM = 110
@@ -60,6 +66,26 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
             return ({"prestations": _prestations(t, debut, fin), "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
                     {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase)})
     return None, None
+
+
+def dites_au_memoire(texte: str) -> Optional[str]:
+    """La phrase qui demande au mémoire technique de traiter ces prestations ; None s'il n'y en a pas."""
+    t = Texte(texte)
+    for m in islice(_CITEES.finditer(t.plie), _REGARDEES):
+        if "memoire" not in t.plie[max(0, m.start() - 3 * _A_COTE):m.end() + 3 * _A_COTE]:
+            continue
+        phrase = phrase_entiere(t, m.start(), m.end())[0]
+        if (dite := _DITES_AU_MEMOIRE.search(fond(phrase))) and not _PAS_AU_MEMOIRE.search(dite[0]):
+            return phrase
+    return None
+
+
+def noms(champ: Optional[dict], lot: Optional[str]) -> Optional[list[str]]:
+    """« PSE 10-1 : Enrobés drainants », pour chacune de celles que le règlement impose à ce lot. None : il n'en impose qu'à d'autres."""
+    siennes = (du_lot(champ, lot) or {}).get("value")
+    if (champ or {}).get("value") and not siennes:
+        return None
+    return [" : ".join(dit for dit in (p.get("code"), p.get("nom")) if dit) for p in (siennes or {}).get("prestations") or []]
 
 
 def _imposee(phrase: str) -> bool:
@@ -93,10 +119,11 @@ def _prestations(t: Texte, debut: int, fin: int) -> list[dict]:
             lot = en_tete[1]
         sien = _LOT.search(ligne.plie)
         numero = sien[1] if sien else lot
-        cle = (int(code[1]), numero and int(numero))
+        ecrit = str(int(code[1])) if code[1].isdigit() else code[1]
+        cle = (ecrit, numero and int(numero))
         if cle not in trouvees and len(trouvees) < _TROP:
             nom = _nom(ligne.brut[code.end():], [suivante.brut.strip() for suivante in lignes[i + 1:i + 3]])
-            trouvees[cle] = {"code": f"PSE {cle[0]}", "nom": nom, "lot": f"lot{cle[1]}" if numero else None}
+            trouvees[cle] = {"code": f"PSE {ecrit}", "nom": nom, "lot": f"lot{cle[1]}" if numero else None}
     return list(trouvees.values())
 
 

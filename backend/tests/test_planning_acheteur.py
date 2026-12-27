@@ -74,7 +74,7 @@ def test_ce_qui_n_est_pas_une_tache_ne_donne_pas_de_dates(ligne):
 
 def test_les_dates_du_lot_avec_la_ligne_qui_les_dit():
     lu = pour_le_lot([_piece(LOGICIEL)], "lot2", ["lot1", "lot2"])
-    assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "numeros": None, "semaines": 6, "du_lot": True,
+    assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "numeros": None, "mois": None, "semaines": 6, "du_lot": True,
                   "phases": [{"nom": "LOT 02 - SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "taches": [], "source": {
         "document": "Planning.pdf", "page": None, "excerpt": "LOT 02 - SERRURERIE 30 jours Lun 10/05/27 Ven 18/06/27"}}
 
@@ -167,7 +167,7 @@ def test_des_phases_que_le_planning_du_memoire_accepte():
 
 def test_un_planning_dessine_est_dit_sans_date():
     assert pour_le_lot([_piece(DESSINE), _piece("", nom="Scan.pdf")], "lot2") == {
-        "debut": None, "fin": None, "numeros": None, "semaines": None, "du_lot": False, "phases": [], "taches": [],
+        "debut": None, "fin": None, "numeros": None, "mois": None, "semaines": None, "du_lot": False, "phases": [], "taches": [],
         "source": {"document": "Planning.pdf", "page": None, "excerpt": None}}
 
 

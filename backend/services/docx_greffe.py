@@ -58,6 +58,12 @@ class Greffe:
                 style = OxmlElement("w:pStyle")
                 style.set(_VAL, self._normal)
                 pr.insert(0, style)
+        for tableau in el.iter(qn("w:tblPr")):
+            # Il dit lui-même ses bordures et ses marges. Avec un style en plus, LibreOffice oublie ces marges dès que les valeurs par défaut
+            # de la cible portent une bordure ou un cadre de paragraphe (un cadre fait avec Pages) : le texte touchait les traits.
+            style = tableau.find(qn("w:tblStyle"))
+            if style is not None and None not in (tableau.find(qn("w:tblCellMar")), tableau.find(qn("w:tblBorders"))):
+                tableau.remove(style)
         for e in list(el.iter()):
             if e.tag in _STYLES:
                 e.set(_VAL, self._style(e.get(_VAL)))

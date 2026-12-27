@@ -53,9 +53,10 @@ _TOTAL_AILLEURS = re.compile(r"\bsous tota(?:l|ux)\b|\btotal (?:general|h ?t|hor
 _LIGNE_DE_TVA = re.compile(r"^(?:montant |dont )?(?:de (?:la )?)?t ?v ?a\b")
 _REMISE = re.compile(r"^(?:remise(?: commerciale| exceptionnelle| globale| de \d.*)?$|rabais|ristourne|escompte)\b")
 # « Disjoncteur supplémentaire » est un ouvrage de la base ; « prestation supplémentaire », « travaux supplémentaires » sont des options.
-_OPTION = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e|plus value|moins value|non compris\w*|supplementaires? eventuel\w*"
+_PSE = r"p ?s ?e(?: ?\d+)*"                                     # « PSE », « PSE 2 », « PSE10-1 »
+_OPTION = re.compile(rf"\b(?:options?|optionnel\w*|variantes?|{_PSE}|plus value|moins value|non compris\w*|supplementaires? eventuel\w*"
                      r"|(?:prestations?|travaux|offres?) (?:techniques? )?supplementaires?)\b")
-_PARTIE_EN_OPTION = re.compile(r"^(?:tranches? optionnelles?|options?|variantes?|p ?s ?e|prestations? supplementaires?|plus values?|moins values?)\b")
+_PARTIE_EN_OPTION = re.compile(rf"^(?:tranches? optionnelles?|options?|variantes?|{_PSE}|prestations? supplementaires?|plus values?|moins values?)\b")
 _SOUS_TOTAL_DE = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b(?: (?:h ?t|hors taxes?|partiel|general|de|du|des|d|chapitre|poste|\d+)\b)*| (?:h ?t|hors taxes?)$")
 
 # Ce qu'une cellule dit sans nombre.
@@ -111,6 +112,7 @@ class _Onglet:
     a_un_total: bool = False                                # une colonne de montants : un total y est attendu (un bordereau n'en a pas)
     forfaits: bool = False                                  # des montants sans unité ni quantité : lus, jamais comptés
     hors_options: bool = False                              # `total` : celui de la base, des options chiffrées ont le leur
+    ajout_avant_tva: bool = False                           # « Compte prorata 1,5 % » entre le total hors taxes et la TVA : lequel est l'offre ?
     multiplie: str = ""                                     # « Total Chambre | ens | 12 | 16 650 » : un total compté douze fois
     rangees: List["_Rangee"] = field(default_factory=list)  # toutes, pour les comparer à celles de l'acheteur
 
@@ -484,6 +486,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     if totaux and None not in totaux and (len(totaux) == 1 or abs(totaux[-1] - sum(totaux[:-1])) <= 1.0):
         onglet.total = totaux[-1]                               # plusieurs colonnes : la dernière, si elle additionne les autres
         onglet.hors_options = sommes[max(sommes)].hors_options
+    onglet.ajout_avant_tva = any(s.ajout_avant_tva for s in sommes.values())
     return onglet
 
 
@@ -560,7 +563,7 @@ class _Sommes:
         self._totaux: List[_Total] = []
         self._taxes = self._remise = self._libre = self._muet = False
         self._apres_remise: Optional[float] = None
-        self.hors_options = False
+        self.hors_options = self.ajout_avant_tva = False
 
     def _ici(self) -> Tuple[float, float, float, float, int, int]:
         return self._seules, self._comprises, self._tout, self._tout_de_base, self._de_base, self._lignes
@@ -589,6 +592,9 @@ class _Sommes:
         if genre == "remise":
             self._remise = True
         elif genre in ("tva", "ttc"):
+            if genre == "tva" and not self._taxes and self._totaux:
+                au_total = self._bornes[self._totaux[-1].borne]
+                self.ajout_avant_tva |= au_total[-1] == self._lignes and self._tout - au_total[2] > 0.01
             self._taxes = True
         elif self._taxes and genre == "total":                  # après la TVA, un « total » est toutes taxes comprises
             pass
@@ -660,7 +666,7 @@ class _Sommes:
             total = self._apres_remise
         elif lisible and not (self._totaux or self._muet or self._libre) and self._tout:
             total = self._tout
-        return faux, total if total is None else round(total, 2)
+        return faux, None if total is None or self.ajout_avant_tva else round(total, 2)
 
 
 # ─── Le rapport ───────────────────────────────────────────────────────────────────
@@ -757,6 +763,9 @@ def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet]) -
             notes.append("Un total qui ne tombe pas juste vient souvent d'une formule de la trame, qui oublie une ligne : vérifiez les cellules qu'elle additionne")
         if any(o.hors_options and o.total is not None for o in comptes):
             notes.append("Le total lu est celui de la base, sans les options ni les prestations supplémentaires")
+        if any(o.ajout_avant_tva for o in comptes):
+            notes.append("Un montant s'ajoute au total hors taxes avant la TVA (un compte prorata, par exemple) : Synorix ne retient pas de total pour ce "
+                         "tableau, et ne le compare pas à celui de l'acte d'engagement")
         if not lignes:
             notes.append("Synorix ne reconnaît pas les lignes à chiffrer de ce tableau (une unité ou une quantité, et un prix) : la forme n'est pas vérifiée")
     if multiplie := next((o.multiplie for o in comptes if o.multiplie), ""):

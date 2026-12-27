@@ -48,6 +48,16 @@ def test_un_tableau_dit_le_lot_en_tete_de_ligne_ou_seul_dans_sa_colonne():
                                  ("lot4", "PSE 6", "Mise en conformité du garde-corps"), ("lot5", "PSE 2", "Rideaux de séparation")]
 
 
+def test_un_code_qui_porte_le_lot_reste_entier():
+    texte = ("4.2 Prestations supplémentaires éventuelles (PSE)\nLa réponse aux PSE est obligatoire pour chaque candidat.\n"
+             "Les PSE sont réparties comme suit :\n Lot      Référence    Désignation de la PSE\n 01       PSE 01-1     Peinture de sol des ateliers\n"
+             " 10       PSE 10-1     Enrobés poreux sur les places\n 10       PSE 10-2     Haies et massifs arbustifs\n 10       PSE n° 10.3   Arbres de haute tige\n\n"
+             "Chaque PSE est chiffrée à part.\n5. DELAIS\n")
+    assert _lues(texte) == [("lot1", "PSE 01-1", "Peinture de sol des ateliers"), ("lot10", "PSE 10-1", "Enrobés poreux sur les places"),
+                            ("lot10", "PSE 10-2", "Haies et massifs arbustifs"), ("lot10", "PSE 10.3", "Arbres de haute tige")]
+    assert _lues("Le candidat doit répondre à la PSE 02 : un portail, et à la PSE du 12.10.2026.") == [(None, "PSE 2", "Un portail, et à la PSE du 12.10.2026")]
+
+
 def test_le_lot_ecrit_apres_le_code_est_le_sien():
     assert _lues("5. PRESTATIONS SUPPLEMENTAIRES\nLa consultation comporte une prestation supplémentaire éventuelle obligatoire (PSE) ci-dessous :\n"
                  "PSE 1 : Lot n° 2 : Faux-plafonds et isolation\n6. DELAIS\n") == [("lot2", "PSE 1", "Faux-plafonds et isolation")]
@@ -112,8 +122,28 @@ def test_l_ecran_recoit_celles_du_lot_ouvert(client, db_session, test_user, test
     assert [p["nom"] for p in champ["value"]["prestations"]] == ["Etanchéité du bassin Nord en cas de venue d'eau", "Reprise des bordures"]
 
 
+@pytest.mark.parametrize("texte, dite", [
+    ("Les engagements sont contractuels.\nLe mémoire technique et environnemental précise également les dispositions relatives aux PSE applicables au\n"
+     "lot concerné.\nArticle 8", True),
+    ("Les modalités d'exécution des prestations supplémentaires et leurs incidences sur les délais sont précisées dans le mémoire technique.", True),
+    ("Le mémoire technique ne présente pas les PSE.", False),
+    ("Pièces de l'offre :\n- la DPGF détaillée, PSE comprises ;\n- le mémoire technique ;\n- le calendrier détaillé.", False),
+    ("Le prix est jugé avec les PSE. La valeur technique est jugée sur le mémoire détaillé.", False)])
+def test_le_reglement_demande_d_en_parler_dans_le_memoire(texte, dite):
+    assert bool(pse.dites_au_memoire(texte)) is dite
+
+
+def test_les_noms_de_celles_du_lot():
+    champ = {"value": {"prestations": [{"code": "PSE 10-1", "nom": "Enrobés drainants", "lot": "lot10"}, {"code": "PSE 2", "nom": None, "lot": None},
+                                       {"code": "PSE 4-1", "nom": "Volets", "lot": "lot4"}], "ecartee": True}, "source": {}}
+    assert pse.noms(champ, "lot10") == ["PSE 10-1 : Enrobés drainants", "PSE 2"]
+    champ["value"]["prestations"].pop(1)
+    assert pse.noms(champ, "lot3") is None and pse.noms(None, "lot3") == [] == pse.noms({"value": None}, "lot3")
+
+
 def test_un_tres_long_reglement_se_lit_vite():
     for motif in ("prestations supplémentaires ", "le candidat doit la PSE 1 ", "PSE 1 : a\n", "il doit la PSE 1\n", "PSE " * 30 + "\n"):
         debut = time.perf_counter()
         pse.du_dossier([_piece(motif * (400_000 // len(motif)))])
+        pse.dites_au_memoire(("mémoire précise " + motif) * (400_000 // (len(motif) + 16)))
         assert time.perf_counter() - debut < 5, motif

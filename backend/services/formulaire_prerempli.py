@@ -30,8 +30,9 @@ _LIGNES_MAX = 4000
 
 # Ce qu'une entreprise écrit, et le nom que l'écran lui donne. L'ordre est celui de l'écran.
 LIBELLES = {
-    "acheteur": "acheteur", "objet": "objet de la consultation", "lot": "numéro du lot", "nom": "raison sociale", "forme": "forme juridique", "capital": "capital", "adresse": "adresse", "telephone": "téléphone",
-    "courriel": "courriel", "siret": "SIRET", "rcs": "registre du commerce", "ape": "code APE", "tva": "numéro de TVA",
+    "acheteur": "acheteur", "objet": "objet de la consultation", "lot": "numéro du lot", "nom_du_lot": "intitulé du lot", "nom": "raison sociale",
+    "forme": "forme juridique", "capital": "capital", "adresse": "adresse", "telephone": "téléphone", "courriel": "courriel",
+    "siret": "SIRET", "rcs": "registre du commerce", "ape": "code APE", "tva": "numéro de TVA",
     "signataire": "nom du signataire", "qualite": "qualité du signataire", "ca": "chiffre d’affaires",
 }
 _PAR_LE_SIGNATAIRE = frozenset({"signataire", "prenom", "nom_de_famille", "qualite"})
@@ -53,7 +54,8 @@ class Prerempli(NamedTuple):
 
 
 def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False, marche: Mapping[str, str] = MappingProxyType({})) -> Prerempli:
-    """Le formulaire prérempli. `identite` : les clés de `identite_de` ; `marche` : `acheteur`, `objet` et `lot` (son numéro). Lève `cadre_rempli.CadreIllisible` si le Word ne s'ouvre pas."""
+    """Le formulaire prérempli. `identite` : les clés de `identite_de` ; `marche` : `acheteur`, `objet`, `lot` (son numéro) et `nom_du_lot`.
+    Lève `cadre_rempli.CadreIllisible` si le Word ne s'ouvre pas."""
     document = cr._ouvrir(octets)
     lignes = _au_dessous(list(islice(_lignes(document.element.body), _LIGNES_MAX)))
     ecrits, demandes = _remplir(lignes, identite, attestation)
@@ -347,6 +349,11 @@ _RUBRIQUE = re.compile(r"^\s*[A-Z]\d?\s*[-–—.]\s*\S")
 _RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du pouvoir adjudicateur)\b")), ("objet", re.compile(r"^b objet de la consultation\b")))
 # Du DC1, puis de l'acte d'engagement (« au(x) lot(s) n° : », « concerne le lot n°…… », « uniquement au lot(s) suivant(s) : »). Où l'acheteur dit quelle offre il accepte, rien.
 _LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)|\b(?:concerne le|au|aux|au\(x\)) lots?(?:\(s\))? (?:n[°o]s?\s*:?|suivants?(?:\(s\))?\s*:)\s*(?=[.…_]{2}|$)")
+# « applicable au lot n° …… – ……… » : la seconde place est celle de l'intitulé.
+_TIRET = re.compile(r"\s*[-–—:]\s*")
+# « Lot concerné : ……… », « LOT : », seul sur sa ligne : le numéro et l'intitulé.
+_LIGNE_DU_LOT = re.compile(r"(?i)^\s*lot(?: concern[ée])?\s*:\s*")
+_INTITULE_DU_LOT = re.compile(r"^indiquer l intitule du (?:ou des )?lots?\b")
 _TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
 _REPONSE_DE_L_ACHETEUR = re.compile(r"(?i)\b(?:accept|attribu|retenu|notifi)")
 
@@ -363,13 +370,36 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
                 if consignes and all(cr._rien(t) or p in consignes for p, t in dessous):
                     _dessous(consignes[-1], [marche[quoi]])
                     ecrits.add(quoi)
-        if marche.get("lot") and "lot" not in ecrits and (m := _LE_LOT.search(texte)) and not _REPONSE_DE_L_ACHETEUR.search(texte):
-            points = _POINTS.match(texte, m.end())
-            if points or m.end() == len(texte):
-                _poser(_Champ(("lot",), p, m.end(), points.end() if points else m.end()), marche["lot"])
-                ecrits.add("lot")
-                _cocher_le_lot(p, [q for q, t in paragraphes[max(0, i - 8):i + 9] if _TOUS_LES_LOTS.match(cr.cle_de(t))])
+        if marche.get("lot") and not _REPONSE_DE_L_ACHETEUR.search(texte):
+            ecrits |= _le_lot(p, texte, marche, ecrits, paragraphes[max(0, i - 8):i], paragraphes[i + 1:i + 9])
     return ecrits
+
+
+def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: list, dessous: list) -> set[str]:
+    """Le numéro du lot, une fois ; l'intitulé partout où une place l'attend (à côté du numéro, ou sous « Indiquer l'intitulé du ou des lots… »)."""
+    numero, nom = marche["lot"], marche.get("nom_du_lot", "")
+    if m := _LE_LOT.search(texte):
+        points = _POINTS.match(texte, m.end())
+        tiret = points and nom and _TIRET.match(texte, points.end())
+        place = tiret and _POINTS.match(texte, tiret.end())
+        if not place and ("lot" in ecrits or not points and m.end() != len(texte)):
+            return set()
+        if place:
+            _poser(_Champ(("nom_du_lot",), p, *place.span()), nom)
+        _poser(_Champ(("lot",), p, m.end(), points.end() if points else m.end()), numero)
+        if "lot" not in ecrits:
+            _cocher_le_lot(p, [q for q, t in dessus + dessous if _TOUS_LES_LOTS.match(cr.cle_de(t))])
+        return {"lot", "nom_du_lot"} if place else {"lot"}
+    vide_dessous = not dessous or cr._rien(dessous[0][1])
+    if nom and "lot" in ecrits and vide_dessous and _INTITULE_DU_LOT.match(cr.cle_de(texte)):
+        _dessous(p, [f"Lot {numero} – {nom}"])
+        return {"nom_du_lot"}
+    if "lot" not in ecrits and (m := _LIGNE_DU_LOT.match(texte)) and next(p.iterancestors(qn("w:tc")), None) is None:
+        points = _POINTS.match(texte, m.end())
+        if points and not texte[points.end():].strip(" .") or m.end() == len(texte) and vide_dessous:
+            _poser(_Champ(("lot",), p, m.end(), len(texte)), f"{numero} – {nom}" if nom else numero)
+            return {"lot", "nom_du_lot"} if nom else {"lot"}
+    return set()
 
 
 def _cocher_le_lot(du_lot, de_tous: list) -> None:

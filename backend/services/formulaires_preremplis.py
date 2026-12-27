@@ -71,12 +71,12 @@ def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
 
 
 def _marche(project) -> dict[str, str]:
-    """L'acheteur et l'objet, comme la page de garde du mémoire les nomme ; le numéro du lot ouvert."""
+    """L'acheteur et l'objet, comme la page de garde du mémoire les nomme ; le numéro du lot ouvert et son intitulé."""
     infos = project.infos_marche if isinstance(project.infos_marche, dict) else {}
     lot = re.match(r"(?i)\s*lot\s*(?:n\s*[°o]\s*)?(\d{1,3}\s?[a-z]?)\b", project.selected_lot_name or "")
     objet = infos.get("objet")
     return {"acheteur": abreger(project.maitre_ouvrage or "", 255), "objet": abreger(objet, 1000) if isinstance(objet, str) else "",
-            "lot": lot[1] if lot else ""}
+            "lot": lot[1] if lot else "", "nom_du_lot": abreger(re.sub(r"^\W+", "", project.selected_lot_name[lot.end():]), 250) if lot else ""}
 
 
 def identite(db: Session, org_id: str) -> dict[str, str]:

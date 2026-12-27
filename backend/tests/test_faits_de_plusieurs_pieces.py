@@ -61,6 +61,9 @@ def _fait(nom, *valeurs) -> list[dict]:
      {"assurances_specifiques": ["RC professionnelle (corporels 1 500 000 €)", "Responsabilité civile décennale"]}),
     (_fait("assurances_specifiques", ["Responsabilité civile"], ["Responsabilité civile décennale"]),
      {"assurances_specifiques": ["Responsabilité civile", "Responsabilité civile décennale"]}),
+    (_fait("assurances_specifiques", ["Responsabilité décennale lorsqu'elle est applicable"], ["Responsabilité décennale (lorsqu'elle est requise)", "RC"]),
+     {"assurances_specifiques": ["Responsabilité décennale lorsqu'elle est applicable", "RC"]}),
+    (_fait("assurances_specifiques", ["Décennale, le cas échéant"], ["Décennale"]), {"assurances_specifiques": ["Décennale"]}),
     (_fait("assurances_specifiques", ["RC de 5 M€"], ["Assurances RC et décennale", "Tous risques chantier"]),
      {"assurances_specifiques": ["RC de 5 M€", "Assurances RC et décennale", "Tous risques chantier"]}),
     # une phrase cède à celle qui la contient

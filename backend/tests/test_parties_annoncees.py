@@ -24,6 +24,15 @@ def _listes(texte: str, cadre: bool = False, source: dict | None = None) -> list
     return pa.listes_du_memoire([{"texte": texte, "source": source or {"document": "RC.pdf"}, "cadre": cadre}])
 
 
+@pytest.mark.parametrize("phrase, attendues", [
+    ("décrire la gestion et la traçabilité des déchets, la réduction des nuisances, la maîtrise des consommations et le suivi",
+     ["La gestion et la traçabilité des déchets", "La réduction des nuisances", "La maîtrise des consommations et le suivi"]),
+    ("Présenter les qualifications, compétences et disponibilité des équipes", ["Les qualifications", "Compétences et disponibilité des équipes"]),
+    ("détailler modes opératoires, encadrement, phasage", ["Modes opératoires", "Encadrement", "Phasage"])])
+def test_le_verbe_qui_ouvre_la_phrase_et_le_mot_sans_complement_ne_font_pas_une_partie(phrase, attendues):
+    assert _lus(f"Mémoire technique, rubrique 5 : {phrase}.") == attendues
+
+
 # ── La liste annoncée ─────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("texte, attendues", [x[1:] for x in ANNONCES], ids=[x[0] for x in ANNONCES])

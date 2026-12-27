@@ -149,6 +149,7 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("La gestion de ses déchets", "Gestion des déchets"),
     ("La réparabilité des équipements (indiquer la durée de disponibilité des pièces de rechange)", "Réparabilité des équipements"),
     ("Le planning (détaillé)", "Planning (détaillé)"),
+    ("Décrire la gestion des accès", "Gestion des accès"),
 ])
 def test_une_phrase_du_reglement_devient_un_titre(libelle, titre):
     assert pc.titre_court(libelle) == titre
@@ -732,3 +733,45 @@ def test_un_tableau_a_remplir_donne_ses_questions_et_rien_de_plus():
     methode, moyens = "Méthodologie et organisation du chantier", "Moyens humains et matériels affectés au chantier"
     assert gardees == [(methode, "Phasage et installation"), (methode, "Modes opératoires"),
                        (moyens, "Encadrement et interlocuteurs"), (moyens, "Matériels mobilisés")]
+
+
+SIX = ("CADRE DE MÉMOIRE\n1 – Moyens et qualifications des personnels de l'entreprise\n2 – Organisation, méthodologie et moyens dédiés au chantier\n"
+       "3 – Calendrier d'exécution et respect des délais\n4 – Qualité des matériaux et matériels proposés\n"
+       "5 – Démarche environnementale et engagements RSE\n6 – Maîtrise de la qualité, de la sécurité, des contrôles et de la réception\n")
+
+
+def _six(*relevees):
+    """Le plan proposé avec ce cadre et ces demandes relevées ailleurs : {chapitre: titres de ses parties gardées}, et ce que l'écran dit demandé."""
+    listes = [*_listes(SIX, cadre=True), *(l for texte in relevees for l in _listes(texte))]
+    plan = pc.proposer([], listes)
+    _par_id, dites = pm.demandes(plan, [p for l in listes for p in l["parties"]])
+    return {chapitre[:12]: [titre for _cle, titre in parties] for chapitre, parties in _gardees(plan)}, [d["libelle"] for l in dites.values() for d in l]
+
+
+def test_une_liste_va_au_chapitre_dont_elle_parle():
+    """Vu sur un vrai règlement : le DOE et la protection des ouvrages, demandés avec les autocontrôles, étaient rangés dans la méthodologie."""
+    qualite, _ = _six("Mémoire technique, rubrique 6 : décrire autocontrôles, essais, non-conformités, prévention, protection des ouvrages, DOE et réception.")
+    assert {"Non-conformités", "Protection des ouvrages"} <= set(qualite["Maîtrise de "]) and "Non-conformités" not in qualite["Organisation"]
+    dechets, _ = _six("Mémoire technique, rubrique 5 : décrire la gestion et la traçabilité des déchets, la réduction des nuisances, la maîtrise des "
+                      "consommations et le suivi.")
+    assert {"Gestion et traçabilité des déchets", "Maîtrise des consommations et suivi"} <= set(dechets["Démarche env"])
+    assert not {titre for titres in dechets.values() for titre in titres if titre.startswith(("Décrire", "Suivi"))}
+
+
+def test_une_liste_qui_parle_de_tout_ne_va_a_aucun_chapitre():
+    r = pc._Rangement(_listes(SIX, cadre=True)[0])
+    demandes = [{"id": str(i), "libelle": x} for i, x in enumerate(("Le planning", "Les déchets", "Les moyens humains", "Les contrôles", "Les accès"))]
+    assert r._de_la_liste(demandes) is None and r._de_la_liste([]) is None
+
+
+def test_gerer_n_est_pas_un_sujet():
+    r = pc._Rangement(_listes("Le mémoire technique comprendra :\n- Organisation du chantier et méthodologie ;\n- Gestion des déchets ;\n- Planning.\n")[0])
+    demandes = [{"id": x, "libelle": f"Gestion des {x}"} for x in ("accès", "riverains", "livraisons")]
+    assert r._de_la_liste(demandes) is None, "la gestion des accès n'est pas une affaire de déchets"
+
+
+def test_le_reglement_qui_redit_les_chapitres_du_cadre_n_ajoute_rien():
+    redites = ["Moyens et qualifications", "Organisation et méthodologie", "Calendrier d'exécution", "Matériaux et matériels", "Démarche environnementale et RSE"]
+    texte = "Le mémoire technique comprendra :\n" + "".join(f"- {r} ;\n" for r in redites) + "Article 7. Jugement"
+    assert _six(texte) == (_six()[0], []), "chaque chapitre porte déjà cette demande"
+    assert _six(texte.replace("Matériaux et matériels", "Garantie des matériaux"))[1] == ["Garantie des matériaux"], "ce que le titre du chapitre ne dit pas reste demandé"

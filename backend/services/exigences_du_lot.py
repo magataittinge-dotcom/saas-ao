@@ -10,6 +10,7 @@ from typing import Optional
 from services.ai.dtu_autorises import lot_cible, rattache_article
 from services.document_tagger import rattache_au_lot
 from services.lots_cites import en_tete, lots_cites
+from services.rc_article import sans_articles
 
 # « lot 1 : Maçonnerie / Gros œuvre », « Lot 1 (Maçonnerie) » : le nom écrit après le numéro.
 _LOT = re.compile(r"\blots?\b", re.IGNORECASE)
@@ -56,6 +57,14 @@ def question_du_lot(lot: Optional[str], lots_detectes: Optional[Iterable]) -> Ca
         return not cites or any(rattache_au_lot(cite, cible.numero, lots_du_rc) for cite in cites)
 
     return regarde
+
+
+def texte_du_lot(texte: str, lot: Optional[str], lots_detectes: Optional[Iterable]) -> str:
+    """Une pièce commune sans les articles que leur titre adresse à d'autres lots (« 7.3 Mémoire spécifique au lot 01 : Gros œuvre »)."""
+    if _LOT.search(texte) is None:
+        return texte
+    regarde = question_du_lot(lot, lots_detectes)
+    return sans_articles(texte, lambda titre: not regarde(titre))
 
 
 def du_lot(lot: Optional[str], lots_detectes: Optional[Iterable]) -> Callable[[Optional[str], Optional[str]], bool]:

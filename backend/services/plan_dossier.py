@@ -20,15 +20,16 @@ from models.plan_memoire import PlanMemoire
 from models.project import TYPE_ADDITIF, TYPE_CADRE, TYPE_CCP, ProjectDocument, types_portant
 from models.reference import Reference
 from models.team_member import TeamMember
-from services import additifs, plan_chapitres, plan_fiches, plan_memoire
+from services import additifs, plan_chapitres, plan_fiches, plan_memoire, prestations_supplementaires
 from services.caracteres import Caracteres, caracteres_imposes
+from services.critical_fields import champs_ranges
 from services.document_tagger import est_commune, get_documents_for_lot
 from services.dpgf_ouvrages import est_tableur
 from services.exigences import exigences_pour_memoire
-from services.exigences_du_lot import criteres_du_projet
+from services.exigences_du_lot import criteres_du_projet, texte_du_lot
 from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_retenue
 from services.lots_suivis import nom_du_lot
-from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes
+from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes, une_demande
 from services.pieces_recues import pieces_recues
 from services.version_de_piece import recentes_d_abord
 
@@ -74,7 +75,7 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
     """(les textes qui peuvent donner le plan du mémoire, ceux qui peuvent en fixer la longueur), avec leur source : le premier qui répond
     l'emporte. Le plan : le cadre de mémoire (d'abord celui du lot), le dernier additif, le règlement, ce que l'analyse en a relevé ; une
     pièce technique et le CCAP ne donnent que des demandes de plus. La longueur : un additif la change, il passe donc avant le cadre ; après le texte
-    de chaque pièce, ce que l'analyse y a relevé."""
+    de chaque pièce, ce que l'analyse y a relevé. Un article titré pour un autre lot n'est pas lu."""
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
     docs = recentes_d_abord(pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
                             .filter(ProjectDocument.type.in_((*types_portant("rc", "ccap", "cctp"), TYPE_ADDITIF, TYPE_CADRE)))
@@ -85,7 +86,7 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
                   .filter(ProjectDocument.id.in_([d.id for d in retenus])).all()) if retenus else {}
 
     def lus(pieces, origine: str = "champ", **plus) -> list[dict]:
-        return [{"texte": par_id[d.id], "source": {"type": origine, "document": d.file_name, "page": None}, "groupe": groupe_du_cadre(d), **plus}
+        return [{"texte": texte_du_lot(par_id[d.id], lot, project.lots_detectes), "source": {"type": origine, "document": d.file_name, "page": None}, "groupe": groupe_du_cadre(d), **plus}
                 for d in pieces if par_id.get(d.id)]
 
     relevees = [(e, {"texte": e.exigence_text,                  # les mots de l'IA : le passage à montrer est celui qu'elle a cité
@@ -112,8 +113,19 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     reglement = (t for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True))
     notes = plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement)
-    listes = listes_du_memoire(pour_le_plan)
+    listes = [*listes_du_memoire(pour_le_plan), *_prestations_supplementaires(project, lot, pour_le_plan)]
     return [*_cadres_en_un(listes), notes], limite_de_pages(pour_la_longueur, lot, _fichiers(listes))
+
+
+def _prestations_supplementaires(project, lot: str, textes: list[dict]) -> list[dict]:
+    """« Le mémoire précise également les dispositions relatives aux PSE applicables au lot » : une demande de plus, avec le nom de celles de ce lot."""
+    ecrites = (t for t in textes if t["source"]["type"] != "exigence" and t.get("plan", True))
+    dite = next(((t["source"], phrase) for t in ecrites if (phrase := prestations_supplementaires.dites_au_memoire(t["texte"]))), None)
+    champ = (champs_ranges(project.critical_fields, lot) or {}).get("prestations_supplementaires")
+    if not dite or (noms := prestations_supplementaires.noms(champ, None if lot == "all" else lot)) is None:
+        return []
+    source, phrase = dite
+    return [une_demande("Prestations supplémentaires", noms, {**source, "extrait": phrase[:MAX_EXTRAIT]})]
 
 
 def _fichiers(listes: list[dict]) -> list[tuple[str, list[str]]]:
