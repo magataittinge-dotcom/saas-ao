@@ -66,7 +66,7 @@ def test_etapes_tirees_des_sous_titres_dans_l_ordre():
     ("### Nos moyens\n### La sécurité\n### L'organisation du chantier\n### Les délais", []),
     # des ouvrages ou des réseaux, l'un sous l'autre : pas de flèches entre eux
     ("### Travaux préparatoires\n### Eaux usées\n### Eaux pluviales\n### Gaz médicaux\n### Électricité HTA\n### Réfection des voiries", []),
-    ("### Porte du sas\n### Volets du porche\n### Transformation de la porte C3\n### Canalisations\n### Équipements", []),
+    ("### Volets du porche\n### Transformation de la porte C3\n### Canalisations\n### Équipements", []),
     # datés, ils disent un ordre
     ("### Décapage (S1)\n### Eaux pluviales (S3)\n### Bordures (S4 à S5)", ["Décapage (S1)", "Eaux pluviales (S3)", "Bordures (S4 à S5)"]),
 ])

@@ -70,6 +70,13 @@ def test_une_ligne_retiree_se_dit_a_son_numero_chez_l_acheteur(face_a):
     assert face_a(rendu, long)[0] == ["4 lignes du fichier de l'acheteur ne se retrouvent pas dans ce tableau : lignes 3 à 5 et 10 de son fichier"]
 
 
+def test_une_ligne_passee_dans_un_autre_chapitre_n_y_change_pas_les_autres(face_a):
+    """Autant de « Fouilles » des deux côtés : appariées sans leur chapitre, les deux quantités sembleraient changées."""
+    rendu = [l for i, l in enumerate(RESEAUX) if i != 2]
+    rendu.insert(6, ["17", "Fouilles en tranchée", "m³", 40])
+    assert face_a(_chiffre(rendu), RESEAUX)[0] == ["1 quantité différente de celle de l'acheteur : ligne 7 (Fouilles en tranchée : 40 au lieu de 210)"]
+
+
 def test_une_designation_completee_n_est_pas_changee(face_a):
     rendu = _chiffre(RESEAUX)
     rendu[3] = ["18", "Canalisation fonte DN 200 - Marque proposée : Exemple", *rendu[3][2:]]
