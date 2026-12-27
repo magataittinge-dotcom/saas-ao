@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from routers import analysis
-from services.ai.cahier_des_lots import separer
+from services.ai.cahier_des_lots import _le_nomme, separer
 from services.ai.dtu_autorises import lot_cible, regle_dtu
 from services.ai.memoire_dossier import texte_du_dossier
 from services.titre_de_piece import PAGE
@@ -25,7 +25,7 @@ def _cahier(**change):
     parties = {
         "communes": [_page(f"PRESCRIPTIONS COMMUNES\nPage {n} / 3", "ARTICLE 5 - PEINTURE\nDTU 59.1" if n == 3 else "") for n in (1, 2, 3)],
         "lot1": [_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 4", {
-            2: "Le présent lot doit les attentes en façade.\nRegards de visite en sorties de façades à la charge du lot « VRD ».",
+            2: "Le présent lot doit les attentes en façade.\nRegards de visite en sorties de façades à la charge du lot « VRD ».\nTampons fournis au lot VRD.",
             3: "Percements et rebouchages à la charge des lots techniques. DTU 21."}.get(n, "")) for n in (1, 2, 3, 4)],
         "lot2": [_page(f"CCTP - LOT 02 - PEINTURE - Page {n} / 3", "Impression et deux couches. DTU 59.1") for n in (1, 2, 3)],
         "lot3": [_page("Bureau d'études Fluides", "Lot n° 3"), *(_page(f"Lot fluides, affaire 2026-{n}", "Tubes en cuivre écroui.") for n in (1, 2, 3))],
@@ -59,6 +59,29 @@ def test_ce_que_les_autres_lots_mettent_a_sa_charge():
     assert "CLAUSES DES AUTRES LOTS" not in _pour("lot2", _cahier())[0].extracted_text
 
 
+def test_ce_que_disent_les_autres_lots_reste_borne():
+    bavard = _cahier(lot1=[_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 30", "Regards à la charge du lot « VRD ».") for n in range(30)])
+    ailleurs = _pour("lot4", bavard)[0].extracted_text.partition("=== CE QUE LES CLAUSES")[2]
+    assert 0 < ailleurs.count("[Page ") < 10 and len(ailleurs) < 26_000
+
+
+def test_le_nom_que_partagent_deux_lots_n_en_designe_aucun():
+    detectes = [{"id": "lot1", "nom": "Lot 01 — Menuiseries extérieures"}, {"id": "lot2", "nom": "Lot 02 — Menuiseries intérieures"}]
+    cible = lot_cible("lot2", detectes[1]["nom"], detectes)
+    assert _le_nomme("Menuiseries intérieures", cible) and _le_nomme("2", cible)
+    assert not _le_nomme("Menuiseries, à reboucher", cible) and not _le_nomme("Menuiseries extérieures", cible)
+
+
+@pytest.mark.parametrize("tete", [
+    "PRESCRIPTIONS COMMUNES AUX LOTS 03 ET 04",
+    "PRESCRIPTIONS COMMUNES : les réservations demandées après le coulage des ouvrages sont réalisées par l'entreprise titulaire du lot 02, "
+    "aux frais de celle qui les a demandées trop tard, après accord du maître d'œuvre",
+], ids=["deux-lots", "une-phrase"])
+def test_une_page_commune_qui_cite_des_lots_le_reste(tete):
+    _siennes, communes = _pour("lot4", _cahier(communes=[_page(f"{tete}\nPage {n} / 3") for n in (1, 2, 3)]))
+    assert communes.extracted_text.count("PRESCRIPTIONS COMMUNES") == 3
+
+
 def test_un_lot_qui_ne_se_nomme_qu_a_sa_couverture_se_lit_entre_ses_voisins():
     siennes, _communes = _pour("lot3", _cahier())
     assert siennes.extracted_text.count("Tubes en cuivre") == 3 and "Impression" not in siennes.extracted_text
@@ -69,7 +92,7 @@ def test_un_lot_qui_ne_se_nomme_qu_a_sa_couverture_se_lit_entre_ses_voisins():
 
 
 @pytest.mark.parametrize("texte", [
-    _cahier()[:50_000],                                                                                                          # court
+    _cahier().replace(_CORPS, "Selon les règles de l'art."),                                                                     # court
     _cahier(lot4=[_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 4") for n in (5, 6, 7)]),                                      # sans le lot 4
     _cahier(communes=[_page(f"CCTP LOT 4 VRD et espaces verts - {n}") for n in (1, 2, 3)]),                                      # en deux endroits
     PAGE.join(_page(f"C.C.T.P. – Lots 01 et 04 {n}", "LOT 4 : VRD" if n == 9 else "") for n in range(16)),                       # pour deux lots

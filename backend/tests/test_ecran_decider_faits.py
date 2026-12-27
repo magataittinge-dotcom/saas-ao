@@ -317,6 +317,8 @@ def test_l_avance_due_au_dela_de_deux_mois_ne_dit_pas_le_delai():
     rc = _piece(f"{avance}\n\n{AILLEURS}Le délai global d'exécution de l'opération est fixé à treize\n(13) mois.", "rc")
     assert "(13) mois" in _source_du_delai(dit, rc)["excerpt"]
     assert _source_du_delai("deux mois, préparation comprise", _piece("Le délai d'exécution est de deux mois."))["excerpt"].endswith("deux mois.")
+    assert _source_du_delai("vingt-et-un jours", _piece("Le délai d'exécution est de 21 jours."))["excerpt"].endswith("21 jours.")
+    assert _source_du_delai("2 semaines", _piece("Le délai d'exécution est réduit d'une semaine.")) is None
 
 
 # ── La visite ─────────────────────────────────────────────────────────────────────────────────────────────────

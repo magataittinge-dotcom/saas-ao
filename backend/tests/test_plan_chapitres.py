@@ -149,6 +149,7 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("La gestion de ses déchets", "Gestion des déchets"),
     ("La réparabilité des équipements (indiquer la durée de disponibilité des pièces de rechange)", "Réparabilité des équipements"),
     ("Le planning (détaillé)", "Planning (détaillé)"),
+    ("Décrire la gestion des accès", "Gestion des accès"),
 ])
 def test_une_phrase_du_reglement_devient_un_titre(libelle, titre):
     assert pc.titre_court(libelle) == titre
@@ -761,6 +762,12 @@ def test_une_liste_qui_parle_de_tout_ne_va_a_aucun_chapitre():
     r = pc._Rangement(_listes(SIX, cadre=True)[0])
     demandes = [{"id": str(i), "libelle": x} for i, x in enumerate(("Le planning", "Les déchets", "Les moyens humains", "Les contrôles", "Les accès"))]
     assert r._de_la_liste(demandes) is None and r._de_la_liste([]) is None
+
+
+def test_gerer_n_est_pas_un_sujet():
+    r = pc._Rangement(_listes("Le mémoire technique comprendra :\n- Organisation du chantier et méthodologie ;\n- Gestion des déchets ;\n- Planning.\n")[0])
+    demandes = [{"id": x, "libelle": f"Gestion des {x}"} for x in ("accès", "riverains", "livraisons")]
+    assert r._de_la_liste(demandes) is None, "la gestion des accès n'est pas une affaire de déchets"
 
 
 def test_le_reglement_qui_redit_les_chapitres_du_cadre_n_ajoute_rien():

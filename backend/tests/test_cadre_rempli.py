@@ -12,6 +12,7 @@ from docx.shared import Pt, RGBColor
 from services import cadre_acheteur
 from services import cadre_rempli as cr
 from services.document_processor import texte_docx
+from services.docx_greffe import Greffe
 from services.libreoffice_isole import convertir_en_pdf, soffice_available
 from services.parties_annoncees import listes_du_memoire
 from services.pdf_lecture import dessins
@@ -387,6 +388,11 @@ def test_nos_tableaux_gardent_leurs_marges_dans_un_cadre_fait_avec_pages():
     [mot] = [m for m in page.mots if m.texte == "Compacteur"]
     bord = max(t.gauche for t in page.traits if t.haut <= mot.milieu <= t.bas and t.gauche <= mot.gauche + 1)
     assert mot.gauche - bord > 3                                           # 4,5 points, soit les 90 twips du tableau
+
+
+def test_un_tableau_qui_ne_dit_pas_ses_marges_garde_son_style():
+    [tableau] = Greffe(Document(), Document()).ecrire(lambda doc: doc.add_table(1, 1, style="Table Grid"), 16)
+    assert tableau.find(f".//{qn('w:tblStyle')}") is not None
 
 
 def test_les_proprietes_disent_le_marche_et_la_marque_ia_pas_le_modele_de_l_acheteur():

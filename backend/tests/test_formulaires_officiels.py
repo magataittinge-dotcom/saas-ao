@@ -129,6 +129,7 @@ def test_la_ligne_du_lot_d_une_attestation(ligne, attendue):
 def test_un_titre_lot_suivi_de_sa_liste_ou_dans_un_tableau_reste_a_l_acheteur():
     octets = _word("LOT :", "Voirie et espaces verts", (("Lot :", "Montant"), ("", "")))
     assert _lire(fp.preremplir(octets, {}, marche=NOMME).octets) == ["LOT :", "Voirie et espaces verts", "Lot :", "Montant"]
+    assert _lire(fp.preremplir(_word("Offre", (("Lot : ………", "Montant : ………"),)), {}, marche=NOMME).octets) == ["Offre", "Lot : ………", "Montant : ………"]
 
 
 @pytest.mark.parametrize("cases, attendu", [

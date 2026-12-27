@@ -220,7 +220,13 @@ def test_le_mois_se_coupe_comme_ses_cases(lire, parts, prefixe):
 
 def test_un_tampon_pose_sur_la_grille_ne_change_rien(lire):
     eclats = [(_x(k), HAUT + LIGNE * 2 + 3, _x(k + 1), HAUT + LIGNE * 2 + 6, GRIS) for k in range(8, 14)] + [(140, HAUT + 34, 142, HAUT + 44, GRIS)]
-    assert lire(*par_mois(CHANTIER, eclats=eclats)) == lire(*par_mois(CHANTIER))
+    eclats += [(GAUCHE + 17 * k, HAUT + LIGNE * 4 + 3, GAUCHE + 17 * k + 13, HAUT + LIGNE * 4 + 6, GRIS) for k in range(6)]
+    textes, cases, traits = par_mois(CHANTIER, eclats=eclats)
+    deux_lignes = ("humides et secs", 122, HAUT + LIGNE * 2 + 15)
+    jambage = (GAUCHE - 12, HAUT + LIGNE * 2 + 9.5, GAUCHE - 1, HAUT + LIGNE * 2 + 10.5)                 # d'une lettre du tampon, dans la colonne des noms
+    propres, blanches, bordures = par_mois(CHANTIER)
+    lue = lire([*propres, deux_lignes], blanches, bordures)
+    assert lire([*textes, deux_lignes], cases, [*traits, jambage]) == lue and lue["taches"][1]["nom"] == "Réseaux humides et secs"
 
 
 def test_des_mois_que_les_cases_ne_suivent_pas_ne_se_lisent_pas(lire):
@@ -228,6 +234,14 @@ def test_des_mois_que_les_cases_ne_suivent_pas_ne_se_lisent_pas(lire):
     # Des barres au jour près, comme en trace un logiciel de planning.
     decalees = [(GAUCHE + 40 * k + 11 * k % 40, HAUT + k * LIGNE, GAUCHE + 40 * k + 11 * k % 40 + 23, HAUT + (k + 1) * LIGNE, BLEU) for k in range(9)]
     assert lire(textes, decalees, traits) is None
+
+
+def test_des_mois_qui_ne_se_suivent_pas_ne_se_lisent_pas(lire):
+    textes, cases, traits = par_mois([("Voirie", (0, 2)), ("Semis", (1, 3))])
+    deux_fois = [(f"M{int(nom[1:]) % 5}", *place) if nom[1:].isdigit() else (nom, *place) for nom, *place in textes]
+    assert lire(deux_fois, cases, traits) is None                                                       # M0 à M4, puis M0 à M4
+    ecartes = [(nom, x + 60 * (nom[1:].isdigit() and int(nom[1:]) > 4), y) for nom, x, y in textes]
+    assert lire(ecartes, cases, traits) is None                                                         # des colonnes sans numéro au milieu
 
 
 def test_deux_grilles_ou_un_fichier_illisible_ne_se_lisent_pas(lire, tmp_path):
