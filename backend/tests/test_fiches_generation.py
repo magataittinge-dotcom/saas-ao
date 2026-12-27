@@ -416,3 +416,12 @@ def SimpleNamespace_ref(**kw):
                 statut="gagné", is_reference=True)
     base.update(kw)
     return SimpleNamespace(**base)
+
+
+@pytest.mark.parametrize("saisi, lu", [
+    ("1 200 000", 1_200_000), ("1 200 000,50 €", 1_200_000.5), ("1.200.000 €", 1_200_000), ("2.240.000,50", 2_240_000.5), ("1,200,000", 1_200_000),
+    ("850.000", 850_000), ("850,5", 850.5), ("2,24 M€", 2_240_000), ("2.24 M€", 2_240_000), ("950 k€", 950_000), ("1,2 million d’euros", 1_200_000),
+    ("à venir", None), ("", None), ("2 240 000 (estimé)", None), (1500, 1500)])
+def test_un_montant_saisi_a_la_main(saisi, lu):
+    """« 2,24 M€ » s'imprimait « 2 € » dans la fiche « Chiffre d'affaires »."""
+    assert fd.montant_saisi(saisi) == lu

@@ -113,6 +113,9 @@ def euros(n: Optional[float], ht: bool = True) -> str:
     return f"{groupe_milliers(n)}{NBSP}€" + (f"{NBSP}HT" if ht else "")
 
 
+_MONTANT_SAISI = re.compile(r"([0-9 .,]+?)\s*(k|m|milliers?|millions?)?\s*(?:d['’]\s*)?(?:€|eur|euros?)?", re.I)
+
+
 def montant_saisi(brut: Any) -> Optional[float]:
     """« 1 200 000 », « 1,2 M€ »… saisis à la main : un nombre si on peut le lire, sinon None."""
     if brut is None:
@@ -120,15 +123,19 @@ def montant_saisi(brut: Any) -> Optional[float]:
     if isinstance(brut, (int, float)):
         return float(brut)
     texte = str(brut).replace(NBSP, " ").replace(" ", " ").strip()
-    if not re.fullmatch(r"[0-9 .,]+(?:\s*(?:€|eur|euros?|k€|m€))?", texte, re.IGNORECASE):
+    lu = _MONTANT_SAISI.fullmatch(texte)
+    if lu is None:
         return None
-    nombre = re.sub(r"[^0-9,.]", "", texte).replace(",", ".")
-    if nombre.count(".") > 1:
-        nombre = nombre.replace(".", "")
+    nombre = re.sub(r"[^0-9,.]", "", lu[1])
+    if nombre.count(",") > 1:                                                # « 1,200,000 »
+        nombre = nombre.replace(",", "")
+    elif "," in nombre or nombre.count(".") > 1 or re.fullmatch(r"\d{1,3}\.\d{3}", nombre) and not lu[2]:
+        nombre = nombre.replace(".", "")                                     # « 1.200.000 », « 2.240,50 », « 850.000 » : des milliers
     try:
-        return float(nombre)
+        valeur = float(nombre.replace(",", "."))
     except ValueError:
         return None
+    return round(valeur * {"k": 1_000, "m": 1_000_000}[lu[2][0].lower()], 2) if lu[2] else valeur
 
 
 def _g(objet: Any, nom: str, defaut: Any = None) -> Any:
@@ -390,7 +397,7 @@ def _moyens(db: Session, org: Organization, cfg: Optional[MemoireConfig], jour: 
     cles = [_ligne("", f"{_t(p.get('poste')) or _t(p.get('role'))} — {_t(p.get('nom'))}".lstrip(" —")) for p in postes[:6]]
     # Un règlement demande les « effectifs moyens annuels des trois dernières années » : ceux de l'onglet Identité.
     moyennes = [_ligne(str(_entier(e["effectif"])), f"Effectif moyen {e['annee']}".strip())
-                for e in _exercices(cfg)[:3] if _entier(e["effectif"])]
+                for e in exercices_declares(cfg)[:3] if _entier(e["effectif"])]
     if not cles:
         cles = [_ligne("", f"{_t(m.role)} — {_t(m.name)}" + (f" ({_t(m.specialite)})" if _t(m.specialite) else ""))
                 for m in equipe[:6]]
@@ -456,7 +463,7 @@ def _moyens(db: Session, org: Organization, cfg: Optional[MemoireConfig], jour: 
 
 # ─── Rubrique Identité ─────────────────────────────────────────────────────────
 
-def _exercices(cfg: Optional[MemoireConfig]) -> list[dict]:
+def exercices_declares(cfg: Optional[MemoireConfig]) -> list[dict]:
     lignes = []
     for l in _liste_json(_g(cfg, "chiffre_affaires")):
         if not isinstance(l, dict):
@@ -474,7 +481,7 @@ def _exercices(cfg: Optional[MemoireConfig]) -> list[dict]:
 def _identite(db: Session, org: Organization, cfg: Optional[MemoireConfig], jour: date) -> dict:
     societe = _societe(org, cfg, db)
     capital = _g(org, "capital_social")
-    exercices = _exercices(cfg)
+    exercices = exercices_declares(cfg)
     creation = _t(_g(cfg, "date_creation"))
     nb_refs = len(_references(db, org.id))
 
