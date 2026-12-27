@@ -140,6 +140,11 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.match(html, /Voir les pénalités/)
   assert.doesNotMatch(html, /manquant|incomplet|absent/i)
   assert.deepEqual(pointsAVerifier(null, null, []), [])
+  // « durée de garantie des articles » n'est pas la retenue de garantie : sans sa clause, aucune source plutôt qu'une autre page
+  const sav = { ...exigences[0], exigence_text: 'Décrire le SAV pendant la durée de garantie des articles', source_document: 'RC-demo.pdf', source_page: 11, source_excerpt: null }
+  const retenue = { ...sav, exigence_text: 'Accepter une retenue de garantie de 5 %', source_document: 'CCAP-demo.pdf', source_page: 9 }
+  const garanties = (...lues: typeof exigences) => pointsAVerifier({}, { retenue_garantie_pct: 5 }, lues)[0].source
+  assert.deepEqual([garanties(sav), garanties(sav, retenue)?.document], [null, 'CCAP-demo.pdf'])
   assert.equal(sourceParMots([], /x/), null)
 })
 

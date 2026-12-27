@@ -237,17 +237,20 @@ _DU_DELAI, _D_UN_AUTRE = re.compile(r"\b(?:delais?|durees?)\b"), re.compile(r"\b
 
 def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
     """Le passage qui donne cette durée après avoir parlé d'un délai : « 12 mois » est aussi l'âge d'une garantie, et l'IA écrit « 8 à 12 semaines »
-    ce que le règlement range dans un tableau (« 8 semaines 12 semaines »). À défaut, la clause du délai qui en donne un, écrit en lettres."""
+    ce que le règlement range dans un tableau (« 8 semaines 12 semaines »). À défaut, la clause du délai qui en donne un, écrit en lettres : celle
+    qui donne un autre nombre (« un délai supérieur à trois (3) mois ») n'est pas sa source."""
     if duree := _DUREE.search(_strip_accents(valeur.lower())):
         bas, haut, unite = duree.groups()
-        ecrite = re.compile(rf"\b0?{bas}\b" + (rf"[^.;]{{0,24}}?\b0?{haut}\b" if haut else "") + rf"\s*(?:\([^)\n]{{1,20}}\)\s*)?{unite}")
+        ecrite = re.compile(rf"\b0?{bas}\b" + (rf"[^.;]{{0,24}}?\b0?{haut}\b" if haut else "") + rf"\s*(?:\)\s*|\([^)\n]{{1,20}}\)\s*)?{unite}")
         for doc, text, norm in textes_normalises(docs, _PIECES_DU_DELAI):
             for m in ecrite.finditer(norm):
                 avant = norm[max(0, m.start() - 300):m.start()]
                 if _DU_DELAI.search(avant) and not _D_UN_AUTRE.search(avant[-60:]):
                     return source_du_passage(doc, text, *m.span())
-    return (_locate_value(docs, valeur, _PIECES_DU_DELAI)
-            or _find_in_docs(docs, re.compile(r"delai\s+d\W{0,2}execution[^.]{0,120}?\b(?:mois|semaines?|jours?)\b"), _PIECES_DU_DELAI)[1])
+    if source := _locate_value(docs, valeur, _PIECES_DU_DELAI):
+        return source
+    clause, source = _find_in_docs(docs, re.compile(r"delai\s+d\W{0,2}execution[^.]{0,120}?\b(?:mois|semaines?|jours?)\b"), _PIECES_DU_DELAI)
+    return source if clause and set(re.findall(r"\d+", clause[0])) <= set(re.findall(r"\d+", valeur)) else None
 
 
 def _validite_des_offres(docs: List, jours) -> dict:
@@ -302,9 +305,12 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
         valeur["reglement"] = au_reglement.dit
     else:
         source = deplacee or confirmee or source
+    if source is None and statut == "facultative":        # « ce point sera traité lors de la visite du site » : la phrase d'où l'IA la tient
+        source = _find_in_docs(docs, _VISITE_EVOQUEE, ("rc", "ccap", "cctp", TYPE_AE))[1]
     return {"value": valeur, "source": source}
 
 
+_VISITE_EVOQUEE = re.compile(r"\bvisites?\s+(?:prealables?\s+)?(?:du|des|de|sur)\s+(?:l[ae']s?\s*)?(?:site|lieux|place|batiments?|locaux|installations?)\b")
 _CRITERES = re.compile(r"jugement\s+des\s+offres|criteres?\s+(?:de\s+|d\s*['’]\s*)(?:attribution|jugement|selection\s+des\s+offres|analyse)")
 _NOMBRE = re.compile(r"(?<![\d.,])\d{1,3}(?:[.,]\d{1,2})?(?![\d.,]*\d)")
 _MOT_DU_NOM = re.compile(r"[a-z]{4,}")

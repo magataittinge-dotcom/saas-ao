@@ -390,6 +390,14 @@ def test_le_statut_montre(dite, rc, statut):
     assert build_critical_fields({"visite_site": dite}, None, [CCAP, rc])["visite_site"]["value"]["statut"] == statut
 
 
+def test_une_visite_seulement_evoquee_montre_la_phrase_qui_l_evoque():
+    ccap = _piece("CCAP.odt", "ccap", "7.4 Visites de chantier\nElles ont lieu chaque semaine.\n14.1 Accès\nCe point sera traité lors de la visite du site.")
+    champ = build_critical_fields({"visite_site": {"obligatoire": False, "details": "Évoquée au CCAP", "date": None}}, None, [MUET, ccap])["visite_site"]
+    assert champ["value"]["statut"] == "facultative"
+    assert champ["source"]["document"] == "CCAP.odt" and "lors de la visite du site" in champ["source"]["excerpt"]
+    assert build_critical_fields({"visite_site": None}, None, [MUET, ccap])["visite_site"] == {"value": {"statut": "non_mentionnee", "date": None}, "source": None}
+
+
 @pytest.mark.parametrize("dite,jour", [
     (None, "2027-02-12"), ({"obligatoire": True, "date": "mercredi 17 février 2027"}, "2027-02-17"), ({"obligatoire": True, "details": "Le 17/02/2027 à 9h"}, "2027-02-17"),
     ({"obligatoire": True, "date": "sur rendez-vous"}, "2027-02-12"),
