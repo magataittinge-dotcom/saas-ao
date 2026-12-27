@@ -29,6 +29,7 @@ TRAMES = {
 PROPRE_AU_MARCHE = "autre"      # le type d'un formulaire que rien ne nomme d'avance (`services/formulaires_acheteur.py`)
 TYPES_SUIVIS = frozenset({*TRAMES.values(), *TYPES, CADRE, PROPRE_AU_MARCHE})        # une pièce de ces types change la liste
 _TABLEAUX = ("dpgf", "bpu", "dqe")
+_DETAILS = ("dpgf", "dqe")
 VISITE = "attestation_visite"
 _CADRE_CITE = re.compile(r"\bcadres? de (?:reponses?|memoires?)\b|\bcrt\b")
 _PAR_LOT = ("acte_engagement", *_TABLEAUX)
@@ -54,7 +55,10 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
     for type_ in _PAR_LOT:
         if type_ not in faites:
             rendues += _par_lot(type_, [], trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
-    return _un_fichier_plusieurs_tableaux(rendues, {t.id: _tableaux_nommes(t) for type_ in _TABLEAUX for t in trames.get(type_, [])}, lots_du_rc)
+    rendues, sous_un_autre_nom = _le_meme_detail(rendues, lots_du_rc)
+    nommes = {t.id: [n for n in _tableaux_nommes(t) if n not in _DETAILS or t.id not in sous_un_autre_nom]
+              for type_ in _TABLEAUX for t in trames.get(type_, [])}
+    return _un_fichier_plusieurs_tableaux(rendues, nommes, lots_du_rc)
 
 
 def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, *, lots: Iterable[str], lot_ouvert: str | None,
@@ -133,6 +137,27 @@ def _lignes_du_lot(type_, lot, demande, trames) -> list[ChecklistLine]:
     if len(a_remplir) < 2:
         return [replace(ligne, trame_id=t.id) for t in a_remplir] or [ligne]
     return [replace(ligne, trame_id=t.id, label=f"{libelle} : {PurePath(t.file_name).stem}") for t in a_remplir]
+
+
+def _le_meme_detail(lignes: list[ChecklistLine], lots_du_rc: list[str]) -> tuple[list[ChecklistLine], set[str]]:
+    """Le règlement demande « la DPGF », l'acheteur ne donne qu'un « DQE lot 6.pdf » que rien ne demande, ou l'inverse : le même détail
+    chiffré, sous deux noms. Une seule ligne, celle du règlement, avec le fichier à remplir. Un bordereau à côté : le DQE peut être le sien.
+    Dans le dossier entier, celle du règlement reste tant qu'un lot n'a pas son fichier. Rend aussi les fichiers ainsi renommés."""
+    avec_bordereau = {l.scope for l in lignes if l.canonical_type == "bpu"}
+    rendues, servies, renommes = [], {}, set()
+    for ligne in lignes:
+        demande = None
+        if ligne.canonical_type in _DETAILS and ligne.trame_id and not ligne.text and not avec_bordereau & {ligne.scope, None}:
+            demande = next((l for scope in (ligne.scope, None) for l in lignes if l.scope == scope and l.text and not l.trame_id
+                            and l.canonical_type in _DETAILS and l.canonical_type != ligne.canonical_type), None)
+        if demande:
+            servies.setdefault(id(demande), set()).add(ligne.scope)
+            renommes.add(ligne.trame_id)
+            un_seul = ligne.label == PIECES[ligne.canonical_type][1]
+            ligne = replace(demande, scope=ligne.scope, trame_id=ligne.trame_id, label=demande.label if un_seul else ligne.label)
+        rendues.append(ligne)
+    return [l for l in rendues if (lots := servies.get(id(l))) is None
+            or (l.scope is None and None not in lots and not lots.issuperset(lots_du_rc))], renommes
 
 
 def _tableaux_nommes(trame) -> list[str]:
