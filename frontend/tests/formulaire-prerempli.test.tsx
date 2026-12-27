@@ -70,3 +70,16 @@ test('le bouton demande le formulaire prérempli, et « Mon entreprise » modifi
   assert.match(lire('src/lib/fichierPiece.ts'), /\/projects\/\$\{projet\}\/formulaires\/\$\{trame\}`/)
   assert.match(lire('src/hooks/usePrerempli.ts'), /staleTime: 0/)
 })
+
+test('un DC1 remis en PDF se complète à la main : le modèle officiel, prérempli en Word, est proposé à côté', () => {
+  const VIDE = { remplis: [], a_renseigner: [] }
+  const avec = (plus: Partial<ChecklistItem> = {}, trame = VIDE as typeof LU, officiel = LU) => ecran(<LigneARemplir item={{ ...DC1, ...plus }} />,
+    [[['formulaire-prerempli', 'p', 't'], trame], [['formulaire-prerempli', 'p', plus.document_type_required ?? 'dc1_template'], officiel]])
+  assert.match(avec(), /Modèle de l’acheteur à compléter[\s\S]*Télécharger la trame<[\s\S]*se complète à la main[\s\S]*Télécharger le modèle officiel prérempli/)
+  for (const [cas, html] of Object.entries({
+    'la trame se préremplit': avec({}, LU), 'elle attend un renseignement': avec({}, { remplis: [], a_renseigner: ['SIRET'] }),
+    'rien à écrire dans l’officiel': avec({}, VIDE, VIDE), 'le règlement impose son modèle': avec({ modele_acheteur: true }),
+    'déjà déposé': avec({ completed_project_doc_id: 'd', depot_nom: 'DC1 signé.pdf' }), 'écartée': avec({ status: 'non_applicable' }),
+    'Synorix n’a pas ce modèle': avec({ document_type_required: 'dc4_template' }), 'pas encore lu': ligne(),
+  })) assert.doesNotMatch(html, /modèle officiel prérempli/, cas)
+})
