@@ -33,7 +33,9 @@ from services.cahiers_acheteur import CADRE, CAHIER, fichier_joint
 from services.checklist_typology import AJOUTEES
 from services.checklist_builder import dire_l_annexe, garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.docx_sommaire import pages_des_parties
-from services.export_naming import ARCHIVE_MAX, Nommage, apply_convention, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement
+from services.export_naming import (
+    ARCHIVE_MAX, Nommage, apply_convention, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement, sans_numero,
+)
 from services.heure_paris import maintenant
 from services.journaux import motif
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
@@ -520,6 +522,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     def _nommer(dossier: str, piece: str, extension: str) -> str:
         """« 01_Kbis.pdf » : son rang dans le dossier, et la convention du RC s'il en fixe une."""
         numeros[dossier] += 1
+        piece = sans_numero(piece)
         if nommage.convention:
             piece = apply_convention(nommage.convention["template"], lot=lot_segment, entreprise=org_name, piece=piece, maximum=nommage.maximum - 3)
         return nom_propre(f"{numeros[dossier]:02d}_{piece}", nommage.maximum) + extension
