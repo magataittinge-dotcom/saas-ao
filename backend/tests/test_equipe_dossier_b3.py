@@ -4,6 +4,8 @@ du profil : « Dans votre profil » ou « À confirmer », chaque ligne avec ses
 règle juridique. Exigences, profils et entreprises inventés."""
 from datetime import date
 
+import pytest
+
 from models.compliance_item import ComplianceItem
 from models.memoire_config import MemoireConfig
 from models.organization import Organization
@@ -101,6 +103,16 @@ def test_l_aipr_declaree_dans_les_habilitations_est_dans_le_profil():
 def test_une_recommandation_caces_non_declaree_est_a_confirmer():
     lignes = equipe_face_au_dossier([_e("e7", "Grutier titulaire du CACES R490.")], PROFIL, AUJOURDHUI)
     assert lignes[0]["statut"] == A_CONFIRMER and "R490" in lignes[0]["detail"]
+
+
+@pytest.mark.parametrize("texte, cles", [
+    ("Aucun déchet amianté ne sort sans certificat d'acceptation préalable délivré par l'installation de stockage.", []),
+    ("Remettre l'attestation d'élimination des déchets d'amiante.", []),
+    ("Le personnel qui retire l'amiante est formé ; les certificats d'acceptation préalable sont remis.", ["amiante"]),
+    ("Joindre l'attestation de compétence amiante sous-section 4.", ["amiante_ss4"]),
+])
+def test_le_papier_qui_suit_le_dechet_n_est_pas_une_habilitation(texte, cles):
+    assert [l["cle"] for l in equipe_face_au_dossier([_e("e11", texte)], PROFIL, AUJOURDHUI)] == cles
 
 
 def test_plusieurs_exigences_une_ligne_par_habilitation_dans_l_ordre():

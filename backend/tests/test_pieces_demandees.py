@@ -137,7 +137,7 @@ def test_chaque_code_a_sa_ligne():
 # ── Un mot-clé ne se trouve pas dans un mot plus long ─────────────────────────
 
 @pytest.mark.parametrize("mots, texte, trouve", [
-    (["rge"], "cahier des charges", False), (["rge"], "certificat rge en cours", True), (["rge"], "certificat_rge2026.pdf", True),
+    (["rge"], "cahier des charges", False), (["rge"], "certificat rge en cours", True), (["caces"], "tensions et puissance efficaces", False), (["caces"], "caces_r482.pdf", True), (["rge"], "certificat_rge2026.pdf", True),
     (["rib"], "l'attributaire remet", False), (["rib"], "joindre un rib.", True),
     (["dce"], "dcestructure", False), (["decennale"], "attestations decennales", True), (["urssaf"], "attestationurssaf.pdf", True),
     (["memoire tech"], "memoire technique", False), (["ae signe"], "ae signe", True), (["(paq)"], "le plan (paq) du lot", True),
