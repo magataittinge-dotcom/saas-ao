@@ -51,7 +51,9 @@ _TOTAL = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b|^montant (?:tot(?:al)?|global
 _TOTAL_AILLEURS = re.compile(r"\bsous tota(?:l|ux)\b|\btotal (?:general|h ?t|hors taxes?|du lot)\b|^prix (?:global|total)\b")
 _LIGNE_DE_TVA = re.compile(r"^(?:montant |dont )?(?:de (?:la )?)?t ?v ?a\b")
 _REMISE = re.compile(r"^(?:remise(?: commerciale| exceptionnelle| globale| de \d.*)?$|rabais|ristourne|escompte)\b")
-_OPTION = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e|plus value|moins value|supplementaires?|non compris\w*)\b")
+# « Disjoncteur supplémentaire » est un ouvrage de la base ; « prestation supplémentaire », « travaux supplémentaires » sont des options.
+_OPTION = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e|plus value|moins value|non compris\w*|supplementaires? eventuel\w*"
+                     r"|(?:prestations?|travaux|offres?) (?:techniques? )?supplementaires?)\b")
 _PARTIE_EN_OPTION = re.compile(r"^(?:tranches? optionnelles?|options?|variantes?|p ?s ?e|prestations? supplementaires?|plus values?|moins values?)\b")
 _SOUS_TOTAL_DE = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b(?: (?:h ?t|hors taxes?|partiel|general|de|du|des|d|chapitre|poste|\d+)\b)*| (?:h ?t|hors taxes?)$")
 
