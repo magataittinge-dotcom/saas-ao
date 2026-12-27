@@ -88,6 +88,8 @@ def _gardees(plan):
     ("Réparabilité des équipements", []),
     ("La durée de disponibilité des pièces de rechange", []),
     ("Durée des travaux", ["partie_c.delai"]),
+    ("Préparation des supports", []), ("Préparation superficielle des sols", []), ("Préparation du chantier", ["partie_b.demarrage"]),
+    ("La période de préparation", ["partie_b.demarrage"]),
 ])
 def test_de_quoi_parle_une_rubrique(titre, cles):
     assert [s.principale for s in sujets(titre)] == cles
@@ -552,6 +554,7 @@ def test_les_elements_qu_un_critere_regarde_font_les_chapitres():
     assert a_part and [p["libelle"] for l in relevee for p in l["parties"]] == ["Tri", "Évacuation", "Traçabilité"]
     plan = pc.proposer(criteres, [*a_part, *relevee, pc.liste_des_notes(criteres)])
     assert [chapitre for chapitre, _parties in _gardees(plan)] == technique + chantier
+    assert dict(_gardees(plan))["Préparation des supports"][0][0].startswith("partie_c.ajout_"), "un travail, pas la préparation du chantier"
     assert dict(_gardees(plan))["Déchets et traçabilité"] == [("partie_b.dechets", "Déchets et traçabilité")]
     assert pm.rattacher_criteres(plan, criteres)["a_couvrir"] == []
 

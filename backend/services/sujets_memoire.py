@@ -59,7 +59,10 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(r"\borganisation(?! et (?:la )?gestion des (?:interventions|commandes|urgences))(?: (?:generale|proposee|envisagee|retenue|mise en place))?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
            r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie partie_c.effectifs",
            proches="partie_b.interlocuteur partie_a.organigramme"),
-    _sujet(r"\binstallations?(?: de| du)? chantier\b|\bpreparation\b|\bdemarrage\b|\bbase[- ]vie\b", "partie_b.demarrage"),
+    # « la préparation des supports » est un travail, pas celle du chantier
+    _sujet(r"\binstallations?(?: de| du)? chantier\b|\bdemarrage\b|\bbase[- ]vie\b|"
+           r"\bpreparation\b(?!(?: superficielle| prealable)? d(?:e|es|u|'une?) (?:la |l')?(?:supports?|fonds?|surfaces?|sols?|terrains?|murs?|parois?"
+           r"|facades?|betons?|mortiers?|melanges?|subjectiles?)\b)", "partie_b.demarrage"),
     # le délai du chantier : « le délai de remplacement d'un article », « la durée de garantie » se lisent avec le service après-vente
     _sujet(rf"\bplannings?\b|\bcalendriers?\b|\bdelais?\b(?!{_APRES_VENTE})|\bdurees?\b(?!{_APRES_VENTE})|\bprogramme (?:d'execution|des? travaux)|\bjalons?\b",
            "partie_c.delai", jumelles="partie_b.respect_planning"),
