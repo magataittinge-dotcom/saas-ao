@@ -57,12 +57,13 @@ function etatTableau(item: ChecklistItem, statut: StatutPiece): string {
 }
 
 /** D'où vient le document à remplir, quand rien n'est encore déposé. */
-function provenance(item: ChecklistItem, prerempli: boolean): string {
+function provenance(item: ChecklistItem, prerempli: boolean, tableauFourni?: string): string {
   if (estCahier(item)) return item.jointe ? 'Fichier de l’acheteur, joint tel quel' : item.signature_required ? 'Fichier de l’acheteur, à signer puis à déposer' : 'Fichier de l’acheteur'
   if (item.cadre) return `${item.cadre.restantes.length ? 'Prérempli' : 'Rempli'} avec les renvois à votre mémoire`
   if (estAjoutee(item)) return 'Ajoutée par vous'
   if (item.template_project_doc_id) return prerempli ? 'Modèle de l’acheteur, prérempli par Synorix' : 'Modèle de l’acheteur à compléter'
   if (item.modele_annexe) return `En annexe de «\u00a0${item.modele_annexe}\u00a0», à compléter`
+  if (tableauFourni) return `Ce tableau n’est pas dans le dossier, qui contient «\u00a0${tableauFourni}\u00a0»\u00a0: demandez à l’acheteur lequel remettre.`
   if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return `Modèle officiel (ministère de l’Économie)${prerempli ? ', prérempli par Synorix' : ''}`
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
@@ -83,12 +84,14 @@ function resteDuCadre(restantes: string[]): string {
  * gestes : télécharger la trame, déposer le document rempli (bouton, ou fichier glissé sur la ligne), le relire, le retirer,
  * l'écarter. D'un tableau de prix, Synorix ne vérifie que la forme (lignes remplies, total lu), jamais les prix.
  */
-export default function LigneARemplir({ item, echeance, onOpenSource }: {
+export default function LigneARemplir({ item, echeance, onOpenSource, tableauFourni }: {
   item: ChecklistItem
   /** Date limite de remise (AAAA-MM-JJ). */
   echeance?: string | null
   /** « Voir dans le dossier » : le passage du règlement d'où la ligne a été lue (étape Pièces). */
   onOpenSource?: (item: ChecklistItem) => void
+  /** Un tableau de prix demandé dont le dossier n'a pas la trame : celui que l'acheteur a fourni à sa place. */
+  tableauFourni?: string
 }) {
   const { enCours, faire, changer, relire, refuser, concerner, signer, pied } = useGestesPiece(item)
   const entree = useRef<HTMLInputElement>(null)
@@ -148,7 +151,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
           {!prix && precision && !redit(precision, nom) && !/^[a-z0-9_-]+$/i.test(precision) && <p className="mt-0.5 break-words text-sm text-fg-2">{precision}</p>}
           <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
             {lot && <span>{lot}</span>}
-            {(item.depot_nom || !ecartee) && <span>{item.depot_nom || provenance(item, prerempli)}</span>}
+            {(item.depot_nom || !ecartee) && <span>{item.depot_nom || provenance(item, prerempli, tableauFourni)}</span>}
             {/* La trame se télécharge par un lien, à côté de ce qu'elle est : le seul bouton de la ligne est le dépôt. */}
             {ecartee ? null : trame || item.modele_annexe || prerempli ? (
               <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger ${trameDite}\u00a0: ${piece}`}

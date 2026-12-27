@@ -58,3 +58,14 @@ test('la seconde version porte le nom du tableau, dans la longueur du serveur, e
   assert.match(code, /creee\.current \?\?= \(await api\.post/)
   assert.match(code, /dossier: 'offre', origine: 'fichier'/)
 })
+
+test('des prix unitaires demandés, un forfait fourni : la ligne le dit, au lieu de laisser croire à un modèle égaré', () => {
+  const ligne = (type: string, plus: Partial<ChecklistItem> = {}): ChecklistItem => ({ id: type, project_id: 'ao', document_type_required: type, source_kind: 'dce_template',
+    status: 'manquant', document_group: 'workflow', signature_required: false, modele_acheteur: true, lot: 'lot4', ...plus })
+  const bpu = ligne('bpu_template'), dqe = ligne('dqe_template'), dpgf = ligne('dpgf_template', { modele_acheteur: false, template_project_doc_id: 'x' })
+  const section = (...lignes: ChecklistItem[]) => ecran(<TableauxDePrix projectId="ao" lignes={lignes} />)
+  const dit = /Ce tableau n’est pas dans le dossier, qui contient «\sTableau des prix \(DPGF\)\s»\s: demandez à l’acheteur lequel remettre\./g
+  assert.equal(section(bpu, dqe, dpgf).match(dit)?.length, 2)
+  assert.doesNotMatch(section(bpu, { ...dpgf, lot: 'lot1' }), dit, 'la trame d’un autre lot')
+  assert.match(section({ ...bpu, template_project_doc_id: 'y' }, dqe), /Modèle de l’acheteur, à lui demander/, 'un BPU fourni peut porter les quantités')
+})

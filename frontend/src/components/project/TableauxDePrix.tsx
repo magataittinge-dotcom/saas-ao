@@ -8,7 +8,18 @@ import { LignePiece, ListePieces } from '@/components/project/LignePiece'
 import { Bouton } from '@/components/ui/bouton'
 import { useGeste } from '@/hooks/useGestesPiece'
 import { api } from '@/services/api'
+import { espacesFr } from '@/lib/espacesFr'
+import { nomARemplir } from '@/lib/nomsPieces'
 import type { ChecklistItem } from '@/types'
+
+const auForfait = (l: ChecklistItem) => l.document_type_required.startsWith('dpgf')
+
+/** Le règlement demande des prix unitaires (BPU, DQE) et l'acheteur a fourni un prix au forfait (DPGF) pour ce lot, ou l'inverse : le tableau fourni. */
+export function fourniALaPlace(item: ChecklistItem, lignes: ChecklistItem[]): string | undefined {
+  if (item.template_project_doc_id || item.modele_annexe) return undefined
+  const autre = lignes.find((l) => l.template_project_doc_id && auForfait(l) !== auForfait(item) && (!l.lot || !item.lot || l.lot === item.lot))
+  return autre && espacesFr(nomARemplir(autre))
+}
 
 /**
  * Les tableaux de prix (DPGF, BPU, DQE), à remplir et à déposer : la même section aux étapes Pièces et Déposer. Ils avaient deux
@@ -30,7 +41,7 @@ export default function TableauxDePrix({ projectId, lignes, echeance, onOpenSour
     >
       <ListePieces>
         {lignes.length > 0
-          ? lignes.map((l) => <LigneARemplir key={l.id} item={l} echeance={echeance} onOpenSource={onOpenSource} />)
+          ? lignes.map((l) => <LigneARemplir key={l.id} item={l} echeance={echeance} onOpenSource={onOpenSource} tableauFourni={fourniALaPlace(l, lignes)} />)
           : <AjouterUnTableau projectId={projectId} params={ajout} />}
       </ListePieces>
     </SectionEtape>
