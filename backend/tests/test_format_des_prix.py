@@ -146,6 +146,8 @@ def test_la_seconde_version_se_rappelle_jusqu_a_son_depot(client, ao):  # noqa: 
     assert _demande(client)["reste"] == P                                           # un PDF, mais pas du tableau
     assert client.post(f"{URL}/checklist/{version['id']}/upload-completed", files=pdf()).status_code == 200
     assert _demande(client)["reste"] is None and _controle(client) == []
+    ao.query(ChecklistItem).filter(ChecklistItem.id == autre["id"]).update({"rc_position": 900_000})
+    ao.commit()                                                                     # l'autre pièce passerait devant sans ce rangement
     noms, _ = _zip(client)
     offre = sorted(n for n in noms if n.startswith("02_Offre/"))
     rang = next(k for k, n in enumerate(offre) if n.endswith("DPGF.xlsx"))

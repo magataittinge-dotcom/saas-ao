@@ -34,6 +34,8 @@ def test_ce_que_le_marche_impose(texte, attendu):
 @pytest.mark.parametrize("texte", [
     "20.1 Clause d'insertion sociale\nLe marché ne comporte pas de clause d'insertion professionnelle.",
     "4.2 CLAUSE D’INSERTION SOCIALE\nSans objet.\n4.3 PROVENANCE DES MATERIAUX",
+    "Clause obligatoire d'insertion sociale : sans objet.",
+    "Clause obligatoire d'insertion sociale.\nNéant",
     "Clause sociale. L'acheteur souhaite favoriser le retour à l'emploi de personnes en parcours d'insertion professionnelle. Le titulaire est encouragé à "
     "recourir à des actions favorisant l'insertion sociale. Bien que cette démarche ne soit pas rendue obligatoire, elle sera appréciée.",
     "La critère social est jugé sur les engagements du candidat : actions en faveur de l'insertion professionnelle, formation, véhicules propres.",
@@ -75,4 +77,6 @@ def test_le_nombre_du_reglement_l_emporte_sur_un_ccap_qui_n_en_donne_pas():
     lu, source = insertion_sociale.du_dossier([rc, ccap])
     assert (lu, source["document"], source["excerpt"]) == ({"heures": 60}, "RC.pdf", "Le nombre d'heures d'insertion est de 60 heures.")
     assert insertion_sociale.du_dossier([ccap])[1]["document"] == "CCAP.pdf"
+    chiffre = _piece("Le nombre d'heures d'insertion est de 90 heures.")
+    assert insertion_sociale.du_dossier([rc, chiffre])[0] == {"heures": 90}          # deux nombres : le contrat l'emporte
     assert build_critical_fields({}, [], [_piece("Rien.")])["insertion"] == {"value": None, "source": None}

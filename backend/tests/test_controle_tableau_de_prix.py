@@ -683,6 +683,12 @@ def test_un_total_qui_comprend_une_partie_des_options(controle):
     assert (len(faux["warnings"]), faux["total_ht"]) == (1, 3350) and faux["warnings"][0].startswith("Ligne 13 : le total affiché (3")
 
 
+def test_une_option_chiffree_sur_son_titre_ne_compte_pas_dans_la_base(controle):
+    rapport = controle([ENTETE, ["1", "OUVRAGES"], ["1.1", "Sol souple", "m²", 100, 30, 3000], [None, "DOE", None, None, None, 350],
+                        ["2", "TRANCHE OPTIONNELLE - SALLE 2", None, None, None, 300], [None, "MONTANT DES TRAVAUX € / HT", None, None, None, 3350]])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 3350)
+
+
 def test_un_total_compte_plusieurs_fois(controle):
     """« Total chambre × 12 » : les lignes ne s'additionnent pas une à une. Rien n'est dit faux, et la note dit que rien n'est vérifié."""
     rapport = controle([ENTETE, ["1", "Prise", "u", 4, 25, 100], ["2", "Luminaire", "u", 2, 50, 100], [None, "Total chambre", "ens", 12, 200, 2400],
