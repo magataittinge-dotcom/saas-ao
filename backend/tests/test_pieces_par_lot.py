@@ -236,6 +236,14 @@ def test_dans_le_dossier_entier_la_ligne_reste_tant_qu_un_lot_n_a_pas_son_fichie
     assert types(["lot1", "lot2"]) == [("lot1", "dpgf"), (None, "bpu"), (None, "dqe")]
 
 
+def test_la_ligne_du_fichier_porte_la_phrase_qui_demande_un_de_ses_tableaux():
+    """Le règlement cite le BPU et le DQE, pas la DPGF : chaque lot garde sa ligne, avec la phrase qui la demande."""
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre le {t}", None) for t in ("bpu", "dqe")]
+    fichiers = [SimpleNamespace(id=n, file_name=TROIS[0], related_lots=[n]) for n in ("1", "2")]
+    rendues = decliner(lues, {"dpgf": fichiers}, lots=[], lot_ouvert=None, lots_du_rc=["lot1", "lot2"])
+    assert [(l.scope, l.canonical_type, l.trame_id, l.text) for l in rendues] == [(f"lot{n}", "dpgf", n, "Remettre le bpu") for n in ("1", "2")]
+
+
 def test_le_fichier_des_trois_tableaux_part_une_fois(client, ao, test_org):
     ao.query(ProjectDocument).filter_by(id="DPGF lot 1.xlsx").delete()
     _trames(ao, TROIS)
@@ -250,6 +258,17 @@ def test_le_fichier_des_trois_tableaux_part_une_fois(client, ao, test_org):
     _deposer(client, prix[0], "MSQ prix rempli.xlsx")
     noms, avis = _zip(client)
     assert noms == ["02_Offre/01_MSQ_prix_rempli.xlsx"] and not [a for a in avis if "à déposer" in a]
+
+
+@pytest.mark.parametrize("priorite, obligation", [("obligatoire", "obligatoire"), ("souhaitée", "facultatif")])
+def test_la_qualification_exigee_d_un_seul_lot_l_est_dans_sa_liste(client, ao, test_org, priorite, obligation):
+    """« Au choix » : une preuve équivalente vaut autant. Exigée, elle n'en est pas moins due."""
+    ao.add(ComplianceItem(id="quali", project_id=AO, exigence_text="Lot 1 : justifier de la qualification Qualibat 2112", source_excerpt="Lot 1 : 2112",
+                          category="candidature", priority=priorite, status="non_couvert", lot="_commun",
+                          piece={"type": "qualification", "nom": "Qualibat 2112", "quand": "depot", "si": "au_choix"}))
+    ao.commit()
+    _refaire(ao, test_org)
+    assert [(l["lot"], l["obligation"]) for l in _liste(client) if "2112" in l["details"]] == [("lot1", obligation)]
 
 
 def test_une_trame_que_le_reglement_ne_cite_pas_est_a_remplir(client, ao, test_org):

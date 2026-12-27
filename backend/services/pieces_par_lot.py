@@ -152,7 +152,9 @@ def _un_fichier_plusieurs_tableaux(lignes: list[ChecklistLine], nommes: dict[str
         if autres and ligne.label == PIECES[ligne.canonical_type][1]:
             libelle = enumerer([ligne.label, *(PIECES[t][1][0].lower() + PIECES[t][1][1:] for t in autres)])
             demande = next((l for l in ailleurs if l.scope in (ligne.scope, None) and l.canonical_type in autres), ligne)
-            ligne = replace(ligne if ligne.text else replace(demande, canonical_type=ligne.canonical_type, trame_id=ligne.trame_id), label=libelle)
+            if not ligne.text:              # le règlement cite le BPU, pas la DPGF : la ligne porte sa phrase, et reste celle du lot
+                ligne = replace(demande, scope=ligne.scope, canonical_type=ligne.canonical_type, trame_id=ligne.trame_id)
+            ligne = replace(ligne, label=libelle)
         if ligne not in ailleurs:
             rendues.append(ligne)
     return rendues

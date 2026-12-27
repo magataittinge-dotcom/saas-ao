@@ -179,13 +179,13 @@ def test_un_extrait_sans_rapport_avec_le_fait_ne_donne_pas_sa_page(db_session, t
     dossier.mkdir(parents=True)
     (dossier / "ccap.pdf").write_bytes(pdf_texte([
         "Cahier inventé", "Tableau des lots : peinture inventée, plomberie inventée, couverture inventée",
-        "Article inventé", "Les penalites de retard sont de 1/1000 par jour calendaire."]))
+        "Article inventé", "Les penalites de retard sont de 1/1000 par jour calendaire.", "Chaque piece est signee lors du depot."]))
     db_session.add(Project(id="p-req", organization_id=test_org.id, name="AO"))
     db_session.add(ProjectDocument(id="d-req", project_id="p-req", type="ccap", file_name="ccap.pdf",
                                    file_url="/uploads/projects/p-req/ccap.pdf"))
     db_session.commit()
-    champs = {"penalites": {"value": {"retard": "1/1000 par jour", "plafond": None},
-                            "source": {"document": "ccap.pdf", "page": None,
-                                       "excerpt": "Tableau des lots : peinture inventée, plomberie inventée, couverture inventée"}}}
+    source = {"document": "ccap.pdf", "page": None, "excerpt": "Tableau des lots : peinture inventée, plomberie inventée, couverture inventée"}
+    champs = {"penalites": {"value": {"retard": "1/1000 par jour", "plafond": None}, "source": source},
+              "signature_offre": {"value": "signee", "source": {**source}}}
     res = critical_fields_pages.resoudre_pages(db_session, "p-req", champs)
-    assert res["penalites"]["source"]["page"] == 4
+    assert (res["penalites"]["source"]["page"], res["signature_offre"]["source"]["page"]) == (4, 5)
