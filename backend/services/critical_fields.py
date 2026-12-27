@@ -234,6 +234,8 @@ _PIECES_DU_DELAI = ("ccap", "rc", TYPE_AE)
 _DUREE = re.compile(r"(\d{1,3})\s*(?:(?:a|et|ou|-|–)\s*(\d{1,3})\s*)?(mois|semaine|jour)")
 _DU_DELAI, _D_UN_AUTRE = re.compile(r"\b(?:delais?|durees?)\b"), re.compile(r"\b(?:validite|paiement|garantie|parfait|preparation|questions?|remise|offres?)\b")
 
+_JUSQU_A_UNE_DATE = re.compile(r"\w*\s+(?:\w+\s+){0,2}avant\b")           # « réponses au plus tard six (6) jours avant la date limite »
+
 
 def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
     """Le passage qui donne cette durée après avoir parlé d'un délai : « 12 mois » est aussi l'âge d'une garantie, et l'IA écrit « 8 à 12 semaines »
@@ -245,7 +247,7 @@ def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
         for doc, text, norm in textes_normalises(docs, _PIECES_DU_DELAI):
             for m in ecrite.finditer(norm):
                 avant = norm[max(0, m.start() - 300):m.start()]
-                if _DU_DELAI.search(avant) and not _D_UN_AUTRE.search(avant[-60:]):
+                if _DU_DELAI.search(avant) and not _D_UN_AUTRE.search(avant[-60:]) and not _JUSQU_A_UNE_DATE.match(norm, m.end()):
                     return source_du_passage(doc, text, *m.span())
     if source := _locate_value(docs, valeur, _PIECES_DU_DELAI):
         return source

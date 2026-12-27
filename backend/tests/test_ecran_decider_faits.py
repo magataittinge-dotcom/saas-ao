@@ -303,7 +303,8 @@ def test_une_clause_qui_donne_un_autre_delai_n_est_pas_la_source():
     propose = "à proposer par le candidat : 6 jours calendaires au plus pour les granulats, 15 jours au plus pour les bordures"
     assert _source_du_delai(propose, ccap) is None
     ae = _piece("Il ne peut toutefois dépasser le délai plafond de six (6) jours pour les granulats et quinze (15) jours pour les bordures.", TYPE_AE, "AE.odt")
-    source = _source_du_delai(propose, ccap, ae)
+    rc = _piece("Passé ce délai, il n'y sera pas répondu. Les réponses seront envoyées au plus tard six (6) jours avant la date limite de dépôt des offres.", "rc")
+    source = _source_du_delai(propose, ccap, rc, ae)
     assert source["document"] == "AE.odt" and "six (6) jours" in source["excerpt"]
 
 
