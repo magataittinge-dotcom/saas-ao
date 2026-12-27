@@ -554,6 +554,7 @@ OFFRE (chacun = 1 exigence séparée) :
 AE/ATTRI1 complété, DPGF/BPU/DQE renseigné, mémoire technique, planning, sous-détails de prix, cadre de réponse, PAQ, SOGED, PPSPS.
 
 CRITÈRES : pondérations exactes en %, sous-critères avec poids.
+Un critère que le règlement détaille, là où il l'écrit, sans le noter point par point (« Mémoire technique : procédés, protections, contrôles », « apprécié au regard de : … », colonne « éléments d'appréciation ») a un sous-critère par élément cité, dans les mots du règlement, "poids": null. Ce qu'un autre article demande de mettre dans le mémoire n'est pas un sous-critère. Rien pour le prix ni pour une formule de calcul.
 MODALITÉS : plateforme dépôt, date limite, format fichiers, nommage, signature électronique, visite site.
 
 ━━━ OÙ CHERCHER — CCAP ━━━

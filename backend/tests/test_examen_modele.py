@@ -223,7 +223,7 @@ def test_un_seul_point_ordinaire_de_moins_est_tolere(ia, sans, issue):
     ia.reponses[NOUVEAU] = {"rc": lecture("rc", sans=sans)}
     rendu = _comparer(ADMINISTRATIF)
     assert rendu.issue == issue
-    assert rendu.raisons == (() if issue == examen.REUSSI else (f"{ADMINISTRATIF} : 61 points retrouvés sur 64, contre 64",))
+    assert rendu.raisons == (() if issue == examen.REUSSI else (f"{ADMINISTRATIF} : 62 points retrouvés sur 65, contre 65",))
 
 
 def test_perdre_un_point_que_la_version_en_service_perd_aussi_ne_compte_pas(ia):
@@ -288,7 +288,7 @@ def test_le_compte_rendu_dit_les_points_perdus_et_les_fautes(ia):
     rendu = _comparer(ADMINISTRATIF, PASSAGE)
     epreuves = tuple(e for e in examen.EPREUVES if e.nom in (ADMINISTRATIF, PASSAGE))
     assert examen.lignes_de(rendu.nouvelle, epreuves, rendu.en_service) == [
-        f"- {ADMINISTRATIF} : 63 points sur 64 (64 pour {SONNET}) ; manque : l'attestation de visite, sans laquelle l'offre est irrégulière",
+        f"- {ADMINISTRATIF} : 64 points sur 65 (65 pour {SONNET}) ; manque : l'attestation de visite, sans laquelle l'offre est irrégulière",
         f"- {PASSAGE} : 4 points sur 4 (4 pour {SONNET})", "    faute : le passage à raccourcir ne l'est pas"]
 
 
@@ -298,5 +298,5 @@ def test_l_examen_se_range_tel_quel_en_json(ia):
     range_ = json.loads(json.dumps(examen.en_donnees(rendu), ensure_ascii=False))
     assert range_["issue"] == "echoue" and range_["raisons"] == list(rendu.raisons)
     assert [n["modele"] for n in range_["notes"]] == [NOUVEAU, SONNET]
-    assert len(range_["notes"][0]["epreuves"][ADMINISTRATIF]["trouves"]) == 63
+    assert len(range_["notes"][0]["epreuves"][ADMINISTRATIF]["trouves"]) == 64
     assert range_["cout_usd"] == round(rendu.cout_usd, 4) > 0

@@ -97,7 +97,7 @@ Les offres sont classées selon les critères pondérés suivants :
   - planning et maîtrise des délais : 10 % ;
   - sécurité des élèves et du personnel : 5 % ;
 - Prix des prestations : 40 % ;
-- Performance en matière d'environnement : 10 %.
+- Performance en matière d'environnement, appréciée au regard du tri des déchets et de la réduction des nuisances sonores : 10 %.
 
 La commune peut négocier avec les trois candidats les mieux classés. Elle se réserve la possibilité d'attribuer le marché sur la base des offres initiales.
 
@@ -468,6 +468,7 @@ FAITS_DU_MARCHE = (
     Point("le sous-critère des moyens humains et matériels (15 %)", r"^sous-critere : .*moyens.* = 15\b"),
     Point("le sous-critère du planning (10 %)", r"^sous-critere : .*planning.* = 10\b"),
     Point("le sous-critère de la sécurité (5 %)", r"^sous-critere : .*securite.* = 5\b"),
+    Point("ce que l'environnement regarde, sans points (les nuisances sonores)", r"^sous-critere : .*nuisances.* = none\b"),
     Point("la durée de 11 mois", r"^duree_marche : .*\b11 mois"),
     Point("la validité des offres (120 jours)", r"^validite_offres_jours : 120\b"),
     Point("la retenue de garantie de 5 %", r"^retenue_garantie_pct : 5\b"),
@@ -499,7 +500,8 @@ CRITERES = [
         {"nom": "Planning et maîtrise des délais", "poids": 10},
         {"nom": "Sécurité des élèves et du personnel", "poids": 5}]},
     {"nom": "Prix des prestations", "poids": 40, "sous_criteres": []},
-    {"nom": "Performance en matière d'environnement", "poids": 10, "sous_criteres": []},
+    {"nom": "Performance en matière d'environnement", "poids": 10, "sous_criteres": [
+        {"nom": "Tri des déchets", "poids": None}, {"nom": "Réduction des nuisances sonores", "poids": None}]},
 ]
 EXIGENCES_DU_MEMOIRE = tuple(
     SimpleNamespace(category=categorie, exigence_text=texte, priority="obligatoire") for categorie, texte in (

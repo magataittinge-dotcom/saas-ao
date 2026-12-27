@@ -29,7 +29,7 @@ CRITERES = [
     {"nom": "Valeur technique", "poids": 50, "sous_criteres": [
         {"nom": "Méthodologie et phasage", "poids": 20}, {"nom": "Moyens humains et matériels", "poids": 15},
         {"nom": "Planning", "poids": 10}, {"nom": "Sécurité", "poids": 5}]},
-    {"nom": "Prix", "poids": 40}, {"nom": "Environnement", "poids": 10}]
+    {"nom": "Prix", "poids": 40}, {"nom": "Environnement", "poids": 10, "sous_criteres": [{"nom": "Réduction des nuisances sonores", "poids": None}]}]
 
 _REMPLISSAGE = " ".join(["Nos équipes suivent cette organisation du premier au dernier jour du chantier, sous le contrôle du chef de chantier."] * 8)
 MEMOIRE = {
