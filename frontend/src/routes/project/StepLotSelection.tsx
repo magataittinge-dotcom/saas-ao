@@ -1,7 +1,7 @@
 import { useState, useRef, type ReactNode } from 'react'
 import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer, TOUS } from '@/lib/choixLots'
 import { delaiRelecture, etatDesLots, lotsAAfficher, type ReponseRouteLots } from '@/lib/etatLots'
-import { etiquettesSourceLot, phraseLotsEcartes } from '@/lib/lotsSource'
+import { etiquettesSourceLot, phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check as CheckIcon, CircleHelp, Pencil, Plus, X } from 'lucide-react'
@@ -486,7 +486,9 @@ export default function StepLotSelection({ project }: Props) {
     : aucunChoix ? 'Aucun lot choisi' : 'Tout le dossier'
   const numChoisi = selectedLotIds.length <= 1 && selectedId !== 'all' && selectedName ? splitLotLabel(selectedName).num : null
   const bilanTel = numChoisi ? `Lot ${numChoisi} choisi` : bilan
-  const ecartes = phraseLotsEcartes(etatLots?.etat === 'trouves' ? etatLots.ecartes : null)
+  const ditDesLots = etatLots?.etat === 'trouves' ? etatLots.ecartes : null
+  const ecartes = phraseLotsEcartes(ditDesLots)
+  const nonAlloti = phraseNonAlloti(ditDesLots)
   // Le compte, en une ligne sous le titre de la liste (plus de cases « Lots détectés 13 / Lots choisis 1 » avec une jauge).
   const compte = `${lots.length} ${lots.length > 1 ? 'lots repérés' : 'lot repéré'} dans le dossier de l’acheteur · ${nbChoisis === 0 ? 'cochez au moins un lot pour lancer l’analyse' : nbChoisis > 1 ? `${nbChoisis} choisis` : '1 choisi'}`
 
@@ -539,6 +541,8 @@ export default function StepLotSelection({ project }: Props) {
 
         {/* R9 — les lots cités dans le dossier mais non proposés : le nombre et la raison, sans nom de lot. */}
         {ecartes && <p data-lots-ecartes className="text-sm text-fg-2">{ecartes}</p>}
+
+        {nonAlloti && <Message ton="attention" titre="Les pièces ne s’accordent pas sur les lots">{nonAlloti}</Message>}
 
         {errorLots.length > 0 && (
           <Message ton="attention" titre={errorLots.length > 1 ? 'Des tableurs sont protégés par un mot de passe' : 'Un tableur est protégé par un mot de passe'}>

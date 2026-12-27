@@ -131,6 +131,13 @@ test('sans règlement ni avis : l’écran le demande avant l’analyse, au dép
   assert.doesNotMatch(lots(cctp, piece('RC.pdf', 'rc')), demande)
 })
 
+test('l’écran des lots dit avant le choix que les pièces ne s’accordent pas sur les lots', () => {
+  const lots = (ecartes: unknown) => ecran(<ClerkProvider publishableKey={CLE}><StepLotSelection project={projet('ao1')} /></ClerkProvider>, [
+    [['project-documents', 'ao1'], [piece('RC.pdf', 'rc')]], [['projects', 'ao1', 'lots'], { etat: 'trouves', lots: [{ id: 'lot1', nom: 'Lot 1 — Voirie' }, { id: 'lot2', nom: 'Lot 2 — Peinture' }], ecartes }]])
+  assert.match(lots({ hors_liste: 0, sans_intitule: 0, non_alloti: { selon: 'le règlement', lots_selon: 'le CCAP' } }), /Les pièces ne s’accordent pas sur les lots[\s\S]*Le règlement écrit que ce marché n’est pas alloti/)
+  assert.doesNotMatch(lots({ hors_liste: 0, sans_intitule: 0 }), /ne s’accordent pas/)
+})
+
 test('les pièces que le règlement annonce et que Synorix ne reconnaît pas se disent dès le dépôt, une fois tout ouvert', () => {
   const ouvrir = (pieces: string[], ...documents: ProjectDocument[]) => ecran(<ClerkProvider publishableKey={CLE}><StepUpload project={projet('ao1')} /></ClerkProvider>,
     [[['project-documents', 'ao1'], documents], [['pieces-annoncees', 'ao1'], { document: 'RC.pdf', page: 6, pieces, question: null }]])

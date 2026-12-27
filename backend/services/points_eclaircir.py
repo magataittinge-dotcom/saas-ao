@@ -22,8 +22,8 @@ import unicodedata
 from pathlib import PurePath
 from typing import Collection, Iterable, Optional
 
-from models.project import TYPE_AE, TYPE_CCP, TYPE_REUNIES
-from services import validite_offres, visite
+from models.project import TYPE_CCP, TYPE_REUNIES
+from services import allotissement, validite_offres, visite
 from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
 
@@ -86,7 +86,7 @@ def _blancs(texte: str) -> str:
 
 
 # Un extrait coupé par notre fenêtre n'est pas un défaut du dossier : toute question qui en parle est écartée.
-_TRONQUE = re.compile(r"tronqu|coupe\b|coupee|coupes\b|coupure|partiel|illisible|incomplet|extraits?\b|interrompu|brusquement|texte complet|version complete")
+_TRONQUE = re.compile(r"tronqu|\bcoupes?\b|\bcoupee|coupure|partiel|illisible|incomplet|extraits?\b|interrompu|brusquement|texte complet|version complete")
 # Une question justifiée par ce que NOS passages (extraits) ne contiennent pas n'est pas une ambiguïté du dossier : écartée.
 # Texte plié (minuscules, sans accents) ; singulier, pluriel et accords (« passage fourni », « passages fournies »…).
 _SUR_NOS_PASSAGES = re.compile(
@@ -240,6 +240,7 @@ def fusionner(*listes: Iterable[dict], maximum: int = MAX_POINTS) -> list[dict]:
     return normaliser(tout, maximum=maximum)
 
 
+_SUR_LOTS = re.compile(r"\ballot(?:i|issement)\w*")
 _SUR_VISITE = re.compile(r"\bvisites?\b")
 _VISITE_AU_REGLEMENT = {
     "conseillée": "Le règlement conseille la visite du site",
@@ -248,19 +249,29 @@ _VISITE_AU_REGLEMENT = {
 }
 
 
-_PIECES = {"rc": "le règlement", TYPE_AE: "l'acte d'engagement", "ccap": "le CCAP"}
-
-
 def du_texte(pieces: Collection) -> list[dict]:
     """Ce que le texte des pièces dit à lui seul, et que l'acheteur seul peut trancher : elles ne s'accordent pas."""
-    return _de_la_visite(pieces) + _de_la_validite(pieces)
+    return _des_lots(pieces) + _de_la_visite(pieces) + _de_la_validite(pieces)
+
+
+def _des_lots(pieces: Collection) -> list[dict]:
+    """Le règlement écrit que le marché n'a pas de lots, le CCAP le découpe : l'entreprise ne sait pas si elle peut répondre à un seul."""
+    if not (dites := allotissement.desaccord(pieces)):
+        return []
+    sans, avec = dites
+    return [{
+        "question": f"{sans.piece[0].upper()}{sans.piece[1:]} écrit que le marché n'est pas alloti, alors que {avec.piece} le découpe en lots : "
+                    "pourriez-vous confirmer qu'une offre peut porter sur un seul lot ?",
+        "pourquoi": "Sans lots, l'offre devrait porter sur l'ensemble des travaux.",
+        "source_document": sans.source["document"], "source_page": None, "extrait": sans.source["excerpt"],
+    }]
 
 
 def _de_la_validite(pieces: Collection) -> list[dict]:
     """L'acte d'engagement n'écrit pas la durée du règlement : l'entreprise signe l'un, l'acheteur juge sur l'autre."""
     if not (dites := validite_offres.desaccord(pieces)):
         return []
-    noms = [_PIECES.get(d.type) or f"la pièce « {abreger(PurePath(d.nom).stem, 120)} »" for d in dites]
+    noms = [allotissement.nommer(d.type, d.nom) for d in dites]
     return [{
         "question": f"{noms[0][0].upper()}{noms[0][1:]} fixe la durée de validité des offres à {dites[0].ecrite}, alors que {noms[1]} indique {dites[1].ecrite} : "
                     "pourriez-vous préciser la durée à retenir ?",
@@ -285,7 +296,7 @@ def _de_la_visite(pieces: Collection) -> list[dict]:
 
 def precedes(points: list[dict], par_le_texte: list[dict]) -> list[dict]:
     """Les points du modèle, après ceux de `du_texte` ; le sien sur le même sujet s'efface."""
-    dits = [sujet for sujet in (_SUR_VISITE, _SUR_VALIDITE) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
+    dits = [sujet for sujet in (_SUR_LOTS, _SUR_VISITE, _SUR_VALIDITE) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
     return fusionner(par_le_texte, [p for p in points if not any(sujet.search(_plie(p["question"])) for sujet in dits)]) if par_le_texte else points
 
 

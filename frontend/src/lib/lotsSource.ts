@@ -1,3 +1,6 @@
+import { espacesFr } from '@/lib/espacesFr'
+import { developper } from '@/lib/lexique'
+
 // R8 — d'où vient un lot : une phrase que le patron comprend, jamais un mot isolé (« FICHIER »).
 // Le serveur note la provenance de chaque lot dans `sources` (backend/services/lot_detector.py).
 export const ETIQUETTES_SOURCE_LOT: Readonly<Record<string, string>> = {
@@ -22,6 +25,16 @@ export interface LotsEcartes {
   sans_intitule: number
   /** Le plafond de lectures assistées de l'entreprise était atteint : la liste vient de la lecture directe des pièces. */
   ia_plafond?: 'jour' | 'mois'
+  /** Une pièce (« le règlement ») écrit que le marché n'est pas alloti, une autre (« le CCAP ») le découpe en lots. */
+  non_alloti?: { selon: string; lots_selon: string }
+}
+
+/** Ce que les pièces se disputent sur les lots, à lire avant d'en choisir un. */
+export function phraseNonAlloti(e: Partial<LotsEcartes> | null | undefined): string | null {
+  const dites = e?.non_alloti
+  if (!dites) return null
+  const [selon, lotsSelon] = [dites.selon, dites.lots_selon].map((p) => espacesFr(p.replace(/'/g, '’').replace(/\bCCAP\b/, developper('CCAP'))))
+  return `${selon.charAt(0).toUpperCase()}${selon.slice(1)} écrit que ce marché n’est pas alloti, alors que ${lotsSelon} le découpe en lots. L’analyse prépare la question à poser à l’acheteur.`
 }
 
 /** Une ligne sobre sous le compte des lots (null quand rien n'est écarté). Aucun nom de lot : le serveur n'en donne pas. */

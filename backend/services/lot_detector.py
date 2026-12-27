@@ -1016,7 +1016,7 @@ def extract_announced_from_docs(documents) -> Optional[int]:
 _ALLOTISSEMENT_EN_CAS = re.compile(r"\ben\s+cas\s+d(?:'|e\s+)(?:non[\s-]+)?allot\w+")
 # « n'est pas alloti », « il n'est pas prévu de décomposition en lots », « Allotissement : NON », « lot unique » : le marché n'a pas de lots.
 _ALLOTISSEMENT_NIE = re.compile(
-    r"\b(?:non|pas|sans|aucun)[\s-]+(?:\w+\s+)?allot\w+"
+    r"\b(?:non|pas|sans|aucun)[\s-]+(?:l'|d'|\w+\s+)?allot\w+"
     r"|\b(?:pas|sans|aucune?)\s+(?:\w+\s+){0,3}(?:decompo|divis|decoup|repart|scind|separ|fractionn)\w*\s+en\s+(?:\w+\s+)?lots?\b"
     r"|\ballotissement\s*[:\-]?\s*(?:non|neant|sans\s+objet)\b"
     r"|(?<!pas passe en )(?<!pas en )(?<!pas un )\blot\s+unique\b")
