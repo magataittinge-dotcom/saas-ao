@@ -109,6 +109,24 @@ def test_les_limites_de_la_visite_suivent_la_remise_retenue():
     assert etapes("obligatoire", {"quoi": "visite", "delai": "dix jours ouvrés", "jours": None}) == []      # rien ne s'invente
 
 
+def test_une_visite_qui_s_annonce_a_son_dernier_jour_et_son_heure():
+    from services.retroplanning import build_retroplanning
+
+    def etapes(limite, jours=("2027-01-12", "2027-01-14"), le=date(2027, 1, 1), **plus):
+        champs = _cf(remise="2027-01-27", visite_statut="obligatoire", visite_date=jours[0])
+        champs["visite_site"]["value"] |= {"jours": list(jours), "limites": [limite], **plus}
+        return [(s["id"], s["date"], s["heure"], s["note"]) for s in build_retroplanning(champs, le) if s["id"].startswith("visite")]
+
+    trois, heures = {"quoi": "annonce", "delai": "3 jours", "jours": 3}, {"2027-01-12": "à 14\u00a0h", "2027-01-14": "à 10\u00a0h\u00a030"}
+    prevenir, autres = "Le règlement demande de prévenir l’acheteur 3 jours avant.", "Le règlement propose d’autres jours : voir « Visite du site »."
+    assert etapes(trois, heures=heures) == [("visite_annonce", "2027-01-09", None, prevenir), ("visite", "2027-01-12", "14h00", autres)]
+    assert etapes(trois, heures=heures, le=date(2027, 1, 13))[0][1] == "2027-01-11"                       # le premier jour passé, ceux du suivant
+    assert etapes(trois, heures=heures, le=date(2027, 1, 13))[1][1:3] == ("2027-01-14", "10h30")
+    assert [e[:3] for e in etapes({"quoi": "annonce"}, heures={"2027-01-12": "de 9\u00a0h à 12\u00a0h"})] == [("visite", "2027-01-12", None)]
+    assert [e[0] for e in etapes({"quoi": "annonce", "delai": "deux jours ouvrés", "jours": None})] == ["visite"]      # rien ne s'invente
+    assert [e[1:3] for e in etapes(trois, periode=True, heures={"2027-01-14": "à 9\u00a0h"})] == [("2027-01-11", None), ("2027-01-14", None)]
+
+
 def test_visite_facultative_not_included():
     from services.retroplanning import build_retroplanning
 

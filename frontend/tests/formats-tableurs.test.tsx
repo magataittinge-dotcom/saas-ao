@@ -1,7 +1,7 @@
 // Tableurs au dépôt (décision 5 du 2/11) — le serveur lit .xlsm et .ods depuis 4152bc1 : les écrans de dépôt les proposent.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FORMATS_REMPLIS } from '@/components/project/LigneARemplir'
+import { FORMATS_REMPLIS, FORMATS_SIGNES } from '@/components/project/LigneARemplir'
 import { FORMATS_ACCEPTES, FORMATS_DEPOT } from '@/lib/formatsDepot'
 import { lire, sansCommentaires } from './outils/sources'
 
@@ -19,5 +19,10 @@ test('dépôt du DCE : .xlsm, .ods et .odt dans le sélecteur et dans le texte d
 test('documents remplis : une seule liste de formats, celle que le serveur accepte', () => {
   const serveur = lire('../backend/routers/candidature.py').match(/_COMPLETED_ALLOWED_EXTENSIONS = frozenset\(\{([^}]*)\}\)/)![1]
   assert.deepEqual(FORMATS_REMPLIS.split(',').sort(), [...serveur.matchAll(/"(\.\w+)"/g)].map((m) => m[1]).sort())
-  for (const f of ['LigneARemplir', 'TableauxDePrix']) assert.match(lire(`src/components/project/${f}.tsx`), /<EntreeFichier ref=\{entree\} accept=\{FORMATS_REMPLIS\}/, f)
+  // une photo de l'attestation signée, partout sauf pour un tableau de prix
+  const photos = lire('../backend/services/image_en_pdf.py').match(/^EXTENSIONS = frozenset\(\{([^}]*)\}\)/m)![1]
+  assert.deepEqual(FORMATS_SIGNES.split(',').slice(FORMATS_REMPLIS.split(',').length).sort(), [...photos.matchAll(/"(\.\w+)"/g)].map((m) => m[1]).sort())
+  for (const [f, accept] of [['LigneARemplir', 'prix ? FORMATS_REMPLIS : FORMATS_SIGNES'], ['TableauxDePrix', 'FORMATS_REMPLIS'], ['PiecesAjoutees', 'FORMATS_SIGNES']]) {
+    assert.ok(lire(`src/components/project/${f}.tsx`).includes(`<EntreeFichier ref={entree} accept={${accept}}`), f)
+  }
 })

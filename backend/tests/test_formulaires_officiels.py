@@ -82,6 +82,15 @@ def test_ce_que_l_acheteur_a_ecrit_reste_seul():
     assert fp.preremplir(octets, {}).octets is octets                        # rien de lu dans le dossier : rien d'écrit
 
 
+@pytest.mark.parametrize("consigne, nom, ecrit", [
+    ("(préciser l’objet du marché et du lot concerné en cas d’allotissement)", "Menuiseries", "Réfection de la halle\nLot 3 – Menuiseries"),
+    ("(préciser l’objet du marché et du lot concerné en cas d’allotissement)", "", "Réfection de la halle\nLot 3"),
+    (CONSIGNE, "Menuiseries", "Réfection de la halle")])
+def test_l_objet_du_marche_du_dc4(consigne, nom, ecrit):
+    r = fp.preremplir(_word("B - Objet du marché public", consigne, "", "C - Objet de la déclaration du sous-traitant"), {}, marche={**MARCHE, "nom_du_lot": nom})
+    assert _lire(r.octets) == ["B - Objet du marché public", consigne, ecrit, "C - Objet de la déclaration du sous-traitant"]
+
+
 def test_le_lot_ne_s_ecrit_que_dans_l_objet_de_la_candidature():
     acceptee = "La présente offre présentée pour le lot n° …… est acceptée"      # l'acheteur y dit quel lot il attribue
     r = fp.preremplir(_word(acceptee, "☐ pour le lot n°……. ou les lots n°………… de la procédure", acceptee), {}, marche=MARCHE)

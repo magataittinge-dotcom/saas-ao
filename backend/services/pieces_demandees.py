@@ -46,9 +46,10 @@ def piece_lue(valeur: Any) -> dict:
 _DESSIN = re.compile(r"\W*(?:(?:des|les)\s+)?(?:plans|schemas|croquis|dessins|coupes|photos|photographies)\b(?!\s+(?:d.)?organisa)")
 
 
-# « Fiches techniques des matériaux » : le fabricant les donne. « Mémoire environnemental » : un second mémoire, dans son propre fichier.
+# « Fiches techniques des matériaux » : le fabricant les donne. « CV de chaque intervenant » : ses propres fichiers (« Organigramme et CV », le
+# mémoire). « Mémoire environnemental » : un second mémoire, dans son propre fichier.
 _A_PART = re.compile(r"\W*(?:(?:des|les|un|le)\s+)?(?:fiches?\s+(?:techniques?|produits?|fabricants?)|documentations?\s+(?:techniques?|fabricants?|commerciales?)"
-                     r"|notices\s+(?:techniques|(?:du|des)\s+fabricants?)|avis\s+techniques?|echantillons?|"
+                     r"|notices\s+(?:techniques|(?:du|des)\s+fabricants?)|avis\s+techniques?|echantillons?|cv|c\.v\.?|curriculums?|"
                      r"memoires?\s+(?:(?:de|d.|sur|relatif\s+a(?:ux?)?)\s*(?:l.|la|le|les)?\s*)?(?:environnement\w*|developpement\s+durable|rse|securite|hygiene|"
                      r"social\w*|insertion|dechets?))\b")
 

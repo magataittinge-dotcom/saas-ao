@@ -26,6 +26,8 @@ import type { ChecklistItem } from '@/types'
 
 /** Ce que le serveur accepte d'un document rempli (routers/candidature.py). */
 export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.xlsx,.xlsm,.xls,.ods'
+/** Hors tableau de prix, une photo aussi : l'attestation de visite se signe sur le chantier. Elle est rangée en PDF. */
+export const FORMATS_SIGNES = `${FORMATS_REMPLIS},.jpg,.jpeg,.png`
 
 // Formulaires nationaux qui ne sont jamais dans le dossier de l'acheteur : la page du ministère (adresse stable), à télécharger,
 // compléter puis déposer. Aucun numéro de formulaire : service-public (F32144, F32106) classe DC1, DC2 et DUME en « Modèle de document ».
@@ -216,7 +218,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
           <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />
           {noteDepot(item) && <p className="piece-note">{noteDepot(item)}</p>}
           {source && <p className="piece-note">Source&nbsp;: {source}</p>}
-          <EntreeFichier ref={entree} accept={FORMATS_REMPLIS} onChange={(e) => {
+          <EntreeFichier ref={entree} accept={prix ? FORMATS_REMPLIS : FORMATS_SIGNES} onChange={(e) => {
             const fichiers = Array.from(e.target.files ?? [])
             e.target.value = ''
             recevoir(fichiers)

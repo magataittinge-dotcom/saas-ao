@@ -102,6 +102,19 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(proposee({ date: deux[0], jours: deux, periode: true }), 'Obligatoire, du jeudi 11 juillet au jeudi 18 juillet 2024')
   assert.equal(proposee({ date: '2024-07-01', jours: [1, 2, 3, 4, 5].map((j) => `2024-07-0${j}`) }), 'Obligatoire, 5 jours proposés, du lundi 1er juillet au vendredi 5 juillet 2024')
   assert.equal(proposee({ date: null }), 'Obligatoire, date à planifier')
+  // l'heure du rendez-vous, quand le règlement l'écrit
+  const h = 'à 14\u00a0h'
+  assert.equal(proposee({ date: deux[0], heures: { [deux[0]]: h } }), `Obligatoire, le jeudi 11 juillet 2024 ${h}`)
+  assert.equal(proposee({ date: deux[0], jours: deux, heures: { [deux[0]]: h, [deux[1]]: 'à 10\u00a0h' } }), `Obligatoire, jours proposés\u00a0: jeudi 11 juillet ${h} ou jeudi 18 juillet 2024 à 10\u00a0h`)
+  assert.equal(proposee({ date: deux[0], jours: deux, heures: { [deux[0]]: h } }), `Obligatoire, jours proposés\u00a0: jeudi 11 juillet ${h} ou jeudi 18 juillet 2024`)
+  assert.equal(proposee({ date: deux[0], jours: deux, heures: { [deux[0]]: h, [deux[1]]: h } }), `Obligatoire, jours proposés\u00a0: jeudi 11 juillet ou jeudi 18 juillet 2024, chaque fois ${h}`)
+  assert.equal(proposee({ date: deux[0], jours: deux, periode: true, heures: { [deux[1]]: 'de 9\u00a0h à 12\u00a0h' } }), 'Obligatoire, du jeudi 11 juillet au jeudi 18 juillet 2024, de 9\u00a0h à 12\u00a0h')
+  // combien de temps avant elle il faut prévenir ; une fois passée, plus rien à annoncer
+  const annoncee = (quand: string, limite: Record<string, unknown>) => pointsAVerifier(
+    { visite_site: { value: { statut: 'obligatoire', date: deux[0], limites: [{ quoi: 'annonce', ...limite }] }, source: null } } as never, {}, [], new Date(quand)).find((p) => p.id === 'visite')?.precision
+  assert.equal(annoncee('2024-06-01', { delai: '3 jours', jours: 3 }), 'Prévenez l’acheteur au plus tard 3 jours avant la visite.')
+  assert.equal(annoncee('2024-06-01', {}), 'Sur inscription ou rendez-vous auprès de l’acheteur.')
+  assert.ok(!/Prévenez/.test(annoncee('2024-08-01', { delai: '3 jours', jours: 3 }) ?? ''))
   // manquée, elle fait écarter l'offre : une date passée se dit, et en premier
   const le = (jour: string, v: Record<string, unknown>) => pointsAVerifier(
     { delai_execution: { value: '8 mois', source: null }, visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, [], new Date(`${jour}T12:00:00Z`))

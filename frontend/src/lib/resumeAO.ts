@@ -172,7 +172,7 @@ export function pointsAVerifier(
     points[passee ? 'unshift' : 'push']({
       id: 'visite', libelle: 'Visite du site',
       valeur: [statutVisite(v), joursDeVisite(v) ?? (v.statut === 'obligatoire' ? 'date à planifier' : null)].filter(Boolean).join(', '),
-      precision: [passee && VISITE_PASSEE, v.reglement && VISITE_AU_REGLEMENT[v.reglement], limitesDeVisite(v), joursSansVisite(v)].filter(Boolean).join(' ') || undefined,
+      precision: [passee && VISITE_PASSEE, v.reglement && VISITE_AU_REGLEMENT[v.reglement], limitesDeVisite({ limites: v.limites?.filter((l) => !passee || l.quoi !== 'annonce') }), joursSansVisite(v)].filter(Boolean).join(' ') || undefined,
       source: champs?.visite_site?.source ?? null,
     })
   }

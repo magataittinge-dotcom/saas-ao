@@ -96,6 +96,13 @@ def _dite(texte: str, id_: str, **infos) -> dict:
     ("Une avance de 5 % est accordée lorsque le montant initial est supérieur à 50.000 € HT.", ["au-dessus de 50\u00a0000\u00a0€ HT."], ["deux mois", "garantie"]),
     ("Une avance de 5 % est versée. Le titulaire justifie d'une garantie à première demande à concurrence de 100,00 % du montant de l'avance.",
      ["garantie à première demande"], ["au-dessus"]),
+    ("Une avance de 5 % est versée. Si le montant de l'avance d'une prestation est supérieur à 100 000€ TTC, il est appliqué dans les conditions des "
+     "articles R2191-36 à R2191-44 une garantie à première demande ou une caution personnelle et solidaire. En tout état de cause, la garantie à "
+     "première demande devra être communiquée avant versement de l'avance.",
+     ["Au-dessus de 100\u00a0000\u00a0€ TTC d'avance, il faut d'abord une garantie à première demande ou une caution de votre banque."],
+     ["Pour la recevoir", "Prévue au-dessus"]),
+    ("Une avance de 5 % est versée. Lorsque l'avance excède 80 000 €, elle est garantie par une garantie à première demande.",
+     ["Au-dessus de 80\u00a0000\u00a0€ d'avance, il faut d'abord une garantie à première demande de votre banque."], ["caution", "Prévue au-dessus"]),
     ("Une avance de 5 % est versée, sans garantie à première demande.", [], ["garantie", "au-dessus"]),
     ("Une avance de 5 % est versée. La retenue de garantie est remplacée par une garantie à première demande.", [], ["garantie", "au-dessus"]),
 ])

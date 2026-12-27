@@ -55,6 +55,10 @@ def test_les_facons_de_l_ecrire(texte, attendu):
     "Le marché n'est pas un accord-cadre à bons de commande.",
     "Le montant des pénalités ne peut excéder 10 % du montant total hors taxes du marché, de la tranche considérée ou du bon de commande.",
     "La plateforme suit la facturation des travaux, des honoraires, des services ou des marchés à bons de commande.",
+    "Les pénalités s'appliquent aux montants fermes du marché (tranches fermes, périodes reconduites, bons de commande notifiés).",
+    "TYPE DE MARCHE\nLe présent marché constitue un marché ordinaire.\nLe terme de marché vaut pour les accords-cadres à bons de commande.",
+    "Forme du contrat\nMarché ordinaire\nL'accord-cadre à bons de commande est défini à l'article R. 2162-13.",
+    "Il s'agit d'un marché simple à prix global. Facturation : le marché, puis les bons de commande.",
     "Le présent marché de travaux est conclu pour une durée de 6 mois.",
     "3-2 Tranches conditionnelles\nSans objet.", "Les travaux ne comportent qu'une tranche.", "",
 ])
@@ -66,6 +70,26 @@ def test_deux_montants_sur_la_ligne_d_un_lot_ne_donnent_pas_son_maximum():
     """Un minimum et un maximum, dans un ordre qu'aucun mot ne dit."""
     lu = _lu("Accord-cadre à bons de commande, avec un minimum et un maximum par lot :\nLot 1 Peinture 10 000 € HT 90 000 € HT\nLot 2 Sols 5 000 € HT 40 000 € HT\n")
     assert "maximums" not in lu and "maximum" not in lu
+
+
+def test_le_reglement_dit_un_marche_ordinaire_le_ccap_ne_le_contredit_plus():
+    cite = _piece("Chaque accord-cadre à bons de commande de l'établissement suit ces clauses.", "ccap", "CCAP.pdf")
+    assert forme_marche.du_dossier([cite])[0]["forme"] == "bons_de_commande"
+    assert forme_marche.du_dossier([_piece("Le présent marché constitue un marché ordinaire."), cite]) == (None, None)
+    assert forme_marche.pour_la_redaction([_piece("Le présent marché constitue un marché ordinaire."), cite]) == ""
+
+
+@pytest.mark.parametrize("texte", [
+    "Forme du marché : ☐ Marché ordinaire ☒ Accord-cadre à bons de commande.",
+    "Le marché n'est pas un marché ordinaire. L'accord-cadre à bons de commande dure un an.",
+    "Le contrat est un marché ordinaire ou un accord-cadre à bons de commande, selon le lot.",
+])
+def test_une_case_a_cocher_ou_un_choix_ne_disent_pas_un_marche_ordinaire(texte):
+    assert _lu(texte)["forme"] == "bons_de_commande"
+
+
+def test_un_marche_ordinaire_garde_ses_tranches():
+    assert _lu("Il s'agit d'un marché ordinaire. Il comporte une tranche ferme et deux tranches optionnelles.") == {"forme": "tranches", "optionnelles": 2}
 
 
 def test_les_tranches():

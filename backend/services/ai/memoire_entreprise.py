@@ -120,12 +120,13 @@ def _postes(cfg: Any) -> list[str]:
 
 
 def entreprise_dite(organisation: Any, cfg: Any, raison_sociale: Optional[str], *, qualifications: Iterable[Any] = (),
-                    corrections: Optional[dict[str, Any]] = None, materiel_ecarte: Collection[str] = (), jour: date) -> dict[str, Any]:
+                    corrections: Optional[dict[str, Any]] = None, materiel_ecarte: Collection[str] = (), lot: Optional[str] = None,
+                    jour: date) -> dict[str, Any]:
     """Le profil de « Mon entreprise », sans ses cases vides, et sans rien de périmé au ``jour`` dit.
 
     ``raison_sociale`` : lue par sa règle unique (services/raison_sociale), jamais ``organisation.name``, qui a longtemps porté le nom de
     l'utilisateur (décision du 2/11) ; inconnue, le nom est omis. ``corrections`` : ce que l'étape « Rédiger » a changé pour ce mémoire, et
-    pour lui seul. ``materiel_ecarte`` : le matériel que le plan montre et ne coche nulle part."""
+    pour lui seul. ``materiel_ecarte`` : le matériel que le plan montre et ne coche nulle part ; ``lot``, le nom de celui que traite le mémoire."""
     qualifications = list(qualifications)
     textes = {nom: getattr(cfg, champ, None) or (getattr(organisation, ancien, None) if ancien else None) for champ, nom, ancien in _TEXTES}
     dit = {
@@ -142,7 +143,7 @@ def entreprise_dite(organisation: Any, cfg: Any, raison_sociale: Optional[str], 
         "habilitations du personnel": _habilitations(cfg, jour),
         "qualifications et certifications": _qualifications(qualifications, jour, assurances=False),
         "assurances": _qualifications(qualifications, jour, assurances=True),
-        **{nom: dits(du_profil(champ, cfg, organisation, materiel_ecarte if champ == MATERIEL else ())) for champ, nom in _MOYENS.items()},
+        **{nom: dits(du_profil(champ, cfg, organisation, materiel_ecarte if champ == MATERIEL else (), lot)) for champ, nom in _MOYENS.items()},
     }
     if part := _nombre(getattr(cfg, "sous_traitance_part_pct", None)):
         dit["part habituelle de sous-traitance, tous chantiers confondus"] = f"{part} %"

@@ -247,6 +247,39 @@ def _avec_la_suite(label: str, lignes: List[str], debut: int, suivant: Optional[
     return label
 
 
+_PARTIES_MAX = 8
+
+
+def _avec_ses_parties(label: str, numero: str, dessous: List[str]) -> str:
+    """« Macro-lot 02 Fluide: 2a - CVC », puis « 2b – CFO-CFA » à la ligne : « Fluide (2a CVC, 2b CFO-CFA) ». Un seul lot, que le nom de
+    sa première partie donnait pour celui du chauffagiste."""
+    numero, parties = numero.lstrip("0"), []
+    ouvre = re.compile(rf"0?{re.escape(numero)}\s?([a-h])(?![^\W_])[\s:.)–—-]*(?=[^\W\d_]{{2}})")
+    premiere = re.search(rf"(?<![^\W_]){ouvre.pattern}", label)
+    if premiere:
+        label, parties = label[:premiere.start()], [(premiere[1], label[premiere.end():])]
+    for ligne in dessous:
+        ligne = ligne.lstrip(" \t•*·–—-")
+        if not (lue := ouvre.match(ligne)) or lue[1] != chr(ord("a") + len(parties)):
+            break
+        parties.append((lue[1], ligne[lue.end():]))
+    if len(parties) < 2 or parties[0][0] != "a":
+        return label if not premiere else f"{label}{premiere[0]}{parties[0][1]}"
+    dites = ", ".join(f"{numero}{lettre} {nom.strip(' ,;:.–—-')}" for lettre, nom in parties)
+    return f"{label} ({dites})" if (label := label.strip(" ,;:(–—-")) else dites
+
+
+def _sans_les_parties_d_un_lot(lots: List["LotDetection"]) -> List["LotDetection"]:
+    """« DPGF macro-lot 2a.xlsx » est une pièce du lot 02 quand le règlement ne fait pas du 2a un lot, ou l'écrit dans l'intitulé du 02."""
+    du_reglement = {d.id: d.nom for d in lots if "rc_text" in d.sources}
+
+    def en_est_une(lot: "LotDetection") -> bool:
+        lu = re.fullmatch(r"lot((\d{1,2})[a-z])", lot.id)
+        nom = lu and du_reglement.get(f"lot{lu[2]}")
+        return bool(nom) and (lot.id not in du_reglement or re.search(rf"\b0?{lu[1]}\b", nom) is not None)
+    return [d for d in lots if not en_est_une(d)]
+
+
 def _paires_verticales(scan_lines: List[str], debut: int) -> List[tuple]:
     """(numéro, intitulé) des lots écrits une cellule par ligne, sous l'en-tête qui finit avant `debut`.
 
@@ -467,7 +500,7 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
             label = _sans_colonnes(phrases[0])
             if len(phrases) == 1 and (len(label) >= _LIGNE_PLEINE or _TIRET_AU_BOUT.search(label)):
                 label = _avec_la_suite(label, lignes, i + 1, _suivant(lignes, i, _LOT_LINE.search))
-            label = _intitule(label)
+            label = _intitule(_avec_ses_parties(label, m.group(1), lignes[i + 1:i + 1 + _PARTIES_MAX]))
             # « Critères de jugement, lot n° 1 : ........ 11 », au sommaire ; « CCTC - Lot 0, version A du 11/12/2026 »
             if len(re.findall(r'[^\W\d_]', label)) < 2 or _VERSION.match(label):
                 label = ""
@@ -944,7 +977,7 @@ def detect_all_lots(
 
     # ── Step 5: Consolidation (95%) ───────────────────────────────────────────
     _report(95, "Synorix rapproche les lots trouvés…")
-    merged = _merge_detections(excel_dets, text_dets, filename_dets)
+    merged = _sans_les_parties_d_un_lot(_merge_detections(excel_dets, text_dets, filename_dets))
 
     merged = _rapprocher_onglets(merged)
     real_lots = [d for d in merged if not d.id.startswith(("lot_sheet_", "lot_nom_"))]

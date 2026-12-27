@@ -17,7 +17,7 @@ export interface PlanningLu {
   semaines: number | null
   /** Les travaux de ce lot, ou du marché quand il n'a pas de lots ; sinon ceux de toutes les entreprises. */
   du_lot: boolean
-  /** Les travaux du lot, prêts à reprendre dans le planning du mémoire. */
+  /** Les travaux du lot, à défaut ses ouvrages et les étapes de tous, prêts à reprendre dans le planning du mémoire. */
   phases: PhaseTravaux[]
   /** Quand aucune ligne ne nomme le lot : celles qui nomment un de ses ouvrages. */
   taches: { nom: string; debut: string; fin: string }[]

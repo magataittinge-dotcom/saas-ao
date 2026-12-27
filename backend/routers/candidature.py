@@ -36,7 +36,8 @@ from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse, FormulairePrerempli
 from services import (
-    cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, montant_offre, pieces_ajoutees, stockage,
+    cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, image_en_pdf, montant_offre,
+    pieces_ajoutees, stockage,
 )
 from services.ancres_projet import chemin_pdf, sur_le_disque
 from services.audit_logger import log_action
@@ -315,6 +316,8 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
 
     stockage.verifier_avant_depot(db, user.organization_id, request)
     regle = RegleDepot(_COMPLETED_ALLOWED_EXTENSIONS, _COMPLETED_MAX_SIZE, "PDF, DOCX, DOC, ODT, XLSX, XLSM, XLS ou ODS")
+    if type_ not in TYPES_GRILLES_DE_PRIX:      # une attestation signée sur le chantier se prend en photo ; un tableau de prix, non
+        regle = RegleDepot(regle.extensions | image_en_pdf.EXTENSIONS, regle.plafond, "PDF, DOCX, DOC, ODT, XLSX, XLSM, XLS, ODS, JPG ou PNG")
     with await recevoir_fichier(request, file, regle) as recu:
         file_size = recu.taille
         # Store under projects/<id>/completed so file_serve._authorize_path accepts it
@@ -323,6 +326,10 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
         rel_path = Path("projects") / project_id / "completed" / stored_name
         abs_path = UPLOADS_ROOT / rel_path
         await recu.enregistrer_sous(abs_path)   # copie hors de la boucle
+    if image_en_pdf.est_une_image(abs_path):
+        abs_path = await asyncio.to_thread(_photo_en_pdf, abs_path)
+        safe_name, file_size = f"{Path(safe_name).stem}.pdf", abs_path.stat().st_size
+    url = f"/uploads/{abs_path.relative_to(UPLOADS_ROOT).as_posix()}"
 
     org = db.get(Organization, user.organization_id)
     raison_sociale, siret = raison_sociale_de(org, db), getattr(org, "siret", None)
@@ -336,8 +343,7 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
                                                 modele=sur_le_disque(modele))
         if autre_format:
             controle = {**(controle or {}), "motif": autre_format}      # le bon fichier d'abord : le reste se relira sur lui
-        ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=f"/uploads/{rel_path.as_posix()}",
-                                            nom=safe_name, taille=file_size, controle=controle)
+        ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=url, nom=safe_name, taille=file_size, controle=controle)
         return ChecklistItemResponse.model_validate(ligne) if ligne is not None else None
 
     reponse = None
@@ -347,6 +353,18 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
         if reponse is None:     # rien n'est rangé : le fichier ne reste pas seul sur le disque
             abs_path.unlink(missing_ok=True)
     return reponse
+
+
+def _photo_en_pdf(photo: Path) -> Path:
+    """La photo devient le PDF qui part à l'acheteur ; elle-même n'est pas gardée."""
+    pdf = photo.with_suffix(".pdf")
+    try:
+        pdf.write_bytes(image_en_pdf.en_pdf(photo))
+    except image_en_pdf.ImageIllisible:
+        raise HTTPException(status_code=415, detail="Cette photo ne s’ouvre pas. Reprenez-la, ou déposez un PDF.") from None
+    finally:
+        photo.unlink(missing_ok=True)
+    return pdf
 
 
 def _du_modele(db: Session, project_id: str, ligne_id: Optional[str], colonne) -> Optional[str]:

@@ -14,7 +14,7 @@ from itertools import islice
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, TYPE_AE, types_portant
-from services.critical_fields import _MONTHS_FR, _excerpt_around, _strip_accents
+from services.critical_fields import _HEURE, _MONTHS_FR, _excerpt_around, _heure_ecrite, _strip_accents
 from services.remise import _JOUR, jour_avant
 from services.version_de_piece import recentes_d_abord
 
@@ -87,6 +87,12 @@ _A_COMPTER_DE = re.compile(rf"\b(?:apres|depuis|a\s+partir\s+d|a\s+compter\s+d)(
 _ET_LES = re.compile(rf"(?<![\d./])((?:{_SEMAINE}\d\d?(?:\s?er)?\s*(?:,|/|\bet\b|\bou\b)\s*(?:(?:et|ou)\s+)?(?:les?\s+)?)+){_SEMAINE}$")
 _AU_PLUS_TARD = re.compile(r"\b(?:avant|plus\s+tard|jusqu.au|limite|a\s+partir\s+du|a\s+compter\s+du)\b[^.;:]{0,20}$")     # une limite n'est pas un rendez-vous
 _LIGNE_DE_JOUR = re.compile(rf"[^\S\n]*\n\s*(?:(?:[>•·▪➢*–-]|o(?=\s))\s*)?(?:(?:et|ou)\s+)?(?:les?\s+)?{_SEMAINE}")      # « > Le mardi », avant « 19 janvier »
+# Après un jour, l'heure du rendez-vous et celles qui la suivent.
+_AVANT_L_HEURE = re.compile(r"[\s,;:(–-]{0,4}(?:(?P<partir>a\s+partir\s+de\s+|des\s+)|a\s+|de\s+|entre\s+)?")
+_HEURE_SUIVANTE = re.compile(r"\s*(?:(?P<plage>a\b|jusqu.a\b|[–-])|(?:,|/|\bet\b|\bou\b|\bpuis\b))\s*(?:a\s+)?")
+_APRES_LE_JOUR, _HEURES_MAX = 80, 4
+_INSCRIPTION = re.compile(r"\bs.inscri(?:re|r\w+|v\w+)\b(?![^.]{0,60}\b(?:plateforme|profil|place)\b)|\bsur (?:inscription|rendez.vous)\b|\binscription (?:prealable|obligatoire)"
+                          r"|\b(?:prendre|prise de|convenir d.un|solliciter un) rendez.vous\b|\brendez.vous (?:prealable|a prendre)")
 _CONSEILLEE = re.compile(r"\b(?:conseill|recommand|preconis|souhait)", re.I)
 _PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
 FERME, _AFFIRME = 5, 2                             # « obligatoire » ; la phrase dit un statut, pas seulement qu'il y a une visite
@@ -204,6 +210,56 @@ def proposes(texte: str, remise: Optional[date] = None) -> Jours:
             continue
         dates |= _ecrits_ensemble(devant, jour)
     return Jours(tuple(sorted(dates)))
+
+
+def heures(texte: str, remise: Optional[date] = None) -> dict[date, str]:
+    """L'heure écrite après chaque jour de visite : « à 14 h », « de 9 h à 12 h », « à 10 h ou 14 h ». Rien pour un jour que le règlement écrit
+    deux fois avec deux heures : l'écran renvoie au passage."""
+    lues: dict[date, set[str]] = {}
+    for jour, debut, fin, devant, sans in _jours_ecrits(texte, remise):
+        zone = _strip_accents(texte[debut:fin + _APRES_LE_JOUR]).lower()
+        if not sans and (ecrit := _JOUR.search(zone)) and (dite := _heure_dite(zone, ecrit.end())):
+            for j in _ecrits_ensemble(devant, jour):
+                lues.setdefault(j, set()).add(dite)
+    return {jour: dites.pop() for jour, dites in lues.items() if len(dites) == 1}
+
+
+def _heure_dite(suite: str, apres: int) -> Optional[str]:
+    avant = _AVANT_L_HEURE.match(suite, apres)
+    m, dites, plage = _HEURE.match(suite, avant.end()), [], False
+    while m and (heure := _heure_ecrite(m)) and len(dites) < _HEURES_MAX:
+        h, minutes = heure.split("h")
+        dites.append(f"{h}\u00a0h" if minutes == "00" else f"{h}\u00a0h\u00a0{minutes}")
+        lien = _HEURE_SUIVANTE.match(suite, m.end())
+        plage = plage or bool(lien and lien["plage"])
+        m = lien and _HEURE.match(suite, lien.end())
+    if not dites or plage and len(dites) != 2:
+        return None
+    if plage:
+        return f"de {dites[0]} à {dites[1]}"
+    return ("à partir de " if avant["partir"] else "à ") + " ou ".join(filter(None, (", ".join(dites[:-1]), dites[-1])))
+
+
+def heures_au_reglement(pieces: Collection, remise: Optional[date], jours_dits: Collection[date]) -> dict[date, str]:
+    """Celles des jours retenus, au premier règlement qui en donne une."""
+    for p in pieces:
+        if p.type in types_portant("rc") and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE):
+            if lues := {jour: dite for jour, dite in heures(p.extracted_text or "", remise).items() if jour in jours_dits}:
+                return lues
+    return {}
+
+
+def sur_inscription(pieces: Collection) -> bool:
+    """Le règlement ne laisse pas venir sans prévenir : « s'inscriront au préalable », « sur rendez-vous »."""
+    for p in pieces:
+        if p.type in types_portant("rc") and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE):
+            texte = p.extracted_text or ""
+            for v in _phrases(texte):
+                suite = _strip_accents(texte[v.debut:v.debut + _SUITE])
+                titre = _TITRE.search(suite)
+                if _INSCRIPTION.search(v.avant.lower() + suite[:titre.start() if titre else None].lower()):
+                    return True
+    return False
 
 
 def _ecrits_ensemble(devant: str, jour: date) -> set[date]:
