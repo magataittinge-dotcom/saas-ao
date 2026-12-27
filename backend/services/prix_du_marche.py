@@ -28,6 +28,8 @@ _CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|s
                      r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
 _FORMULE = re.compile(r"\b(?:P|C[nm]?)\s*=\s*[^\n]{0,120}")
 _CALCUL = re.compile(r"[/×(]")
+# « … / BT10 (o)) Tous » : la colonne suivante du tableau (« Prix concernés »), pas la formule.
+_COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
 _RANGEE = re.compile(r"(?i)(?:(?:^|\n)[^\S\n]*|\blots?[^\S\n]*)(?:n[°o][^\S\n]*)?(\d{1,2}[a-z]?)\b(?![.,)]?\d)[^\n=]{0,60}\n?[^\S\n]*$")
 
@@ -93,7 +95,11 @@ def _formule(texte: str, lot: str) -> Optional[str]:
     for m in formules:
         if rangee := _RANGEE.search(texte, max(0, m.start() - 80), m.start()):
             for numero in lots_cites(f"lot {rangee[1]}"):
-                par_lot.setdefault(numero, " ".join(m[0].split()))
+                par_lot.setdefault(numero, _seule(m[0]))
     if len(par_lot) > 1:
         return par_lot.get(lot.removeprefix("lot"))
-    return " ".join(formules[0][0].split()) if formules else None
+    return _seule(formules[0][0]) if formules else None
+
+
+def _seule(formule: str) -> str:
+    return _COLONNE_SUIVANTE.sub("", " ".join(formule.split()))
