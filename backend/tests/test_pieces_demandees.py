@@ -207,6 +207,15 @@ def test_une_annexe_citee_par_deux_pieces_est_une_seule_piece(un, autre, combien
     assert len(lignes) == combien and lignes[0][1] == un
 
 
+@pytest.mark.parametrize("autre, combien", [
+    ("Fiches techniques des produits et matériaux", 1), ("Fiches techniques des matériaux mis en œuvre", 1), ("Fiche technique du matériel proposé", 1),
+    ("Fiches techniques des revêtements de sols", 2), ("Fiches techniques des matériaux et provenance", 2)])
+def test_les_fiches_techniques_ne_se_demandent_qu_une_fois(autre, combien):
+    """Lormont : le règlement les demande avec l'offre, puis les nomme encore dans son critère."""
+    lignes = _lignes(_demande("a", _piece("autre", "Fiches techniques des produits et prestations proposés")), _demande("b", _piece("autre", autre)))
+    assert len(lignes) == combien
+
+
 def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
     """Le règlement les demande en bloc, le CCAP une à une : trois lignes pour deux fichiers."""
     rc, decennale = (_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale"))

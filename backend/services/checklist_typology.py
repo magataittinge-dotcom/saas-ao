@@ -428,10 +428,14 @@ def _cle(lue: Classification) -> Optional[str]:
         return f"{CAHIER}:{'+'.join(types_demandes(lue.label)) or _norm(lue.label)}"
     if lue.canonical_type not in ("autre", EXTRAIT):
         return lue.canonical_type
-    return f"autre:{_nom_seul(lue.label)}" if lue.quand else None
+    nom = _nom_seul(lue.label)
+    return f"autre:{'fiches techniques' if _FICHES_TECHNIQUES.fullmatch(nom) else nom}" if lue.quand else None
 
 
 _ANNEXE = re.compile(r"\(?\s*\bannexes?\s+(?:n\s?[°o]\s?)?(\d{1,2}|[a-z])\b(?:\s+(?:du|de la|de l'|au|a la|a l')\s*(?:rc|ccap|cctp|ccp|ae|dce|reglement|acte d'engagement)\b)?\s*\)?")
+# « des produits et prestations proposés », puis « des produits et matériaux » : les mêmes fiches ; celles « des revêtements de sols » se nomment à part.
+_FICHES_TECHNIQUES = re.compile(r"fiches? techniques?(?: (?:produits?|materiaux|materiels?|equipements?|fournitures?|prestations?|principa(?:l|ux|les)"
+                                r"|proposee?s?|utilisee?s?|prevue?s?|mise?s? (?:oe)?uvre))*")
 _PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur)\b|[^a-z0-9]+")
 
 
