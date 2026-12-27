@@ -31,7 +31,8 @@ def _trames(lignes, *pieces, lot=None, lots=()):
 
 @pytest.mark.parametrize("demande, fichier", [
     (INSERTION, "26-032 Engagement d'insertion.odt"), (PAE, "26-032 PAE.odt"), ("Plan d'actions environnementales", "Annexe 3 - PAE.docx"),
-    ("PAE", "Trame PAE entreprise.xlsx"), ("Attestation Sanctions Russie", "Attestation Sanctions Russie_contrats.docx"),
+    ("PAE", "Trame PAE entreprise.xlsx"), ("PAE", "Annexe 3 - PAE chantier et abords.docx"), ("DUME du groupement", "Annexe DUME.docx"),
+    ("Attestation Sanctions Russie", "Attestation Sanctions Russie_contrats.docx"),
     ("Fiche contacts de l'entreprise", "02. Fiche contacts ENTREPRISE.docx"), ("Charte de chantier vert signée", "Charte chantier vert à compléter.pdf"),
 ])
 def test_le_nom_du_fichier_dit_la_piece(demande, fichier):
@@ -40,7 +41,8 @@ def test_le_nom_du_fichier_dit_la_piece(demande, fichier):
 
 @pytest.mark.parametrize("demande, fichier", [
     (INSERTION, "Engagement de confidentialité.docx"), (INSERTION, "Engagement.docx"), ("Notice de sécurité", "Notice acoustique.docx"),
-    ("Certificat de capacité", "Certificat.docx"), (PAE, "Plan.docx"), ("Planning détaillé", "Plan de masse.docx"),
+    ("Certificat de capacité", "Certificat.docx"), (PAE, "Plan.docx"),
+    ("Attestation sur l'honneur de validité des informations du DUME réutilisé", "DUME modèle - 05.06.19.pdf"), ("Planning détaillé", "Plan de masse.docx"),
     ("Charte de chantier vert signée", "Charte chantier vert.pdf"),             # un PDF qui ne se dit pas à remplir se lit
     ("Formulaire à compléter", "Modèle.docx"), ("Attestation de formation incendie", "Attestation formation secourisme.docx"),
 ])

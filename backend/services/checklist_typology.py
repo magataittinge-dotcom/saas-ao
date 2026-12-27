@@ -413,6 +413,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     for r in per_lot:
         _ingest(r, _scope(r))
     _reunir_les_sigles(plan)
+    _reunir_les_assurances(plan)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
     return plan
 
@@ -467,6 +468,21 @@ def _reunir_les_sigles(plan: ChecklistPlan) -> None:
         if deja is not ligne and (sigle or nom in noms.values()):
             _absorber(deja, ligne)
             plan.lines.remove(ligne)
+
+
+_ASSURANCES = re.compile(r"(?:les |l['’]|une |des )?(?:attestations?|polices?|certificats?|justificatifs?)(?: d['’]| de l['’]| des )assurances?(?: en cours de validite| a jour| professionnelles?)*")
+
+
+def _reunir_les_assurances(plan: ChecklistPlan) -> None:
+    """« Les attestations d'assurance » au règlement, la responsabilité civile et la décennale au CCAP : ce sont elles, et elles gardent la
+    demande la plus forte. Sans les deux, la demande générale garde sa ligne : elle dit plus que celle qui reste."""
+    for generale in [ligne for ligne in plan.lines if ligne.canonical_type == "autre" and ligne.quand and _ASSURANCES.fullmatch(_norm(ligne.label))]:
+        dites = {ligne.canonical_type: ligne for ligne in plan.lines
+                 if ligne.canonical_type in ("rc_civile", "decennale") and ligne.scope in (None, generale.scope)}
+        if len(dites) == 2:
+            plan.lines.remove(generale)
+            for rang, ligne in enumerate(dites.values()):
+                _absorber(ligne, replace(generale, merged_count=0 if rang else generale.merged_count))
 
 
 def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:

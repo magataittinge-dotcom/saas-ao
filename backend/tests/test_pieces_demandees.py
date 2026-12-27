@@ -201,6 +201,23 @@ def test_une_annexe_citee_par_deux_pieces_est_une_seule_piece(un, autre, combien
     assert len(lignes) == combien and lignes[0][1] == un
 
 
+def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
+    """Le règlement les demande en bloc, le CCAP une à une : trois lignes pour deux fichiers."""
+    rc, decennale = (_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale"))
+    for nom in ("Attestations d'assurance", "Les attestations d’assurances en cours de validité", "attestation des assurances professionnelles"):
+        generale = _demande("Produire les attestations d'assurance", _piece("autre", nom), extrait="Les attestations d'assurance")
+        plan = plan_checklist([rc, generale, decennale])
+        # demandées au dépôt par le règlement : les deux y passent, avec son passage
+        assert [(l.canonical_type, l.quand, l.source_excerpt) for l in plan.lines] == [
+            ("rc_civile", "depot", "Les attestations d'assurance"), ("decennale", "depot", "Les attestations d'assurance")], nom
+        assert sum(l.merged_count for l in plan.lines) == 3
+        assert [l.canonical_type for l in plan_checklist([rc, generale]).lines] == ["rc_civile", "autre"]        # la décennale n'est dite nulle part ailleurs
+    for autre in ("Attestation d'assurance de garantie biennale de bon fonctionnement", "Plan d'assurance qualité", "Attestation d'assurance tous risques chantier"):
+        assert len(plan_checklist([rc, decennale, _demande(autre, _piece("autre", autre))]).lines) == 3, autre
+    par_lot = [_demande(t, _piece(t), lot=lot) for t, lot in (("rc_civile", "lot1"), ("decennale", "lot2"))]
+    assert len(plan_checklist([*par_lot, _demande("assurances", _piece("autre", "Attestations d'assurance"))]).lines) == 3        # celles d'un autre lot
+
+
 def test_un_renseignement_s_ecrit_dans_le_formulaire():
     """Le numéro SIREN, demandé « dans le dossier de candidature » : une ligne du DC1, aucun fichier ne se joint."""
     siren = _demande("Le SIREN", _piece("autre", "Numéro unique d'identification (SIREN de l'entreprise)"))
