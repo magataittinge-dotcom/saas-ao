@@ -31,7 +31,7 @@ _FREQUENCE = re.compile(
     r"|\b(?:quotidien(?:ne)?s?|quotidiennement|journali(?:er|ère)s?|(?P<hebdo>hebdomadaires?|hebdomadairement)|(?P<mensuel>mensuel(?:le)?s?|mensuellement))\b"
     rf"|\b{_NOMBRE} fois par (?:jour|(?P<parsemaine>semaine)|(?P<parmois>mois))\b", re.I)
 _PAR_JOUR = re.compile(r"\bpar (?:jour|(?P<semaine>semaine)|(?P<mois>mois))\b", re.I)       # « deux mesures de teneur en eau par jour »
-_EN_CONTINU = re.compile(r"\b24\s?h?\s?(?:/|sur)\s?24\b|\b7\s?j?\s?(?:/|sur)\s?7\b", re.I)
+_EN_CONTINU = re.compile(r"\b24\s?h?\s?(?:/|sur)\s?24(?:\s?h)?\b|\b7\s?j?\s?(?:/|sur)\s?7(?:\s?j)?\b", re.I)
 _TAUX = re.compile(r"(?<![\d,.])(\d{1,3}(?:[,.]\d{1,2})?)\s?%")
 # Une fréquence ne promet rien sans l'acte qu'elle règle : « la sécurité au quotidien », « organiser le travail quotidien ».
 _ACTE = re.compile(

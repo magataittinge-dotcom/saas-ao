@@ -69,6 +69,7 @@ def test_ce_que_le_dossier_ou_l_entreprise_donne_n_est_pas_a_confirmer(phrase, s
 
 
 @pytest.mark.parametrize("phrase, source", [
+    ("Un contact téléphonique joignable 24h/24 est communiqué pour la garantie.", "Le contact téléphonique doit être joignable 24h/24h durant la garantie."),
     ("Les réparations notifiées par l'hôpital sont faites sous 24 heures.",
      "L'entrepreneur effectue les réparations qui lui seraient notifiées par l'hôpital dans un délai de 24 (Vingt Quatre ) heures."),
     ("Les plantations sont suivies dans un délai de 24 mois après leur réception.",
