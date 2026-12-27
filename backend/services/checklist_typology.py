@@ -592,7 +592,7 @@ def _ranger_les_certificats(nom: str) -> str:
 _RENSEIGNEMENT = re.compile(r"(?:l[ea]s? |l')?(?:nom\b|prenom\b|coordonnees\b(?! banc)|adresses?\b|numero (?:unique )?(?:d'identification|(?:de )?sire[nt])\b|sire[nt]\b)")
 _FORMULAIRES = ("dc1", "dume", "dc2", "acte_engagement")
 # Celui que des acheteurs écrivent eux-mêmes : l'identité, les capacités et la déclaration sur l'honneur, dans un seul Word.
-_DE_L_ACHETEUR = re.compile(r"(?:l[ea] )?(?:document unique|formulaire(?: unique)?|imprime(?: unique)?|cadre)(?: de reponse)? (?:de |a la )(?:la )?candidature\b")
+DE_L_ACHETEUR = re.compile(r"\b(?:l[ea] )?(?:document unique|formulaire(?: unique)?|imprime(?: unique)?|cadre)(?: de reponse)? (?:de |a la )(?:la )?candidature\b")
 _A_SA_PLACE = "à la place du document de candidature de l’acheteur"
 
 
@@ -615,7 +615,7 @@ def _tenir_compte_des_formulaires(plan: ChecklistPlan, declaration_a_remplir: bo
     dume, honneur = au_depot.get("dume"), au_depot.get("declaration_honneur")
     remplacants = [*nationaux, *filter(None, [dume])]
     propre = next((l for l in plan.lines if l.canonical_type == "autre" and l.scope is None and l.quand != demandees.ATTRIBUTION
-                   and _DE_L_ACHETEUR.match(_norm(l.label))), None) if remplacants and all(l.si == demandees.AU_CHOIX for l in remplacants) else None
+                   and DE_L_ACHETEUR.match(_norm(l.label))), None) if remplacants and all(l.si == demandees.AU_CHOIX for l in remplacants) else None
     _ranger_les_renseignements(plan, propre or next((au_depot[t] for t in _FORMULAIRES if t in au_depot), None))
     if propre:
         propre.quand, propre.si = demandees.DEPOT, None

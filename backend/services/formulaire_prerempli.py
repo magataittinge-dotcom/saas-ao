@@ -110,7 +110,7 @@ _DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
     ("signataire", r"soussignee?s?(?: e)?|noms? (?:et )?prenoms?|prenoms? (?:et )?noms?|represente(?: e|e)? par|signataire|m (?:ou )?mme|"
                    r"(?:personne )?habilitee? a signer"),
     ("qualite", r"qualites?|fonctions?"),
-    ("nom", r"raisons? sociales?|denominations?(?: sociales?)?|noms? commerci(?:al|aux)|nom (?:de l entreprise|de la societe|du candidat|"
+    ("nom", r"raisons?(?: sociales?)? (?:ou|et) denominations? sociales?|raisons? sociales?|denominations?(?: sociales?)?|noms? commerci(?:al|aux)|nom (?:de l entreprise|de la societe|du candidat|"
             r"du titulaire|du soumissionnaire)"),
     ("ville", r"ville|commune|localite|bureau distributeur"),
     ("prenom", r"prenoms?"),
@@ -123,6 +123,7 @@ _LIAISON = frozenset("""de du des d la le les l et ou a au aux en n no numero nu
 _NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:legale? )?(?:de )?)?(?:l |la |de |m )?(?:entreprise|societe)$")
 _LA_SOCIETE = re.compile(r"(?:^|(?<=,))[^,]*\b(?:soci[ée]t[ée]|entreprise)\s*$", re.IGNORECASE)
 _DES_MOTS = re.compile(r"[^\W\d_]{2}")
+_SON_POUVOIR = re.compile(r"\bhabilitee?s?(?: e)? a engager (?:le candidat|la societe|l entreprise|le groupement)\b|(?<=signataire) de l acte d engagement\b")
 _BLOC = re.compile(r"^indiquer le nom commercial et la denomination sociale du (?:candidat|soumissionnaire|titulaire|contractant)\b")
 _SI_DIFFERENTE = re.compile(r"\bsi (?:elle est |il est )?differente?\b")
 
@@ -145,7 +146,7 @@ def _demandees(libelle: str) -> tuple[str, ...]:
         return ("greffe",)
     if re.search(r"^(?:et )?(?:immatriculee? )?sous le (?:n|no|numero)$", dehors):
         return ("siren",)
-    cles, reste = _lire(dehors)
+    cles, reste = _lire(_SON_POUVOIR.sub(" ", dehors))
     if not cles and dedans:
         cles, reste = _lire(dedans)[0], reste
     if not cles or any(mot not in _LIAISON and not mot.isdigit() for mot in reste.split()):
