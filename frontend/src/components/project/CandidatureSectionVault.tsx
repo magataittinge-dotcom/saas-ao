@@ -138,7 +138,8 @@ export function LigneDuCoffre({
         {faits.length > 0 && <p className="mt-0.5 break-words text-sm text-fg-2">{faits.join(' · ')}</p>}
         {note && statut.action && <p className="piece-note">{note}</p>}
         {depot && <p className="piece-note">{depot}</p>}
-        {item.source_in_rc && ['si-concerne', 'facultatif', 'attribution'].includes(statut.code) && (
+        {/* Les références : « au moins trois », « en milieu hospitalier », « de moins de 2 ans » ; prêtes ou non, c'est cette phrase qui dit lesquelles joindre. */}
+        {item.source_in_rc && (item.document_type_required === 'attestation_travaux' || ['si-concerne', 'facultatif', 'attribution'].includes(statut.code)) && (
           <p className="piece-note">Lu dans le dossier&nbsp;: «&nbsp;{passageLu(item.source_in_rc)}&nbsp;»</p>
         )}
         <SignatureLigne item={item} onToggleSignature={signer} onOpenSource={onOpenSource} />

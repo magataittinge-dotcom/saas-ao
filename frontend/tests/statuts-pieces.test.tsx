@@ -184,6 +184,17 @@ test('le rendu pose les classes sémantiques, sans mot négatif', () => {
   assert.ok(!/À fournir|Expiré|manquant|incomplet|absent/i.test(html.replace(/class="[^"]*"/g, '')))
 })
 
+test('les références disent toujours lesquelles l’acheteur attend, même prêtes', () => {
+  const rendu = (plus: Partial<ChecklistItem>) => ecran(
+    <CandidatureSectionVault items={[ligne({ id: 'r', jointe: true, status: 'present', piece_nom: 'references.pdf', ...plus })]} onPickFromVault={() => {}} onOpenVault={() => {}} />,
+  ).replace(/<[^>]+>/g, '')
+  const phrase = 'Au moins trois références hospitalières de moins de 3 ans.'
+  const references = rendu({ document_type_required: 'attestation_travaux', details: 'Références de travaux', source_in_rc: phrase })
+  assert.match(references, /Lu dans le dossier\s: «\sAu moins trois références hospitalières/)
+  assert.match(references, /Prêt/)
+  assert.doesNotMatch(rendu({ document_type_required: 'kbis', details: 'Extrait Kbis', source_in_rc: phrase }), /Lu dans le dossier/)
+})
+
 test('le coffre-fort : statut positif, note de durée, jamais « Expire le »', () => {
   const doc = { id: 'd', organization_id: 'o', type: 'urssaf', category: 'attestations_sociales_fiscales',
     file_url: '/x', file_name: 'urssaf.pdf', status: 'expired', issued_date: '2025-09-01', valable_jusqu_au: '2026-03-01', uploaded_at: '2026-01-01' } as Document
