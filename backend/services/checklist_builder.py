@@ -43,7 +43,7 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services import cadre_tableur
+from services import annexes_acte, cadre_tableur
 from services.cahiers_acheteur import CADRE, CAHIER, TYPES
 from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
@@ -429,7 +429,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     propres = _pieces_du_type(db, project_id, PROPRE_AU_MARCHE)
     plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes), declaration_a_remplir=donne_sa_declaration(propres))
     perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
-    lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre)
+    lignes = _avec_les_annexes_de_l_acte(db, project_id, decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre))
     cadres = _pieces_du_type(db, project_id, CADRE)
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
     lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
@@ -485,6 +485,17 @@ def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:
                   .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots))):
         par_type.setdefault(trame.type, []).append(trame)
     return {piece: par_type[type_] for piece, type_ in TRAMES.items() if type_ in par_type}
+
+
+def _avec_les_annexes_de_l_acte(db: Session, project_id: str, lignes: list) -> list:
+    """Les lignes sans les annexes que l'acte d'engagement porte déjà (`services/annexes_acte.py`). Rien n'est lu quand aucune n'est demandée."""
+    if not any(map(annexes_acte.numero_demande, lignes)):
+        return lignes
+    pieces = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.file_name).order_by(ProjectDocument.id).all()
+    voulues = {l.trame_id for l in lignes if l.canonical_type == annexes_acte.ACTE} | {
+        p.id for p in pieces if annexes_acte.numero_du_fichier(p.file_name)}
+    lues = pieces_recues(db, project_id).filter(ProjectDocument.id.in_(voulues - {None})).order_by(ProjectDocument.id).all()
+    return annexes_acte.avec_les_annexes(lignes, lues)
 
 
 def attestation_en_annexe(db: Session, project_id: str) -> Optional[ProjectDocument]:
