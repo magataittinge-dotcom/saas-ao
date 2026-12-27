@@ -94,23 +94,21 @@ def trouver_piece(source_document: Optional[str], pieces: Iterable[ProjectDocume
 def chemin_pdf(piece: ProjectDocument) -> Optional[Path]:
     """Le PDF à lire pour cette pièce : la copie lisible d'une pièce numérisée, le PDF converti
     d'un Word, sinon elle-même ; None si aucun fichier PDF n'existe sur le disque. Toujours sous uploads/."""
-    racine = file_storage.UPLOADS_ROOT.resolve()
-    for url in (piece.pdf_preview_url, piece.file_url):
-        if not url or not url.lower().endswith(".pdf"):
-            continue
-        chemin = (file_storage.UPLOADS_ROOT / url.removeprefix("/uploads/").lstrip("/")).resolve()
-        if racine in chemin.parents and chemin.is_file():
-            return chemin
-    return None
+    return next((chemin for url in (piece.pdf_preview_url, piece.file_url)
+                 if url and url.lower().endswith(".pdf") and (chemin := sur_le_disque(url))), None)
 
 
 def chemin_tableur(piece: ProjectDocument) -> Optional[Path]:
     """Le tableur (.xlsx, .xlsm, .xls, .ods) de cette pièce, s'il est sur le disque, sous uploads/."""
-    if not tableur_ancre.est_tableur(piece.file_url):
+    return sur_le_disque(piece.file_url) if tableur_ancre.est_tableur(piece.file_url) else None
+
+
+def sur_le_disque(file_url: Optional[str]) -> Optional[Path]:
+    """Le fichier d'une pièce ; None s'il n'est pas sur le disque, ou s'il sort d'uploads/."""
+    if not file_url:
         return None
-    racine = file_storage.UPLOADS_ROOT.resolve()
-    chemin = (file_storage.UPLOADS_ROOT / piece.file_url.removeprefix("/uploads/").lstrip("/")).resolve()
-    return chemin if racine in chemin.parents and chemin.is_file() else None
+    chemin = (file_storage.UPLOADS_ROOT / file_url.removeprefix("/uploads/").lstrip("/")).resolve()
+    return chemin if file_storage.UPLOADS_ROOT.resolve() in chemin.parents and chemin.is_file() else None
 
 
 def _lots_du_rc(db: Session, project_id: str) -> list:

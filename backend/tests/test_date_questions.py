@@ -267,3 +267,9 @@ def test_le_reglement_le_plus_recent_dit_les_limites_de_la_visite():
     sur_demande = "Toute demande de visite se fait au plus tard 15 jours avant la date limite de remise des offres."
     assert [li["quoi"] for li in limites_de_visite([("V2.pdf", neuf), ("V1.pdf", sur_demande)], REMISE)] == ["visite"], "la version d'avant ne dit plus rien"
     assert limites_de_visite([("V1.pdf", ""), ("V2.pdf", None)], REMISE) == []
+
+
+def test_la_page_d_un_pdf_se_dit_celle_d_un_word_ne_se_devine_pas():
+    texte = "RÈGLEMENT\n\n\nArticle 1\n\n\nLes questions devront parvenir au plus tard 7 jours avant la date limite de remise des offres."
+    assert trouver_date_questions([("RC.pdf", texte)], date(2027, 1, 22))["page"] == 3
+    assert trouver_date_questions([("RC.docx", texte)], date(2027, 1, 22))["page"] is None

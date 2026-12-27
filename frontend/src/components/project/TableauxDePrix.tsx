@@ -37,7 +37,7 @@ export default function TableauxDePrix({ projectId, lignes, echeance, onOpenSour
   return (
     <SectionEtape
       titre="Tableaux de prix"
-      description={lignes.length > 0 ? <>Le <Sigle code="DPGF" /> ou les <Sigle code="BPU" /> de l’acheteur&nbsp;: téléchargez la trame, remplissez-la, puis déposez-la ici ou glissez-la sur sa ligne. Synorix vérifie la forme du tableau (lignes remplies, total lu). Il ne commente jamais vos prix.</> : undefined}
+      description={lignes.length > 0 ? <>Le <Sigle code="DPGF" /> ou les <Sigle code="BPU" /> de l’acheteur&nbsp;: téléchargez la trame, remplissez-la, puis déposez-la ici ou glissez-la sur sa ligne. Synorix vérifie la forme du tableau (lignes remplies, total lu, lignes et quantités de l’acheteur inchangées). Il ne commente jamais vos prix.</> : undefined}
     >
       <ListePieces>
         {lignes.length > 0

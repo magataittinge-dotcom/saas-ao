@@ -28,7 +28,7 @@ from routers import relecture_memoire
 from routers.projects import _detect_doc_type
 from services.checklist_builder import generate_checklist_from_db
 from services.checklist_typology import PIECES, ChecklistLine
-from services.pieces_par_lot import decliner
+from services.pieces_par_lot import TRAMES, decliner
 from tests.test_controle_tableau_de_prix import FACADE
 from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 — clés étrangères contrôlées
 from tests.test_tableurs_lecture import _xlsx
@@ -152,7 +152,7 @@ def test_le_nom_du_fichier_dit_le_tableau(client):
 def _plan(*trames, type_="dpgf", demande=True, lot="lot1", lots=("lot1",), lots_du_rc=("lot1", "lot2", "lot3")):
     """[(lot, nom, trame)] des lignes d'une pièce ; `trames` : (nom du fichier, lots de son nom) ; `lot` : celui qui est ouvert."""
     groupe, libelle = PIECES[type_]
-    remises = [SimpleNamespace(id=nom, file_name=nom, related_lots=etiquettes) for nom, etiquettes in trames]
+    remises = [SimpleNamespace(id=nom, type=TRAMES[type_], file_name=nom, related_lots=etiquettes) for nom, etiquettes in trames]
     lignes = decliner([ChecklistLine(None, groupe, type_, libelle, "", None)] if demande else [], {type_: remises},
                       lots=lots, lot_ouvert=lot, lots_du_rc=list(lots_du_rc))
     return [(l.scope, l.label.removeprefix(libelle).removeprefix(" : "), l.trame_id) for l in lignes]

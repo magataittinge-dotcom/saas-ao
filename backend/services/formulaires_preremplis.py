@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session
 
 from models.memoire_config import MemoireConfig
 from models.organization import Organization
-from models.project import ProjectDocument
+from models.project import ProjectDocument, types_portant
 from services import cadre_acheteur, formulaire_prerempli as regles
+from services.cahiers_acheteur import vaut_acte
 from services.fiches_donnees import euros, exercices_declares
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE
 from services.pieces_recues import pieces_recues
@@ -60,7 +61,8 @@ def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
     piece = pieces_recues(db, project.id).filter(ProjectDocument.id == piece_id).first()
     if piece is None:
         raise KeyError(piece_id)
-    if piece.type not in _FORMULAIRES or not (piece.file_name or "").lower().endswith(_WORD):
+    acte = piece.type in types_portant("ccap") and vaut_acte(piece.file_name, piece.extracted_text)
+    if not (acte or piece.type in _FORMULAIRES) or not (piece.file_name or "").lower().endswith(_WORD):
         return None
     chemin = cadre_acheteur.chemin_du_fichier(piece)
     if chemin is None:

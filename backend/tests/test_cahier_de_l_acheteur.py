@@ -7,6 +7,7 @@ from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 from services.avancement_ao import avancements_par_projet
+from services.cahiers_acheteur import vaut_acte
 from tests.pdf_fabrique import pdf_texte
 from tests.test_pieces_par_lot import AO, DPGF, _lignes, _liste, _ouvrir, _pieces_lues, _refaire, _trames, _zip, ao  # noqa: F401
 
@@ -195,3 +196,31 @@ def test_le_reglement_les_veut_tous_et_l_un_se_veut_signe(client, ao, test_org, 
     _dans_le_cctp(ao, test_org, ("autre", "CCTP dûment accepté et signé", None))
     _demander(ao, test_org, (CCTP, None))
     assert [l["template_project_doc_id"] for l in _lignes(client, "cahier")] == ["CCTP lot 00.pdf", "CCTP lot 1.pdf"]
+
+
+# ── « CCAP valant acte d'engagement » : un seul fichier, à compléter et à rendre ─────────────────────────────────────
+
+@pytest.mark.parametrize("nom, texte, attendu", [
+    ("01 CCAP valant AE.docx", "", True), ("CCAP-AE.pdf", "", True), ("CCP valant acte d'engagement.pdf", "", True),
+    ("Piece 2.docx", "Cahier des Clauses Administratives Particulières\n(C.C.A.P.)\nValant acte d’engagement", True),
+    ("CCP.pdf", "C.C.P.\nLe présent document tient lieu de contrat.\nCCP tenant lieu d'acte d'engagement", True),
+    ("CCAP.pdf", "Cahier des clauses administratives particulières", False), ("CCAP annexe 1 AE.pdf", "", False),
+    ("CCAP.pdf", "C.C.A.P.\nLa signature du candidat vaut acceptation de l'acte d'engagement", False),
+    ("CCAP.pdf", "C.C.A.P.\n" + "Les prix sont fermes. " * 100 + "Le devis signé vaut acte d'engagement.", False),
+])
+def test_un_ccap_dit_quand_il_vaut_acte_d_engagement(nom, texte, attendu):
+    assert vaut_acte(nom, texte) is attendu
+
+
+def test_le_ccap_qui_vaut_acte_d_engagement_est_le_modele_a_completer(client, ao, test_org, tmp_path):  # noqa: F811
+    """Vu sur un vrai marché d'hôpital : « 01 CCAP valant AE.docx » était dans le dossier, et la ligne disait « à demander au maître d'ouvrage »."""
+    ao.query(ProjectDocument).filter_by(project_id=AO, type="acte_engagement_template").delete()
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]), ("01 CCAP valant AE.docx", "ccap", ["all"]))
+    _refaire(ao, test_org)
+    (acte,) = _lignes(client, "acte_engagement_template")
+    assert acte["details"].endswith("le cahier des clauses administratives en tient lieu")
+    assert ao.get(ProjectDocument, acte["template_project_doc_id"]).file_name == "01 CCAP valant AE.docx"
+    _du_dossier(ao, tmp_path, ("AE.docx", "acte_engagement_template", ["all"]))              # l'acte à part passe devant
+    _refaire(ao, test_org)
+    (acte,) = _lignes(client, "acte_engagement_template")
+    assert ao.get(ProjectDocument, acte["template_project_doc_id"]).file_name == "AE.docx" and "tient lieu" not in acte["details"]

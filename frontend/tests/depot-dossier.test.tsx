@@ -144,8 +144,8 @@ test('les pièces que le règlement annonce et que Synorix ne reconnaît pas se 
   const rc = piece('RC.pdf', 'rc'), deux = ['le plan général de coordination (PGC)', 'le diagnostic plomb']
   const html = ouvrir(deux, rc)
   assert.match(html, /2 pièces annoncées par le règlement à retrouver/)
-  assert.match(html, /le plan général de coordination \(PGC\) et le diagnostic plomb \(liste du règlement, page\s6\)\. Cherchez-les sur/)
-  assert.match(ouvrir(deux.slice(1), rc), /1 pièce annoncée par le règlement à retrouver[\s\S]*Cherchez-la sur/)
+  assert.match(html, /le plan général de coordination \(PGC\) et le diagnostic plomb \(liste du règlement, page\s6\)\. Cherchez ces pièces sur/)
+  assert.match(ouvrir(deux.slice(1), rc), /1 pièce annoncée par le règlement à retrouver[\s\S]*Cherchez cette pièce sur/)
   for (const muet of [ouvrir([], rc), ouvrir(deux, rc, piece('Document1.pdf', 'autre', true))]) assert.doesNotMatch(muet, /à retrouver/)
 })
 

@@ -14,7 +14,7 @@ from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import Project, ProjectDocument
 from services import heure_paris
-from services.export_naming import apply_convention, longueur_des_noms, nom_de_la_piece, nom_de_la_reponse, nom_propre
+from services.export_naming import apply_convention, longueur_des_noms, nom_de_la_piece, nom_de_la_reponse, nom_propre, sans_numero
 from tests.test_zip_rc_order import RC_WITH_CONVENTION, workspace  # noqa: F401
 
 AO = "ao-noms"
@@ -140,6 +140,24 @@ def test_le_dossier_nomme_et_numerote_chaque_piece(client, db_session, remettre)
 
 def prix_url(db, ligne):
     return db.get(ProjectDocument, ligne.completed_project_doc_id).file_url
+
+
+def test_une_piece_ne_porte_qu_un_numero(remettre):
+    """L'acheteur numérote ses modèles (« 03 DPGF.xls ») : le tableau rempli se remettait « 02_03_DPGF »."""
+    _, archive = remettre(pieces=["02_Références chantiers.pdf"], offre=["03 DPGF.xls"])
+    noms = [c.split("/", 1)[1] for c in archive.namelist()]
+    assert [n.rsplit(".", 1)[0] for n in noms] == [
+        "01_Candidature/01_References_chantiers", "02_Offre/01_DPGF", "02_Offre/02_Memoire_technique"]
+
+
+@pytest.mark.parametrize("nom, remis", [
+    ("01 CCAP valant AE", "CCAP valant AE"), ("03) Attestation", "Attestation"), ("1-DC1", "DC1"), ("02.4 Carnet de détails", "Carnet de détails"),
+    # un nombre qui dit la pièce, une année ou une date restent
+    ("3 ans de chiffre d'affaires", "3 ans de chiffre d'affaires"), ("5_dernières_années", "5_dernières_années"), ("2026-002 Règlement", "2026-002 Règlement"),
+    ("12-10-2026 Kbis", "12-10-2026 Kbis"), ("01a_DPGF", "01a_DPGF"), ("07", "07"), ("DC1", "DC1"),
+])
+def test_le_numero_du_dossier_recu_s_enleve(nom, remis):
+    assert sans_numero(nom) == remis
 
 
 def test_un_formulaire_nomme_comme_le_memoire_ne_l_efface_pas(remettre, monkeypatch):

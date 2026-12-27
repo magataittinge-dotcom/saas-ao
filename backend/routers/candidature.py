@@ -38,7 +38,7 @@ from schemas.compliance import ChecklistItemResponse, FormulairePrerempli
 from services import (
     cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, montant_offre, pieces_ajoutees, stockage,
 )
-from services.ancres_projet import chemin_pdf
+from services.ancres_projet import chemin_pdf, sur_le_disque
 from services.audit_logger import log_action
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.checklist_builder import (
@@ -329,9 +329,11 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
 
     def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
         autre_format = _autre_format(db, project_id, ligne_id, safe_name)
-        trame = _texte_de_la_trame(db, project_id, ligne_id) if type_ == montant_offre.ACTE else ""
+        trame = _du_modele(db, project_id, ligne_id, ProjectDocument.extracted_text) if type_ == montant_offre.ACTE else None
+        modele = _du_modele(db, project_id, ligne_id, ProjectDocument.file_url) if type_ in TYPES_GRILLES_DE_PRIX else None
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
-        controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret, trame=trame)
+        controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret, trame=trame or "",
+                                                modele=sur_le_disque(modele))
         if autre_format:
             controle = {**(controle or {}), "motif": autre_format}      # le bon fichier d'abord : le reste se relira sur lui
         ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=f"/uploads/{rel_path.as_posix()}",
@@ -347,9 +349,10 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
     return reponse
 
 
-def _texte_de_la_trame(db: Session, project_id: str, ligne_id: Optional[str]) -> str:
-    return pieces_recues(db, project_id, ProjectDocument.extracted_text).join(
-        ChecklistItem, ChecklistItem.template_project_doc_id == ProjectDocument.id).filter(ChecklistItem.id == ligne_id).scalar() or ""
+def _du_modele(db: Session, project_id: str, ligne_id: Optional[str], colonne) -> Optional[str]:
+    """Une colonne de la pièce vierge de l'acheteur que cette ligne fait remplir."""
+    return pieces_recues(db, project_id, colonne).join(
+        ChecklistItem, ChecklistItem.template_project_doc_id == ProjectDocument.id).filter(ChecklistItem.id == ligne_id).scalar()
 
 
 def _autre_format(db: Session, project_id: str, ligne_id: Optional[str], nom: str) -> Optional[str]:

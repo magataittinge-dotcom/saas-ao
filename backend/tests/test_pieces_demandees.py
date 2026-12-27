@@ -277,7 +277,19 @@ def test_les_certificats_portent_leurs_noms():
     assert nom(None) == general and nom(None, "Qualibat 2112") == "Qualibat 2112" == nom("Qualibat 2112", None)
     assert nom("Qualibat 2112", "Qualifelec", "qualibat 2112") == "Qualibat 2112, Qualifelec"
     assert nom("Qualibat", "Qualibat 2112") == "Qualibat 2112"
-    assert len(nom(*(f"Certificat numéro {n} de l'organisme" for n in range(12)))) <= NOM_MAX
+    assert len(nom(*(f"Certificat numéro {n} de l'organisme" for n in range(40)))) <= 480          # la colonne en garde 490
+
+
+def test_dix_huit_certificats_se_lisent_tous():
+    """Vu sur deux vrais règlements : la liste s'arrêtait au cinquième (« Certificat FNTP… »), alors qu'il faut les dix-huit sous peine d'élimination."""
+    fntp = ["5141", "261", "5116", "5121", "3421", "3622", "3642", "346", "6412", "6413", "651", "6721", "681", "7317"]
+    noms = [*(f"Certificat FNTP {code}" for code in fntp), "Certificat Qualibat 5121", "Certificat Qualifelec CFMGTI3 mention FO", "Qualification Qualifelec EP TN4",
+            "Certificats et qualifications demandés à l'article 9"]
+    [ligne] = _lignes(*(_demande(nom, _piece("qualification", nom)) for nom in noms))
+    assert ligne[1] == ("Certificats FNTP 261, 3421, 346, 3622, 3642, 5116, 5121, 5141, 6412, 6413, 651, 6721, 681, 7317 ; Qualibat 5121 ; "
+                        "Qualifelec CFMGTI3 mention FO, EP TN4")
+    [autre] = _lignes(*(_demande(nom, _piece("qualification", nom)) for nom in ("Qualibat 2112", "Qualibat 3211", "Certification amiante (SS3)")))
+    assert autre[1] == "Qualibat 2112, Qualibat 3211, Certification amiante (SS3)"
 
 
 def test_les_pieces_d_une_autre_entreprise_tiennent_en_une_ligne():
@@ -325,6 +337,35 @@ def test_le_dume_remplace_les_formulaires():
     assert _lignes(dume) == [("dume", "DUME", "depot", None)]
     assert _lignes(dume, honneur) == [("dume", "DUME, déclaration sur l’honneur comprise", "depot", None)]
     assert _lignes(_demande("Lettre", _piece("dc1")), dume, honneur)[0][1].endswith("déclaration sur l’honneur comprise")
+
+
+def test_un_dume_ou_a_defaut_les_formulaires_il_en_faut_un():
+    """Vu sur un vrai règlement (« produire le DUME, qui peut être remplacé par les formulaires DC1 et DC2 ») : les trois étaient facultatifs."""
+    dc1, dc2 = _demande("Lettre", _piece("dc1", si="au_choix")), _demande("Déclaration", _piece("dc2", si="au_choix"))
+    a_remettre = [("dc1", "depot", None), ("dc2", "depot", None), ("dume", "depot", "au_choix")]
+    for dume in (_demande("Un DUME", _piece("dume")), _demande("Un DUME", _piece("dume", si="au_choix"))):
+        assert sorted((l[0], *l[2:]) for l in _lignes(dume, dc1, dc2)) == a_remettre
+    # un seul des deux est au choix, à côté d'un DUME qui l'est aussi : le règlement le dit facultatif, il le reste
+    obligatoire = _demande("Lettre", _piece("dc1"))
+    assert sorted((l[0], *l[2:]) for l in _lignes(_demande("Un DUME", _piece("dume", si="au_choix")), obligatoire, dc2)) == [
+        ("dc1", "depot", None), ("dc2", "depot", "au_choix"), ("dume", "depot", "au_choix")]
+    assert _lignes(dc1, dc2)[0][3] == "au_choix"                 # sans DUME, rien ne change
+
+
+def test_ce_que_le_memoire_comprend_n_est_pas_une_piece_de_plus():
+    """« Le mémoire technique comprenant : la note environnementale », puis « critère jugé sur la note environnementale » : une seule pièce."""
+    memoire, dedans = _demande("Le mémoire", _piece("memoire_technique")), _demande("Il comprend", _piece("memoire_technique", "Note environnementale"))
+    seule = _demande("Le critère", _piece("autre", "Note environnementale"))
+    assert [l[0] for l in _lignes(memoire, dedans, seule)] == ["memoire_technique"]
+    assert "Note environnementale" in [l[1] for l in _lignes(memoire, seule)]                        # rien ne la dit dans le mémoire
+    ailleurs = _demande("Le certificat", _piece("autre", "Note environnementale", quand="attribution"))
+    assert len(_lignes(memoire, dedans, ailleurs)) == 2
+
+
+def test_une_traduction_se_demande_une_fois():
+    """Celle des offres à un article du règlement, celle des justificatifs à un autre."""
+    noms = ("Traduction en français", "Traduction en français des justificatifs en langue étrangère", "Traduction certifiée en français")
+    assert [l[1] for l in _lignes(*(_demande(nom, _piece("autre", nom, si="autre")) for nom in noms))] == ["Traduction en français"]
 
 
 def test_la_preuve_d_une_qualification_exigee_n_est_pas_facultative():

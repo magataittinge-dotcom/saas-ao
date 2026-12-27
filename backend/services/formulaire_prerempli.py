@@ -74,7 +74,7 @@ def _dire(cles: Iterable[str]) -> list[str]:
 # ── De qui parle une ligne ────────────────────────────────────────────────────
 
 _AUTRE = re.compile(r"\b(?:acheteur|pouvoir adjudicateur|entite adjudicatrice|maitre d (?:ouvrage|oeuvre)|maitrise d (?:ouvrage|oeuvre)|comptable|"
-                    r"co ?traitants?|co ?contractants?|sous ?traitants?|sous ?traitance|mandataires?|groupements?|membres?|"
+                    r"co ?traitante?s?|co ?contractante?s?|sous ?traitante?s?|sous ?traitance|mandataires?|groupements?|membres?|"
                     r"contractant n? ?0?[2-9]|a contacter|interlocuteurs?|personne publique|personne morale de droit public|organisme|"
                     r"banque|bancaire|comptes?(?! de la societe| propre)|crediter)\b")
 _CANDIDAT = re.compile(r"\b(?:candidats?|titulaires?|soumissionnaires?|(?<!co )contractants?|entreprise|societe|soussignee?s?|signataire)\b")
@@ -82,6 +82,8 @@ _CANDIDAT = re.compile(r"\b(?:candidats?|titulaires?|soumissionnaires?|(?<!co )c
 _IDENTITE = re.compile(r"\b(?:identification (?:et engagement )?(?:du|de la|de l|des) (?:co ?contractant|contractant|candidat|titulaire|soumissionnaire|"
                        r"societe|entreprise|operateur)|(?:candidat|titulaire|soumissionnaire|prestataire) individuel|presentation du candidat|"
                        r"(?:titulaire|candidat|soumissionnaire) ou (?:du |le |un )?(?:groupement|membre))")
+# « Je soussigné …, représentant légal de la société …, attributaire du marché dont le pouvoir adjudicateur est … » : le candidat parle
+_JE_LE_REPRESENTE = re.compile(r"^je soussignee?(?: e)?\b(?:(?!\b(?:certifi|attest|declar)).){0,60}\b(?:represent\w+|habilitee?|agissant)\b.{0,60}\b(?:societe|entreprise)\b")
 _PERSONNE = re.compile(r"\b(?:propre compte|nom personnel|(?:operateur|entrepreneur) individuel)\b")
 _SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe|au nom de la societe)\b")
 
@@ -92,7 +94,7 @@ _SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe
 _DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
     ("nom+adresse", r"nom et adresse (?:de l entreprise|de la societe|du candidat|du titulaire|du soumissionnaire)"),
     ("courriel", r"adresses? (?:electroniques?|(?:e )?mails?|courriels?)|courriers? electroniques?|courriels?|e ?mails?|mels?|mails?"),
-    ("telephone", r"telephones?(?: (?:et|ou) (?:de )?(?:telecopies?|fax|portables?|mobiles?))?|tel(?: (?:fixe|portable|mobile))?"),
+    ("telephone", r"telephones?(?: (?:et|ou) (?:de )?(?:telecopies?|fax|portables?|mobiles?))?|tel(?: (?:et |ou )?(?:fixe|portable|mobile|fax))?"),
     ("cp_ville", r"code postal (?:et |ou )?(?:ville|commune|localite)|cp (?:et )?ville"),
     ("cp", r"code postal|cp"),
     ("siret", r"identite d etablissement siret|siret"),
@@ -116,7 +118,9 @@ _LIAISON = frozenset("""de du des d la le les l et ou a au aux en n no numero nu
     pour compte unite etablissement qui executera prestation prestations candidat individuel membre groupement titulaire contractant soumissionnaire
     entreprise societe operateur economique code principal e s je nous immatricule immatriculee immatriculation inscrit inscrite inscription sur un
     renseignements civilite engage personne marche legal representant est concernant identite sous""".split())
-_NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:de )?)?(?:l |la |de |m )?(?:entreprise|societe)$")
+_NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:legale? )?(?:de )?)?(?:l |la |de |m )?(?:entreprise|societe)$")
+_LA_SOCIETE = re.compile(r"(?:^|(?<=,))[^,]*\b(?:soci[ée]t[ée]|entreprise)\s*$", re.IGNORECASE)
+_DES_MOTS = re.compile(r"[^\W\d_]{2}")
 _BLOC = re.compile(r"^indiquer le nom commercial et la denomination sociale du (?:candidat|soumissionnaire|titulaire|contractant)\b")
 _SI_DIFFERENTE = re.compile(r"\bsi (?:elle est |il est )?differente?\b")
 
@@ -180,6 +184,7 @@ class _Champ:
     precis: bool = True             # une vraie place (des points, une case), pas une simple fin de ligne
     suite: str = ""                 # ce que l'acheteur écrit juste après
     signature: bool = False         # la case du signataire, dans le tableau des signatures
+    phrase: bool = False            # « la société … atteste » : son nom, redit au fil du texte
 
 
 @dataclass
@@ -274,12 +279,14 @@ def _du_bout(p, texte: str, decalage: int) -> Iterator[_Champ]:
     avant = 0
     for m in _PLACE.finditer(texte):
         libelle, points = texte[avant:m.start()], _POINTS.search(m.group(0))
+        phrase = bool(points and (dit := _LA_SOCIETE.search(libelle[-80:])) and _DES_MOTS.search(texte, m.end(), m.end() + 80) and _NOMMEE.match(cr.cle_de(dit[0])))
+        libelle = dit[0] if phrase else libelle
         avant = m.end()
         au_bout = not texte[m.end():].strip()
         if not (points or au_bout or libelle.rstrip().endswith(":")) or not (cles := _demandees(libelle)):
             continue
         if points:
-            yield _Champ(cles, p, decalage + m.start() + points.start(), decalage + m.start() + points.end(), suite=texte[m.end():])
+            yield _Champ(cles, p, decalage + m.start() + points.start(), decalage + m.start() + points.end(), suite=texte[m.end():], phrase=phrase)
         else:
             yield _Champ(cles, p, decalage + m.start(), decalage + m.end(), suite=texte[m.end():], precis=False)
     libelle = texte[avant:].rstrip()
@@ -312,9 +319,10 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
         for champ in champs:
             cles = _precisees(champ, lignes, i)
             if set(cles) & {"nom", "nom_dans_la_phrase"} or "signataire" in cles and _CANDIDAT.search(ligne.cle):
-                candidat = candidat or not clos and not _AUTRE.search(ligne.cle)
+                candidat = candidat or not clos and bool(not _AUTRE.search(ligne.cle) or _JE_LE_REPRESENTE.match(ligne.cle))
             ouvert = not clos or "registre professionnel" in ligne.cle      # la rubrique E1 du DC2, après ses cas particuliers
-            if not candidat or not cles or (signe if champ.signature else not ouvert or set(cles) <= ecrits):
+            redit = champ.phrase and not _AUTRE.search(ligne.cle)
+            if not candidat or not cles or (signe if champ.signature else not ouvert or set(cles) <= ecrits and not redit):
                 continue
             signe = signe or champ.signature
             if set(cles) <= {"qualite"} and "signataire" not in ecrits and identite.get("signataire"):
@@ -421,7 +429,7 @@ def _a_l_autre_statut(lignes: list[_Ligne], personne: Optional[str]) -> set[int]
 def _precisees(champ: _Champ, lignes: list[_Ligne], i: int) -> tuple[str, ...]:
     """« Nom : » seul est celui de la personne quand son prénom ou sa qualité suit, celui de la société quand c'est une adresse. « Nom du
     signataire : », puis « Prénom : » : son nom de famille. « Atteste que l'entreprise : », puis « Nom de l'entreprise : » : la seconde ligne."""
-    if "nom" in champ.cles and not champ.bloc and any("nom" in c.cles for l in lignes[i + 1:i + 4] for c in l.champs):
+    if "nom" in champ.cles and not champ.bloc and not champ.phrase and any("nom" in c.cles for l in lignes[i + 1:i + 4] for c in l.champs):
         return ()
     suivantes = [c.cles for l in lignes[i + 1:i + 3] for c in l.champs]
     if champ.cles != ("nom_de_famille",):
@@ -484,6 +492,8 @@ def _poser(champ: _Champ, valeur: str) -> None:
         for el in dict.fromkeys(el for el, _k in lettres):
             pris = {k for e, k in lettres if e is el}
             garde = "".join(c for k, c in enumerate(el.text) if k not in pris)
+            if el is premier and champ.debut and texte[champ.debut - 1].isalnum():              # « La société… atteste »
+                valeur = f" {valeur}"
             el.text = garde[:rang] + valeur + garde[rang:] if el is premier else garde
             el.set(_ESPACE, "preserve")
         _sans_marque(premier.getparent())

@@ -21,8 +21,8 @@ _FORMULAIRE = re.compile(r"\b(?:formulaires?|modeles?|trames?|cadres?|imprimes?|
 _HONNEUR = re.compile(r"\bdeclarations? (?:sur )?(?:l'? ?)?honneur\b")
 # Ce qui ne dit pas de quelle pièce il s'agit ; un nombre non plus.
 _VAGUES = frozenset("""a au aux avec ce ces d dans de des du en et l la le les ou par pour sa ses son sur un une
-    acheteur annexe annexes cadre candidat candidature completer consultation cctp ccap dce document entreprise formulaire fourni imprime
-    joindre joint lot marche modele offre piece projet rc reglement remettre remplir signe soumissionnaire titulaire trame type vierge""".split())
+    acheteur annexe annexes apres attribution cadre candidat candidature completer consultation contrat cctp ccap dce document entreprise formulaire fourni imprime
+    joindre joint lot marche modele notification notifier offre piece post projet rc reglement remettre remplir signe soumissionnaire titulaire trame type vierge""".split())
 _SIGLE = re.compile(r"\b[A-Z]{3,8}\b")
 # Il nomme la pièce demandée en tête ou entre parenthèses ; dans « Attestation de validité du DUME réutilisé », il n'en est que l'objet.
 _SIGLE_DE_LA_PIECE = re.compile(r"(?:^\W*|\([^()]*?\b)([A-Z]{3,8})\b")

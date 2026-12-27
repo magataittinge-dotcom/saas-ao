@@ -46,7 +46,9 @@ _ENTREE = re.compile(
     r"(?:(?:une?|des|les|la)\s)?(?:notes?|indications?|precisions?|informations?|renseignements?|explications?|elements?)\s"
     r"(?:\w+\s){0,2}?(?:concernant|indiquant|precisant|decrivant|presentant|detaillant|expliquant|relati(?:f|ve)s?\s(?:a|aux?)|sur|"
     r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)")
-_COUPE = re.compile(r"\s*[,(;]|\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris|ainsi\sque)\s"
+_PRECISE = r"\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris)\s"
+_DETAIL = re.compile(rf",{_PRECISE}")
+_COUPE = re.compile(rf"\s*[,(;]|{_PRECISE}|\sainsi\sque\s"
                     r"|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s")
 _INCISE = re.compile(r"\s(?:et|ou),")         # « … et, le cas échéant, … »
 # « la composition et la provenance des matériaux » : l'article du premier nom tombe, celui des suivants aussi.
@@ -77,6 +79,8 @@ def titre_court(libelle: str, exact: bool = False) -> str:
         incise = _INCISE.search(plie, 25)
         fins = [m.start() for m in _COUPE.finditer(plie, 25, incise.start() if incise else len(plie))]
         fins += [incise.start()] if incise else []
+        if fins and (detail := _DETAIL.search(plie, 25)):     # « Planning par phase, avec chemin critique, cadences… » : rien de l'énumération
+            fins = [f for f in fins if f <= detail.start()] or fins
         if fins:
             titre = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])]
     titre = titre.strip(" ,;:.")

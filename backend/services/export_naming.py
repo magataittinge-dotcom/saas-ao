@@ -65,6 +65,14 @@ def nom_propre(texte: str, maximum: int = 255) -> str:
     return _LIAISON.sub("", nom[:fin if fin >= maximum // 2 else maximum])
 
 
+_SON_NUMERO = re.compile(r"^\d{1,2}(?:[._-]\d{1,2})?[\s_.)-]+(?=[^\W\d_]{2})(?!(?:ans?|années?|mois|exercices?|derni[eè]re?s?)(?![^\W_]))", re.IGNORECASE)
+
+
+def sans_numero(nom: str) -> str:
+    """« 03_DPGF » sans le numéro du dossier reçu : la pièce remise porte déjà son rang, et « 02_03_DPGF » en disait deux."""
+    return _SON_NUMERO.sub("", nom)
+
+
 def nom_de_la_reponse(debut: str, marche: str, lot: Optional[str], lot_id: Optional[str], *, fin: str = "", maximum: int) -> str:
     """« Reponse_AO_<marché>_<lot>_<jour et heure> ». Trop long : le lot est dit par son numéro, puis le nom du marché est coupé."""
     def assembler(marche: str, lot: str) -> str:

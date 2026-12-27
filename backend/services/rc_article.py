@@ -29,7 +29,8 @@ from services.signature_demandee import demandes_du_pli, extrait_exige_signature
 from services.texte_libre import abreger
 
 _ARTICLE = re.compile(r"^(?:article|art\.?)\s+(\d+(?:[.\-]\d+)*)\b\s*[-–—:.)]*\s*(.*)$", re.IGNORECASE)
-_NUMERO_COMPOSE = re.compile(r"^(\d{1,2}(?:[.\-]\d{1,2}){1,3})(?:\s*[-–—:.)]\s*|\s+)([A-ZÀ-ÖØ-Þ][^\n]*)$")
+# « 11.2Eléments constitutifs de l'offre » : l'espace de certains PDF se perd à la lecture
+_NUMERO_COMPOSE = re.compile(r"^(\d{1,2}(?:[.\-]\d{1,2}){1,3})(?:\s*[-–—:.)]\s*|\s+|(?=[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2}))([A-ZÀ-ÖØ-Þ][^\n]*)$")
 _AU_SOMMAIRE = re.compile(r"(?:\s*(?:\.{3,}|…|_{3,})[\s.…_]*(?:\d{1,3})?|\s+\d{1,3})$")       # au bout d'une ligne du sommaire ; la page peut manquer
 _NUMERO_SEUL = re.compile(r"^(\d{1,2})\s*[-–—:.)]\s*([A-ZÀ-ÖØ-Þ][^\n]*)$")
 _RENVOI = re.compile(r"(?:\t|\.{3,}|…|_{3,})[\s.…_]*\d{1,3}\s*$")     # le bout d'une ligne de sommaire, sans confusion possible
@@ -82,7 +83,7 @@ def _numero(intitule: Optional[str]) -> str:
 
 def _du_sommaire(lignes: list[str]) -> dict[int, tuple[str, str]]:
     """Les lignes du sommaire : {rang: (l'intitulé de l'article, son titre plié)}."""
-    lues = {}
+    lues, nus = {}, {}
     for k, ligne in enumerate(lignes):
         if len(ligne) > 3 * _LONGUEUR_MAX or not (renvoi := _RENVOI.search(ligne)):
             continue
@@ -90,7 +91,22 @@ def _du_sommaire(lignes: list[str]) -> dict[int, tuple[str, str]]:
         if intitule := _intitule(seul) or (m := _NUMERO_SEUL.match(seul)) and f"Article {m[1]} — {m[2].rstrip(' :')}":
             if titre := intitule.partition(" — ")[2]:
                 lues[k] = intitule, _plie(titre)
-    return lues
+        elif re.match(r"[^\W\d_]{2}", seul):
+            nus[k] = seul.rstrip(" :")
+    return {**lues, **_comptes(lues, nus)}
+
+
+def _comptes(lues: dict[int, tuple[str, str]], nus: dict[int, str]) -> dict[int, tuple[str, str]]:
+    """Word numérote seul les titres du premier rang, et le PDF perd ce numéro (« CONTENU DES OFFRES…… 10 », puis « 11.1 Dispositions générales ») :
+    il se compte, quand chaque article numéroté du sommaire tombe sous le compte."""
+    comptes, rang = {}, 0
+    for k in sorted({*lues, *nus}):
+        if k in nus:
+            rang += 1
+            comptes[k] = f"Article {rang} — {nus[k]}", _plie(nus[k])
+        elif int(_numero(lues[k][0]).split(".")[0]) != rang:
+            return {}
+    return comptes if len(lues) >= _SOMMAIRE_MIN else {}
 
 
 def _sans_numero(lignes: list[str], sommaire: dict[int, tuple[str, str]], numerotes: dict[int, str]) -> dict[int, str]:
@@ -115,7 +131,8 @@ def _sans_numero(lignes: list[str], sommaire: dict[int, tuple[str, str]], numero
     lus, maillon = {}, ou[-1] if ou else None
     while maillon is not None:
         k, rang, maillon = suites[maillon]
-        lus[k] = annonces[rang][0]
+        numero, _, titre = annonces[rang][0].partition(" — ")
+        lus[k] = f"{numero} — {_blancs(lignes[k]).rstrip(' :.') if titre.isupper() else titre}"        # en capitales au sommaire : celui du corps
     return lus
 
 

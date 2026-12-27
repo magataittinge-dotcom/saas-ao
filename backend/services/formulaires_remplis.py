@@ -34,9 +34,11 @@ def type_de(ligne: ChecklistItem) -> str:
     return ligne.document_type_required if ligne.document_type_required in PROJECT_DOC_TYPES else "autre"
 
 
-def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[str], trame: str = "") -> Optional[dict]:
+def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[str], trame: str = "",
+              modele: Optional[Path] = None) -> Optional[dict]:
     """Ce que la lecture du fichier relève ; None : rien à dire. Le texte lu n'est jamais conservé. Longue (jusqu'à trente
-    pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même. `trame` : le texte du modèle vierge."""
+    pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même. `trame` : le texte du modèle vierge ;
+    `modele` : le fichier du tableau de prix de l'acheteur."""
     releve: dict = {}
     if type_ not in (CAHIER, *AJOUTEES.values()) and chemin.suffix.lower() in (".pdf", *EXTENSIONS_TEXTE):      # l'un ne nomme que l'acheteur, l'autre est ce qu'on veut
         try:
@@ -48,7 +50,7 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
         if type_ == montant_offre.ACTE:
             releve["montants"] = montant_offre.lire(texte, trame)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
-        tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin, _ATTENTE_S)
+        tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin, _ATTENTE_S, modele)
         if tableau["nb_lignes_remplies"]:       # des prix y sont écrits ; un bordereau Word n'a souvent aucune case où se nommer
             releve.pop("motif", None)
         if not tableau["valid"]:

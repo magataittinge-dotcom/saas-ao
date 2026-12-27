@@ -80,3 +80,11 @@ def test_les_lots_d_un_chantier_fini_ne_sont_pas_ceux_du_marche(tmp_path):
                               extracted_text="CAHIER DES CLAUSES TECHNIQUES\nLot 06 – Serrurerie\nLot 07 – Ascenseur")]
     lots = LD.detect_all_lots(pieces, str(tmp_path))
     assert [lot["nom"] for lot in lots] == NOMS
+
+
+def test_l_exemple_d_une_note_explicative_n_est_pas_un_lot(tmp_path):
+    pieces = [SimpleNamespace(file_name="RC.pdf", type="rc", extracted_text="Allotissement : NON\nLe marché n'est pas alloti.", file_url=None),
+              SimpleNamespace(file_name="Note explicative DC2.pdf", type="information", file_url=None,
+                              extracted_text="L'allotissement est la règle. L'objet du lot est rappelé (exemple : « Lot \n3 : peinture »).")]
+    assert LD.detect_all_lots(pieces, str(tmp_path)) == []
+    assert [d.file_name for d in LD.pieces_du_marche(pieces)] == ["RC.pdf"]

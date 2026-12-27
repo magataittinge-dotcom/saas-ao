@@ -71,7 +71,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|"
            r"\bflore\b|\bbiodiversite\b", "partie_c.mesures_environnementales",
            jumelles="partie_b.environnement", proches="partie_b.dechets"),
-    _sujet(rf"\bqualite\b(?!{_NOTEE})(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
+    _sujet(rf"\bqualite\b(?!{_NOTEE})(?! (?:environnementale|ecologique)\b)(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
            "partie_b.qualite_ouvrages", proches="partie_a.engagement_qualitatif"),
     _sujet(r"\bcertifications?\b|\blabels?\b|\bqualibat\b|\brge\b", "partie_a.engagement_qualitatif"),
     _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise|complexite|nature|taille|meme|importance)))|\bexperiences?\b(?! (?:du|des|de l'))|"

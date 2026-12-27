@@ -49,7 +49,8 @@ _REGLE = re.compile(
     r"\bvoie\s+(?:electronique|dematerialisee)|\b(?:date|heure)s?\s+limites?\b|\bremise\s+des\s+(?:plis|offres)\b|"
     r"\bvisites?\b.{0,60}\b(?:obligatoire|conseillee|recommandee|preconisee|facultative|avant)\b|"
     r"\bsous[\s-]traitants?\s+(?:connus|proposes)|\bsous[\s-]traitance\s+est\s+envisagee|\bdeclar\w+.{0,40}\bsous[\s-]trait|"
-    r"\bgroupements?\b.{0,60}\b(?:solidaires?|conjoints?)\b|\bcotraitan|\b(?:sans|aucune)\s+(?:modification|reserve)s?\b|\baccepte[es]?\b")
+    r"\bgroupements?\b.{0,60}\b(?:solidaires?|conjoints?)\b|\bcotraitan|\b(?:sans|aucune)\s+(?:modification|reserve)s?\b|\baccepte[es]?\b|"
+    r"\bnotes?\s+(?:inferieure|superieure|eliminatoire|minimale?)s?\b")
 
 # « … sur le cadre fourni par l'acheteur » : le support à utiliser. « Dans le cadre du chantier » n'en est pas un.
 _SUPPORT = re.compile(
@@ -58,7 +59,8 @@ _SUPPORT = re.compile(
     r"remis|propose|annexe|prevu|ci-joint|du\s+dce|du\s+dossier)[^:;,.()]*")
 
 # « Remplir obligatoirement l'annexe du critère 2 » : le cadre de l'acheteur, que la liste des pièces et l'export suivent déjà
-_REMPLIR = re.compile(r"^\W*(?:remplir|completer|renseigner)\b[^:;]{0,40}\b(?:annexe|cadre|trame|grille|fiche)s?\b[^:;]*$")
+_REMPLIR = re.compile(r"^\W*(?:remplir|completer|renseigner)\b[^:;]{0,40}\b(?:annexe|cadre|trame|grille|fiche)s?\b[^:;]*$"
+                      r"|^\W*(?:remettre|joindre|fournir)\b[^:;]{0,20}\b(?:cadre|trame|grille)s?\b[^:;]{0,60}\b(?:complete|rempli|renseigne)e?s?\b[^:;]*$")
 
 # Une consigne qui ne demande aucune pièce ne regarde le mémoire que si elle le nomme : « signaler toute erreur relevée dans le dossier »,
 # « utiliser le même mode de transmission ».

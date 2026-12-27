@@ -9,6 +9,7 @@ from services import longueur_redaction as lr
 from services.docx_exporter import CARTE
 from services.pages_memoire import pages_du_memoire
 from services.structure_memoire import MODELE, plan_range
+from services.visuels.methode import etapes_depuis_texte
 
 METHODE = {"id": "c1", "titre": "Méthodologie d'exécution", "numero": "1", "demande": None}
 MOYENS = {"id": "c2", "titre": "Moyens humains et matériels", "numero": "2", "demande": None}
@@ -275,6 +276,8 @@ def test_l_esquisse_porte_les_dessins_du_memoire_a_ecrire():
     contenu = lr.esquisse(_plan())
     assert contenu["_plan"] == plan_range(_plan()) and contenu["partie_c"]["methodologie"].count("### ") == 6
     assert all(contenu[p["partie"]][p["sous_cle"]] for p in _plan())
+    # les étapes de sa méthodologie se dessinent : sans elles, la place du schéma ne serait pas gardée, et le mémoire déborderait
+    assert len(etapes_depuis_texte(contenu["partie_c"]["methodologie"])) == 6
     assert "_plan" not in lr.esquisse(None) and set(lr.esquisse(None)["partie_b"]) == set(dict(MODELE["partie_b"]))
 
 

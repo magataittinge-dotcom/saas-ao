@@ -54,6 +54,10 @@ def _dit(texte, contenu=MEMOIRE):
     "En cas de groupement, le mandataire est solidaire.",
     "Joindre le cahier des clauses techniques, sans modification.",
     "Un mémoire technique justificatif des dispositions que le candidat se propose d'adopter pour l'exécution du contrat.",
+    "Remettre un mémoire technique, support du jugement de la valeur technique (35 %).",
+    "Remettre un mémoire technique, sur la base duquel la valeur technique est jugée (55 points).",
+    "Obtenir au moins 20 points sur 45 à la valeur technique, toute note inférieure étant éliminatoire.",
+    "Remettre le cadre de réponse technique (CRT) complété, sous peine de rejet de l'offre.",
 ])
 def test_une_regle_de_la_consultation_n_est_pas_un_contenu_a_ecrire(texte):
     assert not est_contenu_technique({"texte": texte, "categorie": "offre", "source": {"id": "e"}})
@@ -66,6 +70,7 @@ def test_une_regle_de_la_consultation_n_est_pas_un_contenu_a_ecrire(texte):
     "Note méthodologique sur le tri des déchets",
     "Compte rendu de la visite et contraintes relevées sur le site",
     "Organisation retenue pour la sous-traitance des fondations spéciales",
+    "Remettre une note sur le support des couches de base",
 ])
 def test_une_demande_de_contenu_reste_dans_la_liste(texte):
     assert est_contenu_technique({"texte": texte, "categorie": "offre", "source": {"id": "e"}})
@@ -81,6 +86,9 @@ def test_une_demande_de_contenu_reste_dans_la_liste(texte):
     ("Dispositions en site occupé", ABORDEE, "sec-methodologie"),
     ("Mode opératoire proposé pour le déroulement de l'opération", ABORDEE, "sec-methodologie"),
     ("Étaiement des planchers", ABORDEE, "sec-methodologie"),
+    # comment la demande est jugée, ce qu'elle vaut : pas ce dont le mémoire doit parler
+    ("Présenter un planning cohérent montrant sa prise en compte et son appropriation (50 % de la valeur technique)", ABORDEE, "sec-respect_planning"),
+    ("Démontrer la pertinence du tri des déchets (sous-critère 2, 15 points)", ABORDEE, "sec-dechets"),
     ("Mise en service et essais des installations de ventilation", A_COUVRIR, None),       # quatre mots, dispersés dans le mémoire
     ("Bilan carbone et part de matériaux biosourcés", A_COUVRIR, None),
     ("Nettoyage quotidien", A_COUVRIR, None),
@@ -151,6 +159,9 @@ def test_le_preambule_ne_sert_qu_a_defaut():
 def test_a_couvrir_mene_a_la_section_la_plus_proche_s_il_y_en_a_une():
     ligne = _dit("Mise en service et essais des installations de ventilation, relevés de débits et équilibrage")
     assert ligne["statut"] == A_COUVRIR and ligne["ancre"] and ligne["section"] and ligne["extrait"] is None
+    # la section qui attend l'information plutôt que celle qui en écrit un mot
+    ligne = _dit("Formation des personnels affectés au risque amiante")
+    assert (ligne["statut"], ligne["ancre"], ligne["extrait"]) == (A_COUVRIR, "sec-securite", None)
     assert _dit("Bilan carbone")["ancre"] is None and _dit("Bilan carbone", {})["ancre"] is None
 
 

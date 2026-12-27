@@ -147,7 +147,7 @@ def _contenu(plan: list[dict] | None, texte: Callable[[str], str]) -> dict:
 def esquisse(plan: list[dict] | None) -> dict:
     """Un mémoire pas encore écrit, pour savoir quels dessins il portera : chaque partie y a un texte, et la méthodologie ses étapes, dont
     l'export fait un schéma."""
-    etapes = "\n\n".join(f"### Étape des travaux n° {n}" for n in range(1, 7))
+    etapes = "\n\n".join(f"### Étape {n} : étape des travaux n° {n}" for n in range(1, 7))
     return _contenu(plan, lambda section: etapes if section == "partie_c.methodologie" else "À écrire.")
 
 

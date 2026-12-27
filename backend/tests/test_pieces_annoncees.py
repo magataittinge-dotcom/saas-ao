@@ -64,6 +64,14 @@ def test_une_liste_ecrite_en_une_phrase_sans_ce_qui_viendra_plus_tard():
     assert absentes(piece("rc", "RC.pdf", PHRASE.replace(" ; le planning sera remis ultérieurement", "")), *CLES) == ["ae", "sol"]
 
 
+def test_ce_que_l_acheteur_ajoutera_au_dossier_n_est_pas_dit_absent():
+    """La phrase qui le dit se finit souvent à la ligne d'après ; celle de la pièce suivante ne compte pas."""
+    liste = ("Le dossier de consultation comprend :\n• Le CCAP ;\n• Le CCTP ;\n• La DPGF ;\n"
+             "• Le plan général de coordination (PGC), ajouté au\ndossier de consultation dès son établissement ;\n"
+             "• L'étude géotechnique\n• Le diagnostic plomb, ajouté au dossier dès réception.\n")
+    assert absentes(piece("rc", "RC.pdf", liste), *CLES) == ["sol"]
+
+
 @pytest.mark.parametrize("depose", [
     piece("diagnostic", "Repérage amiante avant travaux.pdf"),                                                  # à son nom
     piece("autre", "Annexe 3.pdf", "Page de garde\n" + PAGE + "RAPPORT DE MISSION\nRepérage des matériaux contenant de l'amiante\n"),   # en tête d'une page
@@ -97,7 +105,9 @@ def test_la_question_nomme_les_pieces_et_leur_source():
     dite = pa.question(a)
     assert "le PGC et les plans, que nous ne trouvons pas" in dite["question"] and "nous les transmettre" in dite["question"]
     assert (dite["source_document"], dite["source_page"], dite["extrait"]) == ("RC.pdf", 2, "Le PGC")
-    assert "nous la transmettre" in pa.question(a._replace(pieces=a.pieces[:1]))["question"]
+    assert "nous le transmettre, ou nous indiquer où le télécharger" in pa.question(a._replace(pieces=a.pieces[:1]))["question"]
+    assert "nous les transmettre" in pa.question(a._replace(pieces=a.pieces[1:]))["question"]
+    assert "nous la transmettre" in pa.question(a._replace(pieces=[pa.Annonce("sol", "l’étude de sol", "Étude de sol")]))["question"]
 
 
 @pytest.mark.parametrize("motif", ["dossier de consultation des entreprises ", "le plan de ", "diagnostic de reperage ", "contenu du dossier de consultation\n", "piece n° 1 "])

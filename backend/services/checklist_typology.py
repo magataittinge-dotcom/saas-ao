@@ -63,6 +63,7 @@ class Classification:
 
 
 _REFERENCES = "attestation_travaux"           # la période que le règlement demande s'ajoute à son nom
+_MEMOIRE = "memoire_technique"
 _BILANS = "bilans"
 _PLANNING = "planning"
 _NOM_DU_PLANNING = re.compile(r"(?:planning|calendrier)(?! propose)[ a-z'’]{0,40}$")
@@ -214,6 +215,7 @@ def _norm(text: str) -> str:
 
 
 _DES_BILANS = re.compile(r"^(?!.*\bchiffres? d.affaires\b).*\bbilans?\b")
+_CERTIFICATS_MAX = 480                 # signes, sous les 490 que garde la ligne de la liste
 _QUALIFICATION = "qualibat_rge"        # plusieurs certificats tiennent sur cette ligne : elle porte leurs noms
 
 # Type de pièce → (groupe, libellé) : la même ligne pour une pièce que le règlement cite et pour une trame qu'il ne cite pas.
@@ -419,8 +421,11 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
         _ingest(r, _scope(r))
     _reunir_les_sigles(plan)
     _reunir_les_assurances(plan)
+    _laisser_au_memoire(plan, rows)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
     for ligne in plan.lines:
+        if ligne.canonical_type == _QUALIFICATION:
+            ligne.label = _ranger_les_certificats(ligne.label)
         if ligne.du_sous_traitant:
             ligne.label = f"{PIECES['dc4'][1]}, avec les pièces du sous-traitant : {', '.join(ligne.du_sous_traitant)}"
     return plan
@@ -451,13 +456,17 @@ def _cle(lue: Classification) -> Optional[str]:
     if lue.canonical_type not in ("autre", EXTRAIT):
         return lue.canonical_type
     nom = _nom_seul(lue.label)
-    return f"autre:{'fiches techniques' if _FICHES_TECHNIQUES.fullmatch(nom) else nom}" if lue.quand else None
+    commun = next((dit for motif, dit in _LES_MEMES if motif.fullmatch(nom)), nom)
+    return f"autre:{commun}" if lue.quand else None
 
 
 _ANNEXE = re.compile(r"\(?\s*\bannexes?\s+(?:n\s?[°o]\s?)?(\d{1,2}|[a-z])\b(?:\s+(?:du|de la|de l'|au|a la|a l')\s*(?:rc|ccap|cctp|ccp|ae|dce|reglement|acte d'engagement)\b)?\s*\)?")
 # « des produits et prestations proposés », puis « des produits et matériaux » : les mêmes fiches ; celles « des revêtements de sols » se nomment à part.
 _FICHES_TECHNIQUES = re.compile(r"fiches? techniques?(?: (?:produits?|materiaux|materiels?|equipements?|fournitures?|prestations?|principa(?:l|ux|les)"
                                 r"|proposee?s?|utilisee?s?|prevue?s?|mise?s? (?:oe)?uvre))*")
+# Celle des offres, à un article, et celle des justificatifs, à un autre.
+_TRADUCTION = re.compile(r"traductions? .{0,20}francais\b(?! langue).*")
+_LES_MEMES = ((_FICHES_TECHNIQUES, "fiches techniques"), (_TRADUCTION, "traduction"))
 _PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur)\b|[^a-z0-9]+")
 
 
@@ -515,6 +524,19 @@ def _reunir_les_assurances(plan: ChecklistPlan) -> None:
                 _absorber(ligne, replace(generale, merged_count=0 if rang else generale.merged_count))
 
 
+def _laisser_au_memoire(plan: ChecklistPlan, exigences) -> None:
+    """« Le mémoire technique comprenant : … la note environnementale », puis « critère jugé sur la note environnementale » : elle est dans le
+    mémoire, et n'est pas une pièce de plus."""
+    dedans = {_nom_seul(piece["nom"]) for e in exigences if isinstance(piece := getattr(e, "piece", None), dict) and piece.get("nom")
+              and demandees.CODES.get(piece.get("type")) == _MEMOIRE}
+    memoires = {l.scope: l for l in plan.lines if l.canonical_type == _MEMOIRE}
+    for ligne in list(plan.lines) if dedans else ():
+        memoire = memoires.get(None) or memoires.get(ligne.scope)
+        if memoire and ligne.canonical_type in ("autre", EXTRAIT) and ligne.quand == demandees.DEPOT and _nom_seul(ligne.label) in dedans:
+            plan.lines.remove(ligne)
+            memoire.merged_count += ligne.merged_count
+
+
 def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     """La même pièce, demandée encore : la ligne garde la demande la plus forte et le passage qui la porte."""
     ligne.merged_count += autre.merged_count
@@ -539,7 +561,23 @@ def _noms_des_certificats(deja: str, autre: str) -> str:
     general = PIECES[_QUALIFICATION][1]
     if _norm(autre) in _norm(deja) or autre == general:
         return deja
-    return autre if deja == general or _norm(deja) in _norm(autre) else abreger(f"{deja}, {autre}", demandees.NOM_MAX)
+    return autre if deja == general or _norm(deja) in _norm(autre) else abreger(f"{deja}, {autre}", _CERTIFICATS_MAX)
+
+
+_CERTIFICAT = re.compile(r"(?i:(?:certificats? |qualifications? )?(fntp|qualibat|qualifelec)) (?=.*\d|[A-Z]{2})(.+)")
+_LES_CERTIFICATS = re.compile(r"(?i:(?:certificats?|qualifications?)(?: et (?:certificats?|qualifications?))? (?:demand|exig|requis|vis)\w* (?:a|à|au|par|par le|dans)\b.*)")
+
+
+def _ranger_les_certificats(nom: str) -> str:
+    """Dix-huit certificats demandés un à un : « Certificats FNTP 261, 346, 3421 ; Qualibat 5121 ; Qualifelec EP ME4, EP TN4 », tous lisibles
+    d'un coup d'œil. Une liste qui dit autre chose (« ou équivalent ») reste telle quelle."""
+    lus = [_CERTIFICAT.fullmatch(partie) for partie in map(str.strip, nom.split(",")) if not _LES_CERTIFICATS.fullmatch(partie)]
+    if len(lus) < 3 or not all(lus):
+        return nom
+    par_organisme: dict[str, set[str]] = {}
+    for lu in lus:
+        par_organisme.setdefault("FNTP" if lu[1].upper() == "FNTP" else lu[1].capitalize(), set()).add(lu[2])
+    return "Certificats " + " ; ".join(f"{organisme} {', '.join(sorted(par_organisme[organisme]))}" for organisme in sorted(par_organisme))
 
 
 # « Le numéro unique d'identification (SIREN) », « nom et coordonnées du représentant » : une ligne à remplir, aucun fichier ne la porte.
@@ -558,12 +596,16 @@ def _ranger_les_renseignements(plan: ChecklistPlan, formulaire: Optional[Checkli
 def _tenir_compte_des_formulaires(plan: ChecklistPlan, declaration_a_remplir: bool) -> None:
     """Le DC1 et le DUME sont eux-mêmes des déclarations sur l'honneur : celle que le règlement demande à côté est la même, et le modèle
     qu'il laisse au choix devient la pièce à remettre ; sauf quand l'acheteur donne le sien à remplir. Le DUME remplace le DC1 et le DC2, et l'acheteur ne peut pas le refuser :
-    demandé avec eux, il est au choix."""
+    demandé avec eux, il est au choix, et eux sont à remettre (« un DUME, ou à défaut les formulaires DC1 et DC2 »)."""
     au_depot = {l.canonical_type: l for l in plan.lines
                 if l.scope is None and l.quand != demandees.ATTRIBUTION and l.si in (None, demandees.AU_CHOIX)}
     _ranger_les_renseignements(plan, next((au_depot[t] for t in _FORMULAIRES if t in au_depot), None))
     dume, honneur = au_depot.get("dume"), au_depot.get("declaration_honneur")
-    if dume and ("dc1" in au_depot or "dc2" in au_depot):
+    nationaux = [au_depot[t] for t in ("dc1", "dc2") if t in au_depot]
+    if dume and nationaux:
+        if dume.si is None or all(l.si == demandees.AU_CHOIX for l in nationaux):       # l'un ou l'autre, mais il en faut un
+            for formulaire in nationaux:
+                formulaire.quand, formulaire.si = demandees.DEPOT, None
         dume.label, dume.quand, dume.si = "DUME, à la place des formulaires DC1 et DC2", demandees.DEPOT, demandees.AU_CHOIX
     porteuse = au_depot.get("dc1") or dume
     if honneur and honneur.quand and porteuse and not declaration_a_remplir:

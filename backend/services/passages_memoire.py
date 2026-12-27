@@ -43,7 +43,9 @@ _CONSIGNE = _racines(
     "bareme sur sous egalement etc description descriptif lot lots bonne bon mises initial initiale initiales vis envers compte rendu "
     "candidature acheteur maitre ouvrage effectue maintenir forme deroulement gestion suite prealable pendant apres lie liee lies concernant "
     "correspondant cours liste fin vise visee action effet oeuvre etablissement traitement participation petit grand aussi ainsi compris "
-    "comporter comportant contenir contenant attendre attendu attendue relatif relative demande demander nombre ajouter"
+    "comporter comportant contenir contenant attendre attendu attendue relatif relative demande demander nombre ajouter "
+    "montrer montrera montrant demontrer demontrera demontrant coherent coherente coherence pertinent pertinente pertinence adequation appropriation "
+    "valeur critere criteres noter notee notees juger jugee jugees apprecier appreciee"
 )
 
 # De même sens sur un chantier. Une racine peut être dans plusieurs groupes.
@@ -91,11 +93,15 @@ def sections_du_memoire(contenu: dict[str, Any]) -> list[Section]:
 
 # « Une note méthodologique », « un mémoire justificatif » : le nom du document demandé, pas son sujet.
 _LE_DOCUMENT = re.compile(r"\b(?:m[ée]moire|note|notice)\s+(?:technique|m[ée]thodologique|justificati(?:f|ve)|explicati(?:f|ve))s?", re.I)
+# « (30 % de la valeur technique) », « (sous-critère 2, 15 points) », « support du jugement de la valeur technique » : ce que vaut la demande.
+_CE_QU_ELLE_VAUT = re.compile(
+    r"\([^()]{0,80}\d\s?(?:%|points?\b|pts\b)[^()]{0,80}\)|\b(?:support|base)\s+d[ue]\s+jugement\b[^.;:]*|\bsur\s+la\s+base\s+(?:duquel|de\s+laquelle)\b[^.;:]*",
+    re.I)
 
 
 def mots_du_sujet(texte: str) -> frozenset[str]:
     """Les racines qui disent de quoi parle une demande ; vide quand elle ne dit rien de précis."""
-    return frozenset(r for r in _racines(_LE_DOCUMENT.sub(" ", texte)) if r not in _COURANTES and r not in _CONSIGNE)
+    return frozenset(r for r in _racines(_LE_DOCUMENT.sub(" ", _CE_QU_ELLE_VAUT.sub(" ", texte))) if r not in _COURANTES and r not in _CONSIGNE)
 
 
 def de_meme_famille(a: str, b: str) -> bool:
@@ -126,6 +132,7 @@ class Memoire:
     def __init__(self, contenu: Any):
         self.passages: list[Passage] = []
         self.noms: dict[str, str] = {}
+        self._attendus: list[tuple[str, frozenset[str]]] = []       # ce qu'un « [À COMPLÉTER : …] » attend, et dans quelle section
         propres: list[frozenset[str]] = []
         contextes: list[frozenset[str]] = []
         bloc = -1
@@ -136,6 +143,7 @@ class Memoire:
             for ligne in s.texte.split("\n"):
                 if not ligne.strip():
                     continue
+                self._attendus += [(s.ancre, frozenset(_racines(m.group()))) for m in _A_COMPLETER_RE.finditer(ligne)]
                 racines = frozenset() if ligne.lstrip().startswith(A_REGENERER) else frozenset(_racines(_A_COMPLETER_RE.sub(" ", ligne)))
                 if _INTERTITRE.match(ligne):
                     intertitre, dans_le_bloc, bloc = racines, 0, bloc + 1
@@ -180,7 +188,7 @@ class Memoire:
 
     def cherche(self, sujet: Iterable[str]) -> tuple[Passage | None, bool, str | None]:
         """(passage, vrai) quand il aborde ce sujet ; (passage, faux) quand il s'en approche seulement ; sinon None et l'ancre de la section
-        qui en écrit le plus de mots, s'il y en a une."""
+        qui l'attend (« [À COMPLÉTER : norme d'émission de chaque engin] ») ou, à défaut, qui en écrit le plus de mots, s'il y en a une."""
         porteurs = {r: self._porteurs(r) for r in sujet}
         n = len(self.passages)
         poids = {r: 1 + math.log(1 + n / (1 + len(propres))) for r, (propres, _) in porteurs.items()}
@@ -218,5 +226,8 @@ class Memoire:
             for ici in (ailleurs, preambule):
                 if trouve := meilleur(ici, revient, *parts):
                     return trouve, aborde, None
+        for ancre, attendu in self._attendus:
+            if sum(p for r, p in poids.items() if any(de_meme_famille(v, a) for v in _VALANT.get(r, {r}) for a in attendu)) >= ABORDE[1] * total:
+                return None, False, ancre
         rangs = {ancre: -rang for rang, ancre in enumerate(self.noms)}
         return None, False, max(sections, key=lambda a: (round(sum(poids[r] for r in sections[a]), 6), rangs[a]), default=None)
