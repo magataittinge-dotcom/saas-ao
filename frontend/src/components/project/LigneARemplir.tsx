@@ -47,6 +47,12 @@ export function redit(precision: string, nom: string): boolean {
   return mots(precision).every((m) => duNom.has(m))
 }
 
+/** « Déclaration de sous-traitance (DC4), avec les pièces du sous-traitant : RIB… », sous le nom de la ligne : « Avec les pièces… ». */
+export function sansLeNom(precision: string, nom: string): string {
+  const reste = precision.startsWith(`${nom}, `) ? precision.slice(nom.length + 2) : precision
+  return reste.charAt(0).toUpperCase() + reste.slice(1)
+}
+
 export const estTableauDePrix = (item: Pick<ChecklistItem, 'document_group'>): boolean => item.document_group === 'workflow'
 
 /** L'état d'un tableau de prix, dans ses mots : il se remplit ; déposé, sa forme est vérifiée, relue par la personne, ou ni l'un ni l'autre. */
@@ -102,9 +108,9 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
   const depot = item.completed_project_doc_id
   const trame = item.template_project_doc_id
   const statut = statutPiece(item, echeance)
-  const precision = espacesFr((item.details ?? '').trim())
-  // Un formulaire porte son nom usuel, puis la précision du serveur si elle ajoute quelque chose.
+  // Un formulaire porte son nom usuel, puis la précision du serveur si elle ajoute quelque chose, sans redire ce nom.
   const nom = espacesFr(nomARemplir(item))
+  const precision = sansLeNom(espacesFr((item.details ?? '').trim()), nom)
   const cahier = estCahier(item)
   const ajoutee = estAjoutee(item)
   const cadre = item.cadre
