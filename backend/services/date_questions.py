@@ -17,6 +17,7 @@ from typing import NamedTuple, Optional
 from models.project import TEXTE_PROVISOIRE
 from services.critical_fields import _HEURE, _MONTHS_FR, _heure_ecrite, _position_d_origine, _strip_accents
 from services.remise import _JOUR, _SEMAINE, _est_le, jour_avant
+from services.titre_de_piece import page_du_rang
 from services.visite import fin_de_phrase
 
 RAPPEL_REGLE = (
@@ -221,7 +222,7 @@ def _lire(nom: str, texte: str, remise: Optional[date], dite: Optional[date]) ->
         if sujet == "question" or sujet == "reponse" and relatif or sujet is None and confirme:
             lu = _relatif(d.m, "reponse_acheteur" if sujet == "reponse" else "relative", remise) if relatif else _absolu(d, plie, remise)
             if lu:
-                yield sujet is None, {**lu, "document": nom, "extrait": _extrait(texte, plie, d)}
+                yield sujet is None, {**lu, "document": nom, "page": page_du_rang(nom, texte, _position_d_origine(texte, d.m.start())), "extrait": _extrait(texte, plie, d)}
 
 
 _VISITE = re.compile(r"(?:\bdemandes?\s+(?:de\s+|d.)(?:(?:une|la)\s+)?)?\bvisit(?:e|es|er)\b")
@@ -277,5 +278,5 @@ def trouver_date_questions(pieces: Iterable[tuple[str, str]], date_remise: Optio
            for de_l_ia, lu in _lire(nom, texte, date_remise, dite)]
     if lus:
         return min(lus, key=lambda lue: lue[0])[1]
-    return {"statut": "a_verifier", "regle": None, "date": None, "heure": None, "jours": None, "document": None, "extrait": None,
+    return {"statut": "a_verifier", "regle": None, "date": None, "heure": None, "jours": None, "document": None, "page": None, "extrait": None,
             "motif": "Aucune date limite des questions n'est lisible dans le règlement."}

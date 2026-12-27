@@ -207,6 +207,7 @@ export interface DateQuestions {
   heure: string | null
   jours: number | null
   document: string | null
+  page?: number | null
   extrait: string | null
   motif: string | null
   rappel?: string

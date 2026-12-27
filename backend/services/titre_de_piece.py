@@ -85,6 +85,11 @@ class _Titre(NamedTuple):
     rang: int               # 0 : un sigle ; 1 : en toutes lettres ; 2 : en toutes lettres et en capitales
 
 
+
+def page_du_rang(nom: str, texte: str, rang: int) -> Optional[int]:
+    """La page de ce rang du texte ; None pour un Word, dont le texte ne dit pas ses pages."""
+    return texte.count(PAGE, 0, rang) + 1 if nom.lower().endswith(".pdf") else None
+
 def _en_titre(ligne: str) -> str:
     """« C.C.A.P. – Marché de travaux » → « ccap § marche de travaux »"""
     return " § ".join(en_mots(partie).strip() for partie in _SEPARE.split(ligne) if partie.strip(" )_=-"))

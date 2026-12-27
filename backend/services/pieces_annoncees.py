@@ -12,10 +12,10 @@ from itertools import islice
 from typing import NamedTuple, Optional
 
 from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, types_portant
-from services.accords import enumerer, mot
+from services.accords import enumerer
 from services.listes_texte import CLASSE_PUCES, Texte, fond, ligne_de_sommaire, titre_d_article
 from services.texte_libre import abreger
-from services.titre_de_piece import PAGE
+from services.titre_de_piece import PAGE, page_du_rang
 from services.type_de_piece import en_mots
 from services.version_de_piece import recentes_d_abord
 
@@ -69,7 +69,8 @@ _FIN = re.compile(
     rf"|modifications?\s+(?:de\s+detail\s+)?(?:du|au)\s+dossier|\b(?:il|{_DOSSIER})\s+(?:est|sera)\s+(?:remis|telecharge|disponible|mis\s+a\s+disposition)")
 # Annoncée pour plus tard, ou pas pour cette consultation
 _PAS_ENCORE = re.compile(r"sous reserve|le cas echeant|eventuel|s'il y a lieu|sans objet|neant|non applicable|attributaire|titulaire|sera (?:remis|transmis|communiqu)"
-                         r"|seront (?:remis|transmis|communiqu)|ulterieurement|consultable|sur (?:simple )?demande|apres (?:la )?(?:notification|attribution)")
+                         r"|seront (?:remis|transmis|communiqu)|ajoutee?s? (?:au dossier|des )|des (?:son|leur|sa) (?:etablissement|reception|obtention)|ulterieurement|consultable|sur (?:simple )?demande|apres (?:la )?(?:notification|attribution)")
+_PUCE = re.compile(rf"\s*(?:[{CLASSE_PUCES}]|\d{{1,2}}[\s.)-]|[A-Z]|$)")      # l'élément d'après
 _LIGNES = 60
 _DEBUTS = 50
 _ELEMENTS = re.compile(r"[;,]|\bet\b")
@@ -84,6 +85,15 @@ class Annonce(NamedTuple):
     extrait: str                # la ligne du règlement
 
 
+def _jusqu_au_bout(ligne: str, suivantes: list) -> str:
+    """« Le plan général de coordination, ajouté au » / « dossier dès son établissement ; » : l'élément se finit à la ligne."""
+    for suite in suivantes:
+        if ligne.rstrip()[-1:] in tuple(".;:") or _PUCE.match(suite.brut) or any(motif.match(suite.plie) for motif in _ANNONCES.values()):
+            break
+        ligne = f"{ligne.rstrip()} {suite.plie.strip()}"
+    return ligne
+
+
 def _du_reglement(texte: str) -> tuple[int, dict[str, str]]:
     """La liste du règlement qui annonce le plus de pièces : (où elle commence, {pièce : sa ligne})."""
     t = Texte(texte)
@@ -92,13 +102,15 @@ def _du_reglement(texte: str) -> tuple[int, dict[str, str]]:
         if ligne_de_sommaire(next(iter(t.lignes(t.plie.rfind("\n", 0, m.start()) + 1, 1)))):
             continue
         trouvees: dict[str, str] = {}
-        for i, ligne in enumerate(t.lignes(m.end(), _LIGNES)):
+        lignes = list(t.lignes(m.end(), _LIGNES))
+        for i, ligne in enumerate(lignes):
             if i and (titre_d_article(ligne) or _FIN.search(ligne.plie)):
                 break
             for element in _ELEMENTS.split(ligne.plie.partition(" : ")[2] or ligne.plie if i == 0 else ligne.plie):
                 code = next((code for code, motif in _ANNONCES.items() if motif.match(element)), None)
                 if code and code not in trouvees:
-                    trouvees[code] = "" if _PAS_ENCORE.search(ligne.plie) else abreger(" ".join(ligne.brut.split()), 200)
+                    dite = _jusqu_au_bout(ligne.plie, lignes[i + 1:i + 3])
+                    trouvees[code] = "" if _PAS_ENCORE.search(dite) else abreger(" ".join(ligne.brut.split()), 200)
         if len(trouvees) > len(meilleure[1]):
             meilleure = m.start(), trouvees
     return meilleure
@@ -141,17 +153,19 @@ def absentes(pieces: Collection) -> Optional[Absentes]:
             for p in pieces:
                 a_chercher -= _porte(p, a_chercher, debut if p is reglement else -1)
         trouvees = [Annonce(code, _PIECES[code].nom, extrait) for code, extrait in annoncees.items() if code in a_chercher]
-        page = reglement.extracted_text.count(PAGE, 0, debut) + 1 if reglement.file_name.lower().endswith(".pdf") else None
-        return Absentes(reglement.file_name, page, trouvees) if trouvees else None
+        return Absentes(reglement.file_name, page_du_rang(reglement.file_name, reglement.extracted_text, debut), trouvees) if trouvees else None
     return None
+
+
+_FEMININES = {"sol"}
 
 
 def question(a: Absentes) -> dict:
     """Celle à poser à l'acheteur, au format des « Points à éclaircir » (services/points_eclaircir.py)."""
-    n = len(a.pieces)
+    la = "les" if len(a.pieces) > 1 or a.pieces[0].nom.startswith("les ") else "la" if a.pieces[0].code in _FEMININES else "le"
     return {
         "question": f"Le règlement annonce, parmi les pièces du dossier de consultation, {enumerer([p.nom for p in a.pieces])}, que nous ne trouvons pas "
-                    f"dans les fichiers à télécharger : pourriez-vous nous {mot(n, 'la', 'les')} transmettre, ou nous indiquer où {mot(n, 'la', 'les')} télécharger ?",
-        "pourquoi": f"Synorix ne {mot(n, 'la', 'les')} reconnaît pas parmi vos fichiers. Regardez d'abord sur le profil d'acheteur.",
+                    f"dans les fichiers à télécharger : pourriez-vous nous {la} transmettre, ou nous indiquer où {la} télécharger ?",
+        "pourquoi": f"Synorix ne {la} reconnaît pas parmi vos fichiers. Regardez d'abord sur le profil d'acheteur.",
         "source_document": a.document, "source_page": a.page, "extrait": a.pieces[0].extrait,
     }

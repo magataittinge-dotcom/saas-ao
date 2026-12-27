@@ -360,7 +360,7 @@ def date_des_questions(infos: Optional[dict]) -> Optional[dict]:
     if not (lu := source(infos, "date_limite_questions")):
         return None
     jour = parse_french_date(infos["date_limite_questions"])
-    return {"document": lu["document"], "extrait": lu["excerpt"], "statut": "trouvee", "regle": "absolue", "date": jour.isoformat(),
+    return {"document": lu["document"], "page": lu.get("page"), "extrait": lu["excerpt"], "statut": "trouvee", "regle": "absolue", "date": jour.isoformat(),
             "heure": _time_near_date(lu["excerpt"], jour), "jours": None, "motif": None}
 
 

@@ -40,7 +40,7 @@ function SourceDuPoint({ libelle, onVoir }: { libelle: string; onVoir?: () => vo
 /** La date limite des questions : lue dans le règlement, sans IA ; « À vérifier dans le RC » quand elle n'y est pas lisible. */
 export function DateLimiteQuestions({ date, onVoir }: { date: DateQuestions | null | undefined; onVoir?: (s: SourceFait) => void }) {
   const { libelle, valeur, precision } = libelleDateQuestions(date)
-  const source: SourceFait | null = date?.document ? { document: date.document, page: null, excerpt: date.extrait } : null
+  const source: SourceFait | null = date?.document ? { document: date.document, page: date.page ?? null, excerpt: date.extrait } : null
   const urgence = urgenceQuestions(date)
   return (
     <div data-date-questions="" className="grid gap-1 px-5 py-4 max-sm:px-4">
@@ -53,7 +53,7 @@ export function DateLimiteQuestions({ date, onVoir }: { date: DateQuestions | nu
       )}
       {precision && <p className="text-sm text-fg-2">{precision}</p>}
       {date?.motif && date.statut !== 'trouvee' && date.extrait && <p className="text-sm text-fg-2">{espacesFr(date.motif)}</p>}
-      {source && <SourceDuPoint libelle={libelleSource({ document: source.document, page: null }) ?? source.document} onVoir={onVoir ? () => onVoir(source) : undefined} />}
+      {source && <SourceDuPoint libelle={libelleSource(source) ?? source.document} onVoir={onVoir ? () => onVoir(source) : undefined} />}
       {date?.rappel && <p className="max-w-[70ch] text-sm text-fg-2">{date.rappel}</p>}
     </div>
   )
