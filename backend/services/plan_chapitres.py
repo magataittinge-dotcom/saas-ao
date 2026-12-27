@@ -143,10 +143,16 @@ def liste_du_plan(listes: list[dict]) -> dict | None:
     donnees = [l for l in listes if l["plan"]]
     completes = [l for l in donnees if len(l["parties"]) >= _MIN_RUBRIQUES]
     annoncees = [l for l in completes if not l.get("notes") and not l["jointes"]]
-    entieres = [l for l in annoncees if not l.get("partielle")]
+    ecrites = [l for l in annoncees if l["memoire"] and not _relevee(l)]
+    entieres = [l for l in annoncees if not l.get("partielle") and not (ecrites and _relevee(l))]
     cadres = [l for l in donnees if l["cadre"] and len(l["parties"]) >= 2]
     notees = [l for l in completes if l.get("notes")]
     return next(iter([*cadres, *_du_memoire_d_abord(entieres), *notees, *_du_memoire_d_abord(annoncees), *completes]), None)
+
+
+def _relevee(liste: dict) -> bool:
+    """La liste vient d'une exigence, redite avec les mots de l'IA : elle ne passe jamais devant celle qu'écrit le règlement."""
+    return liste["parties"][0]["source"].get("type") == "exigence"
 
 
 def _du_memoire_d_abord(listes: list[dict]) -> list[dict]:

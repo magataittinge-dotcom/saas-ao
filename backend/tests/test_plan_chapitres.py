@@ -503,6 +503,19 @@ def test_les_sous_criteres_notes_l_emportent_sur_une_liste_qui_ne_dit_pas_tout()
     assert pc.liste_du_plan(_listes(OFFRE))["partielle"]
 
 
+def test_les_mots_du_reglement_passent_devant_ceux_de_l_analyse():
+    """Vu au parcours joué par GitHub : l'exigence redite « (méthodologie, moyens, planning) » donnait ses titres au mémoire à la place de
+    la phrase du règlement."""
+    reglement = "Le candidat remet un mémoire technique présentant la méthodologie, les moyens humains et matériels et le planning."
+    redite = {"texte": "Remettre un mémoire technique (méthodologie, moyens, planning)", "source": {"type": "exigence", "id": "e1", "document": "RC.pdf"}}
+    ecrite = {"texte": reglement, "source": {"type": "champ", "document": "RC.pdf"}}
+    listes = listes_du_memoire([ecrite, redite])
+    assert [l["partielle"] for l in listes] == [True, False]
+    assert list(pm.chapitres_du_plan(pc.proposer([], listes)).values()) == ["Méthodologie", "Moyens humains et matériels", "Planning"]
+    # quand le règlement n'en dit rien, ce que l'analyse a relevé fait le plan
+    assert pc.liste_du_plan(listes[1:]) is listes[1]
+
+
 def test_une_demande_de_deux_sujets_ne_donne_pas_son_titre_a_deux_parties():
     cctp = "Le mémoire technique devra comporter :\n- la sécurité et la gestion des déchets ;\n- les références.\nArticle 2"
     plan = pc.proposer([], _listes(REGLEMENT) + _listes(cctp, plan=False))
