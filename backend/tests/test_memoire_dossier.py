@@ -171,6 +171,13 @@ def test_du_ccap_seule_l_execution_guide_le_choix():
     assert "L'attestation d'assurance" in texte, "mieux que son sommaire"
 
 
+def test_le_reglement_arrive_sans_l_article_d_un_autre_lot():
+    rc = _piece("RC.pdf", "rc", "7.2 Mémoire\nDécrire les moyens.\n7.3 Mémoire du lot 01\nDécrire la base de vie.\n7.4 Validité\nCent vingt jours.")
+    lu = _lire([rc])
+    assert "Décrire les moyens." in lu and "Cent vingt jours." in lu and "base de vie" not in lu
+    assert "base de vie" in _lire([rc], lot="lot1")
+
+
 def test_les_rapports_courts_passent_avant_les_longs():
     pieces = [_piece(f"Notice {i}.pdf", "notice", _remplissage(1_000 + i)) for i in range(3)] + [CONTROLE, _piece("PGC.pdf", "pgc_sps", _remplissage(100))]
     texte = _lire(pieces)

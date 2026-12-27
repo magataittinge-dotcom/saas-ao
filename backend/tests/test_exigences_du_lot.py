@@ -13,7 +13,7 @@ from models.memoire import MemoireTechnique
 from models.notification import Notification
 from models.project import Project
 from services.exigences import exigences_pour_memoire
-from services.exigences_du_lot import criteres_du_lot, du_lot, question_du_lot
+from services.exigences_du_lot import criteres_du_lot, du_lot, question_du_lot, texte_du_lot
 from services.lots_cites import EnTete, en_tete
 from services.relecture_memoire import sous_criteres_du_rc
 from tests.test_dossier_modifie import AO, REGLEMENT, _analyser, _exigences, _remplacer, ao, ia  # noqa: F401
@@ -110,10 +110,39 @@ def test_les_sous_lots_et_les_lots_ajoutes_a_la_main(du_rc, ouvert, cite, vaut):
     assert du_lot(ouvert, [{"id": i, "nom": i} for i in du_rc])(f"Lot {cite} : justifier") is vaut
 
 
+PAR_LOT = """1.1 Objet
+Construction d'un gymnase en cinq lots ; le lot 1 installe la base de vie.
+7.2 Contenu du mémoire
+Pour tous : les moyens.
+7.3 Mémoire spécifique au lot 01 : Terrassement
+Ce mémoire comprend le plan de la base de vie.
+7.3.1 Sanitaires
+Leur nettoyage.
+7.4 Critères des lots 2, 3 et 4
+La façade.
+7.5 Délais du lot 1 et du lot 5
+Deux mois.
+7.6 Pièces de tous les lots sauf le lot 2
+Une fiche."""
+
+
+@pytest.mark.parametrize("lot, absents", [
+    ("lot1", {"La façade."}), ("lot2", {"Ce mémoire comprend le plan de la base de vie.", "Leur nettoyage."}),
+    ("lot5", {"Ce mémoire comprend le plan de la base de vie.", "Leur nettoyage.", "La façade."}), ("all", set()), (None, set())])
+def test_une_piece_commune_sans_les_articles_titres_pour_d_autres_lots(lot, absents):
+    """Vu sur un vrai règlement : le lot 10 recevait dans son plan les sanitaires et la base de vie du « Mémoire spécifique au lot 01 »."""
+    lu = texte_du_lot(PAR_LOT, lot, NEUF)
+    phrases = {ligne for ligne in PAR_LOT.split("\n") if ligne.endswith(".")}
+    assert {phrase for phrase in phrases if phrase not in lu} == absents
+    assert lot not in ("all", None) or lu == PAR_LOT
+
+
 def test_un_texte_hostile_se_juge_vite():
     debut = time.perf_counter()
     for texte in ("Lots " + "1, " * 5_000, "lot " * 5_000, "Lot 1 (" * 3_000, "Tous les lots sauf " * 1_000, "Lot 1 : " + "lot 1 (a" * 5_000):
         du_lot("lot2", NEUF)(texte, texte)
+    for texte in ("7.3 Mémoire du lot 1\n" * 20_000, "lot 1\n" + "\n".join(f"{i % 90}.{i % 7} Article du lot {i % 9}" for i in range(20_000))):
+        texte_du_lot(texte, "lot2", NEUF)
     assert time.perf_counter() - debut < 5
 
 

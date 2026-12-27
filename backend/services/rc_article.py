@@ -21,6 +21,7 @@ plus : les numéros d'un document montent.
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
+from collections.abc import Callable
 from itertools import takewhile
 from typing import Optional
 
@@ -178,6 +179,20 @@ def _numerotes(lignes: list[str]) -> dict[int, str]:
 
 def _dans(article: str, parent: str) -> bool:
     return bool(parent) and (article == parent or article.startswith(parent + "."))
+
+
+def sans_articles(texte: str, ecarter: Callable[[str], bool]) -> str:
+    """Le texte sans les articles dont le titre est à ``ecarter``, ni leurs sous-articles."""
+    lignes, gardes, retire = texte.split("\n"), [], ""
+    articles = _articles(lignes)
+    for k, ligne in enumerate(lignes):
+        if k in articles:
+            numero = _numero(articles[k])
+            if not _dans(numero, retire):
+                retire = numero if ecarter((articles[k] or "").partition(" — ")[2]) else ""
+        if not retire:
+            gardes.append(ligne)
+    return "\n".join(gardes)
 
 
 def _sans_coupes(passage: str) -> str:

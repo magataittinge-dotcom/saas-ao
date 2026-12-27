@@ -21,6 +21,7 @@ from services import additifs, corps_metier
 from services.ai.cahier_des_lots import separer
 from services.ai.dtu_autorises import LotCible, decouper_articles, lot_cible, rattache_article
 from services.document_tagger import d_un_seul_lot, mots_du_nom
+from services.exigences_du_lot import texte_du_lot
 from services.piece_scannee import avis, marque
 from services.pieces_lues import envoyable
 
@@ -184,6 +185,8 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
             citations = [c for categorie, c in relevees if famille != _CCAP or categorie in _EXECUTION] or [c for _categorie, c in relevees]
             if famille == _TECHNIQUE and not d_un_seul_lot(piece.related_lots):
                 texte = _sans_les_autres_lots(texte, cible, citations)
+            elif famille in (_REGLEMENT, _CCAP):
+                texte = texte_du_lot(texte, lot, lots_detectes)
             extrait = _a_sa_place(texte, citations, min(par_piece, reste))
             reste -= len(extrait)
             titre = "ÉTUDE DE SOL" if famille == _SOL else _TITRES.get(piece.type or "autre", (piece.type or "").upper())
