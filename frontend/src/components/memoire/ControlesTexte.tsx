@@ -5,7 +5,9 @@ import { Bouton, classesBouton } from '@/components/ui/bouton'
 import { cn } from '@/lib/utils'
 import { SEUIL_SECTION_BREVE } from '@/lib/memoireControles'
 
+/** `partie` : le mémoire a sa partie « Références chantiers » ; sans elle, rien n'est à y chercher. */
 export interface ControleReferences {
+  partie: boolean
   retrouvees: readonly { id: string; intitule: string }[]
   nonRetrouvees: readonly { id: string; intitule: string }[]
 }
@@ -31,10 +33,16 @@ export default function ControlesTexte({ references, breves, onAller, repliable 
     <>
       <section className="border-t border-bord py-3">
         <h3 className="text-sm font-semibold text-fg">Références chantier</h3>
-        {references && total > 0 ? (
+        {references && total > 0 && !references.partie && references.retrouvees.length === 0 ? (
+          <p className="mt-1 text-sm text-fg-2">
+            Ce mémoire n’a pas de partie «&nbsp;Références chantiers&nbsp;»&nbsp;: les vôtres n’y sont pas citées.
+          </p>
+        ) : references && total > 0 ? (
           <>
             <p className="mt-1 text-sm text-fg-2">
-              <span className="chiffres">{references.retrouvees.length}</span> de vos <span className="chiffres">{total}</span> références retrouvées dans le texte.
+              {total > 1
+                ? <><span className="chiffres">{references.retrouvees.length}</span> de vos <span className="chiffres">{total}</span> références retrouvées dans le texte.</>
+                : `Votre référence ${references.retrouvees.length ? 'est citée' : 'n’est pas citée'} dans le texte.`}
             </p>
             {references.nonRetrouvees.length > 0 && (
               <ul className="mt-1.5 space-y-1">
