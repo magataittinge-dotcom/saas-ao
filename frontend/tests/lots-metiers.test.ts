@@ -11,6 +11,7 @@ const LOTS = [
 test('l’intitulé d’un lot évoque ses métiers', () => {
   assert.deepEqual(metiersDuLot('Lot 3 — Menuiseries extérieures'), ['menuiseries'])
   assert.deepEqual(metiersDuLot('Lot 2 — Charpente et couverture'), ['couverture'])
+  for (const sols of ['Lot 3 — REVÊTEMENT SOUPLE', 'Sols souples', 'Parquets']) assert.deepEqual(metiersDuLot(sols), ['carrelage'], sols)
   assert.ok(metiersDuLot('Ravalement et isolation par l’extérieur').includes('facade_ite'))
   assert.deepEqual(metiersDuLot('Lot 5 — Divers'), [])
 })

@@ -51,7 +51,9 @@ _TOTAL = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b|^montant (?:tot(?:al)?|global
 _TOTAL_AILLEURS = re.compile(r"\bsous tota(?:l|ux)\b|\btotal (?:general|h ?t|hors taxes?|du lot)\b|^prix (?:global|total)\b")
 _LIGNE_DE_TVA = re.compile(r"^(?:montant |dont )?(?:de (?:la )?)?t ?v ?a\b")
 _REMISE = re.compile(r"^(?:remise(?: commerciale| exceptionnelle| globale| de \d.*)?$|rabais|ristourne|escompte)\b")
-_OPTION = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e|plus value|moins value|supplementaires?|non compris\w*)\b")
+# « Disjoncteur supplémentaire » est un ouvrage de la base ; « prestation supplémentaire », « travaux supplémentaires » sont des options.
+_OPTION = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e|plus value|moins value|non compris\w*|supplementaires? eventuel\w*"
+                     r"|(?:prestations?|travaux|offres?) (?:techniques? )?supplementaires?)\b")
 _PARTIE_EN_OPTION = re.compile(r"^(?:tranches? optionnelles?|options?|variantes?|p ?s ?e|prestations? supplementaires?|plus values?|moins values?)\b")
 _SOUS_TOTAL_DE = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b(?: (?:h ?t|hors taxes?|partiel|general|de|du|des|d|chapitre|poste|\d+)\b)*| (?:h ?t|hors taxes?)$")
 
@@ -63,6 +65,8 @@ _BORDEREAU = re.compile(r"\b(?:bpu|bordereau)\b")          # à côté d'une DPG
 _MONNAIE = re.compile(r"€|\b(?:eur|euros?|h ?t|hors taxes?)\b")
 _EN_LETTRES = re.compile(r"\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente"
                          r"|quarante|cinquante|soixante|cents?|mille|millions?|un euro|centimes?)\b")
+# « - Marque : », « Référence : » : l'acheteur attend ce que l'entreprise pose. Remplie, la ligne ne finit plus sur ses deux-points.
+_MATERIEL = re.compile(r"^(?:marques?|references?|modeles?|types?|fabricants?)(?: (?:et|ou) (?:marques?|references?|modeles?|types?))?(?: (?:proposee?s?|retenue?s?))?$")
 _ERREUR = re.compile(r"#\S.*|Err\s?:\s?\d+")
 _SOMME_ECRITE = re.compile(r"\d\s*(?:€|eur)", re.IGNORECASE)                  # « [Non totalisé] 270.60 € »
 _PAS_UNE_UNITE = re.compile(r"\b(?:signature|cachet|signe|bon pour|lu et approuve|fait a|recapitulati\w*|a reporter|report)\b")
@@ -100,6 +104,7 @@ class _Onglet:
     sans_montant: List[Tuple[int, str]] = field(default_factory=list)
     en_erreur: List[Tuple[int, str]] = field(default_factory=list)
     total_vide: List[Tuple[int, str]] = field(default_factory=list)     # le dernier total, quand aucun n'est rempli
+    a_renseigner: List[Tuple[int, str]] = field(default_factory=list)   # « - Marque : », rien d'écrit
     totaux_faux: List[str] = field(default_factory=list)
     total: Optional[float] = None
     a_un_total: bool = False                                # une colonne de montants : un total y est attendu (un bordereau n'en a pas)
@@ -392,6 +397,10 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
                 sous_totaux[chapitre] = nombres[0]
             continue
         a_chiffrer = _a_une_mesure(mesures)
+        if textes and not any(chiffres + nombres) and ligne[textes[0][0]].rstrip().endswith(":") and _MATERIEL.match(textes[0][1]):
+            a_chiffrer = False                                  # la marque s'écrit souvent dans la colonne des unités
+            if len(textes) == 1:
+                onglet.a_renseigner.append((numero, ligne[textes[0][0]].strip(" -•.:\u00a0")))
         if any(isinstance(v, str) and _NE_PAS_CHIFFRER.match(norm(v)) for v in ligne):
             hors_prix = rangee.numero_de_prix or None
             a_chiffrer = False
@@ -670,7 +679,8 @@ def _remarques(o: _Onglet) -> List[str]:
         (o.a_zero, "ligne à 0 €", "lignes à 0 €"),
         (o.sans_montant, "ligne avec un prix unitaire et sans montant", "lignes avec un prix unitaire et sans montant"),
         (o.en_erreur, "cellule en erreur de calcul", "cellules en erreur de calcul"),
-        (o.total_vide, "total à remplir", "totaux à remplir")) if lignes]
+        (o.total_vide, "total à remplir", "totaux à remplir"),
+        (o.a_renseigner, "marque ou référence à remplir", "marques ou références à remplir")) if lignes]
     return dites + o.totaux_faux
 
 

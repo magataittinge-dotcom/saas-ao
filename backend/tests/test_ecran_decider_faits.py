@@ -298,6 +298,16 @@ def test_un_delai_que_la_clause_ecrit_en_lettres():
     assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement."), ae)["document"] == "AE.pdf"
 
 
+def test_une_clause_qui_donne_un_autre_delai_n_est_pas_la_source():
+    ccap = _piece("Compte tenu du délai d'exécution des travaux supérieur à trois (3) mois, les prix sont fermes et actualisables.")
+    propose = "à proposer par le candidat : 6 jours calendaires au plus pour les granulats, 15 jours au plus pour les bordures"
+    assert _source_du_delai(propose, ccap) is None
+    ae = _piece("Il ne peut toutefois dépasser le délai plafond de six (6) jours pour les granulats et quinze (15) jours pour les bordures.", TYPE_AE, "AE.odt")
+    rc = _piece("Passé ce délai, il n'y sera pas répondu. Les réponses seront envoyées au plus tard six (6) jours avant la date limite de dépôt des offres.", "rc")
+    source = _source_du_delai(propose, ccap, rc, ae)
+    assert source["document"] == "AE.odt" and "six (6) jours" in source["excerpt"]
+
+
 # ── La visite ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 NOTEE = [{"nom": "Prix", "poids": 45}, {"nom": "Valeur technique", "poids": 45, "sous_criteres": [{"nom": "Visite sur site", "poids": 4}]}]

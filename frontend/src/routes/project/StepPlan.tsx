@@ -31,7 +31,7 @@ import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import type { Project } from '@/types'
 import {
   ETAT_A_VERIFIER, ETAT_PRET, MAX_CHAPITRES, MAX_PARTIES, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, changerFiche, corpsPlan, deplacer, carteParties,
-  demandesEcartees, enChapitres, groupeDe, horsDuPlanDemande, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, partiesDemandees, supprimerAjout, versLeDossier,
+  demandesEcartees, enChapitres, groupeDe, groupesOuAjouter, horsDuPlanDemande, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, partiesDemandees, supprimerAjout, versLeDossier,
   type CorpsPlan, type GroupePlan, type PartiePlan, type VuePlan,
 } from '@/lib/planMemoire'
 import type { ChoixLongueur } from '@/lib/longueurMemoire'
@@ -424,7 +424,7 @@ export default function StepPlan({ project }: { project: Project }) {
         <AjouterPartie
           chapitres={parChapitres} complet={complet} onAjouter={ajouterEtOuvrir}
           ou={parChapitres
-            ? [...tousLesGroupes.map((g) => ({ valeur: g.id, libelle: [numeros.chapitres.get(g.id), g.titre].filter(Boolean).join('. ') })),
+            ? [...groupesOuAjouter(parties).map((g) => ({ valeur: g.id, libelle: [numeros.chapitres.get(g.id), g.titre].filter(Boolean).join('. ') })),
               ...(tousLesGroupes.length < MAX_CHAPITRES ? [{ valeur: NOUVEAU_CHAPITRE, libelle: 'Un nouveau chapitre, à la fin' }] : [])]
             : tousLesGroupes.map((g) => ({ valeur: g.id, libelle: g.titre.split(' — ')[0] }))}
         />

@@ -156,3 +156,57 @@ def test_un_extrait_ecrit_deux_fois_se_lit_la_ou_l_ecran_le_montre():
 
 def test_un_sommaire_dont_les_pages_n_ont_pas_ete_lues_annonce_quand_meme_les_articles():
     assert article_avant(DEUX_FOIS, "Le dossier contient les pièces suivantes") == "Article 5 — Contenu du dossier de consultation"
+
+
+NUMEROTE_PAR_WORD = """SOMMAIRE
+ARTICLE 1 - OBJET DE LA CONSULTATION\t4
+1.1 - Objet de la consultation\t4
+5.4 - Documents constitutifs de la candidature\t7
+5.5 - Documents constitutifs de l’offre\t8
+6.2 - Copie de sauvegarde\t10
+9.2 - Juridiction compétente\t13
+Copie de sauvegarde
+Le présent règlement compte quatorze pages.
+OBJET DE LA CONSULTATION
+Objet de la consultation :
+Le marché a pour objet un vestiaire.
+Documents constitutifs de la candidature
+Chaque candidat produit un dossier complet comprenant les pièces suivantes datées et signées :
+pièce 1 : les pouvoirs du signataire ;
+Documents constitutifs de l'offre
+le bordereau des prix complété ;
+Copie de sauvegarde
+Elle porte la mention :
+COPIE DE SAUVEGARDE
+Travaux d'un vestiaire.
+"""
+
+
+@pytest.mark.parametrize("extrait, article", [
+    ("Le présent règlement compte quatorze pages", None),               # entre le sommaire et le premier article
+    ("Le marché a pour objet un vestiaire", "Article 1.1 — Objet de la consultation"),
+    ("pièce 1 : les pouvoirs du signataire", "Article 5.4 — Documents constitutifs de la candidature"),
+    ("le bordereau des prix complété", "Article 5.5 — Documents constitutifs de l'offre"),
+    ("Travaux d'un vestiaire", "Article 6.2 — Copie de sauvegarde"),
+    ("9.2 - Juridiction compétente", "Article 9.2 — Juridiction compétente 13"),        # un passage du sommaire lui-même
+])
+def test_des_articles_que_word_numerote_seul_prennent_leur_numero_au_sommaire(extrait, article):
+    assert article_avant(NUMEROTE_PAR_WORD, extrait) == article
+
+
+def test_la_signature_des_pieces_de_la_candidature_ne_vaut_pas_pour_l_offre():
+    lecteur = LecteurRc(NUMEROTE_PAR_WORD)
+    assert "datées et signées" in lecteur.signature_d_ensemble("pièce 1 : les pouvoirs du signataire")
+    assert lecteur.signature_d_ensemble("le bordereau des prix complété") is None
+
+
+def test_un_tableau_qui_finit_par_des_nombres_n_est_pas_un_sommaire():
+    texte = "2.1 Remise des plis\nLes plis sont déposés en ligne.\n2.2 Prix\t40\n2.3 Délai\t60\nChaque note est sur vingt points."
+    assert article_avant(texte, "Chaque note est sur vingt points") == "Article 2.3 — Délai 60"
+
+
+def test_un_article_dont_le_corps_ecrit_le_numero_ne_se_reprend_pas_a_son_titre_seul():
+    texte = ("1.1 - Objet de la consultation\t4\n5.4 - Documents de la candidature\t7\n6.2 - Copie de sauvegarde\t10\n9.2 - Juridiction compétente\t13\n"
+             "1.1 - Objet de la consultation\nUn vestiaire.\n5.4 - Documents de la candidature\nLe DC1.\n6.2 - Copie de sauvegarde\nElle porte :\n"
+             "Objet de la consultation :\nLe nom du candidat est écrit dessous.")
+    assert article_avant(texte, "Le nom du candidat est écrit dessous") == "Article 6.2 — Copie de sauvegarde"

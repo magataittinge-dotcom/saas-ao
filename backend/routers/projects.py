@@ -25,7 +25,7 @@ from routers.auth import get_auth_user
 from services.echeance import echeance_de, jour_de, saisir
 from services.file_storage import FileStorage, _safe_filename, nom_depose
 from services.heure_paris import aujourdhui
-from services.document_processor import DocumentProcessor
+from services.document_processor import EXTENSIONS_TEXTE, DocumentProcessor
 from services.pdf_converter import PdfConverter
 from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
 from services.piece_scannee import numerisee
@@ -33,7 +33,7 @@ from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots, lots_de_la_piece
-from services import activite_ao, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
+from services import activite_ao, allotissement, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -824,7 +824,22 @@ def _extract_all_parallel(project_id: str, docs_info: list) -> None:
     finally:
         lecture_pieces.rendre(prises)
         _fin_de_lecture(project_id)
+    _convertir_les_word(project_id)
     _extraire_phase_2(project_id, phase2_docs)
+
+
+def _convertir_les_word(project_id: str) -> None:
+    """Le PDF des pièces d'une archive que l'analyse cite et que l'acheteur donne en Word : sans lui, aucune page à citer ni à ouvrir."""
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        pieces = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.file_url, ProjectDocument.file_name).filter(
+            ProjectDocument.type.in_(TYPES_PIECES_CLES), ProjectDocument.pdf_preview_url.is_(None)).order_by(ProjectDocument.file_name).all()
+    finally:
+        db.close()
+    for piece in pieces:
+        if piece.file_name.lower().endswith(EXTENSIONS_TEXTE):
+            _convert_to_pdf_background(*piece)
 
 
 def _fin_de_lecture(project_id: str) -> None:
@@ -1980,6 +1995,8 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
             print(f"[LOTS] lots cités mais non proposés : {ecartes}", flush=True)   # comptes seuls, jamais de nom
         if plafond:
             ecartes = {**ecartes, "ia_plafond": plafond}     # l'écran des lots le dit d'une ligne sobre
+        if len(lots or []) > 1 and (dites := allotissement.desaccord(doc_proxies)):
+            ecartes = {**ecartes, "non_alloti": {"selon": dites[0].piece, "lots_selon": dites[1].piece}}
 
         _ranger_lots(project_id, docs_data, lots_detectes=lots or [], lots_announced=announced, lots_ecartes=ecartes)
 

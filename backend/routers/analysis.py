@@ -552,7 +552,7 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
         propre = cible is not None and any(
             _normalize_lot_num(str(t)) == cible for t in (d.related_lots or []) if t not in ("all", "info"))
         rangs[d.file_name] = 0 if propre else 1
-        if d.file_name.lower().endswith(".pdf") and (chemin := ancres_projet.chemin_pdf(d)):
+        if chemin := ancres_projet.chemin_pdf(d):
             paths[d.file_name] = str(chemin)
     return texts, paths, rangs
 

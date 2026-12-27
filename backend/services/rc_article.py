@@ -12,13 +12,15 @@ Intitulés reconnus (une ligne, 120 caractères au plus) :
   • « Article 5 — … », « ARTICLE 5.2 : … », « Art. 5.2 … » ;
   • « 5.2 Présentation des candidatures », « 8-5.3 – Sécurité des travailleurs » (numéro à points ou à tirets, sans
     ponctuation finale) ;
-  • « 6 - Présentation des candidatures », quand le sommaire annonce le même titre.
+  • « 6 - Présentation des candidatures », quand le sommaire annonce le même titre ;
+  • « Présentation des candidatures », quand le sommaire l'annonce au n° 6 : Word et LibreOffice numérotent d'eux-mêmes, leur texte n'en
+    garde rien.
 Un simple élément de liste (« 1. Un extrait Kbis ») n'est pas un article, un critère numéroté « 2.3 » au milieu de l'article 8 non
 plus : les numéros d'un document montent.
 """
 import re
 import unicodedata
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from itertools import takewhile
 from typing import Optional
 
@@ -30,6 +32,8 @@ _ARTICLE = re.compile(r"^(?:article|art\.?)\s+(\d+(?:[.\-]\d+)*)\b\s*[-–—:.)
 _NUMERO_COMPOSE = re.compile(r"^(\d{1,2}(?:[.\-]\d{1,2}){1,3})(?:\s*[-–—:.)]\s*|\s+)([A-ZÀ-ÖØ-Þ][^\n]*)$")
 _AU_SOMMAIRE = re.compile(r"(?:\s*(?:\.{3,}|…|_{3,})[\s.…_]*(?:\d{1,3})?|\s+\d{1,3})$")       # au bout d'une ligne du sommaire ; la page peut manquer
 _NUMERO_SEUL = re.compile(r"^(\d{1,2})\s*[-–—:.)]\s*([A-ZÀ-ÖØ-Þ][^\n]*)$")
+_RENVOI = re.compile(r"(?:\t|\.{3,}|…|_{3,})[\s.…_]*\d{1,3}\s*$")     # le bout d'une ligne de sommaire, sans confusion possible
+_SOMMAIRE_MIN = 4        # lignes ; en dessous, un tableau qui finit par des nombres
 _LONGUEUR_MAX = 120
 _SONDE = 90   # caractères de l'extrait cherchés dans le texte
 _AUTOUR = 200   # et ceux qui l'entourent, comparés à la citation affichée
@@ -76,8 +80,56 @@ def _numero(intitule: Optional[str]) -> str:
     return m[1].replace("-", ".") if m else ""
 
 
-def _articles(lignes: list[str]) -> dict[int, str]:
-    """L'intitulé que porte chaque ligne qui ouvre un article."""
+def _du_sommaire(lignes: list[str]) -> dict[int, tuple[str, str]]:
+    """Les lignes du sommaire : {rang: (l'intitulé de l'article, son titre plié)}."""
+    lues = {}
+    for k, ligne in enumerate(lignes):
+        if len(ligne) > 3 * _LONGUEUR_MAX or not (renvoi := _RENVOI.search(ligne)):
+            continue
+        seul = _blancs(ligne[:renvoi.start()])
+        if intitule := _intitule(seul) or (m := _NUMERO_SEUL.match(seul)) and f"Article {m[1]} — {m[2].rstrip(' :')}":
+            if titre := intitule.partition(" — ")[2]:
+                lues[k] = intitule, _plie(titre)
+    return lues
+
+
+def _sans_numero(lignes: list[str], sommaire: dict[int, tuple[str, str]], numerotes: dict[int, str]) -> dict[int, str]:
+    """Les articles dont le corps du document n'écrit que le titre. Un titre qui revient (« Copie de sauvegarde », au milieu d'une adresse) ne
+    compte pas : les articles se suivent dans l'ordre du sommaire, et la plus longue suite l'emporte."""
+    corps = max(sommaire) + 1
+    ecrits = {_numero(intitule) for k, intitule in numerotes.items() if k >= corps}
+    rangs: dict[str, list[int]] = {}
+    annonces = [(intitule, titre) for intitule, titre in sommaire.values() if _numero(intitule) not in ecrits]
+    for rang, (_, titre) in enumerate(annonces):
+        rangs.setdefault(titre, []).append(rang)
+    bouts: list[int] = []                                   # le plus petit dernier rang d'une suite de chaque longueur
+    suites: list[tuple[int, int, Optional[int]]] = []       # (ligne, rang, maillon d'avant)
+    ou: list[int] = []
+    for k in range(corps, len(lignes)):
+        if k in numerotes or not lignes[k].strip() or len(lignes[k]) > 2 * _LONGUEUR_MAX:
+            continue
+        for rang in reversed(rangs.get(_plie(lignes[k].strip().rstrip(" :.")), ())):
+            place = bisect_left(bouts, rang)
+            suites.append((k, rang, ou[place - 1] if place else None))
+            bouts[place:place + 1], ou[place:place + 1] = [rang], [len(suites) - 1]
+    lus, maillon = {}, ou[-1] if ou else None
+    while maillon is not None:
+        k, rang, maillon = suites[maillon]
+        lus[k] = annonces[rang][0]
+    return lus
+
+
+def _articles(lignes: list[str]) -> dict[int, Optional[str]]:
+    """L'intitulé que porte chaque ligne qui ouvre un article ; None où le sommaire finit : son dernier article n'est pas celui de la suite."""
+    sommaire = _du_sommaire(lignes)
+    lus = _numerotes(lignes)
+    if len(sommaire) >= _SOMMAIRE_MIN:
+        lus = {max(sommaire) + 1: None, **lus, **_sans_numero(lignes, sommaire, lus)}
+    return lus
+
+
+def _numerotes(lignes: list[str]) -> dict[int, str]:
+    """Ceux dont la ligne porte le numéro."""
     lus: dict[int, str] = {}
     titres: dict[str, str] = {}             # par numéro, dans la suite en cours : une annexe qui repart à 1 en ouvre une autre
     annonces: set[str] = set()
@@ -131,7 +183,7 @@ class LecteurRc:
         self._texte = Texte(texte or "")
         self._lignes = (texte or "").splitlines()
         self._flux, self._debuts = "", []
-        self._articles: Optional[dict[int, str]] = None
+        self._articles: Optional[dict[int, Optional[str]]] = None
         self._ensembles: Optional[list[tuple[str, int, str, list[str]]]] = None
         self._pli: Optional[list[tuple[str, frozenset[str]]]] = None
         for ligne in self._lignes:
@@ -218,7 +270,7 @@ class LecteurRc:
         return next((phrase for phrase, vises in self._pli if type_ is None or type_ in vises), None)
 
     def _demandes_d_ensemble(self) -> list[tuple[str, int, str, list[str]]]:
-        """[(la phrase, où elle finit, son article, les articles qu'elle cite)]"""
+        """[(la phrase, où elle dit « signées », son article, les articles qu'elle cite)]"""
         if self._ensembles is None:
             texte, self._ensembles = self._texte, []
             for m in _SIGNEES.finditer(texte.plie) if not _NON_EXIGEE.search(texte.plie) else ():
@@ -227,7 +279,7 @@ class LecteurRc:
                 cites = [n.rstrip(".") for liste in _ARTICLES_CITES.findall(lue) for n in re.findall(r"\d[\d.]*", liste)]
                 if (cites or _LISTE_ANNONCEE.search(lue + texte.plie[fin:fin + 2].strip()[:1])) and extrait_exige_signature(phrase):
                     ligne = texte.brut.count("\n", 0, m.start())
-                    self._ensembles.append((phrase, fin, _numero(self._article_de(ligne)), cites))
+                    self._ensembles.append((phrase, m.end(), _numero(self._article_de(ligne)), cites))
         return self._ensembles
 
     def _signature(self, debut: int, fin: int) -> tuple[Optional[str], int]:

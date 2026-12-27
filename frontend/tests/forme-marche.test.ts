@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formeMarche, type FormeMarche } from '@/lib/formeMarche'
+import { formeMarche, planningDemande, type FormeMarche } from '@/lib/formeMarche'
 import { pointsAVerifier } from '@/lib/resumeAO'
+import type { ChecklistItem, CritereJugement } from '@/types'
 
 const source = { document: 'RC.pdf', page: 5, excerpt: 'Un accord-cadre conclu pour une période d’un an' }
 const dite = (value: FormeMarche) => formeMarche({ value, source })
@@ -28,6 +29,15 @@ test('ce que le dossier ne dit pas ne s’affiche pas', () => {
   assert.equal(formeMarche({ value: null, source: null }), null)
   assert.equal(formeMarche(undefined), null)
   assert.equal(formeMarche({ value: { forme: 'inconnue' } as unknown as FormeMarche, source }), null)
+})
+
+test('un planning est demandé quand sa pièce est dans la liste, ou quand le règlement le note', () => {
+  const piece = (type: string) => [{ document_type_required: type }] as unknown as ChecklistItem[]
+  const critere = (nom: string, ...sous: string[]) => [{ nom, poids: 50, sous_criteres: sous.map((s) => ({ nom: s, poids: 10 })) }] as CritereJugement[]
+  assert.equal(planningDemande(piece('planning'), []), true)
+  assert.equal(planningDemande(undefined, critere('Valeur technique', 'Fiches techniques', 'Cohérence du planning')), true)
+  assert.equal(planningDemande([], critere('Calendrier d’exécution')), true)
+  assert.equal(planningDemande(piece('dc1_template'), critere('Délai d’une commande')), false)
 })
 
 test('la forme du marché est dans « À vérifier avant de vous engager », avec son passage', () => {

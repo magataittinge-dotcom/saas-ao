@@ -761,11 +761,16 @@ def _page_contenant(sonde: str, pages: List[str], page_indiquee) -> Optional[int
                default=None)
 
 
+_SANS_PAGES = re.compile(r"\.(?:docx?|odt|rtf|xls[xm]?|ods)$", re.IGNORECASE)
+
+
 def resolve_pages(requirements: List[dict], doc_paths: Dict[str, str]) -> int:
     """Corrige source_page : localise la page RÉELLE de chaque excerpt ancré
     (la page estimée par l'IA est souvent fausse → viewer sans surlignage).
     Une lecture du PDF par document (et par empreinte de fichier), textes de
-    pages normalisés cachés."""
+    pages normalisés cachés.
+    Le texte d'un Word ou d'un tableur ne dit pas ses pages : l'IA y répond « 1 », ou
+    la page du sommaire. Seule celle retrouvée dans son PDF reste."""
     page_cache: Dict[str, List[str]] = {}
     flux_cache: Dict[str, List[str]] = {}
 
@@ -782,30 +787,32 @@ def resolve_pages(requirements: List[dict], doc_paths: Dict[str, str]) -> int:
     fixed = 0
     for req in requirements:
         excerpt = req.get("source_excerpt")
+        src = (req.get("source_document") or "")
+        indiquee = req.get("source_page")
+        if _SANS_PAGES.search(src):
+            req["source_page"] = None
         if not excerpt:
             continue
-        src = (req.get("source_document") or "")
         key = next((k for k in doc_paths
                     if k.lower() == src.lower() or k.lower() in src.lower()
                     or src.lower() in k.lower()), None)
         if not key:
             continue
         debut = excerpt[:120]
-        current = req.get("source_page")
         page = None
         # 1. Sonde normalisée : la plus précise, elle départage deux passages
         #    presque identiques (« ; » contre « - »).
         probe = _normalize(debut)
         if len(probe) >= _SONDE_NORMALISEE_MIN:
-            page = _page_contenant(probe, _pages(key), current)
+            page = _page_contenant(probe, _pages(key), indiquee)
         # 2. Introuvable : sonde en flux alphanumérique (plan H §2.6), insensible
         #    aux blancs. Sur les 410 extraits réels de Gueux : 399 pages trouvées
         #    avec le texte pdfium (383 avant), 401 avec le texte PyMuPDF (400).
         if page is None:
             probe = _flux(debut)
             if len(probe) >= _SONDE_FLUX_MIN:
-                page = _page_contenant(probe, _pages_flux(key), current)
-        if page is not None and page != current:
+                page = _page_contenant(probe, _pages_flux(key), indiquee)
+        if page is not None and page != req.get("source_page"):
             req["source_page"] = page
             fixed += 1
     if fixed:

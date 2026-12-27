@@ -5,8 +5,8 @@ d'abord de qui elle parle (l'acheteur, le candidat, un cotraitant, un sous-trait
 place vide, dans la partie du candidat, reçoit une valeur, et chaque renseignement ne s'écrit qu'une fois. Une ligne qui demande autre
 chose, même d'un mot (« Nom de l'établissement bancaire », « Adresse internet »), reste à l'entreprise.
 
-Jamais écrits : un prix, un compte bancaire, une case à cocher, une date, une signature. Dans une attestation de visite, « Je soussigné »
-est l'agent de l'acheteur : seule la société y est nommée.
+Jamais écrits : un prix, un compte bancaire, une case à cocher (sauf `_cocher_le_lot`), une date, une signature. Dans une attestation de visite,
+« Je soussigné » est l'agent de l'acheteur : seule la société y est nommée.
 """
 from __future__ import annotations
 
@@ -337,8 +337,9 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
 # contenu se recopie de l'avis ; l'acheteur qui les a remplies n'y revoit que son texte.
 _RUBRIQUE = re.compile(r"^\s*[A-Z]\d?\s*[-–—.]\s*\S")
 _RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du pouvoir adjudicateur)\b")), ("objet", re.compile(r"^b objet de la consultation\b")))
-# Du DC1, puis de l'acte d'engagement (« au(x) lot(s) n° : », « concerne le lot n°…… »). Où l'acheteur dit quelle offre il accepte, rien.
-_LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)|\b(?:concerne le|au|aux|au\(x\)) lots?(?:\(s\))? n[°o]s?\s*:?\s*(?=[.…_]{2}|$)")
+# Du DC1, puis de l'acte d'engagement (« au(x) lot(s) n° : », « concerne le lot n°…… », « uniquement au lot(s) suivant(s) : »). Où l'acheteur dit quelle offre il accepte, rien.
+_LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)|\b(?:concerne le|au|aux|au\(x\)) lots?(?:\(s\))? (?:n[°o]s?\s*:?|suivants?(?:\(s\))?\s*:)\s*(?=[.…_]{2}|$)")
+_TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
 _REPONSE_DE_L_ACHETEUR = re.compile(r"(?i)\b(?:accept|attribu|retenu|notifi)")
 
 
@@ -359,7 +360,30 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
             if points or m.end() == len(texte):
                 _poser(_Champ(("lot",), p, m.end(), points.end() if points else m.end()), marche["lot"])
                 ecrits.add("lot")
+                _cocher_le_lot(p, [q for q, t in paragraphes[max(0, i - 8):i + 9] if _TOUS_LES_LOTS.match(cr.cle_de(t))])
     return ecrits
+
+
+def _cocher_le_lot(du_lot, de_tous: list) -> None:
+    """« ☒ à tous les lots », coché d'avance dans la trame, engagerait l'entreprise sur les lots auxquels elle ne répond pas : la coche passe
+    à la ligne du lot écrit. Sans cette coche d'avance, aucune case n'est touchée."""
+    def cases(p):
+        return [c for c in p.iter(qn("w:checkBox"))]
+
+    def cochee(case) -> bool:
+        etat = next((e for e in (case.find(qn("w:checked")), case.find(qn("w:default"))) if e is not None), None)
+        return etat is not None and etat.get(qn("w:val"), "1") not in ("0", "false", "off")
+
+    def poser(case, etat: str) -> None:
+        coche = case.find(qn("w:checked"))
+        if coche is None:
+            case.append(coche := OxmlElement("w:checked"))
+        coche.set(qn("w:val"), etat)
+    d_avance = [c for p in de_tous for c in cases(p) if cochee(c)]
+    if d_avance and len(cases(du_lot)) == 1:
+        for case in d_avance:
+            poser(case, "0")
+        poser(cases(du_lot)[0], "1")
 
 
 def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:

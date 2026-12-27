@@ -63,7 +63,7 @@ test('R8 : les sources d’un lot sont dites en phrases, sans doublon, jamais e
 })
 
 // R9 — « 13 lots détectés » : une ligne sobre dit combien d'autres lots cités ne sont pas proposés, et pourquoi.
-import { phraseLotsEcartes } from '@/lib/lotsSource'
+import { phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
 
 test('R9 : la ligne donne le nombre et la raison, jamais un nom de lot', () => {
   assert.equal(phraseLotsEcartes({ hors_liste: 3, sans_intitule: 0 }), '3 autres lots cités dans le dossier ne figurent pas dans la liste du règlement : ils ne sont pas proposés.')
@@ -73,8 +73,16 @@ test('R9 : la ligne donne le nombre et la raison, jamais un nom de lot', () => 
   for (const rien of [null, undefined, {}, { hors_liste: 0, sans_intitule: 0 }]) assert.equal(phraseLotsEcartes(rien), null)
 })
 
+test('des pièces qui ne s’accordent pas sur les lots : chacune est nommée, et la question est annoncée', () => {
+  assert.equal(phraseNonAlloti({ non_alloti: { selon: 'le règlement', lots_selon: "l'acte d'engagement" } }),
+    'Le règlement écrit que ce marché n’est pas alloti, alors que l’acte d’engagement le découpe en lots. L’analyse prépare la question à poser à l’acheteur.')
+  assert.match(phraseNonAlloti({ non_alloti: { selon: 'le règlement', lots_selon: 'le CCAP' } })!, /alors que le cahier des clauses administratives \(CCAP\) le découpe/)
+  for (const rien of [null, undefined, {}, { hors_liste: 1, sans_intitule: 0 }]) assert.equal(phraseNonAlloti(rien), null)
+})
+
 test('R9 : l’écran affiche la ligne sous le compte des lots', () => {
   const code = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
-  assert.match(code, /phraseLotsEcartes\(etatLots\?\.etat === 'trouves' \? etatLots\.ecartes : null\)/)
+  assert.match(code, /ditDesLots = etatLots\?\.etat === 'trouves' \? etatLots\.ecartes : null/)
+  assert.match(code, /phraseLotsEcartes\(ditDesLots\)/)
   assert.match(code, /data-lots-ecartes/)
 })

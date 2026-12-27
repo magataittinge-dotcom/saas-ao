@@ -12,6 +12,7 @@ import BarreEtape, { BoutonSuite } from '@/components/project/BarreEtape'
 import { type PreflightSelection } from '@/components/project/MemoirePreflight'
 import { corpsGeneration, variablesDuMemoire, type VariablesMemoire } from '@/lib/memoireGeneration'
 import ProgressDisplay, { type StepDescriptor } from '@/components/common/ProgressDisplay'
+import { useChecklist } from '@/hooks/useChecklist'
 import { useProgressStream } from '@/hooks/useProgressStream'
 import SubscriptionWall from '@/components/common/SubscriptionWall'
 import PlanningDuMemoire from '@/components/memoire/PlanningDuMemoire'
@@ -42,7 +43,7 @@ import type { RattachementCriteres } from '@/lib/memoireCriteres'
 import { pourcent } from '@/lib/utils'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import { avertirAvantRedaction } from '@/lib/usageIA'
-import { parCommandes } from '@/lib/formeMarche'
+import { parCommandes, planningDemande } from '@/lib/formeMarche'
 
 export { DocumentView }
 
@@ -201,6 +202,7 @@ export default function StepMemoire({ project }: Props) {
   const criteres = useMemo(() => project.criteres_jugement ?? [], [project.criteres_jugement])
 
   // B4 — l'état du plan (validé ou non) : lu seulement, pour le dire en tête de l'écran. Sans plan, le modèle standard est suivi.
+  const { data: pieces, isError: piecesIllisibles } = useChecklist(project.id)
   const { data: plan } = useQuery({
     queryKey: ['plan-memoire', project.id, project.selected_lot],
     queryFn: async () => (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`, { params })).data,
@@ -472,6 +474,7 @@ export default function StepMemoire({ project }: Props) {
               projectId={project.id}
               delaiDuDossier={champsCritiques?.fields.delai_execution?.value}
               parCommandes={parCommandes(champsCritiques?.fields.forme_marche)}
+              planningDemande={piecesIllisibles || planningDemande(pieces, criteres)}
               visite={champsCritiques?.fields.visite_site?.value}
               variables={variables}
               onVariables={setSaisie}

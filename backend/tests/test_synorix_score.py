@@ -130,8 +130,8 @@ def test_qualification_empty_vault_is_neutral():
 
 
 def test_no_qualification_required():
-    result = _build(reqs=[_Req("Fournir un KBIS.")])
-    assert _comp(result, "qualifications")["statut"] == "ok"
+    for texte in ("Fournir un KBIS.", "Compteurs mesurant les tensions et la puissance efficaces."):
+        assert _comp(_build(reqs=[_Req(texte)]), "qualifications")["explication"] == "Aucune qualification spécifique exigée dans le DCE.", texte
 
 
 # ─── 1.7 : aucun critère de prix ─────────────────────────────────────────────

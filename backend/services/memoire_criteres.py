@@ -35,7 +35,7 @@ PARTIES = tuple(MODELE)
 _MOTS_VIDES = frozenset(
     "des les aux par pour sur avec dans une qui que ses son sans leur leurs ainsi afin vis visant "
     "prise prises pris cette ces est sont ete etre mis "
-    "volet volets aspect aspects".split()                  # « volet environnemental », « volet social » : le mot commun ne les rapproche pas
+    "volet volets aspect aspects consideration considerations".split()     # « volet environnemental », « volet social » : le mot commun ne les rapproche pas
 )
 
 # Mots d'usage courant : ils ne désignent aucune partie à eux seuls.
@@ -49,6 +49,10 @@ _MEMES = {"reconnaissance": "visite"}
 
 # Un seul mot : écrit en deux, « ses sous-traitants » en comptait deux du même sujet.
 _SOUS_TRAITANCE = re.compile(r"\bsous[\s-]?trait\w+")
+
+# « Considérations sociales », « performance en matière sociale » : ce que l'acheteur note ; l'égalité et l'insertion, ce que l'entreprise y répond.
+_SOCIAL = re.compile(r"\begalite (?:professionnelle|salariale|entre les (?:femmes|hommes))|\bfemmes?[\s/-]+(?:et )?hommes?\b"
+                     r"|\binsertion (?:professionnelle|sociale|des publics|par l'activite)")
 
 # Le chantier, pas l'histoire de l'entreprise.
 _MONUMENT = re.compile(r"\b(monument|batiment|edifice|site|centre|patrimoine)s?\s+historiques?\b")
@@ -67,10 +71,14 @@ def _racine(mot: str) -> str:
     return mot[:7]
 
 
+def _dire_autrement(plie: str) -> str:
+    return _SOCIAL.sub(r"\g<0> social", _MONUMENT.sub(r"\1", _SOUS_TRAITANCE.sub("soustraitance", plie)))
+
+
 def _mots(texte: str) -> list[str]:
     """Racines des mots utiles d'un texte, dans l'ordre (doublons conservés)."""
     sortie = []
-    for brut in re.findall(r"[a-z0-9]+", _MONUMENT.sub(r"\1", _SOUS_TRAITANCE.sub("soustraitance", _sans_accents(texte)))):
+    for brut in re.findall(r"[a-z0-9]+", _dire_autrement(_sans_accents(texte))):
         if len(brut) < 3 or brut in _MOTS_VIDES:
             continue
         sortie.append(_racine(_MEMES.get(brut, brut)))

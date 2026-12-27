@@ -36,6 +36,17 @@ def test_les_nombres_imprimes_par_l_acheteur_ne_comptent_pas():
     assert mo.lire(" \n ") is None                                             # un scan : rien n'est lu, rien n'est dit
 
 
+def test_un_acte_qui_renvoie_a_l_annexe_financiere_n_a_pas_de_place_pour_un_montant():
+    """Le tableau du groupement y dit « Montant HT de la prestation » : ce n'est pas une demande, le prix est dans l'annexe."""
+    groupement = "\nNature de la prestation\nMontant HT de la prestation\n"
+    for renvoi in ("aux prix indiqués dans l’annexe financière jointe au présent document.", "aux prix indiqués détaillés dans l’annexe financière",
+                   "Aux prix du bordereau des prix unitaires,"):
+        assert mo.lire(renvoi + groupement)["demande"] is False
+        assert mo.lire("aux prix indiqués ci-dessous ;" + groupement + renvoi)["demande"] is True          # le modèle du ministère : l'un ou l'autre
+    assert mo.lire("ou aux prix indiqués ci-dessous ou dans l’annexe financière" + groupement)["demande"] is True
+    assert mo.lire(groupement)["demande"] is True
+
+
 def test_un_texte_hostile_se_lit_en_temps_lineaire():
     import time
     debut = time.perf_counter()

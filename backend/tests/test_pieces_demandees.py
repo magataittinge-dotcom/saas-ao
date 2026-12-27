@@ -137,7 +137,7 @@ def test_chaque_code_a_sa_ligne():
 # ── Un mot-clé ne se trouve pas dans un mot plus long ─────────────────────────
 
 @pytest.mark.parametrize("mots, texte, trouve", [
-    (["rge"], "cahier des charges", False), (["rge"], "certificat rge en cours", True), (["rge"], "certificat_rge2026.pdf", True),
+    (["rge"], "cahier des charges", False), (["rge"], "certificat rge en cours", True), (["caces"], "tensions et puissance efficaces", False), (["caces"], "caces_r482.pdf", True), (["rge"], "certificat_rge2026.pdf", True),
     (["rib"], "l'attributaire remet", False), (["rib"], "joindre un rib.", True),
     (["dce"], "dcestructure", False), (["decennale"], "attestations decennales", True), (["urssaf"], "attestationurssaf.pdf", True),
     (["memoire tech"], "memoire technique", False), (["ae signe"], "ae signe", True), (["(paq)"], "le plan (paq) du lot", True),
@@ -287,10 +287,23 @@ def test_les_pieces_d_une_autre_entreprise_tiennent_en_une_ligne():
                 _demande("Pouvoirs des cotraitants", _piece("pouvoir", si="groupement")), _demande("DC2 de chaque membre", _piece("dc2", si="groupement")),
                 _demande("Engagement écrit du tiers", _piece("autre", "Engagement", si="capacites_tiers")), _demande("Mon DC2", _piece("dc2"))]
     assert _lignes(*demandes) == [
-        ("dc4", "Déclaration de sous-traitance (DC4)", "depot", "sous_traitance"),
+        ("dc4", "Déclaration de sous-traitance (DC4), avec les pièces du sous-traitant : déclaration du candidat (DC2), notice", "depot", "sous_traitance"),
         ("autre", "Groupement : pouvoirs et pièces de chaque membre", "depot", "groupement"),
         ("autre", "Engagement et pièces de l’entreprise dont vous utilisez les moyens", "depot", "capacites_tiers"),
         ("dc2", PIECES["dc2"][1], "depot", None)]
+
+
+def test_la_ligne_du_dc4_nomme_les_pieces_du_sous_traitant():
+    """Un règlement les énumère, la ligne ne disait que « DC4 » : l'entreprise les découvrait au dépôt. Le formulaire porte déjà ses déclarations."""
+    def demande(type_, nom, **plus):
+        return _demande(nom, _piece(type_, nom, si="sous_traitance", **plus))
+    [(_, dit, *_)] = _lignes(
+        demande("dc4", "Acte spécial (ATTRI2)"), demande("rib", "RIB du sous-traitant"), demande("kbis", "Extrait Kbis du sous-traitant"), demande("rib", "Relevé bancaire"),
+        demande("memoire_technique", "CV et qualifications des sous-traitants proposés"), demande("autre", "Capacités financières du sous-traitant"),
+        demande("declaration_honneur", "Déclaration du sous-traitant"), demande("autre", "Attestation sur l'honneur du sous-traitant (casier judiciaire)"),
+        demande("urssaf", "Attestation du sous-traitant", quand="attribution"))
+    assert dit == ("Déclaration de sous-traitance (DC4), avec les pièces du sous-traitant : RIB, extrait Kbis, CV et qualifications, capacités financières")
+    assert [l[1] for l in _lignes(demande("dc4", "DC4"))] == ["Déclaration de sous-traitance (DC4)"]
 
 
 def test_le_dc1_porte_la_declaration_sur_l_honneur():

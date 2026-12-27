@@ -64,6 +64,8 @@ _ELEC = re.compile(r"habilitations?\s+electriques?")
 _SS3 = re.compile(r"sous[\s-]*sections?\s*3\b|\bss\s?3\b")
 _SS4 = re.compile(r"sous[\s-]*sections?\s*4\b|\bss\s?4\b")
 _FORMATION = re.compile(r"\bforme[es]?\b|formation|certifi|qualifi|habilit|competence|attestation")
+# « aucun déchet amianté sans certificat d'acceptation préalable » : ce papier suit le déchet, pas la personne
+_DECHETS = re.compile(r"(?:certificats?|attestations?)\s+(?:de\s+|d')?(?:acceptation|prise en charge|destruction|elimination|traitement|enfouissement)\w*")
 _HAUTEUR = re.compile(r"trava(?:il|ux)\s+(?:en|a)\s+hauteur")
 _QUALIBAT = re.compile(r"qualibat\s*:?([^.;:\n]{0,60})")
 _CODE_QUALIBAT = re.compile(r"\b(\d{4})\b")
@@ -92,7 +94,7 @@ def habilitations_citees(texte: str) -> dict[str, set[str]]:
         trouve["aipr"] = set()
     if _ELEC.search(t):
         trouve["habilitation_electrique"] = set()
-    if "amiante" in t:
+    if "amiante" in (t := _DECHETS.sub(" ", t)):
         if _SS3.search(t):
             trouve["amiante_ss3"] = set()
         if _SS4.search(t):

@@ -118,6 +118,16 @@ test('Rédiger montre les pages comptées par le serveur, la limite et sa source
   assert.doesNotMatch(rediger({}), /sections brèves/i)
 })
 
+test('Rédiger, un accord-cadre : ses phases se saisissent quand le dossier demande un planning', () => {
+  const preparer = (...pieces: string[]) => texte(ecran(
+    <ClerkProvider publishableKey={CLE}><StepMemoire project={projet('a', { selected_lot: 'lot1' })} /></ClerkProvider>,
+    [[['memoire', 'a', 'lot1'], null], [['critical-fields', 'a'], { fields: { forme_marche: { value: { forme: 'bons_de_commande' }, source: null } } }],
+      [['checklist', 'a'], pieces.map((p) => ({ id: p, document_type_required: p }))]],
+  ))
+  assert.match(preparer('dc1_template', 'planning'), /Saisir mes phases/)
+  assert.doesNotMatch(preparer('dc1_template'), /Saisir mes phases/)
+})
+
 test('Rédiger, avant la rédaction : la limite que le mémoire suivra, avec sa source', () => {
   const plan = { resume: { parties: 9 }, valide: true, chapitres: [], plan_acheteur: null, limite_pages: limite(), limite_dossier: limite() }
   const preparer = (plus: object) => texte(ecran(

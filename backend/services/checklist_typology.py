@@ -330,6 +330,7 @@ class ChecklistLine:
     quand: Optional[str] = None         # comme dans `Classification`
     si: Optional[str] = None
     demandee_par: frozenset[str] = frozenset()      # toutes les pièces qui la demandent
+    du_sous_traitant: tuple[str, ...] = ()          # ce que le dossier demande de lui, en plus du DC4
 
     @property
     def rang(self) -> tuple[bool, bool, bool]:
@@ -398,7 +399,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
             source_exigence_id=getattr(r, "id", None) if excerpt else None,
             source_document=getattr(r, "source_document", None) if excerpt else None,
             source_page=getattr(r, "source_page", None) if excerpt else None,
-            demandee_par=frozenset({getattr(r, "source_document", None) or ""}),
+            demandee_par=frozenset({getattr(r, "source_document", None) or ""}), du_sous_traitant=_du_sous_traitant(r),
         )
         cle = _cle(lue)
         # Une pièce par lot identique à une commune est absorbée (pas de doublon).
@@ -419,7 +420,28 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     _reunir_les_sigles(plan)
     _reunir_les_assurances(plan)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
+    for ligne in plan.lines:
+        if ligne.du_sous_traitant:
+            ligne.label = f"{PIECES['dc4'][1]}, avec les pièces du sous-traitant : {', '.join(ligne.du_sous_traitant)}"
     return plan
+
+
+_LE_SOUS_TRAITANT = re.compile(r"\s+(?:(?:du|des|de chaque|de la|engageant le|sur l['’])\s*(?:personne\s+engageant\s+le\s+)?sous-traitant.*)$", re.IGNORECASE)
+_DITE_DANS_LE_DC4 = re.compile(r"(?:declarations?|attestations? sur l.honneur)\b")       # le formulaire porte déjà ses déclarations sur l'honneur
+
+
+def _du_sous_traitant(exigence) -> tuple[str, ...]:
+    """« RIB du sous-traitant », « Attestation URSSAF du sous-traitant » : la ligne du DC4 les nomme, sinon l'entreprise les découvre au dépôt."""
+    piece = getattr(exigence, "piece", None)
+    if not isinstance(piece, dict) or piece.get("si") != demandees.SOUS_TRAITANCE or piece.get("quand") == demandees.ATTRIBUTION:
+        return ()
+    type_, sien = demandees.CODES.get(piece.get("type"), "autre"), piece.get("nom") or ""
+    if type_ in ("dc4", "declaration_honneur") or _DITE_DANS_LE_DC4.match(_norm(sien)):
+        return ()
+    groupe, nom = PIECES.get(type_, ("", ""))
+    if not nom or groupe == "synorix":              # « CV des sous-traitants proposés », lu comme un morceau du mémoire
+        nom = _LE_SOUS_TRAITANT.sub("", sien).strip()
+    return (nom if re.match(r"[A-Z]{2}", nom) else nom[:1].lower() + nom[1:],) if nom else ()
 
 
 def _cle(lue: Classification) -> Optional[str]:
@@ -497,6 +519,7 @@ def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     """La même pièce, demandée encore : la ligne garde la demande la plus forte et le passage qui la porte."""
     ligne.merged_count += autre.merged_count
     ligne.demandee_par |= autre.demandee_par
+    ligne.du_sous_traitant = tuple(dict.fromkeys(ligne.du_sous_traitant + autre.du_sous_traitant))
     if ligne.canonical_type == _QUALIFICATION:
         ligne.label = _noms_des_certificats(ligne.label, autre.label)
     elif ligne.canonical_type == _REFERENCES and ligne.label == PIECES[_REFERENCES][1]:

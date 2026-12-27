@@ -16,7 +16,7 @@ const MOTS_PAR_METIER: Record<string, RegExp> = {
   vrd: /\bvrd\b|voirie|r[ée]seaux divers|am[ée]nagements? ext[ée]rieurs?/i,
   demolition: /d[ée]molition|d[ée]samiantage|d[ée]construction|curage/i,
   etancheite: /[ée]tanch[ée]it[ée]/i,
-  carrelage: /carrelage|rev[êe]tements? de sols?|sols? durs?|fa[ïi]ence/i,
+  carrelage: /carrelage|rev[êe]tements? (?:de sols?|souples?)|sols? (?:durs?|souples?)|parquet|fa[ïi]ence/i,
   platrerie: /pl[âa]trerie|cloisons?|plafonds?|doublage/i,
   serrurerie: /serrurerie|m[ée]tallerie|garde-corps/i,
   ascenseurs: /ascenseur|[ée]l[ée]vateur/i,

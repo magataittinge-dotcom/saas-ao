@@ -11,7 +11,7 @@ import { construireCarteAO } from '@/lib/carteAO'
 import { RIEN_DECOMPTE } from '@/hooks/useLancerLecture'
 import { ZoneDepot, SUITE_DEPOT } from '@/components/depot/ZoneDepot'
 import { EtatDePiece, LignePiece, ListePieces } from '@/components/project/LignePiece'
-import { redit } from '@/components/project/LigneARemplir'
+import { redit, sansLeNom } from '@/components/project/LigneARemplir'
 import AVerifierAvantEngagement from '@/components/project/AVerifierAvantEngagement'
 import { statutPiece } from '@/lib/statutPiece'
 import { lire, sansCommentaires } from './outils/sources'
@@ -80,6 +80,7 @@ test('Pièces : une phrase de faits sans zéro, le nom sans la note du logiciel,
   assert.equal(nomPiece('pouvoir', 'Pouvoir / habilitation à signer'), 'Pouvoir / habilitation à signer')
   assert.equal(redit('DC1 — Lettre de candidature', 'Lettre de candidature (DC1)'), true)
   assert.equal(redit('Attestation de visite du site', 'Attestation de visite'), false)
+  assert.equal(sansLeNom('Déclaration de sous-traitance (DC4), avec les pièces du sous-traitant : RIB', 'Déclaration de sous-traitance (DC4)'), 'Avec les pièces du sous-traitant : RIB')
   const html = renderToStaticMarkup(
     <ListePieces>
       <LignePiece id="a" nom="Attestation inventée" etat={<EtatDePiece statut={statutPiece({ status: 'manquant' })} />} />

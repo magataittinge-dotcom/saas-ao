@@ -133,7 +133,9 @@ def _corps(parties):
 
 
 def _titres(reponse):
-    return [c["titre"] for c in reponse.json()["chapitres"]]
+    vue = reponse.json()
+    gardes = {p["chapitre"]["id"] for p in vue["parties"] if p["chapitre"] and not p["retiree"]}
+    return [c["titre"] for c in vue["chapitres"] if c["id"] in gardes]
 
 
 def test_le_cadre_de_l_acheteur_donne_les_chapitres(client, db_session, test_org):

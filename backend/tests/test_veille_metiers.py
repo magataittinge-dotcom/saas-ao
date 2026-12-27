@@ -96,6 +96,9 @@ def test_le_repli_objet_ne_joue_que_sans_indice():
     ("Travaux de voirie et d'assainissement", ["vrd"]),
     ("Création d'espaces verts", ["espaces_verts"]),
     ("Pose de carrelage et faïence", ["carrelage"]),
+    ("Lot 03 — REVÊTEMENT SOUPLE", ["carrelage"]),
+    ("Revêtements de sols souples et peinture", ["peinture", "carrelage"]),
+    ("Réfection du revêtement de chaussée", ["autre"]),
     ("Étanchéité des terrasses", ["etancheite"]),
 ])
 def test_repli_objet_par_mots_entiers(objet, attendu):

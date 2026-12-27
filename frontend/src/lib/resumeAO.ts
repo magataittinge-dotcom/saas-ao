@@ -124,6 +124,9 @@ export function sourceParMots(exigences: readonly ExigenceCitee[], mots: RegExp)
   return e?.source_document ? { document: e.source_document, page: e.source_page ?? null, excerpt: e.source_excerpt ?? null } : null
 }
 
+// « la durée de garantie des articles », « des garanties techniques et financières » : d'autres garanties, à d'autres pages.
+const RETENUE = /retenue de garantie|garantie (?:à première demande|bancaire)|caution (?:personnelle|bancaire|solidaire)/i
+
 export function pointsAVerifier(
   champs: ChampsAVerifier | null | undefined, infos: InfosMarche | null | undefined, exigences: readonly ExigenceCitee[],
   maintenant: Date = new Date(),
@@ -179,7 +182,7 @@ export function pointsAVerifier(
   const garanties: string[] = []
   if (typeof i.retenue_garantie_pct === 'number') garanties.push(`retenue de garantie de ${pourcent(i.retenue_garantie_pct)}`)
   if (i.caution_remplacante === true) garanties.push('remplaçable par une garantie bancaire')
-  if (garanties.length) points.push({ id: 'garanties', libelle: 'Garanties', valeur: garanties[0].charAt(0).toUpperCase() + garanties.join(', ').slice(1) + '.', source: source('retenue_garantie_pct', /garantie|caution/i) })
+  if (garanties.length) points.push({ id: 'garanties', libelle: 'Garanties', valeur: garanties[0].charAt(0).toUpperCase() + garanties.join(', ').slice(1) + '.', source: source('retenue_garantie_pct', RETENUE) })
   // La durée telle que le règlement l'écrit (« 6 mois ») ; une analyse d'avant ce champ n'en a que le nombre de jours.
   const validite = champs?.validite_offres
   if (typeof i.validite_offres_jours === 'number') {
