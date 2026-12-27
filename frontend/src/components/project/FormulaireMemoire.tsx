@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
 import MemoirePreflight, { QuotaMemoire, usePhasesAcheteur, type PreflightSelection } from '@/components/project/MemoirePreflight'
@@ -11,7 +12,7 @@ import { Carte } from '@/components/ui/carte'
 import { Champ, ChampDate, ChampNombre, GroupeChamp, ZoneTexte } from '@/components/ui/champ'
 import { Message } from '@/components/ui/message'
 import { espacesFr } from '@/lib/espacesFr'
-import { statutVisite } from '@/lib/carteAO'
+import { joursDeVisite, statutVisite } from '@/lib/carteAO'
 import type { SourceFait, VisiteLue } from '@/types'
 
 interface Props {
@@ -68,15 +69,16 @@ export default function FormulaireMemoire({
   const { phases: phasesAcheteur } = usePhasesAcheteur(projectId)
   const maj = (cle: Exclude<keyof VariablesMemoire, 'gantt_phases'>) => (e: { target: { value: string } }) =>
     onVariables({ ...variables, [cle]: e.target.value })
+  const [visiteFausse, setVisiteFausse] = useState(false)      // une date mal écrite : le mémoire partirait sans la visite
   const manque = !variables.nb_ouvriers || (!parCommandes && !variables.delai)
   const ouvriers = variables.nb_ouvriers === '' ? null : Number(variables.nb_ouvriers)
   const visitePrevue = visite?.statut === 'obligatoire' || visite?.statut === 'facultative'
   const champVisite = (
     <GroupeChamp
       libelle="Visite du site, si vous l’avez faite"
-      aide={`${visite && visitePrevue ? `Dans le dossier\u00a0: ${statutVisite(visite).toLowerCase()}. ` : ''}Sans date, le mémoire ne dit pas qu’elle a eu lieu.`}
+      aide={`${visite && visitePrevue ? `Dans le dossier\u00a0: ${[statutVisite(visite).toLowerCase(), joursDeVisite(visite)].filter(Boolean).join(', ')}. ` : ''}Sans date, le mémoire ne dit pas qu’elle a eu lieu.`}
     >
-      <ChampDate valeur={variables.visite_le || null} onChange={(jour) => onVariables({ ...variables, visite_le: jour ?? '' })} />
+      <ChampDate valeur={variables.visite_le || null} onFausse={setVisiteFausse} onChange={(jour) => onVariables({ ...variables, visite_le: jour ?? '' })} />
     </GroupeChamp>
   )
 
@@ -106,7 +108,7 @@ export default function FormulaireMemoire({
         {erreur && <Message ton="erreur">{erreur}</Message>}
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <Bouton variante="principal" onClick={onGenerer} disabled={enCours || attente !== null || manque}>
+          <Bouton variante="principal" onClick={onGenerer} disabled={enCours || attente !== null || manque || visiteFausse}>
             {echec ? 'Relancer la rédaction' : hasMemoire ? 'Régénérer le mémoire' : 'Rédiger le mémoire'}
           </Bouton>
           <QuotaMemoire projectId={projectId} />

@@ -95,18 +95,32 @@ export function heureDepuisSaisie(saisie: string): string | null {
   return heures < 24 && minutes < 60 ? `${heures}h${String(minutes).padStart(2, '0')}` : null
 }
 
+export const DATE_FAUSSE = 'Écrivez la date en chiffres\u00a0: 08/12/2026.'
+
+/** Ce qui ne va pas dans un champ, et comment le corriger. */
+function ErreurChamp({ id, children }: { id?: string; children: React.ReactNode }) {
+  return (
+    <p id={id} role="alert" className="flex items-start gap-1.5 text-xs font-medium text-rouge-ink">
+      <AlertCircle aria-hidden size={14} strokeWidth={2} className="mt-px shrink-0" />{children}
+    </p>
+  )
+}
+
 /**
  * Date : une saisie « jj/mm/aaaa » (aucun sélecteur natif, dont le format dépend du navigateur). `valeur` et `onChange` parlent
- * en AAAA-MM-JJ ; la saisie est vérifiée à la sortie du champ, et une date impossible le marque en erreur.
+ * en AAAA-MM-JJ ; la saisie est vérifiée à la sortie du champ. Une date impossible n'est pas transmise : le champ le dit, et `onFausse`
+ * le dit à l'écran, qui ne part pas sans elle.
  */
-export function ChampDate({ valeur, onChange, className, onBlur, ...props }: Omit<React.ComponentProps<'input'>, 'value' | 'onChange' | 'type'> & {
+export function ChampDate({ valeur, onChange, onFausse, className, onBlur, ...props }: Omit<React.ComponentProps<'input'>, 'value' | 'onChange' | 'type'> & {
   valeur: string | null | undefined
   onChange: (iso: string | null) => void
+  onFausse?: (fausse: boolean) => void
 }) {
   const [saisie, setSaisie] = React.useState(saisieDepuisDate(valeur))
-  const [fausse, setFausse] = React.useState(false)
-  React.useEffect(() => { setSaisie(saisieDepuisDate(valeur)); setFausse(false) }, [valeur])
-  return (
+  const [fausse, setFausseIci] = React.useState(false)
+  const setFausse = (f: boolean) => { setFausseIci(f); if (f !== fausse) onFausse?.(f) }
+  React.useEffect(() => { setSaisie(saisieDepuisDate(valeur)); setFausseIci(false) }, [valeur])
+  return (<>
     <input
       type="text" inputMode="numeric" autoComplete="off" placeholder="jj/mm/aaaa" maxLength={10}
       value={saisie}
@@ -123,7 +137,8 @@ export function ChampDate({ valeur, onChange, className, onBlur, ...props }: Omi
       // après `props` : GroupeChamp y met toujours la clé, vide quand il n'a pas d'erreur, et elle effaçait celle du champ
       aria-invalid={fausse || props['aria-invalid'] || undefined}
     />
-  )
+    {fausse && <ErreurChamp>{DATE_FAUSSE}</ErreurChamp>}
+  </>)
 }
 
 /** « 250000,5 » → « 250 000,5 » (espace insécable entre les milliers de la partie entière). */
@@ -195,11 +210,7 @@ export function GroupeChamp({ libelle, aide, erreur, facultatif, children, class
       </label>
       {React.cloneElement(children, { id, 'aria-describedby': decrit, 'aria-invalid': erreur ? true : children.props['aria-invalid'] })}
       {aide && !erreur && <p id={`${id}-aide`} className="text-xs text-fg-3">{aide}</p>}
-      {erreur && (
-        <p id={`${id}-erreur`} role="alert" className="flex items-start gap-1.5 text-xs font-medium text-rouge-ink">
-          <AlertCircle aria-hidden size={14} strokeWidth={2} className="mt-px shrink-0" />{erreur}
-        </p>
-      )}
+      {erreur && <ErreurChamp id={`${id}-erreur`}>{erreur}</ErreurChamp>}
     </div>
   )
 }
