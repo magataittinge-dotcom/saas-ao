@@ -81,6 +81,20 @@ def touche_au_sol(nom: Optional[str]) -> bool:
     return not _AU_SOL.isdisjoint(siennes) if siennes else not _SECOND_OEUVRE.search(en_mots(nom))
 
 
+# ── Les engins du sol ─────────────────────────────────────────────────────────
+
+_ENGINS_DU_SOL = un_de("pelle", "mini pelle", "minipelle", "pelleteuse", "tractopelle", "tracto pelle", "chargeuse", "bulldozer", "niveleuse",
+                       "compacteur", "rouleau vibrant", "rouleau compresseur", "plaque vibrante", "pilonneuse", "dameuse", "blindage", "trancheuse",
+                       "laser de canalisation", "tombereau", "dumper", "finisseur", "raboteuse", "gravillonneu*", "porte engin")
+_SES_TRANCHEES = un_de("reseau", "tranchee", "eclairage public", "amenagement*", "espace vert", "paysag*", "cloture", "demolition", "geotherm*")
+
+
+def engin_hors_metier(designation: Optional[str], nom_du_lot: Optional[str]) -> bool:
+    """Une pelle ou un compacteur, pour un lot qui ne creuse ni ne fonde : l'entreprise l'a, ce chantier n'en a pas l'usage."""
+    lot = en_mots(nom_du_lot)
+    return bool(lot and _ENGINS_DU_SOL.search(en_mots(designation))) and not touche_au_sol(nom_du_lot) and not _SES_TRANCHEES.search(lot)
+
+
 # ── Les références proches du lot ─────────────────────────────────────────────
 
 _MOTS_DE_TOUS_LES_LOTS = frozenset({"lot"})

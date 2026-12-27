@@ -15,6 +15,22 @@ VRD, PLOMBERIE, COUVERTURE, MENUISERIES = (
     "05-vrd.md", "06-plomberie-cvc.md", "07-etancheite-couverture.md", "08-menuiseries-exterieures.md")
 
 
+# ── Les engins du sol ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("engin", ["Pelle à chenilles 14 t", "Mini-pelle 3,5 t", "Compacteur double bille", "Blindages de tranchée", "Laser de canalisation",
+                                   "Chargeuse", "Plaque vibrante", "Porte-engins", "PELLETEUSES"])
+def test_un_engin_de_terrassement_ne_sert_pas_un_lot_de_second_oeuvre(engin):
+    for lot in ("Menuiseries extérieures", "Lot 02 - Peinture", "Électricité CFO / CFA", "Plâtrerie - Cloisons", "Plomberie sanitaire"):
+        assert corps_metier.engin_hors_metier(engin, lot), lot
+    for lot in ("VRD", "Gros œuvre", "Démolition", "Menuiseries et clôtures", "Électricité et réseaux extérieurs", "Tous corps d'état", "", None):
+        assert not corps_metier.engin_hors_metier(engin, lot), lot                                       # dans le doute, il reste
+
+
+def test_un_outil_de_tous_les_metiers_reste():
+    for outil in ("Fourgon", "Camion 6x4", "Rouleau laine 180 mm", "Laser rotatif", "Cylindres sur organigramme", "Nacelle", "", None):
+        assert not corps_metier.engin_hors_metier(outil, "Peinture"), outil
+
+
 # ── La méthode de référence ───────────────────────────────────────────────────
 
 @pytest.mark.parametrize("nom, attendues", [
