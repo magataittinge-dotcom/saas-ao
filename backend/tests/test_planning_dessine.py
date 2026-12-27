@@ -111,9 +111,9 @@ def test_le_metier_ecrit_l_emporte_sur_un_numero_mal_tape(lire):
                            mois=[], entete=[("Mois 1", _x(1), HAUT - 21), ("Mois 2", _x(5), HAUT - 21)]))
     lots = {"lot1": "Lot 1 - Maçonnerie", "lot2": "ELECTRICITE", "lot3": "Menuiseries extérieures", "lot4": "Porte automatique"}
     assert [nom for nom, *_ in _phases(grille, "lot3", lots)[1]] == [
-        "MENUISERIE : quincaillerie (PORTE C1)", "MENUISERIE : quincaillerie", "MENUISERIE porte C3"]        # la seconde, hors des dates de ses volets
+        "MENUISERIE : quincaillerie", "MENUISERIE : quincaillerie (PORTE C1)", "MENUISERIE porte C3"]        # la première, hors des dates de ses volets
     assert [nom for nom, *_ in _phases(grille, "lot2", lots)[1]] == ["ELEC : essais", "ELEC : prises"]
-    assert [nom for nom, *_ in _phases(grille, "lot4", lots)[1]] == ["PORTE AUTO : pose", "PORTE AUTO : réglages"]
+    assert [nom for nom, *_ in _phases(grille, "lot4", lots)[1]] == ["PORTE AUTO : réglages", "PORTE AUTO : pose"]          # dans l'ordre des semaines
     # deux lots du même métier, ou des lots sans leur nom : le numéro décide
     for autres in ({**lots, "lot1": "Menuiseries intérieures"}, list(lots)):
         assert "ELEC : prises" in [nom for nom, *_ in _phases(grille, "lot3", list(autres))[1]]
@@ -177,7 +177,7 @@ def test_des_conges_sur_toute_la_hauteur_ne_sont_les_travaux_de_personne(lire):
 def test_une_ligne_sans_lot_n_est_pas_donnee_au_lot_d_au_dessus(lire):
     lignes = [("Constat", (0, 0, NOIR)), ("Bordures", (2, 3, NOIR)), ("Voirie", (1, 8, NOIR)), ("Contrôle de l'acheteur", (4, 5, NOIR))]
     grille = lire(*tableau(lignes, groupes=[("Lot 1", 1, 2)]))
-    assert _phases(grille, "lot1")[1] == [("Bordures", 2, 2), ("Voirie", 1, 8)]
+    assert _phases(grille, "lot1")[1] == [("Voirie", 1, 8), ("Bordures", 2, 2)]
 
 
 def par_mois(lignes, parts=2, premier=0, prefixe="M", eclats=()):
@@ -203,8 +203,9 @@ def test_une_colonne_par_mois_du_chantier(lire):
     grille = lire(*par_mois(CHANTIER))
     assert (grille["mois"][:4], grille["mois"][-1], len(grille["mois"])) == ([0.0, 0.5, 1.0, 1.5], 10.0, 21)
     lu, phases = _phases(grille, "lot1")
-    # Les réseaux partent au début du mois 2, soit la neuvième semaine. Les clôtures puis, cinq mois plus tard, les plantations : deux passages.
-    assert phases == [("Réseaux", 1, 6), ("Enrobés", 27, 4), ("Clôtures et plantations", 5, 2), ("Clôtures et plantations", 29, 6)]
+    # Les réseaux partent au début du mois 2, soit la neuvième semaine. Les clôtures puis, cinq mois plus tard, les plantations : deux passages,
+    # chacun à sa place.
+    assert phases == [("Réseaux", 1, 6), ("Clôtures et plantations", 5, 2), ("Enrobés", 27, 4), ("Clôtures et plantations", 29, 6)]
     assert (lu["debut"], lu["fin"], lu["numeros"], lu["mois"], lu["semaines"]) == (None, None, None, [2, 9], 34)
     lu, phases = _phases(grille, "lot2")
     assert (phases, lu["mois"]) == ([("Semis", 1, 9)], [4, 5])                 # quinze jours d'arrêt : le même passage ; la réception est à tous

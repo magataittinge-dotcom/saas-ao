@@ -231,8 +231,8 @@ def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
             if gardees[-1] is titre:
                 gardees.pop()
             gardees.append(t)
-    lundi = min(t.debut for t in gardees)
-    lundi -= timedelta(days=lundi.weekday())
+    gardees.sort(key=lambda t: t.debut)              # un planning se lit dans l'ordre du chantier : les clôtures du mois 3 avant les voiries du mois 11
+    lundi = gardees[0].debut - timedelta(days=gardees[0].debut.weekday())
     phases = [{"nom": abreger(t.nom, 200), "debut_semaine": (t.debut - lundi).days // 7 + 1,
                "duree_semaines": (t.fin - lundi).days // 7 - (t.debut - lundi).days // 7 + 1} for t in gardees[:GANTT_MAX_PHASES]]
     return phases if all(p["debut_semaine"] + p["duree_semaines"] <= GANTT_DUREE_MAX for p in phases) else []
