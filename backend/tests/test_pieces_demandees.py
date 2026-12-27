@@ -327,6 +327,19 @@ def test_le_dume_remplace_les_formulaires():
     assert _lignes(_demande("Lettre", _piece("dc1")), dume, honneur)[0][1].endswith("déclaration sur l’honneur comprise")
 
 
+def test_un_dume_ou_a_defaut_les_formulaires_il_en_faut_un():
+    """Vu sur un vrai règlement (« produire le DUME, qui peut être remplacé par les formulaires DC1 et DC2 ») : les trois étaient facultatifs."""
+    dc1, dc2 = _demande("Lettre", _piece("dc1", si="au_choix")), _demande("Déclaration", _piece("dc2", si="au_choix"))
+    a_remettre = [("dc1", "depot", None), ("dc2", "depot", None), ("dume", "depot", "au_choix")]
+    for dume in (_demande("Un DUME", _piece("dume")), _demande("Un DUME", _piece("dume", si="au_choix"))):
+        assert sorted((l[0], *l[2:]) for l in _lignes(dume, dc1, dc2)) == a_remettre
+    # un seul des deux est au choix, à côté d'un DUME qui l'est aussi : le règlement le dit facultatif, il le reste
+    obligatoire = _demande("Lettre", _piece("dc1"))
+    assert sorted((l[0], *l[2:]) for l in _lignes(_demande("Un DUME", _piece("dume", si="au_choix")), obligatoire, dc2)) == [
+        ("dc1", "depot", None), ("dc2", "depot", "au_choix"), ("dume", "depot", "au_choix")]
+    assert _lignes(dc1, dc2)[0][3] == "au_choix"                 # sans DUME, rien ne change
+
+
 def test_la_preuve_d_une_qualification_exigee_n_est_pas_facultative():
     """« Justifier de la qualification Qualibat 2181 ou équivalent, par tout moyen », sous « minima exigés » : l'écran la disait facultative."""
     def ligne(nom, priorite):
