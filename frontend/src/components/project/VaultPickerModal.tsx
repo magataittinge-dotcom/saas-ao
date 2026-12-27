@@ -151,7 +151,7 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew, o
           )}
           <div className="-mx-2 grid max-h-80 grid-cols-1 content-start gap-4 overflow-y-auto px-2">
             <Group
-              title={typeConnu(required) ? 'Du type demandé' : 'Au nom proche'}
+              title={typeConnu(required) ? 'Du type demandé' : candidates.length > 0 ? 'Au nom proche' : undefined}
               docs={candidates}
               onLink={handleLink}
               linkingId={linking}
@@ -171,7 +171,7 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew, o
 function Group({
   title, docs, onLink, linkingId, occupe, emptyText,
 }: {
-  title: string
+  title?: string
   docs: Document[]
   onLink: (doc: Document) => void
   linkingId: string | null
@@ -180,7 +180,7 @@ function Group({
 }) {
   return (
     <section className="grid grid-cols-1 gap-1.5">
-      <h3 className="text-sm font-medium text-fg-2">{title}</h3>
+      {title && <h3 className="text-sm font-medium text-fg-2">{title}</h3>}
       {docs.length === 0 ? (
         emptyText ? <p className="text-sm text-fg-2">{emptyText}</p> : null
       ) : (

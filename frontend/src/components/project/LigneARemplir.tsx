@@ -89,7 +89,7 @@ function resteDuCadre(restantes: string[]): string {
  * Un document que l'acheteur demande de remplir : formulaire (DC1, acte d'engagement…) ou tableau de prix ; ou l'un de ses cahiers
  * (CCAP, CCTP), déjà joint, à déposer seulement s'il se rend signé. LA même ligne aux étapes Pièces et Déposer, avec tous ses
  * gestes : télécharger la trame, déposer le document rempli (bouton, ou fichier glissé sur la ligne), le relire, le retirer,
- * l'écarter. D'un tableau de prix, Synorix ne vérifie que la forme (lignes remplies, total lu), jamais les prix.
+ * l'écarter. D'un tableau de prix, Synorix ne vérifie que la forme (lignes remplies, total lu, trame de l’acheteur respectée), jamais les prix.
  */
 export default function LigneARemplir({ item, echeance, onOpenSource, tableauFourni }: {
   item: ChecklistItem
