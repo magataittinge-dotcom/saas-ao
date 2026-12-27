@@ -11,6 +11,7 @@ from services.document_processor import texte_docx
 from services.exigences import exigences_pour_memoire
 from services.plan_dossier import ChoixDuPlan, choix_du_plan, plan_de_la_redaction
 from tests.cadre_fabrique import ENVIRONNEMENT, TECHNIQUE, cadre_par_critere
+from tests.test_parties_annoncees import A_PART
 from tests.test_plan_memoire_routes import (  # noqa: F401 — un dossier dont le règlement ne donne pas de plan, et des pièces qui en donnent un
     CADRE, NOTES, PID, RC_TROIS, URL, _corps, _exigence, _pas_de_limite, _piece, _projet,
 )
@@ -152,6 +153,19 @@ def test_ce_qu_une_autre_piece_demande_va_a_la_partie_qui_le_traite(avec_cadre):
     _piece(avec_cadre, "cctp", "CCTP.pdf", "Le mémoire technique comprendra :\n- les moyens humains affectés, avec leurs habilitations ;\n- le planning.\n")
     demandes = [d["details"] or d["libelle"] for p in _suivi(avec_cadre) for d in p["demandes"]]
     assert any("habilitations" in d for d in demandes)
+
+
+def test_ce_que_le_ccap_demande_dans_une_note_a_part_a_ses_parties(dossier):
+    """Le CCAP dit ce que doit contenir le « mémoire environnemental » : des parties de plus, jamais les chapitres du mémoire."""
+    _piece(dossier, "rc", "RC 2.pdf", RC_TROIS)
+    avant = [c for _cle, _titre, c in _parties(_suivi(dossier))]
+    _piece(dossier, "ccap", "CCAP.pdf", A_PART + "\nLe mémoire technique est limité à 12 pages.")
+    plan, limite = _redaction(dossier)
+    titres = {titre for _cle, titre, _chapitre in _parties(plan)}
+    assert {"Durabilité des équipements", "Réparabilité des équipements"} <= titres
+    assert {c for _cle, _titre, c in _parties(plan)} <= set(avant) and limite is None       # la longueur ne se lit pas dans le CCAP
+    demandes = {d["libelle"] for p in plan for d in p["demandes"]}
+    assert {"La composition et la provenance des matériaux", "La durabilité des équipements (durée de vie)"} <= demandes
 
 
 def test_un_reglement_qui_annonce_les_parties_donne_aussi_le_plan(dossier):

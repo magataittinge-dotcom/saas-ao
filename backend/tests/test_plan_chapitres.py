@@ -71,6 +71,10 @@ def _gardees(plan):
     ("Un dispositif de suivi connecté du chantier", []),
     ("Analyse des contraintes et difficultés du site occupé", []),
     ("Variantes", []),
+    ("La durabilité des équipements (durée de vie prévue)", []),
+    ("Réparabilité des équipements", []),
+    ("La durée de disponibilité des pièces de rechange", []),
+    ("Durée des travaux", ["partie_c.delai"]),
 ])
 def test_de_quoi_parle_une_rubrique(titre, cles):
     assert [s.principale for s in sujets(titre)] == cles
@@ -132,6 +136,8 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("La méthodologie et le planning", "Méthodologie et planning"),
     ("La réponse à ses contraintes", "Réponse aux contraintes"),
     ("La gestion de ses déchets", "Gestion des déchets"),
+    ("La réparabilité des équipements (indiquer la durée de disponibilité des pièces de rechange)", "Réparabilité des équipements"),
+    ("Le planning (détaillé)", "Planning (détaillé)"),
 ])
 def test_une_phrase_du_reglement_devient_un_titre(libelle, titre):
     assert pc.titre_court(libelle) == titre

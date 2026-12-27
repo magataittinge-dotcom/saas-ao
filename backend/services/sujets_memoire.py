@@ -97,10 +97,21 @@ _POUR = re.compile(r"^(?:l'|la |les |une |des |notre |votre |vos )?(?:methodolog
                    r" (?:pour|afin de|visant a) (?=\w+(?:er|ir|re)\b)")
 
 
+# La tenue d'un ouvrage dans le temps n'a pas de partie dans le modèle : ni les engins de l'entreprise (« équipements »), ni le délai (« durée »).
+_DANS_LE_TEMPS = re.compile(r"^(?:l'|la |les )?(?:durabilite|reparabilite|longevite|durees? de vie|cycle de vie|"
+                            r"(?:duree de )?disponibilite des pieces|pieces? (?:de rechange|detachees?))\b")
+
+
+def dans_le_temps(titre: str) -> bool:
+    return bool(_DANS_LE_TEMPS.match(" ".join(_sans_accents(titre).split())))
+
+
 def sujets(titre: str) -> list[Sujet]:
     """De quoi parle une rubrique, dans l'ordre où son titre le dit ; vide quand aucune partie du modèle n'en traite. « Effectifs et
     moyens humains » : un seul sujet, le plus large."""
     plie = " ".join(_sans_accents(titre).split())
+    if dans_le_temps(plie):
+        return []
     pour = _POUR.match(plie)
     return pour and _dits(plie[pour.end():]) or _dits(plie)
 

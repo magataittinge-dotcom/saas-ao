@@ -43,6 +43,18 @@ MUSEE = _plan(
     ("Organisation d'un chantier propre et limitation des transports", [("partie_c.ajout_1", None)]))
 
 
+def test_un_memoire_environnemental_dit_aussi_la_vie_des_materiaux():
+    """La composition des matériaux et la durée de vie des équipements y sont demandées ; la seule provenance reste au mémoire technique."""
+    contenu = _plan(
+        ("Moyens", [("partie_c.materiels", "Matériels"), ("partie_a.fournisseurs", "Composition et provenance des matériaux")]),
+        ("Qualité", [("partie_c.ajout_1", "Durabilité des équipements"), ("partie_c.ajout_2", "Compréhension du projet"), ("partie_b.dechets", "Déchets")]))
+    assert _ranges(contenu, "Mémoire environnemental") == [
+        ("1", "Composition et provenance des matériaux", []), ("2", "Durabilité des équipements", []), ("3", "Déchets", [])]
+    assert _ranges(contenu, "Note sur la gestion des déchets") == [("1", "Déchets", [])]
+    contenu["_plan"]["parties"][1]["titre"] = "Provenance des matériaux"
+    assert ("1", "Provenance des matériaux", []) not in _ranges(contenu, "Mémoire environnemental")
+
+
 def _ranges(contenu, nom):
     """[(numéro, titre du chapitre, [(numéro, titre de la partie)…])…] de la note."""
     note, sortie = du_memoire(contenu, nom), {}

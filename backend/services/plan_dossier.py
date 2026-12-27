@@ -72,11 +72,11 @@ def cadres_du_lot(db: Session, project, lot: str) -> list[ProjectDocument]:
 def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], list[dict]]:
     """(les textes qui peuvent donner le plan du mémoire, ceux qui peuvent en fixer la longueur), avec leur source : le premier qui répond
     l'emporte. Le plan : le cadre de mémoire (d'abord celui du lot), le dernier additif, le règlement, ce que l'analyse en a relevé ; une
-    pièce technique ne donne que des demandes de plus. La longueur : un additif la change, il passe donc avant le cadre ; après le texte
+    pièce technique et le CCAP ne donnent que des demandes de plus. La longueur : un additif la change, il passe donc avant le cadre ; après le texte
     de chaque pièce, ce que l'analyse y a relevé."""
     ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
     docs = recentes_d_abord(pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
-                            .filter(ProjectDocument.type.in_((*types_portant("rc", "cctp"), TYPE_ADDITIF, TYPE_CADRE)))
+                            .filter(ProjectDocument.type.in_((*types_portant("rc", "ccap", "cctp"), TYPE_ADDITIF, TYPE_CADRE)))
                             .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
     retenus = get_documents_for_lot(docs, lot, ids_lots)
     # D-03 — les textes des pièces retenues en UNE requête (avant : une par pièce).
@@ -94,14 +94,15 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
     cadres = lus(_cadres(retenus), "cadre", cadre=True)
     corrections = lus(reversed(additifs.dans_l_ordre(retenus)))
     autres = [d for d in retenus if d.type not in (TYPE_CADRE, TYPE_ADDITIF)]
-    pieces = lus(d for d in autres if d.type not in _PIECES_TECHNIQUES)
+    pieces = lus(d for d in autres if d.type not in (*_PIECES_TECHNIQUES, "ccap"))
+    clauses = lus((d for d in autres if d.type == "ccap"), plan=False)     # ce que doit dire une note à part (« mémoire environnemental »)
     techniques = lus((d for d in autres if d.type in _PIECES_TECHNIQUES), plan=False)
 
     par_piece = defaultdict(list)
     for e, texte in relevees:
         par_piece[e.source_document].append(texte)
     longueur = [t for piece in (*corrections, *cadres, *pieces) for t in (piece, *par_piece.pop(piece["source"]["document"], ()))]
-    return ([*cadres, *corrections, *pieces, *(texte for e, texte in relevees if e.category in _CATEGORIES_ANNONCE), *techniques],
+    return ([*cadres, *corrections, *pieces, *(texte for e, texte in relevees if e.category in _CATEGORIES_ANNONCE), *techniques, *clauses],
             [*longueur, *chain.from_iterable(par_piece.values()), *techniques])
 
 
