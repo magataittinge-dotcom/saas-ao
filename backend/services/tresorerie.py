@@ -17,7 +17,7 @@ from typing import List, Optional
 from models.project import TYPE_AE
 from services import additifs, penalites, prix_du_marche
 from services.critical_fields import _find_in_docs  # helper de sourcing partagé
-from services.critical_fields import textes_normalises
+from services.critical_fields import source_du_passage, textes_normalises
 from services.penalites import pourcentage
 
 # Un taux, « 5 % », « cinq (5) % », « 5,00 % » ; celui d'une PME se dit à part (`_taux_d_une_pme`).
@@ -37,6 +37,11 @@ _CAUTION_CTX = re.compile(
 # Le contrat retient une garantie sans en écrire le taux (« Le titulaire est débiteur de la retenue de garantie objet des articles… »).
 _RG_SANS_TAUX = re.compile(r"\b(?:debiteur|redevable) de la retenue de garantie|"
                            r"\bune retenue de garantie (?:est|sera) (?:prelevee|constituee|appliquee|operee|pratiquee|effectuee)")
+# « Il n'est pas procédé à la retenue de garantie », « Aucune retenue de garantie ne sera appliquée », pour tout le marché et sans condition.
+_SANS_RG = re.compile(r"(?:\b(?:il\s+)?n.(?:est|sera|y\s+a(?:ura)?)\s+pas\s+(?:\w+\s+){0,3}?(?:de\s+(?:la\s+)?|a\s+(?:la|une)\s+|une\s+)|\b(?:aucune|sans|pas\s+de)\s+)retenue\s+de\s+garantie\b"
+                      r"|\bretenue\s+de\s+garantie\s*(?:[:=–—-]\s*)?(?:sans\s+objet|neant|aucune)\b"
+                      r"|\bretenue\s+de\s+garantie\s+n.(?:est|sera)\s+(?:pas\s+)?(?:prevue|appliquee|prelevee|pratiquee|exigee|demandee|constituee|operee)\b")
+_SELON_LE_CAS = re.compile(r"\b(?:si|lorsqu\w*|quand|en cas|sauf|excepte|hormis|(?:pour|sur) (?:l|c)es (?:lots?|prestations?|marches|bons?|travaux|tranches?|pme)|inferieure?s?|superieure?s?|en dessous|jusqu)\b")
 # « Il est porté à 30 % lorsque le titulaire est une PME », « pour une petite et moyenne entreprise, ce taux est de 3 % »
 _TAUX_PME = re.compile(rf"{_PME}[^.%]{{0,60}}?\b(?:taux|avance|retenue) (?:est |sera )?(?:de |fixee? a |portee? a |ramenee? a |reduite? a ){_TAUX}"
                        rf"|{_TAUX}(?:(?!\bhors\b|\bautres\b|\bsauf\b)[^.;%]){{0,170}}?{_PME}")
@@ -55,8 +60,19 @@ _GARANTIE_AU_DESSUS = re.compile(r"\bavance\b[^.]{0,120}?\b(?:superieure?s? a|ex
                                  r"[^.]{0,160}?\bgarantie a premiere demande\b")
 _OU_CAUTION = re.compile(r"\bcaution\b[^.,;]{0,40}?,? ou (?:d.)?(?:une )?garantie a premiere demande|\bgarantie a premiere demande,? ou (?:d.)?(?:une )?caution\b")
 _AUTRE_GARANTIE = re.compile(r"\b(?:aucune|sans|pas|dispens\w+|retenue)\b")
+SANS_RETENUE = "Aucune"
 SANS_TAUX = "Prévue au contrat, sans taux écrit"
 _POINT_D_UN_CHIFFRE = re.compile(r"(?<=\d)\.(?=\d{3}\b)|(?<=\b[rldx])\. ?(?=\d)")          # « 50.000 € », « R. 2191-4 »
+
+
+def _sans_retenue(docs: List) -> Optional[dict]:
+    """La clause par laquelle le contrat renonce à la retenue de garantie ; None s'il n'y renonce pas, ou seulement selon le cas."""
+    for doc, texte, norme in textes_normalises(docs, ("ccap", TYPE_AE, "rc")):
+        for m in _SANS_RG.finditer(norme):
+            debut = max(norme.rfind(".", 0, m.start()) + 1, m.start() - 200)
+            if not _SELON_LE_CAS.search(" ".join(norme[debut:m.end()].split()) + " " + " ".join(norme[m.end():m.end() + 200].split(".")[0].split())):
+                return source_du_passage(doc, texte, *m.span())
+    return None
 
 
 def _phrases(docs: List, *pieces: str) -> list[str]:
@@ -215,6 +231,8 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List, lot: Optional[str
             explication,
             additifs.source(infos, "retenue_garantie_pct") or source or _find_in_docs(docs, re.compile(r"retenue\s+de\s+garantie"), ("ccap",))[1],
         ))
+    elif source := _sans_retenue(docs):
+        lignes.append(_ligne("retenue_garantie", "Retenue de garantie", SANS_RETENUE, "Rien n'est retenu sur vos situations à ce titre.", source))
 
     # ── Pénalités de retard ───────────────────────────────────────────────────
     lues = penalites.du_dossier(docs, infos.get("penalites_retard"))

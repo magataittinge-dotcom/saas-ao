@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CriticalBannerVue, type CriticalFieldsPayload } from '@/components/project/CriticalBanner'
+import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
 
 const vide = { value: null, source: null }
@@ -71,4 +72,13 @@ test('V3 : la carte « L’AO en 30 secondes » ne dit jamais les pénalités', 
   const faitsCarte = construireCarteAO({ projet: { name: 'AO inventé', infos_marche: { objet: 'Objet inventé' } }, champs: { delai_execution: { value: '8 mois', source: null } } })
   assert.ok(faitsCarte.length > 0)
   assert.ok(faitsCarte.every((f) => !/énalit/i.test(`${f.libelle} ${f.valeur} ${f.reste ?? ''}`)))
+})
+
+test('la retenue de garantie ne se calcule pas quand le contrat y renonce', async () => {
+  const { default: TresorerieCard } = await import('@/components/project/TresorerieCard')
+  const carte = (valeur: string) => texte(ecran(<TresorerieCard projectId="p1" onOpenSource={() => {}} />,
+    [[['tresorerie', 'p1'], { lot: null, lignes: [{ id: 'retenue_garantie', label: 'Retenue de garantie', valeur, explication: '', source: null }] }]]))
+  assert.match(carte('5 % de chaque situation'), /Calculer ma retenue de garantie/)
+  assert.doesNotMatch(carte('Aucune'), /Calculer ma retenue/)
+  assert.match(lire('../backend/services/tresorerie.py'), /^SANS_RETENUE = "Aucune"$/m, 'le mot du serveur')
 })

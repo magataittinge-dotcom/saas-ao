@@ -167,7 +167,29 @@ def test_la_retenue_de_garantie_dit_ce_que_le_contrat_accepte():
         assert "caution bancaire" in _dite(texte, "retenue_garantie", caution_remplacante=True)["explication"]
     sans_taux = _dite(f"Le titulaire est débiteur de la retenue de garantie objet des articles R. 2191-32 à R. 2191-34. {seule}", "retenue_garantie")
     assert sans_taux["valeur"] == "Prévue au contrat, sans taux écrit" and sans_taux["source"]["document"] == "CCAP.pdf"
-    assert _dite("Il n'est pas appliqué de retenue de garantie.", "retenue_garantie") is None
+
+
+@pytest.mark.parametrize("clause", [
+    "Il n’est pas procédé à la retenue de garantie prévue par les articles R.2391-21 à R.2391-24 du code\nde la commande publique.",
+    "Il n'est pas appliqué de retenue de garantie.", "Il n'y a pas de retenue de\ngarantie.", "Aucune retenue de garantie ne sera prélevée.",
+    "7.1 Retenue de garantie\nSans objet.", "Retenue de garantie : néant", "La retenue de garantie n'est pas exigée.",
+])
+def test_un_contrat_qui_renonce_a_la_retenue_le_dit(clause):
+    dite = _dite(clause, "retenue_garantie", caution_remplacante=True)
+    assert dite["valeur"] == "Aucune" and "remplaçable" not in dite["explication"]
+    assert "garantie" in dite["source"]["excerpt"].lower()
+
+
+@pytest.mark.parametrize("clause", [
+    "Pour les prestations d'entretien, il n'y a pas de retenue de garantie.", "Il n'est pas appliqué de retenue de garantie si le marché est inférieur à 50 000 €.",
+    "Aucune retenue de garantie n'est prélevée pour les lots 3 et 4.", "Le comptable ne libère pas la retenue de garantie.",
+])
+def test_une_dispense_selon_le_cas_ne_vaut_pas_pour_tout_le_marche(clause):
+    assert _dite(clause, "retenue_garantie", caution_remplacante=True) is None
+
+
+def test_une_retenue_ecrite_ailleurs_l_emporte_sur_la_dispense():
+    assert _dite("Aucune retenue de garantie sur l'étude. Une retenue de garantie de 5 % est appliquée.", "retenue_garantie")["valeur"] == "5 % de chaque situation"
 
 
 def test_penalites(lignes):
@@ -267,6 +289,14 @@ def test_la_formule_de_la_revision_n_est_pas_celle_de_l_actualisation():
     assert ligne["formule"] == "P = P0 × [0,20 + 0,80 × (In / I0)]"
     assert ligne["explication"].endswith("Le contrat limite la hausse à 3 %.")
     assert _dite("Le prix est actualisable. Formule de l’actualisation : Cn = C0 x (BTn / BT0).", "revision_prix")["formule"] == "Cn = C0 x (BTn / BT0)"
+
+
+def test_la_formule_des_penalites_n_est_pas_celle_du_prix():
+    prix, penalites = "Les prix sont fermes et actualisables.\n", "Les pénalités suivantes seront appliquées par journée de retard :\nP = V * R / 3000\n"
+    assert _dite(prix + penalites, "revision_prix").get("formule") is None
+    actualisation = "L’actualisation se fera à l’aide de la formule suivante :\nP1 = P0 [BT 53 1 /BT 53 0]\nP1 = prix actualisé\n"
+    for contrat in (prix + actualisation + penalites, penalites + prix + actualisation):
+        assert _dite(contrat, "revision_prix")["formule"] == "P1 = P0 [BT 53 1 /BT 53 0]"
 
 
 @pytest.mark.parametrize("clause, limite", [

@@ -11,6 +11,9 @@ import type { SourceFait } from '@/types'
 /** Ancre du bloc : les pénalités de retard ne sont détaillées qu'ici, les autres blocs y renvoient (V3). */
 export const ID_TRESORERIE = 'tresorerie-du-marche'
 
+/** La valeur de « Retenue de garantie » quand le contrat y renonce (`SANS_RETENUE` de `services/tresorerie.py`). */
+const SANS_RETENUE = 'Aucune'
+
 export const voirTresorerie = (): void => allerA(ID_TRESORERIE)
 
 interface TresorerieLigne {
@@ -80,12 +83,15 @@ export default function TresorerieCard({ projectId, onOpenSource }: Props) {
           )
         })}
       </ul>
-      {/* « Retenue de garantie » n'est plus dans la barre : le chiffre du contrat est ici, le calcul est un lien plus loin */}
-      <div className="px-5 py-2 sm:px-6">
-        <Bouton asChild variante="lien" className="min-h-11">
-          <Link to="/outils">Calculer ma retenue de garantie <ArrowRight size={16} strokeWidth={1.5} aria-hidden /></Link>
-        </Bouton>
-      </div>
+      {/* « Retenue de garantie » n'est plus dans la barre : le chiffre du contrat est ici, le calcul est un lien plus loin.
+          Rien à calculer quand le contrat y renonce. */}
+      {!data.lignes.some((l) => l.id === 'retenue_garantie' && l.valeur === SANS_RETENUE) && (
+        <div className="px-5 py-2 sm:px-6">
+          <Bouton asChild variante="lien" className="min-h-11">
+            <Link to="/outils">Calculer ma retenue de garantie <ArrowRight size={16} strokeWidth={1.5} aria-hidden /></Link>
+          </Bouton>
+        </div>
+      )}
     </Carte>
   )
 }

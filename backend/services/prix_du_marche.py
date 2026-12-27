@@ -26,9 +26,10 @@ _CASE_VIDE = re.compile(r"(?:[☐□❏❑◻]|\[\s*\]?)\s*(?:(?:a|les?|prix|son
 # « L'actualisation est effectuée par application d'un coefficient » : la clause elle-même, pas son titre.
 _CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|sont|sera|seront|s.effectue|s.applique|s.opere|se fait)\b"
                      r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
-_FORMULE = re.compile(r"\b(?:P|C[nm]?)\s*=\s*[^\n]{0,120}")
+_FORMULE = re.compile(r"\b(?:P1?|C[nm]?)\s*=\s*[^\n]{0,120}")
 _CALCUL = re.compile(r"[/×(]")
 _REVISION_OU_ACTUALISATION = re.compile(r"\b(?:r[ée]vis|(actualis))\w+", re.I)
+_PENALITE = re.compile(r"\bp[ée]nalit[ée]s?\b", re.I)
 # « … / BT10 (o)) Tous » : la colonne suivante du tableau (« Prix concernés »), pas la formule.
 _COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
@@ -91,7 +92,7 @@ def _debut_de_phrase(norme: str, fin: int) -> str:
 def _formule(texte: str, lot: str) -> Optional[str]:
     """La formule telle que le contrat l'écrit : les index (BT01, TP01) y gardent leurs majuscules. D'un tableau qui en donne une à chaque lot,
     celle du lot ouvert ; aucune si l'on ne sait pas laquelle, plutôt que celle d'un autre."""
-    formules = [m for m in _FORMULE.finditer(texte) if _CALCUL.search(m[0])]
+    formules = [m for m in _FORMULE.finditer(texte) if _CALCUL.search(m[0]) and not _d_une_penalite(texte, m)]
     par_lot: dict[str, str] = {}
     for m in formules:
         if rangee := _RANGEE.search(texte, max(0, m.start() - 80), m.start()):
@@ -101,6 +102,13 @@ def _formule(texte: str, lot: str) -> Optional[str]:
         return par_lot.get(lot.removeprefix("lot"))
     # Un contrat ferme pour l'un, révisable pour l'autre, écrit les deux : l'actualisation ne joue qu'une fois, la révision chaque année.
     return _seule(next((m for m in formules if not _pour_actualiser(texte, m.start())), formules[0])[0]) if formules else None
+
+
+def _d_une_penalite(texte: str, m: re.Match) -> bool:
+    """« Les pénalités suivantes seront appliquées : P = V * R / 3000 »."""
+    avant = texte[max(0, m.start() - 400):m.start()]
+    penalites = [p.end() for p in _PENALITE.finditer(avant)]
+    return bool(penalites) and not _REVISION_OU_ACTUALISATION.search(avant, penalites[-1])
 
 
 def _pour_actualiser(texte: str, position: int) -> bool:
