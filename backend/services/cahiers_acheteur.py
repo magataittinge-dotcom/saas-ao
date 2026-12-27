@@ -7,7 +7,9 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from models.project import TYPE_AE
 from services.signature_demandee import extrait_exige_signature, normaliser
+from services.type_de_piece import cite_une_annexe, clauses_citees, en_mots, est_un_word
 
 CAHIER = "cahier"       # le type de ces lignes dans la liste des pièces : leur nom et leur fichier disent lequel
 TYPES = ("ccap", "cctp", "ccp")
@@ -18,6 +20,8 @@ _EN_TETE = re.compile(rf"\W*(?:l[ea]s? |un |une )?(?:{_CAHIER})")
 _PASSAGE = re.compile(rf"\b(?:{_CAHIER})[^;]*")
 _GENERAL = re.compile(r"\bc ?c ?[at] ?g\b|\bgenerales\b")
 _PARTIES = (("ccap", re.compile(r"\bc ?c ?a ?p\b|\badministrati")), ("cctp", re.compile(r"\bc ?c ?t ?p\b|\btechniques?\b")))
+_VAUT_ACTE = re.compile(r"\b(?:vaut|valant|tenant lieu d|faisant office d)\b\W*(?:comme |d\W*|l\W*)*(?:acte d\W*engagement|ae)\b")
+SOUS_LE_TITRE = 1500
 _VISER = re.compile(r"\b(?:sign(?:e|ee|es|ees|er|ature|atures|era|eront)|paraph\w+|approuv\w+)\b")
 
 
@@ -40,6 +44,15 @@ def a_signer(nom: Optional[str], extrait: Optional[str] = None) -> bool:
         if extrait_exige_signature(passage[0] if passage else norme, _VISER):
             return True
     return False
+
+
+def vaut_acte(nom: Optional[str], texte: Optional[str]) -> bool:
+    """Ce CCAP ou ce CCP est aussi l'acte d'engagement, à compléter et à rendre : son nom (« CCAP valant AE.docx ») ou ce qui suit son titre
+    le dit. Plus loin dans le texte, la même phrase parlerait d'une autre pièce."""
+    mots = en_mots(nom or "")
+    if TYPE_AE in clauses_citees(mots, est_un_word(nom or "")) and not cite_une_annexe(mots):
+        return True
+    return bool(_VAUT_ACTE.search(_normer((texte or "")[:SOUS_LE_TITRE])))
 
 
 def fichier_joint(ligne) -> Optional[str]:

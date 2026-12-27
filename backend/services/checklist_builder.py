@@ -26,7 +26,7 @@ import logging
 from types import SimpleNamespace
 from typing import Optional
 
-from sqlalchemy import or_, text
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Query, Session, defer, joinedload, load_only, make_transient
 
 from models.checklist_item import ChecklistItem
@@ -44,7 +44,7 @@ from services.ai.checklist_matcher import (
     signature_requise,
 )
 from services import annexes_acte, cadre_tableur
-from services.cahiers_acheteur import CADRE, CAHIER, TYPES
+from services.cahiers_acheteur import CADRE, CAHIER, SOUS_LE_TITRE, TYPES, vaut_acte
 from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
@@ -485,7 +485,16 @@ def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:
     for trame in (pieces_recues(db, project_id).filter(ProjectDocument.type.in_(TRAMES.values())).order_by(ProjectDocument.id)
                   .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots))):
         par_type.setdefault(trame.type, []).append(trame)
+    if TRAMES["acte_engagement"] not in par_type and (actes := _cahiers_valant_acte(db, project_id)):
+        par_type[TRAMES["acte_engagement"]] = actes
     return {piece: par_type[type_] for piece, type_ in TRAMES.items() if type_ in par_type}
+
+
+def _cahiers_valant_acte(db: Session, project_id: str) -> list:
+    """« 01 CCAP valant AE.docx » : sans acte d'engagement à part, c'est lui que l'entreprise complète et rend."""
+    cahiers = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots,
+                            func.substr(ProjectDocument.extracted_text, 1, SOUS_LE_TITRE).label("debut"))
+    return [c for c in cahiers.filter(ProjectDocument.type.in_(types_portant("ccap"))).order_by(ProjectDocument.id) if vaut_acte(c.file_name, c.debut)]
 
 
 def _avec_les_annexes_de_l_acte(db: Session, project_id: str, lignes: list) -> list:

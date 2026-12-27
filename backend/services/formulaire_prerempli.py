@@ -92,7 +92,7 @@ _SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe
 _DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
     ("nom+adresse", r"nom et adresse (?:de l entreprise|de la societe|du candidat|du titulaire|du soumissionnaire)"),
     ("courriel", r"adresses? (?:electroniques?|(?:e )?mails?|courriels?)|courriers? electroniques?|courriels?|e ?mails?|mels?|mails?"),
-    ("telephone", r"telephones?(?: (?:et|ou) (?:de )?(?:telecopies?|fax|portables?|mobiles?))?|tel(?: (?:fixe|portable|mobile))?"),
+    ("telephone", r"telephones?(?: (?:et|ou) (?:de )?(?:telecopies?|fax|portables?|mobiles?))?|tel(?: (?:et |ou )?(?:fixe|portable|mobile|fax))?"),
     ("cp_ville", r"code postal (?:et |ou )?(?:ville|commune|localite)|cp (?:et )?ville"),
     ("cp", r"code postal|cp"),
     ("siret", r"identite d etablissement siret|siret"),

@@ -64,6 +64,11 @@ def test_l_ecran_dit_ce_qui_est_ecrit_et_le_fichier_le_porte(client, poser, tmp_
     assert next(tmp_path.iterdir()).read_bytes() == ACTE                     # l'original de l'acheteur n'a pas changé
 
 
+def test_un_ccap_qui_vaut_acte_d_engagement_se_preremplit_un_autre_non(client, poser):
+    assert client.get(f"{poser('01 CCAP valant AE.docx', 'ccap')}/apercu").json()["remplis"] == ["raison sociale", "SIRET", "nom du signataire"]
+    assert client.get(f"{poser('CCAP.docx', 'ccap')}/apercu").json()["remplis"] == []
+
+
 def test_mon_entreprise_change_le_formulaire_aussi(client, poser, db_session, test_org):
     adresse = poser()
     client.get(f"{adresse}/apercu")

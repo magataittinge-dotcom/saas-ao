@@ -209,6 +209,10 @@ def test_ce_qui_reste_a_l_entreprise(ligne):
     assert (_lire(r.octets)[1], r.remplis) == (ligne, [])
 
 
+def test_une_case_pour_joindre_l_entreprise_porte_les_deux():
+    assert _lignes("Identification du titulaire", [("Courriel / Tél / Fax", "   ")])[1] == "Courriel / Tél / Fax | contact@dupont.example, 02 97 00 00 00"
+
+
 def test_un_en_tete_de_colonnes_n_est_pas_une_ligne_a_remplir():
     tableau = [("Raison sociale", "Adresse", ""), ("", "", "")]
     assert _lignes("Présentation du candidat", tableau) == _lire(_word("Présentation du candidat", tableau))
