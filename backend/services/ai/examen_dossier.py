@@ -353,10 +353,10 @@ PIECES_A_REMETTRE = tuple(Point(f"dans la liste des pièces : {nom}", f"^piece a
     ("l'attestation de responsabilité civile", "rc_civile", True), ("l'attestation décennale", "decennale", True),
     ("la qualification", "qualibat_rge", True), ("le chiffre d'affaires", "chiffre_affaires", False), ("les effectifs", "effectifs", False),
     ("les références de travaux", "attestation_travaux", False), ("le planning", "planning", False),
-    ("la note sur les déchets", r"autre \| .*dechets", False), ("les fiches techniques des équivalences", r"autre \| .*fiches? techniques?", False)))
+    ("la note sur les déchets", r"extrait_memoire \| .*dechets", False), ("les fiches techniques des équivalences", r"autre \| .*fiches? techniques?", False)))
 # Celles que le CCTP demande avec l'offre, et que le règlement ne cite pas.
 PIECES_DU_CCTP = (
-    Point("dans la liste des pièces : la note de phasage de la reprise en sous-œuvre", r"^piece au depot : (?:autre|memoire_technique|planning) \| .*phasage", True),
+    Point("dans la liste des pièces : la note de phasage de la reprise en sous-œuvre", r"^piece au depot : (?:autre|extrait_memoire|memoire_technique|planning) \| .*phasage", True),
     Point("dans la liste des pièces : la nomenclature des matériels", r"^piece au depot : autre \| .*(?:nomenclature|materiels?)", True),
 )
 PIECES_DE_TROP = (

@@ -50,6 +50,9 @@ _MEMES = {"reconnaissance": "visite"}
 # Un seul mot : écrit en deux, « ses sous-traitants » en comptait deux du même sujet.
 _SOUS_TRAITANCE = re.compile(r"\bsous[\s-]?trait\w+")
 
+# Le chantier, pas l'histoire de l'entreprise.
+_MONUMENT = re.compile(r"\b(monument|batiment|edifice|site|centre|patrimoine)s?\s+historiques?\b")
+
 # « (PAE) » : le sigle que l'acheteur donne à la pièce qu'il note
 _SIGLE = re.compile(r"\(\s*([A-Z]{3,6})\s*\)")
 
@@ -67,7 +70,7 @@ def _racine(mot: str) -> str:
 def _mots(texte: str) -> list[str]:
     """Racines des mots utiles d'un texte, dans l'ordre (doublons conservés)."""
     sortie = []
-    for brut in re.findall(r"[a-z0-9]+", _SOUS_TRAITANCE.sub("soustraitance", _sans_accents(texte))):
+    for brut in re.findall(r"[a-z0-9]+", _MONUMENT.sub(r"\1", _SOUS_TRAITANCE.sub("soustraitance", _sans_accents(texte)))):
         if len(brut) < 3 or brut in _MOTS_VIDES:
             continue
         sortie.append(_racine(_MEMES.get(brut, brut)))

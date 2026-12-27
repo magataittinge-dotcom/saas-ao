@@ -137,14 +137,27 @@ def cadres_reunis(cadres: Iterable[dict]) -> list[dict]:
 
 
 def liste_du_plan(listes: list[dict]) -> dict | None:
-    """Le cadre de mémoire joint au dossier, sinon la première liste des parties du mémoire, sinon les sous-critères notés, sinon les documents
-    à joindre au mémoire. Celle d'une pièce technique (``plan`` faux) ne donne pas le plan : ses demandes se rangent dans les chapitres."""
+    """Le cadre de mémoire joint au dossier, sinon la première liste des parties du mémoire, sinon les sous-critères notés, sinon une liste
+    qui ne dit pas tout (« notamment »), sinon les documents à joindre au mémoire. Celle d'une pièce technique (``plan`` faux) ne donne pas
+    le plan : ses demandes se rangent dans les chapitres."""
     donnees = [l for l in listes if l["plan"]]
     completes = [l for l in donnees if len(l["parties"]) >= _MIN_RUBRIQUES]
-    rang = [lambda l: not l.get("notes") and not l["jointes"] and l["memoire"], lambda l: not l.get("notes") and not l["jointes"],
-            lambda l: l.get("notes"), lambda l: True]
-    return next((l for l in donnees if l["cadre"] and len(l["parties"]) >= 2), None) or next(
-        (l for choix in rang for l in completes if choix(l)), None)
+    annoncees = [l for l in completes if not l.get("notes") and not l["jointes"]]
+    ecrites = [l for l in annoncees if l["memoire"] and not _relevee(l)]
+    entieres = [l for l in annoncees if not l.get("partielle") and not (ecrites and _relevee(l))]
+    cadres = [l for l in donnees if l["cadre"] and len(l["parties"]) >= 2]
+    notees = [l for l in completes if l.get("notes")]
+    return next(iter([*cadres, *_du_memoire_d_abord(entieres), *notees, *_du_memoire_d_abord(annoncees), *completes]), None)
+
+
+def _relevee(liste: dict) -> bool:
+    """La liste vient d'une exigence, redite avec les mots de l'IA : elle ne passe jamais devant celle qu'écrit le règlement."""
+    return liste["parties"][0]["source"].get("type") == "exigence"
+
+
+def _du_memoire_d_abord(listes: list[dict]) -> list[dict]:
+    """Celle du mémoire lui-même avant celle d'une note à part."""
+    return sorted(listes, key=lambda l: not l["memoire"])
 
 
 def _sous_rubriques(parties: list[dict]) -> dict[str, list[dict]]:
@@ -157,6 +170,9 @@ def _sous_rubriques(parties: list[dict]) -> dict[str, list[dict]]:
 
 
 _ENUMERE = re.compile(r"[,;/+]|\bet\b")
+
+
+_GERER = _racines("gestion")                 # la « gestion des accès » n'est pas voisine de celle des déchets
 
 
 # ── Le rangement ──────────────────────────────────────────────────────────────
@@ -238,17 +254,23 @@ class _Rangement:
             c.parties[0]["titre"] = c.titre
 
     def _proche(self, racines: frozenset[str], cle: str) -> _Chapitre:
-        """Le chapitre qui parle du même sujet, à défaut des mêmes mots, à défaut celui des parties voisines."""
+        """Le chapitre qui parle du même sujet, à défaut des mêmes mots, à défaut celui des parties voisines. Une demande que le modèle ne
+        connaît pas (« Gestion des accès au chantier ») va plutôt avec la méthodologie."""
         famille = cle.split(".")[0] + "."
-        return max(self.chapitres, key=lambda c: (
-            c.cite(cle), len(racines & _racines_precises(" ".join([c.titre, *(r["libelle"] for r in c.sous)]))),
-            sum(p["cle"].startswith(famille) for p in c.parties), any(p["cle"] == "partie_c.methodologie" for p in c.parties)))
+        racines = racines - _GERER
 
-    def _garder(self, cles: tuple[str, ...], racines: frozenset[str], attendue: str | None = None) -> None:
+        def voisins(c: _Chapitre) -> tuple[int, int]:
+            siennes, methodologie = sum(p["cle"].startswith(famille) for p in c.parties), any(p["cle"] == "partie_c.methodologie" for p in c.parties)
+            return (methodologie, siennes) if cle in ("partie_b.", "partie_c.") else (siennes, methodologie)
+
+        return max(self.chapitres, key=lambda c: (
+            c.cite(cle), len(racines & _racines_precises(" ".join([c.titre, *(r["libelle"] for r in c.sous)]))), voisins(c)))
+
+    def _garder(self, cles: tuple[str, ...], racines: frozenset[str], attendue: str | None = None, titre: str | None = None) -> None:
         cle = next((c for c in cles if c in self.libres), None)
         if cle:
             self.reservees.pop(cle, None)
-            self._prendre(self._proche(racines, cle), (cle,), attendue=attendue)
+            self._prendre(self._proche(racines, cle), (cle,), titre, attendue)
 
     def autres_demandes(self, demandes: list[dict]) -> None:
         """Ce que le dossier demande ailleurs que dans la liste suivie."""
@@ -258,7 +280,7 @@ class _Rangement:
             placees = {p["cle"] for p in self.plan()}
             for s in dits:
                 if not placees & {s.principale, *s.jumelles}:
-                    self._garder((s.principale, *s.jumelles), racines, d["id"])
+                    self._garder((s.principale, *s.jumelles), racines, d["id"], titre if len(dits) == 1 else None)
             titres = [_racines_precises(t) for t in {x for p in self.plan() for x in (p["titre"], p["chapitre"]["titre"])}]
             deja_dite = any(2 * len(racines & t) >= len(racines) for t in titres)
             if not dits and not deja_dite and len(placees) + len(self.libres) < _MAX_PROPOSEES:

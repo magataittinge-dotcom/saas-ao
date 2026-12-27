@@ -171,6 +171,12 @@ def test_entrees_absentes_ou_abimees():
     assert isinstance(res["sous_criteres"], list)
 
 
+def test_un_monument_historique_n_est_pas_l_histoire_de_l_entreprise():
+    contenu = _memoire(**{"partie_a.historique": "Créée en 1998, l'entreprise a grandi par l'expérience de ses équipes et leur savoir-faire historique."})
+    res = rattacher(contenu, _criteres(("Protection du monument historique", 5), ("Historique et savoir-faire", 5)))
+    assert [_par_nom(res)[n]["sections"] != [] for n in ("Protection du monument historique", "Historique et savoir-faire")] == [False, True]
+
+
 def test_un_mot_courant_ne_rattache_pas_a_tout():
     # « ouvrages » est dans tous les textes de BTP : seul, il ne désigne aucune partie.
     contenu = _memoire(**{"partie_a.historique": "Nous réalisons des ouvrages depuis 1990."})

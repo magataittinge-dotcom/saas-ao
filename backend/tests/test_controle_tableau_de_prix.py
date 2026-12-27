@@ -413,6 +413,23 @@ def test_des_montants_tapes_en_texte_que_le_total_n_additionne_pas(controle):
     assert rapport["warnings"] == ["Ligne 4 : le total affiché (5\u00a0000,00\u00a0€) n'est pas la somme de ses lignes (6\u00a0250,00\u00a0€)"]
 
 
+def test_un_total_qui_additionne_des_sous_totaux_faux(controle):
+    """La trame de l'acheteur n'additionne que la première ligne de chaque chapitre (« =F5 ») : son total, juste au vu des sous-totaux, laisse
+    les trois quarts du prix de côté. Il se dit avec la somme de toutes les lignes, pas avec celle du dernier chapitre."""
+    def chapitre(n, sous_total):
+        return [[str(n), f"PORTE {n}", None, None, None, None], [f"{n}.1", "Serrure", "U", 1, 100 * n, 100 * n],
+                [f"{n}.2", "Vantail", "U", 1, 1000 * n, 1000 * n], [None, "Sous-total HT", None, None, None, sous_total]]
+    def dits(*sous_totaux, total=None):
+        lignes = [l for n, s in enumerate(sous_totaux, 1) for l in chapitre(n, s)]
+        return [w.replace("\u00a0", " ") for w in controle([ENTETE, *lignes, [None, "TOTAL HT", None, None, None, total or sum(sous_totaux)]])["warnings"]]
+    assert dits(100, 200, 300)[-1] == "Ligne 14 : le total affiché (600,00 €) n'est pas la somme de ses lignes (6 600,00 €)"
+    # un seul chapitre faux : le total ne tombe pas juste non plus, et se dit de même
+    assert dits(1100, 200, 3300) == ["Ligne 9 : le total affiché (200,00 €) n'est pas la somme de ses lignes (2 200,00 €)",
+                                     "Ligne 14 : le total affiché (4 600,00 €) n'est pas la somme de ses lignes (6 600,00 €)"]
+    # il n'additionne que les deux derniers chapitres : la somme de ceux-là
+    assert dits(1100, 200, 3300, total=3500)[-1] == "Ligne 14 : le total affiché (3 500,00 €) n'est pas la somme de ses lignes (5 500,00 €)"
+
+
 def test_au_dela_de_trois_lignes_leurs_numeros(controle):
     """Trois lignes se nomment ; au-delà, leurs numéros, regroupés, pour les retrouver dans le tableur."""
     vides = {2, 3, 4, 7, 9, 10}

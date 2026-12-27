@@ -565,6 +565,17 @@ class _Sommes:
             self._totaux.append(_Total(numero, affiche, len(self._bornes) - 1, option))
         self._precedente = genre
 
+    @staticmethod
+    def _reprise(t: _Total, deja: List[_Total], marge: float) -> Optional[int]:
+        """« Total HT » qui additionne bien les sous-totaux affichés, alors que l'un d'eux est faux : la borne où commence le premier.
+        Ce qu'il devrait dire est la somme des lignes depuis là, et non le sous-total le plus proche."""
+        somme = 0.0
+        for k in range(len(deja) - 1, -1, -1):
+            somme += deja[k].montant
+            if k < len(deja) - 1 and abs(t.montant - somme) <= marge:
+                return deja[k - 1].borne if k else 0
+        return None
+
     def verdict(self, lisible: bool, word: bool) -> Tuple[List[str], Optional[float]]:
         """(totaux qui ne sont pas la somme de leurs lignes, total hors taxes du tableau). `lisible` : il y a une colonne de montants, et
         des quantités : sans elles, additionner des prix « au m² » ou « à l'heure » ne donne le total de rien."""
@@ -573,7 +584,7 @@ class _Sommes:
         faux: List[str] = []
         total: Optional[float] = None
         de_base: Optional[float] = None
-        deja: List[float] = []
+        deja: List[_Total] = []
         precedent, un_zero = 0, False                           # la borne du total d'avant ; un chapitre vide a déjà montré son 0
         for t in self._totaux[:_TOTAUX]:
             ici = self._bornes[t.borne]
@@ -583,14 +594,16 @@ class _Sommes:
             siennes = ici[1] - debut[1] - (ici[0] - debut[0] if t.option else 0.0)
             precedent = t.borne
             if t.montant:
-                justes = any(abs(t.montant - s) <= marge for s in (*avant, *apres, *deja))
+                justes = any(abs(t.montant - s) <= marge for s in (*avant, *apres, *(d.montant for d in deja)))
             else:
                 justes = un_zero = un_zero or siennes <= marge
             if not justes:                                      # une formule oublie des lignes plus souvent qu'elle n'en compte deux fois
                 sommes = [s for k, s in enumerate(avant) if k % 3 < 2 and s] or avant
                 proche = min(sommes, key=lambda s: (s < t.montant, abs(t.montant - s))) if t.montant else siennes
+                if (reprise := self._reprise(t, deja, marge)) is not None:
+                    proche = ici[1] - self._bornes[reprise][1]
                 faux.append(f"{'Le' if word else f'Ligne {t.numero} : le'} total affiché ({_euros(t.montant)}) n'est pas la somme de ses lignes ({_euros(proche)})")
-            deja.append(t.montant)
+            deja.append(t)
             if t.montant and ici[-1] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in _ADDITIONS):
                 total = t.montant                               # il additionne tout le tableau, ou tout sauf ses options
                 self.hors_options = abs(t.montant - ici[1]) > marge and abs(t.montant - ici[0]) <= marge

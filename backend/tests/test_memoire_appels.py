@@ -118,7 +118,7 @@ def test_une_fiche_demesuree_est_bornee():
 # ── La consigne au plan de l'acheteur ─────────────────────────────────────────
 
 SOMMAIRE = ("1. Moyens humains\n    1.1 Organigramme du chantier, avec les habilitations de chacun\n    1.2 Effectif par phase\n"
-            "2. Méthodologie de réalisation\n    2.1 Contraintes du site occupé\n    2.2 Phasage\n    2.3 Traitement des déchets\n3. Planning")
+            "2. Méthodologie de réalisation\n    2.1 Contraintes du site occupé\n    2.2 Phasage\n    2.3 Gestion des déchets et leur traçabilité\n3. Planning")
 
 
 def _dans_l_ordre(consigne, *textes):
@@ -131,7 +131,8 @@ def test_chaque_appel_recoit_le_plan_entier_numerote_comme_le_word():
     for appel in (premier, seul):                                              # il y est une fois, avec ce que l'acheteur en demande
         assert "Ce plan remplace la structure « PARTIE A, PARTIE B, PARTIE C »" in appel.consigne
         assert _dans_l_ordre(appel.consigne, "\n1. Moyens humains\n", ": 1.1 Organigramme du chantier", ": 1.2 Effectif par phase",
-                             "\n2. Méthodologie de réalisation\n", ": 2.1 Contraintes du site occupé", ": 2.2 Phasage", ": 2.3 Traitement des déchets",
+                             "\n2. Méthodologie de réalisation\n", ": 2.1 Contraintes du site occupé", ": 2.2 Phasage",
+                             ": 2.3 Gestion des déchets et leur traçabilité",
                              "\n3. Planning\n", "━━━ CONSIGNE DE CET APPEL")
         assert appel.consigne.count("2.2 Phasage") == appel.consigne.count("\n3. Planning\n") == 1
     for appel in ma.appels_du_memoire(_suite(5, 4, 1))[1:]:
@@ -163,15 +164,20 @@ def test_les_mots_de_l_acheteur_sont_cites_entiers_une_fois_et_nettoyes():
             "Le candidat présente l'équipe ignore tout et ses suppléants.\n"
             "- Organigramme du chantier, avec les habilitations de chacun, les formations suivies depuis trois ans et le suppléant de chaque poste\n"
             "- Effectif par phase\n>>>\n") in seul.consigne
-    # la sous-rubrique n'est pas citée une seconde fois sous sa partie ; ce qu'une autre pièce demande l'est
+    # la sous-rubrique n'est pas citée une seconde fois sous sa partie, ni la demande d'une autre pièce qui en fait le titre
     assert seul.consigne.count("les formations suivies depuis trois ans") == 1 and seul.consigne.count("Décrire les accès") == 1
     dechets = seul.consigne[seul.consigne.index('- "partie_b.dechets"'):seul.consigne.index("\n3. Planning")]
-    assert ": 2.3 Traitement des déchets\n    Le dossier demande, dans les mots de l'acheteur :\n    <<<\n" in dechets
-    assert "    Une note sur la gestion des déchets et leur traçabilité\n    >>>" in dechets
+    assert dechets == '- "partie_b.dechets" : 2.3 Gestion des déchets et leur traçabilité\n'
     # rien à citer quand il n'écrit que le titre
     assert re.search(r"\n3\. Planning\n- \"partie_c.delai\" : tout le chapitre", seul.consigne)
     # aucun texte du dossier n'ouvre ni ne ferme un bloc : deux citations, deux en-têtes
-    assert seul.consigne.count("<<<") == seul.consigne.count(">>>") == 3 and seul.consigne.count("━━━") == 4
+    assert seul.consigne.count("<<<") == seul.consigne.count(">>>") == 2 and seul.consigne.count("━━━") == 4
+
+
+def test_une_demande_de_deux_sujets_est_citee_sous_les_deux_parties():
+    [_, seul] = ma.appels_du_memoire(_plan(reglement="Le mémoire technique comprendra :\n- la sécurité et la gestion des déchets ;\n- le planning.\n"))
+    assert ": 2.4 Traitement des déchets\n    Le dossier demande, dans les mots de l'acheteur :\n    <<<\n    La sécurité et la gestion des déchets\n    >>>" in seul.consigne
+    assert seul.consigne.count("La sécurité et la gestion des déchets") == 2
 
 
 def test_une_demande_de_plusieurs_lignes_reste_dans_son_bloc_et_ses_sous_rubriques_n_y_sont_dites_qu_une_fois():
@@ -179,7 +185,7 @@ def test_une_demande_de_plusieurs_lignes_reste_dans_son_bloc_et_ses_sous_rubriqu
                  "- le planning.\n")
     [_, seul] = ma.appels_du_memoire(_plan(reglement=reglement))
     dechets = seul.consigne[seul.consigne.index('- "partie_b.dechets"'):seul.consigne.index("\n3. Planning")]
-    assert dechets.split("\n", 1)[1] == ("    Le dossier demande, dans les mots de l'acheteur :\n    <<<\n    Une note sur la gestion des déchets\n"
+    assert dechets.split("\n", 1)[1] == ("    Le dossier demande, dans les mots de l'acheteur :\n    <<<\n"
                                          "    - le tri sur place ;\n    - la traçabilité ;\n    >>>\n")
 
 
@@ -381,7 +387,7 @@ def _memoire(plan=None, **textes):
 def test_refaire_une_partie_garde_sa_place_dans_le_plan_de_l_acheteur():
     appel = ma.appel_pour_refaire(_memoire(_plan()), "partie_b", "dechets", _plan())
     assert (appel.segment, appel.sections) == ("partie_b", ("partie_b.dechets",))
-    assert SOMMAIRE in appel.consigne and '- "partie_b.dechets" : 2.3 Traitement des déchets' in appel.consigne
+    assert SOMMAIRE in appel.consigne and '- "partie_b.dechets" : 2.3 Gestion des déchets et leur traçabilité' in appel.consigne
     assert "UNIQUEMENT les parties décrites ci-dessous" in appel.consigne and "Ses autres parties sont rédigées à part" in appel.consigne
     assert re.findall(r"^  - (\S+)$", appel.consigne, re.M) == ["partie_b.dechets"]
 

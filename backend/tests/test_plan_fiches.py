@@ -102,6 +102,18 @@ def test_la_partie_references_coche_les_huit_plus_proches_du_lot():
     assert _coches(PLAN, moyens, "partie_a.references", "references") == ["g2", "g1", "g0", "p0", "p1", "p10", "p11", "p12"]
 
 
+def test_les_engins_de_terrassement_se_montrent_sans_se_cocher_pour_un_lot_de_second_oeuvre():
+    """Le mémoire d'un lot de menuiserie écrivait « aucun engin de terrassement » au-dessus d'un tableau qui citait la pelle et le compacteur."""
+    parc = [*MATERIEL, {"designation": "Pelle à chenilles 14 t"}, {"designation": "Compacteur"}]
+    moyens = pf.Moyens(materiel=parc, lot="Menuiseries extérieures")
+    assert _coches(PLAN, moyens, "partie_c.materiels", "materiel") == ["Échafaudage de façade", "Camion benne", "Outils divers"]
+    assert _montres(PLAN, moyens, "partie_c.materiels", "materiel")[-2:] == ["Pelle à chenilles 14 t", "Compacteur"]
+    assert pf.ecartes(PLAN, moyens, "materiel") == ["Pelle à chenilles 14 t", "Compacteur"]
+    assert pf.ecartes(PLAN, pf.Moyens(materiel=parc, lot="VRD"), "materiel") == []
+    voulue = _choisir("partie_c.materiels", materiel=["Compacteur"])                                      # l'entreprise le veut : il y est
+    assert _coches(voulue, moyens, "partie_c.materiels", "materiel") == ["Compacteur"]
+
+
 def test_la_methodologie_coche_trois_chantiers_du_meme_metier():
     refs = [_ref(f"p{i}", f"École {i}", lot="Peinture", annee=2025) for i in range(9)] + [_ref(f"g{i}", f"Mairie {i}", annee=2010 + i) for i in range(5)]
     moyens = pf.Moyens(references=refs, lot=LOT)

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple, Optional
 
 from services.accords import accord
-from services.corps_metier import classer
+from services.corps_metier import classer, engin_hors_metier
 from services.memoire_criteres import _COURANTES, _est_prix, _racines, _racines_precises, id_du_critere, theme_de
 from services.nom_client import nom_du_client
 from services.plan_memoire import chapitres_du_plan, demandes
@@ -139,8 +139,8 @@ def _personnes(cle: str, theme: frozenset[str], gens: list[tuple]) -> list[Case]
 
 
 def _materiel(cle: str, theme: frozenset[str], lignes: list[tuple]) -> list[Case]:
-    """``lignes`` : (identifiant, ligne, ses mots), dans l'ordre de « Mon entreprise »."""
-    return [Case(i, ligne, True) for i, ligne, mots in lignes if cle in _DU_MATERIEL or mots & theme][:MAX_MATERIEL]
+    """``lignes`` : (identifiant, ligne, ses mots, d'un autre métier que le lot ?), dans l'ordre de « Mon entreprise »."""
+    return [Case(i, ligne, not ailleurs) for i, ligne, mots, ailleurs in lignes if cle in _DU_MATERIEL or mots & theme][:MAX_MATERIEL]
 
 
 def _cases(plan: list[dict], moyens: Moyens) -> dict[str, dict[str, list[Case]]]:
@@ -150,10 +150,10 @@ def _cases(plan: list[dict], moyens: Moyens) -> dict[str, dict[str, list[Case]]]
     gens = [(m, classer_poste(m.role), _mots(m.role, m.specialite), _mots(m.role, m.specialite, m.certifications, m.experience_resume))
             for m in moyens.equipe]
     gens.sort(key=lambda g: _RANG[g[1]])
-    lignes = [(nom[:160], ligne, _mots(nom, ligne.get("famille")))
+    lignes = [(nom[:160], ligne, _mots(nom, ligne.get("famille")), engin_hors_metier(nom, moyens.lot))
               for ligne in moyens.materiel if (nom := str(ligne.get("designation") or "").strip())]
     sortes = {"references": (_references, refs, {r.id: r for r, *_ in refs}), "personnes": (_personnes, gens, {m.id: m for m, *_ in gens}),
-              "materiel": (_materiel, lignes, {i: ligne for i, ligne, _ in lignes})}
+              "materiel": (_materiel, lignes, {i: ligne for i, ligne, *_ in lignes})}
     sortie = {}
     for p in plan:
         if p.get("retiree"):

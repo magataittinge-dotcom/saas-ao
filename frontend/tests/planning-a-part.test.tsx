@@ -16,6 +16,8 @@ test('« Pièces » dit où il part, et comment donner le sien', () => {
   assert.match(pieces(ligne('planning')), />Planning détaillé</)
   assert.doesNotMatch(pieces(ligne('planning', { phase: 'attribution' })), /Dans son propre fichier/)
   assert.doesNotMatch(pieces(ligne('memoire_technique')), /Dans son propre fichier/)
+  assert.match(pieces(ligne('extrait_memoire', { details: 'Note environnementale' })),
+    />Note environnementale<[\s\S]*Dans son propre fichier, avec ce qu’en dit votre mémoire\. Le vôtre prend sa place si vous l’ajoutez sous le même nom avec «\sAjouter une pièce\s»\./)
 })
 
 test('« Déposer » : il ne vaut pas pièce jointe par l’entreprise, et se nomme avec le mémoire', () => {
@@ -29,6 +31,8 @@ test('« Déposer » : il ne vaut pas pièce jointe par l’entreprise, et se no
   assert.equal(dit(contenu('memoire')), 'le mémoire technique')
   assert.equal(dit(contenu('memoire', 'planning')), 'le mémoire technique et le planning')
   assert.equal(dit(contenu('memoire', 'planning', 'cadre')), 'le mémoire technique, le planning et les documents de l’acheteur')
+  assert.equal(dit(contenu('memoire', 'planning', 'note')), 'le mémoire technique, le planning et la note demandée à part')
+  assert.equal(dit(contenu('memoire', 'note', 'note')), 'le mémoire technique et les notes demandées à part')
   assert.equal(dit(contenu('memoire', 'acheteur')), 'le mémoire technique et les documents de l’acheteur')
   assert.equal(dit(contenu('memoire', 'coffre')), undefined)
 })

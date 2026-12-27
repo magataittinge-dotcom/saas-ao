@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
+import docx
 import pytest
 from PIL import Image
 
@@ -126,12 +127,30 @@ def test_au_bord_d_une_page(cle, texte, pages):
     assert pages_du_memoire(contenu, carte=cle == "implantation", visuels=references).corps == pages
 
 
-def test_un_plan_de_cinquante_cinq_parties_a_deux_pages_de_sommaire():
+def _plan_de(nombre: int) -> dict:
     parties = [{"partie": "partie_c", "sous_cle": f"ajout_{k}", "titre": f"Partie n° {k} de la réponse", "attendue": None,
-                "chapitre": {"id": f"att_{k // 5:010d}", "titre": f"Chapitre de l'acheteur n° {k // 5}"}} for k in range(1, 56)]
+                "chapitre": {"id": f"att_{k // 5:010d}", "titre": f"Chapitre de l'acheteur n° {k // 5}"}} for k in range(1, nombre + 1)]
     phrase = "Les supports sont sondés au marteau, puis les zones creuses purgées jusqu'au support sain avant toute reprise."
-    contenu = {"preambule": "Un mot.", "partie_c": {p["sous_cle"]: phrase for p in parties}, "_plan": {"parties": numeroter(parties, {})}}
-    assert pages_du_memoire(contenu) == Pages(sommaire=2, corps=7)
+    return {"preambule": "Un mot.", "partie_c": {p["sous_cle"]: phrase for p in parties}, "_plan": {"parties": numeroter(parties, {})}}
+
+
+def test_un_plan_de_cinquante_cinq_parties_a_deux_pages_de_sommaire():
+    assert pages_du_memoire(_plan_de(55)) == Pages(sommaire=2, corps=7)
+
+
+@pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+def test_un_sommaire_qui_deborde_de_quelques_lignes_se_resserre():
+    """Un vrai mémoire avait une page pour les deux dernières lignes de son sommaire. Au-delà, il en prend deux, à l'aise."""
+    def premiere_page_du_corps(nombre: int) -> tuple[int, bool]:
+        contenu = _plan_de(nombre)
+        word = build_memoire_docx(contenu, "École des Tilleuls", "Marchal Façades")
+        style = docx.Document(io.BytesIO(word)).styles["TOC 1"].paragraph_format
+        textes = lire_pages(convertir_en_pdf(word))
+        assert len(textes) == pages_du_memoire(contenu).total
+        return next(k for k, t in enumerate(textes) if "Un mot." in t), style.space_before.pt < 6
+
+    with ThreadPoolExecutor(3) as fils:
+        assert list(fils.map(premiere_page_du_corps, (29, 34, 35))) == [(2, False), (2, True), (3, False)]
 
 
 def test_les_pages_que_l_acheteur_compte():

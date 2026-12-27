@@ -480,3 +480,54 @@ def test_un_tableau_piege_est_lu_vite(motif):
     debut = time.process_time()
     pa.listes_du_memoire([{"texte": "Thèmes\tRéponse du candidat\n" + motif * (400_000 // len(motif)), "source": {}, "cadre": True}])
     assert time.process_time() - debut < 3
+
+
+# ── Une demande sous la demande, une incise, une énumération en « à la » ─────────
+
+OFFRE = """3.2 Offre
+L'offre du soumissionnaire comporte les pièces suivantes :
+▪ L'attestation de visite du site
+▪ Un mémoire technique présentant l'organisation, la méthodologie et les moyens
+prévus pour réaliser les travaux avec indication, le cas échéant, des prestations
+que le soumissionnaire envisage de sous-traiter
+o Les entreprises devront notamment préciser :
+▪ Leur méthodologie d'intervention sur les charpentes existantes.
+▪ La gestion des accès et des zones de chantier.
+▪ Les modalités de coordination entre les trois lots.
+Les réponses devront être cohérentes avec le CCTP, notamment :
+o Tri sélectif des déchets.
+▪ Un planning détaillé respectant le délai global.
+▪ Une note environnementale : présentant les dispositions relatives à la gestion des
+déchets, à la réduction des nuisances et au choix des matériaux.
+4 Sélection des candidatures
+"""
+
+
+def test_la_liste_annoncee_sous_la_puce_du_memoire():
+    memoire, note = _listes(OFFRE)
+    assert [p["libelle"] for p in memoire["parties"]] == [
+        "Leur méthodologie d'intervention sur les charpentes existantes", "La gestion des accès et des zones de chantier",
+        "Les modalités de coordination entre les trois lots"]
+    assert (memoire["memoire"], memoire["plan"], memoire["partielle"]) == (True, True, True)       # « notamment »
+    assert [p["libelle"] for p in note["parties"]] == ["Gestion des déchets", "Réduction des nuisances", "Choix des matériaux"]
+    assert (note["memoire"], note["plan"]) == (False, False)
+    entiere = OFFRE.replace("devront notamment préciser", "devront préciser")
+    assert _listes(entiere)[0]["partielle"] is False
+    directe = "Le mémoire technique précisera {}:\n- la méthodologie ;\n- les moyens humains.\nArticle 7"
+    assert [_listes(directe.format(mot))[0]["partielle"] for mot in ("", "notamment ")] == [False, True]
+
+
+@pytest.mark.parametrize("phrase, elements", [
+    ("présentant l'organisation, la méthodologie et les moyens mis en œuvre avec indication, le cas échéant, des prestations sous-traitées.",
+     ["L'organisation", "La méthodologie", "Les moyens mis en œuvre avec indication, le cas échéant, des prestations sous-traitées"]),
+    ("comprenant la méthodologie, les moyens humains et, le cas échéant, le planning.", ["La méthodologie", "Les moyens humains", "Le planning"]),
+    ("comprenant la méthodologie, les moyens humains et le cas échéant les notes de calcul.", ["La méthodologie", "Les moyens humains", "Les notes de calcul"]),
+])
+def test_le_cas_echeant_n_est_pas_une_partie(phrase, elements):
+    [liste] = _listes(f"Le candidat remet un mémoire technique {phrase}\n\nArticle 7")
+    assert [p["libelle"] for p in liste["parties"]] == elements and liste["partielle"]
+
+
+def test_une_puce_qui_commence_par_le_cas_echeant():
+    [liste] = _listes("Le mémoire technique comprendra :\n- la méthodologie ;\n- le planning ;\n- Le cas échéant, le rôle des sous-traitants.\nArticle 7")
+    assert [p["libelle"] for p in liste["parties"]] == ["La méthodologie", "Le planning", "Le rôle des sous-traitants"] and not liste["partielle"]

@@ -52,6 +52,7 @@ from services.exigences_du_lot import du_lot
 from services.formulaires_acheteur import avec_les_formulaires, donne_sa_declaration
 from services.journaux import motif
 from services.lots_cites import en_tete
+from services.notes_remises import EXTRAIT
 from services.page_annexe import attestation_de_visite
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
@@ -300,7 +301,7 @@ def _demande(item: ChecklistItem) -> tuple:
 
 _PHRASE_MAX = 300      # une phrase citée au client, plus longue, se coupe à un mot
 _DEMANDE_MAX = 170     # de même, celle qui veut signées toutes les pièces d'une liste
-_DISTINGUEES_PAR_LEUR_NOM = {"autre", CADRE, CAHIER, *TYPES_GRILLES_DE_PRIX}
+_DISTINGUEES_PAR_LEUR_NOM = {"autre", EXTRAIT, CADRE, CAHIER, *TYPES_GRILLES_DE_PRIX}
 
 
 def _cle_ligne(item) -> tuple:
@@ -340,6 +341,8 @@ def _reprendre_la_liste(nouvelles: list, anciennes: list, remplis: dict, lot_ouv
     choix = {_cle_ligne(a): a for a in sorted(anciennes, key=lambda a: bool(a.completed_project_doc_id))}
     restantes = dict(choix)
     for ligne in nouvelles:
+        if ligne.document_type_required == EXTRAIT and (sienne := choix.get(("autre", *_cle_ligne(ligne)[1:]))) and sienne.linked_document_id:
+            ligne.document_type_required, ligne.document_group, ligne.status = "autre", "fournir", "manquant"      # le client a joint la sienne
         cle = _cle_ligne(ligne)
         if cle not in choix:
             continue

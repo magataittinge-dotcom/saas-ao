@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 NIVEAU_MAX = 2                       # le sommaire reprend les titres 1 et 2
 INSTRUCTION_TOC = f'TOC \\o "1-{NIVEAU_MAX}" \\h \\z \\u'
 _LARGEUR_UTILE_CM = 17.0
+ECARTS, SERRES = (6, 2), (2, 0)      # points : au-dessus d'un chapitre, sous chaque ligne
 _SIGNET = "_Toc_syn_"           # au début du nom des signets que le sommaire vise
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _W = f"{{{W_NS}}}"
@@ -46,7 +47,7 @@ _W = f"{{{W_NS}}}"
 
 # ─── Construction (dans le document en cours d'écriture) ───────────────────────
 
-def _style_toc(doc: _Document, niveau: int, police: str = "Calibri"):
+def _style_toc(doc: _Document, niveau: int, ecarts: tuple[int, int], police: str = "Calibri"):
     nom = f"TOC {niveau}"
     try:
         style = doc.styles[nom]
@@ -61,8 +62,8 @@ def _style_toc(doc: _Document, niveau: int, police: str = "Calibri"):
     for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
         rfonts.set(qn(attr), police)
     pf = style.paragraph_format
-    pf.space_after = Pt(2)
-    pf.space_before = Pt(6 if niveau == 1 else 0)
+    pf.space_after = Pt(ecarts[1])
+    pf.space_before = Pt(ecarts[0] if niveau == 1 else 0)
     pf.left_indent = Cm(0 if niveau == 1 else 0.6)
     # numéro de page collé à droite, avec des points de conduite
     pf.tab_stops.add_tab_stop(Cm(_LARGEUR_UTILE_CM), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
@@ -111,16 +112,17 @@ def _poser_signet(paragraphe, nom: str, ident: int):
     p.append(fin)
 
 
-def inserer_sommaire(doc: _Document, ancre) -> bool:
+def inserer_sommaire(doc: _Document, ancre, *, serre: bool = False) -> bool:
     """Remplace le paragraphe `ancre` (posé après la couverture) par le
     sommaire, construit d'après les titres 1 et 2 écrits après lui. Renvoie
-    False (et retire l'ancre) s'il n'y a aucun titre."""
+    False (et retire l'ancre) s'il n'y a aucun titre. `serre` : ses lignes se
+    rapprochent, ce qui épargne une page (`pages_memoire.sommaire_serre`)."""
     titres = _titres(doc, ancre)
     if not titres:
         ancre.getparent().remove(ancre)
         return False
-    _style_toc(doc, 1)
-    _style_toc(doc, 2)
+    for niveau in range(1, NIVEAU_MAX + 1):
+        _style_toc(doc, niveau, SERRES if serre else ECARTS)
 
     # La couverture est suivie d'une page de sommaire, puis des parties : un
     # saut de page avant le titre du sommaire et avant le premier titre.
