@@ -63,6 +63,7 @@ class Classification:
 
 
 _REFERENCES = "attestation_travaux"           # la période que le règlement demande s'ajoute à son nom
+_MEMOIRE = "memoire_technique"
 _BILANS = "bilans"
 _PLANNING = "planning"
 _NOM_DU_PLANNING = re.compile(r"(?:planning|calendrier)(?! propose)[ a-z'’]{0,40}$")
@@ -419,6 +420,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
         _ingest(r, _scope(r))
     _reunir_les_sigles(plan)
     _reunir_les_assurances(plan)
+    _laisser_au_memoire(plan, rows)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
     for ligne in plan.lines:
         if ligne.du_sous_traitant:
@@ -451,13 +453,17 @@ def _cle(lue: Classification) -> Optional[str]:
     if lue.canonical_type not in ("autre", EXTRAIT):
         return lue.canonical_type
     nom = _nom_seul(lue.label)
-    return f"autre:{'fiches techniques' if _FICHES_TECHNIQUES.fullmatch(nom) else nom}" if lue.quand else None
+    commun = next((dit for motif, dit in _LES_MEMES if motif.fullmatch(nom)), nom)
+    return f"autre:{commun}" if lue.quand else None
 
 
 _ANNEXE = re.compile(r"\(?\s*\bannexes?\s+(?:n\s?[°o]\s?)?(\d{1,2}|[a-z])\b(?:\s+(?:du|de la|de l'|au|a la|a l')\s*(?:rc|ccap|cctp|ccp|ae|dce|reglement|acte d'engagement)\b)?\s*\)?")
 # « des produits et prestations proposés », puis « des produits et matériaux » : les mêmes fiches ; celles « des revêtements de sols » se nomment à part.
 _FICHES_TECHNIQUES = re.compile(r"fiches? techniques?(?: (?:produits?|materiaux|materiels?|equipements?|fournitures?|prestations?|principa(?:l|ux|les)"
                                 r"|proposee?s?|utilisee?s?|prevue?s?|mise?s? (?:oe)?uvre))*")
+# Celle des offres, à un article, et celle des justificatifs, à un autre.
+_TRADUCTION = re.compile(r"traductions? .{0,20}francais\b(?! langue).*")
+_LES_MEMES = ((_FICHES_TECHNIQUES, "fiches techniques"), (_TRADUCTION, "traduction"))
 _PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur)\b|[^a-z0-9]+")
 
 
@@ -513,6 +519,19 @@ def _reunir_les_assurances(plan: ChecklistPlan) -> None:
             plan.lines.remove(generale)
             for rang, ligne in enumerate(dites.values()):
                 _absorber(ligne, replace(generale, merged_count=0 if rang else generale.merged_count))
+
+
+def _laisser_au_memoire(plan: ChecklistPlan, exigences) -> None:
+    """« Le mémoire technique comprenant : … la note environnementale », puis « critère jugé sur la note environnementale » : elle est dans le
+    mémoire, et n'est pas une pièce de plus."""
+    dedans = {_nom_seul(piece["nom"]) for e in exigences if isinstance(piece := getattr(e, "piece", None), dict) and piece.get("nom")
+              and demandees.CODES.get(piece.get("type")) == _MEMOIRE}
+    memoires = {l.scope: l for l in plan.lines if l.canonical_type == _MEMOIRE}
+    for ligne in list(plan.lines) if dedans else ():
+        memoire = memoires.get(None) or memoires.get(ligne.scope)
+        if memoire and ligne.canonical_type in ("autre", EXTRAIT) and ligne.quand == demandees.DEPOT and _nom_seul(ligne.label) in dedans:
+            plan.lines.remove(ligne)
+            memoire.merged_count += ligne.merged_count
 
 
 def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:

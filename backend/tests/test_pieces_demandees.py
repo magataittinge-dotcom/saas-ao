@@ -340,6 +340,22 @@ def test_un_dume_ou_a_defaut_les_formulaires_il_en_faut_un():
     assert _lignes(dc1, dc2)[0][3] == "au_choix"                 # sans DUME, rien ne change
 
 
+def test_ce_que_le_memoire_comprend_n_est_pas_une_piece_de_plus():
+    """« Le mémoire technique comprenant : la note environnementale », puis « critère jugé sur la note environnementale » : une seule pièce."""
+    memoire, dedans = _demande("Le mémoire", _piece("memoire_technique")), _demande("Il comprend", _piece("memoire_technique", "Note environnementale"))
+    seule = _demande("Le critère", _piece("autre", "Note environnementale"))
+    assert [l[0] for l in _lignes(memoire, dedans, seule)] == ["memoire_technique"]
+    assert "Note environnementale" in [l[1] for l in _lignes(memoire, seule)]                        # rien ne la dit dans le mémoire
+    ailleurs = _demande("Le certificat", _piece("autre", "Note environnementale", quand="attribution"))
+    assert len(_lignes(memoire, dedans, ailleurs)) == 2
+
+
+def test_une_traduction_se_demande_une_fois():
+    """Celle des offres à un article du règlement, celle des justificatifs à un autre."""
+    noms = ("Traduction en français", "Traduction en français des justificatifs en langue étrangère", "Traduction certifiée en français")
+    assert [l[1] for l in _lignes(*(_demande(nom, _piece("autre", nom, si="autre")) for nom in noms))] == ["Traduction en français"]
+
+
 def test_la_preuve_d_une_qualification_exigee_n_est_pas_facultative():
     """« Justifier de la qualification Qualibat 2181 ou équivalent, par tout moyen », sous « minima exigés » : l'écran la disait facultative."""
     def ligne(nom, priorite):
