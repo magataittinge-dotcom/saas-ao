@@ -44,7 +44,7 @@ from services.ai.checklist_matcher import (
     signature_requise,
 )
 from services import annexes_acte, cadre_tableur
-from services.cahiers_acheteur import CADRE, CAHIER, SOUS_LE_TITRE, TYPES, vaut_acte
+from services.cahiers_acheteur import CADRE, CAHIER, PREMIER_ARTICLE, TYPES, ccap_vaut_acte_au_reglement, vaut_acte
 from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
@@ -492,15 +492,21 @@ def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:
 
 
 def _cahiers_valant_acte(db: Session, project_id: str) -> list:
-    """« 01 CCAP valant AE.docx » : sans acte d'engagement à part, c'est lui que l'entreprise complète et rend."""
+    """« 01 CCAP valant AE.docx » : sans acte d'engagement à part, c'est lui que l'entreprise complète et rend. Le règlement peut le dire à
+    sa place, quand le dossier n'a qu'un CCAP."""
     cahiers = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots,
-                            func.substr(ProjectDocument.extracted_text, 1, SOUS_LE_TITRE).label("debut"))
-    return [c for c in cahiers.filter(ProjectDocument.type.in_(types_portant("ccap"))).order_by(ProjectDocument.id) if vaut_acte(c.file_name, c.debut)]
+                            func.substr(ProjectDocument.extracted_text, 1, PREMIER_ARTICLE).label("debut"))
+    cahiers = cahiers.filter(ProjectDocument.type.in_(types_portant("ccap"))).order_by(ProjectDocument.id).all()
+    if actes := [c for c in cahiers if vaut_acte(c.file_name, c.debut)]:
+        return actes
+    reglements = pieces_recues(db, project_id, ProjectDocument.extracted_text).filter(ProjectDocument.type == "rc").all() if len(cahiers) == 1 else []
+    return cahiers if any(ccap_vaut_acte_au_reglement(r.extracted_text) for r in reglements) else []
 
 
 def _avec_les_annexes_de_l_acte(db: Session, project_id: str, lignes: list) -> list:
-    """Les lignes sans les annexes que l'acte d'engagement porte déjà (`services/annexes_acte.py`). Rien n'est lu quand aucune n'est demandée."""
-    if not any(map(annexes_acte.numero_demande, lignes)):
+    """Les lignes sans les annexes que l'acte d'engagement porte déjà (`services/annexes_acte.py`). Rien n'est lu sans acte à remplir ni annexe
+    demandée."""
+    if not any(l.canonical_type == annexes_acte.ACTE and l.trame_id or annexes_acte.numero_demande(l) for l in lignes):
         return lignes
     pieces = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.file_name).order_by(ProjectDocument.id).all()
     voulues = {l.trame_id for l in lignes if l.canonical_type == annexes_acte.ACTE} | {
