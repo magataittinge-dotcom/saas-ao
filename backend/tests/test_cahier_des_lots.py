@@ -1,0 +1,117 @@
+"""Un CCTP de tous les lots en un seul fichier : l'analyse et la rédaction d'un lot lisent ses pages, les pages communes et ce que les autres
+lots mettent à sa charge. Au moindre doute, le cahier entier. Textes inventés."""
+from types import SimpleNamespace
+
+import pytest
+
+from routers import analysis
+from services.ai.cahier_des_lots import separer
+from services.ai.dtu_autorises import lot_cible, regle_dtu
+from services.ai.memoire_dossier import texte_du_dossier
+from services.titre_de_piece import PAGE
+
+LOTS = {"lot1": "Lot 01 — Gros œuvre", "lot2": "Lot 02 — Peinture", "lot3": "Lot 03 — Plomberie - Chauffage",
+        "lot4": "Lot 04 — Voiries Réseaux Divers - Espaces Verts"}
+DETECTES = [{"id": id_, "nom": nom} for id_, nom in LOTS.items()]
+_CORPS = "Les ouvrages sont livrés finis, essayés et nettoyés, selon les règles de l'art. " * 60
+
+
+def _page(tete, texte="", corps=_CORPS):
+    return f"Commune de Clairval - Maison de santé\n{tete}\n{texte}\n{corps}\n30/11/2026"
+
+
+def _cahier(**change):
+    """Trois pages communes, puis chaque lot ; la plomberie, d'un autre bureau d'études, ne dit son numéro qu'à sa couverture."""
+    parties = {
+        "communes": [_page(f"PRESCRIPTIONS COMMUNES\nPage {n} / 3", "ARTICLE 5 - PEINTURE\nDTU 59.1" if n == 3 else "") for n in (1, 2, 3)],
+        "lot1": [_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 4", {
+            2: "Le présent lot doit les attentes en façade.\nRegards de visite en sorties de façades à la charge du lot « VRD ».",
+            3: "Percements et rebouchages à la charge des lots techniques. DTU 21."}.get(n, "")) for n in (1, 2, 3, 4)],
+        "lot2": [_page(f"CCTP - LOT 02 - PEINTURE - Page {n} / 3", "Impression et deux couches. DTU 59.1") for n in (1, 2, 3)],
+        "lot3": [_page("Bureau d'études Fluides", "Lot n° 3"), *(_page(f"Lot fluides, affaire 2026-{n}", "Tubes en cuivre écroui.") for n in (1, 2, 3))],
+        "lot4": [_page(f"- {n} -\nCCTP LOT 4 VRD et espaces verts", "Grave non traitée 0/31,5 sur 30 cm. DTU 64.1") for n in (1, 2, 3, 4)],
+    } | change
+    return PAGE.join(page for pages in parties.values() for page in pages)
+
+
+def _piece(texte, nom="CCTP.pdf", type_="cctp", lots=("all",)):
+    return SimpleNamespace(id=nom, type=type_, file_name=nom, extracted_text=texte, related_lots=list(lots), is_user_completed=False,
+                           extraction_warning=None)
+
+
+def _pour(lot, texte, **piece):
+    return separer([_piece(texte, **piece)], lot_cible(lot, LOTS[lot], DETECTES))
+
+
+def test_les_pages_du_lot_puis_les_pages_communes():
+    siennes, communes = _pour("lot4", _cahier())
+    assert (siennes.related_lots, communes.related_lots) == (["4"], ["0"])
+    assert siennes.extracted_text.count("Grave non traitée") == 4 and siennes.file_name == communes.file_name == "CCTP.pdf"
+    assert communes.extracted_text.count("PRESCRIPTIONS COMMUNES") == 3
+    assert not any(mot in partie.extracted_text for partie in (siennes, communes) for mot in ("Impression", "cuivre"))
+
+
+def test_ce_que_les_autres_lots_mettent_a_sa_charge():
+    siennes, _communes = _pour("lot4", _cahier())
+    _avant, _titre, ailleurs = siennes.extracted_text.partition("=== CE QUE LES CLAUSES DES AUTRES LOTS DISENT DU LOT 4")
+    assert "[Page 5, clauses du lot 1]" in ailleurs and "à la charge du lot « VRD »" in ailleurs
+    assert ailleurs.count("[Page ") == 1                                            # ni « présent lot », ni « lots techniques »
+    assert "CLAUSES DES AUTRES LOTS" not in _pour("lot2", _cahier())[0].extracted_text
+
+
+def test_un_lot_qui_ne_se_nomme_qu_a_sa_couverture_se_lit_entre_ses_voisins():
+    siennes, _communes = _pour("lot3", _cahier())
+    assert siennes.extracted_text.count("Tubes en cuivre") == 3 and "Impression" not in siennes.extracted_text
+    # deux lots possibles entre ses voisins, ou aucun nommé : ces pages restent à tous
+    muet = _cahier(lot3=[_page(f"Lot fluides, affaire 2026-{n}", "Tubes en cuivre écroui.") for n in (1, 2, 3)])
+    assert "Tubes en cuivre" in _pour("lot4", muet)[1].extracted_text
+    assert len(_pour("lot3", muet)) == 1
+
+
+@pytest.mark.parametrize("texte", [
+    _cahier()[:50_000],                                                                                                          # court
+    _cahier(lot4=[_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 4") for n in (5, 6, 7)]),                                      # sans le lot 4
+    _cahier(communes=[_page(f"CCTP LOT 4 VRD et espaces verts - {n}") for n in (1, 2, 3)]),                                      # en deux endroits
+    PAGE.join(_page(f"C.C.T.P. – Lots 01 et 04 {n}", "LOT 4 : VRD" if n == 9 else "") for n in range(16)),                       # pour deux lots
+    PAGE.join(_page(f"CCTP - LOT 4 - VRD - Page {n}") for n in range(16)),                                                       # pour un seul
+    PAGE.join(_page(f"Page {n}", f"Voir le lot {n % 4 + 1} : réservations.") for n in range(16)),                                # des renvois
+], ids=["court", "sans-lui", "deux-endroits", "deux-lots", "un-lot", "renvois"])
+def test_au_moindre_doute_le_cahier_entier(texte):
+    piece = _piece(texte)
+    assert separer([piece], lot_cible("lot4", LOTS["lot4"], DETECTES)) == [piece]
+
+
+def test_les_autres_pieces_restent_telles_quelles():
+    ccap, du_lot, sans_texte = _piece(_cahier(), type_="ccap"), _piece(_cahier(), lots=["4"]), _piece(None)
+    pieces = [ccap, du_lot, sans_texte]
+    assert separer(pieces, lot_cible("lot4", LOTS["lot4"], DETECTES)) == pieces
+    assert separer([_piece(_cahier())], None)[0].extracted_text == _cahier()                # tout le dossier
+
+
+def test_l_analyse_d_un_lot_ne_lit_que_ses_pages_et_les_communes():
+    pieces = [_piece(_cahier())]
+    lot2, lot4 = (analysis._build_lot_spec(pieces, lot, LOTS) for lot in ("lot2", "lot4"))
+    assert lot4["pass2_text"].startswith("=== CCTP — CCTP.pdf") and "Grave non traitée" in lot4["pass2_text"]
+    assert "Impression" not in lot4["pass2_text"] + lot4["pass2_commun"] and "Impression" in lot2["pass2_text"]
+    assert lot2["pass2_commun"] == lot4["pass2_commun"] and lot4["docs_sent"] == 1           # les pages communes : lues en cache d'un lot à l'autre
+    entier = analysis._build_lot_spec(pieces, None, LOTS)
+    assert entier["pass2_text"] is None and _cahier() in entier["pass2_commun"]
+
+
+def test_un_cahier_de_tous_les_lots_n_est_plus_coupe_avant_le_dernier():
+    long = _cahier(lot2=[_page(f"CCTP - LOT 02 - PEINTURE - Page {n} / 150") for n in range(150)])
+    assert len(long) > 700_000
+    spec = analysis._build_lot_spec([_piece(long)], None, LOTS)
+    assert spec["truncated"] == [] and "Grave non traitée" in spec["pass2_commun"]
+
+
+def test_la_redaction_lit_les_clauses_du_lot_puis_les_communes():
+    lu = texte_du_dossier([_piece(_cahier())], lot="lot4", nom_du_lot=LOTS["lot4"], lots_detectes=DETECTES)
+    assert 0 < lu.index("Grave non traitée") < lu.index("PRESCRIPTIONS COMMUNES") and "Impression" not in lu
+
+
+def test_un_dtu_des_clauses_d_un_autre_lot_n_est_pas_autorise():
+    def numeros(lot):
+        return regle_dtu([_piece(_cahier())], lot, LOTS[lot], DETECTES, list(LOTS)).numeros()
+    assert numeros("lot4") == {"64.1"}
+    assert numeros("lot2") == {"59.1"}

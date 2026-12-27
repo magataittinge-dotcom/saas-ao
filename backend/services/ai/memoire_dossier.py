@@ -18,6 +18,7 @@ from typing import NamedTuple, Optional
 
 from models.project import DCE_TEMPLATE_TYPES, TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_REUNIES, types_portant
 from services import additifs, corps_metier
+from services.ai.cahier_des_lots import separer
 from services.ai.dtu_autorises import LotCible, decouper_articles, lot_cible, rattache_article
 from services.document_tagger import d_un_seul_lot, mots_du_nom
 from services.piece_scannee import avis, marque
@@ -150,6 +151,7 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
         if citation := getattr(exigence, "source_excerpt", None):
             citees[exigence.source_document or ""].append((exigence.category, citation))
 
+    pieces = separer(pieces, cible)
     familles: dict[int, list] = defaultdict(list)
     non_lues, textes, dessines = [], set(), plannings or {}
     for piece in pieces:

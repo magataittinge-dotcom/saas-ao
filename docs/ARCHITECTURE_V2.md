@@ -726,6 +726,8 @@ Cost-cap and rate-limit guards run at the orchestrator level, not per-skill.
 
 Avant le fan-out des skills d'extraction, le `dce_analyzer` découpe les pièces volumineuses (CCAP/CCTP) en **documents entiers chunkés** avec **déduplication**, ce qui supprime le cap de troncature historique (~30k caractères) qui amputait l'analyse en prod. Couvert par `backend/tests/test_dce_chunking.py` ; mesures avant/après dans `docs/rag/PHASE0-*` (passage ~13 → ~118 exigences CCAP).
 
+**Un CCTP de tous les lots en un seul fichier** se ramène au lot choisi (`services/ai/cahier_des_lots.py`), quand la ligne qui revient au bord de ses pages dit leur lot : l'analyse et la rédaction lisent les pages du lot, celles d'aucun lot (prescriptions communes), et les passages des autres lots qui le nomment (« regards en façade à la charge du lot VRD »). Au moindre doute (pages d'un lot en deux endroits, lot choisi introuvable, cahier de moins de 60 000 signes), le cahier entier. Mesuré sur un CCTP réel de 242 pages et dix lots : partage exact, trois à sept fois moins de texte par lot. Une pièce se lit jusqu'à 1 500 000 signes (`_SAFETY_MAX_CHARS`) ; au-delà, l'écran le dit. Tests : `test_cahier_des_lots.py`.
+
 ### 5.4 Idempotency
 
 Every `POST` mutation accepts an idempotency key (UUID v4 from client). Replays with the same key return the cached result without re-running.
