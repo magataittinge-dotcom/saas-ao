@@ -27,7 +27,7 @@ _PAS_D_UNE_PME = rf"(?!(?:\s+du\s+(?:marche|montant))?\s*(?:pour|si|lorsque)\b[^
 # Ni « le remboursement de l'avance s'impute quand le montant atteint 60 % », ni « l'avance est portée à 30 % » d'une PME.
 _AVANCE_CTX = re.compile(r"avance\b(?:(?!rembours|atteint|impute|precompt|\bportee? a|\bplafon)(?:[^.]|(?<=\d)\.(?=\d))){0,150}?" + _TAUX + _PAS_D_UNE_PME)
 _DELAI_PAIEMENT_CTX = re.compile(
-    r'delai\s+(?:global\s+)?de\s+paiement[^.]{0,80}?(\d{1,3})\s*jours', re.DOTALL,
+    r'(?:delai\s+(?:global\s+)?de\s+paiement|\b(?:payee?s?|reglee?s?)\s+dans\s+(?:un|le)\s+delai)[^.]{0,80}?(\d{1,3})\s*jours', re.DOTALL,
 )
 _RG_CTX = re.compile(r"retenue\s+de\s+garantie[^.]{0,120}?" + _TAUX + _PAS_D_UNE_PME)
 _CAUTION_CTX = re.compile(
@@ -45,6 +45,9 @@ _AVANCE_OU_RETENUE = re.compile(r"\bavances?\b|\bretenues? de garantie\b")
 _CAUTION_REFUSEE = re.compile(r"retenue de garantie[^.]{0,80}\bne (?:peut|pourra)[^.]{0,40}\bque par une garantie a premiere demande|"
                               r"\bpas accepte de caution|\bn.(?:accepte|admet|autorise)\w* pas (?:qu.|que )?(?:une |la |les |de )?cautions?\b[^.]{0,60}(?:\bremplac|\bsubstitu|\blieu\b|$)|"
                               r"\bretenue de garantie[^.]{0,200}\bcaution[^.]{0,40}\b(?:n.est|ne sera) pas (?:autorise|accepte|admis)")
+# « ou, si les deux parties en sont d'accord, par une caution », « La substitution par caution est soumise à l'accord du maître d'ouvrage »
+_CAUTION_SUR_ACCORD = re.compile(r"\bcaution\b[^.]{0,80}\b(?:soumise?|subordonnee?) a l.(?:accord|acceptation|agrement)\b|"
+                                 r"\b(?:sous reserve de l.accord|si les deux parties en sont d.accord|avec l.accord|apres accord)\b[^.]{0,80}\bcaution\b")
 _AU_DESSUS = re.compile(r"\bavance\b[^.]{0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)([^.]{0,120}?\bsuperieure? a (?:deux|0?2) mois)?")
 _GARANTIE_AVANCE = re.compile(r"\bavance\b[^.]{0,240}?\bgarantie a premiere demande|\bgarantie a premiere demande[^.]{0,90}?\bavance\b")
 # « Si le montant de l'avance est supérieur à 100 000 € TTC, il est appliqué une garantie à première demande ou une caution » : en dessous, rien.
@@ -117,11 +120,18 @@ _A_DEMANDER = re.compile(
     r"|\ble (?:titulaire|prestataire|cocontractant) (?:\w+ ){0,4}?(?:demande|proposition) (?:\w+ ){0,2}?de revision")
 
 
+# « La hausse résultant de la révision est limitée à 3 % », « la révision ne pourra excéder 2,5 % par an »
+_HAUSSE_LIMITEE = re.compile(r"\b(?:hausse|augmentation)\b[^.]{0,80}\brevis\w+[^.]{0,40}\b(?:limitee?|plafonnee?) a (\d+(?:,\d+)?) ?%"
+                             r"|\brevision\b[^.]{0,80}\bne (?:peut|pourra|saurait) (?:exceder|depasser|etre superieure a) (\d+(?:,\d+)?) ?%")
+
+
 def _dire_le_prix(prix: prix_du_marche.Prix, contrat: list[str]) -> tuple[str, str]:
     """(ce qui est écrit, ce que cela veut dire)."""
     valeur, explication = _regime_du_prix(prix, any(map(_FERMES_UN_AN.search, contrat)))
     if prix_du_marche.REVISABLE in prix.regimes and any(map(_A_DEMANDER.search, contrat)):
         explication += " La révision ne se fait pas seule : c'est à vous de la demander."
+    if prix_du_marche.REVISABLE in prix.regimes and (m := next(filter(None, map(_HAUSSE_LIMITEE.search, contrat)), None)):
+        explication += f" Le contrat limite la hausse à {m[1] or m[2]} %."
     return valeur, explication
 
 
@@ -193,6 +203,8 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List, lot: Optional[str
         if any(map(_CAUTION_REFUSEE.search, contrat)):
             explication += (", remplaçable par une garantie à première demande de votre banque pour garder la trésorerie. "
                             "Le contrat n'accepte pas la caution.")
+        elif any(map(_CAUTION_SUR_ACCORD.search, contrat)):
+            explication += ", remplaçable par une garantie à première demande de votre banque pour garder la trésorerie, ou par une caution si l'acheteur l'accepte."
         elif caution:
             explication += " — remplaçable par une caution bancaire pour garder la trésorerie."
         else:                                                     # un droit du titulaire, même quand le contrat n'en dit rien (R2191-36)

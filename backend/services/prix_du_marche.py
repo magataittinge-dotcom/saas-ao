@@ -28,6 +28,7 @@ _CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|s
                      r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
 _FORMULE = re.compile(r"\b(?:P|C[nm]?)\s*=\s*[^\n]{0,120}")
 _CALCUL = re.compile(r"[/×(]")
+_REVISION_OU_ACTUALISATION = re.compile(r"\b(?:r[ée]vis|(actualis))\w+", re.I)
 # « … / BT10 (o)) Tous » : la colonne suivante du tableau (« Prix concernés »), pas la formule.
 _COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
@@ -98,8 +99,15 @@ def _formule(texte: str, lot: str) -> Optional[str]:
                 par_lot.setdefault(numero, _seule(m[0]))
     if len(par_lot) > 1:
         return par_lot.get(lot.removeprefix("lot"))
-    return _seule(formules[0][0]) if formules else None
+    # Un contrat ferme pour l'un, révisable pour l'autre, écrit les deux : l'actualisation ne joue qu'une fois, la révision chaque année.
+    return _seule(next((m for m in formules if not _pour_actualiser(texte, m.start())), formules[0])[0]) if formules else None
+
+
+def _pour_actualiser(texte: str, position: int) -> bool:
+    """Le dernier des deux mots écrits avant la formule dit laquelle c'est."""
+    dits = [bool(m[1]) for m in _REVISION_OU_ACTUALISATION.finditer(texte, max(0, position - 1500), position)]
+    return bool(dits) and dits[-1]
 
 
 def _seule(formule: str) -> str:
-    return _COLONNE_SUIVANTE.sub("", " ".join(formule.split()))
+    return _COLONNE_SUIVANTE.sub("", " ".join(formule.split())).rstrip(" .;")
