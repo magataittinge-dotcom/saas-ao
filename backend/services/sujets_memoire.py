@@ -35,6 +35,8 @@ _MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techni
 _NOTEE = (r"(?:(?:,? et |, )(?:de )?(?:la |l')?(?:adequation|pertinence|coherence|clarte|precision|completude|justesse|exhaustivite)|"
           r" d(?:es|e|u) (?:la |l'|votre |notre )?(?:methodolog|moyens|equipe|organisation|reponse|offre|memoire|planning|references|presentation|note))")
 
+_APRES_VENTE = r" d(?:e |es |u |')(?:la |l')?(?:remplacement|garantie|depannage|reparation|validite|paiement|conservation)"
+
 _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", proches="partie_a.roles_missions"),
     _sujet(r"\bcv\b|\bcurriculum|\bqualifications?\b|\bencadrement\b|\bconducteurs?\b|\bchefs? de\b|\bhabilitations?\b|\broles?\b|"
            r"\bcompetences?\b", "partie_a.roles_missions", proches="partie_a.organigramme"),
@@ -58,7 +60,8 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie partie_c.effectifs",
            proches="partie_b.interlocuteur partie_a.organigramme"),
     _sujet(r"\binstallations?(?: de| du)? chantier\b|\bpreparation\b|\bdemarrage\b|\bbase[- ]vie\b", "partie_b.demarrage"),
-    _sujet(r"\bplannings?\b|\bcalendriers?\b|\bdelais?\b|\bdurees?\b|\bprogramme (?:d'execution|des? travaux)|\bjalons?\b",
+    # le délai du chantier : « le délai de remplacement d'un article », « la durée de garantie » se lisent avec le service après-vente
+    _sujet(rf"\bplannings?\b|\bcalendriers?\b|\bdelais?\b(?!{_APRES_VENTE})|\bdurees?\b(?!{_APRES_VENTE})|\bprogramme (?:d'execution|des? travaux)|\bjalons?\b",
            "partie_c.delai", jumelles="partie_b.respect_planning"),
     _sujet(r"\bsecurite\b|\bpp?sps\b|\bprevention\b|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
            jumelles="partie_c.hygiene_securite"),
@@ -74,7 +77,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise|complexite|nature|taille|meme|importance)))|\bexperiences?\b(?! (?:du|des|de l'))|"
            r"\bchantiers? (?:similaires?|comparables?|equivalents?)|\brealisations? (?:similaires?|comparables?|recentes?)|"
            r"\bliste d(?:e|es|') (?:chantiers|travaux|realisations|references)", "partie_a.references"),
-    _sujet(r"\bfournisseurs?\b|\bfabricants?\b|\bfournitures?\b|\bmateriaux\b|\bproduits?\b|\bfiches? techniques?\b|\bprovenances?\b|"
+    _sujet(r"\bfournisseurs?\b|\bfabricants?\b|(?<!livraison des )\b(?:fournitures?|materiaux|produits?)\b|\bfiches? techniques?\b|\bprovenances?\b|"
            r"\bapprovisionnements?\b|\bsous-? ?trait\w+", "partie_a.fournisseurs"),
     _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
            r"\bentretien\b", "partie_c.gpa"),

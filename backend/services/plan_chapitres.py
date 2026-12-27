@@ -202,6 +202,10 @@ class _Chapitre:
         return any(cle == s.principale or cle in (*s.gardees, *s.jumelles, *s.proches) for s in dits)
 
 
+# Où iraient les parties du modèle qu'aucun chapitre de l'acheteur n'appelle ; le client les ajoute, ou non.
+_CHAPITRES_EN_PLUS = {"partie_a": "Présentation de l’entreprise", "partie_b": "Conduite du chantier", "partie_c": "Méthodologie et moyens"}
+
+
 class _Rangement:
     def __init__(self, liste: dict):
         sous = _sous_rubriques(liste["parties"])
@@ -274,8 +278,11 @@ class _Rangement:
             siennes, methodologie = sum(p["cle"].startswith(famille) for p in c.parties), any(p["cle"] == "partie_c.methodologie" for p in c.parties)
             return (methodologie, siennes) if cle in ("partie_b.", "partie_c.") else (siennes, methodologie)
 
-        return max(self.chapitres, key=lambda c: (
-            c.cite(cle), len(racines & _racines_precises(" ".join([c.titre, *(r["libelle"] for r in c.sous)]))), voisins(c)))
+        return max(self.chapitres, key=lambda c: (c.cite(cle), self._en_commun(racines, c), voisins(c)))
+
+    @staticmethod
+    def _en_commun(racines: frozenset[str], c: _Chapitre) -> int:
+        return len(racines & _racines_precises(" ".join([c.titre, *(r["libelle"] for r in c.sous)])))
 
     def _garder(self, cles: tuple[str, ...], racines: frozenset[str], attendue: str | None = None, titre: str | None = None) -> None:
         cle = next((c for c in cles if c in self.libres), None)
@@ -341,8 +348,13 @@ class _Rangement:
                     self._garder((s.principale, *s.jumelles), _racines_precises(nom))
 
     def reste(self) -> None:
-        """Les autres parties du modèle, décochées, dans le chapitre le plus proche."""
+        """Les autres parties du modèle, décochées, dans le chapitre le plus proche. Celle dont aucun chapitre ne parle (l'organigramme, quand
+        l'acheteur ne demande que ses délais de livraison) ouvrirait un chapitre de plus, à la fin ; un cadre imposé n'en reçoit pas."""
         proches = {cle: self._proche(_THEMES[cle], cle) for cle in self.libres}
+        if not self.exact and len(self.chapitres) + len(_CHAPITRES_EN_PLUS) <= MAX_CHAPITRES:
+            en_plus = {famille: _Chapitre(f"chap_{rang}", titre, [], []) for rang, (famille, titre) in enumerate(_CHAPITRES_EN_PLUS.items(), 1)}
+            proches = {cle: c if c.cite(cle) or self._en_commun(_THEMES[cle] - _GERER, c) else en_plus[cle.split(".")[0]] for cle, c in proches.items()}
+            self.chapitres += [c for c in en_plus.values() if c in proches.values()]
         for cle, c in proches.items():
             self.reservees.pop(cle, None)
             self._prendre(c, (cle,))

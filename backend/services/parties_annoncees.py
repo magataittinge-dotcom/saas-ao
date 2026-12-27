@@ -95,7 +95,7 @@ def libelle(brut: str) -> str:
 _METIER = frozenset().union(*_THEMES.values()) | _racines(
     "organisation comprehension contrainte difficulte analyse phasage occupe notice fiche methode coordination variante plan "
     "tache rendement innovation insertion social confort acces logistique moyens intervention reconnaissance fourniture provenance "
-    "astreinte maintenance entretien continuite proprete pilotage expertise demolition reemploi carbone")
+    "astreinte maintenance entretien commande continuite proprete pilotage expertise demolition reemploi carbone")
 _HORS_MEMOIRE = re.compile(
     r"\W{0,3}(?:l'|la |le |les |un |une |des |du |son |sa |ses |votre |vos )?\W{0,3}(?:"
     # une pièce de l'offre ou du marché

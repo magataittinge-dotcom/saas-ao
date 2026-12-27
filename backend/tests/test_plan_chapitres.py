@@ -21,10 +21,15 @@ def _listes(texte, cadre=False, **plus):
     return listes_du_memoire([{"texte": texte, "source": {"document": "Cadre.docx" if cadre else "RC.pdf"}, "cadre": cadre, **plus}])
 
 
+def _chapitres(plan):
+    """{identifiant: titre} des chapitres du mémoire : ceux dont une partie au moins est gardée."""
+    return pm.chapitres_du_plan([p for p in plan if not p["retiree"]])
+
+
 def _gardees(plan):
     """[(titre du chapitre, [(clé, titre) de ses parties gardées])]"""
     return [(titre, [(p["cle"], p["titre"]) for p in plan if p["chapitre"]["id"] == i and not p["retiree"]])
-            for i, titre in pm.chapitres_du_plan(plan).items()]
+            for i, titre in _chapitres(plan).items()]
 
 
 # ── De quoi parle une rubrique ────────────────────────────────────────────────
@@ -177,7 +182,7 @@ def test_la_liste_du_memoire_passe_avant_celle_d_une_note():
 
 def test_deux_rubriques_font_un_cadre_mais_pas_un_plan_de_reglement():
     deux = "1. Moyens humains\nVos équipes.\n2. Méthodologie\nVotre méthode."
-    assert len(pm.chapitres_du_plan(pc.proposer([], _listes(deux, cadre=True)))) == 2
+    assert len(_chapitres(pc.proposer([], _listes(deux, cadre=True)))) == 2
     phrase = "Le mémoire technique comprendra :\n- les moyens humains ;\n- la méthodologie.\nArticle 7"
     assert len(_listes(phrase)[0]["parties"]) == 2 and pc.proposer([], _listes(phrase)) is None
 
@@ -219,13 +224,13 @@ def test_tout_plan_de_l_acheteur_est_entier(nom, texte, cadre):
     if liste is None:
         assert plan is None
         return
-    assert list(pm.chapitres_du_plan(plan)) == [p["id"] for p in liste["parties"]]                 # ses rubriques, dans son ordre
+    assert list(_chapitres(plan)) == [p["id"] for p in liste["parties"]]                 # ses rubriques, dans son ordre
     assert all(parties for _titre, parties in _gardees(plan))                                      # aucune n'est vide
     modele = [p["cle"] for p in plan if ".ajout_" not in p["cle"]]
     assert sorted(modele) == sorted(p["cle"] for p in pm.parties_de_base())                        # le modèle entier, une fois
     assert len(plan) <= 50 and pm.valider(plan) == plan
     titres = [t for _c, parties in _gardees(plan) for _cle, t in parties]
-    assert not any(t.endswith("…") for t in [*titres, *pm.chapitres_du_plan(plan).values()])
+    assert not any(t.endswith("…") for t in [*titres, *_chapitres(plan).values()])
 
 
 def test_un_tres_grand_cadre_garde_un_plan_lisible():
@@ -235,7 +240,7 @@ def test_un_tres_grand_cadre_garde_un_plan_lisible():
     listes = _listes(cadre, cadre=True)
     assert len(listes[0]["parties"]) == 20 and len(listes[0]["parties"][0]["sous"]) == 10
     plan = pc.proposer([], listes)
-    assert len(pm.chapitres_du_plan(plan)) == 20 and len(plan) <= 50
+    assert len(_chapitres(plan)) == 20 and len(plan) <= 50
 
 
 def test_un_cadre_et_un_cahier_des_charges_bavards_laissent_de_la_place_a_l_entreprise():
@@ -252,8 +257,39 @@ def test_un_cadre_et_un_cahier_des_charges_bavards_laissent_de_la_place_a_l_entr
 def test_deux_rubriques_coupees_au_meme_endroit_gardent_des_titres_differents():
     moyens = "les moyens humains de l'entreprise, avec leur qualification et leur présence sur le site"
     listes = _listes(f"Le mémoire technique comprendra :\n- {moyens} pendant les travaux ;\n- {moyens} après la réception ;\n- le planning.\n")
-    titres = list(pm.chapitres_du_plan(pc.proposer([], listes)).values())
+    titres = list(_chapitres(pc.proposer([], listes)).values())
     assert titres[0] == "Moyens humains de l'entreprise" and len(set(titres)) == 3
+
+
+LIVRER = ("Le mémoire technique comprendra :\n- les modalités de passation des commandes ;\n- les modalités de prise en compte d'une demande de SAV, du délai de remplacement d'un "
+          "article dégradé ;\n- la documentation et la description des fournitures ;\n- le délai de livraison des fournitures ;\n"
+          "- la politique de l'entreprise en matière de promotion de l'égalité professionnelle femme-homme.\nArticle 7")
+
+
+def test_une_partie_qu_aucun_chapitre_n_appelle_ouvrirait_le_sien_a_la_fin():
+    """Vu sur un règlement qui ne demande que des fournitures : l'organigramme était proposé « dans » leur documentation."""
+    plan = pc.proposer([], _listes(LIVRER))
+    ou = {p["cle"]: p["chapitre"]["titre"] for p in plan if p["retiree"]}
+    assert [ou[f"partie_a.{cle}"] for cle in ("organigramme", "historique", "references")] == ["Présentation de l’entreprise"] * 3
+    assert (ou["partie_b.securite"], ou["partie_c.effectifs"]) == ("Conduite du chantier", "Méthodologie et moyens")
+    assert ou["partie_a.vehicules"] == "Délai de livraison des fournitures"                     # un mot en commun
+    assert list(pm.chapitres_du_plan(plan))[-3:] == ["chap_1", "chap_2", "chap_3"] and len(_chapitres(plan)) == 5
+    # le cadre à remplir garde ses seuls chapitres
+    assert not any(i.startswith("chap_") for i in pm.chapitres_du_plan(pc.proposer([], _listes(CADRE, cadre=True))))
+
+
+def test_les_sous_criteres_d_un_marche_de_fournitures_vont_a_leurs_chapitres():
+    """« La durée de garantie » n'est pas le délai du chantier, « livraison des fournitures » ne présente pas les fournitures, et deux « considérations » se
+    ressemblent par ce seul mot."""
+    criteres = [*_notes("Fiches techniques des articles", "Cohérence du planning avec celui du dossier", "Modalités SAV pendant la durée de garantie des articles"),
+                {"nom": "Considérations environnementales", "poids": 5}, {"nom": "Considérations sociales", "poids": 5}]
+    plan = pc.proposer(criteres, _listes(LIVRER))
+    vue = pm.vue(plan, criteres, parties_des_listes(_listes(LIVRER)), None)
+    servis = {p["chapitre"]["titre"].split(" ")[0]: [s["nom"].split(" ")[0] + " " + s["nom"].split(" ")[-1] for s in p["sous_criteres"]] for p in vue["parties"] if not p["retiree"]}
+    assert vue["a_couvrir"] == []
+    assert servis == {"Modalités": ["Modalités articles"], "Documentation": ["Fiches articles"], "Délai": ["Cohérence dossier"],
+                      "Politique": ["Considérations sociales"], "Considérations": ["Considérations environnementales"]}
+    assert "partie_b.respect_planning" not in {p["cle"] for p in plan if not p["retiree"]}       # un article remplacé n'est pas un planning
 
 
 def test_une_partie_se_range_dans_le_chapitre_du_meme_sujet_sinon_des_memes_mots():
@@ -522,7 +558,7 @@ def test_les_mots_du_reglement_passent_devant_ceux_de_l_analyse():
     ecrite = {"texte": reglement, "source": {"type": "champ", "document": "RC.pdf"}}
     listes = listes_du_memoire([ecrite, redite])
     assert [l["partielle"] for l in listes] == [True, False]
-    assert list(pm.chapitres_du_plan(pc.proposer([], listes)).values()) == ["Méthodologie", "Moyens humains et matériels", "Planning"]
+    assert list(_chapitres(pc.proposer([], listes)).values()) == ["Méthodologie", "Moyens humains et matériels", "Planning"]
     # quand le règlement n'en dit rien, ce que l'analyse a relevé fait le plan
     assert pc.liste_du_plan(listes[1:]) is listes[1]
 

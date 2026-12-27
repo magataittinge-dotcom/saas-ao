@@ -115,7 +115,7 @@ def _chapitres(db, lot="lot1"):
 
 
 def _sources(client):
-    return [c["demande"]["source"]["document"] for c in client.get(URL).json()["chapitres"]]
+    return [c["demande"]["source"]["document"] for c in client.get(URL).json()["chapitres"] if c["demande"]]
 
 
 def test_les_cadres_que_l_acheteur_donne_un_par_critere_font_un_seul_plan(client, dossier):
@@ -190,7 +190,7 @@ def test_sans_plan_demande_la_redaction_suit_les_criteres_notes(client, dossier)
     assert vu["plan_acheteur"] == {"origine": "criteres", "chapitres": 3, "suivi": True, "source": {
         "type": "critere", "document": "RC 2.pdf", "page": None, "extrait": "- Moyens humains (20 points)"}}
     # « Visite sur site » n'est pas dans le règlement : les mots que l'IA en a relevés ne passent pas pour ceux de l'acheteur
-    demandes = [(c["titre"], c["demande"]["poids"], c["demande"]["source"]["document"]) for c in vu["chapitres"]]
+    demandes = [(c["titre"], c["demande"]["poids"], c["demande"]["source"]["document"]) for c in vu["chapitres"] if c["demande"]]
     assert demandes == [("Moyens humains", 20, "RC 2.pdf"), ("Gestion des déchets", 20, "RC 2.pdf"), ("Visite sur site", 20, None)]
     plan = _suivi(dossier)
     assert _parties(plan) == _a_l_ecran(client) and list(dict.fromkeys(p["chapitre"]["titre"] for p in plan)) == [d[0] for d in demandes]
@@ -208,13 +208,13 @@ def test_un_plan_demande_par_le_dossier_passe_avant_les_criteres(client, avec_ca
     _notes(avec_cadre, "Moyens humains", "Gestion des déchets", "Visite sur site")
     vu = client.get(URL).json()
     assert vu["plan_acheteur"]["origine"] == "dossier" and vu["plan_acheteur"]["source"]["type"] == "cadre"
-    assert [c["titre"] for c in vu["chapitres"]] == ["Mode opératoire", "Moyens humains et matériels", "Planning"] and vu["a_couvrir"] == []
+    assert [c["titre"] for c in vu["chapitres"] if c["demande"]] == ["Mode opératoire", "Moyens humains et matériels", "Planning"] and vu["a_couvrir"] == []
 
 
 def test_le_cahier_des_charges_n_est_pas_l_endroit_ou_le_sous_critere_est_note(client, dossier):
     _notes(dossier, "Moyens humains", "Gestion des déchets", "Visite sur site")
     _piece(dossier, "cctp", "CCTP.pdf", "Article 4 : gestion des déchets (3 points de collecte)")
-    assert {c["demande"]["source"]["document"] for c in client.get(URL).json()["chapitres"]} == {None}
+    assert {c["demande"]["source"]["document"] for c in client.get(URL).json()["chapitres"] if c["demande"]} == {None}
 
 
 # ── Un mémoire qui a une limite de pages ──────────────────────────────────────
