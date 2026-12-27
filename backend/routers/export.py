@@ -37,6 +37,7 @@ from services.export_naming import (
     ARCHIVE_MAX, Nommage, apply_convention, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement, sans_numero,
 )
 from services.heure_paris import maintenant
+from services.image_en_pdf import ImageIllisible, en_pdf, est_une_image
 from services.journaux import motif
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
@@ -268,6 +269,8 @@ def export_zip(
                     except (CadreInadapte, CadreIllisible) as exc:      # vide, il ferait croire à une réponse
                         logger.warning("Cadre de réponse non rempli dans le dossier : %s", motif(exc))
                         warnings.append("Cadre de réponse de l'acheteur à remplir et à joindre vous-même")
+                elif est_une_image(entree.chemin):
+                    zf.writestr(*_photo_en_pdf(chemin + entree.nom, entree.chemin))
                 else:
                     zf.write(entree.chemin, chemin + entree.nom)
 
@@ -375,6 +378,15 @@ def _en_pdf_ou_word(chemin: str, word: bytes) -> tuple[str, bytes]:
         except PdfConversionError as exc:
             logger.warning("PDF d'une pièce tirée du mémoire indisponible pour le dossier : %s", motif(exc))
     return f"{chemin.rpartition('.')[0]}.docx", word
+
+
+def _photo_en_pdf(chemin: str, photo: FilePath) -> tuple[str, bytes]:
+    """Une pièce photographiée en PDF, sous ce nom ; illisible, l'image telle que déposée."""
+    try:
+        return chemin, en_pdf(photo)
+    except ImageIllisible as exc:
+        logger.warning("Une photo part telle quelle dans le dossier : %s", motif(exc))
+    return chemin.rpartition(".")[0] + photo.suffix, photo.read_bytes()
 
 
 class _CadreARemplir:
@@ -537,7 +549,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         if chemin is None or not chemin.exists():
             _signaler(cle, f"{fichier.file_name} : fichier introuvable sur le serveur — à redéposer")
             return None
-        entree = EntreeZip(dossier, _nommer(dossier, nom, chemin.suffix), genre, chemin, **ids)
+        extension = ".pdf" if est_une_image(chemin) else chemin.suffix       # une photo d'attestation : bien des règlements n'admettent pas d'image
+        entree = EntreeZip(dossier, _nommer(dossier, nom, extension), genre, chemin, **ids)
         plan.entrees.append(entree)
         return entree
 
