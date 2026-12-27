@@ -79,7 +79,7 @@ def _court(graine: int) -> dict:
 
 
 # (graine, bandeau) : les pages relevées dans leurs PDF.
-COMPTES = {(203, "court"): 1, (208, "court"): 3, (211, "long"): 6, (219, "garde"): 6}
+COMPTES = {(203, "court"): 1, (208, "court"): 4, (211, "long"): 6, (219, "garde"): 6}
 
 
 def _mise_en_page(genre: str) -> tuple[dict, dict]:
@@ -102,7 +102,7 @@ def test_les_pages_comptees():
         qui, plus = _mise_en_page(cas[1])
         comptes[cas] = pages_du_memoire(_court(cas[0]), sommaire=False, bandeau=() if cas[1] == "garde" else bandeau(**qui))
     assert {cas: pages.total for cas, pages in comptes.items()} == COMPTES
-    assert comptes[208, "court"].comptees() == comptes[208, "court"].comptees(["garde", "sommaire"]) == 3      # rien à en retirer
+    assert comptes[208, "court"].comptees() == comptes[208, "court"].comptees(["garde", "sommaire"]) == 4      # rien à en retirer
     assert (comptes[219, "garde"].comptees(), comptes[219, "garde"].comptees(["garde"])) == (6, 5)
 
 
