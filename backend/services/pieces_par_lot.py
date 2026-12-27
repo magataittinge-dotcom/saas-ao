@@ -82,11 +82,12 @@ def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, 
 
 
 def avec_l_attestation_de_visite(lignes: list[ChecklistLine], trames: list, visites: list[dict], *, lot_ouvert: str | None,
-                                 lots_du_rc: list[str]) -> list[ChecklistLine]:
-    """Les lignes, et celle de l'attestation que l'acheteur donne à remplir sans que rien ne la demande : à joindre quand la visite est
-    obligatoire, au choix sinon. `visites` : ce que l'analyse dit de la visite, pour le lot ouvert ou pour chacun."""
+                                 lots_du_rc: list[str], en_annexe: bool = False) -> list[ChecklistLine]:
+    """Les lignes, et celle de l'attestation que l'acheteur donne à remplir, à part ou `en_annexe` de son règlement, sans que rien ne la
+    demande : à joindre quand la visite est obligatoire, au choix sinon. `visites` : ce que l'analyse dit de la visite, pour le lot
+    ouvert ou pour chacun."""
     trame = _la_trame(_trames_du_lot(trames, lot_ouvert, lots_du_rc))
-    if trame is None or any(l.canonical_type == VISITE for l in lignes):
+    if (trame is None and not en_annexe) or any(l.canonical_type == VISITE for l in lignes):
         return lignes
     statuts = {(v.get("value") or {}).get("statut"): v for v in visites}
     if statuts and set(statuts) == {"aucune"}:
@@ -94,7 +95,7 @@ def avec_l_attestation_de_visite(lignes: list[ChecklistLine], trames: list, visi
     groupe, libelle = PIECES[VISITE]
     source = (statuts["obligatoire"].get("source") or {}) if "obligatoire" in statuts else {}
     return [*lignes, ChecklistLine(None, groupe, VISITE, libelle, "", source.get("excerpt"), source_document=source.get("document"),
-                                   source_page=source.get("page"), trame_id=trame.id, quand=DEPOT, si=None if "obligatoire" in statuts else AU_CHOIX)]
+                                   source_page=source.get("page"), trame_id=trame and trame.id, quand=DEPOT, si=None if "obligatoire" in statuts else AU_CHOIX)]
 
 
 def _cahiers(ligne: ChecklistLine, du_lot: list) -> list[ChecklistLine]:

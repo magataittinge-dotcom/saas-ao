@@ -26,6 +26,11 @@ export async function telechargerPiece(projet: string, piece: string, secours: s
   enregistrerFichier(await api.get<Blob>(`/projects/${projet}/documents/${piece}/download`, { responseType: 'blob' }), secours)
 }
 
+/** Le formulaire que l'acheteur a mis en annexe de son règlement : cette page seule. */
+export async function telechargerModele(projet: string, ligne: string, secours: string): Promise<void> {
+  enregistrerFichier(await api.get<Blob>(`/projects/${projet}/checklist/${ligne}/modele`, { responseType: 'blob' }), secours)
+}
+
 /** Le cadre de réponse de l'acheteur, rempli des renvois au mémoire : le fichier du dossier téléchargé. Le mémoire se met en page pour
  *  que ses pages soient justes : il faut quelques secondes. */
 export async function telechargerCadre(projet: string, ligne: string, secours: string): Promise<void> {

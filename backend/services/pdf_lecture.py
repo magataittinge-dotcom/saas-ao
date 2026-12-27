@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import io
 import os
 import re
 import threading
@@ -385,6 +386,24 @@ def page_aplatie(source: Source, index: int):
             pdf.close()      # `octets` reste référencé jusqu'ici
     if lourd:
         _rendre_la_memoire()
+
+
+def extraire_pages(source: Source, indices: list[int]) -> bytes:
+    """Un PDF qui ne porte que ces pages (0 = première), telles qu'elles sont dans le document. ``IndexError`` si l'une n'existe pas."""
+    chemin, octets = _source(source)
+    with VERROU_PDFIUM:
+        pdf, total = _ouvrir(chemin, octets)
+        gardees = pdfium.PdfDocument.new()
+        try:
+            if not all(0 <= index < total for index in indices):
+                raise IndexError(f"une page au-delà des {total}")
+            gardees.import_pages(pdf, indices)
+            ecrit = io.BytesIO()
+            gardees.save(ecrit)
+            return ecrit.getvalue()
+        finally:
+            gardees.close()
+            pdf.close()      # `octets` reste référencé jusqu'ici
 
 
 def _source(source: Source) -> tuple[Optional[bytes], Optional[bytes]]:

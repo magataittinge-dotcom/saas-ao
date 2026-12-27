@@ -30,7 +30,7 @@ from services.cadre_excel import parties_du_memoire
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.cahiers_acheteur import CADRE, CAHIER, fichier_joint
 from services.checklist_typology import AJOUTEES
-from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
+from services.checklist_builder import dire_l_annexe, garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.docx_sommaire import pages_des_parties
 from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre
 from services.heure_paris import maintenant
@@ -104,7 +104,7 @@ def get_export_detail(
         .all()
     )
     project_docs, checklist_items, docs_lies, memoire, plan = lire_le_dossier(db, project)
-    checklist_export = format_des_prix.dire(db, project, lignes_lues(checklist_items, docs_lies, project_docs, plan))
+    checklist_export = format_des_prix.dire(db, project, dire_l_annexe(db, project_id, lignes_lues(checklist_items, docs_lies, project_docs, plan)))
 
     # Mémoire info
     memoire_info = _memoire_info(db, project, memoire)

@@ -33,7 +33,7 @@ from models.checklist_item import ChecklistItem
 from schemas.compliance import sans_note_regroupement
 from models.compliance_item import ComplianceItem
 from models.document import Document
-from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
+from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument, types_portant
 from services.ai.checklist_matcher import (
     _CONFORME_STATUSES,
     _index_vault_by_type,
@@ -52,11 +52,13 @@ from services.exigences_du_lot import du_lot
 from services.formulaires_acheteur import avec_les_formulaires, donne_sa_declaration
 from services.journaux import motif
 from services.lots_cites import en_tete
+from services.page_annexe import attestation_de_visite
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
 from services.signature_demandee import peut_se_signer
 from services.texte_libre import abreger
 from services.vault_classifier import remplacees
+from services.version_de_piece import recentes_d_abord
 
 logger = logging.getLogger(__name__)
 
@@ -431,7 +433,8 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
-                                          lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
+                                          lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"],
+                                          en_annexe=not trames.get(VISITE) and attestation_en_annexe(db, project_id) is not None)
     # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
     anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
     remplis = {p.id: p for p in db.query(ProjectDocument).options(load_only(ProjectDocument.id, ProjectDocument.controle)).filter(
@@ -479,6 +482,21 @@ def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:
                   .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots))):
         par_type.setdefault(trame.type, []).append(trame)
     return {piece: par_type[type_] for piece, type_ in TRAMES.items() if type_ in par_type}
+
+
+def attestation_en_annexe(db: Session, project_id: str) -> Optional[ProjectDocument]:
+    """Le règlement qui porte, en annexe, l'attestation à faire signer le jour de la visite (`services/page_annexe.py`)."""
+    reglements = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).all()
+    return next((p for p in recentes_d_abord(reglements) if attestation_de_visite(p.extracted_text or "")), None)
+
+
+def dire_l_annexe(db: Session, project_id: str, lignes: list) -> list:
+    """Les lignes à rendre à l'écran, où celle de l'attestation que l'acheteur ne donne pas à part nomme la pièce qui la porte."""
+    sans_trame = [l for l in lignes if l.document_type_required == TRAMES[VISITE] and not l.template_project_doc_id]
+    if sans_trame and (piece := attestation_en_annexe(db, project_id)):
+        for ligne in sans_trame:
+            ligne.modele_annexe = piece.file_name
+    return lignes
 
 
 def _cahiers_de_l_acheteur(db: Session, project_id: str) -> list:
