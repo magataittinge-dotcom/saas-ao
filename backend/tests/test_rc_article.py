@@ -203,3 +203,10 @@ def test_la_signature_des_pieces_de_la_candidature_ne_vaut_pas_pour_l_offre():
 def test_un_tableau_qui_finit_par_des_nombres_n_est_pas_un_sommaire():
     texte = "2.1 Remise des plis\nLes plis sont déposés en ligne.\n2.2 Prix\t40\n2.3 Délai\t60\nChaque note est sur vingt points."
     assert article_avant(texte, "Chaque note est sur vingt points") == "Article 2.3 — Délai 60"
+
+
+def test_un_article_dont_le_corps_ecrit_le_numero_ne_se_reprend_pas_a_son_titre_seul():
+    texte = ("1.1 - Objet de la consultation\t4\n5.4 - Documents de la candidature\t7\n6.2 - Copie de sauvegarde\t10\n9.2 - Juridiction compétente\t13\n"
+             "1.1 - Objet de la consultation\nUn vestiaire.\n5.4 - Documents de la candidature\nLe DC1.\n6.2 - Copie de sauvegarde\nElle porte :\n"
+             "Objet de la consultation :\nLe nom du candidat est écrit dessous.")
+    assert article_avant(texte, "Le nom du candidat est écrit dessous") == "Article 6.2 — Copie de sauvegarde"
