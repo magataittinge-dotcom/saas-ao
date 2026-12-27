@@ -74,6 +74,9 @@ def test_la_piece_se_lit_quelle_que_soit_sa_forme(rendu, attendu):
     ("Fiches techniques des matériaux et matériels", "autre"), ("Documentation technique des produits proposés", "autre"),
     ("Les notices techniques des équipements", "autre"), ("Avis techniques des procédés", "autre"),
     ("Mémoire environnemental", "autre"), ("Mémoire sur le développement durable", "autre"), ("Mémoire relatif à la sécurité du chantier", "autre"),
+    # les CV de l'équipe sont des fichiers ; ceux d'un organigramme sont dans le mémoire
+    ("CV de chaque intervenant", "autre"), ("Les curriculums vitae des intervenants", "autre"), ("Curriculum vitae du conducteur de travaux", "autre"),
+    ("Organigramme et CV de l'encadrement", "memoire_technique"), ("Moyens humains : qualifications et CV", "memoire_technique"),
     ("Notice technique", "memoire_technique"), ("Note sur les fiches techniques retenues", "memoire_technique"),
     ("Mémoire technique et environnemental", "memoire_technique"), ("Mémoire justificatif", "memoire_technique"), ("Mémoire de l'offre", "memoire_technique"),
     ("", "memoire_technique"),
@@ -216,6 +219,14 @@ def test_les_fiches_techniques_ne_se_demandent_qu_une_fois(autre, combien):
     assert len(lignes) == combien
 
 
+@pytest.mark.parametrize("autre, combien", [
+    ("CV de l'ensemble des personnels affectés au chantier", 1), ("Curriculum vitae des principaux intervenants", 1), ("C.V.", 1),
+    ("CV du conducteur de travaux", 2), ("CV des sous-traitants proposés", 2)])
+def test_les_cv_de_l_equipe_ne_se_demandent_qu_une_fois(autre, combien):
+    lignes = _lignes(_demande("a", _piece("autre", "Curriculums vitae des intervenants")), _demande("b", _piece("autre", autre)))
+    assert len(lignes) == combien and lignes[0][1] == "Curriculums vitae des intervenants"
+
+
 def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
     """Le règlement les demande en bloc, le CCAP une à une : trois lignes pour deux fichiers."""
     rc, decennale = (_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale"))
@@ -266,6 +277,17 @@ def test_des_bilans_ne_sont_pas_un_chiffre_d_affaires(nom, si, attendu):
     """Rangés sous « Chiffre d'affaires », la fiche de l'entreprise y répondait à leur place, et la ligne attendait parmi les facultatives."""
     demande = _demande("Fournir les bilans", _piece("chiffre_affaires", nom, si=si), extrait="Bilans ou extraits de bilans, concernant les trois dernières années")
     assert _lignes(demande) == [attendu]
+
+
+@pytest.mark.parametrize("nom, type_", [
+    ("Bilans ou extraits de bilan des trois dernières années", "bilans"), ("Les extraits de bilans", "bilans"), ("Bilan comptable certifié", "bilans"),
+    ("Bilan ou extraits du bilan", "bilans"), ("Bilans et comptes de résultat", "bilans"),
+    ("Bilan de Gaz à Effet de Serre (BEGES)", "autre"), ("Bilans carbone", "autre"), ("Bilans thermiques et aérauliques", "autre"),
+    ("Bilan de puissance", "autre"), ("Bilans de puissance électrique", "autre"), ("Bilan social", "autre"), ("Note sur les bilans", "autre")])
+def test_des_bilans_ranges_sans_code_sont_ceux_de_l_entreprise(nom, type_):
+    """L'IA les donne tantôt « chiffre d'affaires », tantôt « autre » : ils attendaient alors parmi les pièces « si concerné »."""
+    [ligne] = _lignes(_demande("Fournir les bilans", _piece("autre", nom, si="autre"), extrait="Bilans ou extraits de bilan"))
+    assert ligne[0] == type_ and (ligne[3] is None) == (type_ == "bilans")
 
 
 def test_les_certificats_portent_leurs_noms():

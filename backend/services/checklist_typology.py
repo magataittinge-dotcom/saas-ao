@@ -215,6 +215,9 @@ def _norm(text: str) -> str:
 
 
 _DES_BILANS = re.compile(r"^(?!.*\bchiffres? d.affaires\b).*\bbilans?\b")
+# Les mêmes, rangés parmi les pièces sans code ; « bilans thermiques », « bilan des émissions de gaz à effet de serre » en sont d'autres.
+_BILANS_COMPTABLES = re.compile(r"^(?:l[ea]s? |des )?(?:(?:extraits? (?:de |des ))?bilans\b|bilans? (?:comptables?|financiers?|(?:ou|et) (?:l[ea]s? |leurs? )?extraits?)\b)"
+                                r"(?!.*\b(?:gaz|carbone|emissions?|therm|energ|puissance|electri|hydr|environnement|soci(?:al|aux)))")
 _CERTIFICATS_MAX = 480                 # signes, sous les 490 que garde la ligne de la liste
 _QUALIFICATION = "qualibat_rge"        # plusieurs certificats tiennent sur cette ligne : elle porte leurs noms
 
@@ -288,6 +291,8 @@ def classer(exigence) -> Classification:
     tiers = _POUR_UN_TIERS.get(moment["si"])
     if tiers and type_ != "dc4":
         return replace(tiers, **moment)
+    if type_ == "autre" and _BILANS_COMPTABLES.search(_norm(piece.get("nom"))):
+        type_ = "chiffre_affaires"                      # le code que l'IA donne d'ordinaire aux bilans
     groupe, libelle = PIECES.get(type_, ("fournir", ""))
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
@@ -466,7 +471,10 @@ _FICHES_TECHNIQUES = re.compile(r"fiches? techniques?(?: (?:produits?|materiaux|
                                 r"|proposee?s?|utilisee?s?|prevue?s?|mise?s? (?:oe)?uvre))*")
 # Celle des offres, à un article, et celle des justificatifs, à un autre.
 _TRADUCTION = re.compile(r"traductions? .{0,20}francais\b(?! langue).*")
-_LES_MEMES = ((_FICHES_TECHNIQUES, "fiches techniques"), (_TRADUCTION, "traduction"))
+# Ceux « du conducteur de travaux » et « du chef de chantier » se nomment à part.
+_CV = re.compile(r"(?:c ?v|curriculums?(?: vitaes?)?)(?: (?:intervenants?|equipes?|personnels?|personnes?|membres?|encadrement|salaries|moyens|humains?"
+                 r"|chaque|ensemble|principa(?:l|ux)|affectee?s?|proposee?s?|dediee?s?|prevue?s?|chantier|travaux|marche))*")
+_LES_MEMES = ((_FICHES_TECHNIQUES, "fiches techniques"), (_TRADUCTION, "traduction"), (_CV, "cv"))
 _PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur)\b|[^a-z0-9]+")
 
 
