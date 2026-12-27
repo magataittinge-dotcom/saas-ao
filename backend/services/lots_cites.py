@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from string import ascii_lowercase
 from typing import NamedTuple, Optional
 
 _LONGUEUR = 300             # un chemin d'archive peut faire 65 000 caractères
@@ -34,6 +35,8 @@ _PAS_UN_LOT = re.compile(
     r"|rue|avenue|av|place|boulevard|bd|chemin|allee|impasse|route|quai|square|cours"
     r"|cctp|cctg|ccap|ccp|c?dpgf|dqe|bpu|ae|acte|attri\w*|dc\d|rc|cadre|plans?|coupes?|notice|annexe|memoire|planning|attestation"
     r"|descriptif)(?![a-z])|%)", re.IGNORECASE)
+# « Macrolot Fluide_2a_CVC », « MACRO-LOT FLUIDE 02a CVC » : le nom passe devant le numéro.
+_MACRO_LOT = re.compile(rf"\bmacro ?-? ?(lots?)\b(?:(?: [^\W\d_]{{3,}}){{1,3}}(?= \d{{1,2}}[a-z]?(?![a-z\d])(?!{_PAS_UN_LOT.pattern})))?", re.IGNORECASE)
 _DATE = re.compile(
     r"(?<!\d)(?:\d{1,2}([-./ ])\d{1,2}\1(?:19|20)\d{2}|(?:0[1-9]|1[0-2])[-./](?:19|20)\d{2}|(?:19|20)\d{2}([-./ ]?)\d{2}\2\d{2}"
     r"|\d{1,2}(?:er)? ?(?:janv|fevr|mars|avr|mai|juin|juil|aout|sept|oct|nov|dec)[a-z]*)(?!\d)", re.IGNORECASE)
@@ -62,19 +65,21 @@ def intitule(noms: Iterable[str]) -> str:
     return "Lots " + (f"{', '.join(parts[:-1])} et {parts[-1]}" if len(parts) > 1 else parts[0])
 
 
-_CITE = re.compile(r"\blots?\b[^\n\t]{0,60}", re.IGNORECASE)
-_TITRE = re.compile(r"(?:^|[\n\t])[^\w\n\t]{0,12}(?:(?:dce|cctp|c?dpgf|bpu|dqe|ae|acte d['’]engagement)[^\w\n\t]{1,5}){0,3}(?P<lot>lot\b[^\n\t]{0,60})",
+_CITE = re.compile(r"\b(?:macro-?)?lots?(?![^\W\d_])[^\n\t]{0,60}", re.IGNORECASE)
+_TITRE = re.compile(r"(?:^|[\n\t])[^\w\n\t]{0,12}(?:(?:dce|cctp|c?dpgf|bpu|dqe|ae|acte d['’]engagement)[^\w\n\t]{1,5}){0,3}(?P<lot>(?:macro[ -]?)?lot(?![^\W\d_])[^\n\t]{0,60})",
                     re.IGNORECASE)
 _EN_TETE_DE_PIECE = 2_000       # lettres : une page de garde
 
 
 def lot_du_titre(texte: str) -> Optional[str]:
-    """Le lot qu'une pièce porte en titre, « Lot n° 02 : Peinture » sur une ligne de sa première page, si elle n'en cite aucun autre."""
+    """Le lot qu'une pièce porte en titre, « Lot n° 02 : Peinture » sur une ligne de sa première page, si elle n'en cite aucun autre. Celle du
+    lot 2b peut citer le lot 2, dont il est une partie."""
     titre = _TITRE.search(texte, 0, _EN_TETE_DE_PIECE)
     lots = lots_cites(titre["lot"]) if titre else []
-    if len(lots) != 1 or lots == ["0"] or any(set(lots_cites(cite)) - {*lots} for cite in {*_CITE.findall(texte)}):
+    if len(lots) != 1 or lots == ["0"]:
         return None
-    return lots[0]
+    siens = {lots[0], lots[0].rstrip(ascii_lowercase)}
+    return None if any(set(lots_cites(cite)) - siens for cite in {*_CITE.findall(texte)}) else lots[0]
 
 
 def dit_tous_les_lots(nom: str) -> bool:
@@ -122,7 +127,7 @@ def _a_plat(nom: str) -> str:
     """Sans accent, un seul espace, un seul tiret. « à » devient « > » : « 1à 5 » n'est pas le lot 1a."""
     texte = unicodedata.normalize("NFC", (nom or "")[:_LONGUEUR]).replace("à", ">").replace("À", ">")
     texte = "".join(c for c in unicodedata.normalize("NFKD", texte) if not unicodedata.combining(c))
-    return re.sub(r"[\s_]+", " ", re.sub("[‐-―−]", "-", texte))
+    return _MACRO_LOT.sub(r"\1", re.sub(r"[\s_]+", " ", re.sub("[‐-―−]", "-", texte)))
 
 
 def _enumeration(texte: str, premier: re.Match) -> list[tuple[int, int]]:
