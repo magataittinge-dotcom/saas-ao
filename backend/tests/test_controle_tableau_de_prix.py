@@ -692,6 +692,17 @@ def test_un_ouvrage_supplementaire_n_est_pas_une_option(controle):
     assert (rapport["warnings"], rapport["total_ht"]) == ([], 1200)
 
 
+def test_les_marques_et_references_demandees_se_disent(controle):
+    """L'acheteur attend sous chaque appareil sa marque et sa référence. Remplies, à côté ou dans la même cellule, elles ne se disent plus."""
+    def tableau(*lignes):
+        return controle([ENTETE, ["1", "LUMINAIRES"], ["1.1", "Luminaire type", "U", 4, 50, 200], *lignes, [None, "TOTAL HT", None, None, None, 200]])
+    vides = tableau([None, "    - Marque : "], [None, "    - Référence :"])
+    assert vides["warnings"] == ["2 marques ou références à remplir : ligne 4 (Marque), ligne 5 (Référence)"]
+    assert (vides["total_ht"], _comptes(vides)) == (200, (1, 1, 0))
+    for remplies in ([None, "- Marque : Exemple"], [None, "- Marque :", "Exemple"], [None, "Type de pose :"], [None, "Marquage au sol :"]):
+        assert tableau(remplies)["warnings"] == []
+
+
 def test_une_option_chiffree_sur_son_titre_ne_compte_pas_dans_la_base(controle):
     rapport = controle([ENTETE, ["1", "OUVRAGES"], ["1.1", "Sol souple", "m²", 100, 30, 3000], [None, "DOE", None, None, None, 350],
                         ["2", "TRANCHE OPTIONNELLE - SALLE 2", None, None, None, 300], [None, "MONTANT DES TRAVAUX € / HT", None, None, None, 3350]])
