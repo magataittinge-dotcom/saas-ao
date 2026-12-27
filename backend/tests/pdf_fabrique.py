@@ -94,12 +94,12 @@ def pdf_lignes(*lignes: tuple[str, float, float]) -> bytes:
 
 def pdf_dessin(textes: list[tuple], cases: list[tuple] = (), traits: list[tuple] = (), rotation: int = 0, pages: int = 1) -> bytes:
     """Des pages en paysage (842 × 595) qui montrent ce dessin, origine en haut à gauche : ``(texte, x, y de la ligne)``, cases coloriées
-    ``(gauche, haut, droite, bas, (r, v, b))`` et traits noirs ``(gauche, haut, droite, bas)``. ``rotation`` 90 : la page est en portrait
+    ``(gauche, haut, droite, bas, (r, v, b))``, une quatrième teinte à 0 les rend transparentes, et traits noirs ``(gauche, haut, droite, bas)``. ``rotation`` 90 : la page est en portrait
     dans le fichier, tournée à l'affichage, comme en sortent des tableurs."""
     def rectangle(page, gauche, haut, droite, bas, couleur):
         x, y, l, h = (haut, gauche, bas - haut, droite - gauche) if rotation else (gauche, 595 - bas, droite - gauche, bas - haut)
         objet = pdfium_c.FPDFPageObj_CreateNewRect(x, y, l, h)
-        pdfium_c.FPDFPageObj_SetFillColor(objet, *couleur, 255)
+        pdfium_c.FPDFPageObj_SetFillColor(objet, *(*couleur, 255)[:4])
         pdfium_c.FPDFPath_SetDrawMode(objet, pdfium_c.FPDF_FILLMODE_WINDING, False)
         pdfium_c.FPDFPage_InsertObject(page, objet)
 

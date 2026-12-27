@@ -180,6 +180,55 @@ def test_une_ligne_sans_lot_n_est_pas_donnee_au_lot_d_au_dessus(lire):
     assert _phases(grille, "lot1")[1] == [("Bordures", 2, 2), ("Voirie", 1, 8)]
 
 
+def par_mois(lignes, parts=2, premier=0, prefixe="M", eclats=()):
+    """Dix mois du chantier numérotés, coupés en `parts` cases ; une ligne = (nom, (premier mois, dernier mois non compris)…). Chaque case vide
+    est remplie d'une teinte transparente, comme les écrit Pages."""
+    textes = [(f"{prefixe}{premier + k}", GAUCHE + 20 + 40 * k - 2.6 * len(prefixe), HAUT - 5) for k in range(10)]
+    cases, traits = [*eclats], [(120, HAUT - 0.5, GAUCHE + 400, HAUT + 0.5)]
+    for i, (nom, *barres) in enumerate(lignes):
+        y = HAUT + i * LIGNE
+        textes.append((nom, 122, y + 11))
+        traits.append((120, y + LIGNE - 0.5, GAUCHE + 400, y + LIGNE + 0.5))
+        for k in range(10 * parts):
+            pleine = any(debut <= premier + k / parts < fin for debut, fin in barres)
+            cases.append((GAUCHE + 40 * k / parts, y, GAUCHE + 40 * (k + 1) / parts, y + LIGNE, BLEU if pleine else (k % 200, 80, 40, 0)))
+    return textes, cases, traits
+
+
+CHANTIER = [("Préparation", (1, 2)), ("LOT 1 - Voirie",), ("Réseaux", (2, 3.5)), ("Enrobés", (8, 9)), ("Clôtures et plantations", (3, 3.5), (8.5, 10)),
+            ("LOT 2 - Paysage",), ("Semis", (4, 4.5), (5, 6)), ("OPR, tous les lots",), ("Réception", (9, 10))]
+
+
+def test_une_colonne_par_mois_du_chantier(lire):
+    grille = lire(*par_mois(CHANTIER))
+    assert (grille["mois"][:4], grille["mois"][-1], len(grille["mois"])) == ([0.0, 0.5, 1.0, 1.5], 10.0, 21)
+    lu, phases = _phases(grille, "lot1")
+    # Les réseaux partent au début du mois 2, soit la neuvième semaine. Les clôtures puis, cinq mois plus tard, les plantations : deux passages.
+    assert phases == [("Réseaux", 1, 6), ("Enrobés", 27, 4), ("Clôtures et plantations", 5, 2), ("Clôtures et plantations", 29, 6)]
+    assert (lu["debut"], lu["fin"], lu["numeros"], lu["mois"], lu["semaines"]) == (None, None, None, [2, 9], 34)
+    lu, phases = _phases(grille, "lot2")
+    assert (phases, lu["mois"]) == ([("Semis", 1, 9)], [4, 5])                 # quinze jours d'arrêt : le même passage ; la réception est à tous
+
+
+@pytest.mark.parametrize("parts,prefixe", [(1, "M"), (4, "M"), (2, "Mois "), (4, "mois M")])
+def test_le_mois_se_coupe_comme_ses_cases(lire, parts, prefixe):
+    grille = lire(*par_mois([("Lot 1 Voirie", (2, 4)), ("Lot 2 Paysage", (4, 4 + 1 / parts))], parts, 1, prefixe))
+    assert _phases(grille, "lot2")[0]["mois"] == [4, 4]
+    assert [(grille["mois"][t["debut"]], grille["mois"][t["fin"] + 1]) for t in grille["taches"]] == [(2, 4), (4, 4 + 1 / parts)]
+
+
+def test_un_tampon_pose_sur_la_grille_ne_change_rien(lire):
+    eclats = [(_x(k), HAUT + LIGNE * 2 + 3, _x(k + 1), HAUT + LIGNE * 2 + 6, GRIS) for k in range(8, 14)] + [(140, HAUT + 34, 142, HAUT + 44, GRIS)]
+    assert lire(*par_mois(CHANTIER, eclats=eclats)) == lire(*par_mois(CHANTIER))
+
+
+def test_des_mois_que_les_cases_ne_suivent_pas_ne_se_lisent_pas(lire):
+    textes, _, traits = par_mois(CHANTIER)
+    # Des barres au jour près, comme en trace un logiciel de planning.
+    decalees = [(GAUCHE + 40 * k + 11 * k % 40, HAUT + k * LIGNE, GAUCHE + 40 * k + 11 * k % 40 + 23, HAUT + (k + 1) * LIGNE, BLEU) for k in range(9)]
+    assert lire(textes, decalees, traits) is None
+
+
 def test_deux_grilles_ou_un_fichier_illisible_ne_se_lisent_pas(lire, tmp_path):
     assert lire(*PAR_GROUPE, pages=2) is None
     (abime := tmp_path / "abime.pdf").write_bytes(b"%PDF-1.4 rien")
@@ -413,6 +462,8 @@ def test_la_redaction_recoit_les_semaines_et_non_les_etiquettes(tmp_path, depose
     assert "Terrassements 01/03/27 12/03/27" in dit(piece("Daté.pdf", dessin, "Terrassements 01/03/27 12/03/27 " * 9))        # il les écrit lui-même
     assert "S5 S6" in dit(piece("Plan.pdf", dessin, "S5 S6 " * 90, "plan"))
     assert "PIÈCES DU DOSSIER QUE TU N'AS PAS" in dit(piece("Image.pdf", pdf_texte(["Lot 1"])))
+    assert ("en mois du chantier numérotés par l'acheteur, sans date :\n- Préparation : M1 (1 mois)\n- LOT 1 - Voirie, Réseaux : M2 à M3 (1,5 mois)\n- LOT 1 - Voirie, Enrobés : M8 (1 mois)\n"
+            in dit(piece("Par mois.pdf", pdf_dessin(*par_mois(CHANTIER)))))
     monkeypatch.setattr(planning_acheteur, "cases_coloriees", lambda _p: {
         "jours": ["2027-07-01", None, "2027-07-05"], "semaines": [], "lundi": None, "taches": [{"nom": "Peinture", "groupe": "Lot 2", "debut": 0, "fin": 2}]})
     assert "une colonne par jour :\n- Lot 2, Peinture : du 01/07/2027 au 05/07/2027" in dit(piece("Au jour.pdf", dessin))

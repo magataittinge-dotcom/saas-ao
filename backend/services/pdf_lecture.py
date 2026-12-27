@@ -353,7 +353,8 @@ def _dessin(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: frozens
         pdfium_c.FPDFPath_GetDrawMode(objet, rempli, trace)
         if min(case.droite - case.gauche, case.bas - case.haut) < trait:
             traits.append(case)
-        elif rempli.value and pdfium_c.FPDFPageObj_GetFillColor(objet, *teinte) and min(t.value for t in teinte[:3]) <= _BLANC:
+        elif (rempli.value and pdfium_c.FPDFPageObj_GetFillColor(objet, *teinte)
+                and teinte[3].value and min(t.value for t in teinte[:3]) <= _BLANC):      # Pages remplit ses cases vides d'une teinte transparente
             cases.append(case._replace(couleur=tuple(t.value for t in teinte[:3])))
     return Dessin(mots, cases, traits)
 

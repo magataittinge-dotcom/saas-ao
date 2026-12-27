@@ -12,6 +12,8 @@ export interface PlanningLu {
   fin: string | null
   /** Sans année écrite, pas de dates : sa première et sa dernière semaine, telles que l'acheteur les numérote. */
   numeros: [number, number] | null
+  /** Quand il compte les mois du chantier (« M0 », « M1 »…) : son premier et son dernier mois. */
+  mois: [number, number] | null
   semaines: number | null
   /** Les travaux de ce lot, ou du marché quand il n'a pas de lots ; sinon ceux de toutes les entreprises. */
   du_lot: boolean
@@ -35,13 +37,14 @@ const tache = ({ nom, debut, fin }: PlanningLu['taches'][number]) => {
   return `«\u00a0${nom}\u00a0» ${du.join(' ') === au.join(' ') ? `le ${au.join(' ')}` : `du ${(du[2] === au[2] ? du.slice(0, 2) : du).join(' ')} au ${au.join(' ')}`}`
 }
 
-/** « vont du lundi 10 mai 2027 au vendredi 18 juin 2027 », ou « occupent les semaines 9 à 26 » quand l'année n'est pas écrite. */
-function periode({ debut, fin, numeros, du_lot }: PlanningLu, lot: string | null): string | null {
+/** « vont du lundi 10 mai 2027 au vendredi 18 juin 2027 », ou « occupent les semaines 9 à 26 », « les mois 2 à 13 », sans année écrite. */
+function periode({ debut, fin, numeros, mois, du_lot }: PlanningLu, lot: string | null): string | null {
   const sujet = !du_lot ? 'l’ensemble des travaux' : lot ? 'les travaux de votre lot' : 'vos travaux'
   if (debut && fin) return `${sujet} ${du_lot ? 'vont' : 'va'} du ${dateLongue(debut)} au ${dateLongue(fin)}`
+  const occupe = `${sujet} ${du_lot ? 'occupent' : 'occupe'}`
+  if (mois) return `${occupe} ${mois[0] === mois[1] ? `le mois ${mois[0]}` : `les mois ${mois[0]} à ${mois[1]}`}`
   if (!numeros) return null
-  const [de, a] = numeros
-  return `${sujet} ${du_lot ? 'occupent' : 'occupe'} ${de === a ? `la semaine ${de}` : `les semaines ${de} à ${a}`}`
+  return `${occupe} ${numeros[0] === numeros[1] ? `la semaine ${numeros[0]}` : `les semaines ${numeros[0]} à ${numeros[1]}`}`
 }
 
 const semaines = (n: number) => `${n} semaine${n > 1 ? 's' : ''}`
