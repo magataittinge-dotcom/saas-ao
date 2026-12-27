@@ -109,6 +109,11 @@ class ChecklistItem(Base):
         """Les nombres de l'acte d'engagement déposé (`services/montant_offre.lire`)."""
         return (self.completed_project_doc.controle or {}).get("montants") if self.completed_project_doc is not None else None
 
+    @property
+    def montants_en_lettres(self):
+        """Ceux de l'acte d'engagement déposé qu'aucun nombre n'y redit."""
+        return (self.montants or {}).get("lettres", [])
+
     def marquer_depose(self, user) -> None:
         self.depose_le = datetime.utcnow()
         self.depose_par_id = user.id

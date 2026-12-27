@@ -30,9 +30,9 @@ def test_un_autre_nombre_n_est_pas_ce_montant(ecrit):
 
 
 def test_les_nombres_imprimes_par_l_acheteur_ne_comptent_pas():
-    assert mo.lire(ACTE, ACTE) == {"nombres": [], "demande": True}
+    assert mo.lire(ACTE, ACTE) == {"nombres": [], "demande": True, "lettres": []}
     assert mo.lire(ACTE.replace("………", "124 500,00 €", 1), ACTE)["nombres"] == [124500.0]
-    assert mo.lire("Accord-cadre à bons de commande") == {"nombres": [], "demande": False}
+    assert mo.lire("Accord-cadre à bons de commande") == {"nombres": [], "demande": False, "lettres": []}
     assert mo.lire(" \n ") is None                                             # un scan : rien n'est lu, rien n'est dit
 
 
@@ -101,6 +101,18 @@ def test_la_ligne_de_l_acte_dit_si_le_total_y_est(ao, montant, ecrit):
     attendu = {"total_ht": 124500.0, "tableaux": ["DPGF.xlsx"], "ecrit": ecrit}
     assert ligne()["montant_offre"] == ligne("export/detail")["montant_offre"] == attendu
     assert ligne()["status"] == "present" and "montants" not in ligne()       # jamais bloquant, et les nombres lus ne sortent pas
+
+
+def test_un_montant_en_lettres_qui_ne_dit_pas_les_chiffres(ao):
+    """Sans attendre le tableau de prix ; écrit en lettres seulement, le total du tableau y est quand même."""
+    deposer, ligne = ao
+    deposer("ae", _acte("124 500,00 € (cent quarante-deux mille cinq cents euros)"), "AE.docx")
+    assert ligne()["montants_en_lettres"] == ligne("export/detail")["montants_en_lettres"] == [142500.0] and ligne()["status"] == "present"
+    deposer("ae", _acte("124 500,00 € (cent vingt-quatre mille cinq cents euros)"), "AE.docx")
+    assert ligne()["montants_en_lettres"] == []
+    deposer("ae", _acte("cent vingt-quatre mille cinq cents euros"), "AE.docx")
+    deposer("prix", _tableau(124500), "DPGF.xlsx")
+    assert ligne()["montants_en_lettres"] == [124500.0] and ligne()["montant_offre"]["ecrit"] is True
 
 
 def test_un_acte_qui_ne_demande_aucun_montant_n_en_reclame_pas(ao, db_session):

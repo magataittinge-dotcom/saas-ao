@@ -130,6 +130,7 @@ class ChecklistItemResponse(BaseModel):
     cadres: list[str] = []                      # les fichiers Word de l'acheteur où s'écrit le mémoire, sur sa ligne (GET /checklist)
     tableau: Optional[TableauDePrix] = None     # le tableau de prix déposé : ses lignes, son total, ce qui est à relire
     montants: Optional[dict] = Field(None, exclude=True)        # les nombres de l'acte d'engagement déposé : jamais envoyés
+    montants_en_lettres: list[float] = []                       # ceux qu'aucun nombre n'y redit (`services/montant_en_lettres.py`)
     montant_offre: Optional[MontantOffre] = None                # sur l'acte d'engagement (GET /checklist, GET /export/detail)
     format_demande: Optional[FormatDemande] = None              # celui du tableau de prix (GET /checklist, GET /export/detail)
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.

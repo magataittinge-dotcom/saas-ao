@@ -12,6 +12,10 @@ export function phraseMontant({ total_ht, tableaux, ecrit }: MontantOffre): stri
   return ecrit ? `${total}, bien écrit dans ce formulaire.` : `${total}. Ce montant n’a pas été retrouvé dans ce formulaire\u00a0: vérifiez que les deux se répondent.`
 }
 
+/** Un montant écrit en toutes lettres, sans son égal en chiffres. */
+export const phraseLettres = (montant: number): string =>
+  `En toutes lettres, ce formulaire dit ${euros.format(montant)}. Aucun montant en chiffres n’y est égal\u00a0: vérifiez que les deux se répondent.`
+
 /**
  * Ce que le contrôle de forme a lu dans un tableau de prix rempli, écrit une fois pour les étapes Pièces et Déposer : ses lignes et
  * son total, ce qui est à relire, ce qui n'a pas été vérifié. Des faits, jamais un avis sur un prix.

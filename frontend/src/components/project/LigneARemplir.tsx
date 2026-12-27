@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Download, ExternalLink, Upload } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import FormatDuTableau from '@/components/project/FormatDuTableau'
-import ControleTableau, { formeVerifiee, phraseMontant } from '@/components/project/ControleTableau'
+import ControleTableau, { formeVerifiee, phraseLettres, phraseMontant } from '@/components/project/ControleTableau'
 import { EtatDePiece, LignePiece } from '@/components/project/LignePiece'
 import NonConcerneBouton, { estNonConcernee } from '@/components/project/NonConcerne'
 import RetirerDepot from '@/components/project/RetirerDepot'
@@ -186,6 +186,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
           )}
           {item.tableau && !ecartee && <ControleTableau tableau={item.tableau} />}
           {item.montant_offre && !ecartee && <p className="mt-0.5 break-words text-sm text-fg-2">{phraseMontant(item.montant_offre)}</p>}
+          {!ecartee && item.montants_en_lettres?.map((montant) => <p key={montant} className="mt-0.5 break-words text-sm text-fg-2">{phraseLettres(montant)}</p>)}
           {item.a_relire && (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
               {/* le motif d'un tableau à relire est fait de ses remarques, écrites au-dessus */}
