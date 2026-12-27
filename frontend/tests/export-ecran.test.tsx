@@ -41,5 +41,19 @@ test('mémoire que le règlement veut signé : dit sous le mémoire, avec sa sou
   const memoire = { memoire_info: { version: 1, pages: 12, sections_count: 9, generated_at: '2026-12-24T08:00:00Z' }, has_memoire: true }
   const phrase = /Mémoire technique, version 1<[\s\S]*Le règlement de la consultation demande une signature\. Source\s: RC\.pdf, page 8</
   assert.match(ecran([{ ...ligne, signature_demandee: true }], memoire), phrase)
-  assert.doesNotMatch(ecran([{ ...ligne, signature_demandee: false }], memoire), /demande une signature/)
+  assert.match(ecran([{ ...ligne, signature_demandee: true }], memoire), /hors Synorix\s: signez le mémoire technique, puis déposez ce dossier/)
+  assert.doesNotMatch(ecran([{ ...ligne, signature_demandee: false }], memoire), /demande une signature|signez/)
+})
+
+test('règlement qui veut tout signé : le planning que Synorix écrit aussi est à signer avant le dépôt', () => {
+  const demande = (phrase: string) => ({ source_document: 'RC.pdf', source_page: 8, source_in_rc: `Une pièce (« ${phrase} », signature : oui)` })
+  const TOUT = 'Les propositions doivent être signées lors de la remise des offres'
+  const lues = (duMemoire: string) => [
+    ...['dc1', 'dc2'].map((id) => ({ ...DC1, id, ...demande(TOUT), signature_required: true })),
+    { ...DC1, id: 'm', ...demande(duMemoire), document_type_required: 'memoire_technique', status: 'non_applicable', signature_demandee: true }]
+  const dossier = (genre: string) => ({ memoire_info: { version: 1, pages: 12, sections_count: 9, generated_at: '2026-12-24T08:00:00Z' }, has_memoire: true,
+    pieces_zip: [{ dossier: '02_Offre', nom: 'x.pdf', genre, document_projet_id: null }] })
+  assert.match(ecran(lues(TOUT), dossier('planning')), /hors Synorix\s: signez le mémoire technique et le planning, puis déposez ce dossier/)
+  for (const html of [ecran(lues(TOUT), dossier('memoire')), ecran(lues('le mémoire est signé'), dossier('planning'))])
+    assert.match(html, /hors Synorix\s: signez le mémoire technique, puis déposez ce dossier/)
 })
