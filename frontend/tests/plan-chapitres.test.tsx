@@ -10,7 +10,7 @@ import { demandePar } from '@/components/plan/demandePar'
 import { ChampTitre } from '@/components/ui/champ'
 import { numerosDeLAcheteur, numerosDuPlan } from '@/lib/numerosPlan'
 import {
-  MAX_CHAPITRES, MAX_PARTIES, MAX_TITRE, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, carteParties, corpsPlan, demandesEcartees, partiesDemandees, deplacer,
+  MAX_CHAPITRES, MAX_PARTIES, MAX_TITRE, NOUVEAU_CHAPITRE, ajouter, basculerRetrait, carteParties, corpsPlan, demandesEcartees, groupesOuAjouter, partiesDemandees, deplacer,
   parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, supprimerAjout, type PartiePlan, type SourcePlan, type VuePlan,
 } from '@/lib/planMemoire'
 import { cartesPreparation } from '@/routes/project/StepMemoire'
@@ -401,6 +401,15 @@ test('une sous-partie demandée le dit ; la demande de son chapitre ne s’y ré
 test('qui demande : le cadre de l’acheteur, quel que soit le nom de la pièce', () => {
   assert.equal(demandePar({ type: 'cadre', document: 'RC annexe 2.docx' }), 'Demandé par le cadre de mémoire de l’acheteur')
   assert.equal(demandePar({ type: 'exigence', document: 'RC.pdf' }), 'Demandé par le règlement de la consultation')
+})
+
+test('une partie nouvelle va dans un chapitre du plan, pas dans celui que des parties habituelles ouvriraient', () => {
+  const conduite = { id: 'chap_1', titre: 'Conduite du chantier' }
+  const avec = [...PLAN, p('partie_b.organigramme', 'Organigramme', conduite, { retiree: true })]
+  assert.deepEqual(groupesOuAjouter(avec).map((g) => g.id), parGroupe(PLAN).map((g) => g.id))
+  assert.deepEqual(groupesOuAjouter(basculerRetrait(avec, 'partie_b.organigramme')).map((g) => g.id).pop(), 'chap_1')
+  assert.deepEqual(groupesOuAjouter(avec.slice(-1)).map((g) => g.id), ['chap_1'], 'jamais une liste vide')
+  assert.equal(ajouter(avec, 'chapitre inconnu', 'Autre').find((q) => q.titre === 'Autre')?.chapitre?.id, DELAIS.id)
 })
 
 test('ajouter une partie : le formulaire dit où elle peut aller, et quand le plan est complet', () => {

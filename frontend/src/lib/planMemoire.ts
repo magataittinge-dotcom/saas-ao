@@ -228,6 +228,14 @@ export function peutDeplacer(parties: readonly PartiePlan[], cle: string, sens: 
   return deplacer(parties, cle, sens).some((p, k) => p.cle !== parties[k]?.cle || groupeDe(p) !== groupeDe(parties[k]))
 }
 
+/** Où va une partie nouvelle : les chapitres du plan. Un chapitre en plus dont aucune partie n'est gardée n'est pas encore à l'écran : il
+ *  n'attend que les parties habituelles qui l'ouvriraient. */
+export function groupesOuAjouter(parties: readonly PartiePlan[]): GroupePlan[] {
+  const tous = parGroupe(parties)
+  const montres = tous.filter((g) => !g.id.startsWith('chap_') || g.parties.some((p) => !p.retiree))
+  return montres.length > 0 ? montres : tous
+}
+
 /** « Un nouveau chapitre » : une partie nouvelle l'ouvre, sous le même titre que lui. */
 export const NOUVEAU_CHAPITRE = 'nouveau'
 
@@ -239,7 +247,7 @@ export function ajouter(parties: readonly PartiePlan[], ou: string, titre: strin
   if (parties.length >= MAX_PARTIES || (ou === NOUVEAU_CHAPITRE && (!chapitres || groupes.length >= MAX_CHAPITRES))) return liste
   const nom = titre.trim().slice(0, MAX_TITRE) || 'Nouvelle partie'
   // le dernier groupe par défaut : la partie C (méthodologie), ou le dernier chapitre
-  const groupe = groupes.find((g) => g.id === ou) ?? groupes[groupes.length - 1]
+  const groupe = groupes.find((g) => g.id === ou) ?? groupesOuAjouter(parties).slice(-1)[0]
   const derniere: PartiePlan | undefined = groupe.parties[groupe.parties.length - 1]
   const partie = chapitres ? derniere.partie : (groupe.id as PartieId)
   const nouveau = ou === NOUVEAU_CHAPITRE
