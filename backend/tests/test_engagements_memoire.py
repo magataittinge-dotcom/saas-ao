@@ -21,6 +21,8 @@ def _promis(texte, *sources, section=("partie_b", "securite")):
     "Un rapport mensuel est remis au maître d'ouvrage.",
     "Nous intervenons sous 4 heures en cas d'urgence.",
     "Toute réserve est levée dans les dix jours.",
+    "Toute réserve est levée en moins de une semaine.",
+    "Les tranchées sont refermées chaque jour.",
     "Un interlocuteur joignable 24h/24 et 7j/7.",
     "Au moins 80 % des déchets sont valorisés.",
 ])
@@ -66,6 +68,34 @@ def test_ce_que_le_dossier_ou_l_entreprise_donne_n_est_pas_a_confirmer(phrase, s
     assert _promis(phrase, "Autre pièce.", source) == []
 
 
+@pytest.mark.parametrize("phrase, source", [
+    ("Les réparations notifiées par l'hôpital sont faites sous 24 heures.",
+     "L'entrepreneur effectue les réparations qui lui seraient notifiées par l'hôpital dans un délai de 24 (Vingt Quatre ) heures."),
+    ("Les plantations sont suivies dans un délai de 24 mois après leur réception.",
+     "Garantie des plantations : vingt-quatre (24) mois à compter de la date de réception."),
+    ("Les plantations sont suivies dans un délai de 24 mois après leur réception.",
+     "Garantie des plantations : vingt quatre mois à compter de la date de réception."),
+    ("Un chantier sûr : clôtures provisoires, tranchées refermées chaque jour.",
+     "La longueur des tranchées ouvertes est telle qu'elle soit fermée chaque jour."),
+    ("Un délai de 18 semaines de travaux, précédé d'une période de préparation.", '"délai": "18 semaines",'),
+])
+def test_un_nombre_ecrit_deux_fois_ou_un_mot_repris_se_reconnait(phrase, source):
+    assert _promis(phrase, source) == []
+
+
+def test_vingt_quatre_ne_se_lit_pas_quatre():
+    assert _promis("Les plantations sont suivies dans un délai de 4 mois après leur réception.",
+                   "Garantie des plantations : vingt-quatre (24) mois à compter de la réception.")
+
+
+def test_une_valeur_sans_sujet_ne_donne_rien():
+    assert _promis("Toute réserve est levée sous 8 jours.", '"8 jours",')
+
+
+def test_une_information_a_completer_ne_laisse_pas_sa_ponctuation():
+    assert _promis("Une astreinte répond sous 4 heures : [À COMPLÉTER : nom de l'astreinte]. Fin.") == ["Une astreinte répond sous 4 heures."]
+
+
 def test_la_meme_valeur_dite_d_autre_chose_ne_la_donne_pas():
     source = "Le titulaire dispose de 48 heures pour accuser réception d'un ordre de service. Le compteur est relevé chaque soir."
     assert _promis("Passage sous 48 heures pour lever les réserves.\nContrôle de la clôture chaque soir.", source) == [
@@ -86,6 +116,12 @@ def test_la_phrase_qui_cite_le_dossier_se_retrouve_sur_un_seul_mot():
     cite, dite = "Déchets évacués au plus tard sous 24 heures après demande (CCAP).", "Déchets évacués au plus tard sous 24 heures après demande."
     assert _promis(cite, source) == [] and _promis(dite, source) == [dite]
     assert _promis(cite, "Le compteur est relevé toutes les 24 heures.") == [cite]          # citer ne suffit pas
+
+
+def test_un_article_cite_vaut_le_nom_de_la_piece():
+    source = "4.3.5 L'entrepreneur remplace sous 24 heures ce qui est défectueux sur les tuyaux."
+    assert _promis("Les tuyaux abîmés sont repris sous 24 heures (article 4.3.5).", source) == []
+    assert _promis("Les tuyaux abîmés sont repris sous 24 heures.", source)
 
 
 def test_une_phrase_qui_promet_deux_valeurs_ne_se_lit_qu_une_fois():

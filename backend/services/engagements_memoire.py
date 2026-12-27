@@ -12,20 +12,19 @@ from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from services.docx_exporter import _A_COMPLETER_RE
+from services.limite_pages import _LETTRES, _MOTS
 from services.memoire_markdown import en_clair
 from services.passages_memoire import Section, mots_du_sujet, noms_des_sections, sections_du_memoire
 
 AU_PLUS = 30
 _TEXTE, _FENETRE, _OCCURRENCES = 180, 160, 400
 
-_EN_CHIFFRES = {mot: n for n, mots in enumerate(
-    ("", "un une", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix"), 0) for mot in mots.split()} | {
-    "douze": 12, "quinze": 15, "vingt": 20, "trente": 30, "quarante-huit": 48}
-_NOMBRE = r"(?:\d{1,3}|" + "|".join(sorted(_EN_CHIFFRES, key=len, reverse=True)) + ")"
+_NOMBRE = rf"(?:\d{{1,3}}|{_MOTS}|une?)"
 _UNITE = r"(?:heures?|h|jours?|semaines?|mois|minutes?)"
 _JOURS = r"(?:lundi|mardi|mercredi|jeudi|vendredi|samedi)s?"
 
-_DUREE = re.compile(rf"\b({_NOMBRE})\s?(?:\(\s?\w{{1,14}}[.\s]?\)\s?)?({_UNITE})\b", re.I)       # « 8 (huit) jours », « QUINZE ( 15.) JOURS »
+# « 8 (huit) jours », « QUINZE ( 15.) JOURS », « 24 (Vingt Quatre ) heures », « vingt-quatre (24) mois »
+_DUREE = re.compile(rf"\b({_NOMBRE})\s?(?:\(\s?\w[\w -]{{0,20}}[.\s]{{0,2}}\)\s?)?({_UNITE})\b", re.I)
 _DELAI = re.compile(rf"\b(?:sous|dans (?:les|un délai de|un délai maximal de)|en moins de|au plus tard|délai (?:maximal |maximum )?de)\s(?:{_NOMBRE})\s?{_UNITE}\b", re.I)
 _FREQUENCE = re.compile(
     rf"\b(?:chaque|tous les|toutes les)\s(?:(?:soir|matin|midi|jour)s?|(?P<semaine>semaines?|{_JOURS})|(?P<mois>mois))\b"
@@ -37,15 +36,16 @@ _TAUX = re.compile(r"(?<![\d,.])(\d{1,3}(?:[,.]\d{1,2})?)\s?%")
 # Une fréquence ne promet rien sans l'acte qu'elle règle : « la sécurité au quotidien », « organiser le travail quotidien ».
 _ACTE = re.compile(
     r"\b(?:auto-?contr[ôo]l|contr[ôo]l|vérifi|nettoy|balay|rang|ronde|inspect|visit|réuni|point|rapport|compte|relev|évacu|présen|passage|passe\b"
-    r"|entretien|entreten|essai|mesur|arros|suivi|suit\b|alert|quart d.heure|causerie|sensibilis|encadr|bilan|livr|ferm|surveill)", re.I)
+    r"|entretien|entreten|essai|mesur|arros|suivi|suit\b|alert|quart d.heure|causerie|sensibilis|encadr|bilan|livr|(?:re)?ferm|surveill)", re.I)
 # Un acte qui se reconnaît seul : deux textes qui disent « réunion » et « chaque semaine » parlent de la même ; « contrôle chaque jour » ne
 # dit pas ce qui se contrôle.
 _ACTE_PRECIS = re.compile(r"\b(?:présen(?=ts?\b|ce)|réuni|quart d.heure|causerie|passage|astreinte)", re.I)
 _AUTOUR = 60
 # « … par lettre recommandée sous 15 jours (CCAP) » : la phrase dit d'où vient la valeur, un mot commun suffit à la retrouver
-_DU_DOSSIER = re.compile(r"\b(?:CCAP|CCTP|CCAG|CCP|RC|PGC|DPGF|règlement de (?:la )?consultation)\b")
+_DU_DOSSIER = re.compile(r"\b(?:CCAP|CCTP|CCAG|CCP|RC|PGC|DPGF|règlement de (?:la )?consultation|articles? \d)")
 _DE_TAUX = re.compile(r"\b(?:valoris|recycl|réemploi|réutilis|tri\b|triés?|taux|satisfaction|conform|disponib|insertion)", re.I)
 
+_RESTE_A_COMPLETER = re.compile(rf"\s*[:,;–]?\s*(?:{_A_COMPLETER_RE.pattern})", _A_COMPLETER_RE.flags)     # avec ce qui l'annonce
 _PHRASE = re.compile(r"(?<=[.;!?])\s+(?=[A-ZÀ-Ý*])")
 
 
@@ -60,8 +60,8 @@ def _duree(texte: str) -> str | None:
     m = _DUREE.search(texte)
     if not m:
         return None
-    nombre = m[1].lower()
-    return f"{int(nombre) if nombre.isdigit() else _EN_CHIFFRES[nombre]} {'heure' if m[2].lower() == 'h' else m[2].lower().rstrip('s')}"
+    nombre = int(m[1]) if m[1].isdigit() else _LETTRES.get(m[1].lower().replace(" ", "-"), 1)      # « une »
+    return f"{nombre} {'heure' if m[2].lower() == 'h' else m[2].lower().rstrip('s')}"
 
 
 def _frequence(m: re.Match) -> str:
@@ -107,7 +107,7 @@ class _Promesse(NamedTuple):
 def _phrases(section: Section) -> Iterable[tuple[str, str]]:
     """(la phrase, ce dont elle parle) : une case de tableau se lit avec la première de sa ligne, qui dit son sujet."""
     for ligne in section.texte.split("\n"):
-        ligne = _A_COMPLETER_RE.sub(" ", ligne).strip()
+        ligne = _RESTE_A_COMPLETER.sub("", ligne).strip()
         if not ligne or ligne.startswith("#"):
             continue
         if ligne.startswith("|"):
@@ -128,8 +128,9 @@ def _extrait(phrase: str, sujet: str, valeur: Valeur) -> str:
     return " : ".join(en_clair(texte) for texte in (sujet, phrase) if texte)
 
 
-# « Nous évacuons », « il évacue », « l'évacuation » : ce qui reste du mot une fois sa terminaison retirée.
+# « Nous évacuons », « il évacue », « l'évacuation » : ce qui reste du mot une fois sa terminaison retirée ; « refermée » se lit « fermée ».
 _TERMINAISON = re.compile(r"(?:on|at|ic|[aeio]+)$")
+_DE_NOUVEAU = re.compile(r"^re(?=[^\W\daeiouyh]\w{2})")
 
 
 def _sujet(texte: str) -> frozenset[str]:
@@ -137,7 +138,8 @@ def _sujet(texte: str) -> frozenset[str]:
     autant de la même chose."""
     for valeur in (_DUREE, _FREQUENCE, _EN_CONTINU, _TAUX):
         texte = valeur.sub(" ", texte)
-    return frozenset(_TERMINAISON.sub("", mot) if len(mot) > 5 else mot for mot in mots_du_sujet(texte))
+    mots = (_DE_NOUVEAU.sub("", mot) for mot in mots_du_sujet(texte))
+    return frozenset(_TERMINAISON.sub("", mot) if len(mot) > 5 else mot for mot in mots)
 
 
 def _dit(texte: str, passage: str, valeur: Valeur) -> _Dit:
@@ -147,7 +149,9 @@ def _dit(texte: str, passage: str, valeur: Valeur) -> _Dit:
 
 
 def _de_la_meme_chose(promise: _Dit, dite: _Dit, communs: int = 2) -> bool:
-    return bool(promise.actes & dite.actes) or len(promise.mots & dite.mots) >= min(communs, len(promise.mots), len(dite.mots))
+    if not promise.mots or promise.actes & dite.actes:
+        return True
+    return len(promise.mots & dite.mots) >= max(1, min(communs, len(promise.mots), len(dite.mots)))
 
 
 def _du_memoire(contenu: Any) -> list[_Promesse]:
