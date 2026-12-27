@@ -26,6 +26,15 @@ HOTES = {
 }
 
 
+# Ce que ces dessins disent déjà, et ce qu'il reste au texte à dire : l'IA le sait avant d'écrire (``memoire_appels``).
+DEJA_DIT = {
+    "références": ("un tableau donne pour chaque référence l'opération, le lieu, le maître d'ouvrage, l'année et le montant",
+                   "nomme-la et dis ce qu'elle prouve pour CE chantier"),
+    "moyens matériels": ("une liste donne chaque matériel et sa quantité", "dis à quoi sert ici chacun de ceux qui comptent"),
+    "gantt": ("un planning à barres montre les phases, semaine par semaine", "dis ce qui fait tenir le délai"),
+}
+
+
 def _hote(nom: str, gardees: set[str], sinon: tuple[str, ...] = ()) -> str | None:
     """La section qui porte ce visuel. ``gardees`` : celles du mémoire."""
     return next((h for h in HOTES.get(nom, sinon) if h in gardees), None)

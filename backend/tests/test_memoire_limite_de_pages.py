@@ -94,6 +94,28 @@ def test_seules_les_references_retenues_font_le_tableau_du_word(client, db_sessi
     assert une.au_plus(une.mots) > toutes.au_plus(toutes.mots) + 200
 
 
+def _montrent(plan):
+    return {f"{p['partie']}.{p['sous_cle']}" for p in plan if p["montre"]}
+
+
+def test_le_texte_ne_redit_pas_ce_que_montre_le_dessin_imprime_dessous(client, db_session, test_org, monkeypatch):
+    """Trois pages, et les références y étaient écrites deux fois : en liste, puis en tableau."""
+    _dossier(db_session, test_org.id, "Le mémoire technique est limité à 200 pages.", plan=_plan_stocke())
+    lances = {"gantt_phases": [{"nom": "Ravalement", "duree_semaines": 9}], "reference_ids": ["r1"]}
+    assert _montrent(_lancer_la_generation(client, monkeypatch)["plan"]) == set()
+    db_session.add_all([Reference(id="r1", organization_id=test_org.id, annee=2024, is_reference=True, intitule="Ravalement de l'école"),
+                        MemoireConfig(organization_id=test_org.id, materiel=MATERIEL)])
+    db_session.commit()
+    dessines = {"partie_a.references", "partie_c.materiels", "partie_c.delai"}
+    assert _montrent(_lancer_la_generation(client, monkeypatch, **lances)["plan"]) == dessines
+    db_session.query(ProjectDocument).filter_by(project_id=PID).update({"extracted_text": "Le mémoire technique est limité à 2 pages."})
+    db_session.commit()                                                                 # le dessin des matériels n'y tient plus : le texte les dit
+    assert _montrent(_lancer_la_generation(client, monkeypatch, **lances)["plan"]) == dessines - {"partie_c.materiels"}
+    db_session.query(ProjectDocument).filter_by(project_id=PID).update({"extracted_text": "Règlement."})
+    db_session.commit()                                                                 # sans limite de pages, il ne se redit pas davantage
+    assert _montrent(_lancer_la_generation(client, monkeypatch, **lances)["plan"]) == dessines
+
+
 # ── « Refaire » ───────────────────────────────────────────────────────────────
 
 def _refaire(client, monkeypatch, partie="partie_b", cle="dechets"):
@@ -152,6 +174,14 @@ def test_aucune_connexion_n_est_tenue_pendant_que_l_ia_ecrit(client, db_session,
     assert tenues == [(True, 0)] * 2
 
 
+def test_refaire_sait_ce_que_montre_le_dessin_imprime_dessous(client, db_session, test_org, monkeypatch):
+    _dossier(db_session, test_org.id, "Règlement.", contenu={"preambule": "", "partie_a": {}, "partie_b": {}, "partie_c": {"materiels": "Nos matériels."}},
+             plan=_plan_stocke())
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel=MATERIEL))
+    db_session.commit()
+    assert _montrent(_refaire(client, monkeypatch, "partie_c", "materiels")["plan"]) == {"partie_c.materiels"}
+
+
 # ── Les dessins laissés de côté ───────────────────────────────────────────────
 
 MATERIEL = "\n".join(f"{nom} n° {n}" for n in range(1, 7) for nom in ("Échafaudage de pied", "Nacelle", "Ponceuse"))
@@ -195,7 +225,7 @@ def test_le_word_ne_porte_pas_ce_que_l_ecran_dit_laisser_de_cote(client, db_sess
         memoire_illustre(pages)
         vus.append((_retires(client), _word(client).count("<w:drawing>"), len(cartes)))
     # à deux pages, la carte n'est même plus demandée à l'IGN
-    assert vus == [([], 1, 1), ([], 1, 2), (SANS_GARDE, 1, 3), ([*SANS_GARDE, "la carte"], 1, 3)]
+    assert vus == [([], 1, 1), ([], 1, 2), ([*SANS_GARDE, "le dessin des matériels"], 0, 3), ([*SANS_GARDE, "la carte", "le dessin des matériels"], 0, 3)]
 
 
 def test_ce_que_le_memoire_n_aurait_pas_porte_ne_se_dit_pas_laisse_de_cote(client, db_session, memoire_illustre):

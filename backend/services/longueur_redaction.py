@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Protocol
 
-from services.limite_pages import presentation
+from services.limite_pages import PRESENTATION_COURTE, presentation
 from services.memoire_criteres import _racines_precises
 from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_range
 
@@ -45,6 +45,7 @@ _DESSINS = {
     "carte": "la carte", "moyens matériels": "le dessin des matériels", "schéma de méthodologie": "le schéma de la méthodologie",
     "moyens humains": "le dessin des effectifs",
 }
+_REDIT_LE_TEXTE = "moyens matériels"
 _PART_DES_DESSINS = 1 / 4
 
 
@@ -156,17 +157,17 @@ def au_plus_court(contenu: dict) -> dict:
 
 def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float | None = None) -> dict[str, str]:
     """Les dessins qui ne laisseraient pas assez de place au texte, et comment les nommer. ``places`` : la part de page que chacun prend ;
-    ``corps`` : ce que laisse le cadre de l'acheteur (`cadre_acheteur.Cadre.place`). Sans lui, notre page de garde et notre sommaire en prennent."""
+    ``corps`` : ce que laisse le cadre de l'acheteur (`cadre_acheteur.Cadre.place`). Sans lui, notre page de garde et notre sommaire en prennent.
+    En quelques pages, la liste des matériels ne redit pas le texte qui les nomme, même quand elle tiendrait."""
     if not limite:
         return {}
+    court = (limite["pages"] if corps is None else corps) <= PRESENTATION_COURTE
     if corps is None:
         devant = presentation(limite)
         corps = limite["pages"] - (devant.garde and "garde" not in limite["sans"]) - (devant.sommaire and "sommaire" not in limite["sans"])
     reste, de_trop = sum(places.values()), {}
     for nom, libelle in _DESSINS.items():
-        if reste <= corps * _PART_DES_DESSINS:
-            break
-        if nom in places:
+        if nom in places and (reste > corps * _PART_DES_DESSINS or court and nom == _REDIT_LE_TEXTE):
             reste -= places[nom]
             de_trop[nom] = libelle
     return de_trop

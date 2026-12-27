@@ -4,7 +4,7 @@ import json
 import logging
 import threading
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import PurePath
@@ -55,7 +55,8 @@ from services.document_tagger import get_documents_for_lot
 from services.pages_memoire import pages_du_memoire, part_de_page
 from services.pieces_recues import pieces_recues
 from services.plan_dossier import choix_du_plan, limites_du_memoire, plan_de_la_redaction
-from services.structure_memoire import MODELE, parties_suivies, plan_redige, texte_utile
+from services.structure_memoire import MODELE, cle_entiere, parties_suivies, plan_redige, texte_utile
+from services.visuels.assemblage import DEJA_DIT
 
 
 def _ids_des_lots(project) -> list:
@@ -503,7 +504,7 @@ def _run_memoire_job_corps(
         variables = avec_les_reponses(variables, redige)
         a_ecrire = SimpleNamespace(lot=lot, profile_overrides=profile_overrides, content_json=esquisse(ctx["plan"]),
                                    variables=cadre_acheteur.garder_le_choix(_variables_stockees(variables, ctx), redige or SimpleNamespace(variables=None)))
-        longueur = _longueur_de_la_redaction(db, project, ctx, a_ecrire)
+        longueur, plan = _longueur_de_la_redaction(db, project, ctx, a_ecrire)
         # B5 — tout est lu : on RENDS la connexion au pool avant le travail long (lecture du
         # tableur DPGF, puis génération, plusieurs minutes). Les objets chargés restent
         # lisibles (détachés, aucun accès paresseux) ; on rouvre une session courte pour écrire.
@@ -520,7 +521,7 @@ def _run_memoire_job_corps(
             variables=variables,
             project_id=project_id,
             profile_overrides=profile_overrides,
-            plan=ctx["plan"],
+            plan=plan,
             longueur=longueur,
         ))
         # Contenu 100 % placeholders = panne du service IA en plein run
@@ -867,7 +868,7 @@ def _run_refaire_job_corps(project_id: str, org_id: str, user_id: str, part: str
         profile_overrides = memoire.profile_overrides or None
         ctx = _lire_contexte_generation(db, project_id, org_id, choisies, lot, du_plan)
         plan = plan_redige(memoire.content_json, ctx["plan"])        # celui qu'il a suivi, même si le dossier en a un autre depuis
-        longueur = _longueur_pour_refaire(db, project_id, ctx, memoire, plan, part, cle)
+        longueur, plan = _longueur_pour_refaire(db, project_id, ctx, memoire, plan, part, cle)
         db.close()
 
         ouvrages_dpgf = _ouvrages_du_contexte(ctx)
@@ -1214,21 +1215,31 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
     return lambda contenu, chapitres=None: pages_du_memoire(contenu, **compte), limite, {**retires, **de_trop}
 
 
-def _longueur_de_la_redaction(db, project, ctx: dict, a_ecrire) -> Longueur | None:
-    """Les mots que la limite de pages laisse à chaque partie du mémoire ``a_ecrire``."""
+def _avec_les_dessins(db, project, memoire, org, plan: list[dict] | None, de_trop: Collection[str] = ()) -> list[dict] | None:
+    """Le plan, où chaque partie sait ce que montre déjà le dessin imprimé sous son texte (``memoire_appels``)."""
+    montre: dict[str, list] = {}
+    for v in _dessins_du_memoire(project, memoire, org, db, images=False)[0]:
+        if v.nom in DEJA_DIT and v.nom not in de_trop:
+            montre.setdefault(".".join(v.section), []).append(DEJA_DIT[v.nom])
+    return plan and [{**p, "montre": montre.get(cle_entiere(p), [])} for p in plan]
+
+
+def _longueur_de_la_redaction(db, project, ctx: dict, a_ecrire) -> tuple[Longueur | None, list[dict] | None]:
+    """(les mots que la limite de pages laisse à chaque partie du mémoire ``a_ecrire``, son plan et ce que ses dessins disent déjà)."""
     if not ctx["limite"]:
-        return None
-    compter, limite, _de_trop = _compter(db, project, a_ecrire, ctx["organization"], ctx["limite"])
-    return longueur_a_tenir(limite, ctx["plan"], compter)
+        return None, _avec_les_dessins(db, project, a_ecrire, ctx["organization"], ctx["plan"])
+    compter, limite, de_trop = _compter(db, project, a_ecrire, ctx["organization"], ctx["limite"])
+    return longueur_a_tenir(limite, ctx["plan"], compter), _avec_les_dessins(db, project, a_ecrire, ctx["organization"], ctx["plan"], de_trop)
 
 
-def _longueur_pour_refaire(db, project_id: str, ctx: dict, memoire, plan: list[dict], part: str, cle: str) -> Longueur | None:
+def _longueur_pour_refaire(db, project_id: str, ctx: dict, memoire, plan: list[dict], part: str, cle: str) -> tuple[Longueur | None, list[dict]]:
     """De même pour une seule partie d'un mémoire écrit ; ``plan`` : celui qu'il a suivi."""
+    project, org = db.get(Project, project_id), ctx["organization"]
     if not ctx["limite"]:
-        return None
-    compter, limite, _de_trop = _compter(db, db.get(Project, project_id), memoire, ctx["organization"], ctx["limite"])
+        return None, _avec_les_dessins(db, project, memoire, org, plan)
+    compter, limite, de_trop = _compter(db, project, memoire, org, ctx["limite"])
     longueur = longueur_a_tenir(limite, plan if parties_suivies(memoire.content_json) else None, compter)
-    return longueur and pour_refaire(longueur, memoire.content_json, part, cle, compter)
+    return longueur and pour_refaire(longueur, memoire.content_json, part, cle, compter), _avec_les_dessins(db, project, memoire, org, plan, de_trop)
 
 
 def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None) -> dict:

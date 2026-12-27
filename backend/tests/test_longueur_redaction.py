@@ -256,6 +256,8 @@ def test_les_dessins_laisses_de_cote_se_nomment():
     assert lr.dessins_de_trop(_limite(8), PLACES) == {CARTE: "la carte", "moyens matériels": "le dessin des matériels"}
     # celui que le mémoire n'a pas ne se dit pas retiré
     assert lr.dessins_de_trop(_limite(4), {"organigramme": 0.3, "moyens humains": 0.9}) == {"moyens humains": "le dessin des effectifs"}
+    # en quelques pages, la liste des matériels redit le texte, même quand elle tient
+    assert set(lr.dessins_de_trop(_limite(6), {"moyens matériels": 0.1})) == {"moyens matériels"} and not lr.dessins_de_trop(_limite(7), {"moyens matériels": 0.1})
     assert lr.dessins_de_trop(None, PLACES) == lr.dessins_de_trop(_limite(8), {}) == {}
 
 
