@@ -9,6 +9,7 @@ from collections.abc import Collection
 from typing import NamedTuple, Optional
 
 from services.critical_fields import source_du_passage, textes_normalises
+from services.lots_cites import lots_cites
 
 FERME, ACTUALISABLE, REVISABLE = "ferme", "actualisable", "revisable"
 _REGIME = {"f": FERME, "a": ACTUALISABLE, "r": REVISABLE}
@@ -27,6 +28,8 @@ _CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|s
                      r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
 _FORMULE = re.compile(r"\b(?:P|C[nm]?)\s*=\s*[^\n]{0,120}")
 _CALCUL = re.compile(r"[/×(]")
+# « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
+_RANGEE = re.compile(r"(?i)(?:(?:^|\n)[^\S\n]*|\blots?[^\S\n]*)(?:n[°o][^\S\n]*)?(\d{1,2}[a-z]?)\b(?![.,)]?\d)[^\n=]{0,60}\n?[^\S\n]*$")
 
 
 class Prix(NamedTuple):
@@ -36,14 +39,14 @@ class Prix(NamedTuple):
     formule: Optional[str]
 
 
-def du_dossier(pieces: Collection) -> Optional[Prix]:
-    """Le CCAP parle d'abord, puis le règlement ; None si aucun des deux n'en dit rien."""
+def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
+    """Le CCAP parle d'abord, puis le règlement ; None si aucun des deux n'en dit rien. `lot` : « lot2 », quand chacun a sa formule."""
     for piece, texte, norme in textes_normalises(pieces, ("ccap", "rc")):
         dits, exclus = _lire(norme)
         if dits:
             regime = next(r for r in (REVISABLE, ACTUALISABLE, FERME) if r in dits)
             return Prix(frozenset(dits), frozenset(exclus - dits.keys()), source_du_passage(piece, texte, *dits.get(FERME, dits[regime])),
-                        None if regime == FERME else _formule(texte))
+                        None if regime == FERME else _formule(texte, lot))
     return None
 
 
@@ -82,6 +85,15 @@ def _debut_de_phrase(norme: str, fin: int) -> str:
     return avant[max((f.end() for f in _FIN_DE_PHRASE.finditer(avant)), default=0):]
 
 
-def _formule(texte: str) -> Optional[str]:
-    """La formule telle que le contrat l'écrit : les index (BT01, TP01) y gardent leurs majuscules."""
-    return next((" ".join(m[0].split()) for m in _FORMULE.finditer(texte) if _CALCUL.search(m[0])), None)
+def _formule(texte: str, lot: str) -> Optional[str]:
+    """La formule telle que le contrat l'écrit : les index (BT01, TP01) y gardent leurs majuscules. D'un tableau qui en donne une à chaque lot,
+    celle du lot ouvert ; aucune si l'on ne sait pas laquelle, plutôt que celle d'un autre."""
+    formules = [m for m in _FORMULE.finditer(texte) if _CALCUL.search(m[0])]
+    par_lot: dict[str, str] = {}
+    for m in formules:
+        if rangee := _RANGEE.search(texte, max(0, m.start() - 80), m.start()):
+            for numero in lots_cites(f"lot {rangee[1]}"):
+                par_lot.setdefault(numero, " ".join(m[0].split()))
+    if len(par_lot) > 1:
+        return par_lot.get(lot.removeprefix("lot"))
+    return " ".join(formules[0][0].split()) if formules else None

@@ -491,3 +491,18 @@ def test_a_travers_l_api_le_delai_du_lot_et_la_premiere_exigence(client, db_sess
     assert champs["delai_execution"]["value"] == "3 à 5 semaines" and champs["delai_execution"]["source"]["document"] == "RC.pdf"
     points = {c["id"]: c for c in client.get(f"/api/projects/{projet.id}/synorix-score").json()["composantes"]}
     assert points["qualifications"]["statut"] == "ok", "ce que l'acheteur demande au lot 1 ne regarde pas le lot 2"
+
+
+_PAR_LOT = ("Les prix sont révisables par application des formules suivantes :\nLot(s) Formules\n01 - 913 26 96\nCn = 25.0% + 75.0% (BT18a (n) / BT01 (o))\n"
+            "02 - 913 26 97 Cn = 25.0% + 75.0% (BT46 (n) / BT46 (o))\n04 - 913 26 99 Cn = 25.0% + 75.0% (BT01 (n) / BT43 (o))\n")
+
+
+@pytest.mark.parametrize("texte, lot, formule", [
+    (_PAR_LOT, "lot1", "Cn = 25.0% + 75.0% (BT18a (n) / BT01 (o))"), (_PAR_LOT, "lot2", "Cn = 25.0% + 75.0% (BT46 (n) / BT46 (o))"),
+    (_PAR_LOT, "lot3", None), (_PAR_LOT, None, None),                         # celle d'un autre lot tromperait
+    ("Les prix sont révisables. Lot 1 : P = P0 (0,15 + 0,85 BT01/BT01o)\nLot 2a : P = P0 (0,15 + 0,85 BT38/BT38o)", "lot2a", "P = P0 (0,15 + 0,85 BT38/BT38o)"),
+    ("Article 12\nLes prix sont révisables par la formule :\nP = P0 (0,15 + 0,85 BT01/BT01o)\n13 pages\nCn = 0,15 + 0,85 (BT01/BT01o)", "lot2",
+     "P = P0 (0,15 + 0,85 BT01/BT01o)")])
+def test_chaque_lot_a_sa_formule_de_revision(texte, lot, formule):
+    ligne = next(l for l in build_tresorerie({}, [_piece(texte, "ccap")], lot) if l["id"] == "revision_prix")
+    assert (ligne["valeur"], ligne["formule"]) == ("Prix révisables", formule)

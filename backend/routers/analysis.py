@@ -1282,7 +1282,7 @@ def get_tresorerie(
     from services.tresorerie import build_tresorerie
     project = _get_project_or_404(project_id, user.organization_id, db)
     docs = pieces_recues(db, project_id).all()
-    lignes = build_tresorerie(project.infos_marche, docs)
+    lignes = build_tresorerie(project.infos_marche, docs, project.selected_lot)
     from services.extrait import extraits_lisibles
     return extraits_lisibles({"lot": project.selected_lot, "lignes": lignes})
 
