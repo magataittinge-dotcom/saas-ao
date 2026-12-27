@@ -81,6 +81,7 @@ test('Pièces : une phrase de faits sans zéro, le nom sans la note du logiciel,
   assert.equal(redit('DC1 — Lettre de candidature', 'Lettre de candidature (DC1)'), true)
   assert.equal(redit('Attestation de visite du site', 'Attestation de visite'), false)
   assert.equal(sansLeNom('Déclaration de sous-traitance (DC4), avec les pièces du sous-traitant : RIB', 'Déclaration de sous-traitance (DC4)'), 'Avec les pièces du sous-traitant : RIB')
+  assert.equal(sansLeNom("Acte d'engagement (AE), le cahier des clauses administratives en tient lieu", 'Acte d’engagement (AE)'), 'Le cahier des clauses administratives en tient lieu')
   const html = renderToStaticMarkup(
     <ListePieces>
       <LignePiece id="a" nom="Attestation inventée" etat={<EtatDePiece statut={statutPiece({ status: 'manquant' })} />} />

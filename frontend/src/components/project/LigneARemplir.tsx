@@ -49,7 +49,8 @@ export function redit(precision: string, nom: string): boolean {
 
 /** « Déclaration de sous-traitance (DC4), avec les pièces du sous-traitant : RIB… », sous le nom de la ligne : « Avec les pièces… ». */
 export function sansLeNom(precision: string, nom: string): string {
-  const reste = precision.startsWith(`${nom}, `) ? precision.slice(nom.length + 2) : precision
+  const redite = precision.replace(/'/g, '’').startsWith(`${nom.replace(/'/g, '’')}, `)       // le serveur écrit « l'offre », l'écran « l’offre »
+  const reste = redite ? precision.slice(nom.length + 2) : precision
   return reste.charAt(0).toUpperCase() + reste.slice(1)
 }
 
