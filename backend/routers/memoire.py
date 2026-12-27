@@ -1232,7 +1232,7 @@ def _avec_les_dessins(db, project, memoire, org, plan: list[dict] | None, de_tro
     for v in _dessins_du_memoire(project, memoire, org, db, images=False)[0]:
         if v.nom in DEJA_DIT and v.nom not in de_trop:
             montre.setdefault(".".join(v.section), []).append(DEJA_DIT[v.nom])
-    return plan and [{**p, "montre": montre.get(cle_entiere(p), [])} for p in plan]
+    return plan and [{**p, "montre": montre[cle]} if (cle := cle_entiere(p)) in montre else p for p in plan]
 
 
 def _longueur_de_la_redaction(db, project, ctx: dict, a_ecrire) -> tuple[Longueur | None, list[dict] | None]:

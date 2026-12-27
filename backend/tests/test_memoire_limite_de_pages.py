@@ -97,7 +97,7 @@ def test_seules_les_references_retenues_font_le_tableau_du_word(client, db_sessi
 
 
 def _montrent(plan):
-    return {f"{p['partie']}.{p['sous_cle']}" for p in plan if p["montre"]}
+    return {f"{p['partie']}.{p['sous_cle']}" for p in plan if p.get("montre")}
 
 
 def test_le_texte_ne_redit_pas_ce_que_montre_le_dessin_imprime_dessous(client, db_session, test_org, monkeypatch):
