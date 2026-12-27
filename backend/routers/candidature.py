@@ -10,6 +10,8 @@ Candidature checklist endpoints.
 * POST   /{project_id}/checklist                              — add a piece the dossier does not ask for
 * DELETE /{project_id}/checklist/{item_id}                    — remove such a piece
 * GET    /{project_id}/checklist/{item_id}/modele             — the blank form the buyer put in an annex of its rules
+* GET    /{project_id}/formulaires/{doc_id}                   — a buyer's Word form, the company's identity already written
+* GET    /{project_id}/formulaires/{doc_id}/apercu            — what is written in it, what « Mon entreprise » does not say yet
 * POST   /{project_id}/checklist/{item_id}/fiche              — make the « Mon entreprise » sheet that answers it, and link it
 """
 import asyncio
@@ -17,6 +19,7 @@ import logging
 import uuid
 from pathlib import Path
 from typing import Annotated, List, Literal, Optional
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter, Depends, File, HTTPException, Request, Response, UploadFile,
@@ -28,13 +31,16 @@ from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
 from models.organization import Organization
-from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project
+from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
-from schemas.compliance import ChecklistItemResponse
-from services import cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_remplis, pieces_ajoutees, stockage
+from schemas.compliance import ChecklistItemResponse, FormulairePrerempli
+from services import (
+    cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, montant_offre, pieces_ajoutees, stockage,
+)
 from services.ancres_projet import chemin_pdf
 from services.audit_logger import log_action
+from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.checklist_builder import (
     attestation_en_annexe, dire_l_annexe, garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
     statut_sans_depot,
@@ -46,6 +52,7 @@ from services.libreoffice_isole import PdfConversionError
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert
 from services.page_annexe import page_de_l_attestation
 from services.pieces_par_lot import TRAMES, VISITE
+from services.pieces_recues import pieces_recues
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -59,6 +66,7 @@ _COMPLETED_ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".doc", ".odt", ".xl
 # souvent un scan PDF de 10 à 20 pages, jusqu'à 20-30 Mo en couleur à 300 dpi :
 # 50 Mo (plafond inchangé, désormais appliqué avant toute lecture).
 _COMPLETED_MAX_SIZE = 50 * 1024 * 1024
+_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _LIGNE_DISPARUE = "Cette pièce n’est plus dans la liste. Rechargez la page."
 
 router = APIRouter()
@@ -143,7 +151,7 @@ def _avec_le_fait_jointe(db: Session, project) -> list:
     for ligne in lignes:
         if ligne.document_type_required == "memoire_technique":
             ligne.cadres = cadre_acheteur.noms_a_remplir(db, project)
-    return format_des_prix.dire(db, project, dire_l_annexe(db, project.id, lignes))
+    return montant_offre.dire(format_des_prix.dire(db, project, dire_l_annexe(db, project.id, lignes)))
 
 
 @router.get("/{project_id}/checklist/{item_id}/modele")
@@ -165,6 +173,40 @@ def modele_en_annexe(
     if not page:
         raise HTTPException(status_code=404, detail="Cette page n’a pas été retrouvée : ouvrez le règlement, elle est parmi ses annexes.")
     return Response(page, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="Attestation de visite.pdf"'})
+
+
+def _prerempli(db: Session, user: User, project_id: str, doc_id: str):
+    """(son nom, ce que Synorix y écrit), ou None : un PDF, un tableur, un fichier que personne n'ouvre se téléchargent tels quels."""
+    try:
+        formulaire = formulaires_preremplis.a_preremplir(db, _get_project_or_404(project_id, user.organization_id, db), doc_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Ce formulaire n’est plus dans le dossier. Rechargez la page.") from None
+    rendre_connexion(db)         # plus de base ensuite : LibreOffice met trois secondes à ouvrir un ancien Word
+    try:
+        return formulaire and (formulaire.nom, formulaire.prerempli())
+    except PdfConversionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": str(exc.retry_apres_s)}) from None
+    except (CadreIllisible, CadreInadapte):
+        return None
+
+
+@router.get("/{project_id}/formulaires/{doc_id}/apercu", response_model=FormulairePrerempli)
+@limiter.limit("240/minute")     # une par formulaire, à chaque ouverture de l'écran des pièces
+def apercu_du_formulaire(request: Request, project_id: str, doc_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur, et ce que « Mon entreprise » ne dit pas encore."""
+    if not (lu := _prerempli(db, user, project_id, doc_id)):
+        return FormulairePrerempli()
+    return FormulairePrerempli(remplis=lu[1].remplis, a_renseigner=lu[1].a_renseigner)
+
+
+@router.get("/{project_id}/formulaires/{doc_id}")
+@limiter.limit("30/minute")
+def telecharger_le_formulaire(request: Request, project_id: str, doc_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Le formulaire Word de l'acheteur, l'identité de l'entreprise écrite aux places prévues."""
+    if not (lu := _prerempli(db, user, project_id, doc_id)):
+        raise HTTPException(status_code=404, detail="Ce formulaire se remplit à la main : rechargez la page, puis téléchargez la trame de l’acheteur.")
+    nom, prerempli = lu
+    return Response(prerempli.octets, media_type=_DOCX, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nom, safe='')}"})
 
 
 @router.post(
@@ -287,8 +329,9 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
 
     def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
         autre_format = _autre_format(db, project_id, ligne_id, safe_name)
+        trame = _texte_de_la_trame(db, project_id, ligne_id) if type_ == montant_offre.ACTE else ""
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
-        controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret)
+        controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret, trame=trame)
         if autre_format:
             controle = {**(controle or {}), "motif": autre_format}      # le bon fichier d'abord : le reste se relira sur lui
         ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=f"/uploads/{rel_path.as_posix()}",
@@ -302,6 +345,11 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
         if reponse is None:     # rien n'est rangé : le fichier ne reste pas seul sur le disque
             abs_path.unlink(missing_ok=True)
     return reponse
+
+
+def _texte_de_la_trame(db: Session, project_id: str, ligne_id: Optional[str]) -> str:
+    return pieces_recues(db, project_id, ProjectDocument.extracted_text).join(
+        ChecklistItem, ChecklistItem.template_project_doc_id == ProjectDocument.id).filter(ChecklistItem.id == ligne_id).scalar() or ""
 
 
 def _autre_format(db: Session, project_id: str, ligne_id: Optional[str], nom: str) -> Optional[str]:

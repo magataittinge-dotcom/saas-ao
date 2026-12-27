@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { Download, ExternalLink, Upload } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import FormatDuTableau from '@/components/project/FormatDuTableau'
-import ControleTableau, { formeVerifiee } from '@/components/project/ControleTableau'
+import ControleTableau, { formeVerifiee, phraseMontant } from '@/components/project/ControleTableau'
 import { EtatDePiece, LignePiece } from '@/components/project/LignePiece'
 import NonConcerneBouton, { estNonConcernee } from '@/components/project/NonConcerne'
 import RetirerDepot from '@/components/project/RetirerDepot'
@@ -11,9 +12,12 @@ import EntreeFichier from '@/components/depot/EntreeFichier'
 import { Bouton } from '@/components/ui/bouton'
 import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
+import { usePrerempli } from '@/hooks/usePrerempli'
+import { enumerer } from '@/lib/depotDossier'
+import { lienChamp } from '@/lib/entreprise/champsFiche'
 import { espacesFr } from '@/lib/espacesFr'
 import { passageLu } from '@/lib/passageLu'
-import { ouvrirPiece, seLitDansUnOnglet, telechargerCadre, telechargerModele, telechargerPiece } from '@/lib/fichierPiece'
+import { ouvrirPiece, seLitDansUnOnglet, telechargerCadre, telechargerFormulaire, telechargerModele, telechargerPiece } from '@/lib/fichierPiece'
 import { estAjoutee, estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 import { noteDepot, statutPiece, type StatutPiece } from '@/lib/statutPiece'
@@ -27,6 +31,14 @@ export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.xlsx,.xlsm,.xls,.ods'
 // compléter puis déposer. Aucun numéro de formulaire : service-public (F32144, F32106) classe DC1, DC2 et DUME en « Modèle de document ».
 const PAGE_OFFICIELLE = 'https://www.economie.gouv.fr/daj/formulaires-declaration-du-candidat'
 const FORMULAIRES_OFFICIELS = new Set(['dc1_template', 'dc2_template', 'dc4_template', 'declaration_honneur'])
+// Ceux que Synorix a, et préremplit (backend/assets/formulaires).
+const OFFICIELS_PREREMPLIS = new Set(['dc1_template', 'dc2_template'])
+
+// Le champ de « Mon entreprise » derrière un renseignement qui reste à donner (services/formulaire_prerempli.py) : le lien y mène.
+const CHAMP_A_RENSEIGNER: Record<string, string> = {
+  'nom de l’entreprise': 'raison_sociale', 'forme juridique': 'forme_juridique', 'adresse du siège': 'adresse_siege', 'nom du dirigeant': 'dirigeant',
+  'fonction du dirigeant': 'fonction_dirigeant', 'e-mail': 'email', 'téléphone': 'tel', 'chiffre d’affaires': 'chiffres',
+}
 
 /** La précision du serveur redit-elle le nom de la pièce (« DC1 — Lettre de candidature » sous « Lettre de candidature (DC1) ») ? */
 export function redit(precision: string, nom: string): boolean {
@@ -45,14 +57,14 @@ function etatTableau(item: ChecklistItem, statut: StatutPiece): string {
 }
 
 /** D'où vient le document à remplir, quand rien n'est encore déposé. */
-function provenance(item: ChecklistItem): string {
+function provenance(item: ChecklistItem, prerempli: boolean): string {
   if (estCahier(item)) return item.jointe ? 'Fichier de l’acheteur, joint tel quel' : item.signature_required ? 'Fichier de l’acheteur, à signer puis à déposer' : 'Fichier de l’acheteur'
   if (item.cadre) return `${item.cadre.restantes.length ? 'Prérempli' : 'Rempli'} avec les renvois à votre mémoire`
   if (estAjoutee(item)) return 'Ajoutée par vous'
-  if (item.template_project_doc_id) return 'Modèle de l’acheteur à compléter'
+  if (item.template_project_doc_id) return prerempli ? 'Modèle de l’acheteur, prérempli par Synorix' : 'Modèle de l’acheteur à compléter'
   if (item.modele_annexe) return `En annexe de «\u00a0${item.modele_annexe}\u00a0», à compléter`
   if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
-  if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return 'Modèle officiel (ministère de l’Économie)'
+  if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return `Modèle officiel (ministère de l’Économie)${prerempli ? ', prérempli par Synorix' : ''}`
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
 }
 
@@ -94,7 +106,11 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
   const ajoutee = estAjoutee(item)
   const cadre = item.cadre
   const remplace = depot || item.jointe
-  const trameDite = cahier ? 'le fichier' : cadre ? `le cadre ${cadre.restantes.length ? 'prérempli' : 'rempli'}` : 'la trame'
+  const officiel = !item.modele_annexe && !item.modele_acheteur && OFFICIELS_PREREMPLIS.has(item.document_type_required)
+  const formulaire = trame ?? (officiel ? item.document_type_required : undefined)
+  const { remplis, a_renseigner: aRenseigner } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
+  const prerempli = remplis.length > 0
+  const trameDite = prerempli ? 'la trame préremplie' : cahier ? 'le fichier' : cadre ? `le cadre ${cadre.restantes.length ? 'prérempli' : 'rempli'}` : 'la trame'
   const lot = nomLot(item.lot)
   const piece = lot ? `${nom}, ${lot}` : nom
   // la phrase de la signature cite déjà le document, l'article et la page
@@ -132,11 +148,12 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
           {!prix && precision && !redit(precision, nom) && !/^[a-z0-9_-]+$/i.test(precision) && <p className="mt-0.5 break-words text-sm text-fg-2">{precision}</p>}
           <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
             {lot && <span>{lot}</span>}
-            {(item.depot_nom || !ecartee) && <span>{item.depot_nom || provenance(item)}</span>}
+            {(item.depot_nom || !ecartee) && <span>{item.depot_nom || provenance(item, prerempli)}</span>}
             {/* La trame se télécharge par un lien, à côté de ce qu'elle est : le seul bouton de la ligne est le dépôt. */}
-            {ecartee ? null : trame || item.modele_annexe ? (
+            {ecartee ? null : trame || item.modele_annexe || prerempli ? (
               <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger ${trameDite}\u00a0: ${piece}`}
                 onClick={() => { void faire('trame', () => cadre ? telechargerCadre(item.project_id, item.id, nom)
+                  : formulaire && prerempli ? telechargerFormulaire(item.project_id, formulaire, nom)
                   : trame ? telechargerPiece(item.project_id, trame, nom) : telechargerModele(item.project_id, item.id, nom), 'Le téléchargement n’a pas abouti.') }}>
                 <Download aria-hidden size={14} strokeWidth={1.5} />
                 Télécharger {trameDite}
@@ -157,7 +174,18 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
             ))}
           </p>
           {cadre && cadre.restantes.length > 0 && !ecartee && <p className="mt-0.5 break-words text-sm text-fg-2">{resteDuCadre(cadre.restantes)}</p>}
+          {(prerempli || aRenseigner.length > 0) && !depot && (
+            <p className="mt-0.5 break-words text-sm text-fg-2">
+              {prerempli
+                ? `Déjà écrits\u00a0: ${enumerer(remplis)}. Relisez-les, complétez le reste, puis déposez le formulaire ici.`
+                : 'Synorix peut écrire l’identité de votre entreprise dans ce formulaire.'}
+              {aRenseigner.length > 0 && <>
+                {' '}À compléter dans <Link to={lienChamp(CHAMP_A_RENSEIGNER[aRenseigner[0]], 'identite')} className="font-medium text-fg underline underline-offset-2">Mon entreprise</Link>&nbsp;: {enumerer(aRenseigner)}.
+              </>}
+            </p>
+          )}
           {item.tableau && !ecartee && <ControleTableau tableau={item.tableau} />}
+          {item.montant_offre && !ecartee && <p className="mt-0.5 break-words text-sm text-fg-2">{phraseMontant(item.montant_offre)}</p>}
           {item.a_relire && (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
               {/* le motif d'un tableau à relire est fait de ses remarques, écrites au-dessus */}

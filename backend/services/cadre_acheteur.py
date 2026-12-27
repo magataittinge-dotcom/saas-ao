@@ -56,7 +56,7 @@ class Cadre:
         """(son nom chez l'acheteur, le .docx rempli) de chaque fichier."""
         parts = self._parts(contenu)
         ou = {numero: (f, f"« {titre} » du fichier « {Path(f.nom).stem} »") for f, part in parts for c in chapitres_du_memoire(part) for numero, titre in numeros_de(c)}
-        return [(f.nom, cadre_rempli.remplir(_en_docx(f.chemin), part, libelles=f.libelles, ailleurs={n: dit for n, (g, dit) in ou.items() if g is not f},
+        return [(f.nom, cadre_rempli.remplir(en_docx(f.chemin), part, libelles=f.libelles, ailleurs={n: dit for n, (g, dit) in ou.items() if g is not f},
                                              **parametres)) for f, part in parts]
 
     def etat(self, contenu: dict[str, Any], **parametres: Any) -> dict:
@@ -73,7 +73,7 @@ class Cadre:
         fichier = self.fichiers[0]
         try:
             for fichier, part in self._parts(contenu):
-                a_completer |= dict.fromkeys(cadre_rempli.verifier(_en_docx(fichier.chemin), part, libelles=fichier.libelles, **parametres))
+                a_completer |= dict.fromkeys(cadre_rempli.verifier(en_docx(fichier.chemin), part, libelles=fichier.libelles, **parametres))
         except CadreInadapte:
             return dire("titres", [fichier])
         except CadreIllisible:
@@ -88,7 +88,7 @@ class Cadre:
     def compteur(self, **parametres: Any) -> Compter:
         """De quoi compter ses pages une fois rempli, sans l'écrire (`pages_cadre`). Lève les mêmes erreurs que `remplir`, dès l'ouverture ou
         au premier compte."""
-        des_fichiers = {f.chemin: pages_cadre.compteur(_en_docx(f.chemin), libelles=f.libelles, **parametres) for f in self.fichiers}
+        des_fichiers = {f.chemin: pages_cadre.compteur(en_docx(f.chemin), libelles=f.libelles, **parametres) for f in self.fichiers}
 
         def compter(contenu: dict[str, Any], chapitres: Optional[Collection[str]] = None) -> pages_cadre.PagesDesCadres:
             return pages_cadre.PagesDesCadres(tuple(des_fichiers[f.chemin](part) for f, part in self._parts(contenu)
@@ -188,14 +188,14 @@ def chemin_du_fichier(piece) -> Optional[Path]:
     return chemin if racine in chemin.parents and chemin.is_file() else None
 
 
-def _en_docx(chemin: Path) -> bytes:
+def en_docx(chemin: Path) -> bytes:
     if chemin.suffix.lower() == ".docx":
         return chemin.read_bytes()
     fiche = chemin.stat()
     return _converti(chemin, fiche.st_mtime_ns, fiche.st_size)
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=24)
 def _converti(chemin: Path, _date: int, _taille: int) -> bytes:
     """Trois secondes de LibreOffice, une fois par fichier : l'écran, le Word, le PDF et le dossier l'ouvrent tous les quatre."""
     try:

@@ -62,6 +62,19 @@ class CadreDeReponse(BaseModel):
     restantes: list[str] = []       # celles auxquelles l'entreprise répond elle-même
 
 
+class FormulairePrerempli(BaseModel):
+    """Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur (`services/formulaires_preremplis.py`)."""
+    remplis: list[str] = []             # « raison sociale », « adresse »… ; vide : la trame se télécharge telle quelle
+    a_renseigner: list[str] = []        # les champs de « Mon entreprise » à remplir pour en écrire davantage
+
+
+class MontantOffre(BaseModel):
+    """Le total des tableaux de prix déposés, et s'il est écrit dans l'acte d'engagement (`services/montant_offre.py`)."""
+    total_ht: float
+    tableaux: list[str]
+    ecrit: bool
+
+
 class FormatDemande(BaseModel):
     """Le format que l'acheteur demande pour un tableau de prix (`services/format_des_prix.py`), et ce qui reste à joindre."""
     formats: list[Literal["tableur", "pdf"]] = []               # demandés, tous
@@ -116,6 +129,8 @@ class ChecklistItemResponse(BaseModel):
     cadre: Optional[CadreDeReponse] = None      # le cadre de réponse de l'acheteur, rempli de renvois au mémoire
     cadres: list[str] = []                      # les fichiers Word de l'acheteur où s'écrit le mémoire, sur sa ligne (GET /checklist)
     tableau: Optional[TableauDePrix] = None     # le tableau de prix déposé : ses lignes, son total, ce qui est à relire
+    montants: Optional[dict] = Field(None, exclude=True)        # les nombres de l'acte d'engagement déposé : jamais envoyés
+    montant_offre: Optional[MontantOffre] = None                # sur l'acte d'engagement (GET /checklist, GET /export/detail)
     format_demande: Optional[FormatDemande] = None              # celui du tableau de prix (GET /checklist, GET /export/detail)
     # « Déposé le … par … » : instant UTC (sérialisé avec « Z ») et nom de l'auteur.
     depose_le: Optional[datetime] = None

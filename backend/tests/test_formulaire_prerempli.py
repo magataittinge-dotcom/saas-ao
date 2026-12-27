@@ -1,0 +1,349 @@
+"""Les formulaires de l'acheteur, l'identité de l'entreprise écrite d'avance (`services/formulaire_prerempli.py`). Textes inventés, aux formes
+relevées sur 41 vrais formulaires (actes d'engagement, DC1, DC2, DC4, fiche contacts, attestations de visite)."""
+import io
+import time
+
+import pytest
+from docx import Document
+from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
+from docx.shared import Cm, RGBColor
+
+from services import formulaire_prerempli as fp
+from services.cadre_rempli import CadreIllisible
+
+SOCIETE = dict(nom="SARL Menuiserie Dupont", siret="12345678200012", adresse="12 rue des Tilleuls\n56100 Lorient", forme="SARL", capital=50000,
+               greffe="Lorient", ape="4332A", courriel="contact@dupont.example", telephone="02 97 00 00 00", dirigeant="Camille Martin",
+               fonction="Gérante")
+ARTISAN = {**SOCIETE, "nom": "Camille Martin", "forme": "Entrepreneur individuel", "capital": None, "greffe": ""}
+POINTS = "……………………………………"
+
+
+def _word(*blocs) -> bytes:
+    """Un texte : un paragraphe ; une liste : un tableau, une rangée par ligne."""
+    doc = Document()
+    for bloc in blocs:
+        if isinstance(bloc, str):
+            doc.add_paragraph(bloc)
+            continue
+        tableau = doc.add_table(len(bloc), max(map(len, bloc)))
+        for rangee, textes in zip(tableau.rows, bloc):
+            for cellule, texte in zip(rangee.cells, textes):
+                cellule.text = texte
+    return _octets(doc)
+
+
+def _octets(doc) -> bytes:
+    sortie = io.BytesIO()
+    doc.save(sortie)
+    return sortie.getvalue()
+
+
+def _lire(octets: bytes) -> list[str]:
+    """Un paragraphe par ligne ; une rangée, ses cases séparées par « | »."""
+    lignes = []
+    doc = Document(io.BytesIO(octets))
+    for el in doc.element.body:
+        if el.tag == qn("w:p"):
+            lignes.append(fp._vue(el)[0])
+        elif el.tag == qn("w:tbl"):
+            lignes += [" | ".join(fp._ecrit(tc) for tc in tr.iter(qn("w:tc"))) for tr in el.iter(qn("w:tr"))]
+    return [ligne for ligne in lignes if ligne.strip()]
+
+
+def _remplir(*blocs, qui=SOCIETE, **options):
+    return fp.preremplir(_word(*blocs), fp.identite_de(**qui), **options)
+
+
+def _lignes(*blocs, qui=SOCIETE, **options) -> list[str]:
+    return _lire(_remplir(*blocs, qui=qui, **options).octets)
+
+
+# ── Les formes d'un formulaire ────────────────────────────────────────────────
+
+def test_un_tableau_a_deux_colonnes():
+    """La fiche contacts : un libellé, une case à remplir."""
+    r = _remplir("FICHE CONTACTS", [
+        ("Identification de la société", "Identification de la société"), ("Nom, civilité / Raison sociale :", "[…]"),
+        ("Nom / prénom et qualité de la personne habilitée à signer le marché :", "[…]"), ("Adresse :", "[…]"), ("Code postal :", "[…]"),
+        ("Ville :", "[…]"), ("Téléphone :", "……"), ("Courriel :", ""), ("Numéro SIRET :", "________"), ("Numéro TVA Intracommunautaire :", "[…]"),
+        ("Code NAF/APE :", "[…]"), ("Service et nom de la personne à contacter pour l’exécution technique du marché :", ""), ("Service :", "[…]"),
+        ("Nom /prénom :", "[…]"), ("Adresse :", "[…]"), ("Téléphone :", "[…]")])
+    assert _lire(r.octets)[2:] == [
+        "Nom, civilité / Raison sociale : | SARL Menuiserie Dupont",
+        "Nom / prénom et qualité de la personne habilitée à signer le marché : | Camille Martin, Gérante", "Adresse : | 12 rue des Tilleuls",
+        "Code postal : | 56100", "Ville : | Lorient", "Téléphone : | 02 97 00 00 00", "Courriel : | contact@dupont.example",
+        "Numéro SIRET : | 123 456 782 00012", "Numéro TVA Intracommunautaire : | FR11 123 456 782", "Code NAF/APE : | 4332A",
+        "Service et nom de la personne à contacter pour l’exécution technique du marché : | ", "Service : | […]", "Nom /prénom : | […]",
+        "Adresse : | […]", "Téléphone : | […]"]
+    assert r.remplis == ["raison sociale", "adresse", "téléphone", "courriel", "SIRET", "code APE", "numéro de TVA", "nom du signataire",
+                         "qualité du signataire"]
+    assert r.a_renseigner == []
+
+
+def test_des_phrases_a_trous_et_leurs_renvois():
+    assert _lignes(f"Je soussigné (e) {POINTS}\t(2)", f"Agissant au nom et pour le compte de la société {POINTS}\t(3)", f"au capital de {POINTS}",
+                   f"Ayant son Siège Social à {POINTS}\t(4)", f"Numéro d’Identité d’Etablissement (SIRET) : {POINTS}",
+                   f"Code Activité Economique Principale (APE) : {POINTS}", f"au Registre du Commerce et des Sociétés : {POINTS}",
+                   f"au Répertoire des Métiers : {POINTS}") == [
+        "Je soussigné (e) Camille Martin\t(2)", "Agissant au nom et pour le compte de la société SARL Menuiserie Dupont\t(3)",
+        "au capital de 50 000 €", "Ayant son Siège Social à 12 rue des Tilleuls 56100 Lorient\t(4)",
+        "Numéro d’Identité d’Etablissement (SIRET) : 123 456 782 00012", "Code Activité Economique Principale (APE) : 4332A",
+        "au Registre du Commerce et des Sociétés : RCS Lorient 123 456 782", f"au Répertoire des Métiers : {POINTS}"]
+
+
+def test_plusieurs_places_sur_une_ligne():
+    assert _lignes("Identification du titulaire", f"Raison sociale : {POINTS}", f"Code postal : {POINTS} Ville : {POINTS}",
+                   f"SARL au capital de {POINTS} €, immatriculée au RCS de {POINTS} sous le n° {POINTS}")[1:] == [
+        "Raison sociale : SARL Menuiserie Dupont", "Code postal : 56100 Ville : Lorient",
+        f"SARL au capital de {POINTS} €, immatriculée au RCS de Lorient sous le n° 123 456 782"]
+
+
+def test_un_libelle_sans_rien_derriere():
+    """Le DC1 et le DC2 du ministère : la valeur suit les deux-points."""
+    assert _lignes(
+        "D - Présentation du candidat", "Le candidat se présente seul :",
+        "[Indiquer le nom commercial et la dénomination sociale du candidat individuel, les adresses de son établissement et de son siège social.]",
+        "Nom commercial et dénomination sociale de l’unité ou de l’établissement qui exécutera la prestation :",
+        "Adresses postale et du siège social (si elle est différente de l’adresse postale) :", "Adresse électronique :",
+        "Numéros de téléphone et de télécopie :",
+        "Numéro SIRET, à défaut, un numéro d’identification européen ou international ou propre au pays d’origine :",
+        "Le candidat est un groupement d’entreprises :", "Adresse internet :")[3:] == [
+        "Nom commercial et dénomination sociale de l’unité ou de l’établissement qui exécutera la prestation : SARL Menuiserie Dupont",
+        "Adresses postale et du siège social (si elle est différente de l’adresse postale) : 12 rue des Tilleuls 56100 Lorient",
+        "Adresse électronique : contact@dupont.example", "Numéros de téléphone et de télécopie : 02 97 00 00 00",
+        "Numéro SIRET, à défaut, un numéro d’identification européen ou international ou propre au pays d’origine : 123 456 782 00012",
+        "Le candidat est un groupement d’entreprises :", "Adresse internet :"]
+
+
+ATTRI1 = (
+    "B1 - Identification et engagement du titulaire ou du groupement titulaire", "☐ Le signataire",
+    "☐ s’engage, sur la base de son offre et pour son propre compte ;",
+    "[Indiquer le nom commercial et la dénomination sociale du soumissionnaire, les adresses de son établissement et de son siège social]",
+    "☐ engage la société ……………………… sur la base de son offre ;",
+    "[Indiquer le nom commercial et la dénomination sociale du soumissionnaire, son adresse électronique et son numéro SIRET]",
+    "☐ l’ensemble des membres du groupement s’engagent, sur la base de l’offre du groupement ;",
+    "[Indiquer le nom commercial et la dénomination sociale de chaque membre du groupement]", "B3 - Compte (s) à créditer :",
+    "Nom de l’établissement bancaire :", "Numéro de compte :", "C1 – Signature du marché par le titulaire individuel :",
+    [("Nom, prénom et qualité du signataire (*)", "Lieu et date de signature", "Signature"), ("", "", "")],
+    "C2 - Les membres du groupement désignent le mandataire suivant :",
+    [("Nom, prénom et qualité du signataire (*)", "Lieu et date de signature", "Signature"), ("", "", "")])
+IDENTITE = ("12 rue des Tilleuls 56100 Lorient\nAdresse électronique : contact@dupont.example\nTéléphone : 02 97 00 00 00\n"
+            "SIRET : 123 456 782 00012")
+
+
+def test_l_acte_d_engagement_du_ministere():
+    """La société s'écrit sous « engage la société », jamais sous « pour son propre compte », ni dans les lignes d'un groupement ; la signature
+    est la première, le compte bancaire reste vide."""
+    lignes = _lignes(*ATTRI1)
+    assert lignes[4] == "☐ engage la société SARL Menuiserie Dupont sur la base de son offre ;"
+    assert lignes[6] == f"SARL Menuiserie Dupont\n{IDENTITE}"
+    assert sum("Dupont" in ligne for ligne in lignes) == 2
+    assert lignes[10:12] == ["Nom de l’établissement bancaire :", "Numéro de compte :"]
+    assert [ligne for ligne in lignes if "Camille" in ligne] == ["Camille Martin, Gérante |  | "]
+    assert lignes.index("Camille Martin, Gérante |  | ") < lignes.index("C2 - Les membres du groupement désignent le mandataire suivant :")
+
+
+def test_un_entrepreneur_individuel_s_engage_pour_son_propre_compte():
+    lignes = _lignes(*ATTRI1, qui=ARTISAN)
+    assert lignes[4] == f"Camille Martin\n{IDENTITE}"
+    assert "☐ engage la société ……………………… sur la base de son offre ;" in lignes
+
+
+def test_sans_forme_juridique_on_ne_choisit_pas_a_sa_place():
+    r = _remplir(*ATTRI1, qui={**SOCIETE, "forme": ""})
+    assert (r.remplis, r.a_renseigner) == ([], ["forme juridique"])
+    assert r.octets == _word(*ATTRI1) or _lire(r.octets) == _lire(_word(*ATTRI1))
+
+
+@pytest.mark.parametrize("qui, ecrite, vide", [(SOCIETE, 1, 0), (ARTISAN, 0, 1)])
+def test_deux_tableaux_un_par_statut(qui, ecrite, vide):
+    tableau = [("Nom commercial et dénomination sociale", ""), ("Adresse", ""), ("Numéro de SIRET", "")]
+    lignes = _lignes("2 - Identification du co-contractant", "Le signataire (Candidat individuel),", [("M / Mme", ""), ("Agissant en qualité de", "")],
+                     "m'engage sur la base de mon offre et pour mon propre compte ;", tableau,
+                     "engage la société ..................................... sur la base de son offre ;", tableau,
+                     "Le mandataire (Candidat groupé),", [("M / Mme", ""), ("Agissant en qualité de", "")], tableau, qui=qui)
+    assert lignes[2:4] == ["M / Mme | Camille Martin", "Agissant en qualité de | Gérante"]
+    blocs = [lignes[5:8], lignes[9:12]]
+    assert blocs[ecrite] == [f"Nom commercial et dénomination sociale | {qui['nom']}", "Adresse | 12 rue des Tilleuls 56100 Lorient",
+                             "Numéro de SIRET | 123 456 782 00012"]
+    assert blocs[vide] == ["Nom commercial et dénomination sociale | ", "Adresse | ", "Numéro de SIRET | "]
+    assert lignes[13:] == ["M / Mme | ", "Agissant en qualité de | ", *blocs[vide]]
+
+
+def test_les_deux_statuts_puis_les_memes_lignes_pour_tous():
+    lignes = _lignes("Identification du titulaire", "☐ s’engage pour son propre compte ;", "☐ engage la société          sur la base de son offre ;",
+                     "Nom commercial : ", "SIRET : ")
+    assert lignes[2:] == ["☐ engage la société SARL Menuiserie Dupont sur la base de son offre ;", "Nom commercial : SARL Menuiserie Dupont",
+                          "SIRET : 123 456 782 00012"]
+
+
+# ── À qui parle une ligne ─────────────────────────────────────────────────────
+
+def test_ni_l_acheteur_ni_le_cotraitant_ni_le_sous_traitant():
+    lignes = [("Raison sociale", "[…]"), ("Adresse", "[…]"), ("Téléphone", "[…]"), ("SIRET", "[…]")]
+    lues = _lignes("Identification de l’acheteur", lignes[1:], "Identification du titulaire ou du groupement", lignes, "Cotraitant n°1", lignes,
+                   "Sous-traitant", lignes)
+    assert lues[1:4] == ["Adresse | […]", "Téléphone | […]", "SIRET | […]"]
+    assert lues[5:9] == ["Raison sociale | SARL Menuiserie Dupont", "Adresse | 12 rue des Tilleuls 56100 Lorient", "Téléphone | 02 97 00 00 00",
+                         "SIRET | 123 456 782 00012"]
+    assert "Dupont" not in " ".join(lues[9:])
+
+
+def test_apres_le_candidat_le_formulaire_parle_d_un_autre():
+    """« Contact dans l'entreprise », sous le cotraitant : cette entreprise-là n'est plus le candidat."""
+    candidat = [f"Raison sociale : {POINTS}", f"Adresse : {POINTS}", f"SIRET : {POINTS}"]
+    lignes = _lignes("Identification du candidat", *candidat, "Désignation du cotraitant", "Contact dans l’entreprise", f"Téléphone : {POINTS}")
+    assert lignes[-1] == f"Téléphone : {POINTS}" and lignes[1] == "Raison sociale : SARL Menuiserie Dupont"
+    assert _lignes("Identification du candidat", f"Dénomination sociale du groupement : {POINTS}")[-1] == f"Dénomination sociale du groupement : {POINTS}"
+
+
+@pytest.mark.parametrize("ligne", [
+    "Nom de l’établissement bancaire : ………………", "Numéro de compte : ………………", "Adresse internet : ………………", "Adresse du chantier : ………………",
+    "Nom du chantier : ………………", "Numéro de télécopie : ………………", "Montant hors TVA : ……………… euros", "Taux de la TVA : ………………", "Lot n° ………………",
+    "Fait à ………………, le ………………", "Date : ………………", "Nom du mandataire : ………………", "adresse du siège (si différente) : ………………",
+    "Adresse : 3 place de la Mairie", "Pour la Société,\t\t\t\tPour la mairie,", "Nombre de salariés de l’entreprise : ………………"])
+def test_ce_qui_reste_a_l_entreprise(ligne):
+    r = _remplir("Identification du titulaire", ligne)
+    assert (_lire(r.octets)[1], r.remplis) == (ligne, [])
+
+
+def test_un_en_tete_de_colonnes_n_est_pas_une_ligne_a_remplir():
+    tableau = [("Raison sociale", "Adresse", ""), ("", "", "")]
+    assert _lignes("Présentation du candidat", tableau) == _lire(_word("Présentation du candidat", tableau))
+
+
+def test_une_case_a_cocher_ou_un_dessin_n_est_pas_une_case_vide():
+    doc = Document()
+    doc.add_paragraph("Identification du titulaire")
+    tableau = doc.add_table(1, 2)
+    tableau.cell(0, 0).text = "Entreprise"
+    tableau.cell(0, 1).paragraphs[0]._p.append(parse_xml(f'<w:r {nsdecls("w")}><w:sym w:font="Wingdings" w:char="F0A8"/></w:r>'))
+    assert fp.preremplir(_octets(doc), fp.identite_de(**SOCIETE)).remplis == []
+
+
+def test_nom_seul_est_celui_de_la_personne_ou_de_la_societe():
+    assert _lignes("Contractant", [("Nom", "[…]"), ("Prénom", "[…]"), ("Qualité", "[…]")])[1:] == ["Nom | Martin", "Prénom | Camille", "Qualité | Gérante"]
+    assert _lignes("Je soussigné(e),", "Nom du signataire : ……", "Prénom : ……", "Qualité : ……")[1:] == [
+        "Nom du signataire : Martin", "Prénom : Camille", "Qualité : Gérante"]
+    assert _lignes("Titulaire du marché", "Nom : ………", "Adresse : ………")[1:] == ["Nom : SARL Menuiserie Dupont", "Adresse : 12 rue des Tilleuls 56100 Lorient"]
+    assert _lignes("Titulaire du marché", "Nom : ………", "Date : ………")[1] == "Nom : ………"
+
+
+@pytest.mark.parametrize("dirigeant, prenom, nom", [
+    ("Camille MARTIN", "Camille", "MARTIN"), ("MARTIN Camille", "Camille", "MARTIN"), ("Camille Martin", "Camille", "Martin"),
+    ("Marie Camille DE LA TOUR", "Marie Camille", "DE LA TOUR"), ("Marie Camille Martin", "", ""), ("CAMILLE MARTIN", "", ""), ("", "", "")])
+def test_le_prenom_et_le_nom_ne_se_devinent_pas(dirigeant, prenom, nom):
+    assert fp._separer(dirigeant) == (prenom, nom)
+
+
+# ── L'attestation de visite ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize("blocs, attendues", [
+    ((f"Je soussigné {POINTS}", f"Certifie que M. ou Mme : {POINTS}", f"représentant la société : {POINTS}"), {2: "représentant la société : SARL Menuiserie Dupont"}),
+    (("Je soussigné :", "Atteste que la société :", "Fait à Lorient le :"), {1: "Atteste que la société : SARL Menuiserie Dupont"}),
+    (("ENTREPRISE : ", "REPRESENTEE PAR :", "DATE : "), {0: "ENTREPRISE : SARL Menuiserie Dupont"}),
+    (("NOM ET ADRESSE DE L’ENTREPRISE : ", POINTS), {1: "SARL Menuiserie Dupont, 12 rue des Tilleuls 56100 Lorient"}),
+    (("Je soussigné : ", "Fonction :", "Atteste que l’entreprise :", "Nom de l’entreprise :", "Adresse :", "CP-Ville :", "Nom – Prénom :"),
+     {3: "Nom de l’entreprise : SARL Menuiserie Dupont", 4: "Adresse : 12 rue des Tilleuls", 5: "CP-Ville : 56100 Lorient"}),
+])
+def test_seule_la_societe_est_nommee(blocs, attendues):
+    """« Je soussigné » y est l'agent de l'acheteur, et la personne venue sur place n'est pas forcément le dirigeant."""
+    avant, lignes = _lire(_word(*blocs)), _lignes(*blocs, attestation=True)
+    assert {i: ligne for i, ligne in enumerate(lignes) if ligne != avant[i]} == attendues
+
+
+# ── L'écriture ────────────────────────────────────────────────────────────────
+
+def test_ce_que_mon_entreprise_ne_dit_pas_est_annonce():
+    r = _remplir("Identification du titulaire", f"Raison sociale : {POINTS}", f"Téléphone : {POINTS}", f"Code APE : {POINTS}", f"Je soussigné {POINTS}",
+                 qui={**SOCIETE, "telephone": "", "ape": "", "dirigeant": ""})
+    assert (r.remplis, r.a_renseigner) == (["raison sociale"], ["nom du dirigeant", "téléphone"])
+    assert _lire(r.octets)[2] == f"Téléphone : {POINTS}"
+
+
+@pytest.mark.parametrize("change, attendus", [
+    ({"siret": ""}, ["SIRET"]),                                              # il donne aussi le registre, le code APE et la TVA
+    ({"greffe": "", "capital": None}, ["ville du greffe", "capital social"]), ({"ape": ""}, []), ({"dirigeant": "Marie de la Tour"}, []),
+    ({"forme": "Entrepreneur individuel", "capital": None}, [])])
+def test_l_ecran_ne_demande_que_ce_qui_a_un_champ_dans_mon_entreprise(change, attendus):
+    r = _remplir("Identification du titulaire", *(f"{libelle} : {POINTS}" for libelle in (
+        "Raison sociale", "Capital", "SIRET", "RCS", "Code APE", "Numéro de TVA", "Nom", "Prénom", "Qualité")), qui={**SOCIETE, **change})
+    assert r.a_renseigner == attendus
+
+
+def test_sans_place_l_original_part_tel_quel():
+    original = _word("Règlement intérieur du chantier", "Les entreprises respectent les horaires.")
+    r = fp.preremplir(original, fp.identite_de(**SOCIETE))
+    assert r.octets is original and r.remplis == r.a_renseigner == []
+
+
+def test_la_valeur_garde_la_police_sans_le_gris_ni_le_gras_du_libelle():
+    doc = Document()
+    p = doc.add_paragraph()
+    libelle = p.add_run("Raison sociale : ")
+    libelle.bold, libelle.font.name = True, "Arial"
+    points = p.add_run("[…]")
+    points.italic, points.font.name, points.font.color.rgb = True, "Arial", RGBColor(0x99, 0x99, 0x99)
+    q = doc.add_paragraph()
+    seul = q.add_run("SIRET :")
+    seul.bold, seul.font.name = True, "Arial"
+    rendu = Document(io.BytesIO(fp.preremplir(_octets(doc), fp.identite_de(**SOCIETE)).octets))
+    valeur, siret = rendu.paragraphs[0].runs[1], rendu.paragraphs[1].runs[1]
+    assert (valeur.text, valeur.font.name, valeur.italic, valeur.font.color.rgb) == ("SARL Menuiserie Dupont", "Arial", None, None)
+    assert (siret.text, siret.font.name, siret.bold) == (" 123 456 782 00012", "Arial", None)
+
+
+def test_des_points_dessines_par_un_taquet_suivent_la_valeur():
+    doc = Document()
+    dessines, simple = doc.add_paragraph("Entreprise :\t"), doc.add_paragraph("SIRET :\t\t\t")
+    dessines.paragraph_format.tab_stops.add_tab_stop(Cm(15), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+    assert _lire(fp.preremplir(_octets(doc), fp.identite_de(**SOCIETE)).octets) == ["Entreprise : SARL Menuiserie Dupont\t", "SIRET :\t123 456 782 00012"]
+    assert simple.text == "SIRET :\t\t\t"
+
+
+def test_un_champ_de_formulaire_et_une_invite_de_word():
+    doc = Document()
+    doc.add_paragraph("Identification du titulaire")
+    tableau = doc.add_table(2, 2)
+    tableau.cell(0, 0).text, tableau.cell(1, 0).text = "Raison sociale :", "SIRET :"
+    for signe, texte in (("begin", ""), ("separate", "\u2002\u2002\u2002\u2002\u2002"), ("end", "")):
+        run = tableau.cell(0, 1).paragraphs[0].add_run()
+        champ = OxmlElement("w:fldChar")
+        champ.set(qn("w:fldCharType"), signe)
+        run._r.append(champ)
+        if texte:
+            tableau.cell(0, 1).paragraphs[0].add_run(texte)
+    tableau.cell(1, 1).paragraphs[0]._p.append(parse_xml(
+        f'<w:sdt {nsdecls("w")}><w:sdtPr><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:r><w:t>Cliquez ici pour entrer du texte.</w:t></w:r></w:sdtContent></w:sdt>'))
+    rempli = fp.preremplir(_octets(doc), fp.identite_de(**SOCIETE)).octets
+    assert _lire(rempli)[1:] == ["Raison sociale : | SARL Menuiserie Dupont", "SIRET : | 123 456 782 00012"]
+    corps = Document(io.BytesIO(rempli)).element.body
+    assert len(list(corps.iter(qn("w:fldChar")))) == 3 and not list(corps.iter(qn("w:showingPlcHdr")))
+
+
+@pytest.mark.parametrize("adresse, voie, cp, ville", [
+    ("12 rue des Tilleuls, 56100 Lorient", "12 rue des Tilleuls", "56100", "Lorient"), ("ZA du Port\n3 quai Est\n75015 PARIS 15", "ZA du Port 3 quai Est", "75015", "PARIS 15"),
+    ("Le Bourg 31700 Saint-Jean-du-Falga, France", "Le Bourg", "31700", "Saint-Jean-du-Falga"), ("Lorient", None, None, None)])
+def test_l_adresse_se_decoupe_sans_se_perdre(adresse, voie, cp, ville):
+    identite = fp.identite_de(**{**SOCIETE, "adresse": adresse})
+    assert (identite.get("voie"), identite.get("cp"), identite.get("ville")) == (voie, cp, ville)
+    lignes = _lignes("Titulaire", "Raison sociale : ………", "Adresse : ………", "Code postal : ………", qui={**SOCIETE, "adresse": adresse})
+    assert lignes[2:] == ([f"Adresse : {voie}", f"Code postal : {cp} {ville}"] if cp else [f"Adresse : {' '.join(adresse.split())}", "Code postal : ………"])
+
+
+def test_le_numero_de_tva_se_calcule_pour_une_societe():
+    """Deux entreprises publiques le publient ; celui d'un entrepreneur individuel n'est pas affirmé."""
+    tva = {siret: fp.identite_de(nom="X", siret=siret, forme="SA")["tva"] for siret in ("55208131766522", "35600000000048")}
+    assert tva == {"55208131766522": "FR03 552 081 317", "35600000000048": "FR39 356 000 000"}
+    assert fp.identite_de(**ARTISAN)["tva"] == fp.identite_de(**{**SOCIETE, "siret": "123"})["tva"] == ""
+
+
+def test_un_fichier_hors_norme_ne_fige_rien():
+    with pytest.raises(CadreIllisible):
+        fp.preremplir(b"PK\x03\x04 pas un Word", {})
+    lourd = _word("Titulaire", "." * 200_000 + "x", " " * 200_000 + ":", "[" * 50_000, "Raison sociale : " + "… . " * 50_000, *["Adresse :"] * 3000)
+    debut = time.monotonic()
+    fp.preremplir(lourd, fp.identite_de(**SOCIETE))
+    assert time.monotonic() - debut < 10

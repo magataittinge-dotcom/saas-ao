@@ -104,6 +104,11 @@ class ChecklistItem(Base):
         """Le contrôle de forme du tableau de prix déposé sur la ligne (`dpgf_checker`)."""
         return (self.completed_project_doc.controle or {}).get("tableau") if self.completed_project_doc is not None else None
 
+    @property
+    def montants(self):
+        """Les nombres de l'acte d'engagement déposé (`services/montant_offre.lire`)."""
+        return (self.completed_project_doc.controle or {}).get("montants") if self.completed_project_doc is not None else None
+
     def marquer_depose(self, user) -> None:
         self.depose_le = datetime.utcnow()
         self.depose_par_id = user.id

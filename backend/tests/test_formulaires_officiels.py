@@ -1,0 +1,131 @@
+"""Le DC1 et le DC2 du ministère (`assets/formulaires/`), proposés quand l'acheteur demande l'un d'eux sans le joindre ; et ce que
+tout DC1 ou DC2 peut recevoir du marché et des trois derniers exercices. Entreprise, acheteur et montants inventés."""
+import io
+import zipfile
+
+import pytest
+from docx import Document
+
+from models.memoire_config import MemoireConfig
+from models.organization import Organization
+from models.project import Project
+from services import formulaire_prerempli as fp
+from services.formulaires_preremplis import OFFICIELS
+
+EXERCICES = [("2025", "2 240 000 €"), ("2022", "1 100 000 €"), ("2024", "2 120 000 €"), ("2023", "1 950 000 €")]
+SOCIETE = fp.identite_de(nom="SARL Menuiserie Dupont", siret="12345678200012", adresse="12 rue des Tilleuls, 56100 Lorient", forme="SARL",
+                         courriel="contact@dupont.example", telephone="02 97 00 00 00", dirigeant="Camille Martin", chiffre_affaires=EXERCICES)
+MARCHE = {"acheteur": "Commune de Belleville", "objet": "Réfection de la halle", "lot": "3"}
+CONSIGNE = "(Reprendre le contenu de la mention figurant dans l’avis d’appel à la concurrence.)"
+
+
+def _word(*blocs) -> bytes:
+    doc = Document()
+    for bloc in blocs:
+        if isinstance(bloc, str):
+            doc.add_paragraph(bloc)
+            continue
+        tableau = doc.add_table(len(bloc), len(bloc[0]))
+        for i, rangee in enumerate(bloc):
+            for j, texte in enumerate(rangee):
+                tableau.cell(i, j).text = texte
+    sortie = io.BytesIO()
+    doc.save(sortie)
+    return sortie.getvalue()
+
+
+def _lire(octets: bytes) -> list[str]:
+    return [t for p in Document(io.BytesIO(octets)).element.body.iter(fp._P) if (t := fp._vue(p)[0]).strip()]
+
+
+# ── Les deux modèles du ministère ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("type_, mise_a_jour, remplis", [
+    ("dc1_template", "01/04/2019", ["acheteur", "objet de la consultation", "numéro du lot", "raison sociale", "adresse", "téléphone", "courriel", "SIRET"]),
+    ("dc2_template", "21/11/2023", ["acheteur", "objet de la consultation", "raison sociale", "forme juridique", "adresse", "téléphone", "courriel",
+                                    "SIRET", "chiffre d’affaires"])])
+def test_le_modele_du_ministere_se_preremplit(type_, mise_a_jour, remplis):
+    vierge = OFFICIELS[type_].read_bytes()
+    r = fp.preremplir(vierge, SOCIETE, marche=MARCHE)
+    assert (r.remplis, r.a_renseigner) == (remplis, [])
+    avant, apres = _lire(vierge), _lire(r.octets)
+    assert any(f"Date de la dernière mise à jour\u00a0: {mise_a_jour}" in ligne for ligne in avant)
+    i = apres.index("Commune de Belleville")
+    assert apres[i - 1].startswith("(Reprendre le contenu") and apres[i + 1].startswith("B - Objet")
+    assert apres[apres.index("Réfection de la halle") + 1].startswith("C - ")
+    ajoutees = [ligne for ligne in apres if ligne not in avant]
+    assert sum("SARL Menuiserie Dupont" in ligne for ligne in ajoutees) == 1
+    assert len(ajoutees) <= len(remplis) + 2                                 # rien d'autre n'a bougé
+    paragraphes = [sum(1 for _ in Document(io.BytesIO(o)).element.body.iter(fp._P)) for o in (vierge, r.octets)]
+    assert paragraphes[0] <= paragraphes[1] <= paragraphes[0] + 1            # l'acheteur et l'objet prennent la place d'un blanc
+
+
+@pytest.mark.parametrize("chemin", OFFICIELS.values(), ids=lambda c: c.stem)
+def test_le_modele_ne_nomme_personne(chemin):
+    with zipfile.ZipFile(chemin) as archive:
+        noms = archive.namelist()
+        proprietes = archive.read("docProps/core.xml").decode()
+    assert "Direction des affaires juridiques" in proprietes and "<cp:lastModifiedBy></cp:lastModifiedBy>" in proprietes
+    assert not [n for n in noms if "comments" in n or "vba" in n.lower() or "embeddings" in n]
+
+
+# ── Le marché et les exercices, dans tout DC1 ou DC2 ──────────────────────────
+
+def test_ce_que_l_acheteur_a_ecrit_reste_seul():
+    octets = _word("A - Identification de l’acheteur", CONSIGNE, "Mairie de Belleville", "B - Objet de la consultation", CONSIGNE, "C - Objet de la candidature")
+    r = fp.preremplir(octets, {}, marche=MARCHE)
+    assert r.remplis == ["objet de la consultation"]
+    assert _lire(r.octets) == ["A - Identification de l’acheteur", CONSIGNE, "Mairie de Belleville", "B - Objet de la consultation", CONSIGNE,
+                               "Réfection de la halle", "C - Objet de la candidature"]
+    assert fp.preremplir(octets, {}).octets is octets                        # rien de lu dans le dossier : rien d'écrit
+
+
+def test_le_lot_ne_s_ecrit_que_dans_l_objet_de_la_candidature():
+    acceptee = "La présente offre présentée pour le lot n° …… est acceptée"      # l'acheteur y dit quel lot il attribue
+    r = fp.preremplir(_word(acceptee, "☐ pour le lot n°……. ou les lots n°………… de la procédure", acceptee), {}, marche=MARCHE)
+    assert _lire(r.octets) == [acceptee, "☐ pour le lot n°3 ou les lots n°………… de la procédure", acceptee]
+
+
+@pytest.mark.parametrize("cases, attendu", [
+    (3, ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"]), (4, ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"])])
+def test_les_trois_derniers_exercices_du_plus_ancien_au_plus_recent(cases, attendu):
+    r = fp.preremplir(_word([["", *["Exercice du …… au ……"] * cases], ["Chiffre d’affaires global", *[""] * cases], ["Part du marché", *["%"] * cases]]), SOCIETE)
+    assert r.remplis == ["chiffre d’affaires"]
+    lignes = _lire(r.octets)
+    i = lignes.index("Chiffre d’affaires global")
+    assert lignes[i + 1:i + 4] == attendu and lignes[i + 4] == "Part du marché"
+
+
+def test_un_chiffre_d_affaires_deja_ecrit_ou_inconnu():
+    tableau = [["Chiffre d’affaires global", "", ""]]
+    assert fp.preremplir(_word([["Chiffre d’affaires global", "900 000 €", ""]]), SOCIETE).remplis == []
+    r = fp.preremplir(_word(tableau), {**SOCIETE, "ca": ""})
+    assert (r.remplis, r.a_renseigner) == ([], ["chiffre d’affaires"])
+
+
+# ── La route ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def ao(db_session, test_org):
+    db_session.add(MemoireConfig(organization_id=test_org.id, chiffre_affaires=[{"annee": "2025", "montant": "2,24 M€"}, {"annee": "2024", "montant": "à venir"}]))
+    db_session.add(Project(id="ao-dc", organization_id=test_org.id, name="DCE", maitre_ouvrage="Commune de Belleville",
+                           infos_marche={"objet": "Réfection de la halle"}, selected_lot="lot4", selected_lot_name="Lot 04 — Menuiserie"))
+    db_session.commit()
+    return "/api/projects/ao-dc/formulaires"
+
+
+def test_le_dc1_et_le_dc2_du_ministere_se_telechargent_pour_cet_appel_d_offres(client, ao):
+    assert client.get(f"{ao}/dc1_template/apercu").json()["remplis"][:4] == ["acheteur", "objet de la consultation", "numéro du lot", "raison sociale"]
+    r = client.get(f"{ao}/dc1_template")
+    assert r.status_code == 200 and r.headers["content-disposition"].endswith("DC1.docx")
+    lignes = _lire(r.content)
+    assert "Commune de Belleville" in lignes and any("pour le lot n°04 ou les lots" in ligne for ligne in lignes)
+    assert "2\u00a0240\u00a0000\u00a0€ (2025)" in _lire(client.get(f"{ao}/dc2_template").content)      # « à venir » n'est pas un montant
+
+
+def test_les_autres_modeles_du_ministere_ne_sont_pas_proposes(client, ao, db_session):
+    assert client.get(f"{ao}/dc4_template").status_code == client.get(f"{ao}/dc4_template/apercu").status_code == 404
+    db_session.add(Organization(id="org-voisine", name="Voisine"))
+    db_session.add(Project(id="ao-voisin", organization_id="org-voisine", name="Voisin"))
+    db_session.commit()
+    assert client.get("/api/projects/ao-voisin/formulaires/dc1_template").status_code == 404

@@ -382,6 +382,20 @@ export type ChecklistSourceKind = 'vault' | 'dce_template'
 
 /** Le format demandé pour un tableau de prix (serveur : services/format_des_prix.py). */
 export type FormatDePrix = 'tableur' | 'pdf'
+/** Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur (GET /projects/{id}/formulaires/{pièce}/apercu). */
+export interface FormulairePrerempli {
+  remplis: string[]
+  /** Les champs de « Mon entreprise » à remplir pour en écrire davantage. */
+  a_renseigner: string[]
+}
+
+/** Le total des tableaux de prix déposés : écrit, ou non, dans l'acte d'engagement déposé (GET /checklist, GET /export/detail). */
+export interface MontantOffre {
+  total_ht: number
+  tableaux: string[]
+  ecrit: boolean
+}
+
 export interface FormatDemande {
   /** Demandés, tous. */
   formats: FormatDePrix[]
@@ -425,6 +439,7 @@ export interface ChecklistItem {
   motif?: string | null
   /** Le tableau de prix déposé sur la ligne : ses lignes, son total, ce qui est à relire. */
   tableau?: TableauDePrix | null
+  montant_offre?: MontantOffre | null
   /** Sur la ligne d'un tableau de prix : le format que l'acheteur demande, d'où il se lit, et ce qui reste à joindre. */
   format_demande?: FormatDemande | null
   /** Le cadre de réponse en tableur que Synorix remplit de renvois au mémoire : combien de questions, et celles qui restent. */

@@ -1,0 +1,607 @@
+"""Un formulaire de l'acheteur, l'identité de l'entreprise écrite d'avance : acte d'engagement, DC1, DC2, DC4, fiche contacts, attestation.
+
+Règles pures, sans IA ni base : les octets du Word d'un côté, ce que « Mon entreprise » sait de l'autre. Chaque ligne du formulaire dit
+d'abord de qui elle parle (l'acheteur, le candidat, un cotraitant, un sous-traitant, le comptable), puis ce qu'elle attend ; seule une
+place vide, dans la partie du candidat, reçoit une valeur, et chaque renseignement ne s'écrit qu'une fois. Une ligne qui demande autre
+chose, même d'un mot (« Nom de l'établissement bancaire », « Adresse internet »), reste à l'entreprise.
+
+Jamais écrits : un prix, un compte bancaire, une case à cocher, une date, une signature. Dans une attestation de visite, « Je soussigné »
+est l'agent de l'acheteur : seule la société y est nommée.
+"""
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
+from itertools import islice, takewhile
+from types import MappingProxyType
+from typing import Iterable, Iterator, Mapping, NamedTuple, Optional
+
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+
+from services import cadre_rempli as cr
+from services.word_conforme import enregistrer
+
+_P, _T, _R, _TAB, _TR, _RPR = (qn(f"w:{nom}") for nom in ("p", "t", "r", "tab", "tr", "rPr"))
+_SAUTS = (qn("w:br"), qn("w:cr"))
+_ESPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_LIGNES_MAX = 4000
+
+# Ce qu'une entreprise écrit, et le nom que l'écran lui donne. L'ordre est celui de l'écran.
+LIBELLES = {
+    "acheteur": "acheteur", "objet": "objet de la consultation", "lot": "numéro du lot", "nom": "raison sociale", "forme": "forme juridique", "capital": "capital", "adresse": "adresse", "telephone": "téléphone",
+    "courriel": "courriel", "siret": "SIRET", "rcs": "registre du commerce", "ape": "code APE", "tva": "numéro de TVA",
+    "signataire": "nom du signataire", "qualite": "qualité du signataire", "ca": "chiffre d’affaires",
+}
+_PAR_LE_SIGNATAIRE = frozenset({"signataire", "prenom", "nom_de_famille", "qualite"})
+# Un renseignement de « Mon entreprise », sous le nom de son champ, et ce qu'il permet d'écrire. Le code APE vient du répertoire avec le
+# SIRET, le numéro de TVA se calcule : aucun champ à remplir pour eux.
+_CHAMPS = (
+    ("nom", "nom de l’entreprise", {"nom", "nom_dans_la_phrase"}), ("siret", "SIRET", {"siret", "siren", "rcs", "ape", "tva"}),
+    ("forme", "forme juridique", {"forme"}), ("adresse", "adresse du siège", {"adresse", "cp", "ville", "cp_ville"}),
+    ("signataire", "nom du dirigeant", {"signataire", "prenom", "nom_de_famille"}), ("qualite", "fonction du dirigeant", {"qualite"}),
+    ("courriel", "e-mail", {"courriel"}), ("telephone", "téléphone", {"telephone"}), ("greffe", "ville du greffe", {"rcs", "greffe"}),
+    ("capital", "capital social", {"capital"}), ("ca", "chiffre d’affaires", {"ca"}),
+)
+
+
+class Prerempli(NamedTuple):
+    octets: bytes
+    remplis: list[str]              # ce que Synorix a écrit, dans l'ordre de `LIBELLES`
+    a_renseigner: list[str]         # les champs de « Mon entreprise » à remplir pour en écrire davantage
+
+
+def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False, marche: Mapping[str, str] = MappingProxyType({})) -> Prerempli:
+    """Le formulaire prérempli. `identite` : les clés de `identite_de` ; `marche` : `acheteur`, `objet` et `lot` (son numéro). Lève `cadre_rempli.CadreIllisible` si le Word ne s'ouvre pas."""
+    document = cr._ouvrir(octets)
+    lignes = _au_dessous(list(islice(_lignes(document.element.body), _LIGNES_MAX)))
+    ecrits, demandes = _remplir(lignes, identite, attestation)
+    ca, demande = _chiffre_d_affaires(document.element.body, identite.get("ca", ""))
+    ecrits, demandes = ecrits | ca | _le_marche(document.element.body, marche), demandes | demande
+    a_renseigner = [champ for cle, champ, sert in _CHAMPS if not identite.get(cle) and demandes & sert
+                    and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
+    return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner)
+
+
+def _dire(cles: Iterable[str]) -> list[str]:
+    ranges = {"cp": "adresse", "ville": "adresse", "cp_ville": "adresse", "siren": "siret", "greffe": "rcs", "prenom": "signataire",
+              "nom_de_famille": "signataire", "nom_dans_la_phrase": "nom"}
+    dites = {ranges.get(cle, cle) for cle in cles}
+    return [libelle for cle, libelle in LIBELLES.items() if cle in dites]
+
+
+# ── De qui parle une ligne ────────────────────────────────────────────────────
+
+_AUTRE = re.compile(r"\b(?:acheteur|pouvoir adjudicateur|entite adjudicatrice|maitre d (?:ouvrage|oeuvre)|maitrise d (?:ouvrage|oeuvre)|comptable|"
+                    r"co ?traitants?|co ?contractants?|sous ?traitants?|sous ?traitance|mandataires?|groupements?|membres?|"
+                    r"contractant n? ?0?[2-9]|a contacter|interlocuteurs?|personne publique|personne morale de droit public|organisme|"
+                    r"banque|bancaire|comptes?(?! de la societe| propre)|crediter)\b")
+_CANDIDAT = re.compile(r"\b(?:candidats?|titulaires?|soumissionnaires?|(?<!co )contractants?|entreprise|societe|soussignee?s?|signataire)\b")
+# « Identification du titulaire ou du groupement titulaire », « candidat individuel ou membre du groupement », « 2 - Identification du co-contractant »
+_IDENTITE = re.compile(r"\b(?:identification (?:et engagement )?(?:du|de la|de l|des) (?:co ?contractant|contractant|candidat|titulaire|soumissionnaire|"
+                       r"societe|entreprise|operateur)|(?:candidat|titulaire|soumissionnaire|prestataire) individuel|presentation du candidat|"
+                       r"(?:titulaire|candidat|soumissionnaire) ou (?:du |le |un )?(?:groupement|membre))")
+_PERSONNE = re.compile(r"\b(?:propre compte|nom personnel|(?:operateur|entrepreneur) individuel)\b")
+_SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe|au nom de la societe)\b")
+
+
+# ── Ce qu'elle attend ─────────────────────────────────────────────────────────
+
+# Les mots d'un libellé, du plus précis au plus vague. Tout ce qui reste après eux doit être un mot de liaison : sinon la ligne demande autre chose.
+_DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
+    ("nom+adresse", r"nom et adresse (?:de l entreprise|de la societe|du candidat|du titulaire|du soumissionnaire)"),
+    ("courriel", r"adresses? (?:electroniques?|(?:e )?mails?|courriels?)|courriers? electroniques?|courriels?|e ?mails?|mels?|mails?"),
+    ("telephone", r"telephones?(?: (?:et|ou) (?:de )?(?:telecopies?|fax|portables?|mobiles?))?|tel(?: (?:fixe|portable|mobile))?"),
+    ("cp_ville", r"code postal (?:et |ou )?(?:ville|commune|localite)|cp (?:et )?ville"),
+    ("cp", r"code postal|cp"),
+    ("siret", r"identite d etablissement siret|siret"),
+    ("siren", r"siren"),
+    ("tva", r"tva(?: intra ?communautaire)?|identification intra ?communautaire"),
+    ("ape", r"(?:naf|ape)(?: (?:ou )?(?:ape|naf))?|activites? economiques? principales?"),
+    ("capital", r"capital(?: social)?"),
+    ("rcs", r"registre du commerce(?: et des societes)?|rcs|registre professionnel"),
+    ("forme", r"(?:forme|statut|nature) juridique"),
+    ("adresse", r"domiciliee?(?: e)? a|adresses?(?: postales?)?(?: et (?:du )?siege social)?|siege social|siege"),
+    ("signataire", r"soussignee?s?(?: e)?|noms? (?:et )?prenoms?|prenoms? (?:et )?noms?|represente(?: e|e)? par|signataire|m (?:ou )?mme|"
+                   r"(?:personne )?habilitee? a signer"),
+    ("qualite", r"qualites?|fonctions?"),
+    ("nom", r"raisons? sociales?|denominations?(?: sociales?)?|noms? commerci(?:al|aux)|nom (?:de l entreprise|de la societe|du candidat|"
+            r"du titulaire|du soumissionnaire)"),
+    ("ville", r"ville|commune|localite|bureau distributeur"),
+    ("prenom", r"prenoms?"),
+    ("nom_de_famille", r"noms?"),
+))
+_LIAISON = frozenset("""de du des d la le les l et ou a au aux en n no numero numeros complet complete exact sociale social postale agissant ayant son sa ses
+    pour compte unite etablissement qui executera prestation prestations candidat individuel membre groupement titulaire contractant soumissionnaire
+    entreprise societe operateur economique code principal e s je nous immatricule immatriculee immatriculation inscrit inscrite inscription sur un
+    renseignements civilite engage personne marche legal representant est concernant identite sous""".split())
+_NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:de )?)?(?:l |la |de |m )?(?:entreprise|societe)$")
+_BLOC = re.compile(r"^indiquer le nom commercial et la denomination sociale du (?:candidat|soumissionnaire|titulaire|contractant)\b")
+_SI_DIFFERENTE = re.compile(r"\bsi (?:elle est |il est )?differente?\b")
+
+
+def _demandees(libelle: str) -> tuple[str, ...]:
+    """Ce qu'un libellé attend : « Nom commercial et dénomination sociale » dit la raison sociale. Vide : autre chose que l'identité."""
+    libelle = re.split(r",? à défaut\b", libelle)[0]
+    dehors = cr.cle_de(re.sub(r"\([^)]*\)?|\[[^\]]*\]?", " ", libelle))
+    dedans = cr.cle_de(" ".join(re.findall(r"\(([^)]*)", libelle)))
+    if not dehors or len(dehors) > 260 or _PERSONNE.search(dehors) or _SI_DIFFERENTE.search(dedans) and "siege" in dehors and "postale" not in dehors:
+        return ()
+    if _AUTRE.search(re.sub(r"(?:candidat|titulaire) individuel ou (?:du )?membre du groupement", " ", dehors)):
+        return ()
+    dehors = re.sub(r"^(?:\d+|[a-z]\d?) (?=\w{2})(?!mme|ou )", "", dehors)               # « C1 - », « 2. »
+    if re.search(r"\bengage la societe$|\bau nom et pour le compte de(?: la societe| l entreprise)?$", dehors):
+        return ("nom_dans_la_phrase",)
+    if _NOMMEE.match(dehors):
+        return ("nom",)
+    if re.search(r"\b(?:rcs|commerce|societes) (?:de|a)$", dehors):
+        return ("greffe",)
+    if re.search(r"^(?:et )?(?:immatriculee? )?sous le (?:n|no|numero)$", dehors):
+        return ("siren",)
+    cles, reste = _lire(dehors)
+    if not cles and dedans:
+        cles, reste = _lire(dedans)[0], reste
+    if not cles or any(mot not in _LIAISON and not mot.isdigit() for mot in reste.split()):
+        return ()
+    if "nom" in cles or "signataire" in cles:
+        cles = [c for c in cles if c not in ("nom_de_famille", "prenom")]
+    if "nom" in cles and "signataire" not in cles:
+        cles = [c for c in cles if c != "qualite"]
+    return tuple(cles)
+
+
+def _lire(libelle: str) -> tuple[list[str], str]:
+    trouvees = []
+    for cle, motif in _DEMANDES:
+        if (m := motif.search(libelle)):
+            trouvees.extend((m.start(), c) for c in cle.split("+"))
+            libelle = motif.sub(lambda m: " " * len(m.group(0)), libelle)
+    return [cle for _ou, cle in sorted(trouvees, key=lambda t: t[0])], libelle
+
+
+# ── Les places d'un formulaire ────────────────────────────────────────────────
+
+# Une place à remplir : des points, des tirets, « […] », les blancs d'un champ de formulaire, une tabulation.
+_PLACE = re.compile(r"(?:[ \xa0]*(?:\[[\s.…]*\]|[.…_‥·⋅]{3,}|…|_{2,}|[\u2002\u2003]{2,}|[ \xa0]{6,}|\t))+")
+_POINTS = re.compile(r"\[[\s.…]*\]|[.…_‥·⋅]{3,}+(?:\s*+[.…_‥·⋅]{3,}+)*+|…+|_{2,}|[\u2002\u2003]{2,}|[ \xa0]{6,}")
+_INVITE = re.compile(r"^\s*(?:cliquez|appuyez)\b[^\n]{0,60}\btexte\.?\s*$", re.I)
+_OCCUPEE = tuple(qn(f"w:{nom}") for nom in ("drawing", "pict", "object", "sym", "checkBox"))
+_SUR_LA_BASE = re.compile(r"(?i)\bengage la soci[ée]t[ée](?: *:)?(\s*)(?=sur la base)")
+
+
+@dataclass
+class _Champ:
+    cles: tuple[str, ...]
+    paragraphe: object
+    debut: int = 0
+    fin: int = 0                    # les signes que la valeur remplace
+    bloc: bool = False              # la valeur va sous le paragraphe, sur ses propres lignes
+    precis: bool = True             # une vraie place (des points, une case), pas une simple fin de ligne
+    suite: str = ""                 # ce que l'acheteur écrit juste après
+    signature: bool = False         # la case du signataire, dans le tableau des signatures
+
+
+@dataclass
+class _Ligne:
+    cle: str
+    champs: list[_Champ] = field(default_factory=list)
+    points: Optional[tuple] = None          # (paragraphe, début, fin) d'une ligne qui n'est qu'une place
+
+
+def _lignes(corps) -> Iterator[_Ligne]:
+    for el in cr._corps(corps):
+        if el.tag == _P:
+            yield from _du_paragraphe(el)
+        else:
+            for tr in el.iter(_TR):
+                if tr.getparent() is el:
+                    yield from _de_la_rangee(tr)
+
+
+def _au_dessous(lignes: list[_Ligne]) -> list[_Ligne]:
+    """« Nom et adresse de l'entreprise : », et les points à la ligne suivante : la valeur va sur les points."""
+    for ligne, suivante in zip(lignes, lignes[1:]):
+        if ligne.champs and not ligne.champs[-1].precis and suivante.points is not None and not suivante.champs:
+            p, debut, fin = suivante.points
+            ligne.champs[-1] = replace(ligne.champs[-1], paragraphe=p, debut=debut, fin=fin, precis=True, suite="")
+    return lignes
+
+
+def _de_la_rangee(tr) -> Iterator[_Ligne]:
+    """« Adresse | …… » : la case vide attend ce que dit la précédente. Une rangée où deux intitulés se suivent est un en-tête."""
+    cellules = cr._cellules(tr)
+    vides = [_vide(tc) for tc in cellules]
+    en_tete = any(not a and not b for a, b in zip(vides, vides[1:]))
+    if en_tete:
+        yield from _signature(tr, cellules)
+        return
+    for rang, (tc, vide) in enumerate(zip(cellules, vides)):
+        if vide:
+            continue
+        cases = [_demandees(_ecrit(tc))] if rang + 1 < len(cellules) and vides[rang + 1] else [()]
+        if cases[0]:
+            place = next(cellules[rang + 1].iter(_P))
+            yield _Ligne(cr.cle_de(_ecrit(tc)), [_Champ(cases[0], place, 0, len(_vue(place)[0]))])
+        else:
+            yield from _lignes(tc)
+
+
+def _signature(tr, cellules) -> Iterator[_Ligne]:
+    """« Nom, prénom et qualité du signataire | Lieu et date de signature | Signature » : la case du dessous."""
+    yield _Ligne(cr.cle_de(" ".join(_ecrit(tc) for tc in cellules)))
+    suivante = tr.getnext()
+    dessous = cr._cellules(suivante) if suivante is not None and suivante.tag == _TR else []
+    if len(dessous) != len(cellules) or not _vide(dessous[0]) or "signature" not in cr.cle_de(_ecrit(cellules[-1])):
+        return
+    if (cles := _demandees(_ecrit(cellules[0]))) and set(cles) <= _PAR_LE_SIGNATAIRE:
+        place = next(dessous[0].iter(_P))
+        yield _Ligne("", [_Champ(cles, place, 0, len(_vue(place)[0]), signature=True)])
+
+
+def _ecrit(tc) -> str:
+    return " ".join(_vue(p)[0] for p in tc.iter(_P))
+
+
+def _vide(tc) -> bool:
+    texte = _ecrit(tc)
+    return next(tc.iter(*_OCCUPEE), None) is None and (cr._rien(_PLACE.sub("", texte).replace("\n", "")) or bool(_INVITE.match(texte)))
+
+
+def _du_paragraphe(p) -> Iterator[_Ligne]:
+    texte, _signes = _vue(p)
+    if not texte.strip():
+        return
+    debut = 0
+    for bout in texte.split("\n"):
+        if bout.strip():
+            seuls = _POINTS.fullmatch(bout.strip())
+            depart = debut + len(bout) - len(bout.lstrip())
+            yield _Ligne(cr.cle_de(bout), list(_du_bout(p, bout, debut)), (p, depart, depart + len(bout.strip())) if seuls else None)
+        debut += len(bout) + 1
+
+
+def _du_bout(p, texte: str, decalage: int) -> Iterator[_Champ]:
+    """Les places d'une ligne, chacune avec le libellé qui la précède : « Code postal : ……… Ville : ……… »."""
+    if _BLOC.match(cr.cle_de(texte)):
+        yield _Champ(("nom", "adresse", "courriel", "telephone", "siret"), p, bloc=True)
+        return
+    if m := _SUR_LA_BASE.search(texte):
+        blancs = len(m[1]) > 2                                               # un blanc de chaque côté de la valeur
+        yield _Champ(("nom_dans_la_phrase",), p, decalage + (m.start(1) + 1 if blancs else m.end()), decalage + m.end() - blancs,
+                     precis=blancs, suite="" if blancs else " ")
+        return
+    avant = 0
+    for m in _PLACE.finditer(texte):
+        libelle, points = texte[avant:m.start()], _POINTS.search(m.group(0))
+        avant = m.end()
+        au_bout = not texte[m.end():].strip()
+        if not (points or au_bout or libelle.rstrip().endswith(":")) or not (cles := _demandees(libelle)):
+            continue
+        if points:
+            yield _Champ(cles, p, decalage + m.start() + points.start(), decalage + m.start() + points.end(), suite=texte[m.end():])
+        else:
+            yield _Champ(cles, p, decalage + m.start(), decalage + m.end(), suite=texte[m.end():], precis=False)
+    libelle = texte[avant:].rstrip()
+    if libelle.endswith(":") and (cles := _demandees(libelle)):
+        yield _Champ(cles, p, decalage + avant + len(libelle), decalage + len(texte), precis=False)
+
+
+# ── Remplir ───────────────────────────────────────────────────────────────────
+
+def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bool) -> tuple[set[str], set[str]]:
+    """(les clés écrites, celles que le formulaire demande)."""
+    fermees = _a_l_autre_statut(lignes, identite.get("personne_physique"))
+    ecrits: set[str] = set()
+    demandes: set[str] = set()
+    ecritures: list[tuple[_Champ, list[tuple[str, str]]]] = []
+    candidat = clos = signe = False
+    for i, ligne in enumerate(lignes):
+        champs = [c for c in ligne.champs if not (attestation and set(c.cles) & _PAR_LE_SIGNATAIRE)]
+        if not champs:
+            if _IDENTITE.search(ligne.cle):
+                candidat = True
+            elif _AUTRE.search(ligne.cle):
+                clos, candidat = clos or candidat and len(ecrits - _PAR_LE_SIGNATAIRE) > 2, False
+            elif _CANDIDAT.search(ligne.cle):
+                candidat = True
+            continue
+        if i in fermees:
+            demandes |= {"forme"} if identite.get("personne_physique") is None else set()     # sans elle, on ne sait pas quelles lignes sont les siennes
+            continue
+        for champ in champs:
+            cles = _precisees(champ, lignes, i)
+            if set(cles) & {"nom", "nom_dans_la_phrase"} or "signataire" in cles and _CANDIDAT.search(ligne.cle):
+                candidat = candidat or not clos and not _AUTRE.search(ligne.cle)
+            ouvert = not clos or "registre professionnel" in ligne.cle      # la rubrique E1 du DC2, après ses cas particuliers
+            if not candidat or not cles or (signe if champ.signature else not ouvert or set(cles) <= ecrits):
+                continue
+            signe = signe or champ.signature
+            if set(cles) <= {"qualite"} and "signataire" not in ecrits and identite.get("signataire"):
+                continue
+            if champ.bloc and any(not c.bloc and set(c.cles) & {"nom", "adresse"} for l in lignes[i + 1:i + 4] for c in l.champs):
+                continue
+            demandes |= set(cles)
+            valeurs = [(cle, valeur) for cle in cles if (valeur := _valeur(cle, champ, lignes, i, identite))]
+            if valeurs:
+                ecritures.append((champ, valeurs))
+                ecrits |= {cle for cle, _valeur_ecrite in valeurs}
+                if "prenom" in ecrits or "nom_de_famille" in ecrits:
+                    ecrits.add("signataire")
+    for champ, valeurs in reversed(ecritures):                               # de la fin au début : une valeur ne décale pas les places qui la précèdent
+        _ecrire(champ, valeurs)
+    return ecrits, demandes
+
+
+# « A - Identification de l'acheteur », « B - Objet de la consultation » : les deux premières rubriques des DC1 et DC2 du ministère. Leur
+# contenu se recopie de l'avis ; l'acheteur qui les a remplies n'y revoit que son texte.
+_RUBRIQUE = re.compile(r"^\s*[A-Z]\d?\s*[-–—.]\s*\S")
+_RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du pouvoir adjudicateur)\b")), ("objet", re.compile(r"^b objet de la consultation\b")))
+_LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)")       # du DC1 ; ailleurs, l'acheteur y dit quel lot il attribue
+
+
+def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
+    ecrits = set()
+    paragraphes = [(p, _vue(p)[0]) for p in islice(corps.iter(_P), _LIGNES_MAX)]
+    for i, (p, texte) in enumerate(paragraphes):
+        cle = cr.cle_de(texte)
+        for quoi, titre in _RUBRIQUES:
+            if marche.get(quoi) and quoi not in ecrits and titre.match(cle):
+                dessous = list(takewhile(lambda vu: not _RUBRIQUE.match(vu[1]), paragraphes[i + 1:i + 12]))
+                consignes = [p for p, t in dessous if re.fullmatch(r"\s*[(\[].*[)\]]\.?\s*", t, re.S)]
+                if consignes and all(cr._rien(t) or p in consignes for p, t in dessous):
+                    _dessous(consignes[-1], [marche[quoi]])
+                    ecrits.add(quoi)
+        if marche.get("lot") and "lot" not in ecrits and (m := _LE_LOT.search(texte)) and (points := _POINTS.match(texte, m.end())):
+            _poser(_Champ(("lot",), p, points.start(), points.end()), marche["lot"])
+            ecrits.add("lot")
+    return ecrits
+
+
+def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:
+    """« Chiffre d'affaires global | … | … | … » (DC2, F1), une case par exercice : le montant et son année, du plus ancien au plus récent."""
+    for tr in islice(corps.iter(_TR), _LIGNES_MAX):
+        libelle, *cases = cr._cellules(tr) or [None]
+        if not cases or not cr.cle_de(_ecrit(libelle)).startswith("chiffre d affaires global") or not all(map(_vide, cases)):
+            continue
+        for tc, montant in zip(cases, filter(None, exercices.split("\n"))):
+            place = next(tc.iter(_P))
+            _poser(_Champ(("ca",), place, 0, len(_vue(place)[0])), montant)
+        return {"ca"} if exercices else set(), {"ca"}
+    return set(), set()
+
+
+def _a_l_autre_statut(lignes: list[_Ligne], personne: Optional[str]) -> set[int]:
+    """« ☐ m'engage pour mon propre compte : … ☐ engage la société : … », chacun ses lignes : celles de l'autre statut restent vides."""
+    propre = next((i for i, l in enumerate(lignes) if _PERSONNE.search(l.cle)), None)
+    societe = next((i for i, l in enumerate(lignes) if _SOCIETE.search(l.cle)), None)
+    if propre is None or societe is None:
+        return set()
+    phrase = {i for i, l in enumerate(lignes) if personne and any(c.cles == ("nom_dans_la_phrase",) for c in l.champs)}
+    signataires = [next((i - k for k in (1, 2) if i >= k and any("signataire" in c.cles for c in lignes[i - k].champs)), i) for i in (propre, societe)]
+    if signataires[0] != propre and signataires[1] != societe and signataires[0] != signataires[1]:
+        propre, societe = signataires                                        # chaque statut a son « Je soussigné »
+    premier, second = sorted((propre, societe))
+    entre = range(premier if lignes[premier].champs else premier + 1, second)
+    if not any(lignes[i].champs for i in entre):
+        return phrase                                                        # les deux cases, puis les mêmes lignes pour tous
+    if personne is None:
+        return set(range(premier, len(lignes)))
+    return phrase if (premier == propre) == bool(personne) else phrase | set(range(premier, second))
+
+
+def _precisees(champ: _Champ, lignes: list[_Ligne], i: int) -> tuple[str, ...]:
+    """« Nom : » seul est celui de la personne quand son prénom ou sa qualité suit, celui de la société quand c'est une adresse. « Nom du
+    signataire : », puis « Prénom : » : son nom de famille. « Atteste que l'entreprise : », puis « Nom de l'entreprise : » : la seconde ligne."""
+    if "nom" in champ.cles and not champ.bloc and any("nom" in c.cles for l in lignes[i + 1:i + 4] for c in l.champs):
+        return ()
+    suivantes = [c.cles for l in lignes[i + 1:i + 3] for c in l.champs]
+    if champ.cles != ("nom_de_famille",):
+        return ("nom_de_famille",) if champ.cles == ("signataire",) and ("prenom",) in suivantes[:1] else champ.cles
+    if any("prenom" in cles for cles in suivantes):
+        return champ.cles
+    suite = suivantes[0] if suivantes else ()
+    return ("signataire",) if "qualite" in suite else ("nom",) if set(suite) & {"adresse", "siret", "forme"} else ()
+
+
+def _valeur(cle: str, champ: _Champ, lignes: list[_Ligne], i: int, identite: Mapping[str, str]) -> str:
+    if cle == "nom_dans_la_phrase":
+        return identite.get("nom", "")
+    voisins = {c for l in lignes[max(i - 1, 0):i + 6] for autre in l.champs for c in autre.cles}
+    if cle == "adresse":
+        separee = voisins & {"cp", "cp_ville"} and identite.get("voie")
+        return identite["voie"] if separee else identite.get("adresse", "")
+    if cle == "cp_ville" or cle == "cp" and "ville" not in voisins:          # « Code postal » seul : la ville n'a pas d'autre place
+        return " ".join(x for x in (identite.get("cp"), identite.get("ville")) if x)
+    if cle == "capital" and re.match(r"\s*(?:€|euros?\b)", champ.suite):
+        return identite.get("capital", "").removesuffix(" €")
+    return identite.get(cle, "")
+
+
+def _ecrire(champ: _Champ, valeurs: list[tuple[str, str]]) -> None:
+    if champ.bloc:
+        _dessous(champ.paragraphe, [f"{_EN_TETE[cle]} : {valeur}" if cle in _EN_TETE else valeur for cle, valeur in valeurs])
+    else:
+        _poser(champ, ", ".join(valeur for _cle, valeur in valeurs))
+
+
+_CORPS_MIN = 20                 # dix points, en demi-points
+_EN_TETE = {"courriel": "Adresse électronique", "telephone": "Téléphone", "siret": "SIRET"}
+
+
+def _vue(p) -> tuple[str, list]:
+    """(le texte du paragraphe, pour chaque signe l'élément qui le porte et son rang dedans), sans ce qu'une zone de texte y ajoute."""
+    texte, signes = [], []
+    for el in p.iter(_T, _TAB, *_SAUTS):
+        run = el.getparent()
+        if run.tag != _R or next(run.iterancestors(_P)) is not p:
+            continue
+        ecrit = (el.text or "") if el.tag == _T else "\t" if el.tag == _TAB else "\n"
+        texte.append(ecrit)
+        signes.extend((el, k) for k in range(len(ecrit)))
+    return "".join(texte), signes
+
+
+def _poser(champ: _Champ, valeur: str) -> None:
+    """La valeur à la place des points ; ou à la suite du libellé, au premier taquet s'il n'est pas une ligne de points."""
+    p = champ.paragraphe
+    texte, signes = _vue(p)
+    place = signes[champ.debut:champ.fin]
+    tabulations = [el for el, _k in place if el.tag == _TAB]
+    lettres = [(el, k) for el, k in place if el.tag == _T]
+    if champ.precis and lettres:
+        for tab in tabulations:
+            tab.getparent().remove(tab)
+        premier, rang = lettres[0]
+        for el in dict.fromkeys(el for el, _k in lettres):
+            pris = {k for e, k in lettres if e is el}
+            garde = "".join(c for k, c in enumerate(el.text) if k not in pris)
+            el.text = garde[:rang] + valeur + garde[rang:] if el is premier else garde
+            el.set(_ESPACE, "preserve")
+        _sans_marque(premier.getparent())
+        _sans_invite(p)
+        return
+    avant = signes[champ.debut - 1][0] if champ.debut else None
+    colle = bool(champ.debut) and texte[champ.debut - 1] not in " \xa0\t\n"
+    if tabulations and not _ligne_de_points(p):
+        avant, colle = tabulations[0], False
+        for tab in tabulations[1:]:
+            tab.getparent().remove(tab)
+    _inserer(p, avant, (" " if colle else "") + valeur + (" " if champ.suite == " " else ""), champ.debut - 1)
+
+
+def _inserer(p, avant, valeur: str, rang: int) -> None:
+    """Un run neuf, dans la police de ce qui précède, sans son gras. Au milieu d'un texte, la valeur s'y glisse."""
+    if avant is not None and avant.tag == _T:
+        k = next(k for j, (el, k) in enumerate(_vue(p)[1]) if j == rang)
+        if avant.text[k + 1:].strip():
+            avant.text = avant.text[:k + 1] + valeur + avant.text[k + 1:].lstrip()
+            avant.set(_ESPACE, "preserve")
+            return
+        avant.text = avant.text[:k + 1]
+    run = _run(valeur, avant.getparent().find(_RPR) if avant is not None else p.find(f"{qn('w:pPr')}/{_RPR}"))
+    if avant is None:
+        p.append(run)
+        return
+    porteur = avant.getparent()
+    porteur.addnext(run)
+    suite = list(avant.itersiblings())
+    if any(el.tag in (_T, _TAB, *_SAUTS) for el in suite):                   # ce qui suivait dans le même run passe après la valeur
+        reste = OxmlElement("w:r")
+        if (proprietes := porteur.find(_RPR)) is not None:
+            reste.append(deepcopy(proprietes))
+        reste.extend(suite)
+        run.addnext(reste)
+
+
+def _run(texte: str, proprietes) -> object:
+    run = OxmlElement("w:r")
+    if proprietes is not None:
+        run.append(deepcopy(proprietes))
+        _sans_marque(run, gras=True)
+    t = OxmlElement("w:t")
+    t.set(_ESPACE, "preserve")
+    t.text = texte
+    run.append(t)
+    return run
+
+
+_MARQUES = tuple(qn(f"w:{nom}") for nom in ("rStyle", "i", "iCs", "color", "highlight", "shd", "vanish", "u", "caps", "smallCaps"))
+
+
+def _sans_marque(run, gras: bool = False) -> None:
+    """Le gris, l'italique ou le surligné qui marquent une place à remplir s'en vont avec elle."""
+    proprietes = run.find(_RPR)
+    if proprietes is None:
+        return
+    for el in list(proprietes):
+        if el.tag in _MARQUES or gras and el.tag in (qn("w:b"), qn("w:bCs")):
+            proprietes.remove(el)
+
+
+def _sans_invite(p) -> None:
+    """« Cliquez ici pour entrer du texte » : Word effacerait la valeur au premier clic s'il la prenait encore pour son invite."""
+    for proprietes in (s for sdt in p.iterancestors(qn("w:sdt")) for s in sdt.iterfind(qn("w:sdtPr"))):
+        for el in proprietes.findall(qn("w:showingPlcHdr")):
+            proprietes.remove(el)
+    for sdt in p.iter(qn("w:sdt")):
+        for el in sdt.findall(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}"):
+            el.getparent().remove(el)
+
+
+def _ligne_de_points(p) -> bool:
+    """Ses taquets dessinent eux-mêmes les points : la valeur s'écrit avant."""
+    return any(tab.get(qn("w:leader")) not in (None, "none") for tab in p.iterfind(f"{qn('w:pPr')}/{qn('w:tabs')}/{_TAB}"))
+
+
+def _dessous(p, lignes: list[str]) -> None:
+    """Sous la consigne « [Indiquer le nom commercial…] », les renseignements à raison d'un par ligne, à la place du blanc qui la suit."""
+    neuf = OxmlElement("w:p")
+    if (proprietes := p.find(qn("w:pPr"))) is not None:
+        neuf.append(deepcopy(proprietes))
+        for el in [el for el in neuf[0] if el.tag in (qn("w:numPr"), qn("w:sectPr"), qn("w:pStyle"))]:
+            neuf[0].remove(el)
+    else:
+        neuf.append(OxmlElement("w:pPr"))
+    for el in neuf[0].findall(qn("w:jc")):
+        neuf[0].remove(el)
+    for retrait in neuf[0].findall(qn("w:ind")):                             # le retrait négatif de la consigne sortirait de la marge
+        for cote in ("hanging", "firstLine"):
+            retrait.attrib.pop(qn(f"w:{cote}"), None)
+    gauche = OxmlElement("w:jc")                                             # justifiée, chaque ligne s'étirerait sur toute la largeur
+    gauche.set(qn("w:val"), "left")
+    neuf[0].append(gauche)
+    modele = next((r.find(_RPR) for r in p.iter(_R) if r.find(_RPR) is not None), None)
+    for rang, ligne in enumerate(lignes):
+        run = _run(ligne, modele)
+        for taille in run.iter(qn("w:sz"), qn("w:szCs")):                    # une consigne est souvent en tout petit
+            taille.set(qn("w:val"), str(max(int(float(taille.get(qn("w:val"), "0"))), _CORPS_MIN)))
+        if rang:
+            run.insert(len(run) - 1, OxmlElement("w:br"))
+        neuf.append(run)
+    p.addnext(neuf)
+    blanc = neuf.getnext()
+    if blanc is not None and blanc.tag == _P and not _vue(blanc)[0] and all(el.tag == _RPR for r in blanc.iter(_R) for el in r) \
+            and next(blanc.iter(qn("w:sectPr"), qn("w:bookmarkStart"), qn("w:bookmarkEnd")), None) is None:
+        blanc.getparent().remove(blanc)
+
+
+# ── L'identité de l'entreprise ────────────────────────────────────────────────
+
+_ADRESSE = re.compile(r"(?s)^(?P<voie>.+?)[\s,;–-]+(?P<cp>\d{5})\s+(?P<ville>[^\d,\n][^,\n]*?)(?:[\s,]+france)?\s*$", re.I)
+_ENTREPRENEUR = re.compile(r"\b(?:entrepreneur individuel|entreprise individuelle|ei|eirl|micro entreprise|auto entrepreneur|artisan commercant|artisan|"
+                           r"personne physique)\b")
+
+
+def identite_de(*, nom: str, siret: str = "", adresse: str = "", forme: str = "", capital: Optional[int] = None, greffe: str = "", ape: str = "",
+                courriel: str = "", telephone: str = "", dirigeant: str = "", fonction: str = "",
+                chiffre_affaires: Iterable[tuple[str, str]] = ()) -> dict[str, str]:
+    """Ce que l'entreprise écrit dans un formulaire, à partir de « Mon entreprise ». Une clé vide est un renseignement à donner."""
+    chiffres = re.sub(r"\D", "", siret)
+    siren = f"{chiffres[:3]} {chiffres[3:6]} {chiffres[6:9]}" if len(chiffres) == 14 else ""
+    adresse = " ".join(adresse.split())[:400]
+    decoupee = _ADRESSE.match(adresse)
+    prenom, famille = _separer(dirigeant)
+    statut = cr.cle_de(forme)
+    personne = bool(_ENTREPRENEUR.search(statut))
+    # le numéro de TVA d'une société française se calcule sur son SIREN ; un entrepreneur individuel peut ne pas en avoir
+    tva = f"FR{(12 + 3 * (int(chiffres[:9]) % 97)) % 97:02d} {siren}" if siren and statut and not personne else ""
+    return {
+        "nom": nom.strip(), "forme": forme.strip(), "adresse": adresse, "courriel": courriel.strip(), "telephone": telephone.strip(),
+        "siret": f"{siren} {chiffres[9:]}" if siren else "", "siren": siren, "ape": ape.strip(), "tva": tva,
+        "rcs": f"RCS {greffe.strip()} {siren}".strip() if greffe.strip() and siren else "", "greffe": greffe.strip(),
+        "capital": f"{capital:,} €".replace(",", " ") if capital else "",
+        **({"voie": decoupee["voie"].strip(" ,"), "cp": decoupee["cp"], "ville": decoupee["ville"].strip()} if decoupee else {}),
+        "signataire": " ".join(dirigeant.split()), "qualite": fonction.strip(), "prenom": prenom, "nom_de_famille": famille,
+        "ca": "\n".join(f"{montant} ({annee})" for annee, montant in sorted(chiffre_affaires)[-3:]),
+        **({"personne_physique": "oui" if personne else ""} if statut else {}),
+    }
+
+
+def _separer(nom_complet: str) -> tuple[str, str]:
+    """(prénom, nom) : « Jean DUPONT », « DUPONT Jean », « Jean Dupont ». Deux chaînes vides dès qu'on hésite."""
+    mots = nom_complet.split()
+    grands = [m for m in mots if len(m) > 1 and m.isupper()]
+    if grands and len(grands) < len(mots) and (mots[:len(grands)] == grands or mots[-len(grands):] == grands):
+        return " ".join(m for m in mots if m not in grands), " ".join(grands)
+    return (mots[0], mots[1]) if len(mots) == 2 and not grands else ("", "")

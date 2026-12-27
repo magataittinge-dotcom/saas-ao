@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from models.checklist_item import ChecklistItem
 from models.project import PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, ProjectDocument
-from services import dpgf_checker, extraction_processus
+from services import dpgf_checker, extraction_processus, montant_offre
 from services.cahiers_acheteur import CAHIER
 from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
 from services.checklist_typology import AJOUTEES
@@ -34,9 +34,9 @@ def type_de(ligne: ChecklistItem) -> str:
     return ligne.document_type_required if ligne.document_type_required in PROJECT_DOC_TYPES else "autre"
 
 
-def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[str]) -> Optional[dict]:
+def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[str], trame: str = "") -> Optional[dict]:
     """Ce que la lecture du fichier relève ; None : rien à dire. Le texte lu n'est jamais conservé. Longue (jusqu'à trente
-    pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même."""
+    pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même. `trame` : le texte du modèle vierge."""
     releve: dict = {}
     if type_ not in (CAHIER, *AJOUTEES.values()) and chemin.suffix.lower() in (".pdf", *EXTENSIONS_TEXTE):      # l'un ne nomme que l'acheteur, l'autre est ce qu'on veut
         try:
@@ -45,6 +45,8 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
             logger.warning("Lecture d'un formulaire rempli impossible : %s", cause(exc))
             texte = None
         releve["motif"] = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
+        if type_ == montant_offre.ACTE:
+            releve["montants"] = montant_offre.lire(texte, trame)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
         tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin, _ATTENTE_S)
         if tableau["nb_lignes_remplies"]:       # des prix y sont écrits ; un bordereau Word n'a souvent aucune case où se nommer
