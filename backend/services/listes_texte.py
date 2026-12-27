@@ -255,7 +255,7 @@ class Texte:
         """La ligne figure ailleurs, à ses chiffres près : « Commune de X – page 3 »."""
         if self._comptes is None:
             self._comptes = Counter(self._cle(x) for x in self.brut.split("\n") if len(x) < 200)
-        return self._comptes[self._cle(ligne.brut)] > 1
+        return len(ligne.brut) < 200 and self._comptes[self._cle(ligne.brut)] > 1
 
     @staticmethod
     def _cle(ligne: str) -> str:
@@ -425,6 +425,8 @@ def lire_liste(t: Texte, lignes: list[Ligne], parent: Iterable[Repere] = (), lar
             profondeur = niveaux.placer(ligne.reperes)
         if profondeur == 0 and not cadre and rubriques and en_capitales(ligne.reste) and not en_capitales(rubriques[0].titre):
             break                                              # « 5. JUGEMENT DES OFFRES » après « 4. Planning »
+        if profondeur == 0 and rubriques and rubriques[0].titre[:1].islower() and ligne.reste[:1].isupper() and _reprend(parent, ligne.reperes):
+            break                                              # « - Les fiches techniques » après « - la méthodologie ; - le planning »
         if profondeur is not None:
             ecrit = niveaux.ouverts[profondeur].ecrit
             del numeros[profondeur:]
@@ -436,7 +438,11 @@ def lire_liste(t: Texte, lignes: list[Ligne], parent: Iterable[Repere] = (), lar
         if not rubriques:
             if cadre:
                 continue
-            break
+            suite = _apres_la_page(t, lignes, i - 1, niveaux) if pied_de_page(ligne) or t.revient(ligne) else None
+            if suite is None:
+                break
+            i = suite                                          # l'annonce est la dernière ligne de sa page
+            continue
         derniere = rubriques[-1]
         if not derniere.titre:                                 # le repère était seul sur sa ligne
             derniere.titre, derniere.fin, derniere.fin_titre = ligne.brut.strip(), ligne.fin, ligne.fin

@@ -67,6 +67,7 @@ def _gardees(plan):
     # « qualité » de la réponse : la note, pas le contrôle des ouvrages
     ("Qualité et pertinence de la méthodologie", ["partie_c.methodologie"]),
     ("Qualité des moyens matériels", ["partie_c.materiels"]),
+    ("Qualité environnementale des engins et véhicules", ["partie_c.mesures_environnementales", "partie_c.materiels", "partie_a.vehicules"]),
     ("Qualité des ouvrages", ["partie_b.qualite_ouvrages"]),
     ("Qualité et sécurité", ["partie_b.qualite_ouvrages", "partie_b.securite"]),
     ("Historique de l'entreprise", ["partie_a.historique"]),

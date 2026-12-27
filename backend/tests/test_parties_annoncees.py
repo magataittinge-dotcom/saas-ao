@@ -78,6 +78,19 @@ def test_la_liste_des_pieces_de_l_offre_reprend_apres_celle_du_memoire():
     assert _lus(t) == ["Les moyens humains", "La méthodologie"]
 
 
+def test_une_liste_de_tirets_dans_une_liste_de_tirets_apres_un_saut_de_page():
+    """Vu sur un vrai règlement : l'annonce finit sa page, ses éléments ont le même tiret que les pièces de l'offre, qui reprennent ensuite.
+    Rien n'en était lu, et le plan ne suivait pas ce que l'acheteur demande."""
+    pieces = "Contenu de l'offre :\n- L’acte d’engagement ;\n- La DPGF ;\n- Le mémoire technique comprenant à minima les éléments suivants :\n"
+    elements = "- la méthodologie par nature de travaux ;\n- les moyens humains : organigramme, CV ;\n- le planning détaillé ;\n"
+    suite = "- Les fiches techniques des principaux matériaux ;\n- L’attestation de visite signée.\n"
+    attendues = ["La méthodologie par nature de travaux", "Les moyens humains", "Le planning détaillé"]
+    for page in ("", "\n\n11\n", "\n\n\nPage 11 sur 20\n\n"):
+        assert _lus(pieces + page + elements + suite) == attendues, page
+    # une phrase entre l'annonce et des tirets n'est pas un pied de page
+    assert _lus(pieces + "Le candidat peut aussi remettre un dossier plus complet s'il le souhaite.\n" + elements + suite) == []
+
+
 def test_une_abreviation_ne_finit_pas_la_phrase():
     assert _lus("Le mémoire technique, de 10 p. maxi, comprendra :\n- les moyens humains ;\n- le planning.\n") == ["Les moyens humains", "Le planning"]
 
