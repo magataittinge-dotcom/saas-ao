@@ -22,6 +22,7 @@ from models.project import TYPE_AE, TYPE_CADRE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import compter_passages_a_completer, titre_du_marche
+from services.pieces_par_lot import TRAMES, VISITE
 from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
@@ -620,6 +621,9 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     suivis = format_des_prix.tableau_suivi(checklist_items)
 
     def _rang(ligne) -> tuple[int, bool]:
+        # « Article 1.10 — Visite du site » dit de joindre l'attestation, pas son rang dans le pli : elle ferme alors son dossier.
+        if ligne.document_type_required == TRAMES[VISITE] and "visite" in (ligne.source_article or "").lower():
+            return 999_998, False
         place = suivis.get(ligne.id, ligne).rc_position
         return place if place is not None else 999_999, ligne.id in suivis
 
