@@ -502,6 +502,17 @@ def test_le_word_remis_a_les_dessins_que_le_compte_annonce(client, ao, db_sessio
     assert _longueur(client)["dessins_retires"] == ["le dessin des matériels"] and b"<pic:pic" not in _corps(word(client))
 
 
+@pytest.mark.parametrize("limite, retires", [(0, ["le dessin des matériels"]), (3, [])])
+def test_un_chapitre_limite_ne_perd_que_ses_dessins(client, ao, db_session, test_org, limite, retires):
+    """Une page pour la méthode n'ôte rien au chapitre des moyens, qui porte le dessin."""
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel="2 échafaudages de pied\nNacelle articulée", vehicules="Fourgon atelier"))
+    texte = TEXTE.replace(BLOCS[limite], f"{BLOCS[limite]} : 1 page maximum")
+    ao("Cadre.docx", cadre(*(f"{b} : 1 page maximum" if n == limite else b for n, b in enumerate(BLOCS))), texte=texte)
+    db_session.get(MemoireTechnique, MID).content_json = memoire_pour(*listes_du_memoire([{"texte": texte, "source": {}, "cadre": True}]))
+    db_session.commit()
+    assert _longueur(client)["dessins_retires"] == retires and (b"<pic:pic" in _corps(word(client))) == (not retires)
+
+
 def _corps(docx: bytes) -> bytes:
     with zipfile.ZipFile(io.BytesIO(docx)) as archive:
         return archive.read("word/document.xml")

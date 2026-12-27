@@ -130,6 +130,15 @@ def test_ses_consignes_prennent_leur_place_et_ses_lignes_vides_une_seule():
     assert vides[0] < vides[1] == vides[2] == vides[3]
 
 
+def test_l_air_mis_entre_une_reponse_et_le_titre_suivant_se_compte():
+    """Sans ligne vide, l'acheteur colle son titre suivant à la réponse : douze points les séparent, que la page n'a plus."""
+    def prise(air: int) -> float:
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("services.cadre_rempli.AIR", air)
+            return _place(*TITRES)
+    assert prise(0) + 0.01 < prise(12) < prise(24)
+
+
 def test_un_preambule_bref_n_a_pas_de_titre_a_compter():
     soixante, un_de_plus = (_place(*TITRES, contenu=contenu(preambule=" ".join(["un"] * mots))) for mots in (60, 61))
     assert soixante + 0.05 < un_de_plus            # un titre et ses blancs, plus une ligne

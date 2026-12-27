@@ -185,6 +185,7 @@ def test_un_reglement_limite_les_parties_qu_il_annonce_une_par_une(dossier):
     _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages.", ["all"])
     entiere, _ = limites_du_memoire(dossier, project, "lot1", [])
     assert entiere["pages"] == 12 and "chapitres" not in entiere               # une limite pour le tout passe avant
+    assert plan_de_la_redaction(dossier, project, "lot1", [])[1] == entiere
 
 
 def test_le_memoire_demande_a_un_autre_lot_ne_donne_pas_de_partie(dossier):

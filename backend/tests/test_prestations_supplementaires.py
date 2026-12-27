@@ -179,7 +179,7 @@ def test_chaque_variante_exigee_garde_son_lot_et_son_numero():
 
 
 @pytest.mark.parametrize("texte", [
-    "2.3 Variantes exigées\nSans objet.\n", "Le marché ne comporte pas de variantes obligatoires.", "L'acheteur n'exige aucune variante. Le candidat doit chiffrer la base.",
+    "2.3 Variantes exigées\nSans objet.\n", "Variantes exigées dans l'offre : sans objet.", "Le marché ne comporte pas de variantes obligatoires.", "L'acheteur n'exige aucune variante. Le candidat doit chiffrer la base.",
     "Les variantes exigées figurent au cadre de prix.", "Les variantes sont autorisées. Le candidat doit chiffrer la solution de base.",
     "2.3 Variantes obligatoires : néant\nLe candidat doit remettre un mémoire technique.\n"])
 def test_sans_variante_exigee_rien_n_est_dit(texte):

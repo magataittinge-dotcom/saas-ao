@@ -157,9 +157,9 @@ def test_un_sommaire_qui_deborde_de_quelques_lignes_se_resserre():
 @pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
 def test_un_chapitre_dont_l_acheteur_compte_les_pages_ouvre_la_sienne():
     texte = "\n\n".join(" ".join(["chantier"] * 60) for _ in range(2))
-    memoire = contenu(partie_a={"organigramme": texte}, partie_c={"materiels": texte, "methodologie": texte})
+    long, bref = contenu(partie_a={"organigramme": texte}, partie_c={"materiels": texte, "methodologie": texte}), contenu()
 
-    def lues(en_haut) -> tuple:
+    def lues(memoire, en_haut) -> tuple:
         word = build_memoire_docx(memoire, "Marché inventé", "Entreprise inventée", en_haut=en_haut)
         assert [p.paragraph_format.page_break_before for p in docx.Document(io.BytesIO(word)).paragraphs if "exécution" in p.text and p.style.name == "Heading 1"] \
             == [True if METHODE in en_haut else None]
@@ -168,7 +168,7 @@ def test_un_chapitre_dont_l_acheteur_compte_les_pages_ouvre_la_sienne():
         return len(textes), next(n for n, t in enumerate(textes) if n > 1 and "Méthodologie d'exécution" in t)
 
     with ThreadPoolExecutor(3) as fils:
-        assert list(fils.map(lues, ((), (HUMAINS,), (HUMAINS, METHODE)))) == [(4, 2), (4, 2), (4, 3)]
+        assert list(fils.map(lues, (long, long, long, bref, bref), ((), (HUMAINS,), (HUMAINS, METHODE), (), (METHODE,)))) == [(4, 2), (4, 2), (4, 3), (3, 2), (4, 3)]
 
 
 def test_les_pages_d_un_chapitre_limite_comptent_le_preambule_qui_l_ouvre():

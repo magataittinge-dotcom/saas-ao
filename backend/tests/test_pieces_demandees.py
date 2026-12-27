@@ -388,7 +388,7 @@ def test_le_document_de_candidature_de_l_acheteur_passe_avant_les_formulaires_du
     assert [l[3] for l in _lignes(facultatif, dc1) if l[0] == "autre"] == [None]                  # l'un ou l'autre, mais il en faut un
     # exigés à côté du sien, ou un dossier qui n'est pas un formulaire : rien ne change
     exige = _demande("Lettre", _piece("dc1"))
-    assert [l[3] for l in _lignes(propre, exige)] == [None, None]
+    assert [l[1:] for l in _lignes(propre, exige)] == [l for un in (propre, exige) for l in [x[1:] for x in _lignes(un)]]
     dossier = _demande("Le dossier", _piece("autre", "Dossier de candidature"))
     assert not any("à la place" in l[1] for l in _lignes(dossier, dc1, dc2))
 
