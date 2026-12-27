@@ -235,6 +235,13 @@ def test_le_jour_de_la_visite(texte, attendu):
     ("Les visites auront lieu les 28 et 12 février 2027.", "12/02", False),
     ("Les visites auront lieu du 08/02/2027 (inclus) au dimanche 21/02/2027 (inclus).", "08/02 21/02", True),
     ("Les visites auront lieu le samedi 13 ou le dimanche 14 février 2027.", "13/02 14/02", False),
+    # une liste, un jour par ligne, dont une ligne finit par un point
+    ("Ces visites auront lieu les : / > Le mardi 9 février à 9h30, rue du Port, / > Le jeudi 11 février à 14h00, rue du Port. / > Le mardi 16 février à "
+     "14h00, rue du Port. / > Le jeudi 18 février à 9h00. / Les candidats s'inscrivent.", "09/02 11/02 16/02 18/02", False),
+    ("Les visites auront lieu : / - le mardi 9 février 2027. / - le vendredi 12 février 2027 : date limite des questions.", "09/02", False),
+    ("Visite obligatoire le mardi 9 février 2027. Les travaux se préparent. / - le vendredi 12 février 2027.", "09/02", False),
+    ("Visite obligatoire le mardi 9 février 2027. Le vendredi 12 février 2027, l'acheteur est fermé.", "09/02", False),
+    ("Aucune visite n'aura lieu : / - le mardi 9 février 2027. / - le vendredi 12 février 2027.", "", False),
     # un jour sans visite n'en est pas un
     ("Il ne sera pas effectué de visites des lieux du mercredi 10/02/2027 inclus au dimanche / 14/02/2027 inclus. / La visite est obligatoire.", "", False),
     ("Aucune visite ne sera organisée en dehors des 9 et 11 février 2027.", "09/02 11/02", False),
