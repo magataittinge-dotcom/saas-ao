@@ -204,6 +204,73 @@ def test_l_acte_d_engagement_pas_son_annexe_et_dans_word():
     assert _plan(trames[0], type_="acte_engagement", demande=False) == [("lot1", "", "AE annexe 1.docx")]
 
 
+TROIS = ("MSQ DPGF BPU DQE - Lot 1.xlsx", DPGF, ["1"])
+LES_TROIS = "Décomposition du prix global et forfaitaire (DPGF), bordereau des prix unitaires (BPU) et détail quantitatif estimatif (DQE)"
+
+
+@pytest.mark.parametrize("demandes", [("dpgf", "bpu", "dqe"), ("bpu", "dqe"), ()])
+def test_trois_tableaux_dans_un_fichier_n_ont_qu_une_ligne(demandes):
+    """Le même fichier ne se dépose pas trois fois, et rien n'est dit sans trame ; la ligne garde la source de ce qui est demandé."""
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre le {t}", f"le {t}", source_page=n) for n, t in enumerate(demandes, 4)]
+    remise = SimpleNamespace(id="x", file_name=TROIS[0], related_lots=["1"])
+    [ligne] = decliner(lues, {"dpgf": [remise]}, lots=["lot1"], lot_ouvert="lot1", lots_du_rc=["lot1", "lot2"])
+    assert (ligne.canonical_type, ligne.label, ligne.trame_id, ligne.scope) == ("dpgf", LES_TROIS, "x", "lot1")
+    assert (ligne.source_excerpt, ligne.source_page) == ((f"le {demandes[0]}", 4) if demandes else (None, None))
+
+
+def test_un_tableau_donne_aussi_a_part_garde_sa_ligne():
+    remises = {"dpgf": [SimpleNamespace(id="x", file_name=TROIS[0], related_lots=["1"])],
+               "bpu": [SimpleNamespace(id="b", file_name="BPU lot 1.xlsx", related_lots=["1"])]}
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], "", None) for t in ("dpgf", "bpu", "dqe")]
+    lignes = decliner(lues, remises, lots=["lot1", "lot2"], lot_ouvert="lot1", lots_du_rc=["lot1", "lot2"])
+    assert [(l.scope, l.canonical_type, l.trame_id) for l in lignes] == [
+        ("lot1", "dpgf", "x"), ("lot2", "dpgf", None), ("lot1", "bpu", "b"), ("lot2", "bpu", None), ("lot2", "dqe", None)]     # le lot 2 n'a rien reçu
+
+
+def test_dans_le_dossier_entier_la_ligne_reste_tant_qu_un_lot_n_a_pas_son_fichier():
+    remise = SimpleNamespace(id="x", file_name=TROIS[0], related_lots=["1"])
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre le {t}", None) for t in ("dpgf", "bpu", "dqe")]
+    def types(lots_du_rc):
+        return [(l.scope, l.canonical_type) for l in decliner(lues, {"dpgf": [remise]}, lots=[], lot_ouvert=None, lots_du_rc=lots_du_rc)]
+    assert types(["lot1"]) == [("lot1", "dpgf")]
+    assert types(["lot1", "lot2"]) == [("lot1", "dpgf"), (None, "bpu"), (None, "dqe")]
+
+
+def test_la_ligne_du_fichier_porte_la_phrase_qui_demande_un_de_ses_tableaux():
+    """Le règlement cite le BPU et le DQE, pas la DPGF : chaque lot garde sa ligne, avec la phrase qui la demande."""
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre le {t}", None) for t in ("bpu", "dqe")]
+    fichiers = [SimpleNamespace(id=n, file_name=TROIS[0], related_lots=[n]) for n in ("1", "2")]
+    rendues = decliner(lues, {"dpgf": fichiers}, lots=[], lot_ouvert=None, lots_du_rc=["lot1", "lot2"])
+    assert [(l.scope, l.canonical_type, l.trame_id, l.text) for l in rendues] == [(f"lot{n}", "dpgf", n, "Remettre le bpu") for n in ("1", "2")]
+
+
+def test_le_fichier_des_trois_tableaux_part_une_fois(client, ao, test_org):
+    ao.query(ProjectDocument).filter_by(id="DPGF lot 1.xlsx").delete()
+    _trames(ao, TROIS)
+    for type_ in ("bpu", "dqe"):
+        ao.add(ComplianceItem(id=type_, project_id=AO, exigence_text=f"Remettre le {type_.upper()}", source_excerpt=type_, category="offre",
+                              priority="obligatoire", status="non_couvert", lot="_commun", piece={"type": type_, "nom": type_, "quand": "depot", "si": None}))
+    ao.commit()
+    _refaire(ao, test_org)
+    prix = [l for l in _liste(client) if l["document_type_required"] in (DPGF, BPU, "dqe_template")]
+    assert [(l["details"], l["document_type_required"]) for l in prix] == [(LES_TROIS, DPGF)]
+    assert [a for a in _zip(client)[1] if "à déposer" in a] == ["DPGF remplie : à déposer"]
+    _deposer(client, prix[0], "MSQ prix rempli.xlsx")
+    noms, avis = _zip(client)
+    assert noms == ["02_Offre/01_MSQ_prix_rempli.xlsx"] and not [a for a in avis if "à déposer" in a]
+
+
+@pytest.mark.parametrize("priorite, obligation", [("obligatoire", "obligatoire"), ("souhaitée", "facultatif")])
+def test_la_qualification_exigee_d_un_seul_lot_l_est_dans_sa_liste(client, ao, test_org, priorite, obligation):
+    """« Au choix » : une preuve équivalente vaut autant. Exigée, elle n'en est pas moins due."""
+    ao.add(ComplianceItem(id="quali", project_id=AO, exigence_text="Lot 1 : justifier de la qualification Qualibat 2112", source_excerpt="Lot 1 : 2112",
+                          category="candidature", priority=priorite, status="non_couvert", lot="_commun",
+                          piece={"type": "qualification", "nom": "Qualibat 2112", "quand": "depot", "si": "au_choix"}))
+    ao.commit()
+    _refaire(ao, test_org)
+    assert [(l["lot"], l["obligation"]) for l in _liste(client) if "2112" in l["details"]] == [("lot1", obligation)]
+
+
 def test_une_trame_que_le_reglement_ne_cite_pas_est_a_remplir(client, ao, test_org):
     _trames(ao, ("BPU lot 1.xlsx", BPU, ["1"]))
     _refaire(ao, test_org)

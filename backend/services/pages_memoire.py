@@ -11,7 +11,7 @@ blocs est le plus grand des deux, aucun en haut d'une page que le texte a rempli
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import pairwise, zip_longest
@@ -19,8 +19,8 @@ from typing import Any, NamedTuple
 
 from services import memoire_markdown as md
 from services.docx_exporter import (
-    CARTE, HAUTEUR_UTILE_CM, LARGEUR_CARTE_CM, LARGEUR_UTILE_CM, TEXTE_PT, TEXTE_TABLEAU_PT, TITRES, _largeurs_colonnes, _texte_imprime,
-    derouler,
+    BANDEAU_TRAIT_PT, CARTE, HAUTEUR_UTILE_CM, LARGEUR_CARTE_CM, LARGEUR_UTILE_CM, TEXTE_PT, TEXTE_TABLEAU_PT, TITRES, LigneBandeau, _largeurs_colonnes,
+    _texte_imprime, derouler,
 )
 from services.docx_sommaire import NIVEAU_MAX
 from services.visuels.texte import largeur
@@ -241,26 +241,39 @@ def part_de_page(dessin: Any) -> float:
     return 1.0 if any(p.a_part for p in poses) else sum(p.avant + sum(p.rangees) + p.apres for p in poses) / _BAS
 
 
+def _lignes_du_bandeau(lignes: Sequence[LigneBandeau]) -> Iterator[Pave]:
+    """Ce qui remplace la page de garde en tête d'un mémoire très court ; un trait sous la dernière ligne."""
+    for ligne, suivante in md.deux_a_deux(lignes):
+        rangees = [_ligne(ligne.taille)] * lignes_du_texte([md.Segment(ligne.texte)], ligne.taille, _LARGEUR, ligne.gras)
+        rangees[-1] += 0 if suivante else BANDEAU_TRAIT_PT + _FILET
+        yield Pave(rangees, apres=ligne.apres)
+
+
 class Pages(NamedTuple):
-    """Les pages du Word : la garde (une), le sommaire, le corps."""
+    """Les pages du Word : la garde (une, ou rien), le sommaire, le corps."""
     sommaire: int
     corps: int
+    couverture: int = 1
 
     @property
     def total(self) -> int:
-        return 1 + self.sommaire + self.corps
+        return self.couverture + self.sommaire + self.corps
 
     def comptees(self, sans: Iterable[str] = ()) -> int:
         """Celles que l'acheteur compte : sa limite laisse parfois de côté la page de garde ou le sommaire (``limite_pages``, « sans »)."""
-        return self.corps + ("garde" not in sans) + ("sommaire" not in sans) * self.sommaire
+        return self.corps + ("garde" not in sans) * self.couverture + ("sommaire" not in sans) * self.sommaire
 
 
-def pages_du_memoire(contenu: dict[str, Any], *, carte: bool = False, visuels: Iterable[Any] = ()) -> Pages:
-    """``carte`` et ``visuels`` : comme pour ``docx_exporter.build_memoire_docx``."""
+def pages_du_memoire(contenu: dict[str, Any], *, carte: bool = False, visuels: Iterable[Any] = (), sommaire: bool = True,
+                     bandeau: Sequence[LigneBandeau] = ()) -> Pages:
+    """``carte``, ``visuels``, ``sommaire`` : comme pour ``docx_exporter.build_memoire_docx``. ``bandeau`` : celui qui y tient lieu de page
+    de garde."""
     blocs = list(derouler(contenu, carte=carte, visuels=tuple(visuels)))
+    couverture = 0 if bandeau else 1
     if not blocs:
-        return Pages(0, 0)
-    sommaire, corps = Document(), Document()
-    sommaire.ajouter(_lignes_du_sommaire(b for b in blocs if isinstance(b, md.Titre) and b.niveau <= NIVEAU_MAX))
+        return Pages(0, 0, couverture)
+    index, corps = Document(), Document()
+    index.ajouter(_lignes_du_sommaire(b for b in blocs if isinstance(b, md.Titre) and b.niveau <= NIVEAU_MAX))
+    corps.ajouter(_lignes_du_bandeau(bandeau))
     corps.ajouter(paves(blocs))
-    return Pages(sommaire.page, corps.page)
+    return Pages(index.page * sommaire, corps.page, couverture)

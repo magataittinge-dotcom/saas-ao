@@ -11,11 +11,15 @@ from typing import Any, NamedTuple
 
 from docx.enum.section import WD_ORIENT
 from docx.shared import Cm, Pt
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
 
+from models.checklist_item import ChecklistItem
 from services import docx_exporter as exporteur
 from services import memoire_markdown as md
 from services.docx_exporter import _add_footer_page_numbers, _blocs_du_texte
 from services.marque_ia import marquer_word
+from services.pieces_demandees import ATTRIBUTION
 from services.sans_accents import sans_accents
 from services.structure_memoire import texte_utile
 from services.texte_libre import abreger, sans_controles
@@ -37,6 +41,15 @@ _PIECE = re.compile(r"\b(?:planning|calendrier|gantt)", re.I)
 class Planning(NamedTuple):
     phases: list[dict[str, Any]]            # celles que `visuels/gantt.py` dessine
     tableaux: list[md.Bloc]                 # avec leurs intertitres
+
+
+def demande(db: Session, project_id: str, lot: str | None) -> bool:
+    """Le règlement veut le planning dans son propre fichier, avec l'offre : le dossier l'écrira d'après le mémoire (`routers/export.py`)."""
+    lignes = db.query(ChecklistItem.id).filter(ChecklistItem.project_id == project_id, ChecklistItem.document_type_required == "planning",
+                                               or_(ChecklistItem.quand.is_(None), ChecklistItem.quand != ATTRIBUTION))
+    if lot and lot != "all":
+        lignes = lignes.filter(or_(ChecklistItem.lot.is_(None), ChecklistItem.lot == lot))
+    return lignes.first() is not None
 
 
 def nomme_un_planning(*noms: str | None) -> bool:

@@ -467,6 +467,24 @@ def test_un_classeur_de_tous_les_lots_ne_compte_que_les_onglets_remplis(controle
     assert rapport["notes"] == ["Onglets sans aucun prix, non comptés : « Lot 01 », « Lot 06 »"]
 
 
+def test_un_total_laisse_vide_se_dit(controle):
+    """La trame de l'acheteur n'a pas de formule : tous les ouvrages sont chiffrés et « TOTAL HT » reste blanc."""
+    def sans(*numeros):
+        return [[*l[:5], None] if n in numeros else l for n, l in enumerate(FACADE, 1)]
+    rapport = controle(sans(8, 13, 14, 15, 16))
+    assert (rapport["valid"], rapport["warnings"], rapport["total_ht"]) == (False, ["1 total à remplir : ligne 14 (TOTAL HT)"], None)
+    assert controle(sans(8, 13))["warnings"] == controle(sans(15, 16))["warnings"] == []
+    assert "à remplir" not in str(controle([[*l[:4], None, None] if len(l) > 3 and l is not ENTETE else l for l in FACADE])["warnings"])     # rien n'est chiffré
+
+
+def test_le_bordereau_a_cote_du_tableau_ne_s_ajoute_pas_au_total(controle):
+    """« DPGF BPU DQE - Lot 6.xlsx » : le bordereau redonne les prix unitaires pour une quantité de 1, avec son total."""
+    unites = [ENTETE, ["1", "Pierre de taille", "m3", 1, 900, 900], [None, "TOTAL HT", None, None, None, 900]]
+    estimes = [ENTETE, ["1", "Pierre de taille", "m3", 4, 900, 3600], [None, "TOTAL HT", None, None, None, 3600]]
+    assert controle({"CDPGF PIERRE": FACADE, "BPU PIERRE": unites, "DQE PIERRE": estimes})["total_ht"] == 20770 + 3600
+    assert controle({"BPU": unites})["total_ht"] == 900
+
+
 def test_deux_onglets_remplis_se_nomment(controle):
     oubli = _modifie(FACADE, 6, None, None)
     rapport = controle({"Bât. A": FACADE, "Bât. B": oubli})

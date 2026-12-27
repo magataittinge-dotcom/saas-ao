@@ -59,6 +59,7 @@ _SOUS_TOTAL_DE = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b(?: (?:h ?t|hors taxes
 _SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|inclus\w*|compris\w*|offert\w*|gratuit\w*|voir|cf|hors lot|non concerne\w*)\b")
 _NE_PAS_CHIFFRER = re.compile(r"^ne pas (?:chiffrer|remplir|renseigner|completer)\b")
 _A_REMPLIR = re.compile(r"^(?:a (?:completer|remplir|renseigner|chiffrer|preciser|definir)|non chiffre\w*|n ?c)\b")
+_BORDEREAU = re.compile(r"\b(?:bpu|bordereau)\b")          # à côté d'une DPGF ou d'un DQE, ses prix y sont déjà comptés
 _MONNAIE = re.compile(r"€|\b(?:eur|euros?|h ?t|hors taxes?)\b")
 _EN_LETTRES = re.compile(r"\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente"
                          r"|quarante|cinquante|soixante|cents?|mille|millions?|un euro|centimes?)\b")
@@ -98,6 +99,7 @@ class _Onglet:
     a_zero: List[Tuple[int, str]] = field(default_factory=list)
     sans_montant: List[Tuple[int, str]] = field(default_factory=list)
     en_erreur: List[Tuple[int, str]] = field(default_factory=list)
+    total_vide: List[Tuple[int, str]] = field(default_factory=list)     # le dernier total, quand aucun n'est rempli
     totaux_faux: List[str] = field(default_factory=list)
     total: Optional[float] = None
     a_un_total: bool = False                                # une colonne de montants : un total y est attendu (un bordereau n'en a pas)
@@ -337,6 +339,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     en_option: Optional[str] = None                         # le numéro (ou "") du titre d'options sous lequel se trouvent les lignes
     hors_prix: Optional[str] = None                         # le numéro d'une ligne « ne pas chiffrer »
     sous_totaux: Dict[str, float] = {}                      # par chapitre, pour le récapitulatif
+    un_total = False                                        # au moins un total porte un montant
     i += colonnes.hauteur
     if i < len(lignes) and _numerote_les_colonnes(lignes[i]):
         i += 1
@@ -380,6 +383,9 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
                 onglet.en_erreur.append((numero, libelle or "total"))
             if genre.startswith("total") and a_une_unite and any(chiffres):
                 onglet.multiplie = onglet.multiplie or libelle
+            if genre.startswith("total") and colonnes.montants and not any(_nombre(v) for v in mesures):    # pas un total de quantités
+                un_total = un_total or any(v not in (None, "") for v in montants)
+                onglet.total_vide = [(numero, libelle or "total")]
             for j, affiche in additionnes.items():
                 sommes[j].calcul(genre, numero, affiche, option)
             if genre.startswith("total") and len(nombres) == 1 and (chapitre := _SOUS_TOTAL_DE.sub("", rangee.cle).strip()):
@@ -439,6 +445,8 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     totaux = [t for _, t in verdicts]
     if onglet.multiplie:                                    # ses lignes ne s'additionnent pas une à une : aucun total ne se vérifie
         onglet.totaux_faux, totaux = [], []
+    if un_total:
+        onglet.total_vide = []
     if totaux and None not in totaux and (len(totaux) == 1 or abs(totaux[-1] - sum(totaux[:-1])) <= 1.0):
         onglet.total = totaux[-1]                               # plusieurs colonnes : la dernière, si elle additionne les autres
         onglet.hors_options = sommes[max(sommes)].hors_options
@@ -637,7 +645,8 @@ def _remarques(o: _Onglet) -> List[str]:
         (o.sans_prix, "ligne sans prix", "lignes sans prix"),
         (o.a_zero, "ligne à 0 €", "lignes à 0 €"),
         (o.sans_montant, "ligne avec un prix unitaire et sans montant", "lignes avec un prix unitaire et sans montant"),
-        (o.en_erreur, "cellule en erreur de calcul", "cellules en erreur de calcul")) if lignes]
+        (o.en_erreur, "cellule en erreur de calcul", "cellules en erreur de calcul"),
+        (o.total_vide, "total à remplir", "totaux à remplir")) if lignes]
     return dites + o.totaux_faux
 
 
@@ -652,7 +661,7 @@ def _assembler(releves: List[_Onglet], sans_valeur: int) -> dict:
     if sans_valeur:             # jamais recalculé : ses montants et ses totaux ne se lisent pas
         alertes.append(avertissement_formules(sans_valeur))
         for o in comptes:
-            o.sans_montant, o.totaux_faux, o.total = [], [], None
+            o.sans_montant, o.totaux_faux, o.total_vide, o.total = [], [], [], None
     if releves and not remplis:
         alertes.append("Aucun prix dans ce tableau : ce fichier est peut-être la trame de l'acheteur, pas votre version remplie")
     else:
@@ -672,7 +681,8 @@ def _assembler(releves: List[_Onglet], sans_valeur: int) -> dict:
             "Onglet sans aucun prix, non compté", "Onglets sans aucun prix, non comptés")
         notes.append(mots[len(vides) > 1]
                      + " : " + ", ".join(vides[:_NOMMEES]) + ("…" if len(vides) > _NOMMEES else ""))
-    totaux = [o.total for o in remplis if o.a_un_total or o.total is not None]
+    additionnes = [o for o in remplis if o.a_un_total or o.total is not None]
+    totaux = [o.total for o in [o for o in additionnes if not _BORDEREAU.search(norm(o.nom))] or additionnes]
     return _rapport(alertes[:_REMARQUES], notes, total_ht=round(sum(totaux), 2) if totaux and None not in totaux else None,
                     lignes=lignes, vides=sum(len(o.sans_prix) + len(o.a_zero) for o in comptes))
 

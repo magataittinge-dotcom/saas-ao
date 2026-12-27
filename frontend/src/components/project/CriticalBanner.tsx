@@ -25,6 +25,7 @@ export interface CriticalFieldsPayload {
     delai_execution: Field<string>
     validite_offres?: Field<string>
     usage_ia?: ChampUsageIA
+    signature_offre?: Field<'electronique' | 'signee'>
     forme_marche?: ChampFormeMarche
     prestations_supplementaires?: ChampPrestations
   }

@@ -20,7 +20,7 @@ from bisect import bisect_right
 from typing import Optional
 
 from services.listes_texte import FIN_FORTE, Texte, debut_de_phrase, fin_de_phrase, fond, suit
-from services.signature_demandee import extrait_exige_signature
+from services.signature_demandee import demandes_du_pli, extrait_exige_signature
 from services.texte_libre import abreger
 
 _ARTICLE = re.compile(r"^(?:article|art\.?)\s+(\d+(?:[.\-]\d+)*)\b\s*[-–—:.)]*\s*(.*)$", re.IGNORECASE)
@@ -95,6 +95,7 @@ class LecteurRc:
         self._lignes = (texte or "").splitlines()
         self._flux, self._debuts = "", []
         self._ensembles: Optional[list[tuple[str, int, str, list[str]]]] = None
+        self._pli: Optional[list[tuple[str, frozenset[str]]]] = None
         for ligne in self._lignes:
             self._debuts.append(len(self._flux))
             self._flux += _plie(ligne) + " "
@@ -156,6 +157,15 @@ class LecteurRc:
             if any(_dans(article, cite) for cite in cites) or not cites and fin <= lu.start() and (article == sien or _dans(article, sien)):
                 return phrase
         return None
+
+    def signature_du_pli(self, type_: Optional[str] = None) -> Optional[str]:
+        """La phrase qui veut signé tout ce que le candidat remet ; pour un type de pièce, quand elle le vise."""
+        if self._pli is None:
+            texte = self._texte
+            self._pli = [(_sans_coupes(texte.brut[debut:fin_de_phrase(texte, fin - 1)]) if texte.brut[debut].isupper()
+                          else phrase_entiere(texte, debut, fin - 1)[0], vises)
+                         for debut, fin, vises in (demandes_du_pli(texte.plie) if not _NON_EXIGEE.search(texte.plie) else ())]
+        return next((phrase for phrase, vises in self._pli if type_ is None or type_ in vises), None)
 
     def _demandes_d_ensemble(self) -> list[tuple[str, int, str, list[str]]]:
         """[(la phrase, où elle finit, son article, les articles qu'elle cite)]"""

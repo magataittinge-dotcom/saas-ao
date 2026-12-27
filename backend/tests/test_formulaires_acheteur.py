@@ -138,6 +138,24 @@ def test_la_ligne_se_remplit_dans_l_ao_et_part_du_bon_cote(client, ao, test_org)
     assert deposee["completed_project_doc_id"] and deposee["template_project_doc_id"] == "PAE.odt" and deposee["status"] in ("present", "warning")
 
 
+def test_la_declaration_sur_l_honneur_de_l_acheteur_a_sa_ligne(client, ao, test_org):
+    """Le DC1 la contient ; quand l'acheteur joint son modèle, c'est ce fichier-là qu'il attend, même en PDF."""
+    for n, (type_, nom) in enumerate([("dc1", "Lettre de candidature"), ("declaration_honneur", "Déclaration sur l'honneur")]):
+        ao.add(ComplianceItem(id=f"h{n}", project_id=AO, exigence_text=nom, source_excerpt=nom, category="candidature", priority="obligatoire",
+                              status="non_couvert", lot="_commun", piece={"type": type_, "nom": nom, "quand": "depot", "si": None}))
+    ao.commit()
+    generate_checklist_from_db(ao, AO, test_org.id)
+    assert [nom for nom in _liste(client) if "honneur" in nom] == ["Lettre de candidature (DC1), déclaration sur l’honneur comprise"]
+    ao.add(ProjectDocument(id="dsh", project_id=AO, type="autre", file_name="2-Déclaration_sur_l’honneur - Lot 6.pdf", file_url="/uploads/d", related_lots=["all"],
+                           extracted_text=""))
+    ao.commit()
+    generate_checklist_from_db(ao, AO, test_org.id)
+    lignes = _liste(client)
+    [sienne] = [l for nom, l in lignes.items() if "honneur" in nom]
+    assert (sienne["document_type_required"], sienne["template_project_doc_id"], sienne["signature_required"]) == ("declaration_honneur", "dsh", True)
+    assert "Lettre de candidature (DC1)" in lignes
+
+
 def test_un_formulaire_range_apres_coup_prend_sa_ligne(client, ao):
     ao.add(ProjectDocument(id="note", project_id=AO, type="plan", file_name="Note acoustique.docx", file_url="/uploads/n", related_lots=["all"], extracted_text=""))
     ao.commit()

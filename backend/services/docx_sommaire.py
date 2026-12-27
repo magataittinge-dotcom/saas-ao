@@ -177,12 +177,31 @@ def inserer_sommaire(doc: _Document, ancre) -> bool:
     return True
 
 
+def sans_sommaire(doc: _Document, ancre, *, apres_la_garde: bool) -> None:
+    """Le mémoire très court (``limite_pages.presentation``) : ses titres gardent leurs signets, que `docx_to_pdf` relit."""
+    titres = _titres(doc, ancre)
+    for k, (_niveau, _texte_du_titre, para) in enumerate(titres):
+        _poser_signet(para, f"{_SIGNET}{k + 1:03d}", k + 1)
+    if apres_la_garde and titres:
+        titres[0][2].paragraph_format.page_break_before = True
+    ancre.getparent().remove(ancre)
+
+
 # ─── Entre deux conversions ────────────────────────────────────────────────────
+
+def _porte(docx_bytes: bytes, signe: str) -> bool:
+    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
+        return signe.encode() in z.read("word/document.xml")
+
+
+def a_nos_titres(docx_bytes: bytes) -> bool:
+    """La mise en page de Synorix, avec ou sans sommaire ; pas le cadre de l'acheteur."""
+    return _porte(docx_bytes, _SIGNET)
+
 
 def a_un_sommaire(docx_bytes: bytes) -> bool:
     """Celui que `inserer_sommaire` écrit ; pas celui d'un cadre de l'acheteur."""
-    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
-        return _SIGNET.encode() in z.read("word/document.xml")
+    return _porte(docx_bytes, f'w:anchor="{_SIGNET}')
 
 
 class _Titre(NamedTuple):

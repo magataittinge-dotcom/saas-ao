@@ -9,7 +9,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import chain
-from typing import Any
+from typing import Any, NamedTuple
 
 from docx import Document
 from docx.enum.section import WD_ORIENT, WD_SECTION
@@ -21,7 +21,7 @@ from docx.shared import Cm, Pt, RGBColor, Twips
 
 from services import memoire_markdown as md
 from services.accords import MOIS
-from services.docx_sommaire import inserer_sommaire
+from services.docx_sommaire import inserer_sommaire, sans_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
 from services.raison_sociale import raison_sociale_de
@@ -194,8 +194,18 @@ def _effacer_tabulations_du_style(para):
     ts.add_tab_stop(Twips(9360), WD_TAB_ALIGNMENT.CLEAR)
 
 
-def _add_footer_page_numbers(section):
-    footer = section.footer
+def _souligner(p, espace: int = 4) -> None:
+    """Un trait fin sous le paragraphe."""
+    bordure = OxmlElement("w:pBdr")
+    bas = OxmlElement("w:bottom")
+    for cle, val in (("w:val", "single"), ("w:sz", "4"), ("w:space", str(espace)), ("w:color", "D1D5DB")):
+        bas.set(qn(cle), val)
+    bordure.append(bas)
+    p._p.get_or_add_pPr().append(bordure)
+
+
+def _add_footer_page_numbers(section, premiere: bool = False):
+    footer = section.first_page_footer if premiere else section.footer
     footer.is_linked_to_previous = False
     para = footer.paragraphs[0]
     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -317,13 +327,7 @@ def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
     hp.alignment = WD_ALIGN_PARAGRAPH.LEFT
     _effacer_tabulations_du_style(hp)
     hp.paragraph_format.tab_stops.add_tab_stop(Cm(LARGEUR_UTILE_CM), WD_TAB_ALIGNMENT.RIGHT)
-    ppr = hp._p.get_or_add_pPr()
-    bordure = OxmlElement("w:pBdr")
-    bas = OxmlElement("w:bottom")
-    for cle, val in (("w:val", "single"), ("w:sz", "4"), ("w:space", "4"), ("w:color", "D1D5DB")):
-        bas.set(qn(cle), val)
-    bordure.append(bas)
-    ppr.append(bordure)
+    _souligner(hp)
     place = LARGEUR_UTILE_CM * 72 / 2.54
     marche, entreprise = (couper(texte, ENTETE_PT, place, lignes_max=1)[0] for texte in (titre_entete, org_name))
     a_la_ligne = "\n" if marche and largeur_ecrite(marche, ENTETE_PT) + largeur_ecrite(entreprise, ENTETE_PT) > place - 12 else ""
@@ -473,6 +477,39 @@ def _cover_page(
 
     # Pas de saut de page ici : le sommaire (ou, à défaut, le premier titre)
     # démarre sa page par `page_break_before`, sans paragraphe vide en tête.
+
+
+class LigneBandeau(NamedTuple):
+    texte: str
+    taille: float
+    couleur: RGBColor
+    gras: bool = False
+    apres: float = 1.0
+
+
+BANDEAU_TRAIT_PT = 3          # de sa dernière ligne à son trait
+
+
+def bandeau(project_name: str, org_name: str, *, lot_name: str | None = None, maitre_ouvrage: str | None = None, org_address: str | None = None,
+            org_siret: str | None = None, objet_marche: str | None = None) -> list[LigneBandeau]:
+    """Ce que dirait la page de garde, en tête de la première page : un mémoire de trois pages n'en laisse pas une à son titre.
+    `pages_memoire` en compte les lignes."""
+    titre = titre_du_marche(objet_marche, lot_name, project_name)
+    de_l_acheteur = f" · Maître d'ouvrage : {maitre_ouvrage}" if maitre_ouvrage else ""
+    qui = [org_name or passage_a_completer("raison sociale", "Page de garde"), org_address, org_siret and f"SIRET\u00a0{org_siret}", _date_fr(_aujourdhui())]
+    lignes = [LigneBandeau(f"Mémoire technique{de_l_acheteur}", 9.5, _GREY_META), LigneBandeau(titre, 14 if len(titre) <= 160 else 11.5, _ENCRE, True)]
+    if lot_name:
+        lignes.append(LigneBandeau(lot_name, 11, _ENCRE_2))
+    return [*lignes, LigneBandeau(" · ".join(filter(None, qui)), 9.5, _GREY_META, apres=6)]
+
+
+def _poser_bandeau(doc: Document, lignes: list[LigneBandeau]) -> None:
+    for ligne in lignes:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_after = Pt(ligne.apres)
+        _ajouter_segments(p, [md.Segment(ligne.texte)], taille=ligne.taille, couleur=ligne.couleur, gras=ligne.gras)
+    _souligner(p, espace=BANDEAU_TRAIT_PT)
+    _add_footer_page_numbers(doc.sections[0], premiere=True)      # la première page porte du texte : elle se numérote comme les autres
 
 
 def _tenir_sur_une_page(doc: Document):
@@ -896,10 +933,13 @@ def build_memoire_docx(
     org_address: str | None = None,
     org_siret: str | None = None,
     objet_marche: str | None = None,
+    garde: bool = True,
+    sommaire: bool = True,
 ) -> bytes:
     """Retourne les bytes du .docx prêt à être streamé en réponse HTTP.
     `objet_marche` : l'objet lu dans le DCE ; il titre la page de garde, l'en-tête et les propriétés
-    (sinon `project_name`, le nom de l'AO dans l'outil)."""
+    (sinon `project_name`, le nom de l'AO dans l'outil).
+    `garde=False` : un bandeau à la place de la page de garde (`limite_pages.presentation`)."""
     # Un seul signe interdit, où qu'il soit, et le Word entier échouerait : ici, une fois pour tous les textes.
     content_json = sans_controles(content_json)
     project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche = (
@@ -908,16 +948,22 @@ def build_memoire_docx(
     doc = _setup_doc(org_name, titre)
     poser_proprietes(doc, titre, lot_name, org_name)
     marquer_word(doc)
-    _cover_page(
-        doc, titre, org_name,
-        logo_image=logo_image, lot_name=lot_name, maitre_ouvrage=maitre_ouvrage,
-        org_address=org_address, org_siret=org_siret,
-    )
+    if garde:
+        _cover_page(
+            doc, titre, org_name,
+            logo_image=logo_image, lot_name=lot_name, maitre_ouvrage=maitre_ouvrage,
+            org_address=org_address, org_siret=org_siret,
+        )
+    else:
+        _poser_bandeau(doc, bandeau(project_name, org_name, lot_name=lot_name, maitre_ouvrage=maitre_ouvrage, org_address=org_address,
+                                    org_siret=org_siret, objet_marche=objet_marche))
 
-    ancre_sommaire = doc.add_paragraph()   # le sommaire prendra cette place, une fois les titres écrits
-
+    ancre = doc.add_paragraph()._p         # le sommaire prendra cette place, une fois les titres écrits
     poser(doc, derouler(content_json, carte=bool(map_image), visuels=visuels or ()), map_image=map_image, map_caption=map_caption)
-    inserer_sommaire(doc, ancre_sommaire._p)
+    if sommaire:
+        inserer_sommaire(doc, ancre)
+    else:
+        sans_sommaire(doc, ancre, apres_la_garde=garde)
     return enregistrer(doc)
 
 

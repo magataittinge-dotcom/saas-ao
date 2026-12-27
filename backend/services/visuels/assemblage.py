@@ -26,6 +26,15 @@ HOTES = {
 }
 
 
+# Ce que ces dessins disent déjà, et ce qu'il reste au texte à dire : l'IA le sait avant d'écrire (``memoire_appels``).
+DEJA_DIT = {
+    "références": ("un tableau donne pour chaque référence l'opération, le lieu, le maître d'ouvrage, l'année et le montant",
+                   "nomme-la et dis ce qu'elle prouve pour CE chantier"),
+    "moyens matériels": ("une liste donne chaque matériel et sa quantité", "dis à quoi sert ici chacun de ceux qui comptent"),
+    "gantt": ("un planning à barres montre les phases, semaine par semaine", "dis ce qui fait tenir le délai"),
+}
+
+
 def _hote(nom: str, gardees: set[str], sinon: tuple[str, ...] = ()) -> str | None:
     """La section qui porte ce visuel. ``gardees`` : celles du mémoire."""
     return next((h for h in HOTES.get(nom, sinon) if h in gardees), None)
@@ -54,8 +63,9 @@ def _dessine(visuel: Visuel) -> bool:
 
 def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, team_members=None,
                        references=None, profile_overrides: dict | None = None,
-                       content_json: dict | None = None, *, images: bool = True) -> list[Visuel]:
-    """``images=False`` : sans leurs PNG de repli, longs à calculer ; assez pour compter les pages (``pages_memoire``)."""
+                       content_json: dict | None = None, *, images: bool = True, debout: bool = False) -> list[Visuel]:
+    """``images=False`` : sans leurs PNG de repli, longs à calculer ; assez pour compter les pages (``pages_memoire``).
+    ``debout`` : le planning aussi, quelle que soit sa durée."""
     visuels: list[Visuel] = []
     gardees = {f"{section.partie}.{section.cle}" for chapitre in chapitres_du_memoire(content_json) for section in chapitre.sections}
 
@@ -79,7 +89,7 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     if variables.get("gantt_phases"):
         try:
             from .gantt import construire as gantt
-            _placer(gantt(variables["gantt_phases"], th), "gantt", visuels, gardees)
+            _placer(gantt(variables["gantt_phases"], th, debout=debout), "gantt", visuels, gardees)
         except Exception as exc:
             logger.warning("Gantt omis : %s", type(exc).__name__)
 

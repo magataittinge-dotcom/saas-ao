@@ -1,4 +1,5 @@
 import type { Document, DocumentType, VaultCategory } from '@/types'
+import { motsSignificatifs } from '@/lib/motsSignificatifs'
 import { statutDocument } from '@/lib/statutPiece'
 
 /** ok = vert (prêt), attention = ambre (à confirmer), alert = rouge (validité dépassée), neutral = gris. */
@@ -47,11 +48,23 @@ export const CATEGORY_TYPES: Record<Rubrique, DocumentType[]> = {
 /** Les types du coffre-fort qui répondent à une pièce demandée (services/checklist_builder.py, `_VAULT_TYPES_FOR`). */
 export const typesDuCoffre = (demande: string): string[] => (demande === 'qualibat_rge' ? ['qualibat', 'rge'] : [demande])
 
-/** « Choisir » : les pièces du type demandé d'abord, puis les autres ; la recherche porte sur le nom de fichier. */
-export function piecesProposees(documents: readonly Document[], demande: string, recherche: string): { duType: Document[]; autres: Document[] } {
+/** Le coffre-fort a-t-il une place pour ce que la ligne demande ? « Titres d'études » ou « Outillage » n'en ont pas : seul leur nom les dit. */
+export const typeConnu = (demande: string): boolean => typesDuCoffre(demande).some((t) => t !== 'autre' && t in DOC_TYPE_LABELS)
+
+const MOTS_DE_PIECE = new Set(['attestation', 'declaration', 'certificat', 'liste', 'piece', 'document', 'fiche', 'copie', 'indication', 'note', 'entreprise', 'pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx'])
+
+/** « Matériel.pdf » et « Déclaration de l'outillage, du matériel et de l'équipement technique » : un mot commun, qui ne dit pas seulement « une pièce ». */
+function nomProche(fichier: string, nom: string): boolean {
+  const voulus = motsSignificatifs(nom)
+  return [...motsSignificatifs(fichier)].some((m) => voulus.has(m) && !MOTS_DE_PIECE.has(m))
+}
+
+/** « Choisir » : les pièces du type demandé d'abord, avec celles sans type dont le nom ressemble à ce que la ligne demande (``nom``) ;
+ *  puis les autres. La recherche porte sur le nom de fichier. */
+export function piecesProposees(documents: readonly Document[], demande: string, recherche: string, nom = ''): { duType: Document[]; autres: Document[] } {
   const q = recherche.trim().toLowerCase()
   const trouves = documents.filter((d) => !q || d.file_name.toLowerCase().includes(q))
-  const convient = (d: Document) => !demande || demande === 'autre' || typesDuCoffre(demande).includes(d.type)
+  const convient = (d: Document) => (d.type === 'autre' ? nomProche(d.file_name, nom) : typesDuCoffre(demande).includes(d.type))
   return { duType: trouves.filter(convient), autres: trouves.filter((d) => !convient(d)) }
 }
 

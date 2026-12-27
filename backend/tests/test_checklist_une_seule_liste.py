@@ -110,12 +110,12 @@ def test_deux_ecrans_ouverts_en_meme_temps(moteur, monkeypatch):  # noqa: F811
         return
     rendez_vous, planifier = threading.Barrier(2), checklist_builder.plan_checklist
 
-    def planifier_ensemble(lignes):
+    def planifier_ensemble(lignes, **options):
         try:
             rendez_vous.wait(timeout=1)
         except threading.BrokenBarrierError:
             pass
-        return planifier(lignes)
+        return planifier(lignes, **options)
 
     monkeypatch.setattr(checklist_builder, "plan_checklist", planifier_ensemble)
     for si_absente in (True, False):

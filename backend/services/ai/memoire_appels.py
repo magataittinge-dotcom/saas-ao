@@ -52,7 +52,32 @@ class Appel:
     def lire(self, reponse: str) -> dict[str, str]:
         """Les sections demandées que donne une réponse, même coupée, et la fiche commune sous sa clé ; rien quand aucune section n'y est."""
         lues = _sections(objet_json(reponse), (*self.sections, FICHE) if self.fiche else self.sections)
+        if self.mots and self.sections == (PREAMBULE,) and PREAMBULE in lues:
+            lues[PREAMBULE] = _abrege(lues[PREAMBULE], self.mots)
         return lues if lues.keys() - {FICHE} else {}
+
+
+_PARAGRAPHE = re.compile(r"\n\s*\n")
+_PHRASE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÀ-Ý«*])")
+
+
+def _abrege(texte: str, au_plus: int) -> str:
+    """Un préambule écrit pour un mémoire de vingt pages, remis à la taille d'un mémoire de trois : ses premiers paragraphes, à défaut ses
+    premières phrases. Jusqu'au double de ce qui lui est donné, il reste tel quel."""
+    for coupe, joint in ((_PARAGRAPHE, "\n\n"), (_PHRASE, " ")):
+        gardes, mots = [], 0
+        for morceau in coupe.split(texte.strip()):
+            mots += len(morceau.split())
+            if mots > 2 * au_plus:
+                break
+            gardes.append(morceau)
+        else:
+            return texte
+        while gardes and gardes[-1].rstrip("* ").endswith(":"):
+            gardes.pop()                    # « Nos engagements : » n'annonce plus rien
+        if gardes:
+            return joint.join(gardes)
+    return texte
 
 
 def _sections(objet: dict, demandees: Iterable[str]) -> dict[str, str]:
@@ -149,6 +174,12 @@ def _fiche(partie: dict) -> list[str]:
     return lignes
 
 
+def _deja_dit(partie: dict) -> list[str]:
+    """Le dessin que le document imprime sous ce texte : ce qu'il montre ne se redit pas. ``montre`` : ``visuels.assemblage.DEJA_DIT``."""
+    return [f"    Sous ce texte, {montre} : ne le redis pas, {reste}. N'annonce rien de ce qui est imprimé dessous."
+            for montre, reste in partie.get("montre") or ()]
+
+
 def _mots_de(demande: dict | None, titre: str) -> str:
     """Ce que l'acheteur écrit d'une rubrique de plus que le titre qu'elle porte dans le mémoire."""
     if not demande:
@@ -202,7 +233,7 @@ def _decrites(plan: list[dict], voulues: list[dict]) -> list[str]:
                   ("tout le chapitre, juste sous son titre" if combien[chapitre["id"]] == 1 else
                    "l'ouverture du chapitre, juste sous son titre, avant ses parties numérotées"))
             ajout = " — propre à ce dossier : traite-la d'après son titre, la demande de l'acheteur et les exigences" if p.get("ajout") else ""
-            lignes += [f'- "{p["cle"]}" : {ou}{ajout}{_criteres(p)}', *_demandes(p, cite), *_fiche(p)]
+            lignes += [f'- "{p["cle"]}" : {ou}{ajout}{_criteres(p)}', *_demandes(p, cite), *_fiche(p), *_deja_dit(p)]
     return [*lignes, "", *([_CE_QUI_EST_COCHE] if any(p.get("lignes") for p in voulues) else [])]
 
 

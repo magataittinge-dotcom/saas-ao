@@ -353,17 +353,17 @@ test('la longueur du mémoire : ce que le dossier dit, sa source, et le nombre q
   assert.deepEqual(choisie(30), [`Vous demandez 30 pages au plus ; le dossier en admet 20, hors page de garde. ${RISQUE} ${SOURCE}`, '30'])
   assert.deepEqual(choisie(0), [`Vous ne retenez pas la limite du dossier : 20 pages, hors page de garde. ${RISQUE} ${SOURCE}`, ''])
   // cinq parties gardées n'y tiendraient pas
-  const TROP = '5 parties pour 3 pages : moins de 100 mots chacune. Retirez celles qui comptent le moins.'
-  assert.deepEqual(choisie(3), [`Vous demandez 3 pages au plus ; le dossier en admet 20, hors page de garde. ${TROP} ${SOURCE}`, '3'])
-  assert.match(section({ limite_dossier: { ...dossier, pages: 3 } })[0] ?? '', /^Le dossier limite le mémoire à 3 pages, hors page de garde\. 5 parties pour 3 pages/)
+  const TROP = '5 parties pour 1 page : moins de 100 mots chacune. Retirez celles qui comptent le moins.'
+  assert.deepEqual(choisie(1), [`Vous demandez 1 page au plus ; le dossier en admet 20, hors page de garde. ${TROP} ${SOURCE}`, '1'])
+  assert.match(section({ limite_dossier: { ...dossier, pages: 1 } })[0] ?? '', /^Le dossier limite le mémoire à 1 page, hors page de garde\. 5 parties pour 1 page/)
   // l'acheteur en demande déjà trop pour ces pages : rien à retirer, donc rien d'ambre
   const attendu = PLAN.map((q) => (q.cle === SECURITE.cle ? q : { ...q, attendues: [demande(`att_${q.cle}`, q.titre)] }))
-  const exigeant = { limite_dossier: { ...dossier, pages: 3 }, parties: attendu }
-  assert.match(section(exigeant)[0] ?? '', /5 parties pour 3 pages : moins de 100 mots chacune\. L’acheteur en demande 4 : Synorix ira à l’essentiel/)
+  const exigeant = { limite_dossier: { ...dossier, pages: 1 }, parties: attendu }
+  assert.match(section(exigeant)[0] ?? '', /5 parties pour 1 page : moins de 100 mots chacune\. L’acheteur en demande 4 : Synorix ira à l’essentiel/)
   assert.doesNotMatch(ouvrir(exigeant), /data-etat="a-verifier"/)
   // celles que l'entreprise a retirées ne comptent pas
   const retirees = [...PLAN.map((q) => ({ ...q, retiree: q.cle === DELAI.cle })), p('partie_a.historique', 'Historique', MOYENS, { retiree: true })]
-  assert.match(section({ limite_dossier: { ...dossier, pages: 3 }, parties: retirees })[0] ?? '', / 4 parties pour 3 pages/)
+  assert.match(section({ limite_dossier: { ...dossier, pages: 1 }, parties: retirees })[0] ?? '', / 4 parties pour 1 page/)
 })
 
 test('ce que le plan laisse de côté se remet d’un geste, hors des parties habituelles', () => {

@@ -16,7 +16,8 @@ from services.document_tagger import get_documents_for_lot
 from services.sans_accents import sans_accents
 
 _A_REMPLIR = (".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xls", ".xlsm", ".ods")
-_FORMULAIRE = re.compile(r"\b(?:formulaires?|modeles?|trames?|cadres?|imprimes?|a (?:completer|remplir)|vierges?)\b")
+_FORMULAIRE = re.compile(r"\b(?:formulaires?|modeles?|trames?|cadres?|imprimes?|a (?:completer|remplir)|vierges?|(?:declarations?|attestations?) (?:sur )?(?:l'? ?)?honneur)\b")
+_HONNEUR = re.compile(r"\bdeclarations? (?:sur )?(?:l'? ?)?honneur\b")
 # Ce qui ne dit pas de quelle pièce il s'agit ; un nombre non plus.
 _VAGUES = frozenset("""a au aux avec ce ces d dans de des du en et l la le les ou par pour sa ses son sur un une
     acheteur annexe annexes cadre candidat candidature completer consultation cctp ccap dce document entreprise formulaire fourni imprime
@@ -50,9 +51,18 @@ def _accord(ligne: str, fichier: str) -> float:
     return len(communs) / len(demandes | nommes)
 
 
+def donne_sa_declaration(fichiers: list) -> bool:
+    """L'acheteur joint son modèle de déclaration sur l'honneur : c'est lui qu'il attend, le DC1 ne le remplace pas."""
+    return any(_HONNEUR.search(_nom_lu(p.file_name)) for p in fichiers)
+
+
+def _nom_lu(fichier: str) -> str:
+    return re.sub(r"[_\s-]+", " ", sans_accents(PurePath(fichier).stem).lower())
+
+
 def avec_les_formulaires(lignes: list[ChecklistLine], fichiers: list, *, lot_ouvert: str | None, lots_du_rc: list[str]) -> list[ChecklistLine]:
     """Les lignes, celles des pièces propres à ce marché avec le formulaire que l'acheteur en donne parmi ces `fichiers`, « Autre » ou cadres."""
-    possibles = [p for p in fichiers if PurePath(p.file_name).suffix.lower() in _A_REMPLIR or _FORMULAIRE.search(sans_accents(p.file_name).lower())]
+    possibles = [p for p in fichiers if PurePath(p.file_name).suffix.lower() in _A_REMPLIR or _FORMULAIRE.search(_nom_lu(p.file_name))]
     if not possibles:
         return lignes
     communs, paires = [p for p in possibles if p.related_lots == ["info"]], []        # « Note… » : rangée pour information d'après son nom

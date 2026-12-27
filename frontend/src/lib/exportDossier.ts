@@ -4,6 +4,7 @@
 // et « dont M confirmées par vous » seulement si M > 0. Synorix ne pose jamais
 // « confirmée » tout seul : seul le geste de l'utilisateur.
 
+import { enumerer } from '@/lib/depotDossier'
 import { nTableaux, phraseTableaux, type ComptesPieces, type ComptesTableaux, type EtatDesPieces, type EtatDesTableaux } from '@/lib/resumePieces'
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
@@ -110,10 +111,11 @@ export function ligneEtatDossier({ pieces: c, tableaux, memoire }: {
 /**
  * A12 — la dernière étape, dite sous « Télécharger le dossier » : le dépôt se fait hors de Synorix, sur la plateforme de
  * l'acheteur, avant la date de remise. `jour` : « 12 novembre » ; `heure` : « 14 h » ou « 14 h 30 » ; `passee` : la date
- * de remise est derrière nous (la coquille de l'AO le dit déjà : la phrase ne redonne pas une date dépassée).
+ * de remise est derrière nous (la coquille de l'AO le dit déjà : la phrase ne redonne pas une date dépassée). `aSigner` :
+ * ce que Synorix écrit à l'export, sans signature, quand le règlement veut signé ce qui se dépose.
  */
-export function phraseDepot(remise: { jour: string; heure?: string | null; passee: boolean } | null): string {
-  const debut = 'Dernière étape, hors Synorix : déposez ce dossier sur la plateforme de l’acheteur'
+export function phraseDepot(remise: { jour: string; heure?: string | null; passee: boolean } | null, aSigner: string[] = []): string {
+  const debut = `Dernière étape, hors Synorix\u00a0: ${aSigner.length > 0 ? `signez ${enumerer(aSigner)}, puis ` : ''}déposez ce dossier sur la plateforme de l’acheteur`
   if (!remise || !remise.jour) return `${debut} avant la date de remise.`
   if (remise.passee) return `${debut}.`
   return `${debut} avant le ${remise.jour}${remise.heure ? ` à ${remise.heure}` : ''}.`

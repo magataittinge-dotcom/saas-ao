@@ -50,6 +50,12 @@ export function heureParis(valeur: string | Date | null | undefined): string {
   return new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, hour: '2-digit', minute: '2-digit' }).format(d)
 }
 
+/** « 2026-11-09 » : le jour qu'il est à Paris, à comparer aux jours du dossier. */
+export function jourIsoParis(valeur: Date = new Date()): string {
+  const p = partiesParis(valeur, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  return `${p.year}-${p.month}-${p.day}`
+}
+
 /** « Lundi 9 novembre 2026 » (à l'heure de Paris, majuscule initiale) : la ligne du jour de l'accueil. */
 export function dateDuJourParis(valeur: string | Date = new Date()): string {
   const d = lireDate(valeur)

@@ -2,6 +2,7 @@
 préférer la mise en page habituelle. Données inventées."""
 import copy
 import io
+import re
 import zipfile
 
 import pytest
@@ -81,6 +82,21 @@ def test_le_word_est_le_fichier_de_l_acheteur_rempli(client, ao):
     assert dans_le_cadre(word(client))
     r = client.get(f"{URL}/export/docx")
     assert r.status_code == 200 and dans_le_cadre(r.content)
+
+
+def test_un_long_planning_se_dessine_debout_dans_le_cadre(client, ao, db_session):
+    """Réduit d'une page couchée à la largeur du cadre, il ne se lisait plus une fois imprimé."""
+    db_session.get(MemoireTechnique, MID).variables = {"gantt_phases": [{"nom": "Maçonneries", "duree_semaines": 39}]}
+    db_session.commit()
+
+    def largeurs(docx):
+        with zipfile.ZipFile(io.BytesIO(docx)) as z:
+            dessins = [z.read(n).decode() for n in z.namelist() if n.endswith(".svg")]
+        return [re.search(r'viewBox="0 0 (\d+)', d)[1] for d in dessins if "gantt-bar" in d]
+    assert largeurs(word(client)) == ["728"]
+    ao("Cadre.docx", cadre(*BLOCS))
+    rempli = word(client)
+    assert dans_le_cadre(rempli) and largeurs(rempli) == ["482"]
 
 
 @pytest.mark.parametrize("nom, octets, raison", [
@@ -419,10 +435,10 @@ def test_un_ancien_word_se_compte_connexion_rendue(client, ao, libreoffice, db_s
     prises, convertir = [], cadre_acheteur.convertir_en_docx
     monkeypatch.setattr(cadre_acheteur, "convertir_en_docx", lambda *a: prises.append(engine.pool.checkedout()) or convertir(*a))
     dans_le_cadre = _longueur(client)
-    assert prises == [0] and dans_le_cadre["pages"] == 1
+    assert prises == [0] and dans_le_cadre["dessins_retires"] == []
     cadre_acheteur._converti.cache_clear()
     libreoffice(raison)
-    assert _longueur(client)["pages"] > 1
+    assert _longueur(client)["dessins_retires"] == ["la page de garde", "le sommaire"]     # deux pages : un bandeau suffit
 
 
 def test_le_word_remis_a_les_dessins_que_le_compte_annonce(client, ao, db_session, test_org):

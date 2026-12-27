@@ -66,6 +66,17 @@ def test_portrait_puis_paysage_selon_la_duree():
     assert (paysage, cm) == (True, 25.7)
 
 
+@pytest.mark.parametrize("semaines", [39, 120])
+def test_debout_un_long_planning_reste_lisible(semaines):
+    """Un mémoire de trois pages n'a pas la place d'une page couchée."""
+    phases = [{"nom": "Maçonneries et pierre de taille", "duree_semaines": semaines - 4}, {"nom": "Réception", "duree_semaines": 4}]
+    visuel = g.construire(phases, TH, debout=True)
+    assert (visuel.paysage, visuel.largeur_cm) == (False, 17.0) and visuel.texte_alt == g.construire(phases, TH).texte_alt
+    axe = [(x, largeur(texte, taille)) for x, y, taille, texte, ancre, _ in _textes(visuel.svg) if y == 29.5]
+    assert len(axe) > 4 and all(b[0] - a[0] >= (a[1] + b[1]) / 2 for a, b in zip(axe, axe[1:]))
+    assert g.construire(phases, TH).paysage and all(taille >= 8 for _, _, taille, *_ in _textes(visuel.svg))
+
+
 def test_semaines_mois_et_durees_calculees_sur_les_donnees():
     svg, alt, _, _ = g.gantt_svg(PHASES, TH)
     txt = [tx[3] for tx in _textes(svg)]

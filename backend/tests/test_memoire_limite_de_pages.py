@@ -9,12 +9,14 @@ from types import SimpleNamespace
 import pytest
 
 from database import engine
+from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from models.memoire_config import MemoireConfig
 from models.plan_memoire import PlanMemoire
-from models.project import ProjectDocument
+from models.project import Project, ProjectDocument
 from models.reference import Reference
 from services import plan_memoire as pm
+from services import planning_remis
 from services.docx_exporter import dessins_poses
 from services.structure_memoire import plan_range
 from tests.test_connexion_rendue_avant_envoi import _liberer_la_session_du_test
@@ -94,6 +96,28 @@ def test_seules_les_references_retenues_font_le_tableau_du_word(client, db_sessi
     assert une.au_plus(une.mots) > toutes.au_plus(toutes.mots) + 200
 
 
+def _montrent(plan):
+    return {f"{p['partie']}.{p['sous_cle']}" for p in plan if p.get("montre")}
+
+
+def test_le_texte_ne_redit_pas_ce_que_montre_le_dessin_imprime_dessous(client, db_session, test_org, monkeypatch):
+    """Trois pages, et les références y étaient écrites deux fois : en liste, puis en tableau."""
+    _dossier(db_session, test_org.id, "Le mémoire technique est limité à 200 pages.", plan=_plan_stocke())
+    lances = {"gantt_phases": [{"nom": "Ravalement", "duree_semaines": 9}], "reference_ids": ["r1"]}
+    assert _montrent(_lancer_la_generation(client, monkeypatch)["plan"]) == set()
+    db_session.add_all([Reference(id="r1", organization_id=test_org.id, annee=2024, is_reference=True, intitule="Ravalement de l'école"),
+                        MemoireConfig(organization_id=test_org.id, materiel=MATERIEL)])
+    db_session.commit()
+    dessines = {"partie_a.references", "partie_c.materiels", "partie_c.delai"}
+    assert _montrent(_lancer_la_generation(client, monkeypatch, **lances)["plan"]) == dessines
+    db_session.query(ProjectDocument).filter_by(project_id=PID).update({"extracted_text": "Le mémoire technique est limité à 2 pages."})
+    db_session.commit()                                                                 # le dessin des matériels n'y tient plus : le texte les dit
+    assert _montrent(_lancer_la_generation(client, monkeypatch, **lances)["plan"]) == dessines - {"partie_c.materiels"}
+    db_session.query(ProjectDocument).filter_by(project_id=PID).update({"extracted_text": "Règlement."})
+    db_session.commit()                                                                 # sans limite de pages, il ne se redit pas davantage
+    assert _montrent(_lancer_la_generation(client, monkeypatch, **lances)["plan"]) == dessines
+
+
 # ── « Refaire » ───────────────────────────────────────────────────────────────
 
 def _refaire(client, monkeypatch, partie="partie_b", cle="dechets"):
@@ -152,11 +176,20 @@ def test_aucune_connexion_n_est_tenue_pendant_que_l_ia_ecrit(client, db_session,
     assert tenues == [(True, 0)] * 2
 
 
+def test_refaire_sait_ce_que_montre_le_dessin_imprime_dessous(client, db_session, test_org, monkeypatch):
+    _dossier(db_session, test_org.id, "Règlement.", contenu={"preambule": "", "partie_a": {}, "partie_b": {}, "partie_c": {"materiels": "Nos matériels."}},
+             plan=_plan_stocke())
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel=MATERIEL))
+    db_session.commit()
+    assert _montrent(_refaire(client, monkeypatch, "partie_c", "materiels")["plan"]) == {"partie_c.materiels"}
+
+
 # ── Les dessins laissés de côté ───────────────────────────────────────────────
 
 MATERIEL = "\n".join(f"{nom} n° {n}" for n in range(1, 7) for nom in ("Échafaudage de pied", "Nacelle", "Ponceuse"))
 ECRIT = {"preambule": "Préambule.", "partie_a": {"implantation": "Notre siège."}, "partie_b": {},
          "partie_c": {"materiels": "Nos matériels.", "effectifs": "Nos équipes."}}
+SANS_GARDE = ["la page de garde", "le sommaire"]
 
 
 @pytest.fixture
@@ -190,11 +223,38 @@ def test_le_word_ne_porte_pas_ce_que_l_ecran_dit_laisser_de_cote(client, db_sess
     cartes = []
     monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: cartes.append(a) or (None, None))
     vus = []
-    for pages in (30, 4, 3):
+    for pages in (30, 7, 6, 2):
         memoire_illustre(pages)
         vus.append((_retires(client), _word(client).count("<w:drawing>"), len(cartes)))
-    # à quatre pages, la carte n'est même plus demandée à l'IGN
-    assert vus == [([], 1, 1), (["la carte"], 1, 1), (["la carte", "le dessin des matériels"], 0, 1)]
+    # à deux pages, la carte n'est même plus demandée à l'IGN
+    assert vus == [([], 1, 1), ([], 1, 2), ([*SANS_GARDE, "le dessin des matériels"], 0, 3), ([*SANS_GARDE, "la carte", "le dessin des matériels"], 0, 3)]
+
+
+def test_un_long_planning_ne_coute_pas_deux_pages_a_un_memoire_de_trois(client, db_session, memoire_illustre, monkeypatch):
+    """Une page couchée coupe celles qui l'entourent. Demandé dans son propre fichier, il n'est plus dans le mémoire."""
+    monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: (None, None))
+    db_session.query(MemoireTechnique).one().variables = {"gantt_phases": [{"nom": "Maçonneries", "duree_semaines": 39}]}
+    A_PART = "le planning, remis dans son propre fichier"
+
+    def vu(pages):
+        memoire_illustre(pages)
+        word, compte = _word(client), client.get(f"/api/projects/{PID}/export/memoire-info").json()["pages"]
+        return compte, "Maçonneries (S1 à S39" in word, "landscape" in word, A_PART in _retires(client)
+    assert [vu(pages) for pages in (30, 7, 6, 3)] == [(5, True, True, False), (4, True, True, False), (2, True, False, False), (1, True, False, False)]
+    db_session.add(ChecklistItem(project_id=PID, document_type_required="planning", source_kind="dce_template", status="non_applicable", details="Planning"))
+    assert [vu(pages) for pages in (30, 6)] == [(5, True, True, False), (1, False, False, True)]
+
+
+@pytest.mark.parametrize("ligne, demande", [({}, True), ({"lot": "lot1"}, True), ({"lot": "lot2"}, False), ({"quand": "attribution"}, False),
+                                            ({"document_type_required": "notice"}, False), ({"project_id": "autre"}, False)])
+def test_le_planning_demande_a_part_est_celui_du_lot_et_du_depot(db_session, test_org, ligne, demande):
+    _dossier(db_session, test_org.id, "Règlement.")
+    db_session.add(Project(id="autre", organization_id=test_org.id, name="Un autre"))
+    db_session.flush()
+    db_session.add(ChecklistItem(**{"project_id": PID, "document_type_required": "planning", "source_kind": "dce_template", "status": "manquant", **ligne}))
+    db_session.commit()
+    assert planning_remis.demande(db_session, PID, "lot1") is demande
+    assert planning_remis.demande(db_session, PID, None) is (demande or "lot" in ligne)
 
 
 def test_ce_que_le_memoire_n_aurait_pas_porte_ne_se_dit_pas_laisse_de_cote(client, db_session, memoire_illustre):
@@ -203,7 +263,7 @@ def test_ce_que_le_memoire_n_aurait_pas_porte_ne_se_dit_pas_laisse_de_cote(clien
     parties = [{"partie": "partie_c", "sous_cle": "effectifs", "titre": "Effectifs"}]
     db_session.query(MemoireTechnique).one().content_json = {"preambule": "Préambule.", "partie_c": {"effectifs": "Nos équipes."}, "_plan": plan_range(parties)}
     db_session.commit()
-    assert _retires(client) == []
+    assert _retires(client) == SANS_GARDE
 
 
 def test_les_dessins_poses_sont_ceux_des_parties_du_memoire():

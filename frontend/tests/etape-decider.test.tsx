@@ -60,6 +60,16 @@ test('sans remise lisible : « À vérifier dans le règlement », jamais une da
   assert.deepEqual(cartes.map((c) => [c.libelle, c.valeur, c.etat]), [['Remise des offres', 'À vérifier dans le règlement', 'a-verifier']])
 })
 
+test('une offre à signer dès le dépôt se sait en décidant : le certificat se commande à l’avance', () => {
+  const source = { document: 'RC.pdf', page: 8, excerpt: 'Les propositions doivent être signées de manière électronique.' }
+  const [electronique] = pointsAVerifier({ signature_offre: { value: 'electronique', source } }, {}, [])
+  assert.deepEqual([electronique.id, electronique.valeur, electronique.source], ['signature', 'L’offre se remet signée électroniquement, dès le dépôt.', source])
+  assert.match(electronique.precision ?? '', /certificat de signature/)
+  const [signee] = pointsAVerifier({ signature_offre: { value: 'signee', source } }, {}, [])
+  assert.deepEqual([signee.valeur, signee.precision], ['L’offre se remet signée, dès le dépôt.', undefined])
+  assert.deepEqual(pointsAVerifier({ signature_offre: { value: null, source: null } }, {}, []), [])
+})
+
 test('« À vérifier avant de vous engager » : chaque point avec sa source, les pénalités en une ligne et un lien', () => {
   const exigences = [
     { exigence_text: 'Les variantes sont interdites.', source_document: 'RC-demo.pdf', source_page: 7, source_excerpt: 'Les variantes ne sont pas admises.' },
@@ -72,7 +82,7 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
       visite_site: { value: { statut: 'obligatoire', date: '2026-11-05' }, source: { document: 'RC-demo.pdf', page: 5, excerpt: null } },
     },
     { variantes_autorisees: false, retenue_garantie_pct: 5, caution_remplacante: true, validite_offres_jours: 120 },
-    exigences,
+    exigences, new Date('2026-11-05T21:00:00Z'),
   )
   assert.deepEqual(points.map((p) => p.id), ['penalites', 'delai', 'visite', 'variantes', 'garanties', 'validite'])
   const par = Object.fromEntries(points.map((p) => [p.id, p]))
@@ -85,13 +95,25 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(limitee.precision, 'À demander au plus tard 8 jours calendaires avant la remise des offres. À faire au plus tard le vendredi 15 janvier 2027.')
   const [assurances] = pointsAVerifier(null, { assurances_specifiques: ['Décennale', 'Responsabilité civile, dommages corporels compris'] }, [])
   assert.equal(assurances.valeur, 'Décennale\u00a0; Responsabilité civile, dommages corporels compris', 'une assurance peut porter une virgule')
-  const proposee = (v: Record<string, unknown>) => pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, []).find((p) => p.id === 'visite')?.valeur
+  const proposee = (v: Record<string, unknown>) => pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, [], new Date('2024-06-01')).find((p) => p.id === 'visite')?.valeur
   const deux = ['2024-07-11', '2024-07-18']
   assert.equal(proposee({ date: deux[0], jours: deux }), 'Obligatoire, jours proposés\u00a0: jeudi 11 juillet ou jeudi 18 juillet 2024')
   assert.equal(proposee({ date: '2026-12-29', jours: ['2026-12-29', '2027-01-05', '2027-01-07'] }), 'Obligatoire, jours proposés\u00a0: mardi 29 décembre 2026, mardi 5 janvier ou jeudi 7 janvier 2027')
   assert.equal(proposee({ date: deux[0], jours: deux, periode: true }), 'Obligatoire, du jeudi 11 juillet au jeudi 18 juillet 2024')
   assert.equal(proposee({ date: '2024-07-01', jours: [1, 2, 3, 4, 5].map((j) => `2024-07-0${j}`) }), 'Obligatoire, 5 jours proposés, du lundi 1er juillet au vendredi 5 juillet 2024')
   assert.equal(proposee({ date: null }), 'Obligatoire, date à planifier')
+  // manquée, elle fait écarter l'offre : une date passée se dit, et en premier
+  const le = (jour: string, v: Record<string, unknown>) => pointsAVerifier(
+    { delai_execution: { value: '8 mois', source: null }, visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, [], new Date(`${jour}T12:00:00Z`))
+  assert.deepEqual(le('2026-12-26', { date: '2026-12-08' }).map((p) => p.id), ['visite', 'delai'])
+  const [passee] = le('2026-12-26', { date: '2026-12-08' })
+  assert.equal(passee.valeur, 'Obligatoire, le mardi 8 décembre 2026')
+  assert.match(passee.precision ?? '', /^Cette date est passée\. Si vous avez fait la visite, joignez son attestation à l’étape Pièces\./)
+  for (const [jour, v] of [['2026-12-08', { date: '2026-12-08' }], ['2026-12-10', { date: '2026-12-08', jours: ['2026-12-08', '2026-12-15'] }],
+    ['2026-12-26', { statut: 'facultative', date: '2026-12-08' }], ['2026-12-26', { date: null }]] as const) {
+    assert.ok(!/passée/.test(JSON.stringify(le(jour, v))), JSON.stringify(v))
+  }
+  assert.match(le('2026-12-26', { date: null, limites: [{ quoi: 'visite', date: '2026-12-18' }] })[0].precision ?? '', /passée/)
   // les jours sans visite que le règlement annonce ne sont pas ceux de la visite, et aident à la planifier
   const [ferme] = pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', date: null, sans: [['2026-12-23', '2027-01-03'], ['2027-01-08', '2027-01-08']] }, source: null } }, {}, [])
   assert.deepEqual([ferme.valeur, ferme.precision],

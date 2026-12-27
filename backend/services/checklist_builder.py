@@ -49,7 +49,7 @@ from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_ch
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
 from services.exigences_du_lot import du_lot
-from services.formulaires_acheteur import avec_les_formulaires
+from services.formulaires_acheteur import avec_les_formulaires, donne_sa_declaration
 from services.journaux import motif
 from services.lots_cites import en_tete
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
@@ -269,7 +269,7 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
 
     La phrase est là pour être lue par le client. Ce que l'extrait demande (signature, condition, moment) reste ce qu'il en dit :
     si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seuls y ajoutent la colonne
-    « Signature » du règlement, parce qu'elle répond pour cette pièce, et la phrase qui veut signée toute sa liste."""
+    « Signature » du règlement, parce qu'elle répond pour cette pièce, et la phrase qui veut signés toute sa liste ou tout le pli."""
     if not lecteurs or not line.source_excerpt or not line.source_document:
         return
     from services.ancres_projet import trouver_piece
@@ -284,7 +284,9 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
         item.source_in_rc += f" (signature : {signature})"
     elif _demande(item) != demande:
         item.source_in_rc = extrait
-    if not signature and (voulue := lecteur.signature_d_ensemble(line.source_excerpt)) and peut_se_signer(item.document_type_required):
+    voulue = not signature and peut_se_signer(item.document_type_required) and (
+        lecteur.signature_d_ensemble(line.source_excerpt) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
+    if voulue:
         item.source_in_rc = f"{item.source_in_rc} (« {abreger(voulue.rstrip(' .:'), _DEMANDE_MAX)} », signature : oui)"
     if item.document_type_required == CAHIER:
         item.status = statut_sans_depot(item)
@@ -419,12 +421,13 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
         Project.selected_lot, Project.lots_detectes, Project.critical_fields, Project.status).filter(Project.id == project_id).one()
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
     lots = {lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"}
-    plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes))
+    propres = _pieces_du_type(db, project_id, PROPRE_AU_MARCHE)
+    plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes), declaration_a_remplir=donne_sa_declaration(propres))
     perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
     lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre)
     cadres = _pieces_du_type(db, project_id, CADRE)
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
-    lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *_pieces_du_type(db, project_id, PROPRE_AU_MARCHE)],
+    lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
@@ -464,7 +467,7 @@ def _par_lot_vise(exigences: list, lots: set[str], lots_detectes) -> list:
             rendues.append(e)
             continue
         rendues += [SimpleNamespace(id=e.id, lot=lot, exigence_text=e.exigence_text, source_excerpt=e.source_excerpt,
-                                    source_document=e.source_document, source_page=e.source_page, piece=e.piece)
+                                    source_document=e.source_document, source_page=e.source_page, piece=e.piece, priority=e.priority)
                     for lot, vaut in juges.items() if vaut(e.exigence_text, e.source_excerpt)]
     return rendues
 

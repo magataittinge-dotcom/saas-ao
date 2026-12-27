@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import CandidatureSectionVault from '@/components/project/CandidatureSectionVault'
-import { CATEGORY_TYPES, classementPropose, consigneDates, DOC_TYPE_LABELS, piecesProposees } from '@/lib/vault'
+import { CATEGORY_TYPES, classementPropose, consigneDates, DOC_TYPE_LABELS, piecesProposees, typeConnu } from '@/lib/vault'
 import type { ChecklistItem, Document, DocumentType } from '@/types'
 import { ecran } from './outils/ecran'
 import { lire, sansCommentaires } from './outils/sources'
@@ -51,7 +51,19 @@ test('« Choisir » une qualification propose d’abord Qualibat et RGE', () => 
   const ids = ({ duType, autres }: ReturnType<typeof piecesProposees>) => [duType, autres].map((l) => l.map((d) => d.id))
   assert.deepEqual(ids(piecesProposees(coffre, 'qualibat_rge', '')), [['qualibat', 'rge'], ['caces']])
   assert.deepEqual(ids(piecesProposees(coffre, 'caces', ' RGE ')), [[], ['rge']])
-  assert.deepEqual(ids(piecesProposees(coffre, 'autre', '')), [['caces', 'qualibat', 'rge'], []])
+})
+
+test('« Choisir » une pièce que le coffre-fort ne sait pas ranger propose d’abord celles dont le nom ressemble', () => {
+  const nommee = (nom: string, type: DocumentType = 'autre') => ({ ...piece(nom, type), file_name: nom })
+  const coffre = [nommee('decennale-1.jpg', 'decennale'), nommee('Déclaration de l’outillage, du matériel .pdf'), nommee('Attestation sur l’honneur relative à l’e.pdf'),
+    nommee('Diplômes et titres.pdf'), nommee('Titres.pdf'), nommee('Attestation d’assurance RC professionnel.pdf', 'rc_civile')]
+  const proches = (demande: string, nom: string) => piecesProposees(coffre, demande, '', nom).duType.map((d) => d.file_name)
+  assert.deepEqual(proches('moyens_materiels', 'Déclaration de l’outillage, du matériel et de l’équipement technique'), ['Déclaration de l’outillage, du matériel .pdf'])
+  assert.deepEqual(proches('autre', 'Titres d’études et professionnels'), ['Diplômes et titres.pdf', 'Titres.pdf'])
+  assert.deepEqual(proches('autre', 'Attestation de visite'), [])
+  assert.deepEqual(proches('decennale', 'Attestation d’assurance décennale'), ['decennale-1.jpg'])
+  assert.equal(piecesProposees(coffre, 'autre', '', 'Attestation de visite').autres.length, coffre.length)
+  assert.deepEqual(['decennale', 'qualibat_rge', 'autre', 'moyens_materiels'].map(typeConnu), [true, true, false, false])
 })
 
 test('aucun type du coffre-fort ne montre sa clé', () => {

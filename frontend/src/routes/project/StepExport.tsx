@@ -10,7 +10,7 @@ import DocumentViewer, { type ViewableDocument } from '@/components/project/Docu
 import EchecAction from '@/components/common/EchecAction'
 import { MettreAJourStatut } from '@/components/common/MettreAJourStatut'
 import { DemandeDejaDite, SignatureCommune, phraseSourceSignature } from '@/components/project/SignatureLigne'
-import { demandeCommune } from '@/lib/passageLu'
+import { demandeCommune, demandeDeSignature } from '@/lib/passageLu'
 import { GabaritEtape, BandeResume, BarreEtape, BilanBarre, ActionsBarreTel, SectionEtape, EtatElement, AnalyseNonFaite, SqueletteBandeEtape, SqueletteSectionEtape } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
@@ -322,9 +322,9 @@ export default function StepExport({ project }: Props) {
   const pages = mem && (cadre?.rempli ? `Environ ${nbPages(mem.pages)}` : nbPages(mem.pages))
   const signature = demandeCommune(detail.checklist_items)          // dite une fois, au-dessus des pièces
   const memoireASigner = detail.checklist_items.map((i) => (i.document_type_required === 'memoire_technique' ? phraseSourceSignature(i, signature) : null)).find(Boolean)
+  const offreASigner = signature && detail.checklist_items.some((i) => i.document_type_required === 'memoire_technique' && demandeDeSignature(i.source_in_rc) === signature)
   // UNE phrase pour le mémoire, la même que sur Rédiger (lib/passagesACompleter.ts, compte du serveur)
   const passages = mem ? libellePassagesACompleter(mem.passages_a_completer) : null
-  const depot = phraseDepot(remiseDe(sourceEcheance))
   // Rien à télécharger encore (AO neuf) : le bouton attend, il ne propose pas un dossier vide.
   const dossierVide = detail.pieces_zip.length === 0 && !detail.has_memoire
 
@@ -335,6 +335,9 @@ export default function StepExport({ project }: Props) {
   const contient = (...genres: string[]) => detail.pieces_zip.some((p) => genres.includes(p.genre))
   const sansElle = [detail.has_memoire && 'le mémoire technique', contient('planning') && 'le planning', contient('cadre', 'acheteur') && 'les documents de l’acheteur']
     .filter((n): n is string => !!n)
+  // Les pièces déposées sont déjà signées ; ce que Synorix écrit dans l'archive ne l'est pas.
+  const aSigner = memoireASigner ? ['le mémoire technique', ...(offreASigner && contient('planning') ? ['le planning'] : [])] : []
+  const depot = phraseDepot(remiseDe(sourceEcheance), aSigner)
   const allerAuxPieces = () => navigate(`/projects/${project.id}/verification`)
   // Un AO terminé (gagné, perdu…) : aucune action de préparation en bouton principal (lib/etatAO.ts).
   const boutons = boutonsExport(project, aucunePieceJointe)

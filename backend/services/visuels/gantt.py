@@ -7,7 +7,8 @@ en « mois » relatifs (1 mois = 4,3 semaines) ; aucun jour de calendrier.
 
 Lisibilité imprimée : le viewBox est en points et le visuel est posé à sa largeur nominale
 (17 cm portrait, 25,7 cm paysage), donc tout texte y est >= 8 pt. Page A4 paysage dès que
-le planning dépasse 26 semaines. Libellés entiers (retour à la ligne, jamais coupés).
+le planning dépasse 26 semaines, sauf là où elle coûterait trop : debout, il reste lisible.
+Libellés entiers (retour à la ligne, jamais coupés).
 Contraste : texte sombre sur fond blanc, jamais de texte clair sur la barre (la durée est
 écrite à côté) ; barre en couleur foncée, lisible en noir et blanc.
 """
@@ -72,13 +73,14 @@ def _pas_etiquettes(largeur_semaine: float) -> int:
     return 104
 
 
-def gantt_svg(phases, th: Theme, *, paysage: bool = False) -> tuple[str, str, bool, float] | None:
-    """(svg, texte alternatif, paysage, largeur_cm) ou None s'il n'y a rien à montrer. ``paysage`` : à la largeur d'une page couchée, même court."""
+def gantt_svg(phases, th: Theme, *, paysage: bool | None = None) -> tuple[str, str, bool, float] | None:
+    """(svg, texte alternatif, paysage, largeur_cm) ou None s'il n'y a rien à montrer. ``paysage`` : à la largeur d'une page couchée, ou
+    debout ; None : selon sa durée."""
     propres = phases_valides(phases)
     if not propres:
         return None
     duree = total(propres)
-    paysage = paysage or duree > SEUIL_PAYSAGE
+    paysage = duree > SEUIL_PAYSAGE if paysage is None else paysage
     W = LARGEUR_PAYSAGE if paysage else LARGEUR_PORTRAIT
     col_lib = 200.0 if paysage else 158.0
     x0 = col_lib + 8
@@ -147,8 +149,8 @@ def gantt_svg(phases, th: Theme, *, paysage: bool = False) -> tuple[str, str, bo
     return svg, alt, paysage, largeur_cm
 
 
-def construire(phases, th: Theme) -> Visuel | None:
-    res = gantt_svg(phases, th)
+def construire(phases, th: Theme, *, debout: bool = False) -> Visuel | None:
+    res = gantt_svg(phases, th, paysage=False if debout else None)
     if not res:
         return None
     svg, alt, paysage, largeur_cm = res

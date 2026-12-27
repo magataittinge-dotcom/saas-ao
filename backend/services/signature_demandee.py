@@ -35,6 +35,38 @@ def peut_se_signer(type_: Optional[str]) -> bool:
     return type_ in _A_SIGNER
 
 
+# « Les propositions doivent être signées de manière électronique lors de la remise des offres » : aucune pièce n'est nommée, toutes
+# celles du pli sont visées. Les formulaires de la candidature, l'acte d'engagement et ce qui l'accompagne, ou les deux.
+_CANDIDATURE = {"dc1_template", "dc2_template", "dume"}
+_LE_PLI = (r"(?P<quoi>propositions?|candidatures?|offres?|plis?|reponses?|dossiers?|documents?|pieces?|acte\s+d'engagement)")
+_PLI_SIGNE = re.compile(
+    rf"\b(?:l'|les?\s|chaque\s|tou(?:te)?s\s+les\s){_LE_PLI}\b(?P<entre>[^.;:]{{0,160}}?)"
+    r"\b(?:doit|doivent|devra|devront|sera|seront|est|sont)\s+(?:\w+\s+){0,2}?(?:etre\s+(?:\w+\s+){0,2}?)?signee?s?\b"
+    rf"|\bla\s+signature(?:\s+electronique)?(?:\s+d(?:es?|u|e\s+l')\s*{_LE_PLI.replace('quoi', 'quoi2')}\b)?(?P<entre2>[^.;:]{{0,80}}?)"
+    r"\best\s+(?:\w+\s+)?(?:obligatoire|exigee|requise|imposee)\b")
+# Une partie du pli seulement, un cas particulier, ou plus tard.
+_PAS_TOUT_LE_PLI = re.compile(
+    r"\b(?:dont|lesquel(?:le)?s|laquelle|lequel|a\s+signer|si|en\s+cas\s+de|lorsque?|quand|le\s+cas\s+echeant|uniquement|seule?s?|sous-traitan\w+"
+    r"|attributaires?|attribution|titulaire|retenue?s?|contrat|copie\s+de\s+sauvegarde|visite|certificat|attestations?)\b")
+_AU_DEPOT = re.compile(r"\b(?:depot|depose\w*|remise?s?|remettre|transmi\w+|transmettre|offres?|candidatures?|plis?|propositions?|reponses?)\b")
+
+
+def demandes_du_pli(plie: str) -> list[tuple[int, int, frozenset[str]]]:
+    """[(où commence la demande, où elle finit, les types de pièces qu'elle vise)] : les phrases d'un règlement, plié ligne à ligne, qui
+    veulent tout le pli signé à la remise."""
+    trouvees = []
+    for m in _PLI_SIGNE.finditer(plie):
+        debut = max(plie.rfind(fin, 0, m.start()) for fin in ".;:•■") + 1
+        phrase = re.sub(r"\s+", " ", re.match(r"[^.;:]*", plie[debut:])[0])
+        quoi = re.sub(r"\s+", " ", m["quoi"] or m["quoi2"] or "documents").rstrip("s")
+        if _PAS_TOUT_LE_PLI.search(phrase) or not extrait_exige_signature(phrase) or not _AU_DEPOT.search(phrase.replace(quoi, "", 1)):
+            continue
+        vises = (_CANDIDATURE if quoi == "candidature" and " offre" not in phrase else {"acte_engagement_template"} if quoi == "acte d'engagement"
+                 else _A_SIGNER - _CANDIDATURE if quoi == "offre" and "candidature" not in phrase else _A_SIGNER)
+        trouvees.append((m.start(), m.end(), frozenset(vises)))
+    return trouvees
+
+
 def normaliser(texte: str) -> str:
     s = unicodedata.normalize("NFKD", texte.lower().replace("’", "'"))
     s = "".join(c for c in s if not unicodedata.combining(c))

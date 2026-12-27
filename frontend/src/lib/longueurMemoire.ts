@@ -92,10 +92,13 @@ export function direLongueur(dossier: LimitePages | null, choix: ChoixLongueur |
   return texte + (/annexes comprises/.test(dossier.precision) ? ' Synorix ne compte que celles du mémoire\u00a0: gardez de la place pour vos annexes.' : '')
 }
 
-/** Ce que tient une page du Word, titres et dessins compris ; la page de garde et le sommaire en prennent deux. */
+/** Ce que tient une page du Word, titres et dessins compris ; la page de garde et le sommaire en prennent deux… */
 const MOTS_PAR_PAGE = 300
+/** … sauf dans un mémoire si court qu'il s'en passe (serveur : services/limite_pages.py). */
+export const PRESENTATION_COURTE = 6
+const pagesDeTexte = (pages: number): number => (pages > PRESENTATION_COURTE ? pages - 2 : pages)
 
-const tropCourt = (parties: number, pages: number): boolean => Math.max(1, pages - 2) * MOTS_PAR_PAGE < parties * SEUIL_SECTION_BREVE
+const tropCourt = (parties: number, pages: number): boolean => pagesDeTexte(pages) * MOTS_PAR_PAGE < parties * SEUIL_SECTION_BREVE
 
 /** Trop de parties pour si peu de pages : à savoir avant de rédiger. `demandees` : combien l'acheteur en demande ; s'il en demande déjà trop
  *  pour ces pages, il n'y a rien à retirer (`aFaire`). */

@@ -81,8 +81,16 @@ test('le jour de la visite se demande avec l’essentiel quand le dossier en par
   }
   assert.deepEqual(place({ statut: 'obligatoire', date: null }), ['en haut', 'obligatoire'])
   assert.deepEqual(place({ statut: 'facultative', date: null }), ['en haut', 'facultative'])
+  assert.deepEqual(place({ statut: 'obligatoire', date: '2026-12-08' }), ['en haut', 'obligatoire, le mardi 8 décembre 2026'])
   for (const autre of [undefined, null, { statut: 'aucune' as const, date: null }]) assert.deepEqual(place(autre), ['options', undefined])
   assert.match(sansCommentaires(lire('src/routes/project/StepMemoire.tsx')), /visite=\{champsCritiques\?\.fields\.visite_site\?\.value\}/)
+})
+
+test('une date de visite mal écrite retient la rédaction : le mémoire partirait sans dire la visite', () => {
+  const formulaireLu = sansCommentaires(lire('src/components/project/FormulaireMemoire.tsx'))
+  assert.match(formulaireLu, /<ChampDate [^>]*onFausse=\{setVisiteFausse\}/)
+  assert.match(formulaireLu, /onClick=\{onGenerer\} disabled=\{[^}]*visiteFausse\}/)
+  assert.match(sansCommentaires(lire('src/components/ui/champ.tsx')), /\{fausse && <ErreurChamp>\{DATE_FAUSSE\}<\/ErreurChamp>\}/)
 })
 
 test("l’éditeur du mémoire corrige l’orthographe en français", () => {

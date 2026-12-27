@@ -289,6 +289,9 @@ def classer(exigence) -> Classification:
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
         libelle = nom[:1].upper() + nom[1:]
+        if type_ == _QUALIFICATION and moment["si"] == demandees.AU_CHOIX and getattr(exigence, "priority", None) == "obligatoire":
+            moment["si"] = None                         # « Qualibat 2181 ou équivalent, par tout moyen » : le certificat est au choix, pas la preuve
+            libelle += "" if "equivalen" in _norm(libelle) else ", ou équivalent"
         if type_ == "autre" and types_demandes(nom) is not None:
             groupe, type_ = "completer", CAHIER         # son fichier est dans le dossier (services/pieces_par_lot.py)
     elif type_ == "chiffre_affaires" and _DES_BILANS.search(_norm(piece.get("nom"))):
@@ -356,7 +359,7 @@ class ChecklistPlan:
                 f"réconciliation mappé({mapped})+exclu({len(self.excluded)})")
 
 
-def plan_checklist(rows) -> ChecklistPlan:
+def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPlan:
     """Classe puis consolide une liste d'exigences (ComplianceItem) en lignes de
     checklist. Consolidation par (scope, type de pièce) ; non-pièces exclues.
     Une pièce demandée plusieurs fois garde sa demande la plus forte.
@@ -368,6 +371,7 @@ def plan_checklist(rows) -> ChecklistPlan:
 
     ``rows`` : itérable d'objets portant ``exigence_text``, ``lot``,
     ``source_excerpt``, ``piece``. Fonction PURE (aucune DB) — testable directement.
+    ``declaration_a_remplir`` : l'acheteur joint son modèle de déclaration sur l'honneur.
     """
     def _scope(r):
         return None if getattr(r, "lot", None) in (None, "_commun") else r.lot
@@ -409,7 +413,7 @@ def plan_checklist(rows) -> ChecklistPlan:
     for r in per_lot:
         _ingest(r, _scope(r))
     _reunir_les_sigles(plan)
-    _tenir_compte_des_formulaires(plan)
+    _tenir_compte_des_formulaires(plan, declaration_a_remplir)
     return plan
 
 
@@ -504,9 +508,9 @@ def _ranger_les_renseignements(plan: ChecklistPlan, formulaire: Optional[Checkli
             formulaire.merged_count += ligne.merged_count
 
 
-def _tenir_compte_des_formulaires(plan: ChecklistPlan) -> None:
+def _tenir_compte_des_formulaires(plan: ChecklistPlan, declaration_a_remplir: bool) -> None:
     """Le DC1 et le DUME sont eux-mêmes des déclarations sur l'honneur : celle que le règlement demande à côté est la même, et le modèle
-    qu'il laisse au choix devient la pièce à remettre. Le DUME remplace le DC1 et le DC2, et l'acheteur ne peut pas le refuser :
+    qu'il laisse au choix devient la pièce à remettre ; sauf quand l'acheteur donne le sien à remplir. Le DUME remplace le DC1 et le DC2, et l'acheteur ne peut pas le refuser :
     demandé avec eux, il est au choix."""
     au_depot = {l.canonical_type: l for l in plan.lines
                 if l.scope is None and l.quand != demandees.ATTRIBUTION and l.si in (None, demandees.AU_CHOIX)}
@@ -515,7 +519,7 @@ def _tenir_compte_des_formulaires(plan: ChecklistPlan) -> None:
     if dume and ("dc1" in au_depot or "dc2" in au_depot):
         dume.label, dume.quand, dume.si = "DUME, à la place des formulaires DC1 et DC2", demandees.DEPOT, demandees.AU_CHOIX
     porteuse = au_depot.get("dc1") or dume
-    if honneur and honneur.quand and porteuse:
+    if honneur and honneur.quand and porteuse and not declaration_a_remplir:
         plan.lines.remove(honneur)
         porteuse.label = f"{PIECES[porteuse.canonical_type][1]}, déclaration sur l’honneur comprise"
         porteuse.merged_count += honneur.merged_count
