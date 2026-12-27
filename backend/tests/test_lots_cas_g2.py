@@ -255,6 +255,9 @@ def test_allotissement_positif_et_negatif():
     "Allotissement\tNON\t1.2", "Allotissement : sans objet", "Structure Lot unique",
     "La consultation n’est pas décomposée en lots pour les motifs suivants :", "Les travaux ne sont pas divisés en plusieurs lots.",
     "Les opérateurs économiques souhaitant candidater au lot unique de la consultation",
+    "La présente consultation ne fait pas l’objet d’allotissement.", "Ce marché ne fait pas l’objet d’une division en lots.",
+    "3.4.1 Allotissement\nLa présente consultation porte sur un marché unique de travaux de peinture.",
+    "La consultation donnera lieu à l’attribution \nd’un marché unique.",
 ])
 def test_un_dossier_qui_dit_n_avoir_pas_de_lots_n_appelle_pas_l_ia(phrase):
     """La phrase est souvent dans une seule pièce ; les autres parlent de lots par habitude, l'acte d'engagement laisse un blanc à remplir."""
@@ -267,6 +270,7 @@ def test_un_dossier_qui_dit_n_avoir_pas_de_lots_n_appelle_pas_l_ia(phrase):
 def test_un_marche_alloti_dont_une_piece_parle_de_lot_unique_garde_le_filet():
     rc = "Le marché est alloti. Chaque lot fait l’objet d’un marché.\nLot Maçonnerie, lot Couverture"
     assert LF.filet_necessaire({"RC.pdf": rc, "CCAP.pdf": "Marché non alloti."}, [], None) is True
+    assert LF.filet_necessaire({"RC.pdf": "La consultation porte sur un marché unique par lot. Lot n° 1 et lot n° 2."}, [], None) is True
     assert LF.filet_necessaire({"RC.pdf": "Les prestations sont réparties en deux lots", "CCAP.pdf": "Lot unique"}, [], None) is True
 
 

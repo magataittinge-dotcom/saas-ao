@@ -1052,15 +1052,18 @@ def extract_announced_from_docs(documents) -> Optional[int]:
 
 # « En cas d'allotissement », « en cas de non-allotissement » : les formulaires du ministère prévoient les deux, ils ne disent rien du marché.
 _ALLOTISSEMENT_EN_CAS = re.compile(r"\ben\s+cas\s+d(?:'|e\s+)(?:non[\s-]+)?allot\w+")
-# « n'est pas alloti », « il n'est pas prévu de décomposition en lots », « Allotissement : NON », « lot unique » : le marché n'a pas de lots.
+# « n'est pas alloti », « il n'est pas prévu de décomposition en lots », « Allotissement : NON », « lot unique » : le marché n'a pas de lots ;
+# « porte sur un marché unique de travaux de peinture » non plus, sauf « un marché unique par lot ».
 _ALLOTISSEMENT_NIE = re.compile(
     r"\b(?:non|pas|sans|aucun)[\s-]+(?:l'|d'|\w+\s+)?allot\w+"
     r"|\b(?:pas|sans|aucune?)\s+(?:\w+\s+){0,3}(?:decompo|divis|decoup|repart|scind|separ|fractionn)\w*\s+en\s+(?:\w+\s+)?lots?\b"
+    r"|\bpas\s+l'objet\s+d'(?:une?\s+)?(?:allot\w+|(?:decompo|divis|decoup|repart|separ|fractionn)\w*\s+en\s+lots\b)"
     r"|\ballotissement\s*[:\-]?\s*(?:non|neant|sans\s+objet)\b"
+    r"|\b(?:porte\s+sur|attribution\s+d'|(?:conclu\s+)?sous\s+(?:la\s+)?forme\s+d')\s*un\s+marche\s+unique\b(?!\s+(?:par|pour|regroup|comprenant)\b)"
     r"|(?<!pas passe en )(?<!pas en )(?<!pas un )\blot\s+unique\b")
 _ALLOTISSEMENT_AFFIRME = re.compile(rf"\b(?:est|sont)\s+(?:\w+\s+)?allot\w+|\blots?\s+suivants\b|\ben\s+{_COMBIEN}\s+lots?\b")
 # « au lot n°…… » : un blanc à remplir, pas un lot.
-_LOT_CITE = re.compile(r"\ballot\w+|\blots?\s+(?:\d|n\s*°(?!\s*[.…_]))")
+_LOT_CITE = re.compile(r"\ballot\w+|\blots?\s+(?:n\s*°?\s*)?\d")
 
 
 def mentions_allotissement(text: str) -> bool:
