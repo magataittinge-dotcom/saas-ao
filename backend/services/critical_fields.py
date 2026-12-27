@@ -231,7 +231,8 @@ def _time_near_date(excerpt: str, target: Optional[date] = None) -> Optional[str
 
 
 _PIECES_DU_DELAI = ("ccap", "rc", TYPE_AE)
-_DUREE = re.compile(r"(\d{1,3})\s*(?:(?:a|et|ou|-|–)\s*(\d{1,3})\s*)?(mois|semaine|jour)")
+_DUREE = re.compile(r"(\d{1,3})\s*\)?\s*(?:(?:a|et|ou|-|–)\s*(\d{1,3})\s*)?(mois|semaine|jour)")
+_DUREE_EN_LETTRES = re.compile(r"([a-z]+(?:-[a-z]+){0,3})\s+(?:mois|semaines?|jours?)\b")
 _DU_DELAI, _D_UN_AUTRE = re.compile(r"\b(?:delais?|durees?)\b"), re.compile(r"\b(?:validite|paiement|garantie|parfait|preparation|questions?|remise|offres?)\b")
 
 _JUSQU_A_UNE_DATE = re.compile(r"\w*\s+(?:\w+\s+){0,2}avant\b")           # « réponses au plus tard six (6) jours avant la date limite »
@@ -240,7 +241,7 @@ _JUSQU_A_UNE_DATE = re.compile(r"\w*\s+(?:\w+\s+){0,2}avant\b")           # « r
 def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
     """Le passage qui donne cette durée après avoir parlé d'un délai : « 12 mois » est aussi l'âge d'une garantie, et l'IA écrit « 8 à 12 semaines »
     ce que le règlement range dans un tableau (« 8 semaines 12 semaines »). À défaut, la clause du délai qui en donne un, écrit en lettres : celle
-    qui donne un autre nombre (« un délai supérieur à trois (3) mois ») n'est pas sa source."""
+    qui donne un autre nombre (« un délai supérieur à trois (3) mois », « excède deux mois ») n'est pas sa source."""
     if duree := _DUREE.search(_strip_accents(valeur.lower())):
         bas, haut, unite = duree.groups()
         ecrite = re.compile(rf"\b0?{bas}\b" + (rf"[^.;]{{0,24}}?\b0?{haut}\b" if haut else "") + rf"\s*(?:\)\s*|\([^)\n]{{1,20}}\)\s*)?{unite}")
@@ -252,7 +253,14 @@ def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
     if source := _locate_value(docs, valeur, _PIECES_DU_DELAI):
         return source
     clause, source = _find_in_docs(docs, re.compile(r"delai\s+d\W{0,2}execution[^.]{0,120}?\b(?:mois|semaines?|jours?)\b"), _PIECES_DU_DELAI)
-    return source if clause and set(re.findall(r"\d+", clause[0])) <= set(re.findall(r"\d+", valeur)) else None
+    return source if clause and _nombres_dits(clause[0]) <= _nombres_dits(_strip_accents(valeur.lower())) else None
+
+
+def _nombres_dits(norm: str) -> set[int]:
+    """Ceux d'une clause : en chiffres partout, en lettres devant l'unité (« excède deux mois »)."""
+    from services.date_questions import NOMBRES
+    en_lettres = {NOMBRES[m[1]] for m in _DUREE_EN_LETTRES.finditer(norm) if m[1] in NOMBRES}
+    return en_lettres | {int(n) for n in re.findall(r"\d+", norm)}
 
 
 def _validite_des_offres(docs: List, jours) -> dict:

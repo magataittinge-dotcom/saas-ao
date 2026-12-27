@@ -308,6 +308,17 @@ def test_une_clause_qui_donne_un_autre_delai_n_est_pas_la_source():
     assert source["document"] == "AE.odt" and "six (6) jours" in source["excerpt"]
 
 
+def test_l_avance_due_au_dela_de_deux_mois_ne_dit_pas_le_delai():
+    avance = "L'avance est due lorsque le délai d'exécution excède deux mois."
+    dit = "treize (13) mois, comprenant une période de préparation d'un (1) mois"
+    assert _source_du_delai(dit, _piece(avance)) is None
+    ccap = _piece(f"{avance}\n\n{AILLEURS}Le délai global d'exécution de l'opération est fixé à : 13 mois, période de préparation comprise.")
+    assert "fixé à : 13 mois" in _source_du_delai(dit, ccap)["excerpt"]
+    rc = _piece(f"{avance}\n\n{AILLEURS}Le délai global d'exécution de l'opération est fixé à treize\n(13) mois.", "rc")
+    assert "(13) mois" in _source_du_delai(dit, rc)["excerpt"]
+    assert _source_du_delai("deux mois, préparation comprise", _piece("Le délai d'exécution est de deux mois."))["excerpt"].endswith("deux mois.")
+
+
 # ── La visite ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 NOTEE = [{"nom": "Prix", "poids": 45}, {"nom": "Valeur technique", "poids": 45, "sous_criteres": [{"nom": "Visite sur site", "poids": 4}]}]
