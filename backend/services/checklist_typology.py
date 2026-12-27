@@ -591,6 +591,9 @@ def _ranger_les_certificats(nom: str) -> str:
 # « Le numéro unique d'identification (SIREN) », « nom et coordonnées du représentant » : une ligne à remplir, aucun fichier ne la porte.
 _RENSEIGNEMENT = re.compile(r"(?:l[ea]s? |l')?(?:nom\b|prenom\b|coordonnees\b(?! banc)|adresses?\b|numero (?:unique )?(?:d'identification|(?:de )?sire[nt])\b|sire[nt]\b)")
 _FORMULAIRES = ("dc1", "dume", "dc2", "acte_engagement")
+# Celui que des acheteurs écrivent eux-mêmes : l'identité, les capacités et la déclaration sur l'honneur, dans un seul Word.
+_DE_L_ACHETEUR = re.compile(r"(?:l[ea] )?(?:document unique|formulaire(?: unique)?|imprime(?: unique)?|cadre)(?: de reponse)? (?:de |a la )(?:la )?candidature\b")
+_A_SA_PLACE = "à la place du document de candidature de l’acheteur"
 
 
 def _ranger_les_renseignements(plan: ChecklistPlan, formulaire: Optional[ChecklistLine]) -> None:
@@ -604,21 +607,29 @@ def _ranger_les_renseignements(plan: ChecklistPlan, formulaire: Optional[Checkli
 def _tenir_compte_des_formulaires(plan: ChecklistPlan, declaration_a_remplir: bool) -> None:
     """Le DC1 et le DUME sont eux-mêmes des déclarations sur l'honneur : celle que le règlement demande à côté est la même, et le modèle
     qu'il laisse au choix devient la pièce à remettre ; sauf quand l'acheteur donne le sien à remplir. Le DUME remplace le DC1 et le DC2, et l'acheteur ne peut pas le refuser :
-    demandé avec eux, il est au choix, et eux sont à remettre (« un DUME, ou à défaut les formulaires DC1 et DC2 »)."""
+    demandé avec eux, il est au choix, et eux sont à remettre (« un DUME, ou à défaut les formulaires DC1 et DC2 »). Quand le règlement
+    laisse le choix entre son propre document de candidature et eux, c'est le sien qui est à remettre."""
     au_depot = {l.canonical_type: l for l in plan.lines
                 if l.scope is None and l.quand != demandees.ATTRIBUTION and l.si in (None, demandees.AU_CHOIX)}
-    _ranger_les_renseignements(plan, next((au_depot[t] for t in _FORMULAIRES if t in au_depot), None))
-    dume, honneur = au_depot.get("dume"), au_depot.get("declaration_honneur")
     nationaux = [au_depot[t] for t in ("dc1", "dc2") if t in au_depot]
-    if dume and nationaux:
+    dume, honneur = au_depot.get("dume"), au_depot.get("declaration_honneur")
+    remplacants = [*nationaux, *filter(None, [dume])]
+    propre = next((l for l in plan.lines if l.canonical_type == "autre" and l.scope is None and l.quand != demandees.ATTRIBUTION
+                   and _DE_L_ACHETEUR.match(_norm(l.label))), None) if remplacants and all(l.si == demandees.AU_CHOIX for l in remplacants) else None
+    _ranger_les_renseignements(plan, propre or next((au_depot[t] for t in _FORMULAIRES if t in au_depot), None))
+    if propre:
+        propre.quand, propre.si = demandees.DEPOT, None
+        for formulaire in remplacants:
+            formulaire.label, formulaire.quand = f"{PIECES[formulaire.canonical_type][1]}, {_A_SA_PLACE}", demandees.DEPOT
+    elif dume and nationaux:
         if dume.si is None or all(l.si == demandees.AU_CHOIX for l in nationaux):       # l'un ou l'autre, mais il en faut un
             for formulaire in nationaux:
                 formulaire.quand, formulaire.si = demandees.DEPOT, None
         dume.label, dume.quand, dume.si = "DUME, à la place des formulaires DC1 et DC2", demandees.DEPOT, demandees.AU_CHOIX
-    porteuse = au_depot.get("dc1") or dume
+    porteuse = propre or au_depot.get("dc1") or dume
     if honneur and honneur.quand and porteuse and not declaration_a_remplir:
         plan.lines.remove(honneur)
-        porteuse.label = f"{PIECES[porteuse.canonical_type][1]}, déclaration sur l’honneur comprise"
+        porteuse.label = f"{porteuse.label if propre else PIECES[porteuse.canonical_type][1]}, déclaration sur l’honneur comprise"
         porteuse.merged_count += honneur.merged_count
         demande_plus = honneur.rang < porteuse.rang
         if demande_plus:
