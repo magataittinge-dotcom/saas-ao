@@ -1,10 +1,16 @@
-import type { TableauDePrix } from '@/types'
+import type { MontantOffre, TableauDePrix } from '@/types'
 import { espacesFr } from '@/lib/espacesFr'
 
 /** La forme n'est dite vérifiée que si des lignes à chiffrer ont été reconnues : dans un PDF, rien n'est compté. */
 export const formeVerifiee = (t?: TableauDePrix | null): boolean => !!t && t.valid && t.nb_lignes > 0
 
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
+
+/** L'acte d'engagement déposé porte-t-il le total du tableau de prix ? Un fait de forme : l'acheteur lit les deux. */
+export function phraseMontant({ total_ht, tableaux, ecrit }: MontantOffre): string {
+  const total = `${tableaux.length > 1 ? 'Total des tableaux de prix' : 'Total du tableau de prix'}\u00a0: ${euros.format(total_ht)} HT`
+  return ecrit ? `${total}, bien écrit dans ce formulaire.` : `${total}. Ce montant n’a pas été retrouvé dans ce formulaire\u00a0: vérifiez que les deux se répondent.`
+}
 
 /**
  * Ce que le contrôle de forme a lu dans un tableau de prix rempli, écrit une fois pour les étapes Pièces et Déposer : ses lignes et

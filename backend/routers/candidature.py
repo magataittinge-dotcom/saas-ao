@@ -31,12 +31,12 @@ from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
 from models.organization import Organization
-from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project
+from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse, FormulairePrerempli
 from services import (
-    cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, pieces_ajoutees, stockage,
+    cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, montant_offre, pieces_ajoutees, stockage,
 )
 from services.ancres_projet import chemin_pdf
 from services.audit_logger import log_action
@@ -52,6 +52,7 @@ from services.libreoffice_isole import PdfConversionError
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert
 from services.page_annexe import page_de_l_attestation
 from services.pieces_par_lot import TRAMES, VISITE
+from services.pieces_recues import pieces_recues
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -150,7 +151,7 @@ def _avec_le_fait_jointe(db: Session, project) -> list:
     for ligne in lignes:
         if ligne.document_type_required == "memoire_technique":
             ligne.cadres = cadre_acheteur.noms_a_remplir(db, project)
-    return format_des_prix.dire(db, project, dire_l_annexe(db, project.id, lignes))
+    return montant_offre.dire(format_des_prix.dire(db, project, dire_l_annexe(db, project.id, lignes)))
 
 
 @router.get("/{project_id}/checklist/{item_id}/modele")
@@ -328,8 +329,9 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
 
     def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
         autre_format = _autre_format(db, project_id, ligne_id, safe_name)
+        trame = _texte_de_la_trame(db, project_id, ligne_id) if type_ == montant_offre.ACTE else ""
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
-        controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret)
+        controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret, trame=trame)
         if autre_format:
             controle = {**(controle or {}), "motif": autre_format}      # le bon fichier d'abord : le reste se relira sur lui
         ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=f"/uploads/{rel_path.as_posix()}",
@@ -343,6 +345,11 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
         if reponse is None:     # rien n'est rangé : le fichier ne reste pas seul sur le disque
             abs_path.unlink(missing_ok=True)
     return reponse
+
+
+def _texte_de_la_trame(db: Session, project_id: str, ligne_id: Optional[str]) -> str:
+    return pieces_recues(db, project_id, ProjectDocument.extracted_text).join(
+        ChecklistItem, ChecklistItem.template_project_doc_id == ProjectDocument.id).filter(ChecklistItem.id == ligne_id).scalar() or ""
 
 
 def _autre_format(db: Session, project_id: str, ligne_id: Optional[str], nom: str) -> Optional[str]:
