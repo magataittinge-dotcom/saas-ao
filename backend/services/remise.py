@@ -59,6 +59,11 @@ _ANCIENNE_APRES = re.compile(
 # La fin d'une question, sans passer à un autre paragraphe : « … est-elle maintenue à 12h00, comme au règlement ? »
 _QUESTION = re.compile(r"(?:(?!\n\s{0,20}(?:\n|\d+\s?[.)°]|[-•*])|question|reponse)[^.!?]){0,200}\?")
 _LIMITE = re.compile(r"\b(?:limites?|plus tard|avant|jusqu.au|delais?|dlro|echeances?|clotures?|rigueur)\b")
+# « Aucun pli ne pourra être réceptionné entre le 24/12/2026 et le 03/01/2027 » : l'acheteur est fermé, ce n'est pas la remise.
+_ENTRE_LE = re.compile(r"\b(?:entre|du|de)\s+(?:le\s+)?(?:\w+di\s+)?$")
+_ET_LE = re.compile(r"[\w\s,]{0,20}?\b(?:et|au|jusqu.au)\s+(?:le\s+)?(?:\w+di\s+)?")
+_SANS_RECEPTION = re.compile(r"\b(?:aucune?|ne|ferme(?:e?s?|tures?)|conges?|interrup\w+)\b|\bn.(?:est|y)\b")
+_AUCUN_PLI = re.compile(rf"\baucune?\s+{_PLIS}\b(?:(?!\b(?:apres|avant|passee?|depass|posterieur|ulterieur|plus tard|jusqu)|\bau.dela\b)[^.;])*$")
 _REFERENCE = re.compile(r"\b(?:lois?|decrets?|arretes?|ordonnances?|circulaires?|directives?|versions?|editions?|indices?|n°)(?!\w)")
 _PORTEE, _ECART = 250, 45          # en signes : du sujet à son jour, du jour à son heure
 _DIT_AUTRE_CHOSE = ("autre", "rendez_vous")
@@ -231,15 +236,26 @@ class _Lecture:
     def premier_jour(self) -> Optional[date]:
         """Le premier jour, écrit avec son année ou son jour de la semaine, que le texte donne pour limite à la remise, dans la phrase qui parle
         d'elle : un règlement cite aussi des arrêtés, et porte sa propre date en bas de page."""
-        for m in self.jours:
+        for i, m in enumerate(self.jours):
             sujet, jour = self._devant(m.start(), False), _date(m) or _sans_annee(self.plie, m)
-            if sujet is None or sujet.lastgroup in _DIT_AUTRE_CHOSE or sujet.end() < m.start() - 150 or jour is None:
+            if sujet is None or sujet.lastgroup in _DIT_AUTRE_CHOSE or sujet.end() < m.start() - 150 or jour is None or self._ferme(i, sujet):
                 continue
             tout_pres = sujet.lastgroup == "remise" and m.start() - sujet.end() <= 40
             if ((tout_pres or _LIMITE.search(self.plie, max(0, sujet.start() - 60), m.start())) and not self._remplacee(m.start(), fin=m.end())
                     and not any(motif.search(self.plie, sujet.end(), m.start()) for motif in (_REFERENCE, _AUTRE_PHRASE))):
                 return jour
         return None
+
+    def _ferme(self, i: int, sujet: re.Match) -> bool:
+        """Le début d'une période, jamais une limite ; ou un jour où l'acheteur ne reçoit rien."""
+        debut = self.jours[i].start()
+        if self._ouvre_une_periode(i) or _AUCUN_PLI.search(self.plie, max(0, sujet.start() - 80), debut):
+            return True
+        return i > 0 and self._ouvre_une_periode(i - 1) and bool(_SANS_RECEPTION.search(self.plie, max(0, sujet.start() - 80), self.jours[i - 1].start()))
+
+    def _ouvre_une_periode(self, i: int) -> bool:
+        m, suivant = self.jours[i], self.jours[i + 1] if i + 1 < len(self.jours) else None
+        return bool(suivant and _ENTRE_LE.search(self.plie, max(0, m.start() - 25), m.start()) and _ET_LE.fullmatch(self.plie, m.end(), suivant.start()))
 
     def _amenee(self, sujet: re.Match, h: re.Match) -> bool:
         """Sans son jour, une heure ne compte que dans la phrase qui parle de la remise, dite comme une limite."""
