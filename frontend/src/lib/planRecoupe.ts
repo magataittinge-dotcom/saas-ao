@@ -8,6 +8,7 @@ const MOTS_VIDES = new Set([
   'de', 'du', 'des', 'la', 'le', 'les', 'l', 'd', 'et', 'au', 'aux', 'a', 'en', 'un', 'une', 'pour', 'par', 'sur', 'dans', 'avec', 'ou',
   'ce', 'ces', 'son', 'sa', 'ses', 'notre', 'nos', 'votre',
   'dedie', 'dediee', 'detaille', 'detaillee', 'complet', 'complete', 'propre', 'specifique', 'general', 'generale',
+  'chantier', 'travaux',        // de quoi parle tout le mémoire : « Références chantiers » n'est pas « Effectifs dédiés au chantier »
 ])
 
 const plier = (texte: string): string =>

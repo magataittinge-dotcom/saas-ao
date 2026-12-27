@@ -34,7 +34,9 @@ test('titres proches : un mot significatif en commun, ou l’un inclus dans l�
   assert.equal(titresProches('Matériel', 'Personnel'), false)
   assert.equal(titresProches('', 'Matériel'), false)
   assert.equal(titresProches('Les des et', 'Du la le'), false)                                  // que des mots vides
-  assert.equal(titresProches('Organisation de chantier', 'Chantier propre'), true)
+  // « chantier », « travaux » : de quoi parle tout le mémoire
+  assert.equal(titresProches('Effectifs dédiés au chantier', 'Références chantiers'), false)
+  assert.equal(titresProches('Délai de travaux', 'Conducteur de travaux'), false)
 })
 
 test('recoupements : la seconde partie cochée de même sous-critère et de titre proche renvoie à la première', () => {
@@ -74,14 +76,14 @@ test('recoupements : ce que l’acheteur demande n’est jamais proposé à reti
   const moyens = { sous_criteres: [SC('Moyens')] }
   const ch = (id: string, titre: string) => ({ chapitre: { id, titre } })
   const demande = { libelle: 'Les moyens matériels' } as PartiePlan['attendues'][number]
-  const premiere = p('partie_c.a', 'Effectifs du chantier', { ...moyens, ...ch('att_1', 'Méthodologie') })
+  const premiere = p('partie_c.a', 'Effectifs et matériels', { ...moyens, ...ch('att_1', 'Méthodologie') })
   const signalees = (...suite: PartiePlan[]) => [...recoupements([premiere, ...suite]).keys()]
   // la seule partie d'un chapitre de l'acheteur, même sous un autre titre que lui : le chapitre disparaîtrait
   assert.deepEqual(signalees(p('partie_c.b', 'Matériels du chantier', { ...moyens, ...ch('att_4', 'Moyens matériels') })), [])
   // celle qui ouvre son chapitre (même titre) reste ; une autre partie du même chapitre se signale
   assert.deepEqual(signalees(
     p('partie_c.b', 'Matériels du chantier', { ...moyens, ...ch('att_4', 'Matériels du chantier') }),
-    p('partie_c.c', 'Engins de chantier', { ...moyens, ...ch('att_4', 'Matériels du chantier') })), ['partie_c.c'])
+    p('partie_c.c', 'Matériels de levage', { ...moyens, ...ch('att_4', 'Matériels du chantier') })), ['partie_c.c'])
   // une demande de l'acheteur, qu'elle ait créé la partie ou qu'elle s'y range
   assert.deepEqual(signalees(p('partie_b.b', 'Matériels du chantier', { ...moyens, attendue: 'att_9' })), [])
   assert.deepEqual(signalees(p('partie_b.b', 'Matériels du chantier', { ...moyens, attendues: [demande] })), [])
