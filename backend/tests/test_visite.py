@@ -261,6 +261,12 @@ def test_une_periode_a_cheval_sur_deux_annees():
     ("ATTENTION : / Les candidats sont informés qu'il ne sera pas effectué de visites des lieux du mercredi 10/02/2027 inclus au dimanche / 14/02/2027 inclus.",
      "10/02-14/02"),
     ("Les visites sont suspendues du 28 décembre 2026 au 3 janvier 2027.", "28/12-03/01"),
+    # le site ferme le soir et rouvre le matin
+    ("Visites sur rendez-vous. / NOTA : le site est fermé du 18/12/2026 au soir jusqu’au 04/01/2027", "19/12-04/01"),
+    ("Visites sur rendez-vous. / NOTA : le site est fermé du 18/12/2026 au soir jusqu’au 04/01/2027 / 7 - Questions / Les services sont fermés du 18/12/2026 "
+     "au soir jusqu’au 04/01/2027 au / matin.", "19/12-03/01"),
+    ("Aucune visite ne pourra être effectuée après le 12 février 2027.", ""),
+    ("Aucune visite du 9 février 2027 au soir au 10 février 2027 au matin.", ""),
     ("Il n'y aura pas de visite le dimanche 14 février 2027.", "14/02-14/02"),
     ("Les visites n'auront pas lieu les 9 et 11 février 2027.", "09/02-09/02 11/02-11/02"),
     ("Visites possibles tous les jours, sauf le vendredi 12 février 2027.", "12/02-12/02"),
