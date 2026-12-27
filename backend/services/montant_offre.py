@@ -17,6 +17,9 @@ _ESTIMATIF = "dqe_template"
 # Un nombre d'au moins trois chiffres, ses milliers séparés d'une espace ou d'un point, ou collés.
 _NOMBRE = re.compile(r"(?<![\d,])(\d{1,3}(?:[^\S\n]\d{3}|\.\d{3})++|\d{3,12}+)(?:[.,](\d{1,2}))?(?!\d)")
 _DEMANDE = re.compile(r"\b(?:montants?|prix)\b[^\n]{0,80}?\b(?:h\.? ?t\b|hors t(?:axes?|\.?v\.?a)\b)", re.I)
+# « Aux prix indiqués dans l'annexe financière jointe », et nulle part « ci-dessous » : ce formulaire n'a pas de place pour un montant.
+_AILLEURS = re.compile(r"\baux prix (?:indiqués |détaillés |figurant |portés |et )*(?:dans|sur|au|du) ", re.I)
+_ICI = re.compile(r"\baux prix [^\n]{0,40}\bci[- ](?:dessous|après)\b", re.I)
 _NOMBRES_MAX = 300
 _ADDITIONNES_MAX = 24           # au-delà, une somme tomberait juste par hasard
 
@@ -26,8 +29,9 @@ def lire(texte: Optional[str], trame: str = "") -> Optional[dict]:
     lettres qu'aucun nombre ne redit."""
     if not texte or not texte.strip():
         return None
-    imprimes, nombres = set(_nombres(trame)), _nombres(texte)
-    return {"nombres": [n for n in nombres if n not in imprimes][:_NOMBRES_MAX], "demande": bool(_DEMANDE.search(re.sub(r"[^\S\n]+", " ", texte))),
+    imprimes, nombres, serre = set(_nombres(trame)), _nombres(texte), re.sub(r"[^\S\n]+", " ", texte)
+    return {"nombres": [n for n in nombres if n not in imprimes][:_NOMBRES_MAX],
+            "demande": bool(_DEMANDE.search(serre)) and not (_AILLEURS.search(serre) and not _ICI.search(serre)),
             "lettres": montant_en_lettres.sans_chiffres(texte, trame, nombres)}
 
 
