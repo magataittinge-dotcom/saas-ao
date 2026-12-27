@@ -26,6 +26,7 @@ from services.forme_marche import pour_la_redaction
 from services.heure_paris import aujourdhui
 from services.journaux import motif
 from services.longueur_redaction import Longueur
+from services.memoire_criteres import _est_prix
 from services.structure_memoire import A_REGENERER, MODELE, plan_range
 from services.version_de_piece import recentes_d_abord
 import logging
@@ -238,8 +239,9 @@ class MemoireGenerator:
                 lines.append(f"- {_ligne(c)}")
                 for sc in c.get("sous_criteres") or []:
                     lines.append(f"    • {_ligne(sc)}")
-            tech = next((c for c in criteres_jugement if _poids(c) >= 40 and c.get("sous_criteres")), None)
-            sous = tech["sous_criteres"] if tech else []
+            # Le critère qui pèse le plus hors prix : le mémoire ne parle jamais du montant de l'offre.
+            tech = max((c for c in criteres_jugement if _poids(c) and not _est_prix(c["nom"])), key=_poids, default={})
+            sous = [sc for sc in tech.get("sous_criteres") or [] if not _est_prix(sc["nom"])]
             meilleurs = [sc for sc in sous if _poids(sc) and _poids(sc) == max(map(_poids, sous))]
             if len(meilleurs) == 1:
                 lines.append(f"\n⚡ INSISTE PARTICULIÈREMENT sur '{meilleurs[0]['nom']}' ({meilleurs[0]['poids']}%) — c'est le sous-critère le mieux pondéré.")
