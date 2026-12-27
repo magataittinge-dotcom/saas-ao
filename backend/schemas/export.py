@@ -61,6 +61,13 @@ class LimitePages(BaseModel):
     source: Optional[SourceLimite] = None
 
 
+class CaracteresImposes(BaseModel):
+    """La police et la taille que l'acheteur demande (`services/caracteres.py`), et que le Word du mémoire suit."""
+    police: str
+    corps: float
+    source: SourceLimite
+
+
 class LongueurMemoire(BaseModel):
     """La longueur du Word face à celle qu'il doit tenir : la même pour Rédiger, la relecture et l'export."""
     pages: int                               # toutes celles du Word
@@ -68,6 +75,7 @@ class LongueurMemoire(BaseModel):
     limite_pages: Optional[LimitePages] = None      # celle que le mémoire suit : celle du dossier, sauf choix de l'entreprise
     limite_dossier: Optional[LimitePages] = None
     depassement: Optional[str] = None        # « 25 pages pour 20 au plus » ; None : le mémoire tient dans la limite
+    caracteres: Optional[CaracteresImposes] = None      # None : rien n'est demandé, ou le mémoire est écrit dans le cadre de l'acheteur
     dessins_retires: list[str] = []          # « la page de garde », « la carte » : ce que le Word laisse de côté quand la limite est très courte
 
 

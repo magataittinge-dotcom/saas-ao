@@ -64,7 +64,7 @@ def test_lecture_legere_des_comptes_du_memoire_identique_au_detail(client, db_se
     assert leger.status_code == 200
     assert leger.json() == client.get("/api/projects/proj-pac-leger/export/detail").json()["memoire_info"]
     assert leger.json()["passages_a_completer"] == 4
-    assert set(leger.json()) == {"version", "generated_at", "sections_count", "pages", "pages_comptees", "limite_pages", "limite_dossier", "depassement",
+    assert set(leger.json()) == {"version", "generated_at", "sections_count", "pages", "pages_comptees", "limite_pages", "limite_dossier", "depassement", "caracteres",
                                  "dessins_retires", "passages_a_completer"}
 
 
