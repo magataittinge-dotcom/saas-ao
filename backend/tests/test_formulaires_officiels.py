@@ -5,6 +5,8 @@ import zipfile
 
 import pytest
 from docx import Document
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
 
 from models.memoire_config import MemoireConfig
 from models.organization import Organization
@@ -141,3 +143,40 @@ def test_les_autres_modeles_du_ministere_ne_sont_pas_proposes(client, ao, db_ses
     db_session.add(Project(id="ao-voisin", organization_id="org-voisine", name="Voisin"))
     db_session.commit()
     assert client.get("/api/projects/ao-voisin/formulaires/dc1_template").status_code == 404
+
+
+def _cases(*lignes) -> bytes:
+    """Des lignes à cocher de Word (« FORMCHECKBOX »), chacune (cochée d'avance ?, texte)."""
+    doc = Document()
+    for cochee, texte in lignes:
+        p = doc.add_paragraph()
+        champ = '<w:checkBox><w:sizeAuto/><w:default w:val="0"/>' + ("<w:checked/>" if cochee else "") + "</w:checkBox>"
+        for contenu in (f'<w:fldChar w:fldCharType="begin"><w:ffData><w:enabled/>{champ}</w:ffData></w:fldChar>',
+                        '<w:instrText xml:space="preserve"> FORMCHECKBOX </w:instrText>', '<w:fldChar w:fldCharType="separate"/>', '<w:fldChar w:fldCharType="end"/>'):
+            p._p.append(parse_xml(f'<w:r {nsdecls("w")}>{contenu}</w:r>'))
+        p.add_run(texte)
+    sortie = io.BytesIO()
+    doc.save(sortie)
+    return sortie.getvalue()
+
+
+def _cochees(octets: bytes) -> list[bool]:
+    return [any(e.get(qn("w:val"), "1") == "1" for e in c.iter(qn("w:checked"))) for c in Document(io.BytesIO(octets)).element.body.iter(qn("w:checkBox"))]
+
+
+TOUS, VARIANTE, LE_LOT = " à tous les lots;", " à la variante suivante : ", "\tuniquement au lot(s) suivant(s)\u00a0: "
+
+
+def test_la_coche_tous_les_lots_posee_d_avance_passe_au_lot_choisi():
+    """Vu sur un vrai acte d'engagement : « tous les lots » coché par l'acheteur. Signé tel quel, il engage sur des lots sans offre."""
+    r = fp.preremplir(_cases((True, TOUS), (False, VARIANTE), (False, LE_LOT)), SOCIETE, marche=MARCHE)
+    assert r.remplis == ["numéro du lot"]
+    assert _lire(r.octets)[2].strip() == "uniquement au lot(s) suivant(s)\u00a0: 3"
+    assert _cochees(r.octets) == [False, False, True]
+
+
+def test_sans_coche_d_avance_aucune_case_n_est_touchee():
+    r = fp.preremplir(_cases((False, TOUS), (True, VARIANTE), (False, LE_LOT)), SOCIETE, marche=MARCHE)
+    assert (r.remplis, _cochees(r.octets)) == (["numéro du lot"], [False, True, False])
+    sans_lot = fp.preremplir(_cases((True, TOUS), (False, LE_LOT)), SOCIETE, marche={})
+    assert (sans_lot.remplis, _cochees(sans_lot.octets)) == ([], [True, False])
