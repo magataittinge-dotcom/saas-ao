@@ -197,6 +197,13 @@ def dire(db: Session, project, lignes: list[ChecklistItemResponse]) -> list[Chec
     return lignes
 
 
+def tableau_suivi(lignes: list) -> dict:
+    """La seconde version d'un tableau de prix, déposée comme une pièce ajoutée, se range juste après lui : {son id: la ligne du tableau}."""
+    tableaux = [l for l in lignes if l.document_type_required in TYPES_GRILLES_DE_PRIX]
+    return {a.id: t for t in reversed(tableaux) for a in lignes
+            if a.document_type_required in AJOUTEES.values() and _du_tableau(a, t, len(tableaux) == 1)}
+
+
 def _du_tableau(ajoutee, ligne, seul: bool) -> bool:
     """La pièce ajoutée est-elle une version de ce tableau ? Elle porte son nom (l'écran le lui donne), ou en nomme la sorte."""
     nom = _plie(ligne.details).strip()

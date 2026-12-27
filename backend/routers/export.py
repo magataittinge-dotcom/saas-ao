@@ -13,6 +13,7 @@ import mimetypes
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from services.rate_limit import limiter
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, defer
 
 from database import get_db, rendre_connexion
@@ -548,10 +549,13 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
 
     # ── Les pièces de la liste, dans l'ordre du RC. Un formulaire que la liste ne porte plus (version remplacée) reste ici.
     du_dossier = {d.id: d for d in project_docs}
-    # Un passage qui demande une pièce la demande avec l'offre, sauf dans les règles de la candidature : celui d'un CCTP aussi.
+    # Un passage qui demande une pièce la demande avec l'offre, sauf dans les règles de la candidature : celui d'un CCTP aussi. L'acte
+    # d'engagement, lui, n'en demande que pour l'offre (« joindre un relevé d'identité bancaire »).
+    actes = [d.file_name for d in project_docs if d.type == TYPE_AE]
     passages = {c.source_exigence_id for c in checklist_items if c.source_exigence_id}
     plan.demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(
-        ComplianceItem.project_id == project.id, ComplianceItem.id.in_(passages), ComplianceItem.category != "candidature")} if passages else set()
+        ComplianceItem.project_id == project.id, ComplianceItem.id.in_(passages),
+        or_(ComplianceItem.category != "candidature", ComplianceItem.source_document.in_(actes)))} if passages else set()
     a_remettre = [c for c in checklist_items if c.status != "non_applicable"]
     par_fichier = Counter(i for c in a_remettre for i in (c.linked_document_id, fichier_joint(c)) if i)
     par_nom = Counter(nom_court(c.document_type_required, c.details) for c in a_remettre)
@@ -597,8 +601,13 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         elif not ligne.condition:
             plan.notes_attendues.append(ligne)
 
-    for ci in sorted(checklist_items,
-                     key=lambda c: c.rc_position if c.rc_position is not None else 999_999):
+    suivis = format_des_prix.tableau_suivi(checklist_items)
+
+    def _rang(ligne) -> tuple[int, bool]:
+        place = suivis.get(ligne.id, ligne).rc_position
+        return place if place is not None else 999_999, ligne.id in suivis
+
+    for ci in sorted(checklist_items, key=_rang):
         if memoire and not memoire_joint and ci.document_type_required == "memoire_technique":
             memoire_joint = True
             _joindre_le_memoire()

@@ -372,6 +372,22 @@ def test_une_piece_se_range_ou_le_reglement_la_demande(client, ao, test_org, tmp
     assert ligne["avec_l_offre"] is dossier.startswith("02_Offre")      # l'écran la range du même côté
 
 
+def test_le_rib_que_demande_l_acte_d_engagement_part_avec_l_offre(client, ao, test_org, tmp_path):
+    """Lue dans l'acte d'engagement, la demande est rangée par l'analyse avec la candidature : l'acte, lui, est une pièce de l'offre."""
+    ao.query(ChecklistItem).delete()
+    (tmp_path / "rib.pdf").write_bytes(b"%PDF-1.4")
+    ao.add(Document(id="rib", organization_id=test_org.id, type="rib", category="autres", status="valid", file_name="RIB.pdf", file_url="/uploads/rib.pdf"))
+    ao.add(ProjectDocument(project_id=AO, type="acte_engagement_template", file_name="Acte.docx", file_url="acte.docx"))
+    _demander(ao, "exigence", "Joindre un relevé d'identité bancaire.", "candidature")
+    ao.add(ChecklistItem(id="seule", project_id=AO, document_type_required="rib", source_kind="vault", status="present", document_group="fournir",
+                         linked_document_id="rib", source_exigence_id="exigence"))
+    ao.commit()
+    assert _zip(client)[0] == ["01_Candidature/01_RIB.pdf"]
+    ao.query(ComplianceItem).filter(ComplianceItem.id == "exigence").update({"source_document": "Acte.docx"})
+    ao.commit()
+    assert _zip(client)[0] == ["02_Offre/01_RIB.pdf"]
+
+
 def test_les_pieces_sont_numerotees_dans_l_ordre_du_reglement(client, ao, test_org):
     """Les formulaires remplis suivaient toutes les pièces du coffre, dans un ordre que rien ne fixait."""
     _demander(ao, "dc2", "Compléter le formulaire DC2", "candidature", rang=8)
