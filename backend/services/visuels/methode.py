@@ -3,7 +3,8 @@
 Aucun appel IA et aucune étape inventée : seuls les intertitres du texte deviennent des cartes, dans son ordre. Ceux qui se disent des étapes
 (« Étape 2 : … ») suffisent ; sinon ceux d'un seul rang (titres Markdown, puis lignes en gras, puis « 3. … ») : un titre et ses sous-titres côte
 à côte disaient deux fois la même étape. « Notre lecture de l'opération » ou « Points d'arrêt » n'en est pas une ; un rang qui en compte trop
-range des sujets, pas un déroulement. Moins de trois ou plus de douze étapes : pas de schéma (le texte seul vaut mieux).
+range des sujets, pas un déroulement ; un rang d'ouvrages (« Eaux pluviales », « Gaz médicaux », « Porte du sas ») non plus : des flèches entre eux
+diraient un ordre que le texte ne dit pas. Moins de trois ou plus de douze étapes : pas de schéma (le texte seul vaut mieux).
 """
 from __future__ import annotations
 
@@ -25,6 +26,12 @@ _SUJET = re.compile(
     r"|objectifs?|organisation|moyens|matériels?|matériaux|normes?|références?|(?:auto)?-?contrôles?|points? (?:d['’]arrêt|singuliers?|de vigilance|d['’]attention)"
     r"|synthèse|qualité|sécurité|déchets|environnement|nuisances|hygiène|interfaces?|coordination|coactivité|engagements?|garanties?|délais?|planning"
     r"|calendrier|effectifs?|conclusion|gestion|remarques?|observations?)\b", re.IGNORECASE)
+# Ce qu'on fait (« Dépose », « Terrassements », « Mise en service ») ou quand (« Eaux pluviales (S3) »), pas ce sur quoi on travaille.
+_GESTE = re.compile(
+    r"^(?:(?:les?|la|une?|travaux)\s|l['’])?(?!(?:équipe|bâti|chemine|loge)ments?\b|(?:ouvr|éclair|gar|ét|vitr|carrel|bard|câbl)ages?\b|canalisations?\b)"
+    r"(?:\w{2,}(?:[ts]ions?|ages?|ments?)|(?:dé|re)?poses?|dépose-?repose|mises?|repli|remises?|essais?|découpes?|relevés?|fouilles?|tranchées?|coupes?"
+    r"|remblais?|déblais?|reprises?|études?|visites?|réceptions?|fermetures?|ouvertures?|livraisons?|peintures?|reconnaissances?|préparatoires?|préalables?"
+    r"|remplacements?|transports?|tests?)\b|\(\s*(?:S|semaines?)\s?\d", re.IGNORECASE)
 _EN_GRAS, _NUMEROTEE = 7, 8            # après les six rangs de titres Markdown
 
 
@@ -60,11 +67,12 @@ def etapes_depuis_texte(texte: str) -> list[str]:
 
 
 def _d_un_rang(rangs: dict[int, list[str]]) -> list[str]:
-    """Les étapes du premier rang qui en a assez ; aucune s'il range surtout des sujets."""
+    """Les étapes du premier rang qui en a assez ; aucune s'il range surtout des sujets ou des ouvrages."""
     for rang in sorted(rangs):
         etapes = [titre for titre in rangs[rang] if not _SUJET.match(titre)]
         if len(etapes) >= MIN_ETAPES:
-            return etapes if 2 * (len(rangs[rang]) - len(etapes)) <= len(etapes) else []
+            gestes = sum(bool(_GESTE.search(titre)) for titre in etapes)
+            return etapes if 2 * (len(rangs[rang]) - len(etapes)) <= len(etapes) <= 2 * gestes else []
     return []
 
 

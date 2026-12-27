@@ -64,6 +64,11 @@ def test_etapes_tirees_des_sous_titres_dans_l_ordre():
     # un rang qui range des sujets n'est pas un déroulement, et ce qui est dessous non plus
     ("### Dépose\n### Pose\n### Finitions\n### Sécurité\n### Gestion des déchets\n**Tri**\n**Benne**\n**Évacuation**", []),
     ("### Nos moyens\n### La sécurité\n### L'organisation du chantier\n### Les délais", []),
+    # des ouvrages ou des réseaux, l'un sous l'autre : pas de flèches entre eux
+    ("### Travaux préparatoires\n### Eaux usées\n### Eaux pluviales\n### Gaz médicaux\n### Électricité HTA\n### Réfection des voiries", []),
+    ("### Porte du sas\n### Volets du porche\n### Transformation de la porte C3\n### Canalisations\n### Équipements", []),
+    # datés, ils disent un ordre
+    ("### Décapage (S1)\n### Eaux pluviales (S3)\n### Bordures (S4 à S5)", ["Décapage (S1)", "Eaux pluviales (S3)", "Bordures (S4 à S5)"]),
 ])
 def test_un_seul_rang_de_titres_et_des_etapes_seulement(texte, etapes):
     assert methode.etapes_depuis_texte(texte) == etapes
@@ -73,8 +78,8 @@ def test_pas_de_schema_sans_assez_ni_trop_d_etapes_et_pas_d_instruction():
     assert methode.etapes_depuis_texte("Texte sans intertitre.\n- une puce\n- une autre") == []
     assert methode.etapes_depuis_texte("### Un\n### Deux") == []
     assert methode.etapes_depuis_texte("\n".join(f"### Étape numéro {i}" for i in range(13))) == []
-    assert methode.etapes_depuis_texte("### [À COMPLÉTER : étape]\n### Trois mots ici\n### Autre titre ici\n### Et un autre") == \
-        ["Trois mots ici", "Autre titre ici", "Et un autre"]
+    assert methode.etapes_depuis_texte("### [À COMPLÉTER : étape]\n### Dépose des portes\n### Pose des châssis\n### Un dernier titre") == \
+        ["Dépose des portes", "Pose des châssis", "Un dernier titre"]
     assert methode.construire("", TH) is None and methode.construire(None, TH) is None
 
 
