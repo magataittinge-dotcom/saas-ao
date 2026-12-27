@@ -212,7 +212,7 @@ class Document:
                 tiennent += 1
             if 0 < len(rangees) - tiennent < pave.solidaires:
                 tiennent = len(rangees) - pave.solidaires
-            if tiennent < min(pave.solidaires + (pave.entete and not deja), len(rangees)):
+            if tiennent < min(pave.solidaires, len(rangees)):
                 tiennent = 0 if self.y > entete else 1            # plus haute que la page entière : posée quand même
             self.y += sum(rangees[:tiennent])
             rangees = rangees[tiennent:]
