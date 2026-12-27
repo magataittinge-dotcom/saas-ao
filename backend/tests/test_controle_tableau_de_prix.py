@@ -246,6 +246,33 @@ def test_des_prestations_supplementaires_au_total_ecrit_dans_leur_titre(controle
         "Ligne 8 : le total affiché (1\u00a0900,00\u00a0€) n'est pas la somme de ses lignes (1\u00a0800,00\u00a0€)"]
 
 
+LOT = [ENTETE, ["1", "Déblais", "m³", 100, 20, 2000], ["2", "Enrobés", "T", 10, 300, 3000], [None, "TOTAL HT", None, None, None, 5000]]
+TAXES = [[None, "TVA 20 %", None, None, None, 1000], [None, "TOTAL TTC", None, None, None, 6000]]
+PSE = [[None, "PSE10-1 enrobés poreux", None, None, None, None], ["10-01.1", "Géogrille", "m²", 50, 10, 500], [None, None, None, "Total PSE10-01", None, 500],
+       [None, "PSE10-2 haies", None, None, None, None], ["10-02.1", "Charmille", "m", 20, 30, 600], [None, None, None, "Total PSE10-02", None, 600]]
+
+
+def test_les_pse_ecrites_apres_le_total_ne_le_cachent_pas(controle):
+    """« PSE10-1 », collé à son numéro : le total de la base se lit, et chacune des prestations a ses lignes à chiffrer."""
+    rapport = controle([*LOT, *TAXES, *PSE])
+    assert (rapport["warnings"], rapport["total_ht"], rapport["nb_lignes"]) == ([], 5000, 4)
+    assert rapport["notes"] == ["Le total lu est celui de la base, sans les options ni les prestations supplémentaires"]
+    vide = controle([*LOT, *TAXES, *PSE[:4], ["10-02.1", "Charmille", "m", 20, None, None], PSE[5]])
+    assert "1 ligne sans prix : ligne 11 (Charmille)" in vide["warnings"]
+
+
+def test_un_compte_prorata_avant_la_tva_laisse_le_total_dans_le_doute(controle):
+    """5 000 € ou 5 075 € hors taxes ? L'acte d'engagement ne se compare pas à un total choisi à la place de l'entreprise."""
+    prorata = [None, "Compte prorata 1,5 %", None, None, None, 75]
+    taxes = [[None, "TVA 20 %", None, None, None, 1015], [None, "TOTAL TTC", None, None, None, 6090]]
+    for suite in ([], PSE):
+        rapport = controle([*LOT, prorata, *taxes, *suite])
+        assert (rapport["warnings"], rapport["total_ht"]) == ([], None)
+        assert rapport["notes"][-1].startswith("Un montant s'ajoute au total hors taxes avant la TVA")
+    rapport = controle([*LOT, [*prorata[:5], 0], *TAXES])
+    assert (rapport["total_ht"], rapport["notes"]) == (5000, [])
+
+
 def test_un_batiment_ou_une_tranche_par_colonne(controle):
     """Chaque colonne de montants a ses totaux ; la dernière donne celui du tableau quand elle additionne les autres."""
     entete = ["N°", "Désignation", "U", "Qté bât. A", "Montant HT bât. A", "Qté bât. B", "Montant HT bât. B", "Montant total HT"]
