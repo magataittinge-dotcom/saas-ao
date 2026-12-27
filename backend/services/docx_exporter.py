@@ -299,6 +299,7 @@ TEXTE_TABLEAU_PT = 9.5
 ENTETE_PT = 8.5
 LARGEUR_CARTE_CM = 15                # deux fois sa hauteur
 TITRES = {1: (16, 20, 8), 2: (13, 12, 4), 3: (11.5, 10, 3), 4: (11, 8, 2), 5: (11, 6, 2), 6: (11, 6, 2)}   # taille, écart avant, après
+AVANT_INTERTITRE = 6                 # une ligne en gras qui fait titre
 
 
 def nouveau_document() -> Document:
@@ -924,6 +925,8 @@ def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map
             p = doc.add_paragraph()
             if md.annonce(bloc, suivant):
                 p.paragraph_format.keep_with_next = True
+            if md.intertitre(bloc, suivant):
+                p.paragraph_format.space_before = Pt(AVANT_INTERTITRE)
             _ajouter_segments(p, bloc.segments)
         elif bloc == CARTE:
             _add_map_image(doc, map_image, map_caption or "")

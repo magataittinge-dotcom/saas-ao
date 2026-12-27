@@ -80,7 +80,16 @@ def annonce(bloc: object, suivant: object) -> bool:
     texte = "".join(s.texte for s in bloc.segments).rstrip()
     if not texte or len(texte) > _ANNONCE_MAX:
         return False
-    return texte.endswith(":") or all(s.gras or not s.texte.strip(" .:") for s in bloc.segments)
+    return texte.endswith(":") or _en_gras(bloc)
+
+
+def intertitre(bloc: object, suivant: object) -> bool:
+    """« **Lessivage** » seul sur sa ligne : un titre écrit en gras. Il s'écarte de ce qui le précède, comme les autres titres."""
+    return annonce(bloc, suivant) and _en_gras(bloc)
+
+
+def _en_gras(bloc: Paragraphe) -> bool:
+    return all(s.gras or not s.texte.strip(" .:") for s in bloc.segments)
 
 
 # ─── Inline ────────────────────────────────────────────────────────────────
