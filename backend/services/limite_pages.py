@@ -189,12 +189,13 @@ def _longueur(avant: str, mot: str, apres: str) -> _Longueur | None:
 
 _SORTE = r"(?:technique|methodologique|justificati(?:f|ve)|explicati(?:f|ve)|technico[- ]\w+)s?"
 _MORCEAU = r"(?:partie|chapitre|item|rubrique|volet|theme|paragraphe|point|question|section|critere|reponse|sous[- ](?:critere|partie|chapitre))"
-_NOM = re.compile(
-    r"(?<![\w-])(?:"
-    # un autre mémoire, demandé à part
-    r"(?P<autre_memoire>memoires? (?:(?:de|du|d'|sur|relatif) ?(?:au |a la |la |le |l')?)?(?:developpement durable|environnement\w*|social\w*|"
+# un autre mémoire, demandé à part, ou que l'exécution du marché demande (« mémoire en réclamation »)
+_AUTRE_MEMOIRE = (
+    r"memoires? (?:(?:de|du|d'|en|sur|relatif) ?(?:au |a la |la |le |l')?)?(?:developpement durable|environnement\w*|social\w*|"
     r"societal\w*|r\.?s\.?e\b|insertion|financier\w*|hygiene|securite|presentation|candidature|administratif\w*|reclamation|defense|depenses|"
-    r"frais|travaux))|"
+    r"frais|travaux)")
+_NOM = re.compile(
+    rf"(?<![\w-])(?:(?P<autre_memoire>{_AUTRE_MEMOIRE})|"
     r"(?P<memoire>memoires?\b|(?:cadres?|trame) (?:de|du) (?:memoire|reponse)s?)|"
     rf"(?P<second>(?:notes?|notices?|dossiers?|documents?|propositions?|reponses?|offres?) {_SORTE})\b|"
     r"(?P<autre>(?:notes?|notices?|lettres?|courriers?|(?<!en )annexes?|c\.?v\.?s?|curriculum\w*|fiches?|plannings?|calendriers?|syntheses?|"
@@ -279,7 +280,7 @@ def _se_nomme(t: Texte, devant: str) -> bool:
     return len(mots) == _MOTS_DU_TITRE and any(_LETTRES_SEULES.findall(ligne[:120])[:_MOTS_DU_TITRE] == mots for ligne in t.plie[:_TITRE].split("\n"))
 
 
-_MEMOIRE = re.compile(r"(?<![\w-])memoires?\b")
+_MEMOIRE = re.compile(rf"(?<![\w-])(?<!pour )(?!{_AUTRE_MEMOIRE})memoires?\b")
 _ANNONCE = re.compile(r":\s*$|\b(?:compren|comport|contien|conten|precis|detaill|decri|present|expos|indiqu|inclu|suivant)")
 
 
@@ -333,6 +334,7 @@ class _Lue(NamedTuple):
     lots: frozenset[str]         # vide : tous
     debut: int
     fin: int
+    dit: int                     # où le nombre de pages est écrit en entier
 
 
 _PAGES = re.compile(r"\b(?:pages?|feuilles?|feuillets?)\b")
@@ -377,7 +379,7 @@ def _phrase(t: Texte, m: re.Match[str], second: bool, cadre: bool, derniere: _Lu
     if lue is None:
         if (derniere and derniere.lots and not t.brut[derniere.fin:debut].strip() and (n := _DE_MEME.match(_PAGES.split(avant)[-1]))
                 and (lots := _lots(avant[:-len(n["n"])], apres))):
-            return derniere._replace(pages=_valeur(n["n"]), lots=lots, debut=debut, fin=fin)
+            return derniere._replace(pages=_valeur(n["n"]), lots=lots, debut=debut, fin=fin, dit=m.end())
         return None
     if lue.pages not in _BORNES:
         return None
@@ -390,7 +392,8 @@ def _phrase(t: Texte, m: re.Match[str], second: bool, cadre: bool, derniere: _Lu
     if n := _APRES_LES_TERMES.search(" ".join(t.plie[fin:fin + 300].split())):                  # « Les annexes ne sont pas comptées. »
         _, aussi_sans, aussi_avec = _comptes(n.group(0))
         sans, avec = sans | aussi_sans - avec, avec | aussi_avec - sans
-    return _Lue(lue.pages, lue.conseil, sujet == "memoire", frozenset(sans), frozenset(avec), _lots(lue.devant, apres), debut, fin)
+    return _Lue(lue.pages, lue.conseil, sujet == "memoire", frozenset(sans), frozenset(avec), _lots(lue.devant, apres), debut, fin,
+                m.end())
 
 
 def _lues(t: Texte, second: bool, cadre: bool) -> list[_Lue]:
@@ -502,8 +505,19 @@ def limite_de_pages(textes: Iterable[dict], lot: str | None = None, fichiers: Se
          "nom": PurePath(document).stem, "chapitres": list(chapitres)} for document, chapitres in fichiers])
 
 
+_FIN_DE_LIGNE = re.compile(r"[^\n]{0,60}(?!\S)")
+
+
+def _extrait(t: Texte, lue: _Lue) -> str:
+    """La phrase lue. Trop longue (un tableau de pièces sans ponctuation), la ligne du nombre de pages et ce qui la précède : il doit s'y lire."""
+    if len(" ".join(t.brut[lue.debut:lue.dit].split())) <= MAX_EXTRAIT:
+        return " ".join(t.brut[lue.debut:lue.fin].split())[:MAX_EXTRAIT]
+    ligne = _FIN_DE_LIGNE.match(t.brut, lue.dit, lue.fin)
+    return " ".join(t.brut[lue.debut:ligne.end() if ligne else lue.dit].split())[-MAX_EXTRAIT:].partition(" ")[2]
+
+
 def _dite(t: Texte, e: dict, retenue: _Lue) -> dict:
-    extrait = " ".join(t.brut[retenue.debut:retenue.fin].split())[:MAX_EXTRAIT]
+    extrait = _extrait(t, retenue)
     return {"pages": retenue.pages, "sans": sorted(retenue.sans), "avec": sorted(retenue.avec), "conseil": retenue.conseil,
             "precision": _precision(retenue.sans, retenue.avec),
             "source": {**source, "extrait": source.get("extrait") or extrait} if (source := e.get("source")) else None}

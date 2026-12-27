@@ -165,6 +165,10 @@ def test_un_dossier_qui_ne_dit_jamais_memoire():
     assert _pages("La note méthodologique est limitée à 12 pages.") == 12
     assert _pages("Un mémoire technique est demandé. La note méthodologique est limitée à 12 pages.") is None
     assert limite_de_pages([{"texte": "La note méthodologique est limitée à 12 pages."}, {"texte": "Mémoire technique : cadre joint."}]) is None
+    # ce que l'entreprise ne remet pas avec son offre n'en fait pas une seconde pièce
+    for ailleurs in ("Tout mémoire en réclamation est adressé dans les deux mois.", "Un mémoire de réclamation motivé.", "Remise en état : pour mémoire.",
+                     "Fournir un mémoire environnemental."):
+        assert limite_de_pages([{"texte": "La note méthodologique est limitée à 12 pages."}, {"texte": ailleurs}])["pages"] == 12, ailleurs
 
 
 # ── Le cadre de mémoire ───────────────────────────────────────────────────────
@@ -277,7 +281,16 @@ def test_le_passage_deja_cite_par_l_analyse_est_garde():
 
 def test_l_extrait_reste_court():
     lue = _lue("Le mémoire technique, " + "clair et " * 30 + "concis, est limité à 20 pages, " + "sans autre précision " * 30)
-    assert lue["pages"] == 20 and len(lue["source"]["extrait"]) == MAX_EXTRAIT
+    assert lue["pages"] == 20 and MAX_EXTRAIT - 20 < len(lue["source"]["extrait"]) <= MAX_EXTRAIT
+    assert "concis, est limité à 20 pages, sans autre précision" in lue["source"]["extrait"]
+
+
+def test_l_extrait_d_un_long_tableau_de_pieces_montre_le_nombre_de_pages():
+    tableau = "\n".join(["L'offre est composée des documents suivants", *(f"Pièce {n}      Descriptif de la pièce {n}" for n in range(1, 15)),
+                         "Note méthodologique      Note méthodologique 3 pages maximum", "Autre annexe      Descriptif de l'annexe"])
+    lue = _lue(tableau)
+    extrait = lue["source"]["extrait"]
+    assert lue["pages"] == 3 and extrait.endswith("Note méthodologique Note méthodologique 3 pages maximum") and len(extrait) <= MAX_EXTRAIT
 
 
 @pytest.mark.parametrize("texte,pages", [
