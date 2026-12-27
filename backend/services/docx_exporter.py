@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
-from itertools import chain
+from itertools import chain, tee
 from typing import Any, NamedTuple
 
 from docx import Document
@@ -963,9 +963,11 @@ def build_memoire_docx(
                                     org_siret=org_siret, objet_marche=objet_marche, piece=piece))
 
     ancre = doc.add_paragraph()._p         # le sommaire prendra cette place, une fois les titres écrits
-    poser(doc, derouler(content_json, carte=bool(map_image), visuels=visuels or ()), map_image=map_image, map_caption=map_caption)
+    a_poser, lus = tee(derouler(content_json, carte=bool(map_image), visuels=visuels or ()))      # posés un à un, `_SECTION` à jour
+    poser(doc, a_poser, map_image=map_image, map_caption=map_caption)
     if sommaire:
-        inserer_sommaire(doc, ancre)
+        from services.pages_memoire import sommaire_serre     # ce module-là compte les pages d'après celui-ci
+        inserer_sommaire(doc, ancre, serre=sommaire_serre([bloc for bloc in lus if isinstance(bloc, md.Titre)]))
     else:
         sans_sommaire(doc, ancre, apres_la_garde=garde)
     return enregistrer(doc)

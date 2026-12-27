@@ -22,7 +22,7 @@ from services.docx_exporter import (
     BANDEAU_TRAIT_PT, CARTE, HAUTEUR_UTILE_CM, LARGEUR_CARTE_CM, LARGEUR_UTILE_CM, TEXTE_PT, TEXTE_TABLEAU_PT, TITRES, LigneBandeau, _largeurs_colonnes,
     _texte_imprime, derouler,
 )
-from services.docx_sommaire import NIVEAU_MAX
+from services.docx_sommaire import ECARTS, NIVEAU_MAX, SERRES
 from services.visuels.texte import largeur
 
 CM = 72 / 2.54
@@ -168,13 +168,13 @@ def _tableau(tableau: md.Tableau, place: float) -> Iterator[Pave]:
     yield _texte(1, 2, avant=_FILET)                                # la ligne vide que l'export pose sous un tableau
 
 
-def _lignes_du_sommaire(titres: Iterable[md.Titre]) -> Iterator[Pave]:
+def _lignes_du_sommaire(titres: Iterable[md.Titre], ecarts: tuple[int, int]) -> Iterator[Pave]:
     """« Sommaire », puis un titre par ligne, son numéro de page au bout (``docx_sommaire``)."""
     yield Pave([_ligne(18)], 0, 12)
     for titre in titres:
         partie = titre.niveau == 1
         n = lignes_du_texte([*titre.segments, md.Segment("00")], TEXTE_PT, _LARGEUR - (0 if partie else 0.6 * CM), gras=partie)
-        yield _texte(n, 2, avant=6 if partie else 0)
+        yield _texte(n, ecarts[1], avant=ecarts[0] if partie else 0)
 
 
 class Document:
@@ -264,6 +264,17 @@ class Pages(NamedTuple):
         return self.corps + ("garde" not in sans) * self.couverture + ("sommaire" not in sans) * self.sommaire
 
 
+def _pages_du_sommaire(blocs: Iterable[Any], ecarts: tuple[int, int]) -> int:
+    index = Document()
+    index.ajouter(_lignes_du_sommaire((b for b in blocs if isinstance(b, md.Titre) and b.niveau <= NIVEAU_MAX), ecarts))
+    return index.page
+
+
+def sommaire_serre(blocs: Sequence[Any]) -> bool:
+    """Deux lignes de sommaire seules sur leur page : le resserrer l'épargne."""
+    return _pages_du_sommaire(blocs, SERRES) < _pages_du_sommaire(blocs, ECARTS)
+
+
 def pages_du_memoire(contenu: dict[str, Any], *, carte: bool = False, visuels: Iterable[Any] = (), sommaire: bool = True,
                      bandeau: Sequence[LigneBandeau] = ()) -> Pages:
     """``carte``, ``visuels``, ``sommaire`` : comme pour ``docx_exporter.build_memoire_docx``. ``bandeau`` : celui qui y tient lieu de page
@@ -272,8 +283,7 @@ def pages_du_memoire(contenu: dict[str, Any], *, carte: bool = False, visuels: I
     couverture = 0 if bandeau else 1
     if not blocs:
         return Pages(0, 0, couverture)
-    index, corps = Document(), Document()
-    index.ajouter(_lignes_du_sommaire(b for b in blocs if isinstance(b, md.Titre) and b.niveau <= NIVEAU_MAX))
+    corps = Document()
     corps.ajouter(_lignes_du_bandeau(bandeau))
     corps.ajouter(paves(blocs))
-    return Pages(index.page * sommaire, corps.page, couverture)
+    return Pages(_pages_du_sommaire(blocs, SERRES) * sommaire, corps.page, couverture)      # serré dès que cela épargne une page
