@@ -45,7 +45,9 @@ _RECONDUIRE = re.compile(r"\b(?:reconduct\w+|reconduits?|renouvel\w+)\b")
 _FOIS = tuple(re.compile(motif) for motif in (
     rf"\b{_nombre('n')}\s+fois\b", rf"\breconductions?\s*:\s*{_nombre('n')}\b",
     rf"\b{_nombre('n')}\s+(?:reconductions?|renouvellements?|periodes?\s+(?:de\s+reconduction|supplementaires?|successives?))\b"))
-_INITIALE = re.compile(rf"\b(?:periode|duree)\b[^.;,(]{{0,60}}?(?:\bde|\ba|\bd'|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
+# « Durée maximale de l'accord-cadre : quatre ans, reconductions comprises » n'est pas la période ferme.
+_INITIALE = re.compile(rf"\b(?:periode|duree)\b(?!\s+(?:maxim|total|global))[^.;,(]{{0,60}}?(?:\bde|\ba|\bd'|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
+_EN_TOUT = re.compile(rf"\bduree\s+(?:maxim|total|global)\w*\b[^.;,(]{{0,60}}?(?:\bde|\ba|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b[^.;]{{0,40}}?\breconductions?\b")
 _CONCLU = re.compile(r"\b(?:conclus?e?s?|passee?s?|etablie?s?)\b[^.;]{0,60}?\b(?=(?:periode|duree)\b)")
 # « Une durée maximale de reconduction de 3 ans » n'est pas la durée totale.
 _TOTALE = re.compile(rf"\b(?:total\w*|maxim\w+|globale|exced\w+|depass\w+|comprises?|soit)\b(?:(?!\breconduct)[^.;]){{0,60}}?\b{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
@@ -60,6 +62,13 @@ _MINIMUM = re.compile(rf"\b(?:montant\s+minim\w+|minimum)\b[^.;€]{{0,80}}?{_MO
 _MAXIMUM = re.compile(rf"\b(?:montants?\s+maxim\w+|maximum)\b[^.;€]{{0,120}}?{_MONTANT}")
 _PAR_AN = re.compile(r"\b(?:annuels?|par\s+an|par\s+periode)\b")
 _MAXIMUM_PAR_LOT = re.compile(r"\bmaxim\w+\b[^.;€]{0,80}?\blots?\b")
+# « attribué à trois opérateurs économiques au maximum », « nombre maximal de titulaires : 3 », « un maximum de 4 titulaires »
+_RETENUS = r"(?:titulaires|attributaires|operateurs\s+economiques|entreprises|prestataires)"
+_TITULAIRES = tuple(re.compile(motif) for motif in (
+    rf"\b(?:attribue\w*|conclu\w*|passe\w*|retien\w+|retenu\w*|multi\W?attributaires?)\b[^.;:]{{0,60}}?\b{_nombre('n')}\s+{_RETENUS}\b",
+    rf"\bnombre\s+(?:maxi\w+\s+)?(?:de\s+|d.)(?:titulaires|attributaires)\b[^.;:\d]{{0,30}}?[:=]?\s*{_nombre('n')}\b",
+    rf"\bmaximum\s+(?:de\s+)?{_nombre('n')}\s+(?:titulaires|attributaires)\b"))
+_PLUSIEURS = re.compile(r"\bmulti\W?attributaires?\b")
 _LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}lot\s*(?:n\s?°?\s*)?(?P<lot>\d{{1,3}})\b(?P<nom>[^\n€]{{0,120}}?){_MONTANT}", re.M)
 _LISTE_DES_LOTS = 2500                        # caractères après « un maximum pour chaque lot à savoir : »
 
@@ -115,7 +124,7 @@ def _duree_et_reconductions(t: Texte) -> tuple[dict, Optional[re.Match]]:
         if initiale := _INITIALE.search(zone):
             fois = next((f for motif in _FOIS if (f := motif.search(zone))), None)
             return {"duree": _duree(initiale), "reconductible": True, "reconductions": fois and _chiffre(fois),
-                    "duree_totale": _duree(_TOTALE.search(zone, initiale.end()))}, m
+                    "duree_totale": _duree(_TOTALE.search(zone, initiale.end()) or _EN_TOUT.search(t.plie))}, m
     for m in islice(_CONCLU.finditer(t.plie), _PASSAGES):
         if initiale := _INITIALE.match(t.plie, m.end()):
             return {"duree": _duree(initiale), "reconductible": False}, initiale
@@ -134,12 +143,18 @@ def _maximums(t: Texte) -> dict:
     return {}
 
 
+def _titulaires(t: Texte) -> dict:
+    """Combien d'entreprises l'accord-cadre retient : `plusieurs`, et leur nombre au plus quand le dossier le chiffre."""
+    n = next((n for motif in _TITULAIRES for m in islice(_dites(t, motif), _PASSAGES) if (n := _chiffre(m)) and n > 1), None)
+    return {"plusieurs": True, "titulaires": n} if n or any(_dites(t, _PLUSIEURS)) else {}
+
+
 def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
     for forme, motif in _FORMES:
         if m := next(_dites(t, motif), None):
             duree, ou = _duree_et_reconductions(t)
             sans, minimum = _SANS_MINIMUM.search(t.plie), _MINIMUM.search(t.plie)
-            return {"forme": forme, **duree, **_maximums(t), "sans_minimum": bool(sans), "minimum": _montant(minimum) if minimum and not sans else None}, ou or m
+            return {"forme": forme, **duree, **_maximums(t), **_titulaires(t), "sans_minimum": bool(sans), "minimum": _montant(minimum) if minimum and not sans else None}, ou or m
     return None, None
 
 
