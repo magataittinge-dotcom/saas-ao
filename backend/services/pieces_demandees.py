@@ -33,11 +33,13 @@ def piece_lue(valeur: Any) -> dict:
         valeur = {"type": valeur}
     code = _mot(valeur.get("type")) if isinstance(valeur, dict) else ""
     nom = abreger(texte(valeur.get("nom")) or "", NOM_MAX) if isinstance(valeur, dict) else ""
-    if code in ("", "null", "none", AUCUNE) and not nom:
+    if code in ("", "null", "none", AUCUNE) and not nom or _APRES_LE_DEPOT.search(fond(nom)):
         return {"type": AUCUNE}
     condition = _mot(valeur.get("si"))
     if code == "memoire_technique" and (dessin(nom) or _A_PART.match(fond(nom))):
         code = "autre"                              # joint au mémoire, à fournir par l'entreprise : Synorix écrit, il ne dessine pas ses plans
+    if code == "qualification" and _DEMARCHE_QUALITE.search(fond(nom)) and not _QUALIFICATION.search(fond(nom)):
+        code = "autre"                              # une ISO 9001 n'est pas une Qualibat : chacune a sa ligne
     return {"type": code if code in CODES else "autre", "nom": nom or None,
             "quand": ATTRIBUTION if _mot(valeur.get("quand")) == ATTRIBUTION else DEPOT,
             "si": condition if condition in CONDITIONS else None}
@@ -52,6 +54,12 @@ _A_PART = re.compile(r"\W*(?:(?:des|les|un|le)\s+)?(?:fiches?\s+(?:techniques?|p
                      r"|notices\s+(?:techniques|(?:du|des)\s+fabricants?)|avis\s+techniques?|echantillons?|cv|c\.v\.?|curriculums?|"
                      r"memoires?\s+(?:(?:de|d.|sur|relatif\s+a(?:ux?)?)\s*(?:l.|la|le|les)?\s*)?(?:environnement\w*|developpement\s+durable|rse|securite|hygiene|"
                      r"social\w*|insertion|dechets?))\b")
+
+
+# « Compte-rendu de négociation », « Nouvelle DPGF après négociation » : rien à remettre avec l'offre.
+_APRES_LE_DEPOT = re.compile(r"\b(?:apres|suite a|a l.issue de|en cas de) (?:la |une |les )?negociations?\b|^\W*(?:comptes?.rendus?|proces.verba\w+)\b.*\bnegociations?\b")
+_DEMARCHE_QUALITE = re.compile(r"\bassurance (?:de la )?qualite\b|\biso ?\d{4,5}\b|\b(?:systeme|demarche) (?:de |d.)?(?:management|qualite)\b")
+_QUALIFICATION = re.compile(r"\bqualifi\w*|\bqualibat\b|\bqualifelec\b|\brge\b|\bfntp\b")
 
 
 def dessin(nom: str) -> bool:

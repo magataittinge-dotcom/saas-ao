@@ -62,6 +62,17 @@ def test_la_piece_se_lit_quelle_que_soit_sa_forme(rendu, attendu):
     assert piece_lue(rendu) == attendu
 
 
+@pytest.mark.parametrize("nom, type_, lu", [
+    ("Compte-rendu de négociation", "autre", "aucune"), ("Nouvelle DPGF après négociation", "dpgf", "aucune"),
+    ("Note sur la négociation des prix fournisseurs", "autre", "autre"),
+    # une ISO 9001 n'est pas une Qualibat
+    ("Certificat d'assurance qualité", "qualification", "autre"), ("Certification ISO 14001", "qualification", "autre"),
+    ("Certificats de qualification et/ou de qualité", "qualification", "qualification"), ("Qualibat ou ISO 9001", "qualification", "qualification"),
+])
+def test_ce_qui_se_remet_plus_tard_ou_sur_sa_propre_ligne(nom, type_, lu):
+    assert piece_lue({"type": type_, "nom": nom, "si": "autre"})["type"] == lu
+
+
 @pytest.mark.parametrize("nom, code", [
     ("Plans d'ensemble et de détail", "autre"),
     ("Des schémas de principe", "autre"),
