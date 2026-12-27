@@ -16,6 +16,9 @@ TITRES = {"4": "« Réception »", "5": "« Déchets » du fichier « Annexe 3 �
     ("décrites en 3.1, 3.2 et 3.3 ;", "décrites dans « Planning », 3.2 et « Coordination » ;"),       # le cadre imprime 3.2
     ("« Planning du lot, rubrique 3.1 »", "« Planning du lot, rubrique “Planning” »"),
     ("au 2.1 du présent mémoire", "dans « Encadrement » du présent mémoire"),
+    ("compatibles avec les accès (voir 4).", "compatibles avec les accès (voir « Réception »)."),                 # un chapitre, son seul numéro
+    ("Leur articulation avec le calendrier figure au 4.", "Leur articulation avec le calendrier figure dans « Réception »."),
+    ("Les filières sont décrites au 5 ; le tri au 4.", "Les filières sont décrites dans « Déchets » du fichier « Annexe 3 » ; le tri au 4."),
 ])
 def test_un_renvoi_dit_le_titre_de_la_partie(ecrit, lu):
     assert en_titres(ecrit, TITRES) == lu
@@ -24,6 +27,7 @@ def test_un_renvoi_dit_le_titre_de_la_partie(ecrit, lu):
 @pytest.mark.parametrize("texte", [
     "au 2.1 du CCTP", "voir 2.1 et 3.3 du CCAP", "le CCTP, au 2.1, demande", "selon CCTP §2.1", "article 3.1", "chapitre 5 des Généralités",     # le dossier
     "en 4 jours", "en 5 semaines", "au 4 mars", "dans 4 mois", "en 2.1 m", "en 3.3 mm²", "au 3.10", "en 3.1.2", "lot 2.1", "en 2.15",        # des nombres
+    "voir 4 exemples", "du 2 au 4.", "l'équipe passe de 2 à 4 puis au 5.", "décrit au 4 du CCTP", "détaillé en 5 semaines.", "voir 9.",        # pas un chapitre
     "voir 3.2", "voir 7.4", "voir 3.1 et 7.4",                                       # imprimé par le cadre, ou aucune partie du plan
 ])
 def test_le_reste_ne_change_pas(texte):

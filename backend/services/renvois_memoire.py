@@ -18,6 +18,10 @@ _PAS_UN_RENVOI = (r"(?!\s*(?:(?:du|des|de la|de l['’])\s*+(?!pr[ée]sent|m[ée
 _RENVOI = re.compile(rf"(?<![\w-])(?P<mot>(?P<nom>{_NOM})|(?P<lien>aux?|en)|voir(?: aussi)?|cf\.?|selon|dans|sous)(?P<blanc>\s+)"
                      rf"(?P<numeros>(?>{_EN_GRAS}(?:(?:\s*,\s*|\s+(?:et|ou|à|puis)\s+){_EN_GRAS})*)){_PAS_UN_RENVOI}", re.I)
 
+# Un chapitre dit par son seul numéro : « (voir 8) », « le calendrier figure au 3. », jamais « voir 3 exemples » ni « du 2 au 3 »
+_DIT_OU = re.compile(r"\b(?:figur|d[ée]cri|d[ée]taill|trait|pr[ée]sent|pr[ée]cis|expos|expliqu|d[ée]velopp|report|repris)\w*\s+$", re.I)
+_PHRASE_FINIE = re.compile(r"\s*(?:[).;,:»\n]|$)")
+
 # Une pièce du dossier citée juste avant, dans la même phrase : « le CCTP, au 2.1 »
 _CITE = re.compile(r"\b(?:cctp|ccap|ccp|ccag|rc|r[èe]glement|dpgf|pgc|dtu|nf|norme|notice|g[ée]n[ée]ralit[ée]s|cahier)\b[^.;:()|«]{0,25}$", re.I)
 
@@ -32,11 +36,17 @@ def numeros_de(chapitre: Chapitre) -> Iterator[tuple[str, str]]:
             yield numero, titre
 
 
+def _un_chapitre(m: re.Match) -> bool:
+    if not _PHRASE_FINIE.match(m.string, m.end()):
+        return False
+    return m["mot"].lower().startswith(("voir", "cf")) or bool(m["lien"] and _DIT_OU.search(m.string, max(0, m.start() - 40), m.start()))
+
+
 def en_titres(texte: str, titres: Mapping[str, str | None]) -> str:
     """`titres` : ce que dit le document à la place de chaque numéro du plan ; None pour un numéro qu'il porte lui-même."""
     def remplacer(m: re.Match) -> str:
         numeros = re.findall(_N, m["numeros"])
-        if any(n not in titres or "." not in n and not m["nom"] for n in numeros) or not any(titres[n] for n in numeros):
+        if any(n not in titres or "." not in n and not (m["nom"] or _un_chapitre(m)) for n in numeros) or not any(titres[n] for n in numeros):
             return m[0]
         if (m["nom"] or m["lien"]) and _CITE.search(m.string, max(0, m.string.rfind("\n", 0, m.start())), m.start()):
             return m[0]
