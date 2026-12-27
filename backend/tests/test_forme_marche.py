@@ -128,6 +128,7 @@ def test_la_duree_maximale_n_est_pas_la_periode_ferme():
     ("Il est multi-attributaire.", (True, None)),
     ("Il est mono-attributaire.", (None, None)),
     ("Il est attribué à un opérateur économique.", (None, None)),
+    ("Nombre maximal de titulaires : 1.", (None, None)),
     ("Il n’est pas multi-attributaire.", (None, None)),
     ("Les entreprises titulaires des 3 lots se coordonnent.", (None, None)),
 ])

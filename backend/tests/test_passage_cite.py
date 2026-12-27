@@ -273,6 +273,19 @@ def test_l_extrait_coupe_avant_signes_se_lit_en_entier(client, ao, test_org):  #
     assert [(l["signature_required"], l["source_in_rc"]) for l in lignes] == [(True, phrase)]
 
 
+def test_la_suite_signee_ne_rend_pas_la_piece_facultative(client, ao, test_org):  # noqa: F811
+    extrait, suite = "L'acte d'engagement", " daté et signé, le cas échéant par le mandataire du groupement"
+    ao.query(ComplianceItem).delete()
+    ao.add(ProjectDocument(project_id=AO, type="rc", file_name="RC2.pdf", file_url="rc2.pdf",
+                           extracted_text=f"Article 5 - L'offre\nElle comprend :\n- {extrait}{suite} ;\n- Le mémoire technique."))
+    ao.add(ComplianceItem(project_id=AO, exigence_text=f"Remettre {extrait}", category="offre", priority="obligatoire", lot="_commun",
+                          status="non_couvert", source_document="RC2.pdf", source_excerpt=extrait, piece=_piece("acte_engagement")))
+    ao.commit()
+    _refaire(ao, test_org)
+    [ligne] = _lignes(client, "acte_engagement_template")
+    assert (ligne["signature_required"], ligne["obligation"]) == (True, "obligatoire")
+
+
 @pytest.mark.parametrize("phrase", [
     "La déclaration sur l'honneur attestant que l'attributaire ne se trouve pas dans un cas d'exclusion des articles L. 2141-1 et R. 2143-6 du code.",
     "L'attestation de fourniture des déclarations sociales prévue à l'article L.\n243-15 du code de la sécurité sociale (articles D. 8222-5 à 8).",

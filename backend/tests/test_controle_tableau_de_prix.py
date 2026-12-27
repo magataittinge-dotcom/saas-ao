@@ -767,8 +767,8 @@ def test_le_montant_titre_produits(controle, titre):
                          [None, "MONTANT HT (sous-total 1 à 2)", None, None, None, total], [None, "TVA 20,00 %", None, None, None, 24]])
     assert (rapport(120)["warnings"], rapport(120)["total_ht"]) == ([], 120)
     assert len(rapport(150)["warnings"]) == 1
-    articles = controle([["Produit", "Désignation", "U", "P.U. H.T"], ["A1", "Peinture", "m²", 5], ["A2", "Lasure", "m²", 7]])
-    assert (articles["warnings"], _comptes(articles)) == ([], (2, 2, 0))
+    articles = controle([["Désignation", "Produit", "U", "Quantité", "P.U. H.T"], ["Peinture", 101, "m²", 10, 5], ["Lasure", 102, "m²", 10, 7]])
+    assert (articles["warnings"], _comptes(articles), articles["total_ht"]) == ([], (2, 2, 0), None)
 
 
 def test_une_option_chiffree_sur_son_titre_ne_compte_pas_dans_la_base(controle):

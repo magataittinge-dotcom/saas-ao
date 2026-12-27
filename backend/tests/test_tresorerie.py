@@ -277,6 +277,10 @@ def test_la_hausse_que_le_contrat_limite(clause, limite):
     assert ("Le contrat limite la hausse à" in dite) is bool(limite) and (not limite or f"à {limite} %." in dite)
 
 
+def test_la_hausse_limitee_ne_se_dit_que_d_un_prix_revisable():
+    assert "limite la hausse" not in _dite("Les prix sont actualisables. L’augmentation issue de la révision est plafonnée à 4 %.", "revision_prix")["explication"]
+
+
 def test_le_delai_de_paiement_ecrit_dans_la_phrase_d_apres():
     ligne = _dite(PEINTURE, "delai_paiement")
     assert ligne["valeur"] == "50 jours" and "seront payées" in ligne["source"]["excerpt"]

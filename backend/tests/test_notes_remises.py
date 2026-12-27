@@ -11,6 +11,7 @@ from docx import Document as Word
 from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
+from models.project import Project
 from services.checklist_typology import classer, plan_checklist
 from services.marque_ia import VALEUR
 from services.memoire_criteres import id_du_critere
@@ -211,6 +212,15 @@ def test_chaque_note_part_dans_son_fichier(client, ao, test_org, pdf):  # noqa: 
     assert textes[0].startswith("Note environnementale") and "Mémoire technique" not in textes[0]
     assert "1. Gestion, tri et valorisation des déchets" in textes and "Texte de dechets." in textes and "Texte de methodologie." not in textes
     assert any(VALEUR.encode() in p.blob for p in note.part.package.iter_parts() if "custom" in str(p.partname))       # la marque IA
+
+
+def test_ce_que_le_reglement_note_avec_elle_part_dans_son_fichier(client, ao, test_org, pdf):  # noqa: F811
+    contenu, criteres = _notes_par("Performance environnementale", ("Sobriété du chantier", "partie_c.ajout_1"), ("Sécurité du chantier", "partie_b.securite"))
+    ao.get(Project, AO).criteres_jugement = criteres
+    _demander(ao, test_org, "mémoire environnemental", contenu=contenu)             # rien d'autre n'en parle : sans les critères, la liste le réclamerait
+    assert any("Memoire_environnemental" in n for n in _zip(client)[0])
+    textes = [p.text for p in _ecrits(pdf)["Mémoire environnemental"].paragraphs]
+    assert "1. Sobriété du chantier" in textes and "Texte de ajout_1." in textes and "Texte de securite." not in textes
 
 
 def test_les_dessins_de_ses_parties_seulement(client, ao, test_org, pdf):  # noqa: F811

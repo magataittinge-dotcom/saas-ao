@@ -287,8 +287,7 @@ def _situer(item: ChecklistItem, line, lecteurs: dict, citation: Optional[dict] 
     item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX, citation)
     if signature:
         item.source_in_rc += f" (signature : {signature})"
-    elif (lue := _demande(item)) != demande and not (lue[1:] == demande[1:] and peut_se_signer(item.document_type_required)
-                                                     and suite_signee(line.source_excerpt, item.source_in_rc)):
+    elif (lue := _demande(item)) != demande and not (lue[1:] == demande[1:] and suite_signee(line.source_excerpt, item.source_in_rc)):
         item.source_in_rc = extrait
     voulue = not signature and peut_se_signer(item.document_type_required) and (
         lecteur.signature_d_ensemble(line.source_excerpt, citation) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))

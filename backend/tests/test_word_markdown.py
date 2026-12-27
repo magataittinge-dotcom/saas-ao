@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 from docx import Document
+from docx.shared import Pt
 
 from services import memoire_markdown as md
-from services.docx_exporter import build_memoire_docx
+from services.docx_exporter import AVANT_INTERTITRE, build_memoire_docx
 
 TABLEAU_EFFECTIFS = """\
 | Phase | Nb ouvriers | Durée |
@@ -153,6 +154,8 @@ def test_une_ligne_qui_annonce_reste_avec_ce_qu_elle_annonce():
     doc = Document(io.BytesIO(build_memoire_docx({"partie_c": {"effectifs": texte}}, "AO", "Entreprise")))
     assert [p.text for p in doc.paragraphs if p.paragraph_format.keep_with_next and p.style.name == "Normal"
             and p.text not in ("AO", "Présenté par")] == ["Nos engagements\u00a0:", "Déposes (art. 1.1).", "Contrôles\u00a0:"]
+    assert [p.text for p in doc.paragraphs if p.paragraph_format.space_before == Pt(AVANT_INTERTITRE) and p.style.name == "Normal"] == [
+        "Déposes (art. 1.1).", "Contrôles\u00a0:"]                            # en gras, elles font titre : elles s'écartent de ce qui précède
 
 
 def test_numerotation_repart_a_un_pour_chaque_liste():
