@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 
 from ..accords import accord
+from ..limite_pages import _LETTRES, _MOTS
 from ..moyens_declares import cle, nom_de, quantite_de
 
 from .couleurs import Theme
@@ -32,7 +33,8 @@ MAX_CARTES_HUMAINS = 12
 # ── Lecture des champs libres ────────────────────────────────────────────────
 
 _COUPURE = re.compile(r"[\n;•]|(?<!\d),|,(?!\d)")
-_QUANTITE = re.compile(r"^(\d{1,4})\s*(?:[x×]\s*|\s+)([^\d\s].*)$", re.IGNORECASE)
+# « 2 camions », « 4 × étais », « deux camions » ; « 2 à 3 camions » et « une dizaine d'étais » gardent leurs mots
+_QUANTITE = re.compile(rf"^(?:(\d{{1,4}})\s*(?:[x×]\s*|\s+)|({_MOTS}|une?)\s+)(?!(?:à|ou|et)\s|\w+aine\b)([^\d\s].*)$", re.IGNORECASE)
 _LOCATION = re.compile(r"\b(location|loue|louee|loues|louees|loueur)\b")
 _PROPRE = re.compile(r"\b(en propre|propriete)\b")
 
@@ -45,7 +47,7 @@ def _lus(champ: dict | str | None) -> list[tuple[str, str]]:
     for brut in _COUPURE.split(nettoyer(champ or "")):
         ligne = re.sub(r"^[\s\-–—*•·>]+", "", brut).strip().rstrip(".").strip()
         m = _QUANTITE.match(ligne)
-        lus.append((m.group(2).strip(), m.group(1)) if m else (ligne, ""))
+        lus.append((m[3].strip(), m[1] or str(_LETTRES.get(m[2].lower().replace(" ", "-"), 1))) if m else (ligne, ""))
     return lus
 
 
