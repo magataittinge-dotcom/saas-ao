@@ -200,6 +200,53 @@ def test_la_signature_des_pieces_de_la_candidature_ne_vaut_pas_pour_l_offre():
     assert lecteur.signature_d_ensemble("le bordereau des prix complété") is None
 
 
+# Vu sur un vrai règlement d'hôpital : la numérotation automatique du premier rang et l'espace après « 11.2 » se perdent dans le PDF.
+SANS_LEUR_NUMERO = """SOMMAIRE
+OBJET DE LA CONSULTATION ................................ 2
+FORME DU MARCHE ................................ 2
+2.1 CARACTERISTIQUES ................................ 2
+2.2 DUREE ................................ 2
+DOCUMENTS DE CANDIDATURE A REMETTRE ................................ 3
+CONTENU DES OFFRES ................................ 4
+4.1 DISPOSITIONS GENERALES ................................ 4
+4.2 ELEMENTS CONSTITUTIFS DE L’OFFRE ................................ 4
+Objet de la consultation
+Le marché porte sur le dévoiement des réseaux.
+Forme du marché
+2.1Caractéristiques
+Le marché est ordinaire.
+2.2Durée
+Quatre mois en tout.
+Documents de candidature à remettre
+Tout candidat devra produire un formulaire de candidature.
+Contenu des offres
+4.1Dispositions générales
+La langue française est la seule autorisée.
+4.2Eléments constitutifs de l’offre
+Le mémoire technique et son planning.
+"""
+
+
+@pytest.mark.parametrize("extrait, article", [
+    ("Le marché porte sur le dévoiement des réseaux", "Article 1 — Objet de la consultation"),
+    ("Quatre mois en tout", "Article 2.2 — Durée"),
+    ("Tout candidat devra produire un formulaire", "Article 3 — Documents de candidature à remettre"),
+    ("Le mémoire technique et son planning", "Article 4.2 — Eléments constitutifs de l'offre")])
+def test_les_numeros_perdus_du_premier_rang_se_comptent_au_sommaire(extrait, article):
+    assert article_avant(SANS_LEUR_NUMERO, extrait) == article
+
+
+def test_un_compte_que_le_sommaire_dement_ne_numerote_rien():
+    faux = SANS_LEUR_NUMERO.replace("FORME DU MARCHE ................................ 2\n", "FORME DU MARCHE\n", 1)      # un titre lu sans sa page
+    assert article_avant(faux, "Tout candidat devra produire un formulaire") == "Article 2.2 — Durée"
+    assert article_avant(faux, "Le mémoire technique et son planning") == "Article 4.2 — Eléments constitutifs de l'offre"
+
+
+def test_un_nombre_colle_a_une_unite_n_ouvre_pas_un_article():
+    texte = "3.1 Portique\nLe portique tient la charge.\n3.2T de charge utile\n3.5KVA\nLa charge se vérifie."
+    assert article_avant(texte, "La charge se vérifie") == "Article 3.1 — Portique"
+
+
 def test_un_tableau_qui_finit_par_des_nombres_n_est_pas_un_sommaire():
     texte = "2.1 Remise des plis\nLes plis sont déposés en ligne.\n2.2 Prix\t40\n2.3 Délai\t60\nChaque note est sur vingt points."
     assert article_avant(texte, "Chaque note est sur vingt points") == "Article 2.3 — Délai 60"
