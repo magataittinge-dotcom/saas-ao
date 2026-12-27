@@ -27,6 +27,16 @@ def test_exigence_rattachee_aux_parties_dont_elle_emploie_les_mots():
     assert all(e["id"] != "e4" for liste in r.values() for e in liste)      # candidature : jamais rattachée
 
 
+def test_les_fournitures_du_chantier_passent_avant_les_clauses_de_sous_traitance():
+    """« Références des principaux matériaux et fournitures » : les deux mots de « sous-traitant » n'en font pas deux du sujet."""
+    ex = [_ex("s1", "Faire accepter chaque sous-traitant et ses conditions de paiement par le maître d'ouvrage."),
+          _ex("s2", "Informer les sous traitants des obligations de confidentialité."),
+          _ex("m1", "Indiquer la provenance des matériaux et le nom des fournisseurs avant tout début de travaux."),
+          _ex("m2", "Produits de marquage : certificat du fabricant à remettre."),
+          _ex("m3", "Présenter les fournisseurs et les sous-traitants retenus.")]
+    assert [e["id"] for e in pf.exigences_par_partie(PLAN, ex)["partie_a.fournisseurs"]] == ["m1", "m2", "m3"]
+
+
 def test_une_exigence_de_prix_n_est_jamais_rattachee():
     ex = [_ex("p1", "Le prix des déchets évacués est détaillé dans la décomposition du prix.")]
     assert all(not liste for liste in pf.exigences_par_partie(PLAN, ex).values())

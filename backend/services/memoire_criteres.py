@@ -47,6 +47,9 @@ _MOTS_COURANTS = frozenset(
 # Deux mots de l'acheteur pour une même chose : « note établie suite à la reconnaissance du chantier », « visite sur site ».
 _MEMES = {"reconnaissance": "visite"}
 
+# Un seul mot : écrit en deux, « ses sous-traitants » en comptait deux du même sujet.
+_SOUS_TRAITANCE = re.compile(r"\bsous[\s-]?trait\w+")
+
 # « (PAE) » : le sigle que l'acheteur donne à la pièce qu'il note
 _SIGLE = re.compile(r"\(\s*([A-Z]{3,6})\s*\)")
 
@@ -64,7 +67,7 @@ def _racine(mot: str) -> str:
 def _mots(texte: str) -> list[str]:
     """Racines des mots utiles d'un texte, dans l'ordre (doublons conservés)."""
     sortie = []
-    for brut in re.findall(r"[a-z0-9]+", _sans_accents(texte)):
+    for brut in re.findall(r"[a-z0-9]+", _SOUS_TRAITANCE.sub("soustraitance", _sans_accents(texte))):
         if len(brut) < 3 or brut in _MOTS_VIDES:
             continue
         sortie.append(_racine(_MEMES.get(brut, brut)))
@@ -94,7 +97,7 @@ _THEMES: dict[str, frozenset[str]] = {k: _racines(v) for k, v in {
     "partie_a.vehicules": "vehicule camion utilitaire flotte transport livraison",
     "partie_a.materiel": "materiel engin outillage equipement echafaudage",
     "partie_a.references": "reference realisation similaire",
-    "partie_a.fournisseurs": "fournisseur approvisionnement materiau produit sous traitant sous traitance partenaire equipement",
+    "partie_a.fournisseurs": "fournisseur fourniture approvisionnement materiau produit provenance fabricant sous-traitant sous-traitance partenaire equipement",
     "partie_b.demarrage": "demarrage preparation installation etude visa base vie",
     "partie_b.interlocuteur": "interlocuteur contact communication relation suivi coordination reunion responsable",
     "partie_b.qualite_ouvrages": "qualite controle autocontrole reception conformite norme dtu prescription tolerance essai materiau produit equipement",
