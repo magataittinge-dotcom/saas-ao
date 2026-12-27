@@ -62,24 +62,34 @@ def corps_de_la_marque(p, taille: float):
     p._p.get_or_add_pPr().append(parse_xml(f'<w:rPr {nsdecls("w")}><w:sz w:val="{v}"/><w:szCs w:val="{v}"/></w:rPr>'))
 
 
-def tenir_les_rangees(table):
-    """L'en-tête se répète en haut de chaque page, et une page ne coupe pas une rangée.
+RANGEES_SOLIDAIRES = 2      # au bas d'une page comme en haut de la suivante, un tableau n'a jamais une rangée toute seule
 
-    LibreOffice, qui fait le PDF, perdait toute la suite du tableau quand l'en-tête insécable, ou la première rangée, tenait au bas d'une
-    page sans son filet du bas mais pas avec. L'en-tête n'est donc pas dit insécable (ses paragraphes le sont, pour Word), et le filet
-    sous la première rangée est celui du haut de la deuxième : `tests/test_tableaux_dans_le_pdf.py`."""
+
+def tenir_les_rangees(table):
+    """L'en-tête se répète en haut de chaque page, une page ne coupe pas une rangée et n'en laisse pas une seule d'un côté : un tableau de
+    trois rangées ou moins reste entier. ``services/pages_memoire.py`` compte de même.
+
+    LibreOffice, qui fait le PDF, perdait toute la suite du tableau quand l'en-tête insécable, ou la dernière des rangées tenues ensemble
+    sous lui, entrait au bas d'une page sans son filet du bas mais pas avec. L'en-tête n'est donc pas dit insécable (ses paragraphes le
+    sont, pour Word), et le filet sous cette rangée est celui du haut de la suivante : `tests/test_tableaux_dans_le_pdf.py`."""
     entete, *rangees = table.rows
     entete._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
     for cellule in entete.cells:
         for p in cellule.paragraphs:
             p.paragraph_format.keep_with_next = p.paragraph_format.keep_together = True
-    for rangee in rangees:
+    liees = {*range(RANGEES_SOLIDAIRES - 1), *range(len(rangees) - RANGEES_SOLIDAIRES, len(rangees) - 1)}
+    for k, rangee in enumerate(rangees):
         rangee._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
-    if len(rangees) > 1:
+        if k in liees and k < len(rangees) - 1:
+            for cellule in rangee.cells:
+                for p in cellule.paragraphs:
+                    p.paragraph_format.keep_with_next = True
+    if len(rangees) > RANGEES_SOLIDAIRES:
+        derniere, suivante = rangees[RANGEES_SOLIDAIRES - 1:RANGEES_SOLIDAIRES + 1]
         filet = table._tbl.tblPr.find(qn("w:tblBorders")).find(qn("w:insideH"))
-        for tc in rangees[0]._tr.tc_lst:
+        for tc in derniere._tr.tc_lst:
             _filet(tc, "bottom", {qn("w:val"): "nil"})
-        for tc in rangees[1]._tr.tc_lst:
+        for tc in suivante._tr.tc_lst:
             _filet(tc, "top", filet.attrib)
 
 
