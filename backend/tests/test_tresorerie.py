@@ -161,6 +161,15 @@ def test_penalites(lignes):
     assert "10 %" in ligne["valeur"] or "10%" in ligne["valeur"]
 
 
+@pytest.mark.parametrize("retard, attendu", [
+    ("500 € HT/jour", "500 € HT/jour, plafonnées à 10 % du montant"),
+    ("1/3000 du montant HT par jour, dès le premier euro, plafond 10 % du HT", None), ("500 € par jour, sans excéder 10 % du marché", None)])
+def test_le_plafond_des_penalites_se_dit_une_fois(retard, attendu):
+    """L'analyse l'écrit parfois avec la pénalité : « plafond 10 % du HT, plafonnées à 10 % du montant »."""
+    from services.tresorerie import build_tresorerie
+    assert _by_id(build_tresorerie({**INFOS_MARCHE, "penalites_retard": retard}, DOCS), "penalites")["valeur"] == (attendu or retard)
+
+
 def test_revision_prix_detected_with_formula(lignes):
     ligne = _by_id(lignes, "revision_prix")
     assert ligne is not None
