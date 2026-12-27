@@ -251,6 +251,11 @@ def de_l_existant(nom: str) -> bool:
     return bool(_NOM_DE_L_EXISTANT.search(nom))
 
 
+def explique(nom: str) -> bool:
+    """« Note explicative DC2.pdf », « Guide d'utilisation de la plateforme.pdf » : ses exemples (« Lot 3 : peinture ») ne parlent pas du marché."""
+    return bool(_EXPLIQUE.search(en_mots(nom)))
+
+
 def range_l_existant(dossier: str) -> bool:
     """« DOE Bat 16.zip », « Dossier des ouvrages exécutés »"""
     return bool(_DOSSIER_DE_L_EXISTANT.search(en_mots(dossier)))

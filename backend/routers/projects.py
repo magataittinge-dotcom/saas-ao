@@ -27,7 +27,7 @@ from services.file_storage import FileStorage, _safe_filename, nom_depose
 from services.heure_paris import aujourdhui
 from services.document_processor import EXTENSIONS_TEXTE, DocumentProcessor
 from services.pdf_converter import PdfConverter
-from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector
+from services.lot_detector import TYPES_QUI_DISENT_LES_LOTS, LotDetector, pieces_du_marche
 from services.piece_scannee import numerisee
 from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
@@ -1946,12 +1946,13 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
         # ── C3 : nombre de lots annoncé dans le RC (déterministe) ─────────────
         from services.lot_detector import extract_announced_from_docs
         from services.ai import lot_fallback
-        announced = extract_announced_from_docs(doc_proxies)
+        du_marche = pieces_du_marche(doc_proxies)
+        announced = extract_announced_from_docs(du_marche)
 
         # ── C4 : filet IA (au plus UN appel au modèle) sur échec objectif ─────
         doc_texts = {
             p.file_name: (p.extracted_text or "")
-            for p in doc_proxies
+            for p in du_marche
             if (p.type or "autre") in TYPES_QUI_DISENT_LES_LOTS
         }
         besoin_filet = lot_fallback.filet_necessaire(doc_texts, lots or [], announced)

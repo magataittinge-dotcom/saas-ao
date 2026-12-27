@@ -13,7 +13,7 @@ from services.lots_tableur import (
     _sort_key, detect_lots_from_excel,
 )
 from services.pdfium_processus import TravailPdfiumEchoue
-from services.type_de_piece import de_l_existant
+from services.type_de_piece import de_l_existant, explique
 
 logger = logging.getLogger(__name__)
 
@@ -818,6 +818,11 @@ def _dit_les_lots(doc) -> bool:
     return (getattr(doc, 'type', None) or 'autre') in TYPES_QUI_DISENT_LES_LOTS or bool(_ANNEXE_FNAME.search(doc.file_name))
 
 
+def pieces_du_marche(documents) -> list:
+    """Un DOE a les lots de son chantier, une note explicative ceux de ses exemples : pas ceux du marché."""
+    return [d for d in documents if not de_l_existant(d.file_name) and not explique(d.file_name)]
+
+
 def detect_all_lots(
     documents,
     uploads_root: Optional[Path] = None,
@@ -828,7 +833,7 @@ def detect_all_lots(
 
     on_progress(pct, detail) is called at each step to report progress.
     """
-    documents = [d for d in documents if not de_l_existant(d.file_name)]      # un DOE a les lots de son chantier, pas ceux du marché
+    documents = pieces_du_marche(documents)
     dernier: list = [None]
 
     def _report(pct: int, detail: str) -> None:
