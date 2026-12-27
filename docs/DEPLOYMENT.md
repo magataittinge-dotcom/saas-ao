@@ -84,6 +84,7 @@ apt install -y \
   redis-server \
   nginx libnginx-mod-http-brotli-static certbot python3-certbot-nginx \
   libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui fonts-crosextra-carlito \
+  fonts-liberation \
   tesseract-ocr tesseract-ocr-fra poppler-utils restic fail2ban rsync git curl jq
 ```
 - `postgresql-16-pgvector` : **requis**, la migration 0003 crée l'extension `vector` (corpus RAG).
@@ -92,6 +93,8 @@ apt install -y \
 - Carlito (métriques de Calibri) : le code montre à LibreOffice la copie du dépôt
   (`backend/assets/fonts/carlito`, OFL) par un `fonts.conf` ; le paquet sert de secours.
   Vérifier : `pdffonts` d'un PDF exporté ne montre ni DejaVu ni Liberation.
+- `fonts-liberation` (métriques d'Arial et de Times New Roman) : le PDF d'un mémoire dont l'acheteur impose l'une de ces polices, et
+  l'aperçu de ses Word. Vérifier : `fc-list | grep -i liberation`.
 - Tesseract et ses données françaises : le texte des pièces scannées. Vérifier : `tesseract --list-langs` cite `fra`. Sans
   eux, un scan reste annoncé « sans texte à lire ».
 - `poppler-utils` : `pdffonts` et `pdfinfo`, pour les vérifications (le code n'en dépend pas).

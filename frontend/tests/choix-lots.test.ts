@@ -62,11 +62,6 @@ test('R8 : les sources d’un lot sont dites en phrases, sans doublon, jamais e
   assert.doesNotMatch(code, /RÈGLEMENT|FICHIER|TABLEAU DES PRIX/)
 })
 
-test('R8 : sous le titre d’un lot, plus de ligne « nom de pièce » (description_long)', () => {
-  const code = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
-  assert.doesNotMatch(code, /description_long/)
-})
-
 // R9 — « 13 lots détectés » : une ligne sobre dit combien d'autres lots cités ne sont pas proposés, et pourquoi.
 import { phraseLotsEcartes } from '@/lib/lotsSource'
 

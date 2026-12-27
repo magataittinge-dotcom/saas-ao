@@ -501,6 +501,10 @@ _PAR_LOT = ("Les prix sont révisables par application des formules suivantes :\
     (_PAR_LOT, "lot1", "Cn = 25.0% + 75.0% (BT18a (n) / BT01 (o))"), (_PAR_LOT, "lot2", "Cn = 25.0% + 75.0% (BT46 (n) / BT46 (o))"),
     (_PAR_LOT, "lot3", None), (_PAR_LOT, None, None),                         # celle d'un autre lot tromperait
     ("Les prix sont révisables. Lot 1 : P = P0 (0,15 + 0,85 BT01/BT01o)\nLot 2a : P = P0 (0,15 + 0,85 BT38/BT38o)", "lot2a", "P = P0 (0,15 + 0,85 BT38/BT38o)"),
+    ("Les prix sont révisés par application des formules suivantes :\nLot(s) Formules Prix concernés\n05 Cn = 15.0% + 85.0% (BT08 (n) / BT08 (o)) Tous\n"
+     "08 Cn = 15.0% + 85.0% [(0,50 BT38 (n) / BT38 (o)) + (0,50 BT41 (n) / BT41 (o))] Tous les prix", "lot8",
+     "Cn = 15.0% + 85.0% [(0,50 BT38 (n) / BT38 (o)) + (0,50 BT41 (n) / BT41 (o))]"),
+    ("Les prix sont révisables : P = P0 (0,15 + 0,85 BT01/BT01o) x K", None, "P = P0 (0,15 + 0,85 BT01/BT01o) x K"),
     ("Article 12\nLes prix sont révisables par la formule :\nP = P0 (0,15 + 0,85 BT01/BT01o)\n13 pages\nCn = 0,15 + 0,85 (BT01/BT01o)", "lot2",
      "P = P0 (0,15 + 0,85 BT01/BT01o)")])
 def test_chaque_lot_a_sa_formule_de_revision(texte, lot, formule):

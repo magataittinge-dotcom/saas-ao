@@ -43,7 +43,7 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services import cadre_tableur
+from services import annexes_acte, cadre_tableur
 from services.cahiers_acheteur import CADRE, CAHIER, TYPES
 from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
@@ -267,8 +267,9 @@ def _lecteurs_rc(db: Session, project_id: str, lignes) -> dict:
     return {"pieces": [p for p, _ in lecteurs.values()], "lecteurs": {i: l for i, (_, l) in lecteurs.items()}}
 
 
-def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
+def _situer(item: ChecklistItem, line, lecteurs: dict, citation: Optional[dict] = None) -> None:
     """L'article qui précède l'extrait dans le document cité, et sa phrase entière ; rien si le document n'est pas lu (jamais deviné).
+    `citation` : le passage que l'écran montre, avec les mots qui l'entourent, pour un extrait que le document écrit deux fois.
 
     La phrase est là pour être lue par le client. Ce que l'extrait demande (signature, condition, moment) reste ce qu'il en dit :
     si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seuls y ajoutent la colonne
@@ -280,15 +281,15 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
     lecteur = lecteurs["lecteurs"].get(piece.id) if piece is not None else None
     if lecteur is None:
         return
-    item.source_article = lecteur.article_avant(line.source_excerpt)
+    item.source_article = lecteur.article_avant(line.source_excerpt, citation)
     extrait, demande = item.source_in_rc, _demande(item)
-    item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX)
+    item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX, citation)
     if signature:
         item.source_in_rc += f" (signature : {signature})"
     elif _demande(item) != demande:
         item.source_in_rc = extrait
     voulue = not signature and peut_se_signer(item.document_type_required) and (
-        lecteur.signature_d_ensemble(line.source_excerpt) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
+        lecteur.signature_d_ensemble(line.source_excerpt, citation) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
     if voulue:
         item.source_in_rc = f"{item.source_in_rc} (« {abreger(voulue.rstrip(' .:'), _DEMANDE_MAX)} », signature : oui)"
     if item.document_type_required == CAHIER:
@@ -429,7 +430,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     propres = _pieces_du_type(db, project_id, PROPRE_AU_MARCHE)
     plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes), declaration_a_remplir=donne_sa_declaration(propres))
     perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
-    lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre)
+    lignes = _avec_les_annexes_de_l_acte(db, project_id, decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre))
     cadres = _pieces_du_type(db, project_id, CADRE)
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
     lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
@@ -447,11 +448,11 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).delete(
         synchronize_session=False)
 
-    lecteurs = _lecteurs_rc(db, project_id, lignes)
+    lecteurs, ancres = _lecteurs_rc(db, project_id, lignes), {r.id: r.ancre or {} for r in rows}
     nouvelles = []
     for position, line in enumerate(lignes):
         item = _line_to_item(line, project_id, position)
-        _situer(item, line, lecteurs)
+        _situer(item, line, lecteurs, ancres.get(line.source_exigence_id, {}).get("citation"))
         nouvelles.append(item)
     gardees = _reprendre_la_liste(nouvelles, anciennes, remplis, lot_ouvert)
     recaler_lignes_coffre(nouvelles, lire_le_coffre(db, org_id), remis=statut in STATUTS_REMIS)
@@ -485,6 +486,17 @@ def _trames_de_l_acheteur(db: Session, project_id: str) -> dict[str, list]:
                   .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots))):
         par_type.setdefault(trame.type, []).append(trame)
     return {piece: par_type[type_] for piece, type_ in TRAMES.items() if type_ in par_type}
+
+
+def _avec_les_annexes_de_l_acte(db: Session, project_id: str, lignes: list) -> list:
+    """Les lignes sans les annexes que l'acte d'engagement porte déjà (`services/annexes_acte.py`). Rien n'est lu quand aucune n'est demandée."""
+    if not any(map(annexes_acte.numero_demande, lignes)):
+        return lignes
+    pieces = pieces_recues(db, project_id, ProjectDocument.id, ProjectDocument.file_name).order_by(ProjectDocument.id).all()
+    voulues = {l.trame_id for l in lignes if l.canonical_type == annexes_acte.ACTE} | {
+        p.id for p in pieces if annexes_acte.numero_du_fichier(p.file_name)}
+    lues = pieces_recues(db, project_id).filter(ProjectDocument.id.in_(voulues - {None})).order_by(ProjectDocument.id).all()
+    return annexes_acte.avec_les_annexes(lignes, lues)
 
 
 def attestation_en_annexe(db: Session, project_id: str) -> Optional[ProjectDocument]:

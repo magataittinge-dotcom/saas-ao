@@ -33,11 +33,6 @@ def test_cas01_rc_tableau_vertical_temoin():
     assert ids(LD._detect_lots_from_rc_text(RC_VERTICAL, "rc")) == ["lot1", "lot2", "lot3", "lot4"]
 
 
-def test_cas02_rc_vertical_description_du_lot_sans_les_lots_suivants():
-    d = LD._detect_lots_from_rc_text(RC_VERTICAL, "rc")
-    assert d and "02" not in d[0].description_long
-
-
 def test_cas03_rc_vertical_intitule_sur_deux_lignes():
     rc = ("REGLEMENT DE LA CONSULTATION\nLOT\nINTITULE\n01\nTerrassements – VRD\n02\nCloisons – Doublages –\n"
           "Faux plafonds\n03\nÉtanchéité\n04\nSerrurerie\n05\nPeinture\n")

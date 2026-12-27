@@ -664,6 +664,31 @@ def test_les_lignes_sous_un_titre_d_options(controle):
     assert (avant["warnings"], avant["total_ht"]) == ([], 300)
 
 
+def _avec_options(comprises, doe=350):
+    """Un forfait sans unité après le sous-total, une tranche optionnelle, des PSE, puis un dernier total qui en comprend une partie."""
+    return [ENTETE, ["3", "OUVRAGES"], ["3.1", "Sol souple", "m²", 100, 30, 3000], [None, "Sous total poste OUVRAGES", None, None, None, 3000],
+            [None, "DOE", None, None, None, doe], [None, "MONTANT DES TRAVAUX € / HT", None, None, None, 3000 + doe],
+            ["4", "TRANCHE OPTIONNELLE - SALLE 2"], ["4.1", "Sol souple", "m²", 10, 30, 300], [None, "MONTANT DES TRAVAUX T.O. € / HT", None, None, None, 300],
+            ["5", "PRESTATIONS SUPPLEMENTAIRES EVENTUELLES"], ["5.1", "PSE 1 Protections murales", "m²", 20, 25, 500], [None, "Sous-total : PSE", None, None, None, 500],
+            [None, "MONTANT DES TRAVAUX cis PSE € / HT", None, None, None, comprises]]
+
+
+def test_un_total_qui_comprend_une_partie_des_options(controle):
+    """« Travaux, PSE comprises » : la base et ses prestations supplémentaires, sans la tranche optionnelle. Le total lu reste celui de la base."""
+    juste = controle(_avec_options(3850))
+    assert (juste["warnings"], juste["total_ht"]) == ([], 3350)
+    assert "Le total lu est celui de la base, sans les options ni les prestations supplémentaires" in juste["notes"]
+    assert controle(_avec_options(4150))["warnings"] == []                   # la tranche optionnelle aussi
+    faux = controle(_avec_options(3500))
+    assert (len(faux["warnings"]), faux["total_ht"]) == (1, 3350) and faux["warnings"][0].startswith("Ligne 13 : le total affiché (3")
+
+
+def test_une_option_chiffree_sur_son_titre_ne_compte_pas_dans_la_base(controle):
+    rapport = controle([ENTETE, ["1", "OUVRAGES"], ["1.1", "Sol souple", "m²", 100, 30, 3000], [None, "DOE", None, None, None, 350],
+                        ["2", "TRANCHE OPTIONNELLE - SALLE 2", None, None, None, 300], [None, "MONTANT DES TRAVAUX € / HT", None, None, None, 3350]])
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 3350)
+
+
 def test_un_total_compte_plusieurs_fois(controle):
     """« Total chambre × 12 » : les lignes ne s'additionnent pas une à une. Rien n'est dit faux, et la note dit que rien n'est vérifié."""
     rapport = controle([ENTETE, ["1", "Prise", "u", 4, 25, 100], ["2", "Luminaire", "u", 2, 50, 100], [None, "Total chambre", "ens", 12, 200, 2400],

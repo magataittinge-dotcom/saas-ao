@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
-import { carteLongueur, phraseLongueur, resteDeLaPlace, type LimitePages, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { carteLongueur, phraseLongueur, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire } from '@/lib/longueurMemoire'
 import { versLeDossier, type SourcePlan } from '@/lib/planMemoire'
 import StepExport from '@/routes/project/StepExport'
 import StepMemoire from '@/routes/project/StepMemoire'
@@ -14,7 +14,8 @@ import { lire, sansCommentaires } from './outils/sources'
 const RC: SourcePlan = { type: 'champ', document: 'RC', page: 7, extrait: 'Le mémoire technique ne dépassera pas 20 pages.' }
 const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, ...plus })
 const longueur = (plus: Partial<LongueurMemoire> = {}): LongueurMemoire =>
-  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, dessins_retires: [], ...plus })
+  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, caracteres: null, dessins_retires: [], ...plus })
+const ARIAL: CaracteresImposes = { police: 'Arial', corps: 9.5, source: { document: 'RC', page: null, extrait: 'police Arial, taille 9,5' } }
 const TROP = { pages: 26, pages_comptees: 25, limite_pages: limite({ precision: 'hors page de garde' }), depassement: '25 pages pour 20 au plus, hors page de garde' }
 /** Le dossier ne dit rien. */
 const LIBRE = { limite_pages: null, limite_dossier: null }
@@ -64,6 +65,14 @@ test('les dessins laissés de côté dans un mémoire très court : dits dans la
   assert.equal(dit('la carte', 'le dessin des matériels', 'le plan d’installation'),
     'Limite du dossier : 8 pages. Pour garder la place au texte, Synorix a laissé de côté la carte, le dessin des matériels et le plan d’installation.')
   assert.equal(phraseLongueur(courte('la carte')).replace(/\u00a0/g, ' '), 'Limite du dossier : 8 pages.')
+})
+
+test('la police et la taille que demande l’acheteur : dites dans la case ; sans limite de pages, sa source est la leur', () => {
+  const case_ = (plus: Partial<LongueurMemoire>) => carteLongueur(longueur({ caracteres: ARIAL, ...plus }), false, () => {})
+  assert.equal(case_({}).detail, 'Limite du dossier\u00a0: 20 pages. Texte en Arial 9,5, comme le demande l’acheteur.')
+  assert.equal(case_({}).source?.libelle, 'RC · page 7')
+  assert.equal(case_(LIBRE).detail, 'Aucune limite de pages relevée dans le dossier. Texte en Arial 9,5, comme le demande l’acheteur.')
+  assert.equal(case_(LIBRE).source?.libelle, 'RC')
 })
 
 test('une partie brève ne s’étoffe que s’il reste un quart de la limite, dans les pages que l’acheteur compte', () => {
@@ -145,5 +154,6 @@ test('les champs lus ici sont ceux que le serveur envoie', () => {
   const champs = (classe: string) => [...(schemas.split(`class ${classe}(BaseModel):`)[1] ?? '').split('\nclass ')[0].matchAll(/^ {4}(\w+):/gm)].map((m) => m[1])
   assert.deepEqual(champs('LongueurMemoire'), Object.keys(longueur()))
   assert.deepEqual(champs('LimitePages'), Object.keys(limite()))
+  assert.deepEqual(champs('CaracteresImposes'), Object.keys(ARIAL))
   assert.deepEqual(champs('SourceLimite'), Object.keys(RC).filter((c) => c !== 'type'))
 })

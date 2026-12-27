@@ -248,7 +248,7 @@ def _avec_la_suite(label: str, lignes: List[str], debut: int, suivant: Optional[
 
 
 def _paires_verticales(scan_lines: List[str], debut: int) -> List[tuple]:
-    """(numéro, intitulé, index de la ligne du libellé) des lots écrits une cellule par ligne, sous l'en-tête qui finit avant `debut`.
+    """(numéro, intitulé) des lots écrits une cellule par ligne, sous l'en-tête qui finit avant `debut`.
 
     Conditions : numéros croissants (un saut est permis si la rangée suit immédiatement), au moins trois rangées, ou les seuls lots 1
     et 2. Tolère, entre deux rangées, un intitulé sur deux lignes et quelques lignes de saut de page (en-tête ou pied de page, numéro de
@@ -292,39 +292,11 @@ def _paires_verticales(scan_lines: List[str], debut: int) -> List[tuple]:
             suivant = rangee(j)
             if suivant and int(suivant[0]) > numero:
                 suite = j
-        pairs.append((r[0], _avec_la_suite(label, scan_lines, j, suite), i + 1))
+        pairs.append((r[0], _avec_la_suite(label, scan_lines, j, suite)))
         if suite is None:
             break
         i = suite
-    return pairs if len(pairs) >= 3 or [int(numero) for numero, _, _ in pairs] == [1, 2] else []
-
-
-def _extract_description_excerpt(line_idx: int, lines: List[str]) -> str:
-    """Take a 250-char excerpt after the line at line_idx.
-
-    Use case: when we just spotted "Lot 5 — Façade" we grab the next ~3
-    non-empty lines so the UI can show a hint of the CCTP description
-    under the title. Excerpt is stripped to a clean sentence.
-    """
-    chunks: List[str] = []
-    total = 0
-    for line in lines[line_idx + 1: line_idx + 12]:
-        s = line.strip()
-        if not s:
-            if chunks:
-                break
-            continue
-        # Skip lines that look like the next lot heading.
-        if _LOT_LINE.match(s) or _LOT_TABLE_ROW_NUM.match(s) or _LOT_NUM_ALONE.match(s):
-            break
-        chunks.append(s)
-        total += len(s)
-        if total >= 220:
-            break
-    excerpt = " ".join(chunks).strip()
-    if len(excerpt) > 250:
-        excerpt = excerpt[:247].rstrip() + "…"
-    return excerpt
+    return pairs if len(pairs) >= 3 or [int(numero) for numero, _ in pairs] == [1, 2] else []
 
 
 # « 01 Gros œuvre », « 1 - Gros œuvre », « 1. Gros œuvre », « • 1) Gros œuvre ». Sous un en-tête sûr seulement : ailleurs, « 3. Durée du
@@ -343,12 +315,11 @@ _NOMBRE = re.compile(r'\d+(?![^\W\d_])')      # « 45 | 000 € », « 1 | .1 Ob
 _PROSE = re.compile(r"(?:du|des?|d['’]|l['’]|les?|la|et|ou|aux?|à|en|par|pour|sur|dans)(?:\b|(?<=['’]))")
 
 
-def _lot_du_tableau(raw_id: str, label: str, lignes: List[str], i: int) -> Optional[LotDetection]:
+def _lot_du_tableau(raw_id: str, label: str) -> Optional[LotDetection]:
     lot_id, label = _lot_id_from_raw(raw_id), _intitule(label)
     if not lot_id or _piece_generale(lot_id, label):
         return None
-    return LotDetection(id=lot_id, nom=f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}", confidence=90, sources=["rc_table", "rc_text"],
-                        description_long=_extract_description_excerpt(i, lignes))
+    return LotDetection(id=lot_id, nom=f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}", confidence=90, sources=["rc_table", "rc_text"])
 
 
 def _lots_en_rangees(lignes: List[str], debut: int, motif: re.Pattern) -> List[LotDetection]:
@@ -367,7 +338,7 @@ def _lots_en_rangees(lignes: List[str], debut: int, motif: re.Pattern) -> List[L
                     break
             continue
         manquees = 0
-        det = _lot_du_tableau(m.group(1), _avec_la_suite(_sans_colonnes(texte), lignes, i + 1, _suivant(lignes, i, rangee.match)), lignes, i)
+        det = _lot_du_tableau(m.group(1), _avec_la_suite(_sans_colonnes(texte), lignes, i + 1, _suivant(lignes, i, rangee.match)))
         if det is None:
             continue
         if rangee is _LOT_TABLE_ROW_ALPHA:
@@ -381,7 +352,7 @@ def _lots_en_rangees(lignes: List[str], debut: int, motif: re.Pattern) -> List[L
 
 def _lots_en_colonnes(lignes: List[str], debut: int) -> List[LotDetection]:
     """Une cellule par ligne, comme un PDF rend souvent un tableau : « 01 ⏎ Démolition… ⏎ 02 ⏎ Étanchéité »."""
-    lots = (_lot_du_tableau(numero, label, lignes, i) for numero, label, i in _paires_verticales(lignes, debut))
+    lots = (_lot_du_tableau(numero, label) for numero, label in _paires_verticales(lignes, debut))
     return [det for det in lots if det]
 
 
@@ -509,7 +480,6 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
                     rangs[lid] = rang
                     lots[lid] = LotDetection(
                         id=lid, nom=f"Lot {numero} — {label}" if label else f"Lot {numero}", confidence=80, sources=["rc_text"],
-                        description_long=_extract_description_excerpt(i, lignes),
                         avec=[autre for _, autre in ids_lot] if len(ids_lot) > 1 and not nomenclature else [],
                     )
     return list(lots.values())
@@ -664,7 +634,6 @@ def _merge_detections(*source_lists: List[LotDetection]) -> List[LotDetection]:
                     confidence=det.confidence,
                     sources=list(det.sources),
                     tranches=list(det.tranches),
-                    description_long=det.description_long,
                     nom_confidence=conf_nom,
                     avec=list(det.avec),
                 )
@@ -685,10 +654,6 @@ def _merge_detections(*source_lists: List[LotDetection]) -> List[LotDetection]:
                 existing.nom_confidence = conf_nom
             elif rang == rangs[det.id]:
                 existing.nom = _best_label(existing.nom, det.nom, prefer_a=True)
-
-            # Pick the longest description excerpt across sources.
-            if len(det.description_long) > len(existing.description_long):
-                existing.description_long = det.description_long
 
             for a in det.avec:
                 if a not in existing.avec:
@@ -814,8 +779,6 @@ def _departager_lots_jumeaux(merged: List[LotDetection], documents, onglets) -> 
             for t in a.tranches:
                 if t not in premier.tranches:
                     premier.tranches.append(t)
-            if len(a.description_long) > len(premier.description_long):
-                premier.description_long = a.description_long
         premier.avec = []
         merged = [d for d in merged if not any(d is a for a in autres)]
     return merged

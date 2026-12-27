@@ -21,6 +21,7 @@ from models.project import TYPE_ADDITIF, TYPE_CADRE, TYPE_CCP, ProjectDocument, 
 from models.reference import Reference
 from models.team_member import TeamMember
 from services import additifs, plan_chapitres, plan_fiches, plan_memoire
+from services.caracteres import Caracteres, caracteres_imposes
 from services.document_tagger import est_commune, get_documents_for_lot
 from services.dpgf_ouvrages import est_tableur
 from services.exigences import exigences_pour_memoire
@@ -137,6 +138,16 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
     cadres = [t for t in pour_la_longueur if t.get("cadre")]
     du_dossier = limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ())
     return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
+
+
+def caracteres_du_memoire(db: Session, project, lot: str) -> Caracteres:
+    """La police et la taille que l'acheteur y impose : un additif les change, puis le cadre du lot les dit, puis le règlement."""
+    docs = recentes_d_abord(pieces_recues(db, project.id).filter(ProjectDocument.type.in_((*types_portant("rc"), TYPE_ADDITIF, TYPE_CADRE)))
+                            .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
+    retenus = get_documents_for_lot(docs, lot, [l.get("id") for l in (project.lots_detectes or []) if l.get("id")])
+    reglements = [d for d in retenus if d.type not in (TYPE_CADRE, TYPE_ADDITIF)]
+    return caracteres_imposes({"texte": d.extracted_text, "source": {"document": d.file_name, "page": None}}
+                              for d in (*reversed(additifs.dans_l_ordre(retenus)), *_cadres(retenus), *reglements))
 
 
 def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:

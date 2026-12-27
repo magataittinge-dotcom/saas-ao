@@ -249,7 +249,6 @@ export interface LotOption {
   id: string             // "lot1", "lot1a", "lot_nom_maconnerie", etc.
   nom: string            // "Lot 1 — Gros œuvre" (auto-detected)
   user_label?: string    // user override saved via PATCH /lots/{id}/rename
-  description_long?: string // CCTP excerpt (optional, set by lot_detector)
   confidence?: number    // 0–100 detection confidence (kept server-side; not displayed)
   sources?: string[]     // ["excel", "rc_text", "filename", "error"]
   tranches?: string[]    // ["Tranche ferme: Existant école", ...] (AMÉLIORATION 7)

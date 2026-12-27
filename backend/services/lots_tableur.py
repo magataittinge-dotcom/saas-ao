@@ -102,7 +102,6 @@ class LotDetection:
     confidence: int  # 0–100
     sources: List[str] = field(default_factory=list)
     tranches: List[str] = field(default_factory=list)  # AMÉLIORATION 7
-    description_long: str = ""   # 200-char excerpt around the lot heading
     # Confiance du NOM affiché (la fusion garde le nom le mieux sourcé, pas le plus
     # long). None : celle de la détection.
     nom_confidence: Optional[int] = None
@@ -118,8 +117,6 @@ class LotDetection:
         }
         if self.tranches:
             d["tranches"] = list(self.tranches)
-        if self.description_long:
-            d["description_long"] = self.description_long
         return d
 
 

@@ -1,10 +1,11 @@
-"""Mesure et coupure du texte avec les largeurs réelles de Carlito (= Calibri).
+"""Mesure et coupure du texte avec les largeurs réelles de ses lettres : celles de Carlito (= Calibri), sauf police imposée au mémoire.
 
 Pourquoi : pour que le texte tienne dans ses cadres, les lignes des visuels sont
 coupées côté serveur avec la chasse réelle de la police, la même que Word
 (Calibri), LibreOffice (Carlito) et notre rastériseur PNG. Aucune dépendance à
-l'exécution : une table de quelques Ko (`carlito-metriques.json`, extraite de
-Carlito-Regular et Carlito-Bold, licence OFL 1.1).
+l'exécution : une table de quelques Ko par police (`carlito-metriques.json`, extraite de
+Carlito-Regular et Carlito-Bold ; Liberation Sans et Serif, aux largeurs d'Arial et de
+Times New Roman ; licence OFL 1.1).
 """
 from __future__ import annotations
 
@@ -17,9 +18,12 @@ from services.texte_libre import sans_controles
 _ICI = Path(__file__).resolve().parent
 
 
-@lru_cache(maxsize=1)
-def _metriques() -> dict:
-    return json.loads((_ICI / "carlito-metriques.json").read_text(encoding="utf-8"))
+_FICHIERS = {"Calibri": "carlito", "Arial": "liberation-sans", "Times New Roman": "liberation-serif"}
+
+
+@lru_cache(maxsize=len(_FICHIERS))
+def _metriques(police: str = "Calibri") -> dict:
+    return json.loads((_ICI / f"{_FICHIERS[police]}-metriques.json").read_text(encoding="utf-8"))
 
 
 def nettoyer(texte) -> str:
@@ -28,9 +32,9 @@ def nettoyer(texte) -> str:
     return sans_controles(str(texte if texte is not None else ""), saut="")
 
 
-def largeur(texte: str, taille: float, gras: bool = False) -> float:
+def largeur(texte: str, taille: float, gras: bool = False, police: str = "Calibri") -> float:
     """Largeur du texte, dans l'unité de `taille` (points si taille en points)."""
-    table = _metriques()["bold" if gras else "regular"]
+    table = _metriques(police)["bold" if gras else "regular"]
     largeurs, defaut = table["largeurs"], table["defaut"]
     return sum(largeurs.get(c, defaut) for c in texte) * taille
 

@@ -18,9 +18,11 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor, Twips
+from docx.text.paragraph import Paragraph
 
 from services import memoire_markdown as md
 from services.accords import MOIS
+from services.caracteres import HABITUELS, Caracteres
 from services.docx_sommaire import inserer_sommaire, sans_sommaire
 from services.heure_paris import aujourdhui as _aujourdhui
 from services.marque_ia import marquer_word
@@ -307,7 +309,7 @@ def nouveau_document() -> Document:
     return doc
 
 
-def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
+def _setup_doc(org_name: str, titre_entete: str = "", caracteres: Caracteres = HABITUELS) -> Document:
     doc = nouveau_document()
     section = doc.sections[0]
     section.page_width, section.page_height = Cm(21.0), Cm(29.7)   # A4 (le modèle python-docx est en Letter)
@@ -330,7 +332,7 @@ def _setup_doc(org_name: str, titre_entete: str = "") -> Document:
     _effacer_tabulations_du_style(hp)
     hp.paragraph_format.tab_stops.add_tab_stop(Cm(LARGEUR_UTILE_CM), WD_TAB_ALIGNMENT.RIGHT)
     _souligner(hp)
-    place = LARGEUR_UTILE_CM * 72 / 2.54
+    place = LARGEUR_UTILE_CM * 72 / 2.54 / caracteres.etirement(ENTETE_PT)
     marche, entreprise = (couper(texte, ENTETE_PT, place, lignes_max=1)[0] for texte in (titre_entete, org_name))
     a_la_ligne = "\n" if marche and largeur_ecrite(marche, ENTETE_PT) + largeur_ecrite(entreprise, ENTETE_PT) > place - 12 else ""
     for texte in (marche, entreprise and f"{a_la_ligne}\t{entreprise}"):
@@ -416,6 +418,7 @@ def _cover_page(
     maitre_ouvrage: str | None = None,
     org_address: str | None = None,
     org_siret: str | None = None,
+    caracteres: Caracteres = HABITUELS,
 ):
     """C8b — page de garde sobre : logo (si présent), marché, lot, MOA,
     date, coordonnées entreprise. Sans logo → texte propre, jamais de
@@ -475,7 +478,7 @@ def _cover_page(
 
     date_couv = _centered_line(doc, _date_fr(_aujourdhui()), size=10, color=_GREY_PG)
     date_couv.paragraph_format.space_before = Pt(10)
-    _tenir_sur_une_page(doc)
+    _tenir_sur_une_page(doc, LARGEUR_UTILE_CM * 72 / 2.54 / caracteres.etirement(TEXTE_PT) * caracteres.taille(TEXTE_PT) / TEXTE_PT)
 
     # Pas de saut de page ici : le sommaire (ou, à défaut, le premier titre)
     # démarre sa page par `page_break_before`, sans paragraphe vide en tête.
@@ -514,16 +517,16 @@ def _poser_bandeau(doc: Document, lignes: list[LigneBandeau]) -> None:
     _add_footer_page_numbers(doc.sections[0], premiere=True)      # la première page porte du texte : elle se numérote comme les autres
 
 
-def _tenir_sur_une_page(doc: Document):
+def _tenir_sur_une_page(doc: Document, place: float):
     """La page de garde ne déborde jamais : ses grands blancs se partagent la place que laissent un objet long, un logo carré ou
-    une adresse sur deux lignes."""
+    une adresse sur deux lignes. ``place`` : la largeur de la page, en points de Calibri."""
     from services.visuels.texte import couper
 
     pris, blancs = sum(image.height.pt for image in doc.inline_shapes), []
     for p in doc.paragraphs:
         if p.text:
             police = p.runs[0].font
-            pris += len(couper(p.text, police.size.pt, LARGEUR_UTILE_CM * 72 / 2.54, bool(police.bold), 99)) * police.size.pt * 1.41
+            pris += len(couper(p.text, police.size.pt, place, bool(police.bold), 99)) * police.size.pt * 1.41
         for cote in ("space_before", "space_after"):
             pt = (getattr(p.paragraph_format, cote) or Pt(0)).pt
             if pt < 30:
@@ -626,9 +629,10 @@ def largeur_utile(doc: Document) -> float:
     return round((s.page_width - s.left_margin - s.right_margin) / Cm(1), 2)
 
 
-def _largeurs_colonnes(tableau: md.Tableau, utile: float = LARGEUR_UTILE_CM) -> list[float]:
+def _largeurs_colonnes(tableau: md.Tableau, utile: float = LARGEUR_UTILE_CM, caracteres: Caracteres = HABITUELS) -> list[float]:
     """Largeurs (cm) proportionnelles au contenu, bornées : ni colonne
     écrasée, ni colonne qui mange la page."""
+    signe = _CM_PAR_SIGNE * caracteres.etirement(TEXTE_TABLEAU_PT)
     n = len(tableau.entetes)
     poids = []
     minimums = []
@@ -642,7 +646,7 @@ def _largeurs_colonnes(tableau: md.Tableau, utile: float = LARGEUR_UTILE_CM) -> 
         # au moins aussi large que son mot le plus long (borné : une adresse ou une référence très longue
         # peut, elle, passer à la ligne).
         mot = max((len(m) for t in imprimes for m in re.split(r"[ \t\n]+", t)), default=1)
-        minimums.append(min(mot, 16) * _CM_PAR_SIGNE + _MARGES_CELLULE_CM)
+        minimums.append(min(mot, 16) * signe + _MARGES_CELLULE_CM)
     total = sum(poids)
     largeurs = [utile * w / total for w in poids]
     if sum(minimums) >= utile:
@@ -676,14 +680,14 @@ def _trait_bas(cellule, couleur_hex: str, epaisseur: int = 8):
     cellule._tc.get_or_add_tcPr().append(bords)
 
 
-def _rendre_tableau(doc: Document, tableau: md.Tableau):
+def _rendre_tableau(doc: Document, tableau: md.Tableau, caracteres: Caracteres = HABITUELS):
     """Vrai tableau Word : en-tête répété sur chaque page."""
     from services.visuels.word import corps_de_la_marque, tenir_les_rangees
 
     n = len(tableau.entetes)
     if n == 0:
         return
-    largeurs = _largeurs_colonnes(tableau, largeur_utile(doc))
+    largeurs = _largeurs_colonnes(tableau, largeur_utile(doc), caracteres)
     t = doc.add_table(rows=1, cols=n)
     t.style = doc.styles["Table Grid"]
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -787,6 +791,9 @@ def _changer_orientation(doc: Document, *, paysage: bool):
     if dernier.tag == qn("w:p"):
         dernier.get_or_add_pPr().append(vide.pPr.find(qn("w:sectPr")))
         vide.getparent().remove(vide)
+        if not dernier.findall(qn("w:r")):      # la ligne vide sous un tableau : elle non plus ne passe pas seule à la page suivante
+            forme = Paragraph(dernier, doc).paragraph_format
+            forme.space_after, forme.line_spacing = Pt(0), Pt(1)
     portrait_l, portrait_h = Cm(21.0), Cm(29.7)
     s.orientation = WD_ORIENT.LANDSCAPE if paysage else WD_ORIENT.PORTRAIT
     s.page_width, s.page_height = (portrait_h, portrait_l) if paysage else (portrait_l, portrait_h)
@@ -897,8 +904,9 @@ def derouler(content_json: dict[str, Any], *, carte: bool = False, visuels: Sequ
             yield from blocs
 
 
-def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map_caption: str | None = None) -> None:
-    """Écrit ces blocs à la fin du Word."""
+def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map_caption: str | None = None,
+          caracteres: Caracteres = HABITUELS) -> None:
+    """Écrit ces blocs à la fin du Word. ``caracteres`` : ceux que `_passer_en` lui donnera ensuite."""
     for bloc, suivant in md.deux_a_deux(blocs):
         if not getattr(bloc, "paysage", False):
             _en_portrait(doc)
@@ -907,7 +915,7 @@ def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map
         elif isinstance(bloc, md.Liste):
             _rendre_liste(doc, bloc)
         elif isinstance(bloc, md.Tableau):
-            _rendre_tableau(doc, bloc)
+            _rendre_tableau(doc, bloc, caracteres)
         elif isinstance(bloc, md.Paragraphe):
             p = doc.add_paragraph()
             if md.annonce(bloc, suivant):
@@ -917,6 +925,21 @@ def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map
             _add_map_image(doc, map_image, map_caption or "")
         else:
             _poser_visuel(doc, bloc)
+
+
+def _passer_en(doc: Document, caracteres: Caracteres, garde: Iterable) -> None:
+    """La police et les tailles que l'acheteur impose, partout où la mise en page habituelle en pose. La page de garde garde ses tailles :
+    ses titres sont tous plus grands."""
+    garde = set(garde)
+    entetes = [bloc._element for s in doc.sections for bloc in (s.header, s.footer, s.first_page_footer) if not bloc.is_linked_to_previous]
+    for racine in (doc.styles.element, doc.element.body, *entetes):
+        for polices in racine.iter(qn("w:rFonts")):
+            for attribut, valeur in polices.attrib.items():
+                if valeur == HABITUELS.police:
+                    polices.set(attribut, caracteres.police)
+        for taille in racine.iter(qn("w:sz"), qn("w:szCs")):
+            if not garde.intersection(taille.iterancestors(qn("w:p"))):
+                taille.set(qn("w:val"), f"{2 * caracteres.taille(int(taille.get(qn('w:val'))) / 2):.0f}")
 
 
 # ─── Point d'entrée public ─────────────────────────────────────────────────────
@@ -938,38 +961,43 @@ def build_memoire_docx(
     garde: bool = True,
     sommaire: bool = True,
     piece: str = MEMOIRE,
+    caracteres: Caracteres = HABITUELS,
 ) -> bytes:
     """Retourne les bytes du .docx prêt à être streamé en réponse HTTP.
     `objet_marche` : l'objet lu dans le DCE ; il titre la page de garde, l'en-tête et les propriétés
     (sinon `project_name`, le nom de l'AO dans l'outil).
     `garde=False` : un bandeau à la place de la page de garde (`limite_pages.presentation`).
-    `piece` : ce qu'est ce document, quand ce n'est qu'une note tirée du mémoire (`notes_remises`)."""
+    `piece` : ce qu'est ce document, quand ce n'est qu'une note tirée du mémoire (`notes_remises`).
+    `caracteres` : la police et la taille qu'impose l'acheteur (`services/caracteres.py`)."""
     # Un seul signe interdit, où qu'il soit, et le Word entier échouerait : ici, une fois pour tous les textes.
     content_json = sans_controles(content_json)
     project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche, piece = (
         sans_controles(t, " ") for t in (project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche, piece))
     titre = titre_du_marche(objet_marche, lot_name, project_name)
-    doc = _setup_doc(org_name, titre)
+    doc = _setup_doc(org_name, titre, caracteres)
     poser_proprietes(doc, titre, lot_name, org_name, piece=piece)
     marquer_word(doc)
     if garde:
         _cover_page(
             doc, titre, org_name,
             logo_image=logo_image, lot_name=lot_name, maitre_ouvrage=maitre_ouvrage,
-            org_address=org_address, org_siret=org_siret,
+            org_address=org_address, org_siret=org_siret, caracteres=caracteres,
         )
     else:
         _poser_bandeau(doc, bandeau(project_name, org_name, lot_name=lot_name, maitre_ouvrage=maitre_ouvrage, org_address=org_address,
                                     org_siret=org_siret, objet_marche=objet_marche, piece=piece))
 
+    page_de_garde = [p._p for p in doc.paragraphs] if garde else []
     ancre = doc.add_paragraph()._p         # le sommaire prendra cette place, une fois les titres écrits
     a_poser, lus = tee(derouler(content_json, carte=bool(map_image), visuels=visuels or ()))      # posés un à un, `_SECTION` à jour
-    poser(doc, a_poser, map_image=map_image, map_caption=map_caption)
+    poser(doc, a_poser, map_image=map_image, map_caption=map_caption, caracteres=caracteres)
     if sommaire:
         from services.pages_memoire import sommaire_serre     # ce module-là compte les pages d'après celui-ci
-        inserer_sommaire(doc, ancre, serre=sommaire_serre([bloc for bloc in lus if isinstance(bloc, md.Titre)]))
+        inserer_sommaire(doc, ancre, serre=sommaire_serre([bloc for bloc in lus if isinstance(bloc, md.Titre)], caracteres))
     else:
         sans_sommaire(doc, ancre, apres_la_garde=garde)
+    if caracteres[:3] != HABITUELS[:3]:
+        _passer_en(doc, caracteres, page_de_garde)
     return enregistrer(doc)
 
 

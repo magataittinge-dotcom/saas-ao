@@ -337,7 +337,9 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
 # contenu se recopie de l'avis ; l'acheteur qui les a remplies n'y revoit que son texte.
 _RUBRIQUE = re.compile(r"^\s*[A-Z]\d?\s*[-–—.]\s*\S")
 _RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du pouvoir adjudicateur)\b")), ("objet", re.compile(r"^b objet de la consultation\b")))
-_LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)")       # du DC1 ; ailleurs, l'acheteur y dit quel lot il attribue
+# Du DC1, puis de l'acte d'engagement (« au(x) lot(s) n° : », « concerne le lot n°…… »). Où l'acheteur dit quelle offre il accepte, rien.
+_LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)|\b(?:concerne le|au|aux|au\(x\)) lots?(?:\(s\))? n[°o]s?\s*:?\s*(?=[.…_]{2}|$)")
+_REPONSE_DE_L_ACHETEUR = re.compile(r"(?i)\b(?:accept|attribu|retenu|notifi)")
 
 
 def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
@@ -352,9 +354,11 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
                 if consignes and all(cr._rien(t) or p in consignes for p, t in dessous):
                     _dessous(consignes[-1], [marche[quoi]])
                     ecrits.add(quoi)
-        if marche.get("lot") and "lot" not in ecrits and (m := _LE_LOT.search(texte)) and (points := _POINTS.match(texte, m.end())):
-            _poser(_Champ(("lot",), p, points.start(), points.end()), marche["lot"])
-            ecrits.add("lot")
+        if marche.get("lot") and "lot" not in ecrits and (m := _LE_LOT.search(texte)) and not _REPONSE_DE_L_ACHETEUR.search(texte):
+            points = _POINTS.match(texte, m.end())
+            if points or m.end() == len(texte):
+                _poser(_Champ(("lot",), p, m.end(), points.end() if points else m.end()), marche["lot"])
+                ecrits.add("lot")
     return ecrits
 
 

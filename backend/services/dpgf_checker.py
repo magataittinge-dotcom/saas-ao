@@ -9,7 +9,7 @@ import math
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from itertools import islice, zip_longest
+from itertools import combinations, islice, zip_longest
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
@@ -401,7 +401,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             a_chiffrer = False                                  # « 1.2.1 Sécurité | ens | 1 », puis « 1.2.1.1 » : ses lignes portent les prix
         if not a_chiffrer:                                      # un titre, une note, un forfait sans unité
             for j, montant in additionnes.items():
-                sommes[j].titre(montant or 0.0)
+                sommes[j].titre(montant or 0.0, option)
             onglet.forfaits = onglet.forfaits or any(chiffres + nombres)
             if _PARTIE_EN_OPTION.match(rangee.cle) and not any(nombres):
                 en_option = rangee.numero_de_prix
@@ -508,27 +508,28 @@ def _genre(textes: List[str], a_une_unite: bool) -> Optional[str]:
     return None
 
 
-_ADDITIONS = range(3)
+_ADDITIONS = range(4)
+_OPTIONS = 6                # parties en option dont un total « PSE comprises » se cherche
 
 
 class _Sommes:
     """Les montants, additionnés de bloc en bloc : un total affiché est juste s'il est la somme de blocs qui finissent, ou commencent, à sa
-    ligne, ou s'il reprend un total déjà affiché (récapitulatif). Trois additions, parce que rien ne dit ce que l'acheteur compte : les
-    lignes sans les options, toutes les lignes, et tout ce qui porte un montant. Un titre en porte un aussi : un forfait sans unité, ou le
-    total des lignes écrites sous lui."""
+    ligne, ou s'il reprend un total déjà affiché (récapitulatif). Quatre additions, parce que rien ne dit ce que l'acheteur compte : les
+    lignes sans les options, toutes les lignes, et de même avec les titres. Un titre porte aussi un montant : un forfait sans unité
+    (« DOE »), ou le total des lignes écrites sous lui."""
 
     def __init__(self) -> None:
         self._lignes = self._de_base = 0                        # toutes, puis sans les options
-        self._seules = self._comprises = self._tout = 0.0
-        self._bornes: List[Tuple[float, float, float, int, int]] = [self._ici()]
+        self._seules = self._comprises = self._tout = self._tout_de_base = 0.0
+        self._bornes: List[Tuple[float, float, float, float, int, int]] = [self._ici()]
         self._precedente = ""
         self._totaux: List[_Total] = []
         self._taxes = self._remise = self._libre = self._muet = False
         self._apres_remise: Optional[float] = None
         self.hors_options = False
 
-    def _ici(self) -> Tuple[float, float, float, int, int]:
-        return self._seules, self._comprises, self._tout, self._de_base, self._lignes
+    def _ici(self) -> Tuple[float, float, float, float, int, int]:
+        return self._seules, self._comprises, self._tout, self._tout_de_base, self._de_base, self._lignes
 
     def _borner(self) -> None:
         self._bornes.append(self._ici())
@@ -539,12 +540,14 @@ class _Sommes:
         self._tout += montant
         self._comprises += montant
         self._seules += 0.0 if option else montant
+        self._tout_de_base += 0.0 if option else montant
         self._taxes, self._precedente = False, "ligne"
 
-    def titre(self, montant: float) -> None:
+    def titre(self, montant: float, option: bool = False) -> None:
         if self._precedente != "titre" or montant:
             self._borner()
         self._tout += montant
+        self._tout_de_base += 0.0 if option else montant
         self._libre = self._libre or bool(montant)
         self._taxes, self._precedente = False, "titre"
 
@@ -576,6 +579,14 @@ class _Sommes:
                 return deja[k - 1].borne if k else 0
         return None
 
+    @staticmethod
+    def _options_comprises(de_base: Optional[float], deja: List[_Total]) -> List[float]:
+        """« Montant des travaux, PSE comprises » : le total de la base, et celui d'une ou de plusieurs des parties en option."""
+        if de_base is None:
+            return []
+        options = list(dict.fromkeys(d.montant for d in deja if d.option and d.montant))[:_OPTIONS]
+        return [de_base + sum(choisies) for n in range(1, len(options) + 1) for choisies in combinations(options, n)]
+
     def verdict(self, lisible: bool, word: bool) -> Tuple[List[str], Optional[float]]:
         """(totaux qui ne sont pas la somme de leurs lignes, total hors taxes du tableau). `lisible` : il y a une colonne de montants, et
         des quantités : sans elles, additionner des prix « au m² » ou « à l'heure » ne donne le total de rien."""
@@ -594,11 +605,11 @@ class _Sommes:
             siennes = ici[1] - debut[1] - (ici[0] - debut[0] if t.option else 0.0)
             precedent = t.borne
             if t.montant:
-                justes = any(abs(t.montant - s) <= marge for s in (*avant, *apres, *(d.montant for d in deja)))
+                justes = any(abs(t.montant - s) <= marge for s in (*avant, *apres, *(d.montant for d in deja), *self._options_comprises(de_base, deja)))
             else:
                 justes = un_zero = un_zero or siennes <= marge
             if not justes:                                      # une formule oublie des lignes plus souvent qu'elle n'en compte deux fois
-                sommes = [s for k, s in enumerate(avant) if k % 3 < 2 and s] or avant
+                sommes = [s for k, s in enumerate(avant) if k % len(_ADDITIONS) < 2 and s] or avant
                 proche = min(sommes, key=lambda s: (s < t.montant, abs(t.montant - s))) if t.montant else siennes
                 if (reprise := self._reprise(t, deja, marge)) is not None:
                     proche = ici[1] - self._bornes[reprise][1]
@@ -606,8 +617,8 @@ class _Sommes:
             deja.append(t)
             if t.montant and ici[-1] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in _ADDITIONS):
                 total = t.montant                               # il additionne tout le tableau, ou tout sauf ses options
-                self.hors_options = abs(t.montant - ici[1]) > marge and abs(t.montant - ici[0]) <= marge
-            elif not t.option and t.montant and ici[3] == self._de_base and abs(t.montant - ici[0]) <= marge:
+                self.hors_options = min(abs(t.montant - ici[1]), abs(t.montant - ici[2])) > marge
+            elif not t.option and t.montant and ici[4] == self._de_base and min(abs(t.montant - ici[0]), abs(t.montant - ici[3])) <= marge:
                 de_base = t.montant                             # il additionne tout, sauf les options écrites après lui
         if total is None and de_base is not None:
             total, self.hors_options = de_base, True

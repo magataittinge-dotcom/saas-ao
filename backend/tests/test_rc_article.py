@@ -1,7 +1,7 @@
 """Article du RC qui porte un passage (bloc 9, tranche 4) — RC inventés, jamais de texte réel."""
 import pytest
 
-from services.rc_article import article_avant
+from services.rc_article import LecteurRc, article_avant
 
 RC = """RÈGLEMENT DE LA CONSULTATION
 Commune de Valdoie-sur-Mer
@@ -70,3 +70,89 @@ def test_aucun_intitule_avant_le_passage_ou_extrait_introuvable():
     assert article_avant(RC, "Un passage qui n'existe pas du tout dans ce texte") is None
     assert article_avant(None, "x" * 30) is None and article_avant(RC, None) is None
     assert article_avant(RC, "trop court") is None
+
+
+REGLEMENT = """2.3 – Variantes........................... 6
+4.3 - Confidentialité..................... 10
+5 - Contenu du dossier.................... 11
+6 - Présentation des offres............... 12
+8.2 - Attribution des marchés ............ 17
+2.3 – Variantes
+Aucune variante n'est admise dans la consultation.
+4.3 - Confidentialité
+Les candidats respectent les mesures de sécurité du site.
+5 - Contenu du dossier
+L'acte d'engagement (AE) et ses annexes sont fournis :
+1 - Une clause de confidentialité signée par le titulaire
+6 - Présentation des offres
+Une traduction en français accompagne les pièces étrangères.
+8.2 - Attribution des marchés
+2.1 - Méthodologie d'exécution en site occupé
+2.3 – Qualité des fournitures jugée sur les fiches techniques
+Chaque candidat se verra attribuer une note globale sur 100.
+"""
+
+
+@pytest.mark.parametrize("extrait, article", [
+    ("Aucune variante n'est admise", "Article 2.3 — Variantes"),
+    ("L'acte d'engagement (AE) et ses annexes sont fournis", "Article 5 — Contenu du dossier"),
+    ("Une clause de confidentialité signée par le titulaire", "Article 5 — Contenu du dossier"),            # un élément de liste, absent du sommaire
+    ("Une traduction en français accompagne", "Article 6 — Présentation des offres"),
+    ("Chaque candidat se verra attribuer une note", "Article 8.2 — Attribution des marchés")])
+def test_un_article_sans_sous_numero_se_reconnait_au_sommaire_et_un_critere_n_en_est_pas_un(extrait, article):
+    assert article_avant(REGLEMENT, extrait) == article
+
+
+def test_une_annexe_qui_repart_a_un_garde_ses_articles():
+    texte = "1.1 Objet\nLa présente consultation porte sur la halle.\n1.2 Durée\nDix semaines en tout.\nANNEXE\n1.1 Accès au site\nLe badge.\n1.2 Horaires du site\nDe sept à dix-sept heures."
+    assert article_avant(texte, "De sept à dix-sept heures") == "Article 1.2 — Horaires du site"
+
+
+
+def test_un_numero_mal_lu_ne_cache_pas_les_articles_suivants():
+    """Un scan lit « 11.11 » pour « 11.1.1 » ; une citation d'article ouvre une ligne."""
+    texte = ("11.1 Candidature\nLes pièces de la candidature.\n11.11 Renseignements\nLe candidat donne son identité.\n11.1.2 Présentation\nLe DUME remplace les formulaires.\n"
+             "article 13.2.3\nle titulaire avise le maître d'œuvre.\n11.2 Offre\nLe mémoire et son planning détaillé.")
+    assert article_avant(texte, "Le DUME remplace les formulaires") == "Article 11.1.2 — Présentation"
+    assert article_avant(texte, "Le mémoire et son planning détaillé") == "Article 11.2 — Offre"
+
+
+def test_un_sommaire_qui_numerote_les_articles_autrement_garde_leur_numero():
+    texte = "6. ARTICLE 5 – DELAIS ........... 4\n6. ARTICLE 5 – DELAIS\nLes travaux durent dix semaines."
+    assert article_avant(texte, "Les travaux durent dix semaines") == "Article 5 — DELAIS"
+
+
+DEUX_FOIS = """SOMMAIRE
+4.3 - Confidentialité ....................................................10
+5 - Contenu du dossier de consultation..........................................................................................
+6.1 - Documents à produire................
+4.3 - Confidentialité
+Les candidats respectent l'obligation de confidentialité.
+5 - Contenu du dossier de consultation
+Le dossier contient les pièces suivantes :
+- L'attestation de visite facultative
+- L'acte d'engagement (AE) et ses annexes :
+o annexe 1 : clause de confidentialité
+6.1 - Documents à produire
+Pièces de l'offre :
+Libellés Signature
+L'acte d'engagement (AE) et ses annexes Oui
+La décomposition du prix global et forfaitaire Non
+"""
+
+
+def test_un_extrait_ecrit_deux_fois_se_lit_la_ou_l_ecran_le_montre():
+    """Le règlement liste l'acte d'engagement dans le dossier remis, puis dans l'offre à rendre."""
+    lecteur, extrait = LecteurRc(DEUX_FOIS), "L'acte d'engagement (AE) et ses annexes"
+    offre = {"avant": "Libellés Signature", "passage": extrait, "apres": "Oui La décomposition du prix"}
+    assert lecteur.article_avant(extrait, offre) == "Article 6.1 — Documents à produire"
+    assert lecteur.phrase(extrait, 300, offre) == (extrait, "oui")
+    remis = {"avant": "- L'attestation de visite facultative -", "passage": extrait, "apres": ": o annexe 1"}
+    assert lecteur.article_avant(extrait, remis) == "Article 5 — Contenu du dossier de consultation"
+    # Sans citation, ou avec une citation d'ailleurs : comme avant, le premier qui l'écrit ainsi.
+    assert {lecteur.article_avant(extrait), lecteur.article_avant(extrait, {"avant": "Sans rapport", "apres": ""})} == {
+        "Article 5 — Contenu du dossier de consultation"}
+
+
+def test_un_sommaire_dont_les_pages_n_ont_pas_ete_lues_annonce_quand_meme_les_articles():
+    assert article_avant(DEUX_FOIS, "Le dossier contient les pièces suivantes") == "Article 5 — Contenu du dossier de consultation"

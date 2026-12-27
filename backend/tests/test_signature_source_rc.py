@@ -61,6 +61,18 @@ def test_signature_demandee_quand_l_extrait_l_exige_et_la_source_est_citee(clien
     assert l["dc2_template"]["signature_required"] is False
 
 
+def test_l_article_est_celui_du_passage_montre_quand_l_extrait_revient(client, db_session, test_org):
+    """Le règlement cite le DC1 dans la liste de ce qu'il remet, puis dans la candidature : l'ancre (la page ouverte) départage."""
+    _seed(db_session, test_org.id)
+    extrait = "Le formulaire DC1 daté"
+    db_session.get(ProjectDocument, "pd-rc").extracted_text = (
+        f"Article 3 : Contenu du dossier\nPlans et cahiers.\n{extrait}\nArticle 5.2 : Présentation des candidatures\nÀ remettre :\n{extrait}\nLe formulaire DC2.")
+    demande = db_session.get(ComplianceItem, "ex-dc1")
+    demande.source_excerpt, demande.ancre = extrait, {"page": 7, "citation": {"avant": "À remettre :", "passage": extrait, "apres": "Le formulaire DC2."}}
+    db_session.commit()
+    assert _lignes(client)["dc1_template"]["source_article"] == "Article 5.2 — Présentation des candidatures"
+
+
 def test_extrait_introuvable_dans_le_document_aucun_article_invente(client, db_session, test_org):
     _seed(db_session, test_org.id)
     db_session.get(ProjectDocument, "pd-rc").extracted_text = "Un texte sans rapport avec la consultation."

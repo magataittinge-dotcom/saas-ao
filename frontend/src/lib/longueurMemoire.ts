@@ -26,6 +26,9 @@ export interface ChoixLongueur { pages: number; dossier: number | null }
 
 export const PAGES_MAX = 300
 
+/** La police et la taille que l'acheteur demande, et que le Word du mémoire suit. */
+export interface CaracteresImposes { police: string; corps: number; source: SourcePlan }
+
 export interface LongueurMemoire extends Limites {
   /** Toutes les pages du Word. */
   pages: number
@@ -33,6 +36,8 @@ export interface LongueurMemoire extends Limites {
   pages_comptees: number
   /** « 25 pages pour 20 au plus » ; null quand le mémoire tient dans la limite. */
   depassement: string | null
+  /** null : l'acheteur n'en dit rien, ou le mémoire est écrit dans son cadre. */
+  caracteres: CaracteresImposes | null
   /** « la carte », « le dessin des matériels » : ce que le Word ne porte pas, faute de place dans une limite très courte. */
   dessins_retires: string[]
 }
@@ -118,13 +123,17 @@ export const resteDeLaPlace = (longueur: LongueurMemoire | null | undefined): bo
 export const depasseLeDossier = (dossier: LimitePages | null, choix: ChoixLongueur | null): boolean =>
   !!dossier && !dossier.conseil && !!choix && (choix.pages === 0 || choix.pages > dossier.pages)
 
+/** « Texte en Arial 10, comme le demande l’acheteur. » */
+const direCaracteres = ({ police, corps }: CaracteresImposes): string => `Texte en ${police} ${String(corps).replace('.', ',')}, comme le demande l’acheteur.`
+
 /** La case du mémoire rédigé. `longueur` : `undefined` tant que le compte n'est pas arrivé. */
 export function carteLongueur(longueur: LongueurMemoire | null | undefined, enEchec: boolean, voir?: (s: SourcePlan) => void): CarteResume {
   if (!longueur) return enEchec ? { libelle: LIBELLE, valeur: 'À compter', detail: 'Rechargez la page pour relancer le compte.' } : { libelle: LIBELLE, valeur: 'Compte en cours' }
-  const { pages, limite_pages, depassement, dessins_retires } = longueur
+  const { pages, limite_pages, depassement, dessins_retires, caracteres } = longueur
   const dessins = dessins_retires.length > 0 ? ` Pour garder la place au texte, Synorix a laissé de côté ${enumerer(dessins_retires)}.` : ''
   return {
     libelle: LIBELLE, valeur: nbPages(pages), etat: !limite_pages ? undefined : depassement ? ETAT_A_VERIFIER : ETAT_PRET,
-    detail: phraseLongueur(longueur) + dessins, source: sourceDeCarte(limite_pages?.source, voir),
+    detail: [phraseLongueur(longueur) + dessins, caracteres && direCaracteres(caracteres)].filter(Boolean).join(' '),
+    source: sourceDeCarte(limite_pages?.source ?? caracteres?.source, voir),
   }
 }

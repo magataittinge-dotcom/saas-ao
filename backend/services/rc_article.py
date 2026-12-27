@@ -11,12 +11,15 @@ l'écran ne cite que le document et la page.
 Intitulés reconnus (une ligne, 120 caractères au plus) :
   • « Article 5 — … », « ARTICLE 5.2 : … », « Art. 5.2 … » ;
   • « 5.2 Présentation des candidatures », « 8-5.3 – Sécurité des travailleurs » (numéro à points ou à tirets, sans
-    ponctuation finale).
-Un simple élément de liste (« 1. Un extrait Kbis ») n'est pas un article.
+    ponctuation finale) ;
+  • « 6 - Présentation des candidatures », quand le sommaire annonce le même titre.
+Un simple élément de liste (« 1. Un extrait Kbis ») n'est pas un article, un critère numéroté « 2.3 » au milieu de l'article 8 non
+plus : les numéros d'un document montent.
 """
 import re
 import unicodedata
 from bisect import bisect_right
+from itertools import takewhile
 from typing import Optional
 
 from services.listes_texte import FIN_FORTE, Texte, debut_de_phrase, fin_de_phrase, fond, suit
@@ -25,8 +28,11 @@ from services.texte_libre import abreger
 
 _ARTICLE = re.compile(r"^(?:article|art\.?)\s+(\d+(?:[.\-]\d+)*)\b\s*[-–—:.)]*\s*(.*)$", re.IGNORECASE)
 _NUMERO_COMPOSE = re.compile(r"^(\d{1,2}(?:[.\-]\d{1,2}){1,3})(?:\s*[-–—:.)]\s*|\s+)([A-ZÀ-ÖØ-Þ][^\n]*)$")
+_AU_SOMMAIRE = re.compile(r"(?:\s*(?:\.{3,}|…|_{3,})[\s.…_]*(?:\d{1,3})?|\s+\d{1,3})$")       # au bout d'une ligne du sommaire ; la page peut manquer
+_NUMERO_SEUL = re.compile(r"^(\d{1,2})\s*[-–—:.)]\s*([A-ZÀ-ÖØ-Þ][^\n]*)$")
 _LONGUEUR_MAX = 120
 _SONDE = 90   # caractères de l'extrait cherchés dans le texte
+_AUTOUR = 200   # et ceux qui l'entourent, comparés à la citation affichée
 # Le tableau des pièces d'un règlement : « Libellés | Signature », puis une ligne par pièce, qui finit par « Oui » ou « Non ».
 _COLONNE_SIGNATURE = re.compile(r"(?:libelles?|pieces?|documents?|designations?|intitules?|formulaires?)\b.{0,60}\bsign(?:atures?|es?)"
                                 r"(?: (?:obligatoire|requise|exigee|demandee))?(?: ?\(?oui ?/ ?non\)?)?")
@@ -70,6 +76,37 @@ def _numero(intitule: Optional[str]) -> str:
     return m[1].replace("-", ".") if m else ""
 
 
+def _articles(lignes: list[str]) -> dict[int, str]:
+    """L'intitulé que porte chaque ligne qui ouvre un article."""
+    lus: dict[int, str] = {}
+    titres: dict[str, str] = {}             # par numéro, dans la suite en cours : une annexe qui repart à 1 en ouvre une autre
+    annonces: set[str] = set()
+    avant: list[int] = []
+    dernier: list[int] = []                 # et celui d'avant : « 11.11 », lu pour « 11.1.1 », ne cache pas le 11.1.2
+    for k, ligne in enumerate(lignes):
+        intitule = _intitule(ligne)
+        if intitule is None:
+            seul = _blancs(ligne)
+            titre = _AU_SOMMAIRE.sub("", seul)
+            if (m := _NUMERO_SEUL.match(seul)) and len(titre) <= _LONGUEUR_MAX:
+                if titre != seul:
+                    annonces.add(_plie(titre))
+                elif _plie(seul) in annonces:
+                    lus[k] = _intitule(m[2]) or f"Article {m[1]} — {m[2].rstrip(' :')}"
+                    avant, dernier = dernier, [int(m[1])]
+            continue
+        numero, titre = _numero(intitule), _plie(_AU_SOMMAIRE.sub("", intitule).partition(" — ")[2])
+        connu, rang = titres.get(numero), [int(n) for n in numero.split(".")]
+        redit = connu is not None and (titre.startswith(connu) or connu.startswith(titre))
+        if not redit and not (rang > dernier or avant < rang < dernier):
+            if numero not in ("1", "1.1"):
+                continue
+            titres = {}
+        titres.setdefault(numero, titre)
+        lus[k], avant, dernier = intitule, dernier, rang
+    return lus
+
+
 def _dans(article: str, parent: str) -> bool:
     return bool(parent) and (article == parent or article.startswith(parent + "."))
 
@@ -94,27 +131,38 @@ class LecteurRc:
         self._texte = Texte(texte or "")
         self._lignes = (texte or "").splitlines()
         self._flux, self._debuts = "", []
+        self._articles: Optional[dict[int, str]] = None
         self._ensembles: Optional[list[tuple[str, int, str, list[str]]]] = None
         self._pli: Optional[list[tuple[str, frozenset[str]]]] = None
         for ligne in self._lignes:
             self._debuts.append(len(self._flux))
             self._flux += _plie(ligne) + " "
 
-    def _trouver(self, extrait: str) -> Optional[re.Match]:
-        """Le passage. S'il revient, celui qui l'écrit avec les mêmes capitales (« La décomposition du prix… » dans la liste des pièces du
-        dossier, « La Décomposition du Prix… » dans celle de l'offre), sinon le premier."""
+    def _trouver(self, extrait: str, citation: Optional[dict] = None) -> Optional[re.Match]:
+        """Le passage. S'il revient, celui que l'écran montre (`citation`, services/pdf_ancre.py), entouré des mêmes mots ; sinon celui qui
+        l'écrit avec les mêmes capitales (« La décomposition du prix… » dans la liste des pièces du dossier, « La Décomposition du
+        Prix… » dans celle de l'offre), sinon le premier."""
         mots = fond(extrait).split()
         lus = list(re.finditer(r"\s+".join(map(re.escape, mots)), self._texte.plie)) if mots else []
+        if citation and len(lus) > 1:
+            voisins = [self._voisins(m, citation) for m in lus]
+            lus = [m for m, n in zip(lus, voisins) if n == max(voisins)]
         return next((m for m in lus if self._texte.brut[m.start():m.end()].split() == extrait.split()), lus[0] if lus else None)
 
-    def article_avant(self, extrait: Optional[str]) -> Optional[str]:
+    def _voisins(self, lu: re.Match, citation: dict) -> int:
+        """Combien de mots, avant et après ce passage, sont ceux de la citation."""
+        plie, avant, apres = self._texte.plie, fond(citation.get("avant") or "").split(), fond(citation.get("apres") or "").split()
+        cotes = ((reversed(avant), reversed(plie[max(0, lu.start() - _AUTOUR):lu.start()].split())), (apres, plie[lu.end():lu.end() + _AUTOUR].split()))
+        return sum(sum(1 for _ in takewhile(lambda paire: paire[0] == paire[1], zip(*cote))) for cote in cotes)
+
+    def article_avant(self, extrait: Optional[str], citation: Optional[dict] = None) -> Optional[str]:
         """« Article 5.2 — Présentation des candidatures », ou None."""
         if not self._lignes or not extrait:
             return None
         sonde = _plie(extrait)[:_SONDE].strip()
         if len(sonde) < 15:
             return None
-        if lu := self._trouver(extrait):
+        if lu := self._trouver(extrait, citation):
             k = len((self._texte.brut[:lu.start()] + "x").splitlines()) - 1
         elif (pos := self._flux.find(sonde)) >= 0:
             k = bisect_right(self._debuts, pos) - 1
@@ -123,14 +171,16 @@ class LecteurRc:
         return self._article_de(k)
 
     def _article_de(self, k: int) -> Optional[str]:
-        return next((trouve for i in range(k, -1, -1) if (trouve := _intitule(self._lignes[i]))), None)
+        if self._articles is None:
+            self._articles = _articles(self._lignes)
+        return next((self._articles[i] for i in range(k, -1, -1) if i in self._articles), None)
 
-    def phrase(self, extrait: str, maximum: int) -> tuple[str, Optional[str]]:
+    def phrase(self, extrait: str, maximum: int, citation: Optional[dict] = None) -> tuple[str, Optional[str]]:
         """L'extrait jusqu'aux bouts de sa phrase, et ce que la colonne « Signature » du règlement en dit (« oui », « non », None).
 
         L'analyse le copie court, et s'arrête où la ligne du PDF s'arrête (« elles doivent être accompagnées d'une »). Tel quel s'il
         n'est pas retrouvé. Trop longue, la phrase garde son début s'il laisse lire l'extrait et sa suite, sinon elle commence à lui, et se coupe à un mot."""
-        lu = self._trouver(extrait)
+        lu = self._trouver(extrait, citation)
         if lu is None:
             return extrait, None
         texte, debut, fin = self._texte, lu.start(), self._fin(lu.end())
@@ -147,12 +197,12 @@ class LecteurRc:
         suite = "… " if debut < lu.start() else ""
         return suite + abreger(_sans_coupes(texte.brut[lu.start():fin]), maximum - len(suite)), signature
 
-    def signature_d_ensemble(self, extrait: str) -> Optional[str]:
+    def signature_d_ensemble(self, extrait: str, citation: Optional[dict] = None) -> Optional[str]:
         """La phrase qui veut signées toutes les pièces d'une liste ou d'un article, quand ce passage en fait partie."""
-        lu = self._trouver(extrait)
+        lu = self._trouver(extrait, citation)
         if lu is None:
             return None
-        article = _numero(self.article_avant(extrait))
+        article = _numero(self.article_avant(extrait, citation))
         for phrase, fin, sien, cites in self._demandes_d_ensemble():
             if any(_dans(article, cite) for cite in cites) or not cites and fin <= lu.start() and (article == sien or _dans(article, sien)):
                 return phrase

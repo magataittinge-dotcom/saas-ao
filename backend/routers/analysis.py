@@ -1191,14 +1191,14 @@ def _empreinte_des_pieces(db: Session, project_id: str) -> list:
 
 
 def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = False) -> dict:
-    """Les champs critiques du dossier, le délai, le maximum et les prestations supplémentaires réduits à ceux du lot ouvert : « lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines »,
-    comme les critères qui le notent."""
-    from services import forme_marche, prestations_supplementaires
+    """Les champs critiques du dossier, réduits à ce qui vaut pour le lot ouvert : son délai (« lot 1 : 8 à 12 semaines ; lot 2 : 3 à 5 semaines »),
+    les critères qui le notent, son maximum, ses prestations supplémentaires, ses heures d'insertion."""
+    from services import forme_marche, insertion_sociale, prestations_supplementaires
     champs = _champs_du_dossier(db, project, avec_pages)
-    if forme := champs.get("forme_marche"):
-        champs = {**champs, "forme_marche": forme_marche.du_lot(forme, project.selected_lot)}
-    if imposees := champs.get("prestations_supplementaires"):
-        champs = {**champs, "prestations_supplementaires": prestations_supplementaires.du_lot(imposees, project.selected_lot)}
+    for cle, reduire in (("forme_marche", forme_marche.du_lot), ("prestations_supplementaires", prestations_supplementaires.du_lot),
+                         ("insertion", insertion_sociale.du_lot)):
+        if champ := champs.get(cle):
+            champs = {**champs, cle: reduire(champ, project.selected_lot)}
     if (criteres := champs.get("criteres") or {}).get("value"):
         champs = {**champs, "criteres": {**criteres, "value": criteres_du_lot(criteres["value"], project.selected_lot, project.lots_detectes)}}
     delai = champs.get("delai_execution") or {}

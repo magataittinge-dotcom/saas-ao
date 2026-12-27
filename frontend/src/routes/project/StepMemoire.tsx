@@ -241,7 +241,7 @@ export default function StepMemoire({ project }: Props) {
   )
   const controleRefs = useMemo(
     () => (displayContent
-      ? referencesRetrouvees(displayContent, references.filter((r) => r.is_reference))
+      ? { ...referencesRetrouvees(displayContent, references.filter((r) => r.is_reference)), partie: Boolean(displayContent.partie_a?.references?.trim()) }
       : null),
     [displayContent, references],
   )
