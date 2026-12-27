@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { FolderOpen, Plus, Upload } from 'lucide-react'
 import EntreeFichier from '@/components/depot/EntreeFichier'
 import { SectionEtape } from '@/components/etape'
-import LigneARemplir, { FORMATS_REMPLIS } from '@/components/project/LigneARemplir'
+import LigneARemplir, { FORMATS_SIGNES } from '@/components/project/LigneARemplir'
 import { ListePieces } from '@/components/project/LignePiece'
 import { LigneDuCoffre } from '@/components/project/CandidatureSectionVault'
 import { Bouton } from '@/components/ui/bouton'
@@ -105,7 +105,7 @@ export function AjoutDePiece({ projectId, lot, onFini, onPickFromVault }: {
           options={[{ valeur: 'offre', libelle: 'Avec l’offre' }, { valeur: 'candidature', libelle: 'Avec la candidature' }]} />
       </div>
       {erreur && <Message ton="erreur" onFermer={() => setErreur(null)}>{erreur}</Message>}
-      <EntreeFichier ref={entree} accept={FORMATS_REMPLIS} onChange={(e) => {
+      <EntreeFichier ref={entree} accept={FORMATS_SIGNES} onChange={(e) => {
         const fichier = e.target.files?.[0]
         e.target.value = ''
         if (fichier) void deposer(fichier)

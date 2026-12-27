@@ -8,9 +8,11 @@ from PIL import Image
 from pypdf import PdfReader
 
 from models.document import Document
+from models.project import ProjectDocument
 from services import image_en_pdf
 from services.heure_paris import aujourdhui
 from services.image_en_pdf import ImageIllisible, en_pdf, est_une_image
+from tests.test_candidature_upload import _make_dce_item, _make_project, _make_template
 from tests.test_pieces_du_coffre_pretes import PID, _ligne, _piece, uploads  # noqa: F401  (uploads : fixture)
 
 
@@ -97,3 +99,37 @@ def test_dans_le_dossier_la_photo_est_un_pdf_a_son_rang(client, db_session, test
     assert photo in contenu[noms["0.pdf"]] and contenu[noms["2.pdf"]] == b"%PDF-1.4 kbis"
     assert contenu[noms["1.png"]].endswith(b"abimee")                                     # illisible : telle que déposée
     assert noms["0.pdf"] in str(prevus)                                                   # l'écran annonce le nom remis
+
+
+def _remplir(client, db, org, uploads, type_, nom, octets, monkeypatch):  # noqa: F811
+    import routers.candidature as candidature
+    monkeypatch.setattr(candidature, "UPLOADS_ROOT", uploads)
+    ao = _make_project(db, org)
+    ligne = _make_dce_item(db, ao, _make_template(db, ao, type_))
+    reponse = client.post(f"/api/projects/{ao.id}/checklist/{ligne.id}/upload-completed", files={"file": (nom, octets, "image/jpeg")})
+    dossier = uploads / "projects" / ao.id / "completed"
+    return reponse, sorted(dossier.iterdir()) if dossier.exists() else []
+
+
+@pytest.mark.parametrize("nom, format_", [("Visite signée.JPG", "JPEG"), ("Visite signée.jpeg", "JPEG"), ("Visite signée.png", "PNG")])
+def test_une_attestation_signee_sur_place_se_depose_en_photo(client, db_session, test_org, tmp_path, monkeypatch, nom, format_):
+    photo = _photo(tmp_path / "p", format=format_).read_bytes()
+    reponse, ranges = _remplir(client, db_session, test_org, tmp_path / "u", "dc1_template", nom, photo, monkeypatch)
+    assert reponse.status_code == 200, reponse.text
+    piece = db_session.get(ProjectDocument, reponse.json()["completed_project_doc_id"])
+    assert (piece.file_name, [f.suffix for f in ranges]) == ("Visite signée.pdf", [".pdf"])      # la photo elle-même n'est pas gardée
+    assert (piece.file_url.rsplit("/", 1)[1], piece.file_size) == (ranges[0].name, ranges[0].stat().st_size)
+    assert _lue(ranges[0].read_bytes())[1].size == (300, 200)
+    assert reponse.json()["a_relire"] and "ne se lit pas" in reponse.json()["motif"]              # rien d'écrit à recouper : la personne relit
+
+
+def test_une_photo_abimee_est_refusee_sans_rien_laisser(client, db_session, test_org, tmp_path, monkeypatch):
+    reponse, ranges = _remplir(client, db_session, test_org, tmp_path / "u", "dc1_template", "a.png", b"\x89PNG\r\n\x1a\nabimee", monkeypatch)
+    assert (reponse.status_code, ranges) == (415, []) and "ne s’ouvre pas" in reponse.json()["detail"]
+
+
+@pytest.mark.parametrize("type_", ["dpgf_template", "bpu_template", "dqe_template"])
+def test_un_tableau_de_prix_ne_se_depose_pas_en_photo(client, db_session, test_org, tmp_path, monkeypatch, type_):
+    photo = _photo(tmp_path / "p", format="JPEG").read_bytes()
+    reponse, ranges = _remplir(client, db_session, test_org, tmp_path / "u", type_, "dpgf.jpg", photo, monkeypatch)
+    assert (reponse.status_code, ranges) == (415, []) and "JPG" not in reponse.json()["detail"].split("acceptés")[1]
