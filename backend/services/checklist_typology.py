@@ -215,6 +215,7 @@ def _norm(text: str) -> str:
 
 
 _DES_BILANS = re.compile(r"^(?!.*\bchiffres? d.affaires\b).*\bbilans?\b")
+_CERTIFICATS_MAX = 480                 # signes, sous les 490 que garde la ligne de la liste
 _QUALIFICATION = "qualibat_rge"        # plusieurs certificats tiennent sur cette ligne : elle porte leurs noms
 
 # Type de pièce → (groupe, libellé) : la même ligne pour une pièce que le règlement cite et pour une trame qu'il ne cite pas.
@@ -423,6 +424,8 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     _laisser_au_memoire(plan, rows)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
     for ligne in plan.lines:
+        if ligne.canonical_type == _QUALIFICATION:
+            ligne.label = _ranger_les_certificats(ligne.label)
         if ligne.du_sous_traitant:
             ligne.label = f"{PIECES['dc4'][1]}, avec les pièces du sous-traitant : {', '.join(ligne.du_sous_traitant)}"
     return plan
@@ -558,7 +561,23 @@ def _noms_des_certificats(deja: str, autre: str) -> str:
     general = PIECES[_QUALIFICATION][1]
     if _norm(autre) in _norm(deja) or autre == general:
         return deja
-    return autre if deja == general or _norm(deja) in _norm(autre) else abreger(f"{deja}, {autre}", demandees.NOM_MAX)
+    return autre if deja == general or _norm(deja) in _norm(autre) else abreger(f"{deja}, {autre}", _CERTIFICATS_MAX)
+
+
+_CERTIFICAT = re.compile(r"(?i:(?:certificats? |qualifications? )?(fntp|qualibat|qualifelec)) (?=.*\d|[A-Z]{2})(.+)")
+_LES_CERTIFICATS = re.compile(r"(?i:(?:certificats?|qualifications?)(?: et (?:certificats?|qualifications?))? (?:demand|exig|requis|vis)\w* (?:a|à|au|par|par le|dans)\b.*)")
+
+
+def _ranger_les_certificats(nom: str) -> str:
+    """Dix-huit certificats demandés un à un : « Certificats FNTP 261, 346, 3421 ; Qualibat 5121 ; Qualifelec EP ME4, EP TN4 », tous lisibles
+    d'un coup d'œil. Une liste qui dit autre chose (« ou équivalent ») reste telle quelle."""
+    lus = [_CERTIFICAT.fullmatch(partie) for partie in map(str.strip, nom.split(",")) if not _LES_CERTIFICATS.fullmatch(partie)]
+    if len(lus) < 3 or not all(lus):
+        return nom
+    par_organisme: dict[str, set[str]] = {}
+    for lu in lus:
+        par_organisme.setdefault("FNTP" if lu[1].upper() == "FNTP" else lu[1].capitalize(), set()).add(lu[2])
+    return "Certificats " + " ; ".join(f"{organisme} {', '.join(sorted(par_organisme[organisme]))}" for organisme in sorted(par_organisme))
 
 
 # « Le numéro unique d'identification (SIREN) », « nom et coordonnées du représentant » : une ligne à remplir, aucun fichier ne la porte.

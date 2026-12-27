@@ -277,7 +277,19 @@ def test_les_certificats_portent_leurs_noms():
     assert nom(None) == general and nom(None, "Qualibat 2112") == "Qualibat 2112" == nom("Qualibat 2112", None)
     assert nom("Qualibat 2112", "Qualifelec", "qualibat 2112") == "Qualibat 2112, Qualifelec"
     assert nom("Qualibat", "Qualibat 2112") == "Qualibat 2112"
-    assert len(nom(*(f"Certificat numéro {n} de l'organisme" for n in range(12)))) <= NOM_MAX
+    assert len(nom(*(f"Certificat numéro {n} de l'organisme" for n in range(40)))) <= 480          # la colonne en garde 490
+
+
+def test_dix_huit_certificats_se_lisent_tous():
+    """Vu sur deux vrais règlements : la liste s'arrêtait au cinquième (« Certificat FNTP… »), alors qu'il faut les dix-huit sous peine d'élimination."""
+    fntp = ["5141", "261", "5116", "5121", "3421", "3622", "3642", "346", "6412", "6413", "651", "6721", "681", "7317"]
+    noms = [*(f"Certificat FNTP {code}" for code in fntp), "Certificat Qualibat 5121", "Certificat Qualifelec CFMGTI3 mention FO", "Qualification Qualifelec EP TN4",
+            "Certificats et qualifications demandés à l'article 9"]
+    [ligne] = _lignes(*(_demande(nom, _piece("qualification", nom)) for nom in noms))
+    assert ligne[1] == ("Certificats FNTP 261, 3421, 346, 3622, 3642, 5116, 5121, 5141, 6412, 6413, 651, 6721, 681, 7317 ; Qualibat 5121 ; "
+                        "Qualifelec CFMGTI3 mention FO, EP TN4")
+    [autre] = _lignes(*(_demande(nom, _piece("qualification", nom)) for nom in ("Qualibat 2112", "Qualibat 3211", "Certification amiante (SS3)")))
+    assert autre[1] == "Qualibat 2112, Qualibat 3211, Certification amiante (SS3)"
 
 
 def test_les_pieces_d_une_autre_entreprise_tiennent_en_une_ligne():
