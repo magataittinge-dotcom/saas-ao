@@ -40,6 +40,15 @@ def test_lignes_de_materiel_lues_sans_rien_ajouter():
     assert all(i["quantite"] == "" for i in items if i["nom"] in ("Fourgon atelier", "Malaxeur électrique"))
 
 
+def test_une_quantite_en_lettres_se_lit_et_ne_double_pas_la_liste():
+    """La liste dit « 2 camions 6x4 », la description « deux camions 6x4, un fourgon » : le mémoire les montrait deux fois."""
+    items = moyens.lignes_materiel({"quantite": 2, "designation": "Camion 6x4"}, "Deux camions 6x4, un fourgon, Vingt-quatre étais.",
+                                   "une dizaine de tréteaux\n2 à 3 nacelles\nun ou deux groupes électrogènes\nUnité de ponçage")
+    assert [(i["quantite"], i["nom"]) for i in items] == [
+        ("2", "Camion 6x4"), ("1", "Fourgon"), ("24", "Étais"), ("", "Une dizaine de tréteaux"), ("", "2 à 3 nacelles"),
+        ("", "Un ou deux groupes électrogènes"), ("", "Unité de ponçage")]
+
+
 def test_une_ligne_de_la_liste_se_dessine_entiere():
     """« Échafaudage de pied, 200 m² » est une ligne de la liste : la virgule n'y sépare rien, contrairement à un texte libre."""
     items = moyens.lignes_materiel({"quantite": 3, "designation": "Échafaudage de pied, console comprise", "unite": None, "famille": None},

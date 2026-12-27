@@ -8,6 +8,7 @@ import io
 import json
 import threading
 import zipfile
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -216,6 +217,28 @@ def test_trois_tableaux_dans_un_fichier_n_ont_qu_une_ligne(demandes):
     [ligne] = decliner(lues, {"dpgf": [remise]}, lots=["lot1"], lot_ouvert="lot1", lots_du_rc=["lot1", "lot2"])
     assert (ligne.canonical_type, ligne.label, ligne.trame_id, ligne.scope) == ("dpgf", LES_TROIS, "x", "lot1")
     assert (ligne.source_excerpt, ligne.source_page) == ((f"le {demandes[0]}", 4) if demandes else (None, None))
+
+
+@pytest.mark.parametrize("demande, donne", [("dpgf", "dqe"), ("dqe", "dpgf")])
+def test_la_dpgf_du_reglement_est_le_dqe_de_l_acheteur(demande, donne):
+    """Un seul détail chiffré sous deux noms : une ligne, avec la phrase du règlement et le fichier à remplir."""
+    lue = ChecklistLine(None, PIECES[demande][0], demande, PIECES[demande][1], f"Remettre : {demande}", "p", source_page=12)
+    def rendues(fichiers, lot="lot6", autres=(), lots_du_rc=("lot6", "lot7")):
+        remises = {donne: [SimpleNamespace(id=nom, file_name=nom, related_lots=[n]) for nom, n in fichiers]}
+        return [(l.scope, l.canonical_type, l.trame_id, l.label, l.source_page) for l in decliner(
+            [lue, *autres], remises, lots=[lot] if lot else [], lot_ouvert=lot, lots_du_rc=list(lots_du_rc))]
+    nom = PIECES[demande][1]
+    un, deux = (f"{donne.upper()} lot 6.pdf", "6"), (f"{donne.upper()} Lot 7.xls", "7")
+    assert rendues([un, deux]) == [("lot6", demande, un[0], nom, 12)]
+    assert rendues([un, deux], None) == [("lot6", demande, un[0], nom, 12), ("lot7", demande, deux[0], nom, 12)]
+    assert rendues([un], None) == [(None, demande, None, nom, 12), ("lot6", demande, un[0], nom, 12)]            # le lot 7 n'a rien reçu
+    # deux bâtiments, deux fichiers
+    batiments = [(f"{donne.upper()} bâtiment {b}.xlsx", "6") for b in "AB"]
+    assert [(t, l) for _, t, _, l, _ in rendues(batiments)] == [(demande, f"{PIECES[donne][1]} : {donne.upper()} bâtiment {b}") for b in "AB"]
+    # les deux demandés, ou un bordereau à côté : le doute garde les deux lignes
+    for type_ in (donne, "bpu"):
+        lignes = rendues([un], autres=[replace(lue, canonical_type=type_, label=PIECES[type_][1])])
+        assert {l[1] for l in lignes} == {demande, donne, type_}
 
 
 def test_un_tableau_donne_aussi_a_part_garde_sa_ligne():

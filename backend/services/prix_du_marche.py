@@ -19,8 +19,9 @@ _PORTEE = 160                                   # en signes : de quoi remonter a
 _SON_PRIX = re.compile(r"\bprix\b(?!.*\b(?:tranche|offre|commande|engagement|candidat|sous.?trait\w*)\b)", re.S)
 _NIE = re.compile(r"\b(?:non|ni|pas|nullement|jamais)\s+(?:(?!fermes?\b|mais\b)\w+\s+){0,2}$"
                   r"|\bne\s+(?:peu(?:t|vent)|pourr\w+|ser\w+)\s+(?:(?:en aucun cas|pas|etre)\s+){0,3}$")
-_SI = re.compile(r"\b(?:si|lorsqu\w*|quand|en cas de|dans le cas (?:de|ou))\s+(?:\w+\s+){0,3}prix\b")
-_CASE_VIDE = re.compile(r"[☐□❏❑◻]\s*(?:(?:a|les?|prix|sont)\s+){0,3}$")
+_SI = re.compile(r"\b(?:si|lorsqu\w*|quand|en cas de|en l.absence de|dans le cas (?:de|ou))\s+(?:\w+\s+){0,3}prix\b")
+# Sur une pièce scannée, Tesseract lit « [ » ou « [ ] » pour une case vide.
+_CASE_VIDE = re.compile(r"(?:[☐□❏❑◻]|\[\s*\]?)\s*(?:(?:a|les?|prix|sont)\s+){0,3}(?:fermes?\s+(?:(?:et|mais|non)\s+)?)?$")
 # « L'actualisation est effectuée par application d'un coefficient » : la clause elle-même, pas son titre.
 _CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|sont|sera|seront|s.effectue|s.applique|s.opere|se fait)\b"
                      r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
@@ -47,19 +48,29 @@ def du_dossier(pieces: Collection) -> Optional[Prix]:
 
 
 def _lire(norme: str) -> tuple[dict[str, tuple[int, int]], set[str]]:
-    """Chaque régime écrit, avec la place de sa première mention, et ceux que le texte exclut."""
+    """Chaque régime écrit, avec la place de sa première mention, et ceux que le texte exclut. Des cases à cocher tranchent seules : la suite
+    de la clause parle d'autres prix (« ces nouveaux prix sont fermes »)."""
     dits: dict[str, tuple[int, int]] = {}
+    places: dict[str, set[int]] = {}            # où commencent les phrases qui disent ce régime
+    a_cocher: set[int] = set()                  # celles qui laissent une case vide
     exclus: set[str] = set()
     for m in _MENTION.finditer(norme):
         avant = _debut_de_phrase(norme, m.start())
         prix = _SON_PRIX.search(avant)
-        if prix is None or "sous-trait" in avant or _SI.search(avant) or _CASE_VIDE.search(avant):
+        if prix is None or "sous-trait" in avant or _SI.search(avant):
+            continue
+        debut = m.start() - len(avant) + prix.start()
+        if _CASE_VIDE.search(avant):
+            a_cocher.add(debut)
             continue
         regime = _REGIME[m[0][0]]
         if _NIE.search(avant):
             exclus.add(regime)
         else:
-            dits.setdefault(regime, (m.start() - len(avant) + prix.start(), m.end()))
+            dits.setdefault(regime, (debut, m.end()))
+            places.setdefault(regime, set()).add(debut)
+    if cochees := {regime: dits[regime] for regime, debuts in places.items() if debuts & a_cocher}:
+        return cochees, exclus
     for m in _CLAUSE.finditer(norme):
         if "sous-trait" not in _debut_de_phrase(norme, m.start()) + m[0] + _FIN_DE_PHRASE.split(norme[m.end():m.end() + _PORTEE], maxsplit=1)[0]:
             dits.setdefault(_REGIME[m["mot"][0]], m.span())

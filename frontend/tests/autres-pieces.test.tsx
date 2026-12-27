@@ -39,3 +39,11 @@ test('un règlement qui demande tout au dépôt : aucune section de plus', () =>
   const titres = sections(LIGNES.map((l) => ({ ...l, phase: undefined, obligation: undefined }))).map(([titre]) => titre)
   assert.ok(!titres.includes('Selon votre cas') && !titres.includes('Pour l’attribution'), String(titres))
 })
+
+test('mémoire écrit, la suite de l\'étape Pièces est l\'export ; avant, c\'est le plan', () => {
+  const suivante = (faites: object) => /tape suivante.*?: ([A-Za-z]+)/s.exec(
+    ecran(<StepVerification project={{ ...AO, completed_steps: faites } as typeof AO} />, [[['checklist', 'ao'], LIGNES]]).replace(/<[^>]+>/g, ''))?.[1]
+  assert.equal(suivante({ 3: true }), 'Plan')
+  assert.equal(suivante({ 3: true, 4: true }), 'Plan')
+  assert.equal(suivante({ 3: true, 4: true, 5: true }), 'Export')
+})

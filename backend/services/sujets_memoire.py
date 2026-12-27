@@ -55,8 +55,8 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            r"\burgences?\b|\bastreintes?\b", "partie_c.methodologie", proches="partie_b.interlocuteur"),
     _sujet(r"\bphasages?\b", "partie_c.methodologie", jumelles="partie_b.respect_planning", proches="partie_b.demarrage"),
     _sujet(r"\borganisation(?! et (?:la )?gestion des (?:interventions|commandes|urgences))(?: (?:generale|proposee|envisagee|retenue|mise en place))?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
-           r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie",
-           proches="partie_b.interlocuteur"),
+           r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie partie_c.effectifs",
+           proches="partie_b.interlocuteur partie_a.organigramme"),
     _sujet(r"\binstallations?(?: de| du)? chantier\b|\bpreparation\b|\bdemarrage\b|\bbase[- ]vie\b", "partie_b.demarrage"),
     _sujet(r"\bplannings?\b|\bcalendriers?\b|\bdelais?\b|\bdurees?\b|\bprogramme (?:d'execution|des? travaux)|\bjalons?\b",
            "partie_c.delai", jumelles="partie_b.respect_planning"),

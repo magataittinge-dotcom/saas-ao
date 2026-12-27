@@ -8,6 +8,7 @@ from collections.abc import Collection
 from typing import NamedTuple, Optional
 
 from services.critical_fields import source_du_passage, textes_normalises
+from services.sans_accents import sans_accents
 
 _MONTANT = re.compile(r"(?<![\d/.,])(?:(?P<euros>\d[\d .\u00a0]{0,14}(?:,\d{1,2})?)\s?\)?\s?(?:€|euros?\b)(?P<ht>\s?(?:ht\b|h\.\s?t))?"
                       r"|1(?:,0{1,2})?\s?/\s?(?P<part>\d{1,3}(?:\.|\s{1,3})\d{3}(?!\d)|\d{3,6}(?!\d))|(?P<pour>\d(?:[.,]\d{1,3})?|\d\d(?=\s?%[^.;\d]{0,60}(?:/\s*|\bpar\s+)jour))\s?%)")
@@ -73,6 +74,11 @@ def _net(m: re.Match, mots: str) -> int:
     if not (_RETARD.search(mots) and (m["part"] or _JOUR.search(mots))):       # « 1/3 000 du montant du marché » se compte toujours par jour
         return -9
     return 2 * bool(_DES_TRAVAUX.search(mots)) - 3 * bool(_D_AUTRE_CHOSE.search(mots)) - bool(_D_UNE_ETAPE.search(mots))
+
+
+def dit_son_plafond(retard: str) -> bool:
+    """« 1/3000 du montant par jour, plafond 10 % du HT » : le plafond y est déjà."""
+    return _PLAFOND.search(sans_accents(retard).lower()) is not None
 
 
 def _plafond(norme: str) -> Optional[re.Match]:

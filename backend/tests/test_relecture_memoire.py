@@ -205,9 +205,10 @@ def test_route_relecture_rend_les_engagements_que_rien_ne_donne(client, db_sessi
     db_session.commit()
     _projet(db_session, test_org.id, "p-eng", None, memoire(
         securite="La voie est balayée chaque soir.\n\nLa clôture est contrôlée chaque matin.\n\n"
-                 "Passage sous 48 heures pendant le parfait achèvement.\n\nLes accès des élèves sont fermés chaque jour."))
+                 "Passage sous 48 heures pendant le parfait achèvement.\n\nLes accès des élèves sont fermés chaque jour.\n\n"
+                 "Nous tenons un délai de 18 semaines, après la période de préparation."))
     redige = db_session.query(MemoireTechnique).filter_by(project_id="p-eng").one()
-    redige.variables = {"particularites": "Accès des élèves fermés tous les jours"}
+    redige.variables = {"particularites": "Accès des élèves fermés tous les jours", "delai": "18 semaines"}
     db_session.add(ProjectDocument(project_id="p-eng", type="cctp", file_name="CCTP.pdf", file_url="cctp.pdf",
                                    extracted_text="La voie publique est balayée tous les soirs."))
     db_session.add(MemoireConfig(organization_id=test_org.id, sav_garantie="Passage sous 48 h pendant le parfait achèvement."))

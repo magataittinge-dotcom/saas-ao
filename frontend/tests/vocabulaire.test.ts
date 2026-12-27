@@ -87,16 +87,16 @@ test('aucun mot interdit, franglais ni capitales criées dans les textes affich�
 
 test("une seule formule pour passer à l'étape suivante, qui nomme la bonne étape", () => {
   const suites: [string, string][] = [
-    ['src/routes/project/StepUpload.tsx', 'Lots'],
-    ['src/routes/project/StepAnalysis.tsx', 'Pièces'],
-    ['src/routes/project/StepVerification.tsx', 'Plan'],
-    ['src/routes/project/StepMemoire.tsx', 'Export'],
+    ['src/routes/project/StepUpload.tsx', '"Lots"'],
+    ['src/routes/project/StepAnalysis.tsx', '"Pièces"'],
+    ['src/routes/project/StepVerification.tsx', "{memoireEcrit ? 'Export' : 'Plan'}"],
+    ['src/routes/project/StepMemoire.tsx', '"Export"'],
   ]
   const anciennes = ['Suivant &gt;', 'Passer à la vérification', 'Étape Suivante', 'Aller au mémoire', 'Vérification finale']
   for (const [f, etape] of suites) {
     const textes = textesAffiches(f).map((t) => t.texte)
     // S10 : le bouton est BoutonSuite — « Étape suivante » sur ordinateur, « Suivant » au téléphone, puis « : étape »
-    assert.match(lire(f), new RegExp(`<BoutonSuite\\s+etape="${etape}"`), `${f} : « Étape suivante : ${etape} »`)
+    assert.ok(lire(f).replace(/\s+/g, ' ').includes(`<BoutonSuite etape=${etape}`), `${f} : « Étape suivante : ${etape} »`)
     for (const a of anciennes) assert.ok(!textes.some((t) => t.includes(a)), `${f} contient encore « ${a} »`)
   }
   const lancement = textesAffiches('src/lib/coutLecture.ts').map((t) => t.texte)

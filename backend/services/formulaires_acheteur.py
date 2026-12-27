@@ -23,6 +23,8 @@ _VAGUES = frozenset("""a au aux avec ce ces d dans de des du en et l la le les o
     acheteur annexe annexes cadre candidat candidature completer consultation cctp ccap dce document entreprise formulaire fourni imprime
     joindre joint lot marche modele offre piece projet rc reglement remettre remplir signe soumissionnaire titulaire trame type vierge""".split())
 _SIGLE = re.compile(r"\b[A-Z]{3,8}\b")
+# Il nomme la pièce demandée en tête ou entre parenthèses ; dans « Attestation de validité du DUME réutilisé », il n'en est que l'objet.
+_SIGLE_DE_LA_PIECE = re.compile(r"(?:^\W*|\([^()]*?\b)([A-Z]{3,8})\b")
 
 
 def _mots(nom: str) -> list[str]:
@@ -30,16 +32,16 @@ def _mots(nom: str) -> list[str]:
     return [m for mot in re.findall(r"[a-z]+", sans_accents(nom).lower()) if (m := mot if len(mot) < 4 else re.sub(r"[sx]$", "", mot)) not in _VAGUES]
 
 
-def _dits(nom: str) -> tuple[frozenset[str], frozenset[str]]:
+def _dits(nom: str, sigle: re.Pattern = _SIGLE) -> tuple[frozenset[str], frozenset[str]]:
     """Les mots de la pièce, et ses sigles : « Plan d'action environnemental (PAE) », ou les initiales de ses mots."""
     mots = _mots(nom)
-    sigles = {s.lower() for s in _SIGLE.findall(sans_accents(nom))} | ({"".join(m[0] for m in mots)} if len(mots) > 2 else set())
+    sigles = {s.lower() for s in sigle.findall(sans_accents(nom))} | ({"".join(m[0] for m in mots)} if len(mots) > 2 else set())
     return frozenset(mots), frozenset(sigles)
 
 
 def _accord(ligne: str, fichier: str) -> float:
     """De 0 (rien ne dit que ce fichier est cette pièce) à 1 (le même nom)."""
-    demandes, sigles = _dits(ligne)
+    demandes, sigles = _dits(ligne, _SIGLE_DE_LA_PIECE)
     nommes, du_fichier = _dits(fichier)
     if not demandes or not nommes:
         return 0

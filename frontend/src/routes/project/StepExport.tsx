@@ -86,6 +86,8 @@ interface ExportDetail {
   pieces_zip: PieceZip[]
   memoire_info: MemoireExportInfo | null
   naming_convention: string | null
+  /** Le nombre de caractères que le règlement accorde au nom d'un fichier. */
+  naming_longueur?: number | null
 }
 
 // ─── Ce qui entoure le téléchargement ───────────────────────────────────────
@@ -523,7 +525,7 @@ export default function StepExport({ project }: Props) {
           titre="Contenu du dossier"
           description={detail.naming_convention
             ? <>Pièces nommées selon le <Sigle code="RC" />&nbsp;: {detail.naming_convention.replace('{lot}', 'Lot').replace('{entreprise}', 'Entreprise').replace('{piece}', 'Pièce')}</>
-            : undefined}
+            : detail.naming_longueur ? `Noms de ${detail.naming_longueur} caractères au plus, comme le règlement le demande.` : undefined}
         >
           {/* B9 — les fichiers à relire avant le dépôt (jamais bloquant ; rien à relire : rien à l'écran) */}
           <ControleFichiers projectId={project.id} />

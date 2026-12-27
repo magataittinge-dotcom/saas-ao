@@ -101,7 +101,8 @@ def relire_mon_memoire(
     )
     corps = {**relecture.en_dict(), **LongueurMemoire(**longueur).model_dump()}
     corps["exigences"] = _exigences_reliees(memoire.content_json, lues, docs)   # B4
-    corps["engagements"] = a_confirmer(memoire.content_json, [*(d.extracted_text or "" for d in docs), _dit_par_l_entreprise(db, org, memoire)])
+    declare = _dit_par_l_entreprise(db, org, memoire)      # d'un tenant, puis réponse par réponse : « délai » : « 18 semaines » se suffit
+    corps["engagements"] = a_confirmer(memoire.content_json, [*(d.extracted_text or "" for d in docs), declare, *declare.splitlines()])
     return corps
 
 

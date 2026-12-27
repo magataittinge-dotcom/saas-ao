@@ -59,6 +59,11 @@ export function resumeRelecture(r: Pick<ReponseRelecture, 'nombre' | 'exigences'
   return `${points} ${points > 1 ? 'points à reprendre' : 'point à reprendre'}`
 }
 
+/** La phrase qui ouvre la relecture, après le nombre de points. */
+export function suiteRelecture(r: Pick<ReponseRelecture, 'nombre' | 'exigences'>): string {
+  return pointsAReprendre(r) > 1 ? 'avant le dépôt, rangés par nature. Chaque point mène à son passage.' : 'avant le dépôt. Il mène à son passage.'
+}
+
 /** Remonte au passage du mémoire (ancres de StepMemoire) ; false si l'ancre n'existe pas à l'écran. */
 export function allerALAncre(ancre: string | null, doc: Pick<Document, 'getElementById'> = document, comportement: ScrollBehavior = 'smooth'): boolean {
   if (!ancre) return false

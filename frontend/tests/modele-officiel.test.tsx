@@ -32,6 +32,20 @@ test('le règlement impose son propre modèle : à demander à l’acheteur, jam
   assert.match(ecran(<CandidatureSectionTemplates items={[{ ...item, template_project_doc_id: 't' }]} />), /Modèle de l’acheteur à compléter[\s\S]*Télécharger la trame/)
 })
 
+test('le formulaire est en annexe du règlement : la ligne dit où, et le donne', () => {
+  const item: ChecklistItem = {
+    id: 'l', project_id: 'p', document_type_required: 'attestation_visite_template', source_kind: 'dce_template',
+    status: 'manquant', document_group: 'completer', signature_required: false,
+  }
+  assert.match(ecran(<CandidatureSectionTemplates items={[item]} />), /À demander au maître d’ouvrage/)
+  assert.doesNotMatch(ecran(<CandidatureSectionTemplates items={[item]} />), /Télécharger la trame/)
+  const html = ecran(<CandidatureSectionTemplates items={[{ ...item, modele_annexe: 'Règlement.pdf' }]} />)
+  assert.match(html, /En annexe de «\sRèglement\.pdf\s», à compléter[\s\S]*Télécharger la trame/)
+  assert.doesNotMatch(html, /À demander au maître d’ouvrage/)
+  // elle se demande à la route de la ligne, pas à celle d'une pièce du dossier : aucune n'est ce formulaire
+  assert.match(lire('src/components/project/LigneARemplir.tsx'), /trame \? telechargerPiece\(item\.project_id, trame, nom\) : telechargerModele\(item\.project_id, item\.id, nom\)/)
+})
+
 test('aucun fichier du front ne parle plus de Cerfa', () => {
   const fautes = fichiersSource().filter((f) => /cerfa/i.test(lire(f)))
   assert.deepEqual(fautes, [])

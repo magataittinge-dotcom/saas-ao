@@ -30,9 +30,9 @@ from services.cadre_excel import parties_du_memoire
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.cahiers_acheteur import CADRE, CAHIER, fichier_joint
 from services.checklist_typology import AJOUTEES
-from services.checklist_builder import garder_le_recalage, lignes_du_dossier, lire_les_lignes
+from services.checklist_builder import dire_l_annexe, garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.docx_sommaire import pages_des_parties
-from services.export_naming import ARCHIVE_MAX, FICHIER_MAX, apply_convention, convention_du_reglement, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre
+from services.export_naming import ARCHIVE_MAX, Nommage, apply_convention, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement
 from services.heure_paris import maintenant
 from services.journaux import motif
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
@@ -104,7 +104,7 @@ def get_export_detail(
         .all()
     )
     project_docs, checklist_items, docs_lies, memoire, plan = lire_le_dossier(db, project)
-    checklist_export = format_des_prix.dire(db, project, lignes_lues(checklist_items, docs_lies, project_docs, plan))
+    checklist_export = format_des_prix.dire(db, project, dire_l_annexe(db, project_id, lignes_lues(checklist_items, docs_lies, project_docs, plan)))
 
     # Mémoire info
     memoire_info = _memoire_info(db, project, memoire)
@@ -119,8 +119,6 @@ def get_export_detail(
         )
         for d in project_docs
     ]
-
-    convention = convention_du_reglement(project_docs)      # C13b — signalée dans l'UI d'export
 
     # Export « 0/N » (décision du 25/10) : N exigences relevées, combien ont
     # leur extrait retrouvé dans le DCE, M confirmées par l'utilisateur — plus
@@ -150,7 +148,8 @@ def get_export_detail(
             for e in plan.entrees
         ],
         memoire_info=memoire_info,
-        naming_convention=convention["template"] if convention else None,
+        naming_convention=plan.nommage.convention["template"] if plan.nommage.convention else None,      # C13b
+        naming_longueur=plan.nommage.longueur,
     )
     garder_le_recalage(db, project_id)
     return detail
@@ -336,7 +335,7 @@ def _memoire_remis(db: Session, project, memoire, plan: "PlanZip") -> tuple[list
                               "cette fois. Téléchargez de nouveau le dossier dans une minute")
     rendre_connexion(db)           # avant LibreOffice, où l'attente peut durer
     if len(words) != len(noms):    # un ancien Word, que le plan n'ouvre pas, ne se remplit pas : le mémoire part en un fichier, sous son nom
-        noms = [f"{noms[0][:3]}{nom_propre(FilePath(nom).stem or MEMOIRE, FICHIER_MAX - 3)}{FilePath(noms[0]).suffix}" for nom, _word in words]
+        noms = [f"{noms[0][:3]}{nom_propre(FilePath(nom).stem or MEMOIRE, plan.nommage.maximum - 3)}{FilePath(noms[0]).suffix}" for nom, _word in words]
     if noms[0].endswith(".pdf"):
         try:
             return [(nom, docx_to_pdf(word)) for nom, (_ecrit, word) in zip(noms, words)], avertissements
@@ -442,6 +441,7 @@ class PlanZip:
     coffre_joint: dict = field(default_factory=dict)   # Document.id → EntreeZip
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
     demandees_avec_l_offre: set = field(default_factory=set)   # ComplianceItem.id
+    nommage: Nommage = Nommage()       # ce que le règlement fixe des noms de fichiers
     planning: object = None            # la ligne de la liste qui le demande à part, quand il revient au mémoire de le donner
 
     def planning_attendu(self) -> bool:
@@ -495,24 +495,24 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     org = db.query(Organization).filter(Organization.id == org_id).first()
     nom_entreprise = nom_entreprise_effectif(org, db) if org else ""
     org_name = nom_entreprise or "Entreprise"
-    # C13b — convention de nommage du RC ; inutile quand seul le CONTENU du
+    # C13b — règles de nommage du RC ; inutiles quand seul le CONTENU du
     # plan compte (écran Vérification : nommer=False, le texte du RC n'est pas lu).
-    convention = convention_du_reglement(project_docs) if nommer else None
+    nommage = nommage_du_reglement(project_docs) if nommer else Nommage()
     lot, nom_lot = project.selected_lot, nom_du_lot(project, project.selected_lot)
     lot_segment = lot if re.match(r"lot\d", lot or "") else nom_lot or "lot"
     # L'heure y est : l'archive refaite après une correction, ou celle d'un marché au nom voisin, ouverte au même endroit que la
     # première, s'y mélangerait, et une pièce remplacée repartirait à l'acheteur.
     plan = PlanZip(racine=nom_de_la_reponse("Reponse_AO", project.name, nom_lot, lot, fin=f"{maintenant():%Y%m%d_%Hh%M}",
-                                            maximum=ARCHIVE_MAX), org=org, nom_entreprise=nom_entreprise or "")
+                                            maximum=ARCHIVE_MAX), org=org, nom_entreprise=nom_entreprise or "", nommage=nommage)
     signales: set[str] = set()
     numeros: Counter[str] = Counter()
 
     def _nommer(dossier: str, piece: str, extension: str) -> str:
         """« 01_Kbis.pdf » : son rang dans le dossier, et la convention du RC s'il en fixe une."""
         numeros[dossier] += 1
-        if convention:
-            piece = apply_convention(convention["template"], lot=lot_segment, entreprise=org_name, piece=piece, maximum=FICHIER_MAX - 3)
-        return nom_propre(f"{numeros[dossier]:02d}_{piece}", FICHIER_MAX) + extension
+        if nommage.convention:
+            piece = apply_convention(nommage.convention["template"], lot=lot_segment, entreprise=org_name, piece=piece, maximum=nommage.maximum - 3)
+        return nom_propre(f"{numeros[dossier]:02d}_{piece}", nommage.maximum) + extension
 
     def _signaler(cle: str, texte: str) -> None:
         if cle not in signales:
@@ -553,6 +553,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         # Gardent le leur : le fichier de l'acheteur, celui qui répond à deux lignes, et deux tableaux de prix que « DPGF » confondrait.
         if genre not in ("acheteur", "cadre") and par_fichier[fichier.id] == 1 and par_nom[nom_court(type_, ligne.details)] == 1:
             nom = nom_de_la_piece(type_, ligne.details, nom)
+            if nommage.longueur and len(nom_propre(nom)) > nommage.maximum - 3:
+                nom = nom_bref(type_) or nom
         return _ajouter("02_Offre" if plan.avec_l_offre(ligne) else "01_Candidature", nom, fichier, genre, fichier.id, **ids)
 
     def _joindre_le_memoire():

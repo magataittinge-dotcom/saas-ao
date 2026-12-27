@@ -416,6 +416,8 @@ export interface ChecklistItem {
   source_kind: ChecklistSourceKind
   linked_document_id?: string
   template_project_doc_id?: string
+  /** La pièce de l'acheteur dont une annexe est ce formulaire : sa page seule se télécharge. */
+  modele_annexe?: string | null
   completed_project_doc_id?: string
   status: ChecklistStatus
   /** B7 — formulaire rempli déposé, à relire avant le dépôt (fait du serveur) ; pourquoi : `motif`. */

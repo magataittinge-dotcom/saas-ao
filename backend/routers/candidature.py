@@ -9,6 +9,7 @@ Candidature checklist endpoints.
                                                                 (source_kind='vault')
 * POST   /{project_id}/checklist                              — add a piece the dossier does not ask for
 * DELETE /{project_id}/checklist/{item_id}                    — remove such a piece
+* GET    /{project_id}/checklist/{item_id}/modele             — the blank form the buyer put in an annex of its rules
 * POST   /{project_id}/checklist/{item_id}/fiche              — make the « Mon entreprise » sheet that answers it, and link it
 """
 import asyncio
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Annotated, List, Literal, Optional
 
 from fastapi import (
-    APIRouter, Depends, File, HTTPException, Request, UploadFile,
+    APIRouter, Depends, File, HTTPException, Request, Response, UploadFile,
 )
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -32,14 +33,19 @@ from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse
 from services import cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_remplis, pieces_ajoutees, stockage
+from services.ancres_projet import chemin_pdf
 from services.audit_logger import log_action
 from services.checklist_builder import (
-    garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot, statut_sans_depot,
+    attestation_en_annexe, dire_l_annexe, garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre, statut_du_depot,
+    statut_sans_depot,
 )
+from services.extraction_processus import lire_hors_api
 from services.fiches_bordereau import preparer
 from services.file_storage import _safe_filename, nom_depose
 from services.libreoffice_isole import PdfConversionError
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert
+from services.page_annexe import page_de_l_attestation
+from services.pieces_par_lot import TRAMES, VISITE
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -137,7 +143,28 @@ def _avec_le_fait_jointe(db: Session, project) -> list:
     for ligne in lignes:
         if ligne.document_type_required == "memoire_technique":
             ligne.cadres = cadre_acheteur.noms_a_remplir(db, project)
-    return format_des_prix.dire(db, project, lignes)
+    return format_des_prix.dire(db, project, dire_l_annexe(db, project.id, lignes))
+
+
+@router.get("/{project_id}/checklist/{item_id}/modele")
+@limiter.limit("30/minute")
+def modele_en_annexe(
+    request: Request,
+    project_id: str,
+    item_id: str,
+    user: User = Depends(get_auth_user),
+    db: Session = Depends(get_db),
+):
+    """L'attestation de visite à faire signer, quand l'acheteur l'a mise en annexe de son règlement : cette page seule, en PDF."""
+    _get_project_or_404(project_id, user.organization_id, db)
+    item = _get_checklist_item_or_404(item_id, project_id, db)
+    piece = attestation_en_annexe(db, project_id) if item.document_type_required == TRAMES[VISITE] else None
+    chemin = piece and chemin_pdf(piece)
+    rendre_connexion(db)         # plus de base ensuite : la lecture du règlement peut durer
+    page = chemin and lire_hors_api(page_de_l_attestation, chemin)
+    if not page:
+        raise HTTPException(status_code=404, detail="Cette page n’a pas été retrouvée : ouvrez le règlement, elle est parmi ses annexes.")
+    return Response(page, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="Attestation de visite.pdf"'})
 
 
 @router.post(

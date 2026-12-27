@@ -84,6 +84,7 @@ _JOUR_SEUL = (rf"{_SEMAINE}(\d\d?)(?:\s?er)?(?!\d)(?:\s+({'|'.join(_MONTHS_FR)})
 _DEPUIS = re.compile(rf"\b(?:du|entre\s+le|a\s+partir\s+du|depuis\s+le)\s+{_JOUR_SEUL}\s+(?:au|et\s+le|jusqu.au)\s+{_SEMAINE}$")
 _ET_LES = re.compile(rf"(?<![\d./])((?:{_SEMAINE}\d\d?(?:\s?er)?\s*(?:,|/|\bet\b|\bou\b)\s*(?:(?:et|ou)\s+)?(?:les?\s+)?)+){_SEMAINE}$")
 _AU_PLUS_TARD = re.compile(r"\b(?:avant|plus\s+tard|jusqu.au|limite|a\s+partir\s+du|a\s+compter\s+du)\b[^.;:]{0,20}$")     # une limite n'est pas un rendez-vous
+_LIGNE_DE_JOUR = re.compile(rf"[^\S\n]*\n\s*(?:(?:[>•·▪➢*–-]|o(?=\s))\s*)?(?:(?:et|ou)\s+)?(?:les?\s+)?{_SEMAINE}")      # « > Le mardi », avant « 19 janvier »
 _CONSEILLEE = re.compile(r"\b(?:conseill|recommand|preconis|souhait)", re.I)
 _PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
 FERME, _AFFIRME = 5, 2                             # « obligatoire » ; la phrase dit un statut, pas seulement qu'il y a une visite
@@ -221,12 +222,18 @@ def _jours_ecrits(texte: str, remise: Optional[date]) -> Iterator[tuple[date, in
         suite = _strip_accents(texte[v.debut:v.debut + _SUITE])
         titre = _TITRE.search(suite)
         suite = suite[:titre.start() if titre else None].lower()
+        fins, liste = [0, *(fin.end() for fin in _FIN_DE_PHRASE.finditer(suite))], None
         for m in _JOUR.finditer(suite):
-            phrase = max((fin.end() for fin in _FIN_DE_PHRASE.finditer(suite, 0, m.start())), default=0)
+            phrase = max(fin for fin in fins if fin <= m.start())
+            suivante = min((fin for fin in fins if fin >= m.end()), default=len(suite))
             devant = suite[phrase:m.start()]
+            dite = devant if phrase else v.avant.lower() + devant
+            if liste and phrase == liste[0] and _LIGNE_DE_JOUR.fullmatch(devant) and not _AUTRE_JOUR.search(suite, m.end(), suivante):
+                devant, dite = liste[1:]                    # « > Le jeudi 14 à 14 h. > Le mardi 19 à 14 h » : le point ne finit pas la liste
             jour = jour_avant(suite, m, remise)
             if jour and (remise is None or jour < remise) and _SON_JOUR.search(devant) and not _AUTRE_JOUR.search(devant):
-                yield jour, v.debut + m.start(), v.debut + m.end(), devant, _sans(devant if phrase else v.avant.lower() + devant)
+                yield jour, v.debut + m.start(), v.debut + m.end(), devant, _sans(dite)
+                liste = (suivante, devant, dite)
 
 
 def _sans(dite: str) -> bool:

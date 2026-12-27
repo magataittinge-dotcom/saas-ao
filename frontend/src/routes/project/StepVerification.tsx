@@ -17,7 +17,7 @@ import { ListePieces } from '@/components/project/LignePiece'
 import { GabaritEtape, BarreEtape, SectionEtape, ActionsBarreTel } from '@/components/etape'
 import { EtapeSansAnalyse } from '@/components/project/EtapeSansAnalyse'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
-import { actionEtape } from '@/lib/intelligence/action'
+import { actionEtape, aMemoire } from '@/lib/intelligence/action'
 import { Bouton } from '@/components/ui/bouton'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
@@ -166,16 +166,13 @@ export default function StepVerification({ project }: Props) {
   )
 
   // ── L'action de l'étape : en tête à l'ordinateur, dans la barre du bas au téléphone (la même place qu'à Dépôt, Lots, Décider) ──
+  // Mémoire écrit, le client est revenu joindre ses pièces : la suite est l'export, pas le plan.
+  const memoireEcrit = aMemoire(project)
+  const allerALaSuite = () => navigate(`/projects/${project.id}/${memoireEcrit ? 'export' : 'plan'}`)
   const suite = () => (
     <BoutonSuite
-      etape="Plan"
-      onClick={() =>
-        isAlreadyDone
-          ? navigate(`/projects/${project.id}/plan`)
-          : completeStep.mutate(4, {
-              onSuccess: () => navigate(`/projects/${project.id}/plan`),
-            })
-      }
+      etape={memoireEcrit ? 'Export' : 'Plan'}
+      onClick={() => (isAlreadyDone ? allerALaSuite() : completeStep.mutate(4, { onSuccess: allerALaSuite }))}
       enCours={completeStep.isPending}
       enCoursLibelle="Validation…"
     />
