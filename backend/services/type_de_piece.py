@@ -138,8 +138,9 @@ _CADRE = _regles(("cadre_reponse",
                   r"cadre.{0,8}(?:reponse|memoire)| c[rm]t | (?:trame|modele|canevas) (?:\w+ ){0,2}memoire "
                   r"| memoire (?:technique|justificatif) (?:type|vierge|modele|trame|cadre|a (?:completer|remplir|renseigner)) "))
 _MEMOIRE = _regles(("cadre_reponse", r" memoire (?:technique|justificatif) "))
+# La « fiche visiteur » d'un site gardé demande l'accès : elle se renvoie avant la visite, l'attestation après.
 _VISITE = _regles(("attestation_visite_template",
-                   r"attestation.{0,8}visite|visite.{0,8}(?:obligatoire|site)| (?:certificat|bon|fiche|formulaire|pv|proces verbal|justificatif) (?:de |d )?visite"))
+                   r"attestation.{0,8}visites? |visite.{0,8}(?:obligatoire|site)| (?:certificat|bon|fiche|formulaire|pv|proces verbal|justificatif) (?:de |d )?visites? "))
 
 # Un mot qui nomme aussi un lot (« Lot 1 Amiante », « Ravalement façades ») n'y dit pas une pièce.
 _DES_TRAVAUX = re.compile(r"^ (?:\d+ )*lots? ?(?:n )?\d| (?:ravalement|renovation|refection|rehabilitation|restauration|isolation|nettoyage|traitement"

@@ -215,6 +215,9 @@ def test_detect_pricing_documents(filename, expected):
     ("Attestation_visite.pdf",           "attestation_visite_template"),
     ("Visite_obligatoire.pdf",           "attestation_visite_template"),
     ("Visite_de_site.pdf",               "attestation_visite_template"),
+    ("Certificat de visites.pdf",        "attestation_visite_template"),
+    ("FT-0012 Création fiche visiteur.pdf", "autre"),              # l'accès au site, à demander avant la visite : pas l'attestation
+    ("Badge visiteur - formulaire.pdf",  "autre"),
 ])
 def test_detect_cadre_and_visite(filename, expected):
     assert _detect_doc_type(filename, "autre") == expected
