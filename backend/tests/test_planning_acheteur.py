@@ -137,6 +137,15 @@ def test_les_ouvrages_d_un_lot_dits_en_sigles_et_les_etapes_de_tous():
     assert lu("Lot 02 — Électricité", CLOISONS + "\n" + "\n".join(f"Essais {i} 10/06/27 16/06/27" for i in range(12)))[1] == []       # tout un ensemble
     assert lu("CVC", "Pose de la ventilation 01/03/27 12/03/27\nChauffage 15/03/27 26/03/27")[0] == ["Pose de la ventilation", "Chauffage"]
     assert lu("Ventilation", "Pose de la ventilation 01/03/27 12/03/27\nChauffage 15/03/27 26/03/27")[0] == ["Pose de la ventilation"]
+    assert lu("Désamiantage des gaines CVC", "Pose de la ventilation 01/03/27 12/03/27")[0] == []            # le sigle ne dit pas tout du lot
+
+
+def test_sans_l_annee_les_phases_se_reprennent_mais_aucune_date_n_est_dite():
+    noms = ("Préparation", "Travaux CVC", "Peinture", "Levée des réserves")
+    grille = {"semaines": [5, 6, 7, 8], "lundi": None, "taches": [{"nom": nom, "groupe": "", "debut": i, "fin": i} for i, nom in enumerate(noms)]}
+    lu = pour_le_lot([_piece("", nom="Dessin.pdf")], "lot02", ["lot01", "lot02"], "CVC", lambda _piece: grille)
+    assert (lu["numeros"], lu["debut"], lu["taches"]) == ([5, 8], None, [])
+    assert [(p["nom"], p["debut_semaine"]) for p in lu["phases"]] == [("Préparation", 1), ("Travaux CVC", 2), ("Levée des réserves", 4)]
 
 
 def test_un_lot_sur_plusieurs_lignes_va_de_la_premiere_a_la_derniere():

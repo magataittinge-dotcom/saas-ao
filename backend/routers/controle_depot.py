@@ -17,7 +17,6 @@ from services.controle_fichiers_zip import (
     FichierAControler, controler_fichiers, ligne_format, ligne_memoire, ligne_note, ligne_planning, limite_de_taille,
 )
 from services.exigences import exigences_pour_memoire
-from services.image_en_pdf import est_une_image
 from services.project_access import get_owned_project
 from services.rate_limit import limiter
 
@@ -68,7 +67,7 @@ def controle_des_fichiers(
             cle = (str(entree.chemin.resolve()), etat.st_size, etat.st_mtime_ns)
         except OSError:
             taille, cle = None, None
-        lire = (lambda chemin=entree.chemin: chemin) if entree.genre == _REMPLI and not est_une_image(entree.chemin) else None
+        lire = (lambda chemin=entree.chemin: chemin) if entree.genre == _REMPLI else None
         fichiers.append(FichierAControler(chemin_zip, taille, lire, cle if lire else None))
 
     lignes = controler_fichiers(fichiers, limite)

@@ -1,8 +1,12 @@
 """Le matériel et les véhicules de « Mon entreprise » : la liste et la description libre, lues d'une seule façon (services/moyens_declares.py)."""
+import json
 from types import SimpleNamespace
 
 import pytest
 
+from models.memoire_config import MemoireConfig
+from models.project import Project
+from services.ai.memoire_generator import MemoireGenerator
 from services.moyens_declares import MATERIEL, VEHICULES, cle, dits, du_profil, elements, repartir
 
 ECHAFAUDAGE = {"quantite": 4, "designation": "Échafaudage de façade", "unite": None, "famille": "Accès"}
@@ -88,3 +92,20 @@ def test_ce_que_le_plan_decoche_n_etait_pas_montre_et_reste_dans_la_liste():
     ("Camion 3,5 t", "Camion 19 t", False), ("Grue", "Groupe", False), ("SS", "S", False)])
 def test_un_nom_en_vaut_un_autre(a, b, pareil):
     assert (cle(a) == cle(b)) == pareil
+
+
+@pytest.mark.asyncio
+async def test_la_redaction_et_les_dessins_connaissent_le_lot_du_memoire(monkeypatch, db_session):
+    from routers import memoire as route
+    from services.visuels import assemblage
+    from tests.test_memoire_exigences_du_lot import _appels
+    vrai, cfg = MemoireGenerator.generate, MemoireConfig(organization_id="org", materiel="Pelle à chenilles 14 t, nacelle ciseaux.")
+    monkeypatch.setattr(MemoireGenerator, "generate", lambda self, **kw: vrai(self, **{**kw, "memoire_config": cfg}))
+    demande = json.dumps([appel["messages"] for appel in await _appels([])], ensure_ascii=False)
+    assert "Nacelle ciseaux" in demande and "Pelle à chenilles" not in demande                  # le lot 02, « Étanchéité »
+    dessines = []
+    monkeypatch.setattr(assemblage, "construire_visuels", lambda *_a, lot=None, **_kw: dessines.append(lot) or [])
+    ao = Project(organization_id="org", selected_lot="lot2", selected_lot_name="Lot 2 — CVC", lots_detectes=[{"id": "lot1", "nom": "Lot 1 — VRD"}])
+    for lot in ("lot1", "lot2"):
+        route._visuels_du_memoire(ao, SimpleNamespace(lot=lot, variables={}, content_json={}), db_session, None)
+    assert dessines == ["Lot 1 — VRD", "Lot 2 — CVC"]

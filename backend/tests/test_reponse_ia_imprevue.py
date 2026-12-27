@@ -146,7 +146,8 @@ async def test_la_redaction_insiste_sur_le_sous_critere_qui_compte_le_plus(monke
     criteres = [{"nom": "Prix", "poids": 50, "sous_criteres": [{"nom": "Montant global forfaitaire", "poids": 50}]},      # jamais le prix, même le plus lourd
                 {"nom": "Délai", "poids": 5, "sous_criteres": [{"nom": "Planning", "poids": 5}]},
                 {"nom": "Valeur technique", "poids": 35, "sous_criteres": [
-                    {"nom": nom, "poids": p} for nom, p in zip(("Méthodologie", "Moyens", "Déchets"), poids)]}]
+                    {"nom": "Prix des prestations supplémentaires", "poids": 34},
+                    *({"nom": nom, "poids": p} for nom, p in zip(("Méthodologie", "Moyens", "Déchets"), poids))]}]
     monkeypatch.setattr(MemoireGenerator, "generate", lambda self, **kw: vrai(self, **{**kw, "criteres_jugement": criteres}))
     demande = json.dumps((await _appels([]))[0]["messages"], ensure_ascii=False)
     assert consigne in demande if consigne else "INSISTE" not in demande

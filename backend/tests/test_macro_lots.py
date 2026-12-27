@@ -67,6 +67,8 @@ def test_chaque_partie_va_avec_son_lot_et_n_en_fait_pas_un():
 def test_des_sous_lots_que_le_reglement_definit_restent_des_lots():
     _pieces, lots = _dossier(ANNONCE + "- Lot 2a – CVC\n- Lot 2b – CFO-CFA\n")
     assert [lot["id"] for lot in lots] == ["lot1", "lot2a", "lot2b"]
+    _pieces, lots = _dossier(ANNONCE + "- Lot 2 – Fluides\n- Lot 2a – CVC\n- Lot 2b – CFO-CFA\n")          # et son lot 2 à côté : tous les siens
+    assert [lot["id"] for lot in lots] == ["lot1", "lot2", "lot2a", "lot2b"]
 
 
 def test_un_nom_hostile_se_lit_vite():

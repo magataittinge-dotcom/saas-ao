@@ -267,6 +267,7 @@ def test_tous_les_jours_proposes(texte, dates, periode):
     ("La visite aura lieu le 12 février 2027 pour les lots 3 à 9.", {}),
     ("La visite aura lieu le 12 février 2027 à 9h. La visite du 12 février 2027 à 10h reste possible.", {}),
     ("Aucune visite le 12 février 2027 à 9h.", {}),
+    ("La visite aura lieu le 12 février 2027 de 9h à 12h et 14h.", {}),            # une plage et une heure : l'écran renvoie au passage
 ])
 def test_l_heure_de_chaque_jour_de_visite(texte, attendu):
     lues = visite.heures(texte.replace(" / ", "\n"), REMISE)
