@@ -167,11 +167,12 @@ export default function StepVerification({ project }: Props) {
 
   // ── L'action de l'étape : en tête à l'ordinateur, dans la barre du bas au téléphone (la même place qu'à Dépôt, Lots, Décider) ──
   // Mémoire écrit, le client est revenu joindre ses pièces : la suite est l'export, pas le plan.
-  const suivante = aMemoire(project) ? { nom: 'Export', vers: `/projects/${project.id}/export` } : { nom: 'Plan', vers: `/projects/${project.id}/plan` }
+  const memoireEcrit = aMemoire(project)
+  const allerALaSuite = () => navigate(`/projects/${project.id}/${memoireEcrit ? 'export' : 'plan'}`)
   const suite = () => (
     <BoutonSuite
-      etape={suivante.nom}
-      onClick={() => (isAlreadyDone ? navigate(suivante.vers) : completeStep.mutate(4, { onSuccess: () => navigate(suivante.vers) }))}
+      etape={memoireEcrit ? 'Export' : 'Plan'}
+      onClick={() => (isAlreadyDone ? allerALaSuite() : completeStep.mutate(4, { onSuccess: allerALaSuite }))}
       enCours={completeStep.isPending}
       enCoursLibelle="Validation…"
     />
