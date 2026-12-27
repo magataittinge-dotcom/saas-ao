@@ -110,6 +110,35 @@ def test_les_lignes_qui_nomment_un_ouvrage_du_lot():
     assert lignes("Pose", "\n".join(f"Pose {i} 01/03/27 12/03/27" for i in range(7))) == []     # tout le chantier
 
 
+CLOISONS = """Ouverture des plis 21/01/27 21/01/27
+Phase travaux 11/03/27 14/07/27
+Préparation de chantier / Etudes d'execution 11/03/27 07/04/27
+Approvisionnement 08/04/27 28/04/27
+Approvisionnement peinture 08/04/27 28/04/27
+Cloisons doublages peinture 29/04/27 19/05/27
+travaux CVC 13/05/27 02/06/27
+Peinture des portes 13/05/27 19/05/27
+travaux d'ELEC 13/05/27 09/06/27
+Essais / mise en service 10/06/27 16/06/27
+Levées de réserves 24/06/27 14/07/27"""
+
+
+def test_les_ouvrages_d_un_lot_dits_en_sigles_et_les_etapes_de_tous():
+    """Vu sur un vrai dossier : « 2b CFO-CFA » ne retrouvait pas « travaux d'ELEC », et ses phases, écrites, se ressaisissaient à la main."""
+    def lu(nom, texte=CLOISONS):
+        lu = pour_le_lot([_piece(texte)], "lot02", ["lot01", "lot02"], nom)
+        return [t["nom"] for t in lu["taches"]], [(p["nom"], p["debut_semaine"], p["duree_semaines"]) for p in lu["phases"]]
+    avant = [("Préparation de chantier / Etudes d'execution", 1, 5), ("Approvisionnement", 5, 4)]
+    apres = [("Essais / mise en service", 14, 2), ("Levées de réserves", 16, 4)]
+    cvc, elec = ("travaux CVC", 10, 4), ("travaux d'ELEC", 10, 5)
+    assert lu("Lot 02 — Fluide (2a CVC, 2b CFO-CFA)") == (["travaux CVC", "travaux d'ELEC"], [*avant, cvc, elec, *apres])
+    assert lu("Lot 02 — Électricité") == lu("Courants forts / courants faibles") == (["travaux d'ELEC"], [*avant, elec, *apres])
+    assert lu("Lot 02 — Ascenseur") == lu(None) == ([], [])                                     # aucune ligne à lui : rien à reprendre
+    assert lu("Lot 02 — Électricité", CLOISONS + "\n" + "\n".join(f"Essais {i} 10/06/27 16/06/27" for i in range(12)))[1] == []       # tout un ensemble
+    assert lu("CVC", "Pose de la ventilation 01/03/27 12/03/27\nChauffage 15/03/27 26/03/27")[0] == ["Pose de la ventilation", "Chauffage"]
+    assert lu("Ventilation", "Pose de la ventilation 01/03/27 12/03/27\nChauffage 15/03/27 26/03/27")[0] == ["Pose de la ventilation"]
+
+
 def test_un_lot_sur_plusieurs_lignes_va_de_la_premiere_a_la_derniere():
     texte = "Lot 2 préparation 01/03/27 12/03/27\nLot 1 01/03/27 30/04/27\nLot 2 pose 05/04/27 07/05/27\nLots 1 et 2 réserves 01/06/27 30/06/27"
     lu = pour_le_lot([_piece(texte)], "lot2", ["lot1", "lot2"])

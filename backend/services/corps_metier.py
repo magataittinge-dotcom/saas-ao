@@ -109,13 +109,20 @@ def _parle_du_metier(nom_du_lot: Optional[str]) -> Callable[[Optional[str]], boo
 
 
 _COUPE = re.compile(r"\s[-–/]\s|[,;/&+()]|\set\s", re.I)
+# Le sigle du lot et ce qu'en dit une ligne de planning : « 2b CFO-CFA » pour « travaux d'ELEC », « CVC » pour « Pose de la ventilation ».
+_ELECTRICITE = un_de("electricite", "elec", "courant fort", "courant faible", "cfo", "cfa")
+_SIGLES = ((_ELECTRICITE, _ELECTRICITE),
+           (un_de("cvc", "genie climatique"), un_de("cvc", "genie climatique", "chauffage", "ventilation", "climatisation", "vmc")))
 
 
 def nomme_un_ouvrage(nom_du_lot: Optional[str]) -> Callable[[str], bool]:
     """Un texte dit-il en entier l'un des ouvrages que nomme le lot ? « Pose des faux plafonds » pour « Menuiserie - Faux plafond ». Le métier
     ne suffit pas : la plomberie et la ventilation ont la même méthode, pas les mêmes tâches."""
-    ouvrages = [mots for part in _COUPE.split(nom_du_lot or "") if (mots := _racines_precises(part) - _MOTS_DE_TOUS_LES_LOTS)]
-    return lambda texte: any(mots <= _racines(texte) for mots in ouvrages)
+    parts = [part for part in _COUPE.split(nom_du_lot or "") if _racines_precises(part) - _MOTS_DE_TOUS_LES_LOTS]
+    sigles = [dit for part in parts for sigle, dit in _SIGLES
+              if sigle.search(en_mots(part)) and not _racines_precises(sigle.sub(" ", en_mots(part))) - _MOTS_DE_TOUS_LES_LOTS]
+    ouvrages = [_racines_precises(part) - _MOTS_DE_TOUS_LES_LOTS for part in parts]
+    return lambda texte: any(mots <= _racines(texte) for mots in ouvrages) or any(dit.search(en_mots(texte)) for dit in sigles)
 
 
 def classer(references: Iterable[Any], nom_du_lot: Optional[str]) -> list[tuple[Any, bool]]:

@@ -15,7 +15,7 @@ from typing import NamedTuple, Optional
 from models.project import TEXTE_PROVISOIRE
 from services import extraction_processus, planning_dessine, planning_tableur
 from services.ancres_projet import chemin_pdf, chemin_tableur
-from services.corps_metier import en_mots, nomme_un_ouvrage
+from services.corps_metier import en_mots, methodes, nomme_un_ouvrage, un_de
 from services.document_tagger import _normalize_lot_num, d_un_seul_lot, rattache_au_lot
 from services.lots_cites import lots_cites
 from services.pdfium_processus import TravailPdfiumEchoue
@@ -42,6 +42,9 @@ _FRISE = re.compile(r"janv?(?:ier)?|f[ée]vr?(?:ier)?|mars?|avr(?:il)?|mai|juin?
 _AVANT_MARCHE = re.compile(r"\bconsultation(?! des (?:concession|riverain|usager))|\banalyse (?:des offres|et notif)|\bnotification d(?:u|es) march|\battribution"
                            r"|\b(?:remise|réception|ouverture) des offres|\bappel d.offres", re.I)
 _SIENNES_MAX = 6                                  # lignes des ouvrages du lot dites à l'écran ; au-delà, c'est tout le chantier
+# Les étapes que chaque entreprise vit avec les autres, sans qu'une ligne nomme son lot.
+_POUR_TOUS = un_de("preparation", "etude d execution", "approvisionnement", "installation de chantier", "essai", "mise en service", "opr",
+                   "operation prealable", "reception", "levee de reserve", "levee des reserve", "leve de reserve", "leve des reserve")
 _NOM_MAX = 400                                    # caractères, jusqu'aux dates
 _SANS_DATE = date(2001, 1, 1)                     # un lundi : les semaines d'un planning dessiné sans l'année se comptent à partir de lui
 # « 05 PEINTURE : mise en peinture » : le lot en tête de chaque tâche, s'il revient d'une ligne à l'autre. Un numéro de ligne ne revient pas.
@@ -238,18 +241,22 @@ def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
     return phases if all(p["debut_semaine"] + p["duree_semaines"] <= GANTT_DUREE_MAX for p in phases) else []
 
 
-def _de_ses_ouvrages(lues: list[Tache], nom_du_lot: Optional[str]) -> list[dict]:
-    """Quand aucune ligne ne nomme le lot : celles qui nomment un de ses ouvrages."""
+def _de_ses_ouvrages(lues: list[Tache], nom_du_lot: Optional[str]) -> dict:
+    """Quand aucune ligne ne nomme le lot : celles qui nomment un de ses ouvrages ; et les phases que le mémoire peut reprendre, ces lignes
+    avec les étapes de tous (préparation, essais, réserves). Une étape dite d'un autre métier, « Approvisionnement peinture », n'y est pas."""
     est_a_lui = nomme_un_ouvrage(nom_du_lot)
     siennes = [t for t in lues if est_a_lui(t.nom)]
-    if len(siennes) > _SIENNES_MAX:
-        return []
-    return [{"nom": abreger(t.nom, 200), "debut": t.debut.isoformat(), "fin": t.fin.isoformat()} for t in siennes]
+    if not siennes or len(siennes) > _SIENNES_MAX:
+        return {"taches": []}
+    de_tous = [t for t in lues if t not in siennes and _POUR_TOUS.search(en_mots(t.nom)) and not methodes(t.nom) and not _lots(t)]
+    retenues = [t for t in lues if t in siennes or t in de_tous]
+    return {"taches": [{"nom": abreger(t.nom, 200), "debut": t.debut.isoformat(), "fin": t.fin.isoformat()} for t in siennes],
+            "phases": _phases(retenues, retenues) if len(de_tous) <= 2 * _SIENNES_MAX else []}
 
 
 def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collection[str] = (), nom_du_lot: Optional[str] = None,
                 grille: Callable[[object], Optional[dict]] = lambda _piece: None, sans_lots: bool = False) -> Optional[dict]:
-    """Les dates du lot dans ces plannings (ceux qui le concernent), à défaut celles de tous les travaux, et les phases de ses travaux.
+    """Les dates du lot dans ces plannings (ceux qui le concernent), à défaut celles de tous les travaux, et les phases qu'il peut reprendre.
     `lots_du_rc` : leurs numéros ou, mieux, {numéro: intitulé}.
     `grille` lit les cases coloriées de celui dont le texte ne dit aucune date ; sans l'année, `debut` et `fin` sont nuls et `numeros` dit de
     quelle semaine à quelle semaine, ou `mois` de quel mois du chantier à quel mois. `sans_lots` : le marché n'en a pas, ou un seul ; un planning qui n'en nomme aucun est celui de ses
@@ -267,11 +274,13 @@ def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collectio
                 debut, fin = min(t.debut for t in retenues), max(t.fin for t in retenues)
                 du_lot = (exact or sans_lots and not any(map(_lots, lues))
                           or bool(lot) and d_un_seul_lot(piece.related_lots) and piece.related_lots != ["info"])
-                return _dit(piece, retenues[0].texte, semaines=-(-((fin - debut).days + 1) // 7), du_lot=du_lot,
-                            phases=_phases(lues, retenues) if du_lot else [],
+                a_reprendre = {"phases": _phases(lues, retenues)} if du_lot else _de_ses_ouvrages(lues, nom_du_lot)
+                if par_mois or numeros:
+                    a_reprendre["taches"] = []                               # sans l'année, une ligne n'a pas de dates à dire
+                return _dit(piece, retenues[0].texte, semaines=-(-((fin - debut).days + 1) // 7), du_lot=du_lot, **a_reprendre,
                             **({"mois": _mois(debut, fin)} if par_mois else
                                {"numeros": [numeros[(jour - _SANS_DATE).days // 7] for jour in (debut, fin)]} if numeros else
-                               {"debut": debut.isoformat(), "fin": fin.isoformat(), "taches": [] if du_lot else _de_ses_ouvrages(lues, nom_du_lot)}))
+                               {"debut": debut.isoformat(), "fin": fin.isoformat()}))
     return _dit(lus[0][0], None) if lus else None
 
 
