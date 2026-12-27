@@ -3,7 +3,7 @@ import { Upload } from 'lucide-react'
 import { useDocuments } from '@/hooks/useDocuments'
 import { EXTENSIONS_COFFRE } from '@/lib/coffreFormats'
 import { ficheDuDossier } from '@/lib/fichesDuDossier'
-import { DOC_TYPE_LABELS, piecesProposees, vaultValidityPill, type VaultPillTone } from '@/lib/vault'
+import { DOC_TYPE_LABELS, piecesProposees, typeConnu, vaultValidityPill, type VaultPillTone } from '@/lib/vault'
 import { nomPiece } from '@/lib/nomsPieces'
 import { messageErreur } from '@/lib/erreurs'
 import { passageLu } from '@/lib/passageLu'
@@ -50,7 +50,7 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew, o
   const nom = nomPiece(required, item.details)
   const fiche = ficheDuDossier(required)
 
-  const { duType: candidates, autres: others } = useMemo(() => piecesProposees(documents, required, query), [documents, required, query])
+  const { duType: candidates, autres: others } = useMemo(() => piecesProposees(documents, required, query, nom), [documents, required, query, nom])
 
   const handleLink = async (doc: Document) => {
     setError(null)
@@ -151,12 +151,12 @@ export default function VaultPickerModal({ item, onClose, onLink, onUploadNew, o
           )}
           <div className="-mx-2 grid max-h-80 grid-cols-1 content-start gap-4 overflow-y-auto px-2">
             <Group
-              title="Du type demandé"
+              title={typeConnu(required) ? 'Du type demandé' : 'Au nom proche'}
               docs={candidates}
               onLink={handleLink}
               linkingId={linking}
               occupe={occupe}
-              emptyText={query.trim() ? 'Aucune pièce de ce type ne porte ce nom.' : 'Déposez cette pièce ici : elle sera rangée dans votre coffre-fort, puis jointe à ce dossier.'}
+              emptyText={query.trim() ? 'Aucune de ces pièces ne porte ce nom.' : 'Déposez cette pièce ici : elle sera rangée dans votre coffre-fort, puis jointe à ce dossier.'}
             />
             {others.length > 0 && (
               <Group title="Autres pièces du coffre-fort" docs={others} onLink={handleLink} linkingId={linking} occupe={occupe} />
