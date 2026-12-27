@@ -385,7 +385,7 @@ export type FormatDePrix = 'tableur' | 'pdf'
 /** Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur (GET /projects/{id}/formulaires/{pièce}/apercu). */
 export interface FormulairePrerempli {
   remplis: string[]
-  /** Demandés par le formulaire, et que « Mon entreprise » ne dit pas encore. */
+  /** Les champs de « Mon entreprise » à remplir pour en écrire davantage. */
   a_renseigner: string[]
 }
 

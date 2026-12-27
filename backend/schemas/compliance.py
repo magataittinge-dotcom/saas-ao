@@ -65,7 +65,7 @@ class CadreDeReponse(BaseModel):
 class FormulairePrerempli(BaseModel):
     """Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur (`services/formulaires_preremplis.py`)."""
     remplis: list[str] = []             # « raison sociale », « adresse »… ; vide : la trame se télécharge telle quelle
-    a_renseigner: list[str] = []        # demandés par le formulaire, et que « Mon entreprise » ne dit pas encore
+    a_renseigner: list[str] = []        # les champs de « Mon entreprise » à remplir pour en écrire davantage
 
 
 class FormatDemande(BaseModel):

@@ -217,6 +217,8 @@ def test_une_case_a_cocher_ou_un_dessin_n_est_pas_une_case_vide():
 
 def test_nom_seul_est_celui_de_la_personne_ou_de_la_societe():
     assert _lignes("Contractant", [("Nom", "[…]"), ("Prénom", "[…]"), ("Qualité", "[…]")])[1:] == ["Nom | Martin", "Prénom | Camille", "Qualité | Gérante"]
+    assert _lignes("Je soussigné(e),", "Nom du signataire : ……", "Prénom : ……", "Qualité : ……")[1:] == [
+        "Nom du signataire : Martin", "Prénom : Camille", "Qualité : Gérante"]
     assert _lignes("Titulaire du marché", "Nom : ………", "Adresse : ………")[1:] == ["Nom : SARL Menuiserie Dupont", "Adresse : 12 rue des Tilleuls 56100 Lorient"]
     assert _lignes("Titulaire du marché", "Nom : ………", "Date : ………")[1] == "Nom : ………"
 
@@ -249,8 +251,18 @@ def test_seule_la_societe_est_nommee(blocs, attendues):
 def test_ce_que_mon_entreprise_ne_dit_pas_est_annonce():
     r = _remplir("Identification du titulaire", f"Raison sociale : {POINTS}", f"Téléphone : {POINTS}", f"Code APE : {POINTS}", f"Je soussigné {POINTS}",
                  qui={**SOCIETE, "telephone": "", "ape": "", "dirigeant": ""})
-    assert (r.remplis, r.a_renseigner) == (["raison sociale"], ["téléphone", "code APE", "nom du signataire"])
+    assert (r.remplis, r.a_renseigner) == (["raison sociale"], ["nom du dirigeant", "téléphone"])
     assert _lire(r.octets)[2] == f"Téléphone : {POINTS}"
+
+
+@pytest.mark.parametrize("change, attendus", [
+    ({"siret": ""}, ["SIRET"]),                                              # il donne aussi le registre, le code APE et la TVA
+    ({"greffe": "", "capital": None}, ["ville du greffe", "capital social"]), ({"ape": ""}, []), ({"dirigeant": "Marie de la Tour"}, []),
+    ({"forme": "Entrepreneur individuel", "capital": None}, [])])
+def test_l_ecran_ne_demande_que_ce_qui_a_un_champ_dans_mon_entreprise(change, attendus):
+    r = _remplir("Identification du titulaire", *(f"{libelle} : {POINTS}" for libelle in (
+        "Raison sociale", "Capital", "SIRET", "RCS", "Code APE", "Numéro de TVA", "Nom", "Prénom", "Qualité")), qui={**SOCIETE, **change})
+    assert r.a_renseigner == attendus
 
 
 def test_sans_place_l_original_part_tel_quel():

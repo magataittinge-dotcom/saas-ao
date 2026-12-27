@@ -34,20 +34,31 @@ LIBELLES = {
     "signataire": "nom du signataire", "qualite": "qualité du signataire",
 }
 _PAR_LE_SIGNATAIRE = frozenset({"signataire", "prenom", "nom_de_famille", "qualite"})
+# Un renseignement de « Mon entreprise », sous le nom de son champ, et ce qu'il permet d'écrire. Le code APE vient du répertoire avec le
+# SIRET, le numéro de TVA se calcule : aucun champ à remplir pour eux.
+_CHAMPS = (
+    ("nom", "nom de l’entreprise", {"nom", "nom_dans_la_phrase"}), ("siret", "SIRET", {"siret", "siren", "rcs", "ape", "tva"}),
+    ("forme", "forme juridique", {"forme"}), ("adresse", "adresse du siège", {"adresse", "cp", "ville", "cp_ville"}),
+    ("signataire", "nom du dirigeant", {"signataire", "prenom", "nom_de_famille"}), ("qualite", "fonction du dirigeant", {"qualite"}),
+    ("courriel", "e-mail", {"courriel"}), ("telephone", "téléphone", {"telephone"}), ("greffe", "ville du greffe", {"rcs", "greffe"}),
+    ("capital", "capital social", {"capital"}),
+)
 
 
 class Prerempli(NamedTuple):
     octets: bytes
     remplis: list[str]              # ce que Synorix a écrit, dans l'ordre de `LIBELLES`
-    a_renseigner: list[str]         # ce que le formulaire demande et que « Mon entreprise » ne dit pas
+    a_renseigner: list[str]         # les champs de « Mon entreprise » à remplir pour en écrire davantage
 
 
 def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False) -> Prerempli:
     """Le formulaire prérempli. `identite` : les clés de `identite_de`. Lève `cadre_rempli.CadreIllisible` si le Word ne s'ouvre pas."""
     document = cr._ouvrir(octets)
     lignes = _au_dessous(list(islice(_lignes(document.element.body), _LIGNES_MAX)))
-    ecrits, manquent = _remplir(lignes, identite, attestation)
-    return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), _dire(manquent - ecrits))
+    ecrits, demandes = _remplir(lignes, identite, attestation)
+    a_renseigner = [champ for cle, champ, sert in _CHAMPS if not identite.get(cle) and demandes & sert
+                    and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
+    return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner)
 
 
 def _dire(cles: Iterable[str]) -> list[str]:
@@ -339,13 +350,13 @@ def _a_l_autre_statut(lignes: list[_Ligne], personne: Optional[str]) -> set[int]
 
 
 def _precisees(champ: _Champ, lignes: list[_Ligne], i: int) -> tuple[str, ...]:
-    """« Nom : » seul est celui de la personne quand son prénom ou sa qualité suit, celui de la société quand c'est une adresse. « Atteste que
-    l'entreprise : », puis « Nom de l'entreprise : » : la seconde ligne."""
+    """« Nom : » seul est celui de la personne quand son prénom ou sa qualité suit, celui de la société quand c'est une adresse. « Nom du
+    signataire : », puis « Prénom : » : son nom de famille. « Atteste que l'entreprise : », puis « Nom de l'entreprise : » : la seconde ligne."""
     if "nom" in champ.cles and not champ.bloc and any("nom" in c.cles for l in lignes[i + 1:i + 4] for c in l.champs):
         return ()
-    if champ.cles != ("nom_de_famille",):
-        return champ.cles
     suivantes = [c.cles for l in lignes[i + 1:i + 3] for c in l.champs]
+    if champ.cles != ("nom_de_famille",):
+        return ("nom_de_famille",) if champ.cles == ("signataire",) and ("prenom",) in suivantes[:1] else champ.cles
     if any("prenom" in cles for cles in suivantes):
         return champ.cles
     suite = suivantes[0] if suivantes else ()

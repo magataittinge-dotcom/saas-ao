@@ -13,14 +13,14 @@ const DC1: ChecklistItem = {
 }
 const ligne = (plus: Partial<ChecklistItem> = {}, lu?: { remplis: string[]; a_renseigner: string[] }) =>
   ecran(<LigneARemplir item={{ ...DC1, ...plus }} />, lu ? [[['formulaire-prerempli', 'p', 't'], lu]] : [])
-const LU = { remplis: ['raison sociale', 'SIRET', 'adresse'], a_renseigner: ['téléphone', 'code APE'] }
+const LU = { remplis: ['raison sociale', 'SIRET', 'adresse'], a_renseigner: ['téléphone', 'ville du greffe'] }
 
 test('la ligne dit ce qui est déjà écrit, et ce que « Mon entreprise » ne dit pas encore', () => {
   const html = ligne({}, LU)
   assert.match(html, /Modèle de l’acheteur, prérempli avec votre entreprise/)
   assert.match(html, /Télécharger la trame préremplie/)
   assert.match(html, /Déjà écrits\s: raison sociale, SIRET et adresse\. Relisez-les, complétez le reste, puis déposez le formulaire ici\./)
-  assert.match(html, /À compléter dans <a[^>]*href="\/company\?rubrique=identite"[^>]*>Mon entreprise<\/a>\s: téléphone et code APE\./)
+  assert.match(html, /À compléter dans <a[^>]*href="\/company\?rubrique=identite"[^>]*>Mon entreprise<\/a>\s: téléphone et ville du greffe\./)
   assert.doesNotMatch(ligne({}, { ...LU, a_renseigner: [] }), /À compléter dans/)
 })
 
