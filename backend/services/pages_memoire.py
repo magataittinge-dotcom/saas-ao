@@ -24,6 +24,7 @@ from services.docx_exporter import (
 )
 from services.docx_sommaire import ECARTS, NIVEAU_MAX, SERRES
 from services.visuels.texte import largeur
+from services.visuels.word import RANGEES_SOLIDAIRES
 
 CM = 72 / 2.54
 _BAS = HAUTEUR_UTILE_CM * CM + 0.05     # le bas et la droite de la page, à l'arrondi près
@@ -87,7 +88,7 @@ class Pave:
     rangees: list[float]
     avant: float = 0.0
     apres: float = 0.0
-    solidaires: int = 1         # rangées gardées ensemble, en tête comme en queue : deux lignes d'un même texte
+    solidaires: int = 1         # rangées gardées ensemble, en tête comme en queue : deux lignes d'un texte, deux rangées d'un tableau
     filet: float = 0.0          # la place qu'il faut encore sous une rangée ; négative : l'interligne d'un texte, qui peut sortir de la page
     entete: bool = False        # la première rangée se répète en haut de chaque page (tableau)
     colle: bool = False         # ne quitte pas ce qui le suit (titre, « Nos engagements : »)
@@ -95,15 +96,18 @@ class Pave:
     rappel: float = 0.0         # ce que chaque page où il se poursuit remet d'abord en haut : l'en-tête d'un tableau posé rangée par rangée
 
     @property
+    def garde(self) -> int:
+        """Les rangées de la plus petite part qui peut rester en bas d'une page, en-tête compris."""
+        n = len(self.rangees) - self.entete
+        return self.entete + (n if self.colle or n < 2 * self.solidaires else self.solidaires)
+
+    @property
     def debut(self) -> float:
-        """La plus petite part qui peut rester en bas d'une page."""
-        n = len(self.rangees)
-        garde = n if self.colle or n < 2 * self.solidaires else self.solidaires
-        return sum(self.rangees[:garde + self.entete])
+        return sum(self.rangees[:self.garde])
 
     def sous(self, k: int) -> float:
-        """Ce qu'il faut sous la k-ième rangée. Sous la première d'un tableau, rien : ce filet est à la suivante (`tenir_les_rangees`)."""
-        return 0.0 if self.entete and k == 1 < len(self.rangees) - 1 else self.filet
+        """Ce qu'il faut sous la k-ième rangée. Sous les premières d'un tableau, rien : ce filet est à la suivante (`tenir_les_rangees`)."""
+        return 0.0 if self.entete and k == self.solidaires < len(self.rangees) - 1 else self.filet
 
 
 def _texte(lignes: int, apres: float, avant: float = 0.0) -> Pave:
@@ -153,7 +157,7 @@ def _tableau_natif(tableau: dict, legende: str, place: float) -> Iterator[Pave]:
                         for t, corps in zip(str(cellule).split("\n"), (9, 8.5, 8.5))) for cellule, place in zip(cellules, places)]
         rangees.append(max(hauteurs) + 5.2 + _FILET)
     rangees[min(1, len(rangees) - 1)] += 1                          # le trait sous l'en-tête est plus épais
-    yield Pave(rangees, entete=True, filet=_FILET)
+    yield Pave(rangees, solidaires=RANGEES_SOLIDAIRES, entete=True, filet=_FILET)
     yield Pave([_ligne(9)] * lignes_du_texte([md.Segment(legende)], 9, place), 4 + _FILET, 12, filet=_dessous(9))
 
 
@@ -164,7 +168,7 @@ def _tableau(tableau: md.Tableau, place: float) -> Iterator[Pave]:
         n = max((lignes_du_texte(c, TEXTE_TABLEAU_PT, place, gras=not k) for c, place in zip(cellules, places)), default=1)
         rangees.append(n * _ligne(TEXTE_TABLEAU_PT, 100) + 5 + _FILET)
     rangees[min(1, len(rangees) - 1)] += _FILET
-    yield Pave(rangees, entete=True, filet=_FILET)
+    yield Pave(rangees, solidaires=RANGEES_SOLIDAIRES, entete=True, filet=_FILET)
     yield _texte(1, 2, avant=_FILET)                                # la ligne vide que l'export pose sous un tableau
 
 
@@ -226,7 +230,7 @@ class Document:
             for p in groupe:
                 besoin += max(ecart, p.avant) + p.debut
                 ecart = p.apres
-            if self.y and not pave.a_part and self.y + besoin + pave.sous(1) > self.bas:
+            if self.y and not pave.a_part and self.y + besoin + pave.sous(pave.garde - 1) > self.bas:
                 self.page, self.y, self.ecart = self.page + 1, groupe[0].rappel, 0.0
             for p in groupe:
                 self.poser(p)

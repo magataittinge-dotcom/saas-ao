@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 from docx import Document
-from docx.oxml.ns import qn
 
 from services import memoire_markdown as md
 from services.docx_exporter import build_memoire_docx
@@ -88,10 +87,8 @@ def test_tableau_markdown_devient_un_vrai_tableau_word():
     assert "w:tblHeader" in xml          # en-tête répété sur chaque page
     assert xml.count("w:cantSplit") == 3  # une page ne coupe pas une rangée ; l'en-tête, non dit insécable, tient à la suivante
     assert all(p.paragraph_format.keep_with_next and p.paragraph_format.keep_together for c in t.rows[0].cells for p in c.paragraphs)
-    # entre les deux premières rangées, le filet est celui du haut de la deuxième (pourquoi : test_tableaux_dans_le_pdf.py)
-    def filet(rangee, cote):
-        return {(e.get(qn("w:val")), e.get(qn("w:color"))) for tc in t.rows[rangee]._tr.tc_lst for e in tc.iter(qn(f"w:{cote}")) if e.getparent().tag == qn("w:tcBorders")}
-    assert filet(1, "bottom") == {("nil", None)} and filet(2, "top") == {("single", "D1D5DB")} and not filet(3, "top")
+    # trois rangées ou moins : le tableau ne se coupe pas d'une page à l'autre (au-delà : test_tableaux_dans_le_pdf.py)
+    assert [all(p.paragraph_format.keep_with_next for c in r.cells for p in c.paragraphs) for r in t.rows] == [True, True, True, False]
     # le gras d'une cellule est un vrai gras
     assert any(r.bold for r in t.rows[2].cells[1].paragraphs[0].runs)
 

@@ -15,7 +15,7 @@ from services.sujets_memoire import sujets
 
 EXTRAIT = "extrait_memoire"                 # son type dans la liste des pièces
 
-_NOTE = re.compile(r"(?:(?:une?|la|les?) )?(?:courte |breve )?(?:(?:note|notice|demarche|methodologie|organigramme)\b|moyens (?:humains|materiels)\b|"
+_NOTE = re.compile(r"(?:(?:une?|la|les?) )?(?:courte |breve )?(?:(?:note|notice|demarche|methodologie|organigramme|memoire(?! (?:technique|justificatif|methodologique)))\b|moyens (?:humains|materiels)\b|"
                    r"organisation d(?:u|es) (?:chantier|travaux)\b)")
 _D_UN_AUTRE = re.compile(r"\b(?:calculs?|dimensionnement|incendie|fabricants?|produits?|entretien|maintenance|utilisation|montage|pose|incidences?|"
                          r"proposes?|equivalente?s?)\b|^(?:une? |la )?(?:note|notice) technique")
@@ -23,6 +23,10 @@ _D_UN_AUTRE = re.compile(r"\b(?:calculs?|dimensionnement|incendie|fabricants?|pr
 _EFFLEURE = frozenset({"partie_a.fournisseurs", "partie_a.references", "partie_a.engagement_qualitatif", "partie_c.gpa", "partie_c.delai"})
 _ENVIRONNEMENT = frozenset({"partie_c.mesures_environnementales", "partie_b.environnement", "partie_b.dechets"})
 _CHANTIER_PROPRE = re.compile(r"\bchantiers? (?:propres?|verts?)\b|\b(?:limitation|reduction) des (?:transports|deplacements)\b")
+
+# Ce qu'un « mémoire environnemental » dit aussi des matériaux, et que le mémoire range avec eux ou dans une partie à part.
+_VIE_DES_MATERIAUX = re.compile(r"\bcomposition\b.*\b(?:materiaux|produits|equipements)\b|"
+                                r"\b(?:durabilite|reparabilite|longevite|(?:duree|cycle) de vie|pieces de rechange)\b")
 
 
 class _Partie(NamedTuple):
@@ -72,8 +76,9 @@ def _gardees(contenu: Any, chapitre: Chapitre, cles: frozenset[str]) -> _Partie:
     ecrites = [s for s in chapitre.sections if texte_utile(texte_de(contenu, s))]
     if not chapitre.habituel and _en_parle(_sans_numero(chapitre.titre, ". "), cles):
         return _Partie(chapitre, ecrites, True)
-    return _Partie(chapitre, [s for s in ecrites if f"{s.partie}.{s.cle}" in cles or s.cle.startswith("ajout_")
-                              and _en_parle(_sans_numero(s.intitule, " "), cles)], False)
+    return _Partie(chapitre, [s for s in ecrites if f"{s.partie}.{s.cle}" in cles
+                              or s.cle.startswith("ajout_") and _en_parle(_sans_numero(s.intitule, " "), cles)
+                              or cles >= _ENVIRONNEMENT and _VIE_DES_MATERIAUX.search(sans_accents(s.intitule).lower())], False)
 
 
 def _en_parle(titre: str, cles: frozenset[str]) -> bool:

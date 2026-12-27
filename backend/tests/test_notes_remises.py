@@ -43,6 +43,18 @@ MUSEE = _plan(
     ("Organisation d'un chantier propre et limitation des transports", [("partie_c.ajout_1", None)]))
 
 
+def test_un_memoire_environnemental_dit_aussi_la_vie_des_materiaux():
+    """La composition des matériaux et la durée de vie des équipements y sont demandées ; la seule provenance reste au mémoire technique."""
+    contenu = _plan(
+        ("Moyens", [("partie_c.materiels", "Matériels"), ("partie_a.fournisseurs", "Composition et provenance des matériaux")]),
+        ("Qualité", [("partie_c.ajout_1", "Durabilité des équipements"), ("partie_c.ajout_2", "Compréhension du projet"), ("partie_b.dechets", "Déchets")]))
+    assert _ranges(contenu, "Mémoire environnemental") == [
+        ("1", "Composition et provenance des matériaux", []), ("2", "Durabilité des équipements", []), ("3", "Déchets", [])]
+    assert _ranges(contenu, "Note sur la gestion des déchets") == [("1", "Déchets", [])]
+    contenu["_plan"]["parties"][1]["titre"] = "Provenance des matériaux"
+    assert ("1", "Provenance des matériaux", []) not in _ranges(contenu, "Mémoire environnemental")
+
+
 def _ranges(contenu, nom):
     """[(numéro, titre du chapitre, [(numéro, titre de la partie)…])…] de la note."""
     note, sortie = du_memoire(contenu, nom), {}
@@ -54,7 +66,7 @@ def _ranges(contenu, nom):
 
 # ─── Ce qui est une note du mémoire ───────────────────────────────────────────
 
-@pytest.mark.parametrize("nom", ["Note environnementale", "Notice hygiène et sécurité", "Une note sur la gestion des déchets", "Démarche qualité",
+@pytest.mark.parametrize("nom", ["Note environnementale", "Mémoire environnemental", "Notice hygiène et sécurité", "Une note sur la gestion des déchets", "Démarche qualité",
                                  "Moyens humains et matériels affectés au chantier", "Les moyens matériels", "Organigramme du chantier",
                                  "Note d’organisation du chantier", "Organisation du chantier", "Méthodologie d’exécution"])
 def test_ce_que_le_memoire_contient(nom):
@@ -62,7 +74,7 @@ def test_ce_que_le_memoire_contient(nom):
 
 
 @pytest.mark.parametrize("nom", [
-    None, "", "Note de calcul", "Notices techniques et notes de calcul spécifiques aux matériels équivalents proposés", "Note technique sur les matériels",
+    None, "", "Mémoire technique", "Mémoire justificatif", "Note de calcul", "Notices techniques et notes de calcul spécifiques aux matériels équivalents proposés", "Note technique sur les matériels",
     "Notice d’entretien", "Notice de sécurité incendie", "Notice sur les matériaux biosourcés", "Note sur le délai", "Note de sujétions chiffrées",
     "Fiches techniques des matériaux", "Références de travaux", "Plan de prévention et de sécurité", "Extrait Kbis", "Certificat environnemental",
     "Attestation sur les moyens humains", "Liste du matériel"])

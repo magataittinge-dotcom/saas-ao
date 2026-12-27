@@ -272,7 +272,8 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     deplacee = additifs.source(infos, "visite_site.date")
     sans = () if deplacee else visite.sans_visite_au_reglement(docs, jour)
     dits = (parse_french_date(visite_date or ""), next((j for j, *_ in visite.jours(details, jour)), None), parse_french_date(details))
-    jour_dit = next((j for j in dits if j and not any(a <= j <= b for a, b in (*sans, *visite.sans_visite(details, jour)))), None)
+    fermes = set() if deplacee else visite.jours_fermes(details, docs, jour)
+    jour_dit = next((j for j in dits if j and j not in fermes and not any(a <= j <= b for a, b in (*sans, *visite.sans_visite(details, jour)))), None)
     lue, jour_lu, source, au_reglement = visite.du_dossier(docs, jour, jour_dit)
     lue = lue or visite.lire(details)
     jour_dit = jour_lu or jour_dit

@@ -261,6 +261,12 @@ def test_une_periode_a_cheval_sur_deux_annees():
     ("ATTENTION : / Les candidats sont informés qu'il ne sera pas effectué de visites des lieux du mercredi 10/02/2027 inclus au dimanche / 14/02/2027 inclus.",
      "10/02-14/02"),
     ("Les visites sont suspendues du 28 décembre 2026 au 3 janvier 2027.", "28/12-03/01"),
+    # le site ferme le soir et rouvre le matin
+    ("Visites sur rendez-vous. / NOTA : le site est fermé du 18/12/2026 au soir jusqu’au 04/01/2027", "19/12-04/01"),
+    ("Visites sur rendez-vous. / NOTA : le site est fermé du 18/12/2026 au soir jusqu’au 04/01/2027 / 7 - Questions / Les services sont fermés du 18/12/2026 "
+     "au soir jusqu’au 04/01/2027 au / matin.", "19/12-03/01"),
+    ("Aucune visite ne pourra être effectuée après le 12 février 2027.", ""),
+    ("Aucune visite du 9 février 2027 au soir au 10 février 2027 au matin.", ""),
     ("Il n'y aura pas de visite le dimanche 14 février 2027.", "14/02-14/02"),
     ("Les visites n'auront pas lieu les 9 et 11 février 2027.", "09/02-09/02 11/02-11/02"),
     ("Visites possibles tous les jours, sauf le vendredi 12 février 2027.", "12/02-12/02"),
@@ -419,6 +425,19 @@ def test_un_jour_sans_visite_n_est_jamais_montre_comme_le_sien(dite, jour):
     """Vu sur un vrai règlement : la période de fermeture de l'université sortait comme « jours proposés », et la visite obligatoire tombait dedans."""
     infos = {"date_limite_reponse": "2027-03-15", "visite_site": dite and {"obligatoire": True, **dite}}
     assert build_critical_fields(infos, [], [FERMETURE])["visite_site"]["value"] == {"statut": "obligatoire", "date": jour, "sans": SANS}
+
+
+@pytest.mark.parametrize("dite, jour", [
+    ({"details": "Sur rendez-vous. Site fermé du 09/02/2027 au soir jusqu'au 15/02/2027."}, None), ({"date": "2027-02-09"}, None),
+    ({"date": "2027-02-15"}, None), ({"date": "2027-02-16"}, "2027-02-16")])
+def test_le_soir_de_la_fermeture_n_est_pas_un_rendez_vous(dite, jour):
+    """Sinon l'écran dit la visite passée, quand elle reste à prendre."""
+    texte = "Une visite sur site est obligatoire, sur rendez-vous\nNOTA : le site est fermé du 09/02/2027 au soir jusqu’au 15/02/2027 au matin"
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, **dite}}
+    valeur = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", texte)])["visite_site"]["value"]
+    assert (valeur["date"], valeur["sans"]) == (jour, [["2027-02-10", "2027-02-14"]])
+    propose = _piece("RC.pdf", "rc", "Visite obligatoire le 9 février 2027 à 10 h. Site fermé du 09/02/2027 au soir jusqu’au 15/02/2027.")
+    assert build_critical_fields(infos, [], [propose])["visite_site"]["value"]["date"] == ("2027-02-09" if dite.get("date") != "2027-02-16" else "2027-02-16")
 
 
 def test_ce_que_l_ia_dit_des_jours_sans_visite_se_comprend_aussi_sans_le_reglement():

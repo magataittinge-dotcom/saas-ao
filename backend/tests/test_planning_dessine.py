@@ -3,7 +3,7 @@
 Trois formes vues dans de vrais dossiers, réécrites ici : les lots dans une colonne à gauche, un lot par ligne, le numéro du lot en tête de
 chaque tâche sur des lignes grisées une fois sur deux."""
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import openpyxl
@@ -254,6 +254,75 @@ def test_semaine_en_toutes_lettres_un_onglet_cache_et_deux_onglets(classeur):
     assert classeur([entete, *lignes], coloriees, onglets=2) is None
 
 
+# ─── Une colonne par jour ────────────────────────────────────────────────────
+
+JAUNE_XL, VERT_XL, ROUGE_XL = "FFFFFF00", "FF92D050", "FFFF0000"
+
+
+def calendrier(lundis, noms, lettres="LMMJV", semaines=None, sans_quantieme=(), annee="27", vide_apres=()):
+    """Les lignes d'un planning au jour : mois, « Semaine 26 », « L M M J V », quantièmes, puis un nom par ligne. `vide_apres` : les semaines
+    suivies d'une colonne vide."""
+    mois, numeros, jours, quantiemes = [None], [None], [None], [None]
+    for k, lundi in enumerate(map(date.fromisoformat, lundis)):
+        mois += [f"{'Mars Avril Mai Juin Juillet'.split()[lundi.month - 3]} {annee}".strip(), *[None] * (len(lettres) - 1)]
+        numeros += [f"Semaine {(semaines or {}).get(k, lundi.isocalendar()[1]):02}", *[None] * (len(lettres) - 1)]
+        jours += list(lettres)
+        quantiemes += [None if k in sans_quantieme else (lundi + timedelta(days=j)).day for j in range(len(lettres))]
+        if k in vide_apres:
+            for ligne in (mois, numeros, jours, quantiemes):
+                ligne.append(None)
+    return [mois, numeros, jours, quantiemes, *([nom] for nom in noms)]
+
+
+LUNDIS = ["2027-05-31", "2027-06-07", "2027-06-14", "2027-06-21", "2027-06-28", "2027-07-05"]
+NOMS = ["OS de démarrage", "Lot 1 / Mobilier", "Amphi A", "Amphi B", "Lot 2 / Peinture", "Lot 3 / Sols", "Réception"]
+# Lignes 5 à 11 ; colonne 2 = lundi 31 mai. En jaune, sur toute la hauteur : pas d'intervention possible. Le nom a la couleur de sa barre.
+COLORIEES = {**{(n, 17, 19): JAUNE_XL for n in range(5, 12)}, **{(n, 30, 30): ROUGE_XL for n in range(5, 12)},
+             (7, 2, 6): BLEU_XL, (8, 7, 16): BLEU_XL, (9, 1, 1): VERT_XL, (9, 25, 29): VERT_XL, (10, 26, 27): BLEU_XL, (11, 1, 1): ROUGE_XL}
+
+
+def _dates(grille):
+    return grille and [(t["groupe"], t["nom"], grille["jours"][t["debut"]], grille["jours"][t["fin"]]) for t in grille["taches"]]
+
+
+def test_un_planning_au_jour_dit_les_jours_du_lot(classeur):
+    grille = classeur(calendrier(LUNDIS, NOMS), COLORIEES)
+    assert _dates(grille) == [
+        ("Lot 1 / Mobilier", "Amphi A", "2027-05-31", "2027-06-04"), ("Lot 1 / Mobilier", "Amphi B", "2027-06-07", "2027-06-18"),
+        ("", "Lot 2 / Peinture", "2027-07-01", "2027-07-07"), ("", "Lot 3 / Sols", "2027-07-02", "2027-07-05"), ("Lot 3 / Sols", "Réception", "2027-07-08", "2027-07-08")]
+    lu, phases = _phases(grille, "lot2", ("lot1", "lot2", "lot3"))
+    assert (lu["debut"], lu["fin"], lu["semaines"], lu["du_lot"], lu["numeros"], phases) == (
+        "2027-07-01", "2027-07-07", 1, True, None, [("Lot 2 / Peinture", 1, 2)])
+
+
+def test_une_semaine_sautee_mal_numerotee_ou_sans_quantieme(classeur):
+    """Vu sur un vrai planning : deux mois séparés par une colonne vide, une semaine au mauvais numéro, des semaines sans leurs jours."""
+    sautee = ["2027-03-15", *LUNDIS[1:]]
+    grille = classeur(calendrier(sautee, NOMS[1:5], semaines={0: 17}, sans_quantieme=(0, 3), vide_apres=(0,)), {(5 + k, 2, a): BLEU_XL for k, a in ((1, 12), (2, 25), (3, 20))})
+    assert [d[2:] for d in _dates(grille)] == [("2027-06-07", "2027-06-11"), ("2027-06-07", "2027-06-30"), ("2027-06-07", "2027-06-23")]
+    assert grille["jours"][:7] == [None] * 6 + ["2027-06-07"]
+    au_bord = classeur(calendrier(LUNDIS, NOMS[1:5], sans_quantieme=(0, 5)), {(5 + k, 2, 31): BLEU_XL for k in range(3)})
+    assert {d[2:] for d in _dates(au_bord)} == {("2027-05-31", "2027-07-09")}               # elles se suivent : leurs numéros suffisent
+
+
+@pytest.mark.parametrize("options", [
+    {"annee": ""}, {"annee": "28"}, {"semaines": {0: 30, 1: 31, 2: 32}}, {"sans_quantieme": range(6)}, {"lettres": "ABCDE"},
+], ids=["sans année", "une autre année", "des numéros démentis", "sans quantième", "pas des jours"])
+def test_des_jours_que_rien_ne_confirme_ne_se_datent_pas(classeur, options):
+    assert classeur(calendrier(LUNDIS, NOMS, **options), COLORIEES) is None
+
+
+def test_sept_jours_par_semaine_et_le_meme_dessin_en_pdf(lire, classeur):
+    sept = calendrier(LUNDIS, ["Lot 1 Gros œuvre", "Lot 2 Peinture"], lettres="LMMJVSD")
+    assert [d[2:] for d in _dates(classeur(sept, {(5, 2, 14): BLEU_XL, (6, 37, 40): VERT_XL}))] == [("2027-05-31", "2027-06-12"), ("2027-07-05", "2027-07-08")]
+    pas, haut = 12, 60
+    textes = [(str(v), (300 if x else 20) + (x - 1) * pas * (x > 0) + 2, haut + 14 * y) for y, ligne in enumerate(sept) for x, v in enumerate(ligne) if v is not None]
+    bas = [haut + 14 * y + 4 for y in range(3, 6)]
+    traits = [(20, y - 0.5, 300 + 42 * pas, y + 0.5) for y in bas]
+    cases = [(300 + de * pas, y + 1, 300 + a * pas, y + 13, couleur) for y, de, a, couleur in ((bas[0], 0, 13, BLEU), (bas[1], 35, 39, ROUGE))]
+    assert _dates(lire(textes, cases, traits)) == [("", "Lot 1 Gros œuvre", "2027-05-31", "2027-06-12"), ("", "Lot 2 Peinture", "2027-07-05", "2027-07-08")]
+
+
 def test_un_tableur_abime_ou_demesure_ne_se_lit_pas(classeur, tmp_path):
     (abime := tmp_path / "abime.xlsx").write_bytes(b"PK rien")
     assert planning_tableur.lire_fichier(str(abime)) is None
@@ -324,7 +393,7 @@ def test_aucune_connexion_n_est_tenue_pendant_la_lecture(client, db_session, tes
     assert _lu(client, pid)["semaines"] == 4 and tenues == [0]
 
 
-def test_la_redaction_recoit_les_semaines_et_non_les_etiquettes(tmp_path, deposes):
+def test_la_redaction_recoit_les_semaines_et_non_les_etiquettes(tmp_path, deposes, monkeypatch):
     from services.ai.memoire_dossier import texte_du_dossier
 
     def piece(nom, octets, texte="S5 S6 Terrassements Réseaux", type_="planning"):
@@ -344,6 +413,9 @@ def test_la_redaction_recoit_les_semaines_et_non_les_etiquettes(tmp_path, depose
     assert "Terrassements 01/03/27 12/03/27" in dit(piece("Daté.pdf", dessin, "Terrassements 01/03/27 12/03/27 " * 9))        # il les écrit lui-même
     assert "S5 S6" in dit(piece("Plan.pdf", dessin, "S5 S6 " * 90, "plan"))
     assert "PIÈCES DU DOSSIER QUE TU N'AS PAS" in dit(piece("Image.pdf", pdf_texte(["Lot 1"])))
+    monkeypatch.setattr(planning_acheteur, "cases_coloriees", lambda _p: {
+        "jours": ["2027-07-01", None, "2027-07-05"], "semaines": [], "lundi": None, "taches": [{"nom": "Peinture", "groupe": "Lot 2", "debut": 0, "fin": 2}]})
+    assert "une colonne par jour :\n- Lot 2, Peinture : du 01/07/2027 au 05/07/2027" in dit(piece("Au jour.pdf", dessin))
 
 
 def test_un_planning_sans_fichier_ou_sans_grille_se_dit_a_ouvrir(client, db_session, test_org, deposes):

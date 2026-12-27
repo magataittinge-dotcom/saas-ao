@@ -28,7 +28,7 @@ from services.parties_annoncees import MAX_EXTRAIT, libelle
 from services.plan_memoire import (
     MAX_CHAPITRES, MAX_TITRE, NOTE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, valider,
 )
-from services.sujets_memoire import Sujet, sujets
+from services.sujets_memoire import Sujet, dans_le_temps, sujets
 
 _MIN_RUBRIQUES = 3                          # une liste plus courte ne fait pas un plan ; deux suffisent à un cadre joint
 _MAX_SOUS, _MAX_SOUS_A_PUCES = 15, 8        # au-delà, les sous-rubriques restent dans la demande du chapitre
@@ -48,6 +48,12 @@ _ENTREE = re.compile(
     r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)")
 _COUPE = re.compile(r"\s*[,(;]|\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris|ainsi\sque)\s")
 _INCISE = re.compile(r"\s(?:et|ou),")         # « … et, le cas échéant, … »
+# « la composition et la provenance des matériaux » : l'article du premier nom tombe, celui des suivants aussi.
+_LE = r"(?:l'|(?:les?|la|une?|des)\s)"
+_EN_CHAINE = re.compile(rf"\w+(?:\s\w+)?(?:(?:,|\set|\sainsi\sque)\s{_LE}\w+\b)+")
+_APRES_LE_LIEN = re.compile(rf"(?<=\s){_LE}")
+_PRECISION = re.compile(r"(?<=.{12})\s*\([^()]*\)[\s.;,]*$")   # « … (indiquer la durée de disponibilité des pièces de rechange) » : dit à la rédaction
+_POSSESSIF = {"à ses ": "aux ", "de ses ": "des "}           # « la réponse à ses contraintes » : à lui seul, un titre ne dit pas de qui
 _TITRE_LONG = 80
 
 
@@ -60,6 +66,11 @@ def titre_court(libelle: str, exact: bool = False) -> str:
         for motif in (_CANDIDAT, _ENTREE, _ARTICLE):
             if m := motif.match(fond(titre)):
                 titre = titre[m.end():]
+        if chaine := _EN_CHAINE.match(fond(titre)):
+            for m in reversed(list(_APRES_LE_LIEN.finditer(chaine.group(0)))):
+                titre = titre[:m.start()] + titre[m.end():]
+        titre = _PRECISION.sub("", titre)
+        titre = re.sub(r"\b(?:à|de) ses (?=\w)", lambda dit: _POSSESSIF[dit.group(0)], titre)
     if titre.endswith("…") or not exact and len(titre) > _TITRE_LONG:
         plie = fond(titre)
         incise = _INCISE.search(plie, 25)
@@ -282,7 +293,8 @@ class _Rangement:
                 if not placees & {s.principale, *s.jumelles}:
                     self._garder((s.principale, *s.jumelles), racines, d["id"], titre if len(dits) == 1 else None)
             titres = [_racines_precises(t) for t in {x for p in self.plan() for x in (p["titre"], p["chapitre"]["titre"])}]
-            deja_dite = any(2 * len(racines & t) >= len(racines) for t in titres)
+            # « Durabilité des équipements » ne dit pas leur réparabilité
+            deja_dite = any(racines <= t if dans_le_temps(d["libelle"]) else 2 * len(racines & t) >= len(racines) for t in titres)
             if not dits and not deja_dite and len(placees) + len(self.libres) < _MAX_PROPOSEES:
                 self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + "."), titre, d["id"])
 

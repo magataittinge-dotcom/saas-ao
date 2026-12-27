@@ -10,6 +10,7 @@ from typing import Iterable, Optional
 
 from models.project import TYPE_DPGF
 from schemas.compliance import MontantOffre
+from services import montant_en_lettres
 
 ACTE = "acte_engagement_template"
 _ESTIMATIF = "dqe_template"
@@ -21,11 +22,13 @@ _ADDITIONNES_MAX = 24           # au-delà, une somme tomberait juste par hasard
 
 
 def lire(texte: Optional[str], trame: str = "") -> Optional[dict]:
-    """Ce qu'il faut garder d'un acte d'engagement rempli : ses nombres, moins ceux que l'acheteur y avait imprimés."""
+    """Ce qu'il faut garder d'un acte d'engagement rempli : ses nombres, moins ceux que l'acheteur y avait imprimés, et les montants en
+    lettres qu'aucun nombre ne redit."""
     if not texte or not texte.strip():
         return None
-    imprimes = set(_nombres(trame))
-    return {"nombres": [n for n in _nombres(texte) if n not in imprimes][:_NOMBRES_MAX], "demande": bool(_DEMANDE.search(re.sub(r"[^\S\n]+", " ", texte)))}
+    imprimes, nombres = set(_nombres(trame)), _nombres(texte)
+    return {"nombres": [n for n in nombres if n not in imprimes][:_NOMBRES_MAX], "demande": bool(_DEMANDE.search(re.sub(r"[^\S\n]+", " ", texte))),
+            "lettres": montant_en_lettres.sans_chiffres(texte, trame, nombres)}
 
 
 def _nombres(texte: str) -> list[float]:
@@ -48,7 +51,8 @@ def _comparer(lus: dict, tableaux: list[tuple[str, str, float]]) -> Optional[Mon
     if not tableaux:
         return None
     total = round(sum(t[2] for t in tableaux), 2)
-    ecrit = _ecrit(total, lus["nombres"]) or all(_ecrit(t[2], lus["nombres"]) for t in tableaux)
+    nombres = [*lus["nombres"], *lus.get("lettres", ())]
+    ecrit = _ecrit(total, nombres) or all(_ecrit(t[2], nombres) for t in tableaux)
     if not ecrit and not (lus["demande"] and any(type_ == TYPE_DPGF for type_, _nom, _total in tableaux)):
         return None                                                          # le total d'un estimatif ne se reporte pas toujours
     return MontantOffre(total_ht=total, tableaux=[nom for _type, nom, _total in tableaux], ecrit=ecrit)

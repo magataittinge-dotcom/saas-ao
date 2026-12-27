@@ -26,3 +26,10 @@ test('il n’y est pas : à vérifier, sans bloquer la pièce', () => {
 test('une pièce écartée n’en dit rien', () => {
   assert.doesNotMatch(ligne({ total_ht: 1, tableaux: ['DPGF.xlsx'], ecrit: false }, { status: 'non_applicable' }), /Total du tableau/)
 })
+
+test('un montant en toutes lettres que les chiffres ne redisent pas se signale, sans bloquer', () => {
+  const html = ecran(<LigneARemplir item={{ ...AE, montants_en_lettres: [5490] }} />)
+  assert.match(html, /En toutes lettres, ce formulaire dit 5\s490,00\s€\. Aucun montant en chiffres n’y est égal\s: vérifiez que les deux se répondent\./)
+  assert.doesNotMatch(html, /À relire|Je l’ai relu/)
+  assert.doesNotMatch(ecran(<LigneARemplir item={{ ...AE, montants_en_lettres: [5490], status: 'non_applicable' }} />), /En toutes lettres/)
+})

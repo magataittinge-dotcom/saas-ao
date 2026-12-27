@@ -126,8 +126,8 @@ def _regime_du_prix(prix: prix_du_marche.Prix, un_an: bool) -> tuple[str, str]:
     return "Prix fermes", "Le montant signé ne suit pas l'évolution des coûts pendant le chantier."
 
 
-def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
-    """Tableau « Trésorerie du marché » — uniquement les faits présents."""
+def build_tresorerie(infos_marche: Optional[dict], docs: List, lot: Optional[str] = None) -> List[dict]:
+    """Tableau « Trésorerie du marché » — uniquement les faits présents. `lot` : le lot ouvert, « lot2 »."""
     infos = infos_marche or {}
     paiement = infos.get("conditions_paiement") or {}
     contrat = _phrases(docs, "ccap", "rc", TYPE_AE)
@@ -201,7 +201,7 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List) -> List[dict]:
         ))
 
     # ── Révision de prix ──────────────────────────────────────────────────────
-    prix = prix_du_marche.du_dossier(docs)
+    prix = prix_du_marche.du_dossier(docs, lot or "")
     if prix:
         lignes.append(_ligne("revision_prix", "Révision de prix", *_dire_le_prix(prix, contrat), prix.source, formule=prix.formule))
 

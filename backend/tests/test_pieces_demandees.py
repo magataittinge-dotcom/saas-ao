@@ -70,6 +70,12 @@ def test_la_piece_se_lit_quelle_que_soit_sa_forme(rendu, attendu):
     ("Plan de circulation", "memoire_technique"),
     ("Note sur les plans de repérage", "memoire_technique"),
     ("Programme d'exécution", "memoire_technique"),
+    # ce que le fabricant donne, et le mémoire que le règlement demande à côté du premier
+    ("Fiches techniques des matériaux et matériels", "autre"), ("Documentation technique des produits proposés", "autre"),
+    ("Les notices techniques des équipements", "autre"), ("Avis techniques des procédés", "autre"),
+    ("Mémoire environnemental", "autre"), ("Mémoire sur le développement durable", "autre"), ("Mémoire relatif à la sécurité du chantier", "autre"),
+    ("Notice technique", "memoire_technique"), ("Note sur les fiches techniques retenues", "memoire_technique"),
+    ("Mémoire technique et environnemental", "memoire_technique"), ("Mémoire justificatif", "memoire_technique"), ("Mémoire de l'offre", "memoire_technique"),
     ("", "memoire_technique"),
 ])
 def test_un_dessin_a_joindre_au_memoire_est_une_piece_a_fournir(nom, code):

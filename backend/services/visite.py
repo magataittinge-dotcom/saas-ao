@@ -9,7 +9,7 @@ Un cahier des clauses qui l'exige avant l'offre l'emporte sur un règlement qui 
 déplacement, la manquer peut coûter le marché. Le désaccord des deux pièces est rendu avec le reste (`Dossier.reglement`)."""
 import re
 from collections.abc import Collection, Iterator
-from datetime import date
+from datetime import date, timedelta
 from itertools import islice
 from typing import NamedTuple, Optional
 
@@ -74,14 +74,16 @@ _PAS_DE_VISITE = re.compile(
     r"\b(?:aucune\s+(?:\w+\s+){0,2}|pas\s+(?:(?!visit)\w+\s+){0,3}(?:de\s+|d.\s?))visites?\b"
     r"|\bvisites?\b[^.;:,]{0,40}\b(?:(?:ne\s|n.)\w+\s(?:pas|plus)\s(?:lieu|etre|assur|organis|effectu|realis|possib|programm)|suspendu|interrompu|impossible)")
 _SAUF_CE_JOUR = re.compile(r"\b(?:sauf|exception|hormis|fermeture|fermee?s?|conges?)\b")
+_FERMETURE = re.compile(r"\b(?:ferme(?:e|s|es|ture)?|conges?)\b")                      # « NOTA : le site est fermé du… », sous la visite
 _SEULS_JOURS = re.compile(r"\b(?:sauf|exception|hormis|hors|dehors|autres?|que)\b")
 _FIN_DE_PHRASE = re.compile(r"(?<!\bm)(?<!\bmme)[.!?;](?=\s)")
 _TITRE = re.compile(r"\n\s{0,20}(?:(?i:article)\s+\d|\d{1,2}(?:\.\d{1,2})+(?!\d)|\d{1,2}\s?[.)–-]\s{0,3}[A-Z])")
 # « Du lundi 1er au vendredi 12 février », « les 9 et 11 février » : ce qui précède le dernier jour écrit, quand il porte seul le mois.
 _SEMAINE = r"(?:(?:\w+di|dimanche)\s+)?"
 _JOUR_SEUL = (rf"{_SEMAINE}(\d\d?)(?:\s?er)?(?!\d)(?:\s+({'|'.join(_MONTHS_FR)})(?:\s+\d{{4}})?|\s?[/.-]\s?(\d\d?)(?:\s?[/.-]\s?\d{{2,4}})?)?"
-              r"(?:\s+\(?inclus\)?)?")
+              r"(?:\s+\(?inclus\)?|\s+(au\s+soir)|\s+au\s+matin)?")
 _DEPUIS = re.compile(rf"\b(?:du|entre\s+le|a\s+partir\s+du|depuis\s+le)\s+{_JOUR_SEUL}\s+(?:au|et\s+le|jusqu.au)\s+{_SEMAINE}$")
+_A_COMPTER_DE = re.compile(rf"\b(?:apres|depuis|a\s+partir\s+d|a\s+compter\s+d)(?:\s+l)?[eu]\s+{_SEMAINE}$")          # « aucune visite après le 15 » : le 15 reste possible
 _ET_LES = re.compile(rf"(?<![\d./])((?:{_SEMAINE}\d\d?(?:\s?er)?\s*(?:,|/|\bet\b|\bou\b)\s*(?:(?:et|ou)\s+)?(?:les?\s+)?)+){_SEMAINE}$")
 _AU_PLUS_TARD = re.compile(r"\b(?:avant|plus\s+tard|jusqu.au|limite|a\s+partir\s+du|a\s+compter\s+du)\b[^.;:]{0,20}$")     # une limite n'est pas un rendez-vous
 _LIGNE_DE_JOUR = re.compile(rf"[^\S\n]*\n\s*(?:(?:[>•·▪➢*–-]|o(?=\s))\s*)?(?:(?:et|ou)\s+)?(?:les?\s+)?{_SEMAINE}")      # « > Le mardi », avant « 19 janvier »
@@ -155,12 +157,22 @@ def jours(texte: str, remise: Optional[date] = None) -> Iterator[tuple[date, int
 
 def sans_visite(texte: str, remise: Optional[date] = None) -> tuple[tuple[date, date], ...]:
     """Les jours où ce texte dit qu'aucune visite n'aura lieu, chacun par son premier et son dernier : « du 23/12 inclus au 3/01 inclus »."""
-    lus: set[tuple[date, date]] = set()
-    for jour, _, _, devant, sans in _jours_ecrits(texte, remise):
-        if sans:
-            debut = _depuis(devant, jour)
-            lus |= {(debut, jour)} if debut else {(j, j) for j in _ecrits_ensemble(devant, jour)}
-    return tuple(sorted((a, b) for a, b in lus if not any(c <= a and b <= d and (a, b) != (c, d) for c, d in lus)))
+    lus: dict[tuple[date, date], tuple[date, date]] = {}
+    for jour, place, fin, devant, sans in _jours_ecrits(texte, remise):
+        if sans and (debut := _depuis(devant, jour)):
+            # « fermé du 18 au soir jusqu'au 4 au matin » : du 19 au 3. Le règlement ne précise le matin qu'une fois sur deux.
+            rouvre = re.search(re.escape(texte[place:fin]) + r"\s+au\s+matin\b", texte)
+            lus[debut, jour] = (debut + timedelta(days=bool(_DEPUIS.search(devant)[4])), jour - timedelta(days=bool(rouvre)))
+        elif sans and not _A_COMPTER_DE.search(devant):
+            lus |= {(j, j): (j, j) for j in _ecrits_ensemble(devant, jour)}
+    return tuple(sorted(dits for (a, b), dits in lus.items() if dits[0] <= dits[1] and not any(c <= a and b <= d and (a, b) != (c, d) for c, d in lus)))
+
+
+def jours_fermes(details: str, pieces: Collection, remise: Optional[date] = None) -> set[date]:
+    """Les jours que l'analyse ou le règlement n'écrivent que pour dire une fermeture : « fermé du 18/12 au soir » ne propose pas le 18."""
+    textes = (f"Visite : {details}", *(p.extracted_text or "" for p in pieces if p.type in types_portant("rc")))
+    ecrits = {(jour, sans) for texte in textes for jour, _, _, _, sans in _jours_ecrits(texte, remise)}
+    return {jour for jour, sans in ecrits if sans and (jour, False) not in ecrits}
 
 
 def sans_visite_au_reglement(pieces: Collection, remise: Optional[date] = None) -> tuple[tuple[date, date], ...]:
@@ -231,7 +243,7 @@ def _jours_ecrits(texte: str, remise: Optional[date]) -> Iterator[tuple[date, in
             if liste and phrase == liste[0] and _LIGNE_DE_JOUR.fullmatch(devant) and not _AUTRE_JOUR.search(suite, m.end(), suivante):
                 devant, dite = liste[1:]                    # « > Le jeudi 14 à 14 h. > Le mardi 19 à 14 h » : le point ne finit pas la liste
             jour = jour_avant(suite, m, remise)
-            if jour and (remise is None or jour < remise) and _SON_JOUR.search(devant) and not _AUTRE_JOUR.search(devant):
+            if jour and (remise is None or jour < remise) and (_SON_JOUR.search(devant) or _FERMETURE.search(devant)) and not _AUTRE_JOUR.search(devant):
                 yield jour, v.debut + m.start(), v.debut + m.end(), devant, _sans(dite)
                 liste = (suivante, devant, dite)
 

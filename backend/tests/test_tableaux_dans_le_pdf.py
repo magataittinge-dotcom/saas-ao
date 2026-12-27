@@ -46,12 +46,14 @@ def _fiche_d_une_reference(doc, noms):
 
 
 @pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
-@pytest.mark.parametrize("ecrire, hauteur", [(_memoire, 36), (_memoire_haut, 88), (_references, 38), (_fiche, 44), (_fiche_d_une_reference, 44)])
-def test_aucune_rangee_perdue_ni_coupee_au_bas_d_une_page(ecrire, hauteur):
+@pytest.mark.parametrize("ecrire, hauteur, rangees", [
+    (_memoire, 54, 4), (_memoire, 54, 5), (_memoire, 54, 3), (_memoire, 36, 2), (_memoire, 36, 1), (_memoire_haut, 126, 4), (_memoire_haut, 126, 3),
+    (_references, 57, 4), (_fiche, 78, 4), (_fiche, 78, 2), (_fiche_d_une_reference, 44, 4)])
+def test_aucune_rangee_perdue_ni_coupee_au_bas_d_une_page(ecrire, hauteur, rangees):
     doc = docx_exporter._setup_doc("Entreprise", "Essai")
     reste = docx_exporter.HAUTEUR_UTILE_CM * 72 / 2.54 - 19.45                 # ce que laisse, sur sa page, la ligne « cas n »
     positions = [round(reste - hauteur - 2 + 0.4 * k, 2) for k in range(int(hauteur / 0.4) + 6)]
-    noms = [[f"r{k}x{i}" for i in range(4)] for k in range(len(positions))]
+    noms = [[f"r{k}x{i}" for i in range(rangees)] for k in range(len(positions))]
     for k, position in enumerate(positions):
         doc.add_paragraph(f"cas {k}").paragraph_format.page_break_before = True
         vide = doc.add_paragraph()
@@ -64,6 +66,8 @@ def test_aucune_rangee_perdue_ni_coupee_au_bas_d_une_page(ecrire, hauteur):
     pages = [Counter(re.findall(r"r\d+x\d+", page)) for page in lire_pages(convertir_en_pdf(octets.getvalue(), ".docx"))]
     assert len(ecrits) >= len(positions) and sum(pages, Counter()) == ecrits, "rangées perdues"
     assert not [page for page in pages if set(page.values()) - {2}], "rangée coupée entre deux pages"       # son nom y est au début et à la fin
+    restent = [Counter(nom.split("x")[0] for nom in page) for page in pages]
+    assert not [page for page in restent if 1 in page.values()] or rangees == 1 or ecrire is _fiche_d_une_reference, "rangée seule sur une page"
 
 
 def test_sous_une_seule_reference_le_total_garde_son_trait():

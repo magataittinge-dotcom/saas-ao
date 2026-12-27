@@ -440,6 +440,8 @@ export interface ChecklistItem {
   /** Le tableau de prix déposé sur la ligne : ses lignes, son total, ce qui est à relire. */
   tableau?: TableauDePrix | null
   montant_offre?: MontantOffre | null
+  /** Dans l'acte d'engagement déposé, les montants en toutes lettres qu'aucun nombre n'y redit. */
+  montants_en_lettres?: number[]
   /** Sur la ligne d'un tableau de prix : le format que l'acheteur demande, d'où il se lit, et ce qui reste à joindre. */
   format_demande?: FormatDemande | null
   /** Le cadre de réponse en tableur que Synorix remplit de renvois au mémoire : combien de questions, et celles qui restent. */
