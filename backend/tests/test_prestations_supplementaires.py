@@ -48,6 +48,16 @@ def test_un_tableau_dit_le_lot_en_tete_de_ligne_ou_seul_dans_sa_colonne():
                                  ("lot4", "PSE 6", "Mise en conformité du garde-corps"), ("lot5", "PSE 2", "Rideaux de séparation")]
 
 
+def test_un_code_qui_porte_le_lot_reste_entier():
+    texte = ("4.2 Prestations supplémentaires éventuelles (PSE)\nLa réponse aux PSE est obligatoire pour chaque candidat.\n"
+             "Les PSE sont réparties comme suit :\n Lot      Référence    Désignation de la PSE\n 01       PSE 01-1     Peinture de sol des ateliers\n"
+             " 10       PSE 10-1     Enrobés poreux sur les places\n 10       PSE 10-2     Haies et massifs arbustifs\n 10       PSE n° 10.3   Arbres de haute tige\n\n"
+             "Chaque PSE est chiffrée à part.\n5. DELAIS\n")
+    assert _lues(texte) == [("lot1", "PSE 01-1", "Peinture de sol des ateliers"), ("lot10", "PSE 10-1", "Enrobés poreux sur les places"),
+                            ("lot10", "PSE 10-2", "Haies et massifs arbustifs"), ("lot10", "PSE 10.3", "Arbres de haute tige")]
+    assert _lues("Le candidat doit répondre à la PSE 02 : un portail, et à la PSE du 12.10.2026.") == [(None, "PSE 2", "Un portail, et à la PSE du 12.10.2026")]
+
+
 def test_le_lot_ecrit_apres_le_code_est_le_sien():
     assert _lues("5. PRESTATIONS SUPPLEMENTAIRES\nLa consultation comporte une prestation supplémentaire éventuelle obligatoire (PSE) ci-dessous :\n"
                  "PSE 1 : Lot n° 2 : Faux-plafonds et isolation\n6. DELAIS\n") == [("lot2", "PSE 1", "Faux-plafonds et isolation")]
