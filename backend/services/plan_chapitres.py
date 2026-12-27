@@ -46,7 +46,8 @@ _ENTREE = re.compile(
     r"(?:(?:une?|des|les|la)\s)?(?:notes?|indications?|precisions?|informations?|renseignements?|explications?|elements?)\s"
     r"(?:\w+\s){0,2}?(?:concernant|indiquant|precisant|decrivant|presentant|detaillant|expliquant|relati(?:f|ve)s?\s(?:a|aux?)|sur|"
     r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)")
-_COUPE = re.compile(r"\s*[,(;]|\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris|ainsi\sque)\s")
+_COUPE = re.compile(r"\s*[,(;]|\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris|ainsi\sque)\s"
+                    r"|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s")
 _INCISE = re.compile(r"\s(?:et|ou),")         # « … et, le cas échéant, … »
 # « la composition et la provenance des matériaux » : l'article du premier nom tombe, celui des suivants aussi.
 _LE = r"(?:l'|(?:les?|la|une?|des)\s)"

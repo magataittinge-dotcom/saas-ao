@@ -126,6 +126,8 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("L'organigramme du chantier", "Organigramme du chantier"),
     ("Des indications concernant la provenance des principales fournitures et, éventuellement, les coordonnées des fabricants",
      "Provenance des principales fournitures"),
+    ("La documentation comprenant éventuellement des photos et description des fournitures que le fournisseur se propose de…",
+     "Documentation comprenant éventuellement des photos et description des fournitures"),
     ("Une note indiquant les principales mesures prévues pour la sécurité", "Principales mesures prévues pour la sécurité"),
     ("La présentation d'une liste de chantiers comparables", "Liste de chantiers comparables"),
     ("La présentation des équipes", "Présentation des équipes"),
