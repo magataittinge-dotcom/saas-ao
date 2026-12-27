@@ -213,7 +213,7 @@ class MemoireGenerator:
 
         # ── 1. L'entreprise, et ses références : celles du métier du lot d'abord, sans écarter les autres ──
         profil = entreprise_dite(organization, memoire_config, raison_sociale, qualifications=qualifications,
-                                 corrections=profile_overrides, materiel_ecarte=materiel_ecarte, jour=aujourdhui())
+                                 corrections=profile_overrides, materiel_ecarte=materiel_ecarte, lot=selected_lot_name, jour=aujourdhui())
         chantiers = [reference_dite(r) for r, _du_metier in corps_metier.classer(references, selected_lot_name)[:35]]
 
         # ── 2. Le dossier de l'acheteur ───────────────────────────────────────

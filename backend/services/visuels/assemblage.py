@@ -63,9 +63,9 @@ def _dessine(visuel: Visuel) -> bool:
 
 def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, team_members=None,
                        references=None, profile_overrides: dict | None = None,
-                       content_json: dict | None = None, *, images: bool = True, debout: bool = False) -> list[Visuel]:
+                       content_json: dict | None = None, *, lot: str | None = None, images: bool = True, debout: bool = False) -> list[Visuel]:
     """``images=False`` : sans leurs PNG de repli, longs à calculer ; assez pour compter les pages (``pages_memoire``).
-    ``debout`` : le planning aussi, quelle que soit sa durée."""
+    ``debout`` : le planning aussi, quelle que soit sa durée. ``lot`` : le nom de celui du mémoire, qui écarte les engins d'un autre métier."""
     visuels: list[Visuel] = []
     gardees = {f"{section.partie}.{section.cle}" for chapitre in chapitres_du_memoire(content_json) for section in chapitre.sections}
 
@@ -99,7 +99,7 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
         _placer(moyens.construire_humains(equipe, variables.get("nb_ouvriers"), th), "moyens humains", visuels, gardees)
         corriges, ecartes = profile_overrides or {}, {MATERIEL: variables.get("materiel_ecarte") or ()}
         declares = [e for champ in (MATERIEL, VEHICULES)
-                    for e in (elements(None, corriges[champ]) if champ in corriges else du_profil(champ, cfg, ecartes=ecartes.get(champ, ())))]
+                    for e in (elements(None, corriges[champ]) if champ in corriges else du_profil(champ, cfg, ecartes=ecartes.get(champ, ()), lot=lot))]
         items = moyens.lignes_materiel(*declares, variables.get("materiel_specifique"))
         if (hote := _hote("moyens matériels", gardees)) and not moyens.en_tableau(items, _texte(content_json, hote)):
             _placer(moyens.construire_materiels(items, th), "moyens matériels", visuels, gardees)

@@ -41,6 +41,20 @@ def test_du_profil_prend_la_description_de_l_organisation_a_defaut():
     assert du_profil(VEHICULES, None) == []
 
 
+@pytest.mark.parametrize("texte, lot, dit", [
+    ("Pelle à chenilles 14 t, mini-pelle 3,5 t, nacelle ciseaux, plaque vibrante.", "Lot 02 — Fluide (2a CVC, 2b CFO-CFA)", ["Nacelle ciseaux"]),
+    ("Pelle à chenilles 14 t, mini-pelle 3,5 t, nacelle ciseaux, plaque vibrante.", "Lot 1 — VRD",
+     ["Pelle à chenilles 14 t, mini-pelle 3,5 t, nacelle ciseaux, plaque vibrante."]),
+    ("Deux camions 6x4, un fourgon et un porte-engins.\nCompacteur", "Peinture", ["Deux camions 6x4, un fourgon"]),
+    ("Sertisseuse et cintreuse, 3 pompes à vide.", "CVC", ["Sertisseuse et cintreuse, 3 pompes à vide."]),              # rien à ôter : ses mots
+    ("Engins (pelle, chargeuse) en location", "CVC", ["Engins (pelle, chargeuse) en location"]),                          # rien de coupé en deux
+    ("Pelle, 2 perforateurs, carotteuse", "CVC", ["2 perforateurs"]),                                                      # « Carotteuse » : décochée dans le plan
+    ("Pelle, 2 perforateurs, carotteuse", None, ["Pelle, 2 perforateurs, carotteuse"])])
+def test_le_memoire_d_un_lot_ne_nomme_pas_les_engins_d_un_autre_metier(texte, lot, dit):
+    """Vu sur un vrai dossier : une pelle, un compacteur et des blindages dessinés dans le mémoire d'un lot de climatisation."""
+    assert dits(elements(None, texte, ["Carotteuse"], lot)) == dit
+
+
 def test_corriger_le_texte_range_chaque_ligne_a_sa_place():
     """Le texte montré à l'étape « Rédiger », corrigé : une ligne laissée telle quelle reste dans la liste, le reste va dans la description."""
     liste = [ECHAFAUDAGE, BANCHES, NACELLE]

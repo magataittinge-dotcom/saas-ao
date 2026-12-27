@@ -8,12 +8,14 @@ import re
 from collections.abc import Collection, Iterable
 from typing import Any
 
+from services.corps_metier import engin_hors_metier
 from services.sans_accents import sans_accents
 
 MATERIEL, VEHICULES = "materiel", "vehicules"
 
 _PUCE = re.compile(r"^[\s\-–—*•·>]+")
 _NOMBRE_DEVANT = re.compile(r"^\d{1,4}\s*(?:[x×]\s*|\s)")
+_COUPURE = re.compile(r"\s*(?:;|(?<!\d),|,(?!\d)|\bet\b)\s*", re.I)
 
 
 def nom_de(ligne: Any) -> str:
@@ -50,16 +52,29 @@ def sans_les_ecartes(liste: Any, ecartes: Collection[str] = ()) -> list[dict]:
     return [ligne for ligne in (liste if isinstance(liste, list) else []) if (nom := nom_de(ligne)) and cle(nom) not in retires]
 
 
-def elements(liste: Any, texte: str | None, ecartes: Collection[str] = ()) -> list[dict | str]:
-    """Ce que l'entreprise déclare : les lignes de sa liste, telles quelles, puis celles de sa description."""
+def _sans_les_engins(ligne: str, ecartes: set[str], lot: str) -> str:
+    """« Pelle 14 t, nacelle, plaque vibrante. » pour un lot de chauffage : « Nacelle ». Une parenthèse coupée en deux, et rien ne change."""
+    morceaux = [m for m in _COUPURE.split(ligne.rstrip(" .")) if m]
+    gardes = [m for m in morceaux if cle(_NOMBRE_DEVANT.sub("", m)) not in ecartes and not engin_hors_metier(m, lot)]
+    if len(gardes) == len(morceaux) or any(m.count("(") != m.count(")") for m in morceaux):
+        return ligne
+    dit = ", ".join(gardes)
+    return dit[:1].upper() + dit[1:]
+
+
+def elements(liste: Any, texte: str | None, ecartes: Collection[str] = (), lot: str | None = None) -> list[dict | str]:
+    """Ce que l'entreprise déclare : les lignes de sa liste, telles quelles, puis celles de sa description. ``lot`` : le nom de celui que le
+    mémoire traite, dont la description perd les engins d'un autre métier (la liste, elle, se coche dans le plan)."""
     de_la_liste = sans_les_ecartes(liste, ecartes)
-    connus = {cle(e) for ligne in de_la_liste for e in (nom_de(ligne), ligne_dite(ligne))} | {cle(e) for e in ecartes}
-    return [*de_la_liste, *(ligne for ligne in _lignes_du_texte(texte) if not {cle(ligne), cle(_NOMBRE_DEVANT.sub("", ligne))} & connus)]
+    retires = {cle(e) for e in ecartes}
+    connus = {cle(e) for ligne in de_la_liste for e in (nom_de(ligne), ligne_dite(ligne))} | retires
+    libres = [ligne for ligne in _lignes_du_texte(texte) if not {cle(ligne), cle(_NOMBRE_DEVANT.sub("", ligne))} & connus]
+    return [*de_la_liste, *(filter(None, (_sans_les_engins(ligne, retires, lot) for ligne in libres)) if lot else libres)]
 
 
-def du_profil(champ: str, cfg: Any, organisation: Any = None, ecartes: Collection[str] = ()) -> list[dict | str]:
+def du_profil(champ: str, cfg: Any, organisation: Any = None, ecartes: Collection[str] = (), lot: str | None = None) -> list[dict | str]:
     """``champ`` : MATERIEL ou VEHICULES. La description libre d'avant (celle de l'organisation) sert à qui n'en a pas écrit d'autre."""
-    return elements(getattr(cfg, f"{champ}_liste", None), getattr(cfg, champ, None) or getattr(organisation, champ, None), ecartes)
+    return elements(getattr(cfg, f"{champ}_liste", None), getattr(cfg, champ, None) or getattr(organisation, champ, None), ecartes, lot)
 
 
 def dits(declares: Iterable[dict | str]) -> list[str]:

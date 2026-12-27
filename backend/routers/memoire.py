@@ -1053,7 +1053,7 @@ def _visuels_du_memoire(project, memoire, db, logo_image, **choix) -> list:
             _membres_equipe(db, project.organization_id),
             _references_du_memoire(db, project.organization_id, variables),
             getattr(memoire, "profile_overrides", None) or None,
-            getattr(memoire, "content_json", None), **choix)
+            getattr(memoire, "content_json", None), lot=nom_du_lot(project, getattr(memoire, "lot", None)), **choix)
     except Exception as exc:
         import logging as _logging
         _logging.getLogger(__name__).warning("Visuels omis : %s", type(exc).__name__)
