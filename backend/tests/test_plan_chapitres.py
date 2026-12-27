@@ -64,6 +64,12 @@ def _gardees(plan):
     ("Méthodologie d'exécution des travaux pour tenir les délais", ["partie_c.methodologie", "partie_c.delai"]),
     ("Références de chantiers de complexité équivalente", ["partie_a.references"]),
     ("Références de complexité équivalente", ["partie_a.references"]),
+    # le candidat lui-même : ce que ses clients attestent ; ni la qualité d'un ouvrage, ni les CV de ses équipes
+    ("Qualité du candidat et capacité professionnelle : attestations de clients de parfaite exécution pour les mêmes missions", ["partie_a.references"]),
+    ("Certificats de capacité", ["partie_a.references"]), ("Références du candidat", ["partie_a.references"]),
+    ("Expérience du candidat sur des opérations similaires", ["partie_a.references"]),
+    ("Expériences démontrées sur CV des personnes affectées aux projets et des sous-traitants", ["partie_a.roles_missions"]),
+    ("Expérience des compagnons", ["partie_c.effectifs"]), ("Fournisseurs et sous-traitants", ["partie_a.fournisseurs"]),
     # « qualité » de la réponse : la note, pas le contrôle des ouvrages
     ("Qualité et pertinence de la méthodologie", ["partie_c.methodologie"]),
     ("Qualité des moyens matériels", ["partie_c.materiels"]),
