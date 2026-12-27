@@ -168,6 +168,13 @@ def sans_visite(texte: str, remise: Optional[date] = None) -> tuple[tuple[date, 
     return tuple(sorted(dits for (a, b), dits in lus.items() if dits[0] <= dits[1] and not any(c <= a and b <= d and (a, b) != (c, d) for c, d in lus)))
 
 
+def jours_fermes(details: str, pieces: Collection, remise: Optional[date] = None) -> set[date]:
+    """Les jours que l'analyse ou le règlement n'écrivent que pour dire une fermeture : « fermé du 18/12 au soir » ne propose pas le 18."""
+    textes = (f"Visite : {details}", *(p.extracted_text or "" for p in pieces if p.type in types_portant("rc")))
+    ecrits = {(jour, sans) for texte in textes for jour, _, _, _, sans in _jours_ecrits(texte, remise)}
+    return {jour for jour, sans in ecrits if sans and (jour, False) not in ecrits}
+
+
 def sans_visite_au_reglement(pieces: Collection, remise: Optional[date] = None) -> tuple[tuple[date, date], ...]:
     """Ceux du règlement ; de deux, le plus récent parle seul."""
     return next((lus for p in recentes_d_abord(pieces) if p.type in types_portant("rc") and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE)
