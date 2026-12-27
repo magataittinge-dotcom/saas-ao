@@ -13,7 +13,8 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from itertools import islice
+from itertools import islice, takewhile
+from types import MappingProxyType
 from typing import Iterable, Iterator, Mapping, NamedTuple, Optional
 
 from docx.oxml import OxmlElement
@@ -29,9 +30,9 @@ _LIGNES_MAX = 4000
 
 # Ce qu'une entreprise écrit, et le nom que l'écran lui donne. L'ordre est celui de l'écran.
 LIBELLES = {
-    "nom": "raison sociale", "forme": "forme juridique", "capital": "capital", "adresse": "adresse", "telephone": "téléphone",
+    "acheteur": "acheteur", "objet": "objet de la consultation", "lot": "numéro du lot", "nom": "raison sociale", "forme": "forme juridique", "capital": "capital", "adresse": "adresse", "telephone": "téléphone",
     "courriel": "courriel", "siret": "SIRET", "rcs": "registre du commerce", "ape": "code APE", "tva": "numéro de TVA",
-    "signataire": "nom du signataire", "qualite": "qualité du signataire",
+    "signataire": "nom du signataire", "qualite": "qualité du signataire", "ca": "chiffre d’affaires",
 }
 _PAR_LE_SIGNATAIRE = frozenset({"signataire", "prenom", "nom_de_famille", "qualite"})
 # Un renseignement de « Mon entreprise », sous le nom de son champ, et ce qu'il permet d'écrire. Le code APE vient du répertoire avec le
@@ -41,7 +42,7 @@ _CHAMPS = (
     ("forme", "forme juridique", {"forme"}), ("adresse", "adresse du siège", {"adresse", "cp", "ville", "cp_ville"}),
     ("signataire", "nom du dirigeant", {"signataire", "prenom", "nom_de_famille"}), ("qualite", "fonction du dirigeant", {"qualite"}),
     ("courriel", "e-mail", {"courriel"}), ("telephone", "téléphone", {"telephone"}), ("greffe", "ville du greffe", {"rcs", "greffe"}),
-    ("capital", "capital social", {"capital"}),
+    ("capital", "capital social", {"capital"}), ("ca", "chiffre d’affaires", {"ca"}),
 )
 
 
@@ -51,11 +52,15 @@ class Prerempli(NamedTuple):
     a_renseigner: list[str]         # les champs de « Mon entreprise » à remplir pour en écrire davantage
 
 
-def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False) -> Prerempli:
-    """Le formulaire prérempli. `identite` : les clés de `identite_de`. Lève `cadre_rempli.CadreIllisible` si le Word ne s'ouvre pas."""
+def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False, marche: Mapping[str, str] = MappingProxyType({})) -> Prerempli:
+    """Le formulaire prérempli. `identite` : les clés de `identite_de` ; `marche` : `acheteur`, `objet` et `lot` (son numéro). Lève `cadre_rempli.CadreIllisible` si le Word ne s'ouvre pas."""
     document = cr._ouvrir(octets)
     lignes = _au_dessous(list(islice(_lignes(document.element.body), _LIGNES_MAX)))
     ecrits, demandes = _remplir(lignes, identite, attestation)
+    if not attestation:
+        ecrits |= _le_marche(document.element.body, marche)
+        ca, demande = _chiffre_d_affaires(document.element.body, identite.get("ca", ""))
+        ecrits, demandes = ecrits | ca, demandes | demande
     a_renseigner = [champ for cle, champ, sert in _CHAMPS if not identite.get(cle) and demandes & sert
                     and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
     return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner)
@@ -330,6 +335,44 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
     return ecrits, demandes
 
 
+# « A - Identification de l'acheteur », « B - Objet de la consultation » : les deux premières rubriques des DC1 et DC2 du ministère. Leur
+# contenu se recopie de l'avis ; l'acheteur qui les a remplies n'y revoit que son texte.
+_RUBRIQUE = re.compile(r"^\s*[A-Z]\d?\s*[-–—.]\s*\S")
+_RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du pouvoir adjudicateur)\b")), ("objet", re.compile(r"^b objet de la consultation\b")))
+_LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)")       # du DC1 ; ailleurs, l'acheteur y dit quel lot il attribue
+
+
+def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
+    ecrits = set()
+    paragraphes = [(p, _vue(p)[0]) for p in islice(corps.iter(_P), _LIGNES_MAX)]
+    for i, (p, texte) in enumerate(paragraphes):
+        cle = cr.cle_de(texte)
+        for quoi, titre in _RUBRIQUES:
+            if marche.get(quoi) and quoi not in ecrits and titre.match(cle):
+                dessous = list(takewhile(lambda vu: not _RUBRIQUE.match(vu[1]), paragraphes[i + 1:i + 12]))
+                consignes = [p for p, t in dessous if re.fullmatch(r"\s*[(\[].*[)\]]\.?\s*", t, re.S)]
+                if consignes and all(cr._rien(t) or p in consignes for p, t in dessous):
+                    _dessous(consignes[-1], [marche[quoi]])
+                    ecrits.add(quoi)
+        if marche.get("lot") and "lot" not in ecrits and (m := _LE_LOT.search(texte)) and (points := _POINTS.match(texte, m.end())):
+            _poser(_Champ(("lot",), p, points.start(), points.end()), marche["lot"])
+            ecrits.add("lot")
+    return ecrits
+
+
+def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:
+    """« Chiffre d'affaires global | … | … | … » (DC2, F1), une case par exercice : le montant et son année, du plus ancien au plus récent."""
+    for tr in islice(corps.iter(_TR), _LIGNES_MAX):
+        libelle, *cases = cr._cellules(tr) or [None]
+        if not cases or not cr.cle_de(_ecrit(libelle)).startswith("chiffre d affaires global") or not all(map(_vide, cases)):
+            continue
+        for tc, montant in zip(cases, filter(None, exercices.split("\n"))):
+            place = next(tc.iter(_P))
+            _poser(_Champ(("ca",), place, 0, len(_vue(place)[0])), montant)
+        return {"ca"} if exercices else set(), {"ca"}
+    return set(), set()
+
+
 def _a_l_autre_statut(lignes: list[_Ligne], personne: Optional[str]) -> set[int]:
     """« ☐ m'engage pour mon propre compte : … ☐ engage la société : … », chacun ses lignes : celles de l'autre statut restent vides."""
     propre = next((i for i, l in enumerate(lignes) if _PERSONNE.search(l.cle)), None)
@@ -384,6 +427,7 @@ def _ecrire(champ: _Champ, valeurs: list[tuple[str, str]]) -> None:
         _poser(champ, ", ".join(valeur for _cle, valeur in valeurs))
 
 
+_CORPS_MIN = 20                 # dix points, en demi-points
 _EN_TETE = {"courriel": "Adresse électronique", "telephone": "Téléphone", "siret": "SIRET"}
 
 
@@ -509,6 +553,8 @@ def _dessous(p, lignes: list[str]) -> None:
     modele = next((r.find(_RPR) for r in p.iter(_R) if r.find(_RPR) is not None), None)
     for rang, ligne in enumerate(lignes):
         run = _run(ligne, modele)
+        for taille in run.iter(qn("w:sz"), qn("w:szCs")):                    # une consigne est souvent en tout petit
+            taille.set(qn("w:val"), str(max(int(float(taille.get(qn("w:val"), "0"))), _CORPS_MIN)))
         if rang:
             run.insert(len(run) - 1, OxmlElement("w:br"))
         neuf.append(run)
@@ -523,7 +569,8 @@ _ENTREPRENEUR = re.compile(r"\b(?:entrepreneur individuel|entreprise individuell
 
 
 def identite_de(*, nom: str, siret: str = "", adresse: str = "", forme: str = "", capital: Optional[int] = None, greffe: str = "", ape: str = "",
-                courriel: str = "", telephone: str = "", dirigeant: str = "", fonction: str = "") -> dict[str, str]:
+                courriel: str = "", telephone: str = "", dirigeant: str = "", fonction: str = "",
+                chiffre_affaires: Iterable[tuple[str, str]] = ()) -> dict[str, str]:
     """Ce que l'entreprise écrit dans un formulaire, à partir de « Mon entreprise ». Une clé vide est un renseignement à donner."""
     chiffres = re.sub(r"\D", "", siret)
     siren = f"{chiffres[:3]} {chiffres[3:6]} {chiffres[6:9]}" if len(chiffres) == 14 else ""
@@ -541,6 +588,7 @@ def identite_de(*, nom: str, siret: str = "", adresse: str = "", forme: str = ""
         "capital": f"{capital:,} €".replace(",", " ") if capital else "",
         **({"voie": decoupee["voie"].strip(" ,"), "cp": decoupee["cp"], "ville": decoupee["ville"].strip()} if decoupee else {}),
         "signataire": " ".join(dirigeant.split()), "qualite": fonction.strip(), "prenom": prenom, "nom_de_famille": famille,
+        "ca": "\n".join(f"{montant} ({annee})" for annee, montant in sorted(chiffre_affaires)[-3:]),
         **({"personne_physique": "oui" if personne else ""} if statut else {}),
     }
 

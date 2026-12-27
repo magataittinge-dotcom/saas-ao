@@ -17,11 +17,14 @@ const LU = { remplis: ['raison sociale', 'SIRET', 'adresse'], a_renseigner: ['t�
 
 test('la ligne dit ce qui est déjà écrit, et ce que « Mon entreprise » ne dit pas encore', () => {
   const html = ligne({}, LU)
-  assert.match(html, /Modèle de l’acheteur, prérempli avec votre entreprise/)
+  assert.match(html, /Modèle de l’acheteur, prérempli par Synorix/)
   assert.match(html, /Télécharger la trame préremplie/)
   assert.match(html, /Déjà écrits\s: raison sociale, SIRET et adresse\. Relisez-les, complétez le reste, puis déposez le formulaire ici\./)
-  assert.match(html, /À compléter dans <a[^>]*href="\/company\?rubrique=identite"[^>]*>Mon entreprise<\/a>\s: téléphone et ville du greffe\./)
+  assert.match(html, /À compléter dans <a[^>]*href="\/company\?rubrique=identite&amp;champ=tel"[^>]*>Mon entreprise<\/a>\s: téléphone et ville du greffe\./)
   assert.doesNotMatch(ligne({}, { ...LU, a_renseigner: [] }), /À compléter dans/)
+  // chaque renseignement a sa rubrique : le chiffre d'affaires n'est pas dans l'identité
+  assert.match(ligne({}, { ...LU, a_renseigner: ['chiffre d’affaires'] }), /href="\/company\?rubrique=certifications&amp;champ=chiffres"/)
+  assert.match(ligne({}, { ...LU, a_renseigner: ['SIRET'] }), /href="\/company\?rubrique=identite"/)
 })
 
 test('rien à y écrire, ou pas encore lu : la trame de l’acheteur, telle quelle', () => {
@@ -41,8 +44,19 @@ test('rien ne s’écrit tant que « Mon entreprise » n’en dit pas assez : la
 test('un tableau de prix, un cahier, un cadre de réponse, une pièce écartée ne se demandent pas', () => {
   const cadre = { restantes: [] } as unknown as ChecklistItem['cadre']
   for (const plus of [{ document_group: 'workflow' }, { document_type_required: 'cahier' }, { cadre }, { status: 'non_applicable' }] as Partial<ChecklistItem>[]) {
-    assert.doesNotMatch(ligne(plus, LU), /prérempli avec votre entreprise|Déjà écrits/, JSON.stringify(plus))
+    assert.doesNotMatch(ligne(plus, LU), /prérempli par Synorix|Déjà écrits/, JSON.stringify(plus))
   }
+})
+
+test('l’acheteur ne donne pas de DC1 : celui du ministère, prérempli ; son propre modèle, à lui demander', () => {
+  const lu = [[['formulaire-prerempli', 'p', 'dc1_template'], LU]] as const
+  const sansTrame = { ...DC1, template_project_doc_id: undefined }
+  const html = ecran(<LigneARemplir item={sansTrame} />, lu)
+  assert.match(html, /Modèle officiel \(ministère de l’Économie\), prérempli par Synorix[\s\S]*Télécharger la trame préremplie[\s\S]*Déjà écrits/)
+  assert.doesNotMatch(html, /economie\.gouv\.fr/)
+  assert.match(ecran(<LigneARemplir item={sansTrame} />), /economie\.gouv\.fr/)
+  assert.doesNotMatch(ecran(<LigneARemplir item={{ ...sansTrame, modele_acheteur: true }} />, lu), /prérempli/)
+  assert.doesNotMatch(ecran(<LigneARemplir item={{ ...sansTrame, document_type_required: 'dc4_template' }} />, [[['formulaire-prerempli', 'p', 'dc4_template'], LU]]), /prérempli/)
 })
 
 test('le formulaire rempli est déposé : la trame préremplie reste à portée, la consigne s’efface', () => {
@@ -52,7 +66,7 @@ test('le formulaire rempli est déposé : la trame préremplie reste à portée,
 })
 
 test('le bouton demande le formulaire prérempli, et « Mon entreprise » modifiée se relit à chaque ouverture', () => {
-  assert.match(lire('src/components/project/LigneARemplir.tsx'), /trame && prerempli \? telechargerFormulaire\(item\.project_id, trame, nom\)/)
+  assert.match(lire('src/components/project/LigneARemplir.tsx'), /formulaire && prerempli \? telechargerFormulaire\(item\.project_id, formulaire, nom\)/)
   assert.match(lire('src/lib/fichierPiece.ts'), /\/projects\/\$\{projet\}\/formulaires\/\$\{trame\}`/)
   assert.match(lire('src/hooks/usePrerempli.ts'), /staleTime: 0/)
 })

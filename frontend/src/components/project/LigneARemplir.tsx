@@ -14,6 +14,7 @@ import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { usePrerempli } from '@/hooks/usePrerempli'
 import { enumerer } from '@/lib/depotDossier'
+import { lienChamp } from '@/lib/entreprise/champsFiche'
 import { espacesFr } from '@/lib/espacesFr'
 import { passageLu } from '@/lib/passageLu'
 import { ouvrirPiece, seLitDansUnOnglet, telechargerCadre, telechargerFormulaire, telechargerModele, telechargerPiece } from '@/lib/fichierPiece'
@@ -30,6 +31,14 @@ export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.xlsx,.xlsm,.xls,.ods'
 // compléter puis déposer. Aucun numéro de formulaire : service-public (F32144, F32106) classe DC1, DC2 et DUME en « Modèle de document ».
 const PAGE_OFFICIELLE = 'https://www.economie.gouv.fr/daj/formulaires-declaration-du-candidat'
 const FORMULAIRES_OFFICIELS = new Set(['dc1_template', 'dc2_template', 'dc4_template', 'declaration_honneur'])
+// Ceux que Synorix a, et préremplit (backend/assets/formulaires).
+const OFFICIELS_PREREMPLIS = new Set(['dc1_template', 'dc2_template'])
+
+// Le champ de « Mon entreprise » derrière un renseignement qui reste à donner (services/formulaire_prerempli.py) : le lien y mène.
+const CHAMP_A_RENSEIGNER: Record<string, string> = {
+  'nom de l’entreprise': 'raison_sociale', 'forme juridique': 'forme_juridique', 'adresse du siège': 'adresse_siege', 'nom du dirigeant': 'dirigeant',
+  'fonction du dirigeant': 'fonction_dirigeant', 'e-mail': 'email', 'téléphone': 'tel', 'chiffre d’affaires': 'chiffres',
+}
 
 /** La précision du serveur redit-elle le nom de la pièce (« DC1 — Lettre de candidature » sous « Lettre de candidature (DC1) ») ? */
 export function redit(precision: string, nom: string): boolean {
@@ -52,10 +61,10 @@ function provenance(item: ChecklistItem, prerempli: boolean): string {
   if (estCahier(item)) return item.jointe ? 'Fichier de l’acheteur, joint tel quel' : item.signature_required ? 'Fichier de l’acheteur, à signer puis à déposer' : 'Fichier de l’acheteur'
   if (item.cadre) return `${item.cadre.restantes.length ? 'Prérempli' : 'Rempli'} avec les renvois à votre mémoire`
   if (estAjoutee(item)) return 'Ajoutée par vous'
-  if (item.template_project_doc_id) return prerempli ? 'Modèle de l’acheteur, prérempli avec votre entreprise' : 'Modèle de l’acheteur à compléter'
+  if (item.template_project_doc_id) return prerempli ? 'Modèle de l’acheteur, prérempli par Synorix' : 'Modèle de l’acheteur à compléter'
   if (item.modele_annexe) return `En annexe de «\u00a0${item.modele_annexe}\u00a0», à compléter`
   if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
-  if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return 'Modèle officiel (ministère de l’Économie)'
+  if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return `Modèle officiel (ministère de l’Économie)${prerempli ? ', prérempli par Synorix' : ''}`
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
 }
 
@@ -97,7 +106,9 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
   const ajoutee = estAjoutee(item)
   const cadre = item.cadre
   const remplace = depot || item.jointe
-  const { remplis, a_renseigner: aRenseigner } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : trame)
+  const officiel = !item.modele_annexe && !item.modele_acheteur && OFFICIELS_PREREMPLIS.has(item.document_type_required)
+  const formulaire = trame ?? (officiel ? item.document_type_required : undefined)
+  const { remplis, a_renseigner: aRenseigner } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
   const prerempli = remplis.length > 0
   const trameDite = prerempli ? 'la trame préremplie' : cahier ? 'le fichier' : cadre ? `le cadre ${cadre.restantes.length ? 'prérempli' : 'rempli'}` : 'la trame'
   const lot = nomLot(item.lot)
@@ -139,10 +150,10 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
             {lot && <span>{lot}</span>}
             {(item.depot_nom || !ecartee) && <span>{item.depot_nom || provenance(item, prerempli)}</span>}
             {/* La trame se télécharge par un lien, à côté de ce qu'elle est : le seul bouton de la ligne est le dépôt. */}
-            {ecartee ? null : trame || item.modele_annexe ? (
+            {ecartee ? null : trame || item.modele_annexe || prerempli ? (
               <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger ${trameDite}\u00a0: ${piece}`}
                 onClick={() => { void faire('trame', () => cadre ? telechargerCadre(item.project_id, item.id, nom)
-                  : trame && prerempli ? telechargerFormulaire(item.project_id, trame, nom)
+                  : formulaire && prerempli ? telechargerFormulaire(item.project_id, formulaire, nom)
                   : trame ? telechargerPiece(item.project_id, trame, nom) : telechargerModele(item.project_id, item.id, nom), 'Le téléchargement n’a pas abouti.') }}>
                 <Download aria-hidden size={14} strokeWidth={1.5} />
                 Télécharger {trameDite}
@@ -169,7 +180,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource }: {
                 ? `Déjà écrits\u00a0: ${enumerer(remplis)}. Relisez-les, complétez le reste, puis déposez le formulaire ici.`
                 : 'Synorix peut écrire l’identité de votre entreprise dans ce formulaire.'}
               {aRenseigner.length > 0 && <>
-                {' '}À compléter dans <Link to="/company?rubrique=identite" className="font-medium text-fg underline underline-offset-2">Mon entreprise</Link>&nbsp;: {enumerer(aRenseigner)}.
+                {' '}À compléter dans <Link to={lienChamp(CHAMP_A_RENSEIGNER[aRenseigner[0]], 'identite')} className="font-medium text-fg underline underline-offset-2">Mon entreprise</Link>&nbsp;: {enumerer(aRenseigner)}.
               </>}
             </p>
           )}
