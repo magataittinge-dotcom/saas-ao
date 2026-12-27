@@ -33,6 +33,7 @@ def _trames(lignes, *pieces, lot=None, lots=()):
     (INSERTION, "26-032 Engagement d'insertion.odt"), (PAE, "26-032 PAE.odt"), ("Plan d'actions environnementales", "Annexe 3 - PAE.docx"),
     ("PAE", "Trame PAE entreprise.xlsx"), ("PAE", "Annexe 3 - PAE chantier et abords.docx"), ("DUME du groupement", "Annexe DUME.docx"),
     ("Attestation Sanctions Russie", "Attestation Sanctions Russie_contrats.docx"),
+    ("Attestation sur l'honneur sanctions Russie (règlement UE 2022/576)", "Attestation Sanctions Russie_Post-attribution_Contrats à notifier (1).docx"),
     ("Fiche contacts de l'entreprise", "02. Fiche contacts ENTREPRISE.docx"), ("Charte de chantier vert signée", "Charte chantier vert à compléter.pdf"),
 ])
 def test_le_nom_du_fichier_dit_la_piece(demande, fichier):
