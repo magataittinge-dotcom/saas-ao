@@ -132,9 +132,9 @@ export function SuiteDepot({ telecharge, phrase, avertissements, onDepose }: {
 
 type LignePiece = { details?: string | null; document_type_required: string; source_kind?: string; a_relire?: boolean; motif?: string | null }
 
-/** Ce que le dossier contient sans que l'entreprise ait rien joint : le mémoire, le planning qui en est tiré, le cadre de réponse qui y
+/** Ce que le dossier contient sans que l'entreprise ait rien joint : le mémoire, le planning et les notes qui en sont tirés, le cadre de réponse qui y
  *  renvoie, et le cahier de l'acheteur que le règlement demande. */
-const SANS_ELLE = new Set(['memoire', 'planning', 'cadre', 'acheteur'])
+const SANS_ELLE = new Set(['memoire', 'planning', 'note', 'cadre', 'acheteur'])
 
 /** Le nom d'une pièce. Un formulaire de l'acheteur : son nom, comme sur Pièces ; une pièce du coffre : son libellé, sinon son type. */
 export const titrePiece = (item: LignePiece): string =>
@@ -335,10 +335,12 @@ export default function StepExport({ project }: Props) {
   // dossier que l'écran déclarait lui-même sans pièce).
   const aucunePieceJointe = comptes.total + tableaux.total > 0 && detail.pieces_zip.every((p) => SANS_ELLE.has(p.genre))
   const contient = (...genres: string[]) => detail.pieces_zip.some((p) => genres.includes(p.genre))
-  const sansElle = [detail.has_memoire && 'le mémoire technique', contient('planning') && 'le planning', contient('cadre', 'acheteur') && 'les documents de l’acheteur']
+  const notes = detail.pieces_zip.filter((p) => p.genre === 'note').length
+  const tirees = [contient('planning') && 'le planning', notes > 0 && (notes > 1 ? 'les notes demandées à part' : 'la note demandée à part')]
+  const sansElle = [detail.has_memoire && 'le mémoire technique', ...tirees, contient('cadre', 'acheteur') && 'les documents de l’acheteur']
     .filter((n): n is string => !!n)
   // Les pièces déposées sont déjà signées ; ce que Synorix écrit dans l'archive ne l'est pas.
-  const aSigner = memoireASigner ? ['le mémoire technique', ...(offreASigner && contient('planning') ? ['le planning'] : [])] : []
+  const aSigner = memoireASigner ? ['le mémoire technique', ...(offreASigner ? tirees.filter((n): n is string => !!n) : [])] : []
   const depot = phraseDepot(remiseDe(sourceEcheance), aSigner)
   const allerAuxPieces = () => navigate(`/projects/${project.id}/verification`)
   // Un AO terminé (gagné, perdu…) : aucune action de préparation en bouton principal (lib/etatAO.ts).

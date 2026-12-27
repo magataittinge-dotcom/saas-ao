@@ -154,7 +154,7 @@ def test_l_analyse_l_emporte_sur_les_mots_cles():
     engagement = _demande("Après avoir fourni la déclaration du candidat (DC2), je m'engage à exécuter les travaux", RIEN)
     assert classer(engagement).excluded and classer(_demande(engagement.exigence_text)).canonical_type == "dc2"
     notice = classer(_demande("Remettre dans l'offre une notice de sécurité", _piece("autre", "notice de sécurité et de protection de la santé")))
-    assert (notice.group, notice.canonical_type, notice.label) == ("fournir", "autre", "Notice de sécurité et de protection de la santé")
+    assert (notice.group, notice.canonical_type, notice.label) == ("synorix", "extrait_memoire", "Notice de sécurité et de protection de la santé")
     sans_nom = classer(_demande("Fournir un échantillon de zinc", _piece("autre")))
     assert sans_nom.label == "Fournir un échantillon de zinc"
 

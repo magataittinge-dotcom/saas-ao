@@ -36,9 +36,10 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Optional
 
-from services import mots_cles
+from services import mots_cles, notes_remises
 from services import pieces_demandees as demandees
 from services.cahiers_acheteur import CAHIER, a_signer, types_demandes
+from services.notes_remises import EXTRAIT
 from services.signature_demandee import extrait_exige_signature
 from services.texte_libre import abreger
 
@@ -294,6 +295,9 @@ def classer(exigence) -> Classification:
             libelle += "" if "equivalen" in _norm(libelle) else ", ou équivalent"
         if type_ == "autre" and types_demandes(nom) is not None:
             groupe, type_ = "completer", CAHIER         # son fichier est dans le dossier (services/pieces_par_lot.py)
+        elif type_ == "autre" and moment["quand"] != demandees.ATTRIBUTION and moment["si"] in (None, demandees.AU_CHOIX) \
+                and getattr(exigence, "category", None) != "candidature" and notes_remises.cles_de(nom):
+            groupe, type_ = "synorix", EXTRAIT          # le mémoire le dit : il en donne le fichier
     elif type_ == "chiffre_affaires" and _DES_BILANS.search(_norm(piece.get("nom"))):
         type_, libelle = _BILANS, PIECES[_BILANS][1] + _periode(texte, getattr(exigence, "source_excerpt", None))
         if moment["si"] == demandees.AUTRE_CONDITION:       # « … dont l'établissement est obligatoire en vertu de la loi » : presque toute société
@@ -422,7 +426,7 @@ def _cle(lue: Classification) -> Optional[str]:
     """Deux demandes de même clé sont la même pièce. Une pièce que seuls les mots-clés ont trouvée, sans la reconnaître, garde sa ligne."""
     if lue.canonical_type == CAHIER:
         return f"{CAHIER}:{'+'.join(types_demandes(lue.label)) or _norm(lue.label)}"
-    if lue.canonical_type != "autre":
+    if lue.canonical_type not in ("autre", EXTRAIT):
         return lue.canonical_type
     return f"autre:{_nom_seul(lue.label)}" if lue.quand else None
 

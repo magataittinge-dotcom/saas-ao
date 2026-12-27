@@ -13,6 +13,7 @@ from pathlib import PurePath
 from services.cahiers_acheteur import CADRE
 from services.checklist_typology import ChecklistLine
 from services.document_tagger import get_documents_for_lot
+from services.notes_remises import EXTRAIT
 from services.sans_accents import sans_accents
 
 _A_REMPLIR = (".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xls", ".xlsm", ".ods")
@@ -69,7 +70,7 @@ def avec_les_formulaires(lignes: list[ChecklistLine], fichiers: list, *, lot_ouv
         return lignes
     communs, paires = [p for p in possibles if p.related_lots == ["info"]], []        # « Note… » : rangée pour information d'après son nom
     for rang, ligne in enumerate(lignes):
-        propre = (ligne.group, ligne.canonical_type) == ("fournir", "autre")
+        propre = (ligne.group, ligne.canonical_type) in (("fournir", "autre"), ("synorix", EXTRAIT))
         if ligne.trame_id or not propre and ligne.group != "completer":
             continue
         for piece in (*communs, *get_documents_for_lot(possibles, ligne.scope or lot_ouvert, lots_du_rc)):
@@ -80,5 +81,6 @@ def avec_les_formulaires(lignes: list[ChecklistLine], fichiers: list, *, lot_ouv
         if rang in pris or piece.id in pris:
             continue
         pris |= {rang, piece.id}
-        rendues[rang] = replace(rendues[rang], group="synorix") if piece.type == CADRE else replace(rendues[rang], group="completer", trame_id=piece.id)
+        type_ = "autre" if rendues[rang].canonical_type == EXTRAIT else rendues[rang].canonical_type
+        rendues[rang] = replace(rendues[rang], canonical_type=type_, **{"group": "synorix"} if piece.type == CADRE else {"group": "completer", "trame_id": piece.id})
     return rendues

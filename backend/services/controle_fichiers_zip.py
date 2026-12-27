@@ -281,9 +281,19 @@ def ligne_memoire(chemin: str, passages: int) -> Optional[dict]:
 
 def ligne_planning(piece) -> dict:
     """Le règlement demande un planning à part, et le mémoire ne dit pas ses semaines (``planning_remis``)."""
-    source = {"type": "exigence", "id": piece.source_exigence_id, "document": piece.source_document, "page": piece.source_page}
     return _ligne("a_joindre", piece.details, "Demandé dans son propre fichier : donnez vos phases à l’étape Rédiger, ou ajoutez le vôtre à "
-                                              "l’étape Pièces.", source if piece.source_document else None)
+                                              "l’étape Pièces.", _sa_demande(piece))
+
+
+def ligne_note(piece) -> dict:
+    """Le règlement demande une note à part, et aucune partie du mémoire n'en traite (``notes_remises``)."""
+    return _ligne("a_joindre", piece.details, "Demandé dans son propre fichier, et votre mémoire n’en parle pas : ajoutez "
+                                              "votre fichier à l’étape Pièces.", _sa_demande(piece))
+
+
+def _sa_demande(piece) -> Optional[dict]:
+    source = {"type": "exigence", "id": piece.source_exigence_id, "document": piece.source_document, "page": piece.source_page}
+    return source if piece.source_document else None
 
 
 def ligne_format(piece, demande: dict) -> dict:

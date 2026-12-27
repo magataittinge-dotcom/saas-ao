@@ -131,6 +131,8 @@ def _retirer_consignes(texte: str) -> str:
 
 logger = logging.getLogger(__name__)
 
+MEMOIRE = "Mémoire technique"        # ce que ce document dit être, sauf une note qui en est tirée
+
 
 # ─── Couleurs ──────────────────────────────────────────────────────────────────
 # Mission finale DOCUMENTS : le mémoire est le document de l'entreprise, pas une publicité pour l'outil.
@@ -240,7 +242,7 @@ def titre_du_marche(objet: str | None, lot_name: str | None, project_name: str) 
     return objet
 
 
-def poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str, piece: str = "Mémoire technique"):
+def poser_proprietes(doc: Document, titre: str, lot_name: str | None, org_name: str, piece: str = MEMOIRE):
     """Propriétés du fichier (Fichier > Propriétés, titre du PDF) : au nom de l'entreprise, en français.
     Jamais « python-docx » ni la date du modèle (2013)."""
     from datetime import datetime, timezone
@@ -491,13 +493,13 @@ BANDEAU_TRAIT_PT = 3          # de sa dernière ligne à son trait
 
 
 def bandeau(project_name: str, org_name: str, *, lot_name: str | None = None, maitre_ouvrage: str | None = None, org_address: str | None = None,
-            org_siret: str | None = None, objet_marche: str | None = None) -> list[LigneBandeau]:
+            org_siret: str | None = None, objet_marche: str | None = None, piece: str = MEMOIRE) -> list[LigneBandeau]:
     """Ce que dirait la page de garde, en tête de la première page : un mémoire de trois pages n'en laisse pas une à son titre.
     `pages_memoire` en compte les lignes."""
     titre = titre_du_marche(objet_marche, lot_name, project_name)
     de_l_acheteur = f" · Maître d'ouvrage : {maitre_ouvrage}" if maitre_ouvrage else ""
     qui = [org_name or passage_a_completer("raison sociale", "Page de garde"), org_address, org_siret and f"SIRET\u00a0{org_siret}", _date_fr(_aujourdhui())]
-    lignes = [LigneBandeau(f"Mémoire technique{de_l_acheteur}", 9.5, _GREY_META), LigneBandeau(titre, 14 if len(titre) <= 160 else 11.5, _ENCRE, True)]
+    lignes = [LigneBandeau(f"{piece}{de_l_acheteur}", 9.5, _GREY_META), LigneBandeau(titre, 14 if len(titre) <= 160 else 11.5, _ENCRE, True)]
     if lot_name:
         lignes.append(LigneBandeau(lot_name, 11, _ENCRE_2))
     return [*lignes, LigneBandeau(" · ".join(filter(None, qui)), 9.5, _GREY_META, apres=6)]
@@ -935,18 +937,20 @@ def build_memoire_docx(
     objet_marche: str | None = None,
     garde: bool = True,
     sommaire: bool = True,
+    piece: str = MEMOIRE,
 ) -> bytes:
     """Retourne les bytes du .docx prêt à être streamé en réponse HTTP.
     `objet_marche` : l'objet lu dans le DCE ; il titre la page de garde, l'en-tête et les propriétés
     (sinon `project_name`, le nom de l'AO dans l'outil).
-    `garde=False` : un bandeau à la place de la page de garde (`limite_pages.presentation`)."""
+    `garde=False` : un bandeau à la place de la page de garde (`limite_pages.presentation`).
+    `piece` : ce qu'est ce document, quand ce n'est qu'une note tirée du mémoire (`notes_remises`)."""
     # Un seul signe interdit, où qu'il soit, et le Word entier échouerait : ici, une fois pour tous les textes.
     content_json = sans_controles(content_json)
-    project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche = (
-        sans_controles(t, " ") for t in (project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche))
+    project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche, piece = (
+        sans_controles(t, " ") for t in (project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche, piece))
     titre = titre_du_marche(objet_marche, lot_name, project_name)
     doc = _setup_doc(org_name, titre)
-    poser_proprietes(doc, titre, lot_name, org_name)
+    poser_proprietes(doc, titre, lot_name, org_name, piece=piece)
     marquer_word(doc)
     if garde:
         _cover_page(
@@ -956,7 +960,7 @@ def build_memoire_docx(
         )
     else:
         _poser_bandeau(doc, bandeau(project_name, org_name, lot_name=lot_name, maitre_ouvrage=maitre_ouvrage, org_address=org_address,
-                                    org_siret=org_siret, objet_marche=objet_marche))
+                                    org_siret=org_siret, objet_marche=objet_marche, piece=piece))
 
     ancre = doc.add_paragraph()._p         # le sommaire prendra cette place, une fois les titres écrits
     poser(doc, derouler(content_json, carte=bool(map_image), visuels=visuels or ()), map_image=map_image, map_caption=map_caption)

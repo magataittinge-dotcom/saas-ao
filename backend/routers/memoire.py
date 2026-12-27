@@ -33,7 +33,7 @@ from schemas.memoire import (
 )
 from schemas.export import CadreAcheteur
 from routers.auth import get_auth_user
-from services import budget_ia, cadre_acheteur, corps_metier, planning_acheteur, planning_remis
+from services import budget_ia, cadre_acheteur, corps_metier, notes_remises, planning_acheteur, planning_remis
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.memoire_entreprise import effectifs_dits
 from services.ai.memoire_generator import MemoireGenerator
@@ -1156,6 +1156,13 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
         visuels=visuels,
         logo_image=logo_image,
     ))]
+
+
+def note_du_memoire(project, memoire, org, db, nom: str) -> bytes:
+    """Le Word d'une note que le règlement demande à part (`notes_remises`) : ses parties du mémoire et leurs dessins, sans la carte."""
+    logo_image = logo_de(org)
+    return build_memoire_docx(notes_remises.du_memoire(memoire.content_json, nom), **_identite(project, memoire, org, db), garde=False, sommaire=False,
+                              visuels=_visuels_du_memoire(project, memoire, db, logo_image), logo_image=logo_image, piece=nom)
 
 
 _CADRE_NON_REMPLI = (cadre_acheteur.CadreInadapte, cadre_acheteur.CadreIllisible)      # l'écran le dit aussi (`cadre_acheteur.etat`)

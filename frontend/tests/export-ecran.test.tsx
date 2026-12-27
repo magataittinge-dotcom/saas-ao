@@ -60,6 +60,7 @@ test('règlement qui veut tout signé : le planning que Synorix écrit aussi est
   const dossier = (genre: string) => ({ memoire_info: { version: 1, pages: 12, sections_count: 9, generated_at: '2026-12-24T08:00:00Z' }, has_memoire: true,
     pieces_zip: [{ dossier: '02_Offre', nom: 'x.pdf', genre, document_projet_id: null }] })
   assert.match(ecran(lues(TOUT), dossier('planning')), /hors Synorix\s: signez le mémoire technique et le planning, puis déposez ce dossier/)
+  assert.match(ecran(lues(TOUT), dossier('note')), /signez le mémoire technique et la note demandée à part, puis déposez ce dossier/)
   for (const html of [ecran(lues(TOUT), dossier('memoire')), ecran(lues('le mémoire est signé'), dossier('planning'))])
     assert.match(html, /hors Synorix\s: signez le mémoire technique, puis déposez ce dossier/)
 })
