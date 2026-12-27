@@ -23,3 +23,10 @@ test('elles sont dans « À vérifier avant de vous engager », avec leur passag
   const champs = { prestations_supplementaires: { value: { prestations: [une('PSE 1')], ecartee: false }, source } } as Parameters<typeof pointsAVerifier>[0]
   assert.deepEqual(pointsAVerifier(champs, null, []).map((p) => [p.id, p.libelle, p.source]), [['prestations', 'Prestations supplémentaires (PSE)', source]])
 })
+
+test('une variante que l’acheteur exige se dit à part, par son seul nom quand elle n’a pas de numéro', () => {
+  const champs = { variantes_exigees: { value: { prestations: [une('Variante exigée', 'Garde-corps bois'), une('Variante 2', 'Sol souple')], ecartee: true }, source } }
+  const [point] = pointsAVerifier(champs as Parameters<typeof pointsAVerifier>[0], null, [])
+  assert.deepEqual([point.id, point.libelle, point.valeur], ['variantes-exigees', 'Variantes exigées', 'À chiffrer dans votre offre\u00a0: Garde-corps bois, Variante 2 (Sol souple).'])
+  assert.equal(point.precision, 'Le règlement écarte une offre qui n’y répond pas.')
+})

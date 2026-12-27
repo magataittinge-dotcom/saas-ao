@@ -436,5 +436,6 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "signature_offre": _field(*signature_offre.du_dossier(recentes_d_abord(docs))),
         "forme_marche": _field(*forme_marche.du_dossier(recentes_d_abord(docs))),
         "prestations_supplementaires": _field(*prestations_supplementaires.du_dossier(recentes_d_abord(docs))),
+        "variantes_exigees": _field(*prestations_supplementaires.variantes_exigees(recentes_d_abord(docs))),
         "insertion": _field(*insertion_sociale.du_dossier(recentes_d_abord(docs))),
     }

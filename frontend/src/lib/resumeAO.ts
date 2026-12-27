@@ -96,7 +96,7 @@ export function cartesResumeAO(
 // ── À vérifier avant de vous engager ─────────────────────────────────────────
 
 export interface PointAVerifier {
-  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
+  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'variantes-exigees' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
   libelle: string
   valeur: string
   /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
@@ -113,6 +113,7 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   signature_offre?: { value: 'electronique' | 'signee' | null; source: SourceFait | null }
   forme_marche?: ChampFormeMarche
   prestations_supplementaires?: ChampPrestations
+  variantes_exigees?: ChampPrestations
   insertion?: ChampInsertion
 }
 
@@ -155,6 +156,9 @@ export function pointsAVerifier(
 
   const prestations = prestationsImposees(champs?.prestations_supplementaires)
   if (prestations) points.push({ id: 'prestations', libelle: 'Prestations supplémentaires (PSE)', ...prestations })
+
+  const exigees = prestationsImposees(champs?.variantes_exigees)
+  if (exigees) points.push({ id: 'variantes-exigees', libelle: 'Variantes exigées', ...exigees })
 
   const insertion = heuresInsertion(champs?.insertion)
   if (insertion) points.push({ id: 'insertion', libelle: 'Clause d’insertion', ...insertion })
