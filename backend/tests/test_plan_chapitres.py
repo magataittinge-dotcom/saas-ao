@@ -89,6 +89,17 @@ def test_de_deux_chapitres_sur_un_sujet_celui_qui_en_parle_le_mieux_le_prend():
     assert ".ajout_" in cle
 
 
+def test_l_organisation_d_un_chantier_dit_aussi_qui_le_fait():
+    """Critère réel, 15 % de la note : « Le mode opératoire et l'organisation ». Le mémoire n'y disait rien de l'équipe."""
+    def cles(texte: str) -> dict[str, list[str]]:
+        return {titre: [cle for cle, _nom in parties] for titre, parties in _gardees(pc.proposer([], _listes(texte, cadre=True)))}
+
+    seule = cles("1. Mode opératoire et organisation\n2. Planning\n3. Traitement des déchets\n")
+    assert seule["Mode opératoire et organisation"] == ["partie_c.methodologie", "partie_b.demarrage", "partie_c.effectifs"]
+    a_cote = cles("1. Mode opératoire et organisation\n2. Moyens humains\n3. Planning\n")
+    assert "partie_c.effectifs" not in a_cote["Mode opératoire et organisation"] and "partie_c.effectifs" in a_cote["Moyens humains"]
+
+
 def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     texte = "1. Moyens humains\n2. Encadrement et personnel\n3. Planning\n"
     gardees = dict(_gardees(pc.proposer([], _listes(texte, cadre=True))))
