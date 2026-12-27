@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { carteLongueur, phraseLongueur, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire } from '@/lib/longueurMemoire'
 import { versLeDossier, type SourcePlan } from '@/lib/planMemoire'
+import ChapitrePlan from '@/components/plan/ChapitrePlan'
+import LongueurPlan from '@/components/plan/LongueurPlan'
 import StepExport from '@/routes/project/StepExport'
 import StepMemoire from '@/routes/project/StepMemoire'
 import { ecran } from './outils/ecran'
@@ -40,6 +42,22 @@ test('des chapitres limités : ils tiennent, ou celui qui déborde est nommé', 
   assert.equal(dite({}), 'Les 2 chapitres que l’acheteur limite tiennent dans leurs pages.')
   assert.equal(dite({ limite_pages: limite({ pages: 2, chapitres: chapitres.slice(0, 1) }) }), 'Le chapitre que l’acheteur limite tient dans ses pages.')
   assert.equal(dite({ depassement: '2 pages pour 1 au plus dans « Sécurité »' }), '2 pages pour 1 au plus dans « Sécurité ».')
+})
+
+test('Plan : chaque chapitre limité dit ses pages, et l’écran n’offre pas un nombre qui vaudrait pour tout le mémoire', () => {
+  const chapitres = [{ id: 'a', nom: 'Moyens humains', pages: 2 }, { id: 'b', nom: 'Sécurité', pages: 1 }]
+  const cadre = (dossier: LimitePages) =>
+    ecran(<LongueurPlan dossier={dossier} choix={null} parties={30} demandees={30} onChoisir={() => {}} onVoirSource={() => {}} />)
+  assert.match(cadre(limite({ pages: 3 })), /30 parties pour 3 pages[\s\S]*Pages au plus/)
+  const limites = cadre(limite({ pages: 3, chapitres }))
+  assert.match(limites, /Le dossier limite 2 chapitres, de 1 à 2 pages chacun\./)
+  assert.doesNotMatch(limites, /Pages au plus|30 parties/)
+
+  const chapitre = (pages: string | null) => ecran(
+    <ChapitrePlan numero="1" titre="Moyens humains" demande={{ id: 'a', libelle: 'Moyens humains', numero: '1', source: RC }} pages={pages} ajoute={false} nombre={1}
+      onRenommer={() => {}} onEntree={() => {}} onVoirSource={() => {}}>{null}</ChapitrePlan>)
+  assert.match(chapitre('2 pages au plus'), /, 2 pages au plus</)
+  assert.doesNotMatch(chapitre(null), /pages/)
 })
 
 test('la phrase d’une limite fixée dans le plan : elle le dit, et rappelle celle du dossier quand le mémoire la dépasse', () => {
