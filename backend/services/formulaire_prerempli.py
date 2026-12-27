@@ -39,8 +39,8 @@ _PAR_LE_SIGNATAIRE = frozenset({"signataire", "prenom", "nom_de_famille", "quali
 # Un renseignement de « Mon entreprise », sous le nom de son champ, et ce qu'il permet d'écrire. Le code APE vient du répertoire avec le
 # SIRET, le numéro de TVA se calcule : aucun champ à remplir pour eux.
 _CHAMPS = (
-    ("nom", "nom de l’entreprise", {"nom", "nom_dans_la_phrase"}), ("siret", "SIRET", {"siret", "siren", "rcs", "ape", "tva"}),
-    ("forme", "forme juridique", {"forme"}), ("adresse", "adresse du siège", {"adresse", "cp", "ville", "cp_ville"}),
+    ("nom", "nom de l’entreprise", {"nom", "nom_dans_la_phrase", "nom_si_societe"}), ("siret", "SIRET", {"siret", "siren", "rcs", "ape", "tva"}),
+    ("forme", "forme juridique", {"forme", "nom_si_societe"}), ("adresse", "adresse du siège", {"adresse", "cp", "ville", "cp_ville"}),
     ("signataire", "nom du dirigeant", {"signataire", "prenom", "nom_de_famille"}), ("qualite", "fonction du dirigeant", {"qualite"}),
     ("courriel", "e-mail", {"courriel"}), ("telephone", "téléphone", {"telephone"}), ("greffe", "ville du greffe", {"rcs", "greffe"}),
     ("capital", "capital social", {"capital"}), ("ca", "chiffre d’affaires", {"ca"}),
@@ -68,7 +68,7 @@ def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool 
 
 def _dire(cles: Iterable[str]) -> list[str]:
     ranges = {"cp": "adresse", "ville": "adresse", "cp_ville": "adresse", "siren": "siret", "greffe": "rcs", "prenom": "signataire",
-              "nom_de_famille": "signataire", "nom_dans_la_phrase": "nom"}
+              "nom_de_famille": "signataire", "nom_dans_la_phrase": "nom", "nom_si_societe": "nom"}
     dites = {ranges.get(cle, cle) for cle in cles}
     return [libelle for cle, libelle in LIBELLES.items() if cle in dites]
 
@@ -86,6 +86,13 @@ _IDENTITE = re.compile(r"\b(?:identification (?:et engagement )?(?:du|de la|de l
                        r"(?:titulaire|candidat|soumissionnaire) ou (?:du |le |un )?(?:groupement|membre))")
 # « Je soussigné …, représentant légal de la société …, attributaire du marché dont le pouvoir adjudicateur est … » : le candidat parle
 _JE_LE_REPRESENTE = re.compile(r"^je soussignee?(?: e)?\b(?:(?!\b(?:certifi|attest|declar)).){0,60}\b(?:represent\w+|habilitee?|agissant)\b.{0,60}\b(?:societe|entreprise)\b")
+# « A) Partie réservée à l'administration », dont « Signataire du marché : » est la personne publique ; « B) Partie réservée au prestataire »
+_PARTIE = r"\bpartie (?:reservee|a (?:remplir|completer|renseigner)) (?:a|au|aux|par) (?:l |la |le |les )?"
+_A_L_ACHETEUR = re.compile(rf"{_PARTIE}(?:administration|acheteur|pouvoir adjudicateur|maitre d ouvrage|maitrise d ouvrage|personne publique|collectivite|commune)\b")
+_AU_CANDIDAT = re.compile(rf"{_PARTIE}(?:prestataire|candidat|titulaire|entreprise|soumissionnaire|operateur|fournisseur)s?\b|^je soussignee?\b")
+# « Agissant pour mon propre compte ou pour le compte de … / Mandataire du groupement solidaire / Dont le siège est : » : il parle encore de lui
+_A_QUEL_TITRE = re.compile(r"^(?:agissant )?(?:(?:en )?(?:tant que|qualite de) )?mandataire (?:du|d un|solidaire)\b")
+_L_UN_OU_L_AUTRE = re.compile(r"\bpropre compte ou (?:au nom et )?pour (?:le )?compte de(?: la societe| l entreprise)?$")
 _PERSONNE = re.compile(r"\b(?:propre compte|nom personnel|(?:operateur|entrepreneur) individuel)\b")
 _SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe|au nom de la societe)\b")
 
@@ -118,8 +125,8 @@ _DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
 ))
 _LIAISON = frozenset("""de du des d la le les l et ou a au aux en n no numero numeros complet complete exact sociale social postale agissant ayant son sa ses
     pour compte unite etablissement qui executera prestation prestations candidat individuel membre groupement titulaire contractant soumissionnaire
-    entreprise societe operateur economique code principal e s je nous immatricule immatriculee immatriculation inscrit inscrite inscription sur un
-    renseignements civilite engage personne marche legal representant est concernant identite sous""".split())
+    entreprise societe operateur activite economique code principal e s je nous immatricule immatriculee immatriculation inscrit inscrite inscription sur un
+    renseignements civilite engage personne marche legal representant est concernant identite sous dont""".split())
 _NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:legale? )?(?:de )?)?(?:l |la |de |m )?(?:entreprise|societe)$")
 _LA_SOCIETE = re.compile(r"(?:^|(?<=,))[^,]*\b(?:soci[ée]t[ée]|entreprise)\s*$", re.IGNORECASE)
 _DES_MOTS = re.compile(r"[^\W\d_]{2}")
@@ -133,6 +140,8 @@ def _demandees(libelle: str) -> tuple[str, ...]:
     libelle = re.split(r",? à défaut\b", libelle)[0]
     dehors = cr.cle_de(re.sub(r"\([^)]*\)?|\[[^\]]*\]?", " ", libelle))
     dedans = cr.cle_de(" ".join(re.findall(r"\(([^)]*)", libelle)))
+    if _L_UN_OU_L_AUTRE.search(dehors):
+        return ("nom_si_societe",)
     if not dehors or len(dehors) > 260 or _PERSONNE.search(dehors) or _SI_DIFFERENTE.search(dedans) and "siege" in dehors and "postale" not in dehors:
         return ()
     if _AUTRE.search(re.sub(r"(?:candidat|titulaire) individuel ou (?:du )?membre du groupement", " ", dehors)):
@@ -173,6 +182,9 @@ def _lire(libelle: str) -> tuple[list[str], str]:
 _PLACE = re.compile(r"(?:[ \xa0]*(?:\[[\s.…]*\]|[.…_‥·⋅]{3,}|…|_{2,}|[\u2002\u2003]{2,}|[ \xa0]{6,}|\t))+")
 _POINTS = re.compile(r"\[[\s.…]*\]|[.…_‥·⋅]{3,}+(?:\s*+[.…_‥·⋅]{3,}+)*+|…+|_{2,}|[\u2002\u2003]{2,}|[ \xa0]{6,}")
 _INVITE = re.compile(r"^\s*(?:cliquez|appuyez)\b[^\n]{0,60}\btexte\.?\s*$", re.I)
+_ENTRE_CROCHETS = re.compile(r"\[([^\[\]\n]{3,60})\]")
+_SOUSSIGNE = re.compile(r"(?i)\bsoussignée?s?(?:\(e\))?[\s,]*$")
+_TABLE = re.compile(r"(?i)^(?:toc|tm)\s?\d$")
 _OCCUPEE = tuple(qn(f"w:{nom}") for nom in ("drawing", "pict", "object", "sym", "checkBox"))
 _SUR_LA_BASE = re.compile(r"(?i)\bengage la soci[ée]t[ée](?: *:)?(\s*)(?=sur la base)")
 
@@ -256,9 +268,16 @@ def _vide(tc) -> bool:
     return next(tc.iter(*_OCCUPEE), None) is None and (cr._rien(_PLACE.sub("", texte).replace("\n", "")) or bool(_INVITE.match(texte)))
 
 
+def _de_la_table(p) -> bool:
+    """« A.2 - Signataire du marché : ........ 3 » : une ligne de la table des matières ne se remplit pas."""
+    style = p.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
+    return (style is not None and bool(_TABLE.match(style.get(qn("w:val"), "")))
+            or any(lien.get(qn("w:anchor"), "").startswith("_Toc") for lien in p.iter(qn("w:hyperlink"))))
+
+
 def _du_paragraphe(p) -> Iterator[_Ligne]:
     texte, _signes = _vue(p)
-    if not texte.strip():
+    if not texte.strip() or _de_la_table(p):
         return
     debut = 0
     for bout in texte.split("\n"):
@@ -279,14 +298,19 @@ def _du_bout(p, texte: str, decalage: int) -> Iterator[_Champ]:
         yield _Champ(("nom_dans_la_phrase",), p, decalage + (m.start(1) + 1 if blancs else m.end()), decalage + m.end() - blancs,
                      precis=blancs, suite="" if blancs else " ")
         return
+    for m in _ENTRE_CROCHETS.finditer(texte):                               # « Nous, [Nom du candidat], souhaitons… »
+        if (cles := _demandees(m[1])) and _DES_MOTS.search(texte[m.end():]):
+            yield _Champ(cles, p, decalage + m.start(), decalage + m.end(), suite=texte[m.end():], phrase=cles == ("nom",))
     avant = 0
     for m in _PLACE.finditer(texte):
+        if "\t" in m.group(0) and re.match(r"[ \xa0]*:\s*$", texte[m.end():]):
+            continue                                                         # « au SIRET sous le n° →→ : » : la valeur suit les deux-points
         libelle, points = texte[avant:m.start()], _POINTS.search(m.group(0))
         phrase = bool(points and (dit := _LA_SOCIETE.search(libelle[-80:])) and _DES_MOTS.search(texte, m.end(), m.end() + 80) and _NOMMEE.match(cr.cle_de(dit[0])))
         libelle = dit[0] if phrase else libelle
         avant = m.end()
         au_bout = not texte[m.end():].strip()
-        if not (points or au_bout or libelle.rstrip().endswith(":")) or not (cles := _demandees(libelle)):
+        if not (points or au_bout or libelle.rstrip().endswith(":") or _SOUSSIGNE.search(libelle)) or not (cles := _demandees(libelle)):
             continue
         if points:
             yield _Champ(cles, p, decalage + m.start() + points.start(), decalage + m.start() + points.end(), suite=texte[m.end():], phrase=phrase)
@@ -305,8 +329,16 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
     ecrits: set[str] = set()
     demandes: set[str] = set()
     ecritures: list[tuple[_Champ, list[tuple[str, str]]]] = []
-    candidat = clos = signe = False
+    candidat = clos = signe = a_l_acheteur = False
+    lui = -9                                                                 # la dernière ligne où l'entreprise se nomme
     for i, ligne in enumerate(lignes):
+        if _AU_CANDIDAT.search(ligne.cle):
+            candidat = candidat or a_l_acheteur
+            a_l_acheteur = False
+        elif _A_L_ACHETEUR.search(ligne.cle):
+            a_l_acheteur = True
+        if a_l_acheteur or i - lui <= 3 and _A_QUEL_TITRE.match(ligne.cle):
+            continue
         champs = [c for c in ligne.champs if not (attestation and set(c.cles) & _PAR_LE_SIGNATAIRE)]
         if not champs:
             if _IDENTITE.search(ligne.cle):
@@ -333,6 +365,7 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
             if champ.bloc and any(not c.bloc and set(c.cles) & {"nom", "adresse"} for l in lignes[i + 1:i + 4] for c in l.champs):
                 continue
             demandes |= set(cles)
+            lui = i if set(cles) & {"signataire", "nom_si_societe"} else lui
             valeurs = [(cle, valeur) for cle in cles if (valeur := _valeur(cle, champ, lignes, i, identite))]
             if valeurs:
                 ecritures.append((champ, valeurs))
@@ -445,7 +478,7 @@ def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:
 
 def _a_l_autre_statut(lignes: list[_Ligne], personne: Optional[str]) -> set[int]:
     """« ☐ m'engage pour mon propre compte : … ☐ engage la société : … », chacun ses lignes : celles de l'autre statut restent vides."""
-    propre = next((i for i, l in enumerate(lignes) if _PERSONNE.search(l.cle)), None)
+    propre = next((i for i, l in enumerate(lignes) if _PERSONNE.search(l.cle) and not _L_UN_OU_L_AUTRE.search(l.cle)), None)
     societe = next((i for i, l in enumerate(lignes) if _SOCIETE.search(l.cle)), None)
     if propre is None or societe is None:
         return set()
@@ -479,6 +512,8 @@ def _precisees(champ: _Champ, lignes: list[_Ligne], i: int) -> tuple[str, ...]:
 def _valeur(cle: str, champ: _Champ, lignes: list[_Ligne], i: int, identite: Mapping[str, str]) -> str:
     if cle == "nom_dans_la_phrase":
         return identite.get("nom", "")
+    if cle == "nom_si_societe":                                              # sans la forme juridique, on ne sait pas pour le compte de qui
+        return identite.get("nom", "") if identite.get("personne_physique") == "" else ""
     voisins = {c for l in lignes[max(i - 1, 0):i + 6] for autre in l.champs for c in autre.cles}
     if cle == "adresse":
         separee = voisins & {"cp", "cp_ville"} and identite.get("voie")
@@ -537,9 +572,10 @@ def _poser(champ: _Champ, valeur: str) -> None:
         return
     avant = signes[champ.debut - 1][0] if champ.debut else None
     colle = bool(champ.debut) and texte[champ.debut - 1] not in " \xa0\t\n"
-    if tabulations and not _ligne_de_points(p):
+    suivie = bool(champ.suite.strip())                                       # « Téléphone : →→ Fax : » : le dernier taquet reste devant ce qui suit
+    if tabulations and not _ligne_de_points(p) and not (suivie and len(tabulations) == 1):
         avant, colle = tabulations[0], False
-        for tab in tabulations[1:]:
+        for tab in tabulations[1:-1] if suivie else tabulations[1:]:
             tab.getparent().remove(tab)
     _inserer(p, avant, (" " if colle else "") + valeur + (" " if champ.suite == " " else ""), champ.debut - 1)
 
