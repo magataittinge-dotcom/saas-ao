@@ -170,8 +170,8 @@ test('la date limite des questions : calculée avec sa règle, ou « À vérif
 
 test('points à éclaircir : invitation sans unité décomptée, puis questions sourcées avec « Copier », ou « rien à poser »', () => {
   const avant = renderToStaticMarkup(<PointsAEclaircirVue points={undefined} date={DATE_RELATIVE} preparation={PREP} />)
-  assert.match(avant, /Source : RC-demo\.pdf</)
-  assert.match(renderToStaticMarkup(<PointsAEclaircirVue points={undefined} date={{ ...DATE_RELATIVE, page: 20 }} preparation={PREP} />), /Source : RC-demo\.pdf · page\s20</)
+  assert.match(avant, /Source\s: RC-demo\.pdf</)
+  assert.match(renderToStaticMarkup(<PointsAEclaircirVue points={undefined} date={{ ...DATE_RELATIVE, page: 20 }} preparation={PREP} />), /Source\s: RC-demo\.pdf · page\s20</)
   assert.match(avant, /Préparer les questions/)
   assert.match(avant, /ne décompte rien de votre abonnement/)
   assert.doesNotMatch(avant, /€|euro/i)
