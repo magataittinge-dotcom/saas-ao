@@ -64,6 +64,10 @@ def _gardees(plan):
     ("Qualité des moyens matériels", ["partie_c.materiels"]),
     ("Qualité des ouvrages", ["partie_b.qualite_ouvrages"]),
     ("Qualité et sécurité", ["partie_b.qualite_ouvrages", "partie_b.securite"]),
+    ("Historique de l'entreprise", ["partie_a.historique"]),
+    ("Protection du monument historique", []),
+    ("Moyens prévus pour réaliser les travaux", ["partie_c.effectifs", "partie_c.materiels"]),
+    ("Moyens prévus pour la protection des existants", []),
     ("Un dispositif de suivi connecté du chantier", []),
     ("Analyse des contraintes et difficultés du site occupé", []),
     ("Variantes", []),
@@ -150,11 +154,14 @@ def test_une_piece_technique_ne_donne_pas_le_plan():
 
 
 def test_la_liste_du_memoire_passe_avant_celle_d_une_note():
-    note = "Une note environnementale comprendra :\n- le tri des déchets ;\n- les nuisances ;\n- le transport des matériaux.\nArticle 3"
-    listes = _listes(note) + _listes(REGLEMENT)
+    note = "Une note {} comprendra :\n- le tri des déchets ;\n- les nuisances ;\n- le transport des matériaux.\nArticle 3"
+    listes = _listes(note.format("technique")) + _listes(REGLEMENT)
     assert [l["memoire"] for l in listes] == [False, True]
     assert pc.liste_du_plan(listes) is listes[1]
     assert pc.liste_du_plan(listes[:1]) is listes[0]                   # « note technique » : le mémoire sous un autre nom
+    a_part = _listes(note.format("environnementale"))
+    assert pc.liste_du_plan(a_part) is None                             # elle ne dit rien du reste du mémoire
+    assert "Le tri des déchets" in [p["libelle"] for p in parties_des_listes(a_part)]
 
 
 def test_deux_rubriques_font_un_cadre_mais_pas_un_plan_de_reglement():
@@ -454,7 +461,7 @@ def test_ce_que_demande_une_autre_piece_se_range_sans_doublon():
     nouvelles = [p for p in plan if not p["retiree"] and p["cle"] not in {q["cle"] for q in seul if not q["retiree"]}]
     ids = {p["libelle"]: p["id"] for p in listes[1]["parties"]}
     assert {(p["cle"], p["titre"], p["attendue"]) for p in nouvelles} == {
-        ("partie_b.dechets", "Traitement des déchets", ids["La gestion des déchets"]),
+        ("partie_b.dechets", "Gestion des déchets", ids["La gestion des déchets"]),              # dans les mots de l'acheteur
         ("partie_c.ajout_1", "Zorglub quantique", ids["Un zorglub quantique"])}
 
 
@@ -463,6 +470,45 @@ def test_une_rubrique_deja_dite_en_d_autres_mots_n_est_pas_doublee():
     reglement = "Le mémoire technique comprendra :\n- les contraintes liées au site occupé ;\n- les moyens humains.\nArticle 7"
     plan = pc.proposer([], _listes(cadre, cadre=True) + _listes(reglement))
     assert [p["titre"] for p in plan if ".ajout_" in p["cle"]] == ["Contraintes du site occupé"]
+
+
+OFFRE = """▪ Un mémoire technique présentant l'organisation et la méthodologie
+o Les entreprises devront notamment préciser :
+▪ Leur méthodologie d'intervention sur les charpentes existantes.
+▪ Les moyens de protection des ouvrages anciens et des pierres.
+▪ La gestion des accès et des zones de chantier.
+▪ Les modalités de coordination entre les trois lots.
+▪ Les moyens humains et matériels mobilisés.
+4 Sélection des candidatures
+"""
+
+
+def test_les_sous_criteres_notes_l_emportent_sur_une_liste_qui_ne_dit_pas_tout():
+    criteres = _notes("Moyens humains et matériels affectés au chantier", "Méthodologie et organisation des travaux",
+                      "Protection du monument historique et qualité des interventions", "Gestion des déchets")
+    listes = [*_listes(OFFRE), pc.liste_des_notes(criteres)]
+    chapitres = dict(_gardees(pc.proposer(criteres, listes)))
+    assert list(chapitres) == [s["nom"] for s in criteres[0]["sous_criteres"]]
+    # chaque point demandé est dans le chapitre qui en parle, sous les mots de l'acheteur
+    assert {"Méthodologie détaillée", "Gestion des accès et des zones de chantier", "Modalités de coordination entre les trois lots"} <= {
+        titre for _cle, titre in chapitres["Méthodologie et organisation des travaux"]}
+    assert ("partie_c.ajout_1", "Moyens de protection des ouvrages anciens et des pierres") in chapitres["Protection du monument historique et qualité des interventions"]
+    assert [titre for _cle, titre in chapitres["Gestion des déchets"]] == ["Gestion des déchets"]
+    assert not any(cle == "partie_a.historique" for parties in chapitres.values() for cle, _titre in parties)
+    assert "Moyens humains et matériels mobilisés" not in {titre for parties in chapitres.values() for _cle, titre in parties}
+    # la même liste, entière : c'est elle qui fait le plan
+    entiere = [*_listes(OFFRE.replace("notamment ", "")), listes[-1]]
+    assert pc.liste_du_plan(entiere) is entiere[0]
+    # et sans sous-critère noté, celle qui ne dit pas tout vaut mieux que rien
+    assert pc.liste_du_plan(_listes(OFFRE))["partielle"]
+
+
+def test_une_demande_de_deux_sujets_ne_donne_pas_son_titre_a_deux_parties():
+    cctp = "Le mémoire technique devra comporter :\n- la sécurité et la gestion des déchets ;\n- les références.\nArticle 2"
+    plan = pc.proposer([], _listes(REGLEMENT) + _listes(cctp, plan=False))
+    titres = {p["cle"]: p["titre"] for p in plan if not p["retiree"]}
+    assert (titres["partie_b.securite"], titres["partie_b.dechets"]) == ("Dispositions relatives à la sécurité", "Traitement des déchets")
+    assert titres["partie_a.references"] == "Références"
 
 
 # ── Ce que l'écran en montre, ce que l'entreprise en fait ─────────────────────

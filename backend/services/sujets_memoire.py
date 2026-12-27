@@ -29,7 +29,7 @@ def _sujet(mots: str, principale: str, gardees: str = "", jumelles: str = "", pr
 
 
 _EQUIPE = "partie_a.organigramme partie_a.roles_missions partie_c.effectifs"
-_MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techniques|logistiques|apportes|prevus? pour))"
+_MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techniques|logistiques|apportes|prevus? pour (?!realiser |executer |l'execution |la realisation |les travaux)))"
 
 # « Qualité et pertinence de la méthodologie », « Qualité des moyens humains » : l'acheteur dit comment il note, pas le contrôle des ouvrages.
 _NOTEE = (r"(?:(?:,? et |, )(?:de )?(?:la |l')?(?:adequation|pertinence|coherence|clarte|precision|completude|justesse|exhaustivite)|"
@@ -81,7 +81,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\brelations? avec\b|\breunions?\b|\bcoordination\b|\bcoactivite\b", "partie_b.interlocuteur"),
     _sujet(r"\binformatiques?\b|\blogiciels?\b|\bbim\b|\bnumeriques?\b", "partie_a.moyens_informatiques"),
     _sujet(r"\bpresentation (?:generale )?(?:de l'|du |de la |de votre |de notre |de )?(?:entreprise|candidat|societe|groupement|soumissionnaire)|"
-           r"^(?:l'|votre |notre )?entreprise$|\bhistorique\b|\borganisation de l'entreprise\b", "partie_a.historique",
+           r"^(?:l'|votre |notre )?entreprise$|(?<!monument )(?<!batiment )(?<!edifice )(?<!site )(?<!centre )\bhistorique\b|\borganisation de l'entreprise\b", "partie_a.historique",
            "partie_a.historique partie_a.activites partie_a.implantation",
            proches="partie_a.engagement_qualitatif partie_a.moyens_informatiques partie_a.fournisseurs"),
     _sujet(r"\bimplantation\b(?! (?:du|des|de la|de l') ?(?:chantier|ouvrages?|base|installations?))|\bproximite\b|\bagences?\b",

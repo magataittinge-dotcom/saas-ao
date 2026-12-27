@@ -169,7 +169,7 @@ def test_les_textes_des_chapitres_se_rangent_au_contrat_du_memoire(monkeypatch):
     # l'export et l'écran y lisent les chapitres de l'acheteur, dans son ordre
     assert [(c.titre, [s.intitule for s in c.sections]) for c in chapitres_du_memoire(res)] == [
         ("1. Moyens humains", ["1.1 Organigramme du chantier, avec les habilitations de chacun", "1.2 Effectif par phase"]),
-        ("2. Méthodologie de réalisation", ["2.1 Contraintes du site occupé", "2.2 Phasage", "2.3 Traitement des déchets"]),
+        ("2. Méthodologie de réalisation", ["2.1 Contraintes du site occupé", "2.2 Phasage", "2.3 Gestion des déchets et leur traçabilité"]),
         ("3. Planning", [""])]
 
 
