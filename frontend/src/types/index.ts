@@ -382,6 +382,13 @@ export type ChecklistSourceKind = 'vault' | 'dce_template'
 
 /** Le format demandé pour un tableau de prix (serveur : services/format_des_prix.py). */
 export type FormatDePrix = 'tableur' | 'pdf'
+/** Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur (GET /projects/{id}/formulaires/{pièce}/apercu). */
+export interface FormulairePrerempli {
+  remplis: string[]
+  /** Demandés par le formulaire, et que « Mon entreprise » ne dit pas encore. */
+  a_renseigner: string[]
+}
+
 export interface FormatDemande {
   /** Demandés, tous. */
   formats: FormatDePrix[]

@@ -31,6 +31,11 @@ export async function telechargerModele(projet: string, ligne: string, secours: 
   enregistrerFichier(await api.get<Blob>(`/projects/${projet}/checklist/${ligne}/modele`, { responseType: 'blob' }), secours)
 }
 
+/** Un formulaire Word de l'acheteur, l'identité de l'entreprise déjà écrite. Un ancien Word passe par LibreOffice : quelques secondes. */
+export async function telechargerFormulaire(projet: string, trame: string, secours: string): Promise<void> {
+  enregistrerFichier(await api.get<Blob>(`/projects/${projet}/formulaires/${trame}`, { responseType: 'blob', timeout: 90_000 }), secours)
+}
+
 /** Le cadre de réponse de l'acheteur, rempli des renvois au mémoire : le fichier du dossier téléchargé. Le mémoire se met en page pour
  *  que ses pages soient justes : il faut quelques secondes. */
 export async function telechargerCadre(projet: string, ligne: string, secours: string): Promise<void> {
