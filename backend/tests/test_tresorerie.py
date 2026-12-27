@@ -103,6 +103,11 @@ def _dite(texte: str, id_: str, **infos) -> dict:
      ["Pour la recevoir", "Prévue au-dessus"]),
     ("Une avance de 5 % est versée. Lorsque l'avance excède 80 000 €, elle est garantie par une garantie à première demande.",
      ["Au-dessus de 80\u00a0000\u00a0€ d'avance, il faut d'abord une garantie à première demande de votre banque."], ["caution", "Prévue au-dessus"]),
+    ("Une avance de 5 % est versée. 7.2 Garanties financières de l'avance\nLe titulaire doit justifier de la constitution d'une caution\npersonnelle et "
+     "solidaire ou d'une garantie à première demande à concurrence de 100,00 % du montant de l'avance.",
+     ["Pour la recevoir, il faut d'abord une garantie à première demande ou une caution de votre banque."], []),
+    ("Une avance de 5 % est versée. Le titulaire justifie d'une garantie à première demande du montant de l'avance. La caution n'est pas acceptée.",
+     ["une garantie à première demande de votre banque"], ["caution"]),
     ("Une avance de 5 % est versée, sans garantie à première demande.", [], ["garantie", "au-dessus"]),
     ("Une avance de 5 % est versée. La retenue de garantie est remplacée par une garantie à première demande.", [], ["garantie", "au-dessus"]),
 ])
