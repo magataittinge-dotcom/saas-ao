@@ -5,8 +5,8 @@ d'abord de qui elle parle (l'acheteur, le candidat, un cotraitant, un sous-trait
 place vide, dans la partie du candidat, reçoit une valeur, et chaque renseignement ne s'écrit qu'une fois. Une ligne qui demande autre
 chose, même d'un mot (« Nom de l'établissement bancaire », « Adresse internet »), reste à l'entreprise.
 
-Jamais écrits : un prix, un compte bancaire, une case à cocher, une date, une signature. Dans une attestation de visite, « Je soussigné »
-est l'agent de l'acheteur : seule la société y est nommée.
+Jamais écrits : un prix, un compte bancaire, une case à cocher (sauf `_cocher_le_lot`), une date, une signature. Dans une attestation de visite,
+« Je soussigné » est l'agent de l'acheteur : seule la société y est nommée.
 """
 from __future__ import annotations
 
