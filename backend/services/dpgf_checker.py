@@ -1,7 +1,7 @@
 """Contrôle de forme d'un tableau de prix rempli par l'entreprise (DPGF, BPU, DQE), tableur ou Word : sans IA, et sans avis sur un prix.
 
 Des faits, à leur ligne du tableur, ou sous leur désignation dans un Word : une ligne sans prix ou à 0 €, une cellule en erreur de calcul, un total affiché qui n'est pas la
-somme de ses lignes. Une ligne est à chiffrer quand elle porte une unité ou une quantité : un titre de chapitre, une note, un sous-total
+somme de ses lignes, une ligne ou une quantité qui n'est plus celle de l'acheteur (`trame_des_prix`). Une ligne est à chiffrer quand elle porte une unité ou une quantité : un titre de chapitre, une note, un sous-total
 n'en ont pas ; ou quand la même est chiffrée dans une autre tranche. Les colonnes se repèrent par l'en-tête ; sans colonne d'unité ou de quantité et de prix reconnues, rien n'est vérifié
 (`nb_lignes` à 0, dit dans `notes`) : jamais de devinette. Lecture bloquante : à appeler hors de la boucle d'événements."""
 import logging
@@ -11,9 +11,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from itertools import combinations, islice, zip_longest
 from pathlib import Path
-from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
-from services import extraction_processus
+from services import extraction_processus, trame_des_prix
 from services.accords import enumerer
 from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets, texte_des_cellules, zone_des_intitules
 from services.garde_archives import ArchiveDemesuree, controler_tableur
@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 _MAX_LIGNES = 20_000        # lues par onglet
 _NOMMEES = 3                # lignes citées avec leur désignation ; au-delà, leurs numéros
 _NOMMEES_WORD = 8           # un tableau Word n'a pas de numéros de ligne
+_TABLEURS = (".xlsx", ".xlsm", ".xls", ".ods")
 _TITRE_DE_LOT = 150         # caractères, au plus, du paragraphe qui l'annonce
 _WORD = (".docx", ".doc", ".odt")
 _PLAGES = 20                # numéros ou plages de numéros écrits dans une remarque
@@ -111,6 +112,7 @@ class _Onglet:
     forfaits: bool = False                                  # des montants sans unité ni quantité : lus, jamais comptés
     hors_options: bool = False                              # `total` : celui de la base, des options chiffrées ont le leur
     multiplie: str = ""                                     # « Total Chambre | ens | 12 | 16 650 » : un total compté douze fois
+    rangees: List["_Rangee"] = field(default_factory=list)  # toutes, pour les comparer à celles de l'acheteur
 
 
 @dataclass
@@ -121,22 +123,27 @@ class _Rangee:
     a_chiffrer: bool = False
     numero_de_prix: str = ""    # « 3.2.1 »
     muette: bool = False        # rien d'écrit après sa désignation
+    quantites: Tuple[Optional[float], ...] = ()
 
 
-def check_dpgf(file_path: Path, attente_s: Optional[float] = None) -> dict:
+def check_dpgf(file_path: Path, attente_s: Optional[float] = None, trame: Optional[Path] = None) -> dict:
     """Le rapport : `valid` (rien à relever), `warnings` (ce qui est à relire), `notes` (ce qui n'a pas été vérifié ou compté), `total_ht`
     (le total hors taxes du tableau, None s'il ne se lit pas sans doute possible), `nb_lignes` à chiffrer, dont `nb_lignes_remplies` et
-    `nb_lignes_vides`. `attente_s` : le temps laissé à un processus de lecture pour se libérer."""
+    `nb_lignes_vides`. `attente_s` : le temps laissé à un processus de lecture pour se libérer. `trame` : le tableau vierge de l'acheteur,
+    comparé à celui-ci quand les deux sont des tableurs, ou les deux des Word."""
     suffixe = file_path.suffix.lower()
     if suffixe == ".pdf":
         return _rapport(notes=["PDF : les prix ne s'y lisent pas cellule par cellule, la forme n'est pas vérifiée"])
     if suffixe in _WORD:
-        return _check_word(file_path, attente_s)
-    if suffixe not in (".xlsx", ".xlsm", ".xls", ".ods"):
+        return _check_word(file_path, attente_s, trame if trame and trame.suffix.lower() in _WORD else None)
+    if suffixe not in _TABLEURS:
         return _rapport([f"Format non supporté : {suffixe}"])
     try:
-        return extraction_processus.lire_hors_api(controler_classeur, file_path, attente_s=attente_s)
+        return extraction_processus.lire_hors_api(
+            controler_classeur, file_path, str(trame) if trame and trame.suffix.lower() in _TABLEURS else None, attente_s=attente_s)
     except TravailPdfiumEchoue as e:        # délai, mémoire, serveur occupé : jamais relu dans l'API
+        if trame and e.raison != "attente":
+            return check_dpgf(file_path, attente_s)             # le fichier de l'acheteur y est peut-être pour tout
         return _non_lu(file_path, e, "Tableur non lisible en l’état : ouvrez-le dans votre tableur, enregistrez-le au format .xlsx, puis redéposez-le")
 
 
@@ -147,38 +154,54 @@ def _non_lu(chemin: Path, echec: TravailPdfiumEchoue, conseil: str) -> dict:
     return _rapport([conseil])
 
 
-def controler_classeur(chemin: str) -> dict:
+def _lire_tableur(chemin: Path) -> Tuple[List[_Onglet], int]:
+    """(ses onglets de prix, le nombre de ses formules jamais calculées)."""
+    controler_tableur(chemin)           # bombe de décompression : jamais ouverte
+    lus: list = []
+    ods = chemin.suffix.lower() == ".ods"
+    feuilles = onglets_ods(chemin, lignes_vides_exactes=True, formules_sans_valeur=lus) if ods else onglets(chemin)
+    releves = [o for o in (_lire_onglet(nom, lignes) for nom, lignes in feuilles) if o is not None]
+    return releves, len(lus) if ods else compter_formules_sans_valeur(chemin)
+
+
+def controler_classeur(chemin: str, trame: Optional[str] = None) -> dict:
     """Le rapport d'un tableur, lu dans le processus d'extraction."""
     file_path = Path(chemin)
-    suffixe = file_path.suffix.lower()
     try:
-        controler_tableur(file_path)    # bombe de décompression : jamais ouverte
-        lus: list = []
-        if suffixe == ".ods":
-            feuilles = onglets_ods(file_path, lignes_vides_exactes=True, formules_sans_valeur=lus)
-        else:
-            feuilles = onglets(file_path)
-        releves = [o for o in (_lire_onglet(nom, lignes) for nom, lignes in feuilles) if o is not None]
-        sans_valeur = len(lus) if suffixe == ".ods" else compter_formules_sans_valeur(file_path)
+        releves, sans_valeur = _lire_tableur(file_path)
     except Exception as e:
         logger.warning("Contrôle d'un tableau de prix impossible (%s) : %s", fichier_sans_nom(file_path), motif(e))
         # Seule la garde des archives écrit pour l'utilisateur ; ailleurs, le texte peut citer un chemin du serveur.
         suite = str(e) if isinstance(e, ArchiveDemesuree) else (
             "ouvrez-le dans votre tableur, enregistrez-le au format .xlsx, puis redéposez-le")
         return _rapport([f"Tableur non lisible en l’état : {suite}"])
-    return _assembler(releves, sans_valeur)
+    return _assembler(releves, sans_valeur, _de_l_acheteur(lambda: _lire_tableur(Path(trame))[0]) if trame else [])
 
 
-def _check_word(chemin: Path, attente_s: Optional[float]) -> dict:
+def _de_l_acheteur(lire: Callable[[], List[_Onglet]]) -> List[_Onglet]:
+    """Les tableaux de la trame ; aucun si elle ne se lit pas : celui de l'entreprise se contrôle quand même."""
+    try:
+        return [o for o in lire() if o.lignes]
+    except Exception as e:
+        logger.warning("Tableau de prix de l'acheteur non comparé : %s", motif(e))
+        return []
+
+
+def _lire_word(chemin: Path, attente_s: Optional[float]) -> List[_Onglet]:
+    parties = _parties_du_word(extraction_processus.tableaux_du_fichier(chemin, attente_s))
+    return [o for nom, lignes in parties.items() if (o := _lire_onglet(nom, lignes, word=True)) is not None]
+
+
+def _check_word(chemin: Path, attente_s: Optional[float], trame: Optional[Path]) -> dict:
     conseil = "Tableaux non lisibles en l’état : ouvrez le fichier dans Word, enregistrez-le au format .docx, puis redéposez-le"
     try:
-        parties = _parties_du_word(extraction_processus.tableaux_du_fichier(chemin, attente_s))
+        releves = _lire_word(chemin, attente_s)
     except TravailPdfiumEchoue as e:
         return _non_lu(chemin, e, conseil)
     except Exception as e:              # abîmé, protégé
         logger.warning("Contrôle d'un tableau de prix Word impossible (%s) : %s", fichier_sans_nom(chemin), motif(e))
         return _rapport([conseil])
-    return _assembler([o for nom, lignes in parties.items() if (o := _lire_onglet(nom, lignes, word=True)) is not None], 0)
+    return _assembler(releves, 0, _de_l_acheteur(lambda: _lire_word(trame, attente_s)) if trame else [])
 
 
 def _parties_du_word(blocs: Iterable) -> Dict[str, List[list]]:
@@ -374,7 +397,8 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
         nombres = [m for m in montants if isinstance(m, float)]
         libelle = texte_des_cellules(ligne[colonnes.intitules.start:colonnes.intitules.stop])
         libelle = libelle or next((ligne[j] for j, _ in textes if j < min(colonnes.mesures)), "")
-        rangee = _Rangee(numero, abreger(libelle, 60), re.sub(r"^(?:\d+ )+", "", norm(libelle)), numero_de_prix=_numero(ligne, colonnes))
+        rangee = _Rangee(numero, abreger(libelle, 60), re.sub(r"^(?:\d+ )+", "", norm(libelle)), numero_de_prix=_numero(ligne, colonnes),
+                         quantites=tuple(_nombre(ligne[j]) for j in colonnes.mesures if j not in colonnes.unites))
         suite.append(rangee)
         libelle = rangee.libelle
         if rangee.numero_de_prix and en_option and not f"{rangee.numero_de_prix}.".startswith(f"{en_option}."):
@@ -442,6 +466,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
         else:
             onglet.sans_prix.append(citee)
 
+    onglet.rangees = suite
     oubliees = _oubliees(suite)
     onglet.lignes += len(oubliees)
     onglet.sans_prix = sorted(onglet.sans_prix + oubliees)
@@ -662,7 +687,7 @@ def _plages(numeros: List[int]) -> str:
     return enumerer(dites)
 
 
-def _remarque(sujet: str, lignes: List[Tuple[int, str]], word: bool) -> str:
+def _remarque(sujet: str, lignes: List[Tuple[int, str]], word: bool, ou: str = "du tableur") -> str:
     """Trois lignes se nomment ; au-delà, leurs numéros, pour les retrouver dans le tableur. Dans un Word, toujours leur désignation."""
     if word:
         noms = [f"« {libelle} »" for _, libelle in lignes[:_NOMMEES_WORD] if libelle]
@@ -670,7 +695,7 @@ def _remarque(sujet: str, lignes: List[Tuple[int, str]], word: bool) -> str:
         return sujet + (f" : {', '.join(noms)}" if noms else "") + (f" et {_pluriel(reste, 'autre', 'autres')}" if noms and reste else "")
     if len(lignes) <= _NOMMEES:
         return f"{sujet} : " + ", ".join(f"ligne {n}" + (f" ({libelle})" if libelle else "") for n, libelle in lignes)
-    return f"{sujet} : lignes {_plages([n for n, _ in lignes])} du tableur"
+    return f"{sujet} : lignes {_plages([n for n, _ in lignes])} {ou}"
 
 
 def _remarques(o: _Onglet) -> List[str]:
@@ -684,7 +709,32 @@ def _remarques(o: _Onglet) -> List[str]:
     return dites + o.totaux_faux
 
 
-def _assembler(releves: List[_Onglet], sans_valeur: int) -> dict:
+def _face_a_la_trame(remplis: List[_Onglet], trame: List[_Onglet]) -> Tuple[Dict[str, List[str]], List[str]]:
+    """Par onglet rempli, ce qui n'est plus le tableau de l'acheteur : (à relire, à savoir)."""
+    a_relire: Dict[str, List[str]] = {}
+    a_savoir: List[str] = []
+    for o in remplis if trame else []:
+        meme = [t for t in trame if norm(t.nom) == norm(o.nom)] or trame
+        k = trame_des_prix.la_plus_proche(o.rangees, [t.rangees for t in meme])
+        ecarts = trame_des_prix.comparer(o.rangees, meme[k or 0].rangees)
+        if k is None and len(remplis) > 1:              # une feuille de l'entreprise, à côté de celle de l'acheteur
+            continue
+        if ecarts.un_autre_tableau:
+            combien = f"ne reprend aucune des {ecarts.attendues} lignes" if not ecarts.reprises else f"reprend {ecarts.reprises} des {ecarts.attendues} lignes"
+            a_relire[o.nom] = [f"Ce tableau {combien} de celui de l'acheteur : vérifiez que c'est bien le sien, dans sa dernière version, que vous avez rempli"]
+            continue
+        a_relire[o.nom] = [_remarque(_pluriel(len(lignes), un, plusieurs), lignes, o.word, ou) for lignes, un, plusieurs, ou in (
+            (ecarts.retirees, "ligne du fichier de l'acheteur ne se retrouve pas dans ce tableau",
+             "lignes du fichier de l'acheteur ne se retrouvent pas dans ce tableau", "de son fichier"),
+            (ecarts.quantites, "quantité différente de celle de l'acheteur", "quantités différentes de celles de l'acheteur", "du tableur"),
+            (ecarts.libelles, "libellé différent de celui de l'acheteur", "libellés différents de ceux de l'acheteur", "du tableur")) if lignes]
+        if ecarts.ajoutees:
+            a_savoir.append(_remarque(_pluriel(len(ecarts.ajoutees), "ligne ajoutée à celles de l'acheteur", "lignes ajoutées à celles de l'acheteur"),
+                                      ecarts.ajoutees, o.word))
+    return a_relire, a_savoir
+
+
+def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet]) -> dict:
     """Un classeur ou un bordereau de tous les lots n'est rempli que dans les onglets, ou les parties, de l'entreprise : les autres ne
     comptent pas, et le rapport le dit."""
     remplis = [o for o in releves if o.prix or o.forfaits]
@@ -699,7 +749,10 @@ def _assembler(releves: List[_Onglet], sans_valeur: int) -> dict:
     if releves and not remplis:
         alertes.append("Aucun prix dans ce tableau : ce fichier est peut-être la trame de l'acheteur, pas votre version remplie")
     else:
-        alertes += [f"{'' if o.word else 'Onglet '}« {o.nom or 'Autres tableaux'} » : {r}" if len(comptes) > 1 else r for o in comptes for r in _remarques(o)]
+        touches, ajouts = _face_a_la_trame(remplis, trame)
+        alertes += [f"{'' if o.word else 'Onglet '}« {o.nom or 'Autres tableaux'} » : {r}" if len(comptes) > 1 else r
+                    for o in comptes for r in _remarques(o) + touches.get(o.nom, [])]
+        notes += ajouts
         if any(o.totaux_faux and not o.word for o in comptes):
             notes.append("Un total qui ne tombe pas juste vient souvent d'une formule de la trame, qui oublie une ligne : vérifiez les cellules qu'elle additionne")
         if any(o.hors_options and o.total is not None for o in comptes):
