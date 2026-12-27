@@ -54,7 +54,7 @@ def _ranges(contenu, nom):
 
 # ─── Ce qui est une note du mémoire ───────────────────────────────────────────
 
-@pytest.mark.parametrize("nom", ["Note environnementale", "Notice hygiène et sécurité", "Une note sur la gestion des déchets", "Démarche qualité",
+@pytest.mark.parametrize("nom", ["Note environnementale", "Mémoire environnemental", "Notice hygiène et sécurité", "Une note sur la gestion des déchets", "Démarche qualité",
                                  "Moyens humains et matériels affectés au chantier", "Les moyens matériels", "Organigramme du chantier",
                                  "Note d’organisation du chantier", "Organisation du chantier", "Méthodologie d’exécution"])
 def test_ce_que_le_memoire_contient(nom):
@@ -62,7 +62,7 @@ def test_ce_que_le_memoire_contient(nom):
 
 
 @pytest.mark.parametrize("nom", [
-    None, "", "Note de calcul", "Notices techniques et notes de calcul spécifiques aux matériels équivalents proposés", "Note technique sur les matériels",
+    None, "", "Mémoire technique", "Mémoire justificatif", "Note de calcul", "Notices techniques et notes de calcul spécifiques aux matériels équivalents proposés", "Note technique sur les matériels",
     "Notice d’entretien", "Notice de sécurité incendie", "Notice sur les matériaux biosourcés", "Note sur le délai", "Note de sujétions chiffrées",
     "Fiches techniques des matériaux", "Références de travaux", "Plan de prévention et de sécurité", "Extrait Kbis", "Certificat environnemental",
     "Attestation sur les moyens humains", "Liste du matériel"])

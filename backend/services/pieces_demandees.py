@@ -36,7 +36,7 @@ def piece_lue(valeur: Any) -> dict:
     if code in ("", "null", "none", AUCUNE) and not nom:
         return {"type": AUCUNE}
     condition = _mot(valeur.get("si"))
-    if code == "memoire_technique" and dessin(nom):
+    if code == "memoire_technique" and (dessin(nom) or _A_PART.match(fond(nom))):
         code = "autre"                              # joint au mémoire, à fournir par l'entreprise : Synorix écrit, il ne dessine pas ses plans
     return {"type": code if code in CODES else "autre", "nom": nom or None,
             "quand": ATTRIBUTION if _mot(valeur.get("quand")) == ATTRIBUTION else DEPOT,
@@ -44,6 +44,13 @@ def piece_lue(valeur: Any) -> dict:
 
 
 _DESSIN = re.compile(r"\W*(?:(?:des|les)\s+)?(?:plans|schemas|croquis|dessins|coupes|photos|photographies)\b(?!\s+(?:d.)?organisa)")
+
+
+# « Fiches techniques des matériaux » : le fabricant les donne. « Mémoire environnemental » : un second mémoire, dans son propre fichier.
+_A_PART = re.compile(r"\W*(?:(?:des|les|un|le)\s+)?(?:fiches?\s+(?:techniques?|produits?|fabricants?)|documentations?\s+(?:techniques?|fabricants?|commerciales?)"
+                     r"|notices\s+(?:techniques|(?:du|des)\s+fabricants?)|avis\s+techniques?|echantillons?|"
+                     r"memoires?\s+(?:(?:de|d.|sur|relatif\s+a(?:ux?)?)\s*(?:l.|la|le|les)?\s*)?(?:environnement\w*|developpement\s+durable|rse|securite|hygiene|"
+                     r"social\w*|insertion|dechets?))\b")
 
 
 def dessin(nom: str) -> bool:

@@ -15,7 +15,7 @@ from services.sujets_memoire import sujets
 
 EXTRAIT = "extrait_memoire"                 # son type dans la liste des pièces
 
-_NOTE = re.compile(r"(?:(?:une?|la|les?) )?(?:courte |breve )?(?:(?:note|notice|demarche|methodologie|organigramme)\b|moyens (?:humains|materiels)\b|"
+_NOTE = re.compile(r"(?:(?:une?|la|les?) )?(?:courte |breve )?(?:(?:note|notice|demarche|methodologie|organigramme|memoire(?! (?:technique|justificatif|methodologique)))\b|moyens (?:humains|materiels)\b|"
                    r"organisation d(?:u|es) (?:chantier|travaux)\b)")
 _D_UN_AUTRE = re.compile(r"\b(?:calculs?|dimensionnement|incendie|fabricants?|produits?|entretien|maintenance|utilisation|montage|pose|incidences?|"
                          r"proposes?|equivalente?s?)\b|^(?:une? |la )?(?:note|notice) technique")
