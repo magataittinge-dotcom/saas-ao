@@ -612,7 +612,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         if any(c.document_type_required in AJOUTEES.values() and (fichier_joint(c) or c.linked_document_id)
                and notes_remises.remplace(c.details, ligne.details) for c in checklist_items):
             return
-        if notes_remises.du_memoire(memoire.content_json, ligne.details):
+        if notes_remises.du_memoire(memoire.content_json, ligne.details, project.criteres_jugement):
             nom = _nommer("02_Offre", ligne.details, ".pdf" if soffice_available() else ".docx")
             plan.entrees.append(EntreeZip("02_Offre", nom, "note", piece=ligne))
         elif not ligne.condition:

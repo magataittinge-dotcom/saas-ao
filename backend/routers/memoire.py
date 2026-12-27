@@ -1175,7 +1175,8 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
 def note_du_memoire(project, memoire, org, db, nom: str) -> bytes:
     """Le Word d'une note que le règlement demande à part (`notes_remises`) : ses parties du mémoire et leurs dessins, sans la carte."""
     logo_image = logo_de(org)
-    return build_memoire_docx(notes_remises.du_memoire(memoire.content_json, nom), **_identite(project, memoire, org, db), garde=False, sommaire=False,
+    note = notes_remises.du_memoire(memoire.content_json, nom, project.criteres_jugement)
+    return build_memoire_docx(note, **_identite(project, memoire, org, db), garde=False, sommaire=False,
                               visuels=_visuels_du_memoire(project, memoire, db, logo_image), logo_image=logo_image, piece=nom,
                               caracteres=caracteres_du_memoire(db, project, memoire.lot or ""))
 
