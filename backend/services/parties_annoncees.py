@@ -330,10 +330,11 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
         if signe == "." and abrege(t, fin):
             continue
         if verdict(fin):                                                      # « … devra comporter les moyens humains, le planning »
-            verbe = list(_CONTENU.finditer(t.plie, debut, fin))
-            if verbe and _DETERMINE.match(t.plie, verbe[-1].end()):
-                yield _Annonce(phrase if phrases == 0 else debut, verbe[-1].end(), False, fin=fin, partielle=True,
-                               jointes=_a_joindre(avant, t.plie[debut:verbe[-1].end()], phrases > 0))
+            verbe = list(_CONTENU.finditer(t.plie, debut, fin))               # ou « détaillera dans un mémoire environnemental, sa démarche, … »
+            liste = verbe[-1].end() if verbe else b + 1 if phrases == 0 and t.brut[b] == "," else b
+            if _DETERMINE.match(t.plie, liste):
+                yield _Annonce(phrase if phrases == 0 else debut, liste, False, fin=fin, partielle=True,
+                               jointes=_a_joindre(avant, t.plie[debut:liste], phrases > 0))
         if phrases == 0 and _du_chantier(avant, dite_jusqu_a(fin)):
             return                                                            # « … des notes méthodologiques. Elles décriront : »
         phrases, debut = phrases + 1, i
@@ -368,6 +369,17 @@ _PUCE = (re.compile(rf"(?<=\s)[{CLASSE_PUCES}]\s"), 2)
 _VIRGULE_ARTICLE = (re.compile(rf",?\s(?:et|ainsi que),?\s+le cas echeant,?\s+(?={_DETERMINANT})|"
                                rf"(?<!cas echeant),(?!\s*le cas echeant)\s*(?:(?:et|ainsi que)\s+)?(?={_DETERMINANT})|{_ET}(?!le cas echeant)"), 1)
 _VIRGULE = (re.compile(rf"[,.]\s|{_ET}"), 1)
+# « la composition et la provenance des matériaux », « le tri, la collecte et l'évacuation des déchets » : un nom qui ne dit rien sans la
+# suite reste avec elle.
+_SANS_COMPLEMENT = (
+    rf"{_DETERMINANT}\s*(?:nature|origine|provenance|composition|qualite|quantite|quantification|type|destination|durabilite|reparabilite|"
+    r"performance|limitation|reduction|maitrise|prevention|gestion|suivi|traitement|tri|collecte|stockage|transport|evacuation|valorisation|"
+    r"recyclage|elimination|entretien|maintenance|mise en (?:oeuvre|place))s?")
+_SANS_SUITE = re.compile(rf"\s*{_SANS_COMPLEMENT}(?:(?:\s*,|\s+(?:et|ainsi que))\s+{_SANS_COMPLEMENT})*\s*")
+# « Il sera également indiqué la durabilité des équipements, la réparabilité des équipements. » : la phrase d'après complète la liste.
+_ENSUITE = re.compile(
+    rf"\W*(?:il\s+(?:y\s+)?(?:sera|devra etre)\s+(?:egalement|aussi|en outre)\s+{_PASSE}|"
+    rf"(?:il|elle|le candidat|l'entreprise|le soumissionnaire)\s+(?:{_CONJUGUE})\s+(?:egalement|aussi|en outre))(?=\s+{_DETERMINANT})")
 # « les dispositions relatives à la gestion des déchets, à la réduction des nuisances et au choix des matériaux »
 _A = r"(?:a\s+(?:la\s|l')|aux?\s)\s*"
 _RELATIVES = re.compile(rf"\b(?:relati(?:f|ve)s?|quant)\s+(?={_A})")
@@ -435,8 +447,24 @@ def _elements_dans_la_phrase(t: Texte, debut: int, fin: int | None) -> list[_Ele
         coupes = [m.span() for m in separateur.finditer(t.plie, debut, fin)]
         if len(coupes) >= combien:
             bornes = [(debut, debut), *coupes, (fin, fin)]
-            return [_element(t.brut[x[1]:y[0]], x[1], y[0], y[0]) for x, y in zip(bornes, bornes[1:])]
+            morceaux: list[tuple[int, int]] = []
+            for x, y in zip(bornes, bornes[1:]):
+                seul = morceaux and _SANS_SUITE.fullmatch(t.plie, *morceaux[-1])
+                morceaux.append((morceaux.pop()[0] if seul else x[1], y[0]))
+            return [_element(t.brut[a:b], a, b, b) for a, b in morceaux]
     return []
+
+
+def _dite_ensuite(t: Texte, fin: int) -> list[_Element]:
+    """Ce qu'ajoute la phrase qui suit une liste écrite dans une phrase."""
+    if not (reprise := _ENSUITE.match(t.plie, fin, fin + 300)):
+        return []
+    debut = reprise.end()
+    limite = next((m.start() for m in _FIN_DE_ZONE.finditer(t.brut, debut, min(len(t.brut), debut + 600))
+                   if m.group(0) != "." or not abrege(t, m.start())), None)
+    if limite is None:
+        return []
+    return _elements_dans_la_phrase(t, debut, limite) or [_element(t.brut[debut:limite], debut, limite, limite)]
 
 
 def _elements_en_lignes(lignes: list[Ligne], largeur: int) -> list[_Element]:
@@ -499,6 +527,8 @@ def _listes_annoncees(t: Texte) -> Iterator[tuple[_Annonce, str, list[_Element]]
             continue
         for annonce in _annonces_de(t, a, m.end()):
             if elements := _liste_de(t, annonce):
+                if annonce.fin is not None and t.brut[annonce.liste - 1] != "(":
+                    elements += [e for e in _dite_ensuite(t, annonce.fin) if _du_metier(e.libelle) and not _hors_memoire(e.libelle)]
                 lu = elements[-1].fin
                 yield annonce, m.group(0), elements
                 break
@@ -693,7 +723,8 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
 
     ``textes`` : des ``{"texte", "source"}``, avec ``"cadre": True`` pour le cadre de mémoire joint au dossier et ``"plan": False``
     pour une pièce technique (elle ajoute des demandes, elle ne donne pas le plan du mémoire). ``memoire`` : la liste est celle du
-    mémoire technique, pas d'une note à part (« note méthodologique » ; celle sur l'environnement n'en donne pas le plan). ``jointes`` : ce sont des documents
+    mémoire technique, pas d'une note à part (« note méthodologique » ; celle sur l'environnement, ou le « mémoire environnemental »,
+    n'en donne pas le plan). ``jointes`` : ce sont des documents
     à joindre au mémoire (programme, notes) ; les dessins n'y sont pas, la liste des pièces les demande à l'entreprise. ``partielle`` :
     l'acheteur ne dit pas tout (« notamment », ou quelques mots de la phrase même).
     ``parties`` : ``{"id", "libelle", "numero", "details", "source", "case", "sous"}``, dans l'ordre de l'acheteur ; ``details`` = ce
@@ -710,8 +741,9 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
                     for annonce, objet, elements in islice(_listes_annoncees(t), _MAX_LISTES)]
         for annonce, objet, elements in lues:
             if parties := _parties(t, elements, source, annonce.phrase):
-                memoire = objet.startswith(("memoire", "offre"))
-                plan = entree.get("plan", True) and not (objet.startswith("not") and objet.endswith(("environnementale", "environnementales")))
+                a_part = objet.split() == ["memoire", "environnemental"]
+                memoire = objet.startswith(("memoire", "offre")) and not a_part
+                plan = entree.get("plan", True) and not a_part and not (objet.startswith("not") and objet.endswith(("environnementale", "environnementales")))
                 sortie.append({"cadre": bool(entree.get("cadre")), "plan": plan, "memoire": memoire, "jointes": annonce.jointes,
                                "partielle": annonce.partielle, "groupe": entree.get("groupe"), "parties": parties})
     return sortie

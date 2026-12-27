@@ -531,3 +531,32 @@ def test_le_cas_echeant_n_est_pas_une_partie(phrase, elements):
 def test_une_puce_qui_commence_par_le_cas_echeant():
     [liste] = _listes("Le mémoire technique comprendra :\n- la méthodologie ;\n- le planning ;\n- Le cas échéant, le rôle des sous-traitants.\nArticle 7")
     assert [p["libelle"] for p in liste["parties"]] == ["La méthodologie", "Le planning", "Le rôle des sous-traitants"] and not liste["partielle"]
+
+
+# ── Le mémoire environnemental demandé par le cahier des clauses ──────────────
+
+A_PART = ("11 - Développement durable\nL'entreprise détaillera dans un mémoire environnemental, sa démarche en termes de développement \n"
+          "durable, la composition et la provenance des matériaux, ainsi que les moyens mis en place pour le traitement \ndes déchets. "
+          "Il sera également indiqué la durabilité des équipements (durée de vie), la réparabilité des \néquipements.\n12 - Réception\n")
+
+
+def test_un_memoire_environnemental_dit_dans_une_phrase_et_dans_celle_qui_suit():
+    [liste] = _listes(A_PART)
+    assert [p["libelle"] for p in liste["parties"]] == [
+        "Sa démarche en termes de développement durable", "La composition et la provenance des matériaux",
+        "Les moyens mis en place pour le traitement des déchets", "La durabilité des équipements (durée de vie)",
+        "La réparabilité des équipements"]
+    assert (liste["plan"], liste["memoire"], liste["partielle"]) == (False, False, True)       # une note à part ne donne pas le plan du mémoire
+
+
+@pytest.mark.parametrize("phrase, elements", [
+    ("les moyens humains, le tri, la collecte et l'évacuation des déchets, le planning.",
+     ["Les moyens humains", "Le tri, la collecte et l'évacuation des déchets", "Le planning"]),
+    ("les moyens humains, le planning et la gestion des déchets.", ["Les moyens humains", "Le planning", "La gestion des déchets"]),
+    ("la méthodologie et le planning. Le candidat précisera également la provenance des enrobés.",
+     ["La méthodologie", "Le planning", "La provenance des enrobés"]),
+    ("la méthodologie et le planning. Il sera également remis l'attestation d'assurance, le bordereau des prix.", ["La méthodologie", "Le planning"]),
+    ("la méthodologie et le planning. Le candidat précisera également la provenance des enrobés", ["La méthodologie", "Le planning"]),
+])
+def test_un_nom_sans_complement_reste_avec_la_suite_et_la_phrase_d_apres_complete(phrase, elements):
+    assert _lus(f"Le mémoire technique précisera {phrase}") == elements

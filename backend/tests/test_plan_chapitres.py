@@ -127,6 +127,11 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("L'entreprise devra obligatoirement joindre un planning détaillé", "Planning détaillé"),
     ("Le candidat fournit une note sur la gestion des déchets", "Gestion des déchets"),
     ("L'entreprise et ses moyens", "Entreprise et ses moyens"),
+    ("La composition et la provenance des matériaux", "Composition et provenance des matériaux"),
+    ("Le tri, la collecte et l’évacuation des déchets", "Tri, collecte et évacuation des déchets"),
+    ("La méthodologie et le planning", "Méthodologie et planning"),
+    ("La réponse à ses contraintes", "Réponse aux contraintes"),
+    ("La gestion de ses déchets", "Gestion des déchets"),
 ])
 def test_une_phrase_du_reglement_devient_un_titre(libelle, titre):
     assert pc.titre_court(libelle) == titre
