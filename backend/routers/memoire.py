@@ -191,7 +191,7 @@ def get_memoire_preflight(
         ).order_by(_VaultDoc.category, _VaultDoc.file_name).all()
     ]
 
-    lots = _ids_des_lots(project)
+    lots = {lot["id"]: lot.get("nom") or "" for lot in project.lots_detectes or [] if lot.get("id")}
     plannings = get_documents_for_lot(
         pieces_recues(db, project_id).filter(ProjectDocument.type == "planning")
         .order_by(ProjectDocument.uploaded_at.desc(), ProjectDocument.file_name).all(), project.selected_lot, lots, avec_info=True)

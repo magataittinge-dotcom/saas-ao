@@ -5,7 +5,7 @@ Exporté d'un logiciel, il écrit ses tâches et leurs dates. Dessiné dans un t
 que Synorix n'y a rien lu, et l'ouvrir."""
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from datetime import date, timedelta
 from functools import lru_cache
 from itertools import islice
@@ -14,7 +14,7 @@ from typing import NamedTuple, Optional
 from models.project import TEXTE_PROVISOIRE
 from services import extraction_processus, planning_dessine, planning_tableur
 from services.ancres_projet import chemin_pdf, chemin_tableur
-from services.corps_metier import nomme_un_ouvrage
+from services.corps_metier import en_mots, nomme_un_ouvrage
 from services.document_tagger import _normalize_lot_num, d_un_seul_lot, rattache_au_lot
 from services.lots_cites import lots_cites
 from services.pdfium_processus import TravailPdfiumEchoue
@@ -45,6 +45,9 @@ _NOM_MAX = 400                                    # caractères, jusqu'aux dates
 _SANS_DATE = date(2001, 1, 1)                     # un lundi : les semaines d'un planning dessiné sans l'année se comptent à partir de lui
 # « 05 PEINTURE : mise en peinture » : le lot en tête de chaque tâche, s'il revient d'une ligne à l'autre. Un numéro de ligne ne revient pas.
 _LOT_EN_TETE = re.compile(r"0?(\d{1,2})[ .:-]+(?=[^\W\d]{2})")
+# Les métiers qu'un planning écrit après le numéro, souvent abrégés (« 02 ELEC ») ; une « porte » ou un « plafond » est un ouvrage, à qui le pose.
+_METIERS = ("maconnerie", "terrassement", "demolition", "desamiantage", "charpente", "couverture", "etancheite", "menuiserie", "serrurerie",
+            "metallerie", "platrerie", "carrelage", "peinture", "plomberie", "chauffage", "ventilation", "electricite")
 _LIGNES, _DUREE_MAX, _DATES_DE_SUITE = 1_000, 3_650, 2      # tâches lues dans une pièce ; jours entre le début et la fin d'une seule ; au-delà : une frise
 
 
@@ -128,6 +131,30 @@ def texte_dessine(piece) -> Optional[str]:
         for t in grille["taches"])))
 
 
+def _lot_du_metier(nom: str, lots_du_rc: Collection[str]) -> Optional[str]:
+    """« 03 ELEC : prises » quand l'électricité est le lot 2 : le numéro est une faute de frappe, le métier non. None si aucun lot, ou plus
+    d'un, ne se nomme ainsi."""
+    premier = en_mots(nom).partition(" ")[0].rstrip("s")
+    metier = next((m for m in _METIERS if len(premier) >= 4 and m.startswith(premier)), None)
+    if not metier or not isinstance(lots_du_rc, Mapping):
+        return None
+    siens = [lot for lot, intitule in lots_du_rc.items() if any(mot.rstrip("s") == metier for mot in en_mots(intitule).split())]
+    return _normalize_lot_num(siens[0]) if len(siens) == 1 else None
+
+
+def _sous_leur_ouvrage(lues: list[Tache]) -> list[Tache]:
+    """« Quincaillerie » deux fois au même lot : chacune prend le nom de l'ouvrage (« PORTE C1 »), la ligne sans numéro qui la contient."""
+    fois = Counter((t.titre, t.nom) for t in lues if t.titre)
+    ouvrage, nommees = None, []
+    for t in lues:
+        if not t.titre:
+            ouvrage = t
+        elif ouvrage and fois[t.titre, t.nom] > 1 and ouvrage.debut <= t.debut and t.fin <= ouvrage.fin:
+            t = t._replace(nom=f"{t.nom} ({ouvrage.nom})")
+        nommees.append(t)
+    return nommees
+
+
 def _des_cases(grille: dict, lots_du_rc: Collection[str]) -> Lues:
     """Les tâches d'une grille coloriée, du lundi au vendredi de leurs semaines."""
     lundi, lues = date.fromisoformat(grille["lundi"]) if grille["lundi"] else _SANS_DATE, []
@@ -135,9 +162,12 @@ def _des_cases(grille: dict, lots_du_rc: Collection[str]) -> Lues:
     fois = Counter(m[1] for m in en_tete if m)
     par_lot = sum(n > 1 for n in fois.values()) > 1 and fois.keys() <= {_normalize_lot_num(lot) for lot in lots_du_rc}
     for t, m in zip(grille["taches"], en_tete):
-        nom, titre = (t["nom"][m.end():], f"Lot {m[1]}") if m and par_lot else (t["nom"], t["groupe"])
+        nom, titre = t["nom"], t["groupe"]
+        if m and par_lot:
+            nom = nom[m.end():]
+            titre = f"Lot {_lot_du_metier(nom, lots_du_rc) or m[1]}"
         lues.append(Tache(nom, lundi + timedelta(weeks=t["debut"]), lundi + timedelta(weeks=t["fin"], days=4), t["nom"], titre))
-    return Lues(lues, None if grille["lundi"] else grille["semaines"])
+    return Lues(_sous_leur_ouvrage(lues) if par_lot else lues, None if grille["lundi"] else grille["semaines"])
 
 
 def _lots(tache: Tache) -> list[str]:
@@ -189,6 +219,7 @@ def _de_ses_ouvrages(lues: list[Tache], nom_du_lot: Optional[str]) -> list[dict]
 def pour_le_lot(plannings: Collection, lot: Optional[str], lots_du_rc: Collection[str] = (), nom_du_lot: Optional[str] = None,
                 grille: Callable[[object], Optional[dict]] = lambda _piece: None, sans_lots: bool = False) -> Optional[dict]:
     """Les dates du lot dans ces plannings (ceux qui le concernent), à défaut celles de tous les travaux, et les phases de ses travaux.
+    `lots_du_rc` : leurs numéros ou, mieux, {numéro: intitulé}.
     `grille` lit les cases coloriées de celui dont le texte ne dit aucune date ; sans l'année, `debut` et `fin` sont nuls et `numeros` dit de
     quelle semaine à quelle semaine. `sans_lots` : le marché n'en a pas, ou un seul ; un planning qui n'en nomme aucun est celui de ses
     travaux. `semaines` est nul quand rien ne s'y lit, et le résultat None sans planning lu."""

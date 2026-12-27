@@ -102,6 +102,24 @@ def test_le_numero_du_lot_en_tete_des_taches_et_une_ligne_sur_deux_grisee(lire):
     assert _phases(grille, "lot4", ["lot1", "lot4"])[0]["du_lot"] is False    # le lot 5 n'existe pas : ces numéros disent autre chose
 
 
+def test_le_metier_ecrit_l_emporte_sur_un_numero_mal_tape(lire):
+    """« 03 ELEC » dans le planning de l'acheteur, quand l'électricité est le lot 2 : le menuisier reprenait la tâche de l'électricien, et la
+    sienne, tapée « 04 MENUISERIE », lui manquait."""
+    noms = ["PORTE C1", "03 MENUISERIE : quincaillerie", "02 ELEC : essais", "VOLETS C2", "03 MENUISERIE : quincaillerie", "04 MENUISERIE porte C3",
+            "03 ELEC : prises", "04 PORTE AUTO : pose", "04 PORTE AUTO : réglages"]
+    grille = lire(*tableau([(nom, (1, 3, NOIR) if nom[0] in "PV" else (k % 4, k % 4, NOIR)) for k, nom in enumerate(noms)], semaines=range(1, 13), prefixe="",
+                           mois=[], entete=[("Mois 1", _x(1), HAUT - 21), ("Mois 2", _x(5), HAUT - 21)]))
+    lots = {"lot1": "Lot 1 - Maçonnerie", "lot2": "ELECTRICITE", "lot3": "Menuiseries extérieures", "lot4": "Porte automatique"}
+    assert [nom for nom, *_ in _phases(grille, "lot3", lots)[1]] == [
+        "MENUISERIE : quincaillerie (PORTE C1)", "MENUISERIE : quincaillerie", "MENUISERIE porte C3"]        # la seconde, hors des dates de ses volets
+    assert [nom for nom, *_ in _phases(grille, "lot2", lots)[1]] == ["ELEC : essais", "ELEC : prises"]
+    assert [nom for nom, *_ in _phases(grille, "lot4", lots)[1]] == ["PORTE AUTO : pose", "PORTE AUTO : réglages"]
+    # deux lots du même métier, ou des lots sans leur nom : le numéro décide
+    for autres in ({**lots, "lot1": "Menuiseries intérieures"}, list(lots)):
+        assert "ELEC : prises" in [nom for nom, *_ in _phases(grille, "lot3", list(autres))[1]]
+    assert "MENUISERIE porte C3" in [nom for nom, *_ in _phases(grille, "lot4", {**lots, "lot1": "Menuiseries intérieures"})[1]]
+
+
 def test_des_lignes_simplement_numerotees_ne_sont_pas_des_lots(lire):
     grille = lire(*tableau([(f"0{k} Tâche {'abcdef'[k]}", (k, k + 1, NOIR)) for k in range(1, 6)]))
     assert _phases(grille, "lot4", [f"lot{n}" for n in range(1, 6)])[0]["du_lot"] is False
