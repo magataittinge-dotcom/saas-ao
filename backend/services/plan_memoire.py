@@ -314,7 +314,7 @@ def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: di
         "resume": {
             "parties": len(gardees), "retirees": len(plan) - len(gardees),
             "sous_criteres_total": rattachement["total"], "sous_criteres_servis": rattachement["servis"],
-            "limite_pages": limite_pages["pages"] if limite_pages else None, "fiches_remplies": fiches,
+            "limite_pages": limite_pages["pages"] if limite_pages and not limite_pages.get("chapitres") else None, "fiches_remplies": fiches,
         },
         "limite_pages": limite_pages,
     }

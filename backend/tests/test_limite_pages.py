@@ -3,8 +3,11 @@ import time
 
 import pytest
 
+from services import parties_annoncees
 from services.exigences_memoire import est_contenu_technique, relier_exigences
-from services.limite_pages import MAX_EXTRAIT, depassement, limite_de_pages, limite_retenue, sans_fichiers
+from services.limite_pages import (
+    MAX_EXTRAIT, depassement, limite_de_pages, limite_par_chapitre, limite_retenue, pour_ces_chapitres, presentation, sans_fichiers,
+)
 
 GARDE, SOMMAIRE, ANNEXES = "garde", "sommaire", "annexes"
 
@@ -309,6 +312,80 @@ def test_un_texte_piege_ne_ralentit_pas(motif):
     depart = time.perf_counter()
     _lue(texte, "lot1")
     assert time.perf_counter() - depart < 5
+
+
+# ── La longueur de chaque chapitre ────────────────────────────────────────────
+
+@pytest.mark.parametrize("titre, pages", [
+    ("Moyens humains et matériels affectés aux travaux : 2 pages maximum", 2),
+    ("Démarche environnementale\u00a0: 1 page maximum", 1),
+    ("Méthodologie (5 pages maximum, hors annexes)", 5),
+    ("Méthodologie (5 pages)", 5),
+    ("Méthodologie 5 pages maximum", 5),
+    ("Note de sécurité – une page maxi", 1),
+    ("Planning, une page A3 maximum", 1),
+    ("Sécurité (limitée à deux pages recto)", 2),
+    ("Sécurité (2 pages maximum) (10 points)", 2),
+    ("Sécurité (10 points) - 2 pages max.", 2),
+    ("Sécurité : 2 pages maximum. Le candidat décrit ses dispositions.", 2),
+    ("Moyens humains (CV d’une page maximum)", None),         # la longueur du CV, pas celle du chapitre
+    ("Moyens humains (CV : 2 pages maximum)", None),
+    ("Sécurité : 3 pages minimum", None),
+    ("Sécurité : voir page 3", None),
+    ("Sécurité ........ page 3", None),
+    ("Organisation, références et 3 pages d'exemples", None),
+])
+def test_la_longueur_ecrite_au_bout_d_un_titre_est_celle_du_chapitre(titre, pages):
+    lue = _chapitres(titre, "Références")
+    assert (lue and [(f["pages"], f["nom"]) for f in lue["fichiers"]]) == (pages and [(pages, parties_annoncees.libelle(titre))])
+
+
+@pytest.mark.parametrize("dessous, pages", [
+    ("2 pages maximum", 2), ("(Maximum 2 pages)", 2), ("Nombre de pages maximum : 2", 2), ("Réponse limitée à deux pages.", 2),
+    ("Ce chapitre ne dépassera pas 3 pages.", 3), ("Décrire l'équipe.\n2 pages au plus", 2),
+    ("Le planning ne dépassera pas 1 page.", None), ("Le candidat décrit en 2 pages maximum son organisation", None),
+    ("Équipe\n2 pages maximum\nMatériel\n1 page maximum", None),       # deux longueurs : celle du chapitre n'est pas dite
+])
+def test_une_ligne_sous_le_titre_peut_la_dire(dessous, pages):
+    partie = {"id": "a", "libelle": "Moyens", "details": dessous, "sous": [], "source": {"type": "cadre", "extrait": "1. Moyens"}}
+    lue = limite_par_chapitre([partie])
+    assert (lue and lue["pages"]) == pages
+    if lue:
+        assert lue["source"]["extrait"] in dessous                          # le passage montré est celui qui la dit
+        assert limite_par_chapitre([{**partie, "sous": [{}]}]) is None      # une rubrique du chapitre, peut-être
+
+
+def test_les_mots_de_l_analyse_ne_fixent_pas_la_longueur_d_un_chapitre():
+    partie = {"id": "a", "libelle": "Moyens", "details": "", "source": {"type": "exigence", "extrait": "Moyens : 2 pages maximum"}}
+    assert limite_par_chapitre([partie]) is None and limite_par_chapitre([]) is None
+
+
+def test_les_chapitres_limites_se_disent_un_par_un():
+    lue = _chapitres("Moyens humains : 2 pages maximum", "Références", "Sécurité : 1 page conseillée", "Méthodologie : 3 pages maximum, hors annexes")
+    assert [(c["nom"], c["pages"]) for c in lue["chapitres"]] == [("Moyens humains", 2), ("Sécurité", 1), ("Méthodologie", 3)]
+    assert lue["pages"] == 6 and lue["conseil"] is False and lue["source"]["extrait"] == "1. Moyens humains : 2 pages maximum"
+    assert [depassement(n, f) for n, f in zip((2, 2, 4), lue["fichiers"])] == [
+        None, "2 pages pour 1 conseillée dans «\u00a0Sécurité\u00a0»", "4 pages pour 3 au plus dans «\u00a0Méthodologie\u00a0», hors annexes"]
+    assert presentation(lue) == (True, True) and sans_fichiers(lue) is lue            # six pages en tout, mais le mémoire en a d'autres
+    gardes = pour_ces_chapitres(lue, [lue["chapitres"][1]["id"], "un autre"])
+    assert gardes["pages"] == 1 and len(gardes["fichiers"]) == 1 and gardes["conseil"]
+    assert pour_ces_chapitres(lue, ()) is None and pour_ces_chapitres(None, ()) is None
+    entiere = _lue("Le mémoire technique est limité à 20 pages.")
+    assert pour_ces_chapitres(entiere, ()) is entiere
+
+
+def _chapitres(*titres):
+    """La limite que donne un cadre qui porte ces titres, numérotés s'ils ne le sont pas."""
+    texte = "\n".join(f"{n}. {t}\n\n" for n, t in enumerate(titres, 1))
+    listes = parties_annoncees.listes_du_memoire([{"texte": texte, "source": {"type": "cadre"}, "cadre": True}])
+    return limite_par_chapitre(listes[0]["parties"])
+
+
+@pytest.mark.parametrize("titre", ["Titre : 2 pages maximum" + " , " * 3_000 + "x", "Titre " + "(2 pages (" * 400, "- : " * 3_000 + "2 pages maximum"])
+def test_un_titre_piege_ne_ralentit_pas(titre):
+    depart = time.perf_counter()
+    limite_par_chapitre([{"id": "a", "libelle": "Titre", "details": titre, "source": {"extrait": titre}}])
+    assert time.perf_counter() - depart < 1
 
 
 # ── Les exigences reliées au mémoire ──────────────────────────────────────────

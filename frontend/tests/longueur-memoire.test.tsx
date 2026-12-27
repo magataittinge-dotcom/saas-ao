@@ -12,7 +12,7 @@ import { projet } from './outils/projetsFactices'
 import { lire, sansCommentaires } from './outils/sources'
 
 const RC: SourcePlan = { type: 'champ', document: 'RC', page: 7, extrait: 'Le mémoire technique ne dépassera pas 20 pages.' }
-const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, ...plus })
+const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, chapitres: [], ...plus })
 const longueur = (plus: Partial<LongueurMemoire> = {}): LongueurMemoire =>
   ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, caracteres: null, dessins_retires: [], ...plus })
 const ARIAL: CaracteresImposes = { police: 'Arial', corps: 9.5, source: { document: 'RC', page: null, extrait: 'police Arial, taille 9,5' } }
@@ -32,6 +32,14 @@ test('la phrase : la limite du dossier, puis les pages que l’acheteur compte q
   assert.equal(dite(TROP), '25 pages pour 20 au plus, hors page de garde.')
   assert.equal(dite({ pages: 25, pages_comptees: 25, depassement: '25 pages pour 20 au plus' }), '25 pages pour 20 au plus.')
   assert.equal(dite(LIBRE), 'Aucune limite de pages relevée dans le dossier.')
+})
+
+test('des chapitres limités : ils tiennent, ou celui qui déborde est nommé', () => {
+  const chapitres = [{ id: 'a', nom: 'Moyens humains', pages: 2 }, { id: 'b', nom: 'Sécurité', pages: 1 }]
+  const dite = (plus: Partial<LongueurMemoire>) => phraseLongueur(longueur({ pages: 11, pages_comptees: 3, limite_pages: limite({ pages: 3, chapitres }), ...plus }))
+  assert.equal(dite({}), 'Les 2 chapitres que l’acheteur limite tiennent dans leurs pages.')
+  assert.equal(dite({ limite_pages: limite({ pages: 2, chapitres: chapitres.slice(0, 1) }) }), 'Le chapitre que l’acheteur limite tient dans ses pages.')
+  assert.equal(dite({ depassement: '2 pages pour 1 au plus dans « Sécurité »' }), '2 pages pour 1 au plus dans « Sécurité ».')
 })
 
 test('la phrase d’une limite fixée dans le plan : elle le dit, et rappelle celle du dossier quand le mémoire la dépasse', () => {

@@ -34,7 +34,7 @@ import {
   demandesEcartees, enChapitres, groupeDe, groupesOuAjouter, horsDuPlanDemande, libelleFichesRemplies, libellePoids, parGroupe, partieQuiOuvre, peutDeplacer, renommer, renommerChapitre, partiesDemandees, supprimerAjout, versLeDossier,
   type CorpsPlan, type GroupePlan, type PartiePlan, type VuePlan,
 } from '@/lib/planMemoire'
-import type { ChoixLongueur } from '@/lib/longueurMemoire'
+import { pagesDuChapitre, type ChoixLongueur } from '@/lib/longueurMemoire'
 
 const DELAI_ENREGISTREMENT_MS = 1200
 /** Sous l'en-tête et au-dessus de la barre du bas, une rangée se voit : en deçà, l'écran la ramène au milieu. */
@@ -399,7 +399,7 @@ export default function StepPlan({ project }: { project: Project }) {
         {groupes.map((g, i) => (parChapitres ? (
           <ChapitrePlan
             key={g.id} numero={numeros.chapitres.get(g.id) ?? ''} titre={g.titre} nombre={g.parties.length}
-            demande={vue.chapitres.find((c) => c.id === g.id)?.demande ?? null} citee={citee} ajoute={g.id.startsWith('chap_')}
+            demande={vue.chapitres.find((c) => c.id === g.id)?.demande ?? null} citee={citee} pages={pagesDuChapitre(g.id, vue.limite_dossier, longueur)} ajoute={g.id.startsWith('chap_')}
             description={i !== 0 || !acheteur?.suivi ? undefined
               : acheteur.origine === 'criteres'
                 ? <>Ces chapitres sont les critères que note le <Sigle code="RC" />, hors prix, dans son ordre. Le plan y range les parties qui y répondent et celles que le dossier demande.</>

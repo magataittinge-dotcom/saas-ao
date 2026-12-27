@@ -365,6 +365,14 @@ def test_la_limite_se_dit_a_tous_les_appels_avec_qui_la_fixe(limite, dit):
     assert consigne.startswith(dit) and consigne == ma.consigne_de_longueur(_longueur(700, **limite)), "le préfixe commun ne dépend pas des mots"
 
 
+def test_la_limite_de_chaque_chapitre_se_dit_avec_son_nom():
+    chapitres = [{"id": "a", "nom": "Moyens humains", "pages": 2}, {"id": "b", "nom": "Sécurité", "pages": 1}]
+    consigne = ma.consigne_de_longueur(_longueur(chapitres=chapitres))
+    assert consigne.startswith("2 pages au plus pour le chapitre « Moyens humains » ; 1 page au plus pour le chapitre « Sécurité ». L'acheteur fixe ces "
+                               "limites : plus long, le mémoire peut faire écarter l'offre. Elles remplacent toute autre taille")
+    assert "tout le mémoire" not in consigne
+
+
 def test_refaire_une_partie_dans_une_limite_de_pages():
     for plan in (None, _habituel(), _plan()):
         appel = ma.appel_pour_refaire({"_plan": plan_range(plan)} if plan else {}, "partie_b", "dechets", plan, _longueur(130, plan))

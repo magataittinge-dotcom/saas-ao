@@ -12,7 +12,7 @@ blocs est le plus grand des deux, aucun en haut d'une page que le texte a rempli
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import pairwise, zip_longest
@@ -25,6 +25,7 @@ from services.docx_exporter import (
     _texte_imprime, derouler,
 )
 from services.docx_sommaire import ECARTS, NIVEAU_MAX, SERRES
+from services.structure_memoire import chapitre_de, parties_suivies
 from services.visuels.texte import largeur
 from services.visuels.word import RANGEES_SOLIDAIRES
 
@@ -247,6 +248,14 @@ class Document:
             groupe = []
         for p in groupe:
             self.poser(p)
+
+
+def pages_des_chapitres(contenu: dict[str, Any], chapitres: Collection[str], **mise_en_page: Any) -> Pages:
+    """Les pages que prennent ces chapitres du plan, sans la page de garde, le sommaire ni le préambule."""
+    siens = [p for p in parties_suivies(contenu) or [] if (chapitre_de(p) or {}).get("id") in chapitres]
+    if not siens:
+        return Pages(0, 0, 0)
+    return Pages(0, pages_du_memoire({**contenu, "preambule": "", "_plan": {"parties": siens}}, **mise_en_page, sommaire=False).corps, 0)
 
 
 def part_de_page(dessin: Any, caracteres: Caracteres = HABITUELS) -> float:

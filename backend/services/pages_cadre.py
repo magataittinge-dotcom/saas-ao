@@ -7,9 +7,9 @@ quelques millisecondes."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
-from itertools import chain
+from itertools import chain, pairwise
 from typing import Any, NamedTuple
 
 from docx.oxml.ns import qn
@@ -68,15 +68,21 @@ class PagesDesCadres(NamedTuple):
 
 
 def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]] = (), lot: str | None = None,
-             visuels: Sequence = (), carte: bool = False) -> Callable[[dict[str, Any]], PagesDuCadre]:
-    """De quoi compter les pages de ce cadre rempli d'un contenu ou d'un autre. Lève les mêmes erreurs que `cadre_rempli.remplir`."""
+             visuels: Sequence = (), carte: bool = False) -> Callable[..., PagesDuCadre]:
+    """De quoi compter les pages de ce cadre rempli d'un contenu ou d'un autre ; avec des ``chapitres``, les leurs seules, chacun commencé
+    en haut d'une page. Lève les mêmes erreurs que `cadre_rempli.remplir`."""
     cible = cr._ouvrir(cadre)
     lignes = cr._toutes_les_lignes(cible)
     mise = _MiseEnPage(cible)
 
-    def compter(contenu: dict[str, Any]) -> PagesDuCadre:
+    def compter(contenu: dict[str, Any], chapitres: Collection[str] | None = None) -> PagesDuCadre:
         reperes = cr._reperer(lignes, contenu, libelles, visuels)
         places = cr._places(cible, lignes, reperes, contenu, carte, visuels)
+        if chapitres is not None:
+            titres = [(i, chapitre.id) for i, chapitre, section in reperes if section is None]
+            fins = [*(cr._fin(lignes, i, suivant) for (i, _), (suivant, _) in pairwise(titres)), titres[0][0] + len(cr._a_resserrer(lignes, reperes))]
+            siens = [mise.poser(lignes, reperes, i, [], places, jusqu_a=fin) for (i, ident), fin in zip(titres, fins) if ident in chapitres]
+            return PagesDuCadre(0, sum(p.corps for p in siens), sum(p.occupees for p in siens))
         debut = cr._debut(lignes, reperes)
         tete = [*([] if cr._se_nommer(lignes, debut, candidat, lot) else cr._carte_de_visite(candidat, lot)), *cr._preambule(contenu)]
         return mise.poser(lignes, reperes, debut, tete, places)
@@ -107,7 +113,8 @@ class _MiseEnPage:
 
     # ─── Poser ───────────────────────────────────────────────────
 
-    def poser(self, lignes: list, reperes: list, debut: int, tete: list, places: list) -> PagesDuCadre:
+    def poser(self, lignes: list, reperes: list, debut: int, tete: list, places: list, jusqu_a: int | None = None) -> PagesDuCadre:
+        """``jusqu_a`` : un chapitre seul, de son titre (``debut``) à la ligne du suivant."""
         dans = {id(p.el): p for p in places if p.genre == "cellule"}
         apres = {id(p.el): p for p in places if p.genre != "cellule"}
         ecrites = {*dans, *apres}
@@ -117,6 +124,11 @@ class _MiseEnPage:
         solidaires = {id(l.el) for l in cr._avec_leur_reponse(lignes, reperes, ecrites)}
         tournes = [t for i, l in enumerate(lignes[:debut + 1]) if (sens := _saut(l.el)) and (t := i + (sens == "apres")) <= debut]
         premiere, document = max(tournes, default=0), Document(self.hauteur)
+        if jusqu_a is not None:
+            premiere, tournes = debut, []
+            lignes = lignes[:jusqu_a]
+            while lignes[-1].muette and not any(id(el) in ecrites for el in (lignes[-1].tableau, *lignes[-1].el.iter())):
+                lignes.pop()                                    # ce qui le sépare du suivant n'est pas à lui
         rappel = 0.0
         for k, ligne in enumerate(lignes[premiere:], premiere):
             if k == debut:
@@ -134,7 +146,7 @@ class _MiseEnPage:
             for el in (ligne.el, *([ligne.tableau] if finie else ())):
                 if place := apres.get(id(el)):
                     document.ajouter(self._reponse(place))
-            if _saut(ligne.el) == "apres":
+            if _saut(ligne.el) == "apres" and (jusqu_a is None or k + 1 < len(lignes)):
                 document.tourner()
         return PagesDuCadre(len(set(tournes)), document.page, document.page - 1 + document.y / document.bas)
 

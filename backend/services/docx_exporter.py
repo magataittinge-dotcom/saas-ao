@@ -832,7 +832,7 @@ def _poser_visuel(doc: Document, visuel):
 # ─── Le corps, dans l'ordre où il s'imprime ────────────────────────────────────
 
 CARTE = "carte"                      # dans `derouler` : la place de la carte de situation
-_PARTIE_DE_LA_CARTE = "implantation"
+PARTIE_DE_LA_CARTE = "implantation"
 
 
 def dessins_poses(content_json: dict[str, Any], visuels: Sequence, *, carte: bool) -> tuple[list, bool]:
@@ -840,7 +840,7 @@ def dessins_poses(content_json: dict[str, Any], visuels: Sequence, *, carte: boo
     sections = [section for chapitre in chapitres_du_memoire(content_json) for section in chapitre.sections]
     presentes = {(section.partie, section.cle) for section in sections}
     return ([v for v in visuels if v.section in presentes],
-            carte and any(section.cle == _PARTIE_DE_LA_CARTE and texte_de(content_json, section) for section in sections))
+            carte and any(section.cle == PARTIE_DE_LA_CARTE and texte_de(content_json, section) for section in sections))
 
 
 def _blocs_du_texte(text: str, *titres: str, niveau_base: int, carte: bool = False) -> Iterator[md.Bloc]:
@@ -882,7 +882,7 @@ def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: 
     _SECTION.set(section.intitule or chapitre.titre)
     if section.intitule and avec_titre:            # sinon le texte vient droit sous le titre du chapitre
         yield titre_imprime(2, section.intitule if avec_numero else section.intitule.partition(" ")[2])
-    avec_carte = carte and section.cle == _PARTIE_DE_LA_CARTE
+    avec_carte = carte and section.cle == PARTIE_DE_LA_CARTE
     yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
                                niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)
     if avec_carte:

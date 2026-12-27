@@ -7,7 +7,7 @@ import pytest
 
 from services import longueur_redaction as lr
 from services.docx_exporter import CARTE
-from services.pages_memoire import pages_du_memoire
+from services.pages_memoire import pages_des_chapitres, pages_du_memoire
 from services.structure_memoire import MODELE, plan_range
 from services.visuels.methode import etapes_depuis_texte
 
@@ -149,6 +149,47 @@ def test_une_partie_refaite_ne_prend_que_la_place_de_son_fichier():
     assert _plus(refait, CLE) == int(_plus(longueur, CLE) * 4 / 3) // 10 * 10 and set(map(tuple, vus)) == {("c1", "c2")}
     ouvert = lr.longueur_a_tenir(_par_fichier(8, None), plan, _compter_un_fichier)
     assert lr.pour_refaire(ouvert, _ecrit(plan, ouvert), "partie_c", "delai", None) is ouvert
+
+
+# ── Une limite pour certains chapitres ───────────────────────────────────────
+
+def _des_chapitres(**pages):
+    fichiers = [{**_limite(n), "nom": i, "chapitres": [i]} for i, n in pages.items()]
+    return {**_limite(sum(pages.values())), "fichiers": fichiers, "chapitres": [{"id": i, "nom": i, "pages": n} for i, n in pages.items()]}
+
+
+def _compter_un_chapitre(contenu, chapitres=None):
+    assert len({p["chapitre"]["id"] for p in contenu["_plan"]["parties"]}) == 3, "un chapitre se compte entre ceux qui l'entourent"
+    return pages_des_chapitres(contenu, chapitres)
+
+
+def test_un_chapitre_limite_se_remplit_et_les_autres_gardent_leur_place():
+    plan = _plan()
+    longueur = lr.longueur_a_tenir(_des_chapitres(c1=3, c3=1), plan, _compter_un_chapitre)
+    memoire = _ecrit(plan, longueur)
+    assert [pages_des_chapitres(memoire, [i]).total for i in ("c1", "c3")] == [3, 1]
+    assert [pages_des_chapitres(_ecrit(plan, longueur, 1.2), [i]).total for i in ("c1", "c3")] == [4, 2]
+    libre = lr.longueur_a_tenir(_des_chapitres(c1=1), plan, _compter_un_chapitre)
+    assert min(_plus(longueur, "partie_c.effectifs"), _plus(libre, "partie_c.effectifs")) >= 240 and _plus(longueur, "preambule") > 30
+    assert set(longueur.mots) == {"preambule", *(f"{p['partie']}.{p['sous_cle']}" for p in plan)}
+
+
+def test_tous_les_chapitres_limites_le_preambule_reste_court():
+    longueur = lr.longueur_a_tenir(_des_chapitres(c1=2, c2=2, c3=1), _plan(), _compter_un_chapitre)
+    assert longueur.mots["preambule"] == (180, 200)
+
+
+def test_des_chapitres_au_large_ou_absents_du_plan_ne_changent_rien():
+    assert lr.longueur_a_tenir(_des_chapitres(c1=60), _plan(), _compter_un_chapitre) is None
+    assert lr.longueur_a_tenir(_des_chapitres(c9=2), _plan(), _compter_un_chapitre) is None
+
+
+def test_une_partie_refaite_tient_dans_son_chapitre():
+    plan, limite = _plan(), _des_chapitres(c1=3)
+    longueur = lr.longueur_a_tenir(limite, plan, _compter_un_chapitre)
+    refait = lr.pour_refaire(longueur, _ecrit(plan, longueur), "partie_b", "securite", _compter_un_chapitre)
+    assert abs(_plus(refait, "partie_b.securite") - _plus(longueur, "partie_b.securite")) <= 40
+    assert lr.pour_refaire(longueur, _ecrit(plan, longueur), "partie_c", "delai", None) is longueur       # ce chapitre n'a pas de limite
 
 
 def test_dans_un_cadre_les_dessins_n_ont_que_la_place_que_ses_lignes_laissent():

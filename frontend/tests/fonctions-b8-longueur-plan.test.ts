@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PAGES_MAX, PRESENTATION_COURTE, carteLimite, choisirLongueur, depasseLeDossier, direLongueur, tropDeParties, type ChoixLongueur, type LimitePages, type Limites,
+  PAGES_MAX, PRESENTATION_COURTE, carteLimite, choisirLongueur, depasseLeDossier, direLongueur, pagesDuChapitre, tropDeParties, type ChoixLongueur, type LimitePages, type Limites,
 } from '@/lib/longueurMemoire'
 import { corpsPlan } from '@/lib/planMemoire'
 import { lire, sansCommentaires } from './outils/sources'
@@ -50,6 +50,29 @@ test('aucune limite : l’écran dit ce que Synorix a lu, jamais ce que le règl
   assert.equal(lu(carteLimite({ limite_pages: null, limite_dossier: limite() }).detail), 'Vous ne retenez pas la limite du dossier : 20 pages.')
   assert.equal(lu(carteLimite({ limite_pages: null, limite_dossier: limite({ conseil: true, precision: 'hors sommaire' }) }).detail),
     'Vous ne retenez pas la longueur conseillée par le dossier : 20 pages, hors sommaire.')
+})
+
+// ── La limite de certains chapitres ──
+
+const deux = [{ id: 'a', nom: 'Moyens humains', pages: 2 }, { id: 'b', nom: 'Sécurité', pages: 1 }]
+
+test('l’acheteur ne limite que des chapitres : combien, et de quelle longueur, jamais un total qui vaudrait pour le mémoire', () => {
+  const carte = (plus: Partial<LimitePages>) => { const c = carteLimite(suivie(plus), () => {}); return [c.libelle, c.valeur, c.detail, c.source?.libelle] }
+  assert.deepEqual(carte({ pages: 3, chapitres: deux }), ['Limite de pages', '2 chapitres', 'De 1 à 2 pages chacun', 'RC · page 7'])
+  assert.deepEqual(carte({ pages: 2, chapitres: deux.map((c) => ({ ...c, pages: 1 })) })[2], '1 page chacun')
+  assert.deepEqual(carte({ pages: 2, conseil: true, chapitres: deux.slice(0, 1) }), ['Longueur conseillée', '1 chapitre', '2 pages', 'RC · page 7'])
+  const dossier = limite({ pages: 3, chapitres: deux })
+  assert.equal(direLongueur(dossier, null), 'Le dossier limite 2 chapitres, de 1 à 2 pages chacun.')
+  assert.equal(direLongueur({ ...dossier, conseil: true }, null), 'Le dossier conseille la longueur de 2 chapitres, de 1 à 2 pages chacun.')
+  assert.equal(lu(direLongueur(dossier, { pages: 0, dossier: 3 })), 'Vous ne retenez pas la limite du dossier : 2 chapitres, de 1 à 2 pages chacun.')
+})
+
+test('chaque chapitre limité dit sa longueur sous son titre, tant que l’entreprise la suit', () => {
+  const dossier = limite({ pages: 3, chapitres: deux })
+  assert.deepEqual(['a', 'b', 'c'].map((id) => pagesDuChapitre(id, dossier, null)), ['2 pages au plus', '1 page au plus', null])
+  assert.deepEqual(['a', 'b'].map((id) => pagesDuChapitre(id, { ...dossier, conseil: true }, null)), ['2 pages conseillées', '1 page conseillée'])
+  assert.equal(pagesDuChapitre('a', dossier, { pages: 0, dossier: 3 }), null)
+  assert.equal(pagesDuChapitre('a', limite(), null) ?? pagesDuChapitre('a', null, null), null)
 })
 
 // ── L'écran du plan ──────────────────────────────────────────────────────────

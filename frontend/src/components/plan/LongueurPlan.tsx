@@ -23,7 +23,8 @@ export default function LongueurPlan({ dossier, choix, parties, demandees, onCho
 }) {
   const [vide, setVide] = useState(false)      // effacé pour retaper : le nombre du dossier ne revient qu'en quittant le champ
   const source = dossier?.source
-  const trop = tropDeParties(parties, (choix ?? dossier)?.pages, demandees)
+  const parChapitre = !!dossier?.chapitres?.length          // un nombre pour tout le mémoire n'y répondrait pas
+  const trop = parChapitre ? null : tropDeParties(parties, (choix ?? dossier)?.pages, demandees)
   return (
     <SectionEtape titre="Longueur du mémoire">
       <Carte data-longueur="" className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
@@ -41,12 +42,14 @@ export default function LongueurPlan({ dossier, choix, parties, demandees, onCho
             </p>
           )}
         </div>
-        <GroupeChamp libelle="Pages au plus" className="w-32">
-          <ChampNombre
-            valeur={vide ? null : choix ? choix.pages || null : dossier?.pages} min={1} max={PAGES_MAX} placeholder="Libre"
-            onChange={(n) => { setVide(n === null); onChoisir(choisirLongueur(n, dossier)) }} onBlur={() => setVide(false)}
-          />
-        </GroupeChamp>
+        {!parChapitre && (
+          <GroupeChamp libelle="Pages au plus" className="w-32">
+            <ChampNombre
+              valeur={vide ? null : choix ? choix.pages || null : dossier?.pages} min={1} max={PAGES_MAX} placeholder="Libre"
+              onChange={(n) => { setVide(n === null); onChoisir(choisirLongueur(n, dossier)) }} onBlur={() => setVide(false)}
+            />
+          </GroupeChamp>
+        )}
       </Carte>
     </SectionEtape>
   )

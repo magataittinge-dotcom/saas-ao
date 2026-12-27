@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Callable, Collection, Sequence
+from functools import partial
 from itertools import chain
 from typing import Literal, NamedTuple, Optional
 
@@ -27,7 +28,7 @@ from services.document_tagger import est_commune, get_documents_for_lot
 from services.dpgf_ouvrages import est_tableur
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_projet, texte_du_lot
-from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_retenue
+from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_par_chapitre, limite_retenue
 from services.lots_suivis import nom_du_lot
 from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes, une_demande
 from services.pieces_recues import pieces_recues
@@ -111,10 +112,20 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
 def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], Optional[dict]]:
     """(les listes de ce que le mémoire doit contenir et, en dernier, les sous-critères notés ; sa limite de pages), avec leur source."""
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
-    reglement = (t for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True))
-    notes = plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement)
-    listes = [*listes_du_memoire(pour_le_plan), *_prestations_supplementaires(project, lot, pour_le_plan)]
-    return [*_cadres_en_un(listes), notes], limite_de_pages(pour_la_longueur, lot, _fichiers(listes))
+    lues = [*listes_du_memoire(pour_le_plan), *_prestations_supplementaires(project, lot, pour_le_plan)]
+    listes = _avec_les_notes(project, lues, pour_le_plan)
+    return listes, limite_de_pages(pour_la_longueur, lot, _fichiers(lues)) or _limite_des_chapitres(listes)
+
+
+def _avec_les_notes(project, listes: list[dict], textes: list[dict]) -> list[dict]:
+    reglement = (t for t in textes if t["source"]["type"] == "champ" and t.get("plan", True))
+    return [*_cadres_en_un(listes), plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement)]
+
+
+def _limite_des_chapitres(listes: list[dict]) -> Optional[dict]:
+    """Celle que l'acheteur écrit chapitre par chapitre, dans la liste qui donne le plan."""
+    suivie = plan_chapitres.liste_du_plan(listes)
+    return limite_par_chapitre(suivie["parties"], partial(plan_chapitres.titre_court, exact=suivie["cadre"])) if suivie else None
 
 
 def _prestations_supplementaires(project, lot: str, textes: list[dict]) -> list[dict]:
@@ -146,9 +157,10 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
     """(la limite de pages que suit le mémoire de ce lot, celle que dit le dossier), telles que ``limite_pages`` les rend : la même, sauf si
     l'entreprise en a choisi une autre dans son plan."""
     enregistre = plan_enregistre(db, project, lot)
-    pour_la_longueur = _textes(db, project, lot, exigences)[1]
+    pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     cadres = [t for t in pour_la_longueur if t.get("cadre")]
-    du_dossier = limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ())
+    du_dossier = (limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ())
+                  or _limite_des_chapitres(_avec_les_notes(project, listes_du_memoire(pour_le_plan), pour_le_plan)))
     return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
 
 
