@@ -160,6 +160,12 @@ def test_un_pourcentage_s_ecrit_sans_zero_inutile(ecrit, lu):
     ("Les prix demeurent fermes pendant les\ndouze premiers mois. Les prix sont ensuite révisables.", "Prix fermes la première année, puis révisables"),
     ("Les prix du lot 1 sont fermes. Les prix du lot 2 sont révisables. La première année, un bilan est dressé.", "Prix fermes ou révisables selon le cas"),
     ("Les prix sont : ☐ fermes ☒ révisables.", "Prix révisables"),
+    ("Les prix sont : ☐ révisables ☒ fermes ☐ fermes et actualisables.", "Prix fermes"),
+    ("Les prix du marché sont : [ ] fermes [x] fermes, actualisables [ ] révisables.", "Prix fermes et actualisables"),
+    # une page scannée : Tesseract écrit « [ » pour une case vide, et perd parfois la case cochée ; la suite parle d'autres prix
+    ("Les prix du marché sont :\n[ Révisables Fermes actualisables [Fermes non actualisables\nEn complément : par dérogation, ces nouveaux prix sont "
+     "fermes. Les autres prix restent révisables selon les modalités du CCAP.", "Prix fermes et actualisables"),
+    ("Les prix sont fermes. En l’absence de prix révisable et passé quatre mois, une formule s’applique. Les prix seront alors actualisés.", "Prix fermes et actualisables"),
 ])
 def test_le_prix_tel_que_le_contrat_le_fixe(clause, valeur):
     assert _ligne(clause, "revision_prix")["valeur"] == valeur
@@ -331,7 +337,9 @@ def test_un_minimum_se_compare_meme_apres_une_declaration(texte):
     "Prendre connaissance du diagnostic amiante avant travaux.", "Fournir les certificats de qualification professionnelle.",
 ])
 def test_un_mot_qui_ressemble_ne_demande_pas_de_qualification(texte):
-    point = _point("qualifications", _exigence(texte))
+    demande = _exigence(texte)
+    demande.piece = None
+    point = _point("qualifications", demande)
     assert (point["statut"], point["source"]) == ("ok", None) and "Aucune qualification" in point["explication"]
 
 
@@ -390,7 +398,13 @@ def test_un_certificat_que_nomme_une_piece_demandee_se_dit(nom, dite):
     demande = _exigence("Joindre le justificatif demandé.")
     demande.piece = {"type": "qualification", "nom": nom, "quand": "depot", "si": None}
     point = _point("qualifications", demande)
-    assert (point["statut"] == "ko" and f": {nom}." in point["explication"]) if dite else point["statut"] == "ok"
+    if dite:
+        assert point["statut"] == "ko" and f": {nom}." in point["explication"]
+    else:       # l'écran disait « Aucune qualification spécifique exigée », et l'étape Pièces les demandait
+        assert (point["statut"], point["source"]["excerpt"]) == ("ok", demande.source_excerpt) and "sans en nommer un en particulier" in point["explication"]
+        assert ": Qualibat 2112." in _point("qualifications", demande, _exigence("Justifier de la qualification Qualibat 2112."))["explication"]
+        demande.piece["si"] = "sous_traitance"
+        assert "Aucune qualification" in _point("qualifications", demande)["explication"]
     assert _point("qualifications", demande, coffre=(f"autre {nom}.pdf",))["statut"] == "ok"
 
 

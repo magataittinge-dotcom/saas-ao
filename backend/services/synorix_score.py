@@ -169,6 +169,7 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
     fermes: set = set()
     codes: dict[str, set] = {}          # « 1312 », « MGTI ET » : ceux qu'impose le dossier, sinon ceux qu'il cite
     a_lire = {qual: [qual] for qual in _SANS_TYPE}
+    sans_nom = None                     # « les certificats de qualification professionnelle » : demandés, sans dire lesquels
     for req in compliance_items:
         text, piece = _norm(getattr(req, "exigence_text", "")), getattr(req, "piece", None) or {}
         condition, nom = _condition(req), str(piece.get("nom") or "")
@@ -177,6 +178,8 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
         quals = [qual for qual, mots in _QUAL_KEYWORDS.items() if mots.search(text)]
         if not quals and piece.get("type") == "qualification" and (propres := _NOM_PROPRE.findall(nom)):
             quals, a_lire[nom] = [nom], list(map(_norm, propres))
+        if not quals and piece.get("type") == "qualification":
+            sans_nom = sans_nom or req
         for qual in quals:
             cites = habilitations_citees(req.exigence_text).get(qual, set()) if qual in CERTIFICATS_A_CODES else set()
             impose = condition != AU_CHOIX and not _AUTREMENT.search(text)
@@ -186,6 +189,9 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
             required.setdefault(qual, req)
             if impose or qual not in fermes:
                 codes.setdefault(qual, set()).update(cites)
+    if not required and sans_nom:
+        return _comp("qualifications", label, "ok",
+                     "Le dossier demande vos certificats de qualification, sans en nommer un en particulier.", _source_of(sans_nom))
     if not required:
         return _comp("qualifications", label, "ok",
                      "Aucune qualification spécifique exigée dans le DCE.")
