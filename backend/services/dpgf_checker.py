@@ -45,6 +45,7 @@ _TTC = re.compile(r"\bt ?t ?c\b|\btoutes taxes\b|\bnet a payer\b")
 _HT = re.compile(r"\bh ?t\b|\bhors taxes?\b")
 _UNITAIRE = re.compile(r"\bunitaires?\b|\bp ?u(?: ?h ?t)?\b|\blettres?\b")
 _MONTANT = re.compile(r"\b(?:montants?|depenses?|tot(?:al|aux)?|global|somme)\b|\bp ?t(?: ?h ?t)?\b|^h ?t$")
+_COTE = re.compile(r"(?:m ?[23l]|l|h|lg|la?rg(?:eur)?|long(?:ueur)?|ep(?:aisseur)?|haut(?:eur)?|prof(?:ondeur)?|diam(?:etre)?)")
 _PRIX = re.compile(r"€|\b(?:prix|couts?|valeur|h ?t|hors taxes?|euros?|chiffres?)\b")
 
 # Lignes de calcul. Un ouvrage dont le nom y ressemble (« Nettoyage total du bâtiment », « Remise en état ») garde son unité : il reste à chiffrer.
@@ -264,6 +265,8 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
             titres = [f"{haut} {bas}".strip() for haut, bas in zip_longest(titres, _textes(suite), fillvalue="")]
             hauteur = 2
     roles = [_role(t) for t in titres]
+    for j in _hauteurs([norm(t) for t in titres], roles):
+        roles[j] = None
     prix = [j for j, r in enumerate(roles) if r == "unitaire"]
     if "montant" not in roles and any(_UNITAIRE.search(norm(titres[j])) for j in prix[:-1]) and not _UNITAIRE.search(norm(titres[prix[-1]])):
         roles[prix[-1]] = "montant"                             # « PU | Prix » : le second est le montant de la ligne
@@ -285,6 +288,12 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
     unites = tuple(j for j in mesures if nature(titres[j]) == "unite" and j > designation)
     return _Colonnes(designation, zone_des_intitules(titres, designation), tuple(mesures), unites, quantites, unitaires, de("lettres"), montants,
                      tuple(norm(t) for t in titres), hauteur)
+
+
+def _hauteurs(titres: List[str], roles: list) -> List[int]:
+    """« ML* | LRG* | LG* | HT* | M2* » : entre deux cotes, « HT » est une hauteur, quand une autre colonne dit un prix."""
+    return [j for j, t in enumerate(titres) if t in ("ht", "h t") and any(r in ("montant", "unitaire") for k, r in enumerate(roles) if k != j)
+            and any(_COTE.fullmatch(voisin) for voisin in titres[max(0, j - 1):j] + titres[j + 1:j + 2])]
 
 
 def _entete_repetee(ligne: list, colonnes: _Colonnes) -> bool:
