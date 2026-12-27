@@ -742,6 +742,35 @@ def test_les_marques_et_references_demandees_se_disent(controle):
         assert tableau(remplies)["warnings"] == []
 
 
+@pytest.mark.parametrize("titre, dite", [
+    ("Marque et référence du produit proposé (à compléter par l'entreprise)", "Marque et référence du produit proposé"),
+    ("Marque", "Marque"), ("Référence proposée", "Référence proposée"), ("Provenance, à indiquer par le candidat", "Provenance, à indiquer par le candidat"),
+    ("Référence", None), ("Observations", None), ("Prix fournisseur (à compléter par l'entreprise)", None),
+])
+def test_une_colonne_laissee_a_l_entreprise_et_restee_vide_se_dit(controle, titre, dite):
+    """L'acheteur réserve une colonne à la marque : aucune ligne remplie, elle se dit une fois. Un seul article sans marque ne se dit pas."""
+    def tableau(*marques):
+        lignes = [[f"1.{n}", f"Peinture {n}", "m²", 10, 5, 50, marque] for n, marque in enumerate(marques, 1)]
+        return controle([[*ENTETE, titre], ["1", "PEINTURE"], *lignes, [None, "TOTAL HT", None, None, None, 50 * len(lignes)]])
+    if "Prix" in titre:         # une colonne de prix a déjà ses remarques, ligne par ligne
+        assert "colonne" not in " ".join(tableau(None, None)["warnings"])
+        return
+    assert tableau(None, "  ")["warnings"] == ([f"1 colonne à remplir par l'entreprise : « {dite} »"] if dite else [])
+    assert tableau(None, "Exemple 300")["warnings"] == []
+
+
+@pytest.mark.parametrize("titre", ["Produits", "Produit HT", "Produits (€)"])
+def test_le_montant_titre_produits(controle, titre):
+    """« P.U. H.T | Produits » : la quantité multipliée par le prix. À gauche du prix, « Produit » nomme l'article."""
+    def rapport(total):
+        return controle([["Article", "Désignation", "U", "Quantité", "P.U. H.T", titre], ["1.1", "Peinture", "m²", 10, 5, 50], ["1.2", "Lasure", "m²", 10, 7, 70],
+                         [None, "MONTANT HT (sous-total 1 à 2)", None, None, None, total], [None, "TVA 20,00 %", None, None, None, 24]])
+    assert (rapport(120)["warnings"], rapport(120)["total_ht"]) == ([], 120)
+    assert len(rapport(150)["warnings"]) == 1
+    articles = controle([["Produit", "Désignation", "U", "P.U. H.T"], ["A1", "Peinture", "m²", 5], ["A2", "Lasure", "m²", 7]])
+    assert (articles["warnings"], _comptes(articles)) == ([], (2, 2, 0))
+
+
 def test_une_option_chiffree_sur_son_titre_ne_compte_pas_dans_la_base(controle):
     rapport = controle([ENTETE, ["1", "OUVRAGES"], ["1.1", "Sol souple", "m²", 100, 30, 3000], [None, "DOE", None, None, None, 350],
                         ["2", "TRANCHE OPTIONNELLE - SALLE 2", None, None, None, 300], [None, "MONTANT DES TRAVAUX € / HT", None, None, None, 3350]])
