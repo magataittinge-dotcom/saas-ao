@@ -68,4 +68,5 @@ test('des prix unitaires demandés, un forfait fourni : la ligne le dit, au lieu
   assert.equal(section(bpu, dqe, dpgf).match(dit)?.length, 2)
   assert.doesNotMatch(section(bpu, { ...dpgf, lot: 'lot1' }), dit, 'la trame d’un autre lot')
   assert.match(section({ ...bpu, template_project_doc_id: 'y' }, dqe), /Modèle de l’acheteur, à lui demander/, 'un BPU fourni peut porter les quantités')
+  assert.doesNotMatch(section({ ...bpu, template_project_doc_id: 'y' }, dpgf), dit, 'les deux tableaux sont fournis')
 })

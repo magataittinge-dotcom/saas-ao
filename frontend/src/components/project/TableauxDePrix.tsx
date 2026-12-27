@@ -14,9 +14,9 @@ import type { ChecklistItem } from '@/types'
 
 const auForfait = (l: ChecklistItem) => l.document_type_required.startsWith('dpgf')
 
-/** Le règlement demande des prix unitaires (BPU, DQE) et l'acheteur a fourni un prix au forfait (DPGF) pour ce lot, ou l'inverse : le tableau fourni. */
+/** Le règlement demande des prix unitaires (BPU, DQE) et l'acheteur a fourni un prix au forfait (DPGF) pour ce lot, ou l'inverse : le tableau fourni.
+ * La ligne qui a sa propre trame le dit d'abord (`provenance`). */
 export function fourniALaPlace(item: ChecklistItem, lignes: ChecklistItem[]): string | undefined {
-  if (item.template_project_doc_id || item.modele_annexe) return undefined
   const autre = lignes.find((l) => l.template_project_doc_id && auForfait(l) !== auForfait(item) && (!l.lot || !item.lot || l.lot === item.lot))
   return autre && espacesFr(nomARemplir(autre))
 }

@@ -202,7 +202,7 @@ export default function StepMemoire({ project }: Props) {
   const criteres = useMemo(() => project.criteres_jugement ?? [], [project.criteres_jugement])
 
   // B4 — l'état du plan (validé ou non) : lu seulement, pour le dire en tête de l'écran. Sans plan, le modèle standard est suivi.
-  const { data: pieces } = useChecklist(project.id)
+  const { data: pieces, isError: piecesIllisibles } = useChecklist(project.id)
   const { data: plan } = useQuery({
     queryKey: ['plan-memoire', project.id, project.selected_lot],
     queryFn: async () => (await api.get<VuePlan>(`/projects/${project.id}/plan-memoire`, { params })).data,
@@ -474,7 +474,7 @@ export default function StepMemoire({ project }: Props) {
               projectId={project.id}
               delaiDuDossier={champsCritiques?.fields.delai_execution?.value}
               parCommandes={parCommandes(champsCritiques?.fields.forme_marche)}
-              planningDemande={planningDemande(pieces, criteres)}
+              planningDemande={piecesIllisibles || planningDemande(pieces, criteres)}
               visite={champsCritiques?.fields.visite_site?.value}
               variables={variables}
               onVariables={setSaisie}
