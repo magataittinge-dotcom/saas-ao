@@ -20,7 +20,7 @@ import { detailErreur, useFonctionsIA } from '@/lib/fonctionsIA'
 import { estDemandee, phraseReport, reponsesDonnees, type Reponses } from '@/lib/informationsMemoire'
 import { nbPages, phraseLongueur } from '@/lib/longueurMemoire'
 import { PASSAGE_INTROUVABLE } from '@/lib/pieceCitee'
-import { allerALAncre, pointsAReprendre, resumeRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
+import { allerALAncre, pointsAReprendre, resumeRelecture, suiteRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
 import { cn } from '@/lib/utils'
 import type { ProjectDocument } from '@/types'
 
@@ -233,7 +233,7 @@ export default function RelectureMemoire({ projectId, lot, onRempli }: {
             ) : (
               <div className="space-y-4">
                 {pointsAReprendre(data) > 0 && (
-                  <p className="text-sm text-fg-2"><span className="font-semibold text-fg">{resumeRelecture(data)}</span> avant le dépôt, rangés par nature. Chaque point mène à son passage.</p>
+                  <p className="text-sm text-fg-2"><span className="font-semibold text-fg">{resumeRelecture(data)}</span> {suiteRelecture(data)}</p>
                 )}
                 <ListeRelecture
                   donnees={data} saisie={{

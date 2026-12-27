@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { ListeRelecture } from '@/components/memoire/RelectureMemoire'
 import { DocumentView } from '@/components/memoire/DocumentMemoire'
-import { allerALAncre, resumeRelecture, type ReponseRelecture } from '@/lib/relectureMemoire'
+import { allerALAncre, resumeRelecture, suiteRelecture, type ReponseRelecture } from '@/lib/relectureMemoire'
 import { SECTIONS_MEMOIRE } from '@/lib/memoireSections'
 import type { MemoireContent, Project } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
@@ -50,6 +50,8 @@ test('le résumé du bouton', () => {
   assert.equal(resumeRelecture({ nombre: 4 }), '4 points à reprendre')
   // une demande du règlement dont le mémoire ne parle pas est un point à reprendre, « À vérifier » n'en est pas un
   assert.equal(resumeRelecture({ nombre: 1, exigences: { lignes: [], abordees: 3, a_verifier: 2, a_couvrir: 2 } }), '3 points à reprendre')
+  assert.equal(suiteRelecture({ nombre: 1 }), 'avant le dépôt. Il mène à son passage.')
+  assert.equal(suiteRelecture({ nombre: 4 }), 'avant le dépôt, rangés par nature. Chaque point mène à son passage.')
 })
 
 test('« Rien à reprendre » ne se dit que si le règlement est couvert, et « Conforme » jamais', () => {
