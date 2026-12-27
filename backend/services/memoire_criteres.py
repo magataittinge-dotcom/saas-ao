@@ -60,7 +60,9 @@ _MONUMENT = re.compile(r"\b(monument|batiment|edifice|site|centre|patrimoine)s?\
 # « (PAE) » : le sigle que l'acheteur donne à la pièce qu'il note
 _SIGLE = re.compile(r"\(\s*([A-Z]{3,6})\s*\)")
 
-_PRIX = ("prix", "cout", "tarif", "financ", "chiffr", "montant", "budget", "redevance")
+# « Valeur économique » se note sur le prix ; « insertion par l'activité économique », sur le mémoire.
+_PRIX = ("prix", "cout", "tarif", "financ", "chiffr", "montant", "budget", "redevance",
+         "valeur economique", "critere economique", "aspect economique", "offre economique")
 
 
 def _racine(mot: str) -> str:

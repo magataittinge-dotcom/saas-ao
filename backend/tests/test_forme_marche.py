@@ -96,6 +96,8 @@ def test_les_tranches():
     lu, source = forme_marche.du_dossier([_piece("2-4-2-Tranches\nL'opération se décompose en une tranche ferme et 3 tranches optionnelles :\n- Tranche ferme : salle 101")])
     assert lu == {"forme": "tranches", "optionnelles": 3}
     assert source["excerpt"] == "L'opération se décompose en une tranche ferme et 3 tranches optionnelles :"
+    assert _lu("Le présent marché de travaux comporte les deux (2) tranches optionnelles suivantes :\n• TO1 : le laboratoire ;") == {"forme": "tranches", "optionnelles": 2}
+    assert _lu("Le marché ne comporte pas de tranches optionnelles. Les 2 tranches optionnelles d'un autre marché.") is None
 
 
 def test_le_reglement_d_abord_et_jamais_le_formulaire_national():

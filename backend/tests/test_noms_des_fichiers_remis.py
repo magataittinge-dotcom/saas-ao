@@ -108,6 +108,17 @@ def test_un_nom_qui_ne_dit_pas_la_piece_prend_le_sien(type_, libelle, fichier, r
     assert nom_de_la_piece(type_, libelle, fichier) == (remis or fichier)
 
 
+@pytest.mark.parametrize("article, rang", [("Article 1.10 — Visite du site", 3), ("Article 3.2 — Candidature", 1), (None, 1)])
+def test_l_attestation_de_visite_ferme_la_candidature_sauf_si_la_liste_des_pieces_la_place(client, db_session, remettre, article, rang):
+    """Le règlement en parle à l'article de la visite, avant la liste des pièces à remettre : elle passait devant le DC1."""
+    remettre(nom="École", lot=None, pieces=["attestation visite.pdf", "DC1.pdf", "Kbis.pdf"])
+    visite = db_session.query(ChecklistItem).filter(ChecklistItem.rc_position == 0).one()
+    visite.document_type_required, visite.details, visite.source_article = "attestation_visite_template", "Attestation de visite", article
+    db_session.commit()
+    noms = [p["nom"] for p in client.get(f"/api/projects/{AO}/export/detail").json()["pieces_zip"] if p["dossier"] == "01_Candidature"]
+    assert len(noms) == 3 and "isite" in noms[rang - 1], noms
+
+
 def test_le_dossier_nomme_et_numerote_chaque_piece(client, db_session, remettre):
     """Le mémoire à sa place du règlement ; deux tableaux de prix, un fichier de l'acheteur et un fichier pour deux lignes gardent leur nom."""
     remettre(nom="École", lot=None, pieces=["scan 1.pdf", "scan 2.pdf", "scan 3.pdf"], offre=["a.pdf"], annexes=["scan 4.pdf"])

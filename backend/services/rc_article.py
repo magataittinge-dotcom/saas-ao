@@ -50,7 +50,9 @@ _ARTICLES_CITES = re.compile(r"\b(?:articles?|paragraphes?|points?|rubriques?)\s
 _LISTE_ANNONCEE = re.compile(r"\bsuivante?s\b|\bci-(?:dessous|apres)\b|:$")
 # Le même règlement dit ailleurs qu'elle ne l'est pas au dépôt : les deux se contredisent, rien n'est demandé.
 _NON_EXIGEE = re.compile(r"\bsign(?:es?|ees?|atures?)\b[^.;:]{0,80}?\b(?:n'est|ne sont|ne sera|n'a|pas|non)\b[^.;:]{0,30}?"
-                         r"\b(?:exigee?s?|obligatoires?|requise?s?|demandee?s?|necessaires?|imposee?s?|etre)\b")
+                         r"\b(?:exigee?s?|obligatoires?|requise?s?|demandee?s?|necessaires?|imposee?s?|etre)\b"
+                         # « L'absence de la signature électronique n'entraînera pas l'élimination du candidat, invité à signer en cas d'attribution »
+                         r"|\b(?:absence|defaut|invalidite)\b[^.;:]{0,60}?\bsignature\b[^.;:]{0,40}?\bn'entrain\w+\s+pas\b")
 
 
 def _blancs(s: str) -> str:

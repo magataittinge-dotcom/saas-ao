@@ -63,7 +63,9 @@ _MAXIMUM_PAR_LOT = re.compile(r"\bmaxim\w+\b[^.;€]{0,80}?\blots?\b")
 _LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}lot\s*(?:n\s?°?\s*)?(?P<lot>\d{{1,3}})\b(?P<nom>[^\n€]{{0,120}}?){_MONTANT}", re.M)
 _LISTE_DES_LOTS = 2500                        # caractères après « un maximum pour chaque lot à savoir : »
 
-_TRANCHES = re.compile(rf"\btranche\s+ferme\b[^.;:]{{0,60}}?\b{_nombre('n')}\s+tranches?\s+(?:optionnelle|conditionnelle)s?\b")
+# « une tranche ferme et 3 tranches optionnelles », ou celles-ci seules : « Le présent marché comporte les deux (2) tranches optionnelles suivantes »
+_TRANCHES = re.compile(r"(?:\btranche\s+ferme\b[^.;:]{0,60}?|\b(?:comport|comprend|compren|prevoi|compos|decompos)\w*\s+(?:(?:les|de|en|egalement|aussi)\s+){0,2})"
+                       rf"\b{_nombre('n')}\s+tranches?\s+(?:optionnelle|conditionnelle)s?\b")
 
 
 def _chiffre(m: re.Match, nom: str = "n") -> Optional[int]:

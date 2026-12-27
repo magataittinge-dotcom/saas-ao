@@ -202,6 +202,61 @@ def test_ni_l_acheteur_ni_le_cotraitant_ni_le_sous_traitant():
     assert "Dupont" not in " ".join(lues[9:])
 
 
+EN_TROIS_PARTIES = (
+    "A) PARTIE RESERVEE A L’ADMINISTRATION", "A.2 - Signataire du marché :", f"Adresse du siège : {POINTS}", "B) PARTIE RESERVEE AU PRESTATAIRE",
+    "Je soussigné,\t\t\t\tFonction : ", "Agissant pour mon propre compte ou pour le compte de ___________",
+    "Mandataire du groupement solidaire / conjoint* :", "(* rayer la mention inutile)", "Dont le siège est :", "Numéro de téléphone :\t\tFax :\tEmail :",
+    "Immatriculée :\t\t- au SIRET sous le n° \t\t:", "\t\t\t- code d’activité économique APE \t:", "C) PARTIE RESERVEE A L’ADMINISTRATION",
+    "Est acceptée la présente offre de la société …………………… pour valoir acte d’engagement.")
+
+
+def test_les_parties_de_l_administration_et_celle_du_prestataire():
+    """Vu sur l'acte d'engagement d'un hôpital : le nom de l'entreprise à la place du signataire public, rien dans sa propre partie."""
+    lues = _lignes(*EN_TROIS_PARTIES)
+    assert [lues[i] for i in (1, 2, 6, 7, 13)] == [EN_TROIS_PARTIES[i] for i in (1, 2, 6, 7, 13)]
+    assert lues[4:6] == ["Je soussigné,\tCamille Martin\tFonction : Gérante", "Agissant pour mon propre compte ou pour le compte de SARL Menuiserie Dupont"]
+    assert lues[8:12] == ["Dont le siège est : 12 rue des Tilleuls 56100 Lorient", "Numéro de téléphone :\t02 97 00 00 00\tFax :\tEmail : contact@dupont.example",
+                          "Immatriculée :\t\t- au SIRET sous le n° \t\t: 123 456 782 00012", "\t\t\t- code d’activité économique APE \t: 4332A"]
+
+
+@pytest.mark.parametrize("forme, ecrit, champs", [("Entrepreneur individuel", "___________", []), ("", "___________", ["forme juridique"])])
+def test_pour_le_compte_de_qui_on_ne_le_devine_pas(forme, ecrit, champs):
+    lues = _remplir("Je soussigné,\t\tFonction : ", "Agissant pour mon propre compte ou pour le compte de ___________", qui={**SOCIETE, "forme": forme})
+    assert _lire(lues.octets)[1] == f"Agissant pour mon propre compte ou pour le compte de {ecrit}"
+    assert lues.a_renseigner == champs
+
+
+def test_une_seule_ligne_pour_les_deux_statuts_ne_ferme_pas_les_suivantes():
+    assert _lignes("Je soussigné,\t\tFonction : ", "Agissant pour mon propre compte ou pour le compte de ___________", f"Adresse du siège : {POINTS}",
+                   f"Engage la société {POINTS} sur la base de son offre")[1:] == [
+        "Agissant pour mon propre compte ou pour le compte de SARL Menuiserie Dupont", "Adresse du siège : 12 rue des Tilleuls 56100 Lorient",
+        "Engage la société SARL Menuiserie Dupont sur la base de son offre"]
+
+
+def test_le_nom_entre_crochets_au_fil_d_une_phrase():
+    phrase = "Nous, [Nom du candidat], souhaitons effectuer la visite du site conformément au règlement de la consultation."
+    assert _lignes(phrase) == [phrase.replace("[Nom du candidat]", "SARL Menuiserie Dupont")]
+    assert _lignes("Identification du titulaire", "[Nom de l’acheteur], représenté par sa direction,")[1].startswith("[Nom de l’acheteur]")
+
+
+def test_la_table_des_matieres_ne_se_remplit_pas():
+    """« Signataire : ………… 3 » dans le sommaire : la place est celle du titre, plus loin."""
+    titre, ligne = "Identification du titulaire", "Adresse du siège :\t3"
+    for marque in ("style", "lien"):
+        doc = Document(io.BytesIO(_word(titre, ligne, "Adresse du siège :")))
+        p = doc.paragraphs[1]._p
+        if marque == "style":
+            p.get_or_add_pPr().insert(0, parse_xml(f'<w:pStyle {nsdecls("w")} w:val="TM1"/>'))
+        else:
+            p.append(parse_xml(f'<w:hyperlink {nsdecls("w")} w:anchor="_Toc1234"/>'))
+        assert _lire(fp.preremplir(_octets(doc), fp.identite_de(**SOCIETE)).octets) == [
+            titre, ligne, "Adresse du siège : 12 rue des Tilleuls 56100 Lorient"], marque
+
+
+def test_ce_qui_suit_une_place_reste_a_l_ecart_de_la_valeur():
+    assert _lignes("Identification du titulaire", "Téléphone :\tEmail :")[1] == "Téléphone : 02 97 00 00 00\tEmail : contact@dupont.example"
+
+
 def test_apres_le_candidat_le_formulaire_parle_d_un_autre():
     """« Contact dans l'entreprise », sous le cotraitant : cette entreprise-là n'est plus le candidat."""
     candidat = [f"Raison sociale : {POINTS}", f"Adresse : {POINTS}", f"SIRET : {POINTS}"]

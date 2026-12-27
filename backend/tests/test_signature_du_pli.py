@@ -60,6 +60,15 @@ def test_un_reglement_qui_dit_aussi_le_contraire_ne_demande_rien():
     assert _vises(f"{exigee} La signature électronique n'est pas exigée au stade du dépôt des plis.") == [False] * 3
 
 
+def test_l_offre_que_l_absence_de_signature_n_ecarte_pas_n_a_pas_a_etre_signee():
+    """Vu sur un vrai règlement, qui veut plus loin « les fichiers constitutifs de l'offre signés »."""
+    exigee = "Les fichiers constitutifs de la candidature et de l'offre doivent être signés avec la plateforme avant leur remise. Les offres doivent être signées au dépôt."
+    assert _vises(exigee) != [False] * 3
+    assert _vises("L’absence ou l’invalidité de la signature électronique n’entraînera pas\nl’élimination du candidat, invité en cas d’attribution à signer "
+                  f"les documents de son offre. {exigee}") == [False] * 3
+    assert _vises(f"{exigee} L'absence de signature entraînera l'élimination du candidat.") != [False] * 3
+
+
 def test_un_kbis_ne_se_signe_pas():
     lecteur = LecteurRc("Les propositions doivent être signées lors de la remise des offres.")
     assert lecteur.signature_du_pli("kbis") is None and not peut_se_signer("kbis")

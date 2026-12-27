@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import SommaireMemoire from '@/components/memoire/SommaireMemoire'
 import { sommaireMemoire } from '@/lib/memoireSections'
-import { bilanCriteres, libelleSousCritere, parSection, type RattachementCriteres } from '@/lib/memoireCriteres'
+import { bilanCriteres, libelleSousCritere, parSection, poidsHorsPrix, type RattachementCriteres } from '@/lib/memoireCriteres'
 import type { MemoireContent } from '@/types'
 import { textesAffiches } from './outils/textes'
 
@@ -34,6 +34,13 @@ const rendre = (props: Partial<Parameters<typeof SommaireMemoire>[0]> = {}) =>
 test('le libellé d’un sous-critère porte son poids', () => {
   assert.equal(libelleSousCritere('Moyens humains', 10), 'Moyens humains · 10 %')
   assert.equal(libelleSousCritere('Moyens humains', null), 'Moyens humains')
+})
+
+test('le poids que le mémoire peut capter ne compte ni « Valeur économique » ni « Coût »', () => {
+  assert.equal(poidsHorsPrix([{ nom: 'Valeur technique', poids: 40 }, { nom: 'Dispositions environnementales', poids: 10 },
+    { nom: 'Valeur économique', poids: 50 }]), 50)
+  assert.equal(poidsHorsPrix([{ nom: 'Coût des prestations', poids: 60 }, { nom: 'Délai', poids: 15 }, { nom: 'Insertion par l’activité économique', poids: 25 }]), 40)
+  assert.equal(poidsHorsPrix([{ nom: 'Valeur technique', poids: null }]), 0)
 })
 
 test('parSection range les sous-critères sous chaque partie qui les traite', () => {

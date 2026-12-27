@@ -157,10 +157,14 @@ def test_le_taux_d_une_pme_lu_par_l_analyse_ne_prend_pas_la_place_du_taux_du_mar
 def test_la_retenue_de_garantie_dit_ce_que_le_contrat_accepte():
     seule = "Cette retenue de garantie ne peut être remplacée que par une garantie à première demande."
     for texte in (f"Une retenue de garantie de 5 % est appliquée. {seule}",
-                  "Une retenue de garantie de 5 % est appliquée. Il ne sera pas accepté de caution personnelle et solidaire."):
+                  "Une retenue de garantie de 5 % est appliquée. Il ne sera pas accepté de caution personnelle et solidaire.",
+                  "Une retenue de garantie de 5 % est appliquée. Elle pourra être remplacée par une garantie à première demande.\nLe Maître d’Ouvrage n’accepte pas "
+                  "qu'une caution personnelle et solidaire remplace l'application de la\nretenue de garantie\n"):
         assert "n'accepte pas la caution" in _dite(texte, "retenue_garantie", caution_remplacante=True)["explication"]
     assert "code de la commande publique" in _dite("Une retenue de garantie de 5 % est appliquée.", "retenue_garantie")["explication"]
-    assert "caution bancaire" in _dite("Une retenue de garantie de 5 % est appliquée.", "retenue_garantie", caution_remplacante=True)["explication"]
+    for texte in ("Une retenue de garantie de 5 % est appliquée.",
+                  "Une retenue de garantie de 5 % est appliquée. L'acheteur n'accepte pas la caution d'un établissement qu'il a récusé."):
+        assert "caution bancaire" in _dite(texte, "retenue_garantie", caution_remplacante=True)["explication"]
     sans_taux = _dite(f"Le titulaire est débiteur de la retenue de garantie objet des articles R. 2191-32 à R. 2191-34. {seule}", "retenue_garantie")
     assert sans_taux["valeur"] == "Prévue au contrat, sans taux écrit" and sans_taux["source"]["document"] == "CCAP.pdf"
     assert _dite("Il n'est pas appliqué de retenue de garantie.", "retenue_garantie") is None

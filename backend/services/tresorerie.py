@@ -43,7 +43,8 @@ _TAUX_PME = re.compile(rf"{_PME}[^.%]{{0,60}}?\b(?:taux|avance|retenue) (?:est |
 _AVANCE_OU_RETENUE = re.compile(r"\bavances?\b|\bretenues? de garantie\b")
 # L'acheteur peut refuser la caution, jamais la garantie à première demande (code de la commande publique, R2191-36).
 _CAUTION_REFUSEE = re.compile(r"retenue de garantie[^.]{0,80}\bne (?:peut|pourra)[^.]{0,40}\bque par une garantie a premiere demande|"
-                              r"\bpas accepte de caution|\bretenue de garantie[^.]{0,200}\bcaution[^.]{0,40}\b(?:n.est|ne sera) pas (?:autorise|accepte|admis)")
+                              r"\bpas accepte de caution|\bn.(?:accepte|admet|autorise)\w* pas (?:qu.|que )?(?:une |la |les |de )?cautions?\b[^.]{0,60}(?:\bremplac|\bsubstitu|\blieu\b|$)|"
+                              r"\bretenue de garantie[^.]{0,200}\bcaution[^.]{0,40}\b(?:n.est|ne sera) pas (?:autorise|accepte|admis)")
 _AU_DESSUS = re.compile(r"\bavance\b[^.]{0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)([^.]{0,120}?\bsuperieure? a (?:deux|0?2) mois)?")
 _GARANTIE_AVANCE = re.compile(r"\bavance\b[^.]{0,240}?\bgarantie a premiere demande|\bgarantie a premiere demande[^.]{0,90}?\bavance\b")
 # « Si le montant de l'avance est supérieur à 100 000 € TTC, il est appliqué une garantie à première demande ou une caution » : en dessous, rien.

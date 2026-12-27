@@ -2,6 +2,7 @@
 
 Les critères et les textes ci-dessous sont inventés : aucun texte de DCE."""
 import re
+from pathlib import Path
 
 import pytest
 
@@ -87,11 +88,17 @@ def test_le_prix_n_entre_jamais_dans_le_rattachement():
             {"nom": "Coût de la maintenance", "poids": 10},
             {"nom": "Tarifs des options", "poids": 5},
             {"nom": "Gestion des déchets", "poids": 5}]},
+        {"nom": "Valeur économique", "poids": 50},
     ]
     res = rattacher(contenu, criteres)
     noms = {s["nom"] for s in res["sous_criteres"]}
     assert noms == {"Gestion des déchets"}
     assert [a["nom"] for a in res["a_couvrir"]] == ["Gestion des déchets"]
+
+
+def test_l_ecran_et_le_serveur_reconnaissent_le_prix_aux_memes_mots():
+    ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "memoireCriteres.ts").read_text(encoding="utf-8")
+    assert re.findall(r"'([^']+)'", ts.split("const PRIX = [")[1].split("]")[0]) == list(mc._PRIX)
 
 
 def test_un_placeholder_ne_couvre_rien():
