@@ -31,11 +31,12 @@ const CATEGORY_LABELS: Record<VaultCategory, string> = {
 function categorize(item: ChecklistItem): VaultCategory {
   if (item.avec_l_offre) return 'offre'       // un devis, une notice : rangés dans l'offre du dossier à télécharger
   const text = `${item.document_type_required} ${item.details || ''}`.toLowerCase()
-  if (/assurance|décennale|decennale|rc[_ ]?(civile|professionnelle)|trc|dommages/.test(text))
+  // « assurance qualité » est une démarche, pas une police ; effectifs, titres et matériel se rangent comme dans l'arrêté du 22 mars 2019
+  if (/assurance(?!s? (?:de la )?qualité)|décennale|decennale|rc[_ ]?(civile|professionnelle)|trc|dommages/.test(text))
     return 'assurances'
-  if (/chiffre|ca\b|bilan|financ|effectif/.test(text))
+  if (/chiffre|ca\b|bilan|financ/.test(text))
     return 'financier'
-  if (/qualibat|certificat|référence|reference|qualification|caces|amiante|chantier/.test(text))
+  if (/qualibat|certificat|référence|reference|qualification|caces|amiante|chantier|effectif|titres? d.études|qualité\b|\biso\b|matériel|outillage/.test(text))
     return 'technique'
   return 'administratif'
 }

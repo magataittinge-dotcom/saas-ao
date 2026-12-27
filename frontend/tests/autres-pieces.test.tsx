@@ -35,6 +35,17 @@ test('les pièces du dépôt d’abord ; celles de l’attribution et du cas par
   assert.match(html, /L’acheteur les demande à l’entreprise retenue\s: elles ne sont pas exigées au dépôt\./)
 })
 
+test('effectifs, titres d’études et assurance qualité sont des capacités techniques, la responsabilité civile une assurance', () => {
+  const pieces = ["Certificat d'assurance qualité", 'Déclaration des effectifs', "Titres d'études", "Attestation d'assurance RC", "Chiffre d'affaires"]
+  const lignes = pieces.map((details, i) => ligne(`p${i}`, { document_type_required: 'autre', details }))
+  const html = ecran(<StepVerification project={AO} />, [[['checklist', 'ao'], lignes]]).replace(/&#x27;/g, "'")
+  const rang = (texte: string) => { const i = html.indexOf(`>${texte}<`); assert.ok(i > 0, texte); return i }
+  const [assurances, financieres, techniques] = ['Assurances', 'Capacités financières', 'Capacités techniques'].map(rang)
+  assert.ok(assurances < rang("Attestation d'assurance RC") && rang("Attestation d'assurance RC") < financieres)
+  assert.ok(financieres < rang("Chiffre d'affaires") && rang("Chiffre d'affaires") < techniques)
+  for (const nom of ["Certificat d'assurance qualité", 'Déclaration des effectifs', "Titres d'études"]) assert.ok(rang(nom) > techniques, nom)
+})
+
 test('un règlement qui demande tout au dépôt : aucune section de plus', () => {
   const titres = sections(LIGNES.map((l) => ({ ...l, phase: undefined, obligation: undefined }))).map(([titre]) => titre)
   assert.ok(!titres.includes('Selon votre cas') && !titres.includes('Pour l’attribution'), String(titres))
