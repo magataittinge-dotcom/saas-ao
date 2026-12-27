@@ -74,7 +74,10 @@ def elements(liste: Any, texte: str | None, ecartes: Collection[str] = (), lot: 
 
 def du_profil(champ: str, cfg: Any, organisation: Any = None, ecartes: Collection[str] = (), lot: str | None = None) -> list[dict | str]:
     """``champ`` : MATERIEL ou VEHICULES. La description libre d'avant (celle de l'organisation) sert à qui n'en a pas écrit d'autre."""
-    return elements(getattr(cfg, f"{champ}_liste", None), getattr(cfg, champ, None) or getattr(organisation, champ, None), ecartes, lot)
+    lus = elements(getattr(cfg, f"{champ}_liste", None), getattr(cfg, champ, None) or getattr(organisation, champ, None), ecartes, lot)
+    if champ == VEHICULES:                              # aucune fiche du plan ne montre les véhicules : le « porte-engins » s'écarte ici
+        return [e for e in lus if isinstance(e, str) or not engin_hors_metier(nom_de(e), lot)]
+    return lus
 
 
 def dits(declares: Iterable[dict | str]) -> list[str]:

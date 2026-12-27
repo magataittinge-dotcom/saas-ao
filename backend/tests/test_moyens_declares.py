@@ -55,6 +55,14 @@ def test_le_memoire_d_un_lot_ne_nomme_pas_les_engins_d_un_autre_metier(texte, lo
     assert dits(elements(None, texte, ["Carotteuse"], lot)) == dit
 
 
+def test_les_engins_d_une_liste_se_cochent_dans_le_plan_les_vehicules_n_y_sont_pas():
+    pelle, porteur, fourgon = ({"quantite": 1, "designation": nom} for nom in ("Pelle 14 t", "Porte-engins", "Fourgon"))
+    cfg = SimpleNamespace(materiel_liste=[pelle], materiel=None, vehicules_liste=[porteur, fourgon], vehicules=None)
+    assert dits(du_profil(MATERIEL, cfg, lot="CVC")) == ["1 × Pelle 14 t"]
+    assert dits(du_profil(VEHICULES, cfg, lot="CVC")) == ["1 × Fourgon"]
+    assert dits(du_profil(VEHICULES, cfg, lot="VRD")) == dits(du_profil(VEHICULES, cfg)) == ["1 × Porte-engins", "1 × Fourgon"]
+
+
 def test_corriger_le_texte_range_chaque_ligne_a_sa_place():
     """Le texte montré à l'étape « Rédiger », corrigé : une ligne laissée telle quelle reste dans la liste, le reste va dans la description."""
     liste = [ECHAFAUDAGE, BANCHES, NACELLE]
