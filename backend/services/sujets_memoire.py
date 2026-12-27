@@ -65,7 +65,9 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            "partie_c.delai", jumelles="partie_b.respect_planning"),
     _sujet(r"\bsecurite\b|\bpp?sps\b|\bprevention\b|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
            jumelles="partie_c.hygiene_securite"),
-    _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b|\breemploi\b|\bbsd\b|\bproprete\b|\bbonne tenue\b|\bnettoyages?\b",
+    # « valorisation des CEE » : les certificats d'économies d'énergie se vendent, les déchets se trient
+    _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b(?! (?:des? |de (?:ses|vos|leurs) )?(?:cee|certificats?|primes?)\b)|\breemploi\b|\bbsd\b"
+           r"|\bproprete\b|\bbonne tenue\b|\bnettoyages?\b",
            "partie_b.dechets"),
     _sujet(r"\bnuisances?\b|\bbruits?\b|\bpoussieres?\b|\briverains?\b", "partie_b.environnement", jumelles="partie_c.mesures_environnementales"),
     _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|"

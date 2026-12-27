@@ -156,6 +156,11 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("La gestion de ses déchets", "Gestion des déchets"),
     ("La réparabilité des équipements (indiquer la durée de disponibilité des pièces de rechange)", "Réparabilité des équipements"),
     ("Le planning (détaillé)", "Planning (détaillé)"),
+    # une énumération entre parenthèses, au milieu de la phrase ou coupée avant sa fin
+    ("Une note détaillant les moyens humains (nombre, rôle, compétences, expériences…) et matériels prévus pour la…", "Moyens humains et matériels"),
+    ("Une note détaillant les moyens humains (nombre, rôle, compétences, expériences, formations, habilitations, ancienneté…",
+     "Moyens humains"),
+    ("Les moyens prévus pour la protection des existants", "Moyens prévus pour la protection des existants"),
     ("Décrire la gestion des accès", "Gestion des accès"),
 ])
 def test_une_phrase_du_reglement_devient_un_titre(libelle, titre):
@@ -651,6 +656,14 @@ def test_un_critere_a_plusieurs_sujets_ne_tient_pas_dans_le_chapitre_d_un_seul()
         ["Gestion et valorisation des déchets", "Fiches des matériaux avec leur provenance", "Maîtrise des nuisances"])]
     nom = "Critère environnemental (gestion et valorisation des déchets, provenance des matériaux, maîtrise des nuisances)"
     assert len(pm.rattacher_criteres(plan, _notes(nom))["par_partie"]) == 3
+
+
+def test_la_valorisation_des_cee_n_est_pas_celle_des_dechets():
+    titres = ["Dispositif de mobilisation et de valorisation CEE", "Tri des déchets"]
+    plan = [{"cle": f"partie_c.ajout_{i}", "titre": titre, "chapitre": _chap(str(i), titre)} for i, titre in enumerate(titres)]
+    noms = ["Mobilisation et valorisation des CEE", "Gestion, tri et traçabilité des déchets de chantier"]
+    par_partie = pm.rattacher_criteres(plan, _notes(*noms))["par_partie"]
+    assert [[c["nom"] for c in par_partie[p["cle"]]] for p in plan] == [[noms[0]], [noms[1]]]
 
 
 def _chap(identifiant, titre="T"):
