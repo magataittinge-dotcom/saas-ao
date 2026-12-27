@@ -213,6 +213,22 @@ def test_une_case_pour_joindre_l_entreprise_porte_les_deux():
     assert _lignes("Identification du titulaire", [("Courriel / Tél / Fax", "   ")])[1] == "Courriel / Tél / Fax | contact@dupont.example, 02 97 00 00 00"
 
 
+def test_une_attestation_en_phrases_nomme_l_entreprise_partout():
+    """Vu sur un vrai marché : « La sociétéVoirie Exemple atteste », et la première phrase, celle du signataire, restait vide."""
+    lues = _lignes("Je soussigné ….., représentant légal de la société …/dûment habilité à représenter la société …., attributaire du marché dont le pouvoir "
+                   "adjudicateur est le CHU, atteste sur l’honneur que la société… :", "n’est pas détenue par une entité établie hors de l’Union ;",
+                   "La société… atteste être informée que cet engagement est maintenu. Si la situation évoluait, la société… en informe le CHU.",
+                   "La société…, cotraitante, atteste de même.")
+    assert lues[0] == ("Je soussigné Camille Martin, représentant légal de la société SARL Menuiserie Dupont/dûment habilité à représenter la société …., "
+                       "attributaire du marché dont le pouvoir adjudicateur est le CHU, atteste sur l’honneur que la société… :")
+    assert lues[2] == ("La société SARL Menuiserie Dupont atteste être informée que cet engagement est maintenu. Si la situation évoluait, la société "
+                       "SARL Menuiserie Dupont en informe le CHU.")
+    assert lues[3] == "La société…, cotraitante, atteste de même."
+    # l'agent de l'acheteur ou le maître d'œuvre qui certifie n'est pas l'entreprise
+    agent = "Je soussigné ……, certifie que M. ou Mme …… représentant la société …… s’est présenté au pouvoir adjudicateur."
+    assert "Camille" not in _lignes(agent)[0]
+
+
 def test_un_en_tete_de_colonnes_n_est_pas_une_ligne_a_remplir():
     tableau = [("Raison sociale", "Adresse", ""), ("", "", "")]
     assert _lignes("Présentation du candidat", tableau) == _lire(_word("Présentation du candidat", tableau))
