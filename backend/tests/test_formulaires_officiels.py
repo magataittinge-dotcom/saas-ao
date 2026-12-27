@@ -86,6 +86,18 @@ def test_le_lot_ne_s_ecrit_que_dans_l_objet_de_la_candidature():
     assert _lire(r.octets) == [acceptee, "☐ pour le lot n°3 ou les lots n°………… de la procédure", acceptee]
 
 
+@pytest.mark.parametrize("ligne, attendue", [
+    ("☐ au(x) lot(s) n° : ", "☐ au(x) lot(s) n° : 3"),
+    ("Le présent acte d'engagement (1), concerne le lot n°…………… dans sa solution de base.", "Le présent acte d'engagement (1), concerne le lot n°3 dans sa solution de base."),
+    ("au lot n°……. ou aux lots n°…………… du marché public", "au lot n°3 ou aux lots n°…………… du marché public"),
+    ("Le présent marché attribué au lot n° ……… prend effet à sa notification.", None),       # l'acheteur l'écrira
+    ("Les pièces se rapportent au lot n° 12 seul.", None)])
+def test_le_lot_de_l_acte_d_engagement(ligne, attendue):
+    r = fp.preremplir(_word("ACTE D'ENGAGEMENT", ligne, "Raison sociale : ………………"), SOCIETE, marche=MARCHE)
+    assert (ligne if attendue is None else attendue).strip() in _lire(r.octets)
+    assert ("numéro du lot" in r.remplis) is (attendue is not None)
+
+
 @pytest.mark.parametrize("cases, attendu", [
     (3, ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"]), (4, ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"])])
 def test_les_trois_derniers_exercices_du_plus_ancien_au_plus_recent(cases, attendu):
