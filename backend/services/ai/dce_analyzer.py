@@ -324,19 +324,22 @@ def _build_call_texts(pass_text: str) -> list[str]:
 _ASSURANCES = {"décennale": re.compile(r"\bd[ée]cennale?s?\b"), "rc": re.compile(r"\bresponsabilit[ée]s? civiles?\b(?! d[ée]cennale)|\brc\b(?! d[ée]cennale)")}
 _NOM_D_ASSURANCE = re.compile(r"\b(?:assurances?|attestations?|garanties?|polices?|responsabilit[ée]s?|civiles?|professionnelles?|pro|rc|d[ée]cennales?|"
                               r"d|de|des|du|l|la|le|les|et|en|une?|au|titre)\b|\W")
+_SI_ELLE_VAUT = re.compile(r"\b(?:lorsqu|si)\W{0,2}(?:elles?\s+(?:est|sont)\s+)?(?:applicables?|requises?|exig[ée]es?|obligatoires?|n[ée]cessaires?)\b"
+                           r"|\ble cas [ée]ch[ée]ant\b")
 
 
 def _assurances(demandees: list[str]) -> list[str]:
     """Sans doublon : le nom seul (« Décennale ») cède à la même assurance dite avec ses montants, ou par son nom entier, dans une autre pièce,
-    et une phrase à celle qui la contient (« Dommages corporels sans limite »)."""
+    et une phrase à celle qui la contient (« Dommages corporels sans limite »). « Lorsqu'elle est requise » ne fait pas une assurance de plus."""
     uniques = {" ".join(a.lower().split()): a for a in demandees}
     genres = {cle: {g for g, motif in _ASSURANCES.items() if motif.search(cle)} for cle in uniques}
+    precise = {cle: _NOM_D_ASSURANCE.sub("", _SI_ELLE_VAUT.sub("", cle)) for cle in uniques}
     gardees: set[str] = set()
-    for cle in sorted(uniques, key=lambda c: (not _NOM_D_ASSURANCE.sub("", c), -len(c))):       # les plus précises d'abord
+    for cle in sorted(uniques, key=lambda c: (not precise[c], bool(_SI_ELLE_VAUT.search(c)), -len(c))):       # les plus précises d'abord
         deja = set().union(*(genres[g] for g in gardees))
         if not genres[cle] and any(cle in g for g in gardees):
             continue
-        if _NOM_D_ASSURANCE.sub("", cle) or not genres[cle] or genres[cle] - deja:
+        if precise[cle] or not genres[cle] or genres[cle] - deja:
             gardees.add(cle)
     return [a for cle, a in uniques.items() if cle in gardees]
 
