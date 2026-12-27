@@ -34,6 +34,11 @@ _LOT_ANNONCE = re.compile(r"\W{0,4}lot\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
 _LOT_SEUL = re.compile(r"\s*(0\d|[1-9]\d)\s*")
 _AVANT_LE_NOM = re.compile(rf"^\W*(?:lot\s*(?:n\s?[°o]\s?)?\d{{1,2}}\b\W*)?(?:p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?{_NUMERO}\W*)?", re.I)
 _APRES_LE_NOM = re.compile(r"\s+[-–—(]?\s*(?:lot\s*(?:n\s?[°o]\s?)?\d|voir\b|cf\b).*$|[\s:;,.–—-]+$", re.I | re.S)
+# « Le mémoire technique précise également les dispositions relatives aux PSE », « les modalités d'exécution des PSE sont précisées dans le mémoire »
+_DIT = r"\b(?:precise|decri[tr]|detaille|presente|indique|expose|developpe|traite|comporte|comprend)\w*\b"
+_PSE = r"(?:\bprestations?\s+supplementaires?\b|\bp\.?s\.?e\b)"
+_DITES_AU_MEMOIRE = re.compile(rf"\bmemoire\b[^;:•,]{{0,80}}?{_DIT}[^;:•]{{0,160}}?{_PSE}|{_PSE}[^;:•]{{0,200}}?{_DIT}[^;:•]{{0,60}}?\bmemoire\b")
+_PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
 _SECTION = 6000
 _A_COTE = 100
 _NOM = 110
@@ -61,6 +66,26 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
             return ({"prestations": _prestations(t, debut, fin), "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
                     {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase)})
     return None, None
+
+
+def dites_au_memoire(texte: str) -> Optional[str]:
+    """La phrase qui demande au mémoire technique de traiter ces prestations ; None s'il n'y en a pas."""
+    t = Texte(texte)
+    for m in islice(_CITEES.finditer(t.plie), _REGARDEES):
+        if "memoire" not in t.plie[max(0, m.start() - 3 * _A_COTE):m.end() + 3 * _A_COTE]:
+            continue
+        phrase = phrase_entiere(t, m.start(), m.end())[0]
+        if (dite := _DITES_AU_MEMOIRE.search(fond(phrase))) and not _PAS_AU_MEMOIRE.search(dite[0]):
+            return phrase
+    return None
+
+
+def noms(champ: Optional[dict], lot: Optional[str]) -> Optional[list[str]]:
+    """« PSE 10-1 : Enrobés drainants », pour chacune de celles que le règlement impose à ce lot. None : il n'en impose qu'à d'autres."""
+    siennes = (du_lot(champ, lot) or {}).get("value")
+    if (champ or {}).get("value") and not siennes:
+        return None
+    return [" : ".join(dit for dit in (p.get("code"), p.get("nom")) if dit) for p in (siennes or {}).get("prestations") or []]
 
 
 def _imposee(phrase: str) -> bool:

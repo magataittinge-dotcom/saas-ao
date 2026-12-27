@@ -17,16 +17,17 @@ l'acheteur.
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from services.listes_texte import fond, sans_etiquette
 from services.memoire_criteres import _THEMES, _racines, _racines_precises, detailles, id_du_critere, unites_precises
-from services.parties_annoncees import MAX_EXTRAIT, libelle
+from services.parties_annoncees import MAX_EXTRAIT, VERBE_DE_TETE, libelle
 from services.plan_memoire import (
-    MAX_CHAPITRES, MAX_TITRE, NOTE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, valider,
+    MAX_CHAPITRES, MAX_TITRE, NOTE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, redit_un_chapitre, titres_demandes,
+    valider,
 )
 from services.sujets_memoire import Sujet, dans_le_temps, sujets
 
@@ -55,6 +56,7 @@ _INCISE = re.compile(r"\s(?:et|ou),")         # « … et, le cas échéant, …
 _LE = r"(?:l'|(?:les?|la|une?|des)\s)"
 _EN_CHAINE = re.compile(rf"\w+(?:\s\w+)?(?:(?:,|\set|\sainsi\sque)\s{_LE}\w+\b)+")
 _APRES_LE_LIEN = re.compile(rf"(?<=\s){_LE}")
+_DERNIER_MOT = re.compile(r"(?<=\set\s)(?:l'|(?:les?|la)\s)(?=\w+$)")          # « maîtrise des consommations et le suivi »
 _PRECISION = re.compile(r"(?<=.{12})\s*\([^()]*\)[\s.;,]*$")   # « … (indiquer la durée de disponibilité des pièces de rechange) » : dit à la rédaction
 _POSSESSIF = {"à ses ": "aux ", "de ses ": "des "}           # « la réponse à ses contraintes » : à lui seul, un titre ne dit pas de qui
 _TITRE_LONG = 80
@@ -66,12 +68,14 @@ def titre_court(libelle: str, exact: bool = False) -> str:
     « Provenance des principales fournitures ». Un titre trop long s'arrête à la fin d'un groupe de mots."""
     titre = libelle
     if not exact:
-        for motif in (_CANDIDAT, _ENTREE, _ARTICLE):
+        for motif in (_CANDIDAT, VERBE_DE_TETE, _ENTREE, _ARTICLE):
             if m := motif.match(fond(titre)):
                 titre = titre[m.end():]
         if chaine := _EN_CHAINE.match(fond(titre)):
             for m in reversed(list(_APRES_LE_LIEN.finditer(chaine.group(0)))):
                 titre = titre[:m.start()] + titre[m.end():]
+        if m := _DERNIER_MOT.search(fond(titre)):
+            titre = titre[:m.start()] + titre[m.end():]
         titre = _PRECISION.sub("", titre)
         titre = re.sub(r"\b(?:à|de) ses (?=\w)", lambda dit: _POSSESSIF[dit.group(0)], titre)
     if titre.endswith("…") or not exact and len(titre) > _TITRE_LONG:
@@ -188,7 +192,7 @@ def _sous_rubriques(parties: list[dict]) -> dict[str, list[dict]]:
 _ENUMERE = re.compile(r"[,;/+]|\bet\b")
 
 
-_GERER = _racines("gestion")                 # la « gestion des accès » n'est pas voisine de celle des déchets
+_GERER = _racines("gestion maitrise")        # la « gestion des accès » n'est pas voisine de celle des déchets
 
 
 # ── Le rangement ──────────────────────────────────────────────────────────────
@@ -273,9 +277,9 @@ class _Rangement:
         if len(c.parties) == 1:
             c.parties[0]["titre"] = c.titre
 
-    def _proche(self, racines: frozenset[str], cle: str) -> _Chapitre:
-        """Le chapitre qui parle du même sujet, à défaut des mêmes mots, à défaut celui des parties voisines. Une demande que le modèle ne
-        connaît pas (« Gestion des accès au chantier ») va plutôt avec la méthodologie."""
+    def _proche(self, racines: frozenset[str], cle: str, du_groupe: _Chapitre | None = None) -> _Chapitre:
+        """Le chapitre qui parle du même sujet, à défaut des mêmes mots, à défaut celui de la liste d'où vient la demande, à défaut celui des
+        parties voisines. Une demande que le modèle ne connaît pas (« Gestion des accès au chantier ») va plutôt avec la méthodologie."""
         famille = cle.split(".")[0] + "."
         racines = racines - _GERER
 
@@ -283,32 +287,48 @@ class _Rangement:
             siennes, methodologie = sum(p["cle"].startswith(famille) for p in c.parties), any(p["cle"] == "partie_c.methodologie" for p in c.parties)
             return (methodologie, siennes) if cle in ("partie_b.", "partie_c.") else (siennes, methodologie)
 
-        return max(self.chapitres, key=lambda c: (c.cite(cle), self._en_commun(racines, c), voisins(c)))
+        return max(self.chapitres, key=lambda c: (c.cite(cle), self._en_commun(racines, c), c is du_groupe, voisins(c)))
+
+    def _de_la_liste(self, demandes: list[dict]) -> _Chapitre | None:
+        """Le chapitre dont parlent le plus souvent les demandes d'une même liste : « autocontrôles, prévention, DOE, réception » va tout entier
+        à « Qualité, sécurité et réception », le DOE aussi. Aucun quand la liste parle de tout."""
+        parts: dict[str, float] = defaultdict(float)            # une demande dont parlent trois chapitres compte pour un tiers dans chacun
+        for d in demandes:
+            dits, racines = sujets(d["libelle"]), _racines_precises(titre_court(d["libelle"])) - _GERER
+            siens = [c.id for c in self.chapitres if any(c.cite(s.principale) for s in dits) or self._en_commun(racines, c)]
+            for identifiant in siens:
+                parts[identifiant] += 1 / len(siens)
+        meilleur = max(self.chapitres, key=lambda c: parts[c.id])
+        return meilleur if parts[meilleur.id] > max(1, sum(parts.values()) / 2) else None
 
     @staticmethod
     def _en_commun(racines: frozenset[str], c: _Chapitre) -> int:
         return len(racines & _racines_precises(" ".join([c.titre, *(r["libelle"] for r in c.sous)])))
 
-    def _garder(self, cles: tuple[str, ...], racines: frozenset[str], attendue: str | None = None, titre: str | None = None) -> None:
+    def _garder(self, cles: tuple[str, ...], racines: frozenset[str], attendue: str | None = None, titre: str | None = None,
+                du_groupe: _Chapitre | None = None) -> None:
         cle = next((c for c in cles if c in self.libres), None)
         if cle:
             self.reservees.pop(cle, None)
-            self._prendre(self._proche(racines, cle), (cle,), titre, attendue)
+            self._prendre(self._proche(racines, cle, du_groupe), (cle,), titre, attendue)
 
     def autres_demandes(self, demandes: list[dict]) -> None:
-        """Ce que le dossier demande ailleurs que dans la liste suivie."""
+        """Ce que le dossier demande dans une autre liste que celle qui est suivie."""
+        chapitres = titres_demandes(self.demandees)
+        demandes = [d for d in demandes if not redit_un_chapitre(d, chapitres)]
+        du_groupe = self._de_la_liste(demandes)
         for d in demandes:
             titre, dits = titre_court(d["libelle"]), sujets(d["libelle"])
             racines = _racines_precises(titre)          # « Une note établie suite à… » ne dit rien du sujet
             placees = {p["cle"] for p in self.plan()}
             for s in dits:
                 if not placees & {s.principale, *s.jumelles}:
-                    self._garder((s.principale, *s.jumelles), racines, d["id"], titre if len(dits) == 1 else None)
+                    self._garder((s.principale, *s.jumelles), racines, d["id"], titre if len(dits) == 1 else None, du_groupe)
             titres = [_racines_precises(t) for t in {x for p in self.plan() for x in (p["titre"], p["chapitre"]["titre"])}]
             # « Durabilité des équipements » ne dit pas leur réparabilité
             deja_dite = any(racines <= t if dans_le_temps(d["libelle"]) else 2 * len(racines & t) >= len(racines) for t in titres)
             if not dits and not deja_dite and len(placees) + len(self.libres) < _MAX_PROPOSEES:
-                self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + "."), titre, d["id"])
+                self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + ".", du_groupe), titre, d["id"])
 
     def criteres(self, criteres: Any) -> None:
         """Les sous-critères du règlement que rien ne sert encore : dans le chapitre qui parle du même sujet, sinon dans le leur. Un cadre imposé
@@ -374,7 +394,9 @@ def proposer(criteres: Any, listes: list[dict]) -> list[dict] | None:
         return None
     r = _Rangement(liste)
     r.rubriques()
-    r.autres_demandes([p for l in listes if l is not liste and not l.get("notes") for p in l["parties"]])
+    for autre in listes:
+        if autre is not liste and not autre.get("notes"):
+            r.autres_demandes(autre["parties"])
     r.criteres(criteres)
     r.reste()
     return valider(r.plan())

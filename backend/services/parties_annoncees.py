@@ -375,6 +375,8 @@ _SANS_COMPLEMENT = (
     rf"{_DETERMINANT}\s*(?:nature|origine|provenance|composition|qualite|quantite|quantification|type|destination|durabilite|reparabilite|"
     r"performance|limitation|reduction|maitrise|prevention|gestion|suivi|traitement|tri|collecte|stockage|transport|evacuation|valorisation|"
     r"recyclage|elimination|entretien|maintenance|mise en (?:oeuvre|place))s?")
+# « Rubrique 5 : décrire la gestion et la traçabilité des déchets » : le verbe annonce, il ne nomme rien.
+VERBE_DE_TETE = re.compile(r"\s*(?:decrire|detailler|presenter|preciser|indiquer|expliquer|exposer|expliciter)\s+")
 _SANS_SUITE = re.compile(rf"\s*{_SANS_COMPLEMENT}(?:(?:\s*,|\s+(?:et|ainsi que))\s+{_SANS_COMPLEMENT})*\s*")
 # « Il sera également indiqué la durabilité des équipements, la réparabilité des équipements. » : la phrase d'après complète la liste.
 _ENSUITE = re.compile(
@@ -439,6 +441,8 @@ def _elements_dans_la_phrase(t: Texte, debut: int, fin: int | None) -> list[_Ele
         fin = next(fins, limite)
     elif t.brut[debut - 1] != "(":
         separateurs = (_VIRGULE_ARTICLE,)                      # une phrase sans deux-points
+    if verbe := VERBE_DE_TETE.match(t.plie, debut, fin):
+        debut = verbe.end()
     if (relatives := _RELATIVES.search(t.plie, debut, fin)) and not t.plie[debut:relatives.start()].count(","):
         prefixe = re.compile(_A).match(t.plie, relatives.end(), fin)
         debut = prefixe.end() if prefixe and _VIRGULE_A[0].search(t.plie, prefixe.end(), fin) else debut
@@ -451,6 +455,9 @@ def _elements_dans_la_phrase(t: Texte, debut: int, fin: int | None) -> list[_Ele
             for x, y in zip(bornes, bornes[1:]):
                 seul = morceaux and _SANS_SUITE.fullmatch(t.plie, *morceaux[-1])
                 morceaux.append((morceaux.pop()[0] if seul else x[1], y[0]))
+            if len(morceaux) > 1 and _SANS_SUITE.fullmatch(t.plie, *morceaux[-1]):      # « … et le suivi » : celui de ce qui précède
+                fin_du_dernier = morceaux.pop()[1]
+                morceaux.append((morceaux.pop()[0], fin_du_dernier))
             return [_element(t.brut[a:b], a, b, b) for a, b in morceaux]
     return []
 
@@ -761,6 +768,12 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
                 sortie.append({"cadre": bool(entree.get("cadre")), "plan": plan, "memoire": memoire, "jointes": annonce.jointes,
                                "partielle": annonce.partielle, "groupe": entree.get("groupe"), "parties": parties})
     return sortie
+
+
+def une_demande(libelle: str, details: Iterable[str], source: dict) -> dict:
+    """La liste d'une seule demande, écrite dans une phrase que l'appelant a reconnue (``source["extrait"]``)."""
+    parties = _parties(Texte(source["extrait"]), [_Element(libelle, 0, 0, lignes=list(details))], source, 0)
+    return {"cadre": False, "plan": False, "memoire": True, "jointes": False, "partielle": True, "groupe": None, "parties": parties}
 
 
 def parties_des_listes(listes: Iterable[dict]) -> list[dict]:

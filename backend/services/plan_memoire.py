@@ -248,6 +248,17 @@ def _redite(demande: dict, sujet: Any, autres: list[dict]) -> bool:
         a["source"].get("document") == source.get("document") and sujet in sujets(a["libelle"]) for a in autres)
 
 
+def titres_demandes(demandees: Iterable[dict]) -> list[frozenset[str]]:
+    """Les mots de chaque chapitre que l'acheteur demande lui-même : un sous-critère noté n'en est pas un."""
+    return [_racines(d["libelle"]) for d in demandees if d["source"].get("type") != NOTE]
+
+
+def redit_un_chapitre(demande: dict, chapitres: Iterable[frozenset[str]]) -> bool:
+    """Le règlement nomme « Matériaux et matériels » le chapitre que le cadre titre « Qualité des matériaux et matériels proposés » : dit une fois."""
+    mots = _racines(demande["libelle"])
+    return bool(mots) and any(mots <= titre for titre in chapitres)
+
+
 def demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], dict[str, list[dict]]]:
     """Ce que le dossier annonce : par identifiant, et par partie du plan qui le traite (celle qui porte l'annonce, sinon celle du
     même sujet). Une rubrique devenue chapitre n'est dite que par son chapitre, et une demande n'est dite qu'une fois. Un sous-critère
@@ -257,8 +268,9 @@ def demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], 
     dites = {p.get("attendue") for p in plan} | set(chapitres_du_plan(plan)) | {i for i, d in par_id.items() if d["source"].get("type") == NOTE}
     retirees = {p["cle"]: p["retiree"] for p in plan}
     du_chapitre = {p["cle"]: [par_id[p["chapitre"]["id"]]] for p in plan if p.get("chapitre") and p["chapitre"]["id"] in par_id}
+    chapitres = titres_demandes(par_id[i] for i in chapitres_du_plan(plan) if i in par_id)
     for identifiant, demande in par_id.items():
-        if identifiant in dites:
+        if identifiant in dites or redit_un_chapitre(demande, chapitres):
             continue
         for s in sujets(demande["libelle"]):
             candidates = [cle for cle in (s.principale, *s.jumelles) if cle in retirees]
