@@ -33,7 +33,7 @@ export interface LotsEcartes {
 export function phraseNonAlloti(e: Partial<LotsEcartes> | null | undefined): string | null {
   const dites = e?.non_alloti
   if (!dites) return null
-  const [selon, lotsSelon] = [dites.selon, dites.lots_selon].map((p) => espacesFr(p.replace(/'/g, '’').replace(/\bCCAP\b/, developper('CCAP'))))
+  const [selon, lotsSelon] = [dites.selon, dites.lots_selon].map((p) => espacesFr(p.replace(/'/g, '’').replace('le CCAP', `le cahier des ${developper('CCAP')}`)))
   return `${selon.charAt(0).toUpperCase()}${selon.slice(1)} écrit que ce marché n’est pas alloti, alors que ${lotsSelon} le découpe en lots. L’analyse prépare la question à poser à l’acheteur.`
 }
 

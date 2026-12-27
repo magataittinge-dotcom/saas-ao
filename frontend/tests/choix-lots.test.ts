@@ -76,7 +76,7 @@ test('R9 : la ligne donne le nombre et la raison, jamais un nom de lot', () => 
 test('des pièces qui ne s’accordent pas sur les lots : chacune est nommée, et la question est annoncée', () => {
   assert.equal(phraseNonAlloti({ non_alloti: { selon: 'le règlement', lots_selon: "l'acte d'engagement" } }),
     'Le règlement écrit que ce marché n’est pas alloti, alors que l’acte d’engagement le découpe en lots. L’analyse prépare la question à poser à l’acheteur.')
-  assert.match(phraseNonAlloti({ non_alloti: { selon: 'le règlement', lots_selon: 'le CCAP' } })!, /alors que le [^(]+\(CCAP\) le découpe/)
+  assert.match(phraseNonAlloti({ non_alloti: { selon: 'le règlement', lots_selon: 'le CCAP' } })!, /alors que le cahier des clauses administratives \(CCAP\) le découpe/)
   for (const rien of [null, undefined, {}, { hors_liste: 1, sans_intitule: 0 }]) assert.equal(phraseNonAlloti(rien), null)
 })
 
