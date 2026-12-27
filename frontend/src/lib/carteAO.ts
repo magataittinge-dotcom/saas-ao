@@ -99,13 +99,17 @@ export function dateLongue(iso: string): string {
   return premierDuMois(`${JOURS[jour.getDay()]} ${Number(m[3])} ${MOIS[Number(m[2]) - 1]} ${m[1]}`)
 }
 
-/** « le jeudi 11 juillet 2024 » ; tous ceux que le règlement propose, l'année une fois ; « du … au … » pour une période ou plus de quatre. */
-export function joursDeVisite({ date, jours = [], periode }: Pick<VisiteLue, 'date' | 'jours' | 'periode'>): string | null {
-  if (jours.length < 2) return date ? `le ${dateLongue(date)}` : null
+/** « le jeudi 11 juillet 2024 à 14 h » ; tous ceux que le règlement propose, l'année une fois ; « du … au … » pour une période ou plus de quatre. */
+export function joursDeVisite({ date, jours = [], periode, heures = {} }: Pick<VisiteLue, 'date' | 'jours' | 'periode' | 'heures'>): string | null {
+  const aSonHeure = (iso: string) => (heures[iso] ? ` ${heures[iso]}` : '')
+  if (jours.length < 2) return date ? `le ${dateLongue(date)}${aSonHeure(date)}` : null
   const dernier = jours[jours.length - 1]
   const dits = jours.map((j) => (j === dernier || j.slice(0, 4) !== dernier.slice(0, 4) ? dateLongue(j) : dateLongue(j).slice(0, -5)))
-  if (periode || jours.length > 4) return `${periode ? '' : `${jours.length} jours proposés, `}du ${dits[0]} au ${dits[dits.length - 1]}`
-  return `jours proposés\u00a0: ${dits.slice(0, -1).join(', ')} ou ${dits[dits.length - 1]}`
+  const commune = jours.every((j) => heures[j] && heures[j] === heures[dernier])
+  if (periode) return `du ${dits[0]} au ${dits[dits.length - 1]}${heures[dernier] ? `, ${heures[dernier]}` : ''}`
+  if (jours.length > 4) return `${jours.length} jours proposés, du ${dits[0]} au ${dits[dits.length - 1]}${commune ? `, ${heures[dernier]}` : ''}`
+  const chacun = commune ? dits : dits.map((d, i) => d + aSonHeure(jours[i]))
+  return `jours proposés\u00a0: ${chacun.slice(0, -1).join(', ')} ou ${chacun[chacun.length - 1]}${commune ? `, chaque fois ${heures[dernier]}` : ''}`
 }
 
 /** Une visite obligatoire dont le dernier jour est derrière nous : faite, son attestation se joint ; manquée, l'offre peut être écartée. */
@@ -114,10 +118,11 @@ export function visitePassee({ statut, date, jours = [], limites = [] }: VisiteL
   return statut === 'obligatoire' && !!dernier && dernier < jourIsoParis(maintenant)
 }
 
-/** « À demander au plus tard 8 jours calendaires avant la remise des offres. » : ce que le règlement fixe à la demande, et à la visite. */
+/** « À demander au plus tard 8 jours calendaires avant la remise des offres. » : ce que le règlement fixe à la demande, à l'annonce, à la visite. */
 export function limitesDeVisite({ limites = [] }: Pick<VisiteLue, 'limites'>): string | null {
-  const dites = limites.map(({ quoi, delai, date }) =>
-    `${quoi === 'demande' ? 'À demander' : 'À faire'} au plus tard ${date ? `le ${dateLongue(date)}` : `${delai} avant la remise des offres`}.`)
+  const dites = limites.map(({ quoi, delai, date }) => quoi === 'annonce'
+    ? (delai ? `Prévenez l’acheteur au plus tard ${delai} avant la visite.` : 'Sur inscription ou rendez-vous auprès de l’acheteur.')
+    : `${quoi === 'demande' ? 'À demander' : 'À faire'} au plus tard ${date ? `le ${dateLongue(date)}` : `${delai} avant la remise des offres`}.`)
   return dites.join(' ') || null
 }
 

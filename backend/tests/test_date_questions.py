@@ -244,6 +244,13 @@ def test_l_extrait_est_la_phrase_entiere():
     ("Les visites se font au plus tard dix jours ouvrés avant la date limite de remise des offres.", [{"quoi": "visite", "delai": "dix jours ouvrés", "jours": None}]),
     ("Pour la visite, prendre rendez-vous au plus tard le 12/03/2027. Aucune visite ne pourra être effectuée après le lundi 15 mars 2027.",
      [{"quoi": "demande", "date": "2027-03-12"}, {"quoi": "visite", "date": "2027-03-15"}]),
+    # combien de temps avant elle il faut prévenir l'acheteur
+    ("Les visites ont lieu le 12 mars 2027. Le candidat doit lui transmettre au plus tard trois (3) jours avant la date de la visite une demande d'accès au site.",
+     [{"quoi": "annonce", "delai": "3 jours", "jours": 3}]),
+    ("L'immatriculation du véhicule sera communiquée au moins 48 h avant la date fixée pour la visite.", [{"quoi": "annonce", "delai": "48 h", "jours": 2}]),
+    ("Les entreprises s'inscrivent par courriel deux jours ouvrés avant leur visite.", [{"quoi": "annonce", "delai": "deux jours ouvrés", "jours": None}]),
+    ("Les questions sont adressées 3 jours avant la visite.", []),
+    ("Le plan d'accès est affiché 3 jours avant la visite.", []),
     # pas une limite de la visite
     ("Aucune visite ne sera organisée avant le 8 mars 2027. Des visites ont lieu du 8 mars 2027 au 12 mars 2027.", []),
     ("La visite aura lieu le 12/03/2027.", []),

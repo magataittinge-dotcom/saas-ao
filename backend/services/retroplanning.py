@@ -2,18 +2,22 @@
 Rétro-planning auto (C20) — déterministe, 0 € API.
 
 Construit la timeline du lot à partir des champs critiques (C5) :
-    dernier jour pour demander la visite → visite de site (si obligatoire et datée, ou à faire avant un jour)
+    dernier jour pour demander la visite, pour l'annoncer → visite de site (si obligatoire et datée, ou à faire avant un jour)
     → date limite des questions → dépôt recommandé (le jour ouvré d'avant) → deadline.
 
 Aucune date n'est JAMAIS inventée : une étape sans date n'apparaît pas, ni celle que le dossier ne donne qu'en mots
 (« sur rendez-vous », « dix jours ouvrés avant la remise »).
 Les dates passées sont marquées (passed=True), pas supprimées.
 """
+import re
 from datetime import date, timedelta
 from typing import List, Optional
 
 from services.echeance import jour_de
 from services.heure_paris import aujourdhui, jour_ouvre_d_avant
+
+
+_A_UNE_HEURE = re.compile(r"à (\d{1,2})\sh(?:\s(\d\d))?")       # une seule : « de 9 h à 12 h » se lit au bloc de la visite
 
 
 def _step(sid: str, label: str, jour: date, heure: Optional[str] = None,
@@ -46,13 +50,20 @@ def build_retroplanning(critical_fields: dict, today: Optional[date] = None) -> 
         proposes = [j for d in visite.get("jours") or () if (j := jour_de({"date": d}))]
         # Plusieurs jours au choix : le prochain, et le dernier d'une période. Le premier passé, la visite reste à faire.
         jour = next((j for j in proposes if j >= (today or aujourdhui()) and not visite.get("periode")), max(proposes, default=jour))
+        dite = _A_UNE_HEURE.fullmatch((visite.get("heures") or {}).get(jour.isoformat()) or "")
         steps.append(_step(
             "visite", "Dernier jour pour la visite obligatoire" if visite.get("periode") else "Visite de site obligatoire", jour, today=today,
+            heure=f"{dite[1]}h{dite[2] or '00'}" if dite and not visite.get("periode") else None,
             note="Le règlement propose d’autres jours : voir « Visite du site »." if len(proposes) > 1 and not visite.get("periode") else None,
         ))
 
     # Jusqu'à quand elle se demande, et se fait : un jour écrit, ou des jours comptés depuis la remise retenue.
     for limite in visite.get("limites") or ():
+        if limite["quoi"] == "annonce":                       # comptée depuis la visite : sans elle, l'acheteur ne laisse pas entrer
+            if jour and limite.get("jours"):
+                steps.append(_step("visite_annonce", "Dernier jour pour annoncer votre visite", jour - timedelta(days=limite["jours"]), today=today,
+                                   note=f"Le règlement demande de prévenir l’acheteur {limite['delai']} avant."))
+            continue
         jour_limite = jour_de(limite) or (jour_de_remise - timedelta(days=limite["jours"]) if jour_de_remise and limite.get("jours") else None)
         if not jour_limite or limite["quoi"] == "visite" and (visite.get("statut") != "obligatoire" or jour):
             continue

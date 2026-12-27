@@ -252,6 +252,40 @@ def test_tous_les_jours_proposes(texte, dates, periode):
     assert (" ".join(f"{j:%d/%m}" for j in lus.dates), lus.periode) == (dates, periode)
 
 
+@pytest.mark.parametrize("texte, attendu", [
+    ("La visite aura lieu le vendredi 12 février 2027 à 9h00 (hall du bâtiment).", {"12/02": "à 9 h"}),
+    ("Les visites sont organisées aux dates suivantes : / • Le 9 février 2027 à 14 heures / • Le 11 février 2027 à 10 heures 30", {"09/02": "à 14 h", "11/02": "à 10 h 30"}),
+    ("Deux dates sont calées pour les visites qui auront lieu les jeudi 11 février à 11h et lundi 15 février à 14h.", {"11/02": "à 11 h", "15/02": "à 14 h"}),
+    ("Les visites auront lieu les 9 et 11 février 2027 à 14h.", {"09/02": "à 14 h", "11/02": "à 14 h"}),
+    ("La visite aura lieu le 12 février 2027 de 9h à 12h30.", {"12/02": "de 9 h à 12 h 30"}),
+    ("La visite aura lieu le 12 février 2027, à partir de 9 h.", {"12/02": "à partir de 9 h"}),
+    ("La visite aura lieu le 12 février 2027 à 9h, 11h et 14h.", {"12/02": "à 9 h, 11 h ou 14 h"}),
+    ("La visite aura lieu le 12 février 2027 (14h00 - 16h00).", {"12/02": "de 14 h à 16 h"}),
+    ("Les visites auront lieu du lundi 8 février 2027 au vendredi 12 février 2027 de 9h à 17h.", {"12/02": "de 9 h à 17 h"}),
+    # rien d'écrit, une heure d'autre chose, deux heures pour le même jour, un jour sans visite
+    ("La visite aura lieu le 12 février 2027. Rendez-vous devant le lot 3.", {}),
+    ("La visite aura lieu le 12 février 2027 pour les lots 3 à 9.", {}),
+    ("La visite aura lieu le 12 février 2027 à 9h. La visite du 12 février 2027 à 10h reste possible.", {}),
+    ("Aucune visite le 12 février 2027 à 9h.", {}),
+])
+def test_l_heure_de_chaque_jour_de_visite(texte, attendu):
+    lues = visite.heures(texte.replace(" / ", "\n"), REMISE)
+    assert {f"{j:%d/%m}": dite.replace("\u00a0", " ") for j, dite in lues.items()} == attendu
+
+
+@pytest.mark.parametrize("texte, oui", [
+    ("La visite est obligatoire. Les candidats devront préalablement s'inscrire auprès du maître d'ouvrage.", True),
+    ("La visite s'effectuera sur rendez-vous.", True), ("Pour la visite, prendre rendez-vous auprès de la direction du patrimoine.", True),
+    ("Les visites ont lieu le 9 février 2027. Pour y participer, les candidats s'inscriront au préalable.", True),
+    ("La visite aura lieu le 12 février 2027 à 9h (lieu de rendez-vous : le hall).", False),
+    ("La visite est obligatoire. Les candidats sont invités à s'inscrire sur la plateforme de l'acheteur.", False),
+    ("La visite est obligatoire.\n5.2 Réunions\nPrendre rendez-vous avec le maître d'œuvre.", False), ("Une offre sur rendez-vous.", False),
+])
+def test_une_visite_sur_inscription(texte, oui):
+    assert visite.sur_inscription([_piece("RC.pdf", "rc", texte)]) is oui
+    assert not visite.sur_inscription([_piece("CCTP.pdf", "cctp", texte)]), "le règlement seul le fixe"
+
+
 def test_une_periode_a_cheval_sur_deux_annees():
     for dite in ("du 28 décembre au 8 janvier 2027", "du 28/12/2026 au 08/01/2027"):
         assert visite.proposes(f"Les visites sont possibles {dite}.", REMISE) == ((date(2026, 12, 28), date(2027, 1, 8)), True)
@@ -288,6 +322,7 @@ def _piece(nom: str, type_: str, texte: str) -> SimpleNamespace:
 
 RC = _piece("RC.pdf", "rc", "SOMMAIRE\n5.3 Visite du site .......... 7\n\n5.1 Date limite de remise des offres : le 15/03/2027 à 12h00.\n"
                             "5.3 Visite du site\nLa visite du site est obligatoire. Elle aura lieu le vendredi 12 février à 9h00.\n5.4 Questions")
+LE_12 = {"statut": "obligatoire", "date": "2027-02-12", "heures": {"2027-02-12": "à 9\u00a0h"}}      # ce que ce règlement en dit
 MUET = _piece("RC.pdf", "rc", "Article 1 : travaux de couverture.")
 CCAP = _piece("CCAP.pdf", "ccap", "Article 8 : visites de chantier. La visite est obligatoire. Les candidats ont pu visiter les lieux avant de remettre leur offre.")
 CCTP = _piece("CCTP.pdf", "cctp", "Article 3 : avant la remise de son offre, l'entrepreneur devra obligatoirement visiter les lieux.")
@@ -347,7 +382,7 @@ def test_le_jour_de_l_analyse_prend_l_annee_du_reglement():
     """« Vendredi 12 février » : l'IA en devine l'année."""
     assert visite.du_dossier([RC], REMISE, date(2025, 2, 12))[1] == date(2027, 2, 12)
     lu = build_critical_fields({"date_limite_reponse": "2027-03-15", "visite_site": {"date": "2025-02-12"}}, [], [RC])["visite_site"]
-    assert lu["value"] == {"statut": "obligatoire", "date": "2027-02-12"}
+    assert lu["value"] == LE_12
 
 
 def test_un_texte_pas_encore_lu_ne_dit_rien():
@@ -403,7 +438,7 @@ def test_une_visite_seulement_evoquee_montre_la_phrase_qui_l_evoque():
     ({"obligatoire": True, "date": "sur rendez-vous"}, "2027-02-12"),
 ])
 def test_le_jour_montre(dite, jour):
-    assert build_critical_fields({"visite_site": dite}, None, [RC])["visite_site"]["value"] == {"statut": "obligatoire", "date": jour}
+    assert build_critical_fields({"visite_site": dite}, None, [RC])["visite_site"]["value"] == (LE_12 if jour == LE_12["date"] else {"statut": "obligatoire", "date": jour})
 
 
 DEUX_JOURS = "Date limite de remise des offres : le 15/03/2027 à 12h00.\nLa visite est obligatoire. Elle aura lieu le vendredi 12 février ou le vendredi 19 février."
@@ -514,9 +549,25 @@ def test_avant_toute_analyse_la_carte_et_le_retro_planning_la_disent(client, db_
                                        extracted_text=p.extracted_text) for p in (CCAP, RC))
     db_session.commit()
     champ = client.get("/api/projects/ao-visite/critical-fields").json()["fields"]["visite_site"]
-    assert champ["value"] == {"statut": "obligatoire", "date": "2027-02-12"} and champ["source"]["document"] == "RC.pdf"
+    assert champ["value"] == LE_12 and champ["source"]["document"] == "RC.pdf"
     etapes = client.get("/api/projects/ao-visite/retroplanning").json()["steps"]
     assert [(e["id"], e["date"]) for e in etapes if e["id"] == "visite"] == [("visite", "2027-02-12")]
+
+
+def test_la_visite_dit_son_heure_et_quand_prevenir():
+    infos = {"date_limite_reponse": "2027-01-27", "visite_site": {"obligatoire": True, "date": "2027-01-12", "details": None}}
+
+    def lue(texte, **plus):
+        return build_critical_fields({**infos, **plus}, [], [_piece("RC.pdf", "rc", texte)])["visite_site"]["value"]
+    dates = "Les visites obligatoires sont organisées :\n• Le 12 janvier 2027 à 14 heures\n• Le 14 janvier 2027 à 10 heures\n"
+    prevenue = lue(dates + "Transmettre au plus tard trois (3) jours avant la date de la visite une demande d'accès.")
+    assert prevenue["heures"] == {"2027-01-12": "à 14\u00a0h", "2027-01-14": "à 10\u00a0h"} and prevenue["jours"] == ["2027-01-12", "2027-01-14"]
+    assert prevenue["limites"] == [{"quoi": "annonce", "delai": "3 jours", "jours": 3}]
+    assert lue(dates + "Les candidats s'inscrivent au préalable auprès de l'acheteur.")["limites"] == [{"quoi": "annonce"}]
+    demandee = lue(dates + "S'inscrire à la visite. Toute demande de visite reçue moins de 8 jours avant la date limite de remise des offres est refusée.")
+    assert [limite["quoi"] for limite in demandee["limites"]] == ["demande"], "un délai dit mieux qu'une inscription sans date"
+    seule = lue("La visite obligatoire aura lieu le 12 janvier 2027 à 14h.")
+    assert seule["heures"] == {"2027-01-12": "à 14\u00a0h"} and "limites" not in seule and "jours" not in seule
 
 
 def test_la_visite_dit_jusqu_a_quand_la_demander():
