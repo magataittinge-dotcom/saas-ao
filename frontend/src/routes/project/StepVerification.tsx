@@ -19,6 +19,7 @@ import { EtapeSansAnalyse } from '@/components/project/EtapeSansAnalyse'
 import { SqueletteListe } from '@/components/project/SqueletteListe'
 import { actionEtape, aMemoire } from '@/lib/intelligence/action'
 import { Bouton } from '@/components/ui/bouton'
+import { PastilleEtat } from '@/components/ui/pastille'
 import { EtatErreur } from '@/components/ui/etats'
 import { Message } from '@/components/ui/message'
 import { demandeDe } from '@/lib/statutPiece'
@@ -246,7 +247,7 @@ export default function StepVerification({ project }: Props) {
 
           <PiecesAjoutees projectId={project.id} lot={project.selected_lot ?? ''} items={ajoutees} echeance={echeance} onPickFromVault={setPickerItem} />
 
-          <SynorixJalonSection items={groups.synorix} onOpenSource={ouvrirSource} />
+          <SynorixJalonSection items={groups.synorix} ecrit={memoireEcrit} onOpenSource={ouvrirSource} />
 
           <AutresPieces items={autres} onPickFromVault={setPickerItem} onOpenSource={ouvrirSource} echeance={echeance} />
 
@@ -276,7 +277,7 @@ const TIREES_DU_MEMOIRE: Record<string, string> = {
 }
 
 // ── Rédigé avec Synorix (le mémoire technique, le planning et les notes demandés à part) : rien à joindre ici ─
-function SynorixJalonSection({ items, onOpenSource }: { items: ChecklistItem[]; onOpenSource: (item: ChecklistItem) => void }) {
+export function SynorixJalonSection({ items, ecrit, onOpenSource }: { items: ChecklistItem[]; ecrit: boolean; onOpenSource: (item: ChecklistItem) => void }) {
   if (items.length === 0) return null
   return (
     <SectionEtape titre="Rédigé avec Synorix" description="Ces pièces se préparent à l’étape Rédiger : rien à joindre ici.">
@@ -292,7 +293,9 @@ function SynorixJalonSection({ items, onOpenSource }: { items: ChecklistItem[]; 
               <SignatureLigne item={i} onOpenSource={onOpenSource} />
             </div>
             {nomLot(i.lot) && <span className="text-sm text-fg-2">{nomLot(i.lot)}</span>}
-            <span className="shrink-0 text-sm text-fg-2">À l’étape Rédiger</span>
+            {ecrit && i.document_type_required === 'memoire_technique'
+              ? <PastilleEtat sens="vert">Rédigé</PastilleEtat>
+              : <span className="shrink-0 text-sm text-fg-2">À l’étape Rédiger</span>}
           </div>
         ))}
       </ListePieces>

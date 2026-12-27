@@ -147,3 +147,51 @@ def test_un_tres_long_reglement_se_lit_vite():
         pse.du_dossier([_piece(motif * (400_000 // len(motif)))])
         pse.dites_au_memoire(("mémoire précise " + motif) * (400_000 // (len(motif) + 16)))
         assert time.perf_counter() - debut < 5, motif
+
+
+# Une solution de base, et une variante que l'acheteur demande en plus à tous.
+EXIGEES = (
+    "2.3 - Variantes\n2.3.1 - Variantes à l'initiative du candidat\nLes variantes sont autorisées.\n2.3.2 - Variantes exigées\nLes candidats ont l'obligation de répondre à la "
+    "solution de base et devront faire une proposition pour chacune des variantes exigées mentionnées dans le cadre de prix.\nL'absence de ces prestations dans l'offre du "
+    "candidat rendra cette dernière irrégulière et imposera son rejet.\nSolution de base : bardage en acier\nVariante exigée : bardage en bois du\npays\n"
+    "2.4 - Délai de validité\n120 jours.\n")
+
+
+def _exigees(texte, type_="rc"):
+    champ = pse.variantes_exigees([_piece(texte, type_)])[0]
+    return champ and [(p["lot"], p["code"], p["nom"]) for p in champ["prestations"]]
+
+
+def test_une_variante_exigee_se_dit_comme_une_prestation_imposee():
+    """Vu sur un vrai règlement : l'écran ne disait que « Les variantes sont autorisées », et l'offre sans la variante exigée est rejetée."""
+    champ, source = pse.variantes_exigees([_piece(EXIGEES)])
+    assert champ == {"prestations": [{"code": "Variante exigée", "nom": "Bardage en bois du pays", "lot": None}], "ecartee": True}
+    assert source["excerpt"].startswith("Les candidats ont l'obligation de répondre à la solution de base et devront")
+    assert pse.du_dossier([_piece(EXIGEES)]) == (None, None)
+    assert build_critical_fields({}, [], [_piece(EXIGEES)])["variantes_exigees"]["value"] == champ
+    assert termes_du_fait("variantes_exigees", champ) and "variante" in _REQUIS["variantes_exigees"]
+
+
+def test_chaque_variante_exigee_garde_son_lot_et_son_numero():
+    texte = ("3.2 Variantes imposées\nLe candidat doit chiffrer les variantes imposées suivantes :\nLot 1 : Façades\n- Variante imposée n°1 : enduit à la chaux\n"
+             "- Variante n° 2 – bardage bois\nLot 2 : Serrurerie\nVariante n°1 : portail motorisé\n3.3 Visite\nVariante : une autre\n")
+    assert _exigees(texte) == [("lot1", "Variante 1", "Enduit à la chaux"), ("lot1", "Variante 2", "Bardage bois"), ("lot2", "Variante 1", "Portail motorisé")]
+
+
+@pytest.mark.parametrize("texte", [
+    "2.3 Variantes exigées\nSans objet.\n", "Variantes exigées dans l'offre : sans objet.", "Le marché ne comporte pas de variantes obligatoires.", "L'acheteur n'exige aucune variante. Le candidat doit chiffrer la base.",
+    "Les variantes exigées figurent au cadre de prix.", "Les variantes sont autorisées. Le candidat doit chiffrer la solution de base.",
+    "2.3 Variantes obligatoires : néant\nLe candidat doit remettre un mémoire technique.\n"])
+def test_sans_variante_exigee_rien_n_est_dit(texte):
+    assert _exigees(texte) is None
+
+
+def test_l_ecran_ne_recoit_que_les_variantes_exigees_du_lot_ouvert(db_session, test_org):
+    from routers.analysis import _champs_critiques_lus
+    texte = "Le candidat doit chiffrer les variantes imposées suivantes :\nLot 1 : Façades\nVariante n°1 : enduit à la chaux\nLot 2 : Serrurerie\nVariante n°1 : portail motorisé\n"
+    projet = Project(id="ao-variantes", organization_id=test_org.id, name="AO", selected_lot="lot2", lots_detectes=[{"id": "lot1", "nom": "Lot 1"}, {"id": "lot2", "nom": "Lot 2"}])
+    db_session.add(projet)
+    db_session.add(ProjectDocument(id="rc-variantes", project_id=projet.id, type="rc", file_url="x", file_name="RC.pdf", extracted_text=texte))
+    db_session.commit()
+    lues = _champs_critiques_lus(db_session, projet)["variantes_exigees"]["value"]["prestations"]
+    assert [p["nom"] for p in lues] == ["Portail motorisé"]

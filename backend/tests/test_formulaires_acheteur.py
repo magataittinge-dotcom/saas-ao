@@ -35,6 +35,8 @@ def _trames(lignes, *pieces, lot=None, lots=()):
     ("Attestation Sanctions Russie", "Attestation Sanctions Russie_contrats.docx"),
     ("Attestation sur l'honneur sanctions Russie (règlement UE 2022/576)", "Attestation Sanctions Russie_Post-attribution_Contrats à notifier (1).docx"),
     ("Fiche contacts de l'entreprise", "02. Fiche contacts ENTREPRISE.docx"), ("Charte de chantier vert signée", "Charte chantier vert à compléter.pdf"),
+    ("Document unique de candidature, déclaration sur l’honneur comprise", "DOCUMENT UNIQUE DE CANDIDATURE 26B07.docx"),
+    ("Formulaire de candidature", "3 - Formulaire_unique_de_candidature.docx"),
 ])
 def test_le_nom_du_fichier_dit_la_piece(demande, fichier):
     assert _trames([_ligne(demande)], _piece(fichier)) == [("completer", fichier)]
@@ -45,6 +47,7 @@ def test_le_nom_du_fichier_dit_la_piece(demande, fichier):
     ("Certificat de capacité", "Certificat.docx"), (PAE, "Plan.docx"),
     ("Attestation sur l'honneur de validité des informations du DUME réutilisé", "DUME modèle - 05.06.19.pdf"), ("Planning détaillé", "Plan de masse.docx"),
     ("Charte de chantier vert signée", "Charte chantier vert.pdf"),             # un PDF qui ne se dit pas à remplir se lit
+    ("Document unique de candidature", "Document unique.docx"), ("Dossier de candidature", "Document unique de candidature.docx"),
     ("Formulaire à compléter", "Modèle.docx"), ("Attestation de formation incendie", "Attestation formation secourisme.docx"),
 ])
 def test_un_doute_ne_rapproche_rien(demande, fichier):

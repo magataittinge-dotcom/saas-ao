@@ -14,7 +14,11 @@ export interface LimitePages {
   precision: string
   /** null : l'entreprise l'a fixée elle-même, dans le plan. */
   source: SourcePlan | null
+  /** L'acheteur ne limite que ces chapitres ; `pages` en fait alors le total. Vide : la limite vaut pour tout le mémoire. */
+  chapitres?: ChapitreLimite[]
 }
+
+export interface ChapitreLimite { id: string; nom: string; pages: number }
 
 /** `limite_pages` : celle que le mémoire suit ; `limite_dossier` : celle que dit le dossier. La même, sauf si l'entreprise en a choisi
  *  une autre, ou aucune. */
@@ -49,8 +53,19 @@ const SANS_LIMITE = 'Aucune limite de pages relevée dans le dossier.'
 export const nbPages = (n: number): string => `${n} page${n > 1 ? 's' : ''}`
 
 const liste = (...morceaux: string[]): string => morceaux.filter(Boolean).join(', ')
-/** « 20 pages, hors page de garde ». */
-const etendue = ({ pages, precision }: LimitePages): string => liste(nbPages(pages), precision)
+/** « 4 chapitres » et « de 1 à 2 pages chacun » ; null quand la limite vaut pour tout le mémoire. */
+function parChapitre({ chapitres = [] }: LimitePages): { combien: string; pages: string } | null {
+  if (chapitres.length === 0) return null
+  const pages = chapitres.map((c) => c.pages)
+  const mini = Math.min(...pages), maxi = Math.max(...pages)
+  if (chapitres.length === 1) return { combien: '1 chapitre', pages: nbPages(maxi) }
+  return { combien: `${chapitres.length} chapitres`, pages: `${mini === maxi ? nbPages(maxi) : `de ${mini} à ${nbPages(maxi)}`} chacun` }
+}
+/** « 20 pages, hors page de garde », « 4 chapitres, de 1 à 2 pages chacun ». */
+const etendue = (limite: LimitePages): string => {
+  const siens = parChapitre(limite)
+  return siens ? liste(siens.combien, siens.pages) : liste(nbPages(limite.pages), limite.precision)
+}
 /** « le dossier en admet 20 ». */
 const admis = ({ pages, conseil }: LimitePages): string => `le dossier en ${conseil ? 'conseille' : 'admet'} ${pages}`
 const nonRetenue = (dossier: LimitePages): string =>
@@ -61,6 +76,8 @@ const nonRetenue = (dossier: LimitePages): string =>
 export function phraseLongueur({ pages, pages_comptees, limite_pages, limite_dossier, depassement }: LongueurMemoire): string {
   if (depassement) return `${depassement}.`
   if (!limite_pages) return limite_dossier ? nonRetenue(limite_dossier) : SANS_LIMITE
+  const limites = limite_pages.chapitres?.length ?? 0
+  if (limites > 0) return limites > 1 ? `Les ${limites} chapitres que l’acheteur limite tiennent dans leurs pages.` : 'Le chapitre que l’acheteur limite tient dans ses pages.'
   const { conseil, precision, pages: admises, source } = limite_pages
   const debut = pages_comptees !== pages
     ? `${nbPages(pages_comptees)} pour ${admises} ${conseil ? 'conseillées' : 'au plus'}${source ? '' : ' dans votre plan'}`
@@ -69,15 +86,19 @@ export function phraseLongueur({ pages, pages_comptees, limite_pages, limite_dos
   return `${liste(debut, precision)}${rappel}.`
 }
 
+const enTete = (texte: string): string => texte[0].toUpperCase() + texte.slice(1)
+
 /** La case d'avant la rédaction : la limite que le mémoire suivra, et sa source (« Source : RC · page 7 », « Voir dans le dossier »). */
 export function carteLimite({ limite_pages, limite_dossier }: Limites, voir?: (s: SourcePlan) => void): CarteResume {
   if (!limite_pages) return { libelle: LIBELLE, valeur: 'Libre', detail: limite_dossier ? nonRetenue(limite_dossier) : SANS_LIMITE }
   const { pages, conseil, precision, source } = limite_pages
+  const libelle = conseil ? 'Longueur conseillée' : 'Limite de pages'
+  const siens = parChapitre(limite_pages)
+  if (siens) return { libelle, valeur: siens.combien, detail: enTete(siens.pages), source: sourceDeCarte(source, voir) }
   const rappel = !source && limite_dossier && pages > limite_dossier.pages ? `\u00a0; ${admis(limite_dossier)}` : ''
   const detail = liste(source ? '' : 'fixée dans votre plan', precision) + rappel
   return {
-    libelle: conseil ? 'Longueur conseillée' : 'Limite de pages', valeur: nbPages(pages),
-    detail: detail ? detail[0].toUpperCase() + detail.slice(1) : undefined, source: sourceDeCarte(source, voir),
+    libelle, valeur: nbPages(pages), detail: detail ? enTete(detail) : undefined, source: sourceDeCarte(source, voir),
   }
 }
 
@@ -91,6 +112,7 @@ export function choisirLongueur(pages: number | null, dossier: LimitePages | nul
 export function direLongueur(dossier: LimitePages | null, choix: ChoixLongueur | null): string {
   if (!dossier) return choix ? `Vous demandez ${nbPages(choix.pages)} au plus. ${SANS_LIMITE}` : `${SANS_LIMITE} Vous pouvez en fixer une\u00a0: la rédaction la suivra.`
   if (choix && !choix.pages) return nonRetenue(dossier)
+  if (dossier.chapitres?.length) return `Le dossier ${dossier.conseil ? 'conseille la longueur de' : 'limite'} ${etendue(dossier)}.`
   const texte = choix ? `Vous demandez ${nbPages(choix.pages)} au plus\u00a0; ${liste(admis(dossier), dossier.precision)}.`
     : `Le dossier ${dossier.conseil ? 'conseille' : 'limite le mémoire à'} ${etendue(dossier)}.`
   // les annexes que l'acheteur compte ne sont pas dans le compte de Synorix : à savoir avant de choisir
@@ -104,6 +126,12 @@ export const PRESENTATION_COURTE = 6
 const pagesDeTexte = (pages: number): number => (pages > PRESENTATION_COURTE ? pages - 2 : pages)
 
 const tropCourt = (parties: number, pages: number): boolean => pagesDeTexte(pages) * MOTS_PAR_PAGE < parties * SEUIL_SECTION_BREVE
+
+/** « 2 pages au plus » : ce que l'acheteur laisse à ce chapitre, dit sous son titre ; null quand il ne le limite pas, ou que l'entreprise passe outre. */
+export function pagesDuChapitre(id: string, dossier: LimitePages | null, choix: ChoixLongueur | null): string | null {
+  const limite = choix ? undefined : dossier?.chapitres?.find((c) => c.id === id)
+  return limite ? `${nbPages(limite.pages)} ${dossier?.conseil ? (limite.pages > 1 ? 'conseillées' : 'conseillée') : 'au plus'}` : null
+}
 
 /** Trop de parties pour si peu de pages : à savoir avant de rédiger. `demandees` : combien l'acheteur en demande ; s'il en demande déjà trop
  *  pour ces pages, il n'y a rien à retirer (`aFaire`). */

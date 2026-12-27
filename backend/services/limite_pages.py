@@ -10,11 +10,12 @@ document est limité à 20 pages ») se comprend avec ce qui la précède. Modul
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from itertools import islice
 from pathlib import PurePath
 from typing import Literal, NamedTuple
 
+from services.accords import mot
 from services.listes_texte import (
     FIN_FORTE, Ligne, Texte, debut_de_phrase, en_capitales, fin_de_phrase, fond, pied_de_page, reperes, titre_d_article,
 )
@@ -427,7 +428,7 @@ def depassement(pages: int, limite: dict | None) -> str | None:
     if not limite or not limite["pages"] or pages <= limite["pages"]:
         return None
     ou = f" dans «\u00a0{limite['nom']}\u00a0»" if limite.get("nom") else "" if limite["source"] else " dans votre plan"
-    admis = f"{limite['pages']} {'conseillées' if limite.get('conseil') else 'au plus'}{ou}"
+    admis = f"{limite['pages']} {mot(limite['pages'], 'conseillée', 'conseillées') if limite.get('conseil') else 'au plus'}{ou}"
     return ", ".join(filter(None, (f"{pages} pages pour {admis}", limite.get("precision"))))
 
 
@@ -449,8 +450,9 @@ def limite_retenue(limite: dict | None, choix: dict | None) -> dict | None:
 
 
 def sans_fichiers(limite: dict | None) -> dict | None:
-    """La même, pour un mémoire écrit d'un seul tenant et non dans les fichiers de l'acheteur : elle vaut pour le tout."""
-    return limite and {cle: valeur for cle, valeur in limite.items() if cle != "fichiers"}
+    """La même, pour un mémoire écrit d'un seul tenant et non dans les fichiers de l'acheteur : elle vaut pour le tout. Celle d'un chapitre
+    reste la sienne."""
+    return limite if not limite or limite.get("chapitres") else {cle: valeur for cle, valeur in limite.items() if cle != "fichiers"}
 
 
 # Six pages au plus : la page de garde et le sommaire en prendraient le tiers, et le mémoire de trois pages n'en aurait qu'une à dire.
@@ -465,7 +467,7 @@ class Presentation(NamedTuple):
 
 def presentation(limite: dict | None) -> Presentation:
     """Quand les pages sont si peu nombreuses, il ne reste devant le texte que ce que l'acheteur ne compte pas."""
-    if not limite or limite["pages"] > PRESENTATION_COURTE:
+    if not limite or limite.get("chapitres") or limite["pages"] > PRESENTATION_COURTE:
         return Presentation()
     return Presentation("garde" in limite["sans"], "sommaire" in limite["sans"])
 
@@ -503,6 +505,92 @@ def limite_de_pages(textes: Iterable[dict], lot: str | None = None, fichiers: Se
         {"pages": None, "sans": [], "avec": [], "conseil": False, "precision": "", "source": None,
          **(lire(x for x in lus if (x[1].get("source") or {}).get("document") == document) or {}),
          "nom": PurePath(document).stem, "chapitres": list(chapitres)} for document, chapitres in fichiers])
+
+
+# ── Celle de chaque chapitre ──────────────────────────────────────────────────
+
+_UNE = re.compile(r"\bune(?: seule)? ?$")
+_ENTRE_PARENTHESES = re.compile(r"[(\[][^)\]]*$")
+_CLAUSE = re.compile(r"(?:.*[:;,\n–—]|.* - )", re.S)              # « Moyens humains : 2 pages maximum »
+_BAREME = r"\d{1,3}(?:[.,]\d{1,2})? ?(?:points?|pts?|%)"
+_FIN_DU_TITRE = re.compile(rf"{_FORMAT}+(?:{_MAX}|conseillees?\b|recommandees?\b)?{_FORMAT}+[\W_]*+(?:{_BAREME}[\W_]*+)?(?:(?<=[.] ).*)?")     # la phrase d'après n'y change rien
+_NU = re.compile(rf"[:([–-] ?{_N}$")                               # « Méthodologie (5 pages) »
+_CE_CHAPITRE = re.compile(rf"\W*{_ENTREE}(?:cet?|cette|l[ea] presente?) {_MORCEAU}\b")
+_LIGNES_DESSOUS = 12
+
+
+def _au_bout(titre: str, libelle: str = "") -> dict | None:
+    """La longueur qu'une ligne donne en dernier, pour ce qu'elle nomme et pour rien d'autre : « 2.1 Moyens humains : 2 pages maximum »,
+    mais pas « Moyens humains (CV d'une page maximum) ». Sans ``libelle``, la ligne ne dit qu'elle : « Limité à 2 pages »."""
+    t = Texte(titre)
+    trouvees = list(islice(_PAGES.finditer(t.plie), 20))
+    if not trouvees:
+        return None
+    m = next((m for m in trouvees if _NOMBRE_AVANT.search(_UNE.sub("1", " ".join(t.plie[:m.start()].split())))), trouvees[-1])
+    avant, _, apres = f"{_UNE.sub('1 ', t.plie[:m.start()])}\0{t.plie[m.end():]}".partition("\0")
+    entiere, sans, avec = _comptes(f"{' '.join(avant.split())} \0 {' '.join(apres.split())}")
+    avant, _, apres = (" ".join(x.split()) for x in entiere.partition("\0"))
+    lue = _longueur(avant, m.group(0), apres) or (_Longueur(_valeur(n["n"]), bool(_CONSEIL.search(apres)), True, avant[:n.start()])
+                                                  if _NU.search(avant) and (n := _NOMBRE_AVANT.search(avant)) and not n["rang"] else None)
+    if lue is None or not 1 <= lue.pages <= PAGES_MAX or not (_FIN_DU_TITRE.fullmatch(apres) or _NOMBRE_DE.search(avant)):
+        return None
+    clause = _ENTRE_PARENTHESES.search(avant) or _CLAUSE.match(avant) if libelle else None
+    if clause is None:
+        dit = _NUMERO.sub("", lue.devant, count=1).strip()
+        propre = libelle and dit == fond(libelle) or _CE_CHAPITRE.match(dit) or _sujet(dit, apres, False) in ("seul", "sans")
+    else:
+        dit = clause.group(0)[1:] if clause.re is _ENTRE_PARENTHESES else avant[clause.end():]
+        propre = _CE_CHAPITRE.match(dit) or _sujet(_NOMBRE_AVANT.sub("", dit).rstrip(" ("), apres, False) in ("seul", "sans")
+    if not propre:
+        return None
+    return {"pages": lue.pages, "sans": sorted(sans), "avec": sorted(avec), "conseil": lue.conseil, "precision": _precision(sans, avec)}
+
+
+def _son_titre(texte: str, libelle: str) -> str:
+    """Depuis ce titre, écrit en dernier : l'extrait d'un titre court commence à celui d'avant."""
+    debuts = list(re.finditer(r"\W+".join(re.findall(r"\w+", fond(libelle))[:6]), fond(texte)))
+    return texte[debuts[-1].start():] if debuts else ""
+
+
+def _du_chapitre(partie: dict) -> dict | None:
+    """Celle que dit son titre, ou une ligne qui ne dit qu'elle, dessous. Deux lignes, ou des sous-rubriques : on ne sait plus de quoi."""
+    source, details = partie["source"], (partie.get("details") or "").split("\n")
+    if source.get("type") == "exigence":                          # les mots de l'analyse, pas ceux d'un titre
+        return None
+    libelle = partie["libelle"].removesuffix("…")
+    if lue := next(filter(None, (_au_bout(_son_titre(ecrit, libelle), libelle) for ecrit in (source.get("extrait") or "", details[0]))), None):
+        return {**lue, "source": source}
+    dessous = [] if partie.get("sous") else [(ligne, lue) for ligne in details[:_LIGNES_DESSOUS] if (lue := _au_bout(ligne))]
+    return {**dessous[0][1], "source": {**source, "extrait": dessous[0][0][:MAX_EXTRAIT]}} if len(dessous) == 1 else None
+
+
+def limite_par_chapitre(parties: Iterable[dict], nommer: Callable[[str], str] = str) -> dict | None:
+    """La longueur que l'acheteur fixe à certains chapitres, quand il n'en fixe pas à tout le mémoire : « 2.1 Moyens humains : 2 pages
+    maximum ». Les autres restent libres. Rendue comme `limite_de_pages` : ``fichiers`` a une entrée par chapitre limité, ``pages`` en
+    fait le total, et ``chapitres`` (``[{id, nom, pages}]``) dit à l'écran qu'elle ne vaut pas pour le tout.
+
+    ``parties`` : celles de la liste qui donne le plan (`parties_annoncees.listes_du_memoire`) ; ``nommer`` : le titre court de l'une."""
+    limites = [{**lue, "nom": nommer(p["libelle"]), "chapitres": [p["id"]]} for p in parties if (lue := _du_chapitre(p))]
+    return _des_chapitres(limites) if limites else None
+
+
+def _des_chapitres(limites: list[dict]) -> dict:
+    return {"pages": sum(f["pages"] for f in limites), "sans": [], "avec": sorted({terme for f in limites for terme in f["avec"]}),
+            "conseil": all(f["conseil"] for f in limites), "precision": "", "source": limites[0]["source"], "fichiers": limites,
+            "chapitres": [{"id": f["chapitres"][0], "nom": f["nom"], "pages": f["pages"]} for f in limites]}
+
+
+def pour_ces_chapitres(limite: dict | None, presents: Collection[str]) -> dict | None:
+    """La même, sans les chapitres que ce mémoire n'a pas ; None quand il n'en a aucun."""
+    if not limite or not limite.get("chapitres"):
+        return limite
+    siens = [f for f in limite["fichiers"] if f["chapitres"][0] in presents]
+    return _des_chapitres(siens) if siens else None
+
+
+def chapitres_limites(limite: dict | None) -> list[str]:
+    """Ceux qui ont chacun leur limite : l'export les commence en haut d'une page, pour qu'elle se vérifie d'un coup d'œil."""
+    return [c["id"] for c in (limite or {}).get("chapitres") or []]
 
 
 _FIN_DE_LIGNE = re.compile(r"[^\n]{0,60}(?!\S)")

@@ -52,6 +52,18 @@ def _modifie(lignes, numero, *cellules):
 
 # ─── Un tableau bien rempli ne reçoit aucune remarque ─────────────────────────
 
+def test_une_colonne_ht_entre_deux_cotes_est_une_hauteur(controle):
+    """Vu sur un vrai tableau (« ML* | LRG* | LG* | HT* | M2* ») : la hauteur passait pour un montant hors taxes, et le total ne se lisait plus."""
+    lignes = [["BATIMENT", "DESIGNATION", "ML*", "LG*", "HT*", "M2*", "UNITE*", "Prix unitaire\nen €uros H.T.", "Montant total\nen €uros H.T."],
+              ["A", "Garde-corps", 12, None, None, None, 2, 100, 200], ["A", "Échelle", None, None, 9.5, None, 1, 850, 850],
+              ["B", "Bardage", 3, None, 0.8, None, 4, 50, 200], ["Montant total en €uros H.T.", None, None, None, None, None, None, None, 1250]]
+    assert (controle(lignes)["total_ht"], controle(lignes)["warnings"]) == (1250, [])
+    prix = [["Désignation", "U", "Qté", "PU", "HT"], ["Porte", "U", 2, 100, 200], ["Seuil", "U", 1, 50, 50], ["TOTAL", None, None, None, 250]]
+    assert controle(prix)["total_ht"] == 250
+    seul = [["Désignation", "Qté", "M2", "HT"], ["Enduit", 1, 40, 200], ["Peinture", 1, 10, 50], ["TOTAL", None, None, 250]]
+    assert controle(seul)["total_ht"] == 250                         # aucune autre colonne ne dit un prix : c'en est une
+
+
 def test_un_tableau_a_chapitres_bien_rempli_ne_recoit_aucune_remarque(controle):
     """Quatre titres et une note passaient pour des « montants vides », et le total TTC pour une somme fausse."""
     rapport = controle(FACADE)

@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from itertools import chain, tee
 from typing import Any, NamedTuple
@@ -832,7 +832,7 @@ def _poser_visuel(doc: Document, visuel):
 # ─── Le corps, dans l'ordre où il s'imprime ────────────────────────────────────
 
 CARTE = "carte"                      # dans `derouler` : la place de la carte de situation
-_PARTIE_DE_LA_CARTE = "implantation"
+PARTIE_DE_LA_CARTE = "implantation"
 
 
 def dessins_poses(content_json: dict[str, Any], visuels: Sequence, *, carte: bool) -> tuple[list, bool]:
@@ -840,7 +840,7 @@ def dessins_poses(content_json: dict[str, Any], visuels: Sequence, *, carte: boo
     sections = [section for chapitre in chapitres_du_memoire(content_json) for section in chapitre.sections]
     presentes = {(section.partie, section.cle) for section in sections}
     return ([v for v in visuels if v.section in presentes],
-            carte and any(section.cle == _PARTIE_DE_LA_CARTE and texte_de(content_json, section) for section in sections))
+            carte and any(section.cle == PARTIE_DE_LA_CARTE and texte_de(content_json, section) for section in sections))
 
 
 def _blocs_du_texte(text: str, *titres: str, niveau_base: int, carte: bool = False) -> Iterator[md.Bloc]:
@@ -882,7 +882,7 @@ def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: 
     _SECTION.set(section.intitule or chapitre.titre)
     if section.intitule and avec_titre:            # sinon le texte vient droit sous le titre du chapitre
         yield titre_imprime(2, section.intitule if avec_numero else section.intitule.partition(" ")[2])
-    avec_carte = carte and section.cle == _PARTIE_DE_LA_CARTE
+    avec_carte = carte and section.cle == PARTIE_DE_LA_CARTE
     yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
                                niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)
     if avec_carte:
@@ -890,16 +890,17 @@ def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: 
     yield from ses_visuels
 
 
-def derouler(content_json: dict[str, Any], *, carte: bool = False, visuels: Sequence = ()) -> Iterator:
+def derouler(content_json: dict[str, Any], *, carte: bool = False, visuels: Sequence = (), en_haut: Collection[str] = ()) -> Iterator:
     """Le corps du mémoire, bloc après bloc : titres, textes, listes, tableaux (`memoire_markdown`),
     la place de la carte (`CARTE`) et les visuels. Le Word s'écrit d'après lui, et `pages_memoire`
-    en compte les pages : les deux parlent du même document."""
+    en compte les pages : les deux parlent du même document. `en_haut` : les chapitres qui commencent une page ; le premier du mémoire y
+    est déjà, avec le préambule."""
     yield from derouler_preambule(content_json)
-    for chapitre in chapitres_du_memoire(content_json):
+    for n, chapitre in enumerate(chapitres_du_memoire(content_json)):
         # Aucune section écrite : le titre du chapitre ne s'imprime pas non plus (sinon « PARTIE B » sortait seul, suivi de rien).
         blocs = chain.from_iterable(derouler_section(content_json, chapitre, section, carte=carte, visuels=visuels) for section in chapitre.sections)
         if (premier := next(blocs, None)) is not None:
-            yield titre_imprime(1, chapitre.imprime)
+            yield replace(titre_imprime(1, chapitre.imprime), en_haut=n > 0 and chapitre.id in en_haut)
             yield premier
             yield from blocs
 
@@ -911,7 +912,10 @@ def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map
         if not getattr(bloc, "paysage", False):
             _en_portrait(doc)
         if isinstance(bloc, md.Titre):
-            _ajouter_segments(doc.add_heading("", level=bloc.niveau), bloc.segments)
+            titre = doc.add_heading("", level=bloc.niveau)
+            _ajouter_segments(titre, bloc.segments)
+            if bloc.en_haut:
+                titre.paragraph_format.page_break_before = True
         elif isinstance(bloc, md.Liste):
             _rendre_liste(doc, bloc)
         elif isinstance(bloc, md.Tableau):
@@ -962,13 +966,15 @@ def build_memoire_docx(
     sommaire: bool = True,
     piece: str = MEMOIRE,
     caracteres: Caracteres = HABITUELS,
+    en_haut: Collection[str] = (),
 ) -> bytes:
     """Retourne les bytes du .docx prêt à être streamé en réponse HTTP.
     `objet_marche` : l'objet lu dans le DCE ; il titre la page de garde, l'en-tête et les propriétés
     (sinon `project_name`, le nom de l'AO dans l'outil).
     `garde=False` : un bandeau à la place de la page de garde (`limite_pages.presentation`).
     `piece` : ce qu'est ce document, quand ce n'est qu'une note tirée du mémoire (`notes_remises`).
-    `caracteres` : la police et la taille qu'impose l'acheteur (`services/caracteres.py`)."""
+    `caracteres` : la police et la taille qu'impose l'acheteur (`services/caracteres.py`).
+    `en_haut` : les chapitres dont il compte les pages (`limite_pages.chapitres_limites`)."""
     # Un seul signe interdit, où qu'il soit, et le Word entier échouerait : ici, une fois pour tous les textes.
     content_json = sans_controles(content_json)
     project_name, org_name, map_caption, lot_name, maitre_ouvrage, org_address, org_siret, objet_marche, piece = (
@@ -989,7 +995,7 @@ def build_memoire_docx(
 
     page_de_garde = [p._p for p in doc.paragraphs] if garde else []
     ancre = doc.add_paragraph()._p         # le sommaire prendra cette place, une fois les titres écrits
-    a_poser, lus = tee(derouler(content_json, carte=bool(map_image), visuels=visuels or ()))      # posés un à un, `_SECTION` à jour
+    a_poser, lus = tee(derouler(content_json, carte=bool(map_image), visuels=visuels or (), en_haut=en_haut))      # posés un à un, `_SECTION` à jour
     poser(doc, a_poser, map_image=map_image, map_caption=map_caption, caracteres=caracteres)
     if sommaire:
         from services.pages_memoire import sommaire_serre     # ce module-là compte les pages d'après celui-ci

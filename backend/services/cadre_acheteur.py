@@ -91,16 +91,16 @@ class Cadre:
         des_fichiers = {f.chemin: pages_cadre.compteur(en_docx(f.chemin), libelles=f.libelles, **parametres) for f in self.fichiers}
 
         def compter(contenu: dict[str, Any], chapitres: Optional[Collection[str]] = None) -> pages_cadre.PagesDesCadres:
-            return pages_cadre.PagesDesCadres(tuple(des_fichiers[f.chemin](part) for f, part in self._parts(contenu)
-                                                    if chapitres is None or any(c in f.libelles for c in chapitres)))
+            return pages_cadre.PagesDesCadres(tuple(des_fichiers[f.chemin](part, None if chapitres is None or set(f.libelles) <= set(chapitres) else chapitres)
+                                                    for f, part in self._parts(contenu) if chapitres is None or any(c in f.libelles for c in chapitres)))
 
         return compter
 
-    def place(self, contenu: dict[str, Any], limite: dict, **parametres: Any) -> float:
-        """Les pages que laissent ses propres lignes et le moins que chaque partie ait à dire, dans celui de ses fichiers qui en laisse le
-        moins."""
+    def places(self, contenu: dict[str, Any], limite: dict, **parametres: Any) -> list[float]:
+        """Les pages que laissent ses propres lignes et le moins que chaque partie ait à dire : dans chacun des fichiers, ou des chapitres,
+        que ``limite`` borne."""
         compter, court = self.compteur(**parametres), au_plus_court(contenu)
-        return min(f["pages"] - compter(court, f.get("chapitres")).occupees for f in limite.get("fichiers") or [limite] if f["pages"])
+        return [f["pages"] - compter(court, f.get("chapitres")).occupees for f in limite.get("fichiers") or [limite] if f["pages"]]
 
     def separes(self, contenu: dict[str, Any]) -> list[str]:
         """Les noms des fichiers remplis, quand il y en a plusieurs ; vide : le mémoire tient en un fichier. Un ancien Word n'est pas ouvert

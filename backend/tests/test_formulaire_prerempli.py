@@ -62,6 +62,17 @@ def _lignes(*blocs, qui=SOCIETE, **options) -> list[str]:
 
 # ── Les formes d'un formulaire ────────────────────────────────────────────────
 
+def test_le_document_de_candidature_ecrit_par_l_acheteur():
+    """Vu sur un vrai dossier : la forme et l'adresse étaient remplies, la raison sociale et le signataire non."""
+    demande = "Nom et prénom du représentant légal – fonction - habilité à engager le candidat et signataire de l'acte d'engagement."
+    assert _lignes("PRESENTATION DU CANDIDAT INDIVIDUEL", [
+        ("Raison ou dénomination sociale\xa0", ""), ("Forme juridique (SA, EI, EURL…)", ""), (demande, ""), ("Désignation du sous-traitant (si concerné)", "")],
+        "PRESENTATION DU GROUPEMENT", [("Désignation du Mandataire :", ""), ("Raison ou dénomination sociale", ""), (demande, "")])[1:] == [
+        "Raison ou dénomination sociale\xa0 | SARL Menuiserie Dupont", "Forme juridique (SA, EI, EURL…) | SARL", f"{demande} | Camille Martin, Gérante",
+        "Désignation du sous-traitant (si concerné) | ", "PRESENTATION DU GROUPEMENT", "Désignation du Mandataire : | ", "Raison ou dénomination sociale | ",
+        f"{demande} | "]
+
+
 def test_un_tableau_a_deux_colonnes():
     """La fiche contacts : un libellé, une case à remplir."""
     r = _remplir("FICHE CONTACTS", [

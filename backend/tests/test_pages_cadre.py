@@ -80,6 +80,37 @@ def test_un_saut_entre_deux_rubriques_ouvre_une_page(tourne, pages):
     assert _compter(octets, _long(30))[:2] == (0, pages)
 
 
+def test_un_chapitre_dont_l_acheteur_compte_les_pages_ouvre_la_sienne():
+    octets, long = cadre(*GARDE, *TITRES, preparer=_page_apres(1)), _long(60)
+    a_la_suite, en_haut = (_compter(octets, long, en_haut=ids) for ids in ((), (METHODE,)))
+    assert (a_la_suite[:2], en_haut[:2]) == ((1, 1), (1, 2))
+    assert _compter(octets, long, en_haut=(HUMAINS,)) == a_la_suite                              # il y est déjà
+
+
+def test_le_premier_chapitre_se_compte_avec_le_preambule_qui_l_ouvre():
+    long = _long(100, preambule="Notre réponse. " * 25)
+    compter = compteur(cadre(*GARDE, *TITRES), libelles=LIBELLES, candidat=[], lot=LOT, en_haut=(HUMAINS, METHODE))
+    seul, court = compter(long, (HUMAINS,)).occupees, compter({**long, "preambule": ""}, (HUMAINS,)).occupees
+    assert court + 0.03 < seul < 1
+    assert compter(long)[:2] == (1, 2)                                                            # la garde, et une page à chacun
+
+
+@pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+def test_chaque_chapitre_limite_tient_sur_ses_feuilles():
+    essais = [(cadre(*GARDE, *TITRES, preparer=saut), en_haut) for saut in (None, _page_apres(1)) for en_haut in ((), (HUMAINS, METHODE))]
+
+    def feuilles(essai) -> list[int]:
+        octets, en_haut = essai
+        pdf = PdfDocument(convertir_en_pdf(cr.remplir(octets, _long(200, preambule="Notre réponse. " * 25), libelles=LIBELLES, candidat=[], lot=LOT,
+                                                      titre="T", org_name="N", en_haut=en_haut)))
+        textes = [page.get_textpage().get_text_bounded() for page in pdf]
+        assert all(t.strip() for t in textes)                                                     # pas de feuille blanche
+        return [next(n for n, t in enumerate(textes) if mots in t) for mots in ("Notre réponse", TITRES[0], TITRES[1])] + [len(textes)]
+
+    with ThreadPoolExecutor(3) as fils:
+        assert list(fils.map(feuilles, essais)) == [[0, 0, 1, 2], [1, 1, 3, 4], [1, 1, 2, 3], [1, 1, 3, 4]]
+
+
 def test_deux_fichiers_s_ajoutent():
     deux = PagesDesCadres((PagesDuCadre(1, 2, 1.4), PagesDuCadre(0, 3, 2.25)))
     assert (deux.garde, deux.total, deux.comptees(), deux.occupees) == (1, 6, 5, pytest.approx(3.65))
@@ -97,6 +128,15 @@ def test_ses_consignes_prennent_leur_place_et_ses_lignes_vides_une_seule():
     assert _place(TITRES[0], "Décrire l'équipe et son encadrement. " * 40, TITRES[1]) > seul + 0.2
     vides = [_place(TITRES[0], "Décrire l'équipe.", *[""] * n, TITRES[1]) for n in (0, 1, 2, 30)]
     assert vides[0] < vides[1] == vides[2] == vides[3]
+
+
+def test_l_air_mis_entre_une_reponse_et_le_titre_suivant_se_compte():
+    """Sans ligne vide, l'acheteur colle son titre suivant à la réponse : douze points les séparent, que la page n'a plus."""
+    def prise(air: int) -> float:
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("services.cadre_rempli.AIR", air)
+            return _place(*TITRES)
+    assert prise(0) + 0.01 < prise(12) < prise(24)
 
 
 def test_un_preambule_bref_n_a_pas_de_titre_a_compter():

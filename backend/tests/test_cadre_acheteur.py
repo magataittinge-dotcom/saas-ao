@@ -397,6 +397,55 @@ def test_chaque_fichier_de_l_acheteur_a_sa_limite(client, deux_cadres, db_sessio
     assert _longueur(client)["depassement"].count("Annexe critère") == 2
 
 
+@pytest.fixture
+def chapitre_limite(ao, db_session):
+    """« 1. Moyens humains et matériels : 1 page maximum » ; l'acheteur ne limite pas les deux autres chapitres."""
+    texte = TEXTE.replace(BLOCS[0], f"{BLOCS[0]} : 1 page maximum")
+    ao("Cadre.docx", cadre(f"{BLOCS[0]} : 1 page maximum", *BLOCS[1:]), texte=texte)
+    db_session.get(MemoireTechnique, MID).content_json = memoire_pour(*listes_du_memoire([{"texte": texte, "source": {}, "cadre": True}]))
+    db_session.commit()
+
+
+@pytest.mark.parametrize("dans_son_cadre", [True, False])
+def test_un_chapitre_a_sa_limite_et_lui_seul(client, chapitre_limite, db_session, dans_son_cadre):
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": dans_son_cadre}).status_code == 204
+    ecran = client.get(f"{URL}/plan-memoire").json()
+    assert [(c["nom"], c["pages"]) for c in ecran["limite_dossier"]["chapitres"]] == [("Moyens humains et matériels", 1)]
+    assert ecran["resume"]["limite_pages"] is None and ecran["limite_dossier"]["source"]["extrait"] == f"{BLOCS[0]} : 1 page maximum"
+    _ecrire(db_session, 900, slice(1, None))                        # les autres peuvent être longs
+    longueur = _longueur(client)
+    assert longueur["pages"] > 3 and longueur["pages_comptees"] == 1 and longueur["depassement"] is None
+    assert longueur["limite_pages"]["chapitres"] == ecran["limite_dossier"]["chapitres"] and longueur["dessins_retires"] == []
+    _ecrire(db_session, 600, slice(0, 1))
+    assert _longueur(client)["depassement"].endswith("pages pour 1 au plus dans «\u00a0Moyens humains et matériels\u00a0»")
+    _plan, limite = plan_de_la_redaction(db_session, db_session.get(Project, PID), "", [])
+    assert limite["chapitres"] == ecran["limite_dossier"]["chapitres"]
+
+
+@pytest.mark.parametrize("dans_son_cadre", [True, False])
+def test_le_word_commence_un_chapitre_limite_en_haut_d_une_page(client, ao, db_session, dans_son_cadre):
+    limite = f"{BLOCS[3]} : 1 page maximum"
+    texte = TEXTE.replace(BLOCS[3], limite)
+    ao("Cadre.docx", cadre(*BLOCS[:3], limite, *BLOCS[4:]), texte=texte)
+    db_session.get(MemoireTechnique, MID).content_json = memoire_pour(*listes_du_memoire([{"texte": texte, "source": {}, "cadre": True}]))
+    db_session.commit()
+    assert client.put(f"{URL}/memoire/mise-en-page", json={"cadre": dans_son_cadre}).status_code == 204
+    word = Document(io.BytesIO(client.get(f"{URL}/memoire/export-docx").content))
+    tournent = [p.text for p in word.paragraphs if p.paragraph_format.page_break_before]
+    assert "Méthodologie d'exécution" in tournent[-1] and len(tournent) == (1 if dans_son_cadre else 3)      # chez nous, le sommaire et le préambule aussi
+
+
+def test_l_entreprise_passe_outre_la_limite_d_un_chapitre(client, chapitre_limite, db_session):
+    _ecrire(db_session, 600)
+    assert _longueur(client)["depassement"]
+    plan = client.get(f"{URL}/plan-memoire").json()
+    corps = {"parties": [{k: p[k] for k in ("cle", "titre", "retiree", "chapitre") if k in p} for p in plan["parties"]], "longueur": {"pages": 0, "dossier": 1}}
+    r = client.put(f"{URL}/plan-memoire", json=corps)
+    assert r.status_code == 200, r.text
+    longueur = _longueur(client)
+    assert (longueur["limite_pages"], longueur["depassement"]) == (None, None)
+
+
 def test_l_ecran_du_plan_et_la_redaction_lisent_les_memes_limites(client, deux_cadres, db_session):
     _limiter(db_session, *ANNEXES)
     ecran = client.get(f"{URL}/plan-memoire").json()["limite_dossier"]
@@ -451,6 +500,17 @@ def test_le_word_remis_a_les_dessins_que_le_compte_annonce(client, ao, db_sessio
     assert libre["dessins_retires"] == [] and b"<pic:pic" in _corps(word(client))
     _limiter(db_session, "Cadre.docx")
     assert _longueur(client)["dessins_retires"] == ["le dessin des matériels"] and b"<pic:pic" not in _corps(word(client))
+
+
+@pytest.mark.parametrize("limite, retires", [(0, ["le dessin des matériels"]), (3, [])])
+def test_un_chapitre_limite_ne_perd_que_ses_dessins(client, ao, db_session, test_org, limite, retires):
+    """Une page pour la méthode n'ôte rien au chapitre des moyens, qui porte le dessin."""
+    db_session.add(MemoireConfig(organization_id=test_org.id, materiel="2 échafaudages de pied\nNacelle articulée", vehicules="Fourgon atelier"))
+    texte = TEXTE.replace(BLOCS[limite], f"{BLOCS[limite]} : 1 page maximum")
+    ao("Cadre.docx", cadre(*(f"{b} : 1 page maximum" if n == limite else b for n, b in enumerate(BLOCS))), texte=texte)
+    db_session.get(MemoireTechnique, MID).content_json = memoire_pour(*listes_du_memoire([{"texte": texte, "source": {}, "cadre": True}]))
+    db_session.commit()
+    assert _longueur(client)["dessins_retires"] == retires and (b"<pic:pic" in _corps(word(client))) == (not retires)
 
 
 def _corps(docx: bytes) -> bytes:

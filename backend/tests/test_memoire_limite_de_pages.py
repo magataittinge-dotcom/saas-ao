@@ -15,6 +15,7 @@ from models.memoire_config import MemoireConfig
 from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
 from models.reference import Reference
+from routers.memoire import _debout
 from services import plan_memoire as pm
 from services import planning_remis
 from services.docx_exporter import dessins_poses
@@ -243,6 +244,11 @@ def test_un_long_planning_ne_coute_pas_deux_pages_a_un_memoire_de_trois(client, 
     assert [vu(pages) for pages in (30, 7, 6, 3)] == [(5, True, True, False), (4, True, True, False), (2, True, False, False), (1, True, False, False)]
     db_session.add(ChecklistItem(project_id=PID, document_type_required="planning", source_kind="dce_template", status="non_applicable", details="Planning"))
     assert [vu(pages) for pages in (30, 6)] == [(5, True, True, False), (1, False, False, True)]
+
+
+def test_un_planning_reste_debout_des_que_l_acheteur_compte_les_pages_d_un_chapitre():
+    par_chapitre = {"pages": 20, "chapitres": [{"id": "att_1", "nom": "Méthodologie", "pages": 20}]}
+    assert [_debout(limite, None) for limite in (None, {"pages": 20}, {"pages": 6}, par_chapitre)] == [False, False, True, True]
 
 
 @pytest.mark.parametrize("ligne, demande", [({}, True), ({"lot": "lot1"}, True), ({"lot": "lot2"}, False), ({"quand": "attribution"}, False),

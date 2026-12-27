@@ -105,6 +105,12 @@ _DANS_LE_TEMPS = re.compile(r"^(?:l'|la |les )?(?:durabilite|reparabilite|longev
                             r"(?:duree de )?disponibilite des pieces|pieces? (?:de rechange|detachees?))\b")
 
 
+# « Valeur technique des équipements mis en œuvre », « équipements installés » : ce que l'entreprise pose et laisse, pas ses engins.
+_POSES = re.compile(r"(?P<dit>\b(?:valeur|qualites?|caracteristiques?|performances?|fiches?|perennite|robustesse|fiabilite|marques?|choix)(?: techniques?)? "
+                    r"d(?:es|e|e l') ?(?:materiels? et (?:des )?)?)equipements?\b(?: (?:mis en oeuvre|mis en place|poses?|installes?|fournis?|proposes?))?|"
+                    r"\bequipements? (?:poses?|installes?|fournis?|proposes?|livres?)\b(?! (?:pour|sur) (?:le |ce |votre |notre )?chantier)")
+
+
 def dans_le_temps(titre: str) -> bool:
     return bool(_DANS_LE_TEMPS.match(" ".join(_sans_accents(titre).split())))
 
@@ -115,6 +121,7 @@ def sujets(titre: str) -> list[Sujet]:
     plie = " ".join(_sans_accents(titre).split())
     if dans_le_temps(plie):
         return []
+    plie = _POSES.sub(lambda m: f"{m['dit'] or ''}produits", plie)
     pour = _POUR.match(plie)
     return pour and _dits(plie[pour.end():]) or _dits(plie)
 

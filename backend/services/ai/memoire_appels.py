@@ -24,6 +24,7 @@ from dataclasses import dataclass, replace
 from itertools import groupby
 from typing import Any
 
+from services.accords import accord
 from services.ai.appels import objet_json
 from services.longueur_redaction import PREAMBULE, Longueur
 from services.memoire_criteres import _racines_precises
@@ -242,10 +243,12 @@ def _decrites(plan: list[dict], voulues: list[dict]) -> list[str]:
 def consigne_de_longueur(longueur: Longueur) -> str:
     """La limite de pages, pour tous les appels."""
     limite = longueur.limite
+    chapitres = " ; ".join(f"{accord(c['pages'], 'page', 'pages')} au plus pour le chapitre « {c['nom']} »" for c in limite.get("chapitres") or ())
+    dite = chapitres or f"{limite['pages']} pages au plus pour tout le mémoire{', ' + limite['precision'] if limite['precision'] else ''}"
     qui = ("L'entreprise a choisi cette longueur." if not limite["source"] else
-           "L'acheteur conseille cette longueur." if limite["conseil"] else
-           "L'acheteur fixe cette limite : plus long, le mémoire peut faire écarter l'offre.")
-    return (f"{limite['pages']} pages au plus pour tout le mémoire{', ' + limite['precision'] if limite['precision'] else ''}. {qui} Elle remplace "
+           f"L'acheteur conseille {'ces longueurs' if chapitres else 'cette longueur'}." if limite["conseil"] else
+           f"L'acheteur fixe {'ces limites' if chapitres else 'cette limite'} : plus long, le mémoire peut faire écarter l'offre.")
+    return (f"{dite}. {qui} {'Elles remplacent' if chapitres else 'Elle remplace'} "
             "toute autre taille écrite dans les consignes générales et les référentiels (nombre de pages, minimum de mots, « détaillé », "
             "« exhaustif ») : la consigne de l'appel donne à chaque partie son nombre de mots.")
 

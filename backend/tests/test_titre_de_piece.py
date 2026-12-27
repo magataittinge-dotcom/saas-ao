@@ -97,7 +97,8 @@ PREMIERES_PAGES = {
     "bpu_template": """BORDEREAU DES PRIX UNITAIRES
         BPU""",
     "dqe_template": "Détail quantitatif estimatif (DQE)",
-    "attestation_visite_template": "ATTESTATION DE VISITE",
+    "attestation_visite_template": """ATTESTATION DE VISITE
+        FICHE DE VISITE (à remettre avec l’offre)|Référence : 2026_043""",
     "additif": """ADDITIF N°1 AU|REGLEMENT DE LA CONSULTATION
         Commune de Valfleury|Réponses aux questions des candidats
         Report de la date limite de remise des offres

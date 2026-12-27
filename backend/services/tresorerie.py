@@ -48,7 +48,8 @@ _AU_DESSUS = re.compile(r"\bavance\b[^.]{0,300}?\bsuperieure? a (\d{2,3}) ?000(?
 _GARANTIE_AVANCE = re.compile(r"\bavance\b[^.]{0,240}?\bgarantie a premiere demande|\bgarantie a premiere demande[^.]{0,90}?\bavance\b")
 # « Si le montant de l'avance est supérieur à 100 000 € TTC, il est appliqué une garantie à première demande ou une caution » : en dessous, rien.
 _GARANTIE_AU_DESSUS = re.compile(r"\bavance\b[^.]{0,120}?\b(?:superieure?s? a|exced\w+|depass\w+) (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)(?: (ht|ttc)\b)?"
-                                 r"[^.]{0,160}?\bgarantie a premiere demande\b(,? ou (?:une )?caution\b)?")
+                                 r"[^.]{0,160}?\bgarantie a premiere demande\b")
+_OU_CAUTION = re.compile(r"\bcaution\b[^.,;]{0,40}?,? ou (?:d.)?(?:une )?garantie a premiere demande|\bgarantie a premiere demande,? ou (?:d.)?(?:une )?caution\b")
 _AUTRE_GARANTIE = re.compile(r"\b(?:aucune|sans|pas|dispens\w+|retenue)\b")
 SANS_TAUX = "Prévue au contrat, sans taux écrit"
 _POINT_D_UN_CHIFFRE = re.compile(r"(?<=\d)\.(?=\d{3}\b)|(?<=\b[rldx])\. ?(?=\d)")          # « 50.000 € », « R. 2191-4 »
@@ -76,6 +77,11 @@ def _dire_le_taux(taux: object, de_quoi: str, pme: Optional[str]) -> str:
     return dit if pme is None or pourcentage(pme) == pourcentage(taux) else f"{dit}, {pourcentage(pme)} % pour une PME"
 
 
+def _ou_une_caution(texte: str, m: re.Match) -> str:
+    """« d'une caution personnelle et solidaire ou d'une garantie à première demande » : l'acheteur accepte les deux."""
+    return " ou une caution" if _OU_CAUTION.search(texte, max(0, m.start() - 80), m.end() + 40) else ""
+
+
 def _conditions_de_l_avance(textes: list[str]) -> str:
     """Ce que le contrat demande pour la verser : un montant et une durée au-dessus desquels elle est due, une garantie de la banque."""
     dit = ""
@@ -84,11 +90,11 @@ def _conditions_de_l_avance(textes: list[str]) -> str:
                   if not any(t is texte and m.start(1) == g.start(1) for t, g in garanties)), None):
         dit += f" Prévue au-dessus de {m[1]}\u00a0000\u00a0€ HT" + (" et de deux mois de travaux." if m[2] else ".")
     if garanties:
-        m = garanties[0][1]
+        texte, m = garanties[0]
         dit += (f" Au-dessus de {m[1]}\u00a0000\u00a0€{f' {m[2].upper()}' if m[2] else ''} d'avance, il faut d'abord une garantie à première demande"
-                f"{' ou une caution' if m[3] else ''} de votre banque.")
-    elif any(not _AUTRE_GARANTIE.search(m[0]) for t in textes for m in _GARANTIE_AVANCE.finditer(t)):
-        dit += " Pour la recevoir, il faut d'abord une garantie à première demande de votre banque."
+                f"{_ou_une_caution(texte, m)} de votre banque.")
+    elif lue := next(((t, m) for t in textes for m in _GARANTIE_AVANCE.finditer(t) if not _AUTRE_GARANTIE.search(m[0])), None):
+        dit += f" Pour la recevoir, il faut d'abord une garantie à première demande{_ou_une_caution(*lue)} de votre banque."
     return dit
 
 

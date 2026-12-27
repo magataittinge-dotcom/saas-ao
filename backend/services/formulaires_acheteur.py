@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import PurePath
 
 from services.cahiers_acheteur import CADRE
-from services.checklist_typology import ChecklistLine
+from services.checklist_typology import DE_L_ACHETEUR, ChecklistLine
 from services.document_tagger import get_documents_for_lot
 from services.notes_remises import EXTRAIT
 from services.sans_accents import sans_accents
@@ -54,6 +54,11 @@ def _accord(ligne: str, fichier: str) -> float:
     return len(communs) / len(demandes | nommes)
 
 
+def _de_candidature(ligne: str, fichier: str) -> bool:
+    """« Document unique de candidature » : aucun de ses mots ne dit une pièce à lui seul, le nom entier si."""
+    return bool(DE_L_ACHETEUR.match(sans_accents(ligne).lower()) and DE_L_ACHETEUR.search(_nom_lu(fichier)))
+
+
 def donne_sa_declaration(fichiers: list) -> bool:
     """L'acheteur joint son modèle de déclaration sur l'honneur : c'est lui qu'il attend, le DC1 ne le remplace pas."""
     return any(_HONNEUR.search(_nom_lu(p.file_name)) for p in fichiers)
@@ -74,7 +79,8 @@ def avec_les_formulaires(lignes: list[ChecklistLine], fichiers: list, *, lot_ouv
         if ligne.trame_id or not propre and ligne.group != "completer":
             continue
         for piece in (*communs, *get_documents_for_lot(possibles, ligne.scope or lot_ouvert, lots_du_rc)):
-            if (propre or piece.type != CADRE) and (accord := _accord(ligne.label, PurePath(piece.file_name).stem)):
+            accord = 1 if _de_candidature(ligne.label, piece.file_name) else _accord(ligne.label, PurePath(piece.file_name).stem)
+            if accord and (propre or piece.type != CADRE):
                 paires.append((accord, rang, piece))
     rendues, pris = list(lignes), set()
     for accord, rang, piece in sorted(paires, key=lambda p: (-p[0], p[1], len(p[2].file_name), p[2].file_name)):

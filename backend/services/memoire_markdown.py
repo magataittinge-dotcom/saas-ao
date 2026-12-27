@@ -34,6 +34,7 @@ class Segment:
 class Titre:
     niveau: int            # 1 à 6, tel qu'écrit par l'IA (# = 1)
     segments: list[Segment]
+    en_haut: bool = False  # commence une page
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ from models.plan_memoire import PlanMemoire
 from models.project import Project, ProjectDocument
 from services.document_processor import texte_docx
 from services.exigences import exigences_pour_memoire
-from services.plan_dossier import ChoixDuPlan, choix_du_plan, plan_de_la_redaction
+from services.plan_dossier import ChoixDuPlan, choix_du_plan, limites_du_memoire, plan_de_la_redaction
 from tests.cadre_fabrique import ENVIRONNEMENT, TECHNIQUE, cadre_par_critere
 from tests.test_parties_annoncees import A_PART
 from tests.test_plan_memoire_routes import (  # noqa: F401 — un dossier dont le règlement ne donne pas de plan, et des pièces qui en donnent un
@@ -172,6 +172,20 @@ def test_un_reglement_qui_annonce_les_parties_donne_aussi_le_plan(dossier):
     _piece(dossier, "rc", "RC 2.pdf", RC_TROIS)
     assert list(dict.fromkeys(p["chapitre"]["titre"] for p in _suivi(dossier))) == [
         "Méthodologie", "Références", "Planning", *NOTES]
+
+
+def test_un_reglement_limite_les_parties_qu_il_annonce_une_par_une(dossier):
+    _piece(dossier, "rc", "RC.pdf", "Le mémoire technique comprendra :\n1. Organisation du chantier (5 pages maximum)\n2. Moyens humains affectés au chantier\n"
+           "3. Démarche environnementale (2 pages maximum)\n", ["all"])
+    project = dossier.get(Project, PID)
+    suivie, du_dossier = limites_du_memoire(dossier, project, "lot1", [])
+    assert suivie == du_dossier == plan_de_la_redaction(dossier, project, "lot1", [])[1]
+    assert [(c["nom"], c["pages"]) for c in suivie["chapitres"]] == [("Organisation du chantier", 5), ("Démarche environnementale", 2)]
+    assert set(c["id"] for c in suivie["chapitres"]) <= {p["chapitre"]["id"] for p in _suivi(dossier)}
+    _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages.", ["all"])
+    entiere, _ = limites_du_memoire(dossier, project, "lot1", [])
+    assert entiere["pages"] == 12 and "chapitres" not in entiere               # une limite pour le tout passe avant
+    assert plan_de_la_redaction(dossier, project, "lot1", [])[1] == entiere
 
 
 def test_le_memoire_demande_a_un_autre_lot_ne_donne_pas_de_partie(dossier):

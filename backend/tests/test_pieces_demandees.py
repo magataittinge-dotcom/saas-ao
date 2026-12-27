@@ -374,6 +374,25 @@ def test_un_dume_ou_a_defaut_les_formulaires_il_en_faut_un():
     assert _lignes(dc1, dc2)[0][3] == "au_choix"                 # sans DUME, rien ne change
 
 
+def test_le_document_de_candidature_de_l_acheteur_passe_avant_les_formulaires_du_ministere():
+    """Vu sur un vrai règlement : « les candidats peuvent utiliser le Document unique de candidature joint », « le DUME », « les formulaires DC1
+    et DC2 ». Les quatre étaient à remplir."""
+    propre = _demande("Le DUC joint", _piece("autre", "Document unique de candidature"))
+    dc1, dc2, dume = (_demande(nom, _piece(nom, si="au_choix")) for nom in ("dc1", "dc2", "dume"))
+    honneur = _demande("Déclaration sur l'honneur", _piece("declaration_honneur"))
+    lignes = {l[0]: l[1:] for l in _lignes(propre, dc1, dc2, dume, honneur)}
+    assert lignes["autre"] == ("Document unique de candidature, déclaration sur l’honneur comprise", "depot", None)
+    assert {type_: ligne[2] for type_, ligne in lignes.items() if type_ != "autre"} == dict.fromkeys(("dc1", "dc2", "dume"), "au_choix")
+    assert all(ligne[0].endswith(", à la place du document de candidature de l’acheteur") for type_, ligne in lignes.items() if type_ != "autre")
+    facultatif = _demande("Le DUC joint", _piece("autre", "Formulaire de candidature", si="au_choix"))
+    assert [l[3] for l in _lignes(facultatif, dc1) if l[0] == "autre"] == [None]                  # l'un ou l'autre, mais il en faut un
+    # exigés à côté du sien, ou un dossier qui n'est pas un formulaire : rien ne change
+    exige = _demande("Lettre", _piece("dc1"))
+    assert [l[1:] for l in _lignes(propre, exige)] == [l for un in (propre, exige) for l in [x[1:] for x in _lignes(un)]]
+    dossier = _demande("Le dossier", _piece("autre", "Dossier de candidature"))
+    assert not any("à la place" in l[1] for l in _lignes(dossier, dc1, dc2))
+
+
 def test_ce_que_le_memoire_comprend_n_est_pas_une_piece_de_plus():
     """« Le mémoire technique comprenant : la note environnementale », puis « critère jugé sur la note environnementale » : une seule pièce."""
     memoire, dedans = _demande("Le mémoire", _piece("memoire_technique")), _demande("Il comprend", _piece("memoire_technique", "Note environnementale"))

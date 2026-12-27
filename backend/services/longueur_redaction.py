@@ -56,7 +56,8 @@ class _Pages(Protocol):
 
 
 class Compter(Protocol):
-    """Les pages du Word que donnerait ce contenu ; avec des ``chapitres``, celles du fichier de l'acheteur qui les porte."""
+    """Les pages du Word que donnerait ce contenu ; avec des ``chapitres``, celles du fichier de l'acheteur qui les porte, ou les leurs
+    seules quand il en a d'autres."""
     def __call__(self, contenu: dict, chapitres: Collection[str] | None = None) -> _Pages: ...
 
 
@@ -193,6 +194,8 @@ def longueur_a_tenir(limite: dict | None, plan: list[dict] | None, compter: Comp
     if not limite.get("fichiers") or not plan:
         mots = _mots_a_tenir(limite, plan, compter)
         return mots and Longueur(limite, mots)
+    if limite.get("chapitres"):
+        return _chapitre_par_chapitre(limite, plan, compter)
     mots, serre = {}, False
     for fichier in limite["fichiers"]:                          # chacun a la sienne : la place de l'un ne sert pas à l'autre
         siennes = [p for p in plan if (p.get("chapitre") or {}).get("id") in fichier["chapitres"]]
@@ -202,13 +205,30 @@ def longueur_a_tenir(limite: dict | None, plan: list[dict] | None, compter: Comp
     return Longueur(limite, mots) if serre else None
 
 
-def _mots_a_tenir(limite: dict, plan: list[dict] | None, compter: Compter, ouvre: bool = True) -> dict[str, tuple[int, int]] | None:
+def _chapitre_par_chapitre(limite: dict, plan: list[dict], compter: Compter) -> Longueur | None:
+    """De même quand l'acheteur ne limite que certains chapitres : les autres parties gardent leur place ordinaire. Le préambule prend la
+    sienne sur les pages du premier chapitre, qu'il ouvre."""
+    mots: dict[str, tuple[int, int]] = {}
+    for f in limite["fichiers"]:
+        siennes = [p for p in plan if (p.get("chapitre") or {}).get("id") in f["chapitres"]]
+        mots |= siennes and _mots_a_tenir(f, siennes, partial(compter, chapitres=f["chapitres"]), ouvre=siennes[0] is plan[0], entier=plan) or {}
+    if not mots:
+        return None
+    libres = [p for p in plan if cle_entiere(p) not in mots]
+    au_large = _mots_au_large(libres, ouvre=True) if libres else {PREAMBULE: _fourchette(_PREAMBULE[1])}
+    return Longueur(limite, au_large | mots)
+
+
+def _mots_a_tenir(limite: dict, plan: list[dict] | None, compter: Compter, ouvre: bool = True,
+                  entier: list[dict] | None = None) -> dict[str, tuple[int, int]] | None:
+    """``entier`` : tout le plan, quand ``plan`` n'en est qu'un chapitre ; il se compte entre ceux qui l'entourent."""
     tailles = _Tailles(plan or _plan_habituel())
     d_ordinaire = sum(tailles.pour(tailles.en_tout).values())
 
     def tient(total: float) -> bool:
         mots = _partager(total, tailles, ouvre)
-        return compter(_contenu(plan, lambda section: _remplissage(mots.get(section, 0)))).comptees(limite["sans"]) <= limite["pages"]
+        contenu = _contenu(entier or plan, lambda section: _remplissage(mots.get(section, _MOINS if entier and section != PREAMBULE else 0)))
+        return compter(contenu).comptees(limite["sans"]) <= limite["pages"]
 
     place = _le_plus(0, _A_L_AISE * d_ordinaire, tient)
     if place >= _A_L_AISE * d_ordinaire:
@@ -228,8 +248,8 @@ def pour_refaire(longueur: Longueur, contenu: dict, partie: str, cle: str, compt
     prevus = longueur.mots[section][1]
     if limite.get("fichiers"):
         chapitre = next((chapitre_de(p) or {} for p in parties_suivies(contenu) or [] if cle_entiere(p) == section), {}).get("id")
-        limite = next(f for f in limite["fichiers"] if chapitre in f["chapitres"])
-        if not limite["pages"]:
+        limite = next((f for f in limite["fichiers"] if chapitre in f["chapitres"]), None)
+        if not limite or not limite["pages"]:                   # ce chapitre n'a pas de limite
             return longueur
         compter = partial(compter, chapitres=limite["chapitres"])
 

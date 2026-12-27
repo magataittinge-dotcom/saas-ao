@@ -1,8 +1,9 @@
-"""Les prestations supplémentaires (PSE) que le règlement impose de chiffrer, lues sans IA.
+"""Les prestations supplémentaires (PSE) et les variantes que le règlement impose de chiffrer, lues sans IA.
 
 L'acheteur les retient ou non, mais l'offre qui n'y répond pas est écartée : quatre règlements sur douze lus en décembre 2026 le
 disent, au milieu d'une page, et le tableau de prix ne les montre pas toujours. Seul un passage qui l'impose compte : « sans objet »,
 une prestation laissée à l'initiative du candidat ou les travaux « supplémentaires ou modificatifs » du chantier n'en sont pas.
+Une « variante exigée » (code de la commande publique, R2151-9) est de même sorte : la solution de base, plus celle que l'acheteur demande.
 Synorix dit lesquelles et où c'est écrit ; il n'en dit jamais le prix."""
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from services.texte_libre import abreger
 
 # Toutes ces expressions se lisent sur un texte sans accents ni capitales, aux positions de l'original.
 _CITEES = re.compile(r"\bprestations?\s+supplementaires?\b(?!\s+(?:ou|et)\s+modificati)|\bp\.?s\.?e\b")
+_VARIANTES = re.compile(r"\bvariantes?\s+(?:exigee?s?|imposee?s?|obligatoires?)\b")
 _OBLIGE = r"(?:obligat\w+|imperati\w+|doi(?:t|vent)|devr(?:a|ont)|tenue?s?\s+de|exige\w*|impose\w*)"
 _IMPOSE = re.compile(rf"\b{_OBLIGE}\b")
 _REPONDRE = re.compile(r"\b(?:obligatoires?|candidats?|soumissionnaires?|entreprises?|concurrents?|offres?|propos\w+|repon\w+|chiffr\w+)\b")
@@ -28,6 +30,7 @@ _ECARTE = re.compile(r"\b(?:elimin|irregul|irrecev|rejet|ecarte|non conforme)")
 _TITRE = re.compile(r"^[ \t]{0,8}(?:article\s+[\divx]+\b|\d{1,2}(?:[.-]\d{1,2})+\.?\s*[-–—:]?\s*[a-z]|\d{1,2}\s?[.)]\s?[-–]?\s*[a-z])(?![^\n]*\bpse\b)", re.M)
 _NUMERO = r"\d{1,2}(?:[-.]\d{1,2})?\b(?![-.]\d)"                                      # « 2 », « 10-1 » : la première du lot 10
 _CODE = re.compile(rf"\bp\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?({_NUMERO})")
+_VARIANTE_NOMMEE = re.compile(r"^\W{0,4}variantes?(?:\s+(?:exigee?|imposee?|obligatoire))?\s*(?:n\s?[°o]?\s?)?(\d{1,2})?\s*[:–—-]\s*(?=[^\W\d_])")
 _LOT = re.compile(r"\blots?\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
 _LOT_EN_TETE = re.compile(r"^\W{0,4}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{1,2})\b\s*(?:[-–—:]|p\.?s\.?e\b)")
 _LOT_ANNONCE = re.compile(r"\W{0,4}lot\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
@@ -46,25 +49,31 @@ _TROP = 20
 _REGARDEES = 200         # au-delà, le texte n'est plus un règlement
 
 
-def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
+def variantes_exigees(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
+    """De même forme que `du_dossier`, pour les variantes que l'acheteur exige en plus de la solution de base."""
+    return du_dossier(pieces, _VARIANTES)
+
+
+def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional[dict], Optional[dict]]:
     """({"prestations": [{code, nom, lot}], "ecartee": bool}, où le règlement les impose) ; (None, None) s'il n'en impose aucune."""
     for piece in pieces:
         texte = getattr(piece, "extracted_text", None)
         if (getattr(piece, "type", "") or "") not in types_portant("rc") or not texte:
             continue
         t = Texte(texte)
-        for m in islice(_CITEES.finditer(t.plie), _REGARDEES):
+        for m in islice(citees.finditer(t.plie), _REGARDEES):
             if ligne_de_sommaire(t.lignes(t.brut.rfind("\n", 0, m.start()) + 1, 1)[0]):
                 continue
             if not _IMPOSE.search(t.plie, max(0, m.start() - 3 * _A_COTE), m.end() + 3 * _A_COTE):      # sans reconstituer sa phrase
                 continue
             phrase = phrase_entiere(t, m.start(), m.end())[0]
-            if not _imposee(phrase):
+            if not _imposee(phrase, citees):
                 continue
             titre = _TITRE.search(t.plie, m.end(), m.end() + _SECTION)
             debut, fin = t.plie.rfind("\n", 0, m.start()) + 1, titre.start() if titre else m.end() + _SECTION
-            return ({"prestations": _prestations(t, debut, fin), "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
-                    {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase)})
+            lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin)
+            return ({"prestations": lues, "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
+                    {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase, citees)})
     return None, None
 
 
@@ -88,18 +97,19 @@ def noms(champ: Optional[dict], lot: Optional[str]) -> Optional[list[str]]:
     return [" : ".join(dit for dit in (p.get("code"), p.get("nom")) if dit) for p in (siennes or {}).get("prestations") or []]
 
 
-def _imposee(phrase: str) -> bool:
+def _imposee(phrase: str, citees: re.Pattern) -> bool:
     """L'obligation est écrite à côté d'elles ; un tableau de garde (« PSE : définies par lot… Visite : obligatoire ») ne la dit pas."""
     dite = fond(phrase)
     if not _REPONDRE.search(dite) or _NIE.search(dite):
         return False
-    obligations = [m.span() for m in _IMPOSE.finditer(dite)]
-    return any(max(a - m.end(), m.start() - b) <= _A_COTE for m in _CITEES.finditer(dite) for a, b in obligations)
+    citations = [m.span() for m in citees.finditer(dite)]
+    obligations = [(a, b) for a, b in (m.span() for m in _IMPOSE.finditer(dite)) if not any(d <= a and b <= f for d, f in citations)]    # « exigées »
+    return any(max(a - f, d - b) <= _A_COTE for d, f in citations for a, b in obligations)
 
 
-def _sans_la_liste(phrase: str) -> str:
+def _sans_la_liste(phrase: str, citees: re.Pattern) -> str:
     """« …pour chacune des prestations supplémentaires suivantes : », sans la liste qui suit."""
-    citee = _CITEES.search(fond(phrase))
+    citee = citees.search(fond(phrase))
     deux_points = phrase.find(":", citee.end() if citee else 0)
     return phrase[:deux_points + 1] if deux_points >= 0 else phrase
 
@@ -127,16 +137,32 @@ def _prestations(t: Texte, debut: int, fin: int) -> list[dict]:
     return list(trouvees.values())
 
 
+def _variantes(t: Texte, debut: int, fin: int) -> list[dict]:
+    """« Variante exigée : garde-corps autoportant », « Variante n° 2 – Bardage bois » : chacune sur sa ligne, avec le lot écrit au-dessus d'elle."""
+    trouvees: list[dict] = []
+    lot = None
+    lignes = [ligne for ligne in t.lignes(debut, _SECTION) if ligne.debut < fin]
+    for i, ligne in enumerate(lignes):
+        if annonce := _LOT_ANNONCE.match(ligne.plie):
+            lot = annonce[1]
+        elif nommee := _VARIANTE_NOMMEE.match(ligne.plie):
+            nom = _nom(ligne.brut[nommee.end():], [suivante.brut.strip() for suivante in lignes[i + 1:i + 3]], libre=True)
+            une = {"code": f"Variante {int(nommee[1])}" if nommee[1] else "Variante exigée", "nom": nom, "lot": f"lot{int(lot)}" if lot else None}
+            if nom and une not in trouvees and len(trouvees) < _TROP:
+                trouvees.append(une)
+    return trouvees
+
+
 def _numero_seul(lignes: list, i: int) -> Optional[re.Match]:
     """« 03 », seul dans la colonne des lots ; au bord d'une page, c'est le numéro de la page."""
     seul = _LOT_SEUL.fullmatch(lignes[i].plie)
     return seul if seul and all(0 <= k < len(lignes) and lignes[k].plie.strip() for k in (i - 1, i + 1)) else None
 
 
-def _nom(reste: str, dessous: list[str]) -> Optional[str]:
+def _nom(reste: str, dessous: list[str], libre: bool = False) -> Optional[str]:
     """« Étanchéité de l'ouvrage n° 2 » ; None quand la ligne ne fait que citer la prestation (« la PSE 3 du lot 3 »)."""
     nom = reste[_AVANT_LE_NOM.match(reste).end():].strip()
-    if not nom[:1].isalpha() or reste.lstrip()[:1].islower() and not re.match(r"\s*lot\b", reste, re.I) and ":" not in reste[:4]:
+    if not nom[:1].isalpha() or not libre and reste.lstrip()[:1].islower() and not re.match(r"\s*lot\b", reste, re.I) and ":" not in reste[:4]:
         return None
     for ligne in dessous:
         if not ligne[:1].isalnum() or _LOT_SEUL.fullmatch(ligne) or _CODE.search(fond(ligne)) or re.search(r"\b[A-Z]$", nom) or not suit(nom, ligne, pleine=False):

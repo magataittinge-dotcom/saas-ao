@@ -373,6 +373,46 @@ def test_un_saut_de_page_de_l_acheteur_reste_apres_la_reponse():
     assert suite == sorted(suite) and textes.count("[saut]") == 1
 
 
+UN, DEUX = "Moyens humains et matériels", "Méthodologie d'exécution"
+
+
+def _paragraphes(*blocs, en_haut=(), preparer=None) -> list:
+    return Document(io.BytesIO(remplir(cadre(*blocs, preparer=preparer), en_haut=en_haut))).paragraphs
+
+
+def test_un_chapitre_limite_commence_sa_page_le_preambule_avec_le_premier():
+    def tournent(*blocs, **plus) -> list[str]:
+        return [p.text.replace("\u00a0", " ") for p in _paragraphes(*blocs, en_haut=(HUMAINS, METHODE), **plus) if p.paragraph_format.page_break_before]
+
+    assert tournent("Garde", UN, "", "", DEUX) == [CARTE, DEUX]                                  # il ouvre par le nom et le préambule
+    assert tournent(UN, DEUX) == [DEUX]                                                          # en haut du fichier
+    assert tournent("Garde", UN, "", DEUX, preparer=lambda doc: doc.paragraphs[2].add_run().add_break(WD_BREAK.PAGE)) == [CARTE]
+
+
+def test_le_saut_que_l_acheteur_met_avant_son_premier_titre_passe_avant_le_preambule():
+    lus = _paragraphes("Garde", UN, DEUX, preparer=lambda doc: setattr(doc.paragraphs[1].paragraph_format, "page_break_before", True))
+    assert [p.text.replace("\u00a0", " ") for p in lus if p.paragraph_format.page_break_before] == [CARTE]
+
+
+def test_aucune_ligne_vide_ne_precede_un_chapitre_qui_commence_sa_page():
+    def avant(**plus) -> str:
+        textes = [p.text for p in _paragraphes(UN, "", DEUX, **plus)]
+        return textes[textes.index(DEUX) - 1]
+
+    assert (avant(), avant(en_haut=(METHODE,))) == ("", MATERIEL)
+
+
+def test_un_titre_reste_avec_sa_reponse_et_loin_de_celle_d_avant():
+    def deux(*blocs) -> tuple:
+        lus = _paragraphes(*blocs)
+        n = next(n for n, p in enumerate(lus) if p.text == DEUX)
+        assert all(p.paragraph_format.keep_with_next for p in lus if p.text in (UN, DEUX))
+        return lus[n - 1].text, lus[n - 1].paragraph_format.space_after
+
+    assert deux(UN, DEUX) == (MATERIEL, Pt(cr.AIR))
+    assert deux(UN, "", DEUX) == ("", None)
+
+
 @pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
 def test_nos_tableaux_gardent_leurs_marges_dans_un_cadre_fait_avec_pages():
     """Ses valeurs par défaut portent une bordure et un cadre de paragraphe vides : dans le PDF, le texte touchait les traits du tableau."""

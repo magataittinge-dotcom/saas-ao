@@ -53,12 +53,19 @@ class SourceLimite(BaseModel):
     extrait: Optional[str] = None
 
 
+class ChapitreLimite(BaseModel):
+    id: str
+    nom: str
+    pages: int
+
+
 class LimitePages(BaseModel):
     """La longueur fixée au mémoire (`services/limite_pages.py`) ; sans source quand c'est l'entreprise qui l'a choisie."""
     pages: int
     conseil: bool
     precision: str
     source: Optional[SourceLimite] = None
+    chapitres: list[ChapitreLimite] = []     # l'acheteur ne limite que ceux-ci ; `pages` en fait le total
 
 
 class CaracteresImposes(BaseModel):
