@@ -16,7 +16,7 @@ def ao(db_session, test_org):
     def _ao(id_: str, statut: str = "analyzed") -> None:
         db_session.add(Project(
             id=id_, organization_id=test_org.id, name=f"AO {id_}", status=statut, current_step=4, selected_lot="lot1", selected_lot_name="Lot 1 — Gros œuvre",
-            lots_detectes=[{"id": "lot1", "nom": "Lot 1 — Gros œuvre", "description_long": TEXTE, "sources": ["rc_text"]}, {"id": "lot2", "nom": "Lot 2 — Peinture"}],
+            lots_detectes=[{"id": "lot1", "nom": "Lot 1 — Gros œuvre", "note": TEXTE, "sources": ["rc_text"]}, {"id": "lot2", "nom": "Lot 2 — Peinture"}],
             criteres_jugement=[{"nom": "Prix", "poids": 60, "source": TEXTE}],
             critical_fields={"lot1": {"date_limite": {"value": "2027-03-20", "source": {"document": "RC.pdf"}}}},
             infos_marche={
