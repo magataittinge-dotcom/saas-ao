@@ -55,7 +55,7 @@ _AUTRES = (
     ("bpu_template", r"bordereau des? prix(?: unitaires?)?|bpu"),
     ("dqe_template", r"(?:detail|devis) (?:quantitatif|estimatif)(?: et)?(?: (?:quantitatif|estimatif))?|dqe"),
     ("cadre_reponse", r"cadre (?:d[eu] )?(?:reponse|memoire)(?: technique)?|(?:trame|modele) d[eu] memoire"),
-    ("attestation_visite_template", r"(?:attestation|certificat) de visite"),
+    ("attestation_visite_template", r"(?:attestation|certificat|fiche|bon) de visite"),
     ("pgc_sps", r"plan general (?:simplifie )?de coordination"),
     ("diagnostic", r"rapport initial de controle technique|rapport (?:\w+ ){0,3}(?:amiante|plomb|geotechnique|diagnostic|reperage)"
                    r"|(?:etude|mission) geotechnique|etude de sols?|diagnostic|constat de risque d exposition au plomb"),
