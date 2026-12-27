@@ -99,6 +99,7 @@ export default function SubscriptionWall({ open, onClose, feature = 'analysis', 
         action={(offre) => {
           const geste = gesteOffre(plan, offre.id)
           if (geste === 'actuelle') return <p data-offre-actuelle="" className="flex min-h-11 items-center justify-center text-sm font-medium text-fg-2">Votre offre</p>
+          if (geste === 'inferieure') return null
           if (geste === 'portail') return (
             <Bouton large onClick={() => { void ouvrirPortail() }} enCours={portail} libelleEnCours="Ouverture du portail…">
               {`Passer à ${offre.nom}`}
