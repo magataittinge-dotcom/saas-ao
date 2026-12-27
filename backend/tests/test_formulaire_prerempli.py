@@ -226,6 +226,13 @@ def test_pour_le_compte_de_qui_on_ne_le_devine_pas(forme, ecrit, champs):
     assert lues.a_renseigner == champs
 
 
+def test_une_seule_ligne_pour_les_deux_statuts_ne_ferme_pas_les_suivantes():
+    assert _lignes("Je soussigné,\t\tFonction : ", "Agissant pour mon propre compte ou pour le compte de ___________", f"Adresse du siège : {POINTS}",
+                   f"Engage la société {POINTS} sur la base de son offre")[1:] == [
+        "Agissant pour mon propre compte ou pour le compte de SARL Menuiserie Dupont", "Adresse du siège : 12 rue des Tilleuls 56100 Lorient",
+        "Engage la société SARL Menuiserie Dupont sur la base de son offre"]
+
+
 def test_le_nom_entre_crochets_au_fil_d_une_phrase():
     phrase = "Nous, [Nom du candidat], souhaitons effectuer la visite du site conformément au règlement de la consultation."
     assert _lignes(phrase) == [phrase.replace("[Nom du candidat]", "SARL Menuiserie Dupont")]
@@ -234,15 +241,20 @@ def test_le_nom_entre_crochets_au_fil_d_une_phrase():
 
 def test_la_table_des_matieres_ne_se_remplit_pas():
     """« Signataire : ………… 3 » dans le sommaire : la place est celle du titre, plus loin."""
-    ligne = "Raison sociale du candidat :\t3"
+    titre, ligne = "Identification du titulaire", "Adresse du siège :\t3"
     for marque in ("style", "lien"):
-        doc = Document(io.BytesIO(_word(ligne, "Raison sociale du candidat :")))
-        p = doc.paragraphs[0]._p
+        doc = Document(io.BytesIO(_word(titre, ligne, "Adresse du siège :")))
+        p = doc.paragraphs[1]._p
         if marque == "style":
             p.get_or_add_pPr().insert(0, parse_xml(f'<w:pStyle {nsdecls("w")} w:val="TM1"/>'))
         else:
             p.append(parse_xml(f'<w:hyperlink {nsdecls("w")} w:anchor="_Toc1234"/>'))
-        assert _lire(fp.preremplir(_octets(doc), fp.identite_de(**SOCIETE)).octets) == [ligne, "Raison sociale du candidat : SARL Menuiserie Dupont"], marque
+        assert _lire(fp.preremplir(_octets(doc), fp.identite_de(**SOCIETE)).octets) == [
+            titre, ligne, "Adresse du siège : 12 rue des Tilleuls 56100 Lorient"], marque
+
+
+def test_ce_qui_suit_une_place_reste_a_l_ecart_de_la_valeur():
+    assert _lignes("Identification du titulaire", "Téléphone :\tEmail :")[1] == "Téléphone : 02 97 00 00 00\tEmail : contact@dupont.example"
 
 
 def test_apres_le_candidat_le_formulaire_parle_d_un_autre():
