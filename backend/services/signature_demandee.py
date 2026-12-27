@@ -91,6 +91,17 @@ def extrait_exige_signature(extrait: Optional[str], mots: re.Pattern = SIGNER) -
     return False
 
 
+# Ce que la phrase ajoute à la pièce relevée : « (AE), dûment complété, daté et signé », ou, au pluriel, elle et ce qui lui est annexé.
+_SUITE_SIGNEE = re.compile(r"(?:[,\s]|\b(?:dument|entierement|completee?|remplie?|renseignee?|datee?|paraphee?|cachetee?|et)\b)*\bsignee?\b"
+                           r"|(?:(?!\b(?:les|leurs)\b)[^.;:])*?\bsignee?s\b")       # « et les DC4 signés » : eux seuls
+
+
+def suite_signee(extrait: str, phrase: str) -> bool:
+    """L'extrait s'arrête avant « signé », et la phrase, qu'il ouvre, le dit bien de la pièce qu'il nomme."""
+    lu, entier = normaliser(extrait).strip(), normaliser(phrase).strip()
+    return bool(lu) and entier.startswith(lu) and bool(_SUITE_SIGNEE.match(entier[len(lu):]))
+
+
 def a_rendre_signee(type_: str, extrait: Optional[str]) -> bool:
     """Le règlement veut-il signé ce tableau de prix, ce mémoire, ce pouvoir ? Par sa colonne « Signature »
     (`rc_article.LecteurRc.phrase`), ou par la phrase qui le demande."""

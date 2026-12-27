@@ -56,7 +56,7 @@ from services.notes_remises import EXTRAIT
 from services.page_annexe import attestation_de_visite
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
-from services.signature_demandee import peut_se_signer
+from services.signature_demandee import peut_se_signer, suite_signee
 from services.texte_libre import abreger
 from services.vault_classifier import remplacees
 from services.version_de_piece import recentes_d_abord
@@ -273,7 +273,8 @@ def _situer(item: ChecklistItem, line, lecteurs: dict, citation: Optional[dict] 
 
     La phrase est là pour être lue par le client. Ce que l'extrait demande (signature, condition, moment) reste ce qu'il en dit :
     si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seuls y ajoutent la colonne
-    « Signature » du règlement, parce qu'elle répond pour cette pièce, et la phrase qui veut signés toute sa liste ou tout le pli."""
+    « Signature » du règlement, parce qu'elle répond pour cette pièce, la phrase qui veut signés toute sa liste ou tout le pli, et celle
+    que l'extrait ouvre et coupe avant « signés »."""
     if not lecteurs or not line.source_excerpt or not line.source_document:
         return
     from services.ancres_projet import trouver_piece
@@ -286,7 +287,8 @@ def _situer(item: ChecklistItem, line, lecteurs: dict, citation: Optional[dict] 
     item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX, citation)
     if signature:
         item.source_in_rc += f" (signature : {signature})"
-    elif _demande(item) != demande:
+    elif (lue := _demande(item)) != demande and not (lue[1:] == demande[1:] and peut_se_signer(item.document_type_required)
+                                                     and suite_signee(line.source_excerpt, item.source_in_rc)):
         item.source_in_rc = extrait
     voulue = not signature and peut_se_signer(item.document_type_required) and (
         lecteur.signature_d_ensemble(line.source_excerpt, citation) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
