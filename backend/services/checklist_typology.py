@@ -160,7 +160,7 @@ _RULES: list[tuple[str, str, str, list[str]]] = [
          "certificat de qualification", "qualifications professionnelles",
          "certificats de qualifications"]),
     ("fournir", "caces", "CACES", ["caces"]),
-    ("fournir", "amiante_ss4", "Amiante sous-section 4",
+    ("fournir", "amiante_ss4", "Attestation de formation à l'amiante (sous-section 4)",
         ["amiante ss4", "ss4 amiante", "amiante sous-section"]),
     ("fournir", "chiffre_affaires", "Chiffre d'affaires (3 derniers exercices)",
         ["chiffre d'affaires", "ca des", "ca global", "capacite financiere", "capacité financière"]),
