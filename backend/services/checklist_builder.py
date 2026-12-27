@@ -267,8 +267,9 @@ def _lecteurs_rc(db: Session, project_id: str, lignes) -> dict:
     return {"pieces": [p for p, _ in lecteurs.values()], "lecteurs": {i: l for i, (_, l) in lecteurs.items()}}
 
 
-def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
+def _situer(item: ChecklistItem, line, lecteurs: dict, citation: Optional[dict] = None) -> None:
     """L'article qui précède l'extrait dans le document cité, et sa phrase entière ; rien si le document n'est pas lu (jamais deviné).
+    `citation` : le passage que l'écran montre, avec les mots qui l'entourent, pour un extrait que le document écrit deux fois.
 
     La phrase est là pour être lue par le client. Ce que l'extrait demande (signature, condition, moment) reste ce qu'il en dit :
     si la phrase y change quelque chose, elle parle aussi d'une autre pièce, et l'extrait reste seul. Seuls y ajoutent la colonne
@@ -280,15 +281,15 @@ def _situer(item: ChecklistItem, line, lecteurs: dict) -> None:
     lecteur = lecteurs["lecteurs"].get(piece.id) if piece is not None else None
     if lecteur is None:
         return
-    item.source_article = lecteur.article_avant(line.source_excerpt)
+    item.source_article = lecteur.article_avant(line.source_excerpt, citation)
     extrait, demande = item.source_in_rc, _demande(item)
-    item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX)
+    item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX, citation)
     if signature:
         item.source_in_rc += f" (signature : {signature})"
     elif _demande(item) != demande:
         item.source_in_rc = extrait
     voulue = not signature and peut_se_signer(item.document_type_required) and (
-        lecteur.signature_d_ensemble(line.source_excerpt) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
+        lecteur.signature_d_ensemble(line.source_excerpt, citation) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
     if voulue:
         item.source_in_rc = f"{item.source_in_rc} (« {abreger(voulue.rstrip(' .:'), _DEMANDE_MAX)} », signature : oui)"
     if item.document_type_required == CAHIER:
@@ -447,11 +448,11 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).delete(
         synchronize_session=False)
 
-    lecteurs = _lecteurs_rc(db, project_id, lignes)
+    lecteurs, ancres = _lecteurs_rc(db, project_id, lignes), {r.id: r.ancre or {} for r in rows}
     nouvelles = []
     for position, line in enumerate(lignes):
         item = _line_to_item(line, project_id, position)
-        _situer(item, line, lecteurs)
+        _situer(item, line, lecteurs, ancres.get(line.source_exigence_id, {}).get("citation"))
         nouvelles.append(item)
     gardees = _reprendre_la_liste(nouvelles, anciennes, remplis, lot_ouvert)
     recaler_lignes_coffre(nouvelles, lire_le_coffre(db, org_id), remis=statut in STATUTS_REMIS)

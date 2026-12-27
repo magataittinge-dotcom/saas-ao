@@ -1,7 +1,7 @@
 """Article du RC qui porte un passage (bloc 9, tranche 4) — RC inventés, jamais de texte réel."""
 import pytest
 
-from services.rc_article import article_avant
+from services.rc_article import LecteurRc, article_avant
 
 RC = """RÈGLEMENT DE LA CONSULTATION
 Commune de Valdoie-sur-Mer
@@ -120,3 +120,39 @@ def test_un_numero_mal_lu_ne_cache_pas_les_articles_suivants():
 def test_un_sommaire_qui_numerote_les_articles_autrement_garde_leur_numero():
     texte = "6. ARTICLE 5 – DELAIS ........... 4\n6. ARTICLE 5 – DELAIS\nLes travaux durent dix semaines."
     assert article_avant(texte, "Les travaux durent dix semaines") == "Article 5 — DELAIS"
+
+
+DEUX_FOIS = """SOMMAIRE
+4.3 - Confidentialité ....................................................10
+5 - Contenu du dossier de consultation..........................................................................................
+6.1 - Documents à produire................
+4.3 - Confidentialité
+Les candidats respectent l'obligation de confidentialité.
+5 - Contenu du dossier de consultation
+Le dossier contient les pièces suivantes :
+- L'attestation de visite facultative
+- L'acte d'engagement (AE) et ses annexes :
+o annexe 1 : clause de confidentialité
+6.1 - Documents à produire
+Pièces de l'offre :
+Libellés Signature
+L'acte d'engagement (AE) et ses annexes Oui
+La décomposition du prix global et forfaitaire Non
+"""
+
+
+def test_un_extrait_ecrit_deux_fois_se_lit_la_ou_l_ecran_le_montre():
+    """Le règlement liste l'acte d'engagement dans le dossier remis, puis dans l'offre à rendre."""
+    lecteur, extrait = LecteurRc(DEUX_FOIS), "L'acte d'engagement (AE) et ses annexes"
+    offre = {"avant": "Libellés Signature", "passage": extrait, "apres": "Oui La décomposition du prix"}
+    assert lecteur.article_avant(extrait, offre) == "Article 6.1 — Documents à produire"
+    assert lecteur.phrase(extrait, 300, offre) == (extrait, "oui")
+    remis = {"avant": "- L'attestation de visite facultative -", "passage": extrait, "apres": ": o annexe 1"}
+    assert lecteur.article_avant(extrait, remis) == "Article 5 — Contenu du dossier de consultation"
+    # Sans citation, ou avec une citation d'ailleurs : comme avant, le premier qui l'écrit ainsi.
+    assert {lecteur.article_avant(extrait), lecteur.article_avant(extrait, {"avant": "Sans rapport", "apres": ""})} == {
+        "Article 5 — Contenu du dossier de consultation"}
+
+
+def test_un_sommaire_dont_les_pages_n_ont_pas_ete_lues_annonce_quand_meme_les_articles():
+    assert article_avant(DEUX_FOIS, "Le dossier contient les pièces suivantes") == "Article 5 — Contenu du dossier de consultation"
