@@ -3,7 +3,10 @@
 « La DPGF au format .xls et non au format pdf », « sous format xls et pdf », « en plus d'une version PDF, une version de l'annexe financière
 sous format tableur ». L'analyse l'a relevé parmi les exigences de l'offre ; la ligne du tableau de prix le dit, avec sa source, et ce qui
 reste à joindre une fois l'un des deux fichiers déposé. Une liste générale des formats acceptés, un choix laissé (« xls ou pdf ») ou le
-format d'une autre pièce ne disent rien du tableau de prix : dans le doute, rien n'est dit. Jamais un mot sur les prix."""
+format d'une autre pièce ne disent rien du tableau de prix : dans le doute, rien n'est dit. Jamais un mot sur les prix.
+
+L'acheteur l'écrit parfois dans le tableau lui-même (« Ce fichier Excel doit être joint à l'offre avec le bordereau en PDF signé »), dans
+une case à côté des ouvrages : cette consigne se lit là, et la ligne donne le tableau pour source."""
 from __future__ import annotations
 
 import re
@@ -13,10 +16,11 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from models.compliance_item import ComplianceItem
-from models.project import TYPES_GRILLES_DE_PRIX
+from models.project import TYPES_GRILLES_DE_PRIX, ProjectDocument
 from schemas.compliance import ChecklistItemResponse, FormatDemande
 from services.checklist_typology import AJOUTEES
 from services.exigences import requete_exigences_du_dossier
+from services.pieces_recues import pieces_recues
 from services.sans_accents import sans_accents
 
 TABLEUR, PDF = "tableur", "pdf"
@@ -46,6 +50,14 @@ _AU_CHOIX = re.compile(r"\bou\b|/")
 _VOISINAGE = 80
 _SOUHAIT = re.compile(r"\b(?:de preference|si possible|dans la mesure du possible|eventuellement|idealement|souhait\w+|invites?|apprecie\w*|facultati\w+)\b")
 _EN_PLUS = re.compile(r"\ben (?:plus|complement|sus) (?:du|de la|d'une?|de l'|des?)? ?(?:(?:formats?|versions?|fichiers?|au|en) ?)*\.?$")
+
+_MOTS_DE_FORMAT = ("xls", "xis", "excel", "pdf", "tableur", ".ods")
+# Dans le tableau lui-même : une case qui demande de le remettre. « Le PDF fait foi », « ne pas modifier ce fichier Excel » n'en sont pas.
+_CASE = re.compile(r"[^\t\n]{0,400}\b(?:excel|xlsx?|pdf|tableur)\b[^\t\n]{0,400}", re.I)
+_A_REMETTRE = re.compile(
+    r"\b(?:doi(?:t|vent)|devr(?:a|ont)|a|de|veuillez|imperativement|obligatoirement) (?:[\w']+ ){0,3}?"
+    r"(?:joint|joindre|remis|remettre|fourni|transmis|transmettre|depose|rendu|rendre|retourne|renvoye)[res]{0,2}\b")
+_NEGATION = re.compile(r"\b(?:ne|pas|aucune?|sans|jamais)\b|\bn'")
 
 
 def _plie(texte: Optional[str]) -> str:
@@ -121,7 +133,7 @@ def _reunir(lus: list[dict]) -> Optional[dict]:
 
 def _exigences(db: Session, project) -> list[ComplianceItem]:
     dit_un_format = [colonne.ilike(f"%{mot}%") for colonne in (ComplianceItem.exigence_text, ComplianceItem.source_excerpt)
-                     for mot in ("xls", "xis", "excel", "pdf", "tableur", ".ods")]
+                     for mot in _MOTS_DE_FORMAT]
     return (requete_exigences_du_dossier(db, project).filter(ComplianceItem.category == "offre", or_(*dit_un_format))
             .order_by(ComplianceItem.created_at, ComplianceItem.id).limit(_LUES).all())
 
@@ -137,6 +149,22 @@ def _passages(exigences: Iterable) -> list[tuple[dict, dict]]:
     return trouves
 
 
+def du_tableau(texte: Optional[str]) -> list[dict]:
+    """Ce que le tableau de l'acheteur dit de sa propre remise. Une case qui nie quelque chose ne compte que si le format refusé se lit."""
+    cases = [case for m in _CASE.finditer(texte or "") if _A_REMETTRE.search(case := _plie(m.group()))]
+    return [lu for case in cases for lu in lire(case, d_un_tableau=True) if lu["exclu"] or not _NEGATION.search(case)]
+
+
+def _dans_les_tableaux(db: Session, project, prix: list) -> dict[str, list[tuple[dict, dict]]]:
+    trames = {l.template_project_doc_id for l in prix} - {None}
+    if not trames:
+        return {}
+    dit_un_format = or_(*(ProjectDocument.extracted_text.ilike(f"%{mot}%") for mot in _MOTS_DE_FORMAT))
+    pieces = pieces_recues(db, project.id, ProjectDocument.id, ProjectDocument.file_name, ProjectDocument.extracted_text)
+    return {id_: [(lu, {"document": nom, "page": None}) for lu in du_tableau(texte)]
+            for id_, nom, texte in pieces.filter(ProjectDocument.id.in_(trames), dit_un_format)}
+
+
 def demandes(db: Session, project, lignes) -> dict[str, dict]:
     """Par ligne de tableau de prix (son identifiant), le format demandé et sa source : ``{formats, souhaite, exclu, document, page}``."""
     prix = [l for l in lignes if l.document_type_required in TYPES_GRILLES_DE_PRIX]
@@ -144,11 +172,13 @@ def demandes(db: Session, project, lignes) -> dict[str, dict]:
         return {}
     seul = len({l.document_type_required for l in prix}) == 1
     passages = _passages(_exigences(db, project))
+    dans_les_tableaux = _dans_les_tableaux(db, project, prix)
     resultat = {}
     for ligne in prix:
         # un passage qui nomme le BPU ne dit rien du DQE ; seul tableau de l'AO, celui-ci est bien celui dont il parle
         de_la_ligne = [(lu, {"document": ligne.source_document, "page": ligne.source_page}) for lu in lire(ligne.source_in_rc, d_un_tableau=True)]
         siens = [(lu, source) for lu, source in de_la_ligne + passages if seul or not lu["sortes"] or ligne.document_type_required in lu["sortes"]]
+        siens += dans_les_tableaux.get(ligne.template_project_doc_id, [])       # le règlement d'abord : c'est lui que la ligne cite
         reuni = _reunir([lu for lu, _ in siens])
         if reuni:
             dit = {f for f in (*reuni["formats"], reuni["exclu"], reuni["souhaite"]) if f}
