@@ -9,6 +9,7 @@ import { sourceAdditif } from '@/lib/additifs'
 import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { usageIA, type ChampUsageIA } from '@/lib/usageIA'
 import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
+import { heuresInsertion, type ChampInsertion } from '@/lib/insertionSociale'
 import { prestationsImposees, type ChampPrestations } from '@/lib/prestationsSupplementaires'
 import { dateLongue, joursDeVisite, joursSansVisite, limitesDeVisite, statutVisite, visitePassee } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
@@ -95,7 +96,7 @@ export function cartesResumeAO(
 // ── À vérifier avant de vous engager ─────────────────────────────────────────
 
 export interface PointAVerifier {
-  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
+  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
   libelle: string
   valeur: string
   /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
@@ -112,6 +113,7 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   signature_offre?: { value: 'electronique' | 'signee' | null; source: SourceFait | null }
   forme_marche?: ChampFormeMarche
   prestations_supplementaires?: ChampPrestations
+  insertion?: ChampInsertion
 }
 
 export interface ExigenceCitee { exigence_text: string; source_document?: string | null; source_page?: number | null; source_excerpt?: string | null }
@@ -150,6 +152,9 @@ export function pointsAVerifier(
 
   const prestations = prestationsImposees(champs?.prestations_supplementaires)
   if (prestations) points.push({ id: 'prestations', libelle: 'Prestations supplémentaires (PSE)', ...prestations })
+
+  const insertion = heuresInsertion(champs?.insertion)
+  if (insertion) points.push({ id: 'insertion', libelle: 'Clause d’insertion', ...insertion })
 
   const pen = champs?.penalites?.value
   if (pen?.retard || pen?.plafond || i.penalites_retard) {
