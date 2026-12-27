@@ -1,5 +1,5 @@
 import { espacesFr } from '@/lib/espacesFr'
-import type { SourceFait } from '@/types'
+import type { ChecklistItem, CritereJugement, SourceFait } from '@/types'
 
 /** La forme du marché lue dans le règlement ou le CCAP (`services/forme_marche.py`), au maximum du lot ouvert. */
 export interface FormeMarche {
@@ -20,6 +20,12 @@ export interface ChampFormeMarche { value: FormeMarche | null; source: SourceFai
 /** Un accord-cadre : chaque commande a son délai, le contrat n'a ni chantier unique ni planning d'ensemble. */
 export function parCommandes(champ: ChampFormeMarche | null | undefined): boolean {
   return champ?.value?.forme === 'bons_de_commande' || champ?.value?.forme === 'marches_subsequents'
+}
+
+/** Même un accord-cadre demande parfois un planning : sa pièce est dans la liste, ou il est noté. */
+export function planningDemande(pieces: readonly ChecklistItem[] | undefined, criteres: readonly CritereJugement[]): boolean {
+  return !!pieces?.some((p) => p.document_type_required === 'planning')
+    || criteres.some((c) => [c, ...(c.sous_criteres ?? [])].some((s) => /planning|calendrier/i.test(s.nom)))
 }
 
 const NOMS = { bons_de_commande: 'Accord-cadre à bons de commande', marches_subsequents: 'Accord-cadre à marchés subséquents' }

@@ -36,6 +36,8 @@ interface Props {
   delaiDuDossier?: string | null
   /** Un accord-cadre à bons de commande : le délai est celui d'une commande, facultatif, et il n'y a pas de planning d'ensemble. */
   parCommandes?: boolean
+  /** Le dossier demande ou note un planning : ses phases se donnent, même pour un accord-cadre. */
+  planningDemande?: boolean
   /** Ce que le dossier dit de la visite du site : demandée ou possible, sa date se donne avec l'essentiel ; sinon, dans les options. */
   visite?: VisiteLue | null
 }
@@ -62,7 +64,8 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
  * est dans le repli est facultatif (le titre du repli le dit une fois).
  */
 export default function FormulaireMemoire({
-  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier, parCommandes = false, visite,
+  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier, parCommandes = false,
+  planningDemande = false, visite,
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
   const donnees = useDonneesEntreprise()
@@ -100,7 +103,7 @@ export default function FormulaireMemoire({
           {visitePrevue && champVisite}
         </div>
         <PlanningAcheteur projectId={projectId} delai={variables.delai} onDelai={(delai) => onVariables({ ...variables, delai })} onVoirSource={onVoirSource} />
-        {(!parCommandes || variables.gantt_phases.length > 0) && (
+        {(!parCommandes || planningDemande || variables.gantt_phases.length > 0) && (
           <PlanningTravaux phases={variables.gantt_phases} acheteur={phasesAcheteur} ou="dans le mémoire"
             onEnregistrer={(gantt_phases) => onVariables({ ...variables, gantt_phases })} />
         )}

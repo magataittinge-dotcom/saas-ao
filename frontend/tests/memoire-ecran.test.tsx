@@ -150,6 +150,8 @@ test('un accord-cadre à bons de commande : le délai est celui d’une commande
   const phases = [{ nom: 'Préparation', debut: 1, duree: 1 }] as typeof VARIABLES_VIDES.gantt_phases
   assert.ok(formulaire({ parCommandes: true, variables: { ...quatre, gantt_phases: phases } }).includes('Planning des travaux'))
   assert.ok(formulaire().includes('Planning des travaux'))
+  // le dossier demande un planning, ou le note : ses phases se donnent quand même
+  assert.ok(formulaire({ parCommandes: true, planningDemande: true }).includes('Saisir mes phases'))
 })
 
 test('un seul bouton principal, pas d\'« Étape suivante » grisé, pas d\'« Export .docx » sur cet écran', () => {
