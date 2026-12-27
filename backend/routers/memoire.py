@@ -33,7 +33,7 @@ from schemas.memoire import (
 )
 from schemas.export import CadreAcheteur
 from routers.auth import get_auth_user
-from services import budget_ia, cadre_acheteur, corps_metier, planning_acheteur
+from services import budget_ia, cadre_acheteur, corps_metier, planning_acheteur, planning_remis
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
 from services.ai.memoire_entreprise import effectifs_dits
 from services.ai.memoire_generator import MemoireGenerator
@@ -45,7 +45,7 @@ from services.export_naming import FICHIER_MAX, nom_de_la_reponse, nom_propre
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.informations_memoire import INFORMATIONS, avec_les_reponses, reporter
 from services.informations_memoire import cle as cle_information
-from services.limite_pages import depassement, presentation, sans_fichiers
+from services.limite_pages import PRESENTATION_COURTE, depassement, presentation, sans_fichiers
 from services.libreoffice_isole import PdfConversionError
 from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
@@ -1036,7 +1036,7 @@ def _variables_stockees(variables: dict, ctx: dict) -> dict:
     return {**variables, **{cle: list(valeur) for cle, valeur in choisi.items() if valeur is not None}}
 
 
-def _visuels_du_memoire(project, memoire, db, logo_image, *, images: bool = True) -> list:
+def _visuels_du_memoire(project, memoire, db, logo_image, **choix) -> list:
     """Visuels du mémoire (organigramme, Gantt, moyens, références, plan, schéma), tirés des
     seules données saisies. Sans base ou en cas d'erreur : aucun visuel, l'export continue."""
     if db is None:
@@ -1052,22 +1052,31 @@ def _visuels_du_memoire(project, memoire, db, logo_image, *, images: bool = True
             _membres_equipe(db, project.organization_id),
             _references_du_memoire(db, project.organization_id, variables),
             getattr(memoire, "profile_overrides", None) or None,
-            getattr(memoire, "content_json", None), images=images)
+            getattr(memoire, "content_json", None), **choix)
     except Exception as exc:
         import logging as _logging
         _logging.getLogger(__name__).warning("Visuels omis : %s", type(exc).__name__)
         return []
 
 
-def _dessins_du_memoire(project, memoire, org, db, logo_image=None, *, images: bool = True) -> tuple[list, bool]:
-    """Ses visuels, et s'il porte la carte. L'IGN n'est pas appelé : elle compte dès qu'une adresse est connue."""
-    return dessins_poses(memoire.content_json or {}, _visuels_du_memoire(project, memoire, db, logo_image, images=images),
+def _dessins_du_memoire(project, memoire, org, db, logo_image=None, **choix) -> tuple[list, bool]:
+    """Ses visuels (``choix`` : `assemblage.construire_visuels`), et s'il porte la carte. L'IGN n'est pas appelé : elle compte dès qu'une
+    adresse est connue."""
+    return dessins_poses(memoire.content_json or {}, _visuels_du_memoire(project, memoire, db, logo_image, **choix),
                          carte=bool((org and org.address or "").strip() or lieu_execution(project)))
 
 
-def _qui_tiennent(visuels: list, carte: bool, limite: dict | None, place: float | None = None) -> tuple[list, bool, dict[str, str]]:
+def _debout(limite: dict | None, cadre) -> bool:
+    """Le planning s'y dessine debout. Une page couchée coupe celles qui l'entourent : trop pour un mémoire de quelques pages, et le cadre
+    de l'acheteur n'en a pas."""
+    return bool(cadre and cadre.a_remplir) or bool(limite and limite["pages"] <= PRESENTATION_COURTE)
+
+
+def _qui_tiennent(visuels: list, carte: bool, limite: dict | None, place: float | None = None,
+                  planning_a_part: bool = False) -> tuple[list, bool, dict[str, str]]:
     """Les mêmes, sans ceux que ``limite`` (`limite_pages`) fait laisser de côté, et ces derniers. ``place`` : celle du cadre de l'acheteur."""
-    de_trop = dessins_de_trop(limite, {v.nom: part_de_page(v) for v in visuels} | ({CARTE: part_de_page(CARTE)} if carte else {}), place)
+    places = {v.nom: part_de_page(v) for v in visuels} | ({CARTE: part_de_page(CARTE)} if carte else {})
+    de_trop = dessins_de_trop(limite, places, place, planning_a_part=planning_a_part)
     return [v for v in visuels if v.nom not in de_trop], carte and CARTE not in de_trop, de_trop
 
 
@@ -1108,8 +1117,9 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
 
     logo_image = logo_de(org)
     limite = _limites(db, project, memoire)[0] if db else None
-    poses = _dessins_du_memoire(project, memoire, org, db, logo_image)
     a_remplir = cadre_acheteur.du_memoire(db, project, memoire) if cadre and db else None
+    poses = _dessins_du_memoire(project, memoire, org, db, logo_image, debout=_debout(limite, a_remplir))
+    a_part = bool(limite) and planning_remis.demande(db, project.id, memoire.lot)
     ecrits = a_remplir and a_remplir.a_remplir and {"candidat": cadre_acheteur.candidat(org, db), "lot": lot_name}
     annexes = cadre_acheteur.annexes(db, project, memoire) if ecrits else []
     place = None
@@ -1123,7 +1133,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
     # Carte IGN : le siège, et le CHANTIER seulement si l'analyse en a extrait le
     # lieu d'exécution — jamais le nom de l'acheteur (bloc 3, tranche B).
     map_image = map_caption = None
-    if carte and _qui_tiennent(*poses, limite, place)[1]:
+    if carte and _qui_tiennent(*poses, limite, place)[1]:       # le planning gardé ou non, la carte part avant lui
         if db:
             rendre_connexion(db)               # tout est lu : l'IGN peut mettre quatorze secondes à répondre
         map_image, map_caption = generate_location_map((org and org.address) or "", lieu_execution(project), source_lieu=lieu_source(project))
@@ -1136,7 +1146,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
         except _CADRE_NON_REMPLI as exc:
             _hors_du_cadre(exc)
 
-    visuels, avec_carte, _de_trop = _qui_tiennent(*poses, limite)
+    visuels, avec_carte, _de_trop = _qui_tiennent(*poses, limite, planning_a_part=a_part)
     return [("", build_memoire_docx(
         content_json=memoire.content_json,
         **identite,
@@ -1192,8 +1202,9 @@ _DEVANT_LE_TEXTE = {"garde": "la page de garde", "sommaire": "le sommaire"}
 def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, dict | None, dict[str, str]]:
     """(de quoi compter les pages de ce que `fichiers_du_memoire` écrirait pour un contenu, la limite à y tenir, les dessins laissés de côté).
     Dans le cadre de l'acheteur quand il se remplit ; sinon dans la mise en page habituelle, où sa limite vaut pour le tout."""
-    poses = _dessins_du_memoire(project, memoire, org, db, images=False)
     cadre = cadre_acheteur.du_memoire(db, project, memoire)
+    poses = _dessins_du_memoire(project, memoire, org, db, images=False, debout=_debout(limite, cadre))
+    a_part = bool(limite) and planning_remis.demande(db, project.id, memoire.lot)
     if cadre and cadre.a_remplir:
         ecrits = {"candidat": cadre_acheteur.candidat(org, db), "lot": nom_du_lot(project, memoire.lot)}
         if cadre.a_convertir:
@@ -1207,7 +1218,7 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
         except (*_CADRE_NON_REMPLI, PdfConversionError) as exc:
             _hors_du_cadre(exc)
     limite = sans_fichiers(limite)
-    visuels, carte, de_trop = _qui_tiennent(*poses, limite)
+    visuels, carte, de_trop = _qui_tiennent(*poses, limite, planning_a_part=a_part)
     devant = presentation(limite)
     compte = {"visuels": visuels, "carte": carte, "sommaire": devant.sommaire,
               "bandeau": () if devant.garde else bandeau(**_identite(project, memoire, org, db))}

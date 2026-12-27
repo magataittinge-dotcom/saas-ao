@@ -9,12 +9,14 @@ from types import SimpleNamespace
 import pytest
 
 from database import engine
+from models.checklist_item import ChecklistItem
 from models.memoire import MemoireTechnique
 from models.memoire_config import MemoireConfig
 from models.plan_memoire import PlanMemoire
-from models.project import ProjectDocument
+from models.project import Project, ProjectDocument
 from models.reference import Reference
 from services import plan_memoire as pm
+from services import planning_remis
 from services.docx_exporter import dessins_poses
 from services.structure_memoire import plan_range
 from tests.test_connexion_rendue_avant_envoi import _liberer_la_session_du_test
@@ -226,6 +228,33 @@ def test_le_word_ne_porte_pas_ce_que_l_ecran_dit_laisser_de_cote(client, db_sess
         vus.append((_retires(client), _word(client).count("<w:drawing>"), len(cartes)))
     # à deux pages, la carte n'est même plus demandée à l'IGN
     assert vus == [([], 1, 1), ([], 1, 2), ([*SANS_GARDE, "le dessin des matériels"], 0, 3), ([*SANS_GARDE, "la carte", "le dessin des matériels"], 0, 3)]
+
+
+def test_un_long_planning_ne_coute_pas_deux_pages_a_un_memoire_de_trois(client, db_session, memoire_illustre, monkeypatch):
+    """Une page couchée coupe celles qui l'entourent. Demandé dans son propre fichier, il n'est plus dans le mémoire."""
+    monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: (None, None))
+    db_session.query(MemoireTechnique).one().variables = {"gantt_phases": [{"nom": "Maçonneries", "duree_semaines": 39}]}
+    A_PART = "le planning, remis dans son propre fichier"
+
+    def vu(pages):
+        memoire_illustre(pages)
+        word, compte = _word(client), client.get(f"/api/projects/{PID}/export/memoire-info").json()["pages"]
+        return compte, "Maçonneries (S1 à S39" in word, "landscape" in word, A_PART in _retires(client)
+    assert [vu(pages) for pages in (30, 7, 6, 3)] == [(5, True, True, False), (4, True, True, False), (2, True, False, False), (1, True, False, False)]
+    db_session.add(ChecklistItem(project_id=PID, document_type_required="planning", source_kind="dce_template", status="non_applicable", details="Planning"))
+    assert [vu(pages) for pages in (30, 6)] == [(5, True, True, False), (1, False, False, True)]
+
+
+@pytest.mark.parametrize("ligne, demande", [({}, True), ({"lot": "lot1"}, True), ({"lot": "lot2"}, False), ({"quand": "attribution"}, False),
+                                            ({"document_type_required": "notice"}, False), ({"project_id": "autre"}, False)])
+def test_le_planning_demande_a_part_est_celui_du_lot_et_du_depot(db_session, test_org, ligne, demande):
+    _dossier(db_session, test_org.id, "Règlement.")
+    db_session.add(Project(id="autre", organization_id=test_org.id, name="Un autre"))
+    db_session.flush()
+    db_session.add(ChecklistItem(**{"project_id": PID, "document_type_required": "planning", "source_kind": "dce_template", "status": "manquant", **ligne}))
+    db_session.commit()
+    assert planning_remis.demande(db_session, PID, "lot1") is demande
+    assert planning_remis.demande(db_session, PID, None) is (demande or "lot" in ligne)
 
 
 def test_ce_que_le_memoire_n_aurait_pas_porte_ne_se_dit_pas_laisse_de_cote(client, db_session, memoire_illustre):

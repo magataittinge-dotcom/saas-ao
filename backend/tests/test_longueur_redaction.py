@@ -261,6 +261,16 @@ def test_les_dessins_laisses_de_cote_se_nomment():
     assert lr.dessins_de_trop(None, PLACES) == lr.dessins_de_trop(_limite(8), {}) == {}
 
 
+def test_le_planning_remis_dans_son_propre_fichier_laisse_sa_place_au_texte():
+    dit = {"gantt": "le planning, remis dans son propre fichier"}
+    assert lr.dessins_de_trop(_limite(3), {"gantt": 0.2}, planning_a_part=True) == dit and not lr.dessins_de_trop(_limite(3), {"gantt": 0.2})
+    # au large, il reste aussi dans le mémoire ; à l'étroit, il part après les autres
+    assert not lr.dessins_de_trop(_limite(12), PLACES, planning_a_part=True)
+    assert list(lr.dessins_de_trop(_limite(8), {**PLACES, "gantt": 1}, planning_a_part=True)) == [
+        CARTE, "moyens matériels", "schéma de méthodologie", "moyens humains"]
+    assert list(lr.dessins_de_trop(_limite(8), {CARTE: 0.4, "gantt": 2}, planning_a_part=True)) == [CARTE, "gantt"]
+
+
 def test_l_esquisse_porte_les_dessins_du_memoire_a_ecrire():
     contenu = lr.esquisse(_plan())
     assert contenu["_plan"] == plan_range(_plan()) and contenu["partie_c"]["methodologie"].count("### ") == 6

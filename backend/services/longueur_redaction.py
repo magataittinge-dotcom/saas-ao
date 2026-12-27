@@ -40,12 +40,14 @@ _AU_LARGE = 1.2                 # ni un mémoire à qui la limite laisse de la p
 _A_L_AISE = 2.5                 # sans consigne de longueur, l'IA écrit une à deux fois plus que ces tailles : au-delà, la limite ne change rien
 _MARGE = 0.97                   # l'IA compte les mots à peu près, et plutôt en dessous
 
-# Ce qu'un mémoire très court laisse de côté, dans cet ordre. L'organigramme, le planning et les références n'y sont pas : l'acheteur les attend.
+# Ce qu'un mémoire très court laisse de côté, dans cet ordre. L'organigramme et les références n'y sont pas : l'acheteur les attend. Le
+# planning non plus, sauf quand il l'a demandé dans son propre fichier (`planning_remis`).
 _DESSINS = {
     "carte": "la carte", "moyens matériels": "le dessin des matériels", "schéma de méthodologie": "le schéma de la méthodologie",
     "moyens humains": "le dessin des effectifs",
 }
-_REDIT_LE_TEXTE = "moyens matériels"
+_PLANNING = {"gantt": "le planning, remis dans son propre fichier"}
+_DEJA_AILLEURS = {"moyens matériels", *_PLANNING}       # le texte nomme les matériels ; l'autre fichier porte le planning
 _PART_DES_DESSINS = 1 / 4
 
 
@@ -155,10 +157,10 @@ def au_plus_court(contenu: dict) -> dict:
     return {**contenu, PREAMBULE: "", **{partie: {cle: court for cle, texte in (contenu.get(partie) or {}).items() if texte} for partie in MODELE}}
 
 
-def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float | None = None) -> dict[str, str]:
+def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float | None = None, *, planning_a_part: bool = False) -> dict[str, str]:
     """Les dessins qui ne laisseraient pas assez de place au texte, et comment les nommer. ``places`` : la part de page que chacun prend ;
     ``corps`` : ce que laisse le cadre de l'acheteur (`cadre_acheteur.Cadre.place`). Sans lui, notre page de garde et notre sommaire en prennent.
-    En quelques pages, la liste des matériels ne redit pas le texte qui les nomme, même quand elle tiendrait."""
+    En quelques pages, rien ne se dit deux fois : ni la liste des matériels, que le texte nomme, ni le planning remis à part."""
     if not limite:
         return {}
     court = (limite["pages"] if corps is None else corps) <= PRESENTATION_COURTE
@@ -166,8 +168,8 @@ def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float 
         devant = presentation(limite)
         corps = limite["pages"] - (devant.garde and "garde" not in limite["sans"]) - (devant.sommaire and "sommaire" not in limite["sans"])
     reste, de_trop = sum(places.values()), {}
-    for nom, libelle in _DESSINS.items():
-        if nom in places and (reste > corps * _PART_DES_DESSINS or court and nom == _REDIT_LE_TEXTE):
+    for nom, libelle in {**_DESSINS, **(_PLANNING if planning_a_part else {})}.items():
+        if nom in places and (reste > corps * _PART_DES_DESSINS or court and nom in _DEJA_AILLEURS):
             reste -= places[nom]
             de_trop[nom] = libelle
     return de_trop
