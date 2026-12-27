@@ -50,7 +50,8 @@ _ENTREE = re.compile(
 _PRECISE = r"\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris)\s"
 _DETAIL = re.compile(rf",{_PRECISE}")
 _COUPE = re.compile(rf"\s*[,(;]|{_PRECISE}|\sainsi\sque\s"
-                    r"|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s")
+                    r"|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s"
+                    r"|\s(?:prevu|utilise|employe|necessaire)e?s?\s(?:pour|a)\s(?:l'|(?:les?|la)\s?)(?:realisation|execution|prestations?|travaux|chantier|\.$)")
 _INCISE = re.compile(r"\s(?:et|ou),")         # « … et, le cas échéant, … »
 # « la composition et la provenance des matériaux » : l'article du premier nom tombe, celui des suivants aussi.
 _LE = r"(?:l'|(?:les?|la|une?|des)\s)"
@@ -58,6 +59,7 @@ _EN_CHAINE = re.compile(rf"\w+(?:\s\w+)?(?:(?:,|\set|\sainsi\sque)\s{_LE}\w+\b)+
 _APRES_LE_LIEN = re.compile(rf"(?<=\s){_LE}")
 _DERNIER_MOT = re.compile(r"(?<=\set\s)(?:l'|(?:les?|la)\s)(?=\w+$)")          # « maîtrise des consommations et le suivi »
 _PRECISION = re.compile(r"(?<=.{12})\s*\([^()]*\)[\s.;,]*$")   # « … (indiquer la durée de disponibilité des pièces de rechange) » : dit à la rédaction
+_ENUMERATION = re.compile(r"\s*\([^()]*[,;…][^()]*\)")      # « Moyens humains (nombre, rôle, compétences…) et matériels »
 _POSSESSIF = {"à ses ": "aux ", "de ses ": "des "}           # « la réponse à ses contraintes » : à lui seul, un titre ne dit pas de qui
 _TITRE_LONG = 80
 
@@ -76,7 +78,7 @@ def titre_court(libelle: str, exact: bool = False) -> str:
                 titre = titre[:m.start()] + titre[m.end():]
         if m := _DERNIER_MOT.search(fond(titre)):
             titre = titre[:m.start()] + titre[m.end():]
-        titre = _PRECISION.sub("", titre)
+        titre = _PRECISION.sub("", _ENUMERATION.sub("", titre))
         titre = re.sub(r"\b(?:à|de) ses (?=\w)", lambda dit: _POSSESSIF[dit.group(0)], titre)
     if titre.endswith("…") or not exact and len(titre) > _TITRE_LONG:
         plie = fond(titre)
@@ -87,6 +89,8 @@ def titre_court(libelle: str, exact: bool = False) -> str:
             fins = [f for f in fins if f <= detail.start()] or fins
         if fins:
             titre = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])]
+        if titre.count("(") > titre.count(")"):
+            titre = titre[:titre.rfind("(")]
     titre = titre.strip(" ,;:.")
     return titre[:1].upper() + titre[1:MAX_TITRE]
 

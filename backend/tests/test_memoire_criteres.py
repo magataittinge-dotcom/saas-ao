@@ -87,6 +87,7 @@ def test_le_prix_n_entre_jamais_dans_le_rattachement():
             {"nom": "Coût de la maintenance", "poids": 10},
             {"nom": "Tarifs des options", "poids": 5},
             {"nom": "Gestion des déchets", "poids": 5}]},
+        {"nom": "Valeur économique", "poids": 50},
     ]
     res = rattacher(contenu, criteres)
     noms = {s["nom"] for s in res["sous_criteres"]}
