@@ -191,6 +191,14 @@ def test_ni_l_acheteur_ni_le_cotraitant_ni_le_sous_traitant():
     assert "Dupont" not in " ".join(lues[9:])
 
 
+def test_apres_le_candidat_le_formulaire_parle_d_un_autre():
+    """« Contact dans l'entreprise », sous le cotraitant : cette entreprise-là n'est plus le candidat."""
+    candidat = [f"Raison sociale : {POINTS}", f"Adresse : {POINTS}", f"SIRET : {POINTS}"]
+    lignes = _lignes("Identification du candidat", *candidat, "Désignation du cotraitant", "Contact dans l’entreprise", f"Téléphone : {POINTS}")
+    assert lignes[-1] == f"Téléphone : {POINTS}" and lignes[1] == "Raison sociale : SARL Menuiserie Dupont"
+    assert _lignes("Identification du candidat", f"Dénomination sociale du groupement : {POINTS}")[-1] == f"Dénomination sociale du groupement : {POINTS}"
+
+
 @pytest.mark.parametrize("ligne", [
     "Nom de l’établissement bancaire : ………………", "Numéro de compte : ………………", "Adresse internet : ………………", "Adresse du chantier : ………………",
     "Nom du chantier : ………………", "Numéro de télécopie : ………………", "Montant hors TVA : ……………… euros", "Taux de la TVA : ………………", "Lot n° ………………",

@@ -57,10 +57,8 @@ def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool 
     document = cr._ouvrir(octets)
     lignes = _au_dessous(list(islice(_lignes(document.element.body), _LIGNES_MAX)))
     ecrits, demandes = _remplir(lignes, identite, attestation)
-    if not attestation:
-        ecrits |= _le_marche(document.element.body, marche)
-        ca, demande = _chiffre_d_affaires(document.element.body, identite.get("ca", ""))
-        ecrits, demandes = ecrits | ca, demandes | demande
+    ca, demande = _chiffre_d_affaires(document.element.body, identite.get("ca", ""))
+    ecrits, demandes = ecrits | ca | _le_marche(document.element.body, marche), demandes | demande
     a_renseigner = [champ for cle, champ, sert in _CHAMPS if not identite.get(cle) and demandes & sert
                     and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
     return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner)
@@ -537,7 +535,7 @@ def _ligne_de_points(p) -> bool:
 
 
 def _dessous(p, lignes: list[str]) -> None:
-    """Sous la consigne « [Indiquer le nom commercial…] », les renseignements à raison d'un par ligne."""
+    """Sous la consigne « [Indiquer le nom commercial…] », les renseignements à raison d'un par ligne, à la place du blanc qui la suit."""
     neuf = OxmlElement("w:p")
     if (proprietes := p.find(qn("w:pPr"))) is not None:
         neuf.append(deepcopy(proprietes))
@@ -547,6 +545,9 @@ def _dessous(p, lignes: list[str]) -> None:
         neuf.append(OxmlElement("w:pPr"))
     for el in neuf[0].findall(qn("w:jc")):
         neuf[0].remove(el)
+    for retrait in neuf[0].findall(qn("w:ind")):                             # le retrait négatif de la consigne sortirait de la marge
+        for cote in ("hanging", "firstLine"):
+            retrait.attrib.pop(qn(f"w:{cote}"), None)
     gauche = OxmlElement("w:jc")                                             # justifiée, chaque ligne s'étirerait sur toute la largeur
     gauche.set(qn("w:val"), "left")
     neuf[0].append(gauche)
@@ -559,6 +560,10 @@ def _dessous(p, lignes: list[str]) -> None:
             run.insert(len(run) - 1, OxmlElement("w:br"))
         neuf.append(run)
     p.addnext(neuf)
+    blanc = neuf.getnext()
+    if blanc is not None and blanc.tag == _P and not _vue(blanc)[0] and all(el.tag == _RPR for r in blanc.iter(_R) for el in r) \
+            and next(blanc.iter(qn("w:sectPr"), qn("w:bookmarkStart"), qn("w:bookmarkEnd")), None) is None:
+        blanc.getparent().remove(blanc)
 
 
 # ── L'identité de l'entreprise ────────────────────────────────────────────────

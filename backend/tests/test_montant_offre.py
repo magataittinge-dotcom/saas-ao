@@ -103,6 +103,23 @@ def test_la_ligne_de_l_acte_dit_si_le_total_y_est(ao, montant, ecrit):
     assert ligne()["status"] == "present" and "montants" not in ligne()       # jamais bloquant, et les nombres lus ne sortent pas
 
 
+def test_un_acte_qui_ne_demande_aucun_montant_n_en_reclame_pas(ao, db_session):
+    """Un accord-cadre au bordereau : ses prix sont ailleurs. Une pièce écartée n'est pas comparée non plus."""
+    deposer, ligne = ao
+    deposer("ae", _acte("142 500,00 €"), "AE.docx")
+    deposer("prix", _tableau(124500), "DPGF.xlsx")
+    assert ligne()["montant_offre"]["ecrit"] is False
+    db_session.query(ChecklistItem).filter_by(id="ae").update({"status": "non_applicable"})
+    db_session.commit()
+    assert ligne().get("montant_offre") is None
+    doc = docx.Document()
+    doc.add_paragraph("Accord-cadre à bons de commande, signé par Synorix Test BTP")
+    sortie = io.BytesIO()
+    doc.save(sortie)
+    deposer("ae", sortie.getvalue(), "AE.docx")
+    assert ligne().get("montant_offre") is None and ligne()["status"] == "present"
+
+
 def test_un_estimatif_ou_le_tableau_d_un_autre_lot_ne_se_reclament_pas(ao):
     deposer, ligne = ao
     deposer("ae", _acte("142 500,00 €"), "AE.docx")

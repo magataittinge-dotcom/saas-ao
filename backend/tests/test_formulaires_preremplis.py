@@ -73,6 +73,13 @@ def test_mon_entreprise_change_le_formulaire_aussi(client, poser, db_session, te
     assert "Téléphone : 02 97 00 00 00" in _lignes(client.get(adresse).content)
 
 
+def test_la_raison_sociale_passe_avant_le_nom_d_usage(client, poser, db_session, test_org):
+    adresse = poser()
+    db_session.query(MemoireConfig).filter_by(organization_id=test_org.id).update({"nom_entreprise": "Synorix"})
+    db_session.commit()
+    assert "Raison sociale : Synorix Test BTP" in _lignes(client.get(adresse).content)
+
+
 def test_une_attestation_de_visite_ne_nomme_que_la_societe(client, poser):
     adresse = poser("Attestation.docx", "attestation_visite_template", _word("Je soussigné ………", "atteste que la société : ………"))
     assert client.get(f"{adresse}/apercu").json()["remplis"] == ["raison sociale"]

@@ -56,6 +56,8 @@ def test_le_modele_du_ministere_se_preremplit(type_, mise_a_jour, remplis):
     ajoutees = [ligne for ligne in apres if ligne not in avant]
     assert sum("SARL Menuiserie Dupont" in ligne for ligne in ajoutees) == 1
     assert len(ajoutees) <= len(remplis) + 2                                 # rien d'autre n'a bougé
+    paragraphes = [sum(1 for _ in Document(io.BytesIO(o)).element.body.iter(fp._P)) for o in (vierge, r.octets)]
+    assert paragraphes[0] <= paragraphes[1] <= paragraphes[0] + 1            # l'acheteur et l'objet prennent la place d'un blanc
 
 
 @pytest.mark.parametrize("chemin", OFFICIELS.values(), ids=lambda c: c.stem)
@@ -79,8 +81,9 @@ def test_ce_que_l_acheteur_a_ecrit_reste_seul():
 
 
 def test_le_lot_ne_s_ecrit_que_dans_l_objet_de_la_candidature():
-    r = fp.preremplir(_word("☐ pour le lot n°……. ou les lots n°………… de la procédure", "La présente offre présentée pour le lot n° …… est acceptée"), {}, marche=MARCHE)
-    assert _lire(r.octets) == ["☐ pour le lot n°3 ou les lots n°………… de la procédure", "La présente offre présentée pour le lot n° …… est acceptée"]
+    acceptee = "La présente offre présentée pour le lot n° …… est acceptée"      # l'acheteur y dit quel lot il attribue
+    r = fp.preremplir(_word(acceptee, "☐ pour le lot n°……. ou les lots n°………… de la procédure", acceptee), {}, marche=MARCHE)
+    assert _lire(r.octets) == [acceptee, "☐ pour le lot n°3 ou les lots n°………… de la procédure", acceptee]
 
 
 @pytest.mark.parametrize("cases, attendu", [
