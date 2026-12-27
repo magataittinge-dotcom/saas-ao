@@ -39,7 +39,7 @@ import { etatsDuMemoire, type EtatPartie, type EtatsSections } from '@/lib/memoi
 import { useSourceChamp } from '@/hooks/useSourceChamp'
 import { useMedia } from '@/hooks/useMedia'
 import { autresLots, phraseOccupe, pourLeLot } from '@/lib/lotsSuivis'
-import type { RattachementCriteres } from '@/lib/memoireCriteres'
+import { poidsHorsPrix, type RattachementCriteres } from '@/lib/memoireCriteres'
 import { pourcent } from '@/lib/utils'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import { avertirAvantRedaction } from '@/lib/usageIA'
@@ -210,10 +210,7 @@ export default function StepMemoire({ project }: Props) {
   })
 
   // Poids total hors prix : la part de la note que le mémoire peut capter
-  const techPct = useMemo(
-    () => Math.round(criteres.filter((c) => !c.nom.toLowerCase().includes('prix')).reduce((s, c) => s + (c.poids ?? 0), 0)),
-    [criteres],
-  )
+  const techPct = useMemo(() => poidsHorsPrix(criteres), [criteres])
 
   // Part des sections qui portent un texte
   const completionPct = useMemo(() => {

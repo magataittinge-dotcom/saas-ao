@@ -1,5 +1,6 @@
 // Sous-critères du RC rattachés aux parties du mémoire (E1). Le calcul est fait par le serveur
 // (backend/services/memoire_criteres.py, sans IA) ; ici seulement la lecture de sa réponse.
+import { plier } from '@/lib/motsSignificatifs'
 import { pourcent } from '@/lib/utils'
 
 export interface SousCritereRattache {
@@ -20,6 +21,16 @@ export interface ACouvrir {
 export interface RattachementCriteres {
   sous_criteres: SousCritereRattache[]
   a_couvrir: ACouvrir[]
+}
+
+/** Un critère qui se note sur le prix : mêmes mots que `_PRIX` de services/memoire_criteres.py (un test du serveur les compare). */
+const PRIX = ['prix', 'cout', 'tarif', 'financ', 'chiffr', 'montant', 'budget', 'redevance',
+  'valeur economique', 'critere economique', 'aspect economique', 'offre economique']
+
+/** La part de la note que le mémoire peut capter : le poids des critères qui ne se notent pas sur le prix. */
+export function poidsHorsPrix(criteres: { nom: string; poids?: number | null }[]): number {
+  const surLePrix = (nom: string) => PRIX.some((mot) => plier(nom).includes(mot))
+  return Math.round(criteres.reduce((somme, c) => somme + (surLePrix(c.nom) ? 0 : c.poids ?? 0), 0))
 }
 
 /** « Moyens humains · 10 % » (espace insécable avant le pourcentage). */

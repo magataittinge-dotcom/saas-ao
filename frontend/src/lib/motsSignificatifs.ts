@@ -6,7 +6,7 @@ const MOTS_VIDES = new Set([
   'chantier', 'travaux',        // de quoi parle tout le mémoire : « Références chantiers » n'est pas « Effectifs dédiés au chantier »
 ])
 
-const plier = (texte: string): string =>
+export const plier = (texte: string): string =>
   texte.replace(/[’‘]/g, "'").toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 /** Un pluriel simple ramené au singulier (« matériels » → « materiel »). */
