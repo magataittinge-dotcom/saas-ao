@@ -225,6 +225,7 @@ class _Rangement:
         self.exact, self.demandees = liste["cadre"], liste["parties"]
         self.libres = {p["cle"]: p["titre"] for p in parties_de_base()}
         self.ajouts = 0
+        self.dites: list[frozenset[str]] = []               # ce que demandent les listes déjà rangées, mot pour mot
         self.chapitres: list[_Chapitre] = []
         for p in liste["parties"]:
             titre = titre_court(p["libelle"], self.exact)
@@ -331,8 +332,10 @@ class _Rangement:
             titres = [_racines_precises(t) for t in {x for p in self.plan() for x in (p["titre"], p["chapitre"]["titre"])}]
             # « Durabilité des équipements » ne dit pas leur réparabilité
             deja_dite = any(racines <= t if dans_le_temps(d["libelle"]) else 2 * len(racines & t) >= len(racines) for t in titres)
+            deja_dite = deja_dite or any(racines <= dite for dite in self.dites)         # « Évacuation », après « l'évacuation et la traçabilité »
             if not dits and not deja_dite and len(placees) + len(self.libres) < _MAX_PROPOSEES:
                 self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + ".", du_groupe), titre, d["id"])
+        self.dites += [_racines_precises(d["libelle"]) for d in demandes]
 
     def criteres(self, criteres: Any) -> None:
         """Les sous-critères du règlement que rien ne sert encore : dans le chapitre qui parle du même sujet, sinon dans le leur. Un cadre imposé
