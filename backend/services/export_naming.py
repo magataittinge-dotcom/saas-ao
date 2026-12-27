@@ -15,10 +15,13 @@ template à placeholders {lot} / {entreprise} / {piece}.
 
 Détection stricte : au moins deux segments reconnus dont {piece} — sinon
 None et le nommage safe existant s'applique (jamais de renommage hasardeux).
+
+Longueur imposée (« Les libellés de fichier doivent être courts (moins de 30 caractères) ») : les noms s'y tiennent, extension
+comprise ; une pièce au nom trop long prend alors son nom bref (« 05_URSSAF.pdf »).
 """
 import re
 import unicodedata
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
 from services import mots_cles
@@ -94,6 +97,19 @@ _VAGUES = frozenset("annexes assurance attestation attestations avec certificat 
                     "ses sur aux par une the ans".split())
 
 
+# Quand le règlement borne la longueur des noms.
+_NOMS_BREFS = {
+    "kbis": "Kbis", "urssaf": "URSSAF", "fiscal": "Attestation_fiscale", "rib": "RIB", "rc_civile": "Assurance_RC", "decennale": "Assurance_decennale",
+    "acte_engagement_template": "AE", "attestation_travaux": "References", "chiffre_affaires": "Chiffre_affaires", "effectifs": "Effectifs",
+    "moyens_materiels": "Moyens_materiels", "qualibat_rge": "Qualifications", "cibtp": "Conges_payes", "pro_btp": "PRO_BTP", "planning": "Planning",
+    "declaration_honneur": "Attestation_honneur", "attestation_visite_template": "Attestation_visite",
+}
+
+
+def nom_bref(type_: Optional[str]) -> Optional[str]:
+    return _NOMS_BREFS.get(type_ or "") or _NOMS_COURTS.get(type_ or "")
+
+
 def nom_court(type_: Optional[str], libelle: Optional[str]) -> str:
     """« DC1 », « RIB » ; sans nom court, le libellé de la ligne."""
     return _NOMS_COURTS.get(type_ or "") or libelle or ""
@@ -133,12 +149,40 @@ def detect_naming_convention(rc_text: str) -> Optional[dict]:
     return None
 
 
-def convention_du_reglement(pieces) -> Optional[dict]:
-    """La convention que fixe le règlement, seul dans son fichier ou réuni à d'autres pièces."""
+_LONGUEUR = re.compile(r"\b(\d{2,3}) caracteres\b")
+_NOM_DE_FICHIER = re.compile(r"\b(?:libelle|nom|nomme|intitule|denomination|nommage)e?s?\b[^.;]{0,60}\bfichiers?\b"
+                             r"|\bfichiers?\b[^.;]{0,60}\b(?:libelle|nom|nomme|intitule|denomination)e?s?\b")
+_EXTENSION = 5          # « .docx »
+_LONGUEUR_MIN = 20      # en deçà, le nombre dit autre chose
+
+
+def longueur_des_noms(texte: Optional[str]) -> Optional[int]:
+    """Le nombre de caractères que le règlement accorde au nom d'un fichier, dit dans la même phrase."""
+    norme = " ".join(_norm(texte or "").split())
+    for m in _LONGUEUR.finditer(norme):
+        phrase = re.split(r"[.;] ", norme[max(0, m.start() - 200):m.start()])[-1]
+        if int(m.group(1)) >= _LONGUEUR_MIN and _NOM_DE_FICHIER.search(f"{phrase}{re.split(r'[.;](?: |$)', norme[m.end():m.end() + 120])[0]}"):
+            return int(m.group(1))
+    return None
+
+
+class Nommage(NamedTuple):
+    """Ce que le règlement fixe des noms de fichiers."""
+    convention: Optional[dict] = None
+    longueur: Optional[int] = None
+
+    @property
+    def maximum(self) -> int:
+        """Ce qui reste au nom, sans son extension : « moins de 30 » en laisse 24."""
+        return min(FICHIER_MAX, self.longueur - _EXTENSION - 1) if self.longueur else FICHIER_MAX
+
+
+def nommage_du_reglement(pieces) -> Nommage:
+    """Les règles de nommage du règlement, seul dans son fichier ou réuni à d'autres pièces."""
     lisibles = (p for type_ in types_portant("rc") for p in pieces
                 if p.type == type_ and p.extracted_text and not p.extracted_text.startswith(TEXTE_PROVISOIRE))
     reglement = next(lisibles, None)
-    return detect_naming_convention(reglement.extracted_text) if reglement else None
+    return Nommage(detect_naming_convention(reglement.extracted_text), longueur_des_noms(reglement.extracted_text)) if reglement else Nommage()
 
 
 def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, maximum: int = FICHIER_MAX) -> str:
@@ -148,6 +192,6 @@ def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, ma
 
     lot, entreprise, piece = _sanitize_segment(lot), _sanitize_segment(entreprise), _sanitize_segment(piece)
     if len(nom()) > maximum:
-        entier, lot, entreprise, piece = piece, nom_propre(lot, 12), nom_propre(entreprise, 25), ""
-        piece = nom_propre(entier, maximum - len(nom()))
+        entier, lot, entreprise, piece = piece, nom_propre(lot, min(12, maximum // 4)), nom_propre(entreprise, min(25, maximum // 2)), ""
+        piece = nom_propre(entier, max(maximum - len(nom()), 3))
     return nom()

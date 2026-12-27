@@ -22,7 +22,7 @@ from services.ai.memoire_dossier import texte_du_dossier
 from services.ancres_projet import trouver_piece
 from services.critical_fields import build_critical_fields
 from services.document_tagger import assign_document_lots
-from services.export_naming import convention_du_reglement
+from services.export_naming import nommage_du_reglement
 from services.lieu_chantier import controler_infos_marche
 from services.lot_detector import detect_all_lots, extract_announced_from_docs
 from services.points_eclaircir import selectionner_extraits
@@ -78,7 +78,7 @@ LECTURES = {
     "champs critiques": lambda pieces: _sans_noms(build_critical_fields({}, [{"nom": "Prix", "poids": 60}], pieces)),
     "trésorerie": lambda pieces: _sans_noms(build_tresorerie({}, pieces)),
     "lieu du chantier": lambda pieces: controler_infos_marche(LIEU, pieces),
-    "nommage des fichiers": convention_du_reglement,
+    "nommage des fichiers": nommage_du_reglement,
     "lots": lambda pieces: [(lot["id"], lot["nom"]) for lot in detect_all_lots(pieces)],
     "nombre de lots": extract_announced_from_docs,
 }
@@ -100,7 +100,7 @@ def test_ce_que_les_deux_presentations_disent():
     lignes = {ligne["id"]: ligne for ligne in build_tresorerie({}, SEPAREES)}
     assert {"avance", "delai_paiement", "penalites", "revision_prix"} <= lignes.keys() and "BT01" in lignes["revision_prix"]["formule"]
     assert controler_infos_marche(LIEU, SEPAREES)["lieu_execution"]["adresse"].startswith("14 rue")
-    assert convention_du_reglement(SEPAREES)["template"] == "{lot}_{entreprise}_{piece}"
+    assert nommage_du_reglement(SEPAREES).convention["template"] == "{lot}_{entreprise}_{piece}"
     assert extract_announced_from_docs(SEPAREES) == 2
 
 

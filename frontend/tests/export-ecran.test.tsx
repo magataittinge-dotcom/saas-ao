@@ -28,6 +28,12 @@ test('un formulaire déposé se lit comme sur Pièces : son nom, pourquoi il est
   assert.match(html, />DC1 signé\.pdf · Déposé le 24\/12\/2026 par Fatima B\.</)
 })
 
+test('le règlement veut des noms courts : le contenu du dossier dit que ceux des pièces s’y tiennent', () => {
+  const pieces_zip = [{ dossier: '01_Candidature', nom: '01_URSSAF.pdf', genre: 'coffre', document_projet_id: null }]
+  assert.match(ecran(undefined, { pieces_zip, naming_longueur: 30 }), />Noms de 30 caractères au plus, comme le règlement le demande\.</)
+  assert.doesNotMatch(ecran(undefined, { pieces_zip }), /caractères au plus/)
+})
+
 test('dossier entier : un acte d’engagement par lot, chacun dit le sien ; une pièce commune ne dit rien', () => {
   const html = ecran([DC1, { ...AE, lot: 'lot1' }, { ...AE, id: 'ae2', lot: 'lot2' }, { ...AE, id: 'dc2', document_type_required: 'dc2_template', lot: 'all' }])
   assert.match(html, />Acte d’engagement \(AE\) · Lot\u00a01</)

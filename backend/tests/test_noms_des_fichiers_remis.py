@@ -14,7 +14,7 @@ from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import Project, ProjectDocument
 from services import heure_paris
-from services.export_naming import apply_convention, nom_de_la_piece, nom_de_la_reponse, nom_propre
+from services.export_naming import apply_convention, longueur_des_noms, nom_de_la_piece, nom_de_la_reponse, nom_propre
 from tests.test_zip_rc_order import RC_WITH_CONVENTION, workspace  # noqa: F401
 
 AO = "ao-noms"
@@ -44,8 +44,9 @@ def remettre(client, db_session, test_org, workspace, monkeypatch):  # noqa: F81
         db_session.flush()
         db_session.add(ProjectDocument(project_id=AO, type="rc", file_url="/uploads/rc.pdf", file_name="RC.pdf", extracted_text=rc))
         for rang, piece in enumerate(pieces):
-            db_session.add(ChecklistItem(project_id=AO, document_type_required="autre", source_kind="vault", status="present",
-                                         linked_document_id=coffre(piece), rc_position=rang))
+            type_, piece = piece if isinstance(piece, tuple) else ("autre", piece)
+            db_session.add(ChecklistItem(project_id=AO, document_type_required=type_, source_kind="vault", status="present",
+                                         details=None if type_ == "autre" else type_, linked_document_id=coffre(piece), rc_position=rang))
         for type_, rempli in zip(("dpgf_template", "bpu_template", "dqe_template"), offre):
             depose = ProjectDocument(project_id=AO, type=type_, file_url=fichier(rempli), file_name=rempli, is_user_completed=True)
             db_session.add(depose)
@@ -167,6 +168,39 @@ def test_la_convention_du_reglement_garde_le_nom_de_la_piece(remettre, db_sessio
     _nom, archive = remettre(rc=RC_WITH_CONVENTION, pieces=["Attestation de vigilance URSSAF du premier semestre.pdf"])
     [piece] = [c.split("/")[-1] for c in archive.namelist() if "/01_Candidature/" in c]
     assert piece == "01_lot3_Societe_de_construction_Attestation_de_vigilance.pdf"
+
+
+COURTS = ("3- Libellé et taille des fichiers\nLes libellés de fichier doivent être courts (moins de 30 caractères), ne pas contenir de caractères spéciaux,\n"
+          "symboles, accents, apostrophes et être en rapport avec le contenu dudit fichier.\nChaque fichier doit être inférieur à 1 Go.")
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    (COURTS, 30), ("Le nom des fichiers ne dépassera pas 50 caractères.", 50), ("Fichiers nommés sans accent ; intitulé des fichiers : 40\ncaractères maximum", 40),
+    ("Poser la question dans le champ, limité à 250 caractères, et ajouter un fichier si nécessaire.", None),
+    ("Les noms de fichiers restent courts. Un écran de 8 lignes de 40 caractères affiche les alarmes.", None),
+    ("Le nom du fichier porte 3 caractères de lot, soit 10 caractères.", None), ("", None), (None, None)])
+def test_la_longueur_que_le_reglement_accorde_aux_noms(texte, attendu):
+    assert longueur_des_noms(texte) == attendu
+
+
+def test_un_reglement_qui_veut_des_noms_courts(client, remettre):
+    """Extension comprise. Une pièce au nom trop long prend son nom bref ; les autres s'arrêtent après un mot."""
+    _nom, archive = remettre(rc=COURTS, offre=["Décomposition du prix global et forfaitaire.pdf"], annexes=["Fiche technique du bassin de rétention.pdf"], pieces=[
+        ("urssaf", "Attestation de vigilance URSSAF du premier semestre.pdf"), ("fiscal", "Attestation DGFIP.pdf"), "Avis technique du CSTB, bassin modulaire.pdf"])
+    noms = [c.split("/")[-1] for c in archive.namelist()]
+    assert noms == ["01_URSSAF.pdf", "02_Attestation_DGFIP.pdf", "03_Avis_technique.pdf", "01_DPGF.pdf", "02_Memoire_technique.docx", "01_Fiche_technique.pdf"]
+    assert client.get(f"/api/projects/{AO}/export/detail").json()["naming_longueur"] == 30
+
+
+def test_sans_limite_la_piece_garde_son_nom_entier(client, remettre):
+    _nom, archive = remettre(pieces=[("urssaf", "Attestation de vigilance URSSAF du premier semestre.pdf")])
+    assert archive.namelist()[0].endswith("/01_Attestation_de_vigilance_URSSAF_du_premier_semestre.pdf")
+    assert client.get(f"/api/projects/{AO}/export/detail").json()["naming_longueur"] is None
+
+
+def test_noms_courts_et_convention_ensemble(remettre):
+    _nom, archive = remettre(rc=f"{RC_WITH_CONVENTION}\n{COURTS}", pieces=[("urssaf", "Attestation de vigilance URSSAF du premier semestre.pdf")])
+    assert [c.split("/")[-1] for c in archive.namelist()] == ["01_lot3_Synorix_URSSAF.pdf", "01_lot3_Synorix_Memoire.docx"]
 
 
 def test_un_lot_sans_numero_dit_son_nom_a_l_acheteur(client, remettre, db_session):
