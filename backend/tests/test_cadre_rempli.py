@@ -5,13 +5,16 @@ import zipfile
 import pytest
 from docx import Document
 from docx.enum.text import WD_BREAK
-from docx.oxml.ns import qn
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt, RGBColor
 
 from services import cadre_acheteur
 from services import cadre_rempli as cr
 from services.document_processor import texte_docx
+from services.libreoffice_isole import convertir_en_pdf, soffice_available
 from services.parties_annoncees import listes_du_memoire
+from services.pdf_lecture import dessins
 from tests.cadre_fabrique import (
     ADRESSE, CANDIDAT, EFFECTIF, HUMAINS, LOT, MATERIEL, METHODE, NOM, PLACE, SIRET, TECHNIQUE, cadre, cadre_par_critere, contenu, lu, memoire_pour,
 )
@@ -168,6 +171,54 @@ def test_l_entreprise_se_nomme_la_ou_le_cadre_le_demande():
     assert not any(isinstance(x, str) and x.startswith("Candidat :") for x in lignes)
 
 
+TITRES = ("Moyens humains et matériels", [("",)], "Méthodologie d'exécution", [("",)])
+
+
+def test_l_adresse_suit_le_nom_sur_les_lignes_de_points():
+    lignes = lu(remplir(cadre("Entreprise :\t……", "\t……", "\t……", "\t……", *TITRES)))
+    assert lignes[:4] == [f"Entreprise :\t{NOM}", "\t1 rue de l'Essai", "\t44000 Ville", f"\tSIRET {SIRET}"]          # une tabulation, pas d'espace en plus
+    # Il demande l'adresse ailleurs, ou rien n'est à remplir sous le nom : chaque ligne garde ce qu'elle a.
+    lignes = lu(remplir(cadre("Entreprise : ……", "……", "Adresse : ……", *TITRES)))
+    assert lignes[:3] == [f"Entreprise : {NOM}", "……", f"Adresse : {ADRESSE}"]
+    assert lu(remplir(cadre("Entreprise : ……", "", "Contexte", *TITRES)))[:3] == [f"Entreprise : {NOM}", "", "Contexte"]
+    sans = lu(remplir(cadre("Entreprise : ……", "……", *TITRES), candidat=[("nom", NOM), ("adresse", ""), ("siret", "")]))
+    assert sans[:2] == [f"Entreprise : {NOM}", "……"]
+
+
+def _pied(doc, *lignes, pages=False):
+    """Le pied de page d'un acheteur ; `pages` : la dernière ligne finit par « ⇥⇥⇥⇥⇥⇥⇥⇥⇥⇥ » et le numéro de la page."""
+    pied = doc.sections[0].footer
+    pied.is_linked_to_previous = False
+    for ligne in lignes:
+        p = pied.add_paragraph(ligne)
+    if pages:
+        for _ in range(10):
+            p.runs[0].add_tab()
+        champ = OxmlElement("w:fldSimple")
+        champ.set(qn("w:instr"), "PAGE")
+        p._p.append(champ)
+
+
+def test_le_pied_que_l_acheteur_repete_dit_le_lot_et_l_entreprise():
+    octets = remplir(cadre(*TITRES, preparer=lambda doc: _pied(doc, "SCI INVENTÉE - Rue du Marché", "Offre pour le lot : ", "Entreprise :", pages=True)))
+    doc = Document(io.BytesIO(octets))
+    _, acheteur, lot, entreprise = doc.sections[0].footer.paragraphs
+    assert (acheteur.text, lot.text) == ("SCI INVENTÉE - Rue du Marché", "Offre pour le lot : 2 — Maçonnerie")
+    # Le nom devant le numéro de la page, à la place des tabulations qu'il couvre : le numéro ne passe pas à la ligne.
+    assert entreprise.text.rstrip("\t") == f"Entreprise : {NOM}" and 5 <= entreprise.text.count("\t") < 10
+    assert entreprise._p[-1].tag == qn("w:fldSimple")
+    assert lu(octets)[0] == CARTE                                                                       # le pied ne présente pas le candidat
+
+
+def test_un_en_tete_de_page_se_remplit_aussi_et_un_pied_sans_champ_reste():
+    def preparer(doc):
+        doc.sections[0].header.paragraphs[0].text = "Lot n° : ……"
+        _pied(doc, "Le candidat remet son offre par voie électronique : profil d'acheteur")
+    doc = Document(io.BytesIO(remplir(cadre(*TITRES, preparer=preparer))))
+    assert doc.sections[0].header.paragraphs[0].text == "Lot n° : 2"
+    assert doc.sections[0].footer.paragraphs[-1].text == "Le candidat remet son offre par voie électronique : profil d'acheteur"
+
+
 def test_un_nom_deja_ecrit_reste():
     lignes = lu(remplir(cadre([("Nom du candidat", "Déjà rempli")], "Moyens humains et matériels", [("",)], "Méthodologie d'exécution", [("",)])))
     assert ["Nom du candidat", "Déjà rempli"] in lignes and CARTE in lignes
@@ -203,7 +254,8 @@ def test_chaque_question_recoit_sa_reponse_dans_sa_case(saut):
 def test_l_en_tete_se_remplit_a_chaque_page_et_le_preambule_ouvre_le_premier_chapitre():
     lignes = _rempli(cadre_par_critere(*TECHNIQUE), annexes=["Planning.pdf", "Certificats.pdf"])
     assert lignes.count(f"ENTREPRISE : {NOM}") == 2 and lignes.count("LOT : 2 — Maçonnerie") == 2
-    assert rang(lignes, "Notre engagement.") == rang(lignes, "Sous critère 2.1") - 1                   # au-dessus du numéro, pas entre lui et son titre
+    engagement = rang(lignes, "Notre engagement.")
+    assert lignes[engagement + 1] == "" and engagement == rang(lignes, "Sous critère 2.1") - 2          # au-dessus du numéro, pas entre lui et son titre
     assert [l.rpartition(" : ")[2] for l in lignes if "Annexes associées" in l] == ["Planning.pdf, Certificats.pdf"] * 2
     assert "Annexes associées à ce sous-critère — nom du fichier et pages : Sans objet" in _rempli(cadre_par_critere(*TECHNIQUE))
     assert not any("À compléter" in "".join(l) for l in lignes)
@@ -318,6 +370,23 @@ def test_un_saut_de_page_de_l_acheteur_reste_apres_la_reponse():
     textes = ["[saut]" if next(p._p.iter(qn("w:br")), None) is not None else p.text for p in fichier.paragraphs]
     suite = [textes.index(t) for t in ("Décrire l'équipe.", EFFECTIF, MATERIEL, "[saut]", "Méthodologie d'exécution", "Nous suivons trois phases.")]
     assert suite == sorted(suite) and textes.count("[saut]") == 1
+
+
+@pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+def test_nos_tableaux_gardent_leurs_marges_dans_un_cadre_fait_avec_pages():
+    """Ses valeurs par défaut portent une bordure et un cadre de paragraphe vides : dans le PDF, le texte touchait les traits du tableau."""
+    def comme_pages(doc):
+        defauts = doc.styles.element.find(f".//{qn('w:pPrDefault')}/{qn('w:pPr')}")
+        for enfant in reversed(parse_xml(f'''<w:pPr {nsdecls("w")}><w:framePr w:w="0" w:h="0" w:vSpace="0" w:hSpace="0" w:xAlign="left" w:y="0"
+                w:hRule="exact" w:vAnchor="margin"/><w:pBdr><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/></w:pBdr></w:pPr>''')):
+            defauts.insert(0, enfant)
+    memoire = contenu()
+    memoire["partie_c"]["methodologie"] = "| Engin | Nombre |\n|---|---|\n| Mini-pelle | 2 |\n| Compacteur | 1 |"
+    octets = remplir(cadre("Moyens humains et matériels", "", "Méthodologie d'exécution", "", preparer=comme_pages), memoire)
+    [page, *_] = dessins(convertir_en_pdf(octets), 5, 2.5)
+    [mot] = [m for m in page.mots if m.texte == "Compacteur"]
+    bord = max(t.gauche for t in page.traits if t.haut <= mot.milieu <= t.bas and t.gauche <= mot.gauche + 1)
+    assert mot.gauche - bord > 3                                           # 4,5 points, soit les 90 twips du tableau
 
 
 def test_les_proprietes_disent_le_marche_et_la_marque_ia_pas_le_modele_de_l_acheteur():
