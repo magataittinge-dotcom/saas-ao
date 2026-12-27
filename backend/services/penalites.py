@@ -27,6 +27,11 @@ _D_AUTRE_CHOSE = re.compile(r"\b(?:documents?|plans?|doe|reunions?|absences?|car
 _D_UNE_ETAPE = re.compile(r"\bpartie d.ouvrage|\btaches?\b|\bintermediaires?\b")
 _MONTANTS_D_UNE_PHRASE = 4
 _PLAFOND = re.compile(r"\b(?:plafon\w*|limite(?:e?s?)\s+a|exceder?|depasser)\b[^.;%]{0,80}?(\d{1,2}(?:[.,]\d{1,2})?)\s?%")
+# « N'est pas plafonné et peut excéder 10 % », « ne sont pas plafonnées à 10 % » : le chiffre écrit est celui que le contrat écarte.
+_ECARTE = re.compile(r"\b(?:pas|non|aucune?|sans|jamais)[\s-]+(?:(?:[dl]|une?|de|a|au|le|la|leur|objet|fait|soumis\w*|prevue?s?|montants?|total|autre)[\s']+){0,5}$"
+                     r"|(?<!\bne )\bp(?:eut|euvent|ourra|ourront)\s+(?:\w+\s+)?$")
+_NOMME_UN_PLAFOND = re.compile(r"\bplafon\w*|\blimite(?:e?s?)\s+a\s+\d|\b(?:exceder|depasser)\b(?=[^.;%]{0,60}\d\s?%)")
+_D_UN_AUTRE_PLAFOND = re.compile(r"\bavances?\b|\bretenue\b|\bdissimul")
 
 
 class Penalites(NamedTuple):
@@ -34,12 +39,14 @@ class Penalites(NamedTuple):
     source: Optional[dict] = None
     plafond: Optional[str] = None               # « 10 % »
     source_du_plafond: Optional[dict] = None
+    sans_plafond: bool = False                  # le contrat écarte celui du CCAG, 10 % du marché
 
 
 def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
     """Ce que le CCAP, puis le règlement, écrivent des retards du chantier. `dite` : la pénalité que l'analyse a lue, dont il faut la source."""
     cherchee = _valeur(m) if (m := _MONTANT.search((dite or "").lower())) else None
     retard = source = plafond = source_du_plafond = None
+    ecarte = False
     for piece, texte, norme in textes_normalises(pieces, ("ccap", "rc")):
         lues = sorted(_lues(norme), key=lambda l: (_valeur(l[1]) != cherchee, -l[0]))
         if lues and source is None:
@@ -47,7 +54,8 @@ def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
             retard, source = _dire(m, norme), source_du_passage(piece, texte, *m.span())
         if plafond is None and (m := _plafond(norme)):
             plafond, source_du_plafond = f"{pourcentage(m[1])} %", source_du_passage(piece, texte, *m.span())
-    return Penalites(retard, source, plafond, source_du_plafond)
+        ecarte = ecarte or _sans_plafond(norme)
+    return Penalites(retard, source, plafond, source_du_plafond, plafond is None and ecarte)
 
 
 def _lues(norme: str) -> list[tuple[int, re.Match]]:
@@ -77,16 +85,26 @@ def _net(m: re.Match, mots: str) -> int:
 
 
 def dit_son_plafond(retard: str) -> bool:
-    """« 1/3000 du montant par jour, plafond 10 % du HT » : le plafond y est déjà."""
-    return _PLAFOND.search(sans_accents(retard).lower()) is not None
+    """« 1/3000 du montant par jour, plafond 10 % du HT », « 100 € par jour, sans plafond » : c'est déjà dit."""
+    dit = sans_accents(retard).lower()
+    return "plafon" in dit or _PLAFOND.search(dit) is not None
 
 
 def _plafond(norme: str) -> Optional[re.Match]:
     for m in _PLAFOND.finditer(norme):
         avant, _ = _phrase(norme, m.start(), m.end())
-        if "penalit" in avant and not re.search(r"\bavances?\b|\bretenue\b|\bdissimul", avant):
+        if "penalit" in avant and not _D_UN_AUTRE_PLAFOND.search(avant) and not _ECARTE.search(avant):
             return m
     return None
+
+
+def _sans_plafond(norme: str) -> bool:
+    """Le contrat dit que les pénalités n'en ont pas, dans sa phrase ou à la suite de celle qui les nomme (« Elles ne sont pas plafonnées »)."""
+    for m in _NOMME_UN_PLAFOND.finditer(norme):
+        avant, apres = _phrase(norme, m.start(), m.end())
+        if _ECARTE.search(avant) and not _D_UN_AUTRE_PLAFOND.search(avant + apres) and "penalit" in norme[max(0, m.start() - _AVANT):m.start()] + apres:
+            return True
+    return False
 
 
 def _phrase(norme: str, debut: int, fin: int) -> tuple[str, str]:

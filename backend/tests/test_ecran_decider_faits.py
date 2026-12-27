@@ -137,7 +137,40 @@ def test_la_source_est_celle_de_la_penalite_que_l_analyse_a_lue():
     ("La retenue de garantie, comme les pénalités, est prélevée sur chaque acompte et plafonnée à 5 %.", None),
 ])
 def test_le_plafond_est_celui_des_penalites(phrase, plafond):
-    assert penalites.du_dossier([_piece(phrase)]).plafond == plafond
+    lues = penalites.du_dossier([_piece(phrase)])
+    assert (lues.plafond, lues.sans_plafond) == (plafond, False)
+
+
+@pytest.mark.parametrize("phrase", [
+    "Par dérogation à l’article 19.2.2 du CCAG-Travaux, le montant des pénalités de retard\nn'est pas plafonné et peut excéder 10% du montant total du marché.",
+    "Par dérogation à l'article 19.2.2 du CCAG, les pénalités ne sont pas plafonnées à 10 % du montant du marché.",
+    "Les pénalités de retard sont dues dès le premier euro. Elles s'appliquent quel que soit le montant et ne sont pas plafonnées.",
+    "Par dérogation à l'article 19.2.2, aucun montant plafond de pénalité n'est prévu au contrat.",
+    "Les pénalités ne font l'objet d'aucun plafonnement.",
+    "Le montant des pénalités n'est pas soumis au plafond de 10 % du CCAG.",
+    "Les pénalités sont cumulables et non plafonnées.",
+    "Le total des pénalités pourra excéder 10 % du montant du marché.",
+    "Les pénalités ne sont pas limitées à 10 % du montant du marché.",
+])
+def test_des_penalites_sans_plafond_ne_se_disent_jamais_plafonnees(phrase):
+    lues = penalites.du_dossier([_piece(phrase)])
+    assert (lues.plafond, lues.sans_plafond) == (None, True)
+    texte = f"Retard dans l'exécution des travaux : pénalité de 100 € par jour calendaire.\n\n{phrase}"
+    assert _ligne(texte, "penalites")["valeur"] == "100 € par jour, sans plafond"
+    dite = "100 € par jour calendaire de retard, sans plafond ni exonération"
+    assert _ligne(texte, "penalites", {"penalites_retard": dite})["valeur"] == dite
+
+
+@pytest.mark.parametrize("phrase,plafond", [
+    ("Les pénalités non libératoires sont plafonnées à 10 % du montant du marché.", "10 %"),
+    ("Les pénalités s'appliquent sans pouvoir excéder 5 % du montant du marché.", "5 %"),
+    ("Les pénalités pour absence ne sont pas plafonnées. Les pénalités de retard sont plafonnées à 10 % du montant du marché.", "10 %"),
+    ("Les pénalités ne se compensent pas. La retenue de garantie n'est pas plafonnée.", None),
+    ("Les pénalités de retard sont de 100 € par jour. L'avance peut excéder 30 % du montant.", None),
+])
+def test_un_non_d_a_cote_ne_leve_pas_le_plafond(phrase, plafond):
+    lues = penalites.du_dossier([_piece(phrase)])
+    assert (lues.plafond, lues.sans_plafond) == (plafond, False)
 
 
 @pytest.mark.parametrize("ecrit,lu", [(5.0, "5"), ("2.50", "2,5"), (10, "10"), ("5 à 10", "5 à 10")])
