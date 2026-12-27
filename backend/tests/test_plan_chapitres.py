@@ -68,6 +68,13 @@ def _gardees(plan):
     ("Qualité et pertinence de la méthodologie", ["partie_c.methodologie"]),
     ("Qualité des moyens matériels", ["partie_c.materiels"]),
     ("Qualité environnementale des engins et véhicules", ["partie_c.mesures_environnementales", "partie_c.materiels", "partie_a.vehicules"]),
+    # les équipements que l'entreprise pose et laisse, ou les siens
+    ("Valeur technique des équipements mis en œuvre", ["partie_a.fournisseurs"]),
+    ("Caractéristiques techniques des équipements", ["partie_a.fournisseurs"]),
+    ("Liste des équipements installés", ["partie_a.fournisseurs"]),
+    ("Équipements installés sur le chantier", ["partie_c.materiels"]),
+    ("Équipements de chantier", ["partie_c.materiels"]),
+    ("Moyens et équipements mis en œuvre", ["partie_c.effectifs", "partie_c.materiels"]),
     ("Qualité des ouvrages", ["partie_b.qualite_ouvrages"]),
     ("Qualité et sécurité", ["partie_b.qualite_ouvrages", "partie_b.securite"]),
     ("Historique de l'entreprise", ["partie_a.historique"]),
