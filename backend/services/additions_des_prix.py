@@ -16,9 +16,10 @@ from openpyxl.utils import column_index_from_string
 from services.accords import enumerer
 from services.dpgf_ouvrages import norm, onglets_du_lot
 from services.garde_archives import controler_tableur
+from services.lecture_xls import feuilles_xls, formules_xls, ouvrir_xls
 from services.texte_libre import abreger
 
-TABLEURS = (".xlsx", ".xlsm")
+TABLEURS = (".xlsx", ".xlsm", ".xls")
 _LIGNES, _COLONNES = 5_000, 40      # lues par onglet
 _FORMULES = 12_000                  # par classeur
 _PAS = 3_000_000                    # additions suivies, au plus : un fichier hostile en enchaînerait sans fin
@@ -32,6 +33,8 @@ _LIEN = re.compile(r"\s*(?:SUM\s*\(|SUBTOTAL\s*\(\s*(?:10)?9\s*,|[+,()\s])")
 _ARRONDI = re.compile(r"^\s*ROUND\s*\((.*),\s*\d\s*\)\s*$", re.S)
 _TOTAL = re.compile(r"\btota(?:l|ux)\b|^montant (?:h ?t|hors taxes?|global|du lot|des travaux)\b")
 _SOUS_TOTAL = re.compile(r"\b(?:sous|s) tota(?:l|ux)\b")
+_TVA, _TTC = re.compile(r"\bt ?v ?a\b"), re.compile(r"\bt ?t ?c\b|\btoutes taxes\b")
+_HT, _SANS_NOM = re.compile(r"\bh ?t\b|\bhors taxes?\b"), re.compile(r"\b(?:sous|s|total|h ?t|hors|taxes?|du|de|des|la|le|chapitre|partie|poste)\b|[^a-z]")
 _A_PART = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e ?\d*|(?:plus|moins) values?|non compris\w*|facultati\w*|eventuel\w*|supplementaires?|alternati\w*|"
                      r"pour memoire|p ?m|bpu|bordereau)\b")
 
@@ -44,6 +47,7 @@ class Additions(NamedTuple):
     total: int                              # la ligne du total
     oubliees: list[tuple[str, list[int]]]   # désignation, ses lignes
     repetees: list[int]
+    ttc: list[tuple[int, tuple[int, ...]]]  # la ligne d'un total TTC, celles qu'il additionne à la place des siennes
 
 
 class _Trop(Exception):
@@ -51,7 +55,7 @@ class _Trop(Exception):
 
 
 def relire(chemin: str) -> list[Additions]:
-    """Par onglet de prix dont le total ne tombe pas sur ses lignes. Vide : rien à dire, ou rien de sûr. À jouer hors de l'API."""
+    """Par onglet de prix dont un total ne tombe pas sur ses lignes. Vide : rien à dire, ou rien de sûr. À jouer hors de l'API."""
     fichier = Path(chemin)
     if fichier.suffix.lower() not in TABLEURS:
         return []
@@ -80,6 +84,12 @@ def phrases(a: Additions) -> list[str]:
         dites.append(f"Le total de la ligne {a.total} n'additionne pas " + enumerer(noms + ([f"{reste} autre{'s' * (reste > 1)} ligne{'s' * (reste > 1)}"] if reste else [])))
     if a.repetees:
         dites.append(f"Le total de la ligne {a.total} compte plusieurs fois {'la' if len(a.repetees) == 1 else 'les'} {_lignes(a.repetees)}")
+    ailleurs: dict[tuple[int, ...], list[int]] = defaultdict(list)
+    for ligne, prises in a.ttc:
+        ailleurs[prises].append(ligne)
+    for prises, lignes in ailleurs.items():
+        dites.append(f"{'Le total TTC de la' if len(lignes) == 1 else 'Les totaux TTC des'} {_lignes(lignes)} {'additionne' if len(lignes) == 1 else 'additionnent'} {'la' if len(prises) == 1 else 'les'} "
+                     f"{_lignes(list(prises))}, pas le hors taxes et la TVA écrits juste au-dessus")
     return dites
 
 
@@ -89,6 +99,29 @@ def _lignes(numeros: list[int]) -> str:
         suites[-1].append(n) if suites and n == suites[-1][-1] + 1 else suites.append([n])
     dites = [d for s in suites for d in ([f"{s[0]} à {s[-1]}"] if len(s) > 2 else map(str, s))]
     return ("ligne " if len(numeros) == 1 else "lignes ") + (enumerer(dites) if len(dites) <= 8 else ", ".join(dites[:8]) + "…")
+
+
+def _onglets_xlsx(chemin: Path) -> Iterator[tuple[str, Iterator[list]]]:
+    import openpyxl
+
+    with open(chemin, "rb") as fichier:
+        classeur = openpyxl.load_workbook(fichier, read_only=True)
+        try:
+            for feuille in classeur.worksheets:
+                rangees = feuille.iter_rows(min_row=1, max_row=_LIGNES, max_col=_COLONNES, values_only=True)
+                yield feuille.title, ([getattr(v, "text", v) for v in valeurs] for valeurs in rangees)         # `text` : une formule matricielle
+        finally:
+            classeur.close()
+
+
+def _onglets_xls(chemin: Path) -> Iterator[tuple[str, Iterator[list]]]:
+    classeur = ouvrir_xls(chemin)
+    for rang, feuille in enumerate(feuilles_xls(classeur)):
+        formules = formules_xls(classeur, rang)
+        if None in formules.values():
+            raise _Trop                 # une seule qui ne se relit pas, et une ligne passerait pour oubliée
+        yield feuille.name, ([f"={formules[n + 1, k + 1]}" if (n + 1, k + 1) in formules else c.value for k, c in enumerate(feuille.row(n)[:_COLONNES])]
+                             for n in range(min(feuille.nrows, _LIGNES)))
 
 
 class _Classeur:
@@ -107,28 +140,22 @@ class _Classeur:
         self.pas = 0
 
     def _lire(self, chemin: Path) -> None:
-        import openpyxl
-
         with open(chemin, "rb") as fichier:
-            classeur = openpyxl.load_workbook(fichier, read_only=True)
-            try:
-                for feuille in classeur.worksheets:
-                    self.onglets.append(feuille.title)
-                    for n, valeurs in enumerate(feuille.iter_rows(min_row=1, max_row=_LIGNES, max_col=_COLONNES, values_only=True), 1):
-                        for k, valeur in enumerate(valeurs, 1):
-                            valeur = getattr(valeur, "text", valeur)                       # une formule matricielle
-                            if isinstance(valeur, (int, float)) and valeur:
-                                self.nombres.add((feuille.title, k, n))
-                            if not isinstance(valeur, str) or not valeur.strip():
-                                continue
-                            if not valeur.startswith("="):
-                                self.textes[feuille.title, n][k] = valeur.strip()
-                            elif len(valeur) <= 2_000:
-                                self.formules[feuille.title, k, n] = valeur[1:]
-                                if len(self.formules) > _FORMULES:
-                                    raise _Trop
-            finally:
-                classeur.close()
+            zippe = fichier.read(2) == b"PK"         # un .xlsx renommé .xls reste un .xlsx
+        for titre, lignes in (_onglets_xlsx if zippe else _onglets_xls)(chemin):
+            self.onglets.append(titre)
+            for n, valeurs in enumerate(lignes, 1):
+                for k, valeur in enumerate(valeurs, 1):
+                    if isinstance(valeur, (int, float)) and valeur:
+                        self.nombres.add((titre, k, n))
+                    if not isinstance(valeur, str) or not valeur.strip():
+                        continue
+                    if not valeur.startswith("="):
+                        self.textes[titre, n][k] = valeur.strip()
+                    elif len(valeur) <= 2_000:
+                        self.formules[titre, k, n] = valeur[1:]
+                        if len(self.formules) > _FORMULES:
+                            raise _Trop
 
     def _les_prix(self) -> set[Case]:
         """« =F9*D9 » : la quantité par le prix unitaire, sur la même ligne. Une surface calculée (« =L×l ») sert à une autre case : pas elle."""
@@ -207,27 +234,47 @@ class _Classeur:
         return bool(_TOTAL.search(dit)) and not _SOUS_TOTAL.search(dit)
 
     def _de(self, onglet: str, rang: int, totaux: set[Case]) -> Optional[Additions]:
-        siens = {p for p in self.prix if p[0] == onglet}
+        siens, ttc = {p for p in self.prix if p[0] == onglet}, self._ttc_d_ailleurs(onglet)
+        sans_total = Additions(onglet, rang, 0, [], [], ttc) if ttc else None
         candidats = sorted((c for c in totaux if c[0] == onglet and not _A_PART.search(self._texte(onglet, c[2]))), key=lambda c: (c[2], c[1]))
         if len(siens) < _MIN_LIGNES or not candidats:
-            return None
+            return sans_total
         couverture = {c: fois.keys() | vus for c in candidats for fois, vus in (self.compte(c),)}
         total = max(candidats, key=lambda c: len(couverture[c] & siens))                   # à égalité le premier : le hors taxes
         pris = couverture[total]
         attendus = {p for p in siens if p[1] in {c for _, c, _ in pris}}
         if len(pris & siens) * 2 < len(attendus) or len(pris & siens) < _MIN_LIGNES - 1:
-            return None
+            return sans_total
         ailleurs = set().union(*(fois.keys() | vus for c in totaux if c != total and self._a_son_compte(c, total, totaux) for fois, vus in (self.compte(c),)))
-        oubliees = self._nommer(onglet, {p for p in attendus - pris - ailleurs if not _A_PART.search(self._titre(p))}, total)
+        oubliees = self._nommer(onglet, {p for p in attendus - pris - ailleurs if not self._a_part(p, total)}, total)
         fois, _ = self.compte(total)
         repetees = sorted({ligne for (o, _, ligne), n in fois.items() if n > 1 and o == onglet})
-        return Additions(onglet, rang, total[2], oubliees, repetees) if oubliees or repetees else None
+        return Additions(onglet, rang, total[2], oubliees, repetees, ttc) if oubliees or repetees else sans_total
+
+    def _ttc_d_ailleurs(self, onglet: str) -> list[tuple[int, tuple[int, ...]]]:
+        """« TOTAL TTC » recopié d'un autre bloc avec ses lignes figées (« =SUM(F$160:F$161) » trois tableaux plus bas)."""
+        trouves = []
+        for (o, colonne, ligne), plages in self.additions.items():
+            if o != onglet or not _TTC.search(self._texte(o, ligne)):
+                continue
+            ht, tva = (o, colonne, ligne - 2), (o, colonne, ligne - 1)
+            if not (ht in self.formules and tva in self.formules and _TVA.search(self._texte(o, ligne - 1)) and _HT.search(self._texte(o, ligne - 2))):
+                continue
+            prises = tuple(sorted({n for autre, c1, r1, c2, r2 in plages if not autre and c1 == c2 == colonne for n in range(r1, min(r2, r1 + 9) + 1)}))
+            if prises and all(not p[0] for p in plages) and not {ligne - 1, ligne - 2} & set(prises):
+                trouves.append((ligne, prises))
+        return sorted(trouves)
 
     def _a_son_compte(self, autre: Case, total: Case, totaux: set[Case]) -> bool:
         """Un second total (une tranche, un bâtiment, l'autre feuille), pas celui d'un chapitre que le total général devrait reprendre."""
         def chapitres(case: Case) -> int:
             return sum(1 for plage in self.additions.get(case, ()) for c in self._dans(case[0], plage) if c in totaux)
         return autre[0] != total[0] or chapitres(total) < 2 or chapitres(autre) >= 2 or bool(_A_PART.search(self._texte(autre[0], autre[2])))
+
+    def _a_part(self, prix: Case, total: Case) -> bool:
+        """Une option le dit elle-même, ou sous un titre qui ouvre, après le total, ce qui n'est pas dedans (« TRANCHE OPTIONNELLE »)."""
+        return bool(_A_PART.search(self._titre(prix)) or any(
+            _A_PART.search(self._texte(total[0], n)) for n in range(total[2] + 1, prix[2]) if not any((total[0], c, n) in self.prix for c in range(1, _COLONNES + 1))))
 
     def _titre(self, prix: Case) -> str:
         """Tout ce qui dit de quoi relève cette ligne : elle-même, l'onglet, les titres au-dessus, et le sous-total qui la compte."""
@@ -249,7 +296,8 @@ class _Classeur:
         avec_lui = frozenset(c for c in self.additions if c == total or total in self._citees(c))
         chapitres = []
         for case in self.additions:
-            if case[0] == onglet and case not in avec_lui and not _TOTAL.search(self._texte(onglet, case[2])):
+            texte = self._texte(onglet, case[2])
+            if case[0] == onglet and case not in avec_lui and (not _TOTAL.search(texte) or _SOUS_TOTAL.search(texte) and _SANS_NOM.sub("", texte)):
                 siens = self.compte(case, sauf=avec_lui)[0].keys()
                 if len(siens) > 0 and siens <= oublies:
                     chapitres.append((case, siens))
