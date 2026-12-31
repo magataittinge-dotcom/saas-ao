@@ -446,6 +446,15 @@ def test_un_classeur_jamais_recalcule_ne_dit_que_cela(controle):
     assert (rapport["valid"], _comptes(rapport), rapport["total_ht"]) == (False, (2, 2, 0), None)
 
 
+def test_un_ouvrage_chiffre_plus_bas_en_plusieurs_zones_est_un_titre(controle):
+    """Un bordereau décrit « Géotextile », puis le chiffre par zone ; le même ouvrage, ailleurs, se chiffre sur sa ligne."""
+    decrit = [["Descriptif", "La prestation comprend :"], [None, "La fourniture et la pose."]]
+    bordereau = [["N°", "Désignation", "U", "Prix unitaire"], ["1.1", "Géotextile", "m²", 4], *decrit, ["1.2", "Bordures", "ml", 30], *decrit,
+                 ["1.3", "Géotextile"], *decrit, ["1.3.1", "Sous carports", "m²", 4], ["1.3.2", "Hors carports", "m²", 5]]
+    assert controle(bordereau)["warnings"] == []
+    assert controle(bordereau[:-2])["warnings"] == ["1 ligne sans prix : ligne 8 (Géotextile)"]
+
+
 def test_des_montants_tapes_en_texte_que_le_total_n_additionne_pas(controle):
     """« 1 250,00 € » tapé comme un texte : le tableur ne l'additionne pas, et le total affiché est trop bas."""
     rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Constat", "Ft", 1, None, "1 250,00 €"], [None, "TOTAL HT", None, None, None, 5000]])

@@ -538,10 +538,13 @@ def _oubliees(suite: List[_Rangee]) -> List[Tuple[int, str]]:
     connues = {v for k in chiffrees for v in voisines(k)}
     fois, vides = Counter(suite[k].cle for k in chiffrees), Counter(r.cle for r in suite if r.muette)
 
+    parents = {r.numero_de_prix.rpartition(".")[0] for r in suite if r.a_chiffrer}
+
     def un_titre(k: int) -> bool:
-        """« Réf. : », que l'entreprise complète ; « 3.2.1 Peinture », dont les lignes qui suivent n'ont pas de numéro."""
+        """« Réf. : », que l'entreprise complète ; « 3.2.1 Peinture », dont les lignes qui suivent n'ont pas de numéro ; « 1.3.2 Géotextile »,
+        chiffré plus bas, après son descriptif, en « 1.3.2.1 Sous carports » et « 1.3.2.2 Hors carports »."""
         suivante = suite[k + 1] if k + 1 < len(suite) else None
-        return suite[k].libelle.rstrip().endswith(":") or bool(
+        return suite[k].libelle.rstrip().endswith(":") or suite[k].numero_de_prix in parents - {""} or bool(
             suite[k].numero_de_prix and suivante and suivante.a_chiffrer and not suivante.numero_de_prix)
     return [(r.numero, r.libelle) for k, r in enumerate(suite)
             if r.muette and vides[r.cle] < fois[r.cle] and voisines(k) & connues and not un_titre(k)]
