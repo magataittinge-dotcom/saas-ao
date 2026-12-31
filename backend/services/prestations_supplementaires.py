@@ -32,7 +32,7 @@ _NUMERO = r"\d{1,2}(?:[-.]\d{1,2})?\b(?![-.]\d)"                                
 _CODE = re.compile(rf"\bp\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?({_NUMERO})")
 _VARIANTE_NOMMEE = re.compile(r"^\W{0,4}variantes?(?:\s+(?:exigee?|imposee?|obligatoire))?\s*(?:n\s?[°o]?\s?)?(\d{1,2})?\s*[:–—-]\s*(?=[^\W\d_])")
 _LOT = re.compile(r"\blots?\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
-_LOT_EN_TETE = re.compile(r"^\W{0,4}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{1,2})\b\s*(?:[-–—:]|p\.?s\.?e\b)")
+_LOT_EN_TETE = re.compile(r"^\W{0,4}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{1,2})\b\s*(?:[-–—:]|p\.?s\.?e(?![a-z]))")
 _LOT_ANNONCE = re.compile(r"\W{0,4}lot\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
 _LOT_SEUL = re.compile(r"\s*(0\d|[1-9]\d)\s*")
 _AVANT_LE_NOM = re.compile(rf"^\W*(?:lot\s*(?:n\s?[°o]\s?)?\d{{1,2}}\b\W*)?(?:p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?{_NUMERO}\W*)?", re.I)

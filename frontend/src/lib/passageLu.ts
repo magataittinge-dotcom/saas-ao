@@ -4,8 +4,12 @@ import { espacesFr } from '@/lib/espacesFr'
 // « Imprimé DC1 (« les pièces énumérées à l'article 5, datées et signées », signature : oui) » (services/checklist_builder.py).
 const DEMANDE = / \(« (.*) », signature : oui\)$/
 
+// Ou par ce que répond la colonne « Signature » du règlement : « oui » se montre, c'est elle qui la demande ; « non » n'apprend rien.
+const COLONNE = / \(signature : (oui|non)\)$/
+
 /** Le passage seul, tel que le dossier l'écrit. */
-export const passageLu = (passage: string | null | undefined): string => espacesFr((passage ?? '').replace(DEMANDE, ''))
+export const passageLu = (passage: string | null | undefined): string =>
+  espacesFr((passage ?? '').replace(DEMANDE, '').replace(COLONNE, (_, dit) => (dit === 'oui' ? ' (colonne « Signature » : oui)' : '')))
 
 /** La phrase qui veut signées toutes les pièces de la liste, ou null. */
 export function demandeDeSignature(passage: string | null | undefined): string | null {
