@@ -48,5 +48,5 @@ def test_le_meme_texte_sous_deux_noms_et_une_piece_sans_texte():
 
 def test_la_redaction_ne_recoit_pas_deux_fois_le_meme_cahier():
     cahier = "Article 3.1 Enduits\nLes enduits à la chaux sont appliqués en trois passes, sur support humidifié.\n" * 20
-    texte = texte_du_dossier([_p("CCTP.docx", cahier, "cctp"), _p("CCTP.pdf", cahier + " ", "cctp")])
+    texte = texte_du_dossier([_p("CCTP.docx", cahier, "cctp"), _p("CCTP.pdf", cahier + "Page 1", "cctp")])
     assert texte.count("=== ") == 1 and "CCTP.pdf" in texte
