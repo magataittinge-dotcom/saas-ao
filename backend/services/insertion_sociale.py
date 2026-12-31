@@ -29,9 +29,13 @@ _HEURES = (
 )
 _PART = re.compile(r"\b(\d{1,2}(?:[.,]\d+)?)\s*%[^.;€]{0,60}?\b(?:heures?|temps|horaires?|effectifs?|main\s+d.\s?oeuvre)\b")
 _LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?0?(\d{{1,2}})\b[^\n€%]{{0,120}}?\b{_N}{_H}?|0?(\d{{1,2}})\b(?!{_H})[^\n€%]{{0,120}}?\b{_N}{_H})\W*$", re.M)
+# « Lots | Volume d'heures d'insertion », puis « 1 Démolition - Curage 35 » : l'unité n'est que dans l'en-tête
+_EN_TETE = re.compile(r"^\W{0,4}lots?\b[^\n\d]{0,80}\bheures?\b[^\n\d]{0,60}$", re.M)
+_RANGEE = re.compile(rf"\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{{1,2}})\b[^€%]{{0,160}}?[^\d\s]\W*\s{_N}\W*$")
 _UN_LOT = re.compile(r"\blots?\b")               # « Lot 1 : 350 heures » ne vaut que pour lui
 _PAR_LOT = re.compile(r"\b(?:lots?|suivants?|suivante|ci\s?-?\s?(?:dessous|apres)|tableau)\b")
 _LISTE = 2500                                 # caractères après « heures d'insertion par lot : »
+_SOUS_L_ANNONCE = 400                         # où commence un tableau annoncé
 _REGARDEES = 120                              # l'article en parle une cinquantaine de fois
 
 
@@ -55,17 +59,29 @@ def _sans_la_liste(phrase: str) -> str:
     return phrase[:deux_points + 1] if deux_points >= 0 else phrase
 
 
-def _par_lot(t: Texte, debut: int) -> dict[str, int]:
-    """« Lot 1 – Gros œuvre : 350 heures », ligne à ligne, sous la phrase qui les annonce."""
-    return {f"lot{int(m[1] or m[3])}": _entier(m[2] or m[4]) for m in _LIGNE_DE_LOT.finditer(t.plie[debut:debut + _LISTE])}
+def _par_lot(t: Texte, debut: int) -> tuple[dict[str, int], str]:
+    """« Lot 1 – Gros œuvre : 350 heures », ligne à ligne, sous la phrase qui les annonce ; ou les rangées d'un tableau, sous leur
+    en-tête, qui est alors le passage à montrer."""
+    ligne_d_avant = t.plie.rfind("\n", 0, debut) + 1
+    if en_tete := _EN_TETE.search(t.plie[ligne_d_avant:debut + _SOUS_L_ANNONCE]):
+        lots, coupee, sous = {}, "", ligne_d_avant + en_tete.end()
+        for ligne in t.plie[sous:sous + _LISTE].split("\n")[1:]:
+            if m := _RANGEE.match(f"{coupee} {ligne}".strip()):
+                lots[f"lot{int(m[1])}"], coupee = _entier(m[2]), ""
+            elif coupee or not ligne.strip():
+                break
+            else:
+                coupee = ligne                      # un nom de lot sur deux lignes
+        return lots, t.brut[ligne_d_avant + en_tete.start():sous].strip()
+    return {f"lot{int(m[1] or m[3])}": _entier(m[2] or m[4]) for m in _LIGNE_DE_LOT.finditer(t.plie[debut:debut + _LISTE])}, ""
 
 
 def _lire(t: Texte) -> tuple[Optional[dict], Optional[str]]:
     impose = nie = None
     for phrase, ici, fin in _phrases(t):
         dite = fond(phrase)
-        if _PAR_LOT.search(dite) and _ACTION.search(dite) and (lots := _par_lot(t, ici)):
-            return {"par_lot": lots}, _sans_la_liste(phrase)
+        if _PAR_LOT.search(dite) and _ACTION.search(dite) and (lue := _par_lot(t, ici))[0]:
+            return {"par_lot": lue[0]}, lue[1] or _sans_la_liste(phrase)
         if _NIE.search(dite) or _SANS_OBJET.match(t.plie, fin):
             nie = nie or phrase
             continue
