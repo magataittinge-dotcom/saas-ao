@@ -446,6 +446,15 @@ def test_un_marche_tous_corps_d_etat_reste_un_lot():
 
 def test_la_piece_du_lot_00_n_en_fait_pas_un():
     assert LD._detect_lots_from_filenames(["CCTP lot 00.pdf", "Lot 0 - Généralités.pdf"]) == []
+
+
+def test_le_plan_d_une_parcelle_n_est_pas_la_piece_d_un_lot_du_marche():
+    """Un lotissement a ses « lots » : quatre parcelles de deux esquisses se disaient des lots du marché oubliés par le règlement."""
+    from services.ai.lot_fallback import finaliser_lots
+    lus = LD._detect_lots_from_filenames(["Esquisse lot 6 et 7.pdf", "Plan lot 8.pdf", "CCTP lot 4.pdf", "Lot 5 - Plomberie.pdf", "Plan lot 4.pdf"])
+    assert {d.id: d.sources for d in lus} == {"lot6": ["nom_de_plan"], "lot7": ["nom_de_plan"], "lot8": ["nom_de_plan"], "lot4": ["filename"], "lot5": ["filename"]}
+    lots = [{"id": f"lot{n}", "nom": f"Lot {n} — Travaux {n}", "sources": ["rc_table"]} for n in (1, 2)] + [{"id": d.id, "nom": d.nom, "sources": d.sources} for d in lus]
+    assert finaliser_lots({}, lots, 2, ia_permise=False)[2]["hors_liste"] == 2
     assert LD.detect_all_lots([SimpleNamespace(file_name="DPGF lot 00.xlsx", type="dpgf_template", file_url="", extracted_text="")]) == []
 
 
