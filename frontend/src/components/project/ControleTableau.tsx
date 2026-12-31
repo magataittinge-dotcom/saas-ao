@@ -16,6 +16,18 @@ export function phraseMontant({ total_ht, tableaux, ecrit }: MontantOffre): stri
 export const phraseLettres = (montant: number): string =>
   `En toutes lettres, ce formulaire dit ${euros.format(montant)}. Aucun montant en chiffres n’y est égal\u00a0: vérifiez que les deux se répondent.`
 
+/** « Onglet « Lot 3 » : 3 lignes sans prix », « Onglet « Lot 3 » : … » : le nom de l'onglet une fois, ses remarques dessous. */
+export function parOnglet(constats: readonly string[]): { onglet: string; dits: string[] }[] {
+  const groupes: { onglet: string; dits: string[] }[] = []
+  for (const constat of constats) {
+    const [, onglet = '', dit = constat] = /^((?:Onglet )?«[^»]+»)\s:\s([\s\S]+)$/.exec(constat) ?? []
+    const dernier = groupes[groupes.length - 1]
+    if (onglet && dernier?.onglet === onglet) dernier.dits.push(dit)
+    else groupes.push({ onglet, dits: [dit] })
+  }
+  return groupes
+}
+
 /**
  * Ce que le contrôle de forme a lu dans un tableau de prix rempli, écrit une fois pour les étapes Pièces et Déposer : ses lignes et
  * son total, ce qui est à relire, ce qui n'a pas été vérifié. Des faits, jamais un avis sur un prix.
@@ -32,7 +44,16 @@ export default function ControleTableau({ tableau: t }: { tableau: TableauDePrix
           {t.total_ht !== null && <> · total HT lu&nbsp;: <span className="font-medium text-fg">{euros.format(t.total_ht)}</span></>}
         </p>
       )}
-      {constats.length > 0 && <ul className="space-y-0.5 break-words">{constats.map((c, i) => <li key={i}>{c}</li>)}</ul>}
+      {constats.length > 0 && (
+        <ul className="space-y-0.5 break-words">
+          {parOnglet(constats).map(({ onglet, dits }, i) => (
+            <li key={i}>
+              {onglet && <>{onglet}&nbsp;: </>}
+              {dits.length === 1 ? dits[0] : <ul className="mt-0.5 space-y-0.5 pl-4">{dits.map((dit, k) => <li key={k}>{dit}</li>)}</ul>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

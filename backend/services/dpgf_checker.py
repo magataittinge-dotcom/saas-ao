@@ -800,8 +800,8 @@ def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet], a
                     for o in comptes for r in _remarques(o) + additions.get(o.nom, []) + touches.get(o.nom, [])]
         notes += ajouts
         if any(additions.get(o.nom) for o in comptes):
-            notes.append("Ce que ce total additionne vient des formules du tableau, le plus souvent celles de l'acheteur : signalez-le-lui avant la remise, "
-                         "ou corrigez la formule si son règlement le permet")
+            notes.append("Les formules du tableau sont le plus souvent celles de l'acheteur : signalez-le-lui avant la remise, ou corrigez-les si "
+                         "son règlement le permet")
         elif any(o.totaux_faux and not o.word for o in comptes):
             notes.append("Un total qui ne tombe pas juste vient souvent d'une formule de la trame, qui oublie une ligne : vérifiez les cellules qu'elle additionne")
         if any(o.hors_options and o.total is not None for o in comptes):
