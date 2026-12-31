@@ -291,7 +291,7 @@ class MemoireGenerator:
         regle = regle_dtu(all_docs, selected_lot, selected_lot_name,
                           lots_detectes=lots_detectes, deja_filtre=True)
         liste_dtu = regle.consigne()
-        forme = pour_la_redaction(recentes_d_abord(all_docs))
+        forme = pour_la_redaction(recentes_d_abord(all_docs), selected_lot)
         dynamic_block = (
             f"MARCHÉ : {project_name}\n"
             f"MAÎTRE D'OUVRAGE : {maitre_ouvrage or 'Non renseigné'}\n"

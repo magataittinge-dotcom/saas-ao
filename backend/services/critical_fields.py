@@ -234,6 +234,8 @@ _PIECES_DU_DELAI = ("ccap", "rc", TYPE_AE)
 _DUREE = re.compile(r"(\d{1,3})\s*\)?\s*(?:(?:a|et|ou|-|–)\s*(\d{1,3})\s*)?(mois|semaine|jour)")
 _DUREE_EN_LETTRES = re.compile(r"([a-z]+(?:-[a-z]+){0,3})\s+(?:mois|semaines?|jours?)\b")
 _DU_DELAI, _D_UN_AUTRE = re.compile(r"\b(?:delais?|durees?)\b"), re.compile(r"\b(?:validite|paiement|garantie|parfait|preparation|questions?|remise|offres?)\b")
+# « Tranche optionnelle 2 | Lots 4 et 5 | Ravalement de la façade Est | 18 mois » : le délai pour l'affermir
+_D_UNE_TRANCHE = re.compile(r"\baffermissement\b|\btranches? (?:optionnelle|conditionnelle)")
 
 # « Si la durée du marché est supérieure à 3 mois » : un seuil, pas la durée de ce marché.
 _SEUIL = re.compile(r"\b(?:superieure?s?|inferieure?s?|(?:exced|depass)(?:e|ent|ant)|plus de|moins de|au.dela de)\b[^.;\d]{0,20}$")
@@ -244,20 +246,21 @@ def _source_du_delai(docs: List, valeur: str) -> Optional[dict]:
     """Le passage qui donne cette durée après avoir parlé d'un délai : « 12 mois » est aussi l'âge d'une garantie, et l'IA écrit « 8 à 12 semaines »
     ce que le règlement range dans un tableau (« 8 semaines 12 semaines »). À défaut, la clause du délai qui en donne un, écrit en lettres : celle
     qui donne un autre nombre (« un délai supérieur à trois (3) mois », « excède deux mois ») n'est pas sa source. De plusieurs passages, celui
-    qui donne aussi les autres durées de la valeur (« poste 1 : 3 mois ; poste 2 : 6 mois »)."""
-    dite = _strip_accents(valeur.lower())
+    qui dit la valeur mot pour mot (« 18 mois pour l'ensemble des marchés »), sinon ses autres durées (« poste 1 : 3 mois ; poste 2 : 6 mois »)."""
+    dite = " ".join(_strip_accents(valeur.lower()).replace("’", "'").split())
     durees = list(dict.fromkeys(d.groups() for d in _DUREE.finditer(dite)))
     if durees:
         ecrite, *autres = (re.compile(rf"\b0?{bas}\b" + (rf"[^.;]{{0,24}}?\b0?{haut}\b" if haut else "")
                                       + rf"\s*(?:\)\s*|\([^)\n]{{1,20}}\)\s*)?{unite}") for bas, haut, unite in durees)
-        siens = set(_D_UN_AUTRE.findall(dite))        # « 3 mois, dont période de préparation »
+        siens = set(_D_UN_AUTRE.findall(dite)) | ({"tranche"} if "tranche" in dite else set())        # « 3 mois, dont période de préparation »
         passages = []
         for doc, text, norm in textes_normalises(docs, _PIECES_DU_DELAI):
             for m in ecrite.finditer(norm):
                 avant = norm[max(0, m.start() - 300):m.start()]
-                sujets = set(_D_UN_AUTRE.findall(avant[-60:]))
+                sujets = set(_D_UN_AUTRE.findall(avant[-60:])) | ({"tranche"} if _D_UNE_TRANCHE.search(avant[-160:]) else set())
                 if _DU_DELAI.search(avant) and not sujets - siens and not _SEUIL.search(avant) and not _JUSQU_A_UNE_DATE.match(norm, m.end()):
-                    note = sum(bool(autre.search(norm, max(0, m.start() - 600), m.end() + 600)) for autre in autres), not sujets
+                    autour = " ".join(norm[max(0, m.start() - len(dite)):m.end() + len(dite) + 20].replace("’", "'").split())
+                    note = dite in autour, sum(bool(autre.search(norm, max(0, m.start() - 600), m.end() + 600)) for autre in autres), not sujets
                     passages.append((note, doc, text, m.span()))
         if passages:
             _, doc, text, place = max(passages, key=lambda passage: passage[0])        # à égalité, le premier

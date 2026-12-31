@@ -307,6 +307,19 @@ def test_la_source_du_delai_n_est_pas_un_seuil_de_l_avance():
     assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement."), ae)["document"] == "AE.pdf"
 
 
+def test_le_delai_pour_affermir_une_tranche_n_est_pas_celui_des_travaux():
+    ccap = _piece("Tranche | Lots | Intitulé | Délai d'affermissement\nTranche optionnelle 2 | Lots 4 et 5 | Ravalement complet de la façade Est | 18 mois")
+    rc = _piece("Durée / Délai\nd’exécution\n18 mois pour l’ensemble des marchés", "rc", "Règlement.pdf")
+    assert _source_du_delai("18 mois", ccap, rc)["document"] == "Règlement.pdf" == _source_du_delai("18 mois pour l'ensemble des marchés", ccap, rc)["document"]
+    assert "18 mois" in _source_du_delai("tranche optionnelle 2 : 18 mois", ccap)["excerpt"]
+
+
+def test_la_source_du_delai_dit_la_valeur_mot_pour_mot():
+    ccap = _piece("Le délai de levée des réserves est de 18 mois au plus.\n\n" + AILLEURS)
+    rc = _piece("Durée d'exécution : 18 mois pour\nl’ensemble des marchés.", "rc", "Règlement.pdf")
+    assert _source_du_delai("18 mois pour l'ensemble des marchés", ccap, rc)["document"] == "Règlement.pdf"
+
+
 def test_une_clause_qui_donne_un_autre_delai_n_est_pas_la_source():
     ccap = _piece("Compte tenu du délai d'exécution des travaux supérieur à trois (3) mois, les prix sont fermes et actualisables.")
     propose = "à proposer par le candidat : 6 jours calendaires au plus pour les granulats, 15 jours au plus pour les bordures"
