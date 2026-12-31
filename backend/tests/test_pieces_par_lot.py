@@ -374,6 +374,20 @@ def test_l_attestation_demandee_n_a_qu_une_ligne_et_suit_le_lot_ouvert(client, a
     assert [l["source_in_rc"] for l in _lignes(client, "attestation_visite_template")] == ["5.4 Joindre l'attestation de visite du site"]
 
 
+@pytest.mark.parametrize("dit, obligation", [
+    ({"statut": "facultative", "compte": True}, "si_concerne"), ({"statut": "facultative", "conseillee": True}, "si_concerne"),
+    ({"statut": "facultative"}, "obligatoire"), ({"statut": "obligatoire"}, "obligatoire")])
+def test_le_certificat_d_une_visite_que_l_acheteur_ne_dit_que_recommander(client, ao, test_org, dit, obligation):
+    """Le règlement demande un certificat de visite, l'acheteur a répondu depuis qu'elle est facultative : qui ne l'a pas faite n'en a pas."""
+    ao.add(ComplianceItem(id="visite", project_id=AO, exigence_text="Joindre le certificat de visite du site", category="offre", priority="obligatoire",
+                          status="non_couvert", lot="_commun", source_excerpt="Un certificat de visite signé"))
+    projet = ao.query(Project).filter(Project.id == AO).one()
+    projet.critical_fields = {**projet.critical_fields, "lot1": {"visite_site": {"value": {"date": None, **dit}, "source": None}}}
+    ao.commit()
+    _refaire(ao, test_org)
+    assert [l["obligation"] for l in _lignes(client, "attestation_visite_template")] == [obligation]
+
+
 def test_un_dossier_sans_reglement_a_son_tableau_a_remplir(client, ao):
     """Marché privé : un CCTP et une DPGF. La liste des pièces restait vide."""
     ao.query(ChecklistItem).delete()

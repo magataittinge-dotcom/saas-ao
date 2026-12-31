@@ -17,7 +17,7 @@ from services.accords import enumerer
 from services.cahiers_acheteur import CADRE, CAHIER, TYPES, a_signer, types_demandes
 from services.checklist_typology import PIECES, ChecklistLine
 from services.document_tagger import _normalize_lot_num, est_commune, get_documents_for_lot, mots_du_nom, rattache_au_lot
-from services.pieces_demandees import AU_CHOIX, DEPOT
+from services.pieces_demandees import AU_CHOIX, AUTRE_CONDITION, DEPOT
 from services.sans_accents import sans_accents
 
 # Formulaire de la liste → type de la trame remise par l'acheteur (ProjectDocument.type).
@@ -85,9 +85,14 @@ def avec_l_attestation_de_visite(lignes: list[ChecklistLine], trames: list, visi
                                  lots_du_rc: list[str], en_annexe: bool = False) -> list[ChecklistLine]:
     """Les lignes, et celle de l'attestation que l'acheteur donne à remplir, à part ou `en_annexe` de son règlement, sans que rien ne la
     demande : à joindre quand la visite est obligatoire, au choix sinon. `visites` : ce que l'analyse dit de la visite, pour le lot
-    ouvert ou pour chacun."""
+    ouvert ou pour chacun. Demandée par le règlement, elle ne se joint que si la visite est faite quand l'acheteur a répondu, depuis, qu'elle
+    n'est que recommandée ou prise en compte (`visite.reponse_de_l_acheteur`)."""
     trame = _la_trame(_trames_du_lot(trames, lot_ouvert, lots_du_rc))
-    if (trame is None and not en_annexe) or any(l.canonical_type == VISITE for l in lignes):
+    if any(l.canonical_type == VISITE for l in lignes):
+        dites = [v.get("value") or {} for v in visites]
+        libre = bool(dites) and all(d.get("statut") == "facultative" and (d.get("conseillee") or d.get("compte")) for d in dites)
+        return [replace(l, si=AUTRE_CONDITION, quand=l.quand or DEPOT) if libre and l.canonical_type == VISITE and l.si is None else l for l in lignes]
+    if trame is None and not en_annexe:
         return lignes
     statuts = {(v.get("value") or {}).get("statut"): v for v in visites}
     if statuts and set(statuts) == {"aucune"}:
