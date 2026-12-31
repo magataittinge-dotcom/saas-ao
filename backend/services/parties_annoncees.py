@@ -29,7 +29,7 @@ from services.listes_texte import (
 from services.memoire_criteres import _THEMES, _racines, _racines_precises
 from services.pieces_demandees import dessin
 
-MAX_LIBELLE = 120
+MAX_LIBELLE = 160                # « Enjeux spécifiques au chantier identifiés et mesures prévues pour … » : les mots de l'acheteur entiers
 MAX_PARTIES_LUES = 25
 MAX_DETAILS = 1500           # ce que l'acheteur écrit sous une rubrique, transmis à la rédaction
 MAX_EXTRAIT = 700            # de quoi retrouver et surligner la rubrique dans la pièce

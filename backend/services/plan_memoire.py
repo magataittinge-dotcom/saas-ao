@@ -29,7 +29,7 @@ NOTE = "critere"                            # la source d'un chapitre qui répon
 MAX_PARTIES = 60
 _MIN_GARDEES = 3                            # moins de parties servies par les critères seuls : le modèle entier
 MAX_CHAPITRES = 30
-MAX_TITRE = 120
+MAX_TITRE = 160
 MAX_TEXTE_LIBRE = 1000
 FICHE_VIDE = {"references": None, "personnes": None, "materiel": None, "voulu": ""}
 

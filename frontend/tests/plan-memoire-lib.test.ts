@@ -34,7 +34,7 @@ test('retirer, remettre, et garder au moins une partie', () => {
 })
 
 test('renommer borne le titre ; la numérotation suit les parties gardées', () => {
-  assert.equal(renommer(PLAN, 'partie_a.x', 'x'.repeat(200))[0].titre.length, 120)
+  assert.equal(renommer(PLAN, 'partie_a.x', 'x'.repeat(200))[0].titre.length, 160)
   const numeros = numerosDuPlan(basculerRetrait(PLAN, 'partie_a.x'), new Map())
   assert.deepEqual([...numeros.parties], [['partie_a.y', '1'], ['partie_a.z', '2'], ['partie_b.u', '1'], ['partie_c.v', '1']])
   assert.equal(numeros.chapitres.size, 0)              // les parties A, B et C portent leur lettre

@@ -13,7 +13,7 @@ import { pourcent } from '@/lib/utils'
 
 export const MAX_PARTIES = 60
 export const MAX_CHAPITRES = 30
-export const MAX_TITRE = 120
+export const MAX_TITRE = 160
 export const MAX_TEXTE_LIBRE = 1000
 
 export interface SourcePlan {
