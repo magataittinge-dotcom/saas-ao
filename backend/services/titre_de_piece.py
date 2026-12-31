@@ -209,9 +209,16 @@ def _pages(nom: str, texte: str) -> list[list[str]]:
     return [page for page in lignes if page]
 
 
+def _autre_en_tete(lignes: list[str], piece: str) -> bool:
+    """La page où ce bord paraît se titre autrement : « … CCAP » en pied de l'annexe d'un règlement, recopié d'un autre fichier."""
+    mots = [_en_titre(ligne) for ligne in lignes]
+    return any(m.startswith("annexe ") or ((titre := _titre(lignes, mots, i, _CLAUSES)) and titre.rang == 2 and piece not in titre.pieces)
+               for i, m in enumerate(mots))
+
+
 def _clauses(pages: list[list[str]], connue: str = "") -> dict[str, int]:
     """Les clauses de ce texte, dans l'ordre, et le rang de leur meilleur titre (2 : sans équivoque). `connue` : celle que dit déjà son nom."""
-    vues = {connue: 0} if connue else {}
+    vues, dementis = {connue: 0} if connue else {}, set()
     for numero, (lignes, bords) in enumerate(zip(pages, _bords(pages))):
         if numero == PAGES_DE_GARDE:
             vues = vues or _d_apres_les_articles(pages)
@@ -220,7 +227,8 @@ def _clauses(pages: list[list[str]], connue: str = "") -> dict[str, int]:
             en_tete = numero < PAGES_DE_GARDE and titre.ligne < _TETE_DE_GARDE and (numero == 0 or titre.rang > 0)
             if (titre.rang == 2 and vues) or (en_tete and not vues):
                 vues |= {piece: max(vues.get(piece, 0), titre.rang) for piece in titre.pieces}
-        vues |= dict.fromkeys(bords, 2)
+        dementis |= {piece for piece in bords if piece not in vues and _autre_en_tete(lignes[:_TETE_DE_PAGE], piece)}
+        vues |= dict.fromkeys((piece for piece in bords if piece not in dementis), 2)
     return vues or _d_apres_les_articles(pages)
 
 

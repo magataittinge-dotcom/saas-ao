@@ -180,6 +180,19 @@ def test_la_ligne_qui_revient_au_bord_des_pages_dit_le_type(type_, texte):
     assert apres_lecture(SANS_NOM, "autre", texte) == type_
 
 
+@pytest.mark.parametrize("tete, type_", [
+    ("MARCHE PUBLIC DE TRAVAUX|REGLEMENT DE LA CONSULTATION|(RC)|ANNEXE – PLAN D’ACTIONS ENVIRONNEMENTALES", "rc"),
+    ("Annexe 1 : cadre de réponse", "rc"),
+    ("CAHIER DES CLAUSES ADMINISTRATIVES PARTICULIERES", "pieces_reunies"),
+    ("Article 1 : objet du marché", "pieces_reunies"),
+])
+def test_le_pied_recopie_sur_l_annexe_d_un_reglement_n_en_fait_pas_un_ccap(tete, type_):
+    """Tribunal : les cinq pages de l'annexe du règlement portaient « … CCAP » en tête ; le règlement était relu avec les cahiers techniques."""
+    annexe = [f"Valfleury – Cours et façades CCAP\n{tete if i == 1 else 'suite'}\ntexte {i}\nencore {i}\net fin".replace("|", "\n") for i in range(1, 6)]
+    texte = PAGE.join([_au_bord(("Règlement de la consultation – Page {}", 6)), *annexe])
+    assert apres_lecture("RC.pdf", "rc", texte) == type_
+
+
 ARTICLES = {
     "rc": "1 - Objet et étendue de la consultation 3|1.1 - Objet 3|2 - Conditions de la consultation 3|3 - Contenu du dossier de consultation 4"
           "|4 - Présentation des candidatures et des offres 5|5 - Conditions d'envoi ou de remise des plis 6|6 - Renseignements complémentaires 7",
