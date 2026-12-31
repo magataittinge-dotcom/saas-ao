@@ -43,16 +43,19 @@ def build_retroplanning(critical_fields: dict, today: Optional[date] = None) -> 
     remise = _value("date_limite_remise") or {}
     jour_de_remise = jour_de(remise)
 
-    # ── Visite de site — uniquement si OBLIGATOIRE et datée ──────────────────
+    # ── Visite de site : datée, et obligatoire, ou que l'acheteur dit recommander ou compter dans l'analyse des offres ──
     visite = _value("visite_site") or {}
-    jour = jour_de(visite) if visite.get("statut") == "obligatoire" else None
+    conseillee = visite.get("statut") == "facultative" and (visite.get("conseillee") or visite.get("compte"))
+    jour = jour_de(visite) if visite.get("statut") == "obligatoire" or conseillee else None
+    laquelle = "Visite du site, recommandée" if visite.get("conseillee") else "Visite du site, prise en compte"
     if jour:
         proposes = [j for d in visite.get("jours") or () if (j := jour_de({"date": d}))]
         # Plusieurs jours au choix : le prochain, et le dernier d'une période. Le premier passé, la visite reste à faire.
         jour = next((j for j in proposes if j >= (today or aujourdhui()) and not visite.get("periode")), max(proposes, default=jour))
         dite = _A_UNE_HEURE.fullmatch((visite.get("heures") or {}).get(jour.isoformat()) or "")
         steps.append(_step(
-            "visite", "Dernier jour pour la visite obligatoire" if visite.get("periode") else "Visite de site obligatoire", jour, today=today,
+            "visite", laquelle if conseillee else "Dernier jour pour la visite obligatoire" if visite.get("periode") else "Visite de site obligatoire",
+            jour, today=today,
             heure=f"{dite[1]}h{dite[2] or '00'}" if dite and not visite.get("periode") else None,
             note="Le règlement propose d’autres jours : voir « Visite du site »." if len(proposes) > 1 and not visite.get("periode") else None,
         ))

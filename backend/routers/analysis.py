@@ -970,7 +970,7 @@ def _champs_par_lot(db: Session, project: Project, infos: dict | None, criteres:
     from services.critical_fields import build_critical_fields
     rendus, vus = {}, []
     for cle in cles:
-        fields = build_critical_fields(infos, criteres, _pieces_du_perimetre(project, docs, cle))
+        fields = build_critical_fields(infos, criteres, _pieces_du_perimetre(project, docs, cle), None if cle == CLE_DOSSIER else cle)
         avec_pages = next((pages for sans, pages in vus if sans == fields), None)
         if avec_pages is None:
             avec_pages = _avec_leurs_pages(db, project.id, fields)
@@ -1237,7 +1237,7 @@ def _champs_du_dossier(db: Session, project: Project, avec_pages: bool) -> dict:
     if champs is None:
         from services.critical_fields import build_critical_fields
         docs = _pieces_du_perimetre(project, pieces_recues(db, project.id).all(), lot_key)
-        champs = build_critical_fields(project.infos_marche, project.criteres_jugement, docs)
+        champs = build_critical_fields(project.infos_marche, project.criteres_jugement, docs, None if lot_key == CLE_DOSSIER else lot_key)
     if avec_pages:
         from services.critical_fields_pages import resoudre_pages
         champs = resoudre_pages(db, project.id, champs) or champs

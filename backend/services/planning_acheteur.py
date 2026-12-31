@@ -28,8 +28,8 @@ _MOIS["juil"] = 7
 _JOUR = (r"(?:(20\d{2})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|"          # un tableur : « 2027-03-01 00:00:00 »
          r"(?:(?:lun|mar|mer|jeu|ven|sam|dim)[a-zé]{0,5}\.?\s+)?"
          r"(\d{1,2})(?:er)?(?:[/.-](\d{1,2})[/.-]|\s+(jan|f[ée]v|mar|avr|mai|juin|juil|jul|ao[uû]|sep|oct|nov|d[ée]c)[a-zé]{0,7}\.?\s+)(20\d{2}|\d{2})(?!\d))")
-# Deux cases qui se touchent : « Mar 23/03/27Mar 30/03/27 ».
-_DEBUT_FIN = re.compile(rf"(?<![\d/.-]){_JOUR}(?:\s+(?:au\s+|-\s*)?|\s*-\s*|(?=(?:lun|mar|mer|jeu|ven|sam|dim)[a-zé.]*\s+\d)){_JOUR}", re.I)
+# Deux cases qui se touchent : « Mar 23/03/27Mar 30/03/27 ». « 8 mars 2027 ! 2 avril 2027 ! » : la colonne des dates fixées à la main.
+_DEBUT_FIN = re.compile(rf"(?<![\d/.-]){_JOUR}(?:\s+(?:au\s+|[-!]\s*)?|\s*-\s*|(?=(?:lun|mar|mer|jeu|ven|sam|dim)[a-zé.]*\s+\d)){_JOUR}", re.I)
 _APRES = re.compile(r"\s*(?:\d+(?:[.,]\d+)?\s?(?:jours?|jrs?|j|semaines?|sem\.?|s|mois|m)(?:\s?\?)?)?(?:\s+du)?$", re.I)         # la durée, « du »
 # Devant le nom : l'en-tête du tableau, les tâches dont dépend la précédente (« 3FD+2 jours »), le numéro de la ligne (« 4 », « 1.2.3 »).
 _DEVANT = re.compile(r"\s*(?:.*\bd[ée]but\s+fin\b(?:\s+pr[ée]d\w*)?\s+)?(?:\d{1,3}(?:\.\d{1,3}){0,4}(?:\s?(?:FD|DD|FF|DF)(?:\s?[+-]\s?\d{1,3}\s?(?:jours?|j|semaines?|sem))?)?[.;,]?\s+)*", re.I)
@@ -113,7 +113,7 @@ def taches(texte: str) -> Iterator[Tache]:
         devant = texte[place:m.start()].rstrip()
         devant = devant[:_APRES.search(devant, max(0, len(devant) - 24)).start()]
         ligne = _DEVANT.match(devant + " ", _debut_du_nom(devant)).end()
-        nom, debut, fin = " ".join(devant[ligne:].split()), _date(*m.groups()[:7]), _date(*m.groups()[7:])
+        nom, debut, fin = " ".join(devant[ligne:].replace("_", " ").split()), _date(*m.groups()[:7]), _date(*m.groups()[7:])
         if any(not _FRISE.fullmatch(mot) for mot in _MOT.findall(nom)) and debut and fin and len(suite) <= _DATES_DE_SUITE and 0 <= (fin - debut).days <= _DUREE_MAX:
             yield Tache(nom, debut, fin, " ".join(texte[place + ligne:m.end()].split()))
 

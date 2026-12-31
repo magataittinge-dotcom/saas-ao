@@ -29,8 +29,13 @@ _COMMUN = re.compile(
     r"|^ (?:\d+ )*communs? $| tce | tous corps d etat ")
 
 
+# « Lot 00 - Désamiantage » en est peut-être un vrai : le règlement le dira (`pieces_numerotees.attacher`). « Lot 00 - Généralités », jamais.
+_LOT_ZERO_NOMME = re.compile(r" lots? ?(?:n ?)?0+ (?!.*\bgeneral).*[a-z]{4}")
+
+
 def _est_commune(nom: str) -> bool:
-    return bool(_COMMUN.search(en_mots(nom))) or "0" in lots_cites(nom)
+    mots = en_mots(nom)
+    return bool(_COMMUN.search(mots)) or ("0" in lots_cites(nom) and not _LOT_ZERO_NOMME.search(mots))
 
 
 def _dossier_du_lot(dossiers: Dossiers) -> str:

@@ -1,6 +1,6 @@
 // Phrases de l'écran d'analyse (R16) : ce que sont les exigences, et pourquoi tous les documents du DCE ne sont pas analysés.
 // La répartition des documents reprend la règle du serveur (services/document_tagger.py, get_documents_for_lot) :
-// pièces communes (« all », lot 0, sans étiquette) et pièces du lot choisi analysées ; pièces « info » (plans,
+// pièces communes (« all », « 0 », sans étiquette ; « lot0 » est un vrai lot) et pièces du lot choisi analysées ; pièces « info » (plans,
 // diagnostics…) et pièces d'autres lots écartées. Une pièce que son type range pour information, ou qui reste à classer, n'est lue
 // pour aucun lot : 45 annexes d'une charte graphique faisaient dire « 49 pièces lues ».
 
@@ -31,7 +31,7 @@ export function repartirDocuments<T extends PieceEtiquetee>(documents: readonly 
   for (const d of documents) {
     const tags = d.related_lots
     if (d.type && JAMAIS_LUES.has(d.type)) informations.push(d)
-    else if (!tags || tags.length === 0 || tags.includes('all') || tags.some((t) => normaliser(t) === '0')) analyses.push(d)
+    else if (!tags || tags.length === 0 || tags.includes('all') || tags.some((t) => /^0+$/.test(t.trim()))) analyses.push(d)
     else if (tags.every((t) => t === 'info')) informations.push(d)
     else if (tags.some((t) => t !== 'info' && rattache(t, cible, lotsDuRc))) analyses.push(d)
     else autresLots.push(d)

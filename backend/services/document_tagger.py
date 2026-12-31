@@ -78,6 +78,8 @@ def assign_document_lots(file_name: str, doc_type: str) -> List[str]:
 
 
 PIECES_D_UN_LOT = frozenset({"cctp", TYPE_AE, TYPE_CADRE, *TYPES_GRILLES_DE_PRIX})
+# « Lot 00 – Désamiantage », quand le règlement en fait un vrai lot (`services/pieces_numerotees.py`) : l'étiquette « 0 » dit une pièce commune.
+LOT_ZERO = "lot0"
 
 
 def lots_de_la_piece(piece) -> List[str]:
@@ -93,15 +95,16 @@ def lots_de_la_piece(piece) -> List[str]:
 def _lot_ou_commun(file_name: str) -> List[str]:
     """Lot cité par le nom, sinon commun. Le lot 00 / 0 est commun à tous les
     lots (« lot 00 Généralités » : prescriptions communes ; sur Gueux,
-    126 000 caractères jamais analysés quand il était rattaché au lot « 0 »)."""
+    126 000 caractères jamais analysés quand il était rattaché au lot « 0 »),
+    sauf dans un dossier qui a un lot 0 (`pieces_numerotees.attacher`)."""
     nums = lots_cites(file_name)
     return nums if nums and '0' not in nums else ['all']
 
 
 def est_commune(tags) -> bool:
     """Étiquettes d'une pièce commune à tous les lots : aucune, « all », ou le
-    lot 0 (étiquette « 0 » / « 00 » posée avant le bloc 2)."""
-    return not tags or 'all' in tags or any(_normalize_lot_num(t) == '0' for t in tags)
+    lot 0 (étiquette « 0 » / « 00 » posée avant le bloc 2 ; `LOT_ZERO` en est un vrai)."""
+    return not tags or 'all' in tags or any(t.strip() in ('0', '00') for t in tags)
 
 
 def d_un_seul_lot(tags) -> bool:

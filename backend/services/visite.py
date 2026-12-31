@@ -13,8 +13,9 @@ from datetime import date, timedelta
 from itertools import islice
 from typing import NamedTuple, Optional
 
-from models.project import TEXTE_PROVISOIRE, TYPE_AE, types_portant
+from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, types_portant
 from services.critical_fields import _HEURE, _MONTHS_FR, _excerpt_around, _heure_ecrite, _strip_accents
+from services.lots_cites import lots_cites
 from services.remise import _JOUR, jour_avant
 from services.version_de_piece import recentes_d_abord
 
@@ -356,3 +357,59 @@ def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional
     dit = "aucune" if rc.statut == "aucune" else "conseillée" if _CONSEILLEE.search(rc.phrase) else "facultative"
     return Dossier(lue, lu, _source(nom, texte, lue.debut, lue.fin),
                    Reglement(dit, _source(nom_rc, texte_rc, rc.debut, rc.fin)) if rc.net >= _AFFIRME else None)
+
+
+# ── Ce que l'acheteur répond aux candidats ──────────────────────────────────────
+
+class Reponse(NamedTuple):
+    """« La visite est très fortement recommandée pour les lots suivants et impactera fortement la note finale » : ce qu'un additif dit de la
+    visite, pour un lot. `compte` : la faire, ou non, entre dans l'analyse des offres."""
+    statut: str
+    conseillee: bool
+    compte: bool
+    source: dict
+
+
+_LOTS_SUIVANTS, _AUTRES_LOTS = re.compile(r"\blots?\s+suivants?\b"), re.compile(r"\bautres\s+lots\b")
+_LIGNE_DE_LOT = re.compile(r"[^\w\n]{0,8}lots?(?![^\W\d_])[^\n]*", re.I)
+_ENTRE_EN_COMPTE = re.compile(r"\b(?:note|notation|notee?s?|criteres?|jugement|analyse|classement|appreciation)\b")
+_SANS_EFFET = re.compile(r"\b(?:sans|aucune?|pas|ni|n')\b[^.;:]{0,40}\b(?:note|notation|notee?s?|criteres?|jugement|analyse|classement|appreciation|incidence|impact)\b")
+# « La visite est très fortement recommandée », « Les visites ne sont pas obligatoires » ; ni « lors de la visite, … », ni une question.
+_SON_STATUT = re.compile(rf"\bvisites?\b[^.;:?,]{{0,60}}?\b(?:est|sont|reste\w*|demeure\w*|sera|seront)\b[^.;:?,]{{0,40}}\b(?:conseill|recommand|preconis|facultati|optionnel|{_OBLIGE}\b)", re.I)
+
+
+def reponse_de_l_acheteur(pieces: Collection, lot: Optional[str]) -> Optional[Reponse]:
+    """Ce que le plus récent des additifs qui en parle répond de la visite, pour ce lot (« lot3 » ; None : tout le dossier, la phrase la plus
+    exigeante). Il répond à un candidat que le règlement laissait dans le doute."""
+    numero = next(iter(lots_cites(lot or "")), None)
+    for piece in recentes_d_abord([p for p in pieces if p.type == TYPE_ADDITIF]):
+        texte = piece.extracted_text or ""
+        dites = [(lue, _ses_lots(texte, lue)) for lue in _phrases(texte) if _SON_STATUT.search(lue.phrase) and not lue.phrase.rstrip(" »\"").endswith("?")]
+        nommes = set().union(*(lots for _, lots in dites if lots))
+        siennes = [lue for lue, lots in dites if numero is None or lots is None or numero in lots or not lots and numero not in nommes]
+        if siennes:
+            rendues = [_repondue(piece.file_name, texte, lue) for lue in siennes]
+            return max(rendues, key=lambda r: (r.statut == "obligatoire", r.conseillee, r.compte))
+    return None
+
+
+def _ses_lots(texte: str, lue: Visite) -> Optional[set[str]]:
+    """Les lots à qui s'adresse cette phrase ; un ensemble vide : « les autres lots » ; None : tous."""
+    phrase = lue.phrase.lower()
+    if _AUTRES_LOTS.search(phrase):
+        return set()
+    if not (suivants := _LOTS_SUIVANTS.search(phrase)):
+        return set(lots_cites(phrase)) or None
+    lots: set[str] = set()
+    debut = lue.debut - len(lue.avant) + suivants.end()
+    for ligne in texte[debut:].split("\n")[1:]:
+        if ligne.strip() and not _LIGNE_DE_LOT.match(ligne):
+            break
+        lots.update(lots_cites(ligne)[:1])
+    return lots or None
+
+
+def _repondue(nom: str, texte: str, lue: Visite) -> Reponse:
+    phrase = lue.phrase.lower()
+    return Reponse(lue.statut, bool(_CONSEILLEE.search(phrase)), bool(_ENTRE_EN_COMPTE.search(phrase) and not _SANS_EFFET.search(phrase)),
+                   _source(nom, texte, lue.debut, lue.fin))

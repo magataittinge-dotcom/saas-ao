@@ -51,9 +51,11 @@ class Prerempli(NamedTuple):
     octets: bytes
     remplis: list[str]              # ce que Synorix a écrit, dans l'ordre de `LIBELLES`
     a_renseigner: list[str]         # les champs de « Mon entreprise » à remplir pour en écrire davantage
+    lot_a_ecrire: Optional[str] = None      # « Lot 03 – Peinture », quand un acte d'engagement n'a aucune place pour le dire
 
 
-def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False, marche: Mapping[str, str] = MappingProxyType({})) -> Prerempli:
+def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False, marche: Mapping[str, str] = MappingProxyType({}),
+               acte: bool = False) -> Prerempli:
     """Le formulaire prérempli. `identite` : les clés de `identite_de` ; `marche` : `acheteur`, `objet`, `lot` (son numéro) et `nom_du_lot`.
     Lève `cadre_rempli.CadreIllisible` si le Word ne s'ouvre pas."""
     document = cr._ouvrir(octets)
@@ -63,7 +65,8 @@ def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool 
     ecrits, demandes = ecrits | ca | _le_marche(document.element.body, marche), demandes | demande
     a_renseigner = [champ for cle, champ, sert in _CHAMPS if not identite.get(cle) and demandes & sert
                     and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
-    return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner)
+    sans_lot = acte and bool(marche.get("lot")) and not _dit_un_lot(document, marche.get("nom_du_lot", ""))
+    return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner, _nom_entier(marche) if sans_lot else None)
 
 
 def _dire(cles: Iterable[str]) -> list[str]:
@@ -393,6 +396,7 @@ _LOT_EN_GARDE, _GARDE = re.compile(r"(?i)^\s*lot n[°o]\s*:?\s*(?=[.…_]{4})"),
 _NUMERO_DU_LOT, _NOM_DU_LOT = re.compile(r"(?i)\b(?:numéro|n[°o](?!m))"), re.compile(r"(?i)\b(?:intitulé|désignation|nom)\b")
 _INTITULE_DU_LOT = re.compile(r"^indiquer l intitule du (?:ou des )?lots?\b")
 _TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
+_UN_LOT, _DES_LOTS_EN_GENERAL = re.compile(r"\blots?\b"), re.compile(r"\b(?:alloti\w*|lots (?:distincts|separes)|chaque lot)\b")
 _REPONSE_DE_L_ACHETEUR = re.compile(r"(?i)\b(?:accept|attribu|retenu|notifi)")
 
 
@@ -412,6 +416,14 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
         if marche.get("lot") and not _REPONSE_DE_L_ACHETEUR.search(texte):
             ecrits |= _le_lot(p, texte, marche, ecrits, paragraphes[max(0, i - 8):i], paragraphes[i + 1:i + 9])
     return ecrits - {_GARDE} | {"lot"} if _GARDE in ecrits else ecrits
+
+
+def _dit_un_lot(document, nom: str) -> bool:
+    """L'acte nomme-t-il un lot, ou en laisse-t-il la place ? « Le marché est alloti en 10 lots distincts » n'en nomme aucun. Dans le doute, oui."""
+    corps = [document.element.body, *(bout._element for s in document.sections for bout in (s.header, s.footer, s.first_page_header))]
+    cles = (cr.cle_de(_vue(p)[0]) for partie in corps for p in islice(partie.iter(_P), _LIGNES_MAX))
+    intitule = cr.cle_de(nom)
+    return any((_UN_LOT.search(cle) and not _DES_LOTS_EN_GENERAL.search(cle)) or len(intitule) > 5 and intitule in cle for cle in cles)
 
 
 def _nom_entier(marche: Mapping[str, str]) -> str:

@@ -582,3 +582,45 @@ def test_la_visite_dit_jusqu_a_quand_la_demander():
     lue = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", texte)])["visite_site"]["value"]
     assert (lue["statut"], lue["limites"]) == ("facultative", [{"quoi": "demande", "delai": "8 jours", "jours": 8}])
     assert "limites" not in build_critical_fields(infos, [], [_piece("CCTP.pdf", "cctp", texte)])["visite_site"]["value"], "le règlement seul le fixe"
+
+
+# ─── Ce que l'acheteur a répondu ─────────────────────────────────────────────
+
+REPONSE = """Mairie de Valfleury
+OBJET : Réponse 1 à une demande de renseignements.
+Question 1 : « La visite est-elle obligatoire ? Pour tous les lots ? Inscription préalable sur l'un des 2 créneaux ? »
+Réponse :
+ La visite est très fortement recommandée pour les lots suivants et impactera fortement la note finale :
+• Lot 00 – Désamiantage.
+• Lot 03 – Couverture/étanchéité
+La visite est facultative mais pourra être prise en compte dans l’analyse des offres pour les autres lots.
+Il est préférable de s’inscrire aux visites.
+"""
+CERTIFICAT = _piece("RC.pdf", "rc", "Un certificat de visite des lieux à signer par le maître d'ouvrage.\nLes visites sont prévues le lundi 1er février 2027 à 14h00.")
+LUE = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, "date": "2027-02-01"}}
+
+
+def _visite_dite(additif, lot=None, rc=CERTIFICAT, infos=LUE):
+    champ = build_critical_fields(infos, None, [rc, _piece("Réponse 1.pdf", "additif", additif)], lot)["visite_site"]
+    valeur = champ["value"]
+    return valeur["statut"], [cle for cle in ("conseillee", "compte") if valeur.get(cle)], champ["source"]["document"]
+
+
+def test_la_reponse_de_l_acheteur_dit_ce_que_vaut_la_visite_pour_chaque_lot():
+    """Mairie : le règlement demande un certificat de visite, l'IA la disait obligatoire ; l'acheteur a répondu à un candidat."""
+    assert _visite_dite(REPONSE, "lot0") == _visite_dite(REPONSE, "lot3") == ("facultative", ["conseillee", "compte"], "Réponse 1.pdf")
+    assert _visite_dite(REPONSE, "lot6") == ("facultative", ["compte"], "Réponse 1.pdf")
+    assert _visite_dite(REPONSE) == ("facultative", ["conseillee", "compte"], "Réponse 1.pdf")                    # tout le dossier : le plus exigeant
+    assert _visite_dite("La visite est facultative pour le lot 2, sans incidence sur la note.", "lot2") == ("facultative", [], "Réponse 1.pdf")
+    deux = ("La visite est facultative pour le lot 3, sans incidence sur la note.\n"
+            "La visite est facultative mais sera prise en compte dans l'analyse des offres pour les autres lots.")
+    assert [_visite_dite(deux, lot)[1] for lot in ("lot3", "lot6")] == [[], ["compte"]]                              # « les autres » ne le comprennent pas
+    assert _visite_dite("La visite reste obligatoire pour tous les lots.", "lot2", infos={}) == ("obligatoire", [], "Réponse 1.pdf")
+
+
+def test_une_reponse_ne_leve_pas_ce_qu_une_piece_ecrit_obligatoire():
+    ecrite = _piece("RC.pdf", "rc", "La visite du site est obligatoire.")
+    assert _visite_dite(REPONSE, "lot6", rc=ecrite) == ("obligatoire", [], "RC.pdf")
+    for muette in ("Le casque est obligatoire lors de la visite.", "La visite est-elle recommandée ?", "Question 2 : la visite est-elle facultative ?",
+                   "Une nouvelle visite pourra être organisée si des candidats le souhaitent.", "La visite est facultative pour le lot 3."):
+        assert _visite_dite(muette, "lot6")[0] == "obligatoire", muette

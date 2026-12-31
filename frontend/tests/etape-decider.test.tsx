@@ -276,6 +276,19 @@ test('réponse de l’acheteur N jours avant la remise : « Réponses de l’a
   assert.equal(carte?.valeur, '16 mars 2027')
 })
 
+test('Une question dont l’acheteur a déjà parlé passe en dernier et renvoie à sa réponse', () => {
+  const point = (question: string) => ({ question, pourquoi: 'Le règlement ne le dit pas.', source_document: 'RC-demo.pdf', source_page: 4, extrait: 'La visite.' })
+  const [visite, delai] = [point('La visite est-elle obligatoire ?'), point('Le délai comprend-il la préparation ?')]
+  const html = renderToStaticMarkup(<PointsAEclaircirVue points={[visite, delai]} date={null} onVoir={() => undefined} preparation={PREP}
+    repondues={[{ question: visite.question, document: 'Réponse 1.pdf', page: 1, extrait: 'Visite obligatoire ?' }]} />)
+  assert.ok(html.indexOf('Le délai comprend-il') < html.indexOf('La visite est-elle'))
+  const derniere = html.slice(html.indexOf('La visite est-elle'))
+  assert.match(derniere, /L’acheteur a déjà répondu à une question proche/)
+  assert.match(derniere, /Source\s: Réponse 1\.pdf/)
+  assert.doesNotMatch(derniere, /Le règlement ne le dit pas|RC-demo/)
+  assert.equal(html.match(/déjà répondu/g)?.length, 1)
+})
+
 // ── Mission finale (10/11) : les cartes de Décider sont celles du système ──
 test('Une visite que personne n’impose, mais que le règlement note, se dit notée', () => {
   const champs = (notee: boolean) => ({ visite_site: { value: { statut: 'facultative' as const, date: null, notee }, source: null } })
@@ -285,6 +298,15 @@ test('Une visite que personne n’impose, mais que le règlement note, se dit no
   ]
   assert.deepEqual(visite(true), ['Facultative, mais notée', 'Facultative, mais notée'])
   assert.deepEqual(visite(false), ['Facultative', 'Facultative'])
+})
+
+test('Ce que l’acheteur a répondu sur la visite se dit : recommandée, ou prise en compte dans l’analyse des offres', () => {
+  const dite = (dit: object) => construireCarteAO({ projet: { name: 'AO inventé' }, champs: { visite_site: { value: { statut: 'facultative' as const, date: null, ...dit }, source: null } } })
+    .find((f) => f.id === 'visite')?.valeur
+  assert.equal(dite({ conseillee: true, compte: true }), 'Recommandée, et prise en compte dans l’analyse des offres')
+  assert.equal(dite({ compte: true }), 'Facultative, mais prise en compte dans l’analyse des offres')
+  assert.equal(dite({ conseillee: true }), 'Recommandée par l’acheteur')
+  assert.equal(dite({ conseillee: true, notee: true }), 'Recommandée, et notée')
 })
 
 test('Les pénalités : relevées, un lien vers leur seul détail ; sans montant relevé, la phrase qui le dit', () => {

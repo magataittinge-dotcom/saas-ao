@@ -21,6 +21,8 @@ ARCHIVES = {
         "Lot 1/CCTP.pdf": "CCTP - Lot 1.pdf", "LOT 02 - FACADES/CCTP.pdf": "CCTP - Lot 2.pdf", "LOT 02 - FACADES/DPGF.xlsx": "DPGF - Lot 2.xlsx",
         "LOT 00 - GENERALITES/CCTP.pdf": "CCTP.pdf", "RC.pdf": "RC.pdf", "Lot 1/Plans/A-101.pdf": "A-101.pdf", "Lot 1/CCTP communs.pdf": "CCTP communs.pdf",
         "Lot 1/Document1.pdf": "Document1 - Lot 1.pdf", "Lot 1/CCTP (1).pdf": "CCTP - Lot 1 (1).pdf"}),
+    "un lot 00 qui a un nom": ("DCE", {
+        "Lot 00 - Désamiantage/CCTP.pdf": "CCTP - Lot 0.pdf", "Lot 00/CCTP.pdf": "CCTP.pdf", "Lot 1/CCTP.pdf": "CCTP - Lot 1.pdf"}),
     "les pièces de tous, copiées dans chaque lot": ("DCE", {
         "Lot 1/RC.pdf = Lot 2/RC.pdf": "RC.pdf", "Lot 1/AE.docx = Lot 2/AE.docx": "AE.docx",
         "Lot 1/CCTP.pdf": "CCTP - Lot 1.pdf", "Lot 2/CCTP.pdf": "CCTP - Lot 2.pdf"}),

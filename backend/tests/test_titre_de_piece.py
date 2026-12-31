@@ -255,6 +255,19 @@ def test_ce_que_le_nom_dit_deja(nom, page, type_):
     assert apres_lecture(nom, d_apres_le_nom(nom), texte) == type_
 
 
+_CARNET = "26ABC_MAIRIE_EXTENSION_DCE_Ind B.pdf"
+_PLANCHES = ["PLAN REZ DE CHAUSSÉE - EXISTANT - 1:100 eme", "COUPE AA - ÉTAT PROJETÉ - 1/50", "Façade Ouest\nÉchelle : 1/200", "Légende générale"]
+
+
+def test_un_carnet_de_dessins_se_reconnait_a_ses_echelles():
+    """Le carnet de plans d'un architecte ne porte que le nom de l'opération : 67 pages « à classer »."""
+    assert apres_lecture(_CARNET, "autre", PAGE.join(["MAIRIE\nIND B", *_PLANCHES, *_PLANCHES[:3]])) == "plan"
+    # Un rapport qui montre deux plans, une notice où un plan sur trois l'emporte : la pièce reste demandée au client
+    assert apres_lecture(_CARNET, "autre", PAGE.join(_PLANCHES[:2])) == "autre"
+    assert apres_lecture(_CARNET, "autre", PAGE.join([*_PLANCHES[:3], *["Le bâtiment est décrit ci-après."] * 6])) == "autre"
+    assert apres_lecture(_CARNET, "autre", PAGE.join(["Plan de masse établi le 1/10/2026", "Coupe du 1/100 000e, détail 21/50", "Niveau 1/2"] * 2)) == "autre"
+
+
 def test_le_type_choisi_par_le_client_reste():
     assert apres_lecture("Lot 3 Façades.pdf", "plan", _texte("CAHIER DES CLAUSES TECHNIQUES PARTICULIERES")) == "plan"
     assert apres_lecture("RC.pdf", "autre", _texte("REGLEMENT DE LA CONSULTATION")) == "autre"

@@ -197,13 +197,13 @@ def _prerempli(db: Session, user: User, project_id: str, doc_id: str):
         return None
 
 
-@router.get("/{project_id}/formulaires/{doc_id}/apercu", response_model=FormulairePrerempli)
+@router.get("/{project_id}/formulaires/{doc_id}/apercu", response_model=FormulairePrerempli, response_model_exclude_none=True)
 @limiter.limit("240/minute")     # une par formulaire, à chaque ouverture de l'écran des pièces
 def apercu_du_formulaire(request: Request, project_id: str, doc_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur, et ce que « Mon entreprise » ne dit pas encore."""
     if not (lu := _prerempli(db, user, project_id, doc_id)):
         return FormulairePrerempli()
-    return FormulairePrerempli(remplis=lu[1].remplis, a_renseigner=lu[1].a_renseigner)
+    return FormulairePrerempli(remplis=lu[1].remplis, a_renseigner=lu[1].a_renseigner, lot_a_ecrire=lu[1].lot_a_ecrire)
 
 
 @router.get("/{project_id}/tableaux-de-prix/{doc_id}/totaux", response_model=TotauxAVerifier)

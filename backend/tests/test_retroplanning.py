@@ -136,6 +136,18 @@ def test_visite_facultative_not_included():
     assert "visite" not in [s["id"] for s in steps]
 
 
+def test_la_visite_que_l_acheteur_recommande_a_son_jour():
+    from services.retroplanning import build_retroplanning
+
+    def etapes(**dit):
+        champs = _cf(remise="2027-01-29", visite_statut="facultative", visite_date="2027-01-04")
+        champs["visite_site"]["value"] |= {"jours": ["2027-01-04", "2027-01-11"], **dit}
+        return [(s["label"], s["date"]) for s in build_retroplanning(champs, date(2027, 1, 1)) if s["id"] == "visite"]
+
+    assert etapes(conseillee=True, compte=True) == [("Visite du site, recommandée", "2027-01-04")]
+    assert etapes(compte=True) == [("Visite du site, prise en compte", "2027-01-04")]
+
+
 def test_visite_obligatoire_without_date_omitted():
     """Visite obligatoire mais sans date connue → pas d'étape (date jamais
     inventée) — l'info reste dans le bandeau critique."""

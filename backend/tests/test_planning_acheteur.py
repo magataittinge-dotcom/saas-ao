@@ -291,3 +291,27 @@ def test_seuls_les_plannings_de_l_acheteur_pour_ce_lot_comptent(client, db_sessi
 def test_le_planning_range_avec_les_etudes_compte_aussi(client, db_session, test_org):
     pid = _ao(db_session, test_org.id, ("Planning.pdf", "planning", LOGICIEL, ["info"], False))
     assert _lu(client, pid)["du_lot"] is True
+
+
+FIXEES = """0 Extension de la mairie 4 déc. 2026 ! 26/11/2027 !
+1 Consultation et remise des offres 11/12/2026 ! 29/01/2027 !
+2 LOT 00_DESAMIANTAGE (emprise existante) 5 avril 2027 ! 9 avril 2027 !
+3 Restitution du local pour démarrage des travaux
+16 avril 2027 16 avril 2027
+4 LOT 02_DÉMOLITION / GROS-OEUVRE &
+MAÇONNERIE
+19 avr. 2027 ! 11 juin 2027 !
+5 Travaux de dallage 19 avril 2027 ! 30 avril 2027 !
+6 Fondations et superstructure 3 mai 2027 ! 11 juin 2027 !
+7 LOT 02_AMÉNAGEMENT INTÉRIEUR 27/09/2027 ! 5 nov. 2027 !
+"""
+
+
+def test_les_dates_fixees_a_la_main_et_le_lot_colle_a_son_nom():
+    """Un « ! » suit chaque date (Traits, Titre, Début donné, Fin donnée), et « LOT 00_DESAMIANTAGE » : seule la ligne sans « ! » se lisait."""
+    def lu(lot):
+        dit = pour_le_lot([_piece(FIXEES)], lot, ("0", "2"))
+        return dit["debut"], dit["fin"], dit["du_lot"], [p["nom"] for p in dit["phases"]]
+
+    assert lu("lot0") == ("2027-04-05", "2027-04-09", True, ["DESAMIANTAGE (emprise existante)"])
+    assert lu("lot2") == ("2027-04-19", "2027-11-05", True, ["Travaux de dallage", "Fondations et superstructure", "AMÉNAGEMENT INTÉRIEUR"])

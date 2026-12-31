@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from typing import Iterable, Optional
 
 from models.project import types_portant
-from services.document_tagger import PIECES_D_UN_LOT, est_commune, lots_de_la_piece
+from services.document_tagger import LOT_ZERO, PIECES_D_UN_LOT, est_commune, lots_de_la_piece
 from services.lots_cites import dit_tous_les_lots, lots_cites, lots_ecrits
 from services.sans_accents import sans_accents
 
@@ -19,6 +19,7 @@ _COUPURES = re.compile(r"(?<=[a-zà-öø-ÿ])(?=[A-ZÀ-Ý])|(?<=\d)(?=[^\W\d_])|
 _POINTS = re.compile(r"(?<=\b[^\W\d_])\.(?=[^\W\d_]\b)")          # « V.R.D »
 _ABREGE = 4                 # lettres : « maconne » dit « maçonnerie », « peint » « peinture »
 _NOM_MAX = 200
+_GENERALES = frozenset("generalite generalites generales commun communs commune communes tous tce".split())
 
 
 def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
@@ -27,6 +28,7 @@ def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
     dits = {p.id: lots_de_la_piece(p) for p in pieces}
     dits.update({p.id: sans_intervalle(p, pieces, dits[p.id]) for p in pieces})
     dits.update(_numerotees(pieces, dits, lots or []))
+    dits.update(_du_lot_zero(pieces, dits, lots or []))
     return {p.id: dits[p.id] for p in pieces if list(p.related_lots or []) != dits[p.id]}
 
 
@@ -37,7 +39,16 @@ def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
     pieces = [piece, *(v for v in voisines if v.id != piece.id and v.type in PIECES_D_UN_LOT)]
     if not est_commune(piece.related_lots):
         return sans_intervalle(piece, pieces, piece.related_lots)
-    return _numerotees(pieces, {p.id: p.related_lots for p in pieces}, lots or []).get(piece.id, piece.related_lots)
+    dits = {p.id: p.related_lots for p in pieces}
+    return {**_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or [])}.get(piece.id, piece.related_lots)
+
+
+def _du_lot_zero(pieces: list, dits: dict, lots: list) -> dict:
+    """{id: [lot 0]} des pièces du « Lot 00 – Désamiantage », quand le dossier a ce lot. Sans lui, « CCTP lot 00.pdf » vaut pour tous."""
+    if not any(re.fullmatch(r"lot0+", str(lot.get("id") or "")) for lot in lots):
+        return {}
+    return {p.id: [LOT_ZERO] for p in pieces
+            if est_commune(dits[p.id]) and lots_cites(p.file_name or "") == ["0"] and _GENERALES.isdisjoint(_jetons(p.file_name))}
 
 
 def sans_intervalle(piece, voisines: Iterable, lots: list[str]) -> list[str]:

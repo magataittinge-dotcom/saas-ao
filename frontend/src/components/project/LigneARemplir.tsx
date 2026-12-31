@@ -122,7 +122,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
   const officiel = !item.modele_annexe && !item.modele_acheteur && OFFICIELS_PREREMPLIS.has(item.document_type_required)
   const formulaire = trame ?? (officiel ? item.document_type_required : undefined)
   const totaux = useTotauxAVerifier(item.project_id, prix && !depot && !ecartee ? trame : undefined)
-  const { remplis, a_renseigner: aRenseigner, lu } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
+  const { remplis, a_renseigner: aRenseigner, lot_a_ecrire: lotAEcrire, lu } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
   const prerempli = remplis.length > 0
   // Un DC1 ou un DC2 remis en PDF ne se préremplit pas : celui du ministère, en Word, oui.
   const enWord = trame && officiel && lu && !prerempli && !aRenseigner.length && !depot ? item.document_type_required : undefined
@@ -199,6 +199,11 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
               {aRenseigner.length > 0 && <>
                 {' '}À compléter dans <Link to={lienChamp(CHAMP_A_RENSEIGNER[aRenseigner[0]], 'identite')} className="font-medium text-fg underline underline-offset-2">Mon entreprise</Link>&nbsp;: {enumerer(aRenseigner)}.
               </>}
+            </p>
+          )}
+          {lotAEcrire && !depot && (
+            <p className="mt-0.5 break-words text-sm text-fg-2">
+              {`Ce formulaire n’a pas de ligne pour votre lot\u00a0: écrivez «\u00a0${espacesFr(lotAEcrire)}\u00a0» sur sa première page, l’acheteur saura à quel lot vous répondez.`}
             </p>
           )}
           {enWord && ministere.remplis.length > 0 && (
