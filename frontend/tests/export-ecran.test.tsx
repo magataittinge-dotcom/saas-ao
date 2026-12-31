@@ -34,6 +34,12 @@ test('le règlement veut des noms courts : le contenu du dossier dit que ceux de
   assert.doesNotMatch(ecran(undefined, { pieces_zip }), /caractères au plus/)
 })
 
+test('le règlement n’admet pas Word : le contenu du dossier dit que ces pièces partent en PDF, avec sa phrase', () => {
+  const html = ecran(undefined, { sans_word: 'Les formats admis sont les suivants : .pdf et .xls.' })
+  assert.match(html, />Word n’est pas dans les formats admis\s: vos pièces Word partent en PDF\. Règlement\s: «\sLes formats admis sont les suivants\s: \.pdf et \.xls\.\s»</)
+  assert.doesNotMatch(ecran(), /formats admis/)
+})
+
 test('dossier entier : un acte d’engagement par lot, chacun dit le sien ; une pièce commune ne dit rien', () => {
   const html = ecran([DC1, { ...AE, lot: 'lot1' }, { ...AE, id: 'ae2', lot: 'lot2' }, { ...AE, id: 'dc2', document_type_required: 'dc2_template', lot: 'all' }])
   assert.match(html, />Acte d’engagement \(AE\) · Lot\u00a01</)
