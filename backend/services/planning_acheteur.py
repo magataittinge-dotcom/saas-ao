@@ -52,6 +52,8 @@ _SANS_DATE = date(2001, 1, 1)                     # un lundi : les semaines d'un
 # « 05 PEINTURE : mise en peinture » : le lot en tête de chaque tâche, s'il revient d'une ligne à l'autre. Un numéro de ligne ne revient pas.
 _SEMAINES_PAR_MOIS = 365.25 / 12 / 7
 
+# « LOT 09 / 10 - Consignation » : dans le planning du lot, son numéro ne dit rien.
+_LE_LOT = re.compile(r"^\W*lots?\s*(?:n\s?[°o]?\s?)?\d{1,2}[a-z]?(?:\s*(?:/|,|&|et|-)\s*\d{1,2}\b)*\s*[-–—:.]?\s*([^\W\d])(?=[^\W\d]{2})", re.I)
 _LOT_EN_TETE = re.compile(r"0?(\d{1,2})[ .:-]+(?=[^\W\d]{2})")
 # Les métiers qu'un planning écrit après le numéro, souvent abrégés (« 02 ELEC ») ; une « porte » ou un « plafond » est un ouvrage, à qui le pose.
 _METIERS = ("maconnerie", "terrassement", "demolition", "desamiantage", "charpente", "couverture", "etancheite", "menuiserie", "serrurerie",
@@ -243,7 +245,7 @@ def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
             gardees.append(t)
     gardees.sort(key=lambda t: t.debut)              # un planning se lit dans l'ordre du chantier : les clôtures du mois 3 avant les voiries du mois 11
     lundi = gardees[0].debut - timedelta(days=gardees[0].debut.weekday())
-    phases = [{"nom": abreger(t.nom, 200), "debut_semaine": (t.debut - lundi).days // 7 + 1,
+    phases = [{"nom": abreger(_LE_LOT.sub(lambda m: m[1].upper(), t.nom), 200), "debut_semaine": (t.debut - lundi).days // 7 + 1,
                "duree_semaines": (t.fin - lundi).days // 7 - (t.debut - lundi).days // 7 + 1} for t in gardees[:GANTT_MAX_PHASES]]
     return phases if all(p["debut_semaine"] + p["duree_semaines"] <= GANTT_DUREE_MAX for p in phases) else []
 

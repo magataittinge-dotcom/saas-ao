@@ -234,7 +234,7 @@ LE_LOT = ("Règles de nommage des fichiers\nLes noms des fichiers transmis par l
 @pytest.mark.parametrize("texte, attendu", [
     (LE_LOT, True), ("Le numéro du lot figurera dans le nom de chaque fichier.", True), ("Chaque fichier sera nommé en précisant le n° du lot et la pièce.", True),
     ("Le nom du fichier permet d'identifier la pièce. L'offre porte le numéro du lot.", False), ("Le nom des fichiers ne doit pas comporter le numéro du lot.", False),
-    ("Le candidat remet un fichier par lot, au nom de l'entreprise.", False), ("L'enveloppe porte le numéro du lot.", False), ("", False), (None, False)])
+    ("Le candidat remet un fichier par lot, au nom de l'entreprise.", False), ("L'enveloppe porte le numéro du lot.", False), ("Le fichier des références précise le numéro du lot.", False), ("", False), (None, False)])
 def test_le_reglement_veut_le_lot_dans_les_noms(texte, attendu):
     assert lot_dans_les_noms(texte) is attendu
 

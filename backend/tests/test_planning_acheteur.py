@@ -80,7 +80,7 @@ def test_une_ligne_que_deux_lots_partagent_est_aussi_la_sienne():
     lots = [f"lot{n}" for n in range(1, 11)]
     lu = pour_le_lot([_piece("\n".join(lignes))], "lot10", lots)
     assert (lu["debut"], lu["fin"], lu["semaines"]) == ("2027-04-26", "2027-07-23", 13) and "Consignation" in lu["source"]["excerpt"]
-    assert [(p["nom"], p["debut_semaine"], p["duree_semaines"]) for p in lu["phases"]] == [("LOT 09 / 10 - Consignation", 1, 1), ("Réseaux", 4, 5)]
+    assert [(p["nom"], p["debut_semaine"], p["duree_semaines"]) for p in lu["phases"]] == [("Consignation", 1, 1), ("Réseaux", 4, 5)]
     assert pour_le_lot([_piece("\n".join(lignes))], "lot9", lots)["du_lot"] is False        # aucune ligne n'est au lot 9 seul
     assert pour_le_lot([_piece("\n".join(lignes[1:]))], "lot10", lots)["debut"] == "2027-05-17"
     deux = "Lots 1 et 2 : installation 5 jours 01/03/2027 05/03/2027\nLot 2 Façades 20 jours 08/03/2027 02/04/2027"
@@ -90,7 +90,7 @@ def test_une_ligne_que_deux_lots_partagent_est_aussi_la_sienne():
 def test_les_dates_du_lot_avec_la_ligne_qui_les_dit():
     lu = pour_le_lot([_piece(LOGICIEL)], "lot2", ["lot1", "lot2"])
     assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "numeros": None, "mois": None, "semaines": 6, "du_lot": True,
-                  "phases": [{"nom": "LOT 02 - SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "taches": [], "source": {
+                  "phases": [{"nom": "SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "taches": [], "source": {
         "document": "Planning.pdf", "page": None, "excerpt": "LOT 02 - SERRURERIE 30 jours Lun 10/05/27 Ven 18/06/27"}}
 
 
@@ -197,13 +197,13 @@ def _phases(texte, lot="lot1", lots=("all",)):
 def test_les_phases_du_lot_sont_les_taches_ecrites_sous_sa_ligne():
     """Vu sur un vrai dossier : l'enchaînement des phases, qui se chevauchent, vaut 20 points et se ressaisissait à la main."""
     assert _phases(LOGICIEL) == [("Phase 1 (base)", 1, 4), ("Enrobés", 8, 2)]
-    assert _phases(LOGICIEL, "lot2") == [("LOT 02 - SERRURERIE", 1, 6)]            # la réception, après ses dates, n'est pas à lui
+    assert _phases(LOGICIEL, "lot2") == [("SERRURERIE", 1, 6)]            # la réception, après ses dates, n'est pas à lui
 
 
 def test_un_lot_en_plusieurs_lignes_donne_chacune_et_une_semaine_commence_le_lundi():
     texte = ("Lot 1 préparation 04/03/27 12/03/27\nLots 1 et 2 constat 04/03/27 05/03/27\nPiquetage 04/03/27 05/03/27\n"
              "Lot 1 pose 08/03/27 26/03/27\nTerrassements 08/03/27 12/03/27\nRevêtements 15/03/27 26/03/27")
-    assert _phases(texte) == [("Lot 1 préparation", 1, 2), ("Terrassements", 2, 1), ("Revêtements", 3, 2)]
+    assert _phases(texte) == [("Préparation", 1, 2), ("Terrassements", 2, 1), ("Revêtements", 3, 2)]
 
 
 def test_le_planning_d_un_seul_lot_donne_toutes_ses_taches():

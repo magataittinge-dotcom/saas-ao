@@ -735,6 +735,7 @@ def test_un_total_qui_comprend_une_partie_des_options(controle):
     assert controle(_avec_options(4150))["warnings"] == []                   # la tranche optionnelle aussi
     faux = controle(_avec_options(3500))
     assert (len(faux["warnings"]), faux["total_ht"]) == (1, 3350) and faux["warnings"][0].startswith("Ligne 13 : le total affiché (3")
+    assert "(800" not in faux["warnings"][0]                                # plus que la base : il la comprend, ce n'est pas le total des seules options
 
 
 def test_un_ouvrage_supplementaire_n_est_pas_une_option(controle):
