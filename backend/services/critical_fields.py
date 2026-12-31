@@ -289,11 +289,12 @@ def _validite_des_offres(docs: List, jours) -> dict:
     return _field(f"{jours} jours")
 
 
-def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None) -> dict:
+def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None, lot: Optional[str] = None) -> dict:
     """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
     valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs ; `sans` : les
     périodes où il n'en organise aucune ; `heures` : celle de chaque jour, quand le règlement l'écrit ; `limites` : jusqu'à quand elle se demande,
-    s'annonce (sans délai : « sur inscription »), et se fait."""
+    s'annonce (sans délai : « sur inscription »), et se fait. `conseillee`, `compte` : ce que l'acheteur en a répondu à un candidat, pour ce lot,
+    quand aucune pièce n'écrit qu'elle est obligatoire."""
     from services import additifs, date_questions, visite
     dite = infos.get("visite_site") or {}
     details, visite_date = dite.get("details") or "", dite.get("date")
@@ -317,6 +318,9 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     else:
         statut = "facultative" if lue or details or visite_date or notee else "non_mentionnee"
     confirmee = additifs.source(infos, "visite_site.obligatoire")
+    reponse = visite.reponse_de_l_acheteur(docs, lot) if not (confirmee or lue and lue.net == visite.FERME) else None
+    if reponse:
+        statut = reponse.statut
     valeur = {"statut": statut, "date": visite_date}
     if visite_date and not deplacee:                      # un additif qui la déplace n'en laisse qu'un
         proposes = visite.proposes_au_reglement(docs, jour, jour_dit)
@@ -334,10 +338,12 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
             valeur["limites"] = limites
     if statut == "facultative" and notee:                 # personne n'y oblige, mais ne pas la faire coûte des points
         valeur["notee"] = True
+    if reponse and statut == "facultative":
+        valeur |= {cle: True for cle, dit in (("conseillee", reponse.conseillee), ("compte", reponse.compte)) if dit}
     if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent
         valeur["reglement"] = au_reglement.dit
     else:
-        source = deplacee or confirmee or source
+        source = deplacee or confirmee or reponse and reponse.source or source
     if source is None and statut == "facultative":        # « ce point sera traité lors de la visite du site » : la phrase d'où l'IA la tient
         source = _find_in_docs(docs, _VISITE_EVOQUEE, ("rc", "ccap", "cctp", TYPE_AE))[1]
     return {"value": valeur, "source": source}
@@ -386,7 +392,7 @@ def accorder_visite(infos: dict, docs: List) -> dict:
 
 
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
-                          docs: List) -> dict:
+                          docs: List, lot: Optional[str] = None) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
     from services import additifs, date_questions, forme_marche, insertion_sociale, penalites, prestations_supplementaires, remise, signature_offre, usage_ia, variantes_permises
     infos = infos_marche or {}
@@ -446,7 +452,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     return {
         "date_limite_remise": _field(remise_value, remise_source),
         "date_limite_questions": _field(questions_value, questions_source),
-        "visite_site": _visite(infos, docs, jour, criteres_jugement),
+        "visite_site": _visite(infos, docs, jour, criteres_jugement, lot),
         "criteres": _field(criteres_value, criteres_source),
         "penalites": _field(penalites_value, penalites_source),
         "delai_execution": _field(delai_value, delai_source),

@@ -287,6 +287,15 @@ test('Une visite que personne n’impose, mais que le règlement note, se dit no
   assert.deepEqual(visite(false), ['Facultative', 'Facultative'])
 })
 
+test('Ce que l’acheteur a répondu sur la visite se dit : recommandée, ou prise en compte dans l’analyse des offres', () => {
+  const dite = (dit: object) => construireCarteAO({ projet: { name: 'AO inventé' }, champs: { visite_site: { value: { statut: 'facultative' as const, date: null, ...dit }, source: null } } })
+    .find((f) => f.id === 'visite')?.valeur
+  assert.equal(dite({ conseillee: true, compte: true }), 'Recommandée, et prise en compte dans l’analyse des offres')
+  assert.equal(dite({ compte: true }), 'Facultative, mais prise en compte dans l’analyse des offres')
+  assert.equal(dite({ conseillee: true }), 'Recommandée par l’acheteur')
+  assert.equal(dite({ conseillee: true, notee: true }), 'Recommandée, et notée')
+})
+
 test('Les pénalités : relevées, un lien vers leur seul détail ; sans montant relevé, la phrase qui le dit', () => {
   const carte = (penalites: object) => ecran(
     <SynorixScoreCard project={{ id: 'p1', status: 'analyzed' } as Project} onOpenSource={() => {}} onYAller={() => {}} />,
