@@ -11,7 +11,7 @@ from services.structure_memoire import Chapitre
 
 _N = r"\d{1,2}(?:\.\d{1,2})?"
 _EN_GRAS = rf"\*{{0,2}}{_N}\*{{0,2}}"
-_NOM = r"(?:sous-)?(?:chapitre|partie|rubrique|section|point|paragraphe|titre)s?"
+_NOM = r"(?:sous-)?(?:chapitre|partie|rubrique|section|point|paragraphe|titre|tableau(?=\s+\d{1,2}\.\d))s?"
 # Le numéro d'un texte du dossier (« 2.1 du CCTP »), une mesure, un nombre plus long
 _PAS_UN_RENVOI = (r"(?!\s*(?:(?:du|des|de la|de l['’])\s*+(?!pr[ée]sent|m[ée]moire|offre)|(?:mm|cm|m|kg|t|kw|w|v|a|h|bars?|fois|%|€|m²|m³|mm²)(?!\w))"
                   r"|[\d.,/]*\d)")
