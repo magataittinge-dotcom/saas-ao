@@ -46,11 +46,13 @@ _CANDIDAT = re.compile(
 _ENTREE = re.compile(
     r"(?:(?:une?|des|les|la)\s)?(?:notes?|indications?|precisions?|informations?|renseignements?|explications?|elements?)\s"
     r"(?:\w+\s){0,2}?(?:concernant|indiquant|precisant|decrivant|presentant|detaillant|expliquant|relati(?:f|ve)s?\s(?:a|aux?)|sur|"
-    r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)")
+    r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)|(?:la\s)?completude\s(?:du\s|des\s|de\s(?:la\s|l')|d')")
 _PRECISE = r"\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris)\s"
 _DETAIL = re.compile(rf",{_PRECISE}")
 _COUPE = re.compile(rf"\s*[,(;]|{_PRECISE}|\sainsi\sque\s"
                     r"|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s"
+                    r"|\s(?:specifiquement\s)?(?:dedie|affecte)e?s?\s(?:au\s|a\s(?:la\s|l'|ce\s|cette\s))(?:chantier|marche|operation|projet)\b"
+                    r"|\s(?:afin\s(?:de|d')|pour\s(?:assurer|garantir|permettre))\b"
                     r"|\s(?:prevu|utilise|employe|necessaire)e?s?\s(?:pour|a)\s(?:l'|(?:les?|la)\s?)(?:realisation|execution|prestations?|travaux|chantier|\.$)")
 _INCISE = re.compile(r"\s(?:et|ou),")         # « … et, le cas échéant, … »
 # « la composition et la provenance des matériaux » : l'article du premier nom tombe, celui des suivants aussi.

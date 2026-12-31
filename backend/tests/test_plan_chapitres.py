@@ -140,6 +140,10 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
 @pytest.mark.parametrize("libelle, titre", [
     ("Les moyens humains", "Moyens humains"),
     ("L'organigramme du chantier", "Organigramme du chantier"),
+    ("Les moyens humains (compris organigramme et compétences) et matériels spécifiquement dédiés au chantier pour assurer le bon déroulement des…",
+     "Moyens humains (compris organigramme et compétences) et matériels"),
+    ("La complétude du plan d’action environnementale", "Plan d’action environnementale"),
+    ("Les moyens humains affectés au chantier", "Moyens humains affectés au chantier"),
     ("Des indications concernant la provenance des principales fournitures et, éventuellement, les coordonnées des fabricants",
      "Provenance des principales fournitures"),
     ("La documentation comprenant éventuellement des photos et description des fournitures que le fournisseur se propose de…",
