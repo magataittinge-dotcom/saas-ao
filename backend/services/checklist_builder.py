@@ -50,7 +50,7 @@ from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_ch
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
 from services.exigences_du_lot import du_lot
-from services.formulaires_acheteur import avec_les_formulaires, donne_sa_declaration, pages_en_annexe
+from services.formulaires_acheteur import DEBUT_LU, avec_ceux_qui_se_disent, avec_les_formulaires, donne_sa_declaration, pages_en_annexe
 from services.journaux import motif
 from services.lots_cites import en_tete
 from services.notes_remises import EXTRAIT
@@ -437,6 +437,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
     lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
+    lignes = avec_ceux_qui_se_disent(lignes, _avec_leur_debut(db, propres), lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lignes = _avec_les_annexes_du_reglement(db, project_id, lignes)
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
@@ -571,6 +572,13 @@ def _cahiers_de_l_acheteur(db: Session, project_id: str) -> list:
 def _pieces_du_type(db: Session, project_id: str, type_: str) -> list:
     return (pieces_recues(db, project_id).filter(ProjectDocument.type == type_).order_by(ProjectDocument.id)
             .options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots)).all())
+
+
+def _avec_leur_debut(db: Session, pieces: list) -> list[tuple]:
+    """Ces pièces et les premiers caractères de leur texte, en une requête."""
+    debuts = dict(db.query(ProjectDocument.id, func.substr(ProjectDocument.extracted_text, 1, DEBUT_LU))
+                  .filter(ProjectDocument.id.in_([p.id for p in pieces])).all()) if pieces else {}
+    return [(p, debuts.get(p.id)) for p in pieces]
 
 
 def suivre_le_dossier(db: Session, project_id: str, org_id: str) -> None:

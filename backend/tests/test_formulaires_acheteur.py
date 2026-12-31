@@ -10,7 +10,7 @@ from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 from services.checklist_builder import generate_checklist_from_db
 from services.checklist_typology import ChecklistLine, plan_checklist
-from services.formulaires_acheteur import avec_les_formulaires
+from services.formulaires_acheteur import avec_ceux_qui_se_disent, avec_les_formulaires
 from services.titre_de_piece import apres_lecture
 
 AO = "ao-formulaires"
@@ -74,6 +74,51 @@ def test_le_formulaire_d_un_autre_lot_ne_sert_pas():
     assert _trames([ligne], du_lot_2, lot="lot2", lots=["lot1", "lot2"]) == [("completer", "Engagement insertion.docx")]
 
 
+# ── Celui qui se dit à remplir ───────────────────────────────────────────────
+
+ANNEXE = "ECOLE_PRO_LOT 05_ANNEXE MATERIAUX.xlsx"
+TITRE = "LISTE DES PROPOSITIONS DU SOUMISSIONNAIRE (à remplir obligatoirement)"
+NOM = "Liste des propositions du soumissionnaire"
+
+
+@pytest.mark.parametrize("demande, rendue", [
+    ("Annexe matériaux du CCTP complétée (marques et types de produits)", True), ("Annexe « Matériaux »", True), ("L'annexe n° 2 des matériaux", True),
+    ("Annexe sécurité du CCTP complétée", False), ("Annexe complétée", False), ("Échantillons de matériaux", False),
+])
+def test_l_annexe_porte_le_nom_que_le_dossier_lui_donne(demande, rendue):
+    """Vu sur un vrai marché de façades : le cahier commun demandait « l'annexe matériaux », le fichier portait en plus le nom du projet."""
+    assert _trames([_ligne(demande)], _piece(ANNEXE, lots=["5"]), lot="lot5", lots=["lot5", "lot6"]) == [("completer", ANNEXE) if rendue else ("fournir", None)]
+
+
+def _dites(texte, nom=ANNEXE, lignes=(), lot="lot5", lots=("lot5", "lot6"), du_lot="5"):
+    ajoutees = avec_ceux_qui_se_disent(list(lignes), [(_piece(nom, lots=[du_lot]), texte)], lot_ouvert=lot, lots_du_rc=list(lots))[len(lignes):]
+    return [(l.group, l.label, l.trame_id, l.source_excerpt, l.source_document) for l in ajoutees]
+
+
+@pytest.mark.parametrize("titre, nom", [
+    (TITRE, NOM), ("PRO DCE\nLot 05\n" + TITRE, NOM), ("Fiche des matériaux : à compléter par l’entreprise", "Fiche des matériaux"),
+    ("Tableau des marques proposées - à renseigner impérativement", "Tableau des marques proposées"),
+])
+def test_un_formulaire_dont_le_titre_dit_a_remplir_a_sa_ligne(titre, nom):
+    (ligne,) = _dites(titre + "\n\nREMARQUES")
+    assert ligne == ("completer", nom, ANNEXE, titre.splitlines()[-1], ANNEXE)
+
+
+@pytest.mark.parametrize("texte", [
+    None, "", "Liste des matériaux", "Liste des matériaux (à remplir)", "(à remplir obligatoirement)", "Un\nDeux\nTrois\n" + TITRE,
+    "Fiche des matériaux, à remplir par l'entreprise titulaire", "Fiche de suivi du chantier, à compléter par l'entreprise après attribution",
+    "Fiche des matériaux, à compléter par le maître d'œuvre",
+])
+def test_un_doute_n_ajoute_rien(texte):
+    assert _dites(texte) == []
+
+
+def test_ni_deux_fois_ni_pour_un_autre_lot_ni_en_pdf():
+    prise = _ligne("Annexe matériaux", "completer", trame=ANNEXE)
+    assert _dites(TITRE, lignes=[prise]) == _dites(TITRE, du_lot="6") == _dites(TITRE, nom="Annexe matériaux.pdf") == _dites(TITRE, lot=None) == []
+    assert _dites(TITRE, lot=None, lots=("lot5",))[0][1] == NOM              # un marché sans autre lot, ouvert en entier
+
+
 # ── Le même nom, et son sigle ────────────────────────────────────────────────
 
 def _demandes(*noms):
@@ -88,6 +133,18 @@ def _demandes(*noms):
 ])
 def test_un_sigle_et_son_nom_sont_une_piece(noms, attendus):
     assert sorted(l.label for l in plan_checklist(_demandes(*noms)).lines) == sorted(attendus or noms)
+
+
+FDES = "Fiches FDES des produits proposés"
+
+
+@pytest.mark.parametrize("noms, attendus", [
+    ([FDES + " (individuelles, collectives ou DED)", FDES], 1), ([FDES, FDES + " (individuelles, collectives ou DED)"], 1),
+    (["Note de calcul (structure)", "Note de calcul"], 2), (["Note de calcul (structure et charpente)", "Note acoustique"], 2),
+])
+def test_une_piece_precisee_entre_parentheses_est_la_meme(noms, attendus):
+    lignes = plan_checklist(_demandes(*noms)).lines
+    assert len(lignes) == attendus and (attendus > 1 or lignes[0].label == FDES + " (individuelles, collectives ou DED)")
 
 
 def test_la_piece_du_lot_rejoint_celle_de_la_consultation():
@@ -216,3 +273,12 @@ def test_reconnu_comme_un_cadre_le_formulaire_est_ecrit_avec_le_memoire(client, 
     lignes = _liste(client)
     assert (lignes[PAE]["document_group"], lignes[PAE]["status"]) == ("synorix", "non_applicable")
     assert lignes[INSERTION]["document_group"] == "completer"
+
+
+def test_un_formulaire_que_rien_ne_demande_a_sa_ligne_a_remplir(client, ao, test_org):
+    ao.add(ProjectDocument(id="mat", project_id=AO, type="autre", file_name="PRO_ANNEXE MATERIAUX.xlsx", file_url="/uploads/m.xlsx", related_lots=["all"],
+                           extracted_text=TITRE + "\nREMARQUES RELATIVES AUX PRODUITS"))
+    ao.commit()
+    generate_checklist_from_db(ao, AO, test_org.id)
+    ligne = _liste(client)[NOM]
+    assert (ligne["document_group"], ligne["template_project_doc_id"], ligne["source_in_rc"], ligne["avec_l_offre"]) == ("completer", "mat", TITRE, True)

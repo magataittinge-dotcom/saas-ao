@@ -22,7 +22,7 @@ from models.project import TYPE_AE, TYPE_CADRE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX
 from models.compliance_item import ComplianceItem, STATUT_CONFIRMEE
 from services.chrono import chronometre, lot_du_projet
 from services.docx_exporter import compter_passages_a_completer, titre_du_marche
-from services.pieces_par_lot import TRAMES, VISITE
+from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE
 from services.raison_sociale import nom_entreprise_effectif
 from schemas.compliance import ChecklistItemResponse
 from schemas.export import ExportSummary, ExportDetail, ComplianceExportItem, MemoireExportInfo, PieceZipExport, ProjectDocumentExportItem
@@ -478,7 +478,11 @@ class PlanZip:
 
     def avec_l_offre(self, ligne) -> bool:
         type_ = ligne.document_type_required
-        return type_ in _TYPES_DE_L_OFFRE or (type_ not in _TYPES_DE_LA_CANDIDATURE and ligne.source_exigence_id in self.demandees_avec_l_offre)
+        if type_ in _TYPES_DE_L_OFFRE or type_ in _TYPES_DE_LA_CANDIDATURE:
+            return type_ in _TYPES_DE_L_OFFRE
+        if type_ == PROPRE_AU_MARCHE and ligne.template_project_doc_id and not ligne.source_exigence_id:
+            return True                         # le formulaire se demande lui-même, à qui propose (`formulaires_acheteur.avec_ceux_qui_se_disent`)
+        return ligne.source_exigence_id in self.demandees_avec_l_offre
 
 
 class Dossier(NamedTuple):

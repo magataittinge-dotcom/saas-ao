@@ -429,6 +429,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     for r in per_lot:
         _ingest(r, _scope(r))
     _reunir_les_sigles(plan)
+    _reunir_les_precisions(plan)
     _reunir_les_articles(plan)
     _reunir_les_assurances(plan)
     _laisser_au_memoire(plan, rows)
@@ -538,6 +539,21 @@ def _reunir_les_sigles(plan: ChecklistPlan) -> None:
         deja = vues.get((None, nom_commun)) or vues.setdefault((ligne.scope, nom_commun), ligne)
         if deja is not ligne and (sigle or nom in noms.values()):
             _absorber(deja, ligne)
+            plan.lines.remove(ligne)
+
+
+_PRECISION = re.compile(r"\s*\(([^()]*(?:,|\b(?:ou|et)\b)[^()]*)\)\s*$")
+
+
+def _reunir_les_precisions(plan: ChecklistPlan) -> None:
+    """« Fiches FDES des produits (individuelles, collectives ou DED) » au cahier commun, « Fiches FDES des produits » à celui du lot : les mêmes.
+    Une parenthèse d'un seul mot, « Note de calcul (structure) », peut en désigner une autre : elle garde sa ligne."""
+    propres = [ligne for ligne in plan.lines if ligne.canonical_type == "autre" and ligne.quand]
+    precises = {_sans_accord(_nom_seul(l.label[:dite.start()])): l for l in reversed(propres) if (dite := _PRECISION.search(l.label))}
+    for ligne in propres:
+        precise = precises.get(_sans_accord(_nom_seul(ligne.label)))
+        if precise and precise is not ligne and precise.scope in (None, ligne.scope) and precise.quand == ligne.quand and precise.si == ligne.si:
+            _absorber(precise, ligne)
             plan.lines.remove(ligne)
 
 
