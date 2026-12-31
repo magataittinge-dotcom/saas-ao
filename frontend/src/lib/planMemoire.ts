@@ -67,8 +67,9 @@ export interface VuePlan extends Limites {
   /** Les chapitres, dans l'ordre du plan ; vide au plan habituel. `demande` : ce que l'acheteur y demande, null pour un chapitre ajouté. */
   chapitres: { id: string; titre: string; demande: DemandePlan | null }[]
   /** Le plan que l'acheteur donne ; null s'il n'en donne pas. `origine` : `dossier`, il le demande (cadre joint, liste du règlement) ;
-   *  `criteres`, ce sont les sous-critères qu'il note, un ordre conseillé. `suivi` : le plan montré en a tous les chapitres. */
-  plan_acheteur: { origine: 'dossier' | 'criteres'; source: SourcePlan; chapitres: number; suivi: boolean } | null
+   *  `criteres`, ce sont les sous-critères qu'il note, un ordre conseillé. `suivi` : le plan montré en a tous les chapitres.
+   *  `sanction` : la phrase du règlement qui pénalise un mémoire écrit autrement. */
+  plan_acheteur: { origine: 'dossier' | 'criteres'; source: SourcePlan; chapitres: number; suivi: boolean; sanction?: string | null } | null
   /** `partie`, `chapitre` : où ajouter une partie pour ce sous-critère (le plus proche par thème). */
   a_couvrir: { critere: string; nom: string; poids: number | null; partie?: PartieId; chapitre?: string | null }[]
   resume: {

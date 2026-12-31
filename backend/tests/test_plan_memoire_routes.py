@@ -157,6 +157,15 @@ def test_le_cadre_de_l_acheteur_donne_les_chapitres(client, db_session, test_org
     assert v.json()["valide"] and v.json()["version"] == 1
 
 
+def test_ce_que_coute_un_memoire_ecrit_autrement_se_dit_avec_le_plan(client, db_session, test_org):
+    phrase = "En cas de non-respect de cette trame dans le mémoire technique, l'entreprise sera pénalisée de 2 points."
+    _projet(db_session, test_org.id)
+    _piece(db_session, "cadre_reponse", "Cadre mémoire.docx", CADRE)
+    assert client.get(URL).json()["plan_acheteur"]["sanction"] is None
+    _piece(db_session, "rc", "RC.pdf", f"8.2 - Jugement des offres\n{phrase}\n")
+    assert client.get(URL).json()["plan_acheteur"]["sanction"] == phrase
+
+
 def test_un_chapitre_se_renomme_et_un_autre_s_ajoute(client, db_session, test_org):
     _projet(db_session, test_org.id)
     _piece(db_session, "cadre_reponse", "Cadre.docx", CADRE)
