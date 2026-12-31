@@ -7,7 +7,7 @@ liste est cherchée parmi les fichiers déposés, à son type, à son nom, puis 
 Dans le doute, rien : une pièce prise pour une autre ne se signale pas, une annexe sans nom non plus, ni ce que l'acheteur remettra plus
 tard (« sous réserve », « à l'attributaire »). Module pur : ni base, ni fichier, ni modèle."""
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from itertools import islice
 from typing import NamedTuple, Optional
 
@@ -25,6 +25,7 @@ class Piece(NamedTuple):
     annonce: str                # en tête d'un élément de la liste
     types: tuple[str, ...]      # les types de fichier qui la portent
     trace: str                  # dans le nom d'un fichier, ou en tête de l'une de ses pages
+    en_page: str = ""           # en tête d'une page, quand ses mots y ont d'autres emplois (« dans le cadre de »)
 
 
 _PIECES = {
@@ -37,7 +38,7 @@ _PIECES = {
                   r"(?:cadre d[eu] ?)?(?:la )?decomposition d[ue]s? prix|c?dpgf|bordereau d(?:es?|u) prix|bpu|detail (?:quantitatif|estimatif)|dqe",
                   (TYPE_DPGF, *TYPES_GRILLES_DE_PRIX), r"decomposition|c?dpgf|bordereau|bpu|detail (?:quantitatif|estimatif)|dqe|quantitatif|metres?"),
     "cadre": Piece("le cadre de mémoire technique", r"cadre (?:d[eu] )?(?:reponse|memoire)|(?:trame|modele) d[eu] memoire", (TYPE_CADRE,),
-                   r"cadre|trame|memoire"),
+                   r"cadre|trame|memoire", r"(?:cadre|trame|modele) (?:d \w+ |d\w+ )?(?:reponse|memoire)|memoire (?:technique|justificatif|methodologique)"),
     "planning": Piece("le planning prévisionnel", r"planning|calendrier", ("planning",), r"planning|calendrier|phasage"),
     "plans": Piece("les plans", r"(?:dossier d[eu] )?plans?\b(?! (?:general|particulier|de prevention|de retrait|d'assurance|de recolement))", ("plan",),
                    r"plans?|profils?|coupes?|facades?"),
@@ -56,6 +57,7 @@ _PIECES = {
 _DEVANT = rf"[\s{CLASSE_PUCES}]*(?:(?:piece|document|annexe)? ?(?:n ?° ?)?\d{{1,2}}(?:\.\d{{1,2}}){{0,2}} ?[.):–-]?\s+|[a-z][.)]\s+)?(?:(?:le|la|les|un|une|des) |l')?(?:present\w? )?"
 _ANNONCES = {code: re.compile(rf"{_DEVANT}(?:{piece.annonce})") for code, piece in _PIECES.items()}
 _TRACES = {code: re.compile(rf" (?:{piece.trace}) ") for code, piece in _PIECES.items()}
+_EN_PAGE = {code: re.compile(rf" (?:{piece.en_page or piece.trace}) ") for code, piece in _PIECES.items()}
 
 # Ce qui ouvre la liste : son titre, ou la phrase qui l'annonce
 _DOSSIER = r"(?:dossier\s+(?:de\s+)?(?:la\s+)?(?:presente\s+)?consultation(?:\s+des\s+(?:entreprises|operateurs\s+economiques))?|d\.?c\.?e\.?)"
@@ -128,7 +130,7 @@ def _porte(piece, codes: set[str], liste: int) -> set[str]:
             lignes = fond(tete).split("\n") if piece.type in _CLAUSES else ()
             mots = "" if lignes else en_mots(tete)
             trouvees |= {code for code in codes - trouvees
-                         if (any(_ANNONCES[code].match(ligne) for ligne in lignes) if lignes else _TRACES[code].search(mots))}
+                         if (any(_ANNONCES[code].match(ligne) for ligne in lignes) if lignes else _EN_PAGE[code].search(mots))}
         debut = fin
     return trouvees
 
@@ -155,6 +157,14 @@ def absentes(pieces: Collection) -> Optional[Absentes]:
         trouvees = [Annonce(code, _PIECES[code].nom, extrait) for code, extrait in annoncees.items() if code in a_chercher]
         return Absentes(reglement.file_name, page_du_rang(reglement.file_name, reglement.extracted_text, debut), trouvees) if trouvees else None
     return None
+
+
+_LES_DEMANDE = re.compile(r" (?:transm\w+|communiqu\w+|fourni\w*|joindre|mettre a disposition|mise a disposition|telecharg\w+|publier|publies?) ")
+
+
+def deja_demandees(a: Absentes, questions: Iterable[str]) -> bool:
+    """Une question de l'analyse demande déjà toutes ces pièces à l'acheteur ; « préciser le phasage » n'en demande aucune."""
+    return any(_LES_DEMANDE.search(mots) and all(_TRACES[p.code].search(mots) for p in a.pieces) for mots in map(en_mots, questions))
 
 
 _FEMININES = {"sol"}

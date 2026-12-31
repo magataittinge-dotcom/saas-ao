@@ -168,6 +168,7 @@ export default function PointsAEclaircir({ project, onOpenSource }: { project: P
     onSuccess: () => {
       setErreur(null)
       void queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
+      void queryClient.invalidateQueries({ queryKey: ['pieces-annoncees', project.id] })       // l'une d'elles les demande peut-être déjà
     },
     onError: async (err) => setErreur(await messageErreur(err, MESSAGE_PREPARATION)),
   })
