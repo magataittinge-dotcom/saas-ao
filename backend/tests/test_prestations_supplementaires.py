@@ -85,6 +85,32 @@ def test_ce_que_le_reglement_n_impose_pas_ne_se_dit_pas(texte):
     assert pse.du_dossier([_piece(texte)]) == (None, None)
 
 
+AU_CAHIER = "Les candidats doivent impérativement répondre à l'ensemble des prestations supplémentaires éventuelles (PSE) définies dans les C.C.T.P du lot."
+
+
+def test_celles_que_le_reglement_laisse_au_cahier_du_lot_s_y_lisent():
+    """« Votre offre doit les chiffrer », sans dire laquelle : « Option n°1 : Luminaires 600x600 » était au bas du cahier et du tableau de prix."""
+    def dites(*cahiers, reglement=AU_CAHIER):
+        champ, source = pse.du_dossier([_piece(reglement), *cahiers])
+        assert source["document"] == "RC.pdf"
+        return [(p["code"], p["nom"], p["lot"]) for p in champ["prestations"]]
+
+    def cahier(texte, *lots, type_="cctp"):
+        return SimpleNamespace(**{**vars(_piece(texte, type_, f"{type_}.pdf")), "related_lots": list(lots)})
+
+    cctp = ("5 Descriptif des options ........ 20\n5.1 Option n°1 : Luminaires 60x60 ........ 20\n3.2 Luminaires\nVoir l'option n° 1 : dalles.\n"
+            "5.1 Option n°1 : Luminaires 60x60\n\nEn option n° 1, il sera prévu le remplacement.\nPSE 2 – Détection de\nprésence dans les circulations\n")
+    prix = cahier("OPTION N°1 : LUMINAIRES\nOPTION N°3 : BORNE\n", "10", type_="dpgf")
+    lues = [("Option 1", "Luminaires 60x60", "lot10"), ("PSE 2", "Détection de présence dans les circulations", "lot10")]
+    assert dites(cahier(cctp, "10")) == lues and dites(cahier(cctp, "10"), prix) == lues            # le tableau de prix redit les mêmes
+    assert dites(prix) == [("Option 1", "LUMINAIRES", "lot10"), ("Option 3", "BORNE", "lot10")]
+    assert dites(cahier(cctp, "all"))[0][2] is None and dites(cahier(cctp, "1", "2"))[0][2] is None
+    assert dites(cahier("Option retenue : peinture mate.\n", "10")) == []
+    sans_points = "PSE n° 01 : Remplacement du sas 10\n3 DESCRIPTION DES OUVRAGES 10\n3.1 PRÉPARATION 10\nPSE n° 01 : Remplacement du sas\n3 DESCRIPTION DES OUVRAGES\n"
+    assert dites(cahier(sans_points, "3")) == [("PSE 1", "Remplacement du sas", "lot3")]
+    assert ("Option 1", "Luminaires 60x60", "lot10") not in dites(cahier(cctp, "10"), reglement=PAR_LOT)      # le règlement les nomme lui-même
+
+
 def test_seul_le_reglement_compte_et_le_sommaire_n_est_pas_une_regle():
     assert pse.du_dossier([_piece(PAR_LOT, type_="cctp"), _piece(None), _piece("")]) == (None, None)
     assert pse.du_dossier([_piece("SOMMAIRE\n1-7. Prestations supplémentaires obligatoires pour le candidat ........ 4\n")]) == (None, None)
@@ -128,7 +154,9 @@ def test_l_ecran_recoit_celles_du_lot_ouvert(client, db_session, test_user, test
     ("Les modalités d'exécution des prestations supplémentaires et leurs incidences sur les délais sont précisées dans le mémoire technique.", True),
     ("Le mémoire technique ne présente pas les PSE.", False),
     ("Pièces de l'offre :\n- la DPGF détaillée, PSE comprises ;\n- le mémoire technique ;\n- le calendrier détaillé.", False),
-    ("Le prix est jugé avec les PSE. La valeur technique est jugée sur le mémoire détaillé.", False)])
+    ("Le prix est jugé avec les PSE. La valeur technique est jugée sur le mémoire détaillé.", False),
+    ("- Ajouter un chapitre spécifique à chaque PSE dans le mémoire technique dans lequel le candidat détaillera les fiches techniques.", True),
+    ("Le mémoire technique comprendra un chapitre propre à chacune des PSE.", True)])
 def test_le_reglement_demande_d_en_parler_dans_le_memoire(texte, dite):
     assert bool(pse.dites_au_memoire(texte)) is dite
 

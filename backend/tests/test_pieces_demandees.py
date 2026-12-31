@@ -270,6 +270,21 @@ def test_la_copie_d_un_certificat_est_ce_certificat():
     assert [l[1] for l in lignes] == ["Certificat Qualibat 2112, Carte professionnelle"]
 
 
+@pytest.mark.parametrize("nom, attendu", [
+    ("Acte d'engagement distinct de la PSE", "Acte d'engagement distinct pour les prestations supplémentaires (PSE)"),
+    ("Acte d'engagement distinct pour les prestations supplémentaires éventuelles (PSE)", "Acte d'engagement distinct pour les prestations supplémentaires (PSE)"),
+    ("Acte d’engagement pour chaque PSE", "Acte d'engagement distinct pour les prestations supplémentaires (PSE)"),
+    ("Acte d'engagement distinct de l'offre variante", "Acte d'engagement distinct pour la variante"),
+    ("Acte d'engagement et annexes, un par lot", None), ("Acte d'engagement (offre de base, PSE et variantes)", None), ("Acte d'engagement ATTRI1", None)])
+def test_un_acte_d_engagement_a_part_a_sa_ligne(nom, attendu):
+    """Un règlement en veut un second pour chaque prestation supplémentaire, « distinct de l'offre de base » : la ligne de l'acte d'engagement le cachait."""
+    a_part = _demande("à part", _piece("acte_engagement", nom, si="autre"), extrait="L'acte d'engagement (document distinct de l'offre de base)")
+    lignes = plan_checklist([_demande("AE", _piece("acte_engagement", "Acte d'engagement")), a_part, a_part]).lines
+    assert [(l.group, l.canonical_type, l.label, l.si) for l in lignes] == [
+        ("completer", "acte_engagement", "Acte d'engagement (AE)", None), *([("fournir", "autre", attendu, "autre")] if attendu else [])]
+    assert [l.canonical_type for l in plan_checklist([a_part]).lines] == ["acte_engagement"]        # le seul que le dossier demande : c'est lui
+
+
 def test_un_renseignement_s_ecrit_dans_le_formulaire():
     """Le numéro SIREN, demandé « dans le dossier de candidature » : une ligne du DC1, aucun fichier ne se joint."""
     siren = _demande("Le SIREN", _piece("autre", "Numéro unique d'identification (SIREN de l'entreprise)"))

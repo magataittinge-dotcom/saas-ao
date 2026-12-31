@@ -40,8 +40,13 @@ _APRES_LE_NOM = re.compile(r"\s+[-–—(]?\s*(?:lot\s*(?:n\s?[°o]\s?)?\d|voir\
 # « Le mémoire technique précise également les dispositions relatives aux PSE », « les modalités d'exécution des PSE sont précisées dans le mémoire »
 _DIT = r"\b(?:precise|decri[tr]|detaille|presente|indique|expose|developpe|traite|comporte|comprend)\w*\b"
 _PSE = r"(?:\bprestations?\s+supplementaires?\b|\bp\.?s\.?e\b)"
-_DITES_AU_MEMOIRE = re.compile(rf"\bmemoire\b[^;:•,]{{0,80}}?{_DIT}[^;:•]{{0,160}}?{_PSE}|{_PSE}[^;:•]{{0,200}}?{_DIT}[^;:•]{{0,60}}?\bmemoire\b")
+# « Ajouter un chapitre spécifique à chaque PSE dans le mémoire technique »
+_DITES_AU_MEMOIRE = re.compile(rf"\bchapitre\b[^;:•]{{0,60}}?{_PSE}[^;:•]{{0,60}}?\bmemoire\b|\bmemoire\b[^;:•]{{0,80}}?\bchapitre\b[^;:•]{{0,60}}?{_PSE}|\bmemoire\b[^;:•,]{{0,80}}?{_DIT}[^;:•]{{0,160}}?{_PSE}|{_PSE}[^;:•]{{0,200}}?{_DIT}[^;:•]{{0,60}}?\bmemoire\b")
 _PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
+# « Option n°1 : Luminaires 600x600 », « 5.2 PSE 2 – Portail » : le titre qu'en donne le cahier du lot, quand le règlement y renvoie.
+_AU_CAHIER = re.compile(r"^[^\w\n]{0,4}(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*[-–—]?\s*)?(?P<mot>options?|p\.?s\.?e\.?|prestations?\s+supplementaires?(?:\s+eventuelles?)?)\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*(?=[^\W\d_])", re.M)
+_SA_PAGE = re.compile(r"\D\s\d{1,3}\s*$")             # un sommaire sans points de suite : ce titre et le suivant finissent par leur page
+_CAHIERS = ("cctp", "dpgf")
 _SECTION = 6000
 _A_COTE = 100
 _NOM = 110
@@ -56,6 +61,7 @@ def variantes_exigees(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]
 
 def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional[dict], Optional[dict]]:
     """({"prestations": [{code, nom, lot}], "ecartee": bool}, où le règlement les impose) ; (None, None) s'il n'en impose aucune."""
+    pieces = list(pieces)
     for piece in pieces:
         texte = getattr(piece, "extracted_text", None)
         if (getattr(piece, "type", "") or "") not in types_portant("rc") or not texte:
@@ -71,7 +77,7 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
                 continue
             titre = _TITRE.search(t.plie, m.end(), m.end() + _SECTION)
             debut, fin = t.plie.rfind("\n", 0, m.start()) + 1, titre.start() if titre else m.end() + _SECTION
-            lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin)
+            lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin) or _des_cahiers(pieces)
             return ({"prestations": lues, "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
                     {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase, citees)})
     return None, None
@@ -134,6 +140,27 @@ def _prestations(t: Texte, debut: int, fin: int) -> list[dict]:
         if cle not in trouvees and len(trouvees) < _TROP:
             nom = _nom(ligne.brut[code.end():], [suivante.brut.strip() for suivante in lignes[i + 1:i + 3]])
             trouvees[cle] = {"code": f"PSE {ecrit}", "nom": nom, "lot": f"lot{cle[1]}" if numero else None}
+    return list(trouvees.values())
+
+
+def _des_cahiers(pieces: list) -> list[dict]:
+    """« L'ensemble des PSE définies dans le CCTP du lot » : celles que son cahier, sinon son tableau de prix, nomme et numérote en titre."""
+    trouvees: dict[tuple, dict] = {}
+    for type_ in _CAHIERS:
+        for piece in pieces:
+            texte = getattr(piece, "extracted_text", None)
+            if trouvees and type_ != _CAHIERS[0] or not texte or (getattr(piece, "type", "") or "") not in types_portant(type_):
+                continue
+            siens = [str(lot) for lot in getattr(piece, "related_lots", None) or []]
+            lot = f"lot{siens[0]}" if len(siens) == 1 and siens[0][:1].isdigit() else None
+            t = Texte(texte)
+            for titre in islice(_AU_CAHIER.finditer(t.plie), _REGARDEES):
+                ligne, *dessous = t.lignes(t.brut.rfind("\n", 0, titre.start("mot")) + 1, 3)
+                cle = (int(titre["n"]), lot)
+                if cle in trouvees or len(trouvees) >= _TROP or ligne_de_sommaire(ligne) or all(_SA_PAGE.search(l.plie) for l in (ligne, *dessous[:1])):
+                    continue
+                if nom := _nom(t.brut[titre.end():ligne.fin], [suivante.brut.strip() for suivante in dessous], libre=True):
+                    trouvees[cle] = {"code": f"{'Option' if titre['mot'].startswith('o') else 'PSE'} {cle[0]}", "nom": nom, "lot": lot}
     return list(trouvees.values())
 
 

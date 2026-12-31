@@ -383,6 +383,21 @@ class ChecklistPlan:
                 f"réconciliation mappé({mapped})+exclu({len(self.excluded)})")
 
 
+# « L'acte d'engagement (document distinct de l'offre de base) » pour chaque prestation supplémentaire, chaque variante : un second fichier, que
+# la ligne de l'acte d'engagement cachait.
+_ACTE_A_PART = re.compile(r"actes? d.engagement(?: (?:distincts?|separes?|specifiques?|propres?|pour|de|d|des|du|a|au|aux|chaque|la|les|l|l.offre|offre|une?))*[ '’]+"
+                          r"(?:(pse|prestations? supplementaires?(?: eventuelles?)?)|variantes?)(?: \(?pse\)?)?(?: n ?.? ?\d{1,2})?")
+
+
+def _acte_a_part(exigence) -> Optional[str]:
+    """Le nom de l'acte d'engagement que le règlement veut à côté de celui de l'offre de base ; None pour ce dernier."""
+    piece = getattr(exigence, "piece", None)
+    if not isinstance(piece, dict) or demandees.CODES.get(piece.get("type")) != "acte_engagement":
+        return None
+    nomme = _ACTE_A_PART.fullmatch(_norm(piece.get("nom")))
+    return nomme and f"Acte d'engagement distinct pour {'les prestations supplémentaires (PSE)' if nomme[1] else 'la variante'}"
+
+
 def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPlan:
     """Classe puis consolide une liste d'exigences (ComplianceItem) en lignes de
     checklist. Consolidation par (scope, type de pièce) ; non-pièces exclues.
@@ -405,6 +420,9 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     per_lot = [r for r in rows if _scope(r) is not None]
     promises = {_passage(r) for r in rows if _SELON_LE_REGLEMENT.search(_norm(getattr(r, "source_excerpt", None)))}
 
+    actes = [r for r in rows if isinstance(p := getattr(r, "piece", None), dict) and demandees.CODES.get(p.get("type")) == "acte_engagement"]
+    de_base = any(not _acte_a_part(r) for r in actes)
+
     plan = ChecklistPlan()
     lignes: dict[tuple, ChecklistLine] = {}
 
@@ -413,6 +431,8 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
         if lue.excluded:
             plan.excluded.append(ExcludedItem(text=getattr(r, "exigence_text", "") or "", reason=lue.exclude_reason))
             return
+        if de_base and (a_part := _acte_a_part(r)):
+            lue = replace(lue, group="fournir", canonical_type="autre", label=a_part)
         if lue.quand == demandees.DEPOT and getattr(r, "category", None) == "candidature" and _passage(r) in promises:
             lue = replace(lue, quand=demandees.ATTRIBUTION)       # le règlement, s'il la demande au dépôt, garde le dernier mot (`_absorber`)
         excerpt = getattr(r, "source_excerpt", None)
