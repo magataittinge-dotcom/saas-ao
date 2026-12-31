@@ -250,6 +250,19 @@ def test_un_tableau_donne_aussi_a_part_garde_sa_ligne():
         ("lot1", "dpgf", "x"), ("lot2", "dpgf", None), ("lot1", "bpu", "b"), ("lot2", "bpu", None), ("lot2", "dqe", None)]     # le lot 2 n'a rien reçu
 
 
+@pytest.mark.parametrize("a_part, types", [
+    ("Voirie-LOT 1-DQE.pdf", ["bpu"]),                  # l'impression du classeur : un seul fichier à rendre
+    ("Voirie-LOT 1-DQE.xls", ["bpu", "dqe"]), ("Voirie-LOT 1-DQE bâtiment B.pdf", ["bpu", "dqe"]), ("Voirie-LOT 1-DQE.docx", ["bpu", "dqe"])])
+def test_le_pdf_d_un_tableau_du_classeur_n_est_pas_un_second_tableau(a_part, types):
+    remises = {"bpu": [SimpleNamespace(id="x", file_name="Voirie-LOT 1-BPU DQE.xls", related_lots=["1"]),
+                       SimpleNamespace(id="i", file_name="Voirie-LOT 1-BPU.pdf", related_lots=["1"])],
+               "dqe": [SimpleNamespace(id="d", file_name=a_part, related_lots=["1"])]}
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre le {t}", None) for t in ("bpu", "dqe")]
+    lignes = decliner(lues, remises, lots=["lot1"], lot_ouvert="lot1", lots_du_rc=["lot1", "lot2"])
+    assert [l.canonical_type for l in lignes] == types and lignes[0].trame_id == "x"
+    assert lignes[0].label == "Bordereau des prix unitaires (BPU) et détail quantitatif estimatif (DQE)"
+
+
 def test_dans_le_dossier_entier_la_ligne_reste_tant_qu_un_lot_n_a_pas_son_fichier():
     remise = SimpleNamespace(id="x", file_name=TROIS[0], related_lots=["1"])
     lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre le {t}", None) for t in ("dpgf", "bpu", "dqe")]

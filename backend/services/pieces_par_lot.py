@@ -58,7 +58,7 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
     rendues, sous_un_autre_nom = _le_meme_detail(rendues, lots_du_rc)
     nommes = {t.id: [n for n in _tableaux_nommes(t) if n not in _DETAILS or t.id not in sous_un_autre_nom]
               for type_ in _TABLEAUX for t in trames.get(type_, [])}
-    return _un_fichier_plusieurs_tableaux(rendues, nommes, lots_du_rc)
+    return _un_fichier_plusieurs_tableaux(rendues, nommes, _imprimes([t for type_ in _TABLEAUX for t in trames.get(type_, [])], nommes), lots_du_rc)
 
 
 def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, *, lots: Iterable[str], lot_ouvert: str | None,
@@ -168,12 +168,19 @@ def _tableaux_nommes(trame) -> list[str]:
     return [t for t in _TABLEAUX if t in _mots(trame)]
 
 
-def _un_fichier_plusieurs_tableaux(lignes: list[ChecklistLine], nommes: dict[str, list[str]], lots_du_rc: list[str]) -> list[ChecklistLine]:
+def _imprimes(tableaux: list, nommes: dict[str, list[str]]) -> set[str]:
+    """Les PDF qui ne font qu'imprimer un tableau du classeur : « LOT 1-DQE.pdf », à côté de « LOT 1-BPU DQE.xls »."""
+    classeurs = [_mots(t) for t in tableaux if _format(t) == 0 and len(nommes[t.id]) > 1]
+    return {t.id for t in tableaux if _format(t) == 2 and any(_mots(t) < mots for mots in classeurs)}
+
+
+def _un_fichier_plusieurs_tableaux(lignes: list[ChecklistLine], nommes: dict[str, list[str]], imprimes: set[str],
+                                   lots_du_rc: list[str]) -> list[ChecklistLine]:
     """La DPGF, le BPU et le DQE dans un même fichier : une seule ligne, qui les nomme, et un seul fichier à rendre. Un tableau que
-    l'acheteur donne aussi à part garde la sienne. Dans le dossier entier, celle d'un tableau reste tant qu'un lot n'a pas son fichier."""
+    l'acheteur donne aussi à part garde la sienne, sauf s'il n'en est que l'impression. Dans le dossier entier, celle d'un tableau reste tant qu'un lot n'a pas son fichier."""
     portes = {(l.scope, tableau) for l in lignes for tableau in nommes.get(l.trame_id, ()) if tableau != l.canonical_type}
     portes |= {(None, t) for t in _TABLEAUX if lots_du_rc and all((lot, t) in portes for lot in lots_du_rc)}
-    ailleurs = [l for l in lignes if l.trame_id is None and (l.scope, l.canonical_type) in portes]
+    ailleurs = [l for l in lignes if (l.trame_id is None or l.trame_id in imprimes) and (l.scope, l.canonical_type) in portes]
     rendues = []
     for ligne in lignes:
         autres = [t for t in nommes.get(ligne.trame_id, ()) if t != ligne.canonical_type]
