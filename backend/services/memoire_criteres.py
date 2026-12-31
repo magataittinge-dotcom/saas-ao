@@ -133,8 +133,12 @@ _ECRITE = 10                   # mots (utiles) d'une partie qui répond : « Bon
 _TITRES = {f"{partie}.{cle}": titre for partie, sections in MODELE.items() for cle, titre in sections}
 
 
+# « CV avec références chiffrées », « objectifs chiffrés » : des nombres, pas un prix.
+_CHIFFRES_SANS_PRIX = re.compile(r"\b(?:references?|experiences?|exemples?|objectifs?|engagements?|donnees?|resultats?|indicateurs?|bilans?) (?:\w+ )?chiffree?s?\b")
+
+
 def _est_prix(nom: str) -> bool:
-    n = _sans_accents(nom)
+    n = _CHIFFRES_SANS_PRIX.sub("", _sans_accents(nom))
     return any(m in n for m in _PRIX)
 
 

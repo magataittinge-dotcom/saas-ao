@@ -27,9 +27,12 @@ export interface RattachementCriteres {
 const PRIX = ['prix', 'cout', 'tarif', 'financ', 'chiffr', 'montant', 'budget', 'redevance',
   'valeur economique', 'critere economique', 'aspect economique', 'offre economique']
 
+/** « CV avec références chiffrées » : des nombres, pas un prix (`_CHIFFRES_SANS_PRIX`, même test). */
+const CHIFFRES_SANS_PRIX = /\b(?:references?|experiences?|exemples?|objectifs?|engagements?|donnees?|resultats?|indicateurs?|bilans?) (?:\w+ )?chiffree?s?\b/g
+
 /** La part de la note que le mémoire peut capter : le poids des critères qui ne se notent pas sur le prix. */
 export function poidsHorsPrix(criteres: { nom: string; poids?: number | null }[]): number {
-  const surLePrix = (nom: string) => PRIX.some((mot) => plier(nom).includes(mot))
+  const surLePrix = (nom: string) => PRIX.some((mot) => plier(nom).replace(CHIFFRES_SANS_PRIX, '').includes(mot))
   return Math.round(criteres.reduce((somme, c) => somme + (surLePrix(c.nom) ? 0 : c.poids ?? 0), 0))
 }
 

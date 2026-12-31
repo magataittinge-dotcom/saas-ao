@@ -511,7 +511,8 @@ def limite_de_pages(textes: Iterable[dict], lot: str | None = None, fichiers: Se
 
 _UNE = re.compile(r"\bune(?: seule)? ?$")
 _ENTRE_PARENTHESES = re.compile(r"[(\[][^)\]]*$")
-_CLAUSE = re.compile(r"(?:.*[:;,\n–—]|.* - )", re.S)              # « Moyens humains : 2 pages maximum »
+_CLAUSE = re.compile(r"(?:.*[:;,>)\n–—]|.* - )", re.S)            # « Moyens humains : 2 pages maximum », « Phasage (circulation, commerces) 20 pages max. »
+_PAR_MORCEAU = re.compile(r"[(\[]([^()\[\]]*[/;][^()\[\]]*)[)\]]")   # « (effectifs > 1 page max. / matériels > 3 pages max.) »
 _BAREME = r"\d{1,3}(?:[.,]\d{1,2})? ?(?:points?|pts?|%)"
 _FIN_DU_TITRE = re.compile(rf"{_FORMAT}+(?:{_MAX}|conseillees?\b|recommandees?\b)?{_FORMAT}+[\W_]*+(?:{_BAREME}[\W_]*+)?(?:(?<=[.] ).*)?")     # la phrase d'après n'y change rien
 _NU = re.compile(rf"[:([–-] ?{_N}$")                               # « Méthodologie (5 pages) »
@@ -546,6 +547,17 @@ def _au_bout(titre: str, libelle: str = "") -> dict | None:
     return {"pages": lue.pages, "sans": sorted(sans), "avec": sorted(avec), "conseil": lue.conseil, "precision": _precision(sans, avec)}
 
 
+def _par_morceau(titre: str) -> dict | None:
+    """La somme de celles que le titre donne à chacun de ses morceaux, tous limités : « (effectifs > 1 page max. / matériels > 3 pages max.) »."""
+    for m in _PAR_MORCEAU.finditer(titre):
+        morceaux = [_au_bout(morceau, morceau) for morceau in re.split("[/;]", m[1])]
+        if all(morceaux):
+            return {"pages": sum(lue["pages"] for lue in morceaux), "sans": sorted({x for lue in morceaux for x in lue["sans"]}),
+                    "avec": sorted({x for lue in morceaux for x in lue["avec"]}), "conseil": all(lue["conseil"] for lue in morceaux),
+                    "precision": ""}
+    return None
+
+
 def _son_titre(texte: str, libelle: str) -> str:
     """Depuis ce titre, écrit en dernier : l'extrait d'un titre court commence à celui d'avant."""
     debuts = list(re.finditer(r"\W+".join(re.findall(r"\w+", fond(libelle))[:6]), fond(texte)))
@@ -558,7 +570,8 @@ def _du_chapitre(partie: dict) -> dict | None:
     if source.get("type") == "exigence":                          # les mots de l'analyse, pas ceux d'un titre
         return None
     libelle = partie["libelle"].removesuffix("…")
-    if lue := next(filter(None, (_au_bout(_son_titre(ecrit, libelle), libelle) for ecrit in (source.get("extrait") or "", details[0]))), None):
+    if lue := next(filter(None, (_par_morceau(titre) or _au_bout(titre, libelle)
+                                 for titre in (_son_titre(ecrit, libelle) for ecrit in (source.get("extrait") or "", details[0])))), None):
         return {**lue, "source": source}
     dessous = [] if partie.get("sous") else [(ligne, lue) for ligne in details[:_LIGNES_DESSOUS] if (lue := _au_bout(ligne))]
     return {**dessous[0][1], "source": {**source, "extrait": dessous[0][0][:MAX_EXTRAIT]}} if len(dessous) == 1 else None
