@@ -74,10 +74,14 @@ def _sans_fin(motif: re.Pattern[str], texte: str) -> str:
     return texte[:-60] + motif.sub("", texte[-60:])
 
 
+_ROND = re.compile(r"^o (?=[^\W\d_])")                          # « o Les moyens humains » : la puce ronde d'un Word, écrite en lettre
+
+
 def libelle(brut: str) -> str:
     """Le titre d'une partie : sans numéro, sans barème ni longueur (« (10 points) », « (2 pages maximum) »), en minuscules, coupé entre
     deux mots."""
-    t = _COUPE_DE_PHRASE.split(" ".join(brut[:MAX_TITRE].split()), maxsplit=1)[0]      # le dernier s'arrête à la fin de sa phrase
+    t = _ROND.sub("", " ".join(brut[:MAX_TITRE].split()))
+    t = _COUPE_DE_PHRASE.split(t, maxsplit=1)[0]               # le dernier s'arrête à la fin de sa phrase
     t = _sans_fin(_VAGUE, _sans_fin(_NOTE, t)).strip(f" {PUCES}{TIRETS};,.:")
     t = _LIEN_DE_LISTE.sub("", _sans_fin(_NOTE, t))
     if not t:
@@ -521,10 +525,16 @@ def _retenir(elements: Iterable[_Element], sure: bool, parent: tuple[Repere, ...
     return gardes[:MAX_PARTIES_LUES]
 
 
+_ANNONCE_AUSSI = re.compile(rf"\W*(?:un |une |le |la |l'|votre )?(?:{_OBJET.pattern})[^:;.\n]{{0,60}}:[ \t]*\n")
+
+
 def _liste_de(t: Texte, annonce: _Annonce) -> list[_Element]:
     if annonce.fin is not None:
         return _retenir(_elements_dans_la_phrase(t, annonce.liste, annonce.fin), annonce.sure)
     lignes = t.lignes(annonce.liste, _MAX_LIGNES)
+    premiere = next((x for x in lignes if x.brut.strip()), None)
+    if premiere and _ANNONCE_AUSSI.match(t.plie, premiere.debut):
+        return []                                              # « … le mémoire justificatif comportant : », puis « Le mémoire technique décrivant : »
     largeur = max(len(x) for x in t.brut[max(0, annonce.liste - 1200):annonce.liste].split("\n"))
     return (_retenir(_elements(lire_liste(t, lignes, annonce.parent, largeur)), annonce.sure, annonce.parent)
             or _retenir(_elements_dans_la_phrase(t, annonce.liste, None), annonce.sure)

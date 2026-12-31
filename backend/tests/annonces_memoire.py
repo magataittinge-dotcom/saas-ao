@@ -5,6 +5,14 @@
 ``CADRES`` : (nom, texte du cadre de mémoire, rubriques attendues avec leur numéro).
 """
 ANNONCES = [
+    ('deux annonces à la suite, puces rondes écrites « o »', (
+         'Au projet de marché sera joint le mémoire justificatif et explicatif comportant, à minima, le/les \ndocument(s) suivant(s) : \n'
+         'Le mémoire technique décrivant : \no Les moyens humains et matériels dédiés à la halle ; \n'
+         'o Le planning et le phasage des travaux ; \no La méthodologie, les accès et le stockage ; \n'
+         'o La présentation des fiches techniques des enduits ; \nLe Plan d’Actions Environnementale (PAE) \n'
+         'Cadre de réponse en annexe du RC à compléter pour chaque item. \n'),
+     ['Les moyens humains et matériels dédiés à la halle', 'Le planning et le phasage des travaux', 'La méthodologie, les accès et le stockage',
+      'La présentation des fiches techniques des enduits']),
     ('comprendra, tirets', (
          "Le mémoire technique comprendra :\n- la présentation de l'entreprise ;\n- les moyens humains affectés au chantier ;\n"
          '- le planning.\nArticle 7. Jugement'),
