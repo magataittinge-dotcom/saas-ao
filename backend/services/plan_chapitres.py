@@ -349,15 +349,13 @@ class _Rangement:
                 self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + ".", du_groupe), titre, d["id"])
         self.dites += [_racines_precises(d["libelle"]) for d in demandes]
 
-    def a_part(self, demandes: list[dict]) -> list[dict]:
-        """« Un chapitre spécifique à chaque PSE » : le leur, à la suite de ceux de l'acheteur. Rend celles qui n'en ont pas eu (cadre imposé)."""
-        if self.exact:
-            return demandes
+    def a_part(self, demandes: list[dict]) -> None:
+        """« Un chapitre spécifique à chaque PSE » : le leur, après tous les autres. Plus de place : dans le chapitre le plus proche."""
         ouvertes = demandes[:max(0, MAX_CHAPITRES - len(self.chapitres))]
         for d in ouvertes:
             self.chapitres.append(chapitre := _Chapitre(d["id"], d["libelle"], [], []))
             self._ajouter(chapitre, chapitre.titre, d["id"])
-        return demandes[len(ouvertes):]
+        self.autres_demandes(demandes[len(ouvertes):])
 
     def criteres(self, criteres: Any) -> None:
         """Les sous-critères du règlement que rien ne sert encore : dans le chapitre qui parle du même sujet, sinon dans le leur. Un cadre imposé
@@ -428,9 +426,12 @@ def proposer(criteres: Any, listes: list[dict]) -> list[dict] | None:
         return None
     r = _Rangement(liste)
     r.rubriques()
+    a_part = [] if liste["cadre"] else [autre for autre in listes if autre.get("chapitre")]
     for autre in listes:
-        if autre is not liste and not autre.get("notes"):
-            r.autres_demandes(autre["parties"] if not autre.get("chapitre") else r.a_part(autre["parties"]))
+        if autre is not liste and not autre.get("notes") and not any(autre is x for x in a_part):
+            r.autres_demandes(autre["parties"])
     r.criteres(criteres)
+    for autre in a_part:
+        r.a_part(autre["parties"])
     r.reste()
     return valider(r.plan())

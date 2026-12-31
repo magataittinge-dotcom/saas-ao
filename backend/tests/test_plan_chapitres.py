@@ -421,7 +421,7 @@ def test_un_chapitre_trop_long_se_titre_par_ce_qu_il_concerne():
 def test_un_chapitre_specifique_a_chaque_option(monkeypatch):
     """« Ajouter un chapitre spécifique à chaque PSE dans le mémoire » : le sien, à la suite de ceux de l'acheteur."""
     option = une_demande("Option 1 : Luminaires", [], {"document": "RC.pdf", "extrait": "un chapitre spécifique à chaque PSE"}, chapitre=True)
-    dernier, parties = _gardees(pc.proposer([], [*_listes(CHANTIER), option]))[-1]
+    dernier, parties = _gardees(pc.proposer(_notes("Méthodologie de réalisation des travaux"), [*_listes(CHANTIER), option]))[-1]
     assert dernier == "Option 1 : Luminaires" and [titre for _cle, titre in parties] == ["Option 1 : Luminaires"]
     dans_le_cadre = _gardees(pc.proposer([], [*_listes("1. Moyens humains\n2. Méthodologie\n3. Planning\n", cadre=True), option]))
     assert "Option 1 : Luminaires" not in [t for t, _p in dans_le_cadre] and "Option 1 : Luminaires" in str(dans_le_cadre)      # un cadre imposé le reçoit
