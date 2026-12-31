@@ -1,15 +1,16 @@
-"""La liste des ouvrages du lot, prête à partir à l'IA : quels tableaux de prix de l'acheteur la donnent, et le texte qu'elle devient.
+"""Les tableaux de prix de l'acheteur, lus pour un lot : la liste de ses ouvrages, prête à partir à l'IA, et les lignes que leur total oublie.
 
 La décision qui l'encadre (jamais le tableur brut, jamais un prix, jamais la DPGF chiffrée par l'entreprise) et la lecture d'un
 classeur sont dans `dpgf_ouvrages`."""
 from __future__ import annotations
 
 import logging
+from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
 from models.project import TYPE_ADDITIF, TYPES_GRILLES_DE_PRIX
-from services import extraction_processus
+from services import additions_des_prix, extraction_processus
 from services.document_tagger import est_commune, get_documents_for_lot, rattache_au_lot
 from services.dpgf_ouvrages import MAX_LIGNES, cle_lot, est_tableur, ouvrages_du_classeur
 from services.journaux import motif
@@ -41,6 +42,28 @@ def _specifique(doc, cible: Optional[str], lots_du_rc=None) -> bool:
     return cible is not None and bool(etiquettes) and all(rattache_au_lot(t, cible, lots_du_rc) for t in etiquettes)
 
 
+def _a_chercher(doc, cible: Optional[str], lots_du_rc=None) -> Optional[str]:
+    """Pièce propre au lot (ou marché sans lot) : tous ses onglets, None. Classeur de plusieurs lots : ceux de ce lot."""
+    return None if cible is None or _specifique(doc, cible, lots_du_rc) else cible
+
+
+def totaux_a_verifier(doc, chemin: Optional[Path], lot_id: Optional[str], libelle_lot: Optional[str] = None, lots_du_rc=None) -> List[str]:
+    """Les lignes que le total du tableau vierge `doc` oublie, ou compte deux fois : à demander à l'acheteur avant de le chiffrer. Bloquant."""
+    if chemin is None or chemin.suffix.lower() not in additions_des_prix.TABLEURS:
+        return []
+    fiche = chemin.stat()
+    try:
+        return list(_totaux(chemin, fiche.st_mtime_ns, fiche.st_size, _a_chercher(doc, cle_lot(lot_id), lots_du_rc), libelle_lot, not est_commune(doc.related_lots)))
+    except Exception as e:          # abîmé, protégé, délai, mémoire : la ligne n'en dit rien
+        logger.warning("Formules d'un tableau de l'acheteur non relues (pièce %s) : %s", doc.id, motif(e))
+        return []
+
+
+@lru_cache(maxsize=128)
+def _totaux(chemin: Path, _date: int, _taille: int, cible: Optional[str], libelle_lot: Optional[str], cite: bool) -> tuple[str, ...]:
+    return tuple(extraction_processus.lire_hors_api(additions_des_prix.a_dire, chemin, cible, libelle_lot, cite))
+
+
 def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path,
                           libelle_lot: Optional[str] = None, lots_du_rc=None) -> str:
     """Liste des ouvrages du lot, prête à partir à l'IA, ou "" s'il n'y en a pas.
@@ -57,11 +80,9 @@ def texte_ouvrages_du_lot(documents, lot_id: Optional[str], racine_uploads: Path
         chemin = racine_uploads / doc.file_url.removeprefix("/uploads/")
         if not chemin.is_file():
             continue
-        # Pièce propre au lot (ou marché sans lot) : tous ses onglets de DPGF. Classeur de plusieurs lots : ceux de ce lot.
-        du_lot = None if cible is None or _specifique(doc, cible, lots_du_rc) else cible
         try:
             lus = extraction_processus.lire_hors_api(
-                ouvrages_du_classeur, chemin, du_lot, libelle_lot, not est_commune(doc.related_lots), lot=True)
+                ouvrages_du_classeur, chemin, _a_chercher(doc, cible, lots_du_rc), libelle_lot, not est_commune(doc.related_lots), lot=True)
         except Exception as e:      # abîmé, protégé, délai, mémoire : jamais relu dans l'API
             logger.warning("Ouvrages DPGF illisibles (pièce %s) : %s", doc.id, motif(e))
             continue

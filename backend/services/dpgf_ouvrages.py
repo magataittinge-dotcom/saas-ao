@@ -377,7 +377,7 @@ def _numero_dans_nom(nom_onglet: str) -> Optional[str]:
     return cle_lot(m.group(1)) if m else None
 
 
-def _onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str], cite: bool = False) -> set:
+def onglets_du_lot(chemin: Path, cible: str, libelle_lot: Optional[str], cite: bool = False) -> set:
     """Classeur de plusieurs lots : rang des onglets du lot.
 
     L'intitulé du lot (lu dans le RC) départage : sur un vrai DCE, l'acheteur avait
@@ -409,7 +409,7 @@ def ouvrages_du_classeur(chemin: str, cible: Optional[str], libelle_lot: Optiona
     """Par onglet de DPGF : son nom, ses ouvrages (`MAX_LIGNES` au plus) et combien il en a de plus.
 
     `cible` None : tous ses onglets (pièce propre au lot, ou marché sans lot). Sinon, dans un classeur de plusieurs lots, ceux du lot."""
-    choisis = _onglets_du_lot(Path(chemin), cible, libelle_lot, cite) if cible is not None else None
+    choisis = onglets_du_lot(Path(chemin), cible, libelle_lot, cite) if cible is not None else None
     if choisis is not None and not choisis:
         return []
     lus = []

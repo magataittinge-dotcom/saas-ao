@@ -13,7 +13,7 @@ from itertools import combinations, islice, zip_longest
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
-from services import extraction_processus, trame_des_prix
+from services import additions_des_prix, extraction_processus, trame_des_prix
 from services.accords import enumerer
 from services.dpgf_ouvrages import MAX_COLONNES, ZONE_ENTETE, colonne_de_texte, nature, norm, onglets, texte_des_cellules, zone_des_intitules
 from services.garde_archives import ArchiveDemesuree, controler_tableur
@@ -183,7 +183,16 @@ def controler_classeur(chemin: str, trame: Optional[str] = None) -> dict:
         suite = str(e) if isinstance(e, ArchiveDemesuree) else (
             "ouvrez-le dans votre tableur, enregistrez-le au format .xlsx, puis redéposez-le")
         return _rapport([f"Tableur non lisible en l’état : {suite}"])
-    return _assembler(releves, sans_valeur, _de_l_acheteur(lambda: _lire_tableur(Path(trame))[0]) if trame else [])
+    return _assembler(releves, sans_valeur, _de_l_acheteur(lambda: _lire_tableur(Path(trame))[0]) if trame else [], _additions(file_path))
+
+
+def _additions(chemin: Path) -> Dict[str, List[str]]:
+    """Par onglet, les lignes que son total oublie ou compte deux fois ; rien si ses formules ne se lisent pas."""
+    try:
+        return {a.onglet: additions_des_prix.phrases(a) for a in additions_des_prix.relire(str(chemin))}
+    except Exception as e:
+        logger.warning("Formules d'un tableau de prix non relues : %s", motif(e))
+        return {}
 
 
 def _de_l_acheteur(lire: Callable[[], List[_Onglet]]) -> List[_Onglet]:
@@ -770,11 +779,12 @@ def _face_a_la_trame(remplis: List[_Onglet], trame: List[_Onglet]) -> Tuple[Dict
     return a_relire, a_savoir
 
 
-def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet]) -> dict:
+def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet], additions: Optional[Dict[str, List[str]]] = None) -> dict:
     """Un classeur ou un bordereau de tous les lots n'est rempli que dans les onglets, ou les parties, de l'entreprise : les autres ne
     comptent pas, et le rapport le dit."""
     remplis = [o for o in releves if o.prix or o.forfaits]
     comptes = remplis or releves
+    additions = additions or {}
     lignes = sum(o.lignes for o in comptes)
     alertes: List[str] = []
     notes: List[str] = []
@@ -787,9 +797,12 @@ def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet]) -
     else:
         touches, ajouts = _face_a_la_trame(remplis, trame)
         alertes += [f"{'' if o.word else 'Onglet '}« {o.nom or 'Autres tableaux'} » : {r}" if len(comptes) > 1 else r
-                    for o in comptes for r in _remarques(o) + touches.get(o.nom, [])]
+                    for o in comptes for r in _remarques(o) + additions.get(o.nom, []) + touches.get(o.nom, [])]
         notes += ajouts
-        if any(o.totaux_faux and not o.word for o in comptes):
+        if any(additions.get(o.nom) for o in comptes):
+            notes.append("Ce que ce total additionne vient des formules du tableau, le plus souvent celles de l'acheteur : signalez-le-lui avant la remise, "
+                         "ou corrigez la formule si son règlement le permet")
+        elif any(o.totaux_faux and not o.word for o in comptes):
             notes.append("Un total qui ne tombe pas juste vient souvent d'une formule de la trame, qui oublie une ligne : vérifiez les cellules qu'elle additionne")
         if any(o.hors_options and o.total is not None for o in comptes):
             notes.append("Le total lu est celui de la base, sans les options ni les prestations supplémentaires")

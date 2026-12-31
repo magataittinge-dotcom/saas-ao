@@ -34,7 +34,7 @@ from models.organization import Organization
 from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
 from models.user import User
 from routers.auth import get_auth_user
-from schemas.compliance import ChecklistItemResponse, FormulairePrerempli
+from schemas.compliance import ChecklistItemResponse, FormulairePrerempli, TotauxAVerifier
 from services import (
     cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, image_en_pdf, montant_offre,
     pieces_ajoutees, stockage,
@@ -51,6 +51,7 @@ from services.fiches_bordereau import preparer
 from services.file_storage import _safe_filename, nom_depose
 from services.libreoffice_isole import PdfConversionError
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert
+from services.ouvrages_du_lot import totaux_a_verifier
 from services.page_annexe import page_de_l_attestation
 from services.pdf_lecture import extraire_pages
 from services.pieces_par_lot import TRAMES, VISITE
@@ -203,6 +204,19 @@ def apercu_du_formulaire(request: Request, project_id: str, doc_id: str, user: U
     if not (lu := _prerempli(db, user, project_id, doc_id)):
         return FormulairePrerempli()
     return FormulairePrerempli(remplis=lu[1].remplis, a_renseigner=lu[1].a_renseigner)
+
+
+@router.get("/{project_id}/tableaux-de-prix/{doc_id}/totaux", response_model=TotauxAVerifier)
+@limiter.limit("240/minute")     # un par tableau, à chaque ouverture de l'écran des pièces
+def totaux_du_tableau(request: Request, project_id: str, doc_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Ce que le total du tableau vierge de l'acheteur n'additionne pas, avant même qu'un prix y soit."""
+    projet = _get_project_or_404(project_id, user.organization_id, db)
+    piece = pieces_recues(db, projet.id).filter(ProjectDocument.id == doc_id).first()
+    if piece is None:
+        raise HTTPException(status_code=404, detail="Ce tableau n’est plus dans le dossier. Rechargez la page.")
+    chemin, lots = sur_le_disque(piece.file_url), [l["id"] for l in projet.lots_detectes or [] if isinstance(l, dict) and l.get("id")]
+    rendre_connexion(db)         # plus de base ensuite : la lecture du classeur attend son tour
+    return TotauxAVerifier(phrases=totaux_a_verifier(piece, chemin, projet.selected_lot, projet.selected_lot_name, lots))
 
 
 @router.get("/{project_id}/formulaires/{doc_id}")

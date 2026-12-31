@@ -1,0 +1,219 @@
+"""Les lignes que le total d'un tableau de prix oublie, ou compte deux fois (`services/additions_des_prix.py`), lues dans les formules."""
+import io
+
+import openpyxl
+import pytest
+
+from models.project import Project, ProjectDocument
+from services import additions_des_prix, file_storage, ouvrages_du_lot
+from services.additions_des_prix import a_dire, phrases, relire
+from services.dpgf_checker import check_dpgf
+
+ENTETE = ["N°", "Désignation des ouvrages", "U", "Quantité", "Prix unitaire", "Montant HT"]
+PRODUIT = "=D{n}*E{n}"
+
+
+def _classeur(chemin, onglets) -> bytes:
+    """`onglets` : nom → lignes ; « {n} » y vaut le numéro de la ligne."""
+    classeur = openpyxl.Workbook()
+    classeur.remove(classeur.active)
+    for nom, lignes in onglets.items():
+        feuille = classeur.create_sheet(nom)
+        for n, ligne in enumerate(lignes, 1):
+            for k, valeur in enumerate(ligne, 1):
+                if valeur is not None:
+                    feuille.cell(n, k, valeur.replace("{n}", str(n)) if isinstance(valeur, str) else valeur)
+    sortie = io.BytesIO()
+    classeur.save(sortie)
+    if chemin:
+        chemin.write_bytes(sortie.getvalue())
+    return sortie.getvalue()
+
+
+def _ligne(nom, montant=PRODUIT, unite="m²", quantite=10):
+    return [None, nom, unite, quantite, None, montant]
+
+
+def _total(formule, nom="TOTAL HT"):
+    return [None, nom, None, None, None, formule]
+
+
+# 2 : chapitre 1 ; 3-4 ses lignes ; 5 : chapitre 2 ; 6-8 ses lignes
+FACADE = [ENTETE, ["1", "INSTALLATIONS"], _ligne("Installation de chantier", unite="Ens", quantite=1), _ligne("Échafaudage de pied"),
+          ["2", "FAÇADES"], _ligne("Enduit à la chaux"), _ligne("Reprise des bandeaux"), _ligne("Peinture minérale")]
+
+
+@pytest.fixture
+def lire(tmp_path):
+    def faire(*lignes, **autres):
+        chemin = tmp_path / "dpgf.xlsx"
+        _classeur(chemin, {"DPGF": lignes, **{k.replace("_", " "): v for k, v in autres.items()}})
+        return [p for a in relire(str(chemin)) for p in phrases(a)]
+    return faire
+
+
+@pytest.mark.parametrize("formule", ["=SUM(F3:F8)", "=F3+F4+F6+F7+F8", "=+SUM(F3:F4)+SUM(F6:F8)", "=ROUND(SUM(F3:F4,F6:F8),2)", "=SUBTOTAL(9,F2:F8)", "=SUM($F$3:$F$8)"])
+def test_un_total_qui_additionne_tout_ne_se_commente_pas(lire, formule):
+    assert lire(*FACADE, _total(formule)) == []
+
+
+def test_une_ligne_oubliee_se_nomme(lire):
+    assert lire(*FACADE, _total("=SUM(F4:F8)")) == ["Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"]
+    assert lire(*FACADE, _total("=F4+F6+F8")) == [
+        "Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3) et « Reprise des bandeaux » (ligne 7)"]
+
+
+def test_au_dela_de_quatre_les_autres_se_comptent(lire):
+    ouvrages = [_ligne(f"Ouvrage {lettre * 3}") for lettre in "abcdefghijklmn"]
+    assert lire(ENTETE, *ouvrages, _total("=SUM(F8:F15)"))[0].endswith("« Ouvrage ddd » (ligne 5) et 2 autres lignes")
+    meme = [_ligne("Dépose des stores") for _ in range(6)]
+    assert lire(ENTETE, *meme, *ouvrages, _total("=SUM(F8:F21)")) == ["Le total de la ligne 22 n'additionne pas « Dépose des stores » (lignes 2 à 7)"]
+
+
+def test_un_chapitre_dont_le_sous_total_manque_au_recapitulatif_porte_son_nom(lire):
+    chapitres = [ENTETE, ["1", "INSTALLATIONS", None, None, None, "=SUM(F3:F4)"], _ligne("Base vie"), _ligne("Échafaudage de pied"),
+                 ["2", "FAÇADES", None, None, None, "=SUM(F6:F8)"], *FACADE[5:], ["3", "TOITURE", None, None, None, "=SUM(F10:F11)"], _ligne("Tuiles"), _ligne("Zinguerie")]
+    assert lire(*chapitres, _total("=F2+F5+F9")) == []
+    assert lire(*chapitres, _total("=F5+F9")) == ["Le total de la ligne 12 n'additionne pas « INSTALLATIONS » (ligne 2)"]
+
+
+def test_une_ligne_comptee_deux_fois(lire):
+    sous_total = [*FACADE[:4], _total("=SUM(F3:F4)", "Sous-total installations"), *FACADE[5:]]
+    assert lire(*sous_total, _total("=SUM(F3:F8)")) == ["Le total de la ligne 9 compte plusieurs fois les lignes 3 et 4"]
+    assert lire(*sous_total, _total("=F5+SUM(F6:F8)")) == []
+
+
+@pytest.mark.parametrize("formule", ["=SUM(F2:F9)/2", "=IF(F3>0,SUM(F3:F9),0)", "=SUMIF(C2:C9,\"m²\",F2:F9)"])
+def test_une_formule_qui_n_est_pas_une_simple_addition_couvre_ce_qu_elle_cite(lire, formule):
+    """« =SUM(tout)/2 » : les sous-totaux y sont, chacun une seconde fois, et le compte est bon."""
+    assert lire(*FACADE, _total("=SUM(F3:F8)", "Sous-total"), _total(formule)) == []
+
+
+@pytest.mark.parametrize("titre", ["PSE 1 : nettoyage", "OPTIONS", "VARIANTE imposée", "Prestations supplémentaires éventuelles"])
+def test_une_option_hors_du_total_n_est_pas_un_oubli(lire, titre):
+    assert lire(*FACADE, _total("=SUM(F3:F8)"), ["3", titre], _ligne("Nettoyage de fin de chantier")) == []
+    assert lire(*FACADE, _total("=SUM(F3:F8)"), ["3", "TRAVAUX COMMUNS"], _ligne("Nettoyage de fin de chantier")) != []
+
+
+def test_deux_batiments_ont_chacun_leur_total(lire):
+    second = [["3", "BÂTIMENT B"], _ligne("Enduit"), _ligne("Peinture"), _ligne("Bandeaux"), _total("=SUM(F11:F13)", "TOTAL BÂTIMENT B HT")]
+    assert lire(*FACADE, _total("=SUM(F3:F8)", "TOTAL BÂTIMENT A HT"), *second) == []
+
+
+def test_une_formule_recopiee_sur_les_titres_n_y_chiffre_rien(lire):
+    titres = [["1", "INSTALLATIONS", None, None, None, PRODUIT], *FACADE[2:4], ["2", "FAÇADES", None, None, None, PRODUIT], *FACADE[5:]]
+    assert lire(ENTETE, *titres, _total("=SUM(F3:F4)+SUM(F6:F8)")) == []
+
+
+def test_un_montant_au_forfait_repris_du_prix_unitaire(lire):
+    forfait = [*FACADE[:2], _ligne("Installation de chantier", "=E{n}", "Ft", None), *FACADE[3:]]
+    assert lire(*forfait, _total("=SUM(F4:F8)")) == ["Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"]
+
+
+def test_un_recapitulatif_sur_une_autre_feuille(lire):
+    recapitulatif = [["", "Récapitulatif"], ["1", "Façades", None, None, None, "=DPGF!F9"], _total("=SUM(F2:F2)")]
+    assert lire(*FACADE, _total("=SUM(F3:F8)"), Récapitulatif_des_prix=recapitulatif) == []
+
+
+def test_des_formules_en_boucle_ou_demesurees_ne_disent_rien(lire, monkeypatch):
+    assert lire(*FACADE, ["", "Report", None, None, None, "=F10"], _total("=SUM(F3:F9)")) == []
+    monkeypatch.setattr(additions_des_prix, "_PAS", 5)
+    assert lire(*FACADE, _total("=SUM(F4:F8)")) == []
+    monkeypatch.undo()
+    monkeypatch.setattr(additions_des_prix, "_FORMULES", 3)
+    assert lire(*FACADE, _total("=SUM(F4:F8)")) == []
+
+
+def test_un_total_qui_ne_couvre_presque_rien_n_est_pas_celui_du_tableau(lire):
+    assert lire(*FACADE, _total("=F3")) == []
+
+
+def test_un_fichier_qui_n_est_pas_un_xlsx_ne_se_lit_pas(tmp_path):
+    (tmp_path / "dpgf.xls").write_bytes(b"\xd0\xcf\x11\xe0")
+    assert relire(str(tmp_path / "dpgf.xls")) == []
+
+
+def test_dans_un_classeur_de_plusieurs_lots_seuls_les_onglets_du_lot(tmp_path):
+    chemin = tmp_path / "dpgf.xlsx"
+    _classeur(chemin, {"LOT 01": [["LOT 01 - FAÇADES"], *FACADE, _total("=SUM(F5:F9)")], "LOT 02": [["LOT 02 - PEINTURE"], *FACADE, _total("=SUM(F7:F9)")]})
+    second = "Le total de la ligne 10 n'additionne pas « Installation de chantier » (ligne 4) et « Échafaudage de pied » (ligne 5)"
+    assert a_dire(str(chemin)) == ["Onglet « LOT 01 » : Le total de la ligne 10 n'additionne pas « Installation de chantier » (ligne 4)", f"Onglet « LOT 02 » : {second}"]
+    assert a_dire(str(chemin), "2", "Lot 02 - Peinture") == [second]
+
+
+# ─── Le tableau déposé ────────────────────────────────────────────────────────────
+
+def test_le_tableau_depose_dit_la_ligne_oubliee_a_la_place_de_l_indice_general(tmp_path):
+    chemin = tmp_path / "rempli.xlsx"
+    chiffre = [*(l if len(l) < 6 or l is ENTETE else [*l[:4], 20, l[5]] for l in FACADE), _total("=SUM(F4:F8)")]
+    _classeur(chemin, {"DPGF": chiffre})
+    rapport = check_dpgf(chemin)
+    assert "Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)" in rapport["warnings"]
+    assert [n for n in rapport["notes"] if "formules du tableau" in n] and not [n for n in rapport["notes"] if "vient souvent" in n]
+    _classeur(chemin, {"DPGF": [*chiffre[:-1], _total("=SUM(F3:F8)")]})
+    assert not [r for r in [*check_dpgf(chemin)["warnings"], *check_dpgf(chemin)["notes"]] if "additionne pas" in r or "formules du tableau" in r]
+
+
+def test_des_formules_illisibles_ne_coupent_pas_le_controle(tmp_path, monkeypatch, caplog):
+    chemin = tmp_path / "Rempli de Camille.xlsx"
+    _classeur(chemin, {"DPGF": [*FACADE, _total("=SUM(F4:F8)")]})
+    monkeypatch.setattr(additions_des_prix, "_Classeur", lambda _: 1 / 0)
+    assert check_dpgf(chemin)["nb_lignes"] == 5
+    assert "non relues" in caplog.text and "Camille" not in caplog.text
+
+
+# ─── Le tableau vierge de l'acheteur, à l'étape Pièces ────────────────────────────
+
+AO = "ao-totaux"
+OUBLI = "Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"
+
+
+@pytest.fixture
+def poser(db_session, test_org, tmp_path, monkeypatch):
+    monkeypatch.setattr(file_storage, "UPLOADS_ROOT", tmp_path)
+    ouvrages_du_lot._totaux.cache_clear()
+    db_session.add(Project(id=AO, organization_id=test_org.id, name="Halle", selected_lot="lot2", selected_lot_name="Lot 02 - Peinture",
+                           lots_detectes=[{"id": "lot1", "name": "Façades"}, {"id": "lot2", "name": "Peinture"}]))
+    db_session.commit()
+
+    def faire(octets, nom="DPGF.xlsx", projet=AO, **plus) -> str:
+        fichier = f"{len(list(tmp_path.iterdir()))}{nom[nom.rfind('.'):]}"
+        (tmp_path / fichier).write_bytes(octets)
+        db_session.add(piece := ProjectDocument(id=f"p-{projet}-{fichier}", project_id=projet, type="dpgf_template", file_name=nom, file_url=f"/uploads/{fichier}", **plus))
+        db_session.commit()
+        return piece.id
+
+    yield faire
+    ouvrages_du_lot._totaux.cache_clear()
+
+
+def _demander(client, piece, projet=AO):
+    return client.get(f"/api/projects/{projet}/tableaux-de-prix/{piece}/totaux")
+
+
+def test_avant_de_chiffrer_l_oubli_de_l_acheteur_se_dit(client, poser):
+    r = _demander(client, poser(_classeur(None, {"DPGF": [*FACADE, _total("=SUM(F4:F8)")]}), related_lots=["lot2"]))
+    assert (r.status_code, r.json()) == (200, {"phrases": [OUBLI]})
+    assert _demander(client, poser(_classeur(None, {"DPGF": [*FACADE, _total("=SUM(F3:F8)")]}))).json() == {"phrases": []}
+
+
+def test_un_classeur_de_tous_les_lots_se_lit_pour_le_mien(client, poser):
+    lots = {"LOT 01": [["LOT 01 - FAÇADES"], *FACADE, _total("=SUM(F5:F9)")], "LOT 02": [["LOT 02 - PEINTURE"], *FACADE, _total("=SUM(F4:F9)")]}
+    assert _demander(client, poser(_classeur(None, lots), related_lots=["all"])).json() == {"phrases": []}
+    assert len(_demander(client, poser(_classeur(None, lots), related_lots=["lot2"])).json()["phrases"]) == 1
+
+
+def test_un_fichier_qui_ne_s_ouvre_pas_ne_dit_rien(client, poser):
+    assert _demander(client, poser(b"PK\x03\x04abime")).json() == {"phrases": []}
+    assert _demander(client, poser(b"%PDF-1.4", "DPGF.pdf")).json() == {"phrases": []}
+
+
+def test_le_tableau_d_une_autre_organisation_reste_chez_elle(client, poser, db_session):
+    from models.organization import Organization
+    db_session.add(Organization(id="org-voisine", name="Voisine"))
+    db_session.add(Project(id="ao-voisin", organization_id="org-voisine", name="Halle"))
+    db_session.commit()
+    piece = poser(_classeur(None, {"DPGF": [*FACADE, _total("=SUM(F4:F8)")]}), projet="ao-voisin")
+    assert _demander(client, piece, "ao-voisin").status_code == 404
+    assert _demander(client, piece).status_code == 404                       # sa pièce, demandée dans mon appel d'offres
+    assert _demander(client, "inconnue").status_code == 404
