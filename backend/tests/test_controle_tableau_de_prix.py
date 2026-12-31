@@ -427,6 +427,8 @@ def test_une_ligne_laissee_vide_se_voit_a_ses_voisines(controle):
     assert rapport["warnings"] == ["1 ligne sans prix : ligne 10 (DOE)"] and _comptes(rapport) == (12, 11, 1)
     toute = [(2, o) for o in ("Études", "Installation de chantier", "DOE", "Dépose des faux plafonds")]
     assert controle(_tranches(*toute))["warnings"] == ["4 lignes sans prix : lignes 13 à 16 du tableur"]
+    sans_numero = [[None, *ligne[1:]] if ligne[1] == "DOE" else [ligne[0] and ligne[0].replace(".", ""), *ligne[1:]] for ligne in _tranches((1, "DOE"))[1:]]
+    assert controle([ENTETE, *sans_numero])["warnings"] == ["1 ligne sans prix : ligne 10 (DOE)"]
 
 
 def test_un_titre_du_meme_nom_qu_un_ouvrage_reste_un_titre(controle):

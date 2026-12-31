@@ -187,14 +187,43 @@ def test_un_ancien_classeur_excel_se_lit_aussi(tmp_path):
 
 
 def test_une_formule_d_ancien_classeur_qui_ne_se_relit_pas_fait_tout_taire(tmp_path, monkeypatch):
+    """Le sous-total de la ligne 9 porte l'installation de chantier : illisible, il la ferait passer pour oubliée."""
     import xlrd.formula
-    chemin = tmp_path / "dpgf.xls"
-    _ancien(chemin, [*FACADE, _total("=SUM(F4:F8)")])
+    chemin, lisible = tmp_path / "dpgf.xls", xlrd.formula.decompile_formula
+    _ancien(chemin, [*FACADE, _total("=SUM(F3:F3)", "Sous-total 1"), _total("=F9+SUM(F4:F7)")])
+    assert a_dire(str(chemin)) == ["Le total de la ligne 10 n'additionne pas « Peinture minérale » (ligne 8)"]
 
-    def en_panne(*_a, **_k):
-        raise AssertionError
+    def en_panne(*a, **k):
+        if k["browx"] == 8:
+            raise AssertionError
+        return lisible(*a, **k)
     monkeypatch.setattr(xlrd.formula, "decompile_formula", en_panne)
     assert a_dire(str(chemin)) == []
+
+
+def test_les_formules_d_un_ancien_classeur_s_ecrivent_comme_dans_excel(tmp_path):
+    from struct import pack
+
+    import xlwt
+
+    from services.lecture_xls import formules_xls, ouvrir_xls
+    classeur = xlwt.Workbook()
+    classeur.add_sheet("LOT 1").write(12, 5, 10)
+    classeur.add_sheet("Récapitulatif").write(0, 0, xlwt.Formula("ROUND('LOT 1'!F13;2)"))
+    classeur.save(str(tmp_path / "x.xls"))
+    lu = ouvrir_xls(tmp_path / "x.xls")
+    assert formules_xls(lu, 1) == {(1, 1): "ROUND('LOT 1'!F13,2)"}
+
+    def bloc(genre, corps=b""):
+        return pack("<HH", genre, len(corps)) + corps
+
+    def renvoi(ligne):              # « même formule qu'en F3 »
+        return bloc(0x0006, pack("<HHH", ligne, 5, 0) + bytes(14) + pack("<HBHH", 5, 1, 2, 5))
+    produit = bytes.fromhex("4c0000fec04c0000ffc005")         # la case deux colonnes avant, fois celle d'avant
+    lu.mem = b"".join((bloc(0x0809), renvoi(2), bloc(0x04BC, bytes(8) + pack("<H", len(produit)) + produit), renvoi(3),
+                       bloc(0x0809), renvoi(9), bloc(0x000A), bloc(0x000A), renvoi(10)))
+    lu._sh_abs_posn = [0]
+    assert formules_xls(lu, 0) == {(3, 6): "D3*E3", (4, 6): "D4*E4"}                # ni celle d'un graphique, ni celle de la feuille d'après
 
 
 def test_dans_un_classeur_de_plusieurs_lots_seuls_les_onglets_du_lot(tmp_path):

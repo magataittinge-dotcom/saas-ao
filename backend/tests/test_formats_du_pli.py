@@ -96,6 +96,17 @@ def test_dans_le_dossier_le_word_part_en_pdf_et_l_ecran_dit_pourquoi(dossier, db
     assert set(contenu) == {"0.docx", "1.xlsx", "2.docx"} and detail["sans_word"] is None and len(convertis) == 1
 
 
+def test_la_base_est_rendue_avant_la_conversion(dossier, monkeypatch):
+    """LibreOffice prend plusieurs secondes par pièce : la connexion ne l'attend pas."""
+    import routers.export as export
+    ordre = []
+    rendre, convertir = export.rendre_connexion, export.convertir_en_pdf
+    monkeypatch.setattr(export, "rendre_connexion", lambda db: (ordre.append("rendue"), rendre(db)))
+    monkeypatch.setattr(export, "convertir_en_pdf", lambda *a: (ordre.append("convertie"), convertir(*a))[1])
+    dossier[0]()
+    assert ordre[:2] == ["rendue", "convertie"]
+
+
 def test_une_conversion_impossible_laisse_le_word_et_le_dit(dossier, monkeypatch):
     import routers.export as export
 

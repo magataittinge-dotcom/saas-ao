@@ -9,7 +9,7 @@ from itertools import islice, takewhile
 from typing import Optional
 
 from models.project import types_portant
-from services.listes_texte import Texte, fond, ligne_de_sommaire
+from services.listes_texte import Texte, fond
 from services.lots_cites import lots_ecrits
 from services.rc_article import phrase_entiere
 from services.texte_libre import abreger
@@ -34,8 +34,6 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
         source = None
         t = Texte(texte)
         for m in islice(_VARIANTE.finditer(t.plie), _REGARDEES):
-            if ligne_de_sommaire(t.lignes(t.brut.rfind("\n", 0, m.start()) + 1, 1)[0]):
-                continue
             phrase, fin = phrase_entiere(t, m.start(), m.end())
             dite = fond(phrase)
             permise = _PERMISE.search(dite)

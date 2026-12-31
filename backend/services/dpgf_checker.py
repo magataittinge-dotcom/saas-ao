@@ -666,7 +666,7 @@ class _Sommes:
         siens = [d for d in deja if not d.option]
         manque = sum(d.montant for d in siens) - t.montant
         oublies = [d for d in siens if d.montant and abs(d.montant - manque) <= marge]
-        return oublies[0] if len(siens) > 2 and len(oublies) == 1 and not t.option else None
+        return oublies[0] if len(oublies) == 1 and not t.option else None
 
     @staticmethod
     def _options_comprises(de_base: Optional[float], deja: List[_Total]) -> List[float]:

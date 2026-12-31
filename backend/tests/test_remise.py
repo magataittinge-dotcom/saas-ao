@@ -297,6 +297,8 @@ def test_un_jour_de_la_semaine_qui_n_est_pas_celui_de_la_date_se_dit():
     assert (dit, jour) == ("lundi", date(2027, 2, 16)) and "Lundi 16 février 2027" in source["excerpt"]
     champ = build_critical_fields({"date_limite_reponse": "2027-02-16"}, None, [_piece("RC.pdf", "rc", LUNDI)])["date_limite_remise"]["value"]
     assert champ == {"date": "2027-02-16", "heure": "12h00", "jour_ecrit": "lundi"}
+    reportee = build_critical_fields({"date_limite_reponse": "2027-02-23"}, None, [_piece("RC.pdf", "rc", LUNDI)])["date_limite_remise"]["value"]
+    assert reportee["date"] == "2027-02-23" and "jour_ecrit" not in reportee                             # le « lundi » d'une autre date que celle montrée
     juste = build_critical_fields({"date_limite_reponse": "2027-02-16"}, None, [_piece("RC.pdf", "rc", LUNDI.replace("Lundi", "Mardi"))])
     assert juste["date_limite_remise"]["value"] == {"date": "2027-02-16", "heure": "12h00"}
 
