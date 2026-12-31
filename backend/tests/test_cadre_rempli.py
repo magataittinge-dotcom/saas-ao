@@ -21,6 +21,7 @@ from tests.cadre_fabrique import (
 )
 
 LIBELLES = {HUMAINS: "Moyens humains et matériels", METHODE: "Méthodologie d'exécution"}
+UN, DEUX = "Moyens humains et matériels", "Méthodologie d'exécution"
 CARTE = f"Candidat : {NOM}, {ADRESSE}, SIRET {SIRET}, {LOT}"
 
 
@@ -363,17 +364,56 @@ def test_seules_les_lignes_laissees_pour_ecrire_s_en_vont():
     assert lignes[-4:] == ["Signature du candidat", "", "", "______"]        # la place de la signature
 
 
-def test_un_saut_de_page_de_l_acheteur_reste_apres_la_reponse():
+def test_les_pages_de_pointilles_laissees_pour_ecrire_s_en_vont_et_la_page_tourne_encore():
+    def un_saut(doc):
+        doc.paragraphs[2].add_run().add_break(WD_BREAK.PAGE)
+    points = "………… " * 40
+    fichier = Document(io.BytesIO(remplir(cadre(UN, "Décrire l'équipe.", points, DEUX, points, points, "", "Page à dater : ………", preparer=un_saut))))
+    textes = [p.text.replace("\u00a0", " ") for p in fichier.paragraphs]
+    assert [t for t in textes if "…" in t] == ["Page à dater : ………"], "un champ garde ses points"
+    suite = [textes.index(t) for t in ("Décrire l'équipe.", EFFECTIF, MATERIEL, DEUX, "Nous suivons trois phases.", "Page à dater : ………")]
+    assert suite == sorted(suite) and _tournent(fichier) == [DEUX]
+
+
+@pytest.mark.parametrize("dessus, attendu", [
+    (["", "VALEUR ENVIRONNEMENTALE"], [MATERIEL, "VALEUR ENVIRONNEMENTALE", DEUX]),              # le titre du groupe suivant
+    (["…………………………", "VALEUR ENVIRONNEMENTALE", ""], [MATERIEL, "VALEUR ENVIRONNEMENTALE", DEUX]),
+    (["JOINDRE LE PLANNING"], ["JOINDRE LE PLANNING", MATERIEL, DEUX]),                           # une consigne, à la suite des autres
+    (["", "A COMPLETER PAR LE CANDIDAT"], ["A COMPLETER PAR LE CANDIDAT", MATERIEL, DEUX]),
+])
+def test_un_chapitre_ne_s_ecrit_pas_sous_l_intitule_du_groupe_suivant(dessus, attendu):
+    lignes = lu(remplir(cadre(UN, "Décrire l'équipe.", *dessus, DEUX)))
+    assert [x for x in lignes if x in attendu] == attendu
+
+
+def test_l_intitule_du_groupe_tourne_la_page_avec_son_chapitre():
+    def tournent(*blocs, **plus) -> list[str]:
+        return [p.text for p in _paragraphes(UN, "Décrire l'équipe.", *blocs, DEUX, en_haut=(METHODE,), **plus) if p.paragraph_format.page_break_before]
+
+    assert tournent("", "VALEUR ENVIRONNEMENTALE") == ["VALEUR ENVIRONNEMENTALE"]
+    assert tournent("", "VALEUR ENVIRONNEMENTALE", preparer=lambda doc: doc.paragraphs[2].add_run().add_break(WD_BREAK.PAGE)) == [
+        "VALEUR ENVIRONNEMENTALE"]
+
+
+def test_aucune_ligne_vide_ne_finit_le_document():
+    assert _paragraphes(UN, "", DEUX, "………… " * 40, "", "")[-1].text != ""
+    assert [p.text for p in _paragraphes(UN, "", DEUX, "", "Signature du candidat", "", "")[-3:]] == ["Signature du candidat", "", ""]
+
+
+def _tournent(fichier) -> list[str]:
+    """Les lignes qui commencent leur page ; aucun saut ne reste seul sur la sienne."""
+    assert next(fichier.element.body.iter(qn("w:br")), None) is None
+    return [p.text for p in fichier.paragraphs if p.paragraph_format.page_break_before]
+
+
+def test_le_saut_de_page_de_l_acheteur_sous_une_reponse_passe_au_titre_suivant():
     def un_saut(doc):
         doc.paragraphs[3].add_run().add_break(WD_BREAK.PAGE)
     fichier = Document(io.BytesIO(remplir(cadre("Moyens humains et matériels", "Décrire l'équipe.", "", "", "Méthodologie d'exécution",
                                                 preparer=un_saut))))
-    textes = ["[saut]" if next(p._p.iter(qn("w:br")), None) is not None else p.text for p in fichier.paragraphs]
-    suite = [textes.index(t) for t in ("Décrire l'équipe.", EFFECTIF, MATERIEL, "[saut]", "Méthodologie d'exécution", "Nous suivons trois phases.")]
-    assert suite == sorted(suite) and textes.count("[saut]") == 1
-
-
-UN, DEUX = "Moyens humains et matériels", "Méthodologie d'exécution"
+    textes = [p.text for p in fichier.paragraphs]
+    suite = [textes.index(t) for t in ("Décrire l'équipe.", EFFECTIF, MATERIEL, "Méthodologie d'exécution", "Nous suivons trois phases.")]
+    assert suite == sorted(suite) and _tournent(fichier) == [DEUX]
 
 
 def _paragraphes(*blocs, en_haut=(), preparer=None) -> list:
@@ -386,7 +426,7 @@ def test_un_chapitre_limite_commence_sa_page_le_preambule_avec_le_premier():
 
     assert tournent("Garde", UN, "", "", DEUX) == [CARTE, DEUX]                                  # il ouvre par le nom et le préambule
     assert tournent(UN, DEUX) == [DEUX]                                                          # en haut du fichier
-    assert tournent("Garde", UN, "", DEUX, preparer=lambda doc: doc.paragraphs[2].add_run().add_break(WD_BREAK.PAGE)) == [CARTE]
+    assert tournent("Garde", UN, "", DEUX, preparer=lambda doc: doc.paragraphs[2].add_run().add_break(WD_BREAK.PAGE)) == [CARTE, DEUX]
 
 
 def test_le_saut_que_l_acheteur_met_avant_son_premier_titre_passe_avant_le_preambule():

@@ -36,7 +36,7 @@ from services import memoire_markdown as md
 from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
 from services.listes_texte import (
-    a_remplir, est_une_note, fond, intitule_de_groupe, places_a_remplir, reperes as reperes_de, titre_et_consigne,
+    INTITULE_MAX, a_remplir, en_capitales, est_une_note, fond, intitule_de_groupe, places_a_remplir, reperes as reperes_de, titre_et_consigne,
 )
 from services.marque_ia import marquer_word
 from services.renvois_memoire import dans_le_memoire, numeros_de
@@ -53,6 +53,7 @@ _LARGE = 0.35               # part de la largeur du tableau à partir de laquell
 _AUTOUR = 45                # lettres de plus, au plus, sur la ligne d'un titre : son numéro, ses points
 _AVANT = 20                 # dont celles qui le précèdent
 _VIDES_POUR_ECRIRE = 2      # lignes vides de suite qui font une place
+_POINTILLES = 300           # points de suite, deux lignes environ : une place pour écrire, pas un champ
 _DECOMPRESSE_MAX = 60 * MO  # ses images comprises ; un cadre fait quelques pages
 _LIGNES_MAX = 5000          # paragraphes et rangées
 _RESTE_MAX = 90             # lettres d'un champ que l'entreprise complétera elle-même, tel que l'écran le nomme
@@ -298,11 +299,19 @@ def _debut(lignes: list[_Ligne], reperes: list[Repere]) -> int:
 
 def commencer_une_page(lignes: list[_Ligne], reperes: list[Repere], chapitres: Collection[str]) -> None:
     """Une page de texte à cheval sur deux feuilles en compte deux pour qui les tourne : ces chapitres commencent en haut de la leur. Un
-    titre dans un tableau reste où l'acheteur l'a mis."""
-    premier = min(i for i, _, _ in reperes)
+    titre dans un tableau reste où l'acheteur l'a mis. Le saut de page qu'il laisse sous une réponse passe au titre suivant : seul sur sa ligne,
+    une page pleine le pousserait sur la suivante, et la tournerait blanche."""
+    debuts = [i for i, _, section in reperes if section is None]
     for i, chapitre, section in reperes:
-        rang = _debut(lignes, reperes) if i == premier else i
-        if section is None and chapitre.id in chapitres and lignes[rang].tableau is None and not _en_haut(lignes, rang):
+        avant = max((d for d in debuts if d < i), default=None)
+        rang = _debut(lignes, reperes) if avant is None else _fin(lignes, avant, i)         # l'intitulé de son groupe tourne avec lui
+        if section is not None or lignes[rang].tableau is not None:
+            continue
+        sauts = [] if avant is None else [saut for ligne in takewhile(lambda ligne: ligne.muette and ligne.tableau is None, reversed(lignes[:rang]))
+                                          for saut in ligne.el.iter(qn("w:br")) if saut.get(qn("w:type")) == "page"]
+        for saut in sauts:
+            saut.getparent().remove(saut)
+        if sauts or chapitre.id in chapitres and not _en_haut(lignes, rang):
             lignes[rang].el.get_or_add_pPr().pageBreakBefore_val = True
 
 
@@ -377,12 +386,17 @@ def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: 
 
 
 def _fin(lignes: list[_Ligne], debut: int, suivant: int) -> int:
-    """Où finit la place d'un chapitre : au titre du suivant, ou à l'intitulé de groupe qui le précède (« Thématiques : », puis « 1. »)."""
+    """Où finit la place d'un chapitre : au titre du suivant, ou à l'intitulé de groupe qui le précède (« Thématiques : », puis « 1. » ;
+    « VALEUR ENVIRONNEMENTALE », détaché de ce qui le précède)."""
     if suivant == len(lignes):
         return suivant
     dernier = next((k for k in range(suivant - 1, debut, -1) if not lignes[k].vide), debut)
-    intitule = dernier > debut and intitule_de_groupe(_texte(lignes[dernier].el).strip(), reperes_de(_texte(lignes[suivant].el))[0])
-    return dernier if intitule else suivant
+    if dernier == debut:
+        return suivant
+    texte, titre = _texte(lignes[dernier].el).strip(), _texte(lignes[suivant].el)
+    detache = lignes[dernier].tableau is None and lignes[dernier - 1].muette and not lignes[dernier].vierge
+    en_grand = detache and len(texte) <= INTITULE_MAX and en_capitales(texte) and not en_capitales(titre) and not a_remplir(texte)
+    return dernier if en_grand or intitule_de_groupe(texte, reperes_de(titre)[0]) else suivant
 
 
 def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) -> _Place | None:
@@ -406,12 +420,27 @@ def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) 
         if ligne.tableau is None and fin == len(lignes) and any(se_signe(cle) for cle in ligne.cles):
             break                                               # « Fait à…, le… », sous la dernière partie
         corps.append(ligne)
-    pleines = [k for k, ligne in enumerate(corps) if not ligne.muette]
+    pointilles = _pointilles(corps)
+    pleines = [k for k, ligne in enumerate(corps[:pointilles]) if not ligne.muette]
     dernier = pleines[-1] + 1 if pleines else 0
-    if stricte and len(corps) - dernier < _VIDES_POUR_ECRIRE:
+    if stricte and pointilles is None and len(corps) - dernier < _VIDES_POUR_ECRIRE:
         return None
     apres = corps[dernier - 1] if dernier else titre
     return _Place("apres", apres.tableau if apres.tableau is not None else apres.el, _largeur_page(cible, apres.el))
+
+
+def _pointilles(corps: list[_Ligne]) -> int | None:
+    """La première des lignes de « …………… » où l'acheteur fait écrire à la main ; le texte qui les suit reste dessous."""
+    debut = points = 0
+    for k, ligne in enumerate(corps):
+        texte = _texte(ligne.el) if ligne.tableau is None and ligne.muette else None
+        if texte is None:
+            debut, points = k + 1, 0
+            continue
+        points += 3 * texte.count("…") + 2 * texte.count("_") + texte.count(".")
+        if points >= _POINTILLES:
+            return debut
+    return None
 
 
 def se_signe(cle: str) -> bool:
@@ -681,6 +710,8 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         apres = place.el
         if touche_la_suite(apres):
             _eloigner(ecrits[-1])
+        for p in pointilles_dessous(apres):
+            sans_pointilles(p)
         for p in _places_dessous(apres):
             p.getparent().remove(p)
         for el in ecrits:
@@ -702,6 +733,18 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         _solidaire(ecrits[0], False)
     _aerer(cellule)
     _laisser_grandir(cellule.getparent())
+
+
+def pointilles_dessous(el) -> list:
+    """Des lignes, ou des pages, de « …………… » pour écrire à la main sous cet élément."""
+    return [p for p in takewhile(lambda suivant: suivant.tag == _P and _vierge(suivant), el.itersiblings()) if _texte(p) and _rien(_texte(p))]
+
+
+def sans_pointilles(p) -> None:
+    """Le paragraphe reste, vide, et le saut de page qu'il porte aussi."""
+    for run in p.iter(qn("w:r")):
+        for x in [x for x in run if x.tag in (_T, _TAB) or x.tag == qn("w:br") and x.get(qn("w:type")) not in ("page", "column")]:
+            run.remove(x)
 
 
 def touche_la_suite(el) -> bool:
@@ -782,7 +825,7 @@ def _resserrer(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -
     for ligne in serrees:
         if ligne.tableau is not None:
             _laisser_grandir(ligne.el)
-    for p in _vides_de_trop(serrees, ecrites):
+    for p in _vides_de_trop(lignes, serrees, ecrites):
         p.getparent().remove(p)
     for ligne in _avec_leur_reponse(lignes, reperes, ecrites):
         _solidaire(ligne.el, True)
@@ -806,8 +849,9 @@ def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set
     return solidaires
 
 
-def _vides_de_trop(serrees: list[_Ligne], ecrites: set[int]) -> list:
-    """Les lignes vides à retirer : une au plus entre deux textes ; dans une cellule, aucune au début ni à la fin."""
+def _vides_de_trop(lignes: list[_Ligne], serrees: list[_Ligne], ecrites: set[int]) -> list:
+    """Les lignes vides à retirer : une au plus entre deux textes ; dans une cellule, aucune au début ni à la fin ; aucune en fin de document,
+    où la réponse la pousserait sur une feuille de plus."""
     retirees, suite = [], []
     for ligne in [*serrees, _Ligne(None, tableau=serrees)]:
         if ligne.tableau is None:
@@ -820,6 +864,9 @@ def _vides_de_trop(serrees: list[_Ligne], ecrites: set[int]) -> list:
                 retirees += _en_trop([p for p in tc if p.tag == _P], garder_un=True)
     # poussée seule sur la page suivante, une ligne vide y laisserait une feuille blanche avant celle qui tourne
     seules = [avant.el for avant, ligne in pairwise(serrees) if ligne.tableau is avant.tableau is None and saut_de_page(ligne.el) == "avant"]
+    if serrees[-1] is lignes[-1]:
+        seules += [ligne.el for ligne, avant in takewhile(lambda deux: deux[0].tableau is deux[1].tableau is None and deux[0].vide,
+                                                          pairwise(reversed(serrees)))]
     return retirees + [p for p in seules if _rien(_texte(p)) and not _porte(p) and not any(p is deja for deja in retirees)]
 
 
