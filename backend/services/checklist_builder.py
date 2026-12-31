@@ -44,9 +44,9 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services import annexes_acte, cadre_tableur
+from services import annexes_acte, cadre_tableur, prestations_supplementaires
 from services.cahiers_acheteur import CADRE, CAHIER, PREMIER_ARTICLE, TYPES, ccap_vaut_acte_au_reglement, vaut_acte
-from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_checklist
+from services.checklist_typology import ACTE_DE_LA_VARIANTE, ACTE_DES_PSE, AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
 from services.exigences_du_lot import du_lot
@@ -446,6 +446,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lignes = avec_ceux_qui_se_disent(lignes, _avec_leur_debut(db, propres), lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lignes = _avec_les_annexes_du_reglement(db, project_id, lignes)
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
+    lignes = _avec_les_actes_dus(lignes, champs, lot_ouvert)
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
                                           lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"],
                                           en_annexe=not trames.get(VISITE) and attestation_en_annexe(db, project_id) is not None)
@@ -522,6 +523,14 @@ def _avec_les_annexes_de_l_acte(db: Session, project_id: str, lignes: list) -> l
         p.id for p in pieces if annexes_acte.numero_du_fichier(p.file_name)}
     lues = pieces_recues(db, project_id).filter(ProjectDocument.id.in_(voulues - {None})).order_by(ProjectDocument.id).all()
     return annexes_acte.avec_les_annexes(lignes, lues)
+
+
+def _avec_les_actes_dus(lignes: list, champs: Optional[dict], lot: Optional[str]) -> list:
+    """L'acte d'engagement à part n'est pas « si concerné » quand le règlement impose à ce lot une prestation supplémentaire, ou une variante,
+    que l'acheteur nomme."""
+    dus = {nom for cle, nom in (("prestations_supplementaires", ACTE_DES_PSE), ("variantes_exigees", ACTE_DE_LA_VARIANTE))
+           if prestations_supplementaires.noms((champs or {}).get(cle), lot)}
+    return [replace(l, si=None) if l.label in dus else l for l in lignes]
 
 
 def attestation_en_annexe(db: Session, project_id: str) -> Optional[ProjectDocument]:

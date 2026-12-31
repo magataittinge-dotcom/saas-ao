@@ -338,6 +338,27 @@ def test_l_attestation_de_visite_de_l_acheteur_est_dans_la_liste(client, ao, tes
         assert "Les visites sont obligatoires" in lignes[0]["source_in_rc"] and lignes[0]["source_page"] == 4
 
 
+@pytest.mark.parametrize("champ, nom", [
+    ("prestations_supplementaires", "Acte d'engagement distinct pour les prestations supplémentaires (PSE)"),
+    ("variantes_exigees", "Acte d'engagement distinct pour la variante")])
+@pytest.mark.parametrize("prestations, attendu", [
+    ([{"code": "Option 1", "nom": "Luminaires", "lot": "lot1"}], "obligatoire"), ([{"code": "PSE 1", "nom": "Portail", "lot": None}], "obligatoire"),
+    ([{"code": "PSE 1", "nom": "Portail", "lot": "lot2"}], "si_concerne"), ([], "si_concerne"), (None, "si_concerne")])
+def test_l_acte_d_engagement_d_une_option_imposee_a_ce_lot_est_a_joindre(client, ao, test_org, champ, nom, prestations, attendu):
+    """« Toute offre ne comportant pas de réponse à l'ensemble des PSE sera irrégulière » : celui de l'option restait dans « Si concerné »."""
+    ao.add(ComplianceItem(project_id=AO, exigence_text="Un acte d'engagement par prestation", category="offre", priority="obligatoire", status="non_couvert",
+                          lot="_commun", source_excerpt="L'acte d'engagement (document distinct de l'offre de base)", piece={
+                              "type": "acte_engagement", "quand": "depot", "si": "autre",
+                              "nom": "Acte d'engagement distinct de la " + ("PSE" if champ.startswith("p") else "variante")}))
+    ao.query(ComplianceItem).filter(ComplianceItem.id == "ae").one().piece = {"type": "acte_engagement", "nom": "Acte d'engagement", "quand": "depot"}
+    projet = ao.query(Project).filter(Project.id == AO).one()
+    valeur = None if prestations is None else {"prestations": prestations, "ecartee": False}
+    projet.critical_fields = {**projet.critical_fields, "lot1": {champ: {"value": valeur, "source": None}}}
+    ao.commit()
+    _refaire(ao, test_org)
+    assert [l["obligation"] for l in _liste(client) if l["details"] == nom] == [attendu]
+
+
 def test_l_attestation_demandee_n_a_qu_une_ligne_et_suit_le_lot_ouvert(client, ao, test_org):
     _trames(ao, ("Attestation de visite lot 2.doc", "attestation_visite_template", ["2"]))
     _visite(ao, "obligatoire", "lot2")

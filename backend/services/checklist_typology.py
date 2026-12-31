@@ -387,6 +387,7 @@ class ChecklistPlan:
 # la ligne de l'acte d'engagement cachait.
 _ACTE_A_PART = re.compile(r"actes? d.engagement(?: (?:distincts?|separes?|specifiques?|propres?|pour|de|d|des|du|a|au|aux|chaque|la|les|l|l.offre|offre|une?))*[ '’]+"
                           r"(?:(pse|prestations? supplementaires?(?: eventuelles?)?)|variantes?)(?: \(?pse\)?)?(?: n ?.? ?\d{1,2})?")
+ACTE_DES_PSE, ACTE_DE_LA_VARIANTE = (f"Acte d'engagement distinct pour {quoi}" for quoi in ("les prestations supplémentaires (PSE)", "la variante"))
 
 
 def _acte_a_part(exigence) -> Optional[str]:
@@ -395,7 +396,7 @@ def _acte_a_part(exigence) -> Optional[str]:
     if not isinstance(piece, dict) or demandees.CODES.get(piece.get("type")) != "acte_engagement":
         return None
     nomme = _ACTE_A_PART.fullmatch(_norm(piece.get("nom")))
-    return nomme and f"Acte d'engagement distinct pour {'les prestations supplémentaires (PSE)' if nomme[1] else 'la variante'}"
+    return nomme and (ACTE_DES_PSE if nomme[1] else ACTE_DE_LA_VARIANTE)
 
 
 def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPlan:
