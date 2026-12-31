@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 from contextlib import contextmanager
 from functools import partial
+from types import SimpleNamespace
 from typing import IO, Annotated, List, NamedTuple, Optional, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, UploadFile, File, Form
 from sqlalchemy import or_
@@ -32,15 +33,15 @@ from services.piece_scannee import numerisee
 from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
-from services.document_tagger import assign_document_lots, lots_de_la_piece
-from services import activite_ao, allotissement, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
+from services.document_tagger import assign_document_lots, est_commune, lots_de_la_piece
+from services import activite_ao, allotissement, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pieces_numerotees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
 from services.chrono import chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, LotAffiche, avancer, cle_du_lot, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
-from services.lots_cites import lots_cites
+from services.lots_cites import dit_tous_les_lots, lots_cites
 from services.pieces_par_lot import TYPES_SUIVIS
 from services.rangement_archive import Dossiers, lots_de, nommer
 from services.texte_libre import sans_controles
@@ -1240,6 +1241,9 @@ def _ranger_sous(db: Session, doc: ProjectDocument, type_: str) -> None:
     # Le type décide des lots de la pièce : un cahier des charges nommé « … plans » restait « pour information » une fois
     # corrigé, et n'était jamais analysé.
     doc.related_lots = lots_de_la_piece(doc)
+    if (connus := doc.project.lots_detectes) and not doc.is_user_completed:
+        voisines = pieces_recues(db, doc.project_id, ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots)
+        doc.related_lots = pieces_numerotees.dans_sa_serie(doc, voisines, connus)
     retypee = len(types) > 1
     project_id, org_id = doc.project_id, doc.project.organization_id if retypee or lots != doc.related_lots else None
     db.commit()
@@ -1660,6 +1664,8 @@ def replace_project_documents(
             nouvelle.file_name = ancienne.file_name
         nouvelle.type = ancienne.type
         nouvelle.related_lots = lots_de_la_piece(nouvelle)
+        if est_commune(nouvelle.related_lots) and not dit_tous_les_lots(nouvelle.file_name):
+            nouvelle.related_lots = ancienne.related_lots       # « DPGF03_V2.xlsx » remplace « DPGF03_Façades.xlsx », rattachée au lot 3
     if retirees:
         _retirer_pieces(db, project_id, user.organization_id, retirees)
 
@@ -1862,6 +1868,8 @@ def _ranger_lots(project_id: str, docs_data: list, echec: bool = False, **result
                     lot["user_label"] = ancien["user_label"]
             for champ, valeur in resultat.items():
                 setattr(project, champ, valeur)
+            for piece, siens in pieces_numerotees.attacher([SimpleNamespace(**d) for d in docs_data], project.lots_detectes).items():
+                db.query(ProjectDocument).filter(ProjectDocument.id == piece).update({"related_lots": siens}, synchronize_session=False)
             if renommes:        # leur lot n'est pas dans cette liste : ils attendent la recherche suivante
                 project.lots_ecartes = {**(project.lots_ecartes or {}), "renommes": renommes}
         fin = {"etat": "error", "detail": _MSG_LOTS_ECHEC} if echec else {}

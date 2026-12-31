@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import StepLotSelection from '@/routes/project/StepLotSelection'
-import { delaiRelecture, etatDesLots, type EtatLots } from '@/lib/etatLots'
+import { delaiRelecture, etatDesLots, rechercheFinie, type EtatLots } from '@/lib/etatLots'
 import type { Project } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
 
@@ -82,4 +82,14 @@ test('un dossier modifié au dépôt (pièce ajoutée, retirée, retypée) fait 
   assert.match(depot, /\{erreurType && <Message ton="erreur" titre="Le type de ce fichier n’a pas changé"/)
   const lots = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
   assert.match(lots, /if \(lotsInitialized && recherche\) \{\s*setLots\(\[\]\)\s*setChoix\(null\)\s*setLotsInitialized\(false\)\s*\}/)
+})
+
+test('la recherche finie, les pièces sont relues : elle vient de les ranger dans leur lot', () => {
+  const trouves = etatDesLots({ lots: LOTS })
+  assert.equal(rechercheFinie(EN_COURS, trouves), true)
+  assert.equal(rechercheFinie(EN_COURS, EN_COURS), false)
+  assert.equal(rechercheFinie(undefined, trouves), false, 'les lots étaient déjà connus : rien à relire')
+  assert.equal(rechercheFinie(trouves, trouves), false)
+  const lots = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
+  assert.match(lots, /if \(rechercheFinie\([^\n]*etat\)\) \{\s*queryClient\.invalidateQueries\(\{ queryKey: \['project-documents', project\.id\] \}\)/)
 })

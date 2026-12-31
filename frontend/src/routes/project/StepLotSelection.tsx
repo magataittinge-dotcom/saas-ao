@@ -1,6 +1,6 @@
 import { useState, useRef, type ReactNode } from 'react'
 import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer, TOUS } from '@/lib/choixLots'
-import { delaiRelecture, etatDesLots, lotsAAfficher, type ReponseRouteLots } from '@/lib/etatLots'
+import { delaiRelecture, etatDesLots, lotsAAfficher, rechercheFinie, type ReponseRouteLots } from '@/lib/etatLots'
 import { etiquettesSourceLot, phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -319,6 +319,9 @@ export default function StepLotSelection({ project }: Props) {
       const { data } = await api.get<ReponseRouteLots>(`/projects/${project.id}/lots`, { params })
       essaiDemande.current = false
       const etat = etatDesLots(data)
+      if (rechercheFinie(queryClient.getQueryData(['projects', project.id, 'lots']), etat)) {
+        queryClient.invalidateQueries({ queryKey: ['project-documents', project.id] })
+      }
       if (etat.etat !== 'en-cours') queryClient.invalidateQueries({ queryKey: ['projects', project.id], exact: true })
       return etat
     },
