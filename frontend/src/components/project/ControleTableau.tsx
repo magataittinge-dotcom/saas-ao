@@ -17,7 +17,7 @@ export const phraseLettres = (montant: number): string =>
   `En toutes lettres, ce formulaire dit ${euros.format(montant)}. Aucun montant en chiffres n’y est égal\u00a0: vérifiez que les deux se répondent.`
 
 /** Ce qui reste à relire dans un acte d'engagement déposé ; rien quand ses montants se répondent. */
-export const ecartsDeMontant = (item: Pick<ChecklistItem, 'montant_offre' | 'montants_en_lettres' | 'status'>): string[] => item.status === 'non_applicable' ? [] : [
+export const ecartsDeMontant = (item: Pick<ChecklistItem, 'montant_offre' | 'montants_en_lettres'>): string[] => [
   ...(item.montant_offre && !item.montant_offre.ecrit ? [phraseMontant(item.montant_offre)] : []),
   ...(item.montants_en_lettres ?? []).map(phraseLettres),
 ]
