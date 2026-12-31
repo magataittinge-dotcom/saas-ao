@@ -11,6 +11,8 @@ Chaînes inventées, de même forme que le CCAP de Gueux.
 import re
 from types import SimpleNamespace
 
+import pytest
+
 import services.lot_detector as ld
 import services.lots_tableur as lt
 
@@ -103,3 +105,27 @@ def test_rc_et_ccap_noms_affiches_sans_index():
     lots = {l["id"]: l["nom"] for l in ld.detect_all_lots(docs, uploads_root=None)}
     assert lots == ATTENDUS
     assert not any(_INDEX.search(nom) for nom in lots.values())
+
+
+# ── Le sommaire des pièces et le tableau des heures d'insertion (tribunal, façades) ─────────────────────────────────────────────────
+
+def test_les_heures_d_insertion_ne_finissent_pas_le_nom_du_lot():
+    from services.lot_detector import _detect_lots_from_rc_text
+    texte = ("RÈGLEMENT DE LA CONSULTATION\nDésignation des lots Nombres d’heures à réaliser\nLot n°1 VRD – GROS ŒUVRE 105 h\n"
+             "Lot n°3 RAVALEMENT & CHANVRE 1 210 heures\nLot n°5 MENUISERIES 30 h\n")
+    assert [d.nom for d in _detect_lots_from_rc_text(texte, "rc")] == [
+        "Lot 1 — VRD – GROS ŒUVRE", "Lot 3 — RAVALEMENT & CHANVRE", "Lot 5 — MENUISERIES"]
+
+
+@pytest.mark.parametrize("nom", ["Dépannage 24 h/24", "Astreinte 24 h", "Ascenseurs, dépannage sous 4 h"])
+def test_un_intitule_garde_ses_heures(nom):
+    from services.lots_tableur import _intitule
+    assert _intitule(nom) == nom
+
+
+def test_le_cahier_commun_du_sommaire_n_est_pas_un_lot():
+    from services.lot_detector import _detect_lots_from_rc_text
+    texte = "SOMMAIRE DES PIÈCES\nLot 00 _CCTC - A4 E00\nLot 01 _VRD - Gros œuvre - A4 E01\nLot 02 _Paysage - A4 E02\n"
+    lots = _detect_lots_from_rc_text(texte, "autre")
+    assert [d.id for d in lots] == ["lot1", "lot2"]
+    assert all("_" not in d.nom for d in lots)

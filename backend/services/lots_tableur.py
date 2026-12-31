@@ -53,8 +53,8 @@ _ONGLET_GENERAL = re.compile(
 # PRESCRIPTIONS COMMUNES GÉNÉRALES » détecté depuis un titre de CCTP).
 # « Gros œuvre et ouvrages annexes », lui, en est un.
 _NOT_A_LOT_LABEL = re.compile(
-    r'^\W*annexe|\bannexe\s+(?:aux?\b|à\b|n\W|\d)|prescriptions?\s+communes?|g[eé]n[eé]ralit[eé]s'
-    r'|^\W*(?:cahier\s+des\s|c\.?\s?c\.?\s?t\.?\s?[cpg]\b)|\b(?:clauses|dispositions)\s+(?:techniques\s+|administratives\s+)?communes\b',
+    r'^[\W_]*annexe|\bannexe\s+(?:aux?\b|à\b|n\W|\d)|prescriptions?\s+communes?|g[eé]n[eé]ralit[eé]s'
+    r'|^[\W_]*(?:cahier\s+des\s|c\.?\s?c\.?\s?t\.?\s?[cpg]\b)|\b(?:clauses|dispositions)\s+(?:techniques\s+|administratives\s+)?communes\b',
     re.IGNORECASE,
 )
 # Le « lot 00 » est d'ordinaire ce qui vaut pour tous les autres ; « Lot 00 — Désamiantage » en est un.
@@ -79,9 +79,11 @@ _COLONNE_INDEX = re.compile(
     rf'(?<![\s\-–—:(])[\s\-–—:(]*{_INDEX_REVISION}(?:\s*(?:[+/,&]|et)\s*{_INDEX_REVISION})*[\s)]*$'
 )
 # Les autres colonnes lues sur la ligne du lot : l'estimation de l'acheteur (« 45 000 € HT »), le code CPV (« 45261210-9 »). Ce qui
-# les suit est encore une colonne. Un prix ne doit jamais atteindre la page de garde du mémoire.
+# les suit est encore une colonne. Un prix ne doit jamais atteindre la page de garde du mémoire. Les heures d'insertion (« 210 h »)
+# finissent la ligne ; « Dépannage 24 h/24 » est un intitulé.
 _AUTRE_COLONNE = re.compile(
-    r'(?<![\s\-–—:(|])[\s\-–—:(|]*(?:\b\d{1,3}(?:[\s.]?\d{3})*(?:,\d{1,2})?\s*(?:€|euros?\b)|(?:\bCPV\b\W*)?\b\d{8}(?:-\d)?\b).*$',
+    r'(?<![\s\-–—:(|])[\s\-–—:(|]*(?:\b\d{1,3}(?:[\s.]?\d{3})*(?:,\d{1,2})?\s*(?:€|euros?\b)|(?:\bCPV\b\W*)?\b\d{8}(?:-\d)?\b).*$'
+    r'|\s+(?!24\b)(?:\d{1,3}[\s.]\d{3}|\d{2,4})\s?(?:h|heures?)\s*$',
     re.IGNORECASE,
 )
 # « Lot 01 — 913 26 96 Peinture » : le numéro que l'acheteur donne au marché du lot, six chiffres au moins.
@@ -189,7 +191,7 @@ def _sans_colonnes(texte: str) -> str:
 def _intitule(texte: str) -> str:
     """La désignation d'un lot telle qu'elle s'affiche, jusque sur la page de garde du mémoire : entière et seule ; au-delà de
     120 caractères, coupée au dernier mot et finie par « … »."""
-    libelle = _sans_colonnes(texte).strip(' ,;:—–-')
+    libelle = _sans_colonnes(texte).strip(' ,;:—–-_')
     entre_guillemets = re.fullmatch(r'[«“"(]\s*([^«»“”"()]+?)\s*[»”")]', libelle)
     libelle = entre_guillemets.group(1) if entre_guillemets else libelle
     return abreger(libelle[:1].upper() + libelle[1:], _INTITULE_MAX)
