@@ -70,6 +70,12 @@ def test_un_tableau_dont_seul_l_en_tete_parle_d_heures(texte):
     assert lu == {"par_lot": {"lot1": 35, "lot2": 1070, "lot8": 35, "lot17": 35}} and source["excerpt"] == "Lots Volume d’Heures d'insertion"
 
 
+def test_un_en_tete_sans_rangee_lisible_laisse_lire_les_lignes_qui_nomment_leur_lot():
+    texte = ("Le titulaire s'engage à réaliser des heures d'insertion, dont le nombre minimal est fixé pour chaque lot :\nLots et heures d'insertion\n\n"
+             "Lot 01 - Gros œuvre : 350 heures\nLot 02 - Menuiseries extérieures : 120 h\n")
+    assert _lu(texte) == {"par_lot": {"lot1": 350, "lot2": 120}}
+
+
 PAR_LOT = ("Le titulaire s'engage à réaliser des heures d'insertion, dont le nombre minimal est fixé pour chaque lot comme suit :\n"
            "Lot 01 - Gros œuvre : 350 heures\nLot 02 - Menuiseries extérieures (bois et aluminium) : 120 h\nLot 11 - Peinture 80 heures\nLes lots 3 à 10 ne sont pas concernés.\n")
 

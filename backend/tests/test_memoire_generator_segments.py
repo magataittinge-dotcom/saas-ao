@@ -75,7 +75,7 @@ def _build_side_effect(*, drop_delai: bool = False):
     return side_effect, calls
 
 
-async def _run(gen, *pieces):
+async def _run(gen, *pieces, **plus):
     return await gen.generate(
         organization=_make_org(),
         memoire_config=None,
@@ -90,6 +90,7 @@ async def _run(gen, *pieces):
         reference_template_text=None,
         project_id=None,
         raison_sociale="ENTREPRISE TEST",   # la raison sociale arrive du routeur (règle de lecture unique)
+        **plus,
     )
 
 
@@ -162,6 +163,17 @@ async def test_un_accord_cadre_ne_se_raconte_pas_comme_un_chantier(monkeypatch):
         communs = {kw["messages"][0]["content"][1]["text"] for kw in calls["kwargs"]}
         assert len(communs) == 1 and ("TYPE DE LOT : Lot 02 - Étanchéité - Couverture\n\nFORME DU MARCHÉ : accord-cadre à bons de commande, 2 ans. "
                                       in communs.pop()) is dite
+
+
+@pytest.mark.asyncio
+async def test_la_redaction_ne_connait_que_les_tranches_de_son_lot(monkeypatch):
+    rc = SimpleNamespace(type="rc", file_name="RC.pdf", related_lots=["all"],
+                         extracted_text="Tranche optionnelle 1 : lots 2 et 5\nTranche optionnelle 2 : lot 5\nTranche optionnelle 3 : lot 2")
+    gen = MemoireGenerator()
+    side_effect, calls = _build_side_effect()
+    monkeypatch.setattr(gen.client.messages, "stream", side_effect)
+    await _run(gen, rc, selected_lot="lot2")
+    assert all("une tranche ferme et 2 tranches optionnelles" in kw["messages"][0]["content"][1]["text"] for kw in calls["kwargs"])
 
 
 @pytest.mark.asyncio
