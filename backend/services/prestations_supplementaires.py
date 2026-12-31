@@ -41,7 +41,7 @@ _APRES_LE_NOM = re.compile(r"\s+[-–—(]?\s*(?:lot\s*(?:n\s?[°o]\s?)?\d|voir\
 _DIT = r"\b(?:precise|decri[tr]|detaille|presente|indique|expose|developpe|traite|comporte|comprend)\w*\b"
 _PSE = r"(?:\bprestations?\s+supplementaires?\b|\bp\.?s\.?e\b)"
 # « Ajouter un chapitre spécifique à chaque PSE dans le mémoire technique »
-_DITES_AU_MEMOIRE = re.compile(rf"\bchapitre\b[^;:•]{{0,60}}?{_PSE}[^;:•]{{0,60}}?\bmemoire\b|\bmemoire\b[^;:•]{{0,80}}?\bchapitre\b[^;:•]{{0,60}}?{_PSE}|\bmemoire\b[^;:•,]{{0,80}}?{_DIT}[^;:•]{{0,160}}?{_PSE}|{_PSE}[^;:•]{{0,200}}?{_DIT}[^;:•]{{0,60}}?\bmemoire\b")
+_DITES_AU_MEMOIRE = re.compile(rf"\bchapitre\b[^;:•]{{0,60}}?{_PSE}[^;:•]{{0,60}}?\bmemoire\b|\bmemoire\b[^;:•,]{{0,80}}?{_DIT}[^;:•]{{0,160}}?{_PSE}|{_PSE}[^;:•]{{0,200}}?{_DIT}[^;:•]{{0,60}}?\bmemoire\b")
 _PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
 # « Option n°1 : Luminaires 600x600 », « 5.2 PSE 2 – Portail » : le titre qu'en donne le cahier du lot, quand le règlement y renvoie.
 _AU_CAHIER = re.compile(r"^[^\w\n]{0,4}(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*[-–—]?\s*)?(?P<mot>options?|p\.?s\.?e\.?|prestations?\s+supplementaires?(?:\s+eventuelles?)?)\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*(?=[^\W\d_])", re.M)

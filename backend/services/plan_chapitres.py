@@ -67,13 +67,17 @@ _TITRE_LONG = 80
 _EXACT_LONG = 120           # au-delà, les mots mêmes de l'acheteur s'arrêtent à un groupe de mots ; sans coupe possible, ils restent entiers
 
 
+# « Moyens spécifiques proposés concernant la propreté, la sécurité et l'hygiène du chantier » : trop long, il se titre par son sujet.
+_CONCERNANT = re.compile(r"(?:(?:les?|la|des)\s)?(?:moyens|dispositions|mesures|methodes|procedures|engagements)\s(?:\w+\s){0,4}?concernant\s(?=(?:l'|(?:les?|la)\s)\w)")
+
+
 def titre_court(libelle: str, exact: bool = False) -> str:
     """Le titre d'une rubrique dans le mémoire. ``exact`` (cadre de l'acheteur) : ses mots, tels quels. Dans une phrase du
     règlement : « Des indications concernant la provenance des principales fournitures et, éventuellement, … » se titre
     « Provenance des principales fournitures ». Un titre trop long s'arrête à la fin d'un groupe de mots."""
     titre = libelle
     if not exact:
-        for motif in (_CANDIDAT, VERBE_DE_TETE, _ENTREE, _ARTICLE):
+        for motif in (_CANDIDAT, VERBE_DE_TETE, _ENTREE, *([_CONCERNANT] if len(titre) > _TITRE_LONG else []), _ARTICLE):
             if m := motif.match(fond(titre)):
                 titre = titre[m.end():]
         if chaine := _EN_CHAINE.match(fond(titre)):
@@ -248,6 +252,8 @@ class _Rangement:
         for cle in cles:
             if cle in self.libres and self.reservees.get(cle, c) is c:
                 habituel = self.libres.pop(cle)
+                if titre and not self.exact and " " not in titre and not _racines(titre) & _racines(habituel):
+                    titre = None                            # « Bruit » ne dit pas tout ce que traite « Environnement »
                 c.parties.insert(0 if debut else len(c.parties), _partie(cle, titre or habituel, attendue, {"id": c.id, "titre": c.titre}))
                 return True
         return False
@@ -343,6 +349,16 @@ class _Rangement:
                 self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + ".", du_groupe), titre, d["id"])
         self.dites += [_racines_precises(d["libelle"]) for d in demandes]
 
+    def a_part(self, demandes: list[dict]) -> list[dict]:
+        """« Un chapitre spécifique à chaque PSE » : le leur, à la suite de ceux de l'acheteur. Rend celles qui n'en ont pas eu (cadre imposé)."""
+        if self.exact:
+            return demandes
+        ouvertes = demandes[:max(0, MAX_CHAPITRES - len(self.chapitres))]
+        for d in ouvertes:
+            self.chapitres.append(chapitre := _Chapitre(d["id"], d["libelle"], [], []))
+            self._ajouter(chapitre, chapitre.titre, d["id"])
+        return demandes[len(ouvertes):]
+
     def criteres(self, criteres: Any) -> None:
         """Les sous-critères du règlement que rien ne sert encore : dans le chapitre qui parle du même sujet, sinon dans le leur. Un cadre imposé
         ne reçoit pas de chapitre de plus : le plus proche les prend."""
@@ -361,13 +377,15 @@ class _Rangement:
                 if len(self.plan()) == avant:
                     self._ajouter(self._proche(racines, _partie_d_une_attendue(racines) + "."), titre_court(nom), None)
             else:
-                chapitre = _Chapitre(id_du_critere(critere, nom), titre_court(nom), dits, [])
-                self.chapitres.append(chapitre)
-                self._remplir(chapitre)
-                if not chapitre.parties:
-                    self._ajouter(chapitre, chapitre.titre, chapitre.id)
+                self._ouvrir(critere, nom, dits)
         if not self.exact:
             self._tous_les_sujets(criteres)
+
+    def _ouvrir(self, critere: str, nom: str, dits: list[Sujet]) -> None:
+        self.chapitres.append(chapitre := _Chapitre(id_du_critere(critere, nom), titre_court(nom), dits, []))
+        self._remplir(chapitre)
+        if not chapitre.parties:
+            self._ajouter(chapitre, chapitre.titre, chapitre.id)
 
     def _tous_les_sujets(self, criteres: Any) -> None:
         """« Moyens humains et matériels, références équivalentes » : servi par l'équipe, le sous-critère note aussi le reste. « Méthodologie
@@ -376,9 +394,12 @@ class _Rangement:
             return any(p["cle"] in (s.principale, *s.gardees, *s.jumelles) or s.principale in {d.principale for d in sujets(p["titre"])}
                        for p in self.plan())
 
-        for _critere, nom, _poids in unites_precises(criteres):
+        for critere, nom, _poids in unites_precises(criteres):
             dits = sujets(nom)
             absents = [s for s in dits if not traite(s)]
+            if absents and absents == dits and len(self.chapitres) < MAX_CHAPITRES and not any(c.cite(s.principale) for c in self.chapitres for s in dits):
+                self._ouvrir(critere, nom, dits)            # « Méthodologie de réalisation des travaux », que seuls les « Effectifs » servaient, par un mot
+                continue
             if not _ENUMERE.search(nom):                    # « Rôle des sous-traitants » : un seul sujet, vu sous deux mots
                 absents = absents[:1] if len(absents) == len(dits) else []
             for s in absents:
@@ -409,7 +430,7 @@ def proposer(criteres: Any, listes: list[dict]) -> list[dict] | None:
     r.rubriques()
     for autre in listes:
         if autre is not liste and not autre.get("notes"):
-            r.autres_demandes(autre["parties"])
+            r.autres_demandes(autre["parties"] if not autre.get("chapitre") else r.a_part(autre["parties"]))
     r.criteres(criteres)
     r.reste()
     return valider(r.plan())

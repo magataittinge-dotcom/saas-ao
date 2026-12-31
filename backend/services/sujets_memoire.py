@@ -105,11 +105,11 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
 )
 
 
-# « Méthodologie de votre entreprise pour gérer les déchets » parle des déchets : ce qui précède dit seulement la forme de la réponse.
+# « Méthodologie de votre entreprise pour gérer les déchets », « méthode de gestion des déchets » parlent des déchets : ce qui précède dit seulement la forme de la réponse.
 _POUR = re.compile(r"^(?:l'|la |les |une |des |notre |votre |vos )?(?:methodologies?|methodes?|demarches?|dispositions?|mesures?)"
                    r"(?: (?:de|du|votre|notre|la|l'entreprise|entreprise|candidat|titulaire|soumissionnaire|mises?|en|place|oeuvre|retenues?|proposees?|"
                    r"prevues?|envisagees?|employees?|prises?|adoptees?|suivies?|par|le|specifiques?|particulieres?|concretes?))*"
-                   r" (?:pour|afin de|visant a) (?=\w+(?:er|ir|re)\b)")
+                   r"(?: (?:pour|afin de|visant a) (?=\w+(?:er|ir|re)\b)| (?:de |d')(?:la )?(?=(?:gestion|traitement|tri|evacuation|reduction|maitrise|prevention|controle)\b))")
 
 
 # La tenue d'un ouvrage dans le temps n'a pas de partie dans le modèle : ni les engins de l'entreprise (« équipements »), ni le délai (« durée »).

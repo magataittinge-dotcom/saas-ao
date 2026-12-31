@@ -6,7 +6,7 @@ import pytest
 from services import plan_chapitres as pc
 from services import plan_memoire as pm
 from services.document_processor import texte_docx
-from services.parties_annoncees import listes_du_memoire, parties_des_listes
+from services.parties_annoncees import listes_du_memoire, parties_des_listes, une_demande
 from services.sujets_memoire import sujets
 from tests.annonces_memoire import ANNONCES, CADRES
 from tests.cadre_fabrique import ENVIRONNEMENT, TECHNIQUE, cadre, cadre_par_critere
@@ -400,6 +400,46 @@ def test_chaque_sujet_d_un_sous_critere_a_sa_partie():
     cles = [cle for _t, parties in _gardees(pc.proposer(criteres, _listes(demande))) for cle, _titre in parties]
     assert {"partie_c.effectifs", "partie_c.materiels", "partie_a.references", "partie_c.delai"} <= set(cles)
     assert "partie_b.qualite_ouvrages" not in cles
+
+
+CHANTIER = ("Le mémoire technique comprendra :\n- les matériels, engins et équipements ;\n- l'équipe et les encadrements prévus ;\n"
+            "- l'installation de chantier ;\n- les moyens spécifiques proposés concernant la Propreté, la Sécurité et l'Hygiène du chantier de rénovation.\nArticle 7")
+
+
+def test_un_sujet_note_dont_aucun_chapitre_ne_parle_a_le_sien():
+    """Vingt points pour la méthodologie : « servie » par les effectifs « dédiés au chantier », elle finissait sous « Matériels, engins et équipements »."""
+    note = "Méthodologie de réalisation des travaux, procédés d'exécution et techniques de mise en œuvre"
+    plan = _gardees(pc.proposer(_notes("Organisation générale, moyens humains, matériels prévus", note), _listes(CHANTIER)))
+    assert ("Méthodologie de réalisation des travaux", [("partie_c.methodologie", "Méthodologie de réalisation des travaux")]) in plan
+
+
+def test_un_chapitre_trop_long_se_titre_par_ce_qu_il_concerne():
+    assert [t for t, _p in _gardees(pc.proposer([], _listes(CHANTIER)))][-1] == "Propreté, Sécurité et Hygiène du chantier de rénovation"
+    assert pc.titre_court("les moyens concernant la sécurité") == "Moyens concernant la sécurité"                # assez court : ses mots
+
+
+def test_un_chapitre_specifique_a_chaque_option(monkeypatch):
+    """« Ajouter un chapitre spécifique à chaque PSE dans le mémoire » : le sien, à la suite de ceux de l'acheteur."""
+    option = une_demande("Option 1 : Luminaires", [], {"document": "RC.pdf", "extrait": "un chapitre spécifique à chaque PSE"}, chapitre=True)
+    dernier, parties = _gardees(pc.proposer([], [*_listes(CHANTIER), option]))[-1]
+    assert dernier == "Option 1 : Luminaires" and [titre for _cle, titre in parties] == ["Option 1 : Luminaires"]
+    dans_le_cadre = _gardees(pc.proposer([], [*_listes("1. Moyens humains\n2. Méthodologie\n3. Planning\n", cadre=True), option]))
+    assert "Option 1 : Luminaires" not in [t for t, _p in dans_le_cadre] and "Option 1 : Luminaires" in str(dans_le_cadre)      # un cadre imposé le reçoit
+    monkeypatch.setattr(pc, "MAX_CHAPITRES", 4)
+    plein = _gardees(pc.proposer([], [*_listes(CHANTIER), option]))
+    assert len(plein) == 4 and "Option 1 : Luminaires" in str(plein)               # plus de place : dans le chapitre le plus proche
+
+
+def test_la_methode_de_gestion_des_dechets_parle_des_dechets():
+    demande = "Le mémoire technique précisera :\n- la quantité de déchets ;\n- la méthode de gestion des déchets.\nArticle 2"
+    plan = [p["cle"] for p in pc.proposer([], _listes(CHANTIER) + _listes(demande, plan=False)) if not p["retiree"]]
+    assert "partie_b.dechets" in plan and "partie_c.methodologie" not in plan
+
+
+def test_un_mot_seul_ne_nomme_pas_une_partie_plus_large():
+    demande = "Le mémoire technique précisera :\n- le bruit ;\n- les références.\nArticle 2"
+    titres = {p["cle"]: p["titre"] for p in pc.proposer([], _listes(CHANTIER) + _listes(demande, plan=False)) if not p["retiree"]}
+    assert titres["partie_b.environnement"] == "Environnement" and titres["partie_a.references"] == "Références"
 
 
 def test_deux_sujets_jumeaux_d_un_sous_critere_n_ont_qu_une_partie():
