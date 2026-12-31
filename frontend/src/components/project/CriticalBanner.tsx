@@ -18,7 +18,7 @@ interface Field<T> {
 export interface CriticalFieldsPayload {
   lot: string | null
   fields: {
-    date_limite_remise: Field<{ date: string; heure: string | null }>
+    date_limite_remise: Field<{ date: string; heure: string | null; jour_ecrit?: string }>
     date_limite_questions: Field<string>
     visite_site: Field<VisiteLue>
     criteres: Field<CritereJugement[]>

@@ -400,6 +400,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         remise_value = {"date": jour.isoformat(), "heure": infos.get(additifs.HEURE) or (du_dossier.heure if du_dossier else None)}
         remise_source = (additifs.source(infos, additifs.REMISE) or additifs.source(infos, additifs.HEURE) or remise_source
                          or _locate_value(docs, raw_deadline))
+        if (contredit := remise.jour_contredit(docs)) and contredit[1] == jour:
+            remise_value["jour_ecrit"] = contredit[0]     # « lundi 16 février 2027 », un mardi
     elif raw_deadline:                                    # « courant mars »
         remise_value, remise_source = {"date": raw_deadline, "heure": None}, _locate_value(docs, raw_deadline)
 

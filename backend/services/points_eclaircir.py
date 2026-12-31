@@ -5,8 +5,8 @@ délai flou. Chacune garde sa source (pièce, page, extrait copié du dossier) e
 d'acheteur. JAMAIS une question sur le prix ou le montant (règle produit : Synorix ne commente pas le chiffrage).
 
 Trois origines, un seul format (``question``, ``pourquoi``, ``source_document``, ``source_page``, ``extrait``) :
-  • sans l'IA, le désaccord que le texte dit à lui seul (``du_texte``) : une pièce exige la visite que le règlement conseille, l'acte
-    d'engagement n'écrit pas la durée de validité des offres du règlement ;
+  • sans l'IA, le désaccord que le texte dit à lui seul (``du_texte``) : la remise un « lundi 16 » qui est un mardi, une visite exigée ici
+    et conseillée au règlement, une durée de validité des offres que l'acte d'engagement n'écrit pas ;
   • nouveaux AO : l'analyse (passe 1) renvoie ``points_a_eclaircir`` dans ``infos_marche`` ;
   • AO déjà analysés : « Préparer les questions » — un appel au modèle de la passe 1 sur les seuls passages utiles du RC, du CCAP et du
     CCTP du lot (autour des mots signaux), plafonnés à ``BUDGET_CARACTERES``. Les additifs et les réponses déjà publiées par
@@ -23,7 +23,8 @@ from pathlib import PurePath
 from typing import Collection, Iterable, Optional
 
 from models.project import TYPE_CCP, TYPE_REUNIES
-from services import allotissement, validite_offres, visite
+from services import allotissement, remise, validite_offres, visite
+from services.accords import jour_en_lettres
 from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
 
@@ -242,6 +243,7 @@ def fusionner(*listes: Iterable[dict], maximum: int = MAX_POINTS) -> list[dict]:
 
 _SUR_LOTS = re.compile(r"\ballot(?:i|issement)\w*")
 _SUR_VISITE = re.compile(r"\bvisites?\b")
+_SUR_REMISE = re.compile(r"\b(?:date|jour|heure)s?\b[^?]{0,60}\b(?:remise|reception|depot) des (?:offres|plis)")
 _VISITE_AU_REGLEMENT = {
     "conseillée": "Le règlement conseille la visite du site",
     "facultative": "Le règlement dit la visite du site facultative",
@@ -251,7 +253,21 @@ _VISITE_AU_REGLEMENT = {
 
 def du_texte(pieces: Collection) -> list[dict]:
     """Ce que le texte des pièces dit à lui seul, et que l'acheteur seul peut trancher : elles ne s'accordent pas."""
-    return _des_lots(pieces) + _de_la_visite(pieces) + _de_la_validite(pieces)
+    return _de_la_remise(pieces) + _des_lots(pieces) + _de_la_visite(pieces) + _de_la_validite(pieces)
+
+
+def _de_la_remise(pieces: Collection) -> list[dict]:
+    """Le règlement écrit « lundi 16 février 2027 », un mardi : une offre remise un jour trop tard n'est pas ouverte."""
+    if not (contredit := remise.jour_contredit(pieces)):
+        return []
+    dit, jour, source = contredit
+    ecrit, vrai, sur = jour_en_lettres(jour), remise.SEMAINE[jour.weekday()], remise.le_plus_sur(jour, dit)
+    return [{
+        "question": f"Le règlement fixe la remise des offres au « {dit} {ecrit} », alors que le {ecrit} est un {vrai} : pourriez-vous confirmer la date "
+                    "limite de remise des offres ?",
+        "pourquoi": f"Une offre remise hors délai n'est pas ouverte. En attendant la réponse, visez le {remise.SEMAINE[sur.weekday()]} {jour_en_lettres(sur)}.",
+        "source_document": source["document"], "source_page": None, "extrait": source["excerpt"],
+    }]
 
 
 def _des_lots(pieces: Collection) -> list[dict]:
@@ -296,7 +312,7 @@ def _de_la_visite(pieces: Collection) -> list[dict]:
 
 def precedes(points: list[dict], par_le_texte: list[dict]) -> list[dict]:
     """Les points du modèle, après ceux de `du_texte` ; le sien sur le même sujet s'efface."""
-    dits = [sujet for sujet in (_SUR_LOTS, _SUR_VISITE, _SUR_VALIDITE) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
+    dits = [sujet for sujet in (_SUR_REMISE, _SUR_LOTS, _SUR_VISITE, _SUR_VALIDITE) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
     return fusionner(par_le_texte, [p for p in points if not any(sujet.search(_plie(p["question"])) for sujet in dits)]) if par_le_texte else points
 
 

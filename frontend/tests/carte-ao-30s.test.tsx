@@ -59,6 +59,14 @@ test('la carte résume l’AO depuis l’analyse déjà en base, fait par fait',
   assert.equal(f.decision.reste, '2 à confirmer par vous')
 })
 
+test('le règlement écrit « lundi » un jour qui est un mardi : le fait le dit sous la date, sauf si l’échéance suivie est une autre', () => {
+  const champs = { date_limite_remise: { value: { date: '2027-02-16', heure: '12h00', jour_ecrit: 'lundi' }, source: SOURCE_RC } }
+  const remise = (projet: EntreeCarte['projet']) => parId(construireCarteAO({ projet, champs, maintenant: paris('2027-01-04', '09:00') })).remise
+  assert.equal(remise({}).valeur, 'mardi 16 février 2027 · 12h00')
+  assert.equal(remise({}).note, 'Le règlement écrit «\u00a0lundi\u00a0», et ce jour est un mardi\u00a0: à faire confirmer par l’acheteur.')
+  assert.match(remise({ deadline: '2027-02-15', echeance: { date: '2027-02-15', heure: '12h00' } }).note ?? '', /^Le règlement indique le mardi 16 février/)
+})
+
 test('jamais de montant ni d’avis de prix : le montant estimé n’est pas repris', () => {
   const texte = JSON.stringify(construireCarteAO(entree()))
   assert.ok(!texte.includes('350 000'), 'le montant du marché ne figure pas dans la carte')
