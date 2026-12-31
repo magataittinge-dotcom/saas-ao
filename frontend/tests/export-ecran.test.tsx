@@ -42,6 +42,16 @@ test('dossier entier : un acte d’engagement par lot, chacun dit le sien ; une 
   assert.match(html, />Déclaration du candidat \(DC2\)</)
 })
 
+test('dernier écran avant le dépôt : un acte d’engagement où le total du tableau de prix ne se retrouve pas le dit encore', () => {
+  const depose = { ...AE, status: 'present', jointe: true, depot_nom: 'AE.docx' }
+  const montant = (ecrit: boolean) => ({ montant_offre: { total_ht: 62844, tableaux: ['DPGF.xlsx'], ecrit } })
+  assert.match(ecran([{ ...depose, ...montant(false) }]), /Total du tableau de prix\s: 62\s844,00\s€ HT\. Ce montant n’a pas été retrouvé dans ce formulaire/)
+  assert.match(ecran([{ ...depose, montants_en_lettres: [5490] }]), /En toutes lettres, ce formulaire dit 5\s490,00\s€/)
+  // tout se répond : rien à relire, donc rien de plus à lire ; une pièce écartée n'en dit rien
+  assert.doesNotMatch(ecran([{ ...depose, ...montant(true) }]), /Total du tableau de prix\s: 62/)
+  assert.doesNotMatch(ecran([{ ...depose, ...montant(false), status: 'non_applicable' }]), /Total du tableau de prix\s: 62/)
+})
+
 test('mémoire que le règlement veut signé : dit sous le mémoire, avec sa source', () => {
   const ligne = { ...DC1, id: 'm', document_type_required: 'memoire_technique', status: 'non_applicable', document_group: 'synorix', source_document: 'RC.pdf', source_page: 8 }
   const memoire = { memoire_info: { version: 1, pages: 12, sections_count: 9, generated_at: '2026-12-24T08:00:00Z' }, has_memoire: true }
