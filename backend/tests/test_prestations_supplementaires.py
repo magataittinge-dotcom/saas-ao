@@ -195,3 +195,11 @@ def test_l_ecran_ne_recoit_que_les_variantes_exigees_du_lot_ouvert(db_session, t
     db_session.commit()
     lues = _champs_critiques_lus(db_session, projet)["variantes_exigees"]["value"]["prestations"]
     assert [p["nom"] for p in lues] == ["Portail motorisé"]
+
+
+def test_dans_un_tableau_le_libelle_sans_la_colonne_qui_le_decrit():
+    texte = ("2.5 Prestations supplémentaires\nLes candidats ont l'obligation de chiffrer les prestations supplémentaires suivantes :\nLot(s)\tCode\tLibellé\tDescription\n"
+             "01\tPSE1-1\tCour – en pavés drainants\tDomaine privé : réalisation des zones privatives\n01\tPSE1-2\tMuret\tRéalisation des murets en rive\n02\tPSE2-1\tPortail motorisé\n")
+    champ, _ = pse.du_dossier([_piece(texte)])
+    assert [(p["lot"], p["code"], p["nom"]) for p in champ["prestations"]] == [
+        ("lot1", "PSE 1-1", "Cour – en pavés drainants"), ("lot1", "PSE 1-2", "Muret"), ("lot2", "PSE 2-1", "Portail motorisé")]

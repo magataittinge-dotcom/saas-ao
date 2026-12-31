@@ -164,7 +164,8 @@ def _nom(reste: str, dessous: list[str], libre: bool = False) -> Optional[str]:
     nom = reste[_AVANT_LE_NOM.match(reste).end():].strip()
     if not nom[:1].isalpha() or not libre and reste.lstrip()[:1].islower() and not re.match(r"\s*lot\b", reste, re.I) and ":" not in reste[:4]:
         return None
-    for ligne in dessous:
+    nom, colonne, _ = nom.partition("\t")              # « PSE 1-4 | Muret sur domaine privé | Réalisation des murets… » : son libellé, sans la description
+    for ligne in () if colonne else dessous:
         if not ligne[:1].isalnum() or _LOT_SEUL.fullmatch(ligne) or _CODE.search(fond(ligne)) or re.search(r"\b[A-Z]$", nom) or not suit(nom, ligne, pleine=False):
             break
         nom = f"{nom} {ligne}"

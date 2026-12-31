@@ -30,6 +30,7 @@ export interface CriticalFieldsPayload {
     forme_marche?: ChampFormeMarche
     prestations_supplementaires?: ChampPrestations
     variantes_exigees?: ChampPrestations
+    variantes?: Field<{ autorisees: boolean; sur: string[] }>
     insertion?: ChampInsertion
   }
 }
