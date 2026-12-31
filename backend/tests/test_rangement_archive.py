@@ -96,11 +96,18 @@ def test_chaque_piece_garde_son_lot_et_son_type(client, db_session, ao):  # noqa
     r = _archive(client, ("DCE/Lot 1/CCTP.pdf", CCTP), ("DCE/Lot 2/CCTP.pdf", CCTP_LOT2), ("DCE/Lot 1/RC.pdf", RC), ("DCE/Lot 2/RC.pdf", RC),
                  ("DCE/Lot 2/Document1.pdf", muet), ("DCE/Plans/A-101.pdf", pdf_texte(["Niveau 1"])),
                  ("__MACOSX/DCE/Lot 1/._CCTP.pdf", b"x"), ("DCE/Lot 1/.cache/CCTP.pdf", CCTP),
-                 ("DCE/Lot 1/~$CCTP.docx", b"x"))
+                 ("DCE/Lot 1/~$CCTP.docx", b"x"), ("DCE/.DS_Store", b"x"), ("DCE/.~lock.CCTP.docx#", b"x"))
     assert r["deja_presentes"] == ["RC.pdf"] and r["extracted_count"] == 5 and r["ecartes"] == []
     assert _rangees(db_session) == {
         "CCTP - Lot 1.pdf": ("cctp", ["1"]), "CCTP - Lot 2.pdf": ("cctp", ["2"]), "RC.pdf": ("rc", ["all"]), "A-101.pdf": ("plan", ["info"]),
         "Document1 - Lot 2.pdf": ("cctp", ["2"])}, "le type de la dernière vient de son texte, son lot de son dossier"
+
+
+def test_un_point_en_tete_du_nom_ne_cache_pas_une_piece(client, db_session, ao):  # noqa: F811
+    """« . NOTES COMMUNES À TOUS LES CORPS D'ÉTAT.pdf », rangée ainsi pour passer avant les CCTP : sans un mot, elle n'entrait pas dans l'AO."""
+    r = _archive(client, ("DCE/. CCTP/. NOTES COMMUNES.pdf", CCTP), ("DCE/. CCTP/.CCAP.pdf", pdf_texte(["CAHIER DES CLAUSES ADMINISTRATIVES"])))
+    assert r["extracted_count"] == 2 and r["ecartes"] == []
+    assert _rangees(db_session) == {"NOTES COMMUNES.pdf": ("cctp", ["all"]), "CCAP.pdf": ("ccap", ["all"])}
 
 
 def test_la_meme_archive_n_ajoute_rien(client, db_session, ao):  # noqa: F811
