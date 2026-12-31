@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from itertools import islice
+from itertools import islice, takewhile
 from typing import Optional
 
 from models.project import types_portant
@@ -46,6 +46,7 @@ _PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
 # « Option n°1 : Luminaires 600x600 », « 5.2 PSE 2 – Portail » : le titre qu'en donne le cahier du lot, quand le règlement y renvoie.
 _AU_CAHIER = re.compile(r"^[^\w\n]{0,4}(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*[-–—]?\s*)?(?P<mot>options?|p\.?s\.?e\.?|prestations?\s+supplementaires?(?:\s+eventuelles?)?)\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*(?=[^\W\d_])", re.M)
 _SA_PAGE = re.compile(r"\D\s\d{1,3}\s*$")             # un sommaire sans points de suite : ce titre et le suivant finissent par leur page
+_NUMEROTEE = re.compile(r"\s*(?:\d|$)")                    # le titre suivant, ou une ligne vide : le nom s'arrête avant
 _CAHIERS = ("cctp", "dpgf")
 _SECTION = 6000
 _A_COTE = 100
@@ -159,7 +160,7 @@ def _des_cahiers(pieces: list) -> list[dict]:
                 cle = (int(titre["n"]), lot)
                 if cle in trouvees or len(trouvees) >= _TROP or ligne_de_sommaire(ligne) or all(_SA_PAGE.search(l.plie) for l in (ligne, *dessous[:1])):
                     continue
-                if nom := _nom(t.brut[titre.end():ligne.fin], [suivante.brut.strip() for suivante in dessous], libre=True):
+                if nom := _nom(t.brut[titre.end():ligne.fin], [l.brut.strip() for l in takewhile(lambda l: not _NUMEROTEE.match(l.brut), dessous)], libre=True):
                     trouvees[cle] = {"code": f"{'Option' if titre['mot'].startswith('o') else 'PSE'} {cle[0]}", "nom": nom, "lot": lot}
     return list(trouvees.values())
 
