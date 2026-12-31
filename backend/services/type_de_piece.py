@@ -55,7 +55,7 @@ _CLAUSES = tuple((type_, re.compile(motif)) for type_, motif in (
                rf"| {CAHIER_DES_CHARGES} "),
     ("ccap", r"ccap(?!tp)| (?:clauses|cahier)(?: des?)?(?: charges| clauses)? administrati(?:f|ves?) (?!generales |et (?:des )?(?:clauses )?techniques? )"),
     ("cctp", r"cctp| cctc? | (?:clauses|cahier)(?: des?)?(?: charges| clauses| prescriptions| specifications)? techniques? (?!generales |et (?:des )?(?:clauses )?administrati)"
-             r"| cahier (?:des? )?prescriptions (?!speciales )| (?:prescriptions?|specifications?) techniques? | prescriptions communes | generalites "),
+             r"| cahier (?:des? )?prescriptions (?!speciales )| (?:prescriptions?|specifications?) techniques? | (?:prescriptions|clauses|notes?) communes? | generalites "),
 ))
 # « AE » seul ne suffit pas (« phase AE », « bâtiment AE ») : au début ou à la fin du nom, devant un lot, ou avec un mot qui le confirme.
 _ACTE = re.compile(
@@ -71,7 +71,7 @@ _PAS_LE_REGLEMENT = re.compile(r"annexe|nommage|liste|modele| (?:attestations?|a
 # « Plan RC » : le rez-de-chaussée ; « RC - plans » : le règlement.
 _REZ_DE_CHAUSSEE = re.compile(r" (?:plans?|coupes?|facades?|niveaux?|arch ?\d+)(?: \w+){0,3} rc ")
 # La liste des pièces, les notes de qui les a lues, un DTU (« NF DTU 20.1 CCT.pdf ») parlent de clauses sans en être.
-_SUR_LES_CLAUSES = re.compile(r"^ (?:\d+ )*(?:liste|sommaire|bordereau des pieces|notes?|analyse|synthese|resume|points|check ?list|compte rendu"
+_SUR_LES_CLAUSES = re.compile(r"^ (?:\d+ )*(?:liste|sommaire|bordereau des pieces|notes?(?! communes? )|analyse|synthese|resume|points|check ?list|compte rendu"
                               r"|commentaires?) | dtu ")
 
 
@@ -151,7 +151,7 @@ _INFORMATIONS = _regles(
     # Avant le planning et le plan : « Plan général de coordination »
     ("pgc_sps", r" pgc | pgc ?sps |plan.{0,8}general.{0,8}coordination|coordination.{0,8}sps"),
     ("diagnostic", r"diagnos|geotechni|apave|socotec|qualiconsult|veritas|bureau.{0,4}controle|controle.{0,4}technique|etude.{0,4}structure"
-                   r"| (?:diag|dat|crep|raat|rict|dta|sondages?) | g2 ?(?:pro|avp|aps|g[12])?(?![a-z0-9])| (?:etudes?|rapports?) (?:de |des |du |d )?sols? "
+                   r"| (?:diag|dat|crep|raat|rict|rit|rct|dta|sondages?) | g2 ?(?:pro|avp|aps|g[12])?(?![a-z0-9])| (?:etudes?|rapports?) (?:de |des |du |d )?sols? "
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
     ("notice", r" notices? "),
@@ -161,6 +161,9 @@ _CALENDRIER = _regles(
     ("dt", r" dict | investigations? complementaires? | (?:detection|recherche|geolocalisation) (?:de |des |d )?reseaux "),
     ("planning", r" (?:calendriers?|phasages?|gantt|chronogrammes?) "))
 _AMIANTE = _regles(("diagnostic", r" (?:amiante|plomb) "))
+# Ce que l'acheteur a déposé en mairie avant le marché : ses formulaires, ses récépissés, sa réponse. Le CCTP en reprend ce qui oblige.
+_URBANISME = r" permis (?:de )?(?:construire|demolir|amenager) | declarations? prealables? (?!de sous ?traitance )| autorisations? (?:d )?urbanisme "
+_AUTORISATIONS = _regles(("information", rf" cerfa |{_URBANISME}| recepisses? (?:de |du )?depot | non opposition "))
 
 # Le CCTP d'un lot, « lot 01 Demolition_DCE.pdf » ou « DCE-GO01.pdf », et les carnets de détails ou de menuiseries.
 _CCTP_D_UN_LOT = _regles(("cctp", r" lots? ?(?:n )?\d.* dce $|carnet.{0,4}(?:de.{0,4})?(?:detail|menuiserie|plan)"
@@ -228,7 +231,7 @@ def _d_apres_ses_mots(nom: str) -> str:
         return reunion(pieces)
     des_travaux = _DES_TRAVAUX.search(mots)
     if trouve := _premier(mots, _SOUS_TRAITANCE, _LISTES, _AVIS, _PRIX, _DESCRIPTIF, _QUANTITES, _MEMOIRE if word else (), _VISITE, _INFORMATIONS, _CALENDRIER,
-                          () if des_travaux else _AMIANTE):
+                          () if des_travaux else _AMIANTE, _AUTORISATIONS):
         return trouve
     if cahiers := [piece for piece in pieces if piece != "rc"]:                      # l'annexe d'un cahier se lit avec lui
         return reunion(cahiers)
@@ -276,7 +279,7 @@ _DOSSIER_D_INFORMATIONS = _regles(
     ("dt", r" dict "),
     ("planning", r" (?:plannings?|calendriers?) "),
     ("notice", r" notices? (?!descriptives? |techniques? )"),
-    ("information", r" chartes? (?!(?:de |du )?chantier )|^ (?:\d+ )*(?:ft|fiches? techniques?) "),          # « FT Résinéo/Brochure.pdf » : des produits
+    ("information", rf" chartes? (?!(?:de |du )?chantier )|{_URBANISME}|^ (?:\d+ )*(?:ft|fiches? techniques?) "),          # « FT Résinéo/Brochure.pdf » : des produits
     ("plan", r" plans (?!d eau )|^ (?:\d+ )*(?:(?:carnets?|dossiers?) (?:de |des )?)?plan (?!d eau |de (?:relance|prevention|retrait|sauvegarde) |general |local |velo )"
              r"| (?:pieces?|documents?|dossiers?) (?:graphiques?|dessinees?) | dw[gf] "))
 _OBLIGE = re.compile(r" chantier | (?:a|pour) (?:completer|remplir|renseigner|signer) ")

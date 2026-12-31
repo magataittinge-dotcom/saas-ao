@@ -13,7 +13,7 @@ NOMS = {
         RC exploitation du chauffage.pdf""",
     "ccap": """C.C.A.P..pdf|C_C_A_P.pdf|02 - C.C.A.P. commun.pdf|CCAPv2.pdf|CCAP01.pdf|CCAP - Retenue de garantie.pdf|Annexe 1 au CCAP.pdf
         Cahier des clauses administratives particulières.pdf|CCAP travaux de retrait plomb.pdf|CCAP valant acte d'engagement.pdf""",
-    "cctp": """ANNEXE AU CCTP (DETAIL DES POSTES DE LA DPGF).pdf|C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
+    "cctp": """NOTES COMMUNES A TOUS LES CORPS D_ETAT.pdf|Lot 00 - Clauses communes.pdf|ANNEXE AU CCTP (DETAIL DES POSTES DE LA DPGF).pdf|C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
         Cahier des prescriptions techniques.pdf|Cahier des charges techniques.pdf|Spécifications techniques détaillées.pdf|Lot 00 - Généralités.pdf
         Descriptif des travaux.pdf|Devis descriptif lot 3.pdf|Descriptif quantitatif lot 4.pdf|Notice descriptive des travaux.pdf
         CCTP Lot 1 Retrait amiante.pdf|CCTP lot 8 Façades ITE.pdf|CCTP - Notice acoustique.pdf|CCTP–DPGF lot 3.pdf|CCTP - Annexe 2 - Plans.pdf
@@ -35,7 +35,7 @@ NOMS = {
         Annexe 3 au RC - cadre du mémoire technique.docx|RC annexe 1 cadre de réponse.pdf""",
     "attestation_visite_template": "Certificat de visite.docx|Bon de visite.docx|PV de visite.pdf|RC - Annexe 2 - Attestation de visite.pdf",
     "planning": "Calendrier prévisionnel des travaux.pdf|Phasage.pdf|Plan de phasage.pdf|GANTT.pdf|Planning détaillé.xls",
-    "diagnostic": """RICT.pdf|Etude de sols.pdf|Rapport géotechnique.pdf|G2-PRO.pdf|DTA.pdf|Sondages.pdf|Repérage amiante avant travaux.pdf
+    "diagnostic": """54493913_RIT_2.pdf|RCT phase PRO.pdf|RICT.pdf|Etude de sols.pdf|Rapport géotechnique.pdf|G2-PRO.pdf|DTA.pdf|Sondages.pdf|Repérage amiante avant travaux.pdf
         Annexe CCTP - Diagnostic amiante.pdf|Dossier amiante travaux.pdf|Amiante.pdf|Additif 1 - Etude de sol.pdf""",
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
     "dt": """DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf|2026050312345A07_DT_Regie-des-Eaux--Val-Sud_412345678.pdf|2026050312345A07_Reponse_Regie-des-Eaux_412345679.pdf
@@ -50,7 +50,7 @@ NOMS = {
         Avis_dattribution_marche_tx.pdf|Avis d'attribution.pdf|Annonce légale marché école.pdf|Avis appel public marché à prix global.pdf""",
     "dc4_template": """DC4 sous-traitance.doc|D.C.4.pdf|Annexe AE - sous-traitance.docx|vrd_05_-_annexe_AE_-_sous-traitance.pdf|DC4.xlsx
         12. Annexe AE DC4 Ecole.docx|Annexe 1 à l'AE - Demande d'acceptation d'un sous-traitant.pdf|Déclaration de sous-traitance.pdf|Acte spécial.doc""",
-    "information": """Liste des pièces du DCE.pdf|DENT_TABLEAU DE DIFFUSION-Ind2.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
+    "information": """Cerfa 13824-04 signé.pdf|cerfa_16702-01 - DP - A signer.pdf|Récépissé dépôt demande DP.pdf|Arrêté non opposition DP.pdf|Déclaration préalable.pdf|Arrêté permis de construire.pdf|Liste des pièces du DCE.pdf|DENT_TABLEAU DE DIFFUSION-Ind2.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
         00 - Bordereau des pièces - RC CCAP CCTP.pdf|Sommaire DCE.pdf|Charte BIM.pdf|2026-01-13-Charte Graphique DWG.pdf|Convention BIM.pdf
         Cahier des charges BIM.pdf|Note explicative DC1.pdf|Notice d'utilisation DC2.pdf|762 - DOE.pdf|CCTP lot 2 - DOE (3).pdf""",
     # Rien de sûr : l'écran le demande au client
@@ -73,7 +73,7 @@ DOSSIERS = {
     "dt": "DT-DICT|DICT",
     "planning": "Planning|Calendrier prévisionnel",
     "notice": "Notices|Notice de sécurité",
-    "information": "Chartes|01-Chartes|Charte BIM|Fiches techniques|FT RESINEO|05 - FT",
+    "information": "Demande d_autorisation d_urbanisme|Permis de construire|3 - Déclaration préalable|Chartes|01-Chartes|Charte BIM|Fiches techniques|FT RESINEO|05 - FT",
     "additif": "Additif n°1|Modificatif n°2|Questions réponses|Q-R",
     "cctp": "CCTP|03-CCTP|3 - C.C.T.P.|CCTP par lots|CCTP LOT 3|Cahier des clauses techniques particulières|Prescriptions techniques particulières",
     "acte_engagement_template": "AE|2 - AE|Actes d'engagement|Acte d’engagement|02_ACTE_ENGAGEMENT|ATTRI1",
