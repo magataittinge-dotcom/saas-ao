@@ -45,6 +45,7 @@ _TTC = re.compile(r"\bt ?t ?c\b|\btoutes taxes\b|\bnet a payer\b")
 _HT = re.compile(r"\bh ?t\b|\bhors taxes?\b")
 _UNITAIRE = re.compile(r"\bunitaires?\b|\bp ?u(?: ?h ?t)?\b|\blettres?\b")
 _MONTANT = re.compile(r"\b(?:montants?|depenses?|tot(?:al|aux)?|global|somme)\b|\bp ?t(?: ?h ?t)?\b|^h ?t$")
+_PRODUIT = re.compile(r"^produits?(?: (?:h ?t|hors taxes?|en euros?|€))*$")         # quantité × prix unitaire ; ailleurs, un article
 _COTE = re.compile(r"(?:m ?[23l]|l|h|lg|la?rg(?:eur)?|long(?:ueur)?|ep(?:aisseur)?|haut(?:eur)?|prof(?:ondeur)?|diam(?:etre)?)")
 _PRIX = re.compile(r"€|\b(?:prix|couts?|valeur|h ?t|hors taxes?|euros?|chiffres?)\b")
 
@@ -70,6 +71,8 @@ _EN_LETTRES = re.compile(r"\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|on
                          r"|quarante|cinquante|soixante|cents?|mille|millions?|un euro|centimes?)\b")
 # « - Marque : », « Référence : » : l'acheteur attend ce que l'entreprise pose. Remplie, la ligne ne finit plus sur ses deux-points.
 _MATERIEL = re.compile(r"^(?:marques?|references?|modeles?|types?|fabricants?)(?: (?:et|ou) (?:marques?|references?|modeles?|types?))?(?: (?:proposee?s?|retenue?s?))?$")
+# « Marque et référence du produit proposé (à compléter par l'entreprise) » : une colonne que l'acheteur laisse à l'entreprise.
+_A_L_ENTREPRISE = re.compile(r"\ba (?:completer|remplir|renseigner|preciser|indiquer) par (?:l (?:entreprise|entrepreneur)|le (?:candidat|soumissionnaire|fournisseur|titulaire))\b")
 _ERREUR = re.compile(r"#\S.*|Err\s?:\s?\d+")
 _SOMME_ECRITE = re.compile(r"\d\s*(?:€|eur)", re.IGNORECASE)                  # « [Non totalisé] 270.60 € »
 _PAS_UNE_UNITE = re.compile(r"\b(?:signature|cachet|signe|bon pour|lu et approuve|fait a|recapitulati\w*|a reporter|report)\b")
@@ -85,6 +88,7 @@ class _Colonnes(NamedTuple):
     unitaires: Tuple[int, ...]      # celles en chiffres à la fin : sans colonne de montants, un total s'écrit sous la dernière
     lettres: Tuple[int, ...]        # parmi les unitaires, celles où le prix se répète en toutes lettres
     montants: Tuple[int, ...]       # hors taxes
+    a_l_entreprise: Tuple[Tuple[int, str], ...]     # « Marque (à compléter par l'entreprise) » : ni un ouvrage, ni une mesure, ni un prix
     titres: Tuple[str, ...]         # pour reconnaître l'en-tête répété en haut de chaque page
     hauteur: int                    # une ou deux lignes de tableur
 
@@ -108,6 +112,7 @@ class _Onglet:
     en_erreur: List[Tuple[int, str]] = field(default_factory=list)
     total_vide: List[Tuple[int, str]] = field(default_factory=list)     # le dernier total, quand aucun n'est rempli
     a_renseigner: List[Tuple[int, str]] = field(default_factory=list)   # « - Marque : », rien d'écrit
+    a_l_entreprise: Dict[str, bool] = field(default_factory=dict)       # ses colonnes à elle, et si quelque chose y est écrit
     totaux_faux: List[str] = field(default_factory=list)
     total: Optional[float] = None
     a_un_total: bool = False                                # une colonne de montants : un total y est attendu (un bordereau n'en a pas)
@@ -270,6 +275,8 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
     prix = [j for j, r in enumerate(roles) if r == "unitaire"]
     if "montant" not in roles and any(_UNITAIRE.search(norm(titres[j])) for j in prix[:-1]) and not _UNITAIRE.search(norm(titres[prix[-1]])):
         roles[prix[-1]] = "montant"                             # « PU | Prix » : le second est le montant de la ligne
+    if "montant" not in roles and prix:
+        roles = ["montant" if j > prix[-1] and _PRODUIT.match(norm(t)) else r for j, (t, r) in enumerate(zip(titres, roles))]
     mesures = [j for j, r in enumerate(roles) if r == "mesure"]
     if not mesures or not any(r in ("unitaire", "lettres", "montant") for r in roles):
         return None
@@ -286,8 +293,19 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
         return None
     quantites = any(nature(titres[j]) == "quantite" for j in mesures)
     unites = tuple(j for j in mesures if nature(titres[j]) == "unite" and j > designation)
-    return _Colonnes(designation, zone_des_intitules(titres, designation), tuple(mesures), unites, quantites, unitaires, de("lettres"), montants,
+    prises = {designation, *mesures, *(j for j, r in enumerate(roles) if r in ("unitaire", "lettres", "montant"))}
+    a_l_entreprise = tuple((j, _sans_consigne(t)) for j, t in enumerate(titres) if j not in prises and _laissee_a_l_entreprise(norm(t)))
+    return _Colonnes(designation, zone_des_intitules(titres, designation), tuple(mesures), unites, quantites, unitaires, de("lettres"), montants, a_l_entreprise,
                      tuple(norm(t) for t in titres), hauteur)
+
+
+def _laissee_a_l_entreprise(titre: str) -> bool:
+    return bool(_A_L_ENTREPRISE.search(titre) or (_MATERIEL.match(titre) and re.search(r"\bmarques?\b|\bfabricants?\b|\bpropose", titre)))
+
+
+def _sans_consigne(titre: str) -> str:
+    """« Marque et référence (à compléter par l'entreprise) » : son nom seul."""
+    return abreger(" ".join(re.sub(r"\([^()]*\)", " ", titre).split()) or " ".join(titre.split()), 60)
 
 
 def _hauteurs(titres: List[str], roles: list) -> List[int]:
@@ -458,6 +476,8 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
 
         rangee.a_chiffrer = True
         onglet.lignes += 1
+        for j, titre in colonnes.a_l_entreprise:
+            onglet.a_l_entreprise[titre] = onglet.a_l_entreprise.get(titre, False) or (j < len(ligne) and str(ligne[j] or "").strip() != "")
         for j, montant in additionnes.items():
             sommes[j].ligne(montant or 0.0, option)
         citee = (numero, libelle or intitule)
@@ -721,7 +741,8 @@ def _remarques(o: _Onglet) -> List[str]:
         (o.en_erreur, "cellule en erreur de calcul", "cellules en erreur de calcul"),
         (o.total_vide, "total à remplir", "totaux à remplir"),
         (o.a_renseigner, "marque ou référence à remplir", "marques ou références à remplir")) if lignes]
-    return dites + o.totaux_faux
+    vides = [f"« {titre} »" for titre, remplie in o.a_l_entreprise.items() if not remplie]
+    return dites + ([f"{_pluriel(len(vides), 'colonne', 'colonnes')} à remplir par l'entreprise : {', '.join(vides)}"] if vides else []) + o.totaux_faux
 
 
 def _face_a_la_trame(remplis: List[_Onglet], trame: List[_Onglet]) -> Tuple[Dict[str, List[str]], List[str]]:

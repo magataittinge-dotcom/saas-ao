@@ -18,6 +18,8 @@ _ATTRIBUTION_OU_NEGATION_APRES = re.compile(
     r"^ : non\b|^[^.;:!?]{0,100}?(?:\battributaire\b|\btitulaire\b|\battribution\b|n'est pas|n'est plus"
     r"|ne sont pas|ne sera pas|ne seront pas"
     r"|\b(?:pas|non) (?:requise?s?|exigee?s?|obligatoires?|demandee?s?|necessaires?|imposee?s?)\b)")
+# « Signé par les représentants qualifiés des entreprises ayant vocation à être titulaires du marché » : ce sont les candidats, au dépôt.
+_LES_CANDIDATS = re.compile(r"\b(?:ayant )?vocation a (?:etre |devenir )?(?:les? )?(?:futurs? )?(?:titulaire|attributaire)s?(?: ?\(s\))?")
 
 
 # Sans case à cocher (le mémoire se rédige ici, un tableau de prix se dépose en Excel) : la demande se lit seulement pour la pièce que
@@ -78,7 +80,7 @@ def extrait_exige_signature(extrait: Optional[str], mots: re.Pattern = SIGNER) -
     dépôt : un mot de la famille « signer » ni nié ni renvoyé à l'attribution."""
     if not extrait:
         return False
-    texte = normaliser(extrait)
+    texte = _LES_CANDIDATS.sub("candidates", normaliser(extrait))
     for m in mots.finditer(texte):
         avant, apres = texte[max(0, m.start() - 60):m.start()], texte[m.end():m.end() + 120]
         if _NEGATION_AVANT.search(avant) or _ATTRIBUTION_AVANT.search(avant):
@@ -87,6 +89,17 @@ def extrait_exige_signature(extrait: Optional[str], mots: re.Pattern = SIGNER) -
             continue
         return True
     return False
+
+
+# Ce que la phrase ajoute à la pièce relevée : « (AE), dûment complété, daté et signé », ou, au pluriel, elle et ce qui lui est annexé.
+_SUITE_SIGNEE = re.compile(r"(?:[,\s]|\b(?:dument|entierement|completee?|remplie?|renseignee?|datee?|paraphee?|cachetee?|et)\b)*\bsignee?\b"
+                           r"|(?:(?!\b(?:les|leurs)\b)[^.;:])*?\bsignee?s\b")       # « et les DC4 signés » : eux seuls
+
+
+def suite_signee(extrait: str, phrase: str) -> bool:
+    """L'extrait s'arrête avant « signé », et la phrase, qu'il ouvre, le dit bien de la pièce qu'il nomme."""
+    lu, entier = normaliser(extrait).strip(), normaliser(phrase).strip()
+    return bool(lu) and entier.startswith(lu) and bool(_SUITE_SIGNEE.match(entier[len(lu):]))
 
 
 def a_rendre_signee(type_: str, extrait: Optional[str]) -> bool:

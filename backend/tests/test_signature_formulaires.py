@@ -81,6 +81,7 @@ def test_declaration_sur_l_honneur_inchangee():
     "Les formulaires DC1 et DC2 sont remis sans signature.",
     "Les candidats ne sont pas tenus de signer leur candidature.",
     "L'acte d'engagement sera signé par l'attributaire.",
+    "L'acte d'engagement sera signé par le titulaire du marché.",
     "La signature de l'acte d'engagement n'est requise qu'au moment de l'attribution.",
     "L’attributaire devra signer l’acte d’engagement.",
     "La signature n'est pas exigée au dépôt.",
@@ -100,6 +101,9 @@ def test_extraits_qui_n_exigent_pas_de_signature(extrait):
     "L'acte d'engagement sera signé électroniquement par le candidat.",
     "Le DUME doit être revêtu de la signature du représentant légal.",
     "Les candidats devront signer le DC1.",
+    "L'acte d'engagement, daté et signé par les représentants qualifiés des entreprises ayant vocation à être titulaires du marché.",
+    "L'acte d'engagement signé par le représentant de l'entreprise ayant vocation à être titulaire(s) du marché.",
+    "L'acte d'engagement signé des entreprises qui ont vocation à devenir attributaires.",
 ])
 def test_extraits_qui_exigent_une_signature(extrait):
     from services.ai.checklist_matcher import extrait_exige_signature

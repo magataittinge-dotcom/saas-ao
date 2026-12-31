@@ -419,6 +419,11 @@ A_FAIRE = _piece("RC.pdf", "rc", "Les candidats devront effectuer une visite du 
     ({"obligatoire": False, "details": "Attestation à joindre si la visite est faite"}, A_JOINDRE, "facultative"),
     ({"obligatoire": False, "details": "Sur rendez-vous"}, MUET, "facultative"), ({"obligatoire": None, "details": "Visite obligatoire"}, MUET, "obligatoire"),
     ({"obligatoire": False, "details": "Aucune visite prévue"}, MUET, "aucune"), ({"obligatoire": False, "details": "Pas de visite"}, AUCUNE, "aucune"),
+    # celle d'un marché à venir n'est pas celle de cette remise ; dite obligatoire par le règlement, elle reste
+    ({"obligatoire": False, "details": "Visites précisées dans chaque marché subséquent"}, MUET, "non_mentionnee"),
+    (None, _piece("RC.pdf", "rc", "Lorsque la consultation d'un marché subséquent prévoit une visite, elle en précise les modalités."), "non_mentionnee"),
+    (None, _piece("RC.pdf", "rc", "Une visite du site est organisée avant chaque bon de commande."), "non_mentionnee"),
+    (None, _piece("RC.pdf", "rc", "La visite est obligatoire pour l'accord-cadre et pour chaque marché subséquent."), "obligatoire"),
     # un additif en annonce une
     ({"obligatoire": False, "date": "2027-02-17"}, AUCUNE, "facultative"),
 ])

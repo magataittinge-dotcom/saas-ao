@@ -8,8 +8,8 @@ import pytest
 
 from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
-from models.project import Project
-from services.format_des_prix import a_remplacer, format_du_fichier, lire
+from models.project import Project, ProjectDocument
+from services.format_des_prix import a_remplacer, du_tableau, format_du_fichier, lire
 from tests.pdf_fabrique import pdf_texte
 from tests.test_pieces_par_lot import AO, DPGF, _deposer, _lignes, _liste, _ouvrir, _refaire, _zip, ao  # noqa: F401
 from tests.test_pieces_par_lot import moteur  # noqa: F401 — clés étrangères contrôlées
@@ -72,6 +72,33 @@ def test_deux_tableaux_deux_formats():
     assert _lu("Fournir le BPU au format Excel et le DQE en PDF.") == [(["bpu_template"], [T], None, None), (["dqe_template"], [P], None, None)]
 
 
+CONSIGNE = "Ce fichier Excel doit être joint à la remise de l’offre avec les deux bordereaux en PDF signé"
+
+
+@pytest.mark.parametrize("texte, formats, souhaite, exclu", [
+    (f"1.6.4\tPlus-value de nuit\tHeure\t1\t0\t{CONSIGNE} \n1.7\tMESURES D’HYGIENE", [T, P], None, None),
+    ("NOTA : à remettre obligatoirement au format Excel\nLot 1", [T], None, None),
+    ("Document à rendre au format .xls et non au format pdf", [T], None, P),
+    ("Veuillez transmettre ce tableau en PDF et, si possible, en Excel", [P], T, None),
+])
+def test_la_consigne_ecrite_dans_le_tableau_de_l_acheteur(texte, formats, souhaite, exclu):
+    [lu] = du_tableau(texte)
+    assert (lu["formats"], lu["souhaite"], lu["exclu"]) == (formats, souhaite, exclu)
+
+
+@pytest.mark.parametrize("texte", [
+    "En cas d’écart, le PDF signé fait foi sur le fichier Excel",
+    "Ne pas modifier ce fichier Excel, qui doit être remis complet",
+    "Ce tableau ne doit pas être remis en PDF",                                                        # ce qu'il faut n'y est pas
+    "Le candidat doit remettre ce tableau complété\tFichier Excel établi par la maîtrise d’œuvre",     # deux cases
+    "Le candidat doit remettre ce tableau\nVersion PDF du 12 mai",                                    # deux lignes
+    "Formats acceptés : ce document doit être remis en .doc, .xls ou .pdf",
+    "Dossier des ouvrages exécutés remis en PDF", "", None,
+])
+def test_ce_qui_n_est_pas_une_consigne_de_remise(texte):
+    assert du_tableau(texte) == []
+
+
 def test_le_fichier_a_remplacer():
     demande = lambda formats, souhaite=None, exclu=None: {"formats": formats, "souhaite": souhaite, "exclu": exclu}  # noqa: E731
     assert a_remplacer(demande([T]), "DPGF.pdf") == "L’acheteur demande ce tableau au format Excel : déposez votre fichier Excel à la place du PDF."
@@ -118,6 +145,30 @@ def test_le_format_se_lit_sur_la_ligne_avec_sa_source(client, ao):  # noqa: F811
     detail = client.get(f"{URL}/export/detail").json()
     assert [l["format_demande"] for l in detail["checklist_items"] if l["document_type_required"] == DPGF] == [attendu]
     assert all(l.get("format_demande") is None for l in _liste(client) if l["document_type_required"] != DPGF)
+
+
+def _ecrire_dans_le_tableau(db, texte):
+    [ligne] = db.query(ChecklistItem).filter(ChecklistItem.document_type_required == DPGF, ChecklistItem.lot == "lot1").all()
+    trame = db.get(ProjectDocument, ligne.template_project_doc_id)
+    trame.extracted_text = f"Désignation\tPrix\n{texte}"
+    db.commit()
+    return trame.file_name
+
+
+def test_le_format_ecrit_dans_le_tableau_de_l_acheteur_se_dit_sur_sa_ligne(client, ao):  # noqa: F811
+    nom = _ecrire_dans_le_tableau(ao, CONSIGNE)
+    assert _demande(client) == {"formats": [T, P], "souhaite": None, "exclu": None, "document": nom, "page": None, "reste": None}
+    _remplir(client, "DPGF.xlsx")
+    assert _demande(client)["reste"] == P and [source["document"] for _, source in _controle(client)] == [nom]
+
+
+def test_le_tableau_complete_ce_que_dit_le_reglement(client, ao):  # noqa: F811
+    nom = _ecrire_dans_le_tableau(ao, CONSIGNE)
+    _exige(ao, "Remettre la DPGF au format Excel")
+    assert (_demande(client)["formats"], _demande(client)["document"]) == ([T, P], nom)     # la source qui dit les deux
+    ao.query(ComplianceItem).filter(ComplianceItem.id == "fmt").update({"exigence_text": "Remettre la DPGF aux formats Excel et PDF"})
+    ao.commit()
+    assert (_demande(client)["document"], _demande(client)["page"]) == ("RC.pdf", 7)        # le règlement d'abord
 
 
 def test_le_format_dit_dans_l_extrait_ou_dans_le_passage_de_la_ligne(client, ao, test_org):  # noqa: F811

@@ -88,6 +88,8 @@ def _gardees(plan):
     ("Réparabilité des équipements", []),
     ("La durée de disponibilité des pièces de rechange", []),
     ("Durée des travaux", ["partie_c.delai"]),
+    ("Préparation des supports", []), ("Préparation superficielle des sols", []), ("Préparation du chantier", ["partie_b.demarrage"]),
+    ("La période de préparation", ["partie_b.demarrage"]),
 ])
 def test_de_quoi_parle_une_rubrique(titre, cles):
     assert [s.principale for s in sujets(titre)] == cles
@@ -536,6 +538,25 @@ def test_une_rubrique_deja_dite_en_d_autres_mots_n_est_pas_doublee():
     reglement = "Le mémoire technique comprendra :\n- les contraintes liées au site occupé ;\n- les moyens humains.\nArticle 7"
     plan = pc.proposer([], _listes(cadre, cadre=True) + _listes(reglement))
     assert [p["titre"] for p in plan if ".ajout_" in p["cle"]] == ["Contraintes du site occupé"]
+
+
+def test_les_elements_qu_un_critere_regarde_font_les_chapitres():
+    """Vu sur un vrai règlement : 30 % de la note sur cinq éléments cités sans points, et le mémoire n'y répondait que par « Méthodologie détaillée ».
+    « Évacuation », relevée une seconde fois seule, n'ajoute pas de partie à celle qui la porte déjà."""
+    technique = ["Procédés et produits", "Préparation des supports", "Protections", "Organisation des interventions en milieu occupé", "Contrôles de qualité"]
+    chantier = ["Déchets et traçabilité", "Nuisances", "Consommations et transports", "Caractéristiques environnementales des produits"]
+    criteres = [{"nom": "Prix", "poids": 60, "sous_criteres": []},
+                {"nom": "Valeur technique", "poids": 30, "sous_criteres": [{"nom": nom, "poids": None} for nom in technique]},
+                {"nom": "Performance environnementale", "poids": 10, "sous_criteres": [{"nom": nom, "poids": None} for nom in chantier]}]
+    a_part = _listes("Un mémoire environnemental qui décrit les mesures prévues pour le tri, l’évacuation et la traçabilité des déchets, la réduction des "
+                     "nuisances et la limitation des consommations et des transports, ainsi que les caractéristiques environnementales des produits proposés.\n")
+    relevee = _listes("Remettre un mémoire environnemental sur les déchets (tri, évacuation, traçabilité).\n")
+    assert a_part and [p["libelle"] for l in relevee for p in l["parties"]] == ["Tri", "Évacuation", "Traçabilité"]
+    plan = pc.proposer(criteres, [*a_part, *relevee, pc.liste_des_notes(criteres)])
+    assert [chapitre for chapitre, _parties in _gardees(plan)] == technique + chantier
+    assert dict(_gardees(plan))["Préparation des supports"][0][0].startswith("partie_c.ajout_"), "un travail, pas la préparation du chantier"
+    assert dict(_gardees(plan))["Déchets et traçabilité"] == [("partie_b.dechets", "Déchets et traçabilité")]
+    assert pm.rattacher_criteres(plan, criteres)["a_couvrir"] == []
 
 
 OFFRE = """▪ Un mémoire technique présentant l'organisation et la méthodologie

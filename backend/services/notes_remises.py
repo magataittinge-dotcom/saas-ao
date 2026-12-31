@@ -8,9 +8,10 @@ from __future__ import annotations
 import re
 from typing import Any, NamedTuple
 
+from services.memoire_criteres import id_du_critere, unites_precises
 from services.renvois_memoire import en_titres, numeros_de
 from services.sans_accents import sans_accents
-from services.structure_memoire import Chapitre, Section, chapitres_du_memoire, texte_de, texte_utile
+from services.structure_memoire import Chapitre, Section, chapitres_du_memoire, parties_suivies, texte_de, texte_utile
 from services.sujets_memoire import sujets
 
 EXTRAIT = "extrait_memoire"                 # son type dans la liste des pièces
@@ -22,7 +23,10 @@ _D_UN_AUTRE = re.compile(r"\b(?:calculs?|dimensionnement|incendie|fabricants?|pr
 # Ce que le mémoire effleure sans le traiter : une note entière n'en sort pas.
 _EFFLEURE = frozenset({"partie_a.fournisseurs", "partie_a.references", "partie_a.engagement_qualitatif", "partie_c.gpa", "partie_c.delai"})
 _ENVIRONNEMENT = frozenset({"partie_c.mesures_environnementales", "partie_b.environnement", "partie_b.dechets"})
-_CHANTIER_PROPRE = re.compile(r"\bchantiers? (?:propres?|verts?)\b|\b(?:limitation|reduction) des (?:transports|deplacements)\b")
+_CHANTIER_PROPRE = re.compile(r"\bchantiers? (?:propres?|verts?)\b|\b(?:limitation|maitrise|reduction) des (?:consommations|deplacements|transports)\b|"
+                              r"\bconsommations et (?:des )?transports\b")
+# Un critère qui note aussi autre chose : « Valeur technique et environnementale ».
+_ET_LE_RESTE = re.compile(r"\b(?:techniques?|social\w*|societal\w*)\b")
 
 # Ce qu'un « mémoire environnemental » dit aussi des matériaux, et que le mémoire range avec eux ou dans une partie à part.
 _VIE_DES_MATERIAUX = re.compile(r"\bcomposition\b.*\b(?:materiaux|produits|equipements)\b|"
@@ -49,10 +53,11 @@ def remplace(ajoutee: str | None, demandee: str | None) -> bool:
     return bool(cles_de(demandee) & frozenset(s.principale for s in sujets((ajoutee or "").replace("_", " "))))
 
 
-def du_memoire(contenu: dict[str, Any] | None, nom: str | None) -> dict[str, Any] | None:
-    """Le contenu d'un mémoire réduit aux parties de cette note, renumérotées. None : il n'en dit rien."""
+def du_memoire(contenu: dict[str, Any] | None, nom: str | None, criteres: Any = None) -> dict[str, Any] | None:
+    """Le contenu d'un mémoire réduit aux parties de cette note, renumérotées. None : il n'en dit rien. `criteres` : ceux du règlement."""
     cles = cles_de(nom)
-    gardees = [p for chapitre in chapitres_du_memoire(contenu) if cles and (p := _gardees(contenu, chapitre, cles)).sections]
+    notees = _notees_avec(contenu, criteres, cles)
+    gardees = [p for chapitre in chapitres_du_memoire(contenu) if cles and (p := _gardees(contenu, chapitre, cles, notees)).sections]
     if not gardees:
         return None
     if len(gardees) == 1:                   # un chapitre du même nom que la note : ses parties en sont les chapitres
@@ -71,12 +76,23 @@ def du_memoire(contenu: dict[str, Any] | None, nom: str | None) -> dict[str, Any
     return {**note, "_plan": {"parties": parties}}
 
 
-def _gardees(contenu: Any, chapitre: Chapitre, cles: frozenset[str]) -> _Partie:
+def _notees_avec(contenu: Any, criteres: Any, cles: frozenset[str]) -> frozenset[str]:
+    """Les parties écrites pour les seuls sous-critères d'un critère qui note cela : sous « Performance environnementale », le règlement
+    range aussi « Consommations et transports », que son titre seul ne rattache à rien. Un sous-critère d'un autre sujet n'en est pas."""
+    siens = {id_du_critere(critere, nom) for critere, nom, _poids in unites_precises(criteres)
+             if critere != nom and _en_parle(critere, cles) and not _ET_LE_RESTE.search(sans_accents(critere).lower())
+             and cles.issuperset(s.principale for s in sujets(nom))}
+    return frozenset(f"{p['partie']}.{p['sous_cle']}" for p in parties_suivies(contenu) or ()
+                     if p.get("criteres") and siens.issuperset(p["criteres"])) if siens else frozenset()
+
+
+def _gardees(contenu: Any, chapitre: Chapitre, cles: frozenset[str], notees: frozenset[str] = frozenset()) -> _Partie:
     """Le chapitre entier quand il ne parle que de cela ; sinon celles de ses parties qui en parlent."""
     ecrites = [s for s in chapitre.sections if texte_utile(texte_de(contenu, s))]
-    if not chapitre.habituel and _en_parle(_sans_numero(chapitre.titre, ". "), cles):
+    if not chapitre.habituel and (_en_parle(_sans_numero(chapitre.titre, ". "), cles)
+                                  or notees.issuperset(f"{s.partie}.{s.cle}" for s in ecrites)):
         return _Partie(chapitre, ecrites, True)
-    return _Partie(chapitre, [s for s in ecrites if f"{s.partie}.{s.cle}" in cles
+    return _Partie(chapitre, [s for s in ecrites if f"{s.partie}.{s.cle}" in cles | notees
                               or s.cle.startswith("ajout_") and _en_parle(_sans_numero(s.intitule, " "), cles)
                               or cles >= _ENVIRONNEMENT and _VIE_DES_MATERIAUX.search(sans_accents(s.intitule).lower())], False)
 

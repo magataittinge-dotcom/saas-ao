@@ -251,3 +251,47 @@ def test_endpoint_tresorerie(client, db_session, test_org):
     assert body["lot"] == "lot1"
     ids = {l["id"] for l in body["lignes"]}
     assert {"avance", "delai_paiement", "retenue_garantie", "penalites", "revision_prix"} <= ids
+
+
+PEINTURE = """Le délai de paiement suit les règles du code de la commande publique. Les sommes dues seront payées dans un délai de 50 jours à compter de la réception de la demande.
+Article 9 - Prix
+Si un marché subséquent est conclu à prix ferme, son prix est actualisable. L’actualisation intervient une seule fois si plus de trois mois s’écoulent.
+Formule - Cn = BTn / BT0
+9.3 Révision des prix
+Les prix du bordereau sont révisables à chaque date anniversaire, par application de la formule suivante : P = P0 × [0,20 + 0,80 × (In / I0)].
+La hausse résultant de la révision est limitée à 3 % par rapport au prix en vigueur."""
+
+
+def test_la_formule_de_la_revision_n_est_pas_celle_de_l_actualisation():
+    ligne = _dite(PEINTURE, "revision_prix")
+    assert ligne["formule"] == "P = P0 × [0,20 + 0,80 × (In / I0)]"
+    assert ligne["explication"].endswith("Le contrat limite la hausse à 3 %.")
+    assert _dite("Le prix est actualisable. Formule de l’actualisation : Cn = C0 x (BTn / BT0).", "revision_prix")["formule"] == "Cn = C0 x (BTn / BT0)"
+
+
+@pytest.mark.parametrize("clause, limite", [
+    ("La révision ne pourra excéder 2,5 % par an.", "2,5"), ("L’augmentation issue de la révision est plafonnée à 4 %.", "4"),
+    ("La hausse des prix est limitée à 3 % des quantités.", None), ("La révision ne pourra être refusée.", None)])
+def test_la_hausse_que_le_contrat_limite(clause, limite):
+    dite = _dite(f"Les prix sont révisables. {clause}", "revision_prix")["explication"]
+    assert ("Le contrat limite la hausse à" in dite) is bool(limite) and (not limite or f"à {limite} %." in dite)
+
+
+def test_la_hausse_limitee_ne_se_dit_que_d_un_prix_revisable():
+    assert "limite la hausse" not in _dite("Les prix sont actualisables. L’augmentation issue de la révision est plafonnée à 4 %.", "revision_prix")["explication"]
+
+
+def test_le_delai_de_paiement_ecrit_dans_la_phrase_d_apres():
+    ligne = _dite(PEINTURE, "delai_paiement")
+    assert ligne["valeur"] == "50 jours" and "seront payées" in ligne["source"]["excerpt"]
+
+
+@pytest.mark.parametrize("clause, sur_accord", [
+    ("Le titulaire peut la remplacer par une garantie à première demande. La substitution par caution personnelle et solidaire est soumise à l’accord du maître d’ouvrage.", True),
+    ("Elle peut être remplacée par une garantie à première demande ou, si les deux parties en sont d’accord, par une caution personnelle et solidaire.", True),
+    ("Elle peut être remplacée par une garantie à première demande ou, sous réserve de l’accord de l’acheteur, par une caution.", True),
+    ("Elle peut être remplacée par une caution personnelle et solidaire.", False)])
+def test_la_caution_que_l_acheteur_doit_accepter(clause, sur_accord):
+    dite = _dite(f"Une retenue de garantie de 5 % est appliquée. {clause}", "retenue_garantie")["explication"]
+    assert dite.endswith("ou par une caution si l'acheteur l'accepte.") is sur_accord
+    assert ("remplaçable par une caution bancaire" in dite) is not sur_accord

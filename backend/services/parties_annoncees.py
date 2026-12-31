@@ -378,6 +378,12 @@ _SANS_COMPLEMENT = (
 # « Rubrique 5 : décrire la gestion et la traçabilité des déchets » : le verbe annonce, il ne nomme rien.
 VERBE_DE_TETE = re.compile(r"\s*(?:decrire|detailler|presenter|preciser|indiquer|expliquer|exposer|expliciter)\s+")
 _SANS_SUITE = re.compile(rf"\s*{_SANS_COMPLEMENT}(?:(?:\s*,|\s+(?:et|ainsi que))\s+{_SANS_COMPLEMENT})*\s*")
+# « les mesures prévues pour le tri, l'évacuation et la traçabilité des déchets » : la liste est dans le complément.
+_POUR_SANS_SUITE = re.compile(rf"\b(?:pour|concernant|assurer|garantir|faciliter)\s+{_SANS_COMPLEMENT}(?:\s*,\s*{_SANS_COMPLEMENT})*\s*$")
+# « la limitation des consommations et des transports » : un seul élément, à deux compléments.
+_DE = r"(?:d(?:es|u)\s|de\s(?:la\s|l'))"
+_DEUX_COMPLEMENTS = re.compile(rf"\s*{_SANS_COMPLEMENT}\s+{_DE}\s*\w+(?:\s\w+)?\s*")
+_SECOND_COMPLEMENT = re.compile(rf"\s*{_DE}\s*\w+(?:\s\w+)?\s*")
 # « Il sera également indiqué la durabilité des équipements, la réparabilité des équipements. » : la phrase d'après complète la liste.
 _ENSUITE = re.compile(
     rf"\W*(?:il\s+(?:y\s+)?(?:sera|devra etre)\s+(?:egalement|aussi|en outre)\s+{_PASSE}|"
@@ -453,7 +459,9 @@ def _elements_dans_la_phrase(t: Texte, debut: int, fin: int | None) -> list[_Ele
             bornes = [(debut, debut), *coupes, (fin, fin)]
             morceaux: list[tuple[int, int]] = []
             for x, y in zip(bornes, bornes[1:]):
-                seul = morceaux and _SANS_SUITE.fullmatch(t.plie, *morceaux[-1])
+                seul = morceaux and (_SANS_SUITE.fullmatch(t.plie, *morceaux[-1]) or _POUR_SANS_SUITE.search(t.plie, *morceaux[-1])
+                                     or _DEUX_COMPLEMENTS.fullmatch(t.plie, *morceaux[-1]) and "," not in t.plie[slice(*x)]
+                                     and _SECOND_COMPLEMENT.fullmatch(t.plie, x[1], y[0]))
                 morceaux.append((morceaux.pop()[0] if seul else x[1], y[0]))
             if len(morceaux) > 1 and _SANS_SUITE.fullmatch(t.plie, *morceaux[-1]):      # « … et le suivi » : celui de ce qui précède
                 fin_du_dernier = morceaux.pop()[1]

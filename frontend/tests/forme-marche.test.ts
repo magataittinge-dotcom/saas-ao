@@ -31,6 +31,14 @@ test('ce que le dossier ne dit pas ne s’affiche pas', () => {
   assert.equal(formeMarche({ value: { forme: 'inconnue' } as unknown as FormeMarche, source }), null)
 })
 
+test('un accord-cadre à plusieurs entreprises le dit, avec leur nombre quand il est écrit', () => {
+  assert.equal(dite({ forme: 'marches_subsequents', plusieurs: true, titulaires: 3, sans_minimum: true })?.precision,
+    'L’acheteur retient 3 entreprises au plus. Chaque besoin donne lieu à un contrat de plus, en général après une nouvelle mise en concurrence entre elles\u00a0: aucun montant n’est garanti.')
+  assert.equal(dite({ forme: 'bons_de_commande', plusieurs: true, titulaires: null })?.precision,
+    'L’acheteur retient plusieurs entreprises. Les travaux se commandent un par un, à l’une ou à l’autre.')
+  assert.equal(dite({ forme: 'marches_subsequents' })?.precision, 'Chaque besoin donne lieu à un contrat de plus, parfois après une nouvelle mise en concurrence.')
+})
+
 test('un planning est demandé quand sa pièce est dans la liste, ou quand le règlement le note', () => {
   const piece = (type: string) => [{ document_type_required: type }] as unknown as ChecklistItem[]
   const critere = (nom: string, ...sous: string[]) => [{ nom, poids: 50, sous_criteres: sous.map((s) => ({ nom: s, poids: 10 })) }] as CritereJugement[]

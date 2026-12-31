@@ -19,6 +19,8 @@ from services.remise import _JOUR, jour_avant
 from services.version_de_piece import recentes_d_abord
 
 _VISITE = re.compile(r"\b(?:visite(?:s|\(s\))?|visitée?s?|visiter|se rendre sur (?:place|(?:le )?site|les lieux))(?!\w)", re.I)
+# « Lorsque les documents de la consultation d'un marché subséquent prévoient une visite » : celle d'un contrat à venir, pas de cette remise.
+_A_VENIR = re.compile(r"\bmarches?\s+subsequents?\b|\bchaque\s+(?:bon\s+de\s+)?commande\b", re.I)
 _CANDIDAT = re.compile(r"\b(?:candidats?|soumissionnaires?|concurrents?|consultation|soumission|offres?)\b", re.I)
 # Celle d'un regard, d'un médecin ou d'un chantier en cours n'est pas celle du site avant l'offre.
 _AUTRE_AVANT = re.compile(
@@ -109,6 +111,10 @@ class Visite(NamedTuple):
     avant: str
 
 
+def d_un_marche_a_venir(phrase: str) -> bool:
+    return bool(_A_VENIR.search(_strip_accents(phrase)))
+
+
 def _statut(mot: str, avant: str, apres: str) -> Optional[tuple[str, int]]:
     """De ce qui précède et de ce qui suit « visite » dans sa phrase."""
     phrase, si = avant + mot + apres, _CONDITION.search(avant)
@@ -139,7 +145,8 @@ def _phrases(texte: str, reglement: bool = True) -> Iterator[Visite]:
         if (_AUTRE_AVANT.search(avant) or _AUTRE_APRES.match(apres)        # ensuite : « le titulaire devra se rendre sur place »
                 or not (reglement and m[0][0] in "vV" or _CANDIDAT.search(avant + apres))):
             continue
-        if lu := _statut(m[0], avant, apres):
+        lu = _statut(m[0], avant, apres)
+        if lu and not (d_un_marche_a_venir(avant + apres) and not (reglement and lu[0] == "obligatoire")):
             yield Visite(*lu, m.start(), m.end() + min(len(apres), 120), avant + m[0] + apres, avant)
 
 

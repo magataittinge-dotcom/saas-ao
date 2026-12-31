@@ -11,8 +11,10 @@ from docx import Document as Word
 from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
+from models.project import Project
 from services.checklist_typology import classer, plan_checklist
 from services.marque_ia import VALEUR
+from services.memoire_criteres import id_du_critere
 from services.notes_remises import cles_de, du_memoire, remplace
 from tests.test_pieces_ajoutees import _ajouter, _au_coffre, _deposer
 from tests.test_pieces_par_lot import AO, _liste, _refaire, _trames, _zip, ao  # noqa: F401
@@ -55,9 +57,9 @@ def test_un_memoire_environnemental_dit_aussi_la_vie_des_materiaux():
     assert ("1", "Provenance des matériaux", []) not in _ranges(contenu, "Mémoire environnemental")
 
 
-def _ranges(contenu, nom):
+def _ranges(contenu, nom, criteres=None):
     """[(numéro, titre du chapitre, [(numéro, titre de la partie)…])…] de la note."""
-    note, sortie = du_memoire(contenu, nom), {}
+    note, sortie = du_memoire(contenu, nom, criteres), {}
     for p in note["_plan"]["parties"] if note else ():
         c = p["chapitre"]
         sortie.setdefault((c["numero"], c["titre"]), []).append((p["numero"], p["titre"]))
@@ -112,6 +114,42 @@ def test_les_chapitres_qui_en_parlent_renumerotes():
         ("4", "Organisation d'un chantier propre et limitation des transports", [])]
     assert du_memoire(MUSEE, "Note environnementale")["partie_b"] == {"dechets": "Texte de dechets.", "environnement": "Texte de environnement."}
     assert _ranges(MUSEE, "Note sur la gestion des déchets") == [("1", "Gestion, tri et valorisation des déchets", [])]
+
+
+def _notes_par(critere, *sous):
+    """Le mémoire d'un règlement qui détaille ce critère : un chapitre par sous-critère, qui porte son identifiant, et leur critère."""
+    contenu = _plan(*((nom, [(cle, None)]) for nom, cle in sous))
+    for p, (nom, _cle) in zip(contenu["_plan"]["parties"], sous):
+        p["criteres"] = [id_du_critere(critere, nom)]
+    return contenu, [{"nom": "Prix", "poids": 60, "sous_criteres": []}, {"nom": critere, "poids": 40, "sous_criteres": [{"nom": n, "poids": None} for n, _ in sous]}]
+
+
+DE_L_ENVIRONNEMENT = (("Déchets et traçabilité", "partie_b.dechets"), ("Nuisances", "partie_b.environnement"),
+                      ("Sobriété du chantier", "partie_c.ajout_1"), ("Contrôles de qualité", "partie_b.qualite_ouvrages"))
+
+
+def test_ce_que_le_reglement_note_avec_elle_meme_quand_le_titre_ne_le_dit_pas():
+    """« Performance environnementale : déchets, nuisances, sobriété » : la sobriété en est, la qualité des ouvrages reste au mémoire."""
+    contenu, criteres = _notes_par("Performance environnementale des travaux", *DE_L_ENVIRONNEMENT)
+    assert _ranges(contenu, "Mémoire environnemental", criteres) == [
+        ("1", "Déchets et traçabilité", []), ("2", "Nuisances", []), ("3", "Sobriété du chantier", [])]
+    contenu["_plan"]["parties"][2]["chapitre"]["titre"] = contenu["_plan"]["parties"][2]["titre"] = "Nos gestes au quotidien"      # renommé par le client
+    assert ("3", "Nos gestes au quotidien", []) in _ranges(contenu, "Mémoire environnemental", criteres)
+    contenu["_plan"]["parties"][2]["criteres"].append("att_autre")                          # écrite aussi pour un autre critère
+    assert len(_ranges(contenu, "Mémoire environnemental", criteres)) == 2
+
+
+@pytest.mark.parametrize("critere", ["Valeur technique et environnementale", "Performance sociale et environnementale", "Organisation du chantier"])
+def test_un_critere_qui_note_autre_chose_n_y_ajoute_rien(critere):
+    contenu, criteres = _notes_par(critere, *DE_L_ENVIRONNEMENT)
+    assert [c[1] for c in _ranges(contenu, "Mémoire environnemental", criteres)] == ["Déchets et traçabilité", "Nuisances"]
+
+
+@pytest.mark.parametrize("titre", ["Consommations et transports", "Limitation des consommations et des transports", "Maîtrise des consommations"])
+def test_les_consommations_et_les_transports_en_sont_aussi(titre):
+    contenu = _plan((titre, [("partie_c.ajout_1", None)]), ("Transport et levage des charpentes", [("partie_c.ajout_2", None)]))
+    assert _ranges(contenu, "Note environnementale") == [("1", titre, [])]
+    assert not _ranges(contenu, "Moyens humains")
 
 
 def test_un_seul_chapitre_ses_parties_font_les_chapitres():
@@ -174,6 +212,15 @@ def test_chaque_note_part_dans_son_fichier(client, ao, test_org, pdf):  # noqa: 
     assert textes[0].startswith("Note environnementale") and "Mémoire technique" not in textes[0]
     assert "1. Gestion, tri et valorisation des déchets" in textes and "Texte de dechets." in textes and "Texte de methodologie." not in textes
     assert any(VALEUR.encode() in p.blob for p in note.part.package.iter_parts() if "custom" in str(p.partname))       # la marque IA
+
+
+def test_ce_que_le_reglement_note_avec_elle_part_dans_son_fichier(client, ao, test_org, pdf):  # noqa: F811
+    contenu, criteres = _notes_par("Performance environnementale", ("Sobriété du chantier", "partie_c.ajout_1"), ("Sécurité du chantier", "partie_b.securite"))
+    ao.get(Project, AO).criteres_jugement = criteres
+    _demander(ao, test_org, "mémoire environnemental", contenu=contenu)             # rien d'autre n'en parle : sans les critères, la liste le réclamerait
+    assert any("Memoire_environnemental" in n for n in _zip(client)[0])
+    textes = [p.text for p in _ecrits(pdf)["Mémoire environnemental"].paragraphs]
+    assert "1. Sobriété du chantier" in textes and "Texte de ajout_1." in textes and "Texte de securite." not in textes
 
 
 def test_les_dessins_de_ses_parties_seulement(client, ao, test_org, pdf):  # noqa: F811

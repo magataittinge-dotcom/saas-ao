@@ -588,6 +588,12 @@ def test_un_memoire_environnemental_dit_dans_une_phrase_et_dans_celle_qui_suit()
     ("les moyens humains, le tri, la collecte et l'évacuation des déchets, le planning.",
      ["Les moyens humains", "Le tri, la collecte et l'évacuation des déchets", "Le planning"]),
     ("les moyens humains, le planning et la gestion des déchets.", ["Les moyens humains", "Le planning", "La gestion des déchets"]),
+    ("les mesures prévues pour le tri, l’évacuation et la traçabilité des déchets, la réduction des nuisances et la limitation des consommations "
+     "et des transports, ainsi que les caractéristiques \nenvironnementales des produits proposés.",
+     ["Les mesures prévues pour le tri, l’évacuation et la traçabilité des déchets", "La réduction des nuisances",
+      "La limitation des consommations et des transports", "Les caractéristiques environnementales des produits proposés"]),
+    ("la gestion des déchets, des fiches techniques et le planning.", ["La gestion des déchets", "Des fiches techniques", "Le planning"]),
+    ("la méthodologie du chantier et des moyens humains, ainsi que le planning.", ["La méthodologie du chantier", "Des moyens humains", "Le planning"]),
     ("la méthodologie et le planning. Le candidat précisera également la provenance des enrobés.",
      ["La méthodologie", "Le planning", "La provenance des enrobés"]),
     ("la méthodologie et le planning. Il sera également remis l'attestation d'assurance, le bordereau des prix.", ["La méthodologie", "Le planning"]),

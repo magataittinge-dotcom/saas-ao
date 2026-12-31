@@ -21,8 +21,8 @@ from typing import Any, NamedTuple
 from services import memoire_markdown as md
 from services.caracteres import HABITUELS, Caracteres
 from services.docx_exporter import (
-    BANDEAU_TRAIT_PT, CARTE, HAUTEUR_UTILE_CM, LARGEUR_CARTE_CM, LARGEUR_UTILE_CM, TEXTE_PT, TEXTE_TABLEAU_PT, TITRES, LigneBandeau, _largeurs_colonnes,
-    _texte_imprime, derouler,
+    AVANT_INTERTITRE, BANDEAU_TRAIT_PT, CARTE, HAUTEUR_UTILE_CM, LARGEUR_CARTE_CM, LARGEUR_UTILE_CM, TEXTE_PT, TEXTE_TABLEAU_PT, TITRES, LigneBandeau,
+    _largeurs_colonnes, _texte_imprime, derouler,
 )
 from services.docx_sommaire import ECARTS, NIVEAU_MAX, SERRES
 from services.structure_memoire import chapitre_de, parties_suivies
@@ -130,7 +130,8 @@ def paves(blocs: Iterable[Any], place: float = _LARGEUR, c: Caracteres = HABITUE
             lignes = lignes_du_texte(bloc.segments, taille, place, gras=True, c=c)
             yield Pave([_ligne(taille, c=c)] * lignes, avant, apres, filet=_dessous(taille, c), colle=True, en_haut=bloc.en_haut)
         elif isinstance(bloc, md.Paragraphe):
-            yield replace(_texte(lignes_du_texte(bloc.segments, TEXTE_PT, place, c=c), 4, c), colle=md.annonce(bloc, la_suite))
+            avant = AVANT_INTERTITRE if md.intertitre(bloc, la_suite) else 0.0
+            yield replace(_texte(lignes_du_texte(bloc.segments, TEXTE_PT, place, c=c), 4, c, avant), colle=md.annonce(bloc, la_suite))
         elif isinstance(bloc, md.Liste):
             for element, suivant in zip_longest(bloc.elements, bloc.elements[1:]):
                 n = lignes_du_texte(element.segments, TEXTE_PT, place - _RETRAIT * (element.profondeur + 1), c=c)

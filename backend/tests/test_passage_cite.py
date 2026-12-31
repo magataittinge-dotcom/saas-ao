@@ -9,7 +9,7 @@ from models.compliance_item import ComplianceItem
 from models.project import ProjectDocument
 from services.checklist_typology import plan_checklist
 from services.rc_article import LecteurRc
-from services.signature_demandee import a_rendre_signee, extrait_exige_signature
+from services.signature_demandee import a_rendre_signee, extrait_exige_signature, suite_signee
 from tests.test_pieces_demandees import _demande, _piece
 from tests.test_pieces_par_lot import AO, _lignes, _refaire, _trames, ao  # noqa: F401
 
@@ -244,6 +244,46 @@ def test_la_phrase_ne_change_pas_ce_que_l_extrait_demande(client, ao, test_org):
     _refaire(ao, test_org)
     ae = ao.query(ChecklistItem).filter_by(project_id=AO, document_type_required="acte_engagement_template").all()
     assert ae and {l.source_in_rc for l in ae} == {"l'acte d'engagement du candidat puis"}
+
+
+@pytest.mark.parametrize("extrait, suite, voulu", [
+    ("L’acte d’engagement (AE), conforme au modèle", " auquel est annexé le bordereau\nde prix, dûment complétés, datés et signés par le candidat", True),
+    ("L'acte d'engagement", ", dûment complété, daté et signé", True), ("La déclaration", " complétée, datée et\nsignée", True),
+    ("- L'acte d'engagement", " et ses annexes signés", True),
+    ("L'acte d'engagement", " puis le pouvoir signé du mandataire", False), ("L'acte d'engagement", " et les DC4 des sous-traitants signés", False),
+    ("L'acte d'engagement", ". Les annexes sont signées", False), ("L'acte d'engagement", " complété", False), ("", " signé", False),
+])
+def test_l_extrait_coupe_avant_signe(extrait, suite, voulu):
+    assert suite_signee(extrait, f"{extrait}{suite}") is voulu
+    assert not suite_signee(extrait, f"Selon le cas, {extrait}{suite}")         # la phrase parle d'abord d'autre chose
+
+
+def test_l_extrait_coupe_avant_signes_se_lit_en_entier(client, ao, test_org):  # noqa: F811
+    """Vu sur un vrai règlement : l'IA s'arrête à la fin d'une ligne, la suivante veut l'acte d'engagement et son bordereau signés."""
+    ao.query(ComplianceItem).delete()
+    phrase = "L'acte d'engagement, conforme au modèle joint, auquel est annexé le bordereau des prix, complétés, datés et signés par le candidat"
+    ao.add(ProjectDocument(project_id=AO, type="rc", file_name="RC2.pdf", file_url="rc2.pdf",
+                           extracted_text=f"Article 5 - L'offre\nElle comprend :\n- {phrase} ;\n- Le mémoire technique."))
+    ao.add(ComplianceItem(project_id=AO, exigence_text="Remettre l'acte d'engagement", category="offre", priority="obligatoire", lot="_commun",
+                          status="non_couvert", source_document="RC2.pdf", source_excerpt="L'acte d'engagement, conforme au modèle joint",
+                          piece=_piece("acte_engagement")))
+    ao.commit()
+    _refaire(ao, test_org)
+    lignes = _lignes(client, "acte_engagement_template")
+    assert [(l["signature_required"], l["source_in_rc"]) for l in lignes] == [(True, phrase)]
+
+
+def test_la_suite_signee_ne_rend_pas_la_piece_facultative(client, ao, test_org):  # noqa: F811
+    extrait, suite = "L'acte d'engagement", " daté et signé, le cas échéant par le mandataire du groupement"
+    ao.query(ComplianceItem).delete()
+    ao.add(ProjectDocument(project_id=AO, type="rc", file_name="RC2.pdf", file_url="rc2.pdf",
+                           extracted_text=f"Article 5 - L'offre\nElle comprend :\n- {extrait}{suite} ;\n- Le mémoire technique."))
+    ao.add(ComplianceItem(project_id=AO, exigence_text=f"Remettre {extrait}", category="offre", priority="obligatoire", lot="_commun",
+                          status="non_couvert", source_document="RC2.pdf", source_excerpt=extrait, piece=_piece("acte_engagement")))
+    ao.commit()
+    _refaire(ao, test_org)
+    [ligne] = _lignes(client, "acte_engagement_template")
+    assert (ligne["signature_required"], ligne["obligation"]) == (True, "obligatoire")
 
 
 @pytest.mark.parametrize("phrase", [

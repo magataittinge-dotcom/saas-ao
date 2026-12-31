@@ -282,6 +282,8 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     from services import additifs, date_questions, visite
     dite = infos.get("visite_site") or {}
     details, visite_date = dite.get("details") or "", dite.get("date")
+    if not dite.get("obligatoire") and visite.d_un_marche_a_venir(details):
+        details = ""
     oui = dite.get("obligatoire") if dite.get("obligatoire") or details or visite_date else None      # « false » seul ne dit rien
     deplacee = additifs.source(infos, "visite_site.date")
     sans = () if deplacee else visite.sans_visite_au_reglement(docs, jour)

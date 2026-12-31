@@ -9,6 +9,9 @@ export interface FormeMarche {
   reconductions?: number | null
   duree_totale?: string | null
   sans_minimum?: boolean
+  /** L’accord-cadre retient plusieurs entreprises ; leur nombre au plus, quand le dossier le chiffre. */
+  plusieurs?: boolean
+  titulaires?: number | null
   minimum?: string | null
   maximum?: string | null
   maximum_du_lot?: boolean
@@ -53,7 +56,10 @@ export function formeMarche(champ: ChampFormeMarche | null | undefined): { valeu
     f.minimum ? `minimum de ${f.minimum}` : null,
     f.maximum ? `maximum de ${f.maximum}${f.maximum_du_lot ? ' pour ce lot' : ''}` : null,
   ].filter(Boolean).join(', ')
-  const commandes = f.forme === 'bons_de_commande' ? 'Les travaux se commandent un par un' : 'Chaque besoin donne lieu à un contrat de plus, parfois après une nouvelle mise en concurrence'
+  const retenues = f.plusieurs ? `L’acheteur retient ${f.titulaires ? `${f.titulaires} entreprises au plus` : 'plusieurs entreprises'}. ` : ''
+  const commandes = retenues + (f.forme === 'bons_de_commande'
+    ? `Les travaux se commandent un par un${retenues ? ', à l’une ou à l’autre' : ''}`
+    : `Chaque besoin donne lieu à un contrat de plus, ${retenues ? 'en général après une nouvelle mise en concurrence entre elles' : 'parfois après une nouvelle mise en concurrence'}`)
   return {
     valeur: espacesFr([NOMS[f.forme], duree(f)].filter(Boolean).join(' : ') + (montants ? `, ${montants}` : '')),
     precision: f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`, source: champ.source,

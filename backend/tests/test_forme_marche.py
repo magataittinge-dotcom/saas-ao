@@ -108,6 +108,35 @@ def test_le_reglement_d_abord_et_jamais_le_formulaire_national():
     assert forme_marche.du_dossier([ccap, _piece(ENTRETIEN)])[1]["document"] == "RC.pdf"
 
 
+PEINTURE = ("Durée maximale de l’accord-cadre : quatre ans, reconductions comprises.\n\n3.3 Forme du marché\nL’accord-cadre est multi-attributaire et "
+            "s’exécute par la conclusion de marchés subséquents. Il est conclu sans minimum et avec un maximum de 900 000 € HT sur sa durée totale, "
+            "reconductions comprises, pour l’ensemble des titulaires.\nL’accord-cadre est conclu pour une période initiale de douze mois à compter de "
+            "sa notification. Il est reconductible tacitement trois fois pour douze mois.\n")
+
+
+def test_la_duree_maximale_n_est_pas_la_periode_ferme():
+    lu = _lu(PEINTURE + "L’accord-cadre est attribué à trois opérateurs économiques au maximum, sous réserve d’un nombre suffisant de candidats.")
+    assert (lu["duree"], lu["reconductions"], lu["duree_totale"]) == ("12 mois", 3, "4 ans")
+    assert (lu["plusieurs"], lu["titulaires"], lu["maximum"]) == (True, 3, "900 000 € HT")
+    assert "12 mois reconductible 3 fois (4 ans au plus)" in forme_marche.pour_la_redaction([_piece(PEINTURE)])
+
+
+@pytest.mark.parametrize("phrase, attendu", [
+    ("Nombre maximal de titulaires : 3.", (True, 3)),
+    ("Il est conclu avec un maximum de quatre (4) titulaires.", (True, 4)),
+    ("Il sera passé avec 5 attributaires au plus.", (True, 5)),
+    ("Il est multi-attributaire.", (True, None)),
+    ("Il est mono-attributaire.", (None, None)),
+    ("Il est attribué à un opérateur économique.", (None, None)),
+    ("Nombre maximal de titulaires : 1.", (None, None)),
+    ("Il n’est pas multi-attributaire.", (None, None)),
+    ("Les entreprises titulaires des 3 lots se coordonnent.", (None, None)),
+])
+def test_combien_d_entreprises_l_accord_cadre_retient(phrase, attendu):
+    lu = _lu(f"L’accord-cadre s’exécute par des marchés subséquents. {phrase}")
+    assert (lu.get("plusieurs"), lu.get("titulaires")) == attendu
+
+
 def test_l_ecran_recoit_le_maximum_du_lot_ouvert():
     champ = build_critical_fields({}, [], [_piece(ENTRETIEN)])["forme_marche"]
     du_lot = forme_marche.du_lot(champ, "lot2")
@@ -131,7 +160,8 @@ def test_la_redaction_sait_que_les_travaux_se_commandent_un_par_un():
 
 
 @pytest.mark.parametrize("motif", ["accord-cadre ", "accord-cadre à bons de commande sans objet ", "marché reconductible durée de ", "maximum pour chaque lot ",
-                                   "lot 1 100 000 ", "conclu pour une durée ", "tranche ferme et 3 tranches "])
+                                   "lot 1 100 000 ", "conclu pour une durée ", "tranche ferme et 3 tranches ",
+                                   "attribué à trois ", "nombre maximal de titulaires ", "durée maximale de "])
 def test_un_texte_enorme_se_lit_vite(motif):
     debut = time.thread_time()
     _lu("accord-cadre à bons de commande. " + motif * (1_000_000 // len(motif)))
