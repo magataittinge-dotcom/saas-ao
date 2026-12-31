@@ -45,6 +45,8 @@ _SIENNES_MAX = 6                                  # lignes des ouvrages du lot d
 # Les étapes que chaque entreprise vit avec les autres, sans qu'une ligne nomme son lot.
 _POUR_TOUS = un_de("preparation", "etude d execution", "approvisionnement", "installation de chantier", "essai", "mise en service", "opr",
                    "operation prealable", "reception", "levee de reserve", "levee des reserve", "leve de reserve", "leve des reserve")
+_OU = re.compile(r"(?<=\d) ?/ ?(?=\d{1,2}\b)")
+_LOTS_ENSEMBLE = 2                                # « Lot 09 / 10 » : l'ouvrage de deux corps d'état ; plus nombreux, c'est une étape du chantier
 _NOM_MAX = 400                                    # caractères, jusqu'aux dates
 _SANS_DATE = date(2001, 1, 1)                     # un lundi : les semaines d'un planning dessiné sans l'année se comptent à partir de lui
 # « 05 PEINTURE : mise en peinture » : le lot en tête de chaque tâche, s'il revient d'une ligne à l'autre. Un numéro de ligne ne revient pas.
@@ -205,7 +207,7 @@ def _mois(debut: date, fin: date) -> list[int]:
 
 
 def _lots(tache: Tache) -> list[str]:
-    return lots_cites(tache.nom) or lots_cites(tache.titre)
+    return next((lots for dit in (tache.nom, tache.titre) if (lots := lots_cites(_OU.sub(" et ", dit)))), [])
 
 
 def _du_chantier(lues: list[Tache]) -> list[Tache]:
@@ -215,9 +217,14 @@ def _du_chantier(lues: list[Tache]) -> list[Tache]:
 
 
 def _du_lot(lues: list[Tache], lot: Optional[str], lots_du_rc: Collection[str]) -> list[Tache]:
-    """Les lignes qui ne nomment que ce lot : une réception des lots 1 à 9 n'est pas ses travaux."""
-    cible = _normalize_lot_num(lot) if lot and lot != "all" else ""
-    return [t for t in lues if cible and (cites := _lots(t)) and all(rattache_au_lot(n, cible, lots_du_rc) for n in cites)]
+    """Les lignes qui ne nomment que ce lot, et avec elles celles qu'il partage avec un autre (« Lot 09 / 10 - Neutralisation et consignation ») :
+    une réception des lots 1 à 9 n'est pas ses travaux."""
+    if not (cible := _normalize_lot_num(lot) if lot and lot != "all" else ""):
+        return []
+    a_lui = {i: [rattache_au_lot(n, cible, lots_du_rc) for n in cites] for i, t in enumerate(lues) if (cites := _lots(t))}
+    seul = {i for i, dits in a_lui.items() if all(dits)}
+    partagees = {i for i, dits in a_lui.items() if any(dits) and len(dits) == _LOTS_ENSEMBLE < len(lots_du_rc) and not _POUR_TOUS.search(en_mots(lues[i].nom))}
+    return [lues[i] for i in sorted(seul | partagees)] if seul else []
 
 
 def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:

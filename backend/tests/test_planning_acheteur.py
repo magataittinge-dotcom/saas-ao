@@ -72,6 +72,21 @@ def test_ce_qui_n_est_pas_une_tache_ne_donne_pas_de_dates(ligne):
     assert list(taches(ligne)) == []
 
 
+def test_une_ligne_que_deux_lots_partagent_est_aussi_la_sienne():
+    """« LOT 09 / 10 - Neutralisation et consignation », trois semaines avant : l'électricien l'apprenait au chantier."""
+    lignes = ["LOT 09 / 10 - Consignation 5 jours 26/04/2027 30/04/2027", "LOT 10 - ELECTRICITE 50 jours 17/05/2027 23/07/2027",
+              "Réseaux 25 jours 17/05/2027 18/06/2027", "Lots 9 et 10 : opérations préalables à la réception 5 jours 26/07/2027 30/07/2027",
+              "Lots 8, 9 et 10 : nettoyage 5 jours 02/08/2027 06/08/2027"]
+    lots = [f"lot{n}" for n in range(1, 11)]
+    lu = pour_le_lot([_piece("\n".join(lignes))], "lot10", lots)
+    assert (lu["debut"], lu["fin"], lu["semaines"]) == ("2027-04-26", "2027-07-23", 13) and "Consignation" in lu["source"]["excerpt"]
+    assert [(p["nom"], p["debut_semaine"], p["duree_semaines"]) for p in lu["phases"]] == [("LOT 09 / 10 - Consignation", 1, 1), ("Réseaux", 4, 5)]
+    assert pour_le_lot([_piece("\n".join(lignes))], "lot9", lots)["du_lot"] is False        # aucune ligne n'est au lot 9 seul
+    assert pour_le_lot([_piece("\n".join(lignes[1:]))], "lot10", lots)["debut"] == "2027-05-17"
+    deux = "Lots 1 et 2 : installation 5 jours 01/03/2027 05/03/2027\nLot 2 Façades 20 jours 08/03/2027 02/04/2027"
+    assert pour_le_lot([_piece(deux)], "lot2", ["lot1", "lot2"])["debut"] == "2027-03-08"      # deux lots en tout : c'est une ligne de tous
+
+
 def test_les_dates_du_lot_avec_la_ligne_qui_les_dit():
     lu = pour_le_lot([_piece(LOGICIEL)], "lot2", ["lot1", "lot2"])
     assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "numeros": None, "mois": None, "semaines": 6, "du_lot": True,
