@@ -537,7 +537,7 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
         retenus = [d for d in docs if d.type in _TYPES_ANCRAGE]
     cible = _normalize_lot_num(lot) if lot and lot not in (COMMUN, "all") else None
     texts, paths, rangs = {}, {}, {}
-    for d in retenus:
+    for d in sans_les_doubles(retenus):                       # la même pièce en Word et en PDF : le PDF, qui a des pages à montrer
         txt = d.extracted_text or ""
         if len(txt) < 50 or txt.startswith(TEXTE_PROVISOIRE):
             continue
