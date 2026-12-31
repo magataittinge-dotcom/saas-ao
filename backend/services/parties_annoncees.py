@@ -74,13 +74,10 @@ def _sans_fin(motif: re.Pattern[str], texte: str) -> str:
     return texte[:-60] + motif.sub("", texte[-60:])
 
 
-_ROND = re.compile(r"^o (?=[^\W\d_])")                          # « o Les moyens humains » : la puce ronde d'un Word, écrite en lettre
-
-
 def libelle(brut: str) -> str:
     """Le titre d'une partie : sans numéro, sans barème ni longueur (« (10 points) », « (2 pages maximum) »), en minuscules, coupé entre
     deux mots."""
-    t = _ROND.sub("", " ".join(brut[:MAX_TITRE].split()))
+    t = " ".join(brut[:MAX_TITRE].split())
     t = _COUPE_DE_PHRASE.split(t, maxsplit=1)[0]               # le dernier s'arrête à la fin de sa phrase
     t = _sans_fin(_VAGUE, _sans_fin(_NOTE, t)).strip(f" {PUCES}{TIRETS};,.:")
     t = _LIEN_DE_LISTE.sub("", _sans_fin(_NOTE, t))
