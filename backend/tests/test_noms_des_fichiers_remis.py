@@ -14,7 +14,7 @@ from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import Project, ProjectDocument
 from services import heure_paris
-from services.export_naming import apply_convention, longueur_des_noms, nom_de_la_piece, nom_de_la_reponse, nom_propre, sans_numero
+from services.export_naming import apply_convention, avec_le_lot, longueur_des_noms, lot_dans_les_noms, nom_de_la_piece, nom_de_la_reponse, nom_propre, sans_numero
 from tests.test_zip_rc_order import RC_WITH_CONVENTION, workspace  # noqa: F401
 
 AO = "ao-noms"
@@ -225,6 +225,39 @@ def test_sans_limite_la_piece_garde_son_nom_entier(client, remettre):
     _nom, archive = remettre(pieces=[("urssaf", "Attestation de vigilance URSSAF du premier semestre.pdf")])
     assert archive.namelist()[0].endswith("/01_Attestation_de_vigilance_URSSAF_du_premier_semestre.pdf")
     assert client.get(f"/api/projects/{AO}/export/detail").json()["naming_longueur"] is None
+
+
+LE_LOT = ("Règles de nommage des fichiers\nLes noms des fichiers transmis par le candidat doivent comporter à minima l'éventuel numéro du lot\nconcerné. "
+          "La dénomination des documents est importante.")
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    (LE_LOT, True), ("Le numéro du lot figurera dans le nom de chaque fichier.", True), ("Chaque fichier sera nommé en précisant le n° du lot et la pièce.", True),
+    ("Le nom du fichier permet d'identifier la pièce. L'offre porte le numéro du lot.", False), ("Le nom des fichiers ne doit pas comporter le numéro du lot.", False),
+    ("Le candidat remet un fichier par lot, au nom de l'entreprise.", False), ("L'enveloppe porte le numéro du lot.", False), ("", False), (None, False)])
+def test_le_reglement_veut_le_lot_dans_les_noms(texte, attendu):
+    assert lot_dans_les_noms(texte) is attendu
+
+
+@pytest.mark.parametrize("piece, lot, nom", [
+    ("DC1", "lot10", "Lot10_DC1"), ("DPGF - Lot N°10 ÉLECTRICITÉ", "lot10", "DPGF - Lot N°10 ÉLECTRICITÉ"), ("AE_LOT_10", "lot10", "AE_LOT_10"),
+    ("DPGF lot 1", "lot10", "Lot10_DPGF lot 1"), ("DPGF lot 100", "lot10", "Lot10_DPGF lot 100"), ("AE lot 03", "lot3", "AE lot 03"), ("AE", "lot01a", "Lot1A_AE"),
+    ("Kbis", None, "Kbis"), ("Kbis", "lot_sheet_menuiseries", "Kbis")])
+def test_un_nom_qui_dit_deja_le_lot_reste_le_sien(piece, lot, nom):
+    assert avec_le_lot(piece, lot) == nom
+
+
+def test_le_numero_du_lot_dans_chaque_nom(client, remettre, db_session):
+    """Seulement si le marché a des lots : « l'éventuel numéro du lot ». Le nom de l'acheteur qui le dit déjà n'est pas touché."""
+    noms = lambda archive: [c.split("/")[-1] for c in archive.namelist()]           # noqa: E731
+    _nom, sans_lots = remettre(rc=LE_LOT, offre=["DPGF - Lot N°3.xlsx.pdf"], pieces=[("urssaf", "Attestation URSSAF.pdf")])
+    assert noms(sans_lots) == ["01_Attestation_URSSAF.pdf", "01_DPGF_-_Lot_N3.xlsx.pdf", "02_Memoire_technique.docx"]
+    assert client.get(f"/api/projects/{AO}/export/detail").json()["naming_lot"] is False
+    db_session.query(Project).update({"lots_detectes": [{"id": "lot2", "nom": "Lot 2"}, {"id": "lot3", "nom": "Lot 3"}]})
+    db_session.commit()
+    archive = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{AO}/export/zip").content))
+    assert noms(archive) == ["01_Lot3_Attestation_URSSAF.pdf", "01_DPGF_-_Lot_N3.xlsx.pdf", "02_Lot3_Memoire_technique.docx"]
+    assert client.get(f"/api/projects/{AO}/export/detail").json()["naming_lot"] is True
 
 
 def test_noms_courts_et_convention_ensemble(remettre):
