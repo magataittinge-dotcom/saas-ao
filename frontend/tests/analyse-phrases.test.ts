@@ -14,6 +14,12 @@ test('la répartition suit la règle du serveur : communs (all, 0, sans étiquet
   assert.deepEqual(r.autresLots.map((d) => d.id), ['f'])
 })
 
+test('« Lot 00 – Désamiantage » : ses pièces ne sont lues que pour lui', () => {
+  const docs = [doc('rc', ['all']), doc('cctp0', ['lot0']), doc('cctp3', ['3'])]
+  assert.deepEqual(repartirDocuments(docs, 'lot0').analyses.map((d) => d.id), ['rc', 'cctp0'])
+  assert.deepEqual(repartirDocuments(docs, 'lot3').analyses.map((d) => d.id), ['rc', 'cctp3'])
+})
+
 test('une pièce rangée pour information ou restée à classer n’est lue pour aucun lot', () => {
   const docs = ['rc', 'cctp', 'dpgf_template', 'planning', 'information', 'autre', 'plan'].map((type) => ({ type, related_lots: ['all'] }))
   assert.deepEqual(repartirDocuments(docs, 'lot1').analyses.map((d) => d.type), ['rc', 'cctp', 'dpgf_template', 'planning'])

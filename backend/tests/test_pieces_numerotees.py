@@ -8,6 +8,7 @@ import pytest
 
 import routers.projects as projects_mod
 from models.project import ProjectDocument
+from services.document_tagger import get_documents_for_lot, lots_de_la_piece
 from services.pieces_numerotees import attacher, dans_sa_serie
 from tests.test_depot_pieces_separees import PID, _ao, _piece
 
@@ -146,3 +147,26 @@ def test_un_tiret_entre_deux_lots_quand_ceux_du_milieu_ont_leur_piece():
 ], ids=["sans-voisine", "pluriel", "un-lot-sans-piece", "cahier"])
 def test_dans_le_doute_le_tiret_reste_un_intervalle(nom, type_, voisines, lots):
     assert _attaches([nom, *voisines], type_=type_)[nom] == lots
+
+
+# ── « Lot 00 – Désamiantage » ─────────────────────────────────────────────────
+
+AVEC_LE_ZERO = [{"id": "lot0", "nom": "Lot 00 — Désamiantage"}, *LOTS]
+CAHIERS_00 = ["CCTP LOT 00 DESAMIANTAGE_2026.pdf", "CCTP_LOT 02 PAYSAGE.pdf", "CCTP_LOT COMMUNS TCE.pdf", "CCTP lot 00 Prescriptions communes.pdf"]
+
+
+def test_le_cahier_du_lot_00_ne_va_qu_a_lui_quand_le_reglement_en_fait_un_lot():
+    """Mairie : lot 00, désamiantage. Son cahier des charges était lu pour les dix lots."""
+    pieces = [_p(nom, lots=lots_de_la_piece(_p(nom))) for nom in CAHIERS_00]
+    assert attacher(pieces, AVEC_LE_ZERO) == {CAHIERS_00[0]: ["lot0"]}
+    pieces[0].related_lots = ["lot0"]
+    lots = [lot["id"] for lot in AVEC_LE_ZERO]
+    assert [p.id for p in get_documents_for_lot(pieces, "lot0", lots)] == [CAHIERS_00[0], *CAHIERS_00[2:]]
+    assert [p.id for p in get_documents_for_lot(pieces, "lot2", lots)] == CAHIERS_00[1:]
+    assert dans_sa_serie(_p("CCTP lot 0 Désamiantage V2.pdf"), pieces, AVEC_LE_ZERO) == ["lot0"]
+
+
+def test_sans_lot_00_au_reglement_sa_piece_vaut_pour_tous():
+    pieces = [_p(CAHIERS_00[0], lots=["lot0"])]
+    assert attacher(pieces, LOTS) == {CAHIERS_00[0]: ["all"]}
+    assert dans_sa_serie(_p(CAHIERS_00[0]), [], LOTS) == ["all"]
