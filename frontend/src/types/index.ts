@@ -237,6 +237,14 @@ export interface PointAEclaircir {
   extrait: string | null
 }
 
+/** Une question préparée dont une réponse publiée de l'acheteur parle déjà : le passage à voir avant de la poser. */
+export interface QuestionRepondue {
+  question: string
+  document: string
+  page: number | null
+  extrait: string
+}
+
 /** Les pièces que le règlement annonce et que Synorix ne reconnaît pas parmi les fichiers déposés. `question` : null s'il n'y en a pas. */
 export interface PiecesAnnoncees {
   document: string | null

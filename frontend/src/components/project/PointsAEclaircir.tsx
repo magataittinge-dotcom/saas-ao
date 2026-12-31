@@ -8,12 +8,13 @@ import EchecAction from '@/components/common/EchecAction'
 import { Bouton } from '@/components/ui/bouton'
 import { messageErreur } from '@/lib/erreurs'
 import { usePiecesAnnoncees } from '@/hooks/usePiecesAnnoncees'
+import { useQuestionsRepondues } from '@/hooks/useQuestionsRepondues'
 import { copierTexte } from '@/lib/copier'
 import { espacesFr } from '@/lib/espacesFr'
 import { etatEcheance } from '@/lib/echeance'
 import { libelleSource, libelleDateQuestions, texteACopier, type DateQuestions } from '@/lib/resumeAO'
 import type { SourceFait } from '@/lib/carteAO'
-import type { PointAEclaircir, Project } from '@/types'
+import type { PointAEclaircir, Project, QuestionRepondue } from '@/types'
 
 const MESSAGE_PREPARATION = "Les questions n’ont pas pu être préparées. Réessayez dans un instant."
 
@@ -60,14 +61,16 @@ export function DateLimiteQuestions({ date, onVoir }: { date: DateQuestions | nu
 }
 
 /** Une question à l'acheteur : son texte, ce qui est flou, sa source dans le dossier, et « Copier » (texte prêt pour le profil d'acheteur). */
-export function CartePoint({ point, numero, onVoir, onCopier, copie }: {
+export function CartePoint({ point, reponse, numero, onVoir, onCopier, copie }: {
   point: PointAEclaircir
+  reponse?: QuestionRepondue
   numero: number
   onVoir?: (s: SourceFait) => void
   onCopier?: () => void
   copie?: boolean
 }) {
-  const source = point.source_document ? { document: point.source_document, page: point.source_page, excerpt: point.extrait } : null
+  const source = reponse ? { document: reponse.document, page: reponse.page, excerpt: reponse.extrait }
+    : point.source_document ? { document: point.source_document, page: point.source_page, excerpt: point.extrait } : null
   return (
     <div data-point-a-eclaircir="" className="flex flex-wrap items-start gap-x-6 gap-y-2 px-5 py-4 max-sm:px-4">
       <div className="grid min-w-0 flex-1 basis-80 gap-1.5">
@@ -76,7 +79,9 @@ export function CartePoint({ point, numero, onVoir, onCopier, copie }: {
           <span aria-hidden="true" className="chiffres shrink-0 text-sm text-fg-3">{numero}</span>
           <span className="min-w-0 font-semibold">{espacesFr(point.question)}</span>
         </p>
-        {point.pourquoi && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">{espacesFr(point.pourquoi)}</p>}
+        {/* La réponse publiée prend la place du pourquoi : reposer la question ne servirait à rien si elle suffit. */}
+        {reponse && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">L’acheteur a déjà répondu à une question proche&nbsp;: voyez si sa réponse suffit avant de poser celle-ci.</p>}
+        {!reponse && point.pourquoi && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">{espacesFr(point.pourquoi)}</p>}
         {source && <div className="pl-6"><SourceDuPoint libelle={libelleSource(source) ?? source.document} onVoir={onVoir ? () => onVoir(source) : undefined} /></div>}
       </div>
       <Bouton variante="secondaire" className="shrink-0 max-sm:ml-6" onClick={onCopier}>
@@ -114,17 +119,21 @@ export function InvitationPreparer({ onPreparer, enCours, erreur, onFermerErreur
 }
 
 /** Présentation seule (testable sans réseau). `points` : undefined = pas encore préparés ; [] = rien à poser. `annoncees` : la question
- *  sur les pièces que le règlement annonce et que le dépôt n’a pas, relue à chaque visite ; elle passe en tête. */
-export function PointsAEclaircirVue({ points, annoncees, date, onVoir, preparation, copies, onCopier }: {
+ *  sur les pièces que le règlement annonce et que le dépôt n’a pas, relue à chaque visite ; elle passe en tête. `repondues` : celles dont
+ *  l’acheteur a déjà parlé en répondant à un candidat ; elles passent en dernier. */
+export function PointsAEclaircirVue({ points, annoncees, repondues = [], date, onVoir, preparation, copies, onCopier }: {
   points: PointAEclaircir[] | undefined
   annoncees?: PointAEclaircir | null
+  repondues?: QuestionRepondue[]
   date: DateQuestions | null | undefined
   onVoir?: (s: SourceFait) => void
   preparation: { onPreparer: () => void; enCours: boolean; erreur: string | null; onFermerErreur?: () => void }
   copies?: ReadonlySet<string>
   onCopier?: (p: PointAEclaircir) => void
 }) {
-  const questions = [...(annoncees ? [annoncees] : []), ...(points ?? [])]
+  const reponses = new Map(repondues.map((r) => [r.question, r]))
+  const toutes = [...(annoncees ? [annoncees] : []), ...(points ?? [])]
+  const questions = [...toutes.filter((p) => !reponses.has(p.question)), ...toutes.filter((p) => reponses.has(p.question))]
   return (
     <SectionEtape
       titre="Points à éclaircir avec l’acheteur"
@@ -135,7 +144,7 @@ export function PointsAEclaircirVue({ points, annoncees, date, onVoir, preparati
       <div data-liste-points="" className="divide-y divide-bord rounded-carte border border-bord bg-surface-0">
         <DateLimiteQuestions date={date} onVoir={onVoir} />
         {questions.map((p, i) => (
-          <CartePoint key={`${i}-${p.question.slice(0, 24)}`} point={p} numero={i + 1} onVoir={onVoir} copie={copies?.has(p.question)} onCopier={() => onCopier?.(p)} />
+          <CartePoint key={`${i}-${p.question.slice(0, 24)}`} point={p} reponse={reponses.get(p.question)} numero={i + 1} onVoir={onVoir} copie={copies?.has(p.question)} onCopier={() => onCopier?.(p)} />
         ))}
         {points === undefined ? (
           <InvitationPreparer {...preparation} />
@@ -155,6 +164,7 @@ export default function PointsAEclaircir({ project, onOpenSource }: { project: P
   const [erreur, setErreur] = useState<string | null>(null)
   const [copies, setCopies] = useState<ReadonlySet<string>>(new Set())
   const annoncees = usePiecesAnnoncees(project.id)
+  const repondues = useQuestionsRepondues(project.id, Boolean(project.infos_marche?.points_a_eclaircir?.length))
 
   const { data: date } = useQuery<DateQuestions>({
     queryKey: ['date-questions', project.id],
@@ -169,6 +179,7 @@ export default function PointsAEclaircir({ project, onOpenSource }: { project: P
       setErreur(null)
       void queryClient.invalidateQueries({ queryKey: ['projects', project.id] })
       void queryClient.invalidateQueries({ queryKey: ['pieces-annoncees', project.id] })       // l'une d'elles les demande peut-être déjà
+      void queryClient.invalidateQueries({ queryKey: ['questions-repondues', project.id] })
     },
     onError: async (err) => setErreur(await messageErreur(err, MESSAGE_PREPARATION)),
   })
@@ -183,6 +194,7 @@ export default function PointsAEclaircir({ project, onOpenSource }: { project: P
     <PointsAEclaircirVue
       points={project.infos_marche?.points_a_eclaircir}
       annoncees={annoncees.isSuccess ? annoncees.data.question : null}
+      repondues={repondues.isSuccess ? repondues.data : undefined}
       date={date}
       onVoir={onOpenSource}
       preparation={{ onPreparer: () => { setErreur(null); preparer.mutate() }, enCours: preparer.isPending, erreur, onFermerErreur: () => setErreur(null) }}

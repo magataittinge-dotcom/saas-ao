@@ -3,6 +3,8 @@
 - GET  /{project_id}/date-limite-questions : lecture du RC sans IA (0 €), calculée quand elle est relative à la remise.
 - GET  /{project_id}/pieces-annoncees      : les pièces que le règlement annonce et que le dépôt n'a pas, sans IA (services/pieces_annoncees.py),
   avec la question à poser ; relu à chaque visite, la pièce déposée ensuite l'efface.
+- GET  /{project_id}/questions-repondues   : parmi les points à éclaircir, ceux dont une réponse publiée de l'acheteur parle déjà, sans IA
+  (services/questions_repondues.py) ; relu à chaque visite, la réponse déposée ensuite compte.
 - POST /{project_id}/points-a-eclaircir    : « Préparer les questions » pour un AO déjà analysé — le modèle de la passe 1 sur les seuls
   passages utiles (RC, CCAP, CCTP du lot), résultat ENREGISTRÉ dans `infos_marche` (clé `points_a_eclaircir`, pas de migration).
   Ne décompte AUCUNE unité ; plafonné par minute et par organisation sur 24 h ; un seul appel à la fois par projet.
@@ -17,11 +19,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from database import get_db, rendre_connexion
-from models.project import Project, ProjectDocument, types_portant
+from models.project import TYPE_ADDITIF, Project, ProjectDocument, types_portant
 from models.user import User
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services import activite_ao, additifs, couts_ia, jetons, pieces_annoncees, plafonds_ia, points_eclaircir as pe
+from services import activite_ao, additifs, couts_ia, jetons, pieces_annoncees, plafonds_ia, points_eclaircir as pe, questions_repondues
 from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
@@ -114,6 +116,20 @@ def lire_pieces_annoncees(request: Request, project_id: str, user: User = Depend
         return {"document": None, "page": None, "pieces": [], "question": None}
     return {"document": lues.document, "page": lues.page, "pieces": [p.nom for p in lues.pieces],
             "question": None if pieces_annoncees.deja_demandees(lues, questions) else pieces_annoncees.question(lues)}
+
+
+@router.get("/{project_id}/questions-repondues")
+@limiter.limit("60/minute")
+def lire_questions_repondues(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Les questions préparées auxquelles l'acheteur a déjà répondu dans une pièce déposée : le passage à voir avant de les poser."""
+    project = _get_project_or_404(project_id, user.organization_id, db)
+    questions, lot = [p["question"] for p in pe.lire_points(project.infos_marche)], project.selected_lot
+    if not questions:
+        return []
+    reponses = additifs.dans_l_ordre(get_documents_for_lot(pieces_recues(db, project_id).filter(ProjectDocument.type == TYPE_ADDITIF).all(), lot))
+    rendre_connexion(db)         # les textes sont lus : le rapprochement n'attend plus la base
+    repondues = questions_repondues.deja_repondues(questions, [(d.file_name, d.extracted_text or "") for d in reversed(reponses)])
+    return [{"question": question, **r._asdict()} for question, r in repondues.items()]
 
 
 @router.post("/{project_id}/points-a-eclaircir", dependencies=[Depends(exiger_budget_ia)])
