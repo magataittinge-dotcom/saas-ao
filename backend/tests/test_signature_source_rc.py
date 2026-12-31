@@ -8,6 +8,8 @@ l'extrait l'exige (checklist_matcher.signature_requise) ; l'écran peut alors ci
 l'article. Sources des règles : DC1/DC2/DUME non signés sauf exigence du RC
 (service-public F32144, F32106) ; AE signé à l'attribution (R17445). RC inventé.
 """
+import pytest
+
 from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 
@@ -120,3 +122,24 @@ def test_migration_0027_ajoute_et_retire_les_colonnes_sans_doublon():
     assert voulues <= cols()
     lancer(m.downgrade)
     assert not (voulues & cols())
+
+
+@pytest.mark.parametrize("reponse", ["Oui", "Non"])
+def test_la_declaration_que_le_tableau_veut_signee_fait_signer_le_dc1_qui_la_comprend(client, db_session, test_org, reponse):
+    """Le DC2 n'est pas concerné : la phrase qui propose les formulaires est écrite entre deux tableaux « Libellés | Signature »."""
+    declaration, choix = "Déclaration sur l'honneur pour justifier que le candidat peut soumissionner", "Les candidats utilisent les formulaires DC1 et DC2"
+    db_session.add(Project(id=PID, organization_id=test_org.id, name="AO"))
+    db_session.add(ProjectDocument(id="pd-rc", project_id=PID, type="rc", file_name="RC.pdf", file_url="/uploads/x/rc.pdf", extracted_text=(
+        f"Article 6.1 : Documents à produire\nLibellés\tSignature\n{declaration}\t{reponse}\n{choix}.\nPièces de l'offre :\nLibellés\tSignature\nLe planning\tOui\n")))
+    for n, (demande, type_, extrait) in enumerate((("Remettre le formulaire DC1", "dc1", choix), ("Remettre le formulaire DC2", "dc2", choix),
+                                                   ("Joindre la déclaration sur l'honneur", "declaration_honneur", declaration))):
+        db_session.add(ComplianceItem(id=f"ex-{n}", project_id=PID, exigence_text=demande, source_document="RC.pdf", source_page=n + 1, source_excerpt=extrait,
+                                      category="candidature", priority="obligatoire", status="non_couvert", lot="_commun",
+                                      piece={"type": type_, "nom": demande, "quand": "depot", "si": None}))
+    db_session.commit()
+    lignes = _lignes(client)
+    assert "declaration_honneur" not in lignes and lignes["dc2_template"]["signature_required"] is False
+    dc1 = lignes["dc1_template"]
+    assert dc1["details"].endswith("déclaration sur l’honneur comprise") and dc1["signature_required"] is (reponse == "Oui")
+    assert (dc1["source_in_rc"], dc1["source_exigence_id"], dc1["source_page"]) == (
+        (f"{declaration} (signature : oui)", "ex-2", 3) if reponse == "Oui" else (f"{choix}.", "ex-0", 1))
