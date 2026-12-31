@@ -52,6 +52,7 @@ def test_rien_n_est_impose(texte):
 @pytest.mark.parametrize("liste, attendu", [
     ("01 - Gros œuvre 350 heures\n02 - Peinture 95 h\nLot n° 3 : 60\n", {"par_lot": {"lot1": 350, "lot2": 95, "lot3": 60}}),
     ("Lot 1 : 350 heures\n", {"par_lot": {"lot1": 350}}),
+    ("Lots et heures :\nLot 1 : 350 heures\nLot 2 : 40 h", {"par_lot": {"lot1": 350, "lot2": 40}}),
     ("- pour le lot Gros œuvre 350 heures ;\n", {}),       # un lot qui n'a pas de numéro : ses heures ne sont pas celles des autres
 ])
 def test_les_formes_de_la_liste(liste, attendu):

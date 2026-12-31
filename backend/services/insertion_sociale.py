@@ -31,7 +31,7 @@ _PART = re.compile(r"\b(\d{1,2}(?:[.,]\d+)?)\s*%[^.;€]{0,60}?\b(?:heures?|temp
 _LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?0?(\d{{1,2}})\b[^\n€%]{{0,120}}?\b{_N}{_H}?|0?(\d{{1,2}})\b(?!{_H})[^\n€%]{{0,120}}?\b{_N}{_H})\W*$", re.M)
 # « Lots | Volume d'heures d'insertion », puis « 1 Démolition - Curage 35 » : l'unité n'est que dans l'en-tête
 _EN_TETE = re.compile(r"^\W{0,4}lots?\b[^\n\d]{0,80}\bheures?\b[^\n\d]{0,60}$", re.M)
-_RANGEE = re.compile(rf"\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{{1,2}})\b[^€%]{{0,160}}?[^\d\s]\W*\s{_N}\W*$")
+_RANGEE = re.compile(rf"\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{{1,2}})\b[^€%]{{0,160}}?[^\d\s]\W*\s{_N}(?:{_H})?\W*$")
 _UN_LOT = re.compile(r"\blots?\b")               # « Lot 1 : 350 heures » ne vaut que pour lui
 _PAR_LOT = re.compile(r"\b(?:lots?|suivants?|suivante|ci\s?-?\s?(?:dessous|apres)|tableau)\b")
 _LISTE = 2500                                 # caractères après « heures d'insertion par lot : »
@@ -72,7 +72,8 @@ def _par_lot(t: Texte, debut: int) -> tuple[dict[str, int], str]:
                 break
             else:
                 coupee = ligne                      # un nom de lot sur deux lignes
-        return lots, t.brut[ligne_d_avant + en_tete.start():sous].strip()
+        if lots:
+            return lots, t.brut[ligne_d_avant + en_tete.start():sous].strip()
     return {f"lot{int(m[1] or m[3])}": _entier(m[2] or m[4]) for m in _LIGNE_DE_LOT.finditer(t.plie[debut:debut + _LISTE])}, ""
 
 
