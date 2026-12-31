@@ -184,8 +184,11 @@ export function pointsAVerifier(
     points.push({ id: 'variantes', libelle: 'Variantes', valeur: i.variantes_autorisees ? 'Les variantes sont autorisées.' : 'Les variantes ne sont pas autorisées.', source: source('variantes_autorisees', /variante/i) })
   }
   const garanties: string[] = []
-  if (typeof i.retenue_garantie_pct === 'number') garanties.push(`retenue de garantie de ${pourcent(i.retenue_garantie_pct)}`)
-  if (i.caution_remplacante === true) garanties.push('remplaçable par une garantie bancaire')
+  // Sans son taux, rien ici : « Trésorerie du marché » dit si le contrat en retient une.
+  if (typeof i.retenue_garantie_pct === 'number' && i.retenue_garantie_pct > 0) {
+    garanties.push(`retenue de garantie de ${pourcent(i.retenue_garantie_pct)}`)
+    if (i.caution_remplacante === true) garanties.push('remplaçable par une garantie bancaire')
+  }
   if (garanties.length) points.push({ id: 'garanties', libelle: 'Garanties', valeur: garanties[0].charAt(0).toUpperCase() + garanties.join(', ').slice(1) + '.', source: source('retenue_garantie_pct', RETENUE) })
   // La durée telle que le règlement l'écrit (« 6 mois ») ; une analyse d'avant ce champ n'en a que le nombre de jours.
   const validite = champs?.validite_offres

@@ -207,9 +207,27 @@ def test_le_reglement_les_veut_tous_et_l_un_se_veut_signe(client, ao, test_org, 
     ("CCAP.pdf", "Cahier des clauses administratives particulières", False), ("CCAP annexe 1 AE.pdf", "", False),
     ("CCAP.pdf", "C.C.A.P.\nLa signature du candidat vaut acceptation de l'acte d'engagement", False),
     ("CCAP.pdf", "C.C.A.P.\n" + "Les prix sont fermes. " * 100 + "Le devis signé vaut acte d'engagement.", False),
+    ("CCAP.pdf", "C.C.A.P.\n" + "Sommaire. " * 200 + "Le présent document qui, signé par l’Acheteur1 et le titulaire, vaut acte\nd'engagement et CCAP.", True),
+    ("CCAP.pdf", "C.C.A.P.\n" + "Sommaire. " * 200 + "Le présent document complète le RC. L'ATTRI1 vaut acte d'engagement.", False),
 ])
 def test_un_ccap_dit_quand_il_vaut_acte_d_engagement(nom, texte, attendu):
     assert vaut_acte(nom, texte) is attendu
+
+
+@pytest.mark.parametrize("reglement, cahiers, attendu", [
+    ("Cahier des Clauses\nAdministratives Particulières (CCAP) valant acte d’engagement et ses annexes", ["CCAP.pdf"], "CCAP.pdf"),
+    ("Le CCAP, le CCTP. Le devis valant acte d'engagement", ["CCAP.pdf"], None),
+    ("Le C.C.A.P. valant acte d'engagement", ["CCAP lot 1.pdf", "CCAP lot 2.pdf"], None),                # lequel ?
+])
+def test_le_reglement_dit_que_le_ccap_vaut_acte_d_engagement(client, ao, test_org, tmp_path, reglement, cahiers, attendu):  # noqa: F811
+    ao.query(ProjectDocument).filter_by(project_id=AO, type="acte_engagement_template").delete()
+    ao.query(ProjectDocument).filter(ProjectDocument.project_id == AO, ProjectDocument.type.in_(["rc", "ccap"])).delete()
+    _du_dossier(ao, tmp_path, ("RC du marché.pdf", "rc", ["all"]), *((nom, "ccap", ["all"]) for nom in cahiers))
+    ao.query(ProjectDocument).filter_by(project_id=AO, file_name="RC du marché.pdf").update({"extracted_text": reglement})
+    ao.commit()
+    _refaire(ao, test_org)
+    trames = {l["template_project_doc_id"] for l in _lignes(client, "acte_engagement_template")} - {None}
+    assert [ao.get(ProjectDocument, t).file_name for t in trames] == ([attendu] if attendu else [])
 
 
 def test_le_ccap_qui_vaut_acte_d_engagement_est_le_modele_a_completer(client, ao, test_org, tmp_path):  # noqa: F811

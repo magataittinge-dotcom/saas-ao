@@ -5,6 +5,14 @@
 ``CADRES`` : (nom, texte du cadre de mémoire, rubriques attendues avec leur numéro).
 """
 ANNONCES = [
+    ('deux annonces à la suite, puces rondes écrites « o »', (
+         'Au projet de marché sera joint le mémoire justificatif et explicatif comportant, à minima, le/les \ndocument(s) suivant(s) : \n'
+         'Le mémoire technique décrivant : \no Les moyens humains et matériels dédiés à la halle ; \n'
+         'o Le planning et le phasage des travaux ; \no La méthodologie, les accès et le stockage ; \n'
+         'o La présentation des fiches techniques des enduits ; \nLe Plan d’Actions Environnementale (PAE) \n'
+         'Cadre de réponse en annexe du RC à compléter pour chaque item. \n'),
+     ['Les moyens humains et matériels dédiés à la halle', 'Le planning et le phasage des travaux', 'La méthodologie, les accès et le stockage',
+      'La présentation des fiches techniques des enduits']),
     ('comprendra, tirets', (
          "Le mémoire technique comprendra :\n- la présentation de l'entreprise ;\n- les moyens humains affectés au chantier ;\n"
          '- le planning.\nArticle 7. Jugement'),
@@ -28,7 +36,7 @@ ANNONCES = [
          '- Le calendrier prévisionnel des interventions. (5 points)\nLe mémoire technique est limité à 20 pages.\n'),
      ['Les moyens humains et matériels réservés à la réalisation des travaux, avec qualifications et CV des intervenants',
       'La méthodologie de chantier',
-      'La présentation d’une liste de réalisations, livrées ou en cours, sur des bâtiments comparables précisant la surface…',
+      'La présentation d’une liste de réalisations, livrées ou en cours, sur des bâtiments comparables précisant la surface; la date et le nom du destinataire, avec…',
       'Mesures prises pour l’hygiène et la sécurité des ouvriers',
       'Le calendrier prévisionnel des interventions']),
     ('à ce document seront joints, tiret seul sur sa ligne', (
@@ -149,7 +157,7 @@ ANNONCES = [
          'Le mémoire technique comprendra les éléments suivants, dans cet ordre et sans dépasser vingt pages :\n'
          '- la gestion des déchets du chantier, leur tri, leur évacuation et la traçabilité assurée par les bordereaux\n'
          "BSDD et BSDA remis au maître d'œuvre ;\n- le planning.\n"),
-     ['La gestion des déchets du chantier, leur tri, leur évacuation et la traçabilité assurée par les bordereaux BSDD et…', 'Le planning']),
+     ['La gestion des déchets du chantier, leur tri, leur évacuation et la traçabilité assurée par les bordereaux BSDD et BSDA remis au maître d\'œuvre', 'Le planning']),
     ('phrase après une ligne pleine', (
          'Le mémoire technique comprendra les éléments suivants, dans cet ordre :\n'
          '- la liste du matériel affecté au présent lot avec ses principales caractéristiques\n'

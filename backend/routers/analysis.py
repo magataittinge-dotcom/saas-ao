@@ -52,6 +52,7 @@ from services.notifications import emettre, nom_court, prevenir_arret
 from services.points_eclaircir import fichiers_recus
 from services.pieces_lues import COMMUN, Lecture, envoyable, ouvrages_decrits, pour_tous_les_lots, pour_un_lot, prevoir
 from services.piece_scannee import marque
+from services.pieces_en_double import sans_les_doubles
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.remise import dater
@@ -407,20 +408,6 @@ def _build_texts(all_docs, lot_ids, lot_names, noms, lecture: Lecture) -> tuple:
 _SAFETY_MAX_CHARS = 1_500_000
 
 
-def _dedup_by_content(docs) -> list:
-    seen: set = set()
-    out = []
-    for doc in docs:
-        if not doc.extracted_text:
-            continue
-        h = hashlib.md5(doc.extracted_text.encode(), usedforsecurity=False).hexdigest()
-        if h in seen:
-            continue
-        seen.add(h)
-        out.append(doc)
-    return out
-
-
 def _safety(doc: ProjectDocument, truncated: list) -> str:
     text = doc.extracted_text
     if len(text) > _SAFETY_MAX_CHARS:
@@ -433,7 +420,7 @@ def _safety(doc: ProjectDocument, truncated: list) -> str:
 
 def _sections(docs, all_docs, truncated: list) -> list:
     """(pièce, son texte sous son en-tête), sans doublon : les pièces du dossier, puis les additifs, du plus ancien au plus récent."""
-    retenues = _dedup_by_content(d for d in docs if envoyable(d))
+    retenues = sans_les_doubles(d for d in docs if envoyable(d))
     return [(d, _entete(d) + _safety(d, truncated)) for d in retenues if d.type != TYPE_ADDITIF] + [
         (d, additifs.entete(d, all_docs) + _safety(d, truncated)) for d in additifs.dans_l_ordre(retenues)]
 
@@ -550,7 +537,7 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
         retenus = [d for d in docs if d.type in _TYPES_ANCRAGE]
     cible = _normalize_lot_num(lot) if lot and lot not in (COMMUN, "all") else None
     texts, paths, rangs = {}, {}, {}
-    for d in retenus:
+    for d in sans_les_doubles(retenus):                       # la même pièce en Word et en PDF : le PDF, qui a des pages à montrer
         txt = d.extracted_text or ""
         if len(txt) < 50 or txt.startswith(TEXTE_PROVISOIRE):
             continue

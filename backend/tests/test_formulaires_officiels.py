@@ -128,11 +128,18 @@ def test_l_intitule_du_lot_s_ecrit_partout_ou_sa_place_l_attend():
 
 @pytest.mark.parametrize("ligne, attendue", [
     ("Lot concerné : ……………………………………", "Lot concerné : 3 – Voirie et réseaux"), ("LOT : ", "LOT : 3 – Voirie et réseaux"),
-    ("Lot : ………… Montant : …………", None), ("Lot : tous corps d'état", None), ("Le lot : ", None)])
+    ("Intitulé et n° du lot : ……………………", "Intitulé et n° du lot : 3 – Voirie et réseaux"), ("Intitulé du lot : …………", "Intitulé du lot : Voirie et réseaux"),
+    ("Désignation des ouvrages du lot : …………", None), ("Nombre de pages du lot : …………", None), ("Lot : ………… Montant : …………", None), ("Lot : tous corps d'état", None), ("Le lot : ", None)])
 def test_la_ligne_du_lot_d_une_attestation(ligne, attendue):
     r = fp.preremplir(_word("ATTESTATION DE VISITE", ligne, "", "Je soussigné,"), SOCIETE, attestation=True, marche=NOMME)
     assert _lire(r.octets)[1].strip() == (attendue or ligne).strip()
     assert ("intitulé du lot" in r.remplis) is (attendue is not None)
+
+
+def test_le_numero_seul_quand_la_ligne_ne_demande_que_lui():
+    r = fp.preremplir(_word("ACTE D'ENGAGEMENT", "Numéro du lot : …………"), {}, marche=NOMME)
+    assert (_lire(r.octets)[1], r.remplis) == ("Numéro du lot : 3", ["numéro du lot"])
+    assert _lire(fp.preremplir(_word("AE", "Intitulé du lot : …………"), {}, marche=MARCHE).octets)[1] == "Intitulé du lot : …………"      # intitulé inconnu
 
 
 def test_un_titre_lot_suivi_de_sa_liste_ou_dans_un_tableau_reste_a_l_acheteur():

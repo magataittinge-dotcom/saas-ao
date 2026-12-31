@@ -23,6 +23,7 @@ from services.ai.dtu_autorises import LotCible, decouper_articles, lot_cible, ra
 from services.document_tagger import d_un_seul_lot, mots_du_nom
 from services.exigences_du_lot import texte_du_lot
 from services.piece_scannee import avis, marque
+from services.pieces_en_double import sans_les_doubles
 from services.pieces_lues import envoyable
 
 
@@ -152,9 +153,9 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
         if citation := getattr(exigence, "source_excerpt", None):
             citees[exigence.source_document or ""].append((exigence.category, citation))
 
-    pieces = separer(pieces, cible)
+    pieces = separer(sans_les_doubles(pieces), cible)
     familles: dict[int, list] = defaultdict(list)
-    non_lues, textes, dessines = [], set(), plannings or {}
+    non_lues, dessines = [], plannings or {}
     for piece in pieces:
         famille = _famille(piece)
         if famille is None:
@@ -165,8 +166,7 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
         elif (not envoyable(piece) or famille in (_PLANNING, _PLANS) and len(texte) < _DESSIN_MIN
                 or famille == _SOL and not corps_metier.touche_au_sol(nom_du_lot)):
             non_lues.append(piece.file_name)
-        elif texte not in textes:               # le même plan, déposé sous deux noms
-            textes.add(texte)
+        else:
             familles[famille].append(piece)
     familles[_TECHNIQUE].sort(key=lambda p: not d_un_seul_lot(p.related_lots))
     familles[_RAPPORTS].sort(key=lambda p: len(p.extracted_text))       # les plus courts d'abord : plus de rapports entiers

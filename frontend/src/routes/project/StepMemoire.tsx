@@ -35,7 +35,7 @@ import ControlesTexte from '@/components/memoire/ControlesTexte'
 import { DocumentView } from '@/components/memoire/DocumentMemoire'
 import EditeurMemoire from '@/components/memoire/EditeurMemoire'
 import ConfirmationRefaire, { type CibleRefaire } from '@/components/memoire/RefaireSection'
-import { etatsDuMemoire, type EtatPartie, type EtatsSections } from '@/lib/memoireEtats'
+import { estRedigee, etatsDuMemoire, type EtatPartie, type EtatsSections } from '@/lib/memoireEtats'
 import { useSourceChamp } from '@/hooks/useSourceChamp'
 import { useMedia } from '@/hooks/useMedia'
 import { autresLots, phraseOccupe, pourLeLot } from '@/lib/lotsSuivis'
@@ -225,7 +225,7 @@ export default function StepMemoire({ project }: Props) {
       for (const val of Object.values(part)) allSections.push(val)
     }
     if (displayContent.preambule) allSections.push(displayContent.preambule)
-    const filled = allSections.filter((v) => v && v.trim().length > 10).length
+    const filled = allSections.filter(estRedigee).length
     return allSections.length > 0 ? Math.round((filled / allSections.length) * 100) : 0
   }, [displayContent])
 

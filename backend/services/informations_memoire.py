@@ -14,6 +14,7 @@ from typing import Any, Iterable, Optional
 from services.ai.memoire_entreprise import INFORMATIONS
 from services.docx_exporter import _A_COMPLETER_RE
 from services.passages_memoire import Section
+from services.structure_memoire import texte_utile
 
 _PARTIES = ("partie_a", "partie_b", "partie_c")
 
@@ -34,7 +35,7 @@ def attendues(sections: Iterable[Section]) -> list[Information]:
     """Dans l'ordre du mémoire. Un passage sans précision ne se rapproche que de ceux de sa section."""
     vues: dict[tuple[str, str], Information] = {}
     for s in sections:
-        for m in _A_COMPLETER_RE.finditer(s.texte):
+        for m in _A_COMPLETER_RE.finditer(texte_utile(s.texte)):          # une partie que la rédaction a manquée se refait, elle ne se renseigne pas
             libelle = " ".join((m.group(1) or "").split())
             info = vues.setdefault((cle(libelle), "" if libelle else s.ancre), Information(libelle))
             info.nombre += 1

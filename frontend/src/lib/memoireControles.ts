@@ -1,5 +1,6 @@
 // Contrôles du Compagnon sur le mémoire généré : uniquement des faits calculés
 // sur le texte, jamais une appréciation inventée (1.3).
+import { estRedigee } from '@/lib/memoireEtats'
 import type { MemoireContent } from '@/types'
 import type { SectionMemoire } from '@/lib/memoireSections'
 
@@ -28,7 +29,7 @@ export function sectionsBreves(
   const resultat: SectionBreve[] = []
   for (const s of sections) {
     const texte = (content[s.part] as Record<string, string> | undefined)?.[s.cle]
-    if (!texte || !texte.trim()) continue
+    if (!texte?.trim() || !estRedigee(texte)) continue           // manquée par la rédaction : elle se refait, rien à étoffer
     const mots = compterMots(texte)
     if (mots < seuil) resultat.push({ ...s, mots })
   }

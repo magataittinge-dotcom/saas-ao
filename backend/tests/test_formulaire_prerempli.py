@@ -104,6 +104,15 @@ def test_des_phrases_a_trous_et_leurs_renvois():
         "au Registre du Commerce et des Sociétés : RCS Lorient 123 456 782", f"au Répertoire des Métiers : {POINTS}"]
 
 
+def test_la_societe_pour_le_nom_et_le_compte_de_laquelle_il_agit():
+    """L'acte d'engagement des services de l'État : la société, puis une ligne pointillée au-dessous."""
+    assert _lignes("Je soussigné(e),", "Prénom NOM :\t", "Agissant en mon nom personnel ou sous le nom de :", "\t",
+                   "Agissant pour le nom et le compte de la Société (intitulé complet et forme juridique de la société) :", "\t", "Au capital de :\t")[1:] == [
+        "Prénom NOM :\tCamille Martin", "Agissant en mon nom personnel ou sous le nom de :",
+        "Agissant pour le nom et le compte de la Société (intitulé complet et forme juridique de la société) : SARL Menuiserie Dupont",
+        "Au capital de :\t50 000 €"]
+
+
 def test_plusieurs_places_sur_une_ligne():
     assert _lignes("Identification du titulaire", f"Raison sociale : {POINTS}", f"Code postal : {POINTS} Ville : {POINTS}",
                    f"SARL au capital de {POINTS} €, immatriculée au RCS de {POINTS} sous le n° {POINTS}")[1:] == [

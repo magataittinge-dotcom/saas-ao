@@ -22,7 +22,7 @@ from typing import Any, Iterable
 
 from services.docx_exporter import _A_COMPLETER_RE
 from services.memoire_criteres import _COURANTES, _racines
-from services.structure_memoire import A_REGENERER, chapitres_du_memoire, texte_de
+from services.structure_memoire import chapitres_du_memoire, texte_de, texte_utile
 
 # Part du poids des mots de la demande que portent : le titre et l'intertitre ; un paragraphe sous les siens ; les paragraphes d'un intertitre.
 ABORDE = (0.6, 0.6, 0.75)
@@ -141,10 +141,10 @@ class Memoire:
             titre = _racines(s.chapitre, s.titre.split(" · ")[-1]) if s.ancre != "preambule" else frozenset()
             intertitre, rang, dans_le_bloc, bloc = frozenset(), 0, 0, bloc + 1
             for ligne in s.texte.split("\n"):
-                if not ligne.strip():
+                if not texte_utile(ligne):
                     continue
                 self._attendus += [(s.ancre, frozenset(_racines(m.group()))) for m in _A_COMPLETER_RE.finditer(ligne)]
-                racines = frozenset() if ligne.lstrip().startswith(A_REGENERER) else frozenset(_racines(_A_COMPLETER_RE.sub(" ", ligne)))
+                racines = frozenset(_racines(_A_COMPLETER_RE.sub(" ", ligne)))
                 if _INTERTITRE.match(ligne):
                     intertitre, dans_le_bloc, bloc = racines, 0, bloc + 1
                 elif dans_le_bloc == _LIGNES_D_UN_BLOC:

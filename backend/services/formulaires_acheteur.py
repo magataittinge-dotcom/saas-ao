@@ -15,6 +15,7 @@ from services.checklist_typology import DE_L_ACHETEUR, ChecklistLine
 from services.document_tagger import get_documents_for_lot
 from services.notes_remises import EXTRAIT
 from services.sans_accents import sans_accents
+from services.titre_de_piece import PAGE
 
 _A_REMPLIR = (".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xls", ".xlsm", ".ods")
 _FORMULAIRE = re.compile(r"\b(?:formulaires?|modeles?|trames?|cadres?|imprimes?|a (?:completer|remplir)|vierges?|(?:declarations?|attestations?) (?:sur )?(?:l'? ?)?honneur)\b")
@@ -90,3 +91,34 @@ def avec_les_formulaires(lignes: list[ChecklistLine], fichiers: list, *, lot_ouv
         type_ = "autre" if rendues[rang].canonical_type == EXTRAIT else rendues[rang].canonical_type
         rendues[rang] = replace(rendues[rang], canonical_type=type_, **{"group": "synorix"} if piece.type == CADRE else {"group": "completer", "trame_id": piece.id})
     return rendues
+
+
+# ── Le formulaire est dans une annexe du règlement ───────────────────────────
+
+_ANNEXE = re.compile(r"\W*annexes?\b(.*)")
+_FIN_DE_SOMMAIRE = re.compile(r"(?:\.{4,}|…|_{4,}|\t)\W*\d{1,3}\W*$")
+_EN_TETE = 9                    # lignes écrites où se lit le titre d'une page, en-tête courant et page de garde de l'annexe compris
+_SE_COMPLETE = re.compile(r"\ba (?:completer|remplir|renseigner)\b|\bsoussigne")
+
+
+def _titre_d_annexe(page: str) -> str | None:
+    """« ANNEXE RC - PLAN D'ACTION ENVIRONNEMENTAL (PAE) », en haut de sa page ; « Annexe 2 » seule prend la ligne d'après."""
+    lignes = [ligne.strip() for ligne in page.splitlines() if re.search(r"\w", ligne)][:_EN_TETE]
+    for rang, ligne in enumerate(lignes):
+        if len(ligne) > 160 or _FIN_DE_SOMMAIRE.search(ligne) or not (dit := _ANNEXE.match(sans_accents(ligne).lower())):
+            continue
+        return ligne if _mots(dit[1]) else " ".join(lignes[rang:rang + 2])
+    return None
+
+
+def pages_en_annexe(nom: str, texte: str) -> range | None:
+    """Les pages (0 = première) de ce PDF de l'acheteur qui sont le formulaire `nom` à remplir : de l'annexe qui en porte le titre à la
+    suivante. None : aucune, ou rien n'y dit qu'elle se remplit."""
+    pages = (texte or "").split(PAGE)
+    titres = [_titre_d_annexe(page) for page in pages]
+    siennes = [bool(titre) and _accord(nom, titre) > 0 for titre in titres]
+    if True not in siennes:
+        return None
+    debut = siennes.index(True)
+    fin = next((n for n in range(debut + 1, len(pages)) if titres[n] and not siennes[n]), len(pages))
+    return range(debut, fin) if _SE_COMPLETE.search(sans_accents("\n".join(pages[debut:fin])).lower()) else None

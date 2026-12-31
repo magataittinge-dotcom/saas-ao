@@ -64,6 +64,12 @@ def _gardees(plan):
     ("Méthodologie d'exécution des travaux pour tenir les délais", ["partie_c.methodologie", "partie_c.delai"]),
     ("Références de chantiers de complexité équivalente", ["partie_a.references"]),
     ("Références de complexité équivalente", ["partie_a.references"]),
+    # le candidat lui-même : ce que ses clients attestent ; ni la qualité d'un ouvrage, ni les CV de ses équipes
+    ("Qualité du candidat et capacité professionnelle : attestations de clients de parfaite exécution pour les mêmes missions", ["partie_a.references"]),
+    ("Certificats de capacité", ["partie_a.references"]), ("Références du candidat", ["partie_a.references"]),
+    ("Expérience du candidat sur des opérations similaires", ["partie_a.references"]),
+    ("Expériences démontrées sur CV des personnes affectées aux projets et des sous-traitants", ["partie_a.roles_missions"]),
+    ("Expérience des compagnons", ["partie_c.effectifs"]), ("Fournisseurs et sous-traitants", ["partie_a.fournisseurs"]),
     # « qualité » de la réponse : la note, pas le contrôle des ouvrages
     ("Qualité et pertinence de la méthodologie", ["partie_c.methodologie"]),
     ("Qualité des moyens matériels", ["partie_c.materiels"]),
@@ -134,6 +140,10 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
 @pytest.mark.parametrize("libelle, titre", [
     ("Les moyens humains", "Moyens humains"),
     ("L'organigramme du chantier", "Organigramme du chantier"),
+    ("Les moyens humains (compris organigramme et compétences) et matériels spécifiquement dédiés au chantier pour assurer le bon déroulement des…",
+     "Moyens humains (compris organigramme et compétences) et matériels"),
+    ("La complétude du plan d’action environnementale", "Plan d’action environnementale"),
+    ("Les moyens humains affectés au chantier", "Moyens humains affectés au chantier"),
     ("Des indications concernant la provenance des principales fournitures et, éventuellement, les coordonnées des fabricants",
      "Provenance des principales fournitures"),
     ("La documentation comprenant éventuellement des photos et description des fournitures que le fournisseur se propose de…",

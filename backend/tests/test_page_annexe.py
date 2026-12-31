@@ -5,7 +5,9 @@ import pytest
 from models.compliance_item import ComplianceItem
 from models.project import ProjectDocument
 from services import pdf_lecture
+from services.formulaires_acheteur import pages_en_annexe
 from services.page_annexe import attestation_de_visite, page_de_l_attestation
+from services.titre_de_piece import PAGE
 from tests.pdf_fabrique import pdf_texte
 from tests.test_pieces_par_lot import AO, _lignes, _refaire, _trames, _visite, ao  # noqa: F401
 
@@ -94,3 +96,50 @@ def test_sans_annexe_la_ligne_ne_dit_rien(client, ao, test_org, tmp_path):  # no
     _reglement(ao, tmp_path, texte=f"{SOMMAIRE}\n\n{ARTICLE}")
     _refaire(ao, test_org)
     assert [l["modele_annexe"] for l in _lignes(client, "attestation_visite_template")] == [None]
+
+
+# ── Un cadre à compléter, en annexe du règlement ─────────────────────────────
+
+PAE = "Plan d'actions environnementale (PAE)"
+GARDE_PAE = ("Halle_Travaux CCAP\nMARCHE PUBLIC DE TRAVAUX\nREGLEMENT DE LA CONSULTATION\nANNEXE – PLAN D’ACTIONS ENVIRONNEMENTALES (PAE)\n"
+             "Les entreprises produiront ce plan.\nCadre à compléter par les candidats.")
+REGLEMENT = [
+    "Règlement de la consultation\nSommaire\nARTICLE 7. Renseignements ....... 3\nANNEXE RC - PLAN D’ACTION ENVIRONNEMENTALE (PAE)........ 4",
+    "4.1.2 Offre\nL'acte d'engagement, cadre ci-joint à compléter.\nLe Plan d’Actions Environnementale (PAE), cadre en annexe du RC, sous peine de la note de 0.",
+    GARDE_PAE, "ANNEXE RC - PLAN D’ACTION ENVIRONNEMENTALE (PAE)\nClauses liées aux déchets", "Moyens mis en oeuvre pour limiter les nuisances",
+    "ANNEXE 2\nPlan d'accès au site\nParking à droite",
+]
+
+
+@pytest.mark.parametrize("nom, pages, attendu", [
+    (PAE, REGLEMENT, range(2, 5)), ("PAE", REGLEMENT, range(2, 5)), (PAE, REGLEMENT[:5], range(2, 5)),
+    (PAE, REGLEMENT[:2], None),                                                          # annoncé au sommaire, demandé à l'article : pas là
+    ("Plan d'accès au site", REGLEMENT, None),                                           # l'annexe se lit, elle ne se remplit pas
+    ("Fiches techniques des matériaux", REGLEMENT, None), ("Attestation", REGLEMENT, None),
+    ("Engagement d'insertion", ["RC", "Annexe 3\nEngagement d’insertion\nJe soussigné, m'engage"], range(1, 2)),
+    (PAE, ["RC", "ANNEXE 1 – PLAN D’ACTIONS ENVIRONNEMENTALES (PAE)\nLe titulaire remet ce plan au maître d'ouvrage."], None),
+])
+def test_les_pages_du_formulaire_dans_le_reglement(nom, pages, attendu):
+    assert pages_en_annexe(nom, PAGE.join(pages)) == attendu
+
+
+def test_le_cadre_en_annexe_se_telecharge_seul_et_la_ligne_se_remplit(client, ao, test_org, tmp_path):  # noqa: F811
+    """Vu sur un vrai marché de l'État : le cadre imposé, dont l'absence vaut zéro sur le critère, n'était qu'aux pages 21 à 26 du
+    règlement ; la ligne disait de choisir une pièce au coffre-fort."""
+    ao.query(ProjectDocument).filter_by(project_id=AO, type="rc").delete()
+    (tmp_path / "RC.pdf").write_bytes(pdf_texte([p.replace("’", "'").replace("–", "-") for p in REGLEMENT]))
+    ao.add(ProjectDocument(id="reglement", project_id=AO, type="rc", file_name="Règlement.pdf", file_url="/uploads/RC.pdf", related_lots=["all"],
+                           extracted_text=PAGE.join(REGLEMENT)))
+    for n, nom in enumerate((PAE, "Fiches techniques des matériaux")):
+        ao.add(ComplianceItem(id=f"autre{n}", project_id=AO, exigence_text=f"Joindre : {nom}", category="offre", priority="obligatoire", status="non_couvert",
+                              lot="_commun", source_excerpt=nom, piece={"type": "autre", "nom": nom, "quand": "depot", "si": None}))
+    ao.commit()
+    _refaire(ao, test_org)
+    lignes = {l["details"]: l for l in _lignes(client, "autre")}
+    cadre, fiches = lignes[PAE], lignes["Fiches techniques des matériaux"]
+    assert [(l["document_group"], l["modele_annexe"]) for l in (cadre, fiches)] == [("completer", "Règlement.pdf"), ("fournir", None)]
+    recu = _modele(client, cadre)
+    assert recu.status_code == 200 and "Plan%20d%27actions%20environnementale" in recu.headers["content-disposition"]
+    textes = pdf_lecture.lire_pages(recu.content)
+    assert len(textes) == 3 and "PLAN D'ACTIONS ENVIRONNEMENTALES" in textes[0] and "nuisances" in textes[2]
+    assert _modele(client, fiches).status_code == 404

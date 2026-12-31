@@ -7,7 +7,7 @@ import docx
 import pytest
 
 import routers.projects as projects_mod
-from models.project import ProjectDocument
+from models.project import Project, ProjectDocument
 from routers import analysis
 from services.ai.excerpt_anchor import resolve_pages
 from tests.pdf_fabrique import pdf_texte
@@ -67,3 +67,14 @@ def test_les_word_d_une_archive_que_l_analyse_cite_ont_leur_pdf(client, db_sessi
     lignes = [_exigence("CCAP.docx", 1)]
     resolve_pages(lignes, chemins)
     assert set(chemins) == {"CCAP.docx", "CCTP.pdf"} and lignes[0]["source_page"] == 2
+
+
+def test_la_meme_piece_en_word_et_en_pdf_n_est_citee_que_par_son_pdf(client, db_session, test_user, test_org):
+    """L'exigence d'un marché réel renvoyait au Word de l'acte, le délai au PDF : deux noms pour une même pièce."""
+    db_session.add(Project(id=PID, name="AO", organization_id=test_org.id))
+    texte = "ACTE D'ENGAGEMENT\nLe délai d'exécution est de 8 mois à compter de l'ordre de service.\n" * 3
+    for nom in ("AE.docx", "AE.pdf"):
+        db_session.add(ProjectDocument(id=nom, project_id=PID, file_name=nom, file_url=nom, type="acte_engagement_template", related_lots=["all"],
+                                       extracted_text=texte + ("Page 1" if nom.endswith("pdf") else "")))
+    db_session.commit()
+    assert list(analysis._build_anchor_docs(db_session, PID, "_commun")[0]) == ["AE.pdf"]

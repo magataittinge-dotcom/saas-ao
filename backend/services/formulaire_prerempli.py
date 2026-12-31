@@ -147,7 +147,7 @@ def _demandees(libelle: str) -> tuple[str, ...]:
     if _AUTRE.search(re.sub(r"(?:candidat|titulaire) individuel ou (?:du )?membre du groupement", " ", dehors)):
         return ()
     dehors = re.sub(r"^(?:\d+|[a-z]\d?) (?=\w{2})(?!mme|ou )", "", dehors)               # « C1 - », « 2. »
-    if re.search(r"\bengage la societe$|\bau nom et pour le compte de(?: la societe| l entreprise)?$", dehors):
+    if re.search(r"\bengage la societe$|\b(?:au nom et pour|pour le nom et) le compte de(?: la societe| l entreprise)?$", dehors):
         return ("nom_dans_la_phrase",)
     if _NOMMEE.match(dehors):
         return ("nom",)
@@ -385,8 +385,10 @@ _RUBRIQUES = (("acheteur", re.compile(r"^a identification (?:de l acheteur|du po
 _LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)|\b(?:concerne le|au|aux|au\(x\)) lots?(?:\(s\))? (?:n[°o]s?\s*:?|suivants?(?:\(s\))?\s*:)\s*(?=[.…_]{2}|$)")
 # « applicable au lot n° …… – ……… » : la seconde place est celle de l'intitulé.
 _TIRET = re.compile(r"\s*[-–—:]\s*")
-# « Lot concerné : ……… », « LOT : », seul sur sa ligne : le numéro et l'intitulé.
-_LIGNE_DU_LOT = re.compile(r"(?i)^\s*lot(?: concern[ée])?\s*:\s*")
+# « Lot concerné : ……… », « LOT : », « Intitulé et n° du lot : ……… », seul sur sa ligne : le numéro et l'intitulé, ou celui des deux qu'elle nomme.
+_LIGNE_DU_LOT = re.compile(r"(?i)^\s*(?:(?P<dit>(?:intitulé|désignation|nom|numéro|n[°o])(?: (?:et|ou) (?:l['’]|le )?(?:intitulé|désignation|nom|numéro|n[°o]))?) du )?"
+                           r"lot(?: concern[ée])?\s*:\s*")
+_NUMERO_DU_LOT, _NOM_DU_LOT = re.compile(r"(?i)\b(?:numéro|n[°o](?!m))"), re.compile(r"(?i)\b(?:intitulé|désignation|nom)\b")
 _INTITULE_DU_LOT = re.compile(r"^indiquer l intitule du (?:ou des )?lots?\b")
 _TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
 _REPONSE_DE_L_ACHETEUR = re.compile(r"(?i)\b(?:accept|attribu|retenu|notifi)")
@@ -436,8 +438,11 @@ def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: 
     if "lot" not in ecrits and (m := _LIGNE_DU_LOT.match(texte)) and next(p.iterancestors(qn("w:tc")), None) is None:
         points = _POINTS.match(texte, m.end())
         if points and not texte[points.end():].strip(" .") or m.end() == len(texte) and vide_dessous:
-            _poser(_Champ(("lot",), p, m.end(), len(texte)), f"{numero} – {nom}" if nom else numero)
-            return {"lot", "nom_du_lot"} if nom else {"lot"}
+            dit = m["dit"] or ""
+            voulus = {cle: valeur for cle, valeur, mot in (("lot", numero, _NUMERO_DU_LOT), ("nom_du_lot", nom, _NOM_DU_LOT)) if valeur and (not dit or mot.search(dit))}
+            if voulus:
+                _poser(_Champ(tuple(voulus), p, m.end(), len(texte)), " – ".join(voulus.values()))
+            return set(voulus)
     return set()
 
 

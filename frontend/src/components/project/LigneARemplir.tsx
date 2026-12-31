@@ -120,8 +120,11 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
   const remplace = depot || item.jointe
   const officiel = !item.modele_annexe && !item.modele_acheteur && OFFICIELS_PREREMPLIS.has(item.document_type_required)
   const formulaire = trame ?? (officiel ? item.document_type_required : undefined)
-  const { remplis, a_renseigner: aRenseigner } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
+  const { remplis, a_renseigner: aRenseigner, lu } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
   const prerempli = remplis.length > 0
+  // Un DC1 ou un DC2 remis en PDF ne se préremplit pas : celui du ministère, en Word, oui.
+  const enWord = trame && officiel && lu && !prerempli && !aRenseigner.length && !depot ? item.document_type_required : undefined
+  const ministere = usePrerempli(item.project_id, enWord)
   const trameDite = prerempli ? 'la trame préremplie' : cahier ? 'le fichier' : cadre ? `le cadre ${cadre.restantes.length ? 'prérempli' : 'rempli'}` : 'la trame'
   const lot = nomLot(item.lot)
   const piece = lot ? `${nom}, ${lot}` : nom
@@ -194,6 +197,16 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
               {aRenseigner.length > 0 && <>
                 {' '}À compléter dans <Link to={lienChamp(CHAMP_A_RENSEIGNER[aRenseigner[0]], 'identite')} className="font-medium text-fg underline underline-offset-2">Mon entreprise</Link>&nbsp;: {enumerer(aRenseigner)}.
               </>}
+            </p>
+          )}
+          {enWord && ministere.remplis.length > 0 && (
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-words text-sm text-fg-2">
+              <span>La trame de l’acheteur se complète à la main. Le modèle officiel, en Word, porte déjà les renseignements de votre entreprise.</span>
+              <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'officiel'} libelleEnCours="Téléchargement…" aria-label={`Télécharger le modèle officiel prérempli\u00a0: ${piece}`}
+                onClick={() => { void faire('officiel', () => telechargerFormulaire(item.project_id, enWord, nom), 'Le téléchargement n’a pas abouti.') }}>
+                <Download aria-hidden size={14} strokeWidth={1.5} />
+                Télécharger le modèle officiel prérempli
+              </Bouton>
             </p>
           )}
           {item.tableau && !ecartee && <ControleTableau tableau={item.tableau} />}

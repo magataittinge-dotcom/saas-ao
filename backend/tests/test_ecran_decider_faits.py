@@ -294,6 +294,15 @@ def test_un_delai_que_la_clause_ecrit_en_lettres():
     assert source["excerpt"].endswith("quatorze mois.")
     assert "Délai d'exécution des travaux 14" in _source_du_delai("14 mois", _piece(sommaire))["excerpt"]      # rien d'autre à montrer
     assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement.")) is None
+
+
+def test_la_source_du_delai_n_est_pas_un_seuil_de_l_avance():
+    seuil = "Une avance est versée si la durée du marché est supérieure à 3 mois. Il dispose, dans ce délai, de 3 mois à compter de la publication des index. "
+    tableau = "Poste Délais\n1 Mission d'accompagnement (dont période de préparation) 3 mois\n2 Réalisation des travaux 6 mois\n"
+    dit = "Poste 1 (accompagnement, dont période de préparation) : 3 mois ; poste 2 (travaux) : 6 mois"
+    assert "Mission d'accompagnement" in _source_du_delai(dit, _piece(seuil + AILLEURS * 2 + tableau))["excerpt"]
+    # « ne saurait dépasser » : la durée de ce marché
+    assert "24 semaines" in _source_du_delai("24 semaines", _piece("Le délai des travaux ne saurait dépasser 24 semaines."))["excerpt"]
     ae = _piece("Je m'engage à exécuter les travaux dans un délai de 14 mois.", TYPE_AE, "AE.pdf")
     assert _source_du_delai("14 mois", _piece("Le délai d'exécution figure à l'acte d'engagement."), ae)["document"] == "AE.pdf"
 

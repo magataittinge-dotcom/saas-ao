@@ -82,12 +82,52 @@ def _demandes(*noms):
 
 
 @pytest.mark.parametrize("noms, attendus", [
-    (["PAE", PAE], [PAE]), ([PAE, "PAE"], [PAE]), ([PAE, "Plan d'action environnemental"], [PAE]),
+    (["PAE", PAE], [PAE]), ([PAE, "PAE"], [PAE]), ([PAE, "Plan d'Actions Environnementale (PAE)", "Plan d'actions environnementales (PAE)"], [PAE]), ([PAE, "Plan d'action environnemental"], [PAE]),
     (["Schéma d'organisation et de gestion des déchets (SOGED)", "SOGED"], ["Schéma d'organisation et de gestion des déchets (SOGED)"]),
     (["Certificat fluides (RGE)", "Certificat isolation (RGE)", "RGE"], None), (["PAE", "PIC"], None), (["Note de calcul", "Note acoustique"], None),
 ])
 def test_un_sigle_et_son_nom_sont_une_piece(noms, attendus):
     assert sorted(l.label for l in plan_checklist(_demandes(*noms)).lines) == sorted(attendus or noms)
+
+
+def test_la_piece_du_lot_rejoint_celle_de_la_consultation():
+    commune, du_lot = _demandes("PAE", PAE)
+    du_lot.lot = "lot3"
+    assert [(l.scope, l.label) for l in plan_checklist([commune, du_lot]).lines] == [(None, "PAE")]
+
+
+# ── Ce que l'acte d'engagement promet ────────────────────────────────────────
+
+_PROMESSE = "M’engage sans réserve, à produire, dans les conditions fixées au règlement de la consultation (RC),"
+
+
+def _promis(id_, type_, nom, extrait, doc="AE.pdf", page=7, quand="depot", categorie="candidature"):
+    return ComplianceItem(id=id_, exigence_text=f"Produire : {nom}", source_excerpt=extrait, source_document=doc, source_page=page, lot="_commun",
+                          category=categorie, piece={"type": type_, "nom": nom, "quand": quand, "si": None})
+
+
+def _quand(*demandes):
+    return {l.label: (l.quand, l.source_document) for l in plan_checklist(list(demandes)).lines}
+
+
+def test_l_acte_promet_des_pieces_il_ne_les_demande_pas_avec_l_offre():
+    """Vu sur un vrai marché de l'État : le règlement ne demandait ces pièces qu'au candidat retenu, l'écran les réclamait au dépôt."""
+    actes = [_promis("1", "fiscal", "Attestation fiscale", _PROMESSE), _promis("2", "kbis", "Extrait Kbis", "R.2143-10 du code, ainsi que")]
+    vu = _quand(*actes, _promis("3", "rib", "RIB", "joindre un RIB", page=12), _promis("4", "autre", "Notice du lot", "la notice du lot", categorie="offre"))
+    assert [q for q, _ in vu.values()] == ["attribution", "attribution", "depot", "depot"]
+    vu = _quand(*actes, _promis("5", "kbis", "Extrait Kbis", "Un extrait Kbis", doc="RC.pdf", page=3))
+    assert vu["Extrait Kbis"] == ("depot", "RC.pdf")               # le règlement le demande au dépôt : c'est lui qui le dit
+
+
+@pytest.mark.parametrize("extrait", ["Je m'engage à fournir les attestations avec mon offre", "Le candidat produit, dans les conditions fixées au règlement, un Kbis"])
+def test_une_autre_phrase_reste_une_demande_au_depot(extrait):
+    assert [q for q, _ in _quand(_promis("1", "kbis", "Extrait Kbis", extrait)).values()] == ["depot"]
+
+
+def test_les_attestations_nommees_par_leur_article_tiennent_en_une_ligne():
+    visees = [_promis(n, "autre", f"Attestation visée à l'article 2.12.{n} du CCAP", "les attestations visées aux articles 2.12.1, 2.12.2 et 2.12.3") for n in "123"]
+    assert list(_quand(*visees)) == ["Attestations visées aux articles 2.12.1, 2.12.2 et 2.12.3 du CCAP"]
+    assert list(_quand(visees[0])) == ["Attestation visée à l'article 2.12.1 du CCAP"]
 
 
 # ── Un Word à rédiger, qui sera noté ─────────────────────────────────────────

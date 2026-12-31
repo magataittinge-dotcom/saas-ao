@@ -20,6 +20,12 @@ export function etatsDuMemoire(contenu: MemoireContent | null | undefined): Etat
   return contenu?._etat_sections ?? {}
 }
 
+/** Un texte rédigé : ni vide, ni ce que porte une partie dont la rédaction a échoué (`A_REGENERER`, services/structure_memoire.py). */
+export function estRedigee(texte: string | null | undefined): boolean {
+  const t = (texte ?? '').trim()
+  return t.length > 10 && !/^\[(?:À COMPLÉTER : partie à rédiger|SECTION À RÉGÉNÉRER)/.test(t)
+}
+
 /** « 2 parties à refaire » ; null s'il n'y en a aucune. */
 export function bilanARefaire(etats: EtatsSections | null | undefined): string | null {
   const n = Object.values(etats ?? {}).filter((e) => e === 'a_refaire').length

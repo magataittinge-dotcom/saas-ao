@@ -17,12 +17,12 @@ LIVRET = "Livret de sécurité. Les intervenants portent leur badge. " * 5
 
 
 def _ligne(label, type_="autre", groupe="fournir", **plus):
-    return ChecklistLine(None, groupe, type_, label, "", None, **plus)
+    return ChecklistLine(None, groupe, type_, label, "", plus.pop("source_excerpt", None), **plus)
 
 
 class _Piece:
-    def __init__(self, id, file_name, extracted_text):
-        self.id, self.file_name, self.extracted_text = id, file_name, extracted_text
+    def __init__(self, id, file_name, extracted_text, type="acte_engagement_template"):
+        self.id, self.file_name, self.extracted_text, self.type = id, file_name, extracted_text, type
 
 
 AE = _ligne("Acte d'engagement (AE)", "acte_engagement", "completer", trame_id="ae")
@@ -60,6 +60,48 @@ def test_deux_actes_un_par_lot_doivent_la_porter_tous():
     porte, sans = _Piece("ae", "AE1.docx", ACTE), _Piece("ae2", "AE2.docx", "ACTE D'ENGAGEMENT du lot 2")
     assert len(avec_les_annexes(lignes, [porte, sans])) == 3
     assert len(avec_les_annexes(lignes, [porte, _Piece("ae2", "AE2.docx", ACTE)])) == 2
+
+
+TABLEAU = "Poste Désignation Nbre Prix unitaire HT Prix total HT\n" + "Dépose et évacuation de l'étanchéité 1\n" * 8 + "Montant total HT\n"
+CCAP = ("Cahier des clauses administratives particulières\nANNEXE 1 Bordereau des prix et délais\nANNEXE 2 Règles de conduite\n1.1 Documents\n"
+        f"Annexe 1 : bordereau des prix et délais\nAnnexe 2 : règles de conduite\n{CORPS}\nANNEXE 1\nBordereau des prix et délais\n{TABLEAU}"
+        f"ANNEXE 2\nREGLES DE CONDUITE\nN° EXIGENCES CONTRACTUELLES\nDE CONDUITE\n{CORPS}")
+
+
+def _prix(type_, extrait, document="RC.pdf", **plus):
+    return _ligne(type_.upper(), type_, "workflow", source_excerpt=extrait, source_document=document, **plus)
+
+
+def _du_ccap(*lignes, texte=CCAP, type_="ccap"):
+    rendues = avec_les_annexes([AE, *lignes], [_Piece("ae", "CCAP.pdf", texte, type_)])
+    return [l.label for l in rendues]
+
+
+def test_le_ccap_qui_vaut_acte_porte_ses_annexes_et_son_tableau_de_prix():
+    """Vingt et unième vrai dossier : cinq lignes à joindre pour un seul fichier à rendre, et « aucune trame repérée » pour les prix."""
+    assert _du_ccap(
+        _prix("bpu", "Annexe 1 : bordereau des prix et délais", "CCAP.pdf"), _prix("dpgf", "Le DPGF est en annexe 1 du CCAP", "questions-reponses.pdf"),
+        _ligne("Annexe 2 du CCAP : Règles de conduite"), _ligne("Exigences contractuelles de conduite", source_document="CCAP.pdf"),
+    ) == ["Acte d'engagement (AE), annexes 1 (tableau des prix) et 2 comprises"]
+
+
+@pytest.mark.parametrize("ligne", [
+    _prix("dpgf", "Le candidat remet sa DPGF"),                                              # rien ne dit qu'elle est dans le CCAP
+    _prix("dpgf", "Annexe 1 : décomposition du prix"),                                       # l'annexe 1 du règlement
+    _prix("dpgf", "La DPGF figure en annexe 2 du CCAP"),                                     # l'annexe 2 n'est pas un tableau de prix
+    _prix("dpgf", "La DPGF est en annexe 1 du CCAP", trame_id="dpgf"),                       # l'acheteur l'a donnée à part
+    _ligne("Exigences contractuelles de conduite", source_document="RC.pdf"),
+    _ligne("Attestation de formation", source_document="CCAP.pdf"), _ligne("Exigences", source_document="CCAP.pdf"),
+])
+def test_dans_le_doute_la_ligne_du_ccap_reste(ligne):
+    assert _du_ccap(ligne) == ["Acte d'engagement (AE)", ligne.label]
+
+
+def test_l_annexe_du_ccap_ne_se_lit_pas_dans_un_acte_a_part_ni_sans_ses_colonnes():
+    demande = _prix("dpgf", "La DPGF est en annexe 1 du CCAP")
+    assert len(_du_ccap(demande, type_="acte_engagement_template")) == 2
+    assert len(_du_ccap(demande, texte=CCAP.replace(TABLEAU, f"Le candidat joint son propre bordereau. {CORPS}"))) == 2
+    assert len(_du_ccap(_prix("dpgf", "Annexe 1 à l'acte d'engagement : DPGF"), type_="acte_engagement_template")) == 1
 
 
 def test_l_annexe_donnee_a_part_part_telle_quelle_ou_se_remplit():

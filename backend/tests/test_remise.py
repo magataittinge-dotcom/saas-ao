@@ -172,6 +172,14 @@ def test_les_autres_facons_d_annoncer_une_heure():
     ("Les offres respectent la loi n°2005-781 du 13 juillet 2005.", None, None),
     ("Les plis sont remis dans les conditions prévues par la plateforme, qui en accuse réception\n12 décembre 2026", None, None),
     ("Remise des offres le 31/02/2027 à 12h00", None, None),
+    # Une période où l'acheteur ne reçoit rien : ni son premier jour, ni son dernier
+    ("Aucun pli ne pourra être réceptionné entre le 24/12/2026 et le 03/01/2027 inclus, en raison de la fermeture du site.", None, None),
+    ("Le service qui reçoit les offres est fermé du jeudi 24 décembre 2026 au soir jusqu'au lundi 4 janvier 2027 au matin.", None, None),
+    ("Aucune offre ne sera reçue le 24/12/2026.", None, None),
+    ("Aucun pli n'est reçu entre le 24/12/2026 et le 03/01/2027. Date limite de réception des plis : 15/01/2027 à 12h00.", JOUR, "12h00"),
+    # Une période de dépôt : son dernier jour est la limite ; et l'on refuse ce qui vient après elle
+    ("Les plis sont déposés entre le 14/12/2026 et le 15/01/2027 à 12h00.", JOUR, "12h00"),
+    ("Aucun pli ne sera accepté après le 15/01/2027 à 12h00.", JOUR, "12h00"), ("Aucune offre ne peut être remise au-delà du 15/01/2027.", JOUR, None),
 ])
 def test_le_jour_de_la_remise_se_lit_au_reglement(texte, jour, heure):
     lue = remise.lire(_plie(texte))

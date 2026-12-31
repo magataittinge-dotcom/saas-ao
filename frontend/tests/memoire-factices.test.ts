@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { compterMots, referencesRetrouvees, sectionsBreves, type SectionMemoire } from '@/lib/memoireControles'
+import { estRedigee } from '@/lib/memoireEtats'
 import type { MemoireContent } from '@/types'
 import { fichiersSource, lire, sansCommentaires } from './outils/sources'
 
@@ -61,4 +62,12 @@ test('références : la nature des travaux en tête de l’intitulé peut se dir
     { id: '3', intitule: 'Aménagement du lotissement communal des Lilas' },
   ]
   assert.deepEqual(referencesRetrouvees(c, refs).retrouvees.map((r) => r.id), ['1'])
+})
+
+test('une partie que la rédaction a manquée n’est ni rédigée ni brève', () => {
+  for (const manquee of ['[À COMPLÉTER : partie à rédiger, avec « Refaire cette partie »]', '[SECTION À RÉGÉNÉRER : partie_b.dechets]', '', undefined]) {
+    assert.equal(estRedigee(manquee), false)
+    assert.deepEqual(sectionsBreves({ partie_b: { dechets: manquee ?? '' } } as never, [{ part: 'partie_b', cle: 'dechets', titre: 'Déchets' }]), [])
+  }
+  assert.equal(estRedigee('[À COMPLÉTER : nom du chef de chantier] encadre l’équipe.'), true)
 })

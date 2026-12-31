@@ -28,6 +28,9 @@ export function etatDesLots(r: ReponseRouteLots): EtatLots {
   return { etat: 'en-cours', activite: r.status ?? '', avancement: r.progress ?? 0, phrase: r.detail || 'Synorix cherche les lots du dossier…' }
 }
 
+/** La recherche vient de finir : elle a rangé « E03_CCTP » ou « DPGF 05 » dans leur lot, les pièces chargées avant sont à relire. */
+export const rechercheFinie = (avant: EtatLots | undefined, apres: EtatLots): boolean => avant?.etat === 'en-cours' && apres.etat !== 'en-cours'
+
 /** Tant que les lots ne sont pas là, l'écran relit la route : c'est cette demande qui lance la recherche une fois les pièces lues. */
 export const delaiRelecture = (e: EtatLots | undefined): number | false => (e?.etat === 'en-cours' ? 2000 : false)
 

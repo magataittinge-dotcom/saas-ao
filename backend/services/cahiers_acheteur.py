@@ -20,8 +20,12 @@ _EN_TETE = re.compile(rf"\W*(?:l[ea]s? |un |une )?(?:{_CAHIER})")
 _PASSAGE = re.compile(rf"\b(?:{_CAHIER})[^;]*")
 _GENERAL = re.compile(r"\bc ?c ?[at] ?g\b|\bgenerales\b")
 _PARTIES = (("ccap", re.compile(r"\bc ?c ?a ?p\b|\badministrati")), ("cctp", re.compile(r"\bc ?c ?t ?p\b|\btechniques?\b")))
-_VAUT_ACTE = re.compile(r"\b(?:vaut|valant|tenant lieu d|faisant office d)\b\W*(?:comme |d\W*|l\W*)*(?:acte d\W*engagement|ae)\b")
-SOUS_LE_TITRE = 1500
+_ACTE = r"\b(?:vaut|valant|tenant lieu d|faisant office d)\b\W*(?:comme |d\W*|l\W*)*(?:acte d\W*engagement|ae)\b"
+_VAUT_ACTE = re.compile(_ACTE)
+# « Le présent document qui, signé par les représentants de l'acheteur et du titulaire, vaut acte d'engagement » : à son premier article.
+_CE_DOCUMENT_VAUT_ACTE = re.compile(r"\b(?:le present (?:document|cahier|c ?c ?a? ?p)|ce document)\b[^.;]{0,200}?" + _ACTE)
+_LE_CCAP_VAUT_ACTE = re.compile(r"(?:\bc ?c ?a? ?p\b|\bcahier des clauses (?:administratives )?particulieres\b)\W{0,3}(?:c ?c ?a? ?p\b\W{0,3})?" + _ACTE)
+SOUS_LE_TITRE, PREMIER_ARTICLE = 1500, 15_000
 _VISER = re.compile(r"\b(?:sign(?:e|ee|es|ees|er|ature|atures|era|eront)|paraph\w+|approuv\w+)\b")
 
 
@@ -48,11 +52,18 @@ def a_signer(nom: Optional[str], extrait: Optional[str] = None) -> bool:
 
 def vaut_acte(nom: Optional[str], texte: Optional[str]) -> bool:
     """Ce CCAP ou ce CCP est aussi l'acte d'engagement, à compléter et à rendre : son nom (« CCAP valant AE.docx ») ou ce qui suit son titre
-    le dit. Plus loin dans le texte, la même phrase parlerait d'une autre pièce."""
+    le dit, ou son premier article, de lui-même (« le présent document vaut acte d'engagement »). Ailleurs, la même phrase parlerait d'une
+    autre pièce."""
     mots = en_mots(nom or "")
     if TYPE_AE in clauses_citees(mots, est_un_word(nom or "")) and not cite_une_annexe(mots):
         return True
-    return bool(_VAUT_ACTE.search(_normer((texte or "")[:SOUS_LE_TITRE])))
+    norme = _normer((texte or "")[:PREMIER_ARTICLE])
+    return bool(_VAUT_ACTE.search(_normer((texte or "")[:SOUS_LE_TITRE])) or _CE_DOCUMENT_VAUT_ACTE.search(norme))
+
+
+def ccap_vaut_acte_au_reglement(texte: Optional[str]) -> bool:
+    """« Cahier des clauses administratives particulières (CCAP) valant acte d'engagement », dans les pièces que nomme le règlement."""
+    return bool(_LE_CCAP_VAUT_ACTE.search(_normer(texte)))
 
 
 def fichier_joint(ligne) -> Optional[str]:

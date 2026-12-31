@@ -138,6 +138,10 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(par.variantes.source?.page, 7)
   assert.equal(par.garanties.valeur, 'Retenue de garantie de 5\u00a0%, remplaçable par une garantie bancaire.', 'le nombre et son signe d’un seul tenant (FIN-ECR)')
   assert.equal(par.garanties.source?.document, 'CCAP-demo.pdf')
+  // un contrat sans retenue, ou qui n'en écrit pas le taux : rien n'est « remplaçable » ici
+  for (const retenue_garantie_pct of [null, 0]) {
+    assert.deepEqual(pointsAVerifier({}, { retenue_garantie_pct, caution_remplacante: true }, []).filter((p) => p.id === 'garanties'), [])
+  }
   // la validité se dit comme le règlement l'écrit ; une analyse d'avant ce champ n'en a que le nombre de jours
   assert.equal(par.validite.valeur, '120 jours')
   const [six] = pointsAVerifier({ validite_offres: { value: '6 mois', source: { document: 'RC-demo.pdf', page: 4, excerpt: null } } }, { validite_offres_jours: 180 }, exigences)

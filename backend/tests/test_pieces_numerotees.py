@@ -1,0 +1,124 @@
+"""« E03_CCTP_Ravalement.pdf », « DPGF 05 - Peinture.xlsx » : la pièce d'un seul lot, sans le mot « lot » (`services/pieces_numerotees.py`).
+
+Tribunal, dentisterie, musée : dix cahiers des charges lus pour un lot, neuf tableaux de prix demandés à l'entreprise. Noms inventés, de même
+forme."""
+from types import SimpleNamespace as N
+
+import pytest
+
+import routers.projects as projects_mod
+from models.project import ProjectDocument
+from services.pieces_numerotees import attacher, dans_sa_serie
+from tests.test_depot_pieces_separees import PID, _ao, _piece
+
+LOTS = [{"id": f"lot{i}", "nom": f"Lot {i:02d} — {nom}"} for i, nom in enumerate(
+    ["VRD – GROS-ŒUVRE", "PAYSAGE", "RAVALEMENT DE FAÇADE & CHANVRE", "CHARPENTE BOIS – COUVERTURE", "MENUISERIES EXTÉRIEURES", "FLUIDES",
+     "PEINTURE"], start=1)]
+CAHIERS = ["E00_TJ_CCTC.pdf", "E01_TJ_CCTP_VRD - GO.pdf", "E02_TJ_CCTP_Paysage.pdf", "E03_TJ_CCTP_RavalementFacade-Chanvre.pdf",
+           "E04_TJ_CCTP_Charpente-Couverture.pdf", "E05_TJ_CCTP_M ext.pdf", "E06_TJ_CCTP_Fluide.pdf"]
+TABLEAUX = ["DPGF 01 - V.R.D.xlsx", "DPGF 03 - RAVALEMENT.xlsx", "DPGF 03 - RAVALEMENT.pdf", "DPGF 05 - MEXT.xlsx"]
+
+
+def _p(nom, type_=None, texte="", lots=("all",)):
+    return N(id=nom, file_name=nom, type=type_ or ("cctp" if "CCT" in nom else "dpgf_template"), extracted_text=texte, related_lots=list(lots))
+
+
+def _attaches(noms, lots=LOTS, **k):
+    return attacher([_p(nom, **k) for nom in noms], lots)
+
+
+def test_les_cahiers_et_les_tableaux_vont_a_leur_lot_le_cahier_commun_reste_a_tous():
+    assert _attaches([*CAHIERS, *TABLEAUX]) == {
+        CAHIERS[1]: ["1"], CAHIERS[2]: ["2"], CAHIERS[3]: ["3"], CAHIERS[4]: ["4"], CAHIERS[5]: ["5"], CAHIERS[6]: ["6"],
+        TABLEAUX[0]: ["1"], TABLEAUX[1]: ["3"], TABLEAUX[2]: ["3"], TABLEAUX[3]: ["5"]}
+
+
+def test_le_numero_suit_le_type_au_milieu_du_nom():
+    noms = ["06.2 PL-MM_PRO-MEXT_DPGF01VRD.xlsx", "07.2 PL-MM_PRO-MEXT_DPGF02PAYS.xlsx", "08.2 PL-MM_PRO-MEXT_DPGF07PEINT.xlsx", "04. PL-MM_CCTP00.pdf"]
+    assert _attaches(noms) == {noms[0]: ["1"], noms[1]: ["2"], noms[2]: ["7"]}
+
+
+@pytest.mark.parametrize("noms", [
+    ["1_RC.pdf", "3_CCTP.pdf", "4_DPGF.xlsx"],                                                  # la troisième pièce, pas le lot 3
+    ["02_CCTP_Rénovation peinture.pdf"],                                                        # seule de sa série : rien à recouper
+    ["01_CCTP_Peinture.pdf", "02_CCTP_Paysage.pdf", "03_CCTP_Ravalement.pdf"],                   # le 01 est la peinture : un autre ordre
+    ["01_CCTP_VRD-Charpente-Peinture.pdf", "02_CCTP_Paysage.pdf"],                              # plusieurs lots dans la même pièce
+    ["CCTP 26 012.pdf", "CCTP 05 12 2026.pdf"],
+    ["194_95_2026_CCTP.pdf"],
+    ["CCTP 01 Notice.pdf", "CCTP 02 Détails.pdf", "CCTP 03 Coupes.pdf"],                         # aucun mot ne le confirme
+])
+def test_au_moindre_doute_la_piece_reste_a_tous(noms):
+    assert _attaches(noms) == {}
+
+
+def test_le_nom_de_l_operation_repete_partout_ne_dit_rien():
+    noms = [f"DPGF 0{i}_Peinture école_{m}.xlsx" for i, m in ((1, "VRD"), (2, "Paysage"), (4, "Charpente"))]
+    assert set(_attaches(noms)) == set(noms)
+
+
+def test_un_nom_qui_dit_son_lot_ou_un_titre_passent_devant():
+    dit, titre = _p("DPGF 02 - Lot 6.xlsx"), _p("E02_CCTP_X.pdf", texte="Tribunal\nLOT 02 PAYSAGE\nCahier des clauses techniques")
+    voisins = [_p(CAHIERS[3]), _p(CAHIERS[4])]
+    assert attacher([dit, titre, *voisins], LOTS) == {dit.id: ["6"], titre.id: ["2"], CAHIERS[3]: ["3"], CAHIERS[4]: ["4"]}
+    # le titre du 02 dit un autre lot : les numéros de cette série ne sont pas ceux des lots
+    assert attacher([_p("E02_CCTP_X.pdf", texte="Tribunal\nLOT 06 FLUIDES\nCahier"), *voisins], LOTS) == {"E02_CCTP_X.pdf": ["6"]}
+
+
+def test_un_dossier_sans_lots_ou_d_un_seul_ne_change_rien():
+    assert _attaches(CAHIERS, lots=None) == _attaches(CAHIERS, lots=[]) == _attaches(CAHIERS, lots=LOTS[:1]) == {}
+
+
+def test_les_etiquettes_d_une_recherche_passee_tombent():
+    assert attacher([_p(CAHIERS[1], lots=["1"])], []) == {CAHIERS[1]: ["all"]}
+
+
+def test_une_piece_arrivee_apres_rejoint_sa_serie():
+    voisines = [_p(nom, lots=[str(i)]) for i, nom in enumerate(CAHIERS) if i]
+    assert dans_sa_serie(_p("E07_TJ_CCTP_Peint.pdf"), voisines, LOTS) == ["7"]
+    assert dans_sa_serie(_p("E07_TJ_CCTP_Peint.pdf"), [], LOTS) == ["all"]
+    assert dans_sa_serie(_p("RC.pdf", type_="rc"), voisines, LOTS) == ["all"]
+
+
+# ── Dans l'AO ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _dossier(db, org_id, **valeurs):
+    _ao(db, org_id, **valeurs)
+    for i, nom in enumerate([*CAHIERS, *TABLEAUX]):
+        _piece(db, f"p{i}", "Cahier des clauses", "cctp" if "CCT" in nom else "dpgf_template", nom, related_lots=["all"])
+
+
+def _lots_en_base(db):
+    db.expire_all()
+    return {p.file_name: p.related_lots for p in db.query(ProjectDocument).filter(ProjectDocument.project_id == PID)}
+
+
+def test_la_recherche_des_lots_range_les_pieces(db_session, test_org):
+    _dossier(db_session, test_org.id)
+    docs = [{"id": p.id, "type": p.type, "file_name": p.file_name, "file_url": None, "extracted_text": p.extracted_text, "related_lots": p.related_lots}
+            for p in db_session.query(ProjectDocument).filter(ProjectDocument.project_id == PID)]
+    db_session.commit()
+    projects_mod._ranger_lots(PID, docs, lots_detectes=LOTS, lots_announced=7, lots_ecartes=None)
+    lots = _lots_en_base(db_session)
+    assert (lots[CAHIERS[0]], lots[CAHIERS[3]], lots[TABLEAUX[2]]) == (["all"], ["3"], ["3"])
+
+
+def test_un_type_corrige_garde_la_piece_dans_son_lot(client, db_session, test_org):
+    _dossier(db_session, test_org.id, lots_detectes=LOTS)
+    for i in range(1, 7):
+        db_session.get(ProjectDocument, f"p{i}").related_lots = [str(i)]
+    autre = db_session.get(ProjectDocument, "p3")
+    autre.type, autre.related_lots = "notice", ["all"]
+    db_session.commit()
+    r = client.patch(f"/api/projects/{PID}/documents/p3", json={"type": "cctp"})
+    assert r.status_code == 200, r.text
+    assert _lots_en_base(db_session)[CAHIERS[3]] == ["3"]
+
+
+def test_la_nouvelle_version_d_une_piece_garde_le_lot_de_l_ancienne(client, db_session, test_org):
+    _dossier(db_session, test_org.id, lots_detectes=LOTS)
+    db_session.get(ProjectDocument, "p8").related_lots = ["3"]
+    _piece(db_session, "v2", "Cahier", "dpgf_template", "DPGF ravalement V2.xlsx", related_lots=["all"])
+    r = client.post(f"/api/projects/{PID}/documents/remplacer", json={"remplacements": [{"ancienne": "p8", "nouvelle": "v2"}]})
+    assert r.status_code == 204, r.text
+    db_session.expire_all()
+    assert db_session.get(ProjectDocument, "v2").related_lots == ["3"]

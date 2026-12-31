@@ -1,0 +1,99 @@
+"""« E03_CCTP_Ravalement.pdf », « DPGF 05 - Peinture.xlsx » : l'acheteur numérote ses pièces comme ses lots, sans écrire le mot « lot ».
+
+Prises pour communes, les dix cahiers des charges d'un dossier étaient lus pour chaque lot, et ses neuf tableaux de prix demandés à
+l'entreprise. Un numéro seul ne dit rien (« 3_CCTP.pdf » est la troisième pièce) : il compte quand la série entière suit les lots, les mots
+du nom reprenant l'intitulé du lot de même numéro. Au moindre désaccord, les pièces restent communes : mieux vaut un cahier de trop lu
+qu'un cahier oublié."""
+import re
+from collections import Counter, defaultdict
+from typing import Iterable, Optional
+
+from models.project import types_portant
+from services.document_tagger import PIECES_D_UN_LOT, est_commune, lots_de_la_piece
+from services.lots_cites import dit_tous_les_lots, lots_cites
+from services.sans_accents import sans_accents
+
+_MOTS_DE_PIECE = frozenset("cctp ccp cctc dpgf cdpgf bpu dqe bordereau devis".split())
+_MOTS_VIDES = _MOTS_DE_PIECE | frozenset("lot lots dce pro exe act apd ind des les aux pour sur avec travaux marche piece pieces cadre".split())
+_COUPURES = re.compile(r"(?<=[a-zà-öø-ÿ])(?=[A-ZÀ-Ý])|(?<=\d)(?=[^\W\d_])|(?<=[^\W\d_])(?=\d)")
+_POINTS = re.compile(r"(?<=\b[^\W\d_])\.(?=[^\W\d_]\b)")          # « V.R.D »
+_ABREGE = 4                 # lettres : « maconne » dit « maçonnerie », « peint » « peinture »
+_NOM_MAX = 200
+
+
+def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
+    """{id: lots} des pièces d'un seul lot dont l'étiquette doit changer : ce que leur nom ou leur titre dit, à défaut le lot de leur série."""
+    pieces = [p for p in pieces if p.type in PIECES_D_UN_LOT]
+    dits = {p.id: lots_de_la_piece(p) for p in pieces}
+    dits.update(_numerotees(pieces, dits, lots or []))
+    return {p.id: dits[p.id] for p in pieces if list(p.related_lots or []) != dits[p.id]}
+
+
+def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
+    """Les lots d'une pièce arrivée ou corrigée après la recherche des lots ; ses voisines gardent les leurs."""
+    if piece.type not in PIECES_D_UN_LOT or not est_commune(piece.related_lots):
+        return piece.related_lots
+    pieces = [piece, *(v for v in voisines if v.id != piece.id and v.type in PIECES_D_UN_LOT)]
+    return _numerotees(pieces, {p.id: p.related_lots for p in pieces}, lots or []).get(piece.id, piece.related_lots)
+
+
+def _numerotees(pieces: list, dits: dict, lots: list) -> dict:
+    """{id: [lot]} des pièces communes, d'après leur série."""
+    intitules = {numero: _mots(re.sub(r"(?i)^\s*lots?\s*\S+\s*[—–:-]", "", lot.get("nom") or ""))
+                 for lot in lots if (numero := re.sub(r"^lot0*", "", str(lot.get("id") or "")))}
+    if len(intitules) < 2:
+        return {}
+    series: dict = defaultdict(list)
+    for piece in pieces:
+        nom = re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
+        if lots_cites(nom) or dit_tous_les_lots(nom):
+            continue
+        if (lu := _numero(_jetons(nom))) and lu[1] in intitules:
+            series[(piece.type in types_portant("cctp"), lu[0])].append((piece, lu[1], _mots(nom)))
+    return {piece.id: [numero] for serie in series.values() for piece, numero in _de_la_serie(serie, dits, intitules) if est_commune(dits[piece.id])}
+
+
+def _de_la_serie(serie: list[tuple], dits: dict, intitules: dict[str, set[str]]) -> list[tuple]:
+    partout = Counter(mot for _piece, _numero, mots in serie for mot in mots)
+    confirmes, rendues = set(), []
+    for piece, numero, mots in serie:
+        propres = {mot for mot in mots if len(serie) < 3 or partout[mot] < len(serie)}      # le nom de l'opération, répété partout, ne dit rien
+        siens = _communs(propres, intitules[numero])
+        titree = not est_commune(dits[piece.id])        # « LOT 02 PAYSAGE » en page de garde
+        ailleurs = {autre for autre, intitule in intitules.items() if autre != numero and _communs(propres - siens, intitule)}
+        if dits[piece.id] != [numero] if titree else ailleurs and not siens:
+            return []           # ces numéros-là ne sont pas ceux des lots
+        if len(ailleurs) > 1 and not titree:
+            continue            # « 01_CCTP_GO-Charpente-Peinture » : plusieurs lots dans la même pièce
+        if siens or titree:
+            confirmes.add(piece.id)
+        rendues.append((piece, numero))
+    assez = len({numero for piece, numero in rendues if piece.id in confirmes}) > 1 and 2 * len(confirmes) >= len(serie)
+    return rendues if assez else []
+
+
+def _jetons(nom: str) -> list[str]:
+    return re.findall(r"[a-z]+|\d+", sans_accents(_COUPURES.sub(" ", _POINTS.sub("", nom))).lower())
+
+
+def _mots(texte: str) -> set[str]:
+    return {jeton for jeton in _jetons(texte) if len(jeton) > 2 and not jeton.isdigit() and jeton not in _MOTS_VIDES}
+
+
+def _communs(mots: set[str], intitule: set[str]) -> set[str]:
+    return {mot for mot in mots if any(mot == autre or (min(len(mot), len(autre)) >= _ABREGE and (mot.startswith(autre) or autre.startswith(mot)))
+                                       for autre in intitule)}
+
+
+def _numero(jetons: list[str]) -> Optional[tuple[str, str]]:
+    """(série, numéro) : « DPGF 05 », « 06.2 … DPGF01MACONNE », sinon le code qui ouvre le nom (« E03_ », « 05 - »). « 26.012 » n'en est pas un."""
+    apres = [i for i, jeton in enumerate(jetons[:-1]) if jeton in _MOTS_DE_PIECE]
+    for debut in [*apres, 0]:
+        serie = jetons[debut] if jetons and not jetons[debut].isdigit() else ""
+        i = debut + bool(serie)
+        while i < len(jetons) and jetons[i] in ("n", "no", "num", "numero"):
+            i += 1
+        if (debut in apres or len(serie) <= 4) and i < len(jetons) and re.fullmatch(r"\d{1,2}", jetons[i]) and not (
+                i + 1 < len(jetons) and jetons[i + 1].isdigit()):
+            return serie, jetons[i].lstrip("0")
+    return None

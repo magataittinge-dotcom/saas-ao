@@ -221,13 +221,14 @@ def test_les_consignes_de_l_acheteur_sont_gardees_pas_les_champs_a_remplir():
 
 def test_un_titre_trop_long_est_donne_entier_dans_ce_que_l_acheteur_demande():
     longue = ("La présentation d'une liste de travaux exécutés ou en cours sur des projets similaires, indiquant le montant, la date et le "
-              "destinataire public ou privé")
-    a_peine = "La description des moyens humains et matériels affectés au chantier, de leur organisation, de leur planification et de l'encadrement"
+              "destinataire public ou privé, ainsi que la nature des ouvrages")
+    a_peine = ("La description des moyens humains et matériels affectés au chantier, de leur organisation, de leur planification, de leur "
+               "remplacement en cas d'absence et de l'encadrement")
     [liste] = _listes(f"Le mémoire technique comprendra :\n- {longue} ;\n- {a_peine} ;\n- les délais ;\n"
                       "- la méthodologie. Elle est propre au chantier et au site.\n")
     references, humains, delais, methode = liste["parties"]
     assert references["libelle"].endswith("…") and references["details"] == longue
-    assert humains["libelle"].endswith("de…") and humains["details"] == a_peine
+    assert humains["libelle"].endswith("et de…") and humains["details"] == a_peine
     assert delais["details"] == ""
     assert (methode["libelle"], methode["details"]) == ("La méthodologie", "la méthodologie. Elle est propre au chantier et au site.")
 

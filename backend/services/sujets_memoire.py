@@ -35,6 +35,8 @@ _MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techni
 _NOTEE = (r"(?:(?:,? et |, )(?:de )?(?:la |l')?(?:adequation|pertinence|coherence|clarte|precision|completude|justesse|exhaustivite)|"
           r" d(?:es|e|u) (?:la |l'|votre |notre )?(?:methodolog|moyens|equipe|organisation|reponse|offre|memoire|planning|references|presentation|note))")
 
+# « Qualité du candidat », « expérience de l'entreprise » : elle-même, pas son ouvrage ni son personnel.
+_DU_CANDIDAT = r" d(?:es|e|u) ?(?:la |l')?(?:candidats?|soumissionnaires?|entreprises?|societe|titulaire)\b"
 _APRES_VENTE = r" d(?:e |es |u |')(?:la |l')?(?:remplacement|garantie|depannage|reparation|validite|paiement|conservation)"
 
 _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", proches="partie_a.roles_missions"),
@@ -76,14 +78,16 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|"
            r"\bflore\b|\bbiodiversite\b", "partie_c.mesures_environnementales",
            jumelles="partie_b.environnement", proches="partie_b.dechets"),
-    _sujet(rf"\bqualite\b(?!{_NOTEE})(?! (?:environnementale|ecologique)\b)(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
+    _sujet(rf"\bqualite\b(?!{_NOTEE})(?!{_DU_CANDIDAT})(?! (?:environnementale|ecologique)\b)(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
            "partie_b.qualite_ouvrages", proches="partie_a.engagement_qualitatif"),
     _sujet(r"\bcertifications?\b|\blabels?\b|\bqualibat\b|\brge\b", "partie_a.engagement_qualitatif"),
-    _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise|complexite|nature|taille|meme|importance)))|\bexperiences?\b(?! (?:du|des|de l'))|"
+    _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise|complexite|nature|taille|meme|importance|candidats?|soumissionnaires?|clients?)))|\bexperiences?\b(?! (?:du|des|de l'))"
+           rf"(?!(?: \w+)?(?: sur| par| au travers de)?(?: les?| des)? cv\b)|\bexperiences?(?={_DU_CANDIDAT})|"
+           r"\b(?:attestations?|certificats?) d(?:es?|e) (?:clients?|(?:bonne |parfaite )execution|capacites?|satisfaction)\b|"
            r"\bchantiers? (?:similaires?|comparables?|equivalents?)|\brealisations? (?:similaires?|comparables?|recentes?)|"
            r"\bliste d(?:e|es|') (?:chantiers|travaux|realisations|references)", "partie_a.references"),
     _sujet(r"\bfournisseurs?\b|\bfabricants?\b|(?<!livraison des )\b(?:fournitures?|materiaux|produits?)\b|\bfiches? techniques?\b|\bprovenances?\b|"
-           r"\bapprovisionnements?\b|\bsous-? ?trait\w+", "partie_a.fournisseurs"),
+           r"\bapprovisionnements?\b|(?<! et des )(?<! ou des )\bsous-? ?trait\w+", "partie_a.fournisseurs"),
     _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
            r"\bentretien\b", "partie_c.gpa"),
     _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\brelations? avec\b|\breunions?\b|\bcoordination\b|\bcoactivite\b", "partie_b.interlocuteur"),
