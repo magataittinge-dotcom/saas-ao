@@ -11,7 +11,7 @@ from services import plan_fiches as pf
 from services import plan_memoire as pm
 from services.ai import appels
 from services.ai import memoire_generator as mg
-from services.structure_memoire import MODELE, chapitres_du_memoire, plan_range
+from services.structure_memoire import A_REGENERER, MODELE, chapitres_du_memoire, plan_range
 from tests import capture_memoire as cap
 from tests.test_memoire_appels import _longueur, _suite
 from tests.test_memoire_appels import _plan as _plan_de_l_acheteur
@@ -113,7 +113,7 @@ def test_un_premier_appel_perdu_ne_perd_que_le_preambule(monkeypatch):
     monkeypatch.setattr(cap, "corps_reponse", lambda c: corps(c) if cap.cles_de(c) else "Je ne peux pas.")
     monkeypatch.setattr(appels.time, "sleep", lambda s: None)
     res, _ = cap.capturer(monkeypatch)
-    assert res["_generation_meta"]["warnings"] == ["preambule"] and res["preambule"] == "[SECTION À RÉGÉNÉRER : preambule]"
+    assert res["_generation_meta"]["warnings"] == ["preambule"] and res["preambule"] == A_REGENERER
     assert res["partie_c"]["delai"] == "contenu partie_c.delai"
 
 
@@ -190,7 +190,7 @@ def test_un_appel_sans_reponse_laisse_ses_sections_a_regenerer_et_garde_les_autr
     res, _ = cap.capturer(monkeypatch, plan=_suite(5, 4, 1))
     perdues = [f"partie_c.ajout_20{n}" for n in range(4)] + ["partie_c.ajout_300"]
     assert res["_generation_meta"]["warnings"] == perdues and res["partie_c"]["ajout_104"] == "contenu partie_c.ajout_104"
-    assert [res["partie_c"][s.split(".")[1]] for s in perdues] == [f"[SECTION À RÉGÉNÉRER : {s}]" for s in perdues]
+    assert [res["partie_c"][s.split(".")[1]] for s in perdues] == [A_REGENERER for s in perdues]
     echec = res["_generation_meta"]["segments"][2]
     assert (echec["segment"], echec["sections"]) == ("chapitres_2", perdues) and "error" in echec
 
@@ -200,7 +200,7 @@ def test_une_section_oubliee_par_l_ia_est_seule_a_regenerer(monkeypatch):
     monkeypatch.setattr(cap, "corps_reponse", lambda c: corps(c).replace('"partie_c.ajout_202"', '"note"'))
     res, _ = cap.capturer(monkeypatch, plan=_suite(5, 4, 1))
     assert res["_generation_meta"]["warnings"] == ["partie_c.ajout_202"]
-    assert res["partie_c"]["ajout_202"] == "[SECTION À RÉGÉNÉRER : partie_c.ajout_202]"
+    assert res["partie_c"]["ajout_202"] == A_REGENERER
 
 
 # ── Avec une limite de pages ──────────────────────────────────────────────────

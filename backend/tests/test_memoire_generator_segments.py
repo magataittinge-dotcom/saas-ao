@@ -16,7 +16,7 @@ import pytest
 
 from services.ai import modeles
 from services.ai.memoire_generator import MemoireGenerator
-from services.structure_memoire import MODELE
+from services.structure_memoire import A_REGENERER, MODELE
 from tests.capture_memoire import corps_reponse, segment_de
 
 _SEGMENTS = ("preambule", *MODELE)
@@ -212,7 +212,7 @@ async def test_graceful_recovery_missing_subsection(monkeypatch):
     result = await _run(gen)
 
     # Pas de ValueError : on récupère le partiel + placeholder sur 'delai'
-    assert result["partie_c"]["delai"] == "[SECTION À RÉGÉNÉRER : partie_c.delai]"
+    assert result["partie_c"]["delai"] == A_REGENERER
     assert "partie_c.delai" in result["_generation_meta"]["warnings"]
     # les autres sous-sections de partie_c sont bien là
     assert result["partie_c"]["methodologie"] == "contenu partie_c.methodologie"

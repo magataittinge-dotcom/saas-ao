@@ -186,12 +186,19 @@ def texte_de(contenu: Any, section: Section) -> str:
     return texte if isinstance(texte, str) and texte.strip() else ""
 
 
-A_REGENERER = "[SECTION À RÉGÉNÉRER"        # ce que porte une section dont la rédaction a échoué
+A_REGENERER = "[À COMPLÉTER : partie à rédiger, avec « Refaire cette partie »]"     # ce que porte une section dont la rédaction a échoué
+_NON_REDIGEE = (A_REGENERER, "[SECTION À RÉGÉNÉRER")                                # le second : les mémoires écrits avant
 
 
 def texte_utile(valeur: Any) -> str:
     """Un texte rédigé ; vide si ce n'en est pas un, ou si sa rédaction a échoué."""
-    return valeur if isinstance(valeur, str) and valeur.strip() and not valeur.lstrip().startswith(A_REGENERER) else ""
+    return valeur if isinstance(valeur, str) and valeur.strip() and not valeur.lstrip().startswith(_NON_REDIGEE) else ""
+
+
+def sections_a_rediger(contenu: Any) -> tuple[list[str], int]:
+    """(« partie_b.dechets », … : celles dont la rédaction a échoué, combien sont écrites), préambule à part."""
+    sections = [(f"{partie}.{cle}", texte) for partie in MODELE for cle, texte in ((contenu or {}).get(partie) or {}).items() if isinstance(texte, str)]
+    return [s for s, texte in sections if texte.strip() and not texte_utile(texte)], sum(bool(texte_utile(texte)) for _, texte in sections)
 
 
 # ── Les numéros ───────────────────────────────────────────────────────────────

@@ -18,8 +18,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from models.notification import Notification
 from models.project import Project, ProjectDocument
 from models.quota_consumption import QuotaConsumption
+from services.structure_memoire import A_REGENERER
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -429,11 +431,12 @@ def test_memoire_failure_does_not_consume(
     assert db_session.get(_P, "proj-q5").processing_status == "error"
 
 
+@pytest.mark.parametrize("preambule", ["[SECTION À RÉGÉNÉRER : preambule]", "Notre entreprise intervient depuis 20 ans."])
 def test_memoire_all_placeholders_is_failure_not_consumed(
-    client, db_session, test_org, no_rate_limit, monkeypatch,
+    preambule, client, db_session, test_org, no_rate_limit, monkeypatch,
 ):
     """Crédit API épuisé en plein run → le générateur rend un contenu 100 %
-    placeholders. C'est un ÉCHEC : pas de mémoire fantôme en base, 0 unité
+    placeholders, ou le préambule seul. C'est un ÉCHEC : pas de mémoire fantôme en base, 0 unité
     consommée, statut error (constat de l'audit Phase 2)."""
     import routers.memoire as memoire_mod
     from models.memoire import MemoireTechnique
@@ -443,7 +446,7 @@ def test_memoire_all_placeholders_is_failure_not_consumed(
     _make_analyzable_project(db_session, test_org.id, "proj-q7", lot="lot1")
 
     _ALL_PLACEHOLDER = {
-        "preambule": "[SECTION À RÉGÉNÉRER : preambule]",
+        "preambule": preambule,
         "partie_a": {"implantation": "[SECTION À RÉGÉNÉRER : partie_a.implantation]"},
         "partie_b": {},
         "partie_c": {},
@@ -473,8 +476,8 @@ def test_memoire_all_placeholders_is_failure_not_consumed(
 def test_memoire_partial_content_is_consumed(
     client, db_session, test_org, no_rate_limit, monkeypatch,
 ):
-    """Frontière : au moins UNE section réelle générée → c'est un succès
-    partiel exploitable, l'unité est consommée et le mémoire persisté."""
+    """Une partie au moins est rédigée : le mémoire est gardé, l'unité décomptée, et les parties manquées sont marquées « À refaire ».
+    L'écran disait « Toutes les parties sont rédigées » (vu le 31/12 en jouant un vrai dossier)."""
     import routers.memoire as memoire_mod
     from models.memoire import MemoireTechnique
 
@@ -484,8 +487,8 @@ def test_memoire_partial_content_is_consumed(
 
     _PARTIAL = {
         "preambule": "Notre entreprise intervient depuis 20 ans.",
-        "partie_a": {"implantation": "[SECTION À RÉGÉNÉRER : partie_a.implantation]"},
-        "partie_b": {},
+        "partie_a": {"implantation": A_REGENERER, "historique": "L'entreprise est née en 2004."},
+        "partie_b": {"dechets": A_REGENERER},
         "partie_c": {},
     }
 
@@ -502,8 +505,9 @@ def test_memoire_partial_content_is_consumed(
         QuotaConsumption.kind == "memoire",
     ).count()
     assert used == 1
-    assert db_session.query(MemoireTechnique).filter(
-        MemoireTechnique.project_id == "proj-q8").first() is not None
+    memoire = db_session.query(MemoireTechnique).filter(MemoireTechnique.project_id == "proj-q8").one()
+    assert memoire.content_json["_etat_sections"] == {"partie_a.implantation": "a_refaire", "partie_b.dechets": "a_refaire"}
+    assert "sauf 2 parties à refaire" in db_session.query(Notification).filter(Notification.type == "memoire_ready").one().corps
 
 
 def test_business_generates_beyond_the_pro_quota(

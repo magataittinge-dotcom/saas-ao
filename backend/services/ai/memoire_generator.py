@@ -413,7 +413,7 @@ class MemoireGenerator:
             meta["segments"].append(seg_meta)
             meta["warnings"] += [section for section in appel.sections if section not in textes]
             for section in appel.sections:
-                texte = textes.get(section, f"{A_REGENERER} : {section}]")
+                texte = textes.get(section, A_REGENERER)
                 partie, _, cle = section.partition(".")
                 if cle:
                     assembled[partie][cle] = texte

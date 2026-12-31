@@ -19,6 +19,7 @@ from database import SessionLocal, get_db, rendre_connexion
 from models.user import User
 from models.project import STATUTS_OUVERTS, Project, ProjectDocument
 from models.memoire import MemoireTechnique
+from services.accords import accord
 from services.ai.api_preflight import exiger_service_ia
 from services.ai.dtu_autorises import regle_dtu
 from models.organization import Organization
@@ -56,7 +57,7 @@ from services.document_tagger import get_documents_for_lot
 from services.pages_memoire import Pages, pages_des_chapitres, pages_du_memoire, part_de_page
 from services.pieces_recues import pieces_recues
 from services.plan_dossier import caracteres_du_memoire, choix_du_plan, limites_du_memoire, plan_de_la_redaction
-from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_redige, texte_utile
+from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_redige, sections_a_rediger, texte_utile
 from services.visuels.assemblage import DEJA_DIT
 
 
@@ -326,15 +327,6 @@ def generate_memoire(
     return {"status": "started", "project_id": project_id, "lot": lot_redige or None}
 
 
-def _memoire_content_all_placeholders(content: dict) -> bool:
-    """True si AUCUNE section réelle n'a été générée (échec technique total —
-    ex. crédit API épuisé : le générateur conserve des placeholders
-    « [SECTION À RÉGÉNÉRER] » par segment). Un tel run est un ÉCHEC : pas de
-    mémoire fantôme en base, pas d'unité consommée."""
-    sections = {cle: valeur for cle, valeur in (content or {}).items() if not cle.startswith("_")}     # _generation_meta… : techniques
-    return not any(texte_utile(texte) for valeur in sections.values() for texte in (valeur.values() if isinstance(valeur, dict) else [valeur]))
-
-
 def _generations_en_cours(db, org_id: str, sauf_projet: str) -> int:
     """Générations de mémoire en cours pour l'organisation (créneau « generating » hors « Refaire », qui ne décompte
     aucune unité), le projet courant exclu."""
@@ -525,12 +517,13 @@ def _run_memoire_job_corps(
             plan=plan,
             longueur=longueur,
         ))
-        # Contenu 100 % placeholders = panne du service IA en plein run
-        # (constat audit : crédit épuisé → 26/26 sections vides quand même
-        # persistées ET décomptées). C'est un échec, pas un succès.
-        if _memoire_content_all_placeholders(content):
-            raise RuntimeError(
-                "Génération vide : toutes les sections ont échoué (service IA indisponible)")
+        # Aucune partie rédigée, le préambule seul compris : panne du service IA en plein run. C'est un échec : ni mémoire
+        # enregistré, ni unité décomptée. Quelques-unes seulement : le mémoire est gardé, elles attendent « Refaire cette partie ».
+        manquantes, ecrites = sections_a_rediger(content)
+        if not ecrites and (manquantes or not texte_utile(content.get("preambule"))):
+            raise RuntimeError("Génération vide : aucune partie rédigée (service IA indisponible)")
+        if manquantes:
+            content[CLE_ETATS] = dict.fromkeys(manquantes, "a_refaire")
         pipeline_tracker.complete_step(project_id, "generating")
         pipeline_tracker.start_step(project_id, "finalizing")
 
@@ -574,7 +567,8 @@ def _run_memoire_job_corps(
             titre=f"Mémoire technique prêt — {nom_court(project.name)}",
             corps=f"Le mémoire de l’appel d’offres « {project.name} »"
                   + (f" ({nom_lot})" if nom_lot else "")
-                  + " est rédigé. Relisez-le avant l’export.",
+                  + (f" est rédigé, sauf {accord(len(manquantes), 'partie', 'parties')} à refaire : ouvrez-le à l’étape « Rédiger »." if manquantes
+                     else " est rédigé. Relisez-le avant l’export."),
         )
 
         # Rédiger, c'est avoir décidé d'y aller (3) ; ses pièces vues, son mémoire écrit, il reste à déposer. Déclaré « Déposé » ou « Sans suite » pendant la rédaction, il le reste.

@@ -211,3 +211,4 @@ def test_les_mots_du_sujet():
     assert mots_du_sujet("Note méthodologique sur le tri des déchets") == {"tri", "dechet"}
     assert "methodo" in mots_du_sujet("Méthodologie d'intervention")
     assert Memoire(None).cherche({"tri"}) == (None, False, None) and Memoire(MEMOIRE).cherche(frozenset()) == (None, False, None)
+

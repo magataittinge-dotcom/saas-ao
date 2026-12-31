@@ -11,6 +11,7 @@ from models.project import Project
 from services.ai.memoire_entreprise import chantier_dit
 from services.docx_exporter import compter_passages_a_completer
 from services.informations_memoire import attendues, avec_les_reponses, reporter
+from services.structure_memoire import A_REGENERER
 from services.passages_memoire import sections_du_memoire
 from tests.test_memoire_par_lot import _joindre, _ouvrir, ao, ia, lot1_redige  # noqa: F401
 
@@ -202,3 +203,8 @@ def test_une_reponse_donnee_pendant_qu_une_partie_se_refait_n_est_pas_perdue(cli
     memoire = db.query(MemoireTechnique).one()
     assert memoire.content_json["preambule"] == "Laboratoire : Labo Ouest" and memoire.content_json["partie_b"]["dechets"] == "Refait, analyses par Labo Ouest."
     assert memoire.variables["informations"] == {SUPPLEANT: "Paul Durand", "laboratoire": "Labo Ouest"}
+
+
+def test_une_partie_que_la_redaction_a_manquee_ne_se_renseigne_pas():
+    contenu = {"preambule": "", "partie_b": {"dechets": A_REGENERER}, "partie_c": {"delai": "Le délai est de [À COMPLÉTER : durée]."}}
+    assert [i.libelle for i in attendues(sections_du_memoire(contenu))] == ["durée"]
