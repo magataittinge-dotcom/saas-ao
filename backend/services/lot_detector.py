@@ -33,9 +33,10 @@ _LOT_TABLE_ROW_ALPHA = re.compile(r'^\s*([A-Z])\s{1,6}(?![-–—])(\S.+)')
 # Pas de lettre après lot : « PAR LOTS SEPARES » ne doit pas se décomposer en
 # « Lot » + « S » (fantôme « Lot S » constaté sur le RC Gueux). « LOT1 » en est un.
 # Une tranche (ferme, optionnelle) n'est PAS un lot : deux notions distinctes.
-# Se cherche ligne par ligne : « capacité financière du candidat Lot ⏎ 1 Déclarations de banques » ne nomme pas le lot 1.
+# Se cherche ligne par ligne : « capacité financière du candidat Lot ⏎ 1 Déclarations de banques » ne nomme pas le lot 1, ni « CCTP Lot N ⏎ ° 06.1 »
+# un lot N.
 _LOT_LINE = re.compile(
-    r'(?:^|[\s\-–—:])lot(?![^\W\d_])\s*(?:num[eé]ro|[nN°º]*)\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|[A-Za-z])\b.{0,80}',
+    r'(?:^|[\s\-–—:])lot(?![^\W\d_])\s*(?:num[eé]ro|[nN°º]*)\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?|(?!n\s*$)[A-Za-z])\b.{0,80}',
     re.IGNORECASE,
 )
 # Tableau PDF aplati VERTICALEMENT (format réel RC Gueux) :
