@@ -41,8 +41,8 @@ _REMISE = (
     r"|(?:date(?:\s+et\s+(?:l.\s?)?heure)?\s+limites?(?:\s+(?:de|pour)\s+(?:(?:la|leur)\s+)?(?:remise|reception|depot))?"
     r"|(?:date\s+(?:de\s+|d.\s?))?(?:echeance|cloture)|(?:(?<=ette )|(?<=dite )|(?<=meme ))date)\b(?!\s+(?:de|d.|du|des|pour|fixee?)\b)|dlro\b)")
 _DELAI = (
-    rf"(?<![\w-])(?P<n>\d{{1,3}}|{'|'.join(sorted(NOMBRES, key=len, reverse=True))})(?:\s?(?:i?eme|e)\b)?"
-    r"(?:\s*\([\w\s-]{1,20}\))?\s*(?P<unite>jours?|semaines?|heures?|h)\b"
+    rf"(?:(?<![\w-])|(?<=[\s(])\()(?P<n>\d{{1,3}}|{'|'.join(sorted(NOMBRES, key=len, reverse=True))})(?:\s?(?:i?eme|e)\b)?"
+    r"(?:\s*\([\w\s-]{1,20}\)|\s?\))?\s*(?P<unite>jours?|semaines?|heures?|h)\b"
     r"(?P<precision>(?:[\s,(]+(?:calendaires?|ouvres?|ouvrables?|francs?|pleins?|au\s+plus\s+tard|au\s+moins|au\s+minimum|minimum|maximum)\b[,)]?){0,4})")
 _RELATIVE = re.compile(rf"{_DELAI}\s+(?:avant|preced[ae]nt)\s+{_REMISE}")
 _UNE = r"(?:(?:la|cette|sa|leur|chaque|une|toute)\s+)?"

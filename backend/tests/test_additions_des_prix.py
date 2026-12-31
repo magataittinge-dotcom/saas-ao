@@ -162,6 +162,13 @@ def test_un_ttc_recopie_d_un_autre_tableau(lire):
     assert lire(*base, *_bloc(12, "F17:F18")[:-3], _total("=SUM(F$9:F$10)", "TOTAL TTC de la base, pour rappel")) == []         # rien au-dessus : un rappel
 
 
+def test_le_total_d_un_chapitre_numerote_n_est_pas_celui_du_tableau(lire):
+    """« TOTAL 2.4 », seule formule d'un tableau que l'acheteur a vidé des autres : on lui reprochait les lignes des chapitres 2.9 et 2.10."""
+    for dit in ("TOTAL 2.4", "Total H.T 2", "TOTAL 2"):
+        assert lire(*FACADE, _total("=SUM(F3:F6)", dit)) == [], dit
+    assert len(lire(*FACADE, _total("=SUM(F3:F7)", "TOTAL LOT 2"))) == 1
+
+
 def _ancien(chemin, lignes):
     """Les mêmes lignes dans un .xls (Excel 97 à 2003)."""
     import xlwt

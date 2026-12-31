@@ -218,6 +218,7 @@ _DES_BILANS = re.compile(r"^(?!.*\bchiffres? d.affaires\b).*\bbilans?\b")
 # Les mêmes, rangés parmi les pièces sans code ; « bilans thermiques », « bilan des émissions de gaz à effet de serre » en sont d'autres.
 _BILANS_COMPTABLES = re.compile(r"^(?:l[ea]s? |des )?(?:(?:extraits? (?:de |des ))?bilans\b|bilans? (?:comptables?|financiers?|(?:ou|et) (?:l[ea]s? |leurs? )?extraits?)\b)"
                                 r"(?!.*\b(?:gaz|carbone|emissions?|therm|energ|puissance|electri|hydr|environnement|soci(?:al|aux)))")
+_COPIE = re.compile(r"^(?:une |la |les )?(?:photo)?copies? (?:de la |des |du |de l['’]|de |d['’])(?:votre |vos |leurs? )?", re.I)
 _CERTIFICATS_MAX = 480                 # signes, sous les 490 que garde la ligne de la liste
 _QUALIFICATION = "qualibat_rge"        # plusieurs certificats tiennent sur cette ligne : elle porte leurs noms
 
@@ -280,6 +281,12 @@ def _periode(*textes: Optional[str]) -> str:
     return f" ({combien} dernières années)" if combien > 1 else ""
 
 
+# « Attestation d'assurance garantie décennale », sans plus : celle de l'entreprise. Celle « du fabricant » est une autre pièce.
+_ASSURANCES_NOMMEES = tuple((code, re.compile(rf"(?:une |l['’])?(?:attestations?|polices?|certificats?)(?: (?:d['’]|de l['’]|de ))?\s?(?:assurances? )?(?:de |en |pour )?(?:la )?{motif}"))
+                            for code, motif in (("rc_civile", r"(?:responsabilite civile|rc)(?: (?:professionnelle|pro|exploitation|generale))?"),
+                                                ("decennale", r"(?:(?:garantie|responsabilite|rc) (?:civile )?)?decennale")))
+
+
 def classer(exigence) -> Classification:
     """La pièce que demande une exigence : celle que l'analyse y a lue, à défaut celle que trouvent les mots-clés."""
     texte, piece = getattr(exigence, "exigence_text", None) or "", getattr(exigence, "piece", None)
@@ -293,9 +300,13 @@ def classer(exigence) -> Classification:
         return replace(tiers, **moment)
     if type_ == "autre" and _BILANS_COMPTABLES.search(_norm(piece.get("nom"))):
         type_ = "chiffre_affaires"                      # le code que l'IA donne d'ordinaire aux bilans
+    if type_ == "autre":
+        type_ = next((code for code, motif in _ASSURANCES_NOMMEES if motif.fullmatch(_norm(piece.get("nom")))), type_)
     groupe, libelle = PIECES.get(type_, ("fournir", ""))
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
+        if type_ == _QUALIFICATION:
+            nom = _COPIE.sub("", nom) or nom            # « Copie de la carte professionnelle », et « Carte professionnelle » ailleurs
         libelle = nom[:1].upper() + nom[1:]
         if type_ == _QUALIFICATION and moment["si"] == demandees.AU_CHOIX and getattr(exigence, "priority", None) == "obligatoire":
             moment["si"] = None                         # « Qualibat 2181 ou équivalent, par tout moyen » : le certificat est au choix, pas la preuve
@@ -575,7 +586,8 @@ def _reunir_les_articles(plan: ChecklistPlan) -> None:
             premiere.label = f"Attestations visées aux articles {', '.join(articles[:-1])} et {articles[-1]} {dite[2][:3]}{dite[2][3:].upper()}"
 
 
-_ASSURANCES = re.compile(r"(?:les |l['’]|une |des )?(?:attestations?|polices?|certificats?|justificatifs?)(?: d['’]| de l['’]| des )assurances?(?: en cours de validite| a jour| professionnelles?)*")
+_ASSURANCES = re.compile(r"(?:les |l['’]|une |des )?(?:attestations?|polices?|certificats?|justificatifs?)(?: d['’]| de l['’]| des )assurances?(?: en cours de validite| a jour| professionnelles?)*"
+                         r"(?: avec (?:la |les )?(?:mentions? (?:de |des |de la )?)?mises? a jour (?:de |des |de leurs )?cotisations?)?")
 
 
 def _reunir_les_assurances(plan: ChecklistPlan) -> None:
