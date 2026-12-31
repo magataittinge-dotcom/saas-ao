@@ -392,7 +392,7 @@ def _entete(doc) -> str:
 
 def _build_texts(all_docs, lot_ids, lot_names, noms, lecture: Lecture) -> tuple:
     """(texte de la passe 1, spécification par lot, fichiers tronqués) — bloquant."""
-    pass1_text, truncated = _build_pass1_text(all_docs, lecture.seules[COMMUN])
+    pass1_text, truncated = _build_pass1_text(all_docs, lecture.seules[COMMUN], lecture.ecartees)
     truncated_files = list(truncated)
     lot_specs = []
     for lot_id in lot_ids:
@@ -430,11 +430,12 @@ def _sections(docs, all_docs, truncated: list) -> list:
 _RANG_PASSE_1 = {type_: rang for rang, type_ in enumerate(("rc", TYPE_REUNIES, "ccap", TYPE_CCP, TYPE_AE))}
 
 
-def _build_pass1_text(all_docs, seules=None) -> tuple:
+def _build_pass1_text(all_docs, seules=None, ecartees=frozenset()) -> tuple:
     """Texte du tronc commun (RC, CCAP, AE commun, additifs) — identique pour tous les lots.
-    Un AE propre à un lot part avec ce lot (passe 2). `seules` : les seules pièces à lire, s'il n'y en a pas d'autres."""
+    Un AE propre à un lot part avec ce lot (passe 2). `seules` : les seules pièces à lire, s'il n'y en a pas d'autres.
+    `ecartees` : les CCAP d'autres lots."""
     truncated: list = []
-    docs = sorted(recentes_d_abord(d for d in all_docs if pour_tous_les_lots(d) and (not seules or d.id in seules)),
+    docs = sorted(recentes_d_abord(d for d in all_docs if pour_tous_les_lots(d) and d.id not in ecartees and (not seules or d.id in seules)),
                   key=lambda d: _RANG_PASSE_1.get(d.type, len(_RANG_PASSE_1)))
     return "\n\n".join(texte for _, texte in _sections(docs, all_docs, truncated)), truncated
 

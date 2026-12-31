@@ -20,8 +20,11 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from models.compliance_item import COMPLIANCE_CATEGORIES, ComplianceItem
+from models.project import ProjectDocument
+from services.document_tagger import d_autres_lots
 from services.exigences_du_lot import du_lot
 from services.lots_suivis import cle_du_lot
+from services.pieces_recues import pieces_recues
 from services.sans_accents import sans_accents
 
 GROUPES_EXIGENCES: dict[str, tuple[str, ...]] = {
@@ -56,13 +59,22 @@ def requete_exigences_du_dossier(db: Session, project, lot: Optional[str] = None
             | (ComplianceItem.lot.is_(None))
         )
         vaut = du_lot(scope, project.lots_detectes)
-        d_autres_lots = [id_ for id_, texte, extrait in db.query(
+        lignes = [id_ for id_, texte, extrait in db.query(
             ComplianceItem.id, ComplianceItem.exigence_text, ComplianceItem.source_excerpt).filter(
             ComplianceItem.project_id == project.id, ComplianceItem.lot.is_distinct_from(scope), ComplianceItem.exigence_text.ilike("%lot%"),
             (ComplianceItem.lot == "_commun") | ComplianceItem.lot.is_(None)) if not vaut(texte, extrait)]
-        if d_autres_lots:
-            q = q.filter(ComplianceItem.id.not_in(d_autres_lots))
+        if lignes:
+            q = q.filter(ComplianceItem.id.not_in(lignes))
+        if contrats := _contrats_d_autres_lots(db, project, scope):
+            q = q.filter(ComplianceItem.source_document.is_(None) | ComplianceItem.source_document.not_in(contrats))
     return q
+
+
+def _contrats_d_autres_lots(db: Session, project, scope: str) -> list[str]:
+    """Les CCAP que l'acheteur a écrits pour d'autres lots, « Contrat Lot 4.doc » : lus pour un autre lot suivi, ils n'imposent rien à celui-ci."""
+    ccaps = pieces_recues(db, project.id, ProjectDocument.id, ProjectDocument.file_name, ProjectDocument.related_lots).filter(
+        ProjectDocument.type == "ccap").all()
+    return [p.file_name for p in d_autres_lots(ccaps, [scope], [lot.get("id") for lot in project.lots_detectes or []])]
 
 
 def exigences_pour_memoire(db: Session, project, lot: Optional[str] = None) -> list:

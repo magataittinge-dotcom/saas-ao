@@ -192,6 +192,13 @@ def get_documents_for_lot(documents, selected_lot: Optional[str], lots_du_rc=Non
     return result
 
 
+def d_autres_lots(documents, lots, lots_du_rc) -> list:
+    """Celles de ces pièces qui ne concernent aucun de ces lots : « Contrat Lot 4.doc » pour le lot 6."""
+    documents = list(documents)
+    concernees = {d.id for lot in lots for d in get_documents_for_lot(documents, lot, lots_du_rc)}
+    return [d for d in documents if d.id not in concernees]
+
+
 def _is_info_only(doc) -> bool:
     """True if doc is tagged exclusively as informational."""
     tags = doc.related_lots or []

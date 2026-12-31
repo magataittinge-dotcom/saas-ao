@@ -177,6 +177,25 @@ def test_sans_piece_commune_l_analyse_n_en_garde_rien(client, ao):
     assert (_lire(client)["criteres_jugement"], _lire(client)["echeance"]) == (None, None)
 
 
+def test_un_contrat_ne_se_lit_que_pour_ses_lots(client, ao):
+    """« Contrat Lot 2.doc » et « Contrat tous lots sauf 2.doc » valent CCAP : celui d'un lot que l'entreprise ne suit pas ne se lit pas ; suivi, il
+    n'impose rien aux autres."""
+    contrat = "Contrat valant CCAP.\nArticle {}2 : Prévenir la mairie avant {} semaines de travaux."
+    ao.add_all([_piece("Contrat tous lots sauf 2.doc", contrat.format(1, 6), "ccap", "1"), _piece("Contrat Lot 2.doc", contrat.format(2, 8), "ccap", "2")])
+    ao.commit()
+
+    def dits(lot):
+        return {e["source_document"] for e in client.get(f"/api/projects/{AO}/compliance?lot={lot}").json() if "Prévenir" in e["exigence_text"]}
+
+    _analyser(client, "lot1")
+    assert dits("lot1") == {"Contrat tous lots sauf 2.doc"}
+    assert not ao.query(ComplianceItem).filter(ComplianceItem.source_document == "Contrat Lot 2.doc").count()
+    assert _changements(client) == {}, "le contrat du lot 2 ne manque pas à l'analyse du lot 1"
+    _analyser(client, "lot2")
+    ao.expire_all()
+    assert (dits("lot1"), dits("lot2")) == ({"Contrat tous lots sauf 2.doc"}, {"Contrat Lot 2.doc"}) and _changements(client) == {}
+
+
 def test_le_devis_et_le_lancement_comptent_ce_qui_sera_relu(client, ao, monkeypatch):
     comptes, estimer = [], analysis.borne_analyse.estimer
     monkeypatch.setattr(analysis.borne_analyse, "estimer", lambda *a, **k: comptes.append(estimer(*a, **k)) or comptes[-1])

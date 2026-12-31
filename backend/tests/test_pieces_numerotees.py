@@ -170,3 +170,32 @@ def test_sans_lot_00_au_reglement_sa_piece_vaut_pour_tous():
     pieces = [_p(CAHIERS_00[0], lots=["lot0"])]
     assert attacher(pieces, LOTS) == {CAHIERS_00[0]: ["all"]}
     assert dans_sa_serie(_p(CAHIERS_00[0]), [], LOTS) == ["all"]
+
+
+# ─── Un contrat pour quelques lots, un autre pour le reste ────────────────────
+
+CONTRATS = ("B03 Contrat Tout lot sauf 4 et 6.doc", "B04 Contrat Lot 4.doc", "B05 Contrat Lot 6.doc")
+
+
+def test_chaque_lot_a_son_contrat():
+    ccaps = [_p(nom, "ccap") for nom in CONTRATS]
+    assert attacher(ccaps, LOTS) == {CONTRATS[0]: ["1", "2", "3", "5", "7"], CONTRATS[1]: ["4"], CONTRATS[2]: ["6"]}
+    assert attacher([*ccaps, _p("CCAP commun.pdf", "ccap")], LOTS).keys() == set(CONTRATS), "un CCAP commun reste à tous"
+    sauf_un_inconnu = "Contrat Tout lot sauf 4 et 12.doc"
+    assert attacher([_p(sauf_un_inconnu, "ccap"), ccaps[1]], LOTS) == {CONTRATS[1]: ["4"]}, "pas de lot 12 : ce qu'il exclut n'est pas sûr"
+
+
+@pytest.mark.parametrize("noms, lots", [
+    (CONTRATS[1:], LOTS),                                                                       # les autres lots n'ont pas de contrat
+    (["CCAP lot 4.pdf"], LOTS), (CONTRATS, []), (["CCAP lot 1.pdf"], LOTS[:1]),
+])
+def test_sans_un_ccap_pour_chaque_lot_ils_valent_pour_tous(noms, lots):
+    assert attacher([_p(nom, "ccap") for nom in noms], lots) == {}
+    assert attacher([_p(nom, "ccap", lots=["4"]) for nom in noms], lots) == {nom: ["all"] for nom in noms}
+
+
+def test_une_piece_a_remplir_pour_tous_les_lots_sauf_un():
+    nom = "AE tous lots sauf lot 4.docx"
+    autres = ["1", "2", "3", "5", "6", "7"]
+    assert attacher([_p(nom, "acte_engagement_template"), _p("AE lot 4.docx", "acte_engagement_template", lots=["4"])], LOTS) == {nom: autres}
+    assert dans_sa_serie(_p(nom, "acte_engagement_template"), [], LOTS) == autres

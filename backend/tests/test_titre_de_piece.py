@@ -214,6 +214,10 @@ def test_des_articles_de_deux_pieces_ne_disent_rien():
     assert apres_lecture(SANS_NOM, "autre", _texte(f"SOMMAIRE|{ARTICLES['rc']}|{ARTICLES['ccap']}")) == "autre"
 
 
+_CONTRAT = ("Commune de Valfleury|Contrat|Montant HT :|Pièces contractuelles|Les pièces du contrat sont, par ordre de priorité :"
+            "|Le présent contrat (valant {})|Le cahier des clauses techniques particulières|Remise des offres par les candidats")
+
+
 @pytest.mark.parametrize("nom, page, type_", [
     # un nom de clauses est cru, et complété
     ("RC.pdf", "REGLEMENT DE LA CONSULTATION¶suite¶CAHIER DES CLAUSES ADMINISTRATIVES PARTICULIERES", "pieces_reunies"),
@@ -249,6 +253,15 @@ def test_des_articles_de_deux_pieces_ne_disent_rien():
     ("Résultats.xlsx", "Désignation d'échantillon\tUnité\tP01\tP05|Arsenic\tmg/kg\t12\t9", "autre"),
     ("Composants.xlsx", "Nom\tLot\tQuantité\tImpact CO2 total\tDurée de vie|Dalle\t2\t12\t340\t50", "autre"),
     ("Scan.pdf", "", "autre"),
+    # « Contrat » : la pièce dit d'elle-même ce qu'elle est
+    ("B04 Contrat Lot 4.doc", _CONTRAT.format("acte d’engagement et cahier des clauses administratives particulières"), "ccap"),
+    ("Contrat.docx", _CONTRAT.format("acte d'engagement et C.C.A.P."), "ccap"),
+    ("Contrat.pdf", _CONTRAT.format("acte d'engagement et cahier des clauses|administratives particulières"), "ccap"),
+    ("Contrat.docx", _CONTRAT.format("acte d'engagement, CCAP et CCTP"), "ccp"),
+    ("Contrat.docx", _CONTRAT.format("acte d'engagement et cahier des clauses particulières"), "ccp"),
+    ("Contrat.docx", _CONTRAT.format("acte d'engagement"), "acte_engagement_template"),
+    ("Contrat.docx", "Commune de Valfleury|Contrat|Le candidat signe l'acte d'engagement et le cahier des clauses administratives particulières.", "autre"),
+    ("RC.pdf", _CONTRAT.format("acte d'engagement et CCAP"), "rc"),
 ])
 def test_ce_que_le_nom_dit_deja(nom, page, type_):
     texte = page and _texte(page)

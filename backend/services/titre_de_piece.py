@@ -11,6 +11,7 @@ from typing import NamedTuple, Optional
 
 from models.project import PIECES_REUNIES, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPES_GRILLES_DE_PRIX
 from services import additifs
+from services.cahiers_acheteur import se_dit_acte
 from services.dpgf_ouvrages import est_tableur, est_un_tableau_de_prix
 from services.sans_accents import sans_accents
 from services.type_de_piece import (
@@ -278,6 +279,8 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     if type_ in _CLAUSES_LUES:
         return reunion([piece for piece in _clauses(pages, type_) if piece != TYPE_AE])
 
+    if type_ == "autre" and (contrat := se_dit_acte(texte)):
+        return contrat                          # « Contrat Lot 4.doc »
     annonce = _annonce(pages[0][:_TETE_DE_GARDE], est_un_word(nom))
     if annonce in ("autre", "avis", "dc4_template", "information", TYPE_ADDITIF):
         return annonce if type_ == "autre" else type_
