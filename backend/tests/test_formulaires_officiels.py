@@ -142,6 +142,15 @@ def test_le_numero_seul_quand_la_ligne_ne_demande_que_lui():
     assert _lire(fp.preremplir(_word("AE", "Intitulé du lot : …………"), {}, marche=MARCHE).octets)[1] == "Intitulé du lot : …………"      # intitulé inconnu
 
 
+def test_la_page_de_garde_prend_son_numero_et_l_engagement_le_sien():
+    octets = _word("ACTE D'ENGAGEMENT", (("Aménagement du bourg\nLot n° .......................",),), "concerne le lot n°……", "Lot n° ..........")
+    r = fp.preremplir(octets, {}, marche=NOMME)
+    assert _lire(r.octets)[1:] == ["Aménagement du bourg\nLot n° .......................", "concerne le lot n°3", "Lot n° .........."]     # une cellule d'un seul tenant : rien
+    r = fp.preremplir(_word("ACTE D'ENGAGEMENT", (("Lot n° .......................",),), "concerne le lot n°……", "Lot n° .........."), {}, marche=NOMME)
+    assert (_lire(r.octets)[1:], r.remplis) == (["Lot n° 3", "concerne le lot n°3", "Lot n° .........."], ["numéro du lot"])
+    assert _lire(fp.preremplir(_word("AE", "Lot n° .......... Montant : ........"), {}, marche=NOMME).octets)[1] == "Lot n° .......... Montant : ........"
+
+
 def test_un_titre_lot_suivi_de_sa_liste_ou_dans_un_tableau_reste_a_l_acheteur():
     octets = _word("LOT :", "Voirie et espaces verts", (("Lot :", "Montant"), ("", "")))
     assert _lire(fp.preremplir(octets, {}, marche=NOMME).octets) == ["LOT :", "Voirie et espaces verts", "Lot :", "Montant"]
