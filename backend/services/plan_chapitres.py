@@ -62,6 +62,7 @@ _PRECISION = re.compile(r"(?<=.{12})\s*\([^()]*\)[\s.;,]*$")   # « … (indique
 _ENUMERATION = re.compile(r"\s*\([^()]*[,;…][^()]*\)")      # « Moyens humains (nombre, rôle, compétences…) et matériels »
 _POSSESSIF = {"à ses ": "aux ", "de ses ": "des "}           # « la réponse à ses contraintes » : à lui seul, un titre ne dit pas de qui
 _TITRE_LONG = 80
+_EXACT_LONG = 120           # au-delà, les mots mêmes de l'acheteur s'arrêtent à un groupe de mots ; sans coupe possible, ils restent entiers
 
 
 def titre_court(libelle: str, exact: bool = False) -> str:
@@ -80,7 +81,7 @@ def titre_court(libelle: str, exact: bool = False) -> str:
             titre = titre[:m.start()] + titre[m.end():]
         titre = _PRECISION.sub("", _ENUMERATION.sub("", titre))
         titre = re.sub(r"\b(?:à|de) ses (?=\w)", lambda dit: _POSSESSIF[dit.group(0)], titre)
-    if titre.endswith("…") or not exact and len(titre) > _TITRE_LONG:
+    if titre.endswith("…") or len(titre) > (_EXACT_LONG if exact else _TITRE_LONG):
         plie = fond(titre)
         incise = _INCISE.search(plie, 25)
         fins = [m.start() for m in _COUPE.finditer(plie, 25, incise.start() if incise else len(plie))]
