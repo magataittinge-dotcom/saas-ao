@@ -388,8 +388,10 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     def _scope(r):
         return None if getattr(r, "lot", None) in (None, "_commun") else r.lot
 
+    rows = list(rows)
     commun = [r for r in rows if _scope(r) is None]
     per_lot = [r for r in rows if _scope(r) is not None]
+    promises = {_passage(r) for r in rows if _SELON_LE_REGLEMENT.search(_norm(getattr(r, "source_excerpt", None)))}
 
     plan = ChecklistPlan()
     lignes: dict[tuple, ChecklistLine] = {}
@@ -399,6 +401,8 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
         if lue.excluded:
             plan.excluded.append(ExcludedItem(text=getattr(r, "exigence_text", "") or "", reason=lue.exclude_reason))
             return
+        if lue.quand == demandees.DEPOT and getattr(r, "category", None) == "candidature" and _passage(r) in promises:
+            lue = replace(lue, quand=demandees.ATTRIBUTION)       # le règlement, s'il la demande au dépôt, garde le dernier mot (`_absorber`)
         excerpt = getattr(r, "source_excerpt", None)
         ligne = ChecklistLine(
             scope=scope, group=lue.group, canonical_type=lue.canonical_type, label=lue.label,
@@ -425,6 +429,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     for r in per_lot:
         _ingest(r, _scope(r))
     _reunir_les_sigles(plan)
+    _reunir_les_articles(plan)
     _reunir_les_assurances(plan)
     _laisser_au_memoire(plan, rows)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
@@ -434,6 +439,15 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
         if ligne.du_sous_traitant:
             ligne.label = f"{PIECES['dc4'][1]}, avec les pièces du sous-traitant : {', '.join(ligne.du_sous_traitant)}"
     return plan
+
+
+# « Je m'engage à produire, dans les conditions fixées au règlement de la consultation, les certificats, attestations et déclarations… » : l'acte
+# d'engagement promet des pièces, il ne les demande pas avec l'offre.
+_SELON_LE_REGLEMENT = re.compile(r"\bengage(?:ons)?\b.*\ba (?:produire|fournir|remettre) ?,? ?dans les conditions (?:fixees|prevues|definies) (?:au|par le|dans le) (?:reglement|rc)\b")
+
+
+def _passage(exigence) -> tuple:
+    return getattr(exigence, "source_document", None), getattr(exigence, "source_page", None)
 
 
 _LE_SOUS_TRAITANT = re.compile(r"\s+(?:(?:du|des|de chaque|de la|engageant le|sur l['’])\s*(?:personne\s+engageant\s+le\s+)?sous-traitant.*)$", re.IGNORECASE)
@@ -489,6 +503,14 @@ def _nom_seul(nom: str) -> str:
     return seul if " " in seul else entier
 
 
+_ACCORD = re.compile(r"(?<=\w{3})(?:es|e|s)$")
+
+
+def _sans_accord(nom: str) -> str:
+    """« plan d'actions environnementales », « plan d'action environnementale » : le même, d'une page à l'autre."""
+    return " ".join(_ACCORD.sub("", mot) for mot in nom.split())
+
+
 _ENTRE_PARENTHESES = re.compile(r"\s*\(\s*([A-Z]{3,8})\s*\)\s*")
 
 
@@ -498,10 +520,12 @@ def _nom_et_sigle(nom: str) -> tuple[str, Optional[str]]:
     if re.fullmatch(r"[A-Z]{3,8}", nom.strip()):
         return "", nom.strip()
     if not (ecrit := _ENTRE_PARENTHESES.search(nom)):
-        return _nom_seul(nom), None
+        return _sans_accord(_nom_seul(nom)), None
     seul = _nom_seul(nom[:ecrit.start()])
     lettres = iter(ecrit[1].lower())
-    return (seul, ecrit[1]) if seul and all(mot[0] in lettres for mot in seul.split()) else (_nom_seul(nom), None)
+    if not seul or not all(mot[0] in lettres for mot in seul.split()):
+        return _sans_accord(_nom_seul(nom)), None
+    return _sans_accord(seul), ecrit[1]
 
 
 def _reunir_les_sigles(plan: ChecklistPlan) -> None:
@@ -509,12 +533,29 @@ def _reunir_les_sigles(plan: ChecklistPlan) -> None:
     vues: dict[tuple, ChecklistLine] = {}
     propres = [(ligne, *_nom_et_sigle(ligne.label)) for ligne in plan.lines if ligne.canonical_type == "autre" and ligne.quand]
     noms = {sigle: nom for _, nom, sigle in propres if nom and sigle}
-    for ligne, nom, sigle in sorted(propres, key=lambda p: not (p[1] and p[2])):        # le nom entier d'abord : il reste
-        cle = (ligne.scope, nom or noms.get(sigle, sigle))
-        deja = vues.setdefault(cle, ligne)
+    for ligne, nom, sigle in sorted(propres, key=lambda p: (p[0].scope is not None, not (p[1] and p[2]))):    # la ligne commune, puis le nom entier : ils restent
+        nom_commun = nom or noms.get(sigle, sigle)
+        deja = vues.get((None, nom_commun)) or vues.setdefault((ligne.scope, nom_commun), ligne)
         if deja is not ligne and (sigle or nom in noms.values()):
             _absorber(deja, ligne)
             plan.lines.remove(ligne)
+
+
+_PAR_ARTICLE = re.compile(r"(?:l'|les |une |des )?attestations? (?:visee?s?|mentionnee?s?|prevue?s?) (?:a l'|aux )articles? ([\d., et-]*\d) (du (?:ccap|ccp|ccag))")
+
+
+def _reunir_les_articles(plan: ChecklistPlan) -> None:
+    """« Attestation visée à l'article 2.12.1 du CCAP », une ligne par article : une seule, qui les cite tous. Aucune ne dit ce qu'elle est."""
+    vues: dict[tuple, tuple[ChecklistLine, list[str]]] = {}
+    for ligne in list(plan.lines):
+        if ligne.canonical_type != "autre" or not ligne.quand or not (dite := _PAR_ARTICLE.fullmatch(_norm(ligne.label))):
+            continue
+        premiere, articles = vues.setdefault((ligne.scope, ligne.quand, ligne.si, dite[2]), (ligne, []))
+        articles += [a for a in re.findall(r"\d[\d.-]*", dite[1]) if a not in articles]
+        if premiere is not ligne:
+            _absorber(premiere, ligne)
+            plan.lines.remove(ligne)
+            premiere.label = f"Attestations visées aux articles {', '.join(articles[:-1])} et {articles[-1]} {dite[2][:3]}{dite[2][3:].upper()}"
 
 
 _ASSURANCES = re.compile(r"(?:les |l['’]|une |des )?(?:attestations?|polices?|certificats?|justificatifs?)(?: d['’]| de l['’]| des )assurances?(?: en cours de validite| a jour| professionnelles?)*")

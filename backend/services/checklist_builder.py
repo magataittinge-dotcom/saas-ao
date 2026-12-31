@@ -23,6 +23,7 @@ dossier ouvert (``lignes_du_dossier``).
 Rejouable à volonté : POST /checklist/regenerate, fin d'analyse, ou quand le dossier change (``suivre_le_dossier``).
 """
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Optional
 
@@ -49,7 +50,7 @@ from services.checklist_typology import AJOUTEES, PIECES, ChecklistLine, plan_ch
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur
 from services.exigences_du_lot import du_lot
-from services.formulaires_acheteur import avec_les_formulaires, donne_sa_declaration
+from services.formulaires_acheteur import avec_les_formulaires, donne_sa_declaration, pages_en_annexe
 from services.journaux import motif
 from services.lots_cites import en_tete
 from services.notes_remises import EXTRAIT
@@ -436,6 +437,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
     lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
+    lignes = _avec_les_annexes_du_reglement(db, project_id, lignes)
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
                                           lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"],
@@ -521,8 +523,38 @@ def attestation_en_annexe(db: Session, project_id: str) -> Optional[ProjectDocum
     return next((p for p in recentes_d_abord(reglements) if attestation_de_visite(p.extracted_text or "")), None)
 
 
+def _reglements(db: Session, project_id: str) -> list:
+    """Le règlement et ce qui le complète, en PDF : le plus récent d'abord. C'est là que l'acheteur met ses formulaires en annexe."""
+    pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).all()
+    return [p for p in recentes_d_abord(pieces) if (p.file_name or "").lower().endswith(".pdf") and p.extracted_text]
+
+
+def _sans_modele(ligne) -> bool:
+    """Une pièce propre à ce marché, dont l'acheteur n'a donné aucun fichier à remplir."""
+    return ligne.group == "fournir" and ligne.canonical_type == "autre" and not ligne.trame_id
+
+
+def _avec_les_annexes_du_reglement(db: Session, project_id: str, lignes: list) -> list:
+    """« Cadre de réponse en annexe du RC à compléter » : la pièce se remplit, au lieu de se chercher au coffre-fort."""
+    if not any(map(_sans_modele, lignes)):
+        return lignes
+    textes = [p.extracted_text for p in _reglements(db, project_id)]
+    return [replace(l, group="completer") if _sans_modele(l) and any(pages_en_annexe(l.label, t) for t in textes) else l for l in lignes]
+
+
+def formulaire_en_annexe(db: Session, project_id: str, nom: str) -> Optional[tuple[ProjectDocument, range]]:
+    """La pièce de l'acheteur dont une annexe est ce formulaire, et ses pages."""
+    return next(((p, pages) for p in _reglements(db, project_id) if (pages := pages_en_annexe(nom, p.extracted_text))), None)
+
+
 def dire_l_annexe(db: Session, project_id: str, lignes: list) -> list:
-    """Les lignes à rendre à l'écran, où celle de l'attestation que l'acheteur ne donne pas à part nomme la pièce qui la porte."""
+    """Les lignes à rendre à l'écran, où celles des formulaires que l'acheteur ne donne pas à part nomment la pièce qui les porte."""
+    propres = [l for l in lignes if (l.document_group, l.document_type_required) == ("completer", "autre") and not l.template_project_doc_id]
+    if propres:
+        reglements = _reglements(db, project_id)
+        for ligne in propres:
+            porteuse = next((p for p in reglements if pages_en_annexe(ligne.details or "", p.extracted_text)), None)
+            ligne.modele_annexe = porteuse and porteuse.file_name
     sans_trame = [l for l in lignes if l.document_type_required == TRAMES[VISITE] and not l.template_project_doc_id]
     if sans_trame and (piece := attestation_en_annexe(db, project_id)):
         for ligne in sans_trame:
