@@ -612,6 +612,9 @@ def test_la_reponse_de_l_acheteur_dit_ce_que_vaut_la_visite_pour_chaque_lot():
     assert _visite_dite(REPONSE, "lot6") == ("facultative", ["compte"], "Réponse 1.pdf")
     assert _visite_dite(REPONSE) == ("facultative", ["conseillee", "compte"], "Réponse 1.pdf")                    # tout le dossier : le plus exigeant
     assert _visite_dite("La visite est facultative pour le lot 2, sans incidence sur la note.", "lot2") == ("facultative", [], "Réponse 1.pdf")
+    deux = ("La visite est facultative pour le lot 3, sans incidence sur la note.\n"
+            "La visite est facultative mais sera prise en compte dans l'analyse des offres pour les autres lots.")
+    assert [_visite_dite(deux, lot)[1] for lot in ("lot3", "lot6")] == [[], ["compte"]]                              # « les autres » ne le comprennent pas
     assert _visite_dite("La visite reste obligatoire pour tous les lots.", "lot2", infos={}) == ("obligatoire", [], "Réponse 1.pdf")
 
 

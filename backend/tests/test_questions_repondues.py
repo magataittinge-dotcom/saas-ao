@@ -40,6 +40,14 @@ def test_dans_le_doute_rien(sans_rapport):
     assert qr.deja_repondues([VISITE], [("Réponse 1.pdf", sans_rapport)]) == {}
 
 
+def test_un_sujet_a_peine_effleure_n_est_pas_dit_repondu():
+    longue = ("La visite obligatoire donne-t-elle lieu à un certificat signé du représentant de la mairie, daté, tamponné, avec les horaires, les "
+              "réserves relevées et une inscription préalable ?")
+    assert qr.deja_repondues([longue], [("Réponse 1.pdf", REPONSE)]) == {}
+    vague = "Les documents techniques du candidat doivent-ils être joints à son offre ?"
+    assert qr.deja_repondues([vague], [("Réponse 1.pdf", "Un candidat peut-il rédiger ses documents techniques et son offre en anglais ?")]) == {}
+
+
 def test_la_reponse_la_plus_recente_l_emporte():
     assert qr.deja_repondues([VISITE], [("Réponse 5.docx", REPONSE), ("Réponse 1.pdf", REPONSE)])[VISITE][:2] == ("Réponse 5.docx", None)
 

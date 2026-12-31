@@ -65,7 +65,7 @@ def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool 
     ecrits, demandes = ecrits | ca | _le_marche(document.element.body, marche), demandes | demande
     a_renseigner = [champ for cle, champ, sert in _CHAMPS if not identite.get(cle) and demandes & sert
                     and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
-    sans_lot = acte and bool(marche.get("lot")) and not ecrits & {"lot", "nom_du_lot"} and not _dit_un_lot(document, marche.get("nom_du_lot", ""))
+    sans_lot = acte and bool(marche.get("lot")) and not _dit_un_lot(document, marche.get("nom_du_lot", ""))
     return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner, _nom_entier(marche) if sans_lot else None)
 
 
