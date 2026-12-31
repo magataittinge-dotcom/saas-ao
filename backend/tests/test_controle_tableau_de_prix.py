@@ -803,3 +803,34 @@ def test_un_total_compte_plusieurs_fois(controle):
 def test_un_tableau_apres_une_page_de_garde_dans_la_meme_feuille(controle):
     rapport = controle([["COMMUNE DE TEST"], *[[] for _ in range(60)], *FACADE])
     assert (rapport["warnings"], rapport["total_ht"]) == ([], 20770)
+
+
+# ─── Un tableau dont les totaux s'écrivent sous l'unité et le prix unitaire ────
+
+def _sous_le_prix_unitaire(total_option):
+    """La mise en page d'un vrai tableau : la désignation sur deux colonnes, une consigne juste sous l'en-tête, le total général sous « P.U. »."""
+    return [["Désignation des ouvrages", None, "U", "Qté", "P.U € H.T", "Montant € H.T"],
+            [None, "Nota : les prescriptions décrites au C.C.T.P. sont comprises dans les prix unitaires du présent bordereau ; les quantités sont à vérifier par l'entreprise."],
+            ["2.1", "Dépose"], [None, "Dépose des équipements", "ens", 1, 1000, 1000], [None, "TOTAL 2.1", None, None, None, 1000],
+            ["2.2", "Luminaires"], [None, "Luminaire encastré", "U", 10, 40, 400], [None, "TOTAL 2.2", None, None, None, 400],
+            ["2.1", "Dépose", None, None, 1000], ["2.2", "Luminaires", None, None, 400],
+            [None, None, "MONTANT TOTAL H.T............", None, 1400], [None, None, "T.V.A 20 %.........", None, 280],
+            [None, None, " MONTANT TOTAL TTC.........", None, 1680],
+            ["4.1", "Option n°1 : Luminaires 600x600"], [None, "Luminaire 600x600", "U", 10, 55, 550], [None, "TOTAL 4.1", None, None, None, 550],
+            [None, None, "MONTANT TOTAL H.T............", None, total_option], [None, None, "T.V.A 20 %.........", None, total_option * 0.2]]
+
+
+def test_un_total_ecrit_sous_le_prix_unitaire_son_libelle_sous_l_unite(controle):
+    """La consigne sous l'en-tête passait pour une colonne « prix unitaire », et le total général n'était pas lu : l'acte d'engagement ne se comparait à rien."""
+    rapport = controle(_sous_le_prix_unitaire(550))
+    assert (rapport["warnings"], rapport["total_ht"], rapport["nb_lignes"]) == ([], 1400, 3)
+    assert rapport["notes"] == ["Le total lu est celui de la base, sans les options ni les prestations supplémentaires"]
+    sans_prix = _sous_le_prix_unitaire(550)
+    sans_prix[14][4:] = [None, None]
+    assert "1 ligne sans prix : ligne 15 (Luminaire 600x600)" in controle(sans_prix)["warnings"]
+
+
+def test_le_total_d_une_option_se_compare_aux_seules_options(controle):
+    """La formule de l'acheteur y ajoutait le prix unitaire : la somme donnée en face est celle de l'option, sans rien de la base."""
+    assert [w.replace("\u00a0", " ") for w in controle(_sous_le_prix_unitaire(605))["warnings"]] == [
+        "Ligne 17 : le total affiché (605,00 €) n'est pas la somme de ses lignes (550,00 €)"]
