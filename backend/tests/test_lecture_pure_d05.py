@@ -196,3 +196,29 @@ def test_le_cache_des_champs_lus_suit_les_pieces_du_dossier(client, db_session, 
         {k: v.get("value") for k, v in sans_cache.items()}
     lire()
     assert len(appels) == 5                                            # et le cache resert ensuite
+
+
+def test_le_cahier_d_un_autre_lot_n_impose_rien_a_celui_ci(client, db_session, test_org):
+    """Vu sur un vrai marché de 18 lots : le règlement dit la visite facultative, le cahier de l'électricité « obligatoire ». Le lot des
+    façades l'affichait obligatoire, et passée."""
+    from routers import analysis
+    pid, lots = "p-deux-lots", [{"id": "lot5", "nom": "Lot 5 — Façades"}, {"id": "lot16", "nom": "Lot 16 — Électricité"}]
+    db_session.add(Project(id=pid, organization_id=test_org.id, name="AO", selected_lot="lot5", lots_detectes=lots))
+    for nom, type_, tags, texte in [
+        ("rc.pdf", "rc", ["all"], "5.4 Visites sur site\nIl sera organisé une visite facultative à la date suivante : mercredi 16 décembre 2026 à 9h00."),
+        ("CCTP_16.pdf", "cctp", ["16"], "1.4 Connaissance des lieux\nLa visite du site est obligatoire avant la remise des offres."),
+    ]:
+        db_session.add(ProjectDocument(id=nom, project_id=pid, type=type_, file_name=nom, file_url=f"/uploads/{nom}", related_lots=tags, extracted_text=texte))
+    db_session.commit()
+
+    def statuts():
+        db_session.expire_all()
+        projet = db_session.get(Project, pid)
+        return {cle: champs["visite_site"]["value"]["statut"] for cle, champs in (projet.critical_fields or {}).items()}, (projet.infos_marche or {}).get("visite_site")
+    exigences, infos = [{"exigence": "Remettre l'offre"}], {"visite_site": {"obligatoire": False, "details": "Visite facultative", "date": "2026-12-16"}}
+    analysis._ranger_commun(db_session, pid, test_org.id, exigences, [], infos, None)
+    assert client.get(f"/api/projects/{pid}/critical-fields").json()["fields"]["visite_site"]["value"]["statut"] == "facultative"      # rien de rangé encore
+    analysis._finalize_analysis(db_session, pid, test_org.id, exigences, 2, 2, lot_specs=[{"lot_id": "lot5"}, {"lot_id": "lot16"}])
+    assert statuts() == ({"lot5": "facultative", "lot16": "obligatoire"}, infos["visite_site"])
+    analysis._ranger_commun(db_session, pid, test_org.id, exigences, [], infos, None)                     # le commun relu : chaque lot garde les siens
+    assert statuts()[0] == {"lot5": "facultative", "lot16": "obligatoire"}

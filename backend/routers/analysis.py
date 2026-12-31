@@ -35,7 +35,7 @@ from services.ai.dtu_autorises import lot_cible
 from services.document_tagger import (
     concerne_tous_les_lots, est_commune, get_documents_for_lot, _normalize_lot_num,
 )
-from services.critical_fields import cle_lot
+from services.critical_fields import CLE_DOSSIER, cle_lot
 from services.ouvrages_du_lot import texte_ouvrages_du_lot
 from services.echeance import du_dossier, echeance_de, en_clair, meme_remise, suivre_la_remise
 from services import activite_ao, additifs, ancres_projet, borne_analyse, pipeline_tracker, quota
@@ -959,11 +959,28 @@ def _persist_scope(db: Session, project_id: str, requirements: list,
     return ecrites
 
 
-def _champs_critiques(db: Session, project_id: str, infos: dict | None, criteres: list | None, docs: list) -> dict:
-    """C5 : champs critiques structurés, les mêmes pour chaque lot. D-05 : la page de chaque source est cherchée ICI (travail
-    détaché), plus par le GET (qui ne range plus rien)."""
+def _pieces_du_perimetre(project: Project, docs: list, cle: str | None) -> list:
+    """Les pièces où se lisent les faits de ce lot (une clé de `critical_fields`) : les siennes et les communes. Le cahier d'un autre lot
+    ne lui impose ni visite ni délai."""
+    return get_documents_for_lot(docs, None if cle == CLE_DOSSIER else cle, [l.get("id") for l in project.lots_detectes or [] if l.get("id")], avec_info=True)
+
+
+def _champs_par_lot(db: Session, project: Project, infos: dict | None, criteres: list | None, docs: list, cles: Collection[str]) -> dict[str, dict]:
+    """C5 : champs critiques structurés de chaque lot. Deux lots qui ont les mêmes faits partagent la recherche des pages."""
     from services.critical_fields import build_critical_fields
-    fields = build_critical_fields(infos, criteres, docs)
+    rendus, vus = {}, []
+    for cle in cles:
+        fields = build_critical_fields(infos, criteres, _pieces_du_perimetre(project, docs, cle))
+        avec_pages = next((pages for sans, pages in vus if sans == fields), None)
+        if avec_pages is None:
+            avec_pages = _avec_leurs_pages(db, project.id, fields)
+            vus.append((fields, avec_pages))
+        rendus[cle] = avec_pages
+    return rendus
+
+
+def _avec_leurs_pages(db: Session, project_id: str, fields: dict) -> dict:
+    """D-05 : la page de chaque source est cherchée ICI (travail détaché), plus par le GET (qui ne range plus rien)."""
     try:
         from services.critical_fields_pages import resoudre_pages
         return resoudre_pages(db, project_id, fields) or fields
@@ -983,11 +1000,11 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
     from services.lieu_chantier import controler_infos_marche
     project = db.query(Project).filter(Project.id == project_id).one()
     docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
-    infos = accorder_visite(controler_infos_marche(infos, docs, project.maitre_ouvrage) or {}, docs)
+    infos = accorder_visite(controler_infos_marche(infos, docs, project.maitre_ouvrage) or {}, [d for d in docs if est_commune(d.related_lots)])
     jusque_la, remise = du_dossier(project), echeance_de(project)
     analyses = list(project.critical_fields or {})
     if analyses:
-        project.critical_fields = dict.fromkeys(analyses, _champs_critiques(db, project_id, infos, criteres, docs))
+        project.critical_fields = _champs_par_lot(db, project, infos, criteres, docs, analyses)
     project.criteres_jugement = criteres or None
     nom = nom_apres_lecture(project.name, project.infos_marche, infos)
     if nom:
@@ -1032,13 +1049,13 @@ def _finalize_analysis(
     # ── C5 : champs critiques structurés, persistés PAR LOT ──────────────────
     # (une relance d'analyse sur un autre lot n'écrase pas ceux-ci)
     all_docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
-    fields = _champs_critiques(db, project_id, project.infos_marche, project.criteres_jugement, all_docs)
     # Seuls les lots livrés sont rangés : un lot en échec (unité rendue) n'est pas « Analysé » (`lots_analyses`).
     lances = [s_["lot_id"] for s_ in (lot_specs or [])]
     lots_ranges = [lot for lot in lances if lots_livres is None or lot in lots_livres]
     # Une seule clé pour le dossier entier (« _all ») : la spec d'un dossier sans lot s'appelle « all » (REVUE-2 P2-3).
     cles = [cle_lot(lot) for lot in (lots_ranges if lot_specs else [project.selected_lot])]
-    project.critical_fields = {**(project.critical_fields or {}), **dict.fromkeys(cles, fields)}
+    project.critical_fields = {**(project.critical_fields or {}),
+                               **_champs_par_lot(db, project, project.infos_marche, project.criteres_jugement, all_docs, cles)}
     if lecture:
         project.lectures = {**(project.lectures or {}), **{cle: lecture.pieces[cle] for cle in cles}}
 
@@ -1219,7 +1236,7 @@ def _champs_du_dossier(db: Session, project: Project, avec_pages: bool) -> dict:
     champs = ranges
     if champs is None:
         from services.critical_fields import build_critical_fields
-        docs = pieces_recues(db, project.id).all()
+        docs = _pieces_du_perimetre(project, pieces_recues(db, project.id).all(), lot_key)
         champs = build_critical_fields(project.infos_marche, project.criteres_jugement, docs)
     if avec_pages:
         from services.critical_fields_pages import resoudre_pages
