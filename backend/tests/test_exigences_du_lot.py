@@ -63,6 +63,20 @@ def test_un_critere_reserve_a_un_autre_lot_ne_note_pas_celui_ci():
     assert criteres_du_lot(GRILLE, None, NEUF) == GRILLE and criteres_du_lot(None, "lot1", NEUF) is None       # dossier entier : tout
 
 
+@pytest.mark.parametrize("nom, lots, dit", [
+    ("Prix (lots 1, 3 et 5)", "135", "Prix"), ("Valeur technique – lot 4", "4", "Valeur technique"), ("Délai [Lots 1 à 3]", "123", "Délai"),
+    ("Environnement (tous les lots sauf le lot 2)", "1345", "Environnement"), ("Prix : lots 2 et 4", "24", "Prix"), ("Prix (pour le lot 5)", "5", "Prix"),
+    ("Moyens du lot", "12345", "Moyens du lot"), ("Coordination (interfaces entre lots)", "12345", "Coordination (interfaces entre lots)"),
+    ("Prix des prestations du lot 3", "12345", "Prix des prestations du lot 3"),
+])
+def test_une_grille_par_groupe_de_lots_ne_garde_que_celle_du_lot(nom, lots, dit):
+    """Vu sur un vrai marché de 18 lots : huit grilles, une par groupe, et l'écran en montrait vingt-quatre critères."""
+    lus = {l["id"][3:]: criteres_du_lot([{"nom": nom, "poids": 60, "sous_criteres": []}], l["id"], NEUF) for l in NEUF}
+    assert {n for n, c in lus.items() if c} == set(lots)
+    assert {c[0]["nom"] for c in lus.values() if c} == {dit}
+    assert criteres_du_lot([{"nom": nom}], None, NEUF) == [{"nom": nom}]
+
+
 def test_les_ecrans_et_la_relecture_lisent_les_criteres_du_lot_ouvert(client, db_session, test_org):
     db_session.add(Project(id="p-crit", organization_id=test_org.id, name="AO", lots_detectes=NEUF, selected_lot="lot5", selected_lot_name=NEUF[4]["nom"],
                            criteres_jugement=GRILLE, critical_fields={"lot5": {"criteres": {"value": GRILLE, "source": None}}}, current_step=6))

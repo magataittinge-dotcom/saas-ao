@@ -29,16 +29,30 @@ def part_du_lot(valeur: str, lot: Optional[str], lots_detectes: Optional[Iterabl
     return siennes[0].split(":", 1)[1].strip() if len(siennes) == 1 and en_tete(siennes[0]) and ":" in siennes[0] else " ; ".join(siennes)
 
 
-def criteres_du_lot(criteres: Optional[list], lot: Optional[str], lots_detectes: Optional[Iterable]) -> Optional[list]:
-    """Les critères de notation sans ceux d'un autre lot : « Lot 1 uniquement : DPGF, 5 % » ne note pas le lot 8."""
-    vaut = du_lot(lot, lots_detectes)
+# « Prix (lots 3, 5 et 7) », « Valeur technique – lot 4 » : une grille par groupe de lots, dite après le nom du critère.
+_POUR_CES_LOTS = re.compile(r"\s*(?:\(|\[|[–—-](?=\s)|:)\s*(?P<lots>(?:pour |tous )?(?:les? )?(?:lots?\b|(?:sauf|hors) )[^()\[\]]*)[)\]]?\s*$", re.IGNORECASE)
 
-    def garde(c) -> bool:
-        return not isinstance(c, dict) or not isinstance(c.get("nom"), str) or vaut(c["nom"])
+
+def criteres_du_lot(criteres: Optional[list], lot: Optional[str], lots_detectes: Optional[Iterable]) -> Optional[list]:
+    """Les critères de notation sans ceux d'un autre lot : « Lot 1 uniquement : DPGF, 5 % » ne note pas le lot 8, « Prix (lots 3, 5 et 7) » non
+    plus ; pour le lot 5, c'est « Prix »."""
     if not isinstance(criteres, list):
         return criteres
-    return [{**c, "sous_criteres": [s for s in c["sous_criteres"] if garde(s)]} if isinstance(c, dict) and isinstance(c.get("sous_criteres"), list)
-            else c for c in criteres if garde(c)]
+    vaut = du_lot(lot, lots_detectes)
+
+    def du_sien(notes: list) -> list:
+        gardees = []
+        for c in notes:
+            nom = c.get("nom") if isinstance(c, dict) else None
+            apres = _POUR_CES_LOTS.search(nom) if lot and lot != "all" and isinstance(nom, str) else None
+            visee = apres and nom[:apres.start()].strip() and f"{apres['lots'].strip()} : {nom[:apres.start()]}"
+            if isinstance(nom, str) and not vaut(visee or nom):
+                continue
+            if visee and en_tete(visee):
+                c = {**c, "nom": nom[:apres.start()].strip()}
+            gardees.append({**c, "sous_criteres": du_sien(c["sous_criteres"])} if isinstance(c, dict) and isinstance(c.get("sous_criteres"), list) else c)
+        return gardees
+    return du_sien(criteres)
 
 
 def criteres_du_projet(project) -> Optional[list]:

@@ -50,7 +50,7 @@ NOMS = {
         Avis_dattribution_marche_tx.pdf|Avis d'attribution.pdf|Annonce légale marché école.pdf|Avis appel public marché à prix global.pdf""",
     "dc4_template": """DC4 sous-traitance.doc|D.C.4.pdf|Annexe AE - sous-traitance.docx|vrd_05_-_annexe_AE_-_sous-traitance.pdf|DC4.xlsx
         12. Annexe AE DC4 Ecole.docx|Annexe 1 à l'AE - Demande d'acceptation d'un sous-traitant.pdf|Déclaration de sous-traitance.pdf|Acte spécial.doc""",
-    "information": """Liste des pièces du DCE.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
+    "information": """Liste des pièces du DCE.pdf|DENT_TABLEAU DE DIFFUSION-Ind2.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
         00 - Bordereau des pièces - RC CCAP CCTP.pdf|Sommaire DCE.pdf|Charte BIM.pdf|2026-01-13-Charte Graphique DWG.pdf|Convention BIM.pdf
         Cahier des charges BIM.pdf|Note explicative DC1.pdf|Notice d'utilisation DC2.pdf|762 - DOE.pdf|CCTP lot 2 - DOE (3).pdf""",
     # Rien de sûr : l'écran le demande au client

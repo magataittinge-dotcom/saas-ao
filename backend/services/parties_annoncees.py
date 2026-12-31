@@ -606,24 +606,31 @@ def _titres_en_capitales(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     return sortie
 
 
-_AVEC_SES_POINTS = re.compile(r"\(\s*(?:notee?\s+)?(?:sur\s+)?(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|pts?\b\.?|points?\b)[^()]{0,20}\)[\s:.;]*$")
+_POINTS = r"(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|pts?\b\.?|points?\b)"
+_AVEC_SES_POINTS = re.compile(rf"(?:\(\s*(?:notee?\s+)?(?:sur\s+)?{_POINTS}[^()]{{0,20}}\)|[\s\xa0][–—:-]\s*{_POINTS})"
+                              r"[\s:.;]*(?:\([^()]*\bpages?\b[^()]*\)[\s:.;]*)?$")            # « – 5 points : (3 pages maximum hors CV) »
 
 
 def _titres_avec_leurs_points(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
-    """Un cadre sans numéro dont les titres sont les sous-critères, chacun avec ses points : « Calendrier prévisionnel (20 points) ».
-    Ce que l'acheteur met en puces dessous en fait les sous-rubriques."""
-    titres = [(i, float(m[1].replace(",", "."))) for i, x in enumerate(lignes)
-              if x.brut and not x.reperes and "\t" not in x.brut and len(x.brut) <= INTITULE_MAX and (m := _AVEC_SES_POINTS.search(x.plie[-60:]))]
+    """Un cadre sans numéro dont les titres sont les sous-critères, chacun avec ses points : « Calendrier prévisionnel (20 points) »,
+    « Moyens humains – 5 points : (3 pages maximum) ». Ce que l'acheteur met en puces dessous en fait les sous-rubriques ; l'intitulé du
+    groupe suivant, « VALEUR ENVIRONNEMENTALE », n'est pas la fin de celui-ci."""
+    titres = [(i, float((m[1] or m[2]).replace(",", "."))) for i, x in enumerate(lignes)
+              if x.brut and not x.reperes and "\t" not in x.brut and len(x.brut) <= INTITULE_MAX and (m := _AVEC_SES_POINTS.search(x.plie[-90:]))]
     points = [p for _, p in titres]
-    # « Valeur technique (40 points) » porte le total de ceux qui suivent : c'est l'intitulé du groupe
-    totaux = {i for n, (i, p) in enumerate(titres) if p in list(accumulate(points[n + 1:]))[1:]}
+    # « Valeur technique (40 points) » porte le total de ceux qui suivent : c'est l'intitulé du groupe, et rien ne s'y répond
+    totaux = {i for n, (i, p) in enumerate(titres[:-1]) if p in list(accumulate(points[n + 1:]))[1:]
+              and not any(x.reperes or x.brut and not re.search(r"\w", x.brut) for x in lignes[i + 1:titres[n + 1][0]])}
     sortie: list[Rubrique] = []
     for (i, _), fin in zip(titres, [i for i, _ in titres[1:]] + [len(lignes)]):
         if i in totaux:
             continue
         ligne, dessous = lignes[i], lignes[i + 1:fin]
+        while fin < len(lignes) and dessous and (not dessous[-1].brut or not dessous[-1].reperes and en_capitales(dessous[-1].brut)
+                                                 and len(dessous[-1].brut) <= INTITULE_MAX and not places_a_remplir(dessous[-1].brut)):
+            dessous = dessous[:-1]
         puces = lire_liste(t, dessous, cadre=True)
-        texte = [x for x in dessous if x.brut and (not puces or x.debut < puces[0].debut)]
+        texte = [x for x in dessous if re.search(r"\w", x.brut) and (not puces or x.debut < puces[0].debut)]       # pas ses pointillés
         sortie.append(Rubrique(0, "", ligne.brut.strip(), ligne.debut, max([ligne.fin, *(x.fin for x in texte)]), ligne.fin,
                                [x.brut.strip() for x in texte]))
         sortie += [replace(r, niveau=r.niveau + 1) for r in puces]

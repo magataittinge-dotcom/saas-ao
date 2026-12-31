@@ -55,7 +55,9 @@ def test_ce_sont_celles_du_fichier_rempli_et_converti():
     octets, libelles, memoire = _en_colonnes(TECHNIQUE)
     for partie in ("partie_a", "partie_b", "partie_c"):
         memoire[partie] = {cle: " ".join(["chantier"] * 300) for cle in memoire[partie]}
-    essais = [(page, LIBELLES, _long(30)), (page, LIBELLES, _long(700)), (cases, LIBELLES, _long(700)), (octets, libelles, memoire)]
+    points = "………… " * 900
+    a_la_main = cadre(TITRES[0], "Décrire l'équipe.", points, "", "VALEUR ENVIRONNEMENTALE", TITRES[1], points, points, "", preparer=_page_apres(3))
+    essais = [(a_la_main, LIBELLES, _long(30)), (page, LIBELLES, _long(30)), (page, LIBELLES, _long(700)), (cases, LIBELLES, _long(700)), (octets, libelles, memoire)]
 
     def reelles(essai) -> int:
         octets, libelles, contenu = essai
@@ -128,6 +130,25 @@ def test_ses_consignes_prennent_leur_place_et_ses_lignes_vides_une_seule():
     assert _place(TITRES[0], "Décrire l'équipe et son encadrement. " * 40, TITRES[1]) > seul + 0.2
     vides = [_place(TITRES[0], "Décrire l'équipe.", *[""] * n, TITRES[1]) for n in (0, 1, 2, 30)]
     assert vides[0] < vides[1] == vides[2] == vides[3]
+
+
+def test_les_pointilles_pour_ecrire_a_la_main_ne_prennent_plus_de_place():
+    def place(*dessous) -> float:
+        return _place(TITRES[0], *dessous, TITRES[1], *dessous, contenu=_long(200))
+
+    assert place("………… " * 900) == place("") and place("………… " * 900, "", "______" * 40) == place("")
+
+
+@pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+def test_une_page_pleine_ne_pousse_pas_le_saut_sur_une_feuille_blanche():
+    octets = cadre(TITRES[0], "", TITRES[1], preparer=_page_apres(1))
+
+    def blanches(mots: int) -> list[int]:
+        pdf = PdfDocument(convertir_en_pdf(cr.remplir(octets, _long(mots), libelles=LIBELLES, candidat=CANDIDAT, lot=LOT, titre="T", org_name="N")))
+        return [n for n, page in enumerate(pdf, 1) if not page.get_textpage().get_text_range().strip()]
+
+    with ThreadPoolExecutor(3) as fils:
+        assert [n for siennes in fils.map(blanches, range(138, 160, 3)) for n in siennes] == []
 
 
 def test_l_air_mis_entre_une_reponse_et_le_titre_suivant_se_compte():

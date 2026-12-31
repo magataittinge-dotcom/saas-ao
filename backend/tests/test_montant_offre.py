@@ -47,6 +47,16 @@ def test_un_acte_qui_renvoie_a_l_annexe_financiere_n_a_pas_de_place_pour_un_mont
     assert mo.lire(groupement)["demande"] is True
 
 
+@pytest.mark.parametrize("phrase", [
+    "Les prix indiqués dans l’acte d’engagement devront correspondre aux prix indiqués dans la D.P.G.F.",
+    "Ces montants sont identiques aux prix portés au bordereau.",
+    "La révision se fait par application aux prix du marché d’un coefficient Cn."])
+def test_un_acte_qui_veut_les_memes_prix_que_le_tableau_les_demande_bien(phrase):
+    """L'acheteur donne les cases du montant, puis dit que les deux pièces doivent s'accorder : ce n'est pas un renvoi à une annexe."""
+    cases = "LOT 5\tMontant H.T.\tMontant T.V.A.\nMontant tranche ferme\t………\t………\n"
+    assert mo.lire(cases + phrase)["demande"] is True
+
+
 def test_un_texte_hostile_se_lit_en_temps_lineaire():
     import time
     debut = time.perf_counter()

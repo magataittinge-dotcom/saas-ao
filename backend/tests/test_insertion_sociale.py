@@ -52,10 +52,28 @@ def test_rien_n_est_impose(texte):
 @pytest.mark.parametrize("liste, attendu", [
     ("01 - Gros œuvre 350 heures\n02 - Peinture 95 h\nLot n° 3 : 60\n", {"par_lot": {"lot1": 350, "lot2": 95, "lot3": 60}}),
     ("Lot 1 : 350 heures\n", {"par_lot": {"lot1": 350}}),
+    ("Lots et heures :\nLot 1 : 350 heures\nLot 2 : 40 h", {"par_lot": {"lot1": 350, "lot2": 40}}),
     ("- pour le lot Gros œuvre 350 heures ;\n", {}),       # un lot qui n'a pas de numéro : ses heures ne sont pas celles des autres
 ])
 def test_les_formes_de_la_liste(liste, attendu):
     assert _lu(f"Le nombre minimal d'heures d'insertion est fixé par lot :\n{liste}") == attendu
+
+
+EN_TABLEAU = ("Le titulaire s'engage à réaliser le nombre d'heures d'insertion porté à l'acte d'engagement, le cas échéant.\n\n"
+              "Cette disposition concerne les lots suivants :\nLots Volume d’Heures d'insertion\n1 Démolition - Curage 35\n2 Terrassement – Gros-œuvre 1 070\n"
+              "8 Plâtrerie – Cloisons –\nFaux-plafond 35\n17 V.R.D 35\n\nPage 13 sur 42\n3 rue du Port 67\n")
+
+
+@pytest.mark.parametrize("texte", [EN_TABLEAU, EN_TABLEAU.replace("Cette disposition concerne les lots suivants", "Les heures d'insertion sont dues pour les lots suivants")])
+def test_un_tableau_dont_seul_l_en_tete_parle_d_heures(texte):
+    lu, source = insertion_sociale.du_dossier([_piece(texte)])
+    assert lu == {"par_lot": {"lot1": 35, "lot2": 1070, "lot8": 35, "lot17": 35}} and source["excerpt"] == "Lots Volume d’Heures d'insertion"
+
+
+def test_un_en_tete_sans_rangee_lisible_laisse_lire_les_lignes_qui_nomment_leur_lot():
+    texte = ("Le titulaire s'engage à réaliser des heures d'insertion, dont le nombre minimal est fixé pour chaque lot :\nLots et heures d'insertion\n\n"
+             "Lot 01 - Gros œuvre : 350 heures\nLot 02 - Menuiseries extérieures : 120 h\n")
+    assert _lu(texte) == {"par_lot": {"lot1": 350, "lot2": 120}}
 
 
 PAR_LOT = ("Le titulaire s'engage à réaliser des heures d'insertion, dont le nombre minimal est fixé pour chaque lot comme suit :\n"

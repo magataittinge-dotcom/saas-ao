@@ -263,9 +263,12 @@ class _Rangement:
     def rubriques(self) -> None:
         """Les rubriques de l'acheteur."""
         for c in self.chapitres:
+            premiers = {dits[0].principale for r in c.sous if (dits := sujets(r["libelle"]))}
             for r in c.sous:
-                titre = titre_court(r["libelle"], self.exact)
-                if not any(self._prendre(c, (s.principale, *s.jumelles), titre, r["id"]) for s in sujets(r["libelle"])):
+                titre, dits = titre_court(r["libelle"], self.exact), sujets(r["libelle"])
+                # « Méthodologie » / « L'organisation et la méthodologie pour réaliser les prestations » : la méthodologie, sauf si une autre la traite
+                dits.sort(key=lambda s: s.principale in premiers or s.principale != c.sujets[0].principale if c.sujets else False)
+                if not any(self._prendre(c, (s.principale, *s.jumelles), titre, r["id"]) for s in dits):
                     self._ajouter(c, titre, r["id"])
         for c in self.chapitres:
             if c.sous:                      # ce que son titre demande et qu'aucune sous-rubrique ne traite : d'abord en introduction

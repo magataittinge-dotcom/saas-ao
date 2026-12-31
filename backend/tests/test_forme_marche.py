@@ -92,6 +92,36 @@ def test_un_marche_ordinaire_garde_ses_tranches():
     assert _lu("Il s'agit d'un marché ordinaire. Il comporte une tranche ferme et deux tranches optionnelles.") == {"forme": "tranches", "optionnelles": 2}
 
 
+TABLEAU = ("Les travaux comportent les tranches optionnelles sur les lots suivants :\nNuméro de la tranche\noptionnelle\nLots\nconcernés Intitulé\n"
+           "Tranche optionnelle 1 Lots 4 et 5\nReprise de la façade\nTranche optionnelle n° 2 | Lot 4, 5 et 12\nReprise complète")
+
+
+@pytest.mark.parametrize("texte, lot, attendu", [
+    (TABLEAU, "lot5", {"forme": "tranches", "optionnelles": 2}), (TABLEAU, "lot12", {"forme": "tranches", "optionnelles": 1}),
+    (TABLEAU, "lot5a", {"forme": "tranches", "optionnelles": 2}),
+    (TABLEAU, "lot6", None),                                                              # les autres lots n'en ont pas
+    (TABLEAU, None, {"forme": "tranches", "optionnelles": None}), (TABLEAU, "all", {"forme": "tranches", "optionnelles": None}),
+    ("Le marché comporte une tranche ferme et 2 tranches optionnelles.\n" + TABLEAU, "lot12", {"forme": "tranches", "optionnelles": 1}),
+    ("Une tranche optionnelle technique, déclinée en tranches optionnelles sur 3 lots (n°3, 4 et 9), a pour objectif la salle de soins.", "lot9",
+     {"forme": "tranches", "optionnelles": None}),
+    ("Une tranche optionnelle technique, déclinée en tranches optionnelles sur 3 lots (n°3, 4 et 9), a pour objectif la salle de soins.", "lot5", None),
+    (TABLEAU + "\nTranche optionnelle 3 : les abords.", "lot6", None),                     # de quel lot ? rien n'est dit
+    ("Il comporte une tranche ferme et 3 tranches optionnelles.\n" + TABLEAU + "\nTranche optionnelle 3 : les abords.", "lot6",
+     {"forme": "tranches", "optionnelles": 3}),
+    ("Tranche optionnelle 1 lots 4 et 5a : façade.", "lot4", {"forme": "tranches", "optionnelles": 1}),
+])
+def test_les_tranches_de_chaque_lot(texte, lot, attendu):
+    champ = dict(zip(("value", "source"), forme_marche.du_dossier([_piece(texte)])))
+    lu = forme_marche.du_lot(champ, lot)
+    assert lu["value"] == attendu and bool(lu["source"]) == bool(attendu)
+
+
+def test_la_redaction_ne_parle_de_tranches_qu_aux_lots_qui_en_ont():
+    pieces = [_piece(TABLEAU)]
+    assert "une tranche ferme et 2 tranches optionnelles" in forme_marche.pour_la_redaction(pieces, "lot4")
+    assert forme_marche.pour_la_redaction(pieces, "lot6") == "" and "des tranches optionnelles" in forme_marche.pour_la_redaction(pieces)
+
+
 def test_les_tranches():
     lu, source = forme_marche.du_dossier([_piece("2-4-2-Tranches\nL'opération se décompose en une tranche ferme et 3 tranches optionnelles :\n- Tranche ferme : salle 101")])
     assert lu == {"forme": "tranches", "optionnelles": 3}

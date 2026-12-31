@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Iterable, Sequence
+from copy import deepcopy
 from dataclasses import replace
 from itertools import chain, pairwise
 from typing import Any, NamedTuple
@@ -105,7 +106,7 @@ class _MiseEnPage:
         self.largeur = (cr._entier(page) - cr._entier(marges, "w:left") - cr._entier(marges, "w:right")) / _VINGTIEMES
         if self.hauteur < 200 or self.largeur < 100:            # page non dite, ou cotes absurdes : A4
             self.hauteur, self.largeur = 700.0, 482.0
-        self.propres: dict[int, Pave] = {}
+        self.propres: dict[tuple[int, bool], Pave] = {}
         # un en-tête plus haut que la marge pousse le texte ; un pied de page, de même
         for genre, cote, ecart in (("header", "w:top", "w:header"), ("footer", "w:bottom", "w:footer")):
             zone = getattr(cible.sections[-1], genre)._element
@@ -121,7 +122,8 @@ class _MiseEnPage:
         apres = {id(p.el): p for p in places if p.genre != "cellule"}
         ecrites = {*dans, *apres}
         serrees = cr._a_resserrer(lignes, reperes)
-        otees = {id(p) for p in cr._vides_de_trop(serrees, ecrites)}
+        otees = {id(p) for p in cr._vides_de_trop(lignes, serrees, ecrites)}
+        effacees = {id(p) for place in places if place.genre == "apres" for p in cr.pointilles_dessous(place.el)}
         grandissent = {id(l.el) for l in serrees}
         solidaires = {id(l.el) for l in cr._avec_leur_reponse(lignes, reperes, ecrites)}
         tournes = [t for i, l in enumerate(lignes[:debut + 1]) if (sens := cr.saut_de_page(l.el)) and (t := i + (sens == "apres")) <= debut]
@@ -138,7 +140,7 @@ class _MiseEnPage:
             if cr.saut_de_page(ligne.el) == "avant" and k != premiere:
                 document.tourner()
             if id(ligne.el) not in otees:
-                pave = self._paragraphe(ligne.el, self.largeur) if ligne.tableau is None else self._rangee(ligne, dans, otees, id(ligne.el) in grandissent)
+                pave = self._paragraphe(ligne.el, self.largeur, id(ligne.el) in effacees) if ligne.tableau is None else self._rangee(ligne, dans, otees, id(ligne.el) in grandissent)
                 if ligne.tableau is None or k and lignes[k - 1].tableau is not ligne.tableau:
                     rappel = 0.0
                 document.ajouter([replace(pave, colle=pave.colle or id(ligne.el) in solidaires, rappel=rappel)])
@@ -176,10 +178,12 @@ class _MiseEnPage:
 
     # ─── Les lignes de l'acheteur ───────────────────────────────────────
 
-    def _paragraphe(self, p, large: float) -> Pave:
-        if id(p) not in self.propres:
-            self.propres[id(p)] = self._mesurer(p, large)
-        return self.propres[id(p)]
+    def _paragraphe(self, p, large: float, sans_pointilles: bool = False) -> Pave:
+        if (cle := (id(p), sans_pointilles)) not in self.propres:
+            if sans_pointilles:
+                cr.sans_pointilles(p := deepcopy(p))
+            self.propres[cle] = self._mesurer(p, large)
+        return self.propres[cle]
 
     def _mesurer(self, p, large: float) -> Pave:
         pr = p.find(qn("w:pPr"))

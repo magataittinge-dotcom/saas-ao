@@ -76,6 +76,13 @@ _LISTE_DES_LOTS = 2500                        # caractères après « un maximum
 _TRANCHES = re.compile(r"(?:\btranche\s+ferme\b[^.;:]{0,60}?|\b(?:comport|comprend|compren|prevoi|compos|decompos)\w*\s+(?:(?:les|de|en|egalement|aussi)\s+){0,2})"
                        rf"\b{_nombre('n')}\s+tranches?\s+(?:optionnelle|conditionnelle)s?\b")
 
+# « Tranche optionnelle 1 | Lots 4 et 5 | Ravalement… » : un tableau range les tranches par lot ; « déclinée en tranches optionnelles sur
+# 7 lots (n° 3, 4 et 9) ». Un autre lot n'en a pas.
+_NUMEROS = r"(?P<lots>\d{1,2}(?!\d|[a-z])(?:\s*(?:,|;|&|\bet\b)\s*\d{1,2}(?!\d|[a-z]))*)"
+_LES_LOTS = rf"lots?\s*\(?\s*(?:n\s?[°o]?s?\s*)?{_NUMEROS}"
+_TRANCHE_DU_LOT = re.compile(rf"\btranche\s+(?:optionnelle|conditionnelle)\s+(?:n\s?[°o]?\s*)?(?P<n>\d{{1,2}})\b(?:[\s|:–—-]{{1,6}}{_LES_LOTS})?")
+_TRANCHES_SUR_DES_LOTS = re.compile(rf"\btranches?\s+(?:optionnelle|conditionnelle)s?\s+(?:sur|pour)\s+(?:les?\s+)?(?:\d{{1,2}}\s+)?{_LES_LOTS}")
+
 
 def _chiffre(m: re.Match, nom: str = "n") -> Optional[int]:
     ecrit = m[f"{nom}_ch"] or m[nom]
@@ -158,6 +165,21 @@ def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
     return None, None
 
 
+def _par_lot(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
+    """Combien de tranches optionnelles a chaque lot, quand le dossier range chacune par lot. Une seule dont il ne dit pas les lots : rien."""
+    lignes = list(_dites(t, _TRANCHE_DU_LOT))
+    rangees: dict[str, set[int]] = {}
+    for m in lignes:
+        for lot in re.findall(r"\d+", m["lots"] or ""):
+            rangees.setdefault(m["n"], set()).add(int(lot))
+    if rangees and rangees.keys() == {m["n"] for m in lignes}:
+        lots = sorted({lot for siens in rangees.values() for lot in siens})
+        return {f"lot{lot}": sum(lot in siens for siens in rangees.values()) for lot in lots}, next(m for m in lignes if m["lots"])
+    if not lignes and (m := next(_dites(t, _TRANCHES_SUR_DES_LOTS), None)):
+        return {f"lot{int(lot)}": None for lot in re.findall(r"\d+", m["lots"])}, m
+    return None, None
+
+
 def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
     """(ce que le règlement, à défaut le CCAP, dit de la forme du marché, où il le dit) ; (None, None) pour un marché ordinaire.
 
@@ -173,6 +195,10 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
             lu, ou = (None, None) if ordinaire else _accord_cadre(t)
             if lu is None and (ou := next(_dites(t, _TRANCHES), None)):
                 lu = {"forme": TRANCHES, "optionnelles": _chiffre(ou)}
+            if lu is None or lu["forme"] == TRANCHES:
+                par_lot, tableau = _par_lot(t)
+                if par_lot:
+                    lu, ou = {"forme": TRANCHES, "optionnelles": None, "par_lot": par_lot}, tableau
             if lu:
                 return lu, {"document": piece.file_name, "page": None, "excerpt": phrase_entiere(t, ou.start(), ou.end())[0]}
     return None, None
@@ -190,10 +216,10 @@ _REDACTION = {
 }
 
 
-def pour_la_redaction(pieces: Iterable) -> str:
+def pour_la_redaction(pieces: Iterable, lot: Optional[str] = None) -> str:
     """Ce que la rédaction doit savoir de la forme du marché : sans elle, un accord-cadre de quatre ans se raconte comme un seul chantier,
     avec un planning en semaines. Vide pour un marché ordinaire. Les montants n'y sont pas : le mémoire n'en parle jamais."""
-    lu = du_dossier(pieces)[0]
+    lu = du_lot({"value": du_dossier(pieces)[0]}, lot)["value"]
     if not lu:
         return ""
     if lu["forme"] == TRANCHES:
@@ -210,8 +236,14 @@ def pour_la_redaction(pieces: Iterable) -> str:
 
 
 def du_lot(champ: Optional[dict], lot: Optional[str]) -> Optional[dict]:
-    """Le même fait, avec le seul maximum du lot ouvert."""
+    """Le même fait, avec le seul maximum du lot ouvert, ou ses seules tranches : rien pour un lot qui n'en a pas."""
     valeur = (champ or {}).get("value")
+    if valeur and (par_lot := valeur.get("par_lot")):
+        reste = {k: v for k, v in valeur.items() if k != "par_lot"}
+        if not (numero := re.match(r"lot0*(\d+)", lot or "")):
+            return {**champ, "value": reste}
+        cle = f"lot{numero[1]}"                       # le lot 5a a les tranches du lot 5
+        return {**champ, "value": {**reste, "optionnelles": par_lot[cle]}} if cle in par_lot else {**champ, "value": None, "source": None}
     if not valeur or "maximums" not in valeur:
         return champ
     reste = {k: v for k, v in valeur.items() if k != "maximums"}

@@ -123,6 +123,7 @@ _SOUS_TRAITANCE = _regles(("dc4_template", r" d ?c ?4 | acte special | (?:annexe
                                            r" (?:\w+ ){0,6}sous ?traitan(?:ce|t) "))
 _LISTES = _regles(("information", r" nomenclature (?:des |du |de )?(?:pieces|documents|dce|dossier) | (?:liste|sommaire|bordereau) (?:des |du |de |d )?"
                                   r"(?:pieces|documents|plans|lots|annexes|fichiers|dce) (?!(?:a|pour|justificati\w+|exigee?s|demandee?s|requis\w*) )"
+                                  r"| (?:tableaux?|liste|bordereau) (?:de |des )?diffusion "
                                   r"| (?:chartes?|conventions?|protocoles?|cahiers? (?:des? )?charges?) (?:graphiques?|numeriques?|bim|doe|dao|cao|dwg) "))
 _PRIX = _regles(
     (TYPE_DPGF, r"(?<! postes de la )(?<! postes du )dpgf|decomposition.{0,12}prix|prix.{0,6}global|prix.{0,6}forfaitaire"),

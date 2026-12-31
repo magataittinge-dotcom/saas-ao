@@ -13,6 +13,7 @@ import { Bouton } from '@/components/ui/bouton'
 import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { usePrerempli } from '@/hooks/usePrerempli'
+import { useTotauxAVerifier } from '@/hooks/useTotauxAVerifier'
 import { enumerer } from '@/lib/depotDossier'
 import { lienChamp } from '@/lib/entreprise/champsFiche'
 import { espacesFr } from '@/lib/espacesFr'
@@ -120,6 +121,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
   const remplace = depot || item.jointe
   const officiel = !item.modele_annexe && !item.modele_acheteur && OFFICIELS_PREREMPLIS.has(item.document_type_required)
   const formulaire = trame ?? (officiel ? item.document_type_required : undefined)
+  const totaux = useTotauxAVerifier(item.project_id, prix && !depot && !ecartee ? trame : undefined)
   const { remplis, a_renseigner: aRenseigner, lu } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
   const prerempli = remplis.length > 0
   // Un DC1 ou un DC2 remis en PDF ne se préremplit pas : celui du ministère, en Word, oui.
@@ -208,6 +210,12 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
                 Télécharger le modèle officiel prérempli
               </Bouton>
             </p>
+          )}
+          {totaux.length > 0 && (
+            <div className="mt-0.5 space-y-0.5 break-words text-sm text-fg-2">
+              <p>À voir avec l’acheteur avant de chiffrer&nbsp;: une formule de son tableau est à vérifier.</p>
+              <ul className="space-y-0.5">{totaux.map((phrase) => <li key={phrase}>{espacesFr(phrase)}.</li>)}</ul>
+            </div>
           )}
           {item.tableau && !ecartee && <ControleTableau tableau={item.tableau} />}
           {item.montant_offre && !ecartee && <p className="mt-0.5 break-words text-sm text-fg-2">{phraseMontant(item.montant_offre)}</p>}

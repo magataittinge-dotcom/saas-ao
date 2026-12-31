@@ -2,8 +2,8 @@
 
 Le dossier les donne à remplir, le règlement les demande sous leur nom, et aucun type de pièce ne les reconnaît : ils restent « Autre ».
 Celui dont le nom de fichier dit la pièce d'une ligne en devient la trame : la ligne se remplit alors dans l'AO, comme un DC1, au lieu
-d'attendre une pièce du coffre-fort. S'il est un cadre que le mémoire remplit, Synorix écrit la pièce : la ligne n'attend rien. Fonction
-pure, sans base ; un doute ne rapproche rien."""
+d'attendre une pièce du coffre-fort. S'il est un cadre que le mémoire remplit, Synorix écrit la pièce : la ligne n'attend rien. Celui que
+rien ne demande et dont le titre dit « à remplir obligatoirement » a sa ligne à lui. Fonctions pures, sans base ; un doute ne rapproche rien."""
 from __future__ import annotations
 
 import re
@@ -14,6 +14,7 @@ from services.cahiers_acheteur import CADRE
 from services.checklist_typology import DE_L_ACHETEUR, ChecklistLine
 from services.document_tagger import get_documents_for_lot
 from services.notes_remises import EXTRAIT
+from services.pieces_demandees import DEPOT
 from services.sans_accents import sans_accents
 from services.titre_de_piece import PAGE
 
@@ -55,6 +56,15 @@ def _accord(ligne: str, fichier: str) -> float:
     return len(communs) / len(demandes | nommes)
 
 
+# « L'annexe matériaux du CCTP, complétée » et « …_LOT 05_ANNEXE MATERIAUX.xlsx » : ce qui suit « annexe » la nomme à lui seul.
+_L_ANNEXE = re.compile(r"\bannexes? (?:(?:n ?)?\d{1,2} )?(?:(?:des?|du|aux?|d|l|la|les) )*([a-z]{4,}(?: [a-z]{4,})?)")
+
+
+def _la_meme_annexe(ligne: str, fichier: str) -> bool:
+    demandee, donnee = _L_ANNEXE.search(re.sub(r"[^a-z0-9]+", " ", sans_accents(ligne).lower())), _L_ANNEXE.search(_nom_lu(fichier))
+    return bool(demandee and donnee and (mots := _mots(donnee[1])) and _mots(demandee[1])[:len(mots)] == mots)
+
+
 def _de_candidature(ligne: str, fichier: str) -> bool:
     """« Document unique de candidature » : aucun de ses mots ne dit une pièce à lui seul, le nom entier si."""
     return bool(DE_L_ACHETEUR.match(sans_accents(ligne).lower()) and DE_L_ACHETEUR.search(_nom_lu(fichier)))
@@ -80,7 +90,8 @@ def avec_les_formulaires(lignes: list[ChecklistLine], fichiers: list, *, lot_ouv
         if ligne.trame_id or not propre and ligne.group != "completer":
             continue
         for piece in (*communs, *get_documents_for_lot(possibles, ligne.scope or lot_ouvert, lots_du_rc)):
-            accord = 1 if _de_candidature(ligne.label, piece.file_name) else _accord(ligne.label, PurePath(piece.file_name).stem)
+            accord = 1 if _de_candidature(ligne.label, piece.file_name) or _la_meme_annexe(ligne.label, piece.file_name) \
+                else _accord(ligne.label, PurePath(piece.file_name).stem)
             if accord and (propre or piece.type != CADRE):
                 paires.append((accord, rang, piece))
     rendues, pris = list(lignes), set()
@@ -91,6 +102,39 @@ def avec_les_formulaires(lignes: list[ChecklistLine], fichiers: list, *, lot_ouv
         type_ = "autre" if rendues[rang].canonical_type == EXTRAIT else rendues[rang].canonical_type
         rendues[rang] = replace(rendues[rang], canonical_type=type_, **{"group": "synorix"} if piece.type == CADRE else {"group": "completer", "trame_id": piece.id})
     return rendues
+
+
+# ── Le formulaire dit lui-même qu'il se remplit, et rien ne le demande ───────
+
+_OBLIGATOIRE = re.compile(r"\ba (?:remplir|completer|renseigner) (?:obligatoirement|imperativement|par (?:le |l\W? ?|les |chaque )?"
+                          r"(?:soumissionnaires?|candidats?|entreprises?)\b(?! (?:retenu|titulaire|attributaire)))")
+_PLUS_TARD = re.compile(r"\bapres attribution\b|\bnotification\b|\ben cours de (?:chantier|travaux)\b|\breception\b")
+DEBUT_LU = 400                  # le titre et ce qui le suit
+
+
+def _titre_a_remplir(texte: str | None) -> tuple[str, str] | None:
+    """Le nom de ce formulaire et la ligne qui le dit : « LISTE DES PROPOSITIONS DU SOUMISSIONNAIRE (à remplir obligatoirement) ». Lu dans ses
+    trois premières lignes écrites : plus bas, c'est la consigne d'une case."""
+    for ligne in [l.strip() for l in (texte or "").splitlines() if re.search(r"\w", l)][:3]:
+        plate = sans_accents(ligne).lower()
+        if len(plate) != len(ligne) or len(ligne) > 160 or not (dit := _OBLIGATOIRE.search(plate)) or _PLUS_TARD.search(plate):
+            continue
+        titre = re.sub(r"\W+$", "", ligne[:dit.start()])
+        if len(_mots(titre)) >= 2:
+            return (titre[0] + titre[1:].lower() if titre.isupper() else titre), ligne
+    return None
+
+
+def avec_ceux_qui_se_disent(lignes: list[ChecklistLine], fichiers: list, *, lot_ouvert: str | None, lots_du_rc: list[str]) -> list[ChecklistLine]:
+    """Les lignes, et celle de chaque formulaire du lot ouvert que son propre titre dit à remplir obligatoirement, quand aucune ne l'a pris.
+    `fichiers` : des (pièce, début de son texte). Dans un dossier à plusieurs lots ouvert en entier, rien : la même annexe y est une fois par lot."""
+    if not lot_ouvert and len(lots_du_rc) > 1:
+        return lignes
+    textes, pris = {p.id: texte for p, texte in fichiers}, {l.trame_id for l in lignes}
+    dits = [(p, titre) for p in get_documents_for_lot([p for p, _ in fichiers], lot_ouvert, lots_du_rc)
+            if p.id not in pris and PurePath(p.file_name).suffix.lower() in _A_REMPLIR and (titre := _titre_a_remplir(textes[p.id]))]
+    return [*lignes, *(ChecklistLine(None, "completer", "autre", nom, "", extrait, source_document=p.file_name, trame_id=p.id, quand=DEPOT)
+                       for p, (nom, extrait) in dits)]
 
 
 # ── Le formulaire est dans une annexe du règlement ───────────────────────────

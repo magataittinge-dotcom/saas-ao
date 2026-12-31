@@ -29,6 +29,7 @@ import { nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { espacesFr } from '@/lib/espacesFr'
 import ControleFichiers from '@/components/project/ControleFichiers'
 import { estTableauDePrix } from '@/components/project/LigneARemplir'
+import { ecartsDeMontant } from '@/components/project/ControleTableau'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
 import { enregistrerFichier, seLitDansUnOnglet } from '@/lib/fichierPiece'
 import { nbPages, type LongueurMemoire } from '@/lib/longueurMemoire'
@@ -459,6 +460,8 @@ export default function StepExport({ project }: Props) {
                           <p className="break-words text-sm font-medium text-fg">{[titrePiece(item), nomLot(item.lot)].filter(Boolean).join(' · ')}</p>
                           {notePiece(item) && <p className="max-w-prose text-xs text-fg-2">{notePiece(item)}</p>}
                           {faitsPiece(item, validite) && <p className="break-words text-xs text-fg-3">{faitsPiece(item, validite)}</p>}
+                          {/* dernier écran avant le dépôt : un acte d'engagement sans son montant s'y voit encore */}
+                          {ecartsDeMontant(item).map((ecart) => <p key={ecart} className="max-w-prose break-words text-xs text-fg-2">{ecart}</p>)}
                           {phraseSourceSignature(item, signature) && <p className="text-xs text-fg-3">{phraseSourceSignature(item, signature)}</p>}
                         </li>
                       ))}

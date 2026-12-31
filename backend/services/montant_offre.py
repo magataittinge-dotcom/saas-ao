@@ -18,7 +18,9 @@ _ESTIMATIF = "dqe_template"
 _NOMBRE = re.compile(r"(?<![\d,])(\d{1,3}(?:[^\S\n]\d{3}|\.\d{3})++|\d{3,12}+)(?:[.,](\d{1,2}))?(?!\d)")
 _DEMANDE = re.compile(r"\b(?:montants?|prix)\b[^\n]{0,80}?\b(?:h\.? ?t\b|hors t(?:axes?|\.?v\.?a)\b)", re.I)
 # « Aux prix indiqués dans l'annexe financière jointe », et nulle part « ci-dessous » : ce formulaire n'a pas de place pour un montant.
-_AILLEURS = re.compile(r"\baux prix (?:indiqués |détaillés |figurant |portés |et )*(?:dans|sur|au|du) ", re.I)
+# « … devront correspondre aux prix indiqués dans la DPGF » demande, au contraire, les deux.
+_AILLEURS = re.compile(r"(?<!correspondre )(?<!correspondent )(?<!conformes )(?<!conforme )(?<!identiques )(?<!identique )(?<!égaux )(?<!application )"
+                       r"\baux prix (?:indiqués |détaillés |figurant |portés |et )*(?:dans|sur|au|du) ", re.I)
 _ICI = re.compile(r"\baux prix [^\n]{0,40}\bci[- ](?:dessous|après)\b", re.I)
 _NOMBRES_MAX = 300
 _ADDITIONNES_MAX = 24           # au-delà, une somme tomberait juste par hasard

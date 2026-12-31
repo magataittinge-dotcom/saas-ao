@@ -826,3 +826,16 @@ def test_le_reglement_qui_redit_les_chapitres_du_cadre_n_ajoute_rien():
     texte = "Le mémoire technique comprendra :\n" + "".join(f"- {r} ;\n" for r in redites) + "Article 7. Jugement"
     assert _six(texte) == (_six()[0], []), "chaque chapitre porte déjà cette demande"
     assert _six(texte.replace("Matériaux et matériels", "Garantie des matériaux"))[1] == ["Garantie des matériaux"], "ce que le titre du chapitre ne dit pas reste demandé"
+
+
+def test_la_methodologie_va_a_la_sous_rubrique_qui_la_demande():
+    """« L'organisation et la méthodologie… » sous « Méthodologie et organisation du chantier » : le texte de fond est là, pas en introduction."""
+    def cles(*puces):
+        texte = "Méthodologie et organisation du chantier – 15 points :\n" + "".join(f"- {p}\n" for p in puces) + "Moyens humains – 5 points :\n"
+        plan = pc.proposer([], _listes(texte + "Gestion des déchets – 5 points :\n", cadre=True))
+        return [(p["titre"], p["cle"]) for p in plan if not p["retiree"] and p["chapitre"]["titre"].startswith("Méthodologie")]
+
+    organisation = "L'organisation et la méthodologie mises en œuvre afin de réaliser les prestations attendues au CCTP"
+    assert (organisation, "partie_c.methodologie") in cles(organisation, "Gestion des interfaces")
+    deux = dict(cles(organisation, "Méthodologie d'exécution"))
+    assert deux["Méthodologie d'exécution"] == "partie_c.methodologie" and deux[organisation] == "partie_b.demarrage"

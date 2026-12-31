@@ -51,6 +51,12 @@ test('le contrôle dit des faits : lignes, total lu, ce qui reste à remplir, ce
     + "1 ligne sans prix\u00a0: ligne 7 (Constat d'huissier)|Onglet sans aucun prix, non compté\u00a0: «\u00a0Lot 01\u00a0»|")
 })
 
+test('plusieurs remarques sur le même onglet : son nom est écrit une fois', () => {
+  const warnings = ['Onglet « Récap » : 2 cellules en erreur de calcul', 'Onglet « Lot 3 » : 3 lignes sans prix', "Onglet « Lot 3 » : le total de la ligne 36 n'additionne pas « Stores » (ligne 27)"]
+  assert.match(faits({ ...JUSTE, valid: false, warnings }) ?? '',
+    /\|Onglet «\sRécap\s»\s: \|?2 cellules en erreur de calcul\|Onglet «\sLot 3\s»\s: \|3 lignes sans prix\|le total de la ligne 36 n'additionne pas «\sStores\s» \(ligne 27\)\|$/)
+})
+
 test('« vérifié » seulement quand des lignes ont été lues : un PDF est déposé, sa forme n’est pas vérifiée', () => {
   assert.match(pieces(deposee(JUSTE)), />Rempli et vérifié</)
   for (const tableau of [PDF, null]) {

@@ -68,6 +68,11 @@ class FormulairePrerempli(BaseModel):
     a_renseigner: list[str] = []        # les champs de « Mon entreprise » à remplir pour en écrire davantage
 
 
+class TotauxAVerifier(BaseModel):
+    """Les lignes que le total du tableau vierge de l'acheteur oublie, ou compte deux fois (`services/additions_des_prix.py`)."""
+    phrases: list[str] = []
+
+
 class MontantOffre(BaseModel):
     """Le total des tableaux de prix déposés, et s'il est écrit dans l'acte d'engagement (`services/montant_offre.py`)."""
     total_ht: float
