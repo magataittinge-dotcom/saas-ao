@@ -89,6 +89,7 @@ interface ExportDetail {
   naming_convention: string | null
   /** Le nombre de caractères que le règlement accorde au nom d'un fichier. */
   naming_longueur?: number | null
+  naming_lot?: boolean
   sans_word?: string | null
 }
 
@@ -531,7 +532,8 @@ export default function StepExport({ project }: Props) {
           titre="Contenu du dossier"
           description={detail.naming_convention
             ? <>Pièces nommées selon le <Sigle code="RC" />&nbsp;: {detail.naming_convention.replace('{lot}', 'Lot').replace('{entreprise}', 'Entreprise').replace('{piece}', 'Pièce')}</>
-            : detail.naming_longueur ? `Noms de ${detail.naming_longueur} caractères au plus, comme le règlement le demande.` : undefined}
+            : [detail.naming_lot && 'Le numéro du lot est dans chaque nom, comme le règlement le demande.',
+               detail.naming_longueur && `Noms de ${detail.naming_longueur} caractères au plus, comme le règlement le demande.`].filter(Boolean).join(' ') || undefined}
         >
           {detail.sans_word && <p className="mb-3 text-sm text-fg-2">Word n’est pas dans les formats admis&nbsp;: vos pièces Word partent en PDF. Règlement&nbsp;: «&nbsp;{espacesFr(detail.sans_word)}&nbsp;»</p>}
           {/* B9 — les fichiers à relire avant le dépôt (jamais bloquant ; rien à relire : rien à l'écran) */}

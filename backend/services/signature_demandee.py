@@ -25,7 +25,7 @@ _LES_CANDIDATS = re.compile(r"\b(?:ayant )?vocation a (?:etre |devenir )?(?:les?
 # Sans case à cocher (le mémoire se rédige ici, un tableau de prix se dépose en Excel) : la demande se lit seulement pour la pièce que
 # l'extrait nomme en premier, « L'acte d'engagement signé, la DPGF » ne fait pas signer la DPGF.
 _NOMS = {"memoire_technique": r"memoire|note", "pouvoir": r"pouvoir|delegation|habilitation", "dpgf_template": r"c?dpgf|decomposition",
-         "bpu_template": r"bpu|bordereau", "dqe_template": r"dqe|detail"}
+         "bpu_template": r"bpu|bordereau", "dqe_template": r"dqe|detail", "planning": r"planning|calendrier|programme"}
 _PREMIERE_PIECE = re.compile(r"[^,;.]*(?:,(?! (?:l[ae]s? |l'|une? |des ))[^,;.]*)*")
 
 
@@ -110,3 +110,11 @@ def a_rendre_signee(type_: str, extrait: Optional[str]) -> bool:
         return False
     premiere = _PREMIERE_PIECE.match(norme)[0]
     return norme.endswith("signature : oui)") or bool(re.search(rf"\b(?:{_NOMS[type_]})\b", premiere)) and extrait_exige_signature(premiere)
+
+
+_DIT_SIGNE = re.compile(r"(?:[\s,(]+(?:et|d[uû]ment|dat[ée]e?s?|paraph[ée]e?s?|cachet[ée]e?s?|tamponn[ée]e?s?))*[\s,(]+sign[ée]e?s?\b(?:\s+par\b.*)?\)?", re.I | re.S)
+
+
+def sans_dire_signe(nom: Optional[str]) -> str:
+    """« Planning prévisionnel d'exécution signé » : un fichier que Synorix écrit ne s'annonce pas signé, personne ne l'a encore signé."""
+    return _DIT_SIGNE.sub("", nom or "").strip() or (nom or "")

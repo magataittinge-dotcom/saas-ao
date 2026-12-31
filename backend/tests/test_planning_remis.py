@@ -19,6 +19,7 @@ from services.checklist_typology import classer
 from services.marque_ia import VALEUR
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 from services.planning_remis import du_memoire, en_word, nomme_un_planning, phases_ecrites
+from services.signature_demandee import sans_dire_signe
 from tests.test_pieces_ajoutees import _ajouter, _deposer
 from tests.test_pieces_par_lot import AO, _liste, _refaire, _zip, ao  # noqa: F401
 
@@ -204,6 +205,36 @@ def test_le_planning_demande_a_part_part_dans_son_fichier(client, ao, test_org, 
     assert not any("lanning" in a for a in avertis) and _controle(client) == []
     [planning] = [w for w in pdf if Word(io.BytesIO(w)).paragraphs[0].text == "Planning détaillé"]
     assert _texte(Word(io.BytesIO(planning)).paragraphs[1]) == "AO, Lot 01 : Gros œuvre"
+
+
+def test_un_planning_demande_signe_ne_s_annonce_pas_signe(client, ao, test_org, pdf):  # noqa: F811
+    """« 05_Planning_previsionnel_d_execution_signe.pdf » : personne ne l'avait signé, et aucun écran ne le disait."""
+    a_signer = lambda: [l for l in client.get(f"/api/projects/{AO}/export/controle-fichiers").json()["lignes"] if l["type"] == "a_signer"]     # noqa: E731
+    _demander(ao, test_org, nom="Planning prévisionnel d'exécution signé")
+    ao.query(ComplianceItem).filter(ComplianceItem.id == "planning").update({"source_excerpt": "Le planning prévisionnel d'exécution signé"})
+    ao.commit()
+    _refaire(ao, test_org)
+    [ligne] = [l for l in _liste(client) if l["document_type_required"] == "planning"]
+    assert (ligne["details"], ligne["signature_demandee"]) == ("Planning prévisionnel d'exécution signé", True)
+    assert "02_Offre/01_Planning_previsionnel_d_execution.pdf" in _zip(client)[0]
+    assert any(Word(io.BytesIO(w)).paragraphs[0].text == "Planning prévisionnel d'exécution" for w in pdf)
+    [dit] = a_signer()
+    assert dit["fichier"].endswith("/02_Offre/01_Planning_previsionnel_d_execution.pdf") and dit["source"]["document"] == "RC.pdf"
+    _deposer(client, _ajouter(client, "Planning"), "planning signé.pdf")
+    assert a_signer() == [] and any("planning_signe" in n for n in _zip(client)[0])          # le sien garde son nom
+
+
+def test_sans_signature_demandee_rien_a_signer(client, ao, test_org, pdf):  # noqa: F811
+    _demander(ao, test_org)
+    assert [l["type"] for l in client.get(f"/api/projects/{AO}/export/controle-fichiers").json()["lignes"] if l["type"] == "a_signer"] == []
+
+
+@pytest.mark.parametrize("nom, attendu", [
+    ("Planning prévisionnel d'exécution signé", "Planning prévisionnel d'exécution"), ("Note méthodologique (signée)", "Note méthodologique"),
+    ("Planning dûment daté et signé par le candidat", "Planning"), ("Planning détaillé", "Planning détaillé"), ("Plan de signalisation", "Plan de signalisation"),
+    ("Note sur le désigné", "Note sur le désigné"), ("signé", "signé"), (None, "")])
+def test_un_nom_qui_ne_dit_plus_signe(nom, attendu):
+    assert sans_dire_signe(nom) == attendu
 
 
 def test_conversion_impossible_le_word_part(client, ao, test_org, monkeypatch):  # noqa: F811

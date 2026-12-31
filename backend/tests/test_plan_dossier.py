@@ -203,11 +203,11 @@ def test_les_prestations_supplementaires_du_lot_ont_leur_partie_quand_le_regleme
         "critical_fields": {lot: {"prestations_supplementaires": {"value": {"prestations": [
             {"code": "PSE 1-1", "nom": "Enrobés drainants", "lot": "lot1"}], "ecartee": True}, "source": {}}} for lot in ("lot1", "lot2")}})
     avec_cadre.commit()
-    pse = "Prestations supplémentaires"
+    pse = "PSE 1-1 (Enrobés drainants)"
     partie = next(p for p in client.get(URL).json()["parties"] if p["titre"] == pse)
     assert not partie["retiree"] and "dispositions relatives aux PSE" in partie["source"]["extrait"]
     ecrite = next(p for p in _suivi(avec_cadre) if p["titre"] == pse)
-    assert "PSE 1-1 : Enrobés drainants" in str(ecrite), "la rédaction reçoit leur nom"
+    assert ecrite["chapitre"]["titre"] != pse, "un cadre imposé ne reçoit pas de chapitre de plus"
     assert pse not in str(_suivi(avec_cadre, "lot2")), "le lot 2 n'en a aucune"
 
 

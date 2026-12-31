@@ -45,11 +45,15 @@ _SIENNES_MAX = 6                                  # lignes des ouvrages du lot d
 # Les étapes que chaque entreprise vit avec les autres, sans qu'une ligne nomme son lot.
 _POUR_TOUS = un_de("preparation", "etude d execution", "approvisionnement", "installation de chantier", "essai", "mise en service", "opr",
                    "operation prealable", "reception", "levee de reserve", "levee des reserve", "leve de reserve", "leve des reserve")
+_OU = re.compile(r"(?<=\d) ?/ ?(?=\d{1,2}\b)")
+_LOTS_ENSEMBLE = 2                                # « Lot 09 / 10 » : l'ouvrage de deux corps d'état ; plus nombreux, c'est une étape du chantier
 _NOM_MAX = 400                                    # caractères, jusqu'aux dates
 _SANS_DATE = date(2001, 1, 1)                     # un lundi : les semaines d'un planning dessiné sans l'année se comptent à partir de lui
 # « 05 PEINTURE : mise en peinture » : le lot en tête de chaque tâche, s'il revient d'une ligne à l'autre. Un numéro de ligne ne revient pas.
 _SEMAINES_PAR_MOIS = 365.25 / 12 / 7
 
+# « LOT 09 / 10 - Consignation » : dans le planning du lot, son numéro ne dit rien.
+_LE_LOT = re.compile(r"^\W*lots?\s*(?:n\s?[°o]?\s?)?\d{1,2}[a-z]?(?:\s*(?:/|,|&|et|-)\s*\d{1,2}\b)*\s*[-–—:.]?\s*([^\W\d])(?=[^\W\d]{2})", re.I)
 _LOT_EN_TETE = re.compile(r"0?(\d{1,2})[ .:-]+(?=[^\W\d]{2})")
 # Les métiers qu'un planning écrit après le numéro, souvent abrégés (« 02 ELEC ») ; une « porte » ou un « plafond » est un ouvrage, à qui le pose.
 _METIERS = ("maconnerie", "terrassement", "demolition", "desamiantage", "charpente", "couverture", "etancheite", "menuiserie", "serrurerie",
@@ -205,7 +209,7 @@ def _mois(debut: date, fin: date) -> list[int]:
 
 
 def _lots(tache: Tache) -> list[str]:
-    return lots_cites(tache.nom) or lots_cites(tache.titre)
+    return next((lots for dit in (tache.nom, tache.titre) if (lots := lots_cites(_OU.sub(" et ", dit)))), [])
 
 
 def _du_chantier(lues: list[Tache]) -> list[Tache]:
@@ -215,9 +219,14 @@ def _du_chantier(lues: list[Tache]) -> list[Tache]:
 
 
 def _du_lot(lues: list[Tache], lot: Optional[str], lots_du_rc: Collection[str]) -> list[Tache]:
-    """Les lignes qui ne nomment que ce lot : une réception des lots 1 à 9 n'est pas ses travaux."""
-    cible = _normalize_lot_num(lot) if lot and lot != "all" else ""
-    return [t for t in lues if cible and (cites := _lots(t)) and all(rattache_au_lot(n, cible, lots_du_rc) for n in cites)]
+    """Les lignes qui ne nomment que ce lot, et avec elles celles qu'il partage avec un autre (« Lot 09 / 10 - Neutralisation et consignation ») :
+    une réception des lots 1 à 9 n'est pas ses travaux."""
+    if not (cible := _normalize_lot_num(lot) if lot and lot != "all" else ""):
+        return []
+    a_lui = {i: [rattache_au_lot(n, cible, lots_du_rc) for n in cites] for i, t in enumerate(lues) if (cites := _lots(t))}
+    seul = {i for i, dits in a_lui.items() if all(dits)}
+    partagees = {i for i, dits in a_lui.items() if any(dits) and len(dits) == _LOTS_ENSEMBLE < len(lots_du_rc) and not _POUR_TOUS.search(en_mots(lues[i].nom))}
+    return [lues[i] for i in sorted(seul | partagees)] if seul else []
 
 
 def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
@@ -236,7 +245,7 @@ def _phases(lues: list[Tache], du_lot: list[Tache]) -> list[dict]:
             gardees.append(t)
     gardees.sort(key=lambda t: t.debut)              # un planning se lit dans l'ordre du chantier : les clôtures du mois 3 avant les voiries du mois 11
     lundi = gardees[0].debut - timedelta(days=gardees[0].debut.weekday())
-    phases = [{"nom": abreger(t.nom, 200), "debut_semaine": (t.debut - lundi).days // 7 + 1,
+    phases = [{"nom": abreger(_LE_LOT.sub(lambda m: m[1].upper(), t.nom), 200), "debut_semaine": (t.debut - lundi).days // 7 + 1,
                "duree_semaines": (t.fin - lundi).days // 7 - (t.debut - lundi).days // 7 + 1} for t in gardees[:GANTT_MAX_PHASES]]
     return phases if all(p["debut_semaine"] + p["duree_semaines"] <= GANTT_DUREE_MAX for p in phases) else []
 

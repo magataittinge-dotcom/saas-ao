@@ -577,6 +577,8 @@ def _poser(champ: _Champ, valeur: str) -> None:
             garde = "".join(c for k, c in enumerate(el.text) if k not in pris)
             if el is premier and champ.debut and texte[champ.debut - 1].isalnum():              # « La société… atteste »
                 valeur = f" {valeur}"
+            if el is premier and texte[champ.fin:champ.fin + 1].isalnum():                      # « la société ……sur la base de son offre »
+                valeur = f"{valeur} "
             el.text = garde[:rang] + valeur + garde[rang:] if el is premier else garde
             el.set(_ESPACE, "preserve")
         _sans_marque(premier.getparent())

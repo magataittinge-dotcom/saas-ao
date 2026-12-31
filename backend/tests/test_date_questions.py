@@ -23,6 +23,12 @@ def test_relative_en_lettres_avec_chiffres_entre_parentheses():
     assert (r["statut"], r["jours"], r["date"]) == ("trouvee", 8, "2027-03-14")
 
 
+def test_relative_au_chiffre_entre_parentheses():
+    for dit in ("au plus tard (8) jours", "au plus tard huit (8) jours", "au plus tard 8 jours"):
+        r = _lire(f"Les candidats doivent indiquer leurs questions, {dit} avant la date limite de remise des offres, sur la plateforme.")
+        assert (r["statut"], r["jours"], r["date"]) == ("trouvee", 8, "2027-03-14"), dit
+
+
 def test_relative_en_semaines():
     r = _lire("Toute question est posée au plus tard deux semaines avant la date limite de dépôt des plis.")
     assert (r["statut"], r["jours"], r["date"]) == ("trouvee", 14, "2027-03-08")

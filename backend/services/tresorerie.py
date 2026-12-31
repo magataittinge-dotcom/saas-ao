@@ -48,7 +48,7 @@ _TAUX_PME = re.compile(rf"{_PME}[^.%]{{0,60}}?\b(?:taux|avance|retenue) (?:est |
 _AVANCE_OU_RETENUE = re.compile(r"\bavances?\b|\bretenues? de garantie\b")
 # L'acheteur peut refuser la caution, jamais la garantie à première demande (code de la commande publique, R2191-36).
 _CAUTION_REFUSEE = re.compile(r"retenue de garantie[^.]{0,80}\bne (?:peut|pourra)[^.]{0,40}\bque par une garantie a premiere demande|"
-                              r"\bpas accepte de caution|\bn.(?:accepte|admet|autorise)\w* pas (?:qu.|que )?(?:une |la |les |de )?cautions?\b[^.]{0,60}(?:\bremplac|\bsubstitu|\blieu\b|$)|"
+                              r"\bpas accepte de caution|\baccepte aucune caution|\baucune caution\b[^.]{0,40}\b(?:n.est|ne sera) (?:accepte|admis|autorise)|\bn.(?:accepte|admet|autorise)\w* pas (?:qu.|que )?(?:une |la |les |de )?cautions?\b[^.]{0,60}(?:\bremplac|\bsubstitu|\blieu\b|$)|"
                               r"\bretenue de garantie[^.]{0,200}\bcaution[^.]{0,40}\b(?:n.est|ne sera) pas (?:autorise|accepte|admis)")
 # « ou, si les deux parties en sont d'accord, par une caution », « La substitution par caution est soumise à l'accord du maître d'ouvrage »
 _CAUTION_SUR_ACCORD = re.compile(r"\bcaution\b[^.]{0,80}\b(?:soumise?|subordonnee?) a l.(?:accord|acceptation|agrement)\b|"

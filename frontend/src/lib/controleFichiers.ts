@@ -11,7 +11,7 @@ export type SourceControle =
   | { type: 'exigence'; id?: string; document: string; page: number | null }
 
 export interface LigneControle {
-  type: 'a_completer' | 'a_joindre' | 'nom' | 'chemin' | 'taille'
+  type: 'a_completer' | 'a_joindre' | 'a_signer' | 'nom' | 'chemin' | 'taille'
   libelle: string
   /** Chemin du fichier dans le dossier, ou nom de la pièce qui n'y est pas encore ; null : la ligne parle du dossier entier (taille du pli). */
   fichier: string | null

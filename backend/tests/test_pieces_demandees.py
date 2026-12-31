@@ -241,7 +241,8 @@ def test_les_cv_de_l_equipe_ne_se_demandent_qu_une_fois(autre, combien):
 def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
     """Le règlement les demande en bloc, le CCAP une à une : trois lignes pour deux fichiers."""
     rc, decennale = (_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale"))
-    for nom in ("Attestations d'assurance", "Les attestations d’assurances en cours de validité", "attestation des assurances professionnelles"):
+    for nom in ("Attestations d'assurance", "Les attestations d’assurances en cours de validité", "attestation des assurances professionnelles",
+                "Attestations d'assurances avec mise à jour des cotisations"):
         generale = _demande("Produire les attestations d'assurance", _piece("autre", nom), extrait="Les attestations d'assurance")
         plan = plan_checklist([rc, generale, decennale])
         # demandées au dépôt par le règlement : les deux y passent, avec son passage
@@ -253,6 +254,35 @@ def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
         assert len(plan_checklist([rc, decennale, _demande(autre, _piece("autre", autre))]).lines) == 3, autre
     par_lot = [_demande(t, _piece(t), lot=lot) for t, lot in (("rc_civile", "lot1"), ("decennale", "lot2"))]
     assert len(plan_checklist([*par_lot, _demande("assurances", _piece("autre", "Attestations d'assurance"))]).lines) == 3        # celles d'un autre lot
+
+
+@pytest.mark.parametrize("nom, type_", [
+    ("Attestation d'assurance Responsabilité Civile", "rc_civile"), ("Attestation RC professionnelle", "rc_civile"),
+    ("Attestation d'assurance garantie décennale", "decennale"), ("Attestation d’assurance de responsabilité civile décennale", "decennale"),
+    ("Attestation de garantie décennale du fabricant", "autre"), ("Attestation de responsabilité civile du sous-traitant", "autre")])
+def test_une_assurance_nommee_au_cahier_du_lot_est_celle_du_coffre(nom, type_):
+    """Le règlement et les notes communes les demandent toutes deux : celle du cahier restait « à joindre » à côté de celle du coffre."""
+    assert [l.canonical_type for l in plan_checklist([_demande(nom, _piece("autre", nom), lot="lot10")]).lines] == [type_]
+
+
+def test_la_copie_d_un_certificat_est_ce_certificat():
+    lignes = _lignes(*(_demande(n, _piece("qualification", n)) for n in ("Certificat Qualibat 2112", "Carte professionnelle", "La copie de la carte professionnelle")))
+    assert [l[1] for l in lignes] == ["Certificat Qualibat 2112, Carte professionnelle"]
+
+
+@pytest.mark.parametrize("nom, attendu", [
+    ("Acte d'engagement distinct de la PSE", "Acte d'engagement distinct pour les prestations supplémentaires (PSE)"),
+    ("Acte d'engagement distinct pour les prestations supplémentaires éventuelles (PSE)", "Acte d'engagement distinct pour les prestations supplémentaires (PSE)"),
+    ("Acte d’engagement pour chaque PSE", "Acte d'engagement distinct pour les prestations supplémentaires (PSE)"),
+    ("Acte d'engagement distinct de l'offre variante", "Acte d'engagement distinct pour la variante"),
+    ("Acte d'engagement et annexes, un par lot", None), ("Acte d'engagement (offre de base, PSE et variantes)", None), ("Acte d'engagement ATTRI1", None)])
+def test_un_acte_d_engagement_a_part_a_sa_ligne(nom, attendu):
+    """Un règlement en veut un second pour chaque prestation supplémentaire, « distinct de l'offre de base » : la ligne de l'acte d'engagement le cachait."""
+    a_part = _demande("à part", _piece("acte_engagement", nom, si="autre"), extrait="L'acte d'engagement (document distinct de l'offre de base)")
+    lignes = plan_checklist([_demande("AE", _piece("acte_engagement", "Acte d'engagement")), a_part, a_part]).lines
+    assert [(l.group, l.canonical_type, l.label, l.si) for l in lignes] == [
+        ("completer", "acte_engagement", "Acte d'engagement (AE)", None), *([("fournir", "autre", attendu, "autre")] if attendu else [])]
+    assert [l.canonical_type for l in plan_checklist([a_part]).lines] == ["acte_engagement"]        # le seul que le dossier demande : c'est lui
 
 
 def test_un_renseignement_s_ecrit_dans_le_formulaire():

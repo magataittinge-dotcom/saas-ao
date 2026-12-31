@@ -35,7 +35,7 @@ from services.checklist_typology import AJOUTEES
 from services.checklist_builder import dire_l_annexe, garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.docx_sommaire import pages_des_parties
 from services.export_naming import (
-    ARCHIVE_MAX, Nommage, apply_convention, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement, sans_numero,
+    ARCHIVE_MAX, Nommage, apply_convention, avec_le_lot, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement, sans_numero,
 )
 from services.formats_du_pli import se_convertit
 from services.heure_paris import maintenant
@@ -46,6 +46,7 @@ from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, 
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 from services.pieces_demandees import ATTRIBUTION
 from services.plan_dossier import en_word
+from services.signature_demandee import sans_dire_signe
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +159,7 @@ def get_export_detail(
         memoire_info=memoire_info,
         naming_convention=plan.nommage.convention["template"] if plan.nommage.convention else None,      # C13b
         naming_longueur=plan.nommage.longueur,
+        naming_lot=plan.nommage.lot and not plan.nommage.convention and len(project.lots_detectes or []) > 1,
         sans_word=plan.nommage.sans_word if any(e.en_pdf for e in plan.entrees) else None,
     )
     garder_le_recalage(db, project_id)
@@ -370,7 +372,7 @@ def _planning_en_word(project, memoire, plan: "PlanZip") -> bytes:
     infos = project.infos_marche if isinstance(project.infos_marche, dict) else {}
     lot = nom_du_lot(project, memoire.lot)
     return planning_remis.en_word(
-        planning_remis.du_memoire(memoire.content_json, memoire.variables), nom=plan.planning.details, lot=lot,
+        planning_remis.du_memoire(memoire.content_json, memoire.variables), nom=sans_dire_signe(plan.planning.details), lot=lot,
         marche=titre_du_marche(infos.get("objet"), lot, project.name), org_name=plan.nom_entreprise, logo_image=logo_de(plan.org))
 
 
@@ -551,6 +553,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     nommage = nommage_du_reglement(project_docs) if nommer else Nommage()
     lot, nom_lot = project.selected_lot, nom_du_lot(project, project.selected_lot)
     lot_segment = lot if re.match(r"lot\d", lot or "") else nom_lot or "lot"
+    le_lot = lot if nommage.lot and len(project.lots_detectes or []) > 1 else None
     # L'heure y est : l'archive refaite après une correction, ou celle d'un marché au nom voisin, ouverte au même endroit que la
     # première, s'y mélangerait, et une pièce remplacée repartirait à l'acheteur.
     plan = PlanZip(racine=nom_de_la_reponse("Reponse_AO", project.name, nom_lot, lot, fin=f"{maintenant():%Y%m%d_%Hh%M}",
@@ -564,6 +567,8 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         piece = sans_numero(piece)
         if nommage.convention:
             piece = apply_convention(nommage.convention["template"], lot=lot_segment, entreprise=org_name, piece=piece, maximum=nommage.maximum - 3)
+        elif le_lot:
+            piece = avec_le_lot(piece, le_lot)
         return nom_propre(f"{numeros[dossier]:02d}_{piece}", nommage.maximum) + extension
 
     def _signaler(cle: str, texte: str) -> None:
@@ -633,7 +638,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
             return
         plan.planning = ligne
         if planning_remis.du_memoire(memoire.content_json, memoire.variables):
-            plan.entrees.append(EntreeZip("02_Offre", _nommer("02_Offre", ligne.details, ".pdf" if soffice_available() else ".docx"), "planning"))
+            plan.entrees.append(EntreeZip("02_Offre", _nommer("02_Offre", sans_dire_signe(ligne.details), ".pdf" if soffice_available() else ".docx"), "planning"))
 
     def _joindre_une_note(ligne):
         """De même. Celle que le client a ajoutée à la liste prend sa place."""
@@ -641,7 +646,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
                and notes_remises.remplace(c.details, ligne.details) for c in checklist_items):
             return
         if notes_remises.du_memoire(memoire.content_json, ligne.details, project.criteres_jugement):
-            nom = _nommer("02_Offre", ligne.details, ".pdf" if soffice_available() else ".docx")
+            nom = _nommer("02_Offre", sans_dire_signe(ligne.details), ".pdf" if soffice_available() else ".docx")
             plan.entrees.append(EntreeZip("02_Offre", nom, "note", piece=ligne))
         elif not ligne.condition:
             plan.notes_attendues.append(ligne)

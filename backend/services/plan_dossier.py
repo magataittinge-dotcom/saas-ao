@@ -138,7 +138,9 @@ def _prestations_supplementaires(project, lot: str, textes: list[dict]) -> list[
     if not dite or (noms := prestations_supplementaires.noms(champ, None if lot == "all" else lot)) is None:
         return []
     source, phrase = dite
-    return [une_demande("Prestations supplémentaires", noms, {**source, "extrait": phrase[:MAX_EXTRAIT]})]
+    code, _, nom = noms[0].partition(" : ") if len(noms) == 1 else ("", "", "")
+    titre, dessous = (f"{code} ({nom})", []) if nom else ("Prestations supplémentaires", noms)
+    return [une_demande(titre, dessous, {**source, "extrait": phrase[:MAX_EXTRAIT]}, chapitre="chapitre" in phrase.lower())]
 
 
 def _fichiers(listes: list[dict]) -> list[tuple[str, list[str]]]:

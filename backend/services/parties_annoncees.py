@@ -263,6 +263,7 @@ class _Annonce(NamedTuple):
     partielle: bool = False           # « présentant l'organisation et les moyens », « devront notamment préciser : » : ne dit pas tout
 
 
+_MAX_EN_SUSPENS = 130
 _NOTAMMENT = re.compile(r"\b(?:notamment|entre autres?|en particulier)\b")
 
 
@@ -416,6 +417,10 @@ def _element(titre: str, debut: int, fin: int, fin_titre: int, numero: str = "",
     return _Element(court, debut, fin, fin_titre, numero, [*([entier] if coupe else []), *dessous])
 
 
+# « Moyens spécifiques proposés concernant : la propreté, la sécurité et l'hygiène du chantier : matériel et procédure » : le nom vient après.
+_EN_SUSPENS = re.compile(r"\b(?:concernant|relati(?:f|ve)s?\s+aux?|portant\s+sur|liee?s?\s+aux?)\s*$")
+
+
 def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
     """Les éléments du premier niveau, avec leurs sous-rubriques. Ce qui est écrit dessous (consignes, sous-éléments) est rangé
     dans leurs lignes ; de même ce qui suit un deux-points ou une case du tableau (« Moyens humains : organigramme, CV »)."""
@@ -423,7 +428,11 @@ def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
     for r in rubriques:
         brut = sans_etiquette(r.titre.strip("\t "))
         titre, signe, suite = brut.partition("\t" if "\t" in brut else ":")
-        if signe == ":" and not (4 <= len(titre.strip()) <= 90 and suite.strip()):
+        if signe == ":" and _EN_SUSPENS.search(fond(titre)):
+            nom, _, reste = suite.partition(":")
+            if nom.strip() and len(titre) + len(nom) <= _MAX_EN_SUSPENS:
+                titre, suite = f"{titre.rstrip()} {nom.strip()}", reste
+        elif signe == ":" and not (4 <= len(titre.strip()) <= 90 and suite.strip()):
             titre, suite = brut, ""
         dessous = [x for x in (" ".join(suite.split()), *r.texte) if len(x) > 3 and not _champ(x)]
         lu = _element(titre, r.debut, r.fin, r.fin_titre, r.numero, dessous)
@@ -764,6 +773,12 @@ def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int,
     return list(sortie.values())[:MAX_PARTIES_LUES]
 
 
+# « Le mémoire technique […] permettant de valider le contenu de la variante (fiches techniques…) », « un chapitre spécifique à chaque PSE » :
+# ce que veut le dossier de la variante ou de l'option, pas le plan du mémoire.
+_D_UNE_OPTION = re.compile(r"\b(?:contenu|interet)\s+(?:de\s+(?:la|chaque|cette)|des)\s+(?:variantes?|pse|prestations?\s+supplementaires?)\b"
+                           r"|\bchapitre\s+(?:\w+\s+){0,2}?(?:a|pour|par)\s+(?:chaque|la|chacune\s+des)\s+(?:variantes?|pse|prestations?\s+supplementaires?)\b")
+
+
 def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     """Ce que le dossier demande dans le mémoire, liste par liste : ``{"cadre", "plan", "memoire", "jointes", "partielle", "parties"}``.
 
@@ -784,7 +799,8 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
             lues = [(_Annonce(0, 0, True), "memoire", _elements(rubriques_du_cadre(t)))]
         else:
             lues = [(annonce, objet, [e for e in elements if not (annonce.jointes and dessin(e.libelle))])
-                    for annonce, objet, elements in islice(_listes_annoncees(t), _MAX_LISTES)]
+                    for annonce, objet, elements in islice(_listes_annoncees(t), _MAX_LISTES)
+                    if not _D_UNE_OPTION.search(t.plie, annonce.phrase, annonce.liste)]
         for annonce, objet, elements in lues:
             if parties := _parties(t, elements, source, annonce.phrase):
                 a_part = objet.split() == ["memoire", "environnemental"]
@@ -795,10 +811,12 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     return sortie
 
 
-def une_demande(libelle: str, details: Iterable[str], source: dict) -> dict:
-    """La liste d'une seule demande, écrite dans une phrase que l'appelant a reconnue (``source["extrait"]``)."""
+def une_demande(libelle: str, details: Iterable[str], source: dict, chapitre: bool = False) -> dict:
+    """La liste d'une seule demande, écrite dans une phrase que l'appelant a reconnue (``source["extrait"]``). ``chapitre`` : le dossier lui
+    veut un chapitre à elle."""
     parties = _parties(Texte(source["extrait"]), [_Element(libelle, 0, 0, lignes=list(details))], source, 0)
-    return {"cadre": False, "plan": False, "memoire": True, "jointes": False, "partielle": True, "groupe": None, "parties": parties}
+    return {"cadre": False, "plan": False, "memoire": True, "jointes": False, "partielle": True, "groupe": None, "chapitre": chapitre,
+            "parties": parties}
 
 
 def parties_des_listes(listes: Iterable[dict]) -> list[dict]:

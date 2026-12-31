@@ -175,11 +175,31 @@ def longueur_des_noms(texte: Optional[str]) -> Optional[int]:
     return None
 
 
+# « Les noms des fichiers doivent comporter a minima l'éventuel numéro du lot concerné. »
+_AVEC_LE_LOT = re.compile(r"\b(?:comport|conten|contien|mentionn|indiqu|precis|repren|repris|inclu|port|apparai|apparait|figur|rappel)\w*\b.{0,60}\b(?:numeros?|n[°o])"
+                          r" ?(?:du|de|des|d.un) ?lots?\b|\b(?:numeros?|n[°o]) ?(?:du|de|des|d.un) ?lots?\b.{0,60}\b(?:figur|apparai|mentionn|indiqu|precis|repris|rappel)\w*")
+
+
+def lot_dans_les_noms(texte: Optional[str]) -> bool:
+    """Le règlement veut-il le numéro du lot dans le nom de chaque fichier ? Dit dans une même phrase."""
+    phrases = (p for p in re.split(r"[.;:] ", " ".join(_norm(texte or "").split())) if "lot" in p and "fichier" in p)
+    return any(_NOM_DE_FICHIER.search(p) and _AVEC_LE_LOT.search(p) and " pas " not in p for p in phrases)
+
+
+def avec_le_lot(piece: str, lot: Optional[str]) -> str:
+    """« Lot10_DC1 » ; un nom qui dit déjà ce lot (« DPGF - Lot N°10 ») reste le sien. `lot` : « lot10 »."""
+    numero = re.fullmatch(r"lot0*(\d+[a-z]?)", lot or "")
+    if not numero or re.search(rf"(?<![a-z])lots?[^a-z0-9]*(?:n[°o]?[^a-z0-9]*)?0*{numero[1]}(?![a-z0-9])", _norm(piece)):
+        return piece
+    return f"Lot{numero[1].upper()}_{piece}"
+
+
 class Nommage(NamedTuple):
     """Ce que le règlement fixe des fichiers du pli : leur nom, et leur format quand Word n'en est pas."""
     convention: Optional[dict] = None
     longueur: Optional[int] = None
     sans_word: Optional[str] = None         # la phrase dont la liste de formats n'a pas Word
+    lot: bool = False                       # le numéro du lot, dans le nom de chaque fichier
 
     @property
     def maximum(self) -> int:
@@ -195,7 +215,7 @@ def nommage_du_reglement(pieces) -> Nommage:
     if not reglement:
         return Nommage()
     texte = reglement.extracted_text
-    return Nommage(detect_naming_convention(texte), longueur_des_noms(texte), sans_word(texte))
+    return Nommage(detect_naming_convention(texte), longueur_des_noms(texte), sans_word(texte), lot_dans_les_noms(texte))
 
 
 def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, maximum: int = FICHIER_MAX) -> str:

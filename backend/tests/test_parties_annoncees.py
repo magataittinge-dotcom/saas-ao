@@ -655,3 +655,26 @@ def test_leurs_limites_de_pages_se_lisent_par_chapitre():
 def test_prevenir_des_dechets_n_est_pas_la_securite(titre, parties):
     from services.sujets_memoire import sujets
     assert {s.principale for s in sujets(titre)} == parties
+
+
+def test_un_nom_qui_vient_apres_concernant_se_lit_en_entier():
+    """« Moyens spécifiques proposés concernant » : le chapitre s'arrêtait là, sans dire quoi."""
+    [liste] = _listes("Un mémoire justificatif détaillant notamment les éléments suivants :\n- Installation de chantier : clôture, zones de stockage.\n"
+                      "- Moyens spécifiques concernant : la Propreté, la Sécurité et l’Hygiène du chantier : matériel et procédure\nenvisagés, gestion des déchets.\n"
+                      "- Choix des matériaux proposés.\nArticle 8")
+    assert [(p["libelle"], p["details"]) for p in liste["parties"]] == [
+        ("Installation de chantier", "clôture, zones de stockage."),
+        ("Moyens spécifiques concernant la Propreté, la Sécurité et l’Hygiène du chantier", "matériel et procédure envisagés, gestion des déchets."),
+        ("Choix des matériaux proposés", "")]
+
+
+@pytest.mark.parametrize("objet, lue", [("le contenu de la variante", False), ("le contenu des PSE", False), ("les choix de l'entreprise", True)])
+def test_ce_que_veut_le_dossier_d_une_variante_n_est_pas_le_plan(objet, lue):
+    texte = (f"- Le mémoire technique dans lequel le candidat détaillera tous les éléments techniques permettant de valider {objet} "
+             "(fiches techniques des matériaux et produits mis en œuvre et les schémas de principe et détails de mise en œuvre).\nArticle 7")
+    assert bool(_listes(texte)) is lue
+
+
+def test_un_chapitre_pour_chaque_option_n_est_pas_une_liste_du_plan():
+    assert _listes("Ajouter un chapitre spécifique à chaque PSE dans le mémoire technique comprenant : les fiches techniques des matériaux, les schémas de principe "
+                   "et les moyens humains.\nArticle 7") == []

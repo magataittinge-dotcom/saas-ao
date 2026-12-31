@@ -34,6 +34,13 @@ test('le règlement veut des noms courts : le contenu du dossier dit que ceux de
   assert.doesNotMatch(ecran(undefined, { pieces_zip }), /caractères au plus/)
 })
 
+test('le règlement veut le numéro du lot dans les noms : le contenu du dossier le dit, avec la longueur s’il en fixe une', () => {
+  const pieces_zip = [{ dossier: '01_Candidature', nom: '01_Lot3_URSSAF.pdf', genre: 'coffre', document_projet_id: null }]
+  assert.match(ecran(undefined, { pieces_zip, naming_lot: true }), />Le numéro du lot est dans chaque nom, comme le règlement le demande\.</)
+  assert.match(ecran(undefined, { pieces_zip, naming_lot: true, naming_longueur: 30 }), /le demande\. Noms de 30 caractères au plus/)
+  assert.doesNotMatch(ecran(undefined, { pieces_zip }), /numéro du lot est dans/)
+})
+
 test('le règlement n’admet pas Word : le contenu du dossier dit que ces pièces partent en PDF, avec sa phrase', () => {
   const html = ecran(undefined, { sans_word: 'Les formats admis sont les suivants : .pdf et .xls.' })
   assert.match(html, />Word n’est pas dans les formats admis\s: vos pièces Word partent en PDF\. Règlement\s: «\sLes formats admis sont les suivants\s: \.pdf et \.xls\.\s»</)

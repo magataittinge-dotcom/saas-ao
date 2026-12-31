@@ -304,6 +304,13 @@ def test_une_attestation_en_phrases_nomme_l_entreprise_partout():
     assert "Camille" not in _lignes(agent)[0]
 
 
+def test_une_valeur_ne_se_colle_pas_au_mot_qui_suit_les_points():
+    """L'acte d'engagement type du ministère : « engage la société ………sur la base de son offre », sans espace après les points."""
+    lues = _lignes("Engagement du titulaire", "☐ s'engage, sur la base de son offre et pour son propre compte ;",
+                   "☐ engage la société  ……………………………….sur la base de son offre ;")
+    assert lues[2] == "☐ engage la société  SARL Menuiserie Dupont sur la base de son offre ;"
+
+
 def test_un_en_tete_de_colonnes_n_est_pas_une_ligne_a_remplir():
     tableau = [("Raison sociale", "Adresse", ""), ("", "", "")]
     assert _lignes("Présentation du candidat", tableau) == _lire(_word("Présentation du candidat", tableau))

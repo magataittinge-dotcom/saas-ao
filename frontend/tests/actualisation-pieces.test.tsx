@@ -44,6 +44,13 @@ test('Pièces : le mémoire écrit se dit « Rédigé », la note tirée de lui 
   assert.deepEqual([false, true].map((e) => [dit(e).match(/À l’étape Rédiger/g)?.length, />Rédigé</.test(dit(e))]), [[2, false], [1, true]])
 })
 
+test('Pièces : le planning que le règlement veut signé le dit, avec sa source, et comment le remettre signé', () => {
+  const dit = (planning: object) => renderToStaticMarkup(<SynorixJalonSection ecrit onOpenSource={() => {}}
+    items={[{ id: 'p', document_type_required: 'planning', details: 'Planning', source_document: 'RC.pdf', source_page: 7, ...planning }] as never} />)
+  assert.match(dit({ signature_demandee: true }), /Synorix ne le signe pas\s: signez-le, puis ajoutez-le ainsi\.<.*demande une signature\. Source\s: RC\.pdf, page 7/)
+  assert.doesNotMatch(dit({ signature_demandee: false }), /sign/)
+})
+
 test('Pièces : « Prêtes : Aucune » (jamais « Aucun ») ; la pièce facultative se nomme, le total est celui des pièces demandées au dépôt', () => {
   const demandee = { document_group: 'fournir', status: 'missing', obligation: 'obligatoire' } as never
   const facultative = { document_group: 'fournir', status: 'missing', obligation: 'facultatif' } as never

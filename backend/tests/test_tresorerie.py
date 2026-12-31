@@ -158,6 +158,8 @@ def test_la_retenue_de_garantie_dit_ce_que_le_contrat_accepte():
     seule = "Cette retenue de garantie ne peut être remplacée que par une garantie à première demande."
     for texte in (f"Une retenue de garantie de 5 % est appliquée. {seule}",
                   "Une retenue de garantie de 5 % est appliquée. Il ne sera pas accepté de caution personnelle et solidaire.",
+                  "Une retenue de garantie de 5 % est appliquée. Il ne sera accepté aucune caution personnelle et solidaire.",
+                  "Une retenue de garantie de 5 % est appliquée. Aucune caution personnelle et solidaire ne sera acceptée.",
                   "Une retenue de garantie de 5 % est appliquée. Elle pourra être remplacée par une garantie à première demande.\nLe Maître d’Ouvrage n’accepte pas "
                   "qu'une caution personnelle et solidaire remplace l'application de la\nretenue de garantie\n"):
         assert "n'accepte pas la caution" in _dite(texte, "retenue_garantie", caution_remplacante=True)["explication"]

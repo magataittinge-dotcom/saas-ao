@@ -35,6 +35,7 @@ _WORD = (".docx", ".doc", ".odt")
 _PLAGES = 20                # numéros ou plages de numéros écrits dans une remarque
 _REMARQUES = 20
 _TOTAUX = 300               # totaux vérifiés par onglet, chacun contre autant de blocs au plus (un fichier hostile en aurait des milliers)
+_SOUS_TITRE = 80            # au-delà, une phrase sous l'en-tête est une consigne, pas le titre d'une colonne
 _ENTETES = 200              # lignes sans aucun nombre où un second en-tête est cherché
 
 # En-têtes, en texte normalisé (`norm` : minuscules, sans accents ni ponctuation ; « P.U.H.T. » devient « p u h t »).
@@ -275,7 +276,8 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
     if designation is not None and i + 1 < len(lignes):         # « Prix HT » au-dessus de « Unitaire » et « Total »
         suite = lignes[i + 1]
         remplies = [j for j, v in enumerate(suite) if v not in (None, "")]
-        if remplies and all(j > designation and isinstance(suite[j], str) for j in remplies) and any(_role(suite[j]) for j in remplies):
+        if (remplies and all(j > designation and isinstance(suite[j], str) and len(suite[j]) <= _SOUS_TITRE for j in remplies)     # pas un « Nota : … »
+                and any(_role(suite[j]) for j in remplies)):
             titres = [f"{haut} {bas}".strip() for haut, bas in zip_longest(titres, _textes(suite), fillvalue="")]
             hauteur = 2
     roles = [_role(t) for t in titres]
@@ -381,6 +383,8 @@ def _montant_deplace(ligne: list, colonnes: _Colonnes, genre: Optional[str], du_
     if any(ligne[j] not in (None, "") for j in colonnes.montants):
         return None
     ecrits = [j for j in dict.fromkeys(colonnes.mesures + colonnes.unitaires) if j > colonnes.designation and ligne[j] not in (None, "")]
+    if len(ecrits) > 1 and genre in ("total ht", "tva", "ttc"):     # « MONTANT TOTAL H.T. » écrit lui-même sous l'unité, sa désignation vide
+        ecrits = [j for j in ecrits if not (isinstance(ligne[j], str) and _genre([norm(ligne[j])], False) == genre)]
     if len(ecrits) != 1 or _nombre(ligne[ecrits[0]]) is None:
         return None
     j = ecrits[0]
@@ -699,6 +703,8 @@ class _Sommes:
                 justes = un_zero = un_zero or siennes <= marge
             if not justes:                                      # une formule oublie des lignes plus souvent qu'elle n'en compte deux fois
                 sommes = [s for k, s in enumerate(avant) if k % len(_ADDITIONS) < 2 and s] or avant
+                if t.option and any(d.montant > t.montant for d in deja if not d.option):      # moins que la base : le total des seules options
+                    sommes = [s for k in range(0, len(avant), len(_ADDITIONS)) if (s := avant[k + 1] - avant[k])] or sommes
                 proche = min(sommes, key=lambda s: (s < t.montant, abs(t.montant - s))) if t.montant else siennes
                 if (reprise := self._reprise(t, deja, marge)) is not None:
                     proche = ici[1] - self._bornes[reprise][1]

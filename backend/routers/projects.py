@@ -261,12 +261,21 @@ class _Membre(NamedTuple):
     lots: set[str]
 
 
+def _cache(nom: str) -> bool:
+    return nom.startswith(("__MACOSX", ".", "~$")) and nom not in (".", "..") and not nom.startswith(". ")
+
+
+def _du_dossier(nom: str) -> bool:
+    """« .CCTP.pdf », nommé avec un point pour passer en tête ; ni le « ._CCTP.pdf » d'un Mac, ni le « .~lock.CCTP.odt# » d'un document ouvert."""
+    return nom.startswith(".") and nom[1:2] not in ("_", "~") and FilePath(nom[1:]).suffix.lower() in _ALLOWED_EXTENSIONS
+
+
 def _membres(zf: zipfile.ZipFile, racine: Dossiers) -> List[_Membre]:
     """Les fichiers d'une archive, sans les fichiers cachés, ceux que le système y ajoute, ni le « ~$CCTP.docx » d'un Word resté ouvert."""
     membres = []
     for info in zf.infolist():
-        *dossiers, nom = chemin = _chemin_lu(info).replace("\\", "/").split("/")
-        if info.is_dir() or nom.lower() in _DU_SYSTEME or any(p.startswith(("__MACOSX", ".", "~$")) and p not in (".", "..") for p in chemin):
+        *dossiers, nom = _chemin_lu(info).replace("\\", "/").split("/")
+        if info.is_dir() or nom.lower() in _DU_SYSTEME or _cache(nom) and not _du_dossier(nom) or any(map(_cache, dossiers)):
             continue
         # Un chemin forgé porte des milliers de dossiers, longs de milliers de lettres : les plus proches et leur début suffisent.
         place = (*racine, *filter(None, (_propre(d[:_DOSSIER_LU]) for d in dossiers[-_DOSSIERS_LUS:])))
