@@ -465,6 +465,10 @@ def test_un_total_qui_additionne_des_sous_totaux_faux(controle):
     # un seul chapitre faux : le total ne tombe pas juste non plus, et se dit de même
     assert dits(1100, 200, 3300) == ["Ligne 9 : le total affiché (200,00 €) n'est pas la somme de ses lignes (2 200,00 €)",
                                      "Ligne 14 : le total affiché (4 600,00 €) n'est pas la somme de ses lignes (6 600,00 €)"]
+    # tous les chapitres sauf un, au milieu : c'est celui-là qui se nomme
+    assert dits(1100, 2200, 3300, total=4400) == ["Ligne 14 : le total affiché (4 400,00 €) n'additionne pas celui de la ligne 9 (2 200,00 €)"]
+    # deux chapitres du même montant : rien ne dit lequel
+    assert "n'est pas la somme" in dits(1100, 2200, 3300, 2200, total=6600)[-1]
     # il n'additionne que les deux derniers chapitres : la somme de ceux-là
     assert dits(1100, 200, 3300, total=3500)[-1] == "Ligne 14 : le total affiché (3 500,00 €) n'est pas la somme de ses lignes (5 500,00 €)"
 

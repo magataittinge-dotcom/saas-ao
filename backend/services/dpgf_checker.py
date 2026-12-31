@@ -658,6 +658,14 @@ class _Sommes:
         return None
 
     @staticmethod
+    def _oublie(t: _Total, deja: List[_Total], marge: float) -> Optional[_Total]:
+        """Le sous-total que « Total HT » n'additionne pas, quand il additionne tous les autres."""
+        siens = [d for d in deja if not d.option]
+        manque = sum(d.montant for d in siens) - t.montant
+        oublies = [d for d in siens if d.montant and abs(d.montant - manque) <= marge]
+        return oublies[0] if len(siens) > 2 and len(oublies) == 1 and not t.option else None
+
+    @staticmethod
     def _options_comprises(de_base: Optional[float], deja: List[_Total]) -> List[float]:
         """« Montant des travaux, PSE comprises » : le total de la base, et celui d'une ou de plusieurs des parties en option."""
         if de_base is None:
@@ -691,7 +699,9 @@ class _Sommes:
                 proche = min(sommes, key=lambda s: (s < t.montant, abs(t.montant - s))) if t.montant else siennes
                 if (reprise := self._reprise(t, deja, marge)) is not None:
                     proche = ici[1] - self._bornes[reprise][1]
-                faux.append(f"{'Le' if word else f'Ligne {t.numero} : le'} total affiché ({_euros(t.montant)}) n'est pas la somme de ses lignes ({_euros(proche)})")
+                oublie = None if word or reprise is not None else self._oublie(t, deja, marge)
+                faux.append(f"{'Le' if word else f'Ligne {t.numero} : le'} total affiché ({_euros(t.montant)}) " + (
+                    f"n'additionne pas celui de la ligne {oublie.numero} ({_euros(oublie.montant)})" if oublie else f"n'est pas la somme de ses lignes ({_euros(proche)})"))
             deja.append(t)
             if t.montant and ici[-1] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in _ADDITIONS):
                 total = t.montant                               # il additionne tout le tableau, ou tout sauf ses options

@@ -213,7 +213,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
           )}
           {totaux.length > 0 && (
             <div className="mt-0.5 space-y-0.5 break-words text-sm text-fg-2">
-              <p>À voir avec l’acheteur avant de chiffrer&nbsp;: une formule de son tableau est à vérifier.</p>
+              <p>À voir avec l’acheteur avant de chiffrer&nbsp;: {totaux.length > 1 ? 'des formules de son tableau sont' : 'une formule de son tableau est'} à vérifier.</p>
               <ul className="space-y-0.5">{totaux.map((phrase) => <li key={phrase}>{espacesFr(phrase)}.</li>)}</ul>
             </div>
           )}
