@@ -285,6 +285,12 @@ def ligne_planning(piece) -> dict:
                                               "l’étape Pièces.", _sa_demande(piece))
 
 
+def ligne_a_signer(chemin: str, piece) -> dict:
+    """Le règlement veut signé un fichier que Synorix écrit : lui ne signe pas."""
+    return _ligne("a_signer", chemin, "Demandé signé : téléchargez-le, signez-le, puis ajoutez-le à l’étape Pièces ; il prendra la place de celui-ci.",
+                  _sa_demande(piece))
+
+
 def ligne_note(piece) -> dict:
     """Le règlement demande une note à part, et aucune partie du mémoire n'en traite (``notes_remises``)."""
     return _ligne("a_joindre", piece.details, "Demandé dans son propre fichier, et votre mémoire n’en parle pas : ajoutez "

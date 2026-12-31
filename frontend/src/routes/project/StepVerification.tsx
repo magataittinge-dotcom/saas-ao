@@ -288,7 +288,7 @@ export function SynorixJalonSection({ items, ecrit, onOpenSource }: { items: Che
               <span className="font-semibold text-fg">{i.details ?? ''}</span>
               {phraseCadresAVenir(i.cadres) && <p className="text-sm text-fg-2">{phraseCadresAVenir(i.cadres)}</p>}
               {TIREES_DU_MEMOIRE[i.document_type_required] && i.phase !== 'attribution' && (
-                <p className="text-sm text-fg-2">{TIREES_DU_MEMOIRE[i.document_type_required]}</p>
+                <p className="text-sm text-fg-2">{TIREES_DU_MEMOIRE[i.document_type_required]}{i.signature_demandee && ' Synorix ne le signe pas\u00a0: signez-le, puis ajoutez-le ainsi.'}</p>
               )}
               <SignatureLigne item={i} onOpenSource={onOpenSource} />
             </div>
