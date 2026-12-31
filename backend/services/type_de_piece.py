@@ -152,11 +152,14 @@ _INFORMATIONS = _regles(
     ("pgc_sps", r" pgc | pgc ?sps |plan.{0,8}general.{0,8}coordination|coordination.{0,8}sps"),
     ("diagnostic", r"diagnos|geotechni|apave|socotec|qualiconsult|veritas|bureau.{0,4}controle|controle.{0,4}technique|etude.{0,4}structure"
                    r"| (?:diag|dat|crep|raat|rict|rit|rct|dta|sondages?) | g2 ?(?:pro|avp|aps|g[12])?(?![a-z0-9])| (?:etudes?|rapports?) (?:de |des |du |d )?sols? "
+                   r"| etudes? (?:hydro ?)?geo\w* "
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
     ("notice", r" notices? "),
     ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)"),
-    ("planning", r" plannings? "))
+    ("planning", r" plannings? "),
+    # Les calculs du bureau d'études de l'acheteur : le CCTP en reprend ce qui oblige
+    ("information", r" (?:notes? (?:de )?calculs?|ndc) (?!.* (?:a|pour) (?:completer|remplir|renseigner|fournir|joindre) )| bilans? (?:de |des )?puissances? "))
 _CALENDRIER = _regles(
     ("dt", r" dict | investigations? complementaires? | (?:detection|recherche|geolocalisation) (?:de |des |d )?reseaux "),
     ("planning", r" (?:calendriers?|phasages?|gantt|chronogrammes?) "))

@@ -250,6 +250,18 @@ def _cadre_a_rediger(texte: str) -> bool:
     return bool(_NOTE.search(tete) and _ECRIT_PAR_LE_CANDIDAT.search(tete))
 
 
+# Le carnet d'un architecte ne porte que le nom de l'opération ; chaque page y dit son dessin et son échelle : « COUPE AA - EXISTANTE - 1:100 ».
+_ECHELLE = r"(?<![\d:/,.])1 ?[:/] ?(?:[125]0{1,3}|5|25|75|125|150|250)(?![\d/]| \d{3})"
+_DESSIN_A_L_ECHELLE = re.compile(
+    rf"\b(?:plans?|coupes?|facades?|elevations?|details?|reperages?|calepinages?|toitures?|niveaux?|perspectives?)\b.{{0,80}}?{_ECHELLE}|\bech(?:elle|\.)? ?:? ?(?:{_ECHELLE}|1 ?[:/] ?[12](?![\d/]))")
+_CARNET = 3                 # pages dessinées : moins, une notice qui montre un plan en a autant
+
+
+def _carnet_de_dessins(pages: list[list[str]]) -> bool:
+    dessinees = sum(any(_DESSIN_A_L_ECHELLE.search(sans_accents(ligne).lower()) for ligne in page) for page in pages)
+    return dessinees >= _CARNET and 3 * dessinees >= 2 * len(pages)
+
+
 def apres_lecture(nom: str, type_: str, texte: str) -> str:
     """Le type de cette pièce une fois son texte lu. Celui que le client a choisi reste, comme celui de son dossier dans une archive.
     Un nom qui dit déjà des clauses est cru, et complété : « CCAP.pdf » qui porte aussi le CCTP réunit les deux. Un nom de plan ou de
@@ -275,4 +287,8 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
         return reunion(sures) if sures else type_
     if annonce:
         return reunion(sures) if set(sures) - {TYPE_AE} else annonce
-    return reunion(list(vues)) if vues else "cadre_reponse" if est_un_word(nom) and _cadre_a_rediger(texte) else type_
+    if vues:
+        return reunion(list(vues))
+    if est_un_word(nom):
+        return "cadre_reponse" if _cadre_a_rediger(texte) else type_
+    return "plan" if _carnet_de_dessins(pages) else type_

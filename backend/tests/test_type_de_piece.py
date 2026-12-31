@@ -35,7 +35,7 @@ NOMS = {
         Annexe 3 au RC - cadre du mémoire technique.docx|RC annexe 1 cadre de réponse.pdf""",
     "attestation_visite_template": "Certificat de visite.docx|Bon de visite.docx|PV de visite.pdf|RC - Annexe 2 - Attestation de visite.pdf",
     "planning": "Calendrier prévisionnel des travaux.pdf|Phasage.pdf|Plan de phasage.pdf|GANTT.pdf|Planning détaillé.xls",
-    "diagnostic": """54493913_RIT_2.pdf|RCT phase PRO.pdf|RICT.pdf|Etude de sols.pdf|Rapport géotechnique.pdf|G2-PRO.pdf|DTA.pdf|Sondages.pdf|Repérage amiante avant travaux.pdf
+    "diagnostic": """54493913_RIT_2.pdf|RCT phase PRO.pdf|RICT.pdf|Etude de sols.pdf|Etude geo.pdf|Rapport géotechnique.pdf|G2-PRO.pdf|DTA.pdf|Sondages.pdf|Repérage amiante avant travaux.pdf
         Annexe CCTP - Diagnostic amiante.pdf|Dossier amiante travaux.pdf|Amiante.pdf|Additif 1 - Etude de sol.pdf""",
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
     "dt": """DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf|2026050312345A07_DT_Regie-des-Eaux--Val-Sud_412345678.pdf|2026050312345A07_Reponse_Regie-des-Eaux_412345679.pdf

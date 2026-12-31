@@ -77,7 +77,7 @@ AUTRES = {
     "Permis de construire modificatif.pdf": "information", "PC modificatif.pdf": "autre", "Arrêté de permis modificatif.pdf": "autre",
     "Mémoire en réponse.docx": "autre", "Réponse technique.docx": "autre", "Réponse entreprise.pdf": "autre", "QR code accès.pdf": "autre",
     "Report de charges fondations.pdf": "autre", "Avis d'appel public à la concurrence.pdf": "avis", "Avis.pdf": "avis",
-    "Note de calcul.pdf": "autre", "Fiche de renseignements.pdf": "autre", "Délai global.pdf": "autre", "Liste des entreprises.pdf": "autre",
+    "Note de calcul.pdf": "information", "Fiche de renseignements.pdf": "autre", "Délai global.pdf": "autre", "Liste des entreprises.pdf": "autre",
     "CCTP lot 12 - Informations.pdf": "cctp", "Règlement de la consultation.pdf": "rc", "Précisions techniques.pdf": "autre",
     "Plan de la place.pdf": "plan", "Courrier entreprise.pdf": "autre",
 }
