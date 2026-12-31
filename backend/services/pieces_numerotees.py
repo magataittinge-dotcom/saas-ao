@@ -3,14 +3,14 @@
 Prises pour communes, les dix cahiers des charges d'un dossier étaient lus pour chaque lot, et ses neuf tableaux de prix demandés à
 l'entreprise. Un numéro seul ne dit rien (« 3_CCTP.pdf » est la troisième pièce) : il compte quand la série entière suit les lots, les mots
 du nom reprenant l'intitulé du lot de même numéro. Au moindre désaccord, les pièces restent communes : mieux vaut un cahier de trop lu
-qu'un cahier oublié."""
+qu'un cahier oublié. Les pièces voisines disent aussi ce que vaut un tiret : « Lot 02-10 », deux lots ou neuf."""
 import re
 from collections import Counter, defaultdict
 from typing import Iterable, Optional
 
 from models.project import types_portant
 from services.document_tagger import PIECES_D_UN_LOT, est_commune, lots_de_la_piece
-from services.lots_cites import dit_tous_les_lots, lots_cites
+from services.lots_cites import dit_tous_les_lots, lots_cites, lots_ecrits
 from services.sans_accents import sans_accents
 
 _MOTS_DE_PIECE = frozenset("cctp ccp cctc dpgf cdpgf bpu dqe bordereau devis".split())
@@ -25,16 +25,28 @@ def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
     """{id: lots} des pièces d'un seul lot dont l'étiquette doit changer : ce que leur nom ou leur titre dit, à défaut le lot de leur série."""
     pieces = [p for p in pieces if p.type in PIECES_D_UN_LOT]
     dits = {p.id: lots_de_la_piece(p) for p in pieces}
+    dits.update({p.id: sans_intervalle(p, pieces, dits[p.id]) for p in pieces})
     dits.update(_numerotees(pieces, dits, lots or []))
     return {p.id: dits[p.id] for p in pieces if list(p.related_lots or []) != dits[p.id]}
 
 
 def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
     """Les lots d'une pièce arrivée ou corrigée après la recherche des lots ; ses voisines gardent les leurs."""
-    if piece.type not in PIECES_D_UN_LOT or not est_commune(piece.related_lots):
+    if piece.type not in PIECES_D_UN_LOT:
         return piece.related_lots
     pieces = [piece, *(v for v in voisines if v.id != piece.id and v.type in PIECES_D_UN_LOT)]
+    if not est_commune(piece.related_lots):
+        return sans_intervalle(piece, pieces, piece.related_lots)
     return _numerotees(pieces, {p.id: p.related_lots for p in pieces}, lots or []).get(piece.id, piece.related_lots)
+
+
+def sans_intervalle(piece, voisines: Iterable, lots: list[str]) -> list[str]:
+    """« Cadre - Lot 02-10 » à côté de « Cadre - Lot 03-05-07 », « … Lot 04 »… : les lots 2 et 10, pas ceux de 2 à 10, quand chaque lot de
+    l'intervalle a déjà sa pièce. Pour une pièce à remplir seulement : un cahier des charges de trop vaut mieux qu'un cahier oublié."""
+    ecrits = lots_ecrits(piece.file_name or "")
+    if not ecrits or piece.type in types_portant("cctp") or not (entre := set(lots) - set(ecrits)):
+        return lots
+    return ecrits if entre <= {lot for v in voisines if v.id != piece.id and v.type == piece.type for lot in lots_ecrits(v.file_name or "")} else lots
 
 
 def _numerotees(pieces: list, dits: dict, lots: list) -> dict:

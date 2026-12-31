@@ -114,13 +114,18 @@ def en_tete(phrase: Optional[str]) -> Optional[EnTete]:
     return EnTete(lots, lu["vises"] is None) if lots and tous_lus else None
 
 
-def _lus(nom: str) -> dict[tuple[int, int], str]:
+def lots_ecrits(nom: str) -> list[str]:
+    """Seulement ceux que le nom écrit : « Lot 02-10 » y vaut les lots 2 et 10, sans ceux de l'intervalle (« Lots 1-5 » reste de 1 à 5)."""
+    return [_canonique(rang) for rang in _lus(nom, plages=False)]
+
+
+def _lus(nom: str, plages: bool = True) -> dict[tuple[int, int], str]:
     """Chaque lot cité, et comment ce nom l'écrit : « 3 », « 7.1 », « 1A », « B »."""
     texte = _a_plat(nom)
     if _COMMUN.search(texte):
         return {}
     sans_dates = _DATE.sub(lambda m: "|" * len(m[0]), texte)
-    return {rang: _ecrit(rang, m["num"]) for m in _LOT.finditer(texte) for rang in _enumeration(sans_dates, m)}
+    return {rang: _ecrit(rang, m["num"]) for m in _LOT.finditer(texte) for rang in _enumeration(sans_dates, m, plages)}
 
 
 def _a_plat(nom: str) -> str:
@@ -130,8 +135,8 @@ def _a_plat(nom: str) -> str:
     return _MACRO_LOT.sub(r"\1", re.sub(r"[\s_]+", " ", re.sub("[‐-―−]", "-", texte)))
 
 
-def _enumeration(texte: str, premier: re.Match) -> list[tuple[int, int]]:
-    """Le premier numéro et ceux qui le suivent."""
+def _enumeration(texte: str, premier: re.Match, plages: bool = True) -> list[tuple[int, int]]:
+    """Le premier numéro et ceux qui le suivent. `plages` : « Lot 1-3 » compte le lot 2 ; « Lots 1-3 » le compte toujours."""
     pluriel, rangs, fin, tiret = bool(premier["s"]), [_rang(premier["num"])], premier.end(), False
     while suite := _SUITE.match(texte, fin):
         rang, lien = _rang(suite["num"]), suite["lien"].strip().lower()
@@ -149,7 +154,7 @@ def _enumeration(texte: str, premier: re.Match) -> list[tuple[int, int]]:
         elif not tiret or etait_un_tiret or _ENCORE_UN_TIRET.match(texte, fin):
             rangs.append(rang)
         elif pluriel or rang[0] == precedent[0] + 1 or (suite["lien"] == "-" and suite["num"][0].isdigit()):
-            rangs += _de_a(precedent, rang)                 # « Lots 1-5 »
+            rangs += _de_a(precedent, rang) if plages or pluriel else [rang]                 # « Lots 1-5 »
         else:
             break
     # « Lots 1 à douze » : un seul numéro compris, la pièce est lue pour tous.

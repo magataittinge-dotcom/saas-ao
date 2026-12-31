@@ -521,10 +521,15 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
 _VERSION = re.compile(r'(?:version|indice|ind|r[eé]v(?:ision)?)\b\W*(?:\w{1,3}(?:$|\W+(?:du|en|au)\b)|$)', re.IGNORECASE)
 
 
+def _longs_mots(texte: str) -> set:
+    return set(re.findall(r'[a-z]{4,}', texte))
+
+
 def _mieux_ecrit(nom: str, connu: str) -> bool:
-    """« Maçonnerie » dit « MACONNERIE » avec sa cédille ; un autre nom ne prend pas la place du premier."""
-    mots, connus = (set(re.findall(r'[a-z]{4,}', _normalize(texte))) for texte in (nom, connu))
-    return connu.isupper() and not nom.isupper() and bool(mots & connus)
+    """« Maçonnerie » dit « MACONNERIE » avec sa cédille ; un autre nom ne prend pas la place du premier, ni le même coupé par une colonne
+    étroite (« Ravalement de », pour « RAVALEMENT DE FACADE »)."""
+    lu, dit = (re.sub(r'[^a-z0-9]+', ' ', _normalize(texte)).strip() for texte in (nom, connu))
+    return connu.isupper() and not nom.isupper() and not dit.startswith(f"{lu} ") and bool(_longs_mots(lu) & _longs_mots(dit))
 
 
 # Un point finit la phrase, sauf dans un nombre ou un sigle (« V.R.D. Les travaux comprennent… »).

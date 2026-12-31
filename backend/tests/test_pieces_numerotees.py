@@ -122,3 +122,27 @@ def test_la_nouvelle_version_d_une_piece_garde_le_lot_de_l_ancienne(client, db_s
     assert r.status_code == 204, r.text
     db_session.expire_all()
     assert db_session.get(ProjectDocument, "v2").related_lots == ["3"]
+
+
+CADRES = ["CMT-Lot 01.docx", "CMT-Lot 02-10.docx", "CMT-Lot 03-05-07-08-12-17.docx", "CMT-Lot 04.docx", "CMT-Lot 06-09-13-15.docx", "CMT-Lot 11.docx",
+          "CMT-Lot 14-16.docx", "CMT-Lot 18.docx"]
+
+
+def test_un_tiret_entre_deux_lots_quand_ceux_du_milieu_ont_leur_piece():
+    """Le lot 5 recevait deux cadres de mémoire : le sien, et celui des lots 2 et 10."""
+    lots = [{"id": f"lot{i}", "nom": f"Lot {i} — Métier"} for i in range(1, 19)]
+    lus = _attaches(CADRES, lots, type_="cadre_reponse")
+    assert (lus[CADRES[1]], lus[CADRES[6]]) == (["2", "10"], ["14", "16"])
+    assert [nom for nom in CADRES if "5" in lus[nom]] == [CADRES[2]]
+    voisines = [_p(nom, "cadre_reponse") for nom in CADRES]
+    assert dans_sa_serie(_p(CADRES[1], "cadre_reponse", lots=[str(n) for n in range(2, 11)]), voisines, lots) == ["2", "10"]      # retypée ensuite
+
+
+@pytest.mark.parametrize("nom, type_, voisines, lots", [
+    ("CMT-Lot 02-04.docx", "cadre_reponse", ["CMT-Lot 01.docx"], ["2", "3", "4"]),                                # le lot 3 n'a que celui-là
+    ("CMT-Lots 2-4.docx", "cadre_reponse", ["CMT-Lot 03.docx"], ["2", "3", "4"]),                                 # « Lots 2-4 » : de 2 à 4
+    ("CMT-Lot 02-05.docx", "cadre_reponse", ["CMT-Lot 03.docx"], ["2", "3", "4", "5"]),                           # le lot 4 resterait sans rien
+    ("CCTP Lot 2-4.pdf", "cctp", ["CCTP Lot 3.pdf"], ["2", "3", "4"]),                                            # un cahier de trop, jamais un oublié
+], ids=["sans-voisine", "pluriel", "un-lot-sans-piece", "cahier"])
+def test_dans_le_doute_le_tiret_reste_un_intervalle(nom, type_, voisines, lots):
+    assert _attaches([nom, *voisines], type_=type_)[nom] == lots

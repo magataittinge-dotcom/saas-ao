@@ -199,3 +199,12 @@ def test_generic_label_never_displayed(caplog):
         out = drop_unlabeled(lots)
     assert [l["id"] for l in out] == ["lot6"]
     assert sum("écarté" in r.message for r in caplog.records) == 2
+
+
+def test_une_colonne_etroite_ne_coupe_pas_le_nom_de_la_liste():
+    """Le tableau des codes CPV réécrit les lots en minuscules, à la ligne dans sa colonne : « Ravalement de », puis « façade »."""
+    rc = ("REGLEMENT DE LA CONSULTATION\nLa présente consultation est divisée en 3 lots.\nLot 1 - DEMOLITION\nLot 2 - RAVALEMENT DE FACADE\n"
+          "Lot 3 - MENUISERIES EXTERIEURES ALUMINIUM\nNomenclature\nLot 1 : Démolition 45111000-1 : Travaux de démolition\nLot 2 : Ravalement de \n"
+          "façade 45443000-4 : Travaux de façade\nLot 3 : Menuiseries \nextérieures \n45421000-4 : Travaux de menuiserie\n")
+    assert [lot.nom for lot in _detect_lots_from_rc_text(rc, "rc")] == [
+        "Lot 1 — Démolition", "Lot 2 — RAVALEMENT DE FACADE", "Lot 3 — MENUISERIES EXTERIEURES ALUMINIUM"]
