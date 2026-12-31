@@ -9,7 +9,7 @@ const COLONNE = / \(signature : (oui|non)\)$/
 
 /** Le passage seul, tel que le dossier l'écrit. */
 export const passageLu = (passage: string | null | undefined): string =>
-  espacesFr((passage ?? '').replace(DEMANDE, '').replace(COLONNE, (_, dit) => (dit === 'oui' ? ' (colonne « Signature » : oui)' : '')))
+  espacesFr((passage ?? '').replace(DEMANDE, '').replace(COLONNE, (_, dit) => (dit === 'oui' ? ' (colonne «\u00a0Signature\u00a0»\u00a0: oui)' : '')))
 
 /** La phrase qui veut signées toutes les pièces de la liste, ou null. */
 export function demandeDeSignature(passage: string | null | undefined): string | null {
