@@ -39,6 +39,9 @@ _NOTEE = (r"(?:(?:,? et |, )(?:de )?(?:la |l')?(?:adequation|pertinence|coherenc
 _DU_CANDIDAT = r" d(?:es|e|u) ?(?:la |l')?(?:candidats?|soumissionnaires?|entreprises?|societe|titulaire)\b"
 _APRES_VENTE = r" d(?:e |es |u |')(?:la |l')?(?:remplacement|garantie|depannage|reparation|validite|paiement|conservation)"
 
+# « Prévention, tri et valorisation des déchets », « prévention des nuisances » : ce ne sont pas les risques de ceux qui travaillent.
+_PREVENIR = r"\bprevention\b(?![^.;:]{0,50}\b(?:dechets?|nuisances?|pollutions?|bruits?|poussieres?)\b)"
+
 _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", proches="partie_a.roles_missions"),
     _sujet(r"\bcv\b|\bcurriculum|\bqualifications?\b|\bencadrement\b|\bconducteurs?\b|\bchefs? de\b|\bhabilitations?\b|\broles?\b|"
            r"\bcompetences?\b", "partie_a.roles_missions", proches="partie_a.organigramme"),
@@ -68,7 +71,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     # le délai du chantier : « le délai de remplacement d'un article », « la durée de garantie » se lisent avec le service après-vente
     _sujet(rf"\bplannings?\b|\bcalendriers?\b|\bdelais?\b(?!{_APRES_VENTE})|\bdurees?\b(?!{_APRES_VENTE})|\bprogramme (?:d'execution|des? travaux)|\bjalons?\b",
            "partie_c.delai", jumelles="partie_b.respect_planning"),
-    _sujet(r"\bsecurite\b|\bpp?sps\b|\bprevention\b|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
+    _sujet(rf"\bsecurite\b|\bpp?sps\b|{_PREVENIR}|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
            jumelles="partie_c.hygiene_securite"),
     # « valorisation des CEE » : les certificats d'économies d'énergie se vendent, les déchets se trient
     _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b(?! (?:des? |de (?:ses|vos|leurs) )?(?:cee|certificats?|primes?)\b)|\breemploi\b|\bbsd\b"

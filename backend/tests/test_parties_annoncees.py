@@ -602,3 +602,56 @@ def test_un_memoire_environnemental_dit_dans_une_phrase_et_dans_celle_qui_suit()
 ])
 def test_un_nom_sans_complement_reste_avec_la_suite_et_la_phrase_d_apres_complete(phrase, elements):
     assert _lus(f"Le mémoire technique précisera {phrase}") == elements
+
+
+# ── Un cadre dont chaque titre dit ses points et ses pages, sans parenthèses ──
+
+CADRE_POINTS_ET_PAGES = """Cadre de mémoire technique
+Lots 03–05–07
+VALEUR TECHNIQUE
+Qualité des produits et matériaux – 10 points :
+Description précise de la nature des ouvrages et de la qualité des matériaux
+- Renseignements techniques portés dans l'offre (fiches techniques des matériaux)
+- Tableau de synthèse des références de matériaux
+TABLEAU ANNEXE MATERIAUX à compléter
+Moyens humains et matériels affectés au chantier – 5 points : (3 pages maximum hors CV)
+L’entreprise apportera notamment les justifications suivantes :
+- Effectifs affectés à l’opération
+- Les moyens matériels proposés pour cette opération
+………………………………………………………………………………
+VALEUR ENVIRONNEMENTALE
+
+Prévention, gestion (tri) et valorisation des déchets sur chantier - 5 points (2 pages maximum)
+………………………………………………………………………………
+………………………………………………………………………………
+Gestion et prévention des nuisances\xa0- 5 points (3 pages maximum)
+Moyens mis en place pour minimiser les nuisances pour le voisinage (poussière, bruit, stockage…)
+………………………………………………………………………………
+"""
+
+
+def test_un_cadre_dont_les_titres_disent_leurs_points_apres_un_tiret():
+    """Vu sur un vrai marché de 18 lots : seules les puces étaient lues. Deux parties notées sans puce, dix points, n'étaient pas au plan."""
+    [liste] = _listes(CADRE_POINTS_ET_PAGES, cadre=True)
+    assert [(p["libelle"], len(p["sous"])) for p in liste["parties"]] == [
+        ("Qualité des produits et matériaux", 2), ("Moyens humains et matériels affectés au chantier", 2),
+        ("Prévention, gestion (tri) et valorisation des déchets sur chantier", 0), ("Gestion et prévention des nuisances", 0)]
+    assert not [p for p in liste["parties"] for d in (p, *p["sous"]) if "…………" in str(d["details"]) or "ENVIRONNEMENTALE" in str(d["details"])]
+
+
+def test_leurs_limites_de_pages_se_lisent_par_chapitre():
+    from services.limite_pages import limite_par_chapitre
+    from services.plan_chapitres import titre_court
+    [liste] = _listes(CADRE_POINTS_ET_PAGES, cadre=True)
+    limite = limite_par_chapitre(liste["parties"], lambda titre: titre_court(titre, exact=True))
+    assert [(f["nom"][:12], f["pages"]) for f in limite["fichiers"]] == [("Moyens humai", 3), ("Prévention, ", 2), ("Gestion et p", 3)]
+
+
+@pytest.mark.parametrize("titre, parties", [
+    ("Prévention, gestion (tri) et valorisation des déchets", {"partie_b.dechets"}), ("Gestion et prévention des nuisances", {"partie_b.environnement"}),
+    ("Prévention des risques et des nuisances", {"partie_b.securite", "partie_b.environnement"}), ("Plan de prévention", {"partie_b.securite"}),
+    ("Prévention, hygiène et sécurité", {"partie_b.securite"}),
+])
+def test_prevenir_des_dechets_n_est_pas_la_securite(titre, parties):
+    from services.sujets_memoire import sujets
+    assert {s.principale for s in sujets(titre)} == parties
