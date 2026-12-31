@@ -224,7 +224,7 @@ def test_sans_plan_demande_la_redaction_suit_les_criteres_notes(client, dossier)
     dossier.add(_exigence("e-visite", "Rendre compte de la visite sur site", "RC 2.pdf"))
     dossier.commit()
     vu = client.get(URL).json()
-    assert vu["plan_acheteur"] == {"origine": "criteres", "chapitres": 3, "suivi": True, "source": {
+    assert vu["plan_acheteur"] == {"origine": "criteres", "chapitres": 3, "suivi": True, "sanction": None, "source": {
         "type": "critere", "document": "RC 2.pdf", "page": None, "extrait": "- Moyens humains (20 points)"}}
     # « Visite sur site » n'est pas dans le règlement : les mots que l'IA en a relevés ne passent pas pour ceux de l'acheteur
     demandes = [(c["titre"], c["demande"]["poids"], c["demande"]["source"]["document"]) for c in vu["chapitres"] if c["demande"]]

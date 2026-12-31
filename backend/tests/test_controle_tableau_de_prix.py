@@ -427,6 +427,8 @@ def test_une_ligne_laissee_vide_se_voit_a_ses_voisines(controle):
     assert rapport["warnings"] == ["1 ligne sans prix : ligne 10 (DOE)"] and _comptes(rapport) == (12, 11, 1)
     toute = [(2, o) for o in ("Études", "Installation de chantier", "DOE", "Dépose des faux plafonds")]
     assert controle(_tranches(*toute))["warnings"] == ["4 lignes sans prix : lignes 13 à 16 du tableur"]
+    sans_numero = [[None, *ligne[1:]] if ligne[1] == "DOE" else [ligne[0] and ligne[0].replace(".", ""), *ligne[1:]] for ligne in _tranches((1, "DOE"))[1:]]
+    assert controle([ENTETE, *sans_numero])["warnings"] == ["1 ligne sans prix : ligne 10 (DOE)"]
 
 
 def test_un_titre_du_meme_nom_qu_un_ouvrage_reste_un_titre(controle):
@@ -444,6 +446,15 @@ def test_un_classeur_jamais_recalcule_ne_dit_que_cela(controle):
     rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, "=D2*E2"], ["2", "Solins", "ml", 10, 5, "=D3*E3"], [None, "TOTAL HT", None, None, None, 5050]])
     assert len(rapport["warnings"]) == 1 and "valeur enregistrée" in rapport["warnings"][0]
     assert (rapport["valid"], _comptes(rapport), rapport["total_ht"]) == (False, (2, 2, 0), None)
+
+
+def test_un_ouvrage_chiffre_plus_bas_en_plusieurs_zones_est_un_titre(controle):
+    """Un bordereau décrit « Géotextile », puis le chiffre par zone ; le même ouvrage, ailleurs, se chiffre sur sa ligne."""
+    decrit = [["Descriptif", "La prestation comprend :"], [None, "La fourniture et la pose."]]
+    bordereau = [["N°", "Désignation", "U", "Prix unitaire"], ["1.1", "Géotextile", "m²", 4], *decrit, ["1.2", "Géotextile", "m²", 3], *decrit,
+                 ["1.3", "Géotextile"], *decrit, ["1.3.1", "Sous carports", "m²", 4], ["1.3.2", "Hors carports", "m²", 5]]
+    assert controle(bordereau)["warnings"] == []
+    assert controle(bordereau[:-2])["warnings"] == ["1 ligne sans prix : ligne 8 (Géotextile)"]
 
 
 def test_des_montants_tapes_en_texte_que_le_total_n_additionne_pas(controle):
@@ -465,6 +476,10 @@ def test_un_total_qui_additionne_des_sous_totaux_faux(controle):
     # un seul chapitre faux : le total ne tombe pas juste non plus, et se dit de même
     assert dits(1100, 200, 3300) == ["Ligne 9 : le total affiché (200,00 €) n'est pas la somme de ses lignes (2 200,00 €)",
                                      "Ligne 14 : le total affiché (4 600,00 €) n'est pas la somme de ses lignes (6 600,00 €)"]
+    # tous les chapitres sauf un, au milieu : c'est celui-là qui se nomme
+    assert dits(1100, 2200, 3300, total=4400) == ["Ligne 14 : le total affiché (4 400,00 €) n'additionne pas celui de la ligne 9 (2 200,00 €)"]
+    # deux chapitres du même montant : rien ne dit lequel
+    assert "n'est pas la somme" in dits(1100, 2200, 3300, 2200, total=6600)[-1]
     # il n'additionne que les deux derniers chapitres : la somme de ceux-là
     assert dits(1100, 200, 3300, total=3500)[-1] == "Ligne 14 : le total affiché (3 500,00 €) n'est pas la somme de ses lignes (5 500,00 €)"
 

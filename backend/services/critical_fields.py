@@ -388,7 +388,7 @@ def accorder_visite(infos: dict, docs: List) -> dict:
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs, date_questions, forme_marche, insertion_sociale, penalites, prestations_supplementaires, remise, signature_offre, usage_ia
+    from services import additifs, date_questions, forme_marche, insertion_sociale, penalites, prestations_supplementaires, remise, signature_offre, usage_ia, variantes_permises
     infos = infos_marche or {}
 
     # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
@@ -400,6 +400,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         remise_value = {"date": jour.isoformat(), "heure": infos.get(additifs.HEURE) or (du_dossier.heure if du_dossier else None)}
         remise_source = (additifs.source(infos, additifs.REMISE) or additifs.source(infos, additifs.HEURE) or remise_source
                          or _locate_value(docs, raw_deadline))
+        if (contredit := remise.jour_contredit(docs)) and contredit[1] == jour:
+            remise_value["jour_ecrit"] = contredit[0]     # « lundi 16 février 2027 », un mardi
     elif raw_deadline:                                    # « courant mars »
         remise_value, remise_source = {"date": raw_deadline, "heure": None}, _locate_value(docs, raw_deadline)
 
@@ -453,6 +455,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "signature_offre": _field(*signature_offre.du_dossier(recentes_d_abord(docs))),
         "forme_marche": _field(*forme_marche.du_dossier(recentes_d_abord(docs))),
         "prestations_supplementaires": _field(*prestations_supplementaires.du_dossier(recentes_d_abord(docs))),
+        "variantes": _field(*((None, None) if additifs.source(infos, "variantes_autorisees") else variantes_permises.du_dossier(recentes_d_abord(docs)))),
         "variantes_exigees": _field(*prestations_supplementaires.variantes_exigees(recentes_d_abord(docs))),
         "insertion": _field(*insertion_sociale.du_dossier(recentes_d_abord(docs))),
     }

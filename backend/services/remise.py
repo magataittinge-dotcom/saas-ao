@@ -6,10 +6,10 @@ De plusieurs heures écrites pour la même remise, la plus tôt : se tromper dan
 import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Iterator
-from datetime import date
+from datetime import date, timedelta
 from typing import NamedTuple, Optional
 
-from models.project import TEXTE_PROVISOIRE, types_portant
+from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, types_portant
 from services.critical_fields import (
     _HEURE,
     _MONTHS_FR,
@@ -26,8 +26,8 @@ _PLIS = r"(?:plis?|offres?|candidatures?|enveloppes?|propositions?)"
 _JOUR = re.compile(
     r"(?<![\dh])(?:(\d{4})-(\d\d)-(\d\d)|(\d\d?)\s?[/.\-]\s?(\d\d?)\s?[/.\-]\s?(\d{4}|\d\d)"
     rf"|(\d\d?)(?:\s?er)?\s+({'|'.join(_MONTHS_FR)})\b(?:\s+(\d{{4}}))?)(?!\d)")
-_SEMAINE = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-_JOUR_DIT = re.compile(rf"\b({'|'.join(_SEMAINE)})\s*,?\s*(?:le\s+)?$")
+SEMAINE = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_JOUR_DIT = re.compile(rf"\b({'|'.join(SEMAINE)})\s*,?\s*(?:le\s+)?$")
 # Ce que nomme le texte devant une heure ou un jour : un rendez-vous qui peut tomber le jour de la remise, un autre sujet, la remise, ou un mot
 # qui vaut pour tous.
 _SUJET = re.compile(
@@ -101,13 +101,19 @@ def jour_dit(plie: str, m: re.Match) -> Optional[str]:
     return dit and dit[1]
 
 
+def le_plus_sur(jour: date, dit: str) -> date:
+    """Des deux jours que peut vouloir dire « lundi 16 », un mardi, le plus tôt : le lundi d'avant, ou le 16 quand ce jour ne vient qu'après."""
+    ecart = (jour.weekday() - SEMAINE.index(dit)) % 7
+    return jour - timedelta(days=ecart) if ecart <= 3 else jour
+
+
 def jour_en(annee: int, m: re.Match, dit: Optional[str]) -> Optional[date]:
     """Ce jour, cette année-là, s'il existe et tombe bien le jour de la semaine que dit le texte."""
     try:
         jour = date(annee, *_jour(m)[1:])
     except ValueError:                          # le 29 février d'une année qui n'en a pas
         return None
-    return jour if dit in (None, _SEMAINE[jour.weekday()]) else None
+    return jour if dit in (None, SEMAINE[jour.weekday()]) else None
 
 
 def jour_avant(plie: str, m: re.Match, remise: Optional[date]) -> Optional[date]:
@@ -298,6 +304,18 @@ def dater(infos: Optional[dict], pieces: Iterable) -> dict:
             infos["date_limite_reponse"] = dite.isoformat()
             break
     return infos
+
+
+def jour_contredit(pieces: Collection) -> Optional[tuple[str, date, dict]]:
+    """« lundi 16 février 2027 », un mardi : (« lundi », le 16 février, sa source). None quand le règlement l'écrit aussi avec son vrai jour, qui
+    dit lequel des deux est la faute, ou quand un additif redonne la remise."""
+    remise, source = du_dossier(pieces)
+    reglements, additifs = ([_strip_accents((p.extracted_text or "").lower()) for p in pieces if p.type in types]
+                            for types in (types_portant("rc"), (TYPE_ADDITIF,)))
+    if remise is None or any(map(lire, additifs)):
+        return None
+    dits = [dit for plie in reglements for m in _JOUR.finditer(plie) if _est_le(m, remise.jour) and (dit := jour_dit(plie, m))]
+    return (dits[0], remise.jour, source) if dits and SEMAINE[remise.jour.weekday()] not in dits else None
 
 
 def du_dossier(pieces: Collection, jour: Optional[date] = None) -> tuple[Optional[Remise], Optional[dict]]:

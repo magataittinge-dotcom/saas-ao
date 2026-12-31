@@ -25,6 +25,7 @@ from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, types_portant
 from services import mots_cles
+from services.formats_du_pli import sans_word
 from services.lot_detector import lot_abrege
 from services.sans_accents import sans_accents
 
@@ -175,9 +176,10 @@ def longueur_des_noms(texte: Optional[str]) -> Optional[int]:
 
 
 class Nommage(NamedTuple):
-    """Ce que le règlement fixe des noms de fichiers."""
+    """Ce que le règlement fixe des fichiers du pli : leur nom, et leur format quand Word n'en est pas."""
     convention: Optional[dict] = None
     longueur: Optional[int] = None
+    sans_word: Optional[str] = None         # la phrase dont la liste de formats n'a pas Word
 
     @property
     def maximum(self) -> int:
@@ -190,7 +192,10 @@ def nommage_du_reglement(pieces) -> Nommage:
     lisibles = (p for type_ in types_portant("rc") for p in pieces
                 if p.type == type_ and p.extracted_text and not p.extracted_text.startswith(TEXTE_PROVISOIRE))
     reglement = next(lisibles, None)
-    return Nommage(detect_naming_convention(reglement.extracted_text), longueur_des_noms(reglement.extracted_text)) if reglement else Nommage()
+    if not reglement:
+        return Nommage()
+    texte = reglement.extracted_text
+    return Nommage(detect_naming_convention(texte), longueur_des_noms(texte), sans_word(texte))
 
 
 def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, maximum: int = FICHIER_MAX) -> str:

@@ -86,6 +86,13 @@ def test_des_clauses_qui_citent_la_piece_ne_la_donnent_pas():
     assert "amiante" in absentes(piece("rc", "RC.pdf", TABLEAU), *CLES, cctp)
 
 
+def test_le_cadre_du_memoire_n_est_pas_dans_une_page_qui_parle_d_un_cadre():
+    regle = piece("rc", "RC.pdf", "5 - Contenu du dossier de consultation\n- Le CCAP\n- Le CCTP\n- Les plans\n- Le cadre du mémoire justificatif des dispositions\n6 - Offres\n")
+    assert absentes(regle, *CLES, piece("bpu_template", "BPU.pdf", "Prix établis dans le cadre du marché. Mémoire des quantités")) == ["cadre"]
+    for porteuse in (piece("autre", "Trame.docx"), piece("autre", "a.pdf", "Cadre de réponse technique"), piece("autre", "a.pdf", "MÉMOIRE JUSTIFICATIF")):
+        assert absentes(regle, *CLES, porteuse) == []
+
+
 def test_rien_a_dire():
     reglement = piece("rc", "RC.pdf", TABLEAU)
     assert absentes(reglement, *CLES, piece("autre", "Scan.pdf", None)) == []                                   # un fichier reste à lire
@@ -108,6 +115,15 @@ def test_la_question_nomme_les_pieces_et_leur_source():
     assert "nous le transmettre, ou nous indiquer où le télécharger" in pa.question(a._replace(pieces=a.pieces[:1]))["question"]
     assert "nous les transmettre" in pa.question(a._replace(pieces=a.pieces[1:]))["question"]
     assert "nous la transmettre" in pa.question(a._replace(pieces=[pa.Annonce("sol", "l’étude de sol", "Étude de sol")]))["question"]
+
+
+@pytest.mark.parametrize("question, deja", [
+    ("Pourriez-vous mettre à disposition le calendrier prévisionnel et le cadre du mémoire justificatif annoncés ?", True),
+    ("Pourriez-vous nous transmettre le calendrier prévisionnel ?", False),                 # le cadre reste à demander
+    ("Pourriez-vous préciser si le mémoire décrit le phasage ?", False), ("", False)])
+def test_l_analyse_les_demande_deja(question, deja):
+    a = pa.Absentes("RC.pdf", 2, [pa.Annonce("planning", "le planning prévisionnel", "x"), pa.Annonce("cadre", "le cadre", "y")])
+    assert pa.deja_demandees(a, [question]) is deja and pa.deja_demandees(a, []) is False
 
 
 @pytest.mark.parametrize("motif", ["dossier de consultation des entreprises ", "le plan de ", "diagnostic de reperage ", "contenu du dossier de consultation\n", "piece n° 1 "])
@@ -137,6 +153,17 @@ def test_la_route_dit_les_pieces_puis_se_tait_quand_elles_arrivent(client, db_se
         db_session.add(ProjectDocument(project_id=PID, type=type_, file_url="x", file_name=f"{nom}.pdf", extracted_text=""))
     db_session.commit()
     assert client.get(f"/api/projects/{PID}/pieces-annoncees").json() == {"document": None, "page": None, "pieces": [], "question": None}
+
+
+def test_la_route_ne_repose_pas_la_question_de_l_analyse(client, db_session, test_org):
+    db_session.add(Project(id=PID, organization_id=test_org.id, name="AO inventé", infos_marche={"points_a_eclaircir": [
+        {"question": "Pourriez-vous transmettre les plans et le diagnostic amiante annoncés au règlement ?", "pourquoi": "", "extrait": "Les plans"}]}))
+    db_session.add(ProjectDocument(project_id=PID, type="rc", file_url="x", file_name="RC.pdf", extracted_text=(
+        "2.3. Contenu du dossier de consultation\nLe CCAP\nLes plans\nLe diagnostic amiante\n3. Offres\n")))
+    db_session.add(ProjectDocument(project_id=PID, type="ccap", file_url="x", file_name="CCAP.pdf", extracted_text=""))
+    db_session.commit()
+    corps = client.get(f"/api/projects/{PID}/pieces-annoncees").json()
+    assert corps["pieces"] == ["les plans", "le diagnostic amiante"] and corps["question"] is None
 
 
 def test_le_dossier_d_une_autre_organisation_reste_introuvable(client, db_session, test_org):

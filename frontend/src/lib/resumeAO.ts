@@ -114,6 +114,8 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   forme_marche?: ChampFormeMarche
   prestations_supplementaires?: ChampPrestations
   variantes_exigees?: ChampPrestations
+  /** Ce que le règlement dit des variantes à ce lot (`services/variantes_permises.py`) ; `sur` : ce qu'elles peuvent changer. */
+  variantes?: { value: { autorisees: boolean; sur: string[] } | null; source: SourceFait | null }
   insertion?: ChampInsertion
 }
 
@@ -180,7 +182,13 @@ export function pointsAVerifier(
       source: champs?.visite_site?.source ?? null,
     })
   }
-  if (typeof i.variantes_autorisees === 'boolean') {
+  const duLot = champs?.variantes?.value
+  if (duLot) {
+    points.push({
+      id: 'variantes', libelle: 'Variantes', source: champs?.variantes?.source ?? null,
+      valeur: duLot.autorisees ? `Les variantes sont autorisées pour ce lot${duLot.sur.length ? `\u00a0: ${duLot.sur.join(', ')}` : ''}.` : 'Les variantes ne sont pas autorisées pour ce lot.',
+    })
+  } else if (typeof i.variantes_autorisees === 'boolean') {
     points.push({ id: 'variantes', libelle: 'Variantes', valeur: i.variantes_autorisees ? 'Les variantes sont autorisées.' : 'Les variantes ne sont pas autorisées.', source: source('variantes_autorisees', /variante/i) })
   }
   const garanties: string[] = []

@@ -385,6 +385,14 @@ test('un chapitre ajouté le dit ; une rubrique que le dossier n’a plus se tai
   assert.equal(lu.match(/Demandé par l’acheteur/g)?.length, 2)
 })
 
+test('un règlement qui pénalise un mémoire écrit autrement : sa phrase se lit avec le plan, même quand le plan montré n’est plus le sien', () => {
+  const sanction = 'Le non-respect de cette trame coûte 2 points.'
+  const lu = (plus: object) => texte(ouvrir({ parties: PLAN, chapitres: NOTES, plan_acheteur: { ...DES_CRITERES, ...plus } }))
+  assert.match(lu({ sanction }), /celles que le dossier demande\. Le règlement y tient\s: «\sLe non-respect de cette trame coûte 2 points\.\s»/)
+  assert.match(lu({ sanction, suivi: false }), /Le règlement y tient/)
+  assert.doesNotMatch(lu({ sanction: null }), /y tient/)
+})
+
 test('une sous-partie demandée le dit ; la demande de son chapitre ne s’y répète pas, une autre pièce y est nommée', () => {
   const lu = (id: string, source = DU_CADRE) => texte(ouvrir({
     parties: PLAN.map((q) => (q.cle === ORGANIGRAMME.cle ? { ...q, attendues: [demande(id, 'Équipe', '1.1', source)] } : q)) }))

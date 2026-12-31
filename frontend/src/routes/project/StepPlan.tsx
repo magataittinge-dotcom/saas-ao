@@ -1,3 +1,4 @@
+import { espacesFr } from '@/lib/espacesFr'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -400,10 +401,15 @@ export default function StepPlan({ project }: { project: Project }) {
           <ChapitrePlan
             key={g.id} numero={numeros.chapitres.get(g.id) ?? ''} titre={g.titre} nombre={g.parties.length}
             demande={vue.chapitres.find((c) => c.id === g.id)?.demande ?? null} citee={citee} pages={pagesDuChapitre(g.id, vue.limite_dossier, longueur)} ajoute={g.id.startsWith('chap_')}
-            description={i !== 0 || !acheteur?.suivi ? undefined
-              : acheteur.origine === 'criteres'
-                ? <>Ces chapitres sont les critères que note le <Sigle code="RC" />, hors prix, dans son ordre. Le plan y range les parties qui y répondent et celles que le dossier demande.</>
-                : <>Ces chapitres sont ceux que l’acheteur demande, dans son ordre. Le plan y range les parties qui servent un sous-critère du <Sigle code="RC" /> et celles que le dossier demande.</>}
+            description={i !== 0 || !acheteur || (!acheteur.suivi && !acheteur.sanction) ? undefined : (
+              <>
+                {acheteur.suivi && (acheteur.origine === 'criteres'
+                  ? <>Ces chapitres sont les critères que note le <Sigle code="RC" />, hors prix, dans son ordre. Le plan y range les parties qui y répondent et celles que le dossier demande.</>
+                  : <>Ces chapitres sont ceux que l’acheteur demande, dans son ordre. Le plan y range les parties qui servent un sous-critère du <Sigle code="RC" /> et celles que le dossier demande.</>)}
+                {acheteur.suivi && acheteur.sanction && ' '}
+                {acheteur.sanction && <>Le règlement y tient&nbsp;: «&nbsp;{espacesFr(acheteur.sanction)}&nbsp;»</>}
+              </>
+            )}
             onEntree={() => { ouvrante.current = partieQuiOuvre(parties, g.id) }}
             onRenommer={(t) => changer(renommerChapitre(parties, g.id, t, ouvrante.current))}
             onVoirSource={voir}

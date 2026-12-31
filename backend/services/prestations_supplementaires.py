@@ -32,7 +32,7 @@ _NUMERO = r"\d{1,2}(?:[-.]\d{1,2})?\b(?![-.]\d)"                                
 _CODE = re.compile(rf"\bp\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?({_NUMERO})")
 _VARIANTE_NOMMEE = re.compile(r"^\W{0,4}variantes?(?:\s+(?:exigee?|imposee?|obligatoire))?\s*(?:n\s?[°o]?\s?)?(\d{1,2})?\s*[:–—-]\s*(?=[^\W\d_])")
 _LOT = re.compile(r"\blots?\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
-_LOT_EN_TETE = re.compile(r"^\W{0,4}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{1,2})\b\s*(?:[-–—:]|p\.?s\.?e\b)")
+_LOT_EN_TETE = re.compile(r"^\W{0,4}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{1,2})\b\s*(?:[-–—:]|p\.?s\.?e(?![a-z]))")
 _LOT_ANNONCE = re.compile(r"\W{0,4}lot\s*(?:n\s?[°o]\s?)?0?(\d{1,2})\b")
 _LOT_SEUL = re.compile(r"\s*(0\d|[1-9]\d)\s*")
 _AVANT_LE_NOM = re.compile(rf"^\W*(?:lot\s*(?:n\s?[°o]\s?)?\d{{1,2}}\b\W*)?(?:p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?{_NUMERO}\W*)?", re.I)
@@ -164,7 +164,8 @@ def _nom(reste: str, dessous: list[str], libre: bool = False) -> Optional[str]:
     nom = reste[_AVANT_LE_NOM.match(reste).end():].strip()
     if not nom[:1].isalpha() or not libre and reste.lstrip()[:1].islower() and not re.match(r"\s*lot\b", reste, re.I) and ":" not in reste[:4]:
         return None
-    for ligne in dessous:
+    nom, colonne, _ = nom.partition("\t")              # « PSE 1-4 | Muret sur domaine privé | Réalisation des murets… » : son libellé, sans la description
+    for ligne in () if colonne else dessous:
         if not ligne[:1].isalnum() or _LOT_SEUL.fullmatch(ligne) or _CODE.search(fond(ligne)) or re.search(r"\b[A-Z]$", nom) or not suit(nom, ligne, pleine=False):
             break
         nom = f"{nom} {ligne}"

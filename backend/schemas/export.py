@@ -122,3 +122,4 @@ class ExportDetail(BaseModel):
     # C13b — convention de nommage détectée dans le RC (template), sinon None
     naming_convention: Optional[str] = None
     naming_longueur: Optional[int] = None      # le nombre de caractères que le règlement accorde au nom d'un fichier
+    sans_word: Optional[str] = None            # la phrase du règlement pour laquelle une pièce déposée en Word part en PDF

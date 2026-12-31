@@ -128,9 +128,102 @@ def test_un_total_qui_ne_couvre_presque_rien_n_est_pas_celui_du_tableau(lire):
     assert lire(*FACADE, _total("=F3")) == []
 
 
-def test_un_fichier_qui_n_est_pas_un_xlsx_ne_se_lit_pas(tmp_path):
-    (tmp_path / "dpgf.xls").write_bytes(b"\xd0\xcf\x11\xe0")
-    assert relire(str(tmp_path / "dpgf.xls")) == []
+def test_un_fichier_qui_n_est_pas_un_classeur_ne_se_lit_pas(tmp_path):
+    (tmp_path / "dpgf.pdf").write_bytes(b"%PDF")
+    assert relire(str(tmp_path / "dpgf.pdf")) == []
+
+
+def test_une_option_plus_loin_sous_son_titre_n_est_pas_un_oubli(lire):
+    """« TRANCHE OPTIONNELLE », puis ses chapitres : le deuxième aussi en relève, même quand son sous-total l'oublie."""
+    suite = [["", "TRANCHE OPTIONNELLE"], ["1", "Salle de soins"], _ligne("Dépose des luminaires"), _ligne("Prises"), ["2", "Sécurité incendie"], ["", "Détection"],
+             _ligne("Détecteur"), _ligne("Câblage"), _total("=SUM(F12:F13)", "Sous total du chapitre")]
+    assert lire(*FACADE, _total("=SUM(F3:F8)", "MONTANT TOTAL HT"), *suite) == []
+
+
+def test_un_chapitre_oublie_porte_le_nom_de_son_sous_total(lire):
+    lignes = [*FACADE[:4], _total("=SUM(F3:F4)", "Sous-total HT de INSTALLATIONS"), ["2", "FAÇADES"], *FACADE[5:], _total("=SUM(F7:F9)", "Sous-total HT de FAÇADES")]
+    assert lire(*lignes, _total("=F10", "MONTANT HT")) == ["Le total de la ligne 11 n'additionne pas « Sous-total HT de INSTALLATIONS » (ligne 5)"]
+    lignes[4] = _total("=SUM(F3:F4)", "SOUS-TOTAL HT")              # sans nom : ses lignes le disent mieux
+    assert "« Installation de chantier » (ligne 3) et « Échafaudage de pied » (ligne 4)" in lire(*lignes, _total("=F10", "MONTANT HT"))[0]
+
+
+def _bloc(debut, prises=None):
+    ht = debut + 5
+    return [["", "PSE 1"], FACADE[2], *FACADE[5:], _total(f"=SUM(F{debut + 1}:F{debut + 4})", "TOTAL HT PSE"), _total(f"=F{ht}*0.2", "TOTAL TVA 20 %"),
+            _total("=SUM({})".format(prises or f"F{ht}:F{ht + 1}"), "TOTAL TTC PSE")]
+
+
+def test_un_ttc_recopie_d_un_autre_tableau(lire):
+    base = [*FACADE, _total("=SUM(F3:F8)"), _total("=F9*0.2", "TVA"), _total("=F9+F10", "TOTAL TTC")]
+    assert lire(*base, *_bloc(12), *_bloc(20)) == []
+    assert lire(*base, *_bloc(12), *_bloc(20, "F$17:F$18"), *_bloc(28, "F$17:F$18")) == [
+        "Les totaux TTC des lignes 27 et 35 additionnent les lignes 17 et 18, pas le hors taxes et la TVA écrits juste au-dessus"]
+    assert lire(*base, *_bloc(12, "F9")) == ["Le total TTC de la ligne 19 additionne la ligne 9, pas le hors taxes et la TVA écrits juste au-dessus"]
+    assert lire(*base, *_bloc(12, "F17:F18")[:-3], _total("=SUM(F$9:F$10)", "TOTAL TTC de la base, pour rappel")) == []         # rien au-dessus : un rappel
+
+
+def _ancien(chemin, lignes):
+    """Les mêmes lignes dans un .xls (Excel 97 à 2003)."""
+    import xlwt
+    classeur = xlwt.Workbook()
+    feuille = classeur.add_sheet("DPGF")
+    for n, ligne in enumerate(lignes):
+        for k, valeur in enumerate(ligne):
+            if isinstance(valeur, str) and valeur.startswith("="):
+                valeur = xlwt.Formula(valeur[1:].replace("{n}", str(n + 1)))
+            if valeur is not None:
+                feuille.write(n, k, valeur)
+    classeur.save(str(chemin))
+
+
+def test_un_ancien_classeur_excel_se_lit_aussi(tmp_path):
+    chemin = tmp_path / "BPU DQE.xls"
+    _ancien(chemin, [*FACADE, _total("=ROUND(SUM(F4:F8);2)")])
+    assert a_dire(str(chemin)) == ["Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"]
+    _ancien(chemin, [*FACADE, _total("=SUM(F3:F8)")])
+    assert a_dire(str(chemin)) == []
+    _classeur(chemin, {"DPGF": [*FACADE, _total("=SUM(F4:F8)")]})             # un .xlsx renommé
+    assert len(a_dire(str(chemin))) == 1
+
+
+def test_une_formule_d_ancien_classeur_qui_ne_se_relit_pas_fait_tout_taire(tmp_path, monkeypatch):
+    """Le sous-total de la ligne 9 porte l'installation de chantier : illisible, il la ferait passer pour oubliée."""
+    import xlrd.formula
+    chemin, lisible = tmp_path / "dpgf.xls", xlrd.formula.decompile_formula
+    _ancien(chemin, [*FACADE, _total("=SUM(F3:F3)", "Sous-total 1"), _total("=F9+SUM(F4:F7)")])
+    assert a_dire(str(chemin)) == ["Le total de la ligne 10 n'additionne pas « Peinture minérale » (ligne 8)"]
+
+    def en_panne(*a, **k):
+        if k["browx"] == 8:
+            raise AssertionError
+        return lisible(*a, **k)
+    monkeypatch.setattr(xlrd.formula, "decompile_formula", en_panne)
+    assert a_dire(str(chemin)) == []
+
+
+def test_les_formules_d_un_ancien_classeur_s_ecrivent_comme_dans_excel(tmp_path):
+    from struct import pack
+
+    import xlwt
+
+    from services.lecture_xls import formules_xls, ouvrir_xls
+    classeur = xlwt.Workbook()
+    classeur.add_sheet("LOT 1").write(12, 5, 10)
+    classeur.add_sheet("Récapitulatif").write(0, 0, xlwt.Formula("ROUND('LOT 1'!F13;2)"))
+    classeur.save(str(tmp_path / "x.xls"))
+    lu = ouvrir_xls(tmp_path / "x.xls")
+    assert formules_xls(lu, 1) == {(1, 1): "ROUND('LOT 1'!F13,2)"}
+
+    def bloc(genre, corps=b""):
+        return pack("<HH", genre, len(corps)) + corps
+
+    def renvoi(ligne):              # « même formule qu'en F3 »
+        return bloc(0x0006, pack("<HHH", ligne, 5, 0) + bytes(14) + pack("<HBHH", 5, 1, 2, 5))
+    produit = bytes.fromhex("4c0000fec04c0000ffc005")         # la case deux colonnes avant, fois celle d'avant
+    lu.mem = b"".join((bloc(0x0809), renvoi(2), bloc(0x04BC, bytes(8) + pack("<H", len(produit)) + produit), renvoi(3),
+                       bloc(0x0809), renvoi(9), bloc(0x000A), bloc(0x000A), renvoi(10)))
+    lu._sh_abs_posn = [0]
+    assert formules_xls(lu, 0) == {(3, 6): "D3*E3", (4, 6): "D4*E4"}                # ni celle d'un graphique, ni celle de la feuille d'après
 
 
 def test_dans_un_classeur_de_plusieurs_lots_seuls_les_onglets_du_lot(tmp_path):

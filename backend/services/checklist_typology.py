@@ -338,6 +338,7 @@ class ChecklistLine:
     si: Optional[str] = None
     demandee_par: frozenset[str] = frozenset()      # toutes les pièces qui la demandent
     du_sous_traitant: tuple[str, ...] = ()          # ce que le dossier demande de lui, en plus du DC4
+    comprise: Optional["ChecklistLine"] = None      # la déclaration sur l'honneur que ce formulaire comprend, et que son passage ne cite pas
 
     @property
     def rang(self) -> tuple[bool, bool, bool]:
@@ -695,3 +696,5 @@ def _tenir_compte_des_formulaires(plan: ChecklistPlan, declaration_a_remplir: bo
             # Le passage cité est celui qui la demande : c'est lui qui dit si elle se rend signée.
             for champ in ("source_excerpt", "source_document", "source_page", "source_exigence_id"):
                 setattr(porteuse, champ, getattr(honneur, champ))
+        else:
+            porteuse.comprise = honneur

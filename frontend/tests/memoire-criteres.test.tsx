@@ -41,6 +41,7 @@ test('le poids que le mémoire peut capter ne compte ni « Valeur économique »
     { nom: 'Valeur économique', poids: 50 }]), 50)
   assert.equal(poidsHorsPrix([{ nom: 'Coût des prestations', poids: 60 }, { nom: 'Délai', poids: 15 }, { nom: 'Insertion par l’activité économique', poids: 25 }]), 40)
   assert.equal(poidsHorsPrix([{ nom: 'Valeur technique', poids: null }]), 0)
+  assert.equal(poidsHorsPrix([{ nom: 'CV de l’encadrement avec références chiffrées', poids: 10 }, { nom: 'Offre chiffrée', poids: 60 }]), 10)
 })
 
 test('parSection range les sous-critères sous chaque partie qui les traite', () => {

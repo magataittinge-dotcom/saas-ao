@@ -328,6 +328,10 @@ def test_un_texte_piege_ne_ralentit_pas(motif):
     ("Sécurité (2 pages maximum) (10 points)", 2),
     ("Sécurité (10 points) - 2 pages max.", 2),
     ("Sécurité : 2 pages maximum. Le candidat décrit ses dispositions.", 2),
+    ("Phasage des travaux (circulation, accès aux commerces) 20 pages max.", 20),
+    ("Moyens affectés au chantier (effectifs > 1 page max. / matériels > 3 pages max.)", 4),
+    ("Moyens affectés au chantier [équipe : une page maximum ; matériel : 2 pages maximum]", 3),
+    ("Moyens affectés au chantier (effectifs / matériels > 3 pages max.)", None),        # une part sans limite : aucune somme
     ("Moyens humains (CV d’une page maximum)", None),         # la longueur du CV, pas celle du chapitre
     ("Moyens humains (CV : 2 pages maximum)", None),
     ("Sécurité : 3 pages minimum", None),

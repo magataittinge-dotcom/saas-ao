@@ -21,7 +21,7 @@ from models.plan_memoire import PlanMemoire
 from models.project import TYPE_ADDITIF, TYPE_CADRE, TYPE_CCP, ProjectDocument, types_portant
 from models.reference import Reference
 from models.team_member import TeamMember
-from services import additifs, plan_chapitres, plan_fiches, plan_memoire, prestations_supplementaires
+from services import additifs, plan_chapitres, plan_fiches, plan_memoire, prestations_supplementaires, trame_sanctionnee
 from services.caracteres import Caracteres, caracteres_imposes
 from services.critical_fields import champs_ranges
 from services.document_tagger import est_commune, get_documents_for_lot
@@ -114,6 +114,8 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     lues = [*listes_du_memoire(pour_le_plan), *_prestations_supplementaires(project, lot, pour_le_plan)]
     listes = _avec_les_notes(project, lues, pour_le_plan)
+    if sanction := trame_sanctionnee.phrase(t["texte"] for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True)):
+        listes = [{**liste, "sanction": sanction} for liste in listes]
     return listes, limite_de_pages(pour_la_longueur, lot, _fichiers(lues)) or _limite_des_chapitres(listes)
 
 
@@ -182,13 +184,14 @@ def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None
 
 def _plan_de_l_acheteur(listes: list[dict], plan: list[dict]) -> Optional[dict]:
     """D'où vient le plan que l'acheteur donne, et si ``plan`` en a tous les chapitres (``suivi``), pour le dire à l'écran ; None s'il n'en
-    donne pas. ``origine`` : « criteres » quand ce sont les sous-critères qu'il note, un conseil ; « dossier » quand il demande ce plan."""
+    donne pas. ``origine`` : « criteres » quand ce sont les sous-critères qu'il note, un conseil ; « dossier » quand il demande ce plan.
+    ``sanction`` : la phrase du règlement qui pénalise un mémoire écrit autrement."""
     liste = plan_chapitres.liste_du_plan(listes)
     if not liste:
         return None
     demandes = [p["id"] for p in liste["parties"]]
     return {"origine": "criteres" if liste.get("notes") else "dossier", "source": liste["parties"][0]["source"], "chapitres": len(demandes),
-            "suivi": set(demandes) <= set(plan_memoire.chapitres_du_plan(plan))}
+            "suivi": set(demandes) <= set(plan_memoire.chapitres_du_plan(plan)), "sanction": liste.get("sanction")}
 
 
 # ── Ce que « Mon entreprise » peut mettre en avant ────────────────────────────

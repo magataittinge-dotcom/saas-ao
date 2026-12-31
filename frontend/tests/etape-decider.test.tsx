@@ -89,6 +89,10 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(par.penalites.valeur, 'Le marché prévoit des pénalités de retard.')
   assert.ok(!/3000|10 %/.test(par.penalites.valeur), 'le détail des pénalités vit dans le bloc trésorerie')
   assert.equal(par.penalites.versTresorerie, true)
+  const variantes = (autorisees: boolean, sur: string[] = []) =>
+    pointsAVerifier({ variantes: { value: { autorisees, sur }, source: null } }, { variantes_autorisees: true }, []).map((p) => p.valeur)
+  assert.deepEqual(variantes(false), ['Les variantes ne sont pas autorisées pour ce lot.'], 'le règlement les permet à un autre lot')
+  assert.deepEqual(variantes(true, ['Structures de chaussée', 'Bordures']), ['Les variantes sont autorisées pour ce lot\u00a0: Structures de chaussée, Bordures.'])
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
   const [limitee] = pointsAVerifier({ visite_site: { value: { statut: 'facultative', date: null, limites: [
     { quoi: 'demande', delai: '8 jours calendaires', jours: 8 }, { quoi: 'visite', date: '2027-01-15' }] }, source: null } }, {}, [])

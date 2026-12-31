@@ -106,13 +106,14 @@ def date_limite_questions(project_id: str, user: User = Depends(get_auth_user), 
 @limiter.limit("60/minute")
 def lire_pieces_annoncees(request: Request, project_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
     """Ce que le règlement annonce dans le dossier de consultation et que Synorix ne reconnaît pas parmi les fichiers déposés."""
-    _get_project_or_404(project_id, user.organization_id, db)
+    questions = [p["question"] for p in pe.lire_points(_get_project_or_404(project_id, user.organization_id, db).infos_marche)]
     pieces = pieces_recues(db, project_id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.uploaded_at, ProjectDocument.extracted_text).all()
     rendre_connexion(db)         # le texte est lu : la recherche n'attend plus la base
     lues = pieces_annoncees.absentes(pieces)
     if lues is None:
         return {"document": None, "page": None, "pieces": [], "question": None}
-    return {"document": lues.document, "page": lues.page, "pieces": [p.nom for p in lues.pieces], "question": pieces_annoncees.question(lues)}
+    return {"document": lues.document, "page": lues.page, "pieces": [p.nom for p in lues.pieces],
+            "question": None if pieces_annoncees.deja_demandees(lues, questions) else pieces_annoncees.question(lues)}
 
 
 @router.post("/{project_id}/points-a-eclaircir", dependencies=[Depends(exiger_budget_ia)])

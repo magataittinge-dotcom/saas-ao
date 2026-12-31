@@ -8,6 +8,7 @@ export const ETIQUETTES_SOURCE_LOT: Readonly<Record<string, string>> = {
   rc_table: 'Vu dans le règlement',
   rc_text: 'Vu dans le règlement',
   filename: 'Vu dans le nom d’une pièce',
+  nom_de_plan: 'Vu dans le nom d’une pièce',
   ia_fallback: 'Complété par IA',
 }
 

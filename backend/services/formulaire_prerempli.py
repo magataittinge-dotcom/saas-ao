@@ -388,6 +388,8 @@ _TIRET = re.compile(r"\s*[-–—:]\s*")
 # « Lot concerné : ……… », « LOT : », « Intitulé et n° du lot : ……… », seul sur sa ligne : le numéro et l'intitulé, ou celui des deux qu'elle nomme.
 _LIGNE_DU_LOT = re.compile(r"(?i)^\s*(?:(?P<dit>(?:intitulé|désignation|nom|numéro|n[°o])(?: (?:et|ou) (?:l['’]|le )?(?:intitulé|désignation|nom|numéro|n[°o]))?) du )?"
                            r"lot(?: concern[ée])?\s*:\s*")
+# « Lot n° ………… », seul sur sa ligne : la page de garde. L'engagement, plus loin, attend le sien.
+_LOT_EN_GARDE, _GARDE = re.compile(r"(?i)^\s*lot n[°o]\s*:?\s*(?=[.…_]{4})"), "lot de la page de garde"
 _NUMERO_DU_LOT, _NOM_DU_LOT = re.compile(r"(?i)\b(?:numéro|n[°o](?!m))"), re.compile(r"(?i)\b(?:intitulé|désignation|nom)\b")
 _INTITULE_DU_LOT = re.compile(r"^indiquer l intitule du (?:ou des )?lots?\b")
 _TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
@@ -409,7 +411,7 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
                     ecrits.add(quoi)
         if marche.get("lot") and not _REPONSE_DE_L_ACHETEUR.search(texte):
             ecrits |= _le_lot(p, texte, marche, ecrits, paragraphes[max(0, i - 8):i], paragraphes[i + 1:i + 9])
-    return ecrits
+    return ecrits - {_GARDE} | {"lot"} if _GARDE in ecrits else ecrits
 
 
 def _nom_entier(marche: Mapping[str, str]) -> str:
@@ -431,6 +433,11 @@ def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: 
         if "lot" not in ecrits:
             _cocher_le_lot(p, [q for q, t in dessus + dessous if _TOUS_LES_LOTS.match(cr.cle_de(t))])
         return {"lot", "nom_du_lot"} if place else {"lot"}
+    if not ecrits & {"lot", _GARDE} and (m := _LOT_EN_GARDE.match(texte)):
+        points = _POINTS.match(texte, m.end())
+        if points and not texte[points.end():].strip(" ."):
+            _poser(_Champ(("lot",), p, m.end(), points.end()), numero)
+            return {_GARDE}
     vide_dessous = not dessous or cr._rien(dessous[0][1])
     if nom and "lot" in ecrits and vide_dessous and _INTITULE_DU_LOT.match(cr.cle_de(texte)):
         _dessous(p, [_nom_entier(marche)])

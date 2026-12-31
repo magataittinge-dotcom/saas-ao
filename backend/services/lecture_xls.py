@@ -1,7 +1,9 @@
 """Ouvre un .xls (Excel 97 à 2003) déposé par un client ; `garde_archives.controler_tableur` a borné sa taille avant."""
 import io
+import re
 from pathlib import Path
-from typing import Iterator
+from struct import unpack_from
+from typing import Iterator, Optional
 
 from services.ole2 import SIGNATURE, Ole2
 
@@ -28,3 +30,51 @@ def feuilles_xls(classeur) -> Iterator:
     for i in range(min(classeur.nsheets, _MAX_FEUILLES)):
         yield classeur.sheet_by_index(i)
         classeur.unload_sheet(i)
+
+
+_FORMULE, _PARTAGEE, _DEBUT, _FIN = 0x0006, 0x04BC, 0x0809, 0x000A
+_ENTIER = re.compile(r"(?<![\w.'])(\d+)\.0(?=[,)+*/-]|$)")             # « ROUND(D9,2.0) »
+_UNE_CASE = re.compile(r"(!\$?([A-Z]{1,3})\$?(\d+)):\$?\2\$?\3\b")     # « 'LOT 1'!F13:F13 »
+_RENVOI = 0x01          # la formule de cette case est écrite une fois, pour toute une plage
+
+
+def formules_xls(classeur, rang: int) -> dict[tuple[int, int], Optional[str]]:
+    """(ligne, colonne), comptées à partir de 1 → sa formule, comme Excel l'affiche, sans le « = » (« SUM(F9:F16) »). None : elle ne se relit pas.
+
+    xlrd n'en rend que la valeur calculée. Il sait pourtant les écrire en clair : on lui donne celles de la feuille, une par une."""
+    from xlrd.formula import FMLA_TYPE_CELL, FMLA_TYPE_SHARED, decompile_formula
+
+    octets, position, profondeur = classeur.mem, classeur._sh_abs_posn[rang], 0
+    lues: dict[tuple[int, int], tuple[bytes, int]] = {}
+    partagees: dict[tuple[int, int], bytes] = {}
+    derniere = None
+    while position + 4 <= len(octets):
+        genre, longueur = unpack_from("<HH", octets, position)
+        corps, position = octets[position + 4:position + 4 + longueur], position + 4 + longueur
+        if genre == _DEBUT:
+            profondeur += 1             # un graphique posé sur la feuille s'écrit dedans
+        elif genre == _FIN:
+            profondeur -= 1
+            if profondeur <= 0:
+                break
+        elif genre == _FORMULE and profondeur == 1 and len(corps) >= 22:
+            derniere = unpack_from("<HH", corps)
+            taille, = unpack_from("<H", corps, 20)
+            lues[derniere] = corps[22:], taille
+        elif genre == _PARTAGEE and profondeur == 1 and derniere and len(corps) >= 10:
+            partagees[derniere] = corps[8:]
+
+    def en_clair(case: tuple[int, int], jetons: bytes, taille: int) -> Optional[str]:
+        type_ = FMLA_TYPE_CELL
+        if jetons[:1] == bytes((_RENVOI,)) and len(jetons) >= 5:
+            partagee = partagees.get(unpack_from("<HH", jetons, 1))
+            if partagee is None:        # une formule matricielle
+                return None
+            type_, jetons, (taille,) = FMLA_TYPE_SHARED, partagee[2:], unpack_from("<H", partagee)
+        try:
+            texte = decompile_formula(classeur, jetons, taille, type_, browx=case[0], bcolx=case[1])
+            return _UNE_CASE.sub(r"\1", _ENTIER.sub(r"\1", texte)) if texte else None
+        except Exception:               # un jeton que xlrd ne connaît pas, ou un fichier abîmé
+            return None
+
+    return {(ligne + 1, colonne + 1): en_clair((ligne, colonne), *formule) for (ligne, colonne), formule in lues.items()}

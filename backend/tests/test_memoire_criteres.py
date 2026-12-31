@@ -99,6 +99,16 @@ def test_le_prix_n_entre_jamais_dans_le_rattachement():
 def test_l_ecran_et_le_serveur_reconnaissent_le_prix_aux_memes_mots():
     ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "memoireCriteres.ts").read_text(encoding="utf-8")
     assert re.findall(r"'([^']+)'", ts.split("const PRIX = [")[1].split("]")[0]) == list(mc._PRIX)
+    assert ts.split("const CHIFFRES_SANS_PRIX = /")[1].split("/g\n")[0] == mc._CHIFFRES_SANS_PRIX.pattern
+
+
+@pytest.mark.parametrize("nom, prix", [
+    ("Expérience du personnel d'encadrement (CV du chef de chantier avec références chiffrées)", False),
+    ("Objectifs chiffrés de tri des déchets", False), ("Engagements environnementaux chiffrés", False),
+    ("Offre chiffrée", True), ("Cohérence du chiffrage", True), ("Références chiffrées et prix des options", True),
+])
+def test_des_nombres_ne_sont_pas_un_prix(nom, prix):
+    assert mc._est_prix(nom) is prix
 
 
 def test_un_placeholder_ne_couvre_rien():

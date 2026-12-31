@@ -16,7 +16,9 @@ const ligne = (plus: Partial<ChecklistItem> = {}, phrases: string[] = [OUBLI]) =
 
 test('la ligne oubliée se nomme, et dit à qui la demander', () => {
   assert.match(ligne(), /À voir avec l’acheteur avant de chiffrer\s: une formule de son tableau est à vérifier\.[\s\S]*Le total de la ligne 9 n[’'&#x27;]+additionne pas «\sInstallation de chantier\s» \(ligne 3\)\./)
-  assert.equal(ligne({}, [OUBLI, 'Le total de la ligne 9 compte plusieurs fois la ligne 6']).match(/Le total de la ligne 9/g)?.length, 2)
+  const deux = ligne({}, [OUBLI, 'Le total de la ligne 9 compte plusieurs fois la ligne 6'])
+  assert.equal(deux.match(/Le total de la ligne 9/g)?.length, 2)
+  assert.match(deux, /chiffrer\s: des formules de son tableau sont à vérifier\./)
 })
 
 test('rien à dire, tableau déjà déposé, pièce écartée, autre formulaire : la ligne n’en parle pas', () => {
@@ -24,7 +26,7 @@ test('rien à dire, tableau déjà déposé, pièce écartée, autre formulaire 
     'rien à dire': ligne({}, []), 'pas encore lu': ecran(<LigneARemplir item={DPGF} />),
     'déjà déposé': ligne({ completed_project_doc_id: 'd', depot_nom: 'DPGF.xlsx', status: 'present' }), 'écartée': ligne({ status: 'non_applicable' }),
     'sans trame': ligne({ template_project_doc_id: undefined }), 'un acte d’engagement': ligne({ document_group: 'completer', document_type_required: 'acte_engagement_template' }),
-  })) assert.doesNotMatch(html, /une formule de son tableau/, cas)
+  })) assert.doesNotMatch(html, /formules? de son tableau/, cas)
 })
 
 test('la ligne demande au serveur le tableau de l’acheteur', () => {

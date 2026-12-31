@@ -37,9 +37,11 @@ from services.docx_sommaire import pages_des_parties
 from services.export_naming import (
     ARCHIVE_MAX, Nommage, apply_convention, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement, sans_numero,
 )
+from services.formats_du_pli import se_convertit
 from services.heure_paris import maintenant
 from services.image_en_pdf import ImageIllisible, en_pdf, est_une_image
 from services.journaux import motif
+from services.libreoffice_isole import convertir_en_pdf
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
 from services.pieces_demandees import ATTRIBUTION
@@ -156,6 +158,7 @@ def get_export_detail(
         memoire_info=memoire_info,
         naming_convention=plan.nommage.convention["template"] if plan.nommage.convention else None,      # C13b
         naming_longueur=plan.nommage.longueur,
+        sans_word=plan.nommage.sans_word if any(e.en_pdf for e in plan.entrees) else None,
     )
     garder_le_recalage(db, project_id)
     return detail
@@ -272,6 +275,12 @@ def export_zip(
                         warnings.append("Cadre de réponse de l'acheteur à remplir et à joindre vous-même")
                 elif est_une_image(entree.chemin):
                     zf.writestr(*_photo_en_pdf(chemin + entree.nom, entree.chemin))
+                elif entree.en_pdf:
+                    rendre_connexion(db)
+                    nom, octets = _word_en_pdf(entree)
+                    zf.writestr(chemin + nom, octets)
+                    if nom != entree.nom:
+                        warnings.append(f"{nom} : resté en Word, que le règlement n'admet pas — à enregistrer en PDF avant le dépôt")
                 else:
                     zf.write(entree.chemin, chemin + entree.nom)
 
@@ -390,6 +399,17 @@ def _photo_en_pdf(chemin: str, photo: FilePath) -> tuple[str, bytes]:
     return chemin.rpartition(".")[0] + photo.suffix, photo.read_bytes()
 
 
+def _word_en_pdf(entree: "EntreeZip") -> tuple[str, bytes]:
+    """La pièce déposée en Word, en PDF ; conversion impossible, le Word tel que déposé."""
+    if entree.copie:
+        return entree.nom, entree.copie.read_bytes()
+    try:
+        return entree.nom, convertir_en_pdf(entree.chemin, entree.chemin.suffix.lower())
+    except PdfConversionError as exc:
+        logger.warning("Une pièce part en Word dans le dossier : %s", motif(exc))
+    return FilePath(entree.nom).stem + entree.chemin.suffix, entree.chemin.read_bytes()
+
+
 class _CadreARemplir:
     """Le cadre de réponse en tableur d'une ligne, lu en base avant que LibreOffice ne serve ; `rempli` se fait sans elle."""
 
@@ -453,6 +473,8 @@ class EntreeZip:
     document_id: Optional[str] = None          # Document.id (coffre, annexe)
     document_projet_id: Optional[str] = None   # ProjectDocument.id (formulaire rempli, cahier de l'acheteur, trame du cadre)
     piece: object = None                       # la ligne de la liste qui demande cette note
+    en_pdf: bool = False                       # déposée en Word, que le règlement n'admet pas (`formats_du_pli`)
+    copie: Optional[FilePath] = None           # son PDF, quand l'aperçu l'a déjà fait
 
 
 @dataclass
@@ -554,8 +576,10 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         if chemin is None or not chemin.exists():
             _signaler(cle, f"{fichier.file_name} : fichier introuvable sur le serveur — à redéposer")
             return None
-        extension = ".pdf" if est_une_image(chemin) else chemin.suffix       # une photo d'attestation : bien des règlements n'admettent pas d'image
-        entree = EntreeZip(dossier, _nommer(dossier, nom, extension), genre, chemin, **ids)
+        en_pdf = bool(nommage.sans_word) and soffice_available() and se_convertit(chemin)
+        copie = _chemin_local(getattr(fichier, "pdf_preview_url", None)) if en_pdf else None
+        extension = ".pdf" if en_pdf or est_une_image(chemin) else chemin.suffix       # une photo d'attestation : bien des règlements n'admettent pas d'image
+        entree = EntreeZip(dossier, _nommer(dossier, nom, extension), genre, chemin, en_pdf=en_pdf, copie=copie if copie and copie.exists() else None, **ids)
         plan.entrees.append(entree)
         return entree
 

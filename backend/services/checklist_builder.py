@@ -286,6 +286,12 @@ def _situer(item: ChecklistItem, line, lecteurs: dict, citation: Optional[dict] 
     item.source_article = lecteur.article_avant(line.source_excerpt, citation)
     extrait, demande = item.source_in_rc, _demande(item)
     item.source_in_rc, signature = lecteur.phrase(line.source_excerpt, _PHRASE_MAX, citation)
+    if not signature and (honneur := line.comprise) and honneur.source_excerpt and honneur.source_document == line.source_document:
+        passage, dite = lecteur.phrase(honneur.source_excerpt, _PHRASE_MAX)
+        if dite == "oui":                                 # le règlement veut signée la déclaration : le DC1, qui la comprend, l'est donc
+            item.source_in_rc, signature = passage, dite
+            item.source_exigence_id, item.source_page = honneur.source_exigence_id, honneur.source_page
+            item.source_article = lecteur.article_avant(honneur.source_excerpt)
     if signature:
         item.source_in_rc += f" (signature : {signature})"
     elif (lue := _demande(item)) != demande and not (lue[1:] == demande[1:] and suite_signee(line.source_excerpt, item.source_in_rc)):

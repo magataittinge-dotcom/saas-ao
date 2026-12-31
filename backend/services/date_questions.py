@@ -16,7 +16,7 @@ from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE
 from services.critical_fields import _HEURE, _MONTHS_FR, _heure_ecrite, _position_d_origine, _strip_accents
-from services.remise import _JOUR, _SEMAINE, _est_le, jour_avant
+from services.remise import SEMAINE, _JOUR, _est_le, jour_avant
 from services.titre_de_piece import page_du_rang
 from services.visite import fin_de_phrase
 
@@ -29,7 +29,7 @@ _UNITES = ("un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf
            "dix-sept", "dix-huit", "dix-neuf", "vingt", "vingt et un", "vingt-deux", "vingt-trois", "vingt-quatre", "vingt-cinq", "vingt-six",
            "vingt-sept", "vingt-huit", "vingt-neuf", "trente")
 NOMBRES = {mot: n for n, mot in enumerate(_UNITES, 1)} | {"une": 1, "vingt-et-un": 21}
-_JOUR_DE_SEMAINE = rf"(?:{'|'.join(_SEMAINE)})"
+_JOUR_DE_SEMAINE = rf"(?:{'|'.join(SEMAINE)})"
 
 # La remise des offres, d'où un délai se compte ; ni celle d'un chantier, ni celle des questions.
 _OFFRES = r"(?:offres?|plis?|candidatures?|propositions?|soumissions?|reponses?|dossiers?|consultation)"

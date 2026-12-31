@@ -130,7 +130,8 @@ test('la phrase qui veut toute la liste signée est citée, et le passage de la 
   assert.equal(phraseSourceSignature(item),
     'Le règlement de la consultation demande une signature\u00a0: «\u00a0les pièces énumérées aux articles 5.1 et 5.2, datées et signées\u00a0». Source\u00a0: RC.pdf, page 8')
   assert.equal(passageLu(passage), 'Imprimé DC1')
-  assert.equal(passageLu('Le DPGF (signature : oui)'), 'Le DPGF (signature\u00a0: oui)')          // la colonne d'un tableau : ses mots
+  assert.equal(passageLu('Le DPGF (signature : oui)'), 'Le DPGF (colonne «\u00a0Signature\u00a0»\u00a0: oui)')          // le mot d'un tableau, pas de sa phrase
+  assert.equal(passageLu('Le mémoire (signature : non)'), 'Le mémoire')
   assert.equal(demandeDeSignature(undefined), null)
 })
 

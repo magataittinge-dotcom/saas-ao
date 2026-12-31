@@ -17,7 +17,7 @@ import type { InfosMarche, SourceFait, StatutVisite, VisiteLue } from '@/types'
 export type { SourceFait }
 
 export interface ChampsCritiquesCarte {
-  date_limite_remise?: { value: { date: string; heure: string | null } | null; source: SourceFait | null }
+  date_limite_remise?: { value: { date: string; heure: string | null; jour_ecrit?: string } | null; source: SourceFait | null }
   visite_site?: { value: VisiteLue | null; source: SourceFait | null }
   criteres?: { value: { nom: string; poids: number | null }[] | null; source: SourceFait | null }
   delai_execution?: { value: string | null; source: SourceFait | null }
@@ -138,6 +138,10 @@ export function rappelReglement(r: EcheanceSource, infos: ProjetCarte['infos_mar
   return `${additif ? `«\u00a0${additif}\u00a0»` : 'Le règlement'} indique le ${dateLongue(r.date)}${r.heure ? `, ${r.heure}` : ''}.`
 }
 
+/** « lundi 16 février 2027 » au règlement, un mardi (`remise.jour_contredit`) : la question est prête dans les questions à l'acheteur. */
+export const jourContredit = (ecrit: string, date: string): string =>
+  `Le règlement écrit «\u00a0${ecrit}\u00a0», et ce jour est un ${dateLongue(date).split(' ')[0]}\u00a0: à faire confirmer par l’acheteur.`
+
 /** Le même jour, et la même heure ou aucune : le règlement dit la même chose, et il donne l'heure et la source. */
 const memeRemise = (suivie: EcheanceSource, reglement: EcheanceSource): boolean =>
   suivie.date.slice(0, 10) === reglement.date.slice(0, 10) && (!suivie.heure || suivie.heure === reglement.heure)
@@ -195,7 +199,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
       id: 'remise', libelle: 'Remise des offres',
       valeur: `${dateLongue(echeance.date)}${echeance.heure ? ` · ${echeance.heure}` : ''}`,
       reste: reste?.texte, action: reste?.action,
-      note: rappel ? rappelReglement(rappel, projet.infos_marche) : undefined,
+      note: rappel ? rappelReglement(rappel, projet.infos_marche) : !corrigee && lue?.value?.jour_ecrit ? jourContredit(lue.value.jour_ecrit, echeance.date) : undefined,
       source: reglement ? lue?.source ?? null : null,
     })
   }

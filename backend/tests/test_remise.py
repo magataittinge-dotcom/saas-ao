@@ -280,3 +280,49 @@ def test_un_texte_hostile_ne_fige_pas_l_application(motif):
     debut = time.perf_counter()
     remise.lire((motif * 100_000)[:100_000], JOUR)
     assert time.perf_counter() - debut < 10
+
+
+# ── « lundi 16 février 2027 », un mardi ───────────────────────────────────────
+
+LUNDI = "Date et heure limites de réception des offres : Lundi 16 février 2027 à 12h00"
+
+
+def _contredit(*textes, additif=None):
+    pieces = [_piece(f"RC{n}.pdf", "rc", texte) for n, texte in enumerate(textes)] + ([_piece("Additif.pdf", "additif", additif)] if additif else [])
+    return remise.jour_contredit(pieces)
+
+
+def test_un_jour_de_la_semaine_qui_n_est_pas_celui_de_la_date_se_dit():
+    dit, jour, source = _contredit(LUNDI)
+    assert (dit, jour) == ("lundi", date(2027, 2, 16)) and "Lundi 16 février 2027" in source["excerpt"]
+    champ = build_critical_fields({"date_limite_reponse": "2027-02-16"}, None, [_piece("RC.pdf", "rc", LUNDI)])["date_limite_remise"]["value"]
+    assert champ == {"date": "2027-02-16", "heure": "12h00", "jour_ecrit": "lundi"}
+    reportee = build_critical_fields({"date_limite_reponse": "2027-02-23"}, None, [_piece("RC.pdf", "rc", LUNDI)])["date_limite_remise"]["value"]
+    assert reportee["date"] == "2027-02-23" and "jour_ecrit" not in reportee                             # le « lundi » d'une autre date que celle montrée
+    juste = build_critical_fields({"date_limite_reponse": "2027-02-16"}, None, [_piece("RC.pdf", "rc", LUNDI.replace("Lundi", "Mardi"))])
+    assert juste["date_limite_remise"]["value"] == {"date": "2027-02-16", "heure": "12h00"}
+
+
+@pytest.mark.parametrize("textes, additif", [
+    ([LUNDI.replace("Lundi", "Mardi")], None), ([LUNDI.replace("Lundi ", "")], None), (["Visite le lundi 16 février 2027."], None),
+    ([LUNDI + ".\nLes plis sont remis avant le mardi 16 février 2027 à 12h00."], None),                  # écrit deux fois, une fois juste
+    ([LUNDI], "La date limite de remise des offres est fixée au mardi 16 février 2027 à 12h00."),
+])
+def test_rien_a_dire_du_jour_de_la_semaine(textes, additif):
+    assert _contredit(*textes, additif=additif) is None
+
+
+@pytest.mark.parametrize("dit, sur", [("lundi", 15), ("samedi", 13), ("mercredi", 16), ("vendredi", 16)])
+def test_des_deux_jours_le_plus_tot(dit, sur):
+    assert remise.le_plus_sur(date(2027, 2, 16), dit) == date(2027, 2, sur)
+
+
+def test_la_question_a_l_acheteur_est_prete():
+    from services import points_eclaircir as pe
+    [question] = pe.normaliser(pe.du_texte([_piece("RC.pdf", "rc", LUNDI)]))
+    assert question["question"] == ("Le règlement fixe la remise des offres au « lundi 16 février 2027 », alors que le 16 février 2027 est un mardi : "
+                                    "pourriez-vous confirmer la date limite de remise des offres ?")
+    assert question["pourquoi"].endswith("visez le lundi 15 février 2027.")
+    du_modele = [{"question": "Pourriez-vous confirmer le jour de la remise des offres, un mardi ou un lundi ?", "pourquoi": "", "extrait": "x"},
+                 {"question": "Quel est le délai de livraison ?", "pourquoi": "", "extrait": "y"}]
+    assert [p["question"] for p in pe.precedes(du_modele, [question])] == [question["question"], "Quel est le délai de livraison ?"]

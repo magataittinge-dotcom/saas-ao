@@ -78,6 +78,20 @@ def test_la_phrase_entiere_et_la_colonne_signature(extrait, phrase, signature):
     assert LecteurRc(RC).phrase(extrait, 300) == (phrase, signature)
 
 
+def test_une_phrase_entre_deux_tableaux_n_a_pas_la_reponse_du_suivant():
+    texte = ("Libellés Signature\nDéclaration sur l'honneur Oui\nLes candidats utilisent les formulaires DC1 et DC2, ou le DUME.\nPièces de l'offre :\n"
+             "Libellés Signature\nL'acte d'engagement (AE) Oui\n")
+    assert LecteurRc(texte).phrase("Les candidats utilisent les formulaires DC1 et DC2", 300)[1] is None
+    assert LecteurRc(texte).phrase("Déclaration sur l'honneur", 300)[1] == "oui"
+
+
+@pytest.mark.parametrize("lignes, signature", [("Le bordereau des prix Oui", "oui"), ("Le bordereau des prix Non", "non"),
+                                               ("Le bordereau des prix Oui\nLe bordereau des prix Non", None), ("Le mémoire Oui", None)])
+def test_une_piece_citee_dans_la_liste_du_dossier_prend_la_reponse_de_sa_ligne(lignes, signature):
+    texte = f"Article 4 - Contenu du dossier\nLe bordereau des prix\nLe CCAP\nArticle 6 - Pièces de l'offre\nLibellés Signature\n{lignes}\n"
+    assert LecteurRc(texte).phrase("Le bordereau des prix", 300) == ("Le bordereau des prix", signature)
+
+
 def test_une_phrase_trop_longue_part_de_l_extrait_et_se_coupe_a_un_mot():
     lue, _ = LecteurRc(RC).phrase("devra indiquer tous les sous-", 60)
     assert lue.startswith("… devra indiquer tous les sous-traitants") and lue.endswith("…") and len(lue) <= 60

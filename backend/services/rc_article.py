@@ -228,12 +228,15 @@ class LecteurRc:
         """Le passage. S'il revient, celui que l'écran montre (`citation`, services/pdf_ancre.py), entouré des mêmes mots ; sinon celui qui
         l'écrit avec les mêmes capitales (« La décomposition du prix… » dans la liste des pièces du dossier, « La Décomposition du
         Prix… » dans celle de l'offre), sinon le premier."""
-        mots = fond(extrait).split()
-        lus = list(re.finditer(r"\s+".join(map(re.escape, mots)), self._texte.plie)) if mots else []
+        lus = self._passages(extrait)
         if citation and len(lus) > 1:
             voisins = [self._voisins(m, citation) for m in lus]
             lus = [m for m, n in zip(lus, voisins) if n == max(voisins)]
         return next((m for m in lus if self._texte.brut[m.start():m.end()].split() == extrait.split()), lus[0] if lus else None)
+
+    def _passages(self, extrait: str) -> list[re.Match]:
+        mots = fond(extrait).split()
+        return list(re.finditer(r"\s+".join(map(re.escape, mots)), self._texte.plie)) if mots else []
 
     def _voisins(self, lu: re.Match, citation: dict) -> int:
         """Combien de mots, avant et après ce passage, sont ceux de la citation."""
@@ -271,6 +274,9 @@ class LecteurRc:
             return extrait, None
         texte, debut, fin = self._texte, lu.start(), self._fin(lu.end())
         signature, reponse = self._signature(lu.start(), lu.end())
+        if signature is None:                        # citée dans la liste du dossier, elle a sa ligne dans le tableau de l'offre
+            ailleurs = {self._signature(m.start(), m.end())[0] for m in self._passages(extrait)} - {None}
+            signature = ailleurs.pop() if len(ailleurs) == 1 else None
         fin = min(fin, reponse)
         if texte.brut[debut].islower():
             debut = debut_de_phrase(texte, debut, FIN_FORTE)
@@ -331,8 +337,8 @@ class LecteurRc:
             reponse = _REPONSE.search(ligne.plie)
             if reponse:
                 return reponse[1], ligne.debut + reponse.start()
-            if not ligne.brut.strip() or _intitule(ligne.brut):
-                break
+            if not ligne.brut.strip() or _intitule(ligne.brut) or _COLONNE_SIGNATURE.fullmatch(_blancs(ligne.plie)):
+                break                               # une phrase entre deux tableaux n'a pas la réponse du suivant
         return rien
 
     def _fin(self, apres: int) -> int:

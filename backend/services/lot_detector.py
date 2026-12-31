@@ -13,7 +13,7 @@ from services.lots_tableur import (
     _sort_key, detect_lots_from_excel,
 )
 from services.pdfium_processus import TravailPdfiumEchoue
-from services.type_de_piece import de_l_existant, explique
+from services.type_de_piece import d_apres_le_nom, de_l_existant, explique
 
 logger = logging.getLogger(__name__)
 
@@ -625,8 +625,21 @@ def _lots_sans_numero(scan_lines: List[str]) -> List[LotDetection]:
 
 def _detect_lots_from_filenames(filenames: List[str]) -> List[LotDetection]:
     """Detect lots referenced directly in file names (confidence 55)."""
-    return [LotDetection(id=f"lot{numero}", nom=f"Lot {numero}", confidence=55, sources=["filename"])
-            for numero in dict.fromkeys(n for nom in filenames for n in _lots_du_nom(nom))]
+    sources: Dict[str, str] = {}
+    for nom in filenames:
+        for numero in _lots_du_nom(nom):
+            source = "filename" if _piece_d_un_lot(nom) else "nom_de_plan"
+            sources[numero] = "filename" if sources.get(numero) == "filename" else source
+    return [LotDetection(id=f"lot{numero}", nom=f"Lot {numero}", confidence=55, sources=[source]) for numero, source in sources.items()]
+
+
+_COMMENCE_PAR_UN_LOT = re.compile(r"[\W\d_]*lots?(?![^\W\d_])", re.I)
+
+
+def _piece_d_un_lot(filename: str) -> bool:
+    """« CCTP lot 4.pdf », « Lot 4 - Plomberie.pdf ». « Esquisse lot 6 et 7.pdf », « Plan lot 14.pdf » montrent aussi bien les parcelles d'un
+    lotissement : à eux seuls, ils n'ajoutent pas un lot à ceux du règlement (`lot_fallback.finaliser_lots`)."""
+    return d_apres_le_nom(filename) not in ("autre", "plan", "information") or bool(_COMMENCE_PAR_UN_LOT.match(filename))
 
 
 def _lots_du_nom(filename: str) -> List[str]:
