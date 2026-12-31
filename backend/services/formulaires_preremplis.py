@@ -38,18 +38,19 @@ class Formulaire:
     def __init__(self, nom: str, type_: str, chemin: Path, identite: dict[str, str], marche: dict[str, str]):
         self.nom = f"{Path(nom).stem}.docx"
         self._chemin, self._attestation = chemin, type_ == TRAMES[VISITE]
+        self._acte = type_ == TRAMES["acte_engagement"]
         self._identite, self._marche = tuple(sorted(identite.items())), tuple(sorted(marche.items()))
 
     def prerempli(self) -> regles.Prerempli:
         """Lève `CadreIllisible` si le fichier ne s'ouvre pas, `PdfConversionError` quand LibreOffice est occupé."""
         fiche = self._chemin.stat()
-        return _prerempli(self._chemin, fiche.st_mtime_ns, fiche.st_size, self._identite, self._marche, self._attestation)
+        return _prerempli(self._chemin, fiche.st_mtime_ns, fiche.st_size, self._identite, self._marche, self._attestation, self._acte)
 
 
 @lru_cache(maxsize=32)
-def _prerempli(chemin: Path, _date: int, _taille: int, identite: tuple, marche: tuple, attestation: bool) -> regles.Prerempli:
+def _prerempli(chemin: Path, _date: int, _taille: int, identite: tuple, marche: tuple, attestation: bool, acte: bool) -> regles.Prerempli:
     """L'écran demande ce qui est écrit, puis le fichier : un seul calcul."""
-    return regles.preremplir(cadre_acheteur.en_docx(chemin), dict(identite), attestation=attestation, marche=dict(marche))
+    return regles.preremplir(cadre_acheteur.en_docx(chemin), dict(identite), attestation=attestation, marche=dict(marche), acte=acte)
 
 
 def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:

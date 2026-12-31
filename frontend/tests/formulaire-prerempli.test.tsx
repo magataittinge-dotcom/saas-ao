@@ -11,7 +11,7 @@ const DC1: ChecklistItem = {
   id: 'l', project_id: 'p', document_type_required: 'dc1_template', source_kind: 'dce_template', template_project_doc_id: 't',
   status: 'manquant', document_group: 'completer', signature_required: false,
 }
-const ligne = (plus: Partial<ChecklistItem> = {}, lu?: { remplis: string[]; a_renseigner: string[] }) =>
+const ligne = (plus: Partial<ChecklistItem> = {}, lu?: { remplis: string[]; a_renseigner: string[]; lot_a_ecrire?: string }) =>
   ecran(<LigneARemplir item={{ ...DC1, ...plus }} />, lu ? [[['formulaire-prerempli', 'p', 't'], lu]] : [])
 const LU = { remplis: ['raison sociale', 'SIRET', 'adresse'], a_renseigner: ['téléphone', 'ville du greffe'] }
 
@@ -25,6 +25,12 @@ test('la ligne dit ce qui est déjà écrit, et ce que « Mon entreprise » ne d
   // chaque renseignement a sa rubrique : le chiffre d'affaires n'est pas dans l'identité
   assert.match(ligne({}, { ...LU, a_renseigner: ['chiffre d’affaires'] }), /href="\/company\?rubrique=certifications&amp;champ=chiffres"/)
   assert.match(ligne({}, { ...LU, a_renseigner: ['SIRET'] }), /href="\/company\?rubrique=identite"/)
+})
+
+test('un acte d’engagement sans place pour le lot : la ligne demande de l’écrire, tant que rien n’est déposé', () => {
+  const lu = { ...LU, lot_a_ecrire: 'Lot 00 – Désamiantage' }
+  assert.match(ligne({}, lu), /Ce formulaire n’a pas de ligne pour votre lot\s: écrivez «\sLot 00 – Désamiantage\s» sur sa première page/)
+  assert.doesNotMatch(ligne({}, LU) + ligne({ completed_project_doc_id: 'd', status: 'present' }, lu), /pas de ligne pour votre lot/)
 })
 
 test('rien à y écrire, ou pas encore lu : la trame de l’acheteur, telle quelle', () => {

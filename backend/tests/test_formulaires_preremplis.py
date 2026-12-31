@@ -146,3 +146,24 @@ def test_le_formulaire_d_une_autre_organisation_n_existe_pas(client, poser, db_s
     piece = ailleurs.rsplit("/", 1)[1]
     ici = f"/api/projects/{AO}/formulaires/{piece}"                          # sa pièce, demandée dans mon appel d'offres
     assert [client.get(a).status_code for a in (ailleurs, f"{ailleurs}/apercu", ici, f"{ici}/apercu")] == [404] * 4
+
+
+@pytest.mark.parametrize("lignes, attendu", [
+    (("3.3 Le présent marché est alloti en 10 lots distincts. Chaque lot constitue un marché attribué à un titulaire.",), "Lot 03 – Couverture"),
+    ((), "Lot 03 – Couverture"),
+    (("Le présent acte porte sur le lot désigné au règlement.",), None),            # il parle du sien : le doute ne dit rien
+    (("Travaux de couverture",), None),                                               # son intitulé y est
+    (("Lot n° ………",), None),                                                          # Synorix l'y écrit
+])
+def test_un_acte_sans_place_pour_le_lot_le_dit(client, poser, db_session, lignes, attendu):
+    """Mairie : un seul acte pour dix lots, et nulle part où dire lequel."""
+    db_session.query(Project).filter(Project.id == AO).update({"selected_lot": "lot3", "selected_lot_name": "Lot 03 — Couverture"})
+    db_session.commit()
+    adresse = poser(octets=_word("ACTE D'ENGAGEMENT", *lignes, "Raison sociale : ………"))
+    assert client.get(f"{adresse}/apercu").json().get("lot_a_ecrire") == attendu
+    autre = poser("Déclaration.docx", "dc2_template", octets=_word("Raison sociale : ………"))
+    assert "lot_a_ecrire" not in client.get(f"{autre}/apercu").json()               # seul l'acte engage sur un lot
+
+
+def test_un_marche_sans_lot_n_a_rien_a_ecrire(client, poser):
+    assert "lot_a_ecrire" not in client.get(f"{poser()}/apercu").json()

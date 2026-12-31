@@ -394,6 +394,8 @@ export interface FormulairePrerempli {
   remplis: string[]
   /** Les champs de « Mon entreprise » à remplir pour en écrire davantage. */
   a_renseigner: string[]
+  /** « Lot 03 – Peinture », quand l’acte d’engagement de l’acheteur n’a aucune place pour le dire. */
+  lot_a_ecrire?: string
 }
 
 /** Le total des tableaux de prix déposés : écrit, ou non, dans l'acte d'engagement déposé (GET /checklist, GET /export/detail). */

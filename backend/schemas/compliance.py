@@ -66,6 +66,7 @@ class FormulairePrerempli(BaseModel):
     """Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur (`services/formulaires_preremplis.py`)."""
     remplis: list[str] = []             # « raison sociale », « adresse »… ; vide : la trame se télécharge telle quelle
     a_renseigner: list[str] = []        # les champs de « Mon entreprise » à remplir pour en écrire davantage
+    lot_a_ecrire: Optional[str] = None  # le lot ouvert, quand l'acte d'engagement de l'acheteur n'a aucune place pour lui
 
 
 class TotauxAVerifier(BaseModel):
