@@ -121,7 +121,9 @@ _NOTE_SEULE = re.compile(r"\W*(?:total\W+|notee?\W+(?:sur\W+)?)?\d{1,3}(?:[.,]\d
 _A_REMPLIR = r"(?:partie |zone |case |cadre )?a (?:completer|remplir|renseigner|preciser)\b"
 # « [Cadre à remplir par l'entreprise) » : vu aussi fermé de travers
 _PLACE = re.compile("|".join(rf"[{a}]\s*{_A_REMPLIR}[^{a}{b}]{{0,80}}[{b}]" for a, b in ((r"\[", r"\])"), (r"(", r")\]"), ("<", ">"), ("«", "»"))))
-_PLACE_NUE = re.compile(rf"\W*(?:{_A_REMPLIR}.{{0,60}}|(?:votre |vos )?reponses?(?: (?:du |de l'|de la |des )?(?:candidat|soumissionnaire|entreprise|entrepreneur)s?)?\W*)$")
+_REPONSE = r"(?:votre |vos )?reponses?(?: (?:du |de l'|de la |des )?(?:candidat|soumissionnaire|entreprise|entrepreneur)s?)?\W*"
+_PLACE_NUE = re.compile(rf"\W*(?:{_A_REMPLIR}.{{0,60}}|{_REPONSE})$")
+_REPONSE_SEULE = re.compile(rf"\W*{_REPONSE}$")
 _CONSIGNE = re.compile(
     r"(?:D[ée]cri(?:re|vez)|D[ée]fini(?:r|ssez)|Fourni(?:r|ssez)|Joi(?:ndre|gnez)|(?:Pr[ée]cis|Indiqu|Pr[ée]sent|List|Identifi|"
     r"D[ée]taill|Expliqu|Justifi|Expos|Mentionn|Renseign|Donn|D[ée]montr|Compl[ée]t|Argument|D[ée]velopp|Cit|Explicit|Illustr|Propos|[ÉE]num[ée]r)"
@@ -143,6 +145,11 @@ def a_remplir(case: str) -> bool:
     """La case ne dit que cela, entre crochets ou non (« A COMPLETER PAR LE CANDIDAT », « Réponse du candidat : »)."""
     plie = fond(case).strip()
     return bool(_PLACE.fullmatch(plie) or _PLACE_NUE.match(plie))
+
+
+def annonce_la_reponse(ligne: str) -> bool:
+    """« Réponse du candidat : », seule sur sa ligne."""
+    return bool(_REPONSE_SEULE.match(fond(ligne).strip()))
 
 
 def est_une_consigne(texte: str) -> bool:

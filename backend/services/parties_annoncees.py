@@ -23,7 +23,7 @@ from typing import NamedTuple
 
 from services.listes_texte import (
     CLASSE_PUCES, INTITULE_MAX, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
-    a_remplir, abrege, debut_de_phrase, en_capitales, est_une_consigne, fond, intitule_de_groupe, ligne_de_sommaire, lire_liste, pied_de_page,
+    a_remplir, abrege, annonce_la_reponse, debut_de_phrase, en_capitales, est_une_consigne, fond, intitule_de_groupe, ligne_de_sommaire, lire_liste, pied_de_page,
     places_a_remplir, reperes, sans_etiquette, suit, titre_d_article, titre_et_consigne,
 )
 from services.memoire_criteres import DES_PAGES, _THEMES, _racines, _racines_precises
@@ -720,6 +720,26 @@ def _cases_par_groupe(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     return [replace(r, niveau=r.niveau - 1) for r in lues if r.niveau]
 
 
+def _reponses_annoncees(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
+    """« - Sous-critère 1 - Méthodologie (30 pts) », ce que l'acheteur y attend, « Réponse du candidat : », puis « 3. Environnement (5 %) » et sa
+    réponse : chaque « Réponse du candidat » est un chapitre, celui du titre noté écrit au-dessus, et les puces entre les deux en sont le
+    contenu. Vide si une seule de ces réponses n'a pas son titre noté."""
+    places = [i for i, x in enumerate(lignes) if x.brut and annonce_la_reponse(x.brut)]
+    if len(places) < 2:
+        return []
+    sortie: list[Rubrique] = []
+    for avant, place in zip([-1, *places], places):
+        i = next((i for i in range(place - 1, avant, -1) if (x := lignes[i]).brut and "\t" not in x.brut and len(x.brut) <= INTITULE_MAX
+                  and _AVEC_SES_POINTS.search(x.plie[-90:])), None)
+        if i is None:
+            return []
+        ligne, dessous = lignes[i], [x for x in lignes[i + 1:place] if re.search(r"\w", x.brut)]
+        puces = lire_liste(t, [x for x in dessous if x.reperes], cadre=True)
+        sortie.append(Rubrique(0, "", ligne.reste or ligne.brut.strip(), ligne.debut, lignes[place].fin, ligne.fin, [x.brut.strip() for x in dessous if not x.reperes]))
+        sortie += [replace(r, niveau=1) for r in puces if r.niveau == 0]
+    return sortie
+
+
 def _rangees_a_remplir(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     """« Modes opératoires Décrire les méthodes… | [À compléter par l'entreprise] » : chaque rangée d'un tableau à deux colonnes, l'une dite
     par l'acheteur, l'autre laissée à l'entreprise. Vide, la seconde ne laisse rien dans le texte : c'est l'en-tête (« | Réponse du
@@ -813,6 +833,8 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
     # « Extension du groupe scolaire / – Site du Port / CADRE DE MÉMOIRE TECHNIQUE » : l'opération et son lieu, pas une première rubrique
     titre = next((i for i, x in enumerate(lignes[:_LIGNES_DE_TETE]) if not x.reperes and en_capitales(x.brut) and _TITRE_DU_CADRE.match(x.plie)), 0)
     lignes = lignes[titre:]
+    if annoncees := _reponses_annoncees(t, lignes):
+        return annoncees
     meilleure: list[Rubrique] = []
     note, essais, puces = (0, 1), 0, set()                     # des numéros simples, à défaut « 1.1 », à défaut des puces
     for i, ligne in enumerate(lignes):
