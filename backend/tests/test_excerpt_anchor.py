@@ -90,3 +90,47 @@ def test_anchor_requirements_batch(caplog):
     assert out[1]["source_excerpt"] is None          # invalide → pas d'ancre
     assert out[2]["source_excerpt"] is None          # doc introuvable → pas d'ancre
     assert any("ancrage" in r.message.lower() for r in caplog.records)
+
+
+# ── Une ligne plus courte que tout autre extrait : « SOSED | Non » dans la liste des pièces de l'offre ──
+LISTE = (
+    "6.2. Pièces de l’offre :\nLibellés Signature\n"
+    "L’acte d’engagement (AE) et ses annexes. Non\n"
+    "SOSED     Non\n"
+    "- un RIB ;\n"
+    "Les fiches techniques des produits proposés par le candidat. Non\n"
+)
+
+
+def test_une_ligne_courte_est_une_source():
+    assert anchor_excerpt("SOSED Non", LISTE) == "SOSED     Non"
+    assert anchor_excerpt("Un RIB", LISTE) == "- un RIB ;"
+
+
+def test_un_mot_court_qui_n_est_pas_la_ligne_n_en_est_pas_une():
+    assert anchor_excerpt("SOSED", LISTE) is None
+    assert anchor_excerpt("Non", LISTE) is None
+
+
+def test_une_ligne_courte_ecrite_deux_fois_ne_dit_pas_laquelle():
+    assert anchor_excerpt("SOSED Non", LISTE + "7. Exécution\nSOSED Non\n") is None
+
+
+def test_sans_trois_lettres_une_ligne_courte_ne_dit_rien():
+    assert anchor_excerpt("< 2 cm", "Rattrapage de niveau\n< 2 cm\n") is None
+
+
+def test_une_ligne_courte_se_cherche_d_abord_dans_la_piece_que_l_ia_designe():
+    lue = anchor_requirements([{"source_excerpt": "SOSED Non", "source_document": "RC.pdf", "exigence": "Remettre le SOSED."}],
+                              {"CCAP.pdf": "SOSED Non\n", "RC.pdf": LISTE})[0]
+    assert (lue["source_document"], lue["source_excerpt"], lue["ancrage_niveau"]) == ("RC.pdf", "SOSED     Non", "exact")
+
+
+def test_la_page_d_une_ligne_courte(monkeypatch):
+    """Le mot entier : « RIB » n'est pas dans « distribution ». Introuvable, la page que l'IA a dite reste."""
+    from services.ai import excerpt_anchor as ea
+    monkeypatch.setattr(ea, "_pages_normalisees", lambda _chemin: [ea._normalize(t) for t in ("La distribution.", "Sommaire", LISTE)])
+    demandes = [{"source_excerpt": "- un RIB ;", "source_document": "RC.pdf", "source_page": 1},
+                {"source_excerpt": "Un plan", "source_document": "RC.pdf", "source_page": 2}]
+    ea.resolve_pages(demandes, {"RC.pdf": "RC.pdf"})
+    assert [d["source_page"] for d in demandes] == [3, 2]

@@ -17,11 +17,13 @@ from services.sujets_memoire import sujets
 EXTRAIT = "extrait_memoire"                 # son type dans la liste des pièces
 
 _NOTE = re.compile(r"(?:(?:une?|la|les?) )?(?:courte |breve )?(?:(?:note|notice|demarche|methodologie|organigramme|memoire(?! (?:technique|justificatif|methodologique)))\b|moyens (?:humains|materiels)\b|"
-                   r"organisation d(?:u|es) (?:chantier|travaux)\b)")
+                   r"organisation d(?:u|es) (?:chantier|travaux)\b|so[gs]ed\b|schema d'organisation\b(?=.*\bdechets?\b))")
 _D_UN_AUTRE = re.compile(r"\b(?:calculs?|dimensionnement|incendie|fabricants?|produits?|entretien|maintenance|utilisation|montage|pose|incidences?|"
                          r"proposes?|equivalente?s?)\b|^(?:une? |la )?(?:note|notice) technique")
 # Ce que le mémoire effleure sans le traiter : une note entière n'en sort pas.
 _EFFLEURE = frozenset({"partie_a.fournisseurs", "partie_a.references", "partie_a.engagement_qualitatif", "partie_c.gpa", "partie_c.delai"})
+_DECHETS = frozenset({"partie_b.dechets"})
+_PLAN_DES_DECHETS = re.compile(r"(?:(?:une?|la|les?) )?(?:so[gs]ed\b|schema d'organisation\b.*\bdechets?\b)")      # « organisation » n'y est pas celle du chantier
 _ENVIRONNEMENT = frozenset({"partie_c.mesures_environnementales", "partie_b.environnement", "partie_b.dechets"})
 _CHANTIER_PROPRE = re.compile(r"\bchantiers? (?:propres?|verts?)\b|\b(?:limitation|maitrise|reduction) des (?:consommations|deplacements|transports)\b|"
                               r"\bconsommations et (?:des )?transports\b")
@@ -44,6 +46,8 @@ def cles_de(nom: str | None) -> frozenset[str]:
     plie = " ".join(sans_accents((nom or "").replace("-", " ")).lower().split())
     if not _NOTE.match(plie) or _D_UN_AUTRE.search(plie):
         return frozenset()
+    if _PLAN_DES_DECHETS.match(plie):
+        return _DECHETS
     cles = frozenset(c for s in sujets(nom or "") if s.principale not in _EFFLEURE for c in (s.principale, *s.gardees, *s.jumelles))
     return cles | _ENVIRONNEMENT if cles & _ENVIRONNEMENT and "dechet" not in plie else cles
 
@@ -58,6 +62,8 @@ def du_memoire(contenu: dict[str, Any] | None, nom: str | None, criteres: Any = 
     cles = cles_de(nom)
     notees = _notees_avec(contenu, criteres, cles)
     gardees = [p for chapitre in chapitres_du_memoire(contenu) if cles and (p := _gardees(contenu, chapitre, cles, notees)).sections]
+    if not gardees and cles == _DECHETS:    # un chapitre de l'acheteur les réunit : « gestion des déchets, réduction des pollutions »
+        gardees = [p for chapitre in chapitres_du_memoire(contenu) if (p := _gardees(contenu, chapitre, _ENVIRONNEMENT)).sections]
     if not gardees:
         return None
     if len(gardees) == 1:                   # un chapitre du même nom que la note : ses parties en sont les chapitres

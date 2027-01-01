@@ -74,7 +74,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(rf"\bsecurite\b|\bpp?sps\b|{_PREVENIR}|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
            jumelles="partie_c.hygiene_securite"),
     # « valorisation des CEE » : les certificats d'économies d'énergie se vendent, les déchets se trient
-    _sujet(r"\bdechets?\b|\btri\b|\bsoged\b|\brecyclage\b|\bvalorisation\b(?! (?:des? |de (?:ses|vos|leurs) )?(?:cee|certificats?|primes?)\b)|\breemploi\b|\bbsd\b"
+    _sujet(r"\bdechets?\b|\btri\b|\bso[gs]ed\b|\brecyclage\b|\bvalorisation\b(?! (?:des? |de (?:ses|vos|leurs) )?(?:cee|certificats?|primes?)\b)|\breemploi\b|\bbsd\b"
            r"|\bproprete\b|\bbonne tenue\b|\bnettoyages?\b",
            "partie_b.dechets"),
     _sujet(r"\bnuisances?\b|\bbruits?\b|\bpoussieres?\b|\briverains?\b", "partie_b.environnement", jumelles="partie_c.mesures_environnementales"),

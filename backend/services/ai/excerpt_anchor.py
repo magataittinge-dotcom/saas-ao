@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 _MIN_RECOVER_SCORE = 0.55   # ≥ 55 % des termes significatifs retrouvés
 _MIN_TERMS = 3
+_EXTRAIT_MIN = 10           # plus court, un extrait ne se retrouve que s'il est une ligne entière (_ligne_entiere)
+_LIGNE_COURTE_MAX = 200     # signes, blancs d'alignement compris
 _MIN_TERMES_COMMUNS = 3     # et au moins 3 termes significatifs en commun
 
 # Mots vides (forme normalisée : minuscules, sans accents). Ils ne comptent pas
@@ -591,6 +593,24 @@ def _occurrences(texte: str, motif: str):
         k = texte.find(motif, k + 1)
 
 
+def _ligne_nue(ligne: str) -> str:
+    return " ".join(_normalize(ligne).split()).strip(" -–—•*·;,.:")
+
+
+def _ligne_entiere(extrait: str, pieces: List[Tuple[str, str, int]], sur_les_lots: bool) -> Optional[Ancrage]:
+    """« SOSED | Non », « - un RIB ; » : une ligne de la liste des pièces est parfois plus courte que tout autre extrait. Elle n'est une
+    source que si l'extrait est la ligne entière, et que la pièce ne l'écrit qu'une fois : ailleurs, un mot si court est partout."""
+    cherche = _ligne_nue(extrait)
+    if not _a_trois_lettres(cherche):
+        return None
+    for nom, texte, _ in pieces:
+        lignes = [(a, b) for a, b in _lignes(texte) if b - a <= _LIGNE_COURTE_MAX and _ligne_nue(texte[a:b]) == cherche]
+        if lignes:
+            a, b = _sans_blancs(texte, *lignes[0])
+            return Ancrage(nom, a, b, "exact", 1.0) if len(lignes) == 1 and not _est_aimant(texte, a, b, sur_les_lots) else None
+    return None
+
+
 def _ancrer(extrait: str, pieces: List[Tuple[str, str, int]], index,
             sur_les_lots: bool = False) -> Optional[Ancrage]:
     """Ancre un extrait sur la meilleure des pièces (nom, texte, rang ; le plus
@@ -598,9 +618,9 @@ def _ancrer(extrait: str, pieces: List[Tuple[str, str, int]], index,
     Un aimant n'est jamais une source ; le tableau des lots l'est seulement si
     l'exigence porte sur les lots (`sur_les_lots`)."""
     extrait = (extrait or "").strip()
-    if len(extrait) < 10:
-        return None
     ordre = sorted(range(len(pieces)), key=lambda i: (pieces[i][2], pieces[i][0]))
+    if len(extrait) < _EXTRAIT_MIN:
+        return _ligne_entiere(extrait, [pieces[i] for i in ordre], sur_les_lots)
     seulement_aimants = False
 
     # 1. Exact : le texte existe tel quel (première occurrence hors aimant)
@@ -754,10 +774,11 @@ _SONDE_NORMALISEE_MIN = 15   # caractères normalisés
 _SONDE_FLUX_MIN = 12         # lettres et chiffres
 
 
-def _page_contenant(sonde: str, pages: List[str], page_indiquee) -> Optional[int]:
+def _page_contenant(sonde: str, pages: List[str], page_indiquee, mot_entier: bool = False) -> Optional[int]:
     """De celles qui contiennent la sonde (numérotées à partir de 1), la plus proche de la page indiquée : l'IA se trompe de peu, et la
     première est souvent un sommaire, ou la liste des pièces remises. Sans page indiquée, la première."""
-    return min((n for n, texte in enumerate(pages, start=1) if sonde in texte), key=lambda n: abs(n - page_indiquee) if page_indiquee else n,
+    motif = re.compile(rf"(?<!\w){re.escape(sonde)}(?!\w)") if mot_entier else None
+    return min((n for n, texte in enumerate(pages, start=1) if (motif.search(texte) if motif else sonde in texte)), key=lambda n: abs(n - page_indiquee) if page_indiquee else n,
                default=None)
 
 
@@ -805,6 +826,8 @@ def resolve_pages(requirements: List[dict], doc_paths: Dict[str, str]) -> int:
         probe = _normalize(debut)
         if len(probe) >= _SONDE_NORMALISEE_MIN:
             page = _page_contenant(probe, _pages(key), indiquee)
+        elif courte := _ligne_nue(excerpt):         # une ligne entière (_ligne_entiere), cherchée en mots entiers
+            page = _page_contenant(courte, _pages(key), indiquee, mot_entier=True)
         # 2. Introuvable : sonde en flux alphanumérique (plan H §2.6), insensible
         #    aux blancs. Sur les 410 extraits réels de Gueux : 399 pages trouvées
         #    avec le texte pdfium (383 avant), 401 avec le texte PyMuPDF (400).
