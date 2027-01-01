@@ -233,7 +233,11 @@ def _completer(accord_cadre: dict, autre: dict) -> bool:
     sans_minimum = not (accord_cadre["sans_minimum"] or accord_cadre["minimum"])
     groupes = [(sans_duree, ("duree", "reconductible", "reconductions", "duree_totale")), (sans_maximum, ("maximum", "maximums")),
                (sans_minimum, ("sans_minimum", "minimum")), (not accord_cadre.get("plusieurs"), ("plusieurs", "titulaires"))]
-    pris = {cle: autre[cle] for manque, cles in groupes if manque for cle in cles if autre.get(cle)}
+    pris: dict = {}
+    for manque, cles in groupes:
+        dit = {cle: autre[cle] for cle in cles if cle in autre}          # un groupe se prend entier : qui lit la durée lit aussi ses reconductions
+        if manque and any(dit.values()):
+            pris |= dit
     accord_cadre.update(pris)
     return "duree" in pris or sans_duree and bool(pris)
 

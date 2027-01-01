@@ -211,8 +211,12 @@ def test_ce_que_la_premiere_piece_ne_dit_pas_la_suivante_le_dit():
     contrat = _piece("Accord-cadre à bons de commande conclu pour une durée de 12 mois, multi-attributaires. Minimum de 20 000 € HT et maximum de 90 000 € HT.",
                      "ccap", "Contrat.doc")
     lu, source = forme_marche.du_dossier([nomme, contrat])
-    assert lu == {"forme": "bons_de_commande", "duree": "12 mois", "minimum": "20 000 € HT", "maximum": "90 000 € HT", "sans_minimum": False, "plusieurs": True}
+    assert lu == {"forme": "bons_de_commande", "duree": "12 mois", "minimum": "20 000 € HT", "maximum": "90 000 € HT", "sans_minimum": False, "plusieurs": True,
+                  "titulaires": None, "reconductible": False}
     assert source["document"] == "Contrat.doc"
+    assert "accord-cadre à bons de commande, 12 mois." in forme_marche.pour_la_redaction([nomme, contrat])
+    reconductible = _piece("Accord-cadre à bons de commande. Il se termine le 31 décembre 2027. Il est reconductible trois fois.", "ccap", "Contrat.doc")
+    assert "accord-cadre à bons de commande, jusqu’au 31 décembre 2027 reconductible 3 fois." in forme_marche.pour_la_redaction([nomme, reconductible])
 
 
 def test_ce_que_le_reglement_dit_la_suivante_ne_le_change_pas():
