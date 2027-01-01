@@ -118,6 +118,15 @@ def test_redepose_rien_ne_double(client, db_session, ao, faire, extension):  # n
 
 
 @avec_libarchive
+def test_un_fichier_abime_dans_l_archive_la_fait_refuser(client, db_session, ao):  # noqa: F811
+    """Le dernier fichier ne se relit pas : sans ce refus, il entrerait au dossier à moitié vide, et rien ne le dirait."""
+    octets = bytearray(_7z(("RC.pdf", RC), ("CCTP.pdf", b"%PDF-" + os.urandom(50_000))))
+    octets[40_000] ^= 0xFF
+    r = _deposer(client, bytes(octets), "DCE.7z")
+    assert r.status_code == 400 and _pieces(db_session) == {}
+
+
+@avec_libarchive
 @pytest.mark.parametrize("nom, octets, constat", [
     ("DCE.7z", b"7z\xbc\xaf\x27\x1c" + b"abime" * 20, "ne s’ouvre pas ici"), ("DCE.rar", _rar(*DOSSIER)[:-180], "ne s’ouvre pas ici"),
     ("DCE.rar", _rar5(*DOSSIER, renvoi="Lot 3/CCTP.pdf"), "ne s’ouvre pas ici"),
