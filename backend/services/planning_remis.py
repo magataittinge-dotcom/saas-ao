@@ -15,26 +15,22 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from models.checklist_item import ChecklistItem
+from services import calendrier_ecrit
 from services import docx_exporter as exporteur
 from services import memoire_markdown as md
+from services.calendrier_ecrit import SEMAINES, dit
 from services.docx_exporter import _add_footer_page_numbers, _blocs_du_texte
 from services.marque_ia import marquer_word
 from services.pieces_demandees import ATTRIBUTION
 from services.sans_accents import sans_accents
-from services.structure_memoire import texte_utile
-from services.texte_libre import abreger, sans_controles
+from services.texte_libre import sans_controles
 from services.visuels.assemblage import HOTES
 from services.visuels.couleurs import ACCENT_PAR_DEFAUT, Theme, couleur_dominante_logo
 from services.visuels.gantt import gantt_svg, phases_valides
 from services.visuels.modele import Visuel
 from services.word_conforme import enregistrer
 
-_NOM_MAX = 90
-# « S3 », « S1 à S2 », « S1–S3 », « semaines 1 à 4 ». Un nombre seul est peut-être une durée : il ne place rien.
-_SEMAINES = re.compile(r"\b(?:s|semaines?)\s?(\d{1,3})(?!\d)(?:\s?(?:a|au|-)\s?(?:s|semaines?)?\s?(\d{1,3})(?![\d/]))?", re.I)
-_TIRETS = re.compile("[‐‑‒–—]")          # `sans_accents` les perdrait
 _DATE = re.compile(r"\b\d{1,2}/\d{1,2}\b")
-_COLONNE = re.compile(r"\b(?:semaines?|periode|calendrier|planning)\b", re.I)
 _PIECE = re.compile(r"\b(?:planning|calendrier|gantt)", re.I)
 
 
@@ -57,62 +53,14 @@ def nomme_un_planning(*noms: str | None) -> bool:
 
 
 def du_memoire(contenu: dict[str, Any] | None, variables: dict[str, Any] | None) -> Planning | None:
-    """Ce que le mémoire dit du calendrier, dans la première partie qui le porte. None : ni phase, ni semaine, ni date."""
-    textes = [t for t in (_texte(contenu, hote) for hote in HOTES["gantt"]) if t]
+    """Ce que le mémoire dit du calendrier, là où il en parle. None : ni phase, ni semaine, ni date."""
+    textes, ecrit = calendrier_ecrit.textes(contenu), calendrier_ecrit.du_memoire(contenu)
     phases = (variables or {}).get("gantt_phases")
     if not phases_valides(phases):
-        phases = next(filter(phases_valides, map(phases_ecrites, textes)), [])
-    tableaux = next(filter(None, (list(_tableaux(t)) for t in textes)), [])
+        phases = ecrit.phases if ecrit else []
+    ordre = sorted(textes, key=lambda section: not ecrit or section != ecrit.section)          # d'abord celui que montre le dessin
+    tableaux = next(filter(None, (list(_tableaux(textes[section])) for section in ordre)), [])
     return Planning(phases, tableaux) if phases or tableaux else None
-
-
-def _texte(contenu: dict[str, Any] | None, hote: str) -> str:
-    partie, _, section = hote.partition(".")
-    sections = (contenu or {}).get(partie)
-    return texte_utile(sections.get(section)) if isinstance(sections, dict) else ""
-
-
-# ─── Le calendrier écrit ───────────────────────────────────────────────────────
-
-def phases_ecrites(texte: str) -> list[dict[str, Any]]:
-    """Les phases du premier tableau dont une colonne donne les semaines. Une phase en deux interventions a deux barres ; une rangée sans
-    numéro de semaine (« 29/07 au 30/08 ») ne se dessine pas : le tableau, lui, la montre."""
-    for tableau in _les_tableaux(texte):
-        entetes = [sans_accents(_lu(e)) for e in tableau.entetes]
-        colonne = next((j for j, e in enumerate(entetes) if _COLONNE.search(e)), None)
-        if colonne is None or len(entetes) < 2:
-            continue
-        rangees = [(_nom(_lu(rangee[0 if colonne else 1])), _intervalles(_lu(rangee[colonne]))) for rangee in tableau.lignes]
-        phases = [{"nom": nom, "debut_semaine": debut, "duree_semaines": fin - debut + 1} for nom, places in rangees if nom for debut, fin in places]
-        if sum(bool(nom and places) for nom, places in rangees) > 1:
-            return phases
-    return []
-
-
-def _les_tableaux(texte: str) -> Iterator[md.Tableau]:
-    return (bloc for bloc in md.analyser(texte) if isinstance(bloc, md.Tableau))
-
-
-def _lu(cellule: list[md.Segment]) -> str:
-    return " ".join("".join(s.texte for s in cellule).split())
-
-
-def _nom(texte: str) -> str:
-    """« Terrassements : décapage, fouille, plateforme… » : ce qui précède le détail, quand le tout est long."""
-    if "[" in texte:                        # un passage à compléter
-        return ""
-    return texte if len(texte) <= _NOM_MAX else abreger(texte.split(" : ")[0], _NOM_MAX)
-
-
-def _intervalles(texte: str) -> list[tuple[int, int]]:
-    """« S1 et S2, puis S9 » : (1, 2) et (9, 9)."""
-    places: list[tuple[int, int]] = []
-    for debut, fin in sorted((int(m[1]), int(m[2] or m[1])) for m in _SEMAINES.finditer(sans_accents(_TIRETS.sub("-", texte)))):
-        if places and debut <= places[-1][1] + 1:
-            places[-1] = places[-1][0], max(fin, places[-1][1])
-        elif 0 < debut <= fin:
-            places.append((debut, fin))
-    return places
 
 
 def _tableaux(texte: str) -> Iterator[md.Bloc]:
@@ -129,8 +77,8 @@ def _tableaux(texte: str) -> Iterator[md.Bloc]:
 
 
 def _date_les_travaux(tableau: md.Tableau) -> bool:
-    cellules = (sans_accents(_lu(c)) for rangee in (tableau.entetes, *tableau.lignes) for c in rangee)
-    return sum(bool(_SEMAINES.search(c) or _DATE.search(c)) for c in cellules) > 1
+    cellules = (sans_accents(dit(c)) for rangee in (tableau.entetes, *tableau.lignes) for c in rangee)
+    return sum(bool(SEMAINES.search(c) or _DATE.search(c)) for c in cellules) > 1
 
 
 # ─── Le fichier ────────────────────────────────────────────────────────────────

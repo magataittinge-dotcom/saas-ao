@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from services.limite_pages import PRESENTATION_COURTE, presentation
 from services.memoire_criteres import _racines_precises
 from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_range
+from services.visuels.assemblage import PLANNING_ECRIT
 
 PREAMBULE = "preambule"
 
@@ -42,12 +43,12 @@ _MARGE = 0.97                   # l'IA compte les mots à peu près, et plutôt 
 
 # Ce qu'un mémoire très court laisse de côté, dans cet ordre. L'organigramme et les références n'y sont pas : l'acheteur les attend. Le
 # planning non plus, sauf quand il l'a demandé dans son propre fichier (`planning_remis`).
-_DESSINS = {
+DESSINS = {
     "carte": "la carte", "moyens matériels": "le dessin des matériels", "schéma de méthodologie": "le schéma de la méthodologie",
-    "moyens humains": "le dessin des effectifs",
+    "moyens humains": "le dessin des effectifs", PLANNING_ECRIT: "le dessin du planning",
 }
 _PLANNING = {"gantt": "le planning, remis dans son propre fichier"}
-_DEJA_AILLEURS = {"moyens matériels", *_PLANNING}       # le texte nomme les matériels ; l'autre fichier porte le planning
+_DEJA_AILLEURS = {"moyens matériels", PLANNING_ECRIT, *_PLANNING}       # le texte nomme les matériels, et donne le calendrier ; l'autre fichier porte le planning
 _PART_DES_DESSINS = 1 / 4
 
 
@@ -172,7 +173,7 @@ def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float 
         devant = presentation(limite)
         corps = limite["pages"] - (devant.garde and "garde" not in limite["sans"]) - (devant.sommaire and "sommaire" not in limite["sans"])
     reste, de_trop = sum(places.values()), {}
-    for nom, libelle in {**_DESSINS, **(_PLANNING if planning_a_part else {})}.items():
+    for nom, libelle in {**DESSINS, **(_PLANNING if planning_a_part else {})}.items():
         if nom in places and (reste > corps * _PART_DES_DESSINS or court and nom in _DEJA_AILLEURS):
             reste -= places[nom]
             de_trop[nom] = libelle

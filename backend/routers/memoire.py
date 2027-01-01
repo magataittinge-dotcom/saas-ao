@@ -50,7 +50,7 @@ from services.informations_memoire import cle as cle_information
 from services.limite_des_notes import note_trop_longue
 from services.limite_pages import PRESENTATION_COURTE, chapitres_limites, depassement, pour_ces_chapitres, presentation, sans_fichiers
 from services.libreoffice_isole import PdfConversionError
-from services.longueur_redaction import Compter, Longueur, avec_les_notes, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
+from services.longueur_redaction import DESSINS, Compter, Longueur, avec_les_notes, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.notifications import emettre, nom_court, prevenir_arret
 from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, repartir
@@ -59,7 +59,7 @@ from services.pages_memoire import Pages, pages_des_chapitres, pages_du_memoire,
 from services.pieces_recues import pieces_recues
 from services.plan_dossier import caracteres_du_memoire, choix_du_plan, limites_des_notes, limites_du_memoire, plan_de_la_redaction
 from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_redige, sections_a_rediger, texte_utile
-from services.visuels.assemblage import DEJA_DIT
+from services.visuels.assemblage import DEJA_DIT, PLANNING_ECRIT
 
 
 from services import activite_ao, pipeline_tracker, quota
@@ -1121,6 +1121,8 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
     caracteres = caracteres_du_memoire(db, project, memoire.lot or "") if db else HABITUELS
     a_remplir = cadre_acheteur.du_memoire(db, project, memoire) if cadre and db else None
     poses = _dessins_du_memoire(project, memoire, org, db, logo_image, debout=_debout(limite, a_remplir))
+    if limite and any(v.nom == PLANNING_ECRIT for v in poses[0]) and PLANNING_ECRIT in _compter(db, project, memoire, org, limite)[2]:
+        poses = [v for v in poses[0] if v.nom != PLANNING_ECRIT], poses[1]
     a_part = bool(limite) and planning_remis.demande(db, project.id, memoire.lot)
     ecrits = a_remplir and a_remplir.a_remplir and {"candidat": cadre_acheteur.candidat(org, db), "lot": lot_name, "en_haut": chapitres_limites(limite)}
     annexes = cadre_acheteur.annexes(db, project, memoire) if ecrits else []
@@ -1226,6 +1228,7 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
             rendre_connexion(db)
         try:
             visuels, carte, de_trop = _qui_tiennent(*poses, limite, contenu, cadre.places(contenu, limite, **ecrits) if limite else ())
+            visuels, de_trop = _sans_deborder(lambda v: cadre.compteur(**ecrits, visuels=v, carte=carte), contenu, limite, visuels, de_trop)
             compter = cadre.compteur(**ecrits, visuels=visuels, carte=carte)
             compter(contenu)                                    # un cadre où il manque un chapitre ne se voit qu'ici
             return compter, limite, de_trop, HABITUELS
@@ -1234,14 +1237,34 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
     limite, caracteres = sans_fichiers(limite), caracteres_du_memoire(db, project, memoire.lot or "")
     visuels, carte, de_trop = _qui_tiennent(*poses, limite, contenu, planning_a_part=a_part, caracteres=caracteres)
     devant = presentation(limite)
-    dessines = {"visuels": visuels, "carte": carte, "caracteres": caracteres}
     ouverture = {"sommaire": devant.sommaire, "bandeau": () if devant.garde else bandeau(**_identite(project, memoire, org, db))}
     retires = {nom: libelle for nom, libelle in _DEVANT_LE_TEXTE.items() if not getattr(devant, nom)}
 
-    def compter(contenu: dict, chapitres: Collection[str] | None = None) -> Pages:
-        return pages_du_memoire(contenu, **ouverture, **dessines, en_haut=chapitres_limites(limite)) if chapitres is None else pages_des_chapitres(contenu, chapitres, **dessines)
+    def avec(visuels: list) -> Compter:
+        dessines = {"visuels": visuels, "carte": carte, "caracteres": caracteres}
 
-    return compter, limite, {**retires, **de_trop}, caracteres
+        def compter(contenu: dict, chapitres: Collection[str] | None = None) -> Pages:
+            return pages_du_memoire(contenu, **ouverture, **dessines, en_haut=chapitres_limites(limite)) if chapitres is None else pages_des_chapitres(contenu, chapitres, **dessines)
+        return compter
+
+    visuels, de_trop = _sans_deborder(avec, contenu, limite, visuels, de_trop)
+    return avec(visuels), limite, {**retires, **de_trop}, caracteres
+
+
+def _sans_deborder(avec: Callable[[list], Compter], contenu: dict, limite: dict | None, visuels: list, de_trop: dict[str, str]) -> tuple[list, dict[str, str]]:
+    """Le planning dessiné d'après le calendrier écrit n'avait pas de place gardée : il ne reste que si le mémoire tient avec lui."""
+    if not limite or all(v.nom != PLANNING_ECRIT for v in visuels) or not any(dit for _, _, dit in _face_a_la_limite(avec(visuels), contenu, limite)):
+        return visuels, de_trop
+    return [v for v in visuels if v.nom != PLANNING_ECRIT], {**de_trop, PLANNING_ECRIT: DESSINS[PLANNING_ECRIT]}
+
+
+def _face_a_la_limite(compter: Compter, contenu: dict, limite: dict | None, pages=None) -> list[tuple[int, dict | None, str | None]]:
+    """(ses pages comptées, sa limite, ce qui la dépasse), pour chaque fichier de l'acheteur qui a la sienne, sinon pour le mémoire entier (``pages``, s'il est
+    déjà compté)."""
+    if fichiers := [f for f in (limite or {}).get("fichiers") or () if f["pages"]]:
+        return [(n := compter(contenu, f["chapitres"]).comptees(f["sans"]), f, depassement(n, f)) for f in fichiers]
+    n = (pages or compter(contenu)).comptees(limite["sans"] if limite else ())
+    return [(n, limite, depassement(n, limite))]
 
 
 def _avec_les_dessins(db, project, memoire, org, plan: list[dict] | None, de_trop: Collection[str] = ()) -> list[dict] | None:
@@ -1314,15 +1337,12 @@ def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None
     contenu = memoire.content_json or {}
     suivie, du_dossier = _limites(db, project, memoire, exigences)
     compter, limite, de_trop, caracteres = _compter(db, project, memoire, org, suivie)
-    pages, fichiers = compter(contenu), [f for f in (limite or {}).get("fichiers") or () if f["pages"]]
-    if fichiers:
-        chacun = [(compter(contenu, f["chapitres"]).comptees(f["sans"]), f) for f in fichiers]
-        longs = {i: dit for i, (n, f) in enumerate(chacun) if (dit := depassement(n, f))}
-        comptees, trop = sum(n for n, _ in chacun), "\u00a0; ".join(longs.values()) or None
-        limite = {**limite, "source": fichiers[next(iter(longs), 0)]["source"]}
-    else:
-        comptees = pages.comptees(limite["sans"] if limite else ())
-        trop = depassement(comptees, limite)
+    pages = compter(contenu)
+    chacun = _face_a_la_limite(compter, contenu, limite, pages)
+    longs = [(dit, f) for _, f, dit in chacun if dit]
+    comptees, trop = sum(n for n, *_ in chacun), "\u00a0; ".join(dit for dit, _ in longs) or None
+    if limite:
+        limite = {**limite, "source": (longs[0][1] if longs else chacun[0][1])["source"]}
     if limite and getattr(pages, "garde", 0):
         limite = {**limite, "precision": ", ".join(filter(None, (limite["precision"], "sans la page de garde de l’acheteur")))}
     return {"pages": pages.total, "pages_comptees": comptees, "limite_pages": limite, "limite_dossier": du_dossier,

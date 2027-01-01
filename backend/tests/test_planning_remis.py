@@ -15,10 +15,11 @@ from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
 from routers import export
 from services import memoire_markdown as md
+from services.calendrier_ecrit import phases_ecrites
 from services.checklist_typology import classer
 from services.marque_ia import VALEUR
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
-from services.planning_remis import du_memoire, en_word, nomme_un_planning, phases_ecrites
+from services.planning_remis import du_memoire, en_word, nomme_un_planning
 from services.signature_demandee import sans_dire_signe
 from tests.test_pieces_ajoutees import _ajouter, _deposer
 from tests.test_pieces_par_lot import AO, _liste, _refaire, _zip, ao  # noqa: F401
@@ -72,6 +73,7 @@ def test_les_phases_se_relisent_dans_le_calendrier_du_memoire():
 @pytest.mark.parametrize("ecrit, lu", [
     ("S5 à S7 (30/09 au 18/10)", [(5, 3)]), ("S1-S4", [(1, 4)]), ("Semaines 2 à 4", [(2, 3)]), ("semaine 9", [(9, 1)]), ("S8, avant les enrobés", [(8, 1)]),
     ("S5, S6 et S7", [(5, 3)]), ("S1 à S2, puis S9", [(1, 2), (9, 1)]), ("S4 – 30/08", [(4, 1)]),
+    ("Avant S36", []), ("À partir de S5", []), ("Dès la S4", []), ("Fin S6", [(6, 1)]), ("S1 à S3, réception avant S9", [(1, 3)]),
     # une durée, une date, un intervalle à l'envers : aucune semaine n'est inventée
     ("3 semaines", []), ("3", []), ("29/07 au 30/08", []), ("S6 à S4", []), ("S0", []),
 ])
@@ -107,6 +109,12 @@ def test_les_tableaux_dates_suivent_avec_leur_intertitre():
     tableaux = du_memoire({"partie_c": {"delai": CALENDRIER}}, None).tableaux
     assert ["".join(s.texte for s in b.segments) for b in tableaux if isinstance(b, md.Titre)] == ["Phasage", "Jalons"]
     assert [type(b) for b in tableaux] == [md.Titre, md.Tableau, md.Titre, md.Tableau, md.Tableau]
+
+
+def test_les_tableaux_sont_ceux_du_calendrier_dessine():
+    court = _tableau(["Phase", "Semaines"], ["Préparation", "S1 à S3"], ["Travaux", "S4 à S7"])
+    lu = du_memoire({"partie_b": {"respect_planning": CALENDRIER}, "partie_c": {"delai": court}}, {})
+    assert len(lu.phases) == 3 and [len(b.lignes) for b in lu.tableaux if isinstance(b, md.Tableau)] == [3, 2, 2]
 
 
 def test_un_autre_chapitre_peut_porter_le_calendrier():
