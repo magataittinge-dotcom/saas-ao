@@ -51,6 +51,24 @@ def test_specification_separe_le_commun_du_propre_au_lot():
     assert "CCTP-LOT-5" in lot5["pass2_text"] and lot9["pass2_text"] is None
 
 
+def test_la_piece_ecrite_pour_un_lot_est_toute_a_lui():
+    """Le cahier « VMC Plomberie » du lot « Ventilation » : l'IA en écartait la plomberie, que son tableau de prix chiffre."""
+    from routers.analysis import _build_lot_spec
+
+    def entetes(lot, *pieces, noms=None):
+        spec = _build_lot_spec([_Piece(nom, lots, f"Texte de {nom} " * 10) for nom, lots in pieces], lot, noms or {"lot5": "Lot 05 — Sols", "lot6": "Lot 06 — Électricité", "lot7": "Lot 07 — Ventilation"})
+        return spec["lot_header"], spec["entete_propre"]
+
+    commun, propre = entetes("lot7", ("CCTP Généralités.pdf", ["all"]), ("CCTP_VMC_PB.pdf", ["7"]))
+    assert "Ignore les informations relatives aux autres lots" in commun and "Ignore" not in propre
+    assert propre.startswith("IMPORTANT : Cette pièce est celle du Lot 07 — Ventilation. Tout ce qu'elle demande concerne ce lot")
+    pour_deux = entetes("lot7", ("CCTP fluides.pdf", ["6", "7"]), ("CCTP_VMC_PB.pdf", ["7"]))
+    assert pour_deux[1] == pour_deux[0] == commun
+    partagee = entetes("lot1a", ("CCTP 01.pdf", ["1"]), noms={"lot1a": "Lot 1a", "lot1b": "Lot 1b"})
+    assert partagee[1] == partagee[0]
+    assert entetes(None, ("CCTP 07.pdf", ["7"])) == ("", "")
+
+
 def test_passe2_prefixe_commun_identique_et_cache_ecrit_une_fois(client, db_session, test_org, monkeypatch):
     from models.organization import Organization
     from models.project import Project, ProjectDocument

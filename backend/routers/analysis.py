@@ -33,7 +33,7 @@ from services.ai.dce_analyzer import (
 )
 from services.ai.dtu_autorises import lot_cible
 from services.document_tagger import (
-    concerne_tous_les_lots, est_commune, get_documents_for_lot, ids_des_lots, rattache_au_lot, _normalize_lot_num,
+    concerne_tous_les_lots, d_un_seul_lot, est_commune, get_documents_for_lot, ids_des_lots, rattache_au_lot, _normalize_lot_num,
 )
 from services.critical_fields import CLE_DOSSIER, cle_lot
 from services.ouvrages_du_lot import texte_ouvrages_du_lot
@@ -457,8 +457,11 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
 
     parts: list = []
     communs: list = []   # pièces communes à tous les lots (lot 00, CCTP sans lot) : préfixe en cache
+    siennes = bool(lot_num_norm)        # les autres ne sont écrites que pour ce lot ; « 1 » vaut pour 1a et 1b
     for doc, texte in _sections([d for d in docs if pour_un_lot(d) and (seules is None or d.id in seules)], all_docs, truncated):
-        (communs if concerne_tous_les_lots(doc.related_lots, lots_du_rc) else parts).append(texte)
+        commune = concerne_tous_les_lots(doc.related_lots, lots_du_rc)
+        (communs if commune else parts).append(texte)
+        siennes = siennes and (commune or (d_un_seul_lot(doc.related_lots) and _normalize_lot_num(doc.related_lots[0]).startswith(lot_num_norm)))
     if seules is None:
         decrits = ouvrages_decrits(filter(envoyable, docs), filter(envoyable, all_docs))
         tableaux = [d for d in all_docs if d.type == TYPE_ADDITIF] if decrits else all_docs     # un tableau corrigé change le dossier
@@ -474,6 +477,7 @@ def _build_lot_spec(all_docs, lot_id, lot_names, nom=None, seules=None) -> dict:
         # Identique pour tous les lots : envoyé en premier, en cache (décision du 26/10).
         "pass2_commun": "\n\n".join(communs) if communs else None,
         "lot_header": entete_du_lot(lot_label),
+        "entete_propre": entete_du_lot(lot_label, sa_piece=siennes),
         "docs_sent": pieces,
         "truncated": truncated,
     }
@@ -772,7 +776,7 @@ def _run_analysis_job_corps(
             if spec["pass2_text"]:
                 r2 = analyzer._run_pass_chunked(
                     spec["pass2_text"], DCE_PASS2_SYSTEM, f"passe2-{spec['lot_id']}",
-                    project_id, spec["lot_header"],
+                    project_id, spec["entete_propre"],
                     spec["etape"],
                     role=ROLE_PASSE_2,
                 )
