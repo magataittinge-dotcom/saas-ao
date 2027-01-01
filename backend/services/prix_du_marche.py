@@ -36,6 +36,11 @@ _COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
 _RANGEE = re.compile(r"(?i)(?:(?:^|\n)[^\S\n]*|\blots?[^\S\n]*)(?:n[°o][^\S\n]*)?(\d{1,2}[a-z]?)\b(?![.,)]?\d)[^\n=]{0,60}\n?[^\S\n]*$")
 
+# « 6 », « 9 PEINTURE – » : le numéro du lot en tête de sa rangée, l'index et la nature des travaux entre lui et sa formule.
+_NUMERO_EN_TETE = re.compile(r"(?:^|\n)[^\S\n]*(?:lot[^\S\n]*(?:n[°o])?[^\S\n]*)?0?(\d{1,2})(?=\s)", re.I)
+_RANGEES_MIN = 3
+_DES_LOTS, _ANNONCE = re.compile(r"\blots?\b", re.I), 2_500          # « révisés selon chacun des lots » : des rangées numérotées seules ne sont pas des lots
+
 
 class Prix(NamedTuple):
     regimes: frozenset[str]                     # ce que le contrat écrit ; ferme et révisable à la fois : selon le lot, la durée ou l'année
@@ -99,10 +104,28 @@ def _formule(texte: str, lot: str) -> Optional[str]:
         if rangee := _RANGEE.search(texte, max(0, m.start() - 80), m.start()):
             for numero in lots_cites(f"lot {rangee[1]}"):
                 par_lot.setdefault(numero, _seule(_entiere(texte, m)))
+    if len(rangees := _par_rangee(texte, formules)) > len(par_lot):
+        par_lot = {numero: _seule(_entiere(texte, m)) for numero, m in rangees.items()}
     if len(par_lot) > 1:
         return par_lot.get(lot.removeprefix("lot"))
     # Un contrat ferme pour l'un, révisable pour l'autre, écrit les deux : l'actualisation ne joue qu'une fois, la révision chaque année.
     return _seule(_entiere(texte, next((m for m in formules if not _pour_actualiser(texte, m.start())), formules[0]))) if formules else None
+
+
+def _par_rangee(texte: str, formules: list[re.Match]) -> dict[str, re.Match]:
+    """Un tableau dont chaque case va à la ligne : « 6 ⏎ MENUISERIES ⏎ BT43 (30 %) ⏎ … ⏎ P = … ». Entre deux formules, le numéro qui suit
+    celui du lot d'avant ; rien si la suite se rompt avant la troisième."""
+    rangees: dict[str, re.Match] = {}
+    fin, attendu = 0, 1
+    for m in formules:
+        debut = fin if rangees else max(0, m.start() - _LONGUE)
+        if str(attendu) not in {n[1] for n in _NUMERO_EN_TETE.finditer(texte[debut - 1 if debut else 0:m.start()])}:
+            if rangees:
+                break
+            continue
+        rangees[str(attendu)] = m
+        fin, attendu = m.end(), attendu + 1
+    return rangees if len(rangees) >= _RANGEES_MIN and _DES_LOTS.search(texte, max(0, rangees["1"].start() - _ANNONCE), rangees["1"].start()) else {}
 
 
 def _entiere(texte: str, m: re.Match) -> str:
