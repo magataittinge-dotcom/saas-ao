@@ -189,7 +189,8 @@ def _grille(*criteres):
     # cinq notes sur 4, ramenées à 20, pour deux critères qui ne pèsent pas pareil
     ([("Technique", 30, 4, 4, 4, 4, 4), ("Environnement", 10, 4, 4, 4, 4, 4)], [6] * 5 + [2] * 5),
     # le compte y est, à un arrondi près ; un sous-critère manque peut-être ; un poids n'est pas écrit : rien ne change
-    ([("Technique", 50, 11.1, 11.1, 16.7, 5.6, 5.6)], [11.1, 11.1, 16.7, 5.6, 5.6]), ([("Technique", 50, 15, 10, 10, 5)], [15, 10, 10, 5]),
+    ([("Technique", 50, 11.1, 11.1, 16.7, 5.6, 5.6)], [11.1, 11.1, 16.7, 5.6, 5.6]), ([("Technique", 50, 33.4, 16.9)], [33.4, 16.9]),
+    ([("Technique", 50, 15, 10, 10, 5)], [15, 10, 10, 5]),
     ([("Technique", 40, 50, None)], [50, None]), ([("Technique", None, 10, 5)], [10, 5]),
 ])
 def test_un_sous_critere_dit_ce_qu_il_pese_dans_la_note_entiere(grille, attendus):
