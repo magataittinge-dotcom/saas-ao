@@ -46,7 +46,7 @@ _METHODES: tuple[tuple[Optional[str], re.Pattern[str]], ...] = (
     ("03-peinture-revetements.md", un_de("peinture", "papier peint", "revetement", "sol souple", "enduit int*")),
     ("04-electricite.md", un_de("electricite", "electrique", "courant fort", "courant faible", "cfo", "cfa")),
     ("05-vrd.md", un_de(
-        "vrd", "voirie", "assainissement", "reseau divers", "enrobe", "terrassement", "revetement de chaussee", "revetement de voirie")),
+        "vrd", "voirie", "assainissement", "reseau divers", "reseau humide", "reseau eau*", "reseau d eau*", "aep", "adduction d eau", "enrobe", "terrassement", "revetement de chaussee", "revetement de voirie")),
     ("06-plomberie-cvc.md", un_de(
         "plomberie", "sanitaire", "ecs", "cvc", "chauffage", "chaufferie", "ventilation", "vmc", "climatisation", "genie climatique")),
     ("07-etancheite-couverture.md", un_de(
