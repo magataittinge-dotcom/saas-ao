@@ -28,6 +28,7 @@ _CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|s
                      r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
 _FORMULE = re.compile(r"\b(?:P1?|C[nm]?)\s*=\s*[^\n]{0,120}")
 _CALCUL = re.compile(r"[/×(]")
+_LIGNES_DE_SUITE, _LONGUE = 4, 400           # une formule de plusieurs index va à la ligne dans sa case : « [(50.0% TP01 (n) / TP01 (o)) + (25.0% »
 _REVISION_OU_ACTUALISATION = re.compile(r"\b(?:r[ée]vis|(actualis))\w+", re.I)
 _PENALITE = re.compile(r"\bp[ée]nalit[ée]s?\b", re.I)
 # « … / BT10 (o)) Tous » : la colonne suivante du tableau (« Prix concernés »), pas la formule.
@@ -97,11 +98,25 @@ def _formule(texte: str, lot: str) -> Optional[str]:
     for m in formules:
         if rangee := _RANGEE.search(texte, max(0, m.start() - 80), m.start()):
             for numero in lots_cites(f"lot {rangee[1]}"):
-                par_lot.setdefault(numero, _seule(m[0]))
+                par_lot.setdefault(numero, _seule(_entiere(texte, m)))
     if len(par_lot) > 1:
         return par_lot.get(lot.removeprefix("lot"))
     # Un contrat ferme pour l'un, révisable pour l'autre, écrit les deux : l'actualisation ne joue qu'une fois, la révision chaque année.
-    return _seule(next((m for m in formules if not _pour_actualiser(texte, m.start())), formules[0])[0]) if formules else None
+    return _seule(_entiere(texte, next((m for m in formules if not _pour_actualiser(texte, m.start())), formules[0]))) if formules else None
+
+
+def _entiere(texte: str, m: re.Match) -> str:
+    """La formule, suivie à la ligne tant qu'une parenthèse y reste ouverte ; celle de sa seule ligne si aucune suite ne la referme."""
+    suite = m[0]
+    for ligne in texte[m.end():m.end() + _LONGUE].splitlines(keepends=True)[:_LIGNES_DE_SUITE]:
+        if _ouvertes(suite) <= 0:
+            return suite
+        suite += ligne
+    return suite if _ouvertes(suite) <= 0 else m[0]
+
+
+def _ouvertes(formule: str) -> int:
+    return sum(formule.count(c) for c in "([") - sum(formule.count(c) for c in ")]")
 
 
 def _d_une_penalite(texte: str, m: re.Match) -> bool:
