@@ -59,6 +59,34 @@ def test_le_tableau_des_lots_qui_ont_droit_a_une_variante():
     assert vp.du_lot({"value": champ, "source": source}, "lot1")["value"]["base"] is True
 
 
+RESERVEE = ("Variantes :\nLes variantes à l’initiative des candidats sont autorisées dans les conditions suivantes :\nVariante autorisée uniquement pour le lot n°2 "
+            "« menuiseries extérieures » et dans la\nlimite de 3 variantes :\nVariante autorisée (lot n°2) Exigences à respecter\n"
+            "L’entreprise peut proposer une variante concernant :\n- Les stores\n- Les volets\nSous réserve de respecter les exigences thermiques.\n")
+
+
+def test_une_variante_reservee_a_un_lot_est_refusee_aux_autres():
+    """« Les variantes sont autorisées », lu au lot 4 d'une relance où seul le lot 2 y avait droit : son offre aurait été irrégulière."""
+    champ, source = vp.du_dossier([_piece(RESERVEE)])
+    assert champ == {"lots": {"lot2": {"autorisees": True, "sur": ["Les stores", "Les volets"]}}, "autres": False}
+    assert source["excerpt"] == "Variante autorisée uniquement pour le lot n°2 « menuiseries extérieures » et dans la limite de 3 variantes :"
+    assert vp.du_lot({"value": champ, "source": source}, "lot4")["value"] == {"autorisees": False, "sur": []}
+
+
+@pytest.mark.parametrize("texte, lots", [
+    ("Les variantes sont autorisées uniquement pour les lots 2 et 5.", ["lot2", "lot5"]),
+    ("Les variantes sont autorisées pour le lot 3 uniquement.", ["lot3"]),
+    ("Les variantes ne sont admises que pour le lot n° 4.", ["lot4"]),
+    ("Pour le lot 1 seulement, les candidats peuvent proposer des variantes : elles sont autorisées.", ["lot1"]),
+    ("Les variantes sont autorisées uniquement pour le lot 2, sauf sur les stores.", None),
+    ("Les variantes sont autorisées uniquement sur les matériaux du lot 2.", None),
+    ("Lot 2 : une variante est admise uniquement sur les stores.", None),
+    ("Les variantes ne sont pas autorisées, uniquement pour le lot 2.", None),
+])
+def test_seuls_ces_lots_ont_droit_a_une_variante(texte, lots):
+    champ, _ = vp.du_dossier([_piece(texte)])
+    assert (champ and champ.get("autres") is False and sorted(champ["lots"])) == lots
+
+
 @pytest.mark.parametrize("texte", [
     "Aucune variante n'est permise, ni de variantes pour les lots suivants :\n01 Terrassements", "Des variantes pour les lots suivants :\n\nArticle 3\n04 Divers",
     "Des variantes pour le lot suivant : voir annexe\nSans numéro ici"])

@@ -3,7 +3,9 @@
 Un CCTP de deux cent quarante pages réunit parfois les prescriptions communes et les clauses de dix lots. Lu en entier pour un seul, il coûte
 dix fois trop, noie ses clauses sous celles des autres, et leur prête les siennes. Ses pages disent souvent leur lot : la ligne qui revient en
 haut ou en bas de chacune (« CCTP DCE LOT 10 VRD et espaces verts »). Il se lit alors en deux pièces : les pages du lot, suivies de ce que les
-clauses des autres mettent à sa charge (« regards en sorties de façades à la charge du lot VRD »), et les pages d'aucun lot.
+clauses des autres mettent à sa charge (« regards en sorties de façades à la charge du lot VRD », « chaque entreprise trie ses déchets »), et
+les pages d'aucun lot. D'autres cahiers n'ont que le titre de chaque partie, en haut d'une page (« LOT 3 AGENCEMENT ») : ils se partagent de
+même quand tous les lots du règlement y ont le leur, un seul chacun et dans l'ordre.
 
 Dans le doute, le cahier entier : un lot oublié ne se verrait pas. Module pur : ni base, ni fichier, ni modèle."""
 from __future__ import annotations
@@ -27,8 +29,14 @@ _LOT_DIT = re.compile(r"\blots?\b[\s\"«»“”'’:°n(-]{0,6}(?P<suite>\w[^\n
 _MOTS_DU_LOT = 5                # « lot Voirie Réseaux Divers et espaces verts »
 _AVANT, _APRES = 250, 500       # signes autour d'une mention : la phrase, et la liste qu'elle annonce
 _AILLEURS_MAX = 25_000
-_AILLEURS = ("=== CE QUE LES CLAUSES DES AUTRES LOTS DISENT DU LOT {} (même pièce ; « le présent lot » y désigne l'autre lot : n'en retiens "
+_AILLEURS = ("=== CE QUE LES CLAUSES DES AUTRES LOTS DISENT DU LOT {}{} (même pièce ; « le présent lot » y désigne l'autre lot : n'en retiens "
              "que ce qui revient au lot {}, ou ce qui le touche) ===")
+_DE_TOUS = re.compile(r"\b(?:tous les lots|chaque lot|toutes les entreprises|chaque entreprise|ensemble (?:du chantier|des (?:lots|entreprises|corps d['’ ]?[ée]tats?)))\b",
+                      re.IGNORECASE)
+# « LOT 2- MENUISERIES EXTERIEURES / MOB », « Lot - CLOISONS SECHES / », le titre d'une partie ; pas la ligne d'un sommaire, qui finit par sa page
+_TITRE = re.compile(r"lots?\b\s*(?:n\s*[°ºo]\s*)?(?P<numero>\d{1,2}[a-z]?\b)?[\s:.–—-]*(?P<nom>[^\W\d].*)", re.IGNORECASE)
+_AU_SOMMAIRE = re.compile(r"(?:\.{3,}|…|\t|\s{3,})\s*\d+\s*$|\.{4,}")
+_ANNEXE = re.compile(r"annexes?\b", re.IGNORECASE)
 
 
 class _Partage(NamedTuple):
@@ -63,12 +71,15 @@ def _partager(piece: Any, cible: Optional[LotCible]) -> Optional[_Partage]:
     if cible is None or not cible.autres or len(texte) < _LONG or piece.type not in types_portant("cctp") or not est_commune(piece.related_lots):
         return None
     pages = texte.split(PAGE)
-    lots = _lots_des_pages(pages, [cible.numero, *(numero for numero, _nom in cible.autres)])
+    lots, de_tous = _lots_des_pages(pages, [cible.numero, *(numero for numero, _nom in cible.autres)]), False
+    if cible.numero not in lots:
+        lots, de_tous = _lots_des_parties(pages, {cible.numero: cible.designation, **dict(cible.autres)}), True
     if cible.numero not in lots:
         return None
-    siennes, ailleurs = [page for page, lot in zip(pages, lots) if lot == cible.numero], _a_sa_charge(pages, lots, cible)
+    # Un cahier qui n'a que des titres range aussi dans la partie d'un lot ce qui vaut pour tous (« travaux communs à l'ensemble du chantier »).
+    siennes, ailleurs = [page for page, lot in zip(pages, lots) if lot == cible.numero], _a_sa_charge(pages, lots, cible, de_tous)
     if ailleurs:
-        siennes += [_AILLEURS.format(cible.numero, cible.numero), *ailleurs]
+        siennes += [_AILLEURS.format(cible.numero, ", OU DE TOUS" if de_tous else "", cible.numero), *ailleurs]
     return _Partage(PAGE.join(page for page, lot in zip(pages, lots) if lot is None).strip("\n"), PAGE.join(siennes))
 
 
@@ -89,6 +100,43 @@ def _lots_des_pages(pages: list[str], numeros: list[str]) -> list[Optional[str]]
             lots[debut:apres] = [avant if avant == suivant else _annonce(pages[fin:apres], avant, suivant, numeros)] * (apres - debut)
     nommes = [lot for lot, _, _ in _suites(lots) if lot]
     return lots if len(nommes) == len(set(nommes)) > 1 else [None] * len(pages)
+
+
+def _lots_des_parties(pages: list[str], noms: dict[str, str]) -> list[Optional[str]]:
+    """Le lot de chaque page d'après le titre de sa partie ; None avant la première, et partout s'il manque le titre d'un seul lot. Un titre
+    resté seul au bas d'une page ouvre la suivante."""
+    mots = {numero: _mots(nom) for numero, nom in noms.items()}
+    debuts: list[tuple[int, str]] = []
+    for n, page in enumerate(pages):
+        lignes = [ligne.strip() for ligne in page.split("\n") if ligne.strip()]
+        en_bas = max(_EN_HAUT, len(lignes) - _EN_BAS)
+        for page_du_titre, bord in ((n, lignes[:_EN_HAUT]), (n + 1, lignes[en_bas:])):
+            dits = {lot for ligne in bord if (lot := _titre_de_partie(ligne, mots))}
+            if len(dits) > 1:
+                return [None] * len(pages)
+            debuts += [(page_du_titre, lot) for lot in dits]
+    if [lot for _n, lot in debuts] != sorted(noms, key=_rang) or len(debuts) < 2:
+        return [None] * len(pages)
+    lots: list[Optional[str]] = [None] * len(pages)
+    for (debut, lot), fin in zip(debuts, [*(n for n, _lot in debuts[1:]), len(pages)]):
+        if debut >= fin:
+            return [None] * len(pages)
+        lots[debut:fin] = [lot] * (fin - debut)
+    suite = next((n for n in range(debuts[-1][0], len(pages)) if any(map(_ANNEXE.match, _lignes_du_bord(pages[n])))), len(pages))
+    return lots[:suite] + [None] * (len(pages) - suite)
+
+
+def _titre_de_partie(ligne: str, mots: dict[str, frozenset[str]]) -> Optional[str]:
+    """Le lot de ce titre : son numéro, que son nom ne dément pas, ou à défaut le seul dont le nom a tous ces mots."""
+    m = _TITRE.fullmatch(ligne)
+    if not m or len(ligne) > _LIGNE_MAX or _AU_SOMMAIRE.search(ligne):
+        return None
+    dits = _mots(m["nom"])
+    nommes = [numero for numero, siens in mots.items() if dits and dits <= siens]
+    if not m["numero"]:
+        return nommes[0] if len(nommes) == 1 else None
+    numero = (lots_cites(f"lot {m['numero']}") or [""])[0]
+    return numero if numero in mots and (not nommes or numero in nommes) else None
 
 
 def lots_par_page(texte: str) -> list[Optional[str]]:
@@ -138,19 +186,23 @@ def _rang(numero: str) -> tuple[int, str]:
 
 # ─── Ce que les autres lots disent de lui ─────────────────────────────────────
 
-def _a_sa_charge(pages: list[str], lots: list[Optional[str]], cible: LotCible) -> list[str]:
-    """Les passages des pages des autres lots qui nomment celui-ci, chacun sous la page d'où il vient."""
-    passages, reste = [], _AILLEURS_MAX
-    for n, (page, lot) in enumerate(zip(pages, lots), 1):
-        if lot in (None, cible.numero):
-            continue
-        for debut, fin in _autour(page, [m.start() for m in _LOT_DIT.finditer(page) if _le_nomme(m["suite"], cible)]):
-            passage = page[debut:fin].strip()
-            if len(passage) > reste:
-                return passages
-            reste -= len(passage)
-            passages.append(f"[Page {n}, clauses du lot {lot}]\n{passage}")
-    return passages
+def _a_sa_charge(pages: list[str], lots: list[Optional[str]], cible: LotCible, de_tous: bool) -> list[str]:
+    """Les passages des pages des autres lots qui nomment celui-ci, puis (`de_tous`) ceux qui parlent de tous, chacun sous la page d'où il vient."""
+    passages: list[tuple[int, int, str]] = []
+    reste = _AILLEURS_MAX
+    for mentions in (lambda page: [m.start() for m in _LOT_DIT.finditer(page) if _le_nomme(m["suite"], cible)],
+                     lambda page: [m.start() for m in _DE_TOUS.finditer(page)] if de_tous else []):
+        for n, (page, lot) in enumerate(zip(pages, lots), 1):
+            if lot in (None, cible.numero):
+                continue
+            deja = [(debut, debut + len(texte)) for page_lue, debut, texte in passages if page_lue == n]
+            for debut, fin in _autour(page, [place for place in mentions(page) if not any(a <= place <= b for a, b in deja)]):
+                passage = page[debut:fin]
+                if len(passage) > reste:
+                    break
+                reste -= len(passage)
+                passages.append((n, debut, passage))
+    return [f"[Page {n}, clauses du lot {lots[n - 1]}]\n{passage.strip()}" for n, _debut, passage in sorted(passages)]
 
 
 def _autour(page: str, mentions: list[int]) -> list[tuple[int, int]]:
