@@ -135,11 +135,10 @@ const refuse = (nom: string, code = 'file-invalid-type') => ({ file: new File([]
 
 test('un fichier écarté dit pourquoi ; au-delà de trois, une phrase pour tous', () => {
   assert.deepEqual(fichiersEcartes([], true), TOUT_EST_PARTI)
-  assert.deepEqual(fichiersEcartes([refuse('DCE.rar'), refuse('Plan.dwg'), refuse('Maquette.zip', 'file-too-large')], false), {
-    nombre: 3, aReprendre: true,
+  assert.deepEqual(fichiersEcartes([refuse('Plan.dwg'), refuse('Maquette.7z', 'file-too-large')], false), {
+    nombre: 2, aReprendre: true,
     phrases: [
-      'DCE.rar\u00a0: les archives .rar et .7z ne sont pas lues. Convertissez-la en .zip, puis déposez-la.',
-      'Maquette.zip\u00a0: ce fichier dépasse 2 Go.',
+      'Maquette.7z\u00a0: ce fichier dépasse 2 Go.',
       `Plan.dwg\u00a0: ce format n’est pas lu. ${FORMATS_DEPOT}.`,
     ],
   })
@@ -148,8 +147,6 @@ test('un fichier écarté dit pourquoi ; au-delà de trois, une phrase pour tous
     nombre: 15, aReprendre: false, phrases: [`15 fichiers d’un format qui n’est pas lu\u00a0: 12 .dwg, 2 .jpg et 1 sans extension. ${FORMATS_DEPOT}.`],
   })
   assert.match(fichiersEcartes('a.a b.b c.c d.d e.e f.f'.split(' ').map((nom) => refuse(nom)), false).phrases[0], /\u00a0: 1 \.a, 1 \.b, 1 \.c, 1 \.d et 2 d’un autre\./)
-  assert.deepEqual(fichiersEcartes('a.rar b.7z c.rar d.rar'.split(' ').map((nom) => refuse(nom)), false).phrases, [
-    'a.rar, b.7z, c.rar et un autre sont des archives .rar ou .7z, qui ne sont pas lues. Convertissez-les en .zip, puis déposez-les.'])
 })
 
 test('les réglages que Windows et macOS posent dans un dossier ne se disent pas', () => {
@@ -164,18 +161,22 @@ test('ce que le serveur a laissé dans l’archive se dit, avec le geste qui res
     nombre: 1, aReprendre: false, phrases: [`Façade.dwg\u00a0: ce format n’est pas lu. ${FORMATS_DEPOT}.`] })
   assert.deepEqual(restesDehors([
     { nom: 'Façade.dwg', raison: 'format' }, { nom: 'Annexes.rar', raison: 'format' }, { nom: 'RC.pdf', raison: 'vide' }, { nom: 'Lots.zip', raison: 'illisible' },
+    { nom: 'CCAP.pdf', raison: 'illisible' },
   ]), {
-    nombre: 4, aReprendre: true,
+    nombre: 5, aReprendre: true,
     phrases: [
-      'Lots.zip\u00a0: ce fichier n’a pas pu être ouvert. Déposez-le à part.',
+      'CCAP.pdf\u00a0: ce fichier n’a pas pu être ouvert. Déposez-le à part.',
       'RC.pdf\u00a0: ce fichier est vide. Téléchargez-le à nouveau, puis déposez-le.',
-      'Annexes.rar\u00a0: les archives .rar et .7z ne sont pas lues. Convertissez-la en .zip, puis déposez-la.',
+      'Lots.zip\u00a0: cette archive n’a pas pu être ouverte. Décompressez-la sur votre appareil, puis déposez le dossier obtenu.',
+      'Annexes.rar\u00a0: cette archive n’a pas pu être ouverte. Décompressez-la sur votre appareil, puis déposez le dossier obtenu.',
       `Façade.dwg\u00a0: ce format n’est pas lu. ${FORMATS_DEPOT}.`,
     ],
   })
   // une archive par raison suffit à demander un geste ; mille fichiers font une phrase
   for (const raison of ['vide', 'illisible'] as const) assert.equal(restesDehors([{ nom: 'a.pdf', raison }]).aReprendre, true)
   assert.equal(restesDehors([{ nom: 'a.7Z', raison: 'format' }]).aReprendre, true)
+  assert.deepEqual(restesDehors('a.rar b.7z c.ZIP d.rar'.split(' ').map((nom) => ({ nom, raison: 'illisible' as const }))).phrases, [
+    'a.rar, b.7z, c.ZIP et un autre sont des archives qui n’ont pas pu être ouvertes. Décompressez-les sur votre appareil, puis déposez les dossiers obtenus.'])
   const mille = Array.from({ length: 1000 }, (_, i) => ({ nom: `${i}.pdf`, raison: 'illisible' as const }))
   assert.equal(restesDehors(mille.slice(0, 3)).phrases.length, 3)
   assert.deepEqual(restesDehors(mille).phrases, ['0.pdf, 1.pdf, 2.pdf et 997 autres n’ont pas pu être ouverts. Déposez-les à part.'])
@@ -213,7 +214,7 @@ test('les écrans de dépôt : les mêmes formats, ceux que le serveur ouvre ; r
   const python = lire('../backend/routers/projects.py')
   const duServeur = (nom: string) => [...python.match(new RegExp(`^${nom} = \\{([^}]*)\\}`, 'm'))![1].matchAll(/"(\.\w+)"/g)].map((m) => m[1])
   const proposes = new Set(Object.values(FORMATS_ACCEPTES).flat())
-  assert.deepEqual([...proposes].sort(), [...duServeur('_ZIP_ALLOWED'), '.zip'].sort())
+  assert.deepEqual([...proposes].sort(), [...duServeur('_ZIP_ALLOWED'), '.zip', '.7z', '.rar'].sort())
   assert.ok([...proposes].every((f) => duServeur('_ALLOWED_EXTENSIONS').includes(f)))
   for (const ecran of ['src/routes/project/StepUpload.tsx', 'src/components/onboarding/ZoneDepotAO.tsx']) {
     const code = sansCommentaires(lire(ecran))

@@ -61,7 +61,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from services import isolement, landlock
 
@@ -88,7 +88,7 @@ DELAI_MAX_S = 600
 
 __all__ = ["PdfConversionError", "convertir_en_pdf", "soffice_available", "ecrire_profil",
            "ecrire_fontconfig", "delai_s", "attente_s", "attente_depot_s", "delai_depot_s",
-           "dossier_travail", "DOSSIER_CARLITO"]
+           "dossier_travail", "une_place", "DOSSIER_CARLITO"]
 
 
 class PdfConversionError(RuntimeError):
@@ -333,6 +333,12 @@ def environnement(base: Path, fontconfig: Path) -> dict:
 _VERROU_THREAD = threading.Lock()
 
 
+def une_place(attente: float, refus: Callable[[], Exception]) -> isolement.UneALaFois:
+    """La place d'une conversion, partagée avec l'ouverture des archives .7z (``archive_convertie.py``) : la mémoire du serveur est
+    comptée pour l'une ou l'autre, jamais les deux (``deploy/systemd/synorix-api.service``)."""
+    return isolement.UneALaFois(_VERROU_THREAD, dossier_travail() / "soffice.lock", attente, refus)
+
+
 # ─── Exécution ───────────────────────────────────────────────────────────────
 
 def _executer(cmd: list, env: dict, base: Path, delai: float) -> int:
@@ -406,7 +412,7 @@ def _convertir(entree, extension: str, vers: str, filtre: str, destination: Opti
     racine = dossier_travail()
     extension = extension if extension.startswith(".") else "." + extension
 
-    with isolement.UneALaFois(_VERROU_THREAD, racine / "soffice.lock", attente, lambda: _erreur("attente")):
+    with une_place(attente, lambda: _erreur("attente")):
         isolement.balayer_anciens(racine, "conv-")
         base = racine / f"conv-{uuid.uuid4().hex}"
         sockets_avant = _sockets_osl_pipe()

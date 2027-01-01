@@ -3,6 +3,7 @@ sautés sans un mot, et le client croyait tout son dossier lu. Noms et contenus 
 import pytest
 
 from models.project import Project
+from services import archive_convertie
 from tests.test_depot_memes_noms import CCTP, PID, RC, _archive, _pieces, _zip, ao  # noqa: F401
 
 
@@ -16,7 +17,8 @@ def _etape_faite(db):
     return bool((projet.completed_steps or {}).get("1")), projet.current_step, projet.processing_status
 
 
-def test_chaque_fichier_laisse_dehors_est_nomme_avec_sa_raison(client, db_session, ao):  # noqa: F811
+def test_chaque_fichier_laisse_dehors_est_nomme_avec_sa_raison(client, db_session, ao, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(archive_convertie, "disponible", lambda: False)        # un serveur sans libarchive
     r = _archive(client, ("DCE/RC.pdf", RC), ("DCE/Plans/Façade.DWG", b"AC1032"), ("DCE/Photos/Vue 1.jpg", b"\xff\xd8"), ("DCE/LISEZ-MOI", b"x"),
                  ("DCE/Annexes.rar", b"Rar!"), ("DCE/CCAP.pdf", b""), ("DCE/Vide.dwg", b""), ("DCE/Lots.zip", b""),
                  ("DCE/Lot 1.zip", _zip(("CCTP.pdf", CCTP), ("Coupe.dwg", b"AC1032"))))

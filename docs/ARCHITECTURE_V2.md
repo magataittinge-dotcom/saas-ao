@@ -130,6 +130,7 @@ This is deliberate — the V2.0 success criterion is *ship & be impressive*, not
 | PDF parsing | pypdfium2 (`services/pdf_lecture.py`, Apache-2.0/BSD-3) | Text of every PDF (deposit, anchoring, lots, CCP); global lock (PDFium is not thread-safe). PyMuPDF (AGPL) is removed (server-side highlighter deleted, SVG → PNG via Pillow); guard: `tests/test_pas_de_pymupdf.py`; notices: `THIRD_PARTY_NOTICES`. A PDF whose letters come out shifted (empty `/ToUnicode`) is re-read from a copy rebuilt with its embedded font table (`services/polices_pdf.py`) |
 | Scanned PDF | Tesseract 5, `fra` (`services/ocr_local.py`, `services/ocr_enfant.py`, Apache-2.0) | Texte des pages en image, sur le serveur, dans une copie lisible ; même bac à sable que LibreOffice (`services/isolement.py`) |
 | ZIP extraction | `zipfile` (bibliothèque standard) + garde anti-bombe (`services/garde_archives.py`, C21) | Handles CP437/Latin-1/UTF-8 (FR-UPL-03) ; `chardet` n'est pas une dépendance |
+| Archives .7z et .rar | libarchive (`services/archive_convertie.py`, `services/archive_enfant.py`, BSD) | Rouvertes en ZIP sans compression, puis lues comme lui ; même bac à sable que LibreOffice |
 | DOCX generation | `python-docx` (`services/docx_exporter.py`) | Memo `.docx` export ; `docxtpl` n'est pas une dépendance |
 | PDF generation | LibreOffice isolé (`services/pdf_export.py`, `services/libreoffice_isole.py`) | Memo `.pdf` export : conversion du `.docx`, sans réseau ni secret |
 | Image generation | SVG inlined via Python (organigramme, Gantt) | No external dependency |

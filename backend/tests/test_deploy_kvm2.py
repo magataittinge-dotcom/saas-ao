@@ -102,11 +102,11 @@ def test_les_plafonds_de_l_api_couvrent_le_pire_cas_simultane():
     assert max_ >= pire * 1.2, "MemoryMax doit garder au moins 20 % au-dessus du pire cas"
 
 
-def test_le_serveur_et_les_tests_installent_tesseract_et_le_francais():
-    """Sans eux, un règlement scanné n'est pas lu, et rien ne le signale à l'exploitant."""
+def test_le_serveur_et_les_tests_installent_tesseract_et_libarchive():
+    """Sans eux, un règlement scanné n'est pas lu, une archive .7z ne s'ouvre pas, et rien ne le signale à l'exploitant."""
     racine = DEPLOY.parent
     for fichier in ("docs/DEPLOYMENT.md", "docs/SETUP.md", ".github/actions/serveur-de-test/action.yml"):
-        assert "tesseract-ocr tesseract-ocr-fra" in (racine / fichier).read_text(encoding="utf-8"), fichier
+        assert "tesseract-ocr tesseract-ocr-fra libarchive13t64" in (racine / fichier).read_text(encoding="utf-8"), fichier
 
 
 def test_le_worker_couvre_ses_enfants():

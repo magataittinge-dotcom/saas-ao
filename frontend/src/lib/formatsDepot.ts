@@ -22,9 +22,11 @@ export const FORMATS_ACCEPTES = {
   'application/vnd.oasis.opendocument.spreadsheet': ['.ods'],
   'application/zip': ['.zip'],
   'application/x-zip-compressed': ['.zip'],
+  'application/x-7z-compressed': ['.7z'],
+  'application/vnd.rar': ['.rar'],
 }
 export const POIDS_MAX = 2 * 1024 ** 3
-export const FORMATS_DEPOT = 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier'
+export const FORMATS_DEPOT = 'PDF, Word, Excel, OpenDocument, ZIP, 7z ou RAR, jusqu’à 2 Go par fichier'
 
 /** Les fichiers d'un dépôt restés hors du dossier : combien, pourquoi, et s'il reste un geste à faire (les plans DWG n'en demandent pas). */
 export interface NonEnvoyes { nombre: number; phrases: string[]; aReprendre: boolean }
@@ -36,7 +38,7 @@ export const reunirNonEnvoyes = (a: NonEnvoyes, b: NonEnvoyes): NonEnvoyes => ({
 
 const UN_A_UN = 3
 const extension = (nom: string) => /\.[^.\s]{1,8}$/.exec(nom)?.[0].toLowerCase() ?? 'sans extension'
-const estArchive = (nom: string) => /\.(rar|7z)$/i.test(nom)
+export const estArchive = (nom: string) => /\.(zip|7z|rar)$/i.test(nom)
 
 /** Une phrase par fichier ; au-delà de trois, une seule, qui nomme les premiers. */
 function chacun(noms: readonly string[], un: string, plusieurs: string): string[] {
@@ -45,9 +47,10 @@ function chacun(noms: readonly string[], un: string, plusieurs: string): string[
   return [`${noms.slice(0, UN_A_UN).join(', ')} et ${autres > 1 ? `${autres} autres` : 'un autre'} ${plusieurs}`]
 }
 
-const aConvertir = (archives: readonly string[]) => chacun(archives,
-  'les archives .rar et .7z ne sont pas lues. Convertissez-la en .zip, puis déposez-la.',
-  'sont des archives .rar ou .7z, qui ne sont pas lues. Convertissez-les en .zip, puis déposez-les.')
+/** Protégée, en plusieurs morceaux, abîmée, ou rangée trop loin dans une autre : déposée à part, elle ne s'ouvrirait pas mieux. */
+const aDecompresser = (archives: readonly string[]) => chacun(archives,
+  'cette archive n’a pas pu être ouverte. Décompressez-la sur votre appareil, puis déposez le dossier obtenu.',
+  'sont des archives qui n’ont pas pu être ouvertes. Décompressez-les sur votre appareil, puis déposez les dossiers obtenus.')
 
 /** Un dossier de l'acheteur porte ses plans DWG et ses photos par dizaines : au-delà de trois, une phrase pour tous. */
 export function dUnAutreFormat(noms: readonly string[]): string[] {
@@ -73,31 +76,31 @@ const DU_SYSTEME = /^(\.|~\$|(desktop\.ini|(eh)?thumbs\.db)$)/i
 
 /** Ce que le navigateur écarte avant l'envoi ; `seuls` : rien d'autre n'a été déposé, le geste est à refaire. */
 export function fichiersEcartes(refus: readonly Pick<FileRejection, 'file' | 'errors'>[], seuls: boolean): NonEnvoyes {
-  const archives: string[] = [], lourds: string[] = [], autres: string[] = []
+  const lourds: string[] = [], autres: string[] = []
   for (const { file, errors } of refus) {
     if (DU_SYSTEME.test(file.name)) continue
-    const pile = estArchive(file.name) ? archives : errors.some((e) => e.code === 'file-invalid-type') ? autres : lourds
-    pile.push(file.name)
+    (errors.some((e) => e.code === 'file-invalid-type') ? autres : lourds).push(file.name)
   }
-  const nombre = archives.length + lourds.length + autres.length
+  const nombre = lourds.length + autres.length
   return {
     nombre,
-    phrases: [...aConvertir(archives), ...chacun(lourds, 'ce fichier dépasse 2 Go.', 'dépassent 2 Go.'), ...dUnAutreFormat(autres)],
-    aReprendre: nombre > 0 && (seuls || archives.length + lourds.length > 0),
+    phrases: [...chacun(lourds, 'ce fichier dépasse 2 Go.', 'dépassent 2 Go.'), ...dUnAutreFormat(autres)],
+    aReprendre: nombre > 0 && (seuls || lourds.length > 0),
   }
 }
 
 /** Ce que le serveur a laissé hors du dossier en ouvrant une archive : un plan DWG est un fait, un règlement vide est à redéposer. */
 export function restesDehors(ecartes: readonly FichierEcarte[]): NonEnvoyes {
   const noms = (raison: FichierEcarte['raison']) => ecartes.filter((e) => e.raison === raison).map((e) => e.nom)
-  const [illisibles, vides, formats] = [noms('illisible'), noms('vide'), noms('format')]
-  const archives = formats.filter(estArchive)
+  const [fermes, vides, formats] = [noms('illisible'), noms('vide'), noms('format')]
+  const archives = [...fermes, ...formats].filter(estArchive)
+  const illisibles = fermes.filter((nom) => !estArchive(nom))
   return {
     nombre: ecartes.length,
     phrases: [
       ...chacun(illisibles, 'ce fichier n’a pas pu être ouvert. Déposez-le à part.', 'n’ont pas pu être ouverts. Déposez-les à part.'),
       ...chacun(vides, 'ce fichier est vide. Téléchargez-le à nouveau, puis déposez-le.', 'sont vides. Téléchargez-les à nouveau, puis déposez-les.'),
-      ...aConvertir(archives),
+      ...aDecompresser(archives),
       ...dUnAutreFormat(formats.filter((nom) => !estArchive(nom))),
     ],
     aReprendre: illisibles.length + vides.length + archives.length > 0,
