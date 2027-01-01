@@ -400,6 +400,19 @@ def test_un_critere_ne_va_pas_a_tout_le_plan_quand_l_acheteur_ne_donne_qu_un_cad
     assert len(d_un_cadre) == 1 and pm.rattacher_criteres(plan, criteres, ailleurs)["par_partie"] == d_un_cadre
 
 
+def test_un_sous_critere_va_au_chapitre_dont_la_demande_l_ecrit():
+    """« Optimisation du transport des matériaux » allait aux fiches techniques des matériaux, seule partie qui parle de matériaux."""
+    listes = _listes("Le mémoire technique comprendra :\n- les moyens humains ;\n- les dispositions environnementales : optimisation du transport des "
+                     "matériaux, tri et évacuation des déchets ;\n- les fiches techniques des matériaux : granit, béton.\nArticle 7")
+    criteres = _notes("Optimisation du transport des matériaux", "Gestion des déchets", "Qualité des matériaux")
+    plan, attendues = pc.proposer(criteres, listes), parties_des_listes(listes)
+    chapitre = {p["cle"]: p["chapitre"]["titre"] for p in plan}
+    servis = {f["nom"]: {chapitre[cle] for cle, fiches in pm.rattacher_criteres(plan, criteres, attendues)["par_partie"].items() if f in fiches}
+              for fiches in pm.rattacher_criteres(plan, criteres, attendues)["par_partie"].values() for f in fiches}
+    assert servis == {"Optimisation du transport des matériaux": {"Dispositions environnementales"}, "Gestion des déchets": {"Dispositions environnementales"},
+                      "Qualité des matériaux": {"Fiches techniques des matériaux"}}
+
+
 def test_un_sous_critere_du_sujet_d_un_chapitre_y_garde_sa_partie():
     """Les fournitures vont avec le chapitre du matériel : pas de chapitre de plus, et une seule partie pour les deux sous-critères."""
     plan = _gardees(pc.proposer(_notes("Présentation des fournisseurs", "Rôle des sous-traitants"), _listes(
