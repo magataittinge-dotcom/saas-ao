@@ -53,7 +53,10 @@ test('un devis demandé sans tableau de l’acheteur s’établit et se dépose 
   assert.doesNotMatch(seul, /trame/)
   // à côté d'un tableau de l'acheteur, la section garde sa consigne ; sans modèle, une DPGF se demande encore
   assert.match(pieces(ligne({ id: 'a' }), ligne({ id: 'b', ...devis })), /téléchargez la trame/)
-  assert.match(pieces(ligne({ template_project_doc_id: undefined })), /Aucune trame repérée dans le dossier/)
+  const sansTrame = pieces(ligne({ template_project_doc_id: undefined }))
+  assert.match(sansTrame, /Aucune trame repérée dans le dossier/)
+  assert.match(sansTrame, /Remplissez votre tableau, puis déposez-le ici/)
+  assert.doesNotMatch(sansTrame, /téléchargez la trame/)
 })
 
 test('sans trame, Synorix prépare un tableau : la ligne dit ce qu’il porte, et ce qui reste à y écrire', () => {
@@ -62,7 +65,7 @@ test('sans trame, Synorix prépare un tableau : la ligne dit ce qu’il porte, e
   const lu = { ouvrages: 24, quantites: 5, options: 2 }
   const html = sans(lu)
   assert.match(html, /Télécharger un tableau à remplir</)
-  assert.match(html, /Synorix vous prépare un tableau\s: 24 lignes reprises du cahier des charges, dont 5 avec leur quantité\. Les 2 options s’y chiffrent à part, hors du total\. Vérifiez ses lignes, complétez les quantités et vos prix\s: les totaux se calculent\. Puis déposez-le ici\./)
+  assert.match(html, /Synorix vous prépare un tableau\s: 24 lignes reprises du cahier des charges, dont 5 avec leur quantité\. Les options s’y chiffrent à part, hors du total\. Vérifiez ses lignes, complétez les quantités et vos prix\s: les totaux se calculent\. Puis déposez-le ici\./)
   assert.match(sans({ ouvrages: 9, quantites: 1, options: 1 }), /9 lignes reprises du cahier des charges, dont 1 avec sa quantité\. L’option s’y chiffre à part/)
   assert.match(sans({ ouvrages: 9, quantites: 0, options: 0 }), /9 lignes reprises du cahier des charges\. Vérifiez ses lignes/)
   assert.match(sans({ ouvrages: 0, quantites: 0, options: 0 }), /Synorix vous prépare un tableau vierge\. Écrivez-y vos ouvrages, leurs quantités et vos prix/)

@@ -91,7 +91,7 @@ function resteDuTableau({ ouvrages, quantites, options }: TableauPropose): strin
   if (!ouvrages) return `Synorix vous prépare un tableau vierge. Écrivez-y vos ouvrages, leurs quantités et ${suite}`
   const reprises = ouvrages > 1 ? `${ouvrages} lignes reprises` : '1 ligne reprise'
   const mesurees = quantites ? `, dont ${quantites} avec ${quantites > 1 ? 'leur quantité' : 'sa quantité'}` : ''
-  const aPart = options ? ` ${options > 1 ? `Les ${options} options s’y chiffrent` : 'L’option s’y chiffre'} à part, hors du total.` : ''
+  const aPart = options ? ` ${options > 1 ? 'Les options s’y chiffrent' : 'L’option s’y chiffre'} à part, hors du total.` : ''
   return `Synorix vous prépare un tableau\u00a0: ${reprises} du cahier des charges${mesurees}.${aPart} Vérifiez ses lignes, complétez les quantités et ${suite}`
 }
 

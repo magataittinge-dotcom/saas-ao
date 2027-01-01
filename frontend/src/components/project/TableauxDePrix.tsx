@@ -37,7 +37,7 @@ export default function TableauxDePrix({ projectId, lignes, echeance, onOpenSour
   return (
     <SectionEtape
       titre="Tableaux de prix"
-      description={lignes.length > 0 && lignes.every(estDevis) ? 'Le dossier demande un devis et ne donne pas de tableau à remplir\u00a0: établissez le vôtre, puis déposez-le ici ou glissez-le sur sa ligne. En Excel, Synorix vérifie sa forme (lignes remplies, total lu). Il ne commente jamais vos prix.' : lignes.length > 0 ? <>Le <Sigle code="DPGF" /> ou les <Sigle code="BPU" /> de l’acheteur&nbsp;: téléchargez la trame, remplissez-la, puis déposez-la ici ou glissez-la sur sa ligne. Synorix vérifie la forme du tableau (lignes remplies, total lu, lignes et quantités de l’acheteur inchangées). Il ne commente jamais vos prix.</> : undefined}
+      description={lignes.length > 0 && lignes.every(estDevis) ? 'Le dossier demande un devis et ne donne pas de tableau à remplir\u00a0: établissez le vôtre, puis déposez-le ici ou glissez-le sur sa ligne. En Excel, Synorix vérifie sa forme (lignes remplies, total lu). Il ne commente jamais vos prix.' : lignes.length > 0 && !lignes.some((l) => l.template_project_doc_id) ? 'Remplissez votre tableau, puis déposez-le ici ou glissez-le sur sa ligne. En Excel, Synorix vérifie sa forme (lignes remplies, total lu). Il ne commente jamais vos prix.' : lignes.length > 0 ? <>Le <Sigle code="DPGF" /> ou les <Sigle code="BPU" /> de l’acheteur&nbsp;: téléchargez la trame, remplissez-la, puis déposez-la ici ou glissez-la sur sa ligne. Synorix vérifie la forme du tableau (lignes remplies, total lu, lignes et quantités de l’acheteur inchangées). Il ne commente jamais vos prix.</> : undefined}
     >
       <ListePieces>
         {lignes.length > 0
