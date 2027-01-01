@@ -31,7 +31,7 @@ from services.document_tagger import get_documents_for_lot
 from services.echeance import echeance_de, jour_de
 from services.journaux import motif
 from services.piece_scannee import numerisee
-from services.pieces_lues import envoyable
+from services.pieces_lues import ccap_d_autres_lots, envoyable
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project as _get_project_or_404
 from services.rate_limit import limiter
@@ -166,7 +166,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         rangs: dict[str, int] = {}
         if extraits:
             from routers.analysis import _build_anchor_docs
-            texts, paths, rangs = _build_anchor_docs(db, project_id, None)
+            texts, paths, rangs = _build_anchor_docs(db, project_id, None, ccap_d_autres_lots(project, docs, [project.selected_lot]))
         db.rollback()   # lecture finie : la connexion est rendue avant l'appel au modèle
         points: list[dict] = []
         if extraits:

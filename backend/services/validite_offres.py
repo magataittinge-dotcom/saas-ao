@@ -13,7 +13,7 @@ PORTEUSES = ("rc", TYPE_AE, "ccap")
 _NOMBRE = r"\b(\d{1,3})\s*\)?\s*(?:\([^)\n]{1,30}\)\s*)?(jour|mois)s?\b"
 _DITE = re.compile(
     rf"(?:\bvalidite\b[^.]{{0,40}}\boffres?\b|\boffres?\b[^.]{{0,60}}\b(?:valid(?:ite|es?)|valables?|lie(?:nt)?)\b"
-    rf"|\b(?:(?:liee?|engagee?|tenue?)s?\s+par|maint(?:enir|ien\w*))\b[^.]{{0,30}}\boffres?\b)[^.]{{0,160}}?{_NOMBRE}")
+    rf"|\b(?:(?:liee?|engagee?|tenue?)s?\s+par|(?:delai|duree)\s+d.engagement\s+(?:de|par)(?=\s+(?:l.|leurs?\s|son\s|ses\s|mon\s|[nv]otre\s))|maint(?:enir|ien\w*))\b[^.]{{0,30}}\boffres?\b)[^.]{{0,160}}?{_NOMBRE}")
 _AUTRE_DUREE = re.compile(r"\b(?:attestations?|certificats?|extraits?|kbis|paiement|garantie|caution|moins de|questions?|renseignements?)\b")
 _ECART = 5              # « 6 mois » et « 182 jours » disent la même chose
 

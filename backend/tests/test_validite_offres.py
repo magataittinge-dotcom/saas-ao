@@ -34,6 +34,8 @@ def _lues(texte):
     ("L'offre ne me lie toutefois que si son acceptation m'est notifiée dans un délai de 120 jours (cent vingt jours).", [(120, "120 jours")]),
     ("Les candidats restent engagés par leur offre pendant quatre (4) mois.", [(120, "4 mois")]),
     ("Le candidat est tenu de maintenir son offre pendant 90 jours.", [(90, "90 jours")]),
+    ("Le délai d’engagement de son offre est de 90 jours.", [(90, "90 jours")]),
+    ("Le délai d’engagement des travaux après l'offre retenue est de 30 jours.", []),
     ("L'offre ainsi présentée me lie pour une durée de ........ jours.", []),
     ("Les candidats sont tenus de remettre leur offre sous 30 jours.", []),
     ("À l'appui de son offre, une attestation valide de moins de 6 mois.", []),

@@ -338,6 +338,10 @@ def _source(nom: str, texte: str, debut: int, fin: int) -> dict:
     return {"document": nom, "page": None, "excerpt": _excerpt_around(texte, debut, fin)}
 
 
+def conseillee(lue: Visite) -> bool:
+    return lue.statut == "facultative" and bool(_CONSEILLEE.search(lue.phrase))
+
+
 def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> Dossier:
     """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
     comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement parle d'abord (de deux, le plus récent), sauf si une autre pièce exige la visite et
@@ -354,7 +358,7 @@ def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional
     if not (exigee and au_reglement):
         return Dossier(lue, lu, _source(*dits[0][3:], *dits[0][1:3]) if dits else _source(nom, texte, lue.debut, lue.fin))
     rc, nom_rc, texte_rc = max(au_reglement, key=lambda l: l[0].net)
-    dit = "aucune" if rc.statut == "aucune" else "conseillée" if _CONSEILLEE.search(rc.phrase) else "facultative"
+    dit = "aucune" if rc.statut == "aucune" else "conseillée" if conseillee(rc) else "facultative"
     return Dossier(lue, lu, _source(nom, texte, lue.debut, lue.fin),
                    Reglement(dit, _source(nom_rc, texte_rc, rc.debut, rc.fin)) if rc.net >= _AFFIRME else None)
 

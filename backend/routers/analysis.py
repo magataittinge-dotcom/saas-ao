@@ -514,7 +514,7 @@ def _fail_analysis(project_id: str, user_message: str, tracker_reason: str) -> N
         db.close()
 
 
-def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> tuple:
+def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None, ecartees: frozenset = frozenset()) -> tuple:
     """(textes, chemins PDF, rangs) des pièces où l'ancrage cherche les sources.
 
     Seules les pièces que l'IA a reçues pour la portée peuvent servir de
@@ -525,9 +525,9 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None) -> 
                         propre au lot, et DPGF du lot quand ses ouvrages partent à
                         l'IA (son texte sert à retrouver les extraits qui les citent) ;
       None            → toutes les pièces ancrables.
-    Une pièce remplie par l'entreprise n'est jamais une source.
+    Une pièce remplie par l'entreprise n'est jamais une source, ni `ecartees` : les CCAP d'autres lots, que l'IA n'a pas reçus.
     rangs : 0 = pièce propre au lot, 1 = pièce commune (« all », non rattachée)."""
-    docs = pieces_recues(db, project_id).order_by(ProjectDocument.file_name).all()
+    docs = [d for d in pieces_recues(db, project_id).order_by(ProjectDocument.file_name) if d.id not in ecartees]
     if lot == COMMUN:
         retenus = [d for d in docs if pour_tous_les_lots(d)]
     elif lot:
@@ -675,6 +675,7 @@ def _run_analysis_job_corps(
         pipeline_tracker.start_step(project_id, "analyzing_pass1")
         # Ce qui ressert : les exigences de chaque portée qui n'est pas relue en entier.
         seules = lecture.seules if lecture else {COMMUN: frozenset()}
+        ecartees = lecture.ecartees if lecture else frozenset()
         portees = {COMMUN: COMMUN} | {spec["lot_id"]: cle_lot(spec["lot_id"]) for spec in lot_specs}
         en_place = {lot: _requirements_from_rows(db.query(ComplianceItem).filter(
             ComplianceItem.project_id == project_id, ComplianceItem.lot == lot).all())
@@ -707,8 +708,8 @@ def _run_analysis_job_corps(
                 infos, criteres = additifs.corriger(
                     *(faits_ranges if completer else (dater(r1.get("infos_marche"), pieces), r1.get("criteres_jugement"))), lus, pieces)
                 if not completer:
-                    _ancrer_points_safe(db, project_id, infos, criteres)
-                _anchor_requirements_safe(db, project_id, relevees, COMMUN)
+                    _ancrer_points_safe(db, project_id, infos, criteres, ecartees)
+                _anchor_requirements_safe(db, project_id, relevees, COMMUN, ecartees)
                 commun_reqs = commun_reqs + _ranger_commun(db, project_id, org_id, relevees, criteres, infos, lecture, completer)
         except CoutMaxDepasse as arret:
             # 1c — AVANT `except Exception` : un arrêt de coût n'est jamais une panne ordinaire.
@@ -884,11 +885,11 @@ def _dedup_against(new_reqs: list, existing: list) -> list:
 
 
 def _anchor_requirements_safe(db: Session, project_id: str, requirements: list,
-                              lot: str | None = None) -> None:
+                              lot: str | None = None, ecartees: frozenset = frozenset()) -> None:
     """Ancrage des sources d'une portée ('_commun' ou un lot), non bloquant."""
     from services.ai.excerpt_anchor import anchor_requirements, resolve_pages
     try:
-        texts, paths, rangs = _build_anchor_docs(db, project_id, lot)
+        texts, paths, rangs = _build_anchor_docs(db, project_id, lot, ecartees)
         db.rollback()   # B5 : lecture finie ; l'ancrage lit des PDF sans tenir de connexion
         anchor_requirements(requirements, texts, rangs)
         resolve_pages(requirements, paths)
@@ -896,7 +897,7 @@ def _anchor_requirements_safe(db: Session, project_id: str, requirements: list,
         logger.warning("Ancrage des sources échoué (non bloquant)", exc_info=True)
 
 
-def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: list | None = None) -> None:
+def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: list | None = None, ecartees: frozenset = frozenset()) -> None:
     """« Points à éclaircir » de la passe 1 : bornés, sans question de prix, extraits ancrés sur le dossier (verbatim) ;
     un point sans source retrouvée est écarté. Non bloquant : une panne ici ne coûte jamais l'analyse."""
     from services import points_eclaircir as pe
@@ -907,7 +908,7 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
         points = pe.precedes(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)),
                              pe.du_texte([d for d in pieces if d.type in (TYPE_AE, TYPE_ADDITIF) or est_commune(d.related_lots)]))
         if points:
-            texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN)
+            texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN, ecartees)
             db.rollback()
             points = pe.ancrer(points, texts, paths, rangs)
         infos[pe.CLE_INFOS] = points
@@ -1206,7 +1207,7 @@ def _champs_critiques_lus(db: Session, project: Project, avec_pages: bool = Fals
     les critères qui le notent, son maximum, ses prestations supplémentaires, ses variantes permises ou exigées, ses heures d'insertion."""
     from services import forme_marche, insertion_sociale, prestations_supplementaires, variantes_permises
     champs = _champs_du_dossier(db, project, avec_pages)
-    for cle, reduire in (("forme_marche", forme_marche.du_lot), ("prestations_supplementaires", prestations_supplementaires.du_lot),
+    for cle, reduire in (("forme_marche", forme_marche.du_lot), ("prestations_supplementaires", prestations_supplementaires.du_lot), ("options", prestations_supplementaires.du_lot),
                          ("variantes_exigees", prestations_supplementaires.du_lot), ("variantes", variantes_permises.du_lot), ("insertion", insertion_sociale.du_lot)):
         if champ := champs.get(cle):
             champs = {**champs, cle: reduire(champ, project.selected_lot)}

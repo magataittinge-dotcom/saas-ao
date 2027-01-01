@@ -10,7 +10,7 @@ import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
 import { usageIA, type ChampUsageIA } from '@/lib/usageIA'
 import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
 import { heuresInsertion, type ChampInsertion } from '@/lib/insertionSociale'
-import { prestationsImposees, type ChampPrestations } from '@/lib/prestationsSupplementaires'
+import { optionsPrevues, prestationsImposees, type ChampPrestations } from '@/lib/prestationsSupplementaires'
 import { dateLongue, joursDeVisite, joursSansVisite, limitesDeVisite, statutVisite, visitePassee } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
@@ -96,7 +96,7 @@ export function cartesResumeAO(
 // ── À vérifier avant de vous engager ─────────────────────────────────────────
 
 export interface PointAVerifier {
-  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'variantes-exigees' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
+  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'options' | 'variantes-exigees' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
   libelle: string
   valeur: string
   /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
@@ -113,6 +113,7 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   signature_offre?: { value: 'electronique' | 'signee' | null; source: SourceFait | null }
   forme_marche?: ChampFormeMarche
   prestations_supplementaires?: ChampPrestations
+  options?: ChampPrestations
   variantes_exigees?: ChampPrestations
   /** Ce que le règlement dit des variantes à ce lot (`services/variantes_permises.py`) ; `sur` : ce qu'elles peuvent changer. */
   variantes?: { value: { autorisees: boolean; sur: string[] } | null; source: SourceFait | null }
@@ -158,6 +159,9 @@ export function pointsAVerifier(
 
   const prestations = prestationsImposees(champs?.prestations_supplementaires)
   if (prestations) points.push({ id: 'prestations', libelle: 'Prestations supplémentaires (PSE)', ...prestations })
+
+  const options = optionsPrevues(champs?.options)
+  if (options) points.push({ id: 'options', libelle: 'Options', ...options })
 
   const exigees = prestationsImposees(champs?.variantes_exigees)
   if (exigees) points.push({ id: 'variantes-exigees', libelle: 'Variantes exigées', ...exigees })

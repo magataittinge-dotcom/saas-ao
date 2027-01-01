@@ -340,6 +340,8 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
         valeur["notee"] = True
     if reponse and statut == "facultative":
         valeur |= {cle: True for cle, dit in (("conseillee", reponse.conseillee), ("compte", reponse.compte)) if dit}
+    elif lue and visite.conseillee(lue) and statut == "facultative":
+        valeur["conseillee"] = True
     if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent
         valeur["reglement"] = au_reglement.dit
     else:
@@ -449,6 +451,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
     if validite["value"] and (d_un_additif := additifs.source(infos, "validite_offres_jours")):
         validite = _field(f"{infos['validite_offres_jours']} jours", d_un_additif)
 
+    imposees = prestations_supplementaires.du_dossier(recentes_d_abord(docs))
+
     return {
         "date_limite_remise": _field(remise_value, remise_source),
         "date_limite_questions": _field(questions_value, questions_source),
@@ -460,7 +464,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "usage_ia": _field(*usage_ia.du_dossier(docs)),
         "signature_offre": _field(*signature_offre.du_dossier(recentes_d_abord(docs))),
         "forme_marche": _field(*forme_marche.du_dossier(recentes_d_abord(docs))),
-        "prestations_supplementaires": _field(*prestations_supplementaires.du_dossier(recentes_d_abord(docs))),
+        "prestations_supplementaires": _field(*imposees),
+        "options": _field(*((None, None) if imposees[0] else prestations_supplementaires.options_prevues(recentes_d_abord(docs)))),
         "variantes": _field(*((None, None) if additifs.source(infos, "variantes_autorisees") else variantes_permises.du_dossier(recentes_d_abord(docs)))),
         "variantes_exigees": _field(*prestations_supplementaires.variantes_exigees(recentes_d_abord(docs))),
         "insertion": _field(*insertion_sociale.du_dossier(recentes_d_abord(docs))),

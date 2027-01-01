@@ -196,6 +196,15 @@ def test_un_contrat_ne_se_lit_que_pour_ses_lots(client, ao):
     assert (dits("lot1"), dits("lot2")) == ({"Contrat tous lots sauf 2.doc"}, {"Contrat Lot 2.doc"}) and _changements(client) == {}
 
 
+def test_une_exigence_commune_ne_se_source_pas_dans_le_contrat_d_un_autre_lot(client, ao):
+    """Les deux contrats écrivent le même article : l'IA n'a reçu que celui du lot ouvert, c'est lui que « Voir dans le dossier » ouvre."""
+    contrat = "Contrat valant CCAP.\nArticle 12 : Prévenir la mairie avant six semaines de travaux."
+    ao.add_all([_piece("Contrat Lot 2.doc", contrat, "ccap", "2"), _piece("Contrat tous lots sauf 2.doc", contrat, "ccap", "1")])
+    ao.commit()
+    _analyser(client, "lot1")
+    assert [e.source_document for e in ao.query(ComplianceItem).filter(ComplianceItem.exigence_text.contains("Prévenir"))] == ["Contrat tous lots sauf 2.doc"]
+
+
 def test_le_devis_et_le_lancement_comptent_ce_qui_sera_relu(client, ao, monkeypatch):
     comptes, estimer = [], analysis.borne_analyse.estimer
     monkeypatch.setattr(analysis.borne_analyse, "estimer", lambda *a, **k: comptes.append(estimer(*a, **k)) or comptes[-1])
