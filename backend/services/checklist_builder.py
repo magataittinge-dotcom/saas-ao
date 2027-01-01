@@ -23,6 +23,7 @@ dossier ouvert (``lignes_du_dossier``).
 Rejouable à volonté : POST /checklist/regenerate, fin d'analyse, ou quand le dossier change (``suivre_le_dossier``).
 """
 import logging
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -44,11 +45,11 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services import annexes_acte, annexes_du_cadre, cadre_tableur, insertion_sociale, prestations_supplementaires
+from services import annexes_acte, annexes_du_cadre, cadre_tableur, insertion_sociale, prestations_supplementaires, variantes_permises
 from services.cahiers_acheteur import CADRE, CAHIER, PREMIER_ARTICLE, TYPES, ccap_vaut_acte_au_reglement, vaut_acte
 from services.checklist_typology import ACTE_DE_LA_VARIANTE, ACTE_DES_PSE, AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
-from services.dpgf_ouvrages import est_tableur
+from services.dpgf_ouvrages import est_tableur, norm
 from services.exigences_du_lot import du_lot
 from services.formulaires_acheteur import DEBUT_LU, avec_ceux_qui_se_disent, avec_les_formulaires, donne_sa_declaration, pages_en_annexe
 from services.journaux import motif
@@ -432,8 +433,8 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
         logger.info("Checklist %s : aucune exigence candidature/offre en base", project_id)
         return 0
 
-    selected_lot, lots_detectes, analyses, statut = db.query(
-        Project.selected_lot, Project.lots_detectes, Project.critical_fields, Project.status).filter(Project.id == project_id).one()
+    selected_lot, lots_detectes, analyses, statut, infos = db.query(
+        Project.selected_lot, Project.lots_detectes, Project.critical_fields, Project.status, Project.infos_marche).filter(Project.id == project_id).one()
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
     lots = {lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"}
     propres = _pieces_du_type(db, project_id, PROPRE_AU_MARCHE)
@@ -453,7 +454,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lignes = _avec_les_annexes_du_reglement(db, project_id, lignes)
     lignes = [l if l.trame_id else replace(l, label=l.devis) if l.devis else replace(l, label=f"{l.label}{OU_DEVIS}") if l.devis_accepte else l for l in lignes]
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
-    lignes = _avec_les_actes_dus(lignes, champs, lot_ouvert)
+    lignes = _sans_les_variantes_refusees(_avec_les_actes_dus(lignes, champs, lot_ouvert), infos, champs, lot_ouvert)
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
                                           lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"],
                                           en_annexe=not trames.get(VISITE) and attestation_en_annexe(db, project_id) is not None)
@@ -558,6 +559,21 @@ def _avec_les_actes_dus(lignes: list, champs: Optional[dict], lot: Optional[str]
     dus = {nom for cle, nom in (("prestations_supplementaires", ACTE_DES_PSE), ("variantes_exigees", ACTE_DE_LA_VARIANTE))
            if prestations_supplementaires.noms((champs or {}).get(cle), lot)}
     return [replace(l, si=None) if l.label in dus else l for l in lignes]
+
+
+_DE_LA_VARIANTE = re.compile(r"\bvariantes?\b(?! (?:exigee|imposee|obligatoire))")
+_ET_D_AUTRE_CHOSE = re.compile(r"\b(?:ou|options?|pse|prestations? supplementaires?)\b")
+
+
+def _sans_les_variantes_refusees(lignes: list, infos: Optional[dict], champs: Optional[dict], lot: Optional[str]) -> list:
+    """« Un autre devis si le règlement autorise les variantes », écrit d'avance dans un cahier des charges : le règlement les refuse, et une
+    variante rendrait l'offre irrégulière."""
+    champs = champs or {}
+    du_lot_ouvert = variantes_permises.du_lot(champs.get("variantes"), lot).get("value")
+    permises = du_lot_ouvert["autorisees"] if du_lot_ouvert else (infos or {}).get("variantes_autorisees")
+    if permises is not False or prestations_supplementaires.noms(champs.get("variantes_exigees"), lot):
+        return lignes
+    return [l for l in lignes if not (l.si and _DE_LA_VARIANTE.search(nom := norm(l.label)) and not _ET_D_AUTRE_CHOSE.search(nom))]
 
 
 def attestation_en_annexe(db: Session, project_id: str) -> Optional[ProjectDocument]:

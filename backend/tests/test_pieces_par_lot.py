@@ -399,6 +399,27 @@ def test_l_annexe_d_insertion_n_est_due_qu_aux_lots_qui_ont_des_heures(client, a
     assert lues == {lot: [dite] for lot, dite in attendu.items()}
 
 
+@pytest.mark.parametrize("du_dossier, champs, restent", [
+    (False, {}, False), (True, {}, True), (None, {}, True),
+    (False, {"variantes": {"value": {"lots": {"lot1": {"autorisees": True, "sur": []}}}, "source": None}}, True),
+    (True, {"variantes": {"value": {"lots": {"lot1": {"autorisees": False, "sur": []}}}, "source": None}}, False),
+    (False, {"variantes_exigees": {"value": {"prestations": [{"code": None, "nom": "Ossature bois", "lot": "lot1"}]}, "source": None}}, True)])
+def test_un_devis_de_variante_ne_se_demande_pas_quand_le_reglement_les_refuse(client, ao, test_org, du_dossier, champs, restent):
+    """« Si le règlement autorise les variantes, un autre devis… », écrit d'avance dans un cahier des charges. Ce qui vaut aussi pour autre chose,
+    ce qui n'est pas « si concerné » et une variante exigée restent."""
+    toujours = {"Dossier « variantes exigées »": "autre", "Plans des options ou variantes": "autre", "Note sur les variantes": None}
+    for dit, si in {"Devis de variante précisant les modifications": "autre", **toujours}.items():
+        ao.add(ComplianceItem(project_id=AO, exigence_text=f"Remettre : {dit}", category="offre", priority="obligatoire", status="non_couvert",
+                              lot="_commun", source_excerpt=dit, piece={"type": "autre", "quand": "depot", "si": si, "nom": dit}))
+    projet = ao.query(Project).filter(Project.id == AO).one()
+    projet.infos_marche, projet.critical_fields = {"variantes_autorisees": du_dossier}, {"lot1": champs}
+    ao.commit()
+    _refaire(ao, test_org)
+    _ouvrir(client, "lot1")
+    noms = {l["details"] for l in _liste(client)}
+    assert toujours.keys() <= noms and ("Devis de variante précisant les modifications" in noms) is restent
+
+
 def test_l_attestation_demandee_n_a_qu_une_ligne_et_suit_le_lot_ouvert(client, ao, test_org):
     _trames(ao, ("Attestation de visite lot 2.doc", "attestation_visite_template", ["2"]))
     _visite(ao, "obligatoire", "lot2")
