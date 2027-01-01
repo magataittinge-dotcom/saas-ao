@@ -201,7 +201,7 @@ def entete_du_lot(lot: Optional[str], sa_piece: bool = False) -> str:
         return ""
     if sa_piece:
         return (f"IMPORTANT : Cette pièce est celle du {lot}. Tout ce qu'elle demande concerne ce lot, y compris les travaux que son intitulé ne "
-                f"nomme pas. N'écarte que ce qu'elle confie elle-même à un autre lot.\n\n")
+                f"nomme pas. Ce qu'elle confie à un autre lot est une limite de prestations.\n\n")
     return (f"IMPORTANT : Cette analyse concerne spécifiquement le {lot}. "
             f"Concentre-toi UNIQUEMENT sur les exigences relatives à ce lot. "
             f"Ignore les informations relatives aux autres lots.\n\n")
