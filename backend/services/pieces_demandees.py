@@ -36,7 +36,7 @@ def piece_lue(valeur: Any) -> dict:
     if code in ("", "null", "none", AUCUNE) and not nom or _APRES_LE_DEPOT.search(fond(nom)):
         return {"type": AUCUNE}
     condition = _mot(valeur.get("si"))
-    if code == "memoire_technique" and (dessin(nom) or _A_PART.match(fond(nom))):
+    if code == "memoire_technique" and (dessin(nom) or _A_PART.match(fond(nom)) or _AVEC_SES_DESSINS.match(fond(nom))):
         code = "autre"                              # joint au mémoire, à fournir par l'entreprise : Synorix écrit, il ne dessine pas ses plans
     if code == "qualification" and _DEMARCHE_QUALITE.search(fond(nom)) and not _QUALIFICATION.search(fond(nom)):
         code = "autre"                              # une ISO 9001 n'est pas une Qualibat : chacune a sa ligne
@@ -45,6 +45,9 @@ def piece_lue(valeur: Any) -> dict:
             "si": condition if condition in CONDITIONS else None}
 
 
+# « Note de phasage de la reprise en sous-œuvre, avec ses croquis » : le texte du mémoire n'a pas ces croquis.
+_AVEC_SES_DESSINS = re.compile(r"\W*(?:(?:une?|la|les?) )?(?:notes?|notices?)\b.{0,90}?\b(?:avec|accompagnee?s? d\w+|et) (?:(?:ses|des|les|leurs) )?"
+                               r"(?:plans|schemas|croquis|dessins|coupes)\b")
 _DESSIN = re.compile(r"\W*(?:(?:des|les)\s+)?(?:plans|schemas|croquis|dessins|coupes|photos|photographies)\b(?!\s+(?:d.)?organisa)")
 
 

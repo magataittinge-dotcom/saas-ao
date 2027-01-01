@@ -89,7 +89,8 @@ def test_ce_qui_se_remet_plus_tard_ou_sur_sa_propre_ligne(nom, type_, lu):
     ("Les notices techniques des équipements", "autre"), ("Avis techniques des procédés", "autre"),
     ("Mémoire environnemental", "autre"), ("Mémoire sur le développement durable", "autre"), ("Mémoire relatif à la sécurité du chantier", "autre"),
     # les CV de l'équipe sont des fichiers ; ceux d'un organigramme sont dans le mémoire
-    ("CV de chaque intervenant", "autre"), ("Les curriculums vitae des intervenants", "autre"), ("Curriculum vitae du conducteur de travaux", "autre"),
+    ("Note de phasage de la reprise en sous-œuvre, avec ses croquis", "autre"), ("Notice d'installation et plans de circulation", "autre"),
+    ("Note sur le phasage des travaux", "memoire_technique"), ("Note sur la vérification des plans", "memoire_technique"), ("CV de chaque intervenant", "autre"), ("Les curriculums vitae des intervenants", "autre"), ("Curriculum vitae du conducteur de travaux", "autre"),
     ("Organigramme et CV de l'encadrement", "memoire_technique"), ("Moyens humains : qualifications et CV", "memoire_technique"),
     ("Notice technique", "memoire_technique"), ("Note sur les fiches techniques retenues", "memoire_technique"),
     ("Mémoire technique et environnemental", "memoire_technique"), ("Mémoire justificatif", "memoire_technique"), ("Mémoire de l'offre", "memoire_technique"),
