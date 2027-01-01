@@ -134,6 +134,10 @@ def test_le_plan_des_dechets_ne_reprend_que_ce_qui_en_parle():
     reunis = _plan(("Démarrage du chantier", [("partie_b.demarrage", None)]),
                    ("Gestion des déchets, réduction des gaz à effet de serre et des pollutions", [("partie_c.ajout_1", None)]))
     assert _ranges(reunis, schema) == [("1", "Gestion des déchets, réduction des gaz à effet de serre et des pollutions", [])]
+    # dans un cadre découpé comme la grille, sa rubrique à elle, et non « Provenance des matériaux recyclables » du même chapitre
+    cadre = _plan(("Valeur environnementale", [("partie_c.ajout_1", "Provenance des matériaux recyclables"),
+                                               ("partie_c.mesures_environnementales", "Note sur la gestion des déchets et la réduction des émissions")]))
+    assert _ranges(cadre, schema) == [("1", "Note sur la gestion des déchets et la réduction des émissions", [])]
     assert du_memoire(_plan(("Démarrage du chantier", [("partie_b.demarrage", None)])), schema) is None
 
 

@@ -124,6 +124,15 @@ def nom_court(type_: Optional[str], libelle: Optional[str]) -> str:
     return _NOMS_COURTS.get(type_ or "") or libelle or ""
 
 
+_SIGLE_FINAL = re.compile(r".{40,}\(([A-Z][A-Z0-9]{2,9})\)")
+
+
+def par_son_sigle(libelle: str) -> str:
+    """« Schéma d'organisation et de suivi de l'élimination des déchets (SOSED) » : un nom de fichier le couperait avant « déchets »."""
+    m = _SIGLE_FINAL.fullmatch(libelle.strip())
+    return m[1] if m else libelle
+
+
 def nom_de_la_piece(type_: Optional[str], libelle: Optional[str], fichier: str) -> str:
     """Le nom de ce fichier s'il dit quelle pièce c'est ; sinon celui de la pièce : « scan_0012 », joint pour le RIB, se remet « RIB ».
     Un acheteur ouvre des dizaines de dossiers, et beaucoup de règlements demandent un nom qui identifie la pièce."""

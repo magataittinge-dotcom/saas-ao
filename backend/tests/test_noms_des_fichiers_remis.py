@@ -14,7 +14,7 @@ from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import Project, ProjectDocument
 from services import heure_paris
-from services.export_naming import apply_convention, avec_le_lot, longueur_des_noms, lot_dans_les_noms, nom_de_la_piece, nom_de_la_reponse, nom_propre, sans_numero
+from services.export_naming import apply_convention, avec_le_lot, longueur_des_noms, lot_dans_les_noms, nom_de_la_piece, par_son_sigle, nom_de_la_reponse, nom_propre, sans_numero
 from tests.test_zip_rc_order import RC_WITH_CONVENTION, workspace  # noqa: F401
 
 AO = "ao-noms"
@@ -315,3 +315,10 @@ def test_un_nom_s_arrete_apres_un_mot(texte, maximum, attendu):
 def test_une_convention_tient_dans_la_place(modele):
     nom = apply_convention(modele, lot="lot_sheet_menuiseries_exterieu", entreprise="Entreprise " * 9, piece="Certificat Qualibat " * 9, maximum=55)
     assert len(nom) <= 55 and "Certificat" in nom and "Entreprise" in nom
+
+
+@pytest.mark.parametrize("libelle, nom", [
+    ("Schéma d’organisation et de suivi de l’élimination des déchets (SOSED)", "SOSED"), ("Note environnementale (PAE)", "Note environnementale (PAE)"),
+    ("Schéma d’organisation et de gestion des déchets du chantier (à joindre)", "Schéma d’organisation et de gestion des déchets du chantier (à joindre)")])
+def test_une_note_au_nom_trop_long_se_remet_sous_son_sigle(libelle, nom):
+    assert par_son_sigle(libelle) == nom

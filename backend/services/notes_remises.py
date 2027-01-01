@@ -62,7 +62,11 @@ def du_memoire(contenu: dict[str, Any] | None, nom: str | None, criteres: Any = 
     cles = cles_de(nom)
     notees = _notees_avec(contenu, criteres, cles)
     gardees = [p for chapitre in chapitres_du_memoire(contenu) if cles and (p := _gardees(contenu, chapitre, cles, notees)).sections]
-    if not gardees and cles == _DECHETS:    # un chapitre de l'acheteur les réunit : « gestion des déchets, réduction des pollutions »
+    if not gardees and cles == _DECHETS:    # une rubrique de l'acheteur les réunit : « gestion des déchets, réduction des émissions »
+        leurs = frozenset(f"{s.partie}.{s.cle}" for chapitre in chapitres_du_memoire(contenu) for s in chapitre.sections
+                          if "partie_b.dechets" in {x.principale for x in sujets(_sans_numero(s.intitule, " "))})
+        gardees = [p for chapitre in chapitres_du_memoire(contenu) if leurs and (p := _gardees(contenu, chapitre, cles, leurs)).sections]
+    if not gardees and cles == _DECHETS:    # à défaut, son chapitre
         gardees = [p for chapitre in chapitres_du_memoire(contenu) if (p := _gardees(contenu, chapitre, _ENVIRONNEMENT)).sections]
     if not gardees:
         return None
