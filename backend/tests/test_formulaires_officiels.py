@@ -128,7 +128,7 @@ def test_l_intitule_du_lot_s_ecrit_partout_ou_sa_place_l_attend():
 
 @pytest.mark.parametrize("ligne, attendue", [
     ("Lot concerné : ……………………………………", "Lot concerné : 3 – Voirie et réseaux"), ("LOT : ", "LOT : 3 – Voirie et réseaux"),
-    ("Intitulé et n° du lot : ……………………", "Intitulé et n° du lot : 3 – Voirie et réseaux"), ("Intitulé du lot : …………", "Intitulé du lot : Voirie et réseaux"),
+    ("Intitulé et n° du lot : ……………………", "Intitulé et n° du lot : 3 – Voirie et réseaux"), ("N° et objet du lot : ……………………", "N° et objet du lot : 3 – Voirie et réseaux"), ("Intitulé du lot : …………", "Intitulé du lot : Voirie et réseaux"),
     ("Désignation des ouvrages du lot : …………", None), ("Nombre de pages du lot : …………", None), ("Lot : ………… Montant : …………", None), ("Lot : tous corps d'état", None), ("Le lot : ", None)])
 def test_la_ligne_du_lot_d_une_attestation(ligne, attendue):
     r = fp.preremplir(_word("ATTESTATION DE VISITE", ligne, "", "Je soussigné,"), SOCIETE, attestation=True, marche=NOMME)
