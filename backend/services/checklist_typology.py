@@ -533,9 +533,11 @@ def _cle(lue: Classification) -> Optional[str]:
 
 
 _ANNEXE = re.compile(r"\(?\s*\bannexes?\s+(?:n\s?[°o]\s?)?(\d{1,2}|[a-z])\b(?:\s+(?:du|de la|de l'|au|a la|a l')\s*(?:rc|ccap|cctp|ccp|ae|dce|reglement|acte d'engagement)\b)?\s*\)?")
-# « des produits et prestations proposés », puis « des produits et matériaux » : les mêmes fiches ; celles « des revêtements de sols » se nomment à part.
-_FICHES_TECHNIQUES = re.compile(r"fiches? techniques?(?: (?:produits?|materiaux|materiels?|equipements?|fournitures?|prestations?|principa(?:l|ux|les)"
-                                r"|proposee?s?|utilisee?s?|prevue?s?|mise?s? (?:oe)?uvre))*")
+# « des produits et prestations proposés », puis « des produits et matériaux » : les mêmes fiches ; celles « des revêtements de sols » se nomment à
+# part. « Une documentation technique, avec photographies, détaillant les caractéristiques des matériels présentés » au CCTP : les mêmes encore.
+_FICHES_TECHNIQUES = re.compile(r"(?:fiches?|documentations?) techniques?(?: (?:produits?|materiaux|materiels?|equipements?|fournitures?|prestations?"
+                                r"|principa(?:l|ux|les)|proposee?s?|presentee?s?|utilisee?s?|prevue?s?|mise?s? (?:oe)?uvre"
+                                r"|avec|photographies?|detaillant|toutes|caracteristiques))*")
 # Celle des offres, à un article, et celle des justificatifs, à un autre.
 _TRADUCTION = re.compile(r"traductions? .{0,20}francais\b(?! langue).*")
 # Ceux « du conducteur de travaux » et « du chef de chantier » se nomment à part.

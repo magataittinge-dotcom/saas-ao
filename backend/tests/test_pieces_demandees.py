@@ -231,6 +231,8 @@ def test_une_annexe_citee_par_deux_pieces_est_une_seule_piece(un, autre, combien
 
 @pytest.mark.parametrize("autre, combien", [
     ("Fiches techniques des produits et matériaux", 1), ("Fiches techniques des matériaux mis en œuvre", 1), ("Fiche technique du matériel proposé", 1),
+    ("Documentation technique avec photographies détaillant les caractéristiques des matériels présentés", 1),
+    ("Documentation détaillée des matériels différents du CCTP", 2), ("Documentation technique et plans de la variante", 2),
     ("Fiches techniques des revêtements de sols", 2), ("Fiches techniques des matériaux et provenance", 2)])
 def test_les_fiches_techniques_ne_se_demandent_qu_une_fois(autre, combien):
     """Lormont : le règlement les demande avec l'offre, puis les nomme encore dans son critère."""
