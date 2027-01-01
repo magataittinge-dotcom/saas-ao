@@ -1,0 +1,139 @@
+"""Un tableau de prix à remplir, quand l'acheteur en demande un sans donner de trame : ses lignes viennent du cahier des charges du lot.
+
+Les textes sont inventés, de la forme de vrais cahiers des charges de petites communes."""
+from types import SimpleNamespace
+
+import pytest
+
+from services.ai.dtu_autorises import LotCible
+from services.tableau_vierge import LIGNES_MAX, lignes_du_cahier, lignes_du_lot
+
+CAHIER = """COMMUNE DE SAINT-EXEMPLE
+LOT 1
+VOIRIE ET RESEAUX
+CHAPITRE 1 - GENERALITES
+1. Objet du marché
+Le présent cahier décrit les travaux.
+2. Normes et règlements
+Les travaux respectent les normes.
+CHAPITRE 2 - DESCRIPTION DES OUVRAGES
+1. Travaux préparatoires
+1.1. Installation de chantier
+L'entreprise installe une base de vie de 12 m².
+1.2. Dépose des bordures
+Dépose et évacuation.
+2. Revêtements
+2.1. Généralités
+Les revêtements sont choisis avec le maître d'œuvre.
+2.1.1. Échantillons
+Trois échantillons.
+2.2. Béton désactivé
+Surface indicative : 1 110 m²
+Épaisseur : 15 cm
+2.3. Pavés en granit
+Surface indicative : 45,5 m2
+Surface : 12 m2 au droit de l'entrée
+2.3.1. Mise en œuvre
+Pose au mortier.
+2.4. Option : bande de guidage
+Linéaire : 30 ml
+3. Espaces verts
+Fourniture de la terre et des plantations.
+"""
+LOT1 = LotCible("1", "Voirie et réseaux", (("2", "Menuiserie"), ("3", "Peinture")))
+
+
+def _piece(texte, lots=("lot1",), type_="cctp", nom="cctp.pdf"):
+    return SimpleNamespace(file_name=nom, type=type_, extracted_text=texte, related_lots=list(lots), file_url="", id=nom, uploaded_at=None)
+
+
+def _titres(lignes):
+    return [ligne.titre for ligne in lignes]
+
+
+def test_les_ouvrages_du_cahier_dans_son_ordre_et_avec_ses_mots():
+    lignes = lignes_du_cahier(CAHIER, "1")
+    assert [(ligne.numero, ligne.titre, ligne.section) for ligne in lignes] == [
+        ("1", "Travaux préparatoires", True), ("1.1", "Installation de chantier", False), ("1.2", "Dépose des bordures", False),
+        ("2", "Revêtements", True), ("2.2", "Béton désactivé", False), ("2.3", "Pavés en granit", False),
+        ("2.4", "Option : bande de guidage", False), ("3", "Espaces verts", False)]
+
+
+def test_une_quantite_seulement_si_l_article_n_en_dit_qu_une():
+    dites = {ligne.numero: (ligne.quantite, ligne.unite) for ligne in lignes_du_cahier(CAHIER, "1")}
+    assert dites["2.2"] == (1110.0, "m²")
+    assert dites["2.3"] == (None, None)          # 45,5 m² et 12 m² : laquelle ?
+    assert dites["1.1"] == (None, None)          # « une base de vie de 12 m² » n'est pas une quantité à chiffrer
+    assert dites["2.4"] == (30.0, "ml")
+
+
+def test_une_option_se_dit_option():
+    assert [ligne.numero for ligne in lignes_du_cahier(CAHIER, "1") if ligne.option] == ["2.4"]
+
+
+def test_sans_chapitre_qui_decrit_les_ouvrages_rien():
+    assert lignes_du_cahier(CAHIER.replace("DESCRIPTION DES OUVRAGES", "DISPOSITIONS DIVERSES"), "1") == []
+
+
+def test_les_lignes_du_sommaire_ne_comptent_pas():
+    sommaire = """SOMMAIRE
+CHAPITRE 2 - DESCRIPTION DES OUVRAGES ........ 4
+1. Travaux préparatoires ........ 4
+1.1. Installation de chantier ........ 4
+2. Revêtements ........ 5
+"""
+    assert lignes_du_cahier(sommaire + CAHIER, "1") == lignes_du_cahier(CAHIER, "1")
+
+
+def test_un_titre_qui_va_a_la_ligne_est_repris_entier():
+    long = CAHIER.replace("2.2. Béton désactivé\n", "2.2. Béton désactivé de teinte ocre, à granulats roulés du pays,\ncompris joints et reprises\n")
+    assert "Béton désactivé de teinte ocre, à granulats roulés du pays, compris joints et reprises" in _titres(lignes_du_cahier(long, "1"))
+
+
+def test_le_meme_chapitre_lot_apres_lot_ne_dit_pas_lequel_est_le_notre():
+    """Un cahier de tous les lots, dont les titres ne nomment aucun lot."""
+    assert lignes_du_cahier(CAHIER + CAHIER[CAHIER.index("CHAPITRE 2"):], "1") == []
+
+
+def test_le_chapitre_d_un_autre_lot_est_laisse():
+    deux = CAHIER.replace("DESCRIPTION DES OUVRAGES", "DESCRIPTION DES OUVRAGES - LOT 1") + """CHAPITRE 3 - DESCRIPTION DES OUVRAGES - LOT 2
+1. Portes
+2. Fenêtres
+3. Volets
+4. Garde-corps
+"""
+    assert "Portes" not in _titres(lignes_du_cahier(deux, "1")) and "Béton désactivé" in _titres(lignes_du_cahier(deux, "1"))
+
+
+def test_le_cahier_du_lot_passe_avant_celui_de_tous():
+    tous = CAHIER.replace("Béton désactivé", "Béton balayé")
+    lignes = lignes_du_lot([_piece(tous, lots=(), nom="commun.pdf"), _piece(CAHIER)], LOT1)
+    assert "Béton désactivé" in _titres(lignes) and "Béton balayé" not in _titres(lignes)
+
+
+def test_deux_cahiers_de_tous_ne_donnent_rien():
+    """Peut-être ceux d'autres lots, mal rangés : le tableau sort avec des lignes vides."""
+    un, autre = _piece(CAHIER, lots=(), nom="a.pdf"), _piece(CAHIER.replace("granit", "calcaire"), lots=(), nom="b.pdf")
+    assert lignes_du_lot([un], LOT1) and lignes_du_lot([un, autre], LOT1) == []
+
+
+@pytest.mark.parametrize("type_", ["ccap", "rc", "notice", "dpgf_template"])
+def test_seul_un_cahier_des_charges_donne_des_lignes(type_):
+    assert lignes_du_lot([_piece(CAHIER, type_=type_)], LOT1) == []
+
+
+def test_trop_peu_ou_trop_de_lignes_ne_font_pas_un_tableau():
+    peu = "CHAPITRE 2 - DESCRIPTION DES OUVRAGES\n1. Portes\nA.\n2. Fenêtres\nB.\n3. Volets\nC.\n"
+    assert len(lignes_du_cahier(peu)) == 3 and lignes_du_lot([_piece(peu)], LOT1) == []
+    trop = "CHAPITRE 2 - DESCRIPTION DES OUVRAGES\n" + "".join(
+        f"{a}.{b} Ouvrage {a} {b}\nFourniture et pose, compris toutes sujétions de mise à niveau et de raccordement aux ouvrages voisins.\n"
+        for a in range(1, 20) for b in range(1, 18))
+    assert len(lignes_du_cahier(trop)) > LIGNES_MAX and lignes_du_lot([_piece(trop)], LOT1) == []
+
+
+def test_un_cahier_de_tous_dont_le_titre_du_lot_est_seul_sur_sa_ligne():
+    """« LOT 1 », et son nom dessous : seul son chapitre compte."""
+    remplissage = "Le titulaire doit tous les travaux nécessaires au parfait achèvement de son ouvrage.\n" * 20
+    lot2 = "LOT 2\nMENUISERIE\nCHAPITRE 2 - DESCRIPTION DES OUVRAGES\n1. Portes\nA.\n2. Fenêtres\nB.\n3. Volets\nC.\n4. Garde-corps\nD.\n" + remplissage
+    lignes = lignes_du_lot([_piece(CAHIER + remplissage + lot2, lots=())], LOT1)
+    assert "Béton désactivé" in _titres(lignes) and "Portes" not in _titres(lignes)
