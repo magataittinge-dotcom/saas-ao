@@ -474,7 +474,7 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
     lignes = [morceau for ligne in _colonnes_recousues(_numero_a_cote(lignes)) for morceau in _un_lot_par_ligne(ligne)]
     dessous = _noms_dessous(lignes) if reglement else {}
     lots: Dict[str, LotDetection] = {}
-    rangs: Dict[str, int] = {}      # 2 : un titre ; 1 : la ligne d'en dessous ; 0 : une phrase, ou rien
+    rangs: Dict[str, int] = {}      # 2 : un titre ; 1 : la ligne d'en dessous, ou une parenthèse ; 0 : une phrase, ou rien
     for i, ligne in enumerate(lignes):
         for m in _LOT_LINE.finditer(ligne):
             lot_id = _lot_id_from_raw(m.group(1))
@@ -491,6 +491,9 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
                     ids_lot.append((suite.group(1), autre))
                 reste = reste[suite.end():]
 
+            dedans = ligne.count("(", 0, m.start()) > ligne.count(")", 0, m.start())
+            if dedans:
+                reste = _jusqu_a_la_parenthese(reste)
             nom = _ET_LE_LOT.sub("", reste.lstrip(' \t.:—-–'))
             nomenclature = bool(_CODE_CPV.match(nom))
             if nomenclature:
@@ -507,7 +510,8 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
                 label = ""
             if _piece_generale(lot_id, label):
                 continue
-            rang = 0 if not label else 2 if nom and titre else 1 if not nom else 0
+            # « MARCHÉ DE TRAVAUX (Lot 1 et 3 : Travaux ; Lot 2 : Fournitures) » : la liste, plus bas, les nomme
+            rang = 0 if not label else 2 if nom and titre and not dedans else 1 if not nom or titre else 0
             for numero, lid in ids_lot:
                 if rang > rangs.get(lid, -1) or (rang == rangs[lid] == 2 and _OUVRE_LA_LIGNE.match(ligne)
                                                  and _mieux_ecrit(label, _designation(lots[lid].nom))):
@@ -614,7 +618,18 @@ def _un_lot_par_ligne(ligne: str) -> List[str]:
     profondeurs = [ligne.count("(", 0, t) - ligne.count(")", 0, t) for t in tetes]
     coupes = [t for t, p in zip(tetes[1:], profondeurs[1:]) if p == profondeurs[0]]
     bornes = [0, *coupes, len(ligne)]
-    return [_sans_liaison(ligne[a:b]) for a, b in zip(bornes, bornes[1:])] if coupes else [ligne]
+    ouverte = "( " * (bool(tetes) and profondeurs[0] > 0)
+    return [_sans_liaison(f"{ouverte if a else ''}{ligne[a:b]}") for a, b in zip(bornes, bornes[1:])] if coupes else [ligne]
+
+
+def _jusqu_a_la_parenthese(texte: str) -> str:
+    """« Fournitures) N°2026-307 » → « Fournitures » : jusqu'à la parenthèse qui ferme celle ouverte avant."""
+    profondeur = 0
+    for i, signe in enumerate(texte):
+        profondeur += (signe == "(") - (signe == ")")
+        if profondeur < 0:
+            return texte[:i]
+    return texte
 
 
 def _sans_liaison(texte: str) -> str:

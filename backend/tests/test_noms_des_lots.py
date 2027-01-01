@@ -168,3 +168,19 @@ def test_des_centaines_de_longues_lignes_non_plus(ligne):
     depart = time.perf_counter()
     noms("\n".join([ligne] * 400))
     assert time.perf_counter() - depart < 5
+
+
+# « MARCHÉ PUBLIC DE TRAVAUX (Lot 1 et 3 : Travaux ; Lot 2 : Fournitures) N°2026-12 », en tête du règlement : la nature des lots, pas leur
+# nom. Le lot 2 s'appelait « Fournitures) N°2026-12 » partout, alors que la liste le nomme plus bas.
+ENTETE = "MARCHÉ PUBLIC DE TRAVAUX (Lot 1 et 3 : Travaux ; Lot 2 : Fournitures) N°2026-12\n"
+LISTE = "La consultation est divisée en 3 lots :\n- Lot 1 – Voirie et réseaux\n- Lot 2 – Fourniture de bancs publics\n- Lot 3 – Jeux pour enfants\n"
+
+
+@pytest.mark.parametrize("texte", [ENTETE + LISTE, LISTE + ENTETE])
+def test_la_liste_nomme_les_lots_pas_la_parenthese_du_titre(texte):
+    assert sorted(noms(texte)) == ["Lot 1 — Voirie et réseaux", "Lot 2 — Fourniture de bancs publics", "Lot 3 — Jeux pour enfants"]
+
+
+def test_sans_liste_la_parenthese_donne_le_nom_sans_ce_qui_la_suit():
+    assert noms(ENTETE) == ["Lot 2 — Fournitures"]
+    assert noms("Travaux ( Lot 1 : Voirie (enrobés) ; Lot 2 : Clôtures (bois) ) N°12") == ["Lot 1 — Voirie (enrobés)", "Lot 2 — Clôtures (bois)"]
