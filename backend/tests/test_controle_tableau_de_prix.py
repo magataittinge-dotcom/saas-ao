@@ -948,6 +948,7 @@ def test_sans_titres_de_colonnes_les_prix_verifies_par_le_calcul_disent_les_colo
     _sans_titres(*[(p, 7 + n) for n, (p, _m) in enumerate(REMPLI)]),                       # ce ne sont pas un prix et un montant
     _sans_titres(*[(p,) for p, _m in REMPLI]),                                             # une seule colonne : prix, ou montant ?
     _sans_titres(unites=("Ens.", "à voir", "U", "selon plan", "Ens", "par niveau")),       # pas une colonne d'unités
+    [[None, f"Poste {n}", unite, 1] for n, unite in enumerate(("U", "ml", "Ens", "m²", "U", "voir plan", "au choix"))],          # ni celle-ci
     [[None, f"Terrassement {n}", "m3", 12.5 + n] for n in range(8)],                       # un bordereau : 12,50 est un prix
     [["Ens", "Ouvrage", n] for n in range(8)],                                             # rien à gauche des unités
 ])

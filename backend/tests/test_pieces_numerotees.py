@@ -254,6 +254,7 @@ def test_un_titre_qui_dit_deux_lots_ou_aucun_laisse_la_piece_a_tous(titre):
 def test_un_cahier_qui_titre_plusieurs_lots_reste_a_tous():
     assert _titree("Lot : Ventilation", "Lot : Peinture\nPréparation des supports") is None
     pied = [f"Article {i}\nCCTP – Lot : Ventilation / {i}" for i in range(12)]
+    assert _titree("Prescriptions communes à toutes les entreprises.\n" * 40 + "Lot : Ventilation") is None, "un titre lu trop loin n'est pas celui de la pièce"
     assert _titree("CCTP – Lot : Ventilation", *pied, "Réservations à la charge du\nlot électricité pour les croisements de gaines") == ["6"]
 
 
