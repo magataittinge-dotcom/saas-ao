@@ -122,10 +122,10 @@ test('une partie gardée dit pourquoi : sous-critère et poids, ou demandée pa
 })
 
 test('la section des parties habituelles : décochées, regroupées, un geste nommé pour chacune, rien quand il n’y en a pas', () => {
-  const vide = renderToStaticMarkup(<PartiesHabituelles parties={[]} onAjouter={() => {}} />)
+  const vide = renderToStaticMarkup(<PartiesHabituelles parties={[]} chapitres={[]} onAjouter={() => {}} />)
   assert.equal(vide, '')
   const html = renderToStaticMarkup(
-    <PartiesHabituelles
+    <PartiesHabituelles chapitres={[]}
       parties={[partie({ cle: 'partie_a.historique', partie: 'partie_a', titre: 'Historique', retiree: true, sous_criteres: [], attendues: [] }),
         partie({ cle: 'partie_c.delai', partie: 'partie_c', titre: 'Délai de travaux', retiree: true, sous_criteres: [], attendues: [] })]}
       onAjouter={() => {}}
@@ -138,7 +138,7 @@ test('la section des parties habituelles : décochées, regroupées, un geste n
   assert.match(html, /Partie C/)
   // « ne servent aucun sous-critère » à côté du nom d'un critère se contredisait : le chapitre est l'endroit où la partie ira
   assert.doesNotMatch(html, /sous-critère/)
-  const range = renderToStaticMarkup(<PartiesHabituelles onAjouter={() => {}}
+  const range = renderToStaticMarkup(<PartiesHabituelles chapitres={[]} onAjouter={() => {}}
     parties={[partie({ cle: 'partie_a.historique', partie: 'partie_a', titre: 'Historique', retiree: true, chapitre: { id: 'chap_1', titre: 'Valeur technique', numero: 1 } })]} />)
   assert.match(range, /Historique<\/span><span[^>]*> · dans «\u00a0Valeur technique\u00a0»/)
   assert.doesNotMatch(html, /manquant|incomplet|absent|!/i)

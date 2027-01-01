@@ -462,6 +462,18 @@ def test_un_cadre_impose_garde_ses_seules_cases():
     assert "partie_a.references" not in [cle for _t, parties in _gardees(pc.proposer(criteres, cadre)) for cle, _titre in parties]
 
 
+@pytest.mark.parametrize(("dessous", "retiree"), [
+    ("A remplir uniquement si une offre variante est proposée", True), ("(à compléter en cas de variante)", True), ("Seulement si vous proposez une variante.", True),
+    ("Si une variante est proposée, le candidat en décrit les essais, les délais et la mise en œuvre, lot par lot, fiches techniques à l'appui", False),
+    ("Caractéristiques de la variante", False)])
+def test_une_rubrique_pour_la_seule_variante_reste_hors_du_plan(dessous, retiree):
+    """Plougonvelin : « A remplir uniquement si une offre variante est proposée ». Rédigée, elle décrirait une variante que personne ne propose."""
+    plan = pc.proposer(None, _listes(f"1. Moyens humains\nEffectif prévu\n2. Présentation d'une offre variante\n{dessous}\n3. Gestion des déchets\n", cadre=True))
+    [variante] = [p for p in plan if p["titre"].startswith("Présentation d'une offre variante")]
+    assert variante["retiree"] is retiree
+    assert [p["titre"] for p in plan if not p["retiree"]].count("Gestion des déchets") == 1
+
+
 def test_un_cadre_impose_ne_recoit_pas_de_chapitre_de_plus():
     criteres = _notes("Gestion des déchets", "Un zorglub quantique", "Références")
     cadre = "1. Moyens humains\n2. Méthodologie\n3. Planning\n"

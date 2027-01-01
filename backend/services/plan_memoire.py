@@ -284,7 +284,7 @@ def demandes(plan: list[dict], attendues: list[dict]) -> tuple[dict[str, dict], 
 
 def _dite(demande: dict | None) -> dict | None:
     """Une demande de l'acheteur, à l'écran : ses mots, son numéro et l'endroit où il l'écrit."""
-    return demande and {k: demande[k] for k in ("id", "libelle", "numero", "source", "poids") if k in demande}
+    return demande and {k: demande[k] for k in ("id", "libelle", "numero", "source", "poids", "condition") if k in demande}
 
 
 def vue(plan: list[dict], criteres: Any, attendues: list[dict], limite_pages: dict | None) -> dict:

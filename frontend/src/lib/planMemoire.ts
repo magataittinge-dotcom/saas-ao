@@ -27,8 +27,8 @@ export interface SourcePlan {
 }
 
 /** Une demande de l'acheteur : ses mots, le numéro qu'elle a dans son document (« 2.1 », vide sans numéro), l'endroit où il l'écrit. `poids` :
- *  ce qu'un sous-critère noté pèse dans la note, quand le règlement le dit. */
-export interface DemandePlan { id: string; libelle: string; numero: string; source: SourcePlan; poids?: number | null }
+ *  ce qu'un sous-critère noté pèse dans la note, quand le règlement le dit. `condition` : ses mots, quand il ne veut la rubrique que d'une variante. */
+export interface DemandePlan { id: string; libelle: string; numero: string; source: SourcePlan; poids?: number | null; condition?: string }
 
 /** Le chapitre d'une partie : une rubrique de l'acheteur ou un sous-critère qu'il note (`att_…`), ou un chapitre que l'entreprise a ajouté
  *  (`chap_<n>`). */
@@ -306,15 +306,20 @@ export const libellePoids = (nom: string, poids: number | null | undefined) => (
 export const horsDuPlanDemande = (vue: Pick<VuePlan, 'plan_acheteur'>): boolean =>
   vue.plan_acheteur?.origine === 'dossier' && !vue.plan_acheteur.suivi
 
+/** « À remplir uniquement si une offre variante est proposée » : les mots de l'acheteur sur cette partie ou sur son chapitre ; vide sinon. */
+export const conditionDe = (partie: PartiePlan, chapitres: VuePlan['chapitres']): string =>
+  [...partie.attendues, chapitres.find((c) => c.id === groupeDe(partie))?.demande].find((d) => d?.condition)?.condition ?? ''
+
 /**
  * Ce que le dossier demande et que le plan ne retient pas : les parties retirées qui y répondent, et les chapitres de l'acheteur dont
- * aucune partie n'est gardée (un sous-critère noté se lit déjà dans « À couvrir »). `cle` : la partie à remettre dans le plan.
+ * aucune partie n'est gardée (un sous-critère noté se lit déjà dans « À couvrir »). Une rubrique qu'il ne veut que d'une variante n'en est
+ * pas une (`conditionDe`). `cle` : la partie à remettre dans le plan.
  */
 export function demandesEcartees(parties: readonly PartiePlan[], chapitres: VuePlan['chapitres']): { cle: string; titre: string; source: SourcePlan }[] {
   const gardes = new Set(parties.filter((p) => !p.retiree).map(groupeDe))
   const vides = new Map(chapitres.filter((c) => !gardes.has(c.id) && c.demande?.source.type !== 'critere').map((c) => [c.id, c]))
   const ecartees = []
-  for (const p of parties.filter((q) => q.retiree)) {
+  for (const p of parties.filter((q) => q.retiree && !conditionDe(q, chapitres))) {
     const chapitre = vides.get(groupeDe(p))
     const siennes = chapitre ? parties.filter((q) => groupeDe(q) === chapitre.id) : []
     if (p.attendues.length > 0) {
