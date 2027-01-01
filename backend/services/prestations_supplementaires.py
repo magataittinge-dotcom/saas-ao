@@ -16,6 +16,7 @@ from typing import Optional
 from models.project import types_portant
 from services.ai.cahier_des_lots import lots_par_page
 from services.document_tagger import est_commune
+from services.lots_cites import lots_cites
 from services.listes_texte import FIN_DE_PHRASE, Texte, fond, ligne_de_sommaire, suit
 from services.rc_article import phrase_entiere
 from services.texte_libre import abreger
@@ -72,6 +73,9 @@ _OPTION = re.compile(r"^[^\w\n]{0,4}(?:(?P<rang>\d{1,2})\s?[.)]\s*)?(?:option\s*
                      r"(?:lot\s*(?:n\s?[°o]\s?)?0?(?P<lot>\d{1,2})\s*[:–—-]\s*)?(?=[^\W\d_])")
 # Les « options » au sens de la publicité : ce que l'acheteur peut décider plus tard, rien à chiffrer.
 _PLUS_TARD = re.compile(r"\b(?:reconduction|tranche|marches?\s+(?:similaires?|complementaires?)|avenant|avance)")
+# « - Descriptif et chiffrage distinct des options : béton désactivé, parking Nord. », « - Chiffrage séparé de l'option Zone 4 (balançoire). »
+_CHIFFREES_A_PART = re.compile(r"\bchiffrage\s+(?:distinct|separe|a\s+part)\s+(?:de\s+l.\s?option\b|des\s+options?\s*:)\s*(?=\w)")
+_ENTRE_OPTIONS = re.compile(r",\s*(?![^()]*\))|\s+et\s+(?![^()]*\))")
 _VALABLE_SANS = re.compile(r"\b(?:absence|defaut)\b[^.]{0,100}?\b(?:n.\s?(?:invalid|elimin|entrain)|ne\s+(?:rend|sera|constitue)\w*\s+pas)")
 _CAHIERS = ("cctp", "dpgf")
 _SECTION = 6000
@@ -115,8 +119,9 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
     return None, None
 
 
-def options_prevues(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
-    """De même forme, pour les options que le règlement liste sans les imposer ; `libres` : il dit que l'offre vaut sans elles."""
+def options_prevues(pieces: Iterable, lot: Optional[str] = None) -> tuple[Optional[dict], Optional[dict]]:
+    """De même forme, pour les options que le règlement liste sans les imposer ; `libres` : il dit que l'offre vaut sans elles. De plusieurs
+    passages, un par lot, la source est celui de ce lot."""
     for piece in pieces:
         texte = getattr(piece, "extracted_text", None)
         if (getattr(piece, "type", "") or "") not in types_portant("rc") or not texte:
@@ -128,7 +133,30 @@ def options_prevues(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
                 debut = t.brut.rfind("\n", 0, m.start()) + 1
                 return ({"prestations": lues, "ecartee": False, "libres": bool(_VALABLE_SANS.search(t.plie, fin, fin + 3 * _A_COTE))},
                         {"document": piece.file_name, "page": None, "excerpt": " ".join(t.brut[debut:fin].split())[:_EXTRAIT]})
+        if passages := _a_part(t):
+            le_sien = next((phrase for phrase, lues in passages if lues[0]["lot"] in (None, lot)), passages[0][0])
+            return ({"prestations": [une for _, lues in passages for une in lues], "ecartee": False, "libres": False},
+                    {"document": piece.file_name, "page": None, "excerpt": le_sien[:_EXTRAIT]})
     return None, None
+
+
+def _a_part(t: Texte) -> list[tuple[str, list[dict]]]:
+    """Chaque demande de chiffrer des options à part, et les options qu'elle nomme, pour le lot de son titre (« 4.2 Pièces du lot 1 »)."""
+    passages = []
+    for m in islice(_CHIFFREES_A_PART.finditer(t.plie), _TROP):
+        phrase = phrase_entiere(t, m.start(), m.end())[0]
+        dite = _CHIFFREES_A_PART.search(fond(phrase))
+        if not dite or _PLUS_TARD.search(fond(phrase)):
+            continue
+        suite = phrase[dite.end():].strip(" .;")
+        parts = _ENTRE_OPTIONS.split(suite) if ":" in dite[0] else [suite]
+        titre = next(iter(list(_TITRE.finditer(t.plie, max(0, m.start() - _SECTION), m.start()))[-1:]), None)
+        lots = lots_cites(t.lignes(titre.start(), 1)[0].brut) if titre else []
+        lues = [{"code": "Option", "nom": nom, "lot": f"lot{lots[0]}" if len(lots) == 1 else None}
+                for part in parts if (nom := _nom(part, [], libre=True))]
+        if lues:
+            passages.append((phrase, lues))
+    return passages
 
 
 def dites_au_memoire(texte: str) -> Optional[str]:
