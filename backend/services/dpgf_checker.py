@@ -570,9 +570,19 @@ def _numero(ligne: list, colonnes: _Colonnes) -> str:
 
 
 def _titre_du_suivant(ligne: list, suivante: List[list], colonnes: _Colonnes) -> bool:
-    """La ligne suivante porte-t-elle un numéro de la même famille (« 1.2.1 », puis « 1.2.1.1 ») ?"""
-    ici = _numero(ligne, colonnes)
-    return bool(ici and suivante) and _numero(suivante[0], colonnes).startswith(f"{ici}.")
+    """La ligne suivante porte-t-elle un numéro de la même famille (« 1.2.1 », puis « 1.2.1.1 » ; « AR-3 », puis « AR-3a ») ?"""
+    if not suivante:
+        return False
+    ici, repere, apres = _numero(ligne, colonnes), _repere(ligne, colonnes), suivante[0]
+    if ici and _numero(apres, colonnes).startswith(f"{ici}."):
+        return True
+    return (repere[-1:].isdigit() and re.fullmatch(rf"{re.escape(repere)}[-. ]?[a-z]", _repere(apres, colonnes)) is not None
+            and _a_une_mesure([v for j, v in enumerate(apres) if j in colonnes.mesures]))       # « 9 », puis « 9.L | Localisation : … » : une note
+
+
+def _repere(ligne: list, colonnes: _Colonnes) -> str:
+    """Ce qu'écrit la colonne des numéros, telle quelle : « ar-3a »."""
+    return next((str(v).strip().lower() for v in ligne[:colonnes.designation] if v not in (None, "")), "")
 
 
 def _genre(textes: List[str], a_une_unite: bool) -> Optional[str]:
