@@ -919,3 +919,38 @@ def test_le_bas_d_un_bordereau_ou_l_on_signe_n_est_pas_a_chiffrer(controle, bas)
                  ["A002", "SCIAGE DE REVÊTEMENT"], [None, None, "LE METRE", 4.5], ["A003", "ENGAZONNEMENT"], [None, None, "L'ARE", 60]]
     rapport = controle([*bordereau, *bas])
     assert (rapport["warnings"], rapport["nb_lignes"]) == ([], 3)
+
+
+# ─── Un tableau dont l'acheteur n'a pas titré les colonnes ────────────────────
+
+def _sans_titres(*ecrits, unites=("Ens.", "PM", "U", "ml", "Ens", "m²")):
+    """Salle Olympie, lots électricité et ventilation : ni « Unité », ni « Quantité », ni « Prix »."""
+    quantites = (1, 0, 18, 12.5, 1, 40)
+    lignes = [[None, "DECOMPOSITION DU PRIX GLOBAL FORFAITAIRE"], [None, "LOT N° – VMC PLOMBERIE"], ["2", "Ventilation mécanique"]]
+    for n, (unite, quantite) in enumerate(zip(unites, quantites)):
+        lignes.append([None, f"Ouvrage de ventilation numéro {n}", unite, quantite, *(ecrits[n] if n < len(ecrits) else ())])
+    return lignes
+
+
+REMPLI = [(1500, 1500), (None, None), (10, 180), (8, 100), (200, 200), (5, 200)]
+
+
+def test_sans_titres_de_colonnes_les_prix_verifies_par_le_calcul_disent_les_colonnes(controle):
+    rapport = controle(_sans_titres(*REMPLI) + [[None, "Sous total 2", None, None, 2180], [None, None, "TOTAL H.T.", None, 2180]])
+    assert _comptes(rapport) == (5, 5, 0) and rapport["total_ht"] == 2180 and not rapport["warnings"] and not rapport["notes"]
+    oubli = [*REMPLI[:3], (None, None), *REMPLI[4:]]
+    assert "ligne 7 (Ouvrage de ventilation numéro 3)" in controle(_sans_titres(*oubli))["warnings"][0]
+    vierge = controle(_sans_titres())
+    assert _comptes(vierge) == (5, 0, 5) and "Aucun prix dans ce tableau" in vierge["warnings"][0]
+
+
+@pytest.mark.parametrize("lignes", [
+    _sans_titres(*[(p, 7 + n) for n, (p, _m) in enumerate(REMPLI)]),                       # ce ne sont pas un prix et un montant
+    _sans_titres(*[(p,) for p, _m in REMPLI]),                                             # une seule colonne : prix, ou montant ?
+    _sans_titres(unites=("Ens.", "à voir", "U", "selon plan", "Ens", "par niveau")),       # pas une colonne d'unités
+    [[None, f"Terrassement {n}", "m3", 12.5 + n] for n in range(8)],                       # un bordereau : 12,50 est un prix
+    [["Ens", "Ouvrage", n] for n in range(8)],                                             # rien à gauche des unités
+])
+def test_sans_titres_de_colonnes_au_moindre_doute_rien_n_est_verifie(controle, lignes):
+    rapport = controle(lignes)
+    assert rapport["nb_lignes"] == 0 and "ne reconnaît pas les lignes à chiffrer" in rapport["notes"][0]
