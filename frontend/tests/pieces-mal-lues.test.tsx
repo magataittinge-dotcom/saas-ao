@@ -43,6 +43,13 @@ test('un scan reconnu invite à vérifier les dates et les chiffres, sans rien d
     /^\|2 documents scannés, lus automatiquement\|.*\|RC\.pdf\| : pas de texte reconnu page 3\|CCAP\.pdf\|$/)
 })
 
+test('un fichier publié coupé : où chercher l’entier, et ce qu’on perd sans lui', () => {
+  assert.equal(dit({ ecourtees: [{ file_name: 'CCTP.pdf', detail: '2 pages, son sommaire en annonce 62' }] }),
+    '|Un document s’arrête avant la fin|Cherchez le fichier entier sur la plateforme de l’acheteur, ou demandez-le-lui : ce qui n’y est pas ne donne aucune exigence.|CCTP.pdf| : 2 pages, son sommaire en annonce 62|')
+  assert.match(dit({ ecourtees: [{ file_name: 'CCTP.pdf', detail: 'x' }, { file_name: 'CCAP.pdf', detail: 'y' }], warnings: [scanne('RC.pdf')] }),
+    /^\|2 documents s’arrêtent avant la fin\|.*\|CCAP\.pdf\| : y\|Un document n’a pas pu être lu\|/)
+})
+
 test('dit là où l’on passe : l’écran des lots, ou le dépôt quand un lot unique le fait sauter', () => {
   assert.match(lire('src/routes/project/StepLotSelection.tsx'), /<PiecesMalLues /)
   assert.match(lire('src/routes/project/StepUpload.tsx'), /\{lotUnique && <PiecesMalLues projectId=\{project\.id\} tousOuverts=\{depotFini && !aOuvrir\} \/>\}/)

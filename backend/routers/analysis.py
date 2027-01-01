@@ -38,7 +38,7 @@ from services.document_tagger import (
 from services.critical_fields import CLE_DOSSIER, cle_lot
 from services.ouvrages_du_lot import texte_ouvrages_du_lot
 from services.echeance import du_dossier, echeance_de, en_clair, meme_remise, suivre_la_remise
-from services import activite_ao, additifs, ancres_projet, borne_analyse, pipeline_tracker, quota
+from services import activite_ao, additifs, ancres_projet, borne_analyse, piece_ecourtee, pipeline_tracker, quota
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
@@ -906,13 +906,14 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
         return
     try:
         pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_((*types_portant("rc", "ccap", "cctp"), TYPE_AE, TYPE_ADDITIF))).all()
-        points = pe.precedes(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)),
-                             pe.du_texte([d for d in pieces if d.type in (TYPE_AE, TYPE_ADDITIF) or est_commune(d.related_lots)]))
+        communes = [d for d in pieces if d.type in (TYPE_AE, TYPE_ADDITIF) or est_commune(d.related_lots)]
+        points = pe.precedes(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)), pe.du_texte(communes))
+        coupees = piece_ecourtee.questions(communes)
         if points:
             texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN, ecartees)
             db.rollback()
             points = pe.ancrer(points, texts, paths, rangs)
-        infos[pe.CLE_INFOS] = points
+        infos[pe.CLE_INFOS] = pe.fusionner(coupees, points)         # leur source est un sommaire, que l'ancrage écarte
     except Exception:
         logger.warning("Points à éclaircir non ancrés (non bloquant)", exc_info=True)
         infos.pop(pe.CLE_INFOS, None)

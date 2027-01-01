@@ -4,10 +4,11 @@ import { Message } from '@/components/ui/message'
 import { api } from '@/services/api'
 
 /** `GET /projects/{id}/extraction-status` ; `detail` : ce qui, dans une pièce lue par ailleurs, ne l'a pas été ; `analysee` : faux pour un plan,
- *  un formulaire, dont l'analyse ne tire rien. */
+ *  un formulaire, dont l'analyse ne tire rien. `ecourtees` : publiées coupées, leur sommaire annonce plus de pages qu'elles n'en ont. */
 interface EtatPieces {
   warnings?: { file_name: string; warning: string; detail?: string | null; analysee?: boolean }[]
   numerisees?: { file_name: string; detail: string | null }[]
+  ecourtees?: { file_name: string; detail: string }[]
 }
 
 /** Ce que Synorix n'a pas pu lire dans le dossier, et ce qu'il a reconnu sur un scan : pièce par pièce, une fois tout ouvert. */
@@ -18,13 +19,19 @@ export function PiecesMalLues({ projectId, tousOuverts, action }: { projectId: s
     queryFn: async () => (await api.get<EtatPieces>(`/projects/${projectId}/extraction-status`)).data,
   })
   if (!requete.isSuccess) return null
-  const { warnings = [], numerisees = [] } = requete.data
+  const { warnings = [], numerisees = [], ecourtees = [] } = requete.data
   const illisibles = warnings.filter((p) => p.analysee !== false)
   const aOuvrir = warnings.filter((p) => p.analysee === false)
   const plusieurs = illisibles.length > 1
   const enPartie = illisibles.some((p) => p.detail)
   return (
     <>
+      {ecourtees.length > 0 && (
+        <Message ton="attention" titre={ecourtees.length > 1 ? `${ecourtees.length} documents s’arrêtent avant la fin` : 'Un document s’arrête avant la fin'}>
+          <p>Cherchez le fichier entier sur la plateforme de l’acheteur, ou demandez-le-lui{'\u00a0'}: ce qui n’y est pas ne donne aucune exigence.</p>
+          <Pieces liste={ecourtees} />
+        </Message>
+      )}
       {illisibles.length > 0 && (
         <Message ton="info" action={action}
           titre={`${plusieurs ? `${illisibles.length} documents n’ont pas pu être lus` : 'Un document n’a pas pu être lu'}${enPartie ? ' en entier' : ''}`}>

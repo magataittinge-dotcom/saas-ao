@@ -23,7 +23,7 @@ from models.project import TYPE_ADDITIF, Project, ProjectDocument, types_portant
 from models.user import User
 from routers.auth import get_auth_user
 from services.budget_ia import exiger_budget_ia  # S-01 — filet du budget d'IA par organisation et par jour
-from services import activite_ao, additifs, couts_ia, jetons, pieces_annoncees, plafonds_ia, points_eclaircir as pe, questions_repondues
+from services import activite_ao, additifs, couts_ia, jetons, piece_ecourtee, pieces_annoncees, plafonds_ia, points_eclaircir as pe, questions_repondues
 from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
@@ -154,7 +154,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         # Comptée dès le départ (plafond ci-dessus), même si l'appel échoue ensuite.
         log_action(db, user, ACTION, target_type="project", target_id=project_id)
         publies = [d for d in get_documents_for_lot(docs, project.selected_lot, ids_des_lots(project)) if envoyable(d)]
-        par_le_texte = pe.du_texte(publies)
+        par_le_texte, coupees = pe.du_texte(publies), piece_ecourtee.questions(publies)
         publie = pe.deja_publie([(d.file_name, d.extracted_text) for d in additifs.dans_l_ordre(publies)])
         recus = pe.fichiers_recus(d.file_name for d in docs)
         extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie) - len(recus))
@@ -180,9 +180,9 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
                     couts_ia.enregistrer_collecte(org_id, "points_a_eclaircir", payes, reference=project_id)
             points = await asyncio.to_thread(pe.ancrer, pe.precedes(pe.normaliser(bruts, faits=faits), par_le_texte), texts, paths, rangs)
         project = _get_project_or_404(project_id, org_id, db)
-        project.infos_marche = {**(project.infos_marche or {}), pe.CLE_INFOS: points}
+        project.infos_marche = {**(project.infos_marche or {}), pe.CLE_INFOS: pe.fusionner(coupees, points)}
         db.commit()
-        return {"points": points, "cout_unites": 0}
+        return {"points": project.infos_marche[pe.CLE_INFOS], "cout_unites": 0}
     finally:
         with _verrou:
             _en_cours.discard(project_id)

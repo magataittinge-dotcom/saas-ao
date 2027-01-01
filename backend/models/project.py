@@ -178,7 +178,7 @@ class ProjectDocument(Base):
     related_lots = Column(JSON, nullable=True)             # ["all"] | ["info"] | ["5"] | ["5","13"]
     is_user_completed = Column(Boolean, nullable=False, default=False, server_default="false")
     # Formulaire rempli : ce que son contrôle a relevé au dépôt, {"motif": …, "tableau": …}, et la relecture qui le clôt,
-    # {"relu": true} (services/formulaires_remplis.py).
+    # {"relu": true} (services/formulaires_remplis.py). Pièce reçue : {"pages_annoncees": 62} si son sommaire en annonce plus (services/piece_ecourtee.py).
     controle = Column(JSON(none_as_null=True), nullable=True)
     # C16 — coffre-fort progressif : l'utilisateur a refusé (ou déjà accepté)
     # l'enregistrement de CE document au coffre → plus jamais re-proposé.
