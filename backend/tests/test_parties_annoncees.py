@@ -678,3 +678,16 @@ def test_ce_que_veut_le_dossier_d_une_variante_n_est_pas_le_plan(objet, lue):
 def test_un_chapitre_pour_chaque_option_n_est_pas_une_liste_du_plan():
     assert _listes("Ajouter un chapitre spécifique à chaque PSE dans le mémoire technique comprenant : les fiches techniques des matériaux, les schémas de principe "
                    "et les moyens humains.\nArticle 7") == []
+
+
+_AGREMENT = (":\n- des bordures et pavés, un mois avant leur pose ;\n- des graves traitées (mémoire justificatif comportant : formulation, origine des matériaux, "
+             "moyens de contrôle, méthodologie de mise en œuvre)\n5.4. Points d'arrêt")
+
+
+@pytest.mark.parametrize("annonce, lue", [
+    ("L'entrepreneur présentera au maître d'œuvre, un mois avant la mise en\nœuvre des produits, ce qui concerne l'agrément ", False),
+    ("L'entrepreneur fournit, pendant la période de préparation, les dossiers ", False),
+    ("Le candidat joint à son offre, comme il le ferait avant la mise en œuvre des produits, les pièces ", True), ("L'entreprise remet les pièces ", True)])
+def test_le_memoire_d_un_produit_a_agreer_n_est_pas_celui_de_l_offre(annonce, lue):
+    """Pays d'Iroise : le dossier d'agrément d'un enrobé, demandé au chantier, ajoutait « Liant » et « Classe de centrale » au plan du mémoire."""
+    assert bool(_lus(f"5.3. Agrément des produits\n{annonce}{_AGREMENT}")) is lue

@@ -455,7 +455,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             if genre.startswith("total") and a_une_unite and any(chiffres):
                 onglet.multiplie = onglet.multiplie or libelle
             if genre.startswith("total") and colonnes.montants and not any(_nombre(v) for v in mesures):    # pas un total de quantités
-                un_total = un_total or any(v not in (None, "") for v in montants)
+                un_total = un_total or any(v not in (None, "") for v in montants) or "erreur" in unitaires         # cases fusionnées : il est à gauche
                 onglet.total_vide = [(numero, libelle or "total")]
             for j, affiche in additionnes.items():
                 sommes[j].calcul(genre, numero, affiche, option)

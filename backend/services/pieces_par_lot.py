@@ -141,7 +141,8 @@ def _lignes_du_lot(type_, lot, demande, trames) -> list[ChecklistLine]:
     ligne = replace(demande, scope=lot) if demande else ChecklistLine(lot, groupe, type_, libelle, "", None)
     a_remplir = _un_par_tableau(trames) if type_ in _TABLEAUX else trames and [_la_trame(trames)]
     if type_ == "acte_engagement" and a_remplir and a_remplir[0].type != TRAMES[type_]:      # un « CCAP valant acte d'engagement »
-        ligne = replace(ligne, label=f"{libelle}, le cahier des clauses administratives en tient lieu")
+        nomme = "contrat" if "contrat" in sans_accents(a_remplir[0].file_name or "").lower() else "cahier des clauses administratives"
+        ligne = replace(ligne, label=f"{libelle}, le {nomme} en tient lieu")
     if len(a_remplir) < 2:
         return [replace(ligne, trame_id=t.id) for t in a_remplir] or [ligne]
     return [replace(ligne, trame_id=t.id, label=f"{libelle} : {PurePath(t.file_name).stem}") for t in a_remplir]

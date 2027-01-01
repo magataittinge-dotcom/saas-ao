@@ -43,6 +43,15 @@ def test_un_accord_cadre_dit_sa_duree_ses_reconductions_et_le_maximum_de_chaque_
      {"duree": "12 mois", "reconductible": True, "reconductions": None, "duree_totale": None}),
     ("Accord-cadre à bons de commande. Durée : 1 an. Nombre de reconductions : 2. Durée totale : 3 ans.", {"duree": "1 an", "reconductions": 2}),
     ("L'accord-cadre donne lieu à la conclusion de marchés subséquents.", {"forme": "marches_subsequents"}),
+    # Pays d'Iroise : le jour où il finit, et chaque montant à son propre mot
+    ("L'accord-cadre à bons de commande commencera à sa notification. Quelle que soit la date de commencement, il se terminera le 31 décembre 2027. "
+     "Il est reconductible trois fois pour une année.\nLes montants minimum et maximum sont les suivants :\n- Montant minimum annuel : 25 000 € HT\n"
+     "- Montant maximum annuel : 35 000 € HT\n- Montant minimum total : 100 000 € HT\n- Montant maximum total : 140 000 € HT",
+     {"duree": "jusqu’au 31 décembre 2027", "reconductible": True, "reconductions": 3, "duree_totale": None, "minimum": "25 000 € HT par an",
+      "maximum": "35 000 € HT par an"}),
+    ("Accord-cadre à bons de commande. Les montants minimum et maximum sont les suivants :\n- Montant maximum : 35 000 € HT\n- Montant minimum : 25 000 € HT",
+     {"minimum": "25 000 € HT", "maximum": "35 000 € HT"}),
+    ("Accord-cadre à bons de commande, reconductible une fois. Il prend fin au 30/06/2027.", {"duree": "jusqu’au 30/06/2027", "reconductions": 1}),
 ])
 def test_les_facons_de_l_ecrire(texte, attendu):
     lu = _lu(texte)
@@ -196,3 +205,28 @@ def test_un_texte_enorme_se_lit_vite(motif):
     debut = time.thread_time()
     _lu("accord-cadre à bons de commande. " + motif * (1_000_000 // len(motif)))
     assert time.thread_time() - debut < 5
+
+
+def test_ce_que_la_premiere_piece_ne_dit_pas_la_suivante_le_dit():
+    """Le cahier technique nomme la forme, le contrat l'engage : sa durée, ses montants."""
+    nomme = _piece("Les prestations de l'accord-cadre à bons de commande sont décrites ici.", "ccp", "Cahier des charges.pdf")
+    contrat = _piece("Accord-cadre à bons de commande conclu pour une durée de 12 mois, multi-attributaires. Minimum de 20 000 € HT et maximum de 90 000 € HT.",
+                     "ccap", "Contrat.doc")
+    lu, source = forme_marche.du_dossier([nomme, contrat])
+    assert lu == {"forme": "bons_de_commande", "duree": "12 mois", "minimum": "20 000 € HT", "maximum": "90 000 € HT", "sans_minimum": False, "plusieurs": True,
+                  "titulaires": None, "reconductible": False}
+    assert source["document"] == "Contrat.doc"
+    assert "accord-cadre à bons de commande, 12 mois." in forme_marche.pour_la_redaction([nomme, contrat])
+    muette = _piece("Les bons de commande de l'accord-cadre à bons de commande sont numérotés.", "ccap", "Annexe.pdf")
+    montants = _piece("Accord-cadre à bons de commande. Maximum de 90 000 € HT.", "ccap", "Contrat.doc")
+    assert forme_marche.du_dossier([nomme, montants, muette])[1]["document"] == "Contrat.doc"       # qui n'apprend rien n'est pas la source
+    reconductible = _piece("Accord-cadre à bons de commande. Il se termine le 31 décembre 2027. Il est reconductible trois fois.", "ccap", "Contrat.doc")
+    assert "accord-cadre à bons de commande, jusqu’au 31 décembre 2027 reconductible 3 fois." in forme_marche.pour_la_redaction([nomme, reconductible])
+
+
+def test_ce_que_le_reglement_dit_la_suivante_ne_le_change_pas():
+    reglement = _piece("Accord-cadre à bons de commande conclu pour une durée de 48 mois, sans minimum.")
+    contrat = _piece("Accord-cadre à bons de commande conclu pour une durée de 12 mois. Minimum de 20 000 € HT et maximum de 90 000 € HT.", "ccap", "CCAP.pdf")
+    subsequents = _piece("L'accord-cadre donne lieu à des marchés subséquents. Maximum de 70 000 € HT.", "ccap", "Autre.pdf")
+    lu, source = forme_marche.du_dossier([reglement, subsequents, contrat])
+    assert (lu["duree"], lu["sans_minimum"], lu["minimum"], lu["maximum"], source["document"]) == ("48 mois", True, None, "90 000 € HT", "RC.pdf")

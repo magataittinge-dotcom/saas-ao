@@ -64,6 +64,10 @@ def test_etapes_tirees_des_sous_titres_dans_l_ordre():
     # un rang qui range des sujets n'est pas un déroulement, et ce qui est dessous non plus
     ("### Dépose\n### Pose\n### Finitions\n### Sécurité\n### Gestion des déchets\n**Tri**\n**Benne**\n**Évacuation**", []),
     ("### Nos moyens\n### La sécurité\n### L'organisation du chantier\n### Les délais", []),
+    # Pays d'Iroise : ce que l'acheteur y gagne, en dernier, passait pour la huitième étape
+    ("### Reconnaissance du support\n### Préparation\n### Conditions d'application\n### Dosages de référence\n### Répandage et gravillonnage\n### Compactage\n"
+     "### Remise en circulation\n### Bénéfice pour la commune\n### L'intérêt de cette méthode",
+     ["Reconnaissance du support", "Préparation", "Répandage et gravillonnage", "Compactage", "Remise en circulation"]),
     # des ouvrages ou des réseaux, l'un sous l'autre : pas de flèches entre eux
     ("### Travaux préparatoires\n### Eaux usées\n### Eaux pluviales\n### Gaz médicaux\n### Électricité HTA\n### Réfection des voiries", []),
     ("### Volets du porche\n### Transformation de la porte C3\n### Canalisations\n### Équipements", []),

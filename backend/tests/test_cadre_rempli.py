@@ -114,6 +114,37 @@ def test_la_reponse_va_dans_la_rangee_vide_sous_les_consignes_de_l_encadre():
     assert encadres[1].strip() == EFFECTIF and encadres[3].strip() == MATERIEL and encadres[5].startswith("Nous suivons")
 
 
+# « Un titre, deux questions, chacune son encadré » : la question sur la première rangée, ou juste au-dessus.
+_DEUX_ENCADRES = {
+    "dedans": ([("Effectif prévu et encadrement",), ("",)], "", [("Engins et outillage mis en œuvre (préciser le nombre et le type)",), ("",)]),
+    "au-dessus": ("Effectif prévu et encadrement :", [("",)], "Engins et outillage mis en œuvre (préciser le nombre et le type) :", [("",)]),
+}
+_EQUIPE = "Six compagnons, un chef d'équipe."
+
+
+@pytest.mark.parametrize("forme", _DEUX_ENCADRES)
+@pytest.mark.parametrize("texte, premier, second", [
+    (f"{_EQUIPE}\n\n## Engins et outillage\n\nDeux mini-pelles.\n\n### Entretien\n\nChaque mois.\n\n## Remplacements\n\nSous deux jours.",
+     [_EQUIPE, "Remplacements", "Sous deux jours."], ["Engins et outillage", "Deux mini-pelles.", "Entretien", "Chaque mois."]),
+    (f"{_EQUIPE}\n\n## Encadrement de l'effectif et des engins\n\nUn conducteur.", [_EQUIPE, "Encadrement de l'effectif et des engins", "Un conducteur."], [cr.CI_DESSUS]),
+    (f"{_EQUIPE}\n\nDeux mini-pelles, avec leurs engins.", [_EQUIPE, "Deux mini-pelles, avec leurs engins."], [cr.CI_DESSUS])])
+def test_deux_encadres_sous_un_titre_se_partagent_sa_reponse(forme, texte, premier, second):
+    """Pays d'Iroise : « Mesures prévues pour la sécurité des agents », puis « Moyens mis en œuvre pour la signalisation » ; le second restait vide."""
+    memoire = contenu(partie_a={"organigramme": texte})
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", "1.1 Équipe dédiée", *_DEUX_ENCADRES[forme], "1.2 Matériel du chantier", [("",)],
+                              "2. Méthodologie d'exécution", [("",)]), memoire))
+    cases = [[l for l in ligne[0].split("\n") if l.strip()] for ligne in lignes if isinstance(ligne, list)]
+    cases = [c for c in cases if c and not c[0].startswith(("Effectif prévu", "Engins et outillage mis"))]
+    assert cases[:2] == [premier, second] and cases[2] == [MATERIEL]
+
+
+def test_un_dessin_suit_la_reponse_pas_le_second_encadre():
+    """La carte et les dessins viennent à la fin de la partie : sous son dernier titre, mais pour elle toute entière."""
+    encadres = [(cr._racines_precises(question), None) for question in ("Effectif prévu", "Engins et outillage")]
+    titre = cr.md.Titre(2, [cr.md.Segment("Engins et outillage")])
+    assert [list(cr._qui_repondent([titre, cr.exporteur.CARTE], encadres, rang)) for rang in (0, 1)] == [[cr.exporteur.CARTE], [titre]]
+
+
 def test_un_tableau_a_remplir_ligne_par_ligne_n_est_pas_un_encadre():
     """Deux colonnes, ou plusieurs rangées vides : des noms, des dates… La réponse vient dessous."""
     for tableau in ([("Nom", "Fonction"), ("", "")], [("Nom",), ("",), ("",)]):

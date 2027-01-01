@@ -230,14 +230,15 @@ def test_le_reglement_dit_que_le_ccap_vaut_acte_d_engagement(client, ao, test_or
     assert [ao.get(ProjectDocument, t).file_name for t in trames] == ([attendu] if attendu else [])
 
 
-def test_le_ccap_qui_vaut_acte_d_engagement_est_le_modele_a_completer(client, ao, test_org, tmp_path):  # noqa: F811
+@pytest.mark.parametrize("nom, dit", [("01 CCAP valant AE.docx", "le cahier des clauses administratives"), ("Contrat valant AE et CCAP.doc", "le contrat")])
+def test_le_ccap_qui_vaut_acte_d_engagement_est_le_modele_a_completer(client, ao, test_org, tmp_path, nom, dit):  # noqa: F811
     """Vu sur un vrai marché d'hôpital : « 01 CCAP valant AE.docx » était dans le dossier, et la ligne disait « à demander au maître d'ouvrage »."""
     ao.query(ProjectDocument).filter_by(project_id=AO, type="acte_engagement_template").delete()
-    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]), ("01 CCAP valant AE.docx", "ccap", ["all"]))
+    _du_dossier(ao, tmp_path, ("CCAP.pdf", "ccap", ["all"]), (nom, "ccap", ["all"]))
     _refaire(ao, test_org)
     (acte,) = _lignes(client, "acte_engagement_template")
-    assert acte["details"].endswith("le cahier des clauses administratives en tient lieu")
-    assert ao.get(ProjectDocument, acte["template_project_doc_id"]).file_name == "01 CCAP valant AE.docx"
+    assert acte["details"].endswith(f", {dit} en tient lieu")
+    assert ao.get(ProjectDocument, acte["template_project_doc_id"]).file_name == nom
     _du_dossier(ao, tmp_path, ("AE.docx", "acte_engagement_template", ["all"]))              # l'acte à part passe devant
     _refaire(ao, test_org)
     (acte,) = _lignes(client, "acte_engagement_template")
