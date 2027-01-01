@@ -62,6 +62,7 @@ _BREF = 60                  # mots d'un préambule qui se passe de titre
 _CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
 AIR = 12                   # points entre une réponse et le titre suivant, quand l'acheteur n'a pas laissé de ligne vide
 CI_DESSOUS = "Voir ci-dessous"      # dans la case trop étroite pour la réponse
+SOUS_LA_CASE = 6            # points entre cette case et elle
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
 _SIGNER = frozenset("date signature cachet tampon approuve signataire".split())
@@ -762,6 +763,8 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         apres = place.el
         if place.petite is not None:
             _ajouter_au_paragraphe(place.petite.find(_P), CI_DESSOUS)
+            if ecrits[0].tag == _P and ecrits[0].get_or_add_pPr().spacing_before is None:
+                ecrits[0].pPr.spacing_before = Pt(SOUS_LA_CASE)
         if touche_la_suite(apres):
             _eloigner(ecrits[-1])
         for p in pointilles_dessous(apres):

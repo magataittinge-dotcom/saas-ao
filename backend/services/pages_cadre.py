@@ -149,6 +149,8 @@ class _MiseEnPage:
             finie = ligne.tableau is not None and (k + 1 == len(lignes) or lignes[k + 1].tableau is not ligne.tableau)
             for el in (ligne.el, *([ligne.tableau] if finie else ())):
                 if place := apres.get(id(el)):
+                    if place.petite is not None:
+                        document.ecart = max(document.ecart, cr.SOUS_LA_CASE)
                     document.ajouter(self._reponse(place))
                     if place.genre == "apres" and cr.touche_la_suite(place.el):
                         document.ecart = max(document.ecart, cr.AIR)

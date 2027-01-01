@@ -7,6 +7,7 @@ import pytest
 from docx.enum.table import WD_ROW_HEIGHT_RULE
 from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt
 from pypdfium2 import PdfDocument
 
@@ -57,7 +58,13 @@ def test_ce_sont_celles_du_fichier_rempli_et_converti():
         memoire[partie] = {cle: " ".join(["chantier"] * 300) for cle in memoire[partie]}
     points = "………… " * 900
     a_la_main = cadre(TITRES[0], "Décrire l'équipe.", points, "", "VALEUR ENVIRONNEMENTALE", TITRES[1], points, points, "", preparer=_page_apres(3))
-    essais = [(a_la_main, LIBELLES, _long(30)), (page, LIBELLES, _long(30)), (page, LIBELLES, _long(700)), (cases, LIBELLES, _long(700)), (octets, libelles, memoire)]
+    def etroite(doc) -> None:
+        for colonne, largeur in zip(doc.tables[0]._tbl.tblGrid.findall(qn("w:gridCol")), ("8046", "2298")):
+            colonne.set(qn("w:w"), largeur)
+    encadres = cadre(TITRES[0], "1.1 Équipe dédiée", [("Nombre de personnes", "")], "1.2 Matériel du chantier", [("Décrire le matériel",), ("¶¶¶¶¶",)], TITRES[1],
+                     [("Décrire les phases",), ("¶¶¶¶¶",)], "3. Offre variante", [("",)], preparer=etroite)
+    avec_variante = {**LIBELLES, "variante": "Offre variante"}
+    essais = [(encadres, avec_variante, _long(30)), (encadres, avec_variante, _long(500)), (a_la_main, LIBELLES, _long(30)), (page, LIBELLES, _long(30)), (page, LIBELLES, _long(700)), (cases, LIBELLES, _long(700)), (octets, libelles, memoire)]
 
     def reelles(essai) -> int:
         octets, libelles, contenu = essai
