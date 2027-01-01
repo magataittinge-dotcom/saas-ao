@@ -115,9 +115,12 @@ def _sujets(dessous: str) -> list[str]:
 
 
 def du_lot(champ: Optional[dict], lot: Optional[str]) -> dict:
-    """Ce que le règlement dit au lot ouvert ; sans valeur s'il n'en dit rien de propre."""
+    """Ce que le règlement dit au lot ouvert ; sans valeur s'il n'en dit rien de propre. « Les variantes des entreprises répondant au lot 1 sont
+    autorisées », sans un mot des autres : ni oui ni non, et les lots dont il parle (`pour`)."""
     valeur = (champ or {}).get("value") or {}
     lots = valeur.get("lots") or {}
     if champ and lot and lot not in lots and valeur.get("autres") is False:
         return {**champ, "value": {"autorisees": False, "sur": []}}
+    if champ and lot and lots and lot not in lots and all(dit.get("autorisees") for dit in lots.values()):
+        return {**champ, "value": {"autorisees": None, "sur": [], "pour": [ecrit.removeprefix("lot") for ecrit in lots]}}
     return {**champ, "value": lots[lot]} if champ and lot in lots else {"value": None, "source": None}
