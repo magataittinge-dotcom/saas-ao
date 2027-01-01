@@ -75,6 +75,13 @@ class TotauxAVerifier(BaseModel):
     phrases: list[str] = []
 
 
+class TableauPropose(BaseModel):
+    """Ce que porte le tableau de prix que Synorix prépare quand le dossier n'a pas de trame (`services/tableau_vierge.py`)."""
+    ouvrages: int = 0         # lignes lues dans le cahier des charges ; 0 : le tableau sort avec des lignes vides
+    quantites: int = 0        # celles dont le cahier des charges dit la quantité
+    options: int = 0
+
+
 class MontantOffre(BaseModel):
     """Le total des tableaux de prix déposés, et s'il est écrit dans l'acte d'engagement (`services/montant_offre.py`)."""
     total_ht: float

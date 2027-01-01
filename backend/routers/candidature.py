@@ -18,7 +18,7 @@ import asyncio
 import logging
 import uuid
 from pathlib import Path
-from typing import Annotated, List, Literal, Optional
+from typing import Annotated, List, Literal, NamedTuple, Optional
 from urllib.parse import quote
 
 from fastapi import (
@@ -31,14 +31,15 @@ from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
 from models.document import Document
 from models.organization import Organization
-from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument
+from models.project import STATUTS_REMIS, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, Project, ProjectDocument, types_portant
 from models.user import User
 from routers.auth import get_auth_user
-from schemas.compliance import ChecklistItemResponse, FormulairePrerempli, TotauxAVerifier
+from schemas.compliance import ChecklistItemResponse, FormulairePrerempli, TableauPropose, TotauxAVerifier
 from services import (
     autre_marche, cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, image_en_pdf, montant_offre,
-    pieces_ajoutees, stockage,
+    pieces_ajoutees, prestations_supplementaires, stockage, tableau_vierge, tableau_vierge_excel,
 )
+from services.ai.dtu_autorises import lot_cible
 from services.ancres_projet import chemin_pdf, sur_le_disque
 from services.audit_logger import log_action
 from services.cadre_rempli import CadreIllisible, CadreInadapte
@@ -46,16 +47,21 @@ from services.checklist_builder import (
     attestation_en_annexe, dire_l_annexe, formulaire_en_annexe, garder_le_recalage, lire_le_coffre, lire_les_lignes, recaler_lignes_coffre,
     statut_du_depot, statut_sans_depot,
 )
+from services.critical_fields import champs_ranges
+from services.document_tagger import get_documents_for_lot, ids_des_lots
 from services.extraction_processus import lire_hors_api
 from services.fiches_bordereau import preparer
+from services.fiches_excel import TYPE_XLSX
 from services.file_storage import _safe_filename, nom_depose
 from services.libreoffice_isole import PdfConversionError
-from services.lots_suivis import LotAffiche, exiger_lot_ouvert
+from services.lots_suivis import LotAffiche, exiger_lot_ouvert, nom_du_lot
 from services.ouvrages_du_lot import totaux_a_verifier
 from services.page_annexe import page_de_l_attestation
 from services.pdf_lecture import extraire_pages
 from services.pieces_par_lot import TRAMES, VISITE
 from services.pieces_recues import pieces_recues
+from services.raison_sociale import raison_sociale_de
+from services.texte_libre import abreger
 from services.upload_validation import RegleDepot, recevoir_fichier
 
 logger = logging.getLogger(__name__)
@@ -218,6 +224,55 @@ def totaux_du_tableau(request: Request, project_id: str, doc_id: str, user: User
     chemin, lots = sur_le_disque(piece.file_url), [l["id"] for l in projet.lots_detectes or [] if isinstance(l, dict) and l.get("id")]
     rendre_connexion(db)         # plus de base ensuite : la lecture du classeur attend son tour
     return TotauxAVerifier(phrases=totaux_a_verifier(piece, chemin, projet.selected_lot, projet.selected_lot_name, lots))
+
+
+class _Tableau(NamedTuple):
+    titre: str
+    marche: str
+    lot: Optional[str]
+    entreprise: str
+    lignes: list
+    options: list
+
+
+def _tableau_vierge(db: Session, user: User, project_id: str, item_id: str) -> _Tableau:
+    """Celui de cette ligne de la liste ; 404 si elle n'est pas un tableau de prix, ou si l'acheteur a donné le sien."""
+    projet = _get_project_or_404(project_id, user.organization_id, db)
+    item = _get_checklist_item_or_404(item_id, project_id, db)
+    if item.document_type_required != TYPE_DPGF or item.template_project_doc_id:
+        raise HTTPException(status_code=404, detail="Cette pièce a son propre modèle. Rechargez la page.")
+    lot = item.lot or projet.selected_lot
+    nom, lots = nom_du_lot(projet, lot), projet.lots_detectes
+    cahiers = get_documents_for_lot(pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("cctp"))).all(), lot, ids_des_lots(projet))
+    champs = champs_ranges(projet.critical_fields, lot) or {}
+    dites = [dite for cle in ("prestations_supplementaires", "options") for dite in prestations_supplementaires.noms(champs.get(cle), lot) or []]
+    org = db.get(Organization, user.organization_id)
+    nom_entreprise, siret = raison_sociale_de(org, db), getattr(org, "siret", None)
+    titre, marche = abreger(item.details or "Tableau de prix", 120), projet.name
+    rendre_connexion(db)         # plus de base ensuite : un cahier des charges de deux cents pages se lit en une seconde
+    lignes = tableau_vierge.lignes_du_lot(cahiers, lot_cible(lot, nom, lots))
+    return _Tableau(titre, marche, nom, " · ".join(dit for dit in (nom_entreprise, siret and f"SIRET {siret}") if dit), lignes,
+                    tableau_vierge.options_non_decrites(lignes, dites))
+
+
+@router.get("/{project_id}/checklist/{item_id}/tableau-vierge/apercu", response_model=TableauPropose)
+@limiter.limit("240/minute")     # un par tableau de prix sans trame, à chaque ouverture de l'écran des pièces
+def apercu_du_tableau_vierge(request: Request, project_id: str, item_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Ce que porterait le tableau de prix que Synorix prépare quand le dossier n'a pas de trame."""
+    tableau = _tableau_vierge(db, user, project_id, item_id)
+    ouvrages = [ligne for ligne in tableau.lignes if not ligne.section]
+    return TableauPropose(ouvrages=len(ouvrages), quantites=sum(ligne.quantite is not None for ligne in ouvrages),
+                          options=sum(ligne.option for ligne in ouvrages) + len(tableau.options))
+
+
+@router.get("/{project_id}/checklist/{item_id}/tableau-vierge")
+@limiter.limit("30/minute")
+def telecharger_le_tableau_vierge(request: Request, project_id: str, item_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """Le tableau de prix à remplir : les ouvrages du cahier des charges, aucun prix, des totaux qui se calculent."""
+    t = _tableau_vierge(db, user, project_id, item_id)
+    octets = tableau_vierge_excel.classeur(t.titre, marche=t.marche, lot=t.lot, entreprise=t.entreprise, lignes=t.lignes, options=t.options)
+    nom = nom_depose(f"{t.titre}.xlsx")
+    return Response(octets, media_type=TYPE_XLSX, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nom, safe='')}"})
 
 
 @router.get("/{project_id}/formulaires/{doc_id}")

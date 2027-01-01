@@ -39,6 +39,7 @@ _AU_SOMMAIRE = re.compile(r"(?:\.{3,}|…|\t|\s{3,})\s*\d+\s*$|\.{4,}")
 _ANNEXE = re.compile(r"annexes?\b", re.IGNORECASE)
 # « 4.7 LOT N°08 – VENTILATION » dans une notice ou un rapport ; son chapitre va jusqu'au lot suivant, ou au chapitre 5
 _CHAPITRE = re.compile(r"^[ \t]{0,8}(?:(?P<rang>\d{1,2}(?:\.\d{1,2}){0,3})[.)]?[ \t]{1,3})?(?P<titre>(?:lots?\b|[^\W\d_])[^\n]{1,140})$", re.IGNORECASE | re.MULTILINE)
+_LOT_SEUL = re.compile(r"lots?\b\W*(?:n\W*)?\d{1,2}[a-z]?\W*", re.IGNORECASE)
 _CHAPITRE_MIN = 1_000           # plus court, c'est la liste des lots ou une ligne de tableau
 
 
@@ -158,9 +159,12 @@ def chapitre_du_lot(texte: str, cible: Optional[LotCible]) -> Optional[tuple[int
         if ouvert and (d_un_lot or _suit(rang, ouvert[1])):
             chapitres.append((ouvert[0], m.start()))
             ouvert = None
+        titre = m["titre"].strip()
+        if _LOT_SEUL.fullmatch(titre):              # « LOT 1 », et son nom sur la ligne d'après
+            titre = f"{titre} {ligne_d_apres.strip()}"
         # « Lot VRD », sans numéro ni capitales, est une case de tableau ; « lot 08 justifie que… », une phrase
-        en_titre = rang or m["titre"].startswith("LOT") or re.match(r"L\w+\W+(?:[nN]\W*)?\d", m["titre"])
-        if d_un_lot and en_titre and _titre_de_partie(m["titre"].strip(), mots) == cible.numero:
+        en_titre = rang or titre.startswith("LOT") or re.match(r"L\w+\W+(?:[nN]\W*)?\d", titre)
+        if d_un_lot and en_titre and _titre_de_partie(titre, mots) == cible.numero:
             ouvert = (m.start(), rang)
     chapitres += [(ouvert[0], len(texte))] if ouvert else []
     debut, fin = max(chapitres, key=lambda c: c[1] - c[0], default=(0, 0))

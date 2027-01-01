@@ -13,17 +13,18 @@ import { Bouton } from '@/components/ui/bouton'
 import { MenuElement } from '@/components/ui/menu'
 import { useGestesPiece } from '@/hooks/useGestesPiece'
 import { usePrerempli } from '@/hooks/usePrerempli'
+import { useTableauPropose } from '@/hooks/useTableauPropose'
 import { useTotauxAVerifier } from '@/hooks/useTotauxAVerifier'
 import { enumerer } from '@/lib/depotDossier'
 import { lienChamp } from '@/lib/entreprise/champsFiche'
 import { espacesFr } from '@/lib/espacesFr'
 import { passageLu } from '@/lib/passageLu'
-import { ouvrirPiece, seLitDansUnOnglet, telechargerCadre, telechargerFormulaire, telechargerModele, telechargerPiece } from '@/lib/fichierPiece'
+import { ouvrirPiece, seLitDansUnOnglet, telechargerCadre, telechargerFormulaire, telechargerModele, telechargerPiece, telechargerTableauVierge } from '@/lib/fichierPiece'
 import { estAjoutee, estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 import { noteDepot, statutPiece, type StatutPiece } from '@/lib/statutPiece'
 import { api } from '@/services/api'
-import type { ChecklistItem } from '@/types'
+import type { ChecklistItem, TableauPropose } from '@/types'
 
 /** Ce que le serveur accepte d'un document rempli (routers/candidature.py). */
 export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.rtf,.xlsx,.xlsm,.xls,.ods'
@@ -84,6 +85,16 @@ function provenance(item: ChecklistItem, prerempli: boolean, tableauFourni?: str
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
 }
 
+/** Ce que porte le tableau que Synorix prépare faute de trame, et ce qui reste à y écrire. */
+function resteDuTableau({ ouvrages, quantites, options }: TableauPropose): string {
+  const suite = 'vos prix\u00a0: les totaux se calculent. Puis déposez-le ici.'
+  if (!ouvrages) return `Synorix vous prépare un tableau vierge. Écrivez-y vos ouvrages, leurs quantités et ${suite}`
+  const reprises = ouvrages > 1 ? `${ouvrages} lignes reprises` : '1 ligne reprise'
+  const mesurees = quantites ? `, dont ${quantites} avec ${quantites > 1 ? 'leur quantité' : 'sa quantité'}` : ''
+  const aPart = options ? ` ${options > 1 ? 'Les options s’y chiffrent' : 'L’option s’y chiffre'} à part, hors du total.` : ''
+  return `Synorix vous prépare un tableau\u00a0: ${reprises} du cahier des charges${mesurees}.${aPart} Vérifiez ses lignes, complétez les quantités et ${suite}`
+}
+
 const QUESTIONS_DITES = 5
 
 /** Les questions du cadre auxquelles l'entreprise répond elle-même. */
@@ -127,6 +138,9 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
   const officiel = !item.modele_annexe && !item.modele_acheteur && OFFICIELS_PREREMPLIS.has(item.document_type_required)
   const formulaire = trame ?? (officiel ? item.document_type_required : undefined)
   const totaux = useTotauxAVerifier(item.project_id, prix && !depot && !ecartee ? trame : undefined)
+  // Sans trame, et sans qu'un autre document soit à demander à l'acheteur : Synorix prépare un tableau.
+  const propose = useTableauPropose(item.project_id, prix && item.document_type_required === 'dpgf_template' && !trame && !depot && !ecartee
+    && !tableauFourni && !item.modele_acheteur && item.phase !== 'attribution' ? item.id : undefined)
   const { remplis, a_renseigner: aRenseigner, lot_a_ecrire: lotAEcrire, avance_a_cocher: avanceACocher, lu } = usePrerempli(item.project_id, prix || cahier || cadre || ecartee ? undefined : formulaire)
   const prerempli = remplis.length > 0
   // Un DC1 ou un DC2 remis en PDF ne se préremplit pas : celui du ministère, en Word, oui.
@@ -180,6 +194,12 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
                 <Download aria-hidden size={14} strokeWidth={1.5} />
                 Télécharger {trameDite}
               </Bouton>
+            ) : propose ? (
+              <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger un tableau à remplir\u00a0: ${piece}`}
+                onClick={() => { void faire('trame', () => telechargerTableauVierge(item.project_id, item.id, nom), 'Le téléchargement n’a pas abouti.') }}>
+                <Download aria-hidden size={14} strokeWidth={1.5} />
+                Télécharger un tableau à remplir
+              </Bouton>
             ) : !item.modele_acheteur && FORMULAIRES_OFFICIELS.has(item.document_type_required) ? (
               <Bouton asChild variante="lien"><a href={PAGE_OFFICIELLE} target="_blank" rel="noreferrer" aria-label="Formulaire officiel, sur economie.gouv.fr (nouvel onglet)"><ExternalLink size={14} strokeWidth={1.5} aria-hidden />Formulaire officiel</a></Bouton>
             ) : null}
@@ -196,6 +216,7 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
             ))}
           </p>
           {cadre && cadre.restantes.length > 0 && !ecartee && <p className="mt-0.5 break-words text-sm text-fg-2">{resteDuCadre(cadre.restantes)}</p>}
+          {propose && <p className="mt-0.5 break-words text-sm text-fg-2">{resteDuTableau(propose)}</p>}
           {(prerempli || aRenseigner.length > 0) && !depot && (
             <p className="mt-0.5 break-words text-sm text-fg-2">
               {prerempli

@@ -31,6 +31,11 @@ export async function telechargerModele(projet: string, ligne: string, secours: 
   enregistrerFichier(await api.get<Blob>(`/projects/${projet}/checklist/${ligne}/modele`, { responseType: 'blob' }), secours)
 }
 
+/** Le tableau de prix que Synorix prépare quand le dossier n'a pas de trame : les ouvrages du cahier des charges, aucun prix. */
+export async function telechargerTableauVierge(projet: string, ligne: string, secours: string): Promise<void> {
+  enregistrerFichier(await api.get<Blob>(`/projects/${projet}/checklist/${ligne}/tableau-vierge`, { responseType: 'blob', timeout: 90_000 }), secours)
+}
+
 /** Un formulaire Word de l'acheteur, l'identité de l'entreprise déjà écrite. Un ancien Word passe par LibreOffice : quelques secondes. */
 export async function telechargerFormulaire(projet: string, trame: string, secours: string): Promise<void> {
   enregistrerFichier(await api.get<Blob>(`/projects/${projet}/formulaires/${trame}`, { responseType: 'blob', timeout: 90_000 }), secours)
