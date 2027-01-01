@@ -257,3 +257,32 @@ def test_un_article_dont_le_corps_ecrit_le_numero_ne_se_reprend_pas_a_son_titre_
              "1.1 - Objet de la consultation\nUn vestiaire.\n5.4 - Documents de la candidature\nLe DC1.\n6.2 - Copie de sauvegarde\nElle porte :\n"
              "Objet de la consultation :\nLe nom du candidat est écrit dessous.")
     assert article_avant(texte, "Le nom du candidat est écrit dessous") == "Article 6.2 — Copie de sauvegarde"
+
+
+SOUS_CRITERES = """ARTICLE 5 — ANALYSE DES PLIS
+5.1. Critères de sélection des candidatures
+Les candidatures sont examinées.
+5.2. Critères de choix de l'offre
+1- Valeur technique 40
+1.1 Méthodologie d'exécution :
+1.2 Moyens humains et matériels 10
+1.3 Techniques et fiches produits :
+- Fiches techniques des produits
+2- Respect du planning 10
+- Transmission du planning d'exécution signé par l'entreprise
+ARTICLE 6 — AUTRES RENSEIGNEMENTS
+Les questions se posent sur le profil d'acheteur.
+"""
+
+
+def test_les_sous_criteres_numerotes_ne_sont_pas_des_articles():
+    """« Article 1.3 — Techniques et fiches produits » était dit source du planning, écrit à l'article 5.2, deux sous-critères plus bas."""
+    assert article_avant(SOUS_CRITERES, "Transmission du planning d'exécution signé par l'entreprise") == "Article 5.2 — Critères de choix de l'offre"
+    assert article_avant(SOUS_CRITERES, "Les questions se posent sur le profil d'acheteur") == "Article 6 — AUTRES RENSEIGNEMENTS"
+
+
+def test_une_annexe_numerotee_garde_ses_articles():
+    """Elle repart à 1.1 et rien ne reprend la suite d'avant ; celle qui a plus d'articles que le règlement ne la reprend pas non plus."""
+    annexe = "ARTICLE 2 — DÉPÔT DES PLIS\nLe pli est déposé.\nANNEXE\n1.1 Objet de l'annexe\nElle décrit le site.\n1.2 Accès\n2.1 Horaires\n3.1 Sécurité\nLe port du casque est obligatoire.\n"
+    assert article_avant(annexe, "Elle décrit le site") == "Article 1.1 — Objet de l'annexe"
+    assert article_avant(annexe, "Le port du casque est obligatoire") == "Article 3.1 — Sécurité"

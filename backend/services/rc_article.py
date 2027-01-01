@@ -155,6 +155,7 @@ def _numerotes(lignes: list[str]) -> dict[int, str]:
     annonces: set[str] = set()
     avant: list[int] = []
     dernier: list[int] = []                 # et celui d'avant : « 11.11 », lu pour « 11.1.1 », ne cache pas le 11.1.2
+    quittee: Optional[tuple] = None         # la suite que laisse un « 1.1 » sans le mot « article »
     for k, ligne in enumerate(lignes):
         intitule = _intitule(ligne)
         if intitule is None:
@@ -170,9 +171,13 @@ def _numerotes(lignes: list[str]) -> dict[int, str]:
         numero, titre = _numero(intitule), _plie(_AU_SOMMAIRE.sub("", intitule).partition(" — ")[2])
         connu, rang = titres.get(numero), [int(n) for n in numero.split(".")]
         redit = connu is not None and (titre.startswith(connu) or connu.startswith(titre))
+        if quittee and not redit and rang > quittee[3] and rang[0] - quittee[3][0] in (0, 1) and rang[0] - dernier[0] not in (0, 1):
+            debut, titres, avant, dernier = quittee         # l'article 6 suit le 5.2 : « 1.1 Méthodologie », « 1.2 Moyens »… étaient ses sous-critères
+            lus, quittee = {n: dit for n, dit in lus.items() if n < debut}, None
         if not redit and not (rang > dernier or avant < rang < dernier):
             if numero not in ("1", "1.1"):
                 continue
+            quittee = None if _ARTICLE.match(_blancs(ligne)) or not dernier else (k, titres, avant, dernier)
             titres = {}
         titres.setdefault(numero, titre)
         lus[k], avant, dernier = intitule, dernier, rang
