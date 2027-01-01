@@ -115,8 +115,9 @@ def lire_pieces_annoncees(request: Request, project_id: str, user: User = Depend
     lues = pieces_annoncees.absentes(pieces)
     if lues is None:
         return {"document": None, "page": None, "pieces": [], "question": None}
+    restent = pieces_annoncees.a_demander(lues, questions)
     return {"document": lues.document, "page": lues.page, "pieces": [p.nom for p in lues.pieces],
-            "question": None if pieces_annoncees.deja_demandees(lues, questions) else pieces_annoncees.question(lues)}
+            "question": pieces_annoncees.question(restent) if restent else None}
 
 
 @router.get("/{project_id}/questions-repondues")
