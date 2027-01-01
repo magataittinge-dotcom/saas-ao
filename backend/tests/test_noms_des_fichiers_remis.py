@@ -14,7 +14,10 @@ from models.document import Document
 from models.memoire import MemoireTechnique
 from models.project import Project, ProjectDocument
 from services import heure_paris
-from services.export_naming import apply_convention, avec_le_lot, longueur_des_noms, lot_dans_les_noms, nom_de_la_piece, par_son_sigle, nom_de_la_reponse, nom_propre, sans_numero
+from services.export_naming import (
+    apply_convention, avec_le_lot, detect_naming_convention, longueur_des_noms, lot_dans_les_noms, nom_de_l_archive, nom_de_la_piece,
+    nom_de_la_reponse, nom_propre, par_son_sigle, sans_numero,
+)
 from tests.test_zip_rc_order import RC_WITH_CONVENTION, workspace  # noqa: F401
 
 AO = "ao-noms"
@@ -198,6 +201,53 @@ def test_la_convention_du_reglement_garde_le_nom_de_la_piece(remettre, db_sessio
     _nom, archive = remettre(rc=RC_WITH_CONVENTION, pieces=["Attestation de vigilance URSSAF du premier semestre.pdf"])
     [piece] = [c.split("/")[-1] for c in archive.namelist() if "/01_Candidature/" in c]
     assert piece == "01_lot3_Societe_de_construction_Attestation_de_vigilance.pdf"
+
+
+EN_LISTE = """L'arborescence à respecter sera limitée à deux dossiers :
+1 - La candidature
+2 - L'offre
+Par dossier la présentation sera la suivante :
+• Numérotation du document
+• Désignation du document
+• Nom de la société
+A titre d'exemple
+1.1_ DC1_MACONS
+Ou
+2.1_ Acte Engagement_ MACONS
+Le fichier contenant les éléments relatifs à l'offre devra être compressé au format .zip et nommé « xxx-xxx-xxx-
+offre.zip », xxx-xxx-xxx correspondant au numéro de siren de l'entreprise candidate.
+"""
+
+
+def test_la_regle_dite_en_liste_et_l_archive_au_siren(client, remettre, db_session, test_org):
+    test_org.name, test_org.siret = "Maçons d'Armor", "12345678900012"
+    nom, archive = remettre(rc=EN_LISTE, pieces=[("dc1_template", "DC1.pdf"), ("kbis", "Kbis.pdf")], offre=["DPGF.pdf"])
+    assert nom == "123-456-789-offre.zip"
+    assert [c.split("/", 1)[1] for c in archive.namelist()] == [
+        "01_Candidature/1.1_DC1_Macons_d_Armor.pdf", "01_Candidature/1.2_Kbis_Macons_d_Armor.pdf",
+        "02_Offre/2.1_DPGF_Macons_d_Armor.pdf", "02_Offre/2.2_Memoire_technique_Macons_d_Armor.docx"]
+    detail = client.get(f"/api/projects/{AO}/export/detail").json()
+    assert (detail["naming_convention"], detail["naming_archive"]) == ("{piece}_{entreprise}", True)
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    (EN_LISTE, ("{piece}_{entreprise}", True)),
+    ("Les fichiers se nomment ainsi :\n- N° du lot\n- Nom du candidat\n- Intitulé de la pièce\nExemple : 01_LOT 2_MACONS_DC1.pdf", ("{lot}_{entreprise}_{piece}", False)),
+    ("La page de garde porte :\n- Nom du candidat\n- Intitulé du document\nElle est datée.", None),             # aucun exemple de nom de fichier
+    ("- Nom du candidat\n- Numéro du lot\n01_LOT 2_MACONS", None),                                            # la pièce n'y est pas
+    ("- Désignation du document\nExemple : 01_DC1_MACONS", None)])
+def test_une_regle_de_nommage_en_liste(texte, attendu):
+    trouvee = detect_naming_convention(texte)
+    assert (trouvee and (trouvee["template"], trouvee["pointe"])) == attendu
+
+
+@pytest.mark.parametrize("texte, siret, attendu", [
+    (EN_LISTE, "123 456 789 00012", "123-456-789-offre"), (EN_LISTE, "", None), (EN_LISTE, None, None),
+    ("Un fichier nommé « xxxxxxxxx_pli.zip » où x est le SIREN", "12345678900012", "123456789_pli"),
+    ("Un fichier nommé « offre.zip ». Indiquer le numéro de SIREN.", "12345678900012", None),
+    ("Un fichier nommé « xxx-xxx-xxx.zip », xxx étant le numéro de la consultation.", "12345678900012", None), ("", "12345678900012", None)])
+def test_l_archive_nommee_au_siren(texte, siret, attendu):
+    assert nom_de_l_archive(texte, siret) == attendu
 
 
 COURTS = ("3- Libellé et taille des fichiers\nLes libellés de fichier doivent être courts (moins de 30 caractères), ne pas contenir de caractères spéciaux,\n"

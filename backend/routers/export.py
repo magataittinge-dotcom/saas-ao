@@ -161,6 +161,7 @@ def get_export_detail(
         naming_convention=plan.nommage.convention["template"] if plan.nommage.convention else None,      # C13b
         naming_longueur=plan.nommage.longueur,
         naming_lot=plan.nommage.lot and not plan.nommage.convention and len(project.lots_detectes or []) > 1,
+        naming_archive=plan.nommage.archive is not None,
         sans_word=plan.nommage.sans_word if any(e.en_pdf for e in plan.entrees) else None,
     )
     garder_le_recalage(db, project_id)
@@ -551,13 +552,13 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     org_name = nom_entreprise or "Entreprise"
     # C13b — règles de nommage du RC ; inutiles quand seul le CONTENU du
     # plan compte (écran Vérification : nommer=False, le texte du RC n'est pas lu).
-    nommage = nommage_du_reglement(project_docs) if nommer else Nommage()
+    nommage = nommage_du_reglement(project_docs, org.siret if org else None) if nommer else Nommage()
     lot, nom_lot = project.selected_lot, nom_du_lot(project, project.selected_lot)
     lot_segment = lot if re.match(r"lot\d", lot or "") else nom_lot or "lot"
     le_lot = lot if nommage.lot and len(project.lots_detectes or []) > 1 else None
     # L'heure y est : l'archive refaite après une correction, ou celle d'un marché au nom voisin, ouverte au même endroit que la
     # première, s'y mélangerait, et une pièce remplacée repartirait à l'acheteur.
-    plan = PlanZip(racine=nom_de_la_reponse("Reponse_AO", project.name, nom_lot, lot, fin=f"{maintenant():%Y%m%d_%Hh%M}",
+    plan = PlanZip(racine=nommage.archive or nom_de_la_reponse("Reponse_AO", project.name, nom_lot, lot, fin=f"{maintenant():%Y%m%d_%Hh%M}",
                                             maximum=ARCHIVE_MAX), org=org, nom_entreprise=nom_entreprise or "", nommage=nommage)
     signales: set[str] = set()
     numeros: Counter[str] = Counter()
@@ -567,10 +568,11 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
         numeros[dossier] += 1
         piece = sans_numero(piece)
         if nommage.convention:
-            piece = apply_convention(nommage.convention["template"], lot=lot_segment, entreprise=org_name, piece=piece, maximum=nommage.maximum - 3)
+            piece = apply_convention(nommage.convention["template"], lot=lot_segment, entreprise=org_name, piece=piece, maximum=nommage.maximum - 4)
         elif le_lot:
             piece = avec_le_lot(piece, le_lot)
-        return nom_propre(f"{numeros[dossier]:02d}_{piece}", nommage.maximum) + extension
+        rang = f"{numeros[dossier]:02d}" if not (nommage.convention or {}).get("pointe") else f"{dossier[:2].lstrip('0')}.{numeros[dossier]}"      # « 2.1_ Acte »
+        return nom_propre(f"{rang}_{piece}", nommage.maximum) + extension
 
     def _signaler(cle: str, texte: str) -> None:
         if cle not in signales:

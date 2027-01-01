@@ -140,4 +140,5 @@ class ExportDetail(BaseModel):
     naming_convention: Optional[str] = None
     naming_longueur: Optional[int] = None      # le nombre de caractères que le règlement accorde au nom d'un fichier
     naming_lot: bool = False                   # le règlement veut le numéro du lot dans chaque nom
+    naming_archive: bool = False               # le règlement nomme l'archive d'après le SIREN de l'entreprise
     sans_word: Optional[str] = None            # la phrase du règlement pour laquelle une pièce déposée en Word part en PDF
