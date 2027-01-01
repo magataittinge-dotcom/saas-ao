@@ -8,6 +8,7 @@ Un DC1 ou un DC2 demandé, et que l'acheteur ne fournit pas : celui du ministèr
 """
 from __future__ import annotations
 
+import logging
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -19,12 +20,17 @@ from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.project import ProjectDocument, types_portant
 from services import cadre_acheteur, formulaire_prerempli as regles
+from services.cadre_rempli import CadreIllisible
 from services.cahiers_acheteur import vaut_acte
 from services.fiches_donnees import euros, exercices_declares
+from services.journaux import motif
+from services.libreoffice_isole import PdfConversionError
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE
 from services.pieces_recues import pieces_recues
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.texte_libre import abreger
+
+logger = logging.getLogger(__name__)
 
 _FORMULAIRES = frozenset({*(TRAMES[piece] for piece in ("dc1", "dc2", "dc4", "acte_engagement", VISITE)), PROPRE_AU_MARCHE})
 _WORD = (".docx", ".doc", ".odt")
@@ -69,6 +75,19 @@ def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
     if chemin is None:
         return None
     return Formulaire(piece.file_name, piece.type, chemin, identite(db, project.organization_id), _marche(project))
+
+
+def encore_vides(depose: Path, type_: str, vierge: Optional[Path]) -> list[str]:
+    """Ce que l'entreprise n'a pas encore écrit de son identité dans le formulaire Word qu'elle dépose, face au modèle qu'elle a rempli : celui de
+    l'acheteur, à défaut celui du ministère. Un fichier qui ne s'ouvre pas ne dit rien : il se dépose quand même."""
+    vierge = vierge or OFFICIELS.get(type_)
+    if type_ not in _FORMULAIRES or vierge is None or not {depose.suffix.lower(), vierge.suffix.lower()} <= {*_WORD}:
+        return []
+    try:
+        return regles.encore_vides(cadre_acheteur.en_docx(depose), cadre_acheteur.en_docx(vierge), attestation=type_ == TRAMES[VISITE])
+    except (CadreIllisible, PdfConversionError) as exc:
+        logger.warning("Places vides d'un formulaire non relues : %s", motif(exc))
+        return []
 
 
 def _marche(project) -> dict[str, str]:

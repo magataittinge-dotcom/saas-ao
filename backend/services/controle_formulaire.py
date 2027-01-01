@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from services.accords import enumerer
 from services.sans_accents import sans_accents
 
 # Moins de caractères utiles que ça : rien à lire (scan, image, page blanche).
@@ -31,6 +32,11 @@ MOTIF_PROFIL = ("Renseignez votre raison sociale ou votre SIRET dans « Mon entr
                 "vérifier que ce formulaire est rempli à votre nom. En attendant, relisez-le avant le dépôt.")
 MOTIF_AUTRE_NOM = ("Synorix n’a trouvé ni votre raison sociale ni votre SIRET dans le texte de ce formulaire : "
                    "relisez-le avant le dépôt.")
+
+
+def motif_encore_vides(places: list[str]) -> Optional[str]:
+    """« SIRET, courriel » : les cases d'identité du formulaire où rien n'est écrit (`formulaires_preremplis.encore_vides`)."""
+    return f"Encore à écrire dans ce formulaire : {enumerer(places)}. Complétez-le, puis déposez-le de nouveau." if places else None
 
 
 def _forme(texte: str) -> str:

@@ -501,6 +501,45 @@ def test_le_numero_de_tva_se_calcule_pour_une_societe():
     assert fp.identite_de(**ARTISAN)["tva"] == fp.identite_de(**{**SOCIETE, "siret": "123"})["tva"] == ""
 
 
+VIERGE = ["Le candidat", f"Nom de la société : {POINTS}", f"SIRET : {POINTS}", "Courriel :", "Adresse :", f"Numéro de TVA : {POINTS}", "Fait à Lorient"]
+
+
+@pytest.mark.parametrize("change, vides", [
+    ({1: "Nom de la société : SARL Menuiserie Dupont"}, ["adresse", "courriel", "SIRET"]),      # la TVA, non : une micro-entreprise n'en a pas
+    ({1: "Nom de la société : X", 2: "SIRET : 123 456 782 00012", 3: "Courriel : a@b.example", 4: "Adresse : 12 rue des Tilleuls"}, []),
+    ({1: "Nom de la société : X", 3: "Courriel :\na@b.example", 4: "Adresse : 12 rue des Tilleuls"}, ["SIRET"]),
+    ({1: "Nom de la société : X", 2: "N° SIRET : à demander", 3: "Courriel : a@b.example", 4: "Adresse :\n12 rue des Tilleuls"}, []),      # ligne réécrite
+])
+def test_les_cases_d_identite_encore_vides_d_un_formulaire_depose(change, vides):
+    assert fp.encore_vides(_word(*[change.get(i, ligne) for i, ligne in enumerate(VIERGE)]), _word(*VIERGE)) == vides
+
+
+def test_une_case_remplie_d_un_tableau_n_est_plus_vide():
+    vierge = ["Le candidat", [["Raison sociale", ""], ["SIRET", ""], ["Courriel", ""]]]
+    rempli = ["Le candidat", [["Raison sociale", "SARL Dupont"], ["SIRET", "123 456 782 00012"], ["Courriel", ""]]]
+    assert fp.encore_vides(_word(*rempli), _word(*vierge)) == ["courriel"]
+
+
+def test_une_reponse_sous_la_consigne_ou_sur_les_points_du_dessous_compte():
+    vierge = ["Le candidat", "Nom et adresse de l'entreprise :", POINTS, f"SIRET : {POINTS}"]
+    assert fp.encore_vides(_word(*vierge), _word(*vierge)) == ["raison sociale", "adresse", "SIRET"]
+    assert fp.encore_vides(_word(*vierge[:2], "SARL Dupont, 12 rue des Tilleuls", vierge[3]), _word(*vierge)) == ["SIRET"]
+    consigne = "[Indiquer le nom commercial et la dénomination sociale du candidat, son adresse, son courriel et son numéro SIRET]"
+    assert fp.encore_vides(_word("Le candidat", consigne, "SARL Dupont, 12 rue des Tilleuls"), _word("Le candidat", consigne)) == []
+
+
+def test_un_groupement_remplit_la_partie_du_mandataire_pas_celle_du_candidat_seul():
+    """La place du candidat seul reste vide, et c'est normal : le SIRET est donné plus bas. Le courriel, lui, n'est nulle part."""
+    vierge = ["Le candidat se présente seul", f"SIRET : {POINTS}", f"Courriel : {POINTS}", "Le mandataire du groupement", f"SIRET : {POINTS}", f"Courriel : {POINTS}"]
+    rempli = [*vierge[:4], "SIRET : 123 456 782 00012", vierge[5]]
+    assert fp.encore_vides(_word(*rempli), _word(*vierge)) == ["courriel"]
+
+
+def test_la_case_d_un_sous_traitant_ou_de_l_acheteur_reste_vide_sans_un_mot():
+    vierge = ["L'acheteur", f"Courriel : {POINTS}", "Le sous-traitant", f"SIRET : {POINTS}"]
+    assert fp.encore_vides(_word(*vierge), _word(*vierge)) == []
+
+
 def test_un_fichier_hors_norme_ne_fige_rien():
     with pytest.raises(CadreIllisible):
         fp.preremplir(b"PK\x03\x04 pas un Word", {})

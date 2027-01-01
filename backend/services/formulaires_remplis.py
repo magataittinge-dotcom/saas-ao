@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 
 from models.checklist_item import ChecklistItem
 from models.project import PROJECT_DOC_TYPES, TYPES_GRILLES_DE_PRIX, ProjectDocument
-from services import dpgf_checker, extraction_processus, montant_offre
+from services import dpgf_checker, extraction_processus, formulaires_preremplis, montant_offre
 from services.cahiers_acheteur import CAHIER
 from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
 from services.checklist_typology import AJOUTEES
-from services.controle_formulaire import controle_formulaire_rempli
+from services.controle_formulaire import controle_formulaire_rempli, motif_encore_vides
 from services.document_processor import EXTENSIONS_TEXTE
 from services.file_storage import FileStorage
 from services.journaux import motif as cause
@@ -38,7 +38,7 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
               modele: Optional[Path] = None) -> Optional[dict]:
     """Ce que la lecture du fichier relève ; None : rien à dire. Le texte lu n'est jamais conservé. Longue (jusqu'à trente
     pages) : à appeler dans un fil, sans transaction ouverte. Un fichier illisible se dépose quand même. `trame` : le texte du modèle vierge ;
-    `modele` : le fichier du tableau de prix de l'acheteur."""
+    `modele` : le fichier vierge de l'acheteur."""
     releve: dict = {}
     if type_ not in (CAHIER, *AJOUTEES.values()) and chemin.suffix.lower() in (".pdf", *EXTENSIONS_TEXTE):      # l'un ne nomme que l'acheteur, l'autre est ce qu'on veut
         try:
@@ -46,7 +46,8 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
         except Exception as exc:        # délai, mémoire, serveur occupé : jamais relu dans l'API
             logger.warning("Lecture d'un formulaire rempli impossible : %s", cause(exc))
             texte = None
-        releve["motif"] = controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
+        releve["motif"] = (controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
+                           or motif_encore_vides(formulaires_preremplis.encore_vides(chemin, type_, modele)))
         if type_ == montant_offre.ACTE:
             releve["montants"] = montant_offre.lire(texte, trame)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:

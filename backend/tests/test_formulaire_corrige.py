@@ -10,6 +10,7 @@ import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 
+import docx
 import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
@@ -28,6 +29,7 @@ from tests.test_api_jamais_figee import PID, _ensemble, base  # noqa: F401 (base
 from tests.test_purge_ao_audit_9 import moteur  # noqa: F401 (la fixture)
 
 AO = "ao-corrige"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DEMANDES = {
     "dc1": ("Compléter le formulaire DC1", "candidature"),
     "kbis": ("Fournir un extrait Kbis", "candidature"),
@@ -294,6 +296,59 @@ def test_le_formulaire_d_un_lot_ne_vaut_pas_pour_un_autre(client, ao, test_org):
     _refaire(ao, test_org)
     assert _ligne(ao, "acte_engagement_template", "lot1").completed_project_doc_id == depose
     assert _ligne(ao, "acte_engagement_template", "lot2").completed_project_doc_id is None
+
+
+def _word(chemin, *lignes):
+    doc = docx.Document()
+    for ligne in lignes:
+        doc.add_paragraph(ligne)
+    doc.save(chemin)
+    return chemin
+
+
+def test_un_formulaire_word_dit_ses_cases_encore_vides(client, ao, tmp_path):
+    """Nom écrit, SIRET et courriel laissés en blanc : « Prêt », sans un mot. Un acte d'engagement sans SIRET revient avec une demande de l'acheteur."""
+    _word(tmp_path / "ae.docx", "Le titulaire", "Nom de la société : ………", "SIRET : ………", "Courriel : ………")
+    ligne = _ligne(ao, "acte_engagement_template")
+    assert ligne.template_project_doc_id == "trame-ae"
+
+    def deposer(*lignes, nom="AE rempli.docx"):
+        rempli = _word(tmp_path / "rempli.docx", "Le titulaire", "Nom de la société : Synorix Test BTP", *lignes)
+        reponse = client.post(f"/api/projects/{AO}/checklist/{ligne.id}/upload-completed", files={"file": (nom, rempli.read_bytes(), DOCX)})
+        assert reponse.status_code == 200, reponse.text
+        return reponse.json()
+    vue = deposer("SIRET : ………", "Courriel : ………")
+    assert (vue["status"], vue["a_relire"]) == ("warning", True)
+    assert vue["motif"] == "Encore à écrire dans ce formulaire : courriel et SIRET. Complétez-le, puis déposez-le de nouveau."
+    assert client.post(f"/api/projects/{AO}/documents/{vue['completed_project_doc_id']}/relu", json={"relu": True}).status_code == 204
+    assert _ligne(ao, "acte_engagement_template").status == "present"           # jamais bloquant
+    vue = deposer("SIRET : 123 456 782 00012", "Courriel : contact@exemple.fr")
+    assert (vue["status"], vue["motif"]) == ("present", None)
+
+
+def test_le_dc1_du_ministere_se_compare_a_lui_meme(client, ao):
+    """Le règlement demande un DC1 sans le fournir : celui du ministère, téléchargé chez Synorix, est le modèle."""
+    from services.formulaires_preremplis import OFFICIELS
+    doc = docx.Document(OFFICIELS["dc1_template"])
+    doc.add_paragraph("Synorix Test BTP")
+    sortie = io.BytesIO()
+    doc.save(sortie)
+    reponse = client.post(f"/api/projects/{AO}/checklist/{_ligne(ao, 'dc1_template').id}/upload-completed", files={"file": ("DC1.docx", sortie.getvalue(), DOCX)})
+    assert reponse.json()["motif"].startswith("Encore à écrire dans ce formulaire : ") and "SIRET" in reponse.json()["motif"]
+
+
+@pytest.mark.parametrize("trame", ["introuvable", "illisible", "pdf"])
+def test_sans_modele_a_relire_le_formulaire_se_depose_sans_un_mot(client, ao, tmp_path, trame):
+    if trame == "illisible":
+        (tmp_path / "ae.docx").write_bytes(b"PK pas un Word")
+    if trame == "pdf":
+        (tmp_path / "ae.pdf").write_bytes(pdf_texte(["SIRET : ………"]))
+        ao.query(ProjectDocument).filter_by(id="trame-ae").update({"file_url": "/uploads/ae.pdf"})
+        ao.commit()
+    rempli = _word(tmp_path / "rempli.docx", "Nom de la société : Synorix Test BTP", "SIRET : ………")
+    reponse = client.post(f"/api/projects/{AO}/checklist/{_ligne(ao, 'acte_engagement_template').id}/upload-completed",
+                          files={"file": ("AE.docx", rempli.read_bytes(), DOCX)})
+    assert (reponse.status_code, reponse.json()["motif"]) == (200, None)
 
 
 @pytest.mark.parametrize("pendant", ["refaite", "sans la ligne"])

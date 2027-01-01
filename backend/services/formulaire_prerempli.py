@@ -11,6 +11,7 @@ Jamais écrits : un prix, un compte bancaire, une case à cocher (sauf celle du 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from itertools import chain, islice, takewhile
@@ -68,6 +69,33 @@ def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool 
                     and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
     sans_lot = acte and bool(marche.get("lot")) and not _dit_un_lot(document, marche.get("nom_du_lot", ""))
     return Prerempli(enregistrer(document) if ecrits else octets, _dire(ecrits), a_renseigner, _nom_entier(marche) if sans_lot else None)
+
+
+def encore_vides(rempli: bytes, vierge: bytes, *, attestation: bool = False) -> list[str]:
+    """Ce que le formulaire de l'acheteur attend de toute entreprise, et dont la place est encore vide dans celui qu'elle dépose. La place
+    se reconnaît au mot près, aussi souvent que dans le modèle. Au moindre doute, rien : une ligne réécrite ou retirée, une réponse à la
+    ligne, le même renseignement donné ailleurs (un groupement remplit la partie du mandataire, pas celle du candidat seul)."""
+    modele, depose = (_au_dessous(list(islice(_lignes(cr._ouvrir(octets).element.body), _LIGNES_MAX))) for octets in (vierge, rempli))
+    avant, apres = _places(modele), _places(depose)
+    demandes, restants = (Counter(cle for ligne in lignes for champ in ligne.champs for cle in champ.cles) for lignes in (modele, depose))
+    vides: set[str] = set()
+    for i, champ, valeurs in _a_ecrire(modele, _UNE_ENTREPRISE, attestation)[0]:
+        if champ.signature or champ.phrase or champ.bloc:
+            continue
+        place = (modele[i].cle, champ.cles, champ.precis)
+        suites = avant[place]
+        if sum(any(suite == s or (s and suite.startswith(s)) for s in suites) for suite in apres.get(place, ())) >= len(suites):
+            vides |= {cle for cle, _valeur_ecrite in valeurs if cle in _DE_TOUTE_ENTREPRISE and restants[cle] >= demandes[cle]}
+    return _dire(vides)
+
+
+def _places(lignes: list[_Ligne]) -> dict[tuple, list[str]]:
+    """(la ligne, ce qu'elle demande, une vraie place ou une fin de ligne) → ce qui suit chacune."""
+    places: dict[tuple, list[str]] = {}
+    for ligne, suivante in zip(lignes, [*lignes[1:], _Ligne("")]):
+        for champ in ligne.champs:
+            places.setdefault((ligne.cle, champ.cles, champ.precis), []).append(suivante.cle)
+    return places
 
 
 def _dire(cles: Iterable[str]) -> list[str]:
@@ -340,10 +368,20 @@ def _suivie_de_cases(p) -> bool:
 
 def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bool) -> tuple[set[str], set[str]]:
     """(les clés écrites, celles que le formulaire demande)."""
+    ecritures, ecrits, demandes = _a_ecrire(lignes, identite, attestation)
+    for _rang, champ, valeurs in reversed(ecritures):                        # de la fin au début : une valeur ne décale pas les places qui la précèdent
+        _ecrire(champ, valeurs)
+    return ecrits, demandes
+
+
+_Ecritures = list[tuple[int, _Champ, list[tuple[str, str]]]]                 # le rang de la ligne, sa place, et (clé, valeur) à y écrire
+
+
+def _a_ecrire(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bool) -> tuple[_Ecritures, set[str], set[str]]:
     fermees = _a_l_autre_statut(lignes, identite.get("personne_physique"))
     ecrits: set[str] = set()
     demandes: set[str] = set()
-    ecritures: list[tuple[_Champ, list[tuple[str, str]]]] = []
+    ecritures: _Ecritures = []
     candidat = clos = signe = a_l_acheteur = False
     lui = -9                                                                 # la dernière ligne où l'entreprise se nomme
     for i, ligne in enumerate(lignes):
@@ -385,13 +423,11 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
             lui = i if set(cles) & {"signataire", "nom_si_societe"} else lui
             valeurs = [(cle, valeur) for cle in cles if (valeur := _valeur(cle, champ, lignes, i, identite))]
             if valeurs:
-                ecritures.append((champ, valeurs))
+                ecritures.append((i, champ, valeurs))
                 ecrits |= {cle for cle, _valeur_ecrite in valeurs}
                 if "prenom" in ecrits or "nom_de_famille" in ecrits:
                     ecrits.add("signataire")
-    for champ, valeurs in reversed(ecritures):                               # de la fin au début : une valeur ne décale pas les places qui la précèdent
-        _ecrire(champ, valeurs)
-    return ecrits, demandes
+    return ecritures, ecrits, demandes
 
 
 # « A - Identification de l'acheteur », « B - Objet de la consultation » : les deux premières rubriques des DC1 et DC2 du ministère. Leur
@@ -749,3 +785,11 @@ def _separer(nom_complet: str) -> tuple[str, str]:
     if grands and len(grands) < len(mots) and (mots[:len(grands)] == grands or mots[-len(grands):] == grands):
         return " ".join(m for m in mots if m not in grands), " ".join(grands)
     return (mots[0], mots[1]) if len(mots) == 2 and not grands else ("", "")
+
+
+# Assez pour que chaque place du modèle se désigne ; rien n'en est jamais écrit.
+_UNE_ENTREPRISE = identite_de(nom="Entreprise", siret="73282932000074", adresse="1 rue du Port 29200 Brest", forme="SARL", courriel="a@exemple.fr",
+                              telephone="02 00 00 00 00", dirigeant="Anne DUPONT", fonction="Gérante")
+# Ni capital, ni registre du commerce, ni TVA : un artisan ou une micro-entreprise n'en a pas.
+_DE_TOUTE_ENTREPRISE = frozenset({"nom", "nom_dans_la_phrase", "nom_si_societe", "siret", "siren", "forme", "adresse", "cp", "ville", "cp_ville",
+                                  "signataire", "prenom", "nom_de_famille", "qualite", "courriel", "telephone"})
