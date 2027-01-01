@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from routers import analysis
-from services.ai.cahier_des_lots import _le_nomme, separer
+from services.ai.cahier_des_lots import _le_nomme, lots_par_page, separer
 from services.ai.dtu_autorises import lot_cible, regle_dtu
 from services.ai.memoire_dossier import texte_du_dossier
 from services.titre_de_piece import PAGE
@@ -138,3 +138,8 @@ def test_un_dtu_des_clauses_d_un_autre_lot_n_est_pas_autorise():
         return regle_dtu([_piece(_cahier())], lot, LOTS[lot], DETECTES, list(LOTS)).numeros()
     assert numeros("lot4") == {"64.1"}
     assert numeros("lot2") == {"59.1"}
+
+
+def test_le_lot_de_chaque_page():
+    assert lots_par_page(_cahier()) == [None] * 3 + ["1"] * 4 + ["2"] * 3 + ["3"] * 4 + ["4"] * 4
+    assert lots_par_page(PAGE.join(_page("CAHIER DES CHARGES") for _ in range(3))) == [None] * 3

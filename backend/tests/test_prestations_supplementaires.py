@@ -8,6 +8,7 @@ from models.project import Project, ProjectDocument
 from services import prestations_supplementaires as pse
 from services.critical_fields import build_critical_fields
 from services.critical_fields_pages import _REQUIS, termes_du_fait
+from services.titre_de_piece import PAGE
 
 # Une liste par lot, après une phrase qui oblige : la forme la plus courante.
 PAR_LOT = (
@@ -175,6 +176,48 @@ def test_un_tres_long_reglement_se_lit_vite():
         pse.du_dossier([_piece(motif * (400_000 // len(motif)))])
         pse.dites_au_memoire(("mémoire précise " + motif) * (400_000 // (len(motif) + 16)))
         assert time.perf_counter() - debut < 5, motif
+
+
+# Des prestations sans numéro à elles : un article de chaque lot les réunit, un titre ou une phrase en porte une.
+def _page(lot, texte):
+    return f"CCTP TCE\nLOT {lot} {'GROS ŒUVRE' if lot == 2 else 'MENUISERIES' if lot == 3 else 'PLOMBERIE'}\n{texte}\n30/11/2026"
+
+
+CAHIER_TCE = PAGE.join([
+    "CCTP TCE\nSOMMAIRE\n2.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES ........ 12\n2.6.1 CAROTTAGES ........ 12\n3.4 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES ........ 20",
+    _page(2, "2.5 ENDUITS\nEnduit au mortier.\n2.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES (PSE)\n2.6.1 CAROTTAGES\nPercements au diamètre 110.\n5 couches croisées.\n"
+             "2.6.1.1 Évacuation\n2.6.2 ISOLATION SOUS PLANCHER\nLaine de 100 mm."),
+    _page(2, "2.7 NETTOYAGE\n2.7.1 BENNES"),
+    _page(3, "3.4 - Prestations supplémentaires éventuelles :\n3.4.1 – Portes palières\nBlocs-portes.\nEn PSE, l'entrepreneur devra la fourniture de seuils.\n4.1 DIVERS"),
+    _page(3, "3.9 VITRAGES\nDouble vitrage."),
+    _page(4, "4.12.13. PSE : Contrôle d'accès des locaux vélos\nLecteur de badges."),
+    _page(4, "4.13 APPAREILS\nEn P.S.E., l'entrepreneur du présent lot devra la\nfourniture et la pose de douches 90x90. Modèle au choix."),
+    _page(4, "4.14 ROBINETS\nL'entreprise proposera en PSE une robinetterie à détection."),
+])
+
+
+def _au_cahier(texte, *lots):
+    cahier = SimpleNamespace(**{**vars(_piece(texte, "cctp", "CCTP.pdf")), "related_lots": list(lots)})
+    return [(p["lot"], p["code"], p["nom"]) for p in pse.du_dossier([_piece(AU_CAHIER), cahier])[0]["prestations"]]
+
+
+def test_celles_qu_un_article_du_cahier_reunit_sont_nommees_une_par_une():
+    """Vu sur un vrai cahier de treize lots : elles étaient à chiffrer « sous peine de rejet », et l'écran ne pouvait pas dire lesquelles."""
+    assert _au_cahier(CAHIER_TCE, "all") == [
+        ("lot2", "PSE 2.6.1", "CAROTTAGES"), ("lot2", "PSE 2.6.2", "ISOLATION SOUS PLANCHER"), ("lot3", "PSE 3.4.1", "Portes palières"),
+        ("lot4", "PSE 4.12.13", "Contrôle d'accès des locaux vélos")]
+    sans_titre = CAHIER_TCE.replace("PSE : Contrôle", "Contrôle")
+    assert _au_cahier(sans_titre, "all")[-2:] == [("lot4", "PSE", "Fourniture et la pose de douches 90x90"), ("lot4", "PSE", "Robinetterie à détection")]
+
+
+def test_sans_page_qui_dise_son_lot_seul_un_cahier_d_un_lot_ou_une_prestation_unique_se_lit():
+    article = "6.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES\n6.6.1 PLINTHES BOIS\n6.6.2 PORTE PALIERE\n7.1 NETTOYAGE\n7.1.1 BENNES\n"
+    autre = article.replace("6.", "8.").replace("PLINTHES BOIS", "FAIENCES")
+    assert _au_cahier(article, "6") == [("lot6", "PSE 6.6.1", "PLINTHES BOIS"), ("lot6", "PSE 6.6.2", "PORTE PALIERE")]
+    assert [lot for lot, *_ in _au_cahier(article, "all")] == [None, None]
+    assert _au_cahier(article + autre, "all") == []                                 # celles de quel lot ?
+    assert _au_cahier("6.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES\nSans objet.\n7.1 NETTOYAGE\n7.1.1 BENNES\n", "6") == []
+    assert _au_cahier("6.6 Prestations supplémentaires éventuelles décrites au règlement\n6.6.1 BENNES\n", "6") == []
 
 
 # Une solution de base, et une variante que l'acheteur demande en plus à tous.
