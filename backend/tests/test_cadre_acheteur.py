@@ -275,6 +275,16 @@ def test_chaque_critere_a_son_fichier_et_ses_chapitres(client, deux_cadres):
         assert list(fichiers) == ["01_Annexe_critere_2.docx", "02_Annexe_critere_3.docx"] and _chacun_les_siennes(fichiers)
 
 
+def test_sans_numero_le_memoire_technique_se_lit_avant_l_environnemental(ao, db_session):
+    """Brest : deux cadres en Word, déposés dans l'ordre alphabétique."""
+    for nom, rubriques in (("Cadre de mémoire ENVIRONNEMENTAL.docx", ("- Catégories de déchets", "- Filières de recyclage")),
+                           ("Cadre de mémoire TECHNIQUE.docx", ("- Moyens humains", "- Méthodologie"))):
+        octets = cadre(*rubriques)
+        ao(nom, octets, texte=texte_docx(io.BytesIO(octets)))
+    suivi = cadre_acheteur.du_memoire(db_session, db_session.get(Project, PID), db_session.get(MemoireTechnique, MID))
+    assert [f.nom for f in suivi.fichiers] == ["Cadre de mémoire TECHNIQUE.docx", "Cadre de mémoire ENVIRONNEMENTAL.docx"]
+
+
 def test_un_renvoi_d_un_cadre_a_l_autre_nomme_le_fichier(client, deux_cadres, db_session):
     memoire = db_session.get(MemoireTechnique, MID)
     numeros = {p["titre"]: (p["partie"], p["sous_cle"], p["numero"]) for p in memoire.content_json["_plan"]["parties"]}

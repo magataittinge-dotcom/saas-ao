@@ -138,7 +138,8 @@ def _du_lot(db: Session, project, lot: str, variables: Optional[dict]) -> Option
     pieces = [p for p in cadres_du_lot(db, project, lot) if not est_tableur(p.file_name)]     # en tableur : `cadre_tableur`
     if not pieces:
         return None
-    listes = [(p, *listes_du_memoire([{"texte": p.extracted_text, "source": {}, "cadre": True, "groupe": groupe_du_cadre(p)}])) for p in pieces]
+    listes = [(p, *listes_du_memoire([{"texte": p.extracted_text, "source": {"document": p.file_name}, "cadre": True,
+                                                "groupe": groupe_du_cadre(p)}])) for p in pieces]
     lues = {id(l[1]): l[0] for l in listes if len(l) > 1}
     suivis = cadres_reunis(l[1] for l in listes if len(l) > 1)
     fichiers = [(lues[id(liste)], liste["parties"]) for liste in suivis] or [(pieces[0], [])]
